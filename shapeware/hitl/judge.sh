@@ -39,12 +39,38 @@ case "$mode" in
         fi
         ;;
     mutate)
+        # Mutants are independent: run SHARDS of them at once (conform numbers
+        # shards from 0 and gives shard K every mutant I with I % SHARDS == K), each shard in its
+        # own scratch directory with its own fresh HOME, then add the shards up.
+        # Serially this contract's 78+ mutants took about 50 minutes.
         mkdir -p evidence
-        result=0
-        run_bashy conform mutate "$contract" --path "$bin" --dir "$scratch" --fresh-home \
-            > evidence/hitl-mutate.log 2>&1 || result=$?
+        shards=${MUTATE_SHARDS:-8}
+        : > evidence/hitl-mutate.log
+        k=0
+        while [ "$k" -lt "$shards" ]; do
+            mkdir -p "$scratch/shard$k"
+            (run_bashy conform mutate "$contract" --path "$bin" --dir "$scratch/shard$k" --fresh-home \
+                --shards "$shards" --shard "$k" > "$scratch/shard$k.log" 2>&1; echo "exit $?" >> "$scratch/shard$k.log") &
+            k=$((k + 1))
+        done
+        wait
+        killed=0 total=0 result=0
+        k=0
+        while [ "$k" -lt "$shards" ]; do
+            cat "$scratch/shard$k.log" >> evidence/hitl-mutate.log
+            line=$(grep '^strength ' "$scratch/shard$k.log" || true)
+            if [ -n "$line" ]; then
+                n=${line#strength }
+                killed=$((killed + ${n%/*})) total=$((total + ${n#*/}))
+            else
+                result=2
+            fi
+            k=$((k + 1))
+        done
+        echo "total strength $killed/$total ($shards shards)" >> evidence/hitl-mutate.log
         cat evidence/hitl-mutate.log
-        exit "$result"
+        [ "$result" -eq 0 ] && [ "$killed" -eq "$total" ] || exit 1
+        exit 0
         ;;
     *)
         printf 'unknown hitl judge mode: %s\n' "$mode" >&2

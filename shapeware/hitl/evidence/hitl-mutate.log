@@ -1,0 +1,150 @@
+KILLED cli A-01/exit
+KILLED cli A-05/exit
+KILLED cli A-07/key/kind
+KILLED cli A-07/key/from
+KILLED cli A-08/exit
+KILLED cli A-10/exit
+KILLED cli A-14/exit
+KILLED cli A-16/key/schema_version
+KILLED cli A-18/output
+KILLED cli A-20/key/decision
+KILLED cli A-20/exit
+KILLED cli A-24/exit
+KILLED cli A-28/key/decision
+KILLED cli A-28/key/need_state
+KILLED cli A-30/exit
+KILLED cli A-34/exit
+KILLED cli A-38/exit
+shard 1/8 of 132 mutants
+strength 17/17
+exit 0
+KILLED cli A-02/output
+KILLED cli A-06/output
+KILLED cli A-07/key/title
+KILLED cli A-07/key/route
+KILLED cli A-09/key/schema_version
+KILLED cli A-11/output
+KILLED cli A-15/key/schema_version
+KILLED cli A-16/key/need
+KILLED cli A-18/exit
+KILLED cli A-20/key/verdict
+KILLED cli A-21/output
+KILLED cli A-25/output
+KILLED cli A-28/key/verdict
+KILLED cli A-28/exit
+KILLED cli A-31/output
+KILLED cli A-35/output
+KILLED cli A-39/output
+shard 2/8 of 132 mutants
+strength 17/17
+exit 0
+KILLED cli A-02/exit
+KILLED cli A-06/exit
+KILLED cli A-07/key/recommend
+KILLED cli A-07/key/options
+KILLED cli A-09/key/approvals
+KILLED cli A-11/exit
+KILLED cli A-15/key/need
+KILLED cli A-16/key/route
+KILLED cli A-19/output
+KILLED cli A-20/key/by
+KILLED cli A-21/exit
+KILLED cli A-25/exit
+KILLED cli A-28/key/by
+KILLED cli A-29/output
+KILLED cli A-31/exit
+KILLED cli A-35/exit
+KILLED cli A-39/exit
+shard 3/8 of 132 mutants
+strength 17/17
+exit 0
+KILLED cli A-03/output
+KILLED cli A-07/key/schema_version
+KILLED cli A-07/key/refs
+KILLED cli A-07/key/id
+KILLED cli A-09/key/need
+KILLED cli A-12/output
+KILLED cli A-15/key/route
+KILLED cli A-16/key/risk
+KILLED cli A-19/exit
+KILLED cli A-20/key/via
+KILLED cli A-22/output
+KILLED cli A-26/output
+KILLED cli A-28/key/via
+KILLED cli A-29/exit
+KILLED cli A-32/output
+KILLED cli A-36/output
+shard 4/8 of 132 mutants
+strength 16/16
+exit 0
+KILLED cli A-03/exit
+KILLED cli A-07/key/state
+KILLED cli A-07/key/urgency
+KILLED cli A-07/key/name
+KILLED cli A-09/key/key
+KILLED cli A-12/exit
+KILLED cli A-15/key/delegate
+KILLED cli A-16/key/need_state
+KILLED cli A-20/key/schema_version
+KILLED cli A-20/key/option_id
+KILLED cli A-22/exit
+KILLED cli A-26/exit
+KILLED cli A-28/key/option_id
+KILLED cli A-30/key/schema_version
+KILLED cli A-32/exit
+KILLED cli A-36/exit
+shard 5/8 of 132 mutants
+strength 16/16
+exit 0
+KILLED cli A-04/output
+KILLED cli A-07/key/source
+KILLED cli A-07/key/risk
+KILLED cli A-07/key/need_state
+KILLED cli A-09/key/need_state
+KILLED cli A-13/output
+KILLED cli A-15/key/human
+KILLED cli A-16/exit
+KILLED cli A-20/key/approvals
+KILLED cli A-20/key/reason
+KILLED cli A-23/output
+KILLED cli A-27/output
+KILLED cli A-28/key/overrides
+KILLED cli A-30/key/need
+KILLED cli A-33/output
+KILLED cli A-37/output
+shard 6/8 of 132 mutants
+strength 16/16
+exit 0
+KILLED cli A-04/exit
+KILLED cli A-07/key/sprint
+KILLED cli A-07/key/key
+KILLED cli A-07/exit
+KILLED cli A-09/exit
+KILLED cli A-13/exit
+KILLED cli A-15/key/need_state
+KILLED cli A-17/output
+KILLED cli A-20/key/need
+KILLED cli A-20/key/on_behalf_of
+KILLED cli A-23/exit
+KILLED cli A-27/exit
+KILLED cli A-28/key/prior_decisions
+KILLED cli A-30/key/route
+KILLED cli A-33/exit
+KILLED cli A-37/exit
+shard 7/8 of 132 mutants
+strength 16/16
+exit 0
+conform mutate: --shard must be in [0, 8), got 8
+usage: conform mutate CONTRACT.md [--path P] [--dir D] [--fresh-home] [--reset-cmd CMD] [--timeout D] [--kill-strays] [--shards N --shard K] [--json]
+
+flags:
+  --path P       directory or path list prepended to PATH
+  --dir D        working directory for commands
+  --fresh-home   use an empty HOME and TMPDIR per run
+  --reset-cmd C  run C before each run
+  --timeout D    per-step timeout (default 30s)
+  --kill-strays  kill the step process group after each step
+  --shards N     split the mutant set into N shards (default 1)
+  --shard K      run only shard K (0 <= K < N): mutant i belongs to shard i mod N,
+                 so N runs with K = 0..N-1 cover exactly the full set
+  --json         emit cert.MutationReport

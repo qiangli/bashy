@@ -25,7 +25,7 @@ if [ -n "$top" ] && [ "$top" != "$(pwd -P)" ] && [ -f "$top/shapeware/index.bsh"
 else
     impl=$(pwd -P)/.shapeware/src
     [ -d "$impl/.git" ] || git clone -q https://github.com/qiangli/bashy.git "$impl"
-    git -C "$impl" checkout -q --detach REFERENCE_COMMIT
+    git -C "$impl" checkout -q --detach 851b4c4fc8488180177736f83f6a150b90366b52
 fi
 printf '%s\n' "$impl" > .shapeware/impl
 echo "implementation: $impl"
@@ -119,7 +119,7 @@ sh ./judge.sh cert "$(pwd -P)/.shapeware/bin" "${CANDIDATE:-}"
 ```
 
 ### mutate
-Mutation-test the built launcher on the gate host: an output mutant and an exit mutant per assertion, run against one contract run each.
+Mutation-test the built launcher on the gate host: output and exit mutants per assertion, each judged by one contract run, in `MUTATE_SHARDS` parallel shards (default 8) with a scratch directory and fresh HOME each.
 Effects: read, write, exec
 Band: none
 

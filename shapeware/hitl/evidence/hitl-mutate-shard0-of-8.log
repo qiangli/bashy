@@ -1,0 +1,49 @@
+== shard 0/64
+KILLED cli A-01/output
+KILLED cli A-17/exit
+KILLED cli A-38/output
+shard 0/64 of 132 mutants
+strength 3/3
+exit 0
+== shard 8/64
+KILLED cli A-05/output
+KILLED cli A-20/key/key
+shard 8/64 of 132 mutants
+strength 2/2
+exit 0
+== shard 16/64
+KILLED cli A-07/key/need
+KILLED cli A-20/key/need_state
+shard 16/64 of 132 mutants
+strength 2/2
+exit 0
+== shard 24/64
+KILLED cli A-07/key/human
+KILLED cli A-24/output
+shard 24/64 of 132 mutants
+strength 2/2
+exit 0
+== shard 32/64
+KILLED cli A-08/output
+KILLED cli A-28/key/schema_version
+shard 32/64 of 132 mutants
+strength 2/2
+exit 0
+== shard 40/64
+KILLED cli A-10/output
+KILLED cli A-28/key/on_behalf_of
+shard 40/64 of 132 mutants
+strength 2/2
+exit 0
+== shard 48/64
+KILLED cli A-14/output
+KILLED cli A-30/key/need_state
+shard 48/64 of 132 mutants
+strength 2/2
+exit 0
+== shard 56/64
+KILLED cli A-15/exit
+KILLED cli A-34/output
+shard 56/64 of 132 mutants
+strength 2/2
+exit 0
