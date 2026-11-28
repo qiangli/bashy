@@ -12,7 +12,7 @@ Behavioural specification for the `command-kinds` surface: how `bashy commands` 
 ## Output rules
 
 - **Envelope.** `bashy commands NAME --json` prints one JSON object carrying `"schema_version": "bashy-commands-v2"` and the `name` it was asked about. The object is open: this contract judges only the keys an assertion names, except for a name bashy does not know (C-10), whose object is closed.
-- **Exit.** `bashy commands NAME --json` exits 0, whether or not the name is known.
+- **Exit.** `bashy commands NAME --json` exits 0 for a known name and 1 for an unknown one, and prints the report in both cases (C-10).
 
 ## Definitions (input)
 
@@ -110,9 +110,9 @@ $ session commands sprint --json
 exit: 0
 
 ### C-10
-An unknown name is reported as not found, with no other fields.
+An unknown name is reported as not found, with no other fields, and exits 1.
 ```console
 $ session commands nope-xyz --json
 {"available": false, "class": "not-found", "dispatch_class": "not-found", "name": "nope-xyz", "resolver": "not-found", "schema_version": "bashy-commands-v2"}
 ```
-exit: 0
+exit: 1
