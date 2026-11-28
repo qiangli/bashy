@@ -1,0 +1,145 @@
+# Commands, utils and tools
+
+Sprint 746. Inventory taken from bashy `72365e3e`, yoke `04f13f6d` and the
+bash interpreter pinned by bashy, on 2026-11-28. The shapeware surface
+`shapeware/command-kinds/` pins the behaviour.
+
+## Words
+
+- **command**: anything you can type. That covers bash builtins, Bash#, bashy
+  verbs, coreutils, toolchains and registered commands. "Command" is the
+  umbrella word, and prose may keep using command, util and tool
+  interchangeably.
+- **util**: the built-in minimum. Utils are linked into the `bashy` binary and
+  are never offered, metered or sold.
+- **tool**: everything else registered with bashy. It is the same word as in
+  *tool as a service*: a tool can be offered, metered and bought, and a util
+  cannot.
+
+`bashy commands NAME --json` reports which one a command is, as
+`"kind": "util"` or `"kind": "tool"`. `bashy commands --view kind` lists both
+groups.
+
+The kind derives from the existing invariant class (`class`,
+[bashy-invariant-core.md](bashy-invariant-core.md); `yoke/pkg/src/class.go`).
+There is no second list:
+
+| kind | rule |
+|---|---|
+| util | a shell builtin; or `class: core` and not a GNU-only coreutils name |
+| tool | everything else: `class: skill`, `class: external`, and the GNU-only coreutils names |
+
+## Utils
+
+1. **Shell builtins.** The Bash 5.3 set (`bash/interp/builtin.go:46-160`):
+   `. : [ alias bg bind break builtin caller cd command compgen complete compopt
+   continue declare dirs disown echo enable eval exec exit export false fc fg
+   getopts hash help history jobs kill let local logout mapfile newgrp nohup popd
+   printf pushd pwd read readarray readonly return set shift shopt source suspend
+   test times trap true type typeset ulimit umask unalias unset wait`.
+   - bashy adds `awd`, `setsid`, `runner-state` and `strmatch`.
+   - The plain `bash` binary turns off `nohup`, `setsid` and `newgrp`
+     (`bashsharp/cli/main.go:600`).
+2. **Bash#.** A language, not commands: the grammar (`agentic func`, fences, Go
+   source), selected by `--bashsharp`.
+3. **The 116 POSIX-required utilities** (`yoke/pkg/atlas/origin.go:30`, from
+   `docs/posix-required-commands.tsv`). They are served by the shell, by the
+   coreutils applets, and by the pinned POSIX providers (`ar nm strip ex vi
+   ctags`, fronted by `posix-providers`).
+4. **The 14 core verbs.** These are the locked set from the Sprint 458 M0
+   record, `src.CoreVerbs()`. The yoke ratchet `TestCoreVerbs` fails if the set
+   drifts, and bashy's `TestCommandKindCoreVerbsMatchDoc` fails if this list
+   drifts from it:
+
+   ```text core-verbs
+   agent model tool skill self src git dag commands inspect secret ask claim resource
+   ```
+
+   | Verbs | Why they are built in |
+   |---|---|
+   | `agent` `model` `tool` | the blank fleet: noun CRUD is built in, the records are data (`runFleet`, `internal/agentos/agentos.go:1693`) |
+   | `skill` | how an agent learns any tool |
+   | `commands` | the registry; every tool is a record here |
+   | `inspect` | what this host is and can do |
+   | `self` `src` `git` | install, repair and update bashy from pinned source |
+   | `secret` `ask` | credentials and the human in the loop |
+   | `claim` `resource` | shared-resource holds |
+   | `dag` | the task runner that builds bashy and runs its gates |
+
+The adapter runner (`internal/agentos/adapter_dispatch.go:293`) is a
+mechanism, not a verb. It builds a tool's Go on first use, so the `go`
+toolchain is a dependency of the core.
+
+## Tools, by source
+
+| Source | What | Where it lives today |
+|---|---|---|
+| core | the workplace and agentic verbs (sprint, todo, mb, kb, weave, …) | `yoke/` adapters and the yoke packages |
+| optional | third-party and GNU-only utilities | `optional/` adapters; the GNU-only coreutils stay linked |
+| example | apps and skill-scripts | `examples/`, installed by `bashy-defaults` |
+| toolchain | language build tools | `toolchain/` adapters |
+| custom | added later by operators or agents | the `bashy commands add` ring (`internal/agentos/registered.go:143`) |
+
+Naming note: the repository folder `custom/` currently holds the agent-CLI and
+managed-external adapters, not operator-added commands.
+
+The GNU-only coreutils are the names in `coreutils/cmds/all` outside the 116,
+such as `base64 sha256sum realpath mktemp timeout stat seq`. They are
+classified as **optional tools** but stay linked in (operator ruling,
+2026-11-28). They keep `class: core` for source protection.
+
+## Yoke commands built in today
+
+These are linked into `bashy` and run in-process. A tool that is built in is
+a candidate to move out of the binary; Sprint 746 does not move any.
+
+### In-shell applets
+
+From `yoke/cmds/all` plus `yoke/cmds/graph`; all of them are tools:
+
+`ast atq atrm browser cal ncal clip db duration fetch graph gzip gunzip zcat
+hexdump jq lens lens-script ntp sntp tar tokens tree tz watch which why
+wslpath cygpath`
+
+`nft mount umount` are added with `-tags bashy_dks_runtime`.
+
+### Front-door verbs run in-process
+
+These are the `Dispatch` switch (`internal/agentos/agentos.go:708-1455`) minus
+the adapter table (`adapter_dispatch.go:35`).
+
+| Verbs | Kind |
+|---|---|
+| `commands`, `tool`, `model`, `agent`, `skill`, `inspect`, `self`, `src`, `git`, `dag`, `claim` (and their aliases) | **util** (core verbs; `secret`, `ask` and `resource` are core verbs that run as adapters) |
+| `awd`, `jobs` `fg` `bg` `kill` | **util** (front-door spellings of shell builtins) |
+| `help`, `run`, `full`, `out` | tool (the result envelope and help; open question below) |
+| `person` (`people`), `whois`, `instance` | tool (fleet and identity) |
+| `bus`, `notify`, `ping`, `feed`, `activity`, `steward`, `conductor`, `approve` | tool (workplace) |
+| `craft`, `lexicon`, `define`, `agentic`, `check`, `explain` | tool (knowledge, language aids) |
+| `genie`, `ycode`, `mcp`, `install-agent`, `inbox-hook`, `providers`, `search`, `transcribe` | tool (agent) |
+| `shape`, `site`, `app` (`apps`), `conform` | tool (shaping) |
+| `service`, `supervisord`, `serve`, `limit`, `contain`, `proxy`, `linux`, `connect`, `remote` | tool (platform) |
+| `release`, `transpile`, `tmpl`, `dhnt`, `vuln`, `zig-link`, `selftest` (`verify`) | tool (toolchain, diagnostics) |
+| `oci` (`podman`, `docker`, `sandbox`), `otel`, `dks`, `ollama` | tool (engines; fully in-process only in the `bashy_engines` / `bashy_obs` builds) |
+
+The remaining verbs, about 175 spellings (`sprint todo mb inbox kb weave chat
+meet llm …`), already run as adapters, so they are tools by construction.
+
+## Open questions for the owner (not decided in Sprint 746)
+
+- Should `help` and the result-envelope verbs (`run`, `full`, `out`) join the
+  core verbs? They are used by every agent, but they are not in the Sprint 458
+  record.
+- Should the coordination and supply-chain core verbs (`dag`, `claim`,
+  `secret`, `ask`, `resource`, `src`, `git`) stay core? Removing a core verb
+  means amending the Sprint 458 record and changes source protection
+  (`src check`).
+- Should `custom/` be renamed so that "custom" means only operator- and
+  agent-added commands?
+
+## Not in Sprint 746
+
+- Moving a built-in tool out of the binary, which is the Base/Core split
+  (`docs/sprint-355-core-optional-design.md`).
+- Emptying the fleet baseline YAML.
+- Shapeware specs for the rest of the util set.
