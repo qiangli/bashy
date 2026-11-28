@@ -1,6 +1,6 @@
 # Command kinds Contract (`CONTRACT.md`)
 
-Behavioural specification for the `command-kinds` surface: how `bashy commands` classifies one command, and which commands are built in. The pinned bashy reference is the commit in [SKILL.md](SKILL.md). C-01 to C-10 lift the classification that existed before this surface (the invariant `class`, `dispatch_class` and `origin` of `bashy commands NAME --json`). K-01 to K-12 cover the util/tool kind added in Sprint 746. The vocabulary is in the implementation's `docs/commands-utils-tools.md`.
+Behavioural specification for the `command-kinds` surface: how `bashy commands` classifies one command, and which commands are built in. The pinned bashy reference is the commit in [SKILL.md](SKILL.md). C-01 to C-10 lift the classification that existed before this surface (the invariant `class`, `dispatch_class` and `origin` of `bashy commands NAME --json`). K-01 to K-12 cover the util/tool kind added in Sprint 746. B-01 covers the core module boundary added in Sprint 749: the core's definitions (the core verbs and the shell builtin table) moved unchanged into the nested module `github.com/qiangli/yoke/pkg/core`, so C-01 to K-12 keep their output. The vocabulary is in the implementation's `docs/commands-utils-tools.md`.
 
 ## How assertions are judged
 
@@ -216,5 +216,13 @@ The doc's core verbs equal the locked core verb set, and every core verb is a ut
 ```console
 $ session gotest ./internal/agentos TestCommandKindCoreVerbsMatchDoc
 PASS TestCommandKindCoreVerbsMatchDoc
+```
+exit: 0
+
+### B-01
+The core's definitions live in one module that depends only on the standard library, the modules the Bash# binary (`bashsharp` `cmd/bsh`) links, and `gopkg.in/yaml.v3`. The cited test derives the allowed set from `cmd/bsh` at run time and names any other import.
+```console
+$ session gotest ./internal/agentos TestCoreModuleWithinBashSharpGraph
+PASS TestCoreModuleWithinBashSharpGraph
 ```
 exit: 0
