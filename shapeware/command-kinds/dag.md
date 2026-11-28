@@ -25,7 +25,7 @@ if [ -n "$top" ] && [ "$top" != "$(pwd -P)" ] && [ -f "$top/shapeware/index.bsh"
 else
     impl=$(pwd -P)/.shapeware/src
     [ -d "$impl/.git" ] || git clone -q https://github.com/qiangli/bashy.git "$impl"
-    git -C "$impl" checkout -q --detach 2f909056bf8a0fdf287d158a6552df8cefef5ef7
+    git -C "$impl" checkout -q --detach a32a1a39e9a176dbf903d758c706d0ee2def49df
 fi
 printf '%s\n' "$impl" > .shapeware/impl
 echo "implementation: $impl"
@@ -117,7 +117,7 @@ sh ./judge.sh cert "$(pwd -P)/.shapeware/bin" "${CANDIDATE:-}"
 ```
 
 ### mutate
-Mutation-test the built launcher on the gate host. Budget the default CLI mutants times one 10-assertion contract run (seconds per run with warm caches).
+Mutation-test the built launcher on the gate host. Budget the default CLI mutants times one 22-assertion contract run (seconds per run with warm caches).
 Effects: read, write, exec
 Band: none
 

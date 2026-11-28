@@ -11,11 +11,12 @@
     - C-10 reports an unknown name as not found, and nothing else.
 - id: util-tool-kind
   effort: 3
-  status: tbd
+  status: verified
   intent: Ask bashy whether a command is a util (built in, never offered or sold) or a tool (registered with bashy and offerable as a service), and list the commands of each kind.
   acceptance:
-    - bashy commands NAME --json carries "kind" util for every shell builtin, including awd; for a POSIX-required name; for the POSIX provider front; and for a core verb.
-    - It carries "kind" tool for a GNU coreutils name POSIX does not require, for a bashy applet and for a verb outside the core set.
-    - An unknown name carries no kind.
-    - bashy commands --view kind lists the util commands, then the tool commands, and its --json form names the view and gives every command a kind.
+    - K-01, K-02 and K-03 report every shell builtin as a util, bashy's own awd included.
+    - K-04 reports a POSIX-required applet as a util and K-05 a GNU-only applet as a tool; K-06 reports a bashy applet as a tool.
+    - K-07 reports the POSIX provider front as a util, K-08 a core verb as a util and K-09 another verb as a tool.
+    - C-10 shows that an unknown name carries no kind.
+    - K-10 lists the utils, then the tools, and K-11 names the kind view in JSON.
     - session gotest ./internal/agentos TestCommandKindCoreVerbsMatchDoc => PASS TestCommandKindCoreVerbsMatchDoc

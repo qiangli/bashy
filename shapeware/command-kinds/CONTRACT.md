@@ -1,6 +1,6 @@
 # Command kinds Contract (`CONTRACT.md`)
 
-Behavioural specification for the `command-kinds` surface: how `bashy commands` classifies one command, and which commands are built in. The pinned bashy reference is the commit in [SKILL.md](SKILL.md). C-01 to C-10 lift the classification that existed before this surface (the invariant `class`, `dispatch_class` and `origin` of `bashy commands NAME --json`). The vocabulary is in the implementation's `docs/commands-utils-tools.md`.
+Behavioural specification for the `command-kinds` surface: how `bashy commands` classifies one command, and which commands are built in. The pinned bashy reference is the commit in [SKILL.md](SKILL.md). C-01 to C-10 lift the classification that existed before this surface (the invariant `class`, `dispatch_class` and `origin` of `bashy commands NAME --json`). K-01 to K-12 cover the util/tool kind added in Sprint 746. The vocabulary is in the implementation's `docs/commands-utils-tools.md`.
 
 ## How assertions are judged
 
@@ -31,11 +31,14 @@ Behavioural specification for the `command-kinds` surface: how `bashy commands` 
   - `external` is a downloaded, exec'd program; anything else is `skill`.
   - Boundary pair: `commands` is a core verb and `core` (C-08), while `sprint` is not and is `skill` (C-09).
 - The **dispatch class** says how a name resolves: `builtin`, `coreutils` (in-process applet) or `verb` (front door).
+- The **kind** is exactly one of `util` or `tool`. A name is a `util` when it is a shell builtin (bashy's own, such as `awd`, included), or when its class is `core` and it is not a GNU coreutils name that POSIX does not require. Every other known name is a `tool`. An unknown name has no kind. Boundary pairs: `cat` (POSIX-required, core) is a util (K-04) while `base64` (core, GNU, not POSIX-required) is a tool (K-05); `awd` (class `skill`, a shell builtin) is a util (K-03) while `jq` (class `skill`, an applet) is a tool (K-06).
+- A **view** is `bashy commands --view VIEW`. The `kind` view lists the util commands, then the tool commands.
 
 ## Service rules
 
 - **One report per name.** `bashy commands NAME --json` reports what NAME is without running it.
 - **Class is derived, never listed twice.** A name's class follows from the rules in "Definitions"; no assertion depends on package layout.
+- **Kind is derived from class.** There is no second list of utils. The core verbs listed in the implementation's `docs/commands-utils-tools.md` equal the locked core verb set, and a cited go test pins that (K-12).
 
 ### C-01
 A POSIX-required shell builtin is core and resolves as a builtin.
@@ -116,3 +119,102 @@ $ session commands nope-xyz --json
 {"available": false, "class": "not-found", "dispatch_class": "not-found", "name": "nope-xyz", "resolver": "not-found", "schema_version": "bashy-commands-v2"}
 ```
 exit: 1
+
+### K-01
+A POSIX-required shell builtin is a util.
+```console
+$ session commands cd --json
+{"name": "cd", "kind": "util", "...": "..."}
+```
+exit: 0
+
+### K-02
+A shell builtin POSIX does not require is a util.
+```console
+$ session commands shopt --json
+{"name": "shopt", "kind": "util", "...": "..."}
+```
+exit: 0
+
+### K-03
+bashy's own shell builtin is a util, though its class is skill.
+```console
+$ session commands awd --json
+{"name": "awd", "class": "skill", "kind": "util", "...": "..."}
+```
+exit: 0
+
+### K-04
+A POSIX-required coreutils applet is a util.
+```console
+$ session commands cat --json
+{"name": "cat", "class": "core", "kind": "util", "...": "..."}
+```
+exit: 0
+
+### K-05
+A GNU coreutils applet POSIX does not require is a tool, though its class is core.
+```console
+$ session commands base64 --json
+{"name": "base64", "class": "core", "kind": "tool", "...": "..."}
+```
+exit: 0
+
+### K-06
+An in-process applet bashy adds is a tool.
+```console
+$ session commands jq --json
+{"name": "jq", "class": "skill", "kind": "tool", "...": "..."}
+```
+exit: 0
+
+### K-07
+The POSIX provider front is a util.
+```console
+$ session commands posix-providers --json
+{"name": "posix-providers", "kind": "util", "...": "..."}
+```
+exit: 0
+
+### K-08
+A core verb is a util.
+```console
+$ session commands commands --json
+{"name": "commands", "kind": "util", "...": "..."}
+```
+exit: 0
+
+### K-09
+A front-door verb outside the core set is a tool.
+```console
+$ session commands sprint --json
+{"name": "sprint", "kind": "tool", "...": "..."}
+```
+exit: 0
+
+### K-10
+The kind view lists the utils, then the tools.
+```console
+$ session commands --view kind
+kind util (...):
+...
+kind tool (...):
+...
+```
+exit: 0
+
+### K-11
+The kind view's JSON form names the view.
+```console
+$ session commands --view kind --json
+{"view": "kind", "schema_version": "bashy-atlas-v2", "...": "..."}
+```
+exit: 0
+
+### K-12
+The doc's core verbs equal the locked core verb set, and every core verb is a util.
+```console
+$ session gotest ./internal/agentos TestCommandKindCoreVerbsMatchDoc
+PASS TestCommandKindCoreVerbsMatchDoc
+```
+exit: 0
