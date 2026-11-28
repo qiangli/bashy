@@ -144,6 +144,11 @@ The three open questions of Sprint 746 are settled:
   tools. The agent-CLI and managed-external adapters it holds today move to
   `optional/`. Commands that operators and agents add live in the operator
   ring, as they do now.
+- **Amendment, same day: two packagings of optional.**
+  - *Builtin optional* tools stay linked in-process, kept for performance. This is the existing `skill` class ("ships in-process").
+  - *External optional* tools are downloaded and exec'd. This is the existing `external` class.
+  - A tool moves between the two only for a reason, so no Base/Core split is required.
+  - Because builtin optional tools ship in the same binary, the version shared with bash and Bash# is the **core contract** version. The binary's release version also moves when a builtin optional tool changes.
 
 Until the sprint that builds this lands, `src.CoreVerbs()` still lists the
 Sprint 458 set above, and the util list and `kind` follow it. Source
