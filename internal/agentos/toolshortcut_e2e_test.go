@@ -61,9 +61,11 @@ func writeToolShortcutFake(t *testing.T, dir, tool, argvLog string) string {
 }
 
 // runToolShortcutBin runs the built bashy binary with a bounded timeout,
-// inheriting the test's (hermetic) environment.
+// inheriting the test's (hermetic) environment. The timeout is scaled by
+// BASHY_E2E_WAIT_SCALE.
 func runToolShortcutBin(t *testing.T, bin, work string, stdinStr string, timeout time.Duration, args ...string) (string, string, int) {
 	t.Helper()
+	timeout = toolShortcutWait(timeout)
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, bin, args...)
@@ -114,9 +116,39 @@ func toolShortcutPs(pid int) string {
 	return string(out)
 }
 
+// toolShortcutWait scales a harness deadline by BASHY_E2E_WAIT_SCALE (a
+// positive number, default 1), so a loaded or slow venue can stretch every
+// bound wait without editing the test. The waits are condition polls, so a
+// larger scale costs time only when the condition is late.
+func toolShortcutWait(d time.Duration) time.Duration {
+	if s, err := strconv.ParseFloat(strings.TrimSpace(os.Getenv("BASHY_E2E_WAIT_SCALE")), 64); err == nil && s > 0 {
+		return time.Duration(float64(d) * s)
+	}
+	return d
+}
+
+// toolShortcutBanner is what the steerable chat path prints on the PTY once
+// the session is up: its status line, the steer hint and the session id.
+func toolShortcutBanner(tool string) []string {
+	return []string{"chat: ", "steer " + tool, "id " + tool}
+}
+
+// toolShortcutBannerMissing returns the first banner piece the transcript
+// lacks, or "" when it carries them all.
+func toolShortcutBannerMissing(transcript, tool string) string {
+	for _, want := range toolShortcutBanner(tool) {
+		if !strings.Contains(transcript, want) {
+			return want
+		}
+	}
+	return ""
+}
+
 // waitForToolShortcut polls fn until it reports true or the deadline passes.
+// The deadline is scaled by BASHY_E2E_WAIT_SCALE.
 func waitForToolShortcut(t *testing.T, what string, timeout time.Duration, fn func() (string, bool)) string {
 	t.Helper()
+	timeout = toolShortcutWait(timeout)
 	deadline := time.Now().Add(timeout)
 	for {
 		got, ok := fn()
@@ -300,14 +332,19 @@ func runToolShortcutPTY(t *testing.T, bin, work, tool string, toolArgs []string,
 		if code != 0 {
 			return out, false
 		}
-		if strings.Contains(out, tool) {
+		// The session joins the room (and so lists here) before it prints its
+		// "chat: ... steer <tool>" banner: instance open, inbox bind, capture
+		// log and binary resolution sit between the two (yoke chat/interact.go).
+		// Under host load that gap outlasts a poll, so the banner is part of the
+		// condition rather than checked in a snapshot taken at once.
+		if strings.Contains(out, tool) && toolShortcutBannerMissing(snapshot(), tool) == "" {
 			return out, true
 		}
 		return snapshot() + "\n--- sessions ---\n" + out + "\n--- " + childState(), false
 	})
 	_ = sessions
 	got := snapshot()
-	for _, want := range []string{"chat: ", "steer " + tool, "id " + tool} {
+	for _, want := range toolShortcutBanner(tool) {
 		if !strings.Contains(got, want) {
 			t.Fatalf("PTY transcript lacks %q (steerable chat path):\n%s", want, got)
 		}
@@ -379,7 +416,7 @@ func runToolShortcutPTY(t *testing.T, bin, work, tool string, toolArgs []string,
 				t.Fatalf("bashy %s exited: %v\ntranscript:\n%s", tool, exitErr, snapshot())
 			}
 		}
-	case <-time.After(25 * time.Second):
+	case <-time.After(toolShortcutWait(25 * time.Second)):
 		killToolShortcutSession(cmd, exitDone) // whole group, then reaped via exitDone
 		t.Fatalf("bashy %s did not exit after quit\ntranscript:\n%s", tool, snapshot())
 	}
@@ -444,6 +481,16 @@ func TestToolShortcutE2E(t *testing.T) {
 	t.Setenv("PATH", fakeDir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	if strings.TrimSpace(os.Getenv("TERM")) == "" {
 		t.Setenv("TERM", "xterm-256color")
+	}
+
+	// Warm the hermetic HOME once, alone. The first bashy run in a fresh HOME
+	// unpacks its adapter cache (~100 MB under XDG_CACHE_HOME, ~1 GB peak RSS):
+	// about 2 s on an idle Linux lane, and past 15 s on a loaded one while the
+	// first session child unpacks the same cache — which made the first
+	// `chat sessions` poll below miss its per-call bound. That one-time cost is
+	// not what this test measures, so it is paid here under its own deadline.
+	if _, stderr, code := runToolShortcutBin(t, bin, work, "", 90*time.Second, "chat", "sessions"); code != 0 {
+		t.Fatalf("warm-up chat sessions exit=%d\nstderr=%s", code, stderr)
 	}
 
 	// agy with the default yolo: the bypass flag reaches the vendor CLI.
