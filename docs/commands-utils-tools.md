@@ -148,6 +148,7 @@ The three open questions of Sprint 746 are settled:
   - *Builtin optional* tools stay linked in-process, kept for performance. This is the existing `skill` class ("ships in-process").
   - *External optional* tools are downloaded and exec'd. This is the existing `external` class.
   - A tool moves between the two only for a reason, so no Base/Core split is required.
+- **Amendment 2: the core depends only on bash and Bash#.** It may use the standard library and the Bash# module graph, nothing else. A change or pin bump in any non-essential package then never rebuilds the core or invalidates its build and test cache. Today the core verbs sit in `internal/agentos` (268 modules), so Sprint 749 M0 adds a dependency-clean core package with a ratchet test.
   - Because builtin optional tools ship in the same binary, the version shared with bash and Bash# is the **core contract** version. The binary's release version also moves when a builtin optional tool changes.
 
 Until the sprint that builds this lands, `src.CoreVerbs()` still lists the
