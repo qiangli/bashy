@@ -1,30 +1,57 @@
-# Evidence (Sprint 746 U2)
+# Evidence (Sprint 749 M0a: core-module-boundary)
 
 These gates ran on the Windows test host's Linux lane on 2026-11-28, through
 the standard dag targets: `bashy dag -f dag.md source|build|test|cert|mutate|alone`,
 plus `bashy conform spec check .`. The reference bashy was built from the
-certified commit (`reference-commit` in SKILL.md). The run was on the
-integrated branch tip 2a2209ba. The contract has 22 assertions: C-01..C-10 lift
-the invariant class, and K-01..K-12 cover the util/tool kind.
+candidate (`reference-commit` in SKILL.md, 26e715ba) with yoke 9a8cf9c7, on the
+branch tip 4715e28d (the spec change). The contract has 23 assertions:
+C-01..C-10 lift the invariant class, K-01..K-12 cover the util/tool kind, and
+B-01 pins the core module boundary.
 
 | Target | Result | Wall |
 |---|---|---|
-| `source`, `build` | ok | 5 s |
+| `source`, `build` | ok | 19 s |
 | `conform spec check .` | clean | <1 s |
-| `test` | 22/22 PASS (`test-gate.log`) | 19 s |
-| `cert` | PASS, 3 runs, none noisy (`command-kinds-cert.json`, contract sha256 `5e0d6453…` = this CONTRACT.md) | 71 s |
-| `mutate` | strength 94/94 (`command-kinds-mutate.log`) | 1710 s |
-| `alone` | lone copy: source → build → test PASS (`alone-gate.log`) | 36 s |
+| `test` | 23/23 PASS (`test-gate.log`) | 34 s |
+| `cert` | PASS, 3 runs, none noisy (`command-kinds-cert.json`, contract sha256 `c1820a7b…` = this CONTRACT.md) | 133 s |
+| `mutate` | strength 96/96 (`command-kinds-mutate.log`) | 3309 s |
+| `alone` | lone copy: source → build → test PASS (`alone-gate.log`) | 52 s |
 
-The lift round ran at bashy 5e983886, before the feature was built: test 10/10,
-cert PASS, mutate 56/56, alone PASS.
+## The boundary itself (B-01)
 
-Two results are pre-existing and were not caused by this surface:
-- `bashy --bashsharp shapeware/index.bsh check` fails on every surface because
-  a bare `conform` has no `spec` subcommand (bashy todo `7dd90046`). The surface's
-  own lint above is clean.
-- `mutate` took 28 min. Every mutant reruns the whole contract, and that
-  includes the cited go test (K-12). The generic fix is conform todo `1fe89580`.
+- **Negative**: a forbidden import (`github.com/google/uuid`) added to a clone
+  of `yoke/pkg/core` makes `TestCoreModuleWithinBashSharpGraph` fail and name
+  the module (`core-boundary-negative.log`).
+- **Cache**: with bashy building against a yoke clone, two non-essential changes
+  recompiled nothing in the core:
+  - touching an optional package (`pkg/fleet/types.go`): core 0 compiles,
+    control `pkg/src` 1;
+  - bumping a module the core does not link (`github.com/ProtonMail/go-crypto`
+    v1.4.1 → v1.5.2, linked by `pkg/fleet`): core 0 compiles, control
+    `pkg/fleet` 54.
+
+  A first try at the second probe downgraded `google/uuid` below yoke's own
+  requirement, and its control showed 0 compiles. That probe proved nothing; the
+  upgrade above replaced it.
+- **Builds**: `go vet` and `go build` on yoke `pkg/core` and `pkg/src`; bashy
+  `cmd/bashy` for linux, darwin and windows (CGO off); the nested `yoke`,
+  `custom`, `optional` and `toolchain` modules build at the new pins.
+
+## Regression
+
+- bashy `internal/agentos`: 2114 tests pass, none fail. `cmd/bashy`: ok.
+- yoke `pkg/src`, `pkg/fleet`: ok.
+- yoke `pkg/atlas` fails `TestCensusCoversEveryPackage` on `pkg/offer` and
+  `pkg/sharedfiles`. The same failure occurs at yoke 04f13f6d, before this
+  change, so it is pre-existing (umbrella todo `5f0279c455c0`). `pkg/core` has
+  its census entry.
+
+## Undo
+
+The spec change and its candidate are approved and undone as one unit:
+revert the bashy commits (spec change, then candidate, then the `tbd` entry),
+then revert yoke 9a8cf9c7, which restores the definitions inside `pkg/src`.
+No data or record format changed.
 
 `dag: effect cap` lines in the logs are warnings only. Paths in the logs are
 replaced by `<implementation>`, `<scratch>` and `<home>`.

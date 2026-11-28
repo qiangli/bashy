@@ -1,6 +1,6 @@
 {
   "conform_version": "0.1.1",
-  "contract_sha256": "5e0d6453b87191e696ded379f030d7d703dcd794d33a2ff6c588a0c71c8e963d",
+  "contract_sha256": "c1820a7be01d992e3ec800084abaf83d2528e82bff9b4fdc3e352b0861278a51",
   "candidate": {
     "name": "session",
     "digest": "sha256:05eec26f26861eb9ad83f1c262db71a62858b75c3b654475569814a34d1771bf"
@@ -20,6 +20,7 @@
     "noisy": [],
     "reference_runs": [
       {
+        "B-01": "PASS",
         "C-01": "PASS",
         "C-02": "PASS",
         "C-03": "PASS",
@@ -44,6 +45,7 @@
         "K-12": "PASS"
       },
       {
+        "B-01": "PASS",
         "C-01": "PASS",
         "C-02": "PASS",
         "C-03": "PASS",
@@ -68,6 +70,7 @@
         "K-12": "PASS"
       },
       {
+        "B-01": "PASS",
         "C-01": "PASS",
         "C-02": "PASS",
         "C-03": "PASS",
@@ -251,8 +254,15 @@
       "status": "PASS",
       "detail": "ok",
       "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "B-01",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
     }
   ],
-  "timestamp": "2026-11-28T19:20:25Z",
-  "seal": "7375d51fb014278450e1c34909bda02c7ed95602d9bc51a5a3d66da6fdbf7c5e"
+  "timestamp": "2026-11-28T22:21:32Z",
+  "seal": "46ae1fd839f3dd0be0fcae5b1bc0e65c1fbc9f055285d387f9180836434c3706"
 }

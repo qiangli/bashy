@@ -1,0 +1,7 @@
+--- FAIL: TestCoreModuleWithinBashSharpGraph (0.21s)
+    core_module_test.go:60: the core depends on modules outside the Bash# graph:
+          github.com/google/uuid (imported as github.com/google/uuid)
+FAIL
+FAIL	github.com/qiangli/bashy/internal/agentos	0.321s
+FAIL
+negative-exit=1

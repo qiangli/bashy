@@ -92,4 +92,6 @@ KILLED cli K-11/key/schema_version
 KILLED cli K-11/exit
 KILLED cli K-12/output
 KILLED cli K-12/exit
-strength 94/94
+KILLED cli B-01/output
+KILLED cli B-01/exit
+strength 96/96
