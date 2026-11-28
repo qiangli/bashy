@@ -33,6 +33,7 @@ const atlasSchemaVersion = "bashy-atlas-v2"
 type atlasRecord struct {
 	Name          string   `json:"name"`
 	Class         string   `json:"class"`          // invariant core | skill | external
+	Kind          string   `json:"kind"`           // util | tool (commandkind.go)
 	DispatchClass string   `json:"dispatch_class"` // builtin | coreutils | verb
 	Subclass      string   `json:"subclass,omitempty"`
 	Group         string   `json:"group"`
@@ -100,6 +101,7 @@ func atlasCatalog(builtins, core, verbs, hidden []string) []atlasRecord {
 			return
 		}
 		r.Class = string(src.ClassOf(r.Name))
+		r.Kind = commandKind(r.Name, r.Class, r.Origin, r.Posix)
 		seen[r.Name] = true
 		out = append(out, r)
 	}
@@ -693,7 +695,7 @@ func liveAtlas(includeHidden bool) []atlasRecord {
 // --- the views ---------------------------------------------------------------
 
 // atlasViews are the non-classic --view values.
-var atlasViews = []string{"class", "tier", "group", "sdlc", "capabilities", "effects", "web", "origin", "posix", "external", "portable", "shipped", "registered"}
+var atlasViews = []string{"class", "kind", "tier", "group", "sdlc", "capabilities", "effects", "web", "origin", "posix", "external", "portable", "shipped", "registered"}
 
 // atlasGroupDisplayOrder is the presentation order for the group view:
 // classical userland first, then the extended groups.
@@ -869,6 +871,8 @@ func dispatchAtlas(req atlasRequest) int {
 	switch {
 	case req.view == "class":
 		printAtlasByKey(os.Stdout, records, src.CommandClasses(), "class ", func(r atlasRecord) string { return r.Class })
+	case req.view == "kind":
+		printAtlasByKey(os.Stdout, records, []string{kindUtil, kindTool}, "kind ", func(r atlasRecord) string { return r.Kind })
 	case req.view == "posix":
 		printAtlasPosix(os.Stdout, records)
 	case req.view == "external":

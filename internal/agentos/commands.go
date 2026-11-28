@@ -449,6 +449,11 @@ func commandFeatureReport(name string, builtins, core, verbs, hidden []string, g
 			break
 		}
 	}
+	if c, _ := out["class"].(string); c != "" && c != "not-found" {
+		o, _ := out["origin"].(string)
+		p, _ := out["posix"].(bool)
+		out["kind"] = commandKind(name, c, o, p)
+	}
 	// The pinned shared atlas still identifies verify by the former battery name.
 	if name == "verify" {
 		out["alias_of"] = "selftest"
