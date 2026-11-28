@@ -20,3 +20,10 @@
     - C-10 shows that an unknown name carries no kind.
     - K-10 lists the utils, then the tools, and K-11 names the kind view in JSON.
     - session gotest ./internal/agentos TestCommandKindCoreVerbsMatchDoc => PASS TestCommandKindCoreVerbsMatchDoc
+- id: core-module-boundary
+  effort: 3
+  status: tbd
+  intent: Rely on the core staying unchanged when anything non-essential changes. The core's definitions (the core verbs and the shell builtin table) live in one module that depends only on the standard library, the Bash# binary's module graph and gopkg.in/yaml.v3, so a change or pin bump in any other package never rebuilds the core or invalidates its build and test cache.
+  acceptance:
+    - session gotest ./internal/agentos TestCoreModuleWithinBashSharpGraph => PASS TestCoreModuleWithinBashSharpGraph
+    - C-01 to C-10 and K-01 to K-12 keep their output; moving the definitions changes no report.
