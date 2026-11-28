@@ -1,0 +1,21 @@
+# command-kinds feature list (shapeware v0.1). IDs are stable across versions.
+# effort is relative size in Fibonacci points (1, 2, 3, 5, 8, 13 = split it).
+- id: invariant-class
+  effort: 3
+  status: verified
+  intent: Ask bashy what one command is (shell builtin, coreutils applet or front-door verb) and whether it belongs to the immutable core, without running it.
+  acceptance:
+    - C-01 and C-02 report shell builtins as core builtins, and C-03 reports bashy's own builtin awd by its front-door verb.
+    - C-04 and C-05 report POSIX-required and GNU coreutils applets as core, and C-06 reports a bashy applet as skill.
+    - C-07 reports the POSIX provider front as core, C-08 a core verb as core and C-09 another verb as skill.
+    - C-10 reports an unknown name as not found, and nothing else.
+- id: util-tool-kind
+  effort: 3
+  status: tbd
+  intent: Ask bashy whether a command is a util (built in, never offered or sold) or a tool (registered with bashy and offerable as a service), and list the commands of each kind.
+  acceptance:
+    - bashy commands NAME --json carries "kind" util for every shell builtin, including awd; for a POSIX-required name; for the POSIX provider front; and for a core verb.
+    - It carries "kind" tool for a GNU coreutils name POSIX does not require, for a bashy applet and for a verb outside the core set.
+    - An unknown name carries no kind.
+    - bashy commands --view kind lists the util commands, then the tool commands, and its --json form names the view and gives every command a kind.
+    - session gotest ./internal/agentos TestCommandKindCoreVerbsMatchDoc => PASS TestCommandKindCoreVerbsMatchDoc
