@@ -26,8 +26,16 @@ func TestMain(m *testing.M) {
 		main()
 		os.Exit(0)
 	}
-	os.Exit(m.Run())
+	code := m.Run()
+	for _, f := range testCleanups {
+		f()
+	}
+	os.Exit(code)
 }
+
+// testCleanups run after the whole package's tests (e.g. removing the
+// once-built bashy binary of builtBashyBin).
+var testCleanups []func()
 
 // runBashyEntry runs `bashy ARGS...` through main() in dir with env added
 // to the test's environment (minus any inherited boundary).
