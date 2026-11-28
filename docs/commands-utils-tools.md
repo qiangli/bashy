@@ -125,17 +125,31 @@ the adapter table (`adapter_dispatch.go:35`).
 The remaining verbs, about 175 spellings (`sprint todo mb inbox kb weave chat
 meet llm …`), already run as adapters, so they are tools by construction.
 
-## Open questions for the owner (not decided in Sprint 746)
+## Owner ruling, 2026-11-28: the target core (decided, not built)
 
-- Should `help` and the result-envelope verbs (`run`, `full`, `out`) join the
-  core verbs? They are used by every agent, but they are not in the Sprint 458
-  record.
-- Should the coordination and supply-chain core verbs (`dag`, `claim`,
-  `secret`, `ask`, `resource`, `src`, `git`) stay core? Removing a core verb
-  means amending the Sprint 458 record and changes source protection
-  (`src check`).
-- Should `custom/` be renamed so that "custom" means only operator- and
-  agent-added commands?
+The three open questions of Sprint 746 are settled:
+
+- **Core is minimal and stable, like bash and Bash#.** It changes only when
+  the bash or Bash# interface or contract changes, never because a tool is
+  added or modified. bash, Bash# and the core-only bashy are tagged at the
+  same version.
+- **The core verbs are only:** the blank fleet (`model`, `tool`, `agent`),
+  command CRUD (`commands`), and `help` and `version`. `help` and `version`
+  read what they print from configuration and registry data, not from
+  compiled tables, so a new tool needs no core change.
+- **Everything else is optional:** `skill self src git dag inspect secret
+  ask claim resource`, the result-envelope verbs (`run full out`), and every
+  other front-door verb.
+- **`custom/` keeps only the adapter mechanism** (if needed), never actual
+  tools. The agent-CLI and managed-external adapters it holds today move to
+  `optional/`. Commands that operators and agents add live in the operator
+  ring, as they do now.
+
+Until the sprint that builds this lands, `src.CoreVerbs()` still lists the
+Sprint 458 set above, and the util list and `kind` follow it. Source
+protection does not depend on this list: it is per path (`src.PathClass` and
+the protected manifest), so changing the verb set does not change what
+`src check` protects.
 
 ## Not in Sprint 746
 
