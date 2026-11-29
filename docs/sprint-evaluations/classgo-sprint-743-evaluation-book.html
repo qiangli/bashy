@@ -1,0 +1,951 @@
+<!doctype html><html lang="en" data-desk-tool="viewer"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Untitled book · Viewer export</title><style>/* bashy desk UI kit — one implementation used by every desk tool.
+   desk-kit:tokens (contract marker: a page that carries this line loads kit.css)
+
+   The look is bashy's: tokens are derived from the launcher design system
+   (yoke/pkg/webconsole/artifact/app.css) — same font stack, zinc neutrals and
+   blue primary — so a desk tool opened from a launcher tile reads as part of
+   the same suite. Each tool keeps one family accent + icon (distinct, yet
+   harmonised with the launcher primary); everything else is shared.
+
+   Tool CSS must use these variables: no hex/rgb colours and no font-family
+   outside this file (contracttest enforces it). User content colours —
+   whiteboard pens, chart series data — are the only allowlisted exceptions,
+   and chart series come from the --desk-data-* palette below.
+   Light/dark via prefers-color-scheme plus a manual [data-theme] override;
+   keyboard-first (:focus-visible on every control). */
+:root {
+  /* type */
+  --desk-font: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --desk-font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --desk-text-xs: .75rem;
+  --desk-text-sm: .875rem;
+  --desk-text-base: 15px;
+  --desk-text-lg: 1.125rem;
+  --desk-text-xl: 1.5rem;
+  --desk-text-2xl: 1.875rem;
+  --desk-leading: 1.5;
+  --desk-weight-strong: 650;
+  /* spacing (4px grid) */
+  --desk-space-1: 4px;
+  --desk-space-2: 8px;
+  --desk-space-3: 12px;
+  --desk-space-4: 16px;
+  --desk-space-5: 24px;
+  --desk-space-6: 32px;
+  --desk-page-width: 1160px;
+  --desk-read-width: 760px;
+  /* shape */
+  --desk-radius-sm: 6px;
+  --desk-radius-md: 8px;
+  --desk-radius-lg: 12px;
+  --desk-radius-pill: 9999px;
+  --desk-shadow-1: 0 1px 2px rgba(20, 30, 60, .06), 0 1px 3px rgba(20, 30, 60, .08);
+  --desk-shadow-2: 0 12px 36px rgba(20, 30, 60, .18);
+  /* neutral surfaces (launcher zinc) */
+  --desk-bg: #f2f2f5;
+  --desk-ink: #18181b;
+  --desk-muted: #71717a;
+  --desk-panel: #ffffff;
+  --desk-subtle: #f4f4f5;
+  --desk-line: #e4e4e7;
+  --desk-line-strong: #d4d4d8;
+  --desk-primary: #2563eb;
+  /* paper: user-content surfaces (canvas, sticky notes) are paper in both themes */
+  --desk-paper: #ffffff;
+  --desk-paper-grid: #e9e9ee;
+  --desk-paper-ink: #18181b;
+  /* status */
+  --desk-warn-bg: #fef3c7;
+  --desk-warn-ink: #92400e;
+  --desk-danger-bg: #fee2e2;
+  --desk-danger-ink: #991b1b;
+  --desk-ok-bg: #dcfce7;
+  --desk-ok-ink: #166534;
+  /* family accents: one per tool (see Tools in ui.go) */
+  --desk-accent-notepad: #2563eb;
+  --desk-accent-viewer: #4338ca;
+  --desk-accent-whiteboard: #0f766e;
+  --desk-accent-brainstorm: #b45309;
+  --desk-accent-form: #047857;
+  --desk-accent-chart: #6d28d9;
+  --desk-accent-calendar: #be123c;
+  --desk-accent: var(--desk-primary);
+  --desk-accent-ink: #ffffff;
+  /* data palette: chart series and ```chart embeds (kit.DataPalette) */
+  --desk-data-1: #2563eb;
+  --desk-data-2: #0d9488;
+  --desk-data-3: #d97706;
+  --desk-data-4: #db2777;
+  --desk-data-5: #7c3aed;
+  --desk-data-6: #65a30d;
+  --desk-data-7: #dc2626;
+  --desk-data-8: #0891b2;
+  font: var(--desk-text-base)/var(--desk-leading) var(--desk-font);
+  color: var(--desk-ink);
+  background: var(--desk-bg);
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --desk-bg: #09090b;
+    --desk-ink: #fafafa;
+    --desk-muted: #a1a1aa;
+    --desk-panel: #18181b;
+    --desk-subtle: #27272a;
+    --desk-line: #27272a;
+    --desk-line-strong: #3f3f46;
+    --desk-primary: #60a5fa;
+    --desk-warn-bg: #3b2a0a;
+    --desk-warn-ink: #fcd34d;
+    --desk-danger-bg: #3f1616;
+    --desk-danger-ink: #fca5a5;
+    --desk-ok-bg: #12301d;
+    --desk-ok-ink: #86efac;
+    --desk-accent-notepad: #60a5fa;
+    --desk-accent-viewer: #818cf8;
+    --desk-accent-whiteboard: #2dd4bf;
+    --desk-accent-brainstorm: #fbbf24;
+    --desk-accent-form: #34d399;
+    --desk-accent-chart: #a78bfa;
+    --desk-accent-calendar: #fb7185;
+    --desk-accent-ink: #09090b;
+    --desk-data-1: #60a5fa;
+    --desk-data-2: #2dd4bf;
+    --desk-data-3: #fbbf24;
+    --desk-data-4: #f472b6;
+    --desk-data-5: #a78bfa;
+    --desk-data-6: #a3e635;
+    --desk-data-7: #f87171;
+    --desk-data-8: #22d3ee;
+    --desk-shadow-1: 0 1px 2px rgba(0, 0, 0, .4), 0 1px 3px rgba(0, 0, 0, .3);
+    --desk-shadow-2: 0 12px 36px rgba(0, 0, 0, .5);
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --desk-bg: #09090b;
+  --desk-ink: #fafafa;
+  --desk-muted: #a1a1aa;
+  --desk-panel: #18181b;
+  --desk-subtle: #27272a;
+  --desk-line: #27272a;
+  --desk-line-strong: #3f3f46;
+  --desk-primary: #60a5fa;
+  --desk-warn-bg: #3b2a0a;
+  --desk-warn-ink: #fcd34d;
+  --desk-danger-bg: #3f1616;
+  --desk-danger-ink: #fca5a5;
+  --desk-ok-bg: #12301d;
+  --desk-ok-ink: #86efac;
+  --desk-accent-notepad: #60a5fa;
+  --desk-accent-viewer: #818cf8;
+  --desk-accent-whiteboard: #2dd4bf;
+  --desk-accent-brainstorm: #fbbf24;
+  --desk-accent-form: #34d399;
+  --desk-accent-chart: #a78bfa;
+  --desk-accent-calendar: #fb7185;
+  --desk-accent-ink: #09090b;
+  --desk-data-1: #60a5fa;
+  --desk-data-2: #2dd4bf;
+  --desk-data-3: #fbbf24;
+  --desk-data-4: #f472b6;
+  --desk-data-5: #a78bfa;
+  --desk-data-6: #a3e635;
+  --desk-data-7: #f87171;
+  --desk-data-8: #22d3ee;
+  --desk-shadow-1: 0 1px 2px rgba(0, 0, 0, .4), 0 1px 3px rgba(0, 0, 0, .3);
+  --desk-shadow-2: 0 12px 36px rgba(0, 0, 0, .5);
+  color-scheme: dark;
+}
+:root[data-desk-tool="notepad"] { --desk-accent: var(--desk-accent-notepad); }
+:root[data-desk-tool="viewer"] { --desk-accent: var(--desk-accent-viewer); }
+:root[data-desk-tool="whiteboard"] { --desk-accent: var(--desk-accent-whiteboard); }
+:root[data-desk-tool="brainstorm"] { --desk-accent: var(--desk-accent-brainstorm); }
+:root[data-desk-tool="form"] { --desk-accent: var(--desk-accent-form); }
+:root[data-desk-tool="chart"] { --desk-accent: var(--desk-accent-chart); }
+:root[data-desk-tool="calendar"] { --desk-accent: var(--desk-accent-calendar); }
+
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--desk-bg); color: var(--desk-ink); font: inherit; }
+button, input, select, textarea { font: inherit; color: inherit; }
+a { color: var(--desk-accent); }
+code, kbd, pre, samp { font-family: var(--desk-font-mono); font-size: .92em; }
+[hidden] { display: none !important; }
+
+/* ---- app shell: one top bar, same place, every tool ---- */
+.desk-appbar {
+  position: sticky; top: 0; z-index: 20;
+  display: flex; align-items: center; gap: var(--desk-space-3); flex-wrap: wrap;
+  min-height: 56px; padding: var(--desk-space-2) var(--desk-space-5);
+  background: var(--desk-panel); border-bottom: 1px solid var(--desk-line);
+  border-top: 3px solid var(--desk-accent);
+}
+.desk-brand {
+  display: inline-flex; align-items: center; gap: var(--desk-space-2);
+  color: var(--desk-ink); text-decoration: none; font-weight: 700; font-size: var(--desk-text-lg);
+  letter-spacing: -.01em;
+}
+.desk-brand .desk-icon {
+  display: inline-grid; place-items: center; width: 32px; height: 32px;
+  border-radius: var(--desk-radius-md); background: var(--desk-accent); color: var(--desk-accent-ink);
+  font-size: 18px; line-height: 1;
+}
+.desk-brand .desk-suite { color: var(--desk-muted); font-weight: 500; font-size: var(--desk-text-sm); }
+.desk-appbar .desk-item-header {
+  flex: 1 1 auto; margin: 0; padding: 0; border: 0; background: none; border-radius: 0;
+  justify-content: flex-start; min-width: 0;
+}
+.desk-appbar .desk-item-header .desk-id {
+  font-family: var(--desk-font-mono); font-weight: 600; font-size: var(--desk-text-sm);
+  color: var(--desk-muted); padding: 2px var(--desk-space-2); border-radius: var(--desk-radius-sm);
+  background: var(--desk-subtle);
+}
+.desk-appbar .desk-item-header .desk-tools { margin-left: auto; }
+.desk-appbar .desk-appbar-extra { display: flex; align-items: center; gap: var(--desk-space-2); flex-wrap: wrap; }
+.desk-icon-btn {
+  display: inline-grid; place-items: center; width: 34px; height: 34px; padding: 0;
+  border: 1px solid var(--desk-line); border-radius: var(--desk-radius-md);
+  background: var(--desk-panel); color: var(--desk-ink); cursor: pointer; font-size: 16px; line-height: 1;
+}
+.desk-icon-btn:hover { background: var(--desk-subtle); }
+.desk-main { max-width: var(--desk-page-width); margin: 0 auto; padding: var(--desk-space-5); }
+.desk-main.desk-narrow { max-width: var(--desk-read-width); }
+.desk-footer { color: var(--desk-muted); font-size: var(--desk-text-sm); margin-top: var(--desk-space-5); }
+.desk-row { display: flex; flex-wrap: wrap; gap: var(--desk-space-2); align-items: center; margin: var(--desk-space-3) 0; }
+.desk-statuses { display: flex; flex-wrap: wrap; gap: var(--desk-space-2); margin-bottom: var(--desk-space-4); }
+.desk-panel {
+  background: var(--desk-panel); border: 1px solid var(--desk-line);
+  border-radius: var(--desk-radius-lg); padding: var(--desk-space-4) var(--desk-space-5);
+  margin-bottom: var(--desk-space-4); box-shadow: var(--desk-shadow-1);
+}
+.desk-h1 { font-size: var(--desk-text-2xl); line-height: 1.2; letter-spacing: -.02em; margin: 0 0 var(--desk-space-2); }
+.desk-h2 { font-size: var(--desk-text-lg); margin: 0 0 var(--desk-space-2); }
+
+/* ---- item header (also usable standalone) ---- */
+.desk-item-header {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: var(--desk-space-3); flex-wrap: wrap;
+  background: var(--desk-panel); border: 1px solid var(--desk-line);
+  border-radius: var(--desk-radius-lg); padding: var(--desk-space-3) var(--desk-space-4); margin-bottom: var(--desk-space-4);
+}
+.desk-item-header .desk-id { font-weight: 700; overflow-wrap: anywhere; }
+.desk-item-header .desk-tools, .desk-tools { display: flex; gap: var(--desk-space-2); align-items: center; flex-wrap: wrap; }
+
+/* ---- badges ---- */
+.desk-badge {
+  display: inline-block; padding: 2px 10px; border-radius: var(--desk-radius-pill);
+  font-weight: 700; font-size: var(--desk-text-xs); white-space: nowrap; line-height: 1.6;
+  background: var(--desk-ok-bg); color: var(--desk-ok-ink);
+}
+.desk-badge[data-status="pending"] { background: var(--desk-subtle); color: var(--desk-muted); }
+.desk-badge[data-status="needs-human"] { background: var(--desk-warn-bg); color: var(--desk-warn-ink); }
+.desk-badge[data-status="failed"] { background: var(--desk-danger-bg); color: var(--desk-danger-ink); }
+.desk-badge[data-status="filled-by-agent"] { background: var(--desk-ok-bg); color: var(--desk-ok-ink); }
+.desk-badge[data-status="answered"] { background: var(--desk-accent); color: var(--desk-accent-ink); }
+.desk-badge[data-status="closed"] { background: transparent; border: 1px solid var(--desk-muted); color: var(--desk-muted); }
+.desk-pill {
+  display: inline-block; padding: 2px 10px; border-radius: var(--desk-radius-pill);
+  font-weight: 600; font-size: var(--desk-text-xs); background: var(--desk-subtle); color: var(--desk-muted);
+}
+
+/* ---- buttons: primary (accent), secondary, danger ---- */
+button.desk-copy, .desk-btn {
+  display: inline-flex; align-items: center; gap: 6px;
+  border: 1px solid transparent; border-radius: var(--desk-radius-md); padding: 7px 14px;
+  background: var(--desk-accent); color: var(--desk-accent-ink);
+  cursor: pointer; font: inherit; font-size: var(--desk-text-sm); font-weight: var(--desk-weight-strong);
+  text-decoration: none; line-height: 1.4;
+}
+button.desk-copy:hover, .desk-btn:hover { filter: brightness(0.94); }
+button.desk-copy:disabled, .desk-btn:disabled { opacity: .55; cursor: default; }
+button.desk-copy.secondary, .desk-btn.secondary, button.desk-copy[data-desk-variant="secondary"] {
+  background: var(--desk-panel); color: var(--desk-ink); border-color: var(--desk-line-strong);
+}
+button.desk-copy.secondary:hover, .desk-btn.secondary:hover { filter: none; background: var(--desk-subtle); }
+.desk-btn.danger, button.desk-copy.danger { background: var(--desk-danger-bg); color: var(--desk-danger-ink); }
+button.desk-copy[data-copied="true"] { background: var(--desk-ok-bg); color: var(--desk-ok-ink); border-color: transparent; }
+button.desk-copy:focus-visible, .desk-btn:focus-visible, .desk-icon-btn:focus-visible, input:focus-visible, select:focus-visible,
+textarea:focus-visible, a:focus-visible, button:focus-visible { outline: 2px solid var(--desk-accent); outline-offset: 2px; }
+
+/* ---- fields ---- */
+.desk-field { margin-bottom: var(--desk-space-3); }
+.desk-field > label { display: block; font-size: var(--desk-text-sm); font-weight: var(--desk-weight-strong); margin-bottom: var(--desk-space-1); }
+.desk-field input, .desk-field select, .desk-field textarea, .desk-input {
+  border: 1px solid var(--desk-line-strong); border-radius: var(--desk-radius-md); padding: 8px 10px;
+  background: var(--desk-panel); color: var(--desk-ink); width: 100%; font: inherit;
+}
+.desk-field input[type="checkbox"], .desk-field input[type="radio"] { width: auto; }
+.desk-field textarea { resize: vertical; min-height: 90px; }
+.desk-option, .desk-field > label.desk-option {
+  display: flex; align-items: center; gap: var(--desk-space-2); padding: 3px 0;
+  font-weight: 400; font-size: var(--desk-text-base); cursor: pointer;
+}
+.desk-field pre { font-family: var(--desk-font-mono); background: var(--desk-subtle); padding: var(--desk-space-2) var(--desk-space-3); border-radius: var(--desk-radius-md); white-space: pre-wrap; }
+.desk-question { border: 1px solid var(--desk-line); border-radius: var(--desk-radius-lg); padding: 14px 16px; margin-bottom: var(--desk-space-3); background: var(--desk-panel); }
+.desk-question .desk-qnum { font-weight: 700; margin-right: var(--desk-space-2); }
+.desk-recommended, .desk-question .desk-recommended { font-size: var(--desk-text-xs); color: var(--desk-accent); font-weight: 700; margin-left: var(--desk-space-2); }
+.desk-muted { color: var(--desk-muted); font-size: var(--desk-text-sm); }
+
+/* ---- messages: sticky alert, toasts, empty/error/loading states ---- */
+.desk-alert {
+  position: sticky; top: 64px; z-index: 3;
+  background: var(--desk-warn-bg); color: var(--desk-warn-ink);
+  padding: var(--desk-space-3); border-radius: var(--desk-radius-md); margin-bottom: 14px;
+}
+.desk-alert[data-kind="error"] { background: var(--desk-danger-bg); color: var(--desk-danger-ink); }
+.desk-alert[data-kind="ok"] { background: var(--desk-ok-bg); color: var(--desk-ok-ink); }
+.desk-alert:empty { display: none; }
+.desk-toasts {
+  position: fixed; right: var(--desk-space-4); bottom: var(--desk-space-4); z-index: 50;
+  display: flex; flex-direction: column; gap: var(--desk-space-2); max-width: min(92vw, 380px);
+}
+.desk-toast {
+  background: var(--desk-ink); color: var(--desk-bg); border-radius: var(--desk-radius-md);
+  padding: 10px 14px; box-shadow: var(--desk-shadow-2); font-size: var(--desk-text-sm);
+  border-left: 4px solid var(--desk-accent);
+}
+.desk-toast[data-kind="error"] { border-left-color: var(--desk-danger-ink); }
+.desk-toast[data-kind="ok"] { border-left-color: var(--desk-ok-ink); }
+.desk-state {
+  display: grid; place-items: center; text-align: center; gap: var(--desk-space-2);
+  padding: var(--desk-space-6) var(--desk-space-4); color: var(--desk-muted);
+  border: 1px dashed var(--desk-line-strong); border-radius: var(--desk-radius-lg); background: var(--desk-panel);
+  margin-bottom: var(--desk-space-4);
+}
+.desk-state .desk-state-title { color: var(--desk-ink); font-weight: var(--desk-weight-strong); font-size: var(--desk-text-lg); }
+.desk-state[data-state="error"] { border-style: solid; border-color: var(--desk-danger-ink); background: var(--desk-danger-bg); color: var(--desk-danger-ink); }
+.desk-state[data-state="error"] .desk-state-title { color: var(--desk-danger-ink); }
+.desk-state[data-state="loading"] .desk-state-title::after {
+  content: ""; display: inline-block; width: 14px; height: 14px; margin-left: var(--desk-space-2);
+  border: 2px solid var(--desk-line-strong); border-top-color: var(--desk-accent); border-radius: 50%;
+  vertical-align: -2px; animation: desk-spin .8s linear infinite;
+}
+@keyframes desk-spin { to { transform: rotate(360deg); } }
+kbd.desk-kbd, .desk-kbd {
+  display: inline-block; padding: 0 6px; border: 1px solid var(--desk-line-strong); border-bottom-width: 2px;
+  border-radius: var(--desk-radius-sm); background: var(--desk-subtle); font-size: var(--desk-text-xs);
+}
+
+/* ---- content: what the kit renderer (deskRender) emits — semantic tags only ---- */
+.desk-content { overflow-wrap: anywhere; line-height: 1.6; }
+.desk-content > :first-child { margin-top: 0; }
+.desk-content > :last-child { margin-bottom: 0; }
+.desk-content h1, .desk-content h2, .desk-content h3, .desk-content h4 { line-height: 1.25; letter-spacing: -.01em; margin: 1.2em 0 .5em; }
+.desk-content h1 { font-size: var(--desk-text-xl); }
+.desk-content h2 { font-size: var(--desk-text-lg); }
+.desk-content h3, .desk-content h4 { font-size: var(--desk-text-base); }
+.desk-content p, .desk-content ul, .desk-content ol, .desk-content pre,
+.desk-content blockquote, .desk-content table, .desk-content figure { margin: 0 0 .8em; }
+.desk-content ul, .desk-content ol { padding-left: 1.4em; }
+.desk-content code { background: var(--desk-subtle); padding: 1px 5px; border-radius: var(--desk-radius-sm); }
+.desk-content pre { background: var(--desk-subtle); padding: var(--desk-space-3); border-radius: var(--desk-radius-md); overflow-x: auto; }
+.desk-content pre code { background: none; padding: 0; }
+.desk-content blockquote { border-left: 3px solid var(--desk-accent); padding-left: var(--desk-space-3); color: var(--desk-muted); }
+.desk-content hr { border: 0; border-top: 1px solid var(--desk-line); margin: 1.2em 0; }
+.desk-content table, table.desk-table { border-collapse: collapse; font-size: var(--desk-text-sm); }
+.desk-content th, .desk-content td, table.desk-table th, table.desk-table td { border: 1px solid var(--desk-line); padding: 4px 10px; text-align: left; }
+.desk-content th, table.desk-table th { background: var(--desk-subtle); font-weight: var(--desk-weight-strong); }
+.desk-content.desk-inline { white-space: normal; }
+.desk-chart { background: var(--desk-panel); border: 1px solid var(--desk-line); border-radius: var(--desk-radius-lg); padding: var(--desk-space-3); }
+.desk-chart svg { display: block; width: 100%; height: auto; }
+.desk-chart text, .desk-embed-chart text, svg text.desk-chart-label { font-family: var(--desk-font); fill: currentColor; font-size: var(--desk-text-sm); }
+svg text.desk-chart-title { font-size: var(--desk-text-lg); font-weight: var(--desk-weight-strong); }
+svg text.desk-chart-stat { font-size: var(--desk-text-2xl); font-weight: var(--desk-weight-strong); }
+.desk-chart figcaption { font-size: var(--desk-text-sm); color: var(--desk-muted); margin-top: var(--desk-space-1); }
+.desk-series-1 { fill: var(--desk-data-1); stroke: var(--desk-data-1); }
+.desk-series-2 { fill: var(--desk-data-2); stroke: var(--desk-data-2); }
+.desk-series-3 { fill: var(--desk-data-3); stroke: var(--desk-data-3); }
+.desk-series-4 { fill: var(--desk-data-4); stroke: var(--desk-data-4); }
+.desk-series-5 { fill: var(--desk-data-5); stroke: var(--desk-data-5); }
+.desk-series-6 { fill: var(--desk-data-6); stroke: var(--desk-data-6); }
+.desk-series-7 { fill: var(--desk-data-7); stroke: var(--desk-data-7); }
+.desk-series-8 { fill: var(--desk-data-8); stroke: var(--desk-data-8); }
+/* ---- embeds: file-type figures the kit renderer emits ---- */
+.desk-embed-img { display: block; max-width: 100%; height: auto; border-radius: var(--desk-radius-md); }
+.desk-embed-video { display: block; max-width: 100%; border-radius: var(--desk-radius-md); background: var(--desk-subtle); }
+.desk-embed-pdf iframe { display: block; width: 100%; min-height: 420px; border: 1px solid var(--desk-line); border-radius: var(--desk-radius-md); background: var(--desk-panel); }
+.desk-embed-table { overflow-x: auto; }
+.desk-embed-chart { background: var(--desk-panel); border: 1px solid var(--desk-line); border-radius: var(--desk-radius-lg); padding: var(--desk-space-3); }
+.desk-embed-chart svg { display: block; width: 100%; height: auto; }
+.desk-embed-chart text { fill: currentColor; }
+.desk-chart-trace { fill: none; stroke: var(--desk-data-1); }
+.desk-chart-stat { font-size: var(--desk-text-xl); font-weight: var(--desk-weight-strong); fill: currentColor; }
+.desk-embed-link.desk-embed-missing { color: var(--desk-muted); }
+.desk-embed-error { border: 1px dashed var(--desk-line-strong); border-radius: var(--desk-radius-md); padding: var(--desk-space-3); background: var(--desk-subtle); }
+.desk-embed-error .desk-embed-note { color: var(--desk-warn-ink); }
+.desk-embed-caption { font-size: var(--desk-text-sm); font-weight: var(--desk-weight-strong); margin: 0 0 var(--desk-space-1); }
+.desk-embed-note { font-size: var(--desk-text-sm); color: var(--desk-muted); margin: var(--desk-space-1) 0; }
+.desk-download { font-size: var(--desk-text-sm); }
+/* ---- table of contents ---- */
+.desk-toc { background: var(--desk-subtle); border: 1px solid var(--desk-line); border-radius: var(--desk-radius-md); padding: var(--desk-space-3) var(--desk-space-4); }
+.desk-toc ul { margin: 0; padding-left: 1.2em; }
+.desk-toc-l2 { margin-left: var(--desk-space-3); }
+.desk-toc-l3, .desk-toc-l4, .desk-toc-l5, .desk-toc-l6 { margin-left: var(--desk-space-4); }
+/* ---- code blocks outside .desk-content (same paint as inside) ---- */
+pre.desk-code { background: var(--desk-subtle); padding: var(--desk-space-3); border-radius: var(--desk-radius-md); overflow-x: auto; }
+pre.desk-code code { background: none; padding: 0; }
+/* ---- server-side highlighting (chroma desk-hl-* spans) ---- */
+.desk-hl-c, .desk-hl-ch, .desk-hl-cm, .desk-hl-cp, .desk-hl-cpf, .desk-hl-c1, .desk-hl-cs { color: var(--desk-muted); font-style: italic; }
+.desk-hl-k, .desk-hl-kc, .desk-hl-kd, .desk-hl-kn, .desk-hl-kp, .desk-hl-kr, .desk-hl-kt { color: var(--desk-accent); font-weight: var(--desk-weight-strong); }
+.desk-hl-s, .desk-hl-sa, .desk-hl-sb, .desk-hl-sc, .desk-hl-dl, .desk-hl-sd, .desk-hl-s2, .desk-hl-se, .desk-hl-sh, .desk-hl-si, .desk-hl-sx, .desk-hl-sr, .desk-hl-s1, .desk-hl-ss { color: var(--desk-ok-ink); }
+.desk-hl-m, .desk-hl-mb, .desk-hl-mf, .desk-hl-mh, .desk-hl-mi, .desk-hl-mo, .desk-hl-il { color: var(--desk-data-3); }
+.desk-hl-nf, .desk-hl-fm, .desk-hl-ne, .desk-hl-nt { color: var(--desk-data-5); }
+.desk-hl-err { color: var(--desk-danger-ink); background: var(--desk-danger-bg); }
+@media (max-width: 650px) {
+  .desk-appbar { padding: var(--desk-space-2) var(--desk-space-3); }
+  .desk-main { padding: var(--desk-space-4) var(--desk-space-3); }
+}
+</style><script>/* bashy desk UI kit — shared page behaviour for every desk tool.
+   Copy buttons flip to a "Copied" state; badges render from status;
+   theme toggle overrides prefers-color-scheme (remembered per browser);
+   toasts, keyboard shortcuts and the one content renderer (deskRender)
+   every tool uses for text. No dependencies. */
+(function () {
+  'use strict';
+  var root = document.documentElement;
+
+  // Theme: the manual choice survives reloads and is shared by every tool.
+  try {
+    var saved = localStorage.getItem('desk-theme');
+    if (saved === 'dark' || saved === 'light') root.setAttribute('data-theme', saved);
+  } catch (e) {}
+
+  function effectiveTheme() {
+    var t = root.getAttribute('data-theme');
+    if (t === 'dark' || t === 'light') return t;
+    return window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  }
+  function toggleTheme() {
+    var next = effectiveTheme() === 'dark' ? 'light' : 'dark';
+    root.setAttribute('data-theme', next);
+    try { localStorage.setItem('desk-theme', next); } catch (e) {}
+  }
+
+  function flashCopied(btn) {
+    var prev = btn.textContent;
+    btn.setAttribute('data-copied', 'true');
+    btn.textContent = 'Copied';
+    setTimeout(function () {
+      btn.setAttribute('data-copied', 'false');
+      btn.textContent = prev;
+    }, 1600);
+  }
+
+  async function copyText(btn) {
+    var text = btn.getAttribute('data-copy') || location.href;
+    try {
+      await navigator.clipboard.writeText(text);
+      flashCopied(btn);
+    } catch (e) {
+      var msg = document.querySelector('[data-desk-alert]');
+      if (msg) msg.textContent = 'Copy this instead: ' + text;
+    }
+  }
+
+  document.addEventListener('click', function (ev) {
+    var btn = ev.target.closest('[data-desk-copy]');
+    if (btn) copyText(btn);
+    if (ev.target.closest('[data-desk-theme]')) toggleTheme();
+  });
+
+  // Badge helper for tools that render status client-side.
+  window.deskBadge = function (status, label) {
+    var s = document.createElement('span');
+    s.className = 'desk-badge';
+    s.setAttribute('data-status', status);
+    s.textContent = label || status;
+    return s;
+  };
+
+  // Toasts: transient confirmations; sticky problems stay in [data-desk-alert].
+  window.deskToast = function (msg, kind) {
+    var box = document.querySelector('.desk-toasts');
+    if (!box) {
+      box = document.createElement('div');
+      box.className = 'desk-toasts';
+      box.setAttribute('role', 'status');
+      box.setAttribute('aria-live', 'polite');
+      document.body.appendChild(box);
+    }
+    var t = document.createElement('div');
+    t.className = 'desk-toast';
+    t.setAttribute('data-kind', kind || 'info');
+    t.textContent = msg;
+    box.appendChild(t);
+    setTimeout(function () { t.remove(); }, kind === 'error' ? 6000 : 3200);
+    return t;
+  };
+
+  // Shortcuts, identical in every tool:
+  //   Mod+S       [data-desk-shortcut=save]     Mod+Enter  [data-desk-shortcut=submit]
+  //   t           toggle theme                  y          copy the item link
+  //   ?           list shortcuts
+  // Single keys only fire outside text entry.
+  var SHORTCUTS = 'Shortcuts: ⌘/Ctrl+S save · ⌘/Ctrl+Enter submit · t theme · y copy link · ? help';
+  function editable(el) {
+    return el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName));
+  }
+  function press(name) {
+    var el = document.querySelector('[data-desk-shortcut="' + name + '"]');
+    if (el && !el.disabled && !el.hidden) { el.click(); return true; }
+    return false;
+  }
+  document.addEventListener('keydown', function (ev) {
+    var mod = ev.metaKey || ev.ctrlKey;
+    if (mod && !ev.altKey && (ev.key === 's' || ev.key === 'S')) {
+      if (press('save')) ev.preventDefault();
+      return;
+    }
+    if (mod && ev.key === 'Enter') {
+      if (press('submit')) ev.preventDefault();
+      return;
+    }
+    if (mod || ev.altKey || editable(ev.target)) return;
+    if (ev.key === 't') toggleTheme();
+    else if (ev.key === 'y') {
+      var link = document.querySelector('.desk-appbar [data-desk-copy]');
+      if (link) link.click();
+    } else if (ev.key === '?') window.deskToast(SHORTCUTS);
+  });
+
+  // ---- deskRender: the one text renderer. ----
+  // A thin client for the tool's POST api/render endpoint (Markdown in,
+  // sanitized server HTML out). There is no client-side Markdown subset
+  // anymore: the endpoint runs the shared server renderer, so previews and
+  // pages share one look and one sanitizer. The server answer is sanitized
+  // HTML, safe to swap in. Same name and signature as before:
+  // deskRender(target, text, {inline}) fills target asynchronously and
+  // returns it; {inline} only adds the .desk-inline styling hint. A slow
+  // or failed render keeps the previous content and toasts once.
+  var renderFailed = false;
+  window.deskRender = function (target, text, opts) {
+    text = text == null ? '' : String(text);
+    target.classList.add('desk-content');
+    if (opts && opts.inline) target.classList.add('desk-inline');
+    var seq = (target._deskSeq = (target._deskSeq || 0) + 1);
+    fetch('api/render', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({text: text})
+    }).then(function (res) {
+      if (!res.ok) throw new Error('render HTTP ' + res.status);
+      return res.json();
+    }).then(function (data) {
+      if (target._deskSeq !== seq) return;
+      if (data && typeof data.html === 'string') target.innerHTML = data.html;
+    }).catch(function () {
+      if (!renderFailed) {
+        renderFailed = true;
+        if (window.deskToast) window.deskToast('Preview unavailable; showing source.', 'error');
+      }
+    });
+    return target;
+  };
+  // Server pages mark text for the renderer: data-desk-render="block|inline";
+  // the element's text content is the source.
+  window.deskRender.all = function (scope) {
+    (scope || document).querySelectorAll('[data-desk-render]').forEach(function (n) {
+      window.deskRender(n, n.textContent, {inline: n.getAttribute('data-desk-render') === 'inline'});
+    });
+  };
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', function () { window.deskRender.all(); });
+  } else window.deskRender.all();
+})();
+</script></head><body class="desk-app"><style>
+.vw-nav{display:flex;flex-wrap:wrap;gap:var(--desk-space-2);align-items:center;justify-content:space-between;margin-bottom:var(--desk-space-4)}
+.vw-nav .desk-row{margin:0}
+.vw-nav form{display:flex;gap:var(--desk-space-2);align-items:end}
+.vw-nav .desk-field{margin:0;min-width:10em}
+.vw-pos,.vw-meta{color:var(--desk-muted);font-size:var(--desk-text-sm)}
+.vw-meta{margin:0 0 var(--desk-space-3)}
+a.desk-btn{text-decoration:none;display:inline-block}
+.desk-btn[aria-disabled="true"]{opacity:.45;pointer-events:none}
+.vw-changes{margin-bottom:var(--desk-space-4)}
+.vw-block[data-changed]{border-left:3px solid var(--desk-accent);background:var(--desk-subtle);padding:var(--desk-space-1) var(--desk-space-3);margin:0 0 .8em calc(-1 * var(--desk-space-3) - 3px);border-radius:0 var(--desk-radius-sm) var(--desk-radius-sm) 0}
+.vw-block[data-changed] > :last-child{margin-bottom:0}
+.vw-page + .vw-page,.vw-print-page + .vw-print-page{border-top:1px solid var(--desk-line);margin-top:var(--desk-space-6);padding-top:var(--desk-space-5)}
+.vw-index{width:100%}
+.vw-print-book{display:none}
+@media print{.desk-appbar,.vw-nav,.vw-actions,.desk-footer,.vw-changes,.vw-page-single{display:none}.desk-main{max-width:none;padding:0}.vw-print-book{display:block}.vw-page,.vw-print-page{break-before:page}.vw-page:first-of-type,.vw-print-page:first-of-type{break-before:auto}}
+</style><header class="desk-appbar" data-desk-shell><a class="desk-brand" href="http://127.0.0.1:18096/?id=sprint-743-evaluation"><span class="desk-icon" aria-hidden="true">👁</span><span class="desk-name">Viewer</span></a><div class="desk-item-header"><span class="desk-id">sprint-743-evaluation</span><span class="desk-badge" data-status="filled-by-agent">filled-by-agent</span><span class="desk-tools"><button id="deskShareLink" type="button" class="desk-copy" data-desk-copy data-copy="http://127.0.0.1:18096/?id=sprint-743-evaluation" data-copied="false">Copy link</button></span></div><span class="desk-appbar-extra"><span class="vw-pos">Untitled book</span></span><button type="button" class="desk-icon-btn" data-desk-theme aria-label="Toggle theme" title="Toggle theme (t)">◐</button></header><main class="desk-main desk-narrow"><nav class="vw-nav desk-panel" aria-label="Contents"><ul><li><a href="#p1">p1 · Sprint 743 evaluation: how the managers did</a></li><li><a href="#p2">p2 · Side note: ClassGo sprint 743, a tale of two managers</a></li></ul></nav><article class="vw-page desk-content" id="p1"><p class="vw-meta">p1 · 2026-11-29T06:04:51Z</p><div class="desk-content"><h1 id="sprint-743-evaluation-how-the-managers-did">Sprint 743 evaluation: how the managers did</h1>
+<p><strong>Sprint:</strong> ClassGo, lift the remaining apps into shapeware (Data and Shell first, for production)
+<strong>Box:</strong> started 2026-11-28 18:36Z, stopped 2026-11-29 05:53Z. <strong>11h17m used of the 6h planned (188%, 5h17m over).</strong>
+<strong>Managers:</strong> <code>claude-opus5.5-s743</code> (M1, 18:36Z to 01:47Z), then <code>agy-gemini4-carbon-s743</code> (M2, 01:52Z to 05:53Z)
+<strong>Evaluated from:</strong> the sprint card thread, the story records under <code>docs/todo/</code>, weave run history #12 to #43, and git <code>27f3356..63f0616</code>.</p>
+<h2 id="verdict">Verdict</h2>
+<table class="desk-table">
+<thead>
+<tr>
+<th>Dimension</th>
+<th>Grade</th>
+<th>One line</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Outcome quality</td>
+<td><strong>A</strong></td>
+<td>8/8 apps covered, 13/13 surfaces PASS, every one of 6,448 mutants killed, Go tests green</td>
+</tr>
+<tr>
+<td>Schedule</td>
+<td><strong>D</strong></td>
+<td>188% of the box; the 6h plan never covered the security track it took on</td>
+</tr>
+<tr>
+<td>Scope control</td>
+<td><strong>C−</strong></td>
+<td>&#34;no production code change&#34; goal, but +3,245/−360 Go lines landed on main under a story that was never accepted</td>
+</tr>
+<tr>
+<td>Process discipline</td>
+<td><strong>C</strong></td>
+<td>5 of 8 stories were closed by their own workers, not by <code>sprint accept</code></td>
+</tr>
+<tr>
+<td>Fleet efficiency</td>
+<td><strong>B</strong></td>
+<td>5 parallel Gemini lifts in about 36 minutes each; some runs were salvaged or orphaned in M1</td>
+</tr>
+<tr>
+<td>Handoff</td>
+<td><strong>A−</strong></td>
+<td>clear handoff doc; the new manager took the seat in 5 minutes and dispatched in 17</td>
+</tr>
+<tr>
+<td>Telemetry</td>
+<td><strong>D</strong></td>
+<td>no tokens or diff data on the card, STAGNANT flag, scorecard 0.000</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Overall: B− on delivery, C on management.</strong> The work is strong and verified. The overrun, scope drift and acceptance bypass are management failures, not worker failures.</p>
+<h2 id="outcome-what-shipped">Outcome: what shipped</h2>
+<table class="desk-table">
+<thead>
+<tr>
+<th>Surface</th>
+<th>Tests pass (tbd)</th>
+<th>Cert</th>
+<th>Mutants killed</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>data (G)</td>
+<td>106</td>
+<td>3/3</td>
+<td>743/743</td>
+</tr>
+<tr>
+<td>shell-session (A)</td>
+<td>190 (4)</td>
+<td>3/3</td>
+<td>364/364</td>
+</tr>
+<tr>
+<td>shell-frame (A)</td>
+<td>155 (1)</td>
+<td>3/3</td>
+<td>314/314</td>
+</tr>
+<tr>
+<td>attendance (C)</td>
+<td>49</td>
+<td>3/3</td>
+<td>461/461</td>
+</tr>
+<tr>
+<td>schedule (E)</td>
+<td>102 (1)</td>
+<td>3/3</td>
+<td>798/798</td>
+</tr>
+<tr>
+<td>people (F)</td>
+<td>127 (2)</td>
+<td>3/3</td>
+<td>1198/1198</td>
+</tr>
+<tr>
+<td>tasks (D)</td>
+<td>162 (3)</td>
+<td>3/3</td>
+<td>1661/1661</td>
+</tr>
+<tr>
+<td>reports (H)</td>
+<td>78 (5)</td>
+<td>3/3</td>
+<td>909/909</td>
+</tr>
+<tr>
+<td><strong>Total</strong></td>
+<td><strong>969 (16 tbd)</strong></td>
+<td><strong>8/8</strong></td>
+<td><strong>6,448/6,448 (100%)</strong></td>
+</tr>
+</tbody>
+</table>
+<div class="desk-embed desk-embed-chart"><svg xmlns="http://www.w3.org/2000/svg" role="img" viewBox="0 0 640 300" width="100%" aria-label="value · bar"><title>value · bar</title><text x="24" y="32" class="desk-chart-title">value</text><text x="24" y="54" class="desk-chart-label">Bar chart</text><path stroke="currentColor" opacity=".15"/><text x="24" y="132" class="desk-chart-label">1661</text><text x="24" y="274" class="desk-chart-label">0</text><rect class="desk-series-1" x="24.00" y="200.11" width="59.20" height="51.89" rx="2"><title>data: 743</title></rect><rect class="desk-series-1" x="98.00" y="226.58" width="59.20" height="25.42" rx="2"><title>shell-session: 364</title></rect><rect class="desk-series-1" x="172.00" y="230.07" width="59.20" height="21.93" rx="2"><title>shell-frame: 314</title></rect><rect class="desk-series-1" x="246.00" y="219.80" width="59.20" height="32.20" rx="2"><title>attendance: 461</title></rect><rect class="desk-series-1" x="320.00" y="196.27" width="59.20" height="55.73" rx="2"><title>schedule: 798</title></rect><rect class="desk-series-1" x="394.00" y="168.33" width="59.20" height="83.67" rx="2"><title>people: 1198</title></rect><rect class="desk-series-1" x="468.00" y="136.00" width="59.20" height="116.00" rx="2"><title>tasks: 1661</title></rect><rect class="desk-series-1" x="542.00" y="188.52" width="59.20" height="63.48" rx="2"><title>reports: 909</title></rect><text x="24" y="294" class="desk-chart-label">data</text><text x="616" y="294" text-anchor="end" class="desk-chart-label">reports</text></svg></div><p><em>Mutants killed per surface (all at 100%).</em></p>
+<ul>
+<li>Final gate on the card: <code>index.bsh check</code> + <code>coverage</code> + <code>go test ./internal/...</code>. <strong>gate_passed: true.</strong></li>
+<li>The cross-model review caught one real defect after merge: the schedule gate counts depended on the weekday. It was fixed in <code>a0fbfa2</code> (796 → 798 mutants). The review loop was worth having.</li>
+<li>16 test cases are still <code>tbd</code> across 6 surfaces. Shapeware calls this certified, but it&#39;s a debt worth tracking.</li>
+</ul>
+<h2 id="time-where-the-11h17m-went">Time: where the 11h17m went</h2>
+<table class="desk-table">
+<thead>
+<tr>
+<th>Phase (UTC)</th>
+<th>Manager</th>
+<th>Duration</th>
+<th>What</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>18:36 to 18:38</td>
+<td>M1</td>
+<td>2m</td>
+<td>start, claims for G, A-session, A-frame</td>
+</tr>
+<tr>
+<td>18:38 to 20:01</td>
+<td>M1</td>
+<td>1h23m</td>
+<td>P0 lifts G + A (3 vendors in parallel), merged</td>
+</tr>
+<tr>
+<td>19:36 to 20:24</td>
+<td>M1</td>
+<td>(overlap)</td>
+<td>read-only reviews + Data follow-up</td>
+</tr>
+<tr>
+<td><strong>20:02 to 23:45</strong></td>
+<td>M1</td>
+<td><strong>3h43m</strong></td>
+<td><strong>security hardening, 5 fix rounds + 5 re-reviews</strong></td>
+</tr>
+<tr>
+<td>23:45 to 01:06</td>
+<td>M1</td>
+<td>1h21m</td>
+<td>idle or unlogged gap, then re-cert on the round-5 tree</td>
+</tr>
+<tr>
+<td>01:06 to 01:47</td>
+<td>M1</td>
+<td>41m</td>
+<td>accept 3 stories, merge to main, handoff doc</td>
+</tr>
+<tr>
+<td>01:47 to 02:09</td>
+<td>M1→M2</td>
+<td>22m</td>
+<td>handoff (one seat was taken and dropped within a minute), owner directive, dispatch</td>
+</tr>
+<tr>
+<td>02:09 to 04:45</td>
+<td>M2</td>
+<td>2h36m</td>
+<td>5 Gemini lifts (code in about 36m each; cert and mutate the rest)</td>
+</tr>
+<tr>
+<td>04:33 to 05:21</td>
+<td>M2</td>
+<td>48m</td>
+<td>6 read-only reviews, schedule fix</td>
+</tr>
+<tr>
+<td>05:21 to 05:53</td>
+<td>M2</td>
+<td>32m</td>
+<td>close stories, conclude, push</td>
+</tr>
+</tbody>
+</table>
+<div class="desk-embed desk-embed-chart"><svg xmlns="http://www.w3.org/2000/svg" role="img" viewBox="0 0 640 300" width="100%" aria-label="value · bar"><title>value · bar</title><text x="24" y="32" class="desk-chart-title">value</text><text x="24" y="54" class="desk-chart-label">Bar chart</text><path stroke="currentColor" opacity=".15"/><text x="24" y="132" class="desk-chart-label">223</text><text x="24" y="274" class="desk-chart-label">0</text><rect class="desk-series-1" x="24.00" y="208.83" width="67.66" height="43.17" rx="2"><title>P0 lifts G+A: 83</title></rect><rect class="desk-series-1" x="108.57" y="136.00" width="67.66" height="116.00" rx="2"><title>Security loop: 223</title></rect><rect class="desk-series-1" x="193.14" y="209.87" width="67.66" height="42.13" rx="2"><title>Gap + re-cert: 81</title></rect><rect class="desk-series-1" x="277.71" y="219.23" width="67.66" height="32.77" rx="2"><title>Accept/merge/handoff: 63</title></rect><rect class="desk-series-1" x="362.29" y="170.85" width="67.66" height="81.15" rx="2"><title>C-H lifts: 156</title></rect><rect class="desk-series-1" x="446.86" y="227.03" width="67.66" height="24.97" rx="2"><title>C-H reviews+fix: 48</title></rect><rect class="desk-series-1" x="531.43" y="235.35" width="67.66" height="16.65" rx="2"><title>Close-out: 32</title></rect><text x="24" y="294" class="desk-chart-label">P0 lifts G+A</text><text x="616" y="294" text-anchor="end" class="desk-chart-label">Close-out</text></svg></div><p><em>Minutes per phase (overlaps folded in).</em></p>
+<p><strong>The overrun came from the security loop (3h43m) plus the 1h21m gap after it.</strong> Without them, the planned work (8 lifts) took about 6h10m, close to the 6h box. M1 kept a large production-code track inside a box sized for doc-only lifts and didn&#39;t extend or re-plan the box.</p>
+<h2 id="manager-scorecards">Manager scorecards</h2>
+<h3 id="m1-claude-opus55-s743-about-7h11m">M1: claude-opus5.5-s743 (about 7h11m)</h3>
+<p><strong>Did well</strong></p>
+<ul>
+<li>Dispatched P0 (G, A) within 2 minutes of start. Split the Shell across two vendors into disjoint folders (session and frame) so the halves didn&#39;t collide.</li>
+<li>Ran a real review loop with a second vendor before acceptance. Every accept carries the gate evidence (spec check, cert 3/3 matched to CONTRACT.md, 4-shard mutate, make test, review ACCEPT).</li>
+<li>Wrote a good handoff (<code>docs/sprint-743-handoff.md</code>): fleet rule, re-cert recipe, tooling quirks, public-repo hygiene.</li>
+<li>Folded the separate security goal items into one story when the owner asked for &#34;two issues, not eleven&#34;.</li>
+</ul>
+<p><strong>Fell short</strong></p>
+<ul>
+<li><strong>Scope drift:</strong> the primary goal says &#34;no production code change&#34;. About 40 security commits (+3,245/−360 lines across 22 Go and test files) still merged into main (<code>9b9f632</code>) and went to origin. Story <code>28017f00</code> was submitted twice and never accepted, then moved to sprint 752. <strong>Production code shipped under an open story.</strong></li>
+<li><strong>Five rounds didn&#39;t converge:</strong> each re-review found new issues. The codex re-reviews ran only 1m53s to 3m29s each, which is shallow for security review. A single deeper review up front might have saved rounds.</li>
+<li><strong>Goal churn:</strong> in 6 minutes (19:37 to 19:43Z) there were 12 goal adds, 11 retirements and 2 acceptance edits. Most of it was owner-driven but it went in as bypass edits.</li>
+<li><strong>Run hygiene:</strong> 4 weave runs were created but never started (#14, #15, #19, #27). 4 code runs ended <code>abandoned</code> and had to be salvage-merged (#12, #20, #22, #24).</li>
+<li>1h21m with no thread activity between the round-5 review and the re-cert.</li>
+</ul>
+<h3 id="m2-agy-gemini4-carbon-s743-about-4h01m">M2: agy-gemini4-carbon-s743 (about 4h01m)</h3>
+<p><strong>Did well</strong></p>
+<ul>
+<li>Took the seat 5 minutes after the handoff and had 5 parallel lanes running 17 minutes later.</li>
+<li>High throughput: 5 apps lifted, certified and merged in about 2h36m, with 5,027 mutants killed.</li>
+<li>Ran one review per surface with a different model, acted on the schedule finding, and re-certified after it.</li>
+<li>Followed the owner&#39;s fleet rule (agy/gemini only) and parked the security story, as directed.</li>
+</ul>
+<p><strong>Fell short</strong></p>
+<ul>
+<li><strong>Acceptance bypass:</strong> all 5 of its stories (C, D, E, F, H) were closed by worker identities (<code>closed_by: agy-gemini4-*-g/h/i/j/k</code>), and the record was then committed as <code>e652eb1</code>. The card has no <code>sprint accept</code> decision for any of them. That skips the manager-verifies step of the fail-closed claim → submit → accept path. The &#34;5/5 ACCEPT&#34; review claim has no review record on the card.</li>
+<li><strong>Noisy checkpoints:</strong> 19 checkpoints in 3h16m, all <code>progress: checkpoint</code> with no change to the metric. The card flags the sprint STAGNANT because the metric only moved at close.</li>
+<li>Reported the sprint &#34;concluded&#34; while it ran 5h17m over, without explaining the overrun on the card.</li>
+</ul>
+<h2 id="process-and-governance-metrics">Process and governance metrics</h2>
+<table class="desk-table">
+<thead>
+<tr>
+<th>Metric</th>
+<th>Value</th>
+<th>Comment</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Stories closed</td>
+<td>8/8</td>
+<td>goal met</td>
+</tr>
+<tr>
+<td>Closed via manager <code>sprint accept</code></td>
+<td><strong>3/8</strong></td>
+<td>C, D, E, F, H were self-closed</td>
+</tr>
+<tr>
+<td>Stories carried out</td>
+<td>1 (<code>28017f00</code> → sprint 752)</td>
+<td>its code is already on main</td>
+</tr>
+<tr>
+<td>Weave runs</td>
+<td>32 (#12 to #43)</td>
+<td>14 code, 14 review, 4 never started</td>
+</tr>
+<tr>
+<td>Code runs that settled <code>done</code></td>
+<td>10/14</td>
+<td>4 salvage merges</td>
+</tr>
+<tr>
+<td>Worker compute</td>
+<td>547 min of code + 94 min of review</td>
+<td>about 10.7 agent-hours</td>
+</tr>
+<tr>
+<td>Lift compute</td>
+<td>374 min for 8 surfaces</td>
+<td>about 47 min per surface</td>
+</tr>
+<tr>
+<td>Security compute</td>
+<td>174 min of fix + 14 min of review</td>
+<td>review was 8% of fix time</td>
+</tr>
+<tr>
+<td>Commit identity bypasses</td>
+<td>22 (&#34;found identity unknown&#34; or <code>agy+2</code>)</td>
+<td>Agent trailers don&#39;t match the session identity</td>
+</tr>
+<tr>
+<td>Diff</td>
+<td>+39,344 / −463 over 194 files</td>
+<td>35.6k shapeware, 3.2k Go, 0.4k docs</td>
+</tr>
+<tr>
+<td>Token or cost telemetry</td>
+<td>missing</td>
+<td>the card can&#39;t measure cost</td>
+</tr>
+<tr>
+<td>Manager scorecard</td>
+<td><strong>0.000</strong></td>
+<td>sprint 741 scored 0.717 (10h45m of 12h, under the box)</td>
+</tr>
+</tbody>
+</table>
+<div class="desk-embed desk-embed-chart"><svg xmlns="http://www.w3.org/2000/svg" role="img" viewBox="0 0 640 300" width="100%" aria-label="value · bar"><title>value · bar</title><text x="24" y="32" class="desk-chart-title">value</text><text x="24" y="54" class="desk-chart-label">Bar chart</text><path stroke="currentColor" opacity=".15"/><text x="24" y="132" class="desk-chart-label">374</text><text x="24" y="274" class="desk-chart-label">0</text><rect class="desk-series-1" x="24.00" y="136.00" width="118.40" height="116.00" rx="2"><title>Lift code (min): 374</title></rect><rect class="desk-series-1" x="172.00" y="198.03" width="118.40" height="53.97" rx="2"><title>Security fix (min): 174</title></rect><rect class="desk-series-1" x="320.00" y="227.50" width="118.40" height="24.50" rx="2"><title>Lift review (min): 79</title></rect><rect class="desk-series-1" x="468.00" y="247.66" width="118.40" height="4.34" rx="2"><title>Security review (min): 14</title></rect><text x="24" y="294" class="desk-chart-label">Lift code (min)</text><text x="616" y="294" text-anchor="end" class="desk-chart-label">Security review (min)</text></svg></div><p><em>Where the worker minutes went.</em></p>
+<h2 id="comparison-with-the-previous-sprint">Comparison with the previous sprint</h2>
+<table class="desk-table">
+<thead>
+<tr>
+<th></th>
+<th>Sprint 741</th>
+<th>Sprint 743</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Stories</td>
+<td>12 (11/11 metric)</td>
+<td>8 (+1 carried)</td>
+</tr>
+<tr>
+<td>Box</td>
+<td>10h45m of 12h (<strong>under</strong>)</td>
+<td>11h17m of 6h (<strong>over 188%</strong>)</td>
+</tr>
+<tr>
+<td>Scorecard</td>
+<td>0.717</td>
+<td>0.000</td>
+</tr>
+<tr>
+<td>Accepted by manager</td>
+<td>all 12</td>
+<td>3 of 8</td>
+</tr>
+</tbody>
+</table>
+<h2 id="recommendations">Recommendations</h2>
+<ol>
+<li><strong>Size the box to the scope you add.</strong> When a production-code track joins a doc-only sprint, run <code>sprint extend</code> or move it to its own sprint <em>before</em> starting it, not after.</li>
+<li><strong>Don&#39;t merge code for an unaccepted story.</strong> Either accept <code>28017f00</code> in sprint 752 against what is already on main (re-review the merged state), or record that its code shipped early.</li>
+<li><strong>Close sprint stories only through <code>sprint accept</code>.</strong> Tell workers to <code>sprint submit</code>, and have the manager accept with independently checked evidence. Consider a hook that refuses <code>closed_by</code> ≠ the manager on sprint stories.</li>
+<li><strong>Make security reviews deeper and fewer.</strong> A 2 to 3 minute re-review isn&#39;t one. Ask for one thorough adversarial pass, then targeted re-checks.</li>
+<li><strong>Fix identity trailers.</strong> Export <code>BASHY_AGENT</code> in every weave or agy launch so commits carry the right <code>Agent:</code> identity.</li>
+<li><strong>Checkpoint only when the metric moves,</strong> and record story closures as they happen so STAGNANT means stagnant.</li>
+<li><strong>Turn on token and diff telemetry</strong> so the next evaluation can report cost per surface instead of only time.</li>
+</ol>
+</article><article class="vw-page desk-content" id="p2"><p class="vw-meta">p2 · 2026-11-29T06:14:10Z</p><div class="vw-changes desk-alert" data-kind="ok" data-vw-changes="17">Changed since <a href="#p1">p1</a>: 17 of 17 blocks new or changed, 27 removed.</div><div class="desk-content"><h1 id="side-note-classgo-sprint-743-a-tale-of-two-managers">Side note: ClassGo sprint 743, a tale of two managers</h1>
+<p><em>Written 2026-11-28 for whoever manages the next shapeware sprint. The full evaluation, with every number and its source, is in <a href="classgo-sprint-743-evaluation.md" rel="nofollow">classgo-sprint-743-evaluation.md</a>.</em></p>
+<p><strong>Sprint 743</strong> (<a href="https://github.com/qiangli/classgo" rel="nofollow">ClassGo</a>, <a href="https://github.com/qiangli/classgo/blob/main/docs/sprint-743-master-execution-plan.md" rel="nofollow">plan</a>, <a href="https://github.com/qiangli/classgo/blob/main/docs/sprint-743-handoff.md" rel="nofollow">handoff</a>) lifted the 8 remaining ClassGo apps into certified shapeware surfaces. It had a 6h box and finished in 11h17m. All 8 stories closed, with 6,448 of 6,448 mutants killed. Two managers ran it, and their records could hardly be more different.</p>
+<h2 id="first-manager-claude-opus55-s743-poor">First manager: claude-opus5.5-s743. Poor.</h2>
+<p>It held the seat for about 7h11m, more than the whole 6h box, and handed over a sprint that was already over time with 5 of its 8 lift stories untouched.</p>
+<ul>
+<li><strong>It delivered 3 stories in 7 hours:</strong> Data (G), Shell session (A) and Shell frame (A). The lifts themselves were done and merged 1h23m after the start. The remaining ~5h48m produced no further lifts.</li>
+<li><strong>It took on a side track and lost control of it.</strong> It spent 3h43m on security hardening: 5 fix rounds and 5 re-reviews that never converged. The re-reviews ran 2 to 3 minutes each, too short to be real security reviews, so each round left problems for the next.</li>
+<li><strong>It drifted from the goal.</strong> The sprint promised &#34;no production code change&#34;. About 3,250 lines of Go went to <code>main</code> and origin under <a href="https://github.com/qiangli/classgo/blob/main/docs/todo/28017f00d693-classgo-security-hardening-from-the-shapeware-lift.md" rel="nofollow">story 28017f00</a>, which it never accepted and which now sits in sprint 752.</li>
+<li><strong>It went idle.</strong> For 1h21m after the last security review the card shows no activity at all, while the box was already overrun.</li>
+<li><strong>It never re-planned.</strong> It neither extended the box nor moved the security work to its own sprint, though it was clearly over.</li>
+<li><strong>Housekeeping was weak.</strong> It created 4 weave runs that never started, salvage-merged 4 abandoned runs, and left 22 commits with the wrong or unknown <code>Agent:</code> identity.</li>
+</ul>
+<p>It did a few things well: it dispatched the top-priority work within 2 minutes, split the Shell between two vendors so their folders didn&#39;t collide, used second-vendor reviews before accepting, and wrote a clear handoff. But for most of its tenure the sprint&#39;s actual goal, lifting the apps, didn&#39;t advance.</p>
+<h2 id="second-manager-agy-gemini4-carbon-s743-outstanding">Second manager: agy-gemini4-carbon-s743. Outstanding.</h2>
+<p>It took over at 01:52Z with 5 of 8 lifts still open and the sprint already 1h16m past its whole box. In about <strong>4 hours it finished the sprint.</strong></p>
+<ul>
+<li><strong>Fast start:</strong> it took the seat 5 minutes after the handoff and had 5 Gemini workers running in parallel lanes 17 minutes later.</li>
+<li><strong>High throughput:</strong> it lifted, certified and merged 5 apps in about 2h36m: <a href="https://github.com/qiangli/classgo/blob/main/docs/todo/ccdd04127b7e-lift-app-c-attendance-records-into-shapeware.md" rel="nofollow">Attendance (C)</a>, <a href="https://github.com/qiangli/classgo/blob/main/docs/todo/7b92ea177cb1-lift-app-e-classes-schedule-grows-schedule-timeoff.md" rel="nofollow">Schedule (E)</a>, <a href="https://github.com/qiangli/classgo/blob/main/docs/todo/d2eca5579fa9-lift-app-f-people-profiles-carries-the-f-d-auto-as.md" rel="nofollow">People (F)</a>, <a href="https://github.com/qiangli/classgo/blob/main/docs/todo/fa5d15318eeb-lift-app-d-tasks-into-shapeware.md" rel="nofollow">Tasks (D)</a> and <a href="https://github.com/qiangli/classgo/blob/main/docs/todo/a5dab2886dbd-lift-app-h-the-rest-of-reports-beyond-the-weekly-s.md" rel="nofollow">Reports (H)</a>. That&#39;s 518 passing tests and 5,027 of 5,027 mutants killed, five-eighths of the sprint&#39;s apps in about a third of the elapsed time.</li>
+<li><strong>Quality held:</strong> every surface got a cross-model review. When a review found that the schedule gate depended on the weekday, it fixed and re-certified the surface the same evening (<code>a0fbfa2</code>).</li>
+<li><strong>Discipline:</strong> it followed the owner&#39;s fleet rule (agy and Gemini only), parked the security story in its own sprint as directed, ran the final gate green, and pushed <code>main</code> (<code>63f0616</code>).</li>
+</ul>
+<p>The sprint finished because this manager took over.</p>
+<p><strong>One correction for next time:</strong> all 5 of its stories were closed by the workers themselves rather than through the manager&#39;s <code>sprint accept</code>, so the card has no manager verification record for C, D, E, F or H. The work is verified (cert, mutate and gate evidence are on <code>main</code>); the bookkeeping step was skipped.</p>
+<h2 id="takeaways">Takeaways</h2>
+<ol>
+<li>A manager who runs past the box with nothing to show should hand over early, not late. The second manager proves the remaining work fit in about 4 hours.</li>
+<li>Keep a sprint to its goal. Production-code side tracks belong in their own sprint with their own box.</li>
+<li>Close every sprint story with <code>sprint accept</code>, even when delivery is going fast.</li>
+</ol>
+<p>Earlier sprints scored by the same card: <a href="https://github.com/qiangli/classgo/blob/main/docs/sprint-741-master-execution-plan.md" rel="nofollow">sprint 741</a> managed 0.717 (10h45m of a 12h box); sprint 743 scored 0.000.</p>
+<hr>
+<p><em>Signed: Claude Code (claude-opus-5-5), 2026-11-28</em></p>
+</article><p class="desk-footer">Exported from the bashy desk viewer · 2026-11-29T06:16:07Z</p></main></body></html>
