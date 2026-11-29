@@ -4,7 +4,7 @@ kind: bug
 title: 'weave isolation: classify foreign submodule commits as foreign, not a violation'
 seq: 3358
 status: todo
-priority: p2
+priority: p3
 labels:
     - sprint-tooling
 reporter: claude-opus5.5
@@ -21,3 +21,5 @@ Code inspected: yoke pkg/weave/weave_isolation.go weaveIsolationCheck already ig
 Change: when the only escaped path is a submodule gitlink/tree and the new submodule commits carry provenance trailers of a different sprint/story or agent than the run, classify them as foreign changes (reported, not a violation), as story-store paths are today. A change with no trailers, or by the run's own agent, stays a violation.
 
 Acceptance: unit tests for the foreign-trailer case (not violated, listed as foreign) and the own-agent and untrailered cases (violated). Regression: existing weave isolation tests.
+
+Reconciled 2026-11-29 against Sprint 743 (delivered with the same bashy tools and shapeware procedures): KEEP at p3: tooling gap, low cost. A different sprint's commits (743 docs in the shared bashy checkout, against the 'bashy weave list before committing in a shared checkout' practice) flagged every 749 run. The guard flagged a real outside change correctly; classifying commits with foreign provenance trailers would stop one sprint's slip from blocking another sprint's pulls. Not a cause of the 749 stall.

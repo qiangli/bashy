@@ -21,3 +21,5 @@ Code inspected: yoke pkg/weave/sprint_commit_attribution.go compares the story a
 Change: first verify the cause (how weave assign builds the worker environment). If BASHY_AGENT leaks, set it to the worker's own identity in the run environment. Then, for commits made inside a weave run workspace, refuse a mismatched Agent trailer (the run's identity is known), keeping the existing logged override.
 
 Acceptance: unit tests: a worker run environment carries its own BASHY_AGENT; a mismatched Agent trailer in a run workspace is refused with the override named; outside a run the current warn behaviour is unchanged. Regression: weave_commit_identity tests.
+
+Reconciled 2026-11-29 against Sprint 743 (delivered with the same bashy tools and shapeware procedures): KEEP: tooling gap, seen across managers. Sprint 743 shows the same class under different managers: commit attribution warnings for 'found identity unknown' (19:35-19:36 PST 11-28) and 'agy+2' (20:31 and 20:45 PST), and the weave merge commits 1c37a29, 5957625, 5edc382, 1f097d9 and 16bb7dc carry no Agent trailer. Add to scope: weave pull's own merge commit carries the run's Agent trailer.
