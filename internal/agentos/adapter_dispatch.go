@@ -200,53 +200,53 @@ var adaptedVerbs = map[string][2]string{
 	"login":       {"yoke", "login"},
 	"mirror":      {"yoke", "mirror"},
 
-	// custom/ — binmgr-managed external CLIs (Cluster 5A).
-	"loom":        {"custom", "loom"},
-	"zot":         {"custom", "zot"},
-	"seaweedfs":   {"custom", "seaweedfs"},
-	"kopia":       {"custom", "kopia"},
-	"act":         {"custom", "act"},
-	"act-runner":  {"custom", "act-runner"},
-	"gh":          {"custom", "gh"},
-	"rclone":      {"custom", "rclone"},
-	"kubectl":     {"custom", "kubectl"},
-	"helm":        {"custom", "helm"},
-	"govulncheck": {"custom", "govulncheck"},
-	"osv-scanner": {"custom", "osv-scanner"},
-	"osvscanner":  {"custom", "osv-scanner"},
-	"grype":       {"custom", "grype"},
+	// optional/ — binmgr-managed external CLIs (Cluster 5A).
+	"loom":        {"optional", "loom"},
+	"zot":         {"optional", "zot"},
+	"seaweedfs":   {"optional", "seaweedfs"},
+	"kopia":       {"optional", "kopia"},
+	"act":         {"optional", "act"},
+	"act-runner":  {"optional", "act-runner"},
+	"gh":          {"optional", "gh"},
+	"rclone":      {"optional", "rclone"},
+	"kubectl":     {"optional", "kubectl"},
+	"helm":        {"optional", "helm"},
+	"govulncheck": {"optional", "govulncheck"},
+	"osv-scanner": {"optional", "osv-scanner"},
+	"osvscanner":  {"optional", "osv-scanner"},
+	"grype":       {"optional", "grype"},
 
-	// custom/ — declarative registry CLIs (Cluster 5B).
-	"aws":           {"custom", "aws"},
-	"az":            {"custom", "az"},
-	"gcloud":        {"custom", "gcloud"},
-	"glab":          {"custom", "glab"},
-	"gws":           {"custom", "gws"},
-	"doctl":         {"custom", "doctl"},
-	"gitea":         {"custom", "gitea"},
-	"karmadactl":    {"custom", "karmadactl"},
-	"rg":            {"custom", "rg"},
-	"tofu":          {"custom", "tofu"},
-	"m365":          {"custom", "m365"},
-	"gam":           {"custom", "gam"},
-	"psql":          {"custom", "psql"},
-	"mongosh":       {"custom", "mongosh"},
-	"valkey-cli":    {"custom", "valkey-cli"},
-	"snow":          {"custom", "snow"},
-	"mosquitto":     {"custom", "mosquitto"},
-	"rabbitmqadmin": {"custom", "rabbitmqadmin"},
-	"kcat":          {"custom", "kcat"},
-	"sf":            {"custom", "sf"},
-	"stripe":        {"custom", "stripe"},
-	"twilio":        {"custom", "twilio"},
-	"slack":         {"custom", "slack"},
+	// optional/ — declarative registry CLIs (Cluster 5B).
+	"aws":           {"optional", "aws"},
+	"az":            {"optional", "az"},
+	"gcloud":        {"optional", "gcloud"},
+	"glab":          {"optional", "glab"},
+	"gws":           {"optional", "gws"},
+	"doctl":         {"optional", "doctl"},
+	"gitea":         {"optional", "gitea"},
+	"karmadactl":    {"optional", "karmadactl"},
+	"rg":            {"optional", "rg"},
+	"tofu":          {"optional", "tofu"},
+	"m365":          {"optional", "m365"},
+	"gam":           {"optional", "gam"},
+	"psql":          {"optional", "psql"},
+	"mongosh":       {"optional", "mongosh"},
+	"valkey-cli":    {"optional", "valkey-cli"},
+	"snow":          {"optional", "snow"},
+	"mosquitto":     {"optional", "mosquitto"},
+	"rabbitmqadmin": {"optional", "rabbitmqadmin"},
+	"kcat":          {"optional", "kcat"},
+	"sf":            {"optional", "sf"},
+	"stripe":        {"optional", "stripe"},
+	"twilio":        {"optional", "twilio"},
+	"slack":         {"optional", "slack"},
 
-	// custom/ — lean external engine & observability shims (Cluster 5C).
-	"podman":  {"custom", "podman"},
-	"oci":     {"custom", "podman"},
-	"sandbox": {"custom", "podman"},
-	"docker":  {"custom", "podman"},
-	"otel":    {"custom", "otel"},
+	// optional/ — lean external engine & observability shims (Cluster 5C).
+	"podman":  {"optional", "podman"},
+	"oci":     {"optional", "podman"},
+	"sandbox": {"optional", "podman"},
+	"docker":  {"optional", "podman"},
+	"otel":    {"optional", "otel"},
 }
 
 func isAdaptedVerb(name string) bool {
@@ -263,9 +263,9 @@ func lookupAdaptedVerb(name string) (folder, entry string, ok bool) {
 }
 
 // customAgentCLIEntries lists the shipped baseline steerable agent CLIs that
-// carry dedicated standalone adapters under bashy/custom/<tool>/. Any other
+// carry dedicated standalone adapters under bashy/optional/<tool>/. Any other
 // steerable tool dynamically added via $BASHY_TOOLS_PATH / ~/.config/bashy/tools
-// routes through bashy/custom/agent-cli/. Kept separate from adaptedVerbs so
+// routes through bashy/optional/agent-cli/. Kept separate from adaptedVerbs so
 // steerable tool shortcuts preserve their exact lowest-precedence dispatch slot
 // after coreutils, registry, user-registered commands, and embedded skill docs.
 var customAgentCLIEntries = map[string]bool{

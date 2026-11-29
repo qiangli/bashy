@@ -15,7 +15,7 @@ import (
 	"strings"
 )
 
-var folders = []string{"optional", "toolchain", "yoke", "examples", "custom"}
+var folders = []string{"optional", "toolchain", "yoke", "examples"}
 
 var extraExampleScripts = map[string]bool{
 	"examples/defaults/bashy-defaults.bsh":                true,

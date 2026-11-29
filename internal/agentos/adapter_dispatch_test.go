@@ -228,13 +228,13 @@ func TestEmbeddedAdaptersMatchSourceTree(t *testing.T) {
 		}
 	}
 	for tool := range customAgentCLIEntries {
-		p := "custom/" + tool + "/" + tool + ".bsh"
+		p := "optional/" + tool + "/" + tool + ".bsh"
 		if _, exists := embedded[p]; !exists {
 			t.Errorf("customAgentCLIEntries[%q] -> %s is missing from adapterembed.FS", tool, p)
 		}
 	}
-	if _, exists := embedded["custom/agent-cli/agent-cli.bsh"]; !exists {
-		t.Error("custom/agent-cli/agent-cli.bsh is missing from adapterembed.FS")
+	if _, exists := embedded["optional/agent-cli/agent-cli.bsh"]; !exists {
+		t.Error("optional/agent-cli/agent-cli.bsh is missing from adapterembed.FS")
 	}
 }
 
@@ -274,7 +274,7 @@ func TestResolveAndRunEmbeddedAdapterEmptyHomeAndCwd(t *testing.T) {
 			{"yoke", "dag"},
 			{"optional", "jq"},
 			{"toolchain", "cmake"},
-			{"custom", "gh"},
+			{"optional", "gh"},
 			{"examples", "desktop"},
 			{"examples", "desk/notepad"},
 		} {
@@ -605,7 +605,7 @@ func TestStage0StatsAdapterEndToEndParity(t *testing.T) {
 		t.Fatalf("dag --help: code=%d stderr=%q stdout=%q", dagCode, dagErr, dagOut)
 	}
 
-	// custom/ Group 1: binmgr-managed external CLIs
+	// optional/ Group 1: binmgr-managed external CLIs
 	for _, verb := range []string{"gh", "kubectl", "helm"} {
 		out, errStr, code := run("", verb, "--explain")
 		if code != 0 || errStr != "" || !strings.Contains(out, "explain: "+verb+" (not executed)") {
@@ -613,7 +613,7 @@ func TestStage0StatsAdapterEndToEndParity(t *testing.T) {
 		}
 	}
 
-	// custom/ Group 2: declarative registry CLIs
+	// optional/ Group 2: declarative registry CLIs
 	for _, verb := range []string{"aws", "gcloud", "doctl"} {
 		out, errStr, code := run("", verb, "--explain")
 		if code != 0 || errStr != "" || !strings.Contains(out, "explain: "+verb+" (not executed)") {
@@ -621,13 +621,13 @@ func TestStage0StatsAdapterEndToEndParity(t *testing.T) {
 		}
 	}
 
-	// custom/ Group 3: lean otel
+	// optional/ Group 3: lean otel
 	otelOut, otelErr, otelCode := run("", "otel", "--help")
 	if otelCode != 0 || otelErr != "" || !strings.Contains(otelOut, "serve") {
 		t.Fatalf("otel --help: code=%d stderr=%q stdout=%q", otelCode, otelErr, otelOut)
 	}
 
-	// custom/ Group 4: steerable agent CLIs
+	// optional/ Group 4: steerable agent CLIs
 	for _, tool := range []string{"claude", "codex", "agy"} {
 		out, errStr, code := run("", tool, "--help")
 		if code != 0 || errStr != "" || !strings.Contains(out, "session:  "+tool) {

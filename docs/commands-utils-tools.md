@@ -80,8 +80,7 @@ toolchain is a dependency of the core.
 | toolchain | language build tools | `toolchain/` adapters |
 | custom | added later by operators or agents | the `bashy commands add` ring (`internal/agentos/registered.go:143`) |
 
-Naming note: the repository folder `custom/` currently holds the agent-CLI and
-managed-external adapters, not operator-added commands.
+Naming note: the repository folder `custom/` now holds only the adapter mechanism (`custom/internal/adapter`, `custom/internal/toolshortcut`); the agent-CLI and managed-external adapters have moved to `optional/` (Sprint #749 M3).
 
 The GNU-only coreutils are the names in `coreutils/cmds/all` outside the 116,
 such as `base64 sha256sum realpath mktemp timeout stat seq`. They are

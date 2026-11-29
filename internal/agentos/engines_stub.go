@@ -35,7 +35,7 @@ func dispatchEngine(arg string) {
 		}
 		dispatchOllamaEngine()
 	case "podman":
-		dispatchExit(runCommandAdapter("custom", "podman", arg, os.Args[2:]))
+		dispatchExit(runCommandAdapter("optional", "podman", arg, os.Args[2:]))
 	case "dks":
 		if handled, code := handleDKSScope(os.Args[2:]); handled {
 			dispatchExit(code)

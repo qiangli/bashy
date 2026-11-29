@@ -2,7 +2,7 @@
 // See LICENSE for licensing information
 
 // Package adapterembed embeds the Bash# command adapter scripts (.bsh) from
-// optional/, toolchain/, yoke/, examples/, and custom/ into the bashy binary
+// optional/, toolchain/, yoke/, and examples/ (custom/ is now mechanism-only and embeds no .bsh) into the bashy binary
 // as the last-resort fallback in resolveAdapterScript. Only the .bsh adapter
 // wrappers are embedded; command Go sources stay unembedded and build on demand.
 //
@@ -15,11 +15,11 @@ import (
 	"strings"
 )
 
-//go:embed optional toolchain yoke examples custom
+//go:embed optional toolchain yoke examples
 var FS embed.FS
 
 // Folders lists the top-level adapter trees embedded in FS.
-var Folders = []string{"optional", "toolchain", "yoke", "examples", "custom"}
+var Folders = []string{"optional", "toolchain", "yoke", "examples"}
 
 // ExtraExampleScripts lists adapter/helper .bsh scripts under examples/ whose
 // filenames do not match their immediate parent directory name.

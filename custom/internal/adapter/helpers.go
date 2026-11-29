@@ -116,11 +116,24 @@ func ForwardSignals(p *os.Process) func() {
 // AssertStandaloneDeps proves that the standalone command package builds under
 // GOWORK=off and links no other command packages (neither other bashy packages,
 // yoke/cmds/*, coreutils/cmds/*, nor unrelated yoke/external/* command packages).
+//
+// selfEntry is the bare tool directory name; the entry lives under custom/
+// or optional/ depending on its packaging (Sprint 749 M3 moved tool
+// adapters from custom/<tool> to optional/<tool>), so both roots are
+// allowed. The adapter and toolshortcut mechanisms are retained under
+// custom/ as the one implementation; optional/ reaches them only through
+// the non-internal bridge packages custom/adapter and custom/toolshortcut
+// (custom/internal/* is an internal package, visible only to custom/
+// code), so both the mechanism and its bridge are always allowed.
 func AssertStandaloneDeps(t *testing.T, selfEntry string, allowedExtPkgs ...string) {
 	t.Helper()
 	allow := map[string]bool{
-		"github.com/qiangli/bashy/custom/" + selfEntry:     true,
-		"github.com/qiangli/bashy/custom/internal/adapter": true,
+		"github.com/qiangli/bashy/custom/" + selfEntry:         true,
+		"github.com/qiangli/bashy/optional/" + selfEntry:       true,
+		"github.com/qiangli/bashy/custom/internal/adapter":      true,
+		"github.com/qiangli/bashy/custom/adapter":               true,
+		"github.com/qiangli/bashy/custom/internal/toolshortcut": true,
+		"github.com/qiangli/bashy/custom/toolshortcut":          true,
 	}
 	for _, p := range allowedExtPkgs {
 		allow[p] = true
