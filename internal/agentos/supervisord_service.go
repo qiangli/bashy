@@ -164,7 +164,7 @@ func resolveUnitRuntime(ctx context.Context, u fleet.Service) (service.Runtime, 
 		rt.Env[s.Env] = v
 	}
 	if u.Download != nil {
-		p, err := fleet.Command{Name: u.Name, Download: u.Download}.Ensure(ctx)
+		p, err := fleet.EnsureCommand(ctx, fleet.Command{Name: u.Name, Download: u.Download})
 		if err != nil {
 			return rt, fmt.Errorf("download: %w", err)
 		}

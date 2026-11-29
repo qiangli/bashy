@@ -8,6 +8,8 @@ import (
 	"os"
 	"os/exec"
 
+	"github.com/qiangli/yoke/pkg/core/registered"
+
 	"github.com/qiangli/bash/interp"
 
 	"github.com/qiangli/bashy/internal/tmpl"
@@ -26,11 +28,11 @@ func init() {
 func tmplEngine(name string) (tmpl.Engine, bool) {
 	if rec, ok := registeredLookup(name); ok {
 		return func(ctx context.Context, argv []string, stderr io.Writer) (string, error) {
-			bound, err := interp.BindCommandSchema(rec.Name, registeredSchema(rec.Args), append([]string{rec.Name}, argv...))
+			bound, err := interp.BindCommandSchema(rec.Name, registered.Schema(rec.Args), append([]string{rec.Name}, argv...))
 			if err != nil {
 				return "", err
 			}
-			full, err := registeredArgv(ctx, rec, bound[1:])
+			full, err := registeredRuntime().Argv(ctx, rec, bound[1:])
 			if err != nil {
 				return "", err
 			}

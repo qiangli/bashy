@@ -87,7 +87,7 @@ func selectExplicitProvider(role, name string, request any, records []fleet.Comm
 		if !rec.ProvidesRole(role) {
 			return "", fmt.Errorf("provider %q does not declare %q; inspect `bashy commands show %s`", name, role, name)
 		}
-		if verdict := rec.Applicability(probes); !verdict.Applicable {
+		if verdict := fleet.CommandApplicability(rec, probes); !verdict.Applicable {
 			return "", fmt.Errorf("provider %q is unavailable on this host: %s", name, verdict.Failing)
 		}
 		if ok, reason := rec.AcceptsJSON(request); !ok {

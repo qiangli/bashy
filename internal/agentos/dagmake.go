@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/qiangli/yoke/pkg/core/registered"
+
 	"github.com/qiangli/bash/interp"
 	"github.com/qiangli/yoke/pkg/dag"
 )
@@ -385,7 +387,7 @@ func dagMakeHandler() func(interp.ExecHandlerFunc) interp.ExecHandlerFunc {
 				return next(ctx, args)
 			}
 			hc := interp.HandlerCtx(ctx)
-			env := handlerEnv(hc.Env)
+			env := registered.HandlerEnv(hc.Env)
 			plan, ok := wantsDagMake(hc.Dir, args[1:], env)
 			if !ok {
 				return next(ctx, args)
@@ -424,26 +426,4 @@ func tryDagMakeFrontDoor(args []string, stdin io.Reader, stdout, stderr io.Write
 		return 0, false
 	}
 	return tryDagMakeFrontDoorAt(dir, args, nil, stdin, stdout, stderr)
-}
-
-// commandResolverFor composes the resolver wireExec hands the interpreter:
-// the registered ring's, widened so `type make` / `command -v make` name
-// what actually runs — the in-process coreutils applet (plus, off the
-// POSIX branch, this fallthrough) — instead of whatever make the host PATH
-// happens to hold. Path stays empty on purpose: `command -v` then prints
-// the bare name, which re-resolves to the applet, and `type -p` honestly
-// prints nothing (there is no make file). Schema stays nil, so the exec
-// ladder is untouched. Certification runs stand down entirely.
-func commandResolverFor(posix bool) interp.CommandResolverFunc {
-	return func(name string) (interp.ResolvedCommand, bool) {
-		if name == "make" && !certProfile() {
-			desc := "make is a bashy in-process applet (coreutils POSIX make"
-			if !posix {
-				desc += "; with no makefile in the directory it forwards to bashy dag"
-			}
-			desc += ")"
-			return interp.ResolvedCommand{Desc: desc}, true
-		}
-		return registeredResolver(name)
-	}
 }

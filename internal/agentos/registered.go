@@ -10,13 +10,14 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/qiangli/bash/expand"
 	"github.com/qiangli/bash/interp"
 
 	"github.com/qiangli/coreutils/tool"
 	"github.com/qiangli/yoke/external/registry"
 	"github.com/qiangli/yoke/pkg/assetring"
 	"github.com/qiangli/yoke/pkg/atlas"
+	corefleet "github.com/qiangli/yoke/pkg/core/fleet"
+	"github.com/qiangli/yoke/pkg/core/registered"
 	"github.com/qiangli/yoke/pkg/fleet"
 )
 
@@ -141,11 +142,7 @@ func resetRegisteredIndex() {
 // registeredLookup resolves a registered command by name or alias, against
 // the ring as it is on disk right now (see registeredIndexFor).
 func registeredLookup(name string) (fleet.Command, bool) {
-	if name == "" || certProfile() {
-		return fleet.Command{}, false
-	}
-	r, ok := registeredIndexFor(true).byName[name]
-	return r, ok
+	return registeredRuntime().Lookup(name)
 }
 
 // registeredNames returns the visible registered command names, sorted.
@@ -232,169 +229,17 @@ func reservedCommandName(name string) (string, bool) {
 	return "", false
 }
 
-// registeredArgv resolves a record to the argv that runs it: a download
-// record is provisioned first (cache-first; the record's digest is the trust
-// root), an exec record splices the user args, a script body re-enters bashy.
-func registeredArgv(ctx context.Context, rec fleet.Command, args []string) ([]string, error) {
-	bin := ""
-	if rec.Mode() == atlas.RegisteredDownload {
-		p, err := rec.Ensure(ctx)
-		if err != nil {
-			return nil, err
-		}
-		bin = p
-	}
-	argv := rec.Argv(bashySelfPath(), bin, args)
-	if len(argv) == 0 {
-		return nil, fmt.Errorf("registered command %q has no runnable implementation", rec.Name)
-	}
-	return shapedRegisteredArgv(rec.Name, argv)
-}
-
-// registeredResolver is the ring's answer to the shell's OWN introspection —
-// `type`, `command -v`, `command -V` — wired through interp.CommandResolver
-// on both wireExec branches. Dispatch alone is not enough: a registered name
-// RAN while `command -v NAME` said not found, so a script that probes before
-// calling (the idiom every portable script uses) concluded the command was
-// absent. The resolver reports the name exactly where the exec rung sits —
-// after the shell's own names, before PATH — and stands down with
-// registeredLookup under VSC_PROFILE=cert.
-//
-// Path is deliberately empty for every mode, so `command -v NAME` prints the
-// bare NAME (the builtin/function shape): an exec record's argv[0] may carry
-// baked arguments (`git log --oneline`) that `$(command -v gl)` would lose,
-// and a download record's binary may not be provisioned yet. `type -t` says
-// `file` — of bash's closed vocabulary, the one a script switching on it
-// expects for something the shell hands off rather than runs itself.
-//
-// Schema is the record's persisted `args:` (fleet.Command.Args) projected
-// field for field onto interp.CommandSchema (registeredSchema). The runner
-// binds and validates an invocation against it BEFORE the exec rung sees
-// the argv, so a script body is never entered on bad input; bashy only
-// copies — yoke owns the record and sh owns the ONE binder. A record
-// without `args:` hands over a nil Schema: the pre-schema pass-through, argv
-// untouched.
-func registeredResolver(name string) (interp.ResolvedCommand, bool) {
-	rec, ok := registeredLookup(name)
-	if !ok {
-		return interp.ResolvedCommand{}, false
-	}
-	desc := fmt.Sprintf("%s is a bashy registered command (%s)", name, rec.Mode())
-	if name != rec.Name {
-		desc = fmt.Sprintf("%s is a bashy registered command (%s, alias of %s)", name, rec.Mode(), rec.Name)
-	}
-	return interp.ResolvedCommand{Desc: desc, Schema: registeredSchema(rec.Args)}, true
-}
-
-// registeredSchema is the plain copy from the persisted record type to the
-// interpreter's: the two are declared field for field (yoke
-// pkg/fleet/command_schema.go mirrors sh interp/api.go) precisely so this
-// adapter carries no rule of its own. nil in, nil out — an absent `args:`
-// must stay absent, not become an empty schema that accepts no arguments.
-func registeredSchema(args *fleet.CommandSchema) *interp.CommandSchema {
-	if args == nil {
-		return nil
-	}
-	schema := &interp.CommandSchema{}
-	if len(args.Positionals) > 0 {
-		schema.Positionals = make([]interp.CommandParameter, len(args.Positionals))
-		for i, p := range args.Positionals {
-			schema.Positionals[i] = interp.CommandParameter{
-				Name:     p.Name,
-				Type:     p.Type,
-				Required: p.Required,
-				Default:  p.Default,
-				Enum:     slices.Clone(p.Enum),
-			}
-		}
-	}
-	if len(args.Flags) > 0 {
-		schema.Flags = make([]interp.CommandFlag, len(args.Flags))
-		for i, f := range args.Flags {
-			schema.Flags[i] = interp.CommandFlag{
-				Name:      f.Name,
-				Shorthand: f.Shorthand,
-				Type:      f.Type,
-				Required:  f.Required,
-				Default:   f.Default,
-				Enum:      slices.Clone(f.Enum),
-			}
-		}
-	}
-	return schema
-}
-
-// registeredHandler is the innermost ExecHandler rung. It sits AFTER the
-// coreutils applet handler on both wireExec branches, so an applet always
-// wins and every middleware outside it has already seen the registered
-// name. A miss falls through to the interpreter's PATH exec unchanged.
-func registeredHandler() func(interp.ExecHandlerFunc) interp.ExecHandlerFunc {
-	return func(next interp.ExecHandlerFunc) interp.ExecHandlerFunc {
-		return func(ctx context.Context, args []string) error {
-			if len(args) == 0 {
-				return next(ctx, args)
-			}
-			rec, ok := registeredLookup(args[0])
-			if !ok {
-				return next(ctx, args)
-			}
-			hc := interp.HandlerCtx(ctx)
-			argv, err := registeredArgv(ctx, rec, args[1:])
-			if err != nil {
-				fmt.Fprintf(hc.Stderr, "bashy: %s: %v\n", args[0], err)
-				return interp.ExitStatus(126)
-			}
-			if len(rec.Env) == 0 && rec.Cwd == "" {
-				// The interpreter's own exec runs argv[0] (now an absolute path,
-				// a PATH name, or bashy itself) with the handler's dir/env/stdio.
-				return next(ctx, argv)
-			}
-			cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
-			cmd.Dir = hc.Dir
-			if rec.Cwd != "" {
-				cmd.Dir = rec.Cwd
-			}
-			cmd.Env = interp.NativeExecEnv(append(handlerEnv(hc.Env), rec.Env...), argv[0])
-			cmd.Stdin, cmd.Stdout, cmd.Stderr = hc.Stdin, hc.Stdout, hc.Stderr
-			if err := cmd.Run(); err != nil {
-				if ee, ok := err.(*exec.ExitError); ok {
-					return interp.ExitStatus(uint8(ee.ExitCode()))
-				}
-				fmt.Fprintf(hc.Stderr, "bashy: %s: %v\n", args[0], err)
-				return interp.ExitStatus(126)
-			}
-			return nil
-		}
-	}
-}
-
-// handlerEnv flattens the interpreter environment to KEY=VALUE, the shape a
-// spawned process observes (set variables only).
-func handlerEnv(env expand.Environ) []string {
-	if env == nil {
-		return nil
-	}
-	var out []string
-	env.Each(func(name string, vr expand.Variable) bool {
-		if vr.IsSet() {
-			out = append(out, name+"="+vr.String())
-		}
-		return true
-	})
-	return out
-}
-
 // runRegisteredFrontDoor runs `bashy NAME args…`: the same argv the rung
 // builds, as a direct child with inherited stdio and status passthrough —
 // the shape every bin-managed external's front door has.
 func runRegisteredFrontDoor(rec fleet.Command, args []string) int {
-	bound, err := interp.BindCommandSchema(rec.Name, registeredSchema(rec.Args), append([]string{rec.Name}, args...))
+	bound, err := interp.BindCommandSchema(rec.Name, registered.Schema(rec.Args), append([]string{rec.Name}, args...))
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "bashy: %v\n", err)
 		return 2
 	}
 	args = bound[1:]
-	argv, err := registeredArgv(context.Background(), rec, args)
+	argv, err := registeredRuntime().Argv(context.Background(), rec, args)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "bashy: %s: %v\n", rec.Name, err)
 		return 126
@@ -487,4 +332,29 @@ func registeredFeatureFields(out map[string]any, name string) {
 			out["path"] = p
 		}
 	}
+}
+
+func registeredRuntime() registered.Commands {
+	return registered.Commands{
+		Find: func(name string) (fleet.Command, bool) {
+			record, ok := registeredIndexFor(true).byName[name]
+			return record, ok
+		},
+		Installer:     corefleet.InstallCommandFunc(fleet.EnsureCommand),
+		SelfPath:      bashySelfPath,
+		ShapeArgv:     shapedRegisteredArgv,
+		Certification: certProfile,
+	}
+}
+
+func commandResolverFor(posix bool) interp.CommandResolverFunc {
+	return registeredRuntime().Resolver(posix)
+}
+
+func registeredResolver(name string) (interp.ResolvedCommand, bool) {
+	return registeredRuntime().Resolve(name)
+}
+
+func registeredHandler() func(interp.ExecHandlerFunc) interp.ExecHandlerFunc {
+	return registeredRuntime().Handler()
 }
