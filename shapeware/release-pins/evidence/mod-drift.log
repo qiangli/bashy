@@ -1,0 +1,18 @@
+in-sync  github.com/bashsharp/bashsharp -> bash v0.0.0-20261122134408-5c52281f7136
+in-sync  github.com/bashsharp/bashsharp -> coreutils v0.0.0-20261126163007-96e079612fa5
+in-sync  github.com/qiangli/coreutils -> bash v0.0.0-20261122134408-5c52281f7136
+in-sync  github.com/qiangli/yoke -> bash v0.0.0-20261122134408-5c52281f7136
+in-sync  github.com/qiangli/yoke -> coreutils v0.0.0-20261126163007-96e079612fa5
+in-sync  github.com/qiangli/yoke/pkg/core -> bash v0.0.0-20261122134408-5c52281f7136
+in-sync  github.com/qiangli/ycode -> bashsharp v0.0.0-20261129101443-4e6f132f11c1
+in-sync  github.com/qiangli/ycode -> bash v0.0.0-20261122134408-5c52281f7136
+cycle    github.com/qiangli/ycode -> bashy v1.0.0-rc.9-dev.0.20261129130007-39fa0a34b0c4 pinned 39fa0a34b0c4, HEAD 705fadb1a141
+in-sync  github.com/qiangli/ycode -> coreutils v0.0.0-20261126163007-96e079612fa5
+in-sync  github.com/qiangli/ycode -> yoke v0.0.0-20261129102048-f2b81755997d
+in-sync  github.com/qiangli/ycode -> yoke/pkg/core v0.0.0-20261129102048-f2b81755997d
+in-sync  github.com/qiangli/bashy -> bashsharp v0.0.0-20261129101443-4e6f132f11c1
+in-sync  github.com/qiangli/bashy -> bash v0.0.0-20261122134408-5c52281f7136
+in-sync  github.com/qiangli/bashy -> coreutils v0.0.0-20261126163007-96e079612fa5
+in-sync  github.com/qiangli/bashy -> ycode v0.3.1-dev.0.20261129130804-c9f1007bb039
+in-sync  github.com/qiangli/bashy -> yoke v0.0.0-20261129102048-f2b81755997d
+in-sync  github.com/qiangli/bashy -> yoke/pkg/core v0.0.0-20261129102048-f2b81755997d

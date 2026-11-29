@@ -1,0 +1,19 @@
+Bashy root and cmd/bashy
+baseline test actions: pass=250, skip=10
+candidate test actions: pass=252, skip=10
+baseline package actions: build-fail=1, fail=1, pass=1
+  build-fail: .
+  fail: .
+candidate package actions: pass=2
+new failures: 0
+
+Bashy internal/agentos (both checkouts with no parent go.work)
+baseline test actions: pass=2119, skip=12
+candidate test actions: pass=2119, skip=12
+baseline package actions: pass=1
+candidate package actions: pass=1
+new failures: 0
+
+Standalone TestPilotCatalogDispatchE2E comparison
+bashy-base: --- SKIP: TestPilotCatalogDispatchE2E (0.00s)
+bashy: --- SKIP: TestPilotCatalogDispatchE2E (0.00s)

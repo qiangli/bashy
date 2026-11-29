@@ -1,0 +1,8 @@
+==> test
+dag: effect cap: target "test": "sh" needs unknown not in Effects: exec,read,write
+PASS R-01 ok
+PASS R-02 ok
+PASS R-03 ok
+PASS R-04 ok
+PASS R-05 ok
+dag: 1 target(s) ok

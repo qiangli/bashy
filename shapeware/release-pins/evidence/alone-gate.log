@@ -1,0 +1,19 @@
+==> alone
+==> source
+implementation: <implementation>
+dag: 1 target(s) ok
+==> build
+ok  	github.com/qiangli/bashy	0.005s [no tests to run]
+ok  	github.com/qiangli/bashy/internal/agentos	0.119s [no tests to run]
+bashy, GNU Bash 5.3 compatible, version 5.3.0(1)-bashy
+dag: 1 target(s) ok
+==> test
+dag: effect cap: target "test": "sh" needs unknown not in Effects: exec,read,write
+PASS R-01 ok
+PASS R-02 ok
+PASS R-03 ok
+PASS R-04 ok
+PASS R-05 ok
+dag: 1 target(s) ok
+dag: effect cap: target "alone": "rm" needs destroy not in Effects: exec,net,priv,read,write
+dag: 1 target(s) ok

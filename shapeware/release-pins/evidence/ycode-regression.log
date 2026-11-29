@@ -1,0 +1,13 @@
+baseline test actions: fail=4, pass=2287, skip=53
+  fail: github.com/qiangli/ycode/pkg/ycode TestHarnessStreamWaitsForAppendNotifications
+  fail: github.com/qiangli/ycode/pkg/ycodecli TestTUIClearOverPTY
+  fail: github.com/qiangli/ycode/pkg/ycodecli TestTUIConfigAndInitOverPTY
+  fail: github.com/qiangli/ycode/pkg/ycodecli TestTUIOverPTY
+candidate test actions: fail=1, pass=2290, skip=53
+  fail: github.com/qiangli/ycode/pkg/ycode TestHarnessStreamWaitsForAppendNotifications
+baseline package actions: fail=2, pass=81, skip=28
+  fail: github.com/qiangli/ycode/pkg/ycode
+  fail: github.com/qiangli/ycode/pkg/ycodecli
+candidate package actions: fail=1, pass=82, skip=28
+  fail: github.com/qiangli/ycode/pkg/ycode
+new failures: 0

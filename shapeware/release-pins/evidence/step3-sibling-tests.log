@@ -1,0 +1,6 @@
+=== RUN   TestSiblingPinsAgree
+--- PASS: TestSiblingPinsAgree (0.03s)
+=== RUN   TestSiblingPinsRejectStaleYcode
+--- PASS: TestSiblingPinsRejectStaleYcode (0.00s)
+PASS
+ok  	github.com/qiangli/bashy	0.031s

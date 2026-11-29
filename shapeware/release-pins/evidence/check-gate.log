@@ -1,0 +1,9 @@
+==> check
+dag: effect cap: target "check": "conform" needs exec not in Effects: read
+dag: effect cap: target "check": "bashy" needs exec not in Effects: read
+PASS shapeware/agent-identity
+PASS shapeware/command-kinds
+PASS shapeware/hitl
+PASS shapeware/release-pins
+PASS shapeware/shape
+dag: 1 target(s) ok

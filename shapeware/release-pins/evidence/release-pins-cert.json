@@ -1,0 +1,88 @@
+{
+  "conform_version": "0.1.1",
+  "contract_sha256": "b2b78338cbf16cd65717eefe97034738a49b5c9357fe2f19660bf2d29c80eec7",
+  "candidate": {
+    "name": "session",
+    "digest": "sha256:05eec26f26861eb9ad83f1c262db71a62858b75c3b654475569814a34d1771bf"
+  },
+  "reference": {
+    "name": "session",
+    "digest": "sha256:05eec26f26861eb9ad83f1c262db71a62858b75c3b654475569814a34d1771bf"
+  },
+  "environment": {
+    "os": "linux",
+    "arch": "amd64",
+    "go_version": "go1.27.4",
+    "shell": "sh"
+  },
+  "baseline": {
+    "runs": 3,
+    "noisy": [],
+    "reference_runs": [
+      {
+        "R-01": "PASS",
+        "R-02": "PASS",
+        "R-03": "PASS",
+        "R-04": "PASS",
+        "R-05": "PASS"
+      },
+      {
+        "R-01": "PASS",
+        "R-02": "PASS",
+        "R-03": "PASS",
+        "R-04": "PASS",
+        "R-05": "PASS"
+      },
+      {
+        "R-01": "PASS",
+        "R-02": "PASS",
+        "R-03": "PASS",
+        "R-04": "PASS",
+        "R-05": "PASS"
+      }
+    ]
+  },
+  "layers": {
+    "cli": "PASS"
+  },
+  "verdict": "PASS",
+  "results": [
+    {
+      "layer": "cli",
+      "name": "R-01",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "R-02",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "R-03",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "R-04",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "R-05",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    }
+  ],
+  "timestamp": "2026-11-29T13:13:12Z",
+  "seal": "3381cbc26f9d0193b0815ae65ecee13e785060ee1835ffe5f49bc50f8d92b4dc"
+}

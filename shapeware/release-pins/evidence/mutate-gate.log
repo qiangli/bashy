@@ -1,0 +1,14 @@
+==> mutate
+dag: effect cap: target "mutate": "sh" needs unknown not in Effects: exec,read,write
+KILLED cli R-01/output
+KILLED cli R-01/exit
+KILLED cli R-02/output
+KILLED cli R-02/exit
+KILLED cli R-03/output
+KILLED cli R-03/exit
+KILLED cli R-04/output
+KILLED cli R-04/exit
+KILLED cli R-05/output
+KILLED cli R-05/exit
+strength 10/10
+dag: 1 target(s) ok
