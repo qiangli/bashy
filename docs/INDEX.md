@@ -39,6 +39,9 @@
 - [Agentic blocks and shaping](agentic-block-shaping.md) — Sprint 564 documentation spike: explicit source/CLI composition, existing scope boundary and follow-up gaps.
 - [Sprint 564 validation](s564-validation.md) — exact H2 census baseline comparison; two unchanged failures, not a passing test.
 - [Sprint 562 manager handoff retro](retro-s562-manager-handoff.md) — what worked and what hurt in the S562 warm handoff; input to Sprints 568 and 570.
+- [ClassGo sprint 743 evaluation](sprint-evaluations/classgo-sprint-743-evaluation.md) — how the two managers of the ClassGo shapeware-lift sprint did: time per phase (11h17m of a 6h box), quality (6,448/6,448 mutants killed), scope, acceptance and fleet metrics, and recommendations.
+- [ClassGo sprint 743 side note](sprint-evaluations/classgo-sprint-743-side-note.md) — the short version: a poor first manager and an outstanding successor that finished the sprint in about 4 hours; links to the ClassGo repo and stories.
+- [ClassGo sprint 743 evaluation book (HTML)](sprint-evaluations/classgo-sprint-743-evaluation-book.html) — the two pages above exported from the bashy viewer as one self-contained HTML file.
 
 - [Sprint 560 and selected 539 master execution plan](plan-s560-s539-master-execution.md) — bounded post-migration repairs, sandbox and guard follow-ups, protected conformance investigation, architecture decisions, and evidence-based acceptance.
 
