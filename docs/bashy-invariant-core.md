@@ -6,12 +6,12 @@ class for one command.
 
 | Class | Meaning |
 |---|---|
-| `core` | The shell builtins, POSIX and GNU utilities, POSIX providers, and the 14 verbs required to run and repair Bashy |
-| `skill` | Other Bashy commands, including registered commands; their source can be changed through the local source workflow |
+| `core` | The shell builtins, POSIX and GNU utilities, POSIX providers, and the five core Bashy verbs |
+| `skill` | Other Bashy commands, including builtin optional and registered commands. Source edits follow the path protections in the manifest |
 | `external` | Pinned third-party tools that Bashy downloads and executes |
 
-The 14 core verbs are `agent`, `model`, `tool`, `skill`, `self`, `src`, `git`,
-`dag`, `commands`, `inspect`, `secret`, `ask`, `claim`, and `resource`.
+The five core verbs are `agent`, `model`, `tool`, `commands`, and `help`.
+The manifest keeps the source paths for `src`, `secret`, and `self` core or protected.
 Protection applies to source paths rather than whole commands. `bashy src show
 NAME` reports a command's pinned source and any protected parts; `bashy src
 fetch [repo]` fetches a pinned OSS checkout; `bashy src check` reports edits to
