@@ -1738,12 +1738,24 @@ func runFleet(noun string, args []string) {
 		dispatchExit(2)
 	}
 	cmd.Use = typed
+	applyFleetVersion(noun, cmd)
 	setCobraArgs(cmd, args)
 	if err := cmd.Execute(); err != nil {
 		fmt.Fprintf(os.Stderr, "bashy %s: %v\n", typed, err)
 		dispatchExit(exit(err))
 	}
 	dispatchExit(0)
+}
+
+// applyFleetVersion gives the core fleet verbs (agent, model, tool — not
+// person, whois or optional tools) a --version that prints the same banner
+// line as line 1 of `bashy --version` (Sprint #749 M2).
+func applyFleetVersion(noun string, cmd *cobra.Command) {
+	switch noun {
+	case "agent", "model", "tool":
+		cmd.Version = cli.VersionBanner()
+		cmd.SetVersionTemplate("{{.Version}}\n")
+	}
 }
 
 // fleetNoun folds a fleet noun's hidden plural spelling onto its canonical

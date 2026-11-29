@@ -133,6 +133,8 @@ github.com/bahlo/generic-list-go v0.2.0 h1:5sz/EEAK+ls5wF+NeqDpk5+iNdMDXrh3z3nPn
 github.com/bahlo/generic-list-go v0.2.0/go.mod h1:2KvAjgMlE5NNynlg/5iLrrCCZ2+5xWbdbCW3pNTGyYg=
 github.com/bashsharp/bashsharp v0.0.0-20261128190146-b379d8d92232 h1:6Va9PjvChPIiBnp07gXs7BMPMoGgh68QSRv7h90kevs=
 github.com/bashsharp/bashsharp v0.0.0-20261128190146-b379d8d92232/go.mod h1:qIEbiQxMqjOY3F10IFcOOWxgw80NjRP2hlLw4HqSKdw=
+github.com/bashsharp/bashsharp v0.0.0-20261129101443-4e6f132f11c1 h1:qJi2tg6Ri8OUZ+DCcl7MNx+NKUuFqRVZo+UmX+M5hRE=
+github.com/bashsharp/bashsharp v0.0.0-20261129101443-4e6f132f11c1/go.mod h1:qIEbiQxMqjOY3F10IFcOOWxgw80NjRP2hlLw4HqSKdw=
 github.com/benbjohnson/clock v1.3.5 h1:VvXlSJBzZpA/zum6Sj74hxwYI2DIxRWuNIoXAzHZz5o=
 github.com/benbjohnson/clock v1.3.5/go.mod h1:J11/hYXuz8f4ySSvYwY0FKfm+ezbsZBKZxNJlLklBHA=
 github.com/beorn7/perks v0.0.0-20180321164747-3a771d992973/go.mod h1:Dwedo/Wpr24TaqPxmxbtue+5NUziq4I4S80YR8gNf3Q=

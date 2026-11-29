@@ -19,6 +19,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/bashsharp/bashsharp/cli"
 	"github.com/qiangli/bash/interp"
 
 	"github.com/qiangli/coreutils/pkg/weavecli"
@@ -89,6 +90,10 @@ func runCommandsRegistry(args []string) int {
 }
 
 func dispatchCommands(args []string) int {
+	if len(args) == 1 && args[0] == "--version" {
+		fmt.Println(cli.VersionBanner())
+		return 0
+	}
 	if rest, registry := commandsRegistryArgs(args); registry {
 		return runCommandsRegistry(rest)
 	} else {

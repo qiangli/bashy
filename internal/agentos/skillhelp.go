@@ -178,6 +178,15 @@ func dispatchFormattedHelp(args []string) (int, bool) {
 				return 2, true
 			}
 		}
+		if explicit == "" && name != "" {
+			// Topics and registered commands own their help in dispatchHelp.
+			if _, ok := findHelpTopic(name); ok {
+				return 0, false
+			}
+			if _, ok := registeredLookup(name); ok {
+				return 0, false
+			}
+		}
 		if !isHelpVerb(name) && !(explicit != "" && tool.Lookup(name) != nil) {
 			if explicit != "" {
 				fmt.Fprintf(os.Stderr, "bashy help: unknown front-door verb %q\n", name)

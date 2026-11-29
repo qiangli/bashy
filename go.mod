@@ -79,7 +79,7 @@ replace github.com/mattn/go-runewidth => github.com/qiangli/yoke/external/runewi
 
 require (
 	github.com/aymanbagabas/go-pty v0.2.3
-	github.com/bashsharp/bashsharp v0.0.0-20261128190146-b379d8d92232
+	github.com/bashsharp/bashsharp v0.0.0-20261129101443-4e6f132f11c1
 	github.com/benhoyt/goawk v1.31.0
 	github.com/creack/pty/v2 v2.0.1
 	github.com/dhnt/conform v0.1.2-0.20261128104447-e85d16bd733d

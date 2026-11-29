@@ -7,6 +7,9 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
+
+	"github.com/qiangli/yoke/pkg/fleet"
 )
 
 // Usage returns bashy-only help appended to the GNU-compatible shell usage.
@@ -52,53 +55,115 @@ Bashy front-door help:
 `
 }
 
+// helpTopic is one `bashy help TOPIC`. The topic list, the usage text and the
+// unknown-topic message are all derived from this table, so a topic is added in
+// one place. Command and tool listings are NOT here: they come from the
+// registry and catalog records at call time (see printRegisteredSection).
+type helpTopic struct {
+	name    string
+	aliases []string
+	summary string
+	print   func(io.Writer)
+}
+
+var helpTopics = []helpTopic{
+	{"dryrun", []string{"dry-run", "--dryrun", "--dry-run"}, "preview commands and destructive file operations without effects", printDryRunHelp},
+	{"confirm", []string{"--confirm", "what-if", "--what-if", "whatif"}, "@confirm: effect-derived --what-if / --confirm on a Bash# function", printConfirmHelp},
+	{"output", []string{"reduce", "reduction"}, "opt in to bounded, recoverable command output", printOutputReductionHelp},
+	{"commands", nil, "discover bashy command surfaces (bashy commands --json is the discovery entry)", printCommandsHelp},
+}
+
+func findHelpTopic(name string) (helpTopic, bool) {
+	for _, t := range helpTopics {
+		if t.name == name || containsString(t.aliases, name) {
+			return t, true
+		}
+	}
+	return helpTopic{}, false
+}
+
 func dispatchHelp(args []string) int {
 	if len(args) == 0 || args[0] == "-h" || args[0] == "--help" {
 		printGeneralHelp(os.Stdout)
 		return 0
 	}
-	switch args[0] {
-	case "dryrun", "dry-run", "--dryrun", "--dry-run":
-		printDryRunHelp(os.Stdout)
+	if t, ok := findHelpTopic(args[0]); ok {
+		t.print(os.Stdout)
 		return 0
-	case "confirm", "--confirm", "what-if", "--what-if", "whatif":
-		printConfirmHelp(os.Stdout)
-		return 0
-	case "output", "reduce", "reduction":
-		printOutputReductionHelp(os.Stdout)
-		return 0
-	case "commands":
-		printCommandsHelp(os.Stdout)
-		return 0
-	default:
-		fmt.Fprintf(os.Stderr, "bashy help: unknown topic %q\n", args[0])
-		fmt.Fprintln(os.Stderr, "known topics: dryrun, confirm, output, commands")
-		return 2
 	}
+	// `bashy help NAME` for a command registered in the active rings.
+	if rec, ok := registeredLookup(args[0]); ok {
+		printRegisteredCommandHelp(os.Stdout, rec)
+		return 0
+	}
+	names := make([]string, 0, len(helpTopics))
+	for _, t := range helpTopics {
+		names = append(names, t.name)
+	}
+	fmt.Fprintf(os.Stderr, "bashy help: unknown topic %q\n", args[0])
+	fmt.Fprintf(os.Stderr, "known topics: %s\n", strings.Join(names, ", "))
+	return 2
 }
 
 func printGeneralHelp(w io.Writer) {
-	fmt.Fprint(w, `usage: bashy help [topic]
-
-Topics:
-  dryrun    preview commands and destructive file operations without effects
-  confirm   @confirm: effect-derived --what-if / --confirm on a Bash# function
-  output    opt in to bounded, recoverable command output
-  commands  discover bashy command surfaces
+	fmt.Fprint(w, "usage: bashy help [topic|command]\n\nTopics:\n")
+	for _, t := range helpTopics {
+		fmt.Fprintf(w, "  %-9s %s\n", t.name, t.summary)
+	}
+	fmt.Fprint(w, `
+Discovery entry: bashy commands --json  (every command, from config and registry records)
 
 Common agent entry points:
   bashy --dry-run -c 'rm -rf build'
   bashy inspect context --json
   BASHY_AGENTIC=1 bashy --dry-run script.sh
-  bashy commands
-  bashy commands --agentic
-  bashy commands --view origin
-  bashy commands grep --features
-  bashy commands --gnu
+  bashy commands --json
+  bashy commands NAME
   bashy inspect doctor
-  bashy git status
-  bashy fetch --json https://example.com
 `)
+	printRegisteredSection(w)
+}
+
+// printRegisteredSection lists what the active rings register right now:
+// commands (the ring behind `commands add`) and fleet tools. Both are read
+// from the records at call time, never from a compiled table.
+func printRegisteredSection(w io.Writer) {
+	idx := registeredIndexFor(true)
+	if !certProfile() && len(idx.names) > 0 {
+		fmt.Fprintln(w, "\nRegistered commands (active rings):")
+		for _, n := range idx.names {
+			rec := idx.byName[n]
+			if rec.Synopsis != "" {
+				fmt.Fprintf(w, "  %-20s %s\n", n, rec.Synopsis)
+			} else {
+				fmt.Fprintf(w, "  %s\n", n)
+			}
+		}
+	}
+	if tools, _ := registeredCatalog().Tools(false); len(tools) > 0 {
+		var names []string
+		for _, t := range tools {
+			if !t.Hidden {
+				names = append(names, t.Name)
+			}
+		}
+		if len(names) > 0 {
+			fmt.Fprintf(w, "\nRegistered tools (active rings): %s\n", strings.Join(names, " "))
+		}
+	}
+	builtins, core, verbs := commandsCatalog()
+	fmt.Fprintf(w, "\nCatalog: %d builtins, %d coreutils, %d verbs — bashy commands --json lists them all.\n", len(builtins), len(core), len(verbs))
+}
+
+func printRegisteredCommandHelp(w io.Writer, rec fleet.Command) {
+	fmt.Fprintf(w, "bashy %s — registered command (%s ring)\n", rec.Name, rec.Ring.String())
+	if rec.Synopsis != "" {
+		fmt.Fprintf(w, "  %s\n", rec.Synopsis)
+	}
+	if rec.Long != "" {
+		fmt.Fprintf(w, "\n%s\n", strings.TrimRight(rec.Long, "\n"))
+	}
+	fmt.Fprintf(w, "\nMore: bashy commands %s  ·  discovery entry: bashy commands --json\n", rec.Name)
 }
 
 func printOutputReductionHelp(w io.Writer) {
@@ -123,7 +188,9 @@ Rollback precedence:
 }
 
 func printCommandsHelp(w io.Writer) {
+	defer printRegisteredSection(w)
 	fmt.Fprint(w, `usage:
+  bashy commands --json          the discovery entry: every command as records
   bashy commands
   bashy commands -v
   bashy commands grep --features

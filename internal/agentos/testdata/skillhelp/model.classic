@@ -70,5 +70,6 @@ Flags:
       --min-band int   only models in this band or above (1-5)
       --retired        show only retired entries
       --ring string    show exactly one ring: all, embedded, shared, cloud, or local
+  -v, --version        version for model
 
 Use "model [command] --help" for more information about a command.
