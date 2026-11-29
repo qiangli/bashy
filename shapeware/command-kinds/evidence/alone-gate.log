@@ -1,6 +1,6 @@
 ==> alone
 ==> source
-implementation: <scratch>/command-kinds/.shapeware/src
+implementation: <implementation>
 dag: 1 target(s) ok
 ==> build
 bashy, GNU Bash 5.3 compatible, version 5.3.0(1)-bashy

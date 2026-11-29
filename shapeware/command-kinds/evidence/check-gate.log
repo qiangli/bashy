@@ -1,0 +1,2 @@
+$ bashy conform spec check .
+STEP check rc=0 wall=0s

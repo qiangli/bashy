@@ -46,25 +46,25 @@ There is no second list:
    `docs/posix-required-commands.tsv`). They are served by the shell, by the
    coreutils applets, and by the pinned POSIX providers (`ar nm strip ex vi
    ctags`, fronted by `posix-providers`).
-4. **The 14 core verbs.** These are the locked set from the Sprint 458 M0
-   record, `src.CoreVerbs()`. The yoke ratchet `TestCoreVerbs` fails if the set
-   drifts, and bashy's `TestCommandKindCoreVerbsMatchDoc` fails if this list
-   drifts from it:
+4. **The five core verbs.** Sprint 749 M1 fixes this set in `src.CoreVerbs()`.
+   Yoke's `TestCoreVerbSetLocked` pins the set, and Bashy's
+   `TestCommandKindCoreVerbsMatchDoc` checks this list against it.
 
    ```text core-verbs
-   agent model tool skill self src git dag commands inspect secret ask claim resource
+   agent model tool commands help
    ```
 
    | Verbs | Why they are built in |
    |---|---|
-   | `agent` `model` `tool` | the blank fleet: noun CRUD is built in, the records are data (`runFleet`, `internal/agentos/agentos.go:1693`) |
-   | `skill` | how an agent learns any tool |
-   | `commands` | the registry; every tool is a record here |
-   | `inspect` | what this host is and can do |
-   | `self` `src` `git` | install, repair and update bashy from pinned source |
-   | `secret` `ask` | credentials and the human in the loop |
-   | `claim` `resource` | shared-resource holds |
-   | `dag` | the task runner that builds bashy and runs its gates |
+   | `agent` `model` `tool` | The blank fleet has built-in record management and loads its records as data |
+   | `commands` | The registry stores a record for each tool |
+   | `help` | The shell builtin exposes help. M2 makes Bashy's front-door help read registry and configuration data |
+
+   Sprint 749 M1 reclasses `skill self src git dag inspect secret ask claim
+   resource` as `skill` (builtin optional). They stay linked and keep their
+   existing behavior.
+
+   `self` is an optional tool that ships in every full release build. A core-only bashy is installed and repaired from outside, through the install script or a full bashy.
 
 The adapter runner (`internal/agentos/adapter_dispatch.go:293`) is a
 mechanism, not a verb. It builds a tool's Go on first use, so the `go`
@@ -109,9 +109,10 @@ the adapter table (`adapter_dispatch.go:35`).
 
 | Verbs | Kind |
 |---|---|
-| `commands`, `tool`, `model`, `agent`, `skill`, `inspect`, `self`, `src`, `git`, `dag`, `claim` (and their aliases) | **util** (core verbs; `secret`, `ask` and `resource` are core verbs that run as adapters) |
+| `agent`, `model`, `tool`, `commands`, `help` | **util** (core verbs) |
+| `skill`, `inspect`, `self`, `src`, `git`, `dag`, `claim` | tool (builtin optional. `secret`, `ask` and `resource` run as adapters) |
 | `awd`, `jobs` `fg` `bg` `kill` | **util** (front-door spellings of shell builtins) |
-| `help`, `run`, `full`, `out` | tool (the result envelope and help; open question below) |
+| `run`, `full`, `out` | tool (the result envelope) |
 | `person` (`people`), `whois`, `instance` | tool (fleet and identity) |
 | `bus`, `notify`, `ping`, `feed`, `activity`, `steward`, `conductor`, `approve` | tool (workplace) |
 | `craft`, `lexicon`, `define`, `agentic`, `check`, `explain` | tool (knowledge, language aids) |
@@ -124,7 +125,7 @@ the adapter table (`adapter_dispatch.go:35`).
 The remaining verbs, about 175 spellings (`sprint todo mb inbox kb weave chat
 meet llm …`), already run as adapters, so they are tools by construction.
 
-## Owner ruling, 2026-11-28: the target core (decided, not built)
+## Owner rulings for the core
 
 The three open questions of Sprint 746 are settled:
 
@@ -132,10 +133,9 @@ The three open questions of Sprint 746 are settled:
   the bash or Bash# interface or contract changes, never because a tool is
   added or modified. bash, Bash# and the core-only bashy are tagged at the
   same version.
-- **The core verbs are only:** the blank fleet (`model`, `tool`, `agent`),
-  command CRUD (`commands`), and `help` and `version`. `help` and `version`
-  read what they print from configuration and registry data, not from
-  compiled tables, so a new tool needs no core change.
+- **The five core verbs** are `agent`, `model`, `tool`, `commands`, and
+  `help`. Version remains available through `--version`. M2 makes the help
+  output read from configuration and registry data.
 - **Everything else is optional:** `skill self src git dag inspect secret
   ask claim resource`, the result-envelope verbs (`run full out`), and every
   other front-door verb.
@@ -150,11 +150,8 @@ The three open questions of Sprint 746 are settled:
 - **Amendment 2: the core depends only on bash and Bash#.** It may use the standard library and the Bash# module graph, nothing else. A change or pin bump in any non-essential package then never rebuilds the core or invalidates its build and test cache. Today the core verbs sit in `internal/agentos` (268 modules), so Sprint 749 M0 adds a dependency-clean core package with a ratchet test.
   - Because builtin optional tools ship in the same binary, the version shared with bash and Bash# is the **core contract** version. The binary's release version also moves when a builtin optional tool changes.
 
-Until the sprint that builds this lands, `src.CoreVerbs()` still lists the
-Sprint 458 set above, and the util list and `kind` follow it. Source
-protection does not depend on this list: it is per path (`src.PathClass` and
-the protected manifest), so changing the verb set does not change what
-`src check` protects.
+The protected manifest and `src.PathClass` govern what `src check` protects,
+including the source paths for `src`, `secret`, and `self`.
 
 ## Not in Sprint 746
 

@@ -34,7 +34,7 @@ func TestAtlasViewInvariantClass(t *testing.T) {
 	for _, r := range got.Commands {
 		byName[r.Name] = r
 	}
-	if len(src.CoreVerbs()) != 14 {
+	if len(src.CoreVerbs()) != 5 {
 		t.Fatalf("core verb count = %d", len(src.CoreVerbs()))
 	}
 	for _, name := range src.CoreVerbs() {
