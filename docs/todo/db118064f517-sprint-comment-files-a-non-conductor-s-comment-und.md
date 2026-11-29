@@ -1,0 +1,23 @@
+---
+id: db118064f517
+kind: bug
+title: sprint comment files a non-conductor's comment under the conductor's name
+seq: 3360
+status: todo
+priority: p2
+labels:
+    - sprint-tooling
+reporter: claude-opus5.5
+created: 2026-11-29T09:11:21.402583Z
+sprint: 753
+sprint_id: 35c27020-5d9a-5b6e-9686-677f7fb93266
+sprint_title: Sprint-flow tooling fixes from the Sprint 749 stall
+---
+
+Found 2026-11-29. The operator's decision comment on Sprint 749 (09:00Z), posted by claude-opus5.5 with BASHY_AGENT=claude-opus5.5 and no --author, was recorded as author codex-85af6304, the lease holder at the time. An operator or reviewer decision then reads as the conductor's own.
+
+Code inspected: yoke pkg/weave/weave_story.go newWeaveStoryCommentCmd resolves the author with weaveStoryConductorName(s, author). With no --author it returns s.Owner, then the live lease holder, and only then the caller's identity (weaveConductorIdentity), so any caller who is not the conductor is filed under the conductor. The --author flag help says "default $WEAVE_CONDUCTOR/$WEAVE_AGENT", which the code does not do. (The fallback was added so a conductor's comment is not filed as the literal "conductor"; keep that.)
+
+Change: for sprint comment, use --author when given, else the caller's own identity (BASHY_AGENT / the resolved session identity), else today's conductor fallback. Make the flag help match. Check the other thread writers that call weaveStoryConductorName (checkpoint, note, decision) for the same mix-up; change only those a non-conductor can call.
+
+Acceptance: unit tests: comment by a non-conductor with BASHY_AGENT set records that identity; comment by the lease holder with no identity set still records the holder; --author wins. Regression: existing weave_story comment/checkpoint tests.
