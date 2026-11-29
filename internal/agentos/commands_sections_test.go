@@ -45,11 +45,11 @@ func TestFeaturedSectionsJSONAndCommandClass(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &info); err != nil {
 		t.Fatal(err)
 	}
-	if info["class"] != "core" || info["dispatch_class"] != "verb" || info["stability"] != "experimental" {
+	if info["class"] != "skill" || info["dispatch_class"] != "verb" || info["stability"] != "experimental" {
 		t.Errorf("src feature report = %v", info)
 	}
 	plain, code := captureCommands(t, "src")
-	if code != 0 || !strings.Contains(plain, "src: core (verb via bashy-front-door)") {
+	if code != 0 || !strings.Contains(plain, "src: skill (verb via bashy-front-door)") {
 		t.Errorf("one-command class text: exit %d, output %q", code, plain)
 	}
 }

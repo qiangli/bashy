@@ -1,57 +1,64 @@
-# Evidence (Sprint 749 M0a: core-module-boundary)
+# Evidence (Sprint 749 M1)
 
-These gates ran on the Windows test host's Linux lane on 2026-11-28, through
-the standard dag targets: `bashy dag -f dag.md source|build|test|cert|mutate|alone`,
-plus `bashy conform spec check .`. The reference bashy was built from the
-candidate (`reference-commit` in SKILL.md, 26e715ba) with yoke 9a8cf9c7, on the
-branch tip 4715e28d (the spec change). The contract has 23 assertions:
-C-01..C-10 lift the invariant class, K-01..K-12 cover the util/tool kind, and
-B-01 pins the core module boundary.
+Linux amd64 lane 1, Go 1.27.4, 2026-11-29. Go builds and tests ran with
+`GOWORK=off` and an unset `GOFLAGS`. The candidate pins resolve to published
+modules. The five core verbs are `agent`, `model`, `tool`, `commands` and
+`help`. The binary reported `skill` for each of the ten reclassified verbs
+and printed its version through `--version`.
+
+The `command-kinds` 0.4.0 gates ran from spec commit
+`1f40cc7e97939e324215b29a14fb666b0db72304`. Standalone source resolved the
+implementation commit `24581dc265dd4c369386b85e1ebff35322b3386b`, which links
+yoke `186e006ad90c70fb008a24e5a985e1074ded1994`. All 23 assertions
+(`C-01`–`C-10`, `K-01`–`K-12`, `B-01`) retain their original definitions.
 
 | Target | Result | Wall |
-|---|---|---|
-| `source`, `build` | ok | 19 s |
-| `conform spec check .` | clean | <1 s |
-| `test` | 23/23 PASS (`test-gate.log`) | 34 s |
-| `cert` | PASS, 3 runs, none noisy (`command-kinds-cert.json`, contract sha256 `c1820a7b…` = this CONTRACT.md) | 133 s |
-| `mutate` | strength 96/96 (`command-kinds-mutate.log`) | 3309 s |
-| `alone` | lone copy: source → build → test PASS (`alone-gate.log`) | 52 s |
+|---|---|---:|
+| `source` | PASS | 31 s |
+| `build` | PASS | 27 s |
+| `conform spec check .` | PASS | <1 s |
+| `test` | 23/23 PASS | 38 s |
+| `cert` | PASS, 3 reference runs, zero noisy assertions | 155 s |
+| `mutate` | 96/96 mutants killed | 3750 s |
+| `alone` | Source, build, and 23/23 assertions PASS | 55 s |
 
-## The boundary itself (B-01)
-
-- **Negative**: a forbidden import (`github.com/google/uuid`) added to a clone
-  of `yoke/pkg/core` makes `TestCoreModuleWithinBashSharpGraph` fail and name
-  the module (`core-boundary-negative.log`).
-- **Cache**: with bashy building against a yoke clone, two non-essential changes
-  recompiled nothing in the core:
-  - touching an optional package (`pkg/fleet/types.go`): core 0 compiles,
-    control `pkg/src` 1;
-  - bumping a module the core does not link (`github.com/ProtonMail/go-crypto`
-    v1.4.1 → v1.5.2, linked by `pkg/fleet`): core 0 compiles, control
-    `pkg/fleet` 54.
-
-  A first try at the second probe downgraded `google/uuid` below yoke's own
-  requirement, and its control showed 0 compiles. That probe proved nothing; the
-  upgrade above replaced it.
-- **Builds**: `go vet` and `go build` on yoke `pkg/core` and `pkg/src`; bashy
-  `cmd/bashy` for linux, darwin and windows (CGO off); the nested `yoke`,
-  `custom`, `optional` and `toolchain` modules build at the new pins.
+The cert report records the contract SHA-256
+`35f30626c5d128a4153e3baabc870efd9ac9beb5be8d3030958b13f4ba4f3aff`.
+The first contract run timed out at its two Go-backed assertions during
+concurrent builds. A retry passed 23/23 but certification found one
+intermittent K-12 timeout during concurrent regressions. The recorded test,
+certification, mutation and standalone runs used the same builds and
+assertions after the full suites had finished.
 
 ## Regression
 
-- bashy `internal/agentos`: 2114 tests pass, none fail. `cmd/bashy`: ok.
-- yoke `pkg/src`, `pkg/fleet`: ok.
-- yoke `pkg/atlas` fails `TestCensusCoversEveryPackage` on `pkg/offer` and
-  `pkg/sharedfiles`. The same failure occurs at yoke 04f13f6d, before this
-  change, so it is pre-existing (umbrella todo `5f0279c455c0`). `pkg/core` has
-  its census entry.
+- Bashy `internal/agentos` passed 2115 tests and subtests, and `cmd/bashy`
+  passed 250. Both had zero regressions by test name against
+  `41d2d05c685b3bde7529a8f861bf16336685c5d8` on the same lane. The
+  comparison normalized random temp directories and loopback ports in
+  subtest names. `TestServiceMonitorReapsOrphansAsSubreaper` failed once on
+  baseline and passed five isolated repeats at each revision and the final
+  candidate full run.
+- B-01, `TestCommandKind*`, `TestAtlasView*`,
+  `TestSrcPinsMatchLinkedModules` and the corrected
+  `TestFeaturedSectionsJSONAndCommandClass` passed (10/10). The nested `yoke`,
+  `custom`, `optional` and `toolchain` modules built. The
+  `CGO_ENABLED=0` amd64 cross-build passed on Linux, macOS and Windows.
+- Yoke `pkg/core/...` passed 25 tests, `pkg/src` passed 86, and
+  `pkg/fleet` passed 1039. The test-only tip
+  `f2b81755997dd292293bc932d87e897db3180920` updates two `dag` source-report
+  fixtures to expect `skill`. The runtime pins use its parent. The only
+  atlas failure on both baseline and candidate was
+  `TestCensusCoversEveryPackage` for `pkg/offer` and `pkg/sharedfiles`
+  (umbrella todo `5f0279c455c0`).
+- `core-boundary-negative.log` records M0a's historical negative control.
+  M1 reran B-01 against its published pins.
 
 ## Undo
 
-The spec change and its candidate are approved and undone as one unit:
-revert the bashy commits (spec change, then candidate, then the `tbd` entry),
-then revert yoke 9a8cf9c7, which restores the definitions inside `pkg/src`.
-No data or record format changed.
+Revert the Bashy evidence, spec and implementation commits in that order,
+then revert the yoke M1 changes. Revert the umbrella gitlink bump when
+restoring the previous candidate pair.
 
-`dag: effect cap` lines in the logs are warnings only. Paths in the logs are
-replaced by `<implementation>`, `<scratch>` and `<home>`.
+The gate logs use `<implementation>`, `<scratch>` and `<home>` in place of
+local paths.
