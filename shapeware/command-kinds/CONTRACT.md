@@ -27,7 +27,7 @@ Behavioural specification for the `command-kinds` surface: how `bashy commands` 
   - `sprint`: a front-door verb that is not core.
   - `nope-xyz`: a name bashy does not know.
 - The **class** is the invariant class: exactly one of `core`, `skill`, `external`, or `not-found` for an unknown name.
-  - `core` is the shell builtins bash 5.3 defines, the POSIX-required and GNU coreutils names, the POSIX provider front, and the 14 core verbs {`agent`, `model`, `tool`, `skill`, `self`, `src`, `git`, `dag`, `commands`, `inspect`, `secret`, `ask`, `claim`, `resource`}.
+  - `core` is the shell builtins bash 5.3 defines, the POSIX-required and GNU coreutils names, the POSIX provider front, and the 5 core verbs {`agent`, `model`, `tool`, `commands`, `help`}.
   - `external` is a downloaded, exec'd program; anything else is `skill`.
   - Boundary pair: `commands` is a core verb and `core` (C-08), while `sprint` is not and is `skill` (C-09).
 - The **dispatch class** says how a name resolves: `builtin`, `coreutils` (in-process applet) or `verb` (front door).
