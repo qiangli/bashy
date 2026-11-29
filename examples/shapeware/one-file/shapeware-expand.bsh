@@ -1,0 +1,65 @@
+#!/usr/bin/env -S bashy --bashsharp
+# shapeware-expand FILE DIR: write the standard shapeware folder layout from a
+# one-file app. Each spec part is a fence named by its alias:
+#   guide -> SKILL.md   life -> dag.md   features -> features.yaml
+#   contract -> CONTRACT.md   mod -> go.mod
+# The file itself becomes scripts/<name>.bsh, and a generic
+# checks/acceptance.bsh is written. The output depends only on FILE's bytes.
+set -eu
+file=${1:?usage: shapeware-expand FILE DIR}
+out=${2:?usage: shapeware-expand FILE DIR}
+[ -f "$file" ] || { echo "shapeware-expand: no such file: $file" >&2; exit 2; }
+mkdir -p "$out"
+target='' name=''
+while IFS= read -r line || [ -n "$line" ]; do
+  if [ -z "$target" ]; then
+    case $line in
+      '~~~'*' as guide'*)    target=SKILL.md ;;
+      '~~~'*' as life'*)     target=dag.md ;;
+      '~~~'*' as features'*) target=features.yaml ;;
+      '~~~'*' as contract'*) target=CONTRACT.md ;;
+      '~~~'*' as mod'*)      target=go.mod ;;
+      *) continue ;;
+    esac
+    : > "$out/$target"
+  elif [ "$line" = '~~~' ]; then
+    target=''
+  else
+    printf '%s\n' "$line" >> "$out/$target"
+    if [ "$target" = SKILL.md ] && [ -z "$name" ]; then
+      case $line in 'name: '*) name=${line#name: } ;; esac
+    fi
+  fi
+done < "$file"
+[ -n "$name" ] || { echo "shapeware-expand: no guide fence with a name" >&2; exit 1; }
+mkdir -p "$out/scripts" "$out/checks"
+cp "$file" "$out/scripts/$name.bsh"
+cat > "$out/checks/acceptance.bsh" <<'CHECK'
+# Generic acceptance for a one-file shapeware app (written by shapeware-expand).
+# Usage: bashy --bashsharp checks/acceptance.bsh [DIR]
+# Prints PASS|FAIL|TBD <feature-id>#<n> <example>; exit 1 on any FAIL.
+set -u
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+dir=$(cd "${1:-$here}" && pwd) || { echo "FAIL - - no such folder: ${1:-}"; exit 1; }
+[[ -f $dir/features.yaml ]] || exit 0
+name=''
+while IFS= read -r l; do case $l in 'name: '*) name=${l#name: }; break ;; esac; done < "$dir/SKILL.md"
+fail=0 id='' status=tbd n=0
+while IFS= read -r line; do
+  case $line in
+    '- id: '*) id=${line#- id: }; status=tbd; n=0 ;;
+    '  status: '*) status=${line#  status: } ;;
+    '    - '*' => '*)
+      ex=${line#    - }; n=$((n+1))
+      cmd=${ex%% => *}; want=${ex#* => }
+      mapfile -d '' -t argv < <(printf '%s' "${cmd#"$name" }" | xargs printf '%s\0')
+      [[ $cmd == "$name" ]] && argv=()
+      got=$(BASHY_HINTS=off bashy --bashsharp "$dir/scripts/$name.bsh" "${argv[@]}" 2>/dev/null); rc=$?
+      if [[ $rc -eq 0 && $got == "$want" ]]; then echo "PASS $id#$n $ex"
+      elif [[ $status == tbd ]]; then echo "TBD $id#$n $ex"
+      else echo "FAIL $id#$n $ex (exit $rc, got: ${got:-<none>})"; fail=1; fi ;;
+  esac
+done < "$dir/features.yaml"
+exit $fail
+CHECK
+echo "expanded $name -> $out"
