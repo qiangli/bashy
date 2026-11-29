@@ -1,0 +1,16 @@
+- id: release-pin-inspection
+  effort: 2
+  status: verified
+  intent: Show the linked release pin of a known command and refuse unknown names.
+  acceptance:
+    - 'session src show agent => command: agent'
+    - 'session src show cat => command: cat'
+    - 'session src show release-pins-unknown => src: unknown command "release-pins-unknown" (exit 1)'
+    - 'session gotest ./internal/agentos TestSrcPinsMatchLinkedModules => PASS TestSrcPinsMatchLinkedModules'
+
+- id: release-pins-consistent
+  effort: 2
+  status: verified
+  intent: Keep the five shared sibling requirements in pinned ycode at least as recent as Bashy's and align the ycode and genie revisions.
+  acceptance:
+    - 'session gotest . TestSiblingPinsAgree => PASS TestSiblingPinsAgree'
