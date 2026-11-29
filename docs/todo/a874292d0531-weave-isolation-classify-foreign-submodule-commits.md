@@ -9,9 +9,9 @@ labels:
     - sprint-tooling
 reporter: claude-opus5.5
 created: 2026-11-29T08:49:51.37587Z
-sprint: 753
-sprint_id: 35c27020-5d9a-5b6e-9686-677f7fb93266
-sprint_title: Sprint-flow tooling fixes from the Sprint 749 stall
+sprint: 757
+sprint_id: 3b19c509-5667-5d5b-9128-8d5b5683cc72
+sprint_title: bashy dogfood fixes and one shaping workflow (consolidates 748, 751, 753, 755)
 ---
 
 Found in the Sprint 749 review (2026-11-29). Every Sprint 749 weave run (#18-#22) is flagged ISOLATION VIOLATED, blocking `weave pull` without --force. The live umbrella checkout's bashy gitlink moved because another session committed Sprint 743 docs into the shared bashy checkout, not because any run escaped its workspace.

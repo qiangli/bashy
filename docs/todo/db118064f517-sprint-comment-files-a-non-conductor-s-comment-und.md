@@ -9,9 +9,9 @@ labels:
     - sprint-tooling
 reporter: claude-opus5.5
 created: 2026-11-29T09:11:21.402583Z
-sprint: 753
-sprint_id: 35c27020-5d9a-5b6e-9686-677f7fb93266
-sprint_title: Sprint-flow tooling fixes from the Sprint 749 stall
+sprint: 757
+sprint_id: 3b19c509-5667-5d5b-9128-8d5b5683cc72
+sprint_title: bashy dogfood fixes and one shaping workflow (consolidates 748, 751, 753, 755)
 ---
 
 Found 2026-11-29. The operator's decision comment on Sprint 749 (09:00Z), posted by claude-opus5.5 with BASHY_AGENT=claude-opus5.5 and no --author, was recorded as author codex-85af6304, the lease holder at the time. An operator or reviewer decision then reads as the conductor's own.
