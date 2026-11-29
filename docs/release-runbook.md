@@ -1,5 +1,12 @@
 # Bashy release runbook
 
+## Lockstep sibling pins
+
+Before tagging, complete the sibling → Bashy → ycode → Bashy pin sequence and
+run the `release-pins-consistent` checks. Follow the
+[lockstep core and sibling release rule](release-roadmap-and-versioning.md#lockstep-core--sibling-release-rule).
+Sprint 749 closes the pin gap ahead of the release train.
+
 ## Frozen local security evidence
 
 Release security checks run once on the committed frozen candidate in the

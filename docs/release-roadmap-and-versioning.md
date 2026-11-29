@@ -347,6 +347,32 @@ Consequences:
 - Patch releases remain reserved for backward-compatible fixes and upstream
   refreshes that do not add a promised public feature.
 
+## Lockstep core & sibling release rule
+
+The Bash engine (`github.com/qiangli/bash`), Bash# (`github.com/bashsharp/bashsharp`),
+and the core contract (`github.com/qiangli/yoke/pkg/core`) share one contract
+version. Advance it only when the Bash or Bash# contract changes. The Bashy
+binary's `vX.Y.Z` release version also advances when a builtin optional tool
+in the `skill` class changes.
+
+The M0a cache check, B-01
+([`TestCoreModuleWithinBashSharpGraph`](../internal/agentos/core_module_test.go)),
+bounds core dependencies to the Bash# graph. The M0a cache probe verified that
+non-core edits and sibling bumps outside that graph left `yoke/pkg/core` cached
+with zero core recompiles. The M2 ratchet
+([`TestRegisteredCommandAppearsInCommandsAndHelp`](../internal/agentos/help_data_driven_test.go))
+checks that a newly registered command appears in both `commands --json` and
+`help commands` with zero changes to `yoke/pkg/core` source.
+
+Follow this order for `release-pins-consistent`:
+
+1. Bump the shared sibling pins in Bashy.
+2. Bump ycode to that Bashy commit and its matching sibling versions.
+3. Bump Bashy's `github.com/qiangli/ycode` requirement and its
+   `github.com/qiangli/ycode/examples/genie` replacement to that ycode commit.
+4. Tag on the release train after the pin checks pass. Sprint 749 stops after
+   step 3 and creates no Git tag.
+
 ## Compatibility coordinates and release metadata
 
 Every release publishes a machine-readable manifest and human support matrix:

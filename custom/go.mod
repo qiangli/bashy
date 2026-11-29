@@ -9,7 +9,6 @@ require (
 	github.com/Microsoft/go-winio v0.6.2 // indirect
 	github.com/ProtonMail/go-crypto v1.4.1 // indirect
 	github.com/RoaringBitmap/roaring/v2 v2.16.0 // indirect
-	github.com/aofei/backoff v1.2.0 // indirect
 	github.com/aymanbagabas/go-pty v0.2.3 // indirect
 	github.com/bits-and-blooms/bitset v1.24.6 // indirect
 	github.com/blevesearch/go-faiss v1.0.30 // indirect
@@ -38,7 +37,6 @@ require (
 	github.com/golang/groupcache v0.0.0-20241129210726-2c02b8208cf8 // indirect
 	github.com/google/pprof v0.0.0-20260507013755-92041b743c96 // indirect
 	github.com/google/uuid v1.6.0 // indirect
-	github.com/goproxy/goproxy v0.27.0 // indirect
 	github.com/grpc-ecosystem/grpc-gateway/v2 v2.30.0 // indirect
 	github.com/inconshreveable/mousetrap v1.1.0 // indirect
 	github.com/itchyny/gojq v0.12.19 // indirect
@@ -56,9 +54,9 @@ require (
 	github.com/power-devops/perfstat v0.0.0-20240221224432-82ca36839d55 // indirect
 	github.com/qiangli/coreutils v0.0.0-20261126163007-96e079612fa5 // indirect
 	github.com/qiangli/gfy v0.0.0-20261121101804-aab4f6fad5be // indirect
-	github.com/qiangli/yoke/pkg/core v0.0.0-20261129101655-186e006ad90c // indirect
-	github.com/qiangli/yoke/pkg/llmgw v0.0.0-20261129101655-186e006ad90c // indirect
-	github.com/qiangli/yoke/pkg/provider v0.0.0-20261129101655-186e006ad90c // indirect
+	github.com/qiangli/yoke/pkg/core v0.0.0-20261129102048-f2b81755997d // indirect
+	github.com/qiangli/yoke/pkg/llmgw v0.0.0-20261129102048-f2b81755997d // indirect
+	github.com/qiangli/yoke/pkg/provider v0.0.0-20261129102048-f2b81755997d // indirect
 	github.com/richardlehane/mscfb v1.0.8 // indirect
 	github.com/richardlehane/msoleps v1.0.6 // indirect
 	github.com/rogpeppe/go-internal v1.16.0 // indirect
@@ -176,7 +174,7 @@ replace github.com/mattn/go-runewidth => github.com/qiangli/yoke/external/runewi
 
 require (
 	github.com/qiangli/bash v0.0.0-20261122134408-5c52281f7136
-	github.com/qiangli/yoke v0.0.0-20261129101655-186e006ad90c
+	github.com/qiangli/yoke v0.0.0-20261129102048-f2b81755997d
 	github.com/spf13/cobra v1.10.2
 	github.com/spf13/pflag v1.0.10
 	golang.org/x/net v0.62.0
