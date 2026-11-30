@@ -318,8 +318,16 @@ func TestSkillCollection(t *testing.T) {
 }
 
 func TestGitHubBlobSkill(t *testing.T) {
-	// Compile the fence alongside this fixture so the HTTP transport can be
-	// replaced in-process without changing the CLI or trusting a network CA.
+	testGoFence(t, "github_blob_test.go")
+}
+
+func TestLocalAddressPaths(t *testing.T) {
+	testGoFence(t, "local_path_test.go")
+}
+
+// Compile the fixture alongside the fence so it can exercise the Go code directly.
+func testGoFence(t *testing.T, fixtureName string) {
+	t.Helper()
 	dir := t.TempDir()
 	data, err := os.ReadFile("toolbox.bsh")
 	if err != nil {
@@ -333,14 +341,14 @@ func TestGitHubBlobSkill(t *testing.T) {
 	if !ok {
 		t.Fatal("unterminated Go fence")
 	}
-	fixture, err := os.ReadFile("testdata/github_blob_test.go")
+	fixture, err := os.ReadFile(filepath.Join("testdata", fixtureName))
 	if err != nil {
 		t.Fatal(err)
 	}
-	fixtureFiles(t, dir, map[string]string{"toolbox.go": string(source), "github_blob_test.go": string(fixture)})
+	fixtureFiles(t, dir, map[string]string{"toolbox.go": string(source), fixtureName: string(fixture)})
 	ctx := isolatedToolbox(t)
-	cmd := exec.CommandContext(ctx, "go", "test", filepath.Join(dir, "toolbox.go"), filepath.Join(dir, "github_blob_test.go"))
+	cmd := exec.CommandContext(ctx, "go", "test", filepath.Join(dir, "toolbox.go"), filepath.Join(dir, fixtureName))
 	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("GitHub blob fixture: %v\n%s", err, out)
+		t.Fatalf("%s: %v\n%s", fixtureName, err, out)
 	}
 }

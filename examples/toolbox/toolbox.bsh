@@ -365,7 +365,7 @@ func lookup(ctx context.Context, name string) (*attachment, error) {
 
 func launcherPath() (string, error) {
 	if launcher := os.Getenv("BASHY_TOOLBOX_LAUNCHER"); launcher != "" {
-		return filepath.Abs(launcher)
+		return filepath.Abs(nativeLocalPath(launcher, runtime.GOOS))
 	}
 	// The DAG runs the Bash# script from its own folder.
 	if _, err := os.Stat(filepath.Join("bin", "toolbox")); err == nil {
@@ -1220,6 +1220,35 @@ var (
 	goMajorSuffix = regexp.MustCompile(`^v(?:[2-9]|[1-9][0-9]+)$`)
 )
 
+// Bashy reports drive paths as /c/... on Windows. File URIs can also
+// carry the native drive spelling as /C:/... in their decoded path.
+func nativeLocalPath(path, goos string) string {
+	if goos != "windows" || len(path) < 3 || path[0] != '/' {
+		return path
+	}
+	drive := path[1]
+	if !(drive >= 'A' && drive <= 'Z') && !(drive >= 'a' && drive <= 'z') {
+		return path
+	}
+	switch path[2] {
+	case '/':
+		return path[1:2] + ":" + path[2:]
+	case ':':
+		return path[1:]
+	default:
+		return path
+	}
+}
+
+func localAddressPath(u *url.URL, goos string) (string, error) {
+	if u.User != nil || (u.Host != "" && !strings.EqualFold(u.Host, "localhost")) ||
+		u.Opaque != "" || u.RawQuery != "" || u.Fragment != "" || u.Path == "" ||
+		(u.Scheme == "file" && !strings.HasPrefix(u.Path, "/")) {
+		return "", errors.New("use a local path or an absolute file: URI")
+	}
+	return nativeLocalPath(u.Path, goos), nil
+}
+
 func detectAddress(ctx context.Context, raw string, secrets []string, work *staging, dryRun bool) (attachment, error) {
 	a := attachment{Secrets: secrets}
 	if scpAddress.MatchString(raw) {
@@ -1239,16 +1268,11 @@ func detectAddress(ctx context.Context, raw string, secrets []string, work *stag
 		}
 	}
 	if u.Scheme == "" || u.Scheme == "file" {
-		if u.User != nil || (u.Host != "" && !strings.EqualFold(u.Host, "localhost")) ||
-			u.Opaque != "" || u.RawQuery != "" || u.Fragment != "" || u.Path == "" ||
-			(u.Scheme == "file" && !strings.HasPrefix(u.Path, "/")) {
-			return a, errors.New("use a local path or an absolute file: URI")
+		local, err := localAddressPath(u, runtime.GOOS)
+		if err != nil {
+			return a, err
 		}
-		path := u.Path
-		if runtime.GOOS == "windows" && u.Scheme == "file" && len(path) > 2 && path[2] == ':' {
-			path = path[1:]
-		}
-		path, err := filepath.Abs(filepath.FromSlash(path))
+		path, err := filepath.Abs(filepath.FromSlash(local))
 		if err != nil {
 			return a, err
 		}
