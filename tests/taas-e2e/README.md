@@ -47,6 +47,19 @@ Checks, each printed as an `ok - ...` line with its evidence:
    `--force` is refused.
 8. Symmetry: O shares `in` with C as a peer, and C reads `in.wav`.
 
+9. Toolbox (`TAAS_TOOLBOX=1`, Sprint 756), after every check above. C
+   registers `examples/toolbox` with its `register.sh`, then adds two tools
+   with `toolbox add NAME -- bashy mcp serve --tools echo`: `probe` and
+   `probe-unshared`. For each, `toolbox grant` raises an approval (exit 6),
+   the person allows it (`bashy approve allow` with no agent identity) and
+   the second `toolbox grant` records it. Each tool's `bashy service` unit
+   runs behind `toolbox serve` under `bashy supervisord` and outpost
+   publishes it as an app that requires login. `outpost apps share probe
+   --email A` shares only `probe`. Then: A calls tool `echo` on app
+   `probe`'s `/mcp` through the front and gets stdout `hello`; the non-member
+   gets 401/403; A is refused `probe-unshared` (403); after
+   `bashy service restart probe` (a new pid) A's call still works.
+
 Folders: A reads C's managed `docs` folder in place. A also reads an outside
 `--path` share through the typed `files-NAME` tool.
 
@@ -64,4 +77,26 @@ python3 tests/taas-e2e/run.py --evidence /path/to/private-evidence/taas-run1.log
 TAAS_T1=1 TAAS_T2=1 python3 tests/taas-e2e/run.py --evidence /path/to/private-evidence/taas-run2.log
 ```
 
-`run.py` passes `TAAS_T1`, `TAAS_T2` and `TAAS_WAIT` into the container with `-e`.
+`run.py` passes `TAAS_T1`, `TAAS_T2`, `TAAS_TOOLBOX` and `TAAS_WAIT` into the container with `-e`.
+
+### The toolbox check
+
+```sh
+TAAS_TOOLBOX=1 TAAS_WAIT=30 python3 tests/taas-e2e/run.py --evidence /path/to/private-evidence/taas-toolbox.log
+```
+
+- The bashy in `GROUP_SHAPING_BIN` must be built from main with typed
+  approvals (`bashy approve request --kind`, commit `851b4c4f` or later).
+- `run.py` mounts `examples/toolbox` at `/toolbox` and the lane's Go module
+  cache at `/gomodcache`, both read-only. Before the container starts it runs
+  `go mod download` in `examples/toolbox`, so the lane needs toolbox's pinned
+  modules in its cache or a module proxy. The container itself has no
+  network: the launcher's Go fence builds from that cache.
+- In the fake satellite the share store feeds the grant copy only in this
+  run: a shared app gets its share rules and each share write moves the
+  copy's revision. Without `TAAS_TOOLBOX=1` the copy is the static one.
+- The sandbox disables the built-in process units before it starts
+  `bashy supervisord`, so the monitor runs only the two tool units.
+- A unit reaches the front through two 5-second reconcile loops (the monitor
+  reads the registry, outpost reads the monitor), and each wait is bounded by
+  `TAAS_WAIT`; hence `TAAS_WAIT=30` here. Waits poll; none is a fixed sleep.

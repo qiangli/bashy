@@ -32,7 +32,9 @@ def main():
             print(message, file=log, flush=True)
             print(message, flush=True)
 
-        for path in (Path(__file__), HERE / "sandbox.py", HERE / "codex", GS / "sandbox.py", ROOT / "dag.md"):
+        toolbox = ROOT / "examples/toolbox" if os.environ.get("TAAS_TOOLBOX") == "1" else None
+        for path in (Path(__file__), HERE / "sandbox.py", HERE / "codex", GS / "sandbox.py", ROOT / "dag.md",
+                     *((toolbox / "toolbox.bsh", toolbox / "go.sum") if toolbox else ())):
             record(f"{path.name} sha256={hashlib.sha256(path.read_bytes()).hexdigest()}")
         image = lock["base_image"]
         info = subprocess.check_output(oci + ["image", "inspect", "--format",
@@ -48,6 +50,14 @@ def main():
                   "/python": Path(os.environ["GROUP_SHAPING_PYTHON"]),
                   "/go": Path(subprocess.check_output(["go", "env", "GOROOT"], text=True).strip()),
                   "/tools/git": Path(git)}
+        if toolbox:
+            # The container has no network: fill the lane's module cache with
+            # toolbox's pinned modules here and mount it read-only.
+            go_env = dict(os.environ, GOWORK="off", GOFLAGS="-mod=readonly")
+            subprocess.run(["go", "mod", "download"], cwd=toolbox, env=go_env, stdout=log,
+                           stderr=subprocess.STDOUT, timeout=300, check=True)
+            mounts["/toolbox"] = toolbox
+            mounts["/gomodcache"] = Path(subprocess.check_output(["go", "env", "GOMODCACHE"], text=True).strip())
         for tool in ("bashy", "outpost", "delegate", "adapter-llm", "adapter-offer", "adapter-files"):
             binary = binary_dir / tool
             with binary.open("rb") as stream:
@@ -57,7 +67,7 @@ def main():
         argv = oci + ["run", "--rm", "--name", name, "--pull=never", "--network=none",
                       "--cap-drop=all", "--security-opt=no-new-privileges", "--cpus=4",
                       "--entrypoint=/python/bin/python3", "-w", "/tmp"]
-        for var in ("TAAS_T1", "TAAS_T2", "TAAS_WAIT"):
+        for var in ("TAAS_T1", "TAAS_T2", "TAAS_TOOLBOX", "TAAS_WAIT"):
             if var in os.environ:
                 argv.extend(["-e", f"{var}={os.environ[var]}"])
         for dest, source in mounts.items():

@@ -7,7 +7,9 @@ symmetry check. No LLM anywhere: a fake OpenAI-compatible server answers the
 model, a stub answers the agent, and transcribe is a registered script.
 
 T1 (usage rollups) and T2 (mounted tools) checks run only with TAAS_T1=1 and
-TAAS_T2=1, so the gate can run before both stories land.
+TAAS_T2=1, so the gate can run before both stories land. The toolbox check
+(Sprint 756) runs last and only with TAAS_TOOLBOX=1: it needs a bashy with
+typed approvals and run.py's /toolbox and /gomodcache mounts.
 """
 import base64
 import json
@@ -41,7 +43,9 @@ MODEL, AGENT, CAP = "fake-model", "helper", 64
 RANGE_BYTES = 10  # the raw Range request below asks for bytes=0-9
 OFFERS = (MODEL, "stt", AGENT, "files-docs", "files-outside", "files-offers", "files-in")
 T1, T2 = os.environ.get("TAAS_T1") == "1", os.environ.get("TAAS_T2") == "1"
+TOOLBOX = os.environ.get("TAAS_TOOLBOX") == "1"
 WAIT = float(os.environ.get("TAAS_WAIT", "15"))
+PROBE, UNSHARED = "probe", "probe-unshared"  # toolbox tools: one shared with A, one not
 calls = {}  # (principal, tool) -> list of usage dicts the callers saw
 
 
@@ -51,6 +55,7 @@ class Satellite(BaseHTTPRequestHandler):
     # Host share rules (outpost apps share) are stored here; the audience the
     # gate checks comes from the static grant copy below, as in group shaping.
     shares = []
+    changes = 0  # share writes so far; moves the grant copy's revision in the toolbox run
 
     def send_json(self, status, data):
         raw = json.dumps(data).encode()
@@ -69,11 +74,13 @@ class Satellite(BaseHTTPRequestHandler):
         share = dict(rule, id=f"share-{len(Satellite.shares) + 1}", host=parts[4],
                      created="2026-11-28T00:00:00Z")
         Satellite.shares.append(share)
+        Satellite.changes += 1
         self.send_json(201, {"share": share})
 
     def do_DELETE(self):
         share_id = self.path.rsplit("/", 1)[-1]
         Satellite.shares = [s for s in Satellite.shares if s["id"] != share_id]
+        Satellite.changes += 1
         self.send_response(204)
         self.end_headers()
 
@@ -89,6 +96,14 @@ class Satellite(BaseHTTPRequestHandler):
                             {"email": NON_MEMBER, "circle": "company"}],
                 "groups": {"support": [A, O]},
                 "apps": {"offer-" + name: [{"groups": ["support"]}] for name in OFFERS}}
+        if TOOLBOX:
+            # A toolbox tool has no static rule: its audience is the share
+            # store, as on a real satellite. Outpost keeps a copy until its
+            # revision changes, so every share write moves the revision.
+            for share in Satellite.shares:
+                data["apps"].setdefault(share["app"], []).append(
+                    {k: share.get(k) or [] for k in ("circles", "groups", "emails")})
+            data["revision"] += Satellite.changes
         GRANTED.set()
         raw = json.dumps(data).encode()
         self.send_response(200)
@@ -183,12 +198,12 @@ def http(method, url, body=None, hdr=None):
     return status, headers, raw
 
 
-def member(user, app, path, method="POST", body=None, hdr=None):
-    """A member's request to C's offer app through the front."""
-    h = {"X-Forwarded-Prefix": "/app/offer-" + app}
+def member(user, app, path, method="POST", body=None, hdr=None, mount="offer-"):
+    """A member's request to C's offer app (or, with mount="", any app) through the front."""
+    h = {"X-Forwarded-Prefix": "/app/" + mount + app}
     if user:
         h["X-Periscope-User"] = user
-    return http(method, FRONT + "/app/offer-" + app + path, body, dict(h, **(hdr or {})))
+    return http(method, FRONT + "/app/" + mount + app + path, body, dict(h, **(hdr or {})))
 
 
 def member_call(user, name, args, expect=200):
@@ -241,6 +256,146 @@ def restart_outpost(proc):
     proc = start_outpost()
     check(GRANTED.wait(WAIT), "grants fetched after the offer apps were added")
     return proc
+
+
+def until(what, probe):
+    """Poll probe until it returns a truthy value; TAAS_WAIT bounds the wait."""
+    deadline = time.monotonic() + WAIT
+    while True:
+        got = probe()
+        if got:
+            return got
+        if time.monotonic() >= deadline:
+            raise AssertionError(f"timed out after {WAIT:g}s waiting for {what}")
+        time.sleep(.5)
+
+
+def rpc_reply(raw):
+    """The JSON-RPC reply in a streamable HTTP body: plain JSON or SSE data lines."""
+    text = raw.decode(errors="replace").strip()
+    lines = [text] if text.startswith("{") else [
+        line[5:].strip() for line in text.splitlines() if line.startswith("data:")]
+    for line in lines:
+        try:
+            message = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(message, dict) and "id" in message:
+            return message
+    return {}
+
+
+def mcp_call(user, app, tool=None, args=None):
+    """(status, result) of an MCP session on app's /mcp through the front.
+
+    Initializes a new session and, with a tool, calls it. A refused or failed
+    step returns its HTTP status and None.
+    """
+    hdr = {"Accept": "application/json, text/event-stream"}
+
+    def post(body):
+        return member(user, app, "/mcp", body=dict(body, jsonrpc="2.0"), hdr=hdr, mount="")
+
+    status, headers, raw = post({"id": 1, "method": "initialize", "params": {
+        "protocolVersion": "2025-06-18", "capabilities": {},
+        "clientInfo": {"name": "taas-e2e", "version": "1"}}})
+    result = rpc_reply(raw).get("result")
+    if status != 200 or tool is None or result is None:
+        return status, result if status == 200 else None
+    if headers.get("Mcp-Session-Id"):
+        hdr["Mcp-Session-Id"] = headers["Mcp-Session-Id"]
+    hdr["Mcp-Protocol-Version"] = result.get("protocolVersion", "2025-06-18")
+    status, _, _ = post({"method": "notifications/initialized"})
+    if status >= 300:
+        return status, None
+    status, _, raw = post({"id": 2, "method": "tools/call", "params": {"name": tool, "arguments": args or {}}})
+    return status, rpc_reply(raw).get("result") if status == 200 else None
+
+
+def echoed(reply):
+    """True when (status, result) is the echo tool's structured result for hello."""
+    status, result = reply
+    return status == 200 and ((result or {}).get("structuredContent") or {}).get("stdout") == "hello\n"
+
+
+def unit_status(c, name):
+    return cli_json(c, "service", "status", name, "--json")["units"][0]
+
+
+def toolbox_checks(c):
+    """Sprint 756: toolbox tools on C are apps; a member reaches only the one shared with them."""
+    # /toolbox is mounted read-only; register a writable copy with toolbox's
+    # own register.sh, so the launcher's Go fence may build where it likes.
+    source = HOME / "toolbox"
+    shutil.copytree("/toolbox", source)
+    cli(c, str(source / "register.sh"))
+
+    # bashy supervisord keeps the tools' units up and outpost publishes what
+    # it reports active. The built-in process units are no part of this
+    # scenario and the sandbox has no network: disable them, so the monitor
+    # runs only the two tool units.
+    for unit in cli_json(c, "service", "list", "--json")["items"]:
+        if unit.get("provider") == "process" and unit.get("enabled"):
+            cli(c, "service", "disable", unit["name"])
+    monitor = subprocess.Popen(["bashy", "supervisord"], env=c)
+    until("bashy supervisord to answer its status socket",
+          lambda: monitor.poll() is None and cli_json(c, "service", "status", "--json")["monitor"]["running"])
+
+    def toolbox(*args, expect=0):
+        """Run the registered toolbox command; its --json output is one object on one line."""
+        proc = cli(c, "toolbox", *args, ok=False)
+        if proc.returncode != expect:
+            raise AssertionError(f"toolbox {' '.join(args)} exited {proc.returncode}, want {expect}")
+        return json.loads(proc.stdout.strip().splitlines()[-1])
+
+    # The person decides the grant: no agent identity on the allow.
+    person = {k: v for k, v in c.items() if k != "BASHY_AGENT"}
+    for name in (PROBE, UNSHARED):
+        # --json goes before the server command; everything after -- is the server's.
+        added = toolbox("add", name, "--json", "--", "bashy", "mcp", "serve", "--tools", "echo")
+        check(added["kind"] == "mcp" and added["registered"] and not added["granted"],
+              f"toolbox add {name} registered an MCP tool with nothing granted")
+        asked = toolbox("grant", name, "--json", expect=6)
+        check(asked.get("approval") and not asked["granted"],
+              f"toolbox grant {name} raised approval {asked.get('approval')} and granted nothing")
+        cli(person, "approve", "allow", asked["approval"])
+        check(toolbox("grant", name, "--json")["granted"], f"toolbox grant {name} recorded the grant the person allowed")
+        unit = cli_json(c, "service", "show", name, "--json")
+        app = (unit.get("expose") or {}).get("app") or {}
+        check(app.get("require_login") and unit.get("exec", [])[1:3] == ["serve", name],
+              f"tool {name} is a bashy service unit behind toolbox serve, published as an app that requires login")
+
+    run("outpost", "apps", "share", PROBE, "--email", A)
+    # The owner always passes the grant, so the owner's answer shows when
+    # outpost has published each unit; no member result depends on timing.
+    for name in (PROBE, UNSHARED):
+        until(f"outpost to publish app {name}", lambda: mcp_call(OWNER, name)[0] == 200)
+        check(unit_status(c, name)["state"] == "active", f"unit {name} is active and published as outpost app {name}")
+
+    # (1) the shared member calls the tool. The first call may race the grant
+    # copy outpost pulls again after the share.
+    until(f"A's call to {PROBE}", lambda: echoed(mcp_call(A, PROBE, "echo", {"args": ["hello"]})))
+    check(True, f"A called tool echo on app {PROBE}'s /mcp through the front: stdout hello")
+    # (2) a member the tool is not shared with.
+    status, _ = mcp_call(NON_MEMBER, PROBE, "echo", {"args": ["hello"]})
+    check(status in (401, 403), f"{NON_MEMBER} is refused app {PROBE}: HTTP {status}")
+    # (3) a granted tool that is not shared stays with the owner.
+    status, _ = mcp_call(A, UNSHARED, "echo", {"args": ["hello"]})
+    check(status == 403, f"A is refused the granted but unshared tool {UNSHARED}: HTTP {status}")
+    # (4) the unit restarts and the share still holds.
+    before = unit_status(c, PROBE).get("pid")
+    cli(c, "service", "restart", PROBE)
+
+    def new_pid():
+        status = unit_status(c, PROBE)
+        return status.get("state") == "active" and status.get("pid") != before and status.get("pid")
+
+    after = until(f"unit {PROBE} to be active again in a new process", new_pid)
+    until(f"A's call to {PROBE} after the restart", lambda: echoed(mcp_call(A, PROBE, "echo", {"args": ["hello"]})))
+    check(True, f"after bashy service restart {PROBE} (pid {before} -> {after}) A's call still returns stdout hello")
+
+    monitor.terminate()
+    monitor.wait(timeout=30)
 
 
 def scenario(c, o, outpost):
@@ -404,6 +559,10 @@ def scenario(c, o, outpost):
     # app) rather than the door's 403: either way the folder is gone.
     check(status in (403, 404), f"a read after unshare is refused: HTTP {status}")
 
+    # Toolbox (Sprint 756): after every check above, so it changes none of them.
+    if TOOLBOX:
+        toolbox_checks(c)
+
 
 def main():
     os.environ.update(PATH="/fixture:/tools:/go/bin:/python/bin:/usr/bin:/bin",
@@ -411,6 +570,9 @@ def main():
                       GIT_TERMINAL_PROMPT="0", USER="bashy", LOGNAME="bashy",
                       GOMAXPROCS="4", GOTOOLCHAIN="local", GOPROXY="off", GOWORK="off",
                       OUTPOST_ADMIN_ADDR=ADMIN, OUTPOST_INGRESS_TRUST_LOOPBACK="1")
+    if TOOLBOX:
+        # toolbox's Go fence builds offline from the lane's module cache.
+        os.environ["GOMODCACHE"] = "/gomodcache"
     started = time.monotonic()
     c, o = as_host(C_HOME, C_PORT), as_host(O_HOME, O_PORT)
     cache = HOME / ".cache/bashy/adapters/yoke"
