@@ -80,6 +80,11 @@ All eight open questions are settled; the rules are in CONTRACT.md.
 10. Grant goes through `bashy approve` (owner, 2026-11-29): `toolbox grant`
    raises the request and grants only once it is allowed; a tool bound to a
    secret is tagged `credentials` and stays with the person.
+11. Chain of command for that request (owner, 2026-11-29): agent, sprint
+   manager, steward, personal assistant, person. The personal assistant is
+   deferred; until one is assigned, a request the steward's delegation does
+   not cover goes to the person directly. No chain code in toolbox: it raises
+   the request and `bashy approve` routes it.
 9. Addresses are standard URIs; `file:` is supported and optional: a bare
    path (`./`, `../`, absolute or relative) resolves to a `file:` URI
    (owner, 2026-11-29).
