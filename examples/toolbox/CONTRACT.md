@@ -1,6 +1,6 @@
 # Toolbox CLI Contract (`CONTRACT.md`)
 
-Behavioural specification for `toolbox` (`schema_version`: `"bashy-toolbox-v1"`). Spec v0.5 (2026-11-29), written from Sprint 756 (stories F1, F2, F3, A1 and the owner rulings on the card). Owner review done 2026-11-29: all open questions settled (SKILL.md, Decisions). Every feature is `tbd`.
+Behavioural specification for `toolbox` (`schema_version`: `"bashy-toolbox-v1"`). Spec v0.6 (2026-11-30), written from Sprint 756 (stories F1, F2, F3, A1 and the owner rulings on the card). Owner review done 2026-11-29: all open questions settled (SKILL.md, Decisions). Every feature is `tbd`.
 
 ## How assertions are judged
 
@@ -169,9 +169,9 @@ $ toolbox add "file://$PWD/examples/repos/skill-repo" --dry-run --json
 exit: 0
 
 ### T-17
-A bare `./` path resolves to the `file:` URI of that folder, reported as `address`.
+A bare `./` path resolves to the `file:` URI of that folder, reported as `address` (the drive form follows the operating system, so only the scheme and the folder's tail are compared).
 ```console
-$ toolbox add ./examples/repos/skill-repo --dry-run --json | grep -c "\"address\":\"file://$PWD/examples/repos/skill-repo\""
+$ toolbox add ./examples/repos/skill-repo --dry-run --json | grep -c '"address":"file:///[^"]*/examples/repos/skill-repo"'
 1
 ```
 exit: 0
