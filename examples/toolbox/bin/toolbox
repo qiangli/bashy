@@ -1,0 +1,7 @@
+#!/bin/sh
+set -eu
+directory=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)
+export BASHY_TOOLBOX_LAUNCHER="$directory/toolbox"
+export BASHY_TOOLBOX_LAUNCHER_PID=$$
+export GOWORK=off
+exec "${BASHY:-bashy}" --bashsharp "$directory/../toolbox.bsh" "$@"

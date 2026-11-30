@@ -1,0 +1,704 @@
+~~~go
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net"
+	"net/http"
+	"net/url"
+	"os"
+	"os/exec"
+	"os/signal"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/gofrs/flock"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+)
+
+const (
+	version            = "bashy-toolbox-v1"
+	recordPrefix       = "BASHY_TOOLBOX_RECORD="
+	attachmentSynopsis = "Call an MCP server attached by toolbox"
+)
+
+var (
+	commandName       = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_-]*$`)
+	envName           = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+	hostNameSeparator = regexp.MustCompile(`[^a-z0-9]+`)
+)
+
+type attachment struct {
+	Name    string   `json:"name"`
+	Kind    string   `json:"kind"`
+	Granted bool     `json:"granted"`
+	Argv    []string `json:"argv,omitempty"`
+	Address string   `json:"address,omitempty"`
+	Secrets []string `json:"secrets,omitempty"`
+}
+
+func (a attachment) fields() map[string]any {
+	fields := map[string]any{"name": a.Name, "kind": a.Kind, "granted": a.Granted}
+	if a.Address != "" {
+		fields["address"] = a.Address
+	}
+	return fields
+}
+
+func (a attachment) registrySetting() (string, error) {
+	data, err := json.Marshal(a)
+	return "env.0=" + recordPrefix + string(data), err
+}
+
+type options struct {
+	json, dryRun bool
+	listen       string
+	secrets      []string
+	args, child  []string
+}
+
+func parseOptions(verb string, args []string) (options, error) {
+	opt := options{listen: "127.0.0.1:0"}
+	seenEnv := make(map[string]bool)
+	for i := 0; i < len(args); i++ {
+		switch args[i] {
+		case "--":
+			if verb == "add" {
+				opt.child = args[i+1:]
+				if len(opt.child) == 0 || opt.child[0] == "" {
+					return opt, errors.New("expected an MCP server command after --")
+				}
+			} else {
+				opt.args = append(opt.args, args[i+1:]...)
+			}
+			return opt, nil
+		case "--json":
+			opt.json = true
+		case "--dry-run":
+			opt.dryRun = true
+		case "--secret":
+			if verb != "add" || i+1 == len(args) {
+				return opt, errors.New("use add --secret ENV=NAME")
+			}
+			i++
+			env, name, ok := strings.Cut(args[i], "=")
+			if !ok || !envName.MatchString(env) || name == "" || strings.HasPrefix(name, "-") || strings.Contains(name, "=") {
+				return opt, errors.New("use --secret ENV=NAME")
+			}
+			if seenEnv[env] {
+				return opt, fmt.Errorf("duplicate secret binding for %s", env)
+			}
+			seenEnv[env] = true
+			opt.secrets = append(opt.secrets, args[i])
+		case "--listen":
+			if verb != "serve" || i+1 == len(args) {
+				return opt, errors.New("use serve NAME --listen HOST:PORT")
+			}
+			i++
+			opt.listen = args[i]
+		default:
+			if strings.HasPrefix(args[i], "--") {
+				return opt, fmt.Errorf("unknown option %q", args[i])
+			}
+			opt.args = append(opt.args, args[i])
+		}
+	}
+	return opt, nil
+}
+
+func main() {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if err := run(ctx, os.Args[1:]); err != nil {
+		fmt.Fprintln(os.Stderr, "error:", strings.ReplaceAll(err.Error(), "\n", " "))
+		os.Exit(1)
+	}
+}
+
+func run(ctx context.Context, args []string) error {
+	if len(args) == 0 {
+		args = []string{"list"}
+	}
+	if args[0] == "--help" || args[0] == "help" {
+		fmt.Println("usage: toolbox add NAME -- CMD [ARGS...] | add URL | list | grant NAME | call NAME [TOOL [JSON]] | rm NAME | serve NAME [--listen HOST:PORT]")
+		return nil
+	}
+	verb := args[0]
+	opt, err := parseOptions(verb, args[1:])
+	if err != nil {
+		return err
+	}
+	switch verb {
+	case "add":
+		return add(ctx, opt)
+	case "list":
+		if len(opt.args) != 0 {
+			return errors.New("usage: toolbox list [--json]")
+		}
+		return list(ctx, opt)
+	case "grant", "rm", "call", "serve":
+		if len(opt.args) == 0 || !commandName.MatchString(opt.args[0]) ||
+			(verb != "call" && len(opt.args) != 1) ||
+			(verb == "call" && len(opt.args) > 3) {
+			return fmt.Errorf("invalid arguments to toolbox %s; see toolbox --help", verb)
+		}
+		if verb == "grant" || verb == "rm" {
+			return change(ctx, verb, opt)
+		}
+		a, err := lookup(ctx, opt.args[0])
+		if err != nil {
+			return err
+		}
+		if a == nil {
+			return fmt.Errorf("no toolbox attachment named %q", opt.args[0])
+		}
+		if !a.Granted {
+			return fmt.Errorf("%s has no grant; run toolbox grant %s", a.Name, a.Name)
+		}
+		if verb == "serve" {
+			return serve(ctx, *a, opt)
+		}
+		return call(ctx, *a, opt)
+	default:
+		return fmt.Errorf("unknown command %q; see toolbox --help", verb)
+	}
+}
+
+func (o options) output(fields map[string]any, plain string) error {
+	if !o.json {
+		_, err := fmt.Fprintln(os.Stdout, plain)
+		return err
+	}
+	fields["schema_version"] = version
+	return json.NewEncoder(os.Stdout).Encode(fields)
+}
+
+func bashyCommand() string {
+	if exe := os.Getenv("BASHY"); exe != "" {
+		return exe
+	}
+	return "bashy"
+}
+
+func registry(ctx context.Context, args ...string) ([]byte, error) {
+	cmd := exec.CommandContext(ctx, bashyCommand(), append([]string{"commands"}, args...)...)
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	if err != nil && stderr.Len() != 0 {
+		err = errors.New(strings.TrimSpace(stderr.String()))
+	}
+	return out, err
+}
+
+func withRegistryLock(ctx context.Context, change func() error) error {
+	dir := os.Getenv("BASHY_HOME")
+	if dir == "" {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return err
+		}
+		dir = filepath.Join(home, ".bashy")
+	}
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return err
+	}
+	lock := flock.New(filepath.Join(dir, "toolbox-registry.lock"))
+	locked, err := lock.TryLockContext(ctx, 25*time.Millisecond)
+	if err != nil {
+		return err
+	}
+	if !locked {
+		return errors.New("could not lock the toolbox registry")
+	}
+	defer lock.Close()
+	return change()
+}
+
+func commandExists(ctx context.Context, name string) (bool, error) {
+	out, err := registry(ctx, name, "--json", "--all")
+	var info struct {
+		Class string `json:"class"`
+	}
+	if json.Unmarshal(out, &info) == nil && info.Class == "not-found" {
+		return false, nil
+	}
+	return err == nil, err
+}
+
+func lookup(ctx context.Context, name string) (*attachment, error) {
+	out, err := registry(ctx, "show", name, "--json")
+	if err != nil {
+		// The public registry reports absent records on stderr with exit 1.
+		// Keep other errors visible so rm never mistakes a registry failure for absence.
+		if strings.HasSuffix(err.Error(), fmt.Sprintf("no command %q", name)) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	var record struct {
+		Name     string   `json:"name"`
+		Exec     []string `json:"exec"`
+		Env      []string `json:"env"`
+		Synopsis string   `json:"synopsis"`
+	}
+	if err := json.Unmarshal(out, &record); err != nil {
+		return nil, err
+	}
+	if record.Synopsis != attachmentSynopsis || record.Name != name ||
+		len(record.Exec) != 3 || record.Exec[1] != "call" || record.Exec[2] != name ||
+		len(record.Env) == 0 || !strings.HasPrefix(record.Env[0], recordPrefix) {
+		return nil, nil
+	}
+	var a attachment
+	if err := json.Unmarshal([]byte(strings.TrimPrefix(record.Env[0], recordPrefix)), &a); err != nil {
+		return nil, fmt.Errorf("invalid attachment %q: %w", name, err)
+	}
+	if a.Name != name || a.Kind != "mcp" || (len(a.Argv) == 0) == (a.Address == "") {
+		return nil, fmt.Errorf("invalid attachment %q", name)
+	}
+	return &a, nil
+}
+
+func launcherPath() (string, error) {
+	if launcher := os.Getenv("BASHY_TOOLBOX_LAUNCHER"); launcher != "" {
+		return filepath.Abs(launcher)
+	}
+	// The DAG runs the Bash# script from its own folder.
+	if _, err := os.Stat(filepath.Join("bin", "toolbox")); err == nil {
+		return filepath.Abs(filepath.Join("bin", "toolbox"))
+	}
+	launcher, err := exec.LookPath("toolbox")
+	if err != nil {
+		return "", errors.New("cannot locate the toolbox launcher")
+	}
+	return filepath.Abs(launcher)
+}
+
+func add(ctx context.Context, opt options) error {
+	if len(opt.args) != 1 {
+		return errors.New("usage: toolbox add NAME -- CMD [ARGS...] or toolbox add URL")
+	}
+	a := attachment{Kind: "mcp", Argv: opt.child, Secrets: opt.secrets}
+	if len(opt.child) > 0 {
+		a.Name = opt.args[0]
+	} else {
+		endpoint, err := parseEndpoint(opt.args[0])
+		if err != nil {
+			return err
+		}
+		a.Address = endpoint.String()
+		a.Name = endpointName(endpoint)
+		if len(a.Secrets) > 1 || (len(a.Secrets) == 1 && !strings.HasPrefix(a.Secrets[0], "MCP_BEARER_TOKEN=")) {
+			return errors.New("use --secret MCP_BEARER_TOKEN=NAME for an MCP endpoint")
+		}
+	}
+	if !commandName.MatchString(a.Name) || a.Name == "toolbox" {
+		return fmt.Errorf("invalid or reserved tool name %q", a.Name)
+	}
+	write := func() error {
+		exists, err := commandExists(ctx, a.Name)
+		if err != nil {
+			return err
+		}
+		if exists {
+			return fmt.Errorf("bashy already resolves %q", a.Name)
+		}
+		if opt.dryRun {
+			return nil
+		}
+		if a.Address != "" {
+			probeCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+			defer cancel()
+			session, err := a.connect(probeCtx, probeCtx)
+			if err != nil {
+				return fmt.Errorf("initialize MCP endpoint: %w", err)
+			}
+			session.Close()
+		}
+		launcher, err := launcherPath()
+		if err != nil {
+			return err
+		}
+		setting, err := a.registrySetting()
+		if err != nil {
+			return err
+		}
+		args := []string{"add", a.Name,
+			"--set", "exec.0=" + launcher, "--set", "exec.1=call", "--set", "exec.2=" + a.Name,
+			"--set", "synopsis=" + attachmentSynopsis, "--set", setting,
+			"--set", "effects.0=exec", "--set", "effects.1=net"}
+		if len(a.Secrets) != 0 {
+			args = append(args, "--set", "effects.2=cred")
+		}
+		_, err = registry(ctx, args...)
+		return err
+	}
+	var err error
+	if opt.dryRun {
+		err = write()
+	} else {
+		err = withRegistryLock(ctx, write)
+	}
+	if err != nil {
+		return err
+	}
+	fields := a.fields()
+	fields["registered"] = !opt.dryRun
+	plain := "Attached " + a.Name
+	if opt.dryRun {
+		plain = "Would attach " + a.Name
+	}
+	return opt.output(fields, plain)
+}
+
+func list(ctx context.Context, opt options) error {
+	out, err := registry(ctx, "list", "--json")
+	if err != nil {
+		return err
+	}
+	var catalog struct {
+		Items []struct {
+			Name     string `json:"name"`
+			Synopsis string `json:"synopsis"`
+		} `json:"items"`
+	}
+	if err := json.Unmarshal(out, &catalog); err != nil {
+		return err
+	}
+	tools := make([]map[string]any, 0)
+	var lines []string
+	for _, item := range catalog.Items {
+		if item.Synopsis != attachmentSynopsis {
+			continue
+		}
+		a, err := lookup(ctx, item.Name)
+		if err != nil {
+			return err
+		}
+		if a != nil {
+			tools = append(tools, a.fields())
+			lines = append(lines, fmt.Sprintf("%s\t%s\tgranted=%t", a.Name, a.Kind, a.Granted))
+		}
+	}
+	if len(lines) == 0 {
+		lines = append(lines, "No tools attached")
+	}
+	return opt.output(map[string]any{"tools": tools}, strings.Join(lines, "\n"))
+}
+
+func change(ctx context.Context, verb string, opt options) error {
+	name := opt.args[0]
+	fields := map[string]any{"name": name}
+	var plain string
+	write := func() error {
+		a, err := lookup(ctx, name)
+		if err != nil {
+			return err
+		}
+		if verb == "rm" {
+			fields["removed"] = a != nil && !opt.dryRun
+			switch {
+			case a == nil:
+				plain = "No attachment named " + name
+				return nil
+			case opt.dryRun:
+				plain = "Would remove " + name
+				return nil
+			}
+			plain = "Removed " + name
+			_, err = registry(ctx, "rm", name)
+			return err
+		}
+		if a == nil {
+			return fmt.Errorf("no toolbox attachment named %q", name)
+		}
+		fields["granted"] = a.Granted || !opt.dryRun
+		plain = "Granted " + name
+		if opt.dryRun {
+			plain = "Would grant " + name
+			return nil
+		}
+		if a.Granted {
+			return nil
+		}
+		a.Granted = true
+		setting, err := a.registrySetting()
+		if err != nil {
+			return err
+		}
+		_, err = registry(ctx, "set", name, "--set", setting)
+		return err
+	}
+	var err error
+	if opt.dryRun {
+		err = write()
+	} else {
+		err = withRegistryLock(ctx, write)
+	}
+	if err != nil {
+		return err
+	}
+	return opt.output(fields, plain)
+}
+
+func parseEndpoint(raw string) (*url.URL, error) {
+	u, err := url.Parse(raw)
+	if err != nil || u.Hostname() == "" || u.User != nil || u.Fragment != "" ||
+		(u.Scheme != "https" && u.Scheme != "http") {
+		return nil, errors.New("expected an HTTPS MCP URL or NAME -- CMD")
+	}
+	ip := net.ParseIP(u.Hostname())
+	if u.Scheme == "http" && !strings.EqualFold(u.Hostname(), "localhost") && (ip == nil || !ip.IsLoopback()) {
+		return nil, errors.New("plain HTTP requires a loopback MCP endpoint")
+	}
+	return u, nil
+}
+
+func endpointName(u *url.URL) string {
+	name := strings.Trim(hostNameSeparator.ReplaceAllString(strings.ToLower(u.Host), "-"), "-")
+	if !commandName.MatchString(name) {
+		name = "mcp-" + name
+	}
+	return name
+}
+
+type endpointTransport struct {
+	origin *url.URL
+	token  string
+}
+
+func (t endpointTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	if req.URL.Scheme != t.origin.Scheme || !strings.EqualFold(req.URL.Host, t.origin.Host) {
+		return nil, errors.New("MCP endpoint crossed its origin")
+	}
+	if t.token != "" {
+		req = req.Clone(req.Context())
+		req.Header.Set("Authorization", "Bearer "+t.token)
+	}
+	return http.DefaultTransport.RoundTrip(req)
+}
+
+func (a attachment) connect(ctx, lifetime context.Context) (*mcp.ClientSession, error) {
+	client := mcp.NewClient(&mcp.Implementation{Name: "toolbox", Version: "1"}, nil)
+	if len(a.Argv) != 0 {
+		cmd := exec.CommandContext(lifetime, a.Argv[0], a.Argv[1:]...)
+		if len(a.Secrets) != 0 {
+			args := []string{"secret", "exec"}
+			for _, binding := range a.Secrets {
+				env, name, _ := strings.Cut(binding, "=")
+				args = append(args, name+"="+env)
+			}
+			args = append(args, "--")
+			args = append(args, a.Argv...)
+			cmd = exec.CommandContext(lifetime, bashyCommand(), args...)
+		}
+		return client.Connect(ctx, &mcp.CommandTransport{Command: cmd, TerminateDuration: time.Second}, nil)
+	}
+	u, err := parseEndpoint(a.Address)
+	if err != nil {
+		return nil, err
+	}
+	var token string
+	if len(a.Secrets) != 0 {
+		_, name, _ := strings.Cut(a.Secrets[0], "=")
+		cmd := exec.CommandContext(ctx, bashyCommand(), "secret", "exec", name+"=MCP_BEARER_TOKEN",
+			"--", bashyCommand(), "-c", `printf '%s' "$MCP_BEARER_TOKEN"`)
+		raw, err := cmd.Output()
+		if err != nil || len(raw) == 0 {
+			return nil, errors.New("could not load MCP bearer token from bashy secret")
+		}
+		token = string(raw)
+	}
+	httpClient := &http.Client{Transport: endpointTransport{origin: u, token: token}}
+	streamable := &mcp.StreamableClientTransport{Endpoint: a.Address, HTTPClient: httpClient, MaxRetries: -1}
+	session, streamErr := client.Connect(ctx, streamable, nil)
+	if streamErr == nil {
+		return session, nil
+	}
+	sse := &mcp.SSEClientTransport{Endpoint: a.Address, HTTPClient: httpClient}
+	session, sseErr := client.Connect(ctx, sse, nil)
+	if sseErr != nil {
+		return nil, errors.Join(fmt.Errorf("streamable HTTP: %w", streamErr), fmt.Errorf("SSE: %w", sseErr))
+	}
+	return session, nil
+}
+
+func call(ctx context.Context, a attachment, opt options) error {
+	var params mcp.CallToolParams
+	if len(opt.args) > 1 {
+		params.Name = opt.args[1]
+		raw := json.RawMessage("{}")
+		if len(opt.args) == 3 {
+			raw = json.RawMessage(opt.args[2])
+			if !json.Valid(raw) || !bytes.HasPrefix(bytes.TrimSpace(raw), []byte("{")) {
+				return errors.New("tool arguments must be a JSON object")
+			}
+		}
+		params.Arguments = raw
+	}
+	fields := map[string]any{"name": a.Name}
+	if params.Name != "" {
+		fields["tool"] = params.Name
+	}
+	if opt.dryRun {
+		fields["dry_run"] = true
+		return opt.output(fields, "Would contact "+a.Name)
+	}
+	ctx, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	session, err := a.connect(ctx, ctx)
+	if err != nil {
+		return fmt.Errorf("connect to %s: %w", a.Name, err)
+	}
+	defer session.Close()
+	if params.Name == "" {
+		tools := make([]*mcp.Tool, 0)
+		var names []string
+		for tool, err := range session.Tools(ctx, nil) {
+			if err != nil {
+				return err
+			}
+			tools = append(tools, tool)
+			names = append(names, tool.Name)
+		}
+		fields["tools"] = tools
+		if len(names) == 0 {
+			names = append(names, "No tools available")
+		}
+		return opt.output(fields, strings.Join(names, "\n"))
+	}
+	result, err := session.CallTool(ctx, &params)
+	if err != nil {
+		return err
+	}
+	var parts []string
+	for _, content := range result.Content {
+		if text, ok := content.(*mcp.TextContent); ok {
+			parts = append(parts, text.Text)
+		}
+	}
+	plain := strings.Join(parts, "\n")
+	if result.IsError {
+		if plain == "" {
+			plain = "upstream tool reported failure"
+		}
+		return errors.New(plain)
+	}
+	fields["result"] = plain
+	if result.StructuredContent != nil {
+		fields["result"] = result.StructuredContent
+		raw, err := json.Marshal(result.StructuredContent)
+		if err != nil {
+			return err
+		}
+		plain = string(raw)
+	}
+	return opt.output(fields, plain)
+}
+
+// Bashy runs a Go program fence as a subprocess. If a supervisor terminates
+// Bashy directly, shut down the HTTP listener and reap the stdio child.
+func watchFenceParent(ctx context.Context) (context.Context, context.CancelFunc) {
+	ctx, cancel := context.WithCancel(ctx)
+	parent := os.Getppid()
+	launcherPID, _ := strconv.Atoi(os.Getenv("BASHY_TOOLBOX_LAUNCHER_PID"))
+	if launcherPID > 0 && parent != launcherPID {
+		cancel()
+		return ctx, cancel
+	}
+	go func() {
+		tick := time.NewTicker(100 * time.Millisecond)
+		defer tick.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-tick.C:
+				if os.Getppid() != parent {
+					cancel()
+					return
+				}
+			}
+		}
+	}()
+	return ctx, cancel
+}
+
+func serve(ctx context.Context, a attachment, opt options) error {
+	if len(a.Argv) == 0 {
+		return errors.New("serve requires a local MCP server command")
+	}
+	fields := map[string]any{"name": a.Name}
+	if opt.dryRun {
+		fields["dry_run"] = true
+		return opt.output(fields, "Would serve "+a.Name)
+	}
+	ctx, stop := watchFenceParent(ctx)
+	defer stop()
+	listener, err := net.Listen("tcp", opt.listen)
+	if err != nil {
+		return err
+	}
+	defer listener.Close()
+	initCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	upstream, err := a.connect(initCtx, ctx)
+	if err != nil {
+		return fmt.Errorf("connect to %s: %w", a.Name, err)
+	}
+	defer upstream.Close()
+
+	cancel()
+	server := mcp.NewServer(&mcp.Implementation{Name: a.Name, Version: "1"}, &mcp.ServerOptions{
+		Capabilities: &mcp.ServerCapabilities{Tools: &mcp.ToolCapabilities{}},
+	})
+	server.AddReceivingMiddleware(func(next mcp.MethodHandler) mcp.MethodHandler {
+		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
+			switch method {
+			case "tools/list":
+				return upstream.ListTools(ctx, req.(*mcp.ListToolsRequest).Params)
+			case "tools/call":
+				params := req.(*mcp.CallToolRequest).Params
+				return upstream.CallTool(ctx, &mcp.CallToolParams{Name: params.Name, Arguments: params.Arguments})
+			default:
+				return next(ctx, method, req)
+			}
+		}
+	})
+	handler := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server },
+		&mcp.StreamableHTTPOptions{SessionTimeout: 5 * time.Minute})
+	mux := http.NewServeMux()
+	mux.Handle("/mcp", handler)
+	httpServer := &http.Server{Handler: mux, ReadHeaderTimeout: 5 * time.Second}
+	defer httpServer.Close()
+	address := "http://" + listener.Addr().String() + "/mcp"
+	fields["address"] = address
+	if err := opt.output(fields, address); err != nil {
+		return err
+	}
+	httpDone := make(chan error, 1)
+	go func() { httpDone <- httpServer.Serve(listener) }()
+	upstreamDone := make(chan error, 1)
+	go func() { upstreamDone <- upstream.Wait() }()
+	select {
+	case <-ctx.Done():
+		return nil
+	case err := <-httpDone:
+		return err
+	case err := <-upstreamDone:
+		if err == nil {
+			return errors.New("upstream MCP server exited")
+		}
+		return fmt.Errorf("upstream MCP server disconnected: %w", err)
+	}
+}
+~~~
