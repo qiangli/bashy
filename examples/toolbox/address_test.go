@@ -1,0 +1,268 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+)
+
+type detectedTool struct {
+	Name, Kind, Address, Commit, Licence, Route, SHA256 string
+	Registered, Granted                                 bool
+	RequiredEnv                                         []string `json:"required_env"`
+}
+
+func decodeTool(t *testing.T, output []byte) detectedTool {
+	t.Helper()
+	var record detectedTool
+	if err := json.Unmarshal(output, &record); err != nil {
+		t.Fatalf("decode record: %v: %s", err, output)
+	}
+	return record
+}
+
+func fixtureFiles(t *testing.T, dir string, files map[string]string) {
+	t.Helper()
+	for name, body := range files {
+		path := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(body), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestAddressDetection(t *testing.T) {
+	ctx := isolatedToolbox(t)
+	const skill = "---\nname: fixture-skill\ndescription: Fixture skill.\n---\n"
+	const shaped = "---\nname: fixture-shapeware\ndescription: Fixture app.\nmetadata:\n  type: shapeware\n---\n"
+	const node = `{"name":"fixture-node","bin":{"fixture-node":"bin.js"}}`
+	for _, tc := range []struct {
+		name, kind, route string
+		files             map[string]string
+	}{
+		{"shapeware", "shapeware", "", map[string]string{"SKILL.md": shaped, "package.json": node}},
+		{"skill", "skill", "", map[string]string{"SKILL.md": skill, ".mcp.json": "invalid JSON"}},
+		{"plugin-skill", "skill", "", map[string]string{".claude-plugin/plugin.json": `{"name":"fixture","hooks":"ignored"}`, "skills/fixture-skill/SKILL.md": skill}},
+		{"mcp", "mcp", "plugin", map[string]string{".mcp.json": `{"mcpServers":{"fixture":{"command":"echo","env":{"FIXTURE_TOKEN":"discard"}}}}`}},
+		{"plugin", "mcp", "plugin", map[string]string{".claude-plugin/plugin.json": `{"name":"fixture","mcpServers":"./servers.json","hooks":"ignored"}`, "servers.json": `{"fixture":{"command":"echo"}}`}},
+		{"mcp-registry", "mcp", "registry-remote", map[string]string{"server.json": `{"remotes":[{"type":"streamable-http","url":"http://localhost:9876/mcp"}],"packages":[{"registryType":"npm","identifier":"fixture","version":"1.0.0","transport":{"type":"stdio"}}]}`}},
+		{"mcp-npm", "mcp", "registry-npm", map[string]string{"server.json": `{"packages":[{"registryType":"npm","identifier":"fixture","version":"1.0.0","transport":{"type":"stdio"}}]}`}},
+		{"mcp-pypi", "mcp", "registry-pypi", map[string]string{"server.json": `{"packages":[{"registryType":"pypi","identifier":"fixture","version":"1.0.0","transport":{"type":"stdio"}}]}`}},
+		{"node", "package", "npx", map[string]string{"package.json": node}},
+		{"python", "package", "uvx", map[string]string{"pyproject.toml": "[project]\nname='fixture'\n[project.scripts]\nfixture='fixture:main'\n"}},
+		{"go", "package", "go-install", map[string]string{"go.mod": "module example.test/fixture\n\ngo 1.27.0\n", "cmd/fixture/main.go": "package main\nfunc main() {}\n"}},
+		{"empty", "", "", map[string]string{"README.md": "# Fixture\n"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := filepath.Join(t.TempDir(), tc.name+" %")
+			fixtureFiles(t, dir, tc.files)
+			if tc.kind == "" {
+				out, err := exec.CommandContext(ctx, "./bin/toolbox", "add", dir).CombinedOutput()
+				if err == nil || !bytes.Contains(out, []byte("bashy shape")) {
+					t.Fatalf("expected shape refusal, got %v: %s", err, out)
+				}
+				return
+			}
+			record := decodeTool(t, toolbox(t, ctx, "add", dir, "--dry-run", "--json"))
+			if record.Kind != tc.kind || record.Route != tc.route || record.Registered ||
+				!strings.HasPrefix(record.Address, "file:///") || !strings.HasSuffix(record.Address, "%20%25") {
+				t.Fatalf("unexpected detection: %+v", record)
+			}
+		})
+	}
+	if out := toolbox(t, ctx, "list", "--json"); !bytes.Contains(out, []byte(`"tools":[]`)) {
+		t.Fatalf("dry runs registered tools: %s", out)
+	}
+}
+
+func fixtureGit(t *testing.T, ctx context.Context, files map[string]string, address string) string {
+	t.Helper()
+	repo := t.TempDir()
+	git := func(dir string, args ...string) string {
+		t.Helper()
+		cmd := exec.CommandContext(ctx, "git", args...)
+		cmd.Dir = dir
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v: %s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	t.Setenv("GIT_CONFIG_GLOBAL", filepath.Join(t.TempDir(), "no-config"))
+	git(repo, "init", "--initial-branch=main")
+	fixtureFiles(t, repo, files)
+	git(repo, "add", ".")
+	git(repo, "-c", "user.email=fixture@example.test", "-c", "user.name=Fixture", "-c", "commit.gpgsign=false", "commit", "-m", "initial")
+	bare := filepath.Join(t.TempDir(), "fixture.git")
+	git(repo, "clone", "--bare", repo, bare)
+	t.Setenv("GIT_CONFIG_COUNT", "1")
+	t.Setenv("GIT_CONFIG_KEY_0", "url."+bare+".insteadOf")
+	t.Setenv("GIT_CONFIG_VALUE_0", address)
+	t.Setenv("GIT_ALLOW_PROTOCOL", "file")
+	return git(repo, "rev-parse", "HEAD")
+}
+
+func TestGitPinsAndRunsGoPackage(t *testing.T) {
+	ctx := isolatedToolbox(t)
+	const remote = "https://example.test/fixture-go.git"
+	commit := fixtureGit(t, ctx, map[string]string{
+		"go.mod":  "module example.test/fixture-go\n\ngo 1.27.0\n",
+		"main.go": "package main\nimport \"fmt\"\nfunc main() {fmt.Println(\"pinned fixture\")}\n",
+		"LICENSE": "fixture only\n",
+	}, remote)
+	record := decodeTool(t, toolbox(t, ctx, "add", "git+"+remote, "--json"))
+	if record.Name != "fixture-go" || record.Commit != commit || record.Licence != "LICENSE" || record.Route != "go-install" || !record.Registered || record.Granted {
+		t.Fatalf("git record: %+v", record)
+	}
+	toolbox(t, ctx, "grant", record.Name)
+	if out := toolbox(t, ctx, "call", record.Name); string(out) != "pinned fixture\n" {
+		t.Fatalf("Go output: %q", out)
+	}
+	toolbox(t, ctx, "rm", record.Name)
+}
+
+func TestGitReleaseWinsOverPackage(t *testing.T) {
+	ctx := isolatedToolbox(t)
+	const remote = "https://github.com/example/fixture-release"
+	commit := fixtureGit(t, ctx, map[string]string{
+		"package.json": `{"name":"fixture-release","bin":"bin.js"}`,
+	}, remote)
+	payload := []byte("#!/bin/sh\nprintf 'release fixture\\n'\n")
+	digest := fmt.Sprintf("%x", sha256.Sum256(payload))
+	asset := "fixture-release-" + runtime.GOOS + "-" + runtime.GOARCH
+	mux := http.NewServeMux()
+	host := httptest.NewServer(mux)
+	defer host.Close()
+	mux.HandleFunc("/repos/example/fixture-release/releases/latest", func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprintf(w, `{"assets":[{"name":%q,"digest":"sha256:%s","browser_download_url":%q}]}`, asset, digest, host.URL+"/"+asset)
+	})
+	mux.HandleFunc("/"+asset, func(w http.ResponseWriter, r *http.Request) { w.Write(payload) })
+	t.Setenv("GITHUB_API_URL", host.URL)
+	record := decodeTool(t, toolbox(t, ctx, "add", remote, "--json"))
+	if record.Kind != "binary" || record.SHA256 != digest || record.Commit != commit || !record.Registered {
+		t.Fatalf("release record: %+v", record)
+	}
+	toolbox(t, ctx, "grant", record.Name)
+	if runtime.GOOS != "windows" {
+		if out := toolbox(t, ctx, "call", record.Name); string(out) != "release fixture\n" {
+			t.Fatalf("release output: %q", out)
+		}
+	}
+	toolbox(t, ctx, "rm", record.Name)
+}
+
+func TestPackageRunnersUseLocalSource(t *testing.T) {
+	ctx := isolatedToolbox(t)
+	if runtime.GOOS == "windows" {
+		t.Skip("runner fixture is a POSIX shell")
+	}
+	realBashy, err := exec.LookPath("bashy")
+	if err != nil {
+		t.Fatal(err)
+	}
+	wrapper := filepath.Join(t.TempDir(), "bashy-fixture")
+	fixtureFiles(t, filepath.Dir(wrapper), map[string]string{filepath.Base(wrapper): `#!/bin/sh
+case "$1" in
+npx|uv) printf '%s\n' "$@";;
+*) exec "$TOOLBOX_TEST_BASHY" "$@";;
+esac
+`})
+	if err := os.Chmod(wrapper, 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("TOOLBOX_TEST_BASHY", realBashy)
+	t.Setenv("BASHY", wrapper)
+	for _, tc := range []struct {
+		name, file, manifest, runner string
+	}{
+		{"fixture-node", "package.json", `{"name":"fixture-node","bin":"bin.js"}`, "npx\n--yes\n--package\n"},
+		{"fixture-python", "pyproject.toml", "[project]\nname='fixture-python'\n[project.scripts]\nfixture-python='fixture:main'\n", "uv\ntool\nrun\n--from\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := filepath.Join(t.TempDir(), tc.name)
+			fixtureFiles(t, dir, map[string]string{tc.file: tc.manifest})
+			toolbox(t, ctx, "add", dir)
+			toolbox(t, ctx, "grant", tc.name)
+			want := tc.runner + dir + "\n--\n" + tc.name + "\n--fixture-flag\n"
+			if out := toolbox(t, ctx, "call", tc.name, "--fixture-flag"); string(out) != want {
+				t.Fatalf("runner got %q, want %q", out, want)
+			}
+		})
+	}
+}
+
+func TestLocalServiceUnitAndSecretBindings(t *testing.T) {
+	ctx := isolatedToolbox(t)
+	dir := t.TempDir()
+	const manifestValue = "discard-this-inline-value"
+	fixtureFiles(t, dir, map[string]string{".mcp.json": `{"mcpServers":{"probe":{"command":"bashy","args":["mcp","serve","--tools","echo"],"env":{"FIXTURE_TOKEN":"` + manifestValue + `"}}}}`})
+	toolbox(t, ctx, "add", dir)
+	out, err := exec.CommandContext(ctx, "./bin/toolbox", "grant", "probe").CombinedOutput()
+	if err == nil || !bytes.Contains(out, []byte("missing secret bindings for FIXTURE_TOKEN")) {
+		t.Fatalf("missing secret was accepted: %v: %s", err, out)
+	}
+	toolbox(t, ctx, "rm", "probe")
+	record := toolbox(t, ctx, "add", dir, "--secret", "FIXTURE_TOKEN=fixture-token", "--json")
+	if bytes.Contains(record, []byte(manifestValue)) {
+		t.Fatalf("manifest plaintext leaked: %s", record)
+	}
+	service := func(args ...string) []byte {
+		t.Helper()
+		out, err := exec.CommandContext(ctx, "bashy", append([]string{"service"}, args...)...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("service %v: %v: %s", args, err, out)
+		}
+		return out
+	}
+	unit := service("show", "probe", "--json")
+	var spec struct {
+		Enabled bool
+		Expose  struct {
+			App struct {
+				RequireLogin bool `json:"require_login"`
+			}
+		}
+		Secrets []struct{ Env, Ref string }
+	}
+	if err := json.Unmarshal(unit, &spec); err != nil || !spec.Expose.App.RequireLogin || spec.Enabled ||
+		len(spec.Secrets) != 1 || spec.Secrets[0].Env != "FIXTURE_TOKEN" || spec.Secrets[0].Ref != "fixture-token" ||
+		bytes.Contains(unit, []byte(manifestValue)) {
+		t.Fatalf("invalid service declaration: %v: %s", err, unit)
+	}
+	service("verify", "probe")
+	toolbox(t, ctx, "rm", "probe")
+	if out, err := exec.CommandContext(ctx, "bashy", "service", "show", "probe", "--json").CombinedOutput(); err == nil {
+		t.Fatalf("removed tool left a unit: %s", out)
+	}
+}
+
+func TestSkillURLAdmission(t *testing.T) {
+	ctx := isolatedToolbox(t)
+	host := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, "---\nname: fixture-url-skill\ndescription: Fixture skill.\n---\n# Remote skill\n")
+	}))
+	defer host.Close()
+	record := decodeTool(t, toolbox(t, ctx, "add", host.URL+"/SKILL.md", "--json"))
+	if record.Kind != "skill" || record.SHA256 == "" || !record.Registered {
+		t.Fatalf("skill URL: %+v", record)
+	}
+	toolbox(t, ctx, "grant", record.Name)
+	if out := toolbox(t, ctx, "call", record.Name); !bytes.Contains(out, []byte("# Remote skill")) {
+		t.Fatalf("installed skill unavailable: %s", out)
+	}
+	toolbox(t, ctx, "rm", record.Name)
+}

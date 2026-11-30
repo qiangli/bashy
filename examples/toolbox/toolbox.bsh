@@ -2,11 +2,19 @@
 package main
 
 import (
+	"archive/tar"
+	"archive/zip"
 	"bytes"
+	"compress/gzip"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"go/parser"
+	"go/token"
+	"io"
+	"io/fs"
 	"net"
 	"net/http"
 	"net/url"
@@ -15,6 +23,9 @@ import (
 	"os/signal"
 	"path/filepath"
 	"regexp"
+	"runtime"
+	"slices"
+	"sort"
 	"strconv"
 	"strings"
 	"syscall"
@@ -22,6 +33,9 @@ import (
 
 	"github.com/gofrs/flock"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/pelletier/go-toml/v2"
+	"golang.org/x/mod/modfile"
+	"gopkg.in/yaml.v3"
 )
 
 const (
@@ -37,20 +51,61 @@ var (
 )
 
 type attachment struct {
-	Name    string   `json:"name"`
-	Kind    string   `json:"kind"`
-	Granted bool     `json:"granted"`
-	Argv    []string `json:"argv,omitempty"`
-	Address string   `json:"address,omitempty"`
-	Secrets []string `json:"secrets,omitempty"`
+	Name        string                   `json:"name"`
+	Kind        string                   `json:"kind"`
+	Granted     bool                     `json:"granted"`
+	Argv        []string                 `json:"argv,omitempty"`
+	Address     string                   `json:"address,omitempty"`
+	Secrets     []string                 `json:"secrets,omitempty"`
+	RequiredEnv []string                 `json:"required_env,omitempty"`
+	Endpoint    string                   `json:"endpoint,omitempty"`
+	Headers     map[string]headerBinding `json:"headers,omitempty"`
+	Commit      string                   `json:"commit,omitempty"`
+	Licence     string                   `json:"licence,omitempty"`
+	SHA256      string                   `json:"sha256,omitempty"`
+	Route       string                   `json:"route,omitempty"`
+	Directory   string                   `json:"directory,omitempty"`
+	Storage     string                   `json:"storage,omitempty"`
+	SkillSource string                   `json:"skill_source,omitempty"`
+	Service     bool                     `json:"service,omitempty"`
 }
 
 func (a attachment) fields() map[string]any {
 	fields := map[string]any{"name": a.Name, "kind": a.Kind, "granted": a.Granted}
-	if a.Address != "" {
-		fields["address"] = a.Address
+	for key, value := range map[string]string{
+		"address": a.Address, "commit": a.Commit, "licence": a.Licence, "sha256": a.SHA256, "route": a.Route,
+	} {
+		if value != "" {
+			fields[key] = value
+		}
+	}
+	if len(a.RequiredEnv) != 0 {
+		fields["required_env"] = a.RequiredEnv
 	}
 	return fields
+}
+
+func (a attachment) endpoint() string {
+	if a.Endpoint != "" {
+		return a.Endpoint
+	}
+	// F1 stored a hosted endpoint as the address.
+	if a.Kind == "mcp" && a.Route == "" && len(a.Argv) == 0 {
+		return a.Address
+	}
+	return ""
+}
+
+func (a attachment) missingSecrets() []string {
+	var missing []string
+	for _, env := range a.RequiredEnv {
+		if !slices.ContainsFunc(a.Secrets, func(binding string) bool {
+			return strings.HasPrefix(binding, env+"=")
+		}) {
+			missing = append(missing, env)
+		}
+	}
+	return missing
 }
 
 func (a attachment) registrySetting() (string, error) {
@@ -105,7 +160,7 @@ func parseOptions(verb string, args []string) (options, error) {
 			i++
 			opt.listen = args[i]
 		default:
-			if strings.HasPrefix(args[i], "--") {
+			if verb != "call" && strings.HasPrefix(args[i], "--") {
 				return opt, fmt.Errorf("unknown option %q", args[i])
 			}
 			opt.args = append(opt.args, args[i])
@@ -128,7 +183,7 @@ func run(ctx context.Context, args []string) error {
 		args = []string{"list"}
 	}
 	if args[0] == "--help" || args[0] == "help" {
-		fmt.Println("usage: toolbox add NAME -- CMD [ARGS...] | add URL | list | grant NAME | call NAME [TOOL [JSON]] | rm NAME | serve NAME [--listen HOST:PORT]")
+		fmt.Println("usage: toolbox add NAME -- CMD [ARGS...] | add ADDRESS | list | grant NAME | call NAME [TOOL [JSON]] | rm NAME | serve NAME [--listen HOST:PORT]")
 		return nil
 	}
 	verb := args[0]
@@ -146,8 +201,7 @@ func run(ctx context.Context, args []string) error {
 		return list(ctx, opt)
 	case "grant", "rm", "call", "serve":
 		if len(opt.args) == 0 || !commandName.MatchString(opt.args[0]) ||
-			(verb != "call" && len(opt.args) != 1) ||
-			(verb == "call" && len(opt.args) > 3) {
+			(verb != "call" && len(opt.args) != 1) {
 			return fmt.Errorf("invalid arguments to toolbox %s; see toolbox --help", verb)
 		}
 		if verb == "grant" || verb == "rm" {
@@ -189,7 +243,11 @@ func bashyCommand() string {
 }
 
 func registry(ctx context.Context, args ...string) ([]byte, error) {
-	cmd := exec.CommandContext(ctx, bashyCommand(), append([]string{"commands"}, args...)...)
+	return bashyOutput(ctx, append([]string{"commands"}, args...)...)
+}
+
+func bashyOutput(ctx context.Context, args ...string) ([]byte, error) {
+	cmd := exec.CommandContext(ctx, bashyCommand(), args...)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
@@ -199,14 +257,22 @@ func registry(ctx context.Context, args ...string) ([]byte, error) {
 	return out, err
 }
 
-func withRegistryLock(ctx context.Context, change func() error) error {
+func toolboxHome() (string, error) {
 	dir := os.Getenv("BASHY_HOME")
 	if dir == "" {
 		home, err := os.UserHomeDir()
 		if err != nil {
-			return err
+			return "", err
 		}
 		dir = filepath.Join(home, ".bashy")
+	}
+	return filepath.Abs(dir)
+}
+
+func withRegistryLock(ctx context.Context, change func() error) error {
+	dir, err := toolboxHome()
+	if err != nil {
+		return err
 	}
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return err
@@ -262,7 +328,8 @@ func lookup(ctx context.Context, name string) (*attachment, error) {
 	if err := json.Unmarshal([]byte(strings.TrimPrefix(record.Env[0], recordPrefix)), &a); err != nil {
 		return nil, fmt.Errorf("invalid attachment %q: %w", name, err)
 	}
-	if a.Name != name || a.Kind != "mcp" || (len(a.Argv) == 0) == (a.Address == "") {
+	if a.Name != name || !slices.Contains([]string{"mcp", "skill", "shapeware", "binary", "package"}, a.Kind) ||
+		(a.Kind == "mcp" && len(a.Argv) == 0 && a.endpoint() == "") {
 		return nil, fmt.Errorf("invalid attachment %q", name)
 	}
 	return &a, nil
@@ -285,25 +352,22 @@ func launcherPath() (string, error) {
 
 func add(ctx context.Context, opt options) error {
 	if len(opt.args) != 1 {
-		return errors.New("usage: toolbox add NAME -- CMD [ARGS...] or toolbox add URL")
+		return errors.New("usage: toolbox add NAME -- CMD [ARGS...] or toolbox add ADDRESS")
 	}
-	a := attachment{Kind: "mcp", Argv: opt.child, Secrets: opt.secrets}
-	if len(opt.child) > 0 {
-		a.Name = opt.args[0]
-	} else {
-		endpoint, err := parseEndpoint(opt.args[0])
+	a := attachment{Kind: "mcp", Name: opt.args[0], Argv: opt.child, Secrets: opt.secrets}
+	var work staging
+	defer work.cleanup()
+	if len(opt.child) == 0 {
+		var err error
+		a, err = detectAddress(ctx, opt.args[0], opt.secrets, &work, opt.dryRun)
 		if err != nil {
 			return err
-		}
-		a.Address = endpoint.String()
-		a.Name = endpointName(endpoint)
-		if len(a.Secrets) > 1 || (len(a.Secrets) == 1 && !strings.HasPrefix(a.Secrets[0], "MCP_BEARER_TOKEN=")) {
-			return errors.New("use --secret MCP_BEARER_TOKEN=NAME for an MCP endpoint")
 		}
 	}
 	if !commandName.MatchString(a.Name) || a.Name == "toolbox" {
 		return fmt.Errorf("invalid or reserved tool name %q", a.Name)
 	}
+	a.Service = len(a.Argv) != 0 || a.Kind == "shapeware"
 	write := func() error {
 		exists, err := commandExists(ctx, a.Name)
 		if err != nil {
@@ -312,22 +376,11 @@ func add(ctx context.Context, opt options) error {
 		if exists {
 			return fmt.Errorf("bashy already resolves %q", a.Name)
 		}
-		if opt.dryRun {
-			return nil
-		}
-		if a.Address != "" {
-			probeCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
-			defer cancel()
-			session, err := a.connect(probeCtx, probeCtx)
-			if err != nil {
-				return fmt.Errorf("initialize MCP endpoint: %w", err)
-			}
-			session.Close()
-		}
 		launcher, err := launcherPath()
 		if err != nil {
 			return err
 		}
+		a.Storage = work.dir
 		setting, err := a.registrySetting()
 		if err != nil {
 			return err
@@ -339,17 +392,30 @@ func add(ctx context.Context, opt options) error {
 		if len(a.Secrets) != 0 {
 			args = append(args, "--set", "effects.2=cred")
 		}
-		_, err = registry(ctx, args...)
-		return err
+		if _, err := registry(ctx, args...); err != nil {
+			return err
+		}
+		switch {
+		case a.Service:
+			err = a.addService(ctx, launcher)
+		case a.Kind == "skill":
+			_, err = bashyOutput(ctx, "skill", "add", a.SkillSource)
+		}
+		if err != nil {
+			rollbackCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+			defer cancel()
+			_, rollbackErr := registry(rollbackCtx, "rm", a.Name)
+			// Keep the source if a still-registered command may reference it.
+			work.keep = rollbackErr != nil
+			return errors.Join(err, rollbackErr)
+		}
+		work.keep = true
+		return nil
 	}
-	var err error
-	if opt.dryRun {
-		err = write()
-	} else {
-		err = withRegistryLock(ctx, write)
-	}
-	if err != nil {
-		return err
+	if !opt.dryRun {
+		if err := withRegistryLock(ctx, write); err != nil {
+			return err
+		}
 	}
 	fields := a.fields()
 	fields["registered"] = !opt.dryRun
@@ -358,6 +424,42 @@ func add(ctx context.Context, opt options) error {
 		plain = "Would attach " + a.Name
 	}
 	return opt.output(fields, plain)
+}
+
+func (a attachment) addService(ctx context.Context, launcher string) error {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return err
+	}
+	port := strconv.Itoa(listener.Addr().(*net.TCPAddr).Port)
+	if err := listener.Close(); err != nil {
+		return err
+	}
+	argv := []string{launcher, "serve", a.Name, "--listen", "{bind}:{port}"}
+	if a.Kind != "mcp" {
+		argv = []string{bashyCommand(), "mcp", "serve", "--transport", "http", "--tools", a.Name, "--listen", "{bind}:{port}"}
+		if len(a.Secrets) != 0 {
+			argv = append(argv, "--allow", "cred")
+		}
+	}
+	args := []string{"service", "add", a.Name,
+		"--set", "description=Toolbox attachment " + a.Name,
+		"--set", "enabled=false", "--set", "ports.0.bind=loopback", "--set", "ports.0.port=" + port,
+		"--set", "expose.app.require_login=true", "--set", "restart.policy=always",
+		"--set", "health.tcp=true"}
+	for i, arg := range argv {
+		args = append(args, "--set", fmt.Sprintf("exec.%d=%s", i, arg))
+	}
+	for i, binding := range a.Secrets {
+		env, name, _ := strings.Cut(binding, "=")
+		// The wrapper resolves the vault at invocation time. A local host
+		// binding in supervisord is an optional projection of the same ref.
+		args = append(args, "--set", fmt.Sprintf("secrets.%d.env=%s", i, env),
+			"--set", fmt.Sprintf("secrets.%d.ref=%s", i, name),
+			"--set", fmt.Sprintf("secrets.%d.optional=true", i))
+	}
+	_, err = bashyOutput(ctx, args...)
+	return err
 }
 
 func list(ctx context.Context, opt options) error {
@@ -415,11 +517,29 @@ func change(ctx context.Context, verb string, opt options) error {
 				return nil
 			}
 			plain = "Removed " + name
-			_, err = registry(ctx, "rm", name)
-			return err
+			if a.Service {
+				if _, err := bashyOutput(ctx, "service", "rm", name); err != nil {
+					return err
+				}
+			}
+			if a.Kind == "skill" {
+				if _, err := bashyOutput(ctx, "skill", "rm", name); err != nil {
+					return err
+				}
+			}
+			if _, err := registry(ctx, "rm", name); err != nil {
+				return err
+			}
+			if a.Storage != "" {
+				return os.RemoveAll(a.Storage)
+			}
+			return nil
 		}
 		if a == nil {
 			return fmt.Errorf("no toolbox attachment named %q", name)
+		}
+		if missing := a.missingSecrets(); len(missing) != 0 {
+			return fmt.Errorf("missing secret bindings for %s; use add --secret ENV=NAME", strings.Join(missing, ", "))
 		}
 		fields["granted"] = a.Granted || !opt.dryRun
 		plain = "Granted " + name
@@ -430,13 +550,33 @@ func change(ctx context.Context, verb string, opt options) error {
 		if a.Granted {
 			return nil
 		}
+		if a.Kind == "shapeware" {
+			cmd := a.process(ctx, []string{bashyCommand(), "dag", "build", "install"})
+			if err := cmd.Run(); err != nil {
+				return fmt.Errorf("shapeware build/install: %w", err)
+			}
+		}
+		oldSetting, err := a.registrySetting()
+		if err != nil {
+			return err
+		}
 		a.Granted = true
 		setting, err := a.registrySetting()
 		if err != nil {
 			return err
 		}
-		_, err = registry(ctx, "set", name, "--set", setting)
-		return err
+		if _, err := registry(ctx, "set", name, "--set", setting); err != nil {
+			return err
+		}
+		if a.Service {
+			if _, err := bashyOutput(ctx, "service", "enable", name); err != nil {
+				rollbackCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+				defer cancel()
+				_, rollbackErr := registry(rollbackCtx, "set", name, "--set", oldSetting)
+				return errors.Join(err, rollbackErr)
+			}
+		}
+		return nil
 	}
 	var err error
 	if opt.dryRun {
@@ -472,17 +612,19 @@ func endpointName(u *url.URL) string {
 }
 
 type endpointTransport struct {
-	origin *url.URL
-	token  string
+	origin  *url.URL
+	headers http.Header
 }
 
 func (t endpointTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	if req.URL.Scheme != t.origin.Scheme || !strings.EqualFold(req.URL.Host, t.origin.Host) {
 		return nil, errors.New("MCP endpoint crossed its origin")
 	}
-	if t.token != "" {
+	if len(t.headers) != 0 {
 		req = req.Clone(req.Context())
-		req.Header.Set("Authorization", "Bearer "+t.token)
+		for key, values := range t.headers {
+			req.Header[key] = values
+		}
 	}
 	return http.DefaultTransport.RoundTrip(req)
 }
@@ -490,41 +632,27 @@ func (t endpointTransport) RoundTrip(req *http.Request) (*http.Response, error) 
 func (a attachment) connect(ctx, lifetime context.Context) (*mcp.ClientSession, error) {
 	client := mcp.NewClient(&mcp.Implementation{Name: "toolbox", Version: "1"}, nil)
 	if len(a.Argv) != 0 {
-		cmd := exec.CommandContext(lifetime, a.Argv[0], a.Argv[1:]...)
-		if len(a.Secrets) != 0 {
-			args := []string{"secret", "exec"}
-			for _, binding := range a.Secrets {
-				env, name, _ := strings.Cut(binding, "=")
-				args = append(args, name+"="+env)
-			}
-			args = append(args, "--")
-			args = append(args, a.Argv...)
-			cmd = exec.CommandContext(lifetime, bashyCommand(), args...)
-		}
+		cmd := a.process(lifetime, a.Argv)
 		return client.Connect(ctx, &mcp.CommandTransport{Command: cmd, TerminateDuration: time.Second}, nil)
 	}
-	u, err := parseEndpoint(a.Address)
+	endpoint := a.endpoint()
+	u, err := parseEndpoint(endpoint)
 	if err != nil {
 		return nil, err
 	}
-	var token string
-	if len(a.Secrets) != 0 {
-		_, name, _ := strings.Cut(a.Secrets[0], "=")
-		cmd := exec.CommandContext(ctx, bashyCommand(), "secret", "exec", name+"=MCP_BEARER_TOKEN",
-			"--", bashyCommand(), "-c", `printf '%s' "$MCP_BEARER_TOKEN"`)
-		raw, err := cmd.Output()
-		if err != nil || len(raw) == 0 {
-			return nil, errors.New("could not load MCP bearer token from bashy secret")
-		}
-		token = string(raw)
+	headers, err := a.requestHeaders(ctx)
+	if err != nil {
+		return nil, err
 	}
-	httpClient := &http.Client{Transport: endpointTransport{origin: u, token: token}}
-	streamable := &mcp.StreamableClientTransport{Endpoint: a.Address, HTTPClient: httpClient, MaxRetries: -1}
-	session, streamErr := client.Connect(ctx, streamable, nil)
+	httpClient := &http.Client{Transport: endpointTransport{origin: u, headers: headers}}
+	streamable := &mcp.StreamableClientTransport{Endpoint: endpoint, HTTPClient: httpClient, MaxRetries: -1}
+	streamCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	session, streamErr := client.Connect(streamCtx, streamable, nil)
 	if streamErr == nil {
 		return session, nil
 	}
-	sse := &mcp.SSEClientTransport{Endpoint: a.Address, HTTPClient: httpClient}
+	sse := &mcp.SSEClientTransport{Endpoint: endpoint, HTTPClient: httpClient}
 	session, sseErr := client.Connect(ctx, sse, nil)
 	if sseErr != nil {
 		return nil, errors.Join(fmt.Errorf("streamable HTTP: %w", streamErr), fmt.Errorf("SSE: %w", sseErr))
@@ -533,6 +661,12 @@ func (a attachment) connect(ctx, lifetime context.Context) (*mcp.ClientSession, 
 }
 
 func call(ctx context.Context, a attachment, opt options) error {
+	if a.Kind != "mcp" {
+		return a.callCommand(ctx, opt)
+	}
+	if len(opt.args) > 3 {
+		return errors.New("usage: toolbox call NAME [TOOL [JSON]]")
+	}
 	var params mcp.CallToolParams
 	if len(opt.args) > 1 {
 		params.Name = opt.args[1]
@@ -700,5 +834,1080 @@ func serve(ctx context.Context, a attachment, opt options) error {
 		}
 		return fmt.Errorf("upstream MCP server disconnected: %w", err)
 	}
+}
+
+type staging struct {
+	dir  string
+	keep bool
+}
+
+func (s *staging) allocate(dryRun bool) error {
+	if s.dir != "" {
+		return nil
+	}
+	var parent string
+	if !dryRun {
+		home, err := toolboxHome()
+		if err != nil {
+			return err
+		}
+		parent = filepath.Join(home, "toolbox")
+		if err := os.MkdirAll(parent, 0700); err != nil {
+			return err
+		}
+	}
+	var err error
+	s.dir, err = os.MkdirTemp(parent, "toolbox-source-")
+	return err
+}
+
+func (s staging) cleanup() {
+	if s.dir != "" && !s.keep {
+		os.RemoveAll(s.dir)
+	}
+}
+
+var (
+	scpAddress    = regexp.MustCompile(`^[^/@:]+@[^/:]+:.+$`)
+	uriScheme     = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9+.-]*:`)
+	goMajorSuffix = regexp.MustCompile(`^v(?:[2-9]|[1-9][0-9]+)$`)
+)
+
+func detectAddress(ctx context.Context, raw string, secrets []string, work *staging, dryRun bool) (attachment, error) {
+	a := attachment{Secrets: secrets}
+	if scpAddress.MatchString(raw) {
+		a.Address = raw
+		host, path, _ := strings.Cut(raw, ":")
+		u := &url.URL{Host: strings.SplitN(host, "@", 2)[1], Path: "/" + path}
+		return detectGit(ctx, a, raw, work, dryRun, githubRepo(u))
+	}
+	var u *url.URL
+	if filepath.VolumeName(raw) != "" || !uriScheme.MatchString(raw) {
+		u = &url.URL{Path: raw}
+	} else {
+		var err error
+		u, err = url.Parse(raw)
+		if err != nil {
+			return a, err
+		}
+	}
+	if u.Scheme == "" || u.Scheme == "file" {
+		if u.User != nil || (u.Host != "" && !strings.EqualFold(u.Host, "localhost")) ||
+			u.Opaque != "" || u.RawQuery != "" || u.Fragment != "" || u.Path == "" ||
+			(u.Scheme == "file" && !strings.HasPrefix(u.Path, "/")) {
+			return a, errors.New("use a local path or an absolute file: URI")
+		}
+		path := u.Path
+		if runtime.GOOS == "windows" && u.Scheme == "file" && len(path) > 2 && path[2] == ':' {
+			path = path[1:]
+		}
+		path, err := filepath.Abs(filepath.FromSlash(path))
+		if err != nil {
+			return a, err
+		}
+		uriPath := filepath.ToSlash(path)
+		if !strings.HasPrefix(uriPath, "/") {
+			uriPath = "/" + uriPath
+		}
+		a.Address = (&url.URL{Scheme: "file", Path: uriPath}).String()
+		a.Directory = path
+		if info, err := os.Stat(path); err != nil {
+			return a, err
+		} else if info.IsDir() {
+			return detectFolder(ctx, a, nil, work, dryRun)
+		} else if filepath.Base(path) == "SKILL.md" {
+			a.Directory = filepath.Dir(path)
+			return detectFolder(ctx, a, nil, work, dryRun)
+		}
+		return a, errors.New("file: address must name a folder or SKILL.md")
+	}
+	a.Address = u.String()
+	switch u.Scheme {
+	case "ssh", "git", "git+https", "git+ssh":
+		if u.Hostname() == "" || u.Path == "" || u.Fragment != "" {
+			return a, errors.New("invalid git repository URI")
+		}
+		gitURI := *u
+		gitURI.Scheme = strings.TrimPrefix(u.Scheme, "git+")
+		return detectGit(ctx, a, gitURI.String(), work, dryRun, githubRepo(u))
+	case "http", "https":
+		if _, err := parseEndpoint(a.Address); err != nil {
+			return a, err
+		}
+	default:
+		return a, fmt.Errorf("unsupported address scheme %q", u.Scheme)
+	}
+	if strings.HasSuffix(u.Path, "/SKILL.md") {
+		if err := work.allocate(dryRun); err != nil {
+			return a, err
+		}
+		body, err := fetch(ctx, a.Address, 2<<20)
+		if err != nil {
+			return a, err
+		}
+		a.Directory = work.dir
+		a.SHA256 = fmt.Sprintf("%x", sha256.Sum256(body))
+		if err := os.WriteFile(filepath.Join(work.dir, "SKILL.md"), body, 0600); err != nil {
+			return a, err
+		}
+		return detectFolder(ctx, a, nil, work, dryRun)
+	}
+	if strings.EqualFold(u.Hostname(), "github.com") && strings.Contains(u.Path, "/releases/download/") {
+		a.Name = repoName(strings.Split(strings.Trim(u.Path, "/"), "/")[1])
+		return attachRelease(ctx, a, releaseAsset{Name: filepath.Base(u.Path), URL: a.Address}, work, dryRun)
+	}
+	if strings.HasSuffix(u.Path, ".git") || knownGitHost(u) {
+		return detectGit(ctx, a, a.Address, work, dryRun, githubRepo(u))
+	}
+	a.Name, a.Kind, a.Endpoint, a.Route = endpointName(u), "mcp", a.Address, "hosted"
+	for _, binding := range secrets {
+		if !strings.HasPrefix(binding, "MCP_BEARER_TOKEN=") {
+			return a, errors.New("use --secret MCP_BEARER_TOKEN=NAME for an MCP endpoint")
+		}
+	}
+	probeCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	session, err := a.connect(probeCtx, probeCtx)
+	if err != nil {
+		return a, fmt.Errorf("initialize MCP endpoint: %w", err)
+	}
+	session.Close()
+	return a, nil
+}
+
+func knownGitHost(u *url.URL) bool {
+	parts := strings.Split(strings.Trim(u.Path, "/"), "/")
+	switch strings.ToLower(u.Hostname()) {
+	case "github.com", "bitbucket.org", "codeberg.org":
+		return len(parts) == 2
+	case "gitlab.com":
+		return len(parts) >= 2 && !slices.Contains(parts, "-")
+	default:
+		return false
+	}
+}
+
+func githubRepo(u *url.URL) []string {
+	parts := strings.Split(strings.Trim(u.Path, "/"), "/")
+	if strings.EqualFold(u.Hostname(), "github.com") && len(parts) == 2 {
+		parts[1] = strings.TrimSuffix(parts[1], ".git")
+		return parts
+	}
+	return nil
+}
+
+func repoName(name string) string {
+	name = strings.Trim(hostNameSeparator.ReplaceAllString(strings.ToLower(name), "-"), "-")
+	if !commandName.MatchString(name) {
+		name = "tool-" + name
+	}
+	return name
+}
+
+func detectGit(ctx context.Context, a attachment, remote string, work *staging, dryRun bool, github []string) (attachment, error) {
+	if err := work.allocate(dryRun); err != nil {
+		return a, err
+	}
+	a.Directory = filepath.Join(work.dir, "repo")
+	cmd := exec.CommandContext(ctx, "git", "clone", "--depth=1", "--no-recurse-submodules", "--", remote, a.Directory)
+	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return a, fmt.Errorf("git clone: %w: %s", err, strings.TrimSpace(string(out)))
+	}
+	out, err := exec.CommandContext(ctx, "git", "-C", a.Directory, "rev-parse", "--verify", "HEAD").Output()
+	if err != nil {
+		return a, fmt.Errorf("resolve fetched commit: %w", err)
+	}
+	a.Commit = strings.TrimSpace(string(out))
+	repoPath := remote
+	if scpAddress.MatchString(remote) {
+		_, repoPath, _ = strings.Cut(remote, ":")
+	} else if u, err := url.Parse(remote); err == nil {
+		repoPath = u.Path
+	}
+	a.Name = repoName(strings.TrimSuffix(filepath.Base(strings.TrimRight(repoPath, "/")), ".git"))
+	return detectFolder(ctx, a, github, work, dryRun)
+}
+
+func readManifest(dir, path string) ([]byte, error) {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	info, err := root.Stat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() || info.Size() > 2<<20 {
+		return nil, fmt.Errorf("invalid manifest file %s", path)
+	}
+	file, err := root.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	return readBounded(file, 2<<20)
+}
+
+func skillHeader(data []byte) (name, kind string, err error) {
+	first, body, _ := strings.Cut(string(data), "\n")
+	if strings.TrimSpace(first) != "---" {
+		return "", "", errors.New("SKILL.md is missing YAML frontmatter")
+	}
+	var lines []string
+	for line := range strings.SplitSeq(body, "\n") {
+		if strings.TrimSpace(line) == "---" {
+			var header struct {
+				Name     string
+				Metadata struct{ Type string }
+			}
+			if err := yaml.Unmarshal([]byte(strings.Join(lines, "\n")), &header); err != nil {
+				return "", "", err
+			}
+			if header.Name == "" {
+				return "", "", errors.New("SKILL.md frontmatter is missing name")
+			}
+			kind := "skill"
+			if header.Metadata.Type == "shapeware" {
+				kind = "shapeware"
+			}
+			return header.Name, kind, nil
+		}
+		lines = append(lines, line)
+	}
+	return "", "", errors.New("SKILL.md has unterminated frontmatter")
+}
+
+func detectFolder(ctx context.Context, a attachment, github []string, work *staging, dryRun bool) (attachment, error) {
+	if a.Name == "" {
+		a.Name = repoName(filepath.Base(a.Directory))
+	}
+	entries, err := os.ReadDir(a.Directory)
+	if err != nil {
+		return a, err
+	}
+	for _, entry := range entries {
+		base := strings.ToLower(strings.SplitN(entry.Name(), ".", 2)[0])
+		if !entry.IsDir() && (base == "license" || base == "licence" || base == "copying") {
+			a.Licence = entry.Name()
+			break
+		}
+	}
+	data, err := readManifest(a.Directory, "SKILL.md")
+	if err != nil {
+		return a, err
+	}
+	if data != nil {
+		a.Name, a.Kind, err = skillHeader(data)
+		a.SkillSource = a.Directory
+		return a, err
+	}
+	if candidate, err := detectPlugin(a); err != nil || candidate.Kind != "" {
+		return candidate, err
+	}
+	registryTool, err := detectMCPRegistry(a)
+	if err != nil || registryTool.Endpoint != "" {
+		return registryTool, err
+	}
+	if len(github) == 2 {
+		asset, err := latestRelease(ctx, github)
+		if err != nil {
+			return a, err
+		}
+		if asset.URL != "" {
+			release, err := attachRelease(ctx, a, asset, work, dryRun)
+			if registryTool.Kind == "mcp" {
+				release.Kind = "mcp"
+				release.RequiredEnv = registryTool.RequiredEnv
+			}
+			return release, err
+		}
+	}
+	if registryTool.Kind != "" {
+		return registryTool, nil
+	}
+	if candidate, err := detectPackage(a); err != nil || candidate.Kind != "" {
+		return candidate, err
+	}
+	return a, errors.New("no supported manifest or release found; use bashy shape to propose a command record")
+}
+
+type headerBinding struct {
+	Env, Prefix string
+}
+
+var headerTemplate = regexp.MustCompile(`(?i)^(Bearer |Basic )?\$?\{([a-z_][a-z0-9_]*)\}$`)
+
+func (a *attachment) bindHeader(name, template string, required bool) {
+	var binding headerBinding
+	switch match := headerTemplate.FindStringSubmatch(template); {
+	case match != nil:
+		binding = headerBinding{Env: match[2], Prefix: match[1]}
+	case strings.EqualFold(name, "Authorization"):
+		binding = headerBinding{Env: "MCP_BEARER_TOKEN", Prefix: "Bearer "}
+	default:
+		env := strings.ToUpper(strings.ReplaceAll(name, "-", "_"))
+		if !envName.MatchString(env) {
+			return
+		}
+		binding.Env = env
+	}
+	if a.Headers == nil {
+		a.Headers = make(map[string]headerBinding)
+	}
+	a.Headers[http.CanonicalHeaderKey(name)] = binding
+	if required && !slices.Contains(a.RequiredEnv, binding.Env) {
+		a.RequiredEnv = append(a.RequiredEnv, binding.Env)
+	}
+}
+
+func (a attachment) requestHeaders(ctx context.Context) (http.Header, error) {
+	bindings := a.Headers
+	if len(bindings) == 0 {
+		bindings = map[string]headerBinding{"Authorization": {Env: "MCP_BEARER_TOKEN", Prefix: "Bearer "}}
+	}
+	headers := make(http.Header)
+	for key, target := range bindings {
+		for _, binding := range a.Secrets {
+			env, ref, _ := strings.Cut(binding, "=")
+			if env != target.Env {
+				continue
+			}
+			cmd := exec.CommandContext(ctx, bashyCommand(), "secret", "exec", ref+"=BASHY_TOOLBOX_SECRET",
+				"--", bashyCommand(), "-c", `printf '%s' "$BASHY_TOOLBOX_SECRET"`)
+			raw, err := cmd.Output()
+			if err != nil || len(raw) == 0 || bytes.ContainsAny(raw, "\r\n") {
+				return nil, fmt.Errorf("could not load MCP header secret for %s", env)
+			}
+			headers.Set(key, target.Prefix+string(raw))
+		}
+	}
+	return headers, nil
+}
+
+type mcpConfig struct {
+	Command string            `json:"command"`
+	Args    []string          `json:"args"`
+	URL     string            `json:"url"`
+	Env     map[string]string `json:"env"`
+	Headers map[string]string `json:"headers"`
+}
+
+func sortedKeys[V any](m map[string]V) []string {
+	keys := make([]string, 0, len(m))
+	for name := range m {
+		keys = append(keys, name)
+	}
+	sort.Strings(keys)
+	return keys
+}
+
+func detectPlugin(a attachment) (attachment, error) {
+	var plugin struct {
+		Skills     json.RawMessage
+		MCPServers json.RawMessage `json:"mcpServers"`
+	}
+	data, err := readManifest(a.Directory, ".claude-plugin/plugin.json")
+	if err != nil {
+		return a, err
+	}
+	if data != nil {
+		if err := json.Unmarshal(data, &plugin); err != nil {
+			return a, fmt.Errorf("plugin.json: %w", err)
+		}
+	}
+	servers, err := readMCPConfig(a.Directory, ".mcp.json")
+	if err != nil {
+		return a, err
+	}
+	if len(plugin.MCPServers) != 0 {
+		extra, err := pluginMCPConfigs(a.Directory, plugin.MCPServers)
+		if err != nil {
+			return a, err
+		}
+		for name, config := range extra {
+			servers[name] = config
+		}
+	}
+	if len(servers) != 0 {
+		keys := sortedKeys(servers)
+		name := keys[0]
+		for _, candidate := range keys {
+			if servers[candidate].URL != "" {
+				name = candidate
+				break
+			}
+		}
+		config := servers[name]
+		a.Name, a.Kind, a.Route = name, "mcp", "plugin"
+		if config.URL != "" {
+			if _, err := parseEndpoint(config.URL); err != nil {
+				return a, err
+			}
+			a.Endpoint = config.URL
+			for _, header := range sortedKeys(config.Headers) {
+				a.bindHeader(header, config.Headers[header], true)
+			}
+			return a, nil
+		}
+		if config.Command == "" {
+			return a, errors.New("MCP manifest does not name a command or endpoint")
+		}
+		a.Argv = append([]string{config.Command}, config.Args...)
+		for i, value := range a.Argv {
+			a.Argv[i] = strings.ReplaceAll(value, "${CLAUDE_PLUGIN_ROOT}", a.Directory)
+		}
+		a.RequiredEnv = sortedKeys(config.Env)
+		return a, nil
+	}
+	if data == nil {
+		return a, nil
+	}
+	paths := []string{"skills"}
+	additional, err := manifestPaths(plugin.Skills)
+	if err != nil {
+		return a, fmt.Errorf("plugin skills: %w", err)
+	}
+	for _, path := range append(paths, additional...) {
+		skill, err := pluginSkill(a.Directory, path)
+		if err != nil {
+			return a, err
+		}
+		if skill != "" {
+			body, err := readManifest(a.Directory, skill)
+			if err != nil {
+				return a, err
+			}
+			a.Name, a.Kind, err = skillHeader(body)
+			a.SkillSource = filepath.Join(a.Directory, filepath.Dir(skill))
+			a.Directory = a.SkillSource
+			return a, err
+		}
+	}
+	return a, nil
+}
+
+func manifestPaths(raw json.RawMessage) ([]string, error) {
+	if len(raw) == 0 {
+		return nil, nil
+	}
+	var path string
+	if json.Unmarshal(raw, &path) == nil {
+		return []string{path}, nil
+	}
+	var paths []string
+	err := json.Unmarshal(raw, &paths)
+	return paths, err
+}
+
+func pluginSkill(dir, path string) (string, error) {
+	path = filepath.Clean(path)
+	if !filepath.IsLocal(path) {
+		return "", fmt.Errorf("invalid plugin skill path %q", path)
+	}
+	if filepath.Base(path) == "SKILL.md" {
+		data, err := readManifest(dir, path)
+		if data != nil || err != nil {
+			return path, err
+		}
+		return "", nil
+	}
+	file := filepath.Join(path, "SKILL.md")
+	if data, err := readManifest(dir, file); data != nil || err != nil {
+		return file, err
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return "", err
+	}
+	defer root.Close()
+	entries, err := fs.ReadDir(root.FS(), filepath.ToSlash(path))
+	if errors.Is(err, os.ErrNotExist) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	for _, entry := range entries {
+		if entry.IsDir() {
+			file := filepath.Join(path, entry.Name(), "SKILL.md")
+			if data, err := readManifest(dir, file); data != nil || err != nil {
+				return file, err
+			}
+		}
+	}
+	return "", nil
+}
+
+func readMCPConfig(dir, path string) (map[string]mcpConfig, error) {
+	data, err := readManifest(dir, path)
+	servers := make(map[string]mcpConfig)
+	if err != nil || data == nil {
+		return servers, err
+	}
+	var wrapped struct {
+		MCPServers map[string]mcpConfig `json:"mcpServers"`
+	}
+	if err := json.Unmarshal(data, &wrapped); err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	for name, server := range wrapped.MCPServers {
+		servers[name] = server
+	}
+	if wrapped.MCPServers == nil && path != ".mcp.json" {
+		err = json.Unmarshal(data, &servers)
+	}
+	return servers, err
+}
+
+func pluginMCPConfigs(dir string, raw json.RawMessage) (map[string]mcpConfig, error) {
+	var inline map[string]mcpConfig
+	if json.Unmarshal(raw, &inline) == nil {
+		return inline, nil
+	}
+	paths, err := manifestPaths(raw)
+	if err != nil {
+		return nil, fmt.Errorf("plugin mcpServers: %w", err)
+	}
+	servers := make(map[string]mcpConfig)
+	for _, path := range paths {
+		extra, err := readMCPConfig(dir, filepath.Clean(path))
+		if err != nil {
+			return nil, err
+		}
+		for name, server := range extra {
+			servers[name] = server
+		}
+	}
+	return servers, nil
+}
+
+type registryInput struct {
+	Name       string
+	Type       string
+	Value      string
+	Default    string
+	IsRequired bool
+}
+
+func registryArgs(inputs []registryInput) ([]string, error) {
+	var args []string
+	for _, input := range inputs {
+		value := input.Value
+		if value == "" {
+			value = input.Default
+		}
+		if value == "" {
+			if input.IsRequired {
+				return nil, fmt.Errorf("MCP positional or named argument %q requires a value", input.Name)
+			}
+			continue
+		}
+		if input.Type == "named" && input.Name != "" {
+			args = append(args, input.Name)
+		}
+		args = append(args, value)
+	}
+	return args, nil
+}
+
+func detectMCPRegistry(a attachment) (attachment, error) {
+	data, err := readManifest(a.Directory, "server.json")
+	if err != nil || data == nil {
+		return a, err
+	}
+	var manifest struct {
+		Remotes []struct {
+			Type, URL string
+			Headers   []registryInput
+		}
+		Packages []struct {
+			RegistryType, Identifier, Version                        string
+			Transport                                                struct{ Type string }
+			RuntimeArguments, PackageArguments, EnvironmentVariables []registryInput
+		}
+	}
+	if err := json.Unmarshal(data, &manifest); err != nil {
+		return a, fmt.Errorf("server.json: %w", err)
+	}
+	for _, remote := range manifest.Remotes {
+		if remote.Type != "streamable-http" && remote.Type != "sse" {
+			continue
+		}
+		if _, err := parseEndpoint(remote.URL); err != nil {
+			return a, err
+		}
+		for _, header := range remote.Headers {
+			a.bindHeader(header.Name, header.Value, header.IsRequired)
+		}
+		a.Kind, a.Route, a.Endpoint = "mcp", "registry-remote", remote.URL
+		return a, nil
+	}
+	for _, pkg := range manifest.Packages {
+		if pkg.Transport.Type != "stdio" || pkg.Identifier == "" || pkg.Version == "" ||
+			strings.HasPrefix(pkg.Identifier, "-") || strings.ContainsAny(pkg.Identifier+pkg.Version, " \t\r\n") {
+			continue
+		}
+		runtimeArgs, err := registryArgs(pkg.RuntimeArguments)
+		if err != nil {
+			return a, err
+		}
+		packageArgs, err := registryArgs(pkg.PackageArguments)
+		if err != nil {
+			return a, err
+		}
+		switch pkg.RegistryType {
+		case "npm":
+			a.Argv = append([]string{bashyCommand(), "npx", "--yes"}, runtimeArgs...)
+			a.Argv = append(a.Argv, "--", pkg.Identifier+"@"+pkg.Version)
+		case "pypi":
+			a.Argv = append([]string{bashyCommand(), "uv", "tool", "run"}, runtimeArgs...)
+			a.Argv = append(a.Argv, "--", pkg.Identifier+"=="+pkg.Version)
+		default:
+			continue
+		}
+		a.Argv = append(a.Argv, packageArgs...)
+		for _, variable := range pkg.EnvironmentVariables {
+			if !envName.MatchString(variable.Name) {
+				return a, fmt.Errorf("invalid MCP environment variable %q", variable.Name)
+			}
+			a.RequiredEnv = append(a.RequiredEnv, variable.Name)
+		}
+		slices.Sort(a.RequiredEnv)
+		a.RequiredEnv = slices.Compact(a.RequiredEnv)
+		a.Kind, a.Route = "mcp", "registry-"+pkg.RegistryType
+		return a, nil
+	}
+	if len(manifest.Remotes)+len(manifest.Packages) != 0 {
+		return a, errors.New("server.json contains no supported remote or package route")
+	}
+	return a, nil
+}
+
+func detectPackage(a attachment) (attachment, error) {
+	data, err := readManifest(a.Directory, "package.json")
+	if err != nil {
+		return a, err
+	}
+	if data != nil {
+		var pkg struct {
+			Name string
+			Bin  json.RawMessage
+		}
+		if err := json.Unmarshal(data, &pkg); err != nil {
+			return a, fmt.Errorf("package.json: %w", err)
+		}
+		var script string
+		if len(pkg.Bin) != 0 && string(pkg.Bin) != "null" {
+			if json.Unmarshal(pkg.Bin, &script) == nil && script != "" {
+				script = filepath.Base(pkg.Name)
+			} else {
+				var bins map[string]string
+				if err := json.Unmarshal(pkg.Bin, &bins); err != nil {
+					return a, fmt.Errorf("package.json bin: %w", err)
+				}
+				if names := sortedKeys(bins); len(names) != 0 {
+					script = names[0]
+					if bins[filepath.Base(pkg.Name)] != "" {
+						script = filepath.Base(pkg.Name)
+					}
+				}
+			}
+		}
+		if script != "" && !strings.HasPrefix(script, "-") && script != "." {
+			a.Kind, a.Route = "package", "npx"
+			a.Argv = []string{bashyCommand(), "npx", "--yes", "--package", a.Directory, "--", script}
+			return a, nil
+		}
+	}
+	data, err = readManifest(a.Directory, "pyproject.toml")
+	if err != nil {
+		return a, err
+	}
+	if data != nil {
+		var project struct {
+			Project struct {
+				Name    string
+				Scripts map[string]string
+			}
+		}
+		if err := toml.Unmarshal(data, &project); err != nil {
+			return a, fmt.Errorf("pyproject.toml: %w", err)
+		}
+		if names := sortedKeys(project.Project.Scripts); len(names) != 0 {
+			script := names[0]
+			if project.Project.Scripts[project.Project.Name] != "" {
+				script = project.Project.Name
+			}
+			a.Kind, a.Route = "package", "uvx"
+			a.Argv = []string{bashyCommand(), "uv", "tool", "run", "--from", a.Directory, "--", script}
+			return a, nil
+		}
+	}
+	data, err = readManifest(a.Directory, "go.mod")
+	if err != nil || data == nil {
+		return a, err
+	}
+	module, err := modfile.Parse("go.mod", data, nil)
+	if err != nil {
+		return a, err
+	}
+	if module.Module == nil {
+		return a, errors.New("go.mod does not declare a module")
+	}
+	root := a.Directory
+	dirs := []string{"."}
+	commands, err := os.ReadDir(filepath.Join(root, "cmd"))
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return a, err
+	}
+	for _, command := range commands {
+		if command.IsDir() {
+			dirs = append(dirs, "./cmd/"+command.Name())
+		}
+	}
+	for _, dir := range dirs {
+		files, err := os.ReadDir(filepath.Join(root, dir))
+		if err != nil {
+			return a, err
+		}
+		for _, file := range files {
+			if file.IsDir() || !strings.HasSuffix(file.Name(), ".go") || strings.HasSuffix(file.Name(), "_test.go") {
+				continue
+			}
+			source, err := readManifest(root, filepath.Join(dir, file.Name()))
+			if err != nil {
+				return a, err
+			}
+			header, err := parser.ParseFile(token.NewFileSet(), file.Name(), source, parser.PackageClauseOnly)
+			if err == nil && header.Name.Name == "main" {
+				a.Kind, a.Route = "package", "go-install"
+				name := filepath.Base(dir)
+				if dir == "." {
+					name = filepath.Base(module.Module.Mod.Path)
+					if goMajorSuffix.MatchString(name) {
+						name = filepath.Base(filepath.Dir(module.Module.Mod.Path))
+					}
+				}
+				a.Argv = []string{dir, name}
+				return a, nil
+			}
+		}
+	}
+	return a, nil
+}
+
+type releaseAsset struct {
+	Name   string
+	URL    string `json:"browser_download_url"`
+	Digest string
+}
+
+func latestRelease(ctx context.Context, repo []string) (releaseAsset, error) {
+	base := os.Getenv("GITHUB_API_URL")
+	if base == "" {
+		base = "https://api.github.com"
+	}
+	endpoint := strings.TrimRight(base, "/") + "/repos/" + url.PathEscape(repo[0]) + "/" + url.PathEscape(repo[1]) + "/releases/latest"
+	body, err := fetch(ctx, endpoint, 4<<20)
+	if errors.Is(err, errNotFound) {
+		return releaseAsset{}, nil
+	}
+	if err != nil {
+		return releaseAsset{}, fmt.Errorf("discover release: %w", err)
+	}
+	var release struct{ Assets []releaseAsset }
+	if err := json.Unmarshal(body, &release); err != nil {
+		return releaseAsset{}, err
+	}
+	sort.Slice(release.Assets, func(i, j int) bool { return release.Assets[i].Name < release.Assets[j].Name })
+	for _, asset := range release.Assets {
+		if matchesPlatform(asset.Name) {
+			return asset, nil
+		}
+	}
+	return releaseAsset{}, nil
+}
+
+func matchesPlatform(name string) bool {
+	name = strings.ToLower(name)
+	if filepath.Ext(name) != "" && !slices.ContainsFunc([]string{".zip", ".tar.gz", ".tgz", ".gz", ".exe", ".bin"}, func(ext string) bool {
+		return strings.HasSuffix(name, ext)
+	}) {
+		// Version dots in an extensionless platform asset are common.
+		last := name[strings.LastIndexByte(name, '.')+1:]
+		if !strings.ContainsAny(last, "-_") {
+			return false
+		}
+	}
+	words := hostNameSeparator.Split(name, -1)
+	for _, word := range []string{"checksum", "checksums", "sha256", "sha512", "sha256sum", "sbom", "sig", "pem", "asc", "txt", "json", "deb", "rpm", "msi", "dmg", "apk"} {
+		if slices.Contains(words, word) {
+			return false
+		}
+	}
+	osNames := []string{runtime.GOOS}
+	if runtime.GOOS == "darwin" {
+		osNames = append(osNames, "macos", "osx", "mac")
+	}
+	if runtime.GOOS == "windows" {
+		osNames = append(osNames, "win")
+	}
+	archNames := []string{runtime.GOARCH}
+	switch runtime.GOARCH {
+	case "arm64":
+		archNames = append(archNames, "aarch64")
+	case "amd64":
+		archNames = append(archNames, "x86_64", "x64")
+		// Treat x86_64 as a single architecture token.
+		words = hostNameSeparator.Split(strings.ReplaceAll(name, "x86_64", "amd64"), -1)
+	}
+	return slices.ContainsFunc(osNames, func(osName string) bool { return slices.Contains(words, osName) }) &&
+		slices.ContainsFunc(archNames, func(arch string) bool { return slices.Contains(words, arch) })
+}
+
+var errNotFound = errors.New("resource not found")
+
+func fetch(ctx context.Context, address string, limit int64) ([]byte, error) {
+	if _, err := parseEndpoint(address); err != nil {
+		return nil, err
+	}
+	client := &http.Client{
+		Timeout: 45 * time.Second,
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			if len(via) >= 10 {
+				return errors.New("too many redirects")
+			}
+			if _, err := parseEndpoint(req.URL.String()); err != nil {
+				return err
+			}
+			if via[0].URL.Scheme == "https" && req.URL.Scheme != "https" {
+				return errors.New("refusing HTTPS downgrade")
+			}
+			return nil
+		},
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNotFound {
+		return nil, errNotFound
+	}
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("download returned %s", resp.Status)
+	}
+	return readBounded(resp.Body, limit)
+}
+
+func readBounded(reader io.Reader, limit int64) ([]byte, error) {
+	data, err := io.ReadAll(io.LimitReader(reader, limit+1))
+	if err == nil && int64(len(data)) > limit {
+		err = errors.New("download exceeds size limit")
+	}
+	return data, err
+}
+
+const maxReleaseBytes = 128 << 20
+
+func attachRelease(ctx context.Context, a attachment, asset releaseAsset, work *staging, dryRun bool) (attachment, error) {
+	data, err := fetch(ctx, asset.URL, maxReleaseBytes)
+	if err != nil {
+		return a, err
+	}
+	a.SHA256 = fmt.Sprintf("%x", sha256.Sum256(data))
+	if asset.Digest != "" && !strings.EqualFold(asset.Digest, "sha256:"+a.SHA256) {
+		return a, errors.New("release asset failed SHA-256 verification")
+	}
+	a.Kind, a.Route = "binary", "release"
+	payload, err := executableFromRelease(asset.Name, a.Name, data)
+	if err != nil {
+		return a, err
+	}
+	if !dryRun {
+		if err := work.allocate(false); err != nil {
+			return a, err
+		}
+		exe := filepath.Join(work.dir, "release"+exeExt())
+		if err := os.WriteFile(exe, payload, 0700); err != nil {
+			return a, err
+		}
+		a.Argv = []string{exe}
+	}
+	return a, nil
+}
+
+// Extract only a selected executable's bytes. Archive paths and symlinks are
+// never materialized on disk.
+func executableFromRelease(asset, command string, data []byte) ([]byte, error) {
+	lower := strings.ToLower(asset)
+	want := func(name string, mode os.FileMode) bool {
+		name = filepath.Base(name)
+		if strings.EqualFold(name, command+exeExt()) {
+			return true
+		}
+		if runtime.GOOS == "windows" {
+			return strings.HasSuffix(strings.ToLower(name), ".exe")
+		}
+		return mode.IsRegular() && mode.Perm()&0111 != 0
+	}
+	var selected []byte
+	var ambiguous bool
+	consider := func(name string, mode os.FileMode, r io.Reader) (bool, error) {
+		if !want(name, mode) {
+			return false, nil
+		}
+		exact := strings.EqualFold(filepath.Base(name), command+exeExt())
+		if selected != nil && !exact {
+			ambiguous = true
+			return false, nil
+		}
+		var err error
+		selected, err = readBounded(r, maxReleaseBytes)
+		return exact, err
+	}
+	switch {
+	case strings.HasSuffix(lower, ".zip"):
+		reader, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
+		if err != nil {
+			return nil, err
+		}
+		for _, file := range reader.File {
+			if !file.Mode().IsRegular() || !want(file.Name, file.Mode()) {
+				continue
+			}
+			r, err := file.Open()
+			if err != nil {
+				return nil, err
+			}
+			exact, err := consider(file.Name, file.Mode(), r)
+			r.Close()
+			if exact || err != nil {
+				return selected, err
+			}
+		}
+	case strings.HasSuffix(lower, ".tar.gz") || strings.HasSuffix(lower, ".tgz"):
+		gz, err := gzip.NewReader(bytes.NewReader(data))
+		if err != nil {
+			return nil, err
+		}
+		defer gz.Close()
+		reader := tar.NewReader(io.LimitReader(gz, 2*maxReleaseBytes))
+		for {
+			header, err := reader.Next()
+			if errors.Is(err, io.EOF) {
+				break
+			}
+			if err != nil {
+				return nil, err
+			}
+			if header.Typeflag != tar.TypeReg {
+				continue
+			}
+			exact, err := consider(header.Name, header.FileInfo().Mode(), reader)
+			if exact || err != nil {
+				return selected, err
+			}
+		}
+	case strings.HasSuffix(lower, ".gz"):
+		gz, err := gzip.NewReader(bytes.NewReader(data))
+		if err != nil {
+			return nil, err
+		}
+		defer gz.Close()
+		return readBounded(gz, maxReleaseBytes)
+	default:
+		return data, nil
+	}
+	if selected == nil || ambiguous {
+		return nil, errors.New("release archive does not identify a single executable")
+	}
+	return selected, nil
+}
+
+func exeExt() string {
+	if runtime.GOOS == "windows" {
+		return ".exe"
+	}
+	return ""
+}
+
+func (a attachment) process(ctx context.Context, argv []string) *exec.Cmd {
+	if len(a.Secrets) != 0 {
+		args := []string{bashyCommand(), "secret", "exec"}
+		for _, binding := range a.Secrets {
+			env, name, _ := strings.Cut(binding, "=")
+			args = append(args, name+"="+env)
+		}
+		argv = append(append(args, "--"), argv...)
+	}
+	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
+	cmd.Dir = a.Directory
+	return cmd
+}
+
+func (a attachment) callCommand(ctx context.Context, opt options) error {
+	fields := map[string]any{"name": a.Name}
+	if opt.dryRun {
+		fields["dry_run"] = true
+		return opt.output(fields, "Would call "+a.Name)
+	}
+	args := opt.args[1:]
+	var argv []string
+	switch a.Kind {
+	case "skill":
+		argv = []string{bashyCommand(), "skill", "show", a.Name}
+	case "shapeware":
+		argv = []string{bashyCommand(), "dag", "run"}
+		if len(args) != 0 {
+			argv = append(argv, "ARGS="+strings.Join(args, " "))
+		}
+	default:
+		argv = a.Argv
+		// MCP exposes the registered command's native args array. CLI callers can
+		// also use the toolbox TOOL [JSON] spelling with an args object.
+		if len(args) == 2 && strings.HasPrefix(strings.TrimSpace(args[1]), "{") {
+			var input struct{ Args []string }
+			if err := json.Unmarshal([]byte(args[1]), &input); err != nil {
+				return fmt.Errorf("tool arguments: %w", err)
+			}
+			fields["tool"] = args[0]
+			args = input.Args
+		}
+		if a.Route == "go-install" {
+			dir, err := os.MkdirTemp("", "toolbox-go-")
+			if err != nil {
+				return err
+			}
+			defer os.RemoveAll(dir)
+			install := exec.CommandContext(ctx, "go", "install", a.Argv[0])
+			install.Dir = a.Directory
+			install.Env = append(os.Environ(), "GOWORK=off", "GOBIN="+dir)
+			if out, err := install.CombinedOutput(); err != nil {
+				return fmt.Errorf("go install: %w: %s", err, strings.TrimSpace(string(out)))
+			}
+			argv = []string{filepath.Join(dir, a.Argv[1]+exeExt())}
+		}
+		argv = append(append([]string(nil), argv...), args...)
+	}
+	out, err := a.process(ctx, argv).Output()
+	if err != nil {
+		return fmt.Errorf("run %s: %w", a.Name, err)
+	}
+	fields["result"] = string(out)
+	if !opt.json {
+		_, err = os.Stdout.Write(out)
+		return err
+	}
+	return opt.output(fields, string(out))
 }
 ~~~
