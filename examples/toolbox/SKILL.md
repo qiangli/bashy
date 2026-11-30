@@ -11,7 +11,7 @@ metadata:
 ---
 # toolbox
 
-Type: shapeware (v0.1). Status: spec only, every feature `tbd`; no build yet.
+Type: shapeware (v0.1). Status: spec v0.2, owner-reviewed 2026-11-29; every feature `tbd`; no build yet.
 
 ## Behaviour (what the app does)
 The behaviour spec is [CONTRACT.md](CONTRACT.md): rules plus numbered
@@ -24,8 +24,8 @@ folder per detection case. Any implementation that passes them is a
   member the tool is shared with, can use it.
 - `toolbox find QUERY` searches GitHub and lists candidates; the chosen one
   is added only after the person approves.
-- `toolbox add ADDRESS` detects what a repository, URL or folder offers and
-  registers it; `toolbox add NAME -- CMD ARGS...` attaches a local MCP
+- `toolbox add ADDRESS` detects what a repository, URL or folder offers
+  (a shapeware app first, then today's conventions) and registers it; `toolbox add NAME -- CMD ARGS...` attaches a local MCP
   server. Nothing is granted until `toolbox grant NAME`.
 - `toolbox list`, `toolbox call NAME TOOL [JSON]`, `toolbox rm NAME`.
 - Every added tool is an ordinary bashy registered command: `bashy NAME`
@@ -58,26 +58,25 @@ fake accounts for sharing.
 - Hosted MCP endpoints are attached by each person with their own token,
   never re-shared with the owner's token.
 
-## Open questions (the owner settles these before anyone builds)
-1. **Names.** The spec author chose the verbs `find add list grant call rm
-   serve`, the kinds `mcp skill binary package`, and the keys `granted`,
-   `registered`, `removed`, `result`, `candidates`. Keep or rename?
-2. **Grant model.** One grant per tool (`toolbox grant NAME`), or per
-   declared effect? How does it relate to `bashy mcp serve --allow`?
-3. **Local folders.** `add` accepts a local folder (used by the contract
-   fixtures). Keep it as a user-facing address form?
-4. **Service unit on add.** Is the `bashy service` unit written and enabled
-   on every `add` of a locally run tool, or only when the tool is shared?
-5. **Tokens.** How a tool's token is supplied: a bashy secret name passed at
-   `add` (`--secret ENV=NAME`), or detected from the manifest's environment
-   variables and asked for at `grant`?
-6. **find and approve.** Does `find` add the pick itself after `bashy
-   approve`, or print the address for `toolbox add`? What does the approval
-   request carry?
-7. **URL detection.** How an `https` address is told apart: a git host
-   repository, a hosted MCP endpoint, or a `SKILL.md` URL.
-8. **Result shape.** `result` is the MCP structured result when present;
-   for a text-only result, is it the joined text?
+## Owner review (gate 1, 2026-11-29)
+All eight open questions are settled; the rules are in CONTRACT.md.
+1. Names kept: verbs `find add list grant call rm serve`; kinds `shapeware
+   mcp skill binary package`; keys `granted registered removed result
+   candidates`.
+2. One grant per tool, applied alongside `bashy mcp serve --allow`.
+3. Local folders are a user-facing address form.
+4. A locally run tool gets its `bashy service` unit on every `add`.
+5. Tokens: `add --secret ENV=NAME` names a bashy secret; grant is refused
+   while a manifest's variable has none.
+6. `find --add N` adds the pick itself after `bashy approve`; the request
+   carries address, commit, licence and kind.
+7. Address rules: local path = folder; git host = repository; `…SKILL.md` =
+   skill; other `https` = hosted MCP endpoint, refused if it does not
+   answer. Shapeware is favoured when detected; everything else follows
+   today's conventions (Agent Skills, Claude plugins and `.mcp.json`, the
+   MCP registry `server.json`, GitHub releases, `npx`, `uvx`, `go install`)
+   and invents no format.
+8. `result` is the structured result, else the text joined.
 
 ## Known issues
 None (no build yet).

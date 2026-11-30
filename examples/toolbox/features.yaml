@@ -13,6 +13,7 @@
   critical: true
   intent: Refuse every call until the person grants the tool, then call one of its tools and return the structured result (CONTRACT.md T-03, T-04, T-05).
   acceptance:
+    - toolbox add needs-token --secret API_TOKEN=probe-token --json -- bashy mcp serve --tools echo => {"granted":false,"name":"needs-token","registered":true,"schema_version":"bashy-toolbox-v1","...":"..."}
     - toolbox call probe echo '{"args":["hello"]}' --json => ERROR 1
     - toolbox grant probe --json => {"granted":true,"name":"probe","schema_version":"bashy-toolbox-v1","...":"..."}
     - toolbox call probe echo '{"args":["hello"]}' --json => {"name":"probe","result":{"exit_code":0,"stdout":"hello\n","...":"..."},"schema_version":"bashy-toolbox-v1","tool":"echo","...":"..."}
@@ -26,8 +27,9 @@
 - id: add-by-address
   effort: 8
   status: tbd
-  intent: Given a git address, an https URL or a folder, detect what it offers in the fixed order (skill, plugin or .mcp.json, server.json, release binary, package) and register it through bashy commands add or bashy skill add, pinned to the fetched commit; --dry-run registers nothing (CONTRACT.md T-06, T-07, T-08).
+  intent: Given a git address, an https URL or a folder, detect what it offers in the fixed order (shapeware app first, then Agent Skill, Claude plugin or .mcp.json, MCP registry server.json, release binary, package), following today's conventions and inventing no format, and register it through bashy commands add or bashy skill add, pinned to the fetched commit; --dry-run registers nothing (CONTRACT.md T-06, T-07, T-08, T-15).
   acceptance:
+    - toolbox add examples/repos/shapeware-repo --dry-run --json => {"kind":"shapeware","registered":false,"schema_version":"bashy-toolbox-v1","...":"..."}
     - toolbox add examples/repos/skill-repo --dry-run --json => {"kind":"skill","registered":false,"schema_version":"bashy-toolbox-v1","...":"..."}
     - toolbox add examples/repos/mcp-repo --dry-run --json => {"kind":"mcp","registered":false,"schema_version":"bashy-toolbox-v1","...":"..."}
     - toolbox add https://github.com/OWNER/REPO --dry-run --json => {"commit":"...","kind":"...","registered":false,"schema_version":"bashy-toolbox-v1","...":"..."}
@@ -43,6 +45,8 @@
   intent: Search GitHub for a name the person asks for (a misspelt name still returns candidates), list candidates with licence, last push, archived flag and owner, and add the chosen one with toolbox add only after the person approves through bashy approve.
   acceptance:
     - toolbox find notion --json => {"candidates":"...","query":"notion","schema_version":"bashy-toolbox-v1","...":"..."}
+    - toolbox find noton --json => {"candidates":"...","query":"noton","schema_version":"bashy-toolbox-v1","...":"..."}
+    - toolbox find notion --add 1 --json => {"approval":"...","schema_version":"bashy-toolbox-v1","...":"..."}
 - id: run-and-share
   effort: 5
   status: tbd
