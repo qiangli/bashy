@@ -90,4 +90,5 @@ All eight open questions are settled; the rules are in CONTRACT.md.
    (owner, 2026-11-29).
 
 ## Known issues
-None (no build yet).
+- KI-1 [open] feature:grant-and-call an agent can allow the argv approval that `toolbox grant` raises (`bashy approve allow ID` with `BASHY_AGENT` set succeeds), so "an agent never decides its own request" is not enforced -> until fixed, decide grants on the sprint board or at a shell with no agent identity, and check `bashy approve show ID` names a person
+  cause: proven (Sprint 756 G1 builder report; conductor reproduction 2026-11-29 on bashy 345f01d): the agent check applies only to typed needs requests (`bashy approve request --kind ...`, yoke `pkg/ask/need.go`), not to argv approvals (Sprint 745 D7)
