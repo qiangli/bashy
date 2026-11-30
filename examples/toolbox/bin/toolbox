@@ -1,6 +1,9 @@
 #!/bin/sh
 set -eu
-directory=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)
+# On Windows bashy reports $0 with backslashes and dirname splits on / only
+# (bashy todo filed 2026-11-30); normalise before taking the folder.
+self=$(printf '%s\n' "$0" | sed 's#\\#/#g')
+directory=$(CDPATH='' cd -- "$(dirname -- "$self")" && pwd -P)
 export BASHY_TOOLBOX_LAUNCHER="$directory/toolbox"
 export BASHY_TOOLBOX_LAUNCHER_PID=$$
 export GOWORK=off
