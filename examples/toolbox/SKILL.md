@@ -11,7 +11,7 @@ metadata:
 ---
 # toolbox
 
-Type: shapeware (v0.1). Status: spec v0.4, owner-reviewed 2026-11-29; every feature `tbd`; no build yet.
+Type: shapeware (v0.1). Status: spec v0.5, owner-reviewed 2026-11-29; every feature `tbd`; no build yet.
 
 ## Behaviour (what the app does)
 The behaviour spec is [CONTRACT.md](CONTRACT.md): rules plus numbered
