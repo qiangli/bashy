@@ -114,10 +114,14 @@ func (a attachment) registrySetting() (string, error) {
 }
 
 type options struct {
-	json, dryRun bool
-	listen       string
-	secrets      []string
-	args, child  []string
+	json, dryRun  bool
+	listen        string
+	secrets       []string
+	args, child   []string
+	pick          string // find --add N
+	plan, pending bool   // find: the two steps the Bash# half asks for
+	commit, kind  string // add: what the person approved; a mismatch is refused
+	licence       string // add: the licence the person approved, recorded
 }
 
 func parseOptions(verb string, args []string) (options, error) {
@@ -126,7 +130,9 @@ func parseOptions(verb string, args []string) (options, error) {
 	for i := 0; i < len(args); i++ {
 		switch args[i] {
 		case "--":
-			if verb == "add" {
+			if verb == "find" {
+				opt.child = args[i+1:]
+			} else if verb == "add" {
 				opt.child = args[i+1:]
 				if len(opt.child) == 0 || opt.child[0] == "" {
 					return opt, errors.New("expected an MCP server command after --")
@@ -153,6 +159,30 @@ func parseOptions(verb string, args []string) (options, error) {
 			}
 			seenEnv[env] = true
 			opt.secrets = append(opt.secrets, args[i])
+		case "--add":
+			if verb != "find" || i+1 == len(args) {
+				return opt, errors.New("use find QUERY --add N")
+			}
+			i++
+			opt.pick = args[i]
+		case "--plan", "--pending":
+			if verb != "find" {
+				return opt, fmt.Errorf("unknown option %q", args[i])
+			}
+			opt.plan, opt.pending = args[i] == "--plan", args[i] == "--pending"
+		case "--commit", "--kind", "--licence":
+			if verb != "add" || i+1 == len(args) || args[i+1] == "" {
+				return opt, fmt.Errorf("use add ADDRESS %s VALUE", args[i])
+			}
+			i++
+			switch args[i-1] {
+			case "--commit":
+				opt.commit = args[i]
+			case "--kind":
+				opt.kind = args[i]
+			default:
+				opt.licence = args[i]
+			}
 		case "--listen":
 			if verb != "serve" || i+1 == len(args) {
 				return opt, errors.New("use serve NAME --listen HOST:PORT")
@@ -160,6 +190,10 @@ func parseOptions(verb string, args []string) (options, error) {
 			i++
 			opt.listen = args[i]
 		default:
+			if verb == "find" && strings.HasPrefix(args[i], "--confirm=") {
+				// The person's answer belongs to the Bash# @confirm step.
+				continue
+			}
 			if verb != "call" && strings.HasPrefix(args[i], "--") {
 				return opt, fmt.Errorf("unknown option %q", args[i])
 			}
@@ -183,7 +217,7 @@ func run(ctx context.Context, args []string) error {
 		args = []string{"list"}
 	}
 	if args[0] == "--help" || args[0] == "help" {
-		fmt.Println("usage: toolbox add NAME -- CMD [ARGS...] | add ADDRESS | list | grant NAME | call NAME [TOOL [JSON]] | rm NAME | serve NAME [--listen HOST:PORT]")
+		fmt.Println("usage: toolbox find QUERY [--add N] | add NAME -- CMD [ARGS...] | add ADDRESS | list | grant NAME | call NAME [TOOL [JSON]] | rm NAME | serve NAME [--listen HOST:PORT]")
 		return nil
 	}
 	verb := args[0]
@@ -194,6 +228,8 @@ func run(ctx context.Context, args []string) error {
 	switch verb {
 	case "add":
 		return add(ctx, opt)
+	case "find":
+		return find(ctx, opt)
 	case "list":
 		if len(opt.args) != 0 {
 			return errors.New("usage: toolbox list [--json]")
@@ -363,6 +399,17 @@ func add(ctx context.Context, opt options) error {
 		if err != nil {
 			return err
 		}
+		if opt.commit != "" && a.Commit != opt.commit {
+			return fmt.Errorf("%s is at commit %q, not %s", a.Address, a.Commit, opt.commit)
+		}
+		if opt.kind != "" && a.Kind != opt.kind {
+			return fmt.Errorf("%s is detected as %s, not %s", a.Address, a.Kind, opt.kind)
+		}
+		if opt.licence != "" {
+			a.Licence = opt.licence
+		}
+	} else if opt.commit+opt.kind+opt.licence != "" {
+		return errors.New("--commit, --kind and --licence apply to add ADDRESS")
 	}
 	if !commandName.MatchString(a.Name) || a.Name == "toolbox" {
 		return fmt.Errorf("invalid or reserved tool name %q", a.Name)
@@ -461,6 +508,155 @@ func (a attachment) addService(ctx context.Context, launcher string) error {
 	}
 	_, err = bashyOutput(ctx, args...)
 	return err
+}
+
+type candidate struct {
+	Address  string `json:"address"`
+	Owner    string `json:"owner"`
+	Licence  string `json:"licence"`
+	Pushed   string `json:"pushed"`
+	Archived bool   `json:"archived"`
+	Stars    int    `json:"stars"`
+}
+
+// search asks GitHub's repository search through bashy's managed gh. The
+// REST route prints JSON itself: bashy reads `--json` on `bashy gh` as its
+// own common option, so `gh search repos --json FIELDS` is not reachable.
+func search(ctx context.Context, query string) ([]candidate, error) {
+	out, err := bashyOutput(ctx, "gh", "api", "-X", "GET", "search/repositories", "-f", "q="+query, "-f", "per_page=10")
+	if err != nil {
+		return nil, fmt.Errorf("search GitHub: %w", err)
+	}
+	var found struct {
+		Items []struct {
+			URL      string `json:"html_url"`
+			Pushed   string `json:"pushed_at"`
+			Archived bool   `json:"archived"`
+			Stars    int    `json:"stargazers_count"`
+			Owner    struct{ Login string }
+			License  *struct {
+				SPDX string `json:"spdx_id"`
+			}
+		}
+	}
+	if err := json.Unmarshal(out, &found); err != nil {
+		return nil, fmt.Errorf("search GitHub: %w", err)
+	}
+	candidates := make([]candidate, 0, len(found.Items))
+	for _, item := range found.Items {
+		c := candidate{Address: item.URL, Owner: item.Owner.Login, Pushed: item.Pushed, Archived: item.Archived, Stars: item.Stars}
+		if item.License != nil {
+			c.Licence = item.License.SPDX
+		}
+		candidates = append(candidates, c)
+	}
+	return candidates, nil
+}
+
+// find lists candidates. Adding one is three steps, and the Bash# half at the
+// end of this file owns the middle one: --plan prints what would be added,
+// the @confirm function there adds it once the person has approved, and
+// --pending reports the approval it raised when nobody has yet.
+func find(ctx context.Context, opt options) error {
+	if opt.pending {
+		return pendingApproval(ctx, opt)
+	}
+	if len(opt.args) != 1 || opt.args[0] == "" || (opt.plan && opt.pick == "") {
+		return errors.New("usage: toolbox find QUERY [--add N] [--json]")
+	}
+	if opt.pick == "" {
+		candidates, err := search(ctx, opt.args[0])
+		if err != nil {
+			return err
+		}
+		lines := make([]string, 0, len(candidates)+1)
+		for i, c := range candidates {
+			lines = append(lines, fmt.Sprintf("%d\t%s\t%s\t%s\tarchived=%t\tstars=%d", i+1, c.Address, c.Licence, c.Pushed, c.Archived, c.Stars))
+		}
+		if len(lines) == 0 {
+			lines = append(lines, "No candidates")
+		}
+		return opt.output(map[string]any{"query": opt.args[0], "candidates": candidates}, strings.Join(lines, "\n"))
+	}
+	n, err := strconv.Atoi(opt.pick)
+	if err != nil || n < 1 {
+		return errors.New("use find QUERY --add N, with N numbered from 1")
+	}
+	if !opt.plan {
+		// The Bash# half runs next and adds the candidate behind @confirm.
+		return nil
+	}
+	candidates, err := search(ctx, opt.args[0])
+	if err != nil {
+		return err
+	}
+	if n > len(candidates) {
+		return fmt.Errorf("find %q returned %d candidates; there is no candidate %d", opt.args[0], len(candidates), n)
+	}
+	c := candidates[n-1]
+	var work staging
+	defer work.cleanup()
+	a, err := detectAddress(ctx, c.Address, nil, &work, true)
+	if err != nil {
+		return err
+	}
+	if a.Commit == "" {
+		return fmt.Errorf("%s is not a git repository", c.Address)
+	}
+	licence := c.Licence
+	if licence == "" {
+		licence = "none"
+	}
+	// One value per line: the arguments of the step the person approves.
+	_, err = fmt.Println(strings.Join([]string{a.Address, a.Commit, licence, a.Kind}, "\n"))
+	return err
+}
+
+// pendingApproval reports the approval a yielded @confirm step raised. The
+// operation is the exact argv after "--"; its token is bashy's own (eight hex
+// digits of SHA-256 over the NUL-joined words), so the resume line is exact.
+func pendingApproval(ctx context.Context, opt options) error {
+	if len(opt.args) != 1 || len(opt.child) != 8 {
+		return errors.New("find --pending is the Bash# half's step")
+	}
+	token := fmt.Sprintf("%x", sha256.Sum256([]byte(strings.Join(opt.child, "\x00"))))[:8]
+	approval := map[string]any{
+		"token": token, "state": "pending", "address": opt.child[1],
+		"commit": opt.child[3], "licence": opt.child[5], "kind": opt.child[7],
+		"resume": fmt.Sprintf("toolbox find %s --add %s --confirm=%s:yes", shellWord(opt.args[0]), opt.pick, token),
+	}
+	out, err := bashyOutput(ctx, "approve", "list", "--json")
+	if err != nil {
+		return err
+	}
+	var queue struct {
+		Approvals []struct {
+			ID, State, Token string
+			Argv             []string
+		}
+	}
+	if err := json.Unmarshal(out, &queue); err != nil {
+		return err
+	}
+	for _, queued := range queue.Approvals {
+		if queued.State == "pending" && queued.Token == token && slices.Equal(queued.Argv, opt.child) {
+			approval["id"] = queued.ID
+		}
+	}
+	id, _ := approval["id"].(string)
+	if id == "" {
+		return errors.New("the add needs an approval, and none was raised; nothing was added")
+	}
+	plain := fmt.Sprintf("Approval %s is pending: add %s at commit %s (licence %s, kind %s).\nAllow it with: bashy approve allow %s\nThen run: %s",
+		id[:8], opt.child[1], opt.child[3], opt.child[5], opt.child[7], id[:8], approval["resume"])
+	return opt.output(map[string]any{"query": opt.args[0], "registered": false, "approval": approval}, plain)
+}
+
+func shellWord(word string) string {
+	if regexp.MustCompile(`^[A-Za-z0-9_./=:+@%,-]+$`).MatchString(word) {
+		return word
+	}
+	return "'" + strings.ReplaceAll(word, "'", `'\''`) + "'"
 }
 
 func list(ctx context.Context, opt options) error {
@@ -1912,3 +2108,57 @@ func (a attachment) callCommand(ctx context.Context, opt options) error {
 	return opt.output(fields, string(out))
 }
 ~~~
+
+# The Bash# half: `toolbox find QUERY --add N`. The Go program above has
+# already run (a program fence runs first, and its non-zero exit ends the
+# script), and for this one form it did nothing: a candidate found on GitHub
+# is added only after the person approves it.
+#
+# @confirm decides per dispatched command from the effects bashy knows for
+# its name. bin/toolbox-add-candidate is a name bashy never classifies, so the
+# step always needs the person's answer, whatever effects `toolbox` itself is
+# registered with. With nobody to ask, the call yields: exit 6, and an
+# approval in `bashy approve` whose argv names the address, the commit, the
+# licence and the detected kind. `--confirm=TOKEN:yes` redeems that approval
+# once, for this exact argv.
+@confirm()
+function approved_add() {
+	"$adder" "$@"
+}
+
+[[ ${1:-} == find ]] || exit 0
+query=() pick='' answer=() json=()
+shift
+while (($#)); do
+	case $1 in
+	--add) pick=${2:-}; shift ;;
+	--confirm | --confirm=*) answer=("$1") ;;
+	--json) json=(--json) ;;
+	--plan | --pending) exit 0 ;;
+	*) query+=("$1") ;;
+	esac
+	shift
+done
+[[ -n $pick ]] || exit 0
+
+here=${BASH_SOURCE[0]%/*}
+[[ $here == "${BASH_SOURCE[0]}" ]] && here=.
+launcher=${BASHY_TOOLBOX_LAUNCHER:-$here/bin/toolbox}
+adder=${launcher%/*}/toolbox-add-candidate
+
+plan=$("$launcher" find "${query[@]}" --add "$pick" --plan) || exit 1
+mapfile -t plan <<<"$plan"
+operation=("${plan[0]}" --commit "${plan[1]}" --licence "${plan[2]}" --kind "${plan[3]}")
+
+status=0
+TOOLBOX_ADD_OUTPUT=${json[0]:-} approved_add "${answer[@]}" "${operation[@]}" || status=$?
+case $status in
+6)
+	"$launcher" find "${query[@]}" --add "$pick" --pending "${json[@]}" -- "$adder" "${operation[@]}" || exit 1
+	;;
+126)
+	echo "error: the add was declined; nothing was added" >&2
+	status=1
+	;;
+esac
+exit "$status"
