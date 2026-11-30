@@ -15,6 +15,17 @@ bash interpreter pinned by bashy, on 2026-11-28. The shapeware surface
 - **tool**: everything else registered with bashy. It is the same word as in
   *tool as a service*: a tool can be offered, metered and bought, and a util
   cannot.
+- **app**: a tool with a UI (owner ruling 2026-11-29, Sprint 756). Every app
+  is a tool, so the tool is the unit that is registered, called, shared and
+  metered; a shared app is a shared tool that also has a page. Outpost's app
+  share list (`outpost apps share`) is the one share list, for tools with or
+  without a UI.
+  - **One-way parity**: every operation on an app's UI can also be done from
+    the CLI (and so by an agent); the reverse is not required.
+  - An app that has only a UI, with no callable tool side, is an
+    inconsistency to straighten out, not a second kind.
+  - `bashy tool` lists the agentic CLI harnesses (claude, codex, …), a
+    narrower use of the word; it is not renamed here.
 
 `bashy commands NAME --json` reports which one a command is, as
 `"kind": "util"` or `"kind": "tool"`. `bashy commands --view kind` lists both
