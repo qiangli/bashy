@@ -299,7 +299,9 @@ func toolboxHome() (string, error) {
 		}
 		dir = filepath.Join(home, ".bashy")
 	}
-	return filepath.Abs(dir)
+	// On Windows bashy passes its home as /c/...; filepath.Abs would make
+	// that C:\c\... (Sprint 756 A1).
+	return filepath.Abs(nativeLocalPath(dir, runtime.GOOS))
 }
 
 func withRegistryLock(ctx context.Context, change func() error) error {
