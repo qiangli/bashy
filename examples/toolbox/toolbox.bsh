@@ -427,7 +427,8 @@ func add(ctx context.Context, opt options) error {
 }
 
 func (a attachment) addService(ctx context.Context, launcher string) error {
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	const bind = "127.0.0.1"
+	listener, err := net.Listen("tcp", net.JoinHostPort(bind, "0"))
 	if err != nil {
 		return err
 	}
@@ -444,7 +445,7 @@ func (a attachment) addService(ctx context.Context, launcher string) error {
 	}
 	args := []string{"service", "add", a.Name,
 		"--set", "description=Toolbox attachment " + a.Name,
-		"--set", "enabled=false", "--set", "ports.0.bind=loopback", "--set", "ports.0.port=" + port,
+		"--set", "enabled=false", "--set", "ports.0.bind=" + bind, "--set", "ports.0.port=" + port,
 		"--set", "expose.app.require_login=true", "--set", "restart.policy=always",
 		"--set", "health.tcp=true"}
 	for i, arg := range argv {

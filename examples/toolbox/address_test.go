@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -237,8 +238,10 @@ func TestLocalServiceUnitAndSecretBindings(t *testing.T) {
 			}
 		}
 		Secrets []struct{ Env, Ref string }
+		Ports   []struct{ Bind string }
 	}
 	if err := json.Unmarshal(unit, &spec); err != nil || !spec.Expose.App.RequireLogin || spec.Enabled ||
+		len(spec.Ports) != 1 || !net.ParseIP(spec.Ports[0].Bind).IsLoopback() ||
 		len(spec.Secrets) != 1 || spec.Secrets[0].Env != "FIXTURE_TOKEN" || spec.Secrets[0].Ref != "fixture-token" ||
 		bytes.Contains(unit, []byte(manifestValue)) {
 		t.Fatalf("invalid service declaration: %v: %s", err, unit)
