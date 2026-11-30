@@ -1,10 +1,10 @@
 # Toolbox CLI Contract (`CONTRACT.md`)
 
-Behavioural specification for `toolbox` (`schema_version`: `"bashy-toolbox-v1"`). Spec v0.2 (2026-11-29), written from Sprint 756 (stories F1, F2, F3, A1 and the owner rulings on the card). Owner review done 2026-11-29: all open questions settled (SKILL.md, Decisions). Every feature is `tbd`.
+Behavioural specification for `toolbox` (`schema_version`: `"bashy-toolbox-v1"`). Spec v0.3 (2026-11-29), written from Sprint 756 (stories F1, F2, F3, A1 and the owner rulings on the card). Owner review done 2026-11-29: all open questions settled (SKILL.md, Decisions). Every feature is `tbd`.
 
 ## How assertions are judged
 
-- Placeholders `{NAME}`, `{ADDR}`, `{COMMIT}` and `{TIME}` bind on first match and apply consistently across later steps.
+- Placeholders `{NAME}`, `{DIR}`, `{COMMIT}` and `{TIME}` bind on first match and apply consistently across later steps.
 - `--json` outputs are compared structurally. `"..."` marks an open value: `"key": "..."` means any value, and `"...": "..."` in an object means that object may carry **extra keys**. An object without `"...": "..."` is **closed**: exactly the keys shown.
 - Plain text is checked only where a console block gives it. Otherwise only the exit code is required.
 - Assertions run in order with one `HOME`, so a tool added in one step is seen by the next. The fixture MCP server is bashy's own (`bashy mcp serve --tools echo`), so the suite needs no network.
@@ -19,8 +19,14 @@ Behavioural specification for `toolbox` (`schema_version`: `"bashy-toolbox-v1"`)
 
 - **Follow today's conventions; invent no format.** Every route below is an existing convention, read as its owners define it. Where a case is not covered here, an implementation follows the convention current at build time and records the choice, rather than inventing a manifest or a field.
 - **Kinds.** An added tool has exactly one `kind`: `shapeware` (a shapeware app: a `SKILL.md` with `metadata.type: shapeware`), `mcp` (an MCP server), `skill` (an Agent Skill), `binary` (a release executable) or `package` (a Node or Python package run through bashy's pinned `npx` or `uv`, or a Go module).
-- **Address forms.** `toolbox add NAME -- CMD ARGS...` attaches a local MCP server command (T-01). `toolbox add ADDRESS` takes a git repository address, an `https` URL or a local folder (T-06, T-07, T-15).
-- **Telling an address apart.** A local path is a folder. An address on a git host (`github.com/OWNER/REPO`, or any URL ending in `.git`) is a repository. An `https` URL ending in `SKILL.md` is a skill. Any other `https` URL is tried as a hosted MCP endpoint (streamable HTTP, then the older SSE transport, as MCP clients do today) and is refused if it does not answer the MCP `initialize` request.
+- **Address forms.** `toolbox add NAME -- CMD ARGS...` attaches a local MCP server command (T-01). `toolbox add ADDRESS` takes a standard URI (RFC 3986) or a local path (T-06, T-07, T-15, T-16).
+- **Addresses are URIs; `file:` is optional for local paths.** A local path with no scheme (`./x`, `../x`, `/abs/x`, or a bare relative path such as `examples/repos/x`) resolves against the current directory to a `file:` URI (RFC 8089, `file:///abs/x`), and `add` reports that URI as `address`. `file:///abs/x` and `file:/abs/x` are the same address. A `file:` address names a folder (T-16).
+- **Telling an address apart by scheme**, following today's conventions:
+  - `file:` (or a bare path): a local folder.
+  - `https:` or `http:` on a git host (`github.com/OWNER/REPO` and similar), and `ssh:`, `git:`, `git+https:` or `git+ssh:` URIs, or any URL ending in `.git`: a git repository. The scp-like form `git@HOST:OWNER/REPO` is accepted as git's own convention.
+  - `https:` or `http:` ending in `SKILL.md`: an Agent Skill.
+  - any other `https:` or `http:` URL: tried as a hosted MCP endpoint (streamable HTTP, then the older SSE transport, as MCP clients do today); refused if it does not answer the MCP `initialize` request. Plain `http:` is accepted only for a loopback host.
+  - any other scheme is refused.
 - **Detection order** for a repository or folder, first match wins:
   1. a shapeware app: a root `SKILL.md` whose frontmatter has `metadata.type: shapeware` (kind `shapeware`; shapeware is favoured over every other route) (T-15);
   2. an Agent Skill: a root `SKILL.md` (kind `skill`) (T-06);
@@ -136,6 +142,14 @@ A shapeware app is detected first, before its plain skill.
 ```console
 $ toolbox add examples/repos/shapeware-repo --dry-run --json
 {"kind":"shapeware","registered":false,"schema_version":"bashy-toolbox-v1","...":"..."}
+```
+exit: 0
+
+### T-16
+A `file:` URI names the same folder as its bare path, and `add` reports the `file:` form.
+```console
+$ toolbox add "file://$PWD/examples/repos/skill-repo" --dry-run --json
+{"address":"file://{DIR}/examples/repos/skill-repo","kind":"skill","registered":false,"schema_version":"bashy-toolbox-v1","...":"..."}
 ```
 exit: 0
 
