@@ -48,7 +48,7 @@
   acceptance:
     - toolbox find notion --json => {"candidates":"...","query":"notion","schema_version":"bashy-toolbox-v1","...":"..."}
     - toolbox find noton --json => {"candidates":"...","query":"noton","schema_version":"bashy-toolbox-v1","...":"..."}
-    - toolbox find notion --add 1 --json => {"approval":"...","schema_version":"bashy-toolbox-v1","...":"..."}
+    - toolbox find notion --add 1 --json => ERROR 6 {"approval":"...","schema_version":"bashy-toolbox-v1","...":"..."}
 - id: run-and-share
   effort: 5
   status: tbd
