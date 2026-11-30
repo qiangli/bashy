@@ -571,8 +571,10 @@ def main():
                       GOMAXPROCS="4", GOTOOLCHAIN="local", GOPROXY="off", GOWORK="off",
                       OUTPOST_ADMIN_ADDR=ADMIN, OUTPOST_INGRESS_TRUST_LOOPBACK="1")
     if TOOLBOX:
-        # toolbox's Go fence builds offline from the lane's module cache.
-        os.environ["GOMODCACHE"] = "/gomodcache"
+        # toolbox's Go fence builds offline from the lane's module cache with
+        # the mounted Go. bashy otherwise provisions its own Go from go.dev;
+        # BASHPP_GO is its documented way to name a host toolchain.
+        os.environ.update(GOMODCACHE="/gomodcache", BASHPP_GO="/go/bin/go")
     started = time.monotonic()
     c, o = as_host(C_HOME, C_PORT), as_host(O_HOME, O_PORT)
     cache = HOME / ".cache/bashy/adapters/yoke"
