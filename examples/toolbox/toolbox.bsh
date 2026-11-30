@@ -725,9 +725,10 @@ func githubAuthenticated(ctx context.Context) bool {
 	if os.Getenv("GH_TOKEN") != "" || os.Getenv("GITHUB_TOKEN") != "" {
 		return true
 	}
-	probe, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
-	_, err := bashyOutput(probe, "gh", "auth", "status", "--hostname", "github.com")
+	// No deadline: the first bashy gh on a host provisions gh (181 s on a
+	// fresh Windows host), and killing it mid-way leaves a partial bashy
+	// source clone that breaks every Go-backed tool (Sprint 756 A1).
+	_, err := bashyOutput(ctx, "gh", "auth", "status", "--hostname", "github.com")
 	return err == nil
 }
 
