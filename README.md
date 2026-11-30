@@ -14,9 +14,17 @@ default: help
 [![release](https://img.shields.io/github/v/release/qiangli/bashy?label=release)](https://github.com/qiangli/bashy/releases/latest)
 [![tour](https://github.com/bashsharp/tour/actions/workflows/tour.yml/badge.svg)](https://github.com/bashsharp/tour/actions/workflows/tour.yml)
 
-**Software shaping lets anyone tell an agent, in plain words, how a running tool
-should work, and get their own verified, reversible version, while everyone else
-keeps theirs.** Undo is one click. [What shaping is →](docs/software-shaping.md)
+**DHNT lets anyone change the software they use, just by asking.** You say
+in plain words what should be different. An agent makes the change, bashy
+checks it against the app's contract, and you approve it for yourself.
+Everyone else keeps their own version, and undo is one click. Today's AI tools
+help developers ship one release faster. DHNT gives every user their own
+verified version, on computers they already own.
+[What shaping is →](docs/software-shaping.md)
+
+**bashy** is what you install. **outpost** connects each of your machines.
+**ai.dhnt.io** is the sign-in door that routes you to them, and your apps and
+files stay on your machines.
 
 bashy is the shell built for AI agents that makes this safe. Its core never
 changes, so every shaped change is verified, scoped to you, and reversible.
