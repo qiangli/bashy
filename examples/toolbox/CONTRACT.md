@@ -4,7 +4,7 @@ Behavioural specification for `toolbox` (`schema_version`: `"bashy-toolbox-v1"`)
 
 ## How assertions are judged
 
-- Placeholders `{NAME}`, `{DIR}`, `{COMMIT}` and `{TIME}` bind on first match and apply consistently across later steps.
+- Placeholders `{ID}` (here the tool's name), `{PORT}`, `{TIME}` and `{KEY}` bind on first match and apply consistently across later steps; they are the judge's whole placeholder set.
 - `--json` outputs are compared structurally. `"..."` marks an open value: `"key": "..."` means any value, and `"...": "..."` in an object means that object may carry **extra keys**. An object without `"...": "..."` is **closed**: exactly the keys shown.
 - Plain text is checked only where a console block gives it. Otherwise only the exit code is required.
 - Assertions run in order with one `HOME`, so a tool added in one step is seen by the next. The fixture MCP server is bashy's own (`bashy mcp serve --tools echo`), so the suite needs no network.
@@ -19,8 +19,8 @@ Behavioural specification for `toolbox` (`schema_version`: `"bashy-toolbox-v1"`)
 
 - **Follow today's conventions; invent no format.** Every route below is an existing convention, read as its owners define it. Where a case is not covered here, an implementation follows the convention current at build time and records the choice, rather than inventing a manifest or a field.
 - **Kinds.** An added tool has exactly one `kind`: `shapeware` (a shapeware app: a `SKILL.md` with `metadata.type: shapeware`), `mcp` (an MCP server), `skill` (an Agent Skill), `binary` (a release executable) or `package` (a Node or Python package run through bashy's pinned `npx` or `uv`, or a Go module).
-- **Address forms.** `toolbox add NAME -- CMD ARGS...` attaches a local MCP server command (T-01). `toolbox add ADDRESS` takes a standard URI (RFC 3986) or a local path (T-06, T-07, T-15, T-16).
-- **Addresses are URIs; `file:` is optional for local paths.** A local path with no scheme (`./x`, `../x`, `/abs/x`, or a bare relative path such as `examples/repos/x`) resolves against the current directory to a `file:` URI (RFC 8089, `file:///abs/x`), and `add` reports that URI as `address`. `file:///abs/x` and `file:/abs/x` are the same address. A `file:` address names a folder (T-16).
+- **Address forms.** `toolbox add NAME -- CMD ARGS...` attaches a local MCP server command (T-01). `toolbox add ADDRESS` takes a standard URI (RFC 3986) or a local path (T-06, T-07, T-15, T-16, T-17).
+- **Addresses are URIs; `file:` is optional for local paths.** A local path with no scheme (`./x`, `../x`, `/abs/x`, or a bare relative path such as `examples/repos/x`) resolves against the current directory to a `file:` URI (RFC 8089, `file:///abs/x`), and `add` reports that URI as `address`. `file:///abs/x` and `file:/abs/x` are the same address. A `file:` address names a folder (T-16, T-17).
 - **Telling an address apart by scheme**, following today's conventions:
   - `file:` (or a bare path): a local folder.
   - `https:` or `http:` on a git host (`github.com/OWNER/REPO` and similar), and `ssh:`, `git:`, `git+https:` or `git+ssh:` URIs, or any URL ending in `.git`: a git repository. The scp-like form `git@HOST:OWNER/REPO` is accepted as git's own convention.
@@ -62,7 +62,7 @@ Behavioural specification for `toolbox` (`schema_version`: `"bashy-toolbox-v1"`)
 Attach a local MCP server command under a name; nothing is granted yet.
 ```console
 $ toolbox add probe --json -- bashy mcp serve --tools echo
-{"granted":false,"kind":"mcp","name":"{NAME}","registered":true,"schema_version":"bashy-toolbox-v1","...":"..."}
+{"granted":false,"kind":"mcp","name":"{ID}","registered":true,"schema_version":"bashy-toolbox-v1","...":"..."}
 ```
 exit: 0
 
@@ -70,46 +70,46 @@ exit: 0
 List the added tools.
 ```console
 $ toolbox list --json
-{"schema_version":"bashy-toolbox-v1","tools":[{"kind":"mcp","name":"{NAME}","...":"..."}],"...":"..."}
+{"schema_version":"bashy-toolbox-v1","tools":[{"kind":"mcp","name":"{ID}","...":"..."}],"...":"..."}
 ```
 exit: 0
 
 ### T-05
 A call before the grant is refused.
 ```console
-$ toolbox call {NAME} echo '{"args":["hello"]}' --json
+$ toolbox call {ID} echo '{"args":["hello"]}' --json
 ```
 exit: 1
 
 ### T-03
 Grant the tool.
 ```console
-$ toolbox grant {NAME} --json
-{"granted":true,"name":"{NAME}","schema_version":"bashy-toolbox-v1","...":"..."}
+$ toolbox grant {ID} --json
+{"granted":true,"name":"{ID}","schema_version":"bashy-toolbox-v1","...":"..."}
 ```
 exit: 0
 
 ### T-04
 Call one tool of the attached server; `result` is the tool's structured result.
 ```console
-$ toolbox call {NAME} echo '{"args":["hello"]}' --json
-{"name":"{NAME}","result":{"exit_code":0,"stdout":"hello\n","...":"..."},"schema_version":"bashy-toolbox-v1","tool":"echo","...":"..."}
+$ toolbox call {ID} echo '{"args":["hello"]}' --json
+{"name":"{ID}","result":{"exit_code":0,"stdout":"hello\n","...":"..."},"schema_version":"bashy-toolbox-v1","tool":"echo","...":"..."}
 ```
 exit: 0
 
 ### T-12
 A shell agent runs the same call as an ordinary bashy command.
 ```console
-$ bashy {NAME} echo '{"args":["hello"]}' --json
-{"name":"{NAME}","result":{"exit_code":0,"stdout":"hello\n","...":"..."},"schema_version":"bashy-toolbox-v1","tool":"echo","...":"..."}
+$ bashy {ID} echo '{"args":["hello"]}' --json
+{"name":"{ID}","result":{"exit_code":0,"stdout":"hello\n","...":"..."},"schema_version":"bashy-toolbox-v1","tool":"echo","...":"..."}
 ```
 exit: 0
 
 ### T-10
 The added tool is served by `bashy mcp serve` with no config change.
 ```console
-$ bashy mcp tools --tools {NAME} --json
-{"registered":["{NAME}"],"schema_version":"bashy-mcp-tools-v1","...":"..."}
+$ bashy mcp tools --tools {ID} --json
+{"registered":["{ID}"],"schema_version":"bashy-mcp-tools-v1","...":"..."}
 ```
 exit: 0
 
@@ -133,7 +133,7 @@ exit: 0
 A dry run registers nothing.
 ```console
 $ toolbox list --json
-{"schema_version":"bashy-toolbox-v1","tools":[{"kind":"mcp","name":"{NAME}","...":"..."}],"...":"..."}
+{"schema_version":"bashy-toolbox-v1","tools":[{"kind":"mcp","name":"{ID}","...":"..."}],"...":"..."}
 ```
 exit: 0
 
@@ -146,10 +146,18 @@ $ toolbox add examples/repos/shapeware-repo --dry-run --json
 exit: 0
 
 ### T-16
-A `file:` URI names the same folder as its bare path, and `add` reports the `file:` form.
+A `file:` URI names the same folder as its bare path.
 ```console
 $ toolbox add "file://$PWD/examples/repos/skill-repo" --dry-run --json
-{"address":"file://{DIR}/examples/repos/skill-repo","kind":"skill","registered":false,"schema_version":"bashy-toolbox-v1","...":"..."}
+{"address":"...","kind":"skill","registered":false,"schema_version":"bashy-toolbox-v1","...":"..."}
+```
+exit: 0
+
+### T-17
+A bare `./` path resolves to the `file:` URI of that folder, reported as `address`.
+```console
+$ toolbox add ./examples/repos/skill-repo --dry-run --json | grep -c "\"address\":\"file://$PWD/examples/repos/skill-repo\""
+1
 ```
 exit: 0
 
@@ -170,15 +178,15 @@ exit: 1
 ### T-13
 Remove the tool.
 ```console
-$ toolbox rm {NAME} --json
-{"name":"{NAME}","removed":true,"schema_version":"bashy-toolbox-v1","...":"..."}
+$ toolbox rm {ID} --json
+{"name":"{ID}","removed":true,"schema_version":"bashy-toolbox-v1","...":"..."}
 ```
 exit: 0
 
 ### T-14
 Removing it again still exits 0.
 ```console
-$ toolbox rm {NAME} --json
-{"name":"{NAME}","removed":false,"schema_version":"bashy-toolbox-v1","...":"..."}
+$ toolbox rm {ID} --json
+{"name":"{ID}","removed":false,"schema_version":"bashy-toolbox-v1","...":"..."}
 ```
 exit: 0
