@@ -1,0 +1,58 @@
+# toolbox feature list (shapeware v0.1). Ids are stable across versions.
+# effort: relative size in Fibonacci points (1, 2, 3, 5, 8, 13 = split it); minutes per point are measured per band by the drills.
+- id: attach-mcp
+  effort: 5
+  status: tbd
+  intent: Attach an MCP server, a local server command or a hosted endpoint URL, as a bashy tool under a name, with nothing granted (CONTRACT.md T-01, T-02, T-11).
+  acceptance:
+    - toolbox add probe --json -- bashy mcp serve --tools echo => {"granted":false,"kind":"mcp","name":"probe","registered":true,"schema_version":"bashy-toolbox-v1","...":"..."}
+    - toolbox add echo --json -- bashy mcp serve --tools echo => ERROR 1
+- id: grant-and-call
+  effort: 3
+  status: tbd
+  critical: true
+  intent: Refuse every call until the person grants the tool, then call one of its tools and return the structured result (CONTRACT.md T-03, T-04, T-05).
+  acceptance:
+    - toolbox call probe echo '{"args":["hello"]}' --json => ERROR 1
+    - toolbox grant probe --json => {"granted":true,"name":"probe","schema_version":"bashy-toolbox-v1","...":"..."}
+    - toolbox call probe echo '{"args":["hello"]}' --json => {"name":"probe","result":{"exit_code":0,"stdout":"hello\n","...":"..."},"schema_version":"bashy-toolbox-v1","tool":"echo","...":"..."}
+- id: every-agent
+  effort: 2
+  status: tbd
+  intent: An added tool is an ordinary registered bashy command, so a shell agent runs it as bashy NAME and every agent connected to bashy mcp serve sees it without a config change or restart (CONTRACT.md T-10, T-12).
+  acceptance:
+    - bashy probe echo '{"args":["hello"]}' --json => {"name":"probe","result":{"exit_code":0,"stdout":"hello\n","...":"..."},"schema_version":"bashy-toolbox-v1","tool":"echo","...":"..."}
+    - bashy mcp tools --tools probe --json => {"registered":["probe"],"schema_version":"bashy-mcp-tools-v1","...":"..."}
+- id: add-by-address
+  effort: 8
+  status: tbd
+  intent: Given a git address, an https URL or a folder, detect what it offers in the fixed order (skill, plugin or .mcp.json, server.json, release binary, package) and register it through bashy commands add or bashy skill add, pinned to the fetched commit; --dry-run registers nothing (CONTRACT.md T-06, T-07, T-08).
+  acceptance:
+    - toolbox add examples/repos/skill-repo --dry-run --json => {"kind":"skill","registered":false,"schema_version":"bashy-toolbox-v1","...":"..."}
+    - toolbox add examples/repos/mcp-repo --dry-run --json => {"kind":"mcp","registered":false,"schema_version":"bashy-toolbox-v1","...":"..."}
+    - toolbox add https://github.com/OWNER/REPO --dry-run --json => {"commit":"...","kind":"...","registered":false,"schema_version":"bashy-toolbox-v1","...":"..."}
+- id: refuse-unknown
+  effort: 1
+  status: tbd
+  intent: Refuse an address that offers no skill, MCP server, release binary or package, pointing at bashy shape (CONTRACT.md T-09).
+  acceptance:
+    - toolbox add examples/repos/empty-repo --json => ERROR 1
+- id: find
+  effort: 5
+  status: tbd
+  intent: Search GitHub for a name the person asks for (a misspelt name still returns candidates), list candidates with licence, last push, archived flag and owner, and add the chosen one with toolbox add only after the person approves through bashy approve.
+  acceptance:
+    - toolbox find notion --json => {"candidates":"...","query":"notion","schema_version":"bashy-toolbox-v1","...":"..."}
+- id: run-and-share
+  effort: 5
+  status: tbd
+  intent: A locally run tool is kept running by a bashy service unit (bashy supervisord) behind toolbox serve, published as an outpost app that requires login, and shared with members through the existing outpost apps share list (a tool is an app); a member attaches it with toolbox add NAME -- bashy mcp connect URL.
+  acceptance:
+    - bashy service show probe --json => {"...":"..."}
+- id: remove
+  effort: 1
+  status: tbd
+  intent: Remove a tool and its registered command; removing a missing tool still exits 0 (CONTRACT.md T-13, T-14).
+  acceptance:
+    - toolbox rm probe --json => {"name":"probe","removed":true,"schema_version":"bashy-toolbox-v1","...":"..."}
+    - toolbox rm probe --json => {"name":"probe","removed":false,"schema_version":"bashy-toolbox-v1","...":"..."}

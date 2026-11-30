@@ -1,0 +1,1 @@
+{"mcpServers":{"probe":{"command":"bashy","args":["mcp","serve","--tools","echo"]}}}
