@@ -1548,17 +1548,36 @@ func repoName(name string) string {
 	return name
 }
 
+// gitCommand runs the host's git, or bashy's own git where the host has
+// none (a fresh Windows host has only bashy). bashy git never recurses into
+// submodules and spells the depth as two words.
+func gitCommand(ctx context.Context, args ...string) *exec.Cmd {
+	if _, err := exec.LookPath("git"); err == nil {
+		return exec.CommandContext(ctx, "git", args...)
+	}
+	if args[0] == "clone" {
+		args = slices.DeleteFunc(slices.Clone(args), func(arg string) bool { return arg == "--no-recurse-submodules" })
+		for i, arg := range args {
+			if arg == "--depth=1" {
+				args = slices.Replace(args, i, i+1, "--depth", "1")
+				break
+			}
+		}
+	}
+	return exec.CommandContext(ctx, bashyCommand(), append([]string{"git"}, args...)...)
+}
+
 func detectGit(ctx context.Context, a attachment, remote string, work *staging, dryRun bool, github []string) (attachment, error) {
 	if err := work.allocate(dryRun); err != nil {
 		return a, err
 	}
 	a.Directory = filepath.Join(work.dir, "repo")
-	cmd := exec.CommandContext(ctx, "git", "clone", "--depth=1", "--no-recurse-submodules", "--", remote, a.Directory)
+	cmd := gitCommand(ctx, "clone", "--depth=1", "--no-recurse-submodules", "--", remote, a.Directory)
 	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return a, fmt.Errorf("git clone: %w: %s", err, strings.TrimSpace(string(out)))
 	}
-	out, err := exec.CommandContext(ctx, "git", "-C", a.Directory, "rev-parse", "--verify", "HEAD").Output()
+	out, err := gitCommand(ctx, "-C", a.Directory, "rev-parse", "--verify", "HEAD").Output()
 	if err != nil {
 		return a, fmt.Errorf("resolve fetched commit: %w", err)
 	}
