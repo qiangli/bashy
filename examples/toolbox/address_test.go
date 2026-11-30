@@ -325,6 +325,10 @@ func TestLocalAddressPaths(t *testing.T) {
 	testGoFence(t, "local_path_test.go")
 }
 
+func TestLauncherExec(t *testing.T) {
+	testGoFence(t, "launcher_exec_test.go")
+}
+
 // Compile the fixture alongside the fence so it can exercise the Go code directly.
 func testGoFence(t *testing.T, fixtureName string) {
 	t.Helper()

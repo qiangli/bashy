@@ -338,6 +338,10 @@ func lookup(ctx context.Context, name string) (*attachment, error) {
 		}
 		return nil, err
 	}
+	return decodeAttachment(name, out)
+}
+
+func decodeAttachment(name string, out []byte) (*attachment, error) {
 	var record struct {
 		Name     string   `json:"name"`
 		Exec     []string `json:"exec"`
@@ -348,7 +352,8 @@ func lookup(ctx context.Context, name string) (*attachment, error) {
 		return nil, err
 	}
 	if record.Synopsis != attachmentSynopsis || record.Name != name ||
-		len(record.Exec) != 3 || record.Exec[1] != "call" || record.Exec[2] != name ||
+		len(record.Exec) < 3 || len(record.Exec) > 4 ||
+		!slices.Equal(record.Exec[len(record.Exec)-2:], []string{"call", name}) ||
 		len(record.Env) == 0 || !strings.HasPrefix(record.Env[0], recordPrefix) {
 		return nil, nil
 	}
@@ -376,6 +381,21 @@ func launcherPath() (string, error) {
 		return "", errors.New("cannot locate the toolbox launcher")
 	}
 	return filepath.Abs(launcher)
+}
+
+func launcherExec(goos string, argv ...string) ([]string, error) {
+	if goos != "windows" {
+		return argv, nil
+	}
+	// Windows cannot start the extensionless shell launcher directly.
+	bashy, err := exec.LookPath(nativeLocalPath(bashyCommand(), goos))
+	if err == nil {
+		bashy, err = filepath.Abs(bashy)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("locate bashy for the toolbox launcher: %w", err)
+	}
+	return append([]string{bashy}, argv...), nil
 }
 
 func add(ctx context.Context, opt options) error {
@@ -481,6 +501,10 @@ func (a attachment) register(ctx context.Context, work *staging) error {
 }
 
 func (a attachment) registerOne(ctx context.Context, launcher string, work *staging) error {
+	argv, err := launcherExec(runtime.GOOS, launcher, "call", a.Name)
+	if err != nil {
+		return err
+	}
 	if err := clearGrantApproval(a.Name); err != nil {
 		return err
 	}
@@ -494,9 +518,11 @@ func (a attachment) registerOne(ctx context.Context, launcher string, work *stag
 		return err
 	}
 	args := []string{"add", a.Name,
-		"--set", "exec.0=" + launcher, "--set", "exec.1=call", "--set", "exec.2=" + a.Name,
 		"--set", "synopsis=" + attachmentSynopsis, "--set", setting,
 		"--set", "effects.0=exec", "--set", "effects.1=net"}
+	for i, arg := range argv {
+		args = append(args, "--set", fmt.Sprintf("exec.%d=%s", i, arg))
+	}
 	if len(a.Secrets) != 0 {
 		args = append(args, "--set", "effects.2=cred")
 	}
@@ -529,8 +555,13 @@ func (a attachment) addService(ctx context.Context, launcher string) error {
 	if err := listener.Close(); err != nil {
 		return err
 	}
-	argv := []string{launcher, "serve", a.Name, "--listen", "{bind}:{port}"}
-	if a.Kind != "mcp" {
+	var argv []string
+	if a.Kind == "mcp" {
+		argv, err = launcherExec(runtime.GOOS, launcher, "serve", a.Name, "--listen", "{bind}:{port}")
+		if err != nil {
+			return err
+		}
+	} else {
 		argv = []string{bashyCommand(), "mcp", "serve", "--transport", "http", "--tools", a.Name, "--listen", "{bind}:{port}"}
 		if len(a.Secrets) != 0 {
 			argv = append(argv, "--allow", "cred")
