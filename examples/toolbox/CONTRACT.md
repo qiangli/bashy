@@ -1,6 +1,6 @@
 # Toolbox CLI Contract (`CONTRACT.md`)
 
-Behavioural specification for `toolbox` (`schema_version`: `"bashy-toolbox-v1"`). Spec v0.6 (2026-11-30), written from Sprint 756 (stories F1, F2, F3, A1 and the owner rulings on the card). Owner review done 2026-11-29: all open questions settled (SKILL.md, Decisions). Every feature is `tbd`.
+Behavioural specification for `toolbox` (`schema_version`: `"bashy-toolbox-v1"`). Spec v0.7 (2026-11-30), written from Sprint 756 (stories F1, F2, F3, A1 and the owner rulings on the card). Owner review done 2026-11-29: all open questions settled (SKILL.md, Decisions). Every feature is `tbd`.
 
 ## How assertions are judged
 
@@ -37,6 +37,7 @@ Behavioural specification for `toolbox` (`schema_version`: `"bashy-toolbox-v1"`)
   When one repository offers several routes within the MCP kind, a hosted endpoint wins, then a release binary, then a package.
 - **A shapeware app** is added by recording it; its own `dag.md` lifecycle (`build`, `install`) runs only after `toolbox grant`, which is the person's consent to run it on this machine.
 - **No manifest** is refused with a pointer to `bashy shape` (T-09).
+- **Choosing the name.** `toolbox add ADDRESS --name N` registers the tool as `N` instead of the detected name; a detected or chosen name that bashy already resolves is refused (T-11), so `--name` is how a person adds a tool whose own name collides (T-20).
 - **Pinning.** A tool added from a git address records the commit it fetched as `commit` (A1 on fresh hosts; a local folder has none).
 - **Every added tool is an ordinary bashy registered command** named `NAME`. There is no second registry. `bashy NAME TOOL [JSON]` is the same call as `toolbox call NAME TOOL [JSON]` (T-12), and `bashy mcp serve` serves `NAME` to every connected agent (T-10).
 - **Kept running.** A locally run tool (a local MCP server command, a package or a binary MCP server) gets a `bashy service` unit on `add`, which `bashy supervisord` keeps up behind `toolbox serve NAME`. The unit is published as an outpost app that requires login; nobody else reaches it until it is shared with `outpost apps share` (a tool is an app).
@@ -173,6 +174,14 @@ A bare `./` path resolves to the `file:` URI of that folder, reported as `addres
 ```console
 $ toolbox add ./examples/repos/skill-repo --dry-run --json | grep -c '"address":"file:///[^"]*/examples/repos/skill-repo"'
 1
+```
+exit: 0
+
+### T-20
+`--name` chooses the registered name.
+```console
+$ toolbox add examples/repos/skill-repo --name hello-two --dry-run --json
+{"kind":"skill","name":"hello-two","registered":false,"schema_version":"bashy-toolbox-v1","...":"..."}
 ```
 exit: 0
 
