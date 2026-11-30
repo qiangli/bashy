@@ -11,7 +11,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -61,6 +60,7 @@ func isolatedToolbox(t *testing.T) context.Context {
 	t.Setenv("BASHY_HINTS", "off")
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
 	t.Setenv("GOPROXY", "off")
+	fakeBashyApprove(t)
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	t.Cleanup(cancel)
 	return ctx
@@ -79,24 +79,6 @@ func decideApproval(t *testing.T, ctx context.Context, decision, id string) {
 	t.Helper()
 	if _, status := runFixture(t, ctx, "bashy", "approve", decision, id); status != 0 {
 		t.Fatalf("approve %s: exit %d", decision, status)
-	}
-}
-
-func checkApproval(t *testing.T, ctx context.Context, id string, argv, effects []string) {
-	t.Helper()
-	out, status := runFixture(t, ctx, "bashy", "approve", "show", id, "--json")
-	var approval struct {
-		State         string
-		Argv, Effects []string
-	}
-	if err := json.Unmarshal(out, &approval); err != nil || status != 0 ||
-		approval.State != "pending" || !slices.Equal(argv, approval.Argv) {
-		t.Fatalf("unexpected approval (exit %d): %v\n%s", status, err, out)
-	}
-	for _, effect := range effects {
-		if !slices.Contains(approval.Effects, effect) {
-			t.Fatalf("approval is missing %q: %s", effect, out)
-		}
 	}
 }
 
@@ -128,12 +110,19 @@ func TestGrantApprovalDecision(t *testing.T) {
 		toolbox(t, ctx, "add", name, "--secret", "TEST_TOKEN=fixture-token", "--", "bashy", "mcp", "serve", "--tools", "echo")
 	}
 	add()
+	t.Setenv("BASHY_AGENT", "fixture-agent")
 	id := pendingGrant(t, ctx, name)
-	checkApproval(t, ctx, id, []string{"toolbox", "grant", name},
-		[]string{"exec", "credentials", "kind=mcp", "address=", "commit=", "licence="})
+	checkApproval(t, ctx, id, "grant "+name,
+		[]string{"address:", "commit:", "licence:", "kind:mcp", "effects:read,write,exec,net"}, []string{"credentials"})
+	out, err := exec.CommandContext(ctx, "bashy", "approve", "allow", id).CombinedOutput()
+	if exit, ok := err.(*exec.ExitError); !ok || exit.ExitCode() != 1 ||
+		!bytes.Contains(out, []byte("only the human")) {
+		t.Fatalf("agent allow: %v\n%s", err, out)
+	}
 	if again := pendingGrant(t, ctx, name); again != id {
 		t.Fatalf("grant retry returned %q, want %q", again, id)
 	}
+	t.Setenv("BASHY_AGENT", "")
 	decideApproval(t, ctx, "deny", id)
 	if _, status := runFixture(t, ctx, "./bin/toolbox", "grant", name, "--json"); status != 1 {
 		t.Fatalf("denied grant exited %d, want 1", status)
@@ -155,6 +144,17 @@ func TestGrantApprovalDecision(t *testing.T) {
 	add()
 	if again := pendingGrant(t, ctx, name); again == allowed {
 		t.Fatal("a new attachment inherited the old allow")
+	}
+}
+
+func TestGrantRequiresTypedApproval(t *testing.T) {
+	ctx := isolatedToolbox(t)
+	const name = "legacy-grant"
+	toolbox(t, ctx, "add", name, "--", "bashy", "mcp", "serve", "--tools", "echo")
+	checkUnsupportedApproval(t, ctx, "grant", name, "--json")
+	tools := attachedTools(t, ctx)
+	if len(tools) != 1 || tools[0].Name != name || tools[0].Granted {
+		t.Fatalf("older Bashy changed the grant: %+v", tools)
 	}
 }
 

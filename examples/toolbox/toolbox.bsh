@@ -9,7 +9,6 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
-	"encoding/csv"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -656,12 +655,12 @@ func find(ctx context.Context, opt options) error {
 		if err != nil {
 			return err
 		}
-		if err := opt.authorize(ctx, path, argv, a.approvalEffects(), fields, retry); err != nil {
+		if err := opt.authorize(ctx, path, "add "+a.Address, a, fields, retry); err != nil {
 			return err
 		}
 		// Spend the approval before mutating the registry so an interrupted add
 		// cannot replay the same decision. Restore it on an ordinary failure.
-		token, err := os.ReadFile(path)
+		nonce, err := os.ReadFile(path)
 		if err != nil {
 			return err
 		}
@@ -669,7 +668,7 @@ func find(ctx context.Context, opt options) error {
 			return err
 		}
 		if err := a.register(ctx, &work); err != nil {
-			return errors.Join(err, os.WriteFile(path, token, 0600))
+			return errors.Join(err, os.WriteFile(path, nonce, 0600))
 		}
 		return nil
 	})
@@ -681,8 +680,8 @@ func find(ctx context.Context, opt options) error {
 
 var errApprovalPending = errors.New("approval pending")
 
-// Keep a per-operation token until the operation succeeds or its attachment is
-// removed. Bashy owns the decision. The token distinguishes a new add or grant
+// Keep a per-operation nonce until the add succeeds or the attachment is
+// removed. Bashy owns the decision. The nonce distinguishes a new add or grant
 // from decisions for a previous installation of the same tool.
 func approvalPath(argv []string) (string, error) {
 	home, err := toolboxHome()
@@ -704,79 +703,74 @@ func clearGrantApproval(name string) error {
 	return nil
 }
 
-func (a attachment) approvalEffects() []string {
-	effects := []string{"read", "write", "exec", "net"}
-	if len(a.Secrets) != 0 {
-		effects = append(effects, "credentials")
-	}
-	return append(effects, "address="+a.Address, "commit="+a.Commit, "licence="+a.Licence, "kind="+a.Kind)
-}
-
 type approvalView struct {
-	ID, State, Token, Source string
-	Argv, Effects            []string
+	ID, State, Source string
+	Need              *struct {
+		Kind, Key, Recommend string
+		Refs, Risk           []string
+	}
 }
 
-func (o options) authorize(ctx context.Context, path string, argv, effects []string, fields map[string]any, retry string) error {
-	token, err := os.ReadFile(path)
-	if errors.Is(err, os.ErrNotExist) || (err == nil && len(token) < 26) {
-		token = []byte(rand.Text())
+func (o options) authorize(ctx context.Context, path, title string, a attachment, fields map[string]any, retry string) error {
+	nonce, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) || (err == nil && len(nonce) < 26) {
+		nonce = []byte(rand.Text())
 		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 			return err
 		}
-		err = os.WriteFile(path, token, 0600)
+		err = os.WriteFile(path, nonce, 0600)
 	}
 	if err != nil {
 		return err
 	}
-	// Match the metadata as well as the exact argv and scoped token.
-	data, err := json.Marshal(effects)
+	refs := []string{"address:" + a.Address, "commit:" + a.Commit, "licence:" + a.Licence,
+		"kind:" + a.Kind, "effects:read,write,exec,net"}
+	var risk []string
+	args := []string{"approve", "request", "--kind", "approval", "--title", title,
+		"--option", "allow:Allow", "--recommend", "allow"}
+	for _, ref := range refs {
+		args = append(args, "--ref", ref)
+	}
+	if len(a.Secrets) != 0 {
+		risk = []string{"credentials"}
+		args = append(args, "--risk", "credentials")
+	}
+	// Bind the key to the request details and the lifetime of this operation.
+	data, err := json.Marshal(args)
 	if err != nil {
 		return err
 	}
-	digest := sha256.Sum256(append(token, data...))
-	scopedToken := fmt.Sprintf("%x", digest)
-	matches := func(a approvalView) bool {
-		return a.ID != "" && a.Source == "confirm" && a.Token == scopedToken &&
-			slices.Equal(a.Argv, argv) && slices.Equal(a.Effects, effects)
-	}
-	out, err := bashyOutput(ctx, "approve", "list", "--all", "--json")
+	digest := sha256.Sum256(append(nonce, data...))
+	key := fmt.Sprintf("toolbox-%x", digest)
+	handle := "key:" + key
+	out, err := bashyOutput(ctx, "approve", "show", handle, "--json")
 	if err != nil {
-		return err
-	}
-	var queue struct{ Approvals []approvalView }
-	if err := json.Unmarshal(out, &queue); err != nil {
-		return err
-	}
-	var decision approvalView
-	for _, item := range queue.Approvals {
-		if matches(item) {
-			decision = item
-			break
-		}
-	}
-	if decision.ID == "" {
-		var effectArg strings.Builder
-		csvWriter := csv.NewWriter(&effectArg)
-		if err := csvWriter.Write(effects); err != nil {
+		// Pre-typed Bashy treats the handle as an ID. Try the typed request
+		// on both forms of a missing handle, and surface other lookup errors.
+		if err.Error() != fmt.Sprintf("ask: no needs request with key %q", key) &&
+			!strings.HasPrefix(err.Error(), fmt.Sprintf("ask: no pending request matching %q ", handle)) {
 			return err
 		}
-		csvWriter.Flush()
-		if err := csvWriter.Error(); err != nil {
+		_, err = bashyOutput(ctx, append(args, "--key", key)...)
+		if err != nil {
+			if strings.Contains(err.Error(), "unknown flag: --kind") {
+				return errors.New("toolbox approvals require Bashy built from commit 851b4c4f or later with typed approve request --kind support")
+			}
 			return err
 		}
-		args := []string{"approve", "request", "--json", "--token", scopedToken,
-			"--effects", strings.TrimSuffix(effectArg.String(), "\n"), "--"}
-		out, err := bashyOutput(ctx, append(args, argv...)...)
+		out, err = bashyOutput(ctx, "approve", "show", handle, "--json")
 		if err != nil {
 			return err
 		}
-		if err := json.Unmarshal(out, &decision); err != nil {
-			return err
-		}
-		if !matches(decision) {
-			return errors.New("bashy returned an approval for a different operation")
-		}
+	}
+	var decision approvalView
+	if err := json.Unmarshal(out, &decision); err != nil {
+		return err
+	}
+	need := decision.Need
+	if decision.ID == "" || decision.Source != "needs" || need == nil || need.Kind != "approval" ||
+		need.Key != key || need.Recommend != "allow" || !slices.Equal(need.Refs, refs) || !slices.Equal(need.Risk, risk) {
+		return errors.New("bashy returned an approval for a different operation")
 	}
 	switch decision.State {
 	case "allow":
@@ -899,7 +893,7 @@ func change(ctx context.Context, verb string, opt options) error {
 		if err != nil {
 			return err
 		}
-		if err := opt.authorize(ctx, path, argv, a.approvalEffects(), a.fields(), strings.Join(argv, " ")); err != nil {
+		if err := opt.authorize(ctx, path, "grant "+name, *a, a.fields(), strings.Join(argv, " ")); err != nil {
 			return err
 		}
 		fields["granted"] = true

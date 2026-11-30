@@ -77,9 +77,11 @@ All eight open questions are settled; the rules are in CONTRACT.md.
    MCP registry `server.json`, GitHub releases, `npx`, `uvx`, `go install`)
    and invents no format.
 8. `result` is the structured result, else the text joined.
-10. Grant goes through `bashy approve` (owner, 2026-11-29): `toolbox grant`
+10. Grant goes through a typed `bashy approve request --kind approval`
+   (owner, 2026-11-29): `toolbox grant`
    raises the request and grants only once it is allowed; a tool bound to a
    secret is tagged `credentials` and stays with the person.
+   Grant and `find --add` require Bashy built from commit `851b4c4f` or later.
 11. Chain of command for that request (owner, 2026-11-29): agent, sprint
    manager, steward, personal assistant, person. The personal assistant is
    deferred; until one is assigned, a request the steward's delegation does
@@ -88,7 +90,3 @@ All eight open questions are settled; the rules are in CONTRACT.md.
 9. Addresses are standard URIs; `file:` is supported and optional: a bare
    path (`./`, `../`, absolute or relative) resolves to a `file:` URI
    (owner, 2026-11-29).
-
-## Known issues
-- KI-1 [open] feature:grant-and-call an agent can allow the argv approval that `toolbox grant` raises (`bashy approve allow ID` with `BASHY_AGENT` set succeeds), so "an agent never decides its own request" is not enforced -> until fixed, decide grants on the sprint board or at a shell with no agent identity, and check `bashy approve show ID` names a person
-  cause: proven (Sprint 756 G1 builder report; conductor reproduction 2026-11-29 on bashy 345f01d): the agent check applies only to typed needs requests (`bashy approve request --kind ...`, yoke `pkg/ask/need.go`), not to argv approvals (Sprint 745 D7)

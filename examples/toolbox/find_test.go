@@ -21,7 +21,7 @@ type findFixture struct {
 
 // githubFixture stands in for GitHub, offline: a fake gh on PATH answers the
 // search from fixture JSON, a bashy on PATH hands `bashy gh` to it in place of
-// the managed download and is the real bashy for everything else, and git
+// the managed download and delegates other commands to isolatedToolbox, and git
 // resolves https://github.com/acme/ to a local repository holding one skill.
 func githubFixture(t *testing.T) findFixture {
 	t.Helper()
@@ -166,8 +166,8 @@ func TestFindAddWithoutApprovalAddsNothing(t *testing.T) {
 		pending.Licence != "MIT" || pending.Kind != "skill" {
 		t.Fatalf("approval: %+v (fixture commit %s)", pending, f.commit)
 	}
-	want := []string{"toolbox", "add", pending.Address, "--commit", f.commit, "--licence", "MIT", "--kind", "skill"}
-	checkApproval(t, f.ctx, pending.Approval, want, []string{"write", "kind=skill"})
+	checkApproval(t, f.ctx, pending.Approval, "add "+pending.Address,
+		[]string{"address:" + pending.Address, "commit:" + f.commit, "licence:MIT", "kind:skill", "effects:read,write,exec,net"}, nil)
 	if repeat := f.yield(t); repeat.Approval != pending.Approval {
 		t.Fatalf("retry raised another approval: %+v", repeat)
 	}
@@ -180,6 +180,14 @@ func TestFindAddWithoutApprovalAddsNothing(t *testing.T) {
 	}
 	if tools := attachedTools(t, f.ctx); len(tools) != 0 {
 		t.Fatalf("added after a denial: %v", tools)
+	}
+}
+
+func TestFindAddRequiresTypedApproval(t *testing.T) {
+	f := githubFixture(t)
+	checkUnsupportedApproval(t, f.ctx, "find", "notion", "--add", "1", "--json")
+	if tools := attachedTools(t, f.ctx); len(tools) != 0 {
+		t.Fatalf("older Bashy added %v", tools)
 	}
 }
 
