@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -63,8 +64,8 @@ func TestAddressDetection(t *testing.T) {
 		{"mcp-registry", "mcp", "registry-remote", map[string]string{"server.json": `{"remotes":[{"type":"streamable-http","url":"http://localhost:9876/mcp"}],"packages":[{"registryType":"npm","identifier":"fixture","version":"1.0.0","transport":{"type":"stdio"}}]}`}},
 		{"mcp-npm", "mcp", "registry-npm", map[string]string{"server.json": `{"packages":[{"registryType":"npm","identifier":"fixture","version":"1.0.0","transport":{"type":"stdio"}}]}`}},
 		{"mcp-pypi", "mcp", "registry-pypi", map[string]string{"server.json": `{"packages":[{"registryType":"pypi","identifier":"fixture","version":"1.0.0","transport":{"type":"stdio"}}]}`}},
-		{"node", "package", "npx", map[string]string{"package.json": node}},
-		{"python", "package", "uvx", map[string]string{"pyproject.toml": "[project]\nname='fixture'\n[project.scripts]\nfixture='fixture:main'\n"}},
+		{"node", "package", "npx", map[string]string{"package.json": `{"name":"fixture-node","bin":"bin.js","devDependencies":{"@modelcontextprotocol/sdk":"1.0"}}`}},
+		{"python", "package", "uvx", map[string]string{"pyproject.toml": "[project]\nname='fixture'\ndependencies=['mcp-client>=1']\n[project.scripts]\nfixture='fixture:main'\n"}},
 		{"go", "package", "go-install", map[string]string{"go.mod": "module example.test/fixture\n\ngo 1.27.0\n", "cmd/fixture/main.go": "package main\nfunc main() {}\n"}},
 		{"empty", "", "", map[string]string{"README.md": "# Fixture\n"}},
 	} {
@@ -203,6 +204,138 @@ esac
 			if out := toolbox(t, ctx, "call", tc.name, "--fixture-flag"); string(out) != want {
 				t.Fatalf("runner got %q, want %q", out, want)
 			}
+		})
+	}
+}
+
+func TestChooseNameForSkill(t *testing.T) {
+	ctx := isolatedToolbox(t)
+	dir := t.TempDir()
+	const source = "---\nname: echo\ndescription: Fixture skill.\n---\n# Keep this body\n"
+	fixtureFiles(t, dir, map[string]string{"SKILL.md": source})
+	for _, args := range [][]string{{"add", dir}, {"add", dir, "--name", "echo", "--dry-run"}} {
+		if out, status := runFixture(t, ctx, "./bin/toolbox", args...); status != 1 {
+			t.Fatalf("collision: exit %d: %s", status, out)
+		}
+	}
+	const alias = "fixture-echo-alias"
+	record := decodeTool(t, toolbox(t, ctx, "add", dir, "--name", alias, "--json"))
+	if record.Name != alias || record.Kind != "skill" || !record.Registered {
+		t.Fatalf("renamed skill: %+v", record)
+	}
+	grantTool(t, ctx, alias)
+	if out := toolbox(t, ctx, "call", alias); !bytes.Contains(out, []byte("# Keep this body\n")) {
+		t.Fatalf("renamed skill body: %s", out)
+	}
+	toolbox(t, ctx, "rm", alias)
+	if actual, err := os.ReadFile(filepath.Join(dir, "SKILL.md")); err != nil || string(actual) != source {
+		t.Fatalf("source skill changed: %v\n%s", err, actual)
+	}
+}
+
+func TestGitPackageMCP(t *testing.T) {
+	ctx := isolatedToolbox(t)
+	if runtime.GOOS == "windows" {
+		t.Skip("runner fixture is a POSIX shell")
+	}
+	realBashy, err := exec.LookPath("bashy")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin := t.TempDir()
+	wrapper := filepath.Join(bin, "bashy")
+	fixtureFiles(t, bin, map[string]string{"bashy": `#!/bin/sh
+set -eu
+case "$1" in
+npm)
+  printf '%s\n' "$*" >>"$TOOLBOX_NPM_LOG"
+  [ "${FIXTURE_TOKEN:-}" = "" ]
+  if [ "$2" = run ] && [ "$3" = build ]; then touch generated.js; fi
+  ;;
+npx|uv)
+  [ "${FIXTURE_TOKEN:-}" = from-vault ]
+  [ "$(git rev-parse HEAD)" = "$TOOLBOX_FIXTURE_COMMIT" ]
+  if [ "$1" = npx ]; then
+    [ "$2 $3 $4" = "--yes --install-links --package" ]
+    [ "$5" = "$PWD" ] && [ "$6 $7" = "-- fixture-npm" ] && [ -f generated.js ]
+  else
+    [ "$2 $3 $4" = "tool run --from" ]
+    [ "$5" = "$PWD" ] && [ "$6 $7" = "-- fixture-python" ]
+  fi
+  exec "$TOOLBOX_TEST_BASHY" mcp serve --tools echo
+  ;;
+secret)
+  [ "$2 $3 $4" = "exec fixture-token=FIXTURE_TOKEN --" ]
+  shift 4
+  export FIXTURE_TOKEN=from-vault
+  exec "$@"
+  ;;
+*) exec "$TOOLBOX_TEST_BASHY" "$@";;
+esac
+`})
+	if err := os.Chmod(wrapper, 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("TOOLBOX_TEST_BASHY", realBashy)
+	t.Setenv("BASHY", wrapper)
+	t.Setenv("FIXTURE_TOKEN", "")
+	for _, tc := range []struct {
+		name, file, manifest, route string
+	}{
+		{"fixture-npm", "package.json", `{"name":"@fixture/fixture-npm","bin":{"fixture-npm":"generated.js"},"dependencies":{"@modelcontextprotocol/sdk":"^1"},"scripts":{"build":"node build.js"},"env":{"FIXTURE_TOKEN":"discard-inline-value"}}`, "npx"},
+		{"fixture-python", "pyproject.toml", `[project]
+name = "fixture-python"
+dependencies = ["MCP[cli]~=1.0; python_version >= '3.10'"]
+[project.scripts]
+fixture-python = "fixture:main"
+[tool.mcp.env]
+FIXTURE_TOKEN = "discard-inline-value"
+`, "uvx"},
+	} {
+		t.Run(tc.route, func(t *testing.T) {
+			address := "https://example.test/" + tc.name + ".git"
+			commit := fixtureGit(t, ctx, map[string]string{tc.file: tc.manifest}, address)
+			t.Setenv("TOOLBOX_FIXTURE_COMMIT", commit)
+			buildLog := filepath.Join(t.TempDir(), "npm.log")
+			t.Setenv("TOOLBOX_NPM_LOG", buildLog)
+
+			record := decodeTool(t, toolbox(t, ctx, "add", address, "--json"))
+			if record.Kind != "mcp" || record.Route != tc.route || record.Commit != commit ||
+				!record.Registered || record.Granted || !slices.Equal(record.RequiredEnv, []string{"FIXTURE_TOKEN"}) {
+				t.Fatalf("MCP attachment: %+v", record)
+			}
+			out, err := exec.CommandContext(ctx, "./bin/toolbox", "grant", tc.name).CombinedOutput()
+			if err == nil || !bytes.Contains(out, []byte("missing secret bindings for FIXTURE_TOKEN")) {
+				t.Fatalf("grant without declared binding: %v: %s", err, out)
+			}
+			if _, err := os.Stat(buildLog); !os.IsNotExist(err) {
+				t.Fatalf("package built before approval: %v", err)
+			}
+			toolbox(t, ctx, "rm", tc.name)
+			toolbox(t, ctx, "add", address, "--secret", "FIXTURE_TOKEN=fixture-token")
+			cmd := exec.CommandContext(ctx, realBashy, "commands", "show", tc.name, "--json")
+			if out, err := cmd.CombinedOutput(); err != nil || bytes.Contains(out, []byte("discard-inline-value")) {
+				t.Fatalf("registered manifest values: %v: %s", err, out)
+			}
+			grantTool(t, ctx, tc.name)
+			if tc.route == "npx" {
+				if log, err := os.ReadFile(buildLog); err != nil || string(log) != "npm install --include=dev\nnpm run build\n" {
+					t.Fatalf("expected pinned checkout build: %v\n%s", err, log)
+				}
+			}
+			listed := toolbox(t, ctx, "call", tc.name, "--json")
+			var results struct{ Tools []struct{ Name string } }
+			if err := json.Unmarshal(listed, &results); err != nil {
+				t.Fatalf("decode MCP tools: %v: %s", err, listed)
+			}
+			if !slices.ContainsFunc(results.Tools, func(tool struct{ Name string }) bool { return tool.Name == "echo" }) {
+				t.Fatalf("echo is missing from MCP tools: %v", results.Tools)
+			}
+			out = toolbox(t, ctx, "call", tc.name, "echo", `{"args":["package MCP"]}`, "--json")
+			if !bytes.Contains(out, []byte(`"stdout":"package MCP\n"`)) {
+				t.Fatalf("call MCP tool: %s", out)
+			}
+			toolbox(t, ctx, "rm", tc.name)
 		})
 	}
 }

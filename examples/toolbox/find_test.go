@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -14,9 +16,10 @@ import (
 )
 
 type findFixture struct {
-	ctx    context.Context
-	commit string // the fixture repository's head
-	ghLog  string // one line per fake gh call
+	ctx     context.Context
+	commit  string // the fixture repository's head
+	ghLog   string // one line per fake gh call
+	results string
 }
 
 // githubFixture stands in for GitHub, offline: a fake gh on PATH answers the
@@ -59,7 +62,7 @@ func githubFixture(t *testing.T) findFixture {
 		"search.json": `{"total_count":2,"items":[
 {"html_url":"https://github.com/acme/notion-skill","owner":{"login":"acme"},"license":{"spdx_id":"MIT"},"pushed_at":"2026-11-20T10:00:00Z","archived":false,"stargazers_count":42},
 {"html_url":"https://github.com/acme/old-notion","owner":{"login":"acme"},"license":null,"pushed_at":"2020-01-02T03:04:05Z","archived":true,"stargazers_count":7}]}`,
-		"bin/gh":    "#!/bin/sh\nprintf '%s\\n' \"$*\" >>\"$TOOLBOX_FAKE_GH_LOG\"\ncat \"$TOOLBOX_FAKE_GH_JSON\"\n",
+		"bin/gh":    "#!/bin/sh\nprintf '%s\\n' \"$*\" >>\"$TOOLBOX_FAKE_GH_LOG\"\nif [ \"$1\" = auth ]; then exit \"${TOOLBOX_FAKE_GH_AUTH_STATUS:-0}\"; fi\ncat \"$TOOLBOX_FAKE_GH_JSON\"\n",
 		"bin/bashy": "#!/bin/sh\nif [ \"${1:-}\" = gh ]; then shift; exec gh \"$@\"; fi\nexec '" + bashy + "' \"$@\"\n",
 	})
 	for _, name := range []string{"gh", "bashy"} {
@@ -67,9 +70,13 @@ func githubFixture(t *testing.T) findFixture {
 			t.Fatal(err)
 		}
 	}
-	fixture := findFixture{ctx: ctx, commit: git("rev-parse", "HEAD"), ghLog: filepath.Join(dir, "gh.log")}
+	fixture := findFixture{ctx: ctx, commit: git("rev-parse", "HEAD"), ghLog: filepath.Join(dir, "gh.log"), results: results}
 	t.Setenv("PATH", filepath.Join(dir, "bin")+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv("BASHY", filepath.Join(dir, "bin", "bashy"))
+	t.Setenv("GH_TOKEN", "")
+	t.Setenv("GITHUB_TOKEN", "")
+	t.Setenv("TOOLBOX_FAKE_GH_AUTH_STATUS", "0")
+	t.Setenv("GITHUB_API_URL", "http://127.0.0.1:1")
 	t.Setenv("TOOLBOX_FAKE_GH_JSON", results)
 	t.Setenv("TOOLBOX_FAKE_GH_LOG", fixture.ghLog)
 	return fixture
@@ -147,6 +154,69 @@ func TestFindListsCandidates(t *testing.T) {
 	}
 	if tools := attachedTools(t, f.ctx); len(tools) != 0 {
 		t.Fatalf("a listing attached %v", tools)
+	}
+}
+
+func TestFindWithGitHubToken(t *testing.T) {
+	for _, name := range []string{"GH_TOKEN", "GITHUB_TOKEN"} {
+		t.Run(name, func(t *testing.T) {
+			f := githubFixture(t)
+			t.Setenv(name, "fixture")
+			t.Setenv("TOOLBOX_FAKE_GH_AUTH_STATUS", "1")
+			toolbox(t, f.ctx, "find", "notion", "--json")
+			log, err := os.ReadFile(f.ghLog)
+			if err != nil || !strings.HasPrefix(string(log), "api ") || bytes.Contains(log, []byte("auth status")) {
+				t.Fatalf("expected one managed gh search: %v\n%s", err, log)
+			}
+		})
+	}
+}
+
+func TestFindWithoutGitHubLogin(t *testing.T) {
+	f := githubFixture(t)
+	t.Setenv("TOOLBOX_FAKE_GH_AUTH_STATUS", "1")
+	fixture, err := os.ReadFile(f.results)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const query = "notion MCP language:TypeScript"
+	host := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.Path != "/search/repositories" ||
+			r.URL.Query().Get("per_page") != "10" || r.Header.Get("Authorization") != "" {
+			t.Errorf("unexpected public search request: %s %s", r.Method, r.URL)
+		}
+		switch q := r.URL.Query().Get("q"); q {
+		case query:
+			w.Write(fixture)
+		case "rate limited":
+			w.WriteHeader(http.StatusForbidden)
+			fmt.Fprint(w, `{"message":"API rate limit exceeded"}`)
+		default:
+			t.Errorf("unexpected query %q", q)
+			w.WriteHeader(http.StatusBadRequest)
+		}
+	}))
+	t.Cleanup(host.Close)
+	t.Setenv("GITHUB_API_URL", host.URL)
+	public := toolbox(t, f.ctx, "find", query, "--json")
+	checkFailure := func(query, message string) {
+		t.Helper()
+		out, err := exec.CommandContext(f.ctx, "./bin/toolbox", "find", query, "--json").CombinedOutput()
+		var exit *exec.ExitError
+		if !errors.As(err, &exit) || exit.ExitCode() != 1 || !strings.Contains(string(out), message) {
+			t.Fatalf("expected exit 1 and %q: %v\n%s", message, err, out)
+		}
+	}
+	checkFailure("rate limited", "error: search GitHub: API rate limit exceeded")
+	host.Close()
+	checkFailure(query, "error: search GitHub: Get ")
+	log, err := os.ReadFile(f.ghLog)
+	if err != nil || strings.Count(string(log), "auth status") != 3 || strings.Contains(string(log), "search/repositories") {
+		t.Fatalf("unauthenticated search called gh api: %v\n%s", err, log)
+	}
+	t.Setenv("TOOLBOX_FAKE_GH_AUTH_STATUS", "0")
+	if managed := toolbox(t, f.ctx, "find", query, "--json"); !bytes.Equal(public, managed) {
+		t.Fatalf("public and managed search differ\npublic: %s\nmanaged: %s", public, managed)
 	}
 }
 

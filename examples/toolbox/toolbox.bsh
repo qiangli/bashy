@@ -49,6 +49,7 @@ var (
 	commandName       = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_-]*$`)
 	envName           = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 	hostNameSeparator = regexp.MustCompile(`[^a-z0-9]+`)
+	pythonMCPSDK      = regexp.MustCompile(`(?i)^mcp($|[[:space:]\[<>=!~;@])`)
 )
 
 type attachment struct {
@@ -66,6 +67,7 @@ type attachment struct {
 	SHA256      string                   `json:"sha256,omitempty"`
 	Route       string                   `json:"route,omitempty"`
 	Directory   string                   `json:"directory,omitempty"`
+	BuildNPM    bool                     `json:"build_npm,omitempty"`
 	Storage     string                   `json:"storage,omitempty"`
 	SkillSource string                   `json:"skill_source,omitempty"`
 	Skills      []attachment             `json:"-"`
@@ -123,6 +125,7 @@ type options struct {
 	pick         string // find --add N
 	commit, kind string // add: what the person approved; a mismatch is refused
 	licence      string // add: the licence the person approved, recorded
+	name         string // add ADDRESS: override the detected name
 }
 
 func parseOptions(verb string, args []string) (options, error) {
@@ -164,7 +167,7 @@ func parseOptions(verb string, args []string) (options, error) {
 			}
 			i++
 			opt.pick = args[i]
-		case "--commit", "--kind", "--licence":
+		case "--commit", "--kind", "--licence", "--name":
 			if verb != "add" || i+1 == len(args) || args[i+1] == "" {
 				return opt, fmt.Errorf("use add ADDRESS %s VALUE", args[i])
 			}
@@ -174,8 +177,10 @@ func parseOptions(verb string, args []string) (options, error) {
 				opt.commit = args[i]
 			case "--kind":
 				opt.kind = args[i]
-			default:
+			case "--licence":
 				opt.licence = args[i]
+			case "--name":
+				opt.name = args[i]
 			}
 		case "--listen":
 			if verb != "serve" || i+1 == len(args) {
@@ -209,7 +214,7 @@ func run(ctx context.Context, args []string) error {
 		args = []string{"list"}
 	}
 	if args[0] == "--help" || args[0] == "help" {
-		fmt.Println("usage: toolbox find QUERY [--add N] | add NAME -- CMD [ARGS...] | add ADDRESS | list | grant NAME | call NAME [TOOL [JSON]] | rm NAME | serve NAME [--listen HOST:PORT]")
+		fmt.Println("usage: toolbox find QUERY [--add N] | add NAME -- CMD [ARGS...] | add ADDRESS [--name N] | list | grant NAME | call NAME [TOOL [JSON]] | rm NAME | serve NAME [--listen HOST:PORT]")
 		return nil
 	}
 	verb := args[0]
@@ -400,7 +405,7 @@ func launcherExec(goos string, argv ...string) ([]string, error) {
 
 func add(ctx context.Context, opt options) error {
 	if len(opt.args) != 1 {
-		return errors.New("usage: toolbox add NAME -- CMD [ARGS...] or toolbox add ADDRESS")
+		return errors.New("usage: toolbox add NAME -- CMD [ARGS...] or toolbox add ADDRESS [--name N]")
 	}
 	a := attachment{Kind: "mcp", Name: opt.args[0], Argv: opt.child, Secrets: opt.secrets}
 	var work staging
@@ -423,14 +428,25 @@ func add(ctx context.Context, opt options) error {
 				a.Skills[i].Licence = a.Licence
 			}
 		}
-	} else if opt.commit+opt.kind+opt.licence != "" {
-		return errors.New("--commit, --kind and --licence apply to add ADDRESS")
+		if opt.name != "" {
+			if len(a.Skills) > 1 {
+				return errors.New("--name requires an address that offers one tool")
+			}
+			a.Name = opt.name
+			if len(a.Skills) == 1 {
+				a.Skills[0].Name = opt.name
+			}
+		}
+	} else if opt.commit+opt.kind+opt.licence+opt.name != "" {
+		return errors.New("--commit, --kind, --licence and --name apply to add ADDRESS")
 	}
-	if len(a.Skills) == 0 && (!commandName.MatchString(a.Name) || a.Name == "toolbox") {
-		return fmt.Errorf("invalid or reserved tool name %q", a.Name)
-	}
-
-	if !opt.dryRun {
+	if opt.dryRun {
+		// Existing detection previews can inspect an already attached tool.
+		// A requested alias is a registration preview and must be available.
+		if err := checkNames(ctx, a.tools(), opt.name != ""); err != nil {
+			return err
+		}
+	} else {
 		if err := withRegistryLock(ctx, func() error { return a.register(ctx, &work) }); err != nil {
 			return err
 		}
@@ -460,17 +476,20 @@ func (o options) added(a attachment) error {
 	return o.output(fields, verb+strings.Join(names, ", "))
 }
 
-// register runs under the toolbox registry lock. Bashy copies admitted skills
-// into its skill store, so a collection checkout can be discarded after import.
-func (a attachment) register(ctx context.Context, work *staging) error {
-	tools := a.Skills
-	if len(tools) == 0 {
-		a.Storage = work.dir
-		tools = []attachment{a}
+func (a attachment) tools() []attachment {
+	if len(a.Skills) != 0 {
+		return a.Skills
 	}
+	return []attachment{a}
+}
+
+func checkNames(ctx context.Context, tools []attachment, resolve bool) error {
 	for _, tool := range tools {
 		if !commandName.MatchString(tool.Name) || tool.Name == "toolbox" {
 			return fmt.Errorf("invalid or reserved tool name %q", tool.Name)
+		}
+		if !resolve {
+			continue
 		}
 		exists, err := commandExists(ctx, tool.Name)
 		if err != nil {
@@ -479,6 +498,17 @@ func (a attachment) register(ctx context.Context, work *staging) error {
 		if exists {
 			return fmt.Errorf("bashy already resolves %q", tool.Name)
 		}
+	}
+	return nil
+}
+
+// register runs under the toolbox registry lock. Bashy copies admitted skills
+// into its skill store, so a collection checkout can be discarded after import.
+func (a attachment) register(ctx context.Context, work *staging) error {
+	a.Storage = work.dir
+	tools := a.tools()
+	if err := checkNames(ctx, tools, true); err != nil {
+		return err
 	}
 	launcher, err := launcherPath()
 	if err != nil {
@@ -533,7 +563,7 @@ func (a attachment) registerOne(ctx context.Context, launcher string, work *stag
 	case a.Service:
 		err = a.addService(ctx, launcher)
 	case a.Kind == "skill":
-		_, err = bashyOutput(ctx, "skill", "add", skillSource)
+		err = installSkill(ctx, skillSource, a.Name)
 	}
 	if err != nil {
 		rollbackCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
@@ -543,6 +573,61 @@ func (a attachment) registerOne(ctx context.Context, launcher string, work *stag
 		return errors.Join(err, rollbackErr)
 	}
 	return nil
+}
+
+// Bashy installs a skill under its frontmatter name. Make a temporary
+// copy for an alias so the source and any existing skill are left intact.
+func installSkill(ctx context.Context, source, name string) error {
+	data, err := readManifest(source, "SKILL.md")
+	if err != nil {
+		return err
+	}
+	original, _, err := skillHeader(data)
+	if err != nil {
+		return err
+	}
+	if original != name {
+		dir, err := os.MkdirTemp("", "toolbox-skill-")
+		if err != nil {
+			return err
+		}
+		defer os.RemoveAll(dir)
+		if err := os.CopyFS(dir, os.DirFS(source)); err != nil {
+			return err
+		}
+		// Rewrite only the frontmatter; preserve the Markdown body as supplied.
+		lines := strings.Split(string(data), "\n")
+		end := 1
+		for strings.TrimSpace(lines[end]) != "---" {
+			end++
+		}
+		var header yaml.Node
+		if err := yaml.Unmarshal([]byte(strings.Join(lines[1:end], "\n")), &header); err != nil {
+			return err
+		}
+		fields := header.Content[0].Content
+		for i := 0; i < len(fields); i += 2 {
+			if strings.EqualFold(fields[i].Value, "name") {
+				fields[i+1].SetString(name)
+				break
+			}
+		}
+		frontmatter, err := yaml.Marshal(&header)
+		if err != nil {
+			return err
+		}
+		renamed := "---\n" + string(frontmatter) + strings.Join(lines[end:], "\n")
+		path := filepath.Join(dir, "SKILL.md")
+		if err := os.Remove(path); err != nil {
+			return err
+		}
+		if err := os.WriteFile(path, []byte(renamed), 0600); err != nil {
+			return err
+		}
+		source = dir
+	}
+	_, err = bashyOutput(ctx, "skill", "add", source)
+	return err
 }
 
 func (a attachment) addService(ctx context.Context, launcher string) error {
@@ -596,11 +681,15 @@ type candidate struct {
 	Stars    int    `json:"stars"`
 }
 
-// search asks GitHub's repository search through bashy's managed gh. The
-// REST route prints JSON itself: bashy reads `--json` on `bashy gh` as its
-// own common option, so `gh search repos --json FIELDS` is not reachable.
 func search(ctx context.Context, query string) ([]candidate, error) {
-	out, err := bashyOutput(ctx, "gh", "api", "-X", "GET", "search/repositories", "-f", "q="+query, "-f", "per_page=10")
+	var out []byte
+	var err error
+	if githubAuthenticated(ctx) {
+		// The REST route prints JSON itself. Bashy consumes gh's --json flag.
+		out, err = bashyOutput(ctx, "gh", "api", "-X", "GET", "search/repositories", "-f", "q="+query, "-f", "per_page=10")
+	} else {
+		out, err = publicGitHubSearch(ctx, query)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("search GitHub: %w", err)
 	}
@@ -628,6 +717,38 @@ func search(ctx context.Context, query string) ([]candidate, error) {
 		candidates = append(candidates, c)
 	}
 	return candidates, nil
+}
+
+func githubAuthenticated(ctx context.Context) bool {
+	if os.Getenv("GH_TOKEN") != "" || os.Getenv("GITHUB_TOKEN") != "" {
+		return true
+	}
+	probe, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	_, err := bashyOutput(probe, "gh", "auth", "status", "--hostname", "github.com")
+	return err == nil
+}
+
+func publicGitHubSearch(ctx context.Context, query string) ([]byte, error) {
+	params := url.Values{"q": {query}, "per_page": {"10"}}
+	address := githubAPI() + "/search/repositories?" + params.Encode()
+	resp, err := download(ctx, address, "application/vnd.github+json")
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	body, err := readBounded(resp.Body, 4<<20)
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode != http.StatusOK {
+		var apiError struct{ Message string }
+		if json.Unmarshal(body, &apiError) == nil && apiError.Message != "" {
+			return nil, errors.New(apiError.Message)
+		}
+		return nil, fmt.Errorf("GitHub returned %s", resp.Status)
+	}
+	return body, nil
 }
 
 func find(ctx context.Context, opt options) error {
@@ -932,6 +1053,11 @@ func change(ctx context.Context, verb string, opt options) error {
 			cmd := a.process(ctx, []string{bashyCommand(), "dag", "build", "install"})
 			if err := cmd.Run(); err != nil {
 				return fmt.Errorf("shapeware build/install: %w", err)
+			}
+		}
+		if a.BuildNPM {
+			if err := a.buildNPM(ctx); err != nil {
+				return err
 			}
 		}
 		oldSetting, err := a.registrySetting()
@@ -1995,6 +2121,18 @@ func detectMCPRegistry(a attachment) (attachment, error) {
 	return a, nil
 }
 
+// Package environment declarations use the same name-to-value shape as
+// .mcp.json. Only the keys become part of an attachment.
+func (a *attachment) packageMCP(env []string) error {
+	for _, name := range env {
+		if !envName.MatchString(name) {
+			return fmt.Errorf("invalid MCP environment variable %q", name)
+		}
+	}
+	a.Kind, a.RequiredEnv = "mcp", env
+	return nil
+}
+
 func detectPackage(a attachment) (attachment, error) {
 	data, err := readManifest(a.Directory, "package.json")
 	if err != nil {
@@ -2002,15 +2140,18 @@ func detectPackage(a attachment) (attachment, error) {
 	}
 	if data != nil {
 		var pkg struct {
-			Name string
-			Bin  json.RawMessage
+			Name         string
+			Bin          json.RawMessage
+			Dependencies map[string]string
+			Scripts      map[string]string
+			Env          map[string]json.RawMessage
 		}
 		if err := json.Unmarshal(data, &pkg); err != nil {
 			return a, fmt.Errorf("package.json: %w", err)
 		}
-		var script string
+		var script, entry string
 		if len(pkg.Bin) != 0 && string(pkg.Bin) != "null" {
-			if json.Unmarshal(pkg.Bin, &script) == nil && script != "" {
+			if json.Unmarshal(pkg.Bin, &entry) == nil && entry != "" {
 				script = filepath.Base(pkg.Name)
 			} else {
 				var bins map[string]string
@@ -2022,12 +2163,25 @@ func detectPackage(a attachment) (attachment, error) {
 					if bins[filepath.Base(pkg.Name)] != "" {
 						script = filepath.Base(pkg.Name)
 					}
+					entry = bins[script]
 				}
 			}
 		}
 		if script != "" && !strings.HasPrefix(script, "-") && script != "." {
 			a.Kind, a.Route = "package", "npx"
 			a.Argv = []string{bashyCommand(), "npx", "--yes", "--package", a.Directory, "--", script}
+			if _, dependsOnSDK := pkg.Dependencies["@modelcontextprotocol/sdk"]; dependsOnSDK && entry != "" {
+				if err := a.packageMCP(sortedKeys(pkg.Env)); err != nil {
+					return a, err
+				}
+				// A directory dependency is normally symlinked by npm, which
+				// leaves its dependencies uninstalled. Install it as a package.
+				a.Argv = slices.Insert(a.Argv, 3, "--install-links")
+				if pkg.Scripts["build"] != "" && filepath.IsLocal(entry) {
+					_, err := os.Stat(filepath.Join(a.Directory, entry))
+					a.BuildNPM = errors.Is(err, os.ErrNotExist)
+				}
+			}
 			return a, nil
 		}
 	}
@@ -2038,8 +2192,14 @@ func detectPackage(a attachment) (attachment, error) {
 	if data != nil {
 		var project struct {
 			Project struct {
-				Name    string
-				Scripts map[string]string
+				Name         string
+				Scripts      map[string]string
+				Dependencies []string
+			}
+			Tool struct {
+				MCP struct {
+					Env map[string]any
+				}
 			}
 		}
 		if err := toml.Unmarshal(data, &project); err != nil {
@@ -2052,6 +2212,12 @@ func detectPackage(a attachment) (attachment, error) {
 			}
 			a.Kind, a.Route = "package", "uvx"
 			a.Argv = []string{bashyCommand(), "uv", "tool", "run", "--from", a.Directory, "--", script}
+			if slices.ContainsFunc(project.Project.Dependencies, func(dep string) bool {
+				return pythonMCPSDK.MatchString(strings.TrimSpace(dep))
+			}) {
+				err := a.packageMCP(sortedKeys(project.Tool.MCP.Env))
+				return a, err
+			}
 			return a, nil
 		}
 	}
@@ -2108,18 +2274,43 @@ func detectPackage(a attachment) (attachment, error) {
 	return a, nil
 }
 
+// Some repos, including Notion's MCP server, generate their bin from
+// source. Build the fetched checkout only after approval and before enabling
+// its service. Do not pass the server's vault bindings to the build.
+func (a attachment) buildNPM(ctx context.Context) error {
+	install := "install"
+	for _, lock := range []string{"package-lock.json", "npm-shrinkwrap.json"} {
+		if _, err := os.Stat(filepath.Join(a.Directory, lock)); err == nil {
+			install = "ci"
+			break
+		}
+	}
+	for _, args := range [][]string{{install, "--include=dev"}, {"run", "build"}} {
+		cmd := exec.CommandContext(ctx, bashyCommand(), append([]string{"npm"}, args...)...)
+		cmd.Dir = a.Directory
+		cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
+		if err := cmd.Run(); err != nil {
+			return fmt.Errorf("npm %s: %w", strings.Join(args, " "), err)
+		}
+	}
+	return nil
+}
+
 type releaseAsset struct {
 	Name   string
 	URL    string `json:"browser_download_url"`
 	Digest string
 }
 
-func latestRelease(ctx context.Context, repo []string) (releaseAsset, error) {
-	base := os.Getenv("GITHUB_API_URL")
-	if base == "" {
-		base = "https://api.github.com"
+func githubAPI() string {
+	if base := os.Getenv("GITHUB_API_URL"); base != "" {
+		return strings.TrimRight(base, "/")
 	}
-	endpoint := strings.TrimRight(base, "/") + "/repos/" + url.PathEscape(repo[0]) + "/" + url.PathEscape(repo[1]) + "/releases/latest"
+	return "https://api.github.com"
+}
+
+func latestRelease(ctx context.Context, repo []string) (releaseAsset, error) {
+	endpoint := githubAPI() + "/repos/" + url.PathEscape(repo[0]) + "/" + url.PathEscape(repo[1]) + "/releases/latest"
 	body, err := fetch(ctx, endpoint, 4<<20)
 	if errors.Is(err, errNotFound) {
 		return releaseAsset{}, nil
@@ -2179,7 +2370,7 @@ func matchesPlatform(name string) bool {
 
 var errNotFound = errors.New("resource not found")
 
-func fetch(ctx context.Context, address string, limit int64) ([]byte, error) {
+func download(ctx context.Context, address, accept string) (*http.Response, error) {
 	if _, err := parseEndpoint(address); err != nil {
 		return nil, err
 	}
@@ -2202,7 +2393,14 @@ func fetch(ctx context.Context, address string, limit int64) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	resp, err := client.Do(req)
+	if accept != "" {
+		req.Header.Set("Accept", accept)
+	}
+	return client.Do(req)
+}
+
+func fetch(ctx context.Context, address string, limit int64) ([]byte, error) {
+	resp, err := download(ctx, address, "")
 	if err != nil {
 		return nil, err
 	}
