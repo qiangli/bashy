@@ -1,6 +1,6 @@
 # Toolbox CLI Contract (`CONTRACT.md`)
 
-Behavioural specification for `toolbox` (`schema_version`: `"bashy-toolbox-v1"`). Spec v0.3 (2026-11-29), written from Sprint 756 (stories F1, F2, F3, A1 and the owner rulings on the card). Owner review done 2026-11-29: all open questions settled (SKILL.md, Decisions). Every feature is `tbd`.
+Behavioural specification for `toolbox` (`schema_version`: `"bashy-toolbox-v1"`). Spec v0.4 (2026-11-29), written from Sprint 756 (stories F1, F2, F3, A1 and the owner rulings on the card). Owner review done 2026-11-29: all open questions settled (SKILL.md, Decisions). Every feature is `tbd`.
 
 ## How assertions are judged
 
@@ -44,7 +44,7 @@ Behavioural specification for `toolbox` (`schema_version`: `"bashy-toolbox-v1"`)
 ## Grant rules
 
 - **No effects are granted by default.** A tool is added with `"granted": false` (T-01).
-- **One grant per tool.** A call before the grant is refused with exit 1 (T-05). `toolbox grant NAME` records the person's grant (T-03); after it, calls run (T-04). Through `bashy mcp serve`, the server's `--allow` grants apply on top, as for any bashy command.
+- **One grant per tool, decided through `bashy approve`** (owner, 2026-11-29). `toolbox grant NAME` never grants by itself: the first call raises a `bashy approve` request for the exact argv `toolbox grant NAME`, carrying the tool's address, commit, licence, kind and declared effects, and exits 6 (input required) with the request's id as `approval` (T-03). The request is decided by whoever `bashy approve` routes it to: the person, or a delegate within its scope. An agent never decides its own request, and a request for a tool bound to a secret carries the `credentials` risk tag, which keeps it with the person. Once the request is allowed, `toolbox grant NAME` records the grant (T-18, T-19); once it is denied, `toolbox grant NAME` exits 1. A call before the grant is refused with exit 1 (T-05); after it, calls run (T-04). Through `bashy mcp serve`, the server's `--allow` grants apply on top, as for any bashy command.
 - **Secrets.** `add --secret ENV=NAME` binds an environment variable the tool needs to a bashy secret by name; the value is read at call time and never written into a record or printed. `toolbox grant` is refused while a variable the tool's manifest names has no secret bound.
 - **Results.** `result` is the MCP tool's structured result when it returns one (T-04), otherwise its text content joined with newlines.
 
@@ -82,7 +82,22 @@ $ toolbox call {ID} echo '{"args":["hello"]}' --json
 exit: 1
 
 ### T-03
-Grant the tool.
+Granting raises an approval request and grants nothing yet.
+```console
+$ toolbox grant {ID} --json
+{"approval":"{KEY}","granted":false,"name":"{ID}","schema_version":"bashy-toolbox-v1","...":"..."}
+```
+exit: 6
+
+### T-18
+The person allows the request (outside any agent identity).
+```console
+$ env -u BASHY_AGENT bashy approve allow {KEY}
+```
+exit: 0
+
+### T-19
+After the approval, granting records the grant.
 ```console
 $ toolbox grant {ID} --json
 {"granted":true,"name":"{ID}","schema_version":"bashy-toolbox-v1","...":"..."}

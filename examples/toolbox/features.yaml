@@ -11,10 +11,12 @@
   effort: 3
   status: tbd
   critical: true
-  intent: Refuse every call until the person grants the tool, then call one of its tools and return the structured result (CONTRACT.md T-03, T-04, T-05).
+  intent: Refuse every call until the tool is granted; a grant is decided through bashy approve (the person or an in-scope delegate, never the requesting agent), then call one of its tools and return the structured result (CONTRACT.md T-03, T-04, T-05, T-18, T-19).
   acceptance:
     - toolbox add needs-token --secret API_TOKEN=probe-token --json -- bashy mcp serve --tools echo => {"granted":false,"name":"needs-token","registered":true,"schema_version":"bashy-toolbox-v1","...":"..."}
     - toolbox call probe echo '{"args":["hello"]}' --json => ERROR 1
+    - toolbox grant probe --json => ERROR 6
+    - env -u BASHY_AGENT bashy approve allow KEY => 0
     - toolbox grant probe --json => {"granted":true,"name":"probe","schema_version":"bashy-toolbox-v1","...":"..."}
     - toolbox call probe echo '{"args":["hello"]}' --json => {"name":"probe","result":{"exit_code":0,"stdout":"hello\n","...":"..."},"schema_version":"bashy-toolbox-v1","tool":"echo","...":"..."}
 - id: every-agent

@@ -11,7 +11,7 @@ metadata:
 ---
 # toolbox
 
-Type: shapeware (v0.1). Status: spec v0.3, owner-reviewed 2026-11-29; every feature `tbd`; no build yet.
+Type: shapeware (v0.1). Status: spec v0.4, owner-reviewed 2026-11-29; every feature `tbd`; no build yet.
 
 ## Behaviour (what the app does)
 The behaviour spec is [CONTRACT.md](CONTRACT.md): rules plus numbered
@@ -77,6 +77,9 @@ All eight open questions are settled; the rules are in CONTRACT.md.
    MCP registry `server.json`, GitHub releases, `npx`, `uvx`, `go install`)
    and invents no format.
 8. `result` is the structured result, else the text joined.
+10. Grant goes through `bashy approve` (owner, 2026-11-29): `toolbox grant`
+   raises the request and grants only once it is allowed; a tool bound to a
+   secret is tagged `credentials` and stays with the person.
 9. Addresses are standard URIs; `file:` is supported and optional: a bare
    path (`./`, `../`, absolute or relative) resolves to a `file:` URI
    (owner, 2026-11-29).
