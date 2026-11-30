@@ -56,6 +56,7 @@ func TestAddressDetection(t *testing.T) {
 	}{
 		{"shapeware", "shapeware", "", map[string]string{"SKILL.md": shaped, "package.json": node}},
 		{"skill", "skill", "", map[string]string{"SKILL.md": skill, ".mcp.json": "invalid JSON"}},
+		{"skills-directory", "skill", "", map[string]string{"skills/fixture-skill/SKILL.md": skill}},
 		{"plugin-skill", "skill", "", map[string]string{".claude-plugin/plugin.json": `{"name":"fixture","hooks":"ignored"}`, "skills/fixture-skill/SKILL.md": skill}},
 		{"mcp", "mcp", "plugin", map[string]string{".mcp.json": `{"mcpServers":{"fixture":{"command":"echo","env":{"FIXTURE_TOKEN":"discard"}}}}`}},
 		{"plugin", "mcp", "plugin", map[string]string{".claude-plugin/plugin.json": `{"name":"fixture","mcpServers":"./servers.json","hooks":"ignored"}`, "servers.json": `{"fixture":{"command":"echo"}}`}},
@@ -129,7 +130,7 @@ func TestGitPinsAndRunsGoPackage(t *testing.T) {
 	if record.Name != "fixture-go" || record.Commit != commit || record.Licence != "LICENSE" || record.Route != "go-install" || !record.Registered || record.Granted {
 		t.Fatalf("git record: %+v", record)
 	}
-	toolbox(t, ctx, "grant", record.Name)
+	grantTool(t, ctx, record.Name)
 	if out := toolbox(t, ctx, "call", record.Name); string(out) != "pinned fixture\n" {
 		t.Fatalf("Go output: %q", out)
 	}
@@ -157,7 +158,7 @@ func TestGitReleaseWinsOverPackage(t *testing.T) {
 	if record.Kind != "binary" || record.SHA256 != digest || record.Commit != commit || !record.Registered {
 		t.Fatalf("release record: %+v", record)
 	}
-	toolbox(t, ctx, "grant", record.Name)
+	grantTool(t, ctx, record.Name)
 	if runtime.GOOS != "windows" {
 		if out := toolbox(t, ctx, "call", record.Name); string(out) != "release fixture\n" {
 			t.Fatalf("release output: %q", out)
@@ -197,7 +198,7 @@ esac
 			dir := filepath.Join(t.TempDir(), tc.name)
 			fixtureFiles(t, dir, map[string]string{tc.file: tc.manifest})
 			toolbox(t, ctx, "add", dir)
-			toolbox(t, ctx, "grant", tc.name)
+			grantTool(t, ctx, tc.name)
 			want := tc.runner + dir + "\n--\n" + tc.name + "\n--fixture-flag\n"
 			if out := toolbox(t, ctx, "call", tc.name, "--fixture-flag"); string(out) != want {
 				t.Fatalf("runner got %q, want %q", out, want)
@@ -263,9 +264,83 @@ func TestSkillURLAdmission(t *testing.T) {
 	if record.Kind != "skill" || record.SHA256 == "" || !record.Registered {
 		t.Fatalf("skill URL: %+v", record)
 	}
-	toolbox(t, ctx, "grant", record.Name)
+	grantTool(t, ctx, record.Name)
 	if out := toolbox(t, ctx, "call", record.Name); !bytes.Contains(out, []byte("# Remote skill")) {
 		t.Fatalf("installed skill unavailable: %s", out)
 	}
 	toolbox(t, ctx, "rm", record.Name)
+}
+
+func TestSkillCollection(t *testing.T) {
+	ctx := isolatedToolbox(t)
+	skill := func(name string) string {
+		return fmt.Sprintf("---\nname: %s\ndescription: Fixture skill.\n---\n# %s\n", name, name)
+	}
+	const address = "https://github.com/example/fixture-collection"
+	commit := fixtureGit(t, ctx, map[string]string{
+		"skills/fixture-first/SKILL.md":               skill("fixture-first"),
+		"skills/fixture-second/SKILL.md":              skill("fixture-second"),
+		"plugins/extra/skills/fixture-third/SKILL.md": skill("fixture-third"),
+		".claude-plugin/marketplace.json":             `{"name":"fixture-collection","owner":{"name":"Fixture"},"plugins":[{"name":"root","source":"./"},{"name":"extra","source":"./plugins/extra"}]}`,
+	}, address)
+	names := []string{"fixture-first", "fixture-second", "fixture-third"}
+	check := func(out []byte, registered bool) {
+		t.Helper()
+		var result struct {
+			Kind       string
+			Registered bool
+			Tools      []detectedTool
+		}
+		if err := json.Unmarshal(out, &result); err != nil || result.Kind != "skill" ||
+			result.Registered != registered || len(result.Tools) != len(names) {
+			t.Fatalf("collection: %v\n%s", err, out)
+		}
+		for i, record := range result.Tools {
+			if record.Name != names[i] || record.Kind != "skill" || record.Address != address ||
+				record.Commit != commit || record.Registered != registered || record.Granted {
+				t.Fatalf("skill %d: %+v", i, record)
+			}
+		}
+	}
+	check(toolbox(t, ctx, "add", address, "--json", "--dry-run"), false)
+	if tools := attachedTools(t, ctx); len(tools) != 0 {
+		t.Fatalf("dry run registered %v", tools)
+	}
+	check(toolbox(t, ctx, "add", address, "--json"), true)
+	if tools := attachedTools(t, ctx); len(tools) != len(names) {
+		t.Fatalf("list returned %v", tools)
+	}
+	toolbox(t, ctx, "rm", names[0])
+	grantTool(t, ctx, names[1])
+	if out := toolbox(t, ctx, "call", names[1]); !bytes.Contains(out, []byte("# "+names[1])) {
+		t.Fatalf("remaining skill unavailable: %s", out)
+	}
+}
+
+func TestGitHubBlobSkill(t *testing.T) {
+	// Compile the fence alongside this fixture so the HTTP transport can be
+	// replaced in-process without changing the CLI or trusting a network CA.
+	dir := t.TempDir()
+	data, err := os.ReadFile("toolbox.bsh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	source, ok := bytes.CutPrefix(data, []byte("~~~go\n"))
+	if !ok {
+		t.Fatal("missing Go fence")
+	}
+	source, _, ok = bytes.Cut(source, []byte("\n~~~"))
+	if !ok {
+		t.Fatal("unterminated Go fence")
+	}
+	fixture, err := os.ReadFile("testdata/github_blob_test.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fixtureFiles(t, dir, map[string]string{"toolbox.go": string(source), "github_blob_test.go": string(fixture)})
+	ctx := isolatedToolbox(t)
+	cmd := exec.CommandContext(ctx, "go", "test", filepath.Join(dir, "toolbox.go"), filepath.Join(dir, "github_blob_test.go"))
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("GitHub blob fixture: %v\n%s", err, out)
+	}
 }

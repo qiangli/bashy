@@ -72,19 +72,13 @@ func githubFixture(t *testing.T) findFixture {
 	t.Setenv("BASHY", filepath.Join(dir, "bin", "bashy"))
 	t.Setenv("TOOLBOX_FAKE_GH_JSON", results)
 	t.Setenv("TOOLBOX_FAKE_GH_LOG", fixture.ghLog)
-	// Approvals: a queue of this test's own, one session for the yield and
-	// its resume, and no terminal to ask (the unattended agent's case).
-	t.Setenv("BASHY_ASK_DIR", filepath.Join(dir, "ask"))
-	t.Setenv("BASHY_SESSION_CLAIM", "toolbox-find-test")
-	t.Setenv("BASHY_AGENTIC", "1")
-	t.Setenv("BASHY_HINTS", "off")
 	return fixture
 }
 
 // run returns stdout and the exit status; stderr goes to the test log.
-func (f findFixture) run(t *testing.T, name string, args ...string) ([]byte, int) {
+func runFixture(t *testing.T, ctx context.Context, name string, args ...string) ([]byte, int) {
 	t.Helper()
-	cmd := exec.CommandContext(f.ctx, name, args...)
+	cmd := exec.CommandContext(ctx, name, args...)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
@@ -100,15 +94,14 @@ func (f findFixture) run(t *testing.T, name string, args ...string) ([]byte, int
 }
 
 type pendingAdd struct {
-	Query      string
-	Registered bool
-	Approval   struct{ ID, Token, State, Address, Commit, Licence, Kind, Resume string }
+	Query, Approval, Address, Commit, Licence, Kind string
+	Registered                                      bool
 }
 
 // yield asks for candidate 1 with nobody to approve it.
 func (f findFixture) yield(t *testing.T) pendingAdd {
 	t.Helper()
-	out, status := f.run(t, "./bin/toolbox", "find", "notion", "--add", "1", "--json")
+	out, status := runFixture(t, f.ctx, "./bin/toolbox", "find", "notion", "--add", "1", "--json")
 	var pending pendingAdd
 	if err := json.Unmarshal(out, &pending); err != nil || status != 6 {
 		t.Fatalf("expected exit 6 and an approval, got exit %d: %v\n%s", status, err, out)
@@ -116,9 +109,9 @@ func (f findFixture) yield(t *testing.T) pendingAdd {
 	return pending
 }
 
-func (f findFixture) attached(t *testing.T) []detectedTool {
+func attachedTools(t *testing.T, ctx context.Context) []detectedTool {
 	t.Helper()
-	out, status := f.run(t, "./bin/toolbox", "list", "--json")
+	out, status := runFixture(t, ctx, "./bin/toolbox", "list", "--json")
 	var listed struct{ Tools []detectedTool }
 	if err := json.Unmarshal(out, &listed); err != nil || status != 0 {
 		t.Fatalf("list: exit %d: %v\n%s", status, err, out)
@@ -129,7 +122,7 @@ func (f findFixture) attached(t *testing.T) []detectedTool {
 func TestFindListsCandidates(t *testing.T) {
 	f := githubFixture(t)
 	// A misspelt name is searched as typed; GitHub decides what it matches.
-	out, status := f.run(t, "./bin/toolbox", "find", "noton", "--json")
+	out, status := runFixture(t, f.ctx, "./bin/toolbox", "find", "noton", "--json")
 	var listing struct {
 		SchemaVersion string `json:"schema_version"`
 		Query         string
@@ -152,7 +145,7 @@ func TestFindListsCandidates(t *testing.T) {
 	if err != nil || !strings.Contains(string(log), "search/repositories") || !strings.Contains(string(log), "q=noton") {
 		t.Fatalf("the search did not go through bashy gh: %v\n%s", err, log)
 	}
-	if tools := f.attached(t); len(tools) != 0 {
+	if tools := attachedTools(t, f.ctx); len(tools) != 0 {
 		t.Fatalf("a listing attached %v", tools)
 	}
 }
@@ -160,70 +153,62 @@ func TestFindListsCandidates(t *testing.T) {
 func TestFindAddWithoutApprovalAddsNothing(t *testing.T) {
 	f := githubFixture(t)
 	// Registering toolbox declares its effects to bashy; the add still asks.
-	if _, status := f.run(t, "./register.sh"); status != 0 {
+	if _, status := runFixture(t, f.ctx, "./register.sh"); status != 0 {
 		t.Fatalf("register.sh exited %d", status)
 	}
-	pending := f.yield(t)
-	approval := pending.Approval
-	if pending.Registered || approval.ID == "" || approval.Token == "" || approval.State != "pending" ||
-		approval.Address != "https://github.com/acme/notion-skill" || approval.Commit != f.commit ||
-		approval.Licence != "MIT" || approval.Kind != "skill" {
+	out, status := runFixture(t, f.ctx, "bashy", "toolbox", "find", "notion", "--add", "1", "--json")
+	var pending pendingAdd
+	if err := json.Unmarshal(out, &pending); err != nil || status != 6 {
+		t.Fatalf("registered toolbox exited %d: %v\n%s", status, err, out)
+	}
+	if pending.Registered || pending.Approval == "" ||
+		pending.Address != "https://github.com/acme/notion-skill" || pending.Commit != f.commit ||
+		pending.Licence != "MIT" || pending.Kind != "skill" {
 		t.Fatalf("approval: %+v (fixture commit %s)", pending, f.commit)
 	}
-	// The approval a person reads names the address, commit, licence and kind.
-	out, _ := f.run(t, "bashy", "approve", "show", approval.ID, "--json")
-	for _, named := range []string{approval.Address, f.commit, "MIT", "skill", approval.Token} {
-		if !bytes.Contains(out, []byte(named)) {
-			t.Fatalf("the approval does not name %q:\n%s", named, out)
-		}
+	want := []string{"toolbox", "add", pending.Address, "--commit", f.commit, "--licence", "MIT", "--kind", "skill"}
+	checkApproval(t, f.ctx, pending.Approval, want, []string{"write", "kind=skill"})
+	if repeat := f.yield(t); repeat.Approval != pending.Approval {
+		t.Fatalf("retry raised another approval: %+v", repeat)
 	}
-	// Claiming a yes that nobody gave is not an approval.
-	if _, status := f.run(t, "./bin/toolbox", "find", "notion", "--add", "1", "--confirm="+approval.Token+":yes", "--json"); status != 6 {
-		t.Fatalf("an unapproved resume exited %d, want 6", status)
-	}
-	if tools := f.attached(t); len(tools) != 0 {
+	if tools := attachedTools(t, f.ctx); len(tools) != 0 {
 		t.Fatalf("added without an approval: %v", tools)
 	}
-	// A denial is final: the resume fails and still adds nothing.
-	f.run(t, "bashy", "approve", "deny", approval.ID)
-	if _, status := f.run(t, "./bin/toolbox", "find", "notion", "--add", "1", "--confirm="+approval.Token+":yes", "--json"); status != 1 {
-		t.Fatalf("a denied resume exited %d, want 1", status)
+	decideApproval(t, f.ctx, "deny", pending.Approval)
+	if _, status := runFixture(t, f.ctx, "./bin/toolbox", "find", "notion", "--add", "1", "--json"); status != 1 {
+		t.Fatalf("a denied retry exited %d, want 1", status)
 	}
-	if tools := f.attached(t); len(tools) != 0 {
+	if tools := attachedTools(t, f.ctx); len(tools) != 0 {
 		t.Fatalf("added after a denial: %v", tools)
 	}
 }
 
 func TestFindAddApprovedResumeRegistersPinnedCommit(t *testing.T) {
 	f := githubFixture(t)
-	approval := f.yield(t).Approval
-	if _, status := f.run(t, "bashy", "approve", "allow", approval.ID); status != 0 {
-		t.Fatalf("approve allow exited %d", status)
-	}
+	pending := f.yield(t)
+	decideApproval(t, f.ctx, "allow", pending.Approval)
 	// The add refuses a repository that is not at the approved commit.
 	moved := strings.Repeat("0", 40)
-	if _, status := f.run(t, "./bin/toolbox", "add", approval.Address, "--commit", moved, "--json"); status != 1 || len(f.attached(t)) != 0 {
+	if _, status := runFixture(t, f.ctx, "./bin/toolbox", "add", pending.Address, "--commit", moved, "--json"); status != 1 || len(attachedTools(t, f.ctx)) != 0 {
 		t.Fatalf("an add at another commit exited %d, want 1 and nothing attached", status)
 	}
-	resume := []string{"find", "notion", "--add", "1", "--confirm=" + approval.Token + ":yes", "--json"}
-	if want := "toolbox " + strings.Join(resume[:len(resume)-1], " "); approval.Resume != want {
-		t.Fatalf("resume line %q, want %q", approval.Resume, want)
-	}
-	out, status := f.run(t, "./bin/toolbox", resume...)
+	resume := []string{"find", "notion", "--add", "1", "--json"}
+	out, status := runFixture(t, f.ctx, "./bin/toolbox", resume...)
 	if status != 0 {
 		t.Fatalf("approved resume exited %d\n%s", status, out)
 	}
 	record := decodeTool(t, out)
 	if !record.Registered || record.Granted || record.Name != "notion-skill" || record.Kind != "skill" ||
-		record.Address != approval.Address || record.Commit != f.commit || record.Licence != "MIT" {
+		record.Address != pending.Address || record.Commit != f.commit || record.Licence != "MIT" {
 		t.Fatalf("registered record: %+v (fixture commit %s)", record, f.commit)
 	}
-	tools := f.attached(t)
+	tools := attachedTools(t, f.ctx)
 	if len(tools) != 1 || tools[0].Name != "notion-skill" || tools[0].Commit != f.commit || tools[0].Granted {
 		t.Fatalf("attached: %+v", tools)
 	}
-	// The allow is spent: the same answer does not run the add a second time.
-	if _, status := f.run(t, "./bin/toolbox", resume...); status != 6 {
-		t.Fatalf("a spent approval exited %d, want 6", status)
+	// Removing the installed tool does not restore the spent approval.
+	toolbox(t, f.ctx, "rm", record.Name)
+	if again := f.yield(t); again.Approval == pending.Approval {
+		t.Fatal("a second add reused the spent approval")
 	}
 }

@@ -1,9 +1,0 @@
-#!/bin/sh
-# The step of `toolbox find QUERY --add N` that a person approves:
-#   toolbox-add-candidate ADDRESS --commit COMMIT --licence LICENCE --kind KIND
-# It is `toolbox add` under a name of its own, so that the approval is asked
-# for this step whatever effects `toolbox` is registered with. The add refuses
-# an address that is no longer at COMMIT or no longer detected as KIND.
-set -eu
-directory=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)
-exec "$directory/toolbox" add "$@" ${TOOLBOX_ADD_OUTPUT:+"$TOOLBOX_ADD_OUTPUT"}

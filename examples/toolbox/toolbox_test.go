@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -55,6 +56,9 @@ func isolatedToolbox(t *testing.T) context.Context {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("BASHY_HOME", filepath.Join(home, ".bashy"))
+	t.Setenv("BASHY_ASK_DIR", filepath.Join(home, "ask"))
+	t.Setenv("BASHY_AGENT", "")
+	t.Setenv("BASHY_HINTS", "off")
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
 	t.Setenv("GOPROXY", "off")
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
@@ -71,6 +75,89 @@ func toolbox(t *testing.T, ctx context.Context, args ...string) []byte {
 	return out
 }
 
+func decideApproval(t *testing.T, ctx context.Context, decision, id string) {
+	t.Helper()
+	if _, status := runFixture(t, ctx, "bashy", "approve", decision, id); status != 0 {
+		t.Fatalf("approve %s: exit %d", decision, status)
+	}
+}
+
+func checkApproval(t *testing.T, ctx context.Context, id string, argv, effects []string) {
+	t.Helper()
+	out, status := runFixture(t, ctx, "bashy", "approve", "show", id, "--json")
+	var approval struct {
+		State         string
+		Argv, Effects []string
+	}
+	if err := json.Unmarshal(out, &approval); err != nil || status != 0 ||
+		approval.State != "pending" || !slices.Equal(argv, approval.Argv) {
+		t.Fatalf("unexpected approval (exit %d): %v\n%s", status, err, out)
+	}
+	for _, effect := range effects {
+		if !slices.Contains(approval.Effects, effect) {
+			t.Fatalf("approval is missing %q: %s", effect, out)
+		}
+	}
+}
+
+func pendingGrant(t *testing.T, ctx context.Context, name string) string {
+	t.Helper()
+	out, status := runFixture(t, ctx, "./bin/toolbox", "grant", name, "--json")
+	var fields struct {
+		Name, Approval string
+		Granted        bool
+	}
+	if err := json.Unmarshal(out, &fields); err != nil || status != 6 ||
+		fields.Approval == "" || fields.Name != name || fields.Granted {
+		t.Fatalf("grant: expected an approval and exit 6, got %d: %v\n%s", status, err, out)
+	}
+	return fields.Approval
+}
+
+func grantTool(t *testing.T, ctx context.Context, name string) {
+	t.Helper()
+	decideApproval(t, ctx, "allow", pendingGrant(t, ctx, name))
+	toolbox(t, ctx, "grant", name)
+}
+
+func TestGrantApprovalDecision(t *testing.T) {
+	ctx := isolatedToolbox(t)
+	const name = "approval-probe"
+	add := func() {
+		t.Helper()
+		toolbox(t, ctx, "add", name, "--secret", "TEST_TOKEN=fixture-token", "--", "bashy", "mcp", "serve", "--tools", "echo")
+	}
+	add()
+	id := pendingGrant(t, ctx, name)
+	checkApproval(t, ctx, id, []string{"toolbox", "grant", name},
+		[]string{"exec", "credentials", "kind=mcp", "address=", "commit=", "licence="})
+	if again := pendingGrant(t, ctx, name); again != id {
+		t.Fatalf("grant retry returned %q, want %q", again, id)
+	}
+	decideApproval(t, ctx, "deny", id)
+	if _, status := runFixture(t, ctx, "./bin/toolbox", "grant", name, "--json"); status != 1 {
+		t.Fatalf("denied grant exited %d, want 1", status)
+	}
+	toolbox(t, ctx, "rm", name)
+	add()
+	allowed := pendingGrant(t, ctx, name)
+	if allowed == id {
+		t.Fatal("a new attachment inherited the old decision")
+	}
+	decideApproval(t, ctx, "allow", allowed)
+	for range 2 {
+		record := decodeTool(t, toolbox(t, ctx, "grant", name, "--json"))
+		if !record.Granted {
+			t.Fatalf("approved grant: %+v", record)
+		}
+	}
+	toolbox(t, ctx, "rm", name)
+	add()
+	if again := pendingGrant(t, ctx, name); again == allowed {
+		t.Fatal("a new attachment inherited the old allow")
+	}
+}
+
 func TestBridgeSharesChild(t *testing.T) {
 	ctx := isolatedToolbox(t)
 	t.Setenv("TOOLBOX_STDIO_FIXTURE", "1")
@@ -83,7 +170,7 @@ func TestBridgeSharesChild(t *testing.T) {
 	if exit, ok := err.(*exec.ExitError); !ok || exit.ExitCode() != 1 || !bytes.Contains(refused, []byte("has no grant")) {
 		t.Fatalf("ungranted call: %v\n%s", err, refused)
 	}
-	toolbox(t, ctx, "grant", "counter-bridge")
+	grantTool(t, ctx, "counter-bridge")
 	called := toolbox(t, ctx, "call", "counter-bridge", "step", "--json")
 	var direct struct{ Result counterResult }
 	if err := json.Unmarshal(called, &direct); err != nil || direct.Result.Count != 1 {
@@ -185,7 +272,7 @@ func TestHostedAttachment(t *testing.T) {
 	if err := json.Unmarshal(out, &record); err != nil || record.Name == "" || record.Address != host.URL || record.Granted {
 		t.Fatalf("hosted registration: %v\n%s", err, out)
 	}
-	toolbox(t, ctx, "grant", record.Name)
+	grantTool(t, ctx, record.Name)
 	out = toolbox(t, ctx, "call", record.Name, "step", "--json")
 	var call struct{ Result counterResult }
 	if err := json.Unmarshal(out, &call); err != nil || call.Result.Count != 1 || call.Result.PID != os.Getpid() {

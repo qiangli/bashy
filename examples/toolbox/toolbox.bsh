@@ -7,7 +7,9 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
+	"encoding/csv"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -67,6 +69,7 @@ type attachment struct {
 	Directory   string                   `json:"directory,omitempty"`
 	Storage     string                   `json:"storage,omitempty"`
 	SkillSource string                   `json:"skill_source,omitempty"`
+	Skills      []attachment             `json:"-"`
 	Service     bool                     `json:"service,omitempty"`
 }
 
@@ -114,14 +117,13 @@ func (a attachment) registrySetting() (string, error) {
 }
 
 type options struct {
-	json, dryRun  bool
-	listen        string
-	secrets       []string
-	args, child   []string
-	pick          string // find --add N
-	plan, pending bool   // find: the two steps the Bash# half asks for
-	commit, kind  string // add: what the person approved; a mismatch is refused
-	licence       string // add: the licence the person approved, recorded
+	json, dryRun bool
+	listen       string
+	secrets      []string
+	args, child  []string
+	pick         string // find --add N
+	commit, kind string // add: what the person approved; a mismatch is refused
+	licence      string // add: the licence the person approved, recorded
 }
 
 func parseOptions(verb string, args []string) (options, error) {
@@ -130,9 +132,7 @@ func parseOptions(verb string, args []string) (options, error) {
 	for i := 0; i < len(args); i++ {
 		switch args[i] {
 		case "--":
-			if verb == "find" {
-				opt.child = args[i+1:]
-			} else if verb == "add" {
+			if verb == "add" {
 				opt.child = args[i+1:]
 				if len(opt.child) == 0 || opt.child[0] == "" {
 					return opt, errors.New("expected an MCP server command after --")
@@ -165,11 +165,6 @@ func parseOptions(verb string, args []string) (options, error) {
 			}
 			i++
 			opt.pick = args[i]
-		case "--plan", "--pending":
-			if verb != "find" {
-				return opt, fmt.Errorf("unknown option %q", args[i])
-			}
-			opt.plan, opt.pending = args[i] == "--plan", args[i] == "--pending"
 		case "--commit", "--kind", "--licence":
 			if verb != "add" || i+1 == len(args) || args[i+1] == "" {
 				return opt, fmt.Errorf("use add ADDRESS %s VALUE", args[i])
@@ -190,10 +185,6 @@ func parseOptions(verb string, args []string) (options, error) {
 			i++
 			opt.listen = args[i]
 		default:
-			if verb == "find" && strings.HasPrefix(args[i], "--confirm=") {
-				// The person's answer belongs to the Bash# @confirm step.
-				continue
-			}
 			if verb != "call" && strings.HasPrefix(args[i], "--") {
 				return opt, fmt.Errorf("unknown option %q", args[i])
 			}
@@ -206,7 +197,9 @@ func parseOptions(verb string, args []string) (options, error) {
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if err := run(ctx, os.Args[1:]); err != nil {
+	if err := run(ctx, os.Args[1:]); errors.Is(err, errApprovalPending) {
+		os.Exit(6)
+	} else if err != nil {
 		fmt.Fprintln(os.Stderr, "error:", strings.ReplaceAll(err.Error(), "\n", " "))
 		os.Exit(1)
 	}
@@ -407,70 +400,124 @@ func add(ctx context.Context, opt options) error {
 		}
 		if opt.licence != "" {
 			a.Licence = opt.licence
+			for i := range a.Skills {
+				a.Skills[i].Licence = a.Licence
+			}
 		}
 	} else if opt.commit+opt.kind+opt.licence != "" {
 		return errors.New("--commit, --kind and --licence apply to add ADDRESS")
 	}
-	if !commandName.MatchString(a.Name) || a.Name == "toolbox" {
+	if len(a.Skills) == 0 && (!commandName.MatchString(a.Name) || a.Name == "toolbox") {
 		return fmt.Errorf("invalid or reserved tool name %q", a.Name)
 	}
-	a.Service = len(a.Argv) != 0 || a.Kind == "shapeware"
-	write := func() error {
-		exists, err := commandExists(ctx, a.Name)
+
+	if !opt.dryRun {
+		if err := withRegistryLock(ctx, func() error { return a.register(ctx, &work) }); err != nil {
+			return err
+		}
+	}
+	return opt.added(a)
+}
+
+func (o options) added(a attachment) error {
+	fields := a.fields()
+	fields["registered"] = !o.dryRun
+	names := []string{a.Name}
+	if len(a.Skills) != 0 {
+		tools := make([]map[string]any, 0, len(a.Skills))
+		names = names[:0]
+		for _, skill := range a.Skills {
+			fields := skill.fields()
+			fields["registered"] = !o.dryRun
+			tools = append(tools, fields)
+			names = append(names, skill.Name)
+		}
+		fields["tools"] = tools
+	}
+	verb := "Attached "
+	if o.dryRun {
+		verb = "Would attach "
+	}
+	return o.output(fields, verb+strings.Join(names, ", "))
+}
+
+// register runs under the toolbox registry lock. Bashy copies admitted skills
+// into its skill store, so a collection checkout can be discarded after import.
+func (a attachment) register(ctx context.Context, work *staging) error {
+	tools := a.Skills
+	if len(tools) == 0 {
+		a.Storage = work.dir
+		tools = []attachment{a}
+	}
+	for _, tool := range tools {
+		if !commandName.MatchString(tool.Name) || tool.Name == "toolbox" {
+			return fmt.Errorf("invalid or reserved tool name %q", tool.Name)
+		}
+		exists, err := commandExists(ctx, tool.Name)
 		if err != nil {
 			return err
 		}
 		if exists {
-			return fmt.Errorf("bashy already resolves %q", a.Name)
+			return fmt.Errorf("bashy already resolves %q", tool.Name)
 		}
-		launcher, err := launcherPath()
-		if err != nil {
-			return err
-		}
-		a.Storage = work.dir
-		setting, err := a.registrySetting()
-		if err != nil {
-			return err
-		}
-		args := []string{"add", a.Name,
-			"--set", "exec.0=" + launcher, "--set", "exec.1=call", "--set", "exec.2=" + a.Name,
-			"--set", "synopsis=" + attachmentSynopsis, "--set", setting,
-			"--set", "effects.0=exec", "--set", "effects.1=net"}
-		if len(a.Secrets) != 0 {
-			args = append(args, "--set", "effects.2=cred")
-		}
-		if _, err := registry(ctx, args...); err != nil {
-			return err
-		}
-		switch {
-		case a.Service:
-			err = a.addService(ctx, launcher)
-		case a.Kind == "skill":
-			_, err = bashyOutput(ctx, "skill", "add", a.SkillSource)
-		}
-		if err != nil {
+	}
+	launcher, err := launcherPath()
+	if err != nil {
+		return err
+	}
+	for i, tool := range tools {
+		if err := tool.registerOne(ctx, launcher, work); err != nil {
 			rollbackCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 			defer cancel()
-			_, rollbackErr := registry(rollbackCtx, "rm", a.Name)
-			// Keep the source if a still-registered command may reference it.
-			work.keep = rollbackErr != nil
-			return errors.Join(err, rollbackErr)
-		}
-		work.keep = true
-		return nil
-	}
-	if !opt.dryRun {
-		if err := withRegistryLock(ctx, write); err != nil {
+			for _, registered := range tools[:i] {
+				_, skillErr := bashyOutput(rollbackCtx, "skill", "rm", registered.Name)
+				_, commandErr := registry(rollbackCtx, "rm", registered.Name)
+				err = errors.Join(err, skillErr, commandErr)
+			}
 			return err
 		}
 	}
-	fields := a.fields()
-	fields["registered"] = !opt.dryRun
-	plain := "Attached " + a.Name
-	if opt.dryRun {
-		plain = "Would attach " + a.Name
+	work.keep = len(a.Skills) == 0
+	return nil
+}
+
+func (a attachment) registerOne(ctx context.Context, launcher string, work *staging) error {
+	if err := clearGrantApproval(a.Name); err != nil {
+		return err
 	}
-	return opt.output(fields, plain)
+	a.Service = len(a.Argv) != 0 || a.Kind == "shapeware"
+	skillSource := a.SkillSource
+	if a.Kind == "skill" && a.Storage == "" && skillSource != "" {
+		a.Directory, a.SkillSource = "", ""
+	}
+	setting, err := a.registrySetting()
+	if err != nil {
+		return err
+	}
+	args := []string{"add", a.Name,
+		"--set", "exec.0=" + launcher, "--set", "exec.1=call", "--set", "exec.2=" + a.Name,
+		"--set", "synopsis=" + attachmentSynopsis, "--set", setting,
+		"--set", "effects.0=exec", "--set", "effects.1=net"}
+	if len(a.Secrets) != 0 {
+		args = append(args, "--set", "effects.2=cred")
+	}
+	if _, err := registry(ctx, args...); err != nil {
+		return err
+	}
+	switch {
+	case a.Service:
+		err = a.addService(ctx, launcher)
+	case a.Kind == "skill":
+		_, err = bashyOutput(ctx, "skill", "add", skillSource)
+	}
+	if err != nil {
+		rollbackCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		_, rollbackErr := registry(rollbackCtx, "rm", a.Name)
+		work.keep = a.Storage != "" && rollbackErr != nil
+		return errors.Join(err, rollbackErr)
+	}
+	return nil
 }
 
 func (a attachment) addService(ctx context.Context, launcher string) error {
@@ -553,22 +600,15 @@ func search(ctx context.Context, query string) ([]candidate, error) {
 	return candidates, nil
 }
 
-// find lists candidates. Adding one is three steps, and the Bash# half at the
-// end of this file owns the middle one: --plan prints what would be added,
-// the @confirm function there adds it once the person has approved, and
-// --pending reports the approval it raised when nobody has yet.
 func find(ctx context.Context, opt options) error {
-	if opt.pending {
-		return pendingApproval(ctx, opt)
-	}
-	if len(opt.args) != 1 || opt.args[0] == "" || (opt.plan && opt.pick == "") {
+	if len(opt.args) != 1 || opt.args[0] == "" {
 		return errors.New("usage: toolbox find QUERY [--add N] [--json]")
 	}
+	candidates, err := search(ctx, opt.args[0])
+	if err != nil {
+		return err
+	}
 	if opt.pick == "" {
-		candidates, err := search(ctx, opt.args[0])
-		if err != nil {
-			return err
-		}
 		lines := make([]string, 0, len(candidates)+1)
 		for i, c := range candidates {
 			lines = append(lines, fmt.Sprintf("%d\t%s\t%s\t%s\tarchived=%t\tstars=%d", i+1, c.Address, c.Licence, c.Pushed, c.Archived, c.Stars))
@@ -582,74 +622,178 @@ func find(ctx context.Context, opt options) error {
 	if err != nil || n < 1 {
 		return errors.New("use find QUERY --add N, with N numbered from 1")
 	}
-	if !opt.plan {
-		// The Bash# half runs next and adds the candidate behind @confirm.
-		return nil
-	}
-	candidates, err := search(ctx, opt.args[0])
-	if err != nil {
-		return err
-	}
 	if n > len(candidates) {
 		return fmt.Errorf("find %q returned %d candidates; there is no candidate %d", opt.args[0], len(candidates), n)
 	}
 	c := candidates[n-1]
 	var work staging
 	defer work.cleanup()
-	a, err := detectAddress(ctx, c.Address, nil, &work, true)
+	a, err := detectAddress(ctx, c.Address, nil, &work, opt.dryRun)
 	if err != nil {
 		return err
 	}
 	if a.Commit == "" {
 		return fmt.Errorf("%s is not a git repository", c.Address)
 	}
-	licence := c.Licence
-	if licence == "" {
-		licence = "none"
+	if c.Licence != "" {
+		a.Licence = c.Licence
 	}
-	// One value per line: the arguments of the step the person approves.
-	_, err = fmt.Println(strings.Join([]string{a.Address, a.Commit, licence, a.Kind}, "\n"))
-	return err
-}
-
-// pendingApproval reports the approval a yielded @confirm step raised. The
-// operation is the exact argv after "--"; its token is bashy's own (eight hex
-// digits of SHA-256 over the NUL-joined words), so the resume line is exact.
-func pendingApproval(ctx context.Context, opt options) error {
-	if len(opt.args) != 1 || len(opt.child) != 8 {
-		return errors.New("find --pending is the Bash# half's step")
+	if a.Licence == "" {
+		a.Licence = "none"
 	}
-	token := fmt.Sprintf("%x", sha256.Sum256([]byte(strings.Join(opt.child, "\x00"))))[:8]
-	approval := map[string]any{
-		"token": token, "state": "pending", "address": opt.child[1],
-		"commit": opt.child[3], "licence": opt.child[5], "kind": opt.child[7],
-		"resume": fmt.Sprintf("toolbox find %s --add %s --confirm=%s:yes", shellWord(opt.args[0]), opt.pick, token),
+	for i := range a.Skills {
+		a.Skills[i].Licence = a.Licence
 	}
-	out, err := bashyOutput(ctx, "approve", "list", "--json")
+	if opt.dryRun {
+		return opt.added(a)
+	}
+	argv := []string{"toolbox", "add", a.Address, "--commit", a.Commit, "--licence", a.Licence, "--kind", a.Kind}
+	fields := a.fields()
+	fields["query"], fields["registered"] = opt.args[0], false
+	retry := fmt.Sprintf("toolbox find %s --add %s", shellWord(opt.args[0]), opt.pick)
+	err = withRegistryLock(ctx, func() error {
+		path, err := approvalPath(argv)
+		if err != nil {
+			return err
+		}
+		if err := opt.authorize(ctx, path, argv, a.approvalEffects(), fields, retry); err != nil {
+			return err
+		}
+		// Spend the approval before mutating the registry so an interrupted add
+		// cannot replay the same decision. Restore it on an ordinary failure.
+		token, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		if err := os.Remove(path); err != nil {
+			return err
+		}
+		if err := a.register(ctx, &work); err != nil {
+			return errors.Join(err, os.WriteFile(path, token, 0600))
+		}
+		return nil
+	})
 	if err != nil {
 		return err
 	}
-	var queue struct {
-		Approvals []struct {
-			ID, State, Token string
-			Argv             []string
-		}
+	return opt.added(a)
+}
+
+var errApprovalPending = errors.New("approval pending")
+
+// Keep a per-operation token until the operation succeeds or its attachment is
+// removed. Bashy owns the decision. The token distinguishes a new add or grant
+// from decisions for a previous installation of the same tool.
+func approvalPath(argv []string) (string, error) {
+	home, err := toolboxHome()
+	if err != nil {
+		return "", err
 	}
+	key := sha256.Sum256([]byte(strings.Join(argv, "\x00")))
+	return filepath.Join(home, "toolbox-approvals", fmt.Sprintf("%x", key)), nil
+}
+
+func clearGrantApproval(name string) error {
+	path, err := approvalPath([]string{"toolbox", "grant", name})
+	if err != nil {
+		return err
+	}
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return nil
+}
+
+func (a attachment) approvalEffects() []string {
+	effects := []string{"read", "write", "exec", "net"}
+	if len(a.Secrets) != 0 {
+		effects = append(effects, "credentials")
+	}
+	return append(effects, "address="+a.Address, "commit="+a.Commit, "licence="+a.Licence, "kind="+a.Kind)
+}
+
+type approvalView struct {
+	ID, State, Token, Source string
+	Argv, Effects            []string
+}
+
+func (o options) authorize(ctx context.Context, path string, argv, effects []string, fields map[string]any, retry string) error {
+	token, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) || (err == nil && len(token) < 26) {
+		token = []byte(rand.Text())
+		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+			return err
+		}
+		err = os.WriteFile(path, token, 0600)
+	}
+	if err != nil {
+		return err
+	}
+	// Match the metadata as well as the exact argv and scoped token.
+	data, err := json.Marshal(effects)
+	if err != nil {
+		return err
+	}
+	digest := sha256.Sum256(append(token, data...))
+	scopedToken := fmt.Sprintf("%x", digest)
+	matches := func(a approvalView) bool {
+		return a.ID != "" && a.Source == "confirm" && a.Token == scopedToken &&
+			slices.Equal(a.Argv, argv) && slices.Equal(a.Effects, effects)
+	}
+	out, err := bashyOutput(ctx, "approve", "list", "--all", "--json")
+	if err != nil {
+		return err
+	}
+	var queue struct{ Approvals []approvalView }
 	if err := json.Unmarshal(out, &queue); err != nil {
 		return err
 	}
-	for _, queued := range queue.Approvals {
-		if queued.State == "pending" && queued.Token == token && slices.Equal(queued.Argv, opt.child) {
-			approval["id"] = queued.ID
+	var decision approvalView
+	for _, item := range queue.Approvals {
+		if matches(item) {
+			decision = item
+			break
 		}
 	}
-	id, _ := approval["id"].(string)
-	if id == "" {
-		return errors.New("the add needs an approval, and none was raised; nothing was added")
+	if decision.ID == "" {
+		var effectArg strings.Builder
+		csvWriter := csv.NewWriter(&effectArg)
+		if err := csvWriter.Write(effects); err != nil {
+			return err
+		}
+		csvWriter.Flush()
+		if err := csvWriter.Error(); err != nil {
+			return err
+		}
+		args := []string{"approve", "request", "--json", "--token", scopedToken,
+			"--effects", strings.TrimSuffix(effectArg.String(), "\n"), "--"}
+		out, err := bashyOutput(ctx, append(args, argv...)...)
+		if err != nil {
+			return err
+		}
+		if err := json.Unmarshal(out, &decision); err != nil {
+			return err
+		}
+		if !matches(decision) {
+			return errors.New("bashy returned an approval for a different operation")
+		}
 	}
-	plain := fmt.Sprintf("Approval %s is pending: add %s at commit %s (licence %s, kind %s).\nAllow it with: bashy approve allow %s\nThen run: %s",
-		id[:8], opt.child[1], opt.child[3], opt.child[5], opt.child[7], id[:8], approval["resume"])
-	return opt.output(map[string]any{"query": opt.args[0], "registered": false, "approval": approval}, plain)
+	switch decision.State {
+	case "allow":
+		return nil
+	case "deny":
+		return fmt.Errorf("approval %s was denied", decision.ID)
+	case "pending":
+		fields["approval"] = decision.ID
+		plain := fmt.Sprintf("Approval %s is pending.\nAllow it with: bashy approve allow %s\nThen run: %s",
+			decision.ID, decision.ID, retry)
+		if err := o.output(fields, plain); err != nil {
+			return err
+		}
+		return errApprovalPending
+	default:
+		return fmt.Errorf("unknown approval state %q", decision.State)
+	}
 }
 
 func shellWord(word string) string {
@@ -714,6 +858,9 @@ func change(ctx context.Context, verb string, opt options) error {
 				return nil
 			}
 			plain = "Removed " + name
+			if err := clearGrantApproval(name); err != nil {
+				return err
+			}
 			if a.Service {
 				if _, err := bashyOutput(ctx, "service", "rm", name); err != nil {
 					return err
@@ -738,7 +885,7 @@ func change(ctx context.Context, verb string, opt options) error {
 		if missing := a.missingSecrets(); len(missing) != 0 {
 			return fmt.Errorf("missing secret bindings for %s; use add --secret ENV=NAME", strings.Join(missing, ", "))
 		}
-		fields["granted"] = a.Granted || !opt.dryRun
+		fields["granted"] = a.Granted
 		plain = "Granted " + name
 		if opt.dryRun {
 			plain = "Would grant " + name
@@ -747,6 +894,15 @@ func change(ctx context.Context, verb string, opt options) error {
 		if a.Granted {
 			return nil
 		}
+		argv := []string{"toolbox", "grant", name}
+		path, err := approvalPath(argv)
+		if err != nil {
+			return err
+		}
+		if err := opt.authorize(ctx, path, argv, a.approvalEffects(), a.fields(), strings.Join(argv, " ")); err != nil {
+			return err
+		}
+		fields["granted"] = true
 		if a.Kind == "shapeware" {
 			cmd := a.process(ctx, []string{bashyCommand(), "dag", "build", "install"})
 			if err := cmd.Run(); err != nil {
@@ -1138,7 +1294,7 @@ func detectAddress(ctx context.Context, raw string, secrets []string, work *stag
 		if err := work.allocate(dryRun); err != nil {
 			return a, err
 		}
-		body, err := fetch(ctx, a.Address, 2<<20)
+		body, err := fetch(ctx, rawSkillURL(u), 2<<20)
 		if err != nil {
 			return a, err
 		}
@@ -1170,6 +1326,22 @@ func detectAddress(ctx context.Context, raw string, secrets []string, work *stag
 	}
 	session.Close()
 	return a, nil
+}
+
+// GitHub's blob page is HTML. Preserve the escaped path when switching to
+// the raw endpoint, including encoded characters in the ref or file name.
+func rawSkillURL(u *url.URL) string {
+	if strings.EqualFold(u.Hostname(), "github.com") {
+		parts := strings.SplitN(strings.TrimPrefix(u.EscapedPath(), "/"), "/", 5)
+		if len(parts) == 5 && parts[2] == "blob" && parts[3] != "" {
+			rawPath := "/" + strings.Join([]string{parts[0], parts[1], parts[3], parts[4]}, "/")
+			path, err := url.PathUnescape(rawPath)
+			if err == nil {
+				return (&url.URL{Scheme: "https", Host: "raw.githubusercontent.com", Path: path, RawPath: rawPath}).String()
+			}
+		}
+	}
+	return u.String()
 }
 
 func knownGitHost(u *url.URL) bool {
@@ -1302,6 +1474,9 @@ func detectFolder(ctx context.Context, a attachment, github []string, work *stag
 		a.Name, a.Kind, err = skillHeader(data)
 		a.SkillSource = a.Directory
 		return a, err
+	}
+	if collection, err := detectSkillCollection(a); err != nil || collection.Kind != "" {
+		return collection, err
 	}
 	if candidate, err := detectPlugin(a); err != nil || candidate.Kind != "" {
 		return candidate, err
@@ -1464,26 +1639,107 @@ func detectPlugin(a attachment) (attachment, error) {
 	if data == nil {
 		return a, nil
 	}
-	paths := []string{"skills"}
-	additional, err := manifestPaths(plugin.Skills)
+	paths, err := manifestPaths(plugin.Skills)
 	if err != nil {
 		return a, fmt.Errorf("plugin skills: %w", err)
 	}
-	for _, path := range append(paths, additional...) {
-		skill, err := pluginSkill(a.Directory, path)
-		if err != nil {
-			return a, err
+	return collectSkills(a, paths)
+}
+
+// Marketplaces can list local plugin roots. Remote sources are independent
+// addresses and are not fetched when detecting this checkout.
+func detectSkillCollection(a attachment) (attachment, error) {
+	paths := []string{"skills"}
+	data, err := readManifest(a.Directory, ".claude-plugin/marketplace.json")
+	if err != nil {
+		return a, err
+	}
+	if data != nil {
+		var marketplace struct {
+			Plugins []struct {
+				Source json.RawMessage
+				Skills json.RawMessage
+			}
 		}
-		if skill != "" {
-			body, err := readManifest(a.Directory, skill)
+		if err := json.Unmarshal(data, &marketplace); err != nil {
+			return a, fmt.Errorf("marketplace.json: %w", err)
+		}
+		for _, plugin := range marketplace.Plugins {
+			var source string
+			if json.Unmarshal(plugin.Source, &source) != nil || !strings.HasPrefix(source, "./") {
+				continue
+			}
+			if !filepath.IsLocal(source) {
+				return a, fmt.Errorf("invalid marketplace source %q", source)
+			}
+			paths = append(paths, filepath.Join(source, "skills"))
+			body, err := readManifest(a.Directory, filepath.Join(source, ".claude-plugin", "plugin.json"))
 			if err != nil {
 				return a, err
 			}
-			a.Name, a.Kind, err = skillHeader(body)
-			a.SkillSource = filepath.Join(a.Directory, filepath.Dir(skill))
-			a.Directory = a.SkillSource
+			var manifest struct{ Skills json.RawMessage }
+			if body != nil {
+				if err := json.Unmarshal(body, &manifest); err != nil {
+					return a, fmt.Errorf("plugin.json: %w", err)
+				}
+			}
+			for _, raw := range []json.RawMessage{plugin.Skills, manifest.Skills} {
+				extra, err := manifestPaths(raw)
+				if err != nil {
+					return a, fmt.Errorf("marketplace plugin skills: %w", err)
+				}
+				for _, path := range extra {
+					if !filepath.IsLocal(path) {
+						return a, fmt.Errorf("invalid plugin skill path %q", path)
+					}
+					paths = append(paths, filepath.Join(source, path))
+				}
+			}
+		}
+	}
+	return collectSkills(a, paths)
+}
+
+func collectSkills(a attachment, paths []string) (attachment, error) {
+	seenFiles, seenNames := make(map[string]bool), make(map[string]bool)
+	var skills []attachment
+	for _, path := range paths {
+		files, err := pluginSkills(a.Directory, path)
+		if err != nil {
 			return a, err
 		}
+		for _, file := range files {
+			if seenFiles[file] {
+				continue
+			}
+			seenFiles[file] = true
+			body, err := readManifest(a.Directory, file)
+			if err != nil {
+				return a, err
+			}
+			name, _, err := skillHeader(body)
+			if err != nil {
+				return a, fmt.Errorf("%s: %w", file, err)
+			}
+			if !commandName.MatchString(name) || name == "toolbox" {
+				return a, fmt.Errorf("invalid or reserved tool name %q", name)
+			}
+			if seenNames[name] {
+				return a, fmt.Errorf("duplicate skill name %q", name)
+			}
+			seenNames[name] = true
+			skill := a
+			skill.Name, skill.Kind = name, "skill"
+			skill.SkillSource = filepath.Join(a.Directory, filepath.Dir(file))
+			skills = append(skills, skill)
+		}
+	}
+	switch len(skills) {
+	case 0:
+	case 1:
+		a.Name, a.Kind, a.Skills = skills[0].Name, "skill", skills
+	default:
+		a.Kind, a.Skills = "skill", skills
 	}
 	return a, nil
 }
@@ -1501,43 +1757,48 @@ func manifestPaths(raw json.RawMessage) ([]string, error) {
 	return paths, err
 }
 
-func pluginSkill(dir, path string) (string, error) {
+func pluginSkills(dir, path string) ([]string, error) {
 	path = filepath.Clean(path)
 	if !filepath.IsLocal(path) {
-		return "", fmt.Errorf("invalid plugin skill path %q", path)
+		return nil, fmt.Errorf("invalid plugin skill path %q", path)
 	}
-	if filepath.Base(path) == "SKILL.md" {
-		data, err := readManifest(dir, path)
-		if data != nil || err != nil {
-			return path, err
-		}
-		return "", nil
+	file := path
+	if filepath.Base(path) != "SKILL.md" {
+		file = filepath.Join(path, "SKILL.md")
 	}
-	file := filepath.Join(path, "SKILL.md")
-	if data, err := readManifest(dir, file); data != nil || err != nil {
-		return file, err
+	if data, err := readManifest(dir, file); err != nil {
+		return nil, err
+	} else if data != nil {
+		return []string{file}, nil
+	}
+	if file == path {
+		return nil, nil
 	}
 	root, err := os.OpenRoot(dir)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	defer root.Close()
 	entries, err := fs.ReadDir(root.FS(), filepath.ToSlash(path))
 	if errors.Is(err, os.ErrNotExist) {
-		return "", nil
+		return nil, nil
 	}
 	if err != nil {
-		return "", err
+		return nil, err
 	}
+	var files []string
 	for _, entry := range entries {
-		if entry.IsDir() {
-			file := filepath.Join(path, entry.Name(), "SKILL.md")
-			if data, err := readManifest(dir, file); data != nil || err != nil {
-				return file, err
-			}
+		if !entry.IsDir() {
+			continue
+		}
+		file := filepath.Join(path, entry.Name(), "SKILL.md")
+		if data, err := readManifest(dir, file); err != nil {
+			return nil, err
+		} else if data != nil {
+			files = append(files, file)
 		}
 	}
-	return "", nil
+	return files, nil
 }
 
 func readMCPConfig(dir, path string) (map[string]mcpConfig, error) {
@@ -2108,57 +2369,3 @@ func (a attachment) callCommand(ctx context.Context, opt options) error {
 	return opt.output(fields, string(out))
 }
 ~~~
-
-# The Bash# half: `toolbox find QUERY --add N`. The Go program above has
-# already run (a program fence runs first, and its non-zero exit ends the
-# script), and for this one form it did nothing: a candidate found on GitHub
-# is added only after the person approves it.
-#
-# @confirm decides per dispatched command from the effects bashy knows for
-# its name. bin/toolbox-add-candidate is a name bashy never classifies, so the
-# step always needs the person's answer, whatever effects `toolbox` itself is
-# registered with. With nobody to ask, the call yields: exit 6, and an
-# approval in `bashy approve` whose argv names the address, the commit, the
-# licence and the detected kind. `--confirm=TOKEN:yes` redeems that approval
-# once, for this exact argv.
-@confirm()
-function approved_add() {
-	"$adder" "$@"
-}
-
-[[ ${1:-} == find ]] || exit 0
-query=() pick='' answer=() json=()
-shift
-while (($#)); do
-	case $1 in
-	--add) pick=${2:-}; shift ;;
-	--confirm | --confirm=*) answer=("$1") ;;
-	--json) json=(--json) ;;
-	--plan | --pending) exit 0 ;;
-	*) query+=("$1") ;;
-	esac
-	shift
-done
-[[ -n $pick ]] || exit 0
-
-here=${BASH_SOURCE[0]%/*}
-[[ $here == "${BASH_SOURCE[0]}" ]] && here=.
-launcher=${BASHY_TOOLBOX_LAUNCHER:-$here/bin/toolbox}
-adder=${launcher%/*}/toolbox-add-candidate
-
-plan=$("$launcher" find "${query[@]}" --add "$pick" --plan) || exit 1
-mapfile -t plan <<<"$plan"
-operation=("${plan[0]}" --commit "${plan[1]}" --licence "${plan[2]}" --kind "${plan[3]}")
-
-status=0
-TOOLBOX_ADD_OUTPUT=${json[0]:-} approved_add "${answer[@]}" "${operation[@]}" || status=$?
-case $status in
-6)
-	"$launcher" find "${query[@]}" --add "$pick" --pending "${json[@]}" -- "$adder" "${operation[@]}" || exit 1
-	;;
-126)
-	echo "error: the add was declined; nothing was added" >&2
-	status=1
-	;;
-esac
-exit "$status"
