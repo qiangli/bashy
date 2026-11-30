@@ -77,6 +77,8 @@ func main() {
 		os.Exit(126)
 	}
 	cli.NormalizeHostEnv()
+	// Windows spells it Path; the engine's pipeline stages and & jobs need PATH.
+	respellInheritedPath()
 	if adoptingOwnedFrame {
 		cli.AdoptGoSourceProcessEnvironment()
 	}
