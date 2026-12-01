@@ -10,6 +10,7 @@ import (
 
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/qiangli/yoke/pkg/atlas"
+	"github.com/qiangli/yoke/pkg/meet"
 	"github.com/qiangli/yoke/pkg/weave"
 )
 
@@ -47,6 +48,12 @@ func mcpGatewayExecute(ctx context.Context, call *mcpsdk.CallToolRequest, next f
 	if tool, ok := atlas.LookupTypedTool(call.Params.Name); ok {
 		if res := mcpGatewayShapeGate(ctx, call, tool); res != nil {
 			return res, nil
+		}
+	}
+	if _, room := gatewayRoomEffects[call.Params.Name]; room {
+		member, _, valid := gatewayRoomIdentity(header)
+		if !valid || !meet.GatewayRoomAdmitted(ctx, member) {
+			return mcpGatewayRefusal("meet room access refused"), nil
 		}
 	}
 	taskID := strings.TrimSpace(header.Get(mcpGatewayTaskHeader))
