@@ -18,6 +18,9 @@ source:
 created: "2026-12-01T17:05:34Z"
 ---
 
+> **No AI agent, subscription or key yet?** Start with kb page `get-a-free-ai-agent-with-bashy-no-account-no-key`:
+> install bashy, then `bashy opencode --model big-pickle` (free, no sign-in).
+
 For agentic tools of any vendor (Claude Code, Codex, Gemini CLI, Cursor, Copilot, OpenCode, Muse, ...)
 helping a person, and for those tools checking themselves: how to find out which version of a vendor
 assistant's desktop app or CLI agent is on this computer, and how to upgrade it, on macOS, Windows and

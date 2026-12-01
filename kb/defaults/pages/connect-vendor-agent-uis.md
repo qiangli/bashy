@@ -19,6 +19,9 @@ created: "2026-12-01T09:51:18Z"
 updated: "2026-12-01T09:56:25Z"
 ---
 
+> **No AI agent, subscription or key yet?** Start with kb page `get-a-free-ai-agent-with-bashy-no-account-no-key`:
+> install bashy, then `bashy opencode --model big-pickle` (free, no sign-in).
+
 # Set up any agentic tool with the cloudbox/bashy MCP server
 
 This page is for any agent (CLI, IDE, chat UI or always-on assistant) whose person wants it to use cloudbox/bashy. That covers their hosts, tasks, shared rooms and apps, and software shaping. The setup is the same for every tool: one MCP server URL and one OAuth sign-in. Only where the setting lives differs.
