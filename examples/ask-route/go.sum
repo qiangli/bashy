@@ -1,0 +1,4 @@
+github.com/qiangli/coreutils v0.0.0-20261126163007-96e079612fa5 h1:XElgPDXweUzJvMv0R+DHA2XiyILCqby9RL3F5Bsj2fQ=
+github.com/qiangli/coreutils v0.0.0-20261126163007-96e079612fa5/go.mod h1:OE/QBDaSHfKcSbynd5TRwF9fBia/+jwzUlH2+1qIJww=
+golang.org/x/sys v0.50.0 h1:dkKZEFTEKaLr1sjhs0WiKqoi8Jj5nHbS3Njmx1UoMJs=
+golang.org/x/sys v0.50.0/go.mod h1:hNLxWAXmnKAxqDtdwIYC4bM9oQPEecfsnNMuSxOs3og=
