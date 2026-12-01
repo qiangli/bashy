@@ -32,6 +32,11 @@ browser extension, Chromium browsers, the ChatGPT/Claude/Gemini/Meta AI desktop 
 (codex, claude, agy, muse, opencode), the free agent and the assistant connector, and ends with
 "Fullest dhnt.io experience: N of M in place". The skill-script is `examples/inventory/inventory.bsh`.
 
+Checks are gradual: some become possible only after a prerequisite is in place. A row whose
+prerequisite is missing says `blocked` and names it (the browser extension needs a Chromium browser; the
+assistant connector needs a dhnt account), and opens up on a later run. "Next step:" names the first row
+that can be done now; optional rows (desktop apps) come only when nothing required is left.
+
 ## Without bashy: check by hand
 
 | Item | macOS | Linux | Windows (PowerShell) |

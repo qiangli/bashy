@@ -26,7 +26,10 @@ wants. Run `bashy inventory`; it checks, without changing anything:
 - the CLI agents bashy runs (codex, claude, agy, muse, opencode) and the free agent;
 - whether the assistant is connected to dhnt (it cannot see that locally: the row says how to check).
 
-It ends with "Fullest dhnt.io experience: N of M in place".
+Checks are gradual: a row whose prerequisite is missing says `blocked` and names what it needs (the
+extension needs a Chromium browser; the connector check needs a dhnt account), so it only becomes
+checkable later. It ends with "Fullest dhnt.io experience: N of M in place" and "Next step:", the first
+row in dependency order that can be done now.
 
 Each row ends with NEXT: the kb page to read (`bashy kb show <slug>`, or
 `https://ai.dhnt.io/kb/<slug>`). The map of the whole path is kb page `start-here`.
@@ -57,12 +60,18 @@ os_name() {
 
 TOTAL=0
 HAVE=0
+NEXT=""
+NEXT_OPTIONAL=""
+PAIRED=0
+BROWSER=0
 row() {
     printf '%-28s %-10s %-34s %s\n' "$1" "$2" "$3" "$4"
     case "$2" in
         STATUS) ;;
         ok|ready) TOTAL=$((TOTAL + 1)); HAVE=$((HAVE + 1)) ;;
-        *) TOTAL=$((TOTAL + 1)) ;;
+        blocked) TOTAL=$((TOTAL + 1)) ;;
+        optional) TOTAL=$((TOTAL + 1)); [ -n "$NEXT_OPTIONAL" ] || NEXT_OPTIONAL="$1: $4" ;;
+        *) TOTAL=$((TOTAL + 1)); [ -n "$NEXT" ] || NEXT="$1: $4" ;;
     esac
 }
 
@@ -77,19 +86,11 @@ check_outpost() {
         return
     fi
     if outpost status --json 2>/dev/null | grep -q '"cloudbox"'; then
+        PAIRED=1
         row "outpost (this computer)" "ok" "paired with your account" "-"
     else
-        row "outpost (this computer)" "add" "installed, not paired" "set-up-outpost-install-pair-publish-apps-and-keep-a-host-private"
+        row "outpost (this computer)" "add" "not paired (sign up at ai.dhnt.io first)" "set-up-outpost-install-pair-publish-apps-and-keep-a-host-private"
     fi
-}
-
-check_extension() {
-    s=$(bashy browser --mode live status 2>/dev/null | head -1)
-    case "$s" in
-        *extension_connected=true*) row "bashy live extension" "ok" "connected" "-" ;;
-        *hub_up=true*) row "bashy live extension" "add" "hub up, extension not connected" "bashy-live-browser-extension" ;;
-        *) row "bashy live extension" "add" "not connected (optional, saves time on forms)" "bashy-live-browser-extension" ;;
-    esac
 }
 
 check_browsers() {
@@ -109,10 +110,24 @@ check_browsers() {
             done ;;
     esac
     if [ -n "$found" ]; then
+        BROWSER=1
         row "Chromium browser" "ok" "$found" "-"
     else
         row "Chromium browser" "add" "none found (needed for bashy live)" "bashy-live-browser-extension"
     fi
+}
+
+check_extension() {
+    if [ "$BROWSER" = 0 ]; then
+        row "bashy live extension" "blocked" "needs a Chromium browser" "bashy-live-browser-extension"
+        return
+    fi
+    s=$(bashy browser --mode live status 2>/dev/null | head -1)
+    case "$s" in
+        *extension_connected=true*) row "bashy live extension" "ok" "connected" "-" ;;
+        *hub_up=true*) row "bashy live extension" "add" "hub up, extension not connected" "bashy-live-browser-extension" ;;
+        *) row "bashy live extension" "add" "not connected (optional, saves time on forms)" "bashy-live-browser-extension" ;;
+    esac
 }
 
 mac_app_version() {
@@ -158,12 +173,21 @@ stock() {
     row "ITEM" "STATUS" "DETAIL" "NEXT (kb page)"
     check_bashy
     check_outpost
-    check_extension
     check_browsers
+    check_extension
     check_desktop_apps
     check_cli_agents
-    row "assistant connector" "check" "ask your assistant to call dhnt hosts" "connect-vendor-agent-uis"
-    echo "Fullest dhnt.io experience: $HAVE of $TOTAL in place (rows marked add, optional or check are what is left)."
+    if [ "$PAIRED" = 1 ]; then
+        row "assistant connector" "check" "ask your assistant to call dhnt hosts" "connect-vendor-agent-uis"
+    else
+        row "assistant connector" "blocked" "needs a dhnt account (sign up)" "connect-vendor-agent-uis"
+    fi
+    echo "Fullest dhnt.io experience: $HAVE of $TOTAL in place (blocked rows open up once what they need is in place)."
+    if [ -n "$NEXT" ]; then
+        echo "Next step: $NEXT"
+    elif [ -n "$NEXT_OPTIONAL" ]; then
+        echo "Next step (optional): $NEXT_OPTIONAL"
+    fi
     echo "Map: bashy kb show start-here (https://ai.dhnt.io/kb/start-here). Ask before every install or sign-in."
 }
 
