@@ -65,7 +65,8 @@ func TestSelfInstallDefaults(t *testing.T) {
 	}
 }
 
-// An upgrade or reinstall (source pin already present) skips the step.
+// An upgrade or reinstall (source pin already present) skips the step: the
+// only command it runs moves the checkout to the installed release.
 func TestSelfInstallDefaultsSkipsWhenAlreadySetUp(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("BASHY_HOME", home)
@@ -74,7 +75,12 @@ func TestSelfInstallDefaultsSkipsWhenAlreadySetUp(t *testing.T) {
 	}
 	var out bytes.Buffer
 	called := false
-	selfInstallDefaults("/opt/bin/bashy", &out, func(string, ...string) error { called = true; return nil })
+	selfInstallDefaults("/opt/bin/bashy", &out, func(_ string, arg ...string) error {
+		if strings.Join(arg, " ") != "self refresh-src" {
+			called = true
+		}
+		return nil
+	})
 	if called {
 		t.Fatal("an existing setup was fetched or applied again")
 	}

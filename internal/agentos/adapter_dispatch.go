@@ -439,6 +439,9 @@ func resolveAdapterScript(folder, entry string) string {
 
 	if !certProfile() {
 		if home := strings.TrimSpace(src.Home()); home != "" {
+			// A checkout left at the previous release by an upgrade is moved
+			// to this one before it is read; a refusal is printed there.
+			_ = refreshSrcPinForAdapters(home)
 			if p := filepath.Join(home, "src", "bashy", rel); isRegularFile(p) {
 				return adapterScriptPath(p)
 			}
@@ -463,8 +466,14 @@ func resolveAdapterScript(folder, entry string) string {
 				if p := filepath.Join(src.SrcDir(home), "bashy", rel); isRegularFile(p) {
 					return adapterScriptPath(p)
 				}
-			} else if strings.TrimSpace(os.Getenv("BASHY_ADAPTER_DEBUG")) != "" {
-				fmt.Fprintf(os.Stderr, "bashy adapter: fetch release source for %s: %v\n", relSlash, err)
+			} else if refreshSrcPinForAdapters(home) == nil &&
+				(isDirPath(filepath.Join(src.SrcDir(home), "bashy")) || strings.TrimSpace(os.Getenv("BASHY_ADAPTER_DEBUG")) != "") {
+				// A checkout that is present and still refused is the cause
+				// of the wrapper's later "go.mod file not found": say so. (A
+				// refresh refusal was already printed; a plain download
+				// failure with no checkout stays under the debug switch, as
+				// a cached adapter binary runs without the source.)
+				fmt.Fprintf(os.Stderr, "bashy: cannot use this release's source for %s: %v\n", relSlash, err)
 			}
 		}
 	}
