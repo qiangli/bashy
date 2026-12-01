@@ -439,20 +439,24 @@ valid_topic() {
   [[ $1 =~ ^[-_A-Za-z0-9]{1,64}$ ]]
 }
 
+anonymous_access_denied() {
+  local response code
+  response=$("$(curl_bin)" -q --silent --max-time 5 --write-out '\n%{http_code}' "$@") || return 1
+  code=${response##*$'\n'}
+  [[ $code == 401 || $code == 403 ]]
+}
+
 # ntfy JSON events do not authenticate a publisher. A topic with a single
 # authorized phone member is the transport principal for Meet pairing.
 private_topic() {
-  local server=$1 topic=$2 code
+  local server=$1 topic=$2
   [[ -n ${NTFY_TOKEN:-} ]] && valid_topic "$topic" || return 1
   [[ $server =~ ^https://[^/?#@[:space:]]+$ || $server =~ ^http://(localhost|127[.]0[.]0[.]1):[0-9]+$ ]] || return 1
-  code=$("$(curl_bin)" -q --silent --max-time 5 -o /dev/null -w '%{http_code}' \
-    "$server/$topic/json?poll=1&since=none") || return 1
-  [[ $code == 401 || $code == 403 ]] || return 1
+  anonymous_access_denied "$server/$topic/json?poll=1&since=none" || return 1
   # The ntfy publish route authorizes the topic before validating Priority.
   # Invalid Priority cannot publish even if the ACL permits anonymous writes.
-  code=$("$(curl_bin)" -q --silent --max-time 5 -o /dev/null -w '%{http_code}' \
-    -H 'Priority: invalid' --data '' "$server/$topic") || return 1
-  [[ $code == 401 || $code == 403 ]] && probe_reachability "$server" "$topic"
+  anonymous_access_denied -H 'Priority: invalid' --data '' "$server/$topic" &&
+    probe_reachability "$server" "$topic"
 }
 
 ios_relay_note_for() {
