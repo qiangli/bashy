@@ -89,6 +89,7 @@ func executeShapeCLI(ctx context.Context, r shapeCLIRequest) (any, error) {
 	}
 	opts := shapeServiceOptions(src.Home())
 	opts.Track = shape.NewTracking(src.Home())
+	opts.Client = r.Client
 	if r.Agent != "" {
 		opts.Delegate = shape.BashyDelegate{Agent: r.Agent}
 	}

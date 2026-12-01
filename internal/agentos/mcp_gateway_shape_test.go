@@ -1,0 +1,314 @@
+package agentos
+
+import (
+	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"net/http"
+	"os"
+	"path/filepath"
+	"reflect"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
+	yokemcp "github.com/qiangli/yoke/mcp"
+	"github.com/qiangli/yoke/pkg/atlas"
+	"github.com/qiangli/yoke/pkg/shape"
+	"github.com/qiangli/yoke/pkg/weave"
+)
+
+// gatewayShapeCaller is one fake vendor client behind the master: the
+// outpost stamp of the member it signed in as (tier "" = identity only, no
+// relationship), the master's task headers, and its OAuth client name.
+type gatewayShapeCaller struct {
+	tier, user, circle, groups string
+	task, key, client          string
+}
+
+func (g gatewayShapeCaller) RoundTrip(r *http.Request) (*http.Response, error) {
+	r = r.Clone(r.Context())
+	prefix, ts := "/h/host/app/"+mcpGatewayApp, strconv.FormatInt(time.Now().Unix(), 10)
+	r.Header.Set("X-Forwarded-Prefix", prefix)
+	r.Header.Set("Remote-User", g.user)
+	mac := hmac.New(sha256.New, []byte(mcpFixtureKey))
+	mac.Write([]byte(g.user + "\n\n" + prefix + "\n" + ts))
+	r.Header.Set("X-Outpost-Identity-Sig", hex.EncodeToString(mac.Sum(nil)))
+	r.Header.Set("X-Outpost-Identity-Ts", ts)
+	if g.tier != "" {
+		r.Header.Set("X-Outpost-Relationship", g.tier)
+		r.Header.Set("X-Outpost-Circle", g.circle)
+		r.Header.Set("X-Outpost-Groups", g.groups)
+		rmac := hmac.New(sha256.New, []byte(mcpFixtureKey))
+		rmac.Write([]byte("v2\n" + g.tier + "\n" + g.circle + "\n" + g.groups + "\n\n" + g.user + "\n" + prefix + "\n" + ts))
+		r.Header.Set("X-Outpost-Relationship-Sig", hex.EncodeToString(rmac.Sum(nil)))
+	}
+	for name, value := range map[string]string{mcpGatewayTaskHeader: g.task, mcpGatewayKeyHeader: g.key, mcpGatewayClientHeader: g.client} {
+		if value != "" {
+			r.Header.Set(name, value)
+		}
+	}
+	return http.DefaultTransport.RoundTrip(r)
+}
+
+// gatewayShapeServer serves what `bashy mcp serve --outpost` serves, typed
+// shape tools included, for an app whose shape scope admits the contractor
+// circle's support group.
+func gatewayShapeServer(t *testing.T) (context.Context, func(gatewayShapeCaller) *mcpsdk.ClientSession) {
+	t.Helper()
+	ringDir(t)
+	config := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", config)
+	if err := os.MkdirAll(filepath.Join(config, "matrix"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(config, "matrix", "agent.json"),
+		[]byte(`{"oauth2_email":"owner@example.com","service_sso":{"`+mcpGatewayApp+`":"`+mcpFixtureKey+`"}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("BASHY_HOME", t.TempDir())
+	opts := mcpVerbOptions(t, "", "all")
+	opts.Policy.Execute = mcpGatewayExecute
+	opts.Policy.Typed = mcpGatewayShapeEffects()
+	srv, err := yokemcp.BuildServer("bashy", "test", opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	t.Cleanup(cancel)
+	registerGatewayShapeTools(ctx, srv)
+	addr, stop, err := yokemcp.ServeHTTPServerWithAuth(ctx, srv, "127.0.0.1:0", mcpOutpostAuthenticate)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { stop() })
+	return ctx, func(g gatewayShapeCaller) *mcpsdk.ClientSession {
+		cs, err := mcpsdk.NewClient(&mcpsdk.Implementation{Name: "fake-vendor", Version: "1"}, nil).Connect(ctx,
+			&mcpsdk.StreamableClientTransport{Endpoint: "http://" + addr + "/mcp", HTTPClient: &http.Client{Transport: g}}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { cs.Close() })
+		return cs
+	}
+}
+
+func gatewayShapeScopes(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "shaped.json"), []byte(`{"scopes":{"shape":{"circles":["contractor"],"groups":["support"]}}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+func gatewayShapeArgs(tool atlas.TypedTool) map[string]any {
+	args := map[string]any{"host": "home", "app": "notes"}
+	switch tool.Operand {
+	case "id":
+		args["id"] = "c1"
+	case "request":
+		args["request"] = "Make the title bigger"
+	}
+	return args
+}
+
+// The gateway lists exactly the typed tools of the atlas table, each with
+// host and app arguments, and marks the inspection tools read-only.
+func TestGatewayShapeToolsListed(t *testing.T) {
+	stubSiteShape(t)
+	ctx, connect := gatewayShapeServer(t)
+	page, err := connect(gatewayShapeCaller{tier: "owner", user: "owner@example.com"}).ListTools(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	listed := map[string]*mcpsdk.Tool{}
+	for _, tool := range page.Tools {
+		listed[tool.Name] = tool
+	}
+	for _, tool := range atlas.TypedTools() {
+		def := listed[tool.Name]
+		if def == nil {
+			t.Fatalf("%s is not listed", tool.Name)
+		}
+		data, _ := json.Marshal(def.InputSchema)
+		var schema struct {
+			Properties map[string]any `json:"properties"`
+			Required   []string       `json:"required"`
+		}
+		if err := json.Unmarshal(data, &schema); err != nil {
+			t.Fatal(err)
+		}
+		if schema.Properties["host"] == nil || schema.Properties["app"] == nil || !slices.Contains(schema.Required, "app") {
+			t.Errorf("%s schema = %s, want host and a required app", tool.Name, data)
+		}
+		if tool.Operand != "" && !slices.Contains(schema.Required, tool.Operand) {
+			t.Errorf("%s does not require %s: %s", tool.Name, tool.Operand, data)
+		}
+		readOnly := def.Annotations != nil && def.Annotations.ReadOnlyHint
+		if want := !slices.Contains(tool.Effects, atlas.EffWrite); readOnly != want {
+			t.Errorf("%s readOnlyHint = %v, want %v", tool.Name, readOnly, want)
+		}
+	}
+}
+
+// One fake vendor client per tier drives every typed tool. An allowed
+// inspection or wish executes on this route with no approval and with the
+// stamped caller and the client name; activation and undo answer gated for
+// the owner and leave the key free for the pull route; a caller the site
+// rules refuse is refused by name before any gate, claim or execution.
+func TestGatewayShapeTierAndGate(t *testing.T) {
+	calls := stubSiteShape(t)
+	dir := gatewayShapeScopes(t)
+	shapeAppLookup = func(string) (shape.App, error) { return shape.App{Name: "notes", SourceDir: dir}, nil }
+	ctx, connect := gatewayShapeServer(t)
+	owner := []string{"shape_list", "shape_show", "shape_diff", "shape_preview", "shape_verify", "shape_wish"}
+	for _, tc := range []struct {
+		name   string
+		caller gatewayShapeCaller
+		runs   []string
+	}{
+		{"owner", gatewayShapeCaller{tier: "owner", user: "owner@example.com"}, owner},
+		{"member with shape scope", gatewayShapeCaller{tier: "member", user: "member@example.com", circle: "contractor", groups: "support"},
+			[]string{"shape_show", "shape_preview", "shape_verify", "shape_wish"}},
+		// A wish outside the scope is filed on the owner's queue by the service.
+		{"member without shape scope", gatewayShapeCaller{tier: "member", user: "member@example.com", circle: "contractor", groups: "other"}, []string{"shape_wish"}},
+		{"account", gatewayShapeCaller{tier: "account", user: "someone@example.com", circle: "contractor", groups: "support"}, nil},
+		{"no relationship stamp", gatewayShapeCaller{user: "owner@example.com"}, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for i, tool := range atlas.TypedTools() {
+				caller := tc.caller
+				caller.client = "Claude"
+				caller.task, caller.key = "task-"+tool.Name, tc.name+"-key-"+strconv.Itoa(i)
+				before := len(*calls)
+				res, err := connect(caller).CallTool(ctx, &mcpsdk.CallToolParams{Name: tool.Name, Arguments: gatewayShapeArgs(tool)})
+				if err != nil {
+					t.Fatalf("%s: %v", tool.Name, err)
+				}
+				text := ""
+				if len(res.Content) > 0 {
+					text = res.Content[0].(*mcpsdk.TextContent).Text
+				}
+				_, claimErr := weave.GatewayTaskOnHost(caller.key)
+				switch {
+				case slices.Contains(tc.runs, tool.Name):
+					if res.IsError || len(*calls) != before+1 {
+						t.Fatalf("%s did not run: %s", tool.Name, text)
+					}
+					r := (*calls)[before]
+					if r.App != "notes" || r.Verb != tool.Sub || r.Client != "Claude" || r.Owner != "owner@example.com" ||
+						r.Caller == nil || r.Caller.Principal != caller.user || r.Caller.Tier != caller.tier || r.Caller.Circle != caller.circle {
+						t.Fatalf("%s dispatch = %+v caller = %+v", tool.Name, r, r.Caller)
+					}
+					if tool.Operand == "id" && r.ID != "c1" || tool.Operand == "request" && r.Request != "Make the title bigger" {
+						t.Fatalf("%s lost its operand: %+v", tool.Name, r)
+					}
+					if claimErr != nil {
+						t.Fatalf("%s executed without claiming its key: %v", tool.Name, claimErr)
+					}
+				case tc.caller.tier == "owner":
+					// Only activation and undo are left for the owner.
+					gated := mcpGatedDecode(t, res)
+					if gated.State != yokemcp.GatedState || !reflect.DeepEqual(gated.Effects, []string{atlas.EffDestroy}) {
+						t.Fatalf("%s = %+v (%s), want gated on destroy", tool.Name, gated, text)
+					}
+					if len(*calls) != before || claimErr == nil {
+						t.Fatalf("%s gated call executed (%d) or claimed its key (%v)", tool.Name, len(*calls)-before, claimErr)
+					}
+				default:
+					if !res.IsError || !strings.HasPrefix(text, "refused: ") || !strings.Contains(text, tool.Name) {
+						t.Fatalf("%s = %q, want a refusal naming the tool", tool.Name, text)
+					}
+					if len(*calls) != before || claimErr == nil {
+						t.Fatalf("%s refused call executed (%d) or claimed its key (%v)", tool.Name, len(*calls)-before, claimErr)
+					}
+				}
+			}
+		})
+	}
+}
+
+// A typed call obeys the route's own rules: no gateway headers, no
+// execution; the same key never runs a wish twice; a bad app is refused.
+func TestGatewayShapeRouteRules(t *testing.T) {
+	calls := stubSiteShape(t)
+	ctx, connect := gatewayShapeServer(t)
+	owner := gatewayShapeCaller{tier: "owner", user: "owner@example.com", client: "ChatGPT"}
+	call := func(g gatewayShapeCaller, name string, args map[string]any) *mcpsdk.CallToolResult {
+		t.Helper()
+		res, err := connect(g).CallTool(ctx, &mcpsdk.CallToolParams{Name: name, Arguments: args})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res
+	}
+	wish := map[string]any{"host": "home", "app": "notes", "request": "Make the title bigger"}
+	if res := call(owner, "shape_wish", wish); !res.IsError || len(*calls) != 0 {
+		t.Fatalf("a call without gateway headers ran: %+v", res)
+	}
+	owner.task, owner.key = "task-w", "key-w"
+	first := call(owner, "shape_wish", wish)
+	second := call(owner, "shape_wish", wish)
+	if first.IsError || second.IsError || len(*calls) != 1 {
+		t.Fatalf("wish ran %d times (errors %v, %v)", len(*calls), first.IsError, second.IsError)
+	}
+	a, _ := json.Marshal(first.StructuredContent)
+	b, _ := json.Marshal(second.StructuredContent)
+	if string(a) != string(b) {
+		t.Fatalf("replay differs: %s vs %s", a, b)
+	}
+	owner.key = "key-bad"
+	for _, app := range []string{"", "../notes", "a/b"} {
+		res := call(owner, "shape_show", map[string]any{"app": app, "id": "c1"})
+		if !res.IsError || len(*calls) != 1 {
+			t.Fatalf("app %q was accepted", app)
+		}
+	}
+}
+
+// The real path, no stub: a member's wish from a vendor client reaches the
+// shape service, and the ledger the owner reads names that client.
+func TestGatewayShapeLedgerNamesClient(t *testing.T) {
+	home, source := t.TempDir(), t.TempDir()
+	oldLookup, oldOptions, oldRoot, oldActor := shapeAppLookup, shapeServiceOptions, shapeTrackingRoot, shapeAuthoredActor
+	t.Cleanup(func() {
+		shapeAppLookup, shapeServiceOptions, shapeTrackingRoot, shapeAuthoredActor = oldLookup, oldOptions, oldRoot, oldActor
+	})
+	shapeAppLookup = func(string) (shape.App, error) { return shape.App{Name: "notes", SourceDir: source}, nil }
+	shapeServiceOptions = func(string) shape.Options { return shape.Options{Home: home} }
+	shapeTrackingRoot = func(string) (string, error) { return filepath.Join(home, "tracking"), nil }
+	shapeAuthoredActor = func(string) (string, error) { return "owner-agent", nil }
+	ctx, connect := gatewayShapeServer(t)
+	t.Chdir(home)
+	member := gatewayShapeCaller{tier: "member", user: "member@example.com", circle: "company", groups: "support",
+		task: "task-1", key: "key-1", client: "Claude\nDesktop"}
+	res, err := connect(member).CallTool(ctx, &mcpsdk.CallToolParams{Name: "shape_wish",
+		Arguments: map[string]any{"host": "home", "app": "notes", "request": "Change the header"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.IsError {
+		t.Fatalf("wish refused: %s", res.Content[0].(*mcpsdk.TextContent).Text)
+	}
+	svc := shape.Service{App: shape.App{Name: "notes", SourceDir: source, Owner: "owner@example.com"}, Options: shape.Options{Home: home}}
+	ledger, err := svc.Ledger(shape.Caller{Principal: "owner@example.com"}, true, "", -1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ledger.Problems) != 1 || len(ledger.Problems[0].Attempts) != 1 {
+		t.Fatalf("ledger = %+v", ledger)
+	}
+	attempt := ledger.Problems[0].Attempts[0]
+	if !reflect.DeepEqual(attempt.Clients, []string{"Claude Desktop"}) || attempt.Request != "Change the header" {
+		t.Fatalf("attempt = %+v, want the client attribution", attempt)
+	}
+	if text := ledger.Text(); !strings.Contains(text, "client    Claude Desktop") {
+		t.Fatalf("ledger text has no client line:\n%s", text)
+	}
+}
