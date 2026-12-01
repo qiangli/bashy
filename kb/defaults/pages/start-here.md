@@ -77,8 +77,8 @@ can also run `bashy mcp serve` on this computer.
 
 ## 6. Later, when you work with other people: satellites and circles
 
-For the tech-savvy person (a developer, contractor, company employee or the family's techie) who runs a
-satellite or has access to one and shares it with a circle: family, team or clients.
+For the person who runs a satellite or has access to one and shares it with a circle: a developer,
+contractor or company employee, the family's techie, or a small business owner sharing apps with clients.
 
 - Run your own satellite: `provision-a-satellite-on-aws-lightsail` or
   `provision-a-satellite-on-digitalocean-unverified`. It follows the master's release on its own
