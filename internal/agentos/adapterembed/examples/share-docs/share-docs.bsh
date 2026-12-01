@@ -1,0 +1,671 @@
+#!/usr/bin/env -S bashy --bashsharp
+# share-docs: collect documents, let the person approve them on a bashy
+# form, and hand each approved file to each chosen member as a reference
+# that expires (Sprint 767 V17). One editable Bash# body for the share-docs
+# command and skill. It only composes existing verbs: bashy google, bashy
+# gh, bashy form, bashy member, bashy notify, and registered commands for
+# further sources and routes.
+#
+#   share-docs run --from SOURCE [--match GLOB] [--to NAME]... [--open]
+#                  [--timeout 30m] [--ttl 24h] [--batch ID]
+#   share-docs collect --from SOURCE [--match GLOB] [--batch ID]
+#   share-docs form    [--to NAME]... [--open] [--batch ID]
+#   share-docs deliver [--timeout 30m] [--ttl 24h] [--batch ID]
+#   share-docs status  [--json] [--batch ID]
+#   share-docs expire  [--batch ID]
+
+~~~skill as guide
+---
+name: share-docs
+description: Collect documents from mail, a drive, a repository, a folder or a URL, show them to the person on a bashy form, and share exactly the files they tick with exactly the members and circles they choose, as references that expire. Use when a person asks to get some files and share them with a person or circle.
+metadata:
+  requires: "has=bashy has=jq"
+---
+# share-docs — get files, approve on a form, share by reference
+
+The person says in one sentence what to get, from where, and whom to share
+with ("the PDFs from Ada's mail, share with my family circle and Bob").
+You run one command; the person approves on a form; nothing is shared
+before they submit it.
+
+```sh
+bashy share-docs run --from "gmail:from:ada@example.com has:attachment" \
+    --match '*.pdf' --to family --to Bob --open
+```
+
+`run` is the three steps below in order. Each step also works alone, on the
+same batch (`--batch ID`; default: the newest batch).
+
+1. `collect --from SOURCE [--match GLOB]` stages the files and writes a
+   staging list: title, size, sha256, source, sender, view link.
+2. `form [--to NAME]... [--open]` creates a bashy form (`bashy form add`):
+   one checkbox per document (title, verify line, view link), one checkbox
+   per circle and per member (`bashy member ls`). `--to` ticks the circle
+   or person named in the request (`bashy form set --answer`); a name that
+   matches no circle or member, or more than one, is refused. No document
+   is ticked for the person. `--open` opens the page.
+3. `deliver [--timeout 30m] [--ttl 24h]` waits for the form (`bashy form
+   wait`). Submitting the form is the approval: exactly the files ticked,
+   exactly the recipients chosen, for this batch only (no standing grant).
+   It then delivers each file to each recipient, notifies them, and records
+   what went where.
+
+The form never shows file bytes. Tell the person the form is open and wait;
+never submit it for them (`bashy form answer` is for tests).
+
+## Sources (`--from`)
+
+| Spec | Composes |
+|---|---|
+| `gmail:QUERY` | `bashy google gmail-list`, `gmail-get`, `raw gmail users messages attachments get` |
+| `drive:NAME` | `bashy google drive-search`, `drive-get` |
+| `gh:OWNER/REPO[@TAG]` | `bashy gh release download` |
+| `folder:DIR` | files in a local folder |
+| `url:URL` | `curl` |
+| `cmd:NAME [ARGS]` | any registered command (`bashy commands add`) |
+
+A source command gets the directory to write to in `SHARE_DOCS_FILES` and
+prints one JSON object per file: `{"path": "...", "source": "...",
+"sender": "...", "link": "..."}` (`path` required; add `"store": "drive",
+"store_id": "..."` when the file lives in a store that can share it).
+
+## Routes (cheapest first)
+
+Each file goes to each recipient by the first route that works, in the
+order of `SHARE_DOCS_ROUTES` (default `store lan sphere satellite relay`):
+
+- `store`: the file already lives in the person's Drive, so the person's
+  own account grants that one member read access that expires (`bashy
+  google raw drive permissions create`). No bytes move.
+- `lan`, `sphere`, `satellite`, `relay`: the registered command
+  `share-route-NAME`, when there is one. It is called as `bashy
+  share-route-NAME offer --file PATH --name TITLE --sha256 HEX --size N
+  --to EMAIL --expires RFC3339`, prints `{"ref": "..."}` and exits 0, or
+  exits non-zero when it cannot reach that recipient (the next route is
+  tried). `relay` is tried last and only for files up to
+  `SHARE_DOCS_RELAY_MAX_BYTES` (default 10485760).
+
+A rung with no registered command is skipped and recorded as such. When no
+route works the file is not delivered, the record says so, and the command
+exits 1.
+
+The recipient is told by `bashy notify --to EMAIL "<subject with the
+reference>"`. `bashy notify` reaches only recipients this host can address;
+for anyone else the file is still shared and the record says `notified:
+false`, so tell the person to pass the reference on. Set
+`SHARE_DOCS_NOTIFY` to a registered command to use another channel, such as
+a room post (called as `bashy NAME --to EMAIL SUBJECT`).
+
+## Checks made at delivery
+
+- The member list is read again; a stale list delivers nothing. Only
+  active, mutual members receive a file; a circle means its members now.
+- A staged file whose sha256 no longer matches the staging list is refused.
+- `expire` removes Drive access whose time box has ended (`bashy google raw
+  drive permissions delete`) and calls `share-route-NAME revoke --ref REF`
+  for route references, then records it. Run it after the time box.
+
+`status [--json]` prints the staging list, the form id and the delivery
+record of a batch. Batches live under `SHARE_DOCS_HOME` (default
+`$BASHY_HOME/share-docs`). `SHARE_DOCS_BASHY_BIN` overrides the `bashy`
+used for every composed call.
+
+## Verification
+
+`go test ./examples/share-docs/` drives the command with a fake `bashy`
+(sources, members, form, routes, notify) and a temp home.
+~~~
+
+set -e
+export BASHY_HINTS=off LC_ALL=C
+
+PROG=share-docs
+
+usage() {
+    echo "Usage: $PROG run --from SOURCE [--match GLOB] [--to NAME]... [--open] [--timeout D] [--ttl D] [--batch ID]" >&2
+    echo "       $PROG collect --from SOURCE [--match GLOB] [--batch ID]" >&2
+    echo "       $PROG form [--to NAME]... [--open] [--batch ID]" >&2
+    echo "       $PROG deliver [--timeout D] [--ttl D] [--batch ID]" >&2
+    echo "       $PROG status [--json] [--batch ID]" >&2
+    echo "       $PROG expire [--batch ID]" >&2
+    exit 2
+}
+
+fail() {
+    echo "$PROG: $1" >&2
+    exit "${2:-1}"
+}
+
+B() {
+    "${SHARE_DOCS_BASHY_BIN:-bashy}" "$@"
+}
+
+home_dir() {
+    printf '%s\n' "${SHARE_DOCS_HOME:-${BASHY_HOME:-$HOME/.bashy}/share-docs}"
+}
+
+# The batch directory: --batch ID, else the newest one.
+batch_dir() {
+    if [ -n "$BATCH" ]; then
+        case "$BATCH" in
+            ""|.*|*[!A-Za-z0-9._-]*) fail "invalid batch id: $BATCH" 2 ;;
+        esac
+        printf '%s/%s\n' "$(home_dir)" "$BATCH"
+        return
+    fi
+    last=
+    for d in "$(home_dir)"/*/; do
+        [ -f "${d}staging.json" ] && last=${d%/}
+    done
+    [ -n "$last" ] || fail "no batch yet (run: $PROG collect --from SOURCE)" 1
+    printf '%s\n' "$last"
+}
+
+now_utc() { date -u +%Y-%m-%dT%H:%M:%SZ; }
+
+# 24h, 30m, 2d or plain seconds -> seconds.
+seconds_of() {
+    case "$1" in
+        ""|*[!0-9smhd]*) fail "invalid duration: $1" 2 ;;
+    esac
+    n=${1%[smhd]}
+    case "$n" in ""|*[!0-9]*) fail "invalid duration: $1" 2 ;; esac
+    case "$1" in
+        *d) echo $((n * 86400)) ;;
+        *h) echo $((n * 3600)) ;;
+        *m) echo $((n * 60)) ;;
+        *) echo "$n" ;;
+    esac
+}
+
+# This jq has no --arg and reads one input: values go in through the
+# environment (env.NAME), other JSON documents through env.NAME | fromjson.
+
+# One field of a JSON value: field JSON FILTER
+field() {
+    printf '%s\n' "$1" | jq -r "$2"
+}
+
+# Add one staged file to the staging list.
+#   stage_add PATH SOURCE SENDER LINK STORE STORE_ID
+stage_add() {
+    path=$1
+    [ -f "$path" ] || fail "source did not produce $path" 1
+    size=$(wc -c < "$path")
+    size=$((size + 0))
+    sum=$(sha256sum "$path")
+    sum=${sum%% *}
+    title=${path##*/}
+    link=$4
+    [ -n "$link" ] || link="file://$path"
+    T_TITLE=$title T_PATH=$path T_SIZE=$size T_SUM=$sum T_SOURCE=$2 T_SENDER=$3 T_LINK=$link T_STORE=$5 T_ID=$6 \
+        jq '. + [{title: env.T_TITLE, path: env.T_PATH, size: (env.T_SIZE | tonumber), sha256: env.T_SUM,
+                  source: env.T_SOURCE, sender: env.T_SENDER, link: env.T_LINK,
+                  store: env.T_STORE, store_id: env.T_ID}]' \
+        "$DIR/staging.json" > "$DIR/staging.json.tmp"
+    mv "$DIR/staging.json.tmp" "$DIR/staging.json"
+    echo "$PROG: staged $title ($size bytes, sha256 $sum)"
+}
+
+# A file name from a source, made safe to write under files/.
+safe_name() {
+    name=${1##*/}
+    case "$name" in ""|.|..) name=file ;; esac
+    printf '%s\n' "$name"
+}
+
+matches() {
+    # shellcheck disable=SC2254
+    case "$1" in $MATCH) return 0 ;; esac
+    return 1
+}
+
+src_folder() {
+    [ -d "$1" ] || fail "no such folder: $1" 1
+    for f in "$1"/*; do
+        [ -f "$f" ] || continue
+        name=$(safe_name "$f")
+        matches "$name" || continue
+        cp -- "$f" "$FILES/$name"
+        stage_add "$FILES/$name" "folder:$1" "" "" "" ""
+    done
+}
+
+src_url() {
+    name=$(safe_name "${1%%\?*}")
+    curl -fsSL -o "$FILES/$name" "$1" || fail "cannot fetch $1" 1
+    stage_add "$FILES/$name" "url:$1" "" "$1" "" ""
+}
+
+src_gh() {
+    repo=${1%%@*}
+    tag=
+    case "$1" in *@*) tag=${1#*@} ;; esac
+    tmp="$DIR/gh.tmp"
+    mkdir -p "$tmp"
+    # shellcheck disable=SC2086
+    B gh release download $tag -R "$repo" -D "$tmp" -p "$MATCH" >/dev/null ||
+        fail "cannot download release assets of $repo" 1
+    link="https://github.com/$repo/releases"
+    [ -z "$tag" ] || link="$link/tag/$tag"
+    for f in "$tmp"/*; do
+        [ -f "$f" ] || continue
+        name=$(safe_name "$f")
+        mv -- "$f" "$FILES/$name"
+        stage_add "$FILES/$name" "gh:$1" "$repo" "$link" "" ""
+    done
+    rmdir "$tmp"
+}
+
+src_gmail() {
+    list=$(B google gmail-list "q=$1") || fail "cannot list mail for: $1" 1
+    for id in $(field "$list" '.messages[]?.id'); do
+        msg=$(B google gmail-get "$id") || fail "cannot read message $id" 1
+        sender=$(field "$msg" '[.payload.headers[]? | select((.name | ascii_downcase) == "from") | .value][0] // ""')
+        printf '%s\n' "$msg" | jq -c '[.payload | .. | objects | select((.filename // "") != "" and (.body.attachmentId // "") != "")
+                | {name: .filename, att: .body.attachmentId}][]' > "$DIR/gmail.tmp"
+        while IFS= read -r part; do
+            name=$(safe_name "$(field "$part" .name)")
+            matches "$name" || continue
+            params=$(P_M=$id P_A=$(field "$part" .att) jq -cn '{userId: "me", messageId: env.P_M, id: env.P_A}')
+            got=$(B google raw gmail users messages attachments get --params "$params") ||
+                fail "cannot fetch attachment $name of message $id" 1
+            # Gmail sends base64url, sometimes unpadded.
+            data=$(field "$got" '.data // ""' | tr '_-' '/+')
+            case $((${#data} % 4)) in 2) data="$data==" ;; 3) data="$data=" ;; esac
+            printf '%s' "$data" | base64 -d > "$FILES/$name" || fail "cannot decode attachment $name" 1
+            stage_add "$FILES/$name" "gmail:$id" "$sender" "https://mail.google.com/mail/u/0/#all/$id" "" ""
+        done < "$DIR/gmail.tmp"
+    done
+}
+
+src_drive() {
+    found=$(B google drive-search "$1") || fail "cannot search Drive for: $1" 1
+    printf '%s\n' "$found" | jq -c '.files[]? | select(.mimeType != "application/vnd.google-apps.folder")' > "$DIR/drive.tmp"
+    while IFS= read -r file; do
+        name=$(safe_name "$(field "$file" .name)")
+        matches "$name" || continue
+        id=$(field "$file" .id)
+        B google drive-get "$id" "output=$FILES/$name" >/dev/null || fail "cannot download $name from Drive" 1
+        stage_add "$FILES/$name" "drive:$id" "" "$(field "$file" '.webViewLink // ""')" drive "$id"
+    done < "$DIR/drive.tmp"
+}
+
+# cmd:NAME [ARGS]: a registered command following the source contract.
+src_cmd() {
+    # shellcheck disable=SC2086
+    SHARE_DOCS_FILES="$FILES" B $1 > "$DIR/cmd.tmp" || fail "source command failed: $1" 1
+    while IFS= read -r line; do
+        [ -n "$line" ] || continue
+        path=$(field "$line" '.path // ""')
+        [ -n "$path" ] || fail "source command printed a line without path: $line" 1
+        name=$(safe_name "$path")
+        matches "$name" || continue
+        case "$path" in
+            "$FILES"/*) ;;
+            *) cp -- "$path" "$FILES/$name" || fail "cannot stage $path" 1 ;;
+        esac
+        stage_add "$FILES/$name" \
+            "$(printf '%s\n' "$line" | T_D="cmd:${1%% *}" jq -r '.source // env.T_D')" \
+            "$(field "$line" '.sender // ""')" "$(field "$line" '.link // ""')" \
+            "$(field "$line" '.store // ""')" "$(field "$line" '.store_id // ""')"
+    done < "$DIR/cmd.tmp"
+}
+
+cmd_collect() {
+    [ -n "$FROM" ] || fail "collect needs --from SOURCE" 2
+    if [ -z "$BATCH" ]; then
+        BATCH="$(date -u +%Y%m%dT%H%M%SZ)-$$"
+    fi
+    DIR=$(batch_dir)
+    FILES="$DIR/files"
+    mkdir -p "$FILES"
+    chmod 700 "$DIR" 2>/dev/null || true
+    [ -f "$DIR/staging.json" ] || echo '[]' > "$DIR/staging.json"
+    [ ! -f "$DIR/form-id" ] || fail "batch $BATCH already has a form; start a new batch" 1
+    case "$FROM" in
+        folder:*) src_folder "${FROM#folder:}" ;;
+        url:*) src_url "${FROM#url:}" ;;
+        gh:*) src_gh "${FROM#gh:}" ;;
+        gmail:*) src_gmail "${FROM#gmail:}" ;;
+        drive:*) src_drive "${FROM#drive:}" ;;
+        cmd:*) src_cmd "${FROM#cmd:}" ;;
+        *) fail "unknown source: $FROM (gmail:, drive:, gh:, folder:, url:, cmd:)" 2 ;;
+    esac
+    n=$(jq length "$DIR/staging.json")
+    [ "$n" -gt 0 ] || fail "nothing collected from $FROM" 1
+    echo "$PROG: batch $BATCH: $n file(s) staged"
+}
+
+# The person's members, fresh from the account list.
+members_json() {
+    B member ls --json || fail "cannot read the member list (bashy member ls)" 1
+}
+
+cmd_form() {
+    DIR=$(batch_dir)
+    [ ! -f "$DIR/form-id" ] || fail "batch ${DIR##*/} already has form $(cat "$DIR/form-id")" 1
+    members_json > "$DIR/members.json"
+    # Field ids map back to a document, a circle or a member.
+    J_S=$(cat "$DIR/staging.json") jq '
+        (env.J_S | fromjson) as $s
+        | ((.members // []) | map(select(.status == "active" and .mutual == true))) as $ms
+        | {docs: ($s | to_entries | map({id: "doc_\(.key + 1)", index: .key, sha256: .value.sha256,
+                label: .value.title,
+                help: ("\(.value.size) bytes, sha256 \(.value.sha256), from \(.value.source)"
+                    + (if .value.sender != "" then ", sender \(.value.sender)" else "" end)
+                    + ". [view](\(.value.link))")})),
+           circles: ($ms | map(.circle) | unique | to_entries | map(.value as $c
+                | {id: "circle_\(.key + 1)", circle: $c, label: "Circle: \($c)",
+                   help: ("Members now: " + ([$ms[] | select(.circle == $c) | .email] | join(", ")))})),
+           members: ($ms | to_entries | map({id: "member_\(.key + 1)", email: .value.email,
+                name: (.value.name // ""), circle: .value.circle,
+                label: (if (.value.name // "") != "" then "\(.value.name) <\(.value.email)>" else .value.email end),
+                help: "Circle: \(.value.circle)"}))}' "$DIR/members.json" > "$DIR/form-map.json"
+    [ "$(jq '.members | length' "$DIR/form-map.json")" -gt 0 ] ||
+        fail "you have no active mutual member to share with (bashy member ls)" 1
+    jq '{title: "Share documents",
+         fields: ((.docs + .circles + .members) | map({id, label, kind: "yes-no", help}))}' \
+        "$DIR/form-map.json" > "$DIR/form.json"
+
+    # --to NAME: one circle, or one member by email or name. Refuse a guess.
+    set --
+    for name in $TO_LIST; do
+        name=${name//$'\037'/ }
+        ids=$(J_N=$name jq -r '(env.J_N | ascii_downcase) as $n
+            | [.circles[] | select((.circle | ascii_downcase) == $n) | .id] as $c
+            | [.members[] | select((.email | ascii_downcase) == $n or (.name | ascii_downcase) == $n) | .id] as $exact
+            | [.members[] | select((.name | ascii_downcase | split(" ") | index($n)) != null) | .id] as $word
+            | (if ($c | length) > 0 then $c elif ($exact | length) > 0 then $exact else $word end) | .[]' \
+            "$DIR/form-map.json")
+        count=0
+        for one in $ids; do count=$((count + 1)); done
+        case "$count" in
+            1) set -- "$@" --answer "$ids=yes" ;;
+            0) fail "--to $name: no circle or member by that name (circles: $(jq -r '[.circles[].circle] | join(", ")' "$DIR/form-map.json"); members: $(jq -r '[.members[].label] | join(", ")' "$DIR/form-map.json"))" 2 ;;
+            *) fail "--to $name: matches more than one member; use the email" 2 ;;
+        esac
+    done
+
+    out=$(B form add --def "$DIR/form.json" --title "Share documents" \
+        --body "share-docs batch ${DIR##*/}: tick the documents and the recipients, then Submit to share." --json) ||
+        fail "cannot create the form (bashy form add)" 1
+    id=$(field "$out" '.id // empty')
+    [ -n "$id" ] || fail "bashy form add returned no id" 1
+    printf '%s\n' "$id" > "$DIR/form-id"
+    if [ $# -gt 0 ]; then
+        B form set "$id" "$@" >/dev/null || fail "cannot prefill the recipients (bashy form set)" 1
+    fi
+    if [ "$OPEN" = 1 ]; then
+        B form open "$id" --open
+    else
+        B form open "$id"
+    fi
+    echo "$PROG: form $id is waiting for the person; submitting it is the approval"
+}
+
+# One route rung for one file and one recipient. Prints the reference and
+# returns 0, or prints the reason and returns 1. Sets PERMISSION for a
+# store share.
+#   try_route RUNG ENTRY_JSON EMAIL EXPIRES
+try_route() {
+    rung=$1; entry=$2; email=$3; expires=$4
+    PERMISSION=
+    case "$rung" in
+        store)
+            if [ "$(field "$entry" .store)" != drive ]; then
+                echo "not in a store"; return 1
+            fi
+            params=$(P_F=$(field "$entry" .store_id) jq -cn '{fileId: env.P_F, sendNotificationEmail: false, fields: "id"}')
+            body=$(P_E=$email P_X=$expires jq -cn '{role: "reader", type: "user", emailAddress: env.P_E, expirationTime: env.P_X}')
+            if out=$(B google raw drive permissions create --params "$params" --json "$body" 2>/dev/null); then
+                PERMISSION=$(field "$out" '.id // ""' 2>/dev/null || true)
+                field "$entry" .link
+                return 0
+            fi
+            echo "the store refused the share"; return 1
+            ;;
+        *[!a-z0-9-]*|"")
+            echo "invalid route name"; return 1
+            ;;
+        *)
+            if ! B commands show "share-route-$rung" --json >/dev/null 2>&1; then
+                echo "no share-route-$rung command registered"; return 1
+            fi
+            if [ "$rung" = relay ]; then
+                max=${SHARE_DOCS_RELAY_MAX_BYTES:-10485760}
+                if [ "$(field "$entry" .size)" -gt "$max" ]; then
+                    echo "larger than the relay cap ($max bytes)"; return 1
+                fi
+            fi
+            if out=$(B "share-route-$rung" offer --file "$(field "$entry" .path)" \
+                    --name "$(field "$entry" .title)" --sha256 "$(field "$entry" .sha256)" \
+                    --size "$(field "$entry" .size)" --to "$email" --expires "$expires" 2>/dev/null); then
+                ref=$(field "$out" '.ref // ""' 2>/dev/null || true)
+                if [ -n "$ref" ]; then
+                    printf '%s\n' "$ref"
+                    return 0
+                fi
+                echo "the route returned no reference"; return 1
+            fi
+            echo "the route cannot reach this recipient"; return 1
+            ;;
+    esac
+}
+
+# Append one delivery record: the R_* variables are its fields.
+record() {
+    R_TIME=$(now_utc) R_FILE=$R_FILE R_SUM=$R_SUM R_TO=$R_TO R_OK=$R_OK R_REASON=$R_REASON R_ROUTE=$R_ROUTE \
+        R_REF=$R_REF R_EXPIRES=$R_EXPIRES R_NOTIFIED=$R_NOTIFIED R_SKIPPED=$R_SKIPPED R_PERM=$R_PERM R_SID=$R_SID \
+        R_REVOKED=$R_REVOKED jq -cn '
+        def opt(k; v): if v == "" then {} else {(k): v} end;
+        {time: env.R_TIME, file: env.R_FILE, sha256: env.R_SUM}
+        + opt("to"; env.R_TO)
+        + (if env.R_REVOKED == "true" then {revoked: true} else {delivered: (env.R_OK == "true")} end)
+        + opt("reason"; env.R_REASON) + opt("route"; env.R_ROUTE) + opt("ref"; env.R_REF)
+        + opt("expires"; env.R_EXPIRES)
+        + (if env.R_NOTIFIED == "" then {} else {notified: (env.R_NOTIFIED == "true")} end)
+        + (if env.R_SKIPPED == "" then {} else {skipped: (env.R_SKIPPED | fromjson)} end)
+        + opt("permission_id"; env.R_PERM) + (if env.R_PERM == "" then {} else {store_id: env.R_SID} end)' \
+        >> "$DIR/record.jsonl"
+}
+
+record_reset() {
+    R_FILE=; R_SUM=; R_TO=; R_OK=; R_REASON=; R_ROUTE=; R_REF=; R_EXPIRES=; R_NOTIFIED=; R_SKIPPED=
+    R_PERM=; R_SID=; R_REVOKED=
+}
+
+cmd_deliver() {
+    DIR=$(batch_dir)
+    [ -f "$DIR/form-id" ] || fail "batch ${DIR##*/} has no form yet (run: $PROG form)" 1
+    [ ! -f "$DIR/delivered" ] || fail "batch ${DIR##*/} was already delivered; an approval is used once" 1
+    id=$(cat "$DIR/form-id")
+    ttl=$(seconds_of "$TTL")
+    seconds_of "$TIMEOUT" >/dev/null
+    out=$(B form wait "$id" --timeout "$TIMEOUT" --json) ||
+        fail "form $id was not submitted (nothing shared)" 1
+    field "$out" '.answers // {}' > "$DIR/answers.json"
+
+    # Recipients: read the member list again; a stale list authorizes nothing.
+    members_json > "$DIR/members-now.json"
+    [ "$(jq -r '.stale // false' "$DIR/members-now.json")" != true ] ||
+        fail "the member list is stale (offline?); nothing shared" 1
+    J_A=$(cat "$DIR/answers.json") J_NOW=$(cat "$DIR/members-now.json") jq -c '
+        (env.J_A | fromjson) as $a
+        | ((env.J_NOW | fromjson).members // [] | map(select(.status == "active" and .mutual == true))) as $ok
+        | [.circles[] | select($a[.id] == "yes") | .circle] as $circles
+        | [.members[] | select($a[.id] == "yes") | .email] as $picked
+        | [$ok[] | select((.circle as $c | $circles | index($c)) != null
+                          or (.email as $e | $picked | index($e)) != null) | .email] | unique' \
+        "$DIR/form-map.json" > "$DIR/recipients.json"
+    J_A=$(cat "$DIR/answers.json") J_S=$(cat "$DIR/staging.json") jq -c '
+        (env.J_A | fromjson) as $a | (env.J_S | fromjson) as $s
+        | [.docs[] | select($a[.id] == "yes") | $s[.index]]' "$DIR/form-map.json" > "$DIR/approved.json"
+    nfiles=$(jq length "$DIR/approved.json")
+    nrcpt=$(jq length "$DIR/recipients.json")
+    [ "$nfiles" -gt 0 ] || fail "the person ticked no document; nothing shared" 1
+    [ "$nrcpt" -gt 0 ] || fail "the person chose no recipient who is an active mutual member; nothing shared" 1
+    now_utc > "$DIR/delivered"
+
+    expires=$(date -u -d "@$(($(date -u +%s) + ttl))" +%Y-%m-%dT%H:%M:%SZ)
+    failed=0
+    i=0
+    while [ "$i" -lt "$nfiles" ]; do
+        entry=$(jq -c ".[$i]" "$DIR/approved.json")
+        i=$((i + 1))
+        title=$(field "$entry" .title)
+        want=$(field "$entry" .sha256)
+        have=$(sha256sum "$(field "$entry" .path)" 2>/dev/null || true)
+        have=${have%% *}
+        if [ "$have" != "$want" ]; then
+            echo "$PROG: $title: changed after it was staged; not shared" >&2
+            record_reset
+            R_FILE=$title; R_SUM=$want; R_OK=false; R_REASON="changed after staging"
+            record
+            failed=1
+            continue
+        fi
+        for email in $(jq -r '.[]' "$DIR/recipients.json"); do
+            skipped='[]'
+            ref=
+            used=
+            for rung in ${SHARE_DOCS_ROUTES:-store lan sphere satellite relay}; do
+                # A redirect, not a command substitution: try_route sets PERMISSION.
+                if try_route "$rung" "$entry" "$email" "$expires" > "$DIR/route.out"; then
+                    ref=$(cat "$DIR/route.out"); used=$rung
+                    break
+                fi
+                skipped=$(printf '%s\n' "$skipped" | J_R=$rung J_W=$(cat "$DIR/route.out") jq -c '. + [{route: env.J_R, reason: env.J_W}]')
+            done
+            record_reset
+            R_FILE=$title; R_SUM=$want; R_TO=$email; R_SKIPPED=$skipped
+            if [ -z "$used" ]; then
+                echo "$PROG: $title -> $email: no route worked; not shared" >&2
+                R_OK=false; R_REASON="no route"
+                record
+                failed=1
+                continue
+            fi
+            R_NOTIFIED=true
+            B "${SHARE_DOCS_NOTIFY:-notify}" --to "$email" \
+                "share-docs: $title was shared with you until $expires: $ref" >/dev/null 2>&1 || R_NOTIFIED=false
+            [ "$R_NOTIFIED" = true ] || echo "$PROG: $title -> $email: shared, but the notification failed" >&2
+            R_OK=true; R_ROUTE=$used; R_REF=$ref; R_EXPIRES=$expires; R_PERM=$PERMISSION
+            R_SID=$(field "$entry" .store_id)
+            record
+            echo "$PROG: $title -> $email: shared by $used until $expires"
+        done
+    done
+    echo "$PROG: record: $DIR/record.jsonl"
+    [ "$failed" = 0 ] || exit 1
+}
+
+# The delivery record (JSON lines) as one JSON array.
+record_array() {
+    if [ -s "$DIR/record.jsonl" ]; then
+        printf '[%s]\n' "$(paste -sd, "$DIR/record.jsonl")"
+    else
+        echo '[]'
+    fi
+}
+
+cmd_status() {
+    DIR=$(batch_dir)
+    form=
+    [ ! -f "$DIR/form-id" ] || form=$(cat "$DIR/form-id")
+    if [ "$JSON" = 1 ]; then
+        J_B=${DIR##*/} J_F=$form J_R=$(record_array) jq \
+            '{schema_version: "share-docs-v1", batch: env.J_B, form: env.J_F, staged: ., record: (env.J_R | fromjson)}' \
+            "$DIR/staging.json"
+        return
+    fi
+    echo "batch: ${DIR##*/}"
+    echo "form: ${form:-none}"
+    jq -r '.[] | "staged: \(.title) \(.size) bytes sha256 \(.sha256) from \(.source)"' "$DIR/staging.json"
+    record_array | jq -r '.[] | if .revoked then "access removed: \(.file) -> \(.to) (\(.route))"
+           elif .delivered then "shared: \(.file) -> \(.to) by \(.route) until \(.expires)"
+           else "not shared: \(.file) -> \(.to // "-"): \(.reason)" end'
+}
+
+# Remove access whose time box has ended.
+cmd_expire() {
+    DIR=$(batch_dir)
+    [ -s "$DIR/record.jsonl" ] || fail "batch ${DIR##*/} has no delivery record" 1
+    now=$(now_utc)
+    record_array | J_NOW=$now jq -c '. as $all | .[]
+        | select(.delivered == true and .expires <= env.J_NOW)
+        | . as $d
+        | select([$all[] | select(.revoked == true and .ref == $d.ref and .to == $d.to and .file == $d.file)] | length == 0)' \
+        > "$DIR/expire.tmp"
+    failed=0
+    while IFS= read -r line; do
+        route=$(field "$line" .route)
+        what=$(field "$line" '"\(.file) -> \(.to)"')
+        ok=1
+        if [ "$route" = store ]; then
+            pid=$(field "$line" '.permission_id // ""')
+            if [ -n "$pid" ]; then
+                params=$(P_F=$(field "$line" .store_id) P_P=$pid jq -cn '{fileId: env.P_F, permissionId: env.P_P}')
+                B google raw drive permissions delete --params "$params" confirm=yes >/dev/null 2>&1 || ok=0
+            fi
+        else
+            B "share-route-$route" revoke --ref "$(field "$line" .ref)" >/dev/null 2>&1 || ok=0
+        fi
+        if [ "$ok" = 1 ]; then
+            record_reset
+            R_FILE=$(field "$line" .file); R_SUM=$(field "$line" .sha256); R_TO=$(field "$line" .to)
+            R_ROUTE=$route; R_REF=$(field "$line" .ref); R_REVOKED=true
+            record
+            echo "$PROG: $what: access removed"
+        else
+            echo "$PROG: $what: could not remove access ($route)" >&2
+            failed=1
+        fi
+    done < "$DIR/expire.tmp"
+    [ "$failed" = 0 ] || exit 1
+}
+
+if [ $# -lt 1 ]; then
+    usage
+fi
+case "$1" in
+    --skill)
+        sed -n '/^~~~skill/,/^~~~$/p' "$0" | sed '1d;$d'
+        exit 0
+        ;;
+    -h|--help|help)
+        usage
+        ;;
+esac
+
+sub=$1; shift
+BATCH=; FROM=; MATCH='*'; TO_LIST=; OPEN=0; TIMEOUT=30m; TTL=24h; JSON=0
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --batch) [ $# -ge 2 ] || usage; BATCH=$2; shift ;;
+        --from) [ $# -ge 2 ] || usage; FROM=$2; shift ;;
+        --match) [ $# -ge 2 ] || usage; MATCH=$2; shift ;;
+        # Names may hold spaces; keep each --to as one word of the list.
+        --to) [ $# -ge 2 ] || usage; TO_LIST="$TO_LIST ${2// /$'\037'}"; shift ;;
+        --open) OPEN=1 ;;
+        --timeout) [ $# -ge 2 ] || usage; TIMEOUT=$2; shift ;;
+        --ttl) [ $# -ge 2 ] || usage; TTL=$2; shift ;;
+        --json) JSON=1 ;;
+        *) usage ;;
+    esac
+    shift
+done
+
+case "$sub" in
+    collect) cmd_collect ;;
+    form) cmd_form ;;
+    deliver) cmd_deliver ;;
+    run)
+        cmd_collect
+        cmd_form
+        cmd_deliver
+        ;;
+    status) cmd_status ;;
+    expire) cmd_expire ;;
+    *) usage ;;
+esac

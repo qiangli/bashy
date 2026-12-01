@@ -62,6 +62,8 @@ drafts, a lock, a commercial-route final through the service verbs),
 for the locked storyboard, behind examples/film/dag.md), `ask-route`
 (examples/ask-route: who to ask — recorded rule, kb, sprint manager,
 person, with the asking rule and a D2 route row per choice),
+`share-docs` (examples/share-docs: collect documents, approve them on a
+bashy form, share each with chosen members and circles by reference),
 `record` (examples/record: camera and microphone takes), `cast`
 (examples/cast: a command's terminal output as asciicast v2 under a
 pty/ConPTY, the recorder examples/video uses), `chrome` and `chrome-open`
@@ -144,6 +146,7 @@ image-replicate|examples/api-rods/replicate-media.bsh|read,write,exec,net,spend|
 animate-replicate|examples/api-rods/replicate-media.bsh|read,write,exec,net,spend|animate|animate|api|has=jq has=curl has=ffprobe has=python3
 shape-feed|examples/shape-feed/shape-feed.bsh|read,write,exec,net
 ask-route|examples/ask-route/ask-route.bsh|read,write,exec
+share-docs|examples/share-docs/share-docs.bsh|read,write,exec,net
 bashy-defaults|examples/defaults/bashy-defaults.bsh|read,write,exec"
 
 usage() {
