@@ -683,6 +683,13 @@ func readJSONFile(path string) (map[string]any, error) {
 // writes the result back pretty-printed. The write is atomic (temp + rename)
 // so an interrupted run never truncates an agent's settings file.
 func mergeJSONFile(path string, mutate func(map[string]any)) error {
+	return updateJSONFile(path, func(doc map[string]any) (bool, error) {
+		mutate(doc)
+		return true, nil
+	})
+}
+
+func updateJSONFile(path string, mutate func(map[string]any) (bool, error)) error {
 	m := map[string]any{}
 	if data, err := os.ReadFile(path); err == nil {
 		if err := json.Unmarshal(data, &m); err != nil {
@@ -691,7 +698,13 @@ func mergeJSONFile(path string, mutate func(map[string]any)) error {
 	} else if !os.IsNotExist(err) {
 		return err
 	}
-	mutate(m)
+	if m == nil {
+		return fmt.Errorf("refusing to rewrite %s: expected a JSON object", path)
+	}
+	changed, err := mutate(m)
+	if err != nil || !changed {
+		return err
+	}
 	out, err := json.MarshalIndent(m, "", "  ")
 	if err != nil {
 		return err

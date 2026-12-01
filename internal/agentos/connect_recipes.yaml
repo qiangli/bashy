@@ -1,0 +1,73 @@
+# Browser steps run only until the first human permission prompt.
+# Each step also appears, in order, on the generated copy sheet.
+chatgpt:
+  title: ChatGPT
+  settings: https://chatgpt.com/plugins
+  reference: https://learn.chatgpt.com/docs/build-plugins
+  browser: true
+  handoff: 'text=I understand'
+  inline_handoff: true
+  steps:
+    - {instruction: Open Add in the plugin directory., open: 'xpath=//button[@aria-haspopup="menu" and (@aria-label="Add" or normalize-space(.)="Add")]', key: Enter}
+    - {instruction: Select “Add custom MCP server”., open: 'xpath=//*[@role="menuitem" and normalize-space(.)="Add custom MCP server"]'}
+    - {instruction: Enter “bashy shapeware” in Name., field: 'label=Name', value: name}
+    - {instruction: Enter “Connect to bashy shapeware” in Description., field: 'label=Description', value: description}
+    - {instruction: Paste the MCP server URL into Server URL and leave authentication set to OAuth., field: 'label=Server URL', value: endpoint}
+    - {instruction: Review the trust notice and select “I understand”. Choose “Create as a plugin”.}
+    - {instruction: On the resulting plugin page open Apps and choose Connect. Sign in and review the OAuth permissions in the browser.}
+dots:
+  title: dots
+  reuse: chatgpt
+  note: Open dots in the same ChatGPT account and workspace after connecting the plugin.
+claude:
+  title: Claude
+  settings: https://claude.ai/plugins/yours
+  reference: https://www.anthropic.com/legal/consumer-terms
+  note: The consumer terms restrict automated access to the settings UI. Use the guided steps.
+  cli:
+    argv: [claude, mcp, add, --transport, http, --scope, user, bashy-shapeware, "{endpoint}"]
+  steps:
+    - {instruction: In Plugins choose Add and then “Add custom connector”.}
+    - {instruction: Enter “bashy shapeware” and paste the MCP server URL.}
+    - {instruction: Review the trust notice and choose Continue. Leave “Sign in now” selected.}
+    - {instruction: Use the detected OAuth client registration option. Choose Add and complete sign-in and OAuth approval in the browser.}
+duet:
+  title: Claude Duet
+  reuse: claude
+  note: Duet is a research preview. Availability and reuse of the account connector are checked in V12.
+gemini:
+  title: Gemini
+  settings: https://gemini.google.com/apps
+  reference: https://support.google.com/gemini/answer/17209137?hl=en
+  note: Connected Apps availability depends on account eligibility and History.
+  cli:
+    argv: [gemini, mcp, add, --scope, user, --transport, http, bashy-shapeware, "{endpoint}"]
+  steps:
+    - {instruction: Open Connected Apps. From the Gemini home page use Settings and then Connected Apps. If needed go through Personal Intelligence first.}
+    - {instruction: Under Custom apps choose “Add a custom app” or use the “Add a custom app link to get started” field.}
+    - {instruction: Paste the MCP server URL and click Next. Review the permissions and complete OAuth in the browser.}
+spark:
+  title: Gemini Spark
+  reuse: gemini
+  note: Use the connected app in Spark with the same Gemini account.
+muse:
+  title: Muse
+  settings: https://dev.meta.ai/products/connectors
+  reference: https://dev.meta.ai/products/connectors
+  note: The hosted settings have no custom connector URL field. An owner can apply for the Meta AI Connectors preview.
+  cli:
+    settings_file: .muse/settings.json
+    server_map: mcpServers
+    entry: {type: streamable_http, url: "{endpoint}"}
+  steps:
+    - {instruction: Open Meta AI Connectors and choose “Apply for early access”. If accepted follow the developer onboarding and invite testers.}
+codex:
+  title: Codex CLI
+  reference: https://learn.chatgpt.com/docs/extend/mcp
+  cli:
+    argv: [codex, mcp, add, bashy-shapeware, --url, "{endpoint}"]
+opencode:
+  title: OpenCode
+  reference: https://opencode.ai/docs/mcp-servers/
+  cli:
+    argv: [opencode, mcp, add, bashy-shapeware, --global, --url, "{endpoint}"]

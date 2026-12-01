@@ -24,6 +24,14 @@ fails, and 3 when no token was given and only the first two could run.
 `/.well-known/agent-skills/index.json` (discovery schema 0.2.0), with the
 digest of the shipped `SKILL.md`. Serve the file at the `url` it names.
 
+## Connect from an agent or browser
+
+Give an agent the gateway origin and let it read the site's agent block or
+MCP server card. To connect locally, run `bashy connect --gateway CLIENT`
+for browser assistance or a copy sheet. Add `--cli` to configure a
+supported local CLI after confirming once. The client handles OAuth and
+the person reviews and approves any permission prompts.
+
 ## Install the portable plugin
 
 Use the manifest and MCP configuration linked from the gateway's indexed

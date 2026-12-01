@@ -3,6 +3,7 @@ package site
 import (
 	"encoding/json"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 )
@@ -155,5 +156,34 @@ func TestAgentChannels(t *testing.T) {
 	_ = loaded
 	if err := Validate(loaded); err != nil {
 		t.Fatalf("Validate: %v", err)
+	}
+}
+
+func TestGatewayDiscoveryFromOrigin(t *testing.T) {
+	site, err := LoadFS(fixture)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := NewHandler(site)
+	req := httptest.NewRequest("GET", "https://ai.dhnt.io/", nil)
+	req.Header.Set("Accept", "text/markdown")
+	index := httptest.NewRecorder()
+	h.ServeHTTP(index, req)
+	for _, want := range []string{"https://ai.dhnt.io/mcp", "OAuth 2.1", "CIMD", "/bashy-shapeware/SKILL.md"} {
+		if !strings.Contains(index.Body.String(), want) {
+			t.Errorf("agent block missing %s", want)
+		}
+	}
+	var card struct {
+		Endpoint string            `json:"endpoint"`
+		Connect  gatewayConnection `json:"connect"`
+	}
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest("GET", req.URL.ResolveReference(&url.URL{Path: "/.well-known/mcp/server-card.json"}).String(), nil))
+	if err := json.Unmarshal(rec.Body.Bytes(), &card); err != nil {
+		t.Fatal(err)
+	}
+	if card.Endpoint != site.Config.MCP || card.Connect != masterGatewayConnection() {
+		t.Fatalf("unexpected discovery card: %+v", card)
 	}
 }
