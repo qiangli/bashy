@@ -35,3 +35,40 @@ This is the same boundary as `@guard`, not a sandbox. External programs' own
 children, their file writes, and children launched with the level stripped
 from their environment require `@contain` or the sandbox tier for a hard
 boundary. With no level set, the existing execution path is unchanged.
+
+## Run and stop
+
+```sh
+bashy autopilot run --level auto --cap read,write --tree ./work \
+  --until 'test -s result' --max-steps 10 --time 2m -- bashy step.sh
+bashy autopilot stop RUN
+```
+
+`run` prints its run ID before starting. Use an isolated branch or workspace as
+its working tree. The runner neither creates nor merges a branch, and never
+pushes or deploys work. The worker command and the separately invoked check
+both run under the D6 envelope, with one stable session ID. A passing command
+check ends the run. A worker's claim of completion has no effect.
+
+The defaults are 100 steps and 30 minutes. Both limits must be positive.
+Wall time exhaustion records `budget`; reaching the maximum steps with a
+failing check records `done-check`. A yield (exit 6) from either phase records
+`envelope`. `stop RUN` requests cancellation, and no subsequent phase starts.
+External processes receive a graceful cancellation signal before the existing
+two-second process-group escalation; exhausting that grace records `forced`.
+A stop request otherwise records `requested`. Nested runs are refused and
+logged; put the small steps in one bounded run.
+
+A safe stop is a successful command outcome, with its cause in a D2 `stop`
+record. It writes `autopilot/RUN/brief.md` under the Bashy home, including the
+last step, pending approval, working tree and a command for starting again.
+It releases only its own attached working-tree claim and raises one item with
+approval source `autopilot`. For an envelope yield, this item names the pending
+operation and links it by ID; the original D6 operation approval remains in the
+same queue. A successful run records `done`, releases its claim, and does not
+raise a safe-stop item.
+
+The brief is a manual handoff, not automatic resumption. Status, agent judging,
+resume execution, token/dollar accounting, and weave queue handoff are outside
+this MVP. `llmbudget` measures only configured worker/provider reports; it does
+not infer token usage from an arbitrary command.

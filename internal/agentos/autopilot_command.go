@@ -2,10 +2,14 @@ package agentos
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/qiangli/bash/expand"
 	"github.com/qiangli/bash/interp"
@@ -21,8 +25,17 @@ func runAutopilot(args []string, stdin io.Reader, stdout, stderr io.Writer) int 
 	return code
 }
 func autopilotCommand(args []string, stdin io.Reader, stdout, stderr io.Writer, parents ...*autopilotSession) (int, error) {
+	return autopilotCommandContext(context.Background(), args, stdin, stdout, stderr, parents...)
+}
+func autopilotCommandContext(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer, parents ...*autopilotSession) (int, error) {
+	if len(args) > 0 && args[0] == "run" {
+		return autopilotRun(ctx, args[1:], stdin, stdout, stderr, parents...)
+	}
+	if len(args) > 0 && args[0] == "stop" {
+		return autopilotStop(args[1:], stdout)
+	}
 	if len(args) == 1 && (args[0] == "--help" || args[0] == "-h") {
-		fmt.Fprintln(stdout, "Usage: bashy autopilot level LEVEL [EFFECTS] [--confirm=TOKEN:yes] -- COMMAND\n       bashy autopilot level\nLevels: observe, approve, auto. EFFECTS is a comma-separated @guard cap.\nHigh-impact and unknown commands wait for a person at every level.\nChildren may only narrow. External descendants require @contain.")
+		fmt.Fprintln(stdout, "Usage: bashy autopilot run --level L [--cap ATOMS] [--tree DIR] --until CHECK [--max-steps N] [--time DUR] -- STEP CMD\n       bashy autopilot stop RUN\n       bashy autopilot level LEVEL [EFFECTS] [--confirm=TOKEN:yes] -- COMMAND\n       bashy autopilot level\nLevels: observe, approve, auto. EFFECTS is a comma-separated @guard cap.\nHigh-impact and unknown commands wait for a person at every level.\nChildren may only narrow. External descendants require @contain.")
 		return 0, nil
 	}
 	if len(args) == 0 || args[0] != "level" {
@@ -110,6 +123,13 @@ func autopilotCommand(args []string, stdin io.Reader, stdout, stderr io.Writer, 
 	if err = s.levelRecord(choice, "owner-set envelope for the launched command"); err != nil {
 		return 1, err
 	}
+	return executeAutopilot(ctx, s, command, answers, stdin, stdout, stderr)
+}
+
+func executeAutopilot(ctx context.Context, s *autopilotSession, command []string, answers string, stdin io.Reader, stdout, stderr io.Writer) (int, error) {
+	if err := ctx.Err(); err != nil {
+		return 1, err
+	}
 	env := os.Environ()
 	for key, value := range map[string]string{autopilotLevelEnv: s.level, autopilotCapEnv: s.cap.String(), autopilotTreeEnv: s.tree, "BASHY_SESSION_CLAIM": s.confirm.session, "BASHY_AUTOPILOT_CONFIRM": answers} {
 		env = append(stripEnvKey(env, key), key+"="+value)
@@ -127,7 +147,11 @@ func autopilotCommand(args []string, stdin io.Reader, stdout, stderr io.Writer, 
 		if len(shellArgs) == 2 && shellArgs[0] == "-c" {
 			source = shellArgs[1]
 		} else if len(shellArgs) == 1 && !strings.HasPrefix(shellArgs[0], "-") {
-			b, e := os.ReadFile(shellArgs[0])
+			path := shellArgs[0]
+			if !filepath.IsAbs(path) {
+				path = filepath.Join(s.tree, path)
+			}
+			b, e := os.ReadFile(path)
 			if e != nil {
 				return 1, e
 			}
@@ -140,21 +164,76 @@ func autopilotCommand(args []string, stdin io.Reader, stdout, stderr io.Writer, 
 	if err != nil {
 		return 2, err
 	}
-	opts := []interp.RunnerOption{interp.Lang(lang), interp.Env(expand.ListEnviron(env...)), interp.Dir(s.tree)}
+	// A phase owns its commands, including background work. Close admission,
+	// cancel, and join them before the runner starts another phase or writes a stop.
+	phaseCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	var jobs sync.WaitGroup
+	var admission sync.Mutex
+	closed := false
+	lifecycle := func(next interp.ExecHandlerFunc) interp.ExecHandlerFunc {
+		return func(callCtx context.Context, argv []string) error {
+			admission.Lock()
+			if closed || callCtx.Err() != nil {
+				admission.Unlock()
+				return context.Canceled
+			}
+			jobs.Add(1)
+			admission.Unlock()
+			defer jobs.Done()
+			return next(callCtx, argv)
+		}
+	}
+	opts := []interp.RunnerOption{interp.ExecProcessGroups(true), interp.ExecHandlers(lifecycle), interp.Lang(lang), interp.Env(expand.ListEnviron(env...)), interp.Dir(s.tree)}
 	opts = wireExec(opts, false, env, stdin, stdout, stderr, false, s)
+	opts = append(opts, interp.ExecHandlers(func(next interp.ExecHandlerFunc) interp.ExecHandlerFunc {
+		return func(callCtx context.Context, argv []string) error {
+			var mu sync.Mutex
+			finished := false
+			stop := context.AfterFunc(callCtx, func() {
+				time.AfterFunc(2*time.Second, func() {
+					mu.Lock()
+					defer mu.Unlock()
+					if termination, ok := callCtx.Value(autopilotRunKey{}).(*autopilotTermination); !finished && ok {
+						termination.mu.Lock()
+						termination.forced = true
+						termination.mu.Unlock()
+					}
+				})
+			})
+			err := next(callCtx, argv)
+			mu.Lock()
+			finished = true
+			mu.Unlock()
+			stop()
+			return err
+		}
+	}))
 	runner, err := interp.New(opts...)
 	if err != nil {
 		return 1, err
 	}
-	err = runner.Run(context.Background(), prog)
+	err = runner.Run(phaseCtx, prog)
+	admission.Lock()
+	closed = true
+	admission.Unlock()
+	cancel()
+	runner.Reset()
+	jobs.Wait()
 	s.mu.Lock()
 	yielded := s.confirm.yielded
 	s.mu.Unlock()
 	if yielded {
 		return 6, nil
 	}
-	status, _ := exitStatusOf(err)
-	return status, err
+	if err == nil {
+		return 0, nil
+	}
+	var status interp.ExitStatus
+	if errors.As(err, &status) {
+		return int(status), err
+	}
+	return 1, err
 }
 func (s *autopilotSession) levelRecord(choice, reason string) error {
 	row := decision.Record{Kind: decision.Level, Question: "Set autonomy level " + s.level + "?", Options: []decision.Option{{ID: "set"}, {ID: "narrow"}, {ID: "raise"}, {ID: "refuse"}}, Choice: choice, Reason: reason, Decider: decision.Decider{Kind: "runtime", ID: "autopilot", Version: "autopilot-v1"}, Via: "runtime", Authority: "level:" + s.level, Scope: decision.Scope{Level: s.level, Cap: s.cap.Effects(), Session: s.confirm.session}}

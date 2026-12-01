@@ -139,7 +139,7 @@ func (s *autopilotSession) middleware(next interp.ExecHandlerFunc) interp.ExecHa
 				if cap, ok := advice.CapFrom(ctx); ok {
 					parent = &autopilotSession{level: s.level, cap: s.cap.Intersect(cap), tree: s.tree, confirm: s.confirm}
 				}
-				code, err := autopilotCommand(childArgs, hc.Stdin, hc.Stdout, hc.Stderr, parent)
+				code, err := autopilotCommandContext(ctx, childArgs, hc.Stdin, hc.Stdout, hc.Stderr, parent)
 				if err != nil {
 					fmt.Fprintln(hc.Stderr, err)
 				}
@@ -256,6 +256,9 @@ func (s *autopilotSession) receipt(ctx context.Context, args, effects []string) 
 func (s *autopilotSession) openHandler() interp.OpenHandlerFunc {
 	def := interp.DefaultOpenHandler()
 	return func(ctx context.Context, path string, flag int, perm os.FileMode) (io.ReadWriteCloser, error) {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		if flag&(os.O_WRONLY|os.O_RDWR|os.O_CREATE|os.O_TRUNC|os.O_APPEND) == 0 {
 			return def(ctx, path, flag, perm)
 		}
