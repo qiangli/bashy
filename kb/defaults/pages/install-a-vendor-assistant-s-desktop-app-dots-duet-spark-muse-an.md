@@ -17,7 +17,10 @@ source:
 created: "2026-12-01T17:03:32Z"
 ---
 
-Install the desktop app of an always-on vendor assistant and connect it to bashy. The assistants
+For agentic tools of any vendor helping a person (Claude Code, Codex, Gemini CLI, Cursor, Copilot,
+OpenCode, Muse, ...), and for those tools themselves: install the desktop app of an always-on vendor
+assistant and connect it to bashy. Versions and upgrades: kb page
+`check-and-upgrade-vendor-assistant-desktop-apps-and-cli-agents-m`. The assistants
 live inside their vendor's app: **dots** in ChatGPT, **Duet** in Claude, **Spark** in Gemini, **Muse**
 in Meta AI. Install the host app for your OS, sign in with the account that has the assistant, then
 connect bashy. Facts below come from the vendor assistant catalog (`bashy connect --gateway CLIENT`
