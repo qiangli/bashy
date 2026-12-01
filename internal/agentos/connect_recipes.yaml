@@ -177,3 +177,87 @@ opencode:
   reference: https://opencode.ai/docs/mcp-servers/
   cli:
     argv: [opencode, mcp, add, bashy-shapeware, --global, --url, "{endpoint}"]
+  free_tier:
+    custom: "yes"
+    conditions: The console lists twelve $0 models, but free-tier chat models require an OpenCode account; several are time-limited and one is region-restricted
+    verified: docs 2026-12-01
+    sources: [https://opencode.ai/docs/zen]
+grok:
+  title: Grok
+  settings: https://grok.com/connectors
+  reference: https://docs.grok.com/grok/connectors
+  note: The MCP server must be reachable on the public internet; xAI rejects localhost and private ranges.
+  steps:
+    - {instruction: Open the Grok connectors page and choose “New Connector”.}
+    - {instruction: Select “Custom” and paste the MCP server URL.}
+    - {instruction: Complete any required authentication in the browser. Grok then discovers the server's tools.}
+  free_tier:
+    custom: unknown
+    conditions: The connectors page says connectors are available to all Grok users but says nothing specific about the custom MCP option; on Business and Enterprise a team admin provisions the connector in the cloud console first
+    verified: docs 2026-12-01
+    sources: [https://docs.grok.com/grok/connectors]
+  automation:
+    ui: unknown
+    basis: xAI's terms were not checked for filling the person's own connector form, so the guided sheet is used until they are
+    verified: docs 2026-12-01
+perplexity:
+  title: Perplexity
+  settings: https://www.perplexity.ai/computer/plugins
+  reference: https://www.perplexity.ai/help-center/en/articles/13915507-adding-custom-remote-connectors
+  note: A custom remote connector needs a paid plan; for members of an organization an administrator must first allow custom connectors.
+  steps:
+    - {instruction: 'Open Plugins and choose “Add custom”, then “Add MCP connector”.'}
+    - {instruction: 'Select “Remote”, enter “bashy shapeware” as the name and paste the MCP server URL (https only).'}
+    - {instruction: 'Under Advanced choose OAuth as the authentication method, tick the risk acknowledgement and select Add.'}
+    - {instruction: Select the connector card to run the authentication flow and enable it.}
+  free_tier:
+    custom: "no"
+    conditions: The 2026-03-13 changelog names Pro, Max and Enterprise subscribers; the help-center article names no consumer plan
+    verified: docs 2026-12-01
+    sources: [https://www.perplexity.ai/changelog/what-we-shipped---march-13-2026, https://www.perplexity.ai/help-center/en/articles/13915507-adding-custom-remote-connectors]
+  automation:
+    ui: unknown
+    basis: Perplexity's terms were not checked for filling the person's own connector form, so the guided sheet is used until they are
+    verified: docs 2026-12-01
+vscode:
+  title: VS Code Copilot
+  reference: https://code.visualstudio.com/docs/copilot/customization/mcp-servers
+  cli:
+    argv: [code, --add-mcp, '{"name":"bashy-shapeware","type":"http","url":"{endpoint}"}']
+  free_tier:
+    custom: "yes"
+    conditions: GitHub documents the MCP servers policy as applying only to Copilot Business and Enterprise members; Copilot Free, Pro and Pro+ are not governed by it, and usage counts against the plan's allowance
+    verified: docs 2026-12-01
+    sources: [https://docs.github.com/en/copilot/how-tos/provide-context/use-mcp/use-the-github-mcp-server]
+cursor:
+  title: Cursor
+  reference: https://cursor.com/docs/mcp/install-links
+  note: Cursor's own plan pages list MCP servers as a paid-plan feature; secondary sources agree and the pricing page was unreachable at verification.
+  cli:
+    settings_file: .cursor/mcp.json
+    server_map: mcpServers
+    entry: {url: "{endpoint}"}
+kiro:
+  title: Kiro
+  reference: https://kiro.dev/docs/mcp/configuration/
+  cli:
+    settings_file: .kiro/settings/mcp.json
+    server_map: mcpServers
+    entry: {url: "{endpoint}"}
+  free_tier:
+    custom: "yes"
+    conditions: The perpetual Kiro Free tier includes 50 credits a month on open-weight models and Claude Sonnet 4.5 with limits; free users cannot buy add-on credits, and the free tier is not offered for Kiro Enterprise or AWS GovCloud (US)
+    verified: docs 2026-12-01
+    sources: [https://kiro.dev/pricing/]
+cline:
+  title: Cline
+  reference: https://docs.cline.bot/mcp/configuring-mcp-servers
+  note: Prefer the CLI over editing the settings file; a JSON entry without type streamableHttp falls back to legacy SSE.
+  cli:
+    argv: [cline, mcp, add, bashy-shapeware, "{endpoint}", --transport, http, --yes]
+qwen-code:
+  title: Qwen Code
+  reference: https://qwenlm.github.io/qwen-code-docs/en/users/features/mcp/
+  note: The Qwen Chat web app has no documented route for a custom MCP server; this entry is the CLI.
+  cli:
+    argv: [qwen, mcp, add, --scope, user, --transport, http, bashy-shapeware, "{endpoint}"]
