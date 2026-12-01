@@ -373,3 +373,59 @@ x:
 		}
 	}
 }
+
+// TestGatewayConnectRankedVendors covers the vendors Sprint 771 story P1 added to
+// the catalog: each one must carry a route a person can actually follow — a
+// settings page with human steps and the vendor's automation terms, or a CLI
+// install that places the gateway endpoint — so a research entry cannot land
+// without the one fact that makes it usable.
+func TestGatewayConnectRankedVendors(t *testing.T) {
+	recipes, err := readConnectRecipes(connectRecipes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"grok", "perplexity", "vscode", "cursor", "kiro", "cline", "qwen-code"} {
+		r, ok := recipes[id]
+		if !ok {
+			t.Errorf("%s: missing from the catalog", id)
+			continue
+		}
+		if r.Reference == "" {
+			t.Errorf("%s: no vendor reference page", id)
+		}
+		switch {
+		case r.Settings != "":
+			if len(r.Steps) == 0 || r.Automation == nil {
+				t.Errorf("%s: a settings recipe needs human steps and automation terms", id)
+			}
+		case r.CLI != nil:
+			var placed bool
+			for _, arg := range r.CLI.Argv {
+				placed = placed || strings.Contains(arg, "{endpoint}")
+			}
+			if r.CLI.SettingsFile != "" {
+				if r.CLI.ServerMap == "" || r.CLI.Entry["url"] != "{endpoint}" {
+					t.Errorf("%s: settings-file install must key the endpoint as url", id)
+				}
+				placed = true
+			}
+			if !placed {
+				t.Errorf("%s: CLI install never places the gateway endpoint", id)
+			}
+		default:
+			t.Errorf("%s: no settings page and no CLI route", id)
+		}
+	}
+	// Free-plan facts for the vendors whose plan terms this story established.
+	for _, id := range []string{"grok", "perplexity", "vscode", "kiro", "opencode"} {
+		if recipes[id].FreeTier == nil {
+			t.Errorf("%s: researched vendor entry has no free_tier", id)
+		}
+	}
+	if f := recipes["perplexity"].FreeTier; f == nil || f.Custom != "no" {
+		t.Errorf("perplexity free tier: %+v", f)
+	}
+	if f := recipes["grok"].FreeTier; f == nil || f.Custom != "unknown" {
+		t.Errorf("grok free tier must stay unknown until a vendor page says otherwise: %+v", f)
+	}
+}
