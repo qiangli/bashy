@@ -287,7 +287,7 @@ func TestGatewayShapeLedgerNamesClient(t *testing.T) {
 	ctx, connect := gatewayShapeServer(t)
 	t.Chdir(home)
 	member := gatewayShapeCaller{tier: "member", user: "member@example.com", circle: "company", groups: "support",
-		task: "task-1", key: "key-1", client: "Claude\nDesktop"}
+		task: "task-1", key: "key-1", client: " Claude\tDesktop "}
 	res, err := connect(member).CallTool(ctx, &mcpsdk.CallToolParams{Name: "shape_wish",
 		Arguments: map[string]any{"host": "home", "app": "notes", "request": "Change the header"}})
 	if err != nil {
