@@ -1,6 +1,9 @@
 # Browser steps run only until the first human permission prompt.
 # Each step also appears, in order, on the generated copy sheet.
 # automation records the vendor's terms; only ui: allowed may set browser: true.
+# desktop records the vendor's own desktop app from the vendor's pages: every
+# operating system is listed (status none where there is no build), and
+# local_mcp says whether the app runs local MCP servers. reuse does not inherit it.
 chatgpt:
   title: ChatGPT
   settings: https://chatgpt.com/plugins
@@ -26,6 +29,17 @@ chatgpt:
     basis: The terms bar programmatic extraction of data or Output; filling the person's own connector form, started by them in their browser and stopped before the trust notice, extracts nothing
     verified: docs 2026-12-01
     sources: [https://openai.com/policies/terms-of-use/]
+  desktop:
+    app: ChatGPT desktop app
+    macos: {status: available, url: "https://chatgpt.com/download/", note: macOS 14 or later}
+    windows: {status: available, url: "https://learn.chatgpt.com/docs/windows/windows-app", note: "Microsoft installer, or winget install --id 9PLM9XGG6VKS -s msstore"}
+    linux: {status: preview, url: "https://learn.chatgpt.com/docs/linux/linux-app", note: "Ubuntu 24.04 and 26.04, Debian 13, Fedora 43 and 44, Arch; x64 and ARM64"}
+    local_mcp: "yes"
+    install: Settings, MCP servers, add a server and choose STDIO; the list is shared with the Codex CLI and IDE extension (~/.codex/config.toml)
+    remote: unknown
+    note: The app combines Chat, Work and Codex. OpenAI documents local servers for the shared Codex configuration; ChatGPT on the web does not read it. The same settings page also adds a Streamable HTTP server by URL.
+    verified: docs 2026-12-01
+    sources: [https://help.openai.com/en/articles/9275200-chatgpt-desktop-app, https://learn.chatgpt.com/docs/app, https://learn.chatgpt.com/docs/windows/windows-app, https://learn.chatgpt.com/docs/linux/linux-app, https://learn.chatgpt.com/docs/extend/mcp]
 dots:
   title: dots
   reuse: chatgpt
@@ -53,6 +67,17 @@ claude:
     basis: The consumer terms bar access to the services through automated or non-human means except with an API key
     verified: docs 2026-12-01
     sources: [https://www.anthropic.com/legal/consumer-terms]
+  desktop:
+    app: Claude Desktop
+    macos: {status: available, url: "https://claude.com/download"}
+    windows: {status: available, url: "https://claude.com/download", note: x64 and ARM64}
+    linux: {status: beta, url: "https://code.claude.com/docs/en/desktop-linux", note: "Ubuntu 22.04 or later, Debian 12 or later; x86_64 and arm64; apt install claude-desktop"}
+    local_mcp: "yes"
+    install: Settings, Desktop app, Extensions; a one-file desktop extension (.mcpb) installs from Advanced settings, Extension Developer, Install Extension
+    remote: "yes"
+    note: Remote connectors work on web, mobile, Cowork, Desktop and Claude Code. Desktop extensions run locally and are only in Claude Desktop and Claude Code, not on web or mobile.
+    verified: docs 2026-12-01
+    sources: [https://claude.com/download, https://code.claude.com/docs/en/desktop-linux, https://support.claude.com/en/articles/10949351-getting-started-with-local-mcp-servers-on-claude-desktop, https://support.claude.com/en/articles/11725091-when-to-use-desktop-and-web-connectors]
 duet:
   title: Claude Duet
   reuse: claude
@@ -83,6 +108,16 @@ gemini:
     basis: The terms bar automated access against machine-readable instructions; no ruling found on filling one's own settings form, so the sheet is used until checked
     verified: docs 2026-12-01
     sources: [https://policies.google.com/terms]
+  desktop:
+    app: Gemini desktop app
+    macos: {status: available, url: "https://gemini.google/desktop/", note: "Apple silicon, macOS 15 or later"}
+    windows: {status: available, url: "https://gemini.google/desktop/", note: "Windows 10 or later, x64 and ARM64"}
+    linux: {status: none}
+    local_mcp: unknown
+    remote: unknown
+    note: Google documents no local MCP servers for the desktop app. A custom app is added by URL in the web app only, and Google names the web and mobile apps, not the desktop app, as the places to use it.
+    verified: docs 2026-12-01
+    sources: [https://gemini.google/desktop/, "https://support.google.com/gemini/answer/17209137?hl=en"]
 spark:
   title: Gemini Spark
   reuse: gemini
@@ -111,11 +146,32 @@ muse:
     ui: guide-only
     basis: There is no connector URL field to fill; the early-access application is the person's own
     verified: live 2026-12-01
+  desktop:
+    app: Meta AI desktop app
+    macos: {status: available, url: "https://ai.meta.com/meta-ai/download/"}
+    windows: {status: none}
+    linux: {status: none}
+    local_mcp: unknown
+    remote: "no"
+    note: Meta's download page offers a macOS build only and names no MCP or connector support. There is no custom connector by URL to share with the app.
+    verified: docs 2026-12-01
+    sources: [https://ai.meta.com/meta-ai/download/]
 codex:
   title: Codex CLI
   reference: https://learn.chatgpt.com/docs/extend/mcp
   cli:
     argv: [codex, mcp, add, bashy-shapeware, --url, "{endpoint}"]
+  desktop:
+    app: ChatGPT desktop app (Codex)
+    macos: {status: available, url: "https://chatgpt.com/download/", note: macOS 14 or later}
+    windows: {status: available, url: "https://learn.chatgpt.com/docs/windows/windows-app", note: "Microsoft installer, or winget install --id 9PLM9XGG6VKS -s msstore"}
+    linux: {status: preview, url: "https://learn.chatgpt.com/docs/linux/linux-app", note: "Ubuntu 24.04 and 26.04, Debian 13, Fedora 43 and 44, Arch; x64 and ARM64"}
+    local_mcp: "yes"
+    install: Settings, MCP servers, add a server and choose STDIO; or edit ~/.codex/config.toml, which the app shares with the Codex CLI and IDE extension
+    remote: "yes"
+    note: Codex is part of the ChatGPT desktop app; the earlier Codex app updates to it. A server added with codex mcp add is in the shared configuration, so the app has it too.
+    verified: docs 2026-12-01
+    sources: [https://learn.chatgpt.com/docs/app, https://learn.chatgpt.com/docs/windows/windows-app, https://learn.chatgpt.com/docs/linux/linux-app, https://learn.chatgpt.com/docs/extend/mcp, https://chatgpt.com/download/]
 opencode:
   title: OpenCode
   reference: https://opencode.ai/docs/mcp-servers/

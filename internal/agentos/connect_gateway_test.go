@@ -273,6 +273,68 @@ func TestGatewayConnectFreeTier(t *testing.T) {
 	}
 }
 
+func TestGatewayConnectDesktop(t *testing.T) {
+	recipes, err := readConnectRecipes(connectRecipes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"chatgpt", "claude", "gemini", "muse", "codex"} {
+		d := recipes[id].Desktop
+		if d == nil {
+			t.Errorf("%s: vendor assistant entry has no desktop entry", id)
+			continue
+		}
+		if d.MacOS.Status == "none" && d.Windows.Status == "none" && d.Linux.Status == "none" {
+			t.Errorf("%s: a desktop entry with no build on any system; drop the app name and say so in note", id)
+		}
+	}
+	// reuse entries are separate products: nothing is claimed for them.
+	for _, id := range []string{"dots", "duet", "spark"} {
+		if recipes[id].Desktop != nil {
+			t.Errorf("%s: reuse entry carries a desktop claim", id)
+		}
+	}
+	if d := recipes["claude"].Desktop; d.LocalMCP != "yes" || d.Linux.Status != "beta" || d.Remote != "yes" {
+		t.Errorf("claude desktop: %+v", d)
+	}
+	if d := recipes["gemini"].Desktop; d.Linux.Status != "none" || d.Linux.URL != "" || d.LocalMCP != "unknown" {
+		t.Errorf("gemini desktop: %+v", d)
+	}
+	good := func() connectDesktop {
+		return connectDesktop{
+			App:      "App",
+			MacOS:    &connectDesktopOS{Status: "available", URL: "https://example.test/mac"},
+			Windows:  &connectDesktopOS{Status: "preview", URL: "https://example.test/win"},
+			Linux:    &connectDesktopOS{Status: "none"},
+			LocalMCP: "yes", Install: "Settings", Remote: "unknown",
+			Verified: "docs 2026-12-01", Sources: []string{"https://example.test/docs"},
+		}
+	}
+	if d := good(); d.validate() != nil {
+		t.Fatalf("valid desktop entry refused: %v", d.validate())
+	}
+	for name, mutate := range map[string]func(*connectDesktop){
+		"app":         func(d *connectDesktop) { d.App = " " },
+		"missing os":  func(d *connectDesktop) { d.Linux = nil },
+		"os status":   func(d *connectDesktop) { d.MacOS.Status = "soon" },
+		"os url":      func(d *connectDesktop) { d.MacOS.URL = "" },
+		"http url":    func(d *connectDesktop) { d.Windows.URL = "http://localhost/win" },
+		"none url":    func(d *connectDesktop) { d.Linux.URL = "https://example.test/linux" },
+		"local_mcp":   func(d *connectDesktop) { d.LocalMCP = "maybe" },
+		"install":     func(d *connectDesktop) { d.Install = "" },
+		"remote":      func(d *connectDesktop) { d.Remote = "" },
+		"verified":    func(d *connectDesktop) { d.Verified = "2026-12-01" },
+		"no source":   func(d *connectDesktop) { d.Sources = nil },
+		"http source": func(d *connectDesktop) { d.Sources = []string{"http://example.test/docs"} },
+	} {
+		d := good()
+		mutate(&d)
+		if d.validate() == nil {
+			t.Errorf("%s: invalid desktop entry accepted", name)
+		}
+	}
+}
+
 func TestGatewayConnectAutomation(t *testing.T) {
 	recipes, err := readConnectRecipes(connectRecipes)
 	if err != nil {

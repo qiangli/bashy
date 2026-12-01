@@ -48,6 +48,90 @@ type connectRecipe struct {
 	CLI           *connectCLI        `yaml:"cli"`
 	FreeTier      *connectFreeTier   `yaml:"free_tier"`
 	Automation    *connectAutomation `yaml:"automation"`
+	Desktop       *connectDesktop    `yaml:"desktop"`
+}
+
+// connectDesktop records the vendor's own desktop app for one assistant:
+// where each operating system gets it, and whether the app runs local MCP
+// servers, so bashy on the same machine can be used directly besides the
+// remote connector. A reuse entry does not inherit it: the claim is about one
+// product. Every operating system is listed, so "none" is said, never implied.
+type connectDesktop struct {
+	App      string            `yaml:"app"`       // the vendor's name for the app
+	MacOS    *connectDesktopOS `yaml:"macos"`     // all three are required
+	Windows  *connectDesktopOS `yaml:"windows"`   //
+	Linux    *connectDesktopOS `yaml:"linux"`     //
+	LocalMCP string            `yaml:"local_mcp"` // yes | no | unknown: runs local (stdio) MCP servers
+	Install  string            `yaml:"install"`   // where a local server is added; required when local_mcp is yes
+	Remote   string            `yaml:"remote"`    // yes | no | unknown: the account's remote connector is usable in the app
+	Note     string            `yaml:"note"`
+	Verified string            `yaml:"verified"` // "live YYYY-MM-DD" or "docs YYYY-MM-DD"
+	Sources  []string          `yaml:"sources"`  // vendor pages, HTTPS, at least one
+}
+
+// connectDesktopOS is one operating system's build of a desktop app.
+type connectDesktopOS struct {
+	Status string `yaml:"status"` // available | preview | beta | none
+	URL    string `yaml:"url"`    // vendor download or install page; empty only for none
+	Note   string `yaml:"note"`   // requirements, package formats
+}
+
+func (d *connectDesktop) validate() error {
+	if d == nil {
+		return nil
+	}
+	if strings.TrimSpace(d.App) == "" {
+		return errors.New("desktop.app is required")
+	}
+	for _, item := range []struct {
+		name string
+		os   *connectDesktopOS
+	}{{"macos", d.MacOS}, {"windows", d.Windows}, {"linux", d.Linux}} {
+		if item.os == nil {
+			return fmt.Errorf("desktop.%s is required; say status: none when the vendor has no build", item.name)
+		}
+		switch item.os.Status {
+		case "available", "preview", "beta":
+			if err := httpsURL(item.os.URL); err != nil {
+				return fmt.Errorf("desktop.%s.url: %w", item.name, err)
+			}
+		case "none":
+			if item.os.URL != "" {
+				return fmt.Errorf("desktop.%s has a url but status none", item.name)
+			}
+		default:
+			return fmt.Errorf("desktop.%s.status must be available, preview, beta or none", item.name)
+		}
+	}
+	for name, value := range map[string]string{"local_mcp": d.LocalMCP, "remote": d.Remote} {
+		switch value {
+		case "yes", "no", "unknown":
+		default:
+			return fmt.Errorf("desktop.%s must be yes, no or unknown", name)
+		}
+	}
+	if d.LocalMCP == "yes" && strings.TrimSpace(d.Install) == "" {
+		return errors.New("desktop.install is required when local_mcp is yes")
+	}
+	if !freeTierVerified.MatchString(d.Verified) {
+		return errors.New("desktop.verified must be \"live YYYY-MM-DD\" or \"docs YYYY-MM-DD\"")
+	}
+	if len(d.Sources) == 0 {
+		return errors.New("desktop.sources needs at least one vendor page")
+	}
+	for _, raw := range d.Sources {
+		if err := httpsURL(raw); err != nil {
+			return fmt.Errorf("desktop.sources: %w", err)
+		}
+	}
+	return nil
+}
+
+func httpsURL(raw string) error {
+	if u, err := url.Parse(raw); err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil {
+		return errors.New("expected an HTTPS URL")
+	}
+	return nil
 }
 
 // connectAutomation records whether the vendor's terms let bashy drive the
@@ -171,6 +255,9 @@ func (r connectRecipe) validate(recipes map[string]connectRecipe) error {
 		return err
 	}
 	if err := r.Automation.validate(); err != nil {
+		return err
+	}
+	if err := r.Desktop.validate(); err != nil {
 		return err
 	}
 	if r.Browser && (r.Automation == nil || r.Automation.UI != "allowed") {
