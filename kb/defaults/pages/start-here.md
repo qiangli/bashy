@@ -52,6 +52,10 @@ to connect machines, satellites, shared apps and assistants; a free first agent 
 Check with `bashy --version`; keep it current with `bashy update`
 (`check-and-upgrade-vendor-assistant-desktop-apps-and-cli-agents-m`).
 
+**Optional, a big time-saver: the bashy live browser extension** (Chrome, Edge, Brave). It lets your
+agent fill online forms in your own signed-in browser while you review and submit:
+`bashy-live-browser-extension`.
+
 ## 4. Pair this computer (outpost) with your account
 
 Pair once, with a code from YOUR OWN account (ai.dhnt.io, Hosts, Generate invite code; or
