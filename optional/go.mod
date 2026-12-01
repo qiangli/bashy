@@ -169,7 +169,7 @@ require (
 	github.com/qiangli/bash v0.0.0-20261122134408-5c52281f7136
 	github.com/qiangli/bashy/custom v0.0.0-00010101000000-000000000000
 	github.com/qiangli/coreutils v0.0.0-20261126163007-96e079612fa5
-	github.com/qiangli/yoke v0.0.0-20261201171538-ef6633863a87
+	github.com/qiangli/yoke v0.0.0-20261201173249-4f89e4500614
 	github.com/spf13/cobra v1.10.2
 	github.com/spf13/pflag v1.0.10
 )
