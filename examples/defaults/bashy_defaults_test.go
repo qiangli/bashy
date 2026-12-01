@@ -59,9 +59,6 @@ func moduleRoot(t *testing.T) string {
 
 func bashyBin(t *testing.T) string {
 	t.Helper()
-	if runtime.GOOS == "windows" {
-		t.Skip("fake bashy is a POSIX shell fixture")
-	}
 	if bin := os.Getenv("DEFAULTS_BASHY_BIN"); bin != "" {
 		return bin
 	}
@@ -69,6 +66,9 @@ func bashyBin(t *testing.T) string {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 		defer cancel()
 		bin := filepath.Join(buildDir, "bashy")
+		if runtime.GOOS == "windows" {
+			bin += ".exe"
+		}
 		cmd := exec.CommandContext(ctx, "go", "build", "-o", bin, "./cmd/bashy")
 		cmd.Dir = moduleRoot(t)
 		if workspace := filepath.Join(filepath.Dir(cmd.Dir), "go.work"); fileExists(workspace) {
@@ -165,6 +165,9 @@ type fixture struct {
 
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("fake bashy is a POSIX shell fixture")
+	}
 	root := t.TempDir()
 	f := &fixture{
 		t:      t,
@@ -436,6 +439,70 @@ func TestMergeReportsShadowedPages(t *testing.T) {
 	}
 	if got := f.registered("outpost-profile"); got != "/mine.bsh" {
 		t.Errorf("merge overwrote the user's command: %q", got)
+	}
+}
+
+// A real Windows child opens the tool manifest with the native filesystem API.
+// Exercise both registration paths with Bashy's drive-mapped source directory.
+func TestApplyReplicateMediaWindows(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("requires the native Windows tool command")
+	}
+	bin := bashyBin(t)
+	root := t.TempDir()
+	home := filepath.Join(root, "bashy home")
+	volume := filepath.VolumeName(home)
+	if len(volume) != 2 || volume[1] != ':' {
+		t.Fatalf("expected a drive-letter temporary directory, got %q", home)
+	}
+	shellHome := "/" + strings.ToLower(volume[:1]) + filepath.ToSlash(home[len(volume):])
+	pin := filepath.Join(home, "src", "bashy")
+	for _, rel := range []string{"examples/api-rods/replicate.yaml", "kb/defaults/pages/probe.md"} {
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(pin, rel)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	manifest, err := os.ReadFile(filepath.Join("..", "api-rods", "replicate.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(pin, "examples", "api-rods", "replicate.yaml"), manifest, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(pin, "kb", "defaults", "pages", "probe.md"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	run := func(args ...string) string {
+		t.Helper()
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		defer cancel()
+		cmd := exec.CommandContext(ctx, bin, args...)
+		cmd.Env = append(os.Environ(),
+			"BASH_ENV=", "BASHY_HOME="+shellHome, "BASHY_HINTS=off",
+			"BASHY_DEFAULTS_BASHY_BIN="+bin,
+			"BASHY_TOOLS_DIR="+filepath.Join(root, "tools"), "BASHY_TOOLS_PATH=",
+			"BASHY_COMMANDS_DIR="+filepath.Join(root, "commands"), "BASHY_COMMANDS_PATH=")
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("%v: %v\n%s", args, err, out)
+		}
+		return string(out)
+	}
+	for _, step := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"apply"}, "replicate-media: registered"},
+		{[]string{"apply"}, "replicate-media: kept your own tool registration"},
+		{[]string{"apply", "--force"}, "replicate-media: replaced"},
+	} {
+		out := run(append([]string{"--bashsharp", "bashy-defaults.bsh"}, step.args...)...)
+		if !strings.Contains(out, step.want) || !strings.Contains(out, "kb defaults: 1 page(s)") {
+			t.Fatalf("%v: missing %q or KB report\n%s", step.args, step.want, out)
+		}
+		if out := run("tool", "show", "replicate-media", "--json"); !strings.Contains(out, "replicate-media") {
+			t.Fatalf("tool show returned no replicate-media entry\n%s", out)
+		}
 	}
 }
 

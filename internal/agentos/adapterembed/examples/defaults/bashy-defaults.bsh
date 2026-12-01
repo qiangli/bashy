@@ -258,6 +258,8 @@ cmd_apply() {
     done
     tool_path="$src/examples/api-rods/replicate.yaml"
     if [ -f "$tool_path" ]; then
+        # The child tool command opens the YAML using native filesystem paths.
+        tool_path=$(registry_path "$tool_path")
         if "$(bashy_bin)" tool show replicate-media --json >/dev/null 2>&1; then
             if [ "$force" = 1 ]; then
                 "$(bashy_bin)" tool add --force "$tool_path" >/dev/null || fail "cannot replace replicate-media tool" 1
