@@ -101,6 +101,7 @@ PROG=bashy-defaults
 # name|path inside the source tree|effects[|door role|provides|route|requires|accepts PTR=RE2]
 DEFAULT_COMMANDS="outpost-profile|examples/outpost-profile/outpost-profile.bsh|read,write,exec
 inventory|examples/inventory/inventory.bsh|read,exec
+vendor-recheck|examples/vendor-recheck/vendor-recheck.bsh|read,exec,net
 satellite-member|examples/satellite-member/satellite-member.bsh|read,write,exec
 onboard|examples/onboard/onboard.bsh|read,write,exec
 satellite-provision|examples/satellite-provision/satellite-provision.bsh|read,write,exec,net
