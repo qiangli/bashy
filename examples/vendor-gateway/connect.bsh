@@ -1,0 +1,340 @@
+#!/usr/bin/env -S bashy --bashsharp
+# connect: connect any vendor agent UI to bashy shapeware (Sprint 767 V5).
+# Prints the per-vendor connect checklist (derived from the umbrella guides
+# docs/client-setup-claude.md, client-setup-chatgpt-work.md and
+# client-setup-gemini.md) and runs the gateway round-trip probe.
+#
+#   connect checklist [claude|chatgpt|gemini|any|all] [--origin ORIGIN]
+#   connect probe ORIGIN [--token TOKEN] [--timeout SECONDS]
+#   connect index [--base URL-PATH]
+#
+# probe runs three steps against the public wire contract and nothing else:
+#   1. discovery      GET  ORIGIN/.well-known/oauth-protected-resource
+#   2. 401 challenge  POST ORIGIN/mcp with no token
+#   3. tools/list     POST ORIGIN/mcp initialize, then tools/list, with a token
+# The token comes from BASHY_GATEWAY_TOKEN (preferred: a --token argument is
+# visible in the process list). It reaches curl on stdin, never in argv.
+# Exit: 0 all three steps passed; 1 a step failed; 2 usage; 3 steps 1 and 2
+# passed and no token was given, so the round trip is incomplete.
+#
+# index prints this skill's entry for a /.well-known/agent-skills/index.json
+# (discovery schema 0.2.0), with the digest of the shipped SKILL.md.
+#
+# Needs curl on PATH for probe; jq, sed, awk and sha256sum are bashy's own.
+
+~~~skill as guide
+---
+name: connect
+description: Print the per-vendor checklist for connecting an agent UI (Claude, ChatGPT, Gemini, any MCP client) to a bashy gateway, and probe a gateway's round trip - discovery, the 401 challenge, tools/list with a token. Use when a user wants to connect a vendor agent UI to bashy shapeware, or when a connector fails to add and you need to know which step breaks.
+metadata:
+  requires: "has=bashy"
+---
+# connect - one bashy gateway, any vendor agent UI
+
+## checklist
+
+`connect checklist [claude|chatgpt|gemini|any|all] [--origin ORIGIN]` prints
+the steps for one vendor or for all of them. Every vendor uses the same MCP
+URL, `ORIGIN/mcp`, with OAuth 2.1 and PKCE.
+
+## probe
+
+`connect probe ORIGIN` checks what an agent UI needs before it can connect:
+
+1. discovery - the protected-resource metadata answers 200 with `resource`
+   and `authorization_servers`.
+2. 401 challenge - `POST /mcp` with no token answers 401 with
+   `WWW-Authenticate: Bearer`.
+3. tools/list - with a token, `initialize` and then `tools/list` answer with
+   the gateway tools. The probe lists them and says whether the typed
+   `shape_*` tools are present.
+
+Set the token in `BASHY_GATEWAY_TOKEN`. Without a token the probe reports
+steps 1 and 2 and exits 3. A failed step exits 1 and names the step.
+
+## index
+
+`connect index` prints the entry that lists the bashy-shapeware skill in a
+site's `/.well-known/agent-skills/index.json`.
+
+## Rules
+
+- ORIGIN is a public HTTPS origin with no path. Plain http is accepted for
+  loopback test gateways only.
+- A refusal is an answer: report the status and the challenge, do not retry
+  with variations.
+- Listing the connector in a vendor directory is the owner's decision. This
+  script never submits anything.
+~~~
+
+set -eu
+export LC_ALL=C
+
+PROG=connect
+TIMEOUT=20
+HERE="$(cd "$(dirname "$0")" && pwd)"
+SKILL_FILE="$HERE/plugin/skills/bashy-shapeware/SKILL.md"
+PROTOCOL=2025-06-18
+
+usage() {
+    echo "Usage: $PROG checklist [claude|chatgpt|gemini|any|all] [--origin ORIGIN]" >&2
+    echo "       $PROG probe ORIGIN [--token TOKEN] [--timeout SECONDS]" >&2
+    echo "       $PROG index [--base URL-PATH]" >&2
+    exit 2
+}
+
+fail() {
+    echo "$PROG: $1" >&2
+    exit "${2:-1}"
+}
+
+need() {
+    command -v "$1" >/dev/null 2>&1 || fail "$1 is required and was not found on PATH"
+}
+
+# ---------------------------------------------------------------- checklist ---
+
+checklist_claude() {
+    cat <<EOF
+Claude (claude.ai web, desktop and mobile): custom connector
+  1. Sign in to claude.ai and open the connector settings.
+  2. Add a custom connector. Server URL: $1/mcp
+  3. Complete the OAuth consent with your bashy account (scopes mcp:read, mcp:write).
+  4. In a new chat ask: "What hosts are reachable on my gateway?" (the hosts tool).
+  5. Mobile: the connector syncs to the Claude apps on the same account.
+     There ask: "Check the status of recent tasks on the gateway." (the task tool).
+  Guide: docs/client-setup-claude.md
+EOF
+}
+
+checklist_chatgpt() {
+    cat <<EOF
+ChatGPT (chatgpt.com work plans): remote MCP connector
+  1. Sign in to chatgpt.com with the work, team or enterprise workspace active.
+  2. Open the workspace connector settings and add a remote MCP connector.
+  3. Endpoint: $1/mcp
+  4. Complete the OAuth consent (PKCE; scopes mcp:read, mcp:write).
+  5. Enable the connector in a chat and ask: "Use the gateway to list my hosts."
+  6. Mobile: the connector is available in the ChatGPT app under the same workspace.
+  Guide: docs/client-setup-chatgpt-work.md (plan gates and the click path are open live checks)
+EOF
+}
+
+checklist_gemini() {
+    cat <<EOF
+Gemini (gemini.google.com, personal account): custom connected app
+  1. Sign in with a personal Google account. Workspace accounts are blocked.
+  2. Check that Gemini Apps Activity is on.
+  3. Open the connected app settings and add a custom connected app.
+  4. Server URL: $1/mcp
+  5. Complete the OAuth consent (scopes mcp:read, mcp:write).
+  6. In a new chat address the app by its @ name: "What hosts are currently online?"
+  7. Mobile: the app appears in the Gemini app on the same account.
+  Guide: docs/client-setup-gemini.md (account gates and the click path are open live checks)
+EOF
+}
+
+checklist_any() {
+    cat <<EOF
+Any MCP client (IDE agents, command-line agents, your own client)
+  1. Register a remote MCP server (Streamable HTTP): $1/mcp
+     Or install the bashy-shapeware plugin and enter the gateway origin: $1
+  2. Let the client run OAuth 2.1 with PKCE (scopes mcp:read, mcp:write).
+     Dynamic client registration is advertised in the authorization server metadata.
+  3. Check that tools/list names the gateway tools, then make one read call (hosts).
+  Before adding the connector anywhere: $PROG probe $1
+EOF
+}
+
+cmd_checklist() {
+    vendor=all
+    origin='https://<gateway-origin>'
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --origin) [ $# -ge 2 ] || usage; origin="${2%/}"; shift 2 ;;
+            -*) usage ;;
+            *) vendor="$1"; shift ;;
+        esac
+    done
+    case "$vendor" in
+        claude) checklist_claude "$origin" ;;
+        chatgpt) checklist_chatgpt "$origin" ;;
+        gemini) checklist_gemini "$origin" ;;
+        any) checklist_any "$origin" ;;
+        all)
+            checklist_claude "$origin"; echo
+            checklist_chatgpt "$origin"; echo
+            checklist_gemini "$origin"; echo
+            checklist_any "$origin"
+            echo
+            echo "Vendor settings pages change. When a click path differs, follow the vendor's current page."
+            ;;
+        *) usage ;;
+    esac
+}
+
+# ------------------------------------------------------------------- probe ---
+
+# request METHOD URL DATA AUTH SESSION
+# Leaves the response in $WORK/hdr and $WORK/body and the status in STATUS.
+# AUTH=1 sends the bearer token; it is passed in a curl config on stdin.
+request() {
+    r_method="$1"; r_url="$2"; r_data="$3"; r_auth="$4"; r_session="$5"
+    : >"$WORK/hdr"; : >"$WORK/body"
+    set -- -sS -q -m "$TIMEOUT" -o "$WORK/body" -D "$WORK/hdr" -X "$r_method" \
+        -H 'Accept: application/json, text/event-stream'
+    if [ -n "$r_data" ]; then
+        set -- "$@" -H 'Content-Type: application/json' -d "$r_data"
+    fi
+    if [ -n "$r_session" ]; then
+        set -- "$@" -H "Mcp-Session-Id: $r_session" -H "MCP-Protocol-Version: $PROTOCOL"
+    fi
+    if [ "$r_auth" = 1 ]; then
+        printf 'header = "Authorization: Bearer %s"\n' "$TOKEN" |
+            curl "$@" -K - "$r_url" 2>"$WORK/err" || r_failed=1
+    else
+        curl "$@" "$r_url" 2>"$WORK/err" || r_failed=1
+    fi
+    if [ "${r_failed:-0}" = 1 ]; then
+        r_failed=0
+        STATUS=000
+        return 0
+    fi
+    # The last status line wins (a 100-continue may precede the real one).
+    STATUS="$(tr -d '\r' <"$WORK/hdr" | awk '/^HTTP\// {s=$2} END {print s}')"
+    [ -n "$STATUS" ] || STATUS=000
+}
+
+# header NAME: the value of a response header, matched without regard to case.
+header() {
+    tr -d '\r' <"$WORK/hdr" | awk -v n="$1" '
+        BEGIN { n = tolower(n) ":" }
+        tolower($1) == n { sub(/^[^:]*:[ \t]*/, ""); v = $0 }
+        END { print v }'
+}
+
+# payload: the JSON-RPC message of the response, from JSON or an SSE stream.
+payload() {
+    case "$(header Content-Type)" in
+        text/event-stream*) tr -d '\r' <"$WORK/body" | sed -n 's/^data: *//p' ;;
+        *) cat "$WORK/body" ;;
+    esac
+}
+
+step_fail() {
+    echo "  $1: FAIL ($2)"
+    if [ -s "$WORK/err" ]; then
+        head -n 1 "$WORK/err" | sed 's/^/     /'
+    fi
+    echo "round trip: failed at step $1"
+    exit 1
+}
+
+cmd_probe() {
+    [ $# -ge 1 ] || usage
+    origin="${1%/}"; shift
+    TOKEN="${BASHY_GATEWAY_TOKEN:-}"
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --token) [ $# -ge 2 ] || usage; TOKEN="$2"; shift 2 ;;
+            --timeout) [ $# -ge 2 ] || usage; TIMEOUT="$2"; shift 2 ;;
+            *) usage ;;
+        esac
+    done
+    case "$origin" in
+        https://?*) ;;
+        http://127.0.0.1:*|http://localhost:*|http://\[::1\]:*) ;;
+        *) fail "ORIGIN must be an https origin (http only for loopback): $origin" 2 ;;
+    esac
+    case "${origin#*://}" in
+        */*) fail "ORIGIN must not carry a path: $origin" 2 ;;
+    esac
+    case "$TIMEOUT" in
+        ''|*[!0-9]*) fail "--timeout must be a number of seconds" 2 ;;
+    esac
+    case "$TOKEN" in
+        *[!A-Za-z0-9._~+/=-]*) fail "the token has characters a bearer token cannot carry" 2 ;;
+    esac
+    need curl
+    WORK="$(mktemp -d)"
+    trap 'rm -rf "$WORK"' EXIT
+
+    echo "probe: $origin"
+
+    # 1. discovery
+    request GET "$origin/.well-known/oauth-protected-resource" "" 0 ""
+    [ "$STATUS" = 200 ] || step_fail "1. discovery" "HTTP $STATUS, expected 200"
+    jq -e '(.resource | type == "string" and length > 0)
+           and (.authorization_servers | type == "array" and length > 0)' \
+        "$WORK/body" >/dev/null 2>&1 ||
+        step_fail "1. discovery" "the metadata does not name resource and authorization_servers"
+    echo "  1. discovery: ok (resource $(jq -r .resource "$WORK/body"))"
+
+    # 2. the 401 challenge
+    init="{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"$PROTOCOL\",\"capabilities\":{},\"clientInfo\":{\"name\":\"bashy-connect-probe\",\"version\":\"0.1.0\"}}}"
+    request POST "$origin/mcp" "$init" 0 ""
+    [ "$STATUS" = 401 ] || step_fail "2. 401 challenge" "HTTP $STATUS, expected 401 without a token"
+    challenge="$(header WWW-Authenticate)"
+    case "$challenge" in
+        [Bb][Ee][Aa][Rr][Ee][Rr]*) ;;
+        *) step_fail "2. 401 challenge" "WWW-Authenticate is ${challenge:-missing}, expected Bearer" ;;
+    esac
+    case "$challenge" in
+        *resource_metadata=*) echo "  2. 401 challenge: ok (Bearer, names resource_metadata)" ;;
+        *) echo "  2. 401 challenge: ok (Bearer)" ;;
+    esac
+
+    # 3. tools/list with the token
+    if [ -z "$TOKEN" ]; then
+        echo "  3. tools/list: not run (set BASHY_GATEWAY_TOKEN)"
+        echo "round trip: incomplete (2 of 3 steps)"
+        exit 3
+    fi
+    request POST "$origin/mcp" "$init" 1 ""
+    [ "$STATUS" = 200 ] || step_fail "3. tools/list" "initialize answered HTTP $STATUS with the token"
+    payload | jq -e '.result.protocolVersion' >/dev/null 2>&1 ||
+        step_fail "3. tools/list" "initialize did not answer an MCP result"
+    session="$(header Mcp-Session-Id)"
+    request POST "$origin/mcp" '{"jsonrpc":"2.0","method":"notifications/initialized"}' 1 "${session:-}"
+    request POST "$origin/mcp" '{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}' 1 "${session:-}"
+    [ "$STATUS" = 200 ] || step_fail "3. tools/list" "HTTP $STATUS, expected 200"
+    payload | jq -r 'select(.id == 2) | .result.tools[]?.name' >"$WORK/tools" 2>/dev/null || true
+    [ -s "$WORK/tools" ] || step_fail "3. tools/list" "the answer lists no tools"
+    count="$(grep -c . "$WORK/tools")"
+    shape="$(grep -c '^shape_' "$WORK/tools" || true)"
+    echo "  3. tools/list: ok ($count tools, $shape typed shape tools)"
+    sed 's/^/     - /' "$WORK/tools"
+    if [ "$shape" = 0 ]; then
+        echo "     note: no shape_* tools; shaping on this gateway goes through run [\"shape\", ...]"
+    fi
+    echo "round trip: ok (3 of 3 steps)"
+}
+
+# ------------------------------------------------------------------- index ---
+
+cmd_index() {
+    base=/.well-known/agent-skills
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --base) [ $# -ge 2 ] || usage; base="${2%/}"; shift 2 ;;
+            *) usage ;;
+        esac
+    done
+    [ -f "$SKILL_FILE" ] || fail "skill file not found: plugin/skills/bashy-shapeware/SKILL.md"
+    digest="$(sha256sum "$SKILL_FILE" | awk '{print $1}')"
+    description="$(sed -n 's/^description: //p' "$SKILL_FILE" | head -n 1)"
+    D="$description" U="$base/bashy-shapeware/SKILL.md" H="sha256:$digest" jq -n '{
+        "$schema": "https://schemas.agentskills.io/discovery/0.2.0/schema.json",
+        skills: [{name: "bashy-shapeware", type: "skill-md", description: $ENV.D, url: $ENV.U, digest: $ENV.H}]
+    }'
+}
+
+[ $# -gt 0 ] || usage
+verb="$1"
+shift
+case "$verb" in
+    checklist) cmd_checklist "$@" ;;
+    probe) cmd_probe "$@" ;;
+    index) cmd_index "$@" ;;
+    *) usage ;;
+esac

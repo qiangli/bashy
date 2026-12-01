@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-plugin-manifest.json",
+  "name": "bashy-shapeware",
+  "version": "0.1.0",
+  "description": "Shape your apps in words from any agent UI: wish, preview, approve and undo through the bashy gateway MCP server.",
+  "author": {
+    "name": "bashy",
+    "url": "https://github.com/qiangli/bashy"
+  },
+  "homepage": "https://github.com/qiangli/bashy",
+  "repository": "https://github.com/qiangli/bashy",
+  "license": "BSD-3-Clause",
+  "keywords": ["bashy", "shapeware", "software-shaping", "mcp"],
+  "mcpServers": {
+    "bashy-gateway": {
+      "type": "http",
+      "url": "${user_config.gateway_origin}/mcp"
+    }
+  },
+  "userConfig": {
+    "gateway_origin": {
+      "type": "string",
+      "title": "Gateway origin",
+      "description": "The HTTPS origin of your bashy gateway, with no path and no trailing slash. The MCP endpoint is <origin>/mcp; OAuth 2.1 metadata is discovered from <origin>/.well-known/.",
+      "required": true
+    }
+  }
+}
