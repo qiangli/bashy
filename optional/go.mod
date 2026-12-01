@@ -166,7 +166,7 @@ replace github.com/cyphar/filepath-securejoin => github.com/qiangli/yoke/externa
 replace github.com/mattn/go-runewidth => github.com/qiangli/yoke/external/runewidth v0.0.0-20261025041311-99ef13338402
 
 require (
-	github.com/qiangli/bash v0.0.0-20261122134408-5c52281f7136
+	github.com/qiangli/bash v0.0.0-20261201012621-1e0f072dcd43
 	github.com/qiangli/bashy/custom v0.0.0-00010101000000-000000000000
 	github.com/qiangli/coreutils v0.0.0-20261126163007-96e079612fa5
 	github.com/qiangli/yoke v0.0.0-20261201210242-69b7ac6f1ca0
