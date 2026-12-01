@@ -279,6 +279,14 @@ func normalizeCommandName(name string) string {
 func confirmHandler() func(interp.ExecHandlerFunc) interp.ExecHandlerFunc {
 	return func(next interp.ExecHandlerFunc) interp.ExecHandlerFunc {
 		return func(ctx context.Context, args []string) error {
+			// The session gate at audit has already obtained any required grant.
+			// A decorator may narrow to what-if, but cannot weaken the level.
+			if session := autopilotFrom(ctx); session != nil {
+				if st, ok := confirmStateFrom(ctx); ok && st.mode == confirmWhatIf && impactOf(autopilotEffects(args)) != impactNone {
+					return nil
+				}
+				return next(ctx, args)
+			}
 			st, ok := confirmStateFrom(ctx)
 			if !ok || len(args) == 0 {
 				return next(ctx, args)
@@ -401,8 +409,12 @@ func emitConfirmYield(w io.Writer, fn, tok, op, eff, approvalID string, cause er
 	if approvalID != "" {
 		decide = fmt.Sprintf("; approval %s: `bashy approve allow %s` or `bashy approve deny %s`", approvalID[:8], approvalID[:8], approvalID[:8])
 	}
-	err := fmt.Errorf("input required: confirm %s: %s (effects: %s): %v%s; resume with %s --confirm=%s:yes ... or --confirm=%s:no ...",
-		tok, op, eff, cause, decide, fn, tok, tok)
+	tail := "..."
+	if strings.HasPrefix(fn, "bashy autopilot level ") {
+		tail = "-- COMMAND"
+	}
+	err := fmt.Errorf("input required: confirm %s: %s (effects: %s): %v%s; resume with %s --confirm=%s:yes %s or --confirm=%s:no %s",
+		tok, op, eff, cause, decide, fn, tok, tail, tok, tail)
 	weavecli.EmitError(w, mode, fn, weavecli.ExitInputRequired, err)
 }
 

@@ -104,6 +104,31 @@ func auditHandler(w *audit.Writer, actor audit.Actor, host string) func(interp.E
 			if len(args) == 0 {
 				return next(ctx, args)
 			}
+			if session := autopilotFrom(ctx); session != nil {
+				start := time.Now()
+				effects := containedEffects(ctx, args[0], autopilotEffects(args))
+				cap, _ := advice.CapFrom(ctx)
+				choice := "allow"
+				ctx = context.WithValue(ctx, confirmReceiptKey{}, func(d ask.Decision) error {
+					choice = "override"
+					return session.record(ctx, args, effects, "override", "person allowed the queued operation once", d)
+				})
+				run, err := session.gate(ctx, args, effects, len(cap.Exceeded(effects)) > 0)
+				if err == nil && run {
+					err = next(ctx, args)
+				} else {
+					choice = "deny"
+					if status, _ := exitStatusOf(err); status == 6 {
+						choice = "yield"
+					}
+				}
+				if w != nil {
+					argv, masked := audit.Redact(args)
+					status, _ := exitStatusOf(err)
+					_, _ = w.Append(audit.Record{Time: start.UTC().Format(time.RFC3339Nano), Actor: actor, Argv: argv, Binary: baseName(args[0]), Cwd: safeHandlerDir(ctx), Effects: effects, Host: host, Decision: choice, Exit: status, DurationMs: time.Since(start).Milliseconds(), Redactions: masked})
+				}
+				return err
+			}
 			start := time.Now()
 
 			effects := containedEffects(ctx, args[0], effectsForCtx(ctx, args[0]))

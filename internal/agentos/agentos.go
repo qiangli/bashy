@@ -136,7 +136,7 @@ var (
 	// the one thing an ACP host puts in its `command:` slot. A bare shim would
 	// put a JSON-RPC server behind a three-letter word in every interactive
 	// shell, which no script should ever reach by accident.
-	directFrontDoorVerbs = []string{"ycode", "install-agent", "mb", "ping", "out", "full", "awd", "supervisord", "service", "llm", "limit", "proxy", "outpost", "connect", "linux", "mod", "explain", "approve", "tmpl", "acp", "share"}
+	directFrontDoorVerbs = []string{"autopilot", "ycode", "install-agent", "mb", "ping", "out", "full", "awd", "supervisord", "service", "llm", "limit", "proxy", "outpost", "connect", "linux", "mod", "explain", "approve", "tmpl", "acp", "share"}
 	agentModeShimVerbs   = []string{"go", "cmake", "clang", "zig", "node", "npm", "npx", "pnpm", "yarn", "python", "pip", "uv", "mise", "cargo", "rustc", "rustup", "rust", "pwsh", "git-scm", "curl"}
 	// doctor/context/audit folded into `inspect` on 2026-09-12: same bodies,
 	// reachable as `bashy <name>` for existing callers, listed under --all.
@@ -586,6 +586,17 @@ func Dispatch() {
 		return nil
 	})
 	mws := observingExecMiddlewares()
+	if os.Args[1] != "autopilot" {
+		session, levelErr := autopilotEnvironment(nil)
+		if levelErr != nil {
+			fmt.Fprintln(os.Stderr, levelErr)
+			os.Exit(2)
+		}
+		if session != nil {
+			mws = append([]func(interp.ExecHandlerFunc) interp.ExecHandlerFunc{session.middleware}, mws...)
+		}
+	}
+
 	for i := len(mws) - 1; i >= 0; i-- {
 		h = mws[i](h)
 	}
@@ -664,7 +675,7 @@ func runSprintDispatch(args []string, stdout, stderr io.Writer) int {
 }
 
 func isFrontDoorInvocation(name string) bool {
-	if name == "remote" {
+	if name == "remote" || name == "autopilot" {
 		return true
 	}
 	if name == "" || name[0] == '-' || name[0] == '+' || strings.ContainsRune(name, os.PathSeparator) || strings.ContainsRune(name, '/') {
@@ -793,6 +804,8 @@ func dispatchWithContext(ctx context.Context) {
 	// dispatchMeta.
 	dispatchMeta(os.Args)
 	switch os.Args[1] {
+	case "autopilot":
+		dispatchExit(runAutopilot(os.Args[2:], os.Stdin, os.Stdout, os.Stderr))
 	case "help":
 		dispatchExit(dispatchHelp(os.Args[2:]))
 	case "proxy":
@@ -1809,8 +1822,23 @@ func observingExecMiddlewares() []func(interp.ExecHandlerFunc) interp.ExecHandle
 	return mws
 }
 
-func wireExec(opts []interp.RunnerOption, posix bool, env []string, stdin io.Reader, stdout, stderr io.Writer, initialDryRun bool) []interp.RunnerOption {
-	if os.Getenv(adapterExecEnv) == "1" {
+func wireExec(opts []interp.RunnerOption, posix bool, env []string, stdin io.Reader, stdout, stderr io.Writer, initialDryRun bool, sessions ...*autopilotSession) []interp.RunnerOption {
+	session, levelErr := autopilotEnvironment(env)
+	if len(sessions) > 0 {
+		session = sessions[0]
+	}
+	if levelErr != nil || (posix && session != nil) {
+		return append(opts, func(*interp.Runner) error {
+			if levelErr != nil {
+				return levelErr
+			}
+			return fmt.Errorf("autopilot: --posix cannot enforce a level")
+		})
+	}
+	if session != nil {
+		opts = append(opts, interp.OpenHandler(session.openHandler()))
+	}
+	if os.Getenv(adapterExecEnv) == "1" && session == nil {
 		_ = os.Unsetenv(adapterExecEnv)
 		cleanEnv := env
 		if len(cleanEnv) == 0 {
@@ -1920,6 +1948,9 @@ func wireExec(opts []interp.RunnerOption, posix bool, env []string, stdin io.Rea
 	// run; the advisor is next (it reads the exit to advise); dry-run and the
 	// coreutils userland handler are innermost.
 	mws := observingExecMiddlewares()
+	if session != nil {
+		mws = append([]func(interp.ExecHandlerFunc) interp.ExecHandlerFunc{session.middleware}, mws...)
+	}
 	// The agentic history recorder sits just inside audit and just outside the
 	// advisor. Inside audit because audit's chained record must remain the
 	// outermost account of what happened; outside the advisor because the

@@ -305,6 +305,10 @@ var bashyOwnedVerbAtlas = map[string]atlas.Entry{
 	// approve settles the queue of pending human decisions. Allowing a held
 	// operation grants authority, so it is declared priv: a @confirm body
 	// cannot dispatch it without the human answering for it.
+	"autopilot": {
+		Stage: atlas.StageCross, Group: atlas.GroupPlatform, Tier: atlas.TierUserland,
+		Effects: []string{atlas.EffExec}, Stability: atlas.StabilityExperimental,
+	},
 	"approve": {
 		Stage: atlas.StageCross, Group: atlas.GroupPlatform, Tier: atlas.TierUserland,
 		Caps: []string{atlas.CapJSON}, Effects: []string{atlas.EffPriv},

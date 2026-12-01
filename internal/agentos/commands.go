@@ -589,6 +589,7 @@ var verbSynopsis = map[string]string{
 	"out":                "recover complete command output by its digest-prefix handle",
 	"full":               "run one command with output reduction disabled",
 	"awd":                "run one command in another directory and return (the awd builtin, from the front door)",
+	"autopilot":          "run a command at observe, approve or auto inside an effect envelope; children only narrow",
 	"limit":              "run one command under k8s-style resource limits on its whole process tree: --memory, --pids, --disk (the @limit wrapper)",
 	"genie":              "solve a task with genie on a local model or in a file sandbox through the scoped model door: TASK, --contained, build, doctor",
 	"ycode":              "the engine for agents declared in YAML: run an agent.yaml (--file) or the builtin one; its session controls live here too",
