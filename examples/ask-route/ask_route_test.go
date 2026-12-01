@@ -91,14 +91,17 @@ type buildError struct {
 
 func (e *buildError) Error() string { return e.err.Error() + "\n" + e.out }
 
-// fakeBashy answers `kb search` with one hit for questions mentioning
-// "deploy freeze" and with nothing otherwise.
+// fakeBashy answers `kb search --json` with the real JSON shape:
+// {"pages":[...],"report":{...}}. A hit carries one page with slug
+// deploy-freeze-window; a miss carries an empty pages list (the real
+// kb exits 0 on a miss with pages empty, so only the list length
+// distinguishes hit from miss).
 const fakeBashy = `#!/bin/sh
 case "$1 $2" in
   "kb search")
     case "$*" in
-      *"deploy freeze"*) echo "deploy-freeze-window  When the deploy freeze applies" ;;
-      *) : ;;
+      *"deploy freeze"*) printf '%s\n' '{"pages":[{"slug":"deploy-freeze-window","ref":"kb:deploy-freeze-window","title":"When the deploy freeze applies"}],"report":{"total":2,"eligible":2}}' ;;
+      *) printf '%s\n' '{"pages":[],"report":{"total":2,"eligible":2}}' ;;
     esac
     ;;
   *) echo "fake bashy: unexpected $*" >&2; exit 1 ;;
@@ -160,10 +163,11 @@ func (f *fixture) run(args ...string) (string, int) {
 }
 
 type routeRow struct {
-	Kind   string `json:"kind"`
-	Key    string `json:"key"`
-	Choice string `json:"choice"`
-	Reason string `json:"reason"`
+	Kind      string `json:"kind"`
+	Key       string `json:"key"`
+	Choice    string `json:"choice"`
+	Reason    string `json:"reason"`
+	Authority string `json:"authority"`
 }
 
 func (f *fixture) rows() []routeRow {
@@ -240,6 +244,9 @@ func TestKBHitAndManagerFallthrough(t *testing.T) {
 	if code != 0 || !strings.Contains(out, "source: kb") {
 		t.Fatalf("kb route: exit %d\n%s", code, out)
 	}
+	if !strings.Contains(out, "deploy-freeze-window") {
+		t.Errorf("kb route should name pages[0].slug in output:\n%s", out)
+	}
 	out, code = f.run("--kind", "fact", "Which venue runs the weekly report job?")
 	if code != 0 || !strings.Contains(out, "source: manager") {
 		t.Fatalf("manager route: exit %d\n%s", code, out)
@@ -247,6 +254,32 @@ func TestKBHitAndManagerFallthrough(t *testing.T) {
 	rows := f.rows()
 	if rows[0].Choice != "kb" || rows[1].Choice != "manager" {
 		t.Errorf("choices = %q, %q; want kb, manager", rows[0].Choice, rows[1].Choice)
+	}
+	if !strings.Contains(rows[0].Reason, "deploy-freeze-window") || !strings.Contains(rows[0].Authority, "deploy-freeze-window") {
+		t.Errorf("kb row = %+v, want pages[0].slug in reason and authority", rows[0])
+	}
+}
+
+// A kb miss (the real kb exits 0 with {"pages":[],"report":{...}})
+// must not be mistaken for a hit; the question falls through to the
+// sprint manager. Regression test for the --brief miss, whose prose
+// report matched none of the old miss patterns.
+func TestKBMissFallsThroughToManager(t *testing.T) {
+	f := newFixture(t)
+	out, code := f.run("--kind", "fact", "Which venue runs the weekly report job?")
+	if code != 0 {
+		t.Fatalf("manager route on kb miss: exit %d\n%s", code, out)
+	}
+	if !strings.Contains(out, "source: manager") {
+		t.Errorf("kb miss should fall through to manager, got:\n%s", out)
+	}
+	if strings.Contains(out, "source: kb") {
+		t.Errorf("kb miss must not route to kb:\n%s", out)
+	}
+	rows := f.rows()
+	last := rows[len(rows)-1]
+	if last.Choice != "manager" {
+		t.Errorf("last row choice = %q, want manager on kb miss", last.Choice)
 	}
 }
 

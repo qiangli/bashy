@@ -95,7 +95,9 @@ and no rule falls through to manager/person. No network.
 
 ~~~go as route
 import (
+	"encoding/json"
 	"os"
+	"strings"
 
 	"github.com/qiangli/yoke/pkg/decision"
 )
@@ -114,6 +116,25 @@ func candidates() []decision.Option {
 // directly; D3 must use the same options to land on the same key.
 func Key(question string) string {
 	return decision.KeyOf(question, candidates())
+}
+
+// KbSlug parses `bashy kb search --json` output of the form
+// {"pages":[{"slug":...}],"report":{...}} and returns pages[0].slug.
+// It returns "" on empty pages, malformed JSON, or an empty slug, so
+// the caller counts only a non-empty result as a kb hit.
+func KbSlug(raw string) string {
+	var doc struct {
+		Pages []struct {
+			Slug string `json:"slug"`
+		} `json:"pages"`
+	}
+	if err := json.Unmarshal([]byte(strings.TrimSpace(raw)), &doc); err != nil {
+		return ""
+	}
+	if len(doc.Pages) == 0 {
+		return ""
+	}
+	return strings.TrimSpace(doc.Pages[0].Slug)
 }
 
 // Append writes one route row through decision.Append (the only
@@ -235,19 +256,20 @@ done
 IFS=$oldifs
 
 # (2) The kb. A hit needs at least half the question's terms covered,
-# so a merely ranked page does not count as an answer.
-kb_out=$("$(bashy_bin)" kb search --brief --k 1 --min-coverage 0.5 "$question" 2>/dev/null) || kb_out=""
-case "$kb_out" in
-    ""|*not-found*|*"no results"*) ;;
-    *)
-        hit=$(printf '%s\n' "$kb_out" | head -n 1)
-        choice=kb reason="kb page answers this question: $hit" authority="kb:search#$key"
-        record || true
-        echo "source: kb"
-        echo "reason: $reason"
-        echo "key: $key"
-        exit 0 ;;
-esac
+# so a merely ranked page does not count as an answer. The JSON form
+# prints {"pages":[...],"report":{...}}; only a non-empty pages list
+# counts as a hit (a miss exits 0 with an empty list and a prose
+# report in --brief mode, which is not machine-readable).
+kb_out=$("$(bashy_bin)" kb search --json --k 1 --min-coverage 0.5 "$question" 2>/dev/null) || kb_out=""
+slug := route.KbSlug(kb_out)
+if [ -n "$slug" ]; then
+    choice=kb reason="kb page answers this question: $slug" authority="kb:$slug#$key"
+    record || true
+    echo "source: kb"
+    echo "reason: $reason"
+    echo "key: $key"
+    exit 0
+fi
 
 # (3) Local-model slot: empty in this MVP; Sprint 760 N3 fills it.
 
