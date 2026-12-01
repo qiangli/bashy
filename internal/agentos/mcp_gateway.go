@@ -9,6 +9,8 @@ import (
 	"strings"
 
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/qiangli/yoke/pkg/atlas"
+	"github.com/qiangli/yoke/pkg/meet"
 	"github.com/qiangli/yoke/pkg/weave"
 )
 
@@ -17,6 +19,9 @@ import (
 const (
 	mcpGatewayTaskHeader = "X-Gateway-Task-Id"
 	mcpGatewayKeyHeader  = "X-Gateway-Idempotency-Key"
+	// The master also names the calling client (the OAuth client name of a
+	// vendor chat UI) on a typed shape call. Attribution only.
+	mcpGatewayClientHeader = "X-Gateway-Client"
 )
 
 // mcpGatewayState answers a duplicate sync call whose first execution has
@@ -36,6 +41,20 @@ func mcpGatewayExecute(ctx context.Context, call *mcpsdk.CallToolRequest, next f
 	var header http.Header
 	if call.Extra != nil {
 		header = call.Extra.Header
+	}
+	// A typed shape tool settles its caller's tier and its gate before any
+	// claim: a refused or gated call must leave the key free for the pull
+	// route, exactly like a gated run_tool call.
+	if tool, ok := atlas.LookupTypedTool(call.Params.Name); ok {
+		if res := mcpGatewayShapeGate(ctx, call, tool); res != nil {
+			return res, nil
+		}
+	}
+	if _, room := gatewayRoomEffects[call.Params.Name]; room {
+		member, _, valid := gatewayRoomIdentity(header)
+		if !valid || !meet.GatewayRoomAdmitted(ctx, member) {
+			return mcpGatewayRefusal("meet room access refused"), nil
+		}
 	}
 	taskID := strings.TrimSpace(header.Get(mcpGatewayTaskHeader))
 	key := strings.TrimSpace(header.Get(mcpGatewayKeyHeader))
