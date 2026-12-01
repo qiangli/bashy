@@ -18,6 +18,9 @@ source:
 created: "2026-12-01T17:27:43Z"
 ---
 
+**Any assistant. Your computer. Your people.** dhnt lets any AI assistant safely work on your own
+computer, and with the people you work with, whatever assistant they use. You approve what matters.
+
 **One address: https://ai.dhnt.io/** Everything else starts from it. This page is the map, in order;
 each step links the page with the details.
 

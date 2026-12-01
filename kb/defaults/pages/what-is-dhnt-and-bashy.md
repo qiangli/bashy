@@ -19,6 +19,11 @@ What dhnt and bashy are, in three versions: pick the one that fits you, or the p
 Agents helping a person: use that person's version, show one concrete thing first, and ask before any
 install or sign-in. The full setup map is kb page `start-here`.
 
+**Any assistant. Your computer. Your people.** Your AI assistant is stuck inside its app: it can't do
+things on your own computer, and it can't work with your friend who uses a different one. dhnt lets any AI
+assistant safely work on your own computer, and with the people you work with, whatever assistant they
+use. You approve what matters.
+
 ## 1. You know nothing about this: someone sets it up for you
 
 dhnt lets your AI helper do things for you on your own computer, safely, and share with your family or
