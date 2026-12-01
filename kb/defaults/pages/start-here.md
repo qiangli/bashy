@@ -35,6 +35,8 @@ step 1 can be free with no account. Satellites (step 6) are for later, when you 
 **Already partly set up?** `bashy inventory` (or kb page `inventory-what-is-installed-for-dhnt-bashy`
 without bashy) shows what is in place and what is left for the fullest dhnt.io experience.
 
+New to all this, or explaining it to someone? Plain-language overview: kb page `what-is-dhnt-and-bashy`.
+
 ## 1. Get an agent
 
 - Already use ChatGPT (dots), Claude (Duet), Gemini (Spark) or Meta AI (Muse)? Keep it; step 5 connects it.
