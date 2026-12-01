@@ -39,6 +39,12 @@ named in the profile preferences; nothing else is read), connected means the loc
 `extension_connected=true`. Not installed: recommend installing it. Installed but not connected: start
 `bashy browser --mode live hub` and click Connect this tab.
 
+It also reads the default browser (macOS LaunchServices `https` handler, Linux `xdg-settings get
+default-web-browser`, Windows `https` UserChoice ProgId) and aims the recommendation there: a Chromium
+default (Chrome, Edge, Brave) gets the extension first; when the copy is in another browser it suggests
+adding one to the default too (optional); a Safari or Firefox default cannot run it, so the
+recommendation goes to an installed Chromium browser.
+
 Checks are gradual: some become possible only after a prerequisite is in place. A row whose
 prerequisite is missing says `blocked` and names it (the browser extension needs a Chromium browser; the
 assistant connector needs a dhnt account), and opens up on a later run. "Next step:" names the first row

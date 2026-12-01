@@ -77,7 +77,7 @@ row() {
         printf '%-28s %-10s %-34s %s\n' "$1" "$2" "$3" "$4"
     fi
     case "$2" in
-        STATUS) ;;
+        STATUS|info) ;;
         ok|ready) TOTAL=$((TOTAL + 1)); HAVE=$((HAVE + 1)) ;;
         blocked) TOTAL=$((TOTAL + 1)) ;;
         optional) TOTAL=$((TOTAL + 1)); [ -n "$NEXT_OPTIONAL" ] || NEXT_OPTIONAL="$1: $4" ;;
@@ -165,6 +165,39 @@ extension_installed() {
     done | paste -sd, - 2>/dev/null
 }
 
+# default_browser prints chrome, edge, brave, chromium, safari, firefox, other or unknown.
+default_browser() {
+    id=""
+    case "$(os_name)" in
+        macos)
+            id=$(plutil -convert json -o - "$HOME/Library/Preferences/com.apple.LaunchServices/com.apple.launchservices.secure.plist" 2>/dev/null |
+                jq -r '.LSHandlers[] | select(.LSHandlerURLScheme == "https") | .LSHandlerRoleAll' 2>/dev/null | head -1) ;;
+        linux)
+            id=$(xdg-settings get default-web-browser 2>/dev/null) ;;
+        windows)
+            id=$(reg query 'HKCU\Software\Microsoft\Windows\Shell\Associations\UrlAssociations\https\UserChoice' /v ProgId 2>/dev/null | grep -i progid) ;;
+    esac
+    case "$(printf '%s' "$id" | tr '[:upper:]' '[:lower:]')" in
+        "") echo unknown ;;
+        *edge*|*msedgehtm*) echo edge ;;
+        *brave*) echo brave ;;
+        *chromium*) echo chromium ;;
+        *chrome*) echo chrome ;;
+        *safari*) echo safari ;;
+        *firefox*) echo firefox ;;
+        *) echo other ;;
+    esac
+}
+
+check_default_browser() {
+    DEFAULT_BROWSER=$(default_browser)
+    case "$DEFAULT_BROWSER" in
+        chrome|edge|brave|chromium) row "default browser" "ok" "$DEFAULT_BROWSER (bashy live works here)" "-" ;;
+        safari|firefox) row "default browser" "info" "$DEFAULT_BROWSER (no bashy live; use a Chromium browser for forms)" "bashy-live-browser-extension" ;;
+        *) row "default browser" "info" "$DEFAULT_BROWSER" "-" ;;
+    esac
+}
+
 check_extension() {
     if [ "$BROWSER" = 0 ]; then
         row "bashy live extension" "blocked" "needs a Chromium browser" "bashy-live-browser-extension"
@@ -173,12 +206,23 @@ check_extension() {
     where=$(extension_installed)
     s=$(bashy browser --mode live status 2>/dev/null | head -1)
     case "$s" in
-        *extension_connected=true*) row "bashy live extension" "ok" "connected${where:+ (in $where)}" "-" ;;
+        *extension_connected=true*)
+            row "bashy live extension" "ok" "connected${where:+ (in $where)}" "-"
+            case "$DEFAULT_BROWSER" in
+                chrome|edge|brave|chromium)
+                    if [ -n "$where" ] && ! printf '%s' "$where" | tr '[:upper:]' '[:lower:]' | grep -q "$DEFAULT_BROWSER"; then
+                        row "bashy live in $DEFAULT_BROWSER" "optional" "your default browser has no copy yet" "bashy-live-browser-extension"
+                    fi ;;
+            esac ;;
         *)
             if [ -n "$where" ]; then
                 row "bashy live extension" "add" "installed in $where, not connected" "bashy-live-browser-extension (start the hub, Connect this tab)"
             else
-                row "bashy live extension" "add" "not installed (saves time on forms)" "bashy-live-browser-extension"
+                case "$DEFAULT_BROWSER" in
+                    chrome|edge|brave|chromium) target="your default browser, $DEFAULT_BROWSER" ;;
+                    *) target="an installed Chromium browser" ;;
+                esac
+                row "bashy live extension" "add" "not installed; add it to $target" "bashy-live-browser-extension"
             fi ;;
     esac
 }
@@ -227,6 +271,7 @@ stock() {
     check_bashy
     check_outpost
     check_browsers
+    check_default_browser
     check_extension
     check_desktop_apps
     check_cli_agents
