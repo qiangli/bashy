@@ -1,0 +1,80 @@
+---
+id: 01a232a5-e706-7cf8-a488-8d57e8c955c1
+seq: 48
+form: page
+type: runbook
+title: 'Start here: from https://ai.dhnt.io/ to an agent, an account, bashy, your machines and satellites'
+description: 'The map for people and agents: the one address (https://ai.dhnt.io/), then in order: get an agent (vendor assistant or free OpenCode), sign up (Google, GitHub, LinkedIn), install bashy, pair this computer (outpost), connect the assistant, satellites, shaping. WHEN anyone or any agent starts with dhnt or bashy from nothing (keywords: start, onboarding, getting started, first steps, sign up, install, pair, satellite)'
+tags:
+    - start
+    - onboarding
+    - bashy
+    - outpost
+    - satellite
+status: candidate
+evidence: '2026-12-01: every linked slug exists in kb/defaults; install one-liners from the bashy README; sign-in routes /cloud/login/{google,github,linkedin} and the requested scopes (email + basic profile) read from cloudbox; free path verified from an empty HOME.'
+source:
+    tool: claude
+created: "2026-12-01T17:27:43Z"
+---
+
+**One address: https://ai.dhnt.io/** Everything else starts from it. This page is the map, in order;
+each step links the page with the details.
+
+- People: open https://ai.dhnt.io/ and follow the steps below (they are also on the home page).
+- Agents of any vendor's tool: read `https://ai.dhnt.io/kb/start-here.md` (this page), then
+  `https://ai.dhnt.io/kb/index.json` for every page. With bashy installed, the same pages are
+  `bashy kb show <slug>` (same slugs; also on GitHub under `kb/defaults/pages/` in qiangli/bashy).
+- Agents connected to the dhnt connector can call its `kb_search` and `kb_show` tools.
+- Ask the person before every install, sign-in, approval or payment; continue with what is already
+  done if they decline.
+
+## 1. Get an agent
+
+- Already use ChatGPT (dots), Claude (Duet), Gemini (Spark) or Meta AI (Muse)? Keep it; step 5 connects it.
+  Desktop apps per OS: `install-a-vendor-assistant-s-desktop-app-dots-duet-spark-muse-an`.
+- No agent, subscription or key: `get-a-free-ai-agent-with-bashy-no-account-no-key` (install bashy, then
+  `bashy opencode --model big-pickle`; free, no sign-in).
+
+## 2. Sign up at ai.dhnt.io
+
+Open https://ai.dhnt.io/ and sign in with an existing Google (Gmail), GitHub or LinkedIn account; there
+is no new password, and dhnt asks only for the email address and basic profile. The account is needed
+to connect machines, satellites, shared apps and assistants; a free first agent (step 1) works without it.
+
+## 3. Install bashy on your computer
+
+| OS | Command |
+|---|---|
+| macOS, Linux | `curl -fsSL https://dhnt.io/install.sh \| sh -s -- --no-service` |
+| Windows (PowerShell) | `& ([scriptblock]::Create((irm https://dhnt.io/install.ps1))) -NoService` |
+
+Check with `bashy --version`; keep it current with `bashy update`
+(`check-and-upgrade-vendor-assistant-desktop-apps-and-cli-agents-m`).
+
+## 4. Pair this computer (outpost) with your account
+
+Pair once, with a code from YOUR OWN account (ai.dhnt.io, Hosts, Generate invite code; or
+`bashy paired-host invite`), then `outpost register --code <code>`. Details, publishing apps and
+keeping a host private: `set-up-outpost-install-pair-publish-apps-and-keep-a-host-private`.
+Why your own account: `satellite-sharing-model-one-owner-mutual-membership-pair-with-your-own-account`.
+
+## 5. Connect your assistant to dhnt
+
+Add `https://ai.dhnt.io/mcp` as a custom connector in the assistant and approve the dhnt sign-in:
+`connect-vendor-agent-uis` (or https://ai.dhnt.io/connect). A desktop app that runs local MCP servers
+can also run `bashy mcp serve` on this computer.
+
+## 6. Satellites (optional): work with other people
+
+- Join someone's satellite as a member and share your machine only by choice:
+  `join-someone-s-satellite-as-a-member-and-share-your-machine-by-c`.
+- Run your own satellite: `provision-a-satellite-on-aws-lightsail` or
+  `provision-a-satellite-on-digitalocean-unverified`.
+- Satellites follow the master's release on their own (`bashy satellite upgrade NAME --auto`).
+
+## 7. Shape your apps
+
+What bashy is for: `describe-bashy-lead-with-shaping-claim-only-what-ships`. Give your console a shaping
+agent: `give-your-console-a-shaping-agent-byok`. Every other page: `bashy kb list` or
+https://ai.dhnt.io/kb.
