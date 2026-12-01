@@ -307,7 +307,10 @@ func confirmHandler() func(interp.ExecHandlerFunc) interp.ExecHandlerFunc {
 			if impact != impactHigh {
 				return next(ctx, args)
 			}
-			yes, answered := st.resumeAnswer(tok, args)
+			yes, answered, resumeErr := st.resumeAnswer(ctx, tok, args)
+			if resumeErr != nil {
+				return resumeErr
+			}
 			if !answered {
 				var err error
 				yes, err = confirmAsk(st.fn, op, eff)
@@ -347,19 +350,24 @@ func confirmSession() string {
 // no flag for the token, or a `yes` with no unspent allow behind it. A `no`
 // refuses on its own; a `yes` is honoured only as the redemption of a recorded
 // decision, and the decision (not the flag) is what settles it.
-func (st *confirmState) resumeAnswer(tok string, argv []string) (yes, answered bool) {
+func (st *confirmState) resumeAnswer(ctx context.Context, tok string, argv []string) (yes, answered bool, err error) {
 	claim, ok := st.answers[tok]
 	if !ok {
-		return false, false
+		return false, false, nil
 	}
 	if !claim {
-		return false, true
+		return false, true, nil
 	}
 	d, ok := ask.Resolve(ask.SourceConfirm, tok, st.session, argv)
 	if !ok {
-		return false, false
+		return false, false, nil
 	}
-	return d.Allowed(), true
+	if receipt, ok := ctx.Value(confirmReceiptKey{}).(func(ask.Decision) error); ok && d.Allowed() {
+		if err := receipt(d); err != nil {
+			return false, true, err
+		}
+	}
+	return d.Allowed(), true, nil
 }
 
 // raiseConfirmApproval persists the yielded operation in the shared approval

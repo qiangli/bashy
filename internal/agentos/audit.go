@@ -15,9 +15,12 @@ import (
 
 	"github.com/qiangli/bash/interp"
 
+	"github.com/qiangli/yoke/pkg/ask"
 	"github.com/qiangli/yoke/pkg/atlas"
+	"github.com/qiangli/yoke/pkg/decision"
 	"github.com/qiangli/yoke/pkg/policy/advice"
 	"github.com/qiangli/yoke/pkg/policy/audit"
+	"go.opentelemetry.io/otel/trace"
 )
 
 // The compliance audit: a tamper-evident, hash-chained record of every command
@@ -104,17 +107,34 @@ func auditHandler(w *audit.Writer, actor audit.Actor, host string) func(interp.E
 			start := time.Now()
 
 			effects := containedEffects(ctx, args[0], effectsForCtx(ctx, args[0]))
-			decision := "allow"
+			choice := "allow"
 			var err error
 
-			if cap, ok := advice.CapFrom(ctx); ok {
-				if over := cap.Exceeded(effects); len(over) > 0 {
-					decision = "deny"
+			cap, capped := advice.CapFrom(ctx)
+			var over []string
+			if capped {
+				over = cap.Exceeded(effects)
+				if len(over) > 0 {
+					choice = "deny"
 					reportCapDenial(ctx, args[0], effects, over, cap)
 				}
 			}
 
-			if decision == "deny" {
+			var override *decision.Record
+			if _, ok := confirmStateFrom(ctx); ok {
+				// Log explicit authority before the approved operation can take effect.
+				receipt := func(d ask.Decision) error {
+					argv, _ := audit.Redact(args)
+					row := guardRecord(ctx, actor, start, argv, effects, cap, over, "override", d)
+					if err := decision.Append(row); err != nil {
+						return fmt.Errorf("recording confirmation override: %w", err)
+					}
+					override = &row
+					return nil
+				}
+				ctx = context.WithValue(ctx, confirmReceiptKey{}, receipt)
+			}
+			if choice == "deny" {
 				// 126 like the @effects boundary denial (capDeniedStatus): the
 				// command was found but refused — distinct from the command's
 				// own failure, which a silent 1 was indistinguishable from.
@@ -123,9 +143,16 @@ func auditHandler(w *audit.Writer, actor audit.Actor, host string) func(interp.E
 				err = next(ctx, args)
 			}
 
+			if !capped && w == nil && override == nil {
+				return err
+			}
+			status, known := exitStatusOf(err)
+			argv, masked := audit.Redact(args)
+			if override != nil {
+				choice = "override"
+			}
+			var auditHash string
 			if w != nil {
-				status, _ := exitStatusOf(err)
-				argv, masked := audit.Redact(args)
 				rec := audit.Record{
 					Time:       start.UTC().Format(time.RFC3339Nano),
 					Actor:      actor,
@@ -134,7 +161,7 @@ func auditHandler(w *audit.Writer, actor audit.Actor, host string) func(interp.E
 					Cwd:        safeHandlerDir(ctx),
 					Effects:    effects,
 					Host:       host,
-					Decision:   decision,
+					Decision:   choice,
 					Exit:       status,
 					DurationMs: time.Since(start).Milliseconds(),
 					Redactions: masked,
@@ -142,10 +169,72 @@ func auditHandler(w *audit.Writer, actor audit.Actor, host string) func(interp.E
 				// Best-effort: a failed append must not break the command. It is
 				// still notable — the record simply does not land, and Verify will
 				// show a shorter chain, not a corrupt one.
-				_, _ = w.Append(rec)
+				stored, _ := w.Append(rec)
+				auditHash = stored.Hash
+			}
+			if capped || override != nil {
+				var row decision.Record
+				var logErr error
+				if override != nil {
+					row = *override
+				} else {
+					row = guardRecord(ctx, actor, start, argv, effects, cap, over, choice, ask.Decision{})
+					row.Links.AuditHash = auditHash
+					logErr = decision.Append(row)
+				}
+				if logErr == nil {
+					result := decision.Outcome{Status: "failed"}
+					if known {
+						result.Exit = &status
+						if status == 0 {
+							result.Status = "ok"
+						}
+					}
+					row.Ref, row.ID, row.At = row.ID, decision.NewID(), time.Now().UTC()
+					row.Outcome = &result
+					row.Links.AuditHash = auditHash
+					logErr = decision.Append(row)
+				}
+				if logErr != nil {
+					if stderr := safeHandlerStderr(ctx); stderr != nil {
+						fmt.Fprintf(stderr, "bashy: recording guard decision: %v\n", logErr)
+					}
+				}
 			}
 			return err
 		}
+	}
+}
+
+// A receipt is filled only when @confirm redeems a matching, recorded grant.
+type confirmReceiptKey struct{}
+
+func guardRecord(ctx context.Context, actor audit.Actor, start time.Time, argv, effects []string, cap advice.Cap, over []string, choice string, resume ask.Decision) decision.Record {
+	id := decision.NewID()
+	links := decision.Links{TraceID: id}
+	if sc := trace.SpanContextFromContext(ctx); sc.IsValid() {
+		links.TraceID = sc.TraceID().String()
+		links.SpanID = sc.SpanID().String()
+	}
+	authority := "cap:" + cap.String()
+	who := decision.Decider{Kind: "rule", ID: "effect-cap", Version: "effect-cap-v1"}
+	why := "effects fit the active cap"
+	if len(over) > 0 {
+		why = "outside the active cap: " + strings.Join(over, ",")
+	}
+	if resume.Allowed() {
+		links.ApprovalID = resume.ApprovalID
+		authority = "approval:" + links.ApprovalID
+		who = decision.Decider{Kind: "runtime", ID: "confirm", Version: "confirm-resume-v1"}
+		why = "explicit resume matched the approved operation"
+	}
+	return decision.Record{
+		ID: id, At: start.UTC(), Kind: decision.Guard, Question: "Run " + renderArgv(argv) + "?",
+		Options: []decision.Option{{ID: "allow"}, {ID: "deny"}, {ID: "override"}}, Choice: choice, Reason: why,
+		Decider: who, Via: "runtime", Authority: authority, Actor: actor, Links: links, Ref: resume.RecordID,
+		Subject: decision.Subject{Argv: argv, Effects: effects, Cwd: safeHandlerDir(ctx)},
+		Scope:   decision.Scope{Session: actor.Session, Run: os.Getenv("BASHY_EPISODE"), Sprint: os.Getenv("BASHY_SPRINT"), Story: os.Getenv("WEAVE_STORY"), Cap: cap.Effects()},
+		Replay:  map[string]any{"exceeded": over, "contained_net": containNetFrom(ctx), "approved_by": resume.By},
 	}
 }
 
