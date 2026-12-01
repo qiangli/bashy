@@ -1131,7 +1131,7 @@ github.com/qiangli/yoke/external/securejoin v0.0.0-20261021020216-636e2fd289e9 h
 github.com/qiangli/yoke/external/securejoin v0.0.0-20261021020216-636e2fd289e9/go.mod h1:wz56MWzWglqLR8cYd6rDw6atLTts3Krdq2ZWwzhmjyI=
 github.com/qiangli/yoke/pkg/core v0.0.0-20261201012551-83e3deabbbb4 h1:NXtUHVxoVkgD7hjMwdCMZOHRFk/9nBA+YRHGTrlR/x4=
 github.com/qiangli/yoke/pkg/core v0.0.0-20261201012551-83e3deabbbb4/go.mod h1:yTTjvAQ3EZBmjlUI9g959SFJFOuxosEyjaoCOAK+u7w=
-github.com/qiangli/yoke/pkg/core v0.0.0-20261201210242-69b7ac6f1ca0 h1:VufpcqYtbOAdG/+uojsxiA021Fwgx9FZSaKAebl+6jw=
+github.com/qiangli/yoke/pkg/core v0.0.0-20261201210242-69b7ac6f1ca0 h1:SEHKSNbQzHSb2027MQ0PHE6jTJbrC8LUJ9BeMG7G3QA=
 github.com/qiangli/yoke/pkg/core v0.0.0-20261201210242-69b7ac6f1ca0/go.mod h1:yTTjvAQ3EZBmjlUI9g959SFJFOuxosEyjaoCOAK+u7w=
 github.com/qiangli/yoke/pkg/llmgw v0.0.0-20261201012551-83e3deabbbb4 h1:4p4n5mGN2IfxmjgEDPnpnj6JXpDt0XpnJSeQEu3XXrY=
 github.com/qiangli/yoke/pkg/llmgw v0.0.0-20261201012551-83e3deabbbb4/go.mod h1:qnFfvTf2RU1yod0Evh3RtVf799b0NcSp76lX3qELSa4=
@@ -1143,7 +1143,7 @@ github.com/qiangli/yoke/pkg/oci v0.0.0-20261201210242-69b7ac6f1ca0 h1:B31nabKGkz
 github.com/qiangli/yoke/pkg/oci v0.0.0-20261201210242-69b7ac6f1ca0/go.mod h1:GGTsUmXMemeIwu/BlYiAuLZUdPIn5BDnod2tU1DXVQk=
 github.com/qiangli/yoke/pkg/provider v0.0.0-20261201012551-83e3deabbbb4 h1:gOkE5cibaGfBgdtz7fosh2DahTtJhaaD8id9vKKacVg=
 github.com/qiangli/yoke/pkg/provider v0.0.0-20261201012551-83e3deabbbb4/go.mod h1:p0yUuA4jVCMcbhp855EvkGBSRidmzhtrmPpjIe6yrzQ=
-github.com/qiangli/yoke/pkg/provider v0.0.0-20261201210242-69b7ac6f1ca0 h1:3+yICVcgMt46w0KSKMF5/YCA/iGluMIj+H1CtgATasQ=
+github.com/qiangli/yoke/pkg/provider v0.0.0-20261201210242-69b7ac6f1ca0 h1:cx9rJzZ9OJx2GrfcauPif97Nd5RjUhWEZRvYREUalKE=
 github.com/qiangli/yoke/pkg/provider v0.0.0-20261201210242-69b7ac6f1ca0/go.mod h1:p0yUuA4jVCMcbhp855EvkGBSRidmzhtrmPpjIe6yrzQ=
 github.com/quic-go/go-ossfuzz-seeds v0.1.0 h1:APacT+iIaNF6fd8AGEiN3bT/Jtkd2jz4v4TzM7MFjy0=
 github.com/quic-go/go-ossfuzz-seeds v0.1.0/go.mod h1:3IOHRbJIc+L6YKMwfDtJAM9Vj9k0YY4muhuyUYk5tbk=
