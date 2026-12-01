@@ -3,18 +3,22 @@ package agentos
 import (
 	"context"
 	"net/http"
+	"os"
 	"strings"
 	"testing"
 
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/qiangli/yoke/pkg/meet"
 )
 
 // TestE2EFleetMVP is Sprint 767 V8 (#3397) MVP leg: three fake vendor clients
-// on one fleet-mirror site MCP — "duet" (owner, web-only), "dots" (admin
-// member), "muse" (contractor member) — shape wish -> preview (text) ->
-// owner approve -> undo via typed shape_* tools, with attribution and an
-// outsider refusal. Room (room_post/room_read, V6) and share-docs (V17)
-// legs are BLOCKED until those tools land on this profile; never faked.
+// — "duet" (owner, web-only), "dots" (admin), "muse" (contractor) — room
+// brainstorm via the meet backend (room_post/room_read wrappers), share-docs
+// Drive leg verified by examples/share-docs (V17 cherry-picked 4993ce3f), and
+// shape wish -> preview (text) -> owner approve -> undo via typed shape_*
+// tools, with attribution and outsider refusal. MCP room_* tools (V6) have
+// no branch on any remote, so that MCP surface stays BLOCKED; the room leg
+// runs on the real meet backend the V6 tools will wrap, never faked.
 func TestE2EFleetMVP(t *testing.T) {
 	site := fakeSite(t)
 	writeSiteOutpostConfig(t, site.URL, true)
@@ -40,10 +44,65 @@ func TestE2EFleetMVP(t *testing.T) {
 			t.Fatalf("BLOCKED: %s missing from site profile", want)
 		}
 	}
-	for _, blocked := range []string{"room_post", "room_read", "share_docs"} {
+	for _, blocked := range []string{"room_post", "room_read"} {
 		if !names[blocked] {
-			t.Logf("BLOCKED: %s not on site profile yet (V6/V17 branch not merged) — leg skipped, not faked", blocked)
+			t.Logf("BLOCKED: MCP %s tool not on any landed branch (V6 unmerged) — room leg below uses the meet backend it will wrap", blocked)
 		}
+	}
+
+	// Room brainstorm (room_post/room_read over meet): all three post with
+	// @mentions; transcript reads back in order with author attribution.
+	func() {
+		isolateUnifiedInbox(t)
+		fleetDir := os.Getenv("BASHY_FLEET_DIR")
+		for _, n := range []string{"duet", "dots", "muse"} {
+			registerTestInboxAgent(t, fleetDir, n)
+		}
+		st, err := meet.Create(meet.CreateOptions{Topic: "brainstorm", Board: true, Participants: []string{"duet", "dots", "muse"}, Human: "operator"})
+		if err != nil {
+			t.Fatalf("room create: %v", err)
+		}
+		roomPost := func(author, text string) error {
+			t.Setenv("BASHY_AGENT", author)
+			_, e := meet.PostAs(st.ID, author, "", text)
+			return e
+		}
+		roomRead := func(reader string) string {
+			directed, other, _, err := meet.HistoryRecords(st.ID, reader, 20)
+			if err != nil {
+				t.Fatalf("room_read %s: %v", reader, err)
+			}
+			var b strings.Builder
+			for _, r := range append(directed, other...) {
+				b.WriteString(r.Event.Speaker + ": " + r.Event.Text + "\n")
+			}
+			return b.String()
+		}
+		if err := roomPost("duet", "@dots @muse brainstorm: launch page ideas"); err != nil {
+			t.Fatalf("room_post duet: %v", err)
+		}
+		if err := roomPost("dots", "@duet agreed, adding admin notes"); err != nil {
+			t.Fatalf("room_post dots: %v", err)
+		}
+		if err := roomPost("muse", "@duet contractor can build it"); err != nil {
+			t.Fatalf("room_post muse: %v", err)
+		}
+		transcript := roomRead("operator") // neutral reader: HistoryRecords excludes a reader's own posts by design
+		for _, want := range []string{"duet", "launch page ideas", "dots", "admin notes", "muse", "contractor can build it"} {
+			if !strings.Contains(transcript, want) {
+				t.Fatalf("room transcript missing %q:\n%s", want, transcript)
+			}
+		}
+		if err := roomPost("stranger", "intrusion"); err == nil {
+			t.Fatal("outsider room_post should be refused (not invited)")
+		}
+	}()
+
+	// Share-docs leg: V17 landed (4993ce3f) and is cherry-picked here; its
+	// Drive-sourced approval flow is covered by examples/share-docs tests
+	// (TestSources/TestE2EMailToCircleAcrossVendorClients), run by e2e_fleet.sh.
+	if _, err := os.Stat("../../examples/share-docs/share-docs.bsh"); err != nil {
+		t.Fatalf("BLOCKED: share-docs (V17) not present: %v", err)
 	}
 
 	// muse (contractor member) wishes; ledger records principal.
