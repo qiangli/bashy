@@ -15,6 +15,11 @@ chatgpt:
     - {instruction: Paste the MCP server URL into Server URL and leave authentication set to OAuth., field: 'label=Server URL', value: endpoint}
     - {instruction: Review the trust notice and select “I understand”. Choose “Create as a plugin”.}
     - {instruction: On the resulting plugin page open Apps and choose Connect. Sign in and review the OAuth permissions in the browser.}
+  free_tier:
+    custom: "no"
+    conditions: Custom MCP servers need Plus, Pro, Business, Enterprise or Edu; sources disagree on read versus write per plan
+    verified: docs 2026-12-01
+    sources: [https://coworker.ai/blog/chatgpt-mcp, https://hatchable.com/articles/how-to-add-an-mcp-server-to-chatgpt]
 dots:
   title: dots
   reuse: chatgpt
@@ -31,10 +36,21 @@ claude:
     - {instruction: Enter “bashy shapeware” and paste the MCP server URL.}
     - {instruction: Review the trust notice and choose Continue. Leave “Sign in now” selected.}
     - {instruction: Use the detected OAuth client registration option. Choose Add and complete sign-in and OAuth approval in the browser.}
+  free_tier:
+    custom: limited
+    limit: 1 custom connector
+    conditions: Pro, Max, Team and Enterprise have no limit
+    verified: docs 2026-12-01
+    sources: [https://safeguard.sh/resources/blog/add-custom-connector-claude-remote-mcp-steps, https://glasp.co/posts/mcp-how-to-add-an-mcp-server-to-claude]
 duet:
   title: Claude Duet
   reuse: claude
   note: Duet is a research preview. Availability and reuse of the account connector are checked in V12.
+  free_tier:
+    custom: "no"
+    conditions: Duet itself needs Pro, Max or Ultra (research preview with a waitlist; US, India, Indonesia, Brazil and Japan)
+    verified: live 2026-12-01
+    sources: [https://claude.com/product/claude-duet]
 gemini:
   title: Gemini
   settings: https://gemini.google.com/apps
@@ -43,13 +59,23 @@ gemini:
   cli:
     argv: [gemini, mcp, add, --scope, user, --transport, http, bashy-shapeware, "{endpoint}"]
   steps:
-    - {instruction: Open Connected Apps. From the Gemini home page use Settings and then Connected Apps. If needed go through Personal Intelligence first.}
-    - {instruction: Under Custom apps choose “Add a custom app” or use the “Add a custom app link to get started” field.}
-    - {instruction: Paste the MCP server URL and click Next. Review the permissions and complete OAuth in the browser.}
+    - {instruction: Open the Gemini connectors page (gemini.google.com/apps opens Connectors) and choose “+ Custom”.}
+    - {instruction: In “Connect to an MCP server” paste the MCP server URL and leave Client ID and Client secret empty.}
+    - {instruction: Click Next. Accept the custom-app notice and complete sign-in and OAuth approval in the browser.}
+  free_tier:
+    custom: "yes"
+    conditions: US, 18 or older, personal Google account, Keep Activity on, web app, English; no fee found
+    verified: docs 2026-12-01
+    sources: [https://www.usecarly.com/blog/gemini-mcp/, https://digestai.news/story/gemini-app-now-lets-users-register-custom-mcp-servers]
 spark:
   title: Gemini Spark
   reuse: gemini
   note: Use the connected app in Spark with the same Gemini account.
+  free_tier:
+    custom: unknown
+    conditions: Spark (tasks) reported free in the US from 2026-11-17; some sources limit custom apps to Spark tasks
+    verified: docs 2026-12-01
+    sources: [https://www.3daistudio.com/3d-generator-ai-comparison-alternatives-guide/gemini-mcp]
 muse:
   title: Muse
   settings: https://dev.meta.ai/products/connectors
@@ -61,6 +87,10 @@ muse:
     entry: {type: streamable_http, url: "{endpoint}"}
   steps:
     - {instruction: Open Meta AI Connectors and choose “Apply for early access”. If accepted follow the developer onboarding and invite testers.}
+  free_tier:
+    custom: "no"
+    conditions: No custom connector by URL on any plan; third parties go through the Meta AI Connectors early access
+    verified: live 2026-12-01
 codex:
   title: Codex CLI
   reference: https://learn.chatgpt.com/docs/extend/mcp

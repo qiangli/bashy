@@ -245,3 +245,29 @@ func TestGatewayConnectJSONPreservesAndRefusesSettings(t *testing.T) {
 		}
 	}
 }
+
+func TestGatewayConnectFreeTier(t *testing.T) {
+	recipes, err := readConnectRecipes(connectRecipes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"chatgpt", "claude", "duet", "gemini", "spark", "muse"} {
+		if recipes[id].FreeTier == nil {
+			t.Errorf("%s: vendor assistant entry has no free_tier", id)
+		}
+	}
+	if got := recipes["claude"].FreeTier.line(); !strings.Contains(got, "limited (1 custom connector)") || !strings.HasSuffix(got, "[docs 2026-12-01]") {
+		t.Errorf("claude free-tier line: %q", got)
+	}
+	for name, bad := range map[string]connectFreeTier{
+		"status":   {Custom: "maybe", Verified: "live 2026-12-01"},
+		"verified": {Custom: "yes", Verified: "2026-12-01"},
+		"limit":    {Custom: "limited", Verified: "docs 2026-12-01"},
+		"source":   {Custom: "no", Verified: "live 2026-12-01", Sources: []string{"not a url"}},
+	} {
+		bad := bad
+		if err := bad.validate(); err == nil {
+			t.Errorf("%s: invalid free_tier accepted", name)
+		}
+	}
+}

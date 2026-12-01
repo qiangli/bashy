@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 
@@ -34,17 +35,68 @@ const (
 )
 
 type connectRecipe struct {
-	Title         string        `yaml:"title"`
-	Settings      string        `yaml:"settings"`
-	InstallURL    string        `yaml:"install_url"`
-	Reference     string        `yaml:"reference"`
-	Note          string        `yaml:"note"`
-	Reuse         string        `yaml:"reuse"`
-	Browser       bool          `yaml:"browser"`
-	Handoff       string        `yaml:"handoff"`
-	InlineHandoff bool          `yaml:"inline_handoff"`
-	Steps         []connectStep `yaml:"steps"`
-	CLI           *connectCLI   `yaml:"cli"`
+	Title         string           `yaml:"title"`
+	Settings      string           `yaml:"settings"`
+	InstallURL    string           `yaml:"install_url"`
+	Reference     string           `yaml:"reference"`
+	Note          string           `yaml:"note"`
+	Reuse         string           `yaml:"reuse"`
+	Browser       bool             `yaml:"browser"`
+	Handoff       string           `yaml:"handoff"`
+	InlineHandoff bool             `yaml:"inline_handoff"`
+	Steps         []connectStep    `yaml:"steps"`
+	CLI           *connectCLI      `yaml:"cli"`
+	FreeTier      *connectFreeTier `yaml:"free_tier"`
+}
+
+// connectFreeTier records whether a person on the vendor's free (unpaid)
+// plan can add a custom MCP connector, and how that was established.
+type connectFreeTier struct {
+	Custom     string   `yaml:"custom"`     // yes | limited | no | unknown
+	Limit      string   `yaml:"limit"`      // e.g. "1 custom connector"
+	Conditions string   `yaml:"conditions"` // region, age, account type
+	Verified   string   `yaml:"verified"`   // "live YYYY-MM-DD" or "docs YYYY-MM-DD"
+	Sources    []string `yaml:"sources"`
+}
+
+func (f *connectFreeTier) validate() error {
+	if f == nil {
+		return nil
+	}
+	switch f.Custom {
+	case "yes", "limited", "no", "unknown":
+	default:
+		return errors.New("free_tier.custom must be yes, limited, no or unknown")
+	}
+	if !freeTierVerified.MatchString(f.Verified) {
+		return errors.New("free_tier.verified must be \"live YYYY-MM-DD\" or \"docs YYYY-MM-DD\"")
+	}
+	if f.Custom == "limited" && strings.TrimSpace(f.Limit) == "" {
+		return errors.New("free_tier.limit is required when custom is limited")
+	}
+	for _, raw := range f.Sources {
+		if _, err := connectURL(raw); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+var freeTierVerified = regexp.MustCompile(`^(live|docs) \d{4}-\d{2}-\d{2}$`)
+
+// line renders the free-plan status for the connect sheet.
+func (f *connectFreeTier) line() string {
+	if f == nil {
+		return ""
+	}
+	s := "Free plan: custom connector " + f.Custom
+	if f.Limit != "" {
+		s += " (" + f.Limit + ")"
+	}
+	if f.Conditions != "" {
+		s += "; " + f.Conditions
+	}
+	return s + " [" + f.Verified + "]"
 }
 
 type connectCLI struct {
@@ -80,6 +132,9 @@ func readConnectRecipes(data string) (map[string]connectRecipe, error) {
 func (r connectRecipe) validate(recipes map[string]connectRecipe) error {
 	if r.Title == "" {
 		return errors.New("missing title")
+	}
+	if err := r.FreeTier.validate(); err != nil {
+		return err
 	}
 	if r.Reuse != "" {
 		target, ok := recipes[r.Reuse]
@@ -276,6 +331,9 @@ func (r connectRecipe) sheet(stdout, stderr io.Writer, endpoint string, port int
 	if r.Note != "" {
 		lines = append(lines, r.Note)
 	}
+	if l := r.FreeTier.line(); l != "" {
+		lines = append(lines, l)
+	}
 	if r.Settings != "" {
 		lines = append(lines, "Open "+r.Settings)
 	}
@@ -404,6 +462,9 @@ func newConnectCmd(recipes map[string]connectRecipe, openBrowser func(context.Co
 				parent := recipes[r.Reuse]
 				parent.Title = r.Title
 				parent.Note = strings.TrimSpace(parent.Note + "\n" + r.Note)
+				if r.FreeTier != nil {
+					parent.FreeTier = r.FreeTier
+				}
 				r = parent
 			}
 			if r.Settings == "" {
