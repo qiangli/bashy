@@ -75,13 +75,18 @@ Add `https://ai.dhnt.io/mcp` as a custom connector in the assistant and approve 
 `connect-vendor-agent-uis` (or https://ai.dhnt.io/connect). A desktop app that runs local MCP servers
 can also run `bashy mcp serve` on this computer.
 
-## 6. Later, when you work with other people: satellites
+## 6. Later, when you work with other people: satellites and circles
 
-- Join someone's satellite as a member and share your machine only by choice:
-  `join-someone-s-satellite-as-a-member-and-share-your-machine-by-c`.
+For the tech-savvy person (a developer, contractor, company employee or the family's techie) who runs a
+satellite or has access to one and shares it with a circle: family, team or clients.
+
 - Run your own satellite: `provision-a-satellite-on-aws-lightsail` or
-  `provision-a-satellite-on-digitalocean-unverified`.
-- Satellites follow the master's release on their own (`bashy satellite upgrade NAME --auto`).
+  `provision-a-satellite-on-digitalocean-unverified`. It follows the master's release on its own
+  (`bashy satellite upgrade NAME --auto`).
+- Have access to someone's satellite: join it as a member and share your machine only by choice:
+  `join-someone-s-satellite-as-a-member-and-share-your-machine-by-c` (or `bashy onboard`).
+- Share with your circle: one owner per satellite, membership is mutual, everyone pairs their own
+  machines with their own account: `satellite-sharing-model-one-owner-mutual-membership-pair-with-your-own-account`.
 
 ## 7. Shape your apps
 
