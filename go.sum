@@ -135,8 +135,8 @@ github.com/bashsharp/bashsharp v0.0.0-20261129101443-4e6f132f11c1 h1:qJi2tg6Ri8O
 github.com/bashsharp/bashsharp v0.0.0-20261129101443-4e6f132f11c1/go.mod h1:qIEbiQxMqjOY3F10IFcOOWxgw80NjRP2hlLw4HqSKdw=
 github.com/bashsharp/bashsharp v0.0.0-20261201002357-6cbac8c28063 h1:KjqXbmbp6GSVp74NPGf5n/sZTV6fH31JK0RTnaaDooE=
 github.com/bashsharp/bashsharp v0.0.0-20261201002357-6cbac8c28063/go.mod h1:fgG0JezNkMvnRStpGjZHhrmEWDdQ+6QXSPc5d7TNmvk=
-github.com/bashsharp/bashsharp v0.0.0-20261201005438-29b25ef2f9f2 h1:VDrzlj6SYbYc4m2ol79Ptn2t9/8xRicsvj8ultj+/9A=
-github.com/bashsharp/bashsharp v0.0.0-20261201005438-29b25ef2f9f2/go.mod h1:MR1LAWZMXm/kw+X02MHuPrUW48ZSXqnM/lStNsx2lw0=
+github.com/bashsharp/bashsharp v0.0.0-20261201010507-66438a125b51 h1:utkAx0UueOshkxCaqpYtZTam716ZuF9qnZaFrNyMwj8=
+github.com/bashsharp/bashsharp v0.0.0-20261201010507-66438a125b51/go.mod h1:YMYW85MGG3AT5yhVjBHXlCKzj+TATJTr593gOmGQsXQ=
 github.com/benbjohnson/clock v1.3.5 h1:VvXlSJBzZpA/zum6Sj74hxwYI2DIxRWuNIoXAzHZz5o=
 github.com/benbjohnson/clock v1.3.5/go.mod h1:J11/hYXuz8f4ySSvYwY0FKfm+ezbsZBKZxNJlLklBHA=
 github.com/beorn7/perks v0.0.0-20180321164747-3a771d992973/go.mod h1:Dwedo/Wpr24TaqPxmxbtue+5NUziq4I4S80YR8gNf3Q=
@@ -1069,8 +1069,8 @@ github.com/qiangli/bash v0.0.0-20261122134408-5c52281f7136 h1:OmS3HLyxj5ogVLPJAx
 github.com/qiangli/bash v0.0.0-20261122134408-5c52281f7136/go.mod h1:ym1L5z/YyX0/X22h8TjjRIU2+qJyHwWHlBcKR/+CX2w=
 github.com/qiangli/bash v0.0.0-20261201001913-380c765397ae h1:g2ZqSmmmlUkf32R7WRKEmKpEGnOXgdq399fhfyXAcyo=
 github.com/qiangli/bash v0.0.0-20261201001913-380c765397ae/go.mod h1:ym1L5z/YyX0/X22h8TjjRIU2+qJyHwWHlBcKR/+CX2w=
-github.com/qiangli/bash v0.0.0-20261201005256-17a36e74ded1 h1:wUFZxfIuUQOx/739x7DOvbb0QCRc1fH2Ppz3eVJ2+bQ=
-github.com/qiangli/bash v0.0.0-20261201005256-17a36e74ded1/go.mod h1:ym1L5z/YyX0/X22h8TjjRIU2+qJyHwWHlBcKR/+CX2w=
+github.com/qiangli/bash v0.0.0-20261201010301-97c06b8b4284 h1:iOas15nmvhMMJ6zXJhp2BvWt+MGTEHMBSnwu8Frry+c=
+github.com/qiangli/bash v0.0.0-20261201010301-97c06b8b4284/go.mod h1:ym1L5z/YyX0/X22h8TjjRIU2+qJyHwWHlBcKR/+CX2w=
 github.com/qiangli/bash/cmd v0.0.0-20261121101805-42efe30317c4 h1:QjBu2qEc96N73CT5VlnUc5gp66qRx3FK3fmdw/27vb0=
 github.com/qiangli/bash/cmd v0.0.0-20261121101805-42efe30317c4/go.mod h1:gpGiC7Q0r6dg+mrpEKVs6LWwHobr2ZN7Iki4/YGjIt8=
 github.com/qiangli/bonsai v0.0.0-20261123172747-32d78887eb27 h1:4UJW3ptFwsnBqdW3HMLPwlAoufVUeAQafb326olDXt4=

@@ -79,7 +79,7 @@ replace github.com/mattn/go-runewidth => github.com/qiangli/yoke/external/runewi
 
 require (
 	github.com/aymanbagabas/go-pty v0.2.3
-	github.com/bashsharp/bashsharp v0.0.0-20261201005438-29b25ef2f9f2
+	github.com/bashsharp/bashsharp v0.0.0-20261201010507-66438a125b51
 	github.com/benhoyt/goawk v1.31.0
 	github.com/creack/pty/v2 v2.0.1
 	github.com/dhnt/conform v0.1.2-0.20261130084656-f6d4b9a0261e
@@ -93,7 +93,7 @@ require (
 	github.com/opencontainers/go-digest v1.0.0
 	github.com/opencontainers/image-spec v1.1.1
 	github.com/pkg/sftp v1.13.10
-	github.com/qiangli/bash v0.0.0-20261201005256-17a36e74ded1
+	github.com/qiangli/bash v0.0.0-20261201010301-97c06b8b4284
 	github.com/qiangli/coreutils v0.0.0-20261126163007-96e079612fa5
 	github.com/qiangli/ycode v0.3.1-dev.0.20261129130804-c9f1007bb039
 	github.com/qiangli/ycode/examples/genie v0.0.0
