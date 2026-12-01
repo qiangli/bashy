@@ -137,6 +137,8 @@ github.com/bashsharp/bashsharp v0.0.0-20261201002357-6cbac8c28063 h1:KjqXbmbp6GS
 github.com/bashsharp/bashsharp v0.0.0-20261201002357-6cbac8c28063/go.mod h1:fgG0JezNkMvnRStpGjZHhrmEWDdQ+6QXSPc5d7TNmvk=
 github.com/bashsharp/bashsharp v0.0.0-20261201011924-e6668493113d h1:Zy5JWrf/k8tYJ5fYg8a/dq/w2np/DPEeRXVQf4YfVFU=
 github.com/bashsharp/bashsharp v0.0.0-20261201011924-e6668493113d/go.mod h1:T+oc+YlruGOH47/KHyDoe0DA6HrfkgqUkXJx+IZWaXo=
+github.com/bashsharp/bashsharp v0.0.0-20261201012858-0f03da9f304b h1:HfzVUO38CbhS2gk6f5fMZRYbWRTVTGIqsH2RypxhMEU=
+github.com/bashsharp/bashsharp v0.0.0-20261201012858-0f03da9f304b/go.mod h1:YUaE3GTi7kirWA1K/JQYrYbnVm9lzvxIUPzOZiBxg60=
 github.com/benbjohnson/clock v1.3.5 h1:VvXlSJBzZpA/zum6Sj74hxwYI2DIxRWuNIoXAzHZz5o=
 github.com/benbjohnson/clock v1.3.5/go.mod h1:J11/hYXuz8f4ySSvYwY0FKfm+ezbsZBKZxNJlLklBHA=
 github.com/beorn7/perks v0.0.0-20180321164747-3a771d992973/go.mod h1:Dwedo/Wpr24TaqPxmxbtue+5NUziq4I4S80YR8gNf3Q=
@@ -1071,6 +1073,8 @@ github.com/qiangli/bash v0.0.0-20261201001913-380c765397ae h1:g2ZqSmmmlUkf32R7WR
 github.com/qiangli/bash v0.0.0-20261201001913-380c765397ae/go.mod h1:ym1L5z/YyX0/X22h8TjjRIU2+qJyHwWHlBcKR/+CX2w=
 github.com/qiangli/bash v0.0.0-20261201011819-c783d4052062 h1:qorIEuyHJQ7fA9MxJER51KA76IioUSXSHiYPi8SiXVM=
 github.com/qiangli/bash v0.0.0-20261201011819-c783d4052062/go.mod h1:ym1L5z/YyX0/X22h8TjjRIU2+qJyHwWHlBcKR/+CX2w=
+github.com/qiangli/bash v0.0.0-20261201012621-1e0f072dcd43 h1:UaOL1srT3tToZlOCi6OTfsARgvHaSUzLNPX404f7htc=
+github.com/qiangli/bash v0.0.0-20261201012621-1e0f072dcd43/go.mod h1:ym1L5z/YyX0/X22h8TjjRIU2+qJyHwWHlBcKR/+CX2w=
 github.com/qiangli/bash/cmd v0.0.0-20261121101805-42efe30317c4 h1:QjBu2qEc96N73CT5VlnUc5gp66qRx3FK3fmdw/27vb0=
 github.com/qiangli/bash/cmd v0.0.0-20261121101805-42efe30317c4/go.mod h1:gpGiC7Q0r6dg+mrpEKVs6LWwHobr2ZN7Iki4/YGjIt8=
 github.com/qiangli/bonsai v0.0.0-20261123172747-32d78887eb27 h1:4UJW3ptFwsnBqdW3HMLPwlAoufVUeAQafb326olDXt4=
