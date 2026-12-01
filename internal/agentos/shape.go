@@ -32,6 +32,9 @@ type shapeCLIRequest struct {
 	Contract                                                                     []string
 	// MaxBytes bounds a ledger read (shape.Bound).
 	MaxBytes int
+	// Client is the calling client of a gateway call, recorded on every
+	// decision line the call writes (set by the gateway's typed tools).
+	Client string
 }
 
 type shapeCLIOptions struct {

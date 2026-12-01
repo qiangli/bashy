@@ -25,6 +25,7 @@ import (
 	"github.com/qiangli/yoke/pkg/fleet"
 	"github.com/qiangli/yoke/pkg/shape"
 	"github.com/qiangli/yoke/pkg/shape/appserver"
+	"github.com/qiangli/yoke/pkg/shape/state"
 	"github.com/qiangli/yoke/pkg/webconsole"
 )
 
@@ -50,6 +51,10 @@ type siteMCP struct {
 	app     string // shaped app and outpost app name (--site-app)
 	dir     string // site module directory (--site-dir)
 	outpost bool   // behind the outpost app proxy: callers come from its stamp
+	// stamp is the outpost app whose key signs the caller, when it is not
+	// the shaped app itself: the gateway's bashy-mcp app, for the typed
+	// shape tools that name their app per call.
+	stamp string
 
 	ctx    context.Context
 	client *http.Client
@@ -85,11 +90,15 @@ func (s *siteMCP) caller(header http.Header) siteCaller {
 		return siteCaller{Principal: principal, Tier: siteTierOwner}
 	}
 	anonymous := siteCaller{Principal: "anonymous", Tier: siteTierAnonymous}
-	if header == nil || s.app == "" {
+	stamp := s.stamp
+	if stamp == "" {
+		stamp = s.app
+	}
+	if header == nil || stamp == "" {
 		return anonymous
 	}
 	prefix := strings.TrimRight(header.Get(coopauth.HdrForwardedPrefix), "/")
-	if !strings.HasSuffix(prefix, "/app/"+s.app) {
+	if !strings.HasSuffix(prefix, "/app/"+stamp) {
 		return anonymous
 	}
 	config, ok := readMCPOutpostConfig()
@@ -98,7 +107,7 @@ func (s *siteMCP) caller(header http.Header) siteCaller {
 	}
 	r := &http.Request{Header: header}
 	user := strings.TrimSpace(header.Get(coopauth.HdrRemoteUser))
-	for _, key := range config.signingKeys(s.app) {
+	for _, key := range config.signingKeys(stamp) {
 		if !coopauth.VerifyOutpost(r, []byte(key)) {
 			continue
 		}
@@ -158,7 +167,7 @@ func (s *siteMCP) allowShape(c siteCaller, tool string) error {
 	}
 	if c.Tier == siteTierMember {
 		switch tool {
-		case "shape_wish", "shape_pull", "shape_push", "shape_verify", "shape_preview":
+		case "shape_wish", "shape_pull", "shape_push", "shape_verify", "shape_preview", "shape_show":
 		default:
 			return siteRefusal(c, tool, "owner tier required")
 		}
@@ -577,6 +586,10 @@ func (s *siteMCP) shape(ctx context.Context, req *mcpsdk.CallToolRequest, tool s
 		return nil, out, err
 	}
 	r.App, r.User, r.Actor = s.app, c.Principal, actor
+	if s.stamp != "" {
+		// A gateway call: the master names the caller's OAuth client.
+		r.Client = state.CleanClient(requestHeader(req).Get(mcpGatewayClientHeader))
+	}
 	r.Caller = &shape.Caller{Principal: c.Principal, Actor: actor, RepresentedUser: c.Principal,
 		Tier: c.Tier, Circle: c.Circle, Groups: append([]string(nil), c.Groups...), Email: strings.TrimPrefix(c.Principal, "cloud:")}
 	if config, ok := readMCPOutpostConfig(); ok && s.outpost {

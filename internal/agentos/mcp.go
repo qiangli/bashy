@@ -43,6 +43,9 @@ local MCP client over stdio to a remote site MCP on a satellite.
   serve --transport stdio   run the MCP server over stdio (default)
   serve --transport http    loopback HTTP at /mcp (default 127.0.0.1:0)
   --outpost                 require the bashy-mcp outpost app identity signature (HTTP only)
+                            and add the gateway's typed shape tools (shape_list, shape_show,
+                            shape_diff, shape_wish, shape_preview, shape_verify,
+                            shape_approve, shape_undo), each taking the app by name
   --hosted                  serve callers who have no host (HTTP only): every request carries
                             a master-signed per-call identity; each call runs in a scratch
                             home removed after it, under --timeout (default 1m) and
@@ -241,6 +244,7 @@ func dispatchMCP(args []string) int {
 		// Every executing call claims the shared host gateway record so the
 		// pull fallback with the same idempotency key never runs it twice.
 		opts.Policy.Execute = mcpGatewayExecute
+		opts.Policy.Typed = mcpGatewayShapeEffects()
 	}
 	// A gated destroy/spend/cred/priv call answers {state: "gated"} here
 	// and never raises an approval: the master's router re-dispatches it
@@ -254,6 +258,9 @@ func dispatchMCP(args []string) int {
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "bashy mcp:", err)
 			return 2
+		}
+		if outpost {
+			registerGatewayShapeTools(ctx, srv)
 		}
 		if err := runMCPHTTP(ctx, srv, opts, maxOutput, listen, outpost); err != nil {
 			fmt.Fprintln(os.Stderr, "bashy mcp:", err)
