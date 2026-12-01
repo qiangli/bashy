@@ -21,6 +21,9 @@ created: "2026-12-01T17:27:43Z"
 **One address: https://ai.dhnt.io/** Everything else starts from it. This page is the map, in order;
 each step links the page with the details.
 
+Made for one person with one laptop (macOS, Windows or Linux): steps 1 to 5 are all you need, and
+step 1 can be free with no account. Satellites (step 6) are for later, when you work with other people.
+
 - People: open https://ai.dhnt.io/ and follow the steps below (they are also on the home page).
 - Agents of any vendor's tool: read `https://ai.dhnt.io/kb/start-here.md` (this page), then
   `https://ai.dhnt.io/kb/index.json` for every page. With bashy installed, the same pages are
@@ -72,7 +75,7 @@ Add `https://ai.dhnt.io/mcp` as a custom connector in the assistant and approve 
 `connect-vendor-agent-uis` (or https://ai.dhnt.io/connect). A desktop app that runs local MCP servers
 can also run `bashy mcp serve` on this computer.
 
-## 6. Satellites (optional): work with other people
+## 6. Later, when you work with other people: satellites
 
 - Join someone's satellite as a member and share your machine only by choice:
   `join-someone-s-satellite-as-a-member-and-share-your-machine-by-c`.
