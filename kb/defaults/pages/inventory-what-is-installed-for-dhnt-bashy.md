@@ -30,7 +30,14 @@ bashy inventory
 Read-only. It prints a table (ITEM, STATUS, DETAIL, NEXT kb page) for bashy, outpost pairing, the
 browser extension, Chromium browsers, the ChatGPT/Claude/Gemini/Meta AI desktop apps, the CLI agents
 (codex, claude, agy, muse, opencode), the free agent and the assistant connector, and ends with
-"Fullest dhnt.io experience: N of M in place". The skill-script is `examples/inventory/inventory.bsh`.
+"Fullest dhnt.io experience: N of M in place". `bashy inventory --json` gives the same as one JSON object
+(schema `bashy-inventory-v1`). The skill-script is `examples/inventory/inventory.bsh`.
+
+The browser extension check is local and exact: installed means a Chrome, Edge or Brave profile holds
+bashy live (the store copy's `Extensions/lfbmlehkecabhobacnppikmhgmpnfclm` folder, or an unpacked copy
+named in the profile preferences; nothing else is read), connected means the local bashy hub reports
+`extension_connected=true`. Not installed: recommend installing it. Installed but not connected: start
+`bashy browser --mode live hub` and click Connect this tab.
 
 Checks are gradual: some become possible only after a prerequisite is in place. A row whose
 prerequisite is missing says `blocked` and names it (the browser extension needs a Chromium browser; the
@@ -44,7 +51,7 @@ that can be done now; optional rows (desktop apps) come only when nothing requir
 | bashy | `bashy --version` | same | same |
 | outpost paired | `outpost status --json` (has a `cloudbox` block) | same | same |
 | Chromium browser | `ls /Applications \| grep -iE 'chrome\|edge\|brave\|chromium'` | `command -v google-chrome chromium microsoft-edge brave-browser` | `Test-Path "$env:ProgramFiles\Google\Chrome\Application\chrome.exe"` (Edge: `msedge.exe` under `${env:ProgramFiles(x86)}\Microsoft\Edge\Application`) |
-| bashy live extension | the extension icon shows "Connected" on a tab | same | same |
+| bashy live extension | `ls -d ~/Library/Application\ Support/Google/Chrome/*/Extensions/lfbmlehkecabhobacnppikmhgmpnfclm` (Edge: `Microsoft Edge`); connected: the extension icon shows Connected | `ls -d ~/.config/google-chrome/*/Extensions/lfbmlehkecabhobacnppikmhgmpnfclm` | `Test-Path "$env:LOCALAPPDATA\Google\Chrome\User Data\*\Extensions\lfbmlehkecabhobacnppikmhgmpnfclm"` |
 | desktop apps | `ls /Applications \| grep -iE 'chatgpt\|claude\|gemini\|meta'` | `dpkg -s claude-desktop` (and the vendor's Linux package) | `winget list --name ChatGPT` (Claude, Gemini) |
 | CLI agents | `codex --version`, `claude --version`, `opencode --version` | same | same |
 | assistant connector | ask the assistant: "call the dhnt hosts tool and show the result" | same | same |

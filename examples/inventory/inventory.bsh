@@ -4,6 +4,7 @@
 # changes nothing. One editable Bash# body for the inventory command and skill.
 #
 #   inventory          the stock table (item, status, detail, next)
+#   inventory --json   the same as one JSON object (schema bashy-inventory-v1), for outpost and agents
 #   inventory --skill  this guide
 
 ~~~skill as guide
@@ -64,8 +65,17 @@ NEXT=""
 NEXT_OPTIONAL=""
 PAIRED=0
 BROWSER=0
+JSON=0
+ROWS=""
+jesc() {
+    printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'
+}
 row() {
-    printf '%-28s %-10s %-34s %s\n' "$1" "$2" "$3" "$4"
+    if [ "$JSON" = 1 ]; then
+        [ "$2" = STATUS ] || ROWS="$ROWS${ROWS:+,}{\"item\":\"$(jesc "$1")\",\"status\":\"$2\",\"detail\":\"$(jesc "$3")\",\"next\":\"$(jesc "$4")\"}"
+    else
+        printf '%-28s %-10s %-34s %s\n' "$1" "$2" "$3" "$4"
+    fi
     case "$2" in
         STATUS) ;;
         ok|ready) TOTAL=$((TOTAL + 1)); HAVE=$((HAVE + 1)) ;;
@@ -117,16 +127,59 @@ check_browsers() {
     fi
 }
 
+EXT_ID=lfbmlehkecabhobacnppikmhgmpnfclm
+
+# browser_roots prints each Chromium-family profile root (Chrome, Edge, Brave, Chromium).
+browser_roots() {
+    case "$(os_name)" in
+        macos)
+            for r in "Google/Chrome" "Microsoft Edge" "BraveSoftware/Brave-Browser" "Chromium"; do
+                echo "$HOME/Library/Application Support/$r"
+            done ;;
+        linux)
+            for r in google-chrome microsoft-edge BraveSoftware/Brave-Browser chromium; do
+                echo "${XDG_CONFIG_HOME:-$HOME/.config}/$r"
+            done ;;
+        windows)
+            for r in "Google/Chrome/User Data" "Microsoft/Edge/User Data" "BraveSoftware/Brave-Browser/User Data" "Chromium/User Data"; do
+                echo "${LOCALAPPDATA:-$HOME/AppData/Local}/$r"
+            done ;;
+    esac
+}
+
+# extension_installed prints the browsers whose profiles hold bashy live: the store copy
+# (an Extensions/<id> folder) or an unpacked copy (named in the profile preferences).
+# Only our own extension id and name are looked for; nothing else is read out.
+extension_installed() {
+    browser_roots | while IFS= read -r root; do
+        [ -d "$root" ] || continue
+        hit=0
+        for prof in "$root"/*/; do
+            [ -d "$prof" ] || continue
+            if [ -d "${prof}Extensions/$EXT_ID" ]; then hit=1; break; fi
+            for f in "${prof}Secure Preferences" "${prof}Preferences"; do
+                if [ -f "$f" ] && grep -q -E "$EXT_ID|ycode-chrome-ext|\"bashy live\"" "$f" 2>/dev/null; then hit=1; break 2; fi
+            done
+        done
+        if [ "$hit" = 1 ]; then basename "${root%/User Data}"; fi
+    done | paste -sd, - 2>/dev/null
+}
+
 check_extension() {
     if [ "$BROWSER" = 0 ]; then
         row "bashy live extension" "blocked" "needs a Chromium browser" "bashy-live-browser-extension"
         return
     fi
+    where=$(extension_installed)
     s=$(bashy browser --mode live status 2>/dev/null | head -1)
     case "$s" in
-        *extension_connected=true*) row "bashy live extension" "ok" "connected" "-" ;;
-        *hub_up=true*) row "bashy live extension" "add" "hub up, extension not connected" "bashy-live-browser-extension" ;;
-        *) row "bashy live extension" "add" "not connected (optional, saves time on forms)" "bashy-live-browser-extension" ;;
+        *extension_connected=true*) row "bashy live extension" "ok" "connected${where:+ (in $where)}" "-" ;;
+        *)
+            if [ -n "$where" ]; then
+                row "bashy live extension" "add" "installed in $where, not connected" "bashy-live-browser-extension (start the hub, Connect this tab)"
+            else
+                row "bashy live extension" "add" "not installed (saves time on forms)" "bashy-live-browser-extension"
+            fi ;;
     esac
 }
 
@@ -169,7 +222,7 @@ check_cli_agents() {
 }
 
 stock() {
-    echo "inventory: $(os_name), $(date -u +%Y-%m-%dT%H:%MZ) (read-only)"
+    [ "$JSON" = 1 ] || echo "inventory: $(os_name), $(date -u +%Y-%m-%dT%H:%MZ) (read-only)"
     row "ITEM" "STATUS" "DETAIL" "NEXT (kb page)"
     check_bashy
     check_outpost
@@ -182,6 +235,11 @@ stock() {
     else
         row "assistant connector" "blocked" "needs a dhnt account (sign up)" "connect-vendor-agent-uis"
     fi
+    if [ "$JSON" = 1 ]; then
+        nxt=${NEXT:-$NEXT_OPTIONAL}
+        printf '{"schema":"bashy-inventory-v1","os":"%s","have":%d,"total":%d,"next":"%s","rows":[%s]}\n' "$(os_name)" "$HAVE" "$TOTAL" "$(jesc "$nxt")" "$ROWS"
+        return
+    fi
     echo "Fullest dhnt.io experience: $HAVE of $TOTAL in place (blocked rows open up once what they need is in place)."
     if [ -n "$NEXT" ]; then
         echo "Next step: $NEXT"
@@ -193,7 +251,8 @@ stock() {
 
 case "${1:-}" in
     "") stock ;;
+    --json) JSON=1; stock ;;
     --skill) sed -n '/^~~~skill as guide$/,/^~~~$/p' "$0" | sed '1d;$d' ;;
-    -h|--help) echo "Usage: $PROG [--skill]" ;;
-    *) echo "Usage: $PROG [--skill]" >&2; exit 2 ;;
+    -h|--help) echo "Usage: $PROG [--json|--skill]" ;;
+    *) echo "Usage: $PROG [--json|--skill]" >&2; exit 2 ;;
 esac
