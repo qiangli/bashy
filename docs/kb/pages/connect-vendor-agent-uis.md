@@ -44,6 +44,7 @@ This page is for any agent (CLI, IDE, chat UI or always-on assistant) whose pers
 - **A hosted chat UI:** the agent cannot add a connector to itself. Either:
   - tell the person the exact clicks (per-vendor section below); or
   - with the bashy live browser extension installed (Chrome Web Store item `lfbmlehkecabhobacnppikmhgmpnfclm`, which Edge installs from the Chrome store too), drive the person's own logged-in browser with `bashy browser --mode live`, fill in the form, and stop at the consent screens.
+- **Respect the vendor's terms.** Drive a settings page only where the catalog (`bashy connect --gateway CLIENT`, data in `connect_recipes.yaml`) records `automation.ui: allowed`. For `guide-only` (Claude: the consumer terms bar automated access) or `unknown` (Gemini, until checked), give the guided sheet and let the person click. The catalog's `free_tier` says whether a free account can add a custom connector at all (Claude Free: one; ChatGPT Free: none).
 
 ## 4. The person makes the trust decisions
 An agent may open settings, fill in the name and URL, and run a read-only test. The person must do these themselves:

@@ -18,6 +18,7 @@ fixture:
   settings: https://settings.example/plugins
   browser: true
   handoff: '#consent'
+  automation: {ui: allowed, basis: fixture, verified: live 2026-12-01}
   steps:
     - {instruction: Open the Add menu., open: '#add', key: Enter}
     - {instruction: Open the custom connector form., open: '#form-entry'}
@@ -268,6 +269,45 @@ func TestGatewayConnectFreeTier(t *testing.T) {
 		bad := bad
 		if err := bad.validate(); err == nil {
 			t.Errorf("%s: invalid free_tier accepted", name)
+		}
+	}
+}
+
+func TestGatewayConnectAutomation(t *testing.T) {
+	recipes, err := readConnectRecipes(connectRecipes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for id, r := range recipes {
+		if r.Settings != "" && r.Reuse == "" && r.Automation == nil {
+			t.Errorf("%s: settings recipe has no automation entry", id)
+		}
+	}
+	if recipes["claude"].Automation.UI != "guide-only" || recipes["claude"].Browser {
+		t.Error("claude must stay guide-only")
+	}
+	driven := `
+x:
+  title: X
+  settings: https://settings.example/
+  browser: true
+  handoff: '#ok'
+  automation: {ui: unknown, basis: not checked, verified: docs 2026-12-01}
+  steps:
+    - {instruction: Paste., field: '#u', value: endpoint}
+    - {instruction: Approve.}
+`
+	if _, err := readConnectRecipes(driven); err == nil || !strings.Contains(err.Error(), "automation.ui allowed") {
+		t.Errorf("browser recipe without allowed automation accepted: %v", err)
+	}
+	for name, bad := range map[string]connectAutomation{
+		"ui":       {UI: "maybe", Basis: "b", Verified: "docs 2026-12-01"},
+		"basis":    {UI: "allowed", Verified: "docs 2026-12-01"},
+		"verified": {UI: "allowed", Basis: "b", Verified: "today"},
+	} {
+		bad := bad
+		if err := bad.validate(); err == nil {
+			t.Errorf("%s: invalid automation accepted", name)
 		}
 	}
 }

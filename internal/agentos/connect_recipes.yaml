@@ -1,5 +1,6 @@
 # Browser steps run only until the first human permission prompt.
 # Each step also appears, in order, on the generated copy sheet.
+# automation records the vendor's terms; only ui: allowed may set browser: true.
 chatgpt:
   title: ChatGPT
   settings: https://chatgpt.com/plugins
@@ -20,6 +21,11 @@ chatgpt:
     conditions: Custom MCP servers need Plus, Pro, Business, Enterprise or Edu; sources disagree on read versus write per plan
     verified: docs 2026-12-01
     sources: [https://coworker.ai/blog/chatgpt-mcp, https://hatchable.com/articles/how-to-add-an-mcp-server-to-chatgpt]
+  automation:
+    ui: allowed
+    basis: The terms bar programmatic extraction of data or Output; filling the person's own connector form, started by them in their browser and stopped before the trust notice, extracts nothing
+    verified: docs 2026-12-01
+    sources: [https://openai.com/policies/terms-of-use/]
 dots:
   title: dots
   reuse: chatgpt
@@ -42,6 +48,11 @@ claude:
     conditions: Pro, Max, Team and Enterprise have no limit
     verified: docs 2026-12-01
     sources: [https://safeguard.sh/resources/blog/add-custom-connector-claude-remote-mcp-steps, https://glasp.co/posts/mcp-how-to-add-an-mcp-server-to-claude]
+  automation:
+    ui: guide-only
+    basis: The consumer terms bar access to the services through automated or non-human means except with an API key
+    verified: docs 2026-12-01
+    sources: [https://www.anthropic.com/legal/consumer-terms]
 duet:
   title: Claude Duet
   reuse: claude
@@ -67,6 +78,11 @@ gemini:
     conditions: US, 18 or older, personal Google account, Keep Activity on, web app, English; no fee found
     verified: docs 2026-12-01
     sources: [https://www.usecarly.com/blog/gemini-mcp/, https://digestai.news/story/gemini-app-now-lets-users-register-custom-mcp-servers]
+  automation:
+    ui: unknown
+    basis: The terms bar automated access against machine-readable instructions; no ruling found on filling one's own settings form, so the sheet is used until checked
+    verified: docs 2026-12-01
+    sources: [https://policies.google.com/terms]
 spark:
   title: Gemini Spark
   reuse: gemini
@@ -90,6 +106,10 @@ muse:
   free_tier:
     custom: "no"
     conditions: No custom connector by URL on any plan; third parties go through the Meta AI Connectors early access
+    verified: live 2026-12-01
+  automation:
+    ui: guide-only
+    basis: There is no connector URL field to fill; the early-access application is the person's own
     verified: live 2026-12-01
 codex:
   title: Codex CLI

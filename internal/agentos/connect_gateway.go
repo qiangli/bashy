@@ -35,18 +35,52 @@ const (
 )
 
 type connectRecipe struct {
-	Title         string           `yaml:"title"`
-	Settings      string           `yaml:"settings"`
-	InstallURL    string           `yaml:"install_url"`
-	Reference     string           `yaml:"reference"`
-	Note          string           `yaml:"note"`
-	Reuse         string           `yaml:"reuse"`
-	Browser       bool             `yaml:"browser"`
-	Handoff       string           `yaml:"handoff"`
-	InlineHandoff bool             `yaml:"inline_handoff"`
-	Steps         []connectStep    `yaml:"steps"`
-	CLI           *connectCLI      `yaml:"cli"`
-	FreeTier      *connectFreeTier `yaml:"free_tier"`
+	Title         string             `yaml:"title"`
+	Settings      string             `yaml:"settings"`
+	InstallURL    string             `yaml:"install_url"`
+	Reference     string             `yaml:"reference"`
+	Note          string             `yaml:"note"`
+	Reuse         string             `yaml:"reuse"`
+	Browser       bool               `yaml:"browser"`
+	Handoff       string             `yaml:"handoff"`
+	InlineHandoff bool               `yaml:"inline_handoff"`
+	Steps         []connectStep      `yaml:"steps"`
+	CLI           *connectCLI        `yaml:"cli"`
+	FreeTier      *connectFreeTier   `yaml:"free_tier"`
+	Automation    *connectAutomation `yaml:"automation"`
+}
+
+// connectAutomation records whether the vendor's terms let bashy drive the
+// settings page in the person's own browser. Only "allowed" may set
+// browser: true; every other vendor gets the guided sheet.
+type connectAutomation struct {
+	UI       string   `yaml:"ui"`       // allowed | guide-only | unknown
+	Basis    string   `yaml:"basis"`    // the clause, or why it permits the fill
+	Verified string   `yaml:"verified"` // "live YYYY-MM-DD" or "docs YYYY-MM-DD"
+	Sources  []string `yaml:"sources"`
+}
+
+func (a *connectAutomation) validate() error {
+	if a == nil {
+		return nil
+	}
+	switch a.UI {
+	case "allowed", "guide-only", "unknown":
+	default:
+		return errors.New("automation.ui must be allowed, guide-only or unknown")
+	}
+	if strings.TrimSpace(a.Basis) == "" {
+		return errors.New("automation.basis is required")
+	}
+	if !freeTierVerified.MatchString(a.Verified) {
+		return errors.New("automation.verified must be \"live YYYY-MM-DD\" or \"docs YYYY-MM-DD\"")
+	}
+	for _, raw := range a.Sources {
+		if _, err := connectURL(raw); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // connectFreeTier records whether a person on the vendor's free (unpaid)
@@ -135,6 +169,12 @@ func (r connectRecipe) validate(recipes map[string]connectRecipe) error {
 	}
 	if err := r.FreeTier.validate(); err != nil {
 		return err
+	}
+	if err := r.Automation.validate(); err != nil {
+		return err
+	}
+	if r.Browser && (r.Automation == nil || r.Automation.UI != "allowed") {
+		return errors.New("browser recipes require automation.ui allowed from the vendor's terms")
 	}
 	if r.Reuse != "" {
 		target, ok := recipes[r.Reuse]
@@ -464,6 +504,9 @@ func newConnectCmd(recipes map[string]connectRecipe, openBrowser func(context.Co
 				parent.Note = strings.TrimSpace(parent.Note + "\n" + r.Note)
 				if r.FreeTier != nil {
 					parent.FreeTier = r.FreeTier
+				}
+				if r.Automation != nil {
+					parent.Automation = r.Automation
 				}
 				r = parent
 			}
