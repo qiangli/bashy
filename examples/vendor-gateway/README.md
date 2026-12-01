@@ -6,7 +6,8 @@ bashy shapeware through the gateway MCP endpoint.
 | Path | What it is |
 |---|---|
 | `plugin/skills/bashy-shapeware/SKILL.md` | the Agent Skills skill: what shaping is, the typed `shape_*` tools, wish, preview, approve, undo |
-| `plugin/.claude-plugin/plugin.json` | the plugin manifest: the skill plus the gateway MCP server at `<gateway origin>/mcp` |
+| `plugin/plugin.json` and `plugin/mcp.json` | the Agent Plugins 1.0 manifest and Streamable HTTP configuration |
+| `plugin/.claude-plugin/plugin.json` | the Claude Code manifest with a user-configured gateway origin |
 | `connect.bsh` | the Bash# skill-script: per-vendor connect checklist, gateway round-trip probe, discovery index entry |
 
 ```sh
@@ -23,11 +24,21 @@ fails, and 3 when no token was given and only the first two could run.
 `/.well-known/agent-skills/index.json` (discovery schema 0.2.0), with the
 digest of the shipped `SKILL.md`. Serve the file at the `url` it names.
 
+## Install the portable plugin
+
+Use the manifest and MCP configuration linked from the gateway's indexed
+skill. Place those files at the plugin root as `plugin.json` and `mcp.json`
+and save the skill as `skills/bashy-shapeware/SKILL.md` in the same directory.
+When installing from source, copy `plugin/` and set the copied `mcp.json`
+server URL to the literal HTTPS gateway endpoint ending in `/mcp`.
+The checked-in origin uses the reserved `.example` domain.
+
 ## Validation
 
 - Skill: `agentskills validate plugin/skills/bashy-shapeware` (the Agent
   Skills reference validator).
-- Manifest: the schema named in its `$schema`.
+- Plugin manifest and MCP configuration: the Agent Plugins 1.0 schemas
+  named by each file’s `$schema`. The Claude manifest names its own schema.
 - `GOWORK=off go test ./...` restates both rule sets offline and runs the
   script against a loopback fake gateway.
 

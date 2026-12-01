@@ -500,3 +500,39 @@ func TestProbeRefusesBadArguments(t *testing.T) {
 		}
 	}
 }
+
+func TestPortablePluginUsesAgentPluginsOne(t *testing.T) {
+	const schemaRoot = "https://agent-plugins.org/schemas/1.0.0/"
+	var manifest struct {
+		Schema      string `json:"$schema"`
+		Name        string `json:"name"`
+		Version     string `json:"version"`
+		Description string `json:"description"`
+		License     string `json:"license"`
+	}
+	var config struct {
+		Schema  string `json:"$schema"`
+		Servers map[string]struct {
+			Type string `json:"type"`
+			URL  string `json:"url"`
+		} `json:"mcpServers"`
+	}
+	for _, artifact := range []struct {
+		path   string
+		target any
+	}{{"plugin/plugin.json", &manifest}, {"plugin/mcp.json", &config}} {
+		dec := json.NewDecoder(strings.NewReader(readFile(t, artifact.path)))
+		dec.DisallowUnknownFields()
+		if err := dec.Decode(artifact.target); err != nil {
+			t.Fatalf("%s: %v", artifact.path, err)
+		}
+	}
+	if manifest.Schema != schemaRoot+"plugin.schema.json" || manifest.Name != "bashy-shapeware" {
+		t.Fatalf("unexpected portable manifest: %+v", manifest)
+	}
+	server := config.Servers["bashy-gateway"]
+	if config.Schema != schemaRoot+"mcp.schema.json" || len(config.Servers) != 1 ||
+		server.Type != "streamable-http" || server.URL != "https://gateway.example/mcp" {
+		t.Fatalf("unexpected portable MCP configuration: %+v", config)
+	}
+}
