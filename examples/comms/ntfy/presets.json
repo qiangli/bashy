@@ -1,0 +1,48 @@
+{
+  "schema_version": "bashy-ntfy-presets-v1",
+  "default_server": "https://ntfy.sh",
+  "open_url_template": "{base_url}/comms/c/{ref}",
+  "capsule_template": "Continue on bashy: {open_url}\nSubject: {subject}\nRef: {ref}",
+  "actions": {
+    "approve": {
+      "action": "http",
+      "label": "Approve",
+      "method": "POST",
+      "body_template": "/approve {approve_id}",
+      "clear": true
+    },
+    "deny": {
+      "action": "http",
+      "label": "Deny",
+      "method": "POST",
+      "body_template": "/deny {approve_id}",
+      "clear": true
+    },
+    "open": {
+      "action": "view",
+      "label": "Open",
+      "clear": false
+    },
+    "copy": {
+      "label": "Copy",
+      "clear": false
+    }
+  },
+  "priority_by_kind": {
+    "approval": 4,
+    "blocker": 5,
+    "failed": 4,
+    "mention": 3,
+    "notice": 3,
+    "reply": 3
+  },
+  "tags_by_kind": {
+    "approval": ["warning", "lock"],
+    "blocker": ["rotating_light"],
+    "failed": ["x"],
+    "mention": ["speech_balloon"],
+    "notice": ["bell"],
+    "reply": ["left_speech_bubble"]
+  },
+  "topic_routes": {}
+}
