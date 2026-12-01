@@ -105,6 +105,47 @@ certification placeholder):
   `viewer/register.sh` sets `GOWORK=off`, and `form stop` no longer fails when
   the stopping server has already removed `server.json`.
 
+## [1.0.0-rc.42] — 2026-12-01
+
+Easy onboarding: a person with nothing installed gets a working agent with no
+account and no API key, and every bashy install carries the onboarding kb.
+Gated candidate `84271b3e`; the tagged commit adds only these notes and
+`kb/defaults` pages, which are not compiled into the binary. Build
+coordinate: Go 1.27, toolchain go1.27.4; Bash compatibility 5.3. Everything in
+the draft `[1.0.0]` entry above that merged before `84271b3e` ships here.
+
+### Added
+
+- **A free first agent.** `bashy opencode --model big-pickle` runs OpenCode on
+  its free model with no sign-in and no key. bashy downloads the pinned,
+  checksum-verified opencode on first use (macOS, Linux, Windows). The fleet
+  binding `opencode-free` is the zero-cost floor (lowest band, so a paid agent
+  is always preferred for real work).
+- **Onboarding kb for every install** (`kb/defaults`, read by `bashy kb`):
+  `start-here`, `get-a-free-ai-agent-with-bashy-no-account-no-key`,
+  `connect-vendor-agent-uis`, vendor desktop apps per OS, check and upgrade
+  desktop apps and CLI agents, the bashy live browser extension, and the
+  inventory checklist.
+- **`bashy connect --gateway CLIENT`** with the vendor assistant catalog:
+  per-vendor steps, `free_tier`, `automation` (browser setup only where the
+  vendor's terms allow it) and `desktop` entries.
+- **`bashy satellite upgrade NAME --auto | --to vX.Y.Z`**: a satellite follows
+  the master's release on its own, or is pinned on purpose.
+- **`bashy skill push`** publishes Bash# skill-scripts (or SKILL.md folders) as
+  the token account's private skills; `bashy skill sync` unpacks a pulled
+  skill-script into `SKILL.md` plus the runnable `NAME.bsh`.
+- `bashy browser setup live` points to the published Chrome Web Store listing.
+
+### Fixed
+
+- `bashy TOOL -- ARGS` (passthrough) installs the managed CLI on first use
+  instead of exiting 127 on a fresh host, in both the in-process shortcut and
+  the optional adapters.
+- The model door answers a revoked or invalid peer token with 401 when the
+  request arrived through the cloud satellite (it answered 403).
+- Release hygiene found by the gate: source-fetch pins, regenerated embedded
+  adapters, sibling pins agree across bashy and ycode.
+
 ## [1.0.0-rc.41] — 2026-11-25
 
 The first promoted release since `v1.0.0-rc.37`. `v1.0.0-rc.40-dev` was
