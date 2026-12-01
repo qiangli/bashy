@@ -5,6 +5,15 @@
 # over yoke/pkg/decision, the D2 record package.
 #
 #   ask-route [--kind KIND] [--to-person] [--override REASON] QUESTION...
+#   ask-route answer [--kind KIND] [--by WHO] [--via VIA] [--option ID]
+#                    (--answer TEXT | --from-record ID) QUESTION...
+#   ask-route accept-rule KEY [--by WHO]
+#
+# D3 (answers become rules): `answer` keeps a person's answer as a
+# labelled D2 `answer` row and drafts a kb rule page at the D1 location
+# (status: candidate, which the route ignores); `accept-rule` is the one
+# action that promotes the draft (status: validated) and writes the
+# `answer` row with choice=rule, so the next route finds it.
 #
 # Order (shared contract, docs/agentic-constructs.md section 5; the
 # Sprint 760 N3 local model is an empty slot between the kb and the
@@ -78,19 +87,54 @@ ring (`${BASHY_KB_DIR:-$HOME/.bashy/kb}/pages/`), frontmatter:
 ```yaml
 type: rule
 rule_key: <decision.KeyOf of the normalised question>
+status: validated
 ```
 
-The body is the answer. `ASK_ROUTE_RULE_DIRS` (colon-separated) adds
-page directories to the lookup, first hit wins. `ASK_ROUTE_BASHY_BIN`
+The body is the answer. A page with `status: candidate` is a draft
+awaiting acceptance and never answers a route. `ASK_ROUTE_RULE_DIRS`
+(colon-separated) adds page directories to the lookup, first hit wins;
+drafts are written to the first directory. `ASK_ROUTE_BASHY_BIN`
 overrides the `bashy` used for the kb search; `ASK_ROUTE_MANAGER`
 names the sprint manager printed on the manager route.
+
+## Answers become rules (D3)
+
+When a person answers a question the route sent them, keep the answer
+and offer it back as a rule, so the same question is not asked twice:
+
+```sh
+ask-route answer [--kind KIND] [--by WHO] [--via VIA] [--option ID] \
+    (--answer TEXT | --from-record ID) QUESTION...
+ask-route accept-rule KEY [--by WHO]
+```
+
+- `answer` writes one labelled `answer` row (`decider.kind=person`,
+  `labelled=true`, `authority=owner`, the same key as the route row;
+  `choice` is the option id when `--option` names one, else
+  `answered`, with the text in `replay.answer`), then drafts the rule
+  page `rule-<key prefix>.md` with `status: candidate` in the first
+  rule directory and prints the one action that accepts it. An
+  existing validated rule for the key is reported, not overwritten.
+- `--from-record ID` takes the question and answer (choice and reason)
+  from an earlier row of the record, for an approval a person decided
+  through the queue; the answer row carries `ref: ID`. `--via` is the
+  queue's value (`human`, `chat`, `acp`, ...; default `human`).
+- `accept-rule KEY` is the one action: it sets the draft's status to
+  `validated` in place and writes an `answer` row with `choice=rule`,
+  `authority=kb:<page>#<key>` and `ref` pointing at the draft's row.
+  `bashy kb validate` is not an accept path: it rewrites the
+  frontmatter and drops `rule_key` (code inspected 2026-12-01), so the
+  route could no longer find the page.
 
 ## Verification
 
 `go test ./examples/ask-route/` drives the command with a fake `bashy`
 (kb search only) and a temp `BASHY_HOME`: a rule hit answers without
 asking, a failing person question is refused, the override is logged,
-and no rule falls through to manager/person. No network.
+no rule falls through to manager/person, and the same question asked
+twice reaches the person once: the answer is drafted and accepted, and
+the second ask is answered from the rule (route row choice=rule). No
+network.
 ~~~
 
 ~~~go as route
@@ -157,10 +201,91 @@ func Append(question, kind, choice, reason, authority string) string {
 		},
 		Replay: map[string]any{"kind": kind},
 	}
+	// Append takes the record by value and would keep its generated
+	// id to itself; mint it here so the caller can print and link it.
+	row.ID = decision.NewID()
 	if err := decision.Append(row); err != nil {
 		return "ERR " + err.Error()
 	}
 	return row.ID
+}
+
+// AppendAnswer writes one D3 `answer` row through decision.Append: a
+// person's answer kept as a labelled training row (choice is the option
+// id, `answered` for free text, or `rule` once accepted), keyed like the
+// route row so the rule page and the rows share one key. ref names the
+// earlier row this one completes (the approval row, or the draft's
+// answer row on acceptance). Returns the row id, or "ERR <why>".
+func AppendAnswer(question, kind, choice, reason, by, via, authority, answer, option, ref string) string {
+	replay := map[string]any{"kind": kind, "answer": answer}
+	if option != "" {
+		replay["option"] = option
+	}
+	row := decision.Record{
+		Kind:      decision.Answer,
+		Question:  question,
+		Options:   candidates(),
+		Choice:    choice,
+		Reason:    reason,
+		Decider:   decision.Decider{Kind: "person", ID: by},
+		Via:       via,
+		Authority: authority,
+		Labelled:  true,
+		Ref:       ref,
+		Scope: decision.Scope{
+			Run:     os.Getenv("BASHY_EPISODE"),
+			Session: os.Getenv("BASHY_SESSION"),
+			Sprint:  os.Getenv("BASHY_SPRINT"),
+			Story:   os.Getenv("WEAVE_STORY"),
+		},
+		Replay: replay,
+	}
+	row.ID = decision.NewID()
+	if err := decision.Append(row); err != nil {
+		return "ERR " + err.Error()
+	}
+	return row.ID
+}
+
+// RowField returns one field (question, choice, reason, kind, decider)
+// of the record row with the given id, "" when no such row exists, or
+// "ERR <why>" when the record cannot be read. Read-only: the record is
+// never edited.
+func RowField(id, field string) string {
+	path, err := decision.Path()
+	if err != nil {
+		return "ERR " + err.Error()
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return ""
+		}
+		return "ERR " + err.Error()
+	}
+	for _, line := range strings.Split(string(b), "\n") {
+		if !strings.Contains(line, `"`+id+`"`) {
+			continue
+		}
+		var row decision.Record
+		if json.Unmarshal([]byte(line), &row) != nil || row.ID != id {
+			continue
+		}
+		switch field {
+		case "question":
+			return row.Question
+		case "choice":
+			return row.Choice
+		case "reason":
+			return row.Reason
+		case "kind":
+			return row.Kind
+		case "decider":
+			return row.Decider.Kind
+		}
+		return ""
+	}
+	return ""
 }
 ~~~
 
@@ -170,6 +295,8 @@ PROG=ask-route
 
 usage() {
     echo "Usage: $PROG [--kind KIND] [--to-person] [--override REASON] QUESTION..." >&2
+    echo "       $PROG answer [--kind KIND] [--by WHO] [--via VIA] [--option ID] (--answer TEXT | --from-record ID) QUESTION..." >&2
+    echo "       $PROG accept-rule KEY [--by WHO]" >&2
     exit 2
 }
 
@@ -210,6 +337,178 @@ record() {
     return 0
 }
 
+# Rule page directories, colon-separated: ASK_ROUTE_RULE_DIRS, else the
+# host kb ring then the repo ring. Drafts go to the first one.
+rule_dirs=${ASK_ROUTE_RULE_DIRS:-}
+[ -n "$rule_dirs" ] || rule_dirs="${BASHY_KB_DIR:-$HOME/.bashy/kb}/pages:docs/kb/pages"
+
+# find_rule KEY [any]: print the first rule page whose rule_key is KEY.
+# Without `any`, only an accepted page counts (status not candidate):
+# a draft the person has not accepted never answers a route.
+find_rule() {
+    _k=$1 _mode=${2:-accepted}
+    _old=$IFS; IFS=:
+    for _d in $rule_dirs; do
+        IFS=$_old
+        [ -d "$_d" ] || continue
+        for _f in "$_d"/*.md; do
+            [ -f "$_f" ] || continue
+            [ "$(fm_value "$_f" rule_key)" = "$_k" ] || continue
+            [ "$(fm_value "$_f" type)" = "rule" ] || continue
+            if [ "$_mode" != any ] && [ "$(fm_value "$_f" status)" = candidate ]; then
+                continue
+            fi
+            printf '%s\n' "$_f"
+            IFS=$_old
+            return 0
+        done
+        IFS=:
+    done
+    IFS=$_old
+    return 1
+}
+
+# answer: keep a person's answer as a labelled row and draft the rule.
+cmd_answer() {
+    kind=fact by=person via=human option="" answer="" from="" question=""
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --kind) [ $# -ge 2 ] || usage; kind=$2; shift 2 ;;
+            --kind=*) kind=${1#--kind=}; shift ;;
+            --by) [ $# -ge 2 ] || usage; by=$2; shift 2 ;;
+            --via) [ $# -ge 2 ] || usage; via=$2; shift 2 ;;
+            --option) [ $# -ge 2 ] || usage; option=$2; shift 2 ;;
+            --answer) [ $# -ge 2 ] || usage; answer=$2; shift 2 ;;
+            --answer=*) answer=${1#--answer=}; shift ;;
+            --from-record) [ $# -ge 2 ] || usage; from=$2; shift 2 ;;
+            --) shift; while [ $# -gt 0 ]; do question="$question $1"; shift; done ;;
+            -*) echo "$PROG: unknown option: $1" >&2; usage ;;
+            *) question="$question $1"; shift ;;
+        esac
+    done
+    question=${question# }
+    if [ -n "$from" ]; then
+        field=question
+        rq := route.RowField(from, field)
+        case "$rq" in
+            ERR\ *) echo "$PROG: reading record: ${rq#ERR }" >&2; exit 1 ;;
+            "") echo "$PROG: no record row with id $from" >&2; exit 1 ;;
+        esac
+        [ -n "$question" ] || question=$rq
+        field=kind
+        rk := route.RowField(from, field)
+        [ "$kind" != fact ] || kind=$rk
+        if [ -z "$answer" ]; then
+            field=choice
+            rc := route.RowField(from, field)
+            field=reason
+            rr := route.RowField(from, field)
+            [ -n "$option" ] || option=$rc
+            answer=$rc
+            [ -z "$rr" ] || answer="$rc: $rr"
+        fi
+    fi
+    [ -n "$question" ] || usage
+    [ -n "$answer" ] || { echo "$PROG: answer: --answer TEXT or --from-record ID is required" >&2; usage; }
+    key := route.Key(question)
+    answer=$(printf '%s' "$answer" | tr '\n' ' ')
+
+    choice=answered
+    [ -z "$option" ] || choice=$option
+    reason="a person answered the question"
+    [ -z "$from" ] || reason="a person answered the question (record $from)"
+    authority=owner
+    id := route.AppendAnswer(question, kind, choice, reason, by, via, authority, answer, option, from)
+    case "$id" in
+        ERR\ *) echo "$PROG: recording answer row: ${id#ERR }" >&2; exit 1 ;;
+    esac
+    echo "answer-row: $id"
+    echo "key: $key"
+
+    if page=$(find_rule "$key"); then
+        echo "rule: ${page##*/} already accepted; nothing to draft"
+        exit 0
+    fi
+    dir=${rule_dirs%%:*}
+    mkdir -p "$dir" || exit 1
+    slug="rule-$(printf '%s' "$key" | cut -c1-12)"
+    page="$dir/$slug.md"
+    title=$(printf '%s' "$question" | cut -c1-72)
+    {
+        echo "---"
+        echo "form: page"
+        echo "type: rule"
+        echo "rule_key: $key"
+        echo "title: 'Rule: $(printf '%s' "$title" | sed "s/'/''/g")'"
+        echo "description: 'Recorded answer to: $(printf '%s' "$question" | sed "s/'/''/g") WHEN the same question comes up again, answer from this page instead of asking.'"
+        echo "status: candidate"
+        echo "kind: $kind"
+        echo "answered_by: $by"
+        echo "answer_row: $id"
+        echo "created: \"$(date -u +%Y-%m-%dT%H:%M:%SZ)\""
+        echo "---"
+        echo
+        echo "$answer"
+        echo
+        echo "Recorded from a person's answer ($via) to: $question"
+    } > "$page"
+    echo "draft: $slug"
+    echo "accept: $PROG accept-rule $key"
+    exit 0
+}
+
+# accept-rule: the one action that turns the draft into a recorded rule.
+cmd_accept() {
+    by=person key=""
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --by) [ $# -ge 2 ] || usage; by=$2; shift 2 ;;
+            -*) echo "$PROG: unknown option: $1" >&2; usage ;;
+            *) [ -z "$key" ] || usage; key=$1; shift ;;
+        esac
+    done
+    [ -n "$key" ] || usage
+    if ! page=$(find_rule "$key" any); then
+        echo "$PROG: no rule draft with key $key" >&2
+        exit 1
+    fi
+    slug=${page##*/}; slug=${slug%.md}
+    if [ "$(fm_value "$page" status)" != candidate ]; then
+        echo "rule: $slug already accepted"
+        echo "key: $key"
+        exit 0
+    fi
+    question=$(fm_value "$page" description)
+    question=${question#\'Recorded answer to: }
+    question=${question%% WHEN the same question*}
+    question=$(printf '%s' "$question" | sed "s/''/'/g")
+    kind=$(fm_value "$page" kind); [ -n "$kind" ] || kind=fact
+    draft_row=$(fm_value "$page" answer_row)
+    answer=$(fm_body "$page")
+    tmp="$page.tmp.$$"
+    awk -v ev="accepted through $PROG accept-rule" '
+        NR == 1 && $0 == "---" { fm = 1; print; next }
+        fm && $0 == "---" { fm = 0; print "evidence: " ev; print; next }
+        fm && $1 == "status:" { print "status: validated"; next }
+        { print }
+    ' "$page" > "$tmp" && mv "$tmp" "$page" || { rm -f "$tmp"; exit 1; }
+    reason="accepted as a recorded rule by $by"
+    choice=rule via=human authority="kb:$slug.md#$key" option=""
+    id := route.AppendAnswer(question, kind, choice, reason, by, via, authority, answer, option, draft_row)
+    case "$id" in
+        ERR\ *) echo "$PROG: recording acceptance row: ${id#ERR }" >&2; exit 1 ;;
+    esac
+    echo "accepted: $slug"
+    echo "key: $key"
+    echo "answer-row: $id"
+    exit 0
+}
+
+case "${1:-}" in
+    answer) shift; cmd_answer "$@" ;;
+    accept-rule) shift; cmd_accept "$@" ;;
+esac
+
 kind=fact to_person=0 override="" question=""
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -232,28 +531,17 @@ question=${question# }
 qkind=$kind
 key := route.Key(question)
 
-# (1) Recorded rules: a kb page whose rule_key is this question's key.
-rule_dirs=${ASK_ROUTE_RULE_DIRS:-}
-[ -n "$rule_dirs" ] || rule_dirs="${BASHY_KB_DIR:-$HOME/.bashy/kb}/pages:docs/kb/pages"
-oldifs=$IFS; IFS=:
-for d in $rule_dirs; do
-    IFS=$oldifs
-    [ -d "$d" ] || continue
-    for f in "$d"/*.md; do
-        [ -f "$f" ] || continue
-        [ "$(fm_value "$f" rule_key)" = "$key" ] || continue
-        [ "$(fm_value "$f" type)" = "rule" ] || continue
-        choice=rule reason="recorded rule ${f##*/} answers this question" authority="kb:${f##*/}#$key"
-        record || true
-        echo "source: rule"
-        echo "reason: $reason"
-        echo "key: $key"
-        echo "answer: $(fm_body "$f")"
-        exit 0
-    done
-    IFS=:
-done
-IFS=$oldifs
+# (1) Recorded rules: an accepted kb page whose rule_key is this
+# question's key (a status: candidate draft does not count).
+if f=$(find_rule "$key"); then
+    choice=rule reason="recorded rule ${f##*/} answers this question" authority="kb:${f##*/}#$key"
+    record || true
+    echo "source: rule"
+    echo "reason: $reason"
+    echo "key: $key"
+    echo "answer: $(fm_body "$f")"
+    exit 0
+fi
 
 # (2) The kb. A hit needs at least half the question's terms covered,
 # so a merely ranked page does not count as an answer. The JSON form
