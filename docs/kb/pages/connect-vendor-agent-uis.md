@@ -59,8 +59,8 @@ Ask the connected assistant: "Use the dhnt / bashy connector: list my bashy host
 
 If the tool is "not available", the connector is installed but not signed in; finish the OAuth step. Consequential tools (approve, delegate, shape approve or undo) always return to the person for a digest-bound approval; that is by design.
 
-## 6. Hosted always-on assistants (state as of 2026-12-01)
-In general, an always-on assistant uses the connectors of the account it lives in: connect once in the vendor's settings, and both chat and the assistant get it. Check this per vendor with the step-5 test **from inside the assistant itself**.
+## 6. Always-on vendor assistants (state as of 2026-12-01)
+In general, an always-on vendor assistant uses the connectors of the account it lives in: connect once in the vendor's settings, and both chat and the assistant get it. Check this per vendor with the step-5 test **from inside the assistant itself**.
 
 | Assistant | Where the connector is added | Status |
 |---|---|---|
