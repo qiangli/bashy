@@ -242,6 +242,25 @@ pinned to a commit can change under the gate and is not evidence.
 Because the workflow uses the candidate commit's release tools, a fix to the
 promote scripts only takes effect for candidates built after it lands.
 
+## Upgrade case, N-1 to N (release gate)
+
+A candidate must work for a person who has the previous release. On each QA
+lane, before promotion:
+
+```sh
+script/bashy-release-qa-lane.sh --upgrade vX.Y.Z-rc.(N-1):vX.Y.Z-rc.N-dev
+```
+
+In a scratch HOME it installs N-1 with the documented one-liner, runs the
+probe (`--probe`, default `podman --version`, an adapter that moved in rc.42),
+upgrades to N the same way, and requires the probe to run again with the
+source checkout (`~/.bashy/src/bashy`) at the installed release. Why: rc.42
+moved 47 adapters while an upgraded host kept the rc.41 checkout, and `bashy
+podman` failed with `go.mod file not found` (story `a06182ca17d9`). bashy now
+moves a checkout it created to the running release at install and on first
+adapter use (`bashy self refresh-src`); one with uncommitted changes is left
+alone and the reason is printed (covered by `internal/agentos/src_refresh_test.go`).
+
 ## Shaping lifecycle smoke (release gate)
 
 Every release candidate must pass the model-free Hello World shaping smoke

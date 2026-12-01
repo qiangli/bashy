@@ -109,6 +109,16 @@ upgrade_qa() { # FROM TO
         HOME=$home PATH="$bindir:$PATH" "$bindir/bashy" $PROBE >"$log.probe" 2>&1 ||
             { tail -n 5 "$log.probe" >&2; fail "upgrade: 'bashy $PROBE' failed after installing $rel"; }
         note "upgrade: $rel: 'bashy $PROBE' ok"
+        if [ "$rel" = "$to" ]; then
+            # The source checkout a moved adapter rebuilds from must follow the
+            # installed release (rc.42 kept the N-1 checkout: story a06182ca17d9).
+            want=$(printf '%s\n' "$banner" | sed -n 's/.*(\([0-9a-f]\{40\}\)).*/\1/p')
+            got=$(cat "$home/.bashy/src/bashy/.git/refs/heads/pristine" 2>/dev/null || true)
+            [ -n "$want" ] || fail "upgrade: cannot read the installed release commit from '$banner'"
+            [ "$got" = "$want" ] ||
+                fail "upgrade: source checkout at ${got:-unknown}, installed release at $want"
+            note "upgrade: source checkout at the installed release ($want)"
+        fi
     done
     rm -rf "$home"
     note "upgrade QA passed ($from -> $to)"
