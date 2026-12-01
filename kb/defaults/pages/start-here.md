@@ -29,6 +29,9 @@ each step links the page with the details.
 - Ask the person before every install, sign-in, approval or payment; continue with what is already
   done if they decline.
 
+**Already partly set up?** `bashy inventory` (or kb page `inventory-what-is-installed-for-dhnt-bashy`
+without bashy) shows what is in place and what is left for the fullest dhnt.io experience.
+
 ## 1. Get an agent
 
 - Already use ChatGPT (dots), Claude (Duet), Gemini (Spark) or Meta AI (Muse)? Keep it; step 5 connects it.

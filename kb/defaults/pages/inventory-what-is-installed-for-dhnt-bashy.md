@@ -1,0 +1,56 @@
+---
+id: 01a232ad-f469-7c35-884a-3180f1292725
+seq: 50
+form: page
+type: runbook
+title: 'Inventory: what is installed, and what is left for the fullest dhnt.io experience'
+description: 'Take stock of a computer for dhnt/bashy (agents, outpost pairing, the bashy live extension, browsers, vendor desktop apps, CLI agents, the assistant connector) with bashy inventory or by hand per OS, then recommend what to add, in order. WHEN an agent helps a person set up or check their machine (keywords: inventory, what is installed, check setup, recommend, fullest experience, desktop, TUI, extension)'
+tags:
+    - inventory
+    - onboarding
+    - setup
+status: candidate
+evidence: '2026-12-01: bashy --bashsharp examples/inventory/inventory.bsh on macOS printed 15 rows and ''Fullest dhnt.io experience: 11 of 15 in place''; registered in bashy-defaults DEFAULT_COMMANDS (examples/defaults tests pass).'
+source:
+    tool: claude
+created: "2026-12-01T17:36:30Z"
+---
+
+The checklist toward **the fullest dhnt.io experience**: an agent (free, or a vendor assistant), this
+computer paired with the person's account, the bashy live browser extension, the assistant connected to
+dhnt, and the desktop apps the person wants. For agents of any vendor's tool helping a person, and for
+people. The map of the whole path: `start-here`.
+
+## With bashy: one command
+
+```sh
+bashy inventory
+```
+
+Read-only. It prints a table (ITEM, STATUS, DETAIL, NEXT kb page) for bashy, outpost pairing, the
+browser extension, Chromium browsers, the ChatGPT/Claude/Gemini/Meta AI desktop apps, the CLI agents
+(codex, claude, agy, muse, opencode), the free agent and the assistant connector, and ends with
+"Fullest dhnt.io experience: N of M in place". The skill-script is `examples/inventory/inventory.bsh`.
+
+## Without bashy: check by hand
+
+| Item | macOS | Linux | Windows (PowerShell) |
+|---|---|---|---|
+| bashy | `bashy --version` | same | same |
+| outpost paired | `outpost status --json` (has a `cloudbox` block) | same | same |
+| Chromium browser | `ls /Applications \| grep -iE 'chrome\|edge\|brave\|chromium'` | `command -v google-chrome chromium microsoft-edge brave-browser` | `Test-Path "$env:ProgramFiles\Google\Chrome\Application\chrome.exe"` (Edge: `msedge.exe` under `${env:ProgramFiles(x86)}\Microsoft\Edge\Application`) |
+| bashy live extension | the extension icon shows "Connected" on a tab | same | same |
+| desktop apps | `ls /Applications \| grep -iE 'chatgpt\|claude\|gemini\|meta'` | `dpkg -s claude-desktop` (and the vendor's Linux package) | `winget list --name ChatGPT` (Claude, Gemini) |
+| CLI agents | `codex --version`, `claude --version`, `opencode --version` | same | same |
+| assistant connector | ask the assistant: "call the dhnt hosts tool and show the result" | same | same |
+
+## What to recommend, in order
+
+1. **An agent that works.** None: the free path, `get-a-free-ai-agent-with-bashy-no-account-no-key`.
+2. **bashy, and this computer paired** with the person's own account: `start-here` steps 3 and 4.
+3. **The assistant connected to dhnt:** `connect-vendor-agent-uis`.
+4. **The bashy live browser extension** (saves time on online forms): `bashy-live-browser-extension`.
+5. **Desktop apps** the person wants: `install-a-vendor-assistant-s-desktop-app-dots-duet-spark-muse-an`.
+
+Show the person the table as it is, recommend at most three next steps, and ask before each install,
+sign-in or approval. Rerun the inventory afterwards to confirm.
