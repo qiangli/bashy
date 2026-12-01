@@ -59,7 +59,9 @@ satellite from plan to teardown), `media` (examples/media: PDFs and narrated
 videos), `film` (examples/film: a music video from a storyboard — oss
 drafts, a lock, a commercial-route final through the service verbs),
 `film-lipsync` (examples/film/lipsync.bsh: lip-synced takes and their review
-for the locked storyboard, behind examples/film/dag.md),
+for the locked storyboard, behind examples/film/dag.md), `ask-route`
+(examples/ask-route: who to ask — recorded rule, kb, sprint manager,
+person, with the asking rule and a D2 route row per choice),
 `record` (examples/record: camera and microphone takes), `cast`
 (examples/cast: a command's terminal output as asciicast v2 under a
 pty/ConPTY, the recorder examples/video uses), `chrome` and `chrome-open`
@@ -98,6 +100,7 @@ PROG=bashy-defaults
 
 # name|path inside the source tree|effects[|door role|provides|route|requires|accepts PTR=RE2]
 DEFAULT_COMMANDS="outpost-profile|examples/outpost-profile/outpost-profile.bsh|read,write,exec
+inventory|examples/inventory/inventory.bsh|read,exec
 satellite-member|examples/satellite-member/satellite-member.bsh|read,write,exec
 onboard|examples/onboard/onboard.bsh|read,write,exec
 satellite-provision|examples/satellite-provision/satellite-provision.bsh|read,write,exec,net
@@ -140,6 +143,7 @@ song-replicate|examples/api-rods/replicate-media.bsh|read,write,exec,net,spend|s
 image-replicate|examples/api-rods/replicate-media.bsh|read,write,exec,net,spend|image|image.generate,image.edit|api|has=jq has=curl has=ffprobe has=python3
 animate-replicate|examples/api-rods/replicate-media.bsh|read,write,exec,net,spend|animate|animate|api|has=jq has=curl has=ffprobe has=python3
 shape-feed|examples/shape-feed/shape-feed.bsh|read,write,exec,net
+ask-route|examples/ask-route/ask-route.bsh|read,write,exec
 bashy-defaults|examples/defaults/bashy-defaults.bsh|read,write,exec"
 
 usage() {

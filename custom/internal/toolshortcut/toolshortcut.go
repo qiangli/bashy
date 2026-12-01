@@ -4,6 +4,7 @@
 package toolshortcut
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"os"
@@ -375,7 +376,15 @@ func DispatchToolShortcut(toolName string, args []string, stdin *os.File, stdout
 			if l, err := agentlaunch.Resolve(agent, agentlaunch.Options{
 				Steer: true, Attended: true, AllowUnsafe: opts.yolo, DryRun: true,
 			}); err == nil && strings.TrimSpace(l.Tool) != "" {
-				bin = l.Tool
+				// Install the managed pin on first use, as every other launch
+				// path does: on a fresh host `bashy opencode -- run ...` must
+				// download opencode, not exec a path that does not exist yet.
+				path, err := agentlaunch.EnsureManaged(context.Background(), l)
+				if err != nil {
+					fmt.Fprintf(stderr, "bashy %s: %v\n", t.Name, err)
+					return 1
+				}
+				bin = path
 			} else {
 				bin = t.Binary()
 			}

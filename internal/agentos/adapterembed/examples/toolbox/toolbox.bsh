@@ -1,0 +1,2640 @@
+~~~go
+package main
+
+import (
+	"archive/tar"
+	"archive/zip"
+	"bytes"
+	"compress/gzip"
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"go/parser"
+	"go/token"
+	"io"
+	"io/fs"
+	"net"
+	"net/http"
+	"net/url"
+	"os"
+	"os/exec"
+	"os/signal"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"slices"
+	"sort"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/gofrs/flock"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/pelletier/go-toml/v2"
+	"golang.org/x/mod/modfile"
+	"gopkg.in/yaml.v3"
+)
+
+const (
+	version            = "bashy-toolbox-v1"
+	recordPrefix       = "BASHY_TOOLBOX_RECORD="
+	attachmentSynopsis = "Call an MCP server attached by toolbox"
+)
+
+var (
+	commandName       = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_-]*$`)
+	envName           = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+	hostNameSeparator = regexp.MustCompile(`[^a-z0-9]+`)
+	pythonMCPSDK      = regexp.MustCompile(`(?i)^mcp($|[[:space:]\[<>=!~;@])`)
+)
+
+type attachment struct {
+	Name        string                   `json:"name"`
+	Kind        string                   `json:"kind"`
+	Granted     bool                     `json:"granted"`
+	Argv        []string                 `json:"argv,omitempty"`
+	Address     string                   `json:"address,omitempty"`
+	Secrets     []string                 `json:"secrets,omitempty"`
+	RequiredEnv []string                 `json:"required_env,omitempty"`
+	Endpoint    string                   `json:"endpoint,omitempty"`
+	Headers     map[string]headerBinding `json:"headers,omitempty"`
+	Commit      string                   `json:"commit,omitempty"`
+	Licence     string                   `json:"licence,omitempty"`
+	SHA256      string                   `json:"sha256,omitempty"`
+	Route       string                   `json:"route,omitempty"`
+	Directory   string                   `json:"directory,omitempty"`
+	BuildNPM    bool                     `json:"build_npm,omitempty"`
+	Storage     string                   `json:"storage,omitempty"`
+	SkillSource string                   `json:"skill_source,omitempty"`
+	Skills      []attachment             `json:"-"`
+	Service     bool                     `json:"service,omitempty"`
+}
+
+func (a attachment) fields() map[string]any {
+	fields := map[string]any{"name": a.Name, "kind": a.Kind, "granted": a.Granted}
+	for key, value := range map[string]string{
+		"address": a.Address, "commit": a.Commit, "licence": a.Licence, "sha256": a.SHA256, "route": a.Route,
+	} {
+		if value != "" {
+			fields[key] = value
+		}
+	}
+	if len(a.RequiredEnv) != 0 {
+		fields["required_env"] = a.RequiredEnv
+	}
+	return fields
+}
+
+func (a attachment) endpoint() string {
+	if a.Endpoint != "" {
+		return a.Endpoint
+	}
+	// F1 stored a hosted endpoint as the address.
+	if a.Kind == "mcp" && a.Route == "" && len(a.Argv) == 0 {
+		return a.Address
+	}
+	return ""
+}
+
+func (a attachment) missingSecrets() []string {
+	var missing []string
+	for _, env := range a.RequiredEnv {
+		if !slices.ContainsFunc(a.Secrets, func(binding string) bool {
+			return strings.HasPrefix(binding, env+"=")
+		}) {
+			missing = append(missing, env)
+		}
+	}
+	return missing
+}
+
+func (a attachment) registrySetting() (string, error) {
+	data, err := json.Marshal(a)
+	return "env.0=" + recordPrefix + string(data), err
+}
+
+type options struct {
+	json, dryRun bool
+	listen       string
+	secrets      []string
+	args, child  []string
+	pick         string // find --add N
+	commit, kind string // add: what the person approved; a mismatch is refused
+	licence      string // add: the licence the person approved, recorded
+	name         string // add ADDRESS: override the detected name
+}
+
+func parseOptions(verb string, args []string) (options, error) {
+	opt := options{listen: "127.0.0.1:0"}
+	seenEnv := make(map[string]bool)
+	for i := 0; i < len(args); i++ {
+		switch args[i] {
+		case "--":
+			if verb == "add" {
+				opt.child = args[i+1:]
+				if len(opt.child) == 0 || opt.child[0] == "" {
+					return opt, errors.New("expected an MCP server command after --")
+				}
+			} else {
+				opt.args = append(opt.args, args[i+1:]...)
+			}
+			return opt, nil
+		case "--json":
+			opt.json = true
+		case "--dry-run":
+			opt.dryRun = true
+		case "--secret":
+			if verb != "add" || i+1 == len(args) {
+				return opt, errors.New("use add --secret ENV=NAME")
+			}
+			i++
+			env, name, ok := strings.Cut(args[i], "=")
+			if !ok || !envName.MatchString(env) || name == "" || strings.HasPrefix(name, "-") || strings.Contains(name, "=") {
+				return opt, errors.New("use --secret ENV=NAME")
+			}
+			if seenEnv[env] {
+				return opt, fmt.Errorf("duplicate secret binding for %s", env)
+			}
+			seenEnv[env] = true
+			opt.secrets = append(opt.secrets, args[i])
+		case "--add":
+			if verb != "find" || i+1 == len(args) {
+				return opt, errors.New("use find QUERY --add N")
+			}
+			i++
+			opt.pick = args[i]
+		case "--commit", "--kind", "--licence", "--name":
+			if verb != "add" || i+1 == len(args) || args[i+1] == "" {
+				return opt, fmt.Errorf("use add ADDRESS %s VALUE", args[i])
+			}
+			i++
+			switch args[i-1] {
+			case "--commit":
+				opt.commit = args[i]
+			case "--kind":
+				opt.kind = args[i]
+			case "--licence":
+				opt.licence = args[i]
+			case "--name":
+				opt.name = args[i]
+			}
+		case "--listen":
+			if verb != "serve" || i+1 == len(args) {
+				return opt, errors.New("use serve NAME --listen HOST:PORT")
+			}
+			i++
+			opt.listen = args[i]
+		default:
+			if verb != "call" && strings.HasPrefix(args[i], "--") {
+				return opt, fmt.Errorf("unknown option %q", args[i])
+			}
+			opt.args = append(opt.args, args[i])
+		}
+	}
+	return opt, nil
+}
+
+func main() {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if err := run(ctx, os.Args[1:]); errors.Is(err, errApprovalPending) {
+		os.Exit(6)
+	} else if err != nil {
+		fmt.Fprintln(os.Stderr, "error:", strings.ReplaceAll(err.Error(), "\n", " "))
+		os.Exit(1)
+	}
+}
+
+func run(ctx context.Context, args []string) error {
+	if len(args) == 0 {
+		args = []string{"list"}
+	}
+	if args[0] == "--help" || args[0] == "help" {
+		fmt.Println("usage: toolbox find QUERY [--add N] | add NAME -- CMD [ARGS...] | add ADDRESS [--name N] | list | grant NAME | call NAME [TOOL [JSON]] | rm NAME | serve NAME [--listen HOST:PORT]")
+		return nil
+	}
+	verb := args[0]
+	opt, err := parseOptions(verb, args[1:])
+	if err != nil {
+		return err
+	}
+	switch verb {
+	case "add":
+		return add(ctx, opt)
+	case "find":
+		return find(ctx, opt)
+	case "list":
+		if len(opt.args) != 0 {
+			return errors.New("usage: toolbox list [--json]")
+		}
+		return list(ctx, opt)
+	case "grant", "rm", "call", "serve":
+		if len(opt.args) == 0 || !commandName.MatchString(opt.args[0]) ||
+			(verb != "call" && len(opt.args) != 1) {
+			return fmt.Errorf("invalid arguments to toolbox %s; see toolbox --help", verb)
+		}
+		if verb == "grant" || verb == "rm" {
+			return change(ctx, verb, opt)
+		}
+		a, err := lookup(ctx, opt.args[0])
+		if err != nil {
+			return err
+		}
+		if a == nil {
+			return fmt.Errorf("no toolbox attachment named %q", opt.args[0])
+		}
+		if !a.Granted {
+			return fmt.Errorf("%s has no grant; run toolbox grant %s", a.Name, a.Name)
+		}
+		if verb == "serve" {
+			return serve(ctx, *a, opt)
+		}
+		return call(ctx, *a, opt)
+	default:
+		return fmt.Errorf("unknown command %q; see toolbox --help", verb)
+	}
+}
+
+func (o options) output(fields map[string]any, plain string) error {
+	if !o.json {
+		_, err := fmt.Fprintln(os.Stdout, plain)
+		return err
+	}
+	fields["schema_version"] = version
+	return json.NewEncoder(os.Stdout).Encode(fields)
+}
+
+func bashyCommand() string {
+	if exe := os.Getenv("BASHY"); exe != "" {
+		return exe
+	}
+	return "bashy"
+}
+
+func registry(ctx context.Context, args ...string) ([]byte, error) {
+	return bashyOutput(ctx, append([]string{"commands"}, args...)...)
+}
+
+func bashyOutput(ctx context.Context, args ...string) ([]byte, error) {
+	cmd := exec.CommandContext(ctx, bashyCommand(), args...)
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	if err != nil && stderr.Len() != 0 {
+		err = errors.New(strings.TrimSpace(stderr.String()))
+	}
+	return out, err
+}
+
+func toolboxHome() (string, error) {
+	dir := os.Getenv("BASHY_HOME")
+	if dir == "" {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return "", err
+		}
+		dir = filepath.Join(home, ".bashy")
+	}
+	// On Windows bashy passes its home as /c/...; filepath.Abs would make
+	// that C:\c\... (Sprint 756 A1).
+	return filepath.Abs(nativeLocalPath(dir, runtime.GOOS))
+}
+
+func withRegistryLock(ctx context.Context, change func() error) error {
+	dir, err := toolboxHome()
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return err
+	}
+	lock := flock.New(filepath.Join(dir, "toolbox-registry.lock"))
+	locked, err := lock.TryLockContext(ctx, 25*time.Millisecond)
+	if err != nil {
+		return err
+	}
+	if !locked {
+		return errors.New("could not lock the toolbox registry")
+	}
+	defer lock.Close()
+	return change()
+}
+
+func commandExists(ctx context.Context, name string) (bool, error) {
+	out, err := registry(ctx, name, "--json", "--all")
+	var info struct {
+		Class string `json:"class"`
+	}
+	if json.Unmarshal(out, &info) == nil && info.Class == "not-found" {
+		return false, nil
+	}
+	return err == nil, err
+}
+
+func lookup(ctx context.Context, name string) (*attachment, error) {
+	out, err := registry(ctx, "show", name, "--json")
+	if err != nil {
+		// The public registry reports absent records on stderr with exit 1.
+		// Keep other errors visible so rm never mistakes a registry failure for absence.
+		if strings.HasSuffix(err.Error(), fmt.Sprintf("no command %q", name)) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	return decodeAttachment(name, out)
+}
+
+func decodeAttachment(name string, out []byte) (*attachment, error) {
+	var record struct {
+		Name     string   `json:"name"`
+		Exec     []string `json:"exec"`
+		Env      []string `json:"env"`
+		Synopsis string   `json:"synopsis"`
+	}
+	if err := json.Unmarshal(out, &record); err != nil {
+		return nil, err
+	}
+	if record.Synopsis != attachmentSynopsis || record.Name != name ||
+		len(record.Exec) < 3 || len(record.Exec) > 4 ||
+		!slices.Equal(record.Exec[len(record.Exec)-2:], []string{"call", name}) ||
+		len(record.Env) == 0 || !strings.HasPrefix(record.Env[0], recordPrefix) {
+		return nil, nil
+	}
+	var a attachment
+	if err := json.Unmarshal([]byte(strings.TrimPrefix(record.Env[0], recordPrefix)), &a); err != nil {
+		return nil, fmt.Errorf("invalid attachment %q: %w", name, err)
+	}
+	if a.Name != name || !slices.Contains([]string{"mcp", "skill", "shapeware", "binary", "package"}, a.Kind) ||
+		(a.Kind == "mcp" && len(a.Argv) == 0 && a.endpoint() == "") {
+		return nil, fmt.Errorf("invalid attachment %q", name)
+	}
+	return &a, nil
+}
+
+func launcherPath() (string, error) {
+	if launcher := os.Getenv("BASHY_TOOLBOX_LAUNCHER"); launcher != "" {
+		return filepath.Abs(nativeLocalPath(launcher, runtime.GOOS))
+	}
+	// The DAG runs the Bash# script from its own folder.
+	if _, err := os.Stat(filepath.Join("bin", "toolbox")); err == nil {
+		return filepath.Abs(filepath.Join("bin", "toolbox"))
+	}
+	launcher, err := exec.LookPath("toolbox")
+	if err != nil {
+		return "", errors.New("cannot locate the toolbox launcher")
+	}
+	return filepath.Abs(launcher)
+}
+
+func launcherExec(goos string, argv ...string) ([]string, error) {
+	if goos != "windows" {
+		return argv, nil
+	}
+	// Windows cannot start the extensionless shell launcher directly.
+	bashy, err := exec.LookPath(nativeLocalPath(bashyCommand(), goos))
+	if err == nil {
+		bashy, err = filepath.Abs(bashy)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("locate bashy for the toolbox launcher: %w", err)
+	}
+	return append([]string{bashy}, argv...), nil
+}
+
+func add(ctx context.Context, opt options) error {
+	if len(opt.args) != 1 {
+		return errors.New("usage: toolbox add NAME -- CMD [ARGS...] or toolbox add ADDRESS [--name N]")
+	}
+	a := attachment{Kind: "mcp", Name: opt.args[0], Argv: opt.child, Secrets: opt.secrets}
+	var work staging
+	defer work.cleanup()
+	if len(opt.child) == 0 {
+		var err error
+		a, err = detectAddress(ctx, opt.args[0], opt.secrets, &work, opt.dryRun)
+		if err != nil {
+			return err
+		}
+		if opt.commit != "" && a.Commit != opt.commit {
+			return fmt.Errorf("%s is at commit %q, not %s", a.Address, a.Commit, opt.commit)
+		}
+		if opt.kind != "" && a.Kind != opt.kind {
+			return fmt.Errorf("%s is detected as %s, not %s", a.Address, a.Kind, opt.kind)
+		}
+		if opt.licence != "" {
+			a.Licence = opt.licence
+			for i := range a.Skills {
+				a.Skills[i].Licence = a.Licence
+			}
+		}
+		if opt.name != "" {
+			if len(a.Skills) > 1 {
+				return errors.New("--name requires an address that offers one tool")
+			}
+			a.Name = opt.name
+			if len(a.Skills) == 1 {
+				a.Skills[0].Name = opt.name
+			}
+		}
+	} else if opt.commit+opt.kind+opt.licence+opt.name != "" {
+		return errors.New("--commit, --kind, --licence and --name apply to add ADDRESS")
+	}
+	if opt.dryRun {
+		// Existing detection previews can inspect an already attached tool.
+		// A requested alias is a registration preview and must be available.
+		if err := checkNames(ctx, a.tools(), opt.name != ""); err != nil {
+			return err
+		}
+	} else {
+		if err := withRegistryLock(ctx, func() error { return a.register(ctx, &work) }); err != nil {
+			return err
+		}
+	}
+	return opt.added(a)
+}
+
+func (o options) added(a attachment) error {
+	fields := a.fields()
+	fields["registered"] = !o.dryRun
+	names := []string{a.Name}
+	if len(a.Skills) != 0 {
+		tools := make([]map[string]any, 0, len(a.Skills))
+		names = names[:0]
+		for _, skill := range a.Skills {
+			fields := skill.fields()
+			fields["registered"] = !o.dryRun
+			tools = append(tools, fields)
+			names = append(names, skill.Name)
+		}
+		fields["tools"] = tools
+	}
+	verb := "Attached "
+	if o.dryRun {
+		verb = "Would attach "
+	}
+	return o.output(fields, verb+strings.Join(names, ", "))
+}
+
+func (a attachment) tools() []attachment {
+	if len(a.Skills) != 0 {
+		return a.Skills
+	}
+	return []attachment{a}
+}
+
+func checkNames(ctx context.Context, tools []attachment, resolve bool) error {
+	for _, tool := range tools {
+		if !commandName.MatchString(tool.Name) || tool.Name == "toolbox" {
+			return fmt.Errorf("invalid or reserved tool name %q", tool.Name)
+		}
+		if !resolve {
+			continue
+		}
+		exists, err := commandExists(ctx, tool.Name)
+		if err != nil {
+			return err
+		}
+		if exists {
+			return fmt.Errorf("bashy already resolves %q", tool.Name)
+		}
+	}
+	return nil
+}
+
+// register runs under the toolbox registry lock. Bashy copies admitted skills
+// into its skill store, so a collection checkout can be discarded after import.
+func (a attachment) register(ctx context.Context, work *staging) error {
+	a.Storage = work.dir
+	tools := a.tools()
+	if err := checkNames(ctx, tools, true); err != nil {
+		return err
+	}
+	launcher, err := launcherPath()
+	if err != nil {
+		return err
+	}
+	for i, tool := range tools {
+		if err := tool.registerOne(ctx, launcher, work); err != nil {
+			rollbackCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+			defer cancel()
+			for _, registered := range tools[:i] {
+				_, skillErr := bashyOutput(rollbackCtx, "skill", "rm", registered.Name)
+				_, commandErr := registry(rollbackCtx, "rm", registered.Name)
+				err = errors.Join(err, skillErr, commandErr)
+			}
+			return err
+		}
+	}
+	work.keep = len(a.Skills) == 0
+	return nil
+}
+
+func (a attachment) registerOne(ctx context.Context, launcher string, work *staging) error {
+	argv, err := launcherExec(runtime.GOOS, launcher, "call", a.Name)
+	if err != nil {
+		return err
+	}
+	if err := clearGrantApproval(a.Name); err != nil {
+		return err
+	}
+	a.Service = len(a.Argv) != 0 || a.Kind == "shapeware"
+	skillSource := a.SkillSource
+	if a.Kind == "skill" && a.Storage == "" && skillSource != "" {
+		a.Directory, a.SkillSource = "", ""
+	}
+	setting, err := a.registrySetting()
+	if err != nil {
+		return err
+	}
+	args := []string{"add", a.Name,
+		"--set", "synopsis=" + attachmentSynopsis, "--set", setting,
+		"--set", "effects.0=exec", "--set", "effects.1=net"}
+	for i, arg := range argv {
+		args = append(args, "--set", fmt.Sprintf("exec.%d=%s", i, arg))
+	}
+	if len(a.Secrets) != 0 {
+		args = append(args, "--set", "effects.2=cred")
+	}
+	if _, err := registry(ctx, args...); err != nil {
+		return err
+	}
+	switch {
+	case a.Service:
+		err = a.addService(ctx, launcher)
+	case a.Kind == "skill":
+		err = installSkill(ctx, skillSource, a.Name)
+	}
+	if err != nil {
+		rollbackCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		_, rollbackErr := registry(rollbackCtx, "rm", a.Name)
+		work.keep = a.Storage != "" && rollbackErr != nil
+		return errors.Join(err, rollbackErr)
+	}
+	return nil
+}
+
+// Bashy installs a skill under its frontmatter name. Make a temporary
+// copy for an alias so the source and any existing skill are left intact.
+func installSkill(ctx context.Context, source, name string) error {
+	data, err := readManifest(source, "SKILL.md")
+	if err != nil {
+		return err
+	}
+	original, _, err := skillHeader(data)
+	if err != nil {
+		return err
+	}
+	if original != name {
+		dir, err := os.MkdirTemp("", "toolbox-skill-")
+		if err != nil {
+			return err
+		}
+		defer os.RemoveAll(dir)
+		if err := os.CopyFS(dir, os.DirFS(source)); err != nil {
+			return err
+		}
+		// Rewrite only the frontmatter; preserve the Markdown body as supplied.
+		lines := strings.Split(string(data), "\n")
+		end := 1
+		for strings.TrimSpace(lines[end]) != "---" {
+			end++
+		}
+		var header yaml.Node
+		if err := yaml.Unmarshal([]byte(strings.Join(lines[1:end], "\n")), &header); err != nil {
+			return err
+		}
+		fields := header.Content[0].Content
+		for i := 0; i < len(fields); i += 2 {
+			if strings.EqualFold(fields[i].Value, "name") {
+				fields[i+1].SetString(name)
+				break
+			}
+		}
+		frontmatter, err := yaml.Marshal(&header)
+		if err != nil {
+			return err
+		}
+		renamed := "---\n" + string(frontmatter) + strings.Join(lines[end:], "\n")
+		path := filepath.Join(dir, "SKILL.md")
+		if err := os.Remove(path); err != nil {
+			return err
+		}
+		if err := os.WriteFile(path, []byte(renamed), 0600); err != nil {
+			return err
+		}
+		source = dir
+	}
+	_, err = bashyOutput(ctx, "skill", "add", source)
+	return err
+}
+
+func (a attachment) addService(ctx context.Context, launcher string) error {
+	const bind = "127.0.0.1"
+	listener, err := net.Listen("tcp", net.JoinHostPort(bind, "0"))
+	if err != nil {
+		return err
+	}
+	port := strconv.Itoa(listener.Addr().(*net.TCPAddr).Port)
+	if err := listener.Close(); err != nil {
+		return err
+	}
+	var argv []string
+	if a.Kind == "mcp" {
+		argv, err = launcherExec(runtime.GOOS, launcher, "serve", a.Name, "--listen", "{bind}:{port}")
+		if err != nil {
+			return err
+		}
+	} else {
+		argv = []string{bashyCommand(), "mcp", "serve", "--transport", "http", "--tools", a.Name, "--listen", "{bind}:{port}"}
+		if len(a.Secrets) != 0 {
+			argv = append(argv, "--allow", "cred")
+		}
+	}
+	args := []string{"service", "add", a.Name,
+		"--set", "description=Toolbox attachment " + a.Name,
+		"--set", "enabled=false", "--set", "ports.0.bind=" + bind, "--set", "ports.0.port=" + port,
+		"--set", "expose.app.require_login=true", "--set", "restart.policy=always",
+		"--set", "health.tcp=true"}
+	for i, arg := range argv {
+		args = append(args, "--set", fmt.Sprintf("exec.%d=%s", i, arg))
+	}
+	for i, binding := range a.Secrets {
+		env, name, _ := strings.Cut(binding, "=")
+		// The wrapper resolves the vault at invocation time. A local host
+		// binding in supervisord is an optional projection of the same ref.
+		args = append(args, "--set", fmt.Sprintf("secrets.%d.env=%s", i, env),
+			"--set", fmt.Sprintf("secrets.%d.ref=%s", i, name),
+			"--set", fmt.Sprintf("secrets.%d.optional=true", i))
+	}
+	_, err = bashyOutput(ctx, args...)
+	return err
+}
+
+type candidate struct {
+	Address  string `json:"address"`
+	Owner    string `json:"owner"`
+	Licence  string `json:"licence"`
+	Pushed   string `json:"pushed"`
+	Archived bool   `json:"archived"`
+	Stars    int    `json:"stars"`
+}
+
+func search(ctx context.Context, query string) ([]candidate, error) {
+	var out []byte
+	var err error
+	if githubAuthenticated(ctx) {
+		// The REST route prints JSON itself. Bashy consumes gh's --json flag.
+		out, err = bashyOutput(ctx, "gh", "api", "-X", "GET", "search/repositories", "-f", "q="+query, "-f", "per_page=10")
+	} else {
+		out, err = publicGitHubSearch(ctx, query)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("search GitHub: %w", err)
+	}
+	var found struct {
+		Items []struct {
+			URL      string `json:"html_url"`
+			Pushed   string `json:"pushed_at"`
+			Archived bool   `json:"archived"`
+			Stars    int    `json:"stargazers_count"`
+			Owner    struct{ Login string }
+			License  *struct {
+				SPDX string `json:"spdx_id"`
+			}
+		}
+	}
+	if err := json.Unmarshal(out, &found); err != nil {
+		return nil, fmt.Errorf("search GitHub: %w", err)
+	}
+	candidates := make([]candidate, 0, len(found.Items))
+	for _, item := range found.Items {
+		c := candidate{Address: item.URL, Owner: item.Owner.Login, Pushed: item.Pushed, Archived: item.Archived, Stars: item.Stars}
+		if item.License != nil {
+			c.Licence = item.License.SPDX
+		}
+		candidates = append(candidates, c)
+	}
+	return candidates, nil
+}
+
+func githubAuthenticated(ctx context.Context) bool {
+	if os.Getenv("GH_TOKEN") != "" || os.Getenv("GITHUB_TOKEN") != "" {
+		return true
+	}
+	// No deadline: the first bashy gh on a host provisions gh (181 s on a
+	// fresh Windows host), and killing it mid-way leaves a partial bashy
+	// source clone that breaks every Go-backed tool (Sprint 756 A1).
+	_, err := bashyOutput(ctx, "gh", "auth", "status", "--hostname", "github.com")
+	return err == nil
+}
+
+func publicGitHubSearch(ctx context.Context, query string) ([]byte, error) {
+	params := url.Values{"q": {query}, "per_page": {"10"}}
+	address := githubAPI() + "/search/repositories?" + params.Encode()
+	resp, err := download(ctx, address, "application/vnd.github+json")
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	body, err := readBounded(resp.Body, 4<<20)
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode != http.StatusOK {
+		var apiError struct{ Message string }
+		if json.Unmarshal(body, &apiError) == nil && apiError.Message != "" {
+			return nil, errors.New(apiError.Message)
+		}
+		return nil, fmt.Errorf("GitHub returned %s", resp.Status)
+	}
+	return body, nil
+}
+
+func find(ctx context.Context, opt options) error {
+	if len(opt.args) != 1 || opt.args[0] == "" {
+		return errors.New("usage: toolbox find QUERY [--add N] [--json]")
+	}
+	candidates, err := search(ctx, opt.args[0])
+	if err != nil {
+		return err
+	}
+	if opt.pick == "" {
+		lines := make([]string, 0, len(candidates)+1)
+		for i, c := range candidates {
+			lines = append(lines, fmt.Sprintf("%d\t%s\t%s\t%s\tarchived=%t\tstars=%d", i+1, c.Address, c.Licence, c.Pushed, c.Archived, c.Stars))
+		}
+		if len(lines) == 0 {
+			lines = append(lines, "No candidates")
+		}
+		return opt.output(map[string]any{"query": opt.args[0], "candidates": candidates}, strings.Join(lines, "\n"))
+	}
+	n, err := strconv.Atoi(opt.pick)
+	if err != nil || n < 1 {
+		return errors.New("use find QUERY --add N, with N numbered from 1")
+	}
+	if n > len(candidates) {
+		return fmt.Errorf("find %q returned %d candidates; there is no candidate %d", opt.args[0], len(candidates), n)
+	}
+	c := candidates[n-1]
+	var work staging
+	defer work.cleanup()
+	a, err := detectAddress(ctx, c.Address, nil, &work, opt.dryRun)
+	if err != nil {
+		return err
+	}
+	if a.Commit == "" {
+		return fmt.Errorf("%s is not a git repository", c.Address)
+	}
+	if c.Licence != "" {
+		a.Licence = c.Licence
+	}
+	if a.Licence == "" {
+		a.Licence = "none"
+	}
+	for i := range a.Skills {
+		a.Skills[i].Licence = a.Licence
+	}
+	if opt.dryRun {
+		return opt.added(a)
+	}
+	argv := []string{"toolbox", "add", a.Address, "--commit", a.Commit, "--licence", a.Licence, "--kind", a.Kind}
+	fields := a.fields()
+	fields["query"], fields["registered"] = opt.args[0], false
+	retry := fmt.Sprintf("toolbox find %s --add %s", shellWord(opt.args[0]), opt.pick)
+	err = withRegistryLock(ctx, func() error {
+		path, err := approvalPath(argv)
+		if err != nil {
+			return err
+		}
+		if err := opt.authorize(ctx, path, "add "+a.Address, a, fields, retry); err != nil {
+			return err
+		}
+		// Spend the approval before mutating the registry so an interrupted add
+		// cannot replay the same decision. Restore it on an ordinary failure.
+		nonce, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		if err := os.Remove(path); err != nil {
+			return err
+		}
+		if err := a.register(ctx, &work); err != nil {
+			return errors.Join(err, os.WriteFile(path, nonce, 0600))
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	return opt.added(a)
+}
+
+var errApprovalPending = errors.New("approval pending")
+
+// Keep a per-operation nonce until the add succeeds or the attachment is
+// removed. Bashy owns the decision. The nonce distinguishes a new add or grant
+// from decisions for a previous installation of the same tool.
+func approvalPath(argv []string) (string, error) {
+	home, err := toolboxHome()
+	if err != nil {
+		return "", err
+	}
+	key := sha256.Sum256([]byte(strings.Join(argv, "\x00")))
+	return filepath.Join(home, "toolbox-approvals", fmt.Sprintf("%x", key)), nil
+}
+
+func clearGrantApproval(name string) error {
+	path, err := approvalPath([]string{"toolbox", "grant", name})
+	if err != nil {
+		return err
+	}
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return nil
+}
+
+type approvalView struct {
+	ID, State, Source string
+	Need              *struct {
+		Kind, Key, Recommend string
+		Refs, Risk           []string
+	}
+}
+
+func (o options) authorize(ctx context.Context, path, title string, a attachment, fields map[string]any, retry string) error {
+	nonce, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) || (err == nil && len(nonce) < 26) {
+		nonce = []byte(rand.Text())
+		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+			return err
+		}
+		err = os.WriteFile(path, nonce, 0600)
+	}
+	if err != nil {
+		return err
+	}
+	refs := []string{"address:" + a.Address, "commit:" + a.Commit, "licence:" + a.Licence,
+		"kind:" + a.Kind, "effects:read,write,exec,net"}
+	var risk []string
+	args := []string{"approve", "request", "--kind", "approval", "--title", title,
+		"--option", "allow:Allow", "--recommend", "allow"}
+	for _, ref := range refs {
+		args = append(args, "--ref", ref)
+	}
+	if len(a.Secrets) != 0 {
+		risk = []string{"credentials"}
+		args = append(args, "--risk", "credentials")
+	}
+	// Bind the key to the request details and the lifetime of this operation.
+	data, err := json.Marshal(args)
+	if err != nil {
+		return err
+	}
+	digest := sha256.Sum256(append(nonce, data...))
+	key := fmt.Sprintf("toolbox-%x", digest)
+	handle := "key:" + key
+	out, err := bashyOutput(ctx, "approve", "show", handle, "--json")
+	if err != nil {
+		// Pre-typed Bashy treats the handle as an ID. Try the typed request
+		// on both forms of a missing handle, and surface other lookup errors.
+		if err.Error() != fmt.Sprintf("ask: no needs request with key %q", key) &&
+			!strings.HasPrefix(err.Error(), fmt.Sprintf("ask: no pending request matching %q ", handle)) {
+			return err
+		}
+		_, err = bashyOutput(ctx, append(args, "--key", key)...)
+		if err != nil {
+			if strings.Contains(err.Error(), "unknown flag: --kind") {
+				return errors.New("toolbox approvals require Bashy built from commit 851b4c4f or later with typed approve request --kind support")
+			}
+			return err
+		}
+		out, err = bashyOutput(ctx, "approve", "show", handle, "--json")
+		if err != nil {
+			return err
+		}
+	}
+	var decision approvalView
+	if err := json.Unmarshal(out, &decision); err != nil {
+		return err
+	}
+	need := decision.Need
+	if decision.ID == "" || decision.Source != "needs" || need == nil || need.Kind != "approval" ||
+		need.Key != key || need.Recommend != "allow" || !slices.Equal(need.Refs, refs) || !slices.Equal(need.Risk, risk) {
+		return errors.New("bashy returned an approval for a different operation")
+	}
+	switch decision.State {
+	case "allow":
+		return nil
+	case "deny":
+		return fmt.Errorf("approval %s was denied", decision.ID)
+	case "pending":
+		fields["approval"] = decision.ID
+		plain := fmt.Sprintf("Approval %s is pending.\nAllow it with: bashy approve allow %s\nThen run: %s",
+			decision.ID, decision.ID, retry)
+		if err := o.output(fields, plain); err != nil {
+			return err
+		}
+		return errApprovalPending
+	default:
+		return fmt.Errorf("unknown approval state %q", decision.State)
+	}
+}
+
+func shellWord(word string) string {
+	if regexp.MustCompile(`^[A-Za-z0-9_./=:+@%,-]+$`).MatchString(word) {
+		return word
+	}
+	return "'" + strings.ReplaceAll(word, "'", `'\''`) + "'"
+}
+
+func list(ctx context.Context, opt options) error {
+	out, err := registry(ctx, "list", "--json")
+	if err != nil {
+		return err
+	}
+	var catalog struct {
+		Items []struct {
+			Name     string `json:"name"`
+			Synopsis string `json:"synopsis"`
+		} `json:"items"`
+	}
+	if err := json.Unmarshal(out, &catalog); err != nil {
+		return err
+	}
+	tools := make([]map[string]any, 0)
+	var lines []string
+	for _, item := range catalog.Items {
+		if item.Synopsis != attachmentSynopsis {
+			continue
+		}
+		a, err := lookup(ctx, item.Name)
+		if err != nil {
+			return err
+		}
+		if a != nil {
+			tools = append(tools, a.fields())
+			lines = append(lines, fmt.Sprintf("%s\t%s\tgranted=%t", a.Name, a.Kind, a.Granted))
+		}
+	}
+	if len(lines) == 0 {
+		lines = append(lines, "No tools attached")
+	}
+	return opt.output(map[string]any{"tools": tools}, strings.Join(lines, "\n"))
+}
+
+func change(ctx context.Context, verb string, opt options) error {
+	name := opt.args[0]
+	fields := map[string]any{"name": name}
+	var plain string
+	write := func() error {
+		a, err := lookup(ctx, name)
+		if err != nil {
+			return err
+		}
+		if verb == "rm" {
+			fields["removed"] = a != nil && !opt.dryRun
+			switch {
+			case a == nil:
+				plain = "No attachment named " + name
+				return nil
+			case opt.dryRun:
+				plain = "Would remove " + name
+				return nil
+			}
+			plain = "Removed " + name
+			if err := clearGrantApproval(name); err != nil {
+				return err
+			}
+			if a.Service {
+				if _, err := bashyOutput(ctx, "service", "rm", name); err != nil {
+					return err
+				}
+			}
+			if a.Kind == "skill" {
+				if _, err := bashyOutput(ctx, "skill", "rm", name); err != nil {
+					return err
+				}
+			}
+			if _, err := registry(ctx, "rm", name); err != nil {
+				return err
+			}
+			if a.Storage != "" {
+				return os.RemoveAll(a.Storage)
+			}
+			return nil
+		}
+		if a == nil {
+			return fmt.Errorf("no toolbox attachment named %q", name)
+		}
+		if missing := a.missingSecrets(); len(missing) != 0 {
+			return fmt.Errorf("missing secret bindings for %s; use add --secret ENV=NAME", strings.Join(missing, ", "))
+		}
+		fields["granted"] = a.Granted
+		plain = "Granted " + name
+		if opt.dryRun {
+			plain = "Would grant " + name
+			return nil
+		}
+		if a.Granted {
+			return nil
+		}
+		argv := []string{"toolbox", "grant", name}
+		path, err := approvalPath(argv)
+		if err != nil {
+			return err
+		}
+		if err := opt.authorize(ctx, path, "grant "+name, *a, a.fields(), strings.Join(argv, " ")); err != nil {
+			return err
+		}
+		fields["granted"] = true
+		if a.Kind == "shapeware" {
+			cmd := a.process(ctx, []string{bashyCommand(), "dag", "build", "install"})
+			if err := cmd.Run(); err != nil {
+				return fmt.Errorf("shapeware build/install: %w", err)
+			}
+		}
+		if a.BuildNPM {
+			if err := a.buildNPM(ctx); err != nil {
+				return err
+			}
+		}
+		oldSetting, err := a.registrySetting()
+		if err != nil {
+			return err
+		}
+		a.Granted = true
+		setting, err := a.registrySetting()
+		if err != nil {
+			return err
+		}
+		if _, err := registry(ctx, "set", name, "--set", setting); err != nil {
+			return err
+		}
+		if a.Service {
+			if _, err := bashyOutput(ctx, "service", "enable", name); err != nil {
+				rollbackCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+				defer cancel()
+				_, rollbackErr := registry(rollbackCtx, "set", name, "--set", oldSetting)
+				return errors.Join(err, rollbackErr)
+			}
+		}
+		return nil
+	}
+	var err error
+	if opt.dryRun {
+		err = write()
+	} else {
+		err = withRegistryLock(ctx, write)
+	}
+	if err != nil {
+		return err
+	}
+	return opt.output(fields, plain)
+}
+
+func parseEndpoint(raw string) (*url.URL, error) {
+	u, err := url.Parse(raw)
+	if err != nil || u.Hostname() == "" || u.User != nil || u.Fragment != "" ||
+		(u.Scheme != "https" && u.Scheme != "http") {
+		return nil, errors.New("expected an HTTPS MCP URL or NAME -- CMD")
+	}
+	ip := net.ParseIP(u.Hostname())
+	if u.Scheme == "http" && !strings.EqualFold(u.Hostname(), "localhost") && (ip == nil || !ip.IsLoopback()) {
+		return nil, errors.New("plain HTTP requires a loopback MCP endpoint")
+	}
+	return u, nil
+}
+
+func endpointName(u *url.URL) string {
+	name := strings.Trim(hostNameSeparator.ReplaceAllString(strings.ToLower(u.Host), "-"), "-")
+	if !commandName.MatchString(name) {
+		name = "mcp-" + name
+	}
+	return name
+}
+
+type endpointTransport struct {
+	origin  *url.URL
+	headers http.Header
+}
+
+func (t endpointTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	if req.URL.Scheme != t.origin.Scheme || !strings.EqualFold(req.URL.Host, t.origin.Host) {
+		return nil, errors.New("MCP endpoint crossed its origin")
+	}
+	if len(t.headers) != 0 {
+		req = req.Clone(req.Context())
+		for key, values := range t.headers {
+			req.Header[key] = values
+		}
+	}
+	return http.DefaultTransport.RoundTrip(req)
+}
+
+func (a attachment) connect(ctx, lifetime context.Context) (*mcp.ClientSession, error) {
+	client := mcp.NewClient(&mcp.Implementation{Name: "toolbox", Version: "1"}, nil)
+	if len(a.Argv) != 0 {
+		cmd := a.process(lifetime, a.Argv)
+		return client.Connect(ctx, &mcp.CommandTransport{Command: cmd, TerminateDuration: time.Second}, nil)
+	}
+	endpoint := a.endpoint()
+	u, err := parseEndpoint(endpoint)
+	if err != nil {
+		return nil, err
+	}
+	headers, err := a.requestHeaders(ctx)
+	if err != nil {
+		return nil, err
+	}
+	httpClient := &http.Client{Transport: endpointTransport{origin: u, headers: headers}}
+	streamable := &mcp.StreamableClientTransport{Endpoint: endpoint, HTTPClient: httpClient, MaxRetries: -1}
+	streamCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	session, streamErr := client.Connect(streamCtx, streamable, nil)
+	if streamErr == nil {
+		return session, nil
+	}
+	sse := &mcp.SSEClientTransport{Endpoint: endpoint, HTTPClient: httpClient}
+	session, sseErr := client.Connect(ctx, sse, nil)
+	if sseErr != nil {
+		return nil, errors.Join(fmt.Errorf("streamable HTTP: %w", streamErr), fmt.Errorf("SSE: %w", sseErr))
+	}
+	return session, nil
+}
+
+func call(ctx context.Context, a attachment, opt options) error {
+	if a.Kind != "mcp" {
+		return a.callCommand(ctx, opt)
+	}
+	if len(opt.args) > 3 {
+		return errors.New("usage: toolbox call NAME [TOOL [JSON]]")
+	}
+	var params mcp.CallToolParams
+	if len(opt.args) > 1 {
+		params.Name = opt.args[1]
+		raw := json.RawMessage("{}")
+		if len(opt.args) == 3 {
+			raw = json.RawMessage(opt.args[2])
+			if !json.Valid(raw) || !bytes.HasPrefix(bytes.TrimSpace(raw), []byte("{")) {
+				return errors.New("tool arguments must be a JSON object")
+			}
+		}
+		params.Arguments = raw
+	}
+	fields := map[string]any{"name": a.Name}
+	if params.Name != "" {
+		fields["tool"] = params.Name
+	}
+	if opt.dryRun {
+		fields["dry_run"] = true
+		return opt.output(fields, "Would contact "+a.Name)
+	}
+	ctx, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	session, err := a.connect(ctx, ctx)
+	if err != nil {
+		return fmt.Errorf("connect to %s: %w", a.Name, err)
+	}
+	defer session.Close()
+	if params.Name == "" {
+		tools := make([]*mcp.Tool, 0)
+		var names []string
+		for tool, err := range session.Tools(ctx, nil) {
+			if err != nil {
+				return err
+			}
+			tools = append(tools, tool)
+			names = append(names, tool.Name)
+		}
+		fields["tools"] = tools
+		if len(names) == 0 {
+			names = append(names, "No tools available")
+		}
+		return opt.output(fields, strings.Join(names, "\n"))
+	}
+	result, err := session.CallTool(ctx, &params)
+	if err != nil {
+		return err
+	}
+	var parts []string
+	for _, content := range result.Content {
+		if text, ok := content.(*mcp.TextContent); ok {
+			parts = append(parts, text.Text)
+		}
+	}
+	plain := strings.Join(parts, "\n")
+	if result.IsError {
+		if plain == "" {
+			plain = "upstream tool reported failure"
+		}
+		return errors.New(plain)
+	}
+	fields["result"] = plain
+	if result.StructuredContent != nil {
+		fields["result"] = result.StructuredContent
+		raw, err := json.Marshal(result.StructuredContent)
+		if err != nil {
+			return err
+		}
+		plain = string(raw)
+	}
+	return opt.output(fields, plain)
+}
+
+// Bashy runs a Go program fence as a subprocess. If a supervisor terminates
+// Bashy directly, shut down the HTTP listener and reap the stdio child.
+func watchFenceParent(ctx context.Context) (context.Context, context.CancelFunc) {
+	ctx, cancel := context.WithCancel(ctx)
+	parent := os.Getppid()
+	launcherPID, _ := strconv.Atoi(os.Getenv("BASHY_TOOLBOX_LAUNCHER_PID"))
+	if launcherPID > 0 && parent != launcherPID {
+		cancel()
+		return ctx, cancel
+	}
+	go func() {
+		tick := time.NewTicker(100 * time.Millisecond)
+		defer tick.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-tick.C:
+				if os.Getppid() != parent {
+					cancel()
+					return
+				}
+			}
+		}
+	}()
+	return ctx, cancel
+}
+
+func serve(ctx context.Context, a attachment, opt options) error {
+	if len(a.Argv) == 0 {
+		return errors.New("serve requires a local MCP server command")
+	}
+	fields := map[string]any{"name": a.Name}
+	if opt.dryRun {
+		fields["dry_run"] = true
+		return opt.output(fields, "Would serve "+a.Name)
+	}
+	ctx, stop := watchFenceParent(ctx)
+	defer stop()
+	listener, err := net.Listen("tcp", opt.listen)
+	if err != nil {
+		return err
+	}
+	defer listener.Close()
+	initCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	upstream, err := a.connect(initCtx, ctx)
+	if err != nil {
+		return fmt.Errorf("connect to %s: %w", a.Name, err)
+	}
+	defer upstream.Close()
+
+	cancel()
+	server := mcp.NewServer(&mcp.Implementation{Name: a.Name, Version: "1"}, &mcp.ServerOptions{
+		Capabilities: &mcp.ServerCapabilities{Tools: &mcp.ToolCapabilities{}},
+	})
+	server.AddReceivingMiddleware(func(next mcp.MethodHandler) mcp.MethodHandler {
+		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
+			switch method {
+			case "tools/list":
+				return upstream.ListTools(ctx, req.(*mcp.ListToolsRequest).Params)
+			case "tools/call":
+				params := req.(*mcp.CallToolRequest).Params
+				return upstream.CallTool(ctx, &mcp.CallToolParams{Name: params.Name, Arguments: params.Arguments})
+			default:
+				return next(ctx, method, req)
+			}
+		}
+	})
+	handler := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server },
+		&mcp.StreamableHTTPOptions{SessionTimeout: 5 * time.Minute})
+	mux := http.NewServeMux()
+	mux.Handle("/mcp", handler)
+	httpServer := &http.Server{Handler: mux, ReadHeaderTimeout: 5 * time.Second}
+	defer httpServer.Close()
+	address := "http://" + listener.Addr().String() + "/mcp"
+	fields["address"] = address
+	if err := opt.output(fields, address); err != nil {
+		return err
+	}
+	httpDone := make(chan error, 1)
+	go func() { httpDone <- httpServer.Serve(listener) }()
+	upstreamDone := make(chan error, 1)
+	go func() { upstreamDone <- upstream.Wait() }()
+	select {
+	case <-ctx.Done():
+		return nil
+	case err := <-httpDone:
+		return err
+	case err := <-upstreamDone:
+		if err == nil {
+			return errors.New("upstream MCP server exited")
+		}
+		return fmt.Errorf("upstream MCP server disconnected: %w", err)
+	}
+}
+
+type staging struct {
+	dir  string
+	keep bool
+}
+
+func (s *staging) allocate(dryRun bool) error {
+	if s.dir != "" {
+		return nil
+	}
+	var parent string
+	if !dryRun {
+		home, err := toolboxHome()
+		if err != nil {
+			return err
+		}
+		parent = filepath.Join(home, "toolbox")
+		if err := os.MkdirAll(parent, 0700); err != nil {
+			return err
+		}
+	}
+	var err error
+	s.dir, err = os.MkdirTemp(parent, "toolbox-source-")
+	return err
+}
+
+func (s staging) cleanup() {
+	if s.dir != "" && !s.keep {
+		os.RemoveAll(s.dir)
+	}
+}
+
+var (
+	scpAddress    = regexp.MustCompile(`^[^/@:]+@[^/:]+:.+$`)
+	uriScheme     = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9+.-]*:`)
+	goMajorSuffix = regexp.MustCompile(`^v(?:[2-9]|[1-9][0-9]+)$`)
+)
+
+// Bashy reports drive paths as /c/... on Windows. File URIs can also
+// carry the native drive spelling as /C:/... in their decoded path.
+func nativeLocalPath(path, goos string) string {
+	if goos != "windows" || len(path) < 3 || path[0] != '/' {
+		return path
+	}
+	drive := path[1]
+	if !(drive >= 'A' && drive <= 'Z') && !(drive >= 'a' && drive <= 'z') {
+		return path
+	}
+	switch path[2] {
+	case '/':
+		return path[1:2] + ":" + path[2:]
+	case ':':
+		return path[1:]
+	default:
+		return path
+	}
+}
+
+func localAddressPath(u *url.URL, goos string) (string, error) {
+	if u.User != nil || (u.Host != "" && !strings.EqualFold(u.Host, "localhost")) ||
+		u.Opaque != "" || u.RawQuery != "" || u.Fragment != "" || u.Path == "" ||
+		(u.Scheme == "file" && !strings.HasPrefix(u.Path, "/")) {
+		return "", errors.New("use a local path or an absolute file: URI")
+	}
+	return nativeLocalPath(u.Path, goos), nil
+}
+
+func detectAddress(ctx context.Context, raw string, secrets []string, work *staging, dryRun bool) (attachment, error) {
+	a := attachment{Secrets: secrets}
+	if scpAddress.MatchString(raw) {
+		a.Address = raw
+		host, path, _ := strings.Cut(raw, ":")
+		u := &url.URL{Host: strings.SplitN(host, "@", 2)[1], Path: "/" + path}
+		return detectGit(ctx, a, raw, work, dryRun, githubRepo(u))
+	}
+	var u *url.URL
+	if filepath.VolumeName(raw) != "" || !uriScheme.MatchString(raw) {
+		u = &url.URL{Path: raw}
+	} else {
+		var err error
+		u, err = url.Parse(raw)
+		if err != nil {
+			return a, err
+		}
+	}
+	if u.Scheme == "" || u.Scheme == "file" {
+		local, err := localAddressPath(u, runtime.GOOS)
+		if err != nil {
+			return a, err
+		}
+		path, err := filepath.Abs(filepath.FromSlash(local))
+		if err != nil {
+			return a, err
+		}
+		uriPath := filepath.ToSlash(path)
+		if !strings.HasPrefix(uriPath, "/") {
+			uriPath = "/" + uriPath
+		}
+		a.Address = (&url.URL{Scheme: "file", Path: uriPath}).String()
+		a.Directory = path
+		if info, err := os.Stat(path); err != nil {
+			return a, err
+		} else if info.IsDir() {
+			return detectFolder(ctx, a, nil, work, dryRun)
+		} else if filepath.Base(path) == "SKILL.md" {
+			a.Directory = filepath.Dir(path)
+			return detectFolder(ctx, a, nil, work, dryRun)
+		}
+		return a, errors.New("file: address must name a folder or SKILL.md")
+	}
+	a.Address = u.String()
+	switch u.Scheme {
+	case "ssh", "git", "git+https", "git+ssh":
+		if u.Hostname() == "" || u.Path == "" || u.Fragment != "" {
+			return a, errors.New("invalid git repository URI")
+		}
+		gitURI := *u
+		gitURI.Scheme = strings.TrimPrefix(u.Scheme, "git+")
+		return detectGit(ctx, a, gitURI.String(), work, dryRun, githubRepo(u))
+	case "http", "https":
+		if _, err := parseEndpoint(a.Address); err != nil {
+			return a, err
+		}
+	default:
+		return a, fmt.Errorf("unsupported address scheme %q", u.Scheme)
+	}
+	if strings.HasSuffix(u.Path, "/SKILL.md") {
+		if err := work.allocate(dryRun); err != nil {
+			return a, err
+		}
+		body, err := fetch(ctx, rawSkillURL(u), 2<<20)
+		if err != nil {
+			return a, err
+		}
+		a.Directory = work.dir
+		a.SHA256 = fmt.Sprintf("%x", sha256.Sum256(body))
+		if err := os.WriteFile(filepath.Join(work.dir, "SKILL.md"), body, 0600); err != nil {
+			return a, err
+		}
+		return detectFolder(ctx, a, nil, work, dryRun)
+	}
+	if strings.EqualFold(u.Hostname(), "github.com") && strings.Contains(u.Path, "/releases/download/") {
+		a.Name = repoName(strings.Split(strings.Trim(u.Path, "/"), "/")[1])
+		return attachRelease(ctx, a, releaseAsset{Name: filepath.Base(u.Path), URL: a.Address}, work, dryRun)
+	}
+	if strings.HasSuffix(u.Path, ".git") || knownGitHost(u) {
+		return detectGit(ctx, a, a.Address, work, dryRun, githubRepo(u))
+	}
+	a.Name, a.Kind, a.Endpoint, a.Route = endpointName(u), "mcp", a.Address, "hosted"
+	for _, binding := range secrets {
+		if !strings.HasPrefix(binding, "MCP_BEARER_TOKEN=") {
+			return a, errors.New("use --secret MCP_BEARER_TOKEN=NAME for an MCP endpoint")
+		}
+	}
+	probeCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	session, err := a.connect(probeCtx, probeCtx)
+	if err != nil {
+		return a, fmt.Errorf("initialize MCP endpoint: %w", err)
+	}
+	session.Close()
+	return a, nil
+}
+
+// GitHub's blob page is HTML. Preserve the escaped path when switching to
+// the raw endpoint, including encoded characters in the ref or file name.
+func rawSkillURL(u *url.URL) string {
+	if strings.EqualFold(u.Hostname(), "github.com") {
+		parts := strings.SplitN(strings.TrimPrefix(u.EscapedPath(), "/"), "/", 5)
+		if len(parts) == 5 && parts[2] == "blob" && parts[3] != "" {
+			rawPath := "/" + strings.Join([]string{parts[0], parts[1], parts[3], parts[4]}, "/")
+			path, err := url.PathUnescape(rawPath)
+			if err == nil {
+				return (&url.URL{Scheme: "https", Host: "raw.githubusercontent.com", Path: path, RawPath: rawPath}).String()
+			}
+		}
+	}
+	return u.String()
+}
+
+func knownGitHost(u *url.URL) bool {
+	parts := strings.Split(strings.Trim(u.Path, "/"), "/")
+	switch strings.ToLower(u.Hostname()) {
+	case "github.com", "bitbucket.org", "codeberg.org":
+		return len(parts) == 2
+	case "gitlab.com":
+		return len(parts) >= 2 && !slices.Contains(parts, "-")
+	default:
+		return false
+	}
+}
+
+func githubRepo(u *url.URL) []string {
+	parts := strings.Split(strings.Trim(u.Path, "/"), "/")
+	if strings.EqualFold(u.Hostname(), "github.com") && len(parts) == 2 {
+		parts[1] = strings.TrimSuffix(parts[1], ".git")
+		return parts
+	}
+	return nil
+}
+
+func repoName(name string) string {
+	name = strings.Trim(hostNameSeparator.ReplaceAllString(strings.ToLower(name), "-"), "-")
+	if !commandName.MatchString(name) {
+		name = "tool-" + name
+	}
+	return name
+}
+
+// gitCommand runs the host's git, or bashy's own git where the host has
+// none (a fresh Windows host has only bashy). bashy git never recurses into
+// submodules and spells the depth as two words.
+func gitCommand(ctx context.Context, args ...string) *exec.Cmd {
+	if _, err := exec.LookPath("git"); err == nil {
+		return exec.CommandContext(ctx, "git", args...)
+	}
+	if args[0] == "clone" {
+		args = slices.DeleteFunc(slices.Clone(args), func(arg string) bool { return arg == "--no-recurse-submodules" })
+		for i, arg := range args {
+			if arg == "--depth=1" {
+				args = slices.Replace(args, i, i+1, "--depth", "1")
+				break
+			}
+		}
+	}
+	return exec.CommandContext(ctx, bashyCommand(), append([]string{"git"}, args...)...)
+}
+
+func detectGit(ctx context.Context, a attachment, remote string, work *staging, dryRun bool, github []string) (attachment, error) {
+	if err := work.allocate(dryRun); err != nil {
+		return a, err
+	}
+	a.Directory = filepath.Join(work.dir, "repo")
+	cmd := gitCommand(ctx, "clone", "--depth=1", "--no-recurse-submodules", "--", remote, a.Directory)
+	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return a, fmt.Errorf("git clone: %w: %s", err, strings.TrimSpace(string(out)))
+	}
+	out, err := gitCommand(ctx, "-C", a.Directory, "rev-parse", "--verify", "HEAD").Output()
+	if err != nil {
+		return a, fmt.Errorf("resolve fetched commit: %w", err)
+	}
+	a.Commit = strings.TrimSpace(string(out))
+	repoPath := remote
+	if scpAddress.MatchString(remote) {
+		_, repoPath, _ = strings.Cut(remote, ":")
+	} else if u, err := url.Parse(remote); err == nil {
+		repoPath = u.Path
+	}
+	a.Name = repoName(strings.TrimSuffix(filepath.Base(strings.TrimRight(repoPath, "/")), ".git"))
+	return detectFolder(ctx, a, github, work, dryRun)
+}
+
+func readManifest(dir, path string) ([]byte, error) {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	info, err := root.Stat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() || info.Size() > 2<<20 {
+		return nil, fmt.Errorf("invalid manifest file %s", path)
+	}
+	file, err := root.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	return readBounded(file, 2<<20)
+}
+
+func skillHeader(data []byte) (name, kind string, err error) {
+	first, body, _ := strings.Cut(string(data), "\n")
+	if strings.TrimSpace(first) != "---" {
+		return "", "", errors.New("SKILL.md is missing YAML frontmatter")
+	}
+	var lines []string
+	for line := range strings.SplitSeq(body, "\n") {
+		if strings.TrimSpace(line) == "---" {
+			var header struct {
+				Name     string
+				Metadata struct{ Type string }
+			}
+			if err := yaml.Unmarshal([]byte(strings.Join(lines, "\n")), &header); err != nil {
+				return "", "", err
+			}
+			if header.Name == "" {
+				return "", "", errors.New("SKILL.md frontmatter is missing name")
+			}
+			kind := "skill"
+			if header.Metadata.Type == "shapeware" {
+				kind = "shapeware"
+			}
+			return header.Name, kind, nil
+		}
+		lines = append(lines, line)
+	}
+	return "", "", errors.New("SKILL.md has unterminated frontmatter")
+}
+
+func detectFolder(ctx context.Context, a attachment, github []string, work *staging, dryRun bool) (attachment, error) {
+	if a.Name == "" {
+		a.Name = repoName(filepath.Base(a.Directory))
+	}
+	entries, err := os.ReadDir(a.Directory)
+	if err != nil {
+		return a, err
+	}
+	for _, entry := range entries {
+		base := strings.ToLower(strings.SplitN(entry.Name(), ".", 2)[0])
+		if !entry.IsDir() && (base == "license" || base == "licence" || base == "copying") {
+			a.Licence = entry.Name()
+			break
+		}
+	}
+	data, err := readManifest(a.Directory, "SKILL.md")
+	if err != nil {
+		return a, err
+	}
+	if data != nil {
+		a.Name, a.Kind, err = skillHeader(data)
+		a.SkillSource = a.Directory
+		return a, err
+	}
+	if collection, err := detectSkillCollection(a); err != nil || collection.Kind != "" {
+		return collection, err
+	}
+	if candidate, err := detectPlugin(a); err != nil || candidate.Kind != "" {
+		return candidate, err
+	}
+	registryTool, err := detectMCPRegistry(a)
+	if err != nil || registryTool.Endpoint != "" {
+		return registryTool, err
+	}
+	if len(github) == 2 {
+		asset, err := latestRelease(ctx, github)
+		if err != nil {
+			return a, err
+		}
+		if asset.URL != "" {
+			release, err := attachRelease(ctx, a, asset, work, dryRun)
+			if registryTool.Kind == "mcp" {
+				release.Kind = "mcp"
+				release.RequiredEnv = registryTool.RequiredEnv
+			}
+			return release, err
+		}
+	}
+	if registryTool.Kind != "" {
+		return registryTool, nil
+	}
+	if candidate, err := detectPackage(a); err != nil || candidate.Kind != "" {
+		return candidate, err
+	}
+	return a, errors.New("no supported manifest or release found; use bashy shape to propose a command record")
+}
+
+type headerBinding struct {
+	Env, Prefix string
+}
+
+var headerTemplate = regexp.MustCompile(`(?i)^(Bearer |Basic )?\$?\{([a-z_][a-z0-9_]*)\}$`)
+
+func (a *attachment) bindHeader(name, template string, required bool) {
+	var binding headerBinding
+	switch match := headerTemplate.FindStringSubmatch(template); {
+	case match != nil:
+		binding = headerBinding{Env: match[2], Prefix: match[1]}
+	case strings.EqualFold(name, "Authorization"):
+		binding = headerBinding{Env: "MCP_BEARER_TOKEN", Prefix: "Bearer "}
+	default:
+		env := strings.ToUpper(strings.ReplaceAll(name, "-", "_"))
+		if !envName.MatchString(env) {
+			return
+		}
+		binding.Env = env
+	}
+	if a.Headers == nil {
+		a.Headers = make(map[string]headerBinding)
+	}
+	a.Headers[http.CanonicalHeaderKey(name)] = binding
+	if required && !slices.Contains(a.RequiredEnv, binding.Env) {
+		a.RequiredEnv = append(a.RequiredEnv, binding.Env)
+	}
+}
+
+func (a attachment) requestHeaders(ctx context.Context) (http.Header, error) {
+	bindings := a.Headers
+	if len(bindings) == 0 {
+		bindings = map[string]headerBinding{"Authorization": {Env: "MCP_BEARER_TOKEN", Prefix: "Bearer "}}
+	}
+	headers := make(http.Header)
+	for key, target := range bindings {
+		for _, binding := range a.Secrets {
+			env, ref, _ := strings.Cut(binding, "=")
+			if env != target.Env {
+				continue
+			}
+			cmd := exec.CommandContext(ctx, bashyCommand(), "secret", "exec", ref+"=BASHY_TOOLBOX_SECRET",
+				"--", bashyCommand(), "-c", `printf '%s' "$BASHY_TOOLBOX_SECRET"`)
+			raw, err := cmd.Output()
+			if err != nil || len(raw) == 0 || bytes.ContainsAny(raw, "\r\n") {
+				return nil, fmt.Errorf("could not load MCP header secret for %s", env)
+			}
+			headers.Set(key, target.Prefix+string(raw))
+		}
+	}
+	return headers, nil
+}
+
+type mcpConfig struct {
+	Command string            `json:"command"`
+	Args    []string          `json:"args"`
+	URL     string            `json:"url"`
+	Env     map[string]string `json:"env"`
+	Headers map[string]string `json:"headers"`
+}
+
+func sortedKeys[V any](m map[string]V) []string {
+	keys := make([]string, 0, len(m))
+	for name := range m {
+		keys = append(keys, name)
+	}
+	sort.Strings(keys)
+	return keys
+}
+
+func detectPlugin(a attachment) (attachment, error) {
+	var plugin struct {
+		Skills     json.RawMessage
+		MCPServers json.RawMessage `json:"mcpServers"`
+	}
+	data, err := readManifest(a.Directory, ".claude-plugin/plugin.json")
+	if err != nil {
+		return a, err
+	}
+	if data != nil {
+		if err := json.Unmarshal(data, &plugin); err != nil {
+			return a, fmt.Errorf("plugin.json: %w", err)
+		}
+	}
+	servers, err := readMCPConfig(a.Directory, ".mcp.json")
+	if err != nil {
+		return a, err
+	}
+	if len(plugin.MCPServers) != 0 {
+		extra, err := pluginMCPConfigs(a.Directory, plugin.MCPServers)
+		if err != nil {
+			return a, err
+		}
+		for name, config := range extra {
+			servers[name] = config
+		}
+	}
+	if len(servers) != 0 {
+		keys := sortedKeys(servers)
+		name := keys[0]
+		for _, candidate := range keys {
+			if servers[candidate].URL != "" {
+				name = candidate
+				break
+			}
+		}
+		config := servers[name]
+		a.Name, a.Kind, a.Route = name, "mcp", "plugin"
+		if config.URL != "" {
+			if _, err := parseEndpoint(config.URL); err != nil {
+				return a, err
+			}
+			a.Endpoint = config.URL
+			for _, header := range sortedKeys(config.Headers) {
+				a.bindHeader(header, config.Headers[header], true)
+			}
+			return a, nil
+		}
+		if config.Command == "" {
+			return a, errors.New("MCP manifest does not name a command or endpoint")
+		}
+		a.Argv = append([]string{config.Command}, config.Args...)
+		for i, value := range a.Argv {
+			a.Argv[i] = strings.ReplaceAll(value, "${CLAUDE_PLUGIN_ROOT}", a.Directory)
+		}
+		a.RequiredEnv = sortedKeys(config.Env)
+		return a, nil
+	}
+	if data == nil {
+		return a, nil
+	}
+	paths, err := manifestPaths(plugin.Skills)
+	if err != nil {
+		return a, fmt.Errorf("plugin skills: %w", err)
+	}
+	return collectSkills(a, paths)
+}
+
+// Marketplaces can list local plugin roots. Remote sources are independent
+// addresses and are not fetched when detecting this checkout.
+func detectSkillCollection(a attachment) (attachment, error) {
+	paths := []string{"skills"}
+	data, err := readManifest(a.Directory, ".claude-plugin/marketplace.json")
+	if err != nil {
+		return a, err
+	}
+	if data != nil {
+		var marketplace struct {
+			Plugins []struct {
+				Source json.RawMessage
+				Skills json.RawMessage
+			}
+		}
+		if err := json.Unmarshal(data, &marketplace); err != nil {
+			return a, fmt.Errorf("marketplace.json: %w", err)
+		}
+		for _, plugin := range marketplace.Plugins {
+			var source string
+			if json.Unmarshal(plugin.Source, &source) != nil || !strings.HasPrefix(source, "./") {
+				continue
+			}
+			if !filepath.IsLocal(source) {
+				return a, fmt.Errorf("invalid marketplace source %q", source)
+			}
+			paths = append(paths, filepath.Join(source, "skills"))
+			body, err := readManifest(a.Directory, filepath.Join(source, ".claude-plugin", "plugin.json"))
+			if err != nil {
+				return a, err
+			}
+			var manifest struct{ Skills json.RawMessage }
+			if body != nil {
+				if err := json.Unmarshal(body, &manifest); err != nil {
+					return a, fmt.Errorf("plugin.json: %w", err)
+				}
+			}
+			for _, raw := range []json.RawMessage{plugin.Skills, manifest.Skills} {
+				extra, err := manifestPaths(raw)
+				if err != nil {
+					return a, fmt.Errorf("marketplace plugin skills: %w", err)
+				}
+				for _, path := range extra {
+					if !filepath.IsLocal(path) {
+						return a, fmt.Errorf("invalid plugin skill path %q", path)
+					}
+					paths = append(paths, filepath.Join(source, path))
+				}
+			}
+		}
+	}
+	return collectSkills(a, paths)
+}
+
+func collectSkills(a attachment, paths []string) (attachment, error) {
+	seenFiles, seenNames := make(map[string]bool), make(map[string]bool)
+	var skills []attachment
+	for _, path := range paths {
+		files, err := pluginSkills(a.Directory, path)
+		if err != nil {
+			return a, err
+		}
+		for _, file := range files {
+			if seenFiles[file] {
+				continue
+			}
+			seenFiles[file] = true
+			body, err := readManifest(a.Directory, file)
+			if err != nil {
+				return a, err
+			}
+			name, _, err := skillHeader(body)
+			if err != nil {
+				return a, fmt.Errorf("%s: %w", file, err)
+			}
+			if !commandName.MatchString(name) || name == "toolbox" {
+				return a, fmt.Errorf("invalid or reserved tool name %q", name)
+			}
+			if seenNames[name] {
+				return a, fmt.Errorf("duplicate skill name %q", name)
+			}
+			seenNames[name] = true
+			skill := a
+			skill.Name, skill.Kind = name, "skill"
+			skill.SkillSource = filepath.Join(a.Directory, filepath.Dir(file))
+			skills = append(skills, skill)
+		}
+	}
+	switch len(skills) {
+	case 0:
+	case 1:
+		a.Name, a.Kind, a.Skills = skills[0].Name, "skill", skills
+	default:
+		a.Kind, a.Skills = "skill", skills
+	}
+	return a, nil
+}
+
+func manifestPaths(raw json.RawMessage) ([]string, error) {
+	if len(raw) == 0 {
+		return nil, nil
+	}
+	var path string
+	if json.Unmarshal(raw, &path) == nil {
+		return []string{path}, nil
+	}
+	var paths []string
+	err := json.Unmarshal(raw, &paths)
+	return paths, err
+}
+
+func pluginSkills(dir, path string) ([]string, error) {
+	path = filepath.Clean(path)
+	if !filepath.IsLocal(path) {
+		return nil, fmt.Errorf("invalid plugin skill path %q", path)
+	}
+	file := path
+	if filepath.Base(path) != "SKILL.md" {
+		file = filepath.Join(path, "SKILL.md")
+	}
+	if data, err := readManifest(dir, file); err != nil {
+		return nil, err
+	} else if data != nil {
+		return []string{file}, nil
+	}
+	if file == path {
+		return nil, nil
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	entries, err := fs.ReadDir(root.FS(), filepath.ToSlash(path))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var files []string
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			continue
+		}
+		file := filepath.Join(path, entry.Name(), "SKILL.md")
+		if data, err := readManifest(dir, file); err != nil {
+			return nil, err
+		} else if data != nil {
+			files = append(files, file)
+		}
+	}
+	return files, nil
+}
+
+func readMCPConfig(dir, path string) (map[string]mcpConfig, error) {
+	data, err := readManifest(dir, path)
+	servers := make(map[string]mcpConfig)
+	if err != nil || data == nil {
+		return servers, err
+	}
+	var wrapped struct {
+		MCPServers map[string]mcpConfig `json:"mcpServers"`
+	}
+	if err := json.Unmarshal(data, &wrapped); err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	for name, server := range wrapped.MCPServers {
+		servers[name] = server
+	}
+	if wrapped.MCPServers == nil && path != ".mcp.json" {
+		err = json.Unmarshal(data, &servers)
+	}
+	return servers, err
+}
+
+func pluginMCPConfigs(dir string, raw json.RawMessage) (map[string]mcpConfig, error) {
+	var inline map[string]mcpConfig
+	if json.Unmarshal(raw, &inline) == nil {
+		return inline, nil
+	}
+	paths, err := manifestPaths(raw)
+	if err != nil {
+		return nil, fmt.Errorf("plugin mcpServers: %w", err)
+	}
+	servers := make(map[string]mcpConfig)
+	for _, path := range paths {
+		extra, err := readMCPConfig(dir, filepath.Clean(path))
+		if err != nil {
+			return nil, err
+		}
+		for name, server := range extra {
+			servers[name] = server
+		}
+	}
+	return servers, nil
+}
+
+type registryInput struct {
+	Name       string
+	Type       string
+	Value      string
+	Default    string
+	IsRequired bool
+}
+
+func registryArgs(inputs []registryInput) ([]string, error) {
+	var args []string
+	for _, input := range inputs {
+		value := input.Value
+		if value == "" {
+			value = input.Default
+		}
+		if value == "" {
+			if input.IsRequired {
+				return nil, fmt.Errorf("MCP positional or named argument %q requires a value", input.Name)
+			}
+			continue
+		}
+		if input.Type == "named" && input.Name != "" {
+			args = append(args, input.Name)
+		}
+		args = append(args, value)
+	}
+	return args, nil
+}
+
+func detectMCPRegistry(a attachment) (attachment, error) {
+	data, err := readManifest(a.Directory, "server.json")
+	if err != nil || data == nil {
+		return a, err
+	}
+	var manifest struct {
+		Remotes []struct {
+			Type, URL string
+			Headers   []registryInput
+		}
+		Packages []struct {
+			RegistryType, Identifier, Version                        string
+			Transport                                                struct{ Type string }
+			RuntimeArguments, PackageArguments, EnvironmentVariables []registryInput
+		}
+	}
+	if err := json.Unmarshal(data, &manifest); err != nil {
+		return a, fmt.Errorf("server.json: %w", err)
+	}
+	for _, remote := range manifest.Remotes {
+		if remote.Type != "streamable-http" && remote.Type != "sse" {
+			continue
+		}
+		if _, err := parseEndpoint(remote.URL); err != nil {
+			return a, err
+		}
+		for _, header := range remote.Headers {
+			a.bindHeader(header.Name, header.Value, header.IsRequired)
+		}
+		a.Kind, a.Route, a.Endpoint = "mcp", "registry-remote", remote.URL
+		return a, nil
+	}
+	for _, pkg := range manifest.Packages {
+		if pkg.Transport.Type != "stdio" || pkg.Identifier == "" || pkg.Version == "" ||
+			strings.HasPrefix(pkg.Identifier, "-") || strings.ContainsAny(pkg.Identifier+pkg.Version, " \t\r\n") {
+			continue
+		}
+		runtimeArgs, err := registryArgs(pkg.RuntimeArguments)
+		if err != nil {
+			return a, err
+		}
+		packageArgs, err := registryArgs(pkg.PackageArguments)
+		if err != nil {
+			return a, err
+		}
+		switch pkg.RegistryType {
+		case "npm":
+			a.Argv = append([]string{bashyCommand(), "npx", "--yes"}, runtimeArgs...)
+			a.Argv = append(a.Argv, "--", pkg.Identifier+"@"+pkg.Version)
+		case "pypi":
+			a.Argv = append([]string{bashyCommand(), "uv", "tool", "run"}, runtimeArgs...)
+			a.Argv = append(a.Argv, "--", pkg.Identifier+"=="+pkg.Version)
+		default:
+			continue
+		}
+		a.Argv = append(a.Argv, packageArgs...)
+		for _, variable := range pkg.EnvironmentVariables {
+			if !envName.MatchString(variable.Name) {
+				return a, fmt.Errorf("invalid MCP environment variable %q", variable.Name)
+			}
+			a.RequiredEnv = append(a.RequiredEnv, variable.Name)
+		}
+		slices.Sort(a.RequiredEnv)
+		a.RequiredEnv = slices.Compact(a.RequiredEnv)
+		a.Kind, a.Route = "mcp", "registry-"+pkg.RegistryType
+		return a, nil
+	}
+	if len(manifest.Remotes)+len(manifest.Packages) != 0 {
+		return a, errors.New("server.json contains no supported remote or package route")
+	}
+	return a, nil
+}
+
+// Package environment declarations use the same name-to-value shape as
+// .mcp.json. Only the keys become part of an attachment.
+func (a *attachment) packageMCP(env []string) error {
+	for _, name := range env {
+		if !envName.MatchString(name) {
+			return fmt.Errorf("invalid MCP environment variable %q", name)
+		}
+	}
+	a.Kind, a.RequiredEnv = "mcp", env
+	return nil
+}
+
+func detectPackage(a attachment) (attachment, error) {
+	data, err := readManifest(a.Directory, "package.json")
+	if err != nil {
+		return a, err
+	}
+	if data != nil {
+		var pkg struct {
+			Name         string
+			Bin          json.RawMessage
+			Dependencies map[string]string
+			Scripts      map[string]string
+			Env          map[string]json.RawMessage
+		}
+		if err := json.Unmarshal(data, &pkg); err != nil {
+			return a, fmt.Errorf("package.json: %w", err)
+		}
+		var script, entry string
+		if len(pkg.Bin) != 0 && string(pkg.Bin) != "null" {
+			if json.Unmarshal(pkg.Bin, &entry) == nil && entry != "" {
+				script = filepath.Base(pkg.Name)
+			} else {
+				var bins map[string]string
+				if err := json.Unmarshal(pkg.Bin, &bins); err != nil {
+					return a, fmt.Errorf("package.json bin: %w", err)
+				}
+				if names := sortedKeys(bins); len(names) != 0 {
+					script = names[0]
+					if bins[filepath.Base(pkg.Name)] != "" {
+						script = filepath.Base(pkg.Name)
+					}
+					entry = bins[script]
+				}
+			}
+		}
+		if script != "" && !strings.HasPrefix(script, "-") && script != "." {
+			a.Kind, a.Route = "package", "npx"
+			a.Argv = []string{bashyCommand(), "npx", "--yes", "--package", a.Directory, "--", script}
+			if _, dependsOnSDK := pkg.Dependencies["@modelcontextprotocol/sdk"]; dependsOnSDK && entry != "" {
+				if err := a.packageMCP(sortedKeys(pkg.Env)); err != nil {
+					return a, err
+				}
+				// A directory dependency is normally symlinked by npm, which
+				// leaves its dependencies uninstalled. Install it as a package.
+				a.Argv = slices.Insert(a.Argv, 3, "--install-links")
+				if pkg.Scripts["build"] != "" && filepath.IsLocal(entry) {
+					_, err := os.Stat(filepath.Join(a.Directory, entry))
+					a.BuildNPM = errors.Is(err, os.ErrNotExist)
+				}
+			}
+			return a, nil
+		}
+	}
+	data, err = readManifest(a.Directory, "pyproject.toml")
+	if err != nil {
+		return a, err
+	}
+	if data != nil {
+		var project struct {
+			Project struct {
+				Name         string
+				Scripts      map[string]string
+				Dependencies []string
+			}
+			Tool struct {
+				MCP struct {
+					Env map[string]any
+				}
+			}
+		}
+		if err := toml.Unmarshal(data, &project); err != nil {
+			return a, fmt.Errorf("pyproject.toml: %w", err)
+		}
+		if names := sortedKeys(project.Project.Scripts); len(names) != 0 {
+			script := names[0]
+			if project.Project.Scripts[project.Project.Name] != "" {
+				script = project.Project.Name
+			}
+			a.Kind, a.Route = "package", "uvx"
+			a.Argv = []string{bashyCommand(), "uv", "tool", "run", "--from", a.Directory, "--", script}
+			if slices.ContainsFunc(project.Project.Dependencies, func(dep string) bool {
+				return pythonMCPSDK.MatchString(strings.TrimSpace(dep))
+			}) {
+				err := a.packageMCP(sortedKeys(project.Tool.MCP.Env))
+				return a, err
+			}
+			return a, nil
+		}
+	}
+	data, err = readManifest(a.Directory, "go.mod")
+	if err != nil || data == nil {
+		return a, err
+	}
+	module, err := modfile.Parse("go.mod", data, nil)
+	if err != nil {
+		return a, err
+	}
+	if module.Module == nil {
+		return a, errors.New("go.mod does not declare a module")
+	}
+	root := a.Directory
+	dirs := []string{"."}
+	commands, err := os.ReadDir(filepath.Join(root, "cmd"))
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return a, err
+	}
+	for _, command := range commands {
+		if command.IsDir() {
+			dirs = append(dirs, "./cmd/"+command.Name())
+		}
+	}
+	for _, dir := range dirs {
+		files, err := os.ReadDir(filepath.Join(root, dir))
+		if err != nil {
+			return a, err
+		}
+		for _, file := range files {
+			if file.IsDir() || !strings.HasSuffix(file.Name(), ".go") || strings.HasSuffix(file.Name(), "_test.go") {
+				continue
+			}
+			source, err := readManifest(root, filepath.Join(dir, file.Name()))
+			if err != nil {
+				return a, err
+			}
+			header, err := parser.ParseFile(token.NewFileSet(), file.Name(), source, parser.PackageClauseOnly)
+			if err == nil && header.Name.Name == "main" {
+				a.Kind, a.Route = "package", "go-install"
+				name := filepath.Base(dir)
+				if dir == "." {
+					name = filepath.Base(module.Module.Mod.Path)
+					if goMajorSuffix.MatchString(name) {
+						name = filepath.Base(filepath.Dir(module.Module.Mod.Path))
+					}
+				}
+				a.Argv = []string{dir, name}
+				return a, nil
+			}
+		}
+	}
+	return a, nil
+}
+
+// Some repos, including Notion's MCP server, generate their bin from
+// source. Build the fetched checkout only after approval and before enabling
+// its service. Do not pass the server's vault bindings to the build.
+func (a attachment) buildNPM(ctx context.Context) error {
+	install := "install"
+	for _, lock := range []string{"package-lock.json", "npm-shrinkwrap.json"} {
+		if _, err := os.Stat(filepath.Join(a.Directory, lock)); err == nil {
+			install = "ci"
+			break
+		}
+	}
+	for _, args := range [][]string{{install, "--include=dev"}, {"run", "build"}} {
+		cmd := exec.CommandContext(ctx, bashyCommand(), append([]string{"npm"}, args...)...)
+		cmd.Dir = a.Directory
+		cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
+		if err := cmd.Run(); err != nil {
+			return fmt.Errorf("npm %s: %w", strings.Join(args, " "), err)
+		}
+	}
+	return nil
+}
+
+type releaseAsset struct {
+	Name   string
+	URL    string `json:"browser_download_url"`
+	Digest string
+}
+
+func githubAPI() string {
+	if base := os.Getenv("GITHUB_API_URL"); base != "" {
+		return strings.TrimRight(base, "/")
+	}
+	return "https://api.github.com"
+}
+
+func latestRelease(ctx context.Context, repo []string) (releaseAsset, error) {
+	endpoint := githubAPI() + "/repos/" + url.PathEscape(repo[0]) + "/" + url.PathEscape(repo[1]) + "/releases/latest"
+	body, err := fetch(ctx, endpoint, 4<<20)
+	if errors.Is(err, errNotFound) {
+		return releaseAsset{}, nil
+	}
+	if err != nil {
+		return releaseAsset{}, fmt.Errorf("discover release: %w", err)
+	}
+	var release struct{ Assets []releaseAsset }
+	if err := json.Unmarshal(body, &release); err != nil {
+		return releaseAsset{}, err
+	}
+	sort.Slice(release.Assets, func(i, j int) bool { return release.Assets[i].Name < release.Assets[j].Name })
+	for _, asset := range release.Assets {
+		if matchesPlatform(asset.Name) {
+			return asset, nil
+		}
+	}
+	return releaseAsset{}, nil
+}
+
+func matchesPlatform(name string) bool {
+	name = strings.ToLower(name)
+	if filepath.Ext(name) != "" && !slices.ContainsFunc([]string{".zip", ".tar.gz", ".tgz", ".gz", ".exe", ".bin"}, func(ext string) bool {
+		return strings.HasSuffix(name, ext)
+	}) {
+		// Version dots in an extensionless platform asset are common.
+		last := name[strings.LastIndexByte(name, '.')+1:]
+		if !strings.ContainsAny(last, "-_") {
+			return false
+		}
+	}
+	words := hostNameSeparator.Split(name, -1)
+	for _, word := range []string{"checksum", "checksums", "sha256", "sha512", "sha256sum", "sbom", "sig", "pem", "asc", "txt", "json", "deb", "rpm", "msi", "dmg", "apk"} {
+		if slices.Contains(words, word) {
+			return false
+		}
+	}
+	osNames := []string{runtime.GOOS}
+	if runtime.GOOS == "darwin" {
+		osNames = append(osNames, "macos", "osx", "mac")
+	}
+	if runtime.GOOS == "windows" {
+		osNames = append(osNames, "win")
+	}
+	archNames := []string{runtime.GOARCH}
+	switch runtime.GOARCH {
+	case "arm64":
+		archNames = append(archNames, "aarch64")
+	case "amd64":
+		archNames = append(archNames, "x86_64", "x64")
+		// Treat x86_64 as a single architecture token.
+		words = hostNameSeparator.Split(strings.ReplaceAll(name, "x86_64", "amd64"), -1)
+	}
+	return slices.ContainsFunc(osNames, func(osName string) bool { return slices.Contains(words, osName) }) &&
+		slices.ContainsFunc(archNames, func(arch string) bool { return slices.Contains(words, arch) })
+}
+
+var errNotFound = errors.New("resource not found")
+
+func download(ctx context.Context, address, accept string) (*http.Response, error) {
+	if _, err := parseEndpoint(address); err != nil {
+		return nil, err
+	}
+	client := &http.Client{
+		Timeout: 45 * time.Second,
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			if len(via) >= 10 {
+				return errors.New("too many redirects")
+			}
+			if _, err := parseEndpoint(req.URL.String()); err != nil {
+				return err
+			}
+			if via[0].URL.Scheme == "https" && req.URL.Scheme != "https" {
+				return errors.New("refusing HTTPS downgrade")
+			}
+			return nil
+		},
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
+	if err != nil {
+		return nil, err
+	}
+	if accept != "" {
+		req.Header.Set("Accept", accept)
+	}
+	return client.Do(req)
+}
+
+func fetch(ctx context.Context, address string, limit int64) ([]byte, error) {
+	resp, err := download(ctx, address, "")
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNotFound {
+		return nil, errNotFound
+	}
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("download returned %s", resp.Status)
+	}
+	return readBounded(resp.Body, limit)
+}
+
+func readBounded(reader io.Reader, limit int64) ([]byte, error) {
+	data, err := io.ReadAll(io.LimitReader(reader, limit+1))
+	if err == nil && int64(len(data)) > limit {
+		err = errors.New("download exceeds size limit")
+	}
+	return data, err
+}
+
+const maxReleaseBytes = 128 << 20
+
+func attachRelease(ctx context.Context, a attachment, asset releaseAsset, work *staging, dryRun bool) (attachment, error) {
+	data, err := fetch(ctx, asset.URL, maxReleaseBytes)
+	if err != nil {
+		return a, err
+	}
+	a.SHA256 = fmt.Sprintf("%x", sha256.Sum256(data))
+	if asset.Digest != "" && !strings.EqualFold(asset.Digest, "sha256:"+a.SHA256) {
+		return a, errors.New("release asset failed SHA-256 verification")
+	}
+	a.Kind, a.Route = "binary", "release"
+	payload, err := executableFromRelease(asset.Name, a.Name, data)
+	if err != nil {
+		return a, err
+	}
+	if !dryRun {
+		if err := work.allocate(false); err != nil {
+			return a, err
+		}
+		exe := filepath.Join(work.dir, "release"+exeExt())
+		if err := os.WriteFile(exe, payload, 0700); err != nil {
+			return a, err
+		}
+		a.Argv = []string{exe}
+	}
+	return a, nil
+}
+
+// Extract only a selected executable's bytes. Archive paths and symlinks are
+// never materialized on disk.
+func executableFromRelease(asset, command string, data []byte) ([]byte, error) {
+	lower := strings.ToLower(asset)
+	want := func(name string, mode os.FileMode) bool {
+		name = filepath.Base(name)
+		if strings.EqualFold(name, command+exeExt()) {
+			return true
+		}
+		if runtime.GOOS == "windows" {
+			return strings.HasSuffix(strings.ToLower(name), ".exe")
+		}
+		return mode.IsRegular() && mode.Perm()&0111 != 0
+	}
+	var selected []byte
+	var ambiguous bool
+	consider := func(name string, mode os.FileMode, r io.Reader) (bool, error) {
+		if !want(name, mode) {
+			return false, nil
+		}
+		exact := strings.EqualFold(filepath.Base(name), command+exeExt())
+		if selected != nil && !exact {
+			ambiguous = true
+			return false, nil
+		}
+		var err error
+		selected, err = readBounded(r, maxReleaseBytes)
+		return exact, err
+	}
+	switch {
+	case strings.HasSuffix(lower, ".zip"):
+		reader, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
+		if err != nil {
+			return nil, err
+		}
+		for _, file := range reader.File {
+			if !file.Mode().IsRegular() || !want(file.Name, file.Mode()) {
+				continue
+			}
+			r, err := file.Open()
+			if err != nil {
+				return nil, err
+			}
+			exact, err := consider(file.Name, file.Mode(), r)
+			r.Close()
+			if exact || err != nil {
+				return selected, err
+			}
+		}
+	case strings.HasSuffix(lower, ".tar.gz") || strings.HasSuffix(lower, ".tgz"):
+		gz, err := gzip.NewReader(bytes.NewReader(data))
+		if err != nil {
+			return nil, err
+		}
+		defer gz.Close()
+		reader := tar.NewReader(io.LimitReader(gz, 2*maxReleaseBytes))
+		for {
+			header, err := reader.Next()
+			if errors.Is(err, io.EOF) {
+				break
+			}
+			if err != nil {
+				return nil, err
+			}
+			if header.Typeflag != tar.TypeReg {
+				continue
+			}
+			exact, err := consider(header.Name, header.FileInfo().Mode(), reader)
+			if exact || err != nil {
+				return selected, err
+			}
+		}
+	case strings.HasSuffix(lower, ".gz"):
+		gz, err := gzip.NewReader(bytes.NewReader(data))
+		if err != nil {
+			return nil, err
+		}
+		defer gz.Close()
+		return readBounded(gz, maxReleaseBytes)
+	default:
+		return data, nil
+	}
+	if selected == nil || ambiguous {
+		return nil, errors.New("release archive does not identify a single executable")
+	}
+	return selected, nil
+}
+
+func exeExt() string {
+	if runtime.GOOS == "windows" {
+		return ".exe"
+	}
+	return ""
+}
+
+func (a attachment) process(ctx context.Context, argv []string) *exec.Cmd {
+	if len(a.Secrets) != 0 {
+		args := []string{bashyCommand(), "secret", "exec"}
+		for _, binding := range a.Secrets {
+			env, name, _ := strings.Cut(binding, "=")
+			args = append(args, name+"="+env)
+		}
+		argv = append(append(args, "--"), argv...)
+	}
+	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
+	cmd.Dir = a.Directory
+	return cmd
+}
+
+func (a attachment) callCommand(ctx context.Context, opt options) error {
+	fields := map[string]any{"name": a.Name}
+	if opt.dryRun {
+		fields["dry_run"] = true
+		return opt.output(fields, "Would call "+a.Name)
+	}
+	args := opt.args[1:]
+	var argv []string
+	switch a.Kind {
+	case "skill":
+		argv = []string{bashyCommand(), "skill", "show", a.Name}
+	case "shapeware":
+		argv = []string{bashyCommand(), "dag", "run"}
+		if len(args) != 0 {
+			argv = append(argv, "ARGS="+strings.Join(args, " "))
+		}
+	default:
+		argv = a.Argv
+		// MCP exposes the registered command's native args array. CLI callers can
+		// also use the toolbox TOOL [JSON] spelling with an args object.
+		if len(args) == 2 && strings.HasPrefix(strings.TrimSpace(args[1]), "{") {
+			var input struct{ Args []string }
+			if err := json.Unmarshal([]byte(args[1]), &input); err != nil {
+				return fmt.Errorf("tool arguments: %w", err)
+			}
+			fields["tool"] = args[0]
+			args = input.Args
+		}
+		if a.Route == "go-install" {
+			dir, err := os.MkdirTemp("", "toolbox-go-")
+			if err != nil {
+				return err
+			}
+			defer os.RemoveAll(dir)
+			install := exec.CommandContext(ctx, "go", "install", a.Argv[0])
+			install.Dir = a.Directory
+			install.Env = append(os.Environ(), "GOWORK=off", "GOBIN="+dir)
+			if out, err := install.CombinedOutput(); err != nil {
+				return fmt.Errorf("go install: %w: %s", err, strings.TrimSpace(string(out)))
+			}
+			argv = []string{filepath.Join(dir, a.Argv[1]+exeExt())}
+		}
+		argv = append(append([]string(nil), argv...), args...)
+	}
+	out, err := a.process(ctx, argv).Output()
+	if err != nil {
+		return fmt.Errorf("run %s: %w", a.Name, err)
+	}
+	fields["result"] = string(out)
+	if !opt.json {
+		_, err = os.Stdout.Write(out)
+		return err
+	}
+	return opt.output(fields, string(out))
+}
+~~~
