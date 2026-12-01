@@ -1,0 +1,120 @@
+#!/usr/bin/env -S bashy --bashsharp
+# share-route-satellite: publish one approved file through the owner's
+# satellite, then grant it to exactly one mutual member.
+#
+#   share-route-satellite offer --file PATH --name TITLE --sha256 HEX --size N \
+#       --to EMAIL --expires RFC3339
+#   share-route-satellite revoke --ref satellite://APP/SHARE_ID
+#
+# This is deliberately a route rod: it only composes outpost's app and audience
+# verbs. SHARE_ROUTE_SATELLITE_URL is an owner-configured loopback URL for the
+# supplied file alone; this command does not copy bytes to a relay or store.
+
+~~~skill as guide
+---
+name: share-route-satellite
+description: Deliver one approved share-docs file through the owner's satellite to one mutual member, with an expiry-driven revocation reference.
+metadata:
+  requires: "has=bashy has=jq"
+---
+# share-route-satellite
+
+Implements the `share-route-NAME` contract used by `share-docs`:
+
+```sh
+share-route-satellite offer --file PATH --name TITLE --sha256 HEX --size N \
+  --to EMAIL --expires RFC3339
+# {"ref":"satellite://APP/SHARE_ID"}
+share-route-satellite revoke --ref satellite://APP/SHARE_ID
+```
+
+The owner configures `SHARE_ROUTE_SATELLITE_URL` to the loopback URL of a
+single-file server for the approved file. `offer` verifies the supplied file's
+digest and size, publishes that URL as a login-gated outpost app, and creates
+one email audience rule. The opaque outpost share ID is the reference.
+`share-docs expire` invokes `revoke`, which removes that exact audience rule;
+the member can no longer open the satellite app. No file bytes are uploaded or
+stored by this command.
+
+`SHARE_ROUTE_SATELLITE_OUTPOST_BIN` overrides `outpost` for test fixtures.
+
+## Verification
+
+`go test ./examples/share-route-satellite/` uses the installed bashy and a fake
+outpost; it never reaches an outpost, satellite, account, or network.
+~~~
+
+set -eu
+
+PROG=share-route-satellite
+
+usage() {
+    echo "Usage: $PROG offer --file PATH --name TITLE --sha256 HEX --size N --to EMAIL --expires RFC3339" >&2
+    echo "       $PROG revoke --ref satellite://APP/SHARE_ID" >&2
+    exit 2
+}
+
+fail() { echo "$PROG: $1" >&2; exit "${2:-1}"; }
+
+outpost_bin() { printf '%s\n' "${SHARE_ROUTE_SATELLITE_OUTPOST_BIN:-outpost}"; }
+
+valid_email() { case "$1" in *"@"*?*) return 0 ;; *) return 1 ;; esac; }
+valid_sha256() { printf '%s' "$1" | grep -Eq '^[[:xdigit:]]{64}$'; }
+valid_rfc3339() { printf '%s' "$1" | grep -Eq '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(Z|[+-][0-9]{2}:[0-9]{2})$'; }
+
+offer() {
+    file= name= sum= size= email= expires=
+    while [ "$#" -gt 0 ]; do
+        case "$1" in
+            --file|--name|--sha256|--size|--to|--expires)
+                [ "$#" -ge 2 ] || usage
+                case "$1" in
+                    --file) file=$2 ;; --name) name=$2 ;; --sha256) sum=$2 ;;
+                    --size) size=$2 ;; --to) email=$2 ;; --expires) expires=$2 ;;
+                esac
+                shift 2 ;;
+            *) usage ;;
+        esac
+    done
+    [ -f "$file" ] || fail "approved file is required" 2
+    [ -n "$name" ] || fail "file name is required" 2
+    valid_sha256 "$sum" || fail "sha256 must be 64 hexadecimal characters" 2
+    case "$size" in ''|*[!0-9]*) fail "size must be a non-negative integer" 2 ;; esac
+    valid_email "$email" || fail "recipient must be one email address" 2
+    valid_rfc3339 "$expires" || fail "expires must be an RFC3339 instant" 2
+    url=${SHARE_ROUTE_SATELLITE_URL:-}
+    printf '%s\n' "$url" | grep -Eq '^https?://(127\.0\.0\.1|localhost)(:[0-9]+)?/' ||
+        fail "SHARE_ROUTE_SATELLITE_URL must be the loopback URL for this one approved file" 2
+    actual_size=$(wc -c < "$file" | tr -d ' ')
+    [ "$actual_size" = "$size" ] || fail "approved file size changed" 1
+    actual_sum=$(shasum -a 256 "$file" | awk '{print $1}')
+    [ "$actual_sum" = "$sum" ] || fail "approved file digest changed" 1
+    app="share-docs-${sum%${sum#????????????}}"
+    "$(outpost_bin)" apps add "$app" --url "$url" --require-login >/dev/null ||
+        fail "could not publish approved file through the satellite" 1
+    out=$("$(outpost_bin)" apps share "$app" --email "$email" --json) ||
+        fail "could not grant the file to $email (the member must be active and mutual)" 1
+    share=$(printf '%s\n' "$out" | jq -r '.share.id // empty')
+    [ -n "$share" ] || fail "satellite did not return a share reference" 1
+    printf '{"ref":"satellite://%s/%s"}\n' "$app" "$share"
+}
+
+revoke() {
+    [ "$#" -eq 2 ] && [ "$1" = --ref ] || usage
+    ref=$2
+    rest=${ref#satellite://}
+    [ "$rest" != "$ref" ] || fail "invalid satellite reference" 2
+    app=${rest%%/*}; share=${rest#*/}
+    [ -n "$app" ] && [ -n "$share" ] && [ "$share" != "$rest" ] || fail "invalid satellite reference" 2
+    "$(outpost_bin)" apps unshare "$share" >/dev/null || fail "could not revoke satellite share" 1
+    printf '{"revoked":true,"ref":"%s"}\n' "$ref"
+}
+
+[ "$#" -gt 0 ] || usage
+case "$1" in
+    --skill) sed -n '/^~~~skill/,/^~~~$/p' "$0" | sed '1d;$d' ;;
+    -h|--help|help) usage ;;
+    offer) shift; offer "$@" ;;
+    revoke) shift; revoke "$@" ;;
+    *) usage ;;
+esac
