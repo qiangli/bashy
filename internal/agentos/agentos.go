@@ -1372,6 +1372,13 @@ Go source also accepts --go-file, --go-test-file, --go-xtest-file,
 	case "vuln":
 		dispatchExit(dispatchVuln(os.Args[2:]))
 	case "connect":
+		if len(os.Args) > 2 && os.Args[2] == "--gateway" {
+			if err := runGatewayConnect(ctx, os.Args[3:]); err != nil {
+				fmt.Fprintln(os.Stderr, "bashy connect --gateway:", err)
+				dispatchExit(1)
+			}
+			dispatchExit(0)
+		}
 		dispatchExit(dispatchConnect(os.Args[2:]))
 	case "linux":
 		dispatchExit(dispatchLinux(os.Args[2:]))

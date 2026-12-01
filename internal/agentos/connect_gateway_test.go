@@ -1,0 +1,247 @@
+package agentos
+
+import (
+	"bytes"
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/qiangli/yoke/pkg/browser/wire"
+)
+
+const fakeConnectRecipes = `
+fixture:
+  title: Fixture
+  settings: https://settings.example/plugins
+  browser: true
+  handoff: '#consent'
+  steps:
+    - {instruction: Open the Add menu., open: '#add', key: Enter}
+    - {instruction: Open the custom connector form., open: '#form-entry'}
+    - {instruction: Paste the MCP server URL., field: '#endpoint', value: endpoint}
+    - {instruction: Choose Next., open: '#next'}
+    - {instruction: Review permissions and approve in the browser.}
+guide:
+  title: Guide only
+  reuse: fixture-guide
+fixture-guide:
+  title: Fixture guide
+  settings: https://settings.example/plugins
+  steps:
+    - {instruction: Choose Add and paste the MCP server URL.}
+`
+
+type fixtureConnectBrowser struct {
+	stage, mutations int
+	drift            bool
+	endpoint         string
+}
+
+func (f *fixtureConnectBrowser) Execute(_ context.Context, a wire.Action) (*wire.Result, error) {
+	res := &wire.Result{TabID: 17, Success: true}
+	sel := strings.TrimPrefix(a.Selector, "frame:0::")
+	switch a.Type {
+	case wire.ActionTabs:
+		if a.TabAction == "list" {
+			res.Data = `[{"id":17,"url":"https://settings.example/plugins"}]`
+		}
+	case wire.ActionWaitForSelector:
+		visible := []string{"#add", "#form-entry", "#endpoint", "#next", "#consent"}
+		res.Success = sel == visible[f.stage] && !(f.drift && f.stage == 2)
+	case wire.ActionType, wire.ActionClick, wire.ActionKeyboardPress:
+		want := []string{"#add", "#form-entry", "#endpoint", "#next"}
+		if f.stage >= len(want) || sel != want[f.stage] || a.TabID != 17 {
+			return nil, fmt.Errorf("unexpected mutation: %+v", a)
+		}
+		if f.stage == 0 && (a.Type != wire.ActionKeyboardPress || a.Key != "Enter") {
+			return nil, fmt.Errorf("expected Enter on the menu trigger: %+v", a)
+		}
+		if f.stage == 1 {
+			res.Data = `{"effect":"dialog"}`
+		}
+		if a.Type == wire.ActionType {
+			f.endpoint = a.Text
+		}
+		f.stage++
+		f.mutations++
+	default:
+		return nil, fmt.Errorf("unexpected action: %+v", a)
+	}
+	return res, nil
+}
+
+func runFixtureConnect(t *testing.T, browser connectBrowser, args ...string) (stdout, stderr string) {
+	t.Helper()
+	return runFixtureConnectCatalog(t, browser, fakeConnectRecipes, args...)
+}
+
+func runFixtureConnectCatalog(t *testing.T, browser connectBrowser, catalogYAML string, args ...string) (stdout, stderr string) {
+	t.Helper()
+	t.Setenv("BASHY_HOME", t.TempDir())
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	catalog, err := readConnectRecipes(catalogYAML)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out, diag bytes.Buffer
+	cmd := newConnectCmd(catalog, func(context.Context, int) (connectBrowser, func(), error) {
+		if browser == nil {
+			t.Fatal("guided mode opened the browser")
+		}
+		return browser, func() {}, nil
+	})
+	cmd.SetOut(&out)
+	cmd.SetErr(&diag)
+	cmd.SetArgs(args)
+	if err := cmd.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	return out.String(), diag.String()
+}
+
+func TestGatewayConnectBrowserHandoffAndDrift(t *testing.T) {
+	ok := &fixtureConnectBrowser{}
+	out, diag := runFixtureConnect(t, ok, "fixture", "--no-open")
+	if ok.mutations != 4 || ok.endpoint != connectOrigin+"/mcp" || !strings.Contains(out, "Browser handoff") || diag != "" {
+		t.Fatalf("did not stop at consent: %+v %q %q", ok, out, diag)
+	}
+
+	drift := &fixtureConnectBrowser{drift: true}
+	out, diag = runFixtureConnect(t, drift, "fixture", "--no-open")
+	if drift.mutations != 2 || !strings.Contains(diag, "recipe drift at step 3") {
+		t.Fatalf("missing drift report: %+v %q %q", drift, out, diag)
+	}
+	checkConnectSheet(t, out, "Paste the MCP server URL.", "Choose Next.")
+}
+
+func TestGatewayConnectGuided(t *testing.T) {
+	out, _ := runFixtureConnect(t, nil, "guide", "--no-open")
+	checkConnectSheet(t, out, "Guide only", "Choose Add and paste the MCP server URL.")
+}
+
+func checkConnectSheet(t *testing.T, output string, want ...string) {
+	t.Helper()
+	raw, err := os.ReadFile(strings.TrimSpace(output))
+	if err != nil {
+		t.Fatalf("read sheet from output %q: %v", output, err)
+	}
+	for _, value := range append(want, connectOrigin+"/mcp", ">Copy</button>") {
+		if !bytes.Contains(raw, []byte(value)) {
+			t.Errorf("sheet missing %q", value)
+		}
+	}
+}
+
+func TestGatewayConnectCLIConfirmation(t *testing.T) {
+	dir := t.TempDir()
+	// The child models a local CLI writing its own MCP configuration.
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "config")
+	t.Setenv("BASHY_FAKE_CONNECT_CONFIG", path)
+	catalog := map[string]connectRecipe{"fixture": {
+		Title: "Fixture CLI",
+		CLI:   &connectCLI{Argv: []string{exe, "-test.run=^TestGatewayConnectCLIChild$", "--", "{endpoint}"}},
+	}}
+	for _, answer := range []string{"n\n", "yes\n"} {
+		var out bytes.Buffer
+		cmd := newConnectCmd(catalog, nil)
+		cmd.SilenceErrors = true
+		cmd.SetOut(&out)
+		cmd.SetErr(&out)
+		cmd.SetIn(strings.NewReader(answer))
+		cmd.SetArgs([]string{"fixture", "--cli"})
+		err := cmd.Execute()
+		config, readErr := os.ReadFile(path)
+		if strings.Count(out.String(), "[y/N]") != 1 {
+			t.Fatalf("expected one prompt, got %q", out.String())
+		}
+		if answer == "n\n" {
+			if err == nil || !os.IsNotExist(readErr) {
+				t.Fatalf("decline changed config: %v %v", err, readErr)
+			}
+		} else if err != nil || readErr != nil || string(config) != connectOrigin+"/mcp" {
+			t.Fatalf("confirmed config missing: %s (%v, %v, %q)", config, err, readErr, out.String())
+		}
+	}
+}
+
+func TestGatewayConnectCLIChild(t *testing.T) {
+	path := os.Getenv("BASHY_FAKE_CONNECT_CONFIG")
+	if path == "" {
+		return
+	}
+	if err := os.WriteFile(path, []byte(os.Args[len(os.Args)-1]), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestGatewayConnectEmbeddedRecipes(t *testing.T) {
+	if recipes, err := readConnectRecipes(connectRecipes); err != nil || len(recipes) < 7 {
+		t.Fatalf("embedded recipes: %d, %v", len(recipes), err)
+	}
+	for _, origin := range []string{"https://person:password@example.com", "https://example.com/mcp", "https://example.com?query=secret"} {
+		if _, err := connectEndpoint(origin); err == nil {
+			t.Errorf("invalid origin accepted")
+		}
+	}
+	invalid := strings.Replace(fakeConnectRecipes, "Review permissions and approve in the browser.", "Review permissions.\n    - {instruction: Approve., open: '#consent'}", 1)
+	if _, err := readConnectRecipes(invalid); err == nil {
+		t.Error("recipe accepted a click after the human handoff")
+	}
+}
+
+func TestGatewayConnectJSONPreservesAndRefusesSettings(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	path := filepath.Join(home, "settings.json")
+	installer := connectCLI{
+		SettingsFile: "settings.json",
+		ServerMap:    "servers",
+		Entry:        map[string]string{"type": "http", "url": "{endpoint}"},
+	}
+	endpoint := connectOrigin + "/mcp"
+	write := func(s string) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(s), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(`{"other":true,"servers":{"keep":{"url":"https://other.example/mcp"}}}`)
+	if err := installer.install(t.Context(), endpoint, os.Stdout, os.Stderr); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`"other": true`, "https://other.example/mcp", endpoint} {
+		if !bytes.Contains(before, []byte(want)) {
+			t.Errorf("settings missing %s", want)
+		}
+	}
+	if err := installer.install(t.Context(), endpoint, os.Stdout, os.Stderr); err != nil {
+		t.Fatal(err)
+	}
+	if err := installer.install(t.Context(), "https://different.example/mcp", os.Stdout, os.Stderr); err == nil {
+		t.Fatal("replaced a different endpoint")
+	}
+	if after, err := os.ReadFile(path); err != nil || !bytes.Equal(before, after) {
+		t.Fatalf("retry or conflict changed settings: %v", err)
+	}
+	for _, malformed := range []string{`null`, `{"servers":null}`, `{"servers":[]}`, `{`} {
+		write(malformed)
+		if err := installer.install(t.Context(), endpoint, os.Stdout, os.Stderr); err == nil {
+			t.Fatalf("accepted malformed settings %s", malformed)
+		}
+		if after, err := os.ReadFile(path); err != nil || string(after) != malformed {
+			t.Fatalf("malformed settings changed: %v", err)
+		}
+	}
+}
