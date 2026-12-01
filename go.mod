@@ -81,6 +81,7 @@ require (
 	github.com/aymanbagabas/go-pty v0.2.3
 	github.com/bashsharp/bashsharp v0.0.0-20261201012858-0f03da9f304b
 	github.com/benhoyt/goawk v1.31.0
+	github.com/chromedp/chromedp v0.15.1
 	github.com/creack/pty/v2 v2.0.1
 	github.com/dhnt/conform v0.1.2-0.20261130084656-f6d4b9a0261e
 	github.com/dhnt/dhnt v0.2.0-alpha.3.0.20260619230448-ddbed43582c0
@@ -97,7 +98,7 @@ require (
 	github.com/qiangli/coreutils v0.0.0-20261126163007-96e079612fa5
 	github.com/qiangli/ycode v0.3.1-dev.0.20261129130804-c9f1007bb039
 	github.com/qiangli/ycode/examples/genie v0.0.0
-	github.com/qiangli/yoke v0.0.0-20261201012551-83e3deabbbb4
+	github.com/qiangli/yoke v0.0.0-20261201171538-ef6633863a87
 	github.com/qiangli/yoke/external/otel v0.0.0-20261201012551-83e3deabbbb4
 	github.com/qiangli/yoke/pkg/core v0.0.0-20261201012551-83e3deabbbb4
 	github.com/rjeczalik/notify v0.9.3
@@ -190,7 +191,6 @@ require (
 	github.com/chewxy/hm v1.0.0 // indirect
 	github.com/chewxy/math32 v1.11.1 // indirect
 	github.com/chromedp/cdproto v0.0.0-20260321001828-e3e3800016bc // indirect
-	github.com/chromedp/chromedp v0.15.1 // indirect
 	github.com/chromedp/sysutil v1.1.0 // indirect
 	github.com/chzyer/readline v1.5.1 // indirect
 	github.com/clipperhouse/displaywidth v0.11.0 // indirect
