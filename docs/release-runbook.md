@@ -37,8 +37,11 @@ GitHub's publish-only preflight fetches that ref once, requires the approved not
 and verifies the exact tagged source and receipt. GitHub does not rerun the
 license or vulnerability scans. A missing, stale, mismatched or failing receipt
 blocks publication. Upload the reviewed local distribution as a draft targeted
-to the full source commit before dispatch; include its `release-assets.json`
-manifest inside the receipt so preflight binds every uploaded asset digest.
+to the full source commit before dispatch: exactly the assets
+`scripts/verify-release-asset-set.sh` requires, nothing else. Its
+`release-assets.json` manifest goes inside the receipt, never on the draft, so
+preflight binds every uploaded asset digest (an extra draft asset fails the
+asset-set check).
 Artifact SBOM, signing, provenance and digest checks remain
 release requirements. Signing credentials are supplied only to the trusted local
 native signing steps; GitHub verifies the resulting bytes and declared signing
@@ -61,12 +64,18 @@ those tested bytes; it does not rebuild them. The repository knowledge record
 
 ## Platform signing setup
 
-Release candidates still publish when credentials are absent. The workflow emits
-one `UNSIGNED: <reason>` notice per affected platform and writes
-`Signing: darwin.signed=true|false windows.signed=true|false` in the candidate notes. Promotion
-copies this status line and every tested asset byte unchanged. A missing flag is
-a QA failure, never evidence of signing. The source release currently has 39
-assets; signing adds no asset names.
+Release candidates still publish when credentials are absent. The release
+manager writes exactly one
+`Signing: darwin.signed=true|false windows.signed=true|false` line into the
+draft's notes, generated with `python3 scripts/release-signing-status.py DIR`
+from the dist's `metadata/signature-status/*.json` (a platform whose signer did
+not run is `signed=false`). The workflow does not write this line: preflight
+reads it (`release-signing-status.py read-note`) and fails without it, and each
+signature-QA job verifies the bytes against it, printing `UNSIGNED: ...` for a
+`false` platform. Promotion copies this status line and every tested asset byte
+unchanged. A missing flag is a QA failure, never evidence of signing. The
+candidate release has 34 assets (`scripts/verify-release-asset-set.sh`);
+signing adds no asset names.
 
 For macOS, enroll dhnt, Inc. in the Apple Developer Program, issue a
 **Developer ID Application** certificate, export its `.p12`, and create an App

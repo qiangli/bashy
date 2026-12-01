@@ -91,4 +91,28 @@ STUB_LINES='tour: PASS a' STUB_SUMMARY='all good (no numbers)' STUB_RC=0
 mk_tour "a${TAB}run${TAB}f.bsh${TAB}-${TAB}0"
 out=$(expect_fail run_lane --binary "$tmp/fake-bashy"); printf '%s\n' "$out" | grep -q 'no countable summary' || exit 1
 
+# 7. Upgrade step: a stub installer drops a bashy that reports the requested
+#    release; STUB_BREAK=<release> makes the probe fail after that install.
+cat >"$tmp/installer.sh" <<'EOF'
+#!/bin/sh
+while [ $# -gt 0 ]; do case "$1" in --version) v=$2; shift 2 ;; *) shift ;; esac; done
+d=$HOME/.local/bin
+mkdir -p "$d"
+cat >"$d/bashy" <<IN
+#!/bin/sh
+case "\$1" in
+--version) echo "bashy, GNU Bash 5.3 compatible, version 5.3.0(1)-bashy-${v%-dev} (abc)" ;;
+*) [ "\${STUB_BREAK:-}" = "$v" ] && { echo "go: go.mod file not found" >&2; exit 1; }; echo "probe ok" ;;
+esac
+IN
+chmod +x "$d/bashy"
+EOF
+out=$(expect_ok sh "$lane" --upgrade v1.0.0-rc.41:v1.0.0-rc.42-dev --installer "$tmp/installer.sh")
+printf '%s\n' "$out" | grep -q 'upgrade QA passed (v1.0.0-rc.41 -> v1.0.0-rc.42-dev)' ||
+    { echo "upgrade step must pass when the probe works after both installs"; printf '%s\n' "$out"; exit 1; }
+out=$(STUB_BREAK=v1.0.0-rc.42-dev expect_fail sh "$lane" --upgrade v1.0.0-rc.41:v1.0.0-rc.42-dev --installer "$tmp/installer.sh")
+printf '%s\n' "$out" | grep -q "failed after installing v1.0.0-rc.42-dev" ||
+    { echo "upgrade step must fail when the probe breaks after the upgrade"; printf '%s\n' "$out"; exit 1; }
+expect_fail sh "$lane" --upgrade v1.0.0-rc.41 --installer "$tmp/installer.sh" >/dev/null
+
 echo 'test-release-qa-lane: PASS'

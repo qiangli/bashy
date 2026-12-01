@@ -34,6 +34,20 @@
 #                    (repeatable). Always searched: TOUR_DIR/docs/todo and
 #                    this checkout's docs/todo.
 #   --check-only     run only the xfail-card rule, not the tour.
+#   --upgrade FROM:TO  run only the upgrade step (no tour): in a scratch HOME,
+#                    install release FROM with the documented installer, run
+#                    the probe, upgrade in place to TO with the same installer,
+#                    and run the probe again. Fails when an install fails,
+#                    when `bashy --version` does not name the installed
+#                    release, or when the probe fails after either install.
+#                    Linux/macOS (install.sh); Windows runs the same steps
+#                    with install.ps1.
+#   --installer SRC  installer for --upgrade: an http(s) URL (piped to sh, as
+#                    the documented one-liner) or a local file. Default:
+#                    QA_INSTALLER, else https://dhnt.io/install.sh.
+#   --probe CMD      bashy command for --upgrade (default: `podman --version`,
+#                    an adapter built from the release source: the path an
+#                    upgrade broke in rc.42).
 #
 # check.sh honors TOUR_FILTER (run a subset, e.g. TOUR_FILTER=fleet/) and
 # BASHSHARP_SH_ROOT from the environment; both pass straight through.
@@ -56,6 +70,9 @@ SH_ROOT_EXPLICIT=0
 [ -n "$SH_ROOT" ] && SH_ROOT_EXPLICIT=1
 TODO_DIRS=""
 CHECK_ONLY=0
+UPGRADE=""
+INSTALLER=${QA_INSTALLER:-https://dhnt.io/install.sh}
+PROBE="podman --version"
 
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -65,10 +82,42 @@ while [ $# -gt 0 ]; do
     --sh-root) SH_ROOT=${2:?--sh-root needs a directory}; SH_ROOT_EXPLICIT=1; shift 2 ;;
     --todo-dir) TODO_DIRS="$TODO_DIRS${2:?--todo-dir needs a directory}:"; shift 2 ;;
     --check-only) CHECK_ONLY=1; shift ;;
+    --upgrade) UPGRADE=${2:?--upgrade needs FROM:TO}; shift 2 ;;
+    --installer) INSTALLER=${2:?--installer needs a URL or file}; shift 2 ;;
+    --probe) PROBE=${2:?--probe needs a bashy command}; shift 2 ;;
     -h|--help) sed -n '2,/^set -u/p' "$0" | sed 's/^# //; s/^#$//'; exit 0 ;;
     *) fail "unknown argument: $1 (see --help)" ;;
     esac
 done
+
+# --- upgrade step (N-1 -> N, the documented installer, a scratch HOME) -----
+upgrade_qa() { # FROM TO
+    from=$1; to=$2
+    home=$(mktemp -d) || fail "upgrade: mktemp failed"
+    bindir=$home/.local/bin
+    for rel in "$from" "$to"; do
+        log=$home/upgrade-$rel.log
+        note "upgrade: install $rel with $INSTALLER (scratch HOME)"
+        case "$INSTALLER" in
+        http://*|https://*) curl -fsSL "$INSTALLER" | HOME=$home sh -s -- --no-service --version "$rel" ;;
+        *) HOME=$home sh "$INSTALLER" --no-service --version "$rel" ;;
+        esac >"$log" 2>&1 || { tail -n 5 "$log" >&2; fail "upgrade: installer failed for $rel"; }
+        banner=$(HOME=$home PATH="$bindir:$PATH" "$bindir/bashy" --version 2>/dev/null | head -n 1)
+        case "$banner" in *"bashy-${rel%-dev} "*|*"bashy-${rel%-dev}") ;;
+            *) fail "upgrade: after installing $rel, bashy --version is '$banner'" ;; esac
+        # shellcheck disable=SC2086 # PROBE is a command line, split on purpose
+        HOME=$home PATH="$bindir:$PATH" "$bindir/bashy" $PROBE >"$log.probe" 2>&1 ||
+            { tail -n 5 "$log.probe" >&2; fail "upgrade: 'bashy $PROBE' failed after installing $rel"; }
+        note "upgrade: $rel: 'bashy $PROBE' ok"
+    done
+    rm -rf "$home"
+    note "upgrade QA passed ($from -> $to)"
+}
+if [ -n "$UPGRADE" ]; then
+    case "$UPGRADE" in ?*:?*) ;; *) fail "--upgrade wants FROM:TO, got '$UPGRADE'" ;; esac
+    upgrade_qa "${UPGRADE%%:*}" "${UPGRADE#*:}"
+    exit 0
+fi
 
 [ -n "$TOUR_DIR" ] || fail "no tour checkout: pass --tour-dir DIR or set TOUR_DIR"
 [ -f "$TOUR_DIR/check.sh" ] || fail "no check.sh in tour dir: $TOUR_DIR"
