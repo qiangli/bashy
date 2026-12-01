@@ -101,9 +101,10 @@ echo "$*" >> "$FAKE_LOG"
 src="$BASHY_HOME/src/bashy"
 case "$1 $2" in
   "src fetch"|"src upgrade")
-    mkdir -p "$src/examples/outpost-profile" "$src/examples/share-docs" "$src/examples/inventory" "$src/examples/satellite-member" "$src/examples/onboard" "$src/examples/satellite-provision" "$src/examples/media" "$src/examples/film" "$src/examples/record" "$src/examples/cast" "$src/examples/chrome" "$src/examples/service-door" "$src/examples/defaults" "$src/examples/oss-rods" "$src/examples/api-rods" "$src/examples/shape-feed" "$src/examples/ask-route" "$src/kb/defaults/pages"
+    mkdir -p "$src/examples/outpost-profile" "$src/examples/share-docs" "$src/examples/inventory" "$src/examples/vendor-recheck" "$src/examples/satellite-member" "$src/examples/onboard" "$src/examples/satellite-provision" "$src/examples/media" "$src/examples/film" "$src/examples/record" "$src/examples/cast" "$src/examples/chrome" "$src/examples/service-door" "$src/examples/defaults" "$src/examples/oss-rods" "$src/examples/api-rods" "$src/examples/shape-feed" "$src/examples/ask-route" "$src/kb/defaults/pages"
     : > "$src/examples/outpost-profile/outpost-profile.bsh"
     : > "$src/examples/inventory/inventory.bsh"
+    : > "$src/examples/vendor-recheck/vendor-recheck.bsh"
     : > "$src/examples/satellite-member/satellite-member.bsh"
     : > "$src/examples/onboard/onboard.bsh"
     : > "$src/examples/satellite-provision/satellite-provision.bsh"
@@ -226,7 +227,7 @@ func TestApplyFetchesRegistersAndReports(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("apply: exit %d\n%s", code, out)
 	}
-	for _, want := range []string{"fetched the bashy source pin", "outpost-profile: registered", "satellite-member: registered", "onboard: registered", "satellite-provision: registered", "media: registered", "film: registered", "record: registered", "cast: registered", "chrome: registered", "chrome-open: registered", "plan: registered", "image: registered", "narrate: registered", "song: registered", "animate: registered", "tavily: registered", "brave: registered", "serper: registered", "search-claude: registered", "search-codex: registered", "search-agy: registered", "search-muse: registered", "shape-feed: registered", "ask-route: registered", "share-docs: registered", "bashy-defaults: registered", "kb defaults: 2 page(s)", "song-acestep: registered", "image-klein: registered", "narrate-local: registered", "transcribe-whisperx: registered", "translate-ollama: registered", "animate-prerendered: registered", "animate-echomimic: registered", "film-lipsync: registered", "translate: registered", "song-replicate: registered", "image-replicate: registered", "animate-replicate: registered", "replicate-media: registered"} {
+	for _, want := range []string{"fetched the bashy source pin", "outpost-profile: registered", "inventory: registered", "vendor-recheck: registered", "satellite-member: registered", "onboard: registered", "satellite-provision: registered", "media: registered", "film: registered", "record: registered", "cast: registered", "chrome: registered", "chrome-open: registered", "plan: registered", "image: registered", "narrate: registered", "song: registered", "animate: registered", "tavily: registered", "brave: registered", "serper: registered", "search-claude: registered", "search-codex: registered", "search-agy: registered", "search-muse: registered", "shape-feed: registered", "ask-route: registered", "share-docs: registered", "bashy-defaults: registered", "kb defaults: 2 page(s)", "song-acestep: registered", "image-klein: registered", "narrate-local: registered", "transcribe-whisperx: registered", "translate-ollama: registered", "animate-prerendered: registered", "animate-echomimic: registered", "film-lipsync: registered", "translate: registered", "song-replicate: registered", "image-replicate: registered", "animate-replicate: registered", "replicate-media: registered"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("apply output missing %q:\n%s", want, out)
 		}
@@ -283,6 +284,9 @@ func TestApplyFetchesRegistersAndReports(t *testing.T) {
 	}
 	if !strings.Contains(f.calls(), "commands add brave ") || !strings.Contains(f.calls(), "--set provides.0=search --set route=api") {
 		t.Errorf("search API providers not registered with role and route:\n%s", f.calls())
+	}
+	if !strings.Contains(f.calls(), "commands add vendor-recheck --set exec.0=bashy --set exec.1=--bashsharp --set exec.2="+f.pin("examples/vendor-recheck/vendor-recheck.bsh")+" --set effects.0=read --set effects.1=exec --set effects.2=net") {
+		t.Errorf("vendor-recheck not registered as the read-only network report command:\n%s", f.calls())
 	}
 	if !strings.Contains(f.calls(), "commands add song-suno ") || !strings.Contains(f.calls(), "--set provides.0=song --set route=browser") || !strings.Contains(f.calls(), "--set effects.4=spend") {
 		t.Errorf("song-suno not registered with role, route, and spend effect:\n%s", f.calls())
