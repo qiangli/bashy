@@ -140,7 +140,13 @@ check_release() {
     fi
     # As in the installer, a configured release mirror owns its latest tag.
     case "${BASHY_RELEASE_BASE:-}" in
-        "") latest=$(http 'https://api.github.com/repos/qiangli/bashy/releases/latest' | read_json '.tag_name // empty') ;;
+        "")
+            latest=$(http 'https://api.github.com/repos/qiangli/bashy/releases/latest' | read_json '.tag_name // empty')
+            if [ -z "$latest" ]; then
+                # The public release redirect also works when GitHub rate-limits its API.
+                latest=$(http -I 'https://github.com/qiangli/bashy/releases/latest' |
+                    tr -d '\r' | sed -nE 's|^[Ll]ocation: https://github.com/qiangli/bashy/releases/tag/([^/]+)$|\1|p')
+            fi ;;
         http://*|https://*) latest=$(http "${BASHY_RELEASE_BASE%/}/latest" | tr -d '[:space:]') ;;
         *) latest=$(tr -d '[:space:]' < "$BASHY_RELEASE_BASE/latest" 2>/dev/null || :) ;;
     esac

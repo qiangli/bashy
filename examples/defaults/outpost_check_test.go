@@ -24,6 +24,7 @@ func TestOutpostCheck(t *testing.T) {
 	}{
 		{name: "missing", wantNext: install, wantRelease: "blocked"},
 		{name: "older promotion stamp", build: "older-dev", doctor: "old", wantNext: install, wantRelease: "add"},
+		{name: "release API rate limited", build: "limited", doctor: "old", wantNext: install, wantRelease: "add"},
 		{name: "unstamped older build", build: "old", doctor: "old", wantNext: install, wantRelease: "add"},
 		{name: "boot before pairing", build: "current", doctor: "stopped", wantNext: service, wantRelease: "ok"},
 		{name: "legacy daemon down", build: "current", doctor: "not responding", wantNext: "outpost start", wantRelease: "ok"},
@@ -43,7 +44,10 @@ func TestOutpostCheck(t *testing.T) {
 			}
 			write("curl", `#!/bin/sh
 case "$*" in
- */releases/latest) echo '{"tag_name":"v1.0.0-rc.41"}' ;;
+ *github.com/qiangli/bashy/releases/latest) printf 'HTTP/2 302\r\nlocation: https://github.com/qiangli/bashy/releases/tag/v1.0.0-rc.41\r\n' ;;
+ */releases/latest)
+    [ "$FIXTURE_BUILD" != limited ] || exit 22
+    echo '{"tag_name":"v1.0.0-rc.41"}' ;;
  */outpost/tags*) echo '[{"name":"v0.14.38","commit":{"sha":"a32ccba1234"}}]' ;;
  */api/v1/peers)
     read -r header
@@ -56,7 +60,7 @@ esac
 case "$*:$FIXTURE_BUILD:$FIXTURE_DOCTOR" in
  'version --json:old:'*) echo 'unknown flag: --json'; exit 1 ;;
  'version:old:'*) echo 'a32ccba (go1.27.4) built 2026-11-22' ;;
- 'version --json:older-dev:'*) echo '{"version":"v1.0.0-rc.35-dev"}' ;;
+ 'version --json:older-dev:'*|'version --json:limited:'*) echo '{"version":"v1.0.0-rc.35-dev"}' ;;
  'version --json:current:'*) echo '{"version":"v1.0.0-rc.41-dev"}' ;;
  'version --json:newer:'*) echo '{"version":"v1.0.0-rc.43"}' ;;
  'doctor:'*':not responding') printf '! daemon        admin endpoint not responding\n✓ service:      boot\n' ;;
