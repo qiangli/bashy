@@ -111,6 +111,8 @@ case "$1 $2" in
     : > "$src/examples/onboard/onboard.bsh"
     : > "$src/examples/satellite-provision/satellite-provision.bsh"
     : > "$src/examples/media/media.bsh"
+    mkdir -p "$src/examples/showcase"
+    : > "$src/examples/showcase/showcase.bsh"
     : > "$src/examples/film/film.bsh"
     : > "$src/examples/film/lipsync.bsh"
     : > "$src/examples/record/record.bsh"
@@ -234,7 +236,7 @@ func TestApplyFetchesRegistersAndReports(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("apply: exit %d\n%s", code, out)
 	}
-	for _, want := range []string{"fetched the bashy source pin", "outpost-profile: registered", "outpost-check: registered", "inventory: registered", "vendor-recheck: registered", "satellite-member: registered", "onboard: registered", "satellite-provision: registered", "media: registered", "film: registered", "record: registered", "cast: registered", "chrome: registered", "chrome-open: registered", "plan: registered", "image: registered", "narrate: registered", "song: registered", "animate: registered", "tavily: registered", "brave: registered", "serper: registered", "search-claude: registered", "search-codex: registered", "search-agy: registered", "search-muse: registered", "shape-feed: registered", "ask-route: registered", "share-docs: registered", "share-route-satellite: registered", "workflow: registered", "bashy-defaults: registered", "kb defaults: 2 page(s)", "song-acestep: registered", "image-klein: registered", "narrate-local: registered", "transcribe-whisperx: registered", "translate-ollama: registered", "animate-prerendered: registered", "animate-echomimic: registered", "film-lipsync: registered", "translate: registered", "song-replicate: registered", "image-replicate: registered", "animate-replicate: registered", "replicate-media: registered"} {
+	for _, want := range []string{"fetched the bashy source pin", "outpost-profile: registered", "outpost-check: registered", "inventory: registered", "vendor-recheck: registered", "satellite-member: registered", "onboard: registered", "satellite-provision: registered", "media: registered", "film: registered", "showcase: registered", "record: registered", "cast: registered", "chrome: registered", "chrome-open: registered", "plan: registered", "image: registered", "narrate: registered", "song: registered", "animate: registered", "tavily: registered", "brave: registered", "serper: registered", "search-claude: registered", "search-codex: registered", "search-agy: registered", "search-muse: registered", "shape-feed: registered", "ask-route: registered", "share-docs: registered", "share-route-satellite: registered", "workflow: registered", "bashy-defaults: registered", "kb defaults: 2 page(s)", "song-acestep: registered", "image-klein: registered", "narrate-local: registered", "transcribe-whisperx: registered", "translate-ollama: registered", "animate-prerendered: registered", "animate-echomimic: registered", "film-lipsync: registered", "translate: registered", "song-replicate: registered", "image-replicate: registered", "animate-replicate: registered", "replicate-media: registered"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("apply output missing %q:\n%s", want, out)
 		}
@@ -245,6 +247,7 @@ func TestApplyFetchesRegistersAndReports(t *testing.T) {
 	for name, rel := range map[string]string{
 		"media":         "examples/media/media.bsh",
 		"film":          "examples/film/film.bsh",
+		"showcase":      "examples/showcase/showcase.bsh",
 		"film-lipsync":  "examples/film/lipsync.bsh",
 		"record":        "examples/record/record.bsh",
 		"cast":          "examples/cast/cast.bsh",
@@ -267,10 +270,11 @@ func TestApplyFetchesRegistersAndReports(t *testing.T) {
 			t.Errorf("%s role = %q, want %q", name, got, role)
 		}
 	}
-	// Oss rods register provides/route/requires records, not a door role.
+	// Verify example requirements and OSS provider registrations.
 	for _, want := range []string{
 		"commands add song-acestep --set exec.0=bashy --set exec.1=--bashsharp --set exec.2=" + f.pin("examples/oss-rods/song-acestep.bsh") + " --set provides.0=song --set route=oss --set requires=has=uv has=ffmpeg has=git",
 		"commands add image-klein --set exec.0=bashy --set exec.1=--bashsharp --set exec.2=" + f.pin("examples/oss-rods/image-klein.bsh") + " --set provides.0=image.generate --set provides.1=image.edit --set route=oss --set requires=has=uv",
+		"commands add showcase --set exec.0=bashy --set exec.1=--bashsharp --set exec.2=" + f.pin("examples/showcase/showcase.bsh") + " --set requires=has=uv has=ffmpeg",
 		"commands add narrate-local --set exec.0=bashy --set exec.1=--bashsharp --set exec.2=" + f.pin("examples/oss-rods/narrate-local.bsh") + " --set provides.0=narrate --set route=oss --set requires=has=uv has=ffmpeg",
 		"commands add transcribe-whisperx --set exec.0=bashy --set exec.1=--bashsharp --set exec.2=" + f.pin("examples/oss-rods/transcribe-whisperx.bsh") + " --set provides.0=transcribe --set route=oss --set requires=has=uv has=ffmpeg",
 		"commands add translate-ollama --set exec.0=bashy --set exec.1=--bashsharp --set exec.2=" + f.pin("examples/oss-rods/translate-ollama.bsh") + " --set provides.0=translate --set provides.1=text --set route=oss --set requires=has=curl",

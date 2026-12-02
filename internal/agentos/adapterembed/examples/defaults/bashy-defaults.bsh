@@ -56,7 +56,7 @@ Default commands: `outpost-check` (run as `bashy outpost check`),
 `satellite-member` (examples/satellite-member), `onboard`
 (examples/onboard: the member journey as one resumable sequence),
 `satellite-provision` (examples/satellite-provision; an owner's cloud
-satellite from plan to teardown), `media` (examples/media: PDFs and narrated
+satellite from plan to teardown), `showcase` (YAML storyboards to narrated concept videos), `media` (examples/media: PDFs and narrated
 videos), `film` (examples/film: a music video from a storyboard — oss
 drafts, a lock, a commercial-route final through the service verbs),
 `film-lipsync` (examples/film/lipsync.bsh: lip-synced takes and their review
@@ -117,6 +117,7 @@ onboard|examples/onboard/onboard.bsh|read,write,exec
 satellite-provision|examples/satellite-provision/satellite-provision.bsh|read,write,exec,net
 media|examples/media/media.bsh|read,write,exec,net
 film|examples/film/film.bsh|read,write,exec,net
+showcase|examples/showcase/showcase.bsh|read,write,exec,net||||has=uv has=ffmpeg
 film-lipsync|examples/film/lipsync.bsh|read,write,exec,net
 record|examples/record/record.bsh|read,write,exec
 cast|examples/cast/cast.bsh|read,write,exec

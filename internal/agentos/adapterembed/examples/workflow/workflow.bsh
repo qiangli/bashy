@@ -189,15 +189,15 @@ links:
   - {role: assistant, agent: the creator's assistant (any agentic tool)}
   - {role: owner, agent: the creator}
 contacts:
-  - {name: channel, route: bashy google youtube-upload, credentials: [the creator's YouTube sign-in (secret name)], config: {privacy: unlisted}, holder: owner}
+  - {name: channel, route: bashy showcase publish (bashy google youtube-upload), credentials: [the creator's YouTube sign-in (secret name)], config: {privacy: unlisted}, holder: owner}
 steps:
   - {id: requirement, actor: owner, via: plain words to the assistant, does: say the goal, audience, length and what may be claimed, expect: the requirement written down}
   - {id: research, actor: assistant, via: search door + the creator's own notes, does: gather facts and references the video may claim, expect: sources listed; nothing claimed that does not ship}
-  - {id: storyboard, actor: assistant, via: bashy film init / film write, does: shots, narration and timing, expect: a storyboard the creator can read in minutes}
-  - {id: draft, actor: assistant, via: bashy film / narrate / video (free local routes), does: render a concept draft labeled as concept, expect: a draft with no paid service used}
+  - {id: storyboard, actor: assistant, via: bashy showcase init DIR, does: shots, narration and timing, expect: a storyboard the creator can read in minutes}
+  - {id: draft, actor: assistant, via: bashy showcase preview DIR / bashy showcase render DIR, does: render a concept draft labeled as concept, expect: a draft with no paid service used}
   - {id: review, actor: owner, via: plain words, does: watch and give notes or go, expect: iterate drafts for free until go, escalate: any paid route (spending) needs the creator's go first}
-  - {id: final, actor: assistant, via: bashy film (the chosen route), does: render the final once, expect: one final cut; the local copy kept}
-  - {id: publish, actor: assistant, via: bashy google youtube-upload (unlisted by default), contact: channel, does: upload to the creator's own channel, expect: the link returned, escalate: making it public, or posting anywhere else, is the creator's go}
+  - {id: final, actor: assistant, via: "bashy showcase render DIR [--short]", does: render the final once, expect: one final cut; the local copy kept}
+  - {id: publish, actor: assistant, via: bashy showcase publish DIR --to youtube (unlisted by default), contact: channel, does: upload to the creator's own channel, expect: the link returned, escalate: public upload requires --privacy public and the creator's bashy approve decision}
   - {id: record, actor: assistant, via: bashy kb / a note, does: record the link, the local file and what to change next time, expect: the next video reuses the lessons}
 YAML
     *) return 1 ;;

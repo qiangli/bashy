@@ -1,0 +1,415 @@
+#!/usr/bin/env -S bashy --bashsharp
+
+~~~skill as guide
+---
+name: showcase
+description: Plan, preview, render and publish narrated video concepts from a YAML storyboard.
+metadata:
+  requires: "has=uv has=ffmpeg"
+---
+# Make a narrated showcase
+
+- `bashy showcase init DIR` writes a sample storyboard.yaml and its short cut.
+- `bashy showcase preview DIR [--short]` writes shot PNGs and a contact sheet to DIR/preview (preview-short for the short cut).
+- `bashy showcase render DIR [--short]` writes DIR/concept.mp4 or DIR/concept-short.mp4. Narration uses the free local OSS route of `bashy narrate`. Stage a local narration provider before rendering.
+- `bashy showcase publish DIR --to youtube [--short] [--account ACCOUNT] [--privacy unlisted|public] [--dry-run]` previews or uploads the rendered cut. Use the creator's configured Google account or set GWS_ACCOUNT.
+- For a public upload include `--privacy public`. The command issues an approval request. The creator runs `bashy approve allow ID`, then repeats the publish command with `--approval ID`. The decision covers the indicated account, title and exact video bytes.
+
+Each shot has an id, kind, text, narration and seconds. Kinds are pitch, people, cards, thread, caption and image. The people shot uses the storyboard's labels and colors. A cards shot takes an optional list of strings in cards. A thread shot takes an optional list of strings in messages. An image shot takes an image file path relative to the storyboard. The short list selects shot ids in playback order. Edit narration to control how words are spoken. Seconds is the minimum time on screen. Longer narration extends the shot.
+~~~
+
+set -euo pipefail
+
+case ${1:-} in
+    ""|-h|--help|--skill)
+        sed -n '/^~~~skill as guide$/,/^~~~$/p' "${BASH_SOURCE[0]}" | sed '1d;$d'
+        exit 0
+        ;;
+esac
+
+# Keep the worker inside uv's temporary environment for the entire run.
+runtime=${BASHY_SELF:-$BASH}
+if [[ ${BASHY_SHOWCASE_UV_READY:-} != 1 ]]; then
+    uv_flags=()
+    if [[ ${BASHY_OFFLINE:-} == 1 ]]; then uv_flags+=(--offline); fi
+    BASHY_SHOWCASE_UV_READY=1 exec uv run "${uv_flags[@]}" --no-project --python 3.13 \
+        --with pillow==11.3.0 --with pyyaml==6.0.3 \
+        "$runtime" --bashsharp "${BASH_SOURCE[0]}" "$@"
+fi
+export BASHPP_PYTHON=$(command -v python)
+
+~~~python as py
+import argparse
+import hashlib
+import json
+import math
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+from datetime import datetime, timezone
+from collections.abc import Callable
+from bashpp import BashCallbackError
+
+import yaml
+from PIL import Image, ImageColor, ImageDraw, ImageFont, ImageOps
+
+SAMPLE = """\
+title: A better neighborhood library
+people:
+  - {label: Librarian, color: "#54d6be"}
+  - {label: Volunteer, color: "#ffa875"}
+shots:
+  - id: opening
+    kind: pitch
+    text: A library that is easier to visit
+    narration: Here is one idea for a friendlier neighborhood library.
+    seconds: 3
+  - id: team
+    kind: people
+    text: Start with the people who open the doors
+    narration: A librarian and a volunteer compare notes.
+    seconds: 3
+  - id: ideas
+    kind: cards
+    text: Pick a change to try this week
+    cards: [Clearer signs, A quieter reading corner, Saturday hours]
+    narration: They choose a small change and see how it works.
+    seconds: 4
+short: [opening, ideas]
+"""
+KINDS = {"pitch", "people", "cards", "thread", "caption", "image"}
+WIDTH = 1280
+HEIGHT = 720
+BACKGROUND = "#101c30"
+PANEL = "#1e304b"
+INK = "#f6f3ed"
+ACCENT = "#54d6be"
+
+
+def require(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def string(value):
+    return isinstance(value, str) and bool(value.strip())
+
+
+def load_story(root):
+    story = yaml.safe_load((root / "storyboard.yaml").read_text(encoding="utf-8"))
+    require(isinstance(story, dict) and string(story.get("title")), "storyboard needs a title")
+    people = story.get("people", [])
+    require(isinstance(people, list), "people must be a list")
+    for person in people:
+        require(isinstance(person, dict) and string(person.get("label")) and string(person.get("color")),
+                "each person needs a label and a color")
+        ImageColor.getrgb(person["color"])
+    shots = story.get("shots")
+    require(isinstance(shots, list) and shots, "storyboard needs at least one shot")
+    ids = set()
+    for number, shot in enumerate(shots, 1):
+        where = f"shot {number}"
+        require(isinstance(shot, dict), f"{where} must be a mapping")
+        shot_id = shot.get("id")
+        require(string(shot_id) and shot_id not in ids, f"{where} needs a unique id")
+        ids.add(shot_id)
+        require(string(shot.get("kind")) and shot["kind"] in KINDS, f"{where} has an unknown kind")
+        require(string(shot.get("text")) and isinstance(shot.get("narration"), str),
+                f"{where} needs text and a narration string (empty for silence)")
+        seconds = shot.get("seconds")
+        require(type(seconds) in (int, float) and 0 < seconds < math.inf, f"{where} needs positive seconds")
+        for key in ("cards", "messages"):
+            items = shot.get(key, [])
+            require(isinstance(items, list) and all(string(item) for item in items),
+                    f"{where}: {key} must be a list of strings")
+        if shot["kind"] == "image":
+            require(string(shot.get("image")) and not Path(shot["image"]).is_absolute(),
+                    f"{where} needs a relative image path")
+    short = story.get("short", [])
+    require(isinstance(short, list) and all(string(item) and item in ids for item in short),
+            "short must list existing shot ids")
+    return story
+
+
+def fit(draw, value, box, size, fill=None):
+    """Wrap to the actual glyph width and reduce the font until it fits."""
+    x, y, width, height = box
+    words = value.split()
+    for pixels in range(size, 11, -2):
+        font = ImageFont.load_default(size=pixels)
+        lines = []
+        line = ""
+        for word in words:
+            joined = f"{line} {word}" if line else word
+            if line and draw.textlength(joined, font=font) > width:
+                lines.append(line)
+                line = word
+            else:
+                line = joined
+        lines.append(line)
+        content = "\n".join(lines)
+        left, top, right, bottom = draw.multiline_textbbox((0, 0), content, font=font, spacing=8)
+        if right - left <= width and bottom - top <= height:
+            draw.multiline_text((x - left, y - top), content, font=font, fill=fill or INK, spacing=8)
+            return
+    raise ValueError(f"text does not fit: {value[:70]!r}")
+
+
+def grid(items):
+    columns = min(len(items), 3)
+    rows = math.ceil(len(items) / max(columns, 1))
+    for index, item in enumerate(items):
+        col, row = index % columns, index // columns
+        width, height = 1152 // columns, 375 // rows
+        yield item, (64 + col * width, 230 + row * height, width - 16, height - 14)
+
+
+def frame(root, story, shot):
+    image = Image.new("RGB", (WIDTH, HEIGHT), BACKGROUND)
+    draw = ImageDraw.Draw(image)
+    draw.rectangle((64, 55, 110, 61), fill=ACCENT)
+    fit(draw, story["title"], (128, 44, 1070, 35), 25, ACCENT)
+    draw.line((64, 642, 1216, 642), fill=PANEL, width=2)
+    fit(draw, "CONCEPT DRAFT", (64, 665, 400, 26), 20, ACCENT)
+    kind = shot["kind"]
+    if kind in ("pitch", "caption"):
+        if kind == "caption":
+            draw.rounded_rectangle((64, 205, 1216, 539), radius=24, fill=PANEL)
+        fit(draw, shot["text"], (105, 262, 1070, 208), 94 if kind == "pitch" else 62)
+        return image
+    fit(draw, shot["text"], (64, 103, 1152, 106), 58)
+    if kind == "image":
+        with Image.open(root / shot["image"]) as source:
+            picture = ImageOps.contain(ImageOps.exif_transpose(source).convert("RGB"), (1152, 390))
+            image.paste(picture, ((WIDTH - picture.width) // 2, 230 + (390 - picture.height) // 2))
+    elif kind == "people":
+        require(story.get("people"), "a people shot needs at least one person")
+        for person, (x, y, w, h) in grid(story["people"]):
+            require(h >= 64, "too many people for one shot")
+            draw.rounded_rectangle((x, y, x + w, y + h), radius=18, fill=PANEL)
+            center, radius = x + w // 2, min(39, h // 9)
+            cy = y + h // 4
+            color = person["color"]
+            draw.ellipse((center - radius, cy - radius, center + radius, cy + radius), fill=color)
+            draw.rounded_rectangle((center - 2 * radius, cy + radius + 7,
+                                    center + 2 * radius, cy + 3 * radius + 7), radius=radius, fill=color)
+            fit(draw, person["label"], (x + 20, y + h * 2 // 3, w - 40, h // 3 - 8), 33)
+    elif kind == "cards":
+        for item, (x, y, w, h) in grid(shot.get("cards") or ["Ideas"]):
+            require(h >= 64, "too many cards for one shot")
+            draw.rounded_rectangle((x, y, x + w, y + h), radius=18, fill=PANEL)
+            draw.rounded_rectangle((x + 22, y + 18, x + 63, y + 24), radius=3, fill=ACCENT)
+            fit(draw, item, (x + 22, y + 37, w - 44, h - 48), 47)
+    elif kind == "thread":
+        draw.rounded_rectangle((64, 230, 1216, 290), radius=16, fill=PANEL)
+        fit(draw, "Discussion", (91, 246, 1040, 32), 28, ACCENT)
+        messages = shot.get("messages") or ["Start a conversation"]
+        height = 315 // len(messages)
+        require(height >= 38, "too many messages for one shot")
+        for index, message in enumerate(messages):
+            x, y = 64 + 100 * (index % 2), 303 + height * index
+            draw.rounded_rectangle((x, y, x + 1035, y + height - 8), radius=16, fill=PANEL)
+            fit(draw, message, (x + 22, y + 10, 991, height - 26), 32)
+    return image
+
+
+def selected(story, short):
+    if not short:
+        return story["shots"]
+    ids = story.get("short", [])
+    require(ids, "storyboard has no short cut")
+    by_id = {shot["id"]: shot for shot in story["shots"]}
+    return [by_id[shot_id] for shot_id in ids]
+
+
+def preview(root, story, shots, short):
+    out = root / ("preview-short" if short else "preview")
+    out.mkdir(exist_ok=True)
+    columns = min(3, len(shots))
+    sheet = Image.new("RGB", (columns * 320, math.ceil(len(shots) / columns) * 180), BACKGROUND)
+    for index, shot in enumerate(shots):
+        shot_frame = frame(root, story, shot)
+        shot_frame.save(out / f"shot-{index + 1:03}.png")
+        tile = shot_frame.resize((320, 180), Image.Resampling.LANCZOS)
+        sheet.paste(tile, ((index % columns) * 320, (index // columns) * 180))
+    sheet.save(out / "contact-sheet.png")
+    # Remove old frames when a cut is shortened.
+    for path in out.glob("shot-*.png"):
+        number = path.stem.removeprefix("shot-")
+        if number.isdecimal() and int(number) > len(shots):
+            path.unlink()
+    print(out / "contact-sheet.png")
+
+
+def narrate(run_bashy, shot, work):
+    request = work / "request.json"
+    request.write_text(json.dumps({"text": shot["narration"]}), encoding="utf-8")
+    receipt = json.loads(run_bashy(["narrate", "--route", "oss", "--json", "--out",
+                                   str(work), str(request)]))
+    require(receipt.get("outcome") == "success", "narrate did not succeed")
+    for output in receipt.get("outputs", []):
+        if output.get("media_type", "").startswith("audio/"):
+            audio = Path(output["path"])
+            if audio.is_file() and audio.stat().st_size:
+                return audio
+    raise ValueError("narrate returned no audio file")
+
+
+def cut_file(root, short):
+    return root / ("concept-short.mp4" if short else "concept.mp4")
+
+
+def render(root, story, shots, args, run_bashy, ffmpeg_path):
+    require(ffmpeg_path, "render requires ffmpeg")
+    ffmpeg = [ffmpeg_path, "-nostdin", "-hide_banner", "-loglevel", "error", "-y"]
+    target = cut_file(root, args.short)
+    with tempfile.TemporaryDirectory(prefix=".showcase-", dir=root) as tmp:
+        work = Path(tmp)
+        segments = []
+        for index, shot in enumerate(shots, 1):
+            shot_dir = work / str(index)
+            shot_dir.mkdir()
+            still = shot_dir / "frame.png"
+            frame(root, story, shot).save(still)
+            segment = f"shot-{index}.mp4"
+            segments.append(segment)
+            seconds = str(shot["seconds"])
+            if shot["narration"].strip():
+                audio = ["-i", str(narrate(run_bashy, shot, shot_dir))]
+            else:
+                audio = ["-f", "lavfi", "-t", seconds, "-i", "anullsrc=r=48000:cl=stereo"]
+            subprocess.run(ffmpeg + ["-loop", "1", "-framerate", "24", "-i", str(still)] + audio
+                           + ["-af", f"apad=whole_dur={seconds}", "-shortest", "-c:v", "libx264",
+                              "-preset", "veryfast", "-tune", "stillimage", "-pix_fmt", "yuv420p",
+                              "-c:a", "aac", "-ar", "48000", "-ac", "2", str(work / segment)], check=True)
+        playlist = work / "segments.txt"
+        playlist.write_text("".join(f"file {name}\n" for name in segments), encoding="utf-8")
+        movie = work / "concept.mp4"
+        subprocess.run(ffmpeg + ["-f", "concat", "-i", str(playlist), "-c", "copy",
+                                 "-movflags", "+faststart", "-metadata",
+                                 f"title={story['title']} (Concept draft)", str(movie)], check=True)
+        movie.replace(target)
+    print(target)
+
+
+def publish(root, story, args, run_bashy, account, offline):
+    movie = cut_file(root, args.short)
+    require(movie.is_file() and movie.stat().st_size, f"render the cut first: {movie}")
+    title = f"{story['title'][:84]} (Concept draft)"
+    account = args.account or account.strip()
+    metadata = ["title:=" + json.dumps(title), f"privacy={args.privacy}"]
+    if account:
+        metadata.append(f"account={account}")
+    command = ["google", "youtube-upload"]
+    if args.dry_run:
+        # Google's own dry-run requires preconfigured credentials. Keep this
+        # preview available before account setup and on disconnected hosts.
+        print(json.dumps({"dry_run": True, "argv": ["bashy"] + command + ["file:=" + json.dumps(str(movie))] + metadata,
+                          "requires_approval": args.privacy == "public"}))
+        return
+    require(not offline, "publish requires network access (BASHY_OFFLINE=1)")
+    require(account, "set GWS_ACCOUNT or pass --account for the creator's channel")
+    if args.privacy == "unlisted":
+        require(not args.approval, "--approval is for an explicitly public upload")
+        print(run_bashy(command + ["file:=" + json.dumps(str(movie))] + metadata))
+        return
+    with tempfile.TemporaryDirectory(prefix="showcase-publish-") as tmp:
+        snapshot = Path(tmp) / movie.name
+        shutil.copyfile(movie, snapshot)
+        with snapshot.open("rb") as video:
+            digest = hashlib.file_digest(video, "sha256").hexdigest()
+        operation = ["showcase", "publish", "--to", "youtube", "--privacy", "public",
+                     str(movie), f"sha256={digest}", *metadata]
+        if not args.approval:
+            receipt = run_bashy(["approve", "request", "--json", "--effects", "net,send", "--", *operation])
+            approval_id = json.loads(receipt)["id"]
+            raise ValueError(f"public upload awaits the creator's approval. Run bashy approve allow "
+                             f"{approval_id}, then retry with --approval {approval_id}")
+        receipt = run_bashy(["approve", "show", args.approval, "--json"])
+        approval = json.loads(receipt)
+        require(approval.get("state") == "allow" and approval.get("argv") == operation
+                and approval.get("decision", {}).get("via") in {"human", "chat", "acp"}
+                and datetime.fromisoformat(approval["expires"]) > datetime.now(timezone.utc),
+                "public upload needs a current creator approval for this account, title and cut")
+        print(run_bashy(command + ["file:=" + json.dumps(str(snapshot))] + metadata))
+
+
+def bashy_call(dispatch, argv):
+    # Bash# callbacks accept scalar arguments. NUL separators preserve spaces,
+    # newlines, and empty arguments without having to evaluate shell text.
+    with tempfile.TemporaryDirectory(prefix="showcase-argv-") as tmp:
+        payload = Path(tmp) / "argv"
+        payload.write_bytes(b"".join(arg.encode() + b"\0" for arg in argv))
+        return dispatch(str(payload))
+
+
+def main(dispatch: Callable[[str], str], account: str, offline_flag: str,
+         ffmpeg_path: str, raw_args: list[str]) -> int:
+    parser = argparse.ArgumentParser(prog="bashy showcase")
+    commands = parser.add_subparsers(dest="command", required=True)
+    for name in ("init", "preview", "render", "publish"):
+        sub = commands.add_parser(name)
+        sub.add_argument("directory", type=Path)
+        if name != "init":
+            sub.add_argument("--short", action="store_true")
+        if name == "publish":
+            sub.add_argument("--to", required=True, choices=["youtube"])
+            sub.add_argument("--privacy", choices=["unlisted", "public"], default="unlisted")
+            sub.add_argument("--account")
+            sub.add_argument("--approval")
+            sub.add_argument("--dry-run", action="store_true")
+    try:
+        args = parser.parse_args(raw_args)
+    except SystemExit as status:
+        return status.code
+    root = args.directory.resolve()
+    offline = offline_flag == "1"
+    def run_bashy(argv):
+        return bashy_call(dispatch, argv)
+
+    try:
+        if args.command == "init":
+            root.mkdir(parents=True, exist_ok=True)
+            path = root / "storyboard.yaml"
+            with path.open("x", encoding="utf-8") as file:
+                file.write(SAMPLE)
+            print(path)
+        else:
+            story = load_story(root)
+            if args.command == "publish":
+                publish(root, story, args, run_bashy, account, offline)
+            else:
+                shots = selected(story, args.short)
+                if args.command == "preview":
+                    preview(root, story, shots, args.short)
+                else:
+                    render(root, story, shots, args, run_bashy, ffmpeg_path)
+    except (OSError, ValueError, KeyError, yaml.YAMLError,
+            BashCallbackError, subprocess.CalledProcessError) as error:
+        print(f"showcase: {error}", file=sys.stderr)
+        return 1
+    return 0
+~~~
+
+# Run the service doors in the calling shell so Bashy configuration and
+# Google credentials stay out of the Python worker.
+func runBashy(payload string) string {
+    local output
+    local -a argv
+    mapfile -d '' -t argv < "$payload"
+    if output=$("${BASHY_SHOWCASE_BASHY_BIN:-$runtime}" "${argv[@]}"); then
+        return output
+    fi
+    printf '%s\n' "$output" >&2
+    exit 1
+}
+
+args := []string{}
+for arg in "$@"; do
+    args = append(args, "$arg")
+done
+ffmpeg=$(command -v ffmpeg || true)
+status := py.main(runBashy, "${GWS_ACCOUNT:-}", "${BASHY_OFFLINE:-}", "$ffmpeg", args)
+exit "$status"
