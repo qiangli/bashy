@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"os"
+	"os/exec"
 	"strings"
 	"testing"
 
@@ -26,9 +27,15 @@ func TestE2EFleetMVP(t *testing.T) {
 	connect := serveSiteHTTP(t, newSiteMCP(context.Background(), "site", "", true))
 
 	clients := map[string]*mcpsdk.ClientSession{
-		"duet": connect(func(h http.Header) { stampAudience(h, siteTestKey, "owner", "owner@example.com", "", "circle-a", "shape") }),
-		"dots": connect(func(h http.Header) { stampAudience(h, siteTestKey, "member", "dots@example.com", "", "circle-a", "shape") }),
-		"muse": connect(func(h http.Header) { stampAudience(h, siteTestKey, "member", "muse@example.com", "", "circle-a", "shape") }),
+		"duet": connect(func(h http.Header) {
+			stampAudience(h, siteTestKey, "owner", "owner@example.com", "", "circle-a", "shape")
+		}),
+		"dots": connect(func(h http.Header) {
+			stampAudience(h, siteTestKey, "member", "dots@example.com", "", "circle-a", "shape")
+		}),
+		"muse": connect(func(h http.Header) {
+			stampAudience(h, siteTestKey, "member", "muse@example.com", "", "circle-a", "shape")
+		}),
 	}
 	// ListTools: shape tools present; room/share tools BLOCKED (V6/V17 not merged).
 	tools, err := clients["duet"].ListTools(context.Background(), &mcpsdk.ListToolsParams{})
@@ -98,11 +105,18 @@ func TestE2EFleetMVP(t *testing.T) {
 		}
 	}()
 
-	// Share-docs leg: V17 landed (4993ce3f) and is cherry-picked here; its
-	// Drive-sourced approval flow is covered by examples/share-docs tests
-	// (TestSources/TestE2EMailToCircleAcrossVendorClients), run by e2e_fleet.sh.
-	if _, err := os.Stat("../../examples/share-docs/share-docs.bsh"); err != nil {
-		t.Fatalf("BLOCKED: share-docs (V17) not present: %v", err)
+	// Share-docs leg: run the real share-docs flow (Drive-sourced file, approval
+	// bound to files and members, mail to circle across vendor clients) from
+	// this leg; a failing flow fails the scenario.
+	gobin, err := exec.LookPath("go")
+	if err != nil {
+		t.Fatalf("BLOCKED: go not on PATH, cannot run share-docs flow: %v", err)
+	}
+	sd := exec.Command(gobin, "-C", "../../examples/share-docs", "test", "-count=1",
+		"-run", "TestSources|TestE2EMailToCircleAcrossVendorClients|TestApprovalIsBoundToFilesAndCurrentMembers")
+	sd.Env = append(os.Environ(), "GOWORK=off")
+	if out, err := sd.CombinedOutput(); err != nil {
+		t.Fatalf("share-docs flow failed: %v\n%s", err, out)
 	}
 
 	// muse (contractor member) wishes; ledger records principal.
@@ -110,6 +124,17 @@ func TestE2EFleetMVP(t *testing.T) {
 		t.Fatalf("muse shape_wish = %v %s", out, refusal)
 	}
 	candidateID := "c1" // stubbed candidate id from stubSiteShape
+
+	// Visitor wish leg: the site MCP profile admits shape_wish for owner and
+	// member tiers only, so a signed-in visitor (account tier) is refused here
+	// and nothing reaches the ledger. The visitor-wish -> owner-approve path is
+	// the hosted gateway/R5a owner-request flow, not this surface: BLOCKED until
+	// the gateway leg lands (never faked as a pass).
+	visitor := connect(func(h http.Header) { stampAudience(h, siteTestKey, "account", "", "v123", "", "") })
+	if _, refusal := callSite(t, visitor, "shape_wish", map[string]any{"request": "add a map", "page": "/contact"}); !strings.HasPrefix(refusal, "refused:") {
+		t.Fatalf("visitor shape_wish on the site profile should be refused, got %q", refusal)
+	}
+	t.Log("BLOCKED: visitor wish -> owner approve needs the gateway/R5a leg (hosted fleet scenario); site profile refusal asserted")
 
 	// duet (owner) previews (text fallback = structured content) and approves; undo restores.
 	if out, refusal := callSite(t, clients["duet"], "shape_preview", map[string]any{"id": candidateID}); refusal != "" || out["principal"] != "owner@example.com" {
@@ -140,7 +165,9 @@ func TestE2EFleetMVP(t *testing.T) {
 	if _, refusal := callSite(t, clients["dots"], "shape_approve", map[string]any{"id": candidateID}); !strings.HasPrefix(refusal, "refused:") {
 		t.Fatalf("dots shape_approve should be refused, got %q", refusal)
 	}
-	outsider := connect(func(h http.Header) { stampAudience(h, siteTestKey, "account", "stranger@example.com", "", "circle-b", "") })
+	outsider := connect(func(h http.Header) {
+		stampAudience(h, siteTestKey, "account", "stranger@example.com", "", "circle-b", "")
+	})
 	for tool, args := range map[string]map[string]any{"shape_wish": {"request": "x"}, "shape_approve": {"id": candidateID}, "shape_undo": nil} {
 		if _, refusal := callSite(t, outsider, tool, args); !strings.HasPrefix(refusal, "refused:") {
 			t.Fatalf("outsider %s should be refused, got %q", tool, refusal)
