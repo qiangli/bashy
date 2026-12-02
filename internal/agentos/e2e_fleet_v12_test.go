@@ -141,5 +141,8 @@ func TestE2EFleetV12OwnerAcceptance(t *testing.T) {
 	if _, refusal := callSite(t, outsider, "shape_wish", map[string]any{"request": "x"}); !strings.HasPrefix(refusal, "refused:") {
 		t.Fatalf("V12 outsider shape_wish should be refused, got %q", refusal)
 	}
+	if _, refusal := callSite(t, outsider, "read_page", map[string]any{"path_or_url": "/about"}); !strings.HasPrefix(refusal, "refused:") {
+		t.Fatalf("V12 outsider viewer read_page should be refused, got %q", refusal)
+	}
 	t.Logf("V12 outsider refused=true")
 }
