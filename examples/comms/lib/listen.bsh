@@ -1,0 +1,269 @@
+#!/usr/bin/env -S bashy --bashsharp
+#bashy
+# @name comms-listen
+# @synopsis Pipe bashy-feed-envelope-v1 JSONL into bashy meet dm and send replies
+# @os darwin linux windows
+# @effects(net,read,write)
+# @effects read write exec net
+
+~~~skill as guide
+---
+name: comms-listen
+description: Read normalized bashy-feed-envelope-v1 NDJSON on stdin, enforce optional pre-filter shaping hooks, route each message or quick action (/approve, /deny, /meet) from an authenticated sender into bashy meet dm, answer an unauthenticated transport with the signed-in handoff, and send short doorbell replies back on the origin channel.
+metadata:
+  requires: "has=bashy"
+---
+# comms-listen — inbound feed-envelope router into `bashy meet dm`
+
+`listen.bsh` consumes `bashy-feed-envelope-v1` JSON lines from any channel
+`poll --json` verb, passes each message through `bashy meet dm` (the single
+pairing, scope, and `/approve` gate), and dispatches a single-line `<= 256`
+byte reply back through the channel's `send --json` script.
+
+An envelope from a transport that cannot identify its sender (`channel: ntfy`
+or `transport_authenticated: false`) never reaches `bashy meet dm`. A quick
+action from it is answered with a reply carrying `ref` `approval:ID` or
+`meet:ROOM`, so the channel can link the signed-in handoff. Other text from it
+is dropped.
+
+## Shaping Hooks
+
+Set `LISTEN_HOOKS_FILE` to override `listen_allow_sender` or
+`listen_format_reply`, or set `LISTEN_DENY_SENDERS` / `LISTEN_ALLOW_SENDERS`
+(comma-separated sender IDs) for pre-filtering before `meet dm`.
+~~~
+
+set -euo pipefail
+export BASHY_HINTS=off
+export LC_ALL=C
+
+PROG=comms-listen
+MAX_REPLY_SUBJECT_BYTES=240
+
+native_path() {
+  local p=${1//\\//} drive
+  if [[ ${OS:-} == Windows_NT ]] || [[ $(uname -s 2>/dev/null || true) =~ ^(MINGW|MSYS|CYGWIN|Windows|.*_NT) ]]; then
+    if [[ $p =~ ^/([a-zA-Z])/(.*)$ ]]; then
+      drive=${BASH_REMATCH[1]}
+      p="${drive^^}:/${BASH_REMATCH[2]}"
+    fi
+  fi
+  printf '%s\n' "$p"
+}
+
+src_path=$(native_path "${BASH_SOURCE[0]}")
+here=$(native_path "$(cd "$(dirname "$src_path")" && pwd)")
+self_path="$here/$(basename "$src_path")"
+
+case ${1:-} in
+  --skill)
+    inside=false
+    while IFS= read -r line || [[ -n $line ]]; do
+      line=${line%$'\r'}
+      if [[ $line == '~~~skill as guide' ]]; then inside=true; continue; fi
+      if [[ $inside == true && $line == '~~~' ]]; then break; fi
+      if [[ $inside == true ]]; then printf '%s\n' "$line"; fi
+    done < "$self_path"
+    exit 0
+    ;;
+  --contract)
+    echo 'sokilili comisulisuteni efefecato reada wurite neto fini sotepo porota porota fini enisure gereeni fini fini'
+    exit 0
+    ;;
+  -h|--help|help)
+    echo "Usage: listen.bsh [--channel CH] [--agent AGENT] [--reply-script PATH] [--reply-server URL] [--json]"
+    exit 0
+    ;;
+esac
+
+shell_bin() {
+  if [[ -n ${LISTEN_SHELL_BIN:-} ]]; then
+    printf '%s\n' "$LISTEN_SHELL_BIN"
+  elif [[ -n ${BASHY:-} ]]; then
+    printf '%s\n' "$BASHY"
+  else
+    printf 'bashy\n'
+  fi
+}
+
+bashy_bin() {
+  if [[ -n ${LISTEN_BASHY_BIN:-} ]]; then
+    printf '%s\n' "$LISTEN_BASHY_BIN"
+  elif [[ -n ${BASHY:-} ]]; then
+    printf '%s\n' "$BASHY"
+  else
+    printf 'bashy\n'
+  fi
+}
+
+# Named shaping hooks (overridable via LISTEN_HOOKS_FILE).
+# Returns 0 if sender is allowed to reach meet dm, 1 if explicitly blocked as non-member.
+listen_allow_sender() {
+  local sender=$1
+  if [[ -n ${LISTEN_DENY_SENDERS:-} ]]; then
+    if J_S="$sender" J_DENY="$LISTEN_DENY_SENDERS" jq -ne '
+      (env.J_DENY | split(",") | map(select(length > 0))) | index(env.J_S) != null
+    ' >/dev/null 2>&1; then
+      return 1
+    fi
+  fi
+  if [[ -n ${LISTEN_ALLOW_SENDERS:-} ]]; then
+    if ! J_S="$sender" J_ALLOW="$LISTEN_ALLOW_SENDERS" jq -ne '
+      (env.J_ALLOW | split(",") | map(select(length > 0))) | index(env.J_S) != null
+    ' >/dev/null 2>&1; then
+      return 1
+    fi
+  fi
+  return 0
+}
+
+# Collapse multiline meet dm output into a single-line <=240B doorbell subject.
+listen_format_reply() {
+  local raw=$1
+  J_RAW="$raw" J_MAX="$MAX_REPLY_SUBJECT_BYTES" jq -nr '
+    (env.J_RAW | gsub("[\r\n\t]+"; " ") | sub("^\\s+"; "") | sub("\\s+$"; "")) as $clean |
+    (env.J_MAX | tonumber) as $max |
+    if ($clean | utf8bytelength) <= $max then $clean
+    else ([ $clean | explode[] ] | reduce .[] as $cp ({text:"", bytes:0};
+      ($cp | [.] | implode) as $char | ($char | utf8bytelength) as $size |
+      .bytes += $size | if .bytes <= ($max - 3) then .text += $char else . end) | .text + "...")
+    end
+  '
+}
+
+if [[ -n ${LISTEN_HOOKS_FILE:-} && -f ${LISTEN_HOOKS_FILE} ]]; then
+  # shellcheck disable=SC1090
+  source "$LISTEN_HOOKS_FILE"
+fi
+
+f_channel="" f_agent=${LISTEN_AGENT:-} reply_script="" reply_server="" json_out=0
+while (( $# )); do
+  case $1 in
+    --channel) (( $# >= 2 )) || exit 2; f_channel=$2; shift 2 ;;
+    --channel=*) f_channel=${1#--channel=}; shift ;;
+    --agent) (( $# >= 2 )) || exit 2; f_agent=$2; shift 2 ;;
+    --agent=*) f_agent=${1#--agent=}; shift ;;
+    --reply-script) (( $# >= 2 )) || exit 2; reply_script=$2; shift 2 ;;
+    --reply-script=*) reply_script=${1#--reply-script=}; shift ;;
+    --reply-server) (( $# >= 2 )) || exit 2; reply_server=$2; shift 2 ;;
+    --reply-server=*) reply_server=${1#--reply-server=}; shift ;;
+    --json) json_out=1; shift ;;
+    *) echo "$PROG: unknown option: $1" >&2; exit 2 ;;
+  esac
+done
+
+send_reply() {
+  local conv=$1 subject=$2 ref=${3:-}
+  [[ -n $reply_script && -n $subject ]] || return 0
+  local r_args=(send --json --kind reply)
+  [[ -n $ref ]] && r_args+=(--ref "$ref")
+  [[ -n $reply_server ]] && r_args+=(--server "$reply_server")
+  [[ -n $conv ]] && r_args+=(--topic "$conv")
+  J_SUBJ="$subject" jq -nc '{subject: env.J_SUBJ}' | \
+    "$(shell_bin)" --bashsharp "$reply_script" "${r_args[@]}" >/dev/null
+}
+
+while IFS= read -r line || [[ -n $line ]]; do
+  line=${line%$'\r'}
+  [[ -n ${line//[[:space:]]/} ]] || continue
+  if ! jq -e '.version == "bashy-feed-envelope-v1"' <<<"$line" >/dev/null 2>&1; then
+    continue
+  fi
+
+  channel=$(jq -r '.channel // empty' <<<"$line")
+  [[ -n $channel ]] || channel=$f_channel
+  sender=$(jq -r '.sender_id // empty' <<<"$line")
+  conv=$(jq -r '.conversation_id // empty' <<<"$line")
+  msg_id=$(jq -r '.message_id // empty' <<<"$line")
+  text=$(jq -r '.text // empty' <<<"$line")
+  [[ -n $channel && -n $sender && -n $text ]] || continue
+
+  # A shared topic proves no sender. Do not let its text act as a member:
+  # point at the signed-in handoff, where the member and request are bound.
+  if [[ $channel == ntfy ]] || jq -e '.transport_authenticated == false' <<<"$line" >/dev/null 2>&1; then
+    read -r verb subject_id _ <<<"$text" || true
+    [[ ${subject_id:-} =~ ^[-_A-Za-z0-9.]{1,64}$ ]] || continue
+    case $verb in
+      /approve|/deny)
+        handoff_ref="approval:$subject_id"
+        handoff_msg="Sign in to decide approval $subject_id. Nothing was changed."
+        ;;
+      /meet)
+        handoff_ref="meet:$subject_id"
+        handoff_msg="Sign in to post to $subject_id. Nothing was sent."
+        ;;
+      *) continue ;;
+    esac
+    send_reply "$conv" "$handoff_msg" "$handoff_ref" || true
+    if [[ $json_out == 1 ]]; then
+      J_ID="$msg_id" J_SND="$sender" J_CH="$channel" J_REF="$handoff_ref" J_REP="$handoff_msg" jq -nc '{
+        schema_version: "bashy-comms-listen-v1",
+        message_id: env.J_ID,
+        channel: env.J_CH,
+        sender_id: env.J_SND,
+        state: "handoff",
+        ref: env.J_REF,
+        reply: env.J_REP
+      }'
+    else
+      printf '%s\n' "$handoff_msg"
+    fi
+    continue
+  fi
+
+  if ! listen_allow_sender "$sender"; then
+    deny_msg="sender $sender on channel $channel is not an admitted member; message denied"
+    send_reply "$conv" "$deny_msg" || true
+    if [[ $json_out == 1 ]]; then
+      J_ID="$msg_id" J_SND="$sender" J_CH="$channel" J_REP="$deny_msg" jq -nc '{
+        schema_version: "bashy-comms-listen-v1",
+        message_id: env.J_ID,
+        channel: env.J_CH,
+        sender_id: env.J_SND,
+        state: "denied",
+        reply: env.J_REP
+      }'
+    fi
+    continue
+  fi
+
+  target_agent=$f_agent
+  routed_text=$text
+  case $text in
+    /approve\ *|/deny\ *|/meet\ *)
+      # Front-door commands settle shared approvals or post to a room without any model call.
+      target_agent=""
+      ;;
+    @*)
+      rest=${text#@}
+      if [[ $rest == *" "* ]]; then
+        target_agent=${rest%% *}
+        routed_text=${rest#* }
+      fi
+      ;;
+  esac
+
+  dm_in=$(J_TXT="$routed_text" J_THR="$conv" jq -nc '{text:env.J_TXT} + (if env.J_THR != "" then {thread:env.J_THR} else {} end)')
+  dm_status="delivered"
+  if ! dm_out=$(printf '%s\n' "$dm_in" | "$(bashy_bin)" meet dm "$target_agent" --channel "$channel" --sender "$sender" 2>&1); then
+    dm_status="error"
+  fi
+
+  reply_subj=$(listen_format_reply "$dm_out")
+  if [[ -n $reply_subj ]]; then
+    send_reply "$conv" "$reply_subj" || true
+  fi
+
+  if [[ $json_out == 1 ]]; then
+    J_ID="$msg_id" J_SND="$sender" J_CH="$channel" J_ST="$dm_status" J_REP="$reply_subj" jq -nc '{
+      schema_version: "bashy-comms-listen-v1",
+      message_id: env.J_ID,
+      channel: env.J_CH,
+      sender_id: env.J_SND,
+      state: env.J_ST,
+      reply: env.J_REP
+    }'
+  else
+    [[ -n $reply_subj ]] && printf '%s\n' "$reply_subj"
+  fi
+done

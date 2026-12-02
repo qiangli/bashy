@@ -1,0 +1,1193 @@
+#!/usr/bin/env -S bashy --bashsharp
+#bashy
+# @name ntfy
+# @synopsis Two-way ntfy phone push route for bell alerts and quick actions
+# @os darwin linux windows
+# @effects(net,read,write)
+# @effects read write exec net
+# @group platform
+# @tier userland
+
+~~~skill as guide
+---
+name: ntfy
+description: Send Bashy bell alerts to the official ntfy apps and route scoped phone quick actions through Meet.
+metadata:
+  requires: "has=bashy"
+---
+# ntfy phone delivery
+
+Run `bashy examples/comms/ntfy/register.sh` from the Bashy checkout to register
+the command and skill. Install curl on the host. Run `bashy ntfy setup` with
+`--server` and `--topic` or reuse the agent-hub sink's `NTFY_URL` or
+`NTFY_TOPIC`. Add `--token-secret NAME` to load the host's ntfy bearer token
+from `bashy secret set NAME`. Subscribe in the official iOS or Android app and run
+`bashy ntfy setup --confirm-subscribed` to finish. Configure
+`upstream-base-url: "https://ntfy.sh"` on a self-hosted ntfy server for instant
+iOS push. The relay wakes the app so it can fetch the alert from your server.
+
+## JSON verbs
+
+- `doctor --json` checks reachability and topic read credentials.
+- `setup --json` records server, topics and subscription progress.
+- `status --json` reports configuration, listener and cursor state.
+- `send --json` reads a subject from arguments or one JSON object from stdin.
+  V10 sends `.subject`, `.kind`, `.ref` and optional `.approve_id`. The
+  subject must be one line of at most 256 UTF-8 bytes. Send receipts report
+  `ok: true` and `state: sent` after the server confirms the publish.
+- `poll --once --json` emits one `bashy-feed-envelope-v1` object per line.
+  Use `--since` with an ntfy message ID, timestamp or duration to replay.
+- `listen --json` answers phone commands on the reply topic with the signed-in
+  handoff. It never settles an approval or posts to a room.
+
+## Phone quick actions
+
+ntfy events do not identify their publisher, and every reader of a topic sees
+the whole notification. The route therefore carries no credential and takes no
+decision. Approve, Deny and Open are `view` actions on the handoff page
+`/comms/c/<ref>` of the portal set with `--base-url`. The member signs in there
+and the portal binds the decision to that member and that request. The
+`#decision=` fragment is a display hint that stays in the browser. Without
+`--base-url` the alert is delivered with its subject only.
+
+A `/approve ID`, `/deny ID` or `/meet ROOM TEXT` published to the reply topic
+gets a reply with the same handoff and changes nothing. Other text is ignored.
+Other alerts can use `--capsule` to include a redacted Copy action on Android
+and the web client where supported.
+
+Shape labels, templates, priority, tags and topic routing in `presets.json`.
+Override `ntfy_shape_topic`, `ntfy_shape_priority`, `ntfy_shape_tags`, or
+`ntfy_shape_actions` with `NTFY_HOOKS_FILE`. Shaped actions are limited to
+`view` and `copy`. See the adjacent README for topic access control.
+
+~~~
+
+set -euo pipefail
+export BASHY_HINTS=off
+export LC_ALL=C
+
+PROG=ntfy
+MAX_SUBJECT_BYTES=256
+OUTBOUND_TAG=bashy-outbound
+
+native_path() {
+  local p=${1//\\//} drive
+  if [[ ${OS:-} == Windows_NT ]] || [[ $(uname -s 2>/dev/null || true) =~ ^(MINGW|MSYS|CYGWIN|Windows|.*_NT) ]]; then
+    if [[ $p =~ ^/([a-zA-Z])/(.*)$ ]]; then
+      drive=${BASH_REMATCH[1]}
+      p="${drive^^}:/${BASH_REMATCH[2]}"
+    fi
+  fi
+  printf '%s\n' "$p"
+}
+
+src_path=$(native_path "${BASH_SOURCE[0]}")
+here=$(native_path "$(cd "$(dirname "$src_path")" && pwd)")
+self_path="$here/$(basename "$src_path")"
+
+extract_skill() {
+  local inside=false line
+  while IFS= read -r line || [[ -n $line ]]; do
+    line=${line%$'\r'}
+    if [[ $line == '~~~skill as guide' ]]; then inside=true; continue; fi
+    if [[ $inside == true && $line == '~~~' ]]; then break; fi
+    if [[ $inside == true ]]; then printf '%s\n' "$line"; fi
+  done < "$self_path"
+}
+
+usage_lines() {
+  cat <<'EOF'
+Usage: ntfy doctor [--server URL] [--topic T] [--json]
+       ntfy setup [--server URL] [--topic T] [--reply-topic RT] [--base-url URL] [--token-secret NAME] [--confirm-subscribed] [--dry-run] [--json]
+       ntfy status [--json]
+       ntfy send [--server URL] [--topic T] [--reply-topic RT] [--title TITLE] [--kind KIND] [--priority P] [--tags T1,T2] [--ref REF] [--open-url URL] [--approve-id ID] [--copy-text TEXT] [--capsule] [--dry-run] [--json] [SUBJECT]
+       ntfy poll [--server URL] [--topic T] [--once] [--since SINCE] [--include-outbound] --json
+       ntfy listen [--server URL] [--topic T] [--once] [--since SINCE] [--json]
+       ntfy --skill | --contract | --help
+EOF
+}
+
+case ${1:-} in
+  --skill)
+    extract_skill
+    exit 0
+    ;;
+  --contract)
+    echo 'sokilili nitifi efefecato reada wurite neto fini sotepo porota porota fini enisure gereeni fini fini'
+    exit 0
+    ;;
+  -h|--help|help)
+    extract_skill
+    echo
+    usage_lines
+    exit 0
+    ;;
+esac
+
+shell_bin() {
+  if [[ -n ${NTFY_SHELL_BIN:-} ]]; then
+    printf '%s\n' "$NTFY_SHELL_BIN"
+  elif [[ -n ${BASHY:-} ]]; then
+    printf '%s\n' "$BASHY"
+  else
+    printf 'bashy\n'
+  fi
+}
+
+bashy_bin() {
+  if [[ -n ${NTFY_BASHY_BIN:-} ]]; then
+    printf '%s\n' "$NTFY_BASHY_BIN"
+  elif [[ -n ${BASHY:-} ]]; then
+    printf '%s\n' "$BASHY"
+  else
+    printf 'bashy\n'
+  fi
+}
+
+curl_bin() {
+  if [[ -n ${NTFY_CURL_BIN:-} ]]; then
+    printf '%s\n' "$NTFY_CURL_BIN"
+  else
+    printf 'curl\n'
+  fi
+}
+
+config_path() {
+  if [[ -n ${NTFY_CONFIG:-} ]]; then
+    native_path "$NTFY_CONFIG"
+  elif [[ -n ${BASHY_HOME:-} ]]; then
+    native_path "${BASHY_HOME}/comms/ntfy.json"
+  else
+    native_path "${XDG_CONFIG_HOME:-$HOME/.config}/bashy/comms/ntfy.json"
+  fi
+}
+
+state_dir() {
+  if [[ -n ${NTFY_STATE_DIR:-} ]]; then
+    native_path "$NTFY_STATE_DIR"
+  else
+    local cfg
+    cfg=$(config_path)
+    native_path "$(dirname "$cfg")"
+  fi
+}
+
+presets_path() {
+  if [[ -n ${NTFY_PRESETS_FILE:-} ]]; then
+    native_path "$NTFY_PRESETS_FILE"
+  else
+    printf '%s/presets.json\n' "$here"
+  fi
+}
+
+hooks_path() {
+  if [[ -n ${NTFY_HOOKS_FILE:-} ]]; then
+    native_path "$NTFY_HOOKS_FILE"
+  else
+    printf '%s/ntfy-hooks.bsh\n' "$(state_dir)"
+  fi
+}
+
+# Refuse credentials passed on argv; tokens live in env or bashy secret only.
+guard_argv_secrets() {
+  local arg low
+  for arg in "$@"; do
+    low=${arg,,}
+    case $low in
+      --token|--token=*|--password|--password=*|--bearer|--bearer=*|token=*|password=*|secret=*|authorization=*|bearer=*)
+        printf '{"ok":false,"error":{"code":"SECRET_VIA_ARGV","message":"pass credentials via NTFY_TOKEN or --token-secret (bashy secret), never on argv"}}\n' >&2
+        exit 2
+        ;;
+    esac
+  done
+}
+
+json_err() {
+  local schema=$1 json_mode=$2 msg=$3 code=${4:-1}
+  if [[ $json_mode == 1 ]]; then
+    J_SCHEMA="$schema" J_MSG="$msg" jq -nc '{schema_version:env.J_SCHEMA,ok:false,state:"failed",error:env.J_MSG}'
+  else
+    printf '%s: %s\n' "$PROG" "$msg" >&2
+  fi
+  exit "$code"
+}
+
+read_config_json() {
+  local cfg
+  cfg=$(config_path)
+  if [[ -f $cfg ]]; then
+    jq -c 'if type == "object" then . else {} end' "$cfg" 2>/dev/null || echo '{}'
+  else
+    echo '{}'
+  fi
+}
+
+read_presets_json() {
+  local pf base cfg
+  pf=$(presets_path)
+  if [[ -f $pf ]]; then
+    base=$(jq -c '.' "$pf" 2>/dev/null || echo '{}')
+  else
+    base='{}'
+  fi
+  cfg=$(read_config_json)
+  J_BASE="$base" J_CFG="$cfg" jq -nc '
+    (env.J_BASE | fromjson) as $b |
+    (env.J_CFG | fromjson) as $c |
+    if ($c.presets | type) == "object" then $b * $c.presets else $b end
+  '
+}
+
+# Resolve effective runtime config into globals:
+# CFG_SERVER CFG_TOPIC CFG_REPLY_TOPIC CFG_BASE_URL CFG_TOKEN_SECRET CFG_SUBSCRIBED
+load_effective_config() {
+  local flag_server=${1:-} flag_topic=${2:-} flag_reply=${3:-} flag_base=${4:-}
+  local flag_secret=${5:-}
+  local cfg presets url_server="" url_topic=""
+  cfg=$(read_config_json)
+  presets=$(read_presets_json)
+
+  if [[ -n ${NTFY_URL:-} ]]; then
+    local trimmed=${NTFY_URL%/}
+    if [[ $trimmed =~ ^(https?://[^/]+)/(.+)$ ]]; then
+      url_server=${BASH_REMATCH[1]}
+      url_topic=${BASH_REMATCH[2]}
+    else
+      url_server=$trimmed
+    fi
+  fi
+
+  CFG_SERVER=${flag_server:-${NTFY_SERVER:-${url_server:-$(jq -r '.server // empty' <<<"$cfg")}}}
+  if [[ -z $CFG_SERVER ]]; then
+    CFG_SERVER=$(jq -r '.default_server // "https://ntfy.sh"' <<<"$presets")
+  fi
+  CFG_SERVER=${CFG_SERVER%/}
+
+  CFG_TOPIC=${flag_topic:-${NTFY_TOPIC:-${url_topic:-$(jq -r '.topic // empty' <<<"$cfg")}}}
+  CFG_REPLY_TOPIC=${flag_reply:-${NTFY_REPLY_TOPIC:-$(jq -r '.reply_topic // empty' <<<"$cfg")}}
+  [[ -n $CFG_REPLY_TOPIC ]] || CFG_REPLY_TOPIC=$CFG_TOPIC
+
+  CFG_BASE_URL=${flag_base:-${NTFY_BASE_URL:-$(jq -r '.base_url // empty' <<<"$cfg")}}
+  CFG_BASE_URL=${CFG_BASE_URL%/}
+
+  CFG_TOKEN_SECRET=${flag_secret:-${NTFY_TOKEN_SECRET:-$(jq -r '.token_secret // empty' <<<"$cfg")}}
+  CFG_SUBSCRIBED=$(jq -r 'if .subscribed == true then "true" else "false" end' <<<"$cfg")
+
+  local hp
+  hp=$(hooks_path)
+  if [[ -f $hp ]]; then
+    # shellcheck disable=SC1090
+    source "$hp"
+  fi
+}
+
+# Re-exec under `bashy secret exec` when a vault token_secret is configured and NTFY_TOKEN is unset.
+maybe_reexec_with_secret() {
+  local secret_ref=$1; shift
+  if [[ -n $secret_ref && -z ${NTFY_TOKEN:-} && -z ${_NTFY_SECRET_EXEC_DONE:-} ]]; then
+    if secret_exists "$secret_ref"; then
+      export _NTFY_SECRET_EXEC_DONE=1
+      exec "$(bashy_bin)" secret exec "${secret_ref}=NTFY_TOKEN" -- "$(shell_bin)" --bashsharp "$self_path" "$@"
+    fi
+  fi
+}
+
+secret_exists() {
+  local name=$1 out line
+  [[ -n $name ]] || return 1
+  out=$("$(bashy_bin)" secret list 2>/dev/null) || return 1
+  while IFS= read -r line || [[ -n $line ]]; do
+    line=${line%$'\r'}
+    line=${line%%[[:space:]]*}
+    [[ $line == "$name" ]] && return 0
+  done <<<"$out"
+  return 1
+}
+
+# Invoke curl, feeding Authorization header on stdin via -K - when NTFY_TOKEN is set
+# so bearer credentials never appear in process argv.
+curl_authed() {
+  local cbin
+  cbin=$(curl_bin)
+  if [[ -n ${NTFY_TOKEN:-} ]]; then
+    [[ $NTFY_TOKEN =~ ^[-A-Za-z0-9._~+/=]+$ ]] || return 2
+    printf 'header = "Authorization: Bearer %s"\n' "$NTFY_TOKEN" | "$cbin" -q -K - "$@"
+  else
+    "$cbin" -q "$@"
+  fi
+}
+
+# Default shaping hook implementations (overridable via NTFY_HOOKS_FILE).
+ntfy_shape_topic() {
+  local kind=$1 default_topic=$2 presets=$3 routed
+  routed=$(J_PRESETS="$presets" J_KIND="$kind" jq -nr '(env.J_PRESETS | fromjson).topic_routes[env.J_KIND] // empty')
+  if [[ -n $routed ]]; then
+    printf '%s\n' "$routed"
+  else
+    printf '%s\n' "$default_topic"
+  fi
+}
+
+ntfy_shape_priority() {
+  local kind=$1 explicit=$2 presets=$3
+  if [[ -n $explicit ]]; then
+    case ${explicit,,} in
+      1|min) echo 1 ;;
+      2|low) echo 2 ;;
+      3|default) echo 3 ;;
+      4|high) echo 4 ;;
+      5|urgent|max) echo 5 ;;
+      *) echo 3 ;;
+    esac
+    return 0
+  fi
+  local p
+  p=$(J_PRESETS="$presets" J_KIND="$kind" jq -nr '(env.J_PRESETS | fromjson).priority_by_kind[env.J_KIND] // 3')
+  case ${p,,} in
+    1|min) echo 1 ;;
+    2|low) echo 2 ;;
+    3|default) echo 3 ;;
+    4|high) echo 4 ;;
+    5|urgent|max) echo 5 ;;
+    *) echo 3 ;;
+  esac
+}
+
+ntfy_shape_tags() {
+  local kind=$1 extra_csv=$2 presets=$3
+  J_PRESETS="$presets" J_KIND="$kind" J_EXTRA="$extra_csv" J_OUT="$OUTBOUND_TAG" jq -nc '
+    (env.J_PRESETS | fromjson) as $p |
+    (($p.tags_by_kind[env.J_KIND] // ["bell"]) +
+     (if env.J_EXTRA == "" then [] else (env.J_EXTRA | split(",") | map(select(length > 0))) end) +
+     [env.J_OUT]) | unique
+  '
+}
+
+redact_capsule() {
+  local raw=$1
+  J_RAW="$raw" jq -nr '
+    env.J_RAW
+    | gsub("Bearer\\s+[A-Za-z0-9._~+/=-]{8,}"; "Bearer [REDACTED]")
+    | gsub("(sk|rk|pk)-[A-Za-z0-9_-]{12,}"; "[REDACTED]")
+    | gsub("gh[pousr]_[A-Za-z0-9]{16,}"; "[REDACTED]")
+    | gsub("AKIA[0-9A-Z]{16}"; "[REDACTED]")
+    | gsub("(?i)(password|passwd|secret|token|api_key|apikey)\\s*[:=]\\s*[^\\s,;]+"; "[REDACTED]")
+    | gsub("\\b[0-9]{3}-[0-9]{2}-[0-9]{4}\\b"; "[REDACTED]")
+    | gsub("\\b(?:[0-9][ -]?){13,18}[0-9]\\b"; "[REDACTED]")
+  '
+}
+
+# ntfy shows a notification, with its actions, to every reader of the topic
+# and cannot say who tapped. Each action therefore opens the signed-in handoff
+# and carries nothing that could settle a request by itself.
+ntfy_shape_actions() {
+  local presets=$1 approve_id=$2 open_url=$3 copy_text=$4
+  J_PRESETS="$presets" J_APPROVE="$approve_id" J_OPEN="$open_url" J_COPY="$copy_text" jq -nc '
+    (env.J_PRESETS | fromjson) as $p |
+    def decide($preset; $label; $hint):
+      {
+        action: "view",
+        label: ($preset.label // $label),
+        url: (($preset.url_template // ("{open_url}#decision=" + $hint))
+              | gsub("\\{open_url\\}"; env.J_OPEN)
+              | gsub("\\{approve_id\\}"; (env.J_APPROVE | @uri))),
+        clear: ($preset.clear // false)
+      };
+    [
+      (if env.J_APPROVE != "" and env.J_OPEN != "" then
+        decide($p.actions.approve // {}; "Approve"; "approve"),
+        decide($p.actions.deny // {}; "Deny"; "deny")
+      else empty end),
+      (if env.J_OPEN != "" then
+        ($p.actions.open // {}) as $o |
+        {action: "view", label: ($o.label // "Open"), url: env.J_OPEN, clear: ($o.clear // false)}
+      else empty end),
+      (if env.J_COPY != "" and env.J_APPROVE == "" then
+        ($p.actions.copy // {}) as $c |
+        {action: "copy", label: ($c.label // "Copy"), value: env.J_COPY, clear: ($c.clear // false)}
+      else empty end)
+    ]
+  '
+}
+
+# Fail closed on anything a preset or hook could add that a topic reader could
+# replay: request actions, headers, URL credentials, or a configured token.
+actions_are_inert() {
+  local actions=$1 payload=$2 secret
+  jq -e '
+    type == "array" and length <= 3 and all(.[];
+      type == "object" and (has("headers") | not) and (has("body") | not) and (has("method") | not) and
+      ((.action == "view" and ((.url // "") | test("^https?://[^/?#@\\s]+([/?#]\\S*)?$"))) or
+       (.action == "copy" and ((.value // "") | type) == "string")))
+  ' <<<"$actions" >/dev/null 2>&1 || return 1
+  for secret in "${NTFY_TOKEN:-}" "${NTFY_ACTION_TOKEN:-}"; do
+    [[ -z $secret || $payload != *"$secret"* ]] || return 1
+  done
+}
+
+probe_reachability() {
+  local server=$1 topic=$2 resp
+  if [[ -n $topic ]]; then
+    curl_authed --fail --silent --show-error --max-time 5 "$server/$topic/json?poll=1&since=none" >/dev/null 2>&1
+  else
+    resp=$(curl_authed --fail --silent --show-error --max-time 5 "$server/v1/health" 2>/dev/null) &&
+      jq -e '.healthy == true' <<<"$resp" >/dev/null 2>&1
+  fi
+}
+
+valid_topic() {
+  [[ $1 =~ ^[-_A-Za-z0-9]{1,64}$ ]]
+}
+
+ios_relay_note_for() {
+  local server=$1
+  if [[ $server != "https://ntfy.sh" ]]; then
+    printf 'Self-hosted server: set upstream-base-url: "https://ntfy.sh" in ntfy server.yml so iOS wakes via APNs without relaying message bodies.\n'
+  else
+    printf 'Using ntfy.sh: official iOS and Android ntfy apps deliver push notifications directly.\n'
+  fi
+}
+
+listener_status_json() {
+  local pf state="stopped" pid=0 raw
+  pf="$(state_dir)/listen.pid"
+  if [[ -f $pf ]]; then
+    raw=$(cat "$pf" 2>/dev/null || true)
+    raw=${raw//[^0-9]/}
+    if [[ -n $raw ]] && kill -0 "$raw" 2>/dev/null; then
+      state="running"
+      pid=$raw
+    fi
+  fi
+  J_STATE="$state" J_PID="$pid" jq -nc '{state:env.J_STATE, pid:(env.J_PID | tonumber)}'
+}
+
+cursor_status_json() {
+  local cf
+  cf="$(state_dir)/cursor.json"
+  if [[ -f $cf ]]; then
+    jq -c '{last_id:(.last_id // ""), last_time:(.last_time // 0)}' "$cf" 2>/dev/null || echo '{"last_id":"","last_time":0}'
+  else
+    echo '{"last_id":"","last_time":0}'
+  fi
+}
+
+gen_random_topic() {
+  local raw hex=""
+  raw=$("$(bashy_bin)" secret gen 2>/dev/null || true)
+  raw=$(printf '%s-%s-%s-%s-%s' "$raw" "$$" "$RANDOM" "$RANDOM" "$RANDOM")
+  if command -v sha256sum >/dev/null 2>&1; then
+    hex=$(printf '%s' "$raw" | sha256sum | head -c 16)
+  fi
+  if [[ -z $hex ]]; then
+    hex=$(printf '%04x%04x%04x%04x' "$RANDOM" "$RANDOM" "$RANDOM" "$RANDOM")
+  fi
+  printf 'bashy-bell-%s\n' "$hex"
+}
+
+cmd_doctor() {
+  local orig_args=(doctor "$@")
+  local f_server="" f_topic="" json_out=0
+  while (( $# )); do
+    case $1 in
+      --server) (( $# >= 2 )) || json_err bashy-ntfy-doctor-v1 0 "--server requires URL" 2; f_server=$2; shift 2 ;;
+      --server=*) f_server=${1#--server=}; shift ;;
+      --topic) (( $# >= 2 )) || json_err bashy-ntfy-doctor-v1 0 "--topic requires name" 2; f_topic=$2; shift 2 ;;
+      --topic=*) f_topic=${1#--topic=}; shift ;;
+      --json) json_out=1; shift ;;
+      *) json_err bashy-ntfy-doctor-v1 "$json_out" "unknown option: $1" 2 ;;
+    esac
+  done
+
+  load_effective_config "$f_server" "$f_topic" "" "" ""
+  maybe_reexec_with_secret "$CFG_TOKEN_SECRET" "${orig_args[@]}"
+
+  local has_curl=true configured=false auth_configured=false auth_ok=true reachable=false ok=false
+  command -v "$(curl_bin)" >/dev/null 2>&1 || has_curl=false
+  [[ -n $CFG_SERVER && -n $CFG_TOPIC ]] && configured=true
+
+  if [[ -n ${NTFY_TOKEN:-} ]]; then
+    auth_configured=true
+    auth_ok=true
+  elif [[ -n $CFG_TOKEN_SECRET ]]; then
+    auth_configured=true
+    if secret_exists "$CFG_TOKEN_SECRET"; then
+      auth_ok=true
+    else
+      auth_ok=false
+    fi
+  fi
+
+  if [[ $has_curl == true && -n $CFG_SERVER ]]; then
+    if probe_reachability "$CFG_SERVER" "$CFG_TOPIC"; then
+      reachable=true
+    fi
+  fi
+
+  if [[ $has_curl == true && $configured == true && $reachable == true && $auth_ok == true ]]; then
+    ok=true
+  fi
+
+  local note steps
+  note=$(ios_relay_note_for "$CFG_SERVER")
+  steps=$(J_CONF="$configured" J_AUTH_OK="$auth_ok" J_SECRET="$CFG_TOKEN_SECRET" \
+    J_REACH="$reachable" J_SUB="$CFG_SUBSCRIBED" J_SRV="$CFG_SERVER" J_TOP="$CFG_TOPIC" jq -nc '
+    [
+      (if env.J_CONF != "true" then "Run `bashy ntfy setup` to configure server and topic." else empty end),
+      (if env.J_AUTH_OK != "true" then ("Store vault token: `bashy ask --name NTFY_TOKEN --stdout | bashy secret set " + env.J_SECRET + "`") else empty end),
+      (if env.J_REACH != "true" then ("Verify ntfy server reachability at " + env.J_SRV) else empty end),
+      (if env.J_SUB != "true" and env.J_TOP != "" then ("Subscribe to topic `" + env.J_TOP + "` on `" + env.J_SRV + "` in the official iOS/Android ntfy app, then run `bashy ntfy setup --confirm-subscribed`.") else empty end)
+    ]
+  ')
+
+  if [[ $json_out == 1 ]]; then
+    J_OK="$ok" J_CURL="$has_curl" J_CONF="$configured" J_REACH="$reachable" \
+    J_AUTH_CFG="$auth_configured" J_AUTH_OK="$auth_ok" J_SRV="$CFG_SERVER" \
+    J_TOP="$CFG_TOPIC" J_NOTE="$note" J_STEPS="$steps" jq -nc '
+      {
+        schema_version: "bashy-ntfy-doctor-v1",
+        ok: (env.J_OK == "true"),
+        has_curl: (env.J_CURL == "true"),
+        configured: (env.J_CONF == "true"),
+        reachable: (env.J_REACH == "true"),
+        auth_configured: (env.J_AUTH_CFG == "true"),
+        auth_ok: (env.J_AUTH_OK == "true"),
+        server: env.J_SRV,
+        topic: env.J_TOP,
+        ios_relay_note: env.J_NOTE,
+        steps: (env.J_STEPS | fromjson)
+      }
+    '
+  else
+    echo "server: $CFG_SERVER"
+    echo "topic: ${CFG_TOPIC:-(unconfigured)}"
+    echo "configured: $configured"
+    echo "reachable: $reachable"
+    echo "auth_ok: $auth_ok"
+    echo "note: $note"
+    jq -r '.[] | "next: " + .' <<<"$steps"
+  fi
+  [[ $ok == true ]] || exit 1
+}
+
+cmd_setup() {
+  local orig_args=(setup "$@")
+  local f_server="" f_topic="" f_reply="" f_base="" f_secret=""
+  local confirm_sub=0 dry_run=0 json_out=0
+  while (( $# )); do
+    case $1 in
+      --server) (( $# >= 2 )) || json_err bashy-ntfy-setup-v1 0 "--server requires URL" 2; f_server=$2; shift 2 ;;
+      --server=*) f_server=${1#--server=}; shift ;;
+      --topic) (( $# >= 2 )) || json_err bashy-ntfy-setup-v1 0 "--topic requires name" 2; f_topic=$2; shift 2 ;;
+      --topic=*) f_topic=${1#--topic=}; shift ;;
+      --reply-topic) (( $# >= 2 )) || json_err bashy-ntfy-setup-v1 0 "--reply-topic requires name" 2; f_reply=$2; shift 2 ;;
+      --reply-topic=*) f_reply=${1#--reply-topic=}; shift ;;
+      --base-url) (( $# >= 2 )) || json_err bashy-ntfy-setup-v1 0 "--base-url requires URL" 2; f_base=$2; shift 2 ;;
+      --base-url=*) f_base=${1#--base-url=}; shift ;;
+      --token-secret) (( $# >= 2 )) || json_err bashy-ntfy-setup-v1 0 "--token-secret requires secret name" 2; f_secret=$2; shift 2 ;;
+      --token-secret=*) f_secret=${1#--token-secret=}; shift ;;
+      --confirm-subscribed) confirm_sub=1; shift ;;
+      --dry-run) dry_run=1; shift ;;
+      --json) json_out=1; shift ;;
+      *) json_err bashy-ntfy-setup-v1 "$json_out" "unknown option: $1" 2 ;;
+    esac
+  done
+
+  load_effective_config "$f_server" "$f_topic" "$f_reply" "$f_base" "$f_secret"
+  [[ -n $CFG_TOPIC ]] || CFG_TOPIC=$(gen_random_topic)
+  [[ -n $CFG_REPLY_TOPIC ]] || CFG_REPLY_TOPIC=$CFG_TOPIC
+  if ! valid_topic "$CFG_TOPIC" || ! valid_topic "$CFG_REPLY_TOPIC"; then
+    json_err bashy-ntfy-setup-v1 "$json_out" "invalid alert or reply topic" 2
+  fi
+  if [[ $confirm_sub == 1 ]]; then
+    CFG_SUBSCRIBED="true"
+  fi
+
+  local cfg_file existing new_cfg
+  cfg_file=$(config_path)
+  existing=$(read_config_json)
+  new_cfg=$(J_EX="$existing" J_SRV="$CFG_SERVER" J_TOP="$CFG_TOPIC" J_RTOP="$CFG_REPLY_TOPIC" \
+    J_BASE="$CFG_BASE_URL" J_SEC="$CFG_TOKEN_SECRET" \
+    J_SUB="$CFG_SUBSCRIBED" jq -nc '
+      ((env.J_EX | fromjson) | del(.sender_id, .agent)) + {
+        schema_version: "bashy-ntfy-config-v1",
+        server: env.J_SRV,
+        topic: env.J_TOP,
+        reply_topic: env.J_RTOP,
+        base_url: env.J_BASE,
+        token_secret: env.J_SEC,
+        subscribed: (env.J_SUB == "true")
+      }
+    ')
+
+  if [[ $dry_run == 0 ]]; then
+    mkdir -p "$(dirname "$cfg_file")"
+    chmod 700 "$(dirname "$cfg_file")" 2>/dev/null || true
+    local temp_cfg
+    temp_cfg=$(native_path "$(mktemp "$cfg_file.XXXXXXXX")")
+    chmod 600 "$temp_cfg" 2>/dev/null || true
+    printf '%s\n' "$new_cfg" > "$temp_cfg"
+    mv -f "$temp_cfg" "$cfg_file"
+  fi
+
+  if [[ -n $CFG_TOKEN_SECRET && -z ${NTFY_TOKEN:-} ]]; then
+    if ! secret_exists "$CFG_TOKEN_SECRET"; then
+      local step_msg="Store your ntfy token with: bashy ask --name NTFY_TOKEN --stdout | bashy secret set $CFG_TOKEN_SECRET"
+      if [[ $json_out == 1 ]]; then
+        J_SRV="$CFG_SERVER" J_TOP="$CFG_TOPIC" J_SEC="$CFG_TOKEN_SECRET" J_MSG="$step_msg" jq -nc '{
+          schema_version: "bashy-ntfy-setup-v1",
+          ok: true,
+          state: "needs_secret",
+          server: env.J_SRV,
+          topic: env.J_TOP,
+          token_secret: env.J_SEC,
+          next_step: env.J_MSG,
+          resume: "bashy ntfy setup"
+        }'
+      else
+        echo "ntfy: missing vault secret '$CFG_TOKEN_SECRET'."
+        echo "  $step_msg"
+        echo "rerun \`bashy ntfy setup\` to continue"
+      fi
+      exit 0
+    fi
+    if [[ $dry_run == 0 ]]; then
+      maybe_reexec_with_secret "$CFG_TOKEN_SECRET" "${orig_args[@]}"
+    fi
+  fi
+
+  local reachable=true
+  if [[ $dry_run == 0 ]]; then
+    if ! probe_reachability "$CFG_SERVER" "$CFG_TOPIC" ||
+       { [[ $CFG_REPLY_TOPIC != "$CFG_TOPIC" ]] && ! probe_reachability "$CFG_SERVER" "$CFG_REPLY_TOPIC"; }; then
+      reachable=false
+    fi
+  fi
+  if [[ $reachable != true ]]; then
+    json_err bashy-ntfy-setup-v1 "$json_out" "ntfy server unreachable at $CFG_SERVER" 1
+  fi
+
+  local note
+  note=$(ios_relay_note_for "$CFG_SERVER")
+  if [[ $CFG_SUBSCRIBED != "true" ]]; then
+    if [[ $json_out == 1 ]]; then
+      J_SRV="$CFG_SERVER" J_TOP="$CFG_TOPIC" J_RTOP="$CFG_REPLY_TOPIC" J_NOTE="$note" J_DRY="$dry_run" jq -nc '{
+        schema_version: "bashy-ntfy-setup-v1",
+        ok: true,
+        state: (if env.J_DRY == "1" then "dry-run" else "needs_subscription" end),
+        server: env.J_SRV,
+        topic: env.J_TOP,
+        reply_topic: env.J_RTOP,
+        ios_relay_note: env.J_NOTE,
+        steps: [
+          "Install the official ntfy app on iPhone (App Store) or Android (Google Play / F-Droid), or open the web app.",
+          ("Subscribe to topic `" + env.J_TOP + "` on server `" + env.J_SRV + "`."),
+          env.J_NOTE,
+          "Confirm subscription with: bashy ntfy setup --confirm-subscribed"
+        ],
+        resume: "bashy ntfy setup --confirm-subscribed"
+      }'
+    else
+      echo "ntfy: configured server $CFG_SERVER, topic $CFG_TOPIC"
+      echo "  1. Open the official ntfy app on iPhone or Android (or $CFG_SERVER in a browser)."
+      echo "  2. Subscribe to topic: $CFG_TOPIC (server: $CFG_SERVER)"
+      echo "  3. $note"
+      echo "rerun \`bashy ntfy setup --confirm-subscribed\` to continue"
+    fi
+    exit 0
+  fi
+
+  if [[ $json_out == 1 ]]; then
+    J_SRV="$CFG_SERVER" J_TOP="$CFG_TOPIC" J_RTOP="$CFG_REPLY_TOPIC" J_NOTE="$note" jq -nc '{
+      schema_version: "bashy-ntfy-setup-v1",
+      ok: true,
+      state: "ready",
+      server: env.J_SRV,
+      topic: env.J_TOP,
+      reply_topic: env.J_RTOP,
+      subscribed: true,
+      ios_relay_note: env.J_NOTE
+    }'
+  else
+    echo "ntfy: ready ($CFG_SERVER / $CFG_TOPIC)"
+  fi
+}
+
+cmd_status() {
+  local json_out=0
+  while (( $# )); do
+    case $1 in
+      --json) json_out=1; shift ;;
+      *) json_err bashy-ntfy-status-v1 "$json_out" "unknown option: $1" 2 ;;
+    esac
+  done
+  load_effective_config "" "" "" "" ""
+  local configured=false listener cursor
+  [[ -n $CFG_SERVER && -n $CFG_TOPIC ]] && configured=true
+  listener=$(listener_status_json)
+  cursor=$(cursor_status_json)
+
+  if [[ $json_out == 1 ]]; then
+    J_CONF="$configured" J_SUB="$CFG_SUBSCRIBED" J_SRV="$CFG_SERVER" J_TOP="$CFG_TOPIC" \
+    J_RTOP="$CFG_REPLY_TOPIC" J_BASE="$CFG_BASE_URL" J_SEC="$CFG_TOKEN_SECRET" \
+    J_LIS="$listener" J_CUR="$cursor" jq -nc '{
+      schema_version: "bashy-ntfy-status-v1",
+      ok: true,
+      configured: (env.J_CONF == "true"),
+      subscribed: (env.J_SUB == "true"),
+      server: env.J_SRV,
+      topic: env.J_TOP,
+      reply_topic: env.J_RTOP,
+      base_url: env.J_BASE,
+      token_secret: env.J_SEC,
+      listener: (env.J_LIS | fromjson),
+      cursor: (env.J_CUR | fromjson)
+    }'
+  else
+    echo "configured: $configured"
+    echo "subscribed: $CFG_SUBSCRIBED"
+    echo "server: $CFG_SERVER"
+    echo "topic: ${CFG_TOPIC:-(none)}"
+    echo "reply_topic: ${CFG_REPLY_TOPIC:-(none)}"
+    echo "listener: $(jq -r '.state' <<<"$listener")"
+  fi
+}
+
+cmd_send() {
+  local orig_args=(send "$@")
+  local f_server="" f_topic="" f_reply="" f_title="" f_kind="" f_prio="" f_tags=""
+  local f_ref="" f_open="" f_approve="" f_copy="" want_capsule=0 dry_run=0 json_out=0
+  local subject="" have_subject=0
+  while (( $# )); do
+    case $1 in
+      --server) (( $# >= 2 )) || json_err bashy-ntfy-send-v1 0 "--server requires URL" 2; f_server=$2; shift 2 ;;
+      --server=*) f_server=${1#--server=}; shift ;;
+      --topic) (( $# >= 2 )) || json_err bashy-ntfy-send-v1 0 "--topic requires name" 2; f_topic=$2; shift 2 ;;
+      --topic=*) f_topic=${1#--topic=}; shift ;;
+      --reply-topic) (( $# >= 2 )) || json_err bashy-ntfy-send-v1 0 "--reply-topic requires name" 2; f_reply=$2; shift 2 ;;
+      --reply-topic=*) f_reply=${1#--reply-topic=}; shift ;;
+      --title) (( $# >= 2 )) || json_err bashy-ntfy-send-v1 0 "--title requires text" 2; f_title=$2; shift 2 ;;
+      --title=*) f_title=${1#--title=}; shift ;;
+      --kind) (( $# >= 2 )) || json_err bashy-ntfy-send-v1 0 "--kind requires name" 2; f_kind=$2; shift 2 ;;
+      --kind=*) f_kind=${1#--kind=}; shift ;;
+      --priority) (( $# >= 2 )) || json_err bashy-ntfy-send-v1 0 "--priority requires 1..5" 2; f_prio=$2; shift 2 ;;
+      --priority=*) f_prio=${1#--priority=}; shift ;;
+      --tags) (( $# >= 2 )) || json_err bashy-ntfy-send-v1 0 "--tags requires csv" 2; f_tags=$2; shift 2 ;;
+      --tags=*) f_tags=${1#--tags=}; shift ;;
+      --ref) (( $# >= 2 )) || json_err bashy-ntfy-send-v1 0 "--ref requires ref" 2; f_ref=$2; shift 2 ;;
+      --ref=*) f_ref=${1#--ref=}; shift ;;
+      --open-url) (( $# >= 2 )) || json_err bashy-ntfy-send-v1 0 "--open-url requires URL" 2; f_open=$2; shift 2 ;;
+      --open-url=*) f_open=${1#--open-url=}; shift ;;
+      --approve-id) (( $# >= 2 )) || json_err bashy-ntfy-send-v1 0 "--approve-id requires id" 2; f_approve=$2; shift 2 ;;
+      --approve-id=*) f_approve=${1#--approve-id=}; shift ;;
+      --copy-text) (( $# >= 2 )) || json_err bashy-ntfy-send-v1 0 "--copy-text requires text" 2; f_copy=$2; shift 2 ;;
+      --copy-text=*) f_copy=${1#--copy-text=}; shift ;;
+      --capsule) want_capsule=1; shift ;;
+      --dry-run) dry_run=1; shift ;;
+      --json) json_out=1; shift ;;
+      --)
+        shift
+        subject="$*"
+        have_subject=1
+        break
+        ;;
+      -*) json_err bashy-ntfy-send-v1 "$json_out" "unknown option: $1" 2 ;;
+      *)
+        if [[ $have_subject == 1 ]]; then
+          subject="$subject $1"
+        else
+          subject=$1
+          have_subject=1
+        fi
+        shift
+        ;;
+    esac
+  done
+
+  local stdin_target=""
+  if [[ $have_subject == 0 ]]; then
+    if [[ -t 0 ]]; then
+      json_err bashy-ntfy-send-v1 "$json_out" "subject is required on argv or as JSON on stdin" 2
+    fi
+    local raw_in
+    raw_in=$(cat)
+    [[ -n $raw_in ]] || json_err bashy-ntfy-send-v1 "$json_out" "stdin is empty" 2
+    if ! jq -e 'type == "object"' <<<"$raw_in" >/dev/null 2>&1; then
+      json_err bashy-ntfy-send-v1 "$json_out" "stdin must be a JSON object" 2
+    fi
+    # Subject-only contract (matches yoke/skills/agent-hub.md & bus.MaxNotifySubjectBytes):
+    # read .subject // .summary only; strictly ignore .body so full message/operation bodies never leave the host.
+    subject=$(jq -r '(.subject // .summary // "") | if type == "string" then . else "" end' <<<"$raw_in")
+    [[ -n $f_kind ]] || f_kind=$(jq -r '(.kind // .type // "") | if type == "string" then . else "" end' <<<"$raw_in")
+    [[ -n $f_title ]] || f_title=$(jq -r '(.title // "") | if type == "string" then . else "" end' <<<"$raw_in")
+    [[ -n $f_topic ]] || f_topic=$(jq -r '(.topic // "") | if type == "string" then . else "" end' <<<"$raw_in")
+    [[ -n $f_ref ]] || f_ref=$(jq -r '(.ref // "") | if type == "string" then . else "" end' <<<"$raw_in")
+    [[ -n $f_open ]] || f_open=$(jq -r '(.open_url // "") | if type == "string" then . else "" end' <<<"$raw_in")
+    [[ -n $f_approve ]] || f_approve=$(jq -r '(.approve_id // "") | if type == "string" then . else "" end' <<<"$raw_in")
+    stdin_target=$(jq -r '(.target // "") | if type == "string" then . else "" end' <<<"$raw_in")
+  fi
+
+  [[ -n $f_kind ]] || f_kind="notice"
+  if [[ -z $subject && -n $stdin_target ]]; then
+    subject="bashy [$f_kind] $stdin_target"
+  fi
+  if [[ -z ${subject//[[:space:]]/} ]]; then
+    json_err bashy-ntfy-send-v1 "$json_out" "subject is required (bodies are ignored)" 2
+  fi
+  if [[ $subject == *$'\n'* || $subject == *$'\r'* ]]; then
+    json_err bashy-ntfy-send-v1 "$json_out" "subject must be one line; bodies are not supported" 2
+  fi
+  local subj_bytes
+  subj_bytes=$(J_SUBJ="$subject" jq -nr 'env.J_SUBJ | utf8bytelength')
+  if (( subj_bytes > MAX_SUBJECT_BYTES )); then
+    json_err bashy-ntfy-send-v1 "$json_out" "subject is $subj_bytes bytes; maximum is $MAX_SUBJECT_BYTES (refused, not truncated)" 2
+  fi
+
+  load_effective_config "$f_server" "$f_topic" "$f_reply" "" ""
+  if [[ $dry_run == 0 ]]; then
+    # Preserve stdin-resolved fields across secret re-exec by passing explicit flags.
+    if [[ -n $CFG_TOKEN_SECRET && -z ${NTFY_TOKEN:-} && -z ${_NTFY_SECRET_EXEC_DONE:-} ]]; then
+      if secret_exists "$CFG_TOKEN_SECRET"; then
+        local re_args=(send --server "$CFG_SERVER" --kind "$f_kind")
+        [[ -n $CFG_TOPIC ]] && re_args+=(--topic "$CFG_TOPIC")
+        [[ -n $CFG_REPLY_TOPIC ]] && re_args+=(--reply-topic "$CFG_REPLY_TOPIC")
+        [[ -n $f_title ]] && re_args+=(--title "$f_title")
+        [[ -n $f_prio ]] && re_args+=(--priority "$f_prio")
+        [[ -n $f_tags ]] && re_args+=(--tags "$f_tags")
+        [[ -n $f_ref ]] && re_args+=(--ref "$f_ref")
+        [[ -n $f_open ]] && re_args+=(--open-url "$f_open")
+        [[ -n $f_approve ]] && re_args+=(--approve-id "$f_approve")
+        [[ -n $f_copy ]] && re_args+=(--copy-text "$f_copy")
+        [[ $want_capsule == 1 ]] && re_args+=(--capsule)
+        [[ $json_out == 1 ]] && re_args+=(--json)
+        re_args+=(-- "$subject")
+        export _NTFY_SECRET_EXEC_DONE=1
+        exec "$(bashy_bin)" secret exec "${CFG_TOKEN_SECRET}=NTFY_TOKEN" -- "$(shell_bin)" --bashsharp "$self_path" "${re_args[@]}"
+      fi
+    fi
+  fi
+
+  if [[ $dry_run == 0 && -n $CFG_TOKEN_SECRET && -z ${NTFY_TOKEN:-} ]]; then
+    json_err bashy-ntfy-send-v1 "$json_out" "configured ntfy token is unavailable" 2
+  fi
+
+  local presets topic priority tags_json title open_url="" capsule_text="" actions_json
+  presets=$(read_presets_json)
+  if [[ -n $f_topic ]]; then
+    topic=$f_topic
+  else
+    topic=$(ntfy_shape_topic "$f_kind" "$CFG_TOPIC" "$presets")
+  fi
+  [[ -n $CFG_SERVER ]] && valid_topic "$topic" || json_err bashy-ntfy-send-v1 "$json_out" "ntfy server and topic are required (run 'bashy ntfy setup' or set NTFY_URL / NTFY_TOPIC)" 2
+
+  local reply_topic=${CFG_REPLY_TOPIC:-$topic}
+  valid_topic "$reply_topic" || json_err bashy-ntfy-send-v1 "$json_out" "invalid reply topic" 2
+  if [[ -n $f_approve && ! $f_approve =~ ^[-_A-Za-z0-9.]+$ ]]; then
+    json_err bashy-ntfy-send-v1 "$json_out" "invalid approval ID" 2
+  fi
+  priority=$(ntfy_shape_priority "$f_kind" "$f_prio" "$presets")
+  tags_json=$(ntfy_shape_tags "$f_kind" "$f_tags" "$presets")
+
+  if [[ -n $f_title ]]; then
+    title=$f_title
+  elif [[ -n $stdin_target ]]; then
+    title="bashy [$f_kind] $stdin_target"
+  else
+    title="bashy [$f_kind]"
+  fi
+
+  if [[ -n $f_open ]]; then
+    open_url=$f_open
+  elif [[ -n $f_ref && -n $CFG_BASE_URL ]]; then
+    local base_for_link=$CFG_BASE_URL
+    open_url=$(J_PRESETS="$presets" J_BASE="$base_for_link" J_REF="$f_ref" jq -nr '
+      (env.J_PRESETS | fromjson) as $p |
+      ($p.open_url_template // "{base_url}/comms/c/{ref}")
+      | gsub("\\{base_url\\}"; env.J_BASE)
+      | gsub("\\{ref\\}"; (env.J_REF | @uri))
+    ')
+  fi
+
+  if [[ -n $f_copy ]]; then
+    capsule_text=$(redact_capsule "$f_copy")
+  elif [[ $want_capsule == 1 ]]; then
+    local raw_cap
+    raw_cap=$(J_PRESETS="$presets" J_OPEN="${open_url:-$CFG_SERVER}" J_SUBJ="$subject" J_REF="${f_ref:-none}" jq -nr '
+      (env.J_PRESETS | fromjson) as $p |
+      ($p.capsule_template // "Continue on bashy: {open_url}\nSubject: {subject}\nRef: {ref}")
+      | gsub("\\{open_url\\}"; env.J_OPEN)
+      | gsub("\\{subject\\}"; env.J_SUBJ)
+      | gsub("\\{ref\\}"; env.J_REF)
+    ')
+    capsule_text=$(redact_capsule "$raw_cap")
+  fi
+
+  actions_json=$(ntfy_shape_actions "$presets" "$f_approve" "$open_url" "$capsule_text")
+
+  local payload action_names
+  payload=$(J_TOP="$topic" J_TITLE="$title" J_MSG="$subject" J_PRIO="$priority" \
+    J_TAGS="$tags_json" J_CLICK="$open_url" J_ACTS="$actions_json" jq -nc '
+      {
+        topic: env.J_TOP,
+        title: env.J_TITLE,
+        message: env.J_MSG,
+        priority: (env.J_PRIO | tonumber),
+        tags: (env.J_TAGS | fromjson)
+      }
+      + (if env.J_CLICK != "" then {click: env.J_CLICK} else {} end)
+      + (if ((env.J_ACTS | fromjson) | length) > 0 then {actions: (env.J_ACTS | fromjson)} else {} end)
+    ')
+
+  actions_are_inert "$actions_json" "$payload" ||
+    json_err bashy-ntfy-send-v1 "$json_out" "notification actions may only open the signed-in handoff or copy text" 2
+  action_names=$(jq -c '[.[] | .label | ascii_downcase]' <<<"$actions_json")
+
+  if [[ $dry_run == 1 ]]; then
+    if [[ $json_out == 1 ]]; then
+      J_SRV="$CFG_SERVER" J_TOP="$topic" J_SUBJ="$subject" J_PRIO="$priority" \
+      J_ANAMES="$action_names" J_CAP="$capsule_text" J_PAY="$payload" jq -nc '{
+        schema_version: "bashy-ntfy-send-v1",
+        ok: true,
+        state: "dry-run",
+        server: env.J_SRV,
+        topic: env.J_TOP,
+        subject: env.J_SUBJ,
+        priority: (env.J_PRIO | tonumber),
+        actions: (env.J_ANAMES | fromjson),
+        capsule: (if env.J_CAP != "" then env.J_CAP else null end),
+        payload: (env.J_PAY | fromjson)
+      }'
+    else
+      echo "dry-run: $CFG_SERVER/$topic: $subject"
+    fi
+    return 0
+  fi
+
+  local tmpf resp msg_id rc=0
+  tmpf=$(native_path "$(mktemp)")
+  chmod 600 "$tmpf" 2>/dev/null || true
+  printf '%s' "$payload" > "$tmpf"
+
+  resp=$(curl_authed --fail --silent --show-error --max-time 15 \
+      -H "Content-Type: application/json" --data-binary @"$tmpf" "$CFG_SERVER" 2>&1) || rc=$?
+  rm -f "$tmpf"
+  if (( rc != 0 )); then
+    json_err bashy-ntfy-send-v1 "$json_out" "publish failed: $resp" 1
+  fi
+  msg_id=$(jq -er '.id | strings | select(length > 0)' <<<"$resp" 2>/dev/null) ||
+    json_err bashy-ntfy-send-v1 "$json_out" "ntfy did not confirm publish with a message ID" 1
+
+  if [[ $json_out == 1 ]]; then
+    J_SRV="$CFG_SERVER" J_TOP="$topic" J_ID="$msg_id" J_SUBJ="$subject" \
+    J_PRIO="$priority" J_ANAMES="$action_names" J_CAP="$capsule_text" jq -nc '{
+      schema_version: "bashy-ntfy-send-v1",
+      ok: true,
+      state: "sent",
+      server: env.J_SRV,
+      topic: env.J_TOP,
+      message_id: env.J_ID,
+      subject: env.J_SUBJ,
+      priority: (env.J_PRIO | tonumber),
+      actions: (env.J_ANAMES | fromjson)
+    } + (if env.J_CAP != "" then {capsule: env.J_CAP} else {} end)'
+  else
+    echo "sent: $CFG_SERVER/$topic (${msg_id:-ok})"
+  fi
+}
+
+cmd_poll() {
+  local orig_args=(poll "$@")
+  local f_server="" f_topic="" once=0 since="" include_out=0 json_out=0
+  while (( $# )); do
+    case $1 in
+      --server) (( $# >= 2 )) || json_err bashy-ntfy-poll-v1 0 "--server requires URL" 2; f_server=$2; shift 2 ;;
+      --server=*) f_server=${1#--server=}; shift ;;
+      --topic) (( $# >= 2 )) || json_err bashy-ntfy-poll-v1 0 "--topic requires name" 2; f_topic=$2; shift 2 ;;
+      --topic=*) f_topic=${1#--topic=}; shift ;;
+      --once) once=1; shift ;;
+      --since) (( $# >= 2 )) || json_err bashy-ntfy-poll-v1 0 "--since requires value" 2; since=$2; shift 2 ;;
+      --since=*) since=${1#--since=}; shift ;;
+      --include-outbound) include_out=1; shift ;;
+      --json) json_out=1; shift ;;
+      *) json_err bashy-ntfy-poll-v1 "$json_out" "unknown option: $1" 2 ;;
+    esac
+  done
+
+  [[ $json_out == 1 ]] || json_err bashy-ntfy-poll-v1 0 "poll requires --json (emits bashy-feed-envelope-v1 NDJSON)" 2
+
+  load_effective_config "$f_server" "" "" "" ""
+  maybe_reexec_with_secret "$CFG_TOKEN_SECRET" "${orig_args[@]}"
+  if [[ -n $CFG_TOKEN_SECRET && -z ${NTFY_TOKEN:-} ]]; then
+    json_err bashy-ntfy-poll-v1 0 "configured ntfy token is unavailable" 2
+  fi
+
+  local poll_topic=${f_topic:-${CFG_REPLY_TOPIC:-$CFG_TOPIC}}
+  [[ -n $CFG_SERVER ]] && valid_topic "$poll_topic" ||
+    json_err bashy-ntfy-poll-v1 0 "ntfy server and valid topic are required" 2
+
+  local sdir cursor_file
+  sdir=$(state_dir)
+  cursor_file="$sdir/cursor.json"
+  if [[ -z $since ]]; then
+    if [[ -f $cursor_file ]]; then
+      since=$(J_SRV="$CFG_SERVER" J_TOP="$poll_topic" jq -r '
+        select(.server == env.J_SRV and .topic == env.J_TOP) | .last_id // empty
+      ' "$cursor_file" 2>/dev/null || true)
+    fi
+    if [[ -z $since ]]; then
+      if [[ $once == 1 ]]; then since="all"; else since="none"; fi
+    fi
+  fi
+
+  if [[ ! $since =~ ^[-_A-Za-z0-9]{1,64}$ ]]; then
+    json_err bashy-ntfy-poll-v1 0 "invalid since value" 2
+  fi
+  local url="$CFG_SERVER/$poll_topic/json?since=$since"
+  if [[ $once == 1 ]]; then
+    url="${url}&poll=1"
+  fi
+
+  local curl_opts=(--fail --silent --show-error --no-buffer)
+  if [[ $once == 1 ]]; then
+    curl_opts+=(--max-time 15)
+  fi
+
+  local raw_stream line env_line msg_id msg_time
+  if [[ $once == 1 ]]; then
+    if ! raw_stream=$(curl_authed "${curl_opts[@]}" "$url"); then
+      json_err bashy-ntfy-poll-v1 0 "poll failed" 1
+    fi
+    while IFS= read -r line || [[ -n $line ]]; do
+      line=${line%$'\r'}
+      [[ -n ${line//[[:space:]]/} ]] || continue
+      env_line=$(normalize_ntfy_event "$line" "$poll_topic" "$include_out") || continue
+      [[ -n $env_line ]] || continue
+      printf '%s\n' "$env_line"
+      msg_id=$(jq -r '.message_id' <<<"$env_line")
+      msg_time=$(jq -r '.time // 0' <<<"$line" 2>/dev/null || echo 0)
+      save_cursor "$sdir" "$msg_id" "$msg_time" "$CFG_SERVER" "$poll_topic"
+    done <<<"$raw_stream"
+  else
+    curl_authed "${curl_opts[@]}" "$url" | while IFS= read -r line || [[ -n $line ]]; do
+      line=${line%$'\r'}
+      [[ -n ${line//[[:space:]]/} ]] || continue
+      env_line=$(normalize_ntfy_event "$line" "$poll_topic" "$include_out") || continue
+      [[ -n $env_line ]] || continue
+      printf '%s\n' "$env_line"
+      msg_id=$(jq -r '.message_id' <<<"$env_line")
+      msg_time=$(jq -r '.time // 0' <<<"$line" 2>/dev/null || echo 0)
+      save_cursor "$sdir" "$msg_id" "$msg_time" "$CFG_SERVER" "$poll_topic"
+    done
+  fi
+}
+
+# An ntfy event names a topic, never a publisher: any account with write access
+# can post any text and any tag. The envelope says so, and consumers must not
+# treat sender_id as a member.
+normalize_ntfy_event() {
+  local raw=$1 topic=$2 include_out=$3
+  J_RAW="$raw" J_TOP="$topic" J_INC="$include_out" J_OUT="$OUTBOUND_TAG" jq -nc '
+    (try (env.J_RAW | fromjson) catch null) as $e |
+    if $e == null or ($e | type) != "object" then empty
+    elif ($e.event // "message") != "message" then empty
+    elif (env.J_INC != "1") and (($e.tags // []) | index(env.J_OUT) != null) then empty
+    elif (($e.message // "") | length) == 0 then empty
+    else
+      env.J_TOP as $topic |
+      ($e.id // ("ntfy-" + (($e.time // (now | floor)) | tostring))) as $mid |
+      ("ntfy-topic:" + $topic) as $sender |
+      ((if ($e.time | type) == "number" and $e.time > 0 then $e.time else (now | floor) end) | todateiso8601) as $ts |
+      {
+        version: "bashy-feed-envelope-v1",
+        id: ("ntfy-" + $mid),
+        channel: "ntfy",
+        message_id: $mid,
+        conversation_id: $topic,
+        sender_id: $sender,
+        sender_display: $sender,
+        transport_authenticated: false,
+        text: ($e.message | tostring),
+        reply_to: (($e.reply_to // "") | tostring),
+        received_at: $ts,
+        origin_chain: [("ntfy:" + $topic)],
+        is_dm: true
+      }
+    end
+  '
+}
+
+save_cursor() {
+  local sdir=$1 last_id=$2 last_time=$3 server=$4 topic=$5 tmpc
+  mkdir -p "$sdir"
+  chmod 700 "$sdir" 2>/dev/null || true
+  tmpc="$sdir/cursor.json.tmp.$$"
+  J_ID="$last_id" J_TIME="$last_time" J_SRV="$server" J_TOP="$topic" jq -nc '
+    {last_id:env.J_ID, last_time:(env.J_TIME | tonumber), server:env.J_SRV, topic:env.J_TOP}
+  '  > "$tmpc"
+  mv -f "$tmpc" "$sdir/cursor.json"
+}
+
+cmd_listen() {
+  local f_server="" f_topic="" once=0 since="" json_out=0
+  while (( $# )); do
+    case $1 in
+      --server) (( $# >= 2 )) || json_err bashy-ntfy-listen-v1 0 "--server requires URL" 2; f_server=$2; shift 2 ;;
+      --server=*) f_server=${1#--server=}; shift ;;
+      --topic) (( $# >= 2 )) || json_err bashy-ntfy-listen-v1 0 "--topic requires name" 2; f_topic=$2; shift 2 ;;
+      --topic=*) f_topic=${1#--topic=}; shift ;;
+      --once) once=1; shift ;;
+      --since) (( $# >= 2 )) || json_err bashy-ntfy-listen-v1 0 "--since requires value" 2; since=$2; shift 2 ;;
+      --since=*) since=${1#--since=}; shift ;;
+      --json) json_out=1; shift ;;
+      *) json_err bashy-ntfy-listen-v1 "$json_out" "unknown option: $1" 2 ;;
+    esac
+  done
+
+  load_effective_config "$f_server" "$f_topic" "" "" ""
+  local sdir
+  sdir=$(state_dir)
+  mkdir -p "$sdir"
+  _NTFY_LISTEN_PID_FILE="$sdir/listen.pid"
+  printf '%s\n' "$$" > "$_NTFY_LISTEN_PID_FILE"
+  trap 'rm -f "${_NTFY_LISTEN_PID_FILE:-}"' EXIT
+
+  local poll_args=(poll --json)
+  [[ -n $f_server ]] && poll_args+=(--server "$f_server")
+  [[ -n $f_topic ]] && poll_args+=(--topic "$f_topic")
+  [[ $once == 1 ]] && poll_args+=(--once)
+  [[ -n $since ]] && poll_args+=(--since "$since")
+
+  local listen_lib
+  listen_lib=$(native_path "$here/../lib/listen.bsh")
+  local listen_args=(--channel ntfy --reply-script "$self_path")
+  [[ -n $f_server ]] && listen_args+=(--reply-server "$f_server")
+  [[ $json_out == 1 ]] && listen_args+=(--json)
+
+  export LISTEN_BASHY_BIN="$(bashy_bin)"
+  export LISTEN_SHELL_BIN="$(shell_bin)"
+  "$(shell_bin)" --bashsharp "$self_path" "${poll_args[@]}" | \
+    "$(shell_bin)" --bashsharp "$listen_lib" "${listen_args[@]}"
+}
+
+guard_argv_secrets "$@"
+
+verb=${1:-}
+if [[ -z $verb ]]; then
+  usage_lines >&2
+  exit 2
+fi
+shift
+
+case $verb in
+  doctor) cmd_doctor "$@" ;;
+  setup)  cmd_setup "$@" ;;
+  status) cmd_status "$@" ;;
+  send)   cmd_send "$@" ;;
+  poll)   cmd_poll "$@" ;;
+  listen) cmd_listen "$@" ;;
+  *)
+    printf '%s: unknown verb: %s\n' "$PROG" "$verb" >&2
+    usage_lines >&2
+    exit 2
+    ;;
+esac
