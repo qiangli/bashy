@@ -125,6 +125,15 @@ func TestDefaultIssueLoop(t *testing.T) {
 				t.Fatal(err)
 			}
 			call("run", "default", "--id", "credentials-run")
+			credentialItem := false
+			for _, item := range e2eItems(t, home) {
+				if strings.Contains(item.Title, "Change credentials") {
+					credentialItem = true
+				}
+			}
+			if !credentialItem {
+				t.Fatal("credentials issue was not filed before owner escalation")
+			}
 			if rr := e2eRun(t, home, "credentials-run"); !rr.WaitingEscalation || rr.ApprovalID == "" {
 				t.Fatalf("non-delegable item: %+v", rr)
 			}
@@ -192,8 +201,9 @@ func TestDefaultIssueLoop(t *testing.T) {
 }
 
 type e2eItem struct {
-	ID   string `json:"id"`
-	Body string `json:"body"`
+	ID    string `json:"id"`
+	Title string `json:"title"`
+	Body  string `json:"body"`
 }
 
 func e2eItems(t *testing.T, home string) []e2eItem {
@@ -252,10 +262,14 @@ func e2eScript(t *testing.T, home string, env []string, args ...string) {
 }
 
 const e2eFakeGH = `#!/usr/bin/env python3
-import json,sys
+import json,os,pathlib,sys
 a=sys.argv[1:]
 if a[:2]==['issue','list']:
- print(json.dumps([{'number':7,'title':'Feature: export receipts','body':'Please add receipt export','labels':[{'name':'feature'}],'url':'https://github.test/acme/shop/issues/7','author':{'login':'alice'}}]))
+ issues=[{'number':7,'title':'Feature: export receipts','body':'Please add receipt export','labels':[{'name':'feature'}],'url':'https://github.test/acme/shop/issues/7','author':{'login':'alice'}}]
+ mode=pathlib.Path(os.environ['BASHY_HOME'])/'mode'
+ if mode.exists() and mode.read_text()=='credentials':
+  issues.append({'number':8,'title':'Change credentials for receipts','body':'Rotate the account credentials','labels':[],'url':'https://github.test/acme/shop/issues/8','author':{'login':'alice'}})
+ print(json.dumps(issues))
 elif a[:2]==['search','code'] or a[:2]==['search','issues']:
  print('[]')
 else: raise SystemExit('unexpected gh '+repr(a))
@@ -313,7 +327,8 @@ elif a[:1]==['delegate']:
   raw=(h/'workflows/default.yaml').read_text(); print(raw.replace('summary: ','summary: Resolved from story; ',1),end='')
  else:
   step=re.search(r'step ([a-z-]+)',prompt).group(1); run=re.search(r'run ([a-z-]+)',prompt).group(1)
-  if mode=='credentials' and step=='shape': print(json.dumps({'escalate':True})); sys.exit(0)
+  if mode=='credentials' and step=='shape' and any('credentials' in i['title'].lower() for i in load(h/'items.json',[])):
+   print(json.dumps({'escalate':True})); sys.exit(0)
   if step=='intake': script('triage','--from','gh:acme/shop')
   elif step=='triage': script('triage','--from','room:issues')
   elif step=='research': pass # charged before the runner takes its file lock
