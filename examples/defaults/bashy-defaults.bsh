@@ -51,7 +51,8 @@ adopt the default by hiding yours (`bashy kb forget <slug>`; the default
 then shows through). Keep the user's intent; never copy host, user or
 secret details into a page that may be shared.
 
-Default commands: `outpost-profile` (examples/outpost-profile),
+Default commands: `outpost-check` (run as `bashy outpost check`),
+`outpost-profile` (examples/outpost-profile),
 `satellite-member` (examples/satellite-member), `onboard`
 (examples/onboard: the member journey as one resumable sequence),
 `satellite-provision` (examples/satellite-provision; an owner's cloud
@@ -105,6 +106,7 @@ PROG=bashy-defaults
 
 # name|path inside the source tree|effects[|door role|provides|route|requires|accepts PTR=RE2]
 DEFAULT_COMMANDS="outpost-profile|examples/outpost-profile/outpost-profile.bsh|read,write,exec
+outpost-check|examples/outpost-check/outpost-check.bsh|read,exec,net
 inventory|examples/inventory/inventory.bsh|read,exec
 vendor-recheck|examples/vendor-recheck/vendor-recheck.bsh|read,exec,net
 satellite-member|examples/satellite-member/satellite-member.bsh|read,write,exec

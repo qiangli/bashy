@@ -20,15 +20,7 @@ source:
 created: "2026-11-07T22:03:05Z"
 ---
 
-## Install
-
-```sh
-curl -fsSL https://dhnt.io/install.sh | sh          # macOS / Linux
-```
-
-```powershell
-irm https://dhnt.io/install.ps1 | iex               # Windows PowerShell
-```
+For the installer, upgrades, and troubleshooting, see [outpost: install, check, fix, upgrade](outpost-install-check-fix-upgrade).
 
 ## Pair with a satellite
 
@@ -39,14 +31,6 @@ outpost register --code "$PAIRING_CODE" --server "$SATELLITE_URL" --name "$(host
 ```
 
 `--server` defaults to the official portal and `--name` to this machine's hostname. Pairing into the default config dir installs the per-user OS service and starts the daemon. Save the printed recovery code (also stored under `${XDG_CONFIG_HOME:-$HOME/.config}/matrix/`); it is the only way to re-pair if both the access token and the tunnel are lost. For start-at-boot without login, run `outpost service install` (admin).
-
-## Check
-
-```sh
-outpost status            # pairing, built-ins, outbound (--json available)
-outpost peers status      # other hosts on the account: online/offline
-outpost doctor            # boot readiness
-```
 
 ## Publish apps
 
