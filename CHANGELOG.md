@@ -105,6 +105,43 @@ certification placeholder):
   `viewer/register.sh` sets `GOWORK=off`, and `form stop` no longer fails when
   the stopping server has already removed `server.json`.
 
+## [1.0.0-rc.43] — 2026-12-02
+
+Upgrades that keep working, and sharing with the people you work with. Gated
+candidate `be39bb1c`; the tagged commit adds only these notes. Build coordinate:
+Go 1.27, toolchain go1.27.4; Bash compatibility 5.3. Supersedes rc.42, which was
+published as a pre-release and not promoted.
+
+### Added
+
+- **`bashy outpost check`**: finds another user's outposts, shadowing copies,
+  old builds, stale hosts and the service owner, and names the next step; the
+  paired outpost reports its release and the paired installer upgrade.
+- **Share documents and routes**: `share-docs` shares documents with a member or
+  circle through a bashy form; the satellite share route; the room host serves
+  typed rooms through the outpost MCP entry point.
+- **Notifications**: member alerts and pending status on the notify verb; phone
+  delivery over ntfy, where an approval opens the signed-in page (a topic
+  message never decides).
+- **MCP Apps cards** (`internal/mcpcard`), shape preview first.
+- Vendor catalog entries for the Sprint 771 ranking, and a catalog recheck report.
+
+### Fixed
+
+- **Upgrades keep source-built adapters working**: after an upgrade the source
+  checkout moves to the running release, so adapters such as `bashy podman` build
+  from the right source (rc.42 lost them on upgrade).
+- **Windows defaults apply fully**: the defaults step passes a native Windows path
+  to `tool add`.
+- The Linux installer extracts the whole verified archive (the `bash.real` and
+  `sh.real` payloads); the paired outpost includes the installers that upgrade
+  this user's outpost in place and the service check that refuses another
+  account's registration.
+- The YouTube OAuth route is hardened.
+- `bashy outpost check` finds a shadowing copy when bashy runs from the bashy
+  images (an empty `$BASH` no longer resolves to `/bashy`).
+- The ntfy phone-delivery adapter is embedded in the binary.
+
 ## [1.0.0-rc.42] — 2026-12-01
 
 Easy onboarding: a person with nothing installed gets a working agent with no
