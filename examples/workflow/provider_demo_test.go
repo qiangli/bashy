@@ -90,6 +90,8 @@ agent)
     ;;
 delegate)
     agent=$2; shift 2
+    # Text-only roles (implementer wish, reviewer) must launch with no write authority.
+    case "$*" in *--read-only*) ;; *) echo "fake delegate: missing --read-only" >&2; exit 3 ;; esac
     case "$*" in
         *"Return only the full candidate workflow YAML"*)
             python3 - "$BASHY_HOME" <<'PY'
