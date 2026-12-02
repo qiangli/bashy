@@ -68,7 +68,7 @@ func gatewayShapeServer(t *testing.T) (context.Context, func(gatewayShapeCaller)
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(config, "matrix", "agent.json"),
-		[]byte(`{"oauth2_email":"owner@example.com","service_sso":{"`+mcpGatewayApp+`":"`+mcpFixtureKey+`"}}`), 0o600); err != nil {
+		[]byte(`{"cloudbox":{"owner_email":"owner@example.com"},"service_sso":{"`+mcpGatewayApp+`":"`+mcpFixtureKey+`"}}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("BASHY_HOME", t.TempDir())

@@ -593,7 +593,7 @@ func (s *siteMCP) shape(ctx context.Context, req *mcpsdk.CallToolRequest, tool s
 	r.Caller = &shape.Caller{Principal: c.Principal, Actor: actor, RepresentedUser: c.Principal,
 		Tier: c.Tier, Circle: c.Circle, Groups: append([]string(nil), c.Groups...), Email: strings.TrimPrefix(c.Principal, "cloud:")}
 	if config, ok := readMCPOutpostConfig(); ok && s.outpost {
-		r.Owner = strings.TrimSpace(config.OAuth2Email)
+		r.Owner = config.ownerEmail()
 	}
 	if r.Owner == "" {
 		if c.Tier != siteTierOwner {

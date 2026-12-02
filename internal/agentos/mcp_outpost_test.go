@@ -43,6 +43,29 @@ func mcpFixtureConfig(t *testing.T) string {
 	}
 	return path
 }
+
+func TestMCPOutpostOwnerIdentity(t *testing.T) {
+	path := mcpFixtureConfig(t)
+	for _, tc := range []struct {
+		name, config, want string
+	}{
+		{"legacy", `{"oauth2_email":" legacy@example.com "}`, "legacy@example.com"},
+		{"current", `{"cloudbox":{"owner_email":" owner@example.com "}}`, "owner@example.com"},
+		{"both", `{"cloudbox":{"owner_email":"owner@example.com"},"oauth2_email":"legacy@example.com"}`, "owner@example.com"},
+		{"incomplete current pairing", `{"cloudbox":{},"oauth2_email":"legacy@example.com"}`, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := os.WriteFile(path, []byte(tc.config), 0600); err != nil {
+				t.Fatal(err)
+			}
+			cfg, ok := readMCPOutpostConfig()
+			if got := cfg.ownerEmail(); !ok || got != tc.want {
+				t.Fatalf("owner = %q, config readable = %v, want %q", got, ok, tc.want)
+			}
+		})
+	}
+}
+
 func TestMCPOutpostAuthentication(t *testing.T) {
 	path := mcpFixtureConfig(t)
 	for _, tc := range []string{"valid", "unsigned", "wrong-key", "wrong-user", "wrong-app", "expired", "non-loopback", "alias-conflict", "missing-key"} {

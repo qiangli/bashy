@@ -27,6 +27,18 @@ type mcpOutpostConfig struct {
 	OAuth2Email string            `json:"oauth2_email"`
 	ServiceSSO  map[string]string `json:"service_sso"`
 	Apps        []mcpOutpostApp   `json:"apps"`
+	Cloudbox    *struct {
+		OwnerEmail string `json:"owner_email"`
+	} `json:"cloudbox"`
+}
+
+func (c mcpOutpostConfig) ownerEmail() string {
+	// The current pairing is authoritative. Only legacy-only hosts use
+	// the top-level exchange identity.
+	if c.Cloudbox != nil {
+		return strings.TrimSpace(c.Cloudbox.OwnerEmail)
+	}
+	return strings.TrimSpace(c.OAuth2Email)
 }
 
 // Re-read the host's private app key on each request: outpost may provision it
