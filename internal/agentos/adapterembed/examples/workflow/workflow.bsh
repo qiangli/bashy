@@ -1,5 +1,12 @@
 #!/usr/bin/env -S bashy --bashsharp
 
+part() {
+  case "$1" in
+    methods) printf '%s\n' '{"name":"show"}' ;;
+    show)    cat "$2" ;;
+  esac
+}
+
 ~~~skill as guide
 ---
 name: workflow
@@ -73,6 +80,23 @@ decision.
   With no covering delegate, the decision goes straight to the owner queue.
 - Schedule the check once with `bashy schedule add --every 1h -- bashy workflow overdue --escalate`.
   The run commands use Python 3. For a test clock, set `WORKFLOW_NOW` to an RFC 3339 timestamp.
+- `bashy workflow check NAME [--candidate ID]` runs the workflow contract (rules first, in the contract
+  fence below) on the owner's copy, or on one candidate with `--candidate`. It exits nonzero and names
+  the broken rule (`step-fields`, `budget-time`, `role-resolves`, `non-delegable-owner`,
+  `no-secret-values`, `autonomy-not-widened`).
+- `bashy workflow wish NAME "TEXT"` reshapes the owner's copy of NAME (started from the `default`
+  starter) through the shaping loop: the plain-language wish, the active YAML and the contract rules
+  go to the agent holding the owner link (`bashy delegate AGENT ...`); that agent returns a candidate
+  YAML, which `check` must pass before it is stored as an isolated candidate under
+  `$BASHY_HOME/workflows/.candidates/NAME/`. The active copy is unchanged. With no agent holder for
+  the owner link (a person-only owner), `wish` refuses with a clear message. A candidate that passes
+  `check` is activated by `bashy workflow approve NAME ID`; when the ACTIVE copy's autonomy level is
+  `auto`, a passing candidate activates at wish time instead. `bashy workflow undo NAME` restores the
+  previous active copy. Autonomy is read from the ACTIVE copy, never from the candidate: a candidate
+  that changes `autonomy` at all is refused (`autonomy-not-widened`) unless the owner edits the copy
+  directly. `WORKFLOW_AUTONOMY` is a test hook only. This is the narrow adapter over
+  `bashy shape wish/verify/approve/undo`; the generic file-target shape verb it stands in for is
+  filed as its own todo.
 
 Start the run before performing its steps. Follow each step as the role named in `actor`, using the tool
 in `via` and checking `expect`. When a step's `escalate` applies, stop and raise it to the next link
@@ -91,13 +115,88 @@ the creator's channel.
 Each starter lists `proven_by`: the Sprint 767 fleet e2e legs that exercise it with fake accounts.
 ~~~
 
+~~~yaml as features !part
+- id: check
+  status: verified
+  intent: The owner can validate any workflow copy against the contract rules.
+  acceptance:
+    - workflow check default => contract ok
+- id: wish-candidate
+  status: verified
+  intent: A plain-language wish goes to the agent holding the owner link and returns an isolated candidate; the active copy is unchanged.
+  acceptance:
+    - workflow wish default 'send feature requests to me before research' (fake delegate) => one candidate with an owner step before research
+- id: approve-undo
+  status: verified
+  intent: An approved candidate becomes the active copy and undo restores the previous copy.
+  acceptance:
+    - workflow approve default CANDIDATE => active copy is the candidate; workflow undo default => previous copy active
+~~~
+
+~~~markdown as contract !part
+# workflow Contract
+
+Behavioural specification for a workflow definition (a starter, an owner's copy, or a candidate).
+Rules come first; every rule is checked by `bashy workflow check NAME` and names itself in the failure.
+
+## How assertions are judged
+
+- A workflow is one YAML mapping. `check` reads the owner's copy at `$BASHY_HOME/workflows/NAME.yaml`
+  (or the named candidate) and reports one line per broken rule as `workflow check: RULE: detail`.
+- Exit 0 means every rule holds; exit 1 names at least one broken rule; exit 2 is a usage error.
+
+## Rules
+
+- **step-fields.** Every step has a non-empty `id`, `actor`, `via`, `does` and `expect`, and step ids
+  are unique. Boundary: a step missing `expect` is refused; a step with all five fields is accepted.
+- **budget-time.** The workflow has a `budget` mapping with a non-empty `time` limit, so no run loops
+  forever. Boundary: `budget: {dollars: 5}` without `time` is refused; `budget: {time: 2h}` is accepted.
+- **role-resolves.** Every step `actor` is `owner`, `owner-policy`, `outsider`, a key of `roles`, or the
+  `role` of a link. A link's `holders`, when present, are each `owner`, `person:ID`, or an agent name;
+  an empty or absent holder list resolves to `owner`, so no step is ever orphaned. Boundary: actor
+  `research` with a `research` link is accepted; actor `nobody` with no such role or link is refused.
+- **non-delegable-owner.** A step whose `does` or `via` names a non-delegable atom (deploy, security,
+  credentials, money, delete, access) is acted by `owner` or `owner-policy`, or carries an `escalate`
+  that routes it to the owner. Boundary: an admin step that deploys without an owner escalation is
+  refused; the same step with `escalate: to the owner` is accepted.
+- **no-secret-values.** The workflow names secrets by name only. No field carries a credential value
+  (a `password`, `api_key`, `private_key` or `client_secret` value, a token-shaped string such as
+  `ghp_...` or `sk-...`, or a PEM block); credentials stay bound at command registration and are
+  resolved at run time with `bashy secret exec`. Boundary: `credentials: prod-deploy-key` (a name) is
+  accepted; `api_key: ghp_...` (a value) is refused.
+- **autonomy-not-widened.** A wish cannot widen D9 autonomy, and a candidate cannot change it at all.
+  Autonomy is read from the ACTIVE copy, never from the candidate (`WORKFLOW_AUTONOMY` is a test hook
+  only). A candidate whose `autonomy` block differs from the active copy's in any field is refused at
+  `check --candidate`, at `wish` and at `approve`; only a direct owner edit of the copy may change it.
+  Boundary: a candidate with the active copy's autonomy block unchanged is accepted; one raised from
+  approve to auto by wish text is refused.
+
+## Assertions
+
+### C-01
+The default starter (W1 solo: `links: [{role: owner, holders: [owner]}]`) satisfies its own contract.
+```console
+$ bashy workflow check default
+workflow check: default: contract ok
+```
+exit: 0
+
+### C-02
+A copy with a step missing `expect` fails and names the rule.
+```console
+$ bashy workflow check broken
+workflow check: step-fields: step "research" is missing expect
+```
+exit: 1
+~~~
+
 set -eu
 export BASHY_HINTS=off
 PROG=workflow
 STARTERS="default group-shaping meeting hand-off share-and-shape auto-issue-resolution video-production"
 
 usage() {
-    echo "Usage: bashy $PROG list | show NAME | init [NAME] [--force] | link NAME ROLE WHO | unlink NAME ROLE WHO | chain NAME | start NAME [--id RUN] | run NAME [--id RUN] | charge RUN UNIT=AMOUNT... | finish RUN [ok|failed] | overdue [--escalate] [--json] | costs [init|show|check] | --skill" >&2
+    echo "Usage: bashy $PROG list | show NAME | init [NAME] [--force] | check NAME [--candidate ID] | wish NAME TEXT | candidates NAME | approve NAME ID | undo NAME | link NAME ROLE WHO | unlink NAME ROLE WHO | chain NAME | start NAME [--id RUN] | run NAME [--id RUN] | charge RUN UNIT=AMOUNT... | finish RUN [ok|failed] | overdue [--escalate] [--json] | costs [init|show|check] | --skill" >&2
     exit 2
 }
 
@@ -973,6 +1072,160 @@ PYTHON
 
 runtime=${BASHY_SELF:-$BASH}
 set -o pipefail
+workflow_shape() { # $1=check|wish|candidates|approve|undo, rest passed to python
+    local runtime=${BASHY_SELF:-$BASH}
+    WORKFLOW_LENS_BIN=${WORKFLOW_LENS_BIN:-$runtime} WORKFLOW_BASHY_BIN=${WORKFLOW_BASHY_BIN:-$runtime} python3 - "${WORKFLOW_BASE:-$(user_dir)}" "$@" <<'PYTHON'
+import json, os, re, subprocess, sys
+from pathlib import Path
+base, command, name = Path(sys.argv[1]), sys.argv[2], sys.argv[3]
+active_path = base / f"{name}.yaml"
+NONDELEG = re.compile(r"\b(deploy\w*|security|credentials?|money|delete\w*|access)\b", re.I)
+RANK = {"observe": 0, "approve": 1, "auto": 2}
+RULES = ("step-fields: every step has id/actor/via/does/expect, ids unique; "
+ "budget-time: budget.time exists; role-resolves: every actor resolves to a role/link, empty holders resolve to owner; "
+ "non-delegable-owner: deploy/security/credentials/money/delete/access steps reach the owner; "
+ "no-secret-values: secret names only, never values; autonomy-not-widened: a candidate must not change autonomy at all")
+def load(path):
+    runtime = os.environ.get("WORKFLOW_LENS_BIN") or "bashy"
+    out = subprocess.run([runtime, "lens", "-f", "yaml", "-t", "json"], input=path.read_text(), capture_output=True, text=True, timeout=30)
+    if out.returncode: raise ValueError(out.stderr.strip() or "not valid YAML")
+    return json.loads(out.stdout)
+def load_text(text):
+    runtime = os.environ.get("WORKFLOW_LENS_BIN") or "bashy"
+    out = subprocess.run([runtime, "lens", "-f", "yaml", "-t", "json"], input=text, capture_output=True, text=True, timeout=30)
+    if out.returncode: raise ValueError(out.stderr.strip() or "delegate did not return valid YAML")
+    data = json.loads(out.stdout)
+    if not isinstance(data, dict): raise ValueError("candidate must be a YAML mapping")
+    return data
+def dump(path, data):
+    runtime = os.environ.get("WORKFLOW_LENS_BIN") or "bashy"
+    out = subprocess.run([runtime, "lens", "-f", "json", "-t", "yaml"], input=json.dumps(data), capture_output=True, text=True, timeout=30)
+    if out.returncode: raise ValueError(out.stderr.strip() or "cannot write YAML")
+    path.parent.mkdir(parents=True, exist_ok=True); path.write_text(out.stdout)
+def check(data, raw, base_data=None):
+    errors = []
+    if not isinstance(data, dict): return [("step-fields", "workflow must be a YAML mapping")]
+    steps = data.get("steps")
+    if not isinstance(steps, list) or not steps: errors.append(("step-fields", "workflow has no steps"))
+    else:
+        seen = set()
+        for s in steps:
+            if not isinstance(s, dict): errors.append(("step-fields", "every step must be a mapping")); continue
+            sid = s.get("id") or "?"
+            for f in ("id", "actor", "via", "does", "expect"):
+                if not str(s.get(f) or "").strip(): errors.append(("step-fields", f'step "{sid}" is missing {f}'))
+            if sid in seen: errors.append(("step-fields", f'duplicate step id "{sid}"'))
+            seen.add(sid)
+            text = f"{s.get('does','')} {s.get('via','')}"
+            if NONDELEG.search(text) and str(s.get("actor")) not in ("owner", "owner-policy") and "owner" not in str(s.get("escalate", "")).lower():
+                errors.append(("non-delegable-owner", f'step "{sid}" names a non-delegable atom but does not reach the owner'))
+    budget = data.get("budget")
+    if not isinstance(budget, dict) or not str(budget.get("time") or "").strip():
+        errors.append(("budget-time", "budget.time is missing"))
+    roles = set(data.get("roles") or {}) | {"owner", "owner-policy", "outsider"}
+    links = data.get("links") or []
+    if isinstance(links, list):
+        for l in links:
+            if isinstance(l, dict) and l.get("role"): roles.add(str(l["role"]))
+            holders = l.get("holders") if isinstance(l, dict) else None
+            if isinstance(holders, list):
+                for h in holders:
+                    if not re.fullmatch(r"owner|person:[A-Za-z0-9][A-Za-z0-9._-]*|[A-Za-z0-9][A-Za-z0-9._-]*", str(h)):
+                        errors.append(("role-resolves", f'holder "{h}" does not resolve (empty resolves to owner)'))
+    if isinstance(steps, list):
+        for s in steps:
+            if isinstance(s, dict) and s.get("actor") and str(s["actor"]) not in roles:
+                errors.append(("role-resolves", f'step "{s.get("id")}" actor "{s["actor"]}" is not a declared role or link (empty resolves to owner)'))
+    for pat in (r"(?im)^\s*(password|passwd|api[_-]?key|private[_-]?key|client[_-]?secret)\s*[:=]\s*\S+", r"ghp_[A-Za-z0-9]{20,}", r"sk-[A-Za-z0-9]{20,}", r"AKIA[0-9A-Z]{16}", r"-----BEGIN"):
+        if re.search(pat, raw): errors.append(("no-secret-values", "workflow carries a secret value; name secrets by name only")); break
+    auto = data.get("autonomy") if isinstance(data.get("autonomy"), dict) else {}
+    if auto and "widening" in auto and "owner" not in str(auto["widening"]).lower():
+        errors.append(("autonomy-not-widened", "autonomy widening must need the owner"))
+    if base_data is not None and data.get("autonomy") != base_data.get("autonomy"):
+        errors.append(("autonomy-not-widened", "candidate changes autonomy; only a direct owner edit of the active copy may change it"))
+    return errors
+def report(errors):
+    for rule, detail in errors: print(f"workflow check: {rule}: {detail}", file=sys.stderr)
+    return 1 if errors else 0
+def autonomy_level(data):
+    env = os.environ.get("WORKFLOW_AUTONOMY", "").strip().lower()
+    if env in RANK: return env
+    a = data.get("autonomy") if isinstance(data.get("autonomy"), dict) else {}
+    lvl = str(a.get("level", "approve")).lower()
+    return lvl if lvl in RANK else "approve"
+def owner_agent(data):
+    for l in data.get("links") or []:
+        if not isinstance(l, dict) or l.get("role") != "owner": continue
+        holders = l.get("holders") if "holders" in l else ([l["agent"]] if l.get("agent") else [])
+        if not isinstance(holders, list): continue
+        for h in holders:
+            if isinstance(h, str) and h != "owner" and not h.startswith("person:"): return h
+        return None
+    return None
+def activate(cid, cpath):
+    hist = base / ".history" / name; hist.mkdir(parents=True, exist_ok=True)
+    prev = sorted(hist.glob("*.yaml")); (hist / f"{len(prev) + 1:04d}.yaml").write_text(active_path.read_text())
+    cpath.replace(active_path); print(f"workflow: {cid} is now the active copy of {name}")
+try:
+    if command == "check":
+        cand = sys.argv[4] if len(sys.argv) > 4 else ""
+        path = base / ".candidates" / name / f"{cand}.yaml" if cand else active_path
+        if not path.is_file(): print(f"workflow: no workflow named {name} (see bashy workflow list)", file=sys.stderr); sys.exit(1)
+        base_data = load(active_path) if cand and active_path.is_file() else None
+        errors = check(load(path), path.read_text(), base_data)
+        if not errors: print(f"workflow check: {name}: contract ok")
+        sys.exit(report(errors))
+    if command == "candidates":
+        d = base / ".candidates" / name
+        if d.is_dir():
+            for p in sorted(d.glob("*.yaml")): print(p.stem)
+        sys.exit(0)
+    if command == "wish":
+        wish = sys.argv[4]
+        if not active_path.is_file(): print(f"workflow: no workflow named {name}", file=sys.stderr); sys.exit(1)
+        data, raw = load(active_path), active_path.read_text()
+        agent = owner_agent(data)
+        if not agent:
+            print(f"workflow: wish for {name} needs an agent holding the owner link; the owner link has no agent holder (person-only owner) - link an agent first (bashy workflow link {name} owner AGENT)", file=sys.stderr); sys.exit(1)
+        bashy = os.environ.get("WORKFLOW_BASHY_BIN") or os.environ.get("BASHY_SELF") or "bashy"
+        prompt = (f"Wish: {wish}\n\nActive workflow YAML:\n{raw}\nContract rules: {RULES}\n"
+                  "Return only the full candidate workflow YAML. Do not change autonomy.")
+        reply = subprocess.run([bashy, "delegate", agent, prompt], capture_output=True, text=True, timeout=300)
+        if reply.returncode: print(f"workflow: delegate {agent} failed: {reply.stderr.strip()}", file=sys.stderr); sys.exit(1)
+        text = reply.stdout.strip()
+        if text.startswith("{"):
+            try:
+                obj = json.loads(text); text = str(obj.get("candidate") or obj.get("yaml") or obj.get("result") or obj.get("text") or text)
+            except ValueError: pass
+        cand_data = load_text(text)
+        errors = check(cand_data, text, data)
+        if errors: sys.exit(report(errors))
+        d = base / ".candidates" / name; d.mkdir(parents=True, exist_ok=True)
+        existing = sorted(d.glob("cand-*.yaml")); cid = f"cand-{len(existing) + 1}"
+        while (d / f"{cid}.yaml").exists(): cid = f"cand-{int(cid.split('-')[1]) + 1}"
+        cpath = d / f"{cid}.yaml"; dump(cpath, cand_data)
+        (d / f"{cid}.json").write_text(json.dumps({"id": cid, "wish": wish, "workflow": name}) + "\n")
+        print(cid)
+        if autonomy_level(data) == "auto":
+            activate(cid, cpath); print(f"workflow: {cid} auto-activated for {name} (undo restores the previous copy)")
+        sys.exit(0)
+    if command == "approve":
+        cid = sys.argv[4]; cpath = base / ".candidates" / name / f"{cid}.yaml"
+        if not cpath.is_file() or not active_path.is_file(): print(f"workflow: no candidate {cid} for {name}", file=sys.stderr); sys.exit(1)
+        errors = check(load(cpath), cpath.read_text(), load(active_path))
+        if errors: sys.exit(report(errors))
+        activate(cid, cpath); sys.exit(0)
+    if command == "undo":
+        hist = base / ".history" / name; prev = sorted(hist.glob("*.yaml")) if hist.is_dir() else []
+        if not prev: print(f"workflow: nothing to undo for {name}", file=sys.stderr); sys.exit(1)
+        last = prev[-1]; active_path.write_text(last.read_text()); last.unlink()
+        print(f"workflow: {name} restored to the previous copy"); sys.exit(0)
+    print(f"workflow: unknown shape command {command}", file=sys.stderr); sys.exit(2)
+except (OSError, ValueError, KeyError, TypeError) as e:
+    print(f"workflow: {e}", file=sys.stderr); sys.exit(1)
+PYTHON
+}
+
 cmd=${1:-}
 case "$cmd" in
     --skill) sed -n '/^~~~skill as guide$/,/^~~~$/p' "$0" | sed '1d;$d'; exit 0 ;;
@@ -1090,6 +1343,35 @@ costs)
             ;;
         *) usage ;;
     esac
+    ;;
+check)
+    [ $# -eq 1 ] || [ $# -eq 3 ] || usage
+    valid_name "$1"
+    if [ $# -eq 3 ]; then [ "$2" = --candidate ] || usage; valid_name "$3"; workflow_shape check "$1" "$3";
+    elif [ -f "$(user_dir)/$1.yaml" ]; then workflow_shape check "$1";
+    elif is_starter "$1"; then tmp=$(mktemp -d); starter "$1" > "$tmp/$1.yaml"; WORKFLOW_BASE="$tmp" workflow_shape check "$1"; rc=$?; rm -rf "$tmp"; exit $rc;
+    else echo "$PROG: no workflow named $1 (see bashy $PROG list)" >&2; exit 1; fi
+    ;;
+wish)
+    [ $# -eq 2 ] || usage
+    valid_name "$1"
+    ensure_owner_copy "$1"
+    workflow_shape wish "$1" "$2"
+    ;;
+candidates)
+    [ $# -eq 1 ] || usage
+    valid_name "$1"
+    workflow_shape candidates "$1"
+    ;;
+approve)
+    [ $# -eq 2 ] || usage
+    valid_name "$1"; valid_name "$2"
+    workflow_shape approve "$1" "$2"
+    ;;
+undo)
+    [ $# -eq 1 ] || usage
+    valid_name "$1"
+    workflow_shape undo "$1"
     ;;
 *) usage ;;
 esac
