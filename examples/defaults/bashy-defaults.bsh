@@ -171,20 +171,20 @@ fail() {
 bashy_bin() {
     if [ -n "${BASHY_DEFAULTS_BASHY_BIN:-}" ]; then
         printf '%s\n' "$BASHY_DEFAULTS_BASHY_BIN"
-    else
-        runtime_bin
+        return
     fi
+    # Without the variable, run the setup calls with the bashy running this
+    # script, not a PATH lookup: on a fresh install its directory is not on
+    # PATH yet, and on a host that already has a bashy the PATH copy may be an
+    # older release. (Registered commands still record runtime_bin.)
+    local self=${BASH:-}
+    case ${self##*[/\\]} in bashy|bashy.exe) registry_path "$self" ;; *) runtime_bin ;; esac
 }
 
 runtime_bin() {
-    # Prefer the bashy running this script over a PATH lookup: on a fresh
-    # install its directory is not on PATH yet, and on a host that already
-    # has a bashy the PATH copy may be an older release.
-    local self=${BASH:-}
-    case ${self##*[/\\]} in bashy|bashy.exe) ;; *) self= ;; esac
     case $(uname -s) in
-        MINGW*|MSYS*|CYGWIN*|Windows*) registry_path "${self:-$(command -v bashy)}" ;;
-        *) printf '%s\n' "${self:-bashy}" ;;
+        MINGW*|MSYS*|CYGWIN*|Windows*) registry_path "$(command -v bashy)" ;;
+        *) printf 'bashy\n' ;;
     esac
 }
 
