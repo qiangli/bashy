@@ -163,6 +163,7 @@ research|examples/research/research.bsh|read,write,exec,net
 share-docs|examples/share-docs/share-docs.bsh|read,write,exec,net
 share-route-satellite|examples/share-route-satellite/share-route-satellite.bsh|read,write,exec,net
 workflow|examples/workflow/workflow.bsh|read,write
+triage|examples/triage/triage.bsh|read,write,exec,net
 backup-pull|examples/backup-pull/backup-pull.bsh|read,write,exec,net
 bashy-defaults|examples/defaults/bashy-defaults.bsh|read,write,exec"
 
