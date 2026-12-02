@@ -168,22 +168,36 @@ fail() {
     exit "${2:-1}"
 }
 
-bashy_bin() {
+# The installed bashy: BASHY_DEFAULTS_BASHY_BIN, else the bashy running this
+# script, else a PATH lookup. Not PATH first: on a fresh install its directory
+# is not on PATH yet, and on a host that already has a bashy the PATH copy may
+# be an older release.
+installed_bashy() {
     if [ -n "${BASHY_DEFAULTS_BASHY_BIN:-}" ]; then
         printf '%s\n' "$BASHY_DEFAULTS_BASHY_BIN"
         return
     fi
-    # Without the variable, run the setup calls with the bashy running this
-    # script, not a PATH lookup: on a fresh install its directory is not on
-    # PATH yet, and on a host that already has a bashy the PATH copy may be an
-    # older release. (Registered commands still record runtime_bin.)
     local self=${BASH:-}
-    case ${self##*[/\\]} in bashy|bashy.exe) registry_path "$self" ;; *) runtime_bin ;; esac
+    case ${self##*[/\\]} in
+        bashy|bashy.exe) registry_path "$self" ;;
+        *) case $(uname -s) in
+               MINGW*|MSYS*|CYGWIN*|Windows*) registry_path "$(command -v bashy)" ;;
+               *) printf 'bashy\n' ;;
+           esac ;;
+    esac
 }
 
+# The bashy for the setup calls (src fetch, commands show/add, tool add).
+bashy_bin() {
+    installed_bashy
+}
+
+# The exec.0 each registered command records. Unix records the bare name,
+# resolved on PATH when the command runs. Windows records a path, so it must
+# be the installed bashy, never empty and never an older copy on PATH.
 runtime_bin() {
     case $(uname -s) in
-        MINGW*|MSYS*|CYGWIN*|Windows*) registry_path "$(command -v bashy)" ;;
+        MINGW*|MSYS*|CYGWIN*|Windows*) installed_bashy ;;
         *) printf 'bashy\n' ;;
     esac
 }

@@ -11,6 +11,7 @@ package bashydefaults
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -538,15 +539,24 @@ func TestApplyUsesRunningBashyNotPath(t *testing.T) {
 				}
 			}
 			path := sysPath
+			pathCopy := ""
 			if tc.pathBashy != "" {
-				if runtime.GOOS == "windows" {
-					t.Skip("the older-bashy shape uses a shell fake; Windows runs the no-bashy shape")
-				}
 				fake := filepath.Join(root, "pathbin")
 				if err := os.MkdirAll(fake, 0o755); err != nil {
 					t.Fatal(err)
 				}
-				if err := os.WriteFile(filepath.Join(fake, "bashy"), []byte(tc.pathBashy), 0o755); err != nil {
+				if runtime.GOOS == "windows" {
+					// A shell fake cannot stand in for bashy.exe; a real copy
+					// at another path shows which bashy exec.0 records.
+					pathCopy = filepath.Join(fake, "bashy.exe")
+					b, err := os.ReadFile(bin)
+					if err != nil {
+						t.Fatal(err)
+					}
+					if err := os.WriteFile(pathCopy, b, 0o755); err != nil {
+						t.Fatal(err)
+					}
+				} else if err := os.WriteFile(filepath.Join(fake, "bashy"), []byte(tc.pathBashy), 0o755); err != nil {
 					t.Fatal(err)
 				}
 				path = fake + string(os.PathListSeparator) + sysPath
@@ -580,6 +590,33 @@ func TestApplyUsesRunningBashyNotPath(t *testing.T) {
 				if !strings.Contains(string(out), want) {
 					t.Fatalf("missing %q\n%s", want, out)
 				}
+			}
+			// The recorded exec.0: Unix keeps the bare name; Windows records
+			// the installed bashy, never empty and never the PATH copy.
+			show := exec.Command(bin, "commands", "show", "outpost-profile", "--json")
+			show.Env = env
+			js, err := show.Output()
+			if err != nil {
+				t.Fatalf("commands show outpost-profile: %v\n%s", err, js)
+			}
+			var rec struct {
+				Exec []string `json:"exec"`
+			}
+			if err := json.Unmarshal(js, &rec); err != nil || len(rec.Exec) == 0 {
+				t.Fatalf("commands show outpost-profile: no exec (%v)\n%s", err, js)
+			}
+			exec0 := rec.Exec[0]
+			if runtime.GOOS != "windows" {
+				if exec0 != "bashy" {
+					t.Fatalf("exec.0 = %q, want the bare name bashy", exec0)
+				}
+				return
+			}
+			same := func(a, b string) bool {
+				return strings.EqualFold(filepath.Clean(filepath.FromSlash(a)), filepath.Clean(b))
+			}
+			if exec0 == "" || !same(exec0, bin) || (pathCopy != "" && same(exec0, pathCopy)) {
+				t.Fatalf("exec.0 = %q, want the installed bashy %s (PATH copy %q)", exec0, bin, pathCopy)
 			}
 		})
 	}
