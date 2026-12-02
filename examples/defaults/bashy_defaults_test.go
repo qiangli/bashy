@@ -11,6 +11,7 @@ package bashydefaults
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -550,15 +551,24 @@ func TestApplyUsesRunningBashyNotPath(t *testing.T) {
 				}
 			}
 			path := sysPath
+			pathCopy := ""
 			if tc.pathBashy != "" {
-				if runtime.GOOS == "windows" {
-					t.Skip("the older-bashy shape uses a shell fake; Windows runs the no-bashy shape")
-				}
 				fake := filepath.Join(root, "pathbin")
 				if err := os.MkdirAll(fake, 0o755); err != nil {
 					t.Fatal(err)
 				}
-				if err := os.WriteFile(filepath.Join(fake, "bashy"), []byte(tc.pathBashy), 0o755); err != nil {
+				if runtime.GOOS == "windows" {
+					// A shell fake cannot stand in for bashy.exe; a real copy
+					// at another path shows which bashy exec.0 records.
+					pathCopy = filepath.Join(fake, "bashy.exe")
+					b, err := os.ReadFile(bin)
+					if err != nil {
+						t.Fatal(err)
+					}
+					if err := os.WriteFile(pathCopy, b, 0o755); err != nil {
+						t.Fatal(err)
+					}
+				} else if err := os.WriteFile(filepath.Join(fake, "bashy"), []byte(tc.pathBashy), 0o755); err != nil {
 					t.Fatal(err)
 				}
 				path = fake + string(os.PathListSeparator) + sysPath
@@ -593,6 +603,123 @@ func TestApplyUsesRunningBashyNotPath(t *testing.T) {
 					t.Fatalf("missing %q\n%s", want, out)
 				}
 			}
+			// The recorded exec.0: Unix keeps the bare name; Windows records
+			// the installed bashy, never empty and never the PATH copy.
+			show := exec.Command(bin, "commands", "show", "outpost-profile", "--json")
+			show.Env = env
+			js, err := show.Output()
+			if err != nil {
+				t.Fatalf("commands show outpost-profile: %v\n%s", err, js)
+			}
+			var rec struct {
+				Exec []string `json:"exec"`
+			}
+			if err := json.Unmarshal(js, &rec); err != nil || len(rec.Exec) == 0 {
+				t.Fatalf("commands show outpost-profile: no exec (%v)\n%s", err, js)
+			}
+			exec0 := rec.Exec[0]
+			if runtime.GOOS != "windows" {
+				if exec0 != "bashy" {
+					t.Fatalf("exec.0 = %q, want the bare name bashy", exec0)
+				}
+				return
+			}
+			same := func(a, b string) bool {
+				return strings.EqualFold(filepath.Clean(filepath.FromSlash(a)), filepath.Clean(b))
+			}
+			if exec0 == "" || !same(exec0, bin) || (pathCopy != "" && same(exec0, pathCopy)) {
+				t.Fatalf("exec.0 = %q, want the installed bashy %s (PATH copy %q)", exec0, bin, pathCopy)
+			}
 		})
+	}
+}
+
+// The default-command loops read DEFAULT_COMMANDS from a here-string. On
+// Windows a pipe-fed while-read loop whose body starts a process hangs once
+// the piped text outgrows the 4 KiB pipe buffer (the list crossed 4 KiB in
+// rc.43, and the installer's defaults step timed out). This runs the real
+// apply with the list padded well past 4 KiB, every padded entry spawning
+// `bashy commands show` and `commands add`, and requires it to finish.
+func TestApplyLargeListDoesNotHang(t *testing.T) {
+	bin := bashyBin(t)
+	src := moduleRoot(t)
+	root := t.TempDir()
+	home := filepath.Join(root, "home")
+	pin := filepath.Join(home, "src", "bashy")
+	for _, rel := range []string{"examples", filepath.Join("kb", "defaults")} {
+		if err := os.CopyFS(filepath.Join(pin, rel), os.DirFS(filepath.Join(src, rel))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// A long file name keeps each padded line long, so few spawns cross 4 KiB.
+	long := "pad-" + strings.Repeat("x", 96) + ".bsh"
+	if err := os.WriteFile(filepath.Join(pin, "examples", "defaults", long), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(filepath.Join(src, "examples", "defaults", "bashy-defaults.bsh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const open = "\nDEFAULT_COMMANDS=\""
+	if strings.Count(string(b), open) != 1 {
+		t.Fatal("DEFAULT_COMMANDS assignment not found once")
+	}
+	var pad strings.Builder
+	const n = 60
+	for i := 0; i < n; i++ {
+		pad.WriteString("pad" + string(rune('a'+i/26)) + string(rune('a'+i%26)) + "|examples/defaults/" + long + "|read\n")
+	}
+	start := strings.Index(string(b), open) + len(open)
+	end := start + strings.Index(string(b)[start:], "\"\n")
+	if size := pad.Len() + end - start; size <= 8<<10 {
+		t.Fatalf("padded list is %d bytes; want more than 8 KiB", size)
+	}
+	script := filepath.Join(root, "bashy-defaults.bsh")
+	if err := os.WriteFile(script, []byte(string(b[:start])+pad.String()+string(b[start:])), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var env []string
+	for _, kv := range os.Environ() {
+		if k, _, _ := strings.Cut(kv, "="); k == "BASHY_DEFAULTS_BASHY_BIN" {
+			continue
+		}
+		env = append(env, kv)
+	}
+	env = append(env, "BASH_ENV=", "BASHY_HOME="+home, "BASHY_HINTS=off", "BASHY_DEFAULTS_BASHY_BIN="+bin,
+		"BASHY_TOOLS_DIR="+filepath.Join(root, "tools"), "BASHY_TOOLS_PATH=",
+		"BASHY_COMMANDS_DIR="+filepath.Join(root, "commands"), "BASHY_COMMANDS_PATH=")
+	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, bin, "--bashsharp", script, "apply")
+	cmd.Env = env
+	cmd.Dir = root
+	out, err := cmd.CombinedOutput()
+	if ctx.Err() != nil {
+		t.Fatalf("apply with a %d-entry padded list did not finish in 4 minutes (pipe-fed loop hang?)\n%s", n, out)
+	}
+	if err != nil || strings.Contains(string(out), "cannot register") {
+		t.Fatalf("apply: %v\n%s", err, out)
+	}
+	if got := strings.Count(string(out), "registered from the source pin"); got < n {
+		t.Fatalf("registered %d commands, want at least the %d padded ones\n%s", got, n, out)
+	}
+}
+
+// No loop in the script may be fed by a pipe (see TestApplyLargeListDoesNotHang);
+// this holds on hosts whose larger pipe buffers would hide the hang.
+func TestNoPipeFedLoops(t *testing.T) {
+	for _, p := range []string{
+		filepath.Join(moduleRoot(t), "examples", "defaults", "bashy-defaults.bsh"),
+		filepath.Join(moduleRoot(t), "internal", "agentos", "adapterembed", "examples", "defaults", "bashy-defaults.bsh"),
+	} {
+		b, err := os.ReadFile(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i, line := range strings.Split(string(b), "\n") {
+			if strings.Contains(line, "| while ") {
+				t.Errorf("%s:%d: pipe-fed loop: %s", p, i+1, strings.TrimSpace(line))
+			}
+		}
 	}
 }
