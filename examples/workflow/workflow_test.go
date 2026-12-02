@@ -522,3 +522,180 @@ func TestWorkflowChainLinkUnlink(t *testing.T) {
 		t.Errorf("owner copy lacks holder: %v\n%s", err, raw)
 	}
 }
+
+func TestDefaultInitAndRunner(t *testing.T) {
+	home := t.TempDir()
+	if out, code := run(t, home, "init"); code != 0 {
+		t.Fatalf("default init: %d %s", code, out)
+	}
+	defaultYAML, err := os.ReadFile(filepath.Join(home, "workflows", "default.yaml"))
+	if err != nil || !strings.Contains(string(defaultYAML), "name: default") || !strings.Contains(string(defaultYAML), "holders: [owner]") || strings.Contains(string(defaultYAML), "agent: codex") {
+		t.Fatalf("default owner copy: %s %v", defaultYAML, err)
+	}
+	fake := filepath.Join(home, "fake-bashy")
+	script := `#!/bin/sh
+set -eu
+case "$1 $2" in
+  "agent show") test "$3" = worker ;;
+  "delegate worker")
+    printf '%s\n' "$*" >> "$BASHY_HOME/delegations"
+    if test -f "$BASHY_HOME/fail"; then exit 1; fi
+    printf '{"usage":{"input":2,"output":3,"cost_usd":0.25}}\n'
+    ;;
+  "approve request")
+    printf '%s\n' "$*" >> "$BASHY_HOME/requests"
+    printf '{"id":"decision-1"}\n'
+    ;;
+  "approve show")
+    if test -f "$BASHY_HOME/allow"; then
+      printf '{"id":"decision-1","state":"allow"}\n'
+    else
+      printf '{"id":"decision-1","state":"pending"}\n'
+    fi
+    ;;
+  *) exit 2 ;;
+esac
+`
+	if err := os.WriteFile(fake, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	env := []string{"WORKFLOW_BASHY_BIN=" + fake, "WORKFLOW_NOW=2026-12-02T12:00:00Z"}
+	writeRecipe := func(name, steps, budget string) {
+		t.Helper()
+		body := "name: " + name + "\nbudget: " + budget + "\nlinks:\n  - {role: owner, holders: [worker]}\nsteps:\n" + steps
+		if err := os.WriteFile(filepath.Join(home, "workflows", name+".yaml"), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	call := func(name string) map[string]any {
+		t.Helper()
+		if out, code := runWithEnv(t, home, env, "run", name, "--id", name+"-run"); code != 0 {
+			t.Fatalf("run %s: %d %s", name, code, out)
+		}
+		raw, err := os.ReadFile(filepath.Join(home, "workflows", "runs", name+"-run.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var record map[string]any
+		if err := json.Unmarshal(raw, &record); err != nil {
+			t.Fatal(err)
+		}
+		return record
+	}
+	step := "  - {id: work, actor: owner, via: bashy todo, does: work item, expect: result}\n"
+	writeRecipe("solo", step+"  - {id: finish, actor: owner, via: bashy todo, does: finish item, expect: receipt}\n", "{time: 1d, tokens: 20, dollars: 2}")
+	if r := call("solo"); r["result"] != "ok" || len(r["events"].([]any)) != 2 || len(r["charges"].([]any)) != 4 {
+		t.Fatalf("solo completion and usage: %v", r)
+	}
+	writeRecipe("person", "  - {id: review, actor: owner, via: pull request, does: review candidate, expect: decision}\n"+step, "{time: 1d}")
+	if r := call("person"); r["waiting"] == nil || r["result"] != nil {
+		t.Fatalf("person should pause: %v", r)
+	}
+	if r := call("person"); len(r["events"].([]any)) != 1 {
+		t.Fatalf("pending approval repeated: %v", r)
+	}
+	if err := os.WriteFile(filepath.Join(home, "allow"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if r := call("person"); r["result"] != "ok" || len(r["events"].([]any)) != 3 {
+		t.Fatalf("person resume: %v", r)
+	}
+	if err := os.Remove(filepath.Join(home, "allow")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(home, "fail"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	writeRecipe("failed", step, "{time: 1d}")
+	if r := call("failed"); r["approval_id"] != "decision-1" || r["waiting_escalation"] != true {
+		t.Fatalf("failed step escalation: %v", r)
+	}
+	call("failed")
+	requests, err := os.ReadFile(filepath.Join(home, "requests"))
+	if err != nil || strings.Count(string(requests), "\n") != 2 {
+		t.Fatalf("expected one person request and one failure escalation: %s %v", requests, err)
+	}
+	writeRecipe("budget", step, "{time: 1h}")
+	if out, code := runWithEnv(t, home, env, "start", "budget", "--id", "budget-run"); code != 0 {
+		t.Fatalf("start budget: %d %s", code, out)
+	}
+	late := []string{"WORKFLOW_BASHY_BIN=" + fake, "WORKFLOW_NOW=2026-12-02T13:00:00Z"}
+	if out, code := runWithEnv(t, home, late, "run", "budget", "--id", "budget-run"); code != 0 {
+		t.Fatalf("exhausted budget: %d %s", code, out)
+	}
+	raw, _ := os.ReadFile(filepath.Join(home, "workflows", "runs", "budget-run.json"))
+	if strings.Contains(string(raw), `"result": "ok"`) || !strings.Contains(string(raw), `"waiting_escalation": true`) {
+		t.Fatalf("budget did not stop run: %s", raw)
+	}
+	if err := os.Remove(filepath.Join(home, "fail")); err != nil {
+		t.Fatal(err)
+	}
+	writeRecipe("charged-out", step, "{time: 1d, tokens: 5}")
+	if r := call("charged-out"); r["waiting_escalation"] != true || r["result"] != nil {
+		t.Fatalf("delegate charge exhausted budget: %v", r)
+	}
+	writeRecipe("removed", step, "{time: 1d}")
+	removedPath := filepath.Join(home, "workflows", "removed.yaml")
+	removed, err := os.ReadFile(removedPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(removedPath, []byte(strings.Replace(string(removed), "[worker]", "[removed-agent]", 1)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if r := call("removed"); r["waiting_escalation"] != true || r["result"] != nil {
+		t.Fatalf("removed agent must escalate: %v", r)
+	}
+}
+
+func TestConcurrentRunsDelegateOnce(t *testing.T) {
+	home := t.TempDir()
+	workflows := filepath.Join(home, "workflows")
+	if err := os.MkdirAll(workflows, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	recipe := "name: overlap\nbudget: {time: 1d}\nlinks:\n  - {role: owner, holders: [person:alice, worker]}\nsteps:\n  - {id: work, actor: owner, via: bashy todo, does: work, expect: result}\n"
+	if err := os.WriteFile(filepath.Join(workflows, "overlap.yaml"), []byte(recipe), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	fake := filepath.Join(home, "bashy")
+	script := `#!/bin/sh
+set -eu
+case "$1 $2" in
+  "agent show") test "$3" = worker ;;
+  "delegate worker")
+    printf 'delegated\n' >> "$BASHY_HOME/delegations"
+    sleep 1
+    printf '{"usage":{"total":2}}\n'
+    ;;
+  *) exit 2 ;;
+esac
+`
+	if err := os.WriteFile(fake, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	bin := bashyBin(t)
+	path := filepath.Join(moduleRoot(t), "examples", "workflow", "workflow.bsh")
+	results := make(chan error, 2)
+	for i := 0; i < 2; i++ {
+		go func() {
+			cmd := exec.Command(bin, "--bashsharp", path, "run", "overlap", "--id", "same-run")
+			cmd.Env = append(os.Environ(), "BASHY_HOME="+home, "WORKFLOW_BASHY_BIN="+fake)
+			out, err := cmd.CombinedOutput()
+			if err != nil {
+				results <- &buildError{err, string(out)}
+			} else {
+				results <- nil
+			}
+		}()
+	}
+	for i := 0; i < 2; i++ {
+		if err := <-results; err != nil {
+			t.Fatal(err)
+		}
+	}
+	log, err := os.ReadFile(filepath.Join(home, "delegations"))
+	if err != nil || strings.Count(string(log), "delegated") != 1 {
+		t.Fatalf("expected one delegation: %q, %v", log, err)
+	}
+}

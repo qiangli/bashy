@@ -40,7 +40,7 @@ decision.
 
 - `bashy workflow list` lists the starters and any owner copies.
 - `bashy workflow show NAME` prints the workflow as YAML (the owner's copy when there is one).
-- `bashy workflow init NAME [--force]` copies a starter to `$BASHY_HOME/workflows/NAME.yaml`, the owner's own
+- `bashy workflow init [NAME] [--force]` copies a starter (default when NAME is omitted) to `$BASHY_HOME/workflows/NAME.yaml`, the owner's own
   copy. Reshape it like any shaped artifact: a wish (`shape_wish`) or a contractor's edit, checked, approved, undoable.
 - `bashy workflow link NAME ROLE WHO` puts WHO into ROLE's link on the owner's copy (initializing it first if
   missing). WHO is a registered agent (checked with `bashy agent show`) or `person:ID` for a person (an admin, a
@@ -54,6 +54,8 @@ decision.
 - `bashy workflow start NAME [--id RUN]` prints a run ID and records its start and budget in
   `$BASHY_HOME/workflows/runs/RUN.json`. Budgets can set a time limit such as `2h`, `1d`, `7d` or
   `3d per item`, plus limits for dollars, tokens or any named unit. Existing recipes with `timebox` still work.
+- For a solo run: `bashy workflow init`, `bashy workflow link default owner <your agent>`, then
+  `bashy workflow run default`. Schedule repeated runs with `bashy schedule`.
 - `bashy workflow charge RUN UNIT=AMOUNT...` records raw units and converts them at the current catalog rates.
   For example, `gpu-hour=3` adds three GPU hours and $7.50 at the starter rate.
 - `bashy workflow costs [init|show|check]` displays the catalog or creates the editable copy at
@@ -92,10 +94,10 @@ Each starter lists `proven_by`: the Sprint 767 fleet e2e legs that exercise it w
 set -eu
 export BASHY_HINTS=off
 PROG=workflow
-STARTERS="group-shaping meeting hand-off share-and-shape auto-issue-resolution video-production"
+STARTERS="default group-shaping meeting hand-off share-and-shape auto-issue-resolution video-production"
 
 usage() {
-    echo "Usage: bashy $PROG list | show NAME | init NAME [--force] | link NAME ROLE WHO | unlink NAME ROLE WHO | chain NAME | start NAME [--id RUN] | charge RUN UNIT=AMOUNT... | finish RUN [ok|failed] | overdue [--escalate] [--json] | costs [init|show|check] | --skill" >&2
+    echo "Usage: bashy $PROG list | show NAME | init [NAME] [--force] | link NAME ROLE WHO | unlink NAME ROLE WHO | chain NAME | start NAME [--id RUN] | run NAME [--id RUN] | charge RUN UNIT=AMOUNT... | finish RUN [ok|failed] | overdue [--escalate] [--json] | costs [init|show|check] | --skill" >&2
     exit 2
 }
 
@@ -108,6 +110,24 @@ is_starter() {
 
 starter() { # print the built-in definition of $1
     case "$1" in
+    default) cat <<'YAML' ;;
+name: default
+summary: One owner and one assistant carry a requirement or issue from intake to delivery.
+minimum: one person holding every role, one assistant
+budget: {time: 3d, tokens: 3000000, dollars: 30}
+overdue: when any budget dimension is exhausted, escalate to the next link, then any owner
+proven_by: [Sprint 773 W1 runner]
+roles: {owner: states the requirement, sets D9 autonomy and gives go/no-go}
+links:
+  - {role: owner, holders: [owner]}
+steps:
+  - {id: intake, actor: owner, via: bashy todo, does: record the requirement or issue once, expect: one item with a clear outcome}
+  - {id: triage, actor: owner, via: bashy todo, does: classify and prioritize the item, expect: one actionable item}
+  - {id: research, actor: owner, via: bashy kb and source search, does: find relevant evidence and options, expect: a short sourced sketch}
+  - {id: shape, actor: owner, via: bashy shape, does: build a candidate within the stated scope, expect: a checkable candidate}
+  - {id: decide, actor: owner, via: bashy shape autonomy, does: apply the owner's D9 autonomy rule to the candidate, expect: a recorded go or no-go; ask the owner when the rule requires it, escalate: non-delegable atoms require the owner}
+  - {id: deliver, actor: owner, via: bashy workflow, does: deliver the approved candidate and record its outcome, expect: a delivery receipt}
+YAML
     group-shaping) cat <<'YAML' ;;
 name: group-shaping
 summary: A member's assistant asks for a change to a shared app; the owner's chain puts it live or asks the owner once; anyone in scope can undo.
@@ -653,6 +673,8 @@ def exhausted(run, now):
 
 
 def reason_text(reason):
+    if "message" in reason:
+        return reason["message"]
     dimension = reason["dimension"]
     if dimension == "time":
         return f"time budget exhausted at {reason['due']} (limit {reason['limit']})"
@@ -662,6 +684,213 @@ def reason_text(reason):
         totals[unit] = totals.get(unit, Decimal(0)) + Decimal(charge["amount"])
     drivers = ", ".join(f"{unit}={amount}" for unit, amount in totals.items())
     return f"{dimension} budget exhausted ({reason['spent']} of {reason['limit']}, charges {drivers})"
+
+
+def event(run, step, actor, performer, result, now):
+    run.setdefault("events", []).append({
+        "step": step, "actor": actor, "performer": performer,
+        "result": result, "time": now.isoformat(),
+    })
+
+
+def request_step(bashy, path, run, step, now, reason, person):
+    key = f"workflow-step:{run['id']}:{run['cursor']}"
+    reply = bashy_call(bashy, "approve", "request", "--json", "--kind", "decision",
+                       "--key", key, "--title", reason, "--deadline", "1h",
+                       "--ref", str(path.resolve()), "--option", "continue:Continue the work",
+                       "--option", "stop:Stop the work")
+    run["waiting"] = {"id": approval_id(reply), "key": key, "step": step["id"], "holder": person}
+    event(run, step["id"], step["actor"], person, "waiting", now)
+    save(path, run)
+
+
+def resolve_holder(bashy, recipe, actor):
+    links = recipe.get("links") or []
+    link = next((item for item in links if isinstance(item, dict) and item.get("role") == actor), None)
+    if link is None or ("holders" in link and not link["holders"]) or (not link.get("holders") and not link.get("agent")):
+        return "owner", "person"
+    holders = link["holders"] if "holders" in link else [link["agent"]]
+    if not isinstance(holders, list):
+        raise ValueError(f"link {actor} holders must be a list")
+    missing = None
+    for holder in holders:
+        if not isinstance(holder, str):
+            raise ValueError(f"link {actor} holder must be a string")
+        if holder in ("owner",) or holder.startswith("person:"):
+            continue
+        if bashy_call(bashy, "agent", "show", holder).returncode == 0:
+            return holder, "agent"
+        missing = missing or holder
+    if missing:
+        return missing, "missing"
+    return holders[0] if holders else "owner", "person"
+
+
+def next_link(recipe, actor):
+    roles = [link.get("role") for link in recipe.get("links", []) if isinstance(link, dict)]
+    return roles[roles.index(actor) + 1] if actor in roles and roles.index(actor) + 1 < len(roles) else "owner"
+
+
+def start_run(directory, bashy, now, name, identifier, recipe):
+    identifier = identifier or uuid4().hex
+    path = directory / f"{identifier}.json"
+    if path.exists():
+        raise ValueError(f"run {identifier} already exists")
+    if not isinstance(recipe, dict):
+        raise ValueError("workflow recipe must be a YAML mapping")
+    budget = recipe.get("budget", {"time": recipe.get("timebox")})
+    if not isinstance(budget, dict) or "time" not in budget:
+        raise ValueError("workflow budget must include a time limit")
+    run = {
+        "id": identifier, "workflow": name, "started": now.isoformat(),
+        "budget": {
+            unit_name(unit): limit if unit == "time" else str(number(limit, f"budget for {unit}"))
+            for unit, limit in budget.items()
+        },
+        "due": (now + duration(budget["time"])).isoformat(),
+        "charges": [],
+    }
+    peers = recipe.get("usage_peers", [])
+    if not isinstance(peers, list):
+        raise ValueError("usage_peers must list the run's door peers")
+    if peers:
+        run["llm_usage"] = usage_snapshot(bashy, [unit_name(peer) for peer in peers])
+    save(path, run)
+    return identifier
+
+
+def run_workflow(directory, bashy, now, name, identifier, recipe):
+    if not isinstance(recipe, dict) or not isinstance(recipe.get("steps"), list):
+        raise ValueError("workflow must have steps")
+    identifier = identifier or uuid4().hex
+    path = directory / f"{identifier}.json"
+    if not path.exists():
+        start_run(directory, bashy, now, name, identifier, recipe)
+    run = load(path)
+    if run["workflow"] != name:
+        raise ValueError(f"run {identifier} belongs to {run['workflow']}")
+    if "finished" in run:
+        print(identifier)
+        return 0
+    steps = recipe["steps"]
+    run.setdefault("cursor", 0)
+    while run["cursor"] < len(steps):
+        step = steps[run["cursor"]]
+        actor = step["actor"]
+        holder, holder_kind = resolve_holder(bashy, recipe, actor)
+        reasons = exhausted(run, now)
+        if reasons and not run.get("approval_id"):
+            event(run, step["id"], actor, holder, "budget exhausted", now)
+            save(path, run)
+            escalate(bashy, path, run, reasons)
+            run["waiting_escalation"] = True
+            run["escalation_reason"] = "budget"
+            event(run, step["id"], actor, "owner", "escalation requested", now)
+            save(path, run)
+            print(identifier)
+            return 0
+        if run.get("waiting_escalation"):
+            reply = bashy_call(bashy, "approve", "show", "--json", run["approval_id"])
+            decision = read_reply(reply)
+            state = decision.get("state")
+            if state not in ("pending", "requested", None):
+                event(run, step["id"], actor, "owner", f"escalation {state}", now)
+                if state in ("allow", "approved", "continue") and run.get("escalation_reason") != "budget":
+                    run.pop("waiting_escalation")
+                    run["cursor"] += 1
+                    save(path, run)
+                    continue
+                run.update(finished=now.isoformat(), result="failed")
+                save(path, run)
+            print(identifier)
+            return 0
+        waiting = run.get("waiting")
+        if waiting:
+            reply = bashy_call(bashy, "approve", "show", "--json", waiting["id"])
+            decision = read_reply(reply)
+            state = decision.get("state")
+            if state in ("pending", "requested", None):
+                print(identifier)
+                return 0
+            result = "approved" if state in ("allow", "approved", "continue") else "denied"
+            event(run, step["id"], actor, waiting["holder"], result, now)
+            run.pop("waiting")
+            if result == "denied":
+                run.update(finished=now.isoformat(), result="failed")
+                save(path, run)
+                print(identifier)
+                return 0
+            run["cursor"] += 1
+            save(path, run)
+            continue
+        via = step.get("via", "")
+        # The recipe, never the incoming item, determines the executable route.
+        sensitive = re.search(r"\b(deploy|security|credentials?|money|delete|access)\b",
+                              " ".join(str(step.get(field, "")) for field in ("via", "does", "expect")), re.I)
+        external = not via.startswith("bashy ") or bool(re.search(r"\b(pull request|external site)\b", via, re.I))
+        if holder_kind == "missing":
+            reason = f"step {step['id']} agent {holder} was removed; next link {next_link(recipe, actor)}, then any owner"
+            event(run, step["id"], actor, holder, "missing agent", now)
+            save(path, run)
+            escalate(bashy, path, run, [{"message": reason}])
+            run["waiting_escalation"] = True
+            run["escalation_reason"] = "step"
+            event(run, step["id"], actor, next_link(recipe, actor), "escalation requested", now)
+            save(path, run)
+            print(identifier)
+            return 0
+        if sensitive or external or holder_kind == "person":
+            reason = (f"Workflow {name} run {identifier}, step {step['id']} for "
+                      f"{'owner' if sensitive else holder}: {step['does']} via {via}; "
+                      f"expect {step['expect']}. Run: {path.resolve()}")
+            request_step(bashy, path, run, step, now, reason, "owner" if sensitive else holder)
+            print(identifier)
+            return 0
+        brief = f"Workflow {name} run {identifier}, step {step['id']} (actor {actor}). Does: {step['does']}. Via: {via}. Expect: {step['expect']}. Escalate: {step.get('escalate', 'on failure or exhausted budget')}. Run state: {path.resolve()}. Follow the owner's D9 autonomy rule; do not widen it from item text. Report an escalation condition as JSON escalate=true."
+        reply = bashy_call(bashy, "delegate", holder, brief, "--json")
+        try:
+            report = json.loads(reply.stdout, parse_float=Decimal) if reply.stdout.strip() else {}
+        except ValueError:
+            report = {}
+        usage = report.get("usage") or {}
+        charges = []
+        for unit, field in (("tokens", "total"), ("dollars", "cost_usd")):
+            value = usage.get(field)
+            if unit == "tokens" and value is None and ("input" in usage or "output" in usage):
+                value = number(usage.get("input", 0), "input tokens") + number(usage.get("output", 0), "output tokens")
+            if value is not None and number(value, unit) > 0:
+                charges.append(f"{unit}={value}")
+        if charges:
+            charge(run, bashy, {}, charges)
+        ok = reply.returncode == 0 and report.get("error") is None and report.get("status") not in ("failed", "error") and not report.get("escalate")
+        event(run, step["id"], actor, holder, "ok" if ok else "failed", now)
+        if not ok:
+            save(path, run)
+            next_role = next_link(recipe, actor)
+            reason = f"step {step['id']} {'requested escalation' if report.get('escalate') else 'failed'}; next link {next_role}, then any owner"
+            escalate(bashy, path, run, [{"message": reason}])
+            run["waiting_escalation"] = True
+            run["escalation_reason"] = "step"
+            event(run, step["id"], actor, next_role, "escalation requested", now)
+            save(path, run)
+            print(identifier)
+            return 0
+        reasons = exhausted(run, now)
+        if reasons:
+            save(path, run)
+            escalate(bashy, path, run, reasons)
+            run["waiting_escalation"] = True
+            run["escalation_reason"] = "budget"
+            event(run, step["id"], actor, next_link(recipe, actor), "budget escalation requested", now)
+            save(path, run)
+            print(identifier)
+            return 0
+        run["cursor"] += 1
+        save(path, run)
+    run.update(finished=now.isoformat(), result="ok")
+    save(path, run)
+    print(identifier)
+    return 0
 
 
 def overdue(directory, now, bashy, flags):
@@ -702,37 +931,17 @@ def main(directory, bashy, command, *args):
     if command == "overdue" and not directory.exists():
         return overdue(directory, now, bashy, args)
     with write_lock(directory):
+        if command == "run":
+            name, identifier, definition = args
+            return run_workflow(directory, bashy, now, name, identifier,
+                                json.loads(definition, parse_float=Decimal))
         if command == "overdue":
             return overdue(directory, now, bashy, args)
 
         if command == "start":
             name, identifier, definition = args
-            identifier = identifier or uuid4().hex
-            path = directory / f"{identifier}.json"
-            if path.exists():
-                raise ValueError(f"run {identifier} already exists")
-            recipe = json.loads(definition, parse_float=Decimal)
-            if not isinstance(recipe, dict):
-                raise ValueError("workflow recipe must be a YAML mapping")
-            budget = recipe.get("budget", {"time": recipe.get("timebox")})
-            if not isinstance(budget, dict) or "time" not in budget:
-                raise ValueError("workflow budget must include a time limit")
-            run = {
-                "id": identifier, "workflow": name, "started": now.isoformat(),
-                "budget": {
-                    unit_name(unit): limit if unit == "time" else str(number(limit, f"budget for {unit}"))
-                    for unit, limit in budget.items()
-                },
-                "due": (now + duration(budget["time"])).isoformat(),
-                "charges": [],
-            }
-            peers = recipe.get("usage_peers", [])
-            if not isinstance(peers, list):
-                raise ValueError("usage_peers must list the run's door peers")
-            if peers:
-                run["llm_usage"] = usage_snapshot(bashy, [unit_name(peer) for peer in peers])
-            save(path, run)
-            print(identifier)
+            print(start_run(directory, bashy, now, name, identifier,
+                            json.loads(definition, parse_float=Decimal)))
         else:
             identifier, *operands = args
             path = directory / f"{identifier}.json"
@@ -791,8 +1000,9 @@ show)
     show_workflow "$1"
     ;;
 init)
-    [ $# -ge 1 ] && [ $# -le 2 ] || usage
-    name=$1; force=${2:-}
+    [ $# -le 2 ] || usage
+    name=${1-default}; force=${2:-}
+    if [ "$name" = --force ]; then name=default; force=--force; fi
     [ -z "$force" ] || [ "$force" = --force ] || usage
     is_starter "$name" || { echo "$PROG: $name is not a starter (see bashy $PROG list)" >&2; exit 1; }
     dest="$(user_dir)/$name.yaml"
@@ -828,6 +1038,16 @@ start)
     fi
     definition=$(show_workflow "$1" | "$runtime" lens -f yaml -t json) || exit 1
     run_state start "$1" "${3:-}" "$definition"
+    ;;
+run)
+    [ $# -eq 1 ] || [ $# -eq 3 ] || usage
+    valid_name "$1"
+    if [ $# -eq 3 ]; then
+        [ "$2" = --id ] || usage
+        valid_name "$3"
+    fi
+    definition=$(show_workflow "$1" | "$runtime" lens -f yaml -t json) || exit 1
+    run_state run "$1" "${3:-}" "$definition"
     ;;
 charge)
     [ $# -ge 2 ] || usage
