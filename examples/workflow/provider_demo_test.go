@@ -282,6 +282,15 @@ func TestProviderDemoReviewerGatesApproval(t *testing.T) {
 	if active := activeCopy(t, home); strings.Contains(active, "release-gate") {
 		t.Errorf("candidate was activated without the reviewer's approval:\n%s", active)
 	}
+	record, err := os.ReadFile(filepath.Join(home, "workflows", "demo-evidence", "anthropic-failed.txt"))
+	if err != nil {
+		t.Fatalf("a failed run must keep its evidence: %v", err)
+	}
+	for _, want := range []string{"failed at review", "## preview diff", "changes-requested"} {
+		if !strings.Contains(string(record), want) {
+			t.Errorf("failure evidence lacks %q:\n%s", want, record)
+		}
+	}
 }
 
 func TestProviderDemoUnknownConfiguration(t *testing.T) {

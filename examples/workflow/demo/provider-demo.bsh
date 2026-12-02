@@ -82,7 +82,19 @@ step() { # step NAME RESULT DETAIL
 
 fail() { # fail STEP MESSAGE
     step "$1" failed "$2"
-    echo "provider-demo: $2" >&2
+    # A failed run keeps its evidence: the steps so far, the preview diff and
+    # the reviewer's full output (the findings behind a changes-requested).
+    local name=${CONFIG:-unknown} record
+    [ -n "${OVERRIDE_AGENT:-}" ] && name="$name-override-$OVERRIDE_AGENT"
+    record="$EVIDENCE_DIR/$name-failed.txt"
+    {
+        printf '# provider demo failed at %s: %s\n\n## steps\n' "$1" "$2"
+        cat "$STEPS_FILE" 2>/dev/null
+        printf '\n## preview diff\n'
+        cat "$PREVIEW_FILE" 2>/dev/null
+        printf '\n## reviewer output\n%s\n' "${VERDICT_OUT:-}"
+    } > "$record" 2>/dev/null || record=""
+    echo "provider-demo: $2${record:+ (evidence: $record)}" >&2
     exit 1
 }
 
