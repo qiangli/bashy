@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"sync"
@@ -736,7 +737,13 @@ func TestWorkflowCheckRules(t *testing.T) {
 	}
 	// Non-delegable atom routed away from the owner is refused.
 	nd := strings.Replace(string(good), "roles: {owner: states the requirement, sets D9 autonomy and gives go/no-go}", "roles: {owner: states the requirement, sets D9 autonomy and gives go/no-go, admin: runs the queue}", 1)
-	nd = strings.Replace(nd, "{id: deliver, actor: owner, via: bashy workflow finish RUN ok, does: record the outcome and notify the owner once when auto activated", "{id: deliver, actor: admin, via: bashy workflow finish RUN ok, does: deploy the approved candidate and record its outcome", 1)
+	// Rewrite the deliver step by its id, not its wording, so the fixture keeps
+	// working when the starter's prose changes; each edit must apply.
+	deliver := regexp.MustCompile(`\{id: deliver, actor: owner, via: ([^,]+), does: [^,}]+`)
+	if !deliver.MatchString(nd) || !strings.Contains(nd, "admin: runs the queue") {
+		t.Fatal("non-delegable fixture did not apply")
+	}
+	nd = deliver.ReplaceAllString(nd, "{id: deliver, actor: admin, via: $1, does: deploy the approved candidate and record its outcome")
 	if nd == string(good) {
 		t.Fatal("non-delegable fixture did not apply")
 	}
