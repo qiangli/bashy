@@ -11,9 +11,15 @@ metadata:
 
 The owner gives business requirements and go/no-go; agents run the rest; a contractor is an occasional
 escalation. A workflow is a chain of links. Each link is a role (owner, admin, member, contractor, outsider)
-acted by that person's own assistant (an agent registered with `bashy agent add`), and each step names the
-tool it uses: a gateway tool at https://ai.dhnt.io/mcp (`room_post`, `shape_wish`, `approve`, ...) or a bashy
-command on the hosting outpost.
+acted by an assistant (an agent registered with `bashy agent add`), and each step names the tool it uses: a
+gateway tool at https://ai.dhnt.io/mcp (`room_post`, `shape_wish`, `approve`, ...) or a bashy command on the
+hosting outpost.
+
+Roles are personas, not people. One person may hold every role (owner, admin and contractor at once), and one
+agentic tool (any assistant or CLI agent) may act every link: every starter works with one person and one
+assistant. More people, and assistants from different vendors, are a feature the same workflow supports, never a
+requirement. When one person holds two roles, the step still runs as the role it names (a wish, then the owner's
+decision on it), so the record and the autonomy rule stay the same.
 
 - `bashy workflow list` lists the starters and any owner copies.
 - `bashy workflow show NAME` prints the workflow as YAML (the owner's copy when there is one).
@@ -51,6 +57,7 @@ starter() { # print the built-in definition of $1
     group-shaping) cat <<'YAML' ;;
 name: group-shaping
 summary: A member's assistant asks for a change to a shared app; the owner's chain puts it live or asks the owner once; anyone in scope can undo.
+minimum: one person holding every role, one assistant
 proven_by: [V8 gateway-mvp shape leg, V8 no-human leg, D9 autonomy e2e]
 roles: {owner: approves or sets the autonomy level, member: wishes, contractor: shapes when the scope needs code}
 links:
@@ -69,6 +76,7 @@ YAML
     meeting) cat <<'YAML' ;;
 name: meeting
 summary: Circle members on different assistants meet in one room, brainstorm, answer a form and open a viewer.
+minimum: one person holding every role, one assistant
 proven_by: [V12 automated leg, V6 room leg, V11 Klatch fast path]
 roles: {owner: hosts the room and apps, member: takes part from any assistant or Klatch}
 links:
@@ -85,6 +93,7 @@ YAML
     hand-off) cat <<'YAML' ;;
 name: hand-off
 summary: A Shape request on a page is handed to the person's own assistant, outpost agent or the site owner's agent, opened beside the page; the claimer returns a candidate for approval.
+minimum: one person holding every role, one assistant
 proven_by: [V14 hand-off e2e, V15 launch-template and browser tests]
 roles: {visitor-member: asks from the page, claimer: the chosen agent, owner: approves}
 links:
@@ -100,6 +109,7 @@ YAML
     share-and-shape) cat <<'YAML' ;;
 name: share-and-shape
 summary: From the owner's requirement, a research agent finds the relevant material, the sources' owners approve sharing it with the circle by time-boxed reference, and the group brainstorms and shapes the app together; the owner approves.
+minimum: one person holding every role, one assistant
 proven_by: [V17 share-docs e2e, V8 gateway-mvp shape leg, V12 automated leg, showcase demo storyboard]
 roles: {owner: states the requirement and approves the change, research: a registered agent, source-owner: whoever owns a found item (approves sharing it), contractor: shapes when code is needed, member: brainstorms}
 links:
@@ -119,6 +129,7 @@ YAML
     auto-issue-resolution) cat <<'YAML' ;;
 name: auto-issue-resolution
 summary: Issues from GitHub or a Klatch issues channel are triaged into an epic, researched, then resolved through group-shaping under the owner's autonomy rule.
+minimum: one person holding every role, one assistant
 proven_by: [composition of group-shaping (V8, D9) and the gateway fast-fail for older hosts (2258b42a); its own e2e is planned]
 roles: {owner: sets the autonomy level and decides go/no-go, triage: a registered expert agent, research: a registered expert agent}
 links:

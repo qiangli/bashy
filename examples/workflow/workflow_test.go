@@ -102,6 +102,7 @@ func run(t *testing.T, home string, args ...string) (string, int) {
 type workflowDef struct {
 	Name     string            `yaml:"name"`
 	Summary  string            `yaml:"summary"`
+	Minimum  string            `yaml:"minimum"`
 	ProvenBy []string          `yaml:"proven_by"`
 	Roles    map[string]string `yaml:"roles"`
 	Links    []struct {
@@ -135,6 +136,9 @@ func TestStartersAreCompleteRecipes(t *testing.T) {
 		var w workflowDef
 		if err := yaml.Unmarshal([]byte(text), &w); err != nil {
 			t.Fatalf("%s is not valid YAML: %v\n%s", name, err, text)
+		}
+		if !strings.Contains(w.Minimum, "one person") || !strings.Contains(w.Minimum, "one assistant") {
+			t.Errorf("%s: must declare that one person and one assistant suffice, got %q", name, w.Minimum)
 		}
 		if w.Name != name || w.Summary == "" || len(w.ProvenBy) == 0 || len(w.Links) == 0 || len(w.Steps) == 0 {
 			t.Fatalf("%s: missing name, summary, proven_by, links or steps: %+v", name, w)
@@ -199,7 +203,7 @@ func TestUsageAndUnknownNames(t *testing.T) {
 	if _, code := run(t, home, "init", "nope"); code != 1 {
 		t.Error("init of a non-starter must exit 1")
 	}
-	if out, code := run(t, home, "--skill"); code != 0 || !strings.Contains(out, "name: workflow") {
+	if out, code := run(t, home, "--skill"); code != 0 || !strings.Contains(out, "name: workflow") || !strings.Contains(out, "Roles are personas") {
 		t.Errorf("--skill: exit %d: %s", code, out)
 	}
 }
