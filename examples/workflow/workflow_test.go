@@ -448,3 +448,77 @@ usage_peers: [sample-agent]
 		t.Fatalf("direct rate did not win: %s", report)
 	}
 }
+
+func TestWorkflowChainLinkUnlink(t *testing.T) {
+	home := t.TempDir()
+	fakeBashy := filepath.Join(home, "fake-bashy")
+	fake := "#!/bin/sh\nset -eu\nif [ \"$1\" = agent ] && [ \"$2\" = show ]; then\n  case \"$3\" in test-agent|contractor-agent) printf 'agent %s\\n' \"$3\"; exit 0;; *) exit 1;; esac\nfi\nexit 2\n"
+	if err := os.WriteFile(fakeBashy, []byte(fake), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	env := []string{"WORKFLOW_BASHY_BIN=" + fakeBashy}
+	call := func(args ...string) string {
+		t.Helper()
+		out, code := runWithEnv(t, home, env, args...)
+		if code != 0 {
+			t.Fatalf("%v: exit %d: %s", args, code, out)
+		}
+		return out
+	}
+	if out, code := runWithEnv(t, home, env, "init", "meeting"); code != 0 {
+		t.Fatalf("init: exit %d: %s", code, out)
+	}
+	// Solo: every role falls back to owner, and owner is the point of contact.
+	solo := call("chain", "meeting")
+	for _, want := range []string{"member: owner", "owner: owner", "point of contact: owner"} {
+		if !strings.Contains(solo, want) {
+			t.Errorf("solo chain lacks %q:\n%s", want, solo)
+		}
+	}
+	call("link", "meeting", "admin", "person:alice")
+	call("link", "meeting", "admin", "test-agent")
+	call("link", "meeting", "contractor", "contractor-agent")
+	chain := call("chain", "meeting")
+	for _, want := range []string{"admin: person:alice, test-agent", "contractor: contractor-agent", "point of contact: person:alice"} {
+		if !strings.Contains(chain, want) {
+			t.Errorf("chain lacks %q:\n%s", want, chain)
+		}
+	}
+	// Idempotent re-link: still exactly one contractor-agent.
+	call("link", "meeting", "contractor", "contractor-agent")
+	if got := call("chain", "meeting"); strings.Count(got, "contractor-agent") != 1 {
+		t.Errorf("re-link not idempotent:\n%s", got)
+	}
+	// Unknown agent is refused and leaves the chain unchanged.
+	if out, code := runWithEnv(t, home, env, "link", "meeting", "admin", "no-such-agent"); code != 1 || !strings.Contains(out, "unknown agent") {
+		t.Errorf("unknown agent: exit %d: %s", code, out)
+	}
+	if got := call("chain", "meeting"); strings.Contains(got, "no-such-agent") {
+		t.Errorf("refused agent was linked:\n%s", got)
+	}
+	// Unlink returns the role to owner; removing the admin restores owner as contact.
+	call("unlink", "meeting", "contractor", "contractor-agent")
+	call("unlink", "meeting", "admin", "person:alice")
+	call("unlink", "meeting", "admin", "test-agent")
+	after := call("chain", "meeting")
+	for _, want := range []string{"contractor: owner", "admin: owner", "point of contact: owner"} {
+		if !strings.Contains(after, want) {
+			t.Errorf("after unlink lacks %q:\n%s", want, after)
+		}
+	}
+	// A holder whose agent was removed reads as missing, not as a delegate.
+	call("link", "meeting", "contractor", "contractor-agent")
+	emptyFake := filepath.Join(home, "fake-bashy-empty")
+	if err := os.WriteFile(emptyFake, []byte("#!/bin/sh\nexit 1\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	out, code := runWithEnv(t, home, []string{"WORKFLOW_BASHY_BIN=" + emptyFake}, "chain", "meeting")
+	if code != 0 || !strings.Contains(out, "contractor: contractor-agent (missing)") {
+		t.Errorf("missing agent: exit %d: %s", code, out)
+	}
+	// The owner's YAML copy persisted the holders (via the lens round-trip).
+	raw, err := os.ReadFile(filepath.Join(home, "workflows", "meeting.yaml"))
+	if err != nil || !strings.Contains(string(raw), "contractor-agent") {
+		t.Errorf("owner copy lacks holder: %v\n%s", err, raw)
+	}
+}

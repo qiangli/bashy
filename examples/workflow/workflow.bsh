@@ -3,7 +3,7 @@
 ~~~skill as guide
 ---
 name: workflow
-description: "Starter workflows for a small business run by its owner with AI help. Use list, show and init for recipes, and start, charge, finish and overdue for run budgets."
+description: "Starter workflows for a small business run by its owner with AI help. Use list, show and init for recipes, link, unlink and chain for team invites, and start, charge, finish and overdue for run budgets."
 metadata:
   requires: "has=bashy has=python3"
 ---
@@ -42,6 +42,15 @@ decision.
 - `bashy workflow show NAME` prints the workflow as YAML (the owner's copy when there is one).
 - `bashy workflow init NAME [--force]` copies a starter to `$BASHY_HOME/workflows/NAME.yaml`, the owner's own
   copy. Reshape it like any shaped artifact: a wish (`shape_wish`) or a contractor's edit, checked, approved, undoable.
+- `bashy workflow link NAME ROLE WHO` puts WHO into ROLE's link on the owner's copy (initializing it first if
+  missing). WHO is a registered agent (checked with `bashy agent show`) or `person:ID` for a person (an admin, a
+  contractor, a co-owner). Several holders per role are allowed; co-owners: any one decides. Re-linking the same
+  WHO is idempotent. Registering or changing credentials stays the owner's decision; this verb never touches secrets.
+- `bashy workflow unlink NAME ROLE WHO` removes WHO from ROLE's link. A role left empty falls back to `owner`
+  (solo), so no step is ever orphaned.
+- `bashy workflow chain NAME` prints role to holders, in link order, plus the point of contact (admin if present,
+  else owner). A holder that is neither `owner` nor `person:ID` and no longer resolves with `bashy agent show`
+  reads as `(missing)`; a runner then escalates instead of delegating to it.
 - `bashy workflow start NAME [--id RUN]` prints a run ID and records its start and budget in
   `$BASHY_HOME/workflows/runs/RUN.json`. Budgets can set a time limit such as `2h`, `1d`, `7d` or
   `3d per item`, plus limits for dollars, tokens or any named unit. Existing recipes with `timebox` still work.
@@ -86,7 +95,7 @@ PROG=workflow
 STARTERS="group-shaping meeting hand-off share-and-shape auto-issue-resolution video-production"
 
 usage() {
-    echo "Usage: bashy $PROG list | show NAME | init NAME [--force] | start NAME [--id RUN] | charge RUN UNIT=AMOUNT... | finish RUN [ok|failed] | overdue [--escalate] [--json] | costs [init|show|check] | --skill" >&2
+    echo "Usage: bashy $PROG list | show NAME | init NAME [--force] | link NAME ROLE WHO | unlink NAME ROLE WHO | chain NAME | start NAME [--id RUN] | charge RUN UNIT=AMOUNT... | finish RUN [ok|failed] | overdue [--escalate] [--json] | costs [init|show|check] | --skill" >&2
     exit 2
 }
 
@@ -237,6 +246,120 @@ valid_name() {
         [a-zA-Z0-9]*) [[ "$1" != *[^a-zA-Z0-9._-]* ]] || usage ;;
         *) usage ;;
     esac
+}
+
+valid_holder() {
+    case "$1" in
+        person:[a-zA-Z0-9]*) [[ "$1" != *[!a-zA-Z0-9._:-]* ]] || usage ;;
+        owner) ;;
+        [a-zA-Z0-9]*) [[ "$1" != *[^a-zA-Z0-9._-]* ]] || usage ;;
+        *) usage ;;
+    esac
+}
+
+ensure_owner_copy() {
+    dest="$(user_dir)/$1.yaml"
+    if [ ! -f "$dest" ]; then
+        is_starter "$1" || { echo "$PROG: no workflow named $1 (see bashy $PROG list)" >&2; exit 1; }
+        mkdir -p "$(user_dir)"
+        starter "$1" > "$dest"
+    fi
+}
+
+workflow_links() { # $1=link|unlink|chain, $2=json, $3=role, $4=who; prints chain text or new json
+    local runtime=${BASHY_SELF:-$BASH}
+    python3 - "${WORKFLOW_BASHY_BIN:-$runtime}" "$@" <<'PYTHON'
+import json, subprocess, sys
+bashy, command, definition = sys.argv[1], sys.argv[2], json.loads(sys.argv[3])
+role = sys.argv[4] if len(sys.argv) > 4 else ""
+who = sys.argv[5] if len(sys.argv) > 5 else ""
+if not isinstance(definition, dict):
+    raise SystemExit("workflow: recipe must be a YAML mapping")
+links = definition.get("links")
+if links is None:
+    links = definition["links"] = []
+if not isinstance(links, list):
+    raise SystemExit("workflow: links must be a list")
+cache = {}
+def known(holder):
+    if holder == "owner" or holder.startswith("person:"):
+        return True
+    if holder not in cache:
+        try:
+            cache[holder] = subprocess.run([bashy, "agent", "show", holder], capture_output=True, text=True, timeout=30).returncode == 0
+        except (OSError, subprocess.TimeoutExpired):
+            cache[holder] = False
+    return cache[holder]
+def holders(link):
+    value = link.get("holders") if isinstance(link, dict) else None
+    return [str(item) for item in value] if isinstance(value, list) and value else []
+def find_link(target):
+    for link in links:
+        if isinstance(link, dict) and link.get("role") == target:
+            return link
+    return None
+def effective(target):
+    link = find_link(target)
+    return holders(link) if link else []
+if command == "link":
+    if who.startswith("person:"):
+        if not who[len("person:"):]:
+            raise SystemExit("workflow: person holder needs an ID, e.g. person:alice")
+    elif who != "owner" and not known(who):
+        raise SystemExit(f"workflow: unknown agent {who} (register it with bashy agent add, or use person:ID)")
+    link = find_link(role)
+    if link is None:
+        link = {"role": role, "holders": []}
+        links.append(link)
+    current = holders(link)
+    if who not in current:
+        current.append(who)
+    link["holders"] = current
+    print(json.dumps(definition))
+elif command == "unlink":
+    link = find_link(role)
+    if link is not None:
+        link["holders"] = [item for item in holders(link) if item != who]
+    print(json.dumps(definition))
+elif command == "chain":
+    order = []
+    for link in links:
+        if isinstance(link, dict) and link.get("role") and link["role"] not in order:
+            order.append(link["role"])
+    roles = definition.get("roles")
+    if isinstance(roles, dict):
+        for item in roles:
+            if item not in order:
+                order.append(item)
+    steps = definition.get("steps")
+    if isinstance(steps, list):
+        for step in steps:
+            actor = step.get("actor") if isinstance(step, dict) else None
+            if actor and actor != "owner-policy" and actor not in order:
+                order.append(actor)
+    def render(holder):
+        return holder if known(holder) else f"{holder} (missing)"
+    for item in order:
+        current = effective(item) or ["owner"]
+        print(f"{item}: {', '.join(render(holder) for holder in current)}")
+    admin = effective("admin")
+    if admin:
+        poc = admin[0]
+    else:
+        owners = effective("owner")
+        poc = owners[0] if owners else "owner"
+    print(f"point of contact: {render(poc)}")
+else:
+    raise SystemExit(f"workflow: unknown link command {command}")
+PYTHON
+}
+
+save_workflow_json() { # $1=name, $2=json
+    local runtime=${BASHY_SELF:-$BASH}
+    dest="$(user_dir)/$1.yaml"
+    tmp="$dest.tmp.$$"
+    printf '%s' "$2" | "$runtime" lens -f json -t yaml > "$tmp" || { rm -f "$tmp"; return 1; }
+    mv "$tmp" "$dest"
 }
 
 starter_costs() {
@@ -679,6 +802,22 @@ init)
     mkdir -p "$(user_dir)"
     starter "$name" > "$dest"
     echo "$PROG: wrote $dest; reshape it with a wish or an edit, then bashy $PROG show $name"
+    ;;
+link|unlink)
+    [ $# -eq 3 ] || usage
+    valid_name "$1"
+    valid_name "$2"
+    valid_holder "$3"
+    ensure_owner_copy "$1"
+    definition=$(show_workflow "$1" | "$runtime" lens -f yaml -t json) || exit 1
+    updated=$(workflow_links "$cmd" "$definition" "$2" "$3") || exit 1
+    save_workflow_json "$1" "$updated"
+    ;;
+chain)
+    [ $# -eq 1 ] || usage
+    valid_name "$1"
+    definition=$(show_workflow "$1" | "$runtime" lens -f yaml -t json) || exit 1
+    workflow_links chain "$definition"
     ;;
 start)
     [ $# -eq 1 ] || [ $# -eq 3 ] || usage
