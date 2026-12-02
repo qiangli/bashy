@@ -1,0 +1,241 @@
+#!/usr/bin/env -S bashy --bashsharp
+
+~~~skill as guide
+---
+name: backup-pull
+description: "Pull backup: this machine copies the files it is missing from a peer outpost's backup folder, only while the peer is on the same LAN. Append-only: nothing is deleted here and nothing changes on the peer. Register once with `bashy backup-pull add HOST:DIR DEST [--every 30m] [--window 14:00-22:00]` (a bashy schedule job)."
+metadata:
+  requires: "has=bashy has=outpost"
+---
+# Pull backup from a peer outpost
+
+The source keeps dated copies in one folder (for example an app's nightly
+backup). Each backup machine pulls; the source runs nothing new and is
+never written to. Several machines can pull from the same source.
+
+- `bashy backup-pull add HOST:DIR DEST [--glob PAT] [--every 1h] [--window HH:MM-HH:MM]`
+  registers a job (`bashy schedule`, default every hour) and turns on
+  outpost's `schedule` unit. Register once and you are done. `--window`
+  limits the checks to a local-time window, e.g. `--every 30m --window
+  14:00-22:00`; a window may cross midnight (`22:00-06:00`). With a window
+  the job is a cron that fires only inside it (`*/30 14-21 * * *`), so
+  nothing runs in the off hours.
+- `bashy backup-pull run HOST:DIR DEST [--glob PAT] [--window HH:MM-HH:MM] [--any-route] [--json]`
+  does one pass: outside the window it does nothing; `outpost reach HOST`
+  must say the peer is on the LAN
+  (`--any-route` lifts that); it lists DIR with `outpost ssh exec`, then
+  fetches each file missing from DEST with `outpost scp` (to NAME.part,
+  size-checked, then renamed). Files already in DEST are never touched.
+- `bashy backup-pull status DEST [--max-age-hours 26] [--json]` reads the
+  last pass; it exits 3 when the newest copy is older than the limit.
+- `bashy backup-pull rm HOST:DIR DEST` removes the job; copies stay.
+
+Reaching the peer needs an elevation: run `outpost connect HOST` once (the
+OS password of the peer's outpost user). When it lapses, a pass records
+`needs-elevation` and the next pass after `outpost connect` catches up.
+Exit codes: 0 ok or skipped (not on LAN), 2 usage, 3 stale, 4 cannot list,
+5 some copies failed.
+~~~
+
+set -u
+export BASHY_HINTS=off
+PROG=backup-pull
+OUTPOST=${BACKUP_PULL_OUTPOST_BIN:-outpost}
+BASHY=${BACKUP_PULL_BASHY_BIN:-bashy}
+
+usage() {
+    echo "Usage: bashy $PROG add|run HOST:DIR DEST [--glob PAT] [--every 1h] [--window HH:MM-HH:MM] [--any-route] [--json]" >&2
+    echo "       bashy $PROG status DEST [--max-age-hours N] [--json]" >&2
+    echo "       bashy $PROG rm HOST:DIR DEST" >&2
+    exit 2
+}
+
+json_str() { # JSON string literal for $1
+    local s=${1//\\/\\\\}
+    s=${s//\"/\\\"}
+    printf '"%s"' "$s"
+}
+
+newest_local() { # newest copy in $dest (name), skipping dot files and .part
+    ls -1t "$dest" 2>/dev/null | grep -v '^\.' | grep -v '\.part$' | head -n 1
+}
+
+write_status() { # state copied failed note
+    local newest
+    newest=$(newest_local)
+    mkdir -p "$dest"
+    printf '{"schema":"bashy-backup-pull-v1","at":%s,"source":%s,"state":%s,"copied":%d,"failed":%d,"newest":%s,"note":%s}\n' \
+        "$(json_str "$(date -u +%Y-%m-%dT%H:%M:%SZ)")" "$(json_str "$host:$dir")" "$(json_str "$1")" \
+        "$2" "$3" "$(json_str "$newest")" "$(json_str "$4")" > "$dest/.backup-pull.json"
+    if [ "$json" = 1 ]; then cat "$dest/.backup-pull.json"; else echo "$PROG: $1 ($2 copied, $3 failed) $4"; fi
+}
+
+job_name() { printf 'backup-pull %s:%s' "$host" "$dir"; }
+
+job_ids() { # ids of the scheduled jobs carrying this source's name
+    local want id name
+    want=$(job_name)
+    "$BASHY" schedule list --json 2>/dev/null | jq -r '.jobs[]? | "\(.id)\t\(.name)"' 2>/dev/null |
+        while IFS='	' read -r id name; do [ "$name" = "$want" ] && printf '%s\n' "$id"; done
+}
+
+drop_jobs() { local id; for id in $(job_ids); do "$BASHY" schedule rm "$id" >/dev/null || return 1; done; }
+
+cmd=${1:-}
+[ -n "$cmd" ] || usage
+shift
+case "$cmd" in
+    --skill) sed -n '/^~~~skill as guide$/,/^~~~$/p' "$0" | sed '1d;$d'; exit 0 ;;
+    -h|--help) usage ;;
+esac
+
+host=; dir=; dest=; glob='*'; every=1h; window=; any_route=0; json=0; max_age=26
+pos=()
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --glob) glob=${2:?}; shift 2 ;;
+        --every) every=${2:?}; shift 2 ;;
+        --window) window=${2:?}; shift 2 ;;
+        --max-age-hours) max_age=${2:?}; shift 2 ;;
+        --any-route) any_route=1; shift ;;
+        --json) json=1; shift ;;
+        -*) usage ;;
+        *) pos+=("$1"); shift ;;
+    esac
+done
+
+if [ "$cmd" = status ]; then
+    [ "${#pos[@]}" = 1 ] || usage
+    dest=${pos[0]}
+    [ -f "$dest/.backup-pull.json" ] && cat "$dest/.backup-pull.json" || echo "$PROG: no pass recorded in $dest"
+    newest=$(newest_local)
+    [ -n "$newest" ] || { echo "$PROG: no copies in $dest" >&2; exit 3; }
+    age=$(( ( $(date +%s) - $(date -r "$dest/$newest" +%s) ) / 3600 ))
+    if [ "$age" -gt "$max_age" ]; then echo "$PROG: newest copy $newest is ${age}h old (limit ${max_age}h)" >&2; exit 3; fi
+    exit 0
+fi
+
+[ "${#pos[@]}" = 2 ] || usage
+case "${pos[0]}" in *:?*) ;; *) usage ;; esac
+host=${pos[0]%%:*}; dir=${pos[0]#*:}; dest=${pos[1]}
+
+hhmm() { # minutes since midnight for HH:MM, or fail
+    case "$1" in [0-9]:[0-5][0-9]|[01][0-9]:[0-5][0-9]|2[0-3]:[0-5][0-9]) ;; *) return 1 ;; esac
+    echo $(( 10#${1%%:*} * 60 + 10#${1#*:} ))
+}
+if [ -n "$window" ]; then
+    win_from=$(hhmm "${window%%-*}") && win_to=$(hhmm "${window#*-}") || usage
+fi
+
+cron_for() { # a 5-field cron that fires only inside the window, or fail
+    local step unit min last_h hours
+    case "$every" in
+        *m) step=${every%m}; unit=m ;;
+        *h) step=${every%h}; unit=h ;;
+        *) return 1 ;;
+    esac
+    case "$step" in ''|*[!0-9]*) return 1 ;; esac
+    [ "$step" -gt 0 ] || return 1
+    last_h=$(( ( (win_to + 1439) % 1440 ) / 60 ))
+    if [ "$win_from" -lt "$win_to" ] || [ "$win_to" = 0 ]; then
+        hours="$((win_from / 60))-$last_h"
+    else
+        hours="$((win_from / 60))-23,0-$last_h"
+    fi
+    if [ "$unit" = m ]; then
+        [ $((60 % step)) = 0 ] && [ "$step" -lt 60 ] || return 1
+        echo "*/$step $hours * * *"
+    else
+        min=$((win_from % 60))
+        if [ "$step" = 1 ]; then echo "$min $hours * * *"
+        elif [ "${hours#*,}" = "$hours" ]; then echo "$min $hours/$step * * *"
+        else return 1
+        fi
+    fi
+}
+
+in_window() { # now (local time) inside [from, to); a window may cross midnight
+    [ -n "$window" ] || return 0
+    local now
+    now=$(hhmm "${BACKUP_PULL_NOW:-$(date +%H:%M)}") || return 1
+    if [ "$win_from" -le "$win_to" ]; then
+        [ "$now" -ge "$win_from" ] && [ "$now" -lt "$win_to" ]
+    else
+        [ "$now" -ge "$win_from" ] || [ "$now" -lt "$win_to" ]
+    fi
+}
+
+case "$cmd" in
+add)
+    drop_jobs || exit 1
+    run_args=(run "$host:$dir" "$dest" --glob "$glob")
+    [ -z "$window" ] || run_args+=(--window "$window")
+    when=(--every "$every")
+    if [ -n "$window" ]; then
+        # Fire only inside the window, so nothing wakes up in the off hours.
+        cron=$(cron_for) || { echo "$PROG: --every $every does not fit a cron inside $window (use Nm dividing 60, or Nh)" >&2; exit 2; }
+        when=(--cron "$cron")
+    fi
+    "$BASHY" schedule add "${when[@]}" --name "$(job_name)" -- \
+        "$BASHY" "$PROG" "${run_args[@]}" || exit 1
+    "$OUTPOST" builtins set --service schedule=on >/dev/null 2>&1 ||
+        echo "$PROG: turn on the scheduler: outpost builtins set --service schedule=on" >&2
+    echo "$PROG: registered '$(job_name)' ${cron:+(cron $cron) }every $every${window:+ within $window} into $dest"
+    echo "$PROG: once, if not done: outpost connect $host"
+    exit 0 ;;
+rm)
+    drop_jobs || exit 1
+    echo "$PROG: removed '$(job_name)'; copies in $dest stay"
+    exit 0 ;;
+run) ;;
+*) usage ;;
+esac
+
+mkdir -p "$dest"
+if ! in_window; then
+    write_status outside-window 0 0 "checks only within $window"
+    exit 0
+fi
+reach=$("$OUTPOST" reach "$host" 2>/dev/null)
+route=$(printf '%s' "$reach" | jq -r '.route // "offline"' 2>/dev/null)
+endpoint=$(printf '%s' "$reach" | jq -r '.endpoint // ""' 2>/dev/null)
+on_lan=0
+[ "$route" = lan ] && on_lan=1
+case "$endpoint" in *link=lan*) on_lan=1 ;; esac
+if [ "$on_lan" = 0 ] && [ "$any_route" = 0 ]; then
+    write_status not-on-lan 0 0 "route=${route:-offline}; waits for the LAN"
+    exit 0
+fi
+
+if ! listing=$("$OUTPOST" ssh exec "$host" -- ls -l "$dir" 2>&1); then
+    case "$listing" in
+        *elevat*|*"outpost connect"*) write_status needs-elevation 0 0 "run: outpost connect $host" ;;
+        *) write_status list-failed 0 0 "$(printf '%s' "$listing" | head -n 1)" ;;
+    esac
+    exit 4
+fi
+
+copied=0; failed=0
+while read -r perm links owner group size m d t name; do
+    case "$perm" in -*) ;; *) continue ;; esac
+    case "$name" in ''|.*|*/*|*' '*) continue ;; esac
+    # shellcheck disable=SC2254
+    case "$name" in $glob) ;; *) continue ;; esac
+    [ -f "$dest/$name" ] && continue
+    if "$OUTPOST" scp "$host:$dir/$name" "$dest/$name.part" >/dev/null 2>&1 &&
+        [ "$(wc -c < "$dest/$name.part" | tr -d ' ')" = "$size" ]; then
+        mv "$dest/$name.part" "$dest/$name"
+        copied=$((copied + 1))
+    else
+        rm -f "$dest/$name.part"
+        failed=$((failed + 1))
+    fi
+done <<EOF
+$listing
+EOF
+
+if [ "$failed" -gt 0 ]; then
+    write_status partial "$copied" "$failed" "retried on the next pass"
+    exit 5
+fi
+write_status ok "$copied" 0 ""
