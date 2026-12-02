@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/qiangli/yoke/pkg/browser/wire"
+	"github.com/qiangli/yoke/pkg/meet"
 )
 
 const fakeConnectRecipes = `
@@ -477,5 +478,148 @@ func TestGatewayConnectRankedVendors(t *testing.T) {
 	}
 	if f := recipes["grok"].FreeTier; f == nil || f.Custom != "unknown" {
 		t.Errorf("grok free tier must stay unknown until a vendor page says otherwise: %+v", f)
+	}
+}
+
+// The launch templates behind the Shape button's "open in my assistant" are
+// catalog data. A prefill parameter is on record only from a live check, and
+// only a verified one reaches the Shape forms.
+func TestGatewayConnectLaunchTemplates(t *testing.T) {
+	recipes, err := readConnectRecipes(connectRecipes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var launches int
+	for id, r := range recipes {
+		if r.Launch == nil {
+			continue
+		}
+		launches++
+		if r.Reuse == "" && r.Settings == "" {
+			t.Errorf("%s: a launch entry needs a web assistant, and this client has no settings page", id)
+		}
+	}
+	if launches == 0 {
+		t.Fatal("the embedded catalog has no launch entry")
+	}
+	for _, l := range shapeLaunchers(recipes) {
+		if len(l.Clients) == 0 || !strings.HasPrefix(l.URL, "https://") {
+			t.Errorf("projected entry: %+v", l)
+		}
+	}
+
+	ok := connectLaunch{URL: "https://assistant.example/new", Clients: []string{"Fixture"}, Prefill: "verified", Param: "q", Verified: "live 2026-12-02"}
+	if err := ok.validate(); err != nil {
+		t.Fatalf("a verified entry was refused: %v", err)
+	}
+	for name, edit := range map[string]func(*connectLaunch){
+		"http url":                func(l *connectLaunch) { l.URL = "http://assistant.example/new" },
+		"query in url":            func(l *connectLaunch) { l.URL = "https://assistant.example/new?q=x" },
+		"no clients":              func(l *connectLaunch) { l.Clients = nil },
+		"padded client":           func(l *connectLaunch) { l.Clients = []string{" Fixture"} },
+		"unknown status":          func(l *connectLaunch) { l.Prefill = "probably" },
+		"verified without param":  func(l *connectLaunch) { l.Param = "" },
+		"param is not a name":     func(l *connectLaunch) { l.Param = "q=1&send" },
+		"verified from docs":      func(l *connectLaunch) { l.Verified = "docs 2026-12-02" },
+		"verified without a date": func(l *connectLaunch) { l.Verified = "" },
+		"unsupported with param":  func(l *connectLaunch) { l.Prefill = "unsupported" },
+		"unsupported, no date":    func(l *connectLaunch) { l.Prefill, l.Param, l.Verified = "unsupported", "", "" },
+		"unchecked with param":    func(l *connectLaunch) { l.Prefill, l.Verified = "unchecked", "" },
+		"unchecked with a date":   func(l *connectLaunch) { l.Prefill, l.Param = "unchecked", "" },
+	} {
+		bad := ok
+		edit(&bad)
+		if err := bad.validate(); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+
+	fixture := fakeConnectRecipes + `
+  launch: {url: "https://guide.example/chat", clients: [Guide App], prefill: unsupported, verified: live 2026-12-02, note: the q parameter sends on arrival}
+prefilled:
+  title: Prefilled
+  settings: https://prefilled.example/settings
+  steps:
+    - {instruction: Paste the MCP server URL.}
+  launch: {url: "https://prefilled.example/new", clients: [Prefilled], prefill: verified, param: q, verified: live 2026-12-02}
+pending:
+  title: Pending
+  settings: https://pending.example/settings
+  steps:
+    - {instruction: Paste the MCP server URL.}
+  launch: {url: "https://pending.example/", clients: [Pending], prefill: unchecked}
+`
+	fake, err := readConnectRecipes(fixture)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, l := range shapeLaunchers(fake) {
+		got[l.Clients[0]] = l.URL + " " + l.Prefill
+	}
+	want := map[string]string{"Guide App": "https://guide.example/chat ", "Prefilled": "https://prefilled.example/new q", "Pending": "https://pending.example/ "}
+	if fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Fatalf("projected %v, want %v: only a verified parameter is passed on", got, want)
+	}
+	// One client name opens one UI.
+	if _, err := readConnectRecipes(strings.Replace(fixture, "clients: [Pending]", "clients: [prefilled]", 1)); err == nil || !strings.Contains(err.Error(), "also claimed") {
+		t.Errorf("a client name claimed twice was accepted: %v", err)
+	}
+
+	// The owner's live check prints an address and opens nothing.
+	check := func(args ...string) (string, string, error) {
+		t.Helper()
+		cmd := newConnectCmd(fake, func(context.Context, int) (connectBrowser, func(), error) {
+			t.Fatal("--launch-check reached for the browser")
+			return nil, nil, nil
+		})
+		var out, errOut bytes.Buffer
+		cmd.SetOut(&out)
+		cmd.SetErr(&errOut)
+		cmd.SetArgs(args)
+		err := cmd.Execute()
+		return strings.TrimSpace(out.String()), errOut.String(), err
+	}
+	probe := url.QueryEscape(connectLaunchProbe)
+	if out, hint, err := check("prefilled", "--launch-check"); err != nil || out != "https://prefilled.example/new?q="+probe || !strings.Contains(hint, "was not sent") {
+		t.Errorf("recorded parameter: %q %q %v", out, hint, err)
+	}
+	if out, _, err := check("pending", "--launch-check"); err != nil || out != "https://pending.example/" {
+		t.Errorf("no parameter on record: %q %v", out, err)
+	}
+	if out, _, err := check("pending", "--launch-check", "--prefill-param", "prompt"); err != nil || out != "https://pending.example/?prompt="+probe {
+		t.Errorf("candidate parameter: %q %v", out, err)
+	}
+	if _, _, err := check("fixture", "--launch-check"); err == nil {
+		t.Error("a client with no launch entry printed an address")
+	}
+}
+
+// The embedded catalog reaches the Shape forms through pkg/meet: a request
+// that waits for a client the catalog names carries that entry's address,
+// and the message is in the address only for a verified parameter.
+func TestGatewayConnectLaunchReachesShapeForms(t *testing.T) {
+	recipes, err := readConnectRecipes(connectRecipes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for id, r := range recipes {
+		if r.Launch == nil {
+			continue
+		}
+		req := &meet.ShapeRequest{ID: "r1", Room: "room-1", State: meet.ShapeOpen,
+			To: meet.ShapeParty{Member: "member@example.test", Client: strings.ToUpper(r.Launch.Clients[0])}}
+		l := meet.ShapeLaunchFor(req)
+		if l == nil || !strings.HasPrefix(l.URL, r.Launch.URL) || !strings.Contains(l.Text, "room-1") || !strings.Contains(l.Text, "r1") {
+			t.Errorf("%s: launch %+v", id, l)
+			continue
+		}
+		if verified := r.Launch.Prefill == "verified"; l.Prefilled != verified || (!verified && l.URL != r.Launch.URL) {
+			t.Errorf("%s: prefill %s but the form was told prefilled=%v at %s", id, r.Launch.Prefill, l.Prefilled, l.URL)
+		}
+	}
+	if l := meet.ShapeLaunchFor(&meet.ShapeRequest{ID: "r1", Room: "room-1", State: meet.ShapeOpen,
+		To: meet.ShapeParty{Member: "member@example.test", Client: "a client the catalog does not name"}}); l != nil {
+		t.Errorf("an unknown client got a launch: %+v", l)
 	}
 }

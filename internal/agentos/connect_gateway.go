@@ -15,12 +15,15 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/qiangli/coreutils/tool"
 	"github.com/qiangli/yoke/pkg/browser/live"
 	"github.com/qiangli/yoke/pkg/browser/wire"
+	"github.com/qiangli/yoke/pkg/meet"
 	"github.com/spf13/cobra"
 	"gopkg.in/yaml.v3"
 )
@@ -51,6 +54,123 @@ type connectRecipe struct {
 	FreeTier      *connectFreeTier   `yaml:"free_tier"`
 	Automation    *connectAutomation `yaml:"automation"`
 	Desktop       *connectDesktop    `yaml:"desktop"`
+	Launch        *connectLaunch     `yaml:"launch"`
+}
+
+// connectLaunch records where an assistant's own UI opens for the Shape
+// button's "open in my assistant", and whether that UI takes a prompt in its
+// address. A prefill parameter is recorded only after a live check in a
+// signed-in browser showed BOTH that the text appears in the composer and
+// that it is not sent; an assistant whose parameter sends on arrival is
+// recorded unsupported. Without a verified parameter the Shape form copies
+// the request and opens the UI bare. A reuse entry does not inherit it: the
+// claim is about one product's page.
+type connectLaunch struct {
+	URL      string   `yaml:"url"`      // the page that starts a new conversation, HTTPS, no query
+	Clients  []string `yaml:"clients"`  // the OAuth client names (as registered) this UI serves
+	Prefill  string   `yaml:"prefill"`  // verified | unsupported | unchecked
+	Param    string   `yaml:"param"`    // the query parameter; only with prefill: verified
+	Verified string   `yaml:"verified"` // "live YYYY-MM-DD"; required unless unchecked
+	Note     string   `yaml:"note"`     // what the check saw
+}
+
+var (
+	launchVerified = regexp.MustCompile(`^live \d{4}-\d{2}-\d{2}$`)
+	launchParam    = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_-]*$`)
+)
+
+func (l *connectLaunch) validate() error {
+	if l == nil {
+		return nil
+	}
+	if err := httpsURL(l.URL); err != nil {
+		return fmt.Errorf("launch.url: %w", err)
+	}
+	if u, _ := url.Parse(l.URL); u.RawQuery != "" || u.Fragment != "" {
+		return errors.New("launch.url must have no query or fragment; the prefill parameter is launch.param")
+	}
+	if len(l.Clients) == 0 {
+		return errors.New("launch.clients needs at least one OAuth client name")
+	}
+	for _, c := range l.Clients {
+		if strings.TrimSpace(c) == "" || c != strings.TrimSpace(c) {
+			return errors.New("launch.clients has an empty or padded name")
+		}
+	}
+	switch l.Prefill {
+	case "verified":
+		if !launchParam.MatchString(l.Param) {
+			return errors.New("launch.param is required when prefill is verified")
+		}
+	case "unsupported", "unchecked":
+		if l.Param != "" {
+			return errors.New("launch.param is recorded only when prefill is verified")
+		}
+	default:
+		return errors.New("launch.prefill must be verified, unsupported or unchecked")
+	}
+	if l.Prefill == "unchecked" {
+		if l.Verified != "" {
+			return errors.New("launch.verified has a date but prefill is unchecked")
+		}
+	} else if !launchVerified.MatchString(l.Verified) {
+		return errors.New("launch.verified must be \"live YYYY-MM-DD\": prefill is recorded from a live check only")
+	}
+	return nil
+}
+
+// probeURL is the address a person opens to check a prefill parameter: the
+// recorded one, or a candidate to try. The message says not to send it.
+func (l *connectLaunch) probeURL(candidate string) (string, error) {
+	param := l.Param
+	if candidate != "" {
+		param = candidate
+	}
+	if !launchParam.MatchString(param) {
+		return l.URL, nil
+	}
+	u, err := url.Parse(l.URL)
+	if err != nil {
+		return "", err
+	}
+	u.RawQuery = url.Values{param: {connectLaunchProbe}}.Encode()
+	return u.String(), nil
+}
+
+const connectLaunchProbe = "dhnt prefill check: do not send this message"
+
+// shapeLaunchers projects the catalog's launch entries for the Shape
+// button. Only a verified parameter is passed on.
+func shapeLaunchers(recipes map[string]connectRecipe) []meet.ShapeLauncher {
+	ids := make([]string, 0, len(recipes))
+	for id, r := range recipes {
+		if r.Launch != nil {
+			ids = append(ids, id)
+		}
+	}
+	sort.Strings(ids)
+	out := make([]meet.ShapeLauncher, 0, len(ids))
+	for _, id := range ids {
+		l := recipes[id].Launch
+		entry := meet.ShapeLauncher{Clients: l.Clients, URL: l.URL}
+		if l.Prefill == "verified" {
+			entry.Prefill = l.Param
+		}
+		out = append(out, entry)
+	}
+	return out
+}
+
+// The Shape forms (console page, browser extension) ask pkg/meet where an
+// assistant's UI opens; the catalog is read once, on first use.
+func init() {
+	meet.SetShapeLaunchers(sync.OnceValue(func() []meet.ShapeLauncher {
+		recipes, err := readConnectRecipes(connectRecipes)
+		if err != nil {
+			return nil
+		}
+		return shapeLaunchers(recipes)
+	}))
 }
 
 // connectDesktop records the vendor's own desktop app for one assistant:
@@ -241,9 +361,21 @@ func readConnectRecipes(data string) (map[string]connectRecipe, error) {
 	if err := dec.Decode(&recipes); err != nil {
 		return nil, err
 	}
+	clients := map[string]string{}
 	for id, recipe := range recipes {
 		if err := recipe.validate(recipes); err != nil {
 			return nil, fmt.Errorf("recipe %q: %w", id, err)
+		}
+		if recipe.Launch == nil {
+			continue
+		}
+		// One client name opens one UI.
+		for _, c := range recipe.Launch.Clients {
+			key := strings.ToLower(c)
+			if other, taken := clients[key]; taken && other != id {
+				return nil, fmt.Errorf("recipe %q: launch.clients %q is also claimed by %q", id, c, other)
+			}
+			clients[key] = id
 		}
 	}
 	return recipes, nil
@@ -260,6 +392,9 @@ func (r connectRecipe) validate(recipes map[string]connectRecipe) error {
 		return err
 	}
 	if err := r.Desktop.validate(); err != nil {
+		return err
+	}
+	if err := r.Launch.validate(); err != nil {
 		return err
 	}
 	if r.Browser && (r.Automation == nil || r.Automation.UI != "allowed") {
@@ -605,7 +740,8 @@ func (c connectCLI) install(ctx context.Context, endpoint string, stdout, stderr
 
 func newConnectCmd(recipes map[string]connectRecipe, openBrowser func(context.Context, int) (connectBrowser, func(), error)) *cobra.Command {
 	var origin, browserName string
-	var cli, guide, noOpen, installLink bool
+	var cli, guide, noOpen, installLink, launchCheck bool
+	var prefillParam string
 	cmd := &cobra.Command{
 		Use:          "connect --gateway <client>",
 		Short:        "Connect a client to Bashy with human approval",
@@ -619,6 +755,20 @@ func newConnectCmd(recipes map[string]connectRecipe, openBrowser func(context.Co
 			endpoint, err := connectEndpoint(origin)
 			if err != nil {
 				return err
+			}
+			if launchCheck {
+				// The owner's live check of prompt prefill: print the address
+				// to open by hand. Nothing is opened or driven from here.
+				if r.Launch == nil {
+					return errors.New("this client has no launch entry")
+				}
+				link, err := r.Launch.probeURL(prefillParam)
+				if err != nil {
+					return err
+				}
+				fmt.Fprintln(cmd.OutOrStdout(), link)
+				fmt.Fprintf(cmd.ErrOrStderr(), "prefill: %s. Open the address signed in. Record verified only when the message is in the composer and was not sent; record unsupported when it is absent or was sent.\n", r.Launch.Prefill)
+				return nil
 			}
 			if installLink {
 				src := r
@@ -687,7 +837,9 @@ func newConnectCmd(recipes map[string]connectRecipe, openBrowser func(context.Co
 	cmd.Flags().BoolVar(&guide, "guide", false, "generate the guided connect sheet")
 	cmd.Flags().BoolVar(&noOpen, "no-open", false, "write the fallback sheet without opening it")
 	cmd.Flags().BoolVar(&installLink, "install-link", false, "print the one-click install link for this client and exit")
-	cmd.MarkFlagsMutuallyExclusive("cli", "guide", "install-link")
+	cmd.Flags().BoolVar(&launchCheck, "launch-check", false, "print the address for a live check of this assistant's prompt prefill and exit")
+	cmd.Flags().StringVar(&prefillParam, "prefill-param", "", "with --launch-check: a candidate query parameter to try")
+	cmd.MarkFlagsMutuallyExclusive("cli", "guide", "install-link", "launch-check")
 	return cmd
 }
 

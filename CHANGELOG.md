@@ -31,6 +31,19 @@ frozen release candidate before the tag.
 
 ## [Unreleased]
 
+### Added
+
+- **Shape: open in my assistant.** A shape request that waits for one of your
+  own assistants has an "Open in my assistant" button, in the page's Shape form
+  and in the browser extension (0.14.0). It opens that assistant's own UI beside
+  the page, in a new tab or Chrome's split view, with a short message that names
+  the room and the request. You press send there; bashy sends nothing. Where each
+  UI opens is data in the vendor assistant catalog (`launch` in
+  `connect_recipes.yaml`). A prompt prefill parameter is used only after a live
+  check recorded it as verified; otherwise the message is copied to the clipboard
+  and one line says to paste it. `bashy connect --gateway CLIENT --launch-check`
+  prints the address for that check.
+
 ## [1.0.0] — TBD (draft; not yet released)
 
 Draft changelog entry for `v1.0.0`, summarizing user-visible changes merged to
