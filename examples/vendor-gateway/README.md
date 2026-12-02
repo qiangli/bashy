@@ -7,6 +7,8 @@ bashy shapeware through the gateway MCP endpoint.
 |---|---|
 | `plugin/skills/bashy-shapeware/SKILL.md` | the Agent Skills skill: what shaping is, the typed `shape_*` tools, wish, preview, approve, undo |
 | `plugin/plugin.json` and `plugin/mcp.json` | the Agent Plugins 1.0 manifest and Streamable HTTP configuration |
+| `plugin/.mcp.json` | the Claude Code plugin MCP file (same server, reserved example endpoint) |
+| `plugin/gemini-extension.json` | the Gemini CLI extension (same server via `httpUrl`) |
 | `plugin/.claude-plugin/plugin.json` | the Claude Code manifest with a user-configured gateway origin |
 | `connect.bsh` | the Bash# skill-script: per-vendor connect checklist, gateway round-trip probe, discovery index entry |
 

@@ -3,7 +3,9 @@ package agentos
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -371,6 +373,54 @@ x:
 		if err := bad.validate(); err == nil {
 			t.Errorf("%s: invalid automation accepted", name)
 		}
+	}
+}
+
+func TestGatewayConnectInstallLinks(t *testing.T) {
+	recipes, err := readConnectRecipes(connectRecipes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	endpoint := connectOrigin + "/mcp"
+	for id, prefix := range map[string]string{
+		"vscode": "vscode:mcp/install?", "cursor": "cursor://anysphere.cursor-deeplink/mcp/install?",
+		"goose": "goose://extension?", "lmstudio": "lmstudio://add_mcp?",
+	} {
+		r, ok := recipes[id]
+		if !ok {
+			t.Errorf("%s: missing", id)
+			continue
+		}
+		link, err := r.installLinkFor(endpoint)
+		if err != nil || !strings.HasPrefix(link, prefix) {
+			t.Errorf("%s install link: %q %v", id, link, err)
+		}
+	}
+	// VS Code JSON and Cursor base64 must decode back to the endpoint.
+	vs, _ := recipes["vscode"].installLinkFor(endpoint)
+	raw, err := url.QueryUnescape(strings.TrimPrefix(vs, "vscode:mcp/install?"))
+	if err != nil || !strings.Contains(raw, endpoint) {
+		t.Errorf("vscode decoded: %q %v", raw, err)
+	}
+	cu, _ := recipes["cursor"].installLinkFor(endpoint)
+	q, _ := url.Parse(cu)
+	dec, err := base64.StdEncoding.DecodeString(q.Query().Get("config"))
+	if err != nil || !strings.Contains(string(dec), endpoint) {
+		t.Errorf("cursor decoded: %q %v", dec, err)
+	}
+	if _, err := recipes["claude"].installLinkFor(endpoint); err == nil {
+		t.Error("claude has no sanctioned install link and must refuse")
+	}
+	if _, err := (connectRecipe{InstallLink: "x://y?{bogus}"}).installLinkFor(endpoint); err == nil {
+		t.Error("unknown placeholder accepted")
+	}
+	// CLI surface prints exactly the link.
+	var out bytes.Buffer
+	cmd := newConnectCmd(recipes, nil)
+	cmd.SetOut(&out)
+	cmd.SetArgs([]string{"vscode", "--install-link"})
+	if err := cmd.Execute(); err != nil || !strings.HasPrefix(out.String(), "vscode:mcp/install?") {
+		t.Errorf("--install-link: %q %v", out.String(), err)
 	}
 }
 

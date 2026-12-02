@@ -1,0 +1,10 @@
+{
+  "name": "bashy-shapeware",
+  "version": "0.1.0",
+  "description": "Shape Bashy apps through the gateway MCP server.",
+  "mcpServers": {
+    "bashy-gateway": {
+      "httpUrl": "https://gateway.example/mcp"
+    }
+  }
+}

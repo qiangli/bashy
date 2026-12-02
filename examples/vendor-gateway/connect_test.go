@@ -536,3 +536,40 @@ func TestPortablePluginUsesAgentPluginsOne(t *testing.T) {
 		t.Fatalf("unexpected portable MCP configuration: %+v", config)
 	}
 }
+
+func TestPublicRepoServesEveryInstallFormat(t *testing.T) {
+	// Claude Code plugin MCP file at the plugin root.
+	var dotMCP struct {
+		Servers map[string]struct {
+			Type string `json:"type"`
+			URL  string `json:"url"`
+		} `json:"mcpServers"`
+	}
+	if err := json.Unmarshal([]byte(readFile(t, "plugin/.mcp.json")), &dotMCP); err != nil {
+		t.Fatalf(".mcp.json: %v", err)
+	}
+	if s := dotMCP.Servers["bashy-gateway"]; len(dotMCP.Servers) != 1 || s.Type != "http" || s.URL != "https://gateway.example/mcp" {
+		t.Errorf(".mcp.json: %+v", dotMCP)
+	}
+	// Gemini CLI extension.
+	var gem struct {
+		Name    string `json:"name"`
+		Version string `json:"version"`
+		Servers map[string]struct {
+			HTTPURL string `json:"httpUrl"`
+		} `json:"mcpServers"`
+	}
+	if err := json.Unmarshal([]byte(readFile(t, "plugin/gemini-extension.json")), &gem); err != nil {
+		t.Fatalf("gemini-extension.json: %v", err)
+	}
+	if gem.Name != "bashy-shapeware" || gem.Servers["bashy-gateway"].HTTPURL != "https://gateway.example/mcp" {
+		t.Errorf("gemini-extension.json: %+v", gem)
+	}
+	// All formats name the same reserved example endpoint, never a real host or credential.
+	for _, p := range []string{"plugin/.mcp.json", "plugin/gemini-extension.json", "plugin/mcp.json"} {
+		raw := readFile(t, p)
+		if strings.Contains(raw, "Bearer") || strings.Contains(raw, "ai.dhnt.io") {
+			t.Errorf("%s must use the reserved example endpoint only", p)
+		}
+	}
+}

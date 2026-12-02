@@ -222,6 +222,7 @@ perplexity:
 vscode:
   title: VS Code Copilot
   reference: https://code.visualstudio.com/docs/copilot/customization/mcp-servers
+  install_link: 'vscode:mcp/install?{install_json}'
   cli:
     argv: [code, --add-mcp, '{"name":"bashy-shapeware","type":"http","url":"{endpoint}"}']
   free_tier:
@@ -232,6 +233,7 @@ vscode:
 cursor:
   title: Cursor
   reference: https://cursor.com/docs/mcp/install-links
+  install_link: 'cursor://anysphere.cursor-deeplink/mcp/install?name={name}&config={install_config_b64}'
   note: Cursor's own plan pages list MCP servers as a paid-plan feature; secondary sources agree and the pricing page was unreachable at verification.
   cli:
     settings_file: .cursor/mcp.json
@@ -261,3 +263,31 @@ qwen-code:
   note: The Qwen Chat web app has no documented route for a custom MCP server; this entry is the CLI.
   cli:
     argv: [qwen, mcp, add, --scope, user, --transport, http, bashy-shapeware, "{endpoint}"]
+goose:
+  title: Goose
+  settings: https://block.github.io/goose/docs/getting-started/using-extensions/
+  reference: https://block.github.io/goose/docs/getting-started/using-extensions/
+  install_link: 'goose://extension?url={endpoint_query}&type=streamable_http'
+  note: The one-click link opens Goose with the gateway extension prefilled; confirm it there, then complete OAuth in the browser.
+  steps:
+    - {instruction: 'Use the one-click install link, or in Goose add a Streamable HTTP extension with the MCP server URL.'}
+    - {instruction: Confirm the extension and complete sign-in and OAuth approval in the browser.}
+  automation:
+    ui: guide-only
+    basis: The install link is opened by the person in their own app; bashy does not drive the Goose settings UI
+    verified: docs 2026-12-01
+    sources: [https://block.github.io/goose/docs/getting-started/using-extensions/]
+lmstudio:
+  title: LM Studio
+  settings: https://lmstudio.ai/docs/app/plugins/mcp
+  reference: https://lmstudio.ai/docs/app/plugins/mcp
+  install_link: 'lmstudio://add_mcp?name={name_query}&url={endpoint_query}'
+  note: The one-click link opens LM Studio with the gateway server prefilled; confirm it there.
+  steps:
+    - {instruction: 'Use the one-click install link, or in LM Studio add an MCP server with the MCP server URL.'}
+    - {instruction: Confirm the server and complete sign-in and OAuth approval in the browser if prompted.}
+  automation:
+    ui: guide-only
+    basis: The install link is opened by the person in their own app; bashy does not drive the LM Studio settings UI
+    verified: docs 2026-12-01
+    sources: [https://lmstudio.ai/docs/app/plugins/mcp]

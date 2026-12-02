@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	_ "embed"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -38,6 +39,7 @@ type connectRecipe struct {
 	Title         string             `yaml:"title"`
 	Settings      string             `yaml:"settings"`
 	InstallURL    string             `yaml:"install_url"`
+	InstallLink   string             `yaml:"install_link"`
 	Reference     string             `yaml:"reference"`
 	Note          string             `yaml:"note"`
 	Reuse         string             `yaml:"reuse"`
@@ -263,6 +265,9 @@ func (r connectRecipe) validate(recipes map[string]connectRecipe) error {
 	if r.Browser && (r.Automation == nil || r.Automation.UI != "allowed") {
 		return errors.New("browser recipes require automation.ui allowed from the vendor's terms")
 	}
+	if r.Reuse != "" && r.InstallLink != "" {
+		return errors.New("reuse entries inherit the install link; leave install_link empty")
+	}
 	if r.Reuse != "" {
 		target, ok := recipes[r.Reuse]
 		if !ok || target.Reuse != "" || target.Settings == "" || r.Settings != "" || r.Browser || len(r.Steps) != 0 {
@@ -278,6 +283,11 @@ func (r connectRecipe) validate(recipes map[string]connectRecipe) error {
 			if _, err := connectURL(raw); err != nil {
 				return err
 			}
+		}
+	}
+	if r.InstallLink != "" {
+		if _, err := r.installLinkFor(connectOrigin + "/mcp"); err != nil {
+			return fmt.Errorf("install_link: %w", err)
 		}
 	}
 	if r.Browser != (r.Handoff != "") || (r.InlineHandoff && !r.Browser) {
@@ -332,6 +342,41 @@ func connectEndpoint(origin string) (string, error) {
 	}
 	u.Path = "/mcp"
 	return u.String(), nil
+}
+
+// installLinkFor renders the recipe's one-click install_link template for
+// endpoint. Templates are data; placeholders are generic, never per-vendor:
+// {endpoint}, {endpoint_query}, {name}, {name_query}, {install_json}
+// (URL-escaped VS Code-style JSON) and {install_config_b64} (Cursor-style).
+func (r connectRecipe) installLinkFor(endpoint string) (string, error) {
+	if strings.TrimSpace(r.InstallLink) == "" {
+		return "", errors.New("this client has no one-click install link")
+	}
+	vscodeJSON, err := json.Marshal(map[string]string{"name": connectServerID, "type": "http", "url": endpoint})
+	if err != nil {
+		return "", err
+	}
+	cursorJSON, err := json.Marshal(map[string]string{"url": endpoint})
+	if err != nil {
+		return "", err
+	}
+	replacer := strings.NewReplacer(
+		"{endpoint_query}", url.QueryEscape(endpoint),
+		"{endpoint}", endpoint,
+		"{name_query}", url.QueryEscape(connectServerID),
+		"{name}", connectServerID,
+		"{install_json}", url.QueryEscape(string(vscodeJSON)),
+		"{install_config_b64}", base64.StdEncoding.EncodeToString(cursorJSON),
+	)
+	out := replacer.Replace(r.InstallLink)
+	if strings.ContainsAny(out, "{}") {
+		return "", errors.New("install_link has an unknown placeholder")
+	}
+	u, err := url.Parse(out)
+	if err != nil || u.Scheme == "" || u.User != nil {
+		return "", errors.New("install_link must be an absolute URI without credentials")
+	}
+	return out, nil
 }
 
 func connectValue(key, endpoint string) string {
@@ -467,6 +512,9 @@ func (r connectRecipe) sheet(stdout, stderr io.Writer, endpoint string, port int
 	if r.InstallURL != "" {
 		lines = append(lines, "Open the vendor's install page at "+r.InstallURL)
 	}
+	if link, err := r.installLinkFor(endpoint); err == nil {
+		lines = append(lines, "One-click install: "+link)
+	}
 	for i, step := range r.Steps {
 		lines = append(lines, fmt.Sprintf("%d. %s", i+1, step.Instruction))
 	}
@@ -557,7 +605,7 @@ func (c connectCLI) install(ctx context.Context, endpoint string, stdout, stderr
 
 func newConnectCmd(recipes map[string]connectRecipe, openBrowser func(context.Context, int) (connectBrowser, func(), error)) *cobra.Command {
 	var origin, browserName string
-	var cli, guide, noOpen bool
+	var cli, guide, noOpen, installLink bool
 	cmd := &cobra.Command{
 		Use:          "connect --gateway <client>",
 		Short:        "Connect a client to Bashy with human approval",
@@ -571,6 +619,18 @@ func newConnectCmd(recipes map[string]connectRecipe, openBrowser func(context.Co
 			endpoint, err := connectEndpoint(origin)
 			if err != nil {
 				return err
+			}
+			if installLink {
+				src := r
+				if src.Reuse != "" {
+					src = recipes[src.Reuse]
+				}
+				link, err := src.installLinkFor(endpoint)
+				if err != nil {
+					return err
+				}
+				fmt.Fprintln(cmd.OutOrStdout(), link)
+				return nil
 			}
 			if cli {
 				if r.CLI == nil {
@@ -626,7 +686,8 @@ func newConnectCmd(recipes map[string]connectRecipe, openBrowser func(context.Co
 	cmd.Flags().BoolVar(&cli, "cli", false, "configure the local CLI after confirmation")
 	cmd.Flags().BoolVar(&guide, "guide", false, "generate the guided connect sheet")
 	cmd.Flags().BoolVar(&noOpen, "no-open", false, "write the fallback sheet without opening it")
-	cmd.MarkFlagsMutuallyExclusive("cli", "guide")
+	cmd.Flags().BoolVar(&installLink, "install-link", false, "print the one-click install link for this client and exit")
+	cmd.MarkFlagsMutuallyExclusive("cli", "guide", "install-link")
 	return cmd
 }
 
