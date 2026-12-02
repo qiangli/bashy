@@ -32,10 +32,29 @@ type demoEvidence struct {
 		Decision       string `json:"decision"`
 		Applied        bool   `json:"applied"`
 	} `json:"override"`
-	Candidate        string `json:"candidate"`
-	PreviewDiff      string `json:"preview_diff"`
-	RollbackVerified bool   `json:"rollback_verified"`
-	Hashes           struct {
+	Candidate string `json:"candidate"`
+	MaxRounds int    `json:"max_rounds"`
+	Rounds    []struct {
+		Round       int    `json:"round"`
+		Candidate   string `json:"candidate"`
+		Verdict     string `json:"verdict"`
+		Findings    string `json:"findings"`
+		Diff        string `json:"diff"`
+		Implementer struct {
+			Agent    string `json:"agent"`
+			Tool     string `json:"tool"`
+			Provider string `json:"provider"`
+		} `json:"implementer"`
+		Reviewer struct {
+			Agent    string `json:"agent"`
+			Tool     string `json:"tool"`
+			Provider string `json:"provider"`
+		} `json:"reviewer"`
+	} `json:"rounds"`
+	SupersededCandidates []string `json:"superseded_candidates"`
+	PreviewDiff          string   `json:"preview_diff"`
+	RollbackVerified     bool     `json:"rollback_verified"`
+	Hashes               struct {
 		Before       string `json:"before"`
 		AfterWish    string `json:"after_wish"`
 		AfterApprove string `json:"after_approve"`
@@ -92,6 +111,12 @@ print(lens("json", "yaml", json.dumps(data)), end="")
 PY
             ;;
         *) verdict=approved
+           if [ -f "$BASHY_HOME/review-sequence" ]; then
+               n=0; [ -f "$BASHY_HOME/review-count" ] && n=$(cat "$BASHY_HOME/review-count")
+               n=$((n+1)); printf '%s' "$n" > "$BASHY_HOME/review-count"
+               verdict=$(sed -n "${n}p" "$BASHY_HOME/review-sequence")
+               [ -n "$verdict" ] || verdict=approved
+           fi
            [ -f "$BASHY_HOME/review-verdict" ] && verdict=$(cat "$BASHY_HOME/review-verdict")
            # A reviewer cannot verify what it is not shown: no candidate content, no approval.
            case "$*" in *"Full candidate YAML"*"release-gate"*) ;; *) verdict=changes-requested ;; esac
@@ -148,8 +173,10 @@ func runDemo(t *testing.T, home string, args ...string) (string, int, demoEviden
 func readEvidence(t *testing.T, home string, args []string) demoEvidence {
 	t.Helper()
 	name := args[0] + ".json"
-	if len(args) == 3 {
-		name = args[0] + "-override-" + args[2] + ".json"
+	for i := 0; i+1 < len(args); i++ {
+		if args[i] == "--override" {
+			name = args[0] + "-override-" + args[i+1] + ".json"
+		}
 	}
 	raw, err := os.ReadFile(filepath.Join(home, "workflows", "demo-evidence", name))
 	if err != nil {
@@ -292,6 +319,65 @@ func TestProviderDemoReviewerGatesApproval(t *testing.T) {
 		if !strings.Contains(string(record), want) {
 			t.Errorf("failure evidence lacks %q:\n%s", want, record)
 		}
+	}
+}
+
+func TestProviderDemoReviseLoopApprovesOnSecondRound(t *testing.T) {
+	home := t.TempDir()
+	if err := os.WriteFile(filepath.Join(home, "review-sequence"), []byte("changes-requested\napproved\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out, code, ev := runDemo(t, home, "openai")
+	if code != 0 {
+		t.Fatalf("revise loop demo: exit %d: %s", code, out)
+	}
+	if len(ev.Rounds) != 2 || ev.Rounds[0].Verdict != "changes-requested" || ev.Rounds[1].Verdict != "approved" {
+		t.Fatalf("rounds = %+v, want changes-requested then approved", ev.Rounds)
+	}
+	if len(ev.SupersededCandidates) != 1 || ev.SupersededCandidates[0] != ev.Rounds[0].Candidate {
+		t.Errorf("superseded = %v, want round-1 candidate %q", ev.SupersededCandidates, ev.Rounds[0].Candidate)
+	}
+	if ev.Candidate != ev.Rounds[1].Candidate || ev.Rounds[0].Candidate == ev.Rounds[1].Candidate {
+		t.Errorf("final candidate must be round-2 candidate: ev=%q rounds=%+v", ev.Candidate, ev.Rounds)
+	}
+	for _, r := range ev.Rounds {
+		if r.Candidate == "" || r.Diff == "" || r.Findings == "" ||
+			r.Implementer.Tool != "codex" || r.Reviewer.Tool != "codex" ||
+			r.Implementer.Provider != "openai" || r.Reviewer.Provider != "openai" {
+			t.Errorf("round lacks candidate/diff/findings/provider evidence: %+v", r)
+		}
+	}
+	if !ev.RollbackVerified {
+		t.Error("rollback must verify after revise loop approval")
+	}
+	if active := activeCopy(t, home); strings.Contains(active, "release-gate") {
+		t.Errorf("undo left candidate active:\n%s", active)
+	}
+}
+
+func TestProviderDemoReviseLoopExhaustedAtMaxRounds(t *testing.T) {
+	home := t.TempDir()
+	if err := os.WriteFile(filepath.Join(home, "review-verdict"), []byte("changes-requested"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out, code, _ := runDemo(t, home, "openai", "--max-rounds", "1")
+	if code == 0 {
+		t.Fatalf("rejection at --max-rounds 1 must fail:\n%s", out)
+	}
+	if !strings.Contains(out, "did not approve") {
+		t.Errorf("failure must name reviewer verdict:\n%s", out)
+	}
+	record, err := os.ReadFile(filepath.Join(home, "workflows", "demo-evidence", "openai-failed.txt"))
+	if err != nil {
+		t.Fatalf("exhausted loop must keep evidence: %v", err)
+	}
+	for _, want := range []string{"failed at review", "changes-requested", "## rounds", "cand-"} {
+		if !strings.Contains(string(record), want) {
+			t.Errorf("failure evidence lacks %q:\n%s", want, record)
+		}
+	}
+	if active := activeCopy(t, home); strings.Contains(active, "release-gate") {
+		t.Errorf("candidate activated after exhausted rounds:\n%s", active)
 	}
 }
 

@@ -36,6 +36,14 @@ rolls back (`bashy workflow undo`). Evidence (role → agent → tool:model
 provider, every step's result, timestamps, hashes, the preview diff) is
 written under `$BASHY_HOME/workflows/demo-evidence/`.
 
+The review is a bounded loop (`--max-rounds N`, default 3): a
+`changes-requested` verdict starts a new wish round carrying the
+reviewer's findings, then check, preview and review run again. Owner
+approval happens only after an `approved` verdict; exhausting the rounds
+fails and keeps the evidence. Each round records candidate, diff, verdict,
+findings and implementer/reviewer provider, and superseded candidates are
+recorded unactivated.
+
 With `--override AGENT`, replacing the reviewer link first raises
 `bashy approve request` (kind decision) for an administrator. The link
 changes only after an allow decision; a denied request leaves the link
