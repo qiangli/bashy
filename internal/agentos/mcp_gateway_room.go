@@ -19,8 +19,23 @@ const mcpGatewayOAuthClientHeader = "X-Gateway-OAuth-Client"
 
 var gatewayRoomEffects = map[string][]string{
 	"room_list": {atlas.EffRead},
-	"room_read": {atlas.EffRead},
-	"room_post": {atlas.EffWrite},
+	// room_brief is the pull answer for an assistant that cannot be pushed
+	// to: the shape requests addressed to it, its person's own requests, and
+	// who that person may ask. Reading it renews the claims the client holds.
+	"room_brief": {atlas.EffRead},
+	"room_read":  {atlas.EffRead},
+	"room_post":  {atlas.EffWrite},
+	// shape_handoff moves one Shape button request: request, claim,
+	// candidate, approve, deny, show.
+	gatewayShapeHandoffTool: {atlas.EffWrite},
+}
+
+const gatewayShapeHandoffTool = "shape_handoff"
+
+type gatewayShapeHandoffInput struct {
+	// Ref is the durable id of the shape room.
+	Ref string `json:"ref"`
+	meet.ShapeHandoff
 }
 
 func gatewayRoomIdentity(header http.Header) (string, meet.RoomOAuthClient, bool) {
@@ -40,7 +55,27 @@ type gatewayRoomInput struct {
 }
 
 func registerGatewayRoomTools(srv *mcpsdk.Server) {
+	mcpsdk.AddTool(srv, &mcpsdk.Tool{Name: gatewayShapeHandoffTool,
+		Description: "Hand a Shape button request to an agent, or take one: action request (to: a choice from room_brief), claim, candidate (a reference to the result), approve, deny or show. A claim is a lease that each call renews; a second claimer is refused while it is live."},
+		func(_ context.Context, req *mcpsdk.CallToolRequest, in gatewayShapeHandoffInput) (*mcpsdk.CallToolResult, any, error) {
+			member, client, valid := gatewayRoomIdentity(requestHeader(req))
+			if !valid {
+				return mcpGatewayRefusal("meet room access refused"), nil, nil
+			}
+			if ref := strings.TrimSpace(in.Ref); ref == "" || len(ref) > 128 || len(in.ID) > 128 || len(in.To) > 256 ||
+				!utf8.ValidString(in.Note) || !utf8.ValidString(in.Summary) {
+				return mcpGatewayRefusal("invalid shape hand-off arguments"), nil, nil
+			}
+			result, err := meet.GatewayShape(member, client.Name, client.ID, in.Ref, in.ShapeHandoff)
+			if err != nil {
+				return mcpGatewayRefusal(err.Error()), nil, nil
+			}
+			return &mcpsdk.CallToolResult{Content: []mcpsdk.Content{&mcpsdk.TextContent{Text: string(result)}}}, nil, nil
+		})
 	for verb := range gatewayRoomEffects {
+		if verb == gatewayShapeHandoffTool {
+			continue
+		}
 		mcpsdk.AddTool(srv, &mcpsdk.Tool{Name: verb, Description: "Use a shared Meet room on this outpost."}, func(_ context.Context, req *mcpsdk.CallToolRequest, in gatewayRoomInput) (*mcpsdk.CallToolResult, any, error) {
 			member, client, valid := gatewayRoomIdentity(requestHeader(req))
 			if !valid {
