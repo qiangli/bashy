@@ -62,7 +62,8 @@ PROVIDERS_YAML=${PROVIDERS_YAML:-$DEMO_DIR/providers.yaml}
 WORKFLOWS_DIR=${BASHY_HOME:-$HOME/.bashy}/workflows
 ACTIVE=$WORKFLOWS_DIR/default.yaml
 EVIDENCE_DIR=$WORKFLOWS_DIR/demo-evidence
-WISH_TEXT="require captions and sponsor disclosure before release"
+# One source of truth: the implementer receives and the reviewer checks this exact wish.
+WISH_TEXT="before release, require captions that match the master revision, and sponsor disclosure in both the show notes and the video description; block the release unless both are verified"
 
 now() { date -u +%Y-%m-%dT%H:%M:%SZ; }
 STARTED=$(now)
@@ -312,7 +313,7 @@ AFTER_WISH_HASH=$(file_hash "$ACTIVE")
 step preview ok "diff candidate vs active recorded; active unchanged"
 
 # --- reviewer verdict: delegate to the reviewer link -------------------------
-BRIEF="Review workflow candidate $CAND for the solo-creator release. Wish: $WISH_TEXT. Verify the candidate requires captions matching the master revision and sponsor disclosure in show notes and video description before release. Reply with verdict approved, or changes-requested with the findings."
+BRIEF="Review workflow candidate $CAND for the solo-creator release against exactly this owner wish, and nothing beyond it: $WISH_TEXT. Reply with verdict approved, or changes-requested with the findings."
 VERDICT_OUT=$("$BASHY_BIN" delegate "$EFFECTIVE_REV_AGENT" "$BRIEF") \
     || fail review "delegate to reviewer $EFFECTIVE_REV_AGENT failed"
 # The reviewer verifies: only an explicit "approved" verdict lets the candidate
