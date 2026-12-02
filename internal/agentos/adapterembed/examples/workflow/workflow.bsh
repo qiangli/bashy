@@ -22,9 +22,19 @@ requirement. When one person holds two roles, the step still runs as the role it
 decision on it), so the record and the autonomy rule stay the same.
 
 No role has a fixed count. Visitors can be many; owners can be several co-owners; admins can be a team; contractors
-can be as many as an issue takes. One person may hold several roles, and many people may share one. Where a step
-needs a decision from a role with several people, the owners' own rule says how many must agree (any one owner by
-default) and is itself part of the workflow the owners can reshape.
+can be as many as an issue takes. One person may hold several roles, and many people may share one. Co-owners have
+equal authority: any one of them gives the final decision. Several copies of a workflow (one per team, say) are just
+separate owner copies, each managed on its own.
+
+Every workflow is time-bounded. `timebox` bounds the whole run and a step may carry its own `due`. Overdue is never
+silent: it becomes a decision escalated up the chain (the next link, then any owner) under `overdue`.
+
+Points of contact: a step that reaches an outside system (an issue tracker, a video channel, a competition site, a
+bank) names a `contact`. The workflow's `contacts` record, per contact, the `route` (a registered bashy command, a
+service-door provider, or a gateway connector), the `credentials` by secret name only (resolved at run time with
+`bashy secret exec`, never written into the workflow), any non-secret `config`, and the `holder` (the role or person
+responsible). Swap a contact by editing its route; registering or changing a contact's credentials is an owner's
+decision.
 
 - `bashy workflow list` lists the starters and any owner copies.
 - `bashy workflow show NAME` prints the workflow as YAML (the owner's copy when there is one).
@@ -70,6 +80,8 @@ starter() { # print the built-in definition of $1
 name: group-shaping
 summary: A member's assistant asks for a change to a shared app; the owner's chain puts it live or asks the owner once; anyone in scope can undo.
 minimum: one person holding every role, one assistant
+timebox: 2d
+overdue: escalate to the next link, then any owner
 proven_by: [V8 gateway-mvp shape leg, V8 no-human leg, D9 autonomy e2e]
 roles: {owner: approves or sets the autonomy level, member: wishes, contractor: shapes when the scope needs code}
 links:
@@ -89,6 +101,8 @@ YAML
 name: meeting
 summary: Circle members on different assistants meet in one room, brainstorm, answer a form and open a viewer.
 minimum: one person holding every role, one assistant
+timebox: 2h
+overdue: escalate to the next link, then any owner
 proven_by: [V12 automated leg, V6 room leg, V11 Klatch fast path]
 roles: {owner: hosts the room and apps, member: takes part from any assistant or Klatch}
 links:
@@ -106,6 +120,8 @@ YAML
 name: hand-off
 summary: A Shape request on a page is handed to the person's own assistant, outpost agent or the site owner's agent, opened beside the page; the claimer returns a candidate for approval.
 minimum: one person holding every role, one assistant
+timebox: 1d
+overdue: escalate to the next link, then any owner
 proven_by: [V14 hand-off e2e, V15 launch-template and browser tests]
 roles: {visitor-member: asks from the page, claimer: the chosen agent, owner: approves}
 links:
@@ -122,6 +138,8 @@ YAML
 name: share-and-shape
 summary: From the owner's requirement, a research agent finds the relevant material, the sources' owners approve sharing it with the circle by time-boxed reference, and the group brainstorms and shapes the app together; the owner approves.
 minimum: one person holding every role, one assistant
+timebox: 7d
+overdue: escalate to the next link, then any owner
 proven_by: [V17 share-docs e2e, V8 gateway-mvp shape leg, V12 automated leg, showcase demo storyboard]
 roles: {owner: states the requirement and approves the change, research: a registered agent, source-owner: whoever owns a found item (approves sharing it), contractor: shapes when code is needed, member: brainstorms}
 links:
@@ -142,14 +160,18 @@ YAML
 name: auto-issue-resolution
 summary: Issues from GitHub or a Klatch issues channel are triaged into an epic, researched, then resolved through group-shaping under the owner's autonomy rule.
 minimum: one person holding every role, one assistant
+timebox: 3d per item
+overdue: escalate to the next link, then any owner
 proven_by: [composition of group-shaping (V8, D9) and the gateway fast-fail for older hosts (2258b42a); its own e2e is planned]
 roles: {owner: sets the autonomy level and decides go/no-go, triage: a registered expert agent, research: a registered expert agent}
 links:
   - {role: triage, agent: register with bashy agent add (default to be provided)}
   - {role: research, agent: register with bashy agent add (default to be provided)}
   - {role: owner, agent: the owner's assistant}
+contacts:
+  - {name: issue-queue, route: gh (GitHub issues) or room_read (a Klatch issues channel), credentials: [GITHUB_TOKEN (secret name)], config: {repo: OWNER/REPO}, holder: admin}
 steps:
-  - {id: intake, actor: triage, via: gh issue list / room_read issues, does: read new items, expect: each item seen once}
+  - {id: intake, actor: triage, via: gh issue list / room_read issues, contact: issue-queue, does: read new items, expect: each item seen once}
   - {id: triage, actor: triage, via: bashy todo add --sprint auto-issue-resolution, does: classify bug, issue or feature; de-duplicate; set priority, expect: one story per item in the epic}
   - {id: research, actor: research, via: search door + git repo search, does: find the best solution and write a sketch on the story, expect: a sketch with sources}
   - {id: resolve, actor: research, via: workflow group-shaping, does: hand the sketch to group-shaping as the wish, expect: a candidate}
@@ -159,11 +181,15 @@ YAML
 name: video-production
 summary: One creator and one assistant turn a requirement into a published video - storyboard, free concept drafts, the creator's go, the final cut, and an upload to the creator's own channel.
 minimum: one person holding every role, one assistant
+timebox: 7d
+overdue: escalate to the next link, then any owner
 proven_by: ["2026-12-02: the Sprint 767 showcase (concept animatic and short cut) produced by one person with one tool and posted unlisted to YouTube"]
 roles: {owner: the creator - states the requirement and gives go/no-go, assistant: the creator's own agent}
 links:
   - {role: assistant, agent: the creator's assistant (any agentic tool)}
   - {role: owner, agent: the creator}
+contacts:
+  - {name: channel, route: bashy google youtube-upload, credentials: [the creator's YouTube sign-in (secret name)], config: {privacy: unlisted}, holder: owner}
 steps:
   - {id: requirement, actor: owner, via: plain words to the assistant, does: say the goal, audience, length and what may be claimed, expect: the requirement written down}
   - {id: research, actor: assistant, via: search door + the creator's own notes, does: gather facts and references the video may claim, expect: sources listed; nothing claimed that does not ship}
@@ -171,7 +197,7 @@ steps:
   - {id: draft, actor: assistant, via: bashy film / narrate / video (free local routes), does: render a concept draft labeled as concept, expect: a draft with no paid service used}
   - {id: review, actor: owner, via: plain words, does: watch and give notes or go, expect: iterate drafts for free until go, escalate: any paid route (spending) needs the creator's go first}
   - {id: final, actor: assistant, via: bashy film (the chosen route), does: render the final once, expect: one final cut; the local copy kept}
-  - {id: publish, actor: assistant, via: bashy google youtube-upload (unlisted by default), does: upload to the creator's own channel, expect: the link returned, escalate: making it public, or posting anywhere else, is the creator's go}
+  - {id: publish, actor: assistant, via: bashy google youtube-upload (unlisted by default), contact: channel, does: upload to the creator's own channel, expect: the link returned, escalate: making it public, or posting anywhere else, is the creator's go}
   - {id: record, actor: assistant, via: bashy kb / a note, does: record the link, the local file and what to change next time, expect: the next video reuses the lessons}
 YAML
     *) return 1 ;;
