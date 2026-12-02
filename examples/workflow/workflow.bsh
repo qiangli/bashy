@@ -1028,7 +1028,7 @@ def overdue(directory, now, bashy, flags):
     return int(failed)
 
 
-# Until meet exposes the V9 gate (todo 0b27f0faab67), unknown prose is a
+# Until meet exposes the V9 gate (umbrella todo d736c3847537), unknown prose is a
 # commitment candidate. These exact replies cannot promise dates/money/access.
 MEETING_AUTO_REPLIES = frozenset(("Thanks for the update.", "Could you clarify?", "I'm listening."))
 

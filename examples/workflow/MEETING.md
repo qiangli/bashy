@@ -76,7 +76,7 @@ required for sprint closure; tests use fake completed forms.
 
 Promises, dates, money, access, deploy/security/credentials/delete decisions and
 unclassified prose always return as drafts. The reusable local V9 commitment
-verb is missing (generic todo `0b27f0faab67`). Until it exists the adapter is
+verb is missing (umbrella todo `d736c3847537`, the V9-MVP gateway commitment gate). Until it exists the adapter is
 intentionally conservative: the only automatic replies are exactly:
 
 - `Thanks for the update.`
