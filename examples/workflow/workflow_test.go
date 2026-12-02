@@ -717,7 +717,7 @@ func TestWorkflowCheckRules(t *testing.T) {
 		t.Fatalf("W1 solo default expected:\n%s", good)
 	}
 	cases := []struct{ name, old, new, rule string }{
-		{"missing expect", "does: find relevant evidence and options, expect: a short sourced sketch", "does: find relevant evidence and options", "step-fields"},
+		{"missing expect", "does: append a sourced solution sketch to the selected story and charge the run, expect: a sourced sketch and a recorded charge", "does: append a sourced solution sketch to the selected story and charge the run", "step-fields"},
 		{"no budget time", "budget: {time: 3d, tokens: 3000000, dollars: 30}", "budget: {dollars: 30}", "budget-time"},
 		{"unknown actor", "{id: research, actor: owner,", "{id: research, actor: nobody,", "role-resolves"},
 		{"secret value", "name: default", "name: default\napi_key: [REDACTED]", "no-secret-values"},
@@ -736,7 +736,7 @@ func TestWorkflowCheckRules(t *testing.T) {
 	}
 	// Non-delegable atom routed away from the owner is refused.
 	nd := strings.Replace(string(good), "roles: {owner: states the requirement, sets D9 autonomy and gives go/no-go}", "roles: {owner: states the requirement, sets D9 autonomy and gives go/no-go, admin: runs the queue}", 1)
-	nd = strings.Replace(nd, "{id: deliver, actor: owner, via: bashy workflow, does: deliver the approved candidate and record its outcome", "{id: deliver, actor: admin, via: bashy workflow, does: deploy the approved candidate and record its outcome", 1)
+	nd = strings.Replace(nd, "{id: deliver, actor: owner, via: bashy workflow finish RUN ok, does: record the outcome and notify the owner once when auto activated", "{id: deliver, actor: admin, via: bashy workflow finish RUN ok, does: deploy the approved candidate and record its outcome", 1)
 	if nd == string(good) {
 		t.Fatal("non-delegable fixture did not apply")
 	}
@@ -771,7 +771,7 @@ text = p.read_text()
 mode = (home / "fake-mode").read_text().strip() if (home / "fake-mode").exists() else "good"
 gate = "  - {id: feature-gate, actor: owner, via: approve, does: review feature requests and give go/no-go before research, expect: feature requests approved by the owner before research runs}\n"
 if mode == "broken":
-    text = text.replace(", expect: a short sourced sketch", "")
+    text = text.replace(", expect: a sourced sketch and a recorded charge", "")
 elif mode == "widen":
     text = text.replace("name: default", "name: default\nautonomy: {level: auto, widening: owner confirms}")
 print(text.replace("  - {id: research,", gate + "  - {id: research,"), end="")

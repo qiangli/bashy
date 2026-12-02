@@ -226,12 +226,12 @@ roles: {owner: states the requirement, sets D9 autonomy and gives go/no-go}
 links:
   - {role: owner, holders: [owner]}
 steps:
-  - {id: intake, actor: owner, via: bashy todo, does: record the requirement or issue once, expect: one item with a clear outcome}
-  - {id: triage, actor: owner, via: bashy todo, does: classify and prioritize the item, expect: one actionable item}
-  - {id: research, actor: owner, via: bashy kb and source search, does: find relevant evidence and options, expect: a short sourced sketch}
-  - {id: shape, actor: owner, via: bashy shape, does: build a candidate within the stated scope, expect: a checkable candidate}
-  - {id: decide, actor: owner, via: bashy shape autonomy, does: apply the owner's D9 autonomy rule to the candidate, expect: a recorded go or no-go; ask the owner when the rule requires it, escalate: non-delegable atoms require the owner}
-  - {id: deliver, actor: owner, via: bashy workflow, does: deliver the approved candidate and record its outcome, expect: a delivery receipt}
+  - {id: intake, actor: owner, via: bashy triage --from gh:OWNER/REPO, does: read the issue queue and file each new item once, expect: one story per new issue}
+  - {id: triage, actor: owner, via: bashy triage --from room:issues, does: read the issues room and classify and prioritize each new post, expect: one story per new post}
+  - {id: research, actor: owner, via: bashy research STORY --run RUN, does: append a sourced solution sketch to the selected story and charge the run, expect: a sourced sketch and a recorded charge}
+  - {id: shape, actor: owner, via: bashy workflow wish default TEXT, does: ask the owner link agent to shape the active copy from the researched story, expect: a checked candidate; auto activates it}
+  - {id: decide, actor: owner, via: bashy workflow check default, does: apply the active copy's autonomy level and ask the owner for go or no-go when required, expect: auto is live without a human step; otherwise one owner decision, escalate: non-delegable atoms require the owner}
+  - {id: deliver, actor: owner, via: bashy workflow finish RUN ok, does: record the outcome and notify the owner once when auto activated, expect: a delivery receipt and one owner notice}
 YAML
     group-shaping) cat <<'YAML' ;;
 name: group-shaping
