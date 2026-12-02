@@ -103,7 +103,7 @@ type workflowDef struct {
 	Name     string            `yaml:"name"`
 	Summary  string            `yaml:"summary"`
 	Minimum  string            `yaml:"minimum"`
-	Timebox  string            `yaml:"timebox"`
+	Budget   map[string]any    `yaml:"budget"`
 	Overdue  string            `yaml:"overdue"`
 	ProvenBy []string          `yaml:"proven_by"`
 	Roles    map[string]string `yaml:"roles"`
@@ -139,8 +139,8 @@ func TestStartersAreCompleteRecipes(t *testing.T) {
 		if err := yaml.Unmarshal([]byte(text), &w); err != nil {
 			t.Fatalf("%s is not valid YAML: %v\n%s", name, err, text)
 		}
-		if w.Timebox == "" || !strings.Contains(w.Overdue, "escalate") {
-			t.Errorf("%s: every workflow must be time-bounded with an overdue escalation: timebox %q overdue %q", name, w.Timebox, w.Overdue)
+		if w.Budget["time"] == nil || !strings.Contains(w.Overdue, "escalate") {
+			t.Errorf("%s: every workflow needs a budget with at least time and an overdue escalation: budget %v overdue %q", name, w.Budget, w.Overdue)
 		}
 		if !strings.Contains(w.Minimum, "one person") || !strings.Contains(w.Minimum, "one assistant") {
 			t.Errorf("%s: must declare that one person and one assistant suffice, got %q", name, w.Minimum)
@@ -208,7 +208,7 @@ func TestUsageAndUnknownNames(t *testing.T) {
 	if _, code := run(t, home, "init", "nope"); code != 1 {
 		t.Error("init of a non-starter must exit 1")
 	}
-	if out, code := run(t, home, "--skill"); code != 0 || !strings.Contains(out, "name: workflow") || !strings.Contains(out, "Roles are personas") || !strings.Contains(out, "No role has a fixed count") || !strings.Contains(out, "time-bounded") || !strings.Contains(out, "is the point of contact: the admin") {
+	if out, code := run(t, home, "--skill"); code != 0 || !strings.Contains(out, "name: workflow") || !strings.Contains(out, "Roles are personas") || !strings.Contains(out, "No role has a fixed count") || !strings.Contains(out, "has a budget") || !strings.Contains(out, "is the point of contact: the admin") {
 		t.Errorf("--skill: exit %d: %s", code, out)
 	}
 }

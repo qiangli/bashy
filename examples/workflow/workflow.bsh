@@ -26,9 +26,10 @@ can be as many as an issue takes. One person may hold several roles, and many pe
 equal authority: any one of them gives the final decision. Several copies of a workflow (one per team, say) are just
 separate owner copies, each managed on its own.
 
-Every workflow run is time-bounded: `timebox` bounds one run (one issue, one request), so nothing loops forever.
-An unfinished run past its timebox is never silent: it becomes one decision escalated up the chain (the next link,
-then any owner) under `overdue`.
+Every workflow run has a budget, so nothing loops forever: `budget` bounds one run (one issue, one request) in any
+dimensions the owner names: `time`, `tokens`, `dollars`, or others such as `steps`. Time counts from the run's start;
+other dimensions are charged to the run by whoever spends them. An unfinished run that exhausts any dimension is
+never silent: it becomes one decision escalated up the chain (the next link, then any owner) under `overdue`.
 
 Outside systems (an issue tracker, a video channel, a competition site, a bank): a step that reaches one names, in
 `via`, a registered bashy command, a service-door provider or a gateway connector. Its credentials are bound when that
@@ -81,8 +82,8 @@ starter() { # print the built-in definition of $1
 name: group-shaping
 summary: A member's assistant asks for a change to a shared app; the owner's chain puts it live or asks the owner once; anyone in scope can undo.
 minimum: one person holding every role, one assistant
-timebox: 2d
-overdue: escalate to the next link, then any owner
+budget: {time: 2d, tokens: 2000000, dollars: 20}
+overdue: when any budget dimension is exhausted, escalate to the next link, then any owner
 proven_by: [V8 gateway-mvp shape leg, V8 no-human leg, D9 autonomy e2e]
 roles: {owner: approves or sets the autonomy level, member: wishes, contractor: shapes when the scope needs code}
 links:
@@ -102,8 +103,8 @@ YAML
 name: meeting
 summary: Circle members on different assistants meet in one room, brainstorm, answer a form and open a viewer.
 minimum: one person holding every role, one assistant
-timebox: 2h
-overdue: escalate to the next link, then any owner
+budget: {time: 2h}
+overdue: when any budget dimension is exhausted, escalate to the next link, then any owner
 proven_by: [V12 automated leg, V6 room leg, V11 Klatch fast path]
 roles: {owner: hosts the room and apps, member: takes part from any assistant or Klatch}
 links:
@@ -121,8 +122,8 @@ YAML
 name: hand-off
 summary: A Shape request on a page is handed to the person's own assistant, outpost agent or the site owner's agent, opened beside the page; the claimer returns a candidate for approval.
 minimum: one person holding every role, one assistant
-timebox: 1d
-overdue: escalate to the next link, then any owner
+budget: {time: 1d, tokens: 1000000, dollars: 10}
+overdue: when any budget dimension is exhausted, escalate to the next link, then any owner
 proven_by: [V14 hand-off e2e, V15 launch-template and browser tests]
 roles: {visitor-member: asks from the page, claimer: the chosen agent, owner: approves}
 links:
@@ -139,8 +140,8 @@ YAML
 name: share-and-shape
 summary: From the owner's requirement, a research agent finds the relevant material, the sources' owners approve sharing it with the circle by time-boxed reference, and the group brainstorms and shapes the app together; the owner approves.
 minimum: one person holding every role, one assistant
-timebox: 7d
-overdue: escalate to the next link, then any owner
+budget: {time: 7d, tokens: 5000000, dollars: 50}
+overdue: when any budget dimension is exhausted, escalate to the next link, then any owner
 proven_by: [V17 share-docs e2e, V8 gateway-mvp shape leg, V12 automated leg, showcase demo storyboard]
 roles: {owner: states the requirement and approves the change, research: a registered agent, source-owner: whoever owns a found item (approves sharing it), contractor: shapes when code is needed, member: brainstorms}
 links:
@@ -161,8 +162,8 @@ YAML
 name: auto-issue-resolution
 summary: Issues from GitHub or a Klatch issues channel are triaged into an epic, researched, then resolved through group-shaping under the owner's autonomy rule.
 minimum: one person holding every role, one assistant
-timebox: 3d per item
-overdue: escalate to the next link, then any owner
+budget: {time: 3d, tokens: 3000000, dollars: 30}
+overdue: when any budget dimension is exhausted, escalate to the next link, then any owner
 proven_by: [composition of group-shaping (V8, D9) and the gateway fast-fail for older hosts (2258b42a); its own e2e is planned]
 roles: {owner: sets the autonomy level and decides go/no-go, admin: runs the issue queue, triage: a registered expert agent, research: a registered expert agent}
 links:
@@ -180,8 +181,8 @@ YAML
 name: video-production
 summary: One creator and one assistant turn a requirement into a published video - storyboard, free concept drafts, the creator's go, the final cut, and an upload to the creator's own channel.
 minimum: one person holding every role, one assistant
-timebox: 7d
-overdue: escalate to the next link, then any owner
+budget: {time: 7d, tokens: 5000000, dollars: 50}
+overdue: when any budget dimension is exhausted, escalate to the next link, then any owner
 proven_by: ["2026-12-02: the Sprint 767 showcase (concept animatic and short cut) produced by one person with one tool and posted unlisted to YouTube"]
 roles: {owner: the creator - states the requirement and gives go/no-go, admin: the creator (runs the channel), assistant: the creator's own agent}
 links:
