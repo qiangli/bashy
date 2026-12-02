@@ -230,7 +230,9 @@ cmd_apply() {
         echo "$PROG: upgraded the bashy source pin"
     fi
     [ -d "$src/examples" ] || fail "no source pin at $src" 1
-    printf '%s\n' "$DEFAULT_COMMANDS" | while IFS='|' read -r name rel effects role provides route requires accepts; do
+    # A here-string, not a pipe: on Windows a pipe-fed loop whose body starts a
+    # process hangs once the list outgrows the 4 KiB pipe buffer.
+    while IFS='|' read -r name rel effects role provides route requires accepts; do
         [ -n "$name" ] || continue
         path="$src/$rel"
         if [ ! -f "$path" ]; then
@@ -262,7 +264,7 @@ cmd_apply() {
         done
         "$(bashy_bin)" commands add "$name" "$@" >/dev/null || fail "cannot register $name" 1
         echo "$PROG: $name: registered from the source pin"
-    done
+    done <<< "$DEFAULT_COMMANDS"
     tool_path="$src/examples/api-rods/replicate.yaml"
     if [ -f "$tool_path" ]; then
         # The child tool command opens the YAML using native filesystem paths.
@@ -314,7 +316,7 @@ cmd_status() {
     else
         echo "source pin: missing (run: $PROG apply)"
     fi
-    printf '%s\n' "$DEFAULT_COMMANDS" | while IFS='|' read -r name rel effects role provides route requires; do
+    while IFS='|' read -r name rel effects role provides route requires; do
         [ -n "$name" ] || continue
         current=$(registered_path "$name")
         if [ -z "$current" ]; then
@@ -325,7 +327,7 @@ cmd_status() {
             state="own ($current)"
         fi
         printf '%-16s %s\n' "$name" "$state"
-    done
+    done <<< "$DEFAULT_COMMANDS"
     echo "kb defaults: $(kb_pages) page(s)"
 }
 
