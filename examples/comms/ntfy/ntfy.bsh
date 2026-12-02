@@ -29,7 +29,7 @@ iOS push. The relay wakes the app so it can fetch the alert from your server.
 ## JSON verbs
 
 - `doctor --json` checks reachability and topic read credentials.
-- `setup --json` records server, topics, sender and subscription progress.
+- `setup --json` records server, topics and subscription progress.
 - `status --json` reports configuration, listener and cursor state.
 - `send --json` reads a subject from arguments or one JSON object from stdin.
   V10 sends `.subject`, `.kind`, `.ref` and optional `.approve_id`. The
@@ -37,28 +37,28 @@ iOS push. The relay wakes the app so it can fetch the alert from your server.
   `ok: true` and `state: sent` after the server confirms the publish.
 - `poll --once --json` emits one `bashy-feed-envelope-v1` object per line.
   Use `--since` with an ntfy message ID, timestamp or duration to replay.
-- `listen --json` pipes the private reply topic into the Meet front door.
+- `listen --json` answers phone commands on the reply topic with the signed-in
+  handoff. It never settles an approval or posts to a room.
 
 ## Phone quick actions
 
-Use a private HTTPS server with deny-all anonymous access and a dedicated reply
-topic for each paired member. Set the topic with `--reply-topic` and assign
-a local pairing identity with `--sender`. Publisher tags do not identify
-members. The listener pairs that topic identity through `bashy meet dm`,
-which handles `/approve ID`, `/deny ID` and `/meet ROOM TEXT` without a model.
+ntfy events do not identify their publisher, and every reader of a topic sees
+the whole notification. The route therefore carries no credential and takes no
+decision. Approve, Deny and Open are `view` actions on the handoff page
+`/comms/c/<ref>` of the portal set with `--base-url`. The member signs in there
+and the portal binds the decision to that member and that request. The
+`#decision=` fragment is a display hint that stays in the browser. Without
+`--base-url` the alert is delivered with its subject only.
 
-Supply `NTFY_ACTION_TOKEN` to the bell delivery process from `bashy secret
-exec`. Use a dedicated token that can only publish to that reply topic. The
-credential is part of the action payload, so restrict all alert readers to
-the intended member and trusted host. Set `--base-url` to the portal that
-serves the reference handoff to enable Open. Approval alerts can use Approve,
-Deny and Open. Other alerts can use `--capsule` to include a redacted Copy
-action on Android and the web client where supported.
+A `/approve ID`, `/deny ID` or `/meet ROOM TEXT` published to the reply topic
+gets a reply with the same handoff and changes nothing. Other text is ignored.
+Other alerts can use `--capsule` to include a redacted Copy action on Android
+and the web client where supported.
 
 Shape labels, templates, priority, tags and topic routing in `presets.json`.
 Override `ntfy_shape_topic`, `ntfy_shape_priority`, `ntfy_shape_tags`, or
-`ntfy_shape_actions` with `NTFY_HOOKS_FILE`. See the adjacent README for ACL
-and pairing setup.
+`ntfy_shape_actions` with `NTFY_HOOKS_FILE`. Shaped actions are limited to
+`view` and `copy`. See the adjacent README for topic access control.
 
 ~~~
 
@@ -98,11 +98,11 @@ extract_skill() {
 usage_lines() {
   cat <<'EOF'
 Usage: ntfy doctor [--server URL] [--topic T] [--json]
-       ntfy setup [--server URL] [--topic T] [--reply-topic RT] [--base-url URL] [--token-secret NAME] [--sender ID] [--agent AGENT] [--confirm-subscribed] [--dry-run] [--json]
+       ntfy setup [--server URL] [--topic T] [--reply-topic RT] [--base-url URL] [--token-secret NAME] [--confirm-subscribed] [--dry-run] [--json]
        ntfy status [--json]
        ntfy send [--server URL] [--topic T] [--reply-topic RT] [--title TITLE] [--kind KIND] [--priority P] [--tags T1,T2] [--ref REF] [--open-url URL] [--approve-id ID] [--copy-text TEXT] [--capsule] [--dry-run] [--json] [SUBJECT]
        ntfy poll [--server URL] [--topic T] [--once] [--since SINCE] [--include-outbound] --json
-       ntfy listen [--server URL] [--topic T] [--once] [--since SINCE] [--agent AGENT] [--json]
+       ntfy listen [--server URL] [--topic T] [--once] [--since SINCE] [--json]
        ntfy --skill | --contract | --help
 EOF
 }
@@ -239,10 +239,10 @@ read_presets_json() {
 }
 
 # Resolve effective runtime config into globals:
-# CFG_SERVER CFG_TOPIC CFG_REPLY_TOPIC CFG_BASE_URL CFG_TOKEN_SECRET CFG_SENDER CFG_AGENT CFG_SUBSCRIBED
+# CFG_SERVER CFG_TOPIC CFG_REPLY_TOPIC CFG_BASE_URL CFG_TOKEN_SECRET CFG_SUBSCRIBED
 load_effective_config() {
   local flag_server=${1:-} flag_topic=${2:-} flag_reply=${3:-} flag_base=${4:-}
-  local flag_secret=${5:-} flag_sender=${6:-} flag_agent=${7:-}
+  local flag_secret=${5:-}
   local cfg presets url_server="" url_topic=""
   cfg=$(read_config_json)
   presets=$(read_presets_json)
@@ -271,8 +271,6 @@ load_effective_config() {
   CFG_BASE_URL=${CFG_BASE_URL%/}
 
   CFG_TOKEN_SECRET=${flag_secret:-${NTFY_TOKEN_SECRET:-$(jq -r '.token_secret // empty' <<<"$cfg")}}
-  CFG_SENDER=${flag_sender:-${NTFY_SENDER:-$(jq -r '.sender_id // empty' <<<"$cfg")}}
-  CFG_AGENT=${flag_agent:-${NTFY_AGENT:-$(jq -r '.agent // empty' <<<"$cfg")}}
   CFG_SUBSCRIBED=$(jq -r 'if .subscribed == true then "true" else "false" end' <<<"$cfg")
 
   local hp
@@ -379,50 +377,52 @@ redact_capsule() {
   '
 }
 
+# ntfy shows a notification, with its actions, to every reader of the topic
+# and cannot say who tapped. Each action therefore opens the signed-in handoff
+# and carries nothing that could settle a request by itself.
 ntfy_shape_actions() {
-  local presets=$1 reply_url=$2 approve_id=$3 open_url=$4 copy_text=$5
-  J_PRESETS="$presets" J_REPLY_URL="$reply_url" J_APPROVE="$approve_id" \
-  J_OPEN="$open_url" J_COPY="$copy_text" jq -nc '
+  local presets=$1 approve_id=$2 open_url=$3 copy_text=$4
+  J_PRESETS="$presets" J_APPROVE="$approve_id" J_OPEN="$open_url" J_COPY="$copy_text" jq -nc '
     (env.J_PRESETS | fromjson) as $p |
+    def decide($preset; $label; $hint):
+      {
+        action: "view",
+        label: ($preset.label // $label),
+        url: (($preset.url_template // ("{open_url}#decision=" + $hint))
+              | gsub("\\{open_url\\}"; env.J_OPEN)
+              | gsub("\\{approve_id\\}"; (env.J_APPROVE | @uri))),
+        clear: ($preset.clear // false)
+      };
     [
-      (if env.J_APPROVE != "" then
-        ($p.actions.approve // {action:"http",label:"Approve",method:"POST",body_template:"/approve {approve_id}",clear:true}) as $a |
-        ({
-          action: ($a.action // "http"),
-          label: ($a.label // "Approve"),
-          url: env.J_REPLY_URL,
-          method: ($a.method // "POST"),
-          body: (($a.body_template // "/approve {approve_id}") | gsub("\\{approve_id\\}"; env.J_APPROVE)),
-          clear: ($a.clear // true)
-        })
-      else empty end),
-      (if env.J_APPROVE != "" then
-        ($p.actions.deny // {action:"http",label:"Deny",method:"POST",body_template:"/deny {approve_id}",clear:true}) as $d |
-        ({
-          action: ($d.action // "http"),
-          label: ($d.label // "Deny"),
-          url: env.J_REPLY_URL,
-          method: ($d.method // "POST"),
-          body: (($d.body_template // "/deny {approve_id}") | gsub("\\{approve_id\\}"; env.J_APPROVE)),
-          clear: ($d.clear // true)
-        })
+      (if env.J_APPROVE != "" and env.J_OPEN != "" then
+        decide($p.actions.approve // {}; "Approve"; "approve"),
+        decide($p.actions.deny // {}; "Deny"; "deny")
       else empty end),
       (if env.J_OPEN != "" then
-        ($p.actions.open // {action:"view",label:"Open",clear:false}) as $o |
-        {
-          action: ($o.action // "view"),
-          label: ($o.label // "Open"),
-          url: env.J_OPEN,
-          clear: ($o.clear // false)
-        }
+        ($p.actions.open // {}) as $o |
+        {action: "view", label: ($o.label // "Open"), url: env.J_OPEN, clear: ($o.clear // false)}
       else empty end),
       (if env.J_COPY != "" and env.J_APPROVE == "" then
-        ($p.actions.copy // {label:"Copy",clear:false}) as $c |
-        {action:"copy", label:($c.label // "Copy"), value:env.J_COPY, clear:($c.clear // false)}
+        ($p.actions.copy // {}) as $c |
+        {action: "copy", label: ($c.label // "Copy"), value: env.J_COPY, clear: ($c.clear // false)}
       else empty end)
     ]
   '
+}
 
+# Fail closed on anything a preset or hook could add that a topic reader could
+# replay: request actions, headers, URL credentials, or a configured token.
+actions_are_inert() {
+  local actions=$1 payload=$2 secret
+  jq -e '
+    type == "array" and length <= 3 and all(.[];
+      type == "object" and (has("headers") | not) and (has("body") | not) and (has("method") | not) and
+      ((.action == "view" and ((.url // "") | test("^https?://[^/?#@\\s]+([/?#]\\S*)?$"))) or
+       (.action == "copy" and ((.value // "") | type) == "string")))
+  ' <<<"$actions" >/dev/null 2>&1 || return 1
+  for secret in "${NTFY_TOKEN:-}" "${NTFY_ACTION_TOKEN:-}"; do
+    [[ -z $secret || $payload != *"$secret"* ]] || return 1
+  done
 }
 
 probe_reachability() {
@@ -437,26 +437,6 @@ probe_reachability() {
 
 valid_topic() {
   [[ $1 =~ ^[-_A-Za-z0-9]{1,64}$ ]]
-}
-
-anonymous_access_denied() {
-  local response code
-  response=$("$(curl_bin)" -q --silent --max-time 5 --write-out '\n%{http_code}' "$@") || return 1
-  code=${response##*$'\n'}
-  [[ $code == 401 || $code == 403 ]]
-}
-
-# ntfy JSON events do not authenticate a publisher. A topic with a single
-# authorized phone member is the transport principal for Meet pairing.
-private_topic() {
-  local server=$1 topic=$2
-  [[ -n ${NTFY_TOKEN:-} ]] && valid_topic "$topic" || return 1
-  [[ $server =~ ^https://[^/?#@[:space:]]+$ || $server =~ ^http://(localhost|127[.]0[.]0[.]1):[0-9]+$ ]] || return 1
-  anonymous_access_denied "$server/$topic/json?poll=1&since=none" || return 1
-  # The ntfy publish route authorizes the topic before validating Priority.
-  # Invalid Priority cannot publish even if the ACL permits anonymous writes.
-  anonymous_access_denied -H 'Priority: invalid' --data '' "$server/$topic" &&
-    probe_reachability "$server" "$topic"
 }
 
 ios_relay_note_for() {
@@ -519,7 +499,7 @@ cmd_doctor() {
     esac
   done
 
-  load_effective_config "$f_server" "$f_topic" "" "" "" "" ""
+  load_effective_config "$f_server" "$f_topic" "" "" ""
   maybe_reexec_with_secret "$CFG_TOKEN_SECRET" "${orig_args[@]}"
 
   local has_curl=true configured=false auth_configured=false auth_ok=true reachable=false ok=false
@@ -592,7 +572,7 @@ cmd_doctor() {
 
 cmd_setup() {
   local orig_args=(setup "$@")
-  local f_server="" f_topic="" f_reply="" f_base="" f_secret="" f_sender="" f_agent=""
+  local f_server="" f_topic="" f_reply="" f_base="" f_secret=""
   local confirm_sub=0 dry_run=0 json_out=0
   while (( $# )); do
     case $1 in
@@ -606,10 +586,6 @@ cmd_setup() {
       --base-url=*) f_base=${1#--base-url=}; shift ;;
       --token-secret) (( $# >= 2 )) || json_err bashy-ntfy-setup-v1 0 "--token-secret requires secret name" 2; f_secret=$2; shift 2 ;;
       --token-secret=*) f_secret=${1#--token-secret=}; shift ;;
-      --sender) (( $# >= 2 )) || json_err bashy-ntfy-setup-v1 0 "--sender requires id" 2; f_sender=$2; shift 2 ;;
-      --sender=*) f_sender=${1#--sender=}; shift ;;
-      --agent) (( $# >= 2 )) || json_err bashy-ntfy-setup-v1 0 "--agent requires name" 2; f_agent=$2; shift 2 ;;
-      --agent=*) f_agent=${1#--agent=}; shift ;;
       --confirm-subscribed) confirm_sub=1; shift ;;
       --dry-run) dry_run=1; shift ;;
       --json) json_out=1; shift ;;
@@ -617,7 +593,7 @@ cmd_setup() {
     esac
   done
 
-  load_effective_config "$f_server" "$f_topic" "$f_reply" "$f_base" "$f_secret" "$f_sender" "$f_agent"
+  load_effective_config "$f_server" "$f_topic" "$f_reply" "$f_base" "$f_secret"
   [[ -n $CFG_TOPIC ]] || CFG_TOPIC=$(gen_random_topic)
   [[ -n $CFG_REPLY_TOPIC ]] || CFG_REPLY_TOPIC=$CFG_TOPIC
   if ! valid_topic "$CFG_TOPIC" || ! valid_topic "$CFG_REPLY_TOPIC"; then
@@ -631,17 +607,15 @@ cmd_setup() {
   cfg_file=$(config_path)
   existing=$(read_config_json)
   new_cfg=$(J_EX="$existing" J_SRV="$CFG_SERVER" J_TOP="$CFG_TOPIC" J_RTOP="$CFG_REPLY_TOPIC" \
-    J_BASE="$CFG_BASE_URL" J_SEC="$CFG_TOKEN_SECRET" J_SND="$CFG_SENDER" J_AGT="$CFG_AGENT" \
+    J_BASE="$CFG_BASE_URL" J_SEC="$CFG_TOKEN_SECRET" \
     J_SUB="$CFG_SUBSCRIBED" jq -nc '
-      (env.J_EX | fromjson) + {
+      ((env.J_EX | fromjson) | del(.sender_id, .agent)) + {
         schema_version: "bashy-ntfy-config-v1",
         server: env.J_SRV,
         topic: env.J_TOP,
         reply_topic: env.J_RTOP,
         base_url: env.J_BASE,
         token_secret: env.J_SEC,
-        sender_id: env.J_SND,
-        agent: env.J_AGT,
         subscribed: (env.J_SUB == "true")
       }
     ')
@@ -747,7 +721,7 @@ cmd_status() {
       *) json_err bashy-ntfy-status-v1 "$json_out" "unknown option: $1" 2 ;;
     esac
   done
-  load_effective_config "" "" "" "" "" "" ""
+  load_effective_config "" "" "" "" ""
   local configured=false listener cursor
   [[ -n $CFG_SERVER && -n $CFG_TOPIC ]] && configured=true
   listener=$(listener_status_json)
@@ -756,7 +730,7 @@ cmd_status() {
   if [[ $json_out == 1 ]]; then
     J_CONF="$configured" J_SUB="$CFG_SUBSCRIBED" J_SRV="$CFG_SERVER" J_TOP="$CFG_TOPIC" \
     J_RTOP="$CFG_REPLY_TOPIC" J_BASE="$CFG_BASE_URL" J_SEC="$CFG_TOKEN_SECRET" \
-    J_SND="$CFG_SENDER" J_LIS="$listener" J_CUR="$cursor" jq -nc '{
+    J_LIS="$listener" J_CUR="$cursor" jq -nc '{
       schema_version: "bashy-ntfy-status-v1",
       ok: true,
       configured: (env.J_CONF == "true"),
@@ -766,7 +740,6 @@ cmd_status() {
       reply_topic: env.J_RTOP,
       base_url: env.J_BASE,
       token_secret: env.J_SEC,
-      sender_id: env.J_SND,
       listener: (env.J_LIS | fromjson),
       cursor: (env.J_CUR | fromjson)
     }'
@@ -870,7 +843,7 @@ cmd_send() {
     json_err bashy-ntfy-send-v1 "$json_out" "subject is $subj_bytes bytes; maximum is $MAX_SUBJECT_BYTES (refused, not truncated)" 2
   fi
 
-  load_effective_config "$f_server" "$f_topic" "$f_reply" "" "" "" ""
+  load_effective_config "$f_server" "$f_topic" "$f_reply" "" ""
   if [[ $dry_run == 0 ]]; then
     # Preserve stdin-resolved fields across secret re-exec by passing explicit flags.
     if [[ -n $CFG_TOKEN_SECRET && -z ${NTFY_TOKEN:-} && -z ${_NTFY_SECRET_EXEC_DONE:-} ]]; then
@@ -912,16 +885,6 @@ cmd_send() {
   if [[ -n $f_approve && ! $f_approve =~ ^[-_A-Za-z0-9.]+$ ]]; then
     json_err bashy-ntfy-send-v1 "$json_out" "invalid approval ID" 2
   fi
-  if [[ -n $f_approve && $dry_run == 0 ]]; then
-    if [[ -z ${NTFY_ACTION_TOKEN:-} ]]; then
-      # Delivery-only routes can still open the V10 handoff.
-      f_approve=""
-    elif [[ ! $NTFY_ACTION_TOKEN =~ ^[-A-Za-z0-9._~+/=]+$ || $NTFY_ACTION_TOKEN == "${NTFY_TOKEN:-}" ]] ||
-         ! private_topic "$CFG_SERVER" "$topic" ||
-         { [[ $topic != "$reply_topic" ]] && ! private_topic "$CFG_SERVER" "$reply_topic"; }; then
-      json_err bashy-ntfy-send-v1 "$json_out" "approval actions require private topics and a dedicated phone token" 2
-    fi
-  fi
   priority=$(ntfy_shape_priority "$f_kind" "$f_prio" "$presets")
   tags_json=$(ntfy_shape_tags "$f_kind" "$f_tags" "$presets")
 
@@ -959,14 +922,7 @@ cmd_send() {
     capsule_text=$(redact_capsule "$raw_cap")
   fi
 
-  actions_json=$(ntfy_shape_actions "$presets" "$CFG_SERVER/$reply_topic" "$f_approve" "$open_url" "$capsule_text")
-  if [[ $dry_run == 0 && -n $f_approve ]]; then
-    J_REPLY="$CFG_SERVER/$reply_topic" jq -e '
-      length <= 3 and all(.[]; .action != "http" or (.url == env.J_REPLY and .method == "POST"))
-    ' <<<"$actions_json" >/dev/null || json_err bashy-ntfy-send-v1 "$json_out" "invalid approval action preset" 2
-    actions_json=$(jq -c 'map(if .action == "http" then
-      .headers.Authorization = ("Bearer " + env.NTFY_ACTION_TOKEN) else . end)' <<<"$actions_json")
-  fi
+  actions_json=$(ntfy_shape_actions "$presets" "$f_approve" "$open_url" "$capsule_text")
 
   local payload action_names
   payload=$(J_TOP="$topic" J_TITLE="$title" J_MSG="$subject" J_PRIO="$priority" \
@@ -982,6 +938,8 @@ cmd_send() {
       + (if ((env.J_ACTS | fromjson) | length) > 0 then {actions: (env.J_ACTS | fromjson)} else {} end)
     ')
 
+  actions_are_inert "$actions_json" "$payload" ||
+    json_err bashy-ntfy-send-v1 "$json_out" "notification actions may only open the signed-in handoff or copy text" 2
   action_names=$(jq -c '[.[] | .label | ascii_downcase]' <<<"$actions_json")
 
   if [[ $dry_run == 1 ]]; then
@@ -1039,7 +997,7 @@ cmd_send() {
 
 cmd_poll() {
   local orig_args=(poll "$@")
-  local f_server="" f_topic="" once=0 since="" include_out=0 json_out=0 require_private=0
+  local f_server="" f_topic="" once=0 since="" include_out=0 json_out=0
   while (( $# )); do
     case $1 in
       --server) (( $# >= 2 )) || json_err bashy-ntfy-poll-v1 0 "--server requires URL" 2; f_server=$2; shift 2 ;;
@@ -1047,7 +1005,6 @@ cmd_poll() {
       --topic) (( $# >= 2 )) || json_err bashy-ntfy-poll-v1 0 "--topic requires name" 2; f_topic=$2; shift 2 ;;
       --topic=*) f_topic=${1#--topic=}; shift ;;
       --once) once=1; shift ;;
-      --require-private) require_private=1; shift ;;
       --since) (( $# >= 2 )) || json_err bashy-ntfy-poll-v1 0 "--since requires value" 2; since=$2; shift 2 ;;
       --since=*) since=${1#--since=}; shift ;;
       --include-outbound) include_out=1; shift ;;
@@ -1058,25 +1015,15 @@ cmd_poll() {
 
   [[ $json_out == 1 ]] || json_err bashy-ntfy-poll-v1 0 "poll requires --json (emits bashy-feed-envelope-v1 NDJSON)" 2
 
-  load_effective_config "$f_server" "" "" "" "" "" ""
+  load_effective_config "$f_server" "" "" "" ""
   maybe_reexec_with_secret "$CFG_TOKEN_SECRET" "${orig_args[@]}"
   if [[ -n $CFG_TOKEN_SECRET && -z ${NTFY_TOKEN:-} ]]; then
     json_err bashy-ntfy-poll-v1 0 "configured ntfy token is unavailable" 2
   fi
 
-  local poll_topic=${f_topic:-${CFG_REPLY_TOPIC:-$CFG_TOPIC}} sender="" private=false
+  local poll_topic=${f_topic:-${CFG_REPLY_TOPIC:-$CFG_TOPIC}}
   [[ -n $CFG_SERVER ]] && valid_topic "$poll_topic" ||
     json_err bashy-ntfy-poll-v1 0 "ntfy server and valid topic are required" 2
-  if private_topic "$CFG_SERVER" "$poll_topic"; then
-    private=true
-    if [[ $poll_topic == "$CFG_REPLY_TOPIC" && -z $f_server ]]; then
-      sender=$CFG_SENDER
-    fi
-  fi
-
-  if [[ $require_private == 1 && $private != true ]]; then
-    json_err bashy-ntfy-poll-v1 0 "listening requires an authenticated private reply topic" 2
-  fi
 
   local sdir cursor_file
   sdir=$(state_dir)
@@ -1113,7 +1060,7 @@ cmd_poll() {
     while IFS= read -r line || [[ -n $line ]]; do
       line=${line%$'\r'}
       [[ -n ${line//[[:space:]]/} ]] || continue
-      env_line=$(normalize_ntfy_event "$line" "$poll_topic" "$sender" "$include_out" "$private") || continue
+      env_line=$(normalize_ntfy_event "$line" "$poll_topic" "$include_out") || continue
       [[ -n $env_line ]] || continue
       printf '%s\n' "$env_line"
       msg_id=$(jq -r '.message_id' <<<"$env_line")
@@ -1124,7 +1071,7 @@ cmd_poll() {
     curl_authed "${curl_opts[@]}" "$url" | while IFS= read -r line || [[ -n $line ]]; do
       line=${line%$'\r'}
       [[ -n ${line//[[:space:]]/} ]] || continue
-      env_line=$(normalize_ntfy_event "$line" "$poll_topic" "$sender" "$include_out" "$private") || continue
+      env_line=$(normalize_ntfy_event "$line" "$poll_topic" "$include_out") || continue
       [[ -n $env_line ]] || continue
       printf '%s\n' "$env_line"
       msg_id=$(jq -r '.message_id' <<<"$env_line")
@@ -1134,10 +1081,12 @@ cmd_poll() {
   fi
 }
 
+# An ntfy event names a topic, never a publisher: any account with write access
+# can post any text and any tag. The envelope says so, and consumers must not
+# treat sender_id as a member.
 normalize_ntfy_event() {
-  local raw=$1 topic=$2 sender=$3 include_out=$4 private=$5
-  J_RAW="$raw" J_TOP="$topic" J_SENDER="$sender" J_PRIVATE="$private" \
-  J_INC="$include_out" J_OUT="$OUTBOUND_TAG" jq -nc '
+  local raw=$1 topic=$2 include_out=$3
+  J_RAW="$raw" J_TOP="$topic" J_INC="$include_out" J_OUT="$OUTBOUND_TAG" jq -nc '
     (try (env.J_RAW | fromjson) catch null) as $e |
     if $e == null or ($e | type) != "object" then empty
     elif ($e.event // "message") != "message" then empty
@@ -1146,7 +1095,7 @@ normalize_ntfy_event() {
     else
       env.J_TOP as $topic |
       ($e.id // ("ntfy-" + (($e.time // (now | floor)) | tostring))) as $mid |
-      (if env.J_SENDER != "" then env.J_SENDER else ("ntfy-topic:" + $topic) end) as $sender |
+      ("ntfy-topic:" + $topic) as $sender |
       ((if ($e.time | type) == "number" and $e.time > 0 then $e.time else (now | floor) end) | todateiso8601) as $ts |
       {
         version: "bashy-feed-envelope-v1",
@@ -1156,7 +1105,7 @@ normalize_ntfy_event() {
         conversation_id: $topic,
         sender_id: $sender,
         sender_display: $sender,
-        transport_authenticated: (env.J_PRIVATE == "true"),
+        transport_authenticated: false,
         text: ($e.message | tostring),
         reply_to: (($e.reply_to // "") | tostring),
         received_at: $ts,
@@ -1179,7 +1128,7 @@ save_cursor() {
 }
 
 cmd_listen() {
-  local f_server="" f_topic="" once=0 since="" f_agent="" json_out=0
+  local f_server="" f_topic="" once=0 since="" json_out=0
   while (( $# )); do
     case $1 in
       --server) (( $# >= 2 )) || json_err bashy-ntfy-listen-v1 0 "--server requires URL" 2; f_server=$2; shift 2 ;;
@@ -1189,14 +1138,12 @@ cmd_listen() {
       --once) once=1; shift ;;
       --since) (( $# >= 2 )) || json_err bashy-ntfy-listen-v1 0 "--since requires value" 2; since=$2; shift 2 ;;
       --since=*) since=${1#--since=}; shift ;;
-      --agent) (( $# >= 2 )) || json_err bashy-ntfy-listen-v1 0 "--agent requires name" 2; f_agent=$2; shift 2 ;;
-      --agent=*) f_agent=${1#--agent=}; shift ;;
       --json) json_out=1; shift ;;
       *) json_err bashy-ntfy-listen-v1 "$json_out" "unknown option: $1" 2 ;;
     esac
   done
 
-  load_effective_config "$f_server" "$f_topic" "" "" "" "" "$f_agent"
+  load_effective_config "$f_server" "$f_topic" "" "" ""
   local sdir
   sdir=$(state_dir)
   mkdir -p "$sdir"
@@ -1204,7 +1151,7 @@ cmd_listen() {
   printf '%s\n' "$$" > "$_NTFY_LISTEN_PID_FILE"
   trap 'rm -f "${_NTFY_LISTEN_PID_FILE:-}"' EXIT
 
-  local poll_args=(poll --json --require-private)
+  local poll_args=(poll --json)
   [[ -n $f_server ]] && poll_args+=(--server "$f_server")
   [[ -n $f_topic ]] && poll_args+=(--topic "$f_topic")
   [[ $once == 1 ]] && poll_args+=(--once)
@@ -1213,7 +1160,6 @@ cmd_listen() {
   local listen_lib
   listen_lib=$(native_path "$here/../lib/listen.bsh")
   local listen_args=(--channel ntfy --reply-script "$self_path")
-  [[ -n $CFG_AGENT ]] && listen_args+=(--agent "$CFG_AGENT")
   [[ -n $f_server ]] && listen_args+=(--reply-server "$f_server")
   [[ $json_out == 1 ]] && listen_args+=(--json)
 

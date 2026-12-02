@@ -9,7 +9,7 @@
 ~~~skill as guide
 ---
 name: comms-listen
-description: Read normalized bashy-feed-envelope-v1 NDJSON on stdin, enforce optional pre-filter shaping hooks, route each message or quick action (/approve, /deny, /meet) into bashy meet dm, and send short doorbell replies back on the origin channel.
+description: Read normalized bashy-feed-envelope-v1 NDJSON on stdin, enforce optional pre-filter shaping hooks, route each message or quick action (/approve, /deny, /meet) from an authenticated sender into bashy meet dm, answer an unauthenticated transport with the signed-in handoff, and send short doorbell replies back on the origin channel.
 metadata:
   requires: "has=bashy"
 ---
@@ -19,6 +19,12 @@ metadata:
 `poll --json` verb, passes each message through `bashy meet dm` (the single
 pairing, scope, and `/approve` gate), and dispatches a single-line `<= 256`
 byte reply back through the channel's `send --json` script.
+
+An envelope from a transport that cannot identify its sender (`channel: ntfy`
+or `transport_authenticated: false`) never reaches `bashy meet dm`. A quick
+action from it is answered with a reply carrying `ref` `approval:ID` or
+`meet:ROOM`, so the channel can link the signed-in handoff. Other text from it
+is dropped.
 
 ## Shaping Hooks
 
@@ -147,9 +153,10 @@ while (( $# )); do
 done
 
 send_reply() {
-  local conv=$1 subject=$2
+  local conv=$1 subject=$2 ref=${3:-}
   [[ -n $reply_script && -n $subject ]] || return 0
   local r_args=(send --json --kind reply)
+  [[ -n $ref ]] && r_args+=(--ref "$ref")
   [[ -n $reply_server ]] && r_args+=(--server "$reply_server")
   [[ -n $conv ]] && r_args+=(--topic "$conv")
   J_SUBJ="$subject" jq -nc '{subject: env.J_SUBJ}' | \
@@ -171,13 +178,37 @@ while IFS= read -r line || [[ -n $line ]]; do
   text=$(jq -r '.text // empty' <<<"$line")
   [[ -n $channel && -n $sender && -n $text ]] || continue
 
-  if [[ $channel == ntfy ]]; then
-    jq -e '.transport_authenticated == true' <<<"$line" >/dev/null || continue
-    # Keep the phone route in Meet’s model-free quick-action front door.
-    case $text in
-      /approve\ *|/deny\ *|/meet\ *) ;;
+  # A shared topic proves no sender. Do not let its text act as a member:
+  # point at the signed-in handoff, where the member and request are bound.
+  if [[ $channel == ntfy ]] || jq -e '.transport_authenticated == false' <<<"$line" >/dev/null 2>&1; then
+    read -r verb subject_id _ <<<"$text" || true
+    [[ ${subject_id:-} =~ ^[-_A-Za-z0-9.]{1,64}$ ]] || continue
+    case $verb in
+      /approve|/deny)
+        handoff_ref="approval:$subject_id"
+        handoff_msg="Sign in to decide approval $subject_id. Nothing was changed."
+        ;;
+      /meet)
+        handoff_ref="meet:$subject_id"
+        handoff_msg="Sign in to post to $subject_id. Nothing was sent."
+        ;;
       *) continue ;;
     esac
+    send_reply "$conv" "$handoff_msg" "$handoff_ref" || true
+    if [[ $json_out == 1 ]]; then
+      J_ID="$msg_id" J_SND="$sender" J_CH="$channel" J_REF="$handoff_ref" J_REP="$handoff_msg" jq -nc '{
+        schema_version: "bashy-comms-listen-v1",
+        message_id: env.J_ID,
+        channel: env.J_CH,
+        sender_id: env.J_SND,
+        state: "handoff",
+        ref: env.J_REF,
+        reply: env.J_REP
+      }'
+    else
+      printf '%s\n' "$handoff_msg"
+    fi
+    continue
   fi
 
   if ! listen_allow_sender "$sender"; then

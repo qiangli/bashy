@@ -374,10 +374,13 @@ type fakeNtfyServer struct {
 	mu          sync.Mutex
 	srv         *httptest.Server
 	requireAuth string
-	published   []recordedPublish
-	stream      []map[string]any
-	lastSince   string
-	nextID      int
+	// memberTokens are separate ntfy accounts with read and write access to
+	// the same topics, as members sharing a private topic have.
+	memberTokens []string
+	published    []recordedPublish
+	stream       []map[string]any
+	lastSince    string
+	nextID       int
 }
 
 func newFakeNtfyServer(t *testing.T, requireAuth string) *fakeNtfyServer {
@@ -388,8 +391,9 @@ func newFakeNtfyServer(t *testing.T, requireAuth string) *fakeNtfyServer {
 		defer f.mu.Unlock()
 
 		auth := r.Header.Get("Authorization")
-		phoneWrite := r.Method == http.MethodPost && r.URL.Path != "/" && auth == "Bearer phone-action"
-		if f.requireAuth != "" && auth != "Bearer "+f.requireAuth && !phoneWrite {
+		member := slices.Contains(f.memberTokens, strings.TrimPrefix(auth, "Bearer "))
+		phoneWrite := r.Method == http.MethodPost && r.URL.Path != "/" && member
+		if f.requireAuth != "" && auth != "Bearer "+f.requireAuth && !member {
 			http.Error(w, `{"error":"unauthorized"}`, http.StatusUnauthorized)
 			return
 		}
@@ -424,6 +428,9 @@ func newFakeNtfyServer(t *testing.T, requireAuth string) *fakeNtfyServer {
 				"topic":   topic,
 				"message": msg,
 				"tags":    tags,
+				"title":   payload["title"],
+				"click":   payload["click"],
+				"actions": payload["actions"],
 			})
 			w.Header().Set("Content-Type", "application/json")
 			_ = json.NewEncoder(w).Encode(map[string]any{
@@ -491,6 +498,30 @@ func (f *fakeNtfyServer) enqueueInbound(id, topic, message string, tags []string
 		"message": message,
 		"tags":    tags,
 	})
+}
+
+// asMember performs one request with a member's own ntfy account and returns
+// the response body, which for a subscription is what that member's app sees.
+func (f *fakeNtfyServer) asMember(t *testing.T, token, method, path, body string, header ...string) string {
+	t.Helper()
+	req, err := http.NewRequest(method, f.srv.URL+path, strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	for i := 0; i+1 < len(header); i += 2 {
+		req.Header.Set(header[i], header[i+1])
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("member %s %s returned %s", method, path, resp.Status)
+	}
+	return string(raw)
 }
 
 func (f *fakeNtfyServer) getPublished() []recordedPublish {
@@ -714,7 +745,6 @@ func TestResumableSetupDoctorStatusAndSecretIsolation(t *testing.T) {
 		"--topic", "bell-member-1",
 		"--base-url", "https://portal.example.test",
 		"--token-secret", "ntfy/member1/token",
-		"--sender", "owner-phone",
 		"--json")
 	if code != 0 {
 		t.Fatalf("setup step 1 exited %d: %s\n%s", code, out, errOut)
@@ -806,7 +836,6 @@ func TestSendActionsSubjectOnlyAndCapsuleRedaction(t *testing.T) {
 		"--topic", "alerts-main",
 		"--base-url", "https://hub.example.test",
 		"--token-secret", "ntfy/default/token",
-		"--sender", "owner-phone",
 		"--confirm-subscribed", "--json"); code != 0 {
 		t.Fatalf("setup failed: %s", errOut)
 	}
@@ -859,21 +888,31 @@ func TestSendActionsSubjectOnlyAndCapsuleRedaction(t *testing.T) {
 	a0 := acts[0].(map[string]any)
 	a1 := acts[1].(map[string]any)
 	a2 := acts[2].(map[string]any)
-	if a0["label"] != "Approve" || a0["body"] != "/approve req-42" || a1["label"] != "Deny" || a1["body"] != "/deny req-42" {
+	if a0["label"] != "Approve" || a0["action"] != "view" || a0["url"] != "https://hub.example.test/comms/c/room-9#decision=approve" ||
+		a1["label"] != "Deny" || a1["action"] != "view" || a1["url"] != "https://hub.example.test/comms/c/room-9#decision=deny" {
 		t.Fatalf("unexpected approve/deny actions: %v / %v", a0, a1)
 	}
-	if a2["label"] != "Open" || a2["url"] != "https://hub.example.test/comms/c/room-9" {
+	if a2["label"] != "Open" || a2["action"] != "view" || a2["url"] != "https://hub.example.test/comms/c/room-9" {
 		t.Fatalf("unexpected open action: %v", a2)
 	}
-	if a0["headers"].(map[string]any)["Authorization"] != "Bearer phone-action" ||
-		strings.Contains(sendOut, "phone-action") {
-		t.Fatal("phone credential must be confined to private HTTP actions")
+	assertNoReusableSecret(t, pubs[0].Payload, "tok-send-1", "phone-action")
+	if strings.Contains(sendOut, "phone-action") || strings.Contains(sendOut, "tok-send-1") {
+		t.Fatalf("receipt carries a credential: %s", sendOut)
+	}
+
+	// An approval without a handoff page is still delivered, with no actions.
+	if out, errOut, code := h.runNtfy("", "send", "--approve-id", "req-43", "--json", "Approve without a portal?"); code != 0 {
+		t.Fatalf("send without handoff failed (%d): %s %s", code, out, errOut)
+	}
+	bare := srv.getPublished()[1].Payload
+	if _, has := bare["actions"]; has || bare["message"] != "Approve without a portal?" {
+		t.Fatalf("approval without a handoff must be subject-only: %v", bare)
 	}
 
 	if out, errOut, code := h.runNtfy("", "send", "--copy-text", "key "+fakeKey, "--json", "Copy the handoff"); code != 0 {
 		t.Fatalf("send with Copy failed (%d): %s %s", code, out, errOut)
 	}
-	copyAction := srv.getPublished()[1].Payload["actions"].([]any)[0].(map[string]any)
+	copyAction := srv.getPublished()[2].Payload["actions"].([]any)[0].(map[string]any)
 	if copyAction["action"] != "copy" || copyAction["value"] != "key [REDACTED]" {
 		t.Fatalf("unexpected Copy action: %v", copyAction)
 	}
@@ -884,15 +923,15 @@ func TestSendActionsSubjectOnlyAndCapsuleRedaction(t *testing.T) {
 		t.Fatalf("stdin send failed (%d): %s\n%s", code, out, errOut)
 	}
 	pubs = srv.getPublished()
-	if len(pubs) != 3 {
-		t.Fatalf("expected 3 published messages, got %d", len(pubs))
+	if len(pubs) != 4 {
+		t.Fatalf("expected 4 published messages, got %d", len(pubs))
 	}
-	rawPub, _ := json.Marshal(pubs[2].Payload)
+	rawPub, _ := json.Marshal(pubs[3].Payload)
 	if strings.Contains(string(rawPub), "SENTINEL_PRIVATE_ROOM_TRANSCRIPT_DO_NOT_LEAK") {
 		t.Fatalf("sentinel body leaked to external ntfy payload: %s", string(rawPub))
 	}
-	if pubs[2].Payload["message"] != "@owner mentioned in room-9" {
-		t.Fatalf("unexpected stdin subject: %v", pubs[2].Payload["message"])
+	if pubs[3].Payload["message"] != "@owner mentioned in room-9" {
+		t.Fatalf("unexpected stdin subject: %v", pubs[3].Payload["message"])
 	}
 
 	// 3. Event with ONLY .body and no .subject/.summary/.target is refused.
@@ -916,8 +955,8 @@ func TestShapingHooksPresetsAndScriptOverrides(t *testing.T) {
 	presetsFile := filepath.Join(t.TempDir(), "custom-presets.json")
 	customPresets := `{
 	  "actions": {
-	    "approve": {"action":"http","label":"Ship It","method":"POST","body_template":"/approve {approve_id}","clear":true},
-	    "deny":    {"action":"http","label":"Hold","method":"POST","body_template":"/deny {approve_id}","clear":true}
+	    "approve": {"action":"http","label":"Ship It","method":"POST","body_template":"/approve {approve_id}","url_template":"{open_url}?choice=ship&id={approve_id}"},
+	    "deny":    {"label":"Hold"}
 	  },
 	  "topic_routes": {
 	    "blocker": "ops-pager"
@@ -938,11 +977,12 @@ func TestShapingHooksPresetsAndScriptOverrides(t *testing.T) {
 		"NTFY_TOPIC=default-bell",
 		"NTFY_TOKEN=host-test",
 		"NTFY_ACTION_TOKEN=phone-action",
+		"NTFY_BASE_URL=https://portal.example.test",
 		"NTFY_PRESETS_FILE=" + presetsFile,
 		"NTFY_HOOKS_FILE=" + hooksFile,
 	}
 
-	out, errOut, code := h.runNtfy("", "send", "--kind", "blocker", "--approve-id", "blk-7", "--json", "Gate host disk at 95%")
+	out, errOut, code := h.runNtfy("", "send", "--kind", "blocker", "--approve-id", "blk-7", "--ref", "approval:blk-7", "--json", "Gate host disk at 95%")
 	if code != 0 {
 		t.Fatalf("shaped send failed (%d): %s\n%s", code, out, errOut)
 	}
@@ -957,49 +997,110 @@ func TestShapingHooksPresetsAndScriptOverrides(t *testing.T) {
 	if acts[0].(map[string]any)["label"] != "Ship It" || acts[1].(map[string]any)["label"] != "Hold" {
 		t.Fatalf("expected shaped action labels, got %v", acts)
 	}
+	// A preset shapes the label and the handoff URL. It cannot turn the action
+	// into a request that a topic reader could replay.
+	ship := acts[0].(map[string]any)
+	if ship["action"] != "view" || ship["url"] != "https://portal.example.test/comms/c/approval%3Ablk-7?choice=ship&id=blk-7" {
+		t.Fatalf("unexpected shaped approve action: %v", ship)
+	}
+	assertNoReusableSecret(t, pubs[0].Payload, "host-test", "phone-action")
 	tags := pubs[0].Payload["tags"].([]any)
 	if len(tags) != 2 || tags[0] != "custom-shaped" {
 		t.Fatalf("expected shaped tags from NTFY_HOOKS_FILE, got %v", tags)
 	}
+
+	// A hook that builds a credentialed request action is refused before publish.
+	for name, hook := range map[string]string{
+		"http action":    `ntfy_shape_actions() { echo '[{"action":"http","label":"Approve","url":"https://ntfy.example.test/replies","method":"POST","body":"/approve blk-7"}]'; }`,
+		"header":         `ntfy_shape_actions() { echo '[{"action":"view","label":"Approve","url":"https://portal.example.test/x","headers":{"Authorization":"Bearer other"}}]'; }`,
+		"url credential": `ntfy_shape_actions() { echo '[{"action":"view","label":"Approve","url":"https://user:pw@portal.example.test/x"}]'; }`,
+		"host token":     `ntfy_shape_actions() { echo "[{\"action\":\"view\",\"label\":\"Approve\",\"url\":\"https://portal.example.test/x?t=$NTFY_TOKEN\"}]"; }`,
+		"action token":   `ntfy_shape_actions() { echo "[{\"action\":\"copy\",\"label\":\"Copy\",\"value\":\"$NTFY_ACTION_TOKEN\"}]"; }`,
+	} {
+		if err := os.WriteFile(hooksFile, []byte(hook+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		out, _, code := h.runNtfy("", "send", "--approve-id", "blk-7", "--ref", "approval:blk-7", "--json", "Gate host disk at 95%")
+		if code != 2 || !strings.Contains(out, `"ok":false`) {
+			t.Errorf("%s: expected refusal with exit 2, got (%d) %s", name, code, out)
+		}
+	}
+	if n := len(srv.getPublished()); n != 1 {
+		t.Fatalf("a refused action was published: %d publishes", n)
+	}
 }
 
-func TestTwoWayPollPipelineAndListenPairingAndApprovals(t *testing.T) {
-	srv := newFakeNtfyServer(t, "host-test")
+// assertNoReusableSecret fails when a delivered notification could be replayed
+// by a reader of the topic: a credential value, a header, or a request action.
+func assertNoReusableSecret(t *testing.T, payload map[string]any, secrets ...string) {
+	t.Helper()
+	raw, err := json.Marshal(payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, banned := range append(secrets, "Bearer", "Authorization", `"headers"`, `"body"`, `"method"`) {
+		if banned != "" && strings.Contains(string(raw), banned) {
+			t.Errorf("delivered notification contains %q: %s", banned, raw)
+		}
+	}
+	actions, _ := payload["actions"].([]any)
+	for _, action := range actions {
+		a, _ := action.(map[string]any)
+		if a["action"] != "view" && a["action"] != "copy" {
+			t.Errorf("delivered notification carries a %v action: %s", a["action"], raw)
+		}
+	}
+}
+
+// A private topic authenticates ntfy accounts, not Bashy members: every account
+// with access reads each notification and can publish any text. The route must
+// deliver, hand off to the signed-in page, and never act for a member.
+func TestSharedPrivateTopicDeliversAndHandsOffWithoutActingForAMember(t *testing.T) {
+	const hostToken, memberA, memberB, actionToken = "host-test", "member-a-token", "member-b-token", "phone-action"
+	srv := newFakeNtfyServer(t, hostToken)
+	srv.memberTokens = []string{memberA, memberB}
 	h := newHarness(t)
 	h.extraEnv = []string{
 		"NTFY_SERVER=" + srv.srv.URL,
 		"NTFY_TOPIC=bell-two-way",
 		"NTFY_REPLY_TOPIC=bell-replies",
+		"NTFY_BASE_URL=https://portal.example.test",
+		"NTFY_TOKEN=" + hostToken,
+		// Settings of the rejected design. They must have no effect.
+		"NTFY_ACTION_TOKEN=" + actionToken,
 		"NTFY_SENDER=owner-phone",
-		"NTFY_TOKEN=host-test",
-		"NTFY_ACTION_TOKEN=phone-action",
+		// The configured member is fully paired, so a message attributed to
+		// that member would settle the approval and fail this test.
 		"FAKE_PAIRING=owner-phone:control+approve",
 	}
 
-	if out, errOut, code := h.runNtfy("", "send", "--approve-id", "req-77", "--json", "Approve release cut?"); code != 0 {
+	alert := `{"subject":"Approve release cut?","kind":"approval","ref":"approval:req-77","approve_id":"req-77"}` + "\n"
+	if out, errOut, code := h.runNtfy(alert, "send", "--json"); code != 0 {
 		t.Fatalf("outbound send failed: %s %s", out, errOut)
 	}
-	for _, action := range srv.getPublished()[0].Payload["actions"].([]any) {
-		a := action.(map[string]any)
-		if a["action"] != "http" {
-			continue
+	assertNoReusableSecret(t, srv.getPublished()[0].Payload, hostToken, memberA, memberB, actionToken)
+
+	// Both members receive the same alert through their own subscription.
+	const handoff = "https://portal.example.test/comms/c/approval%3Areq-77"
+	for _, token := range []string{memberA, memberB} {
+		delivered := srv.asMember(t, token, http.MethodGet, "/bell-two-way/json?poll=1&since=all", "")
+		for _, banned := range []string{hostToken, memberA, memberB, actionToken, "Bearer", "Authorization", `"headers"`, `"http"`} {
+			if strings.Contains(delivered, banned) {
+				t.Fatalf("subscriber stream contains %q: %s", banned, delivered)
+			}
 		}
-		req, err := http.NewRequest(a["method"].(string), a["url"].(string), strings.NewReader(a["body"].(string)))
-		if err != nil {
-			t.Fatal(err)
-		}
-		req.Header.Set("Authorization", a["headers"].(map[string]any)["Authorization"].(string))
-		req.Header.Set("Tags", "sender:impostor")
-		resp, err := http.DefaultClient.Do(req)
-		if err != nil {
-			t.Fatal(err)
-		}
-		resp.Body.Close()
-		if resp.StatusCode != http.StatusOK {
-			t.Fatalf("phone action returned %s", resp.Status)
+		for _, want := range []string{"Approve release cut?", handoff + "#decision=approve", handoff + "#decision=deny", `"url":"` + handoff + `"`} {
+			if !strings.Contains(delivered, want) {
+				t.Fatalf("subscriber stream lacks %q: %s", want, delivered)
+			}
 		}
 	}
-	srv.enqueueInbound("room-post", "bell-replies", "/meet room-fixture acknowledged", []string{"sender:impostor"})
+
+	// Each member, and a forged sender tag, publishes a decision on the shared reply topic.
+	srv.asMember(t, memberA, http.MethodPost, "/bell-replies", "/approve req-77", "Tags", "sender:owner-phone")
+	srv.asMember(t, memberB, http.MethodPost, "/bell-replies", "/deny req-77")
+	srv.enqueueInbound("room-post", "bell-replies", "/meet room-fixture acknowledged", []string{"sender:owner-phone"})
+	srv.enqueueInbound("bad-id", "bell-replies", "/approve req-77;rm", nil)
 	srv.enqueueInbound("raw-chat", "bell-replies", "@ops run something", nil)
 
 	pollState := filepath.Join(t.TempDir(), "poll-only-state")
@@ -1009,17 +1110,17 @@ func TestTwoWayPollPipelineAndListenPairingAndApprovals(t *testing.T) {
 		t.Fatalf("poll failed (%d): %s %s", code, poll, errOut)
 	}
 	lines := strings.Split(strings.TrimSpace(poll), "\n")
-	if len(lines) != 4 {
-		t.Fatalf("expected four inbound envelopes, got %s", poll)
+	if len(lines) != 5 {
+		t.Fatalf("expected five inbound envelopes, got %s", poll)
 	}
 	for _, line := range lines {
 		var envelope map[string]any
 		if err := json.Unmarshal([]byte(line), &envelope); err != nil {
 			t.Fatal(err)
 		}
-		if envelope["version"] != "bashy-feed-envelope-v1" || envelope["sender_id"] != "owner-phone" ||
-			envelope["transport_authenticated"] != true {
-			t.Fatalf("publisher data overrode the configured principal: %v", envelope)
+		if envelope["version"] != "bashy-feed-envelope-v1" || envelope["sender_id"] != "ntfy-topic:bell-replies" ||
+			envelope["transport_authenticated"] != false {
+			t.Fatalf("a topic message was attributed to a member: %v", envelope)
 		}
 	}
 	if out, _, code := h.runNtfy("", "poll", "--once", "--json"); code != 0 || strings.TrimSpace(out) != "" {
@@ -1029,36 +1130,96 @@ func TestTwoWayPollPipelineAndListenPairingAndApprovals(t *testing.T) {
 		t.Fatalf("expected cursor raw-chat, got %q", srv.lastSince)
 	}
 
+	before := len(srv.getPublished())
 	h.extraEnv[len(h.extraEnv)-1] = "NTFY_STATE_DIR=" + filepath.Join(t.TempDir(), "listen-state")
 	out, errOut, code := h.runNtfy("", "listen", "--once", "--json")
-	if code != 0 || !strings.Contains(out, "allow req-77") || !strings.Contains(out, "deny req-77") {
-		t.Fatalf("expected Approve and Deny to reach the Meet gate, got (%d) %s %s", code, out, errOut)
+	if code != 0 {
+		t.Fatalf("listen failed (%d): %s %s", code, out, errOut)
+	}
+	var refs []string
+	for _, line := range strings.Split(strings.TrimSpace(out), "\n") {
+		var row map[string]any
+		if err := json.Unmarshal([]byte(line), &row); err != nil {
+			t.Fatalf("invalid listen row %q: %v", line, err)
+		}
+		if row["state"] != "handoff" || row["sender_id"] != "ntfy-topic:bell-replies" {
+			t.Fatalf("expected a handoff for the topic, got %v", row)
+		}
+		refs = append(refs, row["ref"].(string))
+	}
+	if want := []string{"approval:req-77", "approval:req-77", "meet:room-fixture"}; !slices.Equal(refs, want) {
+		t.Fatalf("expected handoffs %v, got %v", want, refs)
 	}
 	for _, entry := range h.readLogs() {
-		if entry["cmd"] == "agent-turn" {
-			t.Fatalf("phone route launched a model: %v", entry)
+		if cmd := entry["cmd"]; cmd == "meet dm" || cmd == "approval-settled" || cmd == "agent-turn" {
+			t.Fatalf("a topic message reached Meet: %v", entry)
 		}
 	}
+	replies := srv.getPublished()[before:]
+	if len(replies) != 3 {
+		t.Fatalf("expected three handoff replies, got %v", replies)
+	}
+	for _, reply := range replies {
+		assertNoReusableSecret(t, reply.Payload, hostToken, memberA, memberB, actionToken)
+		if reply.Payload["topic"] != "bell-replies" {
+			t.Fatalf("handoff reply left the reply topic: %v", reply.Payload)
+		}
+	}
+	if replies[0].Payload["click"] != handoff || replies[2].Payload["click"] != "https://portal.example.test/comms/c/meet%3Aroom-fixture" {
+		t.Fatalf("handoff replies do not open the signed-in path: %v", replies)
+	}
 	if out, _, code := h.runNtfy("", "poll", "--once", "--json"); code != 0 || strings.TrimSpace(out) != "" {
-		t.Fatalf("outbound acknowledgements echoed into poll: (%d) %q", code, out)
+		t.Fatalf("outbound replies echoed into poll: (%d) %q", code, out)
+	}
+}
+
+// The Meet front door stays the gate for a channel that authenticates its
+// sender: paired member allowed, unpaired sender gets a code, non-member denied.
+func TestListenRoutesAuthenticatedSendersThroughMeetPairing(t *testing.T) {
+	h := newHarness(t)
+	envelope := func(id, sender, text string, extra string) string {
+		return fmt.Sprintf(`{"version":"bashy-feed-envelope-v1","channel":"fixture","message_id":%q,"conversation_id":"thread-1","sender_id":%q,"text":%q%s}`+"\n", id, sender, text, extra)
+	}
+	h.extraEnv = []string{
+		"LISTEN_SHELL_BIN=" + h.realBashy,
+		"LISTEN_BASHY_BIN=" + h.fakeBashy,
+		"FAKE_PAIRING=owner-phone:control+approve;blocked-phone:DENIED",
+	}
+	feed := envelope("m1", "owner-phone", "/approve req-77", "") +
+		envelope("m2", "owner-phone", "/deny req-78", "") +
+		envelope("m3", "new-phone", "/approve req-77", "") +
+		envelope("m4", "blocked-phone", "/approve req-77", "") +
+		envelope("m5", "owner-phone", "/approve req-79", `,"transport_authenticated":false`)
+	out, errOut, code := h.runScript(h.listenBsh, feed, "--json")
+	if code != 0 {
+		t.Fatalf("listen.bsh failed (%d): %s %s", code, out, errOut)
+	}
+	lines := strings.Split(strings.TrimSpace(out), "\n")
+	if len(lines) != 5 {
+		t.Fatalf("expected five rows, got %s", out)
+	}
+	for i, want := range []string{"allow req-77", "deny req-78", "pair code PAIR-7788", "was denied", `"state":"handoff"`} {
+		if !strings.Contains(lines[i], want) {
+			t.Errorf("row %d: expected %q in %s", i+1, want, lines[i])
+		}
+	}
+	var settled []string
+	for _, entry := range h.readLogs() {
+		if entry["cmd"] == "agent-turn" {
+			t.Fatalf("a quick action launched a model: %v", entry)
+		}
+		if entry["cmd"] == "approval-settled" {
+			settled = append(settled, entry["id"].(string))
+		}
+	}
+	if !slices.Equal(settled, []string{"req-77", "req-78"}) {
+		t.Fatalf("expected only the paired, authenticated decisions to settle, got %v", settled)
 	}
 
-	h.extraEnv = append(h.extraEnv, "NTFY_SENDER=new-phone")
-	out, errOut, code = h.runNtfy("", "listen", "--once", "--since", "all", "--json")
-	if code != 0 || !strings.Contains(out, "pair code PAIR-7788") {
-		t.Fatalf("expected unpaired sender to receive a code, got (%d) %s %s", code, out, errOut)
-	}
 	h.extraEnv = append(h.extraEnv, "LISTEN_DENY_SENDERS=new-phone")
-	out, errOut, code = h.runNtfy("", "listen", "--once", "--since", "all", "--json")
+	out, _, code = h.runScript(h.listenBsh, envelope("m6", "new-phone", "/approve req-77", ""), "--json")
 	if code != 0 || !strings.Contains(out, "not an admitted member") {
-		t.Fatalf("expected non-member denied, got (%d) %s %s", code, out, errOut)
-	}
-
-	public := newFakeNtfyServer(t, "")
-	h.extraEnv = append(h.extraEnv, "NTFY_SERVER="+public.srv.URL)
-	public.enqueueInbound("fake-tap", "bell-replies", "/approve req-77", []string{"sender:owner-phone"})
-	if out, _, code := h.runNtfy("", "listen", "--once", "--json"); code == 0 || strings.Contains(out, "allow") {
-		t.Fatalf("public topic reached Meet: (%d) %s", code, out)
+		t.Fatalf("expected non-member denied, got (%d) %s", code, out)
 	}
 }
 
@@ -1147,4 +1308,8 @@ func TestV10MemberNotifyRouteContractE2E(t *testing.T) {
 		published[0].Payload["click"] != "https://portal.example.test/comms/c/approval%3Areq-1" {
 		t.Fatalf("unexpected V10 phone notification: %v", published)
 	}
+	if actions, _ := published[0].Payload["actions"].([]any); len(actions) != 3 {
+		t.Fatalf("expected Approve, Deny and Open on the V10 approval alert: %v", published[0].Payload)
+	}
+	assertNoReusableSecret(t, published[0].Payload)
 }

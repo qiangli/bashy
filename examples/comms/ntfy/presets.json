@@ -5,21 +5,16 @@
   "capsule_template": "Continue on bashy: {open_url}\nSubject: {subject}\nRef: {ref}",
   "actions": {
     "approve": {
-      "action": "http",
       "label": "Approve",
-      "method": "POST",
-      "body_template": "/approve {approve_id}",
-      "clear": true
+      "url_template": "{open_url}#decision=approve",
+      "clear": false
     },
     "deny": {
-      "action": "http",
       "label": "Deny",
-      "method": "POST",
-      "body_template": "/deny {approve_id}",
-      "clear": true
+      "url_template": "{open_url}#decision=deny",
+      "clear": false
     },
     "open": {
-      "action": "view",
       "label": "Open",
       "clear": false
     },
