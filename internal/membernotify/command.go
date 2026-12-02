@@ -36,25 +36,19 @@ Use notify open KIND REF to review an item at its source. Approve and deny
 take the reviewed approval's token. Use notify reply ROOM TEXT for a
 one-line reply in a native room that can accept posts without a model.`
 	root.AddCommand(statusCmd(), routesCmd(routes), deliverCmd(routes), openCmd(),
-		decisionCmd("approve", ask.VerdictAllow), decisionCmd("deny", ask.VerdictDeny), replyCmd())
-}
-
-func replyCmd() *cobra.Command {
-	var requestID string
-	cmd := &cobra.Command{
-		Use:   "reply ROOM TEXT",
-		Short: "Post a short reply to an open room",
-		Args:  cobra.ExactArgs(2),
-		RunE: func(c *cobra.Command, args []string) error {
-			member, err := memberIdentity()
-			if err != nil {
-				return err
-			}
-			return reply(c.Context(), localReply(requestID), member, args[0], args[1])
-		},
-	}
-	cmd.Flags().StringVar(&requestID, "request-id", "", "reuse this ID when retrying the same reply")
-	return cmd
+		decisionCmd("approve", ask.VerdictAllow), decisionCmd("deny", ask.VerdictDeny),
+		&cobra.Command{
+			Use:   "reply ROOM TEXT",
+			Short: "Post a short reply to an open room",
+			Args:  cobra.ExactArgs(2),
+			RunE: func(c *cobra.Command, args []string) error {
+				member, err := memberIdentity()
+				if err != nil {
+					return err
+				}
+				return reply(c.Context(), postLocal, member, args[0], args[1])
+			},
+		})
 }
 
 func memberIdentity() (string, error) {

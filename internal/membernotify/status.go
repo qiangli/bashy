@@ -178,11 +178,29 @@ func reply(ctx context.Context, post roomReply, member, room, text string) error
 	return post(ctx, member, room, text)
 }
 
-func localReply(requestID string) roomReply {
-	return func(_ context.Context, member, room, text string) error {
-		_, err := meet.PostRoomRelay(room, member, text, meet.RoomRelayOrigin{
-			Source: meet.RoomRelayBell, RequestID: requestID,
-		})
+func postLocal(_ context.Context, member, room, text string) error {
+	rooms, err := meet.Rooms()
+	if err != nil {
 		return err
 	}
+	for _, candidate := range rooms {
+		if candidate.ID != room || !hasMember(candidate, member) {
+			continue
+		}
+		state, _, err := meet.Room(room)
+		if err != nil {
+			return err
+		}
+		// PostAs can start the secretary in a recorded room. Use it only
+		// for boards and rooms where no secretary can be started.
+		if state.Status != "open" {
+			return fmt.Errorf("the room is closed")
+		}
+		if !candidate.Board && (state.SecretaryPending || strings.TrimSpace(state.Secretary) != "") {
+			return fmt.Errorf("this room requires the V11 quick-reply backend")
+		}
+		_, err = meet.PostAs(room, member, meet.AllSeats, text)
+		return err
+	}
+	return fmt.Errorf("no open room for this member")
 }

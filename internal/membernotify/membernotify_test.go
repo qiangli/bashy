@@ -164,7 +164,7 @@ func TestMemberNotifyPendingToDeviceAndReply(t *testing.T) {
 		return "", nil
 	}
 	t.Cleanup(func() { meet.StartRoomSecretary = previousStart })
-	if err := reply(t.Context(), localReply(""), member, otherRoom.ID, "outside reply"); err == nil {
+	if err := reply(t.Context(), postLocal, member, otherRoom.ID, "outside reply"); err == nil {
 		t.Fatal("quick reply accepted a non-member")
 	}
 	runNotify(t, "reply", conversation.ID, "quick reply fixture")
