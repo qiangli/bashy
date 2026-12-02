@@ -240,7 +240,9 @@ check_path() {
         system32="${system32//\\//}/System32"
     fi
     IFS=$sep read -r -a dirs <<< "$PATH"
-    if [ ! -f "$pair/bashy$ext" ]; then
+    # An empty $BASH must not turn "$pair/bashy" into "/bashy" (the bashy
+    # images keep bashy at /bashy): fall back to the PATH search instead.
+    if [ -z "$self" ] || [ ! -f "$pair/bashy$ext" ]; then
         pair=
         for dir in "${dirs[@]}"; do
             dir=${dir//\\//}
