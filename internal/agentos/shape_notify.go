@@ -31,3 +31,31 @@ func shapeNotify(app string) func(context.Context, shape.Notice) error {
 			Topic: "shape-autonomy", Target: n.Candidate, Body: n.Text})
 	}
 }
+
+// shapeLevelSource marks the approvals that confirm a widening of the
+// autonomy level.
+const shapeLevelSource = "shape-autonomy-level"
+
+// shapeConfirm is the owner confirmation of a level widening made through
+// the gateway or the site (Sprint 767 D9). It rides the existing approval
+// queue: the approval is bound to the digest of app, user and level and is
+// raised for the owner as requester. The first call raises it and waits; the
+// same call repeated after the owner allowed it applies the change; a refusal
+// stays refused until it ages out.
+func shapeConfirm(_ context.Context, c shape.LevelConfirm) (string, error) {
+	if d, ok := ask.Resolve(shapeLevelSource, c.Digest, "", c.Argv); ok {
+		if d.Allowed() {
+			return shape.ConfirmAllowed, nil
+		}
+		return shape.ConfirmDenied, nil
+	}
+	_, err := ask.Raise(ask.ApprovalSpec{
+		Source:    shapeLevelSource,
+		Argv:      c.Argv,
+		Effects:   []string{atlas.EffRead, atlas.EffWrite, atlas.EffPersist},
+		Token:     c.Digest,
+		Principal: c.Owner,
+		Prompt:    c.Prompt,
+	})
+	return shape.ConfirmPending, err
+}

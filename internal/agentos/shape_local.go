@@ -113,10 +113,28 @@ func executeShapeCLI(ctx context.Context, r shapeCLIRequest) (any, error) {
 		if level == "unset" {
 			level = ""
 		}
-		if err := svc.SetLevel(caller, r.ForUser, level); err != nil {
+		if r.Caller == nil {
+			// The local owner verb: direct.
+			if err := svc.SetLevel(caller, r.ForUser, level); err != nil {
+				return nil, err
+			}
+			return map[string]string{"app": app.Name, "user": r.ForUser, "level": r.Level}, nil
+		}
+		// A gateway or site call: narrowing applies at once; widening to
+		// auto waits for the owner's digest-bound confirmation.
+		svc.Options.Confirm = shapeConfirm
+		ch, err := svc.ChangeLevel(ctx, caller, r.ForUser, level)
+		if err != nil {
 			return nil, err
 		}
-		return map[string]string{"app": app.Name, "user": r.ForUser, "level": r.Level}, nil
+		res := map[string]string{"app": app.Name, "user": r.ForUser, "level": r.Level}
+		if ch.Waiting {
+			res["level"], res["status"], res["digest"], res["text"] = "", "needs-approval", ch.Digest, ch.Text
+			if cur, e := svc.Level(shape.Candidate{RepresentedUser: r.ForUser}); e == nil {
+				res["level"] = cur
+			}
+		}
+		return res, nil
 	}
 	if r.Verb == "ledger" {
 		// The host CLI is the operator's view; an authenticated in-process
