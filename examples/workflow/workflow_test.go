@@ -151,8 +151,8 @@ func TestStartersAreCompleteRecipes(t *testing.T) {
 		}
 		contacts := map[string]bool{}
 		for _, c := range w.Contacts {
-			if c.Name == "" || c.Route == "" || c.Holder == "" {
-				t.Errorf("%s: contact needs name, route and holder: %+v", name, c)
+			if c.Name == "" || c.Route == "" {
+				t.Errorf("%s: contact needs a name and a route (holder defaults to the owner): %+v", name, c)
 			}
 			for _, cred := range c.Credentials {
 				if !strings.Contains(cred, "secret name") {
@@ -232,7 +232,7 @@ func TestUsageAndUnknownNames(t *testing.T) {
 	if _, code := run(t, home, "init", "nope"); code != 1 {
 		t.Error("init of a non-starter must exit 1")
 	}
-	if out, code := run(t, home, "--skill"); code != 0 || !strings.Contains(out, "name: workflow") || !strings.Contains(out, "Roles are personas") || !strings.Contains(out, "No role has a fixed count") || !strings.Contains(out, "time-bounded") || !strings.Contains(out, "Points of contact") {
+	if out, code := run(t, home, "--skill"); code != 0 || !strings.Contains(out, "name: workflow") || !strings.Contains(out, "Roles are personas") || !strings.Contains(out, "No role has a fixed count") || !strings.Contains(out, "time-bounded") || !strings.Contains(out, "Points of contact") || !strings.Contains(out, "owner is the default point of contact") {
 		t.Errorf("--skill: exit %d: %s", code, out)
 	}
 }

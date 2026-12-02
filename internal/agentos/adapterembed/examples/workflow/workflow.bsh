@@ -33,7 +33,9 @@ Points of contact: a step that reaches an outside system (an issue tracker, a vi
 bank) names a `contact`. The workflow's `contacts` record, per contact, the `route` (a registered bashy command, a
 service-door provider, or a gateway connector), the `credentials` by secret name only (resolved at run time with
 `bashy secret exec`, never written into the workflow), any non-secret `config`, and the `holder` (the role or person
-responsible). Swap a contact by editing its route; registering or changing a contact's credentials is an owner's
+responsible). The owner is the default point of contact: a contact with no `holder` is held by the owner, and a
+step that reaches an outside system with no contact (or a contact with no route yet) goes to the owner to perform or
+to delegate. Swap a contact by editing its route; registering or changing a contact's credentials is an owner's
 decision.
 
 - `bashy workflow list` lists the starters and any owner copies.
