@@ -218,6 +218,7 @@ starter() { # print the built-in definition of $1
     default) cat <<'YAML' ;;
 name: default
 summary: One owner and one assistant carry a requirement or issue from intake to delivery.
+app: APP
 minimum: one person holding every role, one assistant
 budget: {time: 3d, tokens: 3000000, dollars: 30}
 overdue: when any budget dimension is exhausted, escalate to the next link, then any owner
@@ -226,12 +227,12 @@ roles: {owner: states the requirement, sets D9 autonomy and gives go/no-go}
 links:
   - {role: owner, holders: [owner]}
 steps:
-  - {id: intake, actor: owner, via: bashy todo, does: record the requirement or issue once, expect: one item with a clear outcome}
-  - {id: triage, actor: owner, via: bashy todo, does: classify and prioritize the item, expect: one actionable item}
-  - {id: research, actor: owner, via: bashy kb and source search, does: find relevant evidence and options, expect: a short sourced sketch}
-  - {id: shape, actor: owner, via: bashy shape, does: build a candidate within the stated scope, expect: a checkable candidate}
-  - {id: decide, actor: owner, via: bashy shape autonomy, does: apply the owner's D9 autonomy rule to the candidate, expect: a recorded go or no-go; ask the owner when the rule requires it, escalate: non-delegable atoms require the owner}
-  - {id: deliver, actor: owner, via: bashy workflow, does: deliver the approved candidate and record its outcome, expect: a delivery receipt}
+  - {id: intake, actor: owner, via: bashy triage --from gh:OWNER/REPO, does: read the issue queue and file each new item once, expect: one story per new issue}
+  - {id: triage, actor: owner, via: bashy triage --from room:issues, does: read the issues room and classify and prioritize each new post, expect: one story per new post}
+  - {id: research, actor: owner, via: bashy research STORY --run RUN, does: append a sourced solution sketch to the selected story and charge the run, expect: a sourced sketch and a recorded charge}
+  - {id: shape, actor: owner, via: bashy shape wish APP TEXT, does: ask the owner link agent to shape the app named above from the researched story and verify its candidate, expect: a verified app candidate}
+  - {id: decide, actor: owner, via: bashy shape autonomy APP, does: apply the app's D9 level; at auto approve a passing in-scope candidate and notify the owner once; otherwise ask the owner once before shape approve, expect: auto goes live without a human step or one owner decision, escalate: non-delegable atoms require the owner}
+  - {id: deliver, actor: owner, via: bashy workflow finish RUN ok, does: record the app outcome and delivery receipt, expect: recorded outcome and one owner notice when auto activated}
 YAML
     group-shaping) cat <<'YAML' ;;
 name: group-shaping
