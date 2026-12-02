@@ -1,0 +1,273 @@
+// Copyright (c) 2026 qiangli
+// See LICENSE for licensing information
+
+package workflow
+
+import (
+	"encoding/json"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// Tests for the provider demo (examples/workflow/demo/provider-demo.bsh).
+// Everything model-, approval- and registry-backed is faked: the fake bashy
+// answers agent show / delegate / approve and forwards workflow and lens to
+// the real binaries, so no network and no model spend is involved.
+
+type demoEvidence struct {
+	Config string `json:"config"`
+	Roles  map[string]struct {
+		Agent    string `json:"agent"`
+		Holder   string `json:"holder"`
+		Tool     string `json:"tool"`
+		Model    string `json:"model"`
+		Binding  string `json:"binding"`
+		Provider string `json:"provider"`
+	} `json:"roles"`
+	Override struct {
+		RequestedAgent string `json:"requested_agent"`
+		Decision       string `json:"decision"`
+		Applied        bool   `json:"applied"`
+	} `json:"override"`
+	Candidate        string `json:"candidate"`
+	PreviewDiff      string `json:"preview_diff"`
+	RollbackVerified bool   `json:"rollback_verified"`
+	Hashes           struct {
+		Before       string `json:"before"`
+		AfterWish    string `json:"after_wish"`
+		AfterApprove string `json:"after_approve"`
+		AfterUndo    string `json:"after_undo"`
+	} `json:"hashes"`
+	Steps []struct {
+		Step   string `json:"step"`
+		Result string `json:"result"`
+	} `json:"steps"`
+}
+
+// fakeDemoBashy writes a fake bashy for the demo: codex-* agents resolve to
+// codex bindings and claude-* agents to claude bindings; delegate returns a
+// candidate for the W6 wish prompt and a verdict otherwise; approve wait
+// follows $BASHY_HOME/approve-decision (absent or "allow" allows).
+func fakeDemoBashy(t *testing.T, home string) string {
+	t.Helper()
+	fake := filepath.Join(home, "fake-bashy")
+	script := `#!/bin/sh
+case "$1" in
+agent)
+    name=""
+    for a in "$@"; do
+        case "$a" in agent|show|--*) ;; *) name=$a ;; esac
+    done
+    case "$name" in
+        codex-*) tool=codex ;;
+        claude-*) tool=claude ;;
+        *) exit 1 ;;
+    esac
+    model=${name#*-}
+    printf '{"t":"node","attrs":{"name":"%s","tool":"%s","model":"%s"}}\n' "$name" "$tool" "$model"
+    ;;
+delegate)
+    agent=$2; shift 2
+    case "$*" in
+        *"Return only the full candidate workflow YAML"*)
+            python3 - "$BASHY_HOME" <<'PY'
+import json, os, pathlib, subprocess, sys
+bashy = os.environ["DEMO_REAL_BASHY"]
+p = pathlib.Path(sys.argv[1]) / "workflows" / "default.yaml"
+def lens(frm, to, text):
+    out = subprocess.run([bashy, "lens", "-f", frm, "-t", to], input=text, capture_output=True, text=True, timeout=30)
+    if out.returncode: raise SystemExit(out.stderr)
+    return out.stdout
+data = json.loads(lens("yaml", "json", p.read_text()))
+gate = {"id": "release-gate", "actor": "reviewer", "via": "private preview",
+        "does": "require captions and sponsor disclosure before release",
+        "expect": "captions match the master revision and sponsor disclosure present in show notes and video description"}
+steps = data["steps"]
+idx = next((i for i, s in enumerate(steps) if s.get("id") == "review"), len(steps))
+steps.insert(idx, gate)
+print(lens("json", "yaml", json.dumps(data)), end="")
+PY
+            ;;
+        *) printf '{"verdict":"approved","detail":"captions and sponsor disclosure required before release"}\n' ;;
+    esac
+    ;;
+approve)
+    case "$2" in
+        request) printf '{"id":"demo-approval-1"}\n' ;;
+        wait)
+            if [ "$(cat "$BASHY_HOME/approve-decision" 2>/dev/null)" = deny ]; then exit 1; fi
+            exit 0 ;;
+        show)
+            state=allow
+            if [ "$(cat "$BASHY_HOME/approve-decision" 2>/dev/null)" = deny ]; then state=deny; fi
+            printf '{"id":"demo-approval-1","state":"%s"}\n' "$state" ;;
+        *) exit 2 ;;
+    esac
+    ;;
+workflow) shift; exec "$DEMO_REAL_BASHY" --bashsharp "$DEMO_WORKFLOW_BSH" "$@" ;;
+lens) shift; exec "$DEMO_REAL_BASHY" lens "$@" ;;
+*) echo "fake: unexpected $*" >&2; exit 2 ;;
+esac
+`
+	if err := os.WriteFile(fake, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	return fake
+}
+
+func runDemo(t *testing.T, home string, args ...string) (string, int, demoEvidence) {
+	t.Helper()
+	fake := fakeDemoBashy(t, home)
+	root := moduleRoot(t)
+	demo := filepath.Join(root, "examples", "workflow", "demo", "provider-demo.bsh")
+	cmd := exec.Command(bashyBin(t), append([]string{"--bashsharp", demo}, args...)...)
+	cmd.Env = append(os.Environ(),
+		"BASHY_HOME="+home, "BASHY_HINTS=off",
+		"DEMO_BASHY_BIN="+fake,
+		"WORKFLOW_BASHY_BIN="+fake,
+		"DEMO_REAL_BASHY="+bashyBin(t),
+		"DEMO_WORKFLOW_BSH="+filepath.Join(root, "examples", "workflow", "workflow.bsh"),
+	)
+	out, err := cmd.CombinedOutput()
+	code := 0
+	if ee, ok := err.(*exec.ExitError); ok {
+		code = ee.ExitCode()
+	} else if err != nil {
+		t.Fatal(err)
+	}
+	return string(out), code, readEvidence(t, home, args)
+}
+
+func readEvidence(t *testing.T, home string, args []string) demoEvidence {
+	t.Helper()
+	name := args[0] + ".json"
+	if len(args) == 3 {
+		name = args[0] + "-override-" + args[2] + ".json"
+	}
+	raw, err := os.ReadFile(filepath.Join(home, "workflows", "demo-evidence", name))
+	if err != nil {
+		return demoEvidence{}
+	}
+	var ev demoEvidence
+	if err := json.Unmarshal(raw, &ev); err != nil {
+		t.Fatalf("evidence is not JSON: %v\n%s", err, raw)
+	}
+	return ev
+}
+
+func activeCopy(t *testing.T, home string) string {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join(home, "workflows", "default.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(raw)
+}
+
+func TestProviderDemoBothConfigurations(t *testing.T) {
+	for _, tc := range []struct {
+		config, tool string
+	}{
+		{"openai", "codex"},
+		{"anthropic", "claude"},
+	} {
+		t.Run(tc.config, func(t *testing.T) {
+			home := t.TempDir()
+			out, code, ev := runDemo(t, home, tc.config)
+			if code != 0 {
+				t.Fatalf("demo %s: exit %d: %s", tc.config, code, out)
+			}
+			if ev.Config != tc.config {
+				t.Fatalf("evidence config = %q, want %q", ev.Config, tc.config)
+			}
+			// Every model-backed role resolves to the configuration's tool.
+			for _, role := range []string{"implementer", "reviewer"} {
+				r := ev.Roles[role]
+				if r.Agent == "" || r.Tool != tc.tool || r.Binding != tc.tool+":"+r.Model {
+					t.Errorf("%s %s: role does not resolve to a %s binding: %+v", tc.config, role, tc.tool, r)
+				}
+			}
+			if ev.Roles["owner"].Provider != "person" {
+				t.Errorf("owner must stay a person, got %+v", ev.Roles["owner"])
+			}
+			// The full control sequence ran and rollback restored the copy.
+			seen := map[string]string{}
+			for _, s := range ev.Steps {
+				seen[s.Step] = s.Result
+			}
+			for _, want := range []string{"config", "init", "reshape", "link", "wish", "check", "preview", "review", "approve", "undo", "evidence"} {
+				if seen[want] != "ok" {
+					t.Errorf("step %s = %q, want ok (steps %+v)", want, seen[want], ev.Steps)
+				}
+			}
+			if !ev.RollbackVerified || ev.Hashes.Before != ev.Hashes.AfterUndo ||
+				ev.Hashes.Before == ev.Hashes.AfterApprove || ev.Hashes.Before != ev.Hashes.AfterWish {
+				t.Errorf("hashes do not prove isolated preview, approval and rollback: %+v", ev.Hashes)
+			}
+			if !strings.Contains(ev.PreviewDiff, "release-gate") || !strings.HasPrefix(ev.Candidate, "cand-") {
+				t.Errorf("preview/candidate do not show the generated change: cand=%q diff=%q", ev.Candidate, ev.PreviewDiff)
+			}
+			active := activeCopy(t, home)
+			if !strings.Contains(active, ev.Roles["implementer"].Agent) || !strings.Contains(active, ev.Roles["reviewer"].Agent) {
+				t.Errorf("active copy does not carry the applied links:\n%s", active)
+			}
+			if strings.Contains(active, "release-gate") {
+				t.Errorf("undo left the candidate active:\n%s", active)
+			}
+		})
+	}
+}
+
+func TestProviderDemoApprovedOverride(t *testing.T) {
+	home := t.TempDir()
+	out, code, ev := runDemo(t, home, "openai", "--override", "claude-opus5.5")
+	if code != 0 {
+		t.Fatalf("approved override demo: exit %d: %s", code, out)
+	}
+	if !ev.Override.Applied || ev.Override.Decision != "allow" {
+		t.Fatalf("override not applied after approval: %+v", ev.Override)
+	}
+	// Same controls, new reviewer binding; the implementer is untouched.
+	if ev.Roles["reviewer"].Agent != "claude-opus5.5" || ev.Roles["reviewer"].Tool != "claude" {
+		t.Errorf("reviewer did not switch to the override binding: %+v", ev.Roles["reviewer"])
+	}
+	if ev.Roles["implementer"].Tool != "codex" || !ev.RollbackVerified {
+		t.Errorf("implementer or rollback changed under the override: %+v rollback=%v", ev.Roles["implementer"], ev.RollbackVerified)
+	}
+	if active := activeCopy(t, home); !strings.Contains(active, "claude-opus5.5") {
+		t.Errorf("active copy lacks the approved reviewer link:\n%s", active)
+	}
+}
+
+func TestProviderDemoDeniedOverride(t *testing.T) {
+	home := t.TempDir()
+	if err := os.WriteFile(filepath.Join(home, "approve-decision"), []byte("deny"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out, code, ev := runDemo(t, home, "openai", "--override", "claude-opus5.5")
+	if code != 0 {
+		t.Fatalf("denied override demo: exit %d: %s", code, out)
+	}
+	if ev.Override.Applied || ev.Override.Decision != "deny" {
+		t.Fatalf("denied override must not apply: %+v", ev.Override)
+	}
+	if ev.Roles["reviewer"].Agent != "codex-gpt5.6-sol" || ev.Roles["reviewer"].Tool != "codex" {
+		t.Errorf("denied override changed the reviewer: %+v", ev.Roles["reviewer"])
+	}
+	if active := activeCopy(t, home); strings.Contains(active, "claude-opus5.5") {
+		t.Errorf("denied override left its agent in the active copy:\n%s", active)
+	}
+	if !ev.RollbackVerified {
+		t.Error("rollback must still verify after a denied override")
+	}
+}
+
+func TestProviderDemoUnknownConfiguration(t *testing.T) {
+	home := t.TempDir()
+	if out, code, _ := runDemo(t, home, "bogus"); code == 0 {
+		t.Fatalf("unknown configuration must fail: exit %d: %s", code, out)
+	}
+}

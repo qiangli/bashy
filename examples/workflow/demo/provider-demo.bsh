@@ -1,0 +1,371 @@
+#!/usr/bin/env -S bashy --bashsharp
+# Provider demo: request, generation, verification, diff, isolated preview,
+# reviewer verdict, owner approval and rollback on the solo-creator reshape
+# of the one `default` workflow (docs/usecase-solo-creator-release.md).
+#
+# Usage: provider-demo.bsh CONFIG [--override AGENT]
+#   CONFIG is a key of providers.yaml next to this script (openai|anthropic).
+#   --override AGENT asks an administrator to approve replacing the reviewer
+#   link with AGENT (bashy approve request, kind decision); the link changes
+#   only after an allow decision. A denied request leaves the link unchanged.
+#
+# Provider configuration is links: applying CONFIG is `bashy workflow link`
+# for the implementer and reviewer roles. No vendor is hard-wired here; the
+# YAML lists only agent names that `bashy agent show` resolves, and the
+# evidence records the tool:model binding each role actually resolved to.
+#
+# The wish ("require captions and sponsor disclosure before release") goes
+# through the W6 delegate path: `bashy workflow wish` delegates generation
+# to the agent holding the owner link, which this demo links to the
+# implementer, so the implementer generates the candidate. The owner stays
+# a person (person:owner) and keeps go/no-go via `bashy workflow approve`.
+#
+# Evidence is written to $BASHY_HOME/workflows/demo-evidence/<run>.json with
+# role -> agent -> tool:model provider, each step's result and timestamps.
+# All model/approval/agent access goes through one bashy binary so tests can
+# substitute fakes: DEMO_BASHY_BIN (default: the bashy running this script),
+# with WORKFLOW_BASHY_BIN honoured for the nested workflow verbs.
+
+set -eu
+set -o pipefail
+export BASHY_HINTS=off
+
+usage() {
+    echo "Usage: provider-demo.bsh CONFIG [--override AGENT]" >&2
+    exit 2
+}
+
+[ $# -ge 1 ] && [ $# -le 3 ] || usage
+CONFIG=$1
+OVERRIDE_AGENT=""
+if [ $# -eq 3 ]; then
+    [ "$2" = --override ] || usage
+    OVERRIDE_AGENT=$3
+elif [ $# -ne 1 ]; then
+    usage
+fi
+case "$CONFIG" in
+    [a-zA-Z0-9]*) [[ "$CONFIG" != *[^a-zA-Z0-9._-]* ]] || usage ;;
+    *) usage ;;
+esac
+if [ -n "$OVERRIDE_AGENT" ]; then
+    case "$OVERRIDE_AGENT" in
+        [a-zA-Z0-9]*) [[ "$OVERRIDE_AGENT" != *[^a-zA-Z0-9._-]* ]] || usage ;;
+        *) usage ;;
+    esac
+fi
+
+RUNTIME=${BASHY_SELF:-$BASH}
+BASHY_BIN=${DEMO_BASHY_BIN:-${WORKFLOW_BASHY_BIN:-$RUNTIME}}
+DEMO_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+PROVIDERS_YAML=${PROVIDERS_YAML:-$DEMO_DIR/providers.yaml}
+WORKFLOWS_DIR=${BASHY_HOME:-$HOME/.bashy}/workflows
+ACTIVE=$WORKFLOWS_DIR/default.yaml
+EVIDENCE_DIR=$WORKFLOWS_DIR/demo-evidence
+WISH_TEXT="require captions and sponsor disclosure before release"
+
+now() { date -u +%Y-%m-%dT%H:%M:%SZ; }
+STARTED=$(now)
+
+mkdir -p "$EVIDENCE_DIR"
+STEPS_FILE=$(mktemp)
+: > "$STEPS_FILE"
+PREVIEW_FILE=$(mktemp)
+: > "$PREVIEW_FILE"
+
+step() { # step NAME RESULT DETAIL
+    local detail
+    detail=$(printf '%s' "$3" | tr '\n\t' '  ' | cut -c1-400)
+    printf '%s\t%s\t%s\t%s\n' "$1" "$2" "$(now)" "$detail" >> "$STEPS_FILE"
+    echo "demo: $1: $2${detail:+ ($detail)}"
+}
+
+fail() { # fail STEP MESSAGE
+    step "$1" failed "$2"
+    echo "provider-demo: $2" >&2
+    exit 1
+}
+
+file_hash() {
+    python3 - "$1" <<'PY'
+import hashlib, sys
+print(hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest())
+PY
+}
+
+# resolve_agent AGENT OUTFILE: write "tool<TAB>model" for a registered agent.
+resolve_agent() {
+    local agent=$1 out=$2 raw
+    raw=$(mktemp)
+    if ! "$BASHY_BIN" agent show "$agent" --json > "$raw" 2>/dev/null; then
+        if ! "$BASHY_BIN" agent show "$agent" > "$raw" 2>/dev/null; then
+            rm -f "$raw"
+            return 1
+        fi
+    fi
+    python3 - "$raw" "$out" <<'PY'
+import json, re, sys
+raw = open(sys.argv[1]).read()
+tool = model = ""
+for line in raw.splitlines():
+    line = line.strip()
+    if line.startswith("{"):
+        try:
+            obj = json.loads(line)
+        except ValueError:
+            continue
+        attrs = (obj.get("attrs") or {}) if isinstance(obj, dict) else {}
+        if attrs.get("tool"):
+            tool, model = str(attrs["tool"]), str(attrs.get("model") or "")
+        if obj.get("tool"):
+            tool, model = str(obj["tool"]), str(obj.get("model") or "")
+    m = re.match(r"^[^(]+\(([^):]+):([^)]+)\)", line)
+    if m and not tool:
+        tool, model = m.group(1), m.group(2)
+    m = re.match(r"^tool:\s+(\S+)", line)
+    if m:
+        tool = m.group(1)
+    m = re.match(r"^model:\s+(\S+)", line)
+    if m:
+        model = m.group(1)
+if not tool:
+    sys.exit("cannot resolve binding for agent")
+open(sys.argv[2], "w").write(tool + "\t" + model + "\n")
+PY
+    local rc=$?
+    rm -f "$raw"
+    return $rc
+}
+
+# --- read the provider configuration (owner data, never code) -------------
+[ -f "$PROVIDERS_YAML" ] || fail config "no providers file at $PROVIDERS_YAML"
+CONFIG_JSON=$(mktemp)
+"$BASHY_BIN" lens -f yaml -t json < "$PROVIDERS_YAML" > "$CONFIG_JSON" \
+    || fail config "providers.yaml is not valid YAML"
+ROLES_FILE=$(mktemp)
+python3 - "$CONFIG_JSON" "$CONFIG" "$ROLES_FILE" <<'PY' \
+    || fail config "configuration $CONFIG not found in providers.yaml"
+import json, sys
+data = json.load(open(sys.argv[1]))
+entry = (data.get("configs") or {}).get(sys.argv[2])
+if not isinstance(entry, dict):
+    sys.exit(1)
+for role in ("implementer", "reviewer"):
+    agent = entry.get(role)
+    if not isinstance(agent, str) or not agent:
+        sys.exit(1)
+    print(role + "\t" + agent, file=open(sys.argv[3], "a"))
+PY
+IMPL_AGENT=$(awk -F'\t' '$1=="implementer"{print $2}' "$ROLES_FILE")
+REV_AGENT=$(awk -F'\t' '$1=="reviewer"{print $2}' "$ROLES_FILE")
+[ -n "$IMPL_AGENT" ] && [ -n "$REV_AGENT" ] \
+    || fail config "configuration $CONFIG must name implementer and reviewer agents"
+
+IMPL_BIND=$(mktemp); REV_BIND=$(mktemp)
+resolve_agent "$IMPL_AGENT" "$IMPL_BIND" \
+    || fail config "implementer agent $IMPL_AGENT does not resolve with bashy agent show"
+resolve_agent "$REV_AGENT" "$REV_BIND" \
+    || fail config "reviewer agent $REV_AGENT does not resolve with bashy agent show"
+step config ok "config=$CONFIG implementer=$IMPL_AGENT reviewer=$REV_AGENT"
+
+# --- init the owner copy and reshape it as the solo-creator workflow -------
+"$BASHY_BIN" workflow init default --force > /dev/null \
+    || fail init "workflow init default failed"
+step init ok "owner copy of default at $ACTIVE"
+
+python3 - "$BASHY_BIN" "$ACTIVE" <<'PY' || fail reshape "solo-creator reshape failed"
+import json, subprocess, sys
+bashy, path = sys.argv[1], sys.argv[2]
+def lens(frm, to, text):
+    out = subprocess.run([bashy, "lens", "-f", frm, "-t", to],
+                         input=text, capture_output=True, text=True, timeout=30)
+    if out.returncode:
+        raise SystemExit(out.stderr.strip() or "lens failed")
+    return out.stdout
+data = json.loads(lens("yaml", "json", open(path).read()))
+data["summary"] = "One owner takes a recurring video podcast episode from intake to an approved release packet."
+data["roles"] = {
+    "owner": "owns the episode, coordinates assets, sets D9 autonomy and gives release go/no-go",
+    "implementer": "builds the release-packet candidate from the owner's wish",
+    "reviewer": "verifies captions and sponsor disclosure before release",
+}
+data["links"] = [
+    {"role": "owner", "holders": ["person:owner"]},
+    {"role": "implementer", "holders": ["owner"]},
+    {"role": "reviewer", "holders": ["owner"]},
+]
+data["steps"] = [
+    {"id": "intake", "actor": "owner", "via": "bashy todo",
+     "does": "record release date, destinations, sponsor terms and asset manifest",
+     "expect": "one episode record with owner and revision"},
+    {"id": "shape", "actor": "implementer", "via": "bashy shape",
+     "does": "build a release-packet candidate within the stated scope",
+     "expect": "a checkable candidate"},
+    {"id": "review", "actor": "reviewer", "via": "private preview",
+     "does": "verify captions match the master revision and sponsor disclosure is present",
+     "expect": "findings resolved or release blocked"},
+    {"id": "decide", "actor": "owner", "via": "bashy workflow",
+     "does": "give explicit go or no-go for the checked packet revision",
+     "expect": "a recorded go or no-go bound to the checked packet",
+     "escalate": "release approval stays with the owner"},
+    {"id": "deliver", "actor": "owner", "via": "bashy workflow",
+     "does": "deliver the approved candidate and record its outcome",
+     "expect": "a delivery receipt"},
+]
+open(path, "w").write(lens("json", "yaml", json.dumps(data)))
+PY
+step reshape ok "roles owner(person), implementer, reviewer on the owner copy"
+
+# --- apply the provider configuration as links -----------------------------
+# The implementer also holds the owner link beside person:owner so the W6
+# wish delegates generation to the implementer; the person keeps go/no-go.
+"$BASHY_BIN" workflow link default owner "$IMPL_AGENT" > /dev/null \
+    || fail link "link owner $IMPL_AGENT failed"
+"$BASHY_BIN" workflow link default implementer "$IMPL_AGENT" > /dev/null \
+    || fail link "link implementer $IMPL_AGENT failed"
+"$BASHY_BIN" workflow link default reviewer "$REV_AGENT" > /dev/null \
+    || fail link "link reviewer $REV_AGENT failed"
+CHAIN_AFTER_CONFIG=$("$BASHY_BIN" workflow chain default) \
+    || fail link "workflow chain failed after applying $CONFIG"
+step link ok "applied $CONFIG: implementer=$IMPL_AGENT reviewer=$REV_AGENT"
+
+# --- administrator-approved reviewer override -------------------------------
+OVERRIDE_DECISION="not-requested"
+OVERRIDE_APPLIED="false"
+OVERRIDE_APPROVAL_ID=""
+EFFECTIVE_REV_AGENT=$REV_AGENT
+EFFECTIVE_REV_BIND=$REV_BIND
+if [ -n "$OVERRIDE_AGENT" ]; then
+    OVR_BIND=$(mktemp)
+    resolve_agent "$OVERRIDE_AGENT" "$OVR_BIND" \
+        || fail override "override agent $OVERRIDE_AGENT does not resolve with bashy agent show"
+    REQ_OUT=$(mktemp)
+    "$BASHY_BIN" approve request --json --kind decision \
+        --key "provider-demo-reviewer-override:$CONFIG:$OVERRIDE_AGENT" \
+        --title "Provider demo: replace reviewer $REV_AGENT with $OVERRIDE_AGENT" \
+        --deadline 1h --ref "$ACTIVE" \
+        --option "allow:Allow the reviewer link change" \
+        --option "deny:Keep the current reviewer" > "$REQ_OUT" \
+        || fail override "approve request for the reviewer override failed"
+    OVERRIDE_APPROVAL_ID=$(python3 - "$REQ_OUT" <<'PY'
+import json, sys
+text = open(sys.argv[1]).read().strip()
+try:
+    print(json.loads(text).get("id", ""))
+except ValueError:
+    print(text.split()[0] if text.split() else "")
+PY
+)
+    [ -n "$OVERRIDE_APPROVAL_ID" ] || fail override "approve request returned no id"
+    step override-requested ok "approval=$OVERRIDE_APPROVAL_ID reviewer $REV_AGENT -> $OVERRIDE_AGENT"
+    if "$BASHY_BIN" approve wait "$OVERRIDE_APPROVAL_ID" --timeout "${DEMO_APPROVE_TIMEOUT:-5m}"; then
+        OVERRIDE_DECISION="allow"
+    else
+        rc=$?
+        if [ "$rc" -eq 124 ]; then OVERRIDE_DECISION="timeout"; else OVERRIDE_DECISION="deny"; fi
+    fi
+    if [ "$OVERRIDE_DECISION" = allow ]; then
+        "$BASHY_BIN" workflow unlink default reviewer "$REV_AGENT" > /dev/null \
+            || fail override "unlink reviewer $REV_AGENT failed after approval"
+        "$BASHY_BIN" workflow link default reviewer "$OVERRIDE_AGENT" > /dev/null \
+            || fail override "link reviewer $OVERRIDE_AGENT failed after approval"
+        EFFECTIVE_REV_AGENT=$OVERRIDE_AGENT
+        EFFECTIVE_REV_BIND=$OVR_BIND
+        OVERRIDE_APPLIED="true"
+        step override ok "admin approved; reviewer is now $OVERRIDE_AGENT"
+    else
+        step override "$OVERRIDE_DECISION" "reviewer link unchanged ($REV_AGENT)"
+    fi
+fi
+
+# --- wish: candidate generation via the W6 delegate path --------------------
+BEFORE_HASH=$(file_hash "$ACTIVE")
+WISH_OUT=$("$BASHY_BIN" workflow wish default "$WISH_TEXT") \
+    || fail wish "workflow wish failed (implementer delegate via owner link)"
+CAND=$(printf '%s\n' "$WISH_OUT" | head -n 1 | tr -d '[:space:]')
+case "$CAND" in cand-*) ;; *) fail wish "wish returned no candidate id: $WISH_OUT" ;; esac
+step wish ok "candidate=$CAND implementer=$IMPL_AGENT wish=$WISH_TEXT"
+
+"$BASHY_BIN" workflow check default --candidate "$CAND" > /dev/null \
+    || fail check "workflow check --candidate $CAND failed"
+step check ok "candidate $CAND passes the workflow contract"
+
+# --- isolated preview: diff candidate vs active; active must not move -------
+CAND_PATH=$WORKFLOWS_DIR/.candidates/default/$CAND.yaml
+[ -f "$CAND_PATH" ] || fail preview "candidate file missing at $CAND_PATH"
+diff -u "$ACTIVE" "$CAND_PATH" > "$PREVIEW_FILE" || true
+AFTER_WISH_HASH=$(file_hash "$ACTIVE")
+[ "$AFTER_WISH_HASH" = "$BEFORE_HASH" ] \
+    || fail preview "active copy changed before approval; preview is not isolated"
+step preview ok "diff candidate vs active recorded; active unchanged"
+
+# --- reviewer verdict: delegate to the reviewer link -------------------------
+BRIEF="Review workflow candidate $CAND for the solo-creator release. Wish: $WISH_TEXT. Verify the candidate requires captions matching the master revision and sponsor disclosure in show notes and video description before release. Reply with verdict approved, or changes-requested with the findings."
+VERDICT_OUT=$("$BASHY_BIN" delegate "$EFFECTIVE_REV_AGENT" "$BRIEF") \
+    || fail review "delegate to reviewer $EFFECTIVE_REV_AGENT failed"
+step review ok "reviewer=$EFFECTIVE_REV_AGENT verdict=$(printf '%s' "$VERDICT_OUT" | head -c 200)"
+
+# --- owner approval: candidate becomes active --------------------------------
+"$BASHY_BIN" workflow approve default "$CAND" > /dev/null \
+    || fail approve "workflow approve $CAND failed (owner go/no-go)"
+APPROVED_HASH=$(file_hash "$ACTIVE")
+[ "$APPROVED_HASH" != "$BEFORE_HASH" ] \
+    || fail approve "active copy did not change on approval"
+step approve ok "owner approved $CAND; active updated"
+
+# --- rollback: undo restores the previous active copy -------------------------
+"$BASHY_BIN" workflow undo default > /dev/null \
+    || fail undo "workflow undo failed"
+RESTORED_HASH=$(file_hash "$ACTIVE")
+[ "$RESTORED_HASH" = "$BEFORE_HASH" ] \
+    || fail undo "undo did not restore the previous active copy"
+step undo ok "previous active copy restored"
+
+# --- evidence ------------------------------------------------------------------
+FINISHED=$(now)
+EVIDENCE_NAME="$CONFIG"
+[ -n "$OVERRIDE_AGENT" ] && EVIDENCE_NAME="$CONFIG-override-$OVERRIDE_AGENT"
+EVIDENCE_PATH=$EVIDENCE_DIR/$EVIDENCE_NAME.json
+step evidence ok "$EVIDENCE_PATH"
+python3 - "$EVIDENCE_PATH" "$STEPS_FILE" "$PREVIEW_FILE" "$IMPL_BIND" "$EFFECTIVE_REV_BIND" <<PY || fail evidence "writing evidence failed"
+import json, sys
+def binding(path):
+    tool, model = open(path).read().strip().split("\t")
+    label = {"codex": "openai", "claude": "anthropic"}.get(tool, tool)
+    return {"tool": tool, "model": model, "binding": tool + ":" + model, "provider": label}
+steps = []
+for line in open(sys.argv[2]):
+    name, result, at, detail = line.rstrip("\n").split("\t", 3)
+    steps.append({"step": name, "result": result, "at": at, "detail": detail})
+evidence = {
+    "schema": "provider-demo-evidence-v1",
+    "config": "$CONFIG",
+    "wish": "$WISH_TEXT",
+    "workflow": "default (solo-creator reshape)",
+    "started": "$STARTED",
+    "finished": "$FINISHED",
+    "roles": {
+        "owner": {"holder": "person:owner", "provider": "person"},
+        "implementer": dict({"agent": "$IMPL_AGENT"}, **binding(sys.argv[4])),
+        "reviewer": dict({"agent": "$EFFECTIVE_REV_AGENT"}, **binding(sys.argv[5])),
+    },
+    "override": {
+        "requested_agent": "$OVERRIDE_AGENT",
+        "approval_id": "$OVERRIDE_APPROVAL_ID",
+        "decision": "$OVERRIDE_DECISION",
+        "applied": "$OVERRIDE_APPLIED" == "true",
+        "configured_reviewer": "$REV_AGENT",
+        "effective_reviewer": "$EFFECTIVE_REV_AGENT",
+    },
+    "candidate": "$CAND",
+    "preview_diff": open(sys.argv[3]).read(),
+    "hashes": {"before": "$BEFORE_HASH", "after_wish": "$AFTER_WISH_HASH",
+               "after_approve": "$APPROVED_HASH", "after_undo": "$RESTORED_HASH"},
+    "rollback_verified": "$RESTORED_HASH" == "$BEFORE_HASH",
+    "steps": steps,
+}
+json.dump(evidence, open(sys.argv[1], "w"), indent=2)
+open(sys.argv[1], "a").write("\n")
+print(sys.argv[1])
+PY
+echo "provider-demo: evidence at $EVIDENCE_PATH"

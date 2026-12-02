@@ -1,0 +1,19 @@
+# Provider configurations for the provider demo (examples/workflow/demo).
+#
+# Each configuration maps the model-backed roles of the solo-creator
+# workflow (implementer, reviewer) to a registered agent binding. Applying
+# a configuration is `bashy workflow link` / `unlink` on the owner's copy;
+# no vendor is hard-wired in code. Every name below must resolve with
+# `bashy agent show NAME`; the demo refuses a configuration that does not.
+#
+# openai:    every model-backed role resolves to a codex binding.
+# anthropic: every model-backed role resolves to a claude binding.
+# The owner role is a person (person:owner) in both configurations and is
+# never model-backed.
+configs:
+  openai:
+    implementer: codex-gpt5.6-terra
+    reviewer: codex-gpt5.6-sol
+  anthropic:
+    implementer: claude-sonnet5.5
+    reviewer: claude-opus5.5
