@@ -34,6 +34,7 @@ import (
 
 	"github.com/bashsharp/bashsharp/cli"
 	"github.com/qiangli/bashy/internal/agentos/session"
+	"github.com/qiangli/bashy/internal/membernotify"
 	"github.com/qiangli/bashy/internal/tmpl"
 	"github.com/qiangli/bashy/skills"
 
@@ -421,6 +422,7 @@ func newBusFrontDoorCmd(name string) (*cobra.Command, string, bool) {
 		return newUnifiedInboxCmd(), "inbox", true
 	case "notify":
 		cmd := bus.NewNotifyCmd()
+		membernotify.Mount(cmd, bashySelfPath())
 		wrapAuthoredClaimErrors(cmd)
 		return cmd, "notify", true
 	case "feed":

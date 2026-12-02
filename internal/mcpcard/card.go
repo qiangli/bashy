@@ -135,6 +135,7 @@ $("title").textContent=card.title;
 $("note").textContent=card.note||"";
 if(card.diff){var p=$("diff");p.hidden=false;card.diff.split("\n").forEach(function(l){
  p.appendChild(el("div",l||" ",l[0]==="+"?"add":l[0]==="-"?"del":""))})}
+if(window.parent===window)return;
 function send(m){m.jsonrpc="2.0";window.parent.postMessage(m,"*")}
 function request(method,params,cb){var id=nextId++;pending[id]=cb;send({id:id,method:method,params:params});return id}
 function setButtons(){buttons.forEach(function(b){b.disabled=!ready||busy})}
