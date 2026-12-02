@@ -93,6 +93,8 @@ PY
             ;;
         *) verdict=approved
            [ -f "$BASHY_HOME/review-verdict" ] && verdict=$(cat "$BASHY_HOME/review-verdict")
+           # A reviewer cannot verify what it is not shown: no candidate content, no approval.
+           case "$*" in *"Full candidate YAML"*"release-gate"*) ;; *) verdict=changes-requested ;; esac
            printf '{"verdict":"%s","detail":"captions and sponsor disclosure required before release"}\n' "$verdict" ;;
     esac
     ;;
