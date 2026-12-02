@@ -218,6 +218,7 @@ starter() { # print the built-in definition of $1
     default) cat <<'YAML' ;;
 name: default
 summary: One owner and one assistant carry a requirement or issue from intake to delivery.
+app: APP
 minimum: one person holding every role, one assistant
 budget: {time: 3d, tokens: 3000000, dollars: 30}
 overdue: when any budget dimension is exhausted, escalate to the next link, then any owner
@@ -229,9 +230,9 @@ steps:
   - {id: intake, actor: owner, via: bashy triage --from gh:OWNER/REPO, does: read the issue queue and file each new item once, expect: one story per new issue}
   - {id: triage, actor: owner, via: bashy triage --from room:issues, does: read the issues room and classify and prioritize each new post, expect: one story per new post}
   - {id: research, actor: owner, via: bashy research STORY --run RUN, does: append a sourced solution sketch to the selected story and charge the run, expect: a sourced sketch and a recorded charge}
-  - {id: shape, actor: owner, via: bashy workflow wish default TEXT, does: ask the owner link agent to shape the active copy from the researched story, expect: a checked candidate; auto activates it}
-  - {id: decide, actor: owner, via: bashy workflow check default, does: apply the active copy's autonomy level and ask the owner for go or no-go when required, expect: auto is live without a human step; otherwise one owner decision, escalate: non-delegable atoms require the owner}
-  - {id: deliver, actor: owner, via: bashy workflow finish RUN ok, does: record the outcome and notify the owner once when auto activated, expect: a delivery receipt and one owner notice}
+  - {id: shape, actor: owner, via: bashy shape wish APP TEXT, does: ask the owner link agent to shape the app named above from the researched story and verify its candidate, expect: a verified app candidate}
+  - {id: decide, actor: owner, via: bashy shape autonomy APP, does: apply the app's D9 level; at auto approve a passing in-scope candidate and notify the owner once; otherwise ask the owner once before shape approve, expect: auto goes live without a human step or one owner decision, escalate: non-delegable atoms require the owner}
+  - {id: deliver, actor: owner, via: bashy workflow finish RUN ok, does: record the app outcome and delivery receipt, expect: recorded outcome and one owner notice when auto activated}
 YAML
     group-shaping) cat <<'YAML' ;;
 name: group-shaping

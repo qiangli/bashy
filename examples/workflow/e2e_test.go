@@ -59,6 +59,9 @@ func TestDefaultIssueLoop(t *testing.T) {
 			if !strings.Contains(string(raw), "holders: [owner]") {
 				t.Fatalf("starter must be solo: %s", raw)
 			}
+			if !strings.Contains(string(raw), "app: APP") {
+				t.Fatalf("starter must name the owner's app placeholder: %s", raw)
+			}
 			if !strings.Contains(call("check", "default"), "contract ok") {
 				t.Fatal("starter contract")
 			}
@@ -73,7 +76,7 @@ func TestDefaultIssueLoop(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			configured := strings.Replace(string(copy), "name: default", "name: default\nautonomy: {level: auto, widening: owner confirms}", 1)
+			configured := strings.Replace(string(copy), "app: APP", "app: receipt-app", 1)
 			if !solo {
 				configured = strings.Replace(configured, "actor: owner, via: bashy triage --from room:issues", "actor: triage, via: bashy triage --from room:issues", 1)
 				configured = strings.Replace(configured, "actor: owner, via: bashy research STORY --run RUN", "actor: research, via: bashy research STORY --run RUN", 1)
@@ -87,6 +90,10 @@ func TestDefaultIssueLoop(t *testing.T) {
 				call("link", "default", "research", "research-agent")
 			}
 			call("check", "default")
+			workflowBeforeRun, err := os.ReadFile(active)
+			if err != nil {
+				t.Fatal(err)
+			}
 			// Research charges the run. The runner holds its run-file lock while
 			// delegating, so the charge is made between start and run.
 			call("start", "default", "--id", "issue-run")
@@ -114,9 +121,18 @@ func TestDefaultIssueLoop(t *testing.T) {
 			if requests := e2eLines(t, filepath.Join(home, "requests")); len(requests) != 0 {
 				t.Fatalf("auto required a person: %v", requests)
 			}
-			shown := call("show", "default")
-			if !strings.Contains(shown, "Resolved from story") {
-				t.Fatalf("candidate did not go live: %s", shown)
+			appVersion := filepath.Join(home, "apps/receipt-app/active")
+			if got, err := os.ReadFile(appVersion); err != nil || string(got) != "v2: Resolved from story" {
+				t.Fatalf("app candidate did not go live: %q, %v", got, err)
+			}
+			if after, err := os.ReadFile(active); err != nil || string(after) != string(workflowBeforeRun) {
+				t.Fatalf("auto changed the workflow copy: %v", err)
+			}
+			if got := e2eLines(t, filepath.Join(home, "shape-calls")); strings.Join(got, "\n") != "wish receipt-app\nverify receipt-app candidate-1\nautonomy receipt-app\napprove receipt-app candidate-1" {
+				t.Fatalf("app shape loop: %v", got)
+			}
+			if got := e2eLines(t, filepath.Join(home, "deliveries")); len(got) != 1 || got[0] != "receipt-app active=v2: Resolved from story" {
+				t.Fatalf("app delivery outcome: %v", got)
 			}
 
 			// An item requiring a credential change is explicitly refused by
@@ -139,6 +155,12 @@ func TestDefaultIssueLoop(t *testing.T) {
 			}
 			if got := len(e2eLines(t, filepath.Join(home, "requests"))); got != 1 {
 				t.Fatalf("one go/no-go, got %d", got)
+			}
+			if got, _ := os.ReadFile(appVersion); string(got) != "v2: Resolved from story" {
+				t.Fatalf("credentials item changed app without owner decision: %q", got)
+			}
+			if notices := e2eLines(t, filepath.Join(home, "notices")); len(notices) != 1 {
+				t.Fatalf("credentials item produced an auto notice: %v", notices)
 			}
 			os.Remove(filepath.Join(home, "mode"))
 
@@ -195,6 +217,14 @@ func TestDefaultIssueLoop(t *testing.T) {
 			}
 			if got := len(e2eLines(t, filepath.Join(home, "requests"))); got != 3 {
 				t.Fatalf("removed agent escalation count: %d", got)
+			}
+			cmd = exec.Command(fake, "shape", "undo", "receipt-app")
+			cmd.Env = append(os.Environ(), "BASHY_HOME="+home)
+			if out, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("shape undo: %v %s", err, out)
+			}
+			if got, _ := os.ReadFile(appVersion); string(got) != "v1" {
+				t.Fatalf("app undo: %q", got)
 			}
 		})
 	}
@@ -321,11 +351,30 @@ elif a[:2]==['approve','request']:
  req=load(h/'requests.json',[]); key=a[a.index('--key')+1]; req.append(key); save(h/'requests.json',req); log(h/'requests',key); print(json.dumps({'id':'decision-'+str(len(req))}))
 elif a[:2]==['approve','show']:
  print(json.dumps({'id':a[-1],'state':'pending'}))
+elif a[:1]==['shape']:
+ verb=a[1]; app=a[2]; assert app=='receipt-app',a
+ d=h/'apps'/app; d.mkdir(parents=True,exist_ok=True)
+ active=d/'active'
+ if not active.exists(): active.write_text('v1')
+ log(h/'shape-calls',verb+' '+app+(' '+a[3] if verb in ('verify','approve') else ''))
+ if verb=='wish':
+  assert a[3]=='resolve researched stories',a
+  (d/'candidate-1').write_text('v2: Resolved from story')
+  print(json.dumps({'candidate':'candidate-1','status':'ready'}))
+ elif verb=='verify':
+  assert a[3]=='candidate-1' and (d/a[3]).exists(),a
+  print(json.dumps({'pass':True,'status':'verified'}))
+ elif verb=='autonomy': print(json.dumps({'level':'auto'}))
+ elif verb=='approve':
+  assert a[3]=='candidate-1' and (d/a[3]).exists(),a
+  (d/'previous').write_text(active.read_text()); active.write_text((d/a[3]).read_text())
+  print(json.dumps({'active':'v2'}))
+ elif verb=='undo':
+  active.write_text((d/'previous').read_text()); print(json.dumps({'active':'v1'}))
+ else: raise SystemExit('unexpected shape '+repr(a))
 elif a[:1]==['delegate']:
  prompt=a[2]; mode=(h/'mode').read_text() if (h/'mode').exists() else ''
- if a[-1]!='--json':
-  raw=(h/'workflows/default.yaml').read_text(); print(raw.replace('summary: ','summary: Resolved from story; ',1),end='')
- else:
+ if a[-1]=='--json':
   step=re.search(r'step ([a-z-]+)',prompt).group(1); run=re.search(r'run ([a-z-]+)',prompt).group(1)
   if mode=='credentials' and step=='shape' and any('credentials' in i['title'].lower() for i in load(h/'items.json',[])):
    print(json.dumps({'escalate':True})); sys.exit(0)
@@ -333,11 +382,20 @@ elif a[:1]==['delegate']:
   elif step=='triage': script('triage','--from','room:issues')
   elif step=='research': pass # charged before the runner takes its file lock
   elif step=='shape':
-   script('workflow','wish','default','resolve researched stories')
-   log(h/'notices','owner: candidate auto activated; undo available')
-  elif step=='decide': script('workflow','check','default')
-  elif step=='deliver': pass
+   r=subprocess.run([sys.argv[0],'shape','wish','receipt-app','resolve researched stories'],capture_output=True,text=True,env=os.environ)
+   if r.returncode: raise SystemExit(r.stderr)
+   r=subprocess.run([sys.argv[0],'shape','verify','receipt-app','candidate-1'],capture_output=True,text=True,env=os.environ)
+   if r.returncode: raise SystemExit(r.stderr)
+  elif step=='decide':
+   r=subprocess.run([sys.argv[0],'shape','autonomy','receipt-app'],capture_output=True,text=True,env=os.environ)
+   if json.loads(r.stdout)['level']=='auto':
+    r=subprocess.run([sys.argv[0],'shape','approve','receipt-app','candidate-1'],capture_output=True,text=True,env=os.environ)
+    if r.returncode: raise SystemExit(r.stderr)
+    log(h/'notices','owner: app candidate auto activated; undo available')
+   else: raise SystemExit('unexpected D9 level')
+  elif step=='deliver': log(h/'deliveries','receipt-app active='+str((h/'apps/receipt-app/active').read_text()))
   else: raise SystemExit('unknown step '+step)
   print(json.dumps({'usage':{'total':2 if mode=='expensive' else 0}}))
+ else: raise SystemExit('unexpected delegate '+repr(a))
 else: raise SystemExit('unexpected bashy '+repr(a))
 `
