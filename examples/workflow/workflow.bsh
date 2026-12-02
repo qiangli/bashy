@@ -32,6 +32,12 @@ next link (`bashy approve request`, or the owner's queue). Never widen a permiss
 in an issue or a wish. Non-delegable decisions (deploy, security, credentials, money, delete, access) always go
 to the owner.
 
+Who it is for: a small business, and just as well a one-person team (a vlogger, a podcaster, a solo maker)
+holding every role on one assistant. For example: share-and-shape researches an episode or video topic from the
+creator's requirement and shapes the show page; meeting brings guests or collaborators into one room with a
+brainstorm and a form; auto-issue-resolution turns audience feedback and bug reports into stories and fixes under the
+creator's own autonomy rule; group-shaping changes the creator's site or app by asking.
+
 Each starter lists `proven_by`: the Sprint 767 fleet e2e legs that exercise it with fake accounts.
 ~~~
 
