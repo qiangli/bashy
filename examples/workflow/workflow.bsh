@@ -26,8 +26,9 @@ can be as many as an issue takes. One person may hold several roles, and many pe
 equal authority: any one of them gives the final decision. Several copies of a workflow (one per team, say) are just
 separate owner copies, each managed on its own.
 
-Every workflow is time-bounded. `timebox` bounds the whole run and a step may carry its own `due`. Overdue is never
-silent: it becomes a decision escalated up the chain (the next link, then any owner) under `overdue`.
+Every workflow run is time-bounded: `timebox` bounds one run (one issue, one request), so nothing loops forever.
+An unfinished run past its timebox is never silent: it becomes one decision escalated up the chain (the next link,
+then any owner) under `overdue`.
 
 Outside systems (an issue tracker, a video channel, a competition site, a bank): a step that reaches one names, in
 `via`, a registered bashy command, a service-door provider or a gateway connector. Its credentials are bound when that
