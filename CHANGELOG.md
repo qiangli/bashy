@@ -105,6 +105,19 @@ certification placeholder):
   `viewer/register.sh` sets `GOWORK=off`, and `form stop` no longer fails when
   the stopping server has already removed `server.json`.
 
+## [1.0.0-rc.44] — 2026-12-02
+
+rc.43 plus one fix. Gated candidate `23989d63`; the tagged commit adds only these
+notes. Build coordinate: Go 1.27, toolchain go1.27.4; Bash compatibility 5.3.
+Supersedes rc.43, which was published as a pre-release and not promoted.
+
+### Fixed
+
+- **A first install sets up the default commands.** `bashy self install` runs
+  the defaults step with the bashy it just installed; before, the step used the
+  first `bashy` on PATH: none on a fresh machine (the default commands were not
+  registered) or an older copy on a host that had one.
+
 ## [1.0.0-rc.43] — 2026-12-02
 
 Upgrades that keep working, and sharing with the people you work with. Gated
