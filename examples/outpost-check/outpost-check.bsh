@@ -185,8 +185,8 @@ check_service() {
         legacy=$(outpost doctor 2>/dev/null || :)
         if [ -z "$daemon" ]; then
             case "$legacy" in
+                *'daemon'*'not reachable'*|*'daemon'*'not responding'*) daemon=warn ;;
                 *'daemon'*'responding'*) daemon=ok ;;
-                *'daemon'*'not reachable'*) daemon=warn ;;
             esac
         fi
         if [ -z "$boot" ]; then
@@ -242,7 +242,7 @@ check_relay() {
             http -H @- "${endpoint%/}/api/v1/peers" 2>/dev/null || :)
         state=$(printf '%s' "$reply" | read_json "$(json_string "$host") as \$host | "'first(.peers[]? | select(.host == $host) | .online) | tostring')
         if [ "$state" = true ]; then
-            row reach ok "online through $label ($endpoint)"
+            row reach ok "online through $label"
             return
         fi
     done

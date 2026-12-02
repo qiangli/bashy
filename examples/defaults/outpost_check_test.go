@@ -17,6 +17,7 @@ func TestOutpostCheck(t *testing.T) {
 	const install = "curl -fsSL https://dhnt.io/install.sh | sh"
 	const service = "sudo -- \"$(command -v outpost)\" service install --system"
 	const pairing = "outpost register"
+	const master = `{"agent_name":"fixture-host","oauth2_email":"fixture@example.invalid","server_addr":"ai.dhnt.io","protocol":"wss","access_token":"fixture-secret"}`
 	const attached = `{"cloudbox":{"host":"fixture-host","owner_email":"fixture@example.invalid"},"attachments":[{"name":"fixture satellite","endpoint":"https://satellite.example.invalid","tunnel":{"agent_name":"fixture-host","access_token":"fixture-secret"}}]}`
 	for _, tc := range []struct {
 		name, build, doctor, config, reach, wantNext, wantRelease string
@@ -25,9 +26,11 @@ func TestOutpostCheck(t *testing.T) {
 		{name: "older promotion stamp", build: "older-dev", doctor: "old", wantNext: install, wantRelease: "add"},
 		{name: "unstamped older build", build: "old", doctor: "old", wantNext: install, wantRelease: "add"},
 		{name: "boot before pairing", build: "current", doctor: "stopped", wantNext: service, wantRelease: "ok"},
+		{name: "legacy daemon down", build: "current", doctor: "not responding", wantNext: "outpost start", wantRelease: "ok"},
 		{name: "pair", build: "current", doctor: "old", wantNext: pairing, wantRelease: "ok"},
 		{name: "satellite unreachable", build: "current", doctor: "ready", config: attached, reach: "false", wantNext: "outpost reach fixture-host", wantRelease: "ok"},
 		{name: "satellite online", build: "current", doctor: "ready", config: attached, reach: "true", wantRelease: "ok"},
+		{name: "master online", build: "current", doctor: "ready", config: master, reach: "true", wantRelease: "ok"},
 		{name: "newer release", build: "newer", doctor: "ready", config: attached, reach: "true", wantRelease: "ok"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -56,6 +59,7 @@ case "$*:$FIXTURE_BUILD:$FIXTURE_DOCTOR" in
  'version --json:older-dev:'*) echo '{"version":"v1.0.0-rc.35-dev"}' ;;
  'version --json:current:'*) echo '{"version":"v1.0.0-rc.41-dev"}' ;;
  'version --json:newer:'*) echo '{"version":"v1.0.0-rc.43"}' ;;
+ 'doctor:'*':not responding') printf '! daemon        admin endpoint not responding\n✓ service:      boot\n' ;;
  'doctor --json:'*':old') echo 'unknown flag: --json'; exit 1 ;;
  'doctor:'*':old') printf '✓ daemon        admin endpoint responding\n✓ service:      boot\n' ;;
  'doctor --json:'*':stopped') echo '{"checks":[{"name":"daemon","status":"warn"},{"name":"service:","detail":"none"}]}' ;;
