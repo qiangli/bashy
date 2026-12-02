@@ -64,6 +64,7 @@ case "$*:$FIXTURE_BUILD:$FIXTURE_DOCTOR" in
  'doctor:'*':old') printf '✓ daemon        admin endpoint responding\n✓ service:      boot\n' ;;
  'doctor --json:'*':stopped') echo '{"checks":[{"name":"daemon","status":"warn"},{"name":"service:","detail":"none"}]}' ;;
  'doctor --json:'*':ready') echo '{"checks":[{"name":"daemon","status":"ok"},{"name":"service:","detail":"boot"}]}' ;;
+ *) exit 1 ;;
 esac
 `)
 			}

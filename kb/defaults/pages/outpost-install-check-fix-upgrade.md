@@ -12,7 +12,9 @@ tags:
     - pairing
     - troubleshooting
 status: candidate
+evidence: "Sprint 770 story #3445. The public Linux installer upgraded rc.35 to rc.41 in a fresh Ubuntu container with a systemd service and a fixture satellite."
 created: "2026-12-02T08:00:00Z"
+updated: "2026-12-02T08:00:00Z"
 ---
 
 Run `bashy outpost check` on the computer that runs Outpost. Follow the one
