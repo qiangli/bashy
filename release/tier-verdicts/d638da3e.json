@@ -1,6 +1,8 @@
 {
+  "amended_at": "2026-12-02T23:29:22Z",
+  "amendment": "Linux and Windows native tier1-3 + folds added after promotion (conductor ruling, Sprint 770 R), on the promoted v1.0.0-rc.45 bytes; the promote run used the darwin-only record at bashy 257713e9.",
   "commit": "d638da3e9b1cc12bdc543f07be835cb579aa331b",
-  "evidence": "umbrella docs/sprint-770/release-v1.0.0-rc.43.md (rc.43, rc.44 and rc.45); raw runs: tier-smoke kit .gfy-out/tier-smoke-rc45/runs/20261202t2243*",
+  "evidence": "umbrella docs/sprint-770/release-v1.0.0-rc.43.md (rc.43, rc.44 and rc.45); raw runs: tier-smoke kit .gfy-out/tier-smoke-rc45/runs/20261202t2243* (darwin) and .gfy-out/tier-smoke-rc45p/runs/20261202t23* (linux, windows)",
   "folds": {
     "tier-all-native-darwin": {
       "checks": {
@@ -464,24 +466,951 @@
       "schema": "dhnt.tier-smoke/v1",
       "started_at": "2026-12-02T22:43:57Z",
       "target": "tier-all-native"
+    },
+    "tier-all-native-linux": {
+      "checks": {
+        "fold": {
+          "check": "tier-all-native",
+          "details": {
+            "leaves": {
+              "tier1": {
+                "candidate": {
+                  "bashy": {
+                    "checkout": "257713e9653dc9d5783e4d4829ac801748a554e7",
+                    "drift": true,
+                    "pinned": "e839963bdd8136ac2206a94dd4b3e0932fc83079"
+                  },
+                  "outpost": {
+                    "checkout": "0ce49745cc10c29a73d514a71e34917bfb6d309d",
+                    "drift": false,
+                    "pinned": "0ce49745cc10c29a73d514a71e34917bfb6d309d"
+                  },
+                  "umbrella": "2b7a69bd37fe3c59371a1c33cd19b2a286809e2c",
+                  "yoke": {
+                    "checkout": "69b7ac6f1ca0d7bcc916ef9643c62abfa2602caf",
+                    "drift": true,
+                    "pinned": "96aeb1db74f31c5b2d83eb51da592e2eab95c73c"
+                  }
+                },
+                "checks": {
+                  "tier1": {
+                    "check": "tier1",
+                    "details": {
+                      "budget_s": 300,
+                      "host": "linux-host-wsl",
+                      "os": "linux",
+                      "probes": {
+                        "arith": {
+                          "reason": "arithmetic 6*7=42",
+                          "verdict": "PASS"
+                        },
+                        "commands": {
+                          "reason": "commands --agentic exit 0, 29 bashy lines recorded",
+                          "verdict": "PASS"
+                        },
+                        "coreutil": {
+                          "reason": "seq 1 3 exact",
+                          "verdict": "PASS"
+                        },
+                        "inspect": {
+                          "reason": "inspect context schema bashy-context-v1",
+                          "verdict": "PASS"
+                        },
+                        "pipeline": {
+                          "reason": "pipeline counted 2 lines",
+                          "verdict": "PASS"
+                        },
+                        "winpath": {
+                          "reason": "n/a (OS=linux)",
+                          "verdict": "PASS"
+                        }
+                      },
+                      "remote_rc": 0
+                    },
+                    "evidence": [
+                      ".gfy-out/tier-smoke-rc45p/runs/20261202t232222z-tier1-linux/tier1/commands.log",
+                      ".gfy-out/tier-smoke-rc45p/runs/20261202t232222z-tier1-linux/tier1/linux.err",
+                      ".gfy-out/tier-smoke-rc45p/runs/20261202t232222z-tier1-linux/tier1/linux.out",
+                      ".gfy-out/tier-smoke-rc45p/runs/20261202t232222z-tier1-linux/tier1/probe.sh"
+                    ],
+                    "reason": "arith=PASS pipeline=PASS coreutil=PASS commands=PASS inspect=PASS winpath=PASS",
+                    "recorded_at": "2026-12-02T23:22:25Z",
+                    "verdict": "PASS"
+                  }
+                },
+                "dry_run": false,
+                "evidence_dir": ".gfy-out/tier-smoke-rc45p/runs/20261202t232222z-tier1-linux",
+                "finished_at": "2026-12-02T23:22:26Z",
+                "host": "linux-host-wsl",
+                "os": "linux",
+                "overall": "PASS",
+                "schema": "dhnt.tier-smoke/v1",
+                "started_at": "2026-12-02T23:22:22Z",
+                "target": "tier1"
+              },
+              "tier2": {
+                "candidate": {
+                  "bashy": {
+                    "checkout": "257713e9653dc9d5783e4d4829ac801748a554e7",
+                    "drift": true,
+                    "pinned": "e839963bdd8136ac2206a94dd4b3e0932fc83079"
+                  },
+                  "outpost": {
+                    "checkout": "0ce49745cc10c29a73d514a71e34917bfb6d309d",
+                    "drift": false,
+                    "pinned": "0ce49745cc10c29a73d514a71e34917bfb6d309d"
+                  },
+                  "umbrella": "2b7a69bd37fe3c59371a1c33cd19b2a286809e2c",
+                  "yoke": {
+                    "checkout": "69b7ac6f1ca0d7bcc916ef9643c62abfa2602caf",
+                    "drift": true,
+                    "pinned": "96aeb1db74f31c5b2d83eb51da592e2eab95c73c"
+                  }
+                },
+                "checks": {
+                  "tier2": {
+                    "check": "tier2",
+                    "details": {
+                      "budget_s": 480,
+                      "host": "linux-host-wsl",
+                      "os": "linux",
+                      "probes": {
+                        "dag": {
+                          "reason": "node-a before node-b",
+                          "verdict": "PASS"
+                        },
+                        "presence": {
+                          "reason": "loom/sdlc --help print usage",
+                          "verdict": "PASS"
+                        },
+                        "residue": {
+                          "reason": "workdir removed",
+                          "verdict": "PASS"
+                        },
+                        "sprint": {
+                          "reason": "sprint add/show on the isolated board",
+                          "verdict": "PASS"
+                        },
+                        "weave": {
+                          "reason": "weave add/list/abandon/prune round-trip, list clean",
+                          "verdict": "PASS"
+                        }
+                      },
+                      "remote_rc": 0
+                    },
+                    "evidence": [
+                      ".gfy-out/tier-smoke-rc45p/runs/20261202t232226z-tier2-linux/tier2/commands.log",
+                      ".gfy-out/tier-smoke-rc45p/runs/20261202t232226z-tier2-linux/tier2/linux.err",
+                      ".gfy-out/tier-smoke-rc45p/runs/20261202t232226z-tier2-linux/tier2/linux.out",
+                      ".gfy-out/tier-smoke-rc45p/runs/20261202t232226z-tier2-linux/tier2/probe.sh"
+                    ],
+                    "reason": "weave=PASS dag=PASS sprint=PASS presence=PASS residue=PASS",
+                    "recorded_at": "2026-12-02T23:23:04Z",
+                    "verdict": "PASS"
+                  }
+                },
+                "dry_run": false,
+                "evidence_dir": ".gfy-out/tier-smoke-rc45p/runs/20261202t232226z-tier2-linux",
+                "finished_at": "2026-12-02T23:23:05Z",
+                "host": "linux-host-wsl",
+                "os": "linux",
+                "overall": "PASS",
+                "schema": "dhnt.tier-smoke/v1",
+                "started_at": "2026-12-02T23:22:26Z",
+                "target": "tier2"
+              },
+              "tier3": {
+                "candidate": {
+                  "bashy": {
+                    "checkout": "257713e9653dc9d5783e4d4829ac801748a554e7",
+                    "drift": true,
+                    "pinned": "e839963bdd8136ac2206a94dd4b3e0932fc83079"
+                  },
+                  "outpost": {
+                    "checkout": "0ce49745cc10c29a73d514a71e34917bfb6d309d",
+                    "drift": false,
+                    "pinned": "0ce49745cc10c29a73d514a71e34917bfb6d309d"
+                  },
+                  "umbrella": "2b7a69bd37fe3c59371a1c33cd19b2a286809e2c",
+                  "yoke": {
+                    "checkout": "69b7ac6f1ca0d7bcc916ef9643c62abfa2602caf",
+                    "drift": true,
+                    "pinned": "96aeb1db74f31c5b2d83eb51da592e2eab95c73c"
+                  }
+                },
+                "checks": {
+                  "tier3": {
+                    "check": "tier3",
+                    "details": {
+                      "budget_s": 720,
+                      "host": "linux-host-wsl",
+                      "image": "localhost/bashy:1.0.0-rc.45-linux-amd64",
+                      "os": "linux",
+                      "probes": {
+                        "denial": {
+                          "reason": "privileged create refused 403 with a sandbox: body",
+                          "verdict": "PASS"
+                        },
+                        "engine": {
+                          "reason": "engine up, image localhost/bashy:1.0.0-rc.45-linux-amd64 present",
+                          "verdict": "PASS"
+                        },
+                        "residue": {
+                          "reason": "scratch removed",
+                          "verdict": "PASS"
+                        },
+                        "run": {
+                          "reason": "echo exact exit 0, bad command rc=127, no residue",
+                          "verdict": "PASS"
+                        },
+                        "units": {
+                          "reason": "podman+sandbox overlay-enabled, overlay removed",
+                          "verdict": "PASS"
+                        }
+                      },
+                      "remote_rc": 0
+                    },
+                    "evidence": [
+                      ".gfy-out/tier-smoke-rc45p/runs/20261202t232306z-tier3-linux/tier3/commands.log",
+                      ".gfy-out/tier-smoke-rc45p/runs/20261202t232306z-tier3-linux/tier3/linux.err",
+                      ".gfy-out/tier-smoke-rc45p/runs/20261202t232306z-tier3-linux/tier3/linux.out",
+                      ".gfy-out/tier-smoke-rc45p/runs/20261202t232306z-tier3-linux/tier3/probe.sh"
+                    ],
+                    "reason": "engine=PASS run=PASS units=PASS denial=PASS residue=PASS",
+                    "recorded_at": "2026-12-02T23:23:26Z",
+                    "verdict": "PASS"
+                  }
+                },
+                "dry_run": false,
+                "evidence_dir": ".gfy-out/tier-smoke-rc45p/runs/20261202t232306z-tier3-linux",
+                "finished_at": "2026-12-02T23:23:28Z",
+                "host": "linux-host-wsl",
+                "os": "linux",
+                "overall": "PASS",
+                "schema": "dhnt.tier-smoke/v1",
+                "started_at": "2026-12-02T23:23:06Z",
+                "target": "tier3"
+              }
+            },
+            "note": "",
+            "os": "linux"
+          },
+          "evidence": [],
+          "reason": "tier1+tier2+tier3 on linux",
+          "recorded_at": "2026-12-02T23:23:39Z",
+          "verdict": "PASS"
+        }
+      },
+      "dry_run": false,
+      "evidence_dir": ".gfy-out/tier-smoke-rc45p/runs/20261202t232337z-tier-all-native-linux",
+      "finished_at": "2026-12-02T23:23:39Z",
+      "leaves": {
+        "tier1": {
+          "candidate": {
+            "bashy": {
+              "checkout": "257713e9653dc9d5783e4d4829ac801748a554e7",
+              "drift": true,
+              "pinned": "e839963bdd8136ac2206a94dd4b3e0932fc83079"
+            },
+            "outpost": {
+              "checkout": "0ce49745cc10c29a73d514a71e34917bfb6d309d",
+              "drift": false,
+              "pinned": "0ce49745cc10c29a73d514a71e34917bfb6d309d"
+            },
+            "umbrella": "2b7a69bd37fe3c59371a1c33cd19b2a286809e2c",
+            "yoke": {
+              "checkout": "69b7ac6f1ca0d7bcc916ef9643c62abfa2602caf",
+              "drift": true,
+              "pinned": "96aeb1db74f31c5b2d83eb51da592e2eab95c73c"
+            }
+          },
+          "checks": {
+            "tier1": {
+              "check": "tier1",
+              "details": {
+                "budget_s": 300,
+                "host": "linux-host-wsl",
+                "os": "linux",
+                "probes": {
+                  "arith": {
+                    "reason": "arithmetic 6*7=42",
+                    "verdict": "PASS"
+                  },
+                  "commands": {
+                    "reason": "commands --agentic exit 0, 29 bashy lines recorded",
+                    "verdict": "PASS"
+                  },
+                  "coreutil": {
+                    "reason": "seq 1 3 exact",
+                    "verdict": "PASS"
+                  },
+                  "inspect": {
+                    "reason": "inspect context schema bashy-context-v1",
+                    "verdict": "PASS"
+                  },
+                  "pipeline": {
+                    "reason": "pipeline counted 2 lines",
+                    "verdict": "PASS"
+                  },
+                  "winpath": {
+                    "reason": "n/a (OS=linux)",
+                    "verdict": "PASS"
+                  }
+                },
+                "remote_rc": 0
+              },
+              "evidence": [
+                ".gfy-out/tier-smoke-rc45p/runs/20261202t232222z-tier1-linux/tier1/commands.log",
+                ".gfy-out/tier-smoke-rc45p/runs/20261202t232222z-tier1-linux/tier1/linux.err",
+                ".gfy-out/tier-smoke-rc45p/runs/20261202t232222z-tier1-linux/tier1/linux.out",
+                ".gfy-out/tier-smoke-rc45p/runs/20261202t232222z-tier1-linux/tier1/probe.sh"
+              ],
+              "reason": "arith=PASS pipeline=PASS coreutil=PASS commands=PASS inspect=PASS winpath=PASS",
+              "recorded_at": "2026-12-02T23:22:25Z",
+              "verdict": "PASS"
+            }
+          },
+          "dry_run": false,
+          "evidence_dir": ".gfy-out/tier-smoke-rc45p/runs/20261202t232222z-tier1-linux",
+          "finished_at": "2026-12-02T23:22:26Z",
+          "host": "linux-host-wsl",
+          "os": "linux",
+          "overall": "PASS",
+          "schema": "dhnt.tier-smoke/v1",
+          "started_at": "2026-12-02T23:22:22Z",
+          "target": "tier1"
+        },
+        "tier2": {
+          "candidate": {
+            "bashy": {
+              "checkout": "257713e9653dc9d5783e4d4829ac801748a554e7",
+              "drift": true,
+              "pinned": "e839963bdd8136ac2206a94dd4b3e0932fc83079"
+            },
+            "outpost": {
+              "checkout": "0ce49745cc10c29a73d514a71e34917bfb6d309d",
+              "drift": false,
+              "pinned": "0ce49745cc10c29a73d514a71e34917bfb6d309d"
+            },
+            "umbrella": "2b7a69bd37fe3c59371a1c33cd19b2a286809e2c",
+            "yoke": {
+              "checkout": "69b7ac6f1ca0d7bcc916ef9643c62abfa2602caf",
+              "drift": true,
+              "pinned": "96aeb1db74f31c5b2d83eb51da592e2eab95c73c"
+            }
+          },
+          "checks": {
+            "tier2": {
+              "check": "tier2",
+              "details": {
+                "budget_s": 480,
+                "host": "linux-host-wsl",
+                "os": "linux",
+                "probes": {
+                  "dag": {
+                    "reason": "node-a before node-b",
+                    "verdict": "PASS"
+                  },
+                  "presence": {
+                    "reason": "loom/sdlc --help print usage",
+                    "verdict": "PASS"
+                  },
+                  "residue": {
+                    "reason": "workdir removed",
+                    "verdict": "PASS"
+                  },
+                  "sprint": {
+                    "reason": "sprint add/show on the isolated board",
+                    "verdict": "PASS"
+                  },
+                  "weave": {
+                    "reason": "weave add/list/abandon/prune round-trip, list clean",
+                    "verdict": "PASS"
+                  }
+                },
+                "remote_rc": 0
+              },
+              "evidence": [
+                ".gfy-out/tier-smoke-rc45p/runs/20261202t232226z-tier2-linux/tier2/commands.log",
+                ".gfy-out/tier-smoke-rc45p/runs/20261202t232226z-tier2-linux/tier2/linux.err",
+                ".gfy-out/tier-smoke-rc45p/runs/20261202t232226z-tier2-linux/tier2/linux.out",
+                ".gfy-out/tier-smoke-rc45p/runs/20261202t232226z-tier2-linux/tier2/probe.sh"
+              ],
+              "reason": "weave=PASS dag=PASS sprint=PASS presence=PASS residue=PASS",
+              "recorded_at": "2026-12-02T23:23:04Z",
+              "verdict": "PASS"
+            }
+          },
+          "dry_run": false,
+          "evidence_dir": ".gfy-out/tier-smoke-rc45p/runs/20261202t232226z-tier2-linux",
+          "finished_at": "2026-12-02T23:23:05Z",
+          "host": "linux-host-wsl",
+          "os": "linux",
+          "overall": "PASS",
+          "schema": "dhnt.tier-smoke/v1",
+          "started_at": "2026-12-02T23:22:26Z",
+          "target": "tier2"
+        },
+        "tier3": {
+          "candidate": {
+            "bashy": {
+              "checkout": "257713e9653dc9d5783e4d4829ac801748a554e7",
+              "drift": true,
+              "pinned": "e839963bdd8136ac2206a94dd4b3e0932fc83079"
+            },
+            "outpost": {
+              "checkout": "0ce49745cc10c29a73d514a71e34917bfb6d309d",
+              "drift": false,
+              "pinned": "0ce49745cc10c29a73d514a71e34917bfb6d309d"
+            },
+            "umbrella": "2b7a69bd37fe3c59371a1c33cd19b2a286809e2c",
+            "yoke": {
+              "checkout": "69b7ac6f1ca0d7bcc916ef9643c62abfa2602caf",
+              "drift": true,
+              "pinned": "96aeb1db74f31c5b2d83eb51da592e2eab95c73c"
+            }
+          },
+          "checks": {
+            "tier3": {
+              "check": "tier3",
+              "details": {
+                "budget_s": 720,
+                "host": "linux-host-wsl",
+                "image": "localhost/bashy:1.0.0-rc.45-linux-amd64",
+                "os": "linux",
+                "probes": {
+                  "denial": {
+                    "reason": "privileged create refused 403 with a sandbox: body",
+                    "verdict": "PASS"
+                  },
+                  "engine": {
+                    "reason": "engine up, image localhost/bashy:1.0.0-rc.45-linux-amd64 present",
+                    "verdict": "PASS"
+                  },
+                  "residue": {
+                    "reason": "scratch removed",
+                    "verdict": "PASS"
+                  },
+                  "run": {
+                    "reason": "echo exact exit 0, bad command rc=127, no residue",
+                    "verdict": "PASS"
+                  },
+                  "units": {
+                    "reason": "podman+sandbox overlay-enabled, overlay removed",
+                    "verdict": "PASS"
+                  }
+                },
+                "remote_rc": 0
+              },
+              "evidence": [
+                ".gfy-out/tier-smoke-rc45p/runs/20261202t232306z-tier3-linux/tier3/commands.log",
+                ".gfy-out/tier-smoke-rc45p/runs/20261202t232306z-tier3-linux/tier3/linux.err",
+                ".gfy-out/tier-smoke-rc45p/runs/20261202t232306z-tier3-linux/tier3/linux.out",
+                ".gfy-out/tier-smoke-rc45p/runs/20261202t232306z-tier3-linux/tier3/probe.sh"
+              ],
+              "reason": "engine=PASS run=PASS units=PASS denial=PASS residue=PASS",
+              "recorded_at": "2026-12-02T23:23:26Z",
+              "verdict": "PASS"
+            }
+          },
+          "dry_run": false,
+          "evidence_dir": ".gfy-out/tier-smoke-rc45p/runs/20261202t232306z-tier3-linux",
+          "finished_at": "2026-12-02T23:23:28Z",
+          "host": "linux-host-wsl",
+          "os": "linux",
+          "overall": "PASS",
+          "schema": "dhnt.tier-smoke/v1",
+          "started_at": "2026-12-02T23:23:06Z",
+          "target": "tier3"
+        }
+      },
+      "os": "linux",
+      "overall": "PASS",
+      "schema": "dhnt.tier-smoke/v1",
+      "started_at": "2026-12-02T23:23:37Z",
+      "target": "tier-all-native"
+    },
+    "tier-all-native-windows": {
+      "checks": {
+        "fold": {
+          "check": "tier-all-native",
+          "details": {
+            "leaves": {
+              "tier1": {
+                "candidate": {
+                  "bashy": {
+                    "checkout": "257713e9653dc9d5783e4d4829ac801748a554e7",
+                    "drift": true,
+                    "pinned": "e839963bdd8136ac2206a94dd4b3e0932fc83079"
+                  },
+                  "outpost": {
+                    "checkout": "0ce49745cc10c29a73d514a71e34917bfb6d309d",
+                    "drift": false,
+                    "pinned": "0ce49745cc10c29a73d514a71e34917bfb6d309d"
+                  },
+                  "umbrella": "2b7a69bd37fe3c59371a1c33cd19b2a286809e2c",
+                  "yoke": {
+                    "checkout": "69b7ac6f1ca0d7bcc916ef9643c62abfa2602caf",
+                    "drift": true,
+                    "pinned": "96aeb1db74f31c5b2d83eb51da592e2eab95c73c"
+                  }
+                },
+                "checks": {
+                  "tier1": {
+                    "check": "tier1",
+                    "details": {
+                      "budget_s": 360,
+                      "host": "windows-host",
+                      "os": "windows",
+                      "probes": {
+                        "arith": {
+                          "reason": "arithmetic 6*7=42",
+                          "verdict": "PASS"
+                        },
+                        "commands": {
+                          "reason": "commands --agentic exit 0, 29 bashy lines recorded",
+                          "verdict": "PASS"
+                        },
+                        "coreutil": {
+                          "reason": "seq 1 3 exact",
+                          "verdict": "PASS"
+                        },
+                        "inspect": {
+                          "reason": "inspect context schema bashy-context-v1",
+                          "verdict": "PASS"
+                        },
+                        "pipeline": {
+                          "reason": "pipeline counted 2 lines",
+                          "verdict": "PASS"
+                        },
+                        "winpath": {
+                          "reason": "drive path rounds to smoke",
+                          "verdict": "PASS"
+                        }
+                      },
+                      "remote_rc": 0
+                    },
+                    "evidence": [
+                      ".gfy-out/tier-smoke-rc45p/runs/20261202t232534z-tier1-windows/tier1/commands.log",
+                      ".gfy-out/tier-smoke-rc45p/runs/20261202t232534z-tier1-windows/tier1/probe.sh",
+                      ".gfy-out/tier-smoke-rc45p/runs/20261202t232534z-tier1-windows/tier1/windows.err",
+                      ".gfy-out/tier-smoke-rc45p/runs/20261202t232534z-tier1-windows/tier1/windows.out"
+                    ],
+                    "reason": "arith=PASS pipeline=PASS coreutil=PASS commands=PASS inspect=PASS winpath=PASS",
+                    "recorded_at": "2026-12-02T23:25:36Z",
+                    "verdict": "PASS"
+                  }
+                },
+                "dry_run": false,
+                "evidence_dir": ".gfy-out/tier-smoke-rc45p/runs/20261202t232534z-tier1-windows",
+                "finished_at": "2026-12-02T23:25:37Z",
+                "host": "windows-host",
+                "os": "windows",
+                "overall": "PASS",
+                "schema": "dhnt.tier-smoke/v1",
+                "started_at": "2026-12-02T23:25:34Z",
+                "target": "tier1"
+              },
+              "tier2": {
+                "candidate": {
+                  "bashy": {
+                    "checkout": "257713e9653dc9d5783e4d4829ac801748a554e7",
+                    "drift": true,
+                    "pinned": "e839963bdd8136ac2206a94dd4b3e0932fc83079"
+                  },
+                  "outpost": {
+                    "checkout": "0ce49745cc10c29a73d514a71e34917bfb6d309d",
+                    "drift": false,
+                    "pinned": "0ce49745cc10c29a73d514a71e34917bfb6d309d"
+                  },
+                  "umbrella": "2b7a69bd37fe3c59371a1c33cd19b2a286809e2c",
+                  "yoke": {
+                    "checkout": "69b7ac6f1ca0d7bcc916ef9643c62abfa2602caf",
+                    "drift": true,
+                    "pinned": "96aeb1db74f31c5b2d83eb51da592e2eab95c73c"
+                  }
+                },
+                "checks": {
+                  "tier2": {
+                    "check": "tier2",
+                    "details": {
+                      "budget_s": 600,
+                      "host": "windows-host",
+                      "os": "windows",
+                      "probes": {
+                        "dag": {
+                          "reason": "node-a before node-b",
+                          "verdict": "PASS"
+                        },
+                        "presence": {
+                          "reason": "loom/sdlc --help print usage",
+                          "verdict": "PASS"
+                        },
+                        "residue": {
+                          "reason": "workdir removed",
+                          "verdict": "PASS"
+                        },
+                        "sprint": {
+                          "reason": "sprint add/show on the isolated board",
+                          "verdict": "PASS"
+                        },
+                        "weave": {
+                          "reason": "weave add/list/abandon/prune round-trip, list clean",
+                          "verdict": "PASS"
+                        }
+                      },
+                      "remote_rc": 0
+                    },
+                    "evidence": [
+                      ".gfy-out/tier-smoke-rc45p/runs/20261202t232538z-tier2-windows/tier2/commands.log",
+                      ".gfy-out/tier-smoke-rc45p/runs/20261202t232538z-tier2-windows/tier2/probe.sh",
+                      ".gfy-out/tier-smoke-rc45p/runs/20261202t232538z-tier2-windows/tier2/windows.err",
+                      ".gfy-out/tier-smoke-rc45p/runs/20261202t232538z-tier2-windows/tier2/windows.out"
+                    ],
+                    "reason": "weave=PASS dag=PASS sprint=PASS presence=PASS residue=PASS",
+                    "recorded_at": "2026-12-02T23:25:51Z",
+                    "verdict": "PASS"
+                  }
+                },
+                "dry_run": false,
+                "evidence_dir": ".gfy-out/tier-smoke-rc45p/runs/20261202t232538z-tier2-windows",
+                "finished_at": "2026-12-02T23:25:52Z",
+                "host": "windows-host",
+                "os": "windows",
+                "overall": "PASS",
+                "schema": "dhnt.tier-smoke/v1",
+                "started_at": "2026-12-02T23:25:38Z",
+                "target": "tier2"
+              },
+              "tier3": {
+                "candidate": {
+                  "bashy": {
+                    "checkout": "257713e9653dc9d5783e4d4829ac801748a554e7",
+                    "drift": true,
+                    "pinned": "e839963bdd8136ac2206a94dd4b3e0932fc83079"
+                  },
+                  "outpost": {
+                    "checkout": "0ce49745cc10c29a73d514a71e34917bfb6d309d",
+                    "drift": false,
+                    "pinned": "0ce49745cc10c29a73d514a71e34917bfb6d309d"
+                  },
+                  "umbrella": "2b7a69bd37fe3c59371a1c33cd19b2a286809e2c",
+                  "yoke": {
+                    "checkout": "69b7ac6f1ca0d7bcc916ef9643c62abfa2602caf",
+                    "drift": true,
+                    "pinned": "96aeb1db74f31c5b2d83eb51da592e2eab95c73c"
+                  }
+                },
+                "checks": {
+                  "tier3": {
+                    "check": "tier3",
+                    "details": {
+                      "budget_s": 1080,
+                      "host": "windows-host",
+                      "image": "localhost/bashy:1.0.0-rc.45-linux-amd64",
+                      "os": "windows",
+                      "probes": {
+                        "denial": {
+                          "reason": "privileged create refused 403 with a sandbox: body",
+                          "verdict": "PASS"
+                        },
+                        "engine": {
+                          "reason": "engine up, image localhost/bashy:1.0.0-rc.45-linux-amd64 present",
+                          "verdict": "PASS"
+                        },
+                        "residue": {
+                          "reason": "scratch removed",
+                          "verdict": "PASS"
+                        },
+                        "run": {
+                          "reason": "echo exact exit 0, bad command rc=127, no residue",
+                          "verdict": "PASS"
+                        },
+                        "units": {
+                          "reason": "podman+sandbox overlay-enabled, overlay removed",
+                          "verdict": "PASS"
+                        }
+                      },
+                      "remote_rc": 0
+                    },
+                    "evidence": [
+                      ".gfy-out/tier-smoke-rc45p/runs/20261202t232822z-tier3-windows/tier3/commands.log",
+                      ".gfy-out/tier-smoke-rc45p/runs/20261202t232822z-tier3-windows/tier3/probe.sh",
+                      ".gfy-out/tier-smoke-rc45p/runs/20261202t232822z-tier3-windows/tier3/windows.err",
+                      ".gfy-out/tier-smoke-rc45p/runs/20261202t232822z-tier3-windows/tier3/windows.out"
+                    ],
+                    "reason": "engine=PASS run=PASS units=PASS denial=PASS residue=PASS",
+                    "recorded_at": "2026-12-02T23:28:30Z",
+                    "verdict": "PASS"
+                  }
+                },
+                "dry_run": false,
+                "evidence_dir": ".gfy-out/tier-smoke-rc45p/runs/20261202t232822z-tier3-windows",
+                "finished_at": "2026-12-02T23:28:31Z",
+                "host": "windows-host",
+                "os": "windows",
+                "overall": "PASS",
+                "schema": "dhnt.tier-smoke/v1",
+                "started_at": "2026-12-02T23:28:22Z",
+                "target": "tier3"
+              }
+            },
+            "note": "",
+            "os": "windows"
+          },
+          "evidence": [],
+          "reason": "tier1+tier2+tier3 on windows",
+          "recorded_at": "2026-12-02T23:28:33Z",
+          "verdict": "PASS"
+        }
+      },
+      "dry_run": false,
+      "evidence_dir": ".gfy-out/tier-smoke-rc45p/runs/20261202t232831z-tier-all-native-windows",
+      "finished_at": "2026-12-02T23:28:33Z",
+      "leaves": {
+        "tier1": {
+          "candidate": {
+            "bashy": {
+              "checkout": "257713e9653dc9d5783e4d4829ac801748a554e7",
+              "drift": true,
+              "pinned": "e839963bdd8136ac2206a94dd4b3e0932fc83079"
+            },
+            "outpost": {
+              "checkout": "0ce49745cc10c29a73d514a71e34917bfb6d309d",
+              "drift": false,
+              "pinned": "0ce49745cc10c29a73d514a71e34917bfb6d309d"
+            },
+            "umbrella": "2b7a69bd37fe3c59371a1c33cd19b2a286809e2c",
+            "yoke": {
+              "checkout": "69b7ac6f1ca0d7bcc916ef9643c62abfa2602caf",
+              "drift": true,
+              "pinned": "96aeb1db74f31c5b2d83eb51da592e2eab95c73c"
+            }
+          },
+          "checks": {
+            "tier1": {
+              "check": "tier1",
+              "details": {
+                "budget_s": 360,
+                "host": "windows-host",
+                "os": "windows",
+                "probes": {
+                  "arith": {
+                    "reason": "arithmetic 6*7=42",
+                    "verdict": "PASS"
+                  },
+                  "commands": {
+                    "reason": "commands --agentic exit 0, 29 bashy lines recorded",
+                    "verdict": "PASS"
+                  },
+                  "coreutil": {
+                    "reason": "seq 1 3 exact",
+                    "verdict": "PASS"
+                  },
+                  "inspect": {
+                    "reason": "inspect context schema bashy-context-v1",
+                    "verdict": "PASS"
+                  },
+                  "pipeline": {
+                    "reason": "pipeline counted 2 lines",
+                    "verdict": "PASS"
+                  },
+                  "winpath": {
+                    "reason": "drive path rounds to smoke",
+                    "verdict": "PASS"
+                  }
+                },
+                "remote_rc": 0
+              },
+              "evidence": [
+                ".gfy-out/tier-smoke-rc45p/runs/20261202t232534z-tier1-windows/tier1/commands.log",
+                ".gfy-out/tier-smoke-rc45p/runs/20261202t232534z-tier1-windows/tier1/probe.sh",
+                ".gfy-out/tier-smoke-rc45p/runs/20261202t232534z-tier1-windows/tier1/windows.err",
+                ".gfy-out/tier-smoke-rc45p/runs/20261202t232534z-tier1-windows/tier1/windows.out"
+              ],
+              "reason": "arith=PASS pipeline=PASS coreutil=PASS commands=PASS inspect=PASS winpath=PASS",
+              "recorded_at": "2026-12-02T23:25:36Z",
+              "verdict": "PASS"
+            }
+          },
+          "dry_run": false,
+          "evidence_dir": ".gfy-out/tier-smoke-rc45p/runs/20261202t232534z-tier1-windows",
+          "finished_at": "2026-12-02T23:25:37Z",
+          "host": "windows-host",
+          "os": "windows",
+          "overall": "PASS",
+          "schema": "dhnt.tier-smoke/v1",
+          "started_at": "2026-12-02T23:25:34Z",
+          "target": "tier1"
+        },
+        "tier2": {
+          "candidate": {
+            "bashy": {
+              "checkout": "257713e9653dc9d5783e4d4829ac801748a554e7",
+              "drift": true,
+              "pinned": "e839963bdd8136ac2206a94dd4b3e0932fc83079"
+            },
+            "outpost": {
+              "checkout": "0ce49745cc10c29a73d514a71e34917bfb6d309d",
+              "drift": false,
+              "pinned": "0ce49745cc10c29a73d514a71e34917bfb6d309d"
+            },
+            "umbrella": "2b7a69bd37fe3c59371a1c33cd19b2a286809e2c",
+            "yoke": {
+              "checkout": "69b7ac6f1ca0d7bcc916ef9643c62abfa2602caf",
+              "drift": true,
+              "pinned": "96aeb1db74f31c5b2d83eb51da592e2eab95c73c"
+            }
+          },
+          "checks": {
+            "tier2": {
+              "check": "tier2",
+              "details": {
+                "budget_s": 600,
+                "host": "windows-host",
+                "os": "windows",
+                "probes": {
+                  "dag": {
+                    "reason": "node-a before node-b",
+                    "verdict": "PASS"
+                  },
+                  "presence": {
+                    "reason": "loom/sdlc --help print usage",
+                    "verdict": "PASS"
+                  },
+                  "residue": {
+                    "reason": "workdir removed",
+                    "verdict": "PASS"
+                  },
+                  "sprint": {
+                    "reason": "sprint add/show on the isolated board",
+                    "verdict": "PASS"
+                  },
+                  "weave": {
+                    "reason": "weave add/list/abandon/prune round-trip, list clean",
+                    "verdict": "PASS"
+                  }
+                },
+                "remote_rc": 0
+              },
+              "evidence": [
+                ".gfy-out/tier-smoke-rc45p/runs/20261202t232538z-tier2-windows/tier2/commands.log",
+                ".gfy-out/tier-smoke-rc45p/runs/20261202t232538z-tier2-windows/tier2/probe.sh",
+                ".gfy-out/tier-smoke-rc45p/runs/20261202t232538z-tier2-windows/tier2/windows.err",
+                ".gfy-out/tier-smoke-rc45p/runs/20261202t232538z-tier2-windows/tier2/windows.out"
+              ],
+              "reason": "weave=PASS dag=PASS sprint=PASS presence=PASS residue=PASS",
+              "recorded_at": "2026-12-02T23:25:51Z",
+              "verdict": "PASS"
+            }
+          },
+          "dry_run": false,
+          "evidence_dir": ".gfy-out/tier-smoke-rc45p/runs/20261202t232538z-tier2-windows",
+          "finished_at": "2026-12-02T23:25:52Z",
+          "host": "windows-host",
+          "os": "windows",
+          "overall": "PASS",
+          "schema": "dhnt.tier-smoke/v1",
+          "started_at": "2026-12-02T23:25:38Z",
+          "target": "tier2"
+        },
+        "tier3": {
+          "candidate": {
+            "bashy": {
+              "checkout": "257713e9653dc9d5783e4d4829ac801748a554e7",
+              "drift": true,
+              "pinned": "e839963bdd8136ac2206a94dd4b3e0932fc83079"
+            },
+            "outpost": {
+              "checkout": "0ce49745cc10c29a73d514a71e34917bfb6d309d",
+              "drift": false,
+              "pinned": "0ce49745cc10c29a73d514a71e34917bfb6d309d"
+            },
+            "umbrella": "2b7a69bd37fe3c59371a1c33cd19b2a286809e2c",
+            "yoke": {
+              "checkout": "69b7ac6f1ca0d7bcc916ef9643c62abfa2602caf",
+              "drift": true,
+              "pinned": "96aeb1db74f31c5b2d83eb51da592e2eab95c73c"
+            }
+          },
+          "checks": {
+            "tier3": {
+              "check": "tier3",
+              "details": {
+                "budget_s": 1080,
+                "host": "windows-host",
+                "image": "localhost/bashy:1.0.0-rc.45-linux-amd64",
+                "os": "windows",
+                "probes": {
+                  "denial": {
+                    "reason": "privileged create refused 403 with a sandbox: body",
+                    "verdict": "PASS"
+                  },
+                  "engine": {
+                    "reason": "engine up, image localhost/bashy:1.0.0-rc.45-linux-amd64 present",
+                    "verdict": "PASS"
+                  },
+                  "residue": {
+                    "reason": "scratch removed",
+                    "verdict": "PASS"
+                  },
+                  "run": {
+                    "reason": "echo exact exit 0, bad command rc=127, no residue",
+                    "verdict": "PASS"
+                  },
+                  "units": {
+                    "reason": "podman+sandbox overlay-enabled, overlay removed",
+                    "verdict": "PASS"
+                  }
+                },
+                "remote_rc": 0
+              },
+              "evidence": [
+                ".gfy-out/tier-smoke-rc45p/runs/20261202t232822z-tier3-windows/tier3/commands.log",
+                ".gfy-out/tier-smoke-rc45p/runs/20261202t232822z-tier3-windows/tier3/probe.sh",
+                ".gfy-out/tier-smoke-rc45p/runs/20261202t232822z-tier3-windows/tier3/windows.err",
+                ".gfy-out/tier-smoke-rc45p/runs/20261202t232822z-tier3-windows/tier3/windows.out"
+              ],
+              "reason": "engine=PASS run=PASS units=PASS denial=PASS residue=PASS",
+              "recorded_at": "2026-12-02T23:28:30Z",
+              "verdict": "PASS"
+            }
+          },
+          "dry_run": false,
+          "evidence_dir": ".gfy-out/tier-smoke-rc45p/runs/20261202t232822z-tier3-windows",
+          "finished_at": "2026-12-02T23:28:31Z",
+          "host": "windows-host",
+          "os": "windows",
+          "overall": "PASS",
+          "schema": "dhnt.tier-smoke/v1",
+          "started_at": "2026-12-02T23:28:22Z",
+          "target": "tier3"
+        }
+      },
+      "os": "windows",
+      "overall": "PASS",
+      "schema": "dhnt.tier-smoke/v1",
+      "started_at": "2026-12-02T23:28:31Z",
+      "target": "tier-all-native"
     }
   },
   "folds_required": [
-    "tier-all-native-darwin"
-  ],
-  "not_run": [
     "tier-all-native-linux",
-    "tier-all-native-windows",
+    "tier-all-native-darwin",
+    "tier-all-native-windows"
+  ],
+  "installer_qa": {
+    "darwin": "clean PATH and rc.40 first on PATH: defaults, replicate-media, version, free agent PASS",
+    "linux": "clean ubuntu:24.04 containers, clean PATH and rc.42 first on PATH: defaults, replicate-media, version, free agent PASS; upgrade rc.41, rc.42-dev, rc.43-dev, rc.44-dev -> rc.45-dev PASS",
+    "windows": "scratch profiles on the gate host, clean PATH and the host bashy first on PATH: defaults, recorded exec.0 = installed bashy.exe, replicate-media, version, free agent PASS"
+  },
+  "not_run": [
     "tier-all-fleet",
     "tier4-sphere3",
     "tier5-cluster3:cloudbox",
     "tier5-cluster3:local"
   ],
-  "qa_substitution": {
-    "linux": "the documented installer on the published bytes in clean ubuntu:24.04 containers (clean PATH, and rc.42 first on PATH): defaults applied, replicate-media, version, free agent PASS; upgrade rc.41, rc.42-dev, rc.43-dev, rc.44-dev -> rc.45-dev PASS",
-    "windows": "install.ps1 on the published bytes into scratch profiles on the gate host (clean PATH, and the host's bashy first on PATH): defaults applied, recorded exec.0 = the installed bashy.exe, replicate-media, version, free agent PASS"
-  },
-  "reason": "darwin PASS (tier1, tier2, tier3 incl. denial, fold) on the published rc.45-dev bytes. The Windows/Linux-WSL QA host was offline; by conductor ruling (Sprint 770 R) the gate host substituted for installer QA only and native Linux/Windows tier smoke was not run there (its own outpost and services stay untouched).",
+  "reason": "linux PASS, windows PASS, darwin PASS (tier1, tier2, tier3 incl. denial, fold on each) on the promoted v1.0.0-rc.45 bytes; venue and image substitutions recorded",
   "record": "release-tier-verdict",
   "recorded_at": "2026-12-02T22:54:46Z",
   "release": "v1.0.0-rc.45-dev",
@@ -490,5 +1419,11 @@
   "sprint": 770,
   "story": "602bac701f6d",
   "umbrella": "f334ee333588a4be65a54e78df529ca5d582b128",
+  "venue_substitution": {
+    "linux": "gate host WSL lane: promoted v1.0.0-rc.45 from the documented installer into a scratch HOME; engine = the lane's rootful podman; a scratch outpost serving /app/sandbox on a loopback scratch port for the denial probe",
+    "reason": "the Windows/Linux-WSL release QA host was offline; the gate host substituted",
+    "windows": "gate host native: install.ps1 -NoService into a scratch profile (user Path restored); engine = the dedicated gate podman machine via CONTAINER_HOST (never the host's default podman machine); a scratch outpost serving /app/sandbox on a loopback scratch port",
+    "windows_tier3_image": "localhost/bashy:1.0.0-rc.45-linux-amd64 built by `bashy self image --version v1.0.0-rc.45` in the gate host WSL lane (same promoted release, /bashy -rwxr-xr-x) and loaded into the gate machine. The image built from the Windows client was not runnable (/bashy -rw-rw-rw-: crun \"exists but it is not executable\"): todo be898a18, product defect in `bashy self image` from a Windows client, pre-existing since 3921544a (2026-09-20), not an rc.45 regression; fix in the next release with COPY --chmod=0755 plus a Windows-built image test."
+  },
   "verdict": "PASS"
 }
