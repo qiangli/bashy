@@ -303,6 +303,20 @@ step preview ok "diff candidate vs active recorded; active unchanged"
 BRIEF="Review workflow candidate $CAND for the solo-creator release. Wish: $WISH_TEXT. Verify the candidate requires captions matching the master revision and sponsor disclosure in show notes and video description before release. Reply with verdict approved, or changes-requested with the findings."
 VERDICT_OUT=$("$BASHY_BIN" delegate "$EFFECTIVE_REV_AGENT" "$BRIEF") \
     || fail review "delegate to reviewer $EFFECTIVE_REV_AGENT failed"
+# The reviewer verifies: only an explicit "approved" verdict lets the candidate
+# reach the owner's approval. Anything else (changes-requested, no verdict)
+# stops here with the active copy untouched.
+VERDICT=$(printf '%s' "$VERDICT_OUT" | python3 -c '
+import json, re, sys
+text = sys.stdin.read()
+try:
+    print(str(json.loads(text).get("verdict", "")).strip().lower())
+except (ValueError, AttributeError):
+    m = re.match(r"\s*(approved|changes-requested)\b", text, re.I)
+    print(m.group(1).lower() if m else "")
+')
+[ "$VERDICT" = approved ] \
+    || fail review "reviewer $EFFECTIVE_REV_AGENT did not approve (verdict: ${VERDICT:-none}); candidate $CAND not activated"
 step review ok "reviewer=$EFFECTIVE_REV_AGENT verdict=$(printf '%s' "$VERDICT_OUT" | head -c 200)"
 
 # --- owner approval: candidate becomes active --------------------------------

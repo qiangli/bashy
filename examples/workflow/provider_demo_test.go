@@ -91,7 +91,9 @@ steps.insert(idx, gate)
 print(lens("json", "yaml", json.dumps(data)), end="")
 PY
             ;;
-        *) printf '{"verdict":"approved","detail":"captions and sponsor disclosure required before release"}\n' ;;
+        *) verdict=approved
+           [ -f "$BASHY_HOME/review-verdict" ] && verdict=$(cat "$BASHY_HOME/review-verdict")
+           printf '{"verdict":"%s","detail":"captions and sponsor disclosure required before release"}\n' "$verdict" ;;
     esac
     ;;
 approve)
@@ -262,6 +264,23 @@ func TestProviderDemoDeniedOverride(t *testing.T) {
 	}
 	if !ev.RollbackVerified {
 		t.Error("rollback must still verify after a denied override")
+	}
+}
+
+func TestProviderDemoReviewerGatesApproval(t *testing.T) {
+	home := t.TempDir()
+	if err := os.WriteFile(filepath.Join(home, "review-verdict"), []byte("changes-requested"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out, code, _ := runDemo(t, home, "anthropic")
+	if code == 0 {
+		t.Fatalf("a changes-requested verdict must stop the demo before approval:\n%s", out)
+	}
+	if !strings.Contains(out, "did not approve") {
+		t.Errorf("failure must name the reviewer verdict:\n%s", out)
+	}
+	if active := activeCopy(t, home); strings.Contains(active, "release-gate") {
+		t.Errorf("candidate was activated without the reviewer's approval:\n%s", active)
 	}
 }
 
