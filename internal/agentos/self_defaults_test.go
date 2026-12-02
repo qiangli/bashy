@@ -98,3 +98,19 @@ func TestSelfInstallHasNoDefaultsFlag(t *testing.T) {
 		t.Fatal("self install help does not document the opt-out")
 	}
 }
+
+// selfDefaultsEnv points bashy-defaults at the bashy just installed unless the
+// caller chose one (rc.43: the defaults step used the PATH bashy).
+func TestSelfDefaultsEnv(t *testing.T) {
+	got := selfDefaultsEnv([]string{"PATH=/usr/bin"}, "/home/u/.local/bin/bashy")
+	if want := "BASHY_DEFAULTS_BASHY_BIN=/home/u/.local/bin/bashy"; got[len(got)-1] != want || len(got) != 2 {
+		t.Fatalf("selfDefaultsEnv added %v, want %q appended", got, want)
+	}
+	kept := []string{"BASHY_DEFAULTS_BASHY_BIN=/opt/mine/bashy", "PATH=/usr/bin"}
+	if got := selfDefaultsEnv(kept, "/home/u/.local/bin/bashy"); len(got) != 2 || got[0] != kept[0] {
+		t.Fatalf("selfDefaultsEnv overrode the caller's choice: %v", got)
+	}
+	if got := selfDefaultsEnv([]string{"BASHY_DEFAULTS_BASHY_BIN="}, "/b/bashy"); got[len(got)-1] != "BASHY_DEFAULTS_BASHY_BIN=/b/bashy" {
+		t.Fatalf("an empty BASHY_DEFAULTS_BASHY_BIN must not block the installed path: %v", got)
+	}
+}

@@ -513,3 +513,78 @@ func TestApplyReplicateMediaWindows(t *testing.T) {
 }
 
 func fileExists(path string) bool { _, err := os.Stat(path); return err == nil }
+
+// TestApplyUsesRunningBashyNotPath is the rc.43 regression: `bashy self install`
+// ran this script with no BASHY_DEFAULTS_BASHY_BIN, so it registered commands
+// through the first `bashy` on PATH: none on a fresh machine ("bashy: command
+// not found", defaults not applied) or an older copy on a host that has one.
+// Without the variable the script must use the bashy that runs it.
+func TestApplyUsesRunningBashyNotPath(t *testing.T) {
+	bin := bashyBin(t)
+	src := moduleRoot(t)
+	sysPath := "/usr/bin:/bin"
+	if runtime.GOOS == "windows" {
+		sysPath = os.Getenv("SystemRoot") + `\System32;` + os.Getenv("SystemRoot")
+	}
+	for _, tc := range []struct{ name, pathBashy string }{
+		{name: "no bashy on PATH"},
+		// A bashy on PATH that fails every call stands for an older copy:
+		// the script must not register through it.
+		{name: "older bashy on PATH", pathBashy: "#!/bin/sh\necho 'path bashy used' >&2\nexit 9\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			home := filepath.Join(root, "home")
+			pin := filepath.Join(home, "src", "bashy")
+			for _, rel := range []string{"examples", filepath.Join("kb", "defaults")} {
+				if err := os.CopyFS(filepath.Join(pin, rel), os.DirFS(filepath.Join(src, rel))); err != nil {
+					t.Fatal(err)
+				}
+			}
+			path := sysPath
+			if tc.pathBashy != "" {
+				if runtime.GOOS == "windows" {
+					t.Skip("the older-bashy shape uses a shell fake; Windows runs the no-bashy shape")
+				}
+				fake := filepath.Join(root, "pathbin")
+				if err := os.MkdirAll(fake, 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(fake, "bashy"), []byte(tc.pathBashy), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				path = fake + string(os.PathListSeparator) + sysPath
+			} else if found, err := exec.LookPath("bashy"); err == nil && strings.HasPrefix(found, "/") && !strings.Contains(found, root) {
+				// The venue itself must not supply a bashy, or this shape is masked.
+				for _, dir := range filepath.SplitList(sysPath) {
+					if filepath.Dir(found) == dir {
+						t.Fatalf("venue has bashy at %s on the test PATH; the no-bashy shape would be masked", found)
+					}
+				}
+			}
+			var env []string
+			for _, kv := range os.Environ() {
+				if k, _, _ := strings.Cut(kv, "="); strings.EqualFold(k, "PATH") || k == "BASHY_DEFAULTS_BASHY_BIN" {
+					continue
+				}
+				env = append(env, kv)
+			}
+			env = append(env, "PATH="+path, "BASH_ENV=", "BASHY_HOME="+home, "BASHY_HINTS=off",
+				"BASHY_TOOLS_DIR="+filepath.Join(root, "tools"), "BASHY_TOOLS_PATH=",
+				"BASHY_COMMANDS_DIR="+filepath.Join(root, "commands"), "BASHY_COMMANDS_PATH=")
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+			defer cancel()
+			cmd := exec.CommandContext(ctx, bin, "--bashsharp", "bashy-defaults.bsh", "apply")
+			cmd.Env = env
+			out, err := cmd.CombinedOutput()
+			if err != nil || strings.Contains(string(out), "cannot register") || strings.Contains(string(out), "path bashy used") {
+				t.Fatalf("apply without BASHY_DEFAULTS_BASHY_BIN: %v\n%s", err, out)
+			}
+			for _, want := range []string{"outpost-profile: registered from the source pin", "replicate-media: registered"} {
+				if !strings.Contains(string(out), want) {
+					t.Fatalf("missing %q\n%s", want, out)
+				}
+			}
+		})
+	}
+}

@@ -264,6 +264,7 @@ the install still succeeds and prints the command to run later.
 			defer cancel()
 			selfInstallDefaults(target, cmd.OutOrStdout(), func(name string, arg ...string) error {
 				c := exec.CommandContext(ctx, name, arg...)
+				c.Env = selfDefaultsEnv(os.Environ(), target)
 				c.Stdout, c.Stderr = cmd.OutOrStdout(), cmd.ErrOrStderr()
 				return c.Run()
 			})
@@ -331,6 +332,21 @@ func selfInstallDefaults(bashy string, out io.Writer, run func(name string, arg 
 	if err := run(bashy, "--bashsharp", script, "apply"); err != nil {
 		fmt.Fprintf(out, "defaults: not applied (%v); later: %s\n", err, later)
 	}
+}
+
+// selfDefaultsEnv is the environment of the defaults step's child commands.
+// bashy-defaults registers commands through a `bashy` it resolves itself;
+// without BASHY_DEFAULTS_BASHY_BIN that was the first `bashy` on PATH: none on a
+// fresh machine (the install directory is not on PATH yet), or an older copy on
+// a host that already has one. Point it at the bashy just installed, unless
+// the caller chose one on purpose.
+func selfDefaultsEnv(env []string, bashy string) []string {
+	for _, kv := range env {
+		if v, ok := strings.CutPrefix(kv, "BASHY_DEFAULTS_BASHY_BIN="); ok && v != "" {
+			return env
+		}
+	}
+	return append(append([]string(nil), env...), "BASHY_DEFAULTS_BASHY_BIN="+bashy)
 }
 
 func selfInstallSummary(target string, service bool) string {
