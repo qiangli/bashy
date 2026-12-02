@@ -4,6 +4,15 @@
 # desktop records the vendor's own desktop app from the vendor's pages: every
 # operating system is listed (status none where there is no build), and
 # local_mcp says whether the app runs local MCP servers. reuse does not inherit it.
+# launch records where the assistant's own UI opens for the Shape button's
+# "open in my assistant": url starts a new conversation; clients are the OAuth
+# client names the gateway sees for it. prefill is verified (param places the
+# text in the composer and does NOT send it), unsupported (no such parameter,
+# or it sends on arrival) or unchecked, and comes only from a live check in a
+# signed-in browser ("verified: live DATE"). Print the address to check with
+# `bashy connect --gateway ID --launch-check [--prefill-param NAME]`.
+# Without a verified param the request is copied to the clipboard instead.
+# reuse does not inherit it.
 chatgpt:
   title: ChatGPT
   settings: https://chatgpt.com/plugins
@@ -40,6 +49,10 @@ chatgpt:
     note: The app combines Chat, Work and Codex. OpenAI documents local servers for the shared Codex configuration; ChatGPT on the web does not read it. The same settings page also adds a Streamable HTTP server by URL.
     verified: docs 2026-12-01
     sources: [https://help.openai.com/en/articles/9275200-chatgpt-desktop-app, https://learn.chatgpt.com/docs/app, https://learn.chatgpt.com/docs/windows/windows-app, https://learn.chatgpt.com/docs/linux/linux-app, https://learn.chatgpt.com/docs/extend/mcp]
+  launch:
+    url: https://chatgpt.com/
+    clients: [ChatGPT]
+    prefill: unchecked
 dots:
   title: dots
   reuse: chatgpt
@@ -78,6 +91,10 @@ claude:
     note: Remote connectors work on web, mobile, Cowork, Desktop and Claude Code. Desktop extensions run locally and are only in Claude Desktop and Claude Code, not on web or mobile.
     verified: docs 2026-12-01
     sources: [https://claude.com/download, https://code.claude.com/docs/en/desktop-linux, https://support.claude.com/en/articles/10949351-getting-started-with-local-mcp-servers-on-claude-desktop, https://support.claude.com/en/articles/11725091-when-to-use-desktop-and-web-connectors]
+  launch:
+    url: https://claude.ai/new
+    clients: [Claude]
+    prefill: unchecked
 duet:
   title: Claude Duet
   reuse: claude
@@ -118,6 +135,10 @@ gemini:
     note: Google documents no local MCP servers for the desktop app. A custom app is added by URL in the web app only, and Google names the web and mobile apps, not the desktop app, as the places to use it.
     verified: docs 2026-12-01
     sources: [https://gemini.google/desktop/, "https://support.google.com/gemini/answer/17209137?hl=en"]
+  launch:
+    url: https://gemini.google.com/app
+    clients: [Gemini]
+    prefill: unchecked
 spark:
   title: Gemini Spark
   reuse: gemini
@@ -200,6 +221,10 @@ grok:
     ui: unknown
     basis: xAI's terms were not checked for filling the person's own connector form, so the guided sheet is used until they are
     verified: docs 2026-12-01
+  launch:
+    url: https://grok.com/
+    clients: [Grok]
+    prefill: unchecked
 perplexity:
   title: Perplexity
   settings: https://www.perplexity.ai/computer/plugins
@@ -219,6 +244,10 @@ perplexity:
     ui: unknown
     basis: Perplexity's terms were not checked for filling the person's own connector form, so the guided sheet is used until they are
     verified: docs 2026-12-01
+  launch:
+    url: https://www.perplexity.ai/
+    clients: [Perplexity]
+    prefill: unchecked
 vscode:
   title: VS Code Copilot
   reference: https://code.visualstudio.com/docs/copilot/customization/mcp-servers
