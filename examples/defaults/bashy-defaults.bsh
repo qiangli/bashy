@@ -68,6 +68,9 @@ bashy form, share each with chosen members and circles by reference),
 `share-route-satellite` (examples/share-route-satellite: publish one approved
 file through the owner's satellite to one mutual member, then revoke that
 grant when share-docs expires it),
+`workflow` (examples/workflow: the starter workflows a small business runs
+with AI help, as recipes of gateway tools and bashy commands; `bashy workflow
+init NAME` makes the owner's shapeable copy),
 `record` (examples/record: camera and microphone takes), `cast`
 (examples/cast: a command's terminal output as asciicast v2 under a
 pty/ConPTY, the recorder examples/video uses), `chrome` and `chrome-open`
@@ -154,6 +157,7 @@ shape-feed|examples/shape-feed/shape-feed.bsh|read,write,exec,net
 ask-route|examples/ask-route/ask-route.bsh|read,write,exec
 share-docs|examples/share-docs/share-docs.bsh|read,write,exec,net
 share-route-satellite|examples/share-route-satellite/share-route-satellite.bsh|read,write,exec,net
+workflow|examples/workflow/workflow.bsh|read,write
 bashy-defaults|examples/defaults/bashy-defaults.bsh|read,write,exec"
 
 usage() {
