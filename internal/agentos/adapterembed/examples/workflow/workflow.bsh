@@ -21,6 +21,11 @@ assistant. More people, and assistants from different vendors, are a feature the
 requirement. When one person holds two roles, the step still runs as the role it names (a wish, then the owner's
 decision on it), so the record and the autonomy rule stay the same.
 
+No role has a fixed count. Visitors can be many; owners can be several co-owners; admins can be a team; contractors
+can be as many as an issue takes. One person may hold several roles, and many people may share one. Where a step
+needs a decision from a role with several people, the owners' own rule says how many must agree (any one owner by
+default) and is itself part of the workflow the owners can reshape.
+
 - `bashy workflow list` lists the starters and any owner copies.
 - `bashy workflow show NAME` prints the workflow as YAML (the owner's copy when there is one).
 - `bashy workflow init NAME [--force]` copies a starter to `$BASHY_HOME/workflows/NAME.yaml`, the owner's own

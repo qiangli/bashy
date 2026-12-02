@@ -203,7 +203,7 @@ func TestUsageAndUnknownNames(t *testing.T) {
 	if _, code := run(t, home, "init", "nope"); code != 1 {
 		t.Error("init of a non-starter must exit 1")
 	}
-	if out, code := run(t, home, "--skill"); code != 0 || !strings.Contains(out, "name: workflow") || !strings.Contains(out, "Roles are personas") {
+	if out, code := run(t, home, "--skill"); code != 0 || !strings.Contains(out, "name: workflow") || !strings.Contains(out, "Roles are personas") || !strings.Contains(out, "No role has a fixed count") {
 		t.Errorf("--skill: exit %d: %s", code, out)
 	}
 }
