@@ -8,6 +8,7 @@ package workflow
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -86,9 +87,14 @@ func (e *buildError) Error() string { return e.err.Error() + "\n" + e.out }
 
 func run(t *testing.T, home string, args ...string) (string, int) {
 	t.Helper()
+	return runWithEnv(t, home, nil, args...)
+}
+
+func runWithEnv(t *testing.T, home string, extraEnv []string, args ...string) (string, int) {
+	t.Helper()
 	script := filepath.Join(moduleRoot(t), "examples", "workflow", "workflow.bsh")
 	cmd := exec.Command(bashyBin(t), append([]string{"--bashsharp", script}, args...)...)
-	cmd.Env = append(os.Environ(), "BASHY_HOME="+home, "BASHY_HINTS=off")
+	cmd.Env = append(append(os.Environ(), "BASHY_HOME="+home, "BASHY_HINTS=off"), extraEnv...)
 	out, err := cmd.CombinedOutput()
 	code := 0
 	if ee, ok := err.(*exec.ExitError); ok {
@@ -210,5 +216,235 @@ func TestUsageAndUnknownNames(t *testing.T) {
 	}
 	if out, code := run(t, home, "--skill"); code != 0 || !strings.Contains(out, "name: workflow") || !strings.Contains(out, "Roles are personas") || !strings.Contains(out, "No role has a fixed count") || !strings.Contains(out, "has a budget") || !strings.Contains(out, "is the point of contact: the admin") {
 		t.Errorf("--skill: exit %d: %s", code, out)
+	}
+}
+
+func TestWorkflowRunTimebox(t *testing.T) {
+	home := t.TempDir()
+	fakeBashy := filepath.Join(home, "fake-bashy")
+	fake := `#!/bin/sh
+set -eu
+test "$1" = approve
+case "$2" in
+request)
+    test "$3 $4 $5 $6" = "--json --kind decision --key"
+    test "${10} ${11}" = "--deadline 1h"
+    printf '%s\n' "$*" >> "$BASHY_HOME/requests"
+    printf '{"id":"test-approval"}\n'
+    ;;
+show)
+    test "$3" = --json
+    grep -F -- "${4#key:}" "$BASHY_HOME/requests" >/dev/null
+    printf '{"id":"test-approval"}\n'
+    ;;
+*) exit 2 ;;
+esac
+`
+	if err := os.WriteFile(fakeBashy, []byte(fake), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	at := func(now string, args ...string) string {
+		t.Helper()
+		out, code := runWithEnv(t, home, []string{"WORKFLOW_NOW=" + now, "WORKFLOW_BASHY_BIN=" + fakeBashy}, args...)
+		if code != 0 {
+			t.Fatalf("%v: exit %d: %s", args, code, out)
+		}
+		return strings.TrimSpace(out)
+	}
+	const start = "2026-12-02T12:00:00Z"
+	const onTime = "2026-12-02T13:59:59Z"
+	const late = "2026-12-02T14:00:01Z"
+	if got := at(start, "start", "meeting", "--id", "open-run"); got != "open-run" {
+		t.Fatalf("start returned %q", got)
+	}
+	finished := at(start, "start", "meeting")
+	if finished == "" || finished == "open-run" {
+		t.Fatalf("invalid generated ID %q", finished)
+	}
+	at(onTime, "finish", finished, "failed")
+	logPath := filepath.Join(home, "requests")
+	if got := at(onTime, "overdue", "--escalate"); got != "" {
+		t.Fatalf("on-time scan: %s", got)
+	}
+	if got := at(late, "overdue"); !strings.Contains(got, "open-run (meeting) overdue: time budget exhausted at 2026-12-02T14:00:00+00:00") || strings.Contains(got, finished) {
+		t.Fatalf("overdue scan: %s", got)
+	}
+	if _, err := os.Stat(logPath); !os.IsNotExist(err) {
+		t.Fatalf("listing or on-time scan touched the approval queue: %v", err)
+	}
+	if got := at(late, "overdue", "--escalate"); !strings.Contains(got, "(approval test-approval)") || strings.Contains(got, finished) {
+		t.Fatalf("escalation: %s", got)
+	}
+	if got := at(late, "overdue", "--escalate"); !strings.Contains(got, "(approval test-approval)") || strings.Contains(got, finished) {
+		t.Fatalf("second scan: %s", got)
+	}
+
+	// Retain the key but remove the receipt to simulate interruption after the
+	// approval was queued. The next scan must recover the original decision.
+	path := filepath.Join(home, "workflows", "runs", "open-run.json")
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var record map[string]any
+	if err := json.Unmarshal(raw, &record); err != nil {
+		t.Fatal(err)
+	}
+	budget, _ := record["budget"].(map[string]any)
+	if record["approval_id"] != "test-approval" || record["approval_key"] == "" || budget["time"] != "2h" {
+		t.Fatalf("unexpected run record: %v", record)
+	}
+	delete(record, "approval_id")
+	raw, err = json.Marshal(record)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := at(late, "overdue", "--escalate"); !strings.Contains(got, "(approval test-approval)") {
+		t.Fatalf("approval recovery: %s", got)
+	}
+	raw, err = os.ReadFile(logPath)
+	if err != nil || strings.Count(string(raw), "\n") != 1 {
+		t.Fatalf("expected exactly one escalation, got %q (%v)", raw, err)
+	}
+	at(late, "finish", "open-run")
+	if got := at(late, "overdue", "--escalate"); got != "" {
+		t.Fatalf("finished scan: %s", got)
+	}
+}
+
+func TestWorkflowRunUsesOwnerTimebox(t *testing.T) {
+	for timebox, days := range map[string]int{"1d": 1, "7d": 7, "3d per item": 3} {
+		t.Run(timebox, func(t *testing.T) {
+			home := t.TempDir()
+			if out, code := run(t, home, "init", "meeting"); code != 0 {
+				t.Fatalf("init: exit %d: %s", code, out)
+			}
+			path := filepath.Join(home, "workflows", "meeting.yaml")
+			if err := os.WriteFile(path, []byte("name: meeting\ntimebox: \""+timebox+"\"\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			start := time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)
+			env := []string{"WORKFLOW_NOW=" + start.Format(time.RFC3339)}
+			if out, code := runWithEnv(t, home, env, "start", "meeting", "--id", "one"); code != 0 {
+				t.Fatalf("start: exit %d: %s", code, out)
+			}
+			raw, err := os.ReadFile(filepath.Join(home, "workflows", "runs", "one.json"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var record struct {
+				Due    time.Time         `json:"due"`
+				Budget map[string]string `json:"budget"`
+			}
+			if err := json.Unmarshal(raw, &record); err != nil {
+				t.Fatal(err)
+			}
+			if record.Budget["time"] != timebox || !record.Due.Equal(start.AddDate(0, 0, days)) {
+				t.Fatalf("unexpected run deadline: %s", raw)
+			}
+		})
+	}
+}
+
+func TestWorkflowCostCatalogAndBudget(t *testing.T) {
+	home := t.TempDir()
+	workflowDir := filepath.Join(home, "workflows")
+	fakeBashy := filepath.Join(home, "fake-bashy")
+	fake := `#!/bin/sh
+set -eu
+case "$*" in
+    "llm usage --json --since 0") cat "$BASHY_HOME/usage.json" ;;
+    "approve request --json --kind decision --key "*)
+        printf '%s\n' "$*" >> "$BASHY_HOME/requests"
+        printf '{"id":"budget-decision"}\n'
+        ;;
+    *) exit 2 ;;
+esac
+`
+	write := func(path, data string, mode os.FileMode) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(data), mode); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(fakeBashy, fake, 0o700)
+	env := []string{"WORKFLOW_NOW=2026-12-02T12:00:00Z", "WORKFLOW_BASHY_BIN=" + fakeBashy}
+	call := func(args ...string) string {
+		t.Helper()
+		out, code := runWithEnv(t, home, env, args...)
+		if code != 0 {
+			t.Fatalf("%v: exit %d: %s", args, code, out)
+		}
+		return strings.TrimSpace(out)
+	}
+	if got := call("costs"); !strings.Contains(got, "gpu-hour: {dollars: 2.50}") {
+		t.Fatalf("starter cost catalog: %s", got)
+	}
+	catalogPath := filepath.Join(workflowDir, "costs.yaml")
+	call("costs", "init")
+	const catalog = `gpu-hour: {dollars: 2.50}
+points: {person-hour: 0.5}
+person-hour: {dollars: 40}
+widgets: {}
+llm-tokens: {source: bashy llm usage}
+`
+	write(catalogPath, catalog, 0o600)
+	call("costs", "check")
+	write(filepath.Join(workflowDir, "sample.yaml"), `name: sample
+budget: {time: 1d, dollars: 200, person-hour: 5, widgets: 4, tokens: 250}
+usage_peers: [sample-agent]
+`, 0o600)
+	usageFile := filepath.Join(home, "usage.json")
+	write(usageFile, `{"schema":"bashy-llm-usage-v1","principals":[{"principal":"peer:sample-agent","prompt_tokens":100,"completion_tokens":50,"cost_usd":1.1}]}`, 0o600)
+	call("start", "sample", "--id", "budget-run")
+	if got := call("overdue", "--escalate", "--json"); got != "[]" {
+		t.Fatalf("new run pulled in historical spend: %s", got)
+	}
+	// Dollars converts inversely into GPU hours when that dimension is budgeted.
+	write(filepath.Join(workflowDir, "inverse.yaml"), "budget: {time: 1d, gpu-hour: 3}\n", 0o600)
+	call("start", "inverse", "--id", "inverse-run")
+	call("charge", "inverse-run", "dollars=7.50")
+	if got := call("overdue"); !strings.Contains(got, "gpu-hour budget exhausted (3") {
+		t.Fatalf("inverse conversion: %s", got)
+	}
+	call("finish", "inverse-run")
+	write(usageFile, `{"schema":"bashy-llm-usage-v1","principals":[{"principal":"peer:unrelated","prompt_tokens":99999,"cost_usd":99999},{"principal":"peer:sample-agent","prompt_tokens":300,"completion_tokens":100,"cost_usd":1.35}]}`, 0o600)
+	call("charge", "budget-run", "gpu-hour=3", "points=10", "widgets=4", "unknown=2", "llm-tokens=1")
+	call("charge", "budget-run", "llm-tokens=1")
+	report := call("overdue", "--json", "--escalate")
+	for _, want := range []string{
+		`"dimension": "dollars"`, `"spent": "207.75"`,
+		`"dimension": "person-hour"`, `"dimension": "widgets"`,
+		`"dimension": "tokens"`, `"spent": "250"`, `"approval_id": "budget-decision"`,
+	} {
+		if !strings.Contains(report, want) {
+			t.Errorf("report lacks %s: %s", want, report)
+		}
+	}
+	call("overdue", "--escalate")
+	requests, err := os.ReadFile(filepath.Join(home, "requests"))
+	if err != nil || strings.Count(string(requests), "\n") != 1 || !strings.Contains(string(requests), "charges gpu-hour=3, points=10, llm-tokens=250") {
+		t.Fatalf("expected one decision naming the charges, got %q (%v)", requests, err)
+	}
+	raw, err := os.ReadFile(filepath.Join(workflowDir, "runs", "budget-run.json"))
+	if err != nil || !strings.Contains(string(raw), `"unknown": "2"`) {
+		t.Fatalf("unchained unit was not kept raw: %s (%v)", raw, err)
+	}
+	call("finish", "budget-run")
+	if got := call("overdue", "--json"); got != "[]" {
+		t.Fatalf("finished budget run: %s", got)
+	}
+	write(catalogPath, strings.Replace(catalog, "points: {person-hour: 0.5}", "points: {person-hour: 0.5, dollars: 30}", 1), 0o600)
+	if out, code := runWithEnv(t, home, env, "costs", "check"); code != 1 || !strings.Contains(out, "conflicting rates") {
+		t.Fatalf("costs check: exit %d: %s", code, out)
+	}
+	call("start", "sample", "--id", "shortest-run")
+	call("charge", "shortest-run", "points=10")
+	report = call("overdue", "--json")
+	if !strings.Contains(report, `"spent": "300"`) {
+		t.Fatalf("direct rate did not win: %s", report)
 	}
 }
