@@ -1152,7 +1152,7 @@ def meeting(directory, bashy, now, command, name, person, room, item, definition
         "auto_replies": sorted(MEETING_AUTO_REPLIES),
     })
     try:
-        report = read_reply(checked("delegate", holder, brief, "--json"))
+        report = read_reply(checked("delegate", holder, brief, "--json", "--read-only"))
         content = report
         if isinstance(report.get("output"), str):
             try:
@@ -1375,7 +1375,7 @@ try:
         bashy = os.environ.get("WORKFLOW_BASHY_BIN") or os.environ.get("BASHY_SELF") or "bashy"
         prompt = (f"Wish: {wish}\n\nActive workflow YAML:\n{raw}\nContract rules: {RULES}\n"
                   "Return only the full candidate workflow YAML. Do not change autonomy.")
-        reply = subprocess.run([bashy, "delegate", agent, prompt], capture_output=True, text=True, timeout=300)
+        reply = subprocess.run([bashy, "delegate", agent, prompt, "--read-only"], capture_output=True, text=True, timeout=300)
         if reply.returncode: print(f"workflow: delegate {agent} failed: {reply.stderr.strip()}", file=sys.stderr); sys.exit(1)
         text = reply.stdout.strip()
         if text.startswith("{"):
