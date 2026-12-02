@@ -17,6 +17,7 @@ import (
 const connectHelp = `Usage: bashy connect [user@]host[:port] [--native] [-- <cmd> [args...]]
        bashy connect [user@]host[:port] -- <cmd> [args...]
        bashy connect --account <alias|id> [-- <cmd> [args...]]
+       bashy connect --gateway <client> [--cli|--guide]
 
 Attach your terminal to a remote host through outpost SSH.
 Outpost resolves the host, chooses the user, and handles authentication,
@@ -40,6 +41,8 @@ Examples:
   bashy connect --account owl-login -- uptime
   bashy connect owl
   bashy connect dev@owl -- uptime
+
+Use 'bashy connect --gateway --help' to configure an MCP connector.
 
 Options:
   --account   Connect using a host-login account alias or id

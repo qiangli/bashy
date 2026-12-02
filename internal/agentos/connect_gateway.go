@@ -1,0 +1,651 @@
+package agentos
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	_ "embed"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/qiangli/coreutils/tool"
+	"github.com/qiangli/yoke/pkg/browser/live"
+	"github.com/qiangli/yoke/pkg/browser/wire"
+	"github.com/spf13/cobra"
+	"gopkg.in/yaml.v3"
+)
+
+//go:embed connect_recipes.yaml
+var connectRecipes string
+
+const (
+	connectOrigin      = "https://ai.dhnt.io"
+	connectName        = "bashy shapeware"
+	connectDescription = "Connect to bashy shapeware"
+	connectServerID    = "bashy-shapeware"
+)
+
+type connectRecipe struct {
+	Title         string             `yaml:"title"`
+	Settings      string             `yaml:"settings"`
+	InstallURL    string             `yaml:"install_url"`
+	Reference     string             `yaml:"reference"`
+	Note          string             `yaml:"note"`
+	Reuse         string             `yaml:"reuse"`
+	Browser       bool               `yaml:"browser"`
+	Handoff       string             `yaml:"handoff"`
+	InlineHandoff bool               `yaml:"inline_handoff"`
+	Steps         []connectStep      `yaml:"steps"`
+	CLI           *connectCLI        `yaml:"cli"`
+	FreeTier      *connectFreeTier   `yaml:"free_tier"`
+	Automation    *connectAutomation `yaml:"automation"`
+	Desktop       *connectDesktop    `yaml:"desktop"`
+}
+
+// connectDesktop records the vendor's own desktop app for one assistant:
+// where each operating system gets it, and whether the app runs local MCP
+// servers, so bashy on the same machine can be used directly besides the
+// remote connector. A reuse entry does not inherit it: the claim is about one
+// product. Every operating system is listed, so "none" is said, never implied.
+type connectDesktop struct {
+	App      string            `yaml:"app"`       // the vendor's name for the app
+	MacOS    *connectDesktopOS `yaml:"macos"`     // all three are required
+	Windows  *connectDesktopOS `yaml:"windows"`   //
+	Linux    *connectDesktopOS `yaml:"linux"`     //
+	LocalMCP string            `yaml:"local_mcp"` // yes | no | unknown: runs local (stdio) MCP servers
+	Install  string            `yaml:"install"`   // where a local server is added; required when local_mcp is yes
+	Remote   string            `yaml:"remote"`    // yes | no | unknown: the account's remote connector is usable in the app
+	Note     string            `yaml:"note"`
+	Verified string            `yaml:"verified"` // "live YYYY-MM-DD" or "docs YYYY-MM-DD"
+	Sources  []string          `yaml:"sources"`  // vendor pages, HTTPS, at least one
+}
+
+// connectDesktopOS is one operating system's build of a desktop app.
+type connectDesktopOS struct {
+	Status string `yaml:"status"` // available | preview | beta | none
+	URL    string `yaml:"url"`    // vendor download or install page; empty only for none
+	Note   string `yaml:"note"`   // requirements, package formats
+}
+
+func (d *connectDesktop) validate() error {
+	if d == nil {
+		return nil
+	}
+	if strings.TrimSpace(d.App) == "" {
+		return errors.New("desktop.app is required")
+	}
+	for _, item := range []struct {
+		name string
+		os   *connectDesktopOS
+	}{{"macos", d.MacOS}, {"windows", d.Windows}, {"linux", d.Linux}} {
+		if item.os == nil {
+			return fmt.Errorf("desktop.%s is required; say status: none when the vendor has no build", item.name)
+		}
+		switch item.os.Status {
+		case "available", "preview", "beta":
+			if err := httpsURL(item.os.URL); err != nil {
+				return fmt.Errorf("desktop.%s.url: %w", item.name, err)
+			}
+		case "none":
+			if item.os.URL != "" {
+				return fmt.Errorf("desktop.%s has a url but status none", item.name)
+			}
+		default:
+			return fmt.Errorf("desktop.%s.status must be available, preview, beta or none", item.name)
+		}
+	}
+	for name, value := range map[string]string{"local_mcp": d.LocalMCP, "remote": d.Remote} {
+		switch value {
+		case "yes", "no", "unknown":
+		default:
+			return fmt.Errorf("desktop.%s must be yes, no or unknown", name)
+		}
+	}
+	if d.LocalMCP == "yes" && strings.TrimSpace(d.Install) == "" {
+		return errors.New("desktop.install is required when local_mcp is yes")
+	}
+	if !freeTierVerified.MatchString(d.Verified) {
+		return errors.New("desktop.verified must be \"live YYYY-MM-DD\" or \"docs YYYY-MM-DD\"")
+	}
+	if len(d.Sources) == 0 {
+		return errors.New("desktop.sources needs at least one vendor page")
+	}
+	for _, raw := range d.Sources {
+		if err := httpsURL(raw); err != nil {
+			return fmt.Errorf("desktop.sources: %w", err)
+		}
+	}
+	return nil
+}
+
+func httpsURL(raw string) error {
+	if u, err := url.Parse(raw); err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil {
+		return errors.New("expected an HTTPS URL")
+	}
+	return nil
+}
+
+// connectAutomation records whether the vendor's terms let bashy drive the
+// settings page in the person's own browser. Only "allowed" may set
+// browser: true; every other vendor gets the guided sheet.
+type connectAutomation struct {
+	UI       string   `yaml:"ui"`       // allowed | guide-only | unknown
+	Basis    string   `yaml:"basis"`    // the clause, or why it permits the fill
+	Verified string   `yaml:"verified"` // "live YYYY-MM-DD" or "docs YYYY-MM-DD"
+	Sources  []string `yaml:"sources"`
+}
+
+func (a *connectAutomation) validate() error {
+	if a == nil {
+		return nil
+	}
+	switch a.UI {
+	case "allowed", "guide-only", "unknown":
+	default:
+		return errors.New("automation.ui must be allowed, guide-only or unknown")
+	}
+	if strings.TrimSpace(a.Basis) == "" {
+		return errors.New("automation.basis is required")
+	}
+	if !freeTierVerified.MatchString(a.Verified) {
+		return errors.New("automation.verified must be \"live YYYY-MM-DD\" or \"docs YYYY-MM-DD\"")
+	}
+	for _, raw := range a.Sources {
+		if _, err := connectURL(raw); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// connectFreeTier records whether a person on the vendor's free (unpaid)
+// plan can add a custom MCP connector, and how that was established.
+type connectFreeTier struct {
+	Custom     string   `yaml:"custom"`     // yes | limited | no | unknown
+	Limit      string   `yaml:"limit"`      // e.g. "1 custom connector"
+	Conditions string   `yaml:"conditions"` // region, age, account type
+	Verified   string   `yaml:"verified"`   // "live YYYY-MM-DD" or "docs YYYY-MM-DD"
+	Sources    []string `yaml:"sources"`
+}
+
+func (f *connectFreeTier) validate() error {
+	if f == nil {
+		return nil
+	}
+	switch f.Custom {
+	case "yes", "limited", "no", "unknown":
+	default:
+		return errors.New("free_tier.custom must be yes, limited, no or unknown")
+	}
+	if !freeTierVerified.MatchString(f.Verified) {
+		return errors.New("free_tier.verified must be \"live YYYY-MM-DD\" or \"docs YYYY-MM-DD\"")
+	}
+	if f.Custom == "limited" && strings.TrimSpace(f.Limit) == "" {
+		return errors.New("free_tier.limit is required when custom is limited")
+	}
+	for _, raw := range f.Sources {
+		if _, err := connectURL(raw); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+var freeTierVerified = regexp.MustCompile(`^(live|docs) \d{4}-\d{2}-\d{2}$`)
+
+// line renders the free-plan status for the connect sheet.
+func (f *connectFreeTier) line() string {
+	if f == nil {
+		return ""
+	}
+	s := "Free plan: custom connector " + f.Custom
+	if f.Limit != "" {
+		s += " (" + f.Limit + ")"
+	}
+	if f.Conditions != "" {
+		s += "; " + f.Conditions
+	}
+	return s + " [" + f.Verified + "]"
+}
+
+type connectCLI struct {
+	Argv         []string          `yaml:"argv"`
+	SettingsFile string            `yaml:"settings_file"`
+	ServerMap    string            `yaml:"server_map"`
+	Entry        map[string]string `yaml:"entry"`
+}
+
+type connectStep struct {
+	Instruction string `yaml:"instruction"`
+	Open        string `yaml:"open"`
+	Key         string `yaml:"key"`
+	Field       string `yaml:"field"`
+	Value       string `yaml:"value"`
+}
+
+func readConnectRecipes(data string) (map[string]connectRecipe, error) {
+	dec := yaml.NewDecoder(strings.NewReader(data))
+	dec.KnownFields(true)
+	var recipes map[string]connectRecipe
+	if err := dec.Decode(&recipes); err != nil {
+		return nil, err
+	}
+	for id, recipe := range recipes {
+		if err := recipe.validate(recipes); err != nil {
+			return nil, fmt.Errorf("recipe %q: %w", id, err)
+		}
+	}
+	return recipes, nil
+}
+
+func (r connectRecipe) validate(recipes map[string]connectRecipe) error {
+	if r.Title == "" {
+		return errors.New("missing title")
+	}
+	if err := r.FreeTier.validate(); err != nil {
+		return err
+	}
+	if err := r.Automation.validate(); err != nil {
+		return err
+	}
+	if err := r.Desktop.validate(); err != nil {
+		return err
+	}
+	if r.Browser && (r.Automation == nil || r.Automation.UI != "allowed") {
+		return errors.New("browser recipes require automation.ui allowed from the vendor's terms")
+	}
+	if r.Reuse != "" {
+		target, ok := recipes[r.Reuse]
+		if !ok || target.Reuse != "" || target.Settings == "" || r.Settings != "" || r.Browser || len(r.Steps) != 0 {
+			return errors.New("reuse must point directly to a settings recipe")
+		}
+		return nil
+	}
+	if r.Settings == "" && (r.CLI == nil || len(r.Steps) != 0) {
+		return errors.New("missing settings URL or CLI configuration")
+	}
+	for _, raw := range []string{r.Settings, r.InstallURL, r.Reference} {
+		if raw != "" {
+			if _, err := connectURL(raw); err != nil {
+				return err
+			}
+		}
+	}
+	if r.Browser != (r.Handoff != "") || (r.InlineHandoff && !r.Browser) {
+		return errors.New("browser recipes require a handoff selector")
+	}
+	var manual, fillsEndpoint bool
+	for _, step := range r.Steps {
+		if strings.TrimSpace(step.Instruction) == "" {
+			return errors.New("step missing its sheet instruction")
+		}
+		if step.Key != "" && (step.Key != "Enter" || step.Open == "") {
+			return errors.New("only Enter on an opening control is supported")
+		}
+		switch {
+		case step.Open == "" && step.Field == "" && step.Value == "":
+			manual = true
+		case !r.Browser || manual:
+			return errors.New("browser steps must precede all human steps")
+		case step.Open != "" && step.Field == "" && step.Value == "":
+			if step.Open == r.Handoff {
+				return errors.New("opening selector matches the human handoff")
+			}
+		case step.Open == "" && step.Field != "" && connectValue(step.Value, "endpoint") != "":
+			fillsEndpoint = fillsEndpoint || step.Value == "endpoint"
+		default:
+			return errors.New("step must open a control or fill a public connector field")
+		}
+	}
+	if r.Browser && (!manual || !fillsEndpoint) {
+		return errors.New("browser recipes require an endpoint field and human instructions")
+	}
+	return nil
+}
+
+func connectURL(raw string) (*url.URL, error) {
+	u, err := url.Parse(raw)
+	if err == nil && u.User == nil && u.Hostname() != "" {
+		if u.Scheme == "https" || (u.Scheme == "http" && (u.Hostname() == "127.0.0.1" || u.Hostname() == "::1" || u.Hostname() == "localhost")) {
+			return u, nil
+		}
+	}
+	return nil, errors.New("expected an HTTPS URL or a loopback HTTP URL")
+}
+
+func connectEndpoint(origin string) (string, error) {
+	u, err := connectURL(origin)
+	if err != nil {
+		return "", err
+	}
+	if (u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.Fragment != "" || u.ForceQuery {
+		return "", errors.New("expected a gateway origin, without a path, query or fragment")
+	}
+	u.Path = "/mcp"
+	return u.String(), nil
+}
+
+func connectValue(key, endpoint string) string {
+	switch key {
+	case "name":
+		return connectName
+	case "description":
+		return connectDescription
+	case "endpoint":
+		return endpoint
+	default:
+		return ""
+	}
+}
+
+type connectBrowser interface {
+	Execute(context.Context, wire.Action) (*wire.Result, error)
+}
+
+func connectAction(ctx context.Context, browser connectBrowser, a wire.Action) *wire.Result {
+	res, err := browser.Execute(ctx, a)
+	if err != nil || res == nil || !res.Success || (a.TabID > 0 && res.TabID != a.TabID) {
+		return nil
+	}
+	return res
+}
+
+func connectSettingsTab(ctx context.Context, browser connectBrowser, id int, settings string) bool {
+	expected, _ := url.Parse(settings)
+	for {
+		res := connectAction(ctx, browser, wire.Action{Type: wire.ActionTabs, TabAction: "list"})
+		var tabs []struct {
+			ID  int    `json:"id"`
+			URL string `json:"url"`
+		}
+		if res == nil || json.Unmarshal([]byte(res.Data), &tabs) != nil {
+			return false
+		}
+		for _, tab := range tabs {
+			if tab.ID != id || tab.URL == "" || tab.URL == "about:blank" {
+				continue
+			}
+			u, err := url.Parse(tab.URL)
+			return err == nil && u.Scheme == expected.Scheme && u.Host == expected.Host &&
+				u.EscapedPath() == expected.EscapedPath() && u.User == nil
+		}
+		select {
+		case <-ctx.Done():
+			return false
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
+}
+
+// drive stops at the first vendor permission surface or the OAuth handoff.
+// Browser messages may contain private text or URLs, so only recipe step numbers
+// are reported on drift.
+func (r connectRecipe) drive(ctx context.Context, browser connectBrowser, endpoint string) error {
+	settings := r.Settings
+	if r.InstallURL != "" {
+		settings = r.InstallURL
+	}
+	tab := connectAction(ctx, browser, wire.Action{Type: wire.ActionTabs, TabAction: "new", URL: settings})
+	if tab == nil || tab.TabID <= 0 {
+		return errors.New("live browser could not open connector settings")
+	}
+	selectorAction := func(kind, sel string) wire.Action {
+		return wire.Action{
+			Type: kind, Selector: "frame:0::" + sel, TabID: tab.TabID,
+			MatchURL: strings.SplitN(settings, "#", 2)[0],
+		}
+	}
+	tabMatches := func() bool {
+		check, cancel := context.WithTimeout(ctx, 4*time.Second)
+		defer cancel()
+		return connectSettingsTab(check, browser, tab.TabID, settings)
+	}
+	handoff := selectorAction(wire.ActionWaitForSelector, r.Handoff)
+	handoff.TimeoutMs = 150
+	for i, step := range r.Steps {
+		if !tabMatches() {
+			return fmt.Errorf("recipe drift at step %d: settings tab changed", i+1)
+		}
+		// A permission checkbox can share the form with the connector fields.
+		// In that layout the recipe only fills public fields and never targets the checkbox.
+		if !(r.InlineHandoff && step.Field != "") && connectAction(ctx, browser, handoff) != nil {
+			return nil
+		}
+		if step.Open == "" && step.Field == "" {
+			handoff.TimeoutMs = 5000
+			if connectAction(ctx, browser, handoff) != nil {
+				return nil
+			}
+			return errors.New("recipe drift: permission handoff did not appear")
+		}
+		selector := step.Open
+		if selector == "" {
+			selector = step.Field
+		}
+		wait := selectorAction(wire.ActionWaitForSelector, selector)
+		wait.TimeoutMs = 4000
+		if connectAction(ctx, browser, wait) == nil || !tabMatches() {
+			return fmt.Errorf("recipe drift at step %d: expected control did not appear", i+1)
+		}
+		if !(r.InlineHandoff && step.Field != "") && connectAction(ctx, browser, handoff) != nil {
+			return nil
+		}
+		action := selectorAction(wire.ActionClick, selector)
+		switch {
+		case step.Field != "":
+			action.Type, action.Text = wire.ActionType, connectValue(step.Value, endpoint)
+		case step.Key != "":
+			action.Type, action.Key = wire.ActionKeyboardPress, step.Key
+		}
+		if connectAction(ctx, browser, action) == nil {
+			return fmt.Errorf("recipe drift at step %d: control action failed", i+1)
+		}
+	}
+	return errors.New("recipe drift: missing permission handoff")
+}
+
+func (r connectRecipe) sheet(stdout, stderr io.Writer, endpoint string, port int, noOpen bool) error {
+	lines := []string{}
+	if r.Note != "" {
+		lines = append(lines, r.Note)
+	}
+	if l := r.FreeTier.line(); l != "" {
+		lines = append(lines, l)
+	}
+	if r.Settings != "" {
+		lines = append(lines, "Open "+r.Settings)
+	}
+	if r.InstallURL != "" {
+		lines = append(lines, "Open the vendor's install page at "+r.InstallURL)
+	}
+	for i, step := range r.Steps {
+		lines = append(lines, fmt.Sprintf("%d. %s", i+1, step.Instruction))
+	}
+	if r.Reference != "" {
+		lines = append(lines, "Reference "+r.Reference)
+	}
+	payload, err := json.Marshal(map[string]any{
+		"title":  "Connect Bashy to " + r.Title,
+		"intro":  strings.Join(lines, "\n"),
+		"fields": []map[string]string{{"label": "MCP server URL", "value": endpoint}},
+	})
+	if err != nil {
+		return err
+	}
+	args := []string{"--live-port", fmt.Sprint(port)}
+	if noOpen {
+		args = append(args, "--no-open")
+	}
+	args = append(args, "copysheet", "-")
+	rc := &tool.RunContext{Ctx: context.Background(), Env: os.Environ(), Stdio: tool.Stdio{
+		In: bytes.NewReader(payload), Out: stdout, Err: stderr,
+	}}
+	if code := tool.Lookup("browser").Run(rc, args); code != 0 {
+		return fmt.Errorf("could not generate connect sheet (exit %d)", code)
+	}
+	return nil
+}
+
+func confirmConnect(in io.Reader, out io.Writer, title, endpoint string) bool {
+	fmt.Fprintf(out, "Add %s to %s? [y/N] ", endpoint, title)
+	answer, _ := bufio.NewReader(in).ReadString('\n')
+	answer = strings.ToLower(strings.TrimSpace(answer))
+	return answer == "y" || answer == "yes"
+}
+
+func (c connectCLI) install(ctx context.Context, endpoint string, stdout, stderr io.Writer) error {
+	if len(c.Argv) > 0 {
+		args := make([]string, 0, len(c.Argv)-1)
+		for _, arg := range c.Argv[1:] {
+			args = append(args, strings.ReplaceAll(arg, "{endpoint}", endpoint))
+		}
+		cmd := exec.CommandContext(ctx, c.Argv[0], args...)
+		cmd.Stdout, cmd.Stderr = stdout, stderr
+		return cmd.Run()
+	}
+
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return err
+	}
+	path := filepath.Join(home, c.SettingsFile)
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+	lock, err := os.OpenFile(path+".connect.lock", os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		return fmt.Errorf("lock client settings: %w", err)
+	}
+	lock.Close()
+	defer os.Remove(lock.Name())
+	if info, err := os.Lstat(path); err == nil && !info.Mode().IsRegular() {
+		return errors.New("client settings must be a regular file")
+	}
+	return updateJSONFile(path, func(config map[string]any) (bool, error) {
+		servers, ok := config[c.ServerMap].(map[string]any)
+		if !ok {
+			if _, exists := config[c.ServerMap]; exists {
+				return false, errors.New("expected an object for client MCP settings")
+			}
+			servers = make(map[string]any)
+			config[c.ServerMap] = servers
+		}
+		entry := make(map[string]any, len(c.Entry))
+		for key, value := range c.Entry {
+			entry[key] = strings.ReplaceAll(value, "{endpoint}", endpoint)
+		}
+		if existing, ok := servers[connectServerID]; ok {
+			previous, _ := existing.(map[string]any)
+			if previous["url"] != endpoint || previous["type"] != entry["type"] {
+				return false, errors.New("client already has a different server with this name")
+			}
+			return false, nil
+		}
+		servers[connectServerID] = entry
+		return true, nil
+	})
+}
+
+func newConnectCmd(recipes map[string]connectRecipe, openBrowser func(context.Context, int) (connectBrowser, func(), error)) *cobra.Command {
+	var origin, browserName string
+	var cli, guide, noOpen bool
+	cmd := &cobra.Command{
+		Use:          "connect --gateway <client>",
+		Short:        "Connect a client to Bashy with human approval",
+		Args:         cobra.ExactArgs(1),
+		SilenceUsage: true,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			r, ok := recipes[args[0]]
+			if !ok {
+				return fmt.Errorf("unknown connector client %q", args[0])
+			}
+			endpoint, err := connectEndpoint(origin)
+			if err != nil {
+				return err
+			}
+			if cli {
+				if r.CLI == nil {
+					return errors.New("this client has no CLI installer")
+				}
+				if !confirmConnect(cmd.InOrStdin(), cmd.ErrOrStderr(), r.Title, endpoint) {
+					return errors.New("connection declined")
+				}
+				if err := r.CLI.install(cmd.Context(), endpoint, cmd.OutOrStdout(), cmd.ErrOrStderr()); err != nil {
+					return err
+				}
+				fmt.Fprintln(cmd.OutOrStdout(), "Server configured. Complete OAuth in your client when prompted.")
+				return nil
+			}
+			if r.Reuse != "" {
+				parent := recipes[r.Reuse]
+				parent.Title = r.Title
+				parent.Note = strings.TrimSpace(parent.Note + "\n" + r.Note)
+				if r.FreeTier != nil {
+					parent.FreeTier = r.FreeTier
+				}
+				if r.Automation != nil {
+					parent.Automation = r.Automation
+				}
+				r = parent
+			}
+			if r.Settings == "" {
+				return errors.New("this client uses --cli")
+			}
+			port := live.BrowserPort(browserName)
+			if port == 0 {
+				return errors.New("unknown live browser")
+			}
+			if r.Browser && !guide {
+				ctx, cancel := context.WithTimeout(cmd.Context(), 50*time.Second)
+				defer cancel()
+				client, closeBrowser, err := openBrowser(ctx, port)
+				if err == nil {
+					defer closeBrowser()
+					err = r.drive(ctx, client, endpoint)
+					if err == nil {
+						fmt.Fprintln(cmd.OutOrStdout(), "Browser handoff. Review the permission prompt and complete OAuth in the browser.")
+						return nil
+					}
+				}
+				fmt.Fprintf(cmd.ErrOrStderr(), "connect: %v. Opening the connect sheet.\n", err)
+			}
+			return r.sheet(cmd.OutOrStdout(), cmd.ErrOrStderr(), endpoint, port, noOpen)
+		},
+	}
+	cmd.Flags().StringVar(&origin, "origin", connectOrigin, "gateway origin")
+	cmd.Flags().StringVar(&browserName, "browser", "chrome", "browser connected to the live hub")
+	cmd.Flags().BoolVar(&cli, "cli", false, "configure the local CLI after confirmation")
+	cmd.Flags().BoolVar(&guide, "guide", false, "generate the guided connect sheet")
+	cmd.Flags().BoolVar(&noOpen, "no-open", false, "write the fallback sheet without opening it")
+	cmd.MarkFlagsMutuallyExclusive("cli", "guide")
+	return cmd
+}
+
+func runGatewayConnect(ctx context.Context, args []string) error {
+	recipes, err := readConnectRecipes(connectRecipes)
+	if err != nil {
+		return err
+	}
+	cmd := newConnectCmd(recipes, func(ctx context.Context, port int) (connectBrowser, func(), error) {
+		if !live.LiveStatus(ctx, port).Reachable {
+			return nil, nil, errors.New("live browser is unavailable (check bashy browser --mode live status)")
+		}
+		client, err := live.NewClient(ctx, port)
+		if err != nil {
+			return nil, nil, errors.New("live browser hub is unavailable")
+		}
+		return client, func() { client.Close() }, nil
+	})
+	cmd.SilenceErrors = true
+	setCobraArgs(cmd, args)
+	return cmd.ExecuteContext(ctx)
+}

@@ -1372,10 +1372,25 @@ Go source also accepts --go-file, --go-test-file, --go-xtest-file,
 	case "vuln":
 		dispatchExit(dispatchVuln(os.Args[2:]))
 	case "connect":
+		if len(os.Args) > 2 && os.Args[2] == "--gateway" {
+			if err := runGatewayConnect(ctx, os.Args[3:]); err != nil {
+				fmt.Fprintln(os.Stderr, "bashy connect --gateway:", err)
+				dispatchExit(1)
+			}
+			dispatchExit(0)
+		}
 		dispatchExit(dispatchConnect(os.Args[2:]))
 	case "linux":
 		dispatchExit(dispatchLinux(os.Args[2:]))
-	case "outpost", "peer", "sphere", "tessaro", "login", "mirror":
+	case "outpost":
+		if len(os.Args) > 2 && os.Args[2] == "check" {
+			if rec, ok := registeredLookup("outpost-check"); ok {
+				dispatchExit(runRegisteredFrontDoor(rec, os.Args[3:]))
+			}
+			dispatchExit(runCommandAdapter("examples", "outpost-check", "outpost-check", os.Args[3:]))
+		}
+		dispatchExit(runCommandAdapter("yoke", "outpost", "outpost", os.Args[2:]))
+	case "peer", "sphere", "tessaro", "login", "mirror":
 		folder, entry, _ := lookupAdaptedVerb(os.Args[1])
 		dispatchExit(runCommandAdapter(folder, entry, os.Args[1], os.Args[2:]))
 	case "jobs", "fg", "bg", "kill":

@@ -297,7 +297,30 @@ class GoogleWrapperTest(unittest.TestCase):
         credential = os.path.join(directory, "credentials.json")
         shutil.copyfile(self.cred_file, credential)
         os.chmod(credential, 0o600)
-        status = self.run_wrapper(["auth-status", f"account={account}"], {"GWS_CONFIG_ROOT": None})
+        class TokenHandler(BaseHTTPRequestHandler):
+            def log_message(self, *_):
+                pass
+
+            def do_POST(self):
+                self.rfile.read(int(self.headers.get("Content-Length", "0")))
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(b'{"access_token":"fake-access","scope":"https://www.googleapis.com/auth/drive.file"}')
+
+        server = HTTPServer(("127.0.0.1", 0), TokenHandler)
+        worker = threading.Thread(target=server.serve_forever, daemon=True)
+        worker.start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(worker.join)
+        self.addCleanup(server.shutdown)
+        status = self.run_wrapper(["auth-status", f"account={account}"], {
+            "GWS_CONFIG_ROOT": None,
+            "GWS_OAUTH_TOKEN_URL": f"http://127.0.0.1:{server.server_port}/token",
+            "HTTP_PROXY": None,
+            "HTTPS_PROXY": None,
+            "NO_PROXY": "127.0.0.1,localhost",
+        })
         self.assertEqual(status.returncode, 0, (status.stdout, status.stderr))
         info = json.loads(status.stdout)
         self.assertTrue(info["ready"])
@@ -462,7 +485,7 @@ class GoogleWrapperTest(unittest.TestCase):
         self.assertEqual(out["account"], "alice@example.com")
         self.assertNotIn("top-secret-client", res.stdout)
 
-        creds_path = out["credentials_file"]
+        creds_path = out["credentials_file"].replace("$HOME", self.root, 1)
         self.assertTrue(os.path.isfile(creds_path))
         mode_bits = stat.S_IMODE(os.stat(creds_path).st_mode)
         self.assertEqual(mode_bits, 0o600)
@@ -657,6 +680,95 @@ class GoogleWrapperTest(unittest.TestCase):
         self.assertEqual(json.loads(next(l for l in bad.stderr.splitlines() if '"error"' in l))["error"]["code"], "USAGE")
         missing = self.run_wrapper(["youtube-upload", os.path.join(self.root, "nope.mp4"), "--dry-run"], env_overrides=self.auth_env())
         self.assertEqual(json.loads(next(l for l in missing.stderr.splitlines() if '"error"' in l))["error"]["code"], "NOT_FOUND")
+
+    def test_youtube_slot_refresh_status_and_upload_are_hermetic(self):
+        """The slot is probed, expired grants refuse cleanly, and uploads expose channelId."""
+        calls = []
+
+        class YouTubeHandler(BaseHTTPRequestHandler):
+            def log_message(self, *_):
+                pass
+
+            def send_json(self, status, doc, headers=None):
+                self.send_response(status)
+                self.send_header("Content-Type", "application/json")
+                for key, value in (headers or {}).items():
+                    self.send_header(key, value)
+                self.end_headers()
+                self.wfile.write(json.dumps(doc).encode())
+
+            def do_POST(self):
+                body = self.rfile.read(int(self.headers.get("Content-Length", "0")))
+                calls.append(("POST", self.path, body))
+                if self.path == "/token":
+                    if b"refresh_token=expired" in body:
+                        self.send_json(400, {"error": "invalid_grant"})
+                    else:
+                        self.send_json(200, {"access_token": "fake-access", "scope": "https://www.googleapis.com/auth/youtube.upload"})
+                    return
+                if self.path == "/upload":
+                    self.send_json(200, {}, {"Location": f"http://127.0.0.1:{self.server.server_port}/session"})
+                    return
+                self.send_error(404)
+
+            def do_PUT(self):
+                calls.append(("PUT", self.path, self.rfile.read(int(self.headers.get("Content-Length", "0")))))
+                if self.path == "/session":
+                    self.send_json(200, {"id": "video_123", "channelId": "channel_456"})
+                    return
+                self.send_error(404)
+
+        server = HTTPServer(("127.0.0.1", 0), YouTubeHandler)
+        worker = threading.Thread(target=server.serve_forever, daemon=True)
+        worker.start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(worker.join)
+        self.addCleanup(server.shutdown)
+        endpoint = f"http://127.0.0.1:{server.server_port}"
+        account = "alice@example.com"
+        slot_dir = os.path.join(self.config_root, account, "slots", "youtube")
+        os.makedirs(slot_dir)
+        slot_credential = os.path.join(slot_dir, "credentials.json")
+        shutil.copyfile(self.cred_file, slot_credential)
+        os.chmod(slot_credential, 0o600)
+        env = {
+            "GWS_ACCOUNT": account,
+            "GWS_CREDENTIALS_FILE": self.cred_file,
+            "GWS_OAUTH_TOKEN_URL": endpoint + "/token",
+            "GWS_OAUTH_TOKENINFO_URL": endpoint + "/tokeninfo",
+            "GWS_YOUTUBE_UPLOAD_URL": endpoint + "/upload",
+            "HTTP_PROXY": None,
+            "HTTPS_PROXY": None,
+            "NO_PROXY": "127.0.0.1,localhost",
+        }
+
+        status = self.run_wrapper(["auth-status", f"account={account}", "slot=youtube"], env)
+        self.assertEqual(status.returncode, 0, (status.stdout, status.stderr))
+        status_doc = json.loads(status.stdout)
+        self.assertEqual(status_doc["slot"], "youtube")
+        self.assertEqual(status_doc["granted_scopes"], ["https://www.googleapis.com/auth/youtube.upload"])
+        self.assertNotIn("fake-access", status.stdout + status.stderr)
+
+        video = os.path.join(self.root, "demo.mp4")
+        with open(video, "wb") as fh:
+            fh.write(b"fake video")
+        uploaded = self.run_wrapper(["youtube-upload", video, "title=Demo", f"account={account}"], env)
+        self.assertEqual(uploaded.returncode, 0, uploaded.stderr)
+        self.assertEqual(json.loads(uploaded.stdout)["channelId"], "channel_456")
+        self.assertEqual([call[:2] for call in calls], [("POST", "/token"), ("POST", "/token"), ("POST", "/upload"), ("PUT", "/session")])
+
+        with open(slot_credential, "r+", encoding="utf-8") as fh:
+            credential = json.load(fh)
+            credential["refresh_token"] = "expired"
+            fh.seek(0)
+            json.dump(credential, fh)
+            fh.truncate()
+        refused = self.run_wrapper(["youtube-upload", video, "title=Demo", f"account={account}"], env)
+        self.assertEqual(refused.returncode, 2)
+        refusal = json.loads(refused.stderr)["error"]
+        self.assertEqual(refusal["code"], "YOUTUBE_REFUSED")
+        self.assertEqual(refusal["reason"], "reauth_required")
+        self.assertEqual(refusal["fix"]["grant_scope"], "bashy google auth-login account=alice@example.com slot=youtube scopes=https://www.googleapis.com/auth/youtube.upload")
 
     def test_drive_upload_validates_bounds_and_media_type(self):
         # 1. Unsupported extension/media type refused before spawning gws

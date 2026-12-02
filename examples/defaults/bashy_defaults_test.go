@@ -59,9 +59,6 @@ func moduleRoot(t *testing.T) string {
 
 func bashyBin(t *testing.T) string {
 	t.Helper()
-	if runtime.GOOS == "windows" {
-		t.Skip("fake bashy is a POSIX shell fixture")
-	}
 	if bin := os.Getenv("DEFAULTS_BASHY_BIN"); bin != "" {
 		return bin
 	}
@@ -69,6 +66,9 @@ func bashyBin(t *testing.T) string {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 		defer cancel()
 		bin := filepath.Join(buildDir, "bashy")
+		if runtime.GOOS == "windows" {
+			bin += ".exe"
+		}
 		cmd := exec.CommandContext(ctx, "go", "build", "-o", bin, "./cmd/bashy")
 		cmd.Dir = moduleRoot(t)
 		if workspace := filepath.Join(filepath.Dir(cmd.Dir), "go.work"); fileExists(workspace) {
@@ -101,8 +101,12 @@ echo "$*" >> "$FAKE_LOG"
 src="$BASHY_HOME/src/bashy"
 case "$1 $2" in
   "src fetch"|"src upgrade")
-    mkdir -p "$src/examples/outpost-profile" "$src/examples/satellite-member" "$src/examples/onboard" "$src/examples/satellite-provision" "$src/examples/media" "$src/examples/film" "$src/examples/record" "$src/examples/cast" "$src/examples/chrome" "$src/examples/service-door" "$src/examples/defaults" "$src/examples/oss-rods" "$src/examples/api-rods" "$src/examples/shape-feed" "$src/examples/ask-route" "$src/kb/defaults/pages"
+    mkdir -p "$src/examples/outpost-profile" "$src/examples/share-docs" "$src/examples/share-route-satellite" "$src/examples/inventory" "$src/examples/vendor-recheck" "$src/examples/satellite-member" "$src/examples/onboard" "$src/examples/satellite-provision" "$src/examples/media" "$src/examples/film" "$src/examples/record" "$src/examples/cast" "$src/examples/chrome" "$src/examples/service-door" "$src/examples/defaults" "$src/examples/oss-rods" "$src/examples/api-rods" "$src/examples/shape-feed" "$src/examples/ask-route" "$src/kb/defaults/pages"
     : > "$src/examples/outpost-profile/outpost-profile.bsh"
+    : > "$src/examples/inventory/inventory.bsh"
+    mkdir -p "$src/examples/outpost-check"
+    : > "$src/examples/outpost-check/outpost-check.bsh"
+    : > "$src/examples/vendor-recheck/vendor-recheck.bsh"
     : > "$src/examples/satellite-member/satellite-member.bsh"
     : > "$src/examples/onboard/onboard.bsh"
     : > "$src/examples/satellite-provision/satellite-provision.bsh"
@@ -134,6 +138,8 @@ case "$1 $2" in
     : > "$src/examples/api-rods/replicate.yaml"
     : > "$src/examples/shape-feed/shape-feed.bsh"
     : > "$src/examples/ask-route/ask-route.bsh"
+    : > "$src/examples/share-docs/share-docs.bsh"
+    : > "$src/examples/share-route-satellite/share-route-satellite.bsh"
     : > "$src/kb/defaults/pages/a.md"; : > "$src/kb/defaults/pages/b.md"
     ;;
   "commands show")
@@ -161,6 +167,9 @@ type fixture struct {
 
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("fake bashy is a POSIX shell fixture")
+	}
 	root := t.TempDir()
 	f := &fixture{
 		t:      t,
@@ -224,7 +233,7 @@ func TestApplyFetchesRegistersAndReports(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("apply: exit %d\n%s", code, out)
 	}
-	for _, want := range []string{"fetched the bashy source pin", "outpost-profile: registered", "satellite-member: registered", "onboard: registered", "satellite-provision: registered", "media: registered", "film: registered", "record: registered", "cast: registered", "chrome: registered", "chrome-open: registered", "plan: registered", "image: registered", "narrate: registered", "song: registered", "animate: registered", "tavily: registered", "brave: registered", "serper: registered", "search-claude: registered", "search-codex: registered", "search-agy: registered", "search-muse: registered", "shape-feed: registered", "ask-route: registered", "bashy-defaults: registered", "kb defaults: 2 page(s)", "song-acestep: registered", "image-klein: registered", "narrate-local: registered", "transcribe-whisperx: registered", "translate-ollama: registered", "animate-prerendered: registered", "animate-echomimic: registered", "film-lipsync: registered", "translate: registered", "song-replicate: registered", "image-replicate: registered", "animate-replicate: registered", "replicate-media: registered"} {
+	for _, want := range []string{"fetched the bashy source pin", "outpost-profile: registered", "outpost-check: registered", "inventory: registered", "vendor-recheck: registered", "satellite-member: registered", "onboard: registered", "satellite-provision: registered", "media: registered", "film: registered", "record: registered", "cast: registered", "chrome: registered", "chrome-open: registered", "plan: registered", "image: registered", "narrate: registered", "song: registered", "animate: registered", "tavily: registered", "brave: registered", "serper: registered", "search-claude: registered", "search-codex: registered", "search-agy: registered", "search-muse: registered", "shape-feed: registered", "ask-route: registered", "share-docs: registered", "share-route-satellite: registered", "bashy-defaults: registered", "kb defaults: 2 page(s)", "song-acestep: registered", "image-klein: registered", "narrate-local: registered", "transcribe-whisperx: registered", "translate-ollama: registered", "animate-prerendered: registered", "animate-echomimic: registered", "film-lipsync: registered", "translate: registered", "song-replicate: registered", "image-replicate: registered", "animate-replicate: registered", "replicate-media: registered"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("apply output missing %q:\n%s", want, out)
 		}
@@ -282,6 +291,9 @@ func TestApplyFetchesRegistersAndReports(t *testing.T) {
 	if !strings.Contains(f.calls(), "commands add brave ") || !strings.Contains(f.calls(), "--set provides.0=search --set route=api") {
 		t.Errorf("search API providers not registered with role and route:\n%s", f.calls())
 	}
+	if !strings.Contains(f.calls(), "commands add vendor-recheck --set exec.0=bashy --set exec.1=--bashsharp --set exec.2="+f.pin("examples/vendor-recheck/vendor-recheck.bsh")+" --set effects.0=read --set effects.1=exec --set effects.2=net") {
+		t.Errorf("vendor-recheck not registered as the read-only network report command:\n%s", f.calls())
+	}
 	if !strings.Contains(f.calls(), "commands add song-suno ") || !strings.Contains(f.calls(), "--set provides.0=song --set route=browser") || !strings.Contains(f.calls(), "--set effects.4=spend") {
 		t.Errorf("song-suno not registered with role, route, and spend effect:\n%s", f.calls())
 	}
@@ -307,6 +319,9 @@ func TestApplyFetchesRegistersAndReports(t *testing.T) {
 	}
 	if !strings.Contains(f.calls(), "commands add satellite-provision --set exec.0=bashy --set exec.1=--bashsharp --set exec.2="+f.pin("examples/satellite-provision/satellite-provision.bsh")+" --set effects.0=read --set effects.1=write --set effects.2=exec --set effects.3=net") {
 		t.Errorf("satellite-provision not registered with read,write,exec,net:\n%s", f.calls())
+	}
+	if !strings.Contains(f.calls(), "commands add share-route-satellite --set exec.0=bashy --set exec.1=--bashsharp --set exec.2="+f.pin("examples/share-route-satellite/share-route-satellite.bsh")+" --set effects.0=read --set effects.1=write --set effects.2=exec --set effects.3=net") {
+		t.Errorf("share-route-satellite not registered with read,write,exec,net:\n%s", f.calls())
 	}
 	if !strings.Contains(f.calls(), "commands add media --set exec.0=bashy --set exec.1=--bashsharp --set exec.2="+f.pin("examples/media/media.bsh")+" --set effects.0=read --set effects.1=write --set effects.2=exec --set effects.3=net") {
 		t.Errorf("media not registered with read,write,exec,net:\n%s", f.calls())
@@ -426,6 +441,70 @@ func TestMergeReportsShadowedPages(t *testing.T) {
 	}
 	if got := f.registered("outpost-profile"); got != "/mine.bsh" {
 		t.Errorf("merge overwrote the user's command: %q", got)
+	}
+}
+
+// A real Windows child opens the tool manifest with the native filesystem API.
+// Exercise both registration paths with Bashy's drive-mapped source directory.
+func TestApplyReplicateMediaWindows(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("requires the native Windows tool command")
+	}
+	bin := bashyBin(t)
+	root := t.TempDir()
+	home := filepath.Join(root, "bashy home")
+	volume := filepath.VolumeName(home)
+	if len(volume) != 2 || volume[1] != ':' {
+		t.Fatalf("expected a drive-letter temporary directory, got %q", home)
+	}
+	shellHome := "/" + strings.ToLower(volume[:1]) + filepath.ToSlash(home[len(volume):])
+	pin := filepath.Join(home, "src", "bashy")
+	for _, rel := range []string{"examples/api-rods/replicate.yaml", "kb/defaults/pages/probe.md"} {
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(pin, rel)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	manifest, err := os.ReadFile(filepath.Join("..", "api-rods", "replicate.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(pin, "examples", "api-rods", "replicate.yaml"), manifest, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(pin, "kb", "defaults", "pages", "probe.md"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	run := func(args ...string) string {
+		t.Helper()
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		defer cancel()
+		cmd := exec.CommandContext(ctx, bin, args...)
+		cmd.Env = append(os.Environ(),
+			"BASH_ENV=", "BASHY_HOME="+shellHome, "BASHY_HINTS=off",
+			"BASHY_DEFAULTS_BASHY_BIN="+bin,
+			"BASHY_TOOLS_DIR="+filepath.Join(root, "tools"), "BASHY_TOOLS_PATH=",
+			"BASHY_COMMANDS_DIR="+filepath.Join(root, "commands"), "BASHY_COMMANDS_PATH=")
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("%v: %v\n%s", args, err, out)
+		}
+		return string(out)
+	}
+	for _, step := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"apply"}, "replicate-media: registered"},
+		{[]string{"apply"}, "replicate-media: kept your own tool registration"},
+		{[]string{"apply", "--force"}, "replicate-media: replaced"},
+	} {
+		out := run(append([]string{"--bashsharp", "bashy-defaults.bsh"}, step.args...)...)
+		if !strings.Contains(out, step.want) || !strings.Contains(out, "kb defaults: 1 page(s)") {
+			t.Fatalf("%v: missing %q or KB report\n%s", step.args, step.want, out)
+		}
+		if out := run("tool", "show", "replicate-media", "--json"); !strings.Contains(out, "replicate-media") {
+			t.Fatalf("tool show returned no replicate-media entry\n%s", out)
+		}
 	}
 }
 

@@ -1,0 +1,202 @@
+package agentos
+
+import (
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/qiangli/coreutils/pkg/lockfile"
+	"github.com/spf13/cobra"
+
+	ygit "github.com/qiangli/yoke/git"
+	"github.com/qiangli/yoke/pkg/artifact"
+	"github.com/qiangli/yoke/pkg/src"
+)
+
+// src_refresh.go — keep the bashy source checkout on the running release.
+//
+// $BASHY_HOME/src/bashy is created by `bashy src fetch bashy` at the release
+// commit of the binary that fetched it. Adapters, default commands and kb
+// pages are read from it. After the binary is upgraded the checkout is still
+// at the previous release: adapters that moved are no longer found there,
+// `src fetch` refuses a checkout at another commit, and the embedded adapter
+// then builds Go with no module beside it ("go.mod file not found").
+//
+// So a checkout bashy created is moved to the running release when the
+// binary is installed and again on the first adapter use. The move is
+// yoke's lossless src.Upgrade: `pristine` slides to the release commit and
+// any local commits are replayed on top; on a conflict nothing moves. A
+// checkout that cannot be moved without losing work is never touched: the
+// reason is printed, with the command that resolves it.
+
+// Source pin refresh actions.
+const (
+	srcPinSkip    = "skip"    // nothing to compare: no checkout, or no known release commit
+	srcPinCurrent = "current" // the checkout is already on this release
+	srcPinUpgrade = "upgrade" // move it with src.Upgrade
+	srcPinRefuse  = "refuse"  // leave it alone and say why
+)
+
+// srcPinFacts is what the refresh decision is taken from.
+type srcPinFacts struct {
+	Present  bool   // $BASHY_HOME/src/bashy is a git checkout
+	Release  string // release commit of the running binary ("" in a development build)
+	Pristine string // tip of the `pristine` branch src fetch creates ("" when absent)
+	Dirty    bool   // the worktree has uncommitted changes
+}
+
+// decideSrcPinRefresh maps the facts to an action and, for a refusal, the
+// reason. It is pure: no file or network access.
+func decideSrcPinRefresh(f srcPinFacts) (action, reason string) {
+	switch {
+	case !f.Present || f.Release == "":
+		return srcPinSkip, ""
+	case f.Pristine == "":
+		return srcPinRefuse, "it has no pristine branch, so bashy did not create it"
+	case f.Pristine == f.Release:
+		return srcPinCurrent, ""
+	case f.Dirty:
+		return srcPinRefuse, "it has uncommitted changes"
+	default:
+		return srcPinUpgrade, ""
+	}
+}
+
+// srcPinUpgradeFunc moves the checkout; tests replace it to stay offline.
+var srcPinUpgradeFunc = func(home, commit string) error {
+	_, err := src.Upgrade(home, "bashy", commit)
+	return err
+}
+
+// loosePristineRef reads refs/heads/pristine without opening the repository.
+// It is the per-invocation fast path: one small file read when the checkout
+// is current. A packed or missing ref returns "".
+func loosePristineRef(dir string) string {
+	raw, err := os.ReadFile(filepath.Join(dir, ".git", "refs", "heads", "pristine"))
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(raw))
+}
+
+// srcPinInspect gathers the facts for the checkout under home.
+func srcPinInspect(home string) (srcPinFacts, string) {
+	dir := filepath.Join(src.SrcDir(home), "bashy")
+	f := srcPinFacts{Release: src.ReleaseCommit()}
+	if !isDirPath(filepath.Join(dir, ".git")) {
+		return f, dir
+	}
+	f.Present = true
+	if f.Release == "" {
+		return f, dir
+	}
+	if f.Pristine = loosePristineRef(dir); f.Pristine == f.Release {
+		return f, dir
+	}
+	if sha, err := ygit.ResolveCommit(dir, "pristine"); err == nil {
+		f.Pristine = sha
+	} else {
+		f.Pristine = ""
+	}
+	if f.Pristine == "" || f.Pristine == f.Release {
+		return f, dir
+	}
+	if _, entries, err := ygit.Status(dir); err != nil || len(entries) > 0 {
+		f.Dirty = true
+	}
+	return f, dir
+}
+
+// refreshSrcPin brings the bashy source checkout under home to the running
+// release. It returns the action taken and, when the checkout was left at
+// another release, an error that says why and how to resolve it. Progress is
+// written to w (the move downloads the commits between the two releases).
+func refreshSrcPin(home string, w io.Writer) (string, error) {
+	if strings.TrimSpace(home) == "" {
+		home = src.Home()
+	}
+	f, dir := srcPinInspect(home)
+	action, reason := decideSrcPinRefresh(f)
+	if action == srcPinSkip || action == srcPinCurrent {
+		return action, nil
+	}
+	refused := func(why string) (string, error) {
+		return srcPinRefuse, fmt.Errorf("source checkout %s is not at this release (%s) and was not refreshed: %s. "+
+			"Adapters and default commands may not match this binary. "+
+			"To refresh it: commit or discard your changes there, then run `bashy src upgrade bashy %s`; "+
+			"or move the directory away and run `bashy src fetch bashy`",
+			dir, shortSHA12(f.Release), why, f.Release)
+	}
+	if action == srcPinRefuse {
+		return refused(reason)
+	}
+	if artifact.IsSealed("") && !isDirPath(filepath.Join(src.SeedDir(home), "bashy")) && !isDirPath(filepath.Join(src.SeedDir(home), "bashy.git")) {
+		return refused(artifact.ErrSealedNetworkDenied.Error())
+	}
+	// One refresh at a time: adapters start concurrently and each would
+	// otherwise move the same checkout.
+	lock, err := lockfile.AcquireWithin(filepath.Join(src.SrcDir(home), ".refresh.lock"), 3*time.Minute,
+		lockfile.Holder{Name: "bashy", Intent: "refresh the source checkout to the running release"})
+	if err != nil {
+		return refused(err.Error())
+	}
+	defer lock.Release()
+	if f, _ = srcPinInspect(home); f.Pristine == f.Release {
+		return srcPinCurrent, nil // another process moved it while this one waited.
+	}
+	if w != nil {
+		fmt.Fprintf(w, "bashy: refreshing the source checkout %s to this release (%s -> %s)\n", dir, shortSHA12(f.Pristine), shortSHA12(f.Release))
+	}
+	if err := srcPinUpgradeFunc(home, f.Release); err != nil {
+		return refused(err.Error())
+	}
+	return srcPinUpgrade, nil
+}
+
+// adapterSrcPinOnce limits the first-use refresh to one attempt per process.
+var (
+	adapterSrcPinOnce sync.Once
+	adapterSrcPinErr  error
+)
+
+// refreshSrcPinForAdapters is the first-use refresh adapter resolution runs
+// before it reads the checkout. A refusal is printed once, never hidden: the
+// caller continues with the checkout as it is.
+func refreshSrcPinForAdapters(home string) error {
+	adapterSrcPinOnce.Do(func() {
+		if _, err := refreshSrcPin(home, os.Stderr); err != nil {
+			adapterSrcPinErr = err
+			fmt.Fprintf(os.Stderr, "bashy: %v\n", err)
+		}
+	})
+	return adapterSrcPinErr
+}
+
+// selfRefreshSrcCmd is what `bashy self install` runs in the freshly
+// installed binary when a source checkout is already present.
+func selfRefreshSrcCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "refresh-src",
+		Short: "Move the bashy source checkout to this release (local changes are kept or it refuses)",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			action, err := refreshSrcPin("", cmd.ErrOrStderr())
+			if err != nil {
+				return err
+			}
+			switch action {
+			case srcPinUpgrade:
+				fmt.Fprintf(cmd.OutOrStdout(), "source checkout refreshed to %s\n", shortSHA12(src.ReleaseCommit()))
+			case srcPinCurrent:
+				fmt.Fprintf(cmd.OutOrStdout(), "source checkout already at %s\n", shortSHA12(src.ReleaseCommit()))
+			default:
+				fmt.Fprintln(cmd.OutOrStdout(), "source checkout: nothing to refresh")
+			}
+			return nil
+		},
+	}
+}

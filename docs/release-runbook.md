@@ -37,8 +37,11 @@ GitHub's publish-only preflight fetches that ref once, requires the approved not
 and verifies the exact tagged source and receipt. GitHub does not rerun the
 license or vulnerability scans. A missing, stale, mismatched or failing receipt
 blocks publication. Upload the reviewed local distribution as a draft targeted
-to the full source commit before dispatch; include its `release-assets.json`
-manifest inside the receipt so preflight binds every uploaded asset digest.
+to the full source commit before dispatch: exactly the assets
+`scripts/verify-release-asset-set.sh` requires, nothing else. Its
+`release-assets.json` manifest goes inside the receipt, never on the draft, so
+preflight binds every uploaded asset digest (an extra draft asset fails the
+asset-set check).
 Artifact SBOM, signing, provenance and digest checks remain
 release requirements. Signing credentials are supplied only to the trusted local
 native signing steps; GitHub verifies the resulting bytes and declared signing
@@ -61,12 +64,18 @@ those tested bytes; it does not rebuild them. The repository knowledge record
 
 ## Platform signing setup
 
-Release candidates still publish when credentials are absent. The workflow emits
-one `UNSIGNED: <reason>` notice per affected platform and writes
-`Signing: darwin.signed=true|false windows.signed=true|false` in the candidate notes. Promotion
-copies this status line and every tested asset byte unchanged. A missing flag is
-a QA failure, never evidence of signing. The source release currently has 39
-assets; signing adds no asset names.
+Release candidates still publish when credentials are absent. The release
+manager writes exactly one
+`Signing: darwin.signed=true|false windows.signed=true|false` line into the
+draft's notes, generated with `python3 scripts/release-signing-status.py DIR`
+from the dist's `metadata/signature-status/*.json` (a platform whose signer did
+not run is `signed=false`). The workflow does not write this line: preflight
+reads it (`release-signing-status.py read-note`) and fails without it, and each
+signature-QA job verifies the bytes against it, printing `UNSIGNED: ...` for a
+`false` platform. Promotion copies this status line and every tested asset byte
+unchanged. A missing flag is a QA failure, never evidence of signing. The
+candidate release has 34 assets (`scripts/verify-release-asset-set.sh`);
+signing adds no asset names.
 
 For macOS, enroll dhnt, Inc. in the Apple Developer Program, issue a
 **Developer ID Application** certificate, export its `.p12`, and create an App
@@ -232,6 +241,25 @@ pinned to a commit can change under the gate and is not evidence.
 
 Because the workflow uses the candidate commit's release tools, a fix to the
 promote scripts only takes effect for candidates built after it lands.
+
+## Upgrade case, N-1 to N (release gate)
+
+A candidate must work for a person who has the previous release. On each QA
+lane, before promotion:
+
+```sh
+script/bashy-release-qa-lane.sh --upgrade vX.Y.Z-rc.(N-1):vX.Y.Z-rc.N-dev
+```
+
+In a scratch HOME it installs N-1 with the documented one-liner, runs the
+probe (`--probe`, default `podman --version`, an adapter that moved in rc.42),
+upgrades to N the same way, and requires the probe to run again with the
+source checkout (`~/.bashy/src/bashy`) at the installed release. Why: rc.42
+moved 47 adapters while an upgraded host kept the rc.41 checkout, and `bashy
+podman` failed with `go.mod file not found` (story `a06182ca17d9`). bashy now
+moves a checkout it created to the running release at install and on first
+adapter use (`bashy self refresh-src`); one with uncommitted changes is left
+alone and the reason is printed (covered by `internal/agentos/src_refresh_test.go`).
 
 ## Shaping lifecycle smoke (release gate)
 

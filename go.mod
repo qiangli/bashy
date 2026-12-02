@@ -45,7 +45,7 @@ replace github.com/odvcencio/gotreesitter => github.com/qiangli/gotreesitter v0.
 
 replace modernc.org/sqlite => github.com/qiangli/sqlite v1.50.2-0.20261018085128-5fb52bf328cb
 
-replace github.com/qiangli/ycode/examples/genie v0.0.0 => github.com/qiangli/ycode/examples/genie v0.0.0-20261129130804-c9f1007bb039
+replace github.com/qiangli/ycode/examples/genie v0.0.0 => github.com/qiangli/ycode/examples/genie v0.0.0-20261201181811-3761b97e9388
 
 tool (
 	github.com/qiangli/bash/cmd/bash
@@ -81,6 +81,7 @@ require (
 	github.com/aymanbagabas/go-pty v0.2.3
 	github.com/bashsharp/bashsharp v0.0.0-20261201012858-0f03da9f304b
 	github.com/benhoyt/goawk v1.31.0
+	github.com/chromedp/chromedp v0.15.1
 	github.com/creack/pty/v2 v2.0.1
 	github.com/dhnt/conform v0.1.2-0.20261130084656-f6d4b9a0261e
 	github.com/dhnt/dhnt v0.2.0-alpha.3.0.20260619230448-ddbed43582c0
@@ -95,11 +96,11 @@ require (
 	github.com/pkg/sftp v1.13.10
 	github.com/qiangli/bash v0.0.0-20261201012621-1e0f072dcd43
 	github.com/qiangli/coreutils v0.0.0-20261126163007-96e079612fa5
-	github.com/qiangli/ycode v0.3.1-dev.0.20261129130804-c9f1007bb039
+	github.com/qiangli/ycode v0.3.1-dev.0.20261201181811-3761b97e9388
 	github.com/qiangli/ycode/examples/genie v0.0.0
-	github.com/qiangli/yoke v0.0.0-20261201012551-83e3deabbbb4
-	github.com/qiangli/yoke/external/otel v0.0.0-20261201012551-83e3deabbbb4
-	github.com/qiangli/yoke/pkg/core v0.0.0-20261201012551-83e3deabbbb4
+	github.com/qiangli/yoke v0.0.0-20261201210242-69b7ac6f1ca0
+	github.com/qiangli/yoke/external/otel v0.0.0-20261201210242-69b7ac6f1ca0
+	github.com/qiangli/yoke/pkg/core v0.0.0-20261201210242-69b7ac6f1ca0
 	github.com/rjeczalik/notify v0.9.3
 	github.com/spf13/cobra v1.10.2
 	github.com/spf13/pflag v1.0.10
@@ -190,7 +191,6 @@ require (
 	github.com/chewxy/hm v1.0.0 // indirect
 	github.com/chewxy/math32 v1.11.1 // indirect
 	github.com/chromedp/cdproto v0.0.0-20260321001828-e3e3800016bc // indirect
-	github.com/chromedp/chromedp v0.15.1 // indirect
 	github.com/chromedp/sysutil v1.1.0 // indirect
 	github.com/chzyer/readline v1.5.1 // indirect
 	github.com/clipperhouse/displaywidth v0.11.0 // indirect
@@ -460,11 +460,11 @@ require (
 	github.com/qiangli/bash/cmd v0.0.0-20261121101805-42efe30317c4 // indirect
 	github.com/qiangli/bonsai v0.0.0-20261123172747-32d78887eb27 // indirect
 	github.com/qiangli/gfy v0.0.0-20261121101804-aab4f6fad5be // indirect
-	github.com/qiangli/outpost v0.14.38-0.20261127221809-4e1555a1dc0d // indirect
+	github.com/qiangli/outpost v0.14.38-0.20261202082024-b62f4a6599f9 // indirect
 	github.com/qiangli/yamux v0.2.0 // indirect
-	github.com/qiangli/yoke/pkg/llmgw v0.0.0-20261201012551-83e3deabbbb4 // indirect
-	github.com/qiangli/yoke/pkg/oci v0.0.0-20261201012551-83e3deabbbb4 // indirect
-	github.com/qiangli/yoke/pkg/provider v0.0.0-20261201012551-83e3deabbbb4 // indirect
+	github.com/qiangli/yoke/pkg/llmgw v0.0.0-20261201210242-69b7ac6f1ca0 // indirect
+	github.com/qiangli/yoke/pkg/oci v0.0.0-20261201210242-69b7ac6f1ca0 // indirect
+	github.com/qiangli/yoke/pkg/provider v0.0.0-20261201210242-69b7ac6f1ca0 // indirect
 	github.com/quic-go/qpack v0.6.0 // indirect
 	github.com/quic-go/quic-go v0.60.0 // indirect
 	github.com/quic-go/webtransport-go v0.11.1 // indirect

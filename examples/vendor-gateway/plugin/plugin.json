@@ -1,0 +1,7 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "bashy-shapeware",
+  "version": "0.1.0",
+  "description": "Shape Bashy apps through the gateway MCP server.",
+  "license": "BSD-3-Clause"
+}

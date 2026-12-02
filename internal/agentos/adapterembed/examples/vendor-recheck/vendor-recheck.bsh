@@ -1,0 +1,287 @@
+#!/usr/bin/env -S bashy --bashsharp
+# vendor-recheck: read-only monthly evidence check for the vendor catalog.
+#
+#   vendor-recheck                         Markdown report
+#   vendor-recheck --json                  bashy-vendor-recheck-v1 JSON
+#   vendor-recheck --previous REPORT.json  compare main-text digests
+#   vendor-recheck --skill                 this guide
+
+~~~skill as guide
+---
+name: vendor-recheck
+description: Recheck every evidence, reference, and desktop download URL in the Bashy vendor catalog; compare normalized main-text digests with a prior report; flag facts older than 31 days; and print catalog edits for human review. Read-only: it never edits the catalog.
+metadata:
+  requires: "has=bashy has=jq has=curl has=sha256sum"
+---
+# vendor-recheck: monthly vendor evidence review
+
+Run this once a month and whenever a vendor changes or retires an integration:
+
+```sh
+bashy vendor-recheck > vendor-recheck-YYYY-MM-DD.md
+bashy vendor-recheck --json > vendor-recheck-YYYY-MM-DD.json
+bashy vendor-recheck --previous vendor-recheck-PREVIOUS.json --json \
+  > vendor-recheck-YYYY-MM-DD.json
+```
+
+The command reads `internal/agentos/connect_recipes.yaml` from the installed
+Bashy source pin. `--catalog FILE` selects another catalog, which is useful for
+reviewing a candidate. It fetches every URL under `sources`, every `reference`,
+and each desktop download `url`. Each fact is classified as:
+
+- `OK`: reachable and unchanged (or there is no prior report);
+- `CHANGED`: reachable, but its normalized main-text SHA-256 changed;
+- `UNREACHABLE`: curl failed or the final HTTP status was not 2xx;
+- `STALE`: reachable and unchanged, but `verified` is more than 31 days old.
+
+`CHANGED` means “review the source”, not “accept whatever the page now says”.
+The suggested diff advances a fact's `verified` date only after that review;
+the command never applies it. A catalog entry at L1 or above also produces a
+person-run item with the exact read-only `hosts` prompt. The command never
+signs in, drives a vendor UI, or uses a live account.
+
+The JSON schema is `bashy-vendor-recheck-v1`. Preserve a JSON report to compare
+content digests on the next run. `--timeout SECONDS` bounds each fetch (default
+30); plain HTTP is rejected except for loopback test catalogs or when
+`VENDOR_RECHECK_ALLOW_HTTP=1` is explicitly set.
+~~~
+
+set -e
+
+PROG=vendor-recheck
+JSON=0
+CATALOG=""
+PREVIOUS=""
+TIMEOUT=30
+TODAY=${VENDOR_RECHECK_TODAY:-$(date -u +%Y-%m-%d)}
+BASHY_BIN=${VENDOR_RECHECK_BASHY_BIN:-bashy}
+
+usage() {
+    echo "Usage: $PROG [--json] [--catalog FILE] [--previous REPORT.json] [--timeout SECONDS] [--skill]"
+}
+
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --json) JSON=1; shift ;;
+        --catalog) [ $# -ge 2 ] || { usage >&2; exit 2; }; CATALOG=$2; shift 2 ;;
+        --previous) [ $# -ge 2 ] || { usage >&2; exit 2; }; PREVIOUS=$2; shift 2 ;;
+        --timeout) [ $# -ge 2 ] || { usage >&2; exit 2; }; TIMEOUT=$2; shift 2 ;;
+        --skill) sed -n '/^~~~skill as guide$/,/^~~~$/p' "$0" | sed '1d;$d'; exit ;;
+        -h|--help) usage; exit ;;
+        *) usage >&2; exit 2 ;;
+    esac
+done
+
+case "$TIMEOUT" in *[!0-9]*|'') echo "$PROG: --timeout must be a positive integer" >&2; exit 2 ;; esac
+[ "$TIMEOUT" -gt 0 ] || { echo "$PROG: --timeout must be a positive integer" >&2; exit 2; }
+case "$TODAY" in
+    [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]) ;;
+    *) echo "$PROG: invalid report date" >&2; exit 2 ;;
+esac
+
+if [ -z "$CATALOG" ]; then
+    SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+    CATALOG="$SCRIPT_DIR/../../internal/agentos/connect_recipes.yaml"
+fi
+[ -r "$CATALOG" ] || { echo "$PROG: catalog is not readable: $CATALOG" >&2; exit 2; }
+[ -z "$PREVIOUS" ] || [ -r "$PREVIOUS" ] || { echo "$PROG: previous report is not readable: $PREVIOUS" >&2; exit 2; }
+command -v curl >/dev/null 2>&1 || { echo "$PROG: curl is required" >&2; exit 2; }
+command -v jq >/dev/null 2>&1 || { echo "$PROG: jq is required" >&2; exit 2; }
+command -v sha256sum >/dev/null 2>&1 || { echo "$PROG: sha256sum is required" >&2; exit 2; }
+
+WORK=$(mktemp -d "${TMPDIR:-/tmp}/vendor-recheck.XXXXXX") || exit 1
+trap 'rm -rf "$WORK"' EXIT HUP INT TERM
+
+"$BASHY_BIN" lens -f yaml -t json <"$CATALOG" >"$WORK/catalog.json" 2>"$WORK/lens.err" || {
+    echo "$PROG: cannot parse catalog" >&2
+    exit 2
+}
+jq -e 'type == "object"' "$WORK/catalog.json" >/dev/null || {
+    echo "$PROG: catalog root must be an object" >&2
+    exit 2
+}
+if [ -n "$PREVIOUS" ]; then
+    jq -e '.schema == "bashy-vendor-recheck-v1" and (.facts | type == "array")' "$PREVIOUS" >/dev/null || {
+        echo "$PROG: previous report is not bashy-vendor-recheck-v1" >&2
+        exit 2
+    }
+fi
+
+# One base64 JSON record per catalog occurrence. Keeping occurrences (rather
+# than deduplicating URLs) preserves the fact whose verified date is reviewed.
+jq -r '
+  def ancestors($p): [range(($p|length); 0; -1) as $n | $p[0:$n]];
+  paths(strings) as $p
+  | getpath($p) as $url
+  | select($url | test("^https?://"))
+  | select(
+      ($p | any(. == "sources")) or
+      ($p[-1] == "reference") or
+      ($p[-1] == "download") or
+      ($p[-1] == "download_url") or
+      (($p | any(. == "desktop")) and $p[-1] == "url")
+    )
+  | (first(ancestors($p)[] as $q
+      | getpath($q)
+      | select(type == "object" and has("verified"))
+      | {path:$q, verified:(.verified|tostring)}) // {path:$p[0:-1], verified:""}) as $fact
+  | {
+      vendor: ($p[0] | tostring),
+      title: ((getpath([$p[0], "title"]) // $p[0]) | tostring),
+      level: ((getpath([$p[0], "level"]) // "") | tostring),
+      fact: ($fact.path | map(tostring) | join(".")),
+      url: $url,
+      verified: $fact.verified
+    }
+  | @base64
+' "$WORK/catalog.json" >"$WORK/urls"
+
+facts='[]'
+person_run='[]'
+diffs='[]'
+
+age_days() {
+    verified_date=$(printf '%s\n' "$1" | sed -n 's/.*\([0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]\).*/\1/p')
+    [ -n "$verified_date" ] || { echo -1; return; }
+    J_TODAY="$TODAY" J_CHECKED="$verified_date" jq -nr '
+      try (((env.J_TODAY + "T00:00:00Z" | fromdateiso8601) - (env.J_CHECKED + "T00:00:00Z" | fromdateiso8601)) / 86400 | floor) catch -1
+    '
+}
+
+main_digest() {
+    body=$1
+    content_type=$2
+    text="$WORK/main.txt"
+    case "$content_type" in
+        *html*)
+            if ! "$BASHY_BIN" lens -f html -t md <"$body" >"$WORK/main.raw" 2>/dev/null; then
+                sed 's/<[^>]*>/ /g' "$body" >"$WORK/main.raw"
+            fi
+            ;;
+        *) cp "$body" "$WORK/main.raw" ;;
+    esac
+    # Hash the human text, not transport whitespace, headers, or HTML markup.
+    tr '\r\t' '\n ' <"$WORK/main.raw" | awk '{$1=$1; if (NF) print}' >"$text"
+    sha256sum "$text" | awk '{print $1}'
+}
+
+while IFS= read -r encoded; do
+    [ -n "$encoded" ] || continue
+    record=$(printf '%s' "$encoded" | base64 -d)
+    vendor=$(printf '%s' "$record" | jq -r .vendor)
+    title=$(printf '%s' "$record" | jq -r .title)
+    level=$(printf '%s' "$record" | jq -r .level)
+    fact=$(printf '%s' "$record" | jq -r .fact)
+    url=$(printf '%s' "$record" | jq -r .url)
+    verified=$(printf '%s' "$record" | jq -r .verified)
+
+    case "$url" in
+        https://*) proto='=https' ;;
+        http://127.0.0.1:*|http://localhost:*|http://\[::1\]:*) proto='=http,https' ;;
+        http://*)
+            if [ "${VENDOR_RECHECK_ALLOW_HTTP:-0}" = 1 ]; then proto='=http,https'; else
+                status=UNREACHABLE; http_status=000; final_url=$url; digest=""; curl_error="plain HTTP is not allowed"
+            fi
+            ;;
+    esac
+
+    if [ -z "${status:-}" ]; then
+        : >"$WORK/body"; : >"$WORK/headers"; : >"$WORK/curl.err"
+        curl_code=0
+        curl_meta=$(curl --silent --show-error --location --max-redirs 5 \
+            --connect-timeout "$TIMEOUT" --max-time "$TIMEOUT" --compressed \
+            --proto "$proto" --proto-redir "$proto" \
+            --dump-header "$WORK/headers" --output "$WORK/body" \
+            --write-out '%{http_code}\t%{url_effective}\t%{content_type}' \
+            "$url" 2>"$WORK/curl.err") || curl_code=$?
+        http_status=$(printf '%s' "$curl_meta" | awk -F '\t' '{print $1}')
+        final_url=$(printf '%s' "$curl_meta" | awk -F '\t' '{print $2}')
+        content_type=$(printf '%s' "$curl_meta" | awk -F '\t' '{print $3}')
+        [ -n "$http_status" ] || http_status=000
+        [ -n "$final_url" ] || final_url=$url
+        curl_error=$(tr '\r\n\t' '   ' <"$WORK/curl.err" | awk '{$1=$1; print}' | cut -c1-240)
+        case "$http_status" in 2??) reachable=1 ;; *) reachable=0 ;; esac
+        if [ "$curl_code" -ne 0 ] || [ "$reachable" -ne 1 ]; then
+            status=UNREACHABLE
+            digest=""
+        else
+            digest=$(main_digest "$WORK/body" "$content_type")
+            prior=""
+            if [ -n "$PREVIOUS" ]; then
+                prior=$(J_VENDOR="$vendor" J_FACT="$fact" J_URL="$url" jq -r '
+                  first(.facts[] | select(.vendor == env.J_VENDOR and .fact == env.J_FACT and .url == env.J_URL) | .digest) // ""
+                ' "$PREVIOUS")
+            fi
+            if [ -n "$prior" ] && [ "$prior" != "$digest" ]; then
+                status=CHANGED
+            else
+                age=$(age_days "$verified")
+                if [ "$age" -gt 31 ]; then status=STALE; else status=OK; fi
+            fi
+        fi
+    fi
+
+    age=$(age_days "$verified")
+    fact_json=$(J_VENDOR="$vendor" J_TITLE="$title" J_FACT="$fact" J_URL="$url" \
+        J_STATUS="$status" J_HTTP="$http_status" J_FINAL="$final_url" J_DIGEST="$digest" \
+        J_VERIFIED="$verified" J_AGE="$age" J_ERROR="${curl_error:-}" jq -nc '{
+          vendor:env.J_VENDOR,title:env.J_TITLE,fact:env.J_FACT,url:env.J_URL,status:env.J_STATUS,
+          http_status:env.J_HTTP,final_url:env.J_FINAL,digest:env.J_DIGEST,
+          verified:env.J_VERIFIED,age_days:(env.J_AGE|tonumber),error:env.J_ERROR
+        }')
+    facts=$(printf '%s\n' "$facts" | J_ITEM="$fact_json" jq -c '. + [(env.J_ITEM|fromjson)]')
+
+    if [ "$status" = CHANGED ] || [ "$status" = STALE ]; then
+        kind=$(printf '%s\n' "$verified" | awk '{print $1}')
+        [ "$kind" = docs ] || [ "$kind" = live ] || kind=docs
+        suggestion=$(J_FACT="$fact" J_OLD="$verified" J_NEW="$kind $TODAY" jq -nc '{fact:env.J_FACT,old:env.J_OLD,new:env.J_NEW}')
+        if ! printf '%s\n' "$diffs" | J_FACT="$fact" jq -e 'any(.[]; .fact == env.J_FACT)' >/dev/null; then
+            diffs=$(printf '%s\n' "$diffs" | J_ITEM="$suggestion" jq -c '. + [(env.J_ITEM|fromjson)]')
+        fi
+    fi
+
+    case "$level" in
+        L[1-5]|[1-5])
+            if ! printf '%s\n' "$person_run" | J_VENDOR="$vendor" jq -e 'any(.[]; .vendor == env.J_VENDOR)' >/dev/null; then
+                step="In $title, ask: \"Use the dhnt / bashy connector: list my bashy hosts (call its hosts tool, read-only) and report exactly what it returned.\" Record whether it returns {\"route\":\"pull\",\"state\":\"done\"}."
+                item=$(J_VENDOR="$vendor" J_TITLE="$title" J_LEVEL="$level" J_STEP="$step" jq -nc \
+                    '{vendor:env.J_VENDOR,title:env.J_TITLE,level:env.J_LEVEL,step:env.J_STEP}')
+                person_run=$(printf '%s\n' "$person_run" | J_ITEM="$item" jq -c '. + [(env.J_ITEM|fromjson)]')
+            fi
+            ;;
+    esac
+    unset status http_status final_url digest curl_error reachable curl_meta content_type prior
+done <"$WORK/urls"
+
+diff_text=$(printf '%s\n' "$diffs" | jq -r '
+  if length == 0 then "# No catalog date edits suggested."
+  else (["diff --git a/internal/agentos/connect_recipes.yaml b/internal/agentos/connect_recipes.yaml",
+         "--- a/internal/agentos/connect_recipes.yaml", "+++ b/internal/agentos/connect_recipes.yaml"]
+        + map("@@ " + .fact + ".verified @@\n- verified: " + .old + "\n+ verified: " + .new)) | join("\n")
+  end
+')
+summary=$(printf '%s\n' "$facts" | jq -c 'reduce .[] as $f ({OK:0,CHANGED:0,UNREACHABLE:0,STALE:0}; .[$f.status] += 1)')
+report=$(J_DATE="$TODAY" J_FACTS="$facts" J_PEOPLE="$person_run" J_DIFF="$diff_text" J_SUMMARY="$summary" jq -nc '{
+  schema:"bashy-vendor-recheck-v1",date:env.J_DATE,catalog:"connect_recipes.yaml",
+  summary:(env.J_SUMMARY|fromjson),facts:(env.J_FACTS|fromjson),
+  person_run:(env.J_PEOPLE|fromjson),suggested_diff:env.J_DIFF,read_only:true
+}')
+
+if [ "$JSON" = 1 ]; then
+    printf '%s\n' "$report" | jq .
+    exit
+fi
+
+printf '# Vendor recheck — %s\n\n' "$TODAY"
+printf 'Read-only catalog evidence review. Main-text digests are SHA-256; suggested edits require human review.\n\n'
+printf '| Status | Vendor | Fact | HTTP | Verified | URL |\n|---|---|---|---:|---|---|\n'
+printf '%s\n' "$facts" | jq -r '.[] | "| \(.status) | \(.title | gsub("\\|"; "\\\\|")) | `\(.fact)` | \(.http_status) | \(.verified) | \(.final_url) |"'
+printf '\n## Summary\n\n'
+printf '%s\n' "$summary" | jq -r '"- OK: \(.OK)\n- CHANGED: \(.CHANGED)\n- UNREACHABLE: \(.UNREACHABLE)\n- STALE: \(.STALE)"'
+printf '\n## Person-run live checks\n\n'
+if [ "$(printf '%s\n' "$person_run" | jq length)" -eq 0 ]; then
+    printf 'None.\n'
+else
+    printf '%s\n' "$person_run" | jq -r '.[] | "- **\(.title) (\(.level))** — \(.step)"'
+fi
+printf '\n## Suggested catalog diff (review; not applied)\n\n```diff\n%s\n```\n' "$diff_text"

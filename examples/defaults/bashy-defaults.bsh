@@ -51,7 +51,8 @@ adopt the default by hiding yours (`bashy kb forget <slug>`; the default
 then shows through). Keep the user's intent; never copy host, user or
 secret details into a page that may be shared.
 
-Default commands: `outpost-profile` (examples/outpost-profile),
+Default commands: `outpost-check` (run as `bashy outpost check`),
+`outpost-profile` (examples/outpost-profile),
 `satellite-member` (examples/satellite-member), `onboard`
 (examples/onboard: the member journey as one resumable sequence),
 `satellite-provision` (examples/satellite-provision; an owner's cloud
@@ -62,6 +63,11 @@ drafts, a lock, a commercial-route final through the service verbs),
 for the locked storyboard, behind examples/film/dag.md), `ask-route`
 (examples/ask-route: who to ask — recorded rule, kb, sprint manager,
 person, with the asking rule and a D2 route row per choice),
+`share-docs` (examples/share-docs: collect documents, approve them on a
+bashy form, share each with chosen members and circles by reference),
+`share-route-satellite` (examples/share-route-satellite: publish one approved
+file through the owner's satellite to one mutual member, then revoke that
+grant when share-docs expires it),
 `record` (examples/record: camera and microphone takes), `cast`
 (examples/cast: a command's terminal output as asciicast v2 under a
 pty/ConPTY, the recorder examples/video uses), `chrome` and `chrome-open`
@@ -100,6 +106,9 @@ PROG=bashy-defaults
 
 # name|path inside the source tree|effects[|door role|provides|route|requires|accepts PTR=RE2]
 DEFAULT_COMMANDS="outpost-profile|examples/outpost-profile/outpost-profile.bsh|read,write,exec
+outpost-check|examples/outpost-check/outpost-check.bsh|read,exec,net
+inventory|examples/inventory/inventory.bsh|read,exec
+vendor-recheck|examples/vendor-recheck/vendor-recheck.bsh|read,exec,net
 satellite-member|examples/satellite-member/satellite-member.bsh|read,write,exec
 onboard|examples/onboard/onboard.bsh|read,write,exec
 satellite-provision|examples/satellite-provision/satellite-provision.bsh|read,write,exec,net
@@ -143,6 +152,8 @@ image-replicate|examples/api-rods/replicate-media.bsh|read,write,exec,net,spend|
 animate-replicate|examples/api-rods/replicate-media.bsh|read,write,exec,net,spend|animate|animate|api|has=jq has=curl has=ffprobe has=python3
 shape-feed|examples/shape-feed/shape-feed.bsh|read,write,exec,net
 ask-route|examples/ask-route/ask-route.bsh|read,write,exec
+share-docs|examples/share-docs/share-docs.bsh|read,write,exec,net
+share-route-satellite|examples/share-route-satellite/share-route-satellite.bsh|read,write,exec,net
 bashy-defaults|examples/defaults/bashy-defaults.bsh|read,write,exec"
 
 usage() {
@@ -249,6 +260,8 @@ cmd_apply() {
     done
     tool_path="$src/examples/api-rods/replicate.yaml"
     if [ -f "$tool_path" ]; then
+        # The child tool command opens the YAML using native filesystem paths.
+        tool_path=$(registry_path "$tool_path")
         if "$(bashy_bin)" tool show replicate-media --json >/dev/null 2>&1; then
             if [ "$force" = 1 ]; then
                 "$(bashy_bin)" tool add --force "$tool_path" >/dev/null || fail "cannot replace replicate-media tool" 1

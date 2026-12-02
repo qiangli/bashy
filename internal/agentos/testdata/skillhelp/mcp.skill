@@ -17,6 +17,9 @@ local MCP client over stdio to a remote site MCP on a satellite.
   serve --transport stdio   run the MCP server over stdio (default)
   serve --transport http    loopback HTTP at /mcp (default 127.0.0.1:0)
   --outpost                 require the bashy-mcp outpost app identity signature (HTTP only)
+                            and add the gateway's typed shape tools (shape_list, shape_show,
+                            shape_diff, shape_wish, shape_preview, shape_verify,
+                            shape_approve, shape_undo), each taking the app by name
   --hosted                  serve callers who have no host (HTTP only): every request carries
                             a master-signed per-call identity; each call runs in a scratch
                             home removed after it, under --timeout (default 1m) and

@@ -266,7 +266,10 @@ vrc=$?
 set -e
 [ "$vrc" -eq 0 ] || { cat "$tmp/verify.json" "$tmp/verify.err" >&2; fail "verify exited $vrc"; }
 expect_eq "verify status" "$(jfield status <"$tmp/verify.json")" verified
-evidence=$(sed -n 's/^    "evidence": "\(.*\)"$/\1/p' "$tmp/verify.json" | head -n 1)
+# The evidence path is the verdict's (verify --json nests it under "verdict"
+# since a version records the spec it was verified against); accept any
+# indentation so the check does not depend on the exact JSON layout.
+evidence=$(sed -n 's/^[[:space:]]*"evidence": "\(.*\)",\{0,1\}$/\1/p' "$tmp/verify.json" | head -n 1)
 [ -s "$evidence" ] || fail "no verifier evidence file ($evidence)"
 tr -d ' \n' <"$evidence" | grep -q '"name":"checks/smoke.bsh","status":"pass"' || fail "evidence does not record checks/smoke.bsh passing"
 ok "verifier ran the app's checks/smoke.bsh (evidence sealed)"

@@ -20,15 +20,7 @@ source:
 created: "2026-11-07T22:03:05Z"
 ---
 
-## Install
-
-```sh
-curl -fsSL https://dhnt.io/install.sh | sh          # macOS / Linux
-```
-
-```powershell
-irm https://dhnt.io/install.ps1 | iex               # Windows PowerShell
-```
+For the installer, upgrades, and troubleshooting, see [outpost: install, check, fix, upgrade](outpost-install-check-fix-upgrade).
 
 ## Pair with a satellite
 
@@ -39,14 +31,6 @@ outpost register --code "$PAIRING_CODE" --server "$SATELLITE_URL" --name "$(host
 ```
 
 `--server` defaults to the official portal and `--name` to this machine's hostname. Pairing into the default config dir installs the per-user OS service and starts the daemon. Save the printed recovery code (also stored under `${XDG_CONFIG_HOME:-$HOME/.config}/matrix/`); it is the only way to re-pair if both the access token and the tunnel are lost. For start-at-boot without login, run `outpost service install` (admin).
-
-## Check
-
-```sh
-outpost status            # pairing, built-ins, outbound (--json available)
-outpost peers status      # other hosts on the account: online/offline
-outpost doctor            # boot readiness
-```
 
 ## Publish apps
 
@@ -78,13 +62,22 @@ outpost ssh "$HOST_NAME" uname -a
 outpost scp ./file "$HOST_NAME":/tmp/file        # --safe for binaries (staged + atomic rename)
 ```
 
-A host shared with you needs no password: the share grant is the authority. Agents pass the password on stdin with `--stdin`.
+A host whose `ssh` app is shared with you needs no password: that grant is the authority (a grant on another app of the same host does not open ssh). Agents pass the password on stdin with `--stdin`.
 
 ## What is shared by default, and keeping a host private
 
-- Built-in routes (shell, desktop, clipboard, ssh, sftp) are ON by default, but only reachable through the satellite by the host owner after elevation and by accounts the owner shares with. Service units ship disabled, except the LAN sshd on port 2222 (mDNS-advertised). Cluster join is opt-in.
-- Nothing is shared with other members until the owner shares a host or app.
-- To keep a host private: do not share it; turn off routes you do not use (`builtins set --shell off --desktop off --clipboard off --ssh off --sftp off`); `--service sshd=off` closes the LAN listener; publish apps only with `--require-login` (and `--elevation-required` where it matters). A machine that should only ssh out can pair with `outpost register --client-only` (it can never be a share target).
+You share apps, never a host. Every share names one app on one host; the built-ins `shell`, `desktop`, `clipboard`, `ssh` (sftp rides on ssh) and `files` are apps like any other, shared by name and only by name:
+
+```bash
+outpost apps share ssh --email bob@example.com      # bob may open an ssh session; nothing else
+outpost apps share board --circle family            # the published app board; shell/desktop/ssh stay closed
+outpost apps shares                                 # every grant on this host, one row per app
+```
+
+- Built-in routes are ON by default for the owner after elevation. A member reaches a built-in only when that built-in is shared with them; a grant on `board` opens neither `shell` nor `ssh`. The console's host share dialog lists the enabled built-ins beside the published apps, same checkbox.
+- Nothing is shared with other members until the owner shares an app. "A host shared with me" in listings means "a host with at least one app shared with me", not a grant of its own.
+- Service units ship disabled, except the LAN sshd on port 2222 (mDNS-advertised). Cluster join is opt-in.
+- To keep a host private: share no app on it; turn off routes you do not use (`builtins set --shell off --desktop off --clipboard off --ssh off --sftp off`); `--service sshd=off` closes the LAN listener; publish apps only with `--require-login` (and `--elevation-required` where it matters). A machine that should only ssh out can pair with `outpost register --client-only` (it can never be a share target).
 
 ## More
 

@@ -22,7 +22,7 @@ Cloud project:
   bashy google auth-guide account=alice@example.com project=my-bashy-gws
   bashy google auth-setup account=alice@example.com project=my-bashy-gws
   bashy google auth-import ~/Downloads/client_secret.json account=alice@example.com
-  bashy google auth-status account=alice@example.com
+  bashy google auth-status account=alice@example.com [slot=youtube]
   bashy google auth-status --vault [account=alice@example.com]
   bashy google auth-export --to-vault account=alice@example.com
   bashy google auth-login account=alice@example.com [scopes=...]   # re-consent, refresh credentials
@@ -44,7 +44,8 @@ compose and send (no modify or delete), Calendar events, Tasks. Bare service nam
 - GWS_CREDENTIALS_FILE: Explicit path to OAuth authorized_user JSON file (optional if imported via auth-import).
 - GWS_SERVICE_ACCOUNT_KEY_FILE: Explicit path to Service Account JSON key file.
 - GWS_CONFIG_ROOT: Base directory for per-account credentials (default: ~/.config/bashy/google).
-  auth-status checks the local file. Use auth-status --vault to check vault
+  auth-status checks the local file (and refreshes an OAuth credential to prove it
+  still works). Use auth-status --vault to check vault presence.
   presence. auth-export --to-vault stores the local file as
   google/<account>/credentials via standard input.
 - GWS_BIN: Override path to the gws executable (default: gws on PATH, else bashy's cached copy).
@@ -404,11 +405,9 @@ def missing_granted_scopes(credentials_file, wanted):
     """Scopes in wanted that the stored credential was not granted. Best
     effort: an unreachable token endpoint reports nothing missing."""
     try:
-        import urllib.parse
-        import urllib.request
-        token = oauth_access_token(credentials_file)
-        with urllib.request.urlopen("https://oauth2.googleapis.com/tokeninfo?access_token=" + urllib.parse.quote(token), timeout=30) as resp:
-            granted = set(json.loads(resp.read()).get("scope", "").split())
+        granted, reason, _ = refresh_probe(credentials_file)
+        if reason:
+            return []
     except Exception:
         return []
     return [w for w in wanted if w.startswith("https://") and w not in granted]
@@ -432,7 +431,7 @@ def resolve_account(shaped, required=True):
     return acct
 
 
-def inspect_credentials(account):
+def inspect_credentials(account, slot=""):
     """Inspect credential configuration without mutating state."""
     cred_env = os.environ.get("GWS_CREDENTIALS_FILE", "").strip()
     sa_env = os.environ.get("GWS_SERVICE_ACCOUNT_KEY_FILE", "").strip()
@@ -449,7 +448,11 @@ def inspect_credentials(account):
     source = "none"
     cred_type = "none"
 
-    if cred_env:
+    if slot:
+        chosen_path = os.path.join(credential_slot_dir(sanitize_account_dir(account), slot), "credentials.json")
+        source = "per_account_slot"
+        cred_type = "authorized_user"
+    elif cred_env:
         chosen_path = os.path.expanduser(cred_env)
         source = "env:GWS_CREDENTIALS_FILE"
         cred_type = "authorized_user"
@@ -509,6 +512,55 @@ def inspect_credentials(account):
         "permissions": oct(mode_bits),
         "mode_ok": mode_ok,
     }
+
+
+def oauth_endpoints():
+    return (
+        os.environ.get("GWS_OAUTH_TOKEN_URL", "https://oauth2.googleapis.com/token"),
+        os.environ.get("GWS_OAUTH_TOKENINFO_URL", "https://oauth2.googleapis.com/tokeninfo"),
+    )
+
+
+def refresh_oauth_token(credentials_file):
+    """Refresh an authorized_user credential without ever exposing its tokens."""
+    import urllib.error
+    import urllib.parse
+    import urllib.request
+    with open(credentials_file, "r", encoding="utf-8") as fh:
+        c = json.load(fh)
+    if c.get("type") != "authorized_user":
+        return None, "unsupported_credential", ""
+    data = urllib.parse.urlencode({"client_id": c["client_id"], "client_secret": c["client_secret"],
+                                   "refresh_token": c["refresh_token"], "grant_type": "refresh_token"}).encode()
+    token_url, _ = oauth_endpoints()
+    try:
+        with urllib.request.urlopen(token_url, data=data, timeout=30) as resp:
+            return json.loads(resp.read()), "", ""
+    except urllib.error.HTTPError as exc:
+        detail = exc.read().decode("utf-8", "replace")[-400:]
+        reason = "reauth_required" if "invalid_grant" in detail else f"http_{exc.code}"
+        return None, reason, detail
+    except (OSError, ValueError, KeyError, json.JSONDecodeError) as exc:
+        return None, "refresh_failed", str(exc)
+
+
+def refresh_probe(credentials_file):
+    """Return the granted scopes after a refresh probe; never return a token."""
+    import urllib.parse
+    import urllib.request
+    refreshed, reason, detail = refresh_oauth_token(credentials_file)
+    if reason:
+        return [], reason, detail
+    granted = set(str(refreshed.get("scope", "")).split())
+    token = refreshed.get("access_token", "")
+    if token and not granted:
+        _, tokeninfo_url = oauth_endpoints()
+        try:
+            with urllib.request.urlopen(tokeninfo_url + "?access_token=" + urllib.parse.quote(token), timeout=30) as resp:
+                granted = set(str(json.loads(resp.read()).get("scope", "")).split())
+        except Exception:
+            pass
+    return sorted(scope for scope in granted if scope), "", ""
 
 
 def require_credentials(shaped):
@@ -686,7 +738,32 @@ def handle_auth_guide(parsed):
 def handle_auth_status(parsed):
     shaped = parsed["shaped"]
     account = resolve_account(shaped, required=False)
-    info = inspect_credentials(account)
+    slot = shaped.pop("slot", "")
+    info = inspect_credentials(account, slot)
+    if slot:
+        info["slot"] = slot
+    if info.get("ready") and info.get("credential_type") == "authorized_user":
+        try:
+            scopes, reason, _ = refresh_probe(info["credentials_file"])
+            if reason:
+                raise RuntimeError(reason)
+            info["granted_scopes"] = scopes
+            info["refresh_checked"] = True
+        except RuntimeError as exc:
+            reason = str(exc)
+            if reason == "reauth_required":
+                info.update(
+                    ready=False,
+                    error_code="REAUTH_REQUIRED",
+                    reason=reason,
+                    refresh_checked=True,
+                    granted_scopes=[],
+                    message="OAuth refresh was refused; sign in again.",
+                )
+                if slot == "youtube":
+                    info["reauth"] = youtube_fix(account)["grant_scope"]
+            else:
+                info.update(refresh_checked=False, granted_scopes=[], refresh_error=reason)
     emit_json(info)
     sys.exit(0 if info.get("ready") else 1)
 
@@ -840,7 +917,7 @@ def handle_auth_import(parsed):
     gws_bin = find_gws_bin()
     env = dict(os.environ)
     env["GOOGLE_WORKSPACE_CLI_CONFIG_DIR"] = acct_dir
-    apis = enable_apis(client_project(acct_dir, shaped.get("project"))) if not slot else {"status": "skipped", "reason": "slot login; enable its API separately"}
+    apis = enable_apis(client_project(acct_dir, shaped.get("project")))
     login_rc = run_gws_login(gws_bin + ["auth", "login"] + scope_login_args(scopes), env)
     if login_rc != 0:
         fail(
@@ -1172,7 +1249,7 @@ def handle_auth_login(parsed):
     missing = missing_granted_scopes(target_creds, scope_login_args(scopes)[1].split(","))
     if missing:
         fail("SCOPE_NOT_GRANTED",
-             "Google did not grant: " + ", ".join(missing) + ". On the consent page tick the checkbox for each permission (granular consent), then run auth-login again.",
+             "Google did not grant: " + ", ".join(missing) + ". Pick the same account as the target channel, and tick the permission if a checkbox is shown (granular consent), then run auth-login again.",
              extra={"missing": missing, "retry": f"bashy google auth-login account={account}" + (f" slot={slot}" if slot else "") + f" scopes={scopes}"})
     emit_json({
         "ok": True,
@@ -1307,21 +1384,6 @@ def youtube_fix(account):
     }
 
 
-def oauth_access_token(credentials_file):
-    """Exchange an authorized_user refresh token for an access token. The
-    token is held in memory only; nothing is printed or written."""
-    import urllib.parse
-    import urllib.request
-    with open(credentials_file, "r", encoding="utf-8") as fh:
-        c = json.load(fh)
-    if c.get("type") != "authorized_user":
-        fail("UNSUPPORTED_CREDENTIAL", "youtube-upload needs an authorized_user (OAuth) credential for the channel owner")
-    data = urllib.parse.urlencode({"client_id": c["client_id"], "client_secret": c["client_secret"],
-                                   "refresh_token": c["refresh_token"], "grant_type": "refresh_token"}).encode()
-    with urllib.request.urlopen("https://oauth2.googleapis.com/token", data=data, timeout=30) as resp:
-        return json.loads(resp.read())["access_token"]
-
-
 def handle_youtube_upload(cred_info, positionals, shaped, dry_run):
     import urllib.error
     import urllib.request
@@ -1349,9 +1411,18 @@ def handle_youtube_upload(cred_info, positionals, shaped, dry_run):
     slot_creds = os.path.join(credential_slot_dir(sanitize_account_dir(account), "youtube"), "credentials.json")
     if not os.path.isfile(slot_creds):
         fail("YOUTUBE_NOT_GRANTED", "no YouTube credential for this account yet", extra={"fix": youtube_fix(account)})
-    token = oauth_access_token(slot_creds)
+    refreshed, reason, detail = refresh_oauth_token(slot_creds)
+    if reason:
+        if reason == "reauth_required":
+            fail("YOUTUBE_REFUSED", "YouTube authorization needs sign-in again (reauth_required)",
+                 extra={"reason": "reauth_required", "fix": youtube_fix(account), "detail": detail})
+        fail("YOUTUBE_REFUSED", "YouTube authorization refresh failed", extra={"reason": reason, "fix": youtube_fix(account), "detail": detail})
+    token = refreshed.get("access_token")
+    if not token:
+        fail("YOUTUBE_REFUSED", "YouTube authorization refresh returned no access token", extra={"reason": "refresh_failed", "fix": youtube_fix(account)})
     mime = mimetypes.guess_type(path)[0] or "video/*"
-    start = urllib.request.Request(YOUTUBE_UPLOAD_URL, data=json.dumps(meta).encode(), method="POST", headers={
+    upload_url = os.environ.get("GWS_YOUTUBE_UPLOAD_URL", YOUTUBE_UPLOAD_URL)
+    start = urllib.request.Request(upload_url, data=json.dumps(meta).encode(), method="POST", headers={
         "Authorization": "Bearer " + token, "Content-Type": "application/json; charset=UTF-8",
         "X-Upload-Content-Type": mime, "X-Upload-Content-Length": str(size)})
     try:
@@ -1373,7 +1444,7 @@ def handle_youtube_upload(cred_info, positionals, shaped, dry_run):
         except urllib.error.HTTPError as e:
             fail("YOUTUBE_UPLOAD_FAILED", f"upload failed (HTTP {e.code})", extra={"detail": e.read().decode("utf-8", "replace")[-400:]})
     vid = video.get("id", "")
-    emit_json({"ok": True, "verb": "youtube-upload", "account": account, "id": vid, "privacy": privacy,
+    emit_json({"ok": True, "verb": "youtube-upload", "account": account, "id": vid, "channelId": video.get("channelId", ""), "privacy": privacy,
                "url": f"https://youtu.be/{vid}", "embed": f"https://www.youtube-nocookie.com/embed/{vid}",
                "title": meta["snippet"]["title"]})
     sys.exit(0)
@@ -1398,6 +1469,9 @@ def main(
     env_no_browser="",
     env_gcloud="",
     env_hosted="",
+    env_oauth_token_url="",
+    env_oauth_tokeninfo_url="",
+    env_youtube_upload_url="",
     *args,
 ):
     apply_caller_env(
@@ -1420,6 +1494,9 @@ def main(
             "GWS_NO_BROWSER": str(env_no_browser),
             "GWS_GCLOUD_BIN": str(env_gcloud),
             "BASHY_HOSTED": str(env_hosted),
+            "GWS_OAUTH_TOKEN_URL": str(env_oauth_token_url),
+            "GWS_OAUTH_TOKENINFO_URL": str(env_oauth_tokeninfo_url),
+            "GWS_YOUTUBE_UPLOAD_URL": str(env_youtube_upload_url),
         }
     )
     raw_args = [str(a) for a in args]
@@ -2240,6 +2317,9 @@ py.main \
   "${GWS_NO_BROWSER:-}" \
   "${GWS_GCLOUD_BIN:-}" \
   "${BASHY_HOSTED:-}" \
+  "${GWS_OAUTH_TOKEN_URL:-}" \
+  "${GWS_OAUTH_TOKENINFO_URL:-}" \
+  "${GWS_YOUTUBE_UPLOAD_URL:-}" \
   "$@"
 
 

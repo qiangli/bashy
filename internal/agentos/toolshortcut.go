@@ -33,6 +33,7 @@ package agentos
 // is simply a second session with its own id.
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"os"
@@ -356,14 +357,21 @@ func dispatchToolShortcut(toolName string, args []string, stdin *os.File, stdout
 		// Raw passthrough to the vendor CLI: the binary on PATH, exactly
 		// what the operator would run by hand. Only when nothing on PATH
 		// (or the user bins) answers do we fall back to the session's own
-		// resolved binary (the managed pin, computed without side
-		// effects) — a managed-only tool must still answer `-- --version`.
+		// binary, the managed pin, INSTALLED on first use like every other
+		// launch path (download, digest-verify, cache). On a fresh host this
+		// is how `bashy opencode -- run ...` works with nothing installed:
+		// the chicken-and-egg of the first agent (owner 2026-12-01).
 		bin := chat.ResolveToolBinary(t.Binary())
 		if bin == "" {
 			if l, err := agentlaunch.Resolve(agent, agentlaunch.Options{
 				Steer: true, Attended: true, AllowUnsafe: opts.yolo, DryRun: true,
 			}); err == nil && strings.TrimSpace(l.Tool) != "" {
-				bin = l.Tool
+				path, err := agentlaunch.EnsureManaged(context.Background(), l)
+				if err != nil {
+					fmt.Fprintf(stderr, "bashy %s: %v\n", t.Name, err)
+					return 1
+				}
+				bin = path
 			} else {
 				bin = t.Binary()
 			}

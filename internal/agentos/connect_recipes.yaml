@@ -1,0 +1,263 @@
+# Browser steps run only until the first human permission prompt.
+# Each step also appears, in order, on the generated copy sheet.
+# automation records the vendor's terms; only ui: allowed may set browser: true.
+# desktop records the vendor's own desktop app from the vendor's pages: every
+# operating system is listed (status none where there is no build), and
+# local_mcp says whether the app runs local MCP servers. reuse does not inherit it.
+chatgpt:
+  title: ChatGPT
+  settings: https://chatgpt.com/plugins
+  reference: https://learn.chatgpt.com/docs/build-plugins
+  browser: true
+  handoff: 'text=I understand'
+  inline_handoff: true
+  steps:
+    - {instruction: Open Add in the plugin directory., open: 'xpath=//button[@aria-haspopup="menu" and (@aria-label="Add" or normalize-space(.)="Add")]', key: Enter}
+    - {instruction: Select “Add custom MCP server”., open: 'xpath=//*[@role="menuitem" and normalize-space(.)="Add custom MCP server"]'}
+    - {instruction: Enter “bashy shapeware” in Name., field: 'label=Name', value: name}
+    - {instruction: Enter “Connect to bashy shapeware” in Description., field: 'label=Description', value: description}
+    - {instruction: Paste the MCP server URL into Server URL and leave authentication set to OAuth., field: 'label=Server URL', value: endpoint}
+    - {instruction: Review the trust notice and select “I understand”. Choose “Create as a plugin”.}
+    - {instruction: On the resulting plugin page open Apps and choose Connect. Sign in and review the OAuth permissions in the browser.}
+  free_tier:
+    custom: "no"
+    conditions: Custom MCP servers need Plus, Pro, Business, Enterprise or Edu; sources disagree on read versus write per plan
+    verified: docs 2026-12-01
+    sources: [https://coworker.ai/blog/chatgpt-mcp, https://hatchable.com/articles/how-to-add-an-mcp-server-to-chatgpt]
+  automation:
+    ui: allowed
+    basis: The terms bar programmatic extraction of data or Output; filling the person's own connector form, started by them in their browser and stopped before the trust notice, extracts nothing
+    verified: docs 2026-12-01
+    sources: [https://openai.com/policies/terms-of-use/]
+  desktop:
+    app: ChatGPT desktop app
+    macos: {status: available, url: "https://chatgpt.com/download/", note: macOS 14 or later}
+    windows: {status: available, url: "https://learn.chatgpt.com/docs/windows/windows-app", note: "Microsoft installer, or winget install --id 9PLM9XGG6VKS -s msstore"}
+    linux: {status: preview, url: "https://learn.chatgpt.com/docs/linux/linux-app", note: "Ubuntu 24.04 and 26.04, Debian 13, Fedora 43 and 44, Arch; x64 and ARM64"}
+    local_mcp: "yes"
+    install: Settings, MCP servers, add a server and choose STDIO; the list is shared with the Codex CLI and IDE extension (~/.codex/config.toml)
+    remote: unknown
+    note: The app combines Chat, Work and Codex. OpenAI documents local servers for the shared Codex configuration; ChatGPT on the web does not read it. The same settings page also adds a Streamable HTTP server by URL.
+    verified: docs 2026-12-01
+    sources: [https://help.openai.com/en/articles/9275200-chatgpt-desktop-app, https://learn.chatgpt.com/docs/app, https://learn.chatgpt.com/docs/windows/windows-app, https://learn.chatgpt.com/docs/linux/linux-app, https://learn.chatgpt.com/docs/extend/mcp]
+dots:
+  title: dots
+  reuse: chatgpt
+  note: Open dots in the same ChatGPT account and workspace after connecting the plugin.
+claude:
+  title: Claude
+  settings: https://claude.ai/plugins/yours
+  reference: https://www.anthropic.com/legal/consumer-terms
+  note: The consumer terms restrict automated access to the settings UI. Use the guided steps.
+  cli:
+    argv: [claude, mcp, add, --transport, http, --scope, user, bashy-shapeware, "{endpoint}"]
+  steps:
+    - {instruction: In Plugins choose Add and then “Add custom connector”.}
+    - {instruction: Enter “bashy shapeware” and paste the MCP server URL.}
+    - {instruction: Review the trust notice and choose Continue. Leave “Sign in now” selected.}
+    - {instruction: Use the detected OAuth client registration option. Choose Add and complete sign-in and OAuth approval in the browser.}
+  free_tier:
+    custom: limited
+    limit: 1 custom connector
+    conditions: Pro, Max, Team and Enterprise have no limit
+    verified: docs 2026-12-01
+    sources: [https://safeguard.sh/resources/blog/add-custom-connector-claude-remote-mcp-steps, https://glasp.co/posts/mcp-how-to-add-an-mcp-server-to-claude]
+  automation:
+    ui: guide-only
+    basis: The consumer terms bar access to the services through automated or non-human means except with an API key
+    verified: docs 2026-12-01
+    sources: [https://www.anthropic.com/legal/consumer-terms]
+  desktop:
+    app: Claude Desktop
+    macos: {status: available, url: "https://claude.com/download"}
+    windows: {status: available, url: "https://claude.com/download", note: x64 and ARM64}
+    linux: {status: beta, url: "https://code.claude.com/docs/en/desktop-linux", note: "Ubuntu 22.04 or later, Debian 12 or later; x86_64 and arm64; apt install claude-desktop"}
+    local_mcp: "yes"
+    install: Settings, Desktop app, Extensions; a one-file desktop extension (.mcpb) installs from Advanced settings, Extension Developer, Install Extension
+    remote: "yes"
+    note: Remote connectors work on web, mobile, Cowork, Desktop and Claude Code. Desktop extensions run locally and are only in Claude Desktop and Claude Code, not on web or mobile.
+    verified: docs 2026-12-01
+    sources: [https://claude.com/download, https://code.claude.com/docs/en/desktop-linux, https://support.claude.com/en/articles/10949351-getting-started-with-local-mcp-servers-on-claude-desktop, https://support.claude.com/en/articles/11725091-when-to-use-desktop-and-web-connectors]
+duet:
+  title: Claude Duet
+  reuse: claude
+  note: Duet is a research preview. Availability and reuse of the account connector are checked in V12.
+  free_tier:
+    custom: "no"
+    conditions: Duet itself needs Pro, Max or Ultra (research preview with a waitlist; US, India, Indonesia, Brazil and Japan)
+    verified: live 2026-12-01
+    sources: [https://claude.com/product/claude-duet]
+gemini:
+  title: Gemini
+  settings: https://gemini.google.com/apps
+  reference: https://support.google.com/gemini/answer/17209137?hl=en
+  note: Connected Apps availability depends on account eligibility and History.
+  cli:
+    argv: [gemini, mcp, add, --scope, user, --transport, http, bashy-shapeware, "{endpoint}"]
+  steps:
+    - {instruction: Open the Gemini connectors page (gemini.google.com/apps opens Connectors) and choose “+ Custom”.}
+    - {instruction: In “Connect to an MCP server” paste the MCP server URL and leave Client ID and Client secret empty.}
+    - {instruction: Click Next. Accept the custom-app notice and complete sign-in and OAuth approval in the browser.}
+  free_tier:
+    custom: "yes"
+    conditions: US, 18 or older, personal Google account, Keep Activity on, web app, English; no fee found
+    verified: docs 2026-12-01
+    sources: [https://www.usecarly.com/blog/gemini-mcp/, https://digestai.news/story/gemini-app-now-lets-users-register-custom-mcp-servers]
+  automation:
+    ui: unknown
+    basis: The terms bar automated access against machine-readable instructions; no ruling found on filling one's own settings form, so the sheet is used until checked
+    verified: docs 2026-12-01
+    sources: [https://policies.google.com/terms]
+  desktop:
+    app: Gemini desktop app
+    macos: {status: available, url: "https://gemini.google/desktop/", note: "Apple silicon, macOS 15 or later"}
+    windows: {status: available, url: "https://gemini.google/desktop/", note: "Windows 10 or later, x64 and ARM64"}
+    linux: {status: none}
+    local_mcp: unknown
+    remote: unknown
+    note: Google documents no local MCP servers for the desktop app. A custom app is added by URL in the web app only, and Google names the web and mobile apps, not the desktop app, as the places to use it.
+    verified: docs 2026-12-01
+    sources: [https://gemini.google/desktop/, "https://support.google.com/gemini/answer/17209137?hl=en"]
+spark:
+  title: Gemini Spark
+  reuse: gemini
+  note: Use the connected app in Spark with the same Gemini account.
+  free_tier:
+    custom: unknown
+    conditions: Spark (tasks) reported free in the US from 2026-11-17; some sources limit custom apps to Spark tasks
+    verified: docs 2026-12-01
+    sources: [https://www.3daistudio.com/3d-generator-ai-comparison-alternatives-guide/gemini-mcp]
+muse:
+  title: Muse
+  settings: https://dev.meta.ai/products/connectors
+  reference: https://dev.meta.ai/products/connectors
+  note: The hosted settings have no custom connector URL field. An owner can apply for the Meta AI Connectors preview.
+  cli:
+    settings_file: .muse/settings.json
+    server_map: mcpServers
+    entry: {type: streamable_http, url: "{endpoint}"}
+  steps:
+    - {instruction: Open Meta AI Connectors and choose “Apply for early access”. If accepted follow the developer onboarding and invite testers.}
+  free_tier:
+    custom: "no"
+    conditions: No custom connector by URL on any plan; third parties go through the Meta AI Connectors early access
+    verified: live 2026-12-01
+  automation:
+    ui: guide-only
+    basis: There is no connector URL field to fill; the early-access application is the person's own
+    verified: live 2026-12-01
+  desktop:
+    app: Meta AI desktop app
+    macos: {status: available, url: "https://ai.meta.com/meta-ai/download/"}
+    windows: {status: none}
+    linux: {status: none}
+    local_mcp: unknown
+    remote: "no"
+    note: Meta's download page offers a macOS build only and names no MCP or connector support. There is no custom connector by URL to share with the app.
+    verified: docs 2026-12-01
+    sources: [https://ai.meta.com/meta-ai/download/]
+codex:
+  title: Codex CLI
+  reference: https://learn.chatgpt.com/docs/extend/mcp
+  cli:
+    argv: [codex, mcp, add, bashy-shapeware, --url, "{endpoint}"]
+  desktop:
+    app: ChatGPT desktop app (Codex)
+    macos: {status: available, url: "https://chatgpt.com/download/", note: macOS 14 or later}
+    windows: {status: available, url: "https://learn.chatgpt.com/docs/windows/windows-app", note: "Microsoft installer, or winget install --id 9PLM9XGG6VKS -s msstore"}
+    linux: {status: preview, url: "https://learn.chatgpt.com/docs/linux/linux-app", note: "Ubuntu 24.04 and 26.04, Debian 13, Fedora 43 and 44, Arch; x64 and ARM64"}
+    local_mcp: "yes"
+    install: Settings, MCP servers, add a server and choose STDIO; or edit ~/.codex/config.toml, which the app shares with the Codex CLI and IDE extension
+    remote: "yes"
+    note: Codex is part of the ChatGPT desktop app; the earlier Codex app updates to it. A server added with codex mcp add is in the shared configuration, so the app has it too.
+    verified: docs 2026-12-01
+    sources: [https://learn.chatgpt.com/docs/app, https://learn.chatgpt.com/docs/windows/windows-app, https://learn.chatgpt.com/docs/linux/linux-app, https://learn.chatgpt.com/docs/extend/mcp, https://chatgpt.com/download/]
+opencode:
+  title: OpenCode
+  reference: https://opencode.ai/docs/mcp-servers/
+  cli:
+    argv: [opencode, mcp, add, bashy-shapeware, --global, --url, "{endpoint}"]
+  free_tier:
+    custom: "yes"
+    conditions: The console lists twelve $0 models, but free-tier chat models require an OpenCode account; several are time-limited and one is region-restricted
+    verified: docs 2026-12-01
+    sources: [https://opencode.ai/docs/zen]
+grok:
+  title: Grok
+  settings: https://grok.com/connectors
+  reference: https://docs.grok.com/grok/connectors
+  note: The MCP server must be reachable on the public internet; xAI rejects localhost and private ranges.
+  steps:
+    - {instruction: Open the Grok connectors page and choose “New Connector”.}
+    - {instruction: Select “Custom” and paste the MCP server URL.}
+    - {instruction: Complete any required authentication in the browser. Grok then discovers the server's tools.}
+  free_tier:
+    custom: unknown
+    conditions: The connectors page says connectors are available to all Grok users but says nothing specific about the custom MCP option; on Business and Enterprise a team admin provisions the connector in the cloud console first
+    verified: docs 2026-12-01
+    sources: [https://docs.grok.com/grok/connectors]
+  automation:
+    ui: unknown
+    basis: xAI's terms were not checked for filling the person's own connector form, so the guided sheet is used until they are
+    verified: docs 2026-12-01
+perplexity:
+  title: Perplexity
+  settings: https://www.perplexity.ai/computer/plugins
+  reference: https://www.perplexity.ai/help-center/en/articles/13915507-adding-custom-remote-connectors
+  note: A custom remote connector needs a paid plan; for members of an organization an administrator must first allow custom connectors.
+  steps:
+    - {instruction: 'Open Plugins and choose “Add custom”, then “Add MCP connector”.'}
+    - {instruction: 'Select “Remote”, enter “bashy shapeware” as the name and paste the MCP server URL (https only).'}
+    - {instruction: 'Under Advanced choose OAuth as the authentication method, tick the risk acknowledgement and select Add.'}
+    - {instruction: Select the connector card to run the authentication flow and enable it.}
+  free_tier:
+    custom: "no"
+    conditions: The 2026-03-13 changelog names Pro, Max and Enterprise subscribers; the help-center article names no consumer plan
+    verified: docs 2026-12-01
+    sources: [https://www.perplexity.ai/changelog/what-we-shipped---march-13-2026, https://www.perplexity.ai/help-center/en/articles/13915507-adding-custom-remote-connectors]
+  automation:
+    ui: unknown
+    basis: Perplexity's terms were not checked for filling the person's own connector form, so the guided sheet is used until they are
+    verified: docs 2026-12-01
+vscode:
+  title: VS Code Copilot
+  reference: https://code.visualstudio.com/docs/copilot/customization/mcp-servers
+  cli:
+    argv: [code, --add-mcp, '{"name":"bashy-shapeware","type":"http","url":"{endpoint}"}']
+  free_tier:
+    custom: "yes"
+    conditions: GitHub documents the MCP servers policy as applying only to Copilot Business and Enterprise members; Copilot Free, Pro and Pro+ are not governed by it, and usage counts against the plan's allowance
+    verified: docs 2026-12-01
+    sources: [https://docs.github.com/en/copilot/how-tos/provide-context/use-mcp/use-the-github-mcp-server]
+cursor:
+  title: Cursor
+  reference: https://cursor.com/docs/mcp/install-links
+  note: Cursor's own plan pages list MCP servers as a paid-plan feature; secondary sources agree and the pricing page was unreachable at verification.
+  cli:
+    settings_file: .cursor/mcp.json
+    server_map: mcpServers
+    entry: {url: "{endpoint}"}
+kiro:
+  title: Kiro
+  reference: https://kiro.dev/docs/mcp/configuration/
+  cli:
+    settings_file: .kiro/settings/mcp.json
+    server_map: mcpServers
+    entry: {url: "{endpoint}"}
+  free_tier:
+    custom: "yes"
+    conditions: The perpetual Kiro Free tier includes 50 credits a month on open-weight models and Claude Sonnet 4.5 with limits; free users cannot buy add-on credits, and the free tier is not offered for Kiro Enterprise or AWS GovCloud (US)
+    verified: docs 2026-12-01
+    sources: [https://kiro.dev/pricing/]
+cline:
+  title: Cline
+  reference: https://docs.cline.bot/mcp/configuring-mcp-servers
+  note: Prefer the CLI over editing the settings file; a JSON entry without type streamableHttp falls back to legacy SSE.
+  cli:
+    argv: [cline, mcp, add, bashy-shapeware, "{endpoint}", --transport, http, --yes]
+qwen-code:
+  title: Qwen Code
+  reference: https://qwenlm.github.io/qwen-code-docs/en/users/features/mcp/
+  note: The Qwen Chat web app has no documented route for a custom MCP server; this entry is the CLI.
+  cli:
+    argv: [qwen, mcp, add, --scope, user, --transport, http, bashy-shapeware, "{endpoint}"]

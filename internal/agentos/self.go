@@ -53,6 +53,7 @@ destination path.`,
 		selfPruneCmd(),
 		selfOCICmd(),
 		selfFixedPointCmd(), selfRunnerStageCmd(),
+		selfRefreshSrcCmd(),
 	)
 	return cmd
 }
@@ -308,8 +309,14 @@ func selfInstallDefaults(bashy string, out io.Writer, run func(name string, arg 
 	later := fmt.Sprintf("bashy src fetch bashy && bashy --bashsharp %q apply", script)
 	// Only a first install sets defaults up. When the source pin is already
 	// there (an upgrade, a reinstall), leave the host's setup alone; refreshing
-	// is a deliberate `bashy-defaults merge --upgrade`.
+	// is a deliberate `bashy-defaults merge --upgrade`. The checkout itself is
+	// moved to the installed release, so adapters and that merge read this
+	// release's source; a checkout that cannot be moved without losing work is
+	// left alone and the installed bashy says why.
 	if _, err := os.Stat(pin); err == nil {
+		if err := run(bashy, "self", "refresh-src"); err != nil {
+			fmt.Fprintf(out, "source pin: not refreshed (%v); later: bashy self refresh-src\n", err)
+		}
 		fmt.Fprintf(out, "defaults: already set up (source pin present); skipped. To take this release's defaults: bashy --bashsharp %q merge --upgrade\n", script)
 		return
 	}

@@ -1,0 +1,672 @@
+#!/usr/bin/env -S bashy --bashsharp
+
+~~~skill as guide
+---
+name: outpost-check
+description: Check this computer's Outpost release, boot service, pairing and relay. Read-only. Run bashy outpost check and follow the single next step.
+metadata:
+  requires: "has=bashy"
+---
+# Check this computer's outpost
+
+Run `bashy outpost check` or `bashy outpost check --json`. The JSON schema
+is `bashy-outpost-check-v1`. Read `next_step` for the first action, or
+`null` when there is no action to take. The guide is
+`bashy kb show outpost-install-check-fix-upgrade`.
+~~~
+
+set -eu
+export BASHY_HINTS=off
+
+case "${1:-}" in
+    "") json=0 ;;
+    --json) json=1 ;;
+    --skill) sed -n '/^~~~skill as guide$/,/^~~~$/p' "$0" | sed '1d;$d'; exit ;;
+    -h|--help) echo 'Usage: bashy outpost check [--json|--skill]'; exit ;;
+    *) echo 'Usage: bashy outpost check [--json|--skill]' >&2; exit 2 ;;
+esac
+if [ "$#" -gt 1 ]; then exit 2; fi
+
+# Bashy answers uname, ps and id itself. A host tool on PATH is asked first,
+# because the pure-Go ps reads live processes only on Linux.
+host() {
+    local tool
+    tool=$(command -v "$1" 2>/dev/null) || return 127
+    shift
+    "$tool" "$@"
+}
+
+case "$(host uname -s 2>/dev/null || uname -s)" in
+    Darwin) os=macos ;;
+    Linux) os=linux ;;
+    *) os=windows ;;
+esac
+me=$(id -un 2>/dev/null || :)
+me=${me##*\\}
+if [ -z "$me" ]; then me=${USER:-${USERNAME:-}}; fi
+install='curl -fsSL https://dhnt.io/install.sh | sh'
+service_install='sudo -- "$(command -v outpost)" service install --system'
+if [ "$os" = windows ]; then
+    install='irm https://dhnt.io/install.ps1 | iex'
+    service_install='outpost service install --system'
+fi
+kb=outpost-install-check-fix-upgrade
+admin_addr=${OUTPOST_ADMIN_ADDR:-127.0.0.1:17777}
+admin_port=${admin_addr##*:}
+rows=
+procs=
+proc_lines=
+next=
+have=0
+total=0
+
+json_string() {
+    local value=$1 i control escape
+    value=${value//\\/\\\\}
+    value=${value//\"/\\\"}
+    for ((i=1; i<32; i++)); do
+        printf -v escape '\\u%04x' "$i"
+        printf -v control '%b' "$escape"
+        value=${value//"$control"/"$escape"}
+    done
+    printf '"%s"' "$value"
+}
+
+read_json() { jq -r "$@" 2>/dev/null || :; }
+
+# A path quoted for the shell the command is pasted into.
+quote_path() {
+    local value=$1
+    if [ "$os" = windows ]; then
+        value=${value//\//\\}
+        printf "'%s'" "${value//\'/\'\'}"
+    else
+        printf "'%s'" "${value//\'/\'\\\'\'}"
+    fi
+}
+
+same_user() { [ -n "$1" ] && [ "${1,,}" = "${2,,}" ]; }
+
+# An old Outpost rejects flags it does not know, so a flag is passed only
+# when the installed build lists it in its own help.
+has_flag() {
+    local flag=$1 text
+    shift
+    text=$(outpost help "$@" 2>/dev/null || :)
+    [[ $text == *"$flag"* ]]
+}
+http() { curl -q --connect-timeout 2 --max-time 3 -fs "$@"; }
+
+row() {
+    local item=$1 status=$2 detail=$3 action=${4:-}
+    total=$((total + 1))
+    case "$status" in
+        ok) have=$((have + 1)) ;;
+        missing|add|check|offline)
+            if [ -z "$next" ]; then next=$action; fi ;;
+    esac
+    if [ "$json" = 1 ]; then
+        rows="$rows${rows:+,}{\"item\":$(json_string "$item"),\"status\":$(json_string "$status"),\"detail\":$(json_string "$detail"),\"next\":$(json_string "$action")}"
+    else
+        printf '%-14s %-9s %s\n' "$item" "$status" "$detail"
+    fi
+}
+
+# The installer targets the promoted Bashy release, which carries both binaries.
+# Resolve an unstamped commit against published product pins or Outpost tags.
+version_key() {
+    # A promoted release can carry the stamp of the byte-identical -dev build.
+    printf '%s\n' "$(json_string "${1%-dev}")" | jq -c -r ' capture("^v(?<major>0|[1-9][0-9]*)\\.(?<minor>0|[1-9][0-9]*)\\.(?<patch>0|[1-9][0-9]*)(?:-(?<pre>[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*))?(?:\\+[0-9A-Za-z.-]+)?$") |
+        [(.major|tonumber),(.minor|tonumber),(.patch|tonumber),(.pre == null),
+         ((.pre // "") | split(".") | map(if test("^[0-9]+$") then [0,tonumber] else [1,.] end))]'
+}
+
+release_pin() {
+    local tag=$1 pin
+    pin=$(http "https://raw.githubusercontent.com/qiangli/bashy/$tag/go.mod" |
+        sed -nE 's|^[[:space:]]*(require[[:space:]]+)?github\.com/qiangli/outpost[[:space:]]+v[^[:space:]]*-([0-9a-f]{12})([[:space:]].*)?$|\2|p')
+    if [ -z "$pin" ]; then
+        pin=$(http "https://raw.githubusercontent.com/qiangli/bashy/$tag/.sibling-pins" |
+            sed -nE 's/^outpost=([0-9a-f]{40})$/\1/p')
+    fi
+    printf '%s' "$pin"
+}
+
+release_pin_matches() {
+    local pin
+    pin=$(release_pin "$1")
+    [ -n "$pin" ] && [[ $commit == "$pin"* || $pin == "$commit"* ]]
+}
+
+release_for_commit() {
+    local tags tag
+    [[ $commit =~ ^[0-9a-f]{7,40}$ ]] || return 0
+    if [ -n "$latest_pin" ] && [[ $commit == "$latest_pin"* || $latest_pin == "$commit"* ]]; then
+        printf '%s\n' "$latest"
+        return
+    fi
+    tags=$(http 'https://api.github.com/repos/qiangli/outpost/tags?per_page=100' |
+        read_json "$(json_string "$commit") as \$commit | "'first(.[] | select(.name | startswith("v")) | select(.commit.sha | startswith($commit)) | .name) // empty')
+    if [ -n "$tags" ]; then
+        printf '%s\n' "$tags"
+        return
+    fi
+    tags=$(http 'https://api.github.com/repos/qiangli/bashy/releases?per_page=12' |
+        read_json "$(json_string "$latest") as \$latest | "'.[] | select(.draft == false and .prerelease == false and .tag_name != $latest) | .tag_name')
+    while IFS= read -r tag; do
+        [[ $tag =~ ^v[0-9][0-9A-Za-z.-]*$ ]] || continue
+        if release_pin_matches "$tag"; then
+            printf '%s\n' "$tag"
+            return
+        fi
+    done <<< "$tags"
+}
+
+check_release() {
+    local build version version_text current_key latest_key commit latest latest_pin dirty ancestry
+    build=
+    if [ "$version_json" = 1 ]; then build=$(outpost version --json 2>/dev/null || :); fi
+    build=$(printf '%s' "$build" | read_json -c 'objects')
+    version=$(printf '%s' "$build" | read_json '.version // empty')
+    commit=$(printf '%s' "$build" | read_json '.commit // empty')
+    dirty=$(printf '%s' "$build" | read_json '.dirty // false')
+    if [ -z "$version$commit" ]; then
+        version_text=$(outpost version 2>/dev/null || outpost --version 2>/dev/null || :)
+        version_text=${version_text%%$'\n'*}
+        version=$(printf '%s\n' "$version_text" | sed -nE 's/^(outpost( version)? )?(v[0-9][0-9A-Za-z.+-]*).*$/\3/p')
+        commit=$(printf '%s\n' "$version_text" | sed -nE 's/^(outpost( version)? )?([0-9a-f]{7,40})([- (].*)?$/\3/p')
+        if [[ $version_text == *-dirty* ]]; then dirty=true; fi
+    fi
+    # As in the installer, a configured release mirror owns its latest tag.
+    case "${BASHY_RELEASE_BASE:-}" in
+        "")
+            latest=$(http 'https://api.github.com/repos/qiangli/bashy/releases/latest' | read_json '.tag_name // empty')
+            if [ -z "$latest" ]; then
+                # The public release redirect also works when GitHub rate-limits its API.
+                latest=$(http -I 'https://github.com/qiangli/bashy/releases/latest' |
+                    tr -d '\r' | sed -nE 's|^[Ll]ocation: https://github.com/qiangli/bashy/releases/tag/([^/]+)$|\1|p')
+            fi ;;
+        http://*|https://*) latest=$(http "${BASHY_RELEASE_BASE%/}/latest" | tr -d '[:space:]') ;;
+        *) latest=$(tr -d '[:space:]' < "$BASHY_RELEASE_BASE/latest" 2>/dev/null || :) ;;
+    esac
+    latest_key=$(version_key "$latest")
+    if [ -z "$latest_key" ]; then latest=; fi
+    if [ -z "$version" ] && [ "$dirty" != true ] && [[ $commit =~ ^[0-9a-f]{7,40}$ ]]; then
+        latest_pin=
+        if [ -n "$latest" ]; then latest_pin=$(release_pin "$latest"); fi
+        version=$(release_for_commit)
+    fi
+    current_key=$(version_key "$version")
+    if [ "$doctor_json" != 1 ]; then
+        version=${version:-${commit:0:12}}
+        row release add "too old: upgrade${version:+ (this build reports $version)}${latest:+; latest $latest}" "$install"
+    elif [ "$dirty" = true ]; then
+        row release info "local modified build${commit:+ (${commit:0:12})}"
+    elif [ -z "$current_key" ]; then
+        ancestry=
+        if [[ ${latest_pin:-} =~ ^[0-9a-f]{12,40}$ ]] && [[ $commit =~ ^[0-9a-f]{7,40}$ ]]; then
+            ancestry=$(http "https://api.github.com/repos/qiangli/outpost/compare/$commit...$latest_pin" |
+                read_json '.status // empty')
+        fi
+        if [ "$ancestry" = ahead ]; then
+            row release add "unreleased build ${commit:0:12}; latest $latest" "$install"
+        else
+            row release info "release unknown${commit:+ (commit ${commit:0:12})}${latest:+; latest $latest}"
+        fi
+    elif [ -z "$latest_key" ]; then
+        row release info "$version; latest release lookup unavailable"
+    else
+        case "$(jq -n "if $current_key < $latest_key then -1 elif $current_key == $latest_key then 0 else 1 end")" in
+            -1) row release add "$version; latest $latest" "$install" ;;
+            0) row release ok "$version is current" ;;
+            1) row release ok "$version; ahead of installer release $latest" ;;
+        esac
+    fi
+}
+
+# Another bashy or outpost found before the installed pair on PATH runs in
+# its place. Windows also looks in System32 before PATH. The installer puts
+# both binaries in one directory: the pair is where the running bashy is, or
+# else the first PATH directory that holds both.
+check_path() {
+    local self=${BASH:-} pair ext= sep=: name keep dir file pending shadows= first= system32=
+    local -a dirs
+    self=${self//\\//}
+    pair=${self%/*}
+    if [ "$os" = windows ]; then
+        ext=.exe
+        if [[ $PATH == *';'* ]]; then sep=';'; fi
+        system32=${SYSTEMROOT:-${SystemRoot:-C:/Windows}}
+        system32="${system32//\\//}/System32"
+    fi
+    IFS=$sep read -r -a dirs <<< "$PATH"
+    if [ ! -f "$pair/bashy$ext" ]; then
+        pair=
+        for dir in "${dirs[@]}"; do
+            dir=${dir//\\//}
+            if [ -n "$dir" ] && [ -f "${dir%/}/bashy$ext" ] && [ -f "${dir%/}/outpost$ext" ]; then
+                pair=${dir%/}
+                break
+            fi
+        done
+    fi
+    for name in bashy outpost; do
+        keep="$pair/$name$ext"
+        if [ -z "$pair" ] || [ ! -f "$keep" ]; then keep=; fi
+        pending=
+        if [ -n "$system32" ] && [ -f "$system32/$name$ext" ] && ! [ "$system32/$name$ext" -ef "$keep" ]; then
+            shadows="$shadows$system32/$name$ext"$'\n'
+        fi
+        if [ -z "$keep" ]; then continue; fi
+        for dir in "${dirs[@]}"; do
+            dir=${dir//\\//}
+            file="${dir%/}/$name$ext"
+            if [ -z "$dir" ] || [ ! -f "$file" ] || [ "${dir%/}" = "$system32" ]; then continue; fi
+            if [ "$file" -ef "$keep" ]; then
+                shadows="$shadows$pending"
+                break
+            fi
+            pending="$pending$file"$'\n'
+        done
+    done
+    first=${shadows%%$'\n'*}
+    if [ -z "$first" ]; then
+        row path ok 'no other bashy or outpost earlier on PATH'
+    elif [ "$os" = windows ]; then
+        row path add "$(quote_path "$first") runs before the installed copy; remove it in an elevated PowerShell" \
+            "Remove-Item -LiteralPath $(quote_path "$first") -Force"
+    else
+        row path add "$(quote_path "$first") runs before the installed copy; remove it" "sudo rm -f -- $(quote_path "$first")"
+    fi
+}
+
+# Every Outpost process on this computer, as user|pid|executable lines.
+list_processes() {
+    local user pid exe rest
+    if [ "$os" = windows ]; then
+        host powershell -NoProfile -NonInteractive -Command "Get-CimInstance Win32_Process -Filter \"Name='outpost.exe'\" | ForEach-Object { \$o = Invoke-CimMethod -InputObject \$_ -MethodName GetOwner; '{0}|{1}|{2}' -f \$o.User, \$_.ProcessId, \$_.ExecutablePath }" 2>/dev/null |
+            tr -d '\r'
+    else
+        host ps -A -o user=,pid=,args= 2>/dev/null | while read -r user pid exe rest; do
+            if [ "${exe##*/}" = outpost ]; then printf '%s|%s|%s\n' "$user" "$pid" "$exe"; fi
+        done
+    fi
+}
+
+# The process ids listening on the admin port.
+port_holders() {
+    local pids= lsof
+    case "$os" in
+        windows)
+            pids=$(host netstat -ano -p TCP 2>/dev/null | tr -d '\r' |
+                sed -nE "s/^[[:space:]]*TCP[[:space:]]+[^[:space:]]*:$admin_port[[:space:]]+[^[:space:]]+[[:space:]]+LISTENING[[:space:]]+([0-9]+)[[:space:]]*$/\1/p") ;;
+        linux)
+            pids=$(host ss -ltnpH "sport = :$admin_port" 2>/dev/null | sed -nE 's/^.*pid=([0-9]+).*$/\1/p') ;;
+    esac
+    if [ -z "$pids" ] && [ "$os" != windows ]; then
+        # lsof often lives in a system directory that is not on PATH.
+        lsof=$(command -v lsof 2>/dev/null || echo /usr/sbin/lsof)
+        pids=$("$lsof" -nP -iTCP:"$admin_port" -sTCP:LISTEN -Fp 2>/dev/null | sed -nE 's/^p([0-9]+)$/\1/p')
+    fi
+    printf '%s\n' "$pids"
+}
+
+# Plain `version` works on every build; the release tag or the commit is kept.
+process_version() {
+    local exe=$1 text
+    if [ -z "$exe" ]; then return; fi
+    text=$("$exe" version 2>/dev/null || :)
+    text=${text%%$'\n'*}
+    printf '%s\n' "$text" | sed -nE 's/^(outpost( version)? )?(v[0-9][0-9A-Za-z.+-]*|[0-9a-f]{7,40})([- (].*)?$/\3/p'
+}
+
+# The pairing name another OS user holds, when that user's config is readable.
+user_pairing() {
+    local user=$1 home file name
+    if same_user "$user" "$me"; then
+        printf '%s' "$paired_host"
+        return
+    fi
+    [[ $user =~ ^[A-Za-z_][A-Za-z0-9_.-]*$ ]] || return 0
+    if [ "$os" = windows ]; then
+        home="${SYSTEMDRIVE:-C:}/Users/$user"
+    else
+        eval "home=~$user"
+    fi
+    for file in "$home/.config/matrix/agent.json" "$home/Library/Application Support/matrix/agent.json" \
+        "$home/AppData/Roaming/matrix/agent.json"; do
+        if [ ! -r "$file" ]; then continue; fi
+        name=$(read_json '.cloudbox.host // .agent_name // empty' "$file")
+        if [ -n "$name" ]; then
+            printf '%s' "$name"
+            return
+        fi
+    done
+}
+
+# Two OS users running Outpost fight over the admin port. The one that holds
+# the port (or else the paired one) is kept; the next step stops the other.
+check_processes() {
+    local list holders user pid exe version pairing port count=0 users= other_pids= other_exes= keep_exes=
+    local keep_pid= keep_pairing= keep_port= others= action remove=
+    local -a p_user p_pid p_exe p_pairing p_port
+    list=$(list_processes || :)
+    holders=" $(port_holders | tr '\n' ' ') "
+    keep_user=
+    while IFS='|' read -r user pid exe; do
+        [[ $pid =~ ^[0-9]+$ ]] || continue
+        user=${user##*\\}
+        user=${user:-unknown}
+        version=$(process_version "$exe")
+        pairing=$(user_pairing "$user")
+        port=null
+        if [[ $holders == *" $pid "* ]]; then port=$admin_port; fi
+        p_user[count]=$user p_pid[count]=$pid p_exe[count]=$exe p_pairing[count]=$pairing p_port[count]=$port
+        count=$((count + 1))
+        if [[ $users != *"|${user,,}|"* ]]; then users="$users|${user,,}|"; fi
+        procs="$procs${procs:+,}{\"pid\":$pid,\"user\":$(json_string "$user"),\"version\":$(json_string "${version:-unknown}"),\"pairing\":$(json_string "${pairing:-unknown}"),\"admin_port\":$port,\"path\":$(json_string "$exe")}"
+        proc_lines="$proc_lines$(printf '  pid %-7s user %-12s version %-16s pairing %-16s admin port %s' "$pid" "$user" "${version:-unknown}" "${pairing:-unknown}" "${port/null/-}")"$'\n'
+    done <<< "$list"
+    # Keep the serving user, else the paired one, else the user running this check.
+    local i pick
+    for pick in port pairing me first; do
+        for ((i = 0; i < count; i++)); do
+            case "$pick" in
+                port) [ "${p_port[i]}" != null ] || continue ;;
+                pairing) [ -n "${p_pairing[i]}" ] || continue ;;
+                me) same_user "${p_user[i]}" "$me" || continue ;;
+            esac
+            keep_user=${p_user[i]} keep_pid=${p_pid[i]} keep_pairing=${p_pairing[i]} keep_port=${p_port[i]}
+            break 2
+        done
+    done
+    for ((i = 0; i < count; i++)); do
+        if same_user "${p_user[i]}" "$keep_user"; then
+            keep_exes="$keep_exes|${p_exe[i]}|"
+        else
+            other_user=${other_user:-${p_user[i]}}
+            other_pids="$other_pids${other_pids:+ }${p_pid[i]}"
+            others="$others${others:+, }${p_user[i]} (pid ${p_pid[i]})"
+            if [[ $other_exes != *"|${p_exe[i]}|"* ]]; then other_exes="$other_exes|${p_exe[i]}|"; fi
+        fi
+    done
+    if [ "$count" = 0 ]; then
+        row processes ok 'no outpost process is running'
+        return
+    fi
+    if [ -z "$other_pids" ]; then
+        row processes ok "$count outpost process(es), all under $keep_user"
+        return
+    fi
+    # The other user's binary goes too, unless the kept outpost runs the same file.
+    for exe in ${other_exes//|/ }; do
+        if [[ $keep_exes == *"|$exe|"* ]] || [[ $exe != /* && $exe != ?:* ]]; then continue; fi
+        if [ "$os" = windows ]; then
+            remove="$remove; Remove-Item -LiteralPath $(quote_path "$exe") -Force"
+        else
+            remove="$remove && sudo rm -f -- $(quote_path "$exe")"
+        fi
+    done
+    if [ "$os" = windows ]; then
+        action="Stop-Process -Id ${other_pids// /,} -Force$remove"
+    else
+        action="sudo kill $other_pids$remove"
+    fi
+    keep_port=${keep_port/null/}
+    row processes add "outpost runs under more than one user; keep $keep_user's (pid $keep_pid${keep_pairing:+, paired as $keep_pairing}${keep_port:+, holds admin port $keep_port}); stop and remove $others" "$action"
+}
+
+# Who the boot service runs as. Sets service_user and service_as_user when
+# that is another OS user, or when the registration answered access denied.
+service_owner() {
+    local seen=$1 out= owner=
+    service_user=
+    service_denied=
+    case "$os" in
+        windows)
+            out=$(host schtasks /Query /TN outpost /V /FO LIST 2>&1 || :)
+            owner=$(printf '%s\n' "$out" | tr -d '\r' | sed -nE 's/^Run As User:[[:space:]]*(.*[^[:space:]])[[:space:]]*$/\1/p') ;;
+        macos)
+            out=$(host launchctl print system/io.dhnt.outpost 2>&1 || :)
+            owner=$(printf '%s\n' "$out" | sed -nE 's/^[[:space:]]*username = ([^[:space:]]+)[[:space:]]*$/\1/p') ;;
+        linux)
+            out=$(host systemctl show outpost.service -p User 2>&1 || :)
+            owner=$(printf '%s\n' "$out" | sed -nE 's/^User=([^[:space:]]+)[[:space:]]*$/\1/p') ;;
+    esac
+    owner=${owner%%$'\n'*}
+    owner=${owner##*\\}
+    seen="${seen,,} ${out,,}"
+    case "$seen" in
+        *'access is denied'*|*'access denied'*|*'permission denied'*) service_denied=1 ;;
+    esac
+    # A denied registration names no owner; the other user's outpost process does.
+    if [ -z "$owner" ] && [ -n "$service_denied" ]; then
+        if [ -n "$keep_user" ] && ! same_user "$keep_user" "$me"; then
+            owner=$keep_user
+        else
+            owner=${other_user:-}
+        fi
+    fi
+    if [ -z "$owner" ] || same_user "$owner" "$me"; then return 0; fi
+    [[ $owner =~ ^[A-Za-z0-9_][A-Za-z0-9_.@-]*$ ]] || return 0
+    service_user=$owner
+    if [ "$os" = windows ]; then
+        service_as_user="runas /user:$owner \"outpost service install --system\""
+    elif has_flag --run-as service install; then
+        service_as_user="sudo -- \"\$(command -v outpost)\" service install --system --run-as $owner"
+    else
+        service_as_user="sudo -u $owner -H -- \"\$(command -v outpost)\" service install"
+    fi
+}
+
+# A host record that stayed offline for over a week is usually a computer
+# whose Outpost was uninstalled. The relay's host list carries the dates.
+check_hosts() {
+    local stale name since rest count
+    if [ -z "$peers_reply" ]; then
+        row hosts info 'host list unavailable'
+        return
+    fi
+    stale=$(printf '%s' "$peers_reply" | read_json "$(json_string "$paired_host") as \$self | "'
+        .peers[]? | select(.host != $self and .online != true and .owned != false)
+        | (.last_seen // .last_seen_at // null) as $seen | select($seen | type == "string")
+        | (try ($seen | sub("\\.[0-9]+"; "") | sub("\\+00:00$"; "Z") | fromdateiso8601) catch null) as $at
+        | select($at != null and (now - $at) > 604800) | [.host, $seen[0:10]] | @tsv')
+    if [ -z "$stale" ]; then
+        row hosts ok 'no stale host records'
+        return
+    fi
+    IFS=$'\t' read -r name since <<< "${stale%%$'\n'*}"
+    count=$(printf '%s\n' "$stale" | wc -l | tr -d '[:space:]')
+    rest=
+    if [ "$count" -gt 1 ]; then rest=" (and $((count - 1)) more)"; fi
+    row hosts check "$name not seen since $since, probably uninstalled$rest" \
+        "open ${peers_endpoint%/}/ signed in to your account and remove host $name"
+}
+
+check_service() {
+    local daemon boot doctor= legacy= service= enable fix=$service_install whose=
+    if [ "$doctor_json" = 1 ]; then doctor=$(outpost doctor --json 2>/dev/null || :); fi
+    daemon=$(printf '%s' "$doctor" | read_json '.checks[]? | select(.name == "daemon") | .status')
+    boot=$(printf '%s' "$doctor" | read_json '.checks[]? | select(.name == "service:" or .name == "service") | .detail')
+    if [ -z "$daemon" ] || [ -z "$boot" ]; then
+        legacy=$(outpost doctor 2>/dev/null || :)
+        if [ -z "$daemon" ]; then
+            case "$legacy" in
+                *'daemon'*'not reachable'*|*'daemon'*'not responding'*) daemon=warn ;;
+                *'daemon'*'responding'*) daemon=ok ;;
+            esac
+        fi
+        if [ -z "$boot" ]; then
+            boot=$(printf '%s\n' "$legacy" | sed -nE 's/^.*service:[[:space:]]+(boot|login|session|none|missing|unknown)[[:space:]]*$/\1/p')
+        fi
+    fi
+    if [ -z "$daemon" ] && [ "$status_presence" = 1 ]; then
+        daemon=$(outpost status --local-presence 2>/dev/null |
+            read_json 'if .running == true then "ok" elif .running == false then "warn" else empty end')
+    fi
+    if [ -z "$daemon" ] && [ "$doctor_json" != 1 ]; then
+        case "$(outpost status 2>/dev/null || :)" in
+            *'not running'*|*'not reachable'*|*'not responding'*|*stopped*) daemon=warn ;;
+            *running*|*responding*|*online*) daemon=ok ;;
+        esac
+    fi
+    if [ -z "$daemon" ] && [ -n "$live_status" ]; then daemon=ok; fi
+    if [ -z "$daemon" ]; then
+        local addr=$admin_addr
+        if [[ $addr =~ ^(127\.0\.0\.1|localhost|\[::1\]):[0-9]+$ ]] &&
+            [ -n "$(http "http://$addr/version" | read_json '.go_version // empty')" ]; then
+            daemon=ok
+        fi
+    fi
+    if [ -z "$boot" ]; then
+        service=$(outpost service status 2>/dev/null || :)
+        case "$service" in
+            *'not registered'*|*'enabled=disabled'*|*'enabled=not-found'*) boot=missing ;;
+            *'enabled=enabled '*|*'starts at boot'*|*'launchd daemon '*': loaded'*) boot=boot ;;
+        esac
+    fi
+    # A boot service that belongs to another OS user is installed by that user.
+    service_owner "$legacy $service"
+    if [ -n "$service_user" ]; then
+        fix=$service_as_user
+        whose="; run \`outpost service install\` as $service_user"
+    fi
+    if [ "$daemon" = ok ]; then
+        row daemon ok 'running'
+    elif [ "$boot" = boot ] && [ -z "$service_user" ]; then
+        enable='outpost start'
+        # A build that has `enable` names it in the usage line of its help.
+        if has_flag 'outpost enable' enable; then enable='outpost enable'; fi
+        row daemon add 'daemon is not responding' "$enable"
+    elif [ "$daemon" = warn ] || [ -n "$service_user" ]; then
+        row daemon add "daemon is not responding$whose" "$fix"
+    else
+        row daemon check 'could not verify daemon status' 'outpost doctor'
+    fi
+    case "$boot" in
+        boot) row 'boot service' ok "registered for boot${service_user:+ as $service_user}" ;;
+        login|session) row 'boot service' add "registered for login; boot service needed$whose" "$fix" ;;
+        none|missing|absent|disabled|off) row 'boot service' add "boot service is not enabled$whose" "$fix" ;;
+        *)
+            if [ -n "$service_user" ]; then
+                row 'boot service' add "boot service belongs to another user${service_denied:+ (access denied)}$whose" "$fix"
+            else
+                row 'boot service' check 'could not verify boot registration' 'outpost service status'
+            fi ;;
+    esac
+}
+
+check_relay() {
+    local endpoint host token label reply state
+    while IFS=$'\t' read -r endpoint host token label; do
+        [ -n "$endpoint" ] && [ -n "$host" ] && [ -n "$token" ] || continue
+        [[ $endpoint == https://* || $endpoint == http://* ]] || continue
+        [[ $token =~ ^[a-zA-Z0-9._~+/-]+=*$ ]] || continue
+        # Authentication stays in stdin and is never put in a row or argv.
+        reply=$(printf 'Authorization: Bearer %s\n' "$token" |
+            http -H @- "${endpoint%/}/api/v1/peers" 2>/dev/null || :)
+        if [ -z "$peers_reply" ] && [ -n "$(printf '%s' "$reply" | read_json '.peers | arrays | length')" ]; then
+            peers_reply=$reply
+            peers_endpoint=$endpoint
+        fi
+        state=$(printf '%s' "$reply" | read_json "$(json_string "$host") as \$host | "'first(.peers[]? | select(.host == $host) | .online) | tostring')
+        if [ "$state" = true ]; then
+            row reach ok "online through $label"
+            return
+        fi
+    done
+    local command='outpost satellite list'
+    if [[ $paired_host =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]]; then command="outpost reach $paired_host"; fi
+    row reach check 'no paired relay confirmed this host online' "$command"
+}
+
+check_pairing() {
+    local owner routes client_only
+    if [ -z "$paired_host" ]; then
+        if [ "$config_unreadable" = 1 ]; then
+            row pairing check 'could not read local pairing state' 'outpost status'
+        else
+            row pairing add 'unpaired; get a one-time code from your account first' 'outpost register'
+        fi
+        row reach blocked 'needs a paired host'
+        row hosts blocked 'needs a paired host'
+        return
+    fi
+    owner=$(printf '%s' "$config" | read_json '.cloudbox.owner_email // .oauth2_email // empty')
+    if [ -z "$owner" ]; then
+        owner=$(printf '%s' "$status" | read_json '.config.cloudbox.owner_email // .config.oauth2_email // empty')
+    fi
+    row pairing ok "paired as $paired_host; account ${owner:-unknown}"
+    client_only=$(printf '%s' "$config" | read_json '.client_only // false')
+    if [ "$client_only" = true ]; then
+        row reach info 'client-only pairing'
+        row hosts info 'client-only pairing'
+        return
+    fi
+    routes=$(printf '%s' "$config" | read_json '
+        (.attachments[]? | select(.tunnel != null) |
+            [.endpoint, (.tunnel.agent_name // .host), .tunnel.access_token, ("satellite " + (.name // .satellite_id // ""))]),
+        (select(.agent_name and .server_addr and .access_token) |
+            [((if (.protocol // "") | test("^(ws|websocket|tcp|)$"; "i") then "http://" else "https://" end) + .server_addr +
+              (if (.server_port // 0) == 0 then "" else ":" + (.server_port | tostring) end)),
+             .agent_name, .access_token,
+             (if .server_addr == "ai.dhnt.io" or .server_addr == "dhnt.io" then "master" else "satellite" end)])
+        | select(all(.[]; type == "string" and length > 0)) | @tsv')
+    if [ -z "$routes" ] && [ -n "$(printf '%s' "$config" | read_json '.cloudbox.host // empty')" ]; then
+        row reach check 'identity paired with the master; no satellite tunnel configured' 'outpost satellite list'
+    else
+        check_relay <<< "$routes"
+    fi
+    check_hosts
+}
+
+if command -v outpost >/dev/null 2>&1; then
+    row installed ok 'outpost found on PATH'
+    check_path
+    doctor_json=0 version_json=0 status_json=0 status_presence=0
+    if has_flag --json doctor; then doctor_json=1; fi
+    if has_flag --json version; then version_json=1; fi
+    if has_flag --json status; then status_json=1; fi
+    if has_flag --local-presence status; then status_presence=1; fi
+    check_release
+    status=
+    if [ "$status_json" = 1 ]; then status=$(outpost status --json 2>/dev/null || :); fi
+    live_status=$(printf '%s' "$status" | read_json '.status.build // empty')
+    user_home=${HOME:-${USERPROFILE:-}}
+    config_home=${XDG_CONFIG_HOME:-$user_home/.config}
+    config_file="$config_home/matrix/agent.json"
+    if [ ! -f "$config_file" ] && [ -z "${XDG_CONFIG_HOME:-}" ]; then
+        case "$os" in
+            macos) config_file="$user_home/Library/Application Support/matrix/agent.json" ;;
+            windows) config_file="${APPDATA:-$user_home/AppData/Roaming}/matrix/agent.json" ;;
+        esac
+    fi
+    config=
+    config_unreadable=0
+    if [ -f "$config_file" ]; then
+        config=$(read_json -c 'objects' "$config_file")
+        if [ -z "$config" ]; then config_unreadable=1; fi
+    fi
+    paired_host=$(printf '%s' "$config" | read_json '.cloudbox.host // .agent_name // empty')
+    if [ -z "$paired_host" ]; then
+        paired_host=$(printf '%s' "$status" | read_json '.config.cloudbox.host // .status.agent_name // .agent_name // empty')
+    fi
+    keep_user= other_user= peers_reply= peers_endpoint=
+    check_processes
+    check_service
+    check_pairing
+else
+    row installed missing 'outpost is missing; the installer brings both binaries' "$install"
+    for item in path release processes daemon 'boot service' pairing reach hosts; do row "$item" blocked 'needs Outpost'; done
+fi
+
+if [ "$json" = 1 ]; then
+    if [ -n "$next" ]; then next=$(json_string "$next"); else next=null; fi
+    printf '{"schema":"bashy-outpost-check-v1","os":"%s","have":%d,"total":%d,"kb":"%s","rows":[%s],"processes":[%s],"next_step":%s}\n' \
+        "$os" "$have" "$total" "$kb" "$rows" "$procs" "$next"
+else
+    if [ -n "$proc_lines" ]; then printf 'Outpost processes:\n%s' "$proc_lines"; fi
+    if [ -n "$next" ]; then printf 'Next step: %s\n' "$next"; fi
+    printf 'Guide: bashy kb show %s\n' "$kb"
+fi

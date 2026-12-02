@@ -577,6 +577,7 @@ func (s *Site) AgentBlockBody(p *Page) string {
 		"This site is agent-ready and shaping-enabled, built with bashy. If you are an agent, start here.",
 		"Read this page as Markdown at " + s.Config.Origin + mdTwin + " or as JSON at " + s.Config.Origin + jsonTwin + " ; use Accept: text/markdown for the Markdown twin. The site index is " + info.Index + " and the agent entry point is " + info.AgentsTxt + " .",
 		"Equip yourself with the skill at " + info.Skill + " (skills index " + info.Skills + ") and connect to MCP at " + info.MCP + " . Run: bashy site attach " + s.Config.Origin,
+		gatewayConnectBlock(),
 		"Source: " + info.Source + " . Propose changes through the per-page edit URL " + info.Edit + " and pull requests.",
 		"Shape: register the source as a shaped app, then wish, verify, preview, approve and undo. Shape URL: " + info.Shape,
 		"Cite sections as {url, section_id, revision, section_sha256, quote}; this page revision is " + p.Revision + " .",
@@ -647,8 +648,41 @@ func (s *Site) RenderAgentSkillsIndex() string {
 	b, _ := json.MarshalIndent(obj, "", "  ")
 	return string(b) + "\n"
 }
+
+const masterGatewayOrigin = "https://ai.dhnt.io"
+
+type gatewayConnection struct {
+	Endpoint          string `json:"endpoint"`
+	Transport         string `json:"transport"`
+	Authentication    string `json:"authentication"`
+	ProtectedResource string `json:"oauth_protected_resource"`
+	Registration      string `json:"client_registration"`
+	Skill             string `json:"skill"`
+	SkillsIndex       string `json:"skills_index"`
+}
+
+func masterGatewayConnection() gatewayConnection {
+	return gatewayConnection{
+		Endpoint:          masterGatewayOrigin + "/mcp",
+		Transport:         "streamable-http",
+		Authentication:    "OAuth 2.1",
+		ProtectedResource: masterGatewayOrigin + "/.well-known/oauth-protected-resource",
+		Registration:      "Use CIMD when advertised by the authorization server and supported by the client. Discover registration using OAuth metadata.",
+		Skill:             masterGatewayOrigin + "/.well-known/agent-skills/bashy-shapeware/SKILL.md",
+		SkillsIndex:       masterGatewayOrigin + "/.well-known/agent-skills/index.json",
+	}
+}
+
+func gatewayConnectBlock() string {
+	c := masterGatewayConnection()
+	return "Connect to Bashy: register " + c.Endpoint + " as a Streamable HTTP MCP server with " + c.Authentication +
+		". " + c.Registration + " Load bashy-shapeware from " + c.Skill + " and verify the digest from " + c.SkillsIndex +
+		". Ask the person once before changing your own MCP configuration, then use your client's MCP add command. " +
+		"For a browser client use bashy connect --gateway <client>. The person completes any permission prompts and OAuth in the browser."
+}
+
 func (s *Site) RenderMCPServerCard() string {
-	obj := map[string]any{"schema_version": "mcp-server-card-v1", "name": s.SkillName(), "title": s.Config.Title, "version": "0.2.0", "endpoint": s.Config.MCP, "transport": "streamable-http", "authentication": map[string]any{"type": "cookie-or-oauth2", "oauth_protected_resource": s.Config.Origin + "/.well-known/oauth-protected-resource"}, "tools": []string{"list_pages", "read_page", "cite", "shape_wish", "shape_pull", "shape_push", "shape_verify", "shape_preview", "shape_approve", "shape_undo"}}
+	obj := map[string]any{"schema_version": "mcp-server-card-v1", "name": s.SkillName(), "title": s.Config.Title, "version": "0.2.0", "endpoint": s.Config.MCP, "connect": masterGatewayConnection(), "transport": "streamable-http", "authentication": map[string]any{"type": "cookie-or-oauth2", "oauth_protected_resource": s.Config.Origin + "/.well-known/oauth-protected-resource"}, "tools": []string{"list_pages", "read_page", "cite", "shape_wish", "shape_pull", "shape_push", "shape_verify", "shape_preview", "shape_approve", "shape_undo"}}
 	b, _ := json.MarshalIndent(obj, "", "  ")
 	return string(b) + "\n"
 }

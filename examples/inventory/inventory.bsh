@@ -1,0 +1,303 @@
+#!/usr/bin/env -S bashy --bashsharp
+# inventory: take stock of what is installed on this computer for working with
+# dhnt/bashy, and say what to add next. Read-only: it installs, signs in and
+# changes nothing. One editable Bash# body for the inventory command and skill.
+#
+#   inventory          the stock table (item, status, detail, next)
+#   inventory --json   the same as one JSON object (schema bashy-inventory-v1), for outpost and agents
+#   inventory --skill  this guide
+
+~~~skill as guide
+---
+name: inventory
+description: Take stock of this computer for dhnt/bashy (bashy, outpost pairing, the bashy live browser extension, Chromium browsers, vendor assistant desktop apps, CLI agents, the free agent) and list what to install or add next, each with the kb page that explains it. Read-only. For agents of any vendor's tool helping a person, and for people. The executable body is this Bash# file; run it with bashy inventory.
+metadata:
+  requires: "has=bashy"
+---
+# inventory: the checklist toward the fullest dhnt.io experience
+
+The fullest dhnt.io experience is every row in place: an agent (free or a vendor assistant), this
+computer paired, the browser extension, the assistant connected to dhnt, and the desktop apps the person
+wants. Run `bashy inventory`; it checks, without changing anything:
+
+- bashy itself, and the outpost (is this computer paired with the person's own account?);
+- the bashy live browser extension (installed and connected?) and the Chromium browsers it runs in;
+- the desktop apps that host the vendor assistants: ChatGPT (dots), Claude (Duet), Gemini (Spark),
+  Meta AI (Muse);
+- the CLI agents bashy runs (codex, claude, agy, muse, opencode) and the free agent;
+- whether the assistant is connected to dhnt (it cannot see that locally: the row says how to check).
+
+Checks are gradual: a row whose prerequisite is missing says `blocked` and names what it needs (the
+extension needs a Chromium browser; the connector check needs a dhnt account), so it only becomes
+checkable later. It ends with "Fullest dhnt.io experience: N of M in place" and "Next step:", the first
+row in dependency order that can be done now.
+
+Each row ends with NEXT: the kb page to read (`bashy kb show <slug>`, or
+`https://ai.dhnt.io/kb/<slug>`). The map of the whole path is kb page `start-here`.
+
+## For agents
+
+1. Run it and show the person the table as it is (do not summarize "everything is fine" when rows say
+   missing).
+2. Recommend at most three next steps, in this order: an agent that works (the free agent if nothing
+   else), pairing this computer, the browser extension. Then optional desktop apps.
+3. Ask before each install, sign-in or approval; those are the person's actions. Rerun
+   `bashy inventory` afterwards to confirm.
+4. On a computer without bashy, use the per-OS commands on kb page
+   `inventory-what-is-installed-for-dhnt-bashy`.
+~~~
+
+set -e
+
+PROG=inventory
+
+os_name() {
+    case "$(uname -s 2>/dev/null)" in
+        Darwin) echo macos ;;
+        Linux) echo linux ;;
+        *) echo windows ;;
+    esac
+}
+
+TOTAL=0
+HAVE=0
+NEXT=""
+NEXT_OPTIONAL=""
+PAIRED=0
+BROWSER=0
+JSON=0
+ROWS=""
+jesc() {
+    printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'
+}
+row() {
+    if [ "$JSON" = 1 ]; then
+        [ "$2" = STATUS ] || ROWS="$ROWS${ROWS:+,}{\"item\":\"$(jesc "$1")\",\"status\":\"$2\",\"detail\":\"$(jesc "$3")\",\"next\":\"$(jesc "$4")\"}"
+    else
+        printf '%-28s %-10s %-34s %s\n' "$1" "$2" "$3" "$4"
+    fi
+    case "$2" in
+        STATUS|info) ;;
+        ok|ready) TOTAL=$((TOTAL + 1)); HAVE=$((HAVE + 1)) ;;
+        blocked) TOTAL=$((TOTAL + 1)) ;;
+        optional) TOTAL=$((TOTAL + 1)); [ -n "$NEXT_OPTIONAL" ] || NEXT_OPTIONAL="$1: $4" ;;
+        *) TOTAL=$((TOTAL + 1)); [ -n "$NEXT" ] || NEXT="$1: $4" ;;
+    esac
+}
+
+check_bashy() {
+    v=$(bashy --version 2>/dev/null | head -1 | sed 's/.*version //')
+    row "bashy" "ok" "${v:-unknown version}" "keep current: bashy update"
+}
+
+check_outpost() {
+    if ! command -v outpost >/dev/null 2>&1; then
+        row "outpost (this computer)" "missing" "comes with the bashy installer" "start-here (step 3)"
+        return
+    fi
+    if outpost status --json 2>/dev/null | grep -q '"cloudbox"'; then
+        PAIRED=1
+        row "outpost (this computer)" "ok" "paired with your account" "-"
+    else
+        row "outpost (this computer)" "add" "not paired (sign up at ai.dhnt.io first)" "set-up-outpost-install-pair-publish-apps-and-keep-a-host-private"
+    fi
+}
+
+check_browsers() {
+    found=""
+    case "$(os_name)" in
+        macos)
+            for b in "Google Chrome" "Microsoft Edge" "Brave Browser" "Chromium"; do
+                if [ -d "/Applications/$b.app" ]; then found="$found${found:+, }$b"; fi
+            done ;;
+        linux)
+            for b in google-chrome google-chrome-stable chromium chromium-browser microsoft-edge brave-browser; do
+                if command -v "$b" >/dev/null 2>&1; then found="$found${found:+, }$b"; fi
+            done ;;
+        windows)
+            for b in "C:/Program Files/Google/Chrome/Application/chrome.exe" "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe" "C:/Program Files/BraveSoftware/Brave-Browser/Application/brave.exe"; do
+                if [ -f "$b" ]; then found="$found${found:+, }$(basename "$b" .exe)"; fi
+            done ;;
+    esac
+    if [ -n "$found" ]; then
+        BROWSER=1
+        row "Chromium browser" "ok" "$found" "-"
+    else
+        row "Chromium browser" "add" "none found (needed for bashy live)" "bashy-live-browser-extension"
+    fi
+}
+
+EXT_ID=lfbmlehkecabhobacnppikmhgmpnfclm
+
+# browser_roots prints each Chromium-family profile root (Chrome, Edge, Brave, Chromium).
+browser_roots() {
+    case "$(os_name)" in
+        macos)
+            for r in "Google/Chrome" "Microsoft Edge" "BraveSoftware/Brave-Browser" "Chromium"; do
+                echo "$HOME/Library/Application Support/$r"
+            done ;;
+        linux)
+            for r in google-chrome microsoft-edge BraveSoftware/Brave-Browser chromium; do
+                echo "${XDG_CONFIG_HOME:-$HOME/.config}/$r"
+            done ;;
+        windows)
+            for r in "Google/Chrome/User Data" "Microsoft/Edge/User Data" "BraveSoftware/Brave-Browser/User Data" "Chromium/User Data"; do
+                echo "${LOCALAPPDATA:-$HOME/AppData/Local}/$r"
+            done ;;
+    esac
+}
+
+# extension_installed prints the browsers whose profiles hold bashy live: the store copy
+# (an Extensions/<id> folder) or an unpacked copy (named in the profile preferences).
+# Only our own extension id and name are looked for; nothing else is read out.
+extension_installed() {
+    browser_roots | while IFS= read -r root; do
+        [ -d "$root" ] || continue
+        hit=0
+        for prof in "$root"/*/; do
+            [ -d "$prof" ] || continue
+            if [ -d "${prof}Extensions/$EXT_ID" ]; then hit=1; break; fi
+            for f in "${prof}Secure Preferences" "${prof}Preferences"; do
+                if [ -f "$f" ] && grep -q -E "$EXT_ID|ycode-chrome-ext|\"bashy live\"" "$f" 2>/dev/null; then hit=1; break 2; fi
+            done
+        done
+        if [ "$hit" = 1 ]; then basename "${root%/User Data}"; fi
+    done | paste -sd, - 2>/dev/null
+}
+
+# default_browser prints chrome, edge, brave, chromium, safari, firefox, other or unknown.
+default_browser() {
+    id=""
+    case "$(os_name)" in
+        macos)
+            id=$(plutil -convert json -o - "$HOME/Library/Preferences/com.apple.LaunchServices/com.apple.launchservices.secure.plist" 2>/dev/null |
+                jq -r '.LSHandlers[] | select(.LSHandlerURLScheme == "https") | .LSHandlerRoleAll' 2>/dev/null | head -1) ;;
+        linux)
+            id=$(xdg-settings get default-web-browser 2>/dev/null) ;;
+        windows)
+            id=$(reg query 'HKCU\Software\Microsoft\Windows\Shell\Associations\UrlAssociations\https\UserChoice' /v ProgId 2>/dev/null | grep -i progid) ;;
+    esac
+    case "$(printf '%s' "$id" | tr '[:upper:]' '[:lower:]')" in
+        "") echo unknown ;;
+        *edge*|*msedgehtm*) echo edge ;;
+        *brave*) echo brave ;;
+        *chromium*) echo chromium ;;
+        *chrome*) echo chrome ;;
+        *safari*) echo safari ;;
+        *firefox*) echo firefox ;;
+        *) echo other ;;
+    esac
+}
+
+check_default_browser() {
+    DEFAULT_BROWSER=$(default_browser)
+    case "$DEFAULT_BROWSER" in
+        chrome|edge|brave|chromium) row "default browser" "ok" "$DEFAULT_BROWSER (bashy live works here)" "-" ;;
+        safari|firefox) row "default browser" "info" "$DEFAULT_BROWSER (no bashy live; use a Chromium browser for forms)" "bashy-live-browser-extension" ;;
+        *) row "default browser" "info" "$DEFAULT_BROWSER" "-" ;;
+    esac
+}
+
+check_extension() {
+    if [ "$BROWSER" = 0 ]; then
+        row "bashy live extension" "blocked" "needs a Chromium browser" "bashy-live-browser-extension"
+        return
+    fi
+    where=$(extension_installed)
+    s=$(bashy browser --mode live status 2>/dev/null | head -1)
+    case "$s" in
+        *extension_connected=true*)
+            row "bashy live extension" "ok" "connected${where:+ (in $where)}" "-"
+            case "$DEFAULT_BROWSER" in
+                chrome|edge|brave|chromium)
+                    if [ -n "$where" ] && ! printf '%s' "$where" | tr '[:upper:]' '[:lower:]' | grep -q "$DEFAULT_BROWSER"; then
+                        row "bashy live in $DEFAULT_BROWSER" "optional" "your default browser has no copy yet" "bashy-live-browser-extension"
+                    fi ;;
+            esac ;;
+        *)
+            if [ -n "$where" ]; then
+                row "bashy live extension" "add" "installed in $where, not connected" "bashy-live-browser-extension (start the hub, Connect this tab)"
+            else
+                case "$DEFAULT_BROWSER" in
+                    chrome|edge|brave|chromium) target="your default browser, $DEFAULT_BROWSER" ;;
+                    *) target="an installed Chromium browser" ;;
+                esac
+                row "bashy live extension" "add" "not installed; add it to $target" "bashy-live-browser-extension"
+            fi ;;
+    esac
+}
+
+mac_app_version() {
+    defaults read "$1/Contents/Info" CFBundleShortVersionString 2>/dev/null || echo "installed"
+}
+
+check_desktop_apps() {
+    slug=install-a-vendor-assistant-s-desktop-app-dots-duet-spark-muse-an
+    for pair in "ChatGPT (dots)|chatgpt" "Claude (Duet)|claude" "Gemini (Spark)|gemini" "Meta AI (Muse)|meta ai"; do
+        label=${pair%%|*}; pat=${pair#*|}
+        detail=""
+        case "$(os_name)" in
+            macos)
+                app=$(ls /Applications 2>/dev/null | grep -i "^$pat" | grep -i '\.app$' | head -1)
+                if [ -n "$app" ]; then detail="$app $(mac_app_version "/Applications/$app")"; fi ;;
+            linux)
+                if [ "$pat" = claude ] && dpkg -s claude-desktop >/dev/null 2>&1; then detail="claude-desktop $(dpkg -s claude-desktop 2>/dev/null | sed -n 's/^Version: //p')"; fi ;;
+            windows)
+                if command -v winget >/dev/null 2>&1 && winget list --name "$pat" 2>/dev/null | grep -qi "$pat"; then detail="installed (winget)"; fi ;;
+        esac
+        if [ -n "$detail" ]; then
+            row "$label desktop app" "ok" "$detail" "-"
+        else
+            row "$label desktop app" "optional" "not found" "$slug"
+        fi
+    done
+}
+
+check_cli_agents() {
+    js=$(bashy tool verify --json 2>/dev/null || echo '[]')
+    for t in codex claude agy muse opencode; do
+        st=$(printf '%s\n' "$js" | jq -r '[.[] | select(.name == "'"$t"'")][0] | if . == null then "missing" elif .ok then "ok \(.detail // "installed")" else "no" end' 2>/dev/null || echo missing)
+        case "$st" in
+            ok*) row "CLI agent $t" "ok" "${st#ok }" "-" ;;
+            *) row "CLI agent $t" "optional" "bashy downloads it on first use" "check-and-upgrade-vendor-assistant-desktop-apps-and-cli-agents-m" ;;
+        esac
+    done
+    row "free agent (no account)" "ready" "bashy opencode --model big-pickle" "get-a-free-ai-agent-with-bashy-no-account-no-key"
+}
+
+stock() {
+    [ "$JSON" = 1 ] || echo "inventory: $(os_name), $(date -u +%Y-%m-%dT%H:%MZ) (read-only)"
+    row "ITEM" "STATUS" "DETAIL" "NEXT (kb page)"
+    check_bashy
+    check_outpost
+    check_browsers
+    check_default_browser
+    check_extension
+    check_desktop_apps
+    check_cli_agents
+    if [ "$PAIRED" = 1 ]; then
+        row "assistant connector" "check" "ask your assistant to call dhnt hosts" "connect-vendor-agent-uis"
+    else
+        row "assistant connector" "blocked" "needs a dhnt account (sign up)" "connect-vendor-agent-uis"
+    fi
+    if [ "$JSON" = 1 ]; then
+        nxt=${NEXT:-$NEXT_OPTIONAL}
+        printf '{"schema":"bashy-inventory-v1","os":"%s","have":%d,"total":%d,"next":"%s","rows":[%s]}\n' "$(os_name)" "$HAVE" "$TOTAL" "$(jesc "$nxt")" "$ROWS"
+        return
+    fi
+    echo "Fullest dhnt.io experience: $HAVE of $TOTAL in place (blocked rows open up once what they need is in place)."
+    if [ -n "$NEXT" ]; then
+        echo "Next step: $NEXT"
+    elif [ -n "$NEXT_OPTIONAL" ]; then
+        echo "Next step (optional): $NEXT_OPTIONAL"
+    fi
+    echo "Map: bashy kb show start-here (https://ai.dhnt.io/kb/start-here). Ask before every install or sign-in."
+}
+
+case "${1:-}" in
+    "") stock ;;
+    --json) JSON=1; stock ;;
+    --skill) sed -n '/^~~~skill as guide$/,/^~~~$/p' "$0" | sed '1d;$d' ;;
+    -h|--help) echo "Usage: $PROG [--json|--skill]" ;;
+    *) echo "Usage: $PROG [--json|--skill]" >&2; exit 2 ;;
+esac
