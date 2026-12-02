@@ -49,6 +49,13 @@ type gatewayShapeWishInput struct {
 	Agent   string `json:"agent,omitempty" jsonschema:"shaping agent as tool:model"`
 }
 
+type gatewayShapeAutonomyInput struct {
+	Host    string `json:"host,omitempty" jsonschema:"the host the app runs on; the gateway routes on it"`
+	App     string `json:"app" jsonschema:"shaped app name"`
+	Level   string `json:"level,omitempty" jsonschema:"observe, approve, auto or unset; omit to read the level in force"`
+	ForUser string `json:"for_user,omitempty" jsonschema:"one represented user; omit for the whole app"`
+}
+
 // mcpGatewayShapeEffects declares the typed tools to the MCP policy, which
 // audits them with these effects and leaves tier and gate to this file.
 func mcpGatewayShapeEffects() map[string][]string {
@@ -138,6 +145,10 @@ func registerGatewayShapeTools(ctx context.Context, srv *mcpsdk.Server) {
 					return nil, siteShapeOutput{}, fmt.Errorf("%s: request is required", tool.Name)
 				}
 				return run(ctx, req, tool, in.App, shapeCLIRequest{Request: in.Request, Page: in.Page, Element: in.Element, Agent: in.Agent})
+			})
+		case "level":
+			mcpsdk.AddTool(srv, def, func(ctx context.Context, req *mcpsdk.CallToolRequest, in gatewayShapeAutonomyInput) (*mcpsdk.CallToolResult, siteShapeOutput, error) {
+				return run(ctx, req, tool, in.App, shapeCLIRequest{Level: strings.TrimSpace(in.Level), ForUser: strings.TrimSpace(in.ForUser)})
 			})
 		default:
 			mcpsdk.AddTool(srv, def, func(ctx context.Context, req *mcpsdk.CallToolRequest, in gatewayShapeAppInput) (*mcpsdk.CallToolResult, siteShapeOutput, error) {

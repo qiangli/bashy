@@ -114,6 +114,9 @@ func gatewayShapeArgs(tool atlas.TypedTool) map[string]any {
 		args["id"] = "c1"
 	case "request":
 		args["request"] = "Make the title bigger"
+	case "level":
+		args["level"] = "auto"
+		args["for_user"] = "member@example.com"
 	}
 	return args
 }
@@ -147,7 +150,7 @@ func TestGatewayShapeToolsListed(t *testing.T) {
 		if schema.Properties["host"] == nil || schema.Properties["app"] == nil || !slices.Contains(schema.Required, "app") {
 			t.Errorf("%s schema = %s, want host and a required app", tool.Name, data)
 		}
-		if tool.Operand != "" && !slices.Contains(schema.Required, tool.Operand) {
+		if tool.Operand != "" && tool.Operand != "level" && !slices.Contains(schema.Required, tool.Operand) {
 			t.Errorf("%s does not require %s: %s", tool.Name, tool.Operand, data)
 		}
 		readOnly := def.Annotations != nil && def.Annotations.ReadOnlyHint
@@ -167,7 +170,7 @@ func TestGatewayShapeTierAndGate(t *testing.T) {
 	dir := gatewayShapeScopes(t)
 	shapeAppLookup = func(string) (shape.App, error) { return shape.App{Name: "notes", SourceDir: dir}, nil }
 	ctx, connect := gatewayShapeServer(t)
-	owner := []string{"shape_list", "shape_show", "shape_diff", "shape_preview", "shape_verify", "shape_wish"}
+	owner := []string{"shape_list", "shape_show", "shape_diff", "shape_preview", "shape_verify", "shape_wish", "shape_autonomy"}
 	for _, tc := range []struct {
 		name   string
 		caller gatewayShapeCaller
@@ -206,7 +209,7 @@ func TestGatewayShapeTierAndGate(t *testing.T) {
 						r.Caller == nil || r.Caller.Principal != caller.user || r.Caller.Tier != caller.tier || r.Caller.Circle != caller.circle {
 						t.Fatalf("%s dispatch = %+v caller = %+v", tool.Name, r, r.Caller)
 					}
-					if tool.Operand == "id" && r.ID != "c1" || tool.Operand == "request" && r.Request != "Make the title bigger" {
+					if tool.Operand == "id" && r.ID != "c1" || tool.Operand == "request" && r.Request != "Make the title bigger" || tool.Operand == "level" && (r.Level != "auto" || r.ForUser != "member@example.com") {
 						t.Fatalf("%s lost its operand: %+v", tool.Name, r)
 					}
 					if claimErr != nil {

@@ -90,6 +90,7 @@ func executeShapeCLI(ctx context.Context, r shapeCLIRequest) (any, error) {
 	opts := shapeServiceOptions(src.Home())
 	opts.Track = shape.NewTracking(src.Home())
 	opts.Client = r.Client
+	opts.Notify = shapeNotify(app.Name)
 	if r.Agent != "" {
 		opts.Delegate = shape.BashyDelegate{Agent: r.Agent}
 	}
@@ -97,6 +98,25 @@ func executeShapeCLI(ctx context.Context, r shapeCLIRequest) (any, error) {
 	caller := shape.Caller{Principal: r.User, Actor: r.Actor, RepresentedUser: r.User}
 	if r.Caller != nil {
 		caller = *r.Caller
+	}
+	if r.Verb == "autonomy" {
+		// Owner-set level (shape.Service.SetLevel refuses any other tier). An
+		// empty Request reads the level in force; "unset" clears it.
+		if r.Level == "" {
+			level, err := svc.Level(shape.Candidate{RepresentedUser: r.ForUser})
+			if level == "" {
+				level = "unset"
+			}
+			return map[string]string{"app": app.Name, "user": r.ForUser, "level": level}, err
+		}
+		level := r.Level
+		if level == "unset" {
+			level = ""
+		}
+		if err := svc.SetLevel(caller, r.ForUser, level); err != nil {
+			return nil, err
+		}
+		return map[string]string{"app": app.Name, "user": r.ForUser, "level": r.Level}, nil
 	}
 	if r.Verb == "ledger" {
 		// The host CLI is the operator's view; an authenticated in-process

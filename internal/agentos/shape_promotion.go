@@ -59,6 +59,7 @@ func shapePromotionService(app string) (shape.Service, error) {
 	if v := cli.BashyVersion(); v != "" && opts.InstalledVersion == "" {
 		opts.InstalledVersion = "v" + strings.TrimPrefix(v, "v")
 	}
+	opts.Notify = shapeNotify(a.Name)
 	return shape.Service{App: a, Options: opts}, nil
 }
 

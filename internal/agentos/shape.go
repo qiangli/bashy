@@ -35,6 +35,9 @@ type shapeCLIRequest struct {
 	// Client is the calling client of a gateway call, recorded on every
 	// decision line the call writes (set by the gateway's typed tools).
 	Client string
+	// Level and ForUser are the `shape autonomy` operand and the one
+	// represented user it applies to (empty: the whole app).
+	Level, ForUser string
 }
 
 type shapeCLIOptions struct {
