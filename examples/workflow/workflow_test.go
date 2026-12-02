@@ -699,3 +699,214 @@ esac
 		t.Fatalf("expected one delegation: %q, %v", log, err)
 	}
 }
+
+func TestWorkflowCheckRules(t *testing.T) {
+	home := t.TempDir()
+	if out, code := run(t, home, "check", "default"); code != 0 || !strings.Contains(out, "contract ok") {
+		t.Fatalf("check default starter (C-01): exit %d: %s", code, out)
+	}
+	if out, code := run(t, home, "init"); code != 0 {
+		t.Fatalf("init: exit %d: %s", code, out)
+	}
+	path := filepath.Join(home, "workflows", "default.yaml")
+	good, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(good), "holders: [owner]") {
+		t.Fatalf("W1 solo default expected:\n%s", good)
+	}
+	cases := []struct{ name, old, new, rule string }{
+		{"missing expect", "does: find relevant evidence and options, expect: a short sourced sketch", "does: find relevant evidence and options", "step-fields"},
+		{"no budget time", "budget: {time: 3d, tokens: 3000000, dollars: 30}", "budget: {dollars: 30}", "budget-time"},
+		{"unknown actor", "{id: research, actor: owner,", "{id: research, actor: nobody,", "role-resolves"},
+		{"secret value", "name: default", "name: default\napi_key: [REDACTED]", "no-secret-values"},
+	}
+	for _, c := range cases {
+		broken := strings.Replace(string(good), c.old, c.new, 1)
+		if broken == string(good) {
+			t.Fatalf("fixture %s did not apply", c.name)
+		}
+		if err := os.WriteFile(path, []byte(broken), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if out, code := run(t, home, "check", "default"); code != 1 || !strings.Contains(out, c.rule) {
+			t.Errorf("check %s: exit %d, want rule %s: %s", c.name, code, c.rule, out)
+		}
+	}
+	// Non-delegable atom routed away from the owner is refused.
+	nd := strings.Replace(string(good), "roles: {owner: states the requirement, sets D9 autonomy and gives go/no-go}", "roles: {owner: states the requirement, sets D9 autonomy and gives go/no-go, admin: runs the queue}", 1)
+	nd = strings.Replace(nd, "{id: deliver, actor: owner, via: bashy workflow, does: deliver the approved candidate and record its outcome", "{id: deliver, actor: admin, via: bashy workflow, does: deploy the approved candidate and record its outcome", 1)
+	if nd == string(good) {
+		t.Fatal("non-delegable fixture did not apply")
+	}
+	if err := os.WriteFile(path, []byte(nd), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if out, code := run(t, home, "check", "default"); code != 1 || !strings.Contains(out, "non-delegable-owner") {
+		t.Errorf("check non-delegable: exit %d: %s", code, out)
+	}
+	if err := os.WriteFile(path, good, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if out, code := run(t, home, "check", "default"); code != 0 {
+		t.Fatalf("restored check: exit %d: %s", code, out)
+	}
+}
+
+// fakeDelegate writes a fake bashy that answers `delegate` with a candidate
+// derived from the active copy: an owner gate inserted before research. The
+// mode file ($BASHY_HOME/fake-mode) selects good|broken|widen.
+func fakeDelegate(t *testing.T, home string) string {
+	t.Helper()
+	fake := filepath.Join(home, "fake-bashy")
+	script := `#!/bin/sh
+set -eu
+if [ "$1" = delegate ]; then
+  python3 - "$BASHY_HOME" <<'PY'
+import pathlib, sys
+home = pathlib.Path(sys.argv[1])
+p = home / "workflows" / "default.yaml"
+text = p.read_text()
+mode = (home / "fake-mode").read_text().strip() if (home / "fake-mode").exists() else "good"
+gate = "  - {id: feature-gate, actor: owner, via: approve, does: review feature requests and give go/no-go before research, expect: feature requests approved by the owner before research runs}\n"
+if mode == "broken":
+    text = text.replace(", expect: a short sourced sketch", "")
+elif mode == "widen":
+    text = text.replace("name: default", "name: default\nautonomy: {level: auto, widening: owner confirms}")
+print(text.replace("  - {id: research,", gate + "  - {id: research,"), end="")
+PY
+  exit 0
+fi
+echo "fake: unexpected $*" >&2; exit 2
+`
+	if err := os.WriteFile(fake, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	return fake
+}
+
+func shapeHome(t *testing.T) (string, string, []string) {
+	t.Helper()
+	home := t.TempDir()
+	if out, code := run(t, home, "init"); code != 0 {
+		t.Fatalf("init: exit %d: %s", code, out)
+	}
+	active := filepath.Join(home, "workflows", "default.yaml")
+	raw, err := os.ReadFile(active)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The owner links an agent into the owner role (W2 holder resolution).
+	linked := strings.Replace(string(raw), "holders: [owner]", "holders: [worker]", 1)
+	if linked == string(raw) {
+		t.Fatal("link fixture did not apply")
+	}
+	if err := os.WriteFile(active, []byte(linked), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	fake := fakeDelegate(t, home)
+	return home, active, []string{"WORKFLOW_BASHY_BIN=" + fake}
+}
+
+func TestWorkflowWishApproveUndo(t *testing.T) {
+	home, active, env := shapeHome(t)
+	before, _ := os.ReadFile(active)
+	// An arbitrary plain-language wish goes to the fake delegate (the rod).
+	out, code := runWithEnv(t, home, env, "wish", "default", "route weekly reports through me first please")
+	cand := strings.TrimSpace(strings.Split(strings.TrimSpace(out), "\n")[0])
+	if code != 0 || !strings.HasPrefix(cand, "cand-") {
+		t.Fatalf("wish: exit %d: %s", code, out)
+	}
+	if after, _ := os.ReadFile(active); string(after) != string(before) {
+		t.Fatal("wish changed the active copy before approval")
+	}
+	// The fixture wish's expected outcome: an owner step before research.
+	if out, code := runWithEnv(t, home, env, "check", "default", "--candidate", cand); code != 0 || !strings.Contains(out, "contract ok") {
+		t.Fatalf("check candidate: exit %d: %s", code, out)
+	}
+	if out, code := runWithEnv(t, home, env, "approve", "default", cand); code != 0 {
+		t.Fatalf("approve: exit %d: %s", code, out)
+	}
+	shown, code := run(t, home, "show", "default")
+	if code != 0 {
+		t.Fatalf("show: exit %d: %s", code, shown)
+	}
+	gi, ri := strings.Index(shown, "feature-gate"), strings.Index(shown, "id: research")
+	if gi < 0 || ri < 0 || gi > ri {
+		t.Fatalf("approved copy lacks the owner gate before research:\n%s", shown)
+	}
+	if out, code := run(t, home, "undo", "default"); code != 0 {
+		t.Fatalf("undo: exit %d: %s", code, out)
+	}
+	if restored, _ := os.ReadFile(active); string(restored) != string(before) {
+		t.Fatal("undo did not restore the previous copy")
+	}
+}
+
+func TestWorkflowWishFixtureSentence(t *testing.T) {
+	home, _, env := shapeHome(t)
+	out, code := runWithEnv(t, home, env, "wish", "default", "send feature requests to me before research")
+	if code != 0 || !strings.HasPrefix(strings.TrimSpace(out), "cand-") {
+		t.Fatalf("fixture wish: exit %d: %s", code, out)
+	}
+}
+
+func TestWorkflowWishRefusals(t *testing.T) {
+	// Person-only owner: no agent holder, wish refused, nothing stored.
+	home := t.TempDir()
+	if out, code := run(t, home, "init"); code != 0 {
+		t.Fatalf("init: exit %d: %s", code, out)
+	}
+	fake := fakeDelegate(t, home)
+	env := []string{"WORKFLOW_BASHY_BIN=" + fake}
+	if out, code := runWithEnv(t, home, env, "wish", "default", "anything at all"); code == 0 || !strings.Contains(out, "no agent holder") {
+		t.Fatalf("person-only wish: exit %d: %s", code, out)
+	}
+	// A candidate that breaks a rule is refused and not stored.
+	home2, _, env2 := shapeHome(t)
+	if err := os.WriteFile(filepath.Join(home2, "fake-mode"), []byte("broken"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if out, code := runWithEnv(t, home2, env2, "wish", "default", "anything at all"); code == 0 || !strings.Contains(out, "step-fields") {
+		t.Fatalf("broken candidate: exit %d: %s", code, out)
+	}
+	if out, _ := run(t, home2, "candidates", "default"); strings.TrimSpace(out) != "" {
+		t.Fatalf("broken candidate was stored: %s", out)
+	}
+	// A candidate that changes autonomy at all is refused and not stored.
+	if err := os.WriteFile(filepath.Join(home2, "fake-mode"), []byte("widen"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if out, code := runWithEnv(t, home2, env2, "wish", "default", "make everything automatic"); code == 0 || !strings.Contains(out, "autonomy-not-widened") {
+		t.Fatalf("widening candidate: exit %d: %s", code, out)
+	}
+	if out, _ := run(t, home2, "candidates", "default"); strings.TrimSpace(out) != "" {
+		t.Fatalf("widening candidate was stored: %s", out)
+	}
+}
+
+func TestWorkflowAutoActivationFromActiveCopy(t *testing.T) {
+	home, active, env := shapeHome(t)
+	raw, _ := os.ReadFile(active)
+	// The owner edits the ACTIVE copy directly to auto; only then does a
+	// passing candidate auto-activate (never from the candidate itself).
+	edited := strings.Replace(string(raw), "name: default", "name: default\nautonomy: {level: auto, widening: owner confirms}", 1)
+	if err := os.WriteFile(active, []byte(edited), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out, code := runWithEnv(t, home, env, "wish", "default", "send feature requests to me before research")
+	if code != 0 || !strings.Contains(out, "auto-activated") {
+		t.Fatalf("auto wish: exit %d: %s", code, out)
+	}
+	shown, _ := run(t, home, "show", "default")
+	if !strings.Contains(shown, "feature-gate") {
+		t.Fatalf("auto-activated copy lacks gate:\n%s", shown)
+	}
+	if out, code := run(t, home, "undo", "default"); code != 0 {
+		t.Fatalf("undo: exit %d: %s", code, out)
+	}
+	if restored, _ := os.ReadFile(active); string(restored) != edited {
+		t.Fatal("undo did not restore the auto active copy")
+	}
+}
