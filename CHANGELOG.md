@@ -105,6 +105,23 @@ certification placeholder):
   `viewer/register.sh` sets `GOWORK=off`, and `form stop` no longer fails when
   the stopping server has already removed `server.json`.
 
+## [1.0.0-rc.45] — 2026-12-02
+
+rc.44 plus two Windows fixes. Gated candidate `ac7bd238`; the tagged commit adds
+only these notes. Build coordinate: Go 1.27, toolchain go1.27.4; Bash
+compatibility 5.3. Supersedes rc.44, which was published as a pre-release and
+not promoted.
+
+### Fixed
+
+- **A fresh Windows install sets up the default commands.** `bashy-defaults`
+  reads its command list from a here-string instead of a pipe. On Windows a
+  pipe-fed loop that starts a process hangs once the list passes 4 KiB, so
+  `apply` and `status` hung and the installer's defaults step timed out.
+- **Windows default commands run with the installed bashy.** Each registered
+  command now records the installed bashy, not the first `bashy` on PATH (none
+  on a fresh install, or an older copy). Unix still records the bare `bashy`.
+
 ## [1.0.0-rc.44] — 2026-12-02
 
 rc.43 plus one fix. Gated candidate `23989d63`; the tagged commit adds only these
