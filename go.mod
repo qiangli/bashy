@@ -45,7 +45,7 @@ replace github.com/odvcencio/gotreesitter => github.com/qiangli/gotreesitter v0.
 
 replace modernc.org/sqlite => github.com/qiangli/sqlite v1.50.2-0.20261018085128-5fb52bf328cb
 
-replace github.com/qiangli/ycode/examples/genie v0.0.0 => github.com/qiangli/ycode/examples/genie v0.0.0-20261201181811-3761b97e9388
+replace github.com/qiangli/ycode/examples/genie v0.0.0 => github.com/qiangli/ycode/examples/genie v0.0.0-20261202143235-a8f60951f048
 
 tool (
 	github.com/qiangli/bash/cmd/bash
@@ -96,7 +96,7 @@ require (
 	github.com/pkg/sftp v1.13.10
 	github.com/qiangli/bash v0.0.0-20261201012621-1e0f072dcd43
 	github.com/qiangli/coreutils v0.0.0-20261126163007-96e079612fa5
-	github.com/qiangli/ycode v0.3.1-dev.0.20261201181811-3761b97e9388
+	github.com/qiangli/ycode v0.3.1-dev.0.20261202143235-a8f60951f048
 	github.com/qiangli/ycode/examples/genie v0.0.0
 	github.com/qiangli/yoke v0.0.0-20261201210242-69b7ac6f1ca0
 	github.com/qiangli/yoke/external/otel v0.0.0-20261201210242-69b7ac6f1ca0
