@@ -29,13 +29,11 @@ separate owner copies, each managed on its own.
 Every workflow is time-bounded. `timebox` bounds the whole run and a step may carry its own `due`. Overdue is never
 silent: it becomes a decision escalated up the chain (the next link, then any owner) under `overdue`.
 
-Points of contact: a step that reaches an outside system (an issue tracker, a video channel, a competition site, a
-bank) names a `contact`. The workflow's `contacts` record, per contact, the `route` (a registered bashy command, a
-service-door provider, or a gateway connector), the `credentials` by secret name only (resolved at run time with
-`bashy secret exec`, never written into the workflow), any non-secret `config`, and the `holder` (the role or person
-responsible). The default point of contact is the admin, or the owner when the workflow has no admin: a contact with
-no `holder` is held by that default, and a step that reaches an outside system with no contact (or a contact with no
-route yet) goes to that default to perform or to delegate. The owner keeps go/no-go; operations go to the admin. Swap a contact by editing its route; registering or changing a contact's credentials is an owner's
+Outside systems (an issue tracker, a video channel, a competition site, a bank): a step that reaches one names, in
+`via`, a registered bashy command, a service-door provider or a gateway connector. Its credentials are bound when that
+command is registered (secret names only, resolved at run time with `bashy secret exec`), never written into the
+workflow; registering or changing them is an owner's decision. The step's `actor` is the point of contact: the admin
+by default, or the owner when the workflow has no admin. The owner keeps go/no-go; operations go to the admin. Swap a contact by editing its route; registering or changing a contact's credentials is an owner's
 decision.
 
 - `bashy workflow list` lists the starters and any owner copies.
@@ -165,15 +163,13 @@ minimum: one person holding every role, one assistant
 timebox: 3d per item
 overdue: escalate to the next link, then any owner
 proven_by: [composition of group-shaping (V8, D9) and the gateway fast-fail for older hosts (2258b42a); its own e2e is planned]
-roles: {owner: sets the autonomy level and decides go/no-go, triage: a registered expert agent, research: a registered expert agent}
+roles: {owner: sets the autonomy level and decides go/no-go, admin: runs the issue queue, triage: a registered expert agent, research: a registered expert agent}
 links:
   - {role: triage, agent: register with bashy agent add (default to be provided)}
   - {role: research, agent: register with bashy agent add (default to be provided)}
   - {role: owner, agent: the owner's assistant}
-contacts:
-  - {name: issue-queue, route: gh (GitHub issues) or room_read (a Klatch issues channel), credentials: [GITHUB_TOKEN (secret name)], config: {repo: OWNER/REPO}, holder: admin}
 steps:
-  - {id: intake, actor: triage, via: gh issue list / room_read issues, contact: issue-queue, does: read new items, expect: each item seen once}
+  - {id: intake, actor: admin, via: gh issue list / room_read issues, does: read new items, expect: each item seen once}
   - {id: triage, actor: triage, via: bashy todo add --sprint auto-issue-resolution, does: classify bug, issue or feature; de-duplicate; set priority, expect: one story per item in the epic}
   - {id: research, actor: research, via: search door + git repo search, does: find the best solution and write a sketch on the story, expect: a sketch with sources}
   - {id: resolve, actor: research, via: workflow group-shaping, does: hand the sketch to group-shaping as the wish, expect: a candidate}
@@ -186,12 +182,10 @@ minimum: one person holding every role, one assistant
 timebox: 7d
 overdue: escalate to the next link, then any owner
 proven_by: ["2026-12-02: the Sprint 767 showcase (concept animatic and short cut) produced by one person with one tool and posted unlisted to YouTube"]
-roles: {owner: the creator - states the requirement and gives go/no-go, assistant: the creator's own agent}
+roles: {owner: the creator - states the requirement and gives go/no-go, admin: the creator (runs the channel), assistant: the creator's own agent}
 links:
   - {role: assistant, agent: the creator's assistant (any agentic tool)}
   - {role: owner, agent: the creator}
-contacts:
-  - {name: channel, route: bashy showcase publish (bashy google youtube-upload), credentials: [the creator's YouTube sign-in (secret name)], config: {privacy: unlisted}, holder: owner}
 steps:
   - {id: requirement, actor: owner, via: plain words to the assistant, does: say the goal, audience, length and what may be claimed, expect: the requirement written down}
   - {id: research, actor: assistant, via: search door + the creator's own notes, does: gather facts and references the video may claim, expect: sources listed; nothing claimed that does not ship}
@@ -199,7 +193,7 @@ steps:
   - {id: draft, actor: assistant, via: bashy showcase preview DIR / bashy showcase render DIR, does: render a concept draft labeled as concept, expect: a draft with no paid service used}
   - {id: review, actor: owner, via: plain words, does: watch and give notes or go, expect: iterate drafts for free until go, escalate: any paid route (spending) needs the creator's go first}
   - {id: final, actor: assistant, via: "bashy showcase render DIR [--short]", does: render the final once, expect: one final cut; the local copy kept}
-  - {id: publish, actor: assistant, via: bashy showcase publish DIR --to youtube (unlisted by default), contact: channel, does: upload to the creator's own channel, expect: the link returned, escalate: public upload requires --privacy public and the creator's bashy approve decision}
+  - {id: publish, actor: admin, via: bashy showcase publish DIR --to youtube (unlisted by default), does: upload to the creator's own channel, expect: the link returned, escalate: public upload requires --privacy public and the creator's bashy approve decision}
   - {id: record, actor: assistant, via: bashy kb / a note, does: record the link, the local file and what to change next time, expect: the next video reuses the lessons}
 YAML
     *) return 1 ;;

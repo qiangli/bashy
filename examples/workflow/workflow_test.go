@@ -100,17 +100,11 @@ func run(t *testing.T, home string, args ...string) (string, int) {
 }
 
 type workflowDef struct {
-	Name     string `yaml:"name"`
-	Summary  string `yaml:"summary"`
-	Minimum  string `yaml:"minimum"`
-	Timebox  string `yaml:"timebox"`
-	Overdue  string `yaml:"overdue"`
-	Contacts []struct {
-		Name        string   `yaml:"name"`
-		Route       string   `yaml:"route"`
-		Credentials []string `yaml:"credentials"`
-		Holder      string   `yaml:"holder"`
-	} `yaml:"contacts"`
+	Name     string            `yaml:"name"`
+	Summary  string            `yaml:"summary"`
+	Minimum  string            `yaml:"minimum"`
+	Timebox  string            `yaml:"timebox"`
+	Overdue  string            `yaml:"overdue"`
 	ProvenBy []string          `yaml:"proven_by"`
 	Roles    map[string]string `yaml:"roles"`
 	Links    []struct {
@@ -124,7 +118,6 @@ type workflowDef struct {
 		Does     string `yaml:"does"`
 		Expect   string `yaml:"expect"`
 		Escalate string `yaml:"escalate"`
-		Contact  string `yaml:"contact"`
 	} `yaml:"steps"`
 }
 
@@ -148,23 +141,6 @@ func TestStartersAreCompleteRecipes(t *testing.T) {
 		}
 		if w.Timebox == "" || !strings.Contains(w.Overdue, "escalate") {
 			t.Errorf("%s: every workflow must be time-bounded with an overdue escalation: timebox %q overdue %q", name, w.Timebox, w.Overdue)
-		}
-		contacts := map[string]bool{}
-		for _, c := range w.Contacts {
-			if c.Name == "" || c.Route == "" {
-				t.Errorf("%s: contact needs a name and a route (holder defaults to the admin, else the owner): %+v", name, c)
-			}
-			for _, cred := range c.Credentials {
-				if !strings.Contains(cred, "secret name") {
-					t.Errorf("%s contact %s: credentials are secret names only, got %q", name, c.Name, cred)
-				}
-			}
-			contacts[c.Name] = true
-		}
-		for _, st := range w.Steps {
-			if st.Contact != "" && !contacts[st.Contact] {
-				t.Errorf("%s step %q: contact %q is not declared", name, st.ID, st.Contact)
-			}
 		}
 		if !strings.Contains(w.Minimum, "one person") || !strings.Contains(w.Minimum, "one assistant") {
 			t.Errorf("%s: must declare that one person and one assistant suffice, got %q", name, w.Minimum)
@@ -232,7 +208,7 @@ func TestUsageAndUnknownNames(t *testing.T) {
 	if _, code := run(t, home, "init", "nope"); code != 1 {
 		t.Error("init of a non-starter must exit 1")
 	}
-	if out, code := run(t, home, "--skill"); code != 0 || !strings.Contains(out, "name: workflow") || !strings.Contains(out, "Roles are personas") || !strings.Contains(out, "No role has a fixed count") || !strings.Contains(out, "time-bounded") || !strings.Contains(out, "Points of contact") || !strings.Contains(out, "default point of contact is the admin, or the owner") {
+	if out, code := run(t, home, "--skill"); code != 0 || !strings.Contains(out, "name: workflow") || !strings.Contains(out, "Roles are personas") || !strings.Contains(out, "No role has a fixed count") || !strings.Contains(out, "time-bounded") || !strings.Contains(out, "is the point of contact: the admin") {
 		t.Errorf("--skill: exit %d: %s", code, out)
 	}
 }
