@@ -44,6 +44,11 @@ func TestMemberNotifyPendingToDeviceAndReply(t *testing.T) {
 	t.Setenv(ask.DirEnv, t.TempDir())
 	t.Setenv("BASHY_TODO_DIR", t.TempDir())
 	t.Setenv("BASHY_PRINCIPAL", member)
+	// A session-instance stamp (set by agent/weave sessions) makes
+	// BoardIdentity answer as that instance, not as this member, and the
+	// pending list comes back empty. Clear it so the fixture member is
+	// the identity under test on every host.
+	t.Setenv("BASHY_INSTANCE", "")
 	t.Setenv("BASHY_AGENT", "")
 	t.Setenv("BASHY_SPRINT", "")
 
