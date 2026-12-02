@@ -3,7 +3,7 @@
 ~~~skill as guide
 ---
 name: workflow
-description: "Starter workflows for a small business run by its owner with AI help: group shaping, meeting, hand-off, share-and-shape, auto-issue-resolution. Each is a recipe of steps over existing gateway tools and bashy commands, proven by the Sprint 767 fleet e2e. `bashy workflow list|show NAME|init NAME`; the owner's copy is shapeable."
+description: "Starter workflows for a small business run by its owner with AI help: group shaping, meeting, hand-off, share-and-shape, auto-issue-resolution, video-production. Each is a recipe of steps over existing gateway tools and bashy commands, proven by the Sprint 767 fleet e2e. `bashy workflow list|show NAME|init NAME`; the owner's copy is shapeable."
 metadata:
   requires: "has=bashy"
 ---
@@ -36,7 +36,8 @@ Who it is for: a small business, and just as well a one-person team (a vlogger, 
 holding every role on one assistant. For example: share-and-shape researches an episode or video topic from the
 creator's requirement and shapes the show page; meeting brings guests or collaborators into one room with a
 brainstorm and a form; auto-issue-resolution turns audience feedback and bug reports into stories and fixes under the
-creator's own autonomy rule; group-shaping changes the creator's site or app by asking.
+creator's own autonomy rule; group-shaping changes the creator's site or app by asking; video-production takes a video from requirement to
+the creator's channel.
 
 Each starter lists `proven_by`: the Sprint 767 fleet e2e legs that exercise it with fake accounts.
 ~~~
@@ -44,7 +45,7 @@ Each starter lists `proven_by`: the Sprint 767 fleet e2e legs that exercise it w
 set -eu
 export BASHY_HINTS=off
 PROG=workflow
-STARTERS="group-shaping meeting hand-off share-and-shape auto-issue-resolution"
+STARTERS="group-shaping meeting hand-off share-and-shape auto-issue-resolution video-production"
 
 usage() {
     echo "Usage: bashy $PROG list | show NAME | init NAME [--force] | --skill" >&2
@@ -148,6 +149,25 @@ steps:
   - {id: research, actor: research, via: search door + git repo search, does: find the best solution and write a sketch on the story, expect: a sketch with sources}
   - {id: resolve, actor: research, via: workflow group-shaping, does: hand the sketch to group-shaping as the wish, expect: a candidate}
   - {id: decide, actor: owner-policy, via: shape_autonomy, does: auto puts a passing in-scope candidate live, expect: owner notified; otherwise one go/no-go to the owner, escalate: non-delegable atoms, failed checks, out-of-scope changes}
+YAML
+    video-production) cat <<'YAML' ;;
+name: video-production
+summary: One creator and one assistant turn a requirement into a published video - storyboard, free concept drafts, the creator's go, the final cut, and an upload to the creator's own channel.
+minimum: one person holding every role, one assistant
+proven_by: ["2026-12-02: the Sprint 767 showcase (concept animatic and short cut) produced by one person with one tool and posted unlisted to YouTube"]
+roles: {owner: the creator - states the requirement and gives go/no-go, assistant: the creator's own agent}
+links:
+  - {role: assistant, agent: the creator's assistant (any agentic tool)}
+  - {role: owner, agent: the creator}
+steps:
+  - {id: requirement, actor: owner, via: plain words to the assistant, does: say the goal, audience, length and what may be claimed, expect: the requirement written down}
+  - {id: research, actor: assistant, via: search door + the creator's own notes, does: gather facts and references the video may claim, expect: sources listed; nothing claimed that does not ship}
+  - {id: storyboard, actor: assistant, via: bashy film init / film write, does: shots, narration and timing, expect: a storyboard the creator can read in minutes}
+  - {id: draft, actor: assistant, via: bashy film / narrate / video (free local routes), does: render a concept draft labeled as concept, expect: a draft with no paid service used}
+  - {id: review, actor: owner, via: plain words, does: watch and give notes or go, expect: iterate drafts for free until go, escalate: any paid route (spending) needs the creator's go first}
+  - {id: final, actor: assistant, via: bashy film (the chosen route), does: render the final once, expect: one final cut; the local copy kept}
+  - {id: publish, actor: assistant, via: bashy google youtube-upload (unlisted by default), does: upload to the creator's own channel, expect: the link returned, escalate: making it public, or posting anywhere else, is the creator's go}
+  - {id: record, actor: assistant, via: bashy kb / a note, does: record the link, the local file and what to change next time, expect: the next video reuses the lessons}
 YAML
     *) return 1 ;;
     esac
