@@ -5,6 +5,7 @@ package agentos
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -30,7 +31,7 @@ func switchMeetPermanentRole(ctx context.Context, role, agent string) error {
 // handoff note, and meet calls this hook while holding the chat's lock, so it
 // must not block. The switch verb posts its own outcome to the steward room on
 // success; a failure is posted here so the owner is never left guessing.
-func stewardSwitchHook(_ context.Context, exe, role, agent string,
+func stewardSwitchHook(ctx context.Context, exe, role, agent string,
 	validate func(string) (string, error),
 	post func(ref, author, text string) (meet.Event, error)) error {
 	if role != "steward" {
@@ -40,15 +41,29 @@ func stewardSwitchHook(_ context.Context, exe, role, agent string,
 	if err != nil {
 		return err
 	}
+	replyRoom := meet.SwitchReplyRoom(ctx)
+	args := []string{"steward", "switch", canonical}
+	if replyRoom != "" {
+		args = append(args, "--reply-room", replyRoom)
+	}
 	go func() {
-		out, err := exec.Command(exe, "steward", "switch", canonical).CombinedOutput()
-		if err != nil {
-			msg := strings.TrimSpace(string(out))
-			if len(msg) > 600 {
-				msg = msg[len(msg)-600:]
-			}
-			_, _ = post("steward", "steward", fmt.Sprintf("steward switch to %s failed: %v %s", canonical, err, msg))
+		out, err := exec.Command(exe, args...).CombinedOutput()
+		// The switch verb posts its own outcome, success or failure, to the
+		// steward room and the requesting room. Only a switch that could not
+		// run at all (no binary, no exec) is reported from here.
+		var exitErr *exec.ExitError
+		if err == nil || errors.As(err, &exitErr) {
+			return
 		}
+		msg := strings.TrimSpace(string(out))
+		if len(msg) > 600 {
+			msg = msg[len(msg)-600:]
+		}
+		ref := "steward"
+		if replyRoom != "" {
+			ref = replyRoom
+		}
+		_, _ = post(ref, "steward", fmt.Sprintf("steward switch to %s could not run: %v %s", canonical, err, msg))
 	}()
 	return nil
 }

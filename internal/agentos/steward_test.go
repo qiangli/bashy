@@ -506,6 +506,13 @@ func hermeticStewardEnv(t *testing.T) (meetDir string) {
 	t.Setenv("BASHY_HANDOFF_DIR", t.TempDir())
 	t.Setenv("BASHY_ROOM_DIR", t.TempDir())
 	t.Setenv("BASHY_AGENT_MEMORY_DIR", t.TempDir())
+	// The launch preflight resolves real tool templates; these tests use
+	// fake agents. Tests of the preflight itself stub it explicitly.
+	oldPreflight := preflightStewardAgent
+	preflightStewardAgent = func(string, *stewardSession, stewardStartOptions) error { return nil }
+	oldWait := waitForStewardAgent
+	waitForStewardAgent = func(int, time.Duration) error { return nil }
+	t.Cleanup(func() { preflightStewardAgent, waitForStewardAgent = oldPreflight, oldWait })
 	return meetDir
 }
 

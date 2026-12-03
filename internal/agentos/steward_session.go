@@ -100,6 +100,13 @@ type stewardSession struct {
 	Cwd           string    `json:"cwd,omitempty"`
 	LogPath       string    `json:"log_path,omitempty"`
 
+	// AgentLiveAt is set by the supervisor once the agent is actually running.
+	// `start` waits for it, so "started" is reported only for a steward that
+	// started: the supervisor can still fail to launch the agent after the
+	// spawn (an unsafe-launch refusal, say), and reporting "started" at spawn
+	// time hid that (sprint 776 real-agent test).
+	AgentLiveAt time.Time `json:"agent_live_at,omitempty"`
+
 	// Epoch is the fencing token the supervisor and the agent write under. Zero
 	// means the session was started with --no-seat: it is running, and nothing
 	// it claims can be recorded against the host.

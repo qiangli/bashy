@@ -37,7 +37,7 @@ func TestStewardSwitchHook(t *testing.T) {
 		}
 	})
 
-	t.Run("launches switch with canonical name", func(t *testing.T) {
+	t.Run("launches switch with canonical name and the reply room", func(t *testing.T) {
 		dir := t.TempDir()
 		marker := filepath.Join(dir, "args")
 		exe := filepath.Join(dir, "fake-bashy")
@@ -45,36 +45,47 @@ func TestStewardSwitchHook(t *testing.T) {
 		if err := os.WriteFile(exe, []byte(script), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		if err := stewardSwitchHook(context.Background(), exe, "steward", "codex", ok, noPost); err != nil {
+		ctx := meet.WithSwitchReplyRoom(context.Background(), "dm-zoe-steward")
+		if err := stewardSwitchHook(ctx, exe, "steward", "codex", ok, noPost); err != nil {
 			t.Fatal(err)
 		}
 		got := waitForFile(t, marker)
-		if strings.TrimSpace(got) != "steward switch canon-codex" {
+		if strings.TrimSpace(got) != "steward switch canon-codex --reply-room dm-zoe-steward" {
 			t.Fatalf("args = %q", got)
 		}
 	})
 
-	t.Run("failure is posted to the steward room", func(t *testing.T) {
+	t.Run("a switch that exits non-zero reports itself", func(t *testing.T) {
 		dir := t.TempDir()
 		exe := filepath.Join(dir, "fake-bashy")
-		if err := os.WriteFile(exe, []byte("#!/bin/sh\necho incumbent would not stop\nexit 3\n"), 0o755); err != nil {
+		done := filepath.Join(dir, "done")
+		if err := os.WriteFile(exe, []byte("#!/bin/sh\necho ran > "+done+"\nexit 3\n"), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		posted := make(chan string, 1)
+		if err := stewardSwitchHook(context.Background(), exe, "steward", "codex", ok, noPost); err != nil {
+			t.Fatal(err)
+		}
+		waitForFile(t, done)
+		time.Sleep(200 * time.Millisecond) // the hook goroutine must not post after it
+	})
+
+	t.Run("a switch that cannot run is posted to the requesting room", func(t *testing.T) {
+		posted := make(chan [2]string, 1)
 		post := func(ref, author, text string) (meet.Event, error) {
-			if ref != "steward" || author != "steward" {
-				t.Errorf("post to %s as %s", ref, author)
+			if author != "steward" {
+				t.Errorf("post as %s", author)
 			}
-			posted <- text
+			posted <- [2]string{ref, text}
 			return meet.Event{}, nil
 		}
-		if err := stewardSwitchHook(context.Background(), exe, "steward", "codex", ok, post); err != nil {
+		ctx := meet.WithSwitchReplyRoom(context.Background(), "dm-zoe-steward")
+		if err := stewardSwitchHook(ctx, filepath.Join(t.TempDir(), "missing-bashy"), "steward", "codex", ok, post); err != nil {
 			t.Fatal(err)
 		}
 		select {
-		case text := <-posted:
-			if !strings.Contains(text, "canon-codex failed") || !strings.Contains(text, "incumbent would not stop") {
-				t.Fatalf("posted %q", text)
+		case got := <-posted:
+			if got[0] != "dm-zoe-steward" || !strings.Contains(got[1], "canon-codex could not run") {
+				t.Fatalf("posted %q to %q", got[1], got[0])
 			}
 		case <-time.After(10 * time.Second):
 			t.Fatal("no failure post")

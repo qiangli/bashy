@@ -115,21 +115,7 @@ func runStewardSupervisor(ctx context.Context, errW io.Writer, opt stewardStartO
 
 	fmt.Fprintf(errW, "steward: launching %s (%s) as the host steward\n", sess.Agent, sess.Binding)
 
-	agentSession, err := startStewardChat(sessCtx, sess.Agent, chat.SessionOptions{
-		Prompt: brief,
-		Cwd:    sess.Cwd,
-		// Mode labels the host-room card, so `bashy chat sessions` shows WHAT
-		// this agent is — the difference between "an agent is running" and "the
-		// steward is running".
-		Mode: "steward",
-		// NOT Attended. No human is driving this turn by turn; the room, the
-		// bus and `chat attach` are the supervision. Marking it attended would
-		// claim an oversight that is not there.
-		Attended:     false,
-		ReadOnly:     false,
-		AllowPremium: opt.AllowPremium,
-		AllowUnsafe:  opt.Yolo,
-	})
+	agentSession, err := startStewardChat(sessCtx, sess.Agent, stewardChatOptions(sess, opt, brief))
 	if err != nil {
 		if line := steward.ReleaseRoom(sess.Agent); line != "" {
 			fmt.Fprint(errW, line)
@@ -140,27 +126,50 @@ func runStewardSupervisor(ctx context.Context, errW io.Writer, opt stewardStartO
 		_ = clearStewardSession()
 		return fmt.Errorf("steward: the agent would not start: %w", err)
 	}
-	defer agentSession.Close()
+	defer func() { agentSession.Close() }()
+	sess.AgentLiveAt = time.Now().UTC()
+	_ = saveStewardSession(sess)
 
 	fmt.Fprintf(errW, "steward: %s is live; reachable on bus %s\n", sess.Agent, sess.Topic)
 
-	bgCtx, stopBG := context.WithCancel(stopCtx)
-	var bgWG sync.WaitGroup
+	var stopReason string
+	for {
+		bgCtx, stopBG := context.WithCancel(stopCtx)
+		var bgWG sync.WaitGroup
 
-	// THE SIDECAR. It is the existing bus sidecar, hosted here rather than
-	// reimplemented — see stewardRunSidecar for why this process is where it
-	// belongs.
-	if opt.Sidecar {
-		bgWG.Add(1)
-		go func() {
-			defer bgWG.Done()
-			stewardRunSidecar(bgCtx, errW, sess)
-		}()
+		// THE SIDECAR. It is the existing bus sidecar, hosted here rather than
+		// reimplemented — see stewardRunSidecar for why this process is where it
+		// belongs.
+		if opt.Sidecar {
+			bgWG.Add(1)
+			go func() {
+				defer bgWG.Done()
+				stewardRunSidecar(bgCtx, errW, sess)
+			}()
+		}
+
+		reason, req := stewardWatch(stopCtx, bgCtx, &bgWG, errW, agentSession, sess, opt)
+		stopBG()
+		bgWG.Wait()
+		stopReason = reason
+
+		if req == nil || req.Action != stewardControlSwitch {
+			break
+		}
+		// SWITCH IN PLACE: same supervisor, same seat, same epoch.
+		next, res := stewardSwitchInPlace(sessCtx, errW, agentSession, sess, opt, req)
+		_ = saveStewardControlResult(res)
+		postStewardSwitchOutcome(req.ReplyRoom, stewardSwitchOutcomeText(res))
+		if next == nil {
+			// Neither the successor nor the incumbent could be started. Stand
+			// down cleanly rather than hold a seat with no agent behind it.
+			stopReason = "switch failed and the previous agent could not be relaunched"
+			out := &stewardStopOutcome{Agent: sess.Agent, StoppedAt: time.Now().UTC(), Detail: stopReason,
+				NoteWritten: res.NoteWritten, NoteID: res.NoteID, NoteBy: res.NoteBy, NoteDetail: res.NoteDetail}
+			return stewardStandDown(errW, sess, opt, stopReason, out)
+		}
+		agentSession = next
 	}
-
-	stopReason := stewardWatch(stopCtx, bgCtx, &bgWG, errW, agentSession, sess, opt)
-	stopBG()
-	bgWG.Wait()
 
 	// The agent is still up here — that is the point of sessCtx — so the
 	// wrap-up has somebody to ask. endSession fires on the deferred cancel,
@@ -176,7 +185,7 @@ func runStewardSupervisor(ctx context.Context, errW io.Writer, opt stewardStartO
 
 // stewardWatch is the steady state: heartbeat the seat, nudge on new messages, and
 // notice if the agent dies. It returns why it stopped.
-func stewardWatch(ctx, bgCtx context.Context, bgWG *sync.WaitGroup, errW io.Writer, s stewardChatSession, sess *stewardSession, opt stewardStartOptions) string {
+func stewardWatch(ctx, bgCtx context.Context, bgWG *sync.WaitGroup, errW io.Writer, s stewardChatSession, sess *stewardSession, opt stewardStartOptions) (string, *stewardControlRequest) {
 	// THE MESSAGE WATCH RUNS IN ITS OWN GOROUTINE, and this is not tidiness.
 	//
 	// Delivering a nudge waits for a turn boundary — up to --nudge-wait, ten
@@ -197,13 +206,37 @@ func stewardWatch(ctx, bgCtx context.Context, bgWG *sync.WaitGroup, errW io.Writ
 	alive := time.NewTicker(stewardLivenessPoll)
 	defer alive.Stop()
 
+	control := time.NewTicker(stewardControlPoll)
+	defer control.Stop()
+
 	for {
 		select {
 		case <-ctx.Done():
-			return "stop requested"
+			return "stop requested", nil
+		case <-control.C:
+			req, err := takeStewardControl()
+			if err != nil {
+				fmt.Fprintf(errW, "steward: %v\n", err)
+				continue
+			}
+			if req == nil {
+				continue
+			}
+			switch req.Action {
+			case stewardControlStop:
+				reason := "stop requested"
+				if r := strings.TrimSpace(req.Reason); r != "" {
+					reason += ": " + r
+				}
+				return reason, req
+			case stewardControlSwitch:
+				return "switch requested", req
+			default:
+				fmt.Fprintf(errW, "steward: ignoring unknown control request %q\n", req.Action)
+			}
 		case <-alive.C:
 			if !s.Live() {
-				return "the agent exited"
+				return "the agent exited", nil
 			}
 		case <-heartbeat.C:
 			if sess.SeatHeld && sess.Epoch > 0 {
@@ -213,7 +246,7 @@ func stewardWatch(ctx, bgCtx context.Context, bgWG *sync.WaitGroup, errW io.Writ
 					// stand down rather than keep running as a steward the host
 					// no longer recognises.
 					fmt.Fprintf(errW, "steward: heartbeat rejected (%v) — the seat has moved on; standing down\n", err)
-					return "fenced: the seat was taken over"
+					return "fenced: the seat was taken over", nil
 				}
 			}
 		}
@@ -398,10 +431,19 @@ func stewardWatchMessages(ctx context.Context, errW io.Writer, s stewardChatSess
 // file says which one it was — because the next steward reads the note, and a
 // note that was never written must not look like one that was.
 func stewardWrapUp(errW io.Writer, s stewardChatSession, sess *stewardSession, opt stewardStartOptions, reason string) error {
+	fmt.Fprintf(errW, "steward: stopping (%s) — asking %s for a handoff note\n", reason, sess.Agent)
+	out := stewardCollectNote(errW, s, sess, opt, reason)
+	_ = s.Quit()
+	return stewardStandDown(errW, sess, opt, reason, out)
+}
+
+// stewardCollectNote asks the live agent for its handoff note, verifies one
+// landed, and writes the mechanical fallback when none did. It does not stop
+// the agent: stop and the in-place switch both call it, and only stop goes on
+// to give up the seat.
+func stewardCollectNote(errW io.Writer, s stewardChatSession, sess *stewardSession, opt stewardStartOptions, reason string) *stewardStopOutcome {
 	out := &stewardStopOutcome{Agent: sess.Agent, StoppedAt: time.Now().UTC(), Detail: reason}
 	since := time.Now().UTC().Add(-time.Second)
-
-	fmt.Fprintf(errW, "steward: stopping (%s) — asking %s for a handoff note\n", reason, sess.Agent)
 
 	switch {
 	case opt.NoNote:
@@ -448,8 +490,11 @@ func stewardWrapUp(errW io.Writer, s stewardChatSession, sess *stewardSession, o
 		}
 	}
 
-	_ = s.Quit()
+	return out
+}
 
+// stewardStandDown closes the room, releases the seat, and records the stop.
+func stewardStandDown(errW io.Writer, sess *stewardSession, opt stewardStartOptions, reason string, out *stewardStopOutcome) error {
 	// The room closes before the seat is released, so there is never a moment
 	// where the host advertises a channel to a seat nobody holds.
 	if line := steward.ReleaseRoom(sess.Agent); line != "" {

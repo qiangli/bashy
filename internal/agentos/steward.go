@@ -298,6 +298,13 @@ func startStewardSession(ctx context.Context, out, errW io.Writer, opt stewardSt
 		StartedAt: time.Now().UTC(), Cwd: cwd,
 	}
 
+	// ─── will it launch? ───────────────────────────────────────────────────
+	// Before the seat and the room: an agent the launcher will refuse (the
+	// unsafe-launch guard, say) must be refused here, not after "started".
+	if err := preflightStewardAgent(sel.Chosen.Name, sess, opt); err != nil {
+		return fmt.Errorf("steward start: %s cannot be launched as the steward: %w", sel.Chosen.Name, err)
+	}
+
 	// ─── the seat ──────────────────────────────────────────────────────────
 	if !opt.NoSeat {
 		epoch, err := acquireHostStewardSeat(errW, sel.Chosen.Name)
@@ -369,7 +376,56 @@ func startStewardSession(ctx context.Context, out, errW io.Writer, opt stewardSt
 		return err
 	}
 
+	// "started" means the agent is running, not that a supervisor was spawned.
+	// The supervisor can still fail to launch the agent, and reporting success
+	// at spawn time hid exactly that (sprint 776 real-agent test).
+	if err := waitForStewardAgent(pid, stewardStartWait); err != nil {
+		return fmt.Errorf("steward start: %w%s", err, stewardLogTail(logPath, 12))
+	}
+	if live, _ := loadStewardSession(); live != nil {
+		sess = live
+	}
 	return reportStewardSession(out, sess, opt.AsJSON, "started")
+}
+
+// stewardStartWait bounds how long start waits for the agent to come up.
+var stewardStartWait = 2 * time.Minute
+
+// waitForStewardAgent is the seam tests stub when they fake the spawn.
+var waitForStewardAgent = waitStewardAgentLive
+
+// waitStewardAgentLive waits until the supervisor records the agent as live,
+// or exits, or the wait runs out.
+func waitStewardAgentLive(pid int, wait time.Duration) error {
+	deadline := time.Now().Add(wait)
+	for time.Now().Before(deadline) {
+		sess, err := loadStewardSession()
+		if err == nil && sess != nil && sess.SupervisorPID == pid && !sess.AgentLiveAt.IsZero() {
+			return nil
+		}
+		if !stewardProcAlive(pid) {
+			return fmt.Errorf("the supervisor exited before the agent came up")
+		}
+		time.Sleep(250 * time.Millisecond)
+	}
+	return fmt.Errorf("the agent did not come up within %s (the supervisor is still running; see `bashy steward status`)", wait)
+}
+
+// stewardLogTail is the end of the supervisor log, for a start that failed.
+func stewardLogTail(path string, lines int) string {
+	b, err := os.ReadFile(path)
+	if err != nil || len(b) == 0 {
+		return ""
+	}
+	all := strings.Split(strings.TrimRight(string(b), "\n"), "\n")
+	var keep []string
+	for i := len(all) - 1; i >= 0 && len(keep) < lines; i-- {
+		if strings.Contains(all[i], "WARN llmbudget") {
+			continue
+		}
+		keep = append([]string{all[i]}, keep...)
+	}
+	return "\n\nsupervisor log (" + path + "):\n  " + strings.Join(keep, "\n  ")
 }
 
 // spawnStewardSupervisor re-execs this binary as the detached supervisor.
@@ -489,6 +545,31 @@ mistake for an idle host.`,
 	return cmd
 }
 
+// requestStewardStop asks the running supervisor to stand down through the
+// control channel and waits until it has picked the request up. NOT a signal:
+// SIGTERM to the supervisor's group also killed the agent, so the wrap-up
+// found nobody to ask for a handoff note (sprint 776 real-agent test).
+func requestStewardStop(pid int) error {
+	req := &stewardControlRequest{Action: stewardControlStop}
+	if err := postStewardControl(req); err != nil {
+		return err
+	}
+	deadline := time.Now().Add(stewardControlPickup)
+	for time.Now().Before(deadline) {
+		if !pendingStewardControl(req.ID) || !stewardProcAlive(pid) {
+			return nil
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+	if p, err := stewardControlPath(); err == nil {
+		_ = os.Remove(p)
+	}
+	return errStewardControlIgnored
+}
+
+// stewardControlPickup bounds how long a request may wait for the supervisor.
+var stewardControlPickup = 10 * time.Second
+
 // stopStewardSession signals the supervisor and waits for it to finish its
 // wrap-up, then reads what it actually managed to do.
 func stopStewardSession(errW io.Writer, sess *stewardSession, timeout time.Duration, force bool) (*stewardStopOutcome, error) {
@@ -501,8 +582,13 @@ func stopStewardSession(errW io.Writer, sess *stewardSession, timeout time.Durat
 
 	if force {
 		_ = stewardForceStop(sess.SupervisorPID)
-	} else if err := stewardSignalStop(sess.SupervisorPID); err != nil {
-		return nil, fmt.Errorf("steward: could not signal the supervisor (pid %d): %w", sess.SupervisorPID, err)
+	} else if err := requestStewardStop(sess.SupervisorPID); err != nil {
+		// No control channel (an older supervisor, or an unwritable state
+		// dir): fall back to the signal, which also ends the agent.
+		fmt.Fprintf(errW, "steward: %v — signalling the supervisor instead\n", err)
+		if err := stewardSignalStop(sess.SupervisorPID); err != nil {
+			return nil, fmt.Errorf("steward: could not signal the supervisor (pid %d): %w", sess.SupervisorPID, err)
+		}
 	}
 
 	deadline := time.Now().Add(timeout)

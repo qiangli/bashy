@@ -5,6 +5,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -19,7 +20,7 @@ import (
 // (internal/agentos/steward_switch_hook.go): validate now, then run
 // `bashy steward switch AGENT` in the background, because the switch waits for
 // the incumbent's handoff note and meet calls this while holding a lock.
-func switchMeetPermanentRole(_ context.Context, role, agent string) error {
+func switchMeetPermanentRole(ctx context.Context, role, agent string) error {
 	if role != "steward" {
 		return fmt.Errorf("switching the %s role is not supported", role)
 	}
@@ -37,15 +38,28 @@ func switchMeetPermanentRole(_ context.Context, role, agent string) error {
 	if err != nil {
 		return err
 	}
+	replyRoom := meet.SwitchReplyRoom(ctx)
+	args := []string{"steward", "switch", canonical}
+	if replyRoom != "" {
+		args = append(args, "--reply-room", replyRoom)
+	}
 	go func() {
-		out, err := exec.Command(exe, "steward", "switch", canonical).CombinedOutput()
-		if err != nil {
-			msg := strings.TrimSpace(string(out))
-			if len(msg) > 600 {
-				msg = msg[len(msg)-600:]
-			}
-			_, _ = meet.Post("steward", "steward", fmt.Sprintf("steward switch to %s failed: %v %s", canonical, err, msg))
+		out, err := exec.Command(exe, args...).CombinedOutput()
+		// The switch verb posts its own outcome to the steward room and the
+		// requesting room; only a switch that could not run is reported here.
+		var exitErr *exec.ExitError
+		if err == nil || errors.As(err, &exitErr) {
+			return
 		}
+		msg := strings.TrimSpace(string(out))
+		if len(msg) > 600 {
+			msg = msg[len(msg)-600:]
+		}
+		ref := "steward"
+		if replyRoom != "" {
+			ref = replyRoom
+		}
+		_, _ = meet.Post(ref, "steward", fmt.Sprintf("steward switch to %s could not run: %v %s", canonical, err, msg))
 	}()
 	return nil
 }
