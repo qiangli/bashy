@@ -13,7 +13,9 @@ bashy dag --file tests/contact-card-e2e/dag.md
 Use a fresh evidence path for each run. The DAG builds the candidate Bashy,
 its pinned sibling Outpost, the CLI adapters and the Go fixture with module
 downloads disabled.
-The image must be available locally and have /bin/sh, curl, env and sleep.
+The image must be available locally, glibc-based (the product build links
+dynamically), and have /bin/sh, curl, env and sleep; for example ubuntu:24.04
+with curl added.
 The scenario runs for up to 270 seconds after build by default and polls
 each readiness or delivery condition for up to 100 seconds.
 `CONTACT_CARD_SECONDS` and `CONTACT_CARD_WAIT` override those limits.

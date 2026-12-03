@@ -206,7 +206,7 @@ class Journey:
             config.parent.mkdir(parents=True)
             config.write_text(json.dumps({
                 "agent_name": owner["host"], "server_addr": "contact-control", "server_port": 18080,
-                "protocol": "ws", "portal_url": CONTROL, "access_token": owner["token"],
+                "protocol": "websocket", "portal_url": CONTROL, "access_token": owner["token"],
                 "cloudbox_ticket_pubkey": self.fixture["ticket_key"], "mesh_enabled": True,
                 "mcp_bearer_token": f"fixture-mcp-{side}", "cloudbox": {
                     "host": owner["host"], "portal_url": CONTROL,
