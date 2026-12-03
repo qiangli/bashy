@@ -10,7 +10,7 @@
 ~~~skill as guide
 ---
 name: inventory
-description: Take stock of this computer for dhnt/bashy (bashy, outpost pairing, the bashy live browser extension, Chromium browsers, vendor assistant desktop apps, CLI agents, the free agent) and list what to install or add next, each with the kb page that explains it. Read-only. For agents of any vendor's tool helping a person, and for people. The executable body is this Bash# file; run it with bashy inventory.
+description: Take stock of this computer for dhnt/bashy (bashy, outpost pairing, the bashy live browser extension, Chromium browsers, vendor assistant desktop apps, CLI agents, the free agent, the assistant connector and the person's everyday apps) and list what to install or add next, each with the kb page that explains it. Read-only. For agents of any vendor's tool helping a person, and for people. The executable body is this Bash# file; run it with bashy inventory.
 metadata:
   requires: "has=bashy"
 ---
@@ -25,7 +25,8 @@ wants. Run `bashy inventory`; it checks, without changing anything:
 - the desktop apps that host the vendor assistants: ChatGPT (dots), Claude (Duet), Gemini (Spark),
   Meta AI (Muse);
 - the CLI agents bashy runs (codex, claude, agy, muse, opencode) and the free agent;
-- whether the assistant is connected to dhnt (it cannot see that locally: the row says how to check).
+- whether the assistant is connected to dhnt (it cannot see that locally: the row says how to check),
+  and whether the person's everyday apps have been added through it.
 
 Checks are gradual: a row whose prerequisite is missing says `blocked` and names what it needs (the
 extension needs a Chromium browser; the connector check needs a dhnt account), so it only becomes
@@ -41,6 +42,9 @@ Each row ends with NEXT: the kb page to read (`bashy kb show <slug>`, or
    missing).
 2. Recommend at most three next steps, in this order: an agent that works (the free agent if nothing
    else), pairing this computer, the browser extension. Then optional desktop apps.
+   Once the connector row is reachable, ask which apps the person uses every day and offer to find
+   and add them (`apps_list`, then `apps_discover`); never guess the list for them. Procedure:
+   kb page `add-your-apps-from-your-assistant`.
 3. Ask before each install, sign-in or approval; those are the person's actions. Rerun
    `bashy inventory` afterwards to confirm.
 4. On a computer without bashy, use the per-OS commands on kb page
@@ -277,8 +281,10 @@ stock() {
     check_cli_agents
     if [ "$PAIRED" = 1 ]; then
         row "assistant connector" "check" "ask your assistant to call dhnt hosts" "connect-vendor-agent-uis"
+        row "your everyday apps" "check" "ask your assistant: apps_list, then apps_discover" "add-your-apps-from-your-assistant"
     else
         row "assistant connector" "blocked" "needs a dhnt account (sign up)" "connect-vendor-agent-uis"
+        row "your everyday apps" "blocked" "needs the assistant connector" "add-your-apps-from-your-assistant"
     fi
     if [ "$JSON" = 1 ]; then
         nxt=${NEXT:-$NEXT_OPTIONAL}

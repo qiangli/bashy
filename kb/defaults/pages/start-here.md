@@ -12,10 +12,11 @@ tags:
     - outpost
     - satellite
 status: candidate
-evidence: '2026-12-01: every linked slug exists in kb/defaults; install one-liners from the bashy README; sign-in routes /cloud/login/{google,github,linkedin} and the requested scopes (email + basic profile) read from cloudbox; free path verified from an empty HOME.'
+evidence: '2026-12-03: every linked slug exists in kb/defaults (step 5 now also links add-your-apps-from-your-assistant, Sprint 781 B5); install one-liners from the bashy README; sign-in routes /cloud/login/{google,github,linkedin} and the requested scopes (email + basic profile) read from cloudbox; free path verified from an empty HOME.'
 source:
     tool: claude
 created: "2026-12-01T17:27:43Z"
+updated: "2026-12-03T18:58:57Z"
 ---
 
 **Any assistant. Your computer. Your people.** dhnt lets any AI assistant safely work on your own
@@ -79,6 +80,9 @@ Why your own account: `satellite-sharing-model-one-owner-mutual-membership-pair-
 Add `https://ai.dhnt.io/mcp` as a custom connector in the assistant and approve the dhnt sign-in:
 `connect-vendor-agent-uis` (or https://ai.dhnt.io/connect). A desktop app that runs local MCP servers
 can also run `bashy mcp serve` on this computer.
+
+Then tell it which apps you use every day, and let it find and add them, with your approval at
+every step: `add-your-apps-from-your-assistant`.
 
 ## 6. Later, when you work with other people: satellites and circles
 

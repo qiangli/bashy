@@ -8,6 +8,17 @@ package uses `plugin.json` and `mcp.json`. `listing.json` carries shared listing
 metadata without adding vendor-specific legal/artwork fields to manifests.
 The generic SVG is original geometric artwork with no vendor marks.
 
+**Scope of the second skill (Sprint 781 B5).** The package also ships
+`skills/bashy-apps/SKILL.md`, the first-contact guide for a person's own apps
+(`apps_list`, `apps_discover`, `apps_add`, `apps_build`, `list_tools`,
+`run_tool`, `next_steps`). It is **not** part of the scoped shaping listing:
+those tools belong to the general gateway endpoint, every one of them is
+excluded from the shaping profile (`docs/tessaro-qualify-772.md`), and the
+`bashy-shapeware` skill, its 11 kept tool names, `listing.json` and the
+discovery index entry are unchanged. The skill says plainly that a
+shaping-only connection does not serve these tools. It carries no marketplace
+listing of its own, and nothing here submits it anywhere.
+
 **Open prerequisite: umbrella todo 64ab26cd.** The gateway must filter both
 discovery and calls to the 11 names in the skill, restrict app discovery to the
 sample, and bind `approve` to this workspace's shaping approvals. Package
