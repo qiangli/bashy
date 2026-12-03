@@ -67,7 +67,7 @@ def main():
         argv = oci + ["run", "--rm", "--name", name, "--pull=never", "--network=none",
                       "--cap-drop=all", "--security-opt=no-new-privileges", "--cpus=4",
                       "--entrypoint=/python/bin/python3", "-w", "/tmp"]
-        for var in ("TAAS_T1", "TAAS_T2", "TAAS_TOOLBOX", "TAAS_WAIT"):
+        for var in ("TAAS_T1", "TAAS_T2", "TAAS_LEDGER", "TAAS_TOOLBOX", "TAAS_WAIT"):
             if var in os.environ:
                 argv.extend(["-e", f"{var}={os.environ[var]}"])
         for dest, source in mounts.items():

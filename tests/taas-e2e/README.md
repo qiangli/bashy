@@ -1,4 +1,4 @@
-# TaaS A/O/C end-to-end gate (Sprint 739 K5)
+# TaaS A/O/C end-to-end gate (Sprint 739 K5; Sprint 740 G4)
 
 Commands and folders as a service, as typed tool calls, in one disposable
 container. `run.py` has the shape of `tests/group-shaping-e2e/run.py`: it
@@ -47,7 +47,20 @@ Checks, each printed as an `ok - ...` line with its evidence:
    `--force` is refused.
 8. Symmetry: O shares `in` with C as a peer, and C reads `in.wav`.
 
-9. Toolbox (`TAAS_TOOLBOX=1`, Sprint 756), after every check above. C
+9. Ledger (`TAAS_LEDGER=1`, Sprint 740): the fake satellite accepts
+   `dhnt-usage-v1` reports with separate account tokens for C, O and A. O
+   calls the model (tokens), transcribe (calls) and folder (bytes) multiple times; A's transcribe is
+   included once. The scenario appends copies of C's measured audit lines
+   into a closed UTC hour, and matching caller lines into O's and A's
+   `remote-usage.jsonl` files. This makes hourly closure testable without
+   changing the product clock. C, O and A report; C's owner ledger matches
+   local usage per tool and caller, and `offer_ledger` MCP returns the same
+   rows. A second report is idempotent. A corrected caller total becomes
+   `mismatch`; a real peer-direct call becomes `offerer_only`. O cannot read
+   C's owner rows, can read its own caller rows, and gets 403 for an offerer
+   report on C's host.
+
+10. Toolbox (`TAAS_TOOLBOX=1`, Sprint 756), after every check above. C
    registers `examples/toolbox` with its `register.sh`, then adds two tools
    with `toolbox add NAME -- bashy mcp serve --tools echo`: `probe` and
    `probe-unshared`. For each, `toolbox grant` raises an approval (exit 6),
@@ -75,9 +88,12 @@ delegate), `GROUP_SHAPING_PYTHON` and `GROUP_SHAPING_GATE=1`; see
 cd bashy
 python3 tests/taas-e2e/run.py --evidence /path/to/private-evidence/taas-run1.log
 TAAS_T1=1 TAAS_T2=1 python3 tests/taas-e2e/run.py --evidence /path/to/private-evidence/taas-run2.log
+TAAS_LEDGER=1 python3 tests/taas-e2e/run.py --evidence /path/to/private-evidence/taas-ledger.log
 ```
 
-`run.py` passes `TAAS_T1`, `TAAS_T2`, `TAAS_TOOLBOX` and `TAAS_WAIT` into the container with `-e`.
+`run.py` passes `TAAS_T1`, `TAAS_T2`, `TAAS_LEDGER`, `TAAS_TOOLBOX` and
+`TAAS_WAIT` into the container with `-e`. The ledger check uses
+`BASHY_CLOUDBOX_URL` and `BASHY_FLEET_TOKEN` for the fake master API.
 
 ### The toolbox check
 

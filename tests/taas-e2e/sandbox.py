@@ -21,8 +21,10 @@ import subprocess
 import sys
 import threading
 import time
+from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.error import HTTPError
+from urllib.parse import parse_qs, urlsplit
 from urllib.request import Request, urlopen
 
 sys.path.insert(0, "/group-shaping")
@@ -37,16 +39,76 @@ OWNER, A, O, NON_MEMBER = [f"{n}@example.invalid" for n in ("c", "a", "o", "memb
 TOKEN = secrets.token_hex(24)
 GRANTED = threading.Event()
 HOME = Path.home()
-C_HOME, O_HOME = HOME / ".bashy", HOME / "o-host"
+C_HOME, O_HOME, A_HOME = HOME / ".bashy", HOME / "o-host", HOME / "a-host"
 CONFIG = HOME / ".config/matrix/agent.json"
 MODEL, AGENT, CAP = "fake-model", "helper", 64
 RANGE_BYTES = 10  # the raw Range request below asks for bytes=0-9
 OFFERS = (MODEL, "stt", AGENT, "files-docs", "files-outside", "files-offers", "files-in")
 T1, T2 = os.environ.get("TAAS_T1") == "1", os.environ.get("TAAS_T2") == "1"
+LEDGER = os.environ.get("TAAS_LEDGER") == "1"
 TOOLBOX = os.environ.get("TAAS_TOOLBOX") == "1"
 WAIT = float(os.environ.get("TAAS_WAIT", "15"))
 PROBE, UNSHARED = "probe", "probe-unshared"  # toolbox tools: one shared with A, one not
 calls = {}  # (principal, tool) -> list of usage dicts the callers saw
+
+# L1's fleet.CoordinationBase / ResolveCloud settings. Keep the switch here
+# until the reporting code is on the public main branch.
+LEDGER_BASE_ENV = "BASHY_CLOUDBOX_URL"
+LEDGER_TOKEN_ENV = "BASHY_FLEET_TOKEN"
+ACCOUNT_TOKENS = {OWNER: secrets.token_hex(24), O: secrets.token_hex(24), A: secrets.token_hex(24)}
+LEDGER_PATH = "/api/v1/usage/ledger"
+REPORT_PATH = "/api/v1/usage/reports"
+
+
+def ledger_rows(entries, account, query):
+    """Latest append-only entries, reconciled before query grouping."""
+    latest = {}
+    for entry in entries:
+        latest[entry["key"]] = entry
+    offerers = [e for e in latest.values() if e["side"] == "offerer"]
+    callers = [e for e in latest.values() if e["side"] == "caller"]
+    rows = []
+    side = query.get("side", ["offerer"])[0]
+    selected = callers if side == "caller" else offerers
+    by = query.get("by", ["tool"])[0]
+    for entry in selected:
+        row = entry["row"]
+        if side == "caller" and entry["account"] != account:
+            continue
+        if side != "caller" and (account != OWNER or row["host"] != "c-host"):
+            continue
+        counterparty = row.get("counterparty", "") if side != "caller" else "member:" + account
+        other = next((e["row"] for e in (offerers if side == "caller" else callers)
+                      if e["row"]["host"] == row["host"] and e["row"]["hour"] == row["hour"]
+                      and e["row"]["tool"] == row["tool"] and e["row"]["digest"] == row["digest"]
+                      and e["row"]["unit"] == row["unit"]
+                      and (counterparty == "member:" + e["account"] if side != "caller"
+                           else e["row"].get("counterparty") == counterparty)), None)
+        if side == "caller":
+            offer, caller = other, row
+        else:
+            offer, caller = row, other
+        if counterparty.startswith("peer:"):
+            caller = None
+        status = ("matched" if offer and caller and
+                  (offer["calls"], offer["units"]) == (caller["calls"], caller["units"])
+                  else "mismatch" if offer and caller else "offerer_only" if offer else "caller_only")
+        if any(query.get(field) and query[field][0] != (counterparty if field == "counterparty" else row[field])
+               for field in ("host", "tool", "counterparty")):
+            continue
+        if query.get("since") and row["hour"] < query["since"][0]:
+            continue
+        if query.get("until") and row["hour"] >= query["until"][0]:
+            continue
+        rows.append({"host": row["host"], "tool": row["tool"], "offer_class": row["offer_class"],
+                     "unit": row["unit"], "digest": row["digest"], "counterparty": counterparty,
+                     "hour": row["hour"] if by == "hour" else "", "calls": offer["calls"] if offer else 0,
+                     "units": offer["units"] if offer else 0,
+                     "caller_calls": caller["calls"] if caller else 0,
+                     "caller_units": caller["units"] if caller else 0, "status": status})
+    # The scenario uses one closed hour. This also keeps a second report's
+    # response stable without discarding the underlying entries.
+    return sorted(rows, key=lambda r: (r["host"], r["tool"], r["counterparty"], r["unit"], r["digest"]))
 
 
 class Satellite(BaseHTTPRequestHandler):
@@ -56,6 +118,12 @@ class Satellite(BaseHTTPRequestHandler):
     # gate checks comes from the static grant copy below, as in group shaping.
     shares = []
     changes = 0  # share writes so far; moves the grant copy's revision in the toolbox run
+    ledger = []  # append-only: corrections add an entry with supersedes
+    ledger_lock = threading.Lock()
+
+    def account(self):
+        token = self.headers.get("Authorization", "").removeprefix("Bearer ")
+        return next((name for name, bearer in ACCOUNT_TOKENS.items() if token == bearer), None)
 
     def send_json(self, status, data):
         raw = json.dumps(data).encode()
@@ -66,6 +134,47 @@ class Satellite(BaseHTTPRequestHandler):
         self.wfile.write(raw)
 
     def do_POST(self):
+        if self.path == REPORT_PATH:
+            account = self.account()
+            if not account:
+                self.send_error(401)
+                return
+            try:
+                report = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+                side, rows = report["side"], report["rows"]
+                if report["schema"] != "dhnt-usage-report-v1" or side not in ("offerer", "caller"):
+                    raise ValueError("bad schema or side")
+                if side == "offerer" and (account != OWNER or report.get("reporter_host") != "c-host" or
+                                          any(r.get("host") != "c-host" for r in rows)):
+                    self.send_error(403)
+                    return
+                now = datetime.now(timezone.utc)
+                for row in rows:
+                    hour = datetime.fromisoformat(row["hour"].replace("Z", "+00:00"))
+                    if (hour.minute or hour.second or hour.microsecond or hour + timedelta(hours=1, minutes=5) > now
+                            or row["unit"] not in ("call", "token", "seconds", "bytes")
+                            or row["calls"] < 0 or row["units"] < 0
+                            or not all(row.get(k) for k in ("host", "tool", "digest", "offer_class"))
+                            or side == "offerer" and not row.get("counterparty")):
+                        raise ValueError("bad row")
+            except (KeyError, ValueError, TypeError) as exc:
+                self.send_json(400, {"error": str(exc)})
+                return
+            counts = {"accepted": 0, "unchanged": 0, "corrected": 0}
+            with Satellite.ledger_lock:
+                for row in rows:
+                    key = (account, side, row["host"], row["hour"], row["tool"],
+                           row["digest"], row["unit"], row.get("counterparty", ""))
+                    old = next((e for e in reversed(Satellite.ledger) if e["key"] == key), None)
+                    if old and (old["row"]["calls"], old["row"]["units"]) == (row["calls"], row["units"]):
+                        counts["unchanged"] += 1
+                        continue
+                    seq = len(Satellite.ledger) + 1
+                    Satellite.ledger.append({"seq": seq, "supersedes": old["seq"] if old else None,
+                                             "key": key, "account": account, "side": side, "row": row})
+                    counts["corrected" if old else "accepted"] += 1
+            self.send_json(200, dict(schema="dhnt-usage-report-result-v1", **counts))
+            return
         parts = self.path.split("/")
         if len(parts) != 6 or parts[1:4] != ["api", "v1", "hosts"] or parts[5] != "shares":
             self.send_error(404)
@@ -85,6 +194,21 @@ class Satellite(BaseHTTPRequestHandler):
         self.end_headers()
 
     def do_GET(self):
+        if urlsplit(self.path).path == LEDGER_PATH:
+            account = self.account()
+            if not account:
+                self.send_error(401)
+                return
+            query = parse_qs(urlsplit(self.path).query)
+            by = query.get("by", ["tool"])[0]
+            if by not in ("tool", "member", "hour", "host") or query.get("side", ["offerer"])[0] not in ("offerer", "caller"):
+                self.send_error(400)
+                return
+            with Satellite.ledger_lock:
+                rows = ledger_rows(Satellite.ledger, account, query)
+            self.send_json(200, {"schema": "dhnt-usage-ledger-v1", "since": query.get("since", [""])[0],
+                                 "until": query.get("until", [""])[0], "by": by, "rows": rows})
+            return
         if self.path.endswith("/shares") and self.path.startswith("/api/v1/hosts/"):
             self.send_json(200, {"shares": [s for s in Satellite.shares if self.path.split("/")[4] == s["host"]]})
             return
@@ -151,7 +275,7 @@ script: |
   printf 'transcript of %s bytes\\n' "$n" > out.txt
   printf '{{"text":"transcript of %s bytes","seconds":1}}\\n' "$n"
 effects: [read]
-unit: seconds
+unit: {'call' if LEDGER else 'seconds'}
 output: file:out.txt
 args:
   flags:
@@ -168,7 +292,11 @@ effects: [read]
 
 
 def as_host(home, port):
-    return dict(os.environ, BASHY_HOME=str(home), BASHY_LLM_PORT=str(port), FAKE_MODEL_KEY="fake-key")
+    env = dict(os.environ, BASHY_HOME=str(home), BASHY_LLM_PORT=str(port), FAKE_MODEL_KEY="fake-key")
+    if LEDGER:
+        account = {C_HOME: OWNER, O_HOME: O, A_HOME: A}[home]
+        env.update({LEDGER_BASE_ENV: ORIGIN, LEDGER_TOKEN_ENV: ACCOUNT_TOKENS[account]})
+    return env
 
 
 def cli(env, *args, ok=True):
@@ -318,6 +446,37 @@ def echoed(reply):
     return status == 200 and ((result or {}).get("structuredContent") or {}).get("stdout") == "hello\n"
 
 
+def local_mcp_offer_ledger(c):
+    """Call the default typed tool on C's real MCP HTTP server."""
+    port = 24570
+    proc = subprocess.Popen(["bashy", "mcp", "serve", "--transport", "http", "--listen",
+                             f"127.0.0.1:{port}"], env=c)
+    try:
+        ready(proc, port)
+        headers = {"Accept": "application/json, text/event-stream"}
+
+        def post(message):
+            return http("POST", f"http://127.0.0.1:{port}/mcp", dict(message, jsonrpc="2.0"), headers)
+
+        status, response_headers, raw = post({"id": 1, "method": "initialize", "params": {
+            "protocolVersion": "2025-06-18", "capabilities": {},
+            "clientInfo": {"name": "taas-ledger-e2e", "version": "1"}}})
+        check(status == 200, "C's MCP server initialized")
+        if response_headers.get("Mcp-Session-Id"):
+            headers["Mcp-Session-Id"] = response_headers["Mcp-Session-Id"]
+        headers["Mcp-Protocol-Version"] = rpc_reply(raw)["result"].get("protocolVersion", "2025-06-18")
+        status, _, _ = post({"method": "notifications/initialized"})
+        check(status < 300, "C's MCP session initialized")
+        status, _, raw = post({"id": 2, "method": "tools/call", "params": {
+            "name": "offer_ledger", "arguments": {"by": "member"}}})
+        result = rpc_reply(raw).get("result") or {}
+        check(status == 200 and not result.get("isError"), "offer_ledger MCP tool answered on C")
+        return result.get("structuredContent") or {}
+    finally:
+        proc.terminate()
+        proc.wait(timeout=30)
+
+
 def unit_status(c, name):
     return cli_json(c, "service", "status", name, "--json")["units"][0]
 
@@ -398,7 +557,115 @@ def toolbox_checks(c):
     monitor.wait(timeout=30)
 
 
-def scenario(c, o, outpost):
+def ledger_checks(c, o, a):
+    """Sprint 740 G4: real metered calls, closed-hour reports and owner query."""
+    # These calls are served by C's real door. The front's synthetic members
+    # stand in for A/O clients; copy its measured usage into their caller logs.
+    definition = json.loads(member(O, MODEL, f"/offers/{MODEL}?definition", "GET")[2])["definition"]
+    for _ in range(2):
+        member_call(O, MODEL, prompt_args(definition, "model"))
+    for _ in range(2):
+        member_call(O, "stt", {"input": "bashy://o/files-in/in.wav"})
+    for _ in range(3):
+        member_call(O, "files-docs", {"op": "read", "path": "readme.txt"})
+
+    audit_path = C_HOME / "broker/audit.jsonl"
+    audit = [json.loads(line) for line in audit_path.read_text().splitlines()]
+    chosen = []
+    expected = {(O, MODEL): 3, (O, "stt"): 2, (O, "files-docs"): 3, (A, "stt"): 1}
+    for (account, tool), count in expected.items():
+        found = [r for r in audit if r.get("principal") == "member:" + account
+                 and r.get("tool") == tool and 200 <= r.get("status", 0) < 300]
+        check(len(found) >= count, f"C measured {count} {tool} calls by {account}")
+        chosen.extend((account, row) for row in found[-count:])
+
+    hour = (datetime.now(timezone.utc) - timedelta(hours=2)).replace(minute=0, second=0, microsecond=0)
+    end = hour + timedelta(hours=1)
+    stamp = (hour + timedelta(minutes=10)).isoformat().replace("+00:00", "Z")
+    # Append copies, preserving every measurement and digest, with only the
+    # time changed. The live calls remain in the current, open hour.
+    with audit_path.open("a") as audit_file:
+        for account, record in chosen:
+            record = dict(record, time=stamp)
+            audit_file.write(json.dumps(record) + "\n")
+            caller_home = O_HOME if account == O else A_HOME
+            caller_path = caller_home / "remote-usage.jsonl"
+            caller_path.parent.mkdir(parents=True, exist_ok=True)
+            caller_row = {"time": stamp, "host": "c-host", "tool": record["tool"],
+                          "class": record["offer_class"], "unit": record["unit"],
+                          "units": record["units"], "digest": record["digest"]}
+            with caller_path.open("a") as caller_file:
+                caller_file.write(json.dumps(caller_row) + "\n")
+
+    # L1's report flags send the closed-hour copies. Local usage is filtered
+    # to exactly that hour; current-hour calls do not enter this comparison.
+    cli(c, "offer", "usage", "--report")
+    cli(o, "remote", "usage", "--report")
+    cli(a, "remote", "usage", "--report")
+    ledger = cli_json(c, "offer", "ledger", "--json", "--by", "member")
+    rows = ledger["rows"]
+    check(len(rows) == 4 and all(r["status"] == "matched" for r in rows),
+          f"C's ledger has four matched tool/caller rows: {rows}")
+    for account in (O, A):
+        local = cli_json(c, "offer", "usage", "--by", "tool", "--peer", "member:" + account,
+                         "--since", hour.isoformat().replace("+00:00", "Z"),
+                         "--until", end.isoformat().replace("+00:00", "Z"), "--json")
+        per_tool = {r["tool"]: r for r in local}
+        for row in (r for r in rows if r["counterparty"] == "member:" + account):
+            measured = per_tool[row["tool"]]
+            check((row["calls"], row["units"]) == (measured["calls"], measured["units"][row["unit"]])
+                  and (row["caller_calls"], row["caller_units"]) == (row["calls"], row["units"]),
+                  f"ledger equals C's local {row['tool']} usage for {account}")
+
+    mcp = local_mcp_offer_ledger(c)
+    check(mcp.get("rows") == rows, "offer_ledger MCP rows equal C's CLI ledger rows")
+    snapshot = json.dumps(rows, sort_keys=True)
+    entries = len(Satellite.ledger)
+    for env, verb in ((c, "offer"), (o, "remote"), (a, "remote")):
+        cli(env, verb, "usage", "--report")
+    check(len(Satellite.ledger) == entries and
+          json.dumps(cli_json(c, "offer", "ledger", "--json", "--by", "member")["rows"], sort_keys=True) == snapshot,
+          "second report leaves append-only entries and ledger unchanged")
+
+    # A corrected caller total is another entry for the same key. The source
+    # file is hand-edited in effect by sending that row with a changed total.
+    caller = next(e["row"] for e in Satellite.ledger if e["side"] == "caller"
+                  and e["account"] == O and e["row"]["tool"] == "stt")
+    changed = dict(caller, units=caller["units"] + 1)
+    status, _, raw = http("POST", ORIGIN + REPORT_PATH,
+                          {"schema": "dhnt-usage-report-v1", "side": "caller", "reporter_host": "o-host", "rows": [changed]},
+                          {"Authorization": "Bearer " + ACCOUNT_TOKENS[O]})
+    check(status == 200 and json.loads(raw)["corrected"] == 1, "hand-edited caller total appends a correction")
+    mismatched = cli_json(c, "offer", "ledger", "--json", "--by", "member")["rows"]
+    check(sum(r["status"] == "mismatch" for r in mismatched) == 1,
+          "corrected caller total is a mismatch")
+
+    # The earlier real peer-direct transcribe has no cloudbox caller identity.
+    peer_record = next(r for r in audit if r.get("principal") == "peer:o" and r.get("tool") == "stt")
+    peer_row = {"hour": hour.isoformat().replace("+00:00", "Z"), "host": "c-host",
+                "tool": peer_record["tool"], "offer_class": peer_record["offer_class"],
+                "unit": peer_record["unit"], "digest": peer_record["digest"], "counterparty": "peer:o",
+                "calls": 1, "units": peer_record["units"]}
+    status, _, raw = http("POST", ORIGIN + REPORT_PATH,
+                          {"schema": "dhnt-usage-report-v1", "side": "offerer", "reporter_host": "c-host", "rows": [peer_row]},
+                          {"Authorization": "Bearer " + ACCOUNT_TOKENS[OWNER]})
+    check(status == 200 and json.loads(raw)["accepted"] == 1, "real peer-direct call is reported")
+    check(any(r["counterparty"] == "peer:o" and r["status"] == "offerer_only"
+              for r in cli_json(c, "offer", "ledger", "--json", "--by", "member")["rows"]),
+          "peer-direct call is offerer_only")
+
+    check(not cli_json(o, "offer", "ledger", "--json", "--by", "member")["rows"],
+          "O cannot query C's owner ledger rows")
+    caller_view = cli_json(o, "offer", "ledger", "--side", "caller", "--json", "--by", "member")
+    check({r["tool"] for r in caller_view["rows"]} == {MODEL, "stt", "files-docs"},
+          "O's caller-side ledger includes only O's three tools")
+    status, _, _ = http("POST", ORIGIN + REPORT_PATH,
+                        {"schema": "dhnt-usage-report-v1", "side": "offerer", "reporter_host": "c-host", "rows": [peer_row]},
+                        {"Authorization": "Bearer " + ACCOUNT_TOKENS[O]})
+    check(status == 403, "O's offerer report for C's host is refused 403")
+
+
+def scenario(c, o, a, outpost):
     # (1) local calls on C.
     reply = cli_json(c, "llm", "call", "--model", MODEL, "--prompt", "say hello", "--json")
     check("fake answer" in json.dumps(reply), "bashy llm call answers locally on C from the fake model")
@@ -534,7 +801,7 @@ def scenario(c, o, outpost):
         text = json.dumps([by_tool, by_member, by_host])
         check("price" not in text and "usd" not in text.lower(), "no usage record carries a price")
         rows = {r.get("tool"): r for r in by_tool}
-        for tool, unit in ((MODEL, "token"), ("stt", "seconds"), ("files-docs", "bytes")):
+        for tool, unit in ((MODEL, "token"), ("stt", "call" if LEDGER else "seconds"), ("files-docs", "bytes")):
             units = (rows.get(tool) or {}).get("units") or {}
             check(units.get(unit, 0) > 0, f"bashy offer usage on C meters {tool} in {unit}: {units}")
         if AGENT in rows:
@@ -547,10 +814,13 @@ def scenario(c, o, outpost):
         mine = next((r for r in by_member if r.get("member") == "peer:o"), {})
         theirs = next((r for r in by_host if r.get("host") == "c"), {})
         m, t = mine.get("units") or {}, theirs.get("units") or {}
-        check(mine and theirs and m.get("seconds") == t.get("seconds")
+        check(mine and theirs and m.get("call" if LEDGER else "seconds") == t.get("call" if LEDGER else "seconds")
               and m.get("bytes", 0) == t.get("bytes", 0) + RANGE_BYTES
               and mine.get("calls") == theirs.get("calls", 0) + 1,
               f"bashy remote usage on O agrees with C for peer:o: C {mine} O {theirs} (+1 raw Range call of {RANGE_BYTES} bytes)")
+
+    if LEDGER:
+        ledger_checks(c, o, a)
 
     # Unshare: the folder offer is gone (403).
     cli(c, "files", "unshare", "docs")
@@ -576,7 +846,7 @@ def main():
         # BASHPP_GO is its documented way to name a host toolchain.
         os.environ.update(GOMODCACHE="/gomodcache", BASHPP_GO="/go/bin/go")
     started = time.monotonic()
-    c, o = as_host(C_HOME, C_PORT), as_host(O_HOME, O_PORT)
+    c, o, a = as_host(C_HOME, C_PORT), as_host(O_HOME, O_PORT), as_host(A_HOME, O_PORT)
     cache = HOME / ".cache/bashy/adapters/yoke"
     cache.mkdir(parents=True, exist_ok=True)
     shutil.copy("/tools/delegate", cache / "delegate")
@@ -608,7 +878,7 @@ def main():
     check(GRANTED.wait(WAIT), "real outpost fetched the fake host grant copy")
     door(c, C_PORT)
     door(o, O_PORT)
-    scenario(c, o, outpost)
+    scenario(c, o, a, outpost)
     print(f"elapsed {time.monotonic() - started:.1f}s", flush=True)
     print("PASS taas a-o-c", flush=True)
 
