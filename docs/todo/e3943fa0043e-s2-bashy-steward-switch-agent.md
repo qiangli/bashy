@@ -14,3 +14,7 @@ sprint_title: 'Always-on steward: switchable agent, one chat door, shared agent 
 ---
 
 New verb: validate AGENT via Catalog.Binding, save to rooms.json steward.agent, reuse stopStewardSession (handoff note) + startStewardSession, post the switch to the steward room. Tests: unknown agent refused, note handed over, setting persisted. Spec: docs/plan-always-on-steward.md (umbrella).
+
+After S1 (reuses its config read). Save via the rooms.json override for the steward entry (Agent field; keep DisallowUnknownFields-compatible). Tests: go test ./internal/agentos/ -run Steward.
+
+Worker rules (manager, sprint 776): stay inside the named package(s); run only the targeted package tests listed (no repo-wide builds/tests on this host; disk is tight); commit trailers Sprint: #776 / Story: #<this seq> / Story-ID: <id> / Agent: <your binding>; push your branch; submit with the diff summary and test output.
