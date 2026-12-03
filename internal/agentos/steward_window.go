@@ -282,6 +282,16 @@ func runStewardWindowStop(replyRoom string, errW io.Writer) error {
 	return err
 }
 
+// stewardRefusalLine is the reason line from a failed verb's output: its last
+// line, without cobra's "Error: " or the "bashy steward: " prefix.
+func stewardRefusalLine(out string) string {
+	line := tailLines(out, 1)
+	for _, p := range []string{"Error: ", "bashy steward: ", "steward: "} {
+		line = strings.TrimPrefix(line, p)
+	}
+	return line
+}
+
 func tailLines(s string, n int) string {
 	lines := strings.Split(strings.TrimSpace(s), "\n")
 	if len(lines) > n {
@@ -429,7 +439,9 @@ func stewardHostStart(ctx context.Context, exe string, req meet.StewardStartRequ
 	out, err := exec.CommandContext(ctx, exe, append(args, "--check")...).CombinedOutput()
 	msg := strings.TrimSpace(string(out))
 	if err != nil {
-		return "", fmt.Errorf("%s", tailLines(strings.TrimPrefix(msg, "Error: "), 2))
+		// The last line is the refusal; earlier lines are logs (budget
+		// warnings) that buried it on the first live run.
+		return "", fmt.Errorf("%s", stewardRefusalLine(msg))
 	}
 	if msg != "" {
 		return msg, nil // already running

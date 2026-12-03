@@ -236,3 +236,10 @@ func TestEnsureUserBinPathAddsLocalBin(t *testing.T) {
 		t.Fatalf("second call changed PATH again: %q", os.Getenv("PATH"))
 	}
 }
+
+func TestStewardRefusalLineDropsLogNoise(t *testing.T) {
+	out := "2026/12/03 08:24:18 WARN llmbudget: missing metadata\n2026/12/03 08:24:18 WARN llmbudget: x\nbashy steward: type the seat's epoch (4) to confirm taking the seat"
+	if got := stewardRefusalLine(out); got != "type the seat's epoch (4) to confirm taking the seat" {
+		t.Fatalf("refusal line = %q", got)
+	}
+}

@@ -61,7 +61,13 @@ func (adapterStewardHost) Start(ctx context.Context, req meet.StewardStartReques
 		if msg == "" {
 			msg = err.Error()
 		}
-		return "", fmt.Errorf("%s", strings.TrimPrefix(msg, "Error: "))
+		// The last line is the refusal; earlier lines are logs.
+		lines := strings.Split(msg, "\n")
+		line := strings.TrimSpace(lines[len(lines)-1])
+		for _, p := range []string{"Error: ", "bashy steward: ", "steward: "} {
+			line = strings.TrimPrefix(line, p)
+		}
+		return "", fmt.Errorf("%s", line)
 	}
 	if msg != "" {
 		return msg, nil // already running
