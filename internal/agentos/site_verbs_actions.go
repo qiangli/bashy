@@ -21,6 +21,16 @@ import (
 )
 
 func siteAttach(cmd *cobra.Command, page *url.URL, asJSON, dryRun bool) error {
+	if err := checkSiteURL(cmd.Context(), page); err != nil {
+		return err
+	}
+	// Probe through the guarded client so a redirect from the page to a
+	// private address is refused before the skill admission fetch runs.
+	// A non-refusal probe error (e.g. 404 on the page) does not block
+	// attach, which fetches the origin's skill index itself.
+	if _, err := siteGet(cmd.Context(), newSiteHTTPClient(nil), page, "*/*"); isSiteRefusal(err) {
+		return err
+	}
 	page.Fragment = ""
 	// Skills add resolves the origin's well-known index and checks its digest.
 	// A discovered direct skill is deliberately secondary to that index.

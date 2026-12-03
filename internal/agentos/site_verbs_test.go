@@ -31,6 +31,11 @@ const (
 
 func siteCLI(t *testing.T, args ...string) (string, error) {
 	t.Helper()
+	// Fixture servers are loopback httptest servers; production refuses
+	// those addresses, so fixture runs explicitly allow them.
+	prev := siteAllowPrivate
+	siteAllowPrivate = true
+	defer func() { siteAllowPrivate = prev }()
 	root := newSiteCmd()
 	var out bytes.Buffer
 	root.SetOut(&out)

@@ -11,7 +11,6 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/spf13/cobra"
 
@@ -186,9 +185,16 @@ func discoverSite(ctx context.Context, client *http.Client, pageURL *url.URL) (s
 		Agent: map[string]string{}, BashyShaped: map[string]string{}, Links: []agentwire.AgentLink{},
 	}
 	agentsURL := pageURL.ResolveReference(&url.URL{Path: "/agents.txt"})
+	var refusalErr error
 	readAgents := func(target *url.URL) bool {
+		if target == nil {
+			return false
+		}
 		response, err := siteGet(ctx, client, target, "text/plain")
 		if err != nil {
+			if isSiteRefusal(err) && refusalErr == nil {
+				refusalErr = err
+			}
 			return false
 		}
 		s.AgentsTxt, s.AgentBlock = parseAgentsTxt(response.body)
@@ -200,6 +206,9 @@ func discoverSite(ctx context.Context, client *http.Client, pageURL *url.URL) (s
 	foundAgents := readAgents(agentsURL)
 	found := foundAgents
 	page, err := siteGet(ctx, client, pageURL, "text/markdown, text/html;q=0.9, application/json;q=0.8")
+	if isSiteRefusal(err) {
+		return s, err
+	}
 	if page.url != nil {
 		found = s.pageHeaders(page) || found
 	}
@@ -215,9 +224,11 @@ func discoverSite(ctx context.Context, client *http.Client, pageURL *url.URL) (s
 		agentBase := page.url
 		if len(agent) == 0 && s.fields["markdown"] != "" && s.fields["markdown"] != page.url.String() {
 			twinURL, _ := siteURL(s.fields["markdown"])
-			if twin, err := siteGet(ctx, client, twinURL, "text/markdown"); err == nil {
-				block, agent = agentwire.MarkdownAgent(twin.body)
-				agentBase = twin.url
+			if twinURL != nil {
+				if twin, err := siteGet(ctx, client, twinURL, "text/markdown"); err == nil {
+					block, agent = agentwire.MarkdownAgent(twin.body)
+					agentBase = twin.url
+				}
 			}
 		}
 		if block == "" {
@@ -245,7 +256,12 @@ func discoverSite(ctx context.Context, client *http.Client, pageURL *url.URL) (s
 		for _, channel := range []struct{ key, path string }{{"agents_md", "/AGENTS.md"}, {"index", "/llms.txt"}} {
 			target := pageURL.ResolveReference(&url.URL{Path: channel.path})
 			if advertised := s.fields[channel.key]; advertised != "" {
-				target, _ = siteURL(advertised)
+				if parsed, err := siteURL(advertised); err == nil {
+					target = parsed
+				}
+			}
+			if target == nil {
+				continue
 			}
 			if fallback, err := siteGet(ctx, client, target, "text/markdown, text/plain"); err == nil && strings.TrimSpace(fallback.body) != strings.TrimSpace(page.body) && usableSiteFallback(fallback) {
 				s.AgentBlock = fallback.body
@@ -256,6 +272,9 @@ func discoverSite(ctx context.Context, client *http.Client, pageURL *url.URL) (s
 		}
 	}
 	if !found {
+		if refusalErr != nil {
+			return s, refusalErr
+		}
 		if ctx.Err() != nil {
 			return s, ctx.Err()
 		}
@@ -296,13 +315,13 @@ func newSiteCmd() *cobra.Command {
 				if err != nil {
 					return err
 				}
-				client := &http.Client{Timeout: 15 * time.Second}
+				client := newSiteHTTPClient(nil)
 				if webbotauth.Enabled(sign) {
 					signer, err := webbotauth.FromEnv(signatureAgent)
 					if err != nil {
 						return fmt.Errorf("--sign: %w", err)
 					}
-					client.Transport = &webbotauth.Transport{Signer: signer}
+					client.Transport = &webbotauth.Transport{Signer: signer, Base: newSiteTransport()}
 				}
 				switch verb.name {
 				case "explore":
