@@ -118,6 +118,20 @@ certification placeholder):
   `viewer/register.sh` sets `GOWORK=off`, and `form stop` no longer fails when
   the stopping server has already removed `server.json`.
 
+## [1.0.0-rc.47] — 2026-12-03
+
+Same code as rc.46-dev (gated candidate `22acc351`); the tagged commit adds only
+release notes and the merge of the rc.45 tag commit. Supersedes rc.46, which was
+published as a pre-release and not promoted.
+
+### Fixed
+
+- **Upgrading from rc.45 updates the source checkout.** rc.45 had been tagged on
+  a release-branch notes commit that never reached main, so rc.46 did not descend
+  from it and `bashy src` refused to move an rc.45 install's source checkout
+  ("would clobber history"); its adapters and default commands then lagged the
+  binary. rc.47 descends from the rc.45 tag.
+
 ## [1.0.0-rc.46] — 2026-12-03
 
 rc.45 plus the work merged since, released with hosted cloudbox v0.18.88 in one
