@@ -1009,7 +1009,7 @@ Go source also accepts --go-file, --go-test-file, --go-xtest-file,
 		// RUNNING the seat, as opposed to recording it. Everything above reads
 		// or writes the journal; nothing above puts an agent on the host. See
 		// internal/agentos/steward.go.
-		scmd.AddCommand(newStewardStartCmd(), newStewardStopCmd())
+		scmd.AddCommand(newStewardStartCmd(), newStewardStopCmd(), newStewardSwitchCmd())
 		setCobraArgs(scmd, os.Args[2:])
 		if err := scmd.Execute(); err != nil {
 			fmt.Fprintln(os.Stderr, "bashy steward:", err)

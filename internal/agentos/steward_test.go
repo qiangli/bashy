@@ -489,7 +489,7 @@ func stewardTestCommand(t *testing.T) *cobra.Command {
 	for _, sub := range steward.NewStewardCmd().Commands() {
 		root.AddCommand(sub)
 	}
-	root.AddCommand(newStewardStartCmd(), newStewardStopCmd())
+	root.AddCommand(newStewardStartCmd(), newStewardStopCmd(), newStewardSwitchCmd())
 	return root
 }
 

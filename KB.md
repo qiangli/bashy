@@ -2,7 +2,7 @@
 
 Check these before you start — they may save you a failed approach:
 
-- [repo/page] Work with cloud providers safely: one model for DigitalOcean, AWS, Google Cloud and Azure — Cross-cloud policy and procedure for agents: scoped automation identity via secret exec, interactive-login (root) caveat, least-privilege policies, GPU quota requests, budgets that EXCLUDE credits, explicit --yes spend, tagged self-  (kb:work-with-cloud-providers-safely-do-aws-gcloud-azure)
+- [repo/page] Access DigitalOcean and AWS with vault-held credentials (curl for DO, secret exec for AWS) — How to reach the DigitalOcean and AWS APIs with credentials kept in the bashy vault, why doctl can act on the wrong DO team, and the AWS budget guard — WHEN listing, creating or deleting droplets or Lightsail resources, or a D  (kb:access-digitalocean-and-aws-with-vault-held-credentials)
 
 More: `bashy kb search <query>` (or `bashy kb show <slug>`).
 
