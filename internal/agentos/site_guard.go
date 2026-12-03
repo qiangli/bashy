@@ -8,6 +8,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/qiangli/yoke/pkg/policy/audit"
 )
 
 // SSRF guard for site explore/attach fetches (Story 07c6f1aecddb).
@@ -34,8 +36,87 @@ var siteResolveIP = func(ctx context.Context, host string) ([]net.IP, error) {
 var siteDialContext func(ctx context.Context, network, addr string) (net.Conn, error)
 
 // siteAllowPrivate is a test-only seam: existing site fixtures serve
-// from loopback httptest servers. Production code never sets it.
+// from loopback httptest servers. Production code never sets it; the
+// user-facing escape hatch is the per-call --allow-private flag, which
+// travels on the request context (see withSiteAllowPrivate).
 var siteAllowPrivate bool
+
+type siteAllowPrivateCtxKey struct{}
+
+// siteAllowRecorder collects what --allow-private let through on one
+// call so the caller can print one line naming it and audit it.
+type siteAllowRecorder struct {
+	entries []string
+	seen    map[string]bool
+}
+
+func (r *siteAllowRecorder) add(host string, ip net.IP, reason string) {
+	if r == nil {
+		return
+	}
+	entry := fmt.Sprintf("%s %s for host %q", reason, ip.String(), host)
+	if r.seen == nil {
+		r.seen = map[string]bool{}
+	}
+	if r.seen[entry] {
+		return
+	}
+	r.seen[entry] = true
+	r.entries = append(r.entries, entry)
+}
+
+func withSiteAllowPrivate(ctx context.Context) (context.Context, *siteAllowRecorder) {
+	rec := &siteAllowRecorder{}
+	return context.WithValue(ctx, siteAllowPrivateCtxKey{}, rec), rec
+}
+
+func siteAllowRecorderFrom(ctx context.Context) *siteAllowRecorder {
+	if ctx == nil {
+		return nil
+	}
+	rec, _ := ctx.Value(siteAllowPrivateCtxKey{}).(*siteAllowRecorder)
+	return rec
+}
+
+// siteAllowPrivateFor reports whether this one call may use private,
+// loopback and link-local addresses. Cloud metadata stays refused
+// regardless; the caller checks that separately.
+func siteAllowPrivateFor(ctx context.Context) bool {
+	return siteAllowPrivate || siteAllowRecorderFrom(ctx) != nil
+}
+
+// siteAuditAppend is a seam so tests can observe the audit record
+// without depending on the host audit log location.
+var siteAuditAppend = audit.Append
+
+// reportSiteAllowPrivate prints the one line naming what was allowed
+// and writes the audit record for one --allow-private call.
+func reportSiteAllowPrivate(out interface{ Write([]byte) (int, error) }, verb string, target *url.URL, rec *siteAllowRecorder) error {
+	if rec == nil || len(rec.entries) == 0 {
+		return nil
+	}
+	allowed := strings.Join(rec.entries, ", ")
+	line := fmt.Sprintf("warning: --allow-private allowed %s (site %s %s)\n", allowed, verb, target.String())
+	if out != nil {
+		if _, err := fmt.Fprint(out, line); err != nil {
+			return err
+		}
+	}
+	_, err := siteAuditAppend(audit.Record{
+		Action:   "site.allow-private",
+		Argv:     []string{"site", verb, "--allow-private", target.String()},
+		Binary:   "site",
+		Decision: "allow-private",
+		Effects:  []string{"net:allow-private", "allowed:" + allowed},
+		Host:     auditHost(),
+		Actor:    audit.ActorFromEnv(),
+		Time:     time.Now().UTC().Format(time.RFC3339Nano),
+	})
+	if err != nil {
+		return fmt.Errorf("site: --allow-private: writing audit record: %w", err)
+	}
+	return nil
+}
 
 var siteMetadataIPs = map[string]bool{
 	net.IPv4(169, 254, 169, 254).String(): true, // general cloud metadata
@@ -93,13 +174,25 @@ func siteResolveChecked(ctx context.Context, host string) ([]net.IP, error) {
 	if len(ips) == 0 {
 		return nil, fmt.Errorf("site: refused fetch of %q: host resolves to no addresses", host)
 	}
-	if siteAllowPrivate {
-		return ips, nil
-	}
+	allow := siteAllowPrivateFor(ctx)
+	rec := siteAllowRecorderFrom(ctx)
 	for _, ip := range ips {
-		if reason := siteBlockedReason(ip); reason != "" {
+		reason := siteBlockedReason(ip)
+		if reason == "" {
+			continue
+		}
+		// Cloud metadata is never an escape-hatch target, even on the
+		// person's own network call.
+		if reason == "metadata address" {
 			return nil, fmt.Errorf("site: refused fetch of %q: %s %s", host, reason, ip.String())
 		}
+		if allow && (reason == "private address" || reason == "loopback address" || reason == "link-local address") {
+			if rec != nil {
+				rec.add(host, ip, reason)
+			}
+			continue
+		}
+		return nil, fmt.Errorf("site: refused fetch of %q: %s %s", host, reason, ip.String())
 	}
 	return ips, nil
 }

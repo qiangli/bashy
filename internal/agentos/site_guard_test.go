@@ -9,6 +9,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -123,6 +125,89 @@ func TestSiteGuardRedirectToPrivateRefused(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestSiteGuardAllowPrivateEscapeHatch(t *testing.T) {
+	run := func(args ...string) (string, error) {
+		root := newSiteCmd()
+		var out bytes.Buffer
+		root.SetOut(&out)
+		root.SetErr(io.Discard)
+		root.SetArgs(args)
+		err := root.Execute()
+		return out.String(), err
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/agents.txt" {
+			fmt.Fprintf(w, "site: /\n\n%s", fixtureAgentBlock)
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer srv.Close()
+
+	// Allowed with the flag: printed line names what was allowed and an
+	// audit record is written.
+	for _, tc := range []struct{ name, host, ip, reason string }{
+		{"private", "internal.example", ip4(10, 0, 0, 8).String(), "private address"},
+		{"loopback", "local.example", ip4(127, 0, 0, 1).String(), "loopback address"},
+		{"linklocal", "lan.example", ip4(169, 254, 10, 20).String(), "link-local address"},
+	} {
+		t.Run("allowed-"+tc.name, func(t *testing.T) {
+			auditPath := filepath.Join(t.TempDir(), "audit.jsonl")
+			t.Setenv("BASHY_AUDIT", auditPath)
+			fakeResolver(t, map[string][]net.IP{tc.host: {net.ParseIP(tc.ip)}})
+			dialTo(t, srv, nil)
+			out, err := run("explore", "--allow-private", "http://"+tc.host+"/")
+			if err != nil || !strings.Contains(out, "Read these site instructions") {
+				t.Fatalf("explore --allow-private: out=%q err=%v", out, err)
+			}
+			want := "--allow-private allowed " + tc.reason + " " + tc.ip
+			if !strings.Contains(out, want) {
+				t.Fatalf("printed line missing %q in %q", want, out)
+			}
+			data, err := os.ReadFile(auditPath)
+			if err != nil || !strings.Contains(string(data), "site.allow-private") || !strings.Contains(string(data), tc.ip) {
+				t.Fatalf("audit record: data=%q err=%v", data, err)
+			}
+		})
+	}
+
+	// Attach with the flag gets past the guard (later skill admission
+	// may fail on the fake host, but the allowed line and audit land).
+	t.Run("allowed-attach", func(t *testing.T) {
+		auditPath := filepath.Join(t.TempDir(), "audit.jsonl")
+		t.Setenv("BASHY_AUDIT", auditPath)
+		fakeResolver(t, map[string][]net.IP{"internal.example": {ip4(10, 0, 0, 8)}})
+		dialTo(t, srv, nil)
+		out, _ := run("attach", "--allow-private", "--dry-run", "http://internal.example/guide")
+		if !strings.Contains(out, "--allow-private allowed private address 10.0.0.8") {
+			t.Fatalf("attach printed line missing in %q", out)
+		}
+		data, err := os.ReadFile(auditPath)
+		if err != nil || !strings.Contains(string(data), "site.allow-private") {
+			t.Fatalf("attach audit record: data=%q err=%v", data, err)
+		}
+	})
+
+	// Metadata stays refused even with the flag, with no allowed line.
+	t.Run("metadata-refused-with-flag", func(t *testing.T) {
+		auditPath := filepath.Join(t.TempDir(), "audit.jsonl")
+		t.Setenv("BASHY_AUDIT", auditPath)
+		fakeResolver(t, map[string][]net.IP{"meta.example": {ip4(169, 254, 169, 254)}})
+		for _, verb := range []string{"explore", "attach"} {
+			out, err := run(verb, "--allow-private", "http://meta.example/latest")
+			if err == nil || !strings.Contains(err.Error(), "metadata address") {
+				t.Fatalf("%s --allow-private metadata: out=%q err=%v", verb, out, err)
+			}
+			if strings.Contains(out, "--allow-private allowed") {
+				t.Fatalf("%s printed allowed line for metadata: %q", verb, out)
+			}
+		}
+		if data, _ := os.ReadFile(auditPath); strings.Contains(string(data), "site.allow-private") {
+			t.Fatalf("audit record written for refused metadata: %q", data)
+		}
+	})
 }
 
 func TestSiteGuardRedirectCap(t *testing.T) {

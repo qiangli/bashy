@@ -20,16 +20,33 @@ import (
 	"github.com/qiangli/yoke/pkg/webconsole"
 )
 
-func siteAttach(cmd *cobra.Command, page *url.URL, asJSON, dryRun bool) error {
-	if err := checkSiteURL(cmd.Context(), page); err != nil {
+func siteAttach(cmd *cobra.Command, page *url.URL, asJSON, dryRun, allowPrivate bool) error {
+	ctx := cmd.Context()
+	var allowRec *siteAllowRecorder
+	if allowPrivate {
+		// The explore path installs the recorder on the command context;
+		// do it here too so a direct caller gets the same hatch.
+		if siteAllowRecorderFrom(ctx) == nil {
+			ctx, allowRec = withSiteAllowPrivate(ctx)
+			cmd.SetContext(ctx)
+		} else {
+			allowRec = siteAllowRecorderFrom(ctx)
+		}
+	}
+	if err := checkSiteURL(ctx, page); err != nil {
 		return err
 	}
 	// Probe through the guarded client so a redirect from the page to a
 	// private address is refused before the skill admission fetch runs.
 	// A non-refusal probe error (e.g. 404 on the page) does not block
 	// attach, which fetches the origin's skill index itself.
-	if _, err := siteGet(cmd.Context(), newSiteHTTPClient(nil), page, "*/*"); isSiteRefusal(err) {
+	if _, err := siteGet(ctx, newSiteHTTPClient(nil), page, "*/*"); isSiteRefusal(err) {
 		return err
+	}
+	if allowRec != nil {
+		if err := reportSiteAllowPrivate(cmd.OutOrStdout(), "attach", page, allowRec); err != nil {
+			return err
+		}
 	}
 	page.Fragment = ""
 	// Skills add resolves the origin's well-known index and checks its digest.

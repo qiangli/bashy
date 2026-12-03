@@ -307,13 +307,19 @@ func newSiteCmd() *cobra.Command {
 		{"shape", "Register the source repository as a shaped app"},
 		{"recipe", "Print a page's Bash# recipe or explicitly run it under a read/network cap"},
 	} {
-		var asJSON, dryRun, run bool
+		var asJSON, dryRun, run, allowPrivate bool
 		sub := &cobra.Command{
 			Use: verb.name + " URL", Short: verb.summary, Args: cobra.ExactArgs(1),
 			RunE: func(cmd *cobra.Command, args []string) error {
 				page, err := siteURL(args[0])
 				if err != nil {
 					return err
+				}
+				ctx := cmd.Context()
+				var allowRec *siteAllowRecorder
+				if allowPrivate {
+					ctx, allowRec = withSiteAllowPrivate(ctx)
+					cmd.SetContext(ctx)
 				}
 				client := newSiteHTTPClient(nil)
 				if webbotauth.Enabled(sign) {
@@ -325,7 +331,12 @@ func newSiteCmd() *cobra.Command {
 				}
 				switch verb.name {
 				case "explore":
-					s, err := discoverSite(cmd.Context(), client, page)
+					s, err := discoverSite(ctx, client, page)
+					if allowRec != nil {
+						if rerr := reportSiteAllowPrivate(cmd.OutOrStdout(), "explore", page, allowRec); rerr != nil {
+							return rerr
+						}
+					}
 					if err != nil {
 						return err
 					}
@@ -348,7 +359,7 @@ func newSiteCmd() *cobra.Command {
 					}
 					return nil
 				case "attach":
-					return siteAttach(cmd, page, asJSON, dryRun)
+					return siteAttach(cmd, page, asJSON, dryRun, allowPrivate)
 				case "cite":
 					return siteCite(cmd, client, page, asJSON)
 				case "shape":
@@ -360,6 +371,9 @@ func newSiteCmd() *cobra.Command {
 		}
 		sub.Flags().BoolVar(&asJSON, "json", false, "emit machine-readable output")
 		sub.Flags().BoolVar(&dryRun, "dry-run", false, "inspect and preview without making changes or running a recipe")
+		if verb.name == "explore" || verb.name == "attach" {
+			sub.Flags().BoolVar(&allowPrivate, "allow-private", false, "allow private, loopback and link-local addresses for this call only (logged; cloud metadata stays refused)")
+		}
 		if verb.name == "recipe" {
 			sub.Flags().BoolVar(&run, "run", false, "run the recipe after validating its effects and URLs")
 		}
