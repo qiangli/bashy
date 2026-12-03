@@ -7,8 +7,10 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"sync"
 
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
+	yokemcp "github.com/qiangli/yoke/mcp"
 	"github.com/qiangli/yoke/pkg/atlas"
 	"github.com/qiangli/yoke/pkg/meet"
 	"github.com/qiangli/yoke/pkg/weave"
@@ -29,6 +31,36 @@ const (
 type mcpGatewayState struct {
 	State  string `json:"state"`
 	TaskID string `json:"task_id"`
+}
+
+// An apps action may ask for approval before it performs any registration.
+// Serialize these calls so a retry cannot pass the host-record check while
+// the first call is still settling its script result.
+var mcpGatewayAppsActionMu sync.Mutex
+
+func mcpGatewayAppsAction(name string) bool {
+	return name == gatewayAppsAdd || name == gatewayAppsBuild
+}
+
+func mcpGatewayAppsGated(res mcpsdk.Result) bool {
+	call, ok := res.(*mcpsdk.CallToolResult)
+	if !ok || call == nil || len(call.Content) != 1 {
+		return false
+	}
+	content, ok := call.Content[0].(*mcpsdk.TextContent)
+	if !ok {
+		return false
+	}
+	var status struct {
+		Status string `json:"status"`
+	}
+	if json.Unmarshal([]byte(content.Text), &status) != nil || status.Status != yokemcp.GatedState {
+		return false
+	}
+	// Keep the script's JSON, including its digest and approval ID, intact.
+	call.IsError = true
+	call.StructuredContent = yokemcp.Gated{State: yokemcp.GatedState, Effects: []string{atlas.EffWrite}}
+	return true
 }
 
 // mcpGatewayExecute is the --outpost Policy.Execute hook. It runs after the
@@ -69,6 +101,31 @@ func mcpGatewayExecute(ctx context.Context, call *mcpsdk.CallToolRequest, next f
 	key := strings.TrimSpace(header.Get(mcpGatewayKeyHeader))
 	if taskID == "" || key == "" {
 		return mcpGatewayRefusal("refused: " + mcpGatewayTaskHeader + " and " + mcpGatewayKeyHeader + " are required"), nil
+	}
+	if mcpGatewayAppsAction(call.Params.Name) {
+		mcpGatewayAppsActionMu.Lock()
+		defer mcpGatewayAppsActionMu.Unlock()
+		if _, err := weave.GatewayTaskOnHost(key); err == nil {
+			return mcpGatewayReplay(key, taskID), nil
+		}
+		// The script's own approval request is digest-bound. A pending answer
+		// must leave the key unclaimed so the approved retry can run it.
+		res, err := next(ctx)
+		if err == nil && mcpGatewayAppsGated(res) {
+			return res, nil
+		}
+		existing, fresh, claimErr := weave.ClaimGatewayTaskOnHost(key, taskID)
+		if claimErr != nil {
+			return mcpGatewayRefusal("refused: gateway claim: " + claimErr.Error()), nil
+		}
+		if !fresh {
+			return mcpGatewayReplay(key, existing), nil
+		}
+		text, exit, reply := mcpGatewayOutcome(res, err)
+		if cerr := weave.CompleteGatewayTaskOnHost(key, taskID, text, exit, true, reply); cerr != nil {
+			fmt.Fprintln(os.Stderr, "bashy mcp: record gateway result:", cerr)
+		}
+		return res, err
 	}
 	existing, fresh, err := weave.ClaimGatewayTaskOnHost(key, taskID)
 	if err != nil {

@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
-	yokemcp "github.com/qiangli/yoke/mcp"
 	"github.com/qiangli/yoke/pkg/atlas"
 )
 
@@ -64,9 +63,6 @@ func mcpGatewayAppsGate(call *mcpsdk.CallToolRequest) *mcpsdk.CallToolResult {
 		if err := json.Unmarshal(call.Params.Arguments, &in); err != nil || strings.TrimSpace(in.Name) == "" {
 			return mcpGatewayRefusal("app name is required")
 		}
-		if !in.DryRun {
-			return yokemcp.GatedResult([]string{atlas.EffWrite})
-		}
 	}
 	return nil
 }
@@ -100,12 +96,13 @@ func registerGatewayAppsTools(srv *mcpsdk.Server) {
 			return gatewayAppsReply(ctx, []string{"list"})
 		})
 	for _, tool := range []struct{ name, verb string }{{gatewayAppsAdd, "add"}, {gatewayAppsBuild, "build"}} {
-		mcpsdk.AddTool(srv, &mcpsdk.Tool{Name: tool.name, Description: "Preview an app action on your own host; execution needs approval on the pull route."},
+		mcpsdk.AddTool(srv, &mcpsdk.Tool{Name: tool.name, Description: "Run an app action on your own host; the apps skill-script asks for digest-bound approval before registration."},
 			func(ctx context.Context, _ *mcpsdk.CallToolRequest, in gatewayAppsActionInput) (*mcpsdk.CallToolResult, any, error) {
-				if !in.DryRun {
-					return yokemcp.GatedResult([]string{atlas.EffWrite}), nil, nil
+				args := []string{tool.verb, in.Name}
+				if in.DryRun {
+					args = append(args, "--dry-run")
 				}
-				return gatewayAppsReply(ctx, []string{tool.verb, in.Name, "--dry-run"})
+				return gatewayAppsReply(ctx, args)
 			})
 	}
 }

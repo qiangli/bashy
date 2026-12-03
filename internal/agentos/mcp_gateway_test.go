@@ -72,6 +72,9 @@ func TestGatewayAppsTypedJSONAndGate(t *testing.T) {
 	var calls [][]string
 	gatewayAppsRun = func(_ context.Context, args []string) (string, string, int) {
 		calls = append(calls, slices.Clone(args))
+		if (args[0] == "add" || args[0] == "build") && !slices.Contains(args, "--dry-run") {
+			return `{"schema":"bashy-app-action-v1","status":"gated","digest":"sha256-fixture","approval":"ask-1"}` + "\n", "", 0
+		}
 		return `{"schema_version":"fixture","items":[1, 2]}` + "\n", "", 0
 	}
 	ctx, connect := mcpOutpostGatewayServer(t, "")
@@ -96,22 +99,63 @@ func TestGatewayAppsTypedJSONAndGate(t *testing.T) {
 		!slices.Equal(calls[3], []string{"build", "Alpine", "--dry-run", "--json"}) {
 		t.Fatalf("script argv: %v", calls)
 	}
-	for _, name := range []string{gatewayAppsAdd, gatewayAppsBuild} {
+	for i, name := range []string{gatewayAppsAdd, gatewayAppsBuild} {
 		key := name + "-gate"
 		res := mcpSessionCall(t, ctx, connect(mcpGatewayTransport{taskID: key, key: key}), name, map[string]any{"name": "Alpine"})
-		if mcpGatedDecode(t, res).State != yokemcp.GatedState || len(calls) != 4 {
+		if mcpGatedDecode(t, res).State != yokemcp.GatedState || len(calls) != 5+i {
 			t.Fatalf("%s executed before approval: %+v", name, res)
+		}
+		if res.Content[0].(*mcpsdk.TextContent).Text != `{"schema":"bashy-app-action-v1","status":"gated","digest":"sha256-fixture","approval":"ask-1"}`+"\n" {
+			t.Fatalf("%s changed the approval JSON: %+v", name, res)
 		}
 		if _, err := weave.GatewayTaskOnHost(key); err == nil {
 			t.Fatalf("%s claimed a gated key", name)
 		}
 	}
 	res := mcpSessionCall(t, ctx, connect(mcpGatewayTransport{taskID: "bad", key: "bad"}), gatewayAppsAdd, map[string]any{"name": ""})
-	if !res.IsError || len(calls) != 4 {
+	if !res.IsError || len(calls) != 6 {
 		t.Fatalf("refused call executed: %+v", res)
 	}
 	if _, err := weave.GatewayTaskOnHost("bad"); err == nil {
 		t.Fatal("refused call claimed a key")
+	}
+}
+
+func TestGatewayAppsApprovedRetryExecutesOnce(t *testing.T) {
+	old := gatewayAppsRun
+	t.Cleanup(func() { gatewayAppsRun = old })
+	approved := false
+	var calls []string
+	gatewayAppsRun = func(_ context.Context, args []string) (string, string, int) {
+		calls = append(calls, args[0])
+		if !approved {
+			return `{"schema":"bashy-app-action-v1","status":"gated","approval":"ask-1","digest":"digest-1"}`, "", 0
+		}
+		return `{"schema":"bashy-app-action-v1","status":"connected","digest":"digest-1"}`, "", 0
+	}
+	ctx, connect := mcpOutpostGatewayServer(t, "")
+	for _, name := range []string{gatewayAppsAdd, gatewayAppsBuild} {
+		key := name + "-approved"
+		cs := connect(mcpGatewayTransport{taskID: key, key: key})
+		args := map[string]any{"name": "Alpine"}
+		if got := mcpSessionCall(t, ctx, cs, name, args); mcpGatedDecode(t, got).State != yokemcp.GatedState {
+			t.Fatalf("%s: pending answer: %+v", name, got)
+		}
+		if _, err := weave.GatewayTaskOnHost(key); err == nil {
+			t.Fatalf("%s claimed pending key", name)
+		}
+		approved = true // fake the person's digest-bound approval on the host
+		first := mcpSessionCall(t, ctx, cs, name, args)
+		second := mcpSessionCall(t, ctx, cs, name, args)
+		if first.IsError || second.IsError || len(first.Content) != 1 ||
+			first.Content[0].(*mcpsdk.TextContent).Text != second.Content[0].(*mcpsdk.TextContent).Text ||
+			first.Content[0].(*mcpsdk.TextContent).Text != `{"schema":"bashy-app-action-v1","status":"connected","digest":"digest-1"}` {
+			t.Fatalf("%s: approved reply or replay: %+v %+v", name, first, second)
+		}
+		approved = false
+	}
+	if !slices.Equal(calls, []string{"add", "add", "build", "build"}) {
+		t.Fatalf("apps script called more than once after approval: %v", calls)
 	}
 }
 
