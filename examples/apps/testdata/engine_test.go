@@ -47,6 +47,8 @@ func TestMain(m *testing.M) {
 			fmt.Print(`{"items":[{"name":"zeta","ring":"local"},{"name":"core","ring":"embedded"}]}`)
 		case "secret":
 			fmt.Print("account/token\n")
+		case "approve":
+			fmt.Print(`{"source":"needs","state":"pending","need":{"kind":"approval","key":"pending"}}`)
 		}
 		os.Exit(0)
 	}
@@ -526,7 +528,11 @@ func (f *actionFake) call(a []string, _ Limits, _ bool) (map[string]any, error) 
 		if f.approved {
 			state = "allow"
 		}
-		return map[string]any{"id": "fixture-approval", "source": "needs", "state": state, "need": map[string]any{"kind": "approval", "key": key, "recommend": "allow", "refs": f.refs, "risk": f.risk}}, nil
+		recommend := "allow"
+		if len(f.risk) > 0 && f.risk[0] != "delete" {
+			recommend = "deny"
+		}
+		return map[string]any{"id": "fixture-approval", "source": "needs", "state": state, "need": map[string]any{"kind": "approval", "key": key, "recommend": recommend, "refs": f.refs, "risk": f.risk}}, nil
 	}
 	if len(a) > 2 && a[1] == "genie" && f.writeScript != "" {
 		for i, x := range a {
@@ -715,6 +721,56 @@ func TestBuildFakeDoorConformApprovalAndChangedTool(t *testing.T) {
 	}
 	if e = runHTTPCall([]string{file, "--digest=" + second.Digest, "query=one"}); e == nil || !strings.Contains(e.Error(), "changed after approval") {
 		t.Fatalf("changed tool: %v", e)
+	}
+}
+func TestBuildSkillWriteNeedsEffectApprovalAndRejectsChangedScript(t *testing.T) {
+	c, _ := fixture(t)
+	h := filepath.Join(t.TempDir(), "apps")
+	engine := filepath.Join(t.TempDir(), "apps.bsh")
+	if e := os.WriteFile(engine, []byte("fixture"), 0600); e != nil {
+		t.Fatal(e)
+	}
+	t.Setenv("BASHY_SCRIPT_PATH", engine)
+	f := &actionFake{writeScript: "name: Alpine\nmode: skill\nhost: alpine.example\neffects: [read, net, write]\nguide: Find and update an item\narguments:\n  - {name: item, type: string, required: true}\nsteps:\n  - method: GET\n    path: /items/{{item}}\n    test: {path: /items/one, status: 200, body: found, expect: found}\n  - method: POST\n    path: /items/{{item}}\n    body: '{\"item\":\"{{item}}\"}'\n    test: {path: /items/one, status: 200, body: updated, expect: updated}\ntest:\n  args: {item: one}\n"}
+	out := actionResult()
+	out.Digest = strings.Repeat("c", 64)
+	v := Candidate{Record: Record{Name: "Alpine"}, Artifact: map[string]any{"address": cal}}
+	first, e := buildAction(out, v, "bashy", h, c, Doors{f.call, f.fetch})
+	if e != nil || first.Status != "gated" || !reflect.DeepEqual(f.risk, []any{"write"}) || f.saw("commands", "add") {
+		t.Fatalf("write must await effect approval: %s %v %v", quote(first), e, f.calls)
+	}
+	file := filepath.Join(h, "pending", out.Digest, "tool.yaml")
+	scriptFile := filepath.Join(h, "pending", out.Digest, "skill.bsh")
+	generated, e := os.ReadFile(scriptFile)
+	if e != nil || !strings.Contains(string(generated), "~~~skill as guide") || !strings.Contains(string(generated), "item:string") {
+		t.Fatalf("skill artifact: %v %s", e, generated)
+	}
+	t.Setenv("APPS_FAKE_BASHY", "1")
+	t.Setenv("APPS_BASHY_BIN", os.Args[0])
+	if e = runHTTPCall([]string{file, "--digest=" + first.Digest, "item=one"}); e == nil || !strings.Contains(e.Error(), "not approved") {
+		t.Fatalf("pending write ran: %v", e)
+	}
+	f.approved = true
+	second, e := buildAction(out, v, "bashy", h, c, Doors{f.call, f.fetch})
+	if e != nil || second.Status != "connected" || !f.saw("effects.2=write") {
+		t.Fatalf("approved write: %s %v %v", quote(second), e, f.calls)
+	}
+	if e = os.WriteFile(scriptFile, append(generated, []byte("# changed\n")...), 0600); e != nil {
+		t.Fatal(e)
+	}
+	if e = runHTTPCall([]string{file, "--digest=" + second.Digest, "item=one"}); e == nil || !strings.Contains(e.Error(), "changed after approval") {
+		t.Fatalf("changed skill ran: %v", e)
+	}
+}
+func TestSkillRejectsUndeclaredWrite(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, "tool.yaml")
+	data := "name: Alpine\nmode: skill\nhost: alpine.example\neffects: [read, net]\nguide: Update item\narguments: [{name: item, type: string, required: true}]\nsteps:\n  - method: POST\n    path: /items/{{item}}\n    test: {path: /items/one, status: 200, body: updated, expect: updated}\ntest: {args: {item: one}}\n"
+	if e := os.WriteFile(file, []byte(data), 0600); e != nil {
+		t.Fatal(e)
+	}
+	if _, _, e := readHTTPTool(file, "alpine.example"); e == nil || !strings.Contains(e.Error(), "effect") {
+		t.Fatalf("undeclared write accepted: %v", e)
 	}
 }
 func TestListUsesFakeBashyWithoutSecretValues(t *testing.T) {
