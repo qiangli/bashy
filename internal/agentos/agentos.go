@@ -1004,7 +1004,13 @@ Go source also accepts --go-file, --go-test-file, --go-xtest-file,
 		// bashy, so every instruction naming them was pointing at a command
 		// that did not exist. A front door that describes a role it cannot let
 		// you assume is worse than none.
-		for _, sub := range steward.NewStewardCmd().Commands() {
+		ystew := steward.NewStewardCmd()
+		// Its PERSISTENT flags (--json, --dir) come too. The subcommands read
+		// them through the root they were built under; lifting only the
+		// subcommands dropped them, so the documented
+		// `steward authorize --json` was refused by the front door.
+		scmd.PersistentFlags().AddFlagSet(ystew.PersistentFlags())
+		for _, sub := range ystew.Commands() {
 			scmd.AddCommand(sub)
 		}
 		// RUNNING the seat, as opposed to recording it. Everything above reads
