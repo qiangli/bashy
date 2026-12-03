@@ -705,7 +705,13 @@ func siteFacts(r Record, c Config, day time.Time, fetcher func(string, Limits, b
 		lower := strings.ToLower(s)
 		if strings.HasSuffix(target, "/server-card.json") {
 			var card map[string]any
-			if json.Unmarshal(body, &card) == nil && str(card["schema_version"]) == "mcp-server-card-v1" && host(str(card["endpoint"])) == host(r.URL) && strings.Contains(lower, "shape_") {
+			_ = json.Unmarshal(body, &card)
+			shapeTool := false
+			for _, tool := range asList(card["tools"]) {
+				shapeTool = shapeTool || strings.HasPrefix(str(tool), "shape_")
+			}
+			endpoint := publicURL(str(card["endpoint"]), nil)
+			if str(card["schema_version"]) == "mcp-server-card-v1" && endpoint != "" && host(endpoint) == host(r.URL) && shapeTool {
 				facts = append(facts, fact("site_description", clipped(s, 65536), final, day))
 				cardReady = true
 			}

@@ -412,6 +412,11 @@ func TestCompleteAgentReadySiteDescription(t *testing.T) {
 	if candidate.Route != "site" || candidate.NextAction != "add" || *candidate.Inputs["openness"].Value != 100 || *candidate.Inputs["effort"].Value != 100 {
 		t.Fatalf("site route: %s", quote(candidate))
 	}
+	card = `{"schema_version":"mcp-server-card-v1","endpoint":"http://alpine.example/mcp","tools":["shape_wish"]}`
+	unsafe, e := siteFacts(r, c, today, fetcher)
+	if e != nil || hasField(unsafe, "terms") {
+		t.Fatalf("unsafe card allowed site add: %v %s", e, quote(unsafe))
+	}
 }
 func TestSiteSourceCapAndLocalDoorFallback(t *testing.T) {
 	c, s := fixture(t)
