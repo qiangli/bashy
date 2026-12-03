@@ -1,0 +1,107 @@
+---
+id: 01a23c88-60b1-7c67-a149-ce4cc1dd3f71
+seq: 53
+form: page
+type: runbook
+title: 'Run the host steward: start, stop, restart, and switch its backing agent'
+description: 'How any agent or person runs the always-on host steward (@steward): take the seat, start, stop, restart, make it always on, and switch the vendor agentic tool behind it (codex, claude, muse, agy, opencode, genie) without losing context; genie as the front vs the backing agent — WHEN asked to start, stop, restart or check the steward, change which agent or tool serves as the steward, or a steward start/stop/switch/claim is refused (keywords: steward, @steward, seat, epoch, authorize, claim, start, stop, restart, switch, backing agent, vendor tool, genie front, mediator, handoff note, service enable steward, rooms.json steward.agent, unsafe launch)'
+tags:
+    - steward
+    - agents
+    - genie
+    - switch
+status: candidate
+evidence: '2026-12-03 dev box: steward started on codex, in-place switch codex -> another codex agent kept seat and epoch with a real handoff note, switch to a guarded tool refused before touching the incumbent, stop released the seat; flags read from bashy steward start/stop/switch --help (bashy 66722210)'
+source:
+    tool: claude-c4dc2cf2
+created: "2026-12-03T15:31:40Z"
+---
+
+The steward is a host's always-on agent. Each host and OS account has one steward seat. Whoever holds the seat answers to `@steward`, and that address stays the same whichever agentic tool is doing the work behind it.
+
+## The pieces
+
+- **The seat** is the accountable post. Each time it changes hands its epoch number goes up, and the journal records every change. Taking a vacant seat needs a person at a terminal, who types a confirmation. An agent cannot take it alone.
+- **The supervisor** is a background bashy process. It keeps the seat's heartbeat, relays messages to the agent, and runs stops and switches.
+- **The backing agent** is the vendor agentic tool that does the work: codex, claude, muse, agy, opencode, genie, and others. It is named by a fleet agent name (`bashy agent list`), a bare tool name (meaning that tool's best agent), or `tool:model`.
+- **The front** triages each incoming message before the backing agent sees it:
+  - `mediator` (the default) is a cheap low-band agent that summarizes new messages.
+  - `genie` is bashy's own agent on a local model. It answers read-only questions about the host itself and relays everything else to the backing agent. The two are separate jobs: genie in front, the vendor tool behind it.
+- **The rooms** are where people talk to it:
+  - the shared meet room `steward`, for host matters;
+  - each person's private chat with the steward, which follows the role, so its history survives a switch;
+  - the tray item "Chat with steward", which opens that private chat.
+
+## Check first
+
+```sh
+bashy steward status        # who holds the seat, live or not, epoch, heartbeat
+bashy agent list            # agents this host can run
+```
+
+## Start
+
+1. **Take the seat**, if `status` says VACANT or LAPSED. A person must do this at a terminal:
+   ```sh
+   bashy steward authorize     # mints a single-use, expiring grant
+   bashy steward claim         # asks the person to type the epoch number shown
+   ```
+2. **Put an agent on it:**
+   ```sh
+   bashy steward start --agent codex             # a tool's best agent
+   bashy steward start --agent codex-gpt-5.5     # a specific fleet agent
+   bashy steward start --agent-from-config       # the last agent switched to (rooms.json steward.agent), else automatic selection
+   bashy steward start --agent codex --front genie   # put genie in front
+   ```
+   `start` checks that the agent can be launched before it touches the seat. It reports "started" only once the agent is running; if the agent fails, it says why and shows the log tail.
+
+**Always on (optional):** the `steward` service unit runs `steward start --foreground --agent-from-config` under bashy's supervisor and is disabled by default. Claim the seat first, then turn the unit on:
+```sh
+bashy service enable steward
+bashy service status steward
+```
+
+## Stop
+
+```sh
+bashy steward stop          # asks the agent for a handoff note, then closes the room and releases the seat
+bashy steward stop --force  # agent stuck: stop without asking (a mechanical note is still written)
+```
+- The stop waits up to `--timeout` (6 minutes by default) for the note. If no note arrives after the first ask, it asks once more in a single line.
+- The outcome says who wrote the note:
+  - `agent` means a real briefing.
+  - `MECHANICAL fallback` means the agent left none, so the next steward must run `bashy steward reconcile` instead of trusting the note.
+
+## Restart
+
+A stop releases the seat, so a restart is: take the seat again, then start.
+```sh
+bashy steward authorize && bashy steward claim      # a person types the epoch
+bashy steward start --agent-from-config             # resumes from the handoff note
+```
+The new agent's brief includes the latest handoff note. A note older than `--stale-after` (24 hours by default) is treated as a lead to check, not as a briefing.
+
+## Switch the backing agent (no restart needed)
+
+Any of these works:
+```sh
+bashy steward switch codex          # from a shell
+```
+- Type `switch to codex` in the steward room or your private chat. This is accepted from the room owner only, and others are refused.
+- Type `@steward switch codex` in the steward room.
+
+The steps happen in this order:
+1. The name is validated.
+2. The new agent is checked for launchability.
+3. The current agent writes its handoff note while it is still running.
+4. The new agent starts inside the same supervisor, on a brief that resumes from that note.
+
+The seat and epoch never change. If the new agent will not start, the old one is relaunched. The chat first replies "switching…", then posts the real outcome. `steward.agent` in rooms.json is saved only after the switch succeeds, and `--agent-from-config` uses it at the next start.
+
+## Gotchas
+
+- **Some tools are refused for unattended launch** by the unsafe-launch guard. A switch or start to them fails before touching the current agent, with the reason. The remedy is the operator's choice: run in a container, or accept the risk with `BASHY_ALLOW_UNSAFE_AGENT_LAUNCH=1`.
+- **A background agent with nobody at its terminal stalls on its tool's first approval prompt.** Take the keyboard with `bashy chat attach`, or start with `--yolo` and let the room be the oversight.
+- **Budget:** genie's relays to the backing agent are capped by `BASHY_STEWARD_DAILY_USD` (USD per day; 0 means no cap).
+- **A claim refused for "typed confirmation did not match the epoch"** means the typed text was not the epoch number shown. The refusal prints what it expected and what it received.
+- **The seat belongs to one host and one OS account.** Read `bashy steward scope` to see which.
