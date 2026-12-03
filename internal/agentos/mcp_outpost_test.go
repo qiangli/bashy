@@ -130,7 +130,7 @@ func TestMCPOutpostToolsMatchCLI(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	shells := registerMCPShells(ctx, srv, defaultMCPMaxOutput)
+	shells := registerMCPShells(ctx, srv, defaultMCPMaxOutput, 0)
 	defer func() { cancel(); <-shells.done }()
 	addr, stop, err := yokemcp.ServeHTTPServerWithAuth(ctx, srv, "127.0.0.1:0", mcpOutpostAuthenticate)
 	if err != nil {

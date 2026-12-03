@@ -484,6 +484,19 @@ func (c *mcpHostedCall) execute(ctx context.Context, call *mcpsdk.CallToolReques
 	}
 	ctx, cancel := context.WithTimeout(context.WithValue(ctx, mcpHostedCallKey{}, run), h.timeout)
 	defer cancel()
+	// A call's own timeout_ms tightens the runner deadline; it can never
+	// widen it, because WithTimeout keeps the earlier of the two.
+	var callArgs struct {
+		TimeoutMs int64 `json:"timeout_ms"`
+	}
+	if len(call.Params.Arguments) > 0 && json.Unmarshal(call.Params.Arguments, &callArgs) == nil && callArgs.TimeoutMs != 0 {
+		if callArgs.TimeoutMs < 0 {
+			return mcpHostedOutput("", "timeout_ms must be a non-negative number of milliseconds\n", 2), nil
+		}
+		var tighten context.CancelFunc
+		ctx, tighten = context.WithTimeout(ctx, time.Duration(callArgs.TimeoutMs)*time.Millisecond)
+		defer tighten()
+	}
 	// run_tool and the direct registry tools execute inside the server process
 	// in every other profile. Here they run as a child of the same binary, so
 	// the scratch home, the deadline and the output cap hold for them too.

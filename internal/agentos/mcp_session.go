@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/bashsharp/bashsharp/cli"
@@ -33,6 +34,13 @@ type shellExecInput struct {
 	SessionID string `json:"session_id"`
 	Script    string `json:"script"`
 	Stdin     string `json:"stdin,omitempty"`
+	// TimeoutMs bounds this call in milliseconds. Zero or omitted uses
+	// the serve-level default (--exec-timeout); when that is also unset
+	// the call has no deadline. On expiry the interpreter's process
+	// tree is killed (process group on Unix, Job Object on Windows),
+	// the call returns exit_code 124 with the output captured so far,
+	// and the timeout is written to the audit log as exit 124.
+	TimeoutMs int64 `json:"timeout_ms,omitempty"`
 }
 type shellExecOutput struct {
 	// Each stream is either inline text or a shellOutputFile.
@@ -62,20 +70,26 @@ type mcpShell struct {
 	closed bool
 }
 type mcpShells struct {
-	mu        sync.Mutex
-	ctx       context.Context
-	sessions  map[string]*mcpShell
-	maxOutput int
-	done      chan struct{}
+	mu             sync.Mutex
+	ctx            context.Context
+	sessions       map[string]*mcpShell
+	maxOutput      int
+	defaultTimeout time.Duration
+	done           chan struct{}
 }
 
-func registerMCPShells(ctx context.Context, srv *mcpsdk.Server, maxOutput int) *mcpShells {
+// mcpExecTimeoutExit is the exit_code a shell_exec call reports when its
+// timeout expires: the GNU timeout(1) convention, shared with run_tool,
+// direct tools and the bashy script tool (yokemcp.TimeoutExitCode).
+const mcpExecTimeoutExit = yokemcp.TimeoutExitCode
+
+func registerMCPShells(ctx context.Context, srv *mcpsdk.Server, maxOutput int, defaultTimeout time.Duration) *mcpShells {
 	for _, name := range []string{"shell_open", "shell_exec", "shell_close"} {
 		yokemcp.DeclareSyntheticEffects(srv, name, []string{"exec"})
 	}
-	m := &mcpShells{ctx: ctx, sessions: make(map[string]*mcpShell), maxOutput: maxOutput, done: make(chan struct{})}
+	m := &mcpShells{ctx: ctx, sessions: make(map[string]*mcpShell), maxOutput: maxOutput, defaultTimeout: defaultTimeout, done: make(chan struct{})}
 	mcpsdk.AddTool(srv, &mcpsdk.Tool{Name: "shell_open", Description: "Open an isolated persistent bashy shell."}, m.open)
-	mcpsdk.AddTool(srv, &mcpsdk.Tool{Name: "shell_exec", Description: "Execute a script in a persistent shell. Effect: exec. Large streams return {path, bytes, preview}; files live until shell_close."}, m.exec)
+	mcpsdk.AddTool(srv, &mcpsdk.Tool{Name: "shell_exec", Description: "Execute a script in a persistent shell. Effect: exec. Optional timeout_ms bounds the call (0 uses the serve-level --exec-timeout default); on expiry the process tree is killed and the call returns exit_code 124 with partial output. Large streams return {path, bytes, preview}; files live until shell_close."}, m.exec)
 	mcpsdk.AddTool(srv, &mcpsdk.Tool{Name: "shell_close", Description: "Close a shell and remove its output files."}, m.close)
 	go func() {
 		defer close(m.done)
@@ -170,7 +184,22 @@ func (m *mcpShells) exec(ctx context.Context, _ *mcpsdk.CallToolRequest, in shel
 	if s.closed || s.ctx.Err() != nil {
 		return noMCPSession(in.SessionID), out, nil
 	}
-	runCtx, cancel := context.WithCancel(s.ctx)
+	if in.TimeoutMs < 0 {
+		out.ExitCode = 2
+		out.Stderr = "timeout_ms must be a non-negative number of milliseconds\n"
+		return nil, out, nil
+	}
+	timeout := m.defaultTimeout
+	if in.TimeoutMs > 0 {
+		timeout = time.Duration(in.TimeoutMs) * time.Millisecond
+	}
+	var runCtx context.Context
+	var cancel context.CancelFunc
+	if timeout > 0 {
+		runCtx, cancel = context.WithTimeout(s.ctx, timeout)
+	} else {
+		runCtx, cancel = context.WithCancel(s.ctx)
+	}
 	stop := context.AfterFunc(ctx, cancel)
 	defer stop()
 	defer cancel()
@@ -194,6 +223,16 @@ func (m *mcpShells) exec(ctx context.Context, _ *mcpsdk.CallToolRequest, in shel
 		} else if err != nil {
 			out.ExitCode = 1
 			fmt.Fprintln(stderr, err)
+		}
+		// The runner was built with ExecProcessGroups, so cancelling
+		// runCtx already killed the whole process tree: the process
+		// group on Unix, the Job Object on Windows (sh/interp). What
+		// remains is to report the timeout, not the killed child's
+		// signal status, with the output captured so far. The policy
+		// middleware turns this 124 into the call's audit record.
+		if timeout > 0 && errors.Is(runCtx.Err(), context.DeadlineExceeded) {
+			out.ExitCode = mcpExecTimeoutExit
+			fmt.Fprintf(stderr, "bashy mcp: shell_exec timed out after %s\n", timeout)
 		}
 	}
 	out.Cwd = s.runner.Dir

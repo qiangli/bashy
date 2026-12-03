@@ -198,7 +198,7 @@ func TestMCPProfilesAndSyntheticNames(t *testing.T) {
 		t.Fatalf("all: %+v %v", all, err)
 	}
 	ctx, cs, srv := mcpFrontClient(t, opts)
-	registerMCPShells(ctx, srv, defaultMCPMaxOutput)
+	registerMCPShells(ctx, srv, defaultMCPMaxOutput, 0)
 	for _, name := range []string{"shell_open", "shell_exec", "shell_close"} {
 		if tool.Lookup(name) != nil {
 			t.Errorf("synthetic tool leaked into registry: %s", name)
@@ -366,7 +366,7 @@ func TestMCPHTTP(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sessions := registerMCPShells(ctx, srv, 65536)
+	sessions := registerMCPShells(ctx, srv, 65536, 0)
 	defer func() { <-sessions.done }()
 	addr, shutdown, err := yokemcp.ServeHTTPServerWithShutdown(ctx, srv, "127.0.0.1:0")
 	if err != nil {

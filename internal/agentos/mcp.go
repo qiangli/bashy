@@ -34,7 +34,8 @@ import (
 // exit 2 when no subcommand (or --help) is given.
 const mcpUsage = `usage: bashy mcp serve [--transport stdio|http] [--listen ADDR] [--allow EFFECTS]
                        [--tools default|all|site|NAME,...] [--max-output BYTES] [--outpost]
-                       [--hosted] [--timeout DURATION] [--site-dir DIR] [--site-app APP]
+                       [--hosted] [--timeout DURATION] [--exec-timeout DURATION]
+                       [--site-dir DIR] [--site-app APP]
        bashy mcp tools [--tools default|all|site|NAME,...] [--json]
        bashy mcp connect URL [--account REF] [--json]
 
@@ -65,6 +66,12 @@ local MCP client over stdio to a remote site MCP on a satellite.
   --site-app APP            shaped app the shape tools act on; its outpost upstream
                             (or source) is read and its signed stamp decides the tier
   --allow EFFECTS           grant destroy,spend,cred,priv (comma-separated)
+  --exec-timeout DURATION   default per-call timeout for the exec tools
+                            (shell_exec, run_tool, direct tools, bashy);
+                            a call's own timeout_ms overrides it. On
+                            expiry the process tree is killed, the call
+                            returns exit_code 124 with partial output,
+                            and the audit log records exit 124
 `
 
 // mcpToolsSchemaVersion is the envelope `bashy mcp tools --json` emits: the
@@ -108,6 +115,7 @@ func dispatchMCP(args []string) int {
 	transport := "stdio"
 	outpost, hosted := false, false
 	timeout, timeoutSet := defaultMCPHostedTimout, false
+	var execTimeout time.Duration
 	allow := ""
 	profile, listen := "default", ""
 	siteDir, siteApp := "", ""
@@ -117,7 +125,7 @@ func dispatchMCP(args []string) int {
 		name, value, hasValue := strings.Cut(a, "=")
 		if !hasValue {
 			switch a {
-			case "--transport", "--allow", "--tools", "--listen", "--site-dir", "--site-app", "--timeout":
+			case "--transport", "--allow", "--tools", "--listen", "--site-dir", "--site-app", "--timeout", "--exec-timeout":
 				name, value, hasValue = a, "", false
 				if i+1 < len(rest) {
 					i++
@@ -143,6 +151,13 @@ func dispatchMCP(args []string) int {
 				return 2
 			}
 			timeout, timeoutSet = d, true
+		case "--exec-timeout":
+			d, err := time.ParseDuration(value)
+			if !hasValue || err != nil || d <= 0 {
+				fmt.Fprintln(os.Stderr, "bashy mcp: --exec-timeout requires a positive duration such as 30s")
+				return 2
+			}
+			execTimeout = d
 		case "--transport":
 			if !hasValue || value == "" {
 				fmt.Fprint(os.Stderr, mcpUsage)
@@ -241,6 +256,7 @@ func dispatchMCP(args []string) int {
 		fmt.Fprintln(os.Stderr, "bashy mcp:", err)
 		return 2
 	}
+	opts.DefaultTimeout = execTimeout
 	if outpost {
 		// Every executing call claims the shared host gateway record so the
 		// pull fallback with the same idempotency key never runs it twice.
@@ -271,7 +287,7 @@ func dispatchMCP(args []string) int {
 			registerGatewayRoomTools(srv)
 			registerGatewayContactTools(srv)
 		}
-		if err := runMCPHTTP(ctx, srv, opts, maxOutput, listen, outpost); err != nil {
+		if err := runMCPHTTP(ctx, srv, opts, maxOutput, execTimeout, listen, outpost); err != nil {
 			fmt.Fprintln(os.Stderr, "bashy mcp:", err)
 			return 2
 		}
@@ -282,7 +298,7 @@ func dispatchMCP(args []string) int {
 		fmt.Fprintln(os.Stderr, "bashy mcp:", err)
 		return 2
 	}
-	if err := runMCPStdio(ctx, srv, opts, maxOutput); err != nil {
+	if err := runMCPStdio(ctx, srv, opts, maxOutput, execTimeout); err != nil {
 		fmt.Fprintln(os.Stderr, "bashy mcp:", err)
 		return 1
 	}
@@ -503,9 +519,9 @@ func mcpAudit() func(yokemcp.Record) {
 	}
 }
 
-func runMCPStdio(ctx context.Context, srv *mcpsdk.Server, opts yokemcp.Options, maxOutput int) error {
+func runMCPStdio(ctx context.Context, srv *mcpsdk.Server, opts yokemcp.Options, maxOutput int, defaultTimeout time.Duration) error {
 	ctx, cancel := context.WithCancel(ctx)
-	sessions := registerMCPShells(ctx, srv, maxOutput)
+	sessions := registerMCPShells(ctx, srv, maxOutput, defaultTimeout)
 	watcher := watchMCPRegistered(ctx, srv, opts, 2*time.Second)
 	defer func() { cancel(); <-sessions.done; <-watcher }()
 	err := srv.Run(ctx, &mcpsdk.StdioTransport{})
@@ -518,9 +534,9 @@ func runMCPStdio(ctx context.Context, srv *mcpsdk.Server, opts yokemcp.Options, 
 // runMCPHTTP serves the SAME prebuilt server as stdio — shell sessions and
 // the registered-ring watcher attach to the server actually being served —
 // over loopback-only stateless Streamable HTTP, until ctx is cancelled.
-func runMCPHTTP(ctx context.Context, srv *mcpsdk.Server, opts yokemcp.Options, maxOutput int, listen string, outpost bool) error {
+func runMCPHTTP(ctx context.Context, srv *mcpsdk.Server, opts yokemcp.Options, maxOutput int, defaultTimeout time.Duration, listen string, outpost bool) error {
 	ctx, cancel := context.WithCancel(ctx)
-	sessions := registerMCPShells(ctx, srv, maxOutput)
+	sessions := registerMCPShells(ctx, srv, maxOutput, defaultTimeout)
 	watcher := watchMCPRegistered(ctx, srv, opts, 2*time.Second)
 	defer func() { cancel(); <-sessions.done; <-watcher }()
 	var authenticate func(*http.Request) bool

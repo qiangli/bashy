@@ -19,7 +19,7 @@ func mcpSessionClient(t *testing.T, limit int) (context.Context, *mcpsdk.ClientS
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	srv := yokemcp.NewServerWithOptions("test", "1", yokemcp.Options{Policy: &yokemcp.Policy{Audit: func(yokemcp.Record) {}}})
-	shells := registerMCPShells(ctx, srv, limit)
+	shells := registerMCPShells(ctx, srv, limit, 0)
 	st, ct := mcpsdk.NewInMemoryTransports()
 	ss, err := srv.Connect(ctx, st, nil)
 	if err != nil {
