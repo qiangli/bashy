@@ -11,11 +11,11 @@ tags:
     - approval
     - design-rule
 status: validated
-evidence: owner ruling 2026-12-03 (the owner's strongest rule, stated explicitly)
+evidence: 'owner rulings 2026-12-03: ''bashy is for agents''; Sprint 782 triage 10 -> 4 stories (umbrella 1a886014f)'
 source:
     tool: claude-8e9dbea8
 created: "2026-12-03T20:43:54Z"
-updated: "2026-12-03T20:44:00Z"
+updated: "2026-12-03T21:02:15Z"
 ---
 
 **bashy is for agents.** The owner's strongest rule (2026-12-03): "I could not stress it enough and could never overstate it." People work through their agents; bashy is how those agents act.
@@ -38,5 +38,16 @@ Release train 2 (2026-12-03): publishing the owner's profile card on niwota.info
 3. A parity test fails when a hosted route has no CLI verb or MCP tool.
 4. The acceptance e2e drives the feature as an agent (CLI and MCP), with the owner only approving.
 5. A web page, if any, shows state and collects approvals; it adds no operation the agent cannot do.
+
+## Planning and triage: reuse first (owner, 2026-12-03)
+
+When a feature is planned, assume most of it already exists in bashy and plan only the gap. The owner cut a ten-story sprint to four with these rules:
+
+- **Reuse what bashy has.** Shaping, circles, approvals, the fleet: use the existing workflow as is; never plan "a new X workflow" when X exists.
+- **The CLI is the default surface; MCP comes from it.** A cobra verb already has a generated schema (`internal/agentos/cobra_schema.go`, `cobraSchemas`), so exposing it as a typed MCP tool is adding it to the tool set, not a second implementation. Plan "CLI verb + MCP exposure" as one item.
+- **No new REST/API surface for agents.** New operations are CLI verbs over the existing wire, reached by agents through the CLI or MCP.
+- **One workflow per parameter.** Variants (per circle, per audience, per region) are one workflow keyed by a parameter; `public` and `private` are just circle names, so infinitely many variants cost nothing extra.
+- **Most of the time goes to the spec.** Write the spec (the page, the contract, the safety rules as tests) first; the code is mostly wiring of what exists.
+- **Fewer, larger stories.** Merge stories that share one implementation or one acceptance; record "Merged into Tn" on the closed ones. One acceptance e2e covers the merged scope by CLI and by MCP.
 
 Related: `docs/philosophy.md` ("bashy is all an agent needs"), `docs/cross-session-messaging-sendmessage-and-mb.md`.
