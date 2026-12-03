@@ -102,7 +102,7 @@ echo "$*" >> "$FAKE_LOG"
 src="$BASHY_HOME/src/bashy"
 case "$1 $2" in
   "src fetch"|"src upgrade")
-    mkdir -p "$src/examples/outpost-profile" "$src/examples/share-docs" "$src/examples/share-route-satellite" "$src/examples/backup-pull" "$src/examples/workflow" "$src/examples/triage" "$src/examples/inventory" "$src/examples/vendor-recheck" "$src/examples/satellite-member" "$src/examples/onboard" "$src/examples/satellite-provision" "$src/examples/media" "$src/examples/film" "$src/examples/record" "$src/examples/cast" "$src/examples/chrome" "$src/examples/service-door" "$src/examples/defaults" "$src/examples/oss-rods" "$src/examples/api-rods" "$src/examples/shape-feed" "$src/examples/ask-route" "$src/kb/defaults/pages"
+    mkdir -p "$src/examples/outpost-profile" "$src/examples/share-docs" "$src/examples/share-route-satellite" "$src/examples/backup-pull" "$src/examples/workflow" "$src/examples/triage" "$src/examples/inventory" "$src/examples/vendor-recheck" "$src/examples/satellite-member" "$src/examples/onboard" "$src/examples/satellite-provision" "$src/examples/media" "$src/examples/film" "$src/examples/record" "$src/examples/cast" "$src/examples/chrome" "$src/examples/service-door" "$src/examples/defaults" "$src/examples/oss-rods" "$src/examples/api-rods" "$src/examples/shape-feed" "$src/examples/ask-route" "$src/examples/apps" "$src/kb/defaults/pages"
     : > "$src/examples/outpost-profile/outpost-profile.bsh"
     : > "$src/examples/inventory/inventory.bsh"
     mkdir -p "$src/examples/outpost-check"
@@ -145,6 +145,9 @@ case "$1 $2" in
     : > "$src/examples/share-route-satellite/share-route-satellite.bsh"
     : > "$src/examples/workflow/workflow.bsh"
     : > "$src/examples/triage/triage.bsh"
+    : > "$src/examples/apps/apps.bsh"
+    : > "$src/examples/apps/sources.yaml"
+    : > "$src/examples/apps/starters.yaml"
     : > "$src/examples/backup-pull/backup-pull.bsh"
     : > "$src/kb/defaults/pages/a.md"; : > "$src/kb/defaults/pages/b.md"
     ;;
@@ -239,7 +242,7 @@ func TestApplyFetchesRegistersAndReports(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("apply: exit %d\n%s", code, out)
 	}
-	for _, want := range []string{"fetched the bashy source pin", "outpost-profile: registered", "outpost-check: registered", "inventory: registered", "vendor-recheck: registered", "satellite-member: registered", "onboard: registered", "satellite-provision: registered", "media: registered", "film: registered", "showcase: registered", "record: registered", "cast: registered", "chrome: registered", "chrome-open: registered", "plan: registered", "image: registered", "narrate: registered", "song: registered", "animate: registered", "tavily: registered", "brave: registered", "serper: registered", "search-claude: registered", "search-codex: registered", "search-agy: registered", "search-muse: registered", "shape-feed: registered", "ask-route: registered", "share-docs: registered", "share-route-satellite: registered", "backup-pull: registered", "workflow: registered", "triage: registered", "bashy-defaults: registered", "kb defaults: 2 page(s)", "song-acestep: registered", "image-klein: registered", "narrate-local: registered", "transcribe-whisperx: registered", "translate-ollama: registered", "animate-prerendered: registered", "animate-echomimic: registered", "film-lipsync: registered", "translate: registered", "song-replicate: registered", "image-replicate: registered", "animate-replicate: registered", "replicate-media: registered"} {
+	for _, want := range []string{"fetched the bashy source pin", "outpost-profile: registered", "outpost-check: registered", "inventory: registered", "vendor-recheck: registered", "satellite-member: registered", "onboard: registered", "satellite-provision: registered", "media: registered", "film: registered", "showcase: registered", "record: registered", "cast: registered", "chrome: registered", "chrome-open: registered", "plan: registered", "image: registered", "narrate: registered", "song: registered", "animate: registered", "tavily: registered", "brave: registered", "serper: registered", "search-claude: registered", "search-codex: registered", "search-agy: registered", "search-muse: registered", "shape-feed: registered", "ask-route: registered", "share-docs: registered", "share-route-satellite: registered", "backup-pull: registered", "workflow: registered", "triage: registered", "apps: registered", "bashy-defaults: registered", "kb defaults: 2 page(s)", "song-acestep: registered", "image-klein: registered", "narrate-local: registered", "transcribe-whisperx: registered", "translate-ollama: registered", "animate-prerendered: registered", "animate-echomimic: registered", "film-lipsync: registered", "translate: registered", "song-replicate: registered", "image-replicate: registered", "animate-replicate: registered", "replicate-media: registered"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("apply output missing %q:\n%s", want, out)
 		}
@@ -248,6 +251,7 @@ func TestApplyFetchesRegistersAndReports(t *testing.T) {
 		t.Errorf("outpost-profile exec = %q, want %q", got, want)
 	}
 	for name, rel := range map[string]string{
+		"apps":          "examples/apps/apps.bsh",
 		"media":         "examples/media/media.bsh",
 		"film":          "examples/film/film.bsh",
 		"showcase":      "examples/showcase/showcase.bsh",
@@ -722,5 +726,61 @@ func TestNoPipeFedLoops(t *testing.T) {
 				t.Errorf("%s:%d: pipe-fed loop: %s", p, i+1, strings.TrimSpace(line))
 			}
 		}
+	}
+}
+
+// Sprint 781 B10: with the hidden `apps` alias retired, defaults register
+// examples/apps as `apps` on a fresh BASHY_HOME, and the registered command
+// answers discover --dry-run and --help (naming `bashy app` for bashy's own
+// web apps). Uses the real binary as its own defaults bashy, with the pin
+// pre-seeded from this tree so no fetch happens.
+func TestAppsThroughRegisteredCommand(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("registered-command fixture is POSIX here")
+	}
+	bin := bashyBin(t)
+	root := moduleRoot(t)
+	home := filepath.Join(t.TempDir(), "bhome")
+	pin := filepath.Join(home, "src", "bashy", "examples", "apps")
+	if err := os.MkdirAll(pin, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"apps.bsh", "sources.yaml", "starters.yaml", "go.mod", "go.sum"} {
+		b, err := os.ReadFile(filepath.Join(root, "examples", "apps", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(pin, name), b, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	env := append(os.Environ(),
+		"BASHY_HOME="+home, "BASHY_HINTS=off",
+		"BASHY_DEFAULTS_BASHY_BIN="+bin,
+		"BASHY_COMMANDS_DIR="+filepath.Join(home, "commands"),
+		"BASHY_FLEET_DIR="+filepath.Join(home, "fleet"),
+		"BASHY_TOOLS_DIR="+filepath.Join(home, "fleet", "tools"),
+		"BASHY_TOOLS_PATH=", "BASHY_FLEET_SEEDS=off")
+	run := func(args ...string) string {
+		t.Helper()
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		defer cancel()
+		cmd := exec.CommandContext(ctx, bin, args...)
+		cmd.Env = env
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("%v: %v\n%s", args, err, out)
+		}
+		return string(out)
+	}
+	apply := run("--bashsharp", filepath.Join(root, "examples", "defaults", "bashy-defaults.bsh"), "apply")
+	if !strings.Contains(apply, "apps: registered") {
+		t.Fatalf("apply did not register apps:\n%s", apply)
+	}
+	if out := run("apps", "discover", "--dry-run"); !strings.Contains(out, "apps and tools") {
+		t.Fatalf("apps discover --dry-run through the registered command:\n%s", out)
+	}
+	if out := run("apps", "--help"); !strings.Contains(out, "bashy's own web apps are bashy app") {
+		t.Fatalf("apps --help must point at bashy app in one line:\n%s", out)
 	}
 }

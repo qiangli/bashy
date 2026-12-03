@@ -90,7 +90,9 @@ provides/route/requires records; `animate-prerendered` also `accepts
 `animate-echomimic` `accepts /model=^echomimic`, so only a request that asks
 for EchoMimicV3 does), the M5 Replicate API rods
 (`examples/api-rods`, with vault-bound HTTP tool commands), `shape-feed`
-(examples/shape-feed: designated issue feed into `bashy shape wish`), and
+(examples/shape-feed: designated issue feed into `bashy shape wish`),
+`apps` (examples/apps: discover, suggest, add, build, shape, list, check and
+remove a person's apps; bashy's own web apps are `bashy app`), and
 `bashy-defaults` itself.
 
 The default kb pages (`kb/defaults` in the pin) need no setup:
@@ -165,6 +167,7 @@ share-route-satellite|examples/share-route-satellite/share-route-satellite.bsh|r
 workflow|examples/workflow/workflow.bsh|read,write
 triage|examples/triage/triage.bsh|read,write,exec,net
 backup-pull|examples/backup-pull/backup-pull.bsh|read,write,exec,net
+apps|examples/apps/apps.bsh|read,write,exec,net
 bashy-defaults|examples/defaults/bashy-defaults.bsh|read,write,exec"
 
 usage() {

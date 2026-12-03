@@ -196,8 +196,14 @@ func TestAtlasCoversEveryCommand(t *testing.T) {
 	}
 	// Nouns are singular: the registry/catalog verbs are visible under the
 	// singular and their plurals are hidden aliases with identical metadata.
+	// Exception (Sprint 781 B10): `apps` was retired as the plural alias of
+	// `app` so the apps skill-script can register under it; it is no longer
+	// a front-door verb at all.
+	if r, ok := byName["apps"]; ok && r.AliasOf == "app" {
+		t.Errorf("apps = %+v, want no longer a hidden alias of app", r)
+	}
 	for plural, singular := range map[string]string{"agents": "agent", "models": "model", "tools": "tool",
-		"people": "person", "skills": "skill", "secrets": "secret", "apps": "app", "issue": "todo", "resources": "resource"} {
+		"people": "person", "skills": "skill", "secrets": "secret", "issue": "todo", "resources": "resource"} {
 		s, p := byName[singular], byName[plural]
 		if s.Hidden || s.AliasOf != "" {
 			t.Errorf("%s = %+v, want visible canonical verb", singular, s)

@@ -214,6 +214,12 @@ func reservedCommandName(name string) (string, bool) {
 	if _, ok := lookupSteerTool(name); ok {
 		return "steerable tool session (bashy " + name + ")", true
 	}
+	// Sprint 781 B10: `apps` was retired as the hidden plural alias of
+	// `app` so the apps skill-script can register under it; the shared
+	// atlas still carries the old alias row, so exempt it here.
+	if name == "apps" {
+		return "", false
+	}
 	if e, ok := atlas.Lookup(name); ok {
 		if e.AliasOf != "" {
 			return "alias of " + e.AliasOf, true

@@ -156,7 +156,7 @@ var (
 	// shell `command` is the POSIX builtin, which is why the lister stays
 	// plural (docs/bashy-command-noun-number-policy.md).
 	hiddenFrontDoorVerbs = []string{"bootstrap", "upgrade", "invoke", "verify", "doctor", "context", "audit",
-		"agents", "models", "tools", "people", "skills", "secrets", "apps", "messages", "issue", "resources",
+		"agents", "models", "tools", "people", "skills", "secrets", "messages", "issue", "resources",
 		"command", "osvscanner",
 		// Pseudo-commands with no front-door case of their own (Sprint 406):
 		// bare `bashy NAME` prints the doc moved into bashy/commands/*.md via
@@ -1057,7 +1057,7 @@ Go source also accepts --go-file, --go-test-file, --go-xtest-file,
 		// yoke/meet adapter, which carries its own copy of the steward
 		// activation hooks.
 		dispatchExit(runCommandAdapter("yoke", "meet", os.Args[1], os.Args[2:]))
-	case "app", "apps":
+	case "app":
 		// The app launcher: ONE local surface with a start page of tiles and every
 		// other bashy web surface deep-linked beneath it — the shape
 		// dhnt/docs/agent-interaction-surfaces-design.md settled on, where a

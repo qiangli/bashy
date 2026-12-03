@@ -8,6 +8,8 @@ metadata:
 ---
 # Discover apps and tools
 
+bashy's own web apps are `bashy app`.
+
 `bashy --bashsharp examples/apps/apps.bsh discover|find|search [NEED] [--profile FILE] [--max N] [--dry-run] [--json]`
 `suggest` prints the current ranked candidates. `add NAME` previews the proposed
 route and raises a digest-bound approval; repeat after approval to attach it.
@@ -404,6 +406,27 @@ func fetchLoop(ctx context.Context, root *url.URL, l Limits, same bool, client *
 		return current.String(), b, nil
 	}
 	return "", nil, errors.New("redirect limit reached")
+}
+// dataBase locates sources.yaml/starters.yaml: beside the script when
+// BASHY_SCRIPT_PATH names it, else the defaults source pin under BASHY_HOME
+// (where `bashy apps` is registered from), else the repo-relative default.
+func dataBase() string {
+	script := os.Getenv("BASHY_SCRIPT_PATH")
+	if script == "" {
+		script = "examples/apps/apps.bsh"
+	}
+	candidates := []string{filepath.Dir(script), ".", "examples/apps"}
+	if home := os.Getenv("BASHY_HOME"); home != "" {
+		candidates = append(candidates, filepath.Join(home, "src", "bashy", "examples", "apps"))
+	} else if h, e := os.UserHomeDir(); e == nil {
+		candidates = append(candidates, filepath.Join(h, ".bashy", "src", "bashy", "examples", "apps"))
+	}
+	for _, base := range candidates {
+		if _, e := os.Stat(filepath.Join(base, "sources.yaml")); e == nil {
+			return base
+		}
+	}
+	return "examples/apps"
 }
 func readYAML(path string, cap int64, out any) error {
 	f, e := os.Open(path)
@@ -2136,9 +2159,15 @@ func main() {
 func run() error {
 	if len(os.Args) < 2 {
 		fmt.Println("Usage: apps discover|find|search|suggest|add|build|shape|list|check|remove [NAME] [--dry-run] [--json]")
+		fmt.Println("bashy's own web apps are bashy app")
 		return nil
 	}
 	verb := os.Args[1]
+	if verb == "--help" || verb == "-h" || verb == "help" {
+		fmt.Println("Usage: apps discover|find|search|suggest|add|build|shape|list|check|remove [NAME] [--dry-run] [--json]")
+		fmt.Println("bashy's own web apps are bashy app")
+		return nil
+	}
 	if verb == "call" {
 		return runHTTPCall(os.Args[2:])
 	}
@@ -2194,17 +2223,7 @@ func run() error {
 		return e
 	}
 	_ = self
-	script := os.Getenv("BASHY_SCRIPT_PATH")
-	if script == "" {
-		script = "examples/apps/apps.bsh"
-	}
-	base := filepath.Dir(script)
-	if _, e = os.Stat(filepath.Join(base, "sources.yaml")); e != nil {
-		base = "."
-	}
-	if _, e = os.Stat(filepath.Join(base, "sources.yaml")); e != nil {
-		base = "examples/apps"
-	}
+	base := dataBase()
 	var c Config
 	if e = readYAML(filepath.Join(base, "sources.yaml"), 32768, &c); e != nil {
 		return e
@@ -2396,14 +2415,7 @@ func runAction(verb string, args []string) error {
 	if dry && verb != "add" && verb != "build" {
 		return errors.New("--dry-run is only for add and build")
 	}
-	script := os.Getenv("BASHY_SCRIPT_PATH")
-	if script == "" {
-		script = "examples/apps/apps.bsh"
-	}
-	base := filepath.Dir(script)
-	if _, e := os.Stat(filepath.Join(base, "sources.yaml")); e != nil {
-		base = "examples/apps"
-	}
+	base := dataBase()
 	var c Config
 	if e := readYAML(filepath.Join(base, "sources.yaml"), 32768, &c); e != nil {
 		return e

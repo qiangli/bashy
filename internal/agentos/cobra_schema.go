@@ -150,7 +150,7 @@ func cobraVerb(name string) *cobra.Command {
 		return chat.NewDelegateCmd()
 	case "meet":
 		return meet.NewMeetCmd()
-	case "app", "apps":
+	case "app":
 		return webconsole.NewAppsCmd()
 	case "supervise":
 		return supervise.NewSuperviseCmd()
