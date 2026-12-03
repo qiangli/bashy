@@ -103,6 +103,39 @@ func TestAdminURL(t *testing.T) {
 		t.Fatal("accepted scheme in address")
 	}
 }
+func TestStewardURL(t *testing.T) {
+	tests := []struct {
+		name string
+		addr string
+		want string
+	}{
+		{"default", "", "http://127.0.0.1:8637/?room=steward"},
+		{"override", " meet.local:9000 ", "http://meet.local:9000/?room=steward"},
+		{"IPv6 override", "[::1]:9000", "http://[::1]:9000/?room=steward"},
+		{"scheme", "https://meet.local:9000", ""},
+		{"missing host", ":9000", ""},
+		{"missing port", "meet.local", ""},
+		{"invalid port", "meet.local:abc", ""},
+		{"path", "meet.local:9000/chat", ""},
+		{"query", "meet.local:9000?room=other", ""},
+		{"credentials", "user@meet.local:9000", ""},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("BASHY_MEET_ADDR", tc.addr)
+			got, err := stewardURL()
+			if tc.want == "" {
+				if err == nil {
+					t.Fatalf("accepted address %q", tc.addr)
+				}
+				return
+			}
+			if err != nil || got.String() != tc.want {
+				t.Fatalf("URL = %v, error = %v; want %q", got, err, tc.want)
+			}
+		})
+	}
+}
 func TestConfigPath(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", dir)
