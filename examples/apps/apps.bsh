@@ -1,0 +1,60 @@
+#!/usr/bin/env -S bashy --bashsharp
+~~~skill as guide
+---
+name: apps
+description: Discover and rank apps and tools from public evidence and a local profile.
+metadata:
+  requires: "has=bashy"
+---
+# Discover apps and tools
+
+`bashy --bashsharp examples/apps/apps.bsh discover [NEED] [--profile FILE] [--max N] [--dry-run] [--json]`
+
+The optional YAML profile has `region`, `age_band`, `interests`, `roles`,
+`system`, `assistant`, and `has`. Discovery also reads installed items from
+`bashy inventory`. The default profile is `apps/profile.yaml` in Bashy's home.
+The profile and the inventory stay local. Search queries use only public topic
+labels from sources.yaml. `--dry-run` prints the queries without contacting
+providers, running inventory, or writing the catalog.
+
+Use `bashy providers search` to see available providers, then pass
+`--provider NAME` or set `BASHY_APPS_SEARCH_PROVIDER`. With no successful web
+door, discovery ranks the shipped starters and shows provider setup. Expiring
+records are kept in `apps/catalog` under Bashy's home and rank together with
+starters when online. The report counts each attempted web query as one
+`search-requests` unit. Use `--run RUN` to charge a workflow's budget before
+each attempt. Unknown reach claims are shown as evidence and get no ranking
+credit until two independent sources support the same population.
+
+Discovery checks agent-ready roots over public HTTPS. Agent blocks can affect
+openness and effort scores. Terms, publisher evidence, and a pinned artifact
+are still required to propose adding a tool.
+
+Fetched excerpts are untrusted data. A proposed route is a suggestion, and
+discovery never attaches an app. Unknown terms mean the next action is guide.
+The command uses Python 3.9 or later and Bashy's YAML converter. Run the offline gate
+with `go test ./examples/apps/` from the Bashy repo.
+~~~
+
+set -eu
+script=${BASH_SOURCE[0]//\\//}
+directory=$(CDPATH='' cd -- "${script%/*}" && { pwd -W 2>/dev/null || pwd -P; })
+runtime=${APPS_BASHY_BIN:-${BASHY_SELF:-$BASH}}
+case "${1:-}" in
+    --skill) sed -n '/^~~~skill as guide$/,/^~~~$/p' "$directory/apps.bsh" | sed '1d;$d'; exit ;;
+    ""|-h|--help)
+        printf '%s\n' 'Usage: apps discover [NEED] [--profile FILE] [--max N] [--dry-run] [--json]'
+        exit
+        ;;
+esac
+case "$(uname -s)" in
+    Windows*|MINGW*|MSYS*|CYGWIN*)
+        if command -v py >/dev/null 2>&1; then
+            exec py -3 "$directory/discovery.py" "$runtime" "$@"
+        fi
+        ;;
+esac
+if command -v python3 >/dev/null 2>&1; then
+    exec python3 "$directory/discovery.py" "$runtime" "$@"
+fi
+exec python "$directory/discovery.py" "$runtime" "$@"

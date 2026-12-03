@@ -1,0 +1,63 @@
+# Search templates receive only labels from topics. Never interpolate raw profile values.
+topics:
+  calendar: [family calendar, schedule, calendar.read, calendar.write]
+  messaging: [school messages, chat, texting, message.read, message.send]
+  video: [video.search, video.watch, streaming]
+  photo sharing: [photos, photography, photo.share]
+  social networking: [social.read, social.write, social media]
+  professional networking: [jobs, career, work networking]
+  AI assistant: [artificial intelligence, assistant.chat, chatbot]
+  note taking: [notes, notes.read, notes.write, personal knowledge]
+  files: [file.read, file.write, cloud storage]
+  email: [mail, email.read, email.send]
+  documents: [writing, document.read, document.write]
+  project management: [tasks, task.read, task.write]
+  budgeting: [personal finance, budgeting apps]
+  accessibility: [assistive technology, accessibility tools]
+  password management: [password manager, passkeys]
+  software development: [coding, repositories, code.search]
+  education: [learning, study tools]
+  music: [audio, playlists]
+
+weights: {fit: 40, reach: 20, openness: 15, terms: 10, effort: 10, freshness: 5}
+route_order: [site, cli, api, mcp, channel, browser]
+openness: {site: 100, cli: 85, api: 80, mcp: 90, channel: 60, browser: 30}
+effort: {site: 100, cli: 85, api: 45, mcp: 80, channel: 55, browser: 40}
+record_days: 30
+freshness_days: 365
+results_per_source: 8
+site_path: /agents.txt
+site_probes: 8
+limits: {bytes: 524288, redirects: 3, seconds: 8}
+
+# Survey organizations, grouped by original data owner, for corroboration.
+survey_sources:
+  pewresearch.org: pew
+  datareportal.com: gwi
+  gwi.com: gwi
+
+sources:
+  - id: web
+    door: search
+    query: '{topics} apps and tools'
+  - id: app-stores
+    door: search
+    query: '{topics} apps (site:apps.apple.com OR site:play.google.com OR site:apps.microsoft.com)'
+  - id: mcp-registry-search
+    door: search
+    query: '{topics} site:registry.modelcontextprotocol.io'
+  - id: usage-surveys
+    door: search
+    query: '{topics} usage survey (site:pewresearch.org OR site:datareportal.com)'
+    kind: survey
+  - id: toolbox
+    door: toolbox
+    query: '{topic} MCP'
+  - id: public-mcp-registry
+    door: registry
+    url: https://registry.modelcontextprotocol.io/v0.1/servers
+    query: '{topic}'
+
+# On multi-publisher hosts, each listing has its own identity.
+listing_domains: [github.com, apps.apple.com, play.google.com, apps.microsoft.com, registry.modelcontextprotocol.io]
+listing_keys: {play.google.com: id}
