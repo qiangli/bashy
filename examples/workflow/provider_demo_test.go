@@ -122,7 +122,11 @@ PY
            [ -f "$BASHY_HOME/review-verdict" ] && verdict=$(cat "$BASHY_HOME/review-verdict")
            # A reviewer cannot verify what it is not shown: no candidate content, no approval.
            case "$*" in *"Full candidate YAML"*"release-gate"*) ;; *) verdict=changes-requested ;; esac
-           printf '{"verdict":"%s","detail":"captions and sponsor disclosure required before release"}\n' "$verdict" ;;
+           if [ -f "$BASHY_HOME/review-style" ] && [ "$(cat "$BASHY_HOME/review-style")" = markdown ]; then
+             printf '**Verdict: %s**\n\nThe candidate covers the wish.\n' "$verdict"
+           else
+             printf '{"verdict":"%s","detail":"captions and sponsor disclosure required before release"}\n' "$verdict"
+           fi ;;
     esac
     ;;
 approve)
@@ -380,6 +384,22 @@ func TestProviderDemoReviseLoopExhaustedAtMaxRounds(t *testing.T) {
 	}
 	if active := activeCopy(t, home); strings.Contains(active, "release-gate") {
 		t.Errorf("candidate activated after exhausted rounds:\n%s", active)
+	}
+}
+
+// TestProviderDemoMarkdownVerdict: a real reviewer (claude-opus5.5 in the S772
+// anthropic run) answers "**Verdict: approved**" in Markdown; it counts.
+func TestProviderDemoMarkdownVerdict(t *testing.T) {
+	home := t.TempDir()
+	if err := os.WriteFile(filepath.Join(home, "review-style"), []byte("markdown"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out, code, ev := runDemo(t, home, "anthropic")
+	if code != 0 {
+		t.Fatalf("markdown verdict demo: exit %d: %s", code, out)
+	}
+	if !ev.RollbackVerified {
+		t.Errorf("markdown verdict run must reach approval and undo: %s", out)
 	}
 }
 
