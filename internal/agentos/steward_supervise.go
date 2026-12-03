@@ -256,12 +256,31 @@ func stewardWatchMessages(ctx context.Context, errW io.Writer, s stewardChatSess
 	fmt.Fprintf(errW, "steward: message watch armed on seat %s and board %s (%d + %d already seen, poll %s)\n",
 		sess.Topic, sess.Agent, len(watch.seenSeat), len(watch.seenBoard), stewardMsgPollEvery)
 
+	front, ferr := resolveStewardFront(opt.Front)
+	if ferr != nil {
+		fmt.Fprintf(errW, "steward: %v — falling back to mediator front\n", ferr)
+		front = stewardFrontMediator
+	}
+	var genieFront *stewardGenieFront
+	if front == stewardFrontGenie {
+		var why string
+		genieFront, why = newStewardGenieFront()
+		if genieFront != nil {
+			fmt.Fprintf(errW, "steward: genie front on local model %s will answer read-only questions and relay the rest\n", genieFront.Model)
+		} else {
+			fmt.Fprintf(errW, "steward: genie front unavailable (%s) — falling back to mediator\n", why)
+			front = stewardFrontMediator
+		}
+	}
+
 	mediator, why := (*stewardMediator)(nil), ""
 	if opt.Mediator {
 		mediator, why = resolveStewardMediator(opt.MediatorAgent, opt.MediatorBand, sess.Band)
 		if mediator != nil {
-			fmt.Fprintf(errW, "steward: mediator %s (%s, L%d) will triage new messages\n", mediator.Agent, mediator.Binding, mediator.Band)
-		} else {
+			if front == stewardFrontMediator {
+				fmt.Fprintf(errW, "steward: mediator %s (%s, L%d) will triage new messages\n", mediator.Agent, mediator.Binding, mediator.Band)
+			}
+		} else if front == stewardFrontMediator {
 			// Say WHY there is no mediator. Silence here would leave an operator
 			// who asked for cheap triage believing they got it.
 			fmt.Fprintf(errW, "steward: %s — message notices stay mechanical (free)\n", why)
@@ -286,11 +305,34 @@ func stewardWatchMessages(ctx context.Context, errW io.Writer, s stewardChatSess
 		}
 		fmt.Fprintf(errW, "steward: messages — %d seat, %d board; waiting for a turn boundary\n", len(newSeat), len(newBoard))
 
+		// GENIE FRONT: answer read-only questions itself, relay the rest.
+		genieRelay := false
+		if genieFront != nil {
+			res := genieFront.triage(ctx, newSeat, newBoard, time.Now().UTC())
+			switch {
+			case res.BudgetReached:
+				fmt.Fprintf(errW, "steward: genie front: %s\n", res.Answer)
+				if err := stewardQueueBudgetMessages(time.Now().UTC(), newSeat, newBoard); err != nil {
+					fmt.Fprintf(errW, "steward: genie front: budget queue failed (%v)\n", err)
+				}
+				watch.commit()
+				continue
+			case res.Handled:
+				fmt.Fprintf(errW, "steward: genie front answered: %s\n", res.Answer)
+				watch.commit()
+				continue
+			case res.Relay:
+				genieRelay = true // route via the existing relay below; skip mediator
+			default:
+				fmt.Fprintf(errW, "steward: genie front fell back to mediator (%s)\n", res.Why)
+			}
+		}
+
 		// TRIAGE BEFORE WAITING, not after. The mediator call is a separate
 		// cheap process; running it while the steward is still finishing its
 		// turn overlaps the two instead of serialising them, and a digest that
 		// arrives late is no worse than one that arrives early.
-		if mediator != nil {
+		if mediator != nil && !genieRelay {
 			if digest, why := mediator.mediate(ctx, newSeat, newBoard); digest != "" {
 				notice = notice + "\n" + digest
 			} else if why != "" {
