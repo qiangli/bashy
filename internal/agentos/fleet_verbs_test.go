@@ -689,7 +689,11 @@ func TestContactsFrontDoorRegistration(t *testing.T) {
 		t.Fatal("contacts is missing from the command catalog")
 	}
 	schemas := cobraSchemas("contacts")
-	for _, verb := range []string{"contacts", "contacts add", "contacts export", "contacts list", "contacts reach", "contacts show", "contacts sync"} {
+	for _, verb := range []string{
+		"contacts", "contacts add", "contacts export", "contacts list", "contacts log",
+		"contacts reach", "contacts scope allow", "contacts scope deny", "contacts scope list",
+		"contacts show", "contacts sync",
+	} {
 		if _, ok := schemas[verb]; !ok {
 			t.Errorf("contacts schema missing %q", verb)
 		}

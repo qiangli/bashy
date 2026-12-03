@@ -33,7 +33,7 @@ type gatewayProfileInput struct {
 
 type gatewayContactsReachInput struct {
 	Name   string `json:"name" jsonschema:"cached contact display name or profile ID"`
-	Herald bool   `json:"herald,omitempty" jsonschema:"register the published A2A card after owner approval"`
+	Herald bool   `json:"herald,omitempty" jsonschema:"register the published A2A card after owner approval and a local mcp reach grant"`
 }
 
 type gatewayContactsListOutput struct {
@@ -123,7 +123,7 @@ func registerGatewayContactTools(srv *mcpsdk.Server) {
 			return nil, gatewayContactsListOutput{Contacts: views}, nil
 		})
 	mcpsdk.AddTool(srv, &mcpsdk.Tool{Name: weave.GatewayContactsReachTool,
-		Description: "Show the best published route to a cached contact. Set herald to register its A2A card with owner approval."},
+		Description: "Show the best published route to a cached contact. Set herald to register its A2A card with owner approval and a local mcp reach grant."},
 		func(ctx context.Context, _ *mcpsdk.CallToolRequest, in gatewayContactsReachInput) (*mcpsdk.CallToolResult, contacts.Route, error) {
 			if in.Herald {
 				return yokemcp.GatedResult([]string{atlas.EffWrite}), contacts.Route{}, nil
