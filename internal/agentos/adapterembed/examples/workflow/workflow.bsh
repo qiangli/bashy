@@ -1382,6 +1382,11 @@ try:
             try:
                 obj = json.loads(text); text = str(obj.get("candidate") or obj.get("yaml") or obj.get("result") or obj.get("text") or text)
             except ValueError: pass
+        # Agents often wrap the YAML in a Markdown fence (``` or ```yaml) or add a
+        # line of prose around it: take the fenced block when there is one.
+        fence = re.search(r"```[ \t]*(?:ya?ml)?[ \t]*\n(.*?)\n[ \t]*```", text, re.S | re.I)
+        if fence:
+            text = fence.group(1).strip()
         cand_data = load_text(text)
         errors = check(cand_data, text, data)
         if errors: sys.exit(report(errors))
