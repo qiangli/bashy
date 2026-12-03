@@ -50,3 +50,5 @@
 {"op":"add","slug":"run-a-class-or-meeting-on-one-page","id":"01a208e6-f84e-7b13-a339-b30aca956333","tool":"claude-opus5.5","episode":"ep-4bfa1f5918573cd0","parent_episode":"ep-da7202d5258836a1","at":"2026-11-23T14:54:44.304301Z"}
 {"op":"add","slug":"connect-vendor-agent-uis","id":"01a23104-0caa-7668-b690-4b7c69896745","tool":"claude","at":"2026-12-01T09:51:18.699791Z"}
 {"op":"update","slug":"connect-vendor-agent-uis","id":"01a23104-0caa-7668-b690-4b7c69896745","tool":"claude","at":"2026-12-01T09:56:25.392998Z"}
+{"op":"add","slug":"bashy-is-for-agents-every-capability-is-operable-by-the-user-s-a","id":"01a23da6-3cd8-7c0d-931c-584b896ed365","tool":"claude-8e9dbea8","at":"2026-12-03T20:43:54.458287Z"}
+{"op":"validate","slug":"bashy-is-for-agents-every-capability-is-operable-by-the-user-s-a","id":"01a23da6-3cd8-7c0d-931c-584b896ed365","tool":"claude-8e9dbea8","at":"2026-12-03T20:44:00.613809Z"}

@@ -201,6 +201,12 @@ A philosophy that forbids nothing is decoration. This one has teeth:
   `scripts/build-native-darwin-release.sh`.
 - **Compatibility may never be traded for performance.** An optimization that breaks
   bash ships as an opt-in extension or it does not ship.
+- **No capability may be human-only.** bashy is for agents: every operation, including
+  every hosted feature, is a bashy CLI verb and a typed MCP tool with one implementation,
+  and people approve rather than operate. A web page shows state and collects approvals;
+  it never adds an operation an agent cannot perform. A manual step in a test is a product
+  gap. Design rule and checklist: kb page `bashy-is-for-agents-every-capability-is-operable-by-the-user-s-a`
+  (`bashy kb show` it).
 - **Every command declares its effects.** A command an agent cannot reason about before
   running is a command an agent cannot safely run.
 
