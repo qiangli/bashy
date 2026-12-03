@@ -34,8 +34,13 @@ func stubStewardLaunch(t *testing.T, name string) *int {
 }
 
 // privateStewardRegistry points the seat store at a test-private registry.
+// It also pins the host identity the seat records (a machine ID and a user):
+// minimal images, such as the release build image, have an empty
+// /etc/machine-id and no USER, and the product refuses a seat without them.
 func privateStewardRegistry(t *testing.T) {
 	t.Helper()
+	t.Setenv("BASHY_HOST_ID", "steward-test-host")
+	t.Setenv("USER", "steward-test-user")
 	root := t.TempDir()
 	old := stewardStoreOptions
 	stewardStoreOptions = func() []steward.Option { return []steward.Option{steward.WithRegistryRoot(root)} }
