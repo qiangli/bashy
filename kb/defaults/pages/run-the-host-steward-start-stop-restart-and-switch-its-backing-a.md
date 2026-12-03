@@ -30,7 +30,19 @@ The steward is a host's always-on agent. Each host and OS account has one stewar
 - **The rooms** are where people talk to it:
   - the shared meet room `steward`, for host matters;
   - each person's private chat with the steward, which follows the role, so its history survives a switch;
-  - the tray item "Chat with steward", which opens that private chat.
+  - the tray item **Steward**, which opens that private chat with a control bar (see "From the tray" below).
+
+## From the tray (the Steward window)
+
+The tray's **Steward** item opens one window: your private chat with the steward, with a control bar above it. The bar shows Running or Stopped, the agent, and the seat with its epoch.
+
+- **Pick an agent** from the list. It shows one entry per tool and model.
+- **Switch** hands over to the picked agent. This is the same as typing `switch to AGENT` in the chat.
+- **Stop** asks the steward for its handoff note, then stops it and releases the seat. The outcome arrives as a chat message.
+- **Start** starts the steward on the picked agent. If the seat is free, a terminal window opens. Type the epoch number there, twice (authorize, then claim), and the steward starts. The window never takes the seat by itself.
+- **Closing the window, or quitting the tray, leaves the steward running.** Only Stop stops it.
+
+The controls answer only to this host's own user, at this machine. Requests that arrive through the cloud relay are refused, including from signed-in members. The same rule applies to typing `switch to` in a chat.
 
 ## Check first
 
