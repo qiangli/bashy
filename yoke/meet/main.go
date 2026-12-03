@@ -17,6 +17,7 @@ import (
 // (mb_seam.go). Keeping the assignments together makes the wiring testable.
 func wireMeet() {
 	meet.StartPermanentRole = startMeetPermanentRole
+	meet.SwitchPermanentRole = switchMeetPermanentRole
 	meet.StartRoomSecretary = activateMeetRoomSecretary
 	meet.ValidateRoomSecretary = validateMeetRoomSecretary
 	meet.Notify = notifyMeetInvitation

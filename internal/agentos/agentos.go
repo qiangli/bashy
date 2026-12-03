@@ -507,6 +507,7 @@ func wrapAuthoredClaimErrors(cmd *cobra.Command) {
 // shipped bashy front door actually installs them.
 func wireMeet() {
 	meet.StartPermanentRole = startMeetPermanentRole
+	meet.SwitchPermanentRole = switchMeetPermanentRole
 	meet.StartRoomSecretary = activateMeetRoomSecretary
 	meet.ValidateRoomSecretary = validateMeetRoomSecretary
 	meet.Notify = notifyMeetInvitation
