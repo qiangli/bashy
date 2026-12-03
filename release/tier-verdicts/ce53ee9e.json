@@ -1,0 +1,494 @@
+{
+  "commit": "ce53ee9e9965369f940ee1c5c961159316207d03",
+  "evidence": "umbrella docs/todo/f4d42050d2ce (Sprint 779 story, rc.46 and rc.47 records); raw runs: tier-smoke kit .gfy-out/tier-smoke-rc47/runs/20261203t*",
+  "folds": {
+    "tier-all-native-darwin": {
+      "checks": {
+        "fold": {
+          "check": "tier-all-native",
+          "details": {
+            "leaves": {
+              "tier1": {
+                "candidate": {
+                  "bashy": {
+                    "checkout": "22acc35152c39355c8217eedd312dabbb48c06e0",
+                    "drift": false,
+                    "pinned": "22acc35152c39355c8217eedd312dabbb48c06e0"
+                  },
+                  "outpost": {
+                    "checkout": "09e9de74a8ccee8550336fd52fabd46c44e3a8c7",
+                    "drift": true,
+                    "pinned": "acc4f71e8e5e31b1d940575f6cef957b73a0c881"
+                  },
+                  "umbrella": "09e9de74a8ccee8550336fd52fabd46c44e3a8c7",
+                  "yoke": {
+                    "checkout": "09e9de74a8ccee8550336fd52fabd46c44e3a8c7",
+                    "drift": true,
+                    "pinned": "fba0eb8c2812f996cec2f2f1105159228eabe5ed"
+                  }
+                },
+                "checks": {
+                  "tier1": {
+                    "check": "tier1",
+                    "details": {
+                      "budget_s": 300,
+                      "host": "macos-host",
+                      "os": "darwin",
+                      "probes": {
+                        "arith": {
+                          "reason": "arithmetic 6*7=42",
+                          "verdict": "PASS"
+                        },
+                        "commands": {
+                          "reason": "commands --agentic exit 0, 29 bashy lines recorded",
+                          "verdict": "PASS"
+                        },
+                        "coreutil": {
+                          "reason": "seq 1 3 exact",
+                          "verdict": "PASS"
+                        },
+                        "inspect": {
+                          "reason": "inspect context schema bashy-context-v1",
+                          "verdict": "PASS"
+                        },
+                        "pipeline": {
+                          "reason": "pipeline counted 2 lines",
+                          "verdict": "PASS"
+                        },
+                        "winpath": {
+                          "reason": "n/a (OS=darwin)",
+                          "verdict": "PASS"
+                        }
+                      },
+                      "remote_rc": 0
+                    },
+                    "evidence": [
+                      ".gfy-out/tier-smoke-rc47/runs/20261203t210233z-tier1-darwin/tier1/commands.log",
+                      ".gfy-out/tier-smoke-rc47/runs/20261203t210233z-tier1-darwin/tier1/darwin.err",
+                      ".gfy-out/tier-smoke-rc47/runs/20261203t210233z-tier1-darwin/tier1/darwin.out",
+                      ".gfy-out/tier-smoke-rc47/runs/20261203t210233z-tier1-darwin/tier1/probe.sh"
+                    ],
+                    "reason": "arith=PASS pipeline=PASS coreutil=PASS commands=PASS inspect=PASS winpath=PASS",
+                    "recorded_at": "2026-12-03T21:02:36Z",
+                    "verdict": "PASS"
+                  }
+                },
+                "dry_run": false,
+                "evidence_dir": ".gfy-out/tier-smoke-rc47/runs/20261203t210233z-tier1-darwin",
+                "finished_at": "2026-12-03T21:02:38Z",
+                "host": "macos-host",
+                "os": "darwin",
+                "overall": "PASS",
+                "schema": "dhnt.tier-smoke/v1",
+                "started_at": "2026-12-03T21:02:33Z",
+                "target": "tier1"
+              },
+              "tier2": {
+                "candidate": {
+                  "bashy": {
+                    "checkout": "22acc35152c39355c8217eedd312dabbb48c06e0",
+                    "drift": false,
+                    "pinned": "22acc35152c39355c8217eedd312dabbb48c06e0"
+                  },
+                  "outpost": {
+                    "checkout": "09e9de74a8ccee8550336fd52fabd46c44e3a8c7",
+                    "drift": true,
+                    "pinned": "acc4f71e8e5e31b1d940575f6cef957b73a0c881"
+                  },
+                  "umbrella": "09e9de74a8ccee8550336fd52fabd46c44e3a8c7",
+                  "yoke": {
+                    "checkout": "09e9de74a8ccee8550336fd52fabd46c44e3a8c7",
+                    "drift": true,
+                    "pinned": "fba0eb8c2812f996cec2f2f1105159228eabe5ed"
+                  }
+                },
+                "checks": {
+                  "tier2": {
+                    "check": "tier2",
+                    "details": {
+                      "budget_s": 480,
+                      "host": "macos-host",
+                      "os": "darwin",
+                      "probes": {
+                        "dag": {
+                          "reason": "node-a before node-b",
+                          "verdict": "PASS"
+                        },
+                        "presence": {
+                          "reason": "loom/sdlc --help print usage",
+                          "verdict": "PASS"
+                        },
+                        "residue": {
+                          "reason": "workdir removed",
+                          "verdict": "PASS"
+                        },
+                        "sprint": {
+                          "reason": "sprint add/show on the isolated board",
+                          "verdict": "PASS"
+                        },
+                        "weave": {
+                          "reason": "weave add/list/abandon/prune round-trip, list clean",
+                          "verdict": "PASS"
+                        }
+                      },
+                      "remote_rc": 0
+                    },
+                    "evidence": [
+                      ".gfy-out/tier-smoke-rc47/runs/20261203t210238z-tier2-darwin/tier2/commands.log",
+                      ".gfy-out/tier-smoke-rc47/runs/20261203t210238z-tier2-darwin/tier2/darwin.err",
+                      ".gfy-out/tier-smoke-rc47/runs/20261203t210238z-tier2-darwin/tier2/darwin.out",
+                      ".gfy-out/tier-smoke-rc47/runs/20261203t210238z-tier2-darwin/tier2/probe.sh"
+                    ],
+                    "reason": "weave=PASS dag=PASS sprint=PASS presence=PASS residue=PASS",
+                    "recorded_at": "2026-12-03T21:02:56Z",
+                    "verdict": "PASS"
+                  }
+                },
+                "dry_run": false,
+                "evidence_dir": ".gfy-out/tier-smoke-rc47/runs/20261203t210238z-tier2-darwin",
+                "finished_at": "2026-12-03T21:02:58Z",
+                "host": "macos-host",
+                "os": "darwin",
+                "overall": "PASS",
+                "schema": "dhnt.tier-smoke/v1",
+                "started_at": "2026-12-03T21:02:38Z",
+                "target": "tier2"
+              },
+              "tier3": {
+                "candidate": {
+                  "bashy": {
+                    "checkout": "22acc35152c39355c8217eedd312dabbb48c06e0",
+                    "drift": false,
+                    "pinned": "22acc35152c39355c8217eedd312dabbb48c06e0"
+                  },
+                  "outpost": {
+                    "checkout": "09e9de74a8ccee8550336fd52fabd46c44e3a8c7",
+                    "drift": true,
+                    "pinned": "acc4f71e8e5e31b1d940575f6cef957b73a0c881"
+                  },
+                  "umbrella": "09e9de74a8ccee8550336fd52fabd46c44e3a8c7",
+                  "yoke": {
+                    "checkout": "09e9de74a8ccee8550336fd52fabd46c44e3a8c7",
+                    "drift": true,
+                    "pinned": "fba0eb8c2812f996cec2f2f1105159228eabe5ed"
+                  }
+                },
+                "checks": {
+                  "tier3": {
+                    "check": "tier3",
+                    "details": {
+                      "budget_s": 900,
+                      "host": "macos-host",
+                      "image": "localhost/bashy:1.0.0-rc.47-dev-linux-arm64",
+                      "os": "darwin",
+                      "probes": {
+                        "denial": {
+                          "reason": "privileged create refused 403 with a sandbox: body",
+                          "verdict": "PASS"
+                        },
+                        "engine": {
+                          "reason": "engine up, image localhost/bashy:1.0.0-rc.47-dev-linux-arm64 present",
+                          "verdict": "PASS"
+                        },
+                        "residue": {
+                          "reason": "scratch removed",
+                          "verdict": "PASS"
+                        },
+                        "run": {
+                          "reason": "echo exact exit 0, bad command rc=127, no residue",
+                          "verdict": "PASS"
+                        },
+                        "units": {
+                          "reason": "podman+sandbox overlay-enabled, overlay removed",
+                          "verdict": "PASS"
+                        }
+                      },
+                      "remote_rc": 0
+                    },
+                    "evidence": [
+                      ".gfy-out/tier-smoke-rc47/runs/20261203t210258z-tier3-darwin/tier3/commands.log",
+                      ".gfy-out/tier-smoke-rc47/runs/20261203t210258z-tier3-darwin/tier3/darwin.err",
+                      ".gfy-out/tier-smoke-rc47/runs/20261203t210258z-tier3-darwin/tier3/darwin.out",
+                      ".gfy-out/tier-smoke-rc47/runs/20261203t210258z-tier3-darwin/tier3/probe.sh"
+                    ],
+                    "reason": "engine=PASS run=PASS units=PASS denial=PASS residue=PASS",
+                    "recorded_at": "2026-12-03T21:03:02Z",
+                    "verdict": "PASS"
+                  }
+                },
+                "dry_run": false,
+                "evidence_dir": ".gfy-out/tier-smoke-rc47/runs/20261203t210258z-tier3-darwin",
+                "finished_at": "2026-12-03T21:03:04Z",
+                "host": "macos-host",
+                "os": "darwin",
+                "overall": "PASS",
+                "schema": "dhnt.tier-smoke/v1",
+                "started_at": "2026-12-03T21:02:59Z",
+                "target": "tier3"
+              }
+            },
+            "note": "",
+            "os": "darwin"
+          },
+          "evidence": [],
+          "reason": "tier1+tier2+tier3 on darwin",
+          "recorded_at": "2026-12-03T21:03:06Z",
+          "verdict": "PASS"
+        }
+      },
+      "dry_run": false,
+      "evidence_dir": ".gfy-out/tier-smoke-rc47/runs/20261203t210305z-tier-all-native-darwin",
+      "finished_at": "2026-12-03T21:03:06Z",
+      "leaves": {
+        "tier1": {
+          "candidate": {
+            "bashy": {
+              "checkout": "22acc35152c39355c8217eedd312dabbb48c06e0",
+              "drift": false,
+              "pinned": "22acc35152c39355c8217eedd312dabbb48c06e0"
+            },
+            "outpost": {
+              "checkout": "09e9de74a8ccee8550336fd52fabd46c44e3a8c7",
+              "drift": true,
+              "pinned": "acc4f71e8e5e31b1d940575f6cef957b73a0c881"
+            },
+            "umbrella": "09e9de74a8ccee8550336fd52fabd46c44e3a8c7",
+            "yoke": {
+              "checkout": "09e9de74a8ccee8550336fd52fabd46c44e3a8c7",
+              "drift": true,
+              "pinned": "fba0eb8c2812f996cec2f2f1105159228eabe5ed"
+            }
+          },
+          "checks": {
+            "tier1": {
+              "check": "tier1",
+              "details": {
+                "budget_s": 300,
+                "host": "macos-host",
+                "os": "darwin",
+                "probes": {
+                  "arith": {
+                    "reason": "arithmetic 6*7=42",
+                    "verdict": "PASS"
+                  },
+                  "commands": {
+                    "reason": "commands --agentic exit 0, 29 bashy lines recorded",
+                    "verdict": "PASS"
+                  },
+                  "coreutil": {
+                    "reason": "seq 1 3 exact",
+                    "verdict": "PASS"
+                  },
+                  "inspect": {
+                    "reason": "inspect context schema bashy-context-v1",
+                    "verdict": "PASS"
+                  },
+                  "pipeline": {
+                    "reason": "pipeline counted 2 lines",
+                    "verdict": "PASS"
+                  },
+                  "winpath": {
+                    "reason": "n/a (OS=darwin)",
+                    "verdict": "PASS"
+                  }
+                },
+                "remote_rc": 0
+              },
+              "evidence": [
+                ".gfy-out/tier-smoke-rc47/runs/20261203t210233z-tier1-darwin/tier1/commands.log",
+                ".gfy-out/tier-smoke-rc47/runs/20261203t210233z-tier1-darwin/tier1/darwin.err",
+                ".gfy-out/tier-smoke-rc47/runs/20261203t210233z-tier1-darwin/tier1/darwin.out",
+                ".gfy-out/tier-smoke-rc47/runs/20261203t210233z-tier1-darwin/tier1/probe.sh"
+              ],
+              "reason": "arith=PASS pipeline=PASS coreutil=PASS commands=PASS inspect=PASS winpath=PASS",
+              "recorded_at": "2026-12-03T21:02:36Z",
+              "verdict": "PASS"
+            }
+          },
+          "dry_run": false,
+          "evidence_dir": ".gfy-out/tier-smoke-rc47/runs/20261203t210233z-tier1-darwin",
+          "finished_at": "2026-12-03T21:02:38Z",
+          "host": "macos-host",
+          "os": "darwin",
+          "overall": "PASS",
+          "schema": "dhnt.tier-smoke/v1",
+          "started_at": "2026-12-03T21:02:33Z",
+          "target": "tier1"
+        },
+        "tier2": {
+          "candidate": {
+            "bashy": {
+              "checkout": "22acc35152c39355c8217eedd312dabbb48c06e0",
+              "drift": false,
+              "pinned": "22acc35152c39355c8217eedd312dabbb48c06e0"
+            },
+            "outpost": {
+              "checkout": "09e9de74a8ccee8550336fd52fabd46c44e3a8c7",
+              "drift": true,
+              "pinned": "acc4f71e8e5e31b1d940575f6cef957b73a0c881"
+            },
+            "umbrella": "09e9de74a8ccee8550336fd52fabd46c44e3a8c7",
+            "yoke": {
+              "checkout": "09e9de74a8ccee8550336fd52fabd46c44e3a8c7",
+              "drift": true,
+              "pinned": "fba0eb8c2812f996cec2f2f1105159228eabe5ed"
+            }
+          },
+          "checks": {
+            "tier2": {
+              "check": "tier2",
+              "details": {
+                "budget_s": 480,
+                "host": "macos-host",
+                "os": "darwin",
+                "probes": {
+                  "dag": {
+                    "reason": "node-a before node-b",
+                    "verdict": "PASS"
+                  },
+                  "presence": {
+                    "reason": "loom/sdlc --help print usage",
+                    "verdict": "PASS"
+                  },
+                  "residue": {
+                    "reason": "workdir removed",
+                    "verdict": "PASS"
+                  },
+                  "sprint": {
+                    "reason": "sprint add/show on the isolated board",
+                    "verdict": "PASS"
+                  },
+                  "weave": {
+                    "reason": "weave add/list/abandon/prune round-trip, list clean",
+                    "verdict": "PASS"
+                  }
+                },
+                "remote_rc": 0
+              },
+              "evidence": [
+                ".gfy-out/tier-smoke-rc47/runs/20261203t210238z-tier2-darwin/tier2/commands.log",
+                ".gfy-out/tier-smoke-rc47/runs/20261203t210238z-tier2-darwin/tier2/darwin.err",
+                ".gfy-out/tier-smoke-rc47/runs/20261203t210238z-tier2-darwin/tier2/darwin.out",
+                ".gfy-out/tier-smoke-rc47/runs/20261203t210238z-tier2-darwin/tier2/probe.sh"
+              ],
+              "reason": "weave=PASS dag=PASS sprint=PASS presence=PASS residue=PASS",
+              "recorded_at": "2026-12-03T21:02:56Z",
+              "verdict": "PASS"
+            }
+          },
+          "dry_run": false,
+          "evidence_dir": ".gfy-out/tier-smoke-rc47/runs/20261203t210238z-tier2-darwin",
+          "finished_at": "2026-12-03T21:02:58Z",
+          "host": "macos-host",
+          "os": "darwin",
+          "overall": "PASS",
+          "schema": "dhnt.tier-smoke/v1",
+          "started_at": "2026-12-03T21:02:38Z",
+          "target": "tier2"
+        },
+        "tier3": {
+          "candidate": {
+            "bashy": {
+              "checkout": "22acc35152c39355c8217eedd312dabbb48c06e0",
+              "drift": false,
+              "pinned": "22acc35152c39355c8217eedd312dabbb48c06e0"
+            },
+            "outpost": {
+              "checkout": "09e9de74a8ccee8550336fd52fabd46c44e3a8c7",
+              "drift": true,
+              "pinned": "acc4f71e8e5e31b1d940575f6cef957b73a0c881"
+            },
+            "umbrella": "09e9de74a8ccee8550336fd52fabd46c44e3a8c7",
+            "yoke": {
+              "checkout": "09e9de74a8ccee8550336fd52fabd46c44e3a8c7",
+              "drift": true,
+              "pinned": "fba0eb8c2812f996cec2f2f1105159228eabe5ed"
+            }
+          },
+          "checks": {
+            "tier3": {
+              "check": "tier3",
+              "details": {
+                "budget_s": 900,
+                "host": "macos-host",
+                "image": "localhost/bashy:1.0.0-rc.47-dev-linux-arm64",
+                "os": "darwin",
+                "probes": {
+                  "denial": {
+                    "reason": "privileged create refused 403 with a sandbox: body",
+                    "verdict": "PASS"
+                  },
+                  "engine": {
+                    "reason": "engine up, image localhost/bashy:1.0.0-rc.47-dev-linux-arm64 present",
+                    "verdict": "PASS"
+                  },
+                  "residue": {
+                    "reason": "scratch removed",
+                    "verdict": "PASS"
+                  },
+                  "run": {
+                    "reason": "echo exact exit 0, bad command rc=127, no residue",
+                    "verdict": "PASS"
+                  },
+                  "units": {
+                    "reason": "podman+sandbox overlay-enabled, overlay removed",
+                    "verdict": "PASS"
+                  }
+                },
+                "remote_rc": 0
+              },
+              "evidence": [
+                ".gfy-out/tier-smoke-rc47/runs/20261203t210258z-tier3-darwin/tier3/commands.log",
+                ".gfy-out/tier-smoke-rc47/runs/20261203t210258z-tier3-darwin/tier3/darwin.err",
+                ".gfy-out/tier-smoke-rc47/runs/20261203t210258z-tier3-darwin/tier3/darwin.out",
+                ".gfy-out/tier-smoke-rc47/runs/20261203t210258z-tier3-darwin/tier3/probe.sh"
+              ],
+              "reason": "engine=PASS run=PASS units=PASS denial=PASS residue=PASS",
+              "recorded_at": "2026-12-03T21:03:02Z",
+              "verdict": "PASS"
+            }
+          },
+          "dry_run": false,
+          "evidence_dir": ".gfy-out/tier-smoke-rc47/runs/20261203t210258z-tier3-darwin",
+          "finished_at": "2026-12-03T21:03:04Z",
+          "host": "macos-host",
+          "os": "darwin",
+          "overall": "PASS",
+          "schema": "dhnt.tier-smoke/v1",
+          "started_at": "2026-12-03T21:02:59Z",
+          "target": "tier3"
+        }
+      },
+      "os": "darwin",
+      "overall": "PASS",
+      "schema": "dhnt.tier-smoke/v1",
+      "started_at": "2026-12-03T21:03:05Z",
+      "target": "tier-all-native"
+    }
+  },
+  "folds_required": [
+    "tier-all-native-darwin"
+  ],
+  "not_run": [
+    "tier-all-native-linux",
+    "tier-all-native-windows",
+    "tier-all-fleet",
+    "tier4-sphere3",
+    "tier5-cluster3:cloudbox",
+    "tier5-cluster3:local"
+  ],
+  "qa_substitution": {
+    "linux": "the documented installer on the published bytes in clean ubuntu:24.04 containers (clean PATH, and rc.42 first on PATH): defaults applied, replicate-media, version, free agent PASS; upgrade rc.41, rc.42-dev, rc.44-dev, rc.45, rc.46-dev -> rc.47-dev PASS",
+    "windows": "install.ps1 on the published bytes into scratch profiles on the gate host: defaults applied, recorded exec.0 = the installed bashy.exe, replicate-media, version PASS (clean PATH and host bashy first); free agent PASS with the host bashy first; clean-PATH free agent FAILS in the first-use opencode adapter build, pre-existing (the promoted rc.45 fails identically in the same venue; not AV: identical with a Defender exclusion), bashy todo 396b108d"
+  },
+  "reason": "darwin PASS (tier1, tier2, tier3 incl. denial, fold) on the published rc.47-dev bytes; tier3 venue: the QA host's applehv machine started for the run and stopped after. rc.47 is rc.46-dev's gated code (22acc351) with the rc.45 lineage restored. Windows/Linux QA by gate-host substitution (conductor ruling); native Linux/Windows tiers not run.",
+  "record": "release-tier-verdict",
+  "recorded_at": "2026-12-03T21:48:09Z",
+  "release": "v1.0.0-rc.47-dev",
+  "schema": "dhnt.tier-smoke/v1",
+  "scope": "native",
+  "sprint": 779,
+  "story": "f4d42050d2ce",
+  "umbrella": "09e9de74a8ccee8550336fd52fabd46c44e3a8c7",
+  "verdict": "PASS"
+}
