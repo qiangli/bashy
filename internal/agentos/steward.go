@@ -153,7 +153,7 @@ incumbent (asking it for a note first) before taking over.`,
 			"STALLS on the first approval prompt rather than failing — take the keyboard with `bashy chat attach` "+
 			"if that happens, or start with this flag and let the room be the oversight")
 	f.BoolVar(&opt.Sidecar, "sidecar", true, "host the bus sidecar in the supervisor (free; it is what makes an interrupt reach a running turn)")
-	f.StringVar(&opt.Front, "front", "", "triage front: genie (local model, answers read-only questions, relays the rest) or mediator (default; or "+stewardFrontEnv+")")
+	f.StringVar(&opt.Front, "front", "", "triage front: genie (local model, answers read-only questions, relays the rest) or mediator (default; or "+stewardFrontEnv+"); genie relays are capped by "+stewardDailyUSDEnv+" (USD/day, 0 = no cap), charged per relay at a fixed $0.01 estimate — not a measured cost, chat results expose no USD cost")
 	f.BoolVar(&opt.Mediator, "mediator", true, "triage new messages with a cheap low-band agent before nudging the steward")
 	f.StringVar(&opt.MediatorAgent, "mediator-agent", "", "use this agent for message triage")
 	f.IntVar(&opt.MediatorBand, "mediator-band", 0, fmt.Sprintf("pick the message-triage agent at this band (default %d; must be below the steward's)", stewardMediatorBand))

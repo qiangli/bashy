@@ -15,6 +15,7 @@ import (
 
 	"github.com/qiangli/yoke/pkg/bus"
 	"github.com/qiangli/yoke/pkg/chat"
+	"github.com/qiangli/yoke/pkg/meet"
 )
 
 // steward.front: which triage front sits in front of the backing steward agent.
@@ -39,9 +40,13 @@ const (
 )
 
 // stewardRelayCostUSD is the per-relayed-turn charge against the daily cap.
-// The delegate budget accounting (pkg/llmbudget) gates per-model admission, not
-// a per-day USD total for relayed steward turns, so the cap is kept as a small
-// per-day counter file under the steward's dir (see stewardDailyLedger).
+// chat.Result exposes only token Usage, not a USD cost, and the delegate
+// budget accounting (pkg/llmbudget) gates per-model admission, not a per-day
+// USD total for relayed steward turns — so the cap counts each relayed turn
+// at this FIXED ESTIMATE (not a measured cost), kept in a per-day counter
+// file under the steward's dir (see stewardDailyLedger). The --front help
+// says the same, so an operator setting BASHY_STEWARD_DAILY_USD knows the
+// unit: relays/day ≈ cap / 0.01.
 var stewardRelayCostUSD = 0.01
 
 // resolveStewardFront resolves the effective front: flag beats env beats default.
@@ -63,6 +68,8 @@ func resolveStewardFront(flag string) (string, error) {
 }
 
 // stewardDailyCapUSD reads BASHY_STEWARD_DAILY_USD; 0 (or unset/invalid) = no cap.
+// The cap is denominated in USD but charged at the fixed per-relay estimate
+// stewardRelayCostUSD (chat results carry no real USD cost to reuse).
 func stewardDailyCapUSD() float64 {
 	v := strings.TrimSpace(os.Getenv(stewardDailyUSDEnv))
 	if v == "" {
@@ -184,6 +191,70 @@ func stewardQueueBudgetMessages(now time.Time, seat, board []bus.Pending) error 
 		return err
 	}
 	return stewardQueueBudgetMessagesIn(dir, now, seat, board)
+}
+
+// ─── genie front delivery ─────────────────────────────────────────────────────
+//
+// genie's answer (and the 'budget reached' notice) must reach the sender, not
+// just the supervisor log: post to the steward meet room and, for seat/bus
+// messages, reply to the sender principal on the bus. Both paths are
+// package-level func vars so tests can fake them (no real meet/bus writes).
+
+var stewardGeniePostToRoom = func(text string) error {
+	_, err := meet.Post("steward", "steward", text)
+	return err
+}
+
+var stewardGenieReplyOnBus = func(to, text string) error {
+	_, err := bus.Send(bus.SendRequest{From: "steward", To: strings.TrimSpace(to), Body: text})
+	return err
+}
+
+// deliverStewardGenieReply delivers text to where the messages came from: the
+// steward meet room, plus a bus reply to each distinct sender principal on the
+// seat/board batches. It returns an error if any required delivery fails.
+func deliverStewardGenieReply(seat, board []bus.Pending, text string) error {
+	var errs []string
+	if err := stewardGeniePostToRoom(text); err != nil {
+		errs = append(errs, fmt.Sprintf("meet room: %v", err))
+	}
+	seen := map[string]struct{}{}
+	for _, items := range [][]bus.Pending{seat, board} {
+		for _, it := range items {
+			to := strings.TrimSpace(it.Principal)
+			if to == "" || strings.EqualFold(to, "steward") {
+				continue
+			}
+			if _, dup := seen[to]; dup {
+				continue
+			}
+			seen[to] = struct{}{}
+			if err := stewardGenieReplyOnBus(to, text); err != nil {
+				errs = append(errs, fmt.Sprintf("bus reply to %s: %v", to, err))
+			}
+		}
+	}
+	if len(errs) > 0 {
+		return fmt.Errorf("steward genie delivery failed: %s", strings.Join(errs, "; "))
+	}
+	return nil
+}
+
+// deliverAndCommitStewardGenieResult delivers a handled genie result (direct
+// answer or budget notice), queues budget-held messages, and only then marks
+// the batch handled via watch.commit(). On any failure nothing is committed,
+// so the caller can fall through to the normal relay.
+func deliverAndCommitStewardGenieResult(watch *stewardMsgWatch, seat, board []bus.Pending, res stewardFrontResult, now time.Time) error {
+	if err := deliverStewardGenieReply(seat, board, res.Answer); err != nil {
+		return err
+	}
+	if res.BudgetReached {
+		if err := stewardQueueBudgetMessages(now, seat, board); err != nil {
+			return fmt.Errorf("budget queue: %w", err)
+		}
+	}
+	watch.commit()
+	return nil
 }
 
 // ─── genie front ──────────────────────────────────────────────────────────────

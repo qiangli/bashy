@@ -306,21 +306,21 @@ func stewardWatchMessages(ctx context.Context, errW io.Writer, s stewardChatSess
 		fmt.Fprintf(errW, "steward: messages — %d seat, %d board; waiting for a turn boundary\n", len(newSeat), len(newBoard))
 
 		// GENIE FRONT: answer read-only questions itself, relay the rest.
+		// A handled answer/notice is only committed after it has been
+		// DELIVERED to the sender (meet room + bus reply); a delivery
+		// failure falls through to the normal relay below so the batch
+		// is neither swallowed nor marked handled.
 		genieRelay := false
 		if genieFront != nil {
 			res := genieFront.triage(ctx, newSeat, newBoard, time.Now().UTC())
 			switch {
-			case res.BudgetReached:
-				fmt.Fprintf(errW, "steward: genie front: %s\n", res.Answer)
-				if err := stewardQueueBudgetMessages(time.Now().UTC(), newSeat, newBoard); err != nil {
-					fmt.Fprintf(errW, "steward: genie front: budget queue failed (%v)\n", err)
+			case res.BudgetReached, res.Handled:
+				if err := deliverAndCommitStewardGenieResult(watch, newSeat, newBoard, res, time.Now().UTC()); err != nil {
+					fmt.Fprintf(errW, "steward: genie front: %v — falling through to relay\n", err)
+				} else {
+					fmt.Fprintf(errW, "steward: genie front delivered: %s\n", res.Answer)
+					continue
 				}
-				watch.commit()
-				continue
-			case res.Handled:
-				fmt.Fprintf(errW, "steward: genie front answered: %s\n", res.Answer)
-				watch.commit()
-				continue
 			case res.Relay:
 				genieRelay = true // route via the existing relay below; skip mediator
 			default:
