@@ -25,7 +25,7 @@ Unauthenticated public HTTP observations during preparation (2026-12-03 UTC):
 
 | Item | Observation / limit |
 |---|---|
-| Endpoint | `https://ai.dhnt.io/mcp`; TLS requests succeeded; unauthenticated initialization returned 401 and a protected-resource metadata challenge (Bearer). No authenticated session created. |
+| Endpoint | `https://ai.dhnt.io/mcp/shape`: the shaping-only profile (exactly the 11 kept tools; every other tool is unknown on list and call). It is on the hosted dev line and is verified there by the gateway's test harness (scoped token: tools/list, annotations, refused calls). It ships with the next coordinated release train, and the live check of this path is a release-train item. The live observations below were made on the general `/mcp` endpoint before the profile existed: TLS requests succeeded; unauthenticated initialization returned 401 and a protected-resource metadata challenge (Bearer). No authenticated session was created. |
 | Discovery | Protected-resource JSON names that exact MCP resource and the same-origin authorization server. Server card returned HTTP 200 JSON. |
 | OAuth | Metadata advertises authorization code, refresh token, PKCE S256, CIMD and registration. Actual sign-in, consent, redirect matching, refresh and revocation were not exercised. |
 | Domain | HTTPS reachability verified; seller domain-control challenge and verified seller identity remain owner submission checks. TLS alone is not marketplace domain verification. |

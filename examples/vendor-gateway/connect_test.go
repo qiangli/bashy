@@ -152,7 +152,7 @@ func TestPluginManifestFollowsItsSchema(t *testing.T) {
 		t.Fatalf("mcpServers must declare exactly bashy-gateway: %v", m.MCPServers)
 	}
 	// The schema's remote server form: type http with a url.
-	if server.Type != "http" || server.URL != "https://ai.dhnt.io/mcp" {
+	if server.Type != "http" || server.URL != "https://ai.dhnt.io/mcp/shape" {
 		t.Errorf("bashy-gateway = %+v, want the public gateway MCP URL", server)
 	}
 	// Every ${user_config.KEY} must be declared, with the fields the schema requires.
@@ -534,7 +534,7 @@ func TestPortablePluginUsesAgentPluginsOne(t *testing.T) {
 	}
 	server := config.Servers["bashy-gateway"]
 	if config.Schema != schemaRoot+"mcp.schema.json" || len(config.Servers) != 1 ||
-		server.Type != "streamable-http" || server.URL != "https://ai.dhnt.io/mcp" {
+		server.Type != "streamable-http" || server.URL != "https://ai.dhnt.io/mcp/shape" {
 		t.Fatalf("unexpected portable MCP configuration: %+v", config)
 	}
 }
@@ -550,7 +550,7 @@ func TestPublicRepoServesEveryInstallFormat(t *testing.T) {
 	if err := json.Unmarshal([]byte(readFile(t, "plugin/.mcp.json")), &dotMCP); err != nil {
 		t.Fatalf(".mcp.json: %v", err)
 	}
-	if s := dotMCP.Servers["bashy-gateway"]; len(dotMCP.Servers) != 1 || s.Type != "http" || s.URL != "https://ai.dhnt.io/mcp" {
+	if s := dotMCP.Servers["bashy-gateway"]; len(dotMCP.Servers) != 1 || s.Type != "http" || s.URL != "https://ai.dhnt.io/mcp/shape" {
 		t.Errorf(".mcp.json: %+v", dotMCP)
 	}
 	// Gemini CLI extension.
@@ -564,13 +564,13 @@ func TestPublicRepoServesEveryInstallFormat(t *testing.T) {
 	if err := json.Unmarshal([]byte(readFile(t, "plugin/gemini-extension.json")), &gem); err != nil {
 		t.Fatalf("gemini-extension.json: %v", err)
 	}
-	if gem.Name != "bashy-shapeware" || gem.Servers["bashy-gateway"].HTTPURL != "https://ai.dhnt.io/mcp" {
+	if gem.Name != "bashy-shapeware" || gem.Servers["bashy-gateway"].HTTPURL != "https://ai.dhnt.io/mcp/shape" {
 		t.Errorf("gemini-extension.json: %+v", gem)
 	}
 	// Every package transport names the same public product endpoint.
 	for _, p := range []string{"plugin/.mcp.json", "plugin/gemini-extension.json", "plugin/mcp.json"} {
 		raw := readFile(t, p)
-		if !strings.Contains(raw, "https://ai.dhnt.io/mcp") || strings.Contains(raw, "Bearer") {
+		if !strings.Contains(raw, "https://ai.dhnt.io/mcp/shape") || strings.Contains(raw, "Bearer") {
 			t.Errorf("invalid endpoint or embedded authorization in %s", p)
 		}
 	}

@@ -2,7 +2,7 @@
   "mcpServers": {
     "bashy-gateway": {
       "type": "http",
-      "url": "https://ai.dhnt.io/mcp"
+      "url": "https://ai.dhnt.io/mcp/shape"
     }
   }
 }
