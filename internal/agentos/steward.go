@@ -4,6 +4,7 @@
 package agentos
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -16,6 +17,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/qiangli/yoke/pkg/bus"
+	"github.com/qiangli/yoke/pkg/meet"
 	"github.com/qiangli/yoke/pkg/steward"
 )
 
@@ -40,14 +42,16 @@ import (
 // bus, `bashy chat attach`, and `bashy coach attach`.
 
 type stewardStartOptions struct {
-	AgentName string
-	Tool      string
-	Band      int
+	AgentName       string
+	AgentFromConfig bool
+	Tool            string
+	Band            int
 
-	Force    bool
-	NoSeat   bool
-	KeepSeat bool
-	NoNote   bool
+	Foreground bool
+	Force      bool
+	NoSeat     bool
+	KeepSeat   bool
+	NoNote     bool
 
 	AllowPremium bool
 	Yolo         bool
@@ -110,6 +114,8 @@ nothing. Starting a DIFFERENT one is refused unless --force, which stops the
 incumbent (asking it for a note first) before taking over.`,
 		Example: `  bashy steward start                        # pick an L` + fmt.Sprint(stewardDefaultBand) + ` agent on cost/quota
   bashy steward start --agent claude-opus5   # name one
+  bashy steward start --agent-from-config    # read rooms.json steward.agent, else pick automatically
+  bashy steward start --foreground --agent-from-config   # run supervisor in-process for supervisord
   bashy steward start --band 3               # settle for L3
   bashy steward start --force --agent codex-gpt-5.5   # replace the running steward
   bashy steward stop                         # ask for a note, then stand down`,
@@ -120,14 +126,16 @@ incumbent (asking it for a note first) before taking over.`,
 			if supervise {
 				return runStewardSupervisor(cmd.Context(), cmd.ErrOrStderr(), opt)
 			}
-			return startStewardSession(cmd.OutOrStdout(), cmd.ErrOrStderr(), opt)
+			return startStewardSession(cmd.Context(), cmd.OutOrStdout(), cmd.ErrOrStderr(), opt)
 		},
 	}
 
 	f := cmd.Flags()
 	f.StringVar(&opt.AgentName, "agent", "", "hold the seat with this agent (nick, canonical name, or tool:model)")
+	f.BoolVar(&opt.AgentFromConfig, "agent-from-config", false, "read the steward room's configured agent from rooms.json when --agent is not set (empty falls back to automatic selection)")
 	f.StringVar(&opt.Tool, "tool", "", "select any operable agent using this tool")
 	f.IntVar(&opt.Band, "band", 0, fmt.Sprintf("select any operable agent at this capability band or above (default %d)", stewardDefaultBand))
+	f.BoolVar(&opt.Foreground, "foreground", false, "take the seat and run the supervisor in-process instead of spawning a detached process")
 	f.BoolVar(&opt.Force, "force", false, "stop a steward run by a DIFFERENT agent and take the post")
 	f.BoolVar(&opt.NoSeat, "no-seat", false,
 		"run the agent WITHOUT acquiring the seat. It will be unaccountable: every journal write it "+
@@ -154,8 +162,64 @@ incumbent (asking it for a note first) before taking over.`,
 	return cmd
 }
 
-// startStewardSession is the parent side: check, select, acquire, spawn.
-func startStewardSession(out, errW io.Writer, opt stewardStartOptions) error {
+var (
+	configuredPermanentRooms = meet.ConfiguredPermanentRooms
+	selectHostStewardAgent   = selectStewardAgent
+	spawnStewardChild        = spawnStewardSupervisor
+	acquireHostStewardSeat   = acquireStewardSeat
+	heartbeatHostStewardSeat = stewardHeartbeat
+	releaseHostStewardSeat   = stewardRelease
+)
+
+// configuredStewardAgent reads the steward room's Agent from Meet's permanent
+// room configuration (rooms.json). An absent file or empty agent returns
+// ("", nil) so callers fall back to normal selection.
+func configuredStewardAgent() (string, error) {
+	rooms, err := configuredPermanentRooms()
+	if err != nil {
+		return "", err
+	}
+	for _, r := range rooms {
+		if strings.EqualFold(strings.TrimSpace(r.Name), "steward") {
+			return strings.TrimSpace(r.Agent), nil
+		}
+	}
+	return "", nil
+}
+
+// resolveStewardStartOptions resolves --agent-from-config when no explicit
+// --agent was passed. An explicit --agent always wins; an empty configured
+// agent leaves opt unchanged so start falls back to selectStewardAgent.
+func resolveStewardStartOptions(opt stewardStartOptions) (stewardStartOptions, bool, error) {
+	if strings.TrimSpace(opt.AgentName) != "" {
+		return opt, false, nil
+	}
+	if !opt.AgentFromConfig {
+		return opt, false, nil
+	}
+	agent, err := configuredStewardAgent()
+	if err != nil {
+		return opt, false, err
+	}
+	if agent == "" {
+		return opt, false, nil
+	}
+	opt.AgentName = agent
+	opt.Tool = ""
+	opt.Band = 0
+	return opt, true, nil
+}
+
+// startStewardSession is the parent side: check, select, acquire, and either
+// spawn a detached supervisor or (with --foreground) run it in-process.
+func startStewardSession(ctx context.Context, out, errW io.Writer, opt stewardStartOptions) error {
+	var fromConfig bool
+	var err error
+	opt, fromConfig, err = resolveStewardStartOptions(opt)
+	if err != nil {
+		return err
+	}
+
 	// ─── is one already running? ───────────────────────────────────────────
 	live, stale, err := liveStewardSession()
 	if err != nil {
@@ -195,9 +259,12 @@ func startStewardSession(out, errW io.Writer, opt stewardStartOptions) error {
 	}
 
 	// ─── who ───────────────────────────────────────────────────────────────
-	sel, err := selectStewardAgent(opt.AgentName, opt.Tool, opt.Band)
+	sel, err := selectHostStewardAgent(opt.AgentName, opt.Tool, opt.Band)
 	if err != nil {
 		return err
+	}
+	if fromConfig && sel.Why == "named by the operator" {
+		sel.Why = "configured in rooms.json (steward.agent)"
 	}
 	if opt.RandomSelection && strings.TrimSpace(opt.AgentName) == "" {
 		if err := randomizeStewardSelection(sel); err != nil {
@@ -221,7 +288,7 @@ func startStewardSession(out, errW io.Writer, opt stewardStartOptions) error {
 
 	// ─── the seat ──────────────────────────────────────────────────────────
 	if !opt.NoSeat {
-		epoch, err := acquireStewardSeat(errW, sel.Chosen.Name)
+		epoch, err := acquireHostStewardSeat(errW, sel.Chosen.Name)
 		if err != nil {
 			return err
 		}
@@ -248,19 +315,38 @@ func startStewardSession(out, errW io.Writer, opt stewardStartOptions) error {
 	sess.Handoff = state
 	writeStewardHandoffState(errW, state)
 
-	// ─── spawn ─────────────────────────────────────────────────────────────
+	// ─── spawn or run in-process ───────────────────────────────────────────
 	logPath, err := stewardLogPath()
 	if err != nil {
 		_ = steward.ReleaseRoom(sel.Chosen.Name)
 		return err
 	}
 	sess.LogPath = logPath
+	if opt.Foreground {
+		sess.SupervisorPID = os.Getpid()
+		if err := saveStewardSession(sess); err != nil {
+			_ = steward.ReleaseRoom(sel.Chosen.Name)
+			if sess.SeatHeld && sess.Epoch > 0 && !opt.KeepSeat {
+				_ = releaseHostStewardSeat(sess.Epoch, "steward start: session save failed")
+			}
+			return err
+		}
+		if err := reportStewardSession(out, sess, opt.AsJSON, "started"); err != nil {
+			_ = clearStewardSession()
+			_ = steward.ReleaseRoom(sel.Chosen.Name)
+			if sess.SeatHeld && sess.Epoch > 0 && !opt.KeepSeat {
+				_ = releaseHostStewardSeat(sess.Epoch, "steward start: report failed")
+			}
+			return err
+		}
+		return runStewardSupervisor(ctx, errW, opt)
+	}
 	if err := saveStewardSession(sess); err != nil {
 		_ = steward.ReleaseRoom(sel.Chosen.Name)
 		return err
 	}
 
-	pid, err := spawnStewardSupervisor(opt, logPath)
+	pid, err := spawnStewardChild(opt, logPath)
 	if err != nil {
 		_ = clearStewardSession()
 		_ = steward.ReleaseRoom(sel.Chosen.Name)
@@ -438,7 +524,7 @@ func stopStewardSession(errW io.Writer, sess *stewardSession, timeout time.Durat
 			o.NoteDetail = "written by `steward stop` — a pointer at the journal, not a briefing"
 		}
 		if sess.SeatHeld && sess.Epoch > 0 {
-			if err := stewardRelease(sess.Epoch, "steward stop (supervisor gone)"); err == nil {
+			if err := releaseHostStewardSeat(sess.Epoch, "steward stop (supervisor gone)"); err == nil {
 				o.SeatReleased = true
 			}
 		}
@@ -519,7 +605,7 @@ func sameStewardAgent(running string, opt stewardStartOptions) (bool, error) {
 		// means the running one, whatever it is.
 		return true, nil
 	}
-	sel, err := selectStewardAgent(opt.AgentName, opt.Tool, opt.Band)
+	sel, err := selectHostStewardAgent(opt.AgentName, opt.Tool, opt.Band)
 	if err != nil {
 		return false, err
 	}
