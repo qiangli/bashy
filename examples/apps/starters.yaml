@@ -1,0 +1,147 @@
+# Research basis: umbrella docs/research-agent-portal-app-bridge.md section 2.
+# Same schema as cached records. Seed evidence is due for recheck after 30 days.
+schema: bashy-app-records-v1
+records:
+  - name: YouTube
+    url: https://youtube.com/
+    publisher: youtube.com
+    verified: "2026-12-03"
+    expires: "2027-01-02"
+    evidence:
+      - {field: publisher, value: youtube.com, source: "https://youtube.com/", date: "2026-12-03"}
+      - {field: topics, value: [video, education, music], source: "https://youtube.com/", date: "2026-12-03"}
+      - {field: reach, value: {region: US, age_bands: {"18-29": 95, "30-49": 91, "50-64": 85, "65+": 65}}, source: "https://www.pewresearch.org/internet/fact-sheet/social-media/", date: "2026-06-18"}
+      - {field: reach, value: {region: world, percent: 56.2}, source: "https://datareportal.com/reports/digital-2026-mid-year-global-update-report", date: "2026-06-30"}
+  - name: Facebook
+    url: https://facebook.com/
+    publisher: facebook.com
+    verified: "2026-12-03"
+    expires: "2027-01-02"
+    evidence:
+      - {field: publisher, value: facebook.com, source: "https://facebook.com/", date: "2026-12-03"}
+      - {field: topics, value: [social networking, messaging], source: "https://facebook.com/", date: "2026-12-03"}
+      - {field: reach, value: {region: US, age_bands: {"18-29": 69, "30-49": 78, "50-64": 71, "65+": 59}}, source: "https://www.pewresearch.org/internet/fact-sheet/social-media/", date: "2026-06-18"}
+      - {field: reach, value: {region: world, percent: 58.1}, source: "https://datareportal.com/reports/digital-2026-mid-year-global-update-report", date: "2026-06-30"}
+  - name: Instagram
+    url: https://instagram.com/
+    publisher: instagram.com
+    verified: "2026-12-03"
+    expires: "2027-01-02"
+    evidence:
+      - {field: publisher, value: instagram.com, source: "https://instagram.com/", date: "2026-12-03"}
+      - {field: topics, value: [photo sharing, social networking], source: "https://instagram.com/", date: "2026-12-03"}
+      - {field: reach, value: {region: US, age_bands: {"18-29": 79, "30-49": 64, "50-64": 41, "65+": 21}}, source: "https://www.pewresearch.org/internet/fact-sheet/social-media/", date: "2026-06-18"}
+      - {field: reach, value: {region: world, percent: 56.6}, source: "https://datareportal.com/reports/digital-2026-mid-year-global-update-report", date: "2026-06-30"}
+  - name: WhatsApp
+    url: https://whatsapp.com/
+    publisher: whatsapp.com
+    verified: "2026-12-03"
+    expires: "2027-01-02"
+    evidence:
+      - {field: publisher, value: whatsapp.com, source: "https://whatsapp.com/", date: "2026-12-03"}
+      - {field: topics, value: [messaging], source: "https://whatsapp.com/", date: "2026-12-03"}
+      - {field: reach, value: {region: US, age_bands: {"18-29": 37, "30-49": 39, "50-64": 36, "65+": 20}}, source: "https://www.pewresearch.org/internet/fact-sheet/social-media/", date: "2026-06-18"}
+      - {field: reach, value: {region: world, percent: 54.9}, source: "https://datareportal.com/reports/digital-2026-mid-year-global-update-report", date: "2026-06-30"}
+  - name: TikTok
+    url: https://tiktok.com/
+    publisher: tiktok.com
+    verified: "2026-12-03"
+    expires: "2027-01-02"
+    evidence:
+      - {field: publisher, value: tiktok.com, source: "https://tiktok.com/", date: "2026-12-03"}
+      - {field: topics, value: [video, social networking], source: "https://tiktok.com/", date: "2026-12-03"}
+      - {field: reach, value: {region: US, age_bands: {"18-29": 65, "30-49": 45, "50-64": 31, "65+": 11}}, source: "https://www.pewresearch.org/internet/fact-sheet/social-media/", date: "2026-06-18"}
+      - {field: reach, value: {region: world, percent: 36.1}, source: "https://datareportal.com/reports/digital-2026-mid-year-global-update-report", date: "2026-06-30"}
+  - name: Messenger
+    url: https://messenger.com/
+    publisher: messenger.com
+    verified: "2026-12-03"
+    expires: "2027-01-02"
+    evidence:
+      - {field: publisher, value: messenger.com, source: "https://messenger.com/", date: "2026-12-03"}
+      - {field: topics, value: [messaging], source: "https://messenger.com/", date: "2026-12-03"}
+      - {field: reach, value: {region: world, percent: 37.9}, source: "https://datareportal.com/reports/digital-2026-mid-year-global-update-report", date: "2026-06-30"}
+  - name: Snapchat
+    url: https://snapchat.com/
+    publisher: snapchat.com
+    verified: "2026-12-03"
+    expires: "2027-01-02"
+    evidence:
+      - {field: publisher, value: snapchat.com, source: "https://snapchat.com/", date: "2026-12-03"}
+      - {field: topics, value: [photo sharing, messaging], source: "https://snapchat.com/", date: "2026-12-03"}
+      - {field: reach, value: {region: US, age_bands: {"18-29": 56, "30-49": 33, "50-64": 13, "65+": 4}}, source: "https://www.pewresearch.org/internet/fact-sheet/social-media/", date: "2026-06-18"}
+  - name: LinkedIn
+    url: https://linkedin.com/
+    publisher: linkedin.com
+    verified: "2026-12-03"
+    expires: "2027-01-02"
+    evidence:
+      - {field: publisher, value: linkedin.com, source: "https://linkedin.com/", date: "2026-12-03"}
+      - {field: topics, value: [professional networking, social networking], source: "https://linkedin.com/", date: "2026-12-03"}
+      - {field: reach, value: {region: US, age_bands: {"18-29": 41, "30-49": 37, "50-64": 32, "65+": 13}}, source: "https://www.pewresearch.org/internet/fact-sheet/social-media/", date: "2026-06-18"}
+  - name: Reddit
+    url: https://reddit.com/
+    publisher: reddit.com
+    verified: "2026-12-03"
+    expires: "2027-01-02"
+    evidence:
+      - {field: publisher, value: reddit.com, source: "https://reddit.com/", date: "2026-12-03"}
+      - {field: topics, value: [social networking, education], source: "https://reddit.com/", date: "2026-12-03"}
+      - {field: reach, value: {region: US, age_bands: {"18-29": 40, "30-49": 35, "50-64": 18, "65+": 6}}, source: "https://www.pewresearch.org/internet/fact-sheet/social-media/", date: "2026-06-18"}
+  - name: X
+    url: https://x.com/
+    publisher: x.com
+    verified: "2026-12-03"
+    expires: "2027-01-02"
+    evidence:
+      - {field: publisher, value: x.com, source: "https://x.com/", date: "2026-12-03"}
+      - {field: topics, value: [social networking], source: "https://x.com/", date: "2026-12-03"}
+      - {field: reach, value: {region: US, age_bands: {"18-29": 31, "30-49": 20, "50-64": 17, "65+": 7}}, source: "https://www.pewresearch.org/internet/fact-sheet/social-media/", date: "2026-06-18"}
+  - name: Nextdoor
+    url: https://nextdoor.com/
+    publisher: nextdoor.com
+    verified: "2026-12-03"
+    expires: "2027-01-02"
+    evidence:
+      - {field: publisher, value: nextdoor.com, source: "https://nextdoor.com/", date: "2026-12-03"}
+      - {field: topics, value: [social networking, messaging], source: "https://nextdoor.com/", date: "2026-12-03"}
+      - {field: reach, value: {region: US, age_bands: {"18-29": 10, "30-49": 21, "50-64": 19, "65+": 18}}, source: "https://www.pewresearch.org/internet/fact-sheet/social-media/", date: "2026-06-18"}
+  - name: ChatGPT
+    url: https://chatgpt.com/
+    publisher: chatgpt.com
+    verified: "2026-12-03"
+    expires: "2027-01-02"
+    evidence:
+      - {field: publisher, value: chatgpt.com, source: "https://chatgpt.com/", date: "2026-12-03"}
+      - {field: topics, value: [AI assistant], source: "https://chatgpt.com/", date: "2026-12-03"}
+      - {field: reach, value: {region: US, age_bands: {"18-29": 61, "30-49": 55, "50-64": 37, "65+": 19}}, source: "https://www.pewresearch.org/internet/2026/06/17/how-opinions-and-use-of-ai-differ-by-age/", date: "2026-02-23"}
+      - {field: reach, value: {region: US, age_bands: {"13-17": 59}}, source: "https://www.pewresearch.org/2025/12/09/teens-social-media-and-ai-chatbots-2025/", date: "2025-10-09"}
+  - name: Gemini
+    url: https://gemini.google.com/
+    publisher: gemini.google.com
+    verified: "2026-12-03"
+    expires: "2027-01-02"
+    evidence:
+      - {field: publisher, value: gemini.google.com, source: "https://gemini.google.com/", date: "2026-12-03"}
+      - {field: topics, value: [AI assistant], source: "https://gemini.google.com/", date: "2026-12-03"}
+      - {field: reach, value: {region: US, age_bands: {"18-29": 30, "30-49": 34, "50-64": 20, "65+": 11}}, source: "https://www.pewresearch.org/internet/2026/06/17/how-opinions-and-use-of-ai-differ-by-age/", date: "2026-02-23"}
+      - {field: reach, value: {region: US, age_bands: {"13-17": 23}}, source: "https://www.pewresearch.org/2025/12/09/teens-social-media-and-ai-chatbots-2025/", date: "2025-10-09"}
+  - name: Copilot
+    url: https://copilot.microsoft.com/
+    publisher: copilot.microsoft.com
+    verified: "2026-12-03"
+    expires: "2027-01-02"
+    evidence:
+      - {field: publisher, value: copilot.microsoft.com, source: "https://copilot.microsoft.com/", date: "2026-12-03"}
+      - {field: topics, value: [AI assistant], source: "https://copilot.microsoft.com/", date: "2026-12-03"}
+      - {field: reach, value: {region: US, age_bands: {"18-29": 17, "30-49": 22, "50-64": 19, "65+": 10}}, source: "https://www.pewresearch.org/internet/2026/06/17/how-opinions-and-use-of-ai-differ-by-age/", date: "2026-02-23"}
+  - name: Meta AI
+    url: https://meta.ai/
+    publisher: meta.ai
+    verified: "2026-12-03"
+    expires: "2027-01-02"
+    evidence:
+      - {field: publisher, value: meta.ai, source: "https://meta.ai/", date: "2026-12-03"}
+      - {field: topics, value: [AI assistant], source: "https://meta.ai/", date: "2026-12-03"}
+      - {field: reach, value: {region: US, age_bands: {"18-29": 14, "30-49": 17, "50-64": 13, "65+": 10}}, source: "https://www.pewresearch.org/internet/2026/06/17/how-opinions-and-use-of-ai-differ-by-age/", date: "2026-02-23"}
+      - {field: reach, value: {region: US, age_bands: {"13-17": 20}}, source: "https://www.pewresearch.org/2025/12/09/teens-social-media-and-ai-chatbots-2025/", date: "2025-10-09"}
