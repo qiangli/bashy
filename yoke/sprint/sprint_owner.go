@@ -93,7 +93,11 @@ func startSprintOwner(ctx context.Context, req weave.SprintOwnerRequest) (weave.
 
 	// Send once. Retrying after an ambiguous transport error could duplicate the
 	// user's instruction after the daemon had already accepted it.
-	ack, err := sendSprintOwnerTell(id, req.Brief)
+	brief := req.Brief
+	if !reused {
+		brief = prependConductorBrief(req.Sprint, brief)
+	}
+	ack, err := sendSprintOwnerTell(id, brief)
 	if err == nil && (!ack.OK || (!ack.Accepted && !ack.Steered)) {
 		err = fmt.Errorf("managed session %s did not acknowledge instruction", id)
 	}

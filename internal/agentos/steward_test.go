@@ -16,10 +16,12 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/qiangli/yoke/pkg/agentmem"
 	"github.com/qiangli/yoke/pkg/board"
 	"github.com/qiangli/yoke/pkg/bus"
 	"github.com/qiangli/yoke/pkg/chat"
 	"github.com/qiangli/yoke/pkg/fleet"
+	"github.com/qiangli/yoke/pkg/handoff"
 	"github.com/qiangli/yoke/pkg/meet"
 	"github.com/qiangli/yoke/pkg/role"
 	"github.com/qiangli/yoke/pkg/steward"
@@ -412,6 +414,7 @@ func TestPendingIdentityUsesSeqAndTime(t *testing.T) {
 // "no note" and "a day-old note" call for opposite first moves, and an agent
 // given one instruction for both will take the reassuring reading.
 func TestBootstrapBriefBranchesOnTheNoteState(t *testing.T) {
+	hermeticStewardEnv(t)
 	sess := &stewardSession{Agent: "a", Binding: "t:m", SeatHeld: true, Epoch: 3, Topic: "steward.host"}
 	brief, _ := stewardBootstrapBrief(sess, stewardStartOptions{StaleAfter: time.Hour})
 
@@ -435,7 +438,7 @@ func TestBootstrapBriefBranchesOnTheNoteState(t *testing.T) {
 // to be terminated.
 func TestWrapUpAsksForTheHandoffCommand(t *testing.T) {
 	msg := stewardWrapUpInstruction(&stewardSession{SeatHeld: true})
-	if !strings.Contains(msg, "bashy handoff --as steward") {
+	if !strings.Contains(msg, "bashy handoff --as role:steward") {
 		t.Error("the wrap-up does not name the command that actually records a note")
 	}
 	if !strings.Contains(msg, "prose in this conversation dies") {
@@ -468,7 +471,7 @@ func TestFallbackNoteDoesNotImpersonateABriefing(t *testing.T) {
 	if len(rec.Blockers) == 0 {
 		t.Error("the fallback note records no blocker — the missing briefing IS one")
 	}
-	if rec.Role != "steward" {
+	if rec.Role != "role:steward" {
 		t.Errorf("the fallback note is not a seat handoff: role=%q", rec.Role)
 	}
 }
@@ -502,6 +505,7 @@ func hermeticStewardEnv(t *testing.T) (meetDir string) {
 	t.Setenv("BASHY_MB_DIR", t.TempDir())
 	t.Setenv("BASHY_HANDOFF_DIR", t.TempDir())
 	t.Setenv("BASHY_ROOM_DIR", t.TempDir())
+	t.Setenv("BASHY_AGENT_MEMORY_DIR", t.TempDir())
 	return meetDir
 }
 
@@ -816,7 +820,7 @@ func TestStewardStartForegroundRunsInProcessWithoutSpawningAndReleasesCleanly(t 
 	if releasedEpoch != 42 || !strings.Contains(releaseReason, "stop requested") {
 		t.Fatalf("seat release = epoch %d (%q), want 42 (stop requested)", releasedEpoch, releaseReason)
 	}
-	if len(fakeChat.said) != 1 || !strings.Contains(fakeChat.said[0], "bashy handoff --as steward") {
+	if len(fakeChat.said) != 1 || !strings.Contains(fakeChat.said[0], "bashy handoff --as role:steward") {
 		t.Fatalf("wrap-up did not ask live agent for handoff note: %+v", fakeChat.said)
 	}
 	if !fakeChat.quit || !fakeChat.closed {
@@ -894,4 +898,172 @@ func TestStewardStartForegroundReleasesAndFailsOnUnexpectedAgentExit(t *testing.
 	if after, _ := loadStewardSession(); after != nil {
 		t.Fatalf("session record still present after unexpected exit: %+v", after)
 	}
+}
+
+func TestStewardBootstrapBriefPrependsRoleMemoryViaHandoffSource(t *testing.T) {
+	hermeticStewardEnv(t)
+
+	key, err := agentmem.ParseKey("role:steward")
+	if err != nil {
+		t.Fatal(err)
+	}
+	store, err := agentmem.Open("", key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.AppendNote("prefer flat-billed seats first", "operator"); err != nil {
+		t.Fatal(err)
+	}
+
+	now := time.Now().UTC()
+	rec := &handoff.Record{
+		SchemaVersion: handoff.SchemaVersion,
+		ID:            handoff.NewID(now, "steward-test"),
+		CreatedAt:     now,
+		Role:          "role:steward",
+		Continuity:    "gate 86/86 green on candidate",
+		NextAction:    "check sprint 776 submissions",
+	}
+	if _, err := handoff.Save(handoff.DefaultDir(), rec); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SaveIndex(agentmem.Index{LatestHandoff: rec.ID, UpdatedAt: now}); err != nil {
+		t.Fatal(err)
+	}
+
+	sess := &stewardSession{Agent: "codex-gpt-5.5", Binding: "codex:gpt-5.5", SeatHeld: true, Epoch: 7, Topic: "steward.host"}
+	brief, state := stewardBootstrapBrief(sess, stewardStartOptions{StaleAfter: time.Hour})
+	if !state.Found || state.ID != rec.ID || state.Stale {
+		t.Fatalf("survey state = %+v, want fresh %s", state, rec.ID)
+	}
+	if !strings.HasPrefix(brief, "## Notes\n\n") {
+		t.Fatalf("bootstrap brief must begin with agentmem.Brief(role:steward):\n%s", brief)
+	}
+	roleHeaderIdx := strings.Index(brief, "You are now the STEWARD of this host.")
+	if roleHeaderIdx <= 0 {
+		t.Fatalf("bootstrap brief missing steward role header:\n%s", brief)
+	}
+	prepended := brief[:roleHeaderIdx]
+	for _, want := range []string{
+		"prefer flat-billed seats first",
+		"## Latest handoff",
+		"gate 86/86 green on candidate",
+		"**Next action**",
+		"check sprint 776 submissions",
+	} {
+		if !strings.Contains(prepended, want) {
+			t.Errorf("prepended memory brief missing %q:\n%s", want, prepended)
+		}
+	}
+	// Replacing the separate handoff-note injection means Continuity and
+	// NextAction appear once (via HandoffSource), not pasted again below.
+	if got := strings.Count(brief, "gate 86/86 green on candidate"); got != 1 {
+		t.Errorf("handoff continuity count = %d, want 1:\n%s", got, brief)
+	}
+	if got := strings.Count(brief, "check sprint 776 submissions"); got != 1 {
+		t.Errorf("handoff next action count = %d, want 1:\n%s", got, brief)
+	}
+}
+
+func TestStewardWrapUpSetsRoleStewardAndUpdatesIndex(t *testing.T) {
+	t.Run("agent_written_note", func(t *testing.T) {
+		hermeticStewardEnv(t)
+		oldClose := steward.CloseRoom
+		steward.CloseRoom = func(*role.Contact, string) error { return nil }
+		t.Cleanup(func() { steward.CloseRoom = oldClose })
+
+		var writtenID string
+		fakeChat := &fakeStewardChatSession{
+			live: true,
+			onSay: func(prompt string) {
+				if !strings.Contains(prompt, "role:steward") {
+					t.Errorf("wrap-up instruction missing role:steward:\n%s", prompt)
+				}
+				now := time.Now().UTC().Add(time.Millisecond)
+				rec := &handoff.Record{
+					SchemaVersion: handoff.SchemaVersion,
+					ID:            handoff.NewID(now, "incumbent-steward"),
+					CreatedAt:     now,
+					// Even if an agent writes legacy Role="steward", wrap-up normalizes it.
+					Role:       "steward",
+					Continuity: "handed over during steward switch",
+					NextAction: "resume monitoring sprint 776",
+				}
+				if _, err := handoff.Save(handoff.DefaultDir(), rec); err != nil {
+					t.Fatal(err)
+				}
+				writtenID = rec.ID
+			},
+		}
+
+		sess := &stewardSession{Agent: "old-steward", Binding: "claude:opus5", Cwd: t.TempDir()}
+		if err := stewardWrapUp(io.Discard, fakeChat, sess, stewardStartOptions{StopTimeout: time.Second}, "switch"); err != nil {
+			t.Fatalf("stewardWrapUp: %v", err)
+		}
+
+		saved, err := handoff.Load(filepath.Join(handoff.DefaultDir(), writtenID+".json"))
+		if err != nil {
+			t.Fatalf("load handoff: %v", err)
+		}
+		if saved.Role != "role:steward" {
+			t.Fatalf("saved handoff Role = %q, want role:steward", saved.Role)
+		}
+
+		key, _ := agentmem.ParseKey("role:steward")
+		store, err := agentmem.Open("", key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		idx, err := store.LoadIndex()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if idx.LatestHandoff != writtenID || idx.UpdatedAt.IsZero() {
+			t.Fatalf("role:steward index = %+v, want LatestHandoff=%q", idx, writtenID)
+		}
+
+		// Successor started on switch receives that handoff via agentmem.Brief(role:steward).
+		nextBrief, _ := stewardBootstrapBrief(&stewardSession{Agent: "new-steward", Binding: "codex:gpt-5.5", Topic: "steward.host"}, stewardStartOptions{StaleAfter: time.Hour})
+		if !strings.HasPrefix(nextBrief, "## Latest handoff\n\nhanded over during steward switch") {
+			t.Fatalf("successor bootstrap brief missing prepended handoff:\n%s", nextBrief)
+		}
+	})
+
+	t.Run("fallback_note", func(t *testing.T) {
+		hermeticStewardEnv(t)
+		oldClose := steward.CloseRoom
+		steward.CloseRoom = func(*role.Contact, string) error { return nil }
+		t.Cleanup(func() { steward.CloseRoom = oldClose })
+
+		fakeChat := &fakeStewardChatSession{live: false}
+		sess := &stewardSession{Agent: "dead-steward", Binding: "claude:opus5", Cwd: t.TempDir()}
+		if err := stewardWrapUp(io.Discard, fakeChat, sess, stewardStartOptions{StopTimeout: time.Second}, "crashed"); err != nil {
+			t.Fatalf("stewardWrapUp fallback: %v", err)
+		}
+
+		outcome, err := loadStewardOutcome()
+		if err != nil || outcome == nil || !outcome.NoteWritten {
+			t.Fatalf("fallback outcome = %+v, %v", outcome, err)
+		}
+		saved, err := handoff.Load(filepath.Join(handoff.DefaultDir(), outcome.NoteID+".json"))
+		if err != nil {
+			t.Fatalf("load fallback handoff: %v", err)
+		}
+		if saved.Role != "role:steward" {
+			t.Fatalf("fallback Role = %q, want role:steward", saved.Role)
+		}
+
+		key, _ := agentmem.ParseKey("role:steward")
+		store, err := agentmem.Open("", key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		idx, err := store.LoadIndex()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if idx.LatestHandoff != outcome.NoteID {
+			t.Fatalf("fallback index = %+v, want LatestHandoff=%q", idx, outcome.NoteID)
+		}
+	})
 }

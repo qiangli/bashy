@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/qiangli/yoke/pkg/fleet"
 )
 
 func isolateMemory(t *testing.T) string {
@@ -148,3 +150,28 @@ func TestMemoryEditFileFlagPrintsPath(t *testing.T) {
 	}
 }
 
+func TestMemoryShowResolvesSprintContinuity(t *testing.T) {
+	isolateUnifiedInbox(t)
+	if code := memoryNote([]string{"role:conductor:1", "keep builds targeted"}); code != 0 {
+		t.Fatalf("memory note exit = %d, want 0", code)
+	}
+	// Seed a sprint card and checkpoint so default memorySources resolves SprintContinuity.
+	execTestSprintCmd(t, "add", "Memory show sprint", "--primary-goal", "verify show", "--spec", "docs/plan.md")
+	const mgr = "memory-show-mgr"
+	if err := fleet.New().SaveAgent(fleet.Agent{Name: mgr, Tool: "codex", Model: "gpt5.6-sol"}); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("WEAVE_CONDUCTOR", mgr)
+	execTestSprintCmd(t, "take", "1", "--owner", mgr)
+	execTestSprintCmd(t, "checkpoint", "1", "-m", "checkpointed continuity via default sources")
+
+	var out bytes.Buffer
+	if code := memoryShow(&out, []string{"role:conductor:1"}); code != 0 {
+		t.Fatalf("memory show exit = %d, want 0", code)
+	}
+	for _, want := range []string{"keep builds targeted", "## Sprint continuity", "checkpointed continuity via default sources"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("memory show missing %q:\n%s", want, out.String())
+		}
+	}
+}

@@ -384,6 +384,11 @@ func stewardWrapUp(errW io.Writer, s stewardChatSession, sess *stewardSession, o
 	// DID A NOTE ACTUALLY LAND? Asking is not the same as being answered, and
 	// the agent's own "done" is a claim. Look in the store.
 	if rec := newestStewardNoteSince(since); rec != nil {
+		if rec.Role != stewardMemoryKey {
+			rec.Role = stewardMemoryKey
+			_, _ = handoff.Save(handoff.DefaultDir(), rec)
+		}
+		_ = recordStewardMemoryHandoff(rec.ID)
 		out.NoteWritten, out.NoteID, out.NoteBy = true, rec.ID, "agent"
 		out.NoteDetail = stewardFirstLine(rec.Continuity)
 	} else if !opt.NoNote {
@@ -675,7 +680,7 @@ func newestStewardNoteSince(t time.Time) *handoff.Record {
 	}
 	var best *handoff.Record
 	for _, r := range recs {
-		if r.Role != "steward" || !r.CreatedAt.After(t) {
+		if !isStewardHandoffRole(r.Role) || !r.CreatedAt.After(t) {
 			continue
 		}
 		if best == nil || r.CreatedAt.After(best.CreatedAt) {
@@ -701,6 +706,7 @@ func writeStewardFallbackNote(sess *stewardSession, reason string) (*handoff.Rec
 	if _, err := handoff.Save(handoff.DefaultDir(), rec); err != nil {
 		return nil, err
 	}
+	_ = recordStewardMemoryHandoff(rec.ID)
 	return rec, nil
 }
 
@@ -716,10 +722,10 @@ func stewardFallbackRecord(sess *stewardSession, reason string) (*handoff.Record
 	}
 	rec := &handoff.Record{
 		SchemaVersion: handoff.SchemaVersion,
-		ID:            handoff.NewID(now, cwd),
+		ID:            handoff.NewID(now, fmt.Sprintf("%s#%d", cwd, now.UnixNano())),
 		CreatedAt:     now,
 		From:          steward.Self(),
-		Role:          "steward",
+		Role:          stewardMemoryKey,
 		Project:       handoff.Project{Name: "host", Primary: cwd, Roots: []string{cwd}, Inferred: []string{"steward-session"}},
 		Continuity: fmt.Sprintf(
 			"AUTOMATIC RECORD — NOT A BRIEFING. The steward session (%s, %s) stopped: %s. "+
