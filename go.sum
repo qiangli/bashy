@@ -1135,6 +1135,8 @@ github.com/qiangli/yoke v0.0.0-20261203171245-c182abd31322 h1:WL8J+GPvB+CVE6/I0m
 github.com/qiangli/yoke v0.0.0-20261203171245-c182abd31322/go.mod h1:7nFpObOG9j2qqxq9eIMoikxM8ePbSbsAu3NE7eQpXbg=
 github.com/qiangli/yoke v0.0.0-20261203175423-fba0eb8c2812 h1:4Mw5qW1ZpdCxxQDIJL/y+EzANtn6ij1Ynzp/twZdxiY=
 github.com/qiangli/yoke v0.0.0-20261203175423-fba0eb8c2812/go.mod h1:2N2lqwkTCAPcF7b/u1v8BB9mxbNnULOPbmgswZhVjvA=
+github.com/qiangli/yoke v0.0.0-20261203182421-65ff4efd2fd4 h1:aa7LZCpuStMgJdv2emGZPZiW88CM58vVZV7A62w1P0w=
+github.com/qiangli/yoke v0.0.0-20261203182421-65ff4efd2fd4/go.mod h1:2N2lqwkTCAPcF7b/u1v8BB9mxbNnULOPbmgswZhVjvA=
 github.com/qiangli/yoke/external/go-billy v0.0.0-20261030181600-621d3b7f135f h1:aOhDxEjodWKHckz8+Bp49lmQXh80hK0ucSTtyJcj2NQ=
 github.com/qiangli/yoke/external/go-billy v0.0.0-20261030181600-621d3b7f135f/go.mod h1:Q0Q5T6VFoIzC2QCjcH2DnKhvD6lvneoJKxG0TYasq8E=
 github.com/qiangli/yoke/external/multierror v0.0.0-20261021020216-636e2fd289e9 h1:0pOjHOylgAWaCVmImyqwOBhA8xx5EZ/WxrddpBiVF+E=
@@ -1147,6 +1149,7 @@ github.com/qiangli/yoke/external/otel v0.0.0-20261203171245-c182abd31322 h1:rcQK
 github.com/qiangli/yoke/external/otel v0.0.0-20261203171245-c182abd31322/go.mod h1:pIMHr4sSRmaPkTNzT1S5YpsgT5B75J4U+AX9YJO8Aq4=
 github.com/qiangli/yoke/external/otel v0.0.0-20261203175423-fba0eb8c2812 h1:HNGv9wGkS36IHHAry+DC6EPRnvaLYpPrxOupkQ4H7tY=
 github.com/qiangli/yoke/external/otel v0.0.0-20261203175423-fba0eb8c2812/go.mod h1:pIMHr4sSRmaPkTNzT1S5YpsgT5B75J4U+AX9YJO8Aq4=
+github.com/qiangli/yoke/external/otel v0.0.0-20261203182421-65ff4efd2fd4/go.mod h1:pIMHr4sSRmaPkTNzT1S5YpsgT5B75J4U+AX9YJO8Aq4=
 github.com/qiangli/yoke/external/runewidth v0.0.0-20261025041311-99ef13338402 h1:GaFTBFLiK9HEK4DBrKzVmc61k4MhJE8q9sQws9r1h3o=
 github.com/qiangli/yoke/external/runewidth v0.0.0-20261025041311-99ef13338402/go.mod h1:tARgoBZEIZ6C6/dzI4z9VZDCJgeKklZbjfHXG9bGt5o=
 github.com/qiangli/yoke/external/securejoin v0.0.0-20261021020216-636e2fd289e9 h1:+om5Lxc8AVl0O3Djg0iaPb18v9VXXx/UvmIXaFydBHY=
@@ -1159,6 +1162,8 @@ github.com/qiangli/yoke/pkg/core v0.0.0-20261203171245-c182abd31322 h1:edJuIqbNt
 github.com/qiangli/yoke/pkg/core v0.0.0-20261203171245-c182abd31322/go.mod h1:yTTjvAQ3EZBmjlUI9g959SFJFOuxosEyjaoCOAK+u7w=
 github.com/qiangli/yoke/pkg/core v0.0.0-20261203175423-fba0eb8c2812 h1:9G4L3WHB9PtNfFdEdkKnm0ALKjyfgPkF4xS5qwR0+Z4=
 github.com/qiangli/yoke/pkg/core v0.0.0-20261203175423-fba0eb8c2812/go.mod h1:V6lY820lMiE0XSCpG9iGNKTQze8tDlobm3rVF+wZRyM=
+github.com/qiangli/yoke/pkg/core v0.0.0-20261203182421-65ff4efd2fd4 h1:9R1zz04EL3mlS9x5bAYrznB1m+AfDMESDKJOtVhLmnI=
+github.com/qiangli/yoke/pkg/core v0.0.0-20261203182421-65ff4efd2fd4/go.mod h1:V6lY820lMiE0XSCpG9iGNKTQze8tDlobm3rVF+wZRyM=
 github.com/qiangli/yoke/pkg/llmgw v0.0.0-20261203161817-bfab52b5cf1a h1:k4c8W8xsxCz0r0H4RzjExQXFOu/5WKf7HWo+WvyCD4o=
 github.com/qiangli/yoke/pkg/llmgw v0.0.0-20261203161817-bfab52b5cf1a/go.mod h1:qnFfvTf2RU1yod0Evh3RtVf799b0NcSp76lX3qELSa4=
 github.com/qiangli/yoke/pkg/llmgw v0.0.0-20261203164910-401451f50517 h1:m/N6yrInzLXoNAhPrVm2JHwbdfbK4cv10bQJRm7ljbY=
@@ -1167,6 +1172,8 @@ github.com/qiangli/yoke/pkg/llmgw v0.0.0-20261203171245-c182abd31322 h1:JBH9Jxt0
 github.com/qiangli/yoke/pkg/llmgw v0.0.0-20261203171245-c182abd31322/go.mod h1:qnFfvTf2RU1yod0Evh3RtVf799b0NcSp76lX3qELSa4=
 github.com/qiangli/yoke/pkg/llmgw v0.0.0-20261203175423-fba0eb8c2812 h1:duSXdl+PV198HxuIxEWmZ2PSohH1xgvqobIJD4Y2qxc=
 github.com/qiangli/yoke/pkg/llmgw v0.0.0-20261203175423-fba0eb8c2812/go.mod h1:qnFfvTf2RU1yod0Evh3RtVf799b0NcSp76lX3qELSa4=
+github.com/qiangli/yoke/pkg/llmgw v0.0.0-20261203182421-65ff4efd2fd4 h1:Xqz6EQeVEYQw234nleHL+/+nLIpH2MpFMmkZlckR9T4=
+github.com/qiangli/yoke/pkg/llmgw v0.0.0-20261203182421-65ff4efd2fd4/go.mod h1:qnFfvTf2RU1yod0Evh3RtVf799b0NcSp76lX3qELSa4=
 github.com/qiangli/yoke/pkg/oci v0.0.0-20261203161817-bfab52b5cf1a h1:0j0/uwmqf9ScDIeP9DuhHncK0+VgPUlcKixcf1tTH64=
 github.com/qiangli/yoke/pkg/oci v0.0.0-20261203161817-bfab52b5cf1a/go.mod h1:GGTsUmXMemeIwu/BlYiAuLZUdPIn5BDnod2tU1DXVQk=
 github.com/qiangli/yoke/pkg/oci v0.0.0-20261203164910-401451f50517 h1:wIAjLAK4DFnYsQJQtd3zw5aY729lefxHvy0kiuDgr/0=
@@ -1175,6 +1182,7 @@ github.com/qiangli/yoke/pkg/oci v0.0.0-20261203171245-c182abd31322 h1:Kg7Bn1zzHx
 github.com/qiangli/yoke/pkg/oci v0.0.0-20261203171245-c182abd31322/go.mod h1:GGTsUmXMemeIwu/BlYiAuLZUdPIn5BDnod2tU1DXVQk=
 github.com/qiangli/yoke/pkg/oci v0.0.0-20261203175423-fba0eb8c2812 h1:189oE/Hw5CHeypYjOpaFoG+vT7T2pZ9dwlJcXUbI/N4=
 github.com/qiangli/yoke/pkg/oci v0.0.0-20261203175423-fba0eb8c2812/go.mod h1:GGTsUmXMemeIwu/BlYiAuLZUdPIn5BDnod2tU1DXVQk=
+github.com/qiangli/yoke/pkg/oci v0.0.0-20261203182421-65ff4efd2fd4/go.mod h1:GGTsUmXMemeIwu/BlYiAuLZUdPIn5BDnod2tU1DXVQk=
 github.com/qiangli/yoke/pkg/provider v0.0.0-20261203161817-bfab52b5cf1a h1:78Q6Y9/wu7dx6fqpL0s296x8gD53AoAyVE97HAiflgw=
 github.com/qiangli/yoke/pkg/provider v0.0.0-20261203161817-bfab52b5cf1a/go.mod h1:p0yUuA4jVCMcbhp855EvkGBSRidmzhtrmPpjIe6yrzQ=
 github.com/qiangli/yoke/pkg/provider v0.0.0-20261203164910-401451f50517 h1:xdxgwGrNeySX5PfqjWaBHqxgFiHoOSTuraWu0UEfETs=
@@ -1183,6 +1191,8 @@ github.com/qiangli/yoke/pkg/provider v0.0.0-20261203171245-c182abd31322 h1:mnny1
 github.com/qiangli/yoke/pkg/provider v0.0.0-20261203171245-c182abd31322/go.mod h1:p0yUuA4jVCMcbhp855EvkGBSRidmzhtrmPpjIe6yrzQ=
 github.com/qiangli/yoke/pkg/provider v0.0.0-20261203175423-fba0eb8c2812 h1:6Wx1m51TeiCCcpmpzkrai3QpRScbAGwTVHsmOeXpXtM=
 github.com/qiangli/yoke/pkg/provider v0.0.0-20261203175423-fba0eb8c2812/go.mod h1:p0yUuA4jVCMcbhp855EvkGBSRidmzhtrmPpjIe6yrzQ=
+github.com/qiangli/yoke/pkg/provider v0.0.0-20261203182421-65ff4efd2fd4 h1:CRJmPLzMqMFxUAXBTPeD3RM6mNQcEeI4abwVP2q6Y1A=
+github.com/qiangli/yoke/pkg/provider v0.0.0-20261203182421-65ff4efd2fd4/go.mod h1:p0yUuA4jVCMcbhp855EvkGBSRidmzhtrmPpjIe6yrzQ=
 github.com/quic-go/go-ossfuzz-seeds v0.1.0 h1:APacT+iIaNF6fd8AGEiN3bT/Jtkd2jz4v4TzM7MFjy0=
 github.com/quic-go/go-ossfuzz-seeds v0.1.0/go.mod h1:3IOHRbJIc+L6YKMwfDtJAM9Vj9k0YY4muhuyUYk5tbk=
 github.com/quic-go/qpack v0.6.0 h1:g7W+BMYynC1LbYLSqRt8PBg5Tgwxn214ZZR34VIOjz8=
