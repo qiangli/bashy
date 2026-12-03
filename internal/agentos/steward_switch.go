@@ -30,6 +30,13 @@ import (
 
 const stewardRoomsSchema = "bashy-meet-permanent-rooms-v1"
 
+// stewardSwitchPostedMarker is printed (stderr) once the outcome of a switch
+// has been posted to the rooms. The meet hooks run `steward switch` in the
+// background and report a failure themselves only when this line is absent:
+// a command that died before posting (an unknown flag on an older bashy, say)
+// used to fail silently.
+const stewardSwitchPostedMarker = "steward switch: outcome posted"
+
 type stewardSwitchOptions struct {
 	Timeout time.Duration
 	AsJSON  bool
@@ -188,13 +195,20 @@ func postStewardSwitchToRoom(replyRoom, text string) error {
 
 func switchStewardAgent(ctx context.Context, out, errW io.Writer, agent string, opt stewardSwitchOptions) (*stewardSwitchResult, error) {
 	res, posted, err := switchStewardAgentOnce(ctx, out, errW, agent, opt)
+	defer func() {
+		if posted {
+			fmt.Fprintln(errW, stewardSwitchPostedMarker)
+		}
+	}()
 	if err != nil {
 		// A request from a room gets its failure reported in that room,
 		// unless the supervisor already did. Before, a failure from a chat
 		// request landed only in the shared room while the chat said
 		// "switched" (sprint 776). A terminal caller sees the error itself.
 		if !posted && strings.TrimSpace(opt.ReplyRoom) != "" {
-			_ = switchPostToStewardRoom(opt.ReplyRoom, fmt.Sprintf("steward switch to %s failed: %v", strings.TrimSpace(agent), err))
+			if perr := switchPostToStewardRoom(opt.ReplyRoom, fmt.Sprintf("steward switch to %s failed: %v", strings.TrimSpace(agent), err)); perr == nil {
+				posted = true
+			}
 		}
 		return nil, err
 	}

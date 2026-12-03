@@ -55,11 +55,12 @@ func TestStewardSwitchHook(t *testing.T) {
 		}
 	})
 
-	t.Run("a switch that exits non-zero reports itself", func(t *testing.T) {
+	t.Run("a switch that posted its own outcome is not reported again", func(t *testing.T) {
 		dir := t.TempDir()
 		exe := filepath.Join(dir, "fake-bashy")
 		done := filepath.Join(dir, "done")
-		if err := os.WriteFile(exe, []byte("#!/bin/sh\necho ran > "+done+"\nexit 3\n"), 0o755); err != nil {
+		script := "#!/bin/sh\necho '" + stewardSwitchPostedMarker + "' >&2\necho ran > " + done + "\nexit 1\n"
+		if err := os.WriteFile(exe, []byte(script), 0o755); err != nil {
 			t.Fatal(err)
 		}
 		if err := stewardSwitchHook(context.Background(), exe, "steward", "codex", ok, noPost); err != nil {
@@ -67,6 +68,33 @@ func TestStewardSwitchHook(t *testing.T) {
 		}
 		waitForFile(t, done)
 		time.Sleep(200 * time.Millisecond) // the hook goroutine must not post after it
+	})
+
+	// REGRESSION (sprint 776 live check): an older bashy refused --reply-room
+	// and exited 1 before posting anything, and the hook stayed silent.
+	t.Run("a switch that died before posting is reported", func(t *testing.T) {
+		dir := t.TempDir()
+		exe := filepath.Join(dir, "fake-bashy")
+		if err := os.WriteFile(exe, []byte("#!/bin/sh\necho 'unknown flag: --reply-room' >&2\nexit 1\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		posted := make(chan [2]string, 1)
+		post := func(ref, _, text string) (meet.Event, error) {
+			posted <- [2]string{ref, text}
+			return meet.Event{}, nil
+		}
+		ctx := meet.WithSwitchReplyRoom(context.Background(), "dm-zoe-steward")
+		if err := stewardSwitchHook(ctx, exe, "steward", "codex", ok, post); err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case got := <-posted:
+			if got[0] != "dm-zoe-steward" || !strings.Contains(got[1], "unknown flag") {
+				t.Fatalf("posted %q to %q", got[1], got[0])
+			}
+		case <-time.After(10 * time.Second):
+			t.Fatal("no failure post")
+		}
 	})
 
 	t.Run("a switch that cannot run is posted to the requesting room", func(t *testing.T) {
@@ -84,7 +112,7 @@ func TestStewardSwitchHook(t *testing.T) {
 		}
 		select {
 		case got := <-posted:
-			if got[0] != "dm-zoe-steward" || !strings.Contains(got[1], "canon-codex could not run") {
+			if got[0] != "dm-zoe-steward" || !strings.Contains(got[1], "canon-codex failed") {
 				t.Fatalf("posted %q to %q", got[1], got[0])
 			}
 		case <-time.After(10 * time.Second):

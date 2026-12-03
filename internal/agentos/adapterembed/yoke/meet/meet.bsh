@@ -6,9 +6,17 @@ here=${BASH_SOURCE[0]%/*}; [[ $here == "${BASH_SOURCE[0]}" ]] && here=.
 gomod="$here/go.mod"; [[ -f "$gomod" ]] || gomod="$here/../go.mod"
 ext=; [[ ${OS:-} == Windows_NT || ${OSTYPE:-} == msys* || ${OSTYPE:-} == cygwin* ]] && ext=.exe
 bin="${BASHY_ADAPTER_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/bashy/adapters}/yoke/meet$ext"
-if [[ ! -x "$bin" || "$here/main.go" -nt "$bin" || "$gomod" -nt "$bin" ]]; then
+stale=; [[ -x "$bin" && ! "$gomod" -nt "$bin" ]] || stale=1
+# Any source file, not just main.go: a change to another file of the adapter
+# (steward_switch.go, say) used to leave a stale binary running.
+for src in "$here"/*.go; do [[ -n $stale || ! "$src" -nt "$bin" ]] || stale=1; done
+if [[ -n $stale ]]; then
   mkdir -p "${bin%/*}"
   run_go() { if command -v go >/dev/null 2>&1; then go "$@"; else BASHY_HINTS=off BASHY_ADAPTER_INPROC=1 "${_bashy_self:-bashy}" go "$@"; fi; }
   (cd "$here" && GOWORK=off CGO_ENABLED=0 run_go build -buildvcs=false -trimpath -o "$bin.tmp.$$" . && { mv -f "$bin.tmp.$$" "$bin" || { rm -f "$bin.tmp.$$"; [[ -x "$bin" ]]; }; })
 fi
+# The adapter calls back into bashy (`steward switch` from a chat, say). It
+# must call the bashy that launched it, not whichever `bashy` is first on PATH:
+# a version mismatch there failed the switch silently (sprint 776 test).
+[[ -n $_bashy_self ]] && export BASHY_EXE="$_bashy_self"
 exec "$bin" "$@"
