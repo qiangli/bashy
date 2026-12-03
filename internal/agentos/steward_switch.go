@@ -17,7 +17,6 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/qiangli/yoke/pkg/fleet"
 	"github.com/qiangli/yoke/pkg/meet"
 )
 
@@ -63,11 +62,13 @@ func validateStewardAgentViaCatalog(name string) (string, error) {
 	if trimmed == "" {
 		return "", fmt.Errorf("steward switch: an agent name is required")
 	}
-	a, _, _, err := fleet.New().Binding(trimmed)
+	// The same resolution as `steward start --agent`: a full agent name, or a
+	// bare tool name ("codex") meaning that tool's best operable agent.
+	sel, err := selectStewardAgent(trimmed, "", 0)
 	if err != nil {
-		return "", fmt.Errorf("steward switch: %w (`bashy agent list` shows the fleet)", err)
+		return "", fmt.Errorf("steward switch: %s", strings.TrimPrefix(err.Error(), "steward start: "))
 	}
-	if canonical := strings.TrimSpace(a.Name); canonical != "" {
+	if canonical := strings.TrimSpace(sel.Chosen.Name); canonical != "" {
 		return canonical, nil
 	}
 	return trimmed, nil

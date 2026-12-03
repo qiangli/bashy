@@ -10,7 +10,6 @@ import (
 	"os/exec"
 	"strings"
 
-	"github.com/qiangli/yoke/pkg/fleet"
 	"github.com/qiangli/yoke/pkg/meet"
 )
 
@@ -24,11 +23,13 @@ func switchMeetPermanentRole(_ context.Context, role, agent string) error {
 	if role != "steward" {
 		return fmt.Errorf("switching the %s role is not supported", role)
 	}
-	a, _, _, err := fleet.New().Binding(strings.TrimSpace(agent))
+	// Same resolution as `steward start --agent`: a full agent name, or a bare
+	// tool name ("codex") meaning that tool's best operable agent.
+	sel, err := selectStewardAgent(strings.TrimSpace(agent), "", 0)
 	if err != nil {
-		return fmt.Errorf("%w (`bashy agent list` shows the fleet)", err)
+		return fmt.Errorf("%s", strings.TrimPrefix(err.Error(), "steward start: "))
 	}
-	canonical := strings.TrimSpace(a.Name)
+	canonical := strings.TrimSpace(sel.Chosen.Name)
 	if canonical == "" {
 		canonical = strings.TrimSpace(agent)
 	}

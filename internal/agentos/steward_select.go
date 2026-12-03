@@ -15,6 +15,10 @@ import (
 	"github.com/qiangli/yoke/pkg/llmbudget"
 )
 
+// stewardOperable reports whether a tool can run on this host; a var so tests
+// can select against the baseline catalog without the vendor CLIs installed.
+var stewardOperable = capability.Operable
+
 var stewardRandomIndex = func(n int) (int, error) {
 	v, err := rand.Int(rand.Reader, big.NewInt(int64(n)))
 	if err != nil {
@@ -144,9 +148,14 @@ func selectStewardAgent(name, tool string, band int) (*stewardSelection, error) 
 		}
 		a, t, m, err := cat.Binding(n)
 		if err != nil {
+			// A bare tool name ("codex", "muse") means "the best agent on that
+			// tool": select it exactly as --tool does instead of refusing.
+			if tt, ok := cat.Tool(n); ok {
+				return selectStewardAgent("", tt.Name, 0)
+			}
 			return nil, fmt.Errorf("steward start: %w (`bashy agent list` shows the fleet)", err)
 		}
-		if ok, reason := capability.Operable(t.Name); !ok {
+		if ok, reason := stewardOperable(t.Name); !ok {
 			return nil, fmt.Errorf("steward start: %s is not routable on this host: %s", n, reason)
 		}
 		c := describeStewardCandidate(cat, a, t, m)
@@ -165,6 +174,16 @@ func selectStewardAgent(name, tool string, band int) (*stewardSelection, error) 
 		return nil, fmt.Errorf("steward start: --band %d out of range (1-%d)", band, fleet.MaxBand)
 	}
 
+	// --tool narrows the candidates to that tool's agents. It used to be
+	// accepted and then ignored, so `--tool codex` could seat an opencode agent.
+	if tool = strings.TrimSpace(tool); tool != "" {
+		tt, ok := cat.Tool(tool)
+		if !ok {
+			return nil, fmt.Errorf("steward start: no tool %q (`bashy agent list` shows each agent's tool)", tool)
+		}
+		tool = tt.Name
+	}
+
 	agents, _ := cat.Agents()
 	sel := &stewardSelection{}
 	for _, a := range agents {
@@ -177,11 +196,14 @@ func selectStewardAgent(name, tool string, band int) (*stewardSelection, error) 
 		if err != nil {
 			continue // dangling: no band selects it, and `agents verify` owns that report
 		}
+		if tool != "" && t.Name != tool {
+			continue
+		}
 		c := describeStewardCandidate(cat, a, t, m)
 		if c.Band < band {
 			continue
 		}
-		if ok, reason := capability.Operable(t.Name); !ok {
+		if ok, reason := stewardOperable(t.Name); !ok {
 			sel.Skipped = append(sel.Skipped, stewardSkip{a.Name, reason})
 			continue
 		}
@@ -204,9 +226,13 @@ func selectStewardAgent(name, tool string, band int) (*stewardSelection, error) 
 			}
 			hint = " — skipped: " + strings.Join(parts, ", ")
 		}
-		return nil, fmt.Errorf("steward start: no operable agent at band L%d or above%s. "+
+		using := ""
+		if tool != "" {
+			using = " using " + tool
+		}
+		return nil, fmt.Errorf("steward start: no operable agent%s at band L%d or above%s. "+
 			"`bashy agent list --min-band %d` shows the roster; --band lowers the bar "+
-			"(and --agent names one outright)", band, hint, band)
+			"(and --agent names one outright)", using, band, hint, band)
 	}
 
 	sort.SliceStable(sel.Runners, func(i, j int) bool { return lessStewardCandidate(sel.Runners[i], sel.Runners[j]) })
