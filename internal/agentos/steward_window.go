@@ -290,11 +290,49 @@ func tailLines(s string, n int) string {
 	return strings.Join(lines, " ")
 }
 
+// ensureUserBinPath adds the person's own bin folders to PATH. The app's verbs
+// run under the meet service, whose PATH is the service's, not the person's
+// login shell's: on the dev box it lacked ~/.local/bin, so claude, muse and agy
+// looked "not installed" to the agent picker, and a steward started from the
+// app would inherit the same short PATH.
+func ensureUserBinPath() {
+	home, _ := os.UserHomeDir()
+	var dirs []string
+	if d := strings.TrimSpace(os.Getenv("DHNT_BIN_DIR")); d != "" {
+		dirs = append(dirs, d)
+	}
+	if home != "" {
+		dirs = append(dirs, filepath.Join(home, ".local", "bin"), filepath.Join(home, "bin"), filepath.Join(home, "go", "bin"))
+	}
+	dirs = append(dirs, "/opt/homebrew/bin", "/usr/local/bin")
+	have := map[string]bool{}
+	cur := filepath.SplitList(os.Getenv("PATH"))
+	for _, d := range cur {
+		have[d] = true
+	}
+	var add []string
+	for _, d := range dirs {
+		if have[d] {
+			continue
+		}
+		if fi, err := os.Stat(d); err == nil && fi.IsDir() {
+			add = append(add, d)
+			have[d] = true
+		}
+	}
+	if len(add) > 0 {
+		_ = os.Setenv("PATH", strings.Join(append(cur, add...), string(os.PathListSeparator)))
+	}
+}
+
 func newStewardWindowCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:    "window",
 		Short:  "the Steward app's verbs (status, start, stop); used by meet",
 		Hidden: true,
+		PersistentPreRun: func(*cobra.Command, []string) {
+			ensureUserBinPath()
+		},
 	}
 	status := &cobra.Command{
 		Use:   "status",

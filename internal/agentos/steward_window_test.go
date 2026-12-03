@@ -216,3 +216,23 @@ func TestStewardAppStartClearsStoppedByUser(t *testing.T) {
 		t.Fatal("a deliberate Start left the stopped-by-you mark")
 	}
 }
+
+// Live on the dev box (sprint 780): the meet service's PATH lacked ~/.local/bin,
+// so the app's agent picker hid claude, muse and agy.
+func TestEnsureUserBinPathAddsLocalBin(t *testing.T) {
+	home := t.TempDir()
+	if err := os.MkdirAll(home+"/.local/bin", 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", home)
+	t.Setenv("PATH", "/usr/bin:/bin")
+	ensureUserBinPath()
+	if !strings.Contains(os.Getenv("PATH"), home+"/.local/bin") {
+		t.Fatalf("PATH = %q, want it to include ~/.local/bin", os.Getenv("PATH"))
+	}
+	before := os.Getenv("PATH")
+	ensureUserBinPath()
+	if os.Getenv("PATH") != before {
+		t.Fatalf("second call changed PATH again: %q", os.Getenv("PATH"))
+	}
+}
