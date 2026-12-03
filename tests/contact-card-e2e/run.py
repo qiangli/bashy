@@ -195,11 +195,15 @@ class Journey:
                  "--env", "BASHY_ACP=1", "--env", f"BASHY_CLOUDBOX_URL={CONTROL}",
                  "--env", "PATH=/state:/fixture:/usr/local/bin:/usr/bin:/bin",
                  "--env", "OUTPOST_BASHY_BIN=/fixture/bashy", "--env", f"OLLAMA_HOST={MODEL}",
-                 "--env", "GENIE_MODEL_ID=contact-fixture", "--env", "BASHY_STEWARD_DAILY_USD=1"],
+                 "--env", "GENIE_MODEL_ID=contact-fixture", "--env", "BASHY_STEWARD_DAILY_USD=1",
+                 "--env", "SSL_CERT_FILE=/state/fixture-ca.pem"],
                 ["/bin/sh", "-c", "exec sleep 3600"],
             )
         self.fixture = self.wait("control fake on B", lambda: self.get_json("b", "/fixture"))
         require(self.get_json("a", "/fixture") == self.fixture, "A cannot reach the shared control fixture")
+        # Trust only the fixture's self-signed certificate inside the sandbox.
+        for directory in self.state.values():
+            (directory / "fixture-ca.pem").write_text(self.fixture["tls_cert"])
         for side, directory in self.state.items():
             owner = self.owner(side)
             config = directory / "config" / "matrix" / "agent.json"
@@ -225,7 +229,7 @@ class Journey:
             self.bashy("a", "profile", "card", "set", "--circle", circle, f"display_name={name}")
         self.bashy("a", "profile", "card", "set", "--circle", "family", "phones=555-0100")
         self.bashy("a", "profile", "card", "agent", "add", "--circle", "team", "@steward",
-                   "--sphere-chat", "--a2a", CONTROL + "/agent-card")
+                   "--sphere-chat", "--a2a", "https://contact-control:18443/agent-card")
         self.bashy("b", "profile", "card", "set", "--circle", "family", "display_name=B Family")
         self.bashy("b", "profile", "visibility", "members")
         status, _, raw = self.request("a", "/api/v1/profile", token=self.owner("a")["token"])

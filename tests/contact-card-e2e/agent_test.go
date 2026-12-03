@@ -13,7 +13,7 @@ import (
 	"github.com/qiangli/yoke/pkg/fleet"
 )
 
-const fixtureBase = "http://contact-control:" + controlPort
+const fixtureBase = "https://contact-control:" + controlTLSPort
 
 func mountTaskPeer(mux *http.ServeMux) {
 	var calls atomic.Int64

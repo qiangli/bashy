@@ -3,14 +3,19 @@ package contactcard
 import (
 	"bytes"
 	"context"
+	"crypto/ecdsa"
 	"crypto/ed25519"
+	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/tls"
 	"crypto/x509"
+	"crypto/x509/pkix"
 	"encoding/hex"
 	"encoding/json"
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"math/big"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -38,6 +43,10 @@ import (
 
 const controlPort = "18080"
 const relayPort = "18081"
+
+// controlTLSPort serves the same fixture over HTTPS (self-signed for
+// contact-control) so HTTPS-only clients such as herald can reach it.
+const controlTLSPort = "18443"
 const relayName = "contact-relay"
 
 type fixtureOwner struct {
@@ -49,6 +58,27 @@ type fixtureOwner struct {
 type fixture struct {
 	Owners    map[string]fixtureOwner `json:"owners"`
 	TicketKey string                  `json:"ticket_key"`
+	TLSCert   string                  `json:"tls_cert"`
+}
+
+// fixtureTLS returns a self-signed certificate for the control fixture's name.
+func fixtureTLS(t *testing.T) (tls.Certificate, string) {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmpl := &x509.Certificate{
+		SerialNumber: big.NewInt(time.Now().UnixNano()), Subject: pkix.Name{CommonName: "contact-control"},
+		DNSNames: []string{"contact-control"}, NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(24 * time.Hour),
+		KeyUsage: x509.KeyUsageDigitalSignature | x509.KeyUsageCertSign, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+		BasicConstraintsValid: true, IsCA: true,
+	}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key}, string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}))
 }
 
 type control struct {
@@ -349,11 +379,21 @@ func TestServeControl(t *testing.T) {
 			TicketKey: string(pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der}))},
 		fakeURL: fake.URL(), relayID: relay.ID(), key: key, peers: make(map[string]string),
 	}
+	cert, certPEM := fixtureTLS(t)
+	c.TLSCert = certPEM
 	for _, name := range []string{"a", "b", "observer"} {
 		email := name + "@" + "example.invalid"
 		c.Owners[name] = fixtureOwner{Email: email, Host: "card-" + name, Token: fake.AddOwner(email)}
 	}
-	testServer(t, ":"+controlPort, c.handler(httputil.NewSingleHostReverseProxy(base)))
+	handler := c.handler(httputil.NewSingleHostReverseProxy(base))
+	tlsListener, err := tls.Listen("tcp", ":"+controlTLSPort, &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS12})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tlsServer := &http.Server{Handler: handler, ReadHeaderTimeout: 5 * time.Second}
+	go func() { _ = tlsServer.Serve(tlsListener) }()
+	defer tlsServer.Close()
+	testServer(t, ":"+controlPort, handler)
 }
 
 // TestServeModel exposes the loopback model endpoint in A's network namespace.
