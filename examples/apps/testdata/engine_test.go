@@ -83,6 +83,12 @@ type fake struct {
 
 func (d *fake) call(a []string, _ Limits, asJSON bool) (map[string]any, error) {
 	d.calls = append(d.calls, append([]string{}, a...))
+	if len(a) > 2 && a[1] == "site" && a[2] == "explore" {
+		if !d.noSite && len(a) > 3 && a[3] == cal {
+			return map[string]any{"url": cal, "agent_block": site, "agents_txt": map[string]any{"site": cal, "shape": "/shape", "mcp": "/mcp"}, "agent": map[string]any{}, "bashy_shaped": map[string]any{}}, nil
+		}
+		return nil, errors.New("not an agent-ready site")
+	}
 	switch a[1] {
 	case "inventory":
 		return map[string]any{"os": "windows", "rows": []any{map[string]any{"item": "fixture-cli", "status": "ready"}}}, nil
@@ -113,11 +119,10 @@ func (d *fake) call(a []string, _ Limits, asJSON bool) (map[string]any, error) {
 	return map[string]any{"results": []any{map[string]any{"title": "Alpine Calendar", "url": cal, "snippet": "A family calendar", "retrieved_at": "2026-12-03"}, map[string]any{"title": "Boreal Messages", "url": messages, "snippet": "Messaging and school messages", "retrieved_at": "2026-12-03"}}}, nil
 }
 func (d *fake) fetch(u string, _ Limits, same bool) (string, []byte, error) {
-	if !same {
-		panic("site fetch must stay same origin")
-	}
-	if !d.noSite && (u == cal || u == cal+"agents.txt") {
-		return u, []byte(site), nil
+	// Site probing must go through `bashy site explore` (fake.call), never
+	// through this direct fetch door. Only the registry door uses fetch.
+	if u == cal || strings.HasPrefix(u, cal) && !strings.Contains(u, "?") {
+		panic("site probing used the direct fetch door")
 	}
 	if strings.Contains(u, "?") {
 		return u, []byte(`{"servers":[]}`), nil
@@ -234,7 +239,9 @@ func TestSiteBlockWinsEqualCandidate(t *testing.T) {
 	a := record("Alpine", cal, nil, today, 30, []Fact{fact("topics", []string{"calendar"}, cal, today)})
 	b := record("Boreal", messages, nil, today, 30, []Fact{fact("topics", []string{"calendar"}, messages, today)})
 	d := &fake{}
-	f, e := siteFacts(a, c, today, d.fetch)
+	f, e := siteFacts(a, c, today, func(u string) (map[string]any, error) {
+		return d.call([]string{"bashy", "site", "explore", u, "--json"}, c.Limits, true)
+	})
 	if e != nil || len(f) == 0 {
 		t.Fatalf("agent block: %v", e)
 	}
@@ -418,29 +425,24 @@ func TestCompleteAgentReadySiteDescription(t *testing.T) {
 	c, _ := fixture(t)
 	publisher := "alpine.example"
 	r := record("Alpine", cal, &publisher, today, 30, nil)
-	agents := site + "bashy: bashy site attach https://alpine.example/\n"
-	card := `{"schema_version":"mcp-server-card-v1","endpoint":"https://alpine.example/mcp","tools":["shape_wish","shape_verify"]}`
-	called := map[string]bool{}
-	fetcher := func(u string, _ Limits, same bool) (string, []byte, error) {
-		if !same {
-			t.Fatal("cross-origin allowed")
+	called := []string{}
+	explore := func(u string) (map[string]any, error) {
+		called = append(called, u)
+		if u != cal {
+			t.Fatalf("explore called for %s", u)
 		}
-		called[u] = true
-		switch u {
-		case cal:
-			return u, []byte(site), nil
-		case cal + "agents.txt":
-			return u, []byte(agents), nil
-		case cal + ".well-known/mcp/server-card.json":
-			return u, []byte(card), nil
-		}
-		return "", nil, errors.New("HTTP 404")
+		return map[string]any{
+			"url":         cal,
+			"agent_block": site + "bashy: bashy site attach https://alpine.example/\n",
+			"agents_txt":  map[string]any{"site": cal, "shape": "/shape", "mcp": "https://alpine.example/mcp", "bashy": "bashy site attach https://alpine.example/"},
+			"agent":       map[string]any{},
+		}, nil
 	}
-	facts, e := siteFacts(r, c, today, fetcher)
+	facts, e := siteFacts(r, c, today, explore)
 	if e != nil {
 		t.Fatal(e)
 	}
-	if len(called) != 3 || len(facts) != 5 {
+	if len(called) != 1 || len(facts) != 3 || !hasField(facts, "site_description") || !hasField(facts, "publisher") || !hasField(facts, "terms") {
 		t.Fatalf("site surfaces: %v %s", called, quote(facts))
 	}
 	r.Evidence = facts
@@ -448,17 +450,34 @@ func TestCompleteAgentReadySiteDescription(t *testing.T) {
 	if candidate.Route != "site" || candidate.NextAction != "add" || *candidate.Inputs["openness"].Value != 100 || *candidate.Inputs["effort"].Value != 100 {
 		t.Fatalf("site route: %s", quote(candidate))
 	}
-	card = `{"schema_version":"mcp-server-card-v1","endpoint":"http://alpine.example/mcp","tools":["shape_wish"]}`
-	unsafe, e := siteFacts(r, c, today, fetcher)
+	unsafeExplore := func(u string) (map[string]any, error) {
+		return map[string]any{
+			"url":         cal,
+			"agent_block": site,
+			"agents_txt":  map[string]any{"site": cal, "shape": "/shape", "mcp": "http://alpine.example/mcp", "bashy": "bashy site attach https://alpine.example/"},
+			"agent":       map[string]any{},
+		}, nil
+	}
+	unsafe, e := siteFacts(r, c, today, unsafeExplore)
 	if e != nil || hasField(unsafe, "terms") {
 		t.Fatalf("unsafe card allowed site add: %v %s", e, quote(unsafe))
+	}
+	privateFacts, e := siteFacts(record("Alpine", "https://127.0.0.1/", &publisher, today, 30, nil), c, today, explore)
+	if e == nil || len(privateFacts) != 0 {
+		t.Fatalf("private site probed: %v %v", privateFacts, e)
+	}
+	crossOrigin := func(u string) (map[string]any, error) {
+		return map[string]any{"url": "https://mirror.example/", "agent_block": site, "agents_txt": map[string]any{"mcp": "/mcp", "shape": "/shape"}}, nil
+	}
+	if _, e = siteFacts(r, c, today, crossOrigin); e == nil || !strings.Contains(e.Error(), "cross-origin") {
+		t.Fatalf("cross-origin explore accepted: %v", e)
 	}
 }
 func TestSiteSourceCapAndLocalDoorFallback(t *testing.T) {
 	c, s := fixture(t)
 	r := record("Alpine", cal, nil, today, 30, nil)
-	_, e := siteFacts(r, c, today, func(u string, _ Limits, _ bool) (string, []byte, error) {
-		return u, bytes.Repeat([]byte{'x'}, int(c.Limits.Bytes)+1), nil
+	_, e := siteFacts(r, c, today, func(u string) (map[string]any, error) {
+		return map[string]any{"url": u, "agent_block": string(bytes.Repeat([]byte{'x'}, int(c.Limits.Bytes)+1))}, nil
 	})
 	if e == nil || !strings.Contains(e.Error(), "size limit") {
 		t.Fatalf("site cap: %v", e)

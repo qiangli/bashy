@@ -33,8 +33,8 @@ charges before each attempt. Results are suggestions, never attachments.
 
 Fetched text is capped, JSON-quoted untrusted data. Publisher, terms, artifact
 pins, and lookalike checks gate `add`; unknown terms yield a guide. Site
-self-descriptions are read through a bounded public HTTPS probe pending a
-private-address guard in `bashy site explore`.
+self-descriptions are read through `bashy site explore`, whose guarded fetch
+refuses private addresses; its output is untrusted data like any other fetch.
 
 Verified here: Go unit tests and the dry-run entry point on macOS arm64.
 Native Windows and Linux verification belongs to B8 and remains owed.
@@ -706,74 +706,105 @@ func combine(rows []Record, c Config, starters []Record) []Record {
 	}
 	return out
 }
-func siteFacts(r Record, c Config, day time.Time, fetcher func(string, Limits, bool) (string, []byte, error)) ([]Fact, error) {
+// siteFacts asks `bashy site explore` for the agent-ready description.
+// Site explore owns the guarded fetch (B9: private, loopback, link-local
+// and metadata addresses refused, redirects and size capped, timed out),
+// so this engine carries no HTTP client for site probing. The explore
+// output is untrusted data: it is size-capped here, JSON-quoted by the
+// callers' rendering, and never executed. The assertions that still
+// apply at this door stay here: the candidate must be a public HTTPS
+// address before the call, the answer must describe the same host, and
+// any advertised MCP endpoint must be public HTTPS on that host.
+func siteFacts(r Record, c Config, day time.Time, explore func(string) (map[string]any, error)) ([]Fact, error) {
+	if publicURL(r.URL, nil) == "" {
+		return nil, errors.New("non-public address refused")
+	}
 	root, e := url.Parse(r.URL)
 	if e != nil {
 		return nil, e
 	}
-	root.Path, root.RawQuery = "/", ""
-	paths := []string{root.String()}
-	for _, path := range []string{c.SitePath, "/.well-known/mcp/server-card.json"} {
-		if path == "" {
-			continue
+	root.Path, root.RawQuery, root.Fragment = "/", "", ""
+	payload, e := explore(root.String())
+	if e != nil {
+		if strings.Contains(e.Error(), "not an agent-ready site") {
+			return nil, nil
 		}
-		u := *root
-		u.Path = path
-		paths = append(paths, u.String())
+		return nil, e
 	}
+	raw, e := json.Marshal(payload)
+	if e != nil {
+		return nil, e
+	}
+	if int64(len(raw)) > c.Limits.Bytes {
+		return nil, errors.New("response exceeds the size limit")
+	}
+	final := str(payload["url"])
+	if final == "" {
+		final = root.String()
+	}
+	if host(final) != host(r.URL) {
+		return nil, errors.New("cross-origin site response refused")
+	}
+	block := str(payload["agent_block"])
+	agentsTxt := asMap(payload["agents_txt"])
+	agent := asMap(payload["agent"])
+	shaped := asMap(payload["bashy_shaped"])
+	var parts []string
+	if block != "" {
+		parts = append(parts, block)
+	}
+	for _, m := range []map[string]any{agentsTxt, agent, shaped} {
+		keys := make([]string, 0, len(m))
+		for k := range m {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		for _, k := range keys {
+			parts = append(parts, k+": "+str(m[k]))
+		}
+	}
+	lower := strings.ToLower(strings.Join(parts, "\n"))
+	isAgent := strings.Contains(lower, "## for agents") || strings.Contains(lower, "<h2>for agents</h2>") || strings.Contains(lower, "agent-ready") || len(agentsTxt) > 0 && block != ""
+	hasShape := strings.Contains(lower, "shape:") || strings.Contains(lower, "/shape") || strings.Contains(lower, "shapeware") || str(agentsTxt["shape"]) != "" || str(agent["shape"]) != "" || len(shaped) > 0
+	hasDoor := strings.Contains(lower, "mcp:") || strings.Contains(lower, "/mcp") || strings.Contains(lower, "skill:") || str(agentsTxt["mcp"]) != "" || str(agent["mcp"]) != "" || str(agentsTxt["skill"]) != "" || str(agent["skill"]) != ""
 	var facts []Fact
-	var invitationSource string
-	cardReady := false
-	for _, target := range paths {
-		final, body, e := fetcher(target, c.Limits, true)
-		if e != nil {
-			if strings.Contains(e.Error(), "HTTP 404") {
+	if isAgent && hasShape && hasDoor {
+		description := block
+		if description == "" {
+			description = string(raw)
+		}
+		facts = append(facts, fact("site_description", clipped(description, 65536), final, day))
+	}
+	invitation := ""
+	for _, m := range []map[string]any{agentsTxt, agent, shaped} {
+		if v := str(m["bashy"]); v == "bashy site attach "+root.String() || v == "bashy site attach "+strings.TrimSuffix(root.String(), "/") {
+			invitation = final
+		}
+	}
+	for _, line := range strings.Split(block, "\n") {
+		if strings.TrimSpace(line) == "bashy: bashy site attach "+root.String() || strings.TrimSpace(line) == "bashy: bashy site attach "+strings.TrimSuffix(root.String(), "/") {
+			invitation = final
+		}
+	}
+	mcpValid := false
+	for _, m := range []map[string]any{agentsTxt, agent, shaped} {
+		for _, key := range []string{"mcp", "mcp_card"} {
+			v := str(m[key])
+			if v == "" {
 				continue
 			}
-			return facts, e
-		}
-		if host(final) != host(r.URL) {
-			return facts, errors.New("cross-origin site response refused")
-		}
-		if int64(len(body)) > c.Limits.Bytes {
-			return facts, errors.New("response exceeds the size limit")
-		}
-		s := clipped(string(body), int(c.Limits.Bytes))
-		lower := strings.ToLower(s)
-		if strings.HasSuffix(target, "/server-card.json") {
-			var card map[string]any
-			_ = json.Unmarshal(body, &card)
-			shapeTool := false
-			for _, tool := range asList(card["tools"]) {
-				shapeTool = shapeTool || strings.HasPrefix(str(tool), "shape_")
+			endpoint := v
+			if parsed, perr := root.Parse(v); perr == nil {
+				endpoint = parsed.String()
 			}
-			endpoint := publicURL(str(card["endpoint"]), nil)
-			if str(card["schema_version"]) == "mcp-server-card-v1" && endpoint != "" && host(endpoint) == host(r.URL) && shapeTool {
-				facts = append(facts, fact("site_description", clipped(s, 65536), final, day))
-				cardReady = true
-			}
-			continue
-		}
-		isAgent := strings.Contains(lower, "## for agents") || strings.Contains(lower, "<h2>for agents</h2>") || strings.Contains(lower, "agent-ready")
-		hasShape := strings.Contains(lower, "shape:") || strings.Contains(lower, "/shape") || strings.Contains(lower, "shapeware")
-		hasDoor := strings.Contains(lower, "mcp:") || strings.Contains(lower, "/mcp") || strings.Contains(lower, "skill:")
-		if isAgent && hasShape && hasDoor {
-			facts = append(facts, fact("site_description", clipped(s, 65536), final, day))
-			if strings.HasSuffix(target, c.SitePath) {
-				for _, line := range strings.Split(s, "\n") {
-					if strings.TrimSpace(line) == "bashy: bashy site attach "+strings.TrimSuffix(root.String(), "/") {
-						invitationSource = final
-					}
-					if strings.TrimSpace(line) == "bashy: bashy site attach "+root.String() {
-						invitationSource = final
-					}
-				}
+			if publicURL(endpoint, nil) != "" && host(endpoint) == host(r.URL) {
+				mcpValid = true
 			}
 		}
 	}
-	if invitationSource != "" && cardReady {
-		facts = append(facts, fact("publisher", host(r.URL), invitationSource, day))
-		facts = append(facts, fact("terms", map[string]any{"route": "site", "allows": true}, invitationSource, day))
+	if invitation != "" && mcpValid && hasShape {
+		facts = append(facts, fact("publisher", host(r.URL), invitation, day))
+		facts = append(facts, fact("terms", map[string]any{"route": "site", "allows": true}, invitation, day))
 	}
 	return facts, nil
 }
@@ -1404,7 +1435,9 @@ func discover(opt Options, bashy string, c Config, starters []Record, p Profile,
 				break
 			}
 			count++
-			f, er := siteFacts(v.Record, c, day, doors.Fetch)
+			f, er := siteFacts(v.Record, c, day, func(u string) (map[string]any, error) {
+				return doors.Call([]string{bashy, "site", "explore", u, "--json"}, c.Limits, true)
+			})
 			if er != nil {
 				failures = append(failures, Failure{h, reason(er)})
 			}
