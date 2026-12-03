@@ -3,12 +3,14 @@ id: f2ff7e5a31fb
 kind: feature
 title: S5 genie as the steward front + daily budget cap
 seq: 3379
-status: todo
+status: doing
 priority: p2
 labels:
     - steward
     - genie
 created: 2026-12-03T01:19:22.966993Z
+weave: 8
+assignee: muse-wonder
 sprint: 776
 sprint_id: 60873d69-7da5-5da8-ae0a-2b28ec9a5fe5
 sprint_title: 'Always-on steward: switchable agent, one chat door, shared agent memory'
@@ -24,3 +26,9 @@ Scope refinement (manager, 2026-12-02):
 
 Worker rules (manager, sprint 776): stay inside the named package(s); run only the targeted package tests listed (no repo-wide builds/tests on this host; disk is tight); commit trailers Sprint: #776 / Story: #<this seq> / Story-ID: f2ff7e5a31fb / Agent: <your binding>; push your branch; submit with the diff summary and test output.
 
+claude-opus5.5 rejected story f2ff7e5a: Review of df9ef1e5 (manager). Blocking: (1) genie's ANSWER and the 'budget reached' notice go only to errW (supervisor stderr), then watch.commit() marks the messages handled. The sender never sees the reply and the message is silently swallowed. Deliver every answer/notice to where the message came from: post to the steward meet room (meet.Post as steward switch does) and, for seat/bus messages, reply to the sender principal on the bus. Only commit after delivery succeeded; on delivery failure, fall through to the relay. Add tests: answered message produces a delivered reply (fake the post/reply seams) and is not committed when delivery fails. (2) The cap is USD but each relay is charged a constant 0.01: if chat/delegate results expose the real cost use it; otherwise say in --help and the env doc that the cap counts relays at a fixed estimate. Keep everything else; tests stay go test ./internal/agentos/ -run 'Steward|Mediator'.
+
+Rework (manager review 2026-12-02, first attempt df9ef1e5 on branch s776-s5-genie-wip): start by merging origin/s776-s5-genie-wip into your branch, then fix:
+1. BLOCKING: genie's ANSWER and the 'budget reached' notice only go to errW, then watch.commit() marks the messages handled, so the sender never sees a reply. Deliver every answer/notice: post to the steward meet room (meet.Post("steward","steward",text), as steward_switch.go does) and, for SEAT/bus messages, reply to the sender principal on the bus. Make both delivery paths package-level func vars. Commit only after delivery succeeded; on failure fall through to the normal relay.
+2. The cap is USD but each relay costs a fixed 0.01: use real cost if the chat result exposes it, otherwise document in --help and the env doc comment that the cap counts relays at a fixed estimate.
+Tests: answered message -> delivered reply (fakes); failed delivery -> not committed, batch relays.
