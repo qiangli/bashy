@@ -32,7 +32,7 @@ const (
 	appAddr = "127.0.0.1:22749"
 	appURL  = "http://" + appAddr + "/"
 
-	stewardQuery = "dm=steward"
+	stewardQuery = "app=steward"
 )
 
 type extraItem struct {
@@ -174,9 +174,9 @@ func adminURL() (string, error) {
 	return u, validURL(u)
 }
 
-// The Steward item opens one window: the private chat with the steward, with
-// controls to switch its agent and start or stop it (sprint 780). Closing the
-// window, or quitting the tray, leaves the steward as it is.
+// The Steward item opens the Steward app: only the private chat with the
+// steward, with controls to switch its agent and start or stop it (sprint 780).
+// Closing the window, or quitting the tray, leaves the steward as it is.
 const (
 	stewardMenuTitle   = "Steward"
 	stewardMenuTooltip = "Chat with the steward, switch its agent, start or stop it"

@@ -5,95 +5,141 @@ package agentos
 
 import (
 	"bytes"
+	"context"
+	"io"
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/qiangli/yoke/pkg/meet"
+	"github.com/qiangli/yoke/pkg/steward"
 )
 
-func fakeStewardTerminal(t *testing.T) *[][]string {
+// stubStewardLaunch makes `steward start` select name and record the spawn
+// instead of launching an agent.
+func stubStewardLaunch(t *testing.T, name string) *int {
 	t.Helper()
-	var opened [][]string
-	old := openStewardTerminal
-	openStewardTerminal = func(exe string, args []string) error {
-		opened = append(opened, append([]string{exe}, args...))
-		return nil
+	spawned := 0
+	oldSelect, oldSpawn := selectHostStewardAgent, spawnStewardChild
+	t.Cleanup(func() { selectHostStewardAgent, spawnStewardChild = oldSelect, oldSpawn })
+	selectHostStewardAgent = func(string, string, int) (*stewardSelection, error) {
+		return &stewardSelection{Chosen: stewardCandidate{Name: name, Binding: "codex:gpt", Tool: "codex", Band: 4}, Explicit: true}, nil
 	}
-	t.Cleanup(func() { openStewardTerminal = old })
-	return &opened
+	spawnStewardChild = func(stewardStartOptions, string) (int, error) {
+		spawned++
+		return os.Getpid(), nil
+	}
+	return &spawned
 }
 
-// Start with no steward running opens a terminal for the attended seat claim,
-// on the resolved agent; the web window never takes the seat itself.
-func TestStewardWindowStartOpensAttendedTerminal(t *testing.T) {
-	hermeticStewardEnv(t)
-	isolatedStewardFleet(t)
-	opened := fakeStewardTerminal(t)
+// privateStewardRegistry points the seat store at a test-private registry.
+func privateStewardRegistry(t *testing.T) {
+	t.Helper()
+	root := t.TempDir()
+	old := stewardStoreOptions
+	stewardStoreOptions = func() []steward.Option { return []steward.Option{steward.WithRegistryRoot(root)} }
+	t.Cleanup(func() { stewardStoreOptions = old })
+}
 
-	msg, err := stewardWindowStart("/bin/bashy", "codex")
+func TestStewardAppVerifierApprovesOnlyTheTypedEpoch(t *testing.T) {
+	c := steward.Capability{FromEpoch: 7}
+	if at, err := (stewardAppVerifier{typed: "7"}).VerifyCapability(context.Background(), c); err != nil || !at.Approved || at.Channel != "steward-app" || at.Grade != steward.GradeAudit {
+		t.Fatalf("typed 7 for epoch 7: %+v, %v", at, err)
+	}
+	if at, _ := (stewardAppVerifier{typed: "6"}).VerifyCapability(context.Background(), c); at.Approved || !strings.Contains(at.Why, "expected 7") {
+		t.Fatalf("typed 6 for epoch 7 approved or unexplained: %+v", at)
+	}
+}
+
+// The operator's ask (sprint 780): Start from the app takes the seat and
+// starts the steward in process. No terminal, and the seat is really taken.
+func TestStewardAppStartTakesTheSeatInProcess(t *testing.T) {
+	isolatedStewardFleet(t)
+	hermeticStewardEnv(t)
+	privateStewardRegistry(t)
+	t.Setenv(steward.EpochEnv, "")
+	spawned := stubStewardLaunch(t, "codex-app")
+
+	st, err := openHostStewardStore()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(*opened) != 1 {
-		t.Fatalf("terminals opened = %d, want 1", len(*opened))
+	before, _ := st.Status(time.Now())
+	msg, err := stewardAppStart("codex", "0", io.Discard)
+	if err != nil {
+		t.Fatalf("stewardAppStart: %v", err)
 	}
-	argv := strings.Join((*opened)[0], " ")
-	if !strings.HasPrefix(argv, "/bin/bashy steward window attend --agent codex") {
-		t.Fatalf("terminal runs %q, want steward window attend on a codex agent", argv)
+	after, err := st.Status(time.Now())
+	if err != nil {
+		t.Fatal(err)
 	}
-	if !strings.Contains(msg, "type the epoch") {
-		t.Fatalf("message = %q, want it to tell the person what to do", msg)
+	if after.Authority.Vacant || after.Authority.Epoch <= before.Authority.Epoch {
+		t.Fatalf("seat not taken: before %+v after %+v", before.Authority, after.Authority)
 	}
-}
-
-func TestStewardWindowStartRefusesUnknownAgent(t *testing.T) {
-	hermeticStewardEnv(t)
-	isolatedStewardFleet(t)
-	opened := fakeStewardTerminal(t)
-	if _, err := stewardWindowStart("/bin/bashy", "no-such-agent-xyz"); err == nil {
-		t.Fatal("unknown agent accepted")
-	}
-	if len(*opened) != 0 {
-		t.Fatalf("a terminal opened for an unknown agent: %v", *opened)
+	if *spawned != 1 || !strings.Contains(msg, "running on") {
+		t.Fatalf("spawned=%d msg=%q, want the supervisor started", *spawned, msg)
 	}
 }
 
-// A running steward is left alone: Start says so and opens nothing.
-func TestStewardWindowStartLeavesARunningStewardAlone(t *testing.T) {
-	hermeticStewardEnv(t)
+func TestStewardAppStartRefusesAWrongEpochAndChangesNothing(t *testing.T) {
 	isolatedStewardFleet(t)
-	opened := fakeStewardTerminal(t)
+	hermeticStewardEnv(t)
+	privateStewardRegistry(t)
+	spawned := stubStewardLaunch(t, "codex-app")
+	if _, err := stewardAppStart("codex", "41", io.Discard); err == nil || !strings.Contains(err.Error(), "epoch") {
+		t.Fatalf("wrong epoch: err = %v, want an epoch refusal", err)
+	}
+	st, _ := openHostStewardStore()
+	view, _ := st.Status(time.Now())
+	if !view.Authority.Vacant || *spawned != 0 {
+		t.Fatalf("a wrong epoch changed something: vacant=%v spawned=%d", view.Authority.Vacant, *spawned)
+	}
+}
+
+func TestStewardAppStartCheckLeavesARunningStewardAlone(t *testing.T) {
+	isolatedStewardFleet(t)
+	hermeticStewardEnv(t)
+	privateStewardRegistry(t)
 	if err := saveStewardSession(&stewardSession{Agent: "codex-running", SupervisorPID: os.Getpid()}); err != nil {
 		t.Fatal(err)
 	}
-	msg, err := stewardWindowStart("/bin/bashy", "claude")
-	if err != nil {
-		t.Fatal(err)
+	_, already, err := stewardAppStartCheck("claude", "")
+	if err != nil || !strings.Contains(already, "already running on codex-running") {
+		t.Fatalf("already=%q err=%v", already, err)
 	}
-	if len(*opened) != 0 || !strings.Contains(msg, "already running on codex-running") {
-		t.Fatalf("opened=%v msg=%q, want no terminal and an already-running message", *opened, msg)
+}
+
+// The typed epoch reaches the verb as an argument, so an agent session may not
+// use it: only the person's app, through meet, may.
+func TestStewardWindowStartRefusesAgentSessions(t *testing.T) {
+	hermeticStewardEnv(t)
+	t.Setenv("BASHY_AGENTIC", "1")
+	cmd := newStewardWindowCmd()
+	cmd.SetOut(io.Discard)
+	cmd.SetErr(io.Discard)
+	cmd.SetArgs([]string{"start", "codex", "--confirm", "0"})
+	if err := cmd.Execute(); err == nil || !strings.Contains(err.Error(), "agent session") {
+		t.Fatalf("agent session: err = %v, want a refusal", err)
 	}
 }
 
 func TestStewardWindowStatusListsAgentsAndRunningAgent(t *testing.T) {
-	hermeticStewardEnv(t)
 	isolatedStewardFleet(t)
+	hermeticStewardEnv(t)
+	privateStewardRegistry(t)
 	if err := saveStewardSession(&stewardSession{Agent: "codex-running", SupervisorPID: os.Getpid()}); err != nil {
 		t.Fatal(err)
 	}
 	st := stewardWindowStatus()
-	if !st.Running || st.Agent != "codex-running" {
-		t.Fatalf("status = %+v, want running on codex-running", st)
-	}
-	if len(st.Agents) == 0 {
-		t.Fatalf("status lists no selectable agents: %+v", st)
+	if !st.Running || st.Agent != "codex-running" || len(st.Agents) == 0 {
+		t.Fatalf("status = %+v, want running on codex-running with agents", st)
 	}
 	seen := map[string]string{}
 	for _, a := range st.Agents {
 		key := a.Tool + ":" + a.Model
 		if prev, dup := seen[key]; dup {
-			t.Fatalf("%s and %s are both listed for %s; the window lists one agent per tool and model", prev, a.Name, key)
+			t.Fatalf("%s and %s are both listed for %s; the app lists one agent per tool and model", prev, a.Name, key)
 		}
 		seen[key] = a.Name
 	}

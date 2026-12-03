@@ -4,7 +4,6 @@
 package agentos
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -12,26 +11,25 @@ import (
 	"io"
 	"os"
 	"os/exec"
-	"path/filepath"
-	"runtime"
 	"strings"
 	"time"
 
+	"github.com/qiangli/coreutils/pkg/weavecli"
 	"github.com/qiangli/yoke/pkg/meet"
 	"github.com/qiangli/yoke/pkg/steward"
 	"github.com/spf13/cobra"
 )
 
-// The Steward window (sprint 780): the tray opens the owner's private steward
-// chat, and a panel there shows the steward's state and drives it. meet owns
-// the routes and the host-owner gate; these verbs own the steward. They are
-// hidden: the window is their caller, and the public verbs stay
+// The Steward app (sprint 780): the tray opens a dedicated page with the
+// owner's private steward chat and controls that show the steward's state and
+// drive it. meet owns the routes and the host-owner gate; these verbs own the
+// steward. They are hidden: the app is their caller, and the public verbs stay
 // status/start/stop/switch.
 
 // stewardWindowStatus is the steward's state as the window shows it.
 func stewardWindowStatus() meet.StewardStatus {
 	out := meet.StewardStatus{Seat: "unknown", Agents: []meet.StewardAgentOption{}}
-	if st, err := steward.Open(""); err == nil {
+	if st, err := openHostStewardStore(); err == nil {
 		if view, err := st.Status(time.Now()); err == nil {
 			out.Seat = string(view.Liveness)
 			if view.Authority.Vacant {
@@ -79,109 +77,110 @@ func stewardWindowStatus() meet.StewardStatus {
 	return out
 }
 
-// openStewardTerminal opens a terminal window running exe with args, for the
-// attended seat claim. A seam for tests.
-var openStewardTerminal = openTerminalWindow
+// stewardStoreOptions adds options to every host seat-store open; tests point
+// it at a private registry.
+var stewardStoreOptions = func() []steward.Option { return nil }
 
-// openTerminalWindow opens a new terminal window on the person's desktop that
-// runs exe with args. macOS opens a .command file in Terminal (no automation
-// permission needed); Windows starts a new console; Linux tries the common
-// terminal emulators.
-func openTerminalWindow(exe string, args []string) error {
-	quoted := shellQuote(exe)
-	for _, a := range args {
-		quoted += " " + shellQuote(a)
-	}
-	switch runtime.GOOS {
-	case "darwin":
-		dir, err := os.MkdirTemp("", "bashy-steward-")
-		if err != nil {
-			return err
-		}
-		script := filepath.Join(dir, "start-steward.command")
-		if err := os.WriteFile(script, []byte("#!/bin/sh\nexec "+quoted+"\n"), 0o700); err != nil {
-			return err
-		}
-		return exec.Command("open", "-a", "Terminal", script).Run()
-	case "windows":
-		return exec.Command("cmd", append([]string{"/c", "start", "Steward", exe}, args...)...).Start()
-	default:
-		for _, term := range [][]string{
-			{"x-terminal-emulator", "-e"}, {"gnome-terminal", "--"}, {"konsole", "-e"}, {"xterm", "-e"},
-		} {
-			if _, err := exec.LookPath(term[0]); err == nil {
-				return exec.Command(term[0], append(term[1:], "sh", "-c", quoted)...).Start()
-			}
-		}
-		return fmt.Errorf("no terminal emulator found; run `bashy steward window attend` in a terminal")
-	}
+// openHostStewardStore opens this host's steward seat store.
+func openHostStewardStore(extra ...steward.Option) (*steward.Store, error) {
+	return steward.Open("", append(stewardStoreOptions(), extra...)...)
 }
 
-// stewardWindowStart starts the steward from the window. A running steward is
-// left alone. Otherwise the seat must be taken at a terminal (the typed epoch
-// is the only verifier), so this opens one running `steward window attend`.
-func stewardWindowStart(exe, agent string) (string, error) {
+// stewardAppVerifier is the seat verifier for a Start from the Steward app.
+//
+// The person types the epoch shown in the app, and meet carries it here from a
+// local request by this host's own user. Like the terminal's typed epoch it is
+// AUDIT grade: it records a deliberate, attended act, and proves nothing about
+// who typed it. It is recorded as channel "steward-app", so the journal says
+// exactly how the seat was taken.
+type stewardAppVerifier struct{ typed string }
+
+func (stewardAppVerifier) Name() string { return "steward-app" }
+
+func (v stewardAppVerifier) VerifyCapability(_ context.Context, c steward.Capability) (steward.Attestation, error) {
+	if strings.TrimSpace(v.typed) != fmt.Sprint(c.FromEpoch) {
+		return steward.Attestation{Approved: false, Grade: steward.GradeAudit, Channel: "steward-app",
+			Why: fmt.Sprintf("the confirmation typed in the Steward app did not match the epoch: expected %d, received %q", c.FromEpoch, strings.TrimSpace(v.typed))}, nil
+	}
+	return steward.Attestation{Approved: true, Grade: steward.GradeAudit, Channel: "steward-app",
+		Why: "the epoch typed in the local Steward app by this host's user — deliberate and attended, NOT proof a human was present"}, nil
+}
+
+// stewardAppStartCheck validates a Start from the app without changing
+// anything: the agent resolves, and the typed epoch matches the seat. It is
+// what lets the app report a mistake at once, before the slow start.
+func stewardAppStartCheck(agent, confirm string) (string, string, error) {
 	if sess, stale, err := liveStewardSession(); err == nil && sess != nil && !stale {
-		return fmt.Sprintf("the steward is already running on %s; use switch to change the agent", sess.Agent), nil
+		return "", fmt.Sprintf("the steward is already running on %s; use Switch to change the agent", sess.Agent), nil
 	}
 	sel, err := selectStewardAgent(strings.TrimSpace(agent), "", 0)
 	if err != nil {
-		return "", fmt.Errorf("%s", strings.TrimPrefix(err.Error(), "steward start: "))
+		return "", "", fmt.Errorf("%s", strings.TrimPrefix(err.Error(), "steward start: "))
 	}
-	name := sel.Chosen.Name
-	if err := openStewardTerminal(exe, []string{"steward", "window", "attend", "--agent", name}); err != nil {
-		return "", fmt.Errorf("could not open a terminal for the seat confirmation: %w", err)
+	st, err := openHostStewardStore()
+	if err != nil {
+		return "", "", err
 	}
-	return fmt.Sprintf("a terminal window opened: type the epoch number there to take the seat, and the steward starts on %s", name), nil
+	view, err := st.Status(time.Now())
+	if err != nil {
+		return "", "", err
+	}
+	if strings.TrimSpace(confirm) != fmt.Sprint(view.Authority.Epoch) {
+		return "", "", fmt.Errorf("type the seat's epoch (%d) to confirm taking the seat", view.Authority.Epoch)
+	}
+	return sel.Chosen.Name, "", nil
 }
 
-// runStewardAttend is the terminal half of Start: authorize, claim (the person
-// types the epoch at each), then start the supervisor. Each step is a child
-// bashy on this terminal, so the prompts reach the person directly.
-func runStewardAttend(exe, agent string, in io.Reader, out io.Writer) error {
-	fmt.Fprintf(out, "Starting the steward on %s.\nThe seat must be taken by a person: type the epoch number when asked (twice).\n\n", agent)
-	action := string(steward.ActionClaim)
-	if st, err := steward.Open(""); err == nil {
-		if view, err := st.Status(time.Now()); err == nil && !view.Authority.Vacant && !view.Claimable {
-			action = string(steward.ActionTakeover)
-		}
+// stewardAppStart takes the seat and starts the steward, all in this process:
+// no terminal. The seat is taken with the epoch the person typed in the app.
+func stewardAppStart(agent, confirm string, out io.Writer) (string, error) {
+	name, already, err := stewardAppStartCheck(agent, confirm)
+	if err != nil || already != "" {
+		return already, err
+	}
+	st, err := openHostStewardStore(steward.WithVerifier(stewardAppVerifier{typed: confirm}))
+	if err != nil {
+		return "", err
+	}
+	view, err := st.Status(time.Now())
+	if err != nil {
+		return "", err
+	}
+	action := steward.ActionClaim
+	if !view.Authority.Vacant && !view.Claimable {
+		action = steward.ActionTakeover
 	}
 	actor := os.Getenv("USER")
 	if actor == "" {
 		actor = os.Getenv("USERNAME")
 	}
-	var grantOut bytes.Buffer
-	auth := exec.Command(exe, "steward", "authorize", "--action", action, "--actor", actor,
-		"--reason", "start from the Steward window", "--json")
-	auth.Stdin, auth.Stdout, auth.Stderr = os.Stdin, &grantOut, os.Stderr
-	if err := auth.Run(); err != nil {
-		return fmt.Errorf("authorize: %w", err)
+	ctx := context.Background()
+	now := time.Now()
+	g, err := st.Authorize(ctx, steward.GrantRequest{Action: action, Grantee: steward.Self(), Actor: actor,
+		Reason: "start from the Steward app", Attended: true}, now)
+	if err != nil {
+		return "", err
 	}
-	var grant struct {
-		ID string `json:"id"`
+	req := steward.SeatRequest{GrantID: g.ID, Attended: true, Intent: "background steward: " + name}
+	if action == steward.ActionTakeover {
+		view, err = st.Takeover(ctx, steward.Self(), req, time.Now())
+	} else {
+		view, err = st.Claim(ctx, steward.Self(), req, time.Now())
 	}
-	if err := json.Unmarshal(grantOut.Bytes(), &grant); err != nil || grant.ID == "" {
-		return fmt.Errorf("authorize returned no grant id: %s", strings.TrimSpace(grantOut.String()))
+	if err != nil {
+		return "", err
 	}
-	var claimOut bytes.Buffer
-	claim := exec.Command(exe, "steward", action, "--grant", grant.ID,
-		"--intent", "background steward: "+agent, "--export")
-	claim.Stdin, claim.Stdout, claim.Stderr = os.Stdin, &claimOut, os.Stderr
-	if err := claim.Run(); err != nil {
-		return fmt.Errorf("%s: %w", action, err)
+	if err := steward.ExportEpoch(view.Authority.Epoch); err != nil {
+		return "", err
 	}
-	env := os.Environ()
-	sc := bufio.NewScanner(&claimOut)
-	for sc.Scan() {
-		line := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(sc.Text()), "export "))
-		if k, v, ok := strings.Cut(line, "="); ok && k != "" {
-			env = append(env, k+"="+strings.Trim(v, `'"`))
-		}
+	cmd := newStewardStartCmd()
+	cmd.SetOut(out)
+	cmd.SetErr(out)
+	cmd.SetArgs([]string{"--agent", name})
+	if err := cmd.Execute(); err != nil {
+		return "", err
 	}
-	start := exec.Command(exe, "steward", "start", "--agent", agent)
-	start.Env = env
-	start.Stdin, start.Stdout, start.Stderr = os.Stdin, out, os.Stderr
-	return start.Run()
+	return fmt.Sprintf("the steward is running on %s (seat epoch %d).", name, view.Authority.Epoch), nil
 }
 
 // runStewardWindowStop stops the steward and posts the outcome to replyRoom.
@@ -225,38 +224,55 @@ func tailLines(s string, n int) string {
 func newStewardWindowCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:    "window",
-		Short:  "the Steward window's verbs (status, start, stop, attend); used by meet",
+		Short:  "the Steward app's verbs (status, start, stop); used by meet",
 		Hidden: true,
 	}
 	status := &cobra.Command{
 		Use:   "status",
 		Short: "the steward's state and selectable agents as JSON",
 		RunE: func(c *cobra.Command, _ []string) error {
-			enc := json.NewEncoder(c.OutOrStdout())
-			return enc.Encode(stewardWindowStatus())
+			return json.NewEncoder(c.OutOrStdout()).Encode(stewardWindowStatus())
 		},
 	}
+	var confirm, startReply string
+	var check bool
 	start := &cobra.Command{
 		Use:   "start [AGENT]",
-		Short: "start the steward; opens a terminal for the seat confirmation when needed",
+		Short: "take the seat with the epoch typed in the app (--confirm) and start the steward",
 		Args:  cobra.MaximumNArgs(1),
 		RunE: func(c *cobra.Command, args []string) error {
-			exe, err := os.Executable()
-			if err != nil {
-				return err
+			// NOT FOR AGENTS. The app's typed epoch reaches this verb as an
+			// argument, which an agent could pass itself. Only a person's app
+			// (through meet, which runs outside any agent session) may use it.
+			if weavecli.IsAgentDriven() {
+				return fmt.Errorf("steward window start is for the Steward app; an agent session may not take the seat this way (use `bashy steward start` at a terminal)")
 			}
 			agent := ""
 			if len(args) == 1 {
 				agent = args[0]
 			}
-			msg, err := stewardWindowStart(exe, agent)
-			if err != nil {
+			if check {
+				_, already, err := stewardAppStartCheck(agent, confirm)
+				if err == nil && already != "" {
+					fmt.Fprintln(c.OutOrStdout(), already)
+				}
 				return err
 			}
+			var log bytes.Buffer
+			msg, err := stewardAppStart(agent, confirm, &log)
+			if err != nil {
+				msg = fmt.Sprintf("steward start failed: %v %s", err, tailLines(log.String(), 4))
+			}
 			fmt.Fprintln(c.OutOrStdout(), msg)
-			return nil
+			if startReply != "" {
+				_ = switchPostToStewardRoom(startReply, msg)
+			}
+			return err
 		},
 	}
+	start.Flags().StringVar(&confirm, "confirm", "", "the seat's epoch, as typed by the person in the app")
+	start.Flags().BoolVar(&check, "check", false, "validate the agent and the typed epoch, change nothing")
+	start.Flags().StringVar(&startReply, "reply-room", "", "meet room to post the outcome to")
 	var replyRoom string
 	stop := &cobra.Command{
 		Use:   "stop",
@@ -266,26 +282,7 @@ func newStewardWindowCmd() *cobra.Command {
 		},
 	}
 	stop.Flags().StringVar(&replyRoom, "reply-room", "", "meet room to post the outcome to")
-	var agent string
-	attend := &cobra.Command{
-		Use:   "attend",
-		Short: "take the seat at this terminal, then start the steward (opened by the window)",
-		RunE: func(c *cobra.Command, _ []string) error {
-			exe, err := os.Executable()
-			if err != nil {
-				return err
-			}
-			err = runStewardAttend(exe, agent, c.InOrStdin(), c.OutOrStdout())
-			if err != nil {
-				fmt.Fprintf(c.ErrOrStderr(), "\nsteward: %v\n", err)
-			}
-			fmt.Fprint(c.OutOrStdout(), "\nPress Enter to close this window.")
-			_, _ = bufio.NewReader(c.InOrStdin()).ReadString('\n')
-			return err
-		},
-	}
-	attend.Flags().StringVar(&agent, "agent", "", "the agent to start")
-	cmd.AddCommand(status, start, stop, attend)
+	cmd.AddCommand(status, start, stop)
 	return cmd
 }
 
@@ -306,17 +303,34 @@ func (h execStewardHost) Status(ctx context.Context) (meet.StewardStatus, error)
 	return st, nil
 }
 
-func (h execStewardHost) Start(ctx context.Context, agent, _ string) (string, error) {
-	args := []string{"steward", "window", "start"}
+// Start validates at once (so a wrong epoch is reported in the app), then
+// starts in the background; the outcome is posted to replyRoom.
+func (h execStewardHost) Start(ctx context.Context, agent, confirm, replyRoom string) (string, error) {
+	return stewardHostStart(ctx, h.exe, agent, confirm, replyRoom)
+}
+
+func stewardHostStart(ctx context.Context, exe, agent, confirm, replyRoom string) (string, error) {
+	args := []string{"steward", "window", "start", "--confirm", confirm}
 	if strings.TrimSpace(agent) != "" {
 		args = append(args, agent)
 	}
-	out, err := exec.CommandContext(ctx, h.exe, args...).CombinedOutput()
+	out, err := exec.CommandContext(ctx, exe, append(args, "--check")...).CombinedOutput()
 	msg := strings.TrimSpace(string(out))
 	if err != nil {
-		return "", fmt.Errorf("%s", tailLines(msg, 3))
+		return "", fmt.Errorf("%s", tailLines(strings.TrimPrefix(msg, "Error: "), 2))
 	}
-	return msg, nil
+	if msg != "" {
+		return msg, nil // already running
+	}
+	if replyRoom != "" {
+		args = append(args, "--reply-room", replyRoom)
+	}
+	cmd := exec.Command(exe, args...)
+	if err := cmd.Start(); err != nil {
+		return "", err
+	}
+	go func() { _ = cmd.Wait() }()
+	return "starting the steward: taking the seat and launching the agent; the outcome will be posted in this chat", nil
 }
 
 func (h execStewardHost) Stop(_ context.Context, replyRoom string) (string, error) {

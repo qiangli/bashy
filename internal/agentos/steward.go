@@ -647,7 +647,7 @@ func stopStewardSession(errW io.Writer, sess *stewardSession, timeout time.Durat
 // to withhold. What it does add is picking the RIGHT one of claim/takeover from
 // the seat state, so nobody has to know which situation they are in.
 func acquireStewardSeat(errW io.Writer, agent string) (uint64, error) {
-	st, err := steward.Open("")
+	st, err := openHostStewardStore()
 	if err != nil {
 		return 0, err
 	}

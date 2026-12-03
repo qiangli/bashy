@@ -775,7 +775,7 @@ func unannounced(items []bus.Pending, seen map[string]struct{}) []bus.Pending {
 // ─── seat writes ──────────────────────────────────────────────────────────────
 
 func stewardHeartbeat(epoch uint64) error {
-	st, err := steward.Open("")
+	st, err := openHostStewardStore()
 	if err != nil {
 		return err
 	}
@@ -783,7 +783,7 @@ func stewardHeartbeat(epoch uint64) error {
 }
 
 func stewardRelease(epoch uint64, note string) error {
-	st, err := steward.Open("")
+	st, err := openHostStewardStore()
 	if err != nil {
 		return err
 	}

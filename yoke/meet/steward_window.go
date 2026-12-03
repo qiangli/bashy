@@ -39,24 +39,38 @@ func (h adapterStewardHost) Status(ctx context.Context) (meet.StewardStatus, err
 	return st, nil
 }
 
-func (adapterStewardHost) Start(ctx context.Context, agent, _ string) (string, error) {
+// Start validates at once (so a wrong epoch is reported in the app), then
+// takes the seat and starts the steward in the background; no terminal. The
+// outcome is posted to replyRoom.
+func (adapterStewardHost) Start(ctx context.Context, agent, confirm, replyRoom string) (string, error) {
 	exe, err := meetBashyExe()
 	if err != nil {
 		return "", err
 	}
-	args := []string{"steward", "window", "start"}
+	args := []string{"steward", "window", "start", "--confirm", confirm}
 	if strings.TrimSpace(agent) != "" {
 		args = append(args, agent)
 	}
-	out, err := exec.CommandContext(ctx, exe, args...).CombinedOutput()
+	out, err := exec.CommandContext(ctx, exe, append(args, "--check")...).CombinedOutput()
 	msg := strings.TrimSpace(string(out))
 	if err != nil {
 		if msg == "" {
 			msg = err.Error()
 		}
-		return "", fmt.Errorf("%s", msg)
+		return "", fmt.Errorf("%s", strings.TrimPrefix(msg, "Error: "))
 	}
-	return msg, nil
+	if msg != "" {
+		return msg, nil // already running
+	}
+	if replyRoom != "" {
+		args = append(args, "--reply-room", replyRoom)
+	}
+	cmd := exec.Command(exe, args...)
+	if err := cmd.Start(); err != nil {
+		return "", err
+	}
+	go func() { _ = cmd.Wait() }()
+	return "starting the steward: taking the seat and launching the agent; the outcome will be posted in this chat", nil
 }
 
 func (adapterStewardHost) Stop(_ context.Context, replyRoom string) (string, error) {
