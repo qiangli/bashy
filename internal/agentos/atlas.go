@@ -469,6 +469,16 @@ var bashyOwnedVerbAtlas = map[string]atlas.Entry{
 		Effects:   []string{atlas.EffRead, atlas.EffWrite},
 		Stability: atlas.StabilityExperimental,
 	},
+	// memory reads and writes host-local named-agent memory (yoke pkg/agentmem,
+	// ~/.bashy/agents); no network, edit spawns $EDITOR.
+	"memory": {
+		Stage:     atlas.StageCross,
+		Group:     atlas.GroupOrch,
+		Tier:      atlas.TierWorkplace,
+		Caps:      []string{atlas.CapJSON},
+		Effects:   []string{atlas.EffRead, atlas.EffWrite},
+		Stability: atlas.StabilityExperimental,
+	},
 	// supervisor, knowledge-transfer and force-agent-shell are pseudo-commands
 	// (Sprint 406): they own no front-door case of their own, only a doc moved
 	// into bashy/commands/*; bare `bashy NAME` prints it via isSkillDocName's
