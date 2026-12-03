@@ -599,6 +599,7 @@ var verbSynopsis = map[string]string{
 	"instance":           "conversations on a family: list, open (prints the BASHY_PRINCIPAL/BASHY_INSTANCE export line), retire",
 	"notify":             "send one subject-only notification to an agent or role",
 	"activity":           "activity-event contract: subscribe to system activity, see why an event reached you",
+	"memory":             "named-agent memory: show the brief, add a note, edit notes for a role, agent or private chat",
 	"foreman":            "drive a persistent, steerable agent session (chat elevated)",
 	"sdlc":               "route intake issues through agentic implementation and deployment gates",
 	"web":                "web inspection helpers for SDLC verification",

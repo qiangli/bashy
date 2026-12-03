@@ -2,7 +2,7 @@
 
 Check these before you start — they may save you a failed approach:
 
-- [repo/page] Set up any agentic tool with the cloudbox/bashy MCP server (general steps; dots, Duet, Spark, Muse specifics) — WHEN an agent (CLI, IDE, chat UI or always-on assistant) needs to connect itself or its person's tool to cloudbox/bashy: which door (remote gateway https://ai.dhnt.io/mcp, local bashy mcp serve, shapeware site /mcp), discovery, adding the s  (kb:connect-vendor-agent-uis)
+- [repo/page] Work with cloud providers safely: one model for DigitalOcean, AWS, Google Cloud and Azure — Cross-cloud policy and procedure for agents: scoped automation identity via secret exec, interactive-login (root) caveat, least-privilege policies, GPU quota requests, budgets that EXCLUDE credits, explicit --yes spend, tagged self-  (kb:work-with-cloud-providers-safely-do-aws-gcloud-azure)
 
 More: `bashy kb search <query>` (or `bashy kb show <slug>`).
 
