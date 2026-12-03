@@ -130,7 +130,18 @@ func saveStewardAgentToRoomsJSON(agent string) (string, error) {
 		}
 	}
 	if !found {
-		f.Rooms = append(f.Rooms, meet.PermanentRoomConfig{Name: "steward", Topic: "Steward", Agent: agent})
+		// A file entry replaces the built-in by name and meet keeps only its
+		// start policy and bands, so seed topic and agenda from the configured
+		// steward room; otherwise the first switch drops the default agenda.
+		entry := meet.PermanentRoomConfig{Name: "steward", Topic: "Steward", Agent: agent}
+		if rooms, err := meet.ConfiguredPermanentRooms(); err == nil {
+			for _, r := range rooms {
+				if r.Name == "steward" {
+					entry.Topic, entry.Agenda = r.Topic, append([]string(nil), r.Agenda...)
+				}
+			}
+		}
+		f.Rooms = append(f.Rooms, entry)
 	}
 	out, err := json.MarshalIndent(f, "", "  ")
 	if err != nil {
