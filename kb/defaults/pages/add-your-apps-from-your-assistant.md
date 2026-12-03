@@ -4,7 +4,7 @@ seq: 54
 form: page
 type: runbook
 title: Add your apps from your assistant (discover, add, build, use)
-description: 'How any vendor''s connected assistant asks which apps a person uses and then adds them: apps_list and apps_discover, the route ladder from the app''s own site down to a guide, apps_add and apps_build behind one digest-bound approval, list_tools and run_tool to call the result, and the local bashy apps verbs. Per system (Windows, macOS, Linux). WHEN a connected assistant or agent of any vendor meets a person for the first time, or they ask to use one of their everyday apps from the chat (keywords: apps, app bridge, connector, discover, add app, build app, apps_discover, apps_list, apps_add, apps_build, run_tool, route, guide, terms, approval)'
+description: 'How any vendor''s connected assistant asks which apps a person uses and then adds them: apps_host_list and apps_discover, the route ladder from the app''s own site down to a guide, apps_add and apps_build behind one digest-bound approval, list_tools and run_tool to call the result, and the local bashy apps verbs. The gateway tools arrive with a later hosted release; the on-machine verbs are the working path today. Per system (Windows, macOS, Linux). WHEN a connected assistant or agent of any vendor meets a person for the first time, or they ask to use one of their everyday apps from the chat (keywords: apps, app bridge, connector, discover, add app, build app, apps_discover, apps_host_list, apps_add, apps_build, run_tool, route, guide, terms, approval)'
 tags:
     - apps
     - app-bridge
@@ -12,12 +12,13 @@ tags:
     - discovery
     - connect
 status: candidate
-evidence: Sprint 781 B5 (story 9570f46db405) against the public wire contract in the umbrella docs/vendor-chat-gateway-mvp.md (member-host apps tools, B4) and docs/design-portal-discovery.md; verb surface and gating read from examples/apps/apps.bsh (B1/B2). Written on macOS; the per-system rows and the gateway round trip are not live-verified here (owed to B8 and the release train).
+evidence: 'Sprint 781 B5 (story 9570f46db405) against the public wire contract in the umbrella docs/vendor-chat-gateway-mvp.md (member-host apps tools, B4) and docs/design-portal-discovery.md; verb surface and gating read from examples/apps/apps.bsh (B1/B2). Review 1 corrections on 2026-12-03, three text fixes: the member-host list is apps_host_list (apps_list stays the shared-app launcher list), the gateway apps tools and the member-host list_tools/run_tool are not built and ship with a later hosted release, and the verb-registration section is worded to hold before and after B10. Written on macOS; the per-system rows and the gateway round trip are not live-verified here (owed to B8 and the release train).'
 source:
     tool: claude-opus5-z
     episode: ep-8894aac31abf15db
     parent_episode: ep-ea0da0db693a9da4
 created: "2026-12-03T18:58:15Z"
+updated: "2026-12-03T21:40:00Z"
 ---
 
 > Connector not in place yet? Start with kb page `connect-vendor-agent-uis`, and `start-here` for the
@@ -32,6 +33,13 @@ vendor or to one app.
 The person's own computer does the work. The assistant holds one connector; the profile, the apps,
 the approvals and the audit stay on the machine. **Ask the person before every search, sign-in,
 approval, install and payment**, and continue with what is already in place if they decline.
+
+**What works today.** The gateway tools named below — `apps_host_list`, `apps_discover`, `apps_add`,
+`apps_build`, and the member-host `list_tools` and `run_tool` — need the hosted side of the gateway,
+which is not built yet: they **arrive with a later hosted release**. Until then the on-machine verbs
+are the working path, for an agent that has a shell on the person's machine or reaches it through the
+local `bashy mcp serve` MCP server. Read each "a connected assistant" row as what that assistant will
+call once the hosted release ships; do not tell a person a gateway tool is available before it is.
 
 ## 1. On first contact, ask which apps they use
 
@@ -49,7 +57,7 @@ machine, and no name, address, contact or account number ever goes into a search
 
 | You are | Call this |
 |---|---|
-| A connected assistant | `apps_list` with the person's `host` |
+| A connected assistant | `apps_host_list` — `host` (the gateway's `apps_list` is a different tool: the read-only shared-app launcher list, which takes no arguments) |
 | On the machine | `bashy apps list` |
 
 It reports connected apps and what the machine already has, so nothing is added twice. Secrets
@@ -108,10 +116,14 @@ its tokens and its records.
 
 ## 5. Use it from the chat
 
-An added or built app is an ordinary registered command on that machine. A connected assistant
-reaches it with the gateway's `list_tools` and `run_tool` for that host, so a newly added app is
-callable at once — no reconnecting, and the assistant's own tool list does not change. The machine's
-effect policy, approvals and audit apply to every call.
+An added or built app is an ordinary registered command on that machine, so every agent on that
+machine can call it at once.
+
+For a **connected assistant** that is the gateway's `list_tools` and `run_tool` for that host — no
+reconnecting, and the assistant's own tool list does not change. Those two, like the `apps_*` tools
+above, arrive with a later hosted release; until it ships an assistant calls the command through a
+shell on the machine or through the local `bashy mcp serve` MCP server. The machine's effect policy,
+approvals and audit apply to every call by either route.
 
 ## Per system
 
@@ -124,10 +136,12 @@ work on a system fails with the reason instead of quietly doing less.
 | macOS | Source pin `$HOME/.bashy/src/bashy`. A `cli` route often needs Homebrew or the vendor's own installer — ask first |
 | Linux | Source pin `$HOME/.bashy/src/bashy`. A `cli` route uses the distribution's package or the vendor's tarball — ask first |
 
-## Until the verb is registered
+## If the verb is not on your version yet
 
-`apps` is still a hidden alias of `bashy app` (the local app launcher), so the discovery verb is not
-yet registered under that name. Until it is, run it from the release source pin:
+On some versions `bashy apps` resolves to `bashy app`, the local app launcher, because the discovery
+verb is not registered under that name; a later bashy release registers it. Check with
+`bashy apps --help`. If `bashy apps discover` is not found on your version, run it from the release
+source pin instead:
 
 ```sh
 bashy src fetch bashy
@@ -135,8 +149,7 @@ bashy --bashsharp "${BASHY_HOME:-$HOME/.bashy}/src/bashy/examples/apps/apps.bsh"
 ```
 
 Or register it under a name of your own with `bashy commands add` — kb page
-`register-a-bash-example-command-from-the-release-source-pin`. A connected assistant is unaffected:
-the gateway's `apps_*` tools work either way.
+`register-a-bash-example-command-from-the-release-source-pin`.
 
 ## Rules an agent must keep
 

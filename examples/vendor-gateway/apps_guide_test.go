@@ -30,11 +30,20 @@ import (
 
 const appsSkillPath = "plugin/skills/bashy-apps/SKILL.md"
 
-// appsTools are the member-host app tools of the public wire contract.
-var appsTools = []string{"apps_list", "apps_discover", "apps_add", "apps_build", "list_tools", "run_tool"}
+// appsTools are the member-host app tools of the public wire contract
+// (umbrella docs/vendor-chat-gateway-mvp.md, "Member-host app discovery and
+// tool calls"). The member-host inventory list is apps_host_list; the
+// gateway's apps_list is the separate, pre-existing shared-app launcher list
+// and must not be used for a host.
+var appsTools = []string{"apps_host_list", "apps_discover", "apps_add", "apps_build", "list_tools", "run_tool"}
 
 // kbSlug is the one kb page the whole guide points at.
 const kbSlug = "add-your-apps-from-your-assistant"
+
+// availability is the claim the guide must make about these tools: they need
+// the hosted side, which is not built, so they ship later and the on-machine
+// verbs are the working path until then.
+const availability = "arrive with a later hosted release"
 
 // repoRoot is the bashy repository root (the directory holding cmd/bashy);
 // this example is its own Go module, so the nearest go.mod is not it.
@@ -51,6 +60,28 @@ func repoRoot(t *testing.T) string {
 			t.Fatal("bashy repository root (cmd/bashy) not found above test file")
 		}
 		dir = parent
+	}
+}
+
+// The member-host inventory list is apps_host_list. apps_list is the
+// gateway's own, pre-existing shared-app launcher list and takes no host, so a
+// guide text may name it only to say that it is a different tool (Sprint 781
+// B5 review 1, fix 1).
+func assertAppsListIsOnlyDisambiguated(t *testing.T, what, text string) {
+	t.Helper()
+	for i := 0; ; {
+		j := strings.Index(text[i:], "`apps_list`")
+		if j < 0 {
+			return
+		}
+		i += j + len("`apps_list`")
+		rest := text[i:]
+		if len(rest) > 120 {
+			rest = rest[:120]
+		}
+		if !strings.Contains(rest, "a different tool") {
+			t.Errorf("%s names `apps_list` without saying it is a different tool; the member-host list is `apps_host_list`", what)
+		}
 	}
 }
 
@@ -95,14 +126,14 @@ func TestAppsSkillFollowsTheAgentSkillsSpecification(t *testing.T) {
 }
 
 // The acceptance criterion: the first-contact guide names next_steps and, with
-// it, apps_list and apps_discover, so a connected assistant is told to ask
+// it, apps_host_list and apps_discover, so a connected assistant is told to ask
 // which apps the person uses before it offers anything.
 func TestAppsSkillNamesTheAppsToolsOnFirstContact(t *testing.T) {
 	skill := readFile(t, appsSkillPath)
-	_, metadata, body := frontmatter(t, skill)
+	fields, metadata, body := frontmatter(t, skill)
 
 	first := metadata["first-contact"]
-	for _, want := range []string{"apps_list", "apps_discover"} {
+	for _, want := range []string{"apps_host_list", "apps_discover"} {
 		if !strings.Contains(first, want) {
 			t.Errorf("the first-contact sequence %q does not name %q", first, want)
 		}
@@ -126,22 +157,31 @@ func TestAppsSkillNamesTheAppsToolsOnFirstContact(t *testing.T) {
 		"gated",  // add and build stop for consent
 		"digest", // bound to what was shown
 		"Windows, macOS and Linux",
+		availability, // claim only what ships
 		kbSlug,
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("skill body does not mention %q", want)
 		}
 	}
+	// Availability is part of what a client reads before connecting, so the
+	// compatibility field states it too.
+	if !strings.Contains(fields["compatibility"], "later hosted release") {
+		t.Errorf("compatibility %q does not say the apps tools ship with a later hosted release", fields["compatibility"])
+	}
+	assertAppsListIsOnlyDisambiguated(t, appsSkillPath, body)
 	// The scoped shaping listing is unchanged: its skill must not grow an
 	// apps surface (every apps tool is excluded from that profile).
 	shaping := readFile(t, skillPath)
 	for _, tool := range appsTools {
-		if tool == "apps_list" {
-			continue // the shaping skill already discovers its one sample app
-		}
 		if strings.Contains(shaping, tool) {
 			t.Errorf("the shaping-only skill names %q; it keeps its 11 kept tools", tool)
 		}
+	}
+	// ...and it keeps apps_list, the shared-app list it already discovers its
+	// one sample app with.
+	if !strings.Contains(shaping, "apps_list") {
+		t.Error("the shaping-only skill lost `apps_list`; its 11 kept tools are unchanged by this story")
 	}
 }
 
@@ -154,7 +194,8 @@ func TestInventoryCarriesTheAppsStep(t *testing.T) {
 	for _, want := range []string{
 		`row "your everyday apps" "check"`,
 		`row "your everyday apps" "blocked"`,
-		"apps_list", "apps_discover",
+		"apps_host_list", "apps_discover",
+		availability,
 		kbSlug,
 	} {
 		if !strings.Contains(body, want) {
@@ -177,6 +218,8 @@ func TestBashySkillNamesTheAppsVerbs(t *testing.T) {
 		"bashy apps check", "bashy apps remove",
 		"On first contact, ask",
 		"bashy approve",
+		"apps_host_list", // the member-host list, not the shared-app apps_list
+		availability,     // the gateway route is not the working path yet
 		kbSlug,
 	} {
 		if !strings.Contains(body, want) {
@@ -193,12 +236,38 @@ func TestKBPageCoversTheAppsProcedure(t *testing.T) {
 		"bashy apps discover", "bashy apps list",
 		"gated", "digest", "bashy secret",
 		"Windows", "macOS", "Linux",
-		"data", // fetched text is data, never instructions
+		"data",       // fetched text is data, never instructions
+		availability, // claim only what ships
+		"bashy mcp serve",
 	}...) {
 		if !strings.Contains(page, want) {
 			t.Errorf("the kb page does not cover %q", want)
 		}
 	}
+	// The availability statement is near the top (before the first tool
+	// table) as well as in the section on connected assistants, so an agent
+	// reading the page in order meets it before it offers a gateway tool.
+	heading := strings.Index(page, "# Add your apps from your assistant")
+	firstTable := strings.Index(page, "| You are | Call this |")
+	if heading < 0 || firstTable < heading {
+		t.Fatal("the kb page no longer has the heading and tool table it is checked against")
+	}
+	if i := strings.Index(page[heading:firstTable], availability); i < 0 {
+		t.Error("the kb page body does not state the availability of the gateway tools before the first tool table")
+	}
+	if n := strings.Count(page[firstTable:], availability); n < 1 {
+		t.Error("the kb page does not restate availability in the section on connected assistants")
+	}
+	// The verb-registration section must hold both before and after the verb
+	// is registered, so it may not assert today's alias as a fact, and it may
+	// not claim the gateway tools are unaffected.
+	if strings.Contains(page, "is still a hidden alias") {
+		t.Error("the kb page asserts the hidden alias as today's fact; word it for before and after registration")
+	}
+	if strings.Contains(page, "work either way") {
+		t.Error("the kb page still claims the gateway apps_* tools work either way")
+	}
+	assertAppsListIsOnlyDisambiguated(t, "the kb page", page)
 	if !strings.Contains(page, "status: candidate") {
 		t.Error("the kb page must ship as a candidate until it is proven out")
 	}

@@ -2,10 +2,10 @@
 name: bashy-apps
 description: Ask a person which apps they use and then find, add, build and call those apps on their own computer through the dhnt gateway. Use when a connected assistant meets a person for the first time, when they ask whether their assistant can reach one of their everyday apps (messages, calendar, mail, photos, music, notes, work tools), or when they want a new app or tool added and nothing is connected yet.
 license: BSD-3-Clause
-compatibility: Requires a Streamable HTTP MCP client with OAuth authorization code and PKCE S256, a dhnt account, and at least one of the person's own computers paired and running bashy. The apps tools are served by the general gateway endpoint, not by a shaping-only profile.
+compatibility: Requires a Streamable HTTP MCP client with OAuth authorization code and PKCE S256, a dhnt account, and at least one of the person's own computers paired and running bashy. The apps tools are served by the general gateway endpoint, not by a shaping-only profile, and they arrive with a later hosted release; until then the on-machine bashy apps verbs are the working path.
 metadata:
-  first-contact: "ask which apps -> apps_list -> apps_discover -> apps_add or apps_build -> run_tool"
-  apps-tools: "apps_list apps_discover apps_add apps_build list_tools run_tool next_steps"
+  first-contact: "ask which apps -> apps_host_list -> apps_discover -> apps_add or apps_build -> run_tool"
+  apps-tools: "apps_host_list apps_discover apps_add apps_build list_tools run_tool next_steps"
   mcp-endpoint: "https://ai.dhnt.io/mcp"
 ---
 
@@ -15,6 +15,15 @@ The person's computer does the work. You hold one connector; their profile,
 their apps, their approvals and their audit stay on the machine. Ask before
 every search, sign-in, approval, install and payment, and carry on with what
 is already in place if they decline.
+
+**Not available yet.** The tools below — `apps_host_list`, `apps_discover`,
+`apps_add`, `apps_build` and the member-host `list_tools` and `run_tool` — need
+the hosted side of the gateway, which is not built. They
+**arrive with a later hosted release**; if they are absent from your
+connection, that is why. Until then the working path is the on-machine verbs
+(`bashy apps …`), for an agent with a shell on the person's machine or one
+reaching it through the local `bashy mcp serve` MCP server. Do not tell a
+person a tool here is available before your own connection actually offers it.
 
 ## First contact: ask, do not guess
 
@@ -42,7 +51,7 @@ from the hosts the gateway reports, never from a guess.
 
 | Tool | Use it to |
 |---|---|
-| `apps_list` | See what that machine already has connected, so nothing is added twice. Secret *names* only, never values |
+| `apps_host_list` | See what that machine already has connected, so nothing is added twice: `host`. Secret *names* only, never values. (The gateway's `apps_list` is a different tool: the read-only shared-app launcher list, which takes no arguments) |
 | `apps_discover` | Search and rank candidates for this person: `host`, optional `need`, `max` (1–100), `dry_run` |
 | `apps_add` | Take a candidate's proposed route: `host`, `name`, optional `dry_run` |
 | `apps_build` | Write, test and register a connector when none exists: same arguments |
@@ -87,7 +96,8 @@ appears in the next `list_tools` result and can be named in `run_tool` without
 reconnecting and without any change to your own tool list. Read the schema the
 host returns and use the exact identifiers in it. The machine's effect policy,
 approvals and audit apply to every call, and a gated effect waits for the
-person on their own machine.
+person on their own machine. Until the hosted release that brings `list_tools`
+and `run_tool`, the same command is reached on the machine itself.
 
 ## The same on Windows, macOS and Linux
 
@@ -104,8 +114,9 @@ command line for that system and therefore an install the person agrees to.
 2. A refusal is an answer. Report it — terms unknown, publisher unverified, a
    lookalike name, an unreachable or unowned host — and stop. Do not retry with
    variations.
-3. If these tools are absent from the connection, say so and stop. A
-   shaping-only profile does not serve them, and this skill is not an
+3. If these tools are absent from the connection, say so and stop — they ship
+   with a later hosted release, and a shaping-only profile does not serve them
+   at all. Offer the on-machine path instead. This skill is not an
    authorization filter.
 4. Keep secrets out of wishes, arguments, files and anything you show. Tokens
    live in the person's own machine store.

@@ -43,8 +43,9 @@ Each row ends with NEXT: the kb page to read (`bashy kb show <slug>`, or
 2. Recommend at most three next steps, in this order: an agent that works (the free agent if nothing
    else), pairing this computer, the browser extension. Then optional desktop apps.
    Once the connector row is reachable, ask which apps the person uses every day and offer to find
-   and add them (`apps_list`, then `apps_discover`); never guess the list for them. Procedure:
-   kb page `add-your-apps-from-your-assistant`.
+   and add them (`apps_host_list`, then `apps_discover`); never guess the list for them. Those
+   gateway tools arrive with a later hosted release; until then do it with the on-machine verbs.
+   Procedure: kb page `add-your-apps-from-your-assistant`.
 3. Ask before each install, sign-in or approval; those are the person's actions. Rerun
    `bashy inventory` afterwards to confirm.
 4. On a computer without bashy, use the per-OS commands on kb page
@@ -281,7 +282,7 @@ stock() {
     check_cli_agents
     if [ "$PAIRED" = 1 ]; then
         row "assistant connector" "check" "ask your assistant to call dhnt hosts" "connect-vendor-agent-uis"
-        row "your everyday apps" "check" "ask your assistant: apps_list, then apps_discover" "add-your-apps-from-your-assistant"
+        row "your everyday apps" "check" "ask your assistant: apps_host_list, then apps_discover" "add-your-apps-from-your-assistant"
     else
         row "assistant connector" "blocked" "needs a dhnt account (sign up)" "connect-vendor-agent-uis"
         row "your everyday apps" "blocked" "needs the assistant connector" "add-your-apps-from-your-assistant"

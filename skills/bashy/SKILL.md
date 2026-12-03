@@ -295,12 +295,17 @@ digest of what was shown, and no add or build grants spend, destroy or
 credential effects. Tokens stay in `bashy secret`.
 
 An added app is an ordinary registered command, so every agent on this host
-sees it and an assistant connected through the gateway can call it by name
-without reconnecting. The whole procedure, for an agent of any vendor and per
-system: `bashy kb show add-your-apps-from-your-assistant`.
+sees it at once. A vendor assistant connected through the hosted gateway will
+reach it with that gateway's `apps_host_list` / `apps_discover` / `list_tools`
+/ `run_tool`, which **arrive with a later hosted release** — today these verbs
+are the working path, from a shell on this host or through `bashy mcp serve`.
+The whole procedure, for an agent of any vendor and per system:
+`bashy kb show add-your-apps-from-your-assistant`.
 
-`apps` is still a hidden alias of `bashy app` (the local app launcher), so until
-that alias is retired run the verb from the release source pin:
+On some versions `bashy apps` resolves to `bashy app`, the local app launcher,
+because the discovery verb is not registered under that name yet. If
+`bashy apps discover` is not found on your version, run it from the release
+source pin:
 `bashy --bashsharp "${BASHY_HOME:-$HOME/.bashy}/src/bashy/examples/apps/apps.bsh" discover "<need>"`.
 
 ## Rules of thumb

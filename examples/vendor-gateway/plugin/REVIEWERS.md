@@ -10,8 +10,12 @@ The generic SVG is original geometric artwork with no vendor marks.
 
 **Scope of the second skill (Sprint 781 B5).** The package also ships
 `skills/bashy-apps/SKILL.md`, the first-contact guide for a person's own apps
-(`apps_list`, `apps_discover`, `apps_add`, `apps_build`, `list_tools`,
-`run_tool`, `next_steps`). It is **not** part of the scoped shaping listing:
+(`apps_host_list`, `apps_discover`, `apps_add`, `apps_build`, `list_tools`,
+`run_tool`, `next_steps` — `apps_list` is the separate, pre-existing shared-app
+launcher list and is untouched). Those tools need the hosted side of the
+gateway, which is not built; they arrive with a later hosted release, and the
+skill says so rather than implying a connection serves them today. It is
+**not** part of the scoped shaping listing:
 those tools belong to the general gateway endpoint, every one of them is
 excluded from the shaping profile (`docs/tessaro-qualify-772.md`), and the
 `bashy-shapeware` skill, its 11 kept tool names, `listing.json` and the
