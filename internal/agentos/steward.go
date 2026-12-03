@@ -16,7 +16,9 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/qiangli/yoke/pkg/agentmem"
 	"github.com/qiangli/yoke/pkg/bus"
+	"github.com/qiangli/yoke/pkg/handoff"
 	"github.com/qiangli/yoke/pkg/meet"
 	"github.com/qiangli/yoke/pkg/steward"
 )
@@ -426,7 +428,7 @@ func newStewardStopCmd() *cobra.Command {
 		Short: "stand the steward down: ask for a handoff note, close the room, release the seat",
 		Long: `stop ends the background steward, in the order that makes the ending USEFUL.
 
-  1. ASK      the agent to record a handoff note (` + "`bashy handoff --as steward`" + `).
+  1. ASK      the agent to record a handoff note (` + "`bashy handoff --as role:steward`" + `).
   2. VERIFY   that one actually landed. Asking is not being answered, and an
               agent's own "done" is a claim like any other — so stop looks in
               the store. If nothing is there, it writes a MECHANICAL record
@@ -735,10 +737,52 @@ func emitStewardJSON(w io.Writer, v any) error {
 // DIFFERENT instructions — because "there is no note" and "the note is a day
 // old" call for opposite first moves, and an agent given one instruction for
 // both will pick the reassuring reading.
+func stewardRoleBrief(rec *handoff.Record) string {
+	key, err := agentmem.ParseKey(stewardMemoryKey)
+	if err != nil {
+		return ""
+	}
+	// Avoid creating an empty memory directory when neither notes, index, nor a
+	// surveyed handoff record exists yet.
+	if rec == nil {
+		if _, statErr := os.Stat(filepath.Join(agentmem.DefaultDir(), key.Slug())); os.IsNotExist(statErr) {
+			return ""
+		}
+	}
+	store, err := agentmem.Open("", key)
+	if err != nil {
+		return ""
+	}
+	if rec != nil {
+		if idx, lerr := store.LoadIndex(); lerr == nil {
+			update := idx.LatestHandoff == ""
+			if !update && idx.LatestHandoff != rec.ID {
+				prev, perr := handoff.Load(filepath.Join(handoff.DefaultDir(), idx.LatestHandoff+".json"))
+				if perr != nil || rec.CreatedAt.After(prev.CreatedAt) {
+					update = true
+				}
+			}
+			if update {
+				idx.LatestHandoff = rec.ID
+				idx.UpdatedAt = time.Now().UTC()
+				_ = store.SaveIndex(idx)
+			}
+		}
+	}
+	brief, err := agentmem.Brief(store, agentmem.HandoffSource{})
+	if err != nil {
+		return ""
+	}
+	return brief
+}
+
 func stewardBootstrapBrief(sess *stewardSession, opt stewardStartOptions) (string, stewardHandoffState) {
 	state, rec := surveyStewardHandoff(opt.StaleAfter, time.Now().UTC())
 
 	var b strings.Builder
+	if memBrief := stewardRoleBrief(rec); memBrief != "" {
+		b.WriteString(memBrief)
+	}
 	b.WriteString("You are now the STEWARD of this host. This is a background session: no human is watching\n")
 	b.WriteString("your terminal continuously, and everything you are accountable for is reachable through bashy.\n")
 	b.WriteString("At the start of EVERY turn, first process any newly delivered human\n")
@@ -773,36 +817,20 @@ func stewardBootstrapBrief(sess *stewardSession, opt stewardStartOptions) (strin
 	b.WriteString("YOUR PREDECESSOR'S HANDOFF NOTE\n")
 	switch {
 	case rec != nil && !state.Stale:
-		fmt.Fprintf(&b, "There is a current one (%s, %s old). Pick it up and continue from where it left off:\n", rec.ID, state.Age)
+		fmt.Fprintf(&b, "There is a current one (%s, %s old), shown under Latest handoff above. Pick it up and continue from where it left off:\n", rec.ID, state.Age)
 		b.WriteString("    bashy resume               # read it\n")
 		b.WriteString("    bashy resume --claim       # TAKE it — this is what makes you its owner\n\n")
-		if s := strings.TrimSpace(rec.Continuity); s != "" {
-			b.WriteString("Its brief:\n")
-			b.WriteString(indentBlock(s))
-			b.WriteString("\n")
-		}
-		if s := strings.TrimSpace(rec.NextAction); s != "" {
-			b.WriteString("Its stated next action:\n")
-			b.WriteString(indentBlock(s))
-			b.WriteString("\n")
-		}
 		b.WriteString("VERIFY BEFORE YOU TRUST IT. The note says what a predecessor BELIEVED. Confirm the world\n")
 		b.WriteString("still matches (`bashy steward dashboard`, `bashy weave status`, `git status`) before acting on it.\n\n")
 
 	case rec != nil && state.Stale:
-		fmt.Fprintf(&b, "There is one, but it is STALE: %s\n", state.Reason)
-		fmt.Fprintf(&b, "Record %s says:\n", rec.ID)
-		b.WriteString(indentBlock(strings.TrimSpace(rec.Continuity)))
-		if s := strings.TrimSpace(rec.NextAction); s != "" {
-			b.WriteString("\nIts next action was:\n")
-			b.WriteString(indentBlock(s))
-		}
-		b.WriteString("\nTREAT IT AS A LEAD, NOT A BRIEFING. A host changes faster than that note is old: work may\n")
+		fmt.Fprintf(&b, "There is one (%s), shown under Latest handoff above, but it is STALE: %s\n", rec.ID, state.Reason)
+		b.WriteString("TREAT IT AS A LEAD, NOT A BRIEFING. A host changes faster than that note is old: work may\n")
 		b.WriteString("have finished, failed, or been abandoned since. MENDING IT IS PART OF YOUR JOB — do this\n")
 		b.WriteString("before you start anything new:\n")
 		b.WriteString(stewardInvestigationBlock())
 		b.WriteString("    # then record what is ACTUALLY true now, superseding the stale note:\n")
-		b.WriteString("    bashy handoff --as steward -m \"<what is really in flight, and what the stale note got wrong>\" \\\n")
+		b.WriteString("    bashy handoff --as role:steward -m \"<what is really in flight, and what the stale note got wrong>\" \\\n")
 		b.WriteString("        --next \"<the real next action>\"\n\n")
 
 	default:
@@ -811,7 +839,7 @@ func stewardBootstrapBrief(sess *stewardSession, opt stewardStartOptions) (strin
 		b.WriteString("probably in flight and nobody wrote it down. RECONSTRUCTING IT IS YOUR FIRST TASK:\n")
 		b.WriteString(stewardInvestigationBlock())
 		b.WriteString("    # then write the note that should have existed, so the next steward is not blind:\n")
-		b.WriteString("    bashy handoff --as steward -m \"<what you found in flight, and how you established it>\" \\\n")
+		b.WriteString("    bashy handoff --as role:steward -m \"<what you found in flight, and how you established it>\" \\\n")
 		b.WriteString("        --next \"<the next action>\"\n\n")
 		b.WriteString("Say plainly in that note what you could NOT establish. An unknown recorded as an unknown is\n")
 		b.WriteString("worth more than a guess recorded as a fact.\n\n")
@@ -855,7 +883,7 @@ func stewardWrapUpInstruction(sess *stewardSession) string {
 	b.WriteString("STAND DOWN. Your steward session is ending now. Do exactly one thing before you stop:\n\n")
 	b.WriteString("Record the handoff note for the next steward — which may well be you, cold, with none of\n")
 	b.WriteString("this context. Run it as a COMMAND; prose in this conversation dies with the session:\n\n")
-	b.WriteString("    bashy handoff --as steward \\\n")
+	b.WriteString("    bashy handoff --as role:steward \\\n")
 	b.WriteString("      -m \"<what you were doing and why · what you established and HOW · what you could not\n")
 	b.WriteString("           establish · what changed on this host during your tenure>\" \\\n")
 	b.WriteString("      --next \"<the single next action, stated so a COLD agent in a DIFFERENT tool can act\n")
@@ -869,15 +897,4 @@ func stewardWrapUpInstruction(sess *stewardSession) string {
 	}
 	b.WriteString("Reply when the handoff command has run.\n")
 	return b.String()
-}
-
-func indentBlock(s string) string {
-	if s == "" {
-		return ""
-	}
-	lines := strings.Split(s, "\n")
-	for i, l := range lines {
-		lines[i] = "    " + l
-	}
-	return strings.Join(lines, "\n") + "\n"
 }

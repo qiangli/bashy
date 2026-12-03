@@ -19,9 +19,9 @@ import (
 // note appends a dated entry, edit opens $EDITOR on the key's notes.md.
 
 var (
-	memorySources    agentmem.Sources = agentmem.HandoffSource{}
-	memoryRunEditor  = runMemoryEditor
-	memoryEditorName = func() string {
+	memorySources    agentmem.Sources = sprintMemorySources{}
+	memoryRunEditor                   = runMemoryEditor
+	memoryEditorName                  = func() string {
 		if v := strings.TrimSpace(os.Getenv("VISUAL")); v != "" {
 			return v
 		}

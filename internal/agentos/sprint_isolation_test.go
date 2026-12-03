@@ -90,6 +90,7 @@ func isolateSprintForemanTest(t testing.TB) string {
 		}
 		t.Setenv("BASHY_"+store+"_DIR", p)
 	}
+	t.Setenv("BASHY_AGENT_MEMORY_DIR", filepath.Join(bashyHome, "agents"))
 	t.Setenv("BASHY_SUPERVISORD_SOCKET", filepath.Join(bashyHome, "supervisord.sock"))
 	t.Setenv("BASHY_SPRINT_ANNOUNCE", "0")
 

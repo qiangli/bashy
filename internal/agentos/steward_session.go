@@ -9,11 +9,41 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
+	"github.com/qiangli/yoke/pkg/agentmem"
 	"github.com/qiangli/yoke/pkg/handoff"
 	"github.com/qiangli/yoke/pkg/steward"
 )
+
+const stewardMemoryKey = "role:steward"
+
+func isStewardHandoffRole(role string) bool {
+	return role == stewardMemoryKey || role == "steward"
+}
+
+func recordStewardMemoryHandoff(handoffID string) error {
+	handoffID = strings.TrimSpace(handoffID)
+	if handoffID == "" {
+		return nil
+	}
+	key, err := agentmem.ParseKey(stewardMemoryKey)
+	if err != nil {
+		return err
+	}
+	store, err := agentmem.Open("", key)
+	if err != nil {
+		return err
+	}
+	idx, err := store.LoadIndex()
+	if err != nil {
+		return err
+	}
+	idx.LatestHandoff = handoffID
+	idx.UpdatedAt = time.Now().UTC()
+	return store.SaveIndex(idx)
+}
 
 // The RUNNING STEWARD is a separate fact from the SEAT, and this file is where
 // that distinction is kept.
@@ -266,7 +296,7 @@ func surveyStewardHandoff(staleAfter time.Duration, now time.Time) (stewardHando
 
 	var live, newestRetired *handoff.Record
 	for _, r := range recs {
-		if r.Role != "steward" {
+		if !isStewardHandoffRole(r.Role) {
 			continue
 		}
 		switch r.Status() {
