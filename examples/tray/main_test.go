@@ -109,9 +109,9 @@ func TestStewardURL(t *testing.T) {
 		addr string
 		want string
 	}{
-		{"default", "", "http://127.0.0.1:8637/?room=steward"},
-		{"override", " meet.local:9000 ", "http://meet.local:9000/?room=steward"},
-		{"IPv6 override", "[::1]:9000", "http://[::1]:9000/?room=steward"},
+		{"default", "", "http://127.0.0.1:8637/?dm=steward"},
+		{"override", " meet.local:9000 ", "http://meet.local:9000/?dm=steward"},
+		{"IPv6 override", "[::1]:9000", "http://[::1]:9000/?dm=steward"},
 		{"scheme", "https://meet.local:9000", ""},
 		{"missing host", ":9000", ""},
 		{"missing port", "meet.local", ""},

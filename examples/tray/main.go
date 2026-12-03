@@ -32,7 +32,7 @@ const (
 	appAddr = "127.0.0.1:22749"
 	appURL  = "http://" + appAddr + "/"
 
-	stewardQuery = "room=steward"
+	stewardQuery = "dm=steward"
 )
 
 type extraItem struct {
@@ -333,7 +333,7 @@ func (t *tray) run(items []extraItem, admin string, steward *url.URL) {
 		t.admin.Disable()
 		t.apps = systray.AddMenuItem("Apps", "Open bashy apps")
 		const stewardTitle = "Chat with steward"
-		chat := systray.AddMenuItem(stewardTitle, "Open the steward room")
+		chat := systray.AddMenuItem(stewardTitle, "Open your private chat with the steward")
 		t.hub = systray.AddMenuItemCheckbox("Browser hubs (not running)", "Turn every bashy browser hub (Chrome, Edge) on or off; they keep running, off refuses the extensions and agents", false)
 		t.hub.Disable()
 		for _, it := range items {
