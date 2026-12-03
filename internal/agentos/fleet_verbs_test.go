@@ -230,6 +230,32 @@ func TestMemberFrontDoorRegistration(t *testing.T) {
 	}
 }
 
+func TestProfileFrontDoorRegistration(t *testing.T) {
+	ringDir(t)
+	if !slices.Contains(alwaysShimVerbs, "profile") {
+		t.Fatal("profile has no bare shim")
+	}
+	if synopsisOf("profile") == "" {
+		t.Fatal("profile has no synopsis")
+	}
+	if _, _, verbs := commandsCatalog(); !slices.Contains(verbs, "profile") {
+		t.Fatal("profile missing from command catalog")
+	}
+	for _, path := range []string{"profile", "profile show", "profile set", "profile visibility", "profile card", "profile card set", "profile card agent", "profile card agent add", "profile card agent rm", "profile embed"} {
+		if _, ok := cobraSchemas("profile")[path]; !ok {
+			t.Errorf("profile schema missing %q", path)
+		}
+	}
+	if _, ok := cobraSchemas("profile")["profile completion"]; ok {
+		t.Error("profile unexpectedly exposes cobra completion")
+	}
+	for _, effect := range []string{"net", "read", "write"} {
+		if !slices.Contains(verbAtlasRecord("profile", false).Effects, effect) {
+			t.Errorf("profile atlas missing %s", effect)
+		}
+	}
+}
+
 func TestGroupFrontDoorRegistration(t *testing.T) {
 	ringDir(t)
 	if !slices.Contains(alwaysShimVerbs, "group") {

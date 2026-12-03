@@ -155,6 +155,7 @@ var adaptedVerbs = map[string][2]string{
 	"fleet":       {"yoke", "fleet"},
 	"satellite":   {"yoke", "satellite"},
 	"member":      {"yoke", "member"},
+	"profile":     {"yoke", "profile"},
 	"group":       {"yoke", "group"},
 	"superadmin":  {"yoke", "superadmin"},
 	"desktop":     {"yoke", "desktop"},

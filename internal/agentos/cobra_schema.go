@@ -41,6 +41,7 @@ import (
 	"github.com/qiangli/yoke/pkg/craft"
 	"github.com/qiangli/yoke/pkg/dag"
 	"github.com/qiangli/yoke/pkg/fleet"
+	"github.com/qiangli/yoke/pkg/social"
 	"github.com/qiangli/yoke/pkg/gate"
 	"github.com/qiangli/yoke/pkg/handoff"
 	"github.com/qiangli/yoke/pkg/jobs"
@@ -104,6 +105,8 @@ func cobraVerb(name string) *cobra.Command {
 		return fleet.NewSatelliteCmd()
 	case "member":
 		return fleet.NewMemberCmd()
+	case "profile":
+		return social.NewProfileCmd()
 	case "group":
 		return fleet.NewGroupCmd()
 	case "superadmin":
