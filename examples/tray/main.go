@@ -31,6 +31,8 @@ import (
 const (
 	appAddr = "127.0.0.1:22749"
 	appURL  = "http://" + appAddr + "/"
+
+	stewardQuery = "room=steward"
 )
 
 type extraItem struct {
@@ -172,6 +174,22 @@ func adminURL() (string, error) {
 	return u, validURL(u)
 }
 
+func stewardURL() (*url.URL, error) {
+	addr := strings.TrimSpace(os.Getenv("BASHY_MEET_ADDR"))
+	if addr == "" {
+		addr = "127.0.0.1:8637"
+	}
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil || host == "" || port == "" || strings.ContainsAny(addr, "/?#@") {
+		return nil, errors.New("BASHY_MEET_ADDR must be host:port")
+	}
+	u, err := url.Parse("http://" + addr + "/?" + stewardQuery)
+	if err != nil {
+		return nil, fmt.Errorf("BASHY_MEET_ADDR: %w", err)
+	}
+	return u, nil
+}
+
 type windowProcess struct {
 	cmd *exec.Cmd
 	in  io.WriteCloser
@@ -306,7 +324,7 @@ func iconWithHub(level string, hubOK bool) []byte {
 	ico.Write(b.Bytes())
 	return ico.Bytes()
 }
-func (t *tray) run(items []extraItem, admin string) {
+func (t *tray) run(items []extraItem, admin string, steward *url.URL) {
 	systray.Run(func() {
 		t.windows = make(map[string]*windowProcess)
 		statusItem := systray.AddMenuItem("Outpost: checking…", "")
@@ -314,6 +332,8 @@ func (t *tray) run(items []extraItem, admin string) {
 		t.admin = systray.AddMenuItem("Admin", "Open outpost admin")
 		t.admin.Disable()
 		t.apps = systray.AddMenuItem("Apps", "Open bashy apps")
+		const stewardTitle = "Chat with steward"
+		chat := systray.AddMenuItem(stewardTitle, "Open the steward room")
 		t.hub = systray.AddMenuItemCheckbox("Browser hubs (not running)", "Turn every bashy browser hub (Chrome, Edge) on or off; they keep running, off refuses the extensions and agents", false)
 		t.hub.Disable()
 		for _, it := range items {
@@ -409,29 +429,32 @@ func (t *tray) run(items []extraItem, admin string) {
 			}
 			uiMu.Unlock()
 		}
-		// The apps console is outpost's `apps` service unit (supervisor-run);
-		// the tray never starts it, it only offers it while it answers.
-		shownApps := -1
-		refreshApps := func() bool {
-			up := adminAlive(appAddr)
-			v := 0
-			if up {
-				v = 1
-			}
-			uiMu.Lock()
-			defer uiMu.Unlock()
-			if v != shownApps {
-				shownApps = v
-				if up {
-					t.apps.SetTitle("Apps")
-					t.apps.Enable()
-				} else {
-					t.apps.SetTitle("Apps (service not running)")
-					t.apps.Disable()
+		// Apps and meet are supervisor-run services. Offer each while its
+		// listener answers, and update the menu only on a state change.
+		watchService := func(item *systray.MenuItem, title, addr string) func() bool {
+			offlineTitle := title + " (service not running)"
+			item.SetTitle(offlineTitle)
+			item.Disable()
+			shownUp := false
+			return func() bool {
+				up := adminAlive(addr)
+				uiMu.Lock()
+				defer uiMu.Unlock()
+				if up != shownUp {
+					shownUp = up
+					if up {
+						item.SetTitle(title)
+						item.Enable()
+					} else {
+						item.SetTitle(offlineTitle)
+						item.Disable()
+					}
 				}
+				return up
 			}
-			return up
 		}
+		refreshApps := watchService(t.apps, "Apps", appAddr)
+		refreshChat := watchService(chat, stewardTitle, steward.Host)
 		// The browser hub item flips the hub's logical gate; it never starts
 		// or stops the browser-hub service (outpost's supervisor owns it).
 		shownHub := hubState(-1)
@@ -475,6 +498,7 @@ func (t *tray) run(items []extraItem, admin string) {
 		go func() {
 			refresh(true)
 			refreshApps()
+			refreshChat()
 			refreshHub()
 			ticker := time.NewTicker(10 * time.Second)
 			defer ticker.Stop()
@@ -487,6 +511,7 @@ func (t *tray) run(items []extraItem, admin string) {
 				}
 				refresh(false)
 				refreshApps()
+				refreshChat()
 				refreshHub()
 			}
 		}()
@@ -499,6 +524,13 @@ func (t *tray) run(items []extraItem, admin string) {
 			for range t.apps.ClickedCh {
 				if refreshApps() {
 					t.open(appURL, "Bashy Apps")
+				}
+			}
+		}()
+		go func() {
+			for range chat.ClickedCh {
+				if refreshChat() {
+					t.open(steward.String(), stewardTitle)
 				}
 			}
 		}()
@@ -547,6 +579,10 @@ func mainErr(args []string) error {
 	if err != nil {
 		return err
 	}
-	(&tray{}).run(items, admin)
+	steward, err := stewardURL()
+	if err != nil {
+		return err
+	}
+	(&tray{}).run(items, admin, steward)
 	return nil
 }
