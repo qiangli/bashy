@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -93,13 +92,9 @@ func TestMCPSessionExecNegativeTimeoutMs(t *testing.T) {
 
 // The deadline kills the whole process tree, not only the direct sleep:
 // a background grandchild that would create a marker after the timeout
-// must never run. Unix asserts the process-group kill; on Windows the
-// same guarantee comes from the interpreter's Job Object and is covered
-// by TestMCPSessionExecTimeoutMs returning at all.
+// must never run. Unix asserts the process-group kill; Windows asserts
+// the interpreter's Job Object termination the same way.
 func TestMCPSessionExecTimeoutKillsProcessTree(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("marker probe uses Unix process-group semantics; Windows Job Object path covered by the portable timeout test")
-	}
 	ctx, cs, _, _ := mcpSessionClientWithDefault(t, defaultMCPMaxOutput, 0)
 	id := mcpSessionOpen(t, ctx, cs, shellOpenInput{})
 	marker := filepath.Join(t.TempDir(), "grandchild-ran")
