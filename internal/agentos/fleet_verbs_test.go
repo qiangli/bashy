@@ -676,3 +676,30 @@ func TestComposedSatelliteOperationsWorkflow(t *testing.T) {
 		t.Fatalf("expected exactly 2 satellite mutations (exchange+mint), got %d", s)
 	}
 }
+
+func TestContactsFrontDoorRegistration(t *testing.T) {
+	ringDir(t)
+	if !slices.Contains(alwaysShimVerbs, "contacts") || adaptedVerbs["contacts"] != [2]string{"yoke", "contacts"} {
+		t.Fatal("contacts has no adapter shim")
+	}
+	if synopsisOf("contacts") == "" {
+		t.Fatal("contacts has no synopsis")
+	}
+	if _, _, verbs := commandsCatalog(); !slices.Contains(verbs, "contacts") {
+		t.Fatal("contacts is missing from the command catalog")
+	}
+	schemas := cobraSchemas("contacts")
+	for _, verb := range []string{"contacts", "contacts add", "contacts export", "contacts list", "contacts reach", "contacts show", "contacts sync"} {
+		if _, ok := schemas[verb]; !ok {
+			t.Errorf("contacts schema missing %q", verb)
+		}
+	}
+	if !embeddedAdapterBuildsGo("yoke/contacts/contacts.bsh") {
+		t.Fatal("contacts is missing its embedded go adapter")
+	}
+	for _, effect := range []string{"net", "read", "write", "persist"} {
+		if !slices.Contains(verbAtlasRecord("contacts", false).Effects, effect) {
+			t.Errorf("contacts atlas missing %s", effect)
+		}
+	}
+}

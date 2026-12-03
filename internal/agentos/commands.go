@@ -647,6 +647,7 @@ var verbSynopsis = map[string]string{
 	"fleet":              "coordination credentials for satellite migrations (master-token save/mint; never printed)",
 	"satellite":          "satellite operations: list/show, owner-scoped node-provisioning invites (never for members), and transfer",
 	"member":             "Cloudbox account members: list, invite, accept, set circle, remove, and check",
+	"contacts":           "Keep a local contact book from shared profile cards",
 	"profile":            "Your contact card: show, set, visibility, per-circle cards, agents, and embed",
 	"group":              "Cloudbox account groups: list, add members, remove members, and delete",
 	"superadmin":         "Cloudbox operator repair: list and remove any owner's hosts (step-up session only)",

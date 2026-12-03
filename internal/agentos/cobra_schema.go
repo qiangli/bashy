@@ -38,10 +38,10 @@ import (
 	"github.com/qiangli/yoke/pkg/bus"
 	"github.com/qiangli/yoke/pkg/capability"
 	"github.com/qiangli/yoke/pkg/chat"
+	"github.com/qiangli/yoke/pkg/contacts"
 	"github.com/qiangli/yoke/pkg/craft"
 	"github.com/qiangli/yoke/pkg/dag"
 	"github.com/qiangli/yoke/pkg/fleet"
-	"github.com/qiangli/yoke/pkg/social"
 	"github.com/qiangli/yoke/pkg/gate"
 	"github.com/qiangli/yoke/pkg/handoff"
 	"github.com/qiangli/yoke/pkg/jobs"
@@ -59,6 +59,7 @@ import (
 	"github.com/qiangli/yoke/pkg/secrets"
 	"github.com/qiangli/yoke/pkg/sharedfiles"
 	coreskills "github.com/qiangli/yoke/pkg/skills"
+	"github.com/qiangli/yoke/pkg/social"
 	"github.com/qiangli/yoke/pkg/sota"
 	"github.com/qiangli/yoke/pkg/stats"
 	"github.com/qiangli/yoke/pkg/steward"
@@ -107,6 +108,8 @@ func cobraVerb(name string) *cobra.Command {
 		return fleet.NewMemberCmd()
 	case "profile":
 		return social.NewProfileCmd()
+	case "contacts":
+		return contacts.NewContactsCmd()
 	case "group":
 		return fleet.NewGroupCmd()
 	case "superadmin":
