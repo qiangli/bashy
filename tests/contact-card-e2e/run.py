@@ -172,11 +172,21 @@ class Journey:
              "--env", "CONTACT_FIXTURE_MODE=control"],
             ["/fixture/contact-fixture", "-test.run=^TestServeControl$"],
         )
+        # Resolve the control fixture by address on each network, so the gate
+        # does not depend on container DNS (CNI without a DNS plugin has none).
+        control_ip = {
+            side: self.pod("inspect", "--format",
+                           "{{(index .NetworkSettings.Networks \"" + network + "\").IPAddress}}",
+                           self.names["control"]).strip()
+            for side, network in self.networks.items()
+        }
         for side, directory in self.state.items():
+            require(control_ip[side], f"control fixture has no address on network {side}")
             directory.mkdir()
             self.start_container(
                 side,
-                ["--network", self.networks[side], "--volume", f"{directory}:/state:Z",
+                ["--network", self.networks[side], "--add-host", f"contact-control:{control_ip[side]}",
+                 "--volume", f"{directory}:/state:Z",
                  "--workdir", "/state", "--env", "HOME=/state", "--env", "XDG_CONFIG_HOME=/state/config",
                  "--env", "XDG_CACHE_HOME=/state/cache", "--env", "BASHY_HOME=/state/bashy",
                  "--env", "BASHY_FLEET_DIR=/state/fleet", "--env", "BASHY_OFFLINE=1", "--env", "BASHY_ADAPTERS_ROOT=/fixture",
@@ -366,12 +376,12 @@ class Journey:
         errors = []
         for name in reversed(self.containers):
             try:
-                run(["podman", "rm", "--force", "--ignore", name], timeout=10)
+                run(["podman", "rm", "--force", "--ignore", "--time", "0", name], timeout=30)
             except (RuntimeError, subprocess.TimeoutExpired) as exc:
                 errors.append(str(exc))
         for name in reversed(self.created_networks):
             try:
-                run(["podman", "network", "rm", name], timeout=10)
+                run(["podman", "network", "rm", "--force", name], timeout=30)
             except (RuntimeError, subprocess.TimeoutExpired) as exc:
                 errors.append(str(exc))
         return errors
