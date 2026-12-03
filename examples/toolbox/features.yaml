@@ -19,6 +19,19 @@
     - env -u BASHY_AGENT bashy approve allow KEY => 0
     - toolbox grant probe --json => {"granted":true,"name":"probe","schema_version":"bashy-toolbox-v1","...":"..."}
     - toolbox call probe echo '{"args":["hello"]}' --json => {"name":"probe","result":{"exit_code":0,"stdout":"hello\n","...":"..."},"schema_version":"bashy-toolbox-v1","tool":"echo","...":"..."}
+- id: browser-signin
+  effort: 8
+  status: tbd
+  critical: true
+  intent: One generic OAuth browser sign-in for a hosted MCP endpoint (Sprint 781 story B3, CONTRACT.md Sign-in rules, T-21) - standards only, nothing vendor-specific. RFC 9728/8414 discovery, RFC 7591 registration when no --client-id is given, an RFC 8252 loopback redirect in the person's own browser, RFC 7636 S256 PKCE and a fresh state on every flow, RFC 8707 resource indicators, tokens only in bashy secret and refreshed on use, RFC 7009 revocation on rm, and nothing stored at the gateway. Narrowest scopes - exactly the --scope list, none by default. Nothing registered, opened or stored before bashy approve allows the issuer and scope set. A token never appears in a record, an output, a log or a model's context.
+  acceptance:
+    - toolbox signin probe --json => ERROR 1
+    - toolbox signin no-such-tool --json => ERROR 1
+    - toolbox signin probe --scope 'a b' --json => ERROR 1
+  # The round trip against a fake authorization server, the refresh on expiry
+  # and the no-token-anywhere check are proven by signin_test.go
+  # (TestSigninRoundTrip and the tests beside it): the contract suite runs
+  # offline, so it asserts only the refusals above.
 - id: every-agent
   effort: 2
   status: tbd

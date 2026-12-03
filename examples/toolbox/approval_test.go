@@ -32,10 +32,16 @@ func fakeBashyApprove(t *testing.T) {
 	}
 	dir := t.TempDir()
 	wrapper := filepath.Join(dir, "bashy")
+	// secret joins approve in the fixture only for a test that asks for a
+	// vault, so every other test keeps the real secret store's behaviour.
 	if err := os.WriteFile(wrapper, []byte(`#!/bin/sh
 if [ "$1" = approve ]; then
     shift
     exec "$TOOLBOX_TEST_EXE" -test.run='^TestBashyApproveFixture$' -- "$@"
+fi
+if [ "$1" = secret ] && [ -n "${TOOLBOX_FAKE_VAULT:-}" ]; then
+    shift
+    exec "$TOOLBOX_TEST_EXE" -test.run='^TestBashySecretFixture$' -- "$@"
 fi
 exec "$TOOLBOX_REAL_BASHY" "$@"
 `), 0700); err != nil {

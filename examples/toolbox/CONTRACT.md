@@ -1,6 +1,6 @@
 # Toolbox CLI Contract (`CONTRACT.md`)
 
-Behavioural specification for `toolbox` (`schema_version`: `"bashy-toolbox-v1"`). Spec v0.7 (2026-11-30), written from Sprint 756 (stories F1, F2, F3, A1 and the owner rulings on the card). Owner review done 2026-11-29: all open questions settled (SKILL.md, Decisions). Every feature is `tbd`.
+Behavioural specification for `toolbox` (`schema_version`: `"bashy-toolbox-v1"`). Spec v0.8 (2026-12-03): v0.7 (2026-11-30) written from Sprint 756 (stories F1, F2, F3, A1 and the owner rulings on the card), plus the Sprint 781 story B3 addendum below (**Sign-in rules**, T-21). Owner review done 2026-11-29: all open questions settled (SKILL.md, Decisions). Every feature is `tbd`.
 
 ## How assertions are judged
 
@@ -20,6 +20,7 @@ Behavioural specification for `toolbox` (`schema_version`: `"bashy-toolbox-v1"`)
 - **Follow today's conventions; invent no format.** Every route below is an existing convention, read as its owners define it. Where a case is not covered here, an implementation follows the convention current at build time and records the choice, rather than inventing a manifest or a field.
 - **Kinds.** An added tool has exactly one `kind`: `shapeware` (a shapeware app: a `SKILL.md` with `metadata.type: shapeware`), `mcp` (an MCP server), `skill` (an Agent Skill), `binary` (a release executable) or `package` (a Node or Python package run through bashy's pinned `npx` or `uv`, or a Go module).
 - **Address forms.** `toolbox add NAME -- CMD ARGS...` attaches a local MCP server command (T-01). `toolbox add ADDRESS` takes a standard URI (RFC 3986) or a local path (T-06, T-07, T-15, T-16, T-17).
+- **Verbs.** `find add list signin grant call rm serve` (`signin` added by Sprint 781 story B3; see **Sign-in rules**).
 - **Addresses are URIs; `file:` is optional for local paths.** A local path with no scheme (`./x`, `../x`, `/abs/x`, or a bare relative path such as `examples/repos/x`) resolves against the current directory to a `file:` URI (RFC 8089, `file:///abs/x`), and `add` reports that URI as `address`. `file:///abs/x` and `file:/abs/x` are the same address. A `file:` address names a folder (T-16, T-17).
 - **Telling an address apart by scheme**, following today's conventions:
   - `file:` (or a bare path): a local folder.
@@ -48,6 +49,73 @@ Behavioural specification for `toolbox` (`schema_version`: `"bashy-toolbox-v1"`)
 - **One grant per tool, decided through `bashy approve`** (owner, 2026-11-29). `toolbox grant NAME` never grants by itself: the first call raises a `bashy approve` request for the exact argv `toolbox grant NAME`, carrying the tool's address, commit, licence, kind and declared effects, and exits 6 (input required) with the request's id as `approval` (T-03). The request is decided by whoever `bashy approve` routes it to: the person, or a delegate within its scope. An agent never decides its own request, and a request for a tool bound to a secret carries the `credentials` risk tag, which keeps it with the person. Once the request is allowed, `toolbox grant NAME` records the grant (T-18, T-19); once it is denied, `toolbox grant NAME` exits 1. A call before the grant is refused with exit 1 (T-05); after it, calls run (T-04). Through `bashy mcp serve`, the server's `--allow` grants apply on top, as for any bashy command.
 - **Secrets.** `add --secret ENV=NAME` binds an environment variable the tool needs to a bashy secret by name; the value is read at call time and never written into a record or printed. A call whose bound secret cannot be read (no secret store, or no such secret) exits 1 and never starts the tool without it (conductor decision under owner delegation, 2026-11-29). `toolbox grant` is refused while a variable the tool's manifest names has no secret bound.
 - **Results.** `result` is the MCP tool's structured result when it returns one (T-04), otherwise its text content joined with newlines.
+
+## Sign-in rules
+
+Sprint 781 story B3 addendum. `--secret ENV=NAME` covers a server that issues
+a long-lived token; most app MCP servers ask for a browser sign-in instead.
+`toolbox signin NAME` is that flow, and there is exactly one of it: standards
+only, with nothing in it that knows a vendor or an app.
+
+- **One generic flow.** RFC 9728 protected-resource metadata and RFC 8414 (or
+  OpenID Connect Discovery) locate the authorization server; RFC 7591 dynamic
+  registration mints a client when the person passes no `--client-id`; RFC
+  8252 native-app rules put the redirect on `127.0.0.1` with an
+  operating-system-chosen port; RFC 7636 PKCE with `S256` and a fresh `state`
+  are on every flow; RFC 8707 sends the endpoint as the `resource`; RFC 7009
+  revokes the grant on `rm`.
+- **Attaching comes first.** A hosted endpoint that answers `initialize` with
+  a `401` and a Bearer challenge is attachable: `add` registers it and reports
+  `"signin_required": true`. A server that is simply unreachable is still
+  refused (T-06 rules unchanged).
+- **Nothing happens without `bashy approve`.** `toolbox signin NAME` reads the
+  authorization server's metadata, then raises the same typed approval
+  `grant` uses — carrying the issuer, the loopback redirect and the scopes,
+  tagged `credentials` — and exits 6. No client is registered, no browser
+  opens and no token is taken until it is allowed. `--dry-run` previews the
+  issuer and the resource's `scopes_supported` and stops there.
+- **Narrowest scopes.** The request asks for exactly the scopes `--scope`
+  names, repeated once per scope. With no `--scope` it carries none, so the
+  authorization server applies its own minimum; what the resource offers is
+  reported as `scopes_available` so a person can choose. The record keeps the
+  scopes the server granted, so a refresh never asks for more.
+- **Loopback only.** The redirect is `http://127.0.0.1:PORT/toolbox-callback`
+  and nothing else. A callback whose `state` is not this flow's is answered
+  and discarded, and the flow keeps waiting. The page never shows the code.
+  Every other address the flow touches is HTTPS, or HTTP on loopback, and
+  every authorization server endpoint must sit on the issuer's own origin and
+  be named by metadata whose `issuer` matches. A server that does not offer
+  `S256` is refused.
+- **Tokens only in `bashy secret`.** One secret per attachment,
+  `toolbox/NAME/oauth`, holding the access token, the refresh token, the
+  expiry and a dynamically registered client's secret. It is written on
+  stdin, never as an argument. The attachment record keeps the resolved
+  endpoints, the client id and that secret's NAME. **A token never appears in
+  a record, an output, a log or a model's context.** Nothing is stored at a
+  gateway.
+- **Refreshed on use.** A call renews the token when it is at or within 30
+  seconds of its expiry and stores the new set. With nothing to refresh from,
+  the call is refused with the `toolbox signin NAME` to run; it never
+  contacts the server without a credential. `toolbox serve` resolves and
+  renews the token as it connects, so a bridge left running past the expiry
+  is restarted rather than renewed in place.
+- **Signing in again** replaces the earlier sign-in and revokes the grant it
+  would otherwise leave live, best effort: a server that cannot revoke does
+  not block the new sign-in.
+- **Revoked on removal.** `toolbox rm NAME` posts the refresh token and then
+  the access token to the revocation endpoint, reports `"revoked"`, and
+  deletes the secret either way, so a server that cannot revoke still leaves
+  nothing behind.
+- **The same on all three systems.** The browser is the operating system's
+  own (`rundll32` on Windows, `open` on macOS, `xdg-open` otherwise);
+  `BROWSER` or `BASHY_TOOLBOX_BROWSER` overrides it, and `--no-browser`
+  prints the address instead, for a headless host.
+
+The round trip is proven against a fake authorization server by this module's
+own tests (`signin_test.go`: `TestSigninRoundTrip` covers discovery, state and
+PKCE, dynamic registration, the exchange, the secret store, the call, the
+refresh on expiry, revocation on removal and the no-token-anywhere check).
+The assertions here stay offline, so only T-21 is a console assertion.
 
 ## Find rules
 
@@ -196,6 +264,13 @@ exit: 1
 A name that bashy already ships is refused.
 ```console
 $ toolbox add echo --json -- bashy mcp serve --tools echo
+```
+exit: 1
+
+### T-21
+A local MCP server command has no browser sign-in: the flow needs an endpoint a browser can reach.
+```console
+$ toolbox signin {ID} --json
 ```
 exit: 1
 

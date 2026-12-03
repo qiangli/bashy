@@ -11,7 +11,9 @@ metadata:
 ---
 # toolbox
 
-Type: shapeware (v0.1). Status: spec v0.5, owner-reviewed 2026-11-29; every feature `tbd`; no build yet.
+Type: shapeware (v0.1). Status: spec v0.8, owner-reviewed 2026-11-29 (sign-in
+addendum from Sprint 781 story B3, 2026-12-03); every feature `tbd`; no build
+yet.
 
 ## Behaviour (what the app does)
 The behaviour spec is [CONTRACT.md](CONTRACT.md): rules plus numbered
@@ -27,6 +29,13 @@ folder per detection case. Any implementation that passes them is a
 - `toolbox add ADDRESS` detects what a repository, URL or folder offers
   (a shapeware app first, then today's conventions) and registers it; `toolbox add NAME -- CMD ARGS...` attaches a local MCP
   server. Nothing is granted until `toolbox grant NAME`.
+- `toolbox signin NAME` is the one generic browser sign-in for a hosted MCP
+  endpoint: standards-only discovery, a loopback redirect in the person's own
+  browser with state and PKCE, tokens kept in `bashy secret` and refreshed on
+  use, revoked on `rm`. Nothing is registered, opened or stored before
+  `bashy approve` allows that issuer and scope set, and a token never reaches
+  a record, an output, a log or a model's context (CONTRACT.md,
+  **Sign-in rules**).
 - `toolbox list`, `toolbox call NAME TOOL [JSON]`, `toolbox rm NAME`.
 - Every added tool is an ordinary bashy registered command: `bashy NAME`
   from a shell, and served by `bashy mcp serve` to connected agents.
