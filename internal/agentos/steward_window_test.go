@@ -89,6 +89,14 @@ func TestStewardWindowStatusListsAgentsAndRunningAgent(t *testing.T) {
 	if len(st.Agents) == 0 {
 		t.Fatalf("status lists no selectable agents: %+v", st)
 	}
+	seen := map[string]string{}
+	for _, a := range st.Agents {
+		key := a.Tool + ":" + a.Model
+		if prev, dup := seen[key]; dup {
+			t.Fatalf("%s and %s are both listed for %s; the window lists one agent per tool and model", prev, a.Name, key)
+		}
+		seen[key] = a.Name
+	}
 }
 
 // The stop posts its outcome to the owner's chat, whatever happened.
