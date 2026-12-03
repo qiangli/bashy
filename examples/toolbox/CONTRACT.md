@@ -117,6 +117,13 @@ The round trip is proven against a fake authorization server by this module's
 own tests (`signin_test.go`: `TestSigninRoundTrip` covers discovery, state and
 PKCE, dynamic registration, the exchange, the secret store, the call, the
 refresh on expiry, revocation on removal and the no-token-anywhere check).
+Absence has its own test (`leak_test.go`:
+`TestNoTokenReachesAReadableSurface`): across sign-in, grant, call, refresh and
+removal it keeps stdout, stderr, both of bashy's audit logs, everything under
+HOME, the approval store, the toolbox record and the registered command's
+record, and fails if any issued access or refresh token value appears in one of
+them — with the vault as its positive control, so absence everywhere else is a
+fact rather than a search that could not find anything.
 The assertions here stay offline, so only T-21 is a console assertion.
 
 ## Find rules

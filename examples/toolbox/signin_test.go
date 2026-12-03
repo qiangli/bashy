@@ -432,6 +432,10 @@ type signinHarness struct {
 	// stray, when set, knocks on the loopback callback before the browser
 	// reaches it.
 	stray func(redirect string)
+	// lastStdout and lastStderr are the most recent signin run's two streams,
+	// kept apart as well as in the transcript so a test can tell which one a
+	// value reached.
+	lastStdout, lastStderr []byte
 }
 
 func newSigninHarness(t *testing.T) *signinHarness {
@@ -529,6 +533,7 @@ func (h *signinHarness) signin(args ...string) (map[string]any, string, int) {
 	<-done
 	h.log.add(stdout.Bytes())
 	h.log.add(stderr.Bytes())
+	h.lastStdout, h.lastStderr = stdout.Bytes(), stderr.Bytes()
 	fields := map[string]any{}
 	if stdout.Len() != 0 {
 		if err := json.Unmarshal(stdout.Bytes(), &fields); err != nil {

@@ -31,7 +31,9 @@
   # The round trip against a fake authorization server, the refresh on expiry
   # and the no-token-anywhere check are proven by signin_test.go
   # (TestSigninRoundTrip and the tests beside it): the contract suite runs
-  # offline, so it asserts only the refusals above.
+  # offline, so it asserts only the refusals above. Absence is proven
+  # separately by leak_test.go (TestNoTokenReachesAReadableSurface), which
+  # sweeps every readable surface across the whole life of a sign-in.
 - id: every-agent
   effort: 2
   status: tbd
