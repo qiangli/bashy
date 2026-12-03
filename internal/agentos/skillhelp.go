@@ -350,7 +350,12 @@ func detailedHelpMCPTool(name string, entry atlas.Entry) (*mcpsdk.Tool, error) {
 		if err != nil {
 			return nil, err
 		}
-		definition.Description += "\nCLI flag schemas by command path (pflag types/defaults; invoke via args): " + string(data)
+		if isSocialMCPTool(name) || name == "peer" || name == "sphere" {
+			definition.Description += "\nFind the typed social tools with bashy mcp tools --json."
+			definition.Description += "\nCLI flag schemas by command path (pflag types/defaults): " + string(data)
+		} else {
+			definition.Description += "\nCLI flag schemas by command path (pflag types/defaults; invoke via args): " + string(data)
+		}
 	}
 	return definition, nil
 }
@@ -362,6 +367,14 @@ func helpMCPTool(name string, entry atlas.Entry) (*mcpsdk.Tool, error) {
 		if registered.Name == name {
 			command = registered
 			break
+		}
+	}
+	if name == "profile" || name == "contacts" {
+		for _, social := range socialMCPCommands() {
+			if social.Name == name {
+				command = social
+				break
+			}
 		}
 	}
 	definitions, err := mcpToolDefinitions(yokemcp.Options{Registered: func() []yokemcp.RegisteredCommand { return []yokemcp.RegisteredCommand{command} }})

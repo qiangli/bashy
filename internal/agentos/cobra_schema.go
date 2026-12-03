@@ -269,7 +269,7 @@ func cobraVerb(name string) *cobra.Command {
 	case "grype":
 		return grype.NewGrypeCmd()
 	case "peer", "sphere":
-		return sphere.NewSphereCmd()
+		return schemaSphereCmd()
 	case "tessaro":
 		return tessaro.NewTessaroCmd()
 	case "login":
@@ -343,6 +343,24 @@ func schemaStewardCmd() *cobra.Command {
 	}
 	cmd.AddCommand(newStewardStartCmd(), newStewardStopCmd())
 	return cmd
+}
+
+// The paired yoke release keeps chat's Cobra constructor private under its
+// peer passthrough. Declare the chat subtree for discovery here. Execution
+// still goes through the peer/sphere adapter and its own Cobra parser.
+func schemaSphereCmd() *cobra.Command {
+	root := sphere.NewSphereCmd()
+	chat := &cobra.Command{Use: "chat", Short: "Send and read direct messages"}
+	send := &cobra.Command{Use: "send CONTACT TEXT", Short: "Send a direct message"}
+	send.Flags().String("to", "steward", "recipient role (steward or owner)")
+	read := &cobra.Command{Use: "read CONTACT", Short: "Read a contact's messages"}
+	read.Flags().String("since", "", "read messages after this message ID")
+	read.Flags().Bool("json", false, "emit JSON")
+	list := &cobra.Command{Use: "list", Short: "List direct message conversations"}
+	list.Flags().Bool("json", false, "emit JSON")
+	chat.AddCommand(send, read, list)
+	root.AddCommand(chat)
+	return root
 }
 
 // walkCobraSchemas visits every verb, including hidden verbs, without executing

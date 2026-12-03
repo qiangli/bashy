@@ -58,7 +58,8 @@ local MCP client over stdio to a remote site MCP on a satellite.
                             with a satellite-exchanged host:proxy token refreshed before expiry
                             (--account REF selects a saved account; --json probes and prints
                             the bashy-mcp-connect-v1 envelope without tokens)
-  --tools default           registered tools plus available core commands
+  --tools default           registered tools, core commands, and typed profile,
+                            contacts, and sphere chat tools
   --tools all               all canonical registry commands and visible verbs for this OS
   --tools site              the site profile: list_pages, read_page, cite and the
                             owner-only shape_wish/verify/preview/approve/undo
@@ -258,19 +259,7 @@ func dispatchMCP(args []string) int {
 	}
 	opts.DefaultTimeout = execTimeout
 	if outpost {
-		// Every executing call claims the shared host gateway record so the
-		// pull fallback with the same idempotency key never runs it twice.
-		opts.Policy.Execute = mcpGatewayExecute
-		opts.Policy.Typed = mcpGatewayShapeEffects()
-		for name, effects := range gatewayRoomEffects {
-			opts.Policy.Typed[name] = effects
-		}
-		for name, effects := range gatewayContactEffects {
-			opts.Policy.Typed[name] = effects
-		}
-		for name, effects := range gatewayAppsEffects {
-			opts.Policy.Typed[name] = effects
-		}
+		configureMCPOutpost(&opts)
 	}
 	// A gated destroy/spend/cred/priv call answers {state: "gated"} here
 	// and never raises an approval: the master's router re-dispatches it
@@ -377,6 +366,31 @@ func dispatchMCPTools(args []string) int {
 	return 0
 }
 
+func configureMCPOutpost(opts *yokemcp.Options) {
+	// Every executing call claims the shared host gateway record so the
+	// pull fallback with the same idempotency key never runs it twice.
+	opts.Policy.Execute = mcpGatewayExecute
+	registered := opts.Registered
+	opts.Registered = func() []yokemcp.RegisteredCommand {
+		// The gateway retains its established response envelopes for
+		// these three calls, backed by the same Cobra commands.
+		return slices.DeleteFunc(registered(), func(command yokemcp.RegisteredCommand) bool {
+			_, legacy := gatewayContactEffects[command.Name]
+			return legacy
+		})
+	}
+	opts.Policy.Typed = mcpGatewayShapeEffects()
+	for name, effects := range gatewayRoomEffects {
+		opts.Policy.Typed[name] = effects
+	}
+	for name, effects := range gatewayContactEffects {
+		opts.Policy.Typed[name] = effects
+	}
+	for name, effects := range gatewayAppsEffects {
+		opts.Policy.Typed[name] = effects
+	}
+}
+
 func mcpOptions(allow, profile string) (yokemcp.Options, error) {
 	grants, err := yokemcp.ParseAllow(allow)
 	if err != nil {
@@ -426,7 +440,7 @@ func mcpOptions(allow, profile string) (yokemcp.Options, error) {
 				opts.Tools = slices.DeleteFunc(opts.Tools, func(name string) bool { return name == command.Name })
 			}
 		}
-		verbs := mcpVerbCommands()
+		verbs := append(mcpVerbCommands(), socialMCPCommands()...)
 		var selected []yokemcp.RegisteredCommand
 		for _, verb := range verbs {
 			if profile == "all" || slices.Contains(selectedNames, verb.Name) {
@@ -487,9 +501,10 @@ func mcpOptions(allow, profile string) (yokemcp.Options, error) {
 		// both surfaces share one parser, one Run and one exit code. The
 		// retrieval tools run the same `kb memory retrieve` / `kb memory
 		// index-sync` commands the CLI dispatches.
-		return append(registered(), dbcmd.MCPCommand(), kbmemory.MCPCommand(),
+		out := append(registered(), dbcmd.MCPCommand(), kbmemory.MCPCommand(),
 			kbmemory.MCPRetrieveCommand(), kbmemory.MCPSyncIndexCommand(), kbmemory.MCPMaintainCommand(),
 			mcpTypedCalls["agent"](), mcpTypedCalls["llm"](), mcpTypedCalls["offer_ledger"]())
+		return append(out, socialMCPCommands()...)
 	}
 	return opts, nil
 }

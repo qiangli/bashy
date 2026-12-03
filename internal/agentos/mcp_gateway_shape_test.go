@@ -71,11 +71,7 @@ func gatewayTypedServer(t *testing.T) (context.Context, func(gatewayShapeCaller)
 	}
 	t.Setenv("BASHY_HOME", t.TempDir())
 	opts := mcpVerbOptions(t, "", "all")
-	opts.Policy.Execute = mcpGatewayExecute
-	opts.Policy.Typed = mcpGatewayShapeEffects()
-	for name, effects := range gatewayContactEffects {
-		opts.Policy.Typed[name] = effects
-	}
+	configureMCPOutpost(&opts)
 	srv, err := yokemcp.BuildServer("bashy", "test", opts)
 	if err != nil {
 		t.Fatal(err)

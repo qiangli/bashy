@@ -120,6 +120,20 @@ func TestMCPGatewayContactTools(t *testing.T) {
 	if strings.Contains(jsonResult(refused), "Example Contact") {
 		t.Fatal("another caller replayed the owner's result")
 	}
+	refused = call(address("member"), "show", "contacts_show", map[string]any{"name": "contact"}, true)
+	if !strings.Contains(jsonResult(refused), "contact book access refused") {
+		t.Fatal("schema-backed social tool skipped the outpost owner check")
+	}
+	if _, err := weave.GatewayTaskOnHost("show"); !os.IsNotExist(err) {
+		t.Fatalf("refused call claimed the task: %v", err)
+	}
+	typedGated := call(owner, "remove", "profile_card_remove", map[string]any{}, true)
+	if !strings.Contains(jsonResult(typedGated), `"state":"gated"`) {
+		t.Fatal("schema-backed outpost write skipped the effect gate")
+	}
+	if _, err := weave.GatewayTaskOnHost("remove"); !os.IsNotExist(err) {
+		t.Fatalf("gated card removal claimed the task: %v", err)
+	}
 	gated := call(owner, "herald", weave.GatewayContactsReachTool, map[string]any{"name": "p-contact", "herald": true}, true)
 	if !strings.Contains(jsonResult(gated), `"state":"gated"`) {
 		t.Fatalf("expected approval handoff, got %s", jsonResult(gated))

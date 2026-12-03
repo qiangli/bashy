@@ -1,6 +1,7 @@
 package agentos
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"net/http"
@@ -11,7 +12,6 @@ import (
 	"github.com/qiangli/yoke/pkg/atlas"
 	"github.com/qiangli/yoke/pkg/contacts"
 	"github.com/qiangli/yoke/pkg/coopauth"
-	"github.com/qiangli/yoke/pkg/fleet"
 	"github.com/qiangli/yoke/pkg/social"
 	"github.com/qiangli/yoke/pkg/weave"
 )
@@ -81,46 +81,34 @@ func registerGatewayContactTools(srv *mcpsdk.Server) {
 				(!strings.Contains(who, "@") && strings.ContainsAny(who, "/\\")) {
 				return mcpGatewayRefusal("invalid profile ID or email"), social.View{}, nil
 			}
-			base, _ := fleet.ResolveMaster("", "")
-			client := social.Client{BaseURL: base}
-			if member, err := fleet.NewMemberClient("", ""); err == nil {
-				client = social.Client{BaseURL: member.BaseURL, Token: member.Token, HTTP: member.HTTP}
-			}
-			var view social.View
-			var err error
+			args := []string{"show", "--json"}
 			if who == "" {
-				if client.Token == "" {
-					return mcpGatewayRefusal("profile lookup unavailable"), social.View{}, nil
-				}
-				var self social.Profile
-				self, err = client.GetSelf(ctx)
-				if err == nil {
-					_, card, ok := social.SelectCard(self, "", "", true, false)
-					if !ok {
-						return mcpGatewayRefusal("profile not visible"), social.View{}, nil
-					}
-					view = social.View{ID: self.ID, Card: card}
-				}
+				// The legacy preview displays only the public card.
+				args = append(args, "--format=markdown")
 			} else {
-				view, err = client.GetProfile(ctx, who)
+				args = append(args, "--", who)
 			}
+			var out struct {
+				Profile social.View `json:"profile"`
+			}
+			err := gatewaySocialJSON(ctx, "profile", args, &out)
 			if social.IsNotFound(err) {
 				return mcpGatewayRefusal("profile not visible"), social.View{}, nil
 			}
 			if err != nil {
 				return mcpGatewayRefusal("profile lookup unavailable"), social.View{}, nil
 			}
-			return nil, view, nil
+			return nil, out.Profile, nil
 		})
 	mcpsdk.AddTool(srv, &mcpsdk.Tool{Name: gatewayContactsList,
 		Description: "List cards from your local contact book without refreshing them.",
 		Annotations: read},
-		func(_ context.Context, _ *mcpsdk.CallToolRequest, _ struct{}) (*mcpsdk.CallToolResult, gatewayContactsListOutput, error) {
-			views, err := contacts.List("", "")
-			if err != nil {
+		func(ctx context.Context, _ *mcpsdk.CallToolRequest, _ struct{}) (*mcpsdk.CallToolResult, gatewayContactsListOutput, error) {
+			var out gatewayContactsListOutput
+			if err := gatewaySocialJSON(ctx, "contacts", []string{"list", "--json"}, &out.Contacts); err != nil {
 				return mcpGatewayRefusal("contact book unavailable"), gatewayContactsListOutput{}, nil
 			}
-			return nil, gatewayContactsListOutput{Contacts: views}, nil
+			return nil, out, nil
 		})
 	mcpsdk.AddTool(srv, &mcpsdk.Tool{Name: weave.GatewayContactsReachTool,
 		Description: "Show the best published route to a cached contact. Set herald to register its A2A card with owner approval and a local mcp reach grant."},
@@ -128,10 +116,25 @@ func registerGatewayContactTools(srv *mcpsdk.Server) {
 			if in.Herald {
 				return yokemcp.GatedResult([]string{atlas.EffWrite}), contacts.Route{}, nil
 			}
-			route, err := contacts.Reach(ctx, "", "", strings.TrimSpace(in.Name), false, nil)
-			if err != nil {
+			var route contacts.Route
+			args := []string{"reach", "--json", "--", strings.TrimSpace(in.Name)}
+			if err := gatewaySocialJSON(ctx, "contacts", args, &route); err != nil {
 				return mcpGatewayRefusal("no matching contact route; check the contact name or profile ID"), contacts.Route{}, nil
 			}
 			return nil, route, nil
 		})
+}
+
+// Keep the original gateway envelopes around the CLI's JSON output. Cobra
+// handles the paired identity, contact lookup and public card selection.
+func gatewaySocialJSON(ctx context.Context, verb string, args []string, dst any) error {
+	cmd := cobraVerb(verb)
+	var out, stderr bytes.Buffer
+	cmd.SetOut(&out)
+	cmd.SetErr(&stderr)
+	cmd.SetArgs(args)
+	if err := cmd.ExecuteContext(ctx); err != nil {
+		return err
+	}
+	return json.Unmarshal(out.Bytes(), dst)
 }

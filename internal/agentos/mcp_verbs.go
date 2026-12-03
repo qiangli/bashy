@@ -48,7 +48,7 @@ func mcpVerbCommands() []yokemcp.RegisteredCommand {
 			continue
 		}
 		// The typed tool of the same name replaces the argv verb adapter.
-		if _, typed := mcpTypedCalls[name]; typed {
+		if _, typed := mcpTypedCalls[name]; typed || name == "profile" || name == "contacts" {
 			continue
 		}
 		entry, ok := atlas.Lookup(name)
@@ -75,12 +75,19 @@ func mcpVerbCommand(name string, entry atlas.Entry) yokemcp.RegisteredCommand {
 		Usage: cobraSchemaSummary(name, cobraSchemas(name)),
 		Name:  name, Synopsis: synopsisOf(name), Effects: slices.Clone(entry.Effects), OS: slices.Clone(entry.OS), Static: true,
 		Run: func(ctx context.Context, args []string, stdin, dir string) (string, string, int) {
-			if call := mcpHostedFrom(ctx); call != nil {
-				return call.exec(ctx, append([]string{call.runner.self, name}, args...), stdin, dir, nil, false)
+			if name == "peer" && len(args) > 0 && args[0] == "chat" {
+				return "", "use the typed sphere_chat tools for direct messages\n", 2
 			}
-			return mcpVerbExec(ctx, append([]string{bashySelfPath(), name}, args...), stdin, dir)
+			return mcpExecVerb(ctx, append([]string{name}, args...), stdin, dir)
 		},
 	}
+}
+
+func mcpExecVerb(ctx context.Context, args []string, stdin, dir string) (string, string, int) {
+	if call := mcpHostedFrom(ctx); call != nil {
+		return call.exec(ctx, append([]string{call.runner.self}, args...), stdin, dir, nil, false)
+	}
+	return mcpVerbExec(ctx, append([]string{bashySelfPath()}, args...), stdin, dir)
 }
 
 // cobraSchemaSummary adds at most 2 KiB to each discovery description. Full

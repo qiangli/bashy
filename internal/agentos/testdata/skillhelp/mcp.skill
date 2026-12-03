@@ -31,7 +31,8 @@ local MCP client over stdio to a remote site MCP on a satellite.
                             with a satellite-exchanged host:proxy token refreshed before expiry
                             (--account REF selects a saved account; --json probes and prints
                             the bashy-mcp-connect-v1 envelope without tokens)
-  --tools default           registered tools plus available core commands
+  --tools default           registered tools, core commands, and typed profile,
+                            contacts, and sphere chat tools
   --tools all               all canonical registry commands and visible verbs for this OS
   --tools site              the site profile: list_pages, read_page, cite and the
                             owner-only shape_wish/verify/preview/approve/undo

@@ -88,7 +88,7 @@ func mcpGatewayExecute(ctx context.Context, call *mcpsdk.CallToolRequest, next f
 			return mcpGatewayRefusal("meet room access refused"), nil
 		}
 	}
-	_, contactTool := gatewayContactEffects[call.Params.Name]
+	contactTool := isSocialMCPTool(call.Params.Name)
 	if contactTool {
 		if res := mcpGatewayContactsGate(call, header); res != nil {
 			return res, nil
