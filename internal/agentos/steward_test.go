@@ -827,8 +827,11 @@ func TestStewardStartForegroundRunsInProcessWithoutSpawningAndReleasesCleanly(t 
 	if releasedEpoch != 42 || !strings.Contains(releaseReason, "stop requested") {
 		t.Fatalf("seat release = epoch %d (%q), want 42 (stop requested)", releasedEpoch, releaseReason)
 	}
-	if len(fakeChat.said) != 1 || !strings.Contains(fakeChat.said[0], "bashy handoff --as role:steward") {
-		t.Fatalf("wrap-up did not ask live agent for handoff note: %+v", fakeChat.said)
+	// The fake writes no note, so the wrap-up asks twice: the full instruction,
+	// then the one-line retry (todo 7609d730).
+	if len(fakeChat.said) != 2 || !strings.Contains(fakeChat.said[0], "bashy handoff --as role:steward") ||
+		!strings.Contains(fakeChat.said[1], "bashy handoff --as role:steward") || strings.Contains(fakeChat.said[1], "\n") {
+		t.Fatalf("wrap-up did not ask, then re-ask in one line, for the handoff note: %+v", fakeChat.said)
 	}
 	if !fakeChat.quit || !fakeChat.closed {
 		t.Fatalf("chat session cleanup: quit=%v closed=%v", fakeChat.quit, fakeChat.closed)
@@ -1073,4 +1076,37 @@ func TestStewardWrapUpSetsRoleStewardAndUpdatesIndex(t *testing.T) {
 			t.Fatalf("fallback index = %+v, want LatestHandoff=%q", idx, outcome.NoteID)
 		}
 	})
+}
+
+// REGRESSION (todo 7609d730): on codex the first note request arrived garbled
+// behind the coordination inbox and the agent wrote nothing. The wrap-up must
+// ask once more, in one line, and take the note the second ask produces.
+func TestStewardCollectNoteRetriesOnceInOneLine(t *testing.T) {
+	hermeticStewardEnv(t)
+	var asks []string
+	fakeChat := &fakeStewardChatSession{live: true}
+	fakeChat.onSay = func(prompt string) {
+		asks = append(asks, prompt)
+		if len(asks) != 2 {
+			return // the first ask is "lost"
+		}
+		now := time.Now().UTC().Add(time.Millisecond)
+		rec := &handoff.Record{SchemaVersion: handoff.SchemaVersion, ID: handoff.NewID(now, "retry-steward"),
+			CreatedAt: now, Role: "role:steward", Continuity: "written on the retry", NextAction: "resume"}
+		if _, err := handoff.Save(handoff.DefaultDir(), rec); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var errBuf bytes.Buffer
+	sess := &stewardSession{Agent: "codex-steward", Cwd: t.TempDir()}
+	out := stewardCollectNote(&errBuf, fakeChat, sess, stewardStartOptions{StopTimeout: time.Second}, "stop requested")
+	if len(asks) != 2 || strings.Contains(asks[1], "\n") || !strings.Contains(asks[1], "bashy handoff --as role:steward") {
+		t.Fatalf("asks = %q, want the full instruction then a one-line retry", asks)
+	}
+	if !out.NoteWritten || out.NoteBy != "agent" {
+		t.Fatalf("outcome = %+v, want the agent's note from the retry", out)
+	}
+	if !strings.Contains(errBuf.String(), "asking once more") {
+		t.Fatalf("retry was not logged: %s", errBuf.String())
+	}
 }

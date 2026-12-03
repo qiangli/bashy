@@ -470,10 +470,16 @@ func stewardCollectNote(errW io.Writer, s stewardChatSession, sess *stewardSessi
 		fmt.Fprintln(errW, "steward: the agent was already gone — nothing to ask")
 	default:
 		ctx, cancel := context.WithTimeout(context.Background(), opt.StopTimeout)
-		if err := s.Say(stewardWrapUpInstruction(sess)); err != nil {
-			fmt.Fprintf(errW, "steward: could not ask for a note (%v)\n", err)
-		} else if err := s.WaitIdle(ctx, stewardIdleQuiet); err != nil {
-			fmt.Fprintf(errW, "steward: the note request did not finish within %s (%v)\n", opt.StopTimeout, err)
+		stewardAskForNote(ctx, errW, s, stewardWrapUpInstruction(sess), opt.StopTimeout)
+		// ASK AGAIN, SHORT, IF THE FIRST ASK LANDED NOTHING. Seen live on codex
+		// (todo 7609d730): Say puts the pending coordination inbox in front of
+		// every steer, and the long multi-line instruction arrived behind it
+		// with its middle missing, so the agent never saw the handoff command
+		// and asked which one to run. The first Say commits that inbox, so a
+		// one-line retry goes in clean.
+		if newestStewardNoteSince(since) == nil && s.Live() && ctx.Err() == nil {
+			fmt.Fprintln(errW, "steward: no note after the first ask — asking once more, in one line")
+			stewardAskForNote(ctx, errW, s, stewardWrapUpRetryInstruction(), opt.StopTimeout)
 		}
 		cancel()
 	}
@@ -504,6 +510,21 @@ func stewardCollectNote(errW io.Writer, s stewardChatSession, sess *stewardSessi
 	}
 
 	return out
+}
+
+// stewardAskForNote sends one note request and waits for the agent's turn to end.
+func stewardAskForNote(ctx context.Context, errW io.Writer, s stewardChatSession, text string, timeout time.Duration) {
+	if err := s.Say(text); err != nil {
+		fmt.Fprintf(errW, "steward: could not ask for a note (%v)\n", err)
+	} else if err := s.WaitIdle(ctx, stewardIdleQuiet); err != nil {
+		fmt.Fprintf(errW, "steward: the note request did not finish within %s (%v)\n", timeout, err)
+	}
+}
+
+// stewardWrapUpRetryInstruction is the second ask: one line, nothing that can
+// be cut out of the middle.
+func stewardWrapUpRetryInstruction() string {
+	return `STAND DOWN: your session is ending. Run this command now, then reply "done": bashy handoff --as role:steward -m "<what you were doing, what you established and how, what you could not>" --next "<the single next action>"`
 }
 
 // stewardStandDown closes the room, releases the seat, and records the stop.
