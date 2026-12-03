@@ -1083,6 +1083,8 @@ github.com/qiangli/ollama v0.0.0-20261016181410-b0d0bbba93ab h1:OHRJGrZUjF6p04I8
 github.com/qiangli/ollama v0.0.0-20261016181410-b0d0bbba93ab/go.mod h1:I2nRWPzJSo6Di2rMFEbnKuWFzlQsc8M/GhlYJ8f/PZU=
 github.com/qiangli/outpost v0.14.38-0.20261202133251-0ce49745cc10 h1:w1dr6QF0Mt+tVt/oheUUa1wkNIxeL2M7pgALjlFANdw=
 github.com/qiangli/outpost v0.14.38-0.20261202133251-0ce49745cc10/go.mod h1:YzOmW40ETIPVW1Rb8UXSwRMAiaAr4UA1B16qv7NSlQQ=
+github.com/qiangli/outpost v0.14.38-0.20261203084014-4456ba15e69d h1:dE/3Giat+kyFDOunl9nPN+5GnwFEwxrnHrjTa0BQNug=
+github.com/qiangli/outpost v0.14.38-0.20261203084014-4456ba15e69d/go.mod h1:YzOmW40ETIPVW1Rb8UXSwRMAiaAr4UA1B16qv7NSlQQ=
 github.com/qiangli/podman/v6 v6.0.0-20261013004941-fa029d9c82fb h1:sZ0O1FtouYq/ieqiPwCA5s2SQrsTCYTHxJN0PMR7RTw=
 github.com/qiangli/podman/v6 v6.0.0-20261013004941-fa029d9c82fb/go.mod h1:G9TZ3lljDx9Cy/MDxevTV4W+VmBelEAF+SJIHLc+zrQ=
 github.com/qiangli/readline v0.1.4-0.20261121101804-6ed12265d8dd h1:Wglq9xjlWIA4awX2VEzAQ7SThH9ahm9hgE+R1duffl0=
@@ -1117,6 +1119,8 @@ github.com/qiangli/yoke v0.0.0-20261203080011-49744d2ace0a h1:uTb2+yV7Z78TzCAekY
 github.com/qiangli/yoke v0.0.0-20261203080011-49744d2ace0a/go.mod h1:7nFpObOG9j2qqxq9eIMoikxM8ePbSbsAu3NE7eQpXbg=
 github.com/qiangli/yoke v0.0.0-20261203080650-7af04227f286 h1:DCjvnD39dfr9MNOuMHL9yX/ihICXQzo1wJXfqNOA5so=
 github.com/qiangli/yoke v0.0.0-20261203080650-7af04227f286/go.mod h1:7nFpObOG9j2qqxq9eIMoikxM8ePbSbsAu3NE7eQpXbg=
+github.com/qiangli/yoke v0.0.0-20261203084014-56b55221d240 h1:+97jH3/hNSdtDv5GOLJUL2G/+JT5nMp0M/Gt7o2cq/Y=
+github.com/qiangli/yoke v0.0.0-20261203084014-56b55221d240/go.mod h1:7nFpObOG9j2qqxq9eIMoikxM8ePbSbsAu3NE7eQpXbg=
 github.com/qiangli/yoke/external/go-billy v0.0.0-20261030181600-621d3b7f135f h1:aOhDxEjodWKHckz8+Bp49lmQXh80hK0ucSTtyJcj2NQ=
 github.com/qiangli/yoke/external/go-billy v0.0.0-20261030181600-621d3b7f135f/go.mod h1:Q0Q5T6VFoIzC2QCjcH2DnKhvD6lvneoJKxG0TYasq8E=
 github.com/qiangli/yoke/external/multierror v0.0.0-20261021020216-636e2fd289e9 h1:0pOjHOylgAWaCVmImyqwOBhA8xx5EZ/WxrddpBiVF+E=

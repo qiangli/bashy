@@ -306,6 +306,16 @@ func stewardWatchMessages(ctx context.Context, errW io.Writer, s stewardChatSess
 		}
 	}
 
+	// A sphere contact always uses an isolated, metered Genie turn, even
+	// when this supervisor uses the mediator for its regular inbox.
+	sphereFront := genieFront
+	if model := strings.TrimSpace(os.Getenv("GENIE_MODEL_ID")); sphereFront == nil && model != "" {
+		// Contact turns use the local model endpoint directly, which can
+		// also be provided by a separate local engine on a lean build.
+		sphereFront = &stewardGenieFront{Model: model}
+	}
+	sphereDir, sphereDirErr := stewardLedgerDir()
+
 	mediator, why := (*stewardMediator)(nil), ""
 	if opt.Mediator {
 		mediator, why = resolveStewardMediator(opt.MediatorAgent, opt.MediatorBand, sess.Band)
@@ -331,6 +341,9 @@ func stewardWatchMessages(ctx context.Context, errW io.Writer, s stewardChatSess
 		}
 		if !s.Live() {
 			return
+		}
+		if sphereDirErr == nil {
+			pollSphereInbox(ctx, errW, sphereFront, sphereDir, time.Now().UTC())
 		}
 		notice, newSeat, newBoard := watch.poll()
 		if notice == "" {
