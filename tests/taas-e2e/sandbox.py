@@ -101,14 +101,39 @@ def ledger_rows(entries, account, query):
         if query.get("until") and row["hour"] >= query["until"][0]:
             continue
         rows.append({"host": row["host"], "tool": row["tool"], "offer_class": row["offer_class"],
-                     "unit": row["unit"], "digest": row["digest"], "counterparty": counterparty,
-                     "hour": row["hour"] if by == "hour" else "", "calls": offer["calls"] if offer else 0,
-                     "units": offer["units"] if offer else 0,
+                     "unit": row["unit"], "counterparty": counterparty, "hour": row["hour"],
+                     "calls": offer["calls"] if offer else 0, "units": offer["units"] if offer else 0,
                      "caller_calls": caller["calls"] if caller else 0,
-                     "caller_units": caller["units"] if caller else 0, "status": status})
-    # The scenario uses one closed hour. This also keeps a second report's
-    # response stable without discarding the underlying entries.
-    return sorted(rows, key=lambda r: (r["host"], r["tool"], r["counterparty"], r["unit"], r["digest"]))
+                     "caller_units": caller["units"] if caller else 0,
+                     "offerer": bool(offer), "caller": bool(caller), "status": status})
+    # dhnt-usage-v1 grouping (plan section 3): every row is per tool; by adds
+    # one dimension; the digest and the dimensions by does not name stay empty.
+    groups = {}
+    for r in rows:
+        key = {"tool": r["tool"], "offer_class": r["offer_class"], "unit": r["unit"], "host": "",
+               "hour": "", "counterparty": "", "digest": ""}
+        if by == "host":
+            key["host"] = r["host"]
+        elif by == "hour":
+            key["hour"] = r["hour"]
+        elif by == "member":
+            key["counterparty"] = r["counterparty"]
+        g = groups.setdefault(tuple(sorted(key.items())), dict(key, calls=0, units=0, caller_calls=0,
+                                                              caller_units=0, offerer=False, caller=False,
+                                                              discrepant=False))
+        for field in ("calls", "units", "caller_calls", "caller_units"):
+            g[field] += r[field]
+        g["offerer"] |= r["offerer"]
+        g["caller"] |= r["caller"]
+        g["discrepant"] |= r["status"] != "matched"
+    rows = []
+    for g in groups.values():
+        g["status"] = ("offerer_only" if not g["caller"] else "caller_only" if not g["offerer"]
+                       else "mismatch" if g["discrepant"] else "matched")
+        for field in ("offerer", "caller", "discrepant"):
+            del g[field]
+        rows.append(g)
+    return sorted(rows, key=lambda r: (r["tool"], r["host"], r["hour"], r["counterparty"], r["unit"]))
 
 
 class Satellite(BaseHTTPRequestHandler):
