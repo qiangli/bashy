@@ -57,6 +57,7 @@ func TestWireMeetInstallsEverySeam(t *testing.T) {
 		"Notify":                meet.Notify != nil,
 		"FetchMB":               meet.FetchMB != nil,
 		"PostMB":                meet.PostMB != nil,
+		"StewardHost":           meet.StewardHost != nil,
 	} {
 		if !set {
 			t.Errorf("meet.%s is nil after wireMeet — the seam exists but nothing connects it", name)

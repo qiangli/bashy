@@ -18,6 +18,7 @@ import (
 func wireMeet() {
 	meet.StartPermanentRole = startMeetPermanentRole
 	meet.SwitchPermanentRole = switchMeetPermanentRole
+	meet.StewardHost = adapterStewardHost{}
 	meet.StartRoomSecretary = activateMeetRoomSecretary
 	meet.ValidateRoomSecretary = validateMeetRoomSecretary
 	meet.Notify = notifyMeetInvitation
