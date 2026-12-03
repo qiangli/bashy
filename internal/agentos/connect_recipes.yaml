@@ -15,6 +15,9 @@
 # reuse does not inherit it.
 chatgpt:
   title: ChatGPT
+  level: L1
+  kind: assistant
+  level_note: 'Live check 2026-12-01 (vendor ranking): the connected plugin is seen and called; in-chat cards not shown live.'
   settings: https://chatgpt.com/plugins
   reference: https://learn.chatgpt.com/docs/build-plugins
   browser: true
@@ -55,10 +58,16 @@ chatgpt:
     prefill: unchecked
 dots:
   title: dots
+  level: L1
+  kind: assistant
+  level_note: 'Inherits the ChatGPT connector in the same account; live check 2026-12-01 (vendor ranking).'
   reuse: chatgpt
   note: Open dots in the same ChatGPT account and workspace after connecting the plugin.
 claude:
   title: Claude
+  level: L1
+  kind: assistant
+  level_note: 'Live check 2026-12-01 (vendor ranking): custom connector connects; in-chat cards not shown live.'
   settings: https://claude.ai/plugins/yours
   reference: https://www.anthropic.com/legal/consumer-terms
   note: The consumer terms restrict automated access to the settings UI. Use the guided steps.
@@ -97,6 +106,9 @@ claude:
     prefill: unchecked
 duet:
   title: Claude Duet
+  level: L0
+  kind: assistant
+  level_note: 'Research preview behind a waitlist; whether it sees the account connector is unchecked. Docs 2026-12-01.'
   reuse: claude
   note: Duet is a research preview. Availability and reuse of the account connector are checked in V12.
   free_tier:
@@ -106,6 +118,9 @@ duet:
     sources: [https://claude.com/product/claude-duet]
 gemini:
   title: Gemini
+  level: L1
+  kind: assistant
+  level_note: 'Docs claim, re-checked 2026-12-03 on Google’s help page: custom MCP app connects; the live re-check is owed after the next release train.'
   settings: https://gemini.google.com/apps
   reference: https://support.google.com/gemini/answer/17209137?hl=en
   note: Connected Apps availability depends on account eligibility and History.
@@ -117,9 +132,9 @@ gemini:
     - {instruction: Click Next. Accept the custom-app notice and complete sign-in and OAuth approval in the browser.}
   free_tier:
     custom: "yes"
-    conditions: US, 18 or older, personal Google account, Keep Activity on, web app, English; no fee found
-    verified: docs 2026-12-01
-    sources: [https://www.usecarly.com/blog/gemini-mcp/, https://digestai.news/story/gemini-app-now-lets-users-register-custom-mcp-servers]
+    conditions: US, 18 or older, personal Google account, History on, web app to add (usable in web and mobile after), English; Google's help page names no paid plan
+    verified: docs 2026-12-03
+    sources: ["https://support.google.com/gemini/answer/17209137?hl=en"]
   automation:
     ui: unknown
     basis: The terms bar automated access against machine-readable instructions; no ruling found on filling one's own settings form, so the sheet is used until checked
@@ -141,15 +156,21 @@ gemini:
     prefill: unchecked
 spark:
   title: Gemini Spark
+  level: L1
+  kind: assistant
+  level_note: 'Inherits the Gemini connector in the same account; docs claim re-checked 2026-12-03, live re-check owed with Gemini.'
   reuse: gemini
   note: Use the connected app in Spark with the same Gemini account.
   free_tier:
     custom: unknown
-    conditions: Spark (tasks) reported free in the US from 2026-11-17; some sources limit custom apps to Spark tasks
-    verified: docs 2026-12-01
-    sources: [https://www.3daistudio.com/3d-generator-ai-comparison-alternatives-guide/gemini-mcp]
+    conditions: Google's help page documents custom apps for Spark tasks with no plan named; a secondary source reports AI Pro or Ultra is required, so the plan question stays unresolved
+    verified: docs 2026-12-03
+    sources: ["https://support.google.com/gemini/answer/17209137?hl=en", https://www.3daistudio.com/3d-generator-ai-comparison-alternatives-guide/gemini-mcp]
 muse:
   title: Muse
+  level: L0
+  kind: assistant
+  level_note: 'No custom connector by URL on any plan; Meta AI Connectors early access applied for. Live 2026-12-01.'
   settings: https://dev.meta.ai/products/connectors
   reference: https://dev.meta.ai/products/connectors
   note: The hosted settings have no custom connector URL field. An owner can apply for the Meta AI Connectors preview.
@@ -179,6 +200,9 @@ muse:
     sources: [https://ai.meta.com/meta-ai/download/]
 codex:
   title: Codex CLI
+  level: L2
+  kind: cli
+  level_note: 'Zero-touch route recorded: `bashy install-agent codex --mcp` writes the gateway-capable CLI config. Docs 2026-12-01.'
   reference: https://learn.chatgpt.com/docs/extend/mcp
   cli:
     argv: [codex, mcp, add, bashy-shapeware, --url, "{endpoint}"]
@@ -195,6 +219,9 @@ codex:
     sources: [https://learn.chatgpt.com/docs/app, https://learn.chatgpt.com/docs/windows/windows-app, https://learn.chatgpt.com/docs/linux/linux-app, https://learn.chatgpt.com/docs/extend/mcp, https://chatgpt.com/download/]
 opencode:
   title: OpenCode
+  level: L2
+  kind: cli
+  level_note: 'Zero-touch route recorded: `bashy install-agent opencode --mcp`. Docs 2026-12-01.'
   reference: https://opencode.ai/docs/mcp-servers/
   cli:
     argv: [opencode, mcp, add, bashy-shapeware, --global, --url, "{endpoint}"]
@@ -205,6 +232,9 @@ opencode:
     sources: [https://opencode.ai/docs/zen]
 grok:
   title: Grok
+  level: L0
+  kind: assistant
+  level_note: 'Catalog facts recorded from vendor pages; no live connect claimed. Docs 2026-12-01.'
   settings: https://grok.com/connectors
   reference: https://docs.grok.com/grok/connectors
   note: The MCP server must be reachable on the public internet; xAI rejects localhost and private ranges.
@@ -227,6 +257,9 @@ grok:
     prefill: unchecked
 perplexity:
   title: Perplexity
+  level: L0
+  kind: assistant
+  level_note: 'Catalog facts recorded from vendor pages; no live connect claimed. Docs 2026-12-01.'
   settings: https://www.perplexity.ai/computer/plugins
   reference: https://www.perplexity.ai/help-center/en/articles/13915507-adding-custom-remote-connectors
   note: A custom remote connector needs a paid plan; for members of an organization an administrator must first allow custom connectors.
@@ -250,6 +283,9 @@ perplexity:
     prefill: unchecked
 vscode:
   title: VS Code Copilot
+  level: L2
+  kind: ide
+  level_note: 'Zero-touch route recorded: one `code --add-mcp` command or the vscode:mcp install link. Docs 2026-12-01.'
   reference: https://code.visualstudio.com/docs/copilot/customization/mcp-servers
   install_link: 'vscode:mcp/install?{install_json}'
   cli:
@@ -261,6 +297,9 @@ vscode:
     sources: [https://docs.github.com/en/copilot/how-tos/provide-context/use-mcp/use-the-github-mcp-server]
 cursor:
   title: Cursor
+  level: L0
+  kind: ide
+  level_note: 'Catalog facts recorded; the one-click link is unverified on a fresh host. Docs 2026-12-01.'
   reference: https://cursor.com/docs/mcp/install-links
   install_link: 'cursor://anysphere.cursor-deeplink/mcp/install?name={name}&config={install_config_b64}'
   note: Cursor's own plan pages list MCP servers as a paid-plan feature; secondary sources agree and the pricing page was unreachable at verification.
@@ -270,6 +309,9 @@ cursor:
     entry: {url: "{endpoint}"}
 kiro:
   title: Kiro
+  level: L0
+  kind: ide
+  level_note: 'Catalog facts recorded from vendor pages; no live connect claimed. Docs 2026-12-01.'
   reference: https://kiro.dev/docs/mcp/configuration/
   cli:
     settings_file: .kiro/settings/mcp.json
@@ -282,18 +324,27 @@ kiro:
     sources: [https://kiro.dev/pricing/]
 cline:
   title: Cline
+  level: L0
+  kind: cli
+  level_note: 'Catalog facts recorded from vendor pages; no live connect claimed. Docs 2026-12-01.'
   reference: https://docs.cline.bot/mcp/configuring-mcp-servers
   note: Prefer the CLI over editing the settings file; a JSON entry without type streamableHttp falls back to legacy SSE.
   cli:
     argv: [cline, mcp, add, bashy-shapeware, "{endpoint}", --transport, http, --yes]
 qwen-code:
   title: Qwen Code
+  level: L0
+  kind: cli
+  level_note: 'Catalog facts recorded from vendor pages; no live connect claimed. Docs 2026-12-01.'
   reference: https://qwenlm.github.io/qwen-code-docs/en/users/features/mcp/
   note: The Qwen Chat web app has no documented route for a custom MCP server; this entry is the CLI.
   cli:
     argv: [qwen, mcp, add, --scope, user, --transport, http, bashy-shapeware, "{endpoint}"]
 goose:
   title: Goose
+  level: L0
+  kind: desktop
+  level_note: 'Catalog facts recorded from vendor pages; no live connect claimed. Docs 2026-12-01.'
   settings: https://block.github.io/goose/docs/getting-started/using-extensions/
   reference: https://block.github.io/goose/docs/getting-started/using-extensions/
   install_link: 'goose://extension?url={endpoint_query}&type=streamable_http'
@@ -308,6 +359,9 @@ goose:
     sources: [https://block.github.io/goose/docs/getting-started/using-extensions/]
 lmstudio:
   title: LM Studio
+  level: L0
+  kind: desktop
+  level_note: 'Catalog facts recorded from vendor pages; no live connect claimed. Docs 2026-12-01.'
   settings: https://lmstudio.ai/docs/app/plugins/mcp
   reference: https://lmstudio.ai/docs/app/plugins/mcp
   install_link: 'lmstudio://add_mcp?name={name_query}&url={endpoint_query}'
@@ -320,3 +374,19 @@ lmstudio:
     basis: The install link is opened by the person in their own app; bashy does not drive the LM Studio settings UI
     verified: docs 2026-12-01
     sources: [https://lmstudio.ai/docs/app/plugins/mcp]
+agy:
+  title: Antigravity CLI
+  level: L0
+  kind: cli
+  level_note: 'Catalog entry added: the gateway endpoint is written to the recorded MCP config; no live connect claimed. Docs 2026-12-03.'
+  reference: https://antigravity.google/docs/mcp/
+  note: A remote server must use Streamable HTTP with the endpoint under serverUrl; url and the legacy httpUrl load no tools. For the local server instead, `bashy install-agent agy --mcp` writes `bashy mcp serve`.
+  cli:
+    settings_file: .gemini/config/mcp_config.json
+    server_map: mcpServers
+    entry: {serverUrl: "{endpoint}"}
+  free_tier:
+    custom: unknown
+    conditions: No plan page for Antigravity was read; MCP config is a local file on every plan found
+    verified: docs 2026-12-03
+    sources: [https://antigravity.google/docs/mcp/]

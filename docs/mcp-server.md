@@ -12,7 +12,11 @@ below).
 Full synopsis:
 
     usage: bashy mcp serve [--transport stdio|http] [--listen ADDR] [--allow EFFECTS]
-                           [--tools default|all|NAME,...] [--max-output BYTES]
+                           [--tools default|all|site|NAME,...] [--max-output BYTES]
+                           [--outpost] [--hosted] [--timeout DURATION]
+                           [--site-dir DIR] [--site-app APP]
+           bashy mcp tools [--tools default|all|site|NAME,...] [--json]
+           bashy mcp connect URL [--account REF] [--json]
 
 ## Compatibility floor: `list_tools`, `run_tool`, `server_info`
 
@@ -38,6 +42,8 @@ tools (per-flag schemas plus `stdin`/`dir`/`env`):
 - `--tools all` — all canonical registry commands and visible front-door verbs for this OS.
 - `--tools NAME,...` — exactly the named commands; unknown names are an
   error and the server does not start.
+- `--tools site` — the site profile (see "Site profile" below): one
+  agent-ready site's pages and shape verbs, not registry commands.
 
 Every profile additionally carries the registered commands and the `bashy`
 script tool below.
@@ -129,6 +135,24 @@ OpenCode (`opencode.json`):
 To write one of these entries non-interactively, see the install-agent usage;
 it registers the absolute path of the running bashy instead of the bare name,
 so a session whose PATH lacks the install dir still starts the server.
+
+## Site profile: `--tools site`
+
+`bashy mcp serve --tools site` serves one agent-ready site: its pages read
+through the site's own renderer, and its shape verbs through the existing
+shape service. The tool set is `list_pages`, `read_page` and `cite`, plus
+the owner-tier shape verbs `shape_wish`, `shape_pull`, `shape_push`,
+`shape_verify`, `shape_preview`, `shape_approve` and `shape_undo`. Each
+call is gated by the caller tier the pages' front stamped on the request
+(owner, member, account or anonymous); without `--outpost` the server is
+loopback-only and its caller is the local owner.
+
+The profile needs `--site-dir DIR` (the site module the profile reads, its
+own renderer) or `--site-app APP` (the shaped app the shape tools act on);
+`--site-dir` and `--site-app` are refused without `--tools site`, and
+`--allow` does not apply to the site profile. With `--outpost`, `--tools
+site` also needs `--site-app`. `bashy mcp tools --tools site [--json]`
+lists the profile's tools without serving.
 
 ## Outpost tunnel app
 

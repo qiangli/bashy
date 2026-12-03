@@ -85,8 +85,12 @@ notify: it is the inbox turn hook. Codex lists new hooks for trust review
 
 --mcp registers "bashy mcp serve" as an MCP server with the agent (claude: via
 the claude CLI "mcp add" command; codex: ~/.codex/config.toml mcp_servers;
-opencode: opencode.json "mcp"). --dry-run prints the entry instead of writing
-it; other agents have no MCP config writer.
+opencode: opencode.json "mcp"; agy: ~/.gemini/config/mcp_config.json
+mcpServers; muse: muse/settings.json under the config home, mcpServers).
+--dry-run prints the entry instead of writing it; other agents have no MCP
+config writer. muse has no project-level MCP config on record, so --project
+still writes its user-level file and says so; agy --project writes the
+workspace .agents/mcp_config.json instead.
 
 Note: bashy meet/chat/weave already force-inject the shell for spawned agents
 (SHELL + PATH shim + CLAUDE_CODE_SHELL) — this command makes the wiring durable
@@ -768,9 +772,12 @@ type mcpWriter struct {
 
 func mcpWriters() map[string]mcpWriter {
 	return map[string]mcpWriter{
-		"claude":   claudeMCPWriter(),
-		"codex":    codexMCPWriter(),
-		"opencode": opencodeMCPWriter(),
+		"claude":      claudeMCPWriter(),
+		"codex":       codexMCPWriter(),
+		"opencode":    opencodeMCPWriter(),
+		"agy":         agyMCPWriter(),
+		"antigravity": agyMCPWriter(),
+		"muse":        museMCPWriter(),
 	}
 }
 
@@ -1054,6 +1061,141 @@ func opencodeMCPWriter() mcpWriter {
 			return fmt.Sprintf("opencode: removed mcp.bashy from %s", path), nil
 		},
 	}
+}
+
+// --- agy / muse: JSON mcpServers writers -----------------------------------
+//
+// Both agents read a JSON settings file with a top-level "mcpServers" map
+// (the fleet catalog's integration.mcp records: agy
+// ~/.gemini/config/mcp_config.json; muse muse/settings.json under the
+// config home). One writer serves both; the per-agent difference is data —
+// the path and the extra entry fields the vendor's schema declares. The
+// server entry itself is the standard stdio form every writer registers:
+// the running bashy by absolute path, `mcp serve`.
+
+// agyMCPConfigPath is Antigravity's MCP config: user-level at
+// ~/.gemini/config/mcp_config.json, or per workspace at
+// <workspace>/.agents/mcp_config.json (vendor MCP documentation).
+func agyMCPConfigPath(project bool) string {
+	if project {
+		return filepath.Join(".agents", "mcp_config.json")
+	}
+	home, _ := os.UserHomeDir()
+	return filepath.Join(home, ".gemini", "config", "mcp_config.json")
+}
+
+func museMCPConfigPath(_ bool) string {
+	base := os.Getenv("XDG_CONFIG_HOME")
+	if base == "" {
+		home, _ := os.UserHomeDir()
+		base = filepath.Join(home, ".config")
+	}
+	return filepath.Join(base, "muse", "settings.json")
+}
+
+// stdioMCPServerEntry is the MCP stdio server entry for the local server:
+// command plus args, with the installing session's projected BASHY_PREFS in
+// "env" when the vendor's entry schema carries an env map (agy does; the
+// muse entry is limited to the fields its catalog record declares).
+func stdioMCPServerEntry(withEnv bool, extra map[string]any) map[string]any {
+	srv := map[string]any{"command": mcpServerCommand(), "args": []string{"mcp", "serve"}}
+	if withEnv {
+		if prefs, _ := installAgentPrefsProjection(); prefs != "" {
+			srv["env"] = map[string]string{fleet.EnvBashyPrefs: prefs}
+		}
+	}
+	for k, v := range extra {
+		srv[k] = v
+	}
+	return srv
+}
+
+// mergeMCPSettings merges into a JSON settings file like mergeJSONFile,
+// except that an empty (or whitespace-only) file counts as an empty object:
+// agents create these files as placeholders before any server is added.
+func mergeMCPSettings(path string, mutate func(map[string]any)) error {
+	if data, err := os.ReadFile(path); err == nil && strings.TrimSpace(string(data)) == "" {
+		m := map[string]any{}
+		mutate(m)
+		out, err := json.MarshalIndent(m, "", "  ")
+		if err != nil {
+			return err
+		}
+		return writeFileAtomic(path, append(out, '\n'))
+	}
+	return mergeJSONFile(path, mutate)
+}
+
+// jsonMCPWriter registers the server in a JSON settings file's server map.
+// root, when set, ensures top-level keys the vendor's schema requires sit
+// beside the server map (set only when absent; never overwritten).
+func jsonMCPWriter(name string, pathFn func(bool) string, serverFn func() map[string]any, root map[string]any) mcpWriter {
+	doc := func() map[string]any {
+		out := map[string]any{"mcpServers": map[string]any{mcpServerName: serverFn()}}
+		for k, v := range root {
+			out[k] = v
+		}
+		return out
+	}
+	return mcpWriter{
+		entry: func(project bool) string {
+			b, _ := json.MarshalIndent(doc(), "", "  ")
+			return fmt.Sprintf("# merge into %s under \"mcpServers\" (existing keys preserved):\n%s\n", pathFn(project), b)
+		},
+		install: func(project bool) (string, error) {
+			path := pathFn(project)
+			err := mergeMCPSettings(path, func(m map[string]any) {
+				for k, v := range root {
+					if _, ok := m[k]; !ok {
+						m[k] = v
+					}
+				}
+				servers, _ := m["mcpServers"].(map[string]any)
+				if servers == nil {
+					servers = map[string]any{}
+				}
+				servers[mcpServerName] = serverFn()
+				m["mcpServers"] = servers
+			})
+			if err != nil {
+				return "", err
+			}
+			scope := ""
+			if project && pathFn(true) == pathFn(false) {
+				scope = " (user-level: no project-level MCP config is recorded for " + name + ")"
+			}
+			return fmt.Sprintf("%s: wrote mcpServers.%s to %s%s", name, mcpServerName, path, scope), nil
+		},
+		uninstall: func(project bool) (string, error) {
+			path := pathFn(project)
+			err := mergeMCPSettings(path, func(m map[string]any) {
+				if servers, ok := m["mcpServers"].(map[string]any); ok {
+					delete(servers, mcpServerName)
+					if len(servers) == 0 {
+						delete(m, "mcpServers")
+					}
+				}
+			})
+			if err != nil {
+				return "", err
+			}
+			return fmt.Sprintf("%s: removed mcpServers.%s from %s", name, mcpServerName, path), nil
+		},
+	}
+}
+
+func agyMCPWriter() mcpWriter {
+	return jsonMCPWriter("agy", agyMCPConfigPath, func() map[string]any {
+		return stdioMCPServerEntry(true, nil)
+	}, nil)
+}
+
+func museMCPWriter() mcpWriter {
+	// The fleet catalog declares muse's entry fields (type/mode) and the
+	// settings root key (schema_version); nothing else is added.
+	return jsonMCPWriter("muse", museMCPConfigPath, func() map[string]any {
+		return stdioMCPServerEntry(false, map[string]any{"type": "stdio", "mode": "optional"})
+	}, map[string]any{"schema_version": 1})
 }
 
 // --- turn-boundary inbox hooks (Sprint 321) ----------------------------------

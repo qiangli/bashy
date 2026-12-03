@@ -250,6 +250,25 @@ func TestGatewayConnectJSONPreservesAndRefusesSettings(t *testing.T) {
 	}
 }
 
+func TestGatewayConnectCatalogLevels(t *testing.T) {
+	recipes, err := readConnectRecipes(connectRecipes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for id, r := range recipes {
+		if !connectLevel.MatchString(r.Level) || r.Kind == "" || strings.TrimSpace(r.LevelNote) == "" {
+			t.Errorf("%s: level/kind/level_note = %q/%q/%q, want a recorded classification with evidence", id, r.Level, r.Kind, r.LevelNote)
+		}
+	}
+	agy, ok := recipes["agy"]
+	if !ok {
+		t.Fatal("agy missing from the catalog")
+	}
+	if agy.CLI == nil || agy.CLI.SettingsFile != ".gemini/config/mcp_config.json" || agy.CLI.ServerMap != "mcpServers" || agy.CLI.Entry["serverUrl"] != "{endpoint}" {
+		t.Errorf("agy CLI route = %+v, want the recorded serverUrl settings route", agy.CLI)
+	}
+}
+
 func TestGatewayConnectFreeTier(t *testing.T) {
 	recipes, err := readConnectRecipes(connectRecipes)
 	if err != nil {
@@ -435,7 +454,7 @@ func TestGatewayConnectRankedVendors(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, id := range []string{"grok", "perplexity", "vscode", "cursor", "kiro", "cline", "qwen-code"} {
+	for _, id := range []string{"grok", "perplexity", "vscode", "cursor", "kiro", "cline", "qwen-code", "agy"} {
 		r, ok := recipes[id]
 		if !ok {
 			t.Errorf("%s: missing from the catalog", id)
@@ -455,8 +474,15 @@ func TestGatewayConnectRankedVendors(t *testing.T) {
 				placed = placed || strings.Contains(arg, "{endpoint}")
 			}
 			if r.CLI.SettingsFile != "" {
-				if r.CLI.ServerMap == "" || r.CLI.Entry["url"] != "{endpoint}" {
-					t.Errorf("%s: settings-file install must key the endpoint as url", id)
+				// The endpoint sits under the key the vendor's schema
+				// declares (url, serverUrl, ...); the installer compares
+				// under the entry's own keys.
+				var keyed bool
+				for _, v := range r.CLI.Entry {
+					keyed = keyed || v == "{endpoint}"
+				}
+				if r.CLI.ServerMap == "" || !keyed {
+					t.Errorf("%s: settings-file install must place the endpoint under a declared key", id)
 				}
 				placed = true
 			}

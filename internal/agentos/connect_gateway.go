@@ -40,6 +40,9 @@ const (
 
 type connectRecipe struct {
 	Title         string             `yaml:"title"`
+	Level         string             `yaml:"level"`      // L0..L5, plan-vendor-integration-ranking.md
+	Kind          string             `yaml:"kind"`       // assistant | cli | ide | desktop | service
+	LevelNote     string             `yaml:"level_note"` // evidence for the level, with its verified date
 	Settings      string             `yaml:"settings"`
 	InstallURL    string             `yaml:"install_url"`
 	InstallLink   string             `yaml:"install_link"`
@@ -381,9 +384,31 @@ func readConnectRecipes(data string) (map[string]connectRecipe, error) {
 	return recipes, nil
 }
 
+var connectLevel = regexp.MustCompile(`^L[0-5]$`)
+
+// validateLevelKind checks the catalog classification fields whenever they
+// are recorded. A reuse entry may omit them and inherit its target's.
+func (r connectRecipe) validateLevelKind() error {
+	if r.Level != "" && !connectLevel.MatchString(r.Level) {
+		return errors.New("level must be L0 to L5")
+	}
+	switch r.Kind {
+	case "", "assistant", "cli", "ide", "desktop", "service":
+	default:
+		return errors.New("kind must be assistant, cli, ide, desktop or service")
+	}
+	if r.Level != "" && strings.TrimSpace(r.LevelNote) == "" {
+		return errors.New("level_note is required with a level: the evidence for the claim")
+	}
+	return nil
+}
+
 func (r connectRecipe) validate(recipes map[string]connectRecipe) error {
 	if r.Title == "" {
 		return errors.New("missing title")
+	}
+	if err := r.validateLevelKind(); err != nil {
+		return err
 	}
 	if err := r.FreeTier.validate(); err != nil {
 		return err
@@ -728,8 +753,13 @@ func (c connectCLI) install(ctx context.Context, endpoint string, stdout, stderr
 		}
 		if existing, ok := servers[connectServerID]; ok {
 			previous, _ := existing.(map[string]any)
-			if previous["url"] != endpoint || previous["type"] != entry["type"] {
-				return false, errors.New("client already has a different server with this name")
+			// Compare under the keys this entry itself declares (url,
+			// serverUrl, type, ...): a vendor whose endpoint key is not
+			// "url" still retries and conflicts exactly.
+			for key, value := range entry {
+				if previous[key] != value {
+					return false, errors.New("client already has a different server with this name")
+				}
 			}
 			return false, nil
 		}

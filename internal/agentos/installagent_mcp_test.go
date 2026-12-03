@@ -90,14 +90,169 @@ func TestInstallAgentMCPDryRunOpencode(t *testing.T) {
 	}
 }
 
+func TestInstallAgentMCPDryRunAgy(t *testing.T) {
+	withFakeSelfExe(t)
+	for _, name := range []string{"agy", "antigravity"} {
+		w, ok := mcpWriters()[name]
+		if !ok {
+			t.Fatalf("no MCP config writer for %s", name)
+		}
+		got := w.entry(false)
+		for _, want := range []string{`"mcpServers"`, `"bashy"`, `"` + fakeSelfExe + `"`, `"mcp",`, `"serve"`, ".gemini"} {
+			if !strings.Contains(got, want) {
+				t.Fatalf("%s entry = %q, missing %s", name, got, want)
+			}
+		}
+	}
+}
+
+func TestInstallAgentMCPDryRunMuse(t *testing.T) {
+	withFakeSelfExe(t)
+	w, ok := mcpWriters()["muse"]
+	if !ok {
+		t.Fatal("no MCP config writer for muse")
+	}
+	got := w.entry(false)
+	for _, want := range []string{`"mcpServers"`, `"bashy"`, `"` + fakeSelfExe + `"`, `"mcp",`, `"serve"`, `"type": "stdio"`, `"mode": "optional"`, `"schema_version": 1`} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("muse entry = %q, missing %s", got, want)
+		}
+	}
+}
+
 func TestInstallAgentMCPUnsupported(t *testing.T) {
-	for _, name := range []string{"agy", "antigravity", "muse"} {
+	for _, name := range []string{"gemini", "copilot"} {
 		if _, ok := mcpWriters()[name]; ok {
 			t.Fatalf("%s unexpectedly has an MCP config writer", name)
 		}
 	}
-	if got := dispatchInstallAgentMCP("agy", false, false, false, false, false); got != 1 {
-		t.Fatalf("dispatchInstallAgentMCP(agy) = %d, want 1", got)
+	if got := dispatchInstallAgentMCP("gemini", false, false, false, false, false); got != 1 {
+		t.Fatalf("dispatchInstallAgentMCP(gemini) = %d, want 1", got)
+	}
+}
+
+// Install and uninstall round-trip through a scratch HOME (and config home
+// for muse) without touching the user's real agent configs. A sibling
+// server entry and unrelated keys must survive.
+func TestInstallAgentMCPJSONWritersRoundTrip(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home) // os.UserHomeDir reads USERPROFILE on Windows
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, "xdg"))
+	cases := []struct {
+		name   string
+		path   string
+		suffix string
+		extra  map[string]any // expected extra fields on the bashy entry
+	}{
+		{"agy", agyMCPConfigPath(false), filepath.Join(".gemini", "config", "mcp_config.json"), nil},
+		{"antigravity", agyMCPConfigPath(false), filepath.Join(".gemini", "config", "mcp_config.json"), nil},
+		{"muse", museMCPConfigPath(false), filepath.Join("muse", "settings.json"), map[string]any{"type": "stdio", "mode": "optional"}},
+	}
+	for _, tc := range cases {
+		w := mcpWriters()[tc.name]
+		if !strings.HasSuffix(tc.path, tc.suffix) {
+			t.Fatalf("%s config path = %q, want suffix %q", tc.name, tc.path, tc.suffix)
+		}
+		seed := `{"other":true,"mcpServers":{"keep":{"command":"other"}}}`
+		if err := os.MkdirAll(filepath.Dir(tc.path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(tc.path, []byte(seed), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := w.install(false); err != nil {
+			t.Fatalf("%s install: %v", tc.name, err)
+		}
+		// Installing twice keeps exactly one bashy entry.
+		if _, err := w.install(false); err != nil {
+			t.Fatalf("%s reinstall: %v", tc.name, err)
+		}
+		m, err := readJSONFile(tc.path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if m["other"] != true {
+			t.Fatalf("%s install clobbered unrelated keys: %v", tc.name, m)
+		}
+		servers, _ := m["mcpServers"].(map[string]any)
+		entry, _ := servers["bashy"].(map[string]any)
+		if entry == nil || servers["keep"] == nil {
+			t.Fatalf("%s servers = %v", tc.name, servers)
+		}
+		if args, _ := entry["args"].([]any); len(args) != 2 || args[0] != "mcp" || args[1] != "serve" {
+			t.Fatalf("%s entry args = %v", tc.name, entry["args"])
+		}
+		for k, v := range tc.extra {
+			if entry[k] != v {
+				t.Fatalf("%s entry[%s] = %v, want %v", tc.name, k, entry[k], v)
+			}
+		}
+		if tc.name == "muse" {
+			if sv, _ := m["schema_version"].(float64); sv != 1 {
+				t.Fatalf("muse root schema_version = %v", m["schema_version"])
+			}
+		}
+		if _, err := w.uninstall(false); err != nil {
+			t.Fatalf("%s uninstall: %v", tc.name, err)
+		}
+		m, err = readJSONFile(tc.path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		servers, _ = m["mcpServers"].(map[string]any)
+		if _, ok := servers["bashy"]; ok {
+			t.Fatalf("%s uninstall left bashy: %v", tc.name, servers)
+		}
+		if servers["keep"] == nil {
+			t.Fatalf("%s uninstall removed sibling entry: %v", tc.name, servers)
+		}
+		// Reset for the alias case, which shares agy's file.
+		_ = os.Remove(tc.path)
+	}
+}
+
+func TestInstallAgentMCPAgyProjectsPrefs(t *testing.T) {
+	withFakeSelfExe(t)
+	t.Setenv("BASHY_PREFS", prefsMCPFixture)
+	got := mcpWriters()["agy"].entry(false)
+	if !strings.Contains(got, "BASHY_PREFS") || !strings.Contains(got, "budget_bytes") {
+		t.Fatalf("agy entry does not project prefs: %s", got)
+	}
+	if strings.Contains(got, "sk-LEAK") || strings.Contains(got, "api_token") {
+		t.Fatalf("agy entry leaks a secret-looking pref: %s", got)
+	}
+	// muse's declared entry fields carry no env map.
+	if got := mcpWriters()["muse"].entry(false); strings.Contains(got, "BASHY_PREFS") {
+		t.Fatalf("muse entry unexpectedly projects prefs: %s", got)
+	}
+	t.Setenv("BASHY_PREFS", "")
+	if got := mcpWriters()["agy"].entry(false); strings.Contains(got, "BASHY_PREFS") {
+		t.Fatalf("agy entry changed without prefs: %s", got)
+	}
+}
+
+// An agent-created empty settings file is a placeholder, not corrupt JSON.
+func TestInstallAgentMCPEmptySettingsFile(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	path := agyMCPConfigPath(false)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := mcpWriters()["agy"].install(false); err != nil {
+		t.Fatalf("install over empty file: %v", err)
+	}
+	m, err := readJSONFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := m["mcpServers"].(map[string]any)["bashy"]; !ok {
+		t.Fatalf("empty-file install wrote %v", m)
 	}
 }
 
