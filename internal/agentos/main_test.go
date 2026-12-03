@@ -9,8 +9,8 @@ import (
 	"testing"
 
 	"github.com/bashsharp/bashsharp/cli"
-	_ "github.com/qiangli/coreutils/cmds/all"
 	"github.com/qiangli/bashy/internal/tmpl"
+	_ "github.com/qiangli/coreutils/cmds/all"
 )
 
 // TestMain isolates the registered-command ring and the compiled host's
@@ -92,10 +92,19 @@ func TestMain(m *testing.M) {
 	if os.Getenv(tmplTestChildEnv) != "" && len(os.Args) > 1 && os.Args[1] == "tmpl" {
 		os.Exit(tmpl.Main(os.Args[2:], os.Stdin, os.Stdout, os.Stderr))
 	}
+	if os.Getenv("BASHY_TEST_APPS_DOORS") != "" && len(os.Args) > 1 {
+		switch os.Args[1] {
+		case "approve", "site", "inventory", "commands", "secret":
+			os.Exit(appsDoorFixture(os.Args[1:]))
+		}
+	}
 	// Front-door adapter trampolines (runCommandAdapter) re-exec bashySelfPath()
 	// — which resolves to this .test binary during in-process dispatch tests —
 	// with BASHY_ADAPTER_EXEC=1 and `--bashsharp <adapter.bsh> <args...>`.
-	if os.Getenv(adapterExecEnv) == "1" || os.Getenv(adapterInprocEnv) == "1" {
+	// Skill fences re-exec the same processor after the CLI consumes the
+	// adapter marker. The fence environment identifies that child invocation.
+	skillProcessor := os.Getenv("BASHPP_FENCE_TYPE") == "skill" && len(os.Args) > 1 && os.Args[1] == "skills"
+	if os.Getenv(adapterExecEnv) == "1" || os.Getenv(adapterInprocEnv) == "1" || skillProcessor {
 		cli.AgentOSDispatch = Dispatch
 		cli.AgentOSWireExec = WireExec
 		cli.AgentOSBashPPDefault = true

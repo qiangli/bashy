@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -49,7 +50,12 @@ var gatewayAppsRun = func(ctx context.Context, args []string) (string, string, i
 	if script == "" {
 		return "", "apps skill-script unavailable", 126
 	}
-	return mcpVerbExec(ctx, append([]string{bashySelfPath(), "--bashsharp", script}, args...), "", "")
+	// Apps reads its packaged sources and starter records from this directory.
+	script, err := filepath.Abs(script)
+	if err != nil {
+		return "", err.Error(), 126
+	}
+	return mcpVerbExec(ctx, append([]string{bashySelfPath(), "--bashsharp", script}, args...), "", filepath.Dir(script))
 }
 
 func mcpGatewayAppsGate(call *mcpsdk.CallToolRequest) *mcpsdk.CallToolResult {

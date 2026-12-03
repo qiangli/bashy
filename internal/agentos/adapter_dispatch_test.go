@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -17,6 +18,7 @@ import (
 	"testing"
 
 	"github.com/qiangli/bashy/internal/agentos/adapterembed"
+	"github.com/qiangli/bashy/internal/agentos/adapterembed/layout"
 	"github.com/qiangli/yoke/pkg/shape/slot"
 	"github.com/qiangli/yoke/pkg/src"
 )
@@ -51,8 +53,8 @@ func TestResolveAdapterScriptHonorsOverride(t *testing.T) {
 }
 
 func TestAdapterScriptPathNormalizesWindowsSeparators(t *testing.T) {
-	const in = `C:\Users\runner\AppData\Local\bashy\yoke\sprint\sprint.bsh`
-	const want = `C:/Users/runner/AppData/Local/bashy/yoke/sprint/sprint.bsh`
+	const in = `C:\fixture\AppData\Local\bashy\yoke\sprint\sprint.bsh`
+	const want = `C:/fixture/AppData/Local/bashy/yoke/sprint/sprint.bsh`
 	if got := adapterScriptPathForOS(in, "windows"); got != want {
 		t.Fatalf("adapterScriptPathForOS(%q, windows) = %q, want %q", in, got, want)
 	}
@@ -153,10 +155,6 @@ func TestEmbeddedAdaptersMatchSourceTree(t *testing.T) {
 		if d.IsDir() {
 			return nil
 		}
-		if !strings.HasSuffix(p, ".bsh") {
-			t.Errorf("non-.bsh file embedded in adapterembed.FS: %s (only .bsh adapters may be embedded)", p)
-			return nil
-		}
 		raw, err := fs.ReadFile(adapterembed.FS, p)
 		if err != nil {
 			return err
@@ -172,7 +170,7 @@ func TestEmbeddedAdaptersMatchSourceTree(t *testing.T) {
 	}
 
 	onDisk := map[string][]byte{}
-	for _, folder := range adapterembed.Folders {
+	for _, folder := range layout.Folders {
 		srcDir := filepath.Join(root, folder)
 		err := filepath.WalkDir(srcDir, func(p string, d fs.DirEntry, werr error) error {
 			if werr != nil {
@@ -189,7 +187,7 @@ func TestEmbeddedAdaptersMatchSourceTree(t *testing.T) {
 				return err
 			}
 			relSlash := filepath.ToSlash(rel)
-			if !adapterembed.ShouldEmbed(relSlash) {
+			if !layout.ShouldEmbed(relSlash) {
 				return nil
 			}
 			raw, err := os.ReadFile(p)
@@ -197,6 +195,17 @@ func TestEmbeddedAdaptersMatchSourceTree(t *testing.T) {
 				return err
 			}
 			onDisk[relSlash] = bytes.ReplaceAll(raw, []byte("\r\n"), []byte("\n"))
+			for _, file := range layout.Companions(relSlash, raw) {
+				data, err := os.ReadFile(filepath.Join(filepath.Dir(p), filepath.FromSlash(file.Runtime)))
+				if os.IsNotExist(err) && file.Optional {
+					continue
+				}
+				if err != nil {
+					return err
+				}
+				embeddedPath := path.Join(path.Dir(relSlash), file.Embedded)
+				onDisk[embeddedPath] = bytes.ReplaceAll(data, []byte("\r\n"), []byte("\n"))
+			}
 			return nil
 		})
 		if err != nil {

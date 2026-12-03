@@ -1,0 +1,101 @@
+# Search templates receive only labels from topics. Never interpolate raw profile values.
+topics:
+  calendar: [family calendar, schedule, calendar.read, calendar.write]
+  messaging: [school messages, chat, texting, message.read, message.send]
+  video: [video.search, video.watch, streaming]
+  photo sharing: [photos, photography, photo.share]
+  social networking: [social.read, social.write, social media]
+  professional networking: [jobs, career, work networking]
+  AI assistant: [artificial intelligence, assistant.chat, chatbot]
+  note taking: [notes, notes.read, notes.write, personal knowledge]
+  files: [file.read, file.write, cloud storage]
+  email: [mail, email.read, email.send]
+  documents: [writing, document.read, document.write]
+  project management: [tasks, task.read, task.write]
+  budgeting: [personal finance, budgeting apps]
+  accessibility: [assistive technology, accessibility tools]
+  password management: [password manager, passkeys]
+  software development: [coding, repositories, code.search]
+  education: [learning, study tools]
+  music: [audio, playlists]
+
+weights: {fit: 40, reach: 20, openness: 15, terms: 10, effort: 10, freshness: 5}
+route_order: [site, cli, api, mcp, channel, browser]
+openness: {site: 100, cli: 85, api: 80, mcp: 90, channel: 60, browser: 30}
+effort: {site: 100, cli: 85, api: 45, mcp: 80, channel: 55, browser: 40}
+record_days: 30
+freshness_days: 365
+results_per_source: 8
+site_path: /agents.txt
+site_probes: 8
+limits: {bytes: 524288, redirects: 3, seconds: 8}
+
+# Survey organizations, grouped by original data owner, for corroboration.
+survey_sources:
+  pewresearch.org: pew
+  datareportal.com: gwi
+  gwi.com: gwi
+
+sources:
+  - id: web
+    door: search
+    query_cap: 18
+    query: '{topics} apps and tools'
+  - id: app-stores
+    door: search
+    query_cap: 18
+    query: '{topics} apps (site:apps.apple.com OR site:play.google.com OR site:apps.microsoft.com)'
+  - id: mcp-registry-search
+    door: search
+    query_cap: 18
+    query: '{topics} site:registry.modelcontextprotocol.io'
+  - id: usage-surveys
+    door: search
+    query_cap: 18
+    query: '{topics} usage survey (site:pewresearch.org OR site:datareportal.com)'
+    kind: survey
+  - id: toolbox
+    door: toolbox
+    query_cap: 18
+    query: '{topic} MCP'
+  - id: public-mcp-registry
+    door: registry
+    url: https://registry.modelcontextprotocol.io/v0.1/servers
+    query_cap: 18
+    query: '{topic}'
+
+# On multi-publisher hosts, each listing has its own identity.
+listing_domains: [github.com, apps.apple.com, play.google.com, apps.microsoft.com, registry.modelcontextprotocol.io]
+listing_keys: {play.google.com: id}
+
+repository_hosts: [github.com]
+route_labels:
+  documentation: [documentation, docs, developer portal, developers, integrations]
+  repository: [GitHub, source code, official repository]
+  cli: [CLI, command line, command-line interface]
+  api: [API, REST API, APIs, OpenAPI]
+  mcp: [MCP, Model Context Protocol]
+  channel: [bot, bots, bot API, channel adapter]
+  terms: [terms, developer policy, usage policy]
+terms_allow: [developers can operate, you may use, you can use, grant you permission, license to access and use, permitted to use, welcome all developers to use]
+terms_deny: [you may not use, may not access, must not use, is prohibited, are prohibited, do not permit, may only use]
+channel_adapters:
+  slack.com:
+    name: slack
+    documentation: https://api.slack.com/bot-users
+    terms: https://slack.com/terms/api
+    source: https://github.com/qiangli/yoke/blob/65ff4efd2fd4/pkg/feed/adapters/slack.go
+  discord.com:
+    name: discord
+    documentation: https://discord.com/developers/docs/quick-start/getting-started
+    terms: https://support-dev.discord.com/hc/en-us/articles/8562894815383-Discord-Developer-Terms-of-Service
+    source: https://github.com/qiangli/yoke/blob/65ff4efd2fd4/pkg/feed/adapters/discord.go
+  telegram.org:
+    name: telegram
+    documentation: https://core.telegram.org/bots/api
+    terms: https://telegram.org/tos/bot-developers
+    source: https://github.com/qiangli/yoke/blob/65ff4efd2fd4/pkg/feed/adapters/telegram.go
+  matrix.org:
+    name: matrix
+    documentation: https://spec.matrix.org/latest/client-server-api/
+    source: https://github.com/qiangli/yoke/blob/65ff4efd2fd4/pkg/feed/adapters/matrix.go

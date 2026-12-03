@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -17,6 +18,7 @@ import (
 	"strings"
 
 	"github.com/qiangli/bashy/internal/agentos/adapterembed"
+	"github.com/qiangli/bashy/internal/agentos/adapterembed/layout"
 	"github.com/qiangli/yoke/pkg/artifact"
 	"github.com/qiangli/yoke/pkg/shape/slot"
 	"github.com/qiangli/yoke/pkg/src"
@@ -322,7 +324,7 @@ func runCommandAdapter(folder, entry, invokedAs string, args []string) int {
 	cmd.Stdin = os.Stdin
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
-	cmd.Env = appendAdapterEnv(os.Environ(), invokedAs, true)
+	cmd.Env = append(appendAdapterEnv(os.Environ(), invokedAs, true), "BASHY_SCRIPT_PATH="+scriptPath)
 
 	if err := cmd.Run(); err != nil {
 		if exitErr, ok := err.(*exec.ExitError); ok {
@@ -456,8 +458,8 @@ func resolveAdapterScript(folder, entry string) string {
 		}
 	}
 
-	// An embedded .bsh is self-contained only for shell-only adapters. The Go
-	// adapters compile the package beside their wrapper, so a binary-only
+	// Standalone Go adapters compile the package beside their wrapper.
+	// Unlike Go-fence scripts with embedded module metadata, a binary-only
 	// install must first materialize the release-pinned source tree. This uses
 	// yoke's pure-Go fetcher and therefore does not depend on a host git or Go
 	// installation; the wrapper's run_go path provisions Go afterward.
@@ -521,13 +523,37 @@ func materializeEmbeddedAdapter(relSlash string) string {
 		h.Write([]byte{0})
 		h.Write(companion)
 	}
+	type adapterFile struct {
+		name string
+		data []byte
+	}
+	var companionFiles []adapterFile
+	for _, file := range layout.Companions(relSlash, data) {
+		raw, err := fs.ReadFile(adapterembed.FS, path.Join(path.Dir(relSlash), file.Embedded))
+		if err != nil {
+			if file.Optional && errors.Is(err, fs.ErrNotExist) {
+				continue
+			}
+			return ""
+		}
+		companionFiles = append(companionFiles, adapterFile{file.Runtime, raw})
+		fmt.Fprintf(h, "\x00%s\x00%d\x00", file.Runtime, len(raw))
+		h.Write(raw)
+	}
 	sum := h.Sum(nil)
 	digest := hex.EncodeToString(sum[:16])
 
 	rel := filepath.FromSlash(relSlash)
 	companionRel := filepath.FromSlash(embeddedOutpostHelper)
+cache:
 	for _, cacheRoot := range embeddedAdapterCacheRoots() {
 		baseDir := filepath.Join(cacheRoot, digest)
+		for _, file := range companionFiles {
+			target := filepath.Join(baseDir, filepath.Dir(rel), filepath.FromSlash(file.name))
+			if _, err := writeEmbeddedCacheFile(target, file.data, 0o644); err != nil {
+				continue cache
+			}
+		}
 		if len(companion) > 0 {
 			if _, err := writeEmbeddedCacheFile(filepath.Join(baseDir, companionRel), companion, 0o644); err != nil {
 				continue

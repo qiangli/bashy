@@ -1,0 +1,104 @@
+// Copyright (c) 2026 qiangli
+// See LICENSE for licensing information
+
+// Package layout defines the adapter mirror's contents independently of its
+// generated files so the sync tool can rebuild the mirror from scratch.
+package layout
+
+import (
+	"path"
+	"regexp"
+	"strings"
+)
+
+// Folders lists the top-level adapter trees embedded in FS.
+var Folders = []string{"optional", "toolchain", "yoke", "examples"}
+
+// ExtraExampleScripts lists adapter/helper .bsh scripts under examples/ whose
+// filenames do not match their immediate parent directory name.
+var ExtraExampleScripts = map[string]bool{
+	"examples/defaults/bashy-defaults.bsh":                true,
+	"examples/desk/kit/outpost.bsh":                       true,
+	"examples/transcribe/adapters/transcribe-adapter.bsh": true,
+}
+
+// ShouldEmbed reports whether a slash-separated path relative to the bashy
+// repository root belongs in the embedded adapter bundle.
+func ShouldEmbed(relSlash string) bool {
+	relSlash = strings.TrimPrefix(relSlash, "./")
+	if !strings.HasSuffix(relSlash, ".bsh") {
+		return false
+	}
+	if strings.Contains(relSlash, "/checks/") || strings.Contains(relSlash, "/testdata/") || strings.HasSuffix(relSlash, "/contract.bsh") {
+		return false
+	}
+	top, rest, ok := strings.Cut(relSlash, "/")
+	if !ok || rest == "" {
+		return false
+	}
+	validFolder := false
+	for _, f := range Folders {
+		if top == f {
+			validFolder = true
+			break
+		}
+	}
+	if !validFolder {
+		return false
+	}
+	if ExtraExampleScripts[relSlash] {
+		return true
+	}
+	dir := path.Dir(relSlash)
+	if dir == top || dir == "." {
+		return false
+	}
+	return path.Base(dir)+".bsh" == path.Base(relSlash)
+}
+
+// goModuleFiles maps the generated mirror filenames to their runtime names.
+var goModuleFiles = [...]Companion{
+	{Embedded: "go.mod.embed", Runtime: "go.mod"},
+	{Embedded: "go.sum", Runtime: "go.sum", Optional: true},
+}
+
+var (
+	goFence    = regexp.MustCompile(`(?m)^~{3,}go(?:[ \t\r]|$)`)
+	goModFence = regexp.MustCompile(`(?m)^~{3,}gomod(?:[ \t\r]|$)`)
+)
+
+// NeedsGoModule reports whether a script's Go fence uses a sibling go.mod.
+func NeedsGoModule(script []byte) bool {
+	return goFence.Match(script) && !goModFence.Match(script)
+}
+
+// Companion describes a file relative to the script's directory in the mirror
+// and at runtime.
+type Companion struct {
+	Embedded string
+	Runtime  string
+	Optional bool
+}
+
+// Companions lists files that must travel with a mirrored script.
+func Companions(scriptPath string, data []byte) []Companion {
+	var files []Companion
+	if NeedsGoModule(data) {
+		files = append(files, goModuleFiles[:]...)
+	}
+	switch scriptPath {
+	case "examples/apps/apps.bsh":
+		files = append(files, Companion{Embedded: "sources.yaml", Runtime: "sources.yaml"},
+			Companion{Embedded: "starters.yaml", Runtime: "starters.yaml"})
+	case "examples/cast/cast.bsh":
+		// The fence imports a local package in the same module. Keep its Go
+		// sources as data until materialization restores their original names.
+		for _, name := range []string{"cast.go", "pty_unix.go", "pty_windows.go", "signal_unix.go"} {
+			name = path.Join("cast", name)
+			files = append(files, Companion{Embedded: name + ".embed", Runtime: name})
+		}
+	case "examples/record/record.bsh":
+		files = append(files, Companion{Embedded: "page.html", Runtime: "page.html"})
+	}
+	return files
+}

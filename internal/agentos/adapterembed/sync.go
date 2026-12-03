@@ -10,50 +10,10 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-	"path"
 	"path/filepath"
-	"strings"
+
+	"github.com/qiangli/bashy/internal/agentos/adapterembed/layout"
 )
-
-var folders = []string{"optional", "toolchain", "yoke", "examples"}
-
-var extraExampleScripts = map[string]bool{
-	"examples/defaults/bashy-defaults.bsh":                true,
-	"examples/desk/kit/outpost.bsh":                       true,
-	"examples/transcribe/adapters/transcribe-adapter.bsh": true,
-}
-
-func shouldEmbed(relSlash string) bool {
-	relSlash = strings.TrimPrefix(relSlash, "./")
-	if !strings.HasSuffix(relSlash, ".bsh") {
-		return false
-	}
-	if strings.Contains(relSlash, "/checks/") || strings.Contains(relSlash, "/testdata/") || strings.HasSuffix(relSlash, "/contract.bsh") {
-		return false
-	}
-	top, rest, ok := strings.Cut(relSlash, "/")
-	if !ok || rest == "" {
-		return false
-	}
-	validFolder := false
-	for _, f := range folders {
-		if top == f {
-			validFolder = true
-			break
-		}
-	}
-	if !validFolder {
-		return false
-	}
-	if extraExampleScripts[relSlash] {
-		return true
-	}
-	dir := path.Dir(relSlash)
-	if dir == top || dir == "." {
-		return false
-	}
-	return path.Base(dir)+".bsh" == path.Base(relSlash)
-}
 
 func main() {
 	here, err := os.Getwd()
@@ -65,7 +25,7 @@ func main() {
 		fatalf("cannot locate bashy root at %s: %v", repoRoot, err)
 	}
 
-	for _, f := range folders {
+	for _, f := range layout.Folders {
 		if err := os.RemoveAll(filepath.Join(here, f)); err != nil {
 			fatalf("clean %s: %v", f, err)
 		}
@@ -73,7 +33,7 @@ func main() {
 
 	count := 0
 	totalBytes := 0
-	for _, f := range folders {
+	for _, f := range layout.Folders {
 		srcDir := filepath.Join(repoRoot, f)
 		err := filepath.WalkDir(srcDir, func(p string, d fs.DirEntry, werr error) error {
 			if werr != nil {
@@ -90,7 +50,7 @@ func main() {
 				return err
 			}
 			relSlash := filepath.ToSlash(rel)
-			if !shouldEmbed(relSlash) {
+			if !layout.ShouldEmbed(relSlash) {
 				return nil
 			}
 			raw, err := os.ReadFile(p)
@@ -104,6 +64,24 @@ func main() {
 			}
 			if err := os.WriteFile(dst, raw, 0o644); err != nil {
 				return err
+			}
+			for _, file := range layout.Companions(relSlash, raw) {
+				src := filepath.Join(filepath.Dir(p), filepath.FromSlash(file.Runtime))
+				data, err := os.ReadFile(src)
+				if os.IsNotExist(err) && file.Optional {
+					continue // standard-library-only module
+				}
+				if err != nil {
+					return err
+				}
+				data = bytes.ReplaceAll(data, []byte("\r\n"), []byte("\n"))
+				companion := filepath.Join(filepath.Dir(dst), filepath.FromSlash(file.Embedded))
+				if err := os.MkdirAll(filepath.Dir(companion), 0o755); err != nil {
+					return err
+				}
+				if err := os.WriteFile(companion, data, 0o644); err != nil {
+					return err
+				}
 			}
 			count++
 			totalBytes += len(raw)

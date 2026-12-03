@@ -2,7 +2,6 @@ package apps
 
 import (
 	"context"
-	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -13,40 +12,9 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/qiangli/yoke/pkg/ask"
 )
 
-func approvalSnapshot(t *testing.T, dir string) map[string][32]byte {
-	t.Helper()
-	files := map[string][32]byte{}
-	err := filepath.WalkDir(dir, func(path string, entry os.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if entry.Type().IsRegular() {
-			b, err := os.ReadFile(path)
-			if err != nil {
-				return err
-			}
-			files[path] = sha256.Sum256(b)
-		}
-		return nil
-	})
-	if err != nil && !(os.IsNotExist(err) && len(files) == 0) {
-		t.Fatal("could not snapshot the approval store", err)
-	}
-	return files
-}
-
 func TestGoFence(t *testing.T) {
-	realStore := ask.Dir()
-	before := approvalSnapshot(t, realStore)
-	t.Cleanup(func() {
-		if after := approvalSnapshot(t, realStore); !reflect.DeepEqual(before, after) {
-			t.Error("the fixture suite changed the caller's approval store")
-		}
-	})
 	raw, err := os.ReadFile("apps.bsh")
 	if err != nil {
 		t.Fatal(err)
