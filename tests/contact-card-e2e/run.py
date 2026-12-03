@@ -183,10 +183,13 @@ class Journey:
         for side, directory in self.state.items():
             require(control_ip[side], f"control fixture has no address on network {side}")
             directory.mkdir()
+            # A real host has a stable machine identity; minimal images do not.
+            (directory / "machine-id").write_text(secrets.token_hex(16) + "\n")
             self.start_container(
                 side,
                 ["--network", self.networks[side], "--add-host", f"contact-control:{control_ip[side]}",
                  "--volume", f"{directory}:/state:Z",
+                 "--volume", f"{directory / 'machine-id'}:/etc/machine-id:ro,Z",
                  "--workdir", "/state", "--env", "HOME=/state", "--env", "XDG_CONFIG_HOME=/state/config",
                  "--env", "XDG_CACHE_HOME=/state/cache", "--env", "BASHY_HOME=/state/bashy",
                  "--env", "BASHY_FLEET_DIR=/state/fleet", "--env", "BASHY_OFFLINE=1", "--env", "BASHY_ADAPTERS_ROOT=/fixture",
