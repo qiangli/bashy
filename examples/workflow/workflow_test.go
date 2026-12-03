@@ -763,7 +763,7 @@ func TestWorkflowCheckRules(t *testing.T) {
 
 // fakeDelegate writes a fake bashy that answers `delegate` with a candidate
 // derived from the active copy: an owner gate inserted before research. The
-// mode file ($BASHY_HOME/fake-mode) selects good|broken|widen.
+// mode file ($BASHY_HOME/fake-mode) selects good|broken|widen|fenced.
 func fakeDelegate(t *testing.T, home string) string {
 	t.Helper()
 	fake := filepath.Join(home, "fake-bashy")
@@ -781,7 +781,11 @@ if mode == "broken":
     text = text.replace(", expect: a sourced sketch and a recorded charge", "")
 elif mode == "widen":
     text = text.replace("name: default", "name: default\nautonomy: {level: auto, widening: owner confirms}")
-print(text.replace("  - {id: research,", gate + "  - {id: research,"), end="")
+out = text.replace("  - {id: research,", gate + "  - {id: research,")
+if mode == "fenced":
+    fence = chr(96) * 3
+    out = "Here is the candidate workflow:\n\n" + fence + "yaml\n" + out + fence + "\n"
+print(out, end="")
 PY
   exit 0
 fi
@@ -856,6 +860,23 @@ func TestWorkflowWishFixtureSentence(t *testing.T) {
 	out, code := runWithEnv(t, home, env, "wish", "default", "send feature requests to me before research")
 	if code != 0 || !strings.HasPrefix(strings.TrimSpace(out), "cand-") {
 		t.Fatalf("fixture wish: exit %d: %s", code, out)
+	}
+}
+
+// TestWorkflowWishFencedReply: a real agent (Claude in the S772 provider demo)
+// wraps the YAML in prose and a ```yaml fence; the wish takes the fenced block.
+func TestWorkflowWishFencedReply(t *testing.T) {
+	home, _, env := shapeHome(t)
+	if err := os.WriteFile(filepath.Join(home, "fake-mode"), []byte("fenced"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out, code := runWithEnv(t, home, env, "wish", "default", "send feature requests to me before research")
+	cand := strings.TrimSpace(strings.Split(strings.TrimSpace(out), "\n")[0])
+	if code != 0 || !strings.HasPrefix(cand, "cand-") {
+		t.Fatalf("fenced reply: exit %d: %s", code, out)
+	}
+	if out, code := runWithEnv(t, home, env, "check", "default", "--candidate", cand); code != 0 || !strings.Contains(out, "contract ok") {
+		t.Fatalf("fenced candidate check: exit %d: %s", code, out)
 	}
 }
 
