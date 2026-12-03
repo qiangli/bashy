@@ -297,7 +297,9 @@ class Journey:
         task = ("herald", "send", route["herald"], "Run the fixture task", "--gate", "true", "--json")
         for args in (chat, task):
             denied = self.exec("b", "/fixture/bashy", *args, agent="b1", check=False)
-            require(denied.returncode != 0 and "scope" in denied.stderr.lower(), "default agent scope was not enforced")
+            require(denied.returncode != 0 and "scope" in denied.stderr.lower(),
+                    f"default agent scope was not enforced for {args[0]} {args[1]} (exit {denied.returncode}): "
+                    f"{(denied.stderr or denied.stdout).strip()[-300:]}")
         require(self.get_json("b", "/task-calls") == 0, "a denied task reached the peer")
         for action in ("chat", "herald-send"):
             self.bashy("b", "contacts", "scope", "allow", "b1", action, self.profile)
