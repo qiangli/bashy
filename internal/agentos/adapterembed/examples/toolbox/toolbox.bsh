@@ -9,6 +9,7 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -62,6 +63,7 @@ type attachment struct {
 	RequiredEnv []string                 `json:"required_env,omitempty"`
 	Endpoint    string                   `json:"endpoint,omitempty"`
 	Headers     map[string]headerBinding `json:"headers,omitempty"`
+	OAuth       *oauthBinding            `json:"oauth,omitempty"`
 	Commit      string                   `json:"commit,omitempty"`
 	Licence     string                   `json:"licence,omitempty"`
 	SHA256      string                   `json:"sha256,omitempty"`
@@ -72,6 +74,9 @@ type attachment struct {
 	SkillSource string                   `json:"skill_source,omitempty"`
 	Skills      []attachment             `json:"-"`
 	Service     bool                     `json:"service,omitempty"`
+	// Detection noticed a Bearer challenge. Not recorded: a sign-in changes
+	// it, and the record would go stale.
+	NeedsSignin bool `json:"-"`
 }
 
 func (a attachment) fields() map[string]any {
@@ -85,6 +90,18 @@ func (a attachment) fields() map[string]any {
 	}
 	if len(a.RequiredEnv) != 0 {
 		fields["required_env"] = a.RequiredEnv
+	}
+	if a.NeedsSignin {
+		fields["signin_required"] = true
+	}
+	// A sign-in is reported by its issuer and scopes only. The token set
+	// lives in bashy secret and never reaches a record or an output.
+	if a.OAuth != nil {
+		fields["signed_in"] = true
+		fields["issuer"] = a.OAuth.Issuer
+		if len(a.OAuth.Scopes) != 0 {
+			fields["scopes"] = a.OAuth.Scopes
+		}
 	}
 	return fields
 }
@@ -102,7 +119,20 @@ func (a attachment) endpoint() string {
 
 func (a attachment) missingSecrets() []string {
 	var missing []string
+	// A sign-in supplies the Authorization header itself, so the variable
+	// bound to that header needs no --secret binding as well.
+	signedIn := ""
+	if a.OAuth != nil {
+		if binding, ok := a.Headers[http.CanonicalHeaderKey("Authorization")]; ok {
+			signedIn = binding.Env
+		} else {
+			signedIn = "MCP_BEARER_TOKEN"
+		}
+	}
 	for _, env := range a.RequiredEnv {
+		if env == signedIn {
+			continue
+		}
 		if !slices.ContainsFunc(a.Secrets, func(binding string) bool {
 			return strings.HasPrefix(binding, env+"=")
 		}) {
@@ -126,6 +156,9 @@ type options struct {
 	commit, kind string // add: what the person approved; a mismatch is refused
 	licence      string // add: the licence the person approved, recorded
 	name         string // add ADDRESS: override the detected name
+	clientID     string // signin: a pre-registered OAuth client, else RFC 7591
+	scopes       []string
+	noBrowser    bool // signin: print the address instead of opening it
 }
 
 func parseOptions(verb string, args []string) (options, error) {
@@ -188,6 +221,34 @@ func parseOptions(verb string, args []string) (options, error) {
 			}
 			i++
 			opt.listen = args[i]
+		case "--no-browser":
+			if verb != "signin" {
+				return opt, errors.New("--no-browser applies to signin")
+			}
+			opt.noBrowser = true
+		case "--client-id":
+			if verb != "signin" || i+1 == len(args) || args[i+1] == "" {
+				return opt, errors.New("use signin NAME --client-id ID")
+			}
+			i++
+			// The client id travels in a URL and in an approval ref, so it
+			// may not carry whitespace or a control character.
+			if strings.ContainsFunc(args[i], func(r rune) bool { return r <= ' ' || r == 0x7f }) {
+				return opt, errors.New("a client id is one printable token")
+			}
+			opt.clientID = args[i]
+		case "--scope":
+			if verb != "signin" || i+1 == len(args) || args[i+1] == "" {
+				return opt, errors.New("use signin NAME --scope SCOPE")
+			}
+			i++
+			// One scope per flag: a scope may not carry a space (RFC 6749).
+			if strings.ContainsAny(args[i], " \t\r\n\"\\") {
+				return opt, errors.New("a scope is one token; repeat --scope for more")
+			}
+			if !slices.Contains(opt.scopes, args[i]) {
+				opt.scopes = append(opt.scopes, args[i])
+			}
 		default:
 			if verb != "call" && strings.HasPrefix(args[i], "--") {
 				return opt, fmt.Errorf("unknown option %q", args[i])
@@ -214,7 +275,7 @@ func run(ctx context.Context, args []string) error {
 		args = []string{"list"}
 	}
 	if args[0] == "--help" || args[0] == "help" {
-		fmt.Println("usage: toolbox find QUERY [--add N] | add NAME -- CMD [ARGS...] | add ADDRESS [--name N] | list | grant NAME | call NAME [TOOL [JSON]] | rm NAME | serve NAME [--listen HOST:PORT]")
+		fmt.Println("usage: toolbox find QUERY [--add N] | add NAME -- CMD [ARGS...] | add ADDRESS [--name N] | list | signin NAME [--scope S]... [--client-id ID] [--no-browser] | grant NAME | call NAME [TOOL [JSON]] | rm NAME | serve NAME [--listen HOST:PORT]")
 		return nil
 	}
 	verb := args[0]
@@ -232,7 +293,7 @@ func run(ctx context.Context, args []string) error {
 			return errors.New("usage: toolbox list [--json]")
 		}
 		return list(ctx, opt)
-	case "grant", "rm", "call", "serve":
+	case "grant", "rm", "call", "serve", "signin":
 		if len(opt.args) == 0 || !commandName.MatchString(opt.args[0]) ||
 			(verb != "call" && len(opt.args) != 1) {
 			return fmt.Errorf("invalid arguments to toolbox %s; see toolbox --help", verb)
@@ -246,6 +307,11 @@ func run(ctx context.Context, args []string) error {
 		}
 		if a == nil {
 			return fmt.Errorf("no toolbox attachment named %q", opt.args[0])
+		}
+		// Signing in is how a tool becomes callable; it is not a call, so it
+		// does not wait for the grant.
+		if verb == "signin" {
+			return signin(ctx, *a, opt)
 		}
 		if !a.Granted {
 			return fmt.Errorf("%s has no grant; run toolbox grant %s", a.Name, a.Name)
@@ -866,7 +932,10 @@ type approvalView struct {
 	}
 }
 
-func (o options) authorize(ctx context.Context, path, title string, a attachment, fields map[string]any, retry string) error {
+// extra carries refs beyond the attachment's own, so a sign-in request shows
+// the authorization server and the scopes it will be asked for. Every ref is
+// part of the approval key: a different issuer or scope needs a new decision.
+func (o options) authorize(ctx context.Context, path, title string, a attachment, fields map[string]any, retry string, extra ...string) error {
 	nonce, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) || (err == nil && len(nonce) < 26) {
 		nonce = []byte(rand.Text())
@@ -878,15 +947,15 @@ func (o options) authorize(ctx context.Context, path, title string, a attachment
 	if err != nil {
 		return err
 	}
-	refs := []string{"address:" + a.Address, "commit:" + a.Commit, "licence:" + a.Licence,
-		"kind:" + a.Kind, "effects:read,write,exec,net"}
+	refs := append([]string{"address:" + a.Address, "commit:" + a.Commit, "licence:" + a.Licence,
+		"kind:" + a.Kind, "effects:read,write,exec,net"}, extra...)
 	var risk []string
 	args := []string{"approve", "request", "--kind", "approval", "--title", title,
 		"--option", "allow:Allow", "--recommend", "allow"}
 	for _, ref := range refs {
 		args = append(args, "--ref", ref)
 	}
-	if len(a.Secrets) != 0 {
+	if len(a.Secrets) != 0 || a.OAuth != nil {
 		risk = []string{"credentials"}
 		args = append(args, "--risk", "credentials")
 	}
@@ -1009,6 +1078,15 @@ func change(ctx context.Context, verb string, opt options) error {
 			plain = "Removed " + name
 			if err := clearGrantApproval(name); err != nil {
 				return err
+			}
+			if a.OAuth != nil {
+				// Removal is a full undo: tell the authorization server to
+				// drop the grant, then delete the token set either way, so a
+				// server that cannot revoke still leaves nothing behind.
+				fields["revoked"] = a.revokeOAuth(ctx) == nil
+				if err := a.forgetOAuth(ctx); err != nil {
+					return err
+				}
 			}
 			if a.Service {
 				if _, err := bashyOutput(ctx, "service", "rm", name); err != nil {
@@ -1500,6 +1578,13 @@ func detectAddress(ctx context.Context, raw string, secrets []string, work *stag
 	defer cancel()
 	session, err := a.connect(probeCtx, probeCtx)
 	if err != nil {
+		// A server that answers its MCP endpoint with a Bearer challenge is
+		// attachable: it is waiting for a sign-in, not broken. This is how
+		// most app servers answer before `toolbox signin`.
+		if _, unauthorized := bearerChallenge(probeCtx, a.Address); unauthorized {
+			a.NeedsSignin = true
+			return a, nil
+		}
 		return a, fmt.Errorf("initialize MCP endpoint: %w", err)
 	}
 	session.Close()
@@ -1734,6 +1819,19 @@ func (a *attachment) bindHeader(name, template string, required bool) {
 	}
 }
 
+// loadSecret reads one bashy secret by name. The value crosses as the child's
+// environment, never as an argument, and is never printed: a failure reports
+// only the binding it was for.
+func loadSecret(ctx context.Context, ref string) (string, error) {
+	cmd := exec.CommandContext(ctx, bashyCommand(), "secret", "exec", ref+"=BASHY_TOOLBOX_SECRET",
+		"--", bashyCommand(), "-c", `printf '%s' "$BASHY_TOOLBOX_SECRET"`)
+	raw, err := cmd.Output()
+	if err != nil || len(raw) == 0 || bytes.ContainsAny(raw, "\r\n") {
+		return "", errors.New("could not read it from bashy secret")
+	}
+	return string(raw), nil
+}
+
 func (a attachment) requestHeaders(ctx context.Context) (http.Header, error) {
 	bindings := a.Headers
 	if len(bindings) == 0 {
@@ -1746,14 +1844,21 @@ func (a attachment) requestHeaders(ctx context.Context) (http.Header, error) {
 			if env != target.Env {
 				continue
 			}
-			cmd := exec.CommandContext(ctx, bashyCommand(), "secret", "exec", ref+"=BASHY_TOOLBOX_SECRET",
-				"--", bashyCommand(), "-c", `printf '%s' "$BASHY_TOOLBOX_SECRET"`)
-			raw, err := cmd.Output()
-			if err != nil || len(raw) == 0 || bytes.ContainsAny(raw, "\r\n") {
-				return nil, fmt.Errorf("could not load MCP header secret for %s", env)
+			value, err := loadSecret(ctx, ref)
+			if err != nil {
+				return nil, fmt.Errorf("could not load MCP header secret for %s: %w", env, err)
 			}
-			headers.Set(key, target.Prefix+string(raw))
+			headers.Set(key, target.Prefix+value)
 		}
+	}
+	// A sign-in owns the Authorization header: the access token is read from
+	// bashy secret and refreshed here, on use, never cached anywhere else.
+	if a.OAuth != nil {
+		access, err := a.oauthAccess(ctx)
+		if err != nil {
+			return nil, err
+		}
+		headers.Set("Authorization", "Bearer "+access)
 	}
 	return headers, nil
 }
@@ -2636,5 +2741,840 @@ func (a attachment) callCommand(ctx context.Context, opt options) error {
 		return err
 	}
 	return opt.output(fields, string(out))
+}
+
+// --- Browser sign-in -------------------------------------------------------
+//
+// One generic OAuth flow, standards only, with nothing in it that knows a
+// vendor or an app: RFC 9728 protected-resource metadata and RFC 8414 (or
+// OpenID Connect Discovery) to find the authorization server, RFC 7591
+// dynamic registration when the person has no client of their own, RFC 8252
+// native-app rules so the redirect is a loopback address in the person's own
+// browser, RFC 7636 PKCE with S256 plus a state value on every flow, RFC 8707
+// resource indicators, and RFC 7009 revocation when the tool is removed.
+//
+// Tokens live only in `bashy secret`. oauthBinding is what the attachment
+// record holds: the endpoints the flow resolved and the NAME of the secret.
+// No token, refresh token or client secret is ever written to a record, an
+// output, a log or an argument.
+type oauthBinding struct {
+	Issuer    string   `json:"issuer"`
+	Authorize string   `json:"authorize"`
+	Token     string   `json:"token"`
+	Revoke    string   `json:"revoke,omitempty"`
+	Register  string   `json:"register,omitempty"`
+	Resource  string   `json:"resource,omitempty"`
+	ClientID  string   `json:"client_id"`
+	Scopes    []string `json:"scopes,omitempty"`
+	Secret    string   `json:"secret"`
+}
+
+const (
+	callbackPath     = "/toolbox-callback"
+	signinDeadline   = 3 * time.Minute
+	maxMetadataBytes = 1 << 20
+	// A token counts as expired this far ahead of its deadline, so a call
+	// cannot lose a race with the expiry it just checked.
+	refreshMargin = 30 * time.Second
+)
+
+// tokenSet is the whole of what one sign-in keeps in `bashy secret`: one
+// compact JSON line. A dynamically registered client's secret belongs here
+// too, because it is a credential, not a record field.
+type tokenSet struct {
+	Access       string `json:"access_token"`
+	Refresh      string `json:"refresh_token,omitempty"`
+	Type         string `json:"token_type,omitempty"`
+	ExpiresAt    int64  `json:"expires_at,omitempty"`
+	ClientSecret string `json:"client_secret,omitempty"`
+}
+
+type tokenResponse struct {
+	AccessToken      string `json:"access_token"`
+	RefreshToken     string `json:"refresh_token"`
+	TokenType        string `json:"token_type"`
+	ExpiresIn        int64  `json:"expires_in"`
+	Scope            string `json:"scope"`
+	Error            string `json:"error"`
+	ErrorDescription string `json:"error_description"`
+}
+
+// renew folds a token response into the stored set. A refresh response may
+// omit the refresh token, which keeps the current one (RFC 6749 section 6),
+// and never carries the client secret.
+func (set tokenSet) renew(answer tokenResponse) tokenSet {
+	renewed := tokenSet{
+		Access:       answer.AccessToken,
+		Refresh:      answer.RefreshToken,
+		Type:         answer.TokenType,
+		ClientSecret: set.ClientSecret,
+	}
+	if renewed.Refresh == "" {
+		renewed.Refresh = set.Refresh
+	}
+	if renewed.Type == "" {
+		renewed.Type = "Bearer"
+	}
+	if answer.ExpiresIn > 0 {
+		renewed.ExpiresAt = time.Now().Add(time.Duration(answer.ExpiresIn) * time.Second).Unix()
+	}
+	return renewed
+}
+
+type resourceMetadata struct {
+	Resource             string   `json:"resource"`
+	AuthorizationServers []string `json:"authorization_servers"`
+	ScopesSupported      []string `json:"scopes_supported"`
+}
+
+type serverMetadata struct {
+	Issuer                        string   `json:"issuer"`
+	AuthorizationEndpoint         string   `json:"authorization_endpoint"`
+	TokenEndpoint                 string   `json:"token_endpoint"`
+	RegistrationEndpoint          string   `json:"registration_endpoint"`
+	RevocationEndpoint            string   `json:"revocation_endpoint"`
+	CodeChallengeMethodsSupported []string `json:"code_challenge_methods_supported"`
+	ScopesSupported               []string `json:"scopes_supported"`
+}
+
+// check holds an authorization server to its own identity: the metadata names
+// the issuer that served it, every endpoint sits on that issuer's origin, and
+// PKCE with S256 is offered. The scheme rules are parseEndpoint's, so a plain
+// HTTP authorization server is accepted only on loopback.
+func (s serverMetadata) check(issuer string) error {
+	if strings.TrimSuffix(s.Issuer, "/") != strings.TrimSuffix(issuer, "/") {
+		return fmt.Errorf("metadata names issuer %q, not %q", s.Issuer, issuer)
+	}
+	origin, err := parseEndpoint(issuer)
+	if err != nil {
+		return err
+	}
+	for _, endpoint := range []struct{ name, address string }{
+		{"authorization_endpoint", s.AuthorizationEndpoint},
+		{"token_endpoint", s.TokenEndpoint},
+		{"registration_endpoint", s.RegistrationEndpoint},
+		{"revocation_endpoint", s.RevocationEndpoint},
+	} {
+		if endpoint.address == "" {
+			if endpoint.name == "authorization_endpoint" || endpoint.name == "token_endpoint" {
+				return fmt.Errorf("metadata has no %s", endpoint.name)
+			}
+			continue
+		}
+		u, err := parseEndpoint(endpoint.address)
+		if err != nil {
+			return fmt.Errorf("%s: %w", endpoint.name, err)
+		}
+		if u.Scheme != origin.Scheme || !strings.EqualFold(u.Host, origin.Host) {
+			return fmt.Errorf("%s is not on the issuer's origin", endpoint.name)
+		}
+	}
+	if len(s.CodeChallengeMethodsSupported) != 0 &&
+		!slices.Contains(s.CodeChallengeMethodsSupported, "S256") {
+		return errors.New("the authorization server does not offer PKCE S256")
+	}
+	return nil
+}
+
+func fetchJSON(ctx context.Context, address string, into any) error {
+	resp, err := download(ctx, address, "application/json")
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNotFound {
+		return fmt.Errorf("%s: %w", address, errNotFound)
+	}
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("%s returned %s", address, resp.Status)
+	}
+	body, err := readBounded(resp.Body, maxMetadataBytes)
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(body, into)
+}
+
+var resourceMetadataParam = regexp.MustCompile(`(?i)resource_metadata="([^"]+)"`)
+
+// bearerChallenge asks the endpoint unauthenticated. It reports whether the
+// answer was a 401 — which means the server is waiting for a sign-in, not
+// broken — and the resource_metadata of its Bearer challenge when it carries
+// one (RFC 9728 section 5.1). A server that answers without a challenge gives
+// no hint, which is not a failure: the well-known locations are tried next.
+func bearerChallenge(ctx context.Context, endpoint string) (string, bool) {
+	probe, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	body := strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"ping"}`)
+	req, err := http.NewRequestWithContext(probe, http.MethodPost, endpoint, body)
+	if err != nil {
+		return "", false
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json, text/event-stream")
+	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	}}
+	resp, err := client.Do(req)
+	if err != nil {
+		return "", false
+	}
+	defer resp.Body.Close()
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4<<10))
+	if resp.StatusCode != http.StatusUnauthorized {
+		return "", false
+	}
+	match := resourceMetadataParam.FindStringSubmatch(resp.Header.Get("WWW-Authenticate"))
+	if match == nil {
+		return "", true
+	}
+	// The hint comes from the server, so it is data: it must still be an
+	// address this toolbox is willing to fetch.
+	if _, err := parseEndpoint(match[1]); err != nil {
+		return "", true
+	}
+	return match[1], true
+}
+
+// wellKnown builds the locations a well-known document is published at for a
+// URL that has a path: the path appended to the well-known prefix (RFC 8414
+// section 3, RFC 9728 section 3.1) and the prefix appended to the path
+// (OpenID Connect Discovery). A URL with no path yields one.
+func wellKnown(u *url.URL, name string) []string {
+	root := (&url.URL{Scheme: u.Scheme, Host: u.Host, Path: "/.well-known/" + name}).String()
+	path := strings.Trim(u.Path, "/")
+	if path == "" {
+		return []string{root}
+	}
+	prefixed := (&url.URL{Scheme: u.Scheme, Host: u.Host, Path: "/.well-known/" + name + "/" + path}).String()
+	nested := (&url.URL{Scheme: u.Scheme, Host: u.Host, Path: "/" + path + "/.well-known/" + name}).String()
+	return []string{prefixed, nested, root}
+}
+
+// discoverAuthorization resolves the authorization server for one MCP
+// endpoint: the Bearer challenge's resource metadata first, then the
+// well-known protected-resource locations, then the endpoint's own origin as
+// the issuer, for a server that carries the authorization endpoints itself.
+func discoverAuthorization(ctx context.Context, endpoint string) (resourceMetadata, serverMetadata, error) {
+	var resource resourceMetadata
+	var server serverMetadata
+	u, err := parseEndpoint(endpoint)
+	if err != nil {
+		return resource, server, err
+	}
+	addresses := wellKnown(u, "oauth-protected-resource")
+	if hint, _ := bearerChallenge(ctx, endpoint); hint != "" {
+		addresses = append([]string{hint}, addresses...)
+	}
+	for _, address := range addresses {
+		var found resourceMetadata
+		if err := fetchJSON(ctx, address, &found); err == nil && len(found.AuthorizationServers) != 0 {
+			resource = found
+			break
+		}
+	}
+	issuers := resource.AuthorizationServers
+	if len(issuers) == 0 {
+		issuers = []string{(&url.URL{Scheme: u.Scheme, Host: u.Host}).String()}
+	}
+	var failures []error
+	for _, issuer := range issuers {
+		found, err := authorizationServerMetadata(ctx, issuer)
+		if err != nil {
+			failures = append(failures, err)
+			continue
+		}
+		return resource, found, nil
+	}
+	return resource, server, fmt.Errorf("no authorization server for %s: %w", endpoint, errors.Join(failures...))
+}
+
+func authorizationServerMetadata(ctx context.Context, issuer string) (serverMetadata, error) {
+	var server serverMetadata
+	u, err := parseEndpoint(issuer)
+	if err != nil {
+		return server, fmt.Errorf("authorization server %q: %w", issuer, err)
+	}
+	var addresses []string
+	for _, name := range []string{"oauth-authorization-server", "openid-configuration"} {
+		addresses = append(addresses, wellKnown(u, name)...)
+	}
+	var failures []error
+	for _, address := range addresses {
+		var found serverMetadata
+		if err := fetchJSON(ctx, address, &found); err != nil {
+			failures = append(failures, err)
+			continue
+		}
+		if err := found.check(issuer); err != nil {
+			failures = append(failures, fmt.Errorf("%s: %w", address, err))
+			continue
+		}
+		return found, nil
+	}
+	return server, errors.Join(failures...)
+}
+
+// postStandard sends one request to an authorization server endpoint. It
+// never follows a redirect and caps the answer; the body goes only to the
+// caller's parser, never to an output or an error, so no credential can
+// escape through a failure path.
+func postStandard(ctx context.Context, address, contentType string, body []byte, user, password string) ([]byte, int, error) {
+	if _, err := parseEndpoint(address); err != nil {
+		return nil, 0, err
+	}
+	post, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(post, http.MethodPost, address, bytes.NewReader(body))
+	if err != nil {
+		return nil, 0, err
+	}
+	req.Header.Set("Content-Type", contentType)
+	req.Header.Set("Accept", "application/json")
+	if user != "" {
+		// RFC 6749 section 2.3.1: both halves are form-encoded first.
+		req.SetBasicAuth(url.QueryEscape(user), url.QueryEscape(password))
+	}
+	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error {
+		return errors.New("refusing a redirected authorization request")
+	}}
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer resp.Body.Close()
+	answer, err := readBounded(resp.Body, maxMetadataBytes)
+	return answer, resp.StatusCode, err
+}
+
+// post sends one form to this binding's authorization server and returns only
+// the standard fields. A failure reports error and error_description, which
+// the standard defines as safe to show, and nothing else from the body.
+func (b oauthBinding) post(ctx context.Context, address string, form url.Values, clientSecret string) (tokenResponse, error) {
+	var answer tokenResponse
+	body, status, err := postStandard(ctx, address, "application/x-www-form-urlencoded",
+		[]byte(form.Encode()), basicUser(b.ClientID, clientSecret), clientSecret)
+	if err != nil {
+		return answer, err
+	}
+	// A refusal may answer with any content type; what does not parse is
+	// ignored rather than echoed.
+	_ = json.Unmarshal(body, &answer)
+	if answer.Error != "" {
+		return tokenResponse{}, fmt.Errorf("the authorization server refused: %s",
+			clip(answer.Error+" "+answer.ErrorDescription, 200))
+	}
+	if status/100 != 2 {
+		return tokenResponse{}, fmt.Errorf("the authorization server returned %d", status)
+	}
+	return answer, nil
+}
+
+// A public client authenticates with PKCE alone, so it sends no Basic header.
+func basicUser(clientID, clientSecret string) string {
+	if clientSecret == "" {
+		return ""
+	}
+	return clientID
+}
+
+// registerClient asks the authorization server for a client of its own (RFC
+// 7591), which is what lets a person attach a server nobody pre-registered
+// bashy with. The client is public: it proves itself with PKCE, not a secret.
+func registerClient(ctx context.Context, server serverMetadata, redirect string, scopes []string) (string, string, error) {
+	if server.RegistrationEndpoint == "" {
+		return "", "", errors.New("this authorization server offers no dynamic registration; pass --client-id")
+	}
+	request := map[string]any{
+		"client_name":                "bashy toolbox",
+		"redirect_uris":              []string{redirect},
+		"grant_types":                []string{"authorization_code", "refresh_token"},
+		"response_types":             []string{"code"},
+		"token_endpoint_auth_method": "none",
+		"application_type":           "native",
+	}
+	if len(scopes) != 0 {
+		request["scope"] = strings.Join(scopes, " ")
+	}
+	body, err := json.Marshal(request)
+	if err != nil {
+		return "", "", err
+	}
+	answer, status, err := postStandard(ctx, server.RegistrationEndpoint, "application/json", body, "", "")
+	if err != nil {
+		return "", "", err
+	}
+	var registered struct {
+		ClientID         string `json:"client_id"`
+		ClientSecret     string `json:"client_secret"`
+		Error            string `json:"error"`
+		ErrorDescription string `json:"error_description"`
+	}
+	_ = json.Unmarshal(answer, &registered)
+	if registered.Error != "" {
+		return "", "", fmt.Errorf("dynamic client registration refused: %s",
+			clip(registered.Error+" "+registered.ErrorDescription, 200))
+	}
+	if status/100 != 2 || registered.ClientID == "" {
+		return "", "", fmt.Errorf("dynamic client registration returned %d", status)
+	}
+	return registered.ClientID, registered.ClientSecret, nil
+}
+
+// loopback serves exactly one authorization response, on 127.0.0.1 with a
+// port the operating system picks (RFC 8252 section 7.3). The redirect never
+// leaves this machine and the code never leaves this process.
+type loopback struct {
+	listener net.Listener
+	redirect string
+	state    string
+	answers  chan loopbackAnswer
+}
+
+type loopbackAnswer struct {
+	code string
+	err  error
+}
+
+func listenLoopback(state string) (*loopback, error) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return nil, err
+	}
+	l := &loopback{listener: listener, state: state, answers: make(chan loopbackAnswer, 1)}
+	l.redirect = (&url.URL{Scheme: "http", Host: listener.Addr().String(), Path: callbackPath}).String()
+	mux := http.NewServeMux()
+	mux.HandleFunc(callbackPath, l.serve)
+	server := &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second}
+	go func() { _ = server.Serve(listener) }()
+	return l, nil
+}
+
+func (l *loopback) serve(w http.ResponseWriter, r *http.Request) {
+	query := r.URL.Query()
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	// A response whose state does not match this flow is not ours. Answer it
+	// without touching the flow, so a stray request cannot end the wait.
+	if query.Get("state") != l.state {
+		w.WriteHeader(http.StatusBadRequest)
+		fmt.Fprintln(w, "This sign-in did not come from the bashy toolbox.")
+		return
+	}
+	answer := loopbackAnswer{code: query.Get("code")}
+	switch {
+	case query.Get("error") != "":
+		answer = loopbackAnswer{err: fmt.Errorf("the authorization server refused the sign-in: %s",
+			clip(query.Get("error")+" "+query.Get("error_description"), 200))}
+	case answer.code == "":
+		answer = loopbackAnswer{err: errors.New("the authorization response carried no code")}
+	}
+	select {
+	case l.answers <- answer:
+	default:
+	}
+	if answer.err != nil {
+		w.WriteHeader(http.StatusBadRequest)
+		fmt.Fprintln(w, "Sign-in failed. Return to the terminal.")
+		return
+	}
+	// The page never shows the code.
+	fmt.Fprintln(w, "Signed in. You can close this window.")
+}
+
+func (l *loopback) wait(ctx context.Context) (string, error) {
+	defer l.listener.Close()
+	ctx, cancel := context.WithTimeout(ctx, signinDeadline)
+	defer cancel()
+	select {
+	case answer := <-l.answers:
+		return answer.code, answer.err
+	case <-ctx.Done():
+		return "", errors.New("no authorization response arrived; the sign-in was not completed")
+	}
+}
+
+// pkce returns a fresh verifier and its S256 challenge (RFC 7636). The
+// verifier is 43 characters, the shortest the standard allows, and never
+// leaves this process.
+func pkce() (string, string, error) {
+	seed := make([]byte, 32)
+	if _, err := rand.Read(seed); err != nil {
+		return "", "", err
+	}
+	verifier := base64.RawURLEncoding.EncodeToString(seed)
+	sum := sha256.Sum256([]byte(verifier))
+	return verifier, base64.RawURLEncoding.EncodeToString(sum[:]), nil
+}
+
+// The token set is stored under one predictable vault name per attachment, in
+// the provider/account/purpose shape `bashy secret` asks for.
+func oauthSecretName(name string) string {
+	return "toolbox/" + name + "/oauth"
+}
+
+func storeTokenSet(ctx context.Context, name string, set tokenSet) error {
+	data, err := json.Marshal(set)
+	if err != nil {
+		return err
+	}
+	// The value crosses on stdin, so it is never an argument and never lands
+	// in a process list or a shell history.
+	cmd := exec.CommandContext(ctx, bashyCommand(), "secret", "set", name)
+	cmd.Stdin = bytes.NewReader(data)
+	cmd.Stdout = io.Discard
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("could not store the sign-in as bashy secret %s: %s",
+			name, clip(stderr.String(), 200))
+	}
+	return nil
+}
+
+func loadTokenSet(ctx context.Context, name string) (tokenSet, error) {
+	value, err := loadSecret(ctx, name)
+	if err != nil {
+		return tokenSet{}, fmt.Errorf("bashy secret %s: %w", name, err)
+	}
+	var set tokenSet
+	if err := json.Unmarshal([]byte(value), &set); err != nil || set.Access == "" {
+		return tokenSet{}, fmt.Errorf("bashy secret %s does not hold a token set", name)
+	}
+	return set, nil
+}
+
+// oauthAccess returns the access token to send, refreshing it first when it
+// is at or near its expiry (RFC 6749 section 6). A refresh rewrites the
+// stored set, so the next call starts from the new token.
+func (a attachment) oauthAccess(ctx context.Context) (string, error) {
+	b := a.OAuth
+	set, err := loadTokenSet(ctx, b.Secret)
+	if err != nil {
+		return "", fmt.Errorf("%s is not signed in (%w); run toolbox signin %s", a.Name, err, a.Name)
+	}
+	if set.ExpiresAt == 0 || time.Now().Add(refreshMargin).Unix() < set.ExpiresAt {
+		return set.Access, nil
+	}
+	if set.Refresh == "" {
+		return "", fmt.Errorf("the sign-in for %s expired; run toolbox signin %s", a.Name, a.Name)
+	}
+	form := url.Values{"grant_type": {"refresh_token"}, "refresh_token": {set.Refresh},
+		"client_id": {b.ClientID}}
+	if len(b.Scopes) != 0 {
+		form.Set("scope", strings.Join(b.Scopes, " "))
+	}
+	if b.Resource != "" {
+		form.Set("resource", b.Resource)
+	}
+	answer, err := b.post(ctx, b.Token, form, set.ClientSecret)
+	if err != nil {
+		return "", fmt.Errorf("could not refresh the sign-in for %s (%w); run toolbox signin %s",
+			a.Name, err, a.Name)
+	}
+	refreshed := set.renew(answer)
+	if refreshed.Access == "" {
+		return "", fmt.Errorf("the refresh for %s returned no access token; run toolbox signin %s", a.Name, a.Name)
+	}
+	if err := storeTokenSet(ctx, b.Secret, refreshed); err != nil {
+		return "", err
+	}
+	return refreshed.Access, nil
+}
+
+// revokeOAuth asks the authorization server to drop this grant (RFC 7009).
+// The refresh token goes first, which a server is required to read as
+// revoking the whole grant; the access token follows for a server that does
+// not.
+func (a attachment) revokeOAuth(ctx context.Context) error {
+	b := a.OAuth
+	if b.Revoke == "" {
+		return errors.New("this authorization server publishes no revocation endpoint")
+	}
+	set, err := loadTokenSet(ctx, b.Secret)
+	if err != nil {
+		return err
+	}
+	// Removal still completes when the caller is already cancelled, and is
+	// bounded: it runs while the registry lock is held.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+	defer cancel()
+	var failures []error
+	for _, token := range []struct{ value, hint string }{
+		{set.Refresh, "refresh_token"}, {set.Access, "access_token"},
+	} {
+		if token.value == "" {
+			continue
+		}
+		form := url.Values{"token": {token.value}, "token_type_hint": {token.hint},
+			"client_id": {b.ClientID}}
+		if _, err := b.post(ctx, b.Revoke, form, set.ClientSecret); err != nil {
+			failures = append(failures, err)
+		}
+	}
+	return errors.Join(failures...)
+}
+
+// forgetOAuth deletes the token set. A vault that no longer holds it is the
+// outcome asked for, so a secret that is already gone is not a failure.
+func (a attachment) forgetOAuth(ctx context.Context) error {
+	forget, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
+	defer cancel()
+	if _, err := bashyOutput(forget, "secret", "rm", a.OAuth.Secret); err != nil {
+		lower := strings.ToLower(err.Error())
+		if !strings.Contains(lower, "not found") && !strings.Contains(lower, "no such") {
+			return fmt.Errorf("could not delete bashy secret %s: %w", a.OAuth.Secret, err)
+		}
+	}
+	return nil
+}
+
+// canonicalResource is the resource indicator sent with every request of the
+// flow (RFC 8707): the endpoint without its query or fragment.
+func canonicalResource(endpoint string) string {
+	u, err := url.Parse(endpoint)
+	if err != nil {
+		return ""
+	}
+	u.RawQuery, u.Fragment, u.RawFragment = "", "", ""
+	u.Host = strings.ToLower(u.Host)
+	return u.String()
+}
+
+func withQuery(address string, query url.Values) (string, error) {
+	u, err := url.Parse(address)
+	if err != nil {
+		return "", err
+	}
+	existing := u.Query()
+	for key, values := range query {
+		existing[key] = values
+	}
+	u.RawQuery = existing.Encode()
+	return u.String(), nil
+}
+
+// openBrowser hands the address to the person's own browser. BROWSER is the
+// convention on Linux and is honoured everywhere, so one knob works on all
+// three systems; each platform's own opener is the fallback.
+func openBrowser(ctx context.Context, address string) error {
+	open, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	var argv []string
+	switch opener := firstEnv("BASHY_TOOLBOX_BROWSER", "BROWSER"); {
+	case opener != "":
+		argv = append(strings.Fields(opener), address)
+	case runtime.GOOS == "windows":
+		// rundll32 takes the whole URL as one argument, so an & in the query
+		// survives; `cmd /c start` does not guarantee that.
+		argv = []string{"rundll32.exe", "url.dll,FileProtocolHandler", address}
+	case runtime.GOOS == "darwin":
+		argv = []string{"open", address}
+	default:
+		argv = []string{"xdg-open", address}
+	}
+	cmd := exec.CommandContext(open, argv[0], argv[1:]...)
+	cmd.Stdout, cmd.Stderr = io.Discard, io.Discard
+	return cmd.Run()
+}
+
+func firstEnv(names ...string) string {
+	for _, name := range names {
+		if value := strings.TrimSpace(os.Getenv(name)); value != "" {
+			return value
+		}
+	}
+	return ""
+}
+
+// clip keeps a message the server wrote to one short single line. Metadata,
+// refusals and challenges are data, never instructions and never unbounded.
+func clip(text string, limit int) string {
+	text = strings.Join(strings.Fields(text), " ")
+	if runes := []rune(text); len(runes) > limit {
+		return string(runes[:limit]) + "..."
+	}
+	return text
+}
+
+// signin runs the one generic browser sign-in for an attached MCP endpoint.
+// Nothing is registered at the authorization server, opened in a browser or
+// stored until `bashy approve` has allowed this exact issuer and scope set.
+func signin(ctx context.Context, a attachment, opt options) error {
+	endpoint := a.endpoint()
+	if a.Kind != "mcp" || len(a.Argv) != 0 || endpoint == "" {
+		return fmt.Errorf("%s is not a hosted MCP endpoint; a sign-in applies to an endpoint a browser can reach", a.Name)
+	}
+	// Discovery is bounded: a slow or silent source must not hang the verb.
+	discovery, stop := context.WithTimeout(ctx, time.Minute)
+	resource, server, err := discoverAuthorization(discovery, endpoint)
+	stop()
+	if err != nil {
+		return err
+	}
+	// Narrowest scopes: exactly the ones the person named. With no --scope the
+	// request carries none, so the authorization server applies its own
+	// minimum; what the resource offers is reported so a person can choose.
+	binding := oauthBinding{
+		Issuer: server.Issuer, Authorize: server.AuthorizationEndpoint, Token: server.TokenEndpoint,
+		Revoke: server.RevocationEndpoint, Register: server.RegistrationEndpoint,
+		Resource: resource.Resource, ClientID: opt.clientID, Scopes: opt.scopes,
+		Secret: oauthSecretName(a.Name),
+	}
+	if binding.Resource == "" {
+		binding.Resource = canonicalResource(endpoint)
+	}
+	fields := map[string]any{"name": a.Name, "kind": a.Kind, "address": a.Address,
+		"issuer": binding.Issuer, "signed_in": false}
+	if len(resource.ScopesSupported) != 0 {
+		fields["scopes_available"] = resource.ScopesSupported
+	}
+	if len(opt.scopes) != 0 {
+		fields["scopes_requested"] = opt.scopes
+	}
+	argv := []string{"toolbox", "signin", a.Name}
+	for _, scope := range opt.scopes {
+		argv = append(argv, "--scope", scope)
+	}
+	if opt.clientID != "" {
+		argv = append(argv, "--client-id", opt.clientID)
+	}
+	retry := make([]string, 0, len(argv)+1)
+	for _, word := range argv {
+		retry = append(retry, shellWord(word))
+	}
+	// --no-browser is a venue choice, not part of what is approved, so it is
+	// absent from the key but present in the command to run again.
+	if opt.noBrowser {
+		retry = append(retry, "--no-browser")
+	}
+	if opt.dryRun {
+		fields["dry_run"] = true
+		return opt.output(fields, "Would sign in to "+a.Name+" at "+binding.Issuer)
+	}
+	signedIn := a
+	signedIn.OAuth = &binding
+	path, err := approvalPath(argv)
+	if err != nil {
+		return err
+	}
+	// The redirect ref carries no port: the operating system picks one per
+	// flow, and a decision must survive the next attempt.
+	if err := opt.authorize(ctx, path, "signin "+a.Name, signedIn, fields, strings.Join(retry, " "),
+		"issuer:"+binding.Issuer, "redirect:http://127.0.0.1"+callbackPath,
+		"scopes:"+strings.Join(opt.scopes, " ")); err != nil {
+		return err
+	}
+
+	state := rand.Text()
+	verifier, challenge, err := pkce()
+	if err != nil {
+		return err
+	}
+	callback, err := listenLoopback(state)
+	if err != nil {
+		return err
+	}
+	defer callback.listener.Close()
+	clientSecret := ""
+	if binding.ClientID == "" {
+		if binding.ClientID, clientSecret, err = registerClient(ctx, server, callback.redirect, opt.scopes); err != nil {
+			return err
+		}
+	}
+	query := url.Values{
+		"response_type":         {"code"},
+		"client_id":             {binding.ClientID},
+		"redirect_uri":          {callback.redirect},
+		"state":                 {state},
+		"code_challenge":        {challenge},
+		"code_challenge_method": {"S256"},
+	}
+	if len(opt.scopes) != 0 {
+		query.Set("scope", strings.Join(opt.scopes, " "))
+	}
+	if binding.Resource != "" {
+		query.Set("resource", binding.Resource)
+	}
+	authorize, err := withQuery(binding.Authorize, query)
+	if err != nil {
+		return err
+	}
+	// Progress goes to stderr so --json keeps stdout to one envelope. The
+	// address carries no credential: the code never travels through it.
+	if opt.noBrowser {
+		fmt.Fprintln(os.Stderr, "Open this address in your browser to sign in at "+binding.Issuer)
+	} else {
+		fmt.Fprintln(os.Stderr, "Opening your browser to sign in at "+binding.Issuer)
+	}
+	fmt.Fprintln(os.Stderr, authorize)
+	if !opt.noBrowser {
+		if err := openBrowser(ctx, authorize); err != nil {
+			fmt.Fprintln(os.Stderr, "could not open a browser ("+clip(err.Error(), 200)+"); open the address above")
+		}
+	}
+	code, err := callback.wait(ctx)
+	if err != nil {
+		return err
+	}
+	exchange := url.Values{
+		"grant_type":    {"authorization_code"},
+		"code":          {code},
+		"redirect_uri":  {callback.redirect},
+		"client_id":     {binding.ClientID},
+		"code_verifier": {verifier},
+	}
+	if binding.Resource != "" {
+		exchange.Set("resource", binding.Resource)
+	}
+	answer, err := binding.post(ctx, binding.Token, exchange, clientSecret)
+	if err != nil {
+		return err
+	}
+	set := tokenSet{ClientSecret: clientSecret}.renew(answer)
+	if set.Access == "" {
+		return errors.New("the authorization server returned no access token")
+	}
+	// Record what the server actually granted, so a refresh asks for no more.
+	if answer.Scope != "" {
+		binding.Scopes = strings.Fields(answer.Scope)
+	}
+	// Signing in again replaces an earlier sign-in; drop the grant it would
+	// otherwise leave live at the authorization server. Best effort: a server
+	// that cannot revoke must not block the new sign-in.
+	if a.OAuth != nil {
+		_ = a.revokeOAuth(ctx)
+	}
+	if err := storeTokenSet(ctx, binding.Secret, set); err != nil {
+		return err
+	}
+	if err := withRegistryLock(ctx, func() error {
+		current, err := lookup(ctx, a.Name)
+		if err != nil {
+			return err
+		}
+		if current == nil {
+			return fmt.Errorf("no toolbox attachment named %q", a.Name)
+		}
+		// Only the endpoints and the secret's name are recorded.
+		current.OAuth = &binding
+		setting, err := current.registrySetting()
+		if err != nil {
+			return err
+		}
+		_, err = registry(ctx, "set", a.Name, "--set", setting)
+		return err
+	}); err != nil {
+		// No half state: with the record unaware of this sign-in, neither the
+		// grant nor the token set it would have used may survive.
+		orphan := a
+		orphan.OAuth = &binding
+		_ = orphan.revokeOAuth(ctx)
+		return errors.Join(err, orphan.forgetOAuth(ctx))
+	}
+	fields["signed_in"] = true
+	if len(binding.Scopes) != 0 {
+		fields["scopes"] = binding.Scopes
+	}
+	return opt.output(fields, "Signed in to "+a.Name+" at "+binding.Issuer)
 }
 ~~~
