@@ -56,10 +56,8 @@ func (g gatewayShapeCaller) RoundTrip(r *http.Request) (*http.Response, error) {
 	return http.DefaultTransport.RoundTrip(r)
 }
 
-// gatewayShapeServer serves what `bashy mcp serve --outpost` serves, typed
-// shape tools included, for an app whose shape scope admits the contractor
-// circle's support group.
-func gatewayShapeServer(t *testing.T) (context.Context, func(gatewayShapeCaller) *mcpsdk.ClientSession) {
+// gatewayTypedServer serves typed tools behind the outpost authentication hook.
+func gatewayTypedServer(t *testing.T) (context.Context, func(gatewayShapeCaller) *mcpsdk.ClientSession) {
 	t.Helper()
 	ringDir(t)
 	config := t.TempDir()
@@ -75,6 +73,9 @@ func gatewayShapeServer(t *testing.T) (context.Context, func(gatewayShapeCaller)
 	opts := mcpVerbOptions(t, "", "all")
 	opts.Policy.Execute = mcpGatewayExecute
 	opts.Policy.Typed = mcpGatewayShapeEffects()
+	for name, effects := range gatewayContactEffects {
+		opts.Policy.Typed[name] = effects
+	}
 	srv, err := yokemcp.BuildServer("bashy", "test", opts)
 	if err != nil {
 		t.Fatal(err)
@@ -82,6 +83,7 @@ func gatewayShapeServer(t *testing.T) (context.Context, func(gatewayShapeCaller)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	t.Cleanup(cancel)
 	registerGatewayShapeTools(ctx, srv)
+	registerGatewayContactTools(srv)
 	addr, stop, err := yokemcp.ServeHTTPServerWithAuth(ctx, srv, "127.0.0.1:0", mcpOutpostAuthenticate)
 	if err != nil {
 		t.Fatal(err)
@@ -125,7 +127,7 @@ func gatewayShapeArgs(tool atlas.TypedTool) map[string]any {
 // host and app arguments, and marks the inspection tools read-only.
 func TestGatewayShapeToolsListed(t *testing.T) {
 	stubSiteShape(t)
-	ctx, connect := gatewayShapeServer(t)
+	ctx, connect := gatewayTypedServer(t)
 	page, err := connect(gatewayShapeCaller{tier: "owner", user: "owner@example.com"}).ListTools(ctx, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -169,7 +171,7 @@ func TestGatewayShapeTierAndGate(t *testing.T) {
 	calls := stubSiteShape(t)
 	dir := gatewayShapeScopes(t)
 	shapeAppLookup = func(string) (shape.App, error) { return shape.App{Name: "notes", SourceDir: dir}, nil }
-	ctx, connect := gatewayShapeServer(t)
+	ctx, connect := gatewayTypedServer(t)
 	owner := []string{"shape_list", "shape_show", "shape_diff", "shape_preview", "shape_verify", "shape_wish", "shape_autonomy"}
 	for _, tc := range []struct {
 		name   string
@@ -241,7 +243,7 @@ func TestGatewayShapeTierAndGate(t *testing.T) {
 // execution; the same key never runs a wish twice; a bad app is refused.
 func TestGatewayShapeRouteRules(t *testing.T) {
 	calls := stubSiteShape(t)
-	ctx, connect := gatewayShapeServer(t)
+	ctx, connect := gatewayTypedServer(t)
 	owner := gatewayShapeCaller{tier: "owner", user: "owner@example.com", client: "ChatGPT"}
 	call := func(g gatewayShapeCaller, name string, args map[string]any) *mcpsdk.CallToolResult {
 		t.Helper()
@@ -287,7 +289,7 @@ func TestGatewayShapeLedgerNamesClient(t *testing.T) {
 	shapeServiceOptions = func(string) shape.Options { return shape.Options{Home: home} }
 	shapeTrackingRoot = func(string) (string, error) { return filepath.Join(home, "tracking"), nil }
 	shapeAuthoredActor = func(string) (string, error) { return "owner-agent", nil }
-	ctx, connect := gatewayShapeServer(t)
+	ctx, connect := gatewayTypedServer(t)
 	t.Chdir(home)
 	member := gatewayShapeCaller{tier: "member", user: "member@example.com", circle: "company", groups: "support",
 		task: "task-1", key: "key-1", client: " Claude\tDesktop "}

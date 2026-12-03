@@ -248,6 +248,9 @@ func dispatchMCP(args []string) int {
 		for name, effects := range gatewayRoomEffects {
 			opts.Policy.Typed[name] = effects
 		}
+		for name, effects := range gatewayContactEffects {
+			opts.Policy.Typed[name] = effects
+		}
 	}
 	// A gated destroy/spend/cred/priv call answers {state: "gated"} here
 	// and never raises an approval: the master's router re-dispatches it
@@ -265,6 +268,7 @@ func dispatchMCP(args []string) int {
 		if outpost {
 			registerGatewayShapeTools(ctx, srv)
 			registerGatewayRoomTools(srv)
+			registerGatewayContactTools(srv)
 		}
 		if err := runMCPHTTP(ctx, srv, opts, maxOutput, listen, outpost); err != nil {
 			fmt.Fprintln(os.Stderr, "bashy mcp:", err)

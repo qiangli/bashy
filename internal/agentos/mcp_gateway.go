@@ -56,6 +56,12 @@ func mcpGatewayExecute(ctx context.Context, call *mcpsdk.CallToolRequest, next f
 			return mcpGatewayRefusal("meet room access refused"), nil
 		}
 	}
+	_, contactTool := gatewayContactEffects[call.Params.Name]
+	if contactTool {
+		if res := mcpGatewayContactsGate(call, header); res != nil {
+			return res, nil
+		}
+	}
 	taskID := strings.TrimSpace(header.Get(mcpGatewayTaskHeader))
 	key := strings.TrimSpace(header.Get(mcpGatewayKeyHeader))
 	if taskID == "" || key == "" {
@@ -66,6 +72,9 @@ func mcpGatewayExecute(ctx context.Context, call *mcpsdk.CallToolRequest, next f
 		return mcpGatewayRefusal("refused: gateway claim: " + err.Error()), nil
 	}
 	if !fresh {
+		if contactTool && existing != taskID {
+			return mcpGatewayRefusal("contact book access refused"), nil
+		}
 		return mcpGatewayReplay(key, existing), nil
 	}
 	res, err := next(ctx)

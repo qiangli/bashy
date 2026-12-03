@@ -642,6 +642,10 @@ github.com/qiangli/yoke v0.0.0-20261203070022-bd27be1fee29 h1:cB69rIJrenn06CG5y4
 github.com/qiangli/yoke v0.0.0-20261203070022-bd27be1fee29/go.mod h1:7nFpObOG9j2qqxq9eIMoikxM8ePbSbsAu3NE7eQpXbg=
 github.com/qiangli/yoke v0.0.0-20261203071346-3b47ade5cdf2 h1:WyrrSYoCy7QJ/OM2aHPvY81dKeilWjcmQDvk1wvdJ2I=
 github.com/qiangli/yoke v0.0.0-20261203071346-3b47ade5cdf2/go.mod h1:7nFpObOG9j2qqxq9eIMoikxM8ePbSbsAu3NE7eQpXbg=
+github.com/qiangli/yoke v0.0.0-20261203073023-88d6c46a8c57 h1:zbHPj1aZ6A5dPHT3PEdc3OE+NqQodfnl0xdcKGlE/Wk=
+github.com/qiangli/yoke v0.0.0-20261203073023-88d6c46a8c57/go.mod h1:7nFpObOG9j2qqxq9eIMoikxM8ePbSbsAu3NE7eQpXbg=
+github.com/qiangli/yoke v0.0.0-20261203073330-45daf886a2f6 h1:4lZ1wTfmNNcO3dd6VzwgmIJM53Yx0XFCcEUkpy7zuc8=
+github.com/qiangli/yoke v0.0.0-20261203073330-45daf886a2f6/go.mod h1:7nFpObOG9j2qqxq9eIMoikxM8ePbSbsAu3NE7eQpXbg=
 github.com/qiangli/yoke/external/go-billy v0.0.0-20261030181600-621d3b7f135f h1:aOhDxEjodWKHckz8+Bp49lmQXh80hK0ucSTtyJcj2NQ=
 github.com/qiangli/yoke/external/go-billy v0.0.0-20261030181600-621d3b7f135f/go.mod h1:Q0Q5T6VFoIzC2QCjcH2DnKhvD6lvneoJKxG0TYasq8E=
 github.com/qiangli/yoke/external/runewidth v0.0.0-20261025041311-99ef13338402 h1:GaFTBFLiK9HEK4DBrKzVmc61k4MhJE8q9sQws9r1h3o=
