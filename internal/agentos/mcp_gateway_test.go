@@ -84,8 +84,8 @@ func TestGatewayAppsTypedJSONAndGate(t *testing.T) {
 	}{
 		{gatewayAppsDiscover, map[string]any{"need": "calendar", "max": 3, "dry_run": true}},
 		{gatewayAppsHostList, map[string]any{}},
-		{gatewayAppsAdd, map[string]any{"name": "Alpine", "dry_run": true}},
-		{gatewayAppsBuild, map[string]any{"name": "Alpine", "dry_run": true}},
+		{gatewayAppsAdd, map[string]any{"name": "Aspen", "dry_run": true}},
+		{gatewayAppsBuild, map[string]any{"name": "Aspen", "dry_run": true}},
 	} {
 		cs := connect(mcpGatewayTransport{taskID: tc.name, key: tc.name})
 		res := mcpSessionCall(t, ctx, cs, tc.name, tc.args)
@@ -95,13 +95,13 @@ func TestGatewayAppsTypedJSONAndGate(t *testing.T) {
 	}
 	if len(calls) != 4 || !slices.Equal(calls[0], []string{"discover", "--max", "3", "--dry-run", "--json", "--", "calendar"}) ||
 		!slices.Equal(calls[1], []string{"list", "--json"}) ||
-		!slices.Equal(calls[2], []string{"add", "--dry-run", "--json", "--", "Alpine"}) ||
-		!slices.Equal(calls[3], []string{"build", "--dry-run", "--json", "--", "Alpine"}) {
+		!slices.Equal(calls[2], []string{"add", "--dry-run", "--json", "--", "Aspen"}) ||
+		!slices.Equal(calls[3], []string{"build", "--dry-run", "--json", "--", "Aspen"}) {
 		t.Fatalf("script argv: %v", calls)
 	}
 	for i, name := range []string{gatewayAppsAdd, gatewayAppsBuild} {
 		key := name + "-gate"
-		res := mcpSessionCall(t, ctx, connect(mcpGatewayTransport{taskID: key, key: key}), name, map[string]any{"name": "Alpine"})
+		res := mcpSessionCall(t, ctx, connect(mcpGatewayTransport{taskID: key, key: key}), name, map[string]any{"name": "Aspen"})
 		if mcpGatedDecode(t, res).State != yokemcp.GatedState || len(calls) != 5+i {
 			t.Fatalf("%s executed before approval: %+v", name, res)
 		}
@@ -161,7 +161,7 @@ func TestGatewayAppsApprovedRetryExecutesOnce(t *testing.T) {
 	for _, name := range []string{gatewayAppsAdd, gatewayAppsBuild} {
 		key := name + "-approved"
 		cs := connect(mcpGatewayTransport{taskID: key, key: key})
-		args := map[string]any{"name": "Alpine"}
+		args := map[string]any{"name": "Aspen"}
 		if got := mcpSessionCall(t, ctx, cs, name, args); mcpGatedDecode(t, got).State != yokemcp.GatedState {
 			t.Fatalf("%s: pending answer: %+v", name, got)
 		}
