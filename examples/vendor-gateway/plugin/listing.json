@@ -1,0 +1,15 @@
+{
+  "name": "bashy-shapeware",
+  "version": "0.1.0",
+  "privacy_policy_url": "https://ai.dhnt.io/privacy",
+  "support_url": "https://ai.dhnt.io/support",
+  "icon": "assets/icon.svg",
+  "keywords": [
+    "bashy",
+    "shapeable-workflow",
+    "solo-creator",
+    "owner-approval",
+    "mcp"
+  ],
+  "metadata_status": "prepared; privacy content and support contact require owner verification"
+}

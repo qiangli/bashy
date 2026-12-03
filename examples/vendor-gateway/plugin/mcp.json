@@ -3,7 +3,7 @@
   "mcpServers": {
     "bashy-gateway": {
       "type": "streamable-http",
-      "url": "https://gateway.example/mcp"
+      "url": "https://ai.dhnt.io/mcp"
     }
   }
 }

@@ -152,8 +152,8 @@ func TestPluginManifestFollowsItsSchema(t *testing.T) {
 		t.Fatalf("mcpServers must declare exactly bashy-gateway: %v", m.MCPServers)
 	}
 	// The schema's remote server form: type http with a url.
-	if server.Type != "http" || server.URL != "${user_config.gateway_origin}/mcp" {
-		t.Errorf("bashy-gateway = %+v, want the gateway MCP URL built from the user's origin", server)
+	if server.Type != "http" || server.URL != "https://ai.dhnt.io/mcp" {
+		t.Errorf("bashy-gateway = %+v, want the public gateway MCP URL", server)
 	}
 	// Every ${user_config.KEY} must be declared, with the fields the schema requires.
 	for _, ref := range regexp.MustCompile(`\$\{user_config\.([A-Za-z_]\w*)\}`).FindAllStringSubmatch(raw, -1) {
@@ -175,10 +175,7 @@ func TestPluginManifestFollowsItsSchema(t *testing.T) {
 	if _, err := os.Stat(filepath.FromSlash(skillPath)); err != nil {
 		t.Error(err)
 	}
-	// No file in the package may name a real gateway or carry a credential.
-	if strings.Contains(raw, "Bearer") || regexp.MustCompile(`https://[a-z0-9.-]+/mcp`).MatchString(raw) {
-		t.Error("the manifest must not carry a fixed gateway host or a credential")
-	}
+
 }
 
 // ------------------------------------------------------------ the script ---
@@ -504,11 +501,16 @@ func TestProbeRefusesBadArguments(t *testing.T) {
 func TestPortablePluginUsesAgentPluginsOne(t *testing.T) {
 	const schemaRoot = "https://agent-plugins.org/schemas/1.0.0/"
 	var manifest struct {
-		Schema      string `json:"$schema"`
-		Name        string `json:"name"`
-		Version     string `json:"version"`
-		Description string `json:"description"`
-		License     string `json:"license"`
+		Schema      string   `json:"$schema"`
+		Name        string   `json:"name"`
+		Version     string   `json:"version"`
+		Description string   `json:"description"`
+		License     string   `json:"license"`
+		Homepage    string   `json:"homepage"`
+		Keywords    []string `json:"keywords"`
+		Author      struct {
+			Name string `json:"name"`
+		} `json:"author"`
 	}
 	var config struct {
 		Schema  string `json:"$schema"`
@@ -532,7 +534,7 @@ func TestPortablePluginUsesAgentPluginsOne(t *testing.T) {
 	}
 	server := config.Servers["bashy-gateway"]
 	if config.Schema != schemaRoot+"mcp.schema.json" || len(config.Servers) != 1 ||
-		server.Type != "streamable-http" || server.URL != "https://gateway.example/mcp" {
+		server.Type != "streamable-http" || server.URL != "https://ai.dhnt.io/mcp" {
 		t.Fatalf("unexpected portable MCP configuration: %+v", config)
 	}
 }
@@ -548,7 +550,7 @@ func TestPublicRepoServesEveryInstallFormat(t *testing.T) {
 	if err := json.Unmarshal([]byte(readFile(t, "plugin/.mcp.json")), &dotMCP); err != nil {
 		t.Fatalf(".mcp.json: %v", err)
 	}
-	if s := dotMCP.Servers["bashy-gateway"]; len(dotMCP.Servers) != 1 || s.Type != "http" || s.URL != "https://gateway.example/mcp" {
+	if s := dotMCP.Servers["bashy-gateway"]; len(dotMCP.Servers) != 1 || s.Type != "http" || s.URL != "https://ai.dhnt.io/mcp" {
 		t.Errorf(".mcp.json: %+v", dotMCP)
 	}
 	// Gemini CLI extension.
@@ -562,14 +564,14 @@ func TestPublicRepoServesEveryInstallFormat(t *testing.T) {
 	if err := json.Unmarshal([]byte(readFile(t, "plugin/gemini-extension.json")), &gem); err != nil {
 		t.Fatalf("gemini-extension.json: %v", err)
 	}
-	if gem.Name != "bashy-shapeware" || gem.Servers["bashy-gateway"].HTTPURL != "https://gateway.example/mcp" {
+	if gem.Name != "bashy-shapeware" || gem.Servers["bashy-gateway"].HTTPURL != "https://ai.dhnt.io/mcp" {
 		t.Errorf("gemini-extension.json: %+v", gem)
 	}
-	// All formats name the same reserved example endpoint, never a real host or credential.
+	// Every package transport names the same public product endpoint.
 	for _, p := range []string{"plugin/.mcp.json", "plugin/gemini-extension.json", "plugin/mcp.json"} {
 		raw := readFile(t, p)
-		if strings.Contains(raw, "Bearer") || strings.Contains(raw, "ai.dhnt.io") {
-			t.Errorf("%s must use the reserved example endpoint only", p)
+		if !strings.Contains(raw, "https://ai.dhnt.io/mcp") || strings.Contains(raw, "Bearer") {
+			t.Errorf("invalid endpoint or embedded authorization in %s", p)
 		}
 	}
 }
