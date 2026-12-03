@@ -7,7 +7,8 @@ description: "serve bashy commands to agents over the Model Context Protocol (st
 ## Usage
   bashy mcp serve [--transport stdio|http] [--listen ADDR] [--allow EFFECTS]
                        [--tools default|all|site|NAME,...] [--max-output BYTES] [--outpost]
-                       [--hosted] [--timeout DURATION] [--site-dir DIR] [--site-app APP]
+                       [--hosted] [--timeout DURATION] [--exec-timeout DURATION]
+                       [--site-dir DIR] [--site-app APP]
        bashy mcp tools [--tools default|all|site|NAME,...] [--json]
        bashy mcp connect URL [--account REF] [--json]
 
@@ -38,6 +39,12 @@ local MCP client over stdio to a remote site MCP on a satellite.
   --site-app APP            shaped app the shape tools act on; its outpost upstream
                             (or source) is read and its signed stamp decides the tier
   --allow EFFECTS           grant destroy,spend,cred,priv (comma-separated)
+  --exec-timeout DURATION   default per-call timeout for the exec tools
+                            (shell_exec, run_tool, direct tools, bashy);
+                            a call's own timeout_ms overrides it. On
+                            expiry the process tree is killed, the call
+                            returns exit_code 124 with partial output,
+                            and the audit log records exit 124
 
 ```json mcp
 {
@@ -72,6 +79,10 @@ local MCP client over stdio to a remote site MCP on a satellite.
       },
       "stdin": {
         "type": "string"
+      },
+      "timeout_ms": {
+        "description": "per-call timeout in milliseconds; 0 uses the server default",
+        "type": "integer"
       }
     },
     "type": "object"

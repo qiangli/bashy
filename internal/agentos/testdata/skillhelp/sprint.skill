@@ -465,6 +465,10 @@ Use "sprint [command] --help" for more information about a command.
       },
       "stdin": {
         "type": "string"
+      },
+      "timeout_ms": {
+        "description": "per-call timeout in milliseconds; 0 uses the server default",
+        "type": "integer"
       }
     },
     "type": "object"
