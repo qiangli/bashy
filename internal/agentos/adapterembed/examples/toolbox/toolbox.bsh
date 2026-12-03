@@ -1822,14 +1822,28 @@ func (a *attachment) bindHeader(name, template string, required bool) {
 // loadSecret reads one bashy secret by name. The value crosses as the child's
 // environment, never as an argument, and is never printed: a failure reports
 // only the binding it was for.
+//
+// `printenv NAME` rather than `printf '%s' "$NAME"`: the shell expands the
+// variable into printf's own argv, and the engine's audit hook
+// (BASHY_AUDIT_LOG) records one event per simple command with the argv it
+// resolved — so the expanding form wrote the token into the audit log in the
+// clear on any host with auditing on. printenv is handed the NAME and reads
+// the value itself, so no argv in the chain ever holds it. It is bashy's own
+// applet, so this is the same on all three systems.
 func loadSecret(ctx context.Context, ref string) (string, error) {
 	cmd := exec.CommandContext(ctx, bashyCommand(), "secret", "exec", ref+"=BASHY_TOOLBOX_SECRET",
-		"--", bashyCommand(), "-c", `printf '%s' "$BASHY_TOOLBOX_SECRET"`)
+		"--", bashyCommand(), "-c", `printenv BASHY_TOOLBOX_SECRET`)
 	raw, err := cmd.Output()
-	if err != nil || len(raw) == 0 || bytes.ContainsAny(raw, "\r\n") {
+	if err != nil {
 		return "", errors.New("could not read it from bashy secret")
 	}
-	return string(raw), nil
+	// printenv ends the value with one newline of its own. A stored value is
+	// one line, so anything left after that is not a value this reads.
+	value := strings.TrimSuffix(strings.TrimSuffix(string(raw), "\n"), "\r")
+	if value == "" || strings.ContainsAny(value, "\r\n") {
+		return "", errors.New("could not read it from bashy secret")
+	}
+	return value, nil
 }
 
 func (a attachment) requestHeaders(ctx context.Context) (http.Header, error) {

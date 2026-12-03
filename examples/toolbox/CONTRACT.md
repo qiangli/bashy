@@ -89,10 +89,12 @@ only, with nothing in it that knows a vendor or an app.
 - **Tokens only in `bashy secret`.** One secret per attachment,
   `toolbox/NAME/oauth`, holding the access token, the refresh token, the
   expiry and a dynamically registered client's secret. It is written on
-  stdin, never as an argument. The attachment record keeps the resolved
-  endpoints, the client id and that secret's NAME. **A token never appears in
-  a record, an output, a log or a model's context.** Nothing is stored at a
-  gateway.
+  stdin, never as an argument, and read back by name — the value crosses as a
+  child's environment and no argv in the chain ever holds it, so an audit hook
+  that records resolved arguments has nothing to record. The attachment record
+  keeps the resolved endpoints, the client id and that secret's NAME. **A
+  token never appears in a record, an output, a log or a model's context.**
+  Nothing is stored at a gateway.
 - **Refreshed on use.** A call renews the token when it is at or within 30
   seconds of its expiry and stores the new set. With nothing to refresh from,
   the call is refused with the `toolbox signin NAME` to run; it never
