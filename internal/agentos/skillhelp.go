@@ -307,6 +307,9 @@ func skillHelp(name, classic string, entry atlas.Entry, longDoc string) (string,
 		b.WriteString(strings.TrimSpace(longDoc))
 		b.WriteString("\n\n")
 	}
+	declared := declaredLongFlags(name)
+	_, registered := registeredLookup(name)
+	flagsSection := false
 	for _, line := range strings.Split(strings.TrimRight(classic, "\n"), "\n") {
 		trimmed := strings.TrimSpace(line)
 		heading, tail, hasColon := strings.Cut(trimmed, ":")
@@ -324,17 +327,24 @@ func skillHelp(name, classic string, entry atlas.Entry, longDoc string) (string,
 			}
 		}
 		if section != "" {
+			flagsSection = section == "Flags" || section == "Global Flags"
 			fmt.Fprintf(&b, "## %s\n", section)
 			if strings.TrimSpace(tail) != "" {
 				fmt.Fprintf(&b, "  %s\n", strings.TrimSpace(tail))
 			}
 		} else {
+			if registered && flagsSection {
+				flag, _, _ := strings.Cut(trimmed, " ")
+				if strings.HasPrefix(flag, "--") {
+					declared[strings.TrimPrefix(flag, "--")] = true
+				}
+			}
 			b.WriteString(line)
 			b.WriteByte('\n')
 		}
 	}
 	fmt.Fprintf(&b, "\n```json mcp\n%s\n```\n", data)
-	fmt.Fprintf(&b, "\n## Common options\n%s\n", HelpCommonOptionsFooter(name, declaredLongFlags(name)))
+	fmt.Fprintf(&b, "\n## Common options\n%s\n", HelpCommonOptionsFooter(name, declared))
 	return b.String(), nil
 }
 

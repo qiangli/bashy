@@ -19,6 +19,7 @@ import (
 	"io/fs"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
 	"os/exec"
@@ -54,26 +55,27 @@ var (
 )
 
 type attachment struct {
-	Name        string                   `json:"name"`
-	Kind        string                   `json:"kind"`
-	Granted     bool                     `json:"granted"`
-	Argv        []string                 `json:"argv,omitempty"`
-	Address     string                   `json:"address,omitempty"`
-	Secrets     []string                 `json:"secrets,omitempty"`
-	RequiredEnv []string                 `json:"required_env,omitempty"`
-	Endpoint    string                   `json:"endpoint,omitempty"`
-	Headers     map[string]headerBinding `json:"headers,omitempty"`
-	OAuth       *oauthBinding            `json:"oauth,omitempty"`
-	Commit      string                   `json:"commit,omitempty"`
-	Licence     string                   `json:"licence,omitempty"`
-	SHA256      string                   `json:"sha256,omitempty"`
-	Route       string                   `json:"route,omitempty"`
-	Directory   string                   `json:"directory,omitempty"`
-	BuildNPM    bool                     `json:"build_npm,omitempty"`
-	Storage     string                   `json:"storage,omitempty"`
-	SkillSource string                   `json:"skill_source,omitempty"`
-	Skills      []attachment             `json:"-"`
-	Service     bool                     `json:"service,omitempty"`
+	Name           string                   `json:"name"`
+	Kind           string                   `json:"kind"`
+	Granted        bool                     `json:"granted"`
+	Argv           []string                 `json:"argv,omitempty"`
+	Address        string                   `json:"address,omitempty"`
+	Secrets        []string                 `json:"secrets,omitempty"`
+	RequiredEnv    []string                 `json:"required_env,omitempty"`
+	Endpoint       string                   `json:"endpoint,omitempty"`
+	PublicEndpoint bool                     `json:"public_endpoint,omitempty"`
+	Headers        map[string]headerBinding `json:"headers,omitempty"`
+	OAuth          *oauthBinding            `json:"oauth,omitempty"`
+	Commit         string                   `json:"commit,omitempty"`
+	Licence        string                   `json:"licence,omitempty"`
+	SHA256         string                   `json:"sha256,omitempty"`
+	Route          string                   `json:"route,omitempty"`
+	Directory      string                   `json:"directory,omitempty"`
+	BuildNPM       bool                     `json:"build_npm,omitempty"`
+	Storage        string                   `json:"storage,omitempty"`
+	SkillSource    string                   `json:"skill_source,omitempty"`
+	Skills         []attachment             `json:"-"`
+	Service        bool                     `json:"service,omitempty"`
 	// Detection noticed a Bearer challenge. Not recorded: a sign-in changes
 	// it, and the record would go stale.
 	NeedsSignin bool `json:"-"`
@@ -87,6 +89,9 @@ func (a attachment) fields() map[string]any {
 		if value != "" {
 			fields[key] = value
 		}
+	}
+	if a.PublicEndpoint {
+		fields["endpoint"] = a.Endpoint
 	}
 	if len(a.RequiredEnv) != 0 {
 		fields["required_env"] = a.RequiredEnv
@@ -148,17 +153,19 @@ func (a attachment) registrySetting() (string, error) {
 }
 
 type options struct {
-	json, dryRun bool
-	listen       string
-	secrets      []string
-	args, child  []string
-	pick         string // find --add N
-	commit, kind string // add: what the person approved; a mismatch is refused
-	licence      string // add: the licence the person approved, recorded
-	name         string // add ADDRESS: override the detected name
-	clientID     string // signin: a pre-registered OAuth client, else RFC 7591
-	scopes       []string
-	noBrowser    bool // signin: print the address instead of opening it
+	publicEndpoint bool // add: accept only a repository-backed public HTTPS server
+	json, dryRun   bool
+	listen         string
+	secrets        []string
+	args, child    []string
+	pick           string // find --add N
+	commit, kind   string // add: what the person approved; a mismatch is refused
+	sha256         string // add: the exact artifact reviewed
+	licence        string // add: the licence the person approved, recorded
+	name           string // add ADDRESS: override the detected name
+	clientID       string // signin: a pre-registered OAuth client, else RFC 7591
+	scopes         []string
+	noBrowser      bool // signin: print the address instead of opening it
 }
 
 func parseOptions(verb string, args []string) (options, error) {
@@ -180,6 +187,11 @@ func parseOptions(verb string, args []string) (options, error) {
 			opt.json = true
 		case "--dry-run":
 			opt.dryRun = true
+		case "--public-endpoint":
+			if verb != "add" {
+				return opt, errors.New("--public-endpoint applies to add ADDRESS")
+			}
+			opt.publicEndpoint = true
 		case "--secret":
 			if verb != "add" || i+1 == len(args) {
 				return opt, errors.New("use add --secret ENV=NAME")
@@ -200,7 +212,7 @@ func parseOptions(verb string, args []string) (options, error) {
 			}
 			i++
 			opt.pick = args[i]
-		case "--commit", "--kind", "--licence", "--name":
+		case "--commit", "--kind", "--licence", "--name", "--sha256":
 			if verb != "add" || i+1 == len(args) || args[i+1] == "" {
 				return opt, fmt.Errorf("use add ADDRESS %s VALUE", args[i])
 			}
@@ -208,6 +220,8 @@ func parseOptions(verb string, args []string) (options, error) {
 			switch args[i-1] {
 			case "--commit":
 				opt.commit = args[i]
+			case "--sha256":
+				opt.sha256 = args[i]
 			case "--kind":
 				opt.kind = args[i]
 			case "--licence":
@@ -480,12 +494,19 @@ func add(ctx context.Context, opt options) error {
 	defer work.cleanup()
 	if len(opt.child) == 0 {
 		var err error
-		a, err = detectAddress(ctx, opt.args[0], opt.secrets, &work, opt.dryRun)
+		if opt.publicEndpoint {
+			a, err = detectPublicRepository(ctx, opt.args[0], opt.secrets, &work, opt.dryRun)
+		} else {
+			a, err = detectAddress(ctx, opt.args[0], opt.secrets, &work, opt.dryRun)
+		}
 		if err != nil {
 			return err
 		}
 		if opt.commit != "" && a.Commit != opt.commit {
 			return fmt.Errorf("%s is at commit %q, not %s", a.Address, a.Commit, opt.commit)
+		}
+		if opt.sha256 != "" && a.SHA256 != opt.sha256 {
+			return errors.New("artifact hash does not match the reviewed SHA-256")
 		}
 		if opt.kind != "" && a.Kind != opt.kind {
 			return fmt.Errorf("%s is detected as %s, not %s", a.Address, a.Kind, opt.kind)
@@ -505,8 +526,8 @@ func add(ctx context.Context, opt options) error {
 				a.Skills[0].Name = opt.name
 			}
 		}
-	} else if opt.commit+opt.kind+opt.licence+opt.name != "" {
-		return errors.New("--commit, --kind, --licence and --name apply to add ADDRESS")
+	} else if opt.publicEndpoint || opt.commit+opt.kind+opt.licence+opt.name+opt.sha256 != "" {
+		return errors.New("--commit, --sha256, --kind, --licence and --name apply to add ADDRESS")
 	}
 	if opt.dryRun {
 		// Existing detection previews can inspect an already attached tool.
@@ -1199,6 +1220,7 @@ func endpointName(u *url.URL) string {
 type endpointTransport struct {
 	origin  *url.URL
 	headers http.Header
+	base    http.RoundTripper
 }
 
 func (t endpointTransport) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -1211,7 +1233,7 @@ func (t endpointTransport) RoundTrip(req *http.Request) (*http.Response, error) 
 			req.Header[key] = values
 		}
 	}
-	return http.DefaultTransport.RoundTrip(req)
+	return t.base.RoundTrip(req)
 }
 
 func (a attachment) connect(ctx, lifetime context.Context) (*mcp.ClientSession, error) {
@@ -1229,7 +1251,14 @@ func (a attachment) connect(ctx, lifetime context.Context) (*mcp.ClientSession, 
 	if err != nil {
 		return nil, err
 	}
-	httpClient := &http.Client{Transport: endpointTransport{origin: u, headers: headers}}
+	base := http.DefaultTransport
+	if a.PublicEndpoint {
+		transport := http.DefaultTransport.(*http.Transport).Clone()
+		transport.Proxy = nil
+		transport.DialContext = dialPublicEndpoint
+		base = transport
+	}
+	httpClient := &http.Client{Transport: endpointTransport{origin: u, headers: headers, base: base}}
 	streamable := &mcp.StreamableClientTransport{Endpoint: endpoint, HTTPClient: httpClient, MaxRetries: -1}
 	streamCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
@@ -1655,6 +1684,58 @@ func gitCommand(ctx context.Context, args ...string) *exec.Cmd {
 	return exec.CommandContext(ctx, bashyCommand(), append([]string{"git"}, args...)...)
 }
 
+var publicRepoPath = regexp.MustCompile(`^/[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9][A-Za-z0-9_.-]*$`)
+
+func detectPublicRepository(ctx context.Context, address string, secrets []string, work *staging, dryRun bool) (attachment, error) {
+	u, err := url.Parse(address)
+	if err != nil || u.Scheme != "https" || u.Host != "github.com" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || !publicRepoPath.MatchString(u.EscapedPath()) {
+		return attachment{}, errors.New("expected a public HTTPS GitHub repository")
+	}
+	a, err := detectGit(ctx, attachment{Address: address, Secrets: secrets, PublicEndpoint: true}, address, work, dryRun, nil)
+	if err != nil {
+		return a, err
+	}
+	endpoint, err := parseEndpoint(a.Endpoint)
+	if err != nil || endpoint.Scheme != "https" || !strings.Contains(endpoint.Hostname(), ".") || net.ParseIP(endpoint.Hostname()) != nil || endpoint.RawQuery != "" || endpoint.Port() != "" && endpoint.Port() != "443" || a.Route != "registry-remote" || len(a.Argv) != 0 {
+		return a, errors.New("expected a repository with a public HTTPS MCP remote")
+	}
+	return a, nil
+}
+
+var blockedPublicRanges = []netip.Prefix{
+	// Carrier-grade NAT, protocol assignments, benchmarking and reserved space.
+	netip.PrefixFrom(netip.AddrFrom4([4]byte{100, 64}), 10),
+	netip.PrefixFrom(netip.AddrFrom4([4]byte{192, 0}), 24),
+	netip.PrefixFrom(netip.AddrFrom4([4]byte{198, 18}), 15),
+	netip.PrefixFrom(netip.AddrFrom4([4]byte{240}), 4),
+	netip.MustParsePrefix("64:ff9b::/96"), netip.MustParsePrefix("2002::/16"),
+}
+
+func dialPublicEndpoint(ctx context.Context, network, address string) (net.Conn, error) {
+	host, port, err := net.SplitHostPort(address)
+	if err != nil {
+		return nil, err
+	}
+	ips, err := net.DefaultResolver.LookupNetIP(ctx, "ip", host)
+	if err != nil {
+		return nil, err
+	}
+	for _, ip := range ips {
+		ip = ip.Unmap()
+		if !ip.IsGlobalUnicast() || ip.IsPrivate() || slices.ContainsFunc(blockedPublicRanges, func(r netip.Prefix) bool { return r.Contains(ip) }) {
+			return nil, errors.New("MCP endpoint resolved to a non-public address")
+		}
+	}
+	dialer := net.Dialer{}
+	for _, ip := range ips {
+		conn, err := dialer.DialContext(ctx, network, net.JoinHostPort(ip.String(), port))
+		if err == nil {
+			return conn, nil
+		}
+	}
+	return nil, errors.New("could not reach public MCP endpoint")
+}
+
 func detectGit(ctx context.Context, a attachment, remote string, work *staging, dryRun bool, github []string) (attachment, error) {
 	if err := work.allocate(dryRun); err != nil {
 		return a, err
@@ -1662,6 +1743,9 @@ func detectGit(ctx context.Context, a attachment, remote string, work *staging, 
 	a.Directory = filepath.Join(work.dir, "repo")
 	cmd := gitCommand(ctx, "clone", "--depth=1", "--no-recurse-submodules", "--", remote, a.Directory)
 	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
+	if a.PublicEndpoint {
+		cmd.Env = append(cmd.Env, "GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=http.followRedirects", "GIT_CONFIG_VALUE_0=false")
+	}
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return a, fmt.Errorf("git clone: %w: %s", err, strings.TrimSpace(string(out)))
 	}
@@ -1677,7 +1761,84 @@ func detectGit(ctx context.Context, a attachment, remote string, work *staging, 
 		repoPath = u.Path
 	}
 	a.Name = repoName(strings.TrimSuffix(filepath.Base(strings.TrimRight(repoPath, "/")), ".git"))
-	return detectFolder(ctx, a, github, work, dryRun)
+	if !a.PublicEndpoint {
+		return detectFolder(ctx, a, github, work, dryRun)
+	}
+	found, err := detectMCPRegistry(a)
+	if err == nil && found.Route == "registry-remote" {
+		found.SHA256, err = hashCheckout(ctx, a.Directory)
+		if err == nil {
+			for _, name := range []string{"LICENSE", "LICENSE.md", "LICENSE.txt", "COPYING"} {
+				if licence, err := readManifest(a.Directory, name); err == nil && len(licence) > 0 {
+					found.Licence = name
+					break
+				}
+			}
+		}
+	}
+	return found, err
+}
+
+// Hash the checked-out content, including file names and symbolic link targets,
+// while excluding Git metadata. Release downloads already carry their own hash.
+func hashCheckout(ctx context.Context, dir string) (string, error) {
+	hash := sha256.New()
+	remaining := int64(64 << 20)
+	err := filepath.WalkDir(dir, func(path string, entry fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if path == dir {
+			return nil
+		}
+		if entry.Name() == ".git" && entry.IsDir() {
+			return filepath.SkipDir
+		}
+		rel, err := filepath.Rel(dir, path)
+		if err != nil {
+			return err
+		}
+		info, err := entry.Info()
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(hash, "%q %d ", filepath.ToSlash(rel), info.Mode().Type())
+		switch {
+		case entry.IsDir():
+			return nil
+		case entry.Type()&os.ModeSymlink != 0:
+			target, err := os.Readlink(path)
+			if err != nil {
+				return err
+			}
+			fmt.Fprintf(hash, "%q", target)
+		case info.Mode().IsRegular():
+			if info.Size() > remaining {
+				return errors.New("MCP source exceeds hash size limit")
+			}
+			file, err := os.Open(path)
+			if err != nil {
+				return err
+			}
+			fmt.Fprintf(hash, "%d ", info.Size())
+			n, err := io.CopyN(hash, file, info.Size())
+			closeErr := file.Close()
+			if err != nil || closeErr != nil {
+				return errors.Join(err, closeErr)
+			}
+			remaining -= n
+		default:
+			return errors.New("unsupported file type in MCP source")
+		}
+		return nil
+	})
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("%x", hash.Sum(nil)), nil
 }
 
 func readManifest(dir, path string) ([]byte, error) {

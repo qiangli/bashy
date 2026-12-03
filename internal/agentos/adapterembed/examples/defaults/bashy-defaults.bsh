@@ -112,7 +112,7 @@ set -e
 
 PROG=bashy-defaults
 
-# name|path inside the source tree|effects[|door role|provides|route|requires|accepts PTR=RE2]
+# name|path inside the source tree|effects[|door role|provides|route|requires|accepts PTR=RE2|synopsis]
 DEFAULT_COMMANDS="outpost-profile|examples/outpost-profile/outpost-profile.bsh|read,write,exec
 outpost-check|examples/outpost-check/outpost-check.bsh|read,exec,net
 inventory|examples/inventory/inventory.bsh|read,exec
@@ -167,7 +167,7 @@ share-route-satellite|examples/share-route-satellite/share-route-satellite.bsh|r
 workflow|examples/workflow/workflow.bsh|read,write
 triage|examples/triage/triage.bsh|read,write,exec,net
 backup-pull|examples/backup-pull/backup-pull.bsh|read,write,exec,net
-apps|examples/apps/apps.bsh|read,write,exec,net
+apps|examples/apps/apps.bsh|read,write,exec,net||||||Discover apps and tools from public evidence and a local profile.
 bashy-defaults|examples/defaults/bashy-defaults.bsh|read,write,exec"
 
 usage() {
@@ -260,7 +260,7 @@ cmd_apply() {
     [ -d "$src/examples" ] || fail "no source pin at $src" 1
     # A here-string, not a pipe: on Windows a pipe-fed loop whose body starts a
     # process hangs once the list outgrows the 4 KiB pipe buffer.
-    while IFS='|' read -r name rel effects role provides route requires accepts; do
+    while IFS='|' read -r name rel effects role provides route requires accepts synopsis; do
         [ -n "$name" ] || continue
         path="$src/$rel"
         if [ ! -f "$path" ]; then
@@ -275,6 +275,7 @@ cmd_apply() {
         fi
         set -- --set "exec.0=$(runtime_bin)" --set exec.1=--bashsharp --set "exec.2=$registry"
         [ -z "$role" ] || set -- "$@" --set "exec.3=$role"
+        [ -z "$synopsis" ] || set -- "$@" --set "synopsis=$synopsis"
         # provides may list several roles, comma-separated (image.generate,image.edit).
         pi=0
         save_ifs=$IFS; IFS=','

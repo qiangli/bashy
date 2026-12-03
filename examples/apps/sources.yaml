@@ -39,25 +39,63 @@ survey_sources:
 sources:
   - id: web
     door: search
+    query_cap: 18
     query: '{topics} apps and tools'
   - id: app-stores
     door: search
+    query_cap: 18
     query: '{topics} apps (site:apps.apple.com OR site:play.google.com OR site:apps.microsoft.com)'
   - id: mcp-registry-search
     door: search
+    query_cap: 18
     query: '{topics} site:registry.modelcontextprotocol.io'
   - id: usage-surveys
     door: search
+    query_cap: 18
     query: '{topics} usage survey (site:pewresearch.org OR site:datareportal.com)'
     kind: survey
   - id: toolbox
     door: toolbox
+    query_cap: 18
     query: '{topic} MCP'
   - id: public-mcp-registry
     door: registry
     url: https://registry.modelcontextprotocol.io/v0.1/servers
+    query_cap: 18
     query: '{topic}'
 
 # On multi-publisher hosts, each listing has its own identity.
 listing_domains: [github.com, apps.apple.com, play.google.com, apps.microsoft.com, registry.modelcontextprotocol.io]
 listing_keys: {play.google.com: id}
+
+repository_hosts: [github.com]
+route_labels:
+  documentation: [documentation, docs, developer portal, developers, integrations]
+  repository: [GitHub, source code, official repository]
+  cli: [CLI, command line, command-line interface]
+  api: [API, REST API, APIs, OpenAPI]
+  mcp: [MCP, Model Context Protocol]
+  channel: [bot, bots, bot API, channel adapter]
+  terms: [terms, developer policy, usage policy]
+terms_allow: [developers can operate, you may use, you can use, grant you permission, license to access and use, permitted to use, welcome all developers to use]
+terms_deny: [you may not use, may not access, must not use, is prohibited, are prohibited, do not permit, may only use]
+channel_adapters:
+  slack.com:
+    name: slack
+    documentation: https://api.slack.com/bot-users
+    terms: https://slack.com/terms/api
+    source: https://github.com/qiangli/yoke/blob/65ff4efd2fd4/pkg/feed/adapters/slack.go
+  discord.com:
+    name: discord
+    documentation: https://discord.com/developers/docs/quick-start/getting-started
+    terms: https://support-dev.discord.com/hc/en-us/articles/8562894815383-Discord-Developer-Terms-of-Service
+    source: https://github.com/qiangli/yoke/blob/65ff4efd2fd4/pkg/feed/adapters/discord.go
+  telegram.org:
+    name: telegram
+    documentation: https://core.telegram.org/bots/api
+    terms: https://telegram.org/tos/bot-developers
+    source: https://github.com/qiangli/yoke/blob/65ff4efd2fd4/pkg/feed/adapters/telegram.go
+  matrix.org:
+    name: matrix
+    documentation: https://spec.matrix.org/latest/client-server-api/
+    source: https://github.com/qiangli/yoke/blob/65ff4efd2fd4/pkg/feed/adapters/matrix.go

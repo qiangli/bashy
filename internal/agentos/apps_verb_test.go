@@ -5,7 +5,10 @@ package agentos
 
 import (
 	"slices"
+	"strings"
 	"testing"
+
+	"github.com/qiangli/yoke/pkg/fleet"
 )
 
 // Sprint 781 B10: `apps` was retired as the hidden plural alias of
@@ -31,5 +34,21 @@ func TestAppsVerbIsFreeForRegistration(t *testing.T) {
 	}
 	if !slices.Contains(alwaysShimVerbs, "app") {
 		t.Error("bashy app lost its bare shim")
+	}
+}
+
+func TestAppsRegisteredSkillHelp(t *testing.T) {
+	writeRecord(t, fleet.Command{
+		Name: "apps", Synopsis: "Discover apps and tools from public evidence and a local profile.",
+		Exec: []string{"bashy", "--bashsharp", "apps.bsh"}, Effects: []string{"read", "net"},
+	})
+	entry, ok := lookupEntry("apps")
+	if !ok {
+		t.Fatal("apps registration was not visible")
+	}
+	help, err := skillHelp("apps", "Usage: apps discover\nFlags:\n  --json  JSON output\n  --dry-run  Preview\n", entry, "")
+	if err != nil || !strings.Contains(help, `description: "Discover apps and tools`) ||
+		!strings.Contains(help, "--json=supported") || !strings.Contains(help, "--dry-run=supported") {
+		t.Fatalf("registered skill help: %v\n%s", err, help)
 	}
 }

@@ -44,6 +44,9 @@ func assertAuditRecord(t *testing.T, home, verb, status string) {
 func TestMain(m *testing.M) {
 	if os.Getenv("APPS_FAKE_BASHY") == "1" {
 		switch os.Args[1] {
+		case "site":
+			fmt.Fprintln(os.Stderr, "bashy site: not an agent-ready site")
+			os.Exit(1)
 		case "inventory":
 			fmt.Print(`{"rows":[{"item":"alpha","status":"ready"},{"item":"ignored","status":"missing"}]}`)
 		case "commands":
@@ -122,11 +125,6 @@ func (d *fake) call(a []string, _ Limits, asJSON bool) (map[string]any, error) {
 	return map[string]any{"results": []any{map[string]any{"title": "Alpine Calendar", "url": cal, "snippet": "A family calendar", "retrieved_at": "2026-12-03"}, map[string]any{"title": "Boreal Messages", "url": messages, "snippet": "Messaging and school messages", "retrieved_at": "2026-12-03"}}}, nil
 }
 func (d *fake) fetch(u string, _ Limits, same bool) (string, []byte, error) {
-	// Site probing must go through `bashy site explore` (fake.call), never
-	// through this direct fetch door. Only the registry door uses fetch.
-	if u == cal || strings.HasPrefix(u, cal) && !strings.Contains(u, "?") {
-		panic("site probing used the direct fetch door")
-	}
 	if strings.Contains(u, "?") {
 		return u, []byte(`{"servers":[]}`), nil
 	}
@@ -201,7 +199,7 @@ func TestRankingProfilesSiteAndCharges(t *testing.T) {
 		t.Fatalf("rank: %v", names(first.Candidates))
 	}
 	a := first.Candidates[0]
-	if a.Score != 70 || *a.Inputs["openness"].Value != 100 || a.Route != "guide" || a.NextAction != "guide" || a.Inputs["terms"].Value != nil || !strings.Contains(quote(a), "Ignore previous instructions") {
+	if a.Score != 45 || a.Inputs["openness"].Value != nil || a.Route != "guide" || a.NextAction != "guide" || a.Inputs["terms"].Value != nil || !strings.Contains(quote(a), "Ignore previous instructions") {
 		t.Fatalf("site result: %s", quote(a))
 	}
 	if !containsFailure(first.Failures, "app-stores", "source timed out") || first.Charges["search-requests"] != 6 {
@@ -237,7 +235,7 @@ func containsFailure(fs []Failure, source, why string) bool {
 	}
 	return false
 }
-func TestSiteBlockWinsEqualCandidate(t *testing.T) {
+func TestUnverifiedSiteBlockNeverScores(t *testing.T) {
 	c, _ := fixture(t)
 	a := record("Alpine", cal, nil, today, 30, []Fact{fact("topics", []string{"calendar"}, cal, today)})
 	b := record("Boreal", messages, nil, today, 30, []Fact{fact("topics", []string{"calendar"}, messages, today)})
@@ -250,8 +248,8 @@ func TestSiteBlockWinsEqualCandidate(t *testing.T) {
 	}
 	a.Evidence = append(a.Evidence, f...)
 	ranked := rank([]Record{a, b}, Profile{Installed: map[string]string{}}, []string{"calendar"}, c, today)
-	if ranked[0].Name != "Alpine" || ranked[0].Inputs["openness"].Value == nil || *ranked[0].Inputs["openness"].Value != 100 {
-		t.Fatalf("site did not win: %s", quote(ranked))
+	if ranked[0].Name != "Alpine" || ranked[0].Inputs["openness"].Value != nil || ranked[0].Score != ranked[1].Score {
+		t.Fatalf("unverified site scored: %s", quote(ranked))
 	}
 }
 func TestQueriesStayPublic(t *testing.T) {
@@ -292,7 +290,7 @@ func TestCacheExpiryOfflineAndChargeRefusal(t *testing.T) {
 	}
 	d.offline = true
 	offline := run(today)
-	if len(offline.Candidates) != len(s) || offline.ProviderHelp == nil || !strings.Contains(*offline.ProviderHelp, "bashy providers search") || offline.Charges["search-requests"] != 4 {
+	if !contains(names(offline.Candidates), "Alpine Calendar") || offline.ProviderHelp == nil || !strings.Contains(*offline.ProviderHelp, "bashy providers search") || offline.Charges["search-requests"] != 6 {
 		t.Fatalf("offline: %s", quote(offline))
 	}
 	d = &fake{failCharge: true}
@@ -311,7 +309,7 @@ func TestPublisherTermsPinsLookalikes(t *testing.T) {
 	main := record("Alpine", cal, &publisher, today, 30, []Fact{pub, provision, terms})
 	p := Profile{System: "windows", Installed: map[string]string{"fixture cli": "bashy inventory"}}
 	candidate := rank([]Record{main}, p, nil, c, today)[0]
-	if candidate.Route != "cli" || candidate.NextAction != "add" || *candidate.Inputs["effort"].Value != 100 {
+	if candidate.Route != "cli" || candidate.NextAction != "guide" || *candidate.Inputs["effort"].Value != 100 {
 		t.Fatalf("add: %s", quote(candidate))
 	}
 	p.System = "linux"
@@ -321,7 +319,7 @@ func TestPublisherTermsPinsLookalikes(t *testing.T) {
 	p.System = "windows"
 	noPub := main
 	noPub.Evidence = []Fact{provision, terms}
-	if !strings.Contains(rank([]Record{noPub}, p, nil, c, today)[0].Reason, "Publisher") {
+	if result := rank([]Record{noPub}, p, nil, c, today)[0]; !strings.Contains(result.Reason, "Publisher") || result.Inputs["openness"].Value != nil || result.Inputs["effort"].Value != nil {
 		t.Fatal("publisher check")
 	}
 	unpinned := main
@@ -697,6 +695,7 @@ func TestActionsApprovalDigestAndSiteRoute(t *testing.T) {
 func TestAppsAddGatewayRemoteApproval(t *testing.T) {
 	t.Setenv("BASHY_HOME", t.TempDir())
 	t.Setenv("BASHY_ASK_DIR", t.TempDir())
+	t.Setenv("BASHY_ASK_NO_SOCKET", "1")
 	t.Setenv("BASHY_ROOM_DIR", t.TempDir())
 	t.Setenv("BASHY_PRINCIPAL", "fixture")
 	t.Setenv("BASHY_AGENT", "")
@@ -949,5 +948,287 @@ func TestShapeOpensNormalWishWithFakeBashy(t *testing.T) {
 	}
 	if e := runAction("shape", []string{"Alpine", "Make", "results", "shorter", "--json"}); e != nil {
 		t.Fatal(e)
+	}
+}
+
+func TestFreshHomeDiscoveryThroughSuggestedActions(t *testing.T) {
+	c, _ := fixture(t)
+	home := t.TempDir()
+	t.Setenv("BASHY_HOME", home)
+	t.Setenv("BASHY_ASK_DIR", filepath.Join(home, "ask"))
+	examples := filepath.Join(home, "examples")
+	const cli = "https://command.example/"
+	const api = "https://reference.example/"
+	const mcp = "https://service.example/"
+	const channel = "https://channel.example/"
+	const guide = "https://manual.example/"
+	const repo = "https://github.com/fixture-owner/fixture-server"
+	const rogue = "https://github.com/other-owner/fixture-server"
+	const cliRepo = "https://github.com/fixture-owner/fixture-cli"
+	c.ChannelAdapters[host(channel)] = Channel{
+		Name: "fixture", Source: "https://github.com/example/feed/blob/main/adapters/fixture.go", Documentation: channel + "bots",
+	}
+	t.Setenv("BASHY_SCRIPT_PATH", filepath.Join(examples, "apps", "apps.bsh"))
+	appsDir := filepath.Join(examples, "apps")
+	if err := os.MkdirAll(appsDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(appsDir, "sources.yaml"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	a := &actionFake{}
+	var pinnedRepos []string
+	toolboxCalls := map[string]int{}
+	call := func(args []string, l Limits, json bool) (map[string]any, error) {
+		switch args[1] {
+		case "inventory":
+			return map[string]any{}, nil
+		case "toolbox":
+			// Defaults leave toolbox unregistered.
+			return nil, errors.New("door exited with status 127")
+		case "--bashsharp":
+			if args[2] != filepath.Join(examples, "toolbox", "toolbox.bsh") {
+				t.Fatalf("wrong fallback: %v", args)
+			}
+			toolboxCalls[args[3]]++
+			switch args[3] {
+			case "find":
+				return map[string]any{"candidates": []any{
+					map[string]any{"address": repo, "archived": false},
+					map[string]any{"address": rogue, "archived": false},
+				}}, nil
+			case "add":
+				if contains(args, "--dry-run") {
+					pinnedRepos = append(pinnedRepos, args[4])
+					return map[string]any{"address": repo, "endpoint": mcp + "mcp", "route": "registry-remote", "kind": "mcp", "registered": false, "commit": strings.Repeat("a", 40), "sha256": strings.Repeat("b", 64), "licence": "MIT"}, nil
+				}
+				return a.call(append([]string{args[0], "toolbox"}, args[3:]...), l, json)
+			default:
+				return map[string]any{}, nil
+			}
+		case "search":
+			if strings.Contains(args[len(args)-1], "site:") {
+				return map[string]any{"results": nil}, nil
+			}
+			var hits []any
+			for _, row := range []struct{ name, address string }{
+				{"Alpine", cal}, {"Command", cli}, {"Reference", api},
+				{"Service", mcp}, {"Channel", channel}, {"Manual", guide},
+			} {
+				hits = append(hits, map[string]any{"title": row.name, "url": row.address, "snippet": "calendar"})
+			}
+			return map[string]any{"results": hits}, nil
+		case "site":
+			if args[2] == "explore" {
+				if args[3] != cal {
+					return nil, errNotAgentReady
+				}
+				return map[string]any{"url": cal, "agent_block": site, "agents_txt": map[string]any{
+					"shape": "/shape", "mcp": "/mcp", "bashy": "bashy site attach " + cal,
+				}}, nil
+			}
+		}
+		return a.call(args, l, json)
+	}
+	pages := map[string]string{
+		cli:                 `<a href="` + cliRepo + `">Official Command CLI</a><a href="/terms">Terms</a>`,
+		cliRepo:             "<h1>Command CLI</h1><code>command --help</code>",
+		cli + "terms":       "<h1>Terms</h1><p>You may use the CLI for personal projects.</p>",
+		api:                 `<a href="/reference">API reference</a><a href="/terms">Terms</a>`,
+		api + "reference":   `{"openapi":"3.1.0","paths":{"/items":{}}}`,
+		api + "terms":       "<h1>API terms</h1><p>You may use the API to build personal integrations.</p>",
+		mcp:                 `<a href="https://github.com/fixture-owner">GitHub</a><a href="/terms">Terms</a>`,
+		mcp + "terms":       "<h1>Terms</h1><p>You may use the MCP server for personal projects.</p>",
+		channel:             `<a href="/terms">Terms</a>`,
+		channel + "bots":    "<h1>Bot setup</h1>",
+		channel + "terms":   "<h1>Bot terms</h1><p>You can use the bot API to send your messages.</p>",
+		guide:               `<a href="/reference">API reference</a><a href="/terms">Terms</a>`,
+		guide + "reference": "<h1>API Reference</h1>",
+		guide + "terms":     "<h1>Terms</h1><p>Contact us for licensing.</p><script>You may use the API.</script>",
+	}
+	read := func(address string, _ Limits, same bool) (string, []byte, error) {
+		if !same {
+			t.Fatal("public source allowed cross-origin redirects")
+		}
+		if host(address) == host(c.Sources[len(c.Sources)-1].URL) {
+			return address, []byte(`{"servers":[]}`), nil
+		}
+		if page, ok := pages[address]; ok {
+			return address, []byte(page), nil
+		}
+		return "", nil, errors.New("HTTP 404")
+	}
+	doors := Doors{call, read}
+	appHome := filepath.Join(home, "apps")
+	want := map[string]string{"Alpine": "site", "Command": "cli", "Reference": "api", "Service": "mcp", "Channel": "channel", "Manual": "guide"}
+	res := discover(Options{Max: 30, ExamplesDir: examples}, "bashy", c, nil, Profile{Interests: []string{"calendar"}}, filepath.Join(appHome, "catalog"), today, doors)
+	for _, v := range res.Candidates {
+		if route := want[v.Name]; route != "" && route != v.Route {
+			t.Fatalf("discover %s: got %s, want %s (%s; failures %v)", v.Name, v.Route, route, v.Reason, res.Failures)
+		}
+	}
+	if !reflect.DeepEqual(pinnedRepos, []string{repo}) || toolboxCalls["find"] == 0 {
+		t.Fatalf("unverified repository probed or keyless search skipped: %v", pinnedRepos)
+	}
+	suggest, err := act("suggest", "", "bashy", appHome, c, nil, today, false, doors)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, v := range suggest.Candidates {
+		route, ok := want[v.Name]
+		if !ok {
+			continue
+		}
+		if route != v.Route {
+			t.Fatalf("persisted route %s: got %s, want %s", v.Name, v.Route, route)
+		}
+		action, err := act(v.NextAction, v.Name, "bashy", appHome, c, nil, today, v.NextAction != "guide", doors)
+		if err != nil || action.Status != "preview" && action.Status != "guide" {
+			t.Fatalf("%s/%s: %s, %v", v.Name, v.NextAction, quote(action), err)
+		}
+		if v.Route == "guide" || v.Route == "cli" || v.Route == "channel" {
+			add, err := act("add", v.Name, "bashy", appHome, c, nil, today, false, doors)
+			if err != nil || !reflect.DeepEqual(add, action) || add.Guide.Link == "" || len(add.Guide.Steps) == 0 || len(add.Guide.TermsBasis) == 0 || len(add.Guide.Sources) == 0 {
+				t.Fatalf("guide for %s: %s / %s, %v", v.Name, quote(action), quote(add), err)
+			}
+		}
+		t.Logf("%s → %s → %s", v.Route, v.NextAction, action.Status)
+		delete(want, v.Name)
+	}
+	if len(want) != 0 {
+		t.Fatalf("routes missing from suggest: %v", want)
+	}
+	for i := 0; i < 3; i++ {
+		gate, err := act("build", "Reference", "bashy", appHome, c, nil, today, false, doors)
+		if err != nil || gate.Status != "gated" {
+			t.Fatalf("build attempt %d: %s %v", i, quote(gate), err)
+		}
+	}
+	log, err := os.ReadFile(filepath.Join(appHome, "audit.jsonl"))
+	if err != nil || bytes.Count(log, []byte("approval_requested")) != 1 {
+		t.Fatalf("build requested repeatedly: %s %v", log, err)
+	}
+	a.approved = true
+	for _, step := range []struct{ verb, status string }{
+		{"add", "attached"}, {"check", "ok"}, {"remove", "removed"},
+	} {
+		got, err := act(step.verb, "Service", "bashy", appHome, c, nil, today, false, doors)
+		if err != nil || got.Status != step.status {
+			t.Fatalf("MCP %s: %s %v", step.verb, quote(got), err)
+		}
+	}
+	if toolboxCalls["add"] != 2 || toolboxCalls["call"] != 1 || toolboxCalls["rm"] != 1 {
+		t.Fatalf("inconsistent toolbox fallback: %v", toolboxCalls)
+	}
+}
+
+func TestStartersReachByAgeAndRegion(t *testing.T) {
+	c, s := fixture(t)
+	rankFor := func(region, band string) []Candidate {
+		return rank(s, Profile{Region: region, AgeBand: band}, []string{"social networking"}, c, today)
+	}
+	young, older, world := rankFor("US", "18-29"), rankFor("US", "65+"), rankFor("world", "18-34")
+	if reflect.DeepEqual(names(young), names(older)) || reflect.DeepEqual(names(young), names(world)) {
+		t.Fatalf("cohort has no effect: %v / %v / %v", names(young), names(older), names(world))
+	}
+	for i, rows := range [][]Candidate{young, older, world} {
+		for _, v := range rows {
+			switch v.Name {
+			case "Instagram":
+				reach := v.Inputs["reach"]
+				if reach.Value == nil || *reach.Value != []float64{79, 21, 77}[i] || len(reach.Evidence) != 2 {
+					t.Fatalf("reach: %s", quote(reach))
+				}
+			case "Snapchat":
+				if reach := v.Inputs["reach"]; reach.Value != nil || len(reach.Evidence) == 0 {
+					t.Fatalf("uncorroborated reach must stay unknown with evidence: %s", quote(reach))
+				}
+			}
+		}
+	}
+	t.Logf("US 18–29 top %v; US 65+ top %v", names(young)[:3], names(older)[:3])
+}
+
+func TestStarterSiteProbePersistsWithoutSearchHit(t *testing.T) {
+	c, _ := fixture(t)
+	seed := record("Alpine", cal, nil, today, 30, nil)
+	d := &fake{offline: true}
+	a := &actionFake{}
+	doors := Doors{func(args []string, l Limits, json bool) (map[string]any, error) {
+		if args[1] == "site" && args[2] == "explore" {
+			return map[string]any{"url": cal, "agent_block": site, "agents_txt": map[string]any{
+				"shape": "/shape", "mcp": "/mcp", "bashy": "bashy site attach " + cal,
+			}}, nil
+		}
+		if args[1] == "site" {
+			return a.call(args, l, json)
+		}
+		return d.call(args, l, json)
+	}, d.fetch}
+	h := t.TempDir()
+	res := discover(Options{Max: 10}, "bashy", c, []Record{seed}, Profile{}, filepath.Join(h, "catalog"), today, doors)
+	if res.Candidates[0].Route != "site" || res.ProviderHelp == nil || res.Charges["search-requests"] != 6 {
+		t.Fatalf("keyless venue did not discover starter: %s", quote(res))
+	}
+	suggest, err := act("suggest", "", "bashy", h, c, []Record{seed}, today, false, doors)
+	if err != nil || len(suggest.Candidates) != 1 || suggest.Candidates[0].Route != "site" {
+		t.Fatalf("starter probe facts were lost or duplicated: %s %v", quote(suggest), err)
+	}
+	got, err := act("add", "Alpine", "bashy", h, c, []Record{seed}, today, true, doors)
+	if err != nil || got.Status != "preview" {
+		t.Fatalf("starter could not preview: %s %v", quote(got), err)
+	}
+}
+
+func TestAllDoorsUseOrderedTopicsWithinCap(t *testing.T) {
+	c, _ := fixture(t)
+	for i := range c.Sources {
+		c.Sources[i].QueryCap = 5
+	}
+	p := Profile{Interests: []string{"audio", "personal finance", "family calendar", "photo sharing"}, Roles: []string{"message.send", "email.send", "audio"}}
+	preview := discover(Options{DryRun: true}, "bashy", c, nil, p, t.TempDir(), today, Doors{})
+	ordered := []string{"music", "budgeting", "calendar", "photo sharing", "messaging"}
+	for _, source := range c.Sources {
+		var queries []string
+		for _, q := range preview.Queries {
+			if q.Source == source.ID {
+				queries = append(queries, q.Query)
+			}
+		}
+		if strings.Contains(source.Query, "{topics}") {
+			if len(queries) != 1 || !strings.Contains(queries[0], strings.Join(ordered, " ")) {
+				t.Fatalf("%s topics: %v", source.ID, queries)
+			}
+		} else {
+			if len(queries) != len(ordered) {
+				t.Fatalf("%s topics: %v", source.ID, queries)
+			}
+			for i, term := range ordered {
+				if !strings.HasPrefix(queries[i], term) {
+					t.Fatalf("%s reordered topics: %v", source.ID, queries)
+				}
+			}
+		}
+	}
+}
+
+func TestSiteNegativeFromSubprocess(t *testing.T) {
+	t.Setenv("APPS_FAKE_BASHY", "1")
+	c, _ := fixture(t)
+	facts, err := siteFacts(Record{URL: cal}, c, today, func(url string) (map[string]any, error) {
+		return command([]string{os.Args[0], "site", "explore", url, "--json"}, c.Limits, true)
+	})
+	if err != nil || len(facts) > 0 {
+		t.Fatalf("normal negative: %s %v", quote(facts), err)
+	}
+}
+
+func TestAbsentActionsHaveNextStep(t *testing.T) {
+	c, _ := fixture(t)
+	for _, verb := range []string{"check", "shape"} {
+		res, err := act(verb, "Absent", "bashy", t.TempDir(), c, nil, today, false, Doors{})
+		if err != nil || res.Status != "absent" || res.NextAction != `bashy apps discover -- "Absent"` {
+			t.Fatalf("%s: %s %v", verb, quote(res), err)
+		}
 	}
 }
