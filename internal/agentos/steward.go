@@ -385,6 +385,7 @@ func startStewardSession(ctx context.Context, out, errW io.Writer, opt stewardSt
 	if live, _ := loadStewardSession(); live != nil {
 		sess = live
 	}
+	clearStewardStoppedByUser()
 	return reportStewardSession(out, sess, opt.AsJSON, "started")
 }
 
@@ -529,6 +530,10 @@ mistake for an idle host.`,
 				_ = clearStewardSession()
 				return printSeatLine(out)
 			}
+			// A STOP BY THE PERSON IS REMEMBERED: the Steward app starts a
+			// stopped steward on its own, except after a deliberate stop, which
+			// only a deliberate Start undoes (sprint 780).
+			markStewardStoppedByUser()
 			outcome, err := stopStewardSession(errW, live, timeout, force)
 			if err != nil {
 				return err

@@ -11,6 +11,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -43,6 +44,7 @@ func stewardWindowStatus() meet.StewardStatus {
 			out.Detail = "seat: " + err.Error()
 		}
 	}
+	out.StoppedByUser = stewardStoppedByUser()
 	if sess, stale, err := liveStewardSession(); err == nil && sess != nil && !stale {
 		out.Running = true
 		out.Agent = sess.Agent
@@ -77,6 +79,41 @@ func stewardWindowStatus() meet.StewardStatus {
 	return out
 }
 
+// The "stopped by the person" marker. The steward is meant to be on: the
+// Steward app starts a stopped steward by itself (auto-start), EXCEPT after the
+// person stopped it on purpose (`steward stop`, or Stop in the app). Then it
+// stays off until the person starts it again. A crash, a reboot or an agent
+// that exited is not a deliberate stop, so it never sets this.
+func stewardStoppedByUserPath() (string, error) {
+	dir, err := stewardStateDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, "stopped-by-user"), nil
+}
+
+func markStewardStoppedByUser() {
+	if p, err := stewardStoppedByUserPath(); err == nil {
+		_ = os.MkdirAll(filepath.Dir(p), 0o700)
+		_ = os.WriteFile(p, []byte(time.Now().UTC().Format(time.RFC3339)+"\n"), 0o600)
+	}
+}
+
+func clearStewardStoppedByUser() {
+	if p, err := stewardStoppedByUserPath(); err == nil {
+		_ = os.Remove(p)
+	}
+}
+
+func stewardStoppedByUser() bool {
+	p, err := stewardStoppedByUserPath()
+	if err != nil {
+		return false
+	}
+	_, err = os.Stat(p)
+	return err == nil
+}
+
 // stewardStoreOptions adds options to every host seat-store open; tests point
 // it at a private registry.
 var stewardStoreOptions = func() []steward.Option { return nil }
@@ -106,12 +143,38 @@ func (v stewardAppVerifier) VerifyCapability(_ context.Context, c steward.Capabi
 		Why: "the epoch typed in the local Steward app by this host's user — deliberate and attended, NOT proof a human was present"}, nil
 }
 
+// stewardAutoStartVerifier approves the seat for the Steward app's
+// AUTO-START: the person opened the app and the steward was off without having
+// been stopped on purpose. Nobody types anything, so it is recorded under its
+// own channel, steward-app-autostart, and only ever reached through the
+// host-owner-only, local-only meet route (never from an agent session).
+type stewardAutoStartVerifier struct{}
+
+func (stewardAutoStartVerifier) Name() string { return "steward-app-autostart" }
+
+func (stewardAutoStartVerifier) VerifyCapability(_ context.Context, c steward.Capability) (steward.Attestation, error) {
+	if stewardStoppedByUser() {
+		return steward.Attestation{Approved: false, Grade: steward.GradeAudit, Channel: "steward-app-autostart",
+			Why: "the person stopped the steward on purpose; only their own Start brings it back"}, nil
+	}
+	return steward.Attestation{Approved: true, Grade: steward.GradeAudit, Channel: "steward-app-autostart",
+		Why: "auto-start: this host's user opened the Steward app and the steward was off without a deliberate stop"}, nil
+}
+
 // stewardAppStartCheck validates a Start from the app without changing
 // anything: the agent resolves, and the typed epoch matches the seat. It is
 // what lets the app report a mistake at once, before the slow start.
-func stewardAppStartCheck(agent, confirm string) (string, string, error) {
+func stewardAppStartCheck(agent, confirm string, auto bool) (string, string, error) {
 	if sess, stale, err := liveStewardSession(); err == nil && sess != nil && !stale {
 		return "", fmt.Sprintf("the steward is already running on %s; use Switch to change the agent", sess.Agent), nil
+	}
+	if auto && stewardStoppedByUser() {
+		return "", "", fmt.Errorf("the steward was stopped on purpose; press Start to bring it back")
+	}
+	if auto && strings.TrimSpace(agent) == "" {
+		// The agent the person last chose (rooms.json steward.agent), else
+		// the automatic pick.
+		agent, _ = configuredStewardAgent()
 	}
 	sel, err := selectStewardAgent(strings.TrimSpace(agent), "", 0)
 	if err != nil {
@@ -125,7 +188,7 @@ func stewardAppStartCheck(agent, confirm string) (string, string, error) {
 	if err != nil {
 		return "", "", err
 	}
-	if strings.TrimSpace(confirm) != fmt.Sprint(view.Authority.Epoch) {
+	if !auto && strings.TrimSpace(confirm) != fmt.Sprint(view.Authority.Epoch) {
 		return "", "", fmt.Errorf("type the seat's epoch (%d) to confirm taking the seat", view.Authority.Epoch)
 	}
 	return sel.Chosen.Name, "", nil
@@ -133,12 +196,17 @@ func stewardAppStartCheck(agent, confirm string) (string, string, error) {
 
 // stewardAppStart takes the seat and starts the steward, all in this process:
 // no terminal. The seat is taken with the epoch the person typed in the app.
-func stewardAppStart(agent, confirm string, out io.Writer) (string, error) {
-	name, already, err := stewardAppStartCheck(agent, confirm)
+func stewardAppStart(agent, confirm string, auto bool, out io.Writer) (string, error) {
+	name, already, err := stewardAppStartCheck(agent, confirm, auto)
 	if err != nil || already != "" {
 		return already, err
 	}
-	st, err := openHostStewardStore(steward.WithVerifier(stewardAppVerifier{typed: confirm}))
+	var verifier steward.Verifier = stewardAppVerifier{typed: confirm}
+	reason := "start from the Steward app"
+	if auto {
+		verifier, reason = stewardAutoStartVerifier{}, "auto-start from the Steward app"
+	}
+	st, err := openHostStewardStore(steward.WithVerifier(verifier))
 	if err != nil {
 		return "", err
 	}
@@ -157,7 +225,7 @@ func stewardAppStart(agent, confirm string, out io.Writer) (string, error) {
 	ctx := context.Background()
 	now := time.Now()
 	g, err := st.Authorize(ctx, steward.GrantRequest{Action: action, Grantee: steward.Self(), Actor: actor,
-		Reason: "start from the Steward app", Attended: true}, now)
+		Reason: reason, Attended: true}, now)
 	if err != nil {
 		return "", err
 	}
@@ -180,6 +248,7 @@ func stewardAppStart(agent, confirm string, out io.Writer) (string, error) {
 	if err := cmd.Execute(); err != nil {
 		return "", err
 	}
+	clearStewardStoppedByUser()
 	return fmt.Sprintf("the steward is running on %s (seat epoch %d).", name, view.Authority.Epoch), nil
 }
 
@@ -235,7 +304,7 @@ func newStewardWindowCmd() *cobra.Command {
 		},
 	}
 	var confirm, startReply string
-	var check bool
+	var check, auto bool
 	start := &cobra.Command{
 		Use:   "start [AGENT]",
 		Short: "take the seat with the epoch typed in the app (--confirm) and start the steward",
@@ -252,14 +321,14 @@ func newStewardWindowCmd() *cobra.Command {
 				agent = args[0]
 			}
 			if check {
-				_, already, err := stewardAppStartCheck(agent, confirm)
+				_, already, err := stewardAppStartCheck(agent, confirm, auto)
 				if err == nil && already != "" {
 					fmt.Fprintln(c.OutOrStdout(), already)
 				}
 				return err
 			}
 			var log bytes.Buffer
-			msg, err := stewardAppStart(agent, confirm, &log)
+			msg, err := stewardAppStart(agent, confirm, auto, &log)
 			if err != nil {
 				msg = fmt.Sprintf("steward start failed: %v %s", err, tailLines(log.String(), 4))
 			}
@@ -272,6 +341,7 @@ func newStewardWindowCmd() *cobra.Command {
 	}
 	start.Flags().StringVar(&confirm, "confirm", "", "the seat's epoch, as typed by the person in the app")
 	start.Flags().BoolVar(&check, "check", false, "validate the agent and the typed epoch, change nothing")
+	start.Flags().BoolVar(&auto, "auto", false, "auto-start: no typed epoch; refused after a deliberate stop")
 	start.Flags().StringVar(&startReply, "reply-room", "", "meet room to post the outcome to")
 	var replyRoom string
 	stop := &cobra.Command{
@@ -305,12 +375,16 @@ func (h execStewardHost) Status(ctx context.Context) (meet.StewardStatus, error)
 
 // Start validates at once (so a wrong epoch is reported in the app), then
 // starts in the background; the outcome is posted to replyRoom.
-func (h execStewardHost) Start(ctx context.Context, agent, confirm, replyRoom string) (string, error) {
-	return stewardHostStart(ctx, h.exe, agent, confirm, replyRoom)
+func (h execStewardHost) Start(ctx context.Context, req meet.StewardStartRequest, replyRoom string) (string, error) {
+	return stewardHostStart(ctx, h.exe, req, replyRoom)
 }
 
-func stewardHostStart(ctx context.Context, exe, agent, confirm, replyRoom string) (string, error) {
-	args := []string{"steward", "window", "start", "--confirm", confirm}
+func stewardHostStart(ctx context.Context, exe string, req meet.StewardStartRequest, replyRoom string) (string, error) {
+	agent := req.Agent
+	args := []string{"steward", "window", "start", "--confirm", req.Confirm}
+	if req.Auto {
+		args = append(args, "--auto")
+	}
 	if strings.TrimSpace(agent) != "" {
 		args = append(args, agent)
 	}

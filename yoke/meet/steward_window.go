@@ -42,12 +42,16 @@ func (h adapterStewardHost) Status(ctx context.Context) (meet.StewardStatus, err
 // Start validates at once (so a wrong epoch is reported in the app), then
 // takes the seat and starts the steward in the background; no terminal. The
 // outcome is posted to replyRoom.
-func (adapterStewardHost) Start(ctx context.Context, agent, confirm, replyRoom string) (string, error) {
+func (adapterStewardHost) Start(ctx context.Context, req meet.StewardStartRequest, replyRoom string) (string, error) {
 	exe, err := meetBashyExe()
 	if err != nil {
 		return "", err
 	}
-	args := []string{"steward", "window", "start", "--confirm", confirm}
+	agent := req.Agent
+	args := []string{"steward", "window", "start", "--confirm", req.Confirm}
+	if req.Auto {
+		args = append(args, "--auto")
+	}
 	if strings.TrimSpace(agent) != "" {
 		args = append(args, agent)
 	}

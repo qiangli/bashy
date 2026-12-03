@@ -66,7 +66,7 @@ func TestStewardAppStartTakesTheSeatInProcess(t *testing.T) {
 		t.Fatal(err)
 	}
 	before, _ := st.Status(time.Now())
-	msg, err := stewardAppStart("codex", "0", io.Discard)
+	msg, err := stewardAppStart("codex", "0", false, io.Discard)
 	if err != nil {
 		t.Fatalf("stewardAppStart: %v", err)
 	}
@@ -87,7 +87,7 @@ func TestStewardAppStartRefusesAWrongEpochAndChangesNothing(t *testing.T) {
 	hermeticStewardEnv(t)
 	privateStewardRegistry(t)
 	spawned := stubStewardLaunch(t, "codex-app")
-	if _, err := stewardAppStart("codex", "41", io.Discard); err == nil || !strings.Contains(err.Error(), "epoch") {
+	if _, err := stewardAppStart("codex", "41", false, io.Discard); err == nil || !strings.Contains(err.Error(), "epoch") {
 		t.Fatalf("wrong epoch: err = %v, want an epoch refusal", err)
 	}
 	st, _ := openHostStewardStore()
@@ -104,7 +104,7 @@ func TestStewardAppStartCheckLeavesARunningStewardAlone(t *testing.T) {
 	if err := saveStewardSession(&stewardSession{Agent: "codex-running", SupervisorPID: os.Getpid()}); err != nil {
 		t.Fatal(err)
 	}
-	_, already, err := stewardAppStartCheck("claude", "")
+	_, already, err := stewardAppStartCheck("claude", "", false)
 	if err != nil || !strings.Contains(already, "already running on codex-running") {
 		t.Fatalf("already=%q err=%v", already, err)
 	}
@@ -169,5 +169,50 @@ func TestWireMeetInstallsStewardHost(t *testing.T) {
 	wireMeet()
 	if meet.StewardHost == nil {
 		t.Fatal("the bashy front door does not install meet.StewardHost")
+	}
+}
+
+// The operator's rule (sprint 780): the steward is meant to be on. The app's
+// auto-start takes the seat with no typed epoch, but never after the person
+// stopped the steward on purpose.
+func TestStewardAppAutoStartUnlessStoppedOnPurpose(t *testing.T) {
+	isolatedStewardFleet(t)
+	hermeticStewardEnv(t)
+	privateStewardRegistry(t)
+	t.Setenv(steward.EpochEnv, "")
+	spawned := stubStewardLaunch(t, "codex-app")
+
+	markStewardStoppedByUser()
+	if _, err := stewardAppStart("", "", true, io.Discard); err == nil || !strings.Contains(err.Error(), "on purpose") {
+		t.Fatalf("auto-start after a deliberate stop: err = %v, want a refusal", err)
+	}
+	if *spawned != 0 || !stewardWindowStatus().StoppedByUser {
+		t.Fatalf("auto-start ran after a deliberate stop (spawned=%d)", *spawned)
+	}
+
+	clearStewardStoppedByUser()
+	if _, err := stewardAppStart("", "", true, io.Discard); err != nil {
+		t.Fatalf("auto-start: %v", err)
+	}
+	st, _ := openHostStewardStore()
+	view, _ := st.Status(time.Now())
+	if view.Authority.Vacant || *spawned != 1 {
+		t.Fatalf("auto-start did not take the seat and start: vacant=%v spawned=%d", view.Authority.Vacant, *spawned)
+	}
+}
+
+// A deliberate Start clears the stopped-by-you mark.
+func TestStewardAppStartClearsStoppedByUser(t *testing.T) {
+	isolatedStewardFleet(t)
+	hermeticStewardEnv(t)
+	privateStewardRegistry(t)
+	t.Setenv(steward.EpochEnv, "")
+	stubStewardLaunch(t, "codex-app")
+	markStewardStoppedByUser()
+	if _, err := stewardAppStart("codex", "0", false, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	if stewardStoppedByUser() {
+		t.Fatal("a deliberate Start left the stopped-by-you mark")
 	}
 }
