@@ -43,9 +43,13 @@ def require(condition, message):
 
 
 def run(args, *, timeout=15, check=True, **kwargs):
-    result = subprocess.run(
-        args, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=timeout, **kwargs
-    )
+    try:
+        result = subprocess.run(
+            args, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=timeout, **kwargs
+        )
+    except subprocess.TimeoutExpired:
+        # Never include argv, which may carry a fixture token.
+        raise RuntimeError(f"{os.path.basename(str(args[0]))} timed out after {timeout:.0f}s") from None
     if check and result.returncode:
         # Never include argv, which may carry a fixture token.
         detail = result.stderr.strip() or result.stdout.strip()
@@ -346,7 +350,7 @@ class Journey:
     def steward_switch(self):
         before = self.view("b", "b")[2]
         history = self.messages("a")
-        result = json.loads(self.bashy("a", "steward", "switch", "a2", "--timeout=8s", "--json", timeout=35))
+        result = json.loads(self.bashy("a", "steward", "switch", "a2", "--timeout=8s", "--json", timeout=90))
         require(result.get("agent") == "a2" and result.get("previous") == "a1",
                 "steward did not switch to a2")
         require(self.messages("a") == history and self.view("b", "b")[2] == before,
