@@ -20,6 +20,24 @@ import (
 
 var today = date("2026-12-03")
 
+func assertAuditRecord(t *testing.T, home, verb, status string) {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join(home, "audit.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range bytes.Split(bytes.TrimSpace(raw), []byte{'\n'}) {
+		var row struct{ At, Verb, Name, Status, Digest string }
+		if err := json.Unmarshal(line, &row); err != nil {
+			t.Fatal(err)
+		}
+		if row.Verb == verb && row.Status == status && row.Name == "Alpine" && row.At != "" && row.Digest != "" {
+			return
+		}
+	}
+	t.Fatalf("missing %s/%s audit record: %s", verb, status, raw)
+}
+
 func TestMain(m *testing.M) {
 	if os.Getenv("APPS_FAKE_BASHY") == "1" {
 		switch os.Args[1] {
@@ -583,6 +601,7 @@ func TestActionsApprovalDigestAndSiteRoute(t *testing.T) {
 	if e != nil || connected.Status != "connected" || !f.saw("site", "attach", cal, "--json") {
 		t.Fatalf("connected: %s %v %v", quote(connected), e, f.calls)
 	}
+	assertAuditRecord(t, h, "add", "connected")
 	checked, e := act("check", "", "bashy", h, c, nil, today, false, doors)
 	if e != nil || len(checked.Checks) != 1 || checked.Checks[0].Status != "ok" || !f.saw("site", "explore", cal) {
 		t.Fatalf("check: %s %v", quote(checked), e)
@@ -604,6 +623,7 @@ func TestActionsApprovalDigestAndSiteRoute(t *testing.T) {
 	if e != nil || removed.Status != "removed" || !f.saw("skill", "rm", "site-alpine") || !f.saw("kb", "forget", "agent-ready-site-fixture") {
 		t.Fatalf("site undo: %s %v %v", quote(removed), e, f.calls)
 	}
+	assertAuditRecord(t, h, "remove", "removed")
 	againRemove, e := act("remove", "Alpine", "bashy", h, c, nil, today, false, doors)
 	if e != nil || againRemove.Status != "absent" {
 		t.Fatalf("remove idempotence: %s %v", quote(againRemove), e)
@@ -688,6 +708,7 @@ func TestBuildFakeDoorConformApprovalAndChangedTool(t *testing.T) {
 	if e != nil || second.Status != "connected" || !f.saw("commands", "add") {
 		t.Fatalf("approved build: %s %v %v", quote(second), e, f.calls)
 	}
+	assertAuditRecord(t, h, "build", "connected")
 	file := filepath.Join(h, "pending", out.Digest, "tool.yaml")
 	if e = os.WriteFile(file, []byte(f.writeScript+"# changed\n"), 0600); e != nil {
 		t.Fatal(e)

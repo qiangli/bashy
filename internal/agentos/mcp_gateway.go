@@ -62,6 +62,9 @@ func mcpGatewayExecute(ctx context.Context, call *mcpsdk.CallToolRequest, next f
 			return res, nil
 		}
 	}
+	if res := mcpGatewayAppsGate(call); res != nil {
+		return res, nil
+	}
 	taskID := strings.TrimSpace(header.Get(mcpGatewayTaskHeader))
 	key := strings.TrimSpace(header.Get(mcpGatewayKeyHeader))
 	if taskID == "" || key == "" {

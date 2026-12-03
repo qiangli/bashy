@@ -1,0 +1,68 @@
+package agentos
+
+import (
+	"bytes"
+	"context"
+	"slices"
+	"strings"
+
+	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/qiangli/coreutils/multicall"
+	"github.com/qiangli/coreutils/tool"
+	yokemcp "github.com/qiangli/yoke/mcp"
+	"github.com/qiangli/yoke/pkg/atlas"
+)
+
+var gatewayRegisteredRun = func(ctx context.Context, command yokemcp.RegisteredCommand, in yokemcp.RunToolInput) (string, string, int) {
+	return command.Run(ctx, in.Args, in.Stdin, in.Dir)
+}
+
+// The generic Yoke pair dispatches the static coreutils registry. On an
+// outpost the member's registered commands are also part of that pair, and
+// the catalog is read for each call so a new command needs no reconnect.
+// Yoke's Policy middleware still checks effects and records the call before
+// either handler runs.
+func registerGatewayCommandTools(srv *mcpsdk.Server) {
+	mcpsdk.AddTool(srv, &mcpsdk.Tool{Name: "list_tools", Description: "List this host's commands, including commands registered after connection."},
+		func(_ context.Context, _ *mcpsdk.CallToolRequest, _ yokemcp.ListToolsInput) (*mcpsdk.CallToolResult, yokemcp.ListToolsOutput, error) {
+			infos := make([]yokemcp.ToolInfo, 0)
+			seen := make(map[string]bool)
+			for _, name := range tool.Names() {
+				item := tool.Lookup(name)
+				if item == nil {
+					continue
+				}
+				info := yokemcp.ToolInfo{Name: item.Name, Synopsis: item.Synopsis, Usage: item.Usage}
+				if entry, ok := atlas.Lookup(name); ok {
+					info.Group, info.Caps = entry.Group, entry.Caps
+				}
+				infos = append(infos, info)
+				seen[name] = true
+			}
+			for _, command := range mcpRegisteredCommands() {
+				if !seen[command.Name] {
+					infos = append(infos, yokemcp.ToolInfo{Name: command.Name, Synopsis: command.Synopsis, Usage: command.Usage})
+				}
+			}
+			slices.SortFunc(infos, func(a, b yokemcp.ToolInfo) int { return strings.Compare(a.Name, b.Name) })
+			return nil, yokemcp.ListToolsOutput{Tools: infos}, nil
+		})
+	mcpsdk.AddTool(srv, &mcpsdk.Tool{Name: "run_tool", Description: "Run one command on this host under its effect policy and audit."},
+		func(ctx context.Context, _ *mcpsdk.CallToolRequest, in yokemcp.RunToolInput) (*mcpsdk.CallToolResult, yokemcp.RunToolOutput, error) {
+			for _, command := range mcpRegisteredCommands() {
+				if command.Name == in.Name && tool.Lookup(in.Name) == nil {
+					stdout, stderr, exit := gatewayRegisteredRun(ctx, command, in)
+					return nil, yokemcp.RunToolOutput{Stdout: stdout, Stderr: stderr, ExitCode: exit}, nil
+				}
+			}
+			var out, errout bytes.Buffer
+			env := make([]string, 0, len(in.Env))
+			for k, v := range in.Env {
+				env = append(env, k+"="+v)
+			}
+			rc := &tool.RunContext{Ctx: ctx, Dir: in.Dir, Env: env, FS: tool.NewLocalFS(),
+				Stdio: tool.Stdio{In: strings.NewReader(in.Stdin), Out: &out, Err: &errout}}
+			exit := multicall.Dispatch(rc, in.Name, in.Args)
+			return nil, yokemcp.RunToolOutput{Stdout: out.String(), Stderr: errout.String(), ExitCode: exit}, nil
+		})
+}

@@ -2,6 +2,7 @@ package agentos
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"runtime"
 	"slices"
@@ -10,6 +11,7 @@ import (
 
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
 	yokemcp "github.com/qiangli/yoke/mcp"
+	"github.com/qiangli/yoke/pkg/fleet"
 	"github.com/qiangli/yoke/pkg/weave"
 )
 
@@ -38,12 +40,16 @@ func mcpOutpostGatewayServer(t *testing.T, allow string) (context.Context, func(
 	t.Setenv("BASHY_HOME", t.TempDir())
 	opts := mcpVerbOptions(t, allow, "all")
 	opts.Policy.Execute = mcpGatewayExecute
+	opts.Policy.Typed = gatewayAppsEffects
 	srv, err := yokemcp.BuildServer("bashy", "test", opts)
 	if err != nil {
 		t.Fatal(err)
 	}
+	registerGatewayCommandTools(srv)
+	registerGatewayAppsTools(srv)
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	t.Cleanup(cancel)
+	watchMCPRegistered(ctx, srv, opts, 10*time.Millisecond)
 	addr, stop, err := yokemcp.ServeHTTPServerWithAuth(ctx, srv, "127.0.0.1:0", mcpOutpostAuthenticate)
 	if err != nil {
 		t.Fatal(err)
@@ -57,6 +63,106 @@ func mcpOutpostGatewayServer(t *testing.T, allow string) (context.Context, func(
 		}
 		t.Cleanup(func() { cs.Close() })
 		return cs
+	}
+}
+
+func TestGatewayAppsTypedJSONAndGate(t *testing.T) {
+	old := gatewayAppsRun
+	t.Cleanup(func() { gatewayAppsRun = old })
+	var calls [][]string
+	gatewayAppsRun = func(_ context.Context, args []string) (string, string, int) {
+		calls = append(calls, slices.Clone(args))
+		return `{"schema_version":"fixture","items":[1, 2]}` + "\n", "", 0
+	}
+	ctx, connect := mcpOutpostGatewayServer(t, "")
+	for _, tc := range []struct {
+		name string
+		args map[string]any
+	}{
+		{gatewayAppsDiscover, map[string]any{"need": "calendar", "max": 3, "dry_run": true}},
+		{gatewayAppsHostList, map[string]any{}},
+		{gatewayAppsAdd, map[string]any{"name": "Alpine", "dry_run": true}},
+		{gatewayAppsBuild, map[string]any{"name": "Alpine", "dry_run": true}},
+	} {
+		cs := connect(mcpGatewayTransport{taskID: tc.name, key: tc.name})
+		res := mcpSessionCall(t, ctx, cs, tc.name, tc.args)
+		if res.IsError || len(res.Content) != 1 || res.Content[0].(*mcpsdk.TextContent).Text != `{"schema_version":"fixture","items":[1, 2]}`+"\n" {
+			t.Fatalf("%s changed script JSON: %+v", tc.name, res)
+		}
+	}
+	if len(calls) != 4 || !slices.Equal(calls[0], []string{"discover", "calendar", "--max", "3", "--dry-run", "--json"}) ||
+		!slices.Equal(calls[1], []string{"list", "--json"}) ||
+		!slices.Equal(calls[2], []string{"add", "Alpine", "--dry-run", "--json"}) ||
+		!slices.Equal(calls[3], []string{"build", "Alpine", "--dry-run", "--json"}) {
+		t.Fatalf("script argv: %v", calls)
+	}
+	for _, name := range []string{gatewayAppsAdd, gatewayAppsBuild} {
+		key := name + "-gate"
+		res := mcpSessionCall(t, ctx, connect(mcpGatewayTransport{taskID: key, key: key}), name, map[string]any{"name": "Alpine"})
+		if mcpGatedDecode(t, res).State != yokemcp.GatedState || len(calls) != 4 {
+			t.Fatalf("%s executed before approval: %+v", name, res)
+		}
+		if _, err := weave.GatewayTaskOnHost(key); err == nil {
+			t.Fatalf("%s claimed a gated key", name)
+		}
+	}
+	res := mcpSessionCall(t, ctx, connect(mcpGatewayTransport{taskID: "bad", key: "bad"}), gatewayAppsAdd, map[string]any{"name": ""})
+	if !res.IsError || len(calls) != 4 {
+		t.Fatalf("refused call executed: %+v", res)
+	}
+	if _, err := weave.GatewayTaskOnHost("bad"); err == nil {
+		t.Fatal("refused call claimed a key")
+	}
+}
+
+func TestGatewayRunToolFindsCommandRegisteredAfterConnect(t *testing.T) {
+	old := gatewayRegisteredRun
+	t.Cleanup(func() { gatewayRegisteredRun = old })
+	calls := 0
+	gatewayRegisteredRun = func(_ context.Context, command yokemcp.RegisteredCommand, in yokemcp.RunToolInput) (string, string, int) {
+		if command.Name != "gateway-new-command" || !slices.Equal(in.Args, []string{"hi"}) {
+			t.Fatalf("wrong registered command: %s %v", command.Name, in.Args)
+		}
+		calls++
+		return "late command", "", 0
+	}
+	ctx, connect := mcpOutpostGatewayServer(t, "")
+	cs := connect(mcpGatewayTransport{taskID: "new-task", key: "new-key"})
+	writeRecord(t, fleet.Command{Name: "gateway-new-command", Synopsis: "fixture", Exec: []string{"bashy", "--version"}, Effects: []string{"pure"}})
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		listed, err := cs.ListTools(ctx, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if slices.ContainsFunc(listed.Tools, func(tool *mcpsdk.Tool) bool { return tool.Name == "gateway-new-command" }) {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("registered command did not enter the live server")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	listed := mcpSessionCall(t, ctx, cs, "list_tools", map[string]any{})
+	listedRaw, err := json.Marshal(listed.StructuredContent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var inventory yokemcp.ListToolsOutput
+	if err := json.Unmarshal(listedRaw, &inventory); err != nil || !slices.ContainsFunc(inventory.Tools, func(info yokemcp.ToolInfo) bool { return info.Name == "gateway-new-command" }) {
+		t.Fatalf("member command missing from list_tools: %s %v", listedRaw, err)
+	}
+	res := mcpSessionCall(t, ctx, cs, "run_tool", map[string]any{"name": "gateway-new-command", "args": []string{"hi"}})
+	if res.IsError || calls != 1 {
+		t.Fatalf("late command unavailable: %+v calls=%d", res, calls)
+	}
+	var out yokemcp.RunToolOutput
+	raw, err := json.Marshal(res.StructuredContent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(raw, &out); err != nil || out.Stdout != "late command" {
+		t.Fatalf("late command output: %+v %v", out, err)
 	}
 }
 
