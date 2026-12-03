@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -55,12 +56,12 @@ func mcpGatewayAppsGate(call *mcpsdk.CallToolRequest) *mcpsdk.CallToolResult {
 	switch call.Params.Name {
 	case gatewayAppsDiscover:
 		var in gatewayAppsDiscoverInput
-		if err := json.Unmarshal(call.Params.Arguments, &in); err != nil || in.Max < 0 || in.Max > 100 {
+		if err := json.Unmarshal(call.Params.Arguments, &in); err != nil || in.Max < 0 || in.Max > 100 || strings.HasPrefix(in.Need, "-") {
 			return mcpGatewayRefusal("invalid apps_discover arguments")
 		}
 	case gatewayAppsAdd, gatewayAppsBuild:
 		var in gatewayAppsActionInput
-		if err := json.Unmarshal(call.Params.Arguments, &in); err != nil || strings.TrimSpace(in.Name) == "" {
+		if err := json.Unmarshal(call.Params.Arguments, &in); err != nil || strings.TrimSpace(in.Name) == "" || strings.HasPrefix(in.Name, "-") {
 			return mcpGatewayRefusal("app name is required")
 		}
 	}
@@ -68,7 +69,12 @@ func mcpGatewayAppsGate(call *mcpsdk.CallToolRequest) *mcpsdk.CallToolResult {
 }
 
 func gatewayAppsReply(ctx context.Context, args []string) (*mcpsdk.CallToolResult, any, error) {
-	stdout, stderr, exit := gatewayAppsRun(ctx, append(args, "--json"))
+	if i := slices.Index(args, "--"); i >= 0 {
+		args = slices.Insert(args, i, "--json")
+	} else {
+		args = append(args, "--json")
+	}
+	stdout, stderr, exit := gatewayAppsRun(ctx, args)
 	if !json.Valid([]byte(stdout)) {
 		return mcpGatewayRefusal(fmt.Sprintf("apps skill-script returned invalid JSON (exit %d): %s", exit, stderr)), nil, nil
 	}
@@ -80,14 +86,14 @@ func registerGatewayAppsTools(srv *mcpsdk.Server) {
 	mcpsdk.AddTool(srv, &mcpsdk.Tool{Name: gatewayAppsDiscover, Description: "Discover apps on your own host from public evidence and local inventory."},
 		func(ctx context.Context, _ *mcpsdk.CallToolRequest, in gatewayAppsDiscoverInput) (*mcpsdk.CallToolResult, any, error) {
 			args := []string{"discover"}
-			if in.Need != "" {
-				args = append(args, in.Need)
-			}
 			if in.Max != 0 {
 				args = append(args, "--max", fmt.Sprint(in.Max))
 			}
 			if in.DryRun {
 				args = append(args, "--dry-run")
+			}
+			if in.Need != "" {
+				args = append(args, "--", in.Need)
 			}
 			return gatewayAppsReply(ctx, args)
 		})
@@ -98,10 +104,11 @@ func registerGatewayAppsTools(srv *mcpsdk.Server) {
 	for _, tool := range []struct{ name, verb string }{{gatewayAppsAdd, "add"}, {gatewayAppsBuild, "build"}} {
 		mcpsdk.AddTool(srv, &mcpsdk.Tool{Name: tool.name, Description: "Run an app action on your own host; the apps skill-script asks for digest-bound approval before registration."},
 			func(ctx context.Context, _ *mcpsdk.CallToolRequest, in gatewayAppsActionInput) (*mcpsdk.CallToolResult, any, error) {
-				args := []string{tool.verb, in.Name}
+				args := []string{tool.verb}
 				if in.DryRun {
 					args = append(args, "--dry-run")
 				}
+				args = append(args, "--", in.Name)
 				return gatewayAppsReply(ctx, args)
 			})
 	}

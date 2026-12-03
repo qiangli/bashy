@@ -413,6 +413,7 @@ func fetchLoop(ctx context.Context, root *url.URL, l Limits, same bool, client *
 	}
 	return "", nil, errors.New("redirect limit reached")
 }
+
 // dataBase locates sources.yaml/starters.yaml: beside the script when
 // BASHY_SCRIPT_PATH names it, else the defaults source pin under BASHY_HOME
 // (where `bashy apps` is registered from), else the repo-relative default.
@@ -706,6 +707,7 @@ func combine(rows []Record, c Config, starters []Record) []Record {
 	}
 	return out
 }
+
 // siteFacts asks `bashy site explore` for the agent-ready description.
 // Site explore owns the guarded fetch (B9: private, loopback, link-local
 // and metadata addresses refused, redirects and size capped, timed out),
@@ -1513,6 +1515,7 @@ type ActionResult struct {
 	Reason     string        `json:"reason,omitempty"`
 	NextAction string        `json:"next_action,omitempty"`
 	Digest     string        `json:"digest,omitempty"`
+	ApprovalID string        `json:"approval_id,omitempty"`
 	Approval   string        `json:"approval,omitempty"`
 	Command    []string      `json:"command,omitempty"`
 	Connected  []Connected   `json:"connected,omitempty"`
@@ -1549,6 +1552,12 @@ func actionDigest(verb string, v any) string {
 	b, _ := json.Marshal(v)
 	h := sha256.Sum256(append([]byte(verb+"\x00"), b...))
 	return hex.EncodeToString(h[:])
+}
+
+// The remote approve directive carries the ask plan token, not the action hash.
+func approvalDigest(verb, digest string) string {
+	h := sha256.Sum256([]byte("apps-" + verb + "-" + digest))
+	return hex.EncodeToString(h[:4])
 }
 func connectedPath(home, name string) string {
 	return filepath.Join(home, "connected", actionKey(name)+".json")
@@ -1717,10 +1726,14 @@ func requestApproval(home, bashy, verb, name, digest string, documents []string,
 		args = append(args, "--ref", document)
 		refs = append(refs, document)
 	}
-	if _, e := call(args, l, true); e != nil {
-		return "", false, e
+	show := []string{bashy, "approve", "show", "key:" + key, "--json"}
+	view, e := call(show, l, true)
+	if e != nil {
+		if _, e = call(args, l, true); e != nil {
+			return "", false, e
+		}
+		view, e = call(show, l, true)
 	}
-	view, e := call([]string{bashy, "approve", "show", "key:" + key, "--json"}, l, true)
 	if e != nil {
 		return "", false, e
 	}
@@ -1856,8 +1869,10 @@ func act(verb, name, bashy, home string, c Config, starters []Record, day time.T
 			return out, er
 		}
 		out.Approval = id
+		out.ApprovalID = id
 		if !yes {
 			out.Status = "gated"
+			out.Digest = approvalDigest(verb, out.Digest)
 			return out, nil
 		}
 		if e = audit(home, verb, name, "started", row.Digest); e != nil {
@@ -1957,8 +1972,10 @@ func act(verb, name, bashy, home string, c Config, starters []Record, day time.T
 		return out, e
 	}
 	out.Approval = id
+	out.ApprovalID = id
 	if !yes {
 		out.Status = "gated"
+		out.Digest = approvalDigest(verb, out.Digest)
 		return out, nil
 	}
 	if e = audit(home, verb, name, "approved", out.Digest); e != nil {
@@ -2294,8 +2311,10 @@ func buildAction(out ActionResult, v Candidate, bashy, home string, c Config, do
 		return out, e
 	}
 	out.Approval = id
+	out.ApprovalID = id
 	if !yes {
 		out.Status = "gated"
+		out.Digest = approvalDigest("register", generatedDigest)
 		return out, nil
 	}
 	script := os.Getenv("BASHY_SCRIPT_PATH")
@@ -2395,6 +2414,12 @@ func run() error {
 	}
 	if e := flags.Parse(positional); e != nil {
 		return e
+	}
+	if need == "" && len(flags.Args()) > 0 {
+		need = flags.Arg(0)
+	}
+	if len(flags.Args()) > 1 {
+		return errors.New("too many needs")
 	}
 	if *max < 1 || *max > 100 {
 		return errors.New("--max must be between 1 and 100")
@@ -2649,7 +2674,19 @@ func runAction(verb string, args []string) error {
 	var name string
 	var wish []string
 	dry, asJSON := false, false
+	positional := false
 	for _, arg := range args {
+		if arg == "--" && !positional {
+			positional = true
+			continue
+		}
+		if positional {
+			if name != "" {
+				return errors.New("too many names")
+			}
+			name = arg
+			continue
+		}
 		switch arg {
 		case "--dry-run":
 			dry = true

@@ -73,7 +73,7 @@ func TestGatewayAppsTypedJSONAndGate(t *testing.T) {
 	gatewayAppsRun = func(_ context.Context, args []string) (string, string, int) {
 		calls = append(calls, slices.Clone(args))
 		if (args[0] == "add" || args[0] == "build") && !slices.Contains(args, "--dry-run") {
-			return `{"schema":"bashy-app-action-v1","status":"gated","digest":"sha256-fixture","approval":"ask-1"}` + "\n", "", 0
+			return `{"schema":"bashy-app-action-v1","status":"gated","digest":"digest-1","approval_id":"ask-1","approval":"ask-1"}` + "\n", "", 0
 		}
 		return `{"schema_version":"fixture","items":[1, 2]}` + "\n", "", 0
 	}
@@ -93,10 +93,10 @@ func TestGatewayAppsTypedJSONAndGate(t *testing.T) {
 			t.Fatalf("%s changed script JSON: %+v", tc.name, res)
 		}
 	}
-	if len(calls) != 4 || !slices.Equal(calls[0], []string{"discover", "calendar", "--max", "3", "--dry-run", "--json"}) ||
+	if len(calls) != 4 || !slices.Equal(calls[0], []string{"discover", "--max", "3", "--dry-run", "--json", "--", "calendar"}) ||
 		!slices.Equal(calls[1], []string{"list", "--json"}) ||
-		!slices.Equal(calls[2], []string{"add", "Alpine", "--dry-run", "--json"}) ||
-		!slices.Equal(calls[3], []string{"build", "Alpine", "--dry-run", "--json"}) {
+		!slices.Equal(calls[2], []string{"add", "--dry-run", "--json", "--", "Alpine"}) ||
+		!slices.Equal(calls[3], []string{"build", "--dry-run", "--json", "--", "Alpine"}) {
 		t.Fatalf("script argv: %v", calls)
 	}
 	for i, name := range []string{gatewayAppsAdd, gatewayAppsBuild} {
@@ -105,7 +105,7 @@ func TestGatewayAppsTypedJSONAndGate(t *testing.T) {
 		if mcpGatedDecode(t, res).State != yokemcp.GatedState || len(calls) != 5+i {
 			t.Fatalf("%s executed before approval: %+v", name, res)
 		}
-		if res.Content[0].(*mcpsdk.TextContent).Text != `{"schema":"bashy-app-action-v1","status":"gated","digest":"sha256-fixture","approval":"ask-1"}`+"\n" {
+		if res.Content[0].(*mcpsdk.TextContent).Text != `{"schema":"bashy-app-action-v1","status":"gated","digest":"digest-1","approval_id":"ask-1","approval":"ask-1"}`+"\n" {
 			t.Fatalf("%s changed the approval JSON: %+v", name, res)
 		}
 		if _, err := weave.GatewayTaskOnHost(key); err == nil {
@@ -118,6 +118,30 @@ func TestGatewayAppsTypedJSONAndGate(t *testing.T) {
 	}
 	if _, err := weave.GatewayTaskOnHost("bad"); err == nil {
 		t.Fatal("refused call claimed a key")
+	}
+}
+
+func TestGatewayAppsRejectsFlagValues(t *testing.T) {
+	old := gatewayAppsRun
+	t.Cleanup(func() { gatewayAppsRun = old })
+	calls := 0
+	gatewayAppsRun = func(context.Context, []string) (string, string, int) {
+		calls++
+		return `{}`, "", 0
+	}
+	ctx, connect := mcpOutpostGatewayServer(t, "")
+	for _, tc := range []struct {
+		tool string
+		args map[string]any
+	}{
+		{gatewayAppsDiscover, map[string]any{"need": "--json"}},
+		{gatewayAppsAdd, map[string]any{"name": "--json"}},
+		{gatewayAppsBuild, map[string]any{"name": "-bad"}},
+	} {
+		res := mcpSessionCall(t, ctx, connect(mcpGatewayTransport{taskID: tc.tool, key: tc.tool}), tc.tool, tc.args)
+		if !res.IsError || calls != 0 {
+			t.Fatalf("%s accepted flag value: %+v", tc.tool, res)
+		}
 	}
 }
 

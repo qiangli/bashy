@@ -82,4 +82,11 @@ func TestDryRunEntryPoint(t *testing.T) {
 	if _, e = os.Stat(filepath.Join(dir, "apps", "catalog")); !os.IsNotExist(e) {
 		t.Fatalf("dry-run wrote cache: %v", e)
 	}
+	// The gateway places validated positional input after the option terminator.
+	cmd = exec.CommandContext(ctx, "bashy", "--bashsharp", "./apps.bsh", "discover", "--max", "4", "--dry-run", "--json", "--", "school messages")
+	cmd.Env = append(os.Environ(), "BASHY_HOME="+dir, "GOWORK=off")
+	raw, e = cmd.CombinedOutput()
+	if e != nil || json.Unmarshal(raw, &result) != nil || len(result.Queries) != 6 {
+		t.Fatalf("gateway-style arguments: %v: %s", e, raw)
+	}
 }

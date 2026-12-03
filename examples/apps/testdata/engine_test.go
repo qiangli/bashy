@@ -16,6 +16,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/qiangli/yoke/pkg/ask"
+	"github.com/qiangli/yoke/pkg/fleet"
 )
 
 var today = date("2026-12-03")
@@ -519,17 +522,27 @@ func TestSiteSourceCapAndLocalDoorFallback(t *testing.T) {
 }
 
 type actionFake struct {
-	approved    bool
-	calls       [][]string
-	writeScript string
-	refs        []any
-	risk        []any
-	changedSite bool
+	approved     bool
+	realApproval bool
+	request      ask.Request
+	requested    bool
+	key          string
+	calls        [][]string
+	writeScript  string
+	refs         []any
+	risk         []any
+	changedSite  bool
 }
 
 func (f *actionFake) call(a []string, _ Limits, _ bool) (map[string]any, error) {
 	f.calls = append(f.calls, append([]string{}, a...))
 	if len(a) > 2 && a[1] == "approve" && a[2] == "request" {
+		f.requested = true
+		for i, x := range a {
+			if x == "--key" && i+1 < len(a) {
+				f.key = a[i+1]
+			}
+		}
 		f.refs = nil
 		f.risk = nil
 		for i, x := range a {
@@ -540,8 +553,35 @@ func (f *actionFake) call(a []string, _ Limits, _ bool) (map[string]any, error) 
 				f.risk = append(f.risk, a[i+1])
 			}
 		}
+		if f.realApproval {
+			value := func(flag string) string {
+				for i, x := range a {
+					if x == flag && i+1 < len(a) {
+						return a[i+1]
+					}
+				}
+				return ""
+			}
+			refs := make([]string, 0, len(f.refs))
+			for _, ref := range f.refs {
+				refs = append(refs, ref.(string))
+			}
+			var err error
+			f.request, err = ask.RaiseNeed(ask.NeedSpec{Kind: "approval", Title: value("--title"), Key: value("--key"), Recommend: "allow", Options: []ask.ApprovalOption{{ID: "allow", Name: "Allow"}}, Refs: refs})
+			return nil, err
+		}
 	}
 	if len(a) > 2 && a[1] == "approve" && a[2] == "show" {
+		if !f.requested || strings.TrimPrefix(a[3], "key:") != f.key {
+			return nil, errors.New("request not found")
+		}
+		if f.realApproval {
+			state := "pending"
+			if d, ok := ask.LoadDecision(f.request.ID); ok {
+				state = d.Verdict
+			}
+			return map[string]any{"id": f.request.ID, "source": "needs", "state": state, "need": map[string]any{"kind": "approval", "key": f.request.Approval.Need.Key, "recommend": "allow", "refs": f.refs, "risk": f.risk}}, nil
+		}
 		key := strings.TrimPrefix(a[3], "key:")
 		state := "pending"
 		if f.approved {
@@ -652,6 +692,91 @@ func TestActionsApprovalDigestAndSiteRoute(t *testing.T) {
 	againRemove, e := act("remove", "Alpine", "bashy", h, c, nil, today, false, doors)
 	if e != nil || againRemove.Status != "absent" {
 		t.Fatalf("remove idempotence: %s %v", quote(againRemove), e)
+	}
+}
+func TestAppsAddGatewayRemoteApproval(t *testing.T) {
+	t.Setenv("BASHY_HOME", t.TempDir())
+	t.Setenv("BASHY_ASK_DIR", t.TempDir())
+	t.Setenv("BASHY_ROOM_DIR", t.TempDir())
+	t.Setenv("BASHY_PRINCIPAL", "fixture")
+	t.Setenv("BASHY_AGENT", "")
+	for _, key := range fleet.MarkerEnvs() {
+		t.Setenv(key, "")
+	}
+	c, _ := fixture(t)
+	newRecord := func() Record {
+		p := "alpine.example"
+		return record("Alpine", cal, &p, today, 30, []Fact{fact("publisher", p, cal, today), fact("site_description", map[string]any{"address": cal}, cal, today), fact("terms", map[string]any{"route": "site", "allows": true}, cal, today)})
+	}
+	h := filepath.Join(t.TempDir(), "apps")
+	r := newRecord()
+	if err := saveCache(filepath.Join(h, "catalog"), []Record{r}); err != nil {
+		t.Fatal(err)
+	}
+	f := &actionFake{realApproval: true}
+	doors := Doors{f.call, f.fetch}
+	pending, err := act("add", "Alpine", "bashy", h, c, nil, today, false, doors)
+	if err != nil || pending.Status != "gated" {
+		t.Fatalf("gate: %+v %v", pending, err)
+	}
+	var wire struct {
+		ApprovalID string `json:"approval_id"`
+		Approval   string `json:"approval"`
+		Digest     string `json:"digest"`
+	}
+	raw, _ := json.Marshal(pending)
+	if err := json.Unmarshal(raw, &wire); err != nil {
+		t.Fatal(err)
+	}
+	if wire.ApprovalID == "" || wire.ApprovalID != wire.Approval || wire.Digest == "" {
+		t.Fatalf("gated wire: %s", raw)
+	}
+	// This is the exact settlement call made by the machine's gateway approve directive.
+	directive := ask.RemoteDirective{ID: "fixture-directive", Approval: wire.ApprovalID, Host: "fixture-host", Token: wire.Digest, Verdict: ask.VerdictAllow, By: "person:fixture@remote"}
+	if receipt, err := ask.ApplyRemote(directive, ask.RemotePolicy{Approvers: []string{"fixture"}}); err != nil || !receipt.Applied() {
+		t.Fatalf("remote approval: %+v %v", receipt, err)
+	}
+	connected, err := act("add", "Alpine", "bashy", h, c, nil, today, false, doors)
+	if err != nil || connected.Status != "connected" {
+		t.Fatalf("approved call: %+v %v", connected, err)
+	}
+	again, err := act("add", "Alpine", "bashy", h, c, nil, today, false, doors)
+	if err != nil || again.Status != "already_connected" {
+		t.Fatalf("repeat: %+v %v", again, err)
+	}
+	attachments := 0
+	for _, args := range f.calls {
+		if reflect.DeepEqual(args, []string{"bashy", "site", "attach", cal, "--json"}) {
+			attachments++
+		}
+	}
+	if attachments != 1 {
+		t.Fatalf("registered %d times", attachments)
+	}
+
+	// A changed proposal creates another request; the old shown digest cannot settle it.
+	h2 := filepath.Join(t.TempDir(), "apps")
+	if err := saveCache(filepath.Join(h2, "catalog"), []Record{r}); err != nil {
+		t.Fatal(err)
+	}
+	f2 := &actionFake{realApproval: true}
+	old, err := act("add", "Alpine", "bashy", h2, c, nil, today, false, Doors{f2.call, f2.fetch})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Evidence = append(r.Evidence, fact("observation", "changed", cal, today))
+	if err := saveCache(filepath.Join(h2, "catalog"), []Record{r}); err != nil {
+		t.Fatal(err)
+	}
+	changed, err := act("add", "Alpine", "bashy", h2, c, nil, today, false, Doors{f2.call, f2.fetch})
+	if err != nil || changed.Status != "gated" || changed.ApprovalID == old.ApprovalID || changed.Digest == old.Digest {
+		t.Fatalf("changed proposal: %+v %+v %v", old, changed, err)
+	}
+	directive.ID = "changed-directive"
+	directive.Approval = changed.ApprovalID
+	directive.Token = old.Digest
+	if receipt, err := ask.ApplyRemote(directive, ask.RemotePolicy{Approvers: []string{"fixture"}}); err == nil || receipt.Applied() {
+		t.Fatalf("stale digest accepted: %+v %v", receipt, err)
 	}
 }
 func TestSiteChangesAfterApprovalAreRolledBack(t *testing.T) {
@@ -766,7 +891,15 @@ func TestBuildSkillWriteNeedsEffectApprovalAndRejectsChangedScript(t *testing.T)
 	}
 	t.Setenv("APPS_FAKE_BASHY", "1")
 	t.Setenv("APPS_BASHY_BIN", os.Args[0])
-	if e = runHTTPCall([]string{file, "--digest=" + first.Digest, "item=one"}); e == nil || !strings.Contains(e.Error(), "not approved") {
+	doc, body, e := readHTTPTool(file, "alpine.example")
+	if e != nil {
+		t.Fatal(e)
+	}
+	generatedDigest, e := builtDigest(doc, body, file)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if e = runHTTPCall([]string{file, "--digest=" + generatedDigest, "item=one"}); e == nil || !strings.Contains(e.Error(), "not approved") {
 		t.Fatalf("pending write ran: %v", e)
 	}
 	f.approved = true
