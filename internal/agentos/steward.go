@@ -58,6 +58,8 @@ type stewardStartOptions struct {
 	AllowPremium bool
 	Yolo         bool
 
+	Front string
+
 	Sidecar       bool
 	Mediator      bool
 	MediatorAgent string
@@ -151,6 +153,7 @@ incumbent (asking it for a note first) before taking over.`,
 			"STALLS on the first approval prompt rather than failing — take the keyboard with `bashy chat attach` "+
 			"if that happens, or start with this flag and let the room be the oversight")
 	f.BoolVar(&opt.Sidecar, "sidecar", true, "host the bus sidecar in the supervisor (free; it is what makes an interrupt reach a running turn)")
+	f.StringVar(&opt.Front, "front", "", "triage front: genie (local model, answers read-only questions, relays the rest) or mediator (default; or "+stewardFrontEnv+"); genie relays are capped by "+stewardDailyUSDEnv+" (USD/day, 0 = no cap), charged per relay at a fixed $0.01 estimate — not a measured cost, chat results expose no USD cost")
 	f.BoolVar(&opt.Mediator, "mediator", true, "triage new messages with a cheap low-band agent before nudging the steward")
 	f.StringVar(&opt.MediatorAgent, "mediator-agent", "", "use this agent for message triage")
 	f.IntVar(&opt.MediatorBand, "mediator-band", 0, fmt.Sprintf("pick the message-triage agent at this band (default %d; must be below the steward's)", stewardMediatorBand))
@@ -260,6 +263,12 @@ func startStewardSession(ctx context.Context, out, errW io.Writer, opt stewardSt
 		}
 	}
 
+	front, err := resolveStewardFront(opt.Front)
+	if err != nil {
+		return err
+	}
+	opt.Front = front
+
 	// ─── who ───────────────────────────────────────────────────────────────
 	sel, err := selectHostStewardAgent(opt.AgentName, opt.Tool, opt.Band)
 	if err != nil {
@@ -281,6 +290,7 @@ func startStewardSession(ctx context.Context, out, errW io.Writer, opt stewardSt
 	}
 
 	sess := &stewardSession{
+		Front: front,
 		Agent: sel.Chosen.Name, Nick: sel.Chosen.Nick, Binding: sel.Chosen.Binding,
 		Tool: sel.Chosen.Tool, Model: sel.Chosen.Model,
 		Band: sel.Chosen.Band, BandSource: sel.Chosen.BandSource,
@@ -375,6 +385,9 @@ func spawnStewardSupervisor(opt stewardStartOptions, logPath string) (int, error
 	args := []string{"steward", "start", "--supervise"}
 	if opt.AgentName != "" {
 		args = append(args, "--agent", opt.AgentName)
+	}
+	if opt.Front != "" {
+		args = append(args, "--front", opt.Front)
 	}
 	if opt.MediatorAgent != "" {
 		args = append(args, "--mediator-agent", opt.MediatorAgent)
