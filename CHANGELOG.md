@@ -118,6 +118,63 @@ certification placeholder):
   `viewer/register.sh` sets `GOWORK=off`, and `form stop` no longer fails when
   the stopping server has already removed `server.json`.
 
+## [1.0.0-rc.46] — 2026-12-03
+
+rc.45 plus the work merged since, released with hosted cloudbox v0.18.88 in one
+train. Gated candidate `22acc351`; the tagged commit adds only these notes.
+Build coordinate: Go 1.27, toolchain go1.27.4; Bash compatibility 5.3.
+
+### Added
+
+- **Steward switch and window.** `bashy steward switch AGENT` changes the backing
+  agent in place, keeping the seat; `steward start` can use the saved agent
+  (`--agent-from-config`) and run in the foreground. A local-model front with a
+  daily budget cap answers first (`--front`, `BASHY_STEWARD_FRONT`). The tray
+  item is now **Steward** and opens the Steward window (private chat with Start,
+  Stop and Switch); the app auto-starts a stopped steward unless the person
+  stopped it on purpose. `bashy memory show` prints a seat's role memory.
+- **Contact card.** `bashy profile show|set` (per-circle contact card),
+  `bashy contacts` (local contact book, sync, reach), gateway contact lookup and
+  reach tools, and sphere chat to a contact's steward under owner-set scopes.
+- **Usage ledger for offered tools.** Offered calls are reported to the cloudbox
+  usage ledger as hourly per-tool totals by both the offering host and the caller
+  (`bashy offer usage --report`, `bashy remote usage --report`; the broker
+  reports hourly). `bashy offer ledger [--tool] [--peer] [--by tool|member|hour|host]
+  [--since/--until] [--side caller] [--json]` and the typed `offer_ledger` MCP
+  tool query it. `bashy offer usage` gains `--since`, `--until` and `--peer`.
+- **Workflows.** `examples/workflow`: starter workflows as Bash# recipes (solo to
+  team by invite, triage, research, wish, per-run budgets, meeting stand-ins,
+  video production).
+- **Shaping.** `bashy shape autonomy APP [level]` (owner-set; widening through the
+  gateway asks the owner), the Shape button hand-off to your own assistant, and a
+  shaping plugin package for the hosted shaping-only MCP profile.
+- **Examples.** `backup-pull` (LAN-gated pull backup from a peer outpost) and a
+  storyboard showcase.
+
+### Fixed
+
+- A host paired the legacy way (`agent_name` without a `cloudbox` block) keeps its
+  cloudbox host identity for usage reports.
+- `TestRegistryCLIGolden` and the sibling-pin tests are green again (stale golden
+  and pin skew left by earlier bumps).
+
+## [1.0.0-rc.45] — 2026-12-02
+
+rc.44 plus two Windows fixes. Gated candidate `ac7bd238`; the tagged commit adds
+only these notes. Build coordinate: Go 1.27, toolchain go1.27.4; Bash
+compatibility 5.3. Supersedes rc.44, which was published as a pre-release and
+not promoted.
+
+### Fixed
+
+- **A fresh Windows install sets up the default commands.** `bashy-defaults`
+  reads its command list from a here-string instead of a pipe. On Windows a
+  pipe-fed loop that starts a process hangs once the list passes 4 KiB, so
+  `apply` and `status` hung and the installer's defaults step timed out.
+- **Windows default commands run with the installed bashy.** Each registered
+  command now records the installed bashy, not the first `bashy` on PATH (none
+  on a fresh install, or an older copy). Unix still records the bare `bashy`.
+
 ## [1.0.0-rc.44] — 2026-12-02
 
 rc.43 plus one fix. Gated candidate `23989d63`; the tagged commit adds only these
