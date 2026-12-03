@@ -45,7 +45,7 @@ replace github.com/odvcencio/gotreesitter => github.com/qiangli/gotreesitter v0.
 
 replace modernc.org/sqlite => github.com/qiangli/sqlite v1.50.2-0.20261018085128-5fb52bf328cb
 
-replace github.com/qiangli/ycode/examples/genie v0.0.0 => github.com/qiangli/ycode/examples/genie v0.0.0-20261203165530-e1b96c32a195
+replace github.com/qiangli/ycode/examples/genie v0.0.0 => github.com/qiangli/ycode/examples/genie v0.0.0-20261203171320-1c25cb02e797
 
 tool (
 	github.com/qiangli/bash/cmd/bash
@@ -101,11 +101,11 @@ require (
 	github.com/pkg/sftp v1.13.10
 	github.com/qiangli/bash v0.0.0-20261201012621-1e0f072dcd43
 	github.com/qiangli/coreutils v0.0.0-20261126163007-96e079612fa5
-	github.com/qiangli/ycode v0.3.1-dev.0.20261203165530-e1b96c32a195
+	github.com/qiangli/ycode v0.3.1-dev.0.20261203171320-1c25cb02e797
 	github.com/qiangli/ycode/examples/genie v0.0.0
-	github.com/qiangli/yoke v0.0.0-20261203164910-401451f50517
-	github.com/qiangli/yoke/external/otel v0.0.0-20261203164910-401451f50517
-	github.com/qiangli/yoke/pkg/core v0.0.0-20261203164910-401451f50517
+	github.com/qiangli/yoke v0.0.0-20261203171245-c182abd31322
+	github.com/qiangli/yoke/external/otel v0.0.0-20261203171245-c182abd31322
+	github.com/qiangli/yoke/pkg/core v0.0.0-20261203171245-c182abd31322
 	github.com/rjeczalik/notify v0.9.3
 	github.com/spf13/cobra v1.10.2
 	github.com/spf13/pflag v1.0.10
@@ -463,9 +463,9 @@ require (
 	github.com/qiangli/gfy v0.0.0-20261121101804-aab4f6fad5be // indirect
 	github.com/qiangli/outpost v0.14.38-0.20261203084014-4456ba15e69d // indirect
 	github.com/qiangli/yamux v0.2.0 // indirect
-	github.com/qiangli/yoke/pkg/llmgw v0.0.0-20261203164910-401451f50517 // indirect
-	github.com/qiangli/yoke/pkg/oci v0.0.0-20261203164910-401451f50517 // indirect
-	github.com/qiangli/yoke/pkg/provider v0.0.0-20261203164910-401451f50517 // indirect
+	github.com/qiangli/yoke/pkg/llmgw v0.0.0-20261203171245-c182abd31322 // indirect
+	github.com/qiangli/yoke/pkg/oci v0.0.0-20261203171245-c182abd31322 // indirect
+	github.com/qiangli/yoke/pkg/provider v0.0.0-20261203171245-c182abd31322 // indirect
 	github.com/quic-go/qpack v0.6.0 // indirect
 	github.com/quic-go/quic-go v0.60.0 // indirect
 	github.com/quic-go/webtransport-go v0.11.1 // indirect
