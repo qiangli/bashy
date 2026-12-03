@@ -240,3 +240,27 @@ func TestAutostartWindowsRegistry(t *testing.T) {
 		t.Fatalf("reuninstall changed=%v err=%v", c, err)
 	}
 }
+
+// The tray item is "Steward" (sprint 780), and the tray never stops the
+// steward: closing its window or quitting the tray leaves it running.
+func TestStewardMenuItemAndTrayNeverStopsTheSteward(t *testing.T) {
+	if stewardMenuTitle != "Steward" {
+		t.Fatalf("menu title = %q, want Steward", stewardMenuTitle)
+	}
+	files, err := filepath.Glob("*.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range files {
+		if strings.HasSuffix(f, "_test.go") {
+			continue
+		}
+		b, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(b), `"steward", "stop"`) || strings.Contains(string(b), "api/steward/stop") {
+			t.Fatalf("%s stops the steward; the tray must leave it running", f)
+		}
+	}
+}

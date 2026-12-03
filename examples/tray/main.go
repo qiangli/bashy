@@ -174,6 +174,14 @@ func adminURL() (string, error) {
 	return u, validURL(u)
 }
 
+// The Steward item opens one window: the private chat with the steward, with
+// controls to switch its agent and start or stop it (sprint 780). Closing the
+// window, or quitting the tray, leaves the steward as it is.
+const (
+	stewardMenuTitle   = "Steward"
+	stewardMenuTooltip = "Chat with the steward, switch its agent, start or stop it"
+)
+
 func stewardURL() (*url.URL, error) {
 	addr := strings.TrimSpace(os.Getenv("BASHY_MEET_ADDR"))
 	if addr == "" {
@@ -332,8 +340,8 @@ func (t *tray) run(items []extraItem, admin string, steward *url.URL) {
 		t.admin = systray.AddMenuItem("Admin", "Open outpost admin")
 		t.admin.Disable()
 		t.apps = systray.AddMenuItem("Apps", "Open bashy apps")
-		const stewardTitle = "Chat with steward"
-		chat := systray.AddMenuItem(stewardTitle, "Open your private chat with the steward")
+		const stewardTitle = stewardMenuTitle
+		chat := systray.AddMenuItem(stewardTitle, stewardMenuTooltip)
 		t.hub = systray.AddMenuItemCheckbox("Browser hubs (not running)", "Turn every bashy browser hub (Chrome, Edge) on or off; they keep running, off refuses the extensions and agents", false)
 		t.hub.Disable()
 		for _, it := range items {
