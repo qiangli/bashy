@@ -83,6 +83,7 @@ type stewardHandoffState struct {
 // which tenure, reachable where.
 type stewardSession struct {
 	SchemaVersion string `json:"schema_version"`
+	Front         string `json:"front,omitempty"`
 
 	Agent      string `json:"agent"` // canonical fleet name, e.g. claude-opus5
 	Nick       string `json:"nick,omitempty"`
