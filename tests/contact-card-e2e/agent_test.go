@@ -56,7 +56,7 @@ func TestSeedAgents(t *testing.T) {
 		CLI: fleet.ToolCLI{
 			Binary: "/state/fixture-agent",
 			Launch: fleet.ToolLaunch{
-				Exec: "fixture-agent {prompt}", ACPExec: "fixture-agent",
+				Exec: "fixture-agent --model {model} {prompt}", ACPExec: "fixture-agent --model {model}",
 			},
 		},
 	}); err != nil {
