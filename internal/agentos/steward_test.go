@@ -4,8 +4,12 @@
 package agentos
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"io"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -14,8 +18,10 @@ import (
 
 	"github.com/qiangli/yoke/pkg/board"
 	"github.com/qiangli/yoke/pkg/bus"
+	"github.com/qiangli/yoke/pkg/chat"
 	"github.com/qiangli/yoke/pkg/fleet"
 	"github.com/qiangli/yoke/pkg/meet"
+	"github.com/qiangli/yoke/pkg/role"
 	"github.com/qiangli/yoke/pkg/steward"
 )
 
@@ -485,4 +491,407 @@ func stewardTestCommand(t *testing.T) *cobra.Command {
 	}
 	root.AddCommand(newStewardStartCmd(), newStewardStopCmd())
 	return root
+}
+
+func hermeticStewardEnv(t *testing.T) (meetDir string) {
+	t.Helper()
+	meetDir = t.TempDir()
+	t.Setenv("BASHY_MEET_DIR", meetDir)
+	t.Setenv("BASHY_MEET_ROOMS_FILE", "")
+	t.Setenv("BASHY_STEWARD_DIR", t.TempDir())
+	t.Setenv("BASHY_MB_DIR", t.TempDir())
+	t.Setenv("BASHY_HANDOFF_DIR", t.TempDir())
+	t.Setenv("BASHY_ROOM_DIR", t.TempDir())
+	return meetDir
+}
+
+func writeTestRoomsJSON(t *testing.T, meetDir string, rooms []meet.PermanentRoomConfig) {
+	t.Helper()
+	payload := struct {
+		Schema string                     `json:"schema"`
+		Rooms  []meet.PermanentRoomConfig `json:"rooms"`
+	}{
+		Schema: "bashy-meet-permanent-rooms-v1",
+		Rooms:  rooms,
+	}
+	b, err := json.Marshal(payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(meetDir, "rooms.json"), b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestStewardStartAgentFromConfigReadsConfiguredPermanentRoom(t *testing.T) {
+	meetDir := hermeticStewardEnv(t)
+	writeTestRoomsJSON(t, meetDir, []meet.PermanentRoomConfig{
+		{Name: "ops", Topic: "Ops", Agent: "wrong-room-agent"},
+		{Name: "steward", Topic: "Steward", Agent: "codex-gpt-5.5", Band: 4},
+	})
+
+	oldSelect, oldSpawn := selectHostStewardAgent, spawnStewardChild
+	t.Cleanup(func() {
+		selectHostStewardAgent = oldSelect
+		spawnStewardChild = oldSpawn
+	})
+
+	var gotName, gotTool string
+	var gotBand int
+	selectHostStewardAgent = func(name, tool string, band int) (*stewardSelection, error) {
+		gotName, gotTool, gotBand = name, tool, band
+		return &stewardSelection{
+			Chosen:   stewardCandidate{Name: name, Binding: "codex:gpt-5.5", Band: 4},
+			Explicit: true,
+			Why:      "named by the operator",
+		}, nil
+	}
+	var spawnedOpt stewardStartOptions
+	spawnStewardChild = func(opt stewardStartOptions, _ string) (int, error) {
+		spawnedOpt = opt
+		return 4242, nil
+	}
+
+	cmd := newStewardStartCmd()
+	var out, errBuf bytes.Buffer
+	cmd.SetOut(&out)
+	cmd.SetErr(&errBuf)
+	cmd.SetArgs([]string{"--agent-from-config", "--no-seat"})
+	if err := cmd.Execute(); err != nil {
+		t.Fatalf("steward start --agent-from-config failed: %v\nstderr:\n%s", err, errBuf.String())
+	}
+	if gotName != "codex-gpt-5.5" || gotTool != "" || gotBand != 0 {
+		t.Fatalf("selector args = (%q, %q, %d), want (\"codex-gpt-5.5\", \"\", 0)", gotName, gotTool, gotBand)
+	}
+	if spawnedOpt.AgentName != "codex-gpt-5.5" {
+		t.Fatalf("spawned AgentName = %q, want codex-gpt-5.5", spawnedOpt.AgentName)
+	}
+	sess, err := loadStewardSession()
+	if err != nil || sess == nil {
+		t.Fatalf("loadStewardSession = %+v, %v", sess, err)
+	}
+	if sess.Agent != "codex-gpt-5.5" || !strings.Contains(sess.WhyChosen, "rooms.json") {
+		t.Fatalf("saved session = %+v", sess)
+	}
+
+	// Malformed rooms.json fails closed when --agent-from-config is requested.
+	if err := os.WriteFile(filepath.Join(meetDir, "rooms.json"), []byte(`{"schema":"wrong"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_ = clearStewardSession()
+	badCmd := newStewardStartCmd()
+	badCmd.SetOut(io.Discard)
+	badCmd.SetErr(io.Discard)
+	badCmd.SetArgs([]string{"--agent-from-config", "--no-seat"})
+	if err := badCmd.Execute(); err == nil {
+		t.Fatal("malformed rooms.json should fail closed under --agent-from-config")
+	}
+}
+
+func TestStewardStartAgentFromConfigFallsBackWhenEmptyOrMissing(t *testing.T) {
+	t.Run("missing_rooms_json", func(t *testing.T) {
+		hermeticStewardEnv(t)
+
+		oldSelect, oldSpawn := selectHostStewardAgent, spawnStewardChild
+		t.Cleanup(func() {
+			selectHostStewardAgent = oldSelect
+			spawnStewardChild = oldSpawn
+		})
+
+		var gotName, gotTool string
+		var gotBand int
+		selectHostStewardAgent = func(name, tool string, band int) (*stewardSelection, error) {
+			gotName, gotTool, gotBand = name, tool, band
+			return &stewardSelection{
+				Chosen: stewardCandidate{Name: "fallback-agent", Binding: "claude:opus5", Band: 4},
+				Why:    "strongest cost-aware match",
+			}, nil
+		}
+		spawnStewardChild = func(stewardStartOptions, string) (int, error) { return 5151, nil }
+
+		cmd := newStewardStartCmd()
+		cmd.SetOut(io.Discard)
+		cmd.SetErr(io.Discard)
+		cmd.SetArgs([]string{"--agent-from-config", "--band", "3", "--no-seat"})
+		if err := cmd.Execute(); err != nil {
+			t.Fatal(err)
+		}
+		if gotName != "" || gotTool != "" || gotBand != 3 {
+			t.Fatalf("fallback selector args = (%q, %q, %d), want (\"\", \"\", 3)", gotName, gotTool, gotBand)
+		}
+		sess, err := loadStewardSession()
+		if err != nil || sess == nil || sess.Agent != "fallback-agent" {
+			t.Fatalf("fallback session = %+v, %v", sess, err)
+		}
+	})
+
+	t.Run("empty_steward_agent_in_rooms_json", func(t *testing.T) {
+		meetDir := hermeticStewardEnv(t)
+		writeTestRoomsJSON(t, meetDir, []meet.PermanentRoomConfig{
+			{Name: "steward", Topic: "Host Steward", Agent: "   "},
+		})
+
+		oldSelect, oldSpawn := selectHostStewardAgent, spawnStewardChild
+		t.Cleanup(func() {
+			selectHostStewardAgent = oldSelect
+			spawnStewardChild = oldSpawn
+		})
+
+		var gotName string
+		var gotBand int
+		selectHostStewardAgent = func(name, _ string, band int) (*stewardSelection, error) {
+			gotName, gotBand = name, band
+			return &stewardSelection{
+				Chosen: stewardCandidate{Name: "auto-picked", Binding: "codex:gpt-5.5", Band: 4},
+				Why:    "strongest cost-aware match",
+			}, nil
+		}
+		spawnStewardChild = func(stewardStartOptions, string) (int, error) { return 6161, nil }
+
+		cmd := newStewardStartCmd()
+		cmd.SetOut(io.Discard)
+		cmd.SetErr(io.Discard)
+		cmd.SetArgs([]string{"--agent-from-config", "--no-seat"})
+		if err := cmd.Execute(); err != nil {
+			t.Fatal(err)
+		}
+		if gotName != "" || gotBand != 0 {
+			t.Fatalf("empty config selector args = (%q, %d), want (\"\", 0)", gotName, gotBand)
+		}
+	})
+}
+
+func TestStewardStartExplicitAgentPrecedesConfig(t *testing.T) {
+	meetDir := hermeticStewardEnv(t)
+	writeTestRoomsJSON(t, meetDir, []meet.PermanentRoomConfig{
+		{Name: "steward", Topic: "Steward", Agent: "configured-agent"},
+	})
+
+	oldSelect, oldSpawn := selectHostStewardAgent, spawnStewardChild
+	t.Cleanup(func() {
+		selectHostStewardAgent = oldSelect
+		spawnStewardChild = oldSpawn
+	})
+
+	var gotName string
+	selectHostStewardAgent = func(name, tool string, band int) (*stewardSelection, error) {
+		gotName = name
+		if tool != "" || band != 0 {
+			t.Fatalf("unexpected band/tool with explicit agent: %q %d", tool, band)
+		}
+		return &stewardSelection{
+			Chosen:   stewardCandidate{Name: name, Binding: "claude:opus5", Band: 4},
+			Explicit: true,
+			Why:      "named by the operator",
+		}, nil
+	}
+	spawnStewardChild = func(stewardStartOptions, string) (int, error) { return 7171, nil }
+
+	cmd := newStewardStartCmd()
+	cmd.SetOut(io.Discard)
+	cmd.SetErr(io.Discard)
+	cmd.SetArgs([]string{"--agent-from-config", "--agent", "explicit-agent", "--no-seat"})
+	if err := cmd.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	if gotName != "explicit-agent" {
+		t.Fatalf("selected agent = %q, want explicit-agent", gotName)
+	}
+	sess, err := loadStewardSession()
+	if err != nil || sess == nil || sess.Agent != "explicit-agent" || sess.WhyChosen != "named by the operator" {
+		t.Fatalf("saved session = %+v, %v", sess, err)
+	}
+}
+
+type fakeStewardChatSession struct {
+	live   bool
+	said   []string
+	quit   bool
+	closed bool
+	onSay  func(string)
+}
+
+func (f *fakeStewardChatSession) Say(text string) error {
+	f.said = append(f.said, text)
+	if f.onSay != nil {
+		f.onSay(text)
+	}
+	return nil
+}
+
+func (f *fakeStewardChatSession) WaitIdle(context.Context, time.Duration) error { return nil }
+func (f *fakeStewardChatSession) Live() bool                                    { return f.live }
+func (f *fakeStewardChatSession) Quit() error                                   { f.quit = true; f.live = false; return nil }
+func (f *fakeStewardChatSession) Close()                                        { f.closed = true }
+
+func TestStewardStartForegroundRunsInProcessWithoutSpawningAndReleasesCleanly(t *testing.T) {
+	meetDir := hermeticStewardEnv(t)
+	writeTestRoomsJSON(t, meetDir, []meet.PermanentRoomConfig{
+		{Name: "steward", Topic: "Steward", Agent: "foreground-steward"},
+	})
+
+	oldSelect, oldSpawn := selectHostStewardAgent, spawnStewardChild
+	oldAcquire, oldRelease, oldHeartbeat := acquireHostStewardSeat, releaseHostStewardSeat, heartbeatHostStewardSeat
+	oldChat := startStewardChat
+	oldOpenRoom, oldCloseRoom := steward.OpenRoom, steward.CloseRoom
+	t.Cleanup(func() {
+		selectHostStewardAgent, spawnStewardChild = oldSelect, oldSpawn
+		acquireHostStewardSeat, releaseHostStewardSeat, heartbeatHostStewardSeat = oldAcquire, oldRelease, oldHeartbeat
+		startStewardChat = oldChat
+		steward.OpenRoom, steward.CloseRoom = oldOpenRoom, oldCloseRoom
+	})
+
+	selectHostStewardAgent = func(name, _ string, _ int) (*stewardSelection, error) {
+		return &stewardSelection{
+			Chosen:   stewardCandidate{Name: name, Binding: "claude:opus5", Band: 4},
+			Explicit: true,
+			Why:      "named by the operator",
+		}, nil
+	}
+	spawnStewardChild = func(stewardStartOptions, string) (int, error) {
+		t.Fatal("--foreground must not spawn a detached child supervisor")
+		return 0, nil
+	}
+	var acquiredFor string
+	acquireHostStewardSeat = func(_ io.Writer, agent string) (uint64, error) {
+		acquiredFor = agent
+		return 42, nil
+	}
+	heartbeatHostStewardSeat = func(uint64) error { return nil }
+	var releasedEpoch uint64
+	var releaseReason string
+	releaseHostStewardSeat = func(epoch uint64, note string) error {
+		releasedEpoch, releaseReason = epoch, note
+		return nil
+	}
+	var openedHolder, closedHolder string
+	steward.OpenRoom = func(a role.Assignment, holder string) (*role.Contact, error) {
+		openedHolder = holder
+		return &role.Contact{Kind: "meet-permanent", Ref: "steward", Room: 1, Topic: a.Topic(), Holder: holder}, nil
+	}
+	steward.CloseRoom = func(_ *role.Contact, holder string) error {
+		closedHolder = holder
+		return nil
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	fakeChat := &fakeStewardChatSession{live: true}
+	var runningSess *stewardSession
+	var chatAgent string
+	startStewardChat = func(_ context.Context, agent string, opts chat.SessionOptions) (stewardChatSession, error) {
+		chatAgent = agent
+		if opts.Mode != "steward" || opts.Attended {
+			t.Fatalf("unexpected chat options: %+v", opts)
+		}
+		var err error
+		runningSess, _, err = liveStewardSession()
+		if err != nil {
+			t.Fatal(err)
+		}
+		// Once the session is live in-process, trigger a clean supervisor stop.
+		cancel()
+		return fakeChat, nil
+	}
+
+	cmd := newStewardStartCmd()
+	var out, errBuf bytes.Buffer
+	cmd.SetOut(&out)
+	cmd.SetErr(&errBuf)
+	cmd.SetArgs([]string{"--foreground", "--agent-from-config", "--sidecar=false", "--mediator=false"})
+	if err := cmd.ExecuteContext(ctx); err != nil {
+		t.Fatalf("foreground steward start failed: %v\nstderr:\n%s", err, errBuf.String())
+	}
+
+	if acquiredFor != "foreground-steward" || chatAgent != "foreground-steward" {
+		t.Fatalf("acquired=%q chatAgent=%q, want foreground-steward", acquiredFor, chatAgent)
+	}
+	if runningSess == nil || runningSess.SupervisorPID != os.Getpid() || !runningSess.SeatHeld || runningSess.Epoch != 42 {
+		t.Fatalf("in-process session while running = %+v, want pid=%d epoch=42", runningSess, os.Getpid())
+	}
+	if openedHolder != "foreground-steward" || closedHolder != "foreground-steward" {
+		t.Fatalf("room lifecycle opened=%q closed=%q, want foreground-steward", openedHolder, closedHolder)
+	}
+	if releasedEpoch != 42 || !strings.Contains(releaseReason, "stop requested") {
+		t.Fatalf("seat release = epoch %d (%q), want 42 (stop requested)", releasedEpoch, releaseReason)
+	}
+	if len(fakeChat.said) != 1 || !strings.Contains(fakeChat.said[0], "bashy handoff --as steward") {
+		t.Fatalf("wrap-up did not ask live agent for handoff note: %+v", fakeChat.said)
+	}
+	if !fakeChat.quit || !fakeChat.closed {
+		t.Fatalf("chat session cleanup: quit=%v closed=%v", fakeChat.quit, fakeChat.closed)
+	}
+	if after, err := loadStewardSession(); err != nil || after != nil {
+		t.Fatalf("session record not cleared on exit: %+v, %v", after, err)
+	}
+	outcome, err := loadStewardOutcome()
+	if err != nil || outcome == nil {
+		t.Fatalf("stop outcome missing: %+v, %v", outcome, err)
+	}
+	if !outcome.SeatReleased || !outcome.RoomClosed || !outcome.NoteWritten {
+		t.Fatalf("unexpected stop outcome: %+v", outcome)
+	}
+}
+
+func TestStewardStartForegroundReleasesAndFailsOnUnexpectedAgentExit(t *testing.T) {
+	hermeticStewardEnv(t)
+
+	oldSelect, oldSpawn := selectHostStewardAgent, spawnStewardChild
+	oldAcquire, oldRelease := acquireHostStewardSeat, releaseHostStewardSeat
+	oldChat, oldPoll := startStewardChat, stewardLivenessPoll
+	oldOpenRoom, oldCloseRoom := steward.OpenRoom, steward.CloseRoom
+	t.Cleanup(func() {
+		selectHostStewardAgent, spawnStewardChild = oldSelect, oldSpawn
+		acquireHostStewardSeat, releaseHostStewardSeat = oldAcquire, oldRelease
+		startStewardChat, stewardLivenessPoll = oldChat, oldPoll
+		steward.OpenRoom, steward.CloseRoom = oldOpenRoom, oldCloseRoom
+	})
+
+	stewardLivenessPoll = 10 * time.Millisecond
+	selectHostStewardAgent = func(name, _ string, _ int) (*stewardSelection, error) {
+		return &stewardSelection{
+			Chosen:   stewardCandidate{Name: name, Binding: "codex:gpt-5.5", Band: 4},
+			Explicit: true,
+			Why:      "named by the operator",
+		}, nil
+	}
+	spawnStewardChild = func(stewardStartOptions, string) (int, error) {
+		t.Fatal("--foreground must not spawn")
+		return 0, nil
+	}
+	acquireHostStewardSeat = func(io.Writer, string) (uint64, error) { return 9, nil }
+	var releasedEpoch uint64
+	releaseHostStewardSeat = func(epoch uint64, _ string) error {
+		releasedEpoch = epoch
+		return nil
+	}
+	var roomClosed bool
+	steward.OpenRoom = func(a role.Assignment, holder string) (*role.Contact, error) {
+		return &role.Contact{Kind: "meet-permanent", Ref: "steward", Room: 1, Topic: a.Topic(), Holder: holder}, nil
+	}
+	steward.CloseRoom = func(*role.Contact, string) error {
+		roomClosed = true
+		return nil
+	}
+
+	fakeChat := &fakeStewardChatSession{live: false}
+	startStewardChat = func(context.Context, string, chat.SessionOptions) (stewardChatSession, error) {
+		return fakeChat, nil
+	}
+
+	cmd := newStewardStartCmd()
+	cmd.SetOut(io.Discard)
+	cmd.SetErr(io.Discard)
+	cmd.SetArgs([]string{"--foreground", "--agent", "crashed-steward", "--sidecar=false", "--mediator=false"})
+	err := cmd.Execute()
+	if err == nil || !strings.Contains(err.Error(), "the agent exited") {
+		t.Fatalf("expected non-zero exit error when agent dies under --foreground, got %v", err)
+	}
+	if releasedEpoch != 9 || !roomClosed {
+		t.Fatalf("cleanup on unexpected exit: releasedEpoch=%d roomClosed=%v", releasedEpoch, roomClosed)
+	}
+	if after, _ := loadStewardSession(); after != nil {
+		t.Fatalf("session record still present after unexpected exit: %+v", after)
+	}
 }

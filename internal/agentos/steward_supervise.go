@@ -11,6 +11,7 @@ import (
 	"os/signal"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/qiangli/yoke/pkg/bus"
@@ -51,9 +52,37 @@ const (
 	stewardPushGiveUpAfter = 2
 )
 
-// runStewardSupervisor is the detached child's whole life. It returns only when
-// the session ends or a stop is requested.
+type stewardChatSession interface {
+	Say(text string) error
+	WaitIdle(ctx context.Context, quiet time.Duration) error
+	Live() bool
+	Quit() error
+	Close()
+}
+
+var (
+	startStewardChat = func(ctx context.Context, agent string, opts chat.SessionOptions) (stewardChatSession, error) {
+		return chat.Start(ctx, agent, opts)
+	}
+	stewardLivenessPoll = stewardLivenessEvery
+)
+
+type stewardSyncWriter struct {
+	mu sync.Mutex
+	w  io.Writer
+}
+
+func (s *stewardSyncWriter) Write(p []byte) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.w.Write(p)
+}
+
+// runStewardSupervisor is the supervisor's whole life (either spawned by start
+// or run in-process under --foreground). It returns only when the session ends
+// or a stop is requested.
 func runStewardSupervisor(ctx context.Context, errW io.Writer, opt stewardStartOptions) error {
+	errW = &stewardSyncWriter{w: errW}
 	sess, err := loadStewardSession()
 	if err != nil {
 		return err
@@ -86,7 +115,7 @@ func runStewardSupervisor(ctx context.Context, errW io.Writer, opt stewardStartO
 
 	fmt.Fprintf(errW, "steward: launching %s (%s) as the host steward\n", sess.Agent, sess.Binding)
 
-	agentSession, err := chat.Start(sessCtx, sess.Agent, chat.SessionOptions{
+	agentSession, err := startStewardChat(sessCtx, sess.Agent, chat.SessionOptions{
 		Prompt: brief,
 		Cwd:    sess.Cwd,
 		// Mode labels the host-room card, so `bashy chat sessions` shows WHAT
@@ -102,6 +131,12 @@ func runStewardSupervisor(ctx context.Context, errW io.Writer, opt stewardStartO
 		AllowUnsafe:  opt.Yolo,
 	})
 	if err != nil {
+		if line := steward.ReleaseRoom(sess.Agent); line != "" {
+			fmt.Fprint(errW, line)
+		}
+		if sess.SeatHeld && sess.Epoch > 0 && !opt.KeepSeat {
+			_ = releaseHostStewardSeat(sess.Epoch, "steward start: agent would not start")
+		}
 		_ = clearStewardSession()
 		return fmt.Errorf("steward: the agent would not start: %w", err)
 	}
@@ -109,24 +144,39 @@ func runStewardSupervisor(ctx context.Context, errW io.Writer, opt stewardStartO
 
 	fmt.Fprintf(errW, "steward: %s is live; reachable on bus %s\n", sess.Agent, sess.Topic)
 
+	bgCtx, stopBG := context.WithCancel(stopCtx)
+	var bgWG sync.WaitGroup
+
 	// THE SIDECAR. It is the existing bus sidecar, hosted here rather than
 	// reimplemented — see stewardRunSidecar for why this process is where it
 	// belongs.
 	if opt.Sidecar {
-		go stewardRunSidecar(stopCtx, errW, sess)
+		bgWG.Add(1)
+		go func() {
+			defer bgWG.Done()
+			stewardRunSidecar(bgCtx, errW, sess)
+		}()
 	}
 
-	stopReason := stewardWatch(stopCtx, errW, agentSession, sess, opt)
+	stopReason := stewardWatch(stopCtx, bgCtx, &bgWG, errW, agentSession, sess, opt)
+	stopBG()
+	bgWG.Wait()
 
 	// The agent is still up here — that is the point of sessCtx — so the
 	// wrap-up has somebody to ask. endSession fires on the deferred cancel,
 	// after the note has landed and the seat has been released.
-	return stewardWrapUp(errW, agentSession, sess, opt, stopReason)
+	if err := stewardWrapUp(errW, agentSession, sess, opt, stopReason); err != nil {
+		return err
+	}
+	if opt.Foreground && stopCtx.Err() == nil && stopReason == "the agent exited" {
+		return fmt.Errorf("steward: %s", stopReason)
+	}
+	return nil
 }
 
 // stewardWatch is the steady state: heartbeat the seat, nudge on new messages, and
 // notice if the agent dies. It returns why it stopped.
-func stewardWatch(ctx context.Context, errW io.Writer, s *chat.Session, sess *stewardSession, opt stewardStartOptions) string {
+func stewardWatch(ctx, bgCtx context.Context, bgWG *sync.WaitGroup, errW io.Writer, s stewardChatSession, sess *stewardSession, opt stewardStartOptions) string {
 	// THE MESSAGE WATCH RUNS IN ITS OWN GOROUTINE, and this is not tidiness.
 	//
 	// Delivering a nudge waits for a turn boundary — up to --nudge-wait, ten
@@ -136,11 +186,15 @@ func stewardWatch(ctx context.Context, errW io.Writer, s *chat.Session, sess *st
 	// healthy, and the next agent along could claim it out from under a working
 	// steward. The supervisor exists to hold liveness; letting a message nudge take
 	// liveness down would invert its entire purpose.
-	go stewardWatchMessages(ctx, errW, s, sess, opt)
+	bgWG.Add(1)
+	go func() {
+		defer bgWG.Done()
+		stewardWatchMessages(bgCtx, errW, s, sess, opt)
+	}()
 
 	heartbeat := time.NewTicker(stewardHeartbeatEvery)
 	defer heartbeat.Stop()
-	alive := time.NewTicker(stewardLivenessEvery)
+	alive := time.NewTicker(stewardLivenessPoll)
 	defer alive.Stop()
 
 	for {
@@ -153,7 +207,7 @@ func stewardWatch(ctx context.Context, errW io.Writer, s *chat.Session, sess *st
 			}
 		case <-heartbeat.C:
 			if sess.SeatHeld && sess.Epoch > 0 {
-				if err := stewardHeartbeat(sess.Epoch); err != nil {
+				if err := heartbeatHostStewardSeat(sess.Epoch); err != nil {
 					// A FENCED HEARTBEAT IS THE END OF THE TENURE, not a
 					// transient error: somebody took the seat over. Say so and
 					// stand down rather than keep running as a steward the host
@@ -169,7 +223,7 @@ func stewardWatch(ctx context.Context, errW io.Writer, s *chat.Session, sess *st
 // stewardWatchMessages is the relay half: poll the two channels, triage, and nudge
 // at a turn boundary. It never returns a stop reason — it cannot end the
 // session, only inform it.
-func stewardWatchMessages(ctx context.Context, errW io.Writer, s *chat.Session, sess *stewardSession, opt stewardStartOptions) {
+func stewardWatchMessages(ctx context.Context, errW io.Writer, s stewardChatSession, sess *stewardSession, opt stewardStartOptions) {
 	// OPEN THE BOARD CURSOR FIRST, and note WHICH name it opens under.
 	//
 	// The message board addresses AGENTS by name (`bashy mb send codex-gpt-5.5
@@ -301,7 +355,7 @@ func stewardWatchMessages(ctx context.Context, errW io.Writer, s *chat.Session, 
 // never got a note is a different event from a clean handover, and the outcome
 // file says which one it was — because the next steward reads the note, and a
 // note that was never written must not look like one that was.
-func stewardWrapUp(errW io.Writer, s *chat.Session, sess *stewardSession, opt stewardStartOptions, reason string) error {
+func stewardWrapUp(errW io.Writer, s stewardChatSession, sess *stewardSession, opt stewardStartOptions, reason string) error {
 	out := &stewardStopOutcome{Agent: sess.Agent, StoppedAt: time.Now().UTC(), Detail: reason}
 	since := time.Now().UTC().Add(-time.Second)
 
@@ -357,7 +411,7 @@ func stewardWrapUp(errW io.Writer, s *chat.Session, sess *stewardSession, opt st
 	}
 
 	if sess.SeatHeld && sess.Epoch > 0 && !opt.KeepSeat {
-		if err := stewardRelease(sess.Epoch, "steward stop: "+reason); err != nil {
+		if err := releaseHostStewardSeat(sess.Epoch, "steward stop: "+reason); err != nil {
 			fmt.Fprintf(errW, "steward: the seat could not be released (%v) — it will lapse on its own\n", err)
 		} else {
 			out.SeatReleased = true
