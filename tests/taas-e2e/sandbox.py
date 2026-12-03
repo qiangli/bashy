@@ -496,7 +496,11 @@ def local_mcp_offer_ledger(c):
             "name": "offer_ledger", "arguments": {"by": "member"}}})
         result = rpc_reply(raw).get("result") or {}
         check(status == 200 and not result.get("isError"), "offer_ledger MCP tool answered on C")
-        return result.get("structuredContent") or {}
+        # Registered typed tools answer with the run envelope {exit_code,
+        # stderr, stdout}; offer_ledger's stdout is the dhnt-usage-ledger-v1 document.
+        envelope = result.get("structuredContent") or {}
+        check(envelope.get("exit_code") == 0, f"offer_ledger MCP run succeeded: {envelope.get('stderr', '')}")
+        return json.loads(envelope.get("stdout") or "{}")
     finally:
         proc.terminate()
         proc.wait(timeout=30)
