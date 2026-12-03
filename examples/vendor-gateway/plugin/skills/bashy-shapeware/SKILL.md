@@ -6,7 +6,7 @@ compatibility: Requires a Streamable HTTP MCP client with OAuth authorization co
 metadata:
   lifecycle: "wish -> check -> preview -> owner approval -> undo"
   shape-tools: "shape_list shape_show shape_diff shape_wish shape_verify shape_preview shape_approve shape_undo apps_list app_open approve"
-  mcp-endpoint: "https://ai.dhnt.io/mcp"
+  mcp-endpoint: "https://ai.dhnt.io/mcp/shape"
 ---
 
 # One shapeable workflow, solo first
@@ -71,7 +71,7 @@ files, previews and public evidence. Do not bypass refusals.
 
 ## Connection
 
-Both vendors use `https://ai.dhnt.io/mcp`. Discover protected-resource
+Both vendors use `https://ai.dhnt.io/mcp/shape`. Discover protected-resource
 metadata at `https://ai.dhnt.io/.well-known/oauth-protected-resource` and
 follow its advertised authorization server. Use authorization code with
 PKCE S256, exact redirect URI and resource audience. Select CIMD or dynamic

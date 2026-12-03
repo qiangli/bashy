@@ -4,7 +4,7 @@
   "description": "Shape Bashy apps through the gateway MCP server.",
   "mcpServers": {
     "bashy-gateway": {
-      "httpUrl": "https://ai.dhnt.io/mcp"
+      "httpUrl": "https://ai.dhnt.io/mcp/shape"
     }
   }
 }

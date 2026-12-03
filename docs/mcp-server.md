@@ -18,6 +18,8 @@ Full synopsis:
            bashy mcp tools [--tools default|all|site|NAME,...] [--json]
            bashy mcp connect URL [--account REF] [--json]
 
+Hosted, `https://ai.dhnt.io/mcp/shape` is the shaping-only profile the vendor plugin points at, while `https://ai.dhnt.io/mcp` is the full gateway the connect code uses.
+
 ## Compatibility floor: `list_tools`, `run_tool`, `server_info`
 
 Every profile exposes these three tools:
