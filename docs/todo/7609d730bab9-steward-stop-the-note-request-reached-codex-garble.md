@@ -3,9 +3,10 @@ id: 7609d730bab9
 kind: task
 title: 'steward stop: the note request reached codex garbled, so no handoff note was written'
 seq: 3388
-status: todo
+status: done
 priority: p1
 created: 2026-12-03T15:25:54.700081Z
+closed: 2026-12-03T15:27:06.129181Z
 ---
 
 Seen 2026-12-03 on the dev box (steward codex-gpt6-astra, epoch 4). steward stop asked for the note at 15:23:00Z; the agent replied in 7 s 'I haven't run a handoff ... Which handoff command does ...' and bashy wrote the MECHANICAL fallback note.
