@@ -22,9 +22,13 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// TestGenieAppsE2E is an opt-in native gate. Use the candidate Bashy binary
-// on each host. The fixture model listens only on loopback.
-func TestGenieAppsE2E(t *testing.T) {
+type genieAppsTestHome struct {
+	bin, root, workspace, home, state, binDir string
+	env                                       []string
+}
+
+func newGenieAppsTestHome(t *testing.T) genieAppsTestHome {
+	t.Helper()
 	bin := os.Getenv("GENIE_APPS_E2E_BIN")
 	if bin == "" {
 		t.Skip("set GENIE_APPS_E2E_BIN to the candidate Bashy binary")
@@ -73,7 +77,15 @@ func TestGenieAppsE2E(t *testing.T) {
 	if out, err := goEnv.CombinedOutput(); err != nil {
 		t.Fatalf("set fixture Go configuration: %v\n%s", err, out)
 	}
-	state := filepath.Join(home, ".bashy")
+	return genieAppsTestHome{bin: bin, root: root, workspace: workspace, home: home,
+		state: filepath.Join(home, ".bashy"), binDir: binDir, env: env}
+}
+
+// TestGenieAppsE2E is an opt-in native gate. Use the candidate Bashy binary
+// on each host. The fixture model listens only on loopback.
+func TestGenieAppsE2E(t *testing.T) {
+	scratch := newGenieAppsTestHome(t)
+	bin, root, workspace, home, state, binDir, env := scratch.bin, scratch.root, scratch.workspace, scratch.home, scratch.state, scratch.binDir, scratch.env
 	const fixture = "Fixture Calendar F783"
 	const booking = "FIXTURE_BOOKED"
 	const fixtureOwner = "BASHY_PRINCIPAL=dhnt:human/fixture-owner"
