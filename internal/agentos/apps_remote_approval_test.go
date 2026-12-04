@@ -106,19 +106,21 @@ func TestAppsAddGatewayRemoteApproval(t *testing.T) {
 		stdout, stderr, exit := captureCommandAdapterRun(t, "examples", "apps", "apps",
 			[]string{"add", "--json", "--", "Fixture Calendar"})
 		var result struct {
-			Status     string
-			Approval   string
-			ApprovalID string `json:"approval_id"`
-			Digest     string
-			ApprovalToken string `json:"approval_token"`
+			Status        string
+			Approval      string
+			ApprovalID    string `json:"approval_id"`
+			Digest        string
+			ApprovalToken string            `json:"approval_token"`
+			Approve       map[string]string `json:"approve"`
 		}
 		if err := json.Unmarshal([]byte(stdout), &result); err != nil || exit != wantExit || result.Status != wantStatus {
 			t.Fatalf("apps add: want %s/%d, got exit %d, stdout=%q, stderr=%q", wantStatus, wantExit, exit, stdout, stderr)
 		}
-		if wantStatus == "gated" && (result.ApprovalID == "" || result.ApprovalID != result.Approval || len(result.Digest) != 64 || len(result.ApprovalToken) != 8) {
+		if wantStatus == "gated" && (result.ApprovalID == "" || result.ApprovalID != result.Approval || len(result.Digest) != 64 || len(result.ApprovalToken) != 8 ||
+			result.Approve["approval_id"] != result.ApprovalID || result.Approve["digest"] != result.ApprovalToken) {
 			t.Fatalf("gated response: %s", stdout)
 		}
-		return result.ApprovalID, result.ApprovalToken
+		return result.Approve["approval_id"], result.Approve["digest"]
 	}
 	t.Setenv("BASHY_TEST_APPS_SITE_IDENTITY", "original")
 	id, digest := add("gated", 0)

@@ -2484,6 +2484,9 @@ type ActionResult struct {
 	NextAction string        `json:"next_action,omitempty"`
 	Digest     string        `json:"digest,omitempty"`
 	ApprovalToken string     `json:"approval_token,omitempty"`
+	// Approve is what the caller passes, unchanged, to the approve tool or to
+	// bashy approve: the approval id and the short token the machine checks.
+	Approve map[string]string `json:"approve,omitempty"`
 	ApprovalID string        `json:"approval_id,omitempty"`
 	Approval   string        `json:"approval,omitempty"`
 	Command    []string      `json:"command,omitempty"`
@@ -2949,6 +2952,7 @@ func act(verb, name, bashy, home string, c Config, starters []Record, day time.T
 		if !yes {
 			out.Status = "gated"
 			out.ApprovalToken = approvalDigest(verb, out.Digest)
+			out.Approve = map[string]string{"approval_id": out.ApprovalID, "digest": out.ApprovalToken}
 			return out, nil
 		}
 		if e = audit(home, verb, name, "started", row.Digest); e != nil {
@@ -3119,6 +3123,7 @@ func act(verb, name, bashy, home string, c Config, starters []Record, day time.T
 	if !yes {
 		out.Status = "gated"
 		out.ApprovalToken = approvalDigest(verb, out.Digest)
+		out.Approve = map[string]string{"approval_id": out.ApprovalID, "digest": out.ApprovalToken}
 		return out, nil
 	}
 	if e = audit(home, verb, name, "approved", out.Digest); e != nil {
@@ -3485,6 +3490,7 @@ func buildAction(out ActionResult, v Candidate, bashy, home string, c Config, do
 	if !yes {
 		out.Status = "gated"
 		out.ApprovalToken = approvalDigest("register", generatedDigest)
+		out.Approve = map[string]string{"approval_id": out.ApprovalID, "digest": out.ApprovalToken}
 		return out, nil
 	}
 	script := os.Getenv("BASHY_SCRIPT_PATH")
