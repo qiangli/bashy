@@ -1,6 +1,7 @@
 package agentos
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -45,6 +46,35 @@ func TestTextRowsRegistered(t *testing.T) {
 				t.Errorf("%s: verb %s missing", name, verb)
 			}
 		}
+	}
+}
+
+func TestGomodDependencyVerbs(t *testing.T) {
+	row, ok := polyglot.LookupLanguage("gomod")
+	if !ok {
+		t.Fatal("gomod fence is not registered")
+	}
+	text := row.NewRuntime(polyglot.RuntimeConfig{}).(polyglot.Text)
+	for _, tc := range []struct {
+		name string
+		args []string
+	}{
+		{"download", []string{"mod", "download", "-overlay", "{overlay}", "-modfile", "{file}", "all"}},
+		{"dir", []string{"list", "-overlay", "{overlay}", "-modfile", "{file}", "-m", "-f", "{{.Dir}}"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			index := slices.IndexFunc(text.Verbs, func(verb polyglot.Verb) bool { return verb.Name == tc.name })
+			if index < 0 {
+				t.Fatalf("gomod.%s is not registered", tc.name)
+			}
+			verb := text.Verbs[index]
+			if !slices.Equal(verb.Args, tc.args) {
+				t.Errorf("args = %q, want %q", verb.Args, tc.args)
+			}
+			if want := []string{"net", "write"}; !slices.Equal(verb.Effects, want) {
+				t.Errorf("effects = %q, want %q", verb.Effects, want)
+			}
+		})
 	}
 }
 

@@ -12,7 +12,7 @@ import "github.com/qiangli/bash/polyglot"
 //
 //	~~~cargo as rs        rs.build() rs.test() rs.check() rs.run(args…)        shadow: src tests examples benches build.rs
 //	~~~pyproject as py    py.sync() py.run(cmd…) py.test() py.build()          uv --project
-//	~~~gomod as mod       mod.tidy() mod.build() mod.vet() mod.test() mod.run() -overlay + -modfile
+//	~~~gomod as mod       mod.tidy() mod.build() mod.vet() mod.test() mod.run() mod.download() mod.dir(module) -overlay + -modfile
 //	~~~cmake as cm        cm.configure() cm.build() cm.test() cm.install()     -S {dir} -B {root}/build -DBASHPP_CWD={cwd}
 //	~~~makefile as mk     mk.build() mk.test() mk.clean() mk.target(name…)     -f {file}, in {cwd}
 //	~~~package as npm     npm.install() npm.run(script…) npm.test() npm.build() --prefix {dir}; scripts see INIT_CWD
@@ -39,6 +39,9 @@ var gomodRow = polyglot.Text{Type: "gomod", FileName: "go.mod", Tool: "go", Work
 	{Name: "vet", Args: []string{"vet", "-overlay", "{overlay}", "-modfile", "{file}"}, Effects: []string{"net", "write"}},
 	{Name: "test", Args: []string{"test", "-overlay", "{overlay}", "-modfile", "{file}"}, Effects: []string{"net", "write", "exec"}},
 	{Name: "run", Args: []string{"run", "-overlay", "{overlay}", "-modfile", "{file}"}, Effects: []string{"net", "write", "exec"}},
+	// Download all required modules, including pins unused by Go source.
+	{Name: "download", Args: []string{"mod", "download", "-overlay", "{overlay}", "-modfile", "{file}", "all"}, Effects: []string{"net", "write"}},
+	{Name: "dir", Args: []string{"list", "-overlay", "{overlay}", "-modfile", "{file}", "-m", "-f", "{{.Dir}}"}, Effects: []string{"net", "write"}},
 }}
 
 var cmakeRow = polyglot.Text{Type: "cmake", FileName: "CMakeLists.txt", Tool: "cmake", WorkDir: "{cwd}", Verbs: []polyglot.Verb{
