@@ -232,7 +232,7 @@ func runReal(t *testing.T, home string, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, args[0], args[1:]...)
-	cmd.Env = append(os.Environ(), "BASHY_HOME="+home, "BASHY_ASK_DIR="+filepath.Join(home, "ask"), "BASHY_ASK_NO_SOCKET=1", "GOWORK=off")
+	cmd.Env = append(os.Environ(), "BASHY_HOME="+home, "BASHY_ASK_DIR="+filepath.Join(home, "ask"), "BASHY_ASK_NO_SOCKET=1", "GOWORK=off", "BASHY_PRINCIPAL=dhnt:human/fixture-owner")
 	out, err := cmd.CombinedOutput()
 	return string(out), err
 }
