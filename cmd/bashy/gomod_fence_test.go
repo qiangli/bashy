@@ -29,8 +29,9 @@ func TestGomodFenceReadsPinnedModule(t *testing.T) {
 		goName += ".exe"
 	}
 	goBin := filepath.Join(runtime.GOROOT(), "bin", goName)
+	// A non-root test runner must be able to remove the private module cache.
 	env := []string{
-		"GOENV=off", "GOFLAGS=", "GOWORK=off", "GOTOOLCHAIN=local", "GO111MODULE=on",
+		"GOENV=off", "GOFLAGS=-modcacherw", "GOWORK=off", "GOTOOLCHAIN=local", "GO111MODULE=on",
 		"GOPATH=" + t.TempDir(), "GOMODCACHE=" + cache,
 		"GOSUMDB=off", "GOPRIVATE=", "GONOPROXY=", "GONOSUMDB=",
 		"GOROOT=" + runtime.GOROOT(),
