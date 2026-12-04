@@ -18,6 +18,7 @@ const connectHelp = `Usage: bashy connect [user@]host[:port] [--native] [-- <cmd
        bashy connect [user@]host[:port] -- <cmd> [args...]
        bashy connect --account <alias|id> [-- <cmd> [args...]]
        bashy connect --gateway <client> [--cli|--guide]
+       bashy connect --gateway --list [--json]
 
 Attach your terminal to a remote host through outpost SSH.
 Outpost resolves the host, chooses the user, and handles authentication,
