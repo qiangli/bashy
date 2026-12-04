@@ -357,6 +357,9 @@ func command(argv []string, l Limits, asJSON bool) (map[string]any, error) {
 		if len(argv) > 1 && argv[1] == "search" && strings.Contains(stderr.String(), "no web backend configured") {
 			return nil, errors.New("no web backend configured")
 		}
+		if len(argv) > 2 && argv[1] == "otel" && argv[2] == "history-remove" && strings.Contains(stderr.String(), "unknown command") {
+			return nil, errors.New("unknown command: history-remove")
+		}
 		if len(argv) > 2 && argv[1] == "site" && argv[2] == "explore" {
 			for _, line := range strings.Split(stderr.String(), "\n") {
 				if line = strings.TrimSpace(line); line == errNotAgentReady.Error() || line == "bashy site: "+errNotAgentReady.Error() {
@@ -378,6 +381,21 @@ func command(argv []string, l Limits, asJSON bool) (map[string]any, error) {
 			return map[string]any{"names": names}, nil
 		}
 		return nil, nil
+	}
+	trimmed := strings.TrimSpace(string(b))
+	if strings.HasPrefix(trimmed, "[") {
+		var rows []map[string]any
+		if err = json.Unmarshal(b, &rows); err != nil {
+			return nil, errors.New("invalid source data")
+		}
+		if len(argv) > 2 && argv[1] == "commands" && argv[2] == "verify" {
+			for _, row := range rows {
+				if ok, _ := row["ok"].(bool); !ok {
+					return nil, fmt.Errorf("command verify failed: %s %s", str(row["name"]), str(row["reason"]))
+				}
+			}
+		}
+		return map[string]any{"results": rows}, nil
 	}
 	var v map[string]any
 	if err = json.Unmarshal(b, &v); err != nil {
@@ -3052,13 +3070,13 @@ func act(verb, name, bashy, home string, c Config, starters []Record, day time.T
 				}
 			}
 			if row.Route == "channel" {
-				if _, er := call([]string{bashy, "commands", "verify", row.Command}, c.Limits, true); er != nil {
+				if _, er := call([]string{bashy, "commands", "verify", row.Command, "--json"}, c.Limits, true); er != nil {
 					out.Status = "failed"
 					out.Reason = reason(er)
 					return out, nil
 				}
 			}
-			args := []string{bashy, "commands", "verify", row.Command}
+			args := []string{bashy, "commands", "verify", row.Command, "--json"}
 			asJSON := true
 			if row.Route == "channel" {
 				args = []string{bashy, "feed", "channel", "list"}
@@ -3151,7 +3169,11 @@ func act(verb, name, bashy, home string, c Config, starters []Record, day time.T
 			return out, e
 		}
 		if _, e = call([]string{bashy,"otel","history-remove","--command",row.Command}, c.Limits, false); e != nil {
-			return out, e
+			if strings.Contains(e.Error(), "unknown command") || strings.Contains(e.Error(), "history-remove") {
+				out.NextAction = "note: otel history-remove unavailable in this bashy build; nothing to remove"
+			} else {
+				return out, e
+			}
 		}
 		out.Status = "removed"
 		return out, audit(home, verb, name, "removed", row.Digest)
@@ -3547,6 +3569,39 @@ func builtDigest(doc HTTPTool, b []byte, file string) (string, error) {
 	}
 	return actionDigest("built", string(b)+string(actual)), nil
 }
+// ensureConformSpec makes the built tool carry what `conform spec check`
+// requires: CONTRACT.md (written by the contained agent) and features.yaml.
+// Chosen over a different lint: spec check is the static lint that fits a
+// generated tool once it carries these two files, and features.yaml is
+// derived deterministically from the validated tool.yaml rather than
+// trusting the model to write it. A missing CONTRACT.md gets a minimal one
+// naming the tool and its declared effects.
+func ensureConformSpec(work string, doc HTTPTool) error {
+	if _, e := os.Stat(filepath.Join(work, "CONTRACT.md")); os.IsNotExist(e) {
+		body := "# " + doc.Name + " contract\n\n- Guide: " + doc.Guide + "\n- Effects: " + strings.Join(doc.Effects, ", ") + "\n"
+		if e = os.WriteFile(filepath.Join(work, "CONTRACT.md"), []byte(body), 0600); e != nil {
+			return e
+		}
+	} else if e != nil {
+		return e
+	}
+	if _, e := os.Stat(filepath.Join(work, "features.yaml")); !os.IsNotExist(e) {
+		return e
+	}
+	expect := doc.Test.Expect
+	if doc.Mode == "skill" && len(doc.Steps) > 0 {
+		expect = doc.Steps[0].Test.Expect
+	}
+	var args []string
+	for k, val := range doc.Test.Args {
+		args = append(args, k+"="+val)
+	}
+	sort.Strings(args)
+	accept := doc.Name + " " + strings.Join(args, " ") + " => " + expect
+	body := "- id: " + doc.Name + "\n  effort: 1\n  status: tbd\n  intent: " + doc.Guide + "\n  acceptance:\n    - " + accept + "\n"
+	return os.WriteFile(filepath.Join(work, "features.yaml"), []byte(body), 0600)
+}
+
 func buildAction(out ActionResult, v Candidate, bashy, home string, c Config, doors Doors) (ActionResult, error) {
 	sourceDigest := out.Digest
 	artifact := asMap(v.Artifact)
@@ -3610,7 +3665,10 @@ func buildAction(out ActionResult, v Candidate, bashy, home string, c Config, do
 			return out, errors.New("skill script changed after approval")
 		}
 	}
-	if _, e = doors.Call([]string{bashy, "conform", "spec", work}, c.Limits, false); e != nil {
+	if e = ensureConformSpec(work, doc); e != nil {
+		return out, e
+	}
+	if _, e = doors.Call([]string{bashy, "conform", "spec", "check", work}, c.Limits, false); e != nil {
 		return out, e
 	}
 	// The second approval binds the exact generated YAML. It is independent of

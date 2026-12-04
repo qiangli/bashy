@@ -217,3 +217,151 @@ func TestToolboxVerifiesReviewedHashBeforeRegistration(t *testing.T) {
 		t.Fatalf("toolbox accepted changed artifact: %v %s", err, raw)
 	}
 }
+
+func realBashy(t *testing.T) string {
+	t.Helper()
+	b, err := exec.LookPath("bashy")
+	if err != nil {
+		t.Skip("bashy binary unavailable")
+	}
+	return b
+}
+
+func runReal(t *testing.T, home string, args ...string) (string, error) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, args[0], args[1:]...)
+	cmd.Env = append(os.Environ(), "BASHY_HOME="+home, "BASHY_ASK_DIR="+filepath.Join(home, "ask"), "BASHY_ASK_NO_SOCKET=1", "GOWORK=off")
+	out, err := cmd.CombinedOutput()
+	return string(out), err
+}
+
+// Item 1: the real conform lint against a fixture built tool.
+func TestRealConformSpecCheckDoor(t *testing.T) {
+	bashy := realBashy(t)
+	home := t.TempDir()
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "CONTRACT.md"), []byte("# fixture contract\n\n- Guide: Search items\n- Effects: read, net\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "features.yaml"), []byte("- id: fixture\n  effort: 1\n  status: tbd\n  intent: Search items\n  acceptance:\n    - fixture query=one => result\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := runReal(t, home, bashy, "conform", "spec", "check", dir); err != nil {
+		t.Fatalf("real conform spec check: %v: %s", err, out)
+	}
+	if out, err := runReal(t, home, bashy, "conform", "spec", dir); err == nil || !strings.Contains(out, "status 2") && !strings.Contains(out, "check") {
+		t.Fatalf("old invocation should be refused: %v: %s", err, out)
+	}
+}
+
+// Item 2: the real commands verify --json shape on a registered command.
+func TestRealCommandsVerifyDoor(t *testing.T) {
+	bashy := realBashy(t)
+	home := t.TempDir()
+	if out, err := runReal(t, home, bashy, "commands", "add", "realcli", "--set", "exec.0=/bin/echo", "--set", "exec.1=hi"); err != nil {
+		t.Fatalf("commands add: %v: %s", err, out)
+	}
+	out, err := runReal(t, home, bashy, "commands", "verify", "realcli", "--json")
+	if err != nil {
+		t.Fatalf("commands verify --json: %v: %s", err, out)
+	}
+	var rows []struct {
+		Name string
+		OK   bool `json:"ok"`
+	}
+	if err := json.Unmarshal([]byte(strings.TrimSpace(out)), &rows); err != nil || len(rows) != 1 || rows[0].Name != "realcli" || !rows[0].OK {
+		t.Fatalf("verify shape: %v: %s", err, out)
+	}
+}
+
+// Item 3 (door side): otel history-remove is either present and ok, or a
+// usage-valid unknown-command refusal — never another error shape.
+func TestRealOtelHistoryRemoveDoor(t *testing.T) {
+	bashy := realBashy(t)
+	home := t.TempDir()
+	out, err := runReal(t, home, bashy, "otel", "history-remove", "--command", "no-such-app")
+	if err == nil {
+		return
+	}
+	if !strings.Contains(out, "unknown command") {
+		t.Fatalf("history-remove refusal shape: %v: %s", err, out)
+	}
+}
+
+// Item 4: every other door call gets a real smoke check.
+func TestRealDoorSmoke(t *testing.T) {
+	bashy := realBashy(t)
+	home := t.TempDir()
+	cases := [][]string{
+		{bashy, "approve", "show", "--help"},
+		{bashy, "commands", "add", "--help"},
+		{bashy, "commands", "rm", "--help"},
+		{bashy, "secret", "list", "--help"},
+		{bashy, "site", "attach", "--help"},
+		{bashy, "shape", "wish", "--help"},
+		{bashy, "genie", "--contained", "--help"},
+		{bashy, "--bashsharp", "../toolbox/toolbox.bsh", "add", "--help"},
+		{bashy, "--bashsharp", "../toolbox/toolbox.bsh", "call", "--help"},
+		{bashy, "--bashsharp", "../toolbox/toolbox.bsh", "rm", "--help"},
+	}
+	for _, args := range cases {
+		out, err := runReal(t, home, args...)
+		joined := strings.Join(args, " ")
+		if strings.Contains(out, "unknown command") {
+			t.Fatalf("unknown command: %s: %s", joined, out)
+		}
+		if err != nil && !strings.Contains(out, "usage:") && !strings.Contains(out, "Usage:") && !strings.Contains(out, "unknown option") && !strings.Contains(out, "invalid arguments") {
+			t.Fatalf("door not usage-valid: %s: %v: %s", joined, err, out)
+		}
+	}
+}
+
+// Item 3 (guard): every nested go.mod pins yoke as the root go.mod does.
+func TestYokePinGuard(t *testing.T) {
+	parse := func(path string) map[string]string {
+		b, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		m := map[string]string{}
+		for _, line := range strings.Split(string(b), "\n") {
+			f := strings.Fields(line)
+			for i, tok := range f {
+				if strings.HasPrefix(tok, "github.com/qiangli/yoke") && i+1 < len(f) && strings.HasPrefix(f[i+1], "v") {
+					m[tok] = f[i+1]
+				}
+			}
+		}
+		return m
+	}
+	root := parse(filepath.Join("..", "..", "go.mod"))
+	var nested []string
+	err := filepath.Walk(filepath.Join("..", ".."), func(p string, info os.FileInfo, err error) error {
+		if err != nil {
+			return err
+		}
+		if info.IsDir() && (info.Name() == ".git" || info.Name() == "node_modules") {
+			return filepath.SkipDir
+		}
+		if info.Name() == "go.mod" && p != filepath.Join("..", "..", "go.mod") {
+			nested = append(nested, p)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range nested {
+		for mod, ver := range parse(p) {
+			want, ok := root[mod]
+			if !ok {
+				want = root["github.com/qiangli/yoke"]
+			}
+			if ver != want {
+				t.Fatalf("%s pins %s %s, root pins %s", p, mod, ver, want)
+			}
+		}
+	}
+}

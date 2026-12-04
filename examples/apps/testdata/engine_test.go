@@ -754,6 +754,32 @@ func TestMCPAddPinnedAndSignInNext(t *testing.T) {
 		t.Fatalf("MCP remove: %s %v", quote(removed), e)
 	}
 }
+func TestRemoveToleratesMissingOtelHistoryVerb(t *testing.T) {
+	c, _ := fixture(t)
+	h := filepath.Join(t.TempDir(), "apps")
+	p := "aspen.example"
+	details := map[string]any{"kind": "mcp", "address": cal + "mcp", "commit": strings.Repeat("a", 40), "sha256": strings.Repeat("b", 64)}
+	r := record("Aspen", cal, &p, today, 30, []Fact{fact("publisher", p, cal, today), fact("route", details, cal, today), fact("terms", map[string]any{"route": "mcp", "allows": true}, cal, today)})
+	if e := saveCache(filepath.Join(h, "catalog"), []Record{r}); e != nil {
+		t.Fatal(e)
+	}
+	f := &actionFake{approved: true}
+	call := func(a []string, l Limits, asJSON bool) (map[string]any, error) {
+		if len(a) > 2 && a[1] == "otel" && a[2] == "history-remove" {
+			return nil, errors.New("unknown command: history-remove")
+		}
+		return f.call(a, l, asJSON)
+	}
+	doors := Doors{call, f.fetch}
+	if _, e := act("add", "Aspen", "bashy", h, c, nil, today, false, doors); e != nil {
+		t.Fatal(e)
+	}
+	removed, e := act("remove", "Aspen", "bashy", h, c, nil, today, false, doors)
+	if e != nil || removed.Status != "removed" || !strings.Contains(removed.NextAction, "nothing to remove") {
+		t.Fatalf("remove with missing otel verb: %s %v", quote(removed), e)
+	}
+}
+
 func TestBuildRefusesUndeclaredHostBeforeRegistration(t *testing.T) {
 	c, _ := fixture(t)
 	h := filepath.Join(t.TempDir(), "apps")

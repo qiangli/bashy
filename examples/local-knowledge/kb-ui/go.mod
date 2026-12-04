@@ -4,7 +4,7 @@ go 1.27
 
 toolchain go1.27.4
 
-require github.com/qiangli/yoke v0.0.0-20261108192754-3544f295a6a7
+require github.com/qiangli/yoke v0.0.0-20261204035456-88c86e8170cf
 
 require (
 	contrib.go.opencensus.io/exporter/prometheus v0.4.2 // indirect
@@ -109,8 +109,8 @@ require (
 	github.com/qiangli/bonsai v0.0.0-20261103194740-24dd0f47247e // indirect
 	github.com/qiangli/coreutils v0.0.0-20261106222935-97e83ec7afdf // indirect
 	github.com/qiangli/gfy v0.0.0-20261013004914-30d38f086034 // indirect
-	github.com/qiangli/yoke/pkg/llmgw v0.0.0-20261107011851-c7ab755b6bc9 // indirect
-	github.com/qiangli/yoke/pkg/provider v0.0.0-20261107011851-c7ab755b6bc9 // indirect
+	github.com/qiangli/yoke/pkg/llmgw v0.0.0-20261204014904-40dc852ad2a1 // indirect
+	github.com/qiangli/yoke/pkg/provider v0.0.0-20261204014904-40dc852ad2a1 // indirect
 	github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec // indirect
 	github.com/richardlehane/mscfb v1.0.8 // indirect
 	github.com/richardlehane/msoleps v1.0.6 // indirect
@@ -195,14 +195,14 @@ replace github.com/odvcencio/gotreesitter => github.com/qiangli/gotreesitter v0.
 
 replace modernc.org/sqlite => github.com/qiangli/sqlite v1.50.2-0.20261018085128-5fb52bf328cb
 
-replace github.com/go-git/go-billy/v5 => github.com/qiangli/yoke/external/go-billy v0.0.0-20261021004834-b008dcc14dfa
+replace github.com/go-git/go-billy/v5 => github.com/qiangli/yoke/external/go-billy v0.0.0-20261204014904-40dc852ad2a1
 
-replace github.com/mattn/go-runewidth => github.com/qiangli/yoke/external/runewidth v0.0.0-20261025041311-99ef13338402
+replace github.com/mattn/go-runewidth => github.com/qiangli/yoke/external/runewidth v0.0.0-20261204014904-40dc852ad2a1
 
 replace github.com/ollama/ollama => github.com/qiangli/ollama v0.0.0-20261016181410-b0d0bbba93ab
 
-replace github.com/qiangli/yoke/pkg/llmgw => github.com/qiangli/yoke/pkg/llmgw v0.0.0-20261107011851-c7ab755b6bc9
+replace github.com/qiangli/yoke/pkg/llmgw => github.com/qiangli/yoke/pkg/llmgw v0.0.0-20261204014904-40dc852ad2a1
 
-replace github.com/qiangli/yoke/pkg/oci => github.com/qiangli/yoke/pkg/oci v0.0.0-20261107011851-c7ab755b6bc9
+replace github.com/qiangli/yoke/pkg/oci => github.com/qiangli/yoke/pkg/oci v0.0.0-20261204014904-40dc852ad2a1
 
-replace github.com/qiangli/yoke/pkg/provider => github.com/qiangli/yoke/pkg/provider v0.0.0-20261107011851-c7ab755b6bc9
+replace github.com/qiangli/yoke/pkg/provider => github.com/qiangli/yoke/pkg/provider v0.0.0-20261204014904-40dc852ad2a1
