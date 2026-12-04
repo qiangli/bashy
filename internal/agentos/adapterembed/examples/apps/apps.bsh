@@ -2798,8 +2798,10 @@ func ensureShapeable(call func([]string, Limits, bool) (map[string]any, error), 
 	shapeApp := commandName
 	srcDir := filepath.Join(home, "shape-src", commandName)
 	if _, e := os.Stat(filepath.Join(srcDir, "public", "index.html")); e == nil {
-		if _, e2 := call([]string{bashy, "app", "show", shapeApp, "--json"}, c.Limits, true); e2 == nil {
-			return shapeApp, srcDir, nil
+		if _, e := os.Stat(filepath.Join(srcDir, "contract.bsh")); e == nil {
+			if _, e2 := call([]string{bashy, "app", "show", shapeApp, "--json"}, c.Limits, true); e2 == nil {
+				return shapeApp, srcDir, nil
+			}
 		}
 	}
 	if e := os.MkdirAll(filepath.Join(srcDir, "public"), 0700); e != nil { return "", "", e }
@@ -2825,7 +2827,19 @@ func ensureShapeable(call func([]string, Limits, bool) (map[string]any, error), 
 	}
 	if e := os.WriteFile(filepath.Join(srcDir, "public", "index.html"), []byte(page), 0600); e != nil { return "", "", e }
 	if e := os.WriteFile(filepath.Join(srcDir, "checks", "smoke.bsh"), []byte("test -f public/index.html\n"), 0600); e != nil { return "", "", e }
-	// A shaped app's source is a git checkout; initialise it if needed.
+	// The shaping verifier refuses a base whose contract declares no effect
+	// cap, so the source carries the same contract line the hello-world
+	// shaped example uses.
+	if _, e := os.Stat(filepath.Join(srcDir, "contract.bsh")); os.IsNotExist(e) {
+		if e := os.WriteFile(filepath.Join(srcDir, "contract.bsh"), []byte("@effects(\"read\")\n"), 0600); e != nil { return "", "", e }
+	}
+	// A shaped app's source is a git checkout; initialise it if needed, and
+	// commit any regenerated files (such as a missing contract) so the
+	// imported base revision carries them.
+	if _, e := os.Stat(filepath.Join(srcDir, ".git")); e == nil {
+		_ = exec.Command("git", "-C", srcDir, "add", ".").Run()
+		_ = exec.Command("git", "-C", srcDir, "-c", "user.name=Bashy Apps", "-c", "user.email=apps@example.invalid", "commit", "-qm", "Shapeable source for "+name).Run()
+	}
 	if _, e := os.Stat(filepath.Join(srcDir, ".git")); os.IsNotExist(e) {
 		for _, args := range [][]string{{"init", "-q"}, {"add", "."}, {"-c", "user.name=Bashy Apps", "-c", "user.email=apps@example.invalid", "commit", "-qm", "Shapeable source for " + name}} {
 			cmd := exec.Command("git", append([]string{"-C", srcDir}, args...)...)
