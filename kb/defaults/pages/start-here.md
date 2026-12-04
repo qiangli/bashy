@@ -85,6 +85,9 @@ can also run `bashy mcp serve` on this computer.
 Then tell it which apps you use every day, and let it find and add them, with your approval at
 every step: `add-your-apps-from-your-assistant`.
 
+Adding a vendor tool bashy does not support yet (a new assistant or terminal agent, piloted
+surface by surface): `add-an-agentic-tool-to-bashy`.
+
 ## 6. Later, when you work with other people: satellites and circles
 
 For the person who runs a satellite or has access to one and shares it with a circle: a developer,
