@@ -18,8 +18,12 @@ import (
 
 	"github.com/google/jsonschema-go/jsonschema"
 	mcp "github.com/modelcontextprotocol/go-sdk/mcp"
+	yokemcp "github.com/qiangli/yoke/mcp"
 	"github.com/qiangli/yoke/pkg/ask"
+	"github.com/qiangli/yoke/pkg/atlas"
 )
+
+const mcpAppReviewTool = "apps_review"
 
 var localAppApprovalID = regexp.MustCompile(`^[0-9a-f]{32}$`)
 var localAppApprovalKey = regexp.MustCompile(`^apps-(add|build|register|remove)-([0-9a-f]{64})$`)
@@ -28,13 +32,30 @@ type mcpAppReviewInput struct {
 	ApprovalID string `json:"approval_id" jsonschema:"Full ID of the pending Bashy app approval"`
 }
 
+func reserveMCPAppReview(opts *yokemcp.Options) {
+	if opts.Policy == nil {
+		opts.Policy = &yokemcp.Policy{}
+	}
+	if opts.Policy.Typed == nil {
+		opts.Policy.Typed = make(map[string][]string)
+	}
+	opts.Policy.Typed[mcpAppReviewTool] = []string{atlas.EffRead, atlas.EffWrite}
+	opts.Tools = slices.DeleteFunc(opts.Tools, func(name string) bool { return name == mcpAppReviewTool })
+	registered := opts.Registered
+	opts.Registered = func() []yokemcp.RegisteredCommand {
+		return slices.DeleteFunc(slices.Clone(registered()), func(command yokemcp.RegisteredCommand) bool {
+			return command.Name == mcpAppReviewTool
+		})
+	}
+}
+
 // registerMCPAppReview serves an explicitly trusted stdio client. The SDK
 // translates the multi-round-trip form for clients on earlier MCP versions.
 func registerMCPAppReview(server *mcp.Server, human string) {
 	var stateKey [32]byte
 	rand.Read(stateKey[:])
 	mcp.AddTool(server, &mcp.Tool{
-		Name:        "apps_review",
+		Name:        mcpAppReviewTool,
 		Description: "Show a pending Bashy app approval in the client's human prompt. After approval, retry the original app action.",
 	}, func(ctx context.Context, call *mcp.CallToolRequest, input mcpAppReviewInput) (*mcp.CallToolResult, any, error) {
 		r, digest, err := loadMCPAppReview(input.ApprovalID, human)
@@ -45,12 +66,12 @@ func registerMCPAppReview(server *mcp.Server, human string) {
 		if err != nil {
 			return mcpGatewayRefusal("cannot identify the local Bashy host"), nil, nil
 		}
-		prompt := fmt.Sprintf("%s\nBashy host: %s\nApproval: %s\nPlan: sha256:%s", r.Prompt, host, r.ID, digest)
+		prompt := fmt.Sprintf("%s\nBashy host: %q\nApproval: %s\nPlan: sha256:%s", r.Prompt, host, r.ID, digest)
 		if refs := r.Approval.Need.Refs[1:]; len(refs) != 0 {
-			prompt += "\nReview files: " + strings.Join(refs, ", ")
+			prompt += fmt.Sprintf("\nReview files: %q", refs)
 		}
 		if risks := r.Approval.Need.Risk; len(risks) != 0 {
-			prompt += "\nEffects: " + strings.Join(risks, ", ")
+			prompt += fmt.Sprintf("\nEffects: %q", risks)
 		}
 
 		mac := hmac.New(sha256.New, stateKey[:])
@@ -111,7 +132,7 @@ func loadMCPAppReview(id, human string) (ask.Request, string, error) {
 	}
 	need := r.Approval.Need
 	key := localAppApprovalKey.FindStringSubmatch(need.Key)
-	if len(key) == 0 || len(need.Refs) == 0 || need.Refs[0] != "digest:sha256:"+key[2] ||
+	if len(key) == 0 || r.Prompt != need.Title || len(need.Refs) == 0 || need.Refs[0] != "digest:sha256:"+key[2] ||
 		r.Approval.Token != ask.PlanToken([]string{need.Key}) || !time.Now().Before(r.Expires) ||
 		!slices.ContainsFunc(r.Approval.Options, func(option ask.ApprovalOption) bool { return option.ID == ask.VerdictAllow }) {
 		return ask.Request{}, "", fmt.Errorf("no matching pending app approval on this host")

@@ -566,6 +566,7 @@ type actionFake struct {
 	approved    bool
 	requested   bool
 	key         string
+	title       string
 	calls       [][]string
 	writeScript string
 	refs        []any
@@ -587,6 +588,9 @@ func (f *actionFake) call(a []string, _ Limits, _ bool) (map[string]any, error) 
 		for i, x := range a {
 			if x == "--key" && i+1 < len(a) {
 				f.key = a[i+1]
+			}
+			if x == "--title" && i+1 < len(a) {
+				f.title = a[i+1]
 			}
 		}
 		f.refs = nil
@@ -613,7 +617,7 @@ func (f *actionFake) call(a []string, _ Limits, _ bool) (map[string]any, error) 
 		if len(f.risk) > 0 && f.risk[0] != "delete" {
 			recommend = "deny"
 		}
-		return map[string]any{"id": "fixture-approval", "source": "needs", "state": state, "need": map[string]any{"kind": "approval", "key": key, "recommend": recommend, "refs": f.refs, "risk": f.risk}}, nil
+		return map[string]any{"id": "fixture-approval", "source": "needs", "state": state, "need": map[string]any{"kind": "approval", "key": key, "title": f.title, "recommend": recommend, "refs": f.refs, "risk": f.risk}}, nil
 	}
 	if len(a) > 2 && a[1] == "genie" && f.writeScript != "" {
 		for i, x := range a {
@@ -684,6 +688,12 @@ func TestActionsApprovalDigestAndSiteRoute(t *testing.T) {
 		t.Fatalf("pending: %s %v %v", quote(pending), e, f.calls)
 	}
 	f.approved = true
+	reviewTitle := f.title
+	f.title = "Allow a different app?"
+	if _, e := act("add", "Aspen", "bashy", h, c, nil, today, false, doors); e == nil || f.saw("site", "attach", cal, "--json") {
+		t.Fatalf("accepted approval with changed title: %v, calls=%v", e, f.calls)
+	}
+	f.title = reviewTitle
 	connected, e := act("add", "Aspen", "bashy", h, c, nil, today, false, doors)
 	if e != nil || connected.Status != "connected" || !f.saw("site", "attach", cal, "--json") {
 		t.Fatalf("connected: %s %v %v", quote(connected), e, f.calls)

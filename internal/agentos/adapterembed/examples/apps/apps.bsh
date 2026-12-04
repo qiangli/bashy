@@ -3141,7 +3141,10 @@ func allowedRoute(v Candidate, verb string) error {
 func requestApproval(home, bashy, verb, name, digest string, documents []string, effects []string, call func([]string, Limits, bool) (map[string]any, error), l Limits) (string, bool, error) {
 	key := "apps-" + verb + "-" + digest
 	ref := "digest:sha256:" + digest
-	args := []string{bashy, "approve", "request", "--json", "--kind", "approval", "--title", "Allow apps " + verb + " " + name + " (sha256:" + digest + ")?", "--key", key, "--option", "allow:Allow", "--recommend", "allow", "--ref", ref}
+	prefix, suffix := "Allow apps " + verb + " ", " (sha256:" + digest + ")?"
+	title := prefix + clipped(strconv.QuoteToASCII(strings.Join(strings.Fields(name), " ")), 280) + suffix
+	legacyTitle := prefix + name + suffix
+	args := []string{bashy, "approve", "request", "--json", "--kind", "approval", "--title", title, "--key", key, "--option", "allow:Allow", "--recommend", "allow", "--ref", ref}
 	refs := []string{ref}
 	var risks []string
 	recommend := "allow"
@@ -3185,7 +3188,8 @@ func requestApproval(home, bashy, verb, name, digest string, documents []string,
 		return "", false, e
 	}
 	need := asMap(view["need"])
-	if str(view["source"]) != "needs" || str(need["kind"]) != "approval" || str(need["key"]) != key || str(need["recommend"]) != recommend || !reflect.DeepEqual(stringsOf(need["refs"]), refs) || !reflect.DeepEqual(stringsOf(need["risk"]), risks) {
+	reviewedTitle := str(need["title"])
+	if (reviewedTitle != title && reviewedTitle != legacyTitle) || str(view["source"]) != "needs" || str(need["kind"]) != "approval" || str(need["key"]) != key || str(need["recommend"]) != recommend || !reflect.DeepEqual(stringsOf(need["refs"]), refs) || !reflect.DeepEqual(stringsOf(need["risk"]), risks) {
 		return "", false, errors.New("approval did not match the reviewed digest")
 	}
 	id := str(view["id"])

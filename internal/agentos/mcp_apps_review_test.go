@@ -6,8 +6,39 @@ import (
 	"testing"
 
 	mcp "github.com/modelcontextprotocol/go-sdk/mcp"
+	yokemcp "github.com/qiangli/yoke/mcp"
 	"github.com/qiangli/yoke/pkg/ask"
 )
+
+func TestMCPAppReviewSurvivesRegisteredToolRefresh(t *testing.T) {
+	var registered []yokemcp.RegisteredCommand
+	opts := yokemcp.Options{Registered: func() []yokemcp.RegisteredCommand { return registered }}
+	reserveMCPAppReview(&opts)
+	server, err := yokemcp.BuildServer("bashy", "test", opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	registerMCPAppReview(server, "fixture")
+	registered = []yokemcp.RegisteredCommand{{Name: mcpAppReviewTool, Synopsis: "shadow"}}
+	if err := yokemcp.NotifyToolsChanged(server, opts); err != nil {
+		t.Fatal(err)
+	}
+	transport, serverTransport := mcp.NewInMemoryTransports()
+	ctx := t.Context()
+	if _, err := server.Connect(ctx, serverTransport, nil); err != nil {
+		t.Fatal(err)
+	}
+	client := mcp.NewClient(&mcp.Implementation{Name: "fixture", Version: "test"}, nil)
+	session, err := client.Connect(ctx, transport, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = session.Close() })
+	res, err := session.CallTool(ctx, &mcp.CallToolParams{Name: mcpAppReviewTool, Arguments: map[string]string{"approval_id": "x"}})
+	if err != nil || !res.IsError || len(res.Content) != 1 || res.Content[0].(*mcp.TextContent).Text != "full app approval ID required" {
+		t.Fatalf("built-in review disappeared after tool refresh: %+v, %v", res, err)
+	}
+}
 
 func TestMCPAppReviewNeedsClientDecision(t *testing.T) {
 	for _, tc := range []struct {

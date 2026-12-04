@@ -270,6 +270,9 @@ func dispatchMCP(args []string) int {
 		return 2
 	}
 	opts.DefaultTimeout = execTimeout
+	if appApprovalUser != "" {
+		reserveMCPAppReview(&opts)
+	}
 	if outpost {
 		configureMCPOutpost(&opts)
 	}
