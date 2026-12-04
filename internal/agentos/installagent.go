@@ -991,16 +991,24 @@ func dispatchInstallAgentMCP(name string, project, dryRun, uninstall, check, pro
 	return 0
 }
 
+// claudeMCPScope names the CLI scope for a registration. The CLI's own
+// default is "local": one directory only, stored under that directory's entry
+// in the home config. An install for the person must reach every directory,
+// and the check reads the top-level servers of the home config, so the scope
+// is always stated: "user", or "project" for the checked-in file.
+func claudeMCPScope(project bool) string {
+	if project {
+		return "project"
+	}
+	return "user"
+}
+
 // claudeMCPWriter registers via the claude CLI's `mcp add` command:
-// `add [options] <name> <commandOrUrl> [args...]`, stdio by default,
-// `-s project` for the project scope (verified against claude mcp
-// add/remove --help; remove with no -s takes whichever scope holds it).
+// `add [options] <name> <commandOrUrl> [args...]`, stdio by default, with
+// the scope always stated (verified against claude mcp add/remove --help).
 func claudeMCPWriter() mcpWriter {
 	addArgv := func(project bool) []string {
-		args := []string{"mcp", "add"}
-		if project {
-			args = append(args, "-s", "project")
-		}
+		args := []string{"mcp", "add", "-s", claudeMCPScope(project)}
 		args = append(args, mcpServerName)
 		if prefs, _ := installAgentPrefsProjection(); prefs != "" {
 			args = append(args, "-e", fleet.EnvBashyPrefs+"="+prefs)
@@ -1008,11 +1016,7 @@ func claudeMCPWriter() mcpWriter {
 		return append(args, "--", mcpServerCommand(), "mcp", "serve")
 	}
 	removeArgv := func(project bool) []string {
-		args := []string{"mcp", "remove"}
-		if project {
-			args = append(args, "-s", "project")
-		}
-		return append(args, mcpServerName)
+		return []string{"mcp", "remove", "-s", claudeMCPScope(project), mcpServerName}
 	}
 	runClaude := func(args []string) error {
 		if _, err := exec.LookPath("claude"); err != nil {
@@ -1040,7 +1044,7 @@ func claudeMCPWriter() mcpWriter {
 			if err := runClaude(addArgv(project)); err != nil {
 				return "", err
 			}
-			scope := "the claude CLI default scope"
+			scope := "the user scope, every directory"
 			if project {
 				scope = "the project scope"
 			}

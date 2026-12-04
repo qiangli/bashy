@@ -56,7 +56,7 @@ func TestInstallAgentMCPDryRunClaude(t *testing.T) {
 	if !ok {
 		t.Fatal("no MCP config writer for claude")
 	}
-	if got := w.entry(false); got != "claude mcp add bashy -- "+fakeSelfExe+" mcp serve\n" {
+	if got := w.entry(false); got != "claude mcp add -s user bashy -- "+fakeSelfExe+" mcp serve\n" {
 		t.Fatalf("claude entry = %q", got)
 	}
 	if got := w.entry(true); got != "claude mcp add -s project bashy -- "+fakeSelfExe+" mcp serve\n" {

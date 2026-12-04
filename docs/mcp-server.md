@@ -122,7 +122,7 @@ help, the config that client itself writes, or its published schema).
 
 Claude Code:
 
-    claude mcp add bashy -- bashy mcp serve
+    claude mcp add -s user bashy -- bashy mcp serve
 
 Codex (`~/.codex/config.toml`):
 

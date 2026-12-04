@@ -377,7 +377,10 @@ func TestInstallAgentAllClaudeWithFakeCLI(t *testing.T) {
 	fakeClaude := `#!/bin/sh
 cfg="$HOME/.claude.json"
 mkdir -p "$HOME/.claude"
-if [ "$1" = "mcp" ] && [ "$2" = "add" ]; then printf '%s\n' '{"mcpServers":{"bashy":{"command":"bashy","args":["mcp","serve"]}}}' > "$cfg"; echo added; exit 0; fi
+# Like the real CLI: only the user scope writes the top-level servers; the
+# default scope files the server under one directory.
+if [ "$1" = "mcp" ] && [ "$2" = "add" ] && [ "$3" = "-s" ] && [ "$4" = "user" ]; then printf '%s\n' '{"mcpServers":{"bashy":{"command":"bashy","args":["mcp","serve"]}}}' > "$cfg"; echo added; exit 0; fi
+if [ "$1" = "mcp" ] && [ "$2" = "add" ]; then printf '%s\n' '{"projects":{"here":{"mcpServers":{"bashy":{"command":"bashy","args":["mcp","serve"]}}}}}' > "$cfg"; echo added; exit 0; fi
 if [ "$1" = "mcp" ] && [ "$2" = "remove" ]; then printf '%s\n' '{"mcpServers":{}}' > "$cfg"; echo removed; exit 0; fi
 echo "fake claude: $*" >&2; exit 1
 `
