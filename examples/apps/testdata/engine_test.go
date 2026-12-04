@@ -345,7 +345,7 @@ func TestPublisherTermsPinsLookalikes(t *testing.T) {
 	main := record("Aspen", cal, &publisher, today, 30, []Fact{pub, provision, terms})
 	p := Profile{System: "windows", Installed: map[string]string{"fixture cli": "bashy inventory"}}
 	candidate := rank([]Record{main}, p, nil, c, today)[0]
-	if candidate.Route != "cli" || candidate.NextAction != "guide" || *candidate.Inputs["effort"].Value != 100 {
+	if candidate.Route != "cli" || candidate.NextAction != "add" || *candidate.Inputs["effort"].Value != 100 {
 		t.Fatalf("add: %s", quote(candidate))
 	}
 	p.System = "linux"
@@ -365,8 +365,8 @@ func TestPublisherTermsPinsLookalikes(t *testing.T) {
 	}
 	badRoute["commit"] = ""
 	unpinned.Evidence = []Fact{pub, fact("route", badRoute, cal, today), terms}
-	if rank([]Record{unpinned}, p, nil, c, today)[0].NextAction != "guide" {
-		t.Fatal("pin check")
+	if rank([]Record{unpinned}, p, nil, c, today)[0].NextAction != "add" {
+		t.Fatal("installed CLI should not require artifact pins")
 	}
 	usage := map[string]any{"region": "world", "percent": 64}
 	mirror := "mirror.example"
@@ -575,6 +575,9 @@ type actionFake struct {
 
 func (f *actionFake) call(a []string, _ Limits, _ bool) (map[string]any, error) {
 	f.calls = append(f.calls, append([]string{}, a...))
+	if len(a) > 2 && a[1] == "genie" && a[2] == "doctor" {
+		return map[string]any{"door_status": map[string]any{"up": true, "agent_entries": float64(1)}}, nil
+	}
 	if len(a) > 2 && a[1] == "approve" && a[2] == "request" {
 		f.requested = true
 		for i, x := range a {
@@ -922,7 +925,7 @@ func TestFreshHomeDiscoveryThroughSuggestedActions(t *testing.T) {
 	const rogue = "https://github.com/other-owner/fixture-server"
 	const cliRepo = "https://github.com/fixture-owner/fixture-cli"
 	c.ChannelAdapters[host(channel)] = Channel{
-		Name: "fixture", Terms: channel + "terms", Source: "https://github.com/example/feed/blob/main/adapters/fixture.go", Documentation: channel + "bots",
+		Name: "fixture", Secret: "FIXTURE_BOT_TOKEN", Terms: channel + "terms", Source: "https://github.com/example/feed/blob/main/adapters/fixture.go", Documentation: channel + "bots",
 	}
 	t.Setenv("BASHY_SCRIPT_PATH", filepath.Join(examples, "apps", "apps.bsh"))
 	appsDir := filepath.Join(examples, "apps")
@@ -993,7 +996,7 @@ func TestFreshHomeDiscoveryThroughSuggestedActions(t *testing.T) {
 	}
 	pages := map[string]string{
 		cli:                 `<a href="` + cliRepo + `">Official Command CLI</a><a href="/terms">Terms</a>`,
-		cliRepo:             "<h1>Command CLI</h1><code>command --help</code>",
+		cliRepo:             "<h1>Command CLI</h1><p>Install the command from this release.</p><code>command --help</code>",
 		cli + "terms":       "<h1>Terms</h1><p>You may use the CLI for personal projects.</p>",
 		api:                 `<a href="/reference">API reference</a><a href="/terms">Terms</a>`,
 		api + "reference":   `{"openapi":"3.1.0","paths":{"/items":{}}}`,
@@ -1057,7 +1060,7 @@ func TestFreshHomeDiscoveryThroughSuggestedActions(t *testing.T) {
 		if err != nil || action.Status != "preview" && action.Status != "guide" {
 			t.Fatalf("%s/%s: %s, %v", v.Name, v.NextAction, quote(action), err)
 		}
-		if v.Route == "guide" || v.Route == "cli" || v.Route == "channel" {
+		if v.Route == "guide" {
 			add, err := act("add", v.Name, "bashy", appHome, c, nil, today, false, doors)
 			if err != nil || !reflect.DeepEqual(add, action) || add.Guide.Link == "" || len(add.Guide.Steps) == 0 || len(add.Guide.TermsBasis) == 0 || len(add.Guide.Sources) == 0 {
 				t.Fatalf("guide for %s: %s / %s, %v", v.Name, quote(action), quote(add), err)
@@ -1348,8 +1351,8 @@ func TestKeylessDoorsOverlapInventoryAndSkipUnavailableSearch(t *testing.T) {
 				if argv[1] == "inventory" && l.Seconds <= c.Limits.Seconds {
 					t.Error("inventory retained the web source timeout")
 				}
-				if argv[1] == "toolbox" && l != c.Limits {
-					t.Error("toolbox source limits changed")
+				if argv[1] == "toolbox" && (l.Bytes != c.Limits.Bytes || l.Seconds < c.Limits.Seconds) {
+					t.Error("toolbox source limit invalid")
 				}
 				arrived <- argv[1]
 				<-release
@@ -1397,5 +1400,142 @@ func TestKeylessDoorsOverlapInventoryAndSkipUnavailableSearch(t *testing.T) {
 	if charges != 2 || got.Charges["search-requests"] != 2 || got.ProviderHelp == nil ||
 		!strings.Contains(*got.ProviderHelp, `bashy apps discover --provider NAME -- "calendar apps"`) {
 		t.Fatalf("unavailable search workflow charges=%d: %s", charges, quote(got))
+	}
+}
+
+func TestCLICandidateRegistersAndMCPRouteRemainsSelectable(t *testing.T) {
+	c, _ := fixture(t)
+	home := t.TempDir()
+	publisher := "aspen.example"
+	record := record("Aspen", cal, &publisher, today, 30, []Fact{
+		fact("publisher", publisher, cal, today),
+		fact("route", map[string]any{"kind": "cli", "address": cal + "cli", "requires": "fixture-cli", "access": "open"}, cal, today),
+		fact("route", map[string]any{"kind": "mcp", "address": cal + "server", "commit": strings.Repeat("a", 40), "sha256": strings.Repeat("b", 64), "access": "open"}, cal, today),
+	})
+	f := &actionFake{}
+	call := func(a []string, l Limits, json bool) (map[string]any, error) {
+		if a[1] == "inventory" { return map[string]any{"rows": []any{map[string]any{"item": "fixture-cli", "status": "ready"}}}, nil }
+		return f.call(a, l, json)
+	}
+	doors := Doors{Call: call, Fetch: f.fetch}
+	preview, err := act("add", "Aspen", "bashy", home, c, []Record{record}, today, true, doors, "mcp")
+	if err != nil || preview.Status != "preview" || preview.Route != "mcp" || len(preview.Command) == 0 {
+		t.Fatalf("pinned alternative: %s %v", quote(preview), err)
+	}
+	pending, err := act("add", "Aspen", "bashy", home, c, []Record{record}, today, false, doors)
+	if err != nil || pending.Status != "gated" || len(pending.Digest) != 64 || len(pending.ApprovalToken) != 8 || f.saw("commands", "add") {
+		t.Fatalf("CLI approval: %s %v", quote(pending), err)
+	}
+	f.approved = true
+	added, err := act("add", "Aspen", "bashy", home, c, []Record{record}, today, false, doors)
+	if err != nil || added.Status != "connected" || !f.saw("commands", "add", actionCommandName("Aspen")) {
+		t.Fatalf("CLI registration: %s %v", quote(added), err)
+	}
+	for _, call := range f.calls {
+		if len(call) > 2 && call[1] == "commands" && call[2] == "add" && contains(call, "effects.0=read") {
+			t.Fatal("CLI registration granted effects by default")
+		}
+	}
+	listed, err := act("list", "", "bashy", home, c, nil, today, false, doors)
+	if err != nil || len(listed.Connected) != 1 || listed.Connected[0].Level != "A1" || listed.Connected[0].AddedAt == "" {
+		t.Fatalf("apps list: %s %v", quote(listed), err)
+	}
+	checked, err := act("check", "Aspen", "bashy", home, c, nil, today, false, doors)
+	if err != nil || checked.Status != "ok" { t.Fatalf("check: %s %v", quote(checked), err) }
+	removed, err := act("remove", "Aspen", "bashy", home, c, nil, today, false, doors)
+	if err != nil || removed.Status != "removed" || !f.saw("commands", "rm", actionCommandName("Aspen")) { t.Fatalf("remove: %s %v", quote(removed), err) }
+}
+
+func TestChannelCandidateRegistersWithoutDeletingSecret(t *testing.T) {
+	c, _ := fixture(t)
+	home := t.TempDir()
+	publisher := "aspen.example"
+	address := cal + "channel"
+	c.ChannelAdapters[publisher] = Channel{Name: "fixture", Secret: "FIXTURE_BOT_TOKEN", Documentation: address, Source: address}
+	record := record("Aspen", cal, &publisher, today, 30, []Fact{
+		fact("publisher", publisher, cal, today),
+		fact("route", map[string]any{"kind": "channel", "address": address, "adapter": "fixture", "access": "account"}, address, today),
+	})
+	if err := os.WriteFile(filepath.Join(home, "profile.yaml"), []byte("channel_targets:\n  fixture: room:fixture\n"), 0600); err != nil { t.Fatal(err) }
+	f := &actionFake{}
+	call := func(a []string, l Limits, json bool) (map[string]any, error) {
+		if len(a) > 2 && a[1] == "secret" && a[2] == "list" { return map[string]any{"names": []string{"FIXTURE_BOT_TOKEN"}}, nil }
+		if len(a) > 3 && a[1] == "feed" && a[2] == "channel" && a[3] == "list" { return map[string]any{"text": actionCommandName("Aspen")}, nil }
+		return f.call(a, l, json)
+	}
+	doors := Doors{Call: call, Fetch: f.fetch}
+	pending, err := act("add", "Aspen", "bashy", home, c, []Record{record}, today, false, doors)
+	if err != nil || pending.Status != "gated" || f.saw("feed", "channel", "add") { t.Fatalf("pending: %s %v", quote(pending), err) }
+	f.approved = true
+	added, err := act("add", "Aspen", "bashy", home, c, []Record{record}, today, false, doors)
+	if err != nil || added.Status != "connected" || !f.saw("feed", "channel", "add", actionCommandName("Aspen")) { t.Fatalf("added: %s %v", quote(added), err) }
+	listed, err := act("list", "", "bashy", home, c, nil, today, false, doors)
+	if err != nil || len(listed.Connected) != 1 || listed.Connected[0].Route != "channel" { t.Fatalf("list: %s %v", quote(listed), err) }
+	checked, err := act("check", "Aspen", "bashy", home, c, nil, today, false, doors)
+	if err != nil || checked.Status != "ok" { t.Fatalf("check: %s %v", quote(checked), err) }
+	removed, err := act("remove", "Aspen", "bashy", home, c, nil, today, false, doors)
+	if err != nil || removed.Status != "removed" || !f.saw("feed", "channel", "rm", actionCommandName("Aspen")) || f.saw("secret", "rm") { t.Fatalf("remove: %s %v", quote(removed), err) }
+}
+
+func TestWeakDocumentsAndRestrictedAccessRemainGuides(t *testing.T) {
+	for _, item := range []struct{ kind, text string }{
+		{"api", "Pricing and plans for developers"},
+		{"cli", "Our command line journey began last year"},
+	} {
+		if documentedInterface(item.kind, publicPage{address: cal + "article", text: item.text}) {
+			t.Fatalf("weak %s page was treated as interface", item.kind)
+		}
+	}
+	if !documentedInterface("api", publicPage{address: cal + "openapi.json", headings: "OpenAPI", machineReadable: true}) || !documentedInterface("cli", publicPage{address: cal + "install", text: "brew install fixture"}) {
+		t.Fatal("documented interface rejected")
+	}
+	c, _ := fixture(t)
+	publisher := "aspen.example"
+	for _, access := range []string{"review", "paid"} {
+		r := record("Aspen", cal, &publisher, today, 30, []Fact{fact("publisher", publisher, cal, today), fact("route", map[string]any{"kind": "api", "address": cal + "reference", "access": access}, cal, today), fact("setup", map[string]any{"step": "Apply to the publisher"}, cal + "apply", today)})
+		v := evaluate(r, Profile{}, nil, c, today)
+		if v.Route != "guide" || v.NextAction != "guide" || !strings.Contains(v.Reason, access) || guideFor(v).Link != cal+"apply" {
+			t.Fatalf("access %s: %s", access, quote(v))
+		}
+	}
+}
+
+func TestNeedFitBeatsUnrelatedReachAndRepositoryTopics(t *testing.T) {
+	c, _ := fixture(t)
+	publisher := "aspen.example"
+	fit := record("Aspen", cal, &publisher, today, 30, []Fact{fact("topics", []string{"budgeting"}, cal, today)})
+	unrelated := record("Boreal", messages, nil, today, 30, []Fact{fact("topics", []string{"video"}, messages, today), fact("reach", map[string]any{"region": "world", "percent": 90}, messages, today)})
+	p := Profile{NeedTopics: []string{"budgeting"}}
+	rows := rank([]Record{unrelated, fit}, p, []string{"budgeting"}, c, today)
+	if rows[0].Name != fit.Name { t.Fatalf("explicit need ignored: %s", quote(rows)) }
+	metadata := map[string]any{"candidates": []any{map[string]any{"address": "https://github.com/fixture/budget-server", "description": "Budgeting tools", "topics": []any{"personal-finance"}}}}
+	got, err := normalize(metadata, Source{Door: "toolbox", ID: "fixture"}, c, today)
+	if err != nil || len(got) != 1 || len(by(got[0], "topics")) == 0 { t.Fatalf("repository topics: %s %v", quote(got), err) }
+}
+
+func TestBuildWithoutModelDoorDoesNotRequestApproval(t *testing.T) {
+	c, _ := fixture(t)
+	home := t.TempDir()
+	publisher := "aspen.example"
+	r := record("Aspen", cal, &publisher, today, 30, []Fact{fact("publisher", publisher, cal, today), fact("route", map[string]any{"kind": "api", "address": cal + "reference", "access": "open"}, cal, today)})
+	f := &actionFake{}
+	call := func(a []string, l Limits, json bool) (map[string]any, error) {
+		if len(a) > 2 && a[1] == "genie" && a[2] == "doctor" { return map[string]any{"door_status": map[string]any{"up": false}}, nil }
+		return f.call(a, l, json)
+	}
+	got, err := act("build", "Aspen", "bashy", home, c, []Record{r}, today, false, Doors{Call: call})
+	if err != nil || got.Status != "next_step" || !strings.Contains(got.NextAction, "bashy llm up") || f.saw("approve", "request") {
+		t.Fatalf("model preflight: %s %v", quote(got), err)
+	}
+}
+
+func TestFreshAppsListNeedsNoInventoryOrSecretStore(t *testing.T) {
+	c, _ := fixture(t)
+	result, err := act("list", "", "bashy", t.TempDir(), c, nil, today, false, Doors{Call: func([]string, Limits, bool) (map[string]any, error) {
+		t.Fatal("apps list queried the machine or secret store")
+		return nil, nil
+	}})
+	if err != nil || result.Status != "ok" || len(result.Connected) != 0 || len(result.Failures) != 0 {
+		t.Fatalf("fresh list: %s %v", quote(result), err)
 	}
 }

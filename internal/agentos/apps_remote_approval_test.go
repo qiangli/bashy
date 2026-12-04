@@ -110,14 +110,15 @@ func TestAppsAddGatewayRemoteApproval(t *testing.T) {
 			Approval   string
 			ApprovalID string `json:"approval_id"`
 			Digest     string
+			ApprovalToken string `json:"approval_token"`
 		}
 		if err := json.Unmarshal([]byte(stdout), &result); err != nil || exit != wantExit || result.Status != wantStatus {
 			t.Fatalf("apps add: want %s/%d, got exit %d, stdout=%q, stderr=%q", wantStatus, wantExit, exit, stdout, stderr)
 		}
-		if wantStatus == "gated" && (result.ApprovalID == "" || result.ApprovalID != result.Approval || result.Digest == "") {
+		if wantStatus == "gated" && (result.ApprovalID == "" || result.ApprovalID != result.Approval || len(result.Digest) != 64 || len(result.ApprovalToken) != 8) {
 			t.Fatalf("gated response: %s", stdout)
 		}
-		return result.ApprovalID, result.Digest
+		return result.ApprovalID, result.ApprovalToken
 	}
 	t.Setenv("BASHY_TEST_APPS_SITE_IDENTITY", "original")
 	id, digest := add("gated", 0)

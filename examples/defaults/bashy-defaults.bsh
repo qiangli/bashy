@@ -168,7 +168,7 @@ share-route-satellite|examples/share-route-satellite/share-route-satellite.bsh|r
 workflow|examples/workflow/workflow.bsh|read,write
 triage|examples/triage/triage.bsh|read,write,exec,net
 backup-pull|examples/backup-pull/backup-pull.bsh|read,write,exec,net
-apps|examples/apps/apps.bsh|read,write,exec,net||||||Discover apps and tools from public evidence and a local profile.
+apps|examples/apps/apps.bsh|read,write,exec,net||||||Discover candidates, register permitted routes, and list shapeable apps.
 toolbox|examples/toolbox/toolbox.bsh|read,write,exec,net||||||Find and manage external tools and MCP servers.
 bashy-defaults|examples/defaults/bashy-defaults.bsh|read,write,exec"
 

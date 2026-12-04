@@ -11,7 +11,7 @@ metadata:
 bashy's own web apps are `bashy app`.
 
 `bashy --bashsharp examples/apps/apps.bsh discover|find|search [NEED] [--profile FILE] [--max N] [--dry-run] [--json]`
-`suggest` prints the current ranked candidates. `guide NAME` returns the link, setup steps, and terms evidence. `add NAME` previews the proposed
+`suggest [NEED]` prints ranked candidates for a need (or the last discovery need) and every allowed route. `guide NAME` returns the link, setup steps, and terms evidence. `add NAME --route KIND` previews the chosen
 route and raises a digest-bound approval; repeat after approval to attach it.
 `build NAME` uses a contained agent and a public API reference only for an API
 route. It can create a read-only HTTP tool or a Bash# skill-script with typed
@@ -144,6 +144,7 @@ type Config struct {
 }
 type Channel struct {
 	Name          string `yaml:"name"`
+	Secret        string `yaml:"secret"`
 	Source        string `yaml:"source"`
 	Documentation string `yaml:"documentation"`
 	Terms         string `yaml:"terms"`
@@ -158,6 +159,7 @@ type Profile struct {
 	System     string            `yaml:"system"`
 	Assistant  string            `yaml:"assistant"`
 	Has        []string          `yaml:"has"`
+	ChannelTargets map[string]string `yaml:"channel_targets"`
 	Installed  map[string]string `yaml:"-"`
 	NeedTopics []string          `yaml:"-"`
 }
@@ -169,6 +171,7 @@ type Candidate struct {
 	Record
 	Score      float64          `json:"score"`
 	Route      string           `json:"route"`
+	Routes     []string         `json:"routes,omitempty"`
 	NextAction string           `json:"next_action"`
 	Reason     string           `json:"reason"`
 	Artifact   any              `json:"artifact"`
@@ -351,6 +354,9 @@ func command(argv []string, l Limits, asJSON bool) (map[string]any, error) {
 		return nil, readErr
 	}
 	if waitErr != nil {
+		if len(argv) > 1 && argv[1] == "search" && strings.Contains(stderr.String(), "no web backend configured") {
+			return nil, errors.New("no web backend configured")
+		}
 		if len(argv) > 2 && argv[1] == "site" && argv[2] == "explore" {
 			for _, line := range strings.Split(stderr.String(), "\n") {
 				if line = strings.TrimSpace(line); line == errNotAgentReady.Error() || line == "bashy site: "+errNotAgentReady.Error() {
@@ -361,6 +367,16 @@ func command(argv []string, l Limits, asJSON bool) (map[string]any, error) {
 		return nil, fmt.Errorf("door exited with status %d", c.ProcessState.ExitCode())
 	}
 	if !asJSON {
+		if len(argv) > 3 && argv[1] == "feed" && argv[2] == "channel" && argv[3] == "list" {
+			return map[string]any{"text": string(b)}, nil
+		}
+		if len(argv) > 2 && argv[1] == "secret" && argv[2] == "list" {
+			var names []string
+			for _, line := range strings.Split(string(b), "\n") {
+				if name := strings.TrimSpace(line); name != "" { names = append(names, name) }
+			}
+			return map[string]any{"names": names}, nil
+		}
 		return nil, nil
 	}
 	var v map[string]any
@@ -744,6 +760,7 @@ func normalize(payload map[string]any, source Source, cfg Config, day time.Time)
 			origin = publicURL(source.URL, nil)
 		} else if source.Door == "toolbox" {
 			address = publicURL(str(hit["address"]), nil)
+			description = clipped(str(hit["description"]), 2000)
 			u, _ := url.Parse(address)
 			if u != nil {
 				name = filepath.Base(u.Path)
@@ -762,7 +779,7 @@ func normalize(payload map[string]any, source Source, cfg Config, day time.Time)
 			continue
 		}
 		facts := []Fact{fact("observation", map[string]any{"title": name, "excerpt": description, "door": source.ID}, origin, when)}
-		topics := matching([]string{name, description}, cfg.Topics)
+		topics := matching(append([]string{name, description}, stringsOf(hit["topics"])...), cfg.Topics)
 		if len(topics) > 0 {
 			facts = append(facts, fact("topics", topics, origin, when))
 		}
@@ -1035,6 +1052,21 @@ func repositoryHomepage(address string, c Config, read func(string, Limits, bool
 	return homepage, nil
 }
 
+func repositoryTopics(address string, c Config, day time.Time, read func(string, Limits, bool) (string, []byte, error)) []Fact {
+	repo, _ := repository(address, c)
+	base := c.RepositoryMetadata[host(repo)]
+	if repo == "" || base == "" { return nil }
+	u, _ := url.Parse(repo)
+	endpoint := strings.TrimSuffix(base, "/") + u.EscapedPath()
+	_, body, err := read(endpoint, c.Limits, true)
+	if err != nil { return nil }
+	var meta struct { Description string `json:"description"`; Topics []string `json:"topics"` }
+	if json.Unmarshal(body, &meta) != nil { return nil }
+	topics := matching(append(meta.Topics, meta.Description), c.Topics)
+	if len(topics) == 0 { return nil }
+	return []Fact{fact("topics", topics, endpoint, day)}
+}
+
 var repoComponent = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$`)
 var commitPin = regexp.MustCompile(`^[0-9a-f]{40}([0-9a-f]{24})?$`)
 var hashPin = regexp.MustCompile(`^[0-9a-f]{64}$`)
@@ -1045,6 +1077,7 @@ func pinned(details map[string]any) bool {
 
 type publicPage struct {
 	address, text, headings string
+	machineReadable bool
 	links                   []publicLink
 }
 
@@ -1063,9 +1096,12 @@ func readPublicPage(address string, l Limits, read func(string, Limits, bool) (s
 		OpenAPI string
 		Swagger string
 		Paths   map[string]json.RawMessage
+		DiscoveryVersion string
+		BaseURL string
+		Resources map[string]json.RawMessage
 	}
-	if json.Unmarshal(body, &api) == nil && (api.OpenAPI != "" || api.Swagger != "") && len(api.Paths) != 0 {
-		return publicPage{address: publicURL(final, nil), headings: "OpenAPI"}, nil
+	if json.Unmarshal(body, &api) == nil && ((api.OpenAPI != "" || api.Swagger != "") && len(api.Paths) != 0 || api.DiscoveryVersion != "" && api.BaseURL != "" && len(api.Resources) != 0) {
+		return publicPage{address: publicURL(final, nil), headings: "OpenAPI", machineReadable: true}, nil
 	}
 	doc, e := html.Parse(bytes.NewReader(body))
 	if e != nil {
@@ -1149,6 +1185,39 @@ func termsFact(page publicPage, kind string, c Config, day time.Time) Fact {
 		}
 	}
 	return fact("terms", map[string]any{"route": kind, "basis": "No explicit permission for this route was identified."}, page.address, day)
+}
+
+func documentedInterface(kind string, page publicPage) bool {
+	text := strings.ToLower(page.text)
+	switch kind {
+	case "api":
+		machine := page.machineReadable
+		endpoint := regexp.MustCompile(`https?://[a-z0-9.-]+`).MatchString(text) && (strings.Contains(text, "endpoint") || strings.Contains(text, "base url"))
+		auth := phrase(text, []string{"api key", "oauth", "bearer token", "authentication"})
+		return machine || endpoint && auth
+	case "cli":
+		return commandNameFromDocument(page) != "" && phrase(text, []string{"install", "download", "release", "package manager"})
+	default:
+		return true
+	}
+}
+
+func commandNameFromDocument(page publicPage) string {
+	for _, pattern := range []string{
+		`\b([A-Za-z][A-Za-z0-9_-]*) --help\b`,
+		`(?i)\b(?:brew|apt(?:-get)?|dnf|pipx) install ([A-Za-z][A-Za-z0-9_-]*)\b`,
+	} {
+		if match := regexp.MustCompile(pattern).FindStringSubmatch(page.text); len(match) == 2 { return match[1] }
+	}
+	return ""
+}
+
+func documentAccess(kind string, page publicPage) string {
+	text := strings.ToLower(page.text)
+	if phrase(text, []string{"paid plan", "subscription required", "pay per use", "pay-per-use", "pricing required"}) { return "paid" }
+	if phrase(text, []string{"application approval", "app review", "partner approval", "access review", "apply for access"}) { return "review" }
+	if kind == "cli" || kind == "mcp" { return "open" }
+	return "account"
 }
 
 // Only publisher-controlled documents authorize a route. Registry entries and
@@ -1278,7 +1347,13 @@ func publicRouteFacts(r Record, leads []Record, c Config, day time.Time, bashy, 
 		if doc.address == "" || kind == "channel" && channel.Name == "" {
 			continue
 		}
-		details := map[string]any{"kind": kind, "address": doc.address, "title": clipped(doc.headings, 150)}
+		if !documentedInterface(kind, doc) {
+			continue
+		}
+		details := map[string]any{"kind": kind, "address": doc.address, "title": clipped(doc.headings, 150), "access": documentAccess(kind, doc)}
+		if kind == "cli" {
+			details["requires"] = commandNameFromDocument(doc)
+		}
 		if kind == "channel" {
 			details["adapter"] = channel.Name
 			facts = append(facts, fact("channel_adapter", channel.Name, channel.Source, day))
@@ -1328,8 +1403,9 @@ func publicRouteFacts(r Record, leads []Record, c Config, day time.Time, bashy, 
 				continue
 			}
 			facts = append(facts, publish, repos[owner], fact("route", map[string]any{
-				"kind": "mcp", "address": address, "commit": preview["commit"], "sha256": preview["sha256"],
+				"kind": "mcp", "access": "open", "address": address, "commit": preview["commit"], "sha256": preview["sha256"],
 			}, address, day))
+			facts = append(facts, repositoryTopics(address, c, day, doors.Fetch)...)
 			if licence := clipped(str(preview["licence"]), 90); licence != "" {
 				facts = append(facts, fact("licence", licence, address, day))
 			}
@@ -1691,6 +1767,15 @@ func evaluate(r Record, p Profile, needed []string, c Config, day time.Time) Can
 			if site && kind != "site" {
 				continue
 			}
+			if kind == "cli" && !regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_-]*$`).MatchString(str(details["requires"])) {
+				v.Reason = "The publisher did not identify an installable command."
+				continue
+			}
+			access := str(details["access"])
+			if access == "review" || access == "paid" {
+				v.Reason = "Publisher access requires " + access + "; apply through the publisher before adding this route."
+				continue
+			}
 			address := publicURL(str(details["address"]), c.ListingKeys)
 			if address == "" {
 				continue
@@ -1778,7 +1863,10 @@ func evaluate(r Record, p Profile, needed []string, c Config, day time.Time) Can
 			case kind == "mcp" && !archived && pinned(details):
 				v.Route, v.NextAction = kind, "add"
 				v.Reason = "Verified publisher documentation and artifact pins."
-			case kind == "cli" || kind == "channel" || kind == "browser":
+			case kind == "cli" || kind == "channel":
+				v.Route, v.NextAction = kind, "add"
+				v.Reason = "Publisher interface is documented and can be registered."
+			case kind == "browser":
 				v.Route, v.NextAction = kind, "guide"
 				v.Reason = "A documented setup route is available."
 			case kind == "api":
@@ -1788,7 +1876,7 @@ func evaluate(r Record, p Profile, needed []string, c Config, day time.Time) Can
 				v.Reason = "An active, pinned artifact is required."
 			}
 			if v.Route != "guide" {
-				artifact := map[string]any{"address": address, "commit": details["commit"], "sha256": details["sha256"], "requires": details["requires"], "adapter": details["adapter"], "scope": details["scope"], "publisher_evidence": publisher}
+				artifact := map[string]any{"address": address, "commit": details["commit"], "sha256": details["sha256"], "requires": details["requires"], "adapter": details["adapter"], "scope": details["scope"], "access": access, "publisher_evidence": publisher}
 				if apiEndpoint != "" {
 					artifact["api_endpoint"] = apiEndpoint
 				}
@@ -1828,6 +1916,14 @@ func rank(rows []Record, p Profile, needed []string, c Config, day time.Time) []
 	out := make([]Candidate, len(rows))
 	for i, r := range rows {
 		out[i] = evaluate(r, p, needed, c, day)
+		for _, kind := range c.RouteOrder {
+			selected := c
+			selected.RouteOrder = []string{kind}
+			alternative := evaluate(r, p, needed, selected, day)
+			if alternative.Route == kind && alternative.NextAction != "guide" {
+				out[i].Routes = append(out[i].Routes, kind)
+			}
+		}
 	}
 	for i := range out {
 		a := &out[i]
@@ -1847,6 +1943,7 @@ func rank(rows []Record, p Profile, needed []string, c Config, day time.Time) []
 			}
 			if idA != idB && br != nil && (ar == nil || *ar < *br) {
 				a.Route = "guide"
+				a.Routes = nil
 				a.NextAction = "guide"
 				a.Artifact = nil
 				for _, field := range []string{"openness", "effort", "terms"} {
@@ -1860,6 +1957,12 @@ func rank(rows []Record, p Profile, needed []string, c Config, day time.Time) []
 		}
 	}
 	sort.SliceStable(out, func(i, j int) bool {
+		if len(p.NeedTopics) > 0 {
+			fi, fj := out[i].Inputs["fit"].Value, out[j].Inputs["fit"].Value
+			if fi != nil && fj != nil && (*fi > 0) != (*fj > 0) {
+				return *fi > 0
+			}
+		}
 		if out[i].Score != out[j].Score {
 			return out[i].Score > out[j].Score
 		}
@@ -2076,6 +2179,7 @@ func discover(opt Options, bashy string, c Config, starters []Record, p Profile,
 	}
 	var selectProvider sync.Once
 	var selected string
+	var providerError error
 	var budget sync.Mutex
 	refused := false
 	authorize := func() bool {
@@ -2099,6 +2203,7 @@ func discover(opt Options, bashy string, c Config, starters []Record, p Profile,
 	for _, indices := range groups {
 		requests.Go(func() {
 			// Each source retains its query, response and timeout limits.
+			firstToolbox := true
 			for _, i := range indices {
 				s, q := planned[i].source, planned[i].query
 				reply := &replies[i]
@@ -2107,10 +2212,13 @@ func discover(opt Options, bashy string, c Config, starters []Record, p Profile,
 						preview, err := doors.Call(searchArgs(q, opt.Provider, true), c.Limits, true)
 						if err == nil {
 							selected = str(preview["provider"])
+						} else {
+							providerError = err
 						}
 					})
 					if selected == "" {
-						reply.err = errors.New("no search provider could be selected")
+						reply.err = providerError
+						if reply.err == nil { reply.err = errors.New("no web backend configured") }
 						continue
 					}
 				}
@@ -2123,7 +2231,9 @@ func discover(opt Options, bashy string, c Config, starters []Record, p Profile,
 				case "search":
 					reply.payload, reply.err = doors.Call(searchArgs(q, selected, false), c.Limits, true)
 				case "toolbox":
-					reply.payload, reply.err = exampleCall(doors.Call, opt.ExamplesDir, []string{bashy, "toolbox", "find", "--json", "--", q.Query}, c.Limits, true)
+					limit := c.Limits
+					if firstToolbox { limit.Seconds = max(limit.Seconds, 30); firstToolbox = false }
+					reply.payload, reply.err = exampleCall(doors.Call, opt.ExamplesDir, []string{bashy, "toolbox", "find", "--json", "--", q.Query}, limit, true)
 				case "registry":
 					var body []byte
 					_, body, reply.err = doors.Fetch(q.URL, c.Limits, true)
@@ -2325,6 +2435,8 @@ func discover(opt Options, bashy string, c Config, starters []Record, p Profile,
 type Connected struct {
 	Name         string   `json:"name"`
 	Route        string   `json:"route"`
+	Level        string   `json:"level"`
+	AddedAt      string   `json:"added_at"`
 	Address      string   `json:"address"`
 	Digest       string   `json:"digest"`
 	SourceDigest string   `json:"source_digest,omitempty"`
@@ -2353,6 +2465,7 @@ type ActionResult struct {
 	Reason     string        `json:"reason,omitempty"`
 	NextAction string        `json:"next_action,omitempty"`
 	Digest     string        `json:"digest,omitempty"`
+	ApprovalToken string     `json:"approval_token,omitempty"`
 	ApprovalID string        `json:"approval_id,omitempty"`
 	Approval   string        `json:"approval,omitempty"`
 	Command    []string      `json:"command,omitempty"`
@@ -2498,7 +2611,9 @@ func actionProfile(home string, c Config) (Profile, error) {
 	}
 	return p, nil
 }
-func candidateFor(name, home string, c Config, starters []Record, day time.Time) (Candidate, error) {
+func candidateFor(name, home string, c Config, starters []Record, day time.Time, routeOpt ...string) (Candidate, error) {
+	route := ""
+	if len(routeOpt) > 0 { route = routeOpt[0] }
 	fails := []Failure{}
 	rows := append([]Record{}, starters...)
 	rows = combine(append(rows, loadCache(filepath.Join(home, "catalog"), day, &fails)...), c, starters)
@@ -2508,6 +2623,18 @@ func candidateFor(name, home string, c Config, starters []Record, day time.Time)
 	}
 	for _, v := range rank(rows, p, profileTopics(p, "", c), c, day) {
 		if strings.EqualFold(v.Name, name) {
+			if route != "" {
+				if !contains(v.Routes, route) {
+					return Candidate{}, errors.New("requested route is not supported by verified evidence")
+				}
+				for _, r := range rows {
+					if strings.EqualFold(r.Name, name) {
+						selected := c
+						selected.RouteOrder = []string{route}
+						return evaluate(r, p, profileTopics(p, "", c), selected, day), nil
+					}
+				}
+			}
 			return v, nil
 		}
 	}
@@ -2609,7 +2736,9 @@ func guideFor(v Candidate) *AppGuide {
 		}
 	} else if terms := v.Inputs["terms"].Value; terms != nil {
 		if *terms == 100 {
-			guide.TermsStatus = "permitted"
+			for _, f := range v.Inputs["terms"].Evidence {
+				if asMap(f.Value)["allows"] == true { guide.TermsStatus = "permitted" }
+			}
 		} else {
 			guide.TermsStatus = "restricted"
 		}
@@ -2651,7 +2780,9 @@ func guideFor(v Candidate) *AppGuide {
 	return guide
 }
 
-func act(verb, name, bashy, home string, c Config, starters []Record, day time.Time, dry bool, doors Doors) (ActionResult, error) {
+func act(verb, name, bashy, home string, c Config, starters []Record, day time.Time, dry bool, doors Doors, routeOpt ...string) (ActionResult, error) {
+	route := ""
+	if len(routeOpt) > 0 { route = routeOpt[0] }
 	out := actionResult()
 	out.Name = name
 	call := func(argv []string, l Limits, asJSON bool) (map[string]any, error) {
@@ -2674,7 +2805,14 @@ func act(verb, name, bashy, home string, c Config, starters []Record, day time.T
 		if e != nil {
 			return out, e
 		}
-		ranked := rank(rows, p, profileTopics(p, "", c), c, day)
+		need := name
+		if need == "" {
+			if saved, er := os.ReadFile(filepath.Join(home, "last-need.txt")); er == nil {
+				need = string(saved)
+			}
+		}
+		p.NeedTopics = matching([]string{clipped(need, 512)}, c.Topics)
+		ranked := rank(rows, p, profileTopics(p, need, c), c, day)
 		if len(ranked) > 10 {
 			ranked = ranked[:10]
 		}
@@ -2744,13 +2882,22 @@ func act(verb, name, bashy, home string, c Config, starters []Record, day time.T
 				}
 			}
 			args := []string{bashy, "commands", "verify", row.Command}
+			asJSON := true
+			if row.Route == "channel" {
+				args = []string{bashy, "feed", "channel", "list"}
+				asJSON = false
+			}
 			if row.Route == "site" {
 				args = []string{bashy, "site", "explore", row.Address, "--json"}
 			}
 			if row.Route == "mcp" {
 				args = []string{bashy, "toolbox", "call", row.Command, "--json"}
 			}
-			_, e = call(args, c.Limits, true)
+			listing, er := call(args, c.Limits, asJSON)
+			e = er
+			if e == nil && row.Route == "channel" && !strings.Contains(str(listing["text"]), row.Command) {
+				e = errors.New("feed channel is not registered")
+			}
 			if e != nil {
 				out.Status = "failed"
 				out.Reason = reason(e)
@@ -2776,13 +2923,16 @@ func act(verb, name, bashy, home string, c Config, starters []Record, day time.T
 		out.ApprovalID = id
 		if !yes {
 			out.Status = "gated"
-			out.Digest = approvalDigest(verb, out.Digest)
+			out.ApprovalToken = approvalDigest(verb, out.Digest)
 			return out, nil
 		}
 		if e = audit(home, verb, name, "started", row.Digest); e != nil {
 			return out, e
 		}
 		args := []string{bashy, "commands", "rm", row.Command}
+		if row.Route == "channel" {
+			args = []string{bashy, "feed", "channel", "rm", row.Command}
+		}
 		if row.Route == "mcp" {
 			args = []string{bashy, "toolbox", "rm", row.Command}
 		}
@@ -2801,11 +2951,7 @@ func act(verb, name, bashy, home string, c Config, starters []Record, day time.T
 				return out, e
 			}
 		}
-		for _, s := range row.SecretNames {
-			if _, e = doors.Call([]string{bashy, "secret", "rm", s}, c.Limits, false); e != nil {
-				return out, e
-			}
-		}
+		// Channel credentials belong to the person; removing the app never deletes them.
 		if row.Route == "api" && regexp.MustCompile(`^[0-9a-f]{64}$`).MatchString(row.SourceDigest) {
 			if e = os.RemoveAll(filepath.Join(home, "pending", row.SourceDigest)); e != nil {
 				return out, e
@@ -2829,7 +2975,7 @@ func act(verb, name, bashy, home string, c Config, starters []Record, day time.T
 		out.Status = "removed"
 		return out, audit(home, verb, name, "removed", row.Digest)
 	}
-	v, e := candidateFor(name, home, c, starters, day)
+	v, e := candidateFor(name, home, c, starters, day, route)
 	if e != nil {
 		return out, e
 	}
@@ -2852,6 +2998,49 @@ func act(verb, name, bashy, home string, c Config, starters []Record, day time.T
 		out.Command = []string{bashy, "site", "attach", v.URL, "--json"}
 	} else if verb == "add" && v.Route == "mcp" {
 		out.Command = []string{bashy, "toolbox", "add", str(asMap(v.Artifact)["address"]), "--name", actionCommandName(name), "--commit", str(asMap(v.Artifact)["commit"]), "--kind", "mcp", "--public-endpoint", "--sha256", str(asMap(v.Artifact)["sha256"]), "--json"}
+	} else if verb == "add" && v.Route == "cli" {
+		binary := str(asMap(v.Artifact)["requires"])
+		if !regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_-]*$`).MatchString(binary) {
+			return out, errors.New("CLI route has no safe command name")
+		}
+		if !dry {
+			inventory, er := doors.Call([]string{bashy, "inventory", "--json"}, Limits{Bytes: c.Limits.Bytes, Seconds: max(c.Limits.Seconds, c.InventorySeconds)}, true)
+			if er != nil { return out, er }
+			installed := false
+			for _, item := range asList(inventory["rows"]) {
+				row := asMap(item)
+				installed = installed || str(row["item"]) == binary && (str(row["status"]) == "ready" || str(row["status"]) == "ok")
+			}
+			if !installed {
+				out.Status = "next_step"
+				out.NextAction = "Install " + binary + " using " + str(asMap(v.Artifact)["address"]) + "; then repeat apps add " + strconv.Quote(name)
+				return out, nil
+			}
+		}
+		out.Command = []string{bashy, "commands", "add", actionCommandName(name), "--set", "exec.0=" + binary}
+	} else if verb == "add" && v.Route == "channel" {
+		p, er := actionProfile(home, c)
+		if er != nil { return out, er }
+		adapter := c.ChannelAdapters[*v.Publisher]
+		if adapter.Secret == "" { return out, errors.New("channel adapter has no secret name") }
+		target := p.ChannelTargets[adapter.Name]
+		if target == "" && !dry {
+			out.Status = "next_step"
+			out.NextAction = "Set channel_targets." + adapter.Name + " in apps/profile.yaml, then repeat apps add " + strconv.Quote(name)
+			return out, nil
+		}
+		if target != "" && !regexp.MustCompile(`^[A-Za-z0-9_:@!#./-]+$`).MatchString(target) {
+			return out, errors.New("channel target has invalid characters")
+		}
+		if !dry {
+			listed, er := doors.Call([]string{bashy, "secret", "list"}, c.Limits, false)
+			if er != nil || !contains(stringsOf(listed["names"]), adapter.Secret) {
+				out.Status = "next_step"
+				out.NextAction = "Set bashy secret " + adapter.Secret + ", then repeat apps add " + strconv.Quote(name)
+				return out, nil
+			}
+		}
+		out.Command = []string{bashy, "feed", "channel", "add", actionCommandName(name), "--cmd", "openclaw:send", "--args", "--channel " + adapter.Name + " --target " + target}
 	} else if verb == "build" {
 		out.Command = []string{bashy, "genie", "--contained"}
 	} else {
@@ -2882,6 +3071,15 @@ func act(verb, name, bashy, home string, c Config, starters []Record, day time.T
 		out.Status = "preview"
 		return out, nil
 	}
+	if verb == "build" {
+		doctor, er := doors.Call([]string{bashy, "genie", "doctor", "--json"}, Limits{Bytes: c.Limits.Bytes, Seconds: max(c.Limits.Seconds, c.InventorySeconds)}, true)
+		status := asMap(doctor["door_status"])
+		if er != nil || status["up"] != true || status["agent_entries"] == float64(0) && status["local_models"] == float64(0) {
+			out.Status = "next_step"
+			out.NextAction = "Set up the machine model door with bashy llm up, then repeat apps build " + strconv.Quote(name)
+			return out, nil
+		}
+	}
 	approvalStart:=time.Now()
 	id, yes, e := requestApproval(home, bashy, verb, name, out.Digest, nil, nil, doors.Call, c.Limits)
 	if verb=="build" && actionRecorder!=nil { actionRecorder.add("approval_wait","",approvalStart,e,0,false) }
@@ -2892,7 +3090,7 @@ func act(verb, name, bashy, home string, c Config, starters []Record, day time.T
 	out.ApprovalID = id
 	if !yes {
 		out.Status = "gated"
-		out.Digest = approvalDigest(verb, out.Digest)
+		out.ApprovalToken = approvalDigest(verb, out.Digest)
 		return out, nil
 	}
 	if e = audit(home, verb, name, "approved", out.Digest); e != nil {
@@ -2901,11 +3099,13 @@ func act(verb, name, bashy, home string, c Config, starters []Record, day time.T
 	if verb == "build" {
 		return buildAction(out, v, bashy, home, c, doors)
 	}
-	attached, e := call(out.Command, c.Limits, true)
+	attached, e := call(out.Command, c.Limits, v.Route == "site" || v.Route == "mcp")
 	if e != nil {
 		return out, e
 	}
-	row := Connected{Name: name, Route: v.Route, CatalogURL: v.URL, Address: str(asMap(v.Artifact)["address"]), Digest: out.Digest, SourceDigest: out.Digest, Command: actionCommandName(name), SecretNames: []string{}}
+	row := Connected{Name: name, Route: v.Route, Level: "A1", AddedAt: time.Now().UTC().Format(time.RFC3339), CatalogURL: v.URL, Address: str(asMap(v.Artifact)["address"]), Digest: out.Digest, SourceDigest: out.Digest, Command: actionCommandName(name), SecretNames: []string{}}
+	if v.Route == "channel" { row.Level = "A2" }
+	if v.Route == "channel" { row.SecretNames = []string{c.ChannelAdapters[*v.Publisher].Secret} }
 	if v.Route == "site" {
 		row.Command = str(asMap(attached["skill"])["name"])
 		row.SiteKB = str(attached["kb"])
@@ -2928,6 +3128,8 @@ func act(verb, name, bashy, home string, c Config, starters []Record, day time.T
 		}
 	}
 	if e = atomicJSON(connectedPath(home, name), row); e != nil {
+		if v.Route == "cli" { _, _ = doors.Call([]string{bashy, "commands", "rm", row.Command}, c.Limits, false) }
+		if v.Route == "channel" { _, _ = doors.Call([]string{bashy, "feed", "channel", "rm", row.Command}, c.Limits, false) }
 		if v.Route == "mcp" {
 			_, _ = call([]string{bashy, "toolbox", "rm", row.Command}, c.Limits, false)
 		}
@@ -3244,7 +3446,7 @@ func buildAction(out ActionResult, v Candidate, bashy, home string, c Config, do
 	out.ApprovalID = id
 	if !yes {
 		out.Status = "gated"
-		out.Digest = approvalDigest("register", generatedDigest)
+		out.ApprovalToken = approvalDigest("register", generatedDigest)
 		return out, nil
 	}
 	script := os.Getenv("BASHY_SCRIPT_PATH")
@@ -3266,7 +3468,9 @@ func buildAction(out ActionResult, v Candidate, bashy, home string, c Config, do
 	if _, e = doors.Call(args, c.Limits, false); e != nil {
 		return out, e
 	}
-	row := Connected{Name: v.Name, Route: "api", CatalogURL: v.URL, Address: endpoint, Digest: out.Digest, SourceDigest: sourceDigest, Command: commandName, SecretNames: []string{}}
+	level := "A1"
+	if contains(doc.Effects, "write") || contains(doc.Effects, "send") { level = "A2" }
+	row := Connected{Name: v.Name, Route: "api", Level: level, AddedAt: time.Now().UTC().Format(time.RFC3339), CatalogURL: v.URL, Address: endpoint, Digest: out.Digest, SourceDigest: sourceDigest, Command: commandName, SecretNames: []string{}}
 	if e = atomicJSON(connectedPath(home, v.Name), row); e != nil {
 		_, _ = doors.Call([]string{bashy, "commands", "rm", commandName}, c.Limits, false)
 		return out, e
@@ -3291,7 +3495,7 @@ func main() {
 }
 func run() error {
 	if len(os.Args) < 2 {
-		fmt.Println("Usage: apps discover|find|search|suggest|add|build|guide|shape|list|check|remove [NAME] [--dry-run] [--json]")
+		fmt.Println("Usage: apps discover|find|search|suggest|add|build|guide|shape|list|check|remove [NAME] [--route KIND] [--dry-run] [--json]")
 		fmt.Println("Discover apps and tools from public evidence and a local profile.")
 		fmt.Println("bashy's own web apps are bashy app")
 		fmt.Println("Flags:\n  --json      Print machine-readable output\n  --dry-run   Preview discover, add, or build")
@@ -3299,7 +3503,7 @@ func run() error {
 	}
 	verb := os.Args[1]
 	if verb == "--help" || verb == "-h" || verb == "help" {
-		fmt.Println("Usage: apps discover|find|search|suggest|add|build|guide|shape|list|check|remove [NAME] [--dry-run] [--json]")
+		fmt.Println("Usage: apps discover|find|search|suggest|add|build|guide|shape|list|check|remove [NAME] [--route KIND] [--dry-run] [--json]")
 		fmt.Println("Discover apps and tools from public evidence and a local profile.")
 		fmt.Println("bashy's own web apps are bashy app")
 		fmt.Println("Flags:\n  --json      Print machine-readable output\n  --dry-run   Preview discover, add, or build")
@@ -3407,6 +3611,11 @@ func run() error {
 	if !*dry { recorder.add("profile","",profileStart,nil,0,false) }
 	doors := observeDoors(Doors{Call: command, Fetch: fetch},recorder,"discover")
 	res := discover(Options{Need: need, Provider: *provider, Run: *runID, ExamplesDir: filepath.Dir(base), Max: *max, DryRun: *dry, Recorder:recorder}, bashy, c, rf.Records, p, filepath.Join(home, "catalog"), time.Now().UTC().Truncate(24*time.Hour), doors)
+	if !*dry && need != "" {
+		if er := os.MkdirAll(home, 0700); er == nil {
+			_ = os.WriteFile(filepath.Join(home, "last-need.txt"), []byte(clipped(need, 512)), 0600)
+		}
+	}
 	res.Estimate=estimate
 	if !*dry { res.ActualMS=time.Since(started).Milliseconds() }
 	res.StepTimings=recorder.snapshot()
@@ -3619,10 +3828,12 @@ func machineList(out *ActionResult, bashy string, limits Limits) {
 }
 func runAction(verb string, args []string) error {
 	var name string
+	var route string
 	var wish []string
 	dry, asJSON := false, false
 	positional := false
-	for _, arg := range args {
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
 		if arg == "--" && !positional {
 			positional = true
 			continue
@@ -3639,6 +3850,12 @@ func runAction(verb string, args []string) error {
 			dry = true
 		case "--json":
 			asJSON = true
+		case "--route":
+			i++
+			if i >= len(args) || !contains([]string{"site", "mcp", "cli", "api", "channel", "browser"}, args[i]) {
+				return errors.New("--route needs a valid route kind")
+			}
+			route = args[i]
 		default:
 			if strings.HasPrefix(arg, "-") {
 				return errors.New("unknown flag")
@@ -3688,12 +3905,9 @@ func runAction(verb string, args []string) error {
 	defer recorder.export(bashy,verb)
 	actionRecorder=recorder
 	defer func(){ actionRecorder=nil }()
-	out, e := act(verb, name, bashy, home, c, rf.Records, time.Now().UTC().Truncate(24*time.Hour), dry, observeDoors(Doors{Call: command, Fetch: fetch},recorder,verb))
+	out, e := act(verb, name, bashy, home, c, rf.Records, time.Now().UTC().Truncate(24*time.Hour), dry, observeDoors(Doors{Call: command, Fetch: fetch},recorder,verb), route)
 	if e != nil {
 		return e
-	}
-	if verb == "list" {
-		machineList(&out, bashy, c.Limits)
 	}
 	if verb == "shape" && out.Status == "next_step" {
 		argv := append([]string{}, out.Command...)
@@ -3726,21 +3940,18 @@ func runAction(verb string, args []string) error {
 	}
 	if verb == "suggest" {
 		for i, v := range out.Candidates {
-			fmt.Printf("%d. %s: %s (%s); next: apps %s %s\n", i+1, quote(v.Name), quote(v.Reason), v.Route, v.NextAction, quote(v.Name))
+			fmt.Printf("%d. %s: %s (%s); next: apps %s %s; allowed routes: %s\n", i+1, quote(v.Name), quote(v.Reason), v.Route, v.NextAction, quote(v.Name), strings.Join(v.Routes, ", "))
 		}
 		return nil
 	}
 	if verb == "list" || verb == "check" && name == "" {
-		if verb == "list" {
-			fmt.Printf("Installed commands: %s\nRegistered commands: %s\nSaved secrets: %s\n", strings.Join(out.Installed, ", "), strings.Join(out.Registered, ", "), strings.Join(out.Secrets, ", "))
-		}
 		if verb == "check" {
 			for _, row := range out.Checks {
 				fmt.Printf("%s: %s %s\n", row.Name, row.Status, row.Reason)
 			}
 		} else {
 			for _, row := range out.Connected {
-				fmt.Printf("%s: %s %s\n", row.Name, row.Route, row.Address)
+				fmt.Printf("%s: %s %s %s\n", row.Name, row.Route, row.Level, row.AddedAt)
 			}
 		}
 		return nil
@@ -3754,7 +3965,7 @@ func runAction(verb string, args []string) error {
 		fmt.Printf("Approve %s, then repeat apps %s %q\n", out.Approval, verb, name)
 	}
 	if out.Status == "next_step" {
-		fmt.Println(strings.Join(out.Command, " "))
+		if out.NextAction != "" { fmt.Println(out.NextAction) } else { fmt.Println(strings.Join(out.Command, " ")) }
 	}
 	if out.Guide != nil {
 		fmt.Printf("Open %s\n", quote(out.Guide.Link))

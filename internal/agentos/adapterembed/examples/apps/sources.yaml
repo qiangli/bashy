@@ -88,24 +88,28 @@ terms_deny: [you may not use, may not access, must not use, is prohibited, are p
 channel_adapters:
   slack.com:
     name: slack
+    secret: SLACK_BOT_TOKEN
     documentation: https://api.slack.com/bot-users
     terms: https://slack.com/terms/api
     terms_note: Connect through the Slack app's bot scopes under the Slack API Terms.
     source: https://github.com/qiangli/yoke/blob/65ff4efd2fd4/pkg/feed/adapters/slack.go
   discord.com:
     name: discord
+    secret: DISCORD_BOT_TOKEN
     documentation: https://discord.com/developers/docs/quick-start/getting-started
     terms: https://support-dev.discord.com/hc/en-us/articles/8562894815383-Discord-Developer-Terms-of-Service
     terms_note: Install a bot and use its granted server permissions under the Discord Developer Terms.
     source: https://github.com/qiangli/yoke/blob/65ff4efd2fd4/pkg/feed/adapters/discord.go
   telegram.org:
     name: telegram
+    secret: TELEGRAM_BOT_TOKEN
     documentation: https://core.telegram.org/bots/api
     terms: https://telegram.org/tos/bot-developers
     terms_note: The feed adapter uses a bot token and the Telegram Bot API under the Bot Platform Developer Terms.
     source: https://github.com/qiangli/yoke/blob/65ff4efd2fd4/pkg/feed/adapters/telegram.go
   matrix.org:
     name: matrix
+    secret: MATRIX_ACCESS_TOKEN
     documentation: https://spec.matrix.org/latest/client-server-api/
     terms_note: The adapter uses the Matrix Client-Server API. Check the terms of the homeserver you connect.
     source: https://github.com/qiangli/yoke/blob/65ff4efd2fd4/pkg/feed/adapters/matrix.go
