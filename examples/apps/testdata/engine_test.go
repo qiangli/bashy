@@ -1412,9 +1412,12 @@ func TestCLICandidateRegistersAndMCPRouteRemainsSelectable(t *testing.T) {
 		fact("route", map[string]any{"kind": "cli", "address": cal + "cli", "requires": "fixture-cli", "access": "open"}, cal, today),
 		fact("route", map[string]any{"kind": "mcp", "address": cal + "server", "commit": strings.Repeat("a", 40), "sha256": strings.Repeat("b", 64), "access": "open"}, cal, today),
 	})
+	binDir := t.TempDir()
+	if e := os.WriteFile(filepath.Join(binDir, "fixture-cli"), []byte("#!/bin/sh\nexit 0\n"), 0700); e != nil { t.Fatal(e) }
+	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	f := &actionFake{}
 	call := func(a []string, l Limits, json bool) (map[string]any, error) {
-		if a[1] == "inventory" { return map[string]any{"rows": []any{map[string]any{"item": "fixture-cli", "status": "ready"}}}, nil }
+		if a[1] == "inventory" { return map[string]any{"rows": []any{map[string]any{"item": "something-else", "status": "ready"}}}, nil }
 		return f.call(a, l, json)
 	}
 	doors := Doors{Call: call, Fetch: f.fetch}
@@ -1560,5 +1563,50 @@ func TestFreshAppsListNeedsNoInventoryOrSecretStore(t *testing.T) {
 	}})
 	if err != nil || result.Status != "ok" || len(result.Connected) != 0 || len(result.Failures) != 0 {
 		t.Fatalf("fresh list: %s %v", quote(result), err)
+	}
+}
+
+func TestDoorFallbackNamesMissingCommand(t *testing.T) {
+	missing := func([]string, Limits, bool) (map[string]any, error) { return nil, errors.New("door exited with status 127") }
+	if _, e := exampleCall(missing, t.TempDir(), []string{"bashy", "inventory", "--json"}, Limits{}, true); e == nil || !strings.Contains(e.Error(), `"inventory"`) || !strings.Contains(e.Error(), "bashy defaults apply") {
+		t.Fatalf("missing door error: %v", e)
+	}
+	if _, e := exampleCall(missing, t.TempDir(), []string{"bashy", "approve", "show"}, Limits{}, true); e == nil || !strings.Contains(e.Error(), `"approve"`) {
+		t.Fatalf("missing approve error: %v", e)
+	}
+	dir := t.TempDir()
+	scriptDir := filepath.Join(dir, "inventory")
+	if e := os.MkdirAll(scriptDir, 0700); e != nil { t.Fatal(e) }
+	if e := os.WriteFile(filepath.Join(scriptDir, "inventory.bsh"), []byte("# fixture"), 0600); e != nil { t.Fatal(e) }
+	calls := 0
+	flaky := func(a []string, _ Limits, _ bool) (map[string]any, error) {
+		calls++
+		if calls == 1 { return nil, errors.New("door exited with status 127") }
+		return map[string]any{"rows": []any{}}, nil
+	}
+	out, e := exampleCall(flaky, dir, []string{"bashy", "inventory", "--json"}, Limits{}, true)
+	if e != nil || out == nil || calls != 2 { t.Fatalf("embedded fallback: %v %d", e, calls) }
+}
+
+func TestOpenAPIDocumentSetsAPIRouteAndAccess(t *testing.T) {
+	c, _ := fixture(t)
+	for _, tc := range []struct{ name, doc, want string }{
+		{"open", `{"openapi":"3.0.0","paths":{"/items":{"get":{}}}}`, "open"},
+		{"account", `{"openapi":"3.0.0","paths":{"/items":{"get":{}}},"components":{"securitySchemes":{"k":{"type":"apiKey","in":"header","name":"X-Key"}}},"security":[{"k":[]}]}`, "account"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			page, e := readPublicPage("https://aspen.example/openapi.json", c.Limits, func(u string, _ Limits, _ bool) (string, []byte, error) { return u, []byte(tc.doc), nil })
+			if e != nil || !page.machineReadable || documentAccess("api", page) != tc.want { t.Fatalf("openapi access: %+v %v", page, e) }
+			r := record("Aspen", "https://aspen.example/openapi.json", nil, today, 30, nil)
+			fetch := func(u string, _ Limits, _ bool) (string, []byte, error) {
+				if strings.HasSuffix(u, "/openapi.json") { return u, []byte(tc.doc), nil }
+				return u, []byte(`<html><head><title>Aspen</title></head><body><h1>Aspen</h1></body></html>`), nil
+			}
+			var failures []Failure
+			facts := publicRouteFacts(r, nil, c, today, "bashy", "", Doors{Fetch: fetch}, &failures)
+			found := false
+			for _, f := range facts { if f.Field == "route" && str(asMap(f.Value)["kind"]) == "api" && str(asMap(f.Value)["access"]) == tc.want { found = true } }
+			if !found { t.Fatalf("api route fact missing (%s): %s failures=%v", tc.want, quote(facts), failures) }
+		})
 	}
 }

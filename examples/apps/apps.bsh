@@ -1078,6 +1078,7 @@ func pinned(details map[string]any) bool {
 type publicPage struct {
 	address, text, headings string
 	machineReadable bool
+	access string
 	links                   []publicLink
 }
 
@@ -1099,9 +1100,16 @@ func readPublicPage(address string, l Limits, read func(string, Limits, bool) (s
 		DiscoveryVersion string
 		BaseURL string
 		Resources map[string]json.RawMessage
+		Security []map[string]json.RawMessage
+		Components struct{ SecuritySchemes map[string]struct{ Type string } }
+		SecurityDefinitions map[string]struct{ Type string }
 	}
 	if json.Unmarshal(body, &api) == nil && ((api.OpenAPI != "" || api.Swagger != "") && len(api.Paths) != 0 || api.DiscoveryVersion != "" && api.BaseURL != "" && len(api.Resources) != 0) {
-		return publicPage{address: publicURL(final, nil), headings: "OpenAPI", machineReadable: true}, nil
+		access := "open"
+		schemes := api.Components.SecuritySchemes
+		if len(schemes) == 0 { schemes = api.SecurityDefinitions }
+		if len(schemes) > 0 || len(api.Security) > 0 { access = "account" }
+		return publicPage{address: publicURL(final, nil), headings: "OpenAPI", machineReadable: true, access: access}, nil
 	}
 	doc, e := html.Parse(bytes.NewReader(body))
 	if e != nil {
@@ -1213,6 +1221,7 @@ func commandNameFromDocument(page publicPage) string {
 }
 
 func documentAccess(kind string, page publicPage) string {
+	if page.machineReadable && page.access != "" { return page.access }
 	text := strings.ToLower(page.text)
 	if phrase(text, []string{"paid plan", "subscription required", "pay per use", "pay-per-use", "pricing required"}) { return "paid" }
 	if phrase(text, []string{"application approval", "app review", "partner approval", "access review", "apply for access"}) { return "review" }
@@ -1249,6 +1258,10 @@ func publicRouteFacts(r Record, leads []Record, c Config, day time.Time, bashy, 
 	if homepage.address == "" {
 		return nil
 	}
+	// A machine-readable document at the candidate address itself (or linked
+	// as OpenAPI) is the strongest interface evidence: collect it directly.
+	directDoc := read(r.URL)
+	directAPI := directDoc.machineReadable
 	links := append([]publicLink{}, homepage.links...)
 	navigation := 0
 	for _, link := range homepage.links {
@@ -1284,6 +1297,9 @@ func publicRouteFacts(r Record, leads []Record, c Config, day time.Time, bashy, 
 				break
 			}
 		}
+	}
+	if directAPI && officialDocs["api"].address == "" {
+		officialDocs["api"] = directDoc
 	}
 	channel := c.ChannelAdapters[domain]
 	if channel.Name != "" && within(host(channel.Documentation), domain) {
@@ -2067,14 +2083,34 @@ func profileTopics(p Profile, need string, c Config) []string {
 
 type commandDoor = func([]string, Limits, bool) (map[string]any, error)
 
+func doorMissing(name string) error {
+	return fmt.Errorf("door %q is not registered and no embedded example is available; register it with 'bashy defaults apply' (embedded: examples/defaults/bashy-defaults.bsh apply)", name)
+}
+func commandOnPATH(name string) bool {
+	_, err := exec.LookPath(name)
+	return err == nil
+}
 func exampleCall(call commandDoor, examples string, argv []string, l Limits, asJSON bool) (map[string]any, error) {
 	response, err := call(argv, l, asJSON)
-	if err == nil || err.Error() != "door exited with status 127" || examples == "" {
+	if err == nil || err.Error() != "door exited with status 127" {
+		return response, err
+	}
+	if len(argv) < 2 {
 		return response, err
 	}
 	name := argv[1]
-	fallback := append([]string{argv[0], "--bashsharp", filepath.Join(examples, name, name+".bsh")}, argv[2:]...)
-	return call(fallback, l, asJSON)
+	if examples != "" && (name == "inventory" || name == "toolbox" || name == "site") {
+		script := filepath.Join(examples, name, name+".bsh")
+		out, ferr := call(append([]string{argv[0], "--bashsharp", script}, argv[2:]...), l, asJSON)
+		if ferr == nil {
+			return out, nil
+		}
+		if ferr.Error() == "door exited with status 127" {
+			return nil, doorMissing(name)
+		}
+		return out, ferr
+	}
+	return nil, doorMissing(name)
 }
 
 func toolboxArgv(bashy string, args ...string) []string {
@@ -2807,10 +2843,7 @@ func act(verb, name, bashy, home string, c Config, starters []Record, day time.T
 	out := actionResult()
 	out.Name = name
 	call := func(argv []string, l Limits, asJSON bool) (map[string]any, error) {
-		if argv[1] == "toolbox" {
-			return exampleCall(doors.Call, filepath.Dir(dataBase()), argv, l, asJSON)
-		}
-		return doors.Call(argv, l, asJSON)
+		return exampleCall(doors.Call, filepath.Dir(dataBase()), argv, l, asJSON)
 	}
 	if verb == "list" {
 		rows, e := connectedList(home)
@@ -2943,7 +2976,7 @@ func act(verb, name, bashy, home string, c Config, starters []Record, day time.T
 		if secretRef != "" {
 			removeRefs = append(removeRefs, secretRef)
 		}
-		id, yes, er := requestApproval(home, bashy, verb, name, out.Digest, removeRefs, nil, doors.Call, c.Limits)
+		id, yes, er := requestApproval(home, bashy, verb, name, out.Digest, removeRefs, nil, call, c.Limits)
 		if er != nil {
 			return out, er
 		}
@@ -2975,11 +3008,11 @@ func act(verb, name, bashy, home string, c Config, starters []Record, day time.T
 			return out, e
 		}
 		if row.Route == "channel" {
-			if _, e = doors.Call([]string{bashy, "commands", "rm", row.Command}, c.Limits, false); e != nil { return out, e }
+			if _, e = call([]string{bashy, "commands", "rm", row.Command}, c.Limits, false); e != nil { return out, e }
 		}
 		if row.Route == "site" {
-			if _, e = doors.Call([]string{bashy, "kb", "forget", row.SiteKB, "--user", "--reason", "apps remove " + name}, c.Limits, false); e != nil {
-				_, _ = doors.Call([]string{bashy, "site", "attach", row.Address, "--json"}, c.Limits, false)
+			if _, e = call([]string{bashy, "kb", "forget", row.SiteKB, "--user", "--reason", "apps remove " + name}, c.Limits, false); e != nil {
+				_, _ = call([]string{bashy, "site", "attach", row.Address, "--json"}, c.Limits, false)
 				return out, e
 			}
 		}
@@ -3001,7 +3034,7 @@ func act(verb, name, bashy, home string, c Config, starters []Record, day time.T
 		if e = os.Remove(connectedPath(home, name)); e != nil {
 			return out, e
 		}
-		if _, e = doors.Call([]string{bashy,"otel","history-remove","--command",row.Command}, c.Limits, false); e != nil {
+		if _, e = call([]string{bashy,"otel","history-remove","--command",row.Command}, c.Limits, false); e != nil {
 			return out, e
 		}
 		out.Status = "removed"
@@ -3036,14 +3069,10 @@ func act(verb, name, bashy, home string, c Config, starters []Record, day time.T
 			return out, errors.New("CLI route has no safe command name")
 		}
 		if !dry {
-			inventory, er := doors.Call([]string{bashy, "inventory", "--json"}, Limits{Bytes: c.Limits.Bytes, Seconds: max(c.Limits.Seconds, c.InventorySeconds)}, true)
-			if er != nil { return out, er }
-			installed := false
-			for _, item := range asList(inventory["rows"]) {
-				row := asMap(item)
-				installed = installed || str(row["item"]) == binary && (str(row["status"]) == "ready" || str(row["status"]) == "ok")
-			}
-			if !installed {
+			// Presence is decided by the shell's own PATH lookup; inventory
+			// only supplies version/context and its failure never blocks.
+			_, _ = call([]string{bashy, "inventory", "--json"}, Limits{Bytes: c.Limits.Bytes, Seconds: max(c.Limits.Seconds, c.InventorySeconds)}, true)
+			if !commandOnPATH(binary) {
 				out.Status = "next_step"
 				out.NextAction = "Install " + binary + " using " + str(asMap(v.Artifact)["address"]) + "; then repeat apps add " + strconv.Quote(name)
 				return out, nil
@@ -3065,7 +3094,7 @@ func act(verb, name, bashy, home string, c Config, starters []Record, day time.T
 			return out, errors.New("channel target has invalid characters")
 		}
 		if !dry {
-			listed, er := doors.Call([]string{bashy, "secret", "list"}, c.Limits, false)
+			listed, er := call([]string{bashy, "secret", "list"}, c.Limits, false)
 			if er != nil || !contains(stringsOf(listed["names"]), adapter.Secret) {
 				out.Status = "next_step"
 				out.NextAction = "Set bashy secret " + adapter.Secret + ", then repeat apps add " + strconv.Quote(name)
@@ -3080,7 +3109,7 @@ func act(verb, name, bashy, home string, c Config, starters []Record, day time.T
 	}
 	var sitePreview map[string]any
 	if verb == "add" && v.Route == "site" {
-		sitePreview, e = doors.Call([]string{bashy, "site", "attach", v.URL, "--dry-run", "--json"}, c.Limits, true)
+		sitePreview, e = call([]string{bashy, "site", "attach", v.URL, "--dry-run", "--json"}, c.Limits, true)
 		if e != nil {
 			return out, e
 		}
@@ -3104,7 +3133,7 @@ func act(verb, name, bashy, home string, c Config, starters []Record, day time.T
 		return out, nil
 	}
 	if verb == "build" {
-		doctor, er := doors.Call([]string{bashy, "genie", "doctor", "--json"}, Limits{Bytes: c.Limits.Bytes, Seconds: max(c.Limits.Seconds, c.InventorySeconds)}, true)
+		doctor, er := call([]string{bashy, "genie", "doctor", "--json"}, Limits{Bytes: c.Limits.Bytes, Seconds: max(c.Limits.Seconds, c.InventorySeconds)}, true)
 		status := asMap(doctor["door_status"])
 		if er != nil || status["up"] != true || status["agent_entries"] == float64(0) && status["local_models"] == float64(0) {
 			out.Status = "next_step"
@@ -3113,7 +3142,7 @@ func act(verb, name, bashy, home string, c Config, starters []Record, day time.T
 		}
 	}
 	approvalStart:=time.Now()
-	id, yes, e := requestApproval(home, bashy, verb, name, out.Digest, nil, nil, doors.Call, c.Limits)
+	id, yes, e := requestApproval(home, bashy, verb, name, out.Digest, nil, nil, call, c.Limits)
 	if verb=="build" && actionRecorder!=nil { actionRecorder.add("approval_wait","",approvalStart,e,0,false) }
 	if e != nil {
 		return out, e
@@ -3136,11 +3165,11 @@ func act(verb, name, bashy, home string, c Config, starters []Record, day time.T
 		// The feed adapter owns delivery. This registered inspection command gives
 		// the resulting app a command identity that bashy shape can address.
 		register := []string{bashy, "commands", "add", actionCommandName(name), "--set", "exec.0=" + bashy, "--set", "exec.1=feed", "--set", "exec.2=channel", "--set", "exec.3=list"}
-		if _, e = doors.Call(register, c.Limits, false); e != nil { return out, e }
+		if _, e = call(register, c.Limits, false); e != nil { return out, e }
 	}
 	attached, e := call(out.Command, c.Limits, v.Route == "site" || v.Route == "mcp")
 	if e != nil {
-		if v.Route == "channel" { _, _ = doors.Call([]string{bashy, "commands", "rm", actionCommandName(name)}, c.Limits, false) }
+		if v.Route == "channel" { _, _ = call([]string{bashy, "commands", "rm", actionCommandName(name)}, c.Limits, false) }
 		return out, e
 	}
 	row := Connected{Name: name, Route: v.Route, Level: "A1", AddedAt: time.Now().UTC().Format(time.RFC3339), CatalogURL: v.URL, Address: str(asMap(v.Artifact)["address"]), Digest: out.Digest, SourceDigest: out.Digest, Command: actionCommandName(name), SecretNames: []string{}}
@@ -3153,8 +3182,8 @@ func act(verb, name, bashy, home string, c Config, starters []Record, day time.T
 			return out, errors.New("site attach returned incomplete undo details")
 		}
 		if row.Command != str(asMap(sitePreview["skill"])["name"]) || str(asMap(attached["skill"])["identity"]) != str(asMap(sitePreview["skill"])["identity"]) {
-			_, _ = doors.Call([]string{bashy, "skill", "rm", row.Command}, c.Limits, false)
-			_, _ = doors.Call([]string{bashy, "kb", "forget", row.SiteKB, "--user", "--reason", "apps add changed after approval"}, c.Limits, false)
+			_, _ = call([]string{bashy, "skill", "rm", row.Command}, c.Limits, false)
+			_, _ = call([]string{bashy, "kb", "forget", row.SiteKB, "--user", "--reason", "apps add changed after approval"}, c.Limits, false)
 			return out, errors.New("site changed after approval")
 		}
 	}
@@ -3168,17 +3197,17 @@ func act(verb, name, bashy, home string, c Config, starters []Record, day time.T
 		}
 	}
 	if e = atomicJSON(connectedPath(home, name), row); e != nil {
-		if v.Route == "cli" { _, _ = doors.Call([]string{bashy, "commands", "rm", row.Command}, c.Limits, false) }
+		if v.Route == "cli" { _, _ = call([]string{bashy, "commands", "rm", row.Command}, c.Limits, false) }
 		if v.Route == "channel" {
-			_, _ = doors.Call([]string{bashy, "feed", "channel", "rm", row.Command}, c.Limits, false)
-			_, _ = doors.Call([]string{bashy, "commands", "rm", row.Command}, c.Limits, false)
+			_, _ = call([]string{bashy, "feed", "channel", "rm", row.Command}, c.Limits, false)
+			_, _ = call([]string{bashy, "commands", "rm", row.Command}, c.Limits, false)
 		}
 		if v.Route == "mcp" {
 			_, _ = call([]string{bashy, "toolbox", "rm", row.Command}, c.Limits, false)
 		}
 		if v.Route == "site" {
-			_, _ = doors.Call([]string{bashy, "skill", "rm", row.Command}, c.Limits, false)
-			_, _ = doors.Call([]string{bashy, "kb", "forget", row.SiteKB, "--user", "--reason", "apps add rollback"}, c.Limits, false)
+			_, _ = call([]string{bashy, "skill", "rm", row.Command}, c.Limits, false)
+			_, _ = call([]string{bashy, "kb", "forget", row.SiteKB, "--user", "--reason", "apps add rollback"}, c.Limits, false)
 		}
 		return out, e
 	}
