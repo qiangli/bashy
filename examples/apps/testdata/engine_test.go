@@ -1658,3 +1658,47 @@ func TestNoPaidRefusesKeyProvider(t *testing.T) {
 func TestReasonNamesRateLimit(t *testing.T) {
 	if got := reason(errors.New("rate or access limit (HTTP 403)")); !strings.Contains(got, "rate or access limit") { t.Fatalf("403 reason: %q", got) }
 }
+
+func TestRepositoryPageViaAPIAnd403IsRateLimitNotFailure(t *testing.T) {
+	c, _ := fixture(t)
+	repo := "https://github.com/fixture-owner/fixture-cli-403test"
+	api := "https://api.github.com/repos/fixture-owner/fixture-cli-403test"
+	raw := "https://raw.githubusercontent.com/fixture-owner/fixture-cli-403test/HEAD/README.md"
+	var apiCalls int
+	var htmlCalls []string
+	fetch := func(u string, _ Limits, _ bool) (string, []byte, error) {
+		switch u {
+		case api:
+			apiCalls++
+			return u, []byte(`{"full_name":"fixture-owner/fixture-cli-403test","name":"fixture-cli-403test","description":"A fixture CLI","homepage":"https://aspen.example/"}`), nil
+		case raw:
+			return u, []byte("# Fixture CLI\nfixture-cli-403test --help\n"), nil
+		}
+		htmlCalls = append(htmlCalls, u)
+		return u, []byte(`<html><head><title>Aspen</title></head><body><h1>Aspen</h1></body></html>`), nil
+	}
+	page, isRepo, err := readRepositoryPage(repo, c, fetch)
+	if err != nil || !isRepo || page.headings != "fixture-owner/fixture-cli-403test" || !strings.Contains(page.text, "A fixture CLI") {
+		t.Fatalf("repository API page: %+v %v %v", page, isRepo, err)
+	}
+	if len(htmlCalls) != 0 { t.Fatalf("repository HTML page was scraped: %v", htmlCalls) }
+	if _, _, err := readRepositoryPage(repo, c, fetch); err != nil || apiCalls != 1 {
+		t.Fatalf("repository metadata not cached: calls=%d err=%v", apiCalls, err)
+	}
+	repo403 := "https://github.com/fixture-owner/fixture-cli-limited"
+	fetch403 := func(u string, _ Limits, _ bool) (string, []byte, error) {
+		if strings.HasPrefix(u, "https://api.github.com/") || strings.HasPrefix(u, "https://raw.githubusercontent.com/") {
+			return "", nil, errors.New("rate or access limit (HTTP 403)")
+		}
+		return u, []byte(`<html><head><title>Aspen</title></head><body><h1>Aspen</h1></body></html>`), nil
+	}
+	r := record("Aspen", repo403, nil, today, 30, nil)
+	var failures []Failure
+	facts := publicRouteFacts(r, nil, c, today, "bashy", "", Doors{Fetch: fetch403}, &failures)
+	for _, f := range failures {
+		if strings.Contains(f.Source, "fixture-cli-limited") { t.Fatalf("403 counted as failed source: %v", failures) }
+	}
+	found := false
+	for _, f := range facts { if f.Field == "rate_limit" { found = true } }
+	if !found { t.Fatalf("403 not surfaced as rate_limit: facts=%s failures=%v", quote(facts), failures) }
+}

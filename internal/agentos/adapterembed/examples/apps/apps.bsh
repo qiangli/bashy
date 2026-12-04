@@ -1028,6 +1028,66 @@ func repository(raw string, c Config) (address, owner string) {
 	return "https://" + u.Hostname() + "/" + parts[0] + "/" + strings.TrimSuffix(parts[1], ".git"), owner
 }
 
+func isRateLimit(e error) bool { return e != nil && strings.Contains(e.Error(), "rate or access limit") }
+
+// Repository pages are read through the host's documented API (and the
+// raw README), never by scraping the HTML page, which answers plain
+// clients with 403. Results are cached per process under the existing
+// per-source limits.
+var repoMetaCache sync.Map // endpoint -> []byte
+
+func repoEndpoint(address string, c Config) (string, bool) {
+	repo, _ := repository(address, c)
+	base := c.RepositoryMetadata[host(repo)]
+	if repo == "" || base == "" { return "", false }
+	u, _ := url.Parse(repo)
+	return strings.TrimSuffix(base, "/") + u.EscapedPath(), true
+}
+
+func fetchRepoMetadata(address string, c Config, read func(string, Limits, bool) (string, []byte, error)) ([]byte, error) {
+	endpoint, ok := repoEndpoint(address, c)
+	if !ok { return nil, errors.New("no repository metadata endpoint") }
+	if cached, hit := repoMetaCache.Load(endpoint); hit { return cached.([]byte), nil }
+	_, body, err := read(endpoint, c.Limits, true)
+	if err != nil { return nil, err }
+	repoMetaCache.Store(endpoint, body)
+	return body, nil
+}
+
+func readRepositoryPage(address string, c Config, read func(string, Limits, bool) (string, []byte, error)) (publicPage, bool, error) {
+	repo, _ := repository(address, c)
+	endpoint, ok := repoEndpoint(address, c)
+	if !ok { return publicPage{}, false, nil }
+	body, err := fetchRepoMetadata(address, c, read)
+	if err != nil { return publicPage{}, true, err }
+	var meta struct {
+		FullName string `json:"full_name"`
+		Name string `json:"name"`
+		Description string `json:"description"`
+		Homepage string `json:"homepage"`
+		HTMLURL string `json:"html_url"`
+	}
+	if err := json.Unmarshal(body, &meta); err != nil { return publicPage{}, true, errors.New("invalid repository metadata") }
+	page := publicPage{address: publicURL(repo, nil), headings: meta.FullName, text: strings.TrimSpace(meta.Description + " " + meta.Name)}
+	if hp := publicURL(meta.Homepage, nil); hp != "" {
+		page.links = append(page.links, publicLink{hp, "Homepage", endpoint})
+	}
+	// Raw README carries the install/CLI text the HTML page would have shown.
+	if u, e := url.Parse(repo); e == nil {
+		parts := strings.Split(strings.Trim(u.EscapedPath(), "/"), "/")
+		if len(parts) == 2 {
+			raw := "https://raw.githubusercontent.com/" + parts[0] + "/" + parts[1] + "/HEAD/README.md"
+			if _, b, e2 := read(raw, c.Limits, true); e2 == nil {
+				page.text = strings.TrimSpace(page.text + " " + string(b))
+			} else if isRateLimit(e2) {
+				return publicPage{}, true, e2
+			}
+		}
+	}
+	_ = endpoint
+	return page, true, nil
+}
+
 // The repository's homepage is only a lead. Its publisher must independently
 // link back to the repository or its owner before the MCP route can be used.
 func repositoryHomepage(address string, c Config, read func(string, Limits, bool) (string, []byte, error)) (string, error) {
@@ -1036,9 +1096,8 @@ func repositoryHomepage(address string, c Config, read func(string, Limits, bool
 	if repo == "" || base == "" {
 		return "", nil
 	}
-	u, _ := url.Parse(repo)
-	endpoint := strings.TrimSuffix(base, "/") + u.EscapedPath()
-	_, body, err := read(endpoint, c.Limits, true)
+	_ = base
+	body, err := fetchRepoMetadata(address, c, read)
 	if err != nil {
 		return "", err
 	}
@@ -1059,9 +1118,9 @@ func repositoryTopics(address string, c Config, day time.Time, read func(string,
 	repo, _ := repository(address, c)
 	base := c.RepositoryMetadata[host(repo)]
 	if repo == "" || base == "" { return nil }
-	u, _ := url.Parse(repo)
-	endpoint := strings.TrimSuffix(base, "/") + u.EscapedPath()
-	_, body, err := read(endpoint, c.Limits, true)
+	_ = base
+	endpoint, _ := repoEndpoint(address, c)
+	body, err := fetchRepoMetadata(address, c, read)
 	if err != nil { return nil }
 	var meta struct { Description string `json:"description"`; Topics []string `json:"topics"` }
 	if json.Unmarshal(body, &meta) != nil { return nil }
@@ -1243,6 +1302,7 @@ func publicRouteFacts(r Record, leads []Record, c Config, day time.Time, bashy, 
 	}
 	root.Path, root.RawPath, root.RawQuery = "/", "", ""
 	pages := map[string]publicPage{}
+	var rateLimited []string
 	read := func(address string) publicPage {
 		if page, ok := pages[address]; ok {
 			return page
@@ -1250,16 +1310,33 @@ func publicRouteFacts(r Record, leads []Record, c Config, day time.Time, bashy, 
 		if len(pages) >= 10 {
 			return publicPage{}
 		}
-		page, err := readPublicPage(address, c.Limits, doors.Fetch)
+		var page publicPage
+		var err error
+		if repoPage, isRepo, rerr := readRepositoryPage(address, c, doors.Fetch); isRepo && (rerr == nil || isRateLimit(rerr)) {
+			page, err = repoPage, rerr
+		} else if isRepo {
+			// API unavailable for another reason: fall back to the page itself.
+			page, err = readPublicPage(address, c.Limits, doors.Fetch)
+		} else {
+			page, err = readPublicPage(address, c.Limits, doors.Fetch)
+		}
 		pages[address] = page
 		if err != nil {
-			*failures = append(*failures, Failure{address, reason(err)})
+			if isRateLimit(err) {
+				if !contains(rateLimited, address) { rateLimited = append(rateLimited, address) }
+			} else {
+				*failures = append(*failures, Failure{address, reason(err)})
+			}
 		}
 		return page
 	}
 	homepage := read(root.String())
 	if homepage.address == "" {
-		return nil
+		var out []Fact
+		for _, address := range rateLimited {
+			out = append(out, fact("rate_limit", map[string]any{"basis": "rate or access limit (HTTP 403)", "retry": "later"}, address, day))
+		}
+		return out
 	}
 	// A machine-readable document at the candidate address itself (or linked
 	// as OpenAPI) is the strongest interface evidence: collect it directly.
@@ -1449,6 +1526,9 @@ func publicRouteFacts(r Record, leads []Record, c Config, day time.Time, bashy, 
 			facts = append(facts, fact("setup", map[string]any{"step": "Follow the publisher's sign-in or setup instructions."}, link.address, day))
 			break
 		}
+	}
+	for _, address := range rateLimited {
+		facts = append(facts, fact("rate_limit", map[string]any{"basis": "rate or access limit (HTTP 403)", "retry": "later"}, address, day))
 	}
 	if len(facts) > 0 && !hasField(facts, "publisher") {
 		facts = append(facts, publish)
