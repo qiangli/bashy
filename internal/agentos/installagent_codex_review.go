@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
 	"reflect"
 	"regexp"
 	"slices"
@@ -44,7 +45,7 @@ func codexMCPReviewDocument(data []byte) (map[string]any, error) {
 // documents to distinguish real tables from text in multiline TOML values
 // and verify that only Bashy's args change. Write the original bytes rather
 // than reserializing the operator's config.
-func codexMCPReviewConfig(data []byte, entry, reviewUser string) (string, error) {
+func codexMCPReviewConfig(data []byte, entry, reviewUser string, allowUpgrade bool) (string, error) {
 	doc, err := codexMCPReviewDocument(data)
 	if err != nil {
 		return "", err
@@ -94,6 +95,9 @@ func codexMCPReviewConfig(data []byte, entry, reviewUser string) (string, error)
 	if !slices.Equal(args, []any{"mcp", "serve"}) {
 		return "", custom
 	}
+	if !allowUpgrade {
+		return "", errors.New("use codex --mcp --app-approval-user to upgrade a Bashy MCP entry installed separately from --all")
+	}
 	server["args"] = want
 	standard := codexMCPServerEntry()
 	updated := strings.Replace(standard, codexMCPArgsLine(""), codexMCPArgsLine(reviewUser), 1)
@@ -109,4 +113,18 @@ func codexMCPReviewConfig(data []byte, entry, reviewUser string) (string, error)
 		}
 	}
 	return "", custom
+}
+
+// preflightCodexMCPReview validates the plan before --all attempts any other
+// changes. The MCP writer checks the config again before applying the plan.
+func preflightCodexMCPReview(entry, reviewUser string, allowUpgrade bool) error {
+	if _, err := installAgentPrefsProjection(); err != nil {
+		return err
+	}
+	data, err := os.ReadFile(codexMCPConfigPath())
+	if err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	_, err = codexMCPReviewConfig(data, entry, reviewUser, allowUpgrade)
+	return err
 }

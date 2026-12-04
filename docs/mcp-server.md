@@ -136,6 +136,10 @@ assigns to the human who owns the app approval queue. Add `--dry-run` to preview
 the entry. The installer can upgrade its managed default stanza in place while
 preserving preferences and other sections. A custom Bashy stanza requires
 its own configuration. A fresh install without the flag omits the trust setting.
+For one confirmation covering the full Codex setup, use
+`bashy install-agent codex --all --app-approval-user USER`. Review the login
+shell change in the plan. Upgrade a separately installed Bashy MCP entry with
+`--mcp`.
 
 Configure Codex to use a human reviewer for these prompts. `apps_review` takes
 the full pending approval ID, shows the plan digest, and records the decision

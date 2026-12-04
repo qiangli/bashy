@@ -15,6 +15,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -58,6 +59,78 @@ type connectRecipe struct {
 	Automation    *connectAutomation `yaml:"automation"`
 	Desktop       *connectDesktop    `yaml:"desktop"`
 	Launch        *connectLaunch     `yaml:"launch"`
+	Surfaces      []connectSurface   `yaml:"surfaces"`
+	NotTargeted   []connectExclusion `yaml:"not_targeted"`
+}
+
+type connectSurface struct {
+	ID          string   `yaml:"id" json:"id"`
+	Door        string   `yaml:"door" json:"door"`
+	Elicitation string   `yaml:"elicitation" json:"elicitation"`
+	Cards       string   `yaml:"cards" json:"cards"`
+	Push        string   `yaml:"push" json:"push"`
+	Install     string   `yaml:"install" json:"install"`
+	Verified    string   `yaml:"verified" json:"verified"`
+	Sources     []string `yaml:"sources" json:"sources"`
+}
+
+func (s connectSurface) validate() error {
+	for _, field := range []struct {
+		name    string
+		value   string
+		allowed []string
+	}{
+		{"id", s.ID, []string{"terminal", "desktop-chat", "desktop-agent", "web", "mobile"}},
+		{"door", s.Door, []string{"local", "remote", "both"}},
+		{"elicitation", s.Elicitation, []string{"form", "form+url", "none", "unverified"}},
+		{"cards", s.Cards, []string{"yes", "no", "unverified"}},
+		{"push", s.Push, []string{"yes", "preview", "no"}},
+	} {
+		if !slices.Contains(field.allowed, field.value) {
+			return fmt.Errorf("%s must be one of %s", field.name, strings.Join(field.allowed, ", "))
+		}
+	}
+	if strings.TrimSpace(s.Install) == "" {
+		return errors.New("install is required")
+	}
+	return validateConnectEvidence(s.Verified, s.Sources)
+}
+
+type connectExclusion struct {
+	Tool     string   `yaml:"tool" json:"tool"`
+	Reason   string   `yaml:"reason" json:"reason"`
+	Verified string   `yaml:"verified" json:"verified"`
+	Sources  []string `yaml:"sources" json:"sources"`
+}
+
+func (e connectExclusion) validate() error {
+	if strings.TrimSpace(e.Tool) == "" {
+		return errors.New("tool is required")
+	}
+	switch e.Reason {
+	case "third-party host", "superseded", "deprecated", "closed", "preview":
+	default:
+		return errors.New("reason must be third-party host, superseded, deprecated, closed or preview")
+	}
+	return validateConnectEvidence(e.Verified, e.Sources)
+}
+
+func validateConnectEvidence(verified string, sources []string) error {
+	if !freeTierVerified.MatchString(verified) {
+		return errors.New("verified must be \"live YYYY-MM-DD\" or \"docs YYYY-MM-DD\"")
+	}
+	if _, err := time.Parse(time.DateOnly, verified[5:]); err != nil {
+		return fmt.Errorf("verified date: %w", err)
+	}
+	if len(sources) == 0 {
+		return errors.New("sources requires at least one HTTPS URL")
+	}
+	for _, raw := range sources {
+		if err := httpsURL(raw); err != nil {
+			return fmt.Errorf("sources: %w", err)
+		}
+	}
+	return nil
 }
 
 // connectLaunch records where an assistant's own UI opens for the Shape
@@ -422,6 +495,21 @@ func (r connectRecipe) validate(recipes map[string]connectRecipe) error {
 	if err := r.Launch.validate(); err != nil {
 		return err
 	}
+	seenSurfaces := make(map[string]bool, len(r.Surfaces))
+	for i, surface := range r.Surfaces {
+		if err := surface.validate(); err != nil {
+			return fmt.Errorf("surfaces[%d]: %w", i, err)
+		}
+		if seenSurfaces[surface.ID] {
+			return fmt.Errorf("duplicate surface id %q", surface.ID)
+		}
+		seenSurfaces[surface.ID] = true
+	}
+	for i, exclusion := range r.NotTargeted {
+		if err := exclusion.validate(); err != nil {
+			return fmt.Errorf("not_targeted[%d]: %w", i, err)
+		}
+	}
 	if r.Browser && (r.Automation == nil || r.Automation.UI != "allowed") {
 		return errors.New("browser recipes require automation.ui allowed from the vendor's terms")
 	}
@@ -768,16 +856,61 @@ func (c connectCLI) install(ctx context.Context, endpoint string, stdout, stderr
 	})
 }
 
+func listConnectRecipes(out io.Writer, recipes map[string]connectRecipe, asJSON bool) error {
+	type entry struct {
+		ID          string             `json:"id"`
+		Title       string             `json:"title"`
+		Surfaces    []connectSurface   `json:"surfaces,omitempty"`
+		NotTargeted []connectExclusion `json:"not_targeted,omitempty"`
+	}
+	entries := make([]entry, 0, len(recipes))
+	for id, recipe := range recipes {
+		entries = append(entries, entry{
+			ID: id, Title: recipe.Title, Surfaces: recipe.Surfaces, NotTargeted: recipe.NotTargeted,
+		})
+	}
+	sort.Slice(entries, func(i, j int) bool { return entries[i].ID < entries[j].ID })
+	if asJSON {
+		encoder := json.NewEncoder(out)
+		encoder.SetIndent("", "  ")
+		return encoder.Encode(entries)
+	}
+	var listing strings.Builder
+	for _, entry := range entries {
+		fmt.Fprintf(&listing, "%s — %s\n", entry.ID, entry.Title)
+		for _, s := range entry.Surfaces {
+			fmt.Fprintf(&listing, "  %s: door=%s, elicitation=%s, cards=%s, push=%s [%s]\n    %s\n",
+				s.ID, s.Door, s.Elicitation, s.Cards, s.Push, s.Verified, s.Install)
+		}
+		for _, e := range entry.NotTargeted {
+			fmt.Fprintf(&listing, "  Not targeted: %s (%s) [%s]\n", e.Tool, e.Reason, e.Verified)
+		}
+	}
+	_, err := io.WriteString(out, listing.String())
+	return err
+}
+
 func newConnectCmd(recipes map[string]connectRecipe, openBrowser func(context.Context, int) (connectBrowser, func(), error)) *cobra.Command {
 	var origin, browserName string
-	var cli, guide, noOpen, installLink, launchCheck bool
+	var cli, guide, noOpen, installLink, launchCheck, list, asJSON bool
 	var prefillParam string
 	cmd := &cobra.Command{
-		Use:          "connect --gateway <client>",
-		Short:        "Connect a client to Bashy with human approval",
-		Args:         cobra.ExactArgs(1),
+		Use:   "connect --gateway <client> | --list [--json]",
+		Short: "Connect a client to Bashy with human approval",
+		Args: func(cmd *cobra.Command, args []string) error {
+			if list {
+				return cobra.NoArgs(cmd, args)
+			}
+			if asJSON {
+				return errors.New("--json requires --list")
+			}
+			return cobra.ExactArgs(1)(cmd, args)
+		},
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if list {
+				return listConnectRecipes(cmd.OutOrStdout(), recipes, asJSON)
+			}
 			r, ok := recipes[args[0]]
 			if !ok {
 				return fmt.Errorf("unknown connector client %q", args[0])
@@ -869,7 +1002,9 @@ func newConnectCmd(recipes map[string]connectRecipe, openBrowser func(context.Co
 	cmd.Flags().BoolVar(&installLink, "install-link", false, "print the one-click install link for this client and exit")
 	cmd.Flags().BoolVar(&launchCheck, "launch-check", false, "print the address for a live check of this assistant's prompt prefill and exit")
 	cmd.Flags().StringVar(&prefillParam, "prefill-param", "", "with --launch-check: a candidate query parameter to try")
-	cmd.MarkFlagsMutuallyExclusive("cli", "guide", "install-link", "launch-check")
+	cmd.Flags().BoolVar(&list, "list", false, "list connector clients and their surface profiles")
+	cmd.Flags().BoolVar(&asJSON, "json", false, "with --list: print the catalog profiles as JSON")
+	cmd.MarkFlagsMutuallyExclusive("cli", "guide", "install-link", "launch-check", "list")
 	return cmd
 }
 

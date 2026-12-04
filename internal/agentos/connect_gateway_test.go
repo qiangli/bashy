@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"net/url"
 	"os"
@@ -189,7 +190,8 @@ func TestGatewayConnectEmbeddedRecipes(t *testing.T) {
 	if recipes, err := readConnectRecipes(connectRecipes); err != nil || len(recipes) < 7 {
 		t.Fatalf("embedded recipes: %d, %v", len(recipes), err)
 	}
-	for _, origin := range []string{"https://person:password@example.com", "https://example.com/mcp", "https://example.com?query=secret"} {
+	withUserInfo := url.URL{Scheme: "https", User: url.UserPassword("person", "password"), Host: "example.com"}
+	for _, origin := range []string{withUserInfo.String(), "https://example.com/mcp", "https://example.com?query=secret"} {
 		if _, err := connectEndpoint(origin); err == nil {
 			t.Errorf("invalid origin accepted")
 		}
@@ -266,6 +268,137 @@ func TestGatewayConnectCatalogLevels(t *testing.T) {
 	}
 	if agy.CLI == nil || agy.CLI.SettingsFile != ".gemini/config/mcp_config.json" || agy.CLI.ServerMap != "mcpServers" || agy.CLI.Entry["serverUrl"] != "{endpoint}" {
 		t.Errorf("agy CLI route = %+v, want the recorded serverUrl settings route", agy.CLI)
+	}
+}
+
+func TestGatewayConnectCatalogSurfaceSchema(t *testing.T) {
+	recipes, err := readConnectRecipes(connectRecipes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for client, want := range map[string]string{
+		"claude":  "terminal desktop-chat desktop-agent web mobile",
+		"chatgpt": "desktop-chat web mobile",
+		"codex":   "terminal desktop-agent",
+	} {
+		recipe := recipes[client]
+		var ids []string
+		for _, surface := range recipe.Surfaces {
+			ids = append(ids, surface.ID)
+		}
+		if got := strings.Join(ids, " "); got != want || len(recipe.NotTargeted) == 0 {
+			t.Errorf("%s: surfaces %q, exclusions %d; want surfaces %q and exclusions", client, got, len(recipe.NotTargeted), want)
+		}
+	}
+
+	const fixture = `
+sample:
+  title: Sample
+  settings: https://example.test/settings
+  surfaces:
+    - id: web
+      door: remote
+      elicitation: unverified
+      cards: "yes"
+      push: "no"
+      install: Add the gateway URL
+      verified: docs 2026-12-04
+      sources: [https://example.test/surfaces]
+  not_targeted:
+    - tool: Editor extension
+      reason: third-party host
+      verified: live 2026-12-04
+      sources: [https://example.test/extension]
+`
+	if _, err := readConnectRecipes(fixture); err != nil {
+		t.Fatal(err)
+	}
+	for _, test := range []struct {
+		line    string
+		invalid string
+	}{
+		{"    - id: web", "    - id: browser"},
+		{"      door: remote", "      door: tunnel"},
+		{"      elicitation: unverified", "      elicitation: url"},
+		{`      cards: "yes"`, "      cards: maybe"},
+		{`      push: "no"`, "      push: unverified"},
+		{"      install: Add the gateway URL", `      install: " "`},
+		{"      verified: docs 2026-12-04", "      verified: docs 2026-02-30"},
+		{"      sources: [https://example.test/surfaces]", "      sources: [not-a-url]"},
+		{"    - tool: Editor extension", `    - tool: " "`},
+		{"      reason: third-party host", "      reason: unknown"},
+		{"      verified: live 2026-12-04", "      verified: tested 2026-12-04"},
+		{"      sources: [https://example.test/extension]", "      sources: []"},
+	} {
+		field, _, _ := strings.Cut(strings.TrimSpace(test.line), ":")
+		t.Run(field, func(t *testing.T) {
+			missing := ""
+			if strings.HasPrefix(field, "- ") {
+				missing = "    -"
+			}
+			for _, replacement := range []string{missing, test.invalid} {
+				if _, err := readConnectRecipes(strings.Replace(fixture, test.line, replacement, 1)); err == nil {
+					t.Errorf("accepted replacement %q for %q", replacement, test.line)
+				}
+			}
+		})
+	}
+	if _, err := readConnectRecipes(strings.Replace(fixture, "door:", "transport:", 1)); err == nil {
+		t.Error("accepted an unknown surface field")
+	}
+}
+
+func TestGatewayConnectCatalogList(t *testing.T) {
+	recipes, err := readConnectRecipes(connectRecipes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"--list"}, {"--list", "--json"}} {
+		var out bytes.Buffer
+		cmd := newConnectCmd(recipes, nil)
+		cmd.SetOut(&out)
+		setCobraArgs(cmd, args)
+		if err := cmd.Execute(); err != nil {
+			t.Fatal(err)
+		}
+		if len(args) == 1 {
+			for _, want := range []string{"claude — Claude", "chatgpt — ChatGPT", "codex — Codex CLI", "mobile: door=remote, elicitation=unverified, cards=unverified", "Not targeted: Desktop extensions"} {
+				if !strings.Contains(out.String(), want) {
+					t.Errorf("list output missing %q", want)
+				}
+			}
+			continue
+		}
+		var entries []struct {
+			ID          string             `json:"id"`
+			Surfaces    []connectSurface   `json:"surfaces"`
+			NotTargeted []connectExclusion `json:"not_targeted"`
+		}
+		if err := json.Unmarshal(out.Bytes(), &entries); err != nil {
+			t.Fatal(err)
+		}
+		if len(entries) != len(recipes) {
+			t.Errorf("JSON list has %d entries, want %d", len(entries), len(recipes))
+		}
+		for i, entry := range entries {
+			recipe, ok := recipes[entry.ID]
+			if !ok || (i > 0 && entries[i-1].ID >= entry.ID) {
+				t.Errorf("unexpected or out-of-order JSON entry %q", entry.ID)
+			}
+			if len(entry.Surfaces) != len(recipe.Surfaces) || len(entry.NotTargeted) != len(recipe.NotTargeted) {
+				t.Errorf("%s: JSON list lost surfaces or exclusions", entry.ID)
+			}
+			for _, surface := range entry.Surfaces {
+				if err := surface.validate(); err != nil {
+					t.Errorf("%s: invalid JSON surface: %v", entry.ID, err)
+				}
+			}
+			for _, exclusion := range entry.NotTargeted {
+				if err := exclusion.validate(); err != nil {
+					t.Errorf("%s: invalid JSON exclusion: %v", entry.ID, err)
+				}
+			}
+		}
 	}
 }
 

@@ -44,6 +44,33 @@ step, each with the knowledge-base page that explains it. Call it before
 offering anything, and follow the step it names — when no computer is paired
 yet, that comes first and these tools have nothing to work with.
 
+## Pairing comes first: the three account states
+
+Check `hosts` and `next_steps` before the first-contact questions above. The
+account is in exactly one of these states, and each has one answer:
+
+1. **A paired host is online.** `hosts` lists it as online and `next_steps`
+   leads to your everyday apps. Take the host name from that list, then ask
+   the first-contact questions and continue with `apps_host_list` and
+   `apps_discover` below.
+2. **No host is paired.** Name exactly one next step — install bashy and pair
+   this computer — and stop there. No app tool works until a host is paired,
+   so do not call `apps_host_list`, `apps_discover` or `run_tool` as if one
+   existed. The step, in order: install bashy
+   (`curl -fsSL https://dhnt.io/install.sh | sh -s -- --no-service` on macOS
+   or Linux; `& ([scriptblock]::Create((irm https://dhnt.io/install.ps1))) -NoService`
+   in Windows PowerShell), get a pair code from the person's own account
+   (ai.dhnt.io, Hosts, Generate invite code), then pair with
+   `outpost register --code <code>`. Full procedure: kb page
+   `pair-first-then-connect-your-assistant`.
+3. **The paired host is offline.** Say so plainly: the host is paired but
+   offline, so no call can reach it. Name how to bring it back: on that
+   computer run `bashy outpost check` and follow the start command it names
+   (for example `outpost restart`). Nothing is queued while the host is
+   offline — tell the person nothing was queued, and retry only when
+   `hosts` shows the host online again. Detail: kb page
+   `outpost-install-check-fix-upgrade`.
+
 ## Tools
 
 Every call names the person's own `host`; take the value from `next_steps` or

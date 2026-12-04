@@ -16,7 +16,7 @@ func TestInstallAgentCodexAppReviewOptIn(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
-	const owner = `domain\app"owner`
+	const owner = `domain\app"owner,one`
 	args := []string{"--app-approval-user", owner, "codex", "--mcp"}
 	preview := captureStdout(t, func() {
 		if got := dispatchInstallAgent(append(args, "--dry-run")); got != 0 {
@@ -24,7 +24,7 @@ func TestInstallAgentCodexAppReviewOptIn(t *testing.T) {
 		}
 	})
 	want := "[mcp_servers.bashy]\ncommand = \"" + fakeSelfExe + "\"\n" +
-		`args = ["mcp", "serve", "--app-approval-user", "domain\\app\"owner"]` + "\n"
+		`args = ["mcp", "serve", "--app-approval-user", "domain\\app\"owner,one"]` + "\n"
 	if preview != want {
 		t.Fatalf("preview = %q, want %q", preview, want)
 	}
@@ -37,6 +37,9 @@ func TestInstallAgentCodexAppReviewOptIn(t *testing.T) {
 	}
 	if data, err := os.ReadFile(path); err != nil || string(data) != want {
 		t.Fatalf("fresh config = %q, err %v", data, err)
+	}
+	if !mcpLocalWired("codex", false) {
+		t.Fatal("Codex MCP check did not recognize the reviewed stanza")
 	}
 	const peer = "[mcp_servers.other]\ncommand = \"custom\" # Keep this comment.\n"
 	if err := os.WriteFile(path, []byte(peer), 0o600); err != nil {
@@ -117,6 +120,10 @@ func TestInstallAgentCodexAppReviewFlagScope(t *testing.T) {
 	for _, args := range [][]string{
 		{"opencode", "--mcp", "--app-approval-user=fixture-owner"},
 		{"codex", "--app-approval-user=fixture-owner"},
+		{"opencode", "--all", "--app-approval-user=fixture-owner"},
+		{"codex", "--all", "--check", "--app-approval-user=fixture-owner"},
+		{"codex", "--all", "--uninstall", "--app-approval-user=fixture-owner"},
+		{"codex", "--all", "--project", "--app-approval-user=fixture-owner"},
 		{"codex", "--mcp", "--project", "--app-approval-user=fixture-owner"},
 		{"codex", "--mcp", "--uninstall", "--app-approval-user=fixture-owner"},
 		{"codex", "--mcp", "--app-approval-user="},
