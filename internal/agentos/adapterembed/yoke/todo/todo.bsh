@@ -7,6 +7,10 @@ gomod="$here/go.mod"; [[ -f "$gomod" ]] || gomod="$here/../go.mod"
 ext=; [[ ${OS:-} == Windows_NT || ${OSTYPE:-} == msys* || ${OSTYPE:-} == cygwin* ]] && ext=.exe
 bin="${BASHY_ADAPTER_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/bashy/adapters}/yoke/todo$ext"
 if [[ ! -x "$bin" || "$here/main.go" -nt "$bin" || "$gomod" -nt "$bin" ]]; then
+  # bashy-inproc-fallback: materialized embedded adapters carry no Go sources.
+  if [[ ! -f "$here/main.go" || ! -f "$gomod" ]]; then
+    BASHY_ADAPTER_INPROC=1 BASHY_SELF="$_bashy_self" exec "${_bashy_self:-bashy}" todo "$@"
+  fi
   mkdir -p "${bin%/*}"
   run_go() { if command -v go >/dev/null 2>&1; then go "$@"; else BASHY_HINTS=off BASHY_ADAPTER_INPROC=1 "${_bashy_self:-bashy}" go "$@"; fi; }
   (cd "$here" && GOWORK=off CGO_ENABLED=0 run_go build -buildvcs=false -trimpath -o "$bin.tmp.$$" . && { mv -f "$bin.tmp.$$" "$bin" || { rm -f "$bin.tmp.$$"; [[ -x "$bin" ]]; }; })

@@ -895,7 +895,7 @@ Go source also accepts --go-file, --go-test-file, --go-xtest-file,
 	case "weave":
 		dispatchExit(runCommandAdapter("yoke", "weave", os.Args[1], os.Args[2:]))
 	case "sprint":
-		dispatchExit(runCommandAdapter("yoke", "sprint", os.Args[1], os.Args[2:]))
+		dispatchExit(dispatchSprint(os.Args[1], os.Args[2:]))
 	case "llm", "share", "adapt", "adapter", "infra", "token", "fleet",
 		"satellite", "member", "profile", "contacts", "group", "superadmin", "desktop", "journey",
 		"suite", "reproduce", "paired-host", "offer", "files", "handoff", "resume":
@@ -968,7 +968,7 @@ Go source also accepts --go-file, --go-test-file, --go-xtest-file,
 		}
 		dispatchExit(0)
 	case "todo", "issue":
-		dispatchExit(runCommandAdapter("yoke", "todo", os.Args[1], os.Args[2:]))
+		dispatchExit(dispatchTodo(os.Args[1], os.Args[2:]))
 	case "steward":
 		// Role namespace (front door for the steward role): bare `steward` and
 		// `steward skill` print the existing steward operating skill; `steward
