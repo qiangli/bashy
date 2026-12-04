@@ -4,14 +4,64 @@ import (
 	"context"
 	"fmt"
 	"net/url"
+	"sort"
 	"strings"
 
+	"github.com/qiangli/yoke/pkg/capability"
 	"github.com/qiangli/yoke/pkg/fleet"
 	"github.com/qiangli/yoke/pkg/shape"
 	"github.com/qiangli/yoke/pkg/src"
 	"github.com/qiangli/yoke/pkg/todo"
 	"github.com/qiangli/yoke/pkg/webconsole"
 )
+
+// preferredShapingAgent resolves the machine's preferred worker the same
+// way chat picks one when none is named: the fleet `roles` roster's worker
+// entry first, otherwise the strongest operable fleet agent. It returns ""
+// when the machine has configured no worker at all.
+var preferredShapingAgent = func() string {
+	cat := fleet.New()
+	if v := strings.TrimSpace(cat.RosterRole(fleet.RosterRoles, "worker", "")); v != "" {
+		if strings.Contains(v, ":") {
+			return v
+		}
+		if a, ok := cat.Agent(v); ok {
+			return a.MatrixKey()
+		}
+		return v
+	}
+	agents, _ := cat.Agents()
+	type pick struct {
+		key  string
+		band int
+		name string
+	}
+	var picks []pick
+	for _, a := range agents {
+		_, tool, model, err := cat.Binding(a.Name)
+		if err != nil {
+			continue
+		}
+		if ok, _ := capability.Operable(tool.Name); !ok {
+			continue
+		}
+		picks = append(picks, pick{key: a.MatrixKey(), band: model.Band, name: a.Name})
+	}
+	sort.SliceStable(picks, func(i, j int) bool {
+		if picks[i].band != picks[j].band {
+			return picks[i].band > picks[j].band
+		}
+		return picks[i].name < picks[j].name
+	})
+	if len(picks) == 0 {
+		return ""
+	}
+	return picks[0].key
+}
+
+var newShapingDelegate = func(agent string) shape.Delegator {
+	return shape.BashyDelegate{Agent: agent}
+}
 
 var shapeAppLookup = func(name string) (shape.App, error) {
 	if name == "console" {
@@ -92,8 +142,15 @@ func executeShapeCLI(ctx context.Context, r shapeCLIRequest) (any, error) {
 	opts.Track = shape.NewTracking(src.Home())
 	opts.Client = r.Client
 	opts.Notify = shapeNotify(app.Name)
+	if r.Verb == "wish" && r.From == "" && strings.TrimSpace(r.Agent) == "" && opts.Delegate == nil {
+		if pref := preferredShapingAgent(); pref != "" {
+			r.Agent = pref
+		} else {
+			return nil, fmt.Errorf("%w: shape: no shaping agent configured; set one with: bashy shape --agent TOOL:MODEL wish %s %q (or name the preferred worker in the fleet roles roster)", errShapePending, r.App, r.Request)
+		}
+	}
 	if r.Agent != "" {
-		opts.Delegate = shape.BashyDelegate{Agent: r.Agent}
+		opts.Delegate = newShapingDelegate(r.Agent)
 	}
 	svc := shape.Service{App: app, Options: opts}
 	caller := shape.Caller{Principal: r.User, Actor: r.Actor, RepresentedUser: r.User}
