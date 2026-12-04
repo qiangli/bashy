@@ -1728,3 +1728,89 @@ func TestRepositoryPageViaAPIAnd403IsRateLimitNotFailure(t *testing.T) {
 	for _, f := range facts { if f.Field == "rate_limit" { found = true } }
 	if !found { t.Fatalf("403 not surfaced as rate_limit: facts=%s failures=%v", quote(facts), failures) }
 }
+
+// Item 1+2+3: a CLI add registers a shapeable shaped app, shape targets it,
+// remove tolerates a slow otel door, forgets approvals, and re-add asks again.
+func TestCLIShapeableRemoveUndoAndReAddAsksAgain(t *testing.T) {
+	c, _ := fixture(t)
+	home := t.TempDir()
+	publisher := "aspen.example"
+	rec := record("Aspen", cal, &publisher, today, 30, []Fact{
+		fact("publisher", publisher, cal, today),
+		fact("route", map[string]any{"kind": "cli", "address": cal + "cli", "requires": "fixture-cli", "access": "open"}, cal, today),
+	})
+	binDir := t.TempDir()
+	if e := os.WriteFile(filepath.Join(binDir, "fixture-cli"), []byte("#!/bin/sh\nexit 0\n"), 0700); e != nil { t.Fatal(e) }
+	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	f := &actionFake{approved: true}
+	slowOtel := false
+	call := func(a []string, l Limits, json bool) (map[string]any, error) {
+		if slowOtel && len(a) > 2 && a[1] == "otel" { return nil, errors.New("source timed out") }
+		if a[1] == "inventory" { return map[string]any{"rows": []any{}}, nil }
+		return f.call(a, l, json)
+	}
+	doors := Doors{Call: call, Fetch: f.fetch}
+	added, err := act("add", "Aspen", "bashy", home, c, []Record{rec}, today, false, doors)
+	if err != nil || added.Status != "connected" { t.Fatalf("add: %s %v", quote(added), err) }
+	if !f.saw("app", "add", actionCommandName("Aspen"), "--type", "shaped") { t.Fatalf("add did not register a shaped app: %v", f.calls) }
+	shape, err := act("shape", "Aspen", "bashy", home, c, nil, today, false, doors)
+	if err != nil || !reflect.DeepEqual(shape.Command, []string{"bashy", "shape", "wish", actionCommandName("Aspen")}) { t.Fatalf("shape: %s %v", quote(shape), err) }
+	slowOtel = true
+	removed, err := act("remove", "Aspen", "bashy", home, c, nil, today, false, doors)
+	if err != nil || removed.Status != "removed" || !strings.Contains(removed.NextAction, "note: otel history-remove did not complete") { t.Fatalf("remove with slow otel: %s %v", quote(removed), err) }
+	if !f.saw("approve", "forget") { t.Fatalf("remove did not withdraw approvals: %v", f.calls) }
+	if !f.saw("app", "rm", actionCommandName("Aspen")) { t.Fatalf("remove did not unregister shaped app: %v", f.calls) }
+	// The fake still reports the old approval as allowed, but a real door has
+	// forgotten it; simulate by resetting the fake to pending.
+	f.approved = false
+	again, err := act("add", "Aspen", "bashy", home, c, []Record{rec}, today, false, doors)
+	if err != nil || again.Status != "gated" { t.Fatalf("re-add should ask again: %s %v", quote(again), err) }
+}
+
+// Item 4: the test switch passes --allow-private to the site door, is
+// reported in the answer and audit line, and defaults off.
+func TestAllowPrivatePassthrough(t *testing.T) {
+	c, _ := fixture(t)
+	h := filepath.Join(t.TempDir(), "apps")
+	p := "aspen.example"
+	r := record("Aspen", cal, &p, today, 30, []Fact{fact("publisher", p, cal, today), fact("site_description", map[string]any{"address": cal}, cal, today), fact("terms", map[string]any{"route": "site", "allows": true}, cal, today)})
+	if e := saveCache(filepath.Join(h, "catalog"), []Record{r}); e != nil { t.Fatal(e) }
+	f := &actionFake{}
+	doors := Doors{f.call, f.fetch}
+	preview, e := act("add", "Aspen", "bashy", h, c, nil, today, true, doors)
+	if e != nil || preview.TestAllowPrivate || f.saw("--allow-private") { t.Fatalf("default must be off: %s %v", quote(preview), e) }
+	t.Setenv("BASHY_APPS_TEST_ALLOW_PRIVATE", "1")
+	preview, e = act("add", "Aspen", "bashy", h, c, nil, today, true, doors)
+	if e != nil || !preview.TestAllowPrivate || !f.saw("site", "attach", cal, "--dry-run", "--allow-private") { t.Fatalf("switch not passed through: %s %v %v", quote(preview), e, f.calls) }
+	if !contains(preview.Command, "--allow-private") { t.Fatalf("attach command lacks --allow-private: %v", preview.Command) }
+}
+
+// Item 5: without the secret, the channel answer names the exact local setup
+// command; with it in the local store the attach proceeds.
+func TestChannelSecretAnswerNamesLocalSetupCommand(t *testing.T) {
+	c, _ := fixture(t)
+	home := t.TempDir()
+	publisher := "aspen.example"
+	address := cal + "channel"
+	c.ChannelAdapters[publisher] = Channel{Name: "fixture", Secret: "FIXTURE_BOT_TOKEN", Documentation: address, Source: address}
+	rec := record("Aspen", cal, &publisher, today, 30, []Fact{
+		fact("publisher", publisher, cal, today),
+		fact("route", map[string]any{"kind": "channel", "address": address, "adapter": "fixture", "access": "account"}, address, today),
+	})
+	if err := os.WriteFile(filepath.Join(home, "profile.yaml"), []byte("channel_targets:\n  fixture: room:fixture\n"), 0600); err != nil { t.Fatal(err) }
+	f := &actionFake{}
+	noSecret := func(a []string, l Limits, json bool) (map[string]any, error) {
+		if len(a) > 2 && a[1] == "secret" { return nil, errors.New("no hub") }
+		return f.call(a, l, json)
+	}
+	out, err := act("add", "Aspen", "bashy", home, c, []Record{rec}, today, false, Doors{Call: noSecret, Fetch: f.fetch})
+	want := "bashy ask --name FIXTURE_BOT_TOKEN --stdout | bashy secret set FIXTURE_BOT_TOKEN"
+	if err != nil || out.Status != "next_step" || !strings.Contains(out.NextAction, want) { t.Fatalf("secret answer: %s %v", quote(out), err) }
+	withSecret := func(a []string, l Limits, json bool) (map[string]any, error) {
+		if len(a) > 2 && a[1] == "secret" && a[2] == "list" { return map[string]any{"names": []string{"FIXTURE_BOT_TOKEN"}}, nil }
+		return f.call(a, l, json)
+	}
+	f.approved = true
+	added, err := act("add", "Aspen", "bashy", home, c, []Record{rec}, today, false, Doors{Call: withSecret, Fetch: f.fetch})
+	if err != nil || added.Status != "connected" { t.Fatalf("attach with local secret store: %s %v", quote(added), err) }
+}

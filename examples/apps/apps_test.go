@@ -320,6 +320,46 @@ func TestRealDoorSmoke(t *testing.T) {
 	}
 }
 
+// Item 1 (real door): a shaped registration is accepted by `bashy shape`.
+func TestRealShapedAppRegistrationDoor(t *testing.T) {
+	bashy := realBashy(t)
+	home := t.TempDir()
+	src := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(src, "public"), 0700); err != nil { t.Fatal(err) }
+	if err := os.MkdirAll(filepath.Join(src, "checks"), 0700); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(filepath.Join(src, "public", "index.html"), []byte("<!doctype html><h1 id=\"greeting\">Hello, World!</h1>\n"), 0600); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(filepath.Join(src, "checks", "smoke.bsh"), []byte("test -f public/index.html\n"), 0600); err != nil { t.Fatal(err) }
+	for _, args := range [][]string{{"init", "-q"}, {"add", "."}, {"-c", "user.name=T", "-c", "user.email=t@example.invalid", "commit", "-qm", "init"}} {
+		cmd := exec.Command("git", append([]string{"-C", src}, args...)...)
+		if out, err := cmd.CombinedOutput(); err != nil { t.Fatalf("git %v: %v %s", args, err, out) }
+	}
+	if out, err := runReal(t, home, bashy, "app", "add", "fixture-app", "--type", "shaped", "--source", src); err != nil {
+		t.Fatalf("real app add shaped: %v: %s", err, out)
+	}
+	out, err := runReal(t, home, bashy, "shape", "status", "fixture-app", "--json")
+	if err != nil || !strings.Contains(out, "\"active\"") || strings.Contains(out, "not registered") || strings.Contains(out, "not a shaped app") {
+		t.Fatalf("real shape status on shaped app: %v: %s", err, out)
+	}
+	if out, err := runReal(t, home, bashy, "app", "rm", "fixture-app"); err != nil {
+		t.Fatalf("real app rm: %v: %s", err, out)
+	}
+}
+
+// Item 4 (real doors): the toolbox door accepts --allow-private (not an
+// unknown option), and the site door advertises it where the build has B9.
+func TestRealAllowPrivateDoors(t *testing.T) {
+	bashy := realBashy(t)
+	home := t.TempDir()
+	out, _ := runReal(t, home, bashy, "--bashsharp", "../toolbox/toolbox.bsh", "add", "http://127.0.0.1:1/mcp", "--allow-private", "--dry-run", "--json")
+	if strings.Contains(out, "unknown option") {
+		t.Fatalf("toolbox refused --allow-private: %s", out)
+	}
+	siteOut, _ := runReal(t, home, bashy, "site", "explore", "--help")
+	if !strings.Contains(siteOut, "allow-private") {
+		t.Skip("installed bashy predates the site --allow-private door (Sprint 781 B9 source); not verified against this binary")
+	}
+}
+
 // Item 3 (guard): every nested go.mod pins yoke as the root go.mod does.
 func TestYokePinGuard(t *testing.T) {
 	parse := func(path string) map[string]string {

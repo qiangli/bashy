@@ -21,7 +21,16 @@ connected apps. Action verbs accept `--json`. Add, build and guide accept `--dry
 `bashy stats history --json` summarizes local app step and door durations;
 `bashy stats history-export` emits the allow-listed records as JSON lines.
 No action verb grants spend, destroy or credential effects. An approval is
-required before registration, and a changed proposal asks again.
+required before registration, and a changed proposal asks again. `remove` is
+a full undo: it also withdraws the approvals the add, build and registration
+raised, so re-adding the same candidate asks again.
+
+Test-only: `BASHY_APPS_TEST_ALLOW_PRIVATE=1` (default off) makes apps pass
+`--allow-private` to the `site` and `toolbox` doors so a sandbox can attach a
+fixture agent-ready site and a fixture MCP server on its own network. The
+switch is reported in the answer and the audit line, and is refused together
+with an approval from a non-fixture principal. Never enable it outside a
+test sandbox.
 
 A local YAML profile may contain `region`, `age_band`, `interests`, `roles`,
 `system`, `assistant`, and `has`. Inventory supplements it. Only topic labels
@@ -2632,6 +2641,8 @@ type Connected struct {
 	SecretNames  []string `json:"secret_names,omitempty"`
 	SiteKB       string   `json:"site_kb,omitempty"`
 	CatalogURL   string   `json:"catalog_url,omitempty"`
+	ShapeApp     string   `json:"shape_app,omitempty"`
+	ShapeSource  string   `json:"shape_source,omitempty"`
 }
 type AppGuide struct {
 	Link        string   `json:"link"`
@@ -2659,6 +2670,7 @@ type ActionResult struct {
 	Approve map[string]string `json:"approve,omitempty"`
 	ApprovalID string        `json:"approval_id,omitempty"`
 	Approval   string        `json:"approval,omitempty"`
+	TestAllowPrivate bool     `json:"test_allow_private,omitempty"`
 	Command    []string      `json:"command,omitempty"`
 	Connected  []Connected   `json:"connected,omitempty"`
 	Installed  []string      `json:"installed,omitempty"`
@@ -2760,9 +2772,86 @@ func audit(home, verb, name, status, digest string) error {
 		return e
 	}
 	defer f.Close()
-	b, _ := json.Marshal(map[string]string{"at": time.Now().UTC().Format(time.RFC3339), "verb": verb, "name": name, "status": status, "digest": digest})
+	row := map[string]string{"at": time.Now().UTC().Format(time.RFC3339), "verb": verb, "name": name, "status": status, "digest": digest}
+	if testAllowPrivate() { row["test_allow_private"] = "1" }
+	b, _ := json.Marshal(row)
 	_, e = f.Write(append(b, '\n'))
 	return e
+}
+// testAllowPrivate is the explicit sandbox-only switch (default off). When on,
+// apps passes --allow-private to the site and toolbox doors for fixture
+// endpoints on the sandbox's own network, reports it in the answer and the
+// audit line, and refuses to combine it with an approval decided by a
+// principal that does not look like a fixture identity.
+func testAllowPrivate() bool { return os.Getenv("BASHY_APPS_TEST_ALLOW_PRIVATE") == "1" }
+func allowPrivateArgs() []string {
+	if testAllowPrivate() { return []string{"--allow-private"} }
+	return nil
+}
+// ensureShapeable registers the connected app as a shaped app the existing
+// shaping workflow accepts (`bashy app add APP --type shaped --source DIR`).
+// The shapeable source is the app's own contract surface: for a built API
+// tool its generated tool definition (tool.yaml/skill-script with CONTRACT),
+// for a CLI app the registered command's wrapper page. It reuses the one
+// shaping workflow; no second workflow is invented.
+func ensureShapeable(call func([]string, Limits, bool) (map[string]any, error), bashy, home, name, route, commandName string, c Config) (string, string, error) {
+	shapeApp := commandName
+	srcDir := filepath.Join(home, "shape-src", commandName)
+	if _, e := os.Stat(filepath.Join(srcDir, "public", "index.html")); e == nil {
+		if _, e2 := call([]string{bashy, "app", "show", shapeApp, "--json"}, c.Limits, true); e2 == nil {
+			return shapeApp, srcDir, nil
+		}
+	}
+	if e := os.MkdirAll(filepath.Join(srcDir, "public"), 0700); e != nil { return "", "", e }
+	if e := os.MkdirAll(filepath.Join(srcDir, "checks"), 0700); e != nil { return "", "", e }
+	title := name
+	page := "<!doctype html><title>" + title + "</title><h1 id=\"app\">" + title + "</h1><p>Shapeable wrapper for the registered command " + commandName + " (route " + route + ").</p>\n"
+	if route == "api" {
+		// Copy the generated tool definition and its contract into the source.
+		pending := filepath.Join(home, "pending")
+		entries, _ := os.ReadDir(pending)
+		for _, ent := range entries {
+			toolFile := filepath.Join(pending, ent.Name(), "tool.yaml")
+			b, er := os.ReadFile(toolFile)
+			if er != nil { continue }
+			_ = os.WriteFile(filepath.Join(srcDir, "tool.yaml"), b, 0600)
+			for _, extra := range []string{"skill.bsh", "CONTRACT.md", "features.yaml"} {
+				if bb, er2 := os.ReadFile(filepath.Join(pending, ent.Name(), extra)); er2 == nil {
+					_ = os.WriteFile(filepath.Join(srcDir, extra), bb, 0600)
+				}
+			}
+			break
+		}
+	}
+	if e := os.WriteFile(filepath.Join(srcDir, "public", "index.html"), []byte(page), 0600); e != nil { return "", "", e }
+	if e := os.WriteFile(filepath.Join(srcDir, "checks", "smoke.bsh"), []byte("test -f public/index.html\n"), 0600); e != nil { return "", "", e }
+	// A shaped app's source is a git checkout; initialise it if needed.
+	if _, e := os.Stat(filepath.Join(srcDir, ".git")); os.IsNotExist(e) {
+		for _, args := range [][]string{{"init", "-q"}, {"add", "."}, {"-c", "user.name=Bashy Apps", "-c", "user.email=apps@example.invalid", "commit", "-qm", "Shapeable source for " + name}} {
+			cmd := exec.Command("git", append([]string{"-C", srcDir}, args...)...)
+			if out, er := cmd.CombinedOutput(); er != nil { return "", "", fmt.Errorf("shape source git: %s", strings.TrimSpace(string(out))) }
+		}
+	}
+	if _, e := call([]string{bashy, "app", "add", shapeApp, "--type", "shaped", "--source", srcDir}, c.Limits, false); e != nil {
+		if _, e2 := call([]string{bashy, "app", "show", shapeApp, "--json"}, c.Limits, true); e2 != nil {
+			return "", "", e
+		}
+	}
+	return shapeApp, srcDir, nil
+}
+// withdrawApprovals removes the approvals this app's add/build/registration
+// raised, through the approve path's own forget, so a later add of the same
+// unchanged candidate asks again. Best effort: an older door without forget
+// leaves the approvals to expire on their own retention.
+func withdrawApprovals(call func([]string, Limits, bool) (map[string]any, error), bashy string, row Connected, c Config) {
+	digests := map[string][]string{}
+	if row.SourceDigest != "" { digests["add"] = append(digests["add"], row.SourceDigest); digests["build"] = append(digests["build"], row.SourceDigest) }
+	if row.Digest != "" { digests["add"] = append(digests["add"], row.Digest); digests["register"] = append(digests["register"], row.Digest) }
+	for verb, ds := range digests {
+		for _, d := range ds {
+			_, _ = call([]string{bashy, "approve", "forget", "key:apps-" + verb + "-" + d}, c.Limits, false)
+		}
+	}
 }
 func connectedList(home string) ([]Connected, error) {
 	entries, e := os.ReadDir(filepath.Join(home, "connected"))
@@ -2976,6 +3065,12 @@ func act(verb, name, bashy, home string, c Config, starters []Record, day time.T
 	if len(routeOpt) > 0 { route = routeOpt[0] }
 	out := actionResult()
 	out.Name = name
+	out.TestAllowPrivate = testAllowPrivate()
+	if testAllowPrivate() && !dry && (verb == "add" || verb == "build") {
+		if p := os.Getenv("BASHY_PRINCIPAL"); p != "" && !strings.Contains(strings.ToLower(p), "fixture") && !strings.Contains(strings.ToLower(p), "test") && !strings.Contains(strings.ToLower(p), "example") {
+			return out, errors.New("BASHY_APPS_TEST_ALLOW_PRIVATE is test-only and refuses a real approval from a non-fixture principal " + strconv.Quote(p))
+		}
+	}
 	call := func(argv []string, l Limits, asJSON bool) (map[string]any, error) {
 		return exampleCall(doors.Call, filepath.Dir(dataBase()), argv, l, asJSON)
 	}
@@ -3050,7 +3145,16 @@ func act(verb, name, bashy, home string, c Config, starters []Record, day time.T
 			if row.Route == "site" {
 				out.Command = []string{bashy, "site", "shape", row.Address}
 			} else {
-				out.Command = []string{bashy, "shape", "wish", row.Command}
+				target := row.ShapeApp
+				if target == "" {
+					// Legacy record without a shapeable registration: make it
+					// shapeable now, through the same path add/build use.
+					sa, src, er := ensureShapeable(call, bashy, home, name, row.Route, row.Command, c)
+					if er != nil { return out, er }
+					row.ShapeApp, row.ShapeSource, target = sa, src, sa
+					_ = atomicJSON(connectedPath(home, name), row)
+				}
+				out.Command = []string{bashy, "shape", "wish", target}
 			}
 			out.Status = "next_step"
 			return out, nil
@@ -3168,11 +3272,20 @@ func act(verb, name, bashy, home string, c Config, starters []Record, day time.T
 		if e = os.Remove(connectedPath(home, name)); e != nil {
 			return out, e
 		}
-		if _, e = call([]string{bashy,"otel","history-remove","--command",row.Command}, c.Limits, false); e != nil {
+		if row.ShapeApp != "" {
+			_, _ = call([]string{bashy, "app", "rm", row.ShapeApp}, c.Limits, false)
+			if row.ShapeSource != "" { _ = os.RemoveAll(row.ShapeSource) }
+		}
+		withdrawApprovals(call, bashy, row, c)
+		// History removal is housekeeping after the undo itself. A cold
+		// adapter building from source may exceed the ordinary door limit,
+		// so it gets its own generous limit, and any failure is a note —
+		// never an error for a completed undo.
+		if _, e = call([]string{bashy,"otel","history-remove","--command",row.Command}, Limits{Bytes: c.Limits.Bytes, Redirects: c.Limits.Redirects, Seconds: max(c.Limits.Seconds, 60)}, false); e != nil {
 			if strings.Contains(e.Error(), "unknown command") || strings.Contains(e.Error(), "history-remove") {
 				out.NextAction = "note: otel history-remove unavailable in this bashy build; nothing to remove"
 			} else {
-				return out, e
+				out.NextAction = "note: otel history-remove did not complete (" + reason(e) + "); the app is removed and its history will expire on its own"
 			}
 		}
 		out.Status = "removed"
@@ -3198,9 +3311,9 @@ func act(verb, name, bashy, home string, c Config, starters []Record, day time.T
 		return out, e
 	}
 	if verb == "add" && v.Route == "site" {
-		out.Command = []string{bashy, "site", "attach", v.URL, "--json"}
+		out.Command = append([]string{bashy, "site", "attach", v.URL}, append(allowPrivateArgs(), "--json")...)
 	} else if verb == "add" && v.Route == "mcp" {
-		out.Command = []string{bashy, "toolbox", "add", str(asMap(v.Artifact)["address"]), "--name", actionCommandName(name), "--commit", str(asMap(v.Artifact)["commit"]), "--kind", "mcp", "--public-endpoint", "--sha256", str(asMap(v.Artifact)["sha256"]), "--json"}
+		out.Command = append([]string{bashy, "toolbox", "add", str(asMap(v.Artifact)["address"]), "--name", actionCommandName(name), "--commit", str(asMap(v.Artifact)["commit"]), "--kind", "mcp", "--public-endpoint", "--sha256", str(asMap(v.Artifact)["sha256"])}, append(allowPrivateArgs(), "--json")...)
 	} else if verb == "add" && v.Route == "cli" {
 		binary := str(asMap(v.Artifact)["requires"])
 		if !regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_-]*$`).MatchString(binary) {
@@ -3235,7 +3348,7 @@ func act(verb, name, bashy, home string, c Config, starters []Record, day time.T
 			listed, er := call([]string{bashy, "secret", "list"}, c.Limits, false)
 			if er != nil || !contains(stringsOf(listed["names"]), adapter.Secret) {
 				out.Status = "next_step"
-				out.NextAction = "Set bashy secret " + adapter.Secret + ", then repeat apps add " + strconv.Quote(name)
+				out.NextAction = "Set the secret up locally with: bashy ask --name " + adapter.Secret + " --stdout | bashy secret set " + adapter.Secret + " , then repeat apps add " + strconv.Quote(name)
 				return out, nil
 			}
 		}
@@ -3247,7 +3360,7 @@ func act(verb, name, bashy, home string, c Config, starters []Record, day time.T
 	}
 	var sitePreview map[string]any
 	if verb == "add" && v.Route == "site" {
-		sitePreview, e = call([]string{bashy, "site", "attach", v.URL, "--dry-run", "--json"}, c.Limits, true)
+		sitePreview, e = call(append([]string{bashy, "site", "attach", v.URL, "--dry-run"}, append(allowPrivateArgs(), "--json")...), c.Limits, true)
 		if e != nil {
 			return out, e
 		}
@@ -3311,6 +3424,11 @@ func act(verb, name, bashy, home string, c Config, starters []Record, day time.T
 		return out, e
 	}
 	row := Connected{Name: name, Route: v.Route, Level: "A1", AddedAt: time.Now().UTC().Format(time.RFC3339), CatalogURL: v.URL, Address: str(asMap(v.Artifact)["address"]), Digest: out.Digest, SourceDigest: out.Digest, Command: actionCommandName(name), SecretNames: []string{}}
+	if v.Route != "site" {
+		sa, src, er := ensureShapeable(call, bashy, home, name, v.Route, row.Command, c)
+		if er != nil { return out, er }
+		row.ShapeApp, row.ShapeSource = sa, src
+	}
 	if v.Route == "channel" { row.Level = "A2" }
 	if v.Route == "channel" { row.SecretNames = []string{c.ChannelAdapters[*v.Publisher].Secret} }
 	if v.Route == "site" {
@@ -3718,6 +3836,12 @@ func buildAction(out ActionResult, v Candidate, bashy, home string, c Config, do
 	level := "A1"
 	if contains(doc.Effects, "write") || contains(doc.Effects, "send") { level = "A2" }
 	row := Connected{Name: v.Name, Route: "api", Level: level, AddedAt: time.Now().UTC().Format(time.RFC3339), CatalogURL: v.URL, Address: endpoint, Digest: out.Digest, SourceDigest: sourceDigest, Command: commandName, SecretNames: []string{}}
+	if sa, src, er := ensureShapeable(doors.Call, bashy, home, v.Name, "api", commandName, c); er == nil {
+		row.ShapeApp, row.ShapeSource = sa, src
+	} else {
+		_, _ = doors.Call([]string{bashy, "commands", "rm", commandName}, c.Limits, false)
+		return out, er
+	}
 	if e = atomicJSON(connectedPath(home, v.Name), row); e != nil {
 		_, _ = doors.Call([]string{bashy, "commands", "rm", commandName}, c.Limits, false)
 		return out, e

@@ -154,6 +154,7 @@ func (a attachment) registrySetting() (string, error) {
 
 type options struct {
 	publicEndpoint bool // add: accept only a repository-backed public HTTPS server
+	allowPrivate   bool // test-only: allow a fixture endpoint on a private/loopback address (logged)
 	json, dryRun   bool
 	listen         string
 	secrets        []string
@@ -192,6 +193,11 @@ func parseOptions(verb string, args []string) (options, error) {
 				return opt, errors.New("--public-endpoint applies to add ADDRESS")
 			}
 			opt.publicEndpoint = true
+		case "--allow-private":
+			if verb != "add" && verb != "call" {
+				return opt, errors.New("--allow-private applies to add ADDRESS (test-only)")
+			}
+			opt.allowPrivate = true
 		case "--secret":
 			if verb != "add" || i+1 == len(args) {
 				return opt, errors.New("use add --secret ENV=NAME")
@@ -492,9 +498,12 @@ func add(ctx context.Context, opt options) error {
 	a := attachment{Kind: "mcp", Name: opt.args[0], Argv: opt.child, Secrets: opt.secrets}
 	var work staging
 	defer work.cleanup()
+	if opt.allowPrivate {
+		fmt.Fprintf(os.Stderr, "warning: --allow-private allowed a private/fixture endpoint for this call (test-only, logged)\n")
+	}
 	if len(opt.child) == 0 {
 		var err error
-		if opt.publicEndpoint {
+		if opt.publicEndpoint && !opt.allowPrivate {
 			a, err = detectPublicRepository(ctx, opt.args[0], opt.secrets, &work, opt.dryRun)
 		} else {
 			a, err = detectAddress(ctx, opt.args[0], opt.secrets, &work, opt.dryRun)
@@ -1720,9 +1729,10 @@ func dialPublicEndpoint(ctx context.Context, network, address string) (net.Conn,
 	if err != nil {
 		return nil, err
 	}
+	allowPrivate := os.Getenv("BASHY_APPS_TEST_ALLOW_PRIVATE") == "1"
 	for _, ip := range ips {
 		ip = ip.Unmap()
-		if !ip.IsGlobalUnicast() || ip.IsPrivate() || slices.ContainsFunc(blockedPublicRanges, func(r netip.Prefix) bool { return r.Contains(ip) }) {
+		if !allowPrivate && (!ip.IsGlobalUnicast() || ip.IsPrivate() || slices.ContainsFunc(blockedPublicRanges, func(r netip.Prefix) bool { return r.Contains(ip) })) {
 			return nil, errors.New("MCP endpoint resolved to a non-public address")
 		}
 	}
