@@ -4,11 +4,13 @@
 package agentos
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"flag"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -18,6 +20,7 @@ import (
 
 	"github.com/qiangli/yoke/pkg/chat"
 	"github.com/qiangli/yoke/pkg/fleet"
+	coreskills "github.com/qiangli/yoke/pkg/skills"
 )
 
 // install-agent wires a coding agent to use bashy as its shell. Each agent
@@ -58,12 +61,14 @@ func dispatchInstallAgent(args []string) int {
 	mcpMode := fs.Bool("mcp", false, "register `bashy mcp serve` with the agent instead of wiring its shell")
 	hooksMode := fs.Bool("hooks", false, "install turn-boundary inbox unread hooks (SessionStart + UserPromptSubmit) so the agent sees waiting mail within one turn")
 	asName := fs.String("as", "", "with --hooks: bake this registered bashy identity into the hook command (same as `bashy inbox --as`); without it the hook stays silent unless the session is attributable")
-	dryRun := fs.Bool("dry-run", false, "with --mcp or --hooks: print the entry instead of writing it")
+	allMode := fs.Bool("all", false, "wire every part the agent supports (shell, local MCP server, inbox hook, bashy skill) after one confirmation; with --check report each part, with --uninstall remove exactly those parts")
+	dryRun := fs.Bool("dry-run", false, "with --mcp, --hooks or --all: print the entry instead of writing it")
 	asJSON := fs.Bool("json", false, "emit the bashy-install-agent-v1 envelope (status view, or --check for one agent)")
 	fs.Usage = func() {
 		fmt.Fprint(os.Stderr, `usage: bashy install-agent <agent> [--shell PATH] [--project] [--check] [--uninstall]
        bashy install-agent <agent> --mcp [--project] [--dry-run] [--uninstall]
        bashy install-agent <agent> --hooks [--as NAME] [--project] [--dry-run] [--check] [--uninstall]
+       bashy install-agent <agent> --all [--yes] [--dry-run] [--check] [--uninstall] [--project] [--as NAME]
 
 Wire a coding agent to use bashy as its shell.
 
@@ -87,6 +92,15 @@ notify: it is the inbox turn hook. Codex lists new hooks for trust review
 the claude CLI "mcp add" command; codex: ~/.codex/config.toml mcp_servers;
 opencode: opencode.json "mcp"; agy: ~/.gemini/config/mcp_config.json
 mcpServers; muse: muse/settings.json under the config home, mcpServers).
+--all wires every part the agent supports (shell, local MCP server, inbox
+hook, and the bashy skill through the existing skill export) after ONE
+confirmation listing the changes; --yes skips the prompt, --dry-run prints
+the changes only, --check reports each part as wired, missing or not
+supported, and --uninstall removes exactly what --all added. When both the
+remote bashy connector and the local server are present, --check says so in
+one line and names how to prefer the local one, without changing account or
+connector settings.
+
 --dry-run prints the entry instead of writing it; other agents have no MCP
 config writer. muse has no project-level MCP config on record, so --project
 still writes its user-level file and says so; agy --project writes the
@@ -157,6 +171,25 @@ With no agent, prints the wiring status of every known agent; --json emits it
 		return 2
 	}
 
+	if *allMode {
+		if *mcpMode || *hooksMode {
+			fmt.Fprint(os.Stderr, "install-agent: --all cannot be combined with --mcp or --hooks\n")
+			return 2
+		}
+		if *probe {
+			fmt.Fprint(os.Stderr, "install-agent: --all cannot be combined with --probe\n")
+			return 2
+		}
+		if *dryRun && (*uninstall || *check) {
+			fmt.Fprint(os.Stderr, "install-agent: --dry-run cannot be combined with --check or --uninstall\n")
+			return 2
+		}
+		if *check && *uninstall {
+			fmt.Fprint(os.Stderr, "install-agent: --check cannot be combined with --uninstall\n")
+			return 2
+		}
+		return dispatchInstallAgentAll(name, shell, strings.TrimSpace(*asName), *project, *dryRun, *uninstall, *check, *yes)
+	}
 	if *mcpMode && *hooksMode {
 		fmt.Fprint(os.Stderr, "install-agent: --mcp cannot be combined with --hooks\n")
 		return 2
@@ -176,7 +209,7 @@ With no agent, prints the wiring status of every known agent; --json emits it
 		return dispatchInstallAgentHooks(name, shell, strings.TrimSpace(*asName), *project, *dryRun, *uninstall, *check)
 	}
 	if *dryRun {
-		fmt.Fprint(os.Stderr, "install-agent: --dry-run requires --mcp or --hooks\n")
+		fmt.Fprint(os.Stderr, "install-agent: --dry-run requires --mcp, --hooks or --all\n")
 		return 2
 	}
 
@@ -768,6 +801,116 @@ type mcpWriter struct {
 	install func(project bool) (string, error)
 	// uninstall removes a previously installed entry.
 	uninstall func(project bool) (string, error)
+	// check parses this agent's own config and reports the two doors
+	// exactly: local is the bashy entry whose command is bashy running
+	// `mcp serve`; remote is an entry whose URL is a bashy gateway.
+	check func(project bool) (local, remote bool)
+}
+
+// isBashyServeCommand reports whether cmd/args are exactly bashy running
+// `mcp serve`: the command is the registered bashy executable (by identity
+// or by the name bashy) and the args are precisely mcp, serve.
+func isBashyServeCommand(cmd string, args []string) bool {
+	if len(args) != 2 || args[0] != "mcp" || args[1] != "serve" {
+		return false
+	}
+	return cmd == mcpServerCommand() || filepath.Base(cmd) == "bashy"
+}
+
+func stringsFromAny(v any) []string {
+	switch t := v.(type) {
+	case []string:
+		return t
+	case []any:
+		out := make([]string, 0, len(t))
+		for _, e := range t {
+			s, _ := e.(string)
+			out = append(out, s)
+		}
+		return out
+	}
+	return nil
+}
+
+// isBashyGatewayEntry reports whether a parsed server entry is the remote
+// bashy door: it carries a URL whose host is the bashy gateway (the connect
+// origin), a bashy host, or the gateway server id in its path, or the entry
+// itself is the named bashy connector carrying a URL.
+func isBashyGatewayEntry(name string, entry map[string]any) bool {
+	raw, _ := entry["url"].(string)
+	if raw == "" {
+		raw, _ = entry["serverUrl"].(string)
+	}
+	if raw == "" {
+		raw, _ = entry["httpUrl"].(string)
+	}
+	if raw == "" {
+		return false
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Host == "" {
+		return false
+	}
+	if name == connectServerID || name == mcpServerName {
+		return true
+	}
+	if gw, err := url.Parse(connectOrigin); err == nil && u.Hostname() == gw.Hostname() {
+		return true
+	}
+	if strings.Contains(u.Hostname(), "bashy") {
+		return true
+	}
+	for _, seg := range strings.Split(u.Path, "/") {
+		if seg == connectServerID {
+			return true
+		}
+	}
+	return false
+}
+
+// localFromStdioEntry reports whether a {command, args} entry is the local
+// bashy server.
+func localFromStdioEntry(entry map[string]any) bool {
+	cmd, _ := entry["command"].(string)
+	if cmd == "" {
+		return false
+	}
+	return isBashyServeCommand(cmd, stringsFromAny(entry["args"]))
+}
+
+// checkJSONServers parses a JSON config's server map exactly: local is the
+// bashy stdio entry, remote is any gateway entry.
+func checkJSONServers(path, mapKey, arrayCmdKey string) (bool, bool) {
+	m, err := readJSONFile(path)
+	if err != nil {
+		return false, false
+	}
+	servers, _ := m[mapKey].(map[string]any)
+	local, remote := false, false
+	for name, raw := range servers {
+		entry, _ := raw.(map[string]any)
+		if entry == nil {
+			continue
+		}
+		if isBashyGatewayEntry(name, entry) {
+			remote = true
+		}
+		if name != mcpServerName {
+			continue
+		}
+		if arrayCmdKey != "" {
+			// Array-command form (opencode): command is the argv itself.
+			argv := stringsFromAny(entry[arrayCmdKey])
+			if len(argv) > 0 && isBashyServeCommand(argv[0], argv[1:]) {
+				local = true
+			}
+			continue
+		}
+		if localFromStdioEntry(entry) {
+			local = true
+		}
+	}
+	return local, remote
 }
 
 func mcpWriters() map[string]mcpWriter {
@@ -856,6 +999,15 @@ func claudeMCPWriter() mcpWriter {
 		return nil
 	}
 	return mcpWriter{
+		check: func(project bool) (bool, bool) {
+			// Read the config the CLI maintains; never `claude mcp list`
+			// (it health-checks every server over the network).
+			path := homeJoin(".claude.json")
+			if project {
+				path = ".mcp.json"
+			}
+			return checkJSONServers(path, "mcpServers", "")
+		},
 		entry: func(project bool) string {
 			return "claude " + strings.Join(addArgv(project), " ") + "\n"
 		},
@@ -939,8 +1091,78 @@ func writeFileAtomic(path string, data []byte) error {
 	return os.Rename(tmpName, path)
 }
 
+// parseCodexMCPServers reads codex's TOML exactly: each [mcp_servers.<name>]
+// section's command/args/url keys. Other tables and comments are ignored.
+func parseCodexMCPServers(data []byte) map[string]map[string]string {
+	out := map[string]map[string]string{}
+	var cur map[string]string
+	for _, line := range strings.Split(string(data), "\n") {
+		t := strings.TrimSpace(line)
+		if strings.HasPrefix(t, "[mcp_servers.") && strings.HasSuffix(t, "]") {
+			name := strings.TrimSuffix(strings.TrimPrefix(t, "[mcp_servers."), "]")
+			cur = map[string]string{}
+			out[name] = cur
+			continue
+		}
+		if strings.HasPrefix(t, "[") {
+			cur = nil
+			continue
+		}
+		if cur == nil {
+			continue
+		}
+		k, v, ok := strings.Cut(t, "=")
+		if !ok {
+			continue
+		}
+		cur[strings.TrimSpace(k)] = strings.TrimSpace(v)
+	}
+	return out
+}
+
+func unquoteTOMLString(v string) string {
+	var s string
+	if err := json.Unmarshal([]byte(v), &s); err == nil {
+		return s
+	}
+	return strings.Trim(v, `"'`)
+}
+
+func codexMCPCheck(_ bool) (bool, bool) {
+	data, err := os.ReadFile(codexMCPConfigPath())
+	if err != nil {
+		return false, false
+	}
+	local, remote := false, false
+	for name, kv := range parseCodexMCPServers(data) {
+		entry := map[string]any{}
+		if u := kv["url"]; u != "" {
+			entry["url"] = unquoteTOMLString(u)
+		}
+		if isBashyGatewayEntry(name, entry) {
+			remote = true
+		}
+		if name != mcpServerName {
+			continue
+		}
+		cmd := unquoteTOMLString(kv["command"])
+		var args []string
+		inner := strings.TrimSuffix(strings.TrimPrefix(kv["args"], "["), "]")
+		for _, a := range strings.Split(inner, ",") {
+			if s := unquoteTOMLString(strings.TrimSpace(a)); s != "" {
+				args = append(args, s)
+			}
+		}
+		if cmd != "" && isBashyServeCommand(cmd, args) {
+			local = true
+		}
+	}
+	return local, remote
+}
+
 func codexMCPWriter() mcpWriter {
 	return mcpWriter{
+		check: codexMCPCheck,
 		entry: func(_ bool) string { return codexMCPEntry() },
 		install: func(_ bool) (string, error) {
 			path := codexMCPConfigPath()
@@ -1029,6 +1251,9 @@ func opencodeMCPEntry() string {
 
 func opencodeMCPWriter() mcpWriter {
 	return mcpWriter{
+		check: func(project bool) (bool, bool) {
+			return checkJSONServers(opencodeConfigPath(project), "mcp", "command")
+		},
 		entry: func(_ bool) string { return opencodeMCPEntry() },
 		install: func(project bool) (string, error) {
 			path := opencodeConfigPath(project)
@@ -1138,6 +1363,9 @@ func jsonMCPWriter(name string, pathFn func(bool) string, serverFn func() map[st
 		return out
 	}
 	return mcpWriter{
+		check: func(project bool) (bool, bool) {
+			return checkJSONServers(pathFn(project), "mcpServers", "")
+		},
 		entry: func(project bool) string {
 			b, _ := json.MarshalIndent(doc(), "", "  ")
 			return fmt.Sprintf("# merge into %s under \"mcpServers\" (existing keys preserved):\n%s\n", pathFn(project), b)
@@ -1567,6 +1795,371 @@ func codexHookWriter() hookWriter {
 			return nil
 		},
 	}
+}
+
+// --- --all: one-step wiring (shell + local MCP + inbox hook + skill) -------
+//
+// TODO(Sprint 783 O1): add the app-approval user argument to --all once Sprint 783 O1 merges.
+
+type installAgentPart string
+
+const (
+	partShell installAgentPart = "shell"
+	partMCP   installAgentPart = "mcp"
+	partHooks installAgentPart = "hooks"
+	partSkill installAgentPart = "skill"
+)
+
+var allInstallParts = []installAgentPart{partShell, partMCP, partHooks, partSkill}
+
+// agentAllSpecs is the data table of which parts each agent supports. No
+// branch on an agent name elsewhere selects parts; install/check/uninstall
+// dispatch through the existing shell/MCP/hook writers by part.
+type agentAllSpec struct {
+	Parts     []installAgentPart
+	SkillTool string // fleet tool name for the skill export ("" = same as agent)
+	SkillRoot func(project bool) string
+	// ShellLogin marks agents whose shell part changes the login shell.
+	ShellLogin bool
+}
+
+func homeJoin(parts ...string) string {
+	home, _ := os.UserHomeDir()
+	return filepath.Join(append([]string{home}, parts...)...)
+}
+
+var agentAllSpecs = map[string]agentAllSpec{
+	"claude": {
+		Parts: []installAgentPart{partShell, partMCP, partHooks, partSkill},
+		SkillRoot: func(bool) string {
+			if d := strings.TrimSpace(os.Getenv("CLAUDE_CONFIG_DIR")); d != "" {
+				return filepath.Join(d, "skills")
+			}
+			return homeJoin(".claude", "skills")
+		},
+	},
+	"codex": {
+		Parts:      []installAgentPart{partShell, partMCP, partHooks, partSkill},
+		ShellLogin: true,
+		SkillRoot: func(bool) string {
+			if d := strings.TrimSpace(os.Getenv("CODEX_HOME")); d != "" {
+				return filepath.Join(d, "skills")
+			}
+			return homeJoin(".codex", "skills")
+		},
+	},
+	"opencode": {
+		Parts: []installAgentPart{partShell, partMCP, partSkill},
+		SkillRoot: func(project bool) string {
+			if project {
+				return filepath.Join(".opencode", "skills")
+			}
+			return filepath.Join(filepath.Dir(opencodeConfigPath(false)), "skills")
+		},
+	},
+	"agy": {
+		Parts:     []installAgentPart{partShell, partMCP, partSkill},
+		SkillRoot: func(bool) string { return homeJoin(".gemini", "config", "skills") },
+	},
+	"antigravity": {
+		Parts:     []installAgentPart{partShell, partMCP, partSkill},
+		SkillTool: "agy",
+		SkillRoot: func(bool) string { return homeJoin(".gemini", "config", "skills") },
+	},
+	"muse": {
+		Parts:     []installAgentPart{partShell, partMCP, partSkill},
+		SkillRoot: func(bool) string { return filepath.Join(filepath.Dir(museMCPConfigPath(false)), "skills") },
+	},
+}
+
+func (s agentAllSpec) supports(p installAgentPart) bool {
+	for _, x := range s.Parts {
+		if x == p {
+			return true
+		}
+	}
+	return false
+}
+
+// installAgentAllConfirm asks once; a seam for tests.
+var installAgentAllConfirm = func() bool {
+	fmt.Print("Proceed? [y/N] ")
+	line, err := bufio.NewReader(os.Stdin).ReadString('\n')
+	if err != nil && line == "" {
+		return false
+	}
+	line = strings.ToLower(strings.TrimSpace(line))
+	return line == "y" || line == "yes"
+}
+
+// installAgentSkillExport writes the bashy skill through the existing skill
+// export (coreskills.ExportTo, the writer behind `bashy skill export`).
+var installAgentSkillExport = func(root string) (string, error) {
+	cat, _ := coreskills.NewCatalog(skillsOptions()...)
+	sk, src, ok := cat.Get("bashy")
+	if !ok {
+		return "", fmt.Errorf("no bashy skill in the catalog to export")
+	}
+	return coreskills.ExportTo(sk, src, root, false)
+}
+
+var installAgentSkillRemove = func(root string) (string, error) {
+	dst := filepath.Join(root, "bashy")
+	if _, err := os.Stat(filepath.Join(dst, ".bashy-export.json")); err != nil {
+		if os.IsNotExist(err) {
+			return fmt.Sprintf("skill: no exported bashy skill in %s", dst), nil
+		}
+		return "", err
+	}
+	if err := os.RemoveAll(dst); err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("skill: removed exported bashy skill from %s", dst), nil
+}
+
+func skillWired(root string) bool {
+	_, err := os.Stat(filepath.Join(root, "bashy", ".bashy-export.json"))
+	return err == nil
+}
+
+func allPartChanges(name string, spec agentAllSpec, shell, as string, project bool) []string {
+	var out []string
+	for _, p := range spec.Parts {
+		switch p {
+		case partShell:
+			if spec.ShellLogin {
+				out = append(out, fmt.Sprintf("shell: change your login shell to %s (the bashy shim; this changes the login shell for all sessions)", shell))
+			} else {
+				out = append(out, fmt.Sprintf("shell: wire %s to use %s as its shell", name, shell))
+			}
+		case partMCP:
+			if w, ok := mcpWriters()[name]; ok {
+				out = append(out, "mcp: "+strings.TrimSpace(w.entry(project)))
+			}
+		case partHooks:
+			if w, ok := hookWriters()[name]; ok {
+				out = append(out, "hooks: "+strings.TrimSpace(w.entry(shell, as, project)))
+			}
+		case partSkill:
+			if spec.SkillRoot != nil {
+				out = append(out, fmt.Sprintf("skill: export the bashy skill to %s", filepath.Join(spec.SkillRoot(project), "bashy")))
+			}
+		}
+	}
+	return out
+}
+
+func mcpLocalWired(name string, project bool) bool {
+	w, ok := mcpWriters()[name]
+	if !ok || w.check == nil {
+		return false
+	}
+	local, _ := w.check(project)
+	return local
+}
+
+func remoteBashyConnectorPresent(name string, project bool) bool {
+	w, ok := mcpWriters()[name]
+	if !ok || w.check == nil {
+		return false
+	}
+	_, remote := w.check(project)
+	return remote
+}
+
+func allPartWired(name string, spec agentAllSpec, p installAgentPart, shell string, project bool) bool {
+	switch p {
+	case partShell:
+		ins, ok := agentInstallers(false)[name]
+		return ok && ins.check(shell, project) == nil
+	case partMCP:
+		return mcpLocalWired(name, project)
+	case partHooks:
+		w, ok := hookWriters()[name]
+		return ok && w.check(shell, "", project) == nil
+	case partSkill:
+		return spec.SkillRoot != nil && skillWired(spec.SkillRoot(project))
+	}
+	return false
+}
+
+// installAgentAllState records, per agent and scope, exactly the parts one
+// --all run added, so --all --uninstall restores the prior state. It lives
+// beside bashy's own state under ~/.bashy.
+type installAgentAllState struct {
+	Parts []installAgentPart `json:"parts"`
+}
+
+func installAgentAllStatePath(name string, project bool) string {
+	scope := "user"
+	if project {
+		scope = "project"
+	}
+	return homeJoin(".bashy", "install-agent", name+"-"+scope+".json")
+}
+
+func loadInstallAgentAllState(name string, project bool) (map[installAgentPart]bool, bool) {
+	data, err := os.ReadFile(installAgentAllStatePath(name, project))
+	if err != nil {
+		return nil, false
+	}
+	var st installAgentAllState
+	if err := json.Unmarshal(data, &st); err != nil {
+		return nil, false
+	}
+	out := map[installAgentPart]bool{}
+	for _, p := range st.Parts {
+		out[p] = true
+	}
+	return out, true
+}
+
+func saveInstallAgentAllState(name string, project bool, added map[installAgentPart]bool) error {
+	st := installAgentAllState{}
+	for _, p := range allInstallParts {
+		if added[p] {
+			st.Parts = append(st.Parts, p)
+		}
+	}
+	b, err := json.Marshal(st)
+	if err != nil {
+		return err
+	}
+	return writeFileAtomic(installAgentAllStatePath(name, project), append(b, '\n'))
+}
+
+func removeInstallAgentAllState(name string, project bool) {
+	_ = os.Remove(installAgentAllStatePath(name, project))
+}
+
+func dispatchInstallAgentAll(name, shell, as string, project, dryRun, uninstall, check, yes bool) int {
+	spec, ok := agentAllSpecs[name]
+	if !ok {
+		fmt.Fprintf(os.Stderr, "install-agent: --all: unknown agent %q (try: claude opencode codex agy muse)\n", name)
+		return 2
+	}
+	if check {
+		failed := false
+		for _, p := range allInstallParts {
+			status := "not supported"
+			if spec.supports(p) {
+				if allPartWired(name, spec, p, shell, project) {
+					status = "wired"
+				} else {
+					status = "missing"
+					failed = true
+				}
+			}
+			fmt.Printf("install-agent: %s %s: %s\n", name, p, status)
+		}
+		if spec.supports(partMCP) && mcpLocalWired(name, project) && remoteBashyConnectorPresent(name, project) {
+			fmt.Printf("install-agent: %s: two doors: both the remote bashy connector and the local bashy MCP server are present; to prefer the local one, disable or remove the remote bashy connector in %s's account/connector settings (or select the local \"bashy\" server there) — bashy did not change your account or connector settings\n", name, name)
+		}
+		if failed {
+			return 1
+		}
+		return 0
+	}
+	if uninstall {
+		added, recorded := loadInstallAgentAllState(name, project)
+		failed := false
+		// Reverse order so shared files unwind part by part. Only parts
+		// this --all recorded as added are removed; a part wired before
+		// --all ran is kept, restoring the prior state.
+		for i := len(spec.Parts) - 1; i >= 0; i-- {
+			p := spec.Parts[i]
+			if !recorded || !added[p] {
+				fmt.Printf("install-agent: %s %s: kept: was wired before --all\n", name, p)
+				continue
+			}
+			var msg string
+			var err error
+			switch p {
+			case partSkill:
+				msg, err = installAgentSkillRemove(spec.SkillRoot(project))
+			case partHooks:
+				msg, err = hookWriters()[name].uninstall(shell, as, project)
+			case partMCP:
+				msg, err = mcpWriters()[name].uninstall(project)
+			case partShell:
+				msg, err = agentInstallers(false)[name].uninstall(project)
+			}
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "install-agent: %s %s: %v\n", name, p, err)
+				failed = true
+				continue
+			}
+			fmt.Println(msg)
+		}
+		if !failed {
+			removeInstallAgentAllState(name, project)
+		}
+		if failed {
+			return 1
+		}
+		return 0
+	}
+	changes := allPartChanges(name, spec, shell, as, project)
+	if dryRun {
+		fmt.Printf("install-agent: %s --all would make these changes:\n", name)
+		for _, c := range changes {
+			fmt.Println("  - " + c)
+		}
+		return 0
+	}
+	fmt.Printf("install-agent: %s --all will make these changes:\n", name)
+	for _, c := range changes {
+		fmt.Println("  - " + c)
+	}
+	if !yes && !installAgentAllConfirm() {
+		fmt.Println("install-agent: aborted; nothing changed")
+		return 0
+	}
+	// Snapshot which parts are already wired: --all records only the
+	// parts it actually adds, so a later --uninstall keeps the rest.
+	wiredBefore := map[installAgentPart]bool{}
+	for _, p := range spec.Parts {
+		wiredBefore[p] = allPartWired(name, spec, p, shell, project)
+	}
+	added, _ := loadInstallAgentAllState(name, project)
+	if added == nil {
+		added = map[installAgentPart]bool{}
+	}
+	failed := false
+	for _, p := range spec.Parts {
+		var msg string
+		var err error
+		switch p {
+		case partShell:
+			msg, err = agentInstallers(yes)[name].install(shell, project)
+		case partMCP:
+			msg, err = mcpWriters()[name].install(project)
+		case partHooks:
+			msg, err = hookWriters()[name].install(shell, as, project)
+		case partSkill:
+			msg, err = installAgentSkillExport(spec.SkillRoot(project))
+			if err == nil {
+				msg = "skill: exported bashy skill to " + msg
+			}
+		}
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "install-agent: %s %s: %v\n", name, p, err)
+			failed = true
+			continue
+		}
+		if !wiredBefore[p] {
+			added[p] = true
+		}
+		fmt.Println(msg)
+	}
+	if err := saveInstallAgentAllState(name, project, added); err != nil {
+		fmt.Fprintf(os.Stderr, "install-agent: %s: record --all state: %v\n", name, err)
+		return 1
+	}
+	if failed {
+		return 1
+	}
+	return 0
 }
 
 // installAgentSchemaVersion is the envelope `bashy install-agent --json`
