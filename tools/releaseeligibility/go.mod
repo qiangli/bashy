@@ -4,7 +4,7 @@ go 1.27
 
 toolchain go1.27.4
 
-require github.com/qiangli/yoke v0.0.0-20261204062842-8caad09acd24
+require github.com/qiangli/yoke v0.0.0-20261204065207-3e42543d0c92
 
 require (
 	dario.cat/mergo v1.0.2 // indirect
@@ -72,12 +72,12 @@ require (
 // Restated from the root go.mod: replace directives are not transitive.
 replace mvdan.cc/sh/v3 => github.com/qiangli/sh/v3 v3.0.0-20261106222844-d2913001421b
 
-replace github.com/go-git/go-billy/v5 => github.com/qiangli/yoke/external/go-billy v0.0.0-20261204062842-8caad09acd24
+replace github.com/go-git/go-billy/v5 => github.com/qiangli/yoke/external/go-billy v0.0.0-20261204065207-3e42543d0c92
 
 replace github.com/ollama/ollama => github.com/qiangli/ollama v0.0.0-20261016181410-b0d0bbba93ab
 
-replace github.com/qiangli/yoke/pkg/llmgw => github.com/qiangli/yoke/pkg/llmgw v0.0.0-20261204062842-8caad09acd24
+replace github.com/qiangli/yoke/pkg/llmgw => github.com/qiangli/yoke/pkg/llmgw v0.0.0-20261204065207-3e42543d0c92
 
-replace github.com/qiangli/yoke/pkg/oci => github.com/qiangli/yoke/pkg/oci v0.0.0-20261204062842-8caad09acd24
+replace github.com/qiangli/yoke/pkg/oci => github.com/qiangli/yoke/pkg/oci v0.0.0-20261204065207-3e42543d0c92
 
-replace github.com/qiangli/yoke/pkg/provider => github.com/qiangli/yoke/pkg/provider v0.0.0-20261204062842-8caad09acd24
+replace github.com/qiangli/yoke/pkg/provider => github.com/qiangli/yoke/pkg/provider v0.0.0-20261204065207-3e42543d0c92

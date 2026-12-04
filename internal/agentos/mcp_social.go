@@ -22,13 +22,14 @@ type socialMCPBinding struct {
 }
 
 var (
-	socialRead     = []string{atlas.EffRead}
-	socialReadNet  = []string{atlas.EffRead, atlas.EffNet}
-	socialWrite    = []string{atlas.EffWrite, atlas.EffPriv}
-	socialWriteNet = []string{atlas.EffWrite, atlas.EffNet, atlas.EffPriv}
-	socialFields   = tool.ArgFlag{Name: "fields", Type: "string", Required: true}
-	socialName     = tool.ArgFlag{Name: "name", Type: "string", Required: true}
-	socialContact  = tool.ArgFlag{Name: "contact", Type: "string", Required: true}
+	socialRead      = []string{atlas.EffRead}
+	socialReadNet   = []string{atlas.EffRead, atlas.EffNet}
+	socialOwnerRead = []string{atlas.EffRead, atlas.EffNet, atlas.EffPriv}
+	socialWrite     = []string{atlas.EffWrite, atlas.EffPriv}
+	socialWriteNet  = []string{atlas.EffWrite, atlas.EffNet, atlas.EffPriv}
+	socialFields    = tool.ArgFlag{Name: "fields", Type: "string", Required: true}
+	socialName      = tool.ArgFlag{Name: "name", Type: "string", Required: true}
+	socialContact   = tool.ArgFlag{Name: "contact", Type: "string", Required: true}
 )
 
 var socialMCPBindings = map[string]socialMCPBinding{
@@ -36,6 +37,9 @@ var socialMCPBindings = map[string]socialMCPBinding{
 	"profile show":           {effects: socialReadNet, operands: []tool.ArgFlag{{Name: "who", Type: "string"}}},
 	"profile set":            {effects: socialWriteNet, operands: []tool.ArgFlag{socialFields}},
 	"profile visibility":     {effects: socialReadNet},
+	"profile grant":          {},
+	"profile grant list":     {effects: socialOwnerRead},
+	"profile grant revoke":   {effects: socialWriteNet, operands: []tool.ArgFlag{{Name: "id", Type: "string", Required: true}}},
 	"profile card":           {},
 	"profile card set":       {effects: socialWriteNet, operands: []tool.ArgFlag{socialFields}},
 	"profile card remove":    {effects: socialWriteNet},
@@ -112,7 +116,8 @@ func socialMCPCommand(name string, verbs []string, cmd *cobra.Command, schema to
 	schema.Flags = slices.DeleteFunc(slices.Clone(schema.Flags), func(flag tool.ArgFlag) bool {
 		// The host owns the credential and its issuer. Herald is only
 		// reachable through its separately gated write tool.
-		return flag.Name == "token" || flag.Name == "master" || flag.Name == "herald"
+		return flag.Name == "token" || flag.Name == "master" || flag.Name == "herald" ||
+			(name == "profile_visibility" && flag.Name == "owner-secret")
 	})
 	// The invoked command owns defaults, including any shaped defaults.
 	for i := range schema.Flags {

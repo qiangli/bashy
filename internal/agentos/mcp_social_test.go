@@ -59,6 +59,13 @@ func TestMCPSocialSchemaCoverage(t *testing.T) {
 				}
 				for _, flag := range schema.Flags {
 					_, exists := props[flag.Name]
+					if path == "profile visibility" && flag.Name == "owner-secret" {
+						_, writeExists := published["profile_visibility_set"][flag.Name]
+						if exists || !writeExists {
+							t.Error("only the visibility write tool should have an owner-secret property")
+						}
+						continue
+					}
 					switch flag.Name {
 					case "master", "token", "herald":
 						if exists {
@@ -203,6 +210,8 @@ func TestMCPSocialWriteGates(t *testing.T) {
 	for name, args := range map[string]map[string]any{
 		"profile_set":            {"fields": `["display_name=Owner"]`},
 		"profile_visibility_set": {"level": "public"},
+		"profile_grant_list":     {"owner-secret": "profile-owner"},
+		"profile_grant_revoke":   {"owner-secret": "profile-owner", "id": "grant-id"},
 		"profile_card_set":       {"fields": `["display_name=Team"]`, "circle": "team"},
 		"profile_card_remove":    {"circle": "team"},
 		"profile_card_agent_add": {"name": "@steward"},
@@ -303,6 +312,55 @@ func TestMCPSocialScopedCredentialStaysOffWire(t *testing.T) {
 		if bytes.Contains(data, []byte(scoped)) || bytes.Contains(data, []byte(pairing)) {
 			t.Errorf("credential leaked to %s", label)
 		}
+	}
+}
+
+func TestMCPSocialNamedOwnerTools(t *testing.T) {
+	ringDir(t)
+	box := cloudboxfake.New(t)
+	const owner = "owner@example.invalid"
+	key := box.AddOwner(owner)
+	box.SeedProfile(owner, social.Profile{ID: "self", Visibility: social.VisibilityPrivate})
+	hub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet && r.URL.Path == "/api/v1/secrets/profile-owner" {
+			_ = json.NewEncoder(w).Encode(map[string]string{"value": key})
+			return
+		}
+		box.Master.Config.Handler.ServeHTTP(w, r)
+	}))
+	t.Cleanup(hub.Close)
+	home := t.TempDir()
+	configureMCPSocialFixture(t, home, hub.URL, owner, "")
+	t.Setenv("BASHY_SECRETS_TOKEN", "fixture-vault")
+	auditPath := filepath.Join(home, "audit.jsonl")
+	t.Setenv("BASHY_AUDIT", auditPath)
+	useMCPSocialFixtureCLI(t)
+	opts, err := mcpOptions("priv", "default")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cs, _ := mcpFrontClient(t, opts)
+	for _, tc := range []struct {
+		tool string
+		args map[string]any
+		want string
+	}{
+		{"profile_visibility_set", map[string]any{"level": "members", "owner-secret": "profile-owner", "json": true}, "\"visibility\":\"members\""},
+		{"profile_grant_list", map[string]any{"owner-secret": "profile-owner", "json": true}, "[]"},
+	} {
+		res := mcpSessionCall(t, ctx, cs, tc.tool, tc.args)
+		got := mcpVerbDecode(t, res)
+		if res.IsError || got.ExitCode != 0 || !strings.Contains(got.Stdout, tc.want) {
+			t.Fatalf("%s failed against the unpaired owner fixture", tc.tool)
+		}
+		wire, err := json.Marshal(res)
+		if err != nil || bytes.Contains(wire, []byte(key)) {
+			t.Fatalf("%s result did not keep the credential private", tc.tool)
+		}
+	}
+	audit, err := os.ReadFile(auditPath)
+	if err != nil || len(audit) == 0 || bytes.Contains(audit, []byte(key)) {
+		t.Fatal("missing MCP audit or leaked owner credential")
 	}
 }
 
