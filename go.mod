@@ -11,7 +11,7 @@ toolchain go1.27.4
 
 // Dependency replaces are not transitive: keep the embedded awk on the same
 // immutable POSIX formatter and ERE-backend fork pinned by coreutils.
-replace github.com/benhoyt/goawk => github.com/qiangli/coreutils/third_party/goawk v0.0.0-20261203175147-5a33ffb5be0a
+replace github.com/benhoyt/goawk => github.com/qiangli/coreutils/third_party/goawk v0.0.0-20261204190339-a04f83e30e46
 
 replace github.com/jaegertracing/jaeger => github.com/qiangli/jaeger v0.0.0-20260426223533-5aaa7eb1f040
 
@@ -61,26 +61,26 @@ replace github.com/ugorji/go v1.1.4 => github.com/ugorji/go v1.2.14
 
 // S488: cross-module replacements are not inherited from yoke or Outpost.
 // Keep the shipped engine, file manager, and mesh on their permissive forks.
-replace github.com/go-git/go-billy/v5 => github.com/qiangli/yoke/external/go-billy v0.0.0-20261204065207-3e42543d0c92
+replace github.com/go-git/go-billy/v5 => github.com/qiangli/yoke/external/go-billy v0.0.0-20261204191306-b366e981a07a
 
-replace github.com/hashicorp/go-multierror => github.com/qiangli/yoke/external/multierror v0.0.0-20261204065207-3e42543d0c92
+replace github.com/hashicorp/go-multierror => github.com/qiangli/yoke/external/multierror v0.0.0-20261204191306-b366e981a07a
 
-replace github.com/hashicorp/errwrap => github.com/qiangli/yoke/external/errwrap v0.0.0-20261204065207-3e42543d0c92
+replace github.com/hashicorp/errwrap => github.com/qiangli/yoke/external/errwrap v0.0.0-20261204191306-b366e981a07a
 
 replace github.com/hashicorp/yamux => github.com/qiangli/yamux v0.1.0
 
 replace github.com/libp2p/go-yamux/v5 => github.com/qiangli/yamux/v5 v5.0.0
 
-replace github.com/cyphar/filepath-securejoin => github.com/qiangli/yoke/external/securejoin v0.0.0-20261204065207-3e42543d0c92
+replace github.com/cyphar/filepath-securejoin => github.com/qiangli/yoke/external/securejoin v0.0.0-20261204191306-b366e981a07a
 
 // S407.6: all shell, utility, and background-job routes link the lazy MIT
 // fork so TUI-only width tables are built only when a width is queried.
-replace github.com/mattn/go-runewidth => github.com/qiangli/yoke/external/runewidth v0.0.0-20261204065207-3e42543d0c92
+replace github.com/mattn/go-runewidth => github.com/qiangli/yoke/external/runewidth v0.0.0-20261204191306-b366e981a07a
 
 require (
 	github.com/a2aproject/a2a-go/v2 v2.3.1
 	github.com/aymanbagabas/go-pty v0.2.3
-	github.com/bashsharp/bashsharp v0.0.0-20261203175724-3728f3831973
+	github.com/bashsharp/bashsharp v0.0.0-20261204190710-6bde3047ce12
 	github.com/benhoyt/goawk v1.31.0
 	github.com/chromedp/chromedp v0.15.1
 	github.com/creack/pty/v2 v2.0.1
@@ -89,6 +89,7 @@ require (
 	github.com/fatih/color v1.19.0
 	github.com/go-git/go-git/v5 v5.19.3
 	github.com/golang-jwt/jwt/v5 v5.3.1
+	github.com/google/jsonschema-go v0.4.3
 	github.com/google/uuid v1.6.0
 	github.com/itchyny/gojq v0.12.19
 	github.com/libp2p/go-libp2p v0.48.0
@@ -99,13 +100,13 @@ require (
 	github.com/opencontainers/go-digest v1.0.0
 	github.com/opencontainers/image-spec v1.1.1
 	github.com/pkg/sftp v1.13.10
-	github.com/qiangli/bash v0.0.0-20261201012621-1e0f072dcd43
-	github.com/qiangli/coreutils v0.0.0-20261203175147-5a33ffb5be0a
-	github.com/qiangli/ycode v0.3.1-dev.0.20261203183335-b882ae296e3f
+	github.com/qiangli/bash v0.0.0-20261204004229-d0c44d87f1eb
+	github.com/qiangli/coreutils v0.0.0-20261204190339-a04f83e30e46
+	github.com/qiangli/ycode v0.3.1-dev.0.20261204192116-0484075f226b
 	github.com/qiangli/ycode/examples/genie v0.0.0
-	github.com/qiangli/yoke v0.0.0-20261204065207-3e42543d0c92
-	github.com/qiangli/yoke/external/otel v0.0.0-20261204065207-3e42543d0c92
-	github.com/qiangli/yoke/pkg/core v0.0.0-20261204065207-3e42543d0c92
+	github.com/qiangli/yoke v0.0.0-20261204191306-b366e981a07a
+	github.com/qiangli/yoke/external/otel v0.0.0-20261204191306-b366e981a07a
+	github.com/qiangli/yoke/pkg/core v0.0.0-20261204191306-b366e981a07a
 	github.com/rjeczalik/notify v0.9.3
 	github.com/spf13/cobra v1.10.2
 	github.com/spf13/pflag v1.0.10
@@ -321,7 +322,6 @@ require (
 	github.com/google/go-containerregistry v0.21.6 // indirect
 	github.com/google/go-intervals v0.0.2 // indirect
 	github.com/google/go-tpm v0.9.8 // indirect
-	github.com/google/jsonschema-go v0.4.3 // indirect
 	github.com/google/nftables v0.3.0 // indirect
 	github.com/google/pprof v0.0.0-20260507013755-92041b743c96 // indirect
 	github.com/google/shlex v0.0.0-20191202100458-e7afc7fbc510 // indirect
@@ -461,11 +461,11 @@ require (
 	github.com/qiangli/bash/cmd v0.0.0-20261121101805-42efe30317c4 // indirect
 	github.com/qiangli/bonsai v0.0.0-20261123172747-32d78887eb27 // indirect
 	github.com/qiangli/gfy v0.0.0-20261121101804-aab4f6fad5be // indirect
-	github.com/qiangli/outpost v0.14.38-0.20261204035456-7727ba08d772 // indirect
+	github.com/qiangli/outpost v0.14.38-0.20261204192045-469a963732c7 // indirect
 	github.com/qiangli/yamux v0.2.0 // indirect
-	github.com/qiangli/yoke/pkg/llmgw v0.0.0-20261204065207-3e42543d0c92 // indirect
-	github.com/qiangli/yoke/pkg/oci v0.0.0-20261204065207-3e42543d0c92 // indirect
-	github.com/qiangli/yoke/pkg/provider v0.0.0-20261204065207-3e42543d0c92 // indirect
+	github.com/qiangli/yoke/pkg/llmgw v0.0.0-20261204191306-b366e981a07a // indirect
+	github.com/qiangli/yoke/pkg/oci v0.0.0-20261204191306-b366e981a07a // indirect
+	github.com/qiangli/yoke/pkg/provider v0.0.0-20261204191306-b366e981a07a // indirect
 	github.com/quic-go/qpack v0.6.0 // indirect
 	github.com/quic-go/quic-go v0.60.0 // indirect
 	github.com/quic-go/webtransport-go v0.11.1 // indirect

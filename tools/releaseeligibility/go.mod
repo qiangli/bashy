@@ -4,7 +4,7 @@ go 1.27.0
 
 toolchain go1.27.4
 
-require github.com/qiangli/yoke v0.0.0-20261204065207-3e42543d0c92
+require github.com/qiangli/yoke v0.0.0-20261204191306-b366e981a07a
 
 require (
 	dario.cat/mergo v1.0.2 // indirect
@@ -34,9 +34,9 @@ require (
 	github.com/opencontainers/image-spec v1.1.1 // indirect
 	github.com/pjbgf/sha1cd v0.7.0 // indirect
 	github.com/power-devops/perfstat v0.0.0-20240221224432-82ca36839d55 // indirect
-	github.com/qiangli/bash v0.0.0-20261201012621-1e0f072dcd43 // indirect
-	github.com/qiangli/coreutils v0.0.0-20261203175147-5a33ffb5be0a // indirect
-	github.com/qiangli/yoke/pkg/core v0.0.0-20261204065207-3e42543d0c92 // indirect
+	github.com/qiangli/bash v0.0.0-20261204004229-d0c44d87f1eb // indirect
+	github.com/qiangli/coreutils v0.0.0-20261204190339-a04f83e30e46 // indirect
+	github.com/qiangli/yoke/pkg/core v0.0.0-20261204191306-b366e981a07a // indirect
 	github.com/sergi/go-diff v1.4.0 // indirect
 	github.com/shirou/gopsutil/v4 v4.26.6 // indirect
 	github.com/skeema/knownhosts v1.3.2 // indirect
@@ -79,12 +79,12 @@ require (
 // Restated from the root go.mod: replace directives are not transitive.
 replace mvdan.cc/sh/v3 => github.com/qiangli/sh/v3 v3.0.0-20261106222844-d2913001421b
 
-replace github.com/go-git/go-billy/v5 => github.com/qiangli/yoke/external/go-billy v0.0.0-20261204065207-3e42543d0c92
+replace github.com/go-git/go-billy/v5 => github.com/qiangli/yoke/external/go-billy v0.0.0-20261204191306-b366e981a07a
 
 replace github.com/ollama/ollama => github.com/qiangli/ollama v0.0.0-20261016181410-b0d0bbba93ab
 
-replace github.com/qiangli/yoke/pkg/llmgw => github.com/qiangli/yoke/pkg/llmgw v0.0.0-20261204065207-3e42543d0c92
+replace github.com/qiangli/yoke/pkg/llmgw => github.com/qiangli/yoke/pkg/llmgw v0.0.0-20261204191306-b366e981a07a
 
-replace github.com/qiangli/yoke/pkg/oci => github.com/qiangli/yoke/pkg/oci v0.0.0-20261204065207-3e42543d0c92
+replace github.com/qiangli/yoke/pkg/oci => github.com/qiangli/yoke/pkg/oci v0.0.0-20261204191306-b366e981a07a
 
-replace github.com/qiangli/yoke/pkg/provider => github.com/qiangli/yoke/pkg/provider v0.0.0-20261204065207-3e42543d0c92
+replace github.com/qiangli/yoke/pkg/provider => github.com/qiangli/yoke/pkg/provider v0.0.0-20261204191306-b366e981a07a
