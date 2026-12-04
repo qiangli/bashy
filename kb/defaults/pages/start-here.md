@@ -71,7 +71,8 @@ agent fill online forms in your own signed-in browser while you review and submi
 ## 4. Pair this computer (outpost) with your account
 
 Pair once, with a code from YOUR OWN account (ai.dhnt.io, Hosts, Generate invite code; or
-`bashy paired-host invite`), then `outpost register --code <code>`. Details, publishing apps and
+`bashy paired-host invite`), then `outpost register --code <code>`. The pairing journey and its
+three account states: `pair-first-then-connect-your-assistant`. Details, publishing apps and
 keeping a host private: `set-up-outpost-install-pair-publish-apps-and-keep-a-host-private`.
 Why your own account: `satellite-sharing-model-one-owner-mutual-membership-pair-with-your-own-account`.
 
