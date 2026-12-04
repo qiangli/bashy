@@ -465,6 +465,13 @@ func launcherPath() (string, error) {
 	if launcher := os.Getenv("BASHY_TOOLBOX_LAUNCHER"); launcher != "" {
 		return filepath.Abs(nativeLocalPath(launcher, runtime.GOOS))
 	}
+	// Beside this script (BASHY_SCRIPT_PATH names it when bashy dispatches
+	// it as a registered command): the launcher lives in bin/toolbox.
+	if script := os.Getenv("BASHY_SCRIPT_PATH"); script != "" {
+		if p := filepath.Join(filepath.Dir(script), "bin", "toolbox"); func() bool { _, e := os.Stat(p); return e == nil }() {
+			return filepath.Abs(p)
+		}
+	}
 	// The DAG runs the Bash# script from its own folder.
 	if _, err := os.Stat(filepath.Join("bin", "toolbox")); err == nil {
 		return filepath.Abs(filepath.Join("bin", "toolbox"))

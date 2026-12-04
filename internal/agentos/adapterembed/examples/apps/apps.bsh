@@ -2278,6 +2278,8 @@ func commandOnPATH(name string) bool {
 	_, err := exec.LookPath(name)
 	return err == nil
 }
+var toolboxDoorMu sync.Mutex
+
 func exampleCall(call commandDoor, examples string, argv []string, l Limits, asJSON bool) (map[string]any, error) {
 	response, err := call(argv, l, asJSON)
 	if err == nil || err.Error() != "door exited with status 127" {
@@ -2289,6 +2291,19 @@ func exampleCall(call commandDoor, examples string, argv []string, l Limits, asJ
 	name := argv[1]
 	if examples != "" && (name == "inventory" || name == "toolbox" || name == "site") {
 		script := filepath.Join(examples, name, name+".bsh")
+		// The embedded toolbox script finds its launcher through
+		// BASHY_TOOLBOX_LAUNCHER (its bin/toolbox), never through cwd.
+		if name == "toolbox" {
+			toolboxDoorMu.Lock()
+			defer toolboxDoorMu.Unlock()
+			if launcher := filepath.Join(examples, "toolbox", "bin", "toolbox"); func() bool { _, e := os.Stat(launcher); return e == nil }() {
+				prev, had := os.LookupEnv("BASHY_TOOLBOX_LAUNCHER")
+				_ = os.Setenv("BASHY_TOOLBOX_LAUNCHER", launcher)
+				defer func() {
+					if had { _ = os.Setenv("BASHY_TOOLBOX_LAUNCHER", prev) } else { _ = os.Unsetenv("BASHY_TOOLBOX_LAUNCHER") }
+				}()
+			}
+		}
 		out, ferr := call(append([]string{argv[0], "--bashsharp", script}, argv[2:]...), l, asJSON)
 		if ferr == nil {
 			return out, nil
@@ -2302,9 +2317,16 @@ func exampleCall(call commandDoor, examples string, argv []string, l Limits, asJ
 }
 
 func toolboxArgv(bashy string, args ...string) []string {
+	// Run the embedded example through its own bin/toolbox launcher,
+	// which sets BASHY_TOOLBOX_LAUNCHER for the script it execs.
+	launcher := filepath.Join(filepath.Dir(dataBase()), "toolbox", "bin", "toolbox")
+	if absolute, err := filepath.Abs(launcher); err == nil {
+		if _, err = os.Stat(absolute); err == nil {
+			return append([]string{absolute}, args...)
+		}
+	}
 	script := filepath.Join(filepath.Dir(dataBase()), "toolbox", "toolbox.bsh")
-	absolute, err := filepath.Abs(script)
-	if err == nil {
+	if absolute, err := filepath.Abs(script); err == nil {
 		if _, err = os.Stat(absolute); err == nil {
 			return append([]string{bashy, "--bashsharp", strconv.Quote(absolute)}, args...)
 		}
@@ -3419,7 +3441,14 @@ func act(verb, name, bashy, home string, c Config, starters []Record, day time.T
 	if verb == "add" && v.Route == "site" {
 		out.Command = append([]string{bashy, "site", "attach", v.URL}, append(allowPrivateArgs(), "--json")...)
 	} else if verb == "add" && v.Route == "mcp" {
-		out.Command = append([]string{bashy, "toolbox", "add", str(asMap(v.Artifact)["address"]), "--name", actionCommandName(name), "--commit", str(asMap(v.Artifact)["commit"]), "--kind", "mcp", "--public-endpoint", "--sha256", str(asMap(v.Artifact)["sha256"])}, append(allowPrivateArgs(), "--json")...)
+		mcpCmd := []string{bashy, "toolbox", "add", str(asMap(v.Artifact)["address"]), "--name", actionCommandName(name), "--kind", "mcp", "--public-endpoint"}
+		if s := str(asMap(v.Artifact)["commit"]); s != "" {
+			mcpCmd = append(mcpCmd, "--commit", s)
+		}
+		if s := str(asMap(v.Artifact)["sha256"]); s != "" {
+			mcpCmd = append(mcpCmd, "--sha256", s)
+		}
+		out.Command = append(mcpCmd, append(allowPrivateArgs(), "--json")...)
 	} else if verb == "add" && v.Route == "cli" {
 		binary := str(asMap(v.Artifact)["requires"])
 		if !regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_-]*$`).MatchString(binary) {

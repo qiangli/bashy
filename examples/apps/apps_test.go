@@ -653,6 +653,137 @@ func fixtureSiteServer(t *testing.T) *httptest.Server {
 	return srv
 }
 
+func fixtureMCPServer(t *testing.T) *httptest.Server {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			return
+		}
+		var req struct {
+			ID     json.RawMessage `json:"id"`
+			Method string          `json:"method"`
+			Params json.RawMessage `json:"params"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		if req.ID == nil || string(req.ID) == "null" {
+			w.WriteHeader(http.StatusAccepted)
+			return
+		}
+		var result any
+		switch req.Method {
+		case "initialize":
+			var p struct {
+				ProtocolVersion string `json:"protocolVersion"`
+			}
+			_ = json.Unmarshal(req.Params, &p)
+			if p.ProtocolVersion == "" {
+				p.ProtocolVersion = "2025-03-26"
+			}
+			result = map[string]any{"protocolVersion": p.ProtocolVersion, "capabilities": map[string]any{"tools": map[string]any{}}, "serverInfo": map[string]any{"name": "fixture-mcp", "version": "1"}}
+		case "tools/list":
+			result = map[string]any{"tools": []any{map[string]any{"name": "fixture-echo", "description": "Fixture echo tool", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{}}}}}
+		case "tools/call":
+			result = map[string]any{"content": []any{map[string]any{"type": "text", "text": "fixture-echo ok"}}, "isError": false}
+		default:
+			result = map[string]any{}
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"jsonrpc": "2.0", "id": req.ID, "result": result})
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+func grantToolboxReal(t *testing.T, bashy, home, pathEnv string, extraEnv []string, cmdName string) {
+	t.Helper()
+	toolboxScript, err := filepath.Abs(filepath.Join("..", "toolbox", "toolbox.bsh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	launcher, err := filepath.Abs(filepath.Join("..", "toolbox", "bin", "toolbox"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := func() (string, string) {
+		ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
+		defer cancel()
+		cmd := exec.CommandContext(ctx, bashy, "--bashsharp", toolboxScript, "grant", cmdName, "--json")
+		cmd.Env = append(realEnv(home, bashy, pathEnv), append(extraEnv, "BASHY_TOOLBOX_LAUNCHER="+launcher)...)
+		out, _ := cmd.CombinedOutput()
+		var fields struct {
+			Approval string `json:"approval"`
+			Granted  bool   `json:"granted"`
+		}
+		_ = json.Unmarshal([]byte(strings.TrimSpace(string(out))), &fields)
+		// grant prints its JSON on stdout and diagnostics on stderr combined here.
+		for _, line := range strings.Split(string(out), "\n") {
+			if strings.HasPrefix(strings.TrimSpace(line), "{") {
+				_ = json.Unmarshal([]byte(strings.TrimSpace(line)), &fields)
+			}
+		}
+		_ = fields
+		return string(out), fields.Approval
+	}
+	out, approval := run()
+	if strings.Contains(out, "\"granted\":true") {
+		return
+	}
+	if approval == "" {
+		// Pending approval id is also printed in the plain guidance.
+		for _, line := range strings.Split(out, "\n") {
+			if strings.Contains(line, "Approval ") && strings.Contains(line, "is pending") {
+				parts := strings.Fields(line)
+				if len(parts) >= 2 {
+					approval = parts[1]
+				}
+			}
+		}
+	}
+	if approval == "" {
+		t.Fatalf("toolbox grant did not raise an approval: %s", out)
+	}
+	approveReal(t, bashy, home, pathEnv, approval)
+	if out, _ := run(); !strings.Contains(out, "\"granted\":true") {
+		t.Fatalf("toolbox grant after approval: %s", out)
+	}
+}
+
+// B23 Item 3 (real door): from a scratch home with no defaults applied,
+// mcp add of a local fixture MCP server registers through the real
+// toolbox door (embedded example + its own launcher); check and remove.
+func TestRealMCPFixtureToolboxDoor(t *testing.T) {
+	bashy := builtBashy(t)
+	srv := fixtureMCPServer(t)
+	mcpURL := srv.URL + "/mcp"
+	home := t.TempDir()
+	seedCatalog(t, home, "FixtureMCP", mcpURL, "127.0.0.1", []map[string]any{
+		factJSON("publisher", "127.0.0.1", mcpURL),
+		factJSON("route", map[string]any{"kind": "mcp", "address": mcpURL, "access": "open"}, mcpURL),
+		factJSON("terms", map[string]any{"route": "mcp", "allows": true}, mcpURL),
+	})
+	pathEnv := filepath.Dir(bashy) + string(os.PathListSeparator) + os.Getenv("PATH")
+	on := []string{"BASHY_APPS_TEST_ALLOW_PRIVATE=1"}
+	added := addWithApproval(t, bashy, home, pathEnv, on, "FixtureMCP")
+	if added.Status != "attached" && added.Status != "connected" {
+		t.Fatalf("fixture mcp add: %+v", added)
+	}
+	// The registered tool is callable after its grant (the add answer's
+	// next action), decided through the same real approve door.
+	sum := sha256.Sum256([]byte("fixturemcp"))
+	cmdName := fmt.Sprintf("app-fixturemcp-%x", sum[:4])
+	grantToolboxReal(t, bashy, home, pathEnv, on, cmdName)
+	if checked := runAppsReal(t, bashy, home, pathEnv, on, "check", "FixtureMCP"); checked.Status != "ok" {
+		t.Fatalf("fixture mcp check: %+v", checked)
+	}
+	if removed := removeWithApproval(t, bashy, home, pathEnv, on, "FixtureMCP"); removed.Status != "removed" {
+		t.Fatalf("fixture mcp remove: %+v", removed)
+	}
+}
+
 // B23 Item 2 (real door): with the test switch off a loopback fixture
 // site record is refused; with it on, add ends at the real site attach.
 func TestRealSiteFixtureAllowPrivateBothWays(t *testing.T) {
