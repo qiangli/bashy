@@ -285,7 +285,9 @@ func TestRealOtelHistoryRemoveDoor(t *testing.T) {
 	if err == nil {
 		return
 	}
-	if !strings.Contains(out, "unknown command") {
+	// With the verb present, an app that is not registered is refused by name;
+	// without it, the door answers unknown command. Both are usage-valid.
+	if !strings.Contains(out, "unknown command") && !strings.Contains(out, "expected a registered apps command") {
 		t.Fatalf("history-remove refusal shape: %v: %s", err, out)
 	}
 }
