@@ -59,6 +59,9 @@ var socialMCPBindings = map[string]socialMCPBinding{
 	"contacts scope allow":   {effects: socialWrite, operands: contactScopeOperands()},
 	"contacts scope deny":    {effects: socialWrite, operands: contactScopeOperands()},
 	"contacts log":           {effects: socialRead},
+	"member invite":          {effects: append(slices.Clone(socialWriteNet), atlas.EffSend), operands: []tool.ArgFlag{{Name: "email", Type: "string", Required: true}}},
+	"chat recipient":         {effects: socialRead, operands: []tool.ArgFlag{socialName}},
+	"chat send":              {effects: []string{atlas.EffWrite, atlas.EffSend}, operands: []tool.ArgFlag{socialName, {Name: "text", Type: "string", Required: true}}},
 	"sphere chat":            {},
 	"sphere chat send":       {effects: socialWriteNet, operands: []tool.ArgFlag{socialContact, {Name: "text", Type: "string", Required: true}}},
 	"sphere chat read":       {effects: socialRead, operands: []tool.ArgFlag{socialContact}},
@@ -83,7 +86,7 @@ func isSocialMCPTool(name string) bool {
 
 func socialMCPCommands() []yokemcp.RegisteredCommand {
 	var commands []yokemcp.RegisteredCommand
-	for _, root := range []string{"profile", "contacts", "sphere"} {
+	for _, root := range []string{"profile", "contacts", "sphere", "member", "chat"} {
 		for path, schema := range cobraSchemas(root) {
 			binding, ok := socialMCPBindings[path]
 			if !ok {

@@ -442,3 +442,26 @@ func TestMCPSocialSphereChild(t *testing.T) {
 	}
 	os.Exit(0)
 }
+
+func TestMCPRecipientCommandDispatch(t *testing.T) {
+	ringDir(t)
+	exec := fakeMCPVerb(t)
+	for _, tc := range []struct {
+		name string
+		args map[string]any
+		argv []string
+	}{
+		{"chat_recipient", map[string]any{"name": "@Known Contact"}, []string{"chat", "recipient", "--", "@Known Contact"}},
+		{"chat_send", map[string]any{"name": "@Known Contact", "text": "--as is part of the message"}, []string{"chat", "send", "--", "@Known Contact", "--as is part of the message"}},
+		{"member_invite", map[string]any{"email": "contact@example.invalid", "circle": "team"}, []string{"member", "invite", "--circle", "team", "--", "contact@example.invalid"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, cs, _ := mcpFrontClient(t, mcpVerbOptions(t, "priv", tc.name))
+			before := exec.Calls
+			result := mcpSessionCall(t, ctx, cs, tc.name, tc.args)
+			if got := mcpVerbDecode(t, result); got.ExitCode != 7 || exec.Calls != before+1 || !slices.Equal(exec.Argv[1:], tc.argv) {
+				t.Fatalf("calls=%d argv=%v result=%v, want %v", exec.Calls-before, exec.Argv, result, tc.argv)
+			}
+		})
+	}
+}

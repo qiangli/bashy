@@ -25,7 +25,7 @@ func chatDryRunUnroutable(args []string, err error) bool {
 func main() {
 	cmd := chat.NewChatCmd()
 	cmd.SilenceErrors = true
-	os.Exit(adapter.RunCobra(cmd, "bashy chat:", func(err error) int {
+	os.Exit(adapter.RunCobra(cmd, "", func(err error) int {
 		if err == nil {
 			return 0
 		}
