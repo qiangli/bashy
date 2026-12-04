@@ -66,10 +66,18 @@ func TestAdapterScriptPathNormalizesWindowsSeparators(t *testing.T) {
 func TestResolveGoAdapterFetchesPinnedSourceBeforeEmbeddedFallback(t *testing.T) {
 	origRoots := adapterCandidateRoots
 	origFetch := adapterSourceFetch
+	origBuildsGo := embeddedAdapterBuildsGo
 	adapterCandidateRoots = func() []string { return nil }
+	// yoke/sprint as shipped carries "# bashy-inproc-fallback" (0661e0ea),
+	// so the real predicate is false for it; stub it true only for the
+	// sprint wrapper to exercise the fetch-first branch honestly.
+	embeddedAdapterBuildsGo = func(relSlash string) bool {
+		return relSlash == "yoke/sprint/sprint.bsh"
+	}
 	t.Cleanup(func() {
 		adapterCandidateRoots = origRoots
 		adapterSourceFetch = origFetch
+		embeddedAdapterBuildsGo = origBuildsGo
 	})
 
 	home := t.TempDir()
@@ -100,6 +108,45 @@ func TestResolveGoAdapterFetchesPinnedSourceBeforeEmbeddedFallback(t *testing.T)
 	}
 	if fetches != 1 {
 		t.Fatalf("shell-only embedded adapter triggered source fetch; total = %d", fetches)
+	}
+}
+
+// Mirror case: yoke/sprint as shipped carries "# bashy-inproc-fallback"
+// (0661e0ea), so with the real predicate the resolver must return the
+// embedded copy and make zero fetches.
+func TestResolveSprintAsShippedUsesEmbeddedWithoutFetch(t *testing.T) {
+	origRoots := adapterCandidateRoots
+	origFetch := adapterSourceFetch
+	adapterCandidateRoots = func() []string { return nil }
+	t.Cleanup(func() {
+		adapterCandidateRoots = origRoots
+		adapterSourceFetch = origFetch
+	})
+
+	home := t.TempDir()
+	t.Setenv("BASHY_HOME", home)
+	t.Setenv(adaptersRootEnv, "")
+	fetches := 0
+	adapterSourceFetch = func(string) error {
+		fetches++
+		return nil
+	}
+
+	if embeddedAdapterBuildsGo("yoke/sprint/sprint.bsh") {
+		t.Fatal("yoke/sprint as shipped must not be classified as building Go beside its wrapper")
+	}
+	got := resolveAdapterScript("yoke", "sprint")
+	if got == "" {
+		t.Fatal("resolveAdapterScript(yoke, sprint) returned empty path")
+	}
+	if strings.HasPrefix(got, src.SrcDir(home)) {
+		t.Fatalf("resolveAdapterScript(yoke, sprint) = %q, want embedded cache path, not fetched source under %q", got, src.SrcDir(home))
+	}
+	if !strings.HasSuffix(filepath.ToSlash(got), "/yoke/sprint/sprint.bsh") {
+		t.Fatalf("resolveAdapterScript(yoke, sprint) = %q, want .../yoke/sprint/sprint.bsh", got)
+	}
+	if fetches != 0 {
+		t.Fatalf("yoke/sprint as shipped triggered %d source fetches, want 0", fetches)
 	}
 }
 

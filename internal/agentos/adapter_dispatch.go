@@ -504,7 +504,11 @@ func resolveAdapterScript(folder, entry string) string {
 	return materializeEmbeddedAdapter(relSlash)
 }
 
-func embeddedAdapterBuildsGo(relSlash string) bool {
+// embeddedAdapterBuildsGo reports whether the embedded wrapper for
+// relSlash compiles Go beside itself; tests replace it (as they do
+// adapterCandidateRoots and adapterSourceFetch) because no shipped
+// yoke/sprint wrapper exercises that branch any more.
+var embeddedAdapterBuildsGo = func(relSlash string) bool {
 	data, err := fs.ReadFile(adapterembed.FS, relSlash)
 	return err == nil &&
 		bytes.Contains(data, []byte(`gomod="$here/go.mod"`)) &&
