@@ -8,7 +8,7 @@ description: "serve bashy commands to agents over the Model Context Protocol (st
   bashy mcp serve [--transport stdio|http] [--listen ADDR] [--allow EFFECTS]
                        [--tools default|all|site|NAME,...] [--max-output BYTES] [--outpost]
                        [--hosted] [--timeout DURATION] [--exec-timeout DURATION]
-                       [--site-dir DIR] [--site-app APP]
+                       [--site-dir DIR] [--site-app APP] [--app-approval-user USER]
        bashy mcp tools [--tools default|all|site|NAME,...] [--json]
        bashy mcp connect URL [--account REF] [--json]
 
@@ -40,6 +40,8 @@ local MCP client over stdio to a remote site MCP on a satellite.
   --site-app APP            shaped app the shape tools act on; its outpost upstream
                             (or source) is read and its signed stamp decides the tier
   --allow EFFECTS           grant destroy,spend,cred,priv (comma-separated)
+  --app-approval-user USER  allow a trusted stdio client to present this user's
+                            Bashy app approval prompts
   --exec-timeout DURATION   default per-call timeout for the exec tools
                             (shell_exec, run_tool, direct tools, bashy);
                             a call's own timeout_ms overrides it. On
