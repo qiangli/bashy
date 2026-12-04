@@ -2295,6 +2295,24 @@ func discover(opt Options, bashy string, c Config, starters []Record, p Profile,
 			found = append(found, rows...)
 		}
 	}
+	// Repository metadata is a topic source even before an attachment route is
+	// verified. Bound concurrent lookups so a slow public API cannot serialize
+	// the ranking of many toolbox leads.
+	var metadataWait sync.WaitGroup
+	metadataSlots := make(chan struct{}, 16)
+	for i := range found {
+		if repo, _ := repository(found[i].URL, c); repo == "" || hasField(found[i].Evidence, "topics") { continue }
+		metadataWait.Add(1)
+		go func(i int) {
+			defer metadataWait.Done()
+			metadataSlots <- struct{}{}
+			defer func() { <-metadataSlots }()
+			limited := c
+			limited.Limits.Seconds = min(c.Limits.Seconds, 4)
+			found[i].Evidence = append(found[i].Evidence, repositoryTopics(found[i].URL, limited, day, doors.Fetch)...)
+		}(i)
+	}
+	metadataWait.Wait()
 	rows := starters
 	if online {
 		discovered := combine(append(loadCache(dir, day, &failures), found...), c, starters)

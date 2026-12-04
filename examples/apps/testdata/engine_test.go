@@ -1513,6 +1513,27 @@ func TestNeedFitBeatsUnrelatedReachAndRepositoryTopics(t *testing.T) {
 	if err != nil || len(got) != 1 || len(by(got[0], "topics")) == 0 { t.Fatalf("repository topics: %s %v", quote(got), err) }
 }
 
+func TestToolboxRepositoryMetadataAddsNeedFactsBeforeRanking(t *testing.T) {
+	c, _ := fixture(t)
+	c.Sources = []Source{{ID: "toolbox", Door: "toolbox", Query: "{topic} MCP", QueryCap: 1}}
+	c.SiteProbes = 0
+	address := "https://github.com/fixture/fixture-server"
+	meta := "https://api.github.com/repos/fixture/fixture-server"
+	result := discover(Options{Need: "password manager", Max: 10}, "bashy", c, nil, Profile{}, t.TempDir(), today, Doors{
+		Call: func(a []string, _ Limits, _ bool) (map[string]any, error) {
+			if a[1] == "inventory" { return map[string]any{"rows": []any{}}, nil }
+			return map[string]any{"candidates": []any{map[string]any{"address": address}}}, nil
+		},
+		Fetch: func(u string, _ Limits, _ bool) (string, []byte, error) {
+			if u == meta { return u, []byte(`{"description":"A password manager server","topics":["password-manager"]}`), nil }
+			return "", nil, errors.New("fixture has no page")
+		},
+	})
+	if len(result.Candidates) != 1 || result.Candidates[0].Inputs["fit"].Value == nil || *result.Candidates[0].Inputs["fit"].Value != 100 {
+		t.Fatalf("repository need fit: %s", quote(result))
+	}
+}
+
 func TestBuildWithoutModelDoorDoesNotRequestApproval(t *testing.T) {
 	c, _ := fixture(t)
 	home := t.TempDir()
