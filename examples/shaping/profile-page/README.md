@@ -12,10 +12,18 @@ Use the canonical authenticated shaping principal for `owner_principal`.
 For an owner who uses both a vendor assistant and a paired console, set
 `NIWOTA_OWNER_SESSION_PRINCIPAL` to that owner's authenticated `os:` or
 `device:` console principal before registering. Both reach the same version
-line. Set `NIWOTA_SERVING_PRINCIPAL` to the identity of the trusted profile
-serving host where the signed outpost route is configured. The outpost app
-mount uses the registered app name and forwards to the corresponding console
-panel with signed SSO enabled.
+line. Register the matching Outpost app with signed SSO and the local
+console panel as its upstream base path. Use an Outpost build with the
+profile variant read support.
+
+```bash
+outpost apps add profile-retail --url "$local_console/profile-retail" \
+  --require-login --trust-cloud-identity --profile-variants
+```
+
+The serving hub calls the two variant paths with its serving stamp. Outpost
+vouches for the stamped tunnel request to the local console, which checks
+the app binding, approved revision and digest.
 
 The registration fixes the profile and card key. The agent sees the selected
 card in its wish brief and edits `layout.yaml`. Reorder the contact, link and

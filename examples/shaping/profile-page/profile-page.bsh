@@ -50,7 +50,4 @@ args=(app add "$app" --type shaped --source "$source_dir" --label "Niwota profil
 if [[ -n ${NIWOTA_OWNER_SESSION_PRINCIPAL:-} ]]; then
   args+=(--set "shaping.profile_page.owner_session=$NIWOTA_OWNER_SESSION_PRINCIPAL")
 fi
-if [[ -n ${NIWOTA_SERVING_PRINCIPAL:-} ]]; then
-  args+=(--set "shaping.profile_page.serving_principal=$NIWOTA_SERVING_PRINCIPAL")
-fi
 bashy "${args[@]}"

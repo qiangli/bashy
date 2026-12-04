@@ -1089,8 +1089,8 @@ github.com/qiangli/ollama v0.0.0-20261016181410-b0d0bbba93ab h1:OHRJGrZUjF6p04I8
 github.com/qiangli/ollama v0.0.0-20261016181410-b0d0bbba93ab/go.mod h1:I2nRWPzJSo6Di2rMFEbnKuWFzlQsc8M/GhlYJ8f/PZU=
 github.com/qiangli/outpost v0.14.38-0.20261203084014-4456ba15e69d h1:dE/3Giat+kyFDOunl9nPN+5GnwFEwxrnHrjTa0BQNug=
 github.com/qiangli/outpost v0.14.38-0.20261203084014-4456ba15e69d/go.mod h1:YzOmW40ETIPVW1Rb8UXSwRMAiaAr4UA1B16qv7NSlQQ=
-github.com/qiangli/outpost v0.14.38-0.20261203175720-acc4f71e8e5e h1:KCeE3GTvZTh41KlKczyFpQ3vppYtJjlEGTIOFOVl1Nk=
-github.com/qiangli/outpost v0.14.38-0.20261203175720-acc4f71e8e5e/go.mod h1:5Jipo+Y1HVY6q2d5AKsjuLxLXmj4j53i1PJy0lzdWI4=
+github.com/qiangli/outpost v0.14.38-0.20261204035456-7727ba08d772 h1:HtNTga4Jb6cJZUVTsPEqJggn+RtjLTWE1iBp/OQzUoY=
+github.com/qiangli/outpost v0.14.38-0.20261204035456-7727ba08d772/go.mod h1:5Jipo+Y1HVY6q2d5AKsjuLxLXmj4j53i1PJy0lzdWI4=
 github.com/qiangli/podman/v6 v6.0.0-20261013004941-fa029d9c82fb h1:sZ0O1FtouYq/ieqiPwCA5s2SQrsTCYTHxJN0PMR7RTw=
 github.com/qiangli/podman/v6 v6.0.0-20261013004941-fa029d9c82fb/go.mod h1:G9TZ3lljDx9Cy/MDxevTV4W+VmBelEAF+SJIHLc+zrQ=
 github.com/qiangli/readline v0.1.4-0.20261121101804-6ed12265d8dd h1:Wglq9xjlWIA4awX2VEzAQ7SThH9ahm9hgE+R1duffl0=
