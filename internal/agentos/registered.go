@@ -19,6 +19,7 @@ import (
 	corefleet "github.com/qiangli/yoke/pkg/core/fleet"
 	"github.com/qiangli/yoke/pkg/core/registered"
 	"github.com/qiangli/yoke/pkg/fleet"
+	"github.com/qiangli/yoke/pkg/telemetry"
 )
 
 // The registered-command ring (`bashy commands add`), as bashy consumes it.
@@ -238,7 +239,13 @@ func reservedCommandName(name string) (string, bool) {
 // runRegisteredFrontDoor runs `bashy NAME args…`: the same argv the rung
 // builds, as a direct child with inherited stdio and status passthrough —
 // the shape every bin-managed external's front door has.
-func runRegisteredFrontDoor(rec fleet.Command, args []string) int {
+func runRegisteredFrontDoor(rec fleet.Command, args []string) (code int) {
+	verb := ""
+	if len(args) > 0 {
+		verb = args[0]
+	}
+	_, finish := telemetry.BeginInvocation(context.Background(), rec.Name, verb)
+	defer func() { finish(code) }()
 	bound, err := interp.BindCommandSchema(rec.Name, registered.Schema(rec.Args), append([]string{rec.Name}, args...))
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "bashy: %v\n", err)

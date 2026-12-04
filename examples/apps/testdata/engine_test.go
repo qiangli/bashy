@@ -44,7 +44,9 @@ func TestMain(m *testing.M) {
 	if os.Getenv("APPS_FAKE_BASHY") == "1" {
 		switch os.Args[1] {
 		case "otel":
-			if os.Getenv("APPS_FAKE_HISTORY") == "1" { fmt.Print(`{"rows":[{"command":"apps","verb":"discover","duration":{"runs":3,"median_ms":120,"p90_ms":900}}]}`) }
+			if os.Getenv("APPS_FAKE_HISTORY") == "1" {
+				fmt.Print(`{"rows":[{"command":"apps","verb":"discover","duration":{"runs":3,"median_ms":120,"p90_ms":900}}]}`)
+			}
 		case "site":
 			fmt.Fprintln(os.Stderr, "bashy site: not an agent-ready site")
 			os.Exit(1)
@@ -63,19 +65,27 @@ func TestMain(m *testing.M) {
 }
 
 func TestObservedSlowDoorAndEstimate(t *testing.T) {
-	recorder:=&stepRecorder{}
-	doors:=observeDoors(Doors{Call:func(argv []string,_ Limits,_ bool)(map[string]any,error){
-		if argv[1]=="search" { time.Sleep(25*time.Millisecond) }
-		return map[string]any{},nil
-	}},recorder,"discover")
-	_,_ = doors.Call([]string{"bashy","inventory"},Limits{},true)
-	_,_ = doors.Call([]string{"bashy","search"},Limits{},true)
-	steps:=recorder.snapshot()
-	if len(steps)!=2 || steps[1].Stage!="query" || steps[1].Door!="search" || steps[1].DurationMS<20 || steps[1].DurationMS<=steps[0].DurationMS { t.Fatalf("slow door missing from timings: %+v",steps) }
-	t.Setenv("APPS_FAKE_BASHY","1")
-	if got:=estimateFor(os.Args[0],"discover");got.Status!="no_history_yet" { t.Fatalf("first run: %+v",got) }
-	t.Setenv("APPS_FAKE_HISTORY","1")
-	if got:=estimateFor(os.Args[0],"discover");got.Status!="estimated" || got.MedianMS!=120 || got.P90MS!=900 { t.Fatalf("history: %+v",got) }
+	recorder := &stepRecorder{}
+	doors := observeDoors(Doors{Call: func(argv []string, _ Limits, _ bool) (map[string]any, error) {
+		if argv[1] == "search" {
+			time.Sleep(25 * time.Millisecond)
+		}
+		return map[string]any{}, nil
+	}}, recorder, "discover")
+	_, _ = doors.Call([]string{"bashy", "inventory"}, Limits{}, true)
+	_, _ = doors.Call([]string{"bashy", "search"}, Limits{}, true)
+	steps := recorder.snapshot()
+	if len(steps) != 2 || steps[1].Stage != "query" || steps[1].Door != "search" || steps[1].DurationMS < 20 || steps[1].DurationMS <= steps[0].DurationMS {
+		t.Fatalf("slow door missing from timings: %+v", steps)
+	}
+	t.Setenv("APPS_FAKE_BASHY", "1")
+	if got := estimateFor(os.Args[0], "discover"); got.Status != "no_history_yet" {
+		t.Fatalf("first run: %+v", got)
+	}
+	t.Setenv("APPS_FAKE_HISTORY", "1")
+	if got := estimateFor(os.Args[0], "discover"); got.Status != "estimated" || got.MedianMS != 120 || got.P90MS != 900 {
+		t.Fatalf("history: %+v", got)
+	}
 }
 
 const cal = "https://aspen.example/"
@@ -690,7 +700,7 @@ func TestActionsApprovalDigestAndSiteRoute(t *testing.T) {
 		t.Fatalf("changed tool accepted: %v", e)
 	}
 	removed, e := act("remove", "Aspen", "bashy", h, c, nil, today, false, doors)
-	if e != nil || removed.Status != "removed" || !f.saw("skill", "rm", "site-aspen") || !f.saw("kb", "forget", "agent-ready-site-fixture") {
+	if e != nil || removed.Status != "removed" || !f.saw("skill", "rm", "site-aspen") || !f.saw("kb", "forget", "agent-ready-site-fixture") || !f.saw("otel", "history-remove", "--command", "site-aspen") {
 		t.Fatalf("site undo: %s %v %v", quote(removed), e, f.calls)
 	}
 	assertAuditRecord(t, h, "remove", "removed")
@@ -737,7 +747,7 @@ func TestMCPAddPinnedAndSignInNext(t *testing.T) {
 		t.Fatalf("MCP add: %s %v %v", quote(attached), e, f.calls)
 	}
 	removed, e := act("remove", "Aspen", "bashy", h, c, nil, today, false, doors)
-	if e != nil || removed.Status != "removed" || !f.saw("toolbox", "rm", actionCommandName("Aspen")) {
+	if e != nil || removed.Status != "removed" || !f.saw("toolbox", "rm", actionCommandName("Aspen")) || !f.saw("otel", "history-remove", "--command", actionCommandName("Aspen")) {
 		t.Fatalf("MCP remove: %s %v", quote(removed), e)
 	}
 }
@@ -765,18 +775,39 @@ func TestBuildFakeDoorConformApprovalAndChangedTool(t *testing.T) {
 	out := actionResult()
 	out.Digest = strings.Repeat("b", 64)
 	v := Candidate{Record: Record{Name: "Aspen"}, Artifact: map[string]any{"address": cal, "api_endpoint": "https://api.aspen.example/"}}
-	first, e := buildAction(out, v, "bashy", h, c, Doors{f.call, f.fetch})
+	recorder := &stepRecorder{}
+	actionRecorder = recorder
+	t.Cleanup(func() { actionRecorder = nil })
+	first, e := buildAction(out, v, "bashy", h, c, observeDoors(Doors{f.call, f.fetch}, recorder, "build"))
 	if e != nil || first.Status != "gated" || !f.saw("genie", "--contained") || !f.saw("conform", "spec") || f.saw("commands", "add") {
 		t.Fatalf("first build: %s %v %v", quote(first), e, f.calls)
+	}
+	stages := map[string]bool{}
+	for _, step := range recorder.snapshot() {
+		stages[step.Stage] = true
+	}
+	for _, stage := range []string{"reference_fetch", "contained_agent", "tool_test", "conform_lint", "approval_wait"} {
+		if !stages[stage] {
+			t.Fatalf("missing %s build stage: %+v", stage, recorder.snapshot())
+		}
 	}
 	marked, e := os.ReadFile(filepath.Join(h, "pending", out.Digest, "reference.txt"))
 	if e != nil || strings.Count(string(marked), "</untrusted-reference>") != 1 || !strings.Contains(string(marked), `\u003c/untrusted-reference\u003e`) {
 		t.Fatalf("reference was not quoted: %s %v", marked, e)
 	}
 	f.approved = true
-	second, e := buildAction(out, v, "bashy", h, c, Doors{f.call, f.fetch})
+	second, e := buildAction(out, v, "bashy", h, c, observeDoors(Doors{f.call, f.fetch}, recorder, "build"))
 	if e != nil || second.Status != "connected" || !f.saw("commands", "add") {
 		t.Fatalf("approved build: %s %v %v", quote(second), e, f.calls)
+	}
+	registered := false
+	for _, step := range recorder.snapshot() {
+		if step.Stage == "register" {
+			registered = true
+		}
+	}
+	if !registered {
+		t.Fatalf("missing register build stage: %+v", recorder.snapshot())
 	}
 	row, err := readConnected(h, "Aspen")
 	if err != nil || row.Address != "https://api.aspen.example/" {

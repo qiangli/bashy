@@ -121,6 +121,26 @@ func TestGatewayAppsTypedJSONAndGate(t *testing.T) {
 	}
 }
 
+func TestGatewayAppsPassesEstimateInMachineAnswer(t *testing.T) {
+	old := gatewayAppsRun
+	t.Cleanup(func() { gatewayAppsRun = old })
+	want := `{"schema":"bashy-app-action-v1","estimate":{"status":"estimated","median_ms":120,"p90_ms":900},"actual_ms":140}` + "\n"
+	gatewayAppsRun = func(_ context.Context, _ []string) (string, string, int) { return want, "", 0 }
+	ctx, connect := mcpOutpostGatewayServer(t, "")
+	for _, tc := range []struct {
+		name string
+		args map[string]any
+	}{
+		{gatewayAppsDiscover, map[string]any{"need": "calendar"}},
+		{gatewayAppsBuild, map[string]any{"name": "Aspen", "dry_run": true}},
+	} {
+		res := mcpSessionCall(t, ctx, connect(mcpGatewayTransport{taskID: tc.name, key: tc.name}), tc.name, tc.args)
+		if res.IsError || res.Content[0].(*mcpsdk.TextContent).Text != want {
+			t.Fatalf("%s estimate changed: %+v", tc.name, res)
+		}
+	}
+}
+
 func TestGatewayAppsRejectsFlagValues(t *testing.T) {
 	old := gatewayAppsRun
 	t.Cleanup(func() { gatewayAppsRun = old })

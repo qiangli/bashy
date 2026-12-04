@@ -18,6 +18,8 @@ route. It can create a read-only HTTP tool or a Bash# skill-script with typed
 arguments and ordered API calls. A write effect is shown in a separate approval
 and defaults to denied. `shape NAME WISH`, `list`, `check [NAME]`, and `remove NAME` operate on
 connected apps. Action verbs accept `--json`. Add, build and guide accept `--dry-run`.
+`bashy stats history --json` summarizes local app step and door durations;
+`bashy stats history-export` emits the allow-listed records as JSON lines.
 No action verb grants spend, destroy or credential effects. An approval is
 required before registration, and a changed proposal asks again.
 
@@ -223,7 +225,10 @@ type StepTiming struct {
 	EndUnixNano int64 `json:"end_unix_nano"`
 	Counts map[string]int `json:"counts,omitempty"`
 }
-type stepRecorder struct { mu sync.Mutex; rows []StepTiming }
+type stepRecorder struct { mu sync.Mutex; rows []StepTiming; started time.Time; estimate EstimateView }
+// One standalone script process handles one action at a time.
+var actionRecorder *stepRecorder
+func (r *stepRecorder) begin(started time.Time, estimate EstimateView) { r.started=started; r.estimate=estimate }
 func (r *stepRecorder) add(stage, door string, start time.Time, err error, candidates int, cacheHit bool) {
 	status:=0; if err!=nil { status=1 }
 	timeout:=err!=nil && (errors.Is(err,context.DeadlineExceeded) || strings.Contains(strings.ToLower(err.Error()),"timed out"))
@@ -232,10 +237,18 @@ func (r *stepRecorder) add(stage, door string, start time.Time, err error, candi
 	if timeout { counts["timeouts"]=1 }
 	if cacheHit { counts["cache_hits"]=1 }
 	if stage=="contained_agent" { counts["builds_started"]=1 }
+	if stage=="tool_test" && err==nil { counts["builds_passed"]=1 }
 	if stage=="register" && err==nil { counts["builds_registered"]=1 }
 	r.mu.Lock()
 	r.rows=append(r.rows,StepTiming{Stage:stage,Door:door,DurationMS:time.Since(start).Milliseconds(),ExitStatus:status,Timeout:timeout,EndUnixNano:time.Now().UnixNano(),Counts:counts})
+	steps:=len(r.rows)
 	r.mu.Unlock()
+	if os.Getenv("BASHY_APPS_PROGRESS")=="1" {
+		elapsed:=time.Since(r.started).Milliseconds()
+		if r.started.IsZero() { elapsed=0 }
+		progress:=map[string]any{"step":stage,"door":door,"steps_completed":steps,"elapsed_ms":elapsed,"estimate":r.estimate}
+		fmt.Fprintln(os.Stderr,"BASHY_APPS_PROGRESS "+quote(progress))
+	}
 }
 func (r *stepRecorder) snapshot() []StepTiming { r.mu.Lock(); defer r.mu.Unlock(); return append([]StepTiming{},r.rows...) }
 func (r *stepRecorder) export(bashy,verb string) {
@@ -2810,6 +2823,9 @@ func act(verb, name, bashy, home string, c Config, starters []Record, day time.T
 		if e = os.Remove(connectedPath(home, name)); e != nil {
 			return out, e
 		}
+		if _, e = doors.Call([]string{bashy,"otel","history-remove","--command",row.Command}, c.Limits, false); e != nil {
+			return out, e
+		}
 		out.Status = "removed"
 		return out, audit(home, verb, name, "removed", row.Digest)
 	}
@@ -2866,7 +2882,9 @@ func act(verb, name, bashy, home string, c Config, starters []Record, day time.T
 		out.Status = "preview"
 		return out, nil
 	}
+	approvalStart:=time.Now()
 	id, yes, e := requestApproval(home, bashy, verb, name, out.Digest, nil, nil, doors.Call, c.Limits)
+	if verb=="build" && actionRecorder!=nil { actionRecorder.add("approval_wait","",approvalStart,e,0,false) }
 	if e != nil {
 		return out, e
 	}
@@ -3185,7 +3203,10 @@ func buildAction(out ActionResult, v Candidate, bashy, home string, c Config, do
 	if e != nil {
 		return out, e
 	}
-	if e = fakeDoor(doc); e != nil {
+	testStart:=time.Now()
+	e = fakeDoor(doc)
+	if actionRecorder!=nil { actionRecorder.add("tool_test","",testStart,e,0,false) }
+	if e != nil {
 		return out, e
 	}
 	if doc.Mode == "skill" {
@@ -3213,7 +3234,9 @@ func buildAction(out ActionResult, v Candidate, bashy, home string, c Config, do
 	if doc.Mode == "skill" {
 		approvalFiles = append(approvalFiles, filepath.Join(work, "skill.bsh"))
 	}
+	approvalStart:=time.Now()
 	id, yes, e := requestApproval(home, bashy, "register", v.Name+": "+quote(clipped(doc.Guide, 120)), generatedDigest, approvalFiles, doc.Effects, doors.Call, c.Limits)
+	if actionRecorder!=nil { actionRecorder.add("approval_wait","",approvalStart,e,0,false) }
 	if e != nil {
 		return out, e
 	}
@@ -3380,6 +3403,7 @@ func run() error {
 	started:=time.Now()
 	estimate:=estimateFor(bashy,"discover")
 	recorder:=&stepRecorder{}
+	recorder.begin(started,estimate)
 	if !*dry { recorder.add("profile","",profileStart,nil,0,false) }
 	doors := observeDoors(Doors{Call: command, Fetch: fetch},recorder,"discover")
 	res := discover(Options{Need: need, Provider: *provider, Run: *runID, ExamplesDir: filepath.Dir(base), Max: *max, DryRun: *dry, Recorder:recorder}, bashy, c, rf.Records, p, filepath.Join(home, "catalog"), time.Now().UTC().Truncate(24*time.Hour), doors)
@@ -3660,7 +3684,10 @@ func runAction(verb string, args []string) error {
 	started:=time.Now()
 	estimate:=estimateFor(bashy,verb)
 	recorder:=&stepRecorder{}
+	recorder.begin(started,estimate)
 	defer recorder.export(bashy,verb)
+	actionRecorder=recorder
+	defer func(){ actionRecorder=nil }()
 	out, e := act(verb, name, bashy, home, c, rf.Records, time.Now().UTC().Truncate(24*time.Hour), dry, observeDoors(Doors{Call: command, Fetch: fetch},recorder,verb))
 	if e != nil {
 		return e
