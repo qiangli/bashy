@@ -8,12 +8,14 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -25,6 +27,13 @@ import (
 type genieAppsTestHome struct {
 	bin, root, workspace, home, state, binDir string
 	env                                       []string
+}
+
+func genieAppsHomeEnv(home string) []string {
+	return []string{"HOME=" + home, "USERPROFILE=" + home,
+		"XDG_CONFIG_HOME=" + filepath.Join(home, ".config"),
+		"APPDATA=" + filepath.Join(home, "AppData", "Roaming"),
+		"LOCALAPPDATA=" + filepath.Join(home, "AppData", "Local")}
 }
 
 func newGenieAppsTestHome(t *testing.T) genieAppsTestHome {
@@ -55,14 +64,11 @@ func newGenieAppsTestHome(t *testing.T) genieAppsTestHome {
 	root := t.TempDir()
 	workspace := filepath.Join(root, "workspace")
 	home := filepath.Join(root, "home")
-	configHome := filepath.Join(home, ".config")
-	appDataHome := filepath.Join(home, "AppData", "Roaming")
 	binDir := filepath.Join(root, "bin")
 	if err := os.MkdirAll(binDir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	env := []string{"HOME=" + home, "USERPROFILE=" + home, "XDG_CONFIG_HOME=" + configHome,
-		"APPDATA=" + appDataHome, "LOCALAPPDATA=" + filepath.Join(home, "AppData", "Local")}
+	env := genieAppsHomeEnv(home)
 	for _, key := range []string{"SYSTEMROOT", "WINDIR", "COMSPEC", "PATHEXT", "TMPDIR", "TMP", "TEMP", "GOROOT"} {
 		if value, ok := os.LookupEnv(key); ok {
 			env = append(env, key+"="+value)
@@ -79,6 +85,64 @@ func newGenieAppsTestHome(t *testing.T) genieAppsTestHome {
 	}
 	return genieAppsTestHome{bin: bin, root: root, workspace: workspace, home: home,
 		state: filepath.Join(home, ".bashy"), binDir: binDir, env: env}
+}
+
+func checkGenieAppsBashyOnlyInstall(t *testing.T, scratch genieAppsTestHome) {
+	t.Helper()
+	candidateDir := t.TempDir()
+	candidate := filepath.Join(candidateDir, filepath.Base(scratch.bin))
+	if err := copyFileMode(scratch.bin, candidate, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	path := strings.Join([]string{candidateDir, scratch.binDir}, string(os.PathListSeparator))
+	writers := mcpWriters()
+	ran := 0
+	for _, name := range slices.Sorted(maps.Keys(agentAllSpecs)) {
+		spec := agentAllSpecs[name]
+		// The login-shell writer changes the host account. CLI-based MCP
+		// writers need the agent executable to register the server.
+		if spec.ShellLogin || (spec.supports(partMCP) && strings.HasPrefix(writers[name].entry(false), name+" mcp ")) {
+			t.Logf("%s: not run here (needs the agent's own executable or changes the login shell)", name)
+			continue
+		}
+		ran++
+		t.Run(name, func(t *testing.T) {
+			home := t.TempDir()
+			workspace := t.TempDir()
+			env := append(slices.Clone(scratch.env), genieAppsHomeEnv(home)...)
+			env = append(env, "PATH="+path, "BASHY_HOME="+filepath.Join(home, ".bashy"), "BASHY_HINTS=off", "BASHY_ADVISOR=off")
+			ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+			defer cancel()
+			run := func(flag string) ([]byte, error) {
+				cmd := exec.CommandContext(ctx, candidate, "install-agent", name, "--all", flag)
+				cmd.Dir, cmd.Env = workspace, env
+				return cmd.CombinedOutput()
+			}
+			if out, err := run("--check"); err == nil {
+				t.Fatalf("empty home was already wired:\n%s", out)
+			} else if exit, ok := err.(*exec.ExitError); !ok || exit.ExitCode() != 1 {
+				t.Fatalf("check empty home: %v\n%s", err, out)
+			}
+			if out, err := run("--yes"); err != nil {
+				t.Fatalf("wire with Bashy alone: %v\n%s", err, out)
+			}
+			if runtime.GOOS == "windows" {
+				// The shim writer emits a POSIX script. The current shell
+				// checker launches that path directly, which needs Unix.
+				if _, err := os.Stat(filepath.Join(home, ".bashy", "shims", "bash")); err == nil {
+					t.Skip("the installed POSIX shell shim cannot run natively on Windows")
+				} else if !os.IsNotExist(err) {
+					t.Fatal(err)
+				}
+			}
+			if out, err := run("--check"); err != nil {
+				t.Fatalf("check Bashy wiring: %v\n%s", err, out)
+			}
+		})
+	}
+	if ran == 0 {
+		t.Fatal("no agent in the install table could be wired with Bashy alone")
+	}
 }
 
 // TestGenieAppsE2E is an opt-in native gate. Use the candidate Bashy binary
@@ -111,6 +175,9 @@ func main() {
 	if out, err := compile.CombinedOutput(); err != nil {
 		t.Fatalf("build native calendar fixture: %v\n%s", err, out)
 	}
+	t.Run("bashy-only-install", func(t *testing.T) {
+		checkGenieAppsBashyOnlyInstall(t, scratch)
+	})
 	appHash := fmt.Sprintf("%x", sha256.Sum256([]byte(strings.ToLower(fixture))))
 	connected := filepath.Join(state, "apps", "connected", appHash+".json")
 	appCommand := "app-fixture-calendar-f783-" + appHash[:8]

@@ -22,39 +22,36 @@ func checkGenieAppApprovalProfiles(t *testing.T, ctx context.Context, scratch ge
 	if err != nil {
 		t.Fatal(err)
 	}
-	tests := []struct {
-		name, catalogElicitation string
-		capabilities             *mcpsdk.ElicitationCapabilities
-	}{
-		{"form", "form", &mcpsdk.ElicitationCapabilities{Form: &mcpsdk.FormElicitationCapabilities{}}},
-		{"url-only", "form+url", &mcpsdk.ElicitationCapabilities{URL: &mcpsdk.URLElicitationCapabilities{}}},
-		{"none", "", nil},
+	profiles := make(map[string]*mcpsdk.ElicitationCapabilities)
+	for _, recipe := range recipes {
+		for _, surface := range recipe.Surfaces {
+			switch surface.Elicitation {
+			case "form":
+				profiles["form"] = &mcpsdk.ElicitationCapabilities{Form: &mcpsdk.FormElicitationCapabilities{}}
+			case "form+url":
+				// Project the catalog's URL capability onto a URL-only client.
+				profiles["url-only"] = &mcpsdk.ElicitationCapabilities{URL: &mcpsdk.URLElicitationCapabilities{}}
+			case "none":
+				profiles["none"] = nil
+			}
+		}
 	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			var matchingSurfaces int
-			for _, recipe := range recipes {
-				for _, surface := range recipe.Surfaces {
-					if surface.Elicitation == tc.catalogElicitation {
-						matchingSurfaces++
-					}
+	for _, profile := range []string{"form", "url-only", "none"} {
+		t.Run(profile, func(t *testing.T) {
+			capabilities, fromCatalog := profiles[profile]
+			if !fromCatalog {
+				if profile != "none" {
+					t.Fatalf("no shipped surface supplies the %q capability profile", profile)
 				}
+				t.Log("the catalog has no explicit none row, so this client is synthetic")
 			}
-			if tc.catalogElicitation == "" {
-				t.Log("no-capability client is synthetic; unverified catalog entries do not establish absence")
-			} else {
-				if matchingSurfaces == 0 {
-					t.Fatalf("no shipped surface describes %q", tc.catalogElicitation)
-				}
-				t.Logf("catalog declares %q on %d surfaces", tc.catalogElicitation, matchingSurfaces)
-			}
-			if tc.name == "url-only" {
+			if profile == "url-only" {
 				t.Log("URL-only is a synthetic projection of the catalog's form+url capability")
 			}
 			cmd := exec.CommandContext(ctx, scratch.bin, "mcp", "serve", "--transport", "stdio", "--tools", "apps")
 			cmd.Dir, cmd.Env = scratch.workspace, env
-			options := &mcpsdk.ClientOptions{Capabilities: &mcpsdk.ClientCapabilities{Elicitation: tc.capabilities}}
-			if tc.capabilities != nil {
+			options := &mcpsdk.ClientOptions{Capabilities: &mcpsdk.ClientCapabilities{Elicitation: capabilities}}
+			if capabilities != nil {
 				options.ElicitationHandler = func(context.Context, *mcpsdk.ElicitRequest) (*mcpsdk.ElicitResult, error) {
 					return nil, errors.New("offline fallback fixture delegates all decisions to the host owner")
 				}
