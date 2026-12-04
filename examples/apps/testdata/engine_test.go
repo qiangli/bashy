@@ -43,6 +43,8 @@ func assertAuditRecord(t *testing.T, home, verb, status string) {
 func TestMain(m *testing.M) {
 	if os.Getenv("APPS_FAKE_BASHY") == "1" {
 		switch os.Args[1] {
+		case "otel":
+			if os.Getenv("APPS_FAKE_HISTORY") == "1" { fmt.Print(`{"rows":[{"command":"apps","verb":"discover","duration":{"runs":3,"median_ms":120,"p90_ms":900}}]}`) }
 		case "site":
 			fmt.Fprintln(os.Stderr, "bashy site: not an agent-ready site")
 			os.Exit(1)
@@ -58,6 +60,22 @@ func TestMain(m *testing.M) {
 		os.Exit(0)
 	}
 	os.Exit(m.Run())
+}
+
+func TestObservedSlowDoorAndEstimate(t *testing.T) {
+	recorder:=&stepRecorder{}
+	doors:=observeDoors(Doors{Call:func(argv []string,_ Limits,_ bool)(map[string]any,error){
+		if argv[1]=="search" { time.Sleep(25*time.Millisecond) }
+		return map[string]any{},nil
+	}},recorder,"discover")
+	_,_ = doors.Call([]string{"bashy","inventory"},Limits{},true)
+	_,_ = doors.Call([]string{"bashy","search"},Limits{},true)
+	steps:=recorder.snapshot()
+	if len(steps)!=2 || steps[1].Stage!="query" || steps[1].Door!="search" || steps[1].DurationMS<20 || steps[1].DurationMS<=steps[0].DurationMS { t.Fatalf("slow door missing from timings: %+v",steps) }
+	t.Setenv("APPS_FAKE_BASHY","1")
+	if got:=estimateFor(os.Args[0],"discover");got.Status!="no_history_yet" { t.Fatalf("first run: %+v",got) }
+	t.Setenv("APPS_FAKE_HISTORY","1")
+	if got:=estimateFor(os.Args[0],"discover");got.Status!="estimated" || got.MedianMS!=120 || got.P90MS!=900 { t.Fatalf("history: %+v",got) }
 }
 
 const cal = "https://aspen.example/"

@@ -185,6 +185,9 @@ type Failure struct {
 }
 type Result struct {
 	Schema        string         `json:"schema"`
+	Estimate      EstimateView   `json:"estimate"`
+	ActualMS      int64          `json:"actual_ms,omitempty"`
+	StepTimings   []StepTiming   `json:"step_timings,omitempty"`
 	Queries       []Query        `json:"queries,omitempty"`
 	Candidates    []Candidate    `json:"candidates,omitempty"`
 	Failures      []Failure      `json:"failures,omitempty"`
@@ -198,10 +201,88 @@ type Options struct {
 	ExamplesDir         string
 	Max                 int
 	DryRun              bool
+	Recorder            *stepRecorder
 }
 type Doors struct {
 	Call  func([]string, Limits, bool) (map[string]any, error)
 	Fetch func(string, Limits, bool) (string, []byte, error)
+}
+
+type EstimateView struct {
+	Status string `json:"status"`
+	Runs int `json:"runs,omitempty"`
+	MedianMS int64 `json:"median_ms,omitempty"`
+	P90MS int64 `json:"p90_ms,omitempty"`
+}
+type StepTiming struct {
+	Stage string `json:"stage"`
+	Door string `json:"door,omitempty"`
+	DurationMS int64 `json:"duration_ms"`
+	ExitStatus int `json:"exit_status"`
+	Timeout bool `json:"timeout,omitempty"`
+	EndUnixNano int64 `json:"end_unix_nano"`
+	Counts map[string]int `json:"counts,omitempty"`
+}
+type stepRecorder struct { mu sync.Mutex; rows []StepTiming }
+func (r *stepRecorder) add(stage, door string, start time.Time, err error, candidates int, cacheHit bool) {
+	status:=0; if err!=nil { status=1 }
+	timeout:=err!=nil && (errors.Is(err,context.DeadlineExceeded) || strings.Contains(strings.ToLower(err.Error()),"timed out"))
+	requests:=1; if stage=="rank" || stage=="profile" { requests=0 }
+	counts:=map[string]int{"requests":requests,"failures":status,"candidates":candidates}
+	if timeout { counts["timeouts"]=1 }
+	if cacheHit { counts["cache_hits"]=1 }
+	if stage=="contained_agent" { counts["builds_started"]=1 }
+	if stage=="register" && err==nil { counts["builds_registered"]=1 }
+	r.mu.Lock()
+	r.rows=append(r.rows,StepTiming{Stage:stage,Door:door,DurationMS:time.Since(start).Milliseconds(),ExitStatus:status,Timeout:timeout,EndUnixNano:time.Now().UnixNano(),Counts:counts})
+	r.mu.Unlock()
+}
+func (r *stepRecorder) snapshot() []StepTiming { r.mu.Lock(); defer r.mu.Unlock(); return append([]StepTiming{},r.rows...) }
+func (r *stepRecorder) export(bashy,verb string) {
+	rows:=r.snapshot(); if len(rows)==0 || os.Getenv("OTEL_TRACES_EXPORTER")=="none" { return }
+	if len(rows)>256 { rows=rows[len(rows)-256:] }
+	type event struct { Command string `json:"command"`; Verb string `json:"verb"`; StepTiming }
+	events:=make([]event,0,len(rows))
+	for _,row:=range rows { events=append(events,event{Command:"apps",Verb:verb,StepTiming:row}) }
+	b,_:=json.Marshal(events)
+	cmd:=exec.Command(bashy,"otel","stages")
+	cmd.Stdin=bytes.NewReader(b)
+	_ = cmd.Run()
+}
+func observeDoors(doors Doors, recorder *stepRecorder, verb string) Doors {
+	return Doors{
+		Call:func(argv []string,l Limits,asJSON bool)(map[string]any,error){
+			stage,door:="call",""
+			if len(argv)>1 { switch argv[1] {
+			case "inventory": stage,door="inventory","inventory"
+			case "search": stage,door="query","search"
+			case "toolbox": stage,door="query","toolbox"
+			case "site": stage,door="site_probe","site"
+			case "genie": stage="contained_agent"
+			case "conform": stage="conform_lint"
+			case "commands": stage="register"
+			} }
+			start:=time.Now(); out,err:=doors.Call(argv,l,asJSON); recorder.add(stage,door,start,err,len(asList(out["candidates"])),out["cache_hit"]==true); return out,err
+		},
+		Fetch:func(address string,l Limits,same bool)(string,[]byte,error){
+			stage,door:="query","registry"; if verb=="build" { stage,door="reference_fetch","api" }
+			start:=time.Now();u,b,err:=doors.Fetch(address,l,same);recorder.add(stage,door,start,err,0,false);return u,b,err
+		},
+	}
+}
+func observedRank(recorder *stepRecorder, rows []Record, p Profile, needed []string, c Config, day time.Time) []Candidate {
+	start:=time.Now(); ranked:=rank(rows,p,needed,c,day)
+	if recorder!=nil { recorder.add("rank","",start,nil,len(ranked),false) }
+	return ranked
+}
+func estimateFor(bashy,verb string) EstimateView {
+	out:=EstimateView{Status:"no_history_yet"}
+	cmd:=exec.Command(bashy,"otel","query","history")
+	b,err:=cmd.Output();if err!=nil { return out }
+	var doc struct { Rows []struct { Command,Verb,Stage,Door string; Duration struct { Runs int `json:"runs"`; MedianMS int64 `json:"median_ms"`; P90MS int64 `json:"p90_ms"` } `json:"duration"` } `json:"rows"` }
+	if json.Unmarshal(b,&doc)!=nil { return out }
+	for _,row:=range doc.Rows { if row.Command=="apps" && row.Verb==verb && row.Stage=="" && row.Door=="" && row.Duration.Runs>0 { return EstimateView{Status:"estimated",Runs:row.Duration.Runs,MedianMS:row.Duration.MedianMS,P90MS:row.Duration.P90MS} } }
+	return out
 }
 
 func quote(v any) string { b, _ := json.Marshal(v); return string(b) }
@@ -2095,7 +2176,7 @@ func discover(opt Options, bashy string, c Config, starters []Record, p Profile,
 	if online {
 		discovered := combine(append(loadCache(dir, day, &failures), found...), c, starters)
 		rows = combine(append(append([]Record{}, starters...), discovered...), c, starters)
-		priority := rank(rows, p, needed, c, day)
+		priority := observedRank(opt.Recorder,rows, p, needed, c, day)
 		seen := map[string]bool{}
 		fresh := map[string]bool{}
 		for _, r := range found {
@@ -2210,7 +2291,7 @@ func discover(opt Options, bashy string, c Config, starters []Record, p Profile,
 		}
 		rows = combine(rows, c, starters)
 	}
-	candidates := rank(rows, p, needed, c, day)
+	candidates := observedRank(opt.Recorder,rows, p, needed, c, day)
 	if opt.Max < len(candidates) {
 		candidates = candidates[:opt.Max]
 	}
@@ -2250,6 +2331,9 @@ type AppGuide struct {
 
 type ActionResult struct {
 	Schema     string        `json:"schema"`
+	Estimate   EstimateView  `json:"estimate"`
+	ActualMS   int64         `json:"actual_ms,omitempty"`
+	StepTimings []StepTiming `json:"step_timings,omitempty"`
 	Name       string        `json:"name,omitempty"`
 	Status     string        `json:"status"`
 	Route      string        `json:"route,omitempty"`
@@ -3280,6 +3364,7 @@ func run() error {
 	if *profilePath == "" {
 		*profilePath = filepath.Join(home, "profile.yaml")
 	}
+	profileStart:=time.Now()
 	var p Profile
 	if _, e = os.Stat(*profilePath); e == nil {
 		if e = readYAML(*profilePath, 16384, &p); e != nil {
@@ -3292,8 +3377,16 @@ func run() error {
 	if bashy == "" {
 		bashy = "bashy"
 	}
-	doors := Doors{Call: command, Fetch: fetch}
-	res := discover(Options{Need: need, Provider: *provider, Run: *runID, ExamplesDir: filepath.Dir(base), Max: *max, DryRun: *dry}, bashy, c, rf.Records, p, filepath.Join(home, "catalog"), time.Now().UTC().Truncate(24*time.Hour), doors)
+	started:=time.Now()
+	estimate:=estimateFor(bashy,"discover")
+	recorder:=&stepRecorder{}
+	if !*dry { recorder.add("profile","",profileStart,nil,0,false) }
+	doors := observeDoors(Doors{Call: command, Fetch: fetch},recorder,"discover")
+	res := discover(Options{Need: need, Provider: *provider, Run: *runID, ExamplesDir: filepath.Dir(base), Max: *max, DryRun: *dry, Recorder:recorder}, bashy, c, rf.Records, p, filepath.Join(home, "catalog"), time.Now().UTC().Truncate(24*time.Hour), doors)
+	res.Estimate=estimate
+	if !*dry { res.ActualMS=time.Since(started).Milliseconds() }
+	res.StepTimings=recorder.snapshot()
+	recorder.export(bashy,"discover")
 	if *asJSON {
 		fmt.Println(quote(res))
 		return nil
@@ -3564,7 +3657,11 @@ func runAction(verb string, args []string) error {
 	if bashy == "" {
 		bashy = "bashy"
 	}
-	out, e := act(verb, name, bashy, home, c, rf.Records, time.Now().UTC().Truncate(24*time.Hour), dry, Doors{Call: command, Fetch: fetch})
+	started:=time.Now()
+	estimate:=estimateFor(bashy,verb)
+	recorder:=&stepRecorder{}
+	defer recorder.export(bashy,verb)
+	out, e := act(verb, name, bashy, home, c, rf.Records, time.Now().UTC().Truncate(24*time.Hour), dry, observeDoors(Doors{Call: command, Fetch: fetch},recorder,verb))
 	if e != nil {
 		return e
 	}
@@ -3593,6 +3690,9 @@ func runAction(verb string, args []string) error {
 		out.Command = argv
 		out.Status = "opened"
 	}
+	out.Estimate=estimate
+	if !dry { out.ActualMS=time.Since(started).Milliseconds() }
+	out.StepTimings=recorder.snapshot()
 	if asJSON {
 		fmt.Println(quote(out))
 		return nil

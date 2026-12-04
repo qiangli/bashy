@@ -27,6 +27,13 @@ fails, and 3 when no token was given and only the first two could run.
 `/.well-known/agent-skills/index.json` (discovery schema 0.2.0), with the
 digest of the shipped `SKILL.md`. Serve the file at the `url` it names.
 
+For `apps_discover` and `apps_build`, the on-machine JSON response includes a
+local duration estimate (median and 90th percentile, or `no_history_yet`). The
+gateway passes those numbers through without profile or query text. A hosted
+live route should derive its time limit from the estimate's 90th percentile
+with a bounded grace period, using a conservative first-run limit when no
+history exists; a fixed 25-second limit is insufficient for app builds.
+
 ## Connect from an agent or browser
 
 Give an agent the gateway origin and let it read the site's agent block or

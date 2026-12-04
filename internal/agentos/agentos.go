@@ -82,6 +82,7 @@ import (
 	"github.com/qiangli/yoke/pkg/role/meetroom"
 	"github.com/qiangli/yoke/pkg/room"
 	coreskills "github.com/qiangli/yoke/pkg/skills"
+	yokestats "github.com/qiangli/yoke/pkg/stats"
 	"github.com/qiangli/yoke/pkg/steward"
 	"github.com/qiangli/yoke/pkg/telemetry"
 	"github.com/qiangli/yoke/pkg/toolcmd"
@@ -1137,6 +1138,15 @@ Go source also accepts --go-file, --go-test-file, --go-xtest-file,
 		}
 		dispatchExit(0)
 	case "stats", "leaderboard", "sdlc", "web":
+		if os.Args[1] == "stats" && len(os.Args) > 2 && (os.Args[2] == "history" || os.Args[2] == "history-export") {
+			cmd := yokestats.NewCmd()
+			setCobraArgs(cmd, os.Args[2:])
+			if err := cmd.Execute(); err != nil {
+				fmt.Fprintln(os.Stderr, "bashy stats:", err)
+				dispatchExit(1)
+			}
+			dispatchExit(0)
+		}
 		dispatchExit(runCommandAdapter("yoke", os.Args[1], os.Args[1], os.Args[2:]))
 	case "search":
 		cmd := newProviderSearchCmd()

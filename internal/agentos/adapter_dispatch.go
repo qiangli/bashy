@@ -5,6 +5,7 @@ package agentos
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -22,6 +23,9 @@ import (
 	"github.com/qiangli/yoke/pkg/artifact"
 	"github.com/qiangli/yoke/pkg/shape/slot"
 	"github.com/qiangli/yoke/pkg/src"
+	"github.com/qiangli/yoke/pkg/telemetry"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/propagation"
 )
 
 const (
@@ -294,15 +298,27 @@ func customAgentCLIEntry(toolName string) string {
 // Bash# adapter (<folder>/<entry>/<entry>.bsh), passing argv, stdio, env, and
 // exit status through unchanged. If an active shaped CLI slot exists for the
 // command, it executes that slot directly (honouring bashy shape).
-func runCommandAdapter(folder, entry, invokedAs string, args []string) int {
+func runCommandAdapter(folder, entry, invokedAs string, args []string) (code int) {
 	if invokedAs == "" {
 		invokedAs = entry
 	}
+	verb := ""
+	if len(args) > 0 {
+		verb = args[0]
+	}
+	ctx, finish := telemetry.BeginInvocation(context.Background(), invokedAs, verb)
+	defer func() { finish(code) }()
+	carrier := propagation.MapCarrier{}
+	otel.GetTextMapPropagator().Inject(ctx, carrier)
+	stageParent := carrier.Get("traceparent")
 	if !certProfile() {
 		for _, slotName := range uniqueStrings(invokedAs, entry) {
 			if active, ok, err := shapeSlotSelect(slotName); err == nil && ok && active.Path != "" {
 				env, envErr := slot.EntryEnvironment(active.Path, appendAdapterEnv(os.Environ(), invokedAs, false))
 				if envErr == nil {
+					if stageParent != "" {
+						env = append(env, "BASHY_STAGE_TRACEPARENT="+stageParent)
+					}
 					return shapeSlotLaunch(active.Path, append([]string{invokedAs}, args...), env)
 				}
 			}
@@ -325,6 +341,9 @@ func runCommandAdapter(folder, entry, invokedAs string, args []string) int {
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
 	cmd.Env = append(appendAdapterEnv(os.Environ(), invokedAs, true), "BASHY_SCRIPT_PATH="+scriptPath)
+	if stageParent != "" {
+		cmd.Env = append(cmd.Env, "BASHY_STAGE_TRACEPARENT="+stageParent)
+	}
 
 	if err := cmd.Run(); err != nil {
 		if exitErr, ok := err.(*exec.ExitError); ok {

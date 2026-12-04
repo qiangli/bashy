@@ -62,6 +62,11 @@ from the hosts the gateway reports, never from a guess.
 a date), a proposed route and one next action. They are **suggestions, never
 attachments**. Show the top few with their reasons and let the person choose.
 `dry_run` prints the queries and sends nothing.
+The response also carries `estimate` (recent local median and 90th percentile,
+or `no_history_yet`). A completed run carries `actual_ms` and safe
+`step_timings`. Pass these numbers through to the person as an approximate
+time range; the profile and search text remain on their machine. A build can
+take much longer than discovery, especially while a contained agent runs.
 
 Routes are proposed in this order, and the first that fits wins:
 

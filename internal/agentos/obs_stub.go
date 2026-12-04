@@ -36,6 +36,15 @@ func dispatchObs(arg string) {
 	if arg != "otel" {
 		return
 	}
+	if len(os.Args) > 2 && (os.Args[2] == "stage" || os.Args[2] == "stages" || os.Args[2] == "query" && len(os.Args) > 3 && os.Args[3] == "history") {
+		cmd := newOtelCmd()
+		cmd.SetArgs(os.Args[2:])
+		if err := cmd.Execute(); err != nil {
+			fmt.Fprintln(os.Stderr, "bashy otel:", err)
+			dispatchExit(1)
+		}
+		dispatchExit(0)
+	}
 	dispatchExit(runCommandAdapter("optional", "otel", "otel", os.Args[2:]))
 }
 
