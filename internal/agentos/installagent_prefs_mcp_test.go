@@ -84,7 +84,7 @@ func TestInstallAgentMCPMalformedPrefsFailsClosed(t *testing.T) {
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home) // os.UserHomeDir reads USERPROFILE on Windows
 	t.Setenv("BASHY_PREFS", `{"budget`)
-	if rc := dispatchInstallAgentMCP("codex", false, false, false, false, false); rc == 0 {
+	if rc := dispatchInstallAgentMCP("codex", false, false, false, false, false, ""); rc == 0 {
 		t.Fatal("expected failure")
 	}
 	if _, err := os.Stat(codexMCPConfigPath()); err == nil {

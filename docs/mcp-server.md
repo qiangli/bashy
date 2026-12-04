@@ -130,13 +130,16 @@ Codex (`~/.codex/config.toml`):
     command = "bashy"
     args = ["mcp", "serve"]
 
-For a trusted local client with MCP form elicitation, append
-`"--app-approval-user", "USER"` to `args`, using the name Bashy assigns to the
-human who owns the app approval queue. This explicitly trusts that client to
-present approval prompts and return the user's choice. Configure the client to
-use a human reviewer for these prompts. `apps_review` takes the
-full pending approval ID. It shows the plan digest and records the decision on
-this host. After approval, retry the original app action. A client without
+To explicitly trust local Codex to present app approvals, run
+`bashy install-agent codex --mcp --app-approval-user USER`. Use the name Bashy
+assigns to the human who owns the app approval queue. Add `--dry-run` to preview
+the entry. The installer can upgrade its managed default stanza in place while
+preserving preferences and other sections. A custom Bashy stanza requires
+its own configuration. A fresh install without the flag omits the trust setting.
+
+Configure Codex to use a human reviewer for these prompts. `apps_review` takes
+the full pending approval ID, shows the plan digest, and records the decision
+on this host. After approval, retry the original app action. A client without
 form elicitation leaves the approval pending. Requests with destroy, spend,
 credential, or privileged effects use the approval interface on the Bashy host.
 

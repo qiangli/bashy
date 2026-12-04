@@ -126,7 +126,7 @@ func TestInstallAgentMCPUnsupported(t *testing.T) {
 			t.Fatalf("%s unexpectedly has an MCP config writer", name)
 		}
 	}
-	if got := dispatchInstallAgentMCP("gemini", false, false, false, false, false); got != 1 {
+	if got := dispatchInstallAgentMCP("gemini", false, false, false, false, false, ""); got != 1 {
 		t.Fatalf("dispatchInstallAgentMCP(gemini) = %d, want 1", got)
 	}
 }

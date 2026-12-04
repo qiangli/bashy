@@ -15,6 +15,7 @@ import (
 	"runtime"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/qiangli/yoke/pkg/chat"
 	"github.com/qiangli/yoke/pkg/fleet"
@@ -56,6 +57,7 @@ func dispatchInstallAgent(args []string) int {
 	uninstall := fs.Bool("uninstall", false, "reverse a previous install")
 	yes := fs.Bool("yes", false, "perform invasive steps without prompting (codex: attempt chsh)")
 	mcpMode := fs.Bool("mcp", false, "register `bashy mcp serve` with the agent instead of wiring its shell")
+	reviewUser := fs.String("app-approval-user", "", "with codex --mcp: trust this local client to present app approvals for USER")
 	hooksMode := fs.Bool("hooks", false, "install turn-boundary inbox unread hooks (SessionStart + UserPromptSubmit) so the agent sees waiting mail within one turn")
 	asName := fs.String("as", "", "with --hooks: bake this registered bashy identity into the hook command (same as `bashy inbox --as`); without it the hook stays silent unless the session is attributable")
 	dryRun := fs.Bool("dry-run", false, "with --mcp or --hooks: print the entry instead of writing it")
@@ -63,6 +65,7 @@ func dispatchInstallAgent(args []string) int {
 	fs.Usage = func() {
 		fmt.Fprint(os.Stderr, `usage: bashy install-agent <agent> [--shell PATH] [--project] [--check] [--uninstall]
        bashy install-agent <agent> --mcp [--project] [--dry-run] [--uninstall]
+       bashy install-agent codex --mcp --app-approval-user USER [--dry-run]
        bashy install-agent <agent> --hooks [--as NAME] [--project] [--dry-run] [--check] [--uninstall]
 
 Wire a coding agent to use bashy as its shell.
@@ -92,6 +95,10 @@ config writer. muse has no project-level MCP config on record, so --project
 still writes its user-level file and says so; agy --project writes the
 workspace .agents/mcp_config.json instead.
 
+--app-approval-user explicitly trusts your local Codex client to present app
+approvals for the named Bashy queue owner. It applies to user-level Codex MCP
+installation only. An existing managed default entry can be upgraded in place.
+
 Note: bashy meet/chat/weave already force-inject the shell for spawned agents
 (SHELL + PATH shim + CLAUDE_CODE_SHELL) — this command makes the wiring durable
 for direct/interactive use. --probe runs the agent LIVE to confirm bashy is used.
@@ -103,13 +110,13 @@ With no agent, prints the wiring status of every known agent; --json emits it
 	// Accept the agent name anywhere among the flags (`install-agent claude
 	// --check` and `install-agent --check claude` both work): Go's flag
 	// package stops at the first positional, so pull the name out before
-	// parsing. --shell and --as are the value-taking flags; keep their values
-	// with them so `--as NAME` is never mistaken for the agent name.
+	// parsing. Keep values with their flags so they cannot become the agent name.
 	var name string
 	rest := make([]string, 0, len(args))
 	for i := 0; i < len(args); i++ {
 		a := args[i]
-		if a == "--shell" || a == "-shell" || a == "--as" || a == "-as" {
+		switch a {
+		case "--shell", "-shell", "--as", "-as", "--app-approval-user", "-app-approval-user":
 			rest = append(rest, a)
 			if i+1 < len(args) {
 				i++
@@ -125,6 +132,19 @@ With no agent, prints the wiring status of every known agent; --json emits it
 	}
 	if err := fs.Parse(rest); err != nil {
 		return 2
+	}
+	reviewOptIn := false
+	fs.Visit(func(f *flag.Flag) { reviewOptIn = reviewOptIn || f.Name == "app-approval-user" })
+	if reviewOptIn {
+		if name != "codex" || !*mcpMode || *project || *uninstall {
+			fmt.Fprintln(os.Stderr, "install-agent: --app-approval-user requires user-level codex --mcp installation")
+			return 2
+		}
+		*reviewUser = strings.TrimSpace(*reviewUser)
+		if *reviewUser == "" || strings.ContainsFunc(*reviewUser, unicode.IsControl) {
+			fmt.Fprintln(os.Stderr, "install-agent: --app-approval-user requires a non-empty user name without control characters")
+			return 2
+		}
 	}
 
 	shell := *shellPath
@@ -162,7 +182,7 @@ With no agent, prints the wiring status of every known agent; --json emits it
 		return 2
 	}
 	if *mcpMode {
-		return dispatchInstallAgentMCP(name, *project, *dryRun, *uninstall, *check, *probe)
+		return dispatchInstallAgentMCP(name, *project, *dryRun, *uninstall, *check, *probe, *reviewUser)
 	}
 	if *hooksMode {
 		if *probe {
@@ -781,7 +801,7 @@ func mcpWriters() map[string]mcpWriter {
 	}
 }
 
-func dispatchInstallAgentMCP(name string, project, dryRun, uninstall, check, probe bool) int {
+func dispatchInstallAgentMCP(name string, project, dryRun, uninstall, check, probe bool, reviewUser string) int {
 	if check || probe {
 		fmt.Fprint(os.Stderr, "install-agent: --mcp cannot be combined with --check or --probe\n")
 		return 2
@@ -794,6 +814,9 @@ func dispatchInstallAgentMCP(name string, project, dryRun, uninstall, check, pro
 	if !ok {
 		fmt.Fprintf(os.Stderr, "install-agent: no MCP config writer for %q\n", name)
 		return 1
+	}
+	if reviewUser != "" {
+		w = codexMCPWriterWithReview(reviewUser)
 	}
 	if !uninstall {
 		if _, err := installAgentPrefsProjection(); err != nil {
@@ -883,7 +906,7 @@ func claudeMCPWriter() mcpWriter {
 // CODEX_HOME): appended verbatim so the file stays in a shape codex reads.
 func codexMCPServerEntry() string {
 	q, _ := json.Marshal(mcpServerCommand())
-	return "[mcp_servers.bashy]\ncommand = " + string(q) + "\nargs = [\"mcp\", \"serve\"]\n"
+	return "[mcp_servers.bashy]\ncommand = " + string(q) + "\n" + codexMCPArgsLine("") + "\n"
 }
 
 // codexMCPEntry appends the projected BASHY_PREFS as an inline env table in
@@ -940,27 +963,44 @@ func writeFileAtomic(path string, data []byte) error {
 }
 
 func codexMCPWriter() mcpWriter {
+	return codexMCPWriterWithReview("")
+}
+
+func codexMCPWriterWithReview(reviewUser string) mcpWriter {
+	entry := func() string {
+		return strings.Replace(codexMCPEntry(), codexMCPArgsLine(""), codexMCPArgsLine(reviewUser), 1)
+	}
 	return mcpWriter{
-		entry: func(_ bool) string { return codexMCPEntry() },
+		entry: func(_ bool) string { return entry() },
 		install: func(_ bool) (string, error) {
 			path := codexMCPConfigPath()
 			data, err := os.ReadFile(path)
 			if err != nil && !os.IsNotExist(err) {
 				return "", err
 			}
-			if hasTOMLSection(data, "mcp_servers.bashy") {
-				return fmt.Sprintf("codex: [mcp_servers.bashy] already present in %s", path), nil
-			}
 			var out string
-			if strings.TrimSpace(string(data)) == "" {
-				out = codexMCPEntry()
-			} else {
-				out = strings.TrimRight(string(data), "\n") + "\n\n" + codexMCPEntry()
+			report := "wrote [mcp_servers.bashy] to"
+			switch {
+			case reviewUser != "":
+				out, err = codexMCPReviewConfig(data, entry(), reviewUser)
+				if err != nil {
+					return "", err
+				}
+				if out == string(data) {
+					return fmt.Sprintf("codex: app approval review already configured in %s", path), nil
+				}
+				report = "configured trusted app approval review in"
+			case hasTOMLSection(data, "mcp_servers.bashy"):
+				return fmt.Sprintf("codex: [mcp_servers.bashy] already present in %s", path), nil
+			case strings.TrimSpace(string(data)) == "":
+				out = entry()
+			default:
+				out = strings.TrimRight(string(data), "\n") + "\n\n" + entry()
 			}
 			if err := writeFileAtomic(path, []byte(out)); err != nil {
 				return "", err
 			}
-			return fmt.Sprintf("codex: wrote [mcp_servers.bashy] to %s", path), nil
+			return fmt.Sprintf("codex: %s %s", report, path), nil
 		},
 		uninstall: func(_ bool) (string, error) {
 			path := codexMCPConfigPath()
