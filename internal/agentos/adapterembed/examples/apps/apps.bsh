@@ -571,6 +571,9 @@ func fetchLoop(ctx context.Context, root *url.URL, l Limits, same bool, client *
 		}
 		if response.StatusCode != 200 {
 			response.Body.Close()
+			if response.StatusCode == 403 {
+				return "", nil, errors.New("rate or access limit (HTTP 403)")
+			}
 			return "", nil, fmt.Errorf("HTTP %d", response.StatusCode)
 		}
 		if encoding := response.Header.Get("Content-Encoding"); encoding != "" && encoding != "identity" {
@@ -2268,6 +2271,10 @@ func discover(opt Options, bashy string, c Config, starters []Record, p Profile,
 						preview, err := doors.Call(searchArgs(q, opt.Provider, true), c.Limits, true)
 						if err == nil {
 							selected = str(preview["provider"])
+							if os.Getenv("BASHY_NO_PAID") == "1" && (selected == "tavily" || selected == "brave" || selected == "serper") {
+								providerError = fmt.Errorf("BASHY_NO_PAID=1: search provider %s requires an API key and may spend; refusing it", selected)
+								selected = ""
+							}
 						} else {
 							providerError = err
 						}
@@ -2333,7 +2340,7 @@ func discover(opt Options, bashy string, c Config, starters []Record, p Profile,
 		}
 		payload, e := reply.payload, reply.err
 		if e != nil {
-			if s.Door == "search" && strings.Contains(strings.ToLower(e.Error()), "ambiguous") {
+			if s.Door == "search" && (strings.Contains(strings.ToLower(e.Error()), "ambiguous") || strings.Contains(e.Error(), "BASHY_NO_PAID")) {
 				continue // reported once below; no request was counted
 			}
 			failures = append(failures, Failure{s.ID, reason(e)})
@@ -2494,6 +2501,9 @@ func discover(opt Options, bashy string, c Config, starters []Record, p Profile,
 	candidates := observedRank(opt.Recorder,rows, p, needed, c, day)
 	if opt.Max < len(candidates) {
 		candidates = candidates[:opt.Max]
+	}
+	if providerError != nil && strings.Contains(providerError.Error(), "BASHY_NO_PAID") {
+		failures = append(failures, Failure{"search", reason(providerError)})
 	}
 	if providerError != nil && strings.Contains(strings.ToLower(providerError.Error()), "ambiguous") {
 		failures = append(failures, Failure{"search", "ambiguous search providers: choose a default with 'bashy providers select search --provider NAME' (list them with 'bashy providers search'), or pass --provider NAME to apps discover"})

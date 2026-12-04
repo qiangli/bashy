@@ -1638,3 +1638,23 @@ func TestAmbiguousSearchProvidersNamedOnceAndKeylessContinue(t *testing.T) {
 	if count != 1 { t.Fatalf("ambiguous guidance count=%d failures=%s", count, quote(res.Failures)) }
 	if res.Charges["search-requests"] != 0 { t.Fatalf("ambiguous search counted a request: %s", quote(res.Charges)) }
 }
+
+func TestNoPaidRefusesKeyProvider(t *testing.T) {
+	t.Setenv("BASHY_NO_PAID", "1")
+	c, _ := fixture(t)
+	c.Sources = []Source{{ID: "web", Door: "search", Query: "{topics} apps and tools", QueryCap: 2}}
+	call := func(a []string, _ Limits, _ bool) (map[string]any, error) {
+		if a[1] == "inventory" { return map[string]any{"os": "linux", "rows": []any{}}, nil }
+		if contains(a, "--dry-run") { return map[string]any{"provider": "tavily"}, nil }
+		return map[string]any{"results": []any{}}, nil
+	}
+	fetch := func(u string, _ Limits, _ bool) (string, []byte, error) { return "", nil, errors.New("HTTP 404") }
+	res := discover(Options{Need: "calendar", Max: 10}, "bashy", c, nil, Profile{Interests: []string{"calendar"}}, t.TempDir(), today, Doors{call, fetch})
+	found := false
+	for _, f := range res.Failures { if strings.Contains(f.Reason, "BASHY_NO_PAID=1") { found = true } }
+	if !found || res.Charges["search-requests"] != 0 { t.Fatalf("no-paid refusal: %s charges=%v", quote(res.Failures), res.Charges) }
+}
+
+func TestReasonNamesRateLimit(t *testing.T) {
+	if got := reason(errors.New("rate or access limit (HTTP 403)")); !strings.Contains(got, "rate or access limit") { t.Fatalf("403 reason: %q", got) }
+}
