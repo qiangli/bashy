@@ -11,11 +11,11 @@ tags:
     - approval
     - design-rule
 status: validated
-evidence: 'owner rulings 2026-12-03: ''bashy is for agents''; Sprint 782 triage 10 -> 4 stories (umbrella 1a886014f)'
+evidence: 'owner rulings 2026-12-03: ''bashy is for agents''; Sprint 782 triage 10 -> 4 stories (umbrella 1a886014f); owner ruling 2026-12-04: no terminal step for people'
 source:
     tool: claude-8e9dbea8
 created: "2026-12-03T20:43:54Z"
-updated: "2026-12-03T21:02:15Z"
+updated: "2026-12-04T21:45:00Z"
 ---
 
 **bashy is for agents.** The owner's strongest rule (2026-12-03): "I could not stress it enough and could never overstate it." People work through their agents; bashy is how those agents act.
@@ -26,6 +26,17 @@ updated: "2026-12-03T21:02:15Z"
 - **People approve; they do not operate.** A person's role is a yes or no through the approval chain (agent -> sprint manager -> steward -> human, `bashy approve`), not working through screens. When an agent lacks a permission, it asks for exactly that scope and the owner approves once; it never needs the person to perform the step by hand. Non-delegable risks (deploy, security, credentials, money, delete, access) stay with the human as approvals.
 - **A manual step in a test is a product gap.** If acceptance or a live check needs someone to click through a web page, file it as a gap and fix the product; do not work around it by clicking.
 - **Plans and reviews ask one question.** Every story's acceptance includes "can the user's agent do this end to end, through the bashy CLI or MCP?"
+
+## No terminal step for people (owner, 2026-12-04)
+
+"From now on, no agent should assume a human user would open a terminal and type a command line in the agentic era." The person's agent types; the person decides.
+
+- **The agent runs the command.** A fix, install, update, cleanup or check that an agent can run, it runs. It never ends a report, handoff or todo with "run `...`" for the person.
+- **A decision is an approval, not a command.** When the person must decide, the agent raises it through bashy (`bashy ask`, the board's Needs-you, the approval chain) and the person answers there. Their answer is the input; the agent carries it out.
+- **A human-only guard needs an approval path.** A guard that reserves an action for people (replacing the running shell, credentials, deploys) must let the agent request it and proceed on the person's approval, with the override logged. "Run it from your own terminal" is a missing feature.
+- **Product text follows the same rule.** UI, help and alerts addressed to a person offer an approval or a link, not a shell line to copy.
+
+Cases found on 2026-12-04, filed as gaps: `bashy update` refused agent sessions and told people to run it themselves; the board's Needs-you alert shows a read-only viewer "the shell line that answers it"; agents' reports ended with commands for the operator to type.
 
 ## Example that motivated the page
 
