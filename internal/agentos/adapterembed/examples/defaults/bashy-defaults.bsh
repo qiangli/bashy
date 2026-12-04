@@ -117,6 +117,8 @@ PROG=bashy-defaults
 DEFAULT_COMMANDS="outpost-profile|examples/outpost-profile/outpost-profile.bsh|read,write,exec
 outpost-check|examples/outpost-check/outpost-check.bsh|read,exec,net
 inventory|examples/inventory/inventory.bsh|read,exec
+fix-hub-storage|examples/circle-storage/fix-hub-storage.bsh|read,write,exec,net,priv
+fix-recipient-membership|examples/circle-storage/fix-recipient-membership.bsh|read,write,exec,net,priv,send
 vendor-recheck|examples/vendor-recheck/vendor-recheck.bsh|read,exec,net
 satellite-member|examples/satellite-member/satellite-member.bsh|read,write,exec
 onboard|examples/onboard/onboard.bsh|read,write,exec

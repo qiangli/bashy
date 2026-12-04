@@ -1,0 +1,43 @@
+#!/usr/bin/env -S bashy --bashsharp
+
+~~~skill as guide
+---
+name: fix-hub-storage
+description: Configure missing circle hub storage or verify an existing Git repository.
+metadata:
+  requires: "has=bashy"
+---
+Run `bashy fix-hub-storage CIRCLE [--address HTTPS_URL] [--create]`.
+Supply the owner's approved repository address or request it through Bashy's
+human channel. An owner can authorize creating a private GitHub repository
+at that address with `--create`.
+~~~
+
+set -eu
+
+if [[ $# == 0 ]]; then
+    printf '%s\n' '[hub-storage-not-configured] specify the circle from bashy member list' >&2
+    exit 2
+fi
+
+circle=$1
+shift
+
+if [[ $# == 0 ]]; then
+    if result=$(bashy profile storage verify -- "$circle" 2>&1); then
+        printf '%s\n' "$result"
+        exit 0
+    fi
+    if [[ $result != *'[hub-storage-not-configured]'* ]]; then
+        printf '%s\n' "$result" >&2
+        exit 1
+    fi
+    value_file=$(bashy ask --kind text --name circle-storage-address \
+        --prompt "Choose an existing private Git repository for circle $circle. Every circle member can read every message kept there.")
+    address=
+    IFS= read -r address < "$value_file" || [[ -n $address ]]
+    bashy profile storage set --address "$address" -- "$circle"
+else
+    bashy profile storage set "$@" -- "$circle"
+fi
+bashy profile storage verify -- "$circle"
