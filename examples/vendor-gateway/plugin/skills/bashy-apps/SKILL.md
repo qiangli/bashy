@@ -1,6 +1,6 @@
 ---
 name: bashy-apps
-description: Ask a person which apps they use and then find, add, build and call those apps on their own computer through the dhnt gateway. Use when a connected assistant meets a person for the first time, when they ask whether their assistant can reach one of their everyday apps (messages, calendar, mail, photos, music, notes, work tools), or when they want a new app or tool added and nothing is connected yet.
+description: Find, add, build and call apps on the person's paired computer, and handle pending Bashy app approvals or provider sign-in. Use when a person asks what apps the assistant can reach, wants to connect an app, or an app action stops for a human decision.
 license: BSD-3-Clause
 compatibility: Requires a Streamable HTTP MCP client with OAuth authorization code and PKCE S256, a dhnt account, and at least one of the person's own computers paired and running bashy. The apps tools are served by the general gateway endpoint, not by a shaping-only profile, and they arrive with a later hosted release; until then the on-machine bashy apps verbs are the working path.
 metadata:
@@ -11,10 +11,10 @@ metadata:
 
 # The person's own apps, from the chat
 
-The person's computer does the work. You hold one connector; their profile,
-their apps, their approvals and their audit stay on the machine. Ask before
-every search, sign-in, approval, install and payment, and carry on with what
-is already in place if they decline.
+The person's computer does the work. Their profile, apps, approvals and audit
+stay on the machine. Use their established app and effect scope for routine
+discovery and calls. Ask for scope if it is missing. Leave approval, account
+consent, and other human-only steps to the person.
 
 **Not available yet.** The tools below — `apps_host_list`, `apps_discover`,
 `apps_add`, `apps_build` and the member-host `list_tools` and `run_tool` — need
@@ -120,6 +120,38 @@ changed proposal asks again, and an approval for one digest on one host never
 covers another. No add or build grants spend, destroy or credential effects. A
 `gated` reply is not success; do not report an app as connected until a later
 call shows it is.
+
+### When the action needs a person
+
+Follow Bashy's chain of command. Continue work within the authority the owner
+has delegated. Route a conflict or an approval request through the configured
+chain. Send non-delegable decisions to the authorized person through the review
+route Bashy returns. An approval applies only to the action and scope it
+describes. Keep the host's effect policy and the original caller's permissions
+in force when resuming or delegating work.
+
+1. For a hosted `needs-approval` result, retain the task ID, host, original
+   arguments and idempotency key. If `apps_review` is offered and the client can
+   display its native prompt, call it with the task ID. For local stdio review,
+   use `apps_review` with the full pending approval ID when the tool is offered.
+   Let the person answer in the trusted prompt. Keep approval tokens and
+   continuation state out of chat. Never submit a decision on the person's
+   behalf or use the raw gateway `approve` tool for an app review.
+2. If the client cannot show the prompt, give the person the task ID and the
+   review route Bashy returned. When Bashy directs them to ChatGPT Work, reopen
+   the same pending task there. When Bashy requires host review, direct them to
+   the paired computer. While the action is pending, continue independent work
+   within the existing scope. A dismissal leaves the action pending.
+3. After Bashy records approval, retry the same action with the same arguments
+   and reuse its idempotency key when one was supplied. Verify the result before
+   reporting success. A denial ends this attempt. An expired or changed
+   proposal requires a fresh review before execution.
+
+When a provider requires sign-in or OAuth consent, direct the person to the
+provider page and continue after Bashy reports sign-in complete. For pairing
+that needs a one-time invite, have the person redeem it on their computer.
+Keep passwords, codes, and credentials out of chat. A scripted decision belongs
+only in an isolated test fixture.
 
 ## Using what was added
 

@@ -294,6 +294,14 @@ granted or signed in without `bashy approve`, the approval is bound to the
 digest of what was shown, and no add or build grants spend, destroy or
 credential effects. Tokens stay in `bashy secret`.
 
+Follow Bashy's chain of command for app approvals. Work within the owner's
+delegated scope and escalate conflicts through the configured chain. When a
+decision is reserved for the person, keep the action pending and direct them to
+the trusted `apps_review` prompt if available, or to `bashy approve show <id>`
+on the paired host. Ask them to complete provider sign-in on the provider's
+page. After Bashy records an approval, retry the same action. A denial ends the
+attempt, and a changed or expired request needs a fresh review.
+
 An added app is an ordinary registered command, so every agent on this host
 sees it at once. A vendor assistant connected through the hosted gateway will
 reach it with that gateway's `apps_host_list` / `apps_discover` / `list_tools`
