@@ -392,6 +392,16 @@ func command(argv []string, l Limits, asJSON bool) (map[string]any, error) {
 		return nil, nil
 	}
 	trimmed := strings.TrimSpace(string(b))
+	// A door may print a `warning: ...` line (e.g. site --allow-private)
+	// ahead of its JSON; the JSON document follows it.
+	for strings.HasPrefix(trimmed, "warning: ") {
+		if i := strings.IndexByte(trimmed, '\n'); i >= 0 {
+			trimmed = strings.TrimSpace(trimmed[i+1:])
+		} else {
+			break
+		}
+	}
+	b = []byte(trimmed)
 	if strings.HasPrefix(trimmed, "[") {
 		var rows []map[string]any
 		if err = json.Unmarshal(b, &rows); err != nil {
@@ -465,6 +475,68 @@ func parsePublic(raw string) (*url.URL, error) {
 		return nil, errors.New("expected a public DNS name")
 	}
 	return u, nil
+}
+// isFixtureURL reports a private or loopback HTTP/HTTPS address usable
+// only as a test fixture under BASHY_APPS_TEST_ALLOW_PRIVATE.
+func isFixtureURL(raw string) bool {
+	u, e := url.Parse(raw)
+	if e != nil || u.User != nil || u.Hostname() == "" {
+		return false
+	}
+	if u.Scheme != "http" && u.Scheme != "https" {
+		return false
+	}
+	h := strings.TrimSuffix(strings.ToLower(u.Hostname()), ".")
+	if h == "localhost" || strings.HasSuffix(h, ".localhost") {
+		return true
+	}
+	if a, e := netip.ParseAddr(h); e == nil {
+		a = a.Unmap()
+		return a.IsLoopback() || a.IsPrivate() || a.IsLinkLocalUnicast()
+	}
+	return false
+}
+func fixtureURLString(raw string) string {
+	if !isFixtureURL(raw) {
+		return ""
+	}
+	u, _ := url.Parse(raw)
+	u.Fragment = ""
+	u.Host = strings.ToLower(u.Host)
+	if u.Path == "" {
+		u.Path = "/"
+	}
+	return u.String()
+}
+
+// appURL is publicURL, plus (under the test switch only) a private or
+// loopback fixture address for site/mcp records.
+func appURL(raw string, keys map[string]string) string {
+	if v := publicURL(raw, keys); v != "" {
+		return v
+	}
+	if testAllowPrivate() {
+		return fixtureURLString(raw)
+	}
+	return ""
+}
+func recordFixtureRoute(r Record) bool {
+	for _, f := range r.Evidence {
+		if f.Field == "site_description" {
+			return true
+		}
+		if f.Field == "route" {
+			if k := str(asMap(f.Value)["kind"]); k == "site" || k == "mcp" {
+				return true
+			}
+		}
+		if f.Field == "terms" {
+			if k := str(asMap(f.Value)["route"]); k == "site" || k == "mcp" {
+				return true
+			}
+		}
+	}
+	return false
 }
 func publicURL(raw string, keys map[string]string) string {
 	u, e := parsePublic(raw)
@@ -675,14 +747,20 @@ func validateRecords(f RecordFile) error {
 		return errors.New("invalid record schema")
 	}
 	for _, r := range f.Records {
-		if strings.TrimSpace(r.Name) == "" || publicURL(r.URL, nil) == "" || date(r.Verified).IsZero() || !date(r.Expires).After(date(r.Verified)) {
+		// Under the test switch only, a site/mcp record may carry a
+		// private or loopback fixture address (reported via
+		// test_allow_private in the answer and the audit line).
+		fixture := testAllowPrivate() && recordFixtureRoute(r)
+		urlOK := publicURL(r.URL, nil) != "" || fixture && isFixtureURL(r.URL)
+		if strings.TrimSpace(r.Name) == "" || !urlOK || date(r.Verified).IsZero() || !date(r.Expires).After(date(r.Verified)) {
 			return errors.New("invalid app record")
 		}
 		if r.Publisher != nil && *r.Publisher == "" {
 			return errors.New("invalid app record")
 		}
 		for _, v := range r.Evidence {
-			if !fields[v.Field] || publicURL(v.Source, nil) == "" || date(v.Date).IsZero() {
+			srcOK := publicURL(v.Source, nil) != "" || fixture && isFixtureURL(v.Source)
+			if !fields[v.Field] || !srcOK || date(v.Date).IsZero() {
 				return errors.New("invalid app evidence")
 			}
 		}
@@ -1738,7 +1816,7 @@ func publisherFacts(r Record, address string, publications []Fact, c Config) []F
 // A separately branded documentation host must be attested by the
 // publisher. Curated attestations are never inferred from a search hit.
 func publisherDomain(r Record, address string, current []Fact) bool {
-	if r.Publisher == nil || publicURL(address, nil) == "" {
+	if r.Publisher == nil || appURL(address, nil) == "" {
 		return false
 	}
 	if within(host(address), *r.Publisher) {
@@ -1902,7 +1980,7 @@ func evaluate(r Record, p Profile, needed []string, c Config, day time.Time) Can
 				v.Reason = "Publisher access requires " + access + "; apply through the publisher before adding this route."
 				continue
 			}
-			address := publicURL(str(details["address"]), c.ListingKeys)
+			address := appURL(str(details["address"]), c.ListingKeys)
 			if address == "" {
 				continue
 			}
@@ -1932,7 +2010,7 @@ func evaluate(r Record, p Profile, needed []string, c Config, day time.Time) Can
 			}
 			apiEndpoint := ""
 			if endpoint := str(details["api_endpoint"]); kind == "api" && endpoint != "" {
-				apiEndpoint = publicURL(endpoint, nil)
+				apiEndpoint = appURL(endpoint, nil)
 				if apiEndpoint == "" || !publisherDocument(r, apiEndpoint, current, c) {
 					v.Reason = "The API endpoint could not be verified."
 					continue
@@ -1986,7 +2064,7 @@ func evaluate(r Record, p Profile, needed []string, c Config, day time.Time) Can
 			case site:
 				v.Route, v.NextAction = "site", "add"
 				v.Reason = "Verified publisher and published site terms."
-			case kind == "mcp" && !archived && pinned(details):
+			case kind == "mcp" && !archived && (pinned(details) || testAllowPrivate() && isFixtureURL(address)):
 				v.Route, v.NextAction = kind, "add"
 				v.Reason = "Verified publisher documentation and artifact pins."
 			case kind == "cli" || kind == "channel":
@@ -2784,6 +2862,15 @@ func audit(home, verb, name, status, digest string) error {
 // audit line, and refuses to combine it with an approval decided by a
 // principal that does not look like a fixture identity.
 func testAllowPrivate() bool { return os.Getenv("BASHY_APPS_TEST_ALLOW_PRIVATE") == "1" }
+
+// skillIdentity is a skill admission's verified identity: its content
+// address when it carries one, else its context key.
+func skillIdentity(skill map[string]any) string {
+	if id := str(skill["identity"]); id != "" {
+		return id
+	}
+	return str(skill["context_key"])
+}
 func allowPrivateArgs() []string {
 	if testAllowPrivate() { return []string{"--allow-private"} }
 	return nil
@@ -3206,7 +3293,7 @@ func act(verb, name, bashy, home string, c Config, starters []Record, day time.T
 				asJSON = false
 			}
 			if row.Route == "site" {
-				args = []string{bashy, "site", "explore", row.Address, "--json"}
+				args = append([]string{bashy, "site", "explore", row.Address}, append(allowPrivateArgs(), "--json")...)
 			}
 			if row.Route == "mcp" {
 				args = []string{bashy, "toolbox", "call", row.Command, "--json"}
@@ -3383,7 +3470,7 @@ func act(verb, name, bashy, home string, c Config, starters []Record, day time.T
 		if e != nil {
 			return out, e
 		}
-		if str(asMap(sitePreview["skill"])["name"]) == "" || str(asMap(sitePreview["skill"])["identity"]) == "" {
+		if str(asMap(sitePreview["skill"])["name"]) == "" || skillIdentity(asMap(sitePreview["skill"])) == "" {
 			return out, errors.New("site preview has no verified skill identity")
 		}
 	}
@@ -3466,7 +3553,7 @@ func act(verb, name, bashy, home string, c Config, starters []Record, day time.T
 		if row.Command == "" || row.SiteKB == "" {
 			return out, errors.New("site attach returned incomplete undo details")
 		}
-		if row.Command != str(asMap(sitePreview["skill"])["name"]) || str(asMap(attached["skill"])["identity"]) != str(asMap(sitePreview["skill"])["identity"]) {
+		if row.Command != str(asMap(sitePreview["skill"])["name"]) || skillIdentity(asMap(attached["skill"])) != skillIdentity(asMap(sitePreview["skill"])) {
 			_, _ = call([]string{bashy, "skill", "rm", row.Command}, c.Limits, false)
 			_, _ = call([]string{bashy, "kb", "forget", row.SiteKB, "--user", "--reason", "apps add changed after approval"}, c.Limits, false)
 			return out, errors.New("site changed after approval")

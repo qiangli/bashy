@@ -2,17 +2,58 @@ package apps
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"reflect"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
+
+var (
+	builtOnce sync.Once
+	builtBin  string
+	builtErr  error
+)
+
+// builtBashy builds the current source once so real-door tests exercise
+// the doors in this tree, not a stale installed binary.
+func builtBashy(t *testing.T) string {
+	t.Helper()
+	builtOnce.Do(func() {
+		root, e := filepath.Abs(filepath.Join("..", ".."))
+		if e != nil {
+			builtErr = e
+			return
+		}
+		dir, e := os.MkdirTemp("", "b23-bashy-*")
+		if e != nil {
+			builtErr = e
+			return
+		}
+		builtBin = filepath.Join(dir, "bashy")
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+		defer cancel()
+		cmd := exec.CommandContext(ctx, "go", "build", "-o", builtBin, "./cmd/bashy")
+		cmd.Dir = root
+		cmd.Env = append(os.Environ(), "GOWORK=off")
+		if out, e := cmd.CombinedOutput(); e != nil {
+			builtErr = fmt.Errorf("%v: %s", e, out)
+		}
+	})
+	if builtErr != nil {
+		t.Fatalf("build bashy: %v", builtErr)
+	}
+	return builtBin
+}
 
 func TestGoFence(t *testing.T) {
 	raw, err := os.ReadFile("apps.bsh")
@@ -357,6 +398,19 @@ func addWithApproval(t *testing.T, bashy, home, pathEnv string, extraEnv []strin
 	return first
 }
 
+func runAppsRaw(t *testing.T, bashy, home, pathEnv string, extraEnv []string, verb, name string) (realAction, string) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
+	defer cancel()
+	args := []string{"--bashsharp", "./apps.bsh", verb, "--json", "--", name}
+	cmd := exec.CommandContext(ctx, bashy, args...)
+	cmd.Env = append(realEnv(home, bashy, pathEnv), extraEnv...)
+	out, _ := cmd.CombinedOutput()
+	var res realAction
+	_ = json.Unmarshal([]byte(strings.TrimSpace(string(out))), &res)
+	return res, string(out)
+}
+
 func removeWithApproval(t *testing.T, bashy, home, pathEnv string, extraEnv []string, name string) realAction {
 	t.Helper()
 	first := runAppsReal(t, bashy, home, pathEnv, extraEnv, "remove", name)
@@ -566,5 +620,75 @@ func TestRealCLIAddNoExternalGit(t *testing.T) {
 	}
 	if removed := removeWithApproval(t, bashy, home, pathEnv, nil, "FixtureCLI"); removed.Status != "removed" {
 		t.Fatalf("no-git cli remove: %+v", removed)
+	}
+}
+
+func fixtureSiteServer(t *testing.T) *httptest.Server {
+	t.Helper()
+	skill := "---\nname: fixture-site\ndescription: Read the fixture site\n---\n\nRead the public pages.\n"
+	block := "## For agents {#agents}\n\nRead these site instructions.\n"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/agents.txt":
+			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+			fmt.Fprintf(w, "site: /\ntitle: Fixture\nrevision: rev-1\nindex: /llms.txt\nmarkdown: /guide.md\njson: /guide.json\nmcp: /mcp\nskill: /skill.md\n\n%s", block)
+		case "/":
+			w.Header().Set("Content-Type", "text/markdown")
+			fmt.Fprintf(w, "---\nagent:\n  instructions: Read these site instructions.\n  agents_txt: /agents.txt\n---\n%s", block)
+		case "/guide.md":
+			w.Header().Set("Content-Type", "text/markdown")
+			fmt.Fprint(w, block)
+		case "/guide.json":
+			w.Header().Set("Content-Type", "application/json")
+			fmt.Fprintf(w, `{"revision":"rev-1","agents":{"instructions":"Read these site instructions."},"sections":[{"id":"citation","sha256":"%x","markdown":"The citation text."}]}`, sha256.Sum256([]byte("The citation text.")))
+		case "/.well-known/agent-skills/index.json":
+			fmt.Fprintf(w, `{"version":"0.2.0","skills":[{"name":"fixture-site","type":"skill-md","url":"/skill.md","sha256":"%x"}]}`, sha256.Sum256([]byte(skill)))
+		case "/skill.md":
+			fmt.Fprint(w, skill)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+// B23 Item 2 (real door): with the test switch off a loopback fixture
+// site record is refused; with it on, add ends at the real site attach.
+func TestRealSiteFixtureAllowPrivateBothWays(t *testing.T) {
+	bashy := builtBashy(t)
+	srv := fixtureSiteServer(t)
+	siteURL := srv.URL + "/"
+	seed := func(home string) {
+		seedCatalog(t, home, "FixtureSite", siteURL, "127.0.0.1", []map[string]any{
+			factJSON("publisher", "127.0.0.1", siteURL),
+			factJSON("site_description", map[string]any{"address": siteURL}, siteURL),
+			factJSON("terms", map[string]any{"route": "site", "allows": true}, siteURL),
+		})
+	}
+	pathEnv := filepath.Dir(bashy) + string(os.PathListSeparator) + os.Getenv("PATH")
+	// Off: refused, nothing connected.
+	offHome := t.TempDir()
+	seed(offHome)
+	if res, raw := runAppsRaw(t, bashy, offHome, pathEnv, nil, "add", "FixtureSite"); res.Status == "connected" || strings.Contains(raw, "\"status\":\"connected\"") {
+		t.Fatalf("switch off must refuse fixture site: %s", raw)
+	}
+	// On: attaches through the real site door, check ok, remove undoes it.
+	onHome := t.TempDir()
+	seed(onHome)
+	on := []string{"BASHY_APPS_TEST_ALLOW_PRIVATE=1"}
+	added := addWithApproval(t, bashy, onHome, pathEnv, on, "FixtureSite")
+	if added.Status != "connected" || !added.TestAllowPrivate {
+		t.Fatalf("switch on site add: %+v", added)
+	}
+	audit, err := os.ReadFile(filepath.Join(onHome, "apps", "audit.jsonl"))
+	if err != nil || !strings.Contains(string(audit), "test_allow_private") {
+		t.Fatalf("audit must report test_allow_private: %v %s", err, audit)
+	}
+	if checked := runAppsReal(t, bashy, onHome, pathEnv, on, "check", "FixtureSite"); checked.Status != "ok" {
+		t.Fatalf("fixture site check: %+v", checked)
+	}
+	if removed := removeWithApproval(t, bashy, onHome, pathEnv, on, "FixtureSite"); removed.Status != "removed" {
+		t.Fatalf("fixture site remove: %+v", removed)
 	}
 }
