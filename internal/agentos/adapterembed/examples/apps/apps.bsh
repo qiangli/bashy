@@ -2156,6 +2156,26 @@ func discover(opt Options, bashy string, c Config, starters []Record, p Profile,
 	if len(topics) == 0 {
 		topics = []string{"personal productivity"}
 	}
+	// The need's own terms enter every door's query (the need is the
+	// person's request, not profile data), within each source's cap.
+	if opt.Need != "" {
+		coveredText := strings.Join(topics, " ")
+		for _, t := range p.NeedTopics { coveredText += " " + strings.Join(c.Topics[t], " ") }
+		covered := " " + words(coveredText) + " "
+		stop := map[string]bool{"a": true, "an": true, "the": true, "for": true, "to": true, "at": true, "in": true, "on": true, "of": true, "my": true, "me": true, "i": true, "and": true, "or": true, "with": true, "please": true}
+		var extra []string
+		for i, tok := range strings.Fields(clipped(opt.Need, 512)) {
+			w := words(tok)
+			if w == "" || stop[w] || strings.Contains(covered, " "+w+" ") || contains(extra, w) { continue }
+			// Capitalised mid-sentence words look like names/places: never query them.
+			if i > 0 && len(tok) > 0 && tok[0] >= 'A' && tok[0] <= 'Z' { continue }
+			extra = append(extra, w)
+		}
+		if len(extra) > 0 {
+			if len(extra) > 6 { extra = extra[:6] }
+			topics = append(topics, strings.Join(extra, " "))
+		}
+	}
 	type plannedQuery struct {
 		source Source
 		query  Query
@@ -2313,6 +2333,9 @@ func discover(opt Options, bashy string, c Config, starters []Record, p Profile,
 		}
 		payload, e := reply.payload, reply.err
 		if e != nil {
+			if s.Door == "search" && strings.Contains(strings.ToLower(e.Error()), "ambiguous") {
+				continue // reported once below; no request was counted
+			}
 			failures = append(failures, Failure{s.ID, reason(e)})
 			continue
 		}
@@ -2471,6 +2494,9 @@ func discover(opt Options, bashy string, c Config, starters []Record, p Profile,
 	candidates := observedRank(opt.Recorder,rows, p, needed, c, day)
 	if opt.Max < len(candidates) {
 		candidates = candidates[:opt.Max]
+	}
+	if providerError != nil && strings.Contains(strings.ToLower(providerError.Error()), "ambiguous") {
+		failures = append(failures, Failure{"search", "ambiguous search providers: choose a default with 'bashy providers select search --provider NAME' (list them with 'bashy providers search'), or pass --provider NAME to apps discover"})
 	}
 	result.Candidates = candidates
 	result.Failures = failures
@@ -3692,7 +3718,7 @@ func run() error {
 	res.Estimate=estimate
 	if !*dry { res.ActualMS=time.Since(started).Milliseconds() }
 	res.StepTimings=recorder.snapshot()
-	recorder.export(bashy,"discover")
+	if !*dry { recorder.export(bashy,"discover") }
 	if *asJSON {
 		fmt.Println(quote(res))
 		return nil
@@ -3975,7 +4001,7 @@ func runAction(verb string, args []string) error {
 	estimate:=estimateFor(bashy,verb)
 	recorder:=&stepRecorder{}
 	recorder.begin(started,estimate)
-	defer recorder.export(bashy,verb)
+	if !dry { defer recorder.export(bashy,verb) }
 	actionRecorder=recorder
 	defer func(){ actionRecorder=nil }()
 	out, e := act(verb, name, bashy, home, c, rf.Records, time.Now().UTC().Truncate(24*time.Hour), dry, observeDoors(Doors{Call: command, Fetch: fetch},recorder,verb), route)
@@ -4034,6 +4060,11 @@ func runAction(verb string, args []string) error {
 		fmt.Printf(" — %s", out.Reason)
 	}
 	fmt.Println()
+	if dry && len(out.Command) > 0 {
+		fmt.Printf("Would register: %s\n", strings.Join(out.Command, " "))
+		fmt.Printf("Effects: route=%s name=%s\n", out.Route, out.Name)
+		if out.Digest != "" { fmt.Printf("Digest: %s\n", out.Digest) }
+	}
 	if out.Approval != "" && out.Status == "gated" {
 		fmt.Printf("Approve %s, then repeat apps %s %q\n", out.Approval, verb, name)
 	}

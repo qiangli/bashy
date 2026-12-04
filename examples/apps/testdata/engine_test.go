@@ -1610,3 +1610,31 @@ func TestOpenAPIDocumentSetsAPIRouteAndAccess(t *testing.T) {
 		})
 	}
 }
+
+func TestNeedTermsEnterQueries(t *testing.T) {
+	c, s := fixture(t)
+	d := &fake{}
+	res := discover(Options{Need: "underwater basket weaving", DryRun: true, Max: 10}, "bashy", c, s, Profile{}, t.TempDir(), today, Doors{d.call, d.fetch})
+	found := false
+	for _, q := range res.Queries { if strings.Contains(q.Query, "underwater basket weaving") { found = true } }
+	if !found { t.Fatalf("need terms missing from queries: %s", quote(res.Queries)) }
+}
+
+func TestAmbiguousSearchProvidersNamedOnceAndKeylessContinue(t *testing.T) {
+	c, _ := fixture(t)
+	c.Sources = []Source{{ID: "web", Door: "search", Query: "{topics} apps and tools", QueryCap: 2}}
+	call := func(a []string, _ Limits, _ bool) (map[string]any, error) {
+		switch a[1] {
+		case "inventory": return map[string]any{"os": "linux", "rows": []any{}}, nil
+		case "search": return nil, errors.New("ambiguous search providers: tavily, brave")
+		case "toolbox": return map[string]any{"candidates": []any{}}, nil
+		}
+		return map[string]any{}, nil
+	}
+	fetch := func(u string, _ Limits, _ bool) (string, []byte, error) { return "", nil, errors.New("HTTP 404") }
+	res := discover(Options{Need: "calendar", Max: 10}, "bashy", c, nil, Profile{Interests: []string{"calendar"}}, t.TempDir(), today, Doors{call, fetch})
+	count := 0
+	for _, f := range res.Failures { if strings.Contains(f.Reason, "bashy providers select search --provider NAME") { count++ } }
+	if count != 1 { t.Fatalf("ambiguous guidance count=%d failures=%s", count, quote(res.Failures)) }
+	if res.Charges["search-requests"] != 0 { t.Fatalf("ambiguous search counted a request: %s", quote(res.Charges)) }
+}
