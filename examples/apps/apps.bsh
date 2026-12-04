@@ -2899,6 +2899,13 @@ func act(verb, name, bashy, home string, c Config, starters []Record, day time.T
 					return out, nil
 				}
 			}
+			if row.Route == "channel" {
+				if _, er := call([]string{bashy, "commands", "verify", row.Command}, c.Limits, true); er != nil {
+					out.Status = "failed"
+					out.Reason = reason(er)
+					return out, nil
+				}
+			}
 			args := []string{bashy, "commands", "verify", row.Command}
 			asJSON := true
 			if row.Route == "channel" {
@@ -2962,6 +2969,9 @@ func act(verb, name, bashy, home string, c Config, starters []Record, day time.T
 		}
 		if _, e = call(args, c.Limits, false); e != nil {
 			return out, e
+		}
+		if row.Route == "channel" {
+			if _, e = doors.Call([]string{bashy, "commands", "rm", row.Command}, c.Limits, false); e != nil { return out, e }
 		}
 		if row.Route == "site" {
 			if _, e = doors.Call([]string{bashy, "kb", "forget", row.SiteKB, "--user", "--reason", "apps remove " + name}, c.Limits, false); e != nil {
@@ -3117,8 +3127,15 @@ func act(verb, name, bashy, home string, c Config, starters []Record, day time.T
 	if verb == "build" {
 		return buildAction(out, v, bashy, home, c, doors)
 	}
+	if v.Route == "channel" {
+		// The feed adapter owns delivery. This registered inspection command gives
+		// the resulting app a command identity that bashy shape can address.
+		register := []string{bashy, "commands", "add", actionCommandName(name), "--set", "exec.0=" + bashy, "--set", "exec.1=feed", "--set", "exec.2=channel", "--set", "exec.3=list"}
+		if _, e = doors.Call(register, c.Limits, false); e != nil { return out, e }
+	}
 	attached, e := call(out.Command, c.Limits, v.Route == "site" || v.Route == "mcp")
 	if e != nil {
+		if v.Route == "channel" { _, _ = doors.Call([]string{bashy, "commands", "rm", actionCommandName(name)}, c.Limits, false) }
 		return out, e
 	}
 	row := Connected{Name: name, Route: v.Route, Level: "A1", AddedAt: time.Now().UTC().Format(time.RFC3339), CatalogURL: v.URL, Address: str(asMap(v.Artifact)["address"]), Digest: out.Digest, SourceDigest: out.Digest, Command: actionCommandName(name), SecretNames: []string{}}
@@ -3147,7 +3164,10 @@ func act(verb, name, bashy, home string, c Config, starters []Record, day time.T
 	}
 	if e = atomicJSON(connectedPath(home, name), row); e != nil {
 		if v.Route == "cli" { _, _ = doors.Call([]string{bashy, "commands", "rm", row.Command}, c.Limits, false) }
-		if v.Route == "channel" { _, _ = doors.Call([]string{bashy, "feed", "channel", "rm", row.Command}, c.Limits, false) }
+		if v.Route == "channel" {
+			_, _ = doors.Call([]string{bashy, "feed", "channel", "rm", row.Command}, c.Limits, false)
+			_, _ = doors.Call([]string{bashy, "commands", "rm", row.Command}, c.Limits, false)
+		}
 		if v.Route == "mcp" {
 			_, _ = call([]string{bashy, "toolbox", "rm", row.Command}, c.Limits, false)
 		}

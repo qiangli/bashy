@@ -1468,13 +1468,15 @@ func TestChannelCandidateRegistersWithoutDeletingSecret(t *testing.T) {
 	if err != nil || pending.Status != "gated" || f.saw("feed", "channel", "add") { t.Fatalf("pending: %s %v", quote(pending), err) }
 	f.approved = true
 	added, err := act("add", "Aspen", "bashy", home, c, []Record{record}, today, false, doors)
-	if err != nil || added.Status != "connected" || !f.saw("feed", "channel", "add", actionCommandName("Aspen")) { t.Fatalf("added: %s %v", quote(added), err) }
+	if err != nil || added.Status != "connected" || !f.saw("feed", "channel", "add", actionCommandName("Aspen")) || !f.saw("commands", "add", actionCommandName("Aspen")) { t.Fatalf("added: %s %v", quote(added), err) }
 	listed, err := act("list", "", "bashy", home, c, nil, today, false, doors)
 	if err != nil || len(listed.Connected) != 1 || listed.Connected[0].Route != "channel" { t.Fatalf("list: %s %v", quote(listed), err) }
 	checked, err := act("check", "Aspen", "bashy", home, c, nil, today, false, doors)
 	if err != nil || checked.Status != "ok" { t.Fatalf("check: %s %v", quote(checked), err) }
+	shape, err := act("shape", "Aspen", "bashy", home, c, nil, today, false, doors)
+	if err != nil || shape.Status != "next_step" || !reflect.DeepEqual(shape.Command, []string{"bashy", "shape", "wish", actionCommandName("Aspen")}) { t.Fatalf("shape: %s %v", quote(shape), err) }
 	removed, err := act("remove", "Aspen", "bashy", home, c, nil, today, false, doors)
-	if err != nil || removed.Status != "removed" || !f.saw("feed", "channel", "rm", actionCommandName("Aspen")) || f.saw("secret", "rm") { t.Fatalf("remove: %s %v", quote(removed), err) }
+	if err != nil || removed.Status != "removed" || !f.saw("feed", "channel", "rm", actionCommandName("Aspen")) || !f.saw("commands", "rm", actionCommandName("Aspen")) || f.saw("secret", "rm") { t.Fatalf("remove: %s %v", quote(removed), err) }
 }
 
 func TestWeakDocumentsAndRestrictedAccessRemainGuides(t *testing.T) {
