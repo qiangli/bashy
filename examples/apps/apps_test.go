@@ -382,7 +382,15 @@ func realEnv(home, bashy, pathEnv string) []string {
 		}
 	}
 	script, _ := filepath.Abs("./apps.bsh")
-	return append(base, "GOPROXY=off", "BASHY_HOME="+home, "BASHY_ASK_DIR="+filepath.Join(home, "ask"), "BASHY_ASK_NO_SOCKET=1", "GOWORK=off", "BASHY_PRINCIPAL=dhnt:human/fixture-owner", "BASHY_SCRIPT_PATH="+script, "APPS_BASHY_BIN="+bashy, "HOME="+home, "PATH="+pathEnv)
+	env := append(base, "BASHY_HOME="+home, "BASHY_ASK_DIR="+filepath.Join(home, "ask"), "BASHY_ASK_NO_SOCKET=1", "GOWORK=off", "BASHY_PRINCIPAL=dhnt:human/fixture-owner", "BASHY_SCRIPT_PATH="+script, "APPS_BASHY_BIN="+bashy, "HOME="+home, "PATH="+pathEnv)
+	// Cold adapter doors build their Go fences on first use; in a clean
+	// environment (env -i: HOME, PATH, TMPDIR only) that needs the module
+	// proxy, so GOPROXY is inherited when set and left to the Go default
+	// when it is not, never forced off.
+	if gp := os.Getenv("GOPROXY"); gp != "" {
+		env = append(env, "GOPROXY="+gp)
+	}
+	return env
 }
 
 func approveReal(t *testing.T, bashy, home, pathEnv, id string) {
