@@ -133,10 +133,12 @@ Codex (`~/.codex/config.toml`):
 For a trusted local client with MCP form elicitation, append
 `"--app-approval-user", "USER"` to `args`, using the name Bashy assigns to the
 human who owns the app approval queue. This explicitly trusts that client to
-present approval prompts and return the user's choice. `apps_review` takes the
+present approval prompts and return the user's choice. Configure the client to
+use a human reviewer for these prompts. `apps_review` takes the
 full pending approval ID. It shows the plan digest and records the decision on
 this host. After approval, retry the original app action. A client without
-form elicitation leaves the approval pending.
+form elicitation leaves the approval pending. Requests with destroy, spend,
+credential, or privileged effects use the approval interface on the Bashy host.
 
 OpenCode (`opencode.json`):
 

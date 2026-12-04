@@ -2,8 +2,12 @@ package agentos
 
 import (
 	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	mcp "github.com/modelcontextprotocol/go-sdk/mcp"
 	yokemcp "github.com/qiangli/yoke/mcp"
@@ -43,16 +47,19 @@ func TestMCPAppReviewSurvivesRegisteredToolRefresh(t *testing.T) {
 func TestMCPAppReviewNeedsClientDecision(t *testing.T) {
 	for _, tc := range []struct {
 		name, action, decision, owner, want string
-		protocol                            string
-		forged                              bool
+		protocol, risk                      string
+		forged, expired, urlOnly            bool
 	}{
 		{name: "allow", action: "accept", decision: "allow", owner: "fixture", want: "allow"},
 		{name: "legacy allow", action: "accept", decision: "allow", owner: "fixture", want: "allow", protocol: "2025-11-25"},
 		{name: "decline", action: "decline", owner: "fixture", want: "deny"},
 		{name: "cancel", action: "cancel", owner: "fixture"},
 		{name: "unsupported", owner: "fixture"},
+		{name: "URL-only", owner: "fixture", urlOnly: true},
 		{name: "wrong owner", action: "accept", decision: "allow", owner: "someone-else"},
 		{name: "forged response", owner: "fixture", forged: true},
+		{name: "expired", owner: "fixture", expired: true},
+		{name: "privileged", owner: "fixture", risk: "spend"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv("BASHY_ASK_DIR", t.TempDir())
@@ -60,12 +67,26 @@ func TestMCPAppReviewNeedsClientDecision(t *testing.T) {
 			t.Setenv("BASHY_ASK_NO_SOCKET", "1")
 			t.Setenv("BASHY_PRINCIPAL", "fixture")
 			digest := strings.Repeat("a", 64)
-			r, err := ask.RaiseNeed(ask.NeedSpec{
+			spec := ask.NeedSpec{
 				Kind: ask.NeedApproval, Title: "Allow apps add Calendar?", Key: "apps-add-" + digest,
 				Refs: []string{"digest:sha256:" + digest}, Options: []ask.ApprovalOption{{ID: "allow", Name: "Allow"}},
-			})
+			}
+			if tc.risk != "" {
+				spec.Risk = []string{tc.risk}
+			}
+			r, err := ask.RaiseNeed(spec)
 			if err != nil {
 				t.Fatal(err)
+			}
+			if tc.expired {
+				r.Expires = time.Now().Add(-time.Minute)
+				data, err := json.Marshal(r)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(ask.Dir(), r.ID, "request.json"), data, 0o600); err != nil {
+					t.Fatal(err)
+				}
 			}
 			ctx := t.Context()
 			server := mcp.NewServer(&mcp.Implementation{Name: "bashy", Version: "test"}, nil)
@@ -75,6 +96,9 @@ func TestMCPAppReviewNeedsClientDecision(t *testing.T) {
 				t.Fatal(err)
 			}
 			opts := &mcp.ClientOptions{}
+			if tc.urlOnly {
+				opts.Capabilities = &mcp.ClientCapabilities{Elicitation: &mcp.ElicitationCapabilities{URL: &mcp.URLElicitationCapabilities{}}}
+			}
 			var prompted bool
 			if tc.action != "" {
 				opts.ElicitationHandler = func(_ context.Context, req *mcp.ElicitRequest) (*mcp.ElicitResult, error) {
@@ -107,6 +131,13 @@ func TestMCPAppReviewNeedsClientDecision(t *testing.T) {
 			}
 			if decision, ok := ask.LoadDecision(r.ID); ok != (tc.want != "") || decision.Verdict != tc.want {
 				t.Fatalf("recorded decision = %+v, %t, want %q", decision, ok, tc.want)
+			}
+			if tc.want != "" {
+				prompted = false
+				repeat, err := session.CallTool(ctx, params)
+				if err != nil || !repeat.IsError || prompted {
+					t.Fatalf("the decided approval was opened again: %+v, %v", repeat, err)
+				}
 			}
 		})
 	}

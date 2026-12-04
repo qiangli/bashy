@@ -118,7 +118,11 @@ func registerMCPAppReview(server *mcp.Server, human string) {
 		}); err != nil {
 			return mcpGatewayRefusal("could not record this app approval decision"), nil, nil
 		}
-		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "App review recorded: " + verdict}}}, nil, nil
+		message := "App review recorded: " + verdict
+		if verdict == ask.VerdictAllow {
+			message += ". Retry the original app action with the same arguments."
+		}
+		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: message}}}, nil, nil
 	})
 }
 
@@ -139,6 +143,11 @@ func loadMCPAppReview(id, human string) (ask.Request, string, error) {
 	}
 	if _, decided := ask.LoadDecision(id); decided {
 		return ask.Request{}, "", ask.ErrDecided
+	}
+	for _, effect := range []string{atlas.EffDestroy, atlas.EffSpend, atlas.EffCred, atlas.EffPriv} {
+		if slices.Contains(need.Risk, effect) || slices.Contains(r.Approval.Effects, effect) {
+			return ask.Request{}, "", fmt.Errorf("this privileged approval must be reviewed on the Bashy host")
+		}
 	}
 	return r, key[2], nil
 }
