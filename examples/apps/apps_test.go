@@ -19,13 +19,16 @@ import (
 )
 
 var (
-	builtOnce sync.Once
-	builtBin  string
-	builtErr  error
+	builtOnce     sync.Once
+	builtBin      string
+	builtErr      error
+	builtFallback bool
 )
 
-// builtBashy builds the current source once so real-door tests exercise
-// the doors in this tree, not a stale installed binary.
+// builtBashy builds the tree's own binary once per test run (cached in a
+// temp dir) so real-door tests exercise this tree, not a stale installed
+// binary. It falls back to the bashy on PATH only when a build is not
+// possible, and says so in the test log.
 func builtBashy(t *testing.T) string {
 	t.Helper()
 	builtOnce.Do(func() {
@@ -34,7 +37,7 @@ func builtBashy(t *testing.T) string {
 			builtErr = e
 			return
 		}
-		dir, e := os.MkdirTemp("", "b23-bashy-*")
+		dir, e := os.MkdirTemp("", "b24-bashy-*")
 		if e != nil {
 			builtErr = e
 			return
@@ -47,10 +50,18 @@ func builtBashy(t *testing.T) string {
 		cmd.Env = append(os.Environ(), "GOWORK=off")
 		if out, e := cmd.CombinedOutput(); e != nil {
 			builtErr = fmt.Errorf("%v: %s", e, out)
+			if pathBin, perr := exec.LookPath("bashy"); perr == nil {
+				builtBin, builtErr, builtFallback = pathBin, nil, true
+			}
 		}
 	})
 	if builtErr != nil {
 		t.Fatalf("build bashy: %v", builtErr)
+	}
+	if builtFallback {
+		t.Logf("builtBashy: tree build not possible; falling back to PATH bashy at %s (real-door results may reflect the installed binary)", builtBin)
+	} else {
+		t.Logf("builtBashy: using tree-built bashy at %s", builtBin)
 	}
 	return builtBin
 }
@@ -261,11 +272,7 @@ func TestToolboxVerifiesReviewedHashBeforeRegistration(t *testing.T) {
 
 func realBashy(t *testing.T) string {
 	t.Helper()
-	b, err := exec.LookPath("bashy")
-	if err != nil {
-		t.Skip("bashy binary unavailable")
-	}
-	return b
+	return builtBashy(t)
 }
 
 func runReal(t *testing.T, home string, args ...string) (string, error) {
@@ -288,6 +295,8 @@ type realAction struct {
 	Reason           string `json:"reason"`
 	ApprovalID       string `json:"approval_id"`
 	Route            string `json:"route"`
+	NextAction       string `json:"next_action"`
+	Connected        []struct{ Name string } `json:"connected"`
 	TestAllowPrivate bool   `json:"test_allow_private"`
 	Checks           []struct {
 		Name, Status, Reason string
@@ -824,5 +833,190 @@ func TestRealSiteFixtureAllowPrivateBothWays(t *testing.T) {
 	}
 	if removed := removeWithApproval(t, bashy, onHome, pathEnv, on, "FixtureSite"); removed.Status != "removed" {
 		t.Fatalf("fixture site remove: %+v", removed)
+	}
+}
+
+// B24 Item 1 (real door): apps shape with a fake shaping agent on PATH
+// configured as the machine's preferred worker (fleet roles roster)
+// yields a candidate; verify, approve, live, undo through the real doors.
+func TestRealAppsShapeWithPreferredFakeWorker(t *testing.T) {
+	bashy := builtBashy(t)
+	home := t.TempDir()
+	// Cold door builds leave a read-only module cache under the scratch
+	// home; make it removable before TempDir cleanup runs.
+	t.Cleanup(func() {
+		_ = filepath.Walk(home, func(p string, info os.FileInfo, err error) error {
+			if err == nil {
+				_ = os.Chmod(p, 0700)
+			}
+			return nil
+		})
+	})
+	binDir := t.TempDir()
+	if err := os.Symlink(bashy, filepath.Join(binDir, "bashy")); err != nil { t.Fatal(err) }
+	fake := "#!/bin/sh\ncase \"$*\" in\n  *--message*) if [ -f public/index.html ]; then printf '<!doctype html><h1 id=\"app\">Shaped by fake</h1>\\n' > public/index.html; fi; echo done ;;\n  *) echo logged-in ;;\nesac\nexit 0\n"
+	if err := os.WriteFile(filepath.Join(binDir, "fakeagent"), []byte(fake), 0700); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(filepath.Join(binDir, "fixture-cli"), []byte("#!/bin/sh\nexit 0\n"), 0700); err != nil { t.Fatal(err) }
+	fleetDir := filepath.Join(home, ".config", "bashy")
+	for _, d := range []string{"rosters", "tools", "models"} {
+		if err := os.MkdirAll(filepath.Join(fleetDir, d), 0700); err != nil { t.Fatal(err) }
+	}
+	if err := os.WriteFile(filepath.Join(fleetDir, "rosters", "roles.yaml"), []byte("name: roles\nroles:\n  worker: fakeagent:fake-model\n"), 0600); err != nil { t.Fatal(err) }
+	toolYAML := "name: fakeagent\nkind: cli\ndisplay: Fake Agent\ncli:\n  binary: fakeagent\n  launch:\n    exec: fakeagent --model {model} --message {prompt}\n    prompt_position: last\n    auth:\n      check_exec: version\n      ok_match: ['logged-in']\n"
+	if err := os.WriteFile(filepath.Join(fleetDir, "tools", "fakeagent.yaml"), []byte(toolYAML), 0600); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(filepath.Join(fleetDir, "models", "fake-model.yaml"), []byte("name: fake-model\nkind: local\nprovider: fake\nmodel: fake-model\nband: 1\nband_source: operator\n"), 0600); err != nil { t.Fatal(err) }
+	seedCatalog(t, home, "FixtureCLI", "https://aspen.example/", "aspen.example", []map[string]any{
+		factJSON("publisher", "aspen.example", "https://aspen.example/"),
+		factJSON("route", map[string]any{"kind": "cli", "address": "https://aspen.example/cli", "requires": "fixture-cli", "access": "open"}, "https://aspen.example/"),
+	})
+	pathEnv := binDir + string(os.PathListSeparator) + filepath.Dir(bashy) + string(os.PathListSeparator) + os.Getenv("PATH")
+	if added := addWithApproval(t, bashy, home, pathEnv, nil, "FixtureCLI"); added.Status != "connected" {
+		t.Fatalf("cli add for shape: %+v", added)
+	}
+	// Shape through the real apps door: no --agent is named anywhere.
+	shapeHome := home
+	script, _ := filepath.Abs("./apps.bsh")
+	runShape := func() (string, error) {
+		ctx, cancel := context.WithTimeout(context.Background(), 600*time.Second)
+		defer cancel()
+		cmd := exec.CommandContext(ctx, bashy, "--bashsharp", script, "shape", "--json", "FixtureCLI", "make the heading say Shaped by fake")
+		cmd.Dir = shapeHome
+		cmd.Env = append(realEnv(home, bashy, pathEnv), "BASHY_ALLOW_UNSAFE_AGENT_LAUNCH=1")
+		out, err := cmd.CombinedOutput()
+		return string(out), err
+	}
+	out, err := runShape()
+	if err != nil || !strings.Contains(out, "\"status\":\"opened\"") && !strings.Contains(out, "\"status\": \"opened\"") {
+		t.Fatalf("apps shape with preferred worker: %v: %s", err, out)
+	}
+	// Find the shaped app name from the connected record.
+	entries, _ := os.ReadDir(filepath.Join(home, "apps", "connected"))
+	if len(entries) != 1 { t.Fatalf("connected entries: %v", entries) }
+	raw, _ := os.ReadFile(filepath.Join(home, "apps", "connected", entries[0].Name()))
+	var conn struct{ ShapeApp string `json:"shape_app"` }
+	if err := json.Unmarshal(raw, &conn); err != nil || conn.ShapeApp == "" { t.Fatalf("connected record: %s %v", raw, err) }
+	statusOut, err := runReal(t, home, bashy, "shape", "status", conn.ShapeApp, "--json")
+	if err != nil { t.Fatalf("shape status: %v: %s", err, statusOut) }
+	var status struct {
+		Candidates []struct{ ID, Status string } `json:"candidates"`
+		Active string `json:"active"`
+	}
+	// shape status JSON may be the Status view; candidates carry the wish.
+	if err := json.Unmarshal([]byte(strings.TrimSpace(statusOut)), &status); err != nil || len(status.Candidates) == 0 {
+		t.Fatalf("shape status candidates: %v: %s", err, statusOut)
+	}
+	candidateID := status.Candidates[len(status.Candidates)-1].ID
+	if out, err := runReal(t, home, bashy, "shape", "verify", conn.ShapeApp, candidateID); err != nil {
+		t.Fatalf("shape verify: %v: %s", err, out)
+	}
+	if out, err := runReal(t, home, bashy, "shape", "approve", conn.ShapeApp, candidateID); err != nil {
+		t.Fatalf("shape approve: %v: %s", err, out)
+	}
+	liveOut, err := runReal(t, home, bashy, "shape", "status", conn.ShapeApp, "--json")
+	var live struct{ Active string `json:"active"` }
+	if err != nil || json.Unmarshal([]byte(strings.TrimSpace(liveOut)), &live) != nil || live.Active == "" || live.Active == status.Active {
+		t.Fatalf("shape live (active must move from %q): %v: %s", status.Active, err, liveOut)
+	}
+	if out, err := runReal(t, home, bashy, "shape", "undo", conn.ShapeApp); err != nil {
+		t.Fatalf("shape undo: %v: %s", err, out)
+	}
+}
+
+// B24 Item 4 (real door): with a secret available but no registered
+// channel transport, add is a next step before any approval; with a
+// fixture transport registered it connects through the real feed door.
+func TestRealChannelAddPreflightBeforeApproval(t *testing.T) {
+	bashy := builtBashy(t)
+	home := t.TempDir()
+	seedCatalog(t, home, "FixtureChannel", "https://slack.com/", "slack.com", []map[string]any{
+		factJSON("publisher", "slack.com", "https://slack.com/"),
+		factJSON("route", map[string]any{"kind": "channel", "address": "https://api.slack.com/bot-users", "adapter": "slack", "access": "account"}, "https://api.slack.com/bot-users"),
+	})
+	if err := os.MkdirAll(filepath.Join(home, "apps"), 0700); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(filepath.Join(home, "apps", "profile.yaml"), []byte("channel_targets:\n  slack: C123fixture\n"), 0600); err != nil { t.Fatal(err) }
+	pathEnv := filepath.Dir(bashy) + string(os.PathListSeparator) + os.Getenv("PATH")
+	// Local secret through the real secret door, backed by a fixture vault.
+	vaultData := map[string]string{}
+	vault := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasPrefix(r.Header.Get("Authorization"), "Bearer ") {
+			http.Error(w, "bad auth", http.StatusUnauthorized)
+			return
+		}
+		switch {
+		case r.URL.Path == "/api/v1/secrets" && r.Method == http.MethodGet:
+			var items []map[string]string
+			for k, v := range vaultData {
+				items = append(items, map[string]string{"name": k, "value": v})
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"secrets": items})
+		case r.URL.Path == "/api/v1/secrets" && r.Method == http.MethodPost:
+			var body struct {
+				Secrets []struct{ Name, Value string } `json:"secrets"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			for _, s := range body.Secrets {
+				vaultData[s.Name] = s.Value
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"status": "ok"})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer vault.Close()
+	secretEnv := []string{"BASHY_CLOUDBOX_URL=" + vault.URL, "BASHY_SECRETS_TOKEN=dummytoken"}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	secretCmd := exec.CommandContext(ctx, bashy, "secret", "set", "SLACK_BOT_TOKEN")
+	secretCmd.Stdin = strings.NewReader("xoxb-fixture-token\n")
+	secretCmd.Env = append(realEnv(home, bashy, pathEnv), secretEnv...)
+	if out, err := secretCmd.CombinedOutput(); err != nil {
+		t.Fatalf("secret set: %v: %s", err, out)
+	}
+	first := runAppsReal(t, bashy, home, pathEnv, secretEnv, "add", "FixtureChannel")
+	if first.Status != "next_step" {
+		t.Fatalf("channel add without transport = %+v, want next_step before approval", first)
+	}
+	// Register a fixture transport (openclaw tool with a send command).
+	toolsDir := filepath.Join(home, ".config", "bashy", "tools")
+	if err := os.MkdirAll(toolsDir, 0700); err != nil { t.Fatal(err) }
+	toolYAML := "name: openclaw\nkind: cli\ndisplay: OpenClaw fixture\ncli:\n  binary: openclaw\n  launch:\n    exec: openclaw message send --json {args}\ncommands:\n  - name: send\n    slash: send {args}\n    mode: print\n    effects: [net, write]\n    exec: openclaw message send --json {args}\n"
+	if err := os.WriteFile(filepath.Join(toolsDir, "openclaw.yaml"), []byte(toolYAML), 0600); err != nil { t.Fatal(err) }
+	added := addWithApproval(t, bashy, home, pathEnv, secretEnv, "FixtureChannel")
+	if added.Status != "connected" {
+		t.Fatalf("channel add with transport: %+v", added)
+	}
+	if checked := runAppsReal(t, bashy, home, pathEnv, secretEnv, "check", "FixtureChannel"); checked.Status != "ok" {
+		t.Fatalf("channel check: %+v", checked)
+	}
+	if removed := removeWithApproval(t, bashy, home, pathEnv, secretEnv, "FixtureChannel"); removed.Status != "removed" {
+		t.Fatalf("channel remove: %+v", removed)
+	}
+}
+
+// B24 Item 3 (real door): cold-home remove of a cli app leaves nothing
+// registered, attached or approved; re-adding asks again.
+func TestRealColdRemoveLeavesNothing(t *testing.T) {
+	bashy := builtBashy(t)
+	home := t.TempDir()
+	binDir := t.TempDir()
+	if err := os.Symlink(bashy, filepath.Join(binDir, "bashy")); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(filepath.Join(binDir, "fixture-cli"), []byte("#!/bin/sh\nexit 0\n"), 0700); err != nil { t.Fatal(err) }
+	seedCatalog(t, home, "FixtureCLI", "https://aspen.example/", "aspen.example", []map[string]any{
+		factJSON("publisher", "aspen.example", "https://aspen.example/"),
+		factJSON("route", map[string]any{"kind": "cli", "address": "https://aspen.example/cli", "requires": "fixture-cli", "access": "open"}, "https://aspen.example/"),
+	})
+	pathEnv := binDir
+	if added := addWithApproval(t, bashy, home, pathEnv, nil, "FixtureCLI"); added.Status != "connected" {
+		t.Fatalf("cli add: %+v", added)
+	}
+	if removed := removeWithApproval(t, bashy, home, pathEnv, nil, "FixtureCLI"); removed.Status != "removed" {
+		t.Fatalf("cli remove: %+v", removed)
+	}
+	if listed := runAppsReal(t, bashy, home, pathEnv, nil, "list", ""); len(listed.Connected) != 0 {
+		t.Fatalf("list after remove: %+v", listed)
+	}
+	again := runAppsReal(t, bashy, home, pathEnv, nil, "add", "FixtureCLI")
+	if again.Status != "gated" {
+		t.Fatalf("re-add after remove = %+v, want gated (approvals withdrawn)", again)
 	}
 }

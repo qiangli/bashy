@@ -1851,3 +1851,67 @@ func TestChannelSecretAnswerNamesLocalSetupCommand(t *testing.T) {
 	added, err := act("add", "Aspen", "bashy", home, c, []Record{rec}, today, false, Doors{Call: withSecret, Fetch: f.fetch})
 	if err != nil || added.Status != "connected" { t.Fatalf("attach with local secret store: %s %v", quote(added), err) }
 }
+
+// B24 Item 5: every door failure carries door name, command shape (no
+// secrets) and the first line of the door's own error output, capped.
+func TestDoorErrorCarriesNameShapeAndFirstLine(t *testing.T) {
+	err := doorError([]string{"bashy", "feed", "channel", "add", "app-x", "--args", "--token hunter2"}, 1, "feed: channel \"app-x\": toolcmd: unknown tool\nsecond line")
+	s := err.Error()
+	for _, want := range []string{"door feed", "status 1", "bashy feed channel add app-x", "toolcmd: unknown tool"} {
+		if !strings.Contains(s, want) { t.Fatalf("door error %q missing %q", s, want) }
+	}
+	if strings.Contains(s, "hunter2") || strings.Contains(s, "second line") { t.Fatalf("door error leaked or uncapped: %q", s) }
+	if !isDoorExit(err, 1) || isDoorExit(err, 127) { t.Fatalf("isDoorExit: %v", err) }
+}
+
+// B24 Item 3: every door remove calls gets the first-call limit, and a
+// failed detach says exactly what is left and how to finish.
+func TestRemoveUsesFirstCallLimitsAndReportsLeftovers(t *testing.T) {
+	c, _ := fixture(t)
+	h := filepath.Join(t.TempDir(), "apps")
+	row := Connected{Name: "Aspen", Route: "mcp", Command: actionCommandName("Aspen"), Digest: strings.Repeat("a", 64), SourceDigest: strings.Repeat("b", 64)}
+	if e := atomicJSON(connectedPath(h, "Aspen"), row); e != nil { t.Fatal(e) }
+	f := &actionFake{approved: true}
+	var limits []float64
+	call := func(a []string, l Limits, asJSON bool) (map[string]any, error) {
+		limits = append(limits, l.Seconds)
+		return f.call(a, l, asJSON)
+	}
+	removed, e := act("remove", "Aspen", "bashy", h, c, nil, today, false, Doors{Call: call, Fetch: f.fetch})
+	if e != nil || removed.Status != "removed" { t.Fatalf("remove: %s %v", quote(removed), e) }
+	if len(limits) == 0 { t.Fatal("remove made no door calls") }
+	for _, s := range limits { if s < 60 { t.Fatalf("remove door call used ordinary limit %v, want first-call limit", s) } }
+	// Failed detach: record stays, answer names what is left.
+	if e := atomicJSON(connectedPath(h, "Aspen"), row); e != nil { t.Fatal(e) }
+	failCall := func(a []string, l Limits, asJSON bool) (map[string]any, error) {
+		if len(a) > 1 && a[1] == "toolbox" { return nil, doorError(a, 1, "toolbox: cold adapter failed") }
+		return f.call(a, l, asJSON)
+	}
+	out, e := act("remove", "Aspen", "bashy", h, c, nil, today, false, Doors{Call: failCall, Fetch: f.fetch})
+	if e != nil || out.Status != "failed" || !strings.Contains(out.NextAction, "still attached") || !strings.Contains(out.NextAction, "bashy apps remove") { t.Fatalf("failed remove: %s %v", quote(out), e) }
+	if _, e := readConnected(h, "Aspen"); e != nil { t.Fatalf("failed remove dropped the record: %v", e) }
+}
+
+// B24 Item 4: a missing channel transport is a next step before any
+// approval is raised, never a failed attach after it.
+func TestChannelMissingTransportIsNextStepBeforeApproval(t *testing.T) {
+	c, _ := fixture(t)
+	home := t.TempDir()
+	publisher := "aspen.example"
+	address := cal + "channel"
+	c.ChannelAdapters[publisher] = Channel{Name: "fixture", Secret: "FIXTURE_BOT_TOKEN", Documentation: address, Source: address}
+	rec := record("Aspen", cal, &publisher, today, 30, []Fact{
+		fact("publisher", publisher, cal, today),
+		fact("route", map[string]any{"kind": "channel", "address": address, "adapter": "fixture", "access": "account"}, address, today),
+	})
+	if err := os.WriteFile(filepath.Join(home, "profile.yaml"), []byte("channel_targets:\n  fixture: room:fixture\n"), 0600); err != nil { t.Fatal(err) }
+	f := &actionFake{}
+	call := func(a []string, l Limits, json bool) (map[string]any, error) {
+		if len(a) > 2 && a[1] == "secret" && a[2] == "list" { return map[string]any{"names": []string{"FIXTURE_BOT_TOKEN"}}, nil }
+		if len(a) > 3 && a[1] == "tool" && a[2] == "cmd" { return map[string]any{"text": "no tool commands declared"}, nil }
+		return f.call(a, l, json)
+	}
+	out, err := act("add", "Aspen", "bashy", home, c, []Record{rec}, today, false, Doors{Call: call, Fetch: f.fetch})
+	if err != nil || out.Status != "next_step" || !strings.Contains(out.NextAction, "openclaw:send") { t.Fatalf("channel preflight: %s %v", quote(out), err) }
+	if f.requested || f.saw("feed", "channel", "add") { t.Fatalf("approval or attach happened before preflight: %v", f.calls) }
+}

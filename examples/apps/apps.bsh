@@ -334,6 +334,74 @@ func (b *limitedStderr) Write(p []byte) (int, error) {
 	return n, nil
 }
 
+// doorError is the one door-failure shape in apps: door name, command-line
+// shape with secret-looking values redacted, and the first error line, capped.
+func doorError(argv []string, code int, stderr string) error {
+	name := "bashy"
+	if len(argv) > 1 && argv[1] != "--bashsharp" {
+		name = argv[1]
+	} else if len(argv) > 0 {
+		name = filepath.Base(argv[0])
+	}
+	var shape []string
+	redactNext := false
+	for i, a := range argv {
+		if i > 6 {
+			shape = append(shape, "…")
+			break
+		}
+		low := strings.ToLower(a)
+		if redactNext || strings.Contains(low, "secret") || strings.Contains(low, "token") || strings.Contains(low, "password") {
+			shape = append(shape, "‹redacted›")
+			redactNext = false
+			continue
+		}
+		if a == "--args" || a == "--set" {
+			redactNext = true
+		}
+		if k, _, ok := strings.Cut(a, "="); ok && (strings.Contains(strings.ToLower(k), "secret") || strings.Contains(strings.ToLower(k), "token")) {
+			shape = append(shape, k+"=‹redacted›")
+			continue
+		}
+		shape = append(shape, a)
+	}
+	first := ""
+	for _, line := range strings.Split(stderr, "\n") {
+		if line = strings.TrimSpace(line); line != "" {
+			first = line
+			break
+		}
+	}
+	if len(first) > 200 {
+		first = first[:200]
+	}
+	joined := strings.Join(shape, " ")
+	if len(joined) > 160 {
+		joined = joined[:160]
+	}
+	if first == "" {
+		first = "no error output"
+	}
+	return fmt.Errorf("door %s exited with status %d (%s): %s", name, code, joined, first)
+}
+func doorNameFor(argv []string) string {
+	if len(argv) > 1 && argv[1] != "--bashsharp" {
+		return argv[1]
+	}
+	if len(argv) > 0 {
+		return filepath.Base(argv[0])
+	}
+	return "bashy"
+}
+func isDoorExit(e error, code int) bool {
+	return e != nil && strings.Contains(e.Error(), fmt.Sprintf("exited with status %d", code))
+}
+// firstCallLimits gives a cold door (first site/toolbox call builds its
+// adapter) its own generous limit, the B22 rule applied to every door.
+func firstCallLimits(c Config) Limits {
+	return Limits{Bytes: c.Limits.Bytes, Redirects: c.Limits.Redirects, Seconds: max(c.Limits.Seconds, 60)}
+}
+
 func command(argv []string, l Limits, asJSON bool) (map[string]any, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(l.Seconds*float64(time.Second)))
 	defer cancel()
@@ -357,7 +425,7 @@ func command(argv []string, l Limits, asJSON bool) (map[string]any, error) {
 	}
 	waitErr := c.Wait()
 	if ctx.Err() != nil {
-		return nil, errors.New("source timed out")
+		return nil, fmt.Errorf("door %s timed out (%s): source timed out", doorNameFor(argv), strings.Join(argv[:min(len(argv), 4)], " "))
 	}
 	if readErr != nil {
 		return nil, readErr
@@ -376,10 +444,13 @@ func command(argv []string, l Limits, asJSON bool) (map[string]any, error) {
 				}
 			}
 		}
-		return nil, fmt.Errorf("door exited with status %d", c.ProcessState.ExitCode())
+		return nil, doorError(argv, c.ProcessState.ExitCode(), stderr.String())
 	}
 	if !asJSON {
 		if len(argv) > 3 && argv[1] == "feed" && argv[2] == "channel" && argv[3] == "list" {
+			return map[string]any{"text": string(b)}, nil
+		}
+		if len(argv) > 3 && argv[1] == "tool" && argv[2] == "cmd" && argv[3] == "list" {
 			return map[string]any{"text": string(b)}, nil
 		}
 		if len(argv) > 2 && argv[1] == "secret" && argv[2] == "list" {
@@ -2282,7 +2353,7 @@ var toolboxDoorMu sync.Mutex
 
 func exampleCall(call commandDoor, examples string, argv []string, l Limits, asJSON bool) (map[string]any, error) {
 	response, err := call(argv, l, asJSON)
-	if err == nil || err.Error() != "door exited with status 127" {
+	if err == nil || !isDoorExit(err, 127) {
 		return response, err
 	}
 	if len(argv) < 2 {
@@ -2308,7 +2379,7 @@ func exampleCall(call commandDoor, examples string, argv []string, l Limits, asJ
 		if ferr == nil {
 			return out, nil
 		}
-		if ferr.Error() == "door exited with status 127" {
+		if isDoorExit(ferr, 127) {
 			return nil, doorMissing(name)
 		}
 		return out, ferr
@@ -2977,7 +3048,7 @@ func withdrawApprovals(call func([]string, Limits, bool) (map[string]any, error)
 	if row.Digest != "" { digests["add"] = append(digests["add"], row.Digest); digests["register"] = append(digests["register"], row.Digest) }
 	for verb, ds := range digests {
 		for _, d := range ds {
-			_, _ = call([]string{bashy, "approve", "forget", "key:apps-" + verb + "-" + d}, c.Limits, false)
+			_, _ = call([]string{bashy, "approve", "forget", "key:apps-" + verb + "-" + d}, firstCallLimits(c), false)
 		}
 	}
 }
@@ -3342,7 +3413,8 @@ func act(verb, name, bashy, home string, c Config, starters []Record, day time.T
 		if secretRef != "" {
 			removeRefs = append(removeRefs, secretRef)
 		}
-		id, yes, er := requestApproval(home, bashy, verb, name, out.Digest, removeRefs, nil, call, c.Limits)
+		rl := firstCallLimits(c)
+		id, yes, er := requestApproval(home, bashy, verb, name, out.Digest, removeRefs, nil, call, rl)
 		if er != nil {
 			return out, er
 		}
@@ -3370,16 +3442,26 @@ func act(verb, name, bashy, home string, c Config, starters []Record, day time.T
 			}
 			args = []string{bashy, "skill", "rm", row.Command}
 		}
-		if _, e = call(args, c.Limits, false); e != nil {
-			return out, e
+		if _, e = call(args, rl, false); e != nil {
+			out.Status = "failed"
+			out.Reason = reason(e)
+			out.NextAction = "still attached: " + row.Route + " registration " + row.Command + "; finish with: bashy apps remove -- " + strconv.Quote(name) + " (repeat after the door is ready)"
+			return out, nil
 		}
 		if row.Route == "channel" {
-			if _, e = call([]string{bashy, "commands", "rm", row.Command}, c.Limits, false); e != nil { return out, e }
+			if _, e = call([]string{bashy, "commands", "rm", row.Command}, rl, false); e != nil {
+				out.Status = "failed"
+				out.Reason = reason(e)
+				out.NextAction = "still attached: command registration " + row.Command + "; finish with: bashy apps remove -- " + strconv.Quote(name)
+				return out, nil
+			}
 		}
 		if row.Route == "site" {
-			if _, e = call([]string{bashy, "kb", "forget", row.SiteKB, "--user", "--reason", "apps remove " + name}, c.Limits, false); e != nil {
-				_, _ = call([]string{bashy, "site", "attach", row.Address, "--json"}, c.Limits, false)
-				return out, e
+			if _, e = call([]string{bashy, "kb", "forget", row.SiteKB, "--user", "--reason", "apps remove " + name}, rl, false); e != nil {
+				out.Status = "failed"
+				out.Reason = reason(e)
+				out.NextAction = "still attached: site knowledge " + row.SiteKB + " (skill already removed); finish with: bashy apps remove -- " + strconv.Quote(name)
+				return out, nil
 			}
 		}
 		// Channel credentials belong to the person; removing the app never deletes them.
@@ -3401,7 +3483,7 @@ func act(verb, name, bashy, home string, c Config, starters []Record, day time.T
 			return out, e
 		}
 		if row.ShapeApp != "" {
-			_, _ = call([]string{bashy, "app", "rm", row.ShapeApp}, c.Limits, false)
+			_, _ = call([]string{bashy, "app", "rm", row.ShapeApp}, rl, false)
 			if row.ShapeSource != "" { _ = os.RemoveAll(row.ShapeSource) }
 		}
 		withdrawApprovals(call, bashy, row, c)
@@ -3409,7 +3491,7 @@ func act(verb, name, bashy, home string, c Config, starters []Record, day time.T
 		// adapter building from source may exceed the ordinary door limit,
 		// so it gets its own generous limit, and any failure is a note —
 		// never an error for a completed undo.
-		if _, e = call([]string{bashy,"otel","history-remove","--command",row.Command}, Limits{Bytes: c.Limits.Bytes, Redirects: c.Limits.Redirects, Seconds: max(c.Limits.Seconds, 60)}, false); e != nil {
+		if _, e = call([]string{bashy,"otel","history-remove","--command",row.Command}, rl, false); e != nil {
 			if strings.Contains(e.Error(), "unknown command") || strings.Contains(e.Error(), "history-remove") {
 				out.NextAction = "note: otel history-remove unavailable in this bashy build; nothing to remove"
 			} else {
@@ -3524,6 +3606,26 @@ func act(verb, name, bashy, home string, c Config, starters []Record, day time.T
 		if er != nil || status["up"] != true || status["agent_entries"] == float64(0) && status["local_models"] == float64(0) {
 			out.Status = "next_step"
 			out.NextAction = "Set up the machine model door with bashy llm up, then repeat apps build " + strconv.Quote(name)
+			return out, nil
+		}
+	}
+	if verb == "add" && v.Route == "channel" {
+		// The feed door needs a registered transport (openclaw:send) and a
+		// target; both must be present before an approval is raised, never
+		// discovered by a failed attach after it.
+		adapter := c.ChannelAdapters[*v.Publisher]
+		p, perr := actionProfile(home, c)
+		if perr != nil { return out, perr }
+		if p.ChannelTargets[adapter.Name] == "" {
+			out.Status = "next_step"
+			out.NextAction = "Set channel_targets." + adapter.Name + " in apps/profile.yaml, then repeat apps add " + strconv.Quote(name)
+			return out, nil
+		}
+		listed, lerr := call([]string{bashy, "tool", "cmd", "list", "openclaw"}, firstCallLimits(c), false)
+		if lerr != nil || str(listed["text"]) != "" && !strings.Contains(str(listed["text"]), "send") {
+			out.Status = "next_step"
+			out.NextAction = "Register the channel transport first: bashy tool cmd list openclaw must show openclaw:send (add a commands: block with a send command to the openclaw tool YAML, e.g. examples/fleet/tools/openclaw.yaml), then repeat apps add " + strconv.Quote(name)
+			if lerr != nil { out.Reason = reason(lerr) }
 			return out, nil
 		}
 	}
@@ -4291,7 +4393,8 @@ func commandText(argv []string, l Limits) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(l.Seconds*float64(time.Second)))
 	defer cancel()
 	c := exec.CommandContext(ctx, argv[0], argv[1:]...)
-	c.Stderr = io.Discard
+	var stderr limitedStderr
+	c.Stderr = &stderr
 	out, e := c.StdoutPipe()
 	if e != nil {
 		return "", e
@@ -4305,13 +4408,13 @@ func commandText(argv []string, l Limits) (string, error) {
 	}
 	waitErr := c.Wait()
 	if ctx.Err() != nil {
-		return "", errors.New("source timed out")
+		return "", fmt.Errorf("door %s timed out (%s): source timed out", doorNameFor(argv), strings.Join(argv[:min(len(argv), 4)], " "))
 	}
 	if readErr != nil {
 		return "", readErr
 	}
 	if waitErr != nil {
-		return "", errors.New("door failed")
+		return "", doorError(argv, c.ProcessState.ExitCode(), stderr.String())
 	}
 	return string(b), nil
 }
@@ -4449,7 +4552,9 @@ func runAction(verb string, args []string) error {
 		if len(wish) > 0 {
 			argv = append(argv, strings.Join(wish, " "))
 		}
-		if _, e = command(argv, c.Limits, false); e != nil {
+		shapeLimits := firstCallLimits(c)
+		shapeLimits.Seconds = max(shapeLimits.Seconds, 300)
+		if _, e = command(argv, shapeLimits, false); e != nil {
 			return e
 		}
 		out.Command = argv
