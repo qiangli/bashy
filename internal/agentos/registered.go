@@ -20,6 +20,8 @@ import (
 	"github.com/qiangli/yoke/pkg/core/registered"
 	"github.com/qiangli/yoke/pkg/fleet"
 	"github.com/qiangli/yoke/pkg/telemetry"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/propagation"
 )
 
 // The registered-command ring (`bashy commands add`), as bashy consumes it.
@@ -244,7 +246,7 @@ func runRegisteredFrontDoor(rec fleet.Command, args []string) (code int) {
 	if len(args) > 0 {
 		verb = args[0]
 	}
-	_, finish := telemetry.BeginInvocation(context.Background(), rec.Name, verb)
+	ctx, finish := telemetry.BeginInvocation(context.Background(), rec.Name, verb)
 	defer func() { finish(code) }()
 	bound, err := interp.BindCommandSchema(rec.Name, registered.Schema(rec.Args), append([]string{rec.Name}, args...))
 	if err != nil {
@@ -259,6 +261,11 @@ func runRegisteredFrontDoor(rec fleet.Command, args []string) (code int) {
 	}
 	cmd := exec.Command(argv[0], argv[1:]...)
 	cmd.Env = append(os.Environ(), rec.Env...)
+	carrier := propagation.MapCarrier{}
+	otel.GetTextMapPropagator().Inject(ctx, carrier)
+	if parent := carrier.Get("traceparent"); parent != "" {
+		cmd.Env = append(cmd.Env, "BASHY_STAGE_TRACEPARENT="+parent)
+	}
 	if rec.Cwd != "" {
 		cmd.Dir = rec.Cwd
 	}
