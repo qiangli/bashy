@@ -245,6 +245,33 @@ func TestEmbeddedAdaptersMatchSourceTree(t *testing.T) {
 	if _, exists := embedded["optional/agent-cli/agent-cli.bsh"]; !exists {
 		t.Error("optional/agent-cli/agent-cli.bsh is missing from adapterembed.FS")
 	}
+
+	// A script that references a sibling launcher/helper under its own
+	// bin/ must list it as a companion, or the materialized mirror cannot
+	// run it (the toolbox launcher was missing this way).
+	for p, raw := range onDisk {
+		if !strings.HasSuffix(p, ".bsh") {
+			continue
+		}
+		for _, ref := range layout.ReferencedSiblings(raw) {
+			srcPath := filepath.Join(root, filepath.Dir(p), filepath.FromSlash(ref))
+			if _, err := os.Stat(srcPath); err != nil {
+				continue // not a sibling file in the source tree
+			}
+			found := false
+			for _, comp := range layout.Companions(p, raw) {
+				if comp.Runtime == ref {
+					found = true
+				}
+			}
+			if !found {
+				t.Errorf("%s references sibling %s but layout.Companions does not list it", p, ref)
+			}
+			if _, exists := embedded[path.Join(path.Dir(p), ref)]; !exists {
+				t.Errorf("%s sibling %s is not in adapterembed.FS", p, ref)
+			}
+		}
+	}
 }
 
 func TestResolveAndRunEmbeddedAdapterEmptyHomeAndCwd(t *testing.T) {
@@ -318,6 +345,28 @@ func TestResolveAndRunEmbeddedAdapterEmptyHomeAndCwd(t *testing.T) {
 		notesOut, notesErr, notesCode := captureCommandAdapterRun(t, "examples", "notes", "notes", []string{"status"})
 		if notesCode != 0 || !strings.Contains(notesOut, "notes: not installed") {
 			t.Fatalf("embedded examples/notes status: code=%d stderr=%q stdout=%q", notesCode, notesErr, notesOut)
+		}
+
+		// The materialized toolbox mirror carries its bin/toolbox launcher
+		// with the executable bit, and the launcher reaches the script.
+		toolboxPath := resolveAdapterScript("examples", "toolbox")
+		if toolboxPath == "" {
+			t.Fatal("resolveAdapterScript(examples, toolbox) returned empty path")
+		}
+		launcher := filepath.Join(filepath.Dir(toolboxPath), "bin", "toolbox")
+		info, err := os.Stat(launcher)
+		if err != nil || info.Mode()&0o111 == 0 {
+			t.Fatalf("materialized toolbox launcher %q: stat=%v mode=%v", launcher, err, info.Mode())
+		}
+		stub := filepath.Join(emptyCwd, "bashy-stub")
+		if err := os.WriteFile(stub, []byte("#!/bin/sh\nprintf 'stub:%s\\n' \"$*\"\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		stubCmd := exec.Command("/bin/sh", launcher, "add", "--help")
+		stubCmd.Env = append(os.Environ(), "BASHY="+stub)
+		stubOut, err := stubCmd.CombinedOutput()
+		if err != nil || !strings.Contains(string(stubOut), "toolbox.bsh") {
+			t.Fatalf("materialized toolbox launcher run: %v: %s", err, stubOut)
 		}
 
 		// Run the Go-backed yoke/dag adapter resolved from the embedded .bsh

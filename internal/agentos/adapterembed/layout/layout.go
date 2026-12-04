@@ -78,6 +78,37 @@ type Companion struct {
 	Embedded string
 	Runtime  string
 	Optional bool
+	// Executable restores the executable bit at materialization (launchers
+	// and helper binaries the script execs directly).
+	Executable bool
+}
+
+var siblingRef = regexp.MustCompile(`["'( ]bin/[\w][\w.-]*`)
+var siblingJoinRef = regexp.MustCompile(`"bin",\s*"([\w][\w.-]*)"`)
+
+// ReferencedSiblings lists launcher/helper files under the script's own
+// bin/ that its text references (never absolute paths such as /usr/bin/env,
+// which the pattern cannot match). Every entry that exists beside the
+// source script must be listed as a companion or the mirror cannot run
+// the script standalone.
+func ReferencedSiblings(data []byte) []string {
+	var out []string
+	seen := map[string]bool{}
+	for _, m := range siblingRef.FindAll(data, -1) {
+		s := strings.TrimLeft(string(m), "\"'( ")
+		if !seen[s] {
+			seen[s] = true
+			out = append(out, s)
+		}
+	}
+	for _, m := range siblingJoinRef.FindAllSubmatch(data, -1) {
+		s := "bin/" + string(m[1])
+		if !seen[s] {
+			seen[s] = true
+			out = append(out, s)
+		}
+	}
+	return out
 }
 
 // Companions lists files that must travel with a mirrored script.
@@ -97,6 +128,8 @@ func Companions(scriptPath string, data []byte) []Companion {
 			name = path.Join("cast", name)
 			files = append(files, Companion{Embedded: name + ".embed", Runtime: name})
 		}
+	case "examples/toolbox/toolbox.bsh":
+		files = append(files, Companion{Embedded: "bin/toolbox", Runtime: "bin/toolbox", Executable: true})
 	case "examples/shaping/profile-page/profile-page.bsh":
 		files = append(files, Companion{Embedded: "layout.yaml", Runtime: "layout.yaml"})
 	case "examples/record/record.bsh":

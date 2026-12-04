@@ -545,6 +545,7 @@ func materializeEmbeddedAdapter(relSlash string) string {
 	type adapterFile struct {
 		name string
 		data []byte
+		perm os.FileMode
 	}
 	var companionFiles []adapterFile
 	for _, file := range layout.Companions(relSlash, data) {
@@ -555,7 +556,11 @@ func materializeEmbeddedAdapter(relSlash string) string {
 			}
 			return ""
 		}
-		companionFiles = append(companionFiles, adapterFile{file.Runtime, raw})
+		perm := os.FileMode(0o644)
+		if file.Executable {
+			perm = 0o755
+		}
+		companionFiles = append(companionFiles, adapterFile{file.Runtime, raw, perm})
 		fmt.Fprintf(h, "\x00%s\x00%d\x00", file.Runtime, len(raw))
 		h.Write(raw)
 	}
@@ -569,7 +574,7 @@ cache:
 		baseDir := filepath.Join(cacheRoot, digest)
 		for _, file := range companionFiles {
 			target := filepath.Join(baseDir, filepath.Dir(rel), filepath.FromSlash(file.name))
-			if _, err := writeEmbeddedCacheFile(target, file.data, 0o644); err != nil {
+			if _, err := writeEmbeddedCacheFile(target, file.data, file.perm); err != nil {
 				continue cache
 			}
 		}
@@ -587,6 +592,7 @@ cache:
 
 func writeEmbeddedCacheFile(target string, data []byte, perm os.FileMode) (string, error) {
 	if existing, err := os.ReadFile(target); err == nil && bytes.Equal(existing, data) {
+		_ = os.Chmod(target, perm)
 		return target, nil
 	}
 	dir := filepath.Dir(target)

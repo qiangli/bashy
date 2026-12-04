@@ -1,0 +1,12 @@
+#!/bin/sh
+set -eu
+# On Windows bashy reports $0 with backslashes and dirname splits on / only
+# (bashy todo filed 2026-11-30); normalise before taking the folder.
+self=$(printf '%s\n' "$0" | sed 's#\\#/#g')
+# pwd -W (Windows only) gives the C:/ form: bashy's Go loader cannot find
+# toolbox's go.mod from a /c/ path outside the folder (Sprint 756 A1).
+directory=$(CDPATH='' cd -- "$(dirname -- "$self")" && { pwd -W 2>/dev/null || pwd -P; })
+export BASHY_TOOLBOX_LAUNCHER="$directory/toolbox"
+export BASHY_TOOLBOX_LAUNCHER_PID=$$
+export GOWORK=off
+exec "${BASHY:-bashy}" --bashsharp "$directory/../toolbox.bsh" "$@"
