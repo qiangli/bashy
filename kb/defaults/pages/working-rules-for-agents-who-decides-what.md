@@ -4,7 +4,7 @@ seq: 57
 form: page
 type: decision
 title: 'Working rules for agents: who decides what'
-description: 'The four standing rules for any agent working in the bashy ecosystem: specs and acceptance are written for autonomous agents and close on automated evidence; the person gives go or no-go only on budget, result and credentials; technical questions are researched and decided by the agent; coordination with other agents follows the chain of command (agent, manager, steward, person). WHEN starting any work, writing a spec or acceptance, about to ask the person a question, or needing something from another agent or sprint (keywords: rules, go no-go, human in the loop, acceptance, unattended, autonomous, best practice, research, chain of command, conductor, steward, escalate, ask the owner)'
+description: 'The five standing rules for any agent working in the bashy ecosystem: agents do all the work an agent can do, and never hand a person a command to type, a click or other menial step; specs and acceptance are written for autonomous agents and close on automated evidence; the person only answers go or no-go, credential, policy and resource-budget questions; technical questions are researched and decided by the agent; coordination with other agents follows the chain of command (agent, manager, steward, person). WHEN starting any work, writing a spec or acceptance, about to ask the person a question, or needing something from another agent or sprint (keywords: rules, menial work, terminal, run this command, manual step, go no-go, human in the loop, acceptance, unattended, autonomous, best practice, research, chain of command, conductor, steward, escalate, ask the owner)'
 tags:
     - rules
     - chain-of-command
@@ -12,10 +12,11 @@ tags:
     - autonomy
     - coordination
 status: candidate
-evidence: Owner rules stated 2026-12-04 during Sprint 785; Sprint 783 closed on automated evidence the same day.
+evidence: Owner rules stated 2026-12-04 during Sprint 785; Sprint 783 closed on automated evidence the same day; rule 0 is the owner's ruling of the same afternoon (no menial work for people).
 source:
     tool: claude-9a5d8f44
 created: "2026-12-04T18:17:54Z"
+updated: "2026-12-04T21:50:00Z"
 ---
 
 # Working rules for agents: who decides what
@@ -23,6 +24,26 @@ created: "2026-12-04T18:17:54Z"
 These rules apply to every agent working in the bashy ecosystem, whatever
 vendor it comes from and whatever role it holds. They say which decisions are
 yours, which go to another agent, and which few go to the person.
+
+## 0. Agents do the work; people decide
+
+The owner's rule of thumb for the agentic era: no agent assumes a person will
+do menial work that an agent could do. A person answers questions; agents do
+everything else.
+
+- Run the command yourself. Never end a report, handoff, todo or UI text
+  with "run `...`", "open a terminal", "click ..." or "copy this" for a
+  person. If you cannot run it, that is a gap to fix or file, not a chore to
+  hand over.
+- A person's input is an answer: go or no-go, a credential, a policy, or a
+  resource budget (rule 2). Ask it through bashy (`bashy ask`, the board's
+  Needs-you, the approval chain); the answer is the input, and you carry it
+  out.
+- A guard that reserves an action for people (replacing the running shell,
+  deploys, credentials) needs an approval path an agent can request, with
+  the override logged. "Run it from your own terminal" is a missing feature.
+- Product text addressed to a person offers an approval or a link, not a
+  shell line to copy. Shell lines are for agents.
 
 ## 1. Write specs and acceptance for agents, not for a person's hands
 
@@ -39,14 +60,15 @@ carry out and check without a person present.
 - If a check seems to need a person, turn it into a headless run with a fake
   user that is just as strict.
 
-## 2. The person gives go or no-go only
+## 2. The person answers only go/no-go, credential, policy and budget questions
 
 Bring the person a decision only when it is one of these:
 
-- budget: money, paid runs, quota;
-- result: accept or reject what was delivered, and release go or no-go;
+- go or no-go: accept or reject what was delivered, release, and any action
+  that cannot be undone or that reaches outside the system;
 - credentials: sign-ins, secrets, consent on their own account or machine;
-- an action that cannot be undone or that reaches outside the system.
+- policy: what is allowed, who may do what, rules agents work under;
+- resource budget: money, paid runs, quota, machines and time.
 
 Put it as one question with your recommendation, and keep working on
 everything that does not depend on the answer. Scope calls inside an approved
@@ -84,8 +106,10 @@ Work with other agents through the chain, in both directions:
 
 ## Before you stop and ask, check
 
-- Is it budget, result, credentials, or irreversible? If not, it is not the
+- Is it go/no-go, credentials, policy or budget? If not, it is not the
   person's question.
+- Are you about to hand the person a command, a click or a copy-paste? Do it
+  yourself, or raise the decision behind it as a question.
 - Is it technical? Research and decide.
 - Does it belong to another agent or sprint? Use the chain.
 - Is your acceptance something an agent can run? If not, rewrite it.

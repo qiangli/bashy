@@ -31,6 +31,8 @@ updated: "2026-12-04T21:45:00Z"
 
 "From now on, no agent should assume a human user would open a terminal and type a command line in the agentic era." The person's agent types; the person decides.
 
+The shipped rule of thumb for every agent is rule 0 of the default kb page `working-rules-for-agents-who-decides-what`: agents do all the menial work an agent could do; people answer only go/no-go, credential, policy and resource-budget questions.
+
 - **The agent runs the command.** A fix, install, update, cleanup or check that an agent can run, it runs. It never ends a report, handoff or todo with "run `...`" for the person.
 - **A decision is an approval, not a command.** When the person must decide, the agent raises it through bashy (`bashy ask`, the board's Needs-you, the approval chain) and the person answers there. Their answer is the input; the agent carries it out.
 - **A human-only guard needs an approval path.** A guard that reserves an action for people (replacing the running shell, credentials, deploys) must let the agent request it and proceed on the person's approval, with the override logged. "Run it from your own terminal" is a missing feature.
