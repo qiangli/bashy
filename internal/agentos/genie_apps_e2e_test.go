@@ -317,6 +317,7 @@ func main() {
 		!strings.Contains(first, "APP_REVIEW_REQUIRED") {
 		t.Fatalf("Genie did not stop for review of the app: latest tool result=%s\noutput=%s", last, first)
 	}
+	checkGenieAppApprovalProfiles(t, ctx, scratch, env, fixture, review.ApprovalID, review.Digest)
 	if _, err := os.Stat(connected); !os.IsNotExist(err) {
 		t.Fatalf("app registered before approval: %v", err)
 	}
