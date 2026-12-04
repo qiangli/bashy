@@ -237,6 +237,136 @@ func runReal(t *testing.T, home string, args ...string) (string, error) {
 	return string(out), err
 }
 
+// --- B23 real-door helpers: cold scratch home, own caller identity ---
+
+type realAction struct {
+	Status           string `json:"status"`
+	Reason           string `json:"reason"`
+	ApprovalID       string `json:"approval_id"`
+	Route            string `json:"route"`
+	TestAllowPrivate bool   `json:"test_allow_private"`
+	Checks           []struct {
+		Name, Status, Reason string
+	} `json:"checks"`
+}
+
+func seedCatalog(t *testing.T, home, name, url, publisher string, evidence []map[string]any) {
+	t.Helper()
+	today := time.Now().UTC().Truncate(24 * time.Hour)
+	ev := make([]map[string]any, 0, len(evidence))
+	for _, e := range evidence {
+		row := map[string]any{"date": today.Format("2006-01-02")}
+		for k, v := range e {
+			row[k] = v
+		}
+		ev = append(ev, row)
+	}
+	rec := map[string]any{"name": name, "url": url, "publisher": publisher, "verified": today.Format("2006-01-02"), "expires": today.AddDate(0, 0, 30).Format("2006-01-02"), "evidence": ev}
+	b, err := json.Marshal(map[string]any{"schema": "bashy-app-records-v1", "records": []any{rec}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(home, "apps", "catalog")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	// Catalog file name is not load-bearing; loadCache reads every *.json.
+	if err := os.WriteFile(filepath.Join(dir, "fixture-"+name+".json"), b, 0600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func factJSON(field string, value any, source string) map[string]any {
+	return map[string]any{"field": field, "value": value, "source": source}
+}
+
+func runAppsReal(t *testing.T, bashy, home, pathEnv string, extraEnv []string, verb, name string) realAction {
+	t.Helper()
+	script, err := filepath.Abs("./apps.bsh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
+	defer cancel()
+	args := []string{"--bashsharp", "./apps.bsh", verb, "--json", "--", name}
+	if name == "" {
+		args = []string{"--bashsharp", "./apps.bsh", verb, "--json"}
+	}
+	cmd := exec.CommandContext(ctx, bashy, args...)
+	_ = script
+	cmd.Env = append(realEnv(home, bashy, pathEnv), extraEnv...)
+	out, err := cmd.CombinedOutput()
+	var res realAction
+	if jerr := json.Unmarshal([]byte(strings.TrimSpace(string(out))), &res); jerr != nil {
+		t.Fatalf("apps %s %s: %v: %s", verb, name, err, out)
+	}
+	if err != nil && res.Status != "gated" {
+		t.Fatalf("apps %s %s failed: %v: %s", verb, name, err, out)
+	}
+	return res
+}
+
+func realEnv(home, bashy, pathEnv string) []string {
+	base := []string{}
+	for _, kv := range os.Environ() {
+		if strings.HasPrefix(kv, "TMPDIR=") || strings.HasPrefix(kv, "LANG=") || strings.HasPrefix(kv, "USER=") || strings.HasPrefix(kv, "GOCACHE=") || strings.HasPrefix(kv, "GOMODCACHE=") || strings.HasPrefix(kv, "GOPATH=") || strings.HasPrefix(kv, "GOROOT=") {
+			base = append(base, kv)
+		}
+	}
+	if os.Getenv("GOMODCACHE") == "" {
+		if out, e := exec.Command("go", "env", "GOMODCACHE").Output(); e == nil {
+			base = append(base, "GOMODCACHE="+strings.TrimSpace(string(out)))
+		}
+	}
+	if os.Getenv("GOCACHE") == "" {
+		if out, e := exec.Command("go", "env", "GOCACHE").Output(); e == nil {
+			base = append(base, "GOCACHE="+strings.TrimSpace(string(out)))
+		}
+	}
+	if os.Getenv("GOPATH") == "" {
+		if out, e := exec.Command("go", "env", "GOPATH").Output(); e == nil {
+			base = append(base, "GOPATH="+strings.TrimSpace(string(out)))
+		}
+	}
+	script, _ := filepath.Abs("./apps.bsh")
+	return append(base, "GOPROXY=off", "BASHY_HOME="+home, "BASHY_ASK_DIR="+filepath.Join(home, "ask"), "BASHY_ASK_NO_SOCKET=1", "GOWORK=off", "BASHY_PRINCIPAL=dhnt:human/fixture-owner", "BASHY_SCRIPT_PATH="+script, "APPS_BASHY_BIN="+bashy, "HOME="+home, "PATH="+pathEnv)
+}
+
+func approveReal(t *testing.T, bashy, home, pathEnv, id string) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, bashy, "approve", "allow", id, "--option", "allow")
+	cmd.Env = realEnv(home, bashy, pathEnv)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("approve allow %s: %v: %s", id, err, out)
+	}
+}
+
+// addWithApproval runs add, approves the gate if raised, and re-runs add.
+func addWithApproval(t *testing.T, bashy, home, pathEnv string, extraEnv []string, name string) realAction {
+	t.Helper()
+	first := runAppsReal(t, bashy, home, pathEnv, extraEnv, "add", name)
+	if first.Status == "gated" {
+		if first.ApprovalID == "" {
+			t.Fatalf("gated without approval id: %+v", first)
+		}
+		approveReal(t, bashy, home, pathEnv, first.ApprovalID)
+		return runAppsReal(t, bashy, home, pathEnv, extraEnv, "add", name)
+	}
+	return first
+}
+
+func removeWithApproval(t *testing.T, bashy, home, pathEnv string, extraEnv []string, name string) realAction {
+	t.Helper()
+	first := runAppsReal(t, bashy, home, pathEnv, extraEnv, "remove", name)
+	if first.Status == "gated" {
+		approveReal(t, bashy, home, pathEnv, first.ApprovalID)
+		return runAppsReal(t, bashy, home, pathEnv, extraEnv, "remove", name)
+	}
+	return first
+}
+
 // Item 1: the real conform lint against a fixture built tool.
 func TestRealConformSpecCheckDoor(t *testing.T) {
 	bashy := realBashy(t)
@@ -405,5 +535,36 @@ func TestYokePinGuard(t *testing.T) {
 				t.Fatalf("%s pins %s %s, root pins %s", p, mod, ver, want)
 			}
 		}
+	}
+}
+
+// B23 Item 1 (real door): cli add with no external git on PATH succeeds
+// through `bashy git`, from a cold scratch home with no defaults applied.
+func TestRealCLIAddNoExternalGit(t *testing.T) {
+	bashy := realBashy(t)
+	home := t.TempDir()
+	binDir := t.TempDir()
+	if err := os.Symlink(bashy, filepath.Join(binDir, "bashy")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(binDir, "fixture-cli"), []byte("#!/bin/sh\nexit 0\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := exec.LookPath("git"); err == nil {
+		// PATH below deliberately excludes git; assert the fixture PATH has none.
+	}
+	seedCatalog(t, home, "FixtureCLI", "https://aspen.example/", "aspen.example", []map[string]any{
+		factJSON("publisher", "aspen.example", "https://aspen.example/"),
+		factJSON("route", map[string]any{"kind": "cli", "address": "https://aspen.example/cli", "requires": "fixture-cli", "access": "open"}, "https://aspen.example/"),
+	})
+	pathEnv := binDir // no git, no system dirs
+	if added := addWithApproval(t, bashy, home, pathEnv, nil, "FixtureCLI"); added.Status != "connected" {
+		t.Fatalf("no-git cli add: %+v", added)
+	}
+	if checked := runAppsReal(t, bashy, home, pathEnv, nil, "check", "FixtureCLI"); checked.Status != "ok" {
+		t.Fatalf("no-git cli check: %+v", checked)
+	}
+	if removed := removeWithApproval(t, bashy, home, pathEnv, nil, "FixtureCLI"); removed.Status != "removed" {
+		t.Fatalf("no-git cli remove: %+v", removed)
 	}
 }

@@ -2836,14 +2836,19 @@ func ensureShapeable(call func([]string, Limits, bool) (map[string]any, error), 
 	// A shaped app's source is a git checkout; initialise it if needed, and
 	// commit any regenerated files (such as a missing contract) so the
 	// imported base revision carries them.
+	// Git goes through bashy's own git door (`bashy git ...`), never the
+	// host's external git binary: a bashy installation is the dependency.
+	gitCall := func(args ...string) error {
+		_, er := call(append([]string{bashy, "git", "-C", srcDir}, args...), c.Limits, false)
+		return er
+	}
 	if _, e := os.Stat(filepath.Join(srcDir, ".git")); e == nil {
-		_ = exec.Command("git", "-C", srcDir, "add", ".").Run()
-		_ = exec.Command("git", "-C", srcDir, "-c", "user.name=Bashy Apps", "-c", "user.email=apps@example.invalid", "commit", "-qm", "Shapeable source for "+name).Run()
+		_ = gitCall("add", ".")
+		_ = gitCall("-c", "user.name=Bashy Apps", "-c", "user.email=apps@example.invalid", "commit", "-qm", "Shapeable source for "+name)
 	}
 	if _, e := os.Stat(filepath.Join(srcDir, ".git")); os.IsNotExist(e) {
 		for _, args := range [][]string{{"init", "-q"}, {"add", "."}, {"-c", "user.name=Bashy Apps", "-c", "user.email=apps@example.invalid", "commit", "-qm", "Shapeable source for " + name}} {
-			cmd := exec.Command("git", append([]string{"-C", srcDir}, args...)...)
-			if out, er := cmd.CombinedOutput(); er != nil { return "", "", fmt.Errorf("shape source git: %s", strings.TrimSpace(string(out))) }
+			if er := gitCall(args...); er != nil { return "", "", fmt.Errorf("shape source git: %w", er) }
 		}
 	}
 	if _, e := call([]string{bashy, "app", "add", shapeApp, "--type", "shaped", "--source", srcDir}, c.Limits, false); e != nil {
@@ -3440,7 +3445,17 @@ func act(verb, name, bashy, home string, c Config, starters []Record, day time.T
 	row := Connected{Name: name, Route: v.Route, Level: "A1", AddedAt: time.Now().UTC().Format(time.RFC3339), CatalogURL: v.URL, Address: str(asMap(v.Artifact)["address"]), Digest: out.Digest, SourceDigest: out.Digest, Command: actionCommandName(name), SecretNames: []string{}}
 	if v.Route != "site" {
 		sa, src, er := ensureShapeable(call, bashy, home, name, v.Route, row.Command, c)
-		if er != nil { return out, er }
+		if er != nil {
+			// Atomic: a failed shapeable step rolls back the command
+			// registration made above, leaving nothing half-registered.
+			if v.Route == "cli" { _, _ = call([]string{bashy, "commands", "rm", row.Command}, c.Limits, false) }
+			if v.Route == "mcp" { _, _ = call([]string{bashy, "toolbox", "rm", row.Command}, c.Limits, false) }
+			if v.Route == "channel" {
+				_, _ = call([]string{bashy, "feed", "channel", "rm", row.Command}, c.Limits, false)
+				_, _ = call([]string{bashy, "commands", "rm", row.Command}, c.Limits, false)
+			}
+			return out, er
+		}
 		row.ShapeApp, row.ShapeSource = sa, src
 	}
 	if v.Route == "channel" { row.Level = "A2" }
@@ -3467,6 +3482,10 @@ func act(verb, name, bashy, home string, c Config, starters []Record, day time.T
 		}
 	}
 	if e = atomicJSON(connectedPath(home, name), row); e != nil {
+		if row.ShapeApp != "" {
+			_, _ = call([]string{bashy, "app", "rm", row.ShapeApp}, c.Limits, false)
+			if row.ShapeSource != "" { _ = os.RemoveAll(row.ShapeSource) }
+		}
 		if v.Route == "cli" { _, _ = call([]string{bashy, "commands", "rm", row.Command}, c.Limits, false) }
 		if v.Route == "channel" {
 			_, _ = call([]string{bashy, "feed", "channel", "rm", row.Command}, c.Limits, false)
@@ -3857,6 +3876,10 @@ func buildAction(out ActionResult, v Candidate, bashy, home string, c Config, do
 		return out, er
 	}
 	if e = atomicJSON(connectedPath(home, v.Name), row); e != nil {
+		if row.ShapeApp != "" {
+			_, _ = doors.Call([]string{bashy, "app", "rm", row.ShapeApp}, c.Limits, false)
+			if row.ShapeSource != "" { _ = os.RemoveAll(row.ShapeSource) }
+		}
 		_, _ = doors.Call([]string{bashy, "commands", "rm", commandName}, c.Limits, false)
 		return out, e
 	}

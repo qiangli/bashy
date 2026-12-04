@@ -571,10 +571,14 @@ type actionFake struct {
 	refs        []any
 	risk        []any
 	changedSite bool
+	failShape   bool
 }
 
 func (f *actionFake) call(a []string, _ Limits, _ bool) (map[string]any, error) {
 	f.calls = append(f.calls, append([]string{}, a...))
+	if f.failShape && len(a) > 1 && a[1] == "app" {
+		return nil, errors.New("fixture shapeable registration failed")
+	}
 	if len(a) > 2 && a[1] == "genie" && a[2] == "doctor" {
 		return map[string]any{"door_status": map[string]any{"up": true, "agent_entries": float64(1)}}, nil
 	}
@@ -1473,6 +1477,39 @@ func TestCLICandidateRegistersAndMCPRouteRemainsSelectable(t *testing.T) {
 	if err != nil || checked.Status != "ok" { t.Fatalf("check: %s %v", quote(checked), err) }
 	removed, err := act("remove", "Aspen", "bashy", home, c, nil, today, false, doors)
 	if err != nil || removed.Status != "removed" || !f.saw("commands", "rm", actionCommandName("Aspen")) { t.Fatalf("remove: %s %v", quote(removed), err) }
+}
+
+// Item 1 (B23): shapeable step goes through `bashy git`, and a forced
+// failure of that step rolls back the command registration.
+func TestShapeableFailureRollsBackRegistration(t *testing.T) {
+	c, _ := fixture(t)
+	home := t.TempDir()
+	publisher := "aspen.example"
+	record := record("Aspen", cal, &publisher, today, 30, []Fact{
+		fact("publisher", publisher, cal, today),
+		fact("route", map[string]any{"kind": "cli", "address": cal + "cli", "requires": "fixture-cli", "access": "open"}, cal, today),
+	})
+	binDir := t.TempDir()
+	if e := os.WriteFile(filepath.Join(binDir, "fixture-cli"), []byte("#!/bin/sh\nexit 0\n"), 0700); e != nil { t.Fatal(e) }
+	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	f := &actionFake{approved: true, failShape: true}
+	doors := Doors{f.call, f.fetch}
+	_, err := act("add", "Aspen", "bashy", home, c, []Record{record}, today, false, doors)
+	if err == nil || !f.saw("commands", "add", actionCommandName("Aspen")) || !f.saw("commands", "rm", actionCommandName("Aspen")) {
+		t.Fatalf("shapeable failure not rolled back: %v %v", err, f.calls)
+	}
+	if !f.saw("git", "-C") {
+		t.Fatalf("shapeable source did not use bashy git door: %v", f.calls)
+	}
+	if _, e := os.Stat(connectedPath(home, "Aspen")); !os.IsNotExist(e) {
+		t.Fatalf("left connected record after rollback: %v", e)
+	}
+	// Retry with the shapeable step working must succeed.
+	f.failShape = false
+	added, err := act("add", "Aspen", "bashy", home, c, []Record{record}, today, false, doors)
+	if err != nil || added.Status != "connected" {
+		t.Fatalf("retry after rollback: %s %v", quote(added), err)
+	}
 }
 
 func TestChannelCandidateRegistersWithoutDeletingSecret(t *testing.T) {
