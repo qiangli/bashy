@@ -1,0 +1,56 @@
+#!/usr/bin/env -S bashy --bashsharp
+~~~skill as guide
+---
+name: profile-page
+description: Register a niwota shaped profile page for an existing owner card.
+metadata:
+  requires: "has=bashy"
+---
+Run `bashy --bashsharp profile-page.bsh APP CIRCLE OWNER_PRINCIPAL` on the
+paired owner host. Register this template once for each card you want to
+shape. Use APP with the ordinary shape verbs. The shaping agent edits
+`layout.yaml` with only the selected card supplied in its brief.
+~~~
+set -euo pipefail
+
+if [[ $# != 3 ]]; then
+  printf '%s\n' 'Usage: profile-page.bsh APP CIRCLE OWNER_PRINCIPAL' >&2
+  exit 2
+fi
+
+app=$1
+circle=$2
+owner=$3
+if [[ ! $app =~ ^[a-z][a-z0-9-]{0,62}$ || ! $circle =~ ^[a-z0-9-]{1,32}$ || $owner == '' ]]; then
+  printf '%s\n' 'Use a valid app name, an existing circle slug and the authenticated owner principal.' >&2
+  exit 2
+fi
+
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+source_dir=${BASHY_HOME:-$HOME/.bashy}/src/$app
+if [[ -e $source_dir ]] || bashy app show "$app" >/dev/null 2>&1; then
+  printf '%s\n' 'The app or its source already exists.' >&2
+  exit 2
+fi
+
+profile_id=$(
+  bashy profile --json show | bashy jq -er '
+    .profile | select(.cards | has("'"$circle"'")) | .id | select(type == "string" and length > 0)
+  '
+)
+mkdir -p "$(dirname "$source_dir")"
+mkdir "$source_dir"
+cp "$here/layout.yaml" "$source_dir/layout.yaml"
+git -C "$source_dir" init --quiet --initial-branch=pristine
+git -C "$source_dir" add layout.yaml
+git -C "$source_dir" -c user.name='Niwota' -c user.email='niwota@example.invalid' commit --quiet -m 'Initialize the profile page layout'
+args=(app add "$app" --type shaped --source "$source_dir" --label "Niwota profile page"
+  --set "shaping.profile_page.profile_id=$profile_id" --set "shaping.profile_page.circle=$circle"
+  --set "shaping.profile_page.owner=$owner")
+if [[ -n ${NIWOTA_OWNER_SESSION_PRINCIPAL:-} ]]; then
+  args+=(--set "shaping.profile_page.owner_session=$NIWOTA_OWNER_SESSION_PRINCIPAL")
+fi
+if [[ -n ${NIWOTA_SERVING_PRINCIPAL:-} ]]; then
+  args+=(--set "shaping.profile_page.serving_principal=$NIWOTA_SERVING_PRINCIPAL")
+fi
+bashy "${args[@]}"

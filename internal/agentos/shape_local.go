@@ -67,7 +67,8 @@ func executeShapeCLI(ctx context.Context, r shapeCLIRequest) (any, error) {
 		app.Owner = r.Owner
 	}
 	hostKind := lookupErr == nil && app.Shaping != nil && app.Shaping.Kind != "" && app.Shaping.Kind != "web"
-	if !hostKind {
+	profilePage := lookupErr == nil && app.Shaping != nil && app.Shaping.ProfilePage != nil
+	if !hostKind && !profilePage {
 		// Existing web version operations retain their original principal semantics.
 		switch r.Verb {
 		case "history":
@@ -98,6 +99,19 @@ func executeShapeCLI(ctx context.Context, r shapeCLIRequest) (any, error) {
 	caller := shape.Caller{Principal: r.User, Actor: r.Actor, RepresentedUser: r.User}
 	if r.Caller != nil {
 		caller = *r.Caller
+	}
+	if profilePage {
+		switch r.Verb {
+		case "undo":
+			return svc.UndoProfilePage(ctx, caller)
+		case "history":
+			if _, err := svc.Status(ctx, caller); err != nil {
+				return nil, err
+			}
+			return src.History("", r.App, svc.Owner())
+		case "restore", "release", "offer", "adopt", "autonomy":
+			return nil, fmt.Errorf("shape: %s is unavailable for profile pages", r.Verb)
+		}
 	}
 	if r.Verb == "autonomy" {
 		// Owner-set level (shape.Service.SetLevel refuses any other tier). An
@@ -211,7 +225,7 @@ func executeShapeCLI(ctx context.Context, r shapeCLIRequest) (any, error) {
 		if r.From != "" {
 			return svc.Import(ctx, caller, wish, r.From)
 		}
-		if hostKind || shape.IsBashyTarget(app.Name) {
+		if hostKind || profilePage || shape.IsBashyTarget(app.Name) {
 			return svc.Wish(ctx, caller, wish)
 		}
 		return webconsole.LocalShapeWish(ctx, app, caller, opts, wish)
@@ -254,10 +268,16 @@ func executeShapeCLI(ctx context.Context, r shapeCLIRequest) (any, error) {
 		if err != nil {
 			return nil, err
 		}
-		u.Path = strings.TrimRight(u.Path, "/") + "/shape/" + url.PathEscape(r.App) + "/preview/" + url.PathEscape(r.ID) + "/"
-		return map[string]any{"app": r.App, "principal": r.User, "candidate": c, "url": u.String()}, nil
+		return shapePreviewResult(u, r.App, r.User, c), nil
 	}
 	return nil, fmt.Errorf("shape: %s needs shared-service support that is not available in this candidate", r.Verb)
+}
+
+func shapePreviewResult(console *url.URL, app, principal string, candidate shape.Candidate) map[string]any {
+	u := *console
+	u.Path = strings.TrimRight(u.Path, "/") + "/shape/" + app + "/preview/" + candidate.ID + "/"
+	u.RawPath = ""
+	return map[string]any{"app": app, "principal": principal, "candidate": candidate, "url": u.String()}
 }
 
 func shapeConsoleURL(raw string) (*url.URL, error) {

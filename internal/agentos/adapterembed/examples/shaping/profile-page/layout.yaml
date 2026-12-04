@@ -1,0 +1,9 @@
+order:
+  - contact
+  - links
+  - embed
+headings:
+  contact: Contact
+  links: Links
+  embed: Embed
+spacing: comfortable

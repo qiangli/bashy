@@ -97,6 +97,8 @@ func Companions(scriptPath string, data []byte) []Companion {
 			name = path.Join("cast", name)
 			files = append(files, Companion{Embedded: name + ".embed", Runtime: name})
 		}
+	case "examples/shaping/profile-page/profile-page.bsh":
+		files = append(files, Companion{Embedded: "layout.yaml", Runtime: "layout.yaml"})
 	case "examples/record/record.bsh":
 		files = append(files, Companion{Embedded: "page.html", Runtime: "page.html"})
 	}

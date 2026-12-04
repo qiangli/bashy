@@ -43,15 +43,17 @@ func executeShapeRemote(ctx context.Context, r shapeCLIRequest) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	u.Path = strings.TrimRight(u.Path, "/") + "/api/shape/" + url.PathEscape(r.App) + path
+	requestURL := *u
+	requestURL.Path = strings.TrimRight(u.Path, "/") + "/api/shape/" + r.App + path
+	requestURL.RawPath = ""
 	if r.Verb == "suggest" {
-		q := u.Query()
+		q := requestURL.Query()
 		q.Set("page", r.Page)
-		u.RawQuery = q.Encode()
+		requestURL.RawQuery = q.Encode()
 	}
 	if r.Verb == "ledger" {
 		// The console applies the viewer filter for the session's identity.
-		u.RawQuery = url.Values{"base": {r.ID}, "max": {strconv.Itoa(r.MaxBytes)}}.Encode()
+		requestURL.RawQuery = url.Values{"base": {r.ID}, "max": {strconv.Itoa(r.MaxBytes)}}.Encode()
 	}
 	var payload io.Reader
 	if body != nil {
@@ -61,7 +63,7 @@ func executeShapeRemote(ctx context.Context, r shapeCLIRequest) (any, error) {
 		}
 		payload = bytes.NewReader(b)
 	}
-	req, err := http.NewRequestWithContext(ctx, method, u.String(), payload)
+	req, err := http.NewRequestWithContext(ctx, method, requestURL.String(), payload)
 	if err != nil {
 		return nil, err
 	}
@@ -97,6 +99,14 @@ func executeShapeRemote(ctx context.Context, r shapeCLIRequest) (any, error) {
 		}
 		return nil, fmt.Errorf("shape: remote operation refused (HTTP %d)", resp.StatusCode)
 	}
+	if r.Verb == "preview" {
+		var candidate shape.Candidate
+		if json.Unmarshal(b, &candidate) != nil || candidate.ID != r.ID || candidate.App != r.App ||
+			candidate.Rev == "" || (candidate.Status != shape.Ready && candidate.Status != shape.Verified) {
+			return nil, fmt.Errorf("shape: candidate has no previewable revision")
+		}
+		return shapePreviewResult(u, r.App, candidate.Principal, candidate), nil
+	}
 	var result any
 	if err := json.Unmarshal(b, &result); err != nil {
 		return nil, fmt.Errorf("shape: remote returned invalid JSON")
@@ -130,7 +140,10 @@ func executeShapeRemote(ctx context.Context, r shapeCLIRequest) (any, error) {
 }
 
 func shapeRemoteOperation(r shapeCLIRequest) (string, string, any, error) {
-	id := url.PathEscape(r.ID)
+	id := r.ID
+	if id == "." || id == ".." || strings.ContainsAny(id, "/\\") {
+		return "", "", nil, fmt.Errorf("shape: candidate ID must be one path segment")
+	}
 	switch r.Verb {
 	case "submit":
 		body := map[string]string{"rev": r.ID}
@@ -152,7 +165,7 @@ func shapeRemoteOperation(r shapeCLIRequest) (string, string, any, error) {
 			body["todo"] = r.Todo
 		}
 		return "POST", "/candidates", body, nil
-	case "show":
+	case "show", "preview":
 		return "GET", "/candidates/" + id, nil, nil
 	case "diff":
 		return "GET", "/candidates/" + id + "/diff", nil, nil
