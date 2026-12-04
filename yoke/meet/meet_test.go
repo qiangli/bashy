@@ -45,7 +45,7 @@ func TestStandaloneHelpAndDeps(t *testing.T) {
 	if out.Len() == 0 {
 		t.Fatalf("meet --help produced empty stdout")
 	}
-	adapter.AssertStandaloneDeps(t, "meet")
+	adapter.AssertStandaloneDeps(t, "meet", "github.com/qiangli/bashy/yoke/internal/commswire")
 }
 
 func TestWireMeetInstallsEverySeam(t *testing.T) {
@@ -58,6 +58,8 @@ func TestWireMeetInstallsEverySeam(t *testing.T) {
 		"FetchMB":               meet.FetchMB != nil,
 		"PostMB":                meet.PostMB != nil,
 		"StewardHost":           meet.StewardHost != nil,
+		"RelayShared":           meet.RelayShared != nil,
+		"SharedSessionID":       meet.SharedSessionID != nil,
 	} {
 		if !set {
 			t.Errorf("meet.%s is nil after wireMeet — the seam exists but nothing connects it", name)

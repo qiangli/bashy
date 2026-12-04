@@ -7,6 +7,7 @@ import (
 	"os"
 
 	"github.com/qiangli/bashy/yoke/internal/adapter"
+	"github.com/qiangli/bashy/yoke/internal/commswire"
 	"github.com/qiangli/yoke/pkg/meet"
 	// Registers the app-pair store used by external-sender meet dm.
 	_ "github.com/qiangli/yoke/pkg/webconsole"
@@ -24,6 +25,9 @@ func wireMeet() {
 	meet.Notify = notifyMeetInvitation
 	meet.FetchMB = fetchMeetMessageBoardPosts
 	meet.PostMB = postMeetMessageBoardPost
+	// Shared rooms: without this a post to a shared room stays on this host
+	// and `meet open --shared` is refused.
+	commswire.WireSharedRooms()
 }
 
 func main() {

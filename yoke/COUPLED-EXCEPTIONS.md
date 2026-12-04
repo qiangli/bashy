@@ -34,6 +34,17 @@ one side changes, change the other.
 | `yoke/kb` | `codering.go`, `index_reader.go`, `recall.go` | `yoke/cmds/graph/codering.go` (+ graph cache helpers), `internal/agentos/index_reader.go`, `kbrecall.go`, `kbmemory.go` |
 | `yoke/meet` | `steward_meet.go`, `steward_select.go`, `mb_seam.go`, `main.go` (`wireMeet`) | `internal/agentos/steward_meet.go`, `steward_select.go`, `budget_admission.go`, `messageboard.go`, `agentos.go` (`wireMeet`) |
 
+## Shared internal wiring (2026-12-04)
+
+`yoke/internal/commswire` holds the cross-host relay seams (board mail,
+shared meet rooms) and the fleet audience and name resolvers. `yoke/mb` and
+`yoke/meet` use it. It is internal, so no command depends on another. Cause:
+the copies made for `mb` and `meet` on 2026-11-21 left these seams out, so
+`bashy mb send name@host` never asked the roster, audience selectors were
+refused, `meet open --shared` was refused and a post to a shared room stayed
+on the local host. `yoke/inbox`, `yoke/sprint` and `internal/agentos` still
+carry their own copies of the same wiring; folding them in is follow-up work.
+
 ## Duplication rule (operator, 2026-11-21)
 
 No non-internal command depends on another, even if it means duplicate code.

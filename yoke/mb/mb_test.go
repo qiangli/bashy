@@ -33,7 +33,7 @@ func TestStandaloneHelpAndDeps(t *testing.T) {
 	if out.Len() == 0 {
 		t.Fatalf("mb --help produced empty stdout")
 	}
-	adapter.AssertStandaloneDeps(t, "mb")
+	adapter.AssertStandaloneDeps(t, "mb", "github.com/qiangli/bashy/yoke/internal/commswire")
 }
 
 func TestMBExtensionAndMainLineWiring(t *testing.T) {
@@ -94,5 +94,26 @@ func TestMBExtensionAndMainLineWiring(t *testing.T) {
 	}
 	if !strings.Contains(errBuf.String(), "claude") {
 		t.Fatalf("unexpected send stderr: %s (stdout: %s)", errBuf.String(), out.String())
+	}
+}
+
+// The adapter is what `bashy mb` runs, so every seam the in-process wiring
+// connects for the board must be connected here too. The 2026-11-21 conversion
+// dropped the cross-host relay and the audience resolver, and nothing failed.
+func TestWireMessageBoardConnectsAddressingAndRelaySeams(t *testing.T) {
+	bus.FleetSelect, bus.FleetResolveName = nil, nil
+	bus.RemoteResolve, bus.RemoteSend, bus.RemoteSender = nil, nil, nil
+	wireMessageBoard()
+	for name, set := range map[string]bool{
+		"FleetNames":       bus.FleetNames != nil,
+		"FleetSelect":      bus.FleetSelect != nil,
+		"FleetResolveName": bus.FleetResolveName != nil,
+		"RemoteResolve":    bus.RemoteResolve != nil,
+		"RemoteSend":       bus.RemoteSend != nil,
+		"RemoteSender":     bus.RemoteSender != nil,
+	} {
+		if !set {
+			t.Errorf("bus.%s is nil after wireMessageBoard: the seam exists but nothing connects it", name)
+		}
 	}
 }

@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/qiangli/bashy/yoke/internal/adapter"
+	"github.com/qiangli/bashy/yoke/internal/commswire"
 	"github.com/qiangli/yoke/pkg/bus"
 	"github.com/qiangli/yoke/pkg/fleet"
 	"github.com/qiangli/yoke/pkg/room"
@@ -25,12 +26,16 @@ func wireMessageBoard() {
 		}
 		return out
 	}
+	bus.FleetSelect = commswire.FleetSelectAudience
+	bus.FleetResolveName = commswire.FleetResolveAgentName
 	bus.DetectHarness = fleet.DetectTool
 	// A native agent session (vendor CLI, no declared identity) gets an ad hoc
 	// identity on this surface, so it can sign and be answered.
 	bus.AdHocIdentity = true
 	bus.CurrentSessionClaim = currentAgentSession
 	bus.IsMainLineTool = isSteerToolName
+	// Cross-host mail: without this `mb send name@host` never asks the roster.
+	commswire.WireRemoteMail()
 }
 
 func currentAgentSession(agentName string) string {
