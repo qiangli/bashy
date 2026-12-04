@@ -14,6 +14,11 @@ records:
       - {field: topics, value: [video, education, music], source: "https://youtube.com/", date: "2026-12-03"}
       - {field: reach, value: {region: US, age_bands: {"18-29": 95, "30-49": 91, "50-64": 85, "65+": 65}}, source: "https://www.pewresearch.org/internet/fact-sheet/social-media/", date: "2026-06-18"}
       - {field: reach, value: {region: world, percent: 56.2}, source: "https://datareportal.com/reports/digital-2026-mid-year-global-update-report", date: "2026-06-30"}
+      - {field: setup, value: {step: "Sign in to YouTube Studio with your Google account and select the channel you want to manage."}, source: "https://studio.youtube.com/", date: "2026-12-03"}
+      - {field: publisher_domain, value: developers.google.com, source: "https://www.youtube.com/t/terms", date: "2026-12-03"}
+      - {field: publisher_domain, value: youtube.googleapis.com, source: "https://www.youtube.com/t/terms", date: "2026-12-03"}
+      - {field: route, value: {kind: api, api_endpoint: "https://youtube.googleapis.com/", address: "https://developers.google.com/youtube/data/reference/rest", scope: "YouTube Data API with a Google Cloud project and the required credentials"}, source: "https://developers.google.com/youtube/data/reference/rest", date: "2026-12-03"}
+      - {field: terms, value: {basis: "YouTube API Services Terms"}, source: "https://developers.google.com/youtube/terms/api-services-terms-of-service/", date: "2026-12-03"}
   - name: Facebook
     url: https://facebook.com/
     publisher: facebook.com
@@ -26,6 +31,9 @@ records:
       - {field: reach, value: {region: world, age_bands: {"18-34": 78, "35-49": 74, "50+": 59}}, source: "https://www.pewresearch.org/global/2026/10/01/social-media-platform-use-around-the-world/", date: "2026-10-01"}
       - {field: reach, value: {region: US, age_bands: {"13-17": 31}}, source: "https://www.pewresearch.org/2025/12/09/teens-social-media-and-ai-chatbots-2025/", date: "2025-10-09"}
       - {field: reach, value: {region: world, percent: 58.1}, source: "https://datareportal.com/reports/digital-2026-mid-year-global-update-report", date: "2026-06-30"}
+      - {field: setup, value: {step: "Sign in to Facebook and select the Page you want to manage."}, source: "https://www.facebook.com/login/", date: "2026-12-03"}
+      - {field: route, value: {kind: api, api_endpoint: "https://graph.facebook.com/", address: "https://developers.facebook.com/docs/graph-api/", scope: "Graph API with app review and permissions as applicable"}, source: "https://developers.facebook.com/docs/graph-api/", date: "2026-12-03"}
+      - {field: terms, value: {basis: "Meta Platform Terms"}, source: "https://www.facebook.com/legal/technology_terms", date: "2026-12-03"}
   - name: Instagram
     url: https://instagram.com/
     publisher: instagram.com
@@ -37,6 +45,10 @@ records:
       - {field: reach, value: {region: US, age_bands: {"18-29": 79, "30-49": 64, "50-64": 41, "65+": 21}}, source: "https://www.pewresearch.org/internet/fact-sheet/social-media/", date: "2026-06-18"}
       - {field: reach, value: {region: world, age_bands: {"18-34": 77, "35-49": 57, "50+": 29}}, source: "https://www.pewresearch.org/global/2026/10/01/social-media-platform-use-around-the-world/", date: "2026-10-01"}
       - {field: reach, value: {region: world, percent: 56.6}, source: "https://datareportal.com/reports/digital-2026-mid-year-global-update-report", date: "2026-06-30"}
+      - {field: setup, value: {step: "Sign in to Instagram. Use a professional account for the documented API."}, source: "https://www.instagram.com/accounts/login/", date: "2026-12-03"}
+      - {field: publisher_domain, value: developers.facebook.com, source: "https://help.instagram.com/581066165581870", date: "2026-12-03"}
+      - {field: route, value: {kind: api, api_endpoint: "https://graph.instagram.com/", address: "https://developers.facebook.com/documentation/instagram-platform/instagram-api-with-instagram-login", scope: "Instagram API with Instagram Login for professional accounts"}, source: "https://developers.facebook.com/documentation/instagram-platform/instagram-api-with-instagram-login", date: "2026-12-03"}
+      - {field: terms, value: {basis: "Meta Platform Terms"}, source: "https://www.facebook.com/legal/technology_terms", date: "2026-12-03"}
   - name: WhatsApp
     url: https://whatsapp.com/
     publisher: whatsapp.com
@@ -48,6 +60,10 @@ records:
       - {field: reach, value: {region: US, age_bands: {"18-29": 37, "30-49": 39, "50-64": 36, "65+": 20}}, source: "https://www.pewresearch.org/internet/fact-sheet/social-media/", date: "2026-06-18"}
       - {field: reach, value: {region: US, age_bands: {"13-17": 24}}, source: "https://www.pewresearch.org/2025/12/09/teens-social-media-and-ai-chatbots-2025/", date: "2025-10-09"}
       - {field: reach, value: {region: world, percent: 54.9}, source: "https://datareportal.com/reports/digital-2026-mid-year-global-update-report", date: "2026-06-30"}
+      - {field: setup, value: {step: "Install WhatsApp on your device and follow the phone-number verification prompts."}, source: "https://www.whatsapp.com/download", date: "2026-12-03"}
+      - {field: publisher_domain, value: facebook.com, source: "https://business.whatsapp.com/developers/developer-hub", date: "2026-12-03"}
+      - {field: route, value: {kind: api, api_endpoint: "https://graph.facebook.com/", address: "https://developers.facebook.com/documentation/business-messaging/whatsapp/about-the-platform", scope: "WhatsApp Business Platform Cloud API for business messaging"}, source: "https://developers.facebook.com/documentation/business-messaging/whatsapp/about-the-platform", date: "2026-12-03"}
+      - {field: terms, value: {basis: "WhatsApp Business Terms"}, source: "https://www.whatsapp.com/legal/business-terms", date: "2026-12-03"}
   - name: TikTok
     url: https://tiktok.com/
     publisher: tiktok.com
@@ -59,6 +75,10 @@ records:
       - {field: reach, value: {region: US, age_bands: {"18-29": 65, "30-49": 45, "50-64": 31, "65+": 11}}, source: "https://www.pewresearch.org/internet/fact-sheet/social-media/", date: "2026-06-18"}
       - {field: reach, value: {region: world, age_bands: {"18-34": 64, "35-49": 44, "50+": 26}}, source: "https://www.pewresearch.org/global/2026/10/01/social-media-platform-use-around-the-world/", date: "2026-10-01"}
       - {field: reach, value: {region: world, percent: 36.1}, source: "https://datareportal.com/reports/digital-2026-mid-year-global-update-report", date: "2026-06-30"}
+      - {field: setup, value: {step: "Create a TikTok developer account and follow the app review instructions before connecting your app."}, source: "https://developers.tiktok.com/signup", date: "2026-12-03"}
+      - {field: publisher_domain, value: open.tiktokapis.com, source: "https://developers.tiktok.com/docs/en/tiktok-api-v2-get-user-info", date: "2026-12-03"}
+      - {field: route, value: {kind: api, api_endpoint: "https://open.tiktokapis.com/", address: "https://developers.tiktok.com/docs/en/tiktok-api-v2-get-user-info", scope: "Display API with user authorization and approved scopes"}, source: "https://developers.tiktok.com/docs/en/tiktok-api-v2-get-user-info", date: "2026-12-03"}
+      - {field: terms, value: {basis: "TikTok Developer Terms of Service"}, source: "https://t.tiktok.com/legal/page/global/tik-tok-developer-terms-of-service/en", date: "2026-12-03"}
   - name: Messenger
     url: https://messenger.com/
     publisher: messenger.com
@@ -68,6 +88,10 @@ records:
       - {field: publisher, value: messenger.com, source: "https://messenger.com/", date: "2026-12-03"}
       - {field: topics, value: [messaging], source: "https://messenger.com/", date: "2026-12-03"}
       - {field: reach, value: {region: world, percent: 37.9}, source: "https://datareportal.com/reports/digital-2026-mid-year-global-update-report", date: "2026-06-30"}
+      - {field: setup, value: {step: "Sign in with your Facebook account to open your Messenger chats."}, source: "https://www.messenger.com/", date: "2026-12-03"}
+      - {field: publisher_domain, value: facebook.com, source: "https://www.messenger.com/", date: "2026-12-03"}
+      - {field: route, value: {kind: api, api_endpoint: "https://graph.facebook.com/", address: "https://developers.facebook.com/documentation/business-messaging/messenger-platform/send-messages", scope: "Messenger Send API for Pages with Page access and recipient permission"}, source: "https://developers.facebook.com/documentation/business-messaging/messenger-platform/send-messages", date: "2026-12-03"}
+      - {field: terms, value: {basis: "Meta Platform Terms"}, source: "https://www.facebook.com/legal/technology_terms", date: "2026-12-03"}
   - name: Snapchat
     url: https://snapchat.com/
     publisher: snapchat.com
@@ -79,6 +103,10 @@ records:
       - {field: reach, value: {region: US, age_bands: {"18-29": 56, "30-49": 33, "50-64": 13, "65+": 4}}, source: "https://www.pewresearch.org/internet/fact-sheet/social-media/", date: "2026-06-18"}
       - {field: reach, value: {region: world, age_bands: {"18-34": 35, "35-49": 12, "50+": 4}}, source: "https://www.pewresearch.org/global/2026/10/01/social-media-platform-use-around-the-world/", date: "2026-10-01"}
       - {field: reach, value: {region: US, age_bands: {"13-17": 55}}, source: "https://www.pewresearch.org/2025/12/09/teens-social-media-and-ai-chatbots-2025/", date: "2025-10-09"}
+      - {field: setup, value: {step: "Sign in to Snapchat. For the Marketing API, set up an organization in Snap Business Manager."}, source: "https://accounts.snapchat.com/v2/login", date: "2026-12-03"}
+      - {field: publisher_domain, value: developers.snap.com, source: "https://www.snapchat.com/terms", date: "2026-12-03"}
+      - {field: route, value: {kind: api, api_endpoint: "https://adsapi.snapchat.com/", address: "https://developers.snap.com/marketing-api/home", scope: "Marketing API for approved business integrations"}, source: "https://developers.snap.com/marketing-api/home", date: "2026-12-03"}
+      - {field: terms, value: {basis: "Snap Developer Terms"}, source: "https://www.snap.com/terms/developer", date: "2026-12-03"}
   - name: LinkedIn
     url: https://linkedin.com/
     publisher: linkedin.com
@@ -88,6 +116,10 @@ records:
       - {field: publisher, value: linkedin.com, source: "https://linkedin.com/", date: "2026-12-03"}
       - {field: topics, value: [professional networking, social networking], source: "https://linkedin.com/", date: "2026-12-03"}
       - {field: reach, value: {region: US, age_bands: {"18-29": 41, "30-49": 37, "50-64": 32, "65+": 13}}, source: "https://www.pewresearch.org/internet/fact-sheet/social-media/", date: "2026-06-18"}
+      - {field: setup, value: {step: "Choose the LinkedIn API product you need and check its access requirements before registering an app."}, source: "https://developer.linkedin.com/product-catalog", date: "2026-12-03"}
+      - {field: publisher_domain, value: learn.microsoft.com, source: "https://developer.linkedin.com/product-catalog", date: "2026-12-03"}
+      - {field: route, value: {kind: api, api_endpoint: "https://api.linkedin.com/", address: "https://learn.microsoft.com/en-us/linkedin/shared/authentication/getting-access", scope: "LinkedIn API permissions and eligibility vary by product"}, source: "https://learn.microsoft.com/en-us/linkedin/shared/authentication/getting-access", date: "2026-12-03"}
+      - {field: terms, value: {basis: "LinkedIn API Terms"}, source: "https://developer.linkedin.com/legal", date: "2026-12-03"}
   - name: Reddit
     url: https://reddit.com/
     publisher: reddit.com
@@ -97,6 +129,9 @@ records:
       - {field: publisher, value: reddit.com, source: "https://reddit.com/", date: "2026-12-03"}
       - {field: topics, value: [social networking, education], source: "https://reddit.com/", date: "2026-12-03"}
       - {field: reach, value: {region: US, age_bands: {"18-29": 40, "30-49": 35, "50-64": 18, "65+": 6}}, source: "https://www.pewresearch.org/internet/fact-sheet/social-media/", date: "2026-06-18"}
+      - {field: setup, value: {step: "Sign in to Reddit. Review Data API access requirements before registering a client."}, source: "https://www.reddit.com/login/", date: "2026-12-03"}
+      - {field: route, value: {kind: api, api_endpoint: "https://oauth.reddit.com/", address: "https://www.reddit.com/dev/api/", scope: "Reddit Data API subject to access approval and applicable use limits"}, source: "https://www.reddit.com/dev/api/", date: "2026-12-03"}
+      - {field: terms, value: {basis: "Reddit Data API Terms"}, source: "https://redditinc.com/policies/data-api-terms", date: "2026-12-03"}
   - name: X
     url: https://x.com/
     publisher: x.com
@@ -108,6 +143,9 @@ records:
       - {field: reach, value: {region: US, age_bands: {"18-29": 31, "30-49": 20, "50-64": 17, "65+": 7}}, source: "https://www.pewresearch.org/internet/fact-sheet/social-media/", date: "2026-06-18"}
       - {field: reach, value: {region: world, age_bands: {"18-34": 29, "35-49": 16, "50+": 9}}, source: "https://www.pewresearch.org/global/2026/10/01/social-media-platform-use-around-the-world/", date: "2026-10-01"}
       - {field: reach, value: {region: US, age_bands: {"13-17": 16}}, source: "https://www.pewresearch.org/2025/12/09/teens-social-media-and-ai-chatbots-2025/", date: "2025-10-09"}
+      - {field: setup, value: {step: "Review pricing and use the Developer Console to set up a project if you want API access."}, source: "https://docs.x.com/x-api/introduction", date: "2026-12-03"}
+      - {field: route, value: {kind: api, api_endpoint: "https://api.x.com/", address: "https://docs.x.com/x-api/introduction", scope: "X API uses pay-per-use access"}, source: "https://docs.x.com/x-api/introduction", date: "2026-12-03"}
+      - {field: terms, value: {basis: "X Developer Policy"}, source: "https://docs.x.com/developer-terms/policy", date: "2026-12-03"}
   - name: Nextdoor
     url: https://nextdoor.com/
     publisher: nextdoor.com
@@ -117,6 +155,9 @@ records:
       - {field: publisher, value: nextdoor.com, source: "https://nextdoor.com/", date: "2026-12-03"}
       - {field: topics, value: [social networking, messaging], source: "https://nextdoor.com/", date: "2026-12-03"}
       - {field: reach, value: {region: US, age_bands: {"18-29": 10, "30-49": 21, "50-64": 19, "65+": 18}}, source: "https://www.pewresearch.org/internet/fact-sheet/social-media/", date: "2026-06-18"}
+      - {field: setup, value: {step: "Apply for the specific REST API product you need and wait for Nextdoor to approve access."}, source: "https://developer.nextdoor.com/reference/applying-for-access", date: "2026-12-03"}
+      - {field: route, value: {kind: api, api_endpoint: "https://nextdoor.com/", address: "https://developer.nextdoor.com/reference/introduction", scope: "Partner REST APIs require an application and approval"}, source: "https://developer.nextdoor.com/reference/introduction", date: "2026-12-03"}
+      - {field: terms, value: {basis: "Nextdoor Member Agreement"}, source: "https://legal.nextdoor.com/us-member-agreement-2020/", date: "2026-12-03"}
   - name: ChatGPT
     url: https://chatgpt.com/
     publisher: chatgpt.com
@@ -127,6 +168,8 @@ records:
       - {field: topics, value: [AI assistant], source: "https://chatgpt.com/", date: "2026-12-03"}
       - {field: reach, value: {region: US, age_bands: {"18-29": 61, "30-49": 55, "50-64": 37, "65+": 19}}, source: "https://www.pewresearch.org/internet/2026/06/17/how-opinions-and-use-of-ai-differ-by-age/", date: "2026-02-23"}
       - {field: reach, value: {region: US, age_bands: {"13-17": 59}}, source: "https://www.pewresearch.org/2025/12/09/teens-social-media-and-ai-chatbots-2025/", date: "2025-10-09"}
+      - {field: setup, value: {step: "Open ChatGPT and use Log in or Sign up to access your own chat history.", interface: "No verified interface for the consumer app"}, source: "https://chatgpt.com/", date: "2026-12-03"}
+      - {field: terms, value: {basis: "OpenAI Terms of Use"}, source: "https://openai.com/policies/terms-of-use/", date: "2026-12-03"}
   - name: Gemini
     url: https://gemini.google.com/
     publisher: gemini.google.com
@@ -137,6 +180,8 @@ records:
       - {field: topics, value: [AI assistant], source: "https://gemini.google.com/", date: "2026-12-03"}
       - {field: reach, value: {region: US, age_bands: {"18-29": 30, "30-49": 34, "50-64": 20, "65+": 11}}, source: "https://www.pewresearch.org/internet/2026/06/17/how-opinions-and-use-of-ai-differ-by-age/", date: "2026-02-23"}
       - {field: reach, value: {region: US, age_bands: {"13-17": 23}}, source: "https://www.pewresearch.org/2025/12/09/teens-social-media-and-ai-chatbots-2025/", date: "2025-10-09"}
+      - {field: setup, value: {step: "Open Gemini and sign in with your Google account.", interface: "No verified interface for the consumer app"}, source: "https://gemini.google.com/", date: "2026-12-03"}
+      - {field: terms, value: {basis: "Google Terms of Service"}, source: "https://policies.google.com/terms", date: "2026-12-03"}
   - name: Copilot
     url: https://copilot.microsoft.com/
     publisher: copilot.microsoft.com
@@ -146,6 +191,8 @@ records:
       - {field: publisher, value: copilot.microsoft.com, source: "https://copilot.microsoft.com/", date: "2026-12-03"}
       - {field: topics, value: [AI assistant], source: "https://copilot.microsoft.com/", date: "2026-12-03"}
       - {field: reach, value: {region: US, age_bands: {"18-29": 17, "30-49": 22, "50-64": 19, "65+": 10}}, source: "https://www.pewresearch.org/internet/2026/06/17/how-opinions-and-use-of-ai-differ-by-age/", date: "2026-02-23"}
+      - {field: setup, value: {step: "Open Microsoft Copilot and sign in with your Microsoft account.", interface: "No verified interface for the consumer app"}, source: "https://copilot.com/", date: "2026-12-03"}
+      - {field: terms, value: {basis: "Microsoft Copilot Terms of Use"}, source: "https://www.microsoft.com/en-us/copilot/termsofuse", date: "2026-12-03"}
   - name: Meta AI
     url: https://meta.ai/
     publisher: meta.ai
@@ -156,3 +203,31 @@ records:
       - {field: topics, value: [AI assistant], source: "https://meta.ai/", date: "2026-12-03"}
       - {field: reach, value: {region: US, age_bands: {"18-29": 14, "30-49": 17, "50-64": 13, "65+": 10}}, source: "https://www.pewresearch.org/internet/2026/06/17/how-opinions-and-use-of-ai-differ-by-age/", date: "2026-02-23"}
       - {field: reach, value: {region: US, age_bands: {"13-17": 20}}, source: "https://www.pewresearch.org/2025/12/09/teens-social-media-and-ai-chatbots-2025/", date: "2025-10-09"}
+      - {field: setup, value: {step: "Follow the Meta AI help page to open a chat and select a supported account for sign-in.", interface: "No verified interface for the consumer app"}, source: "https://www.meta.com/help/artificial-intelligence/943942350800511/", date: "2026-12-03"}
+      - {field: terms, value: {basis: "Meta AI Terms of Service"}, source: "https://www.facebook.com/legal/ai-terms", date: "2026-12-03"}
+  - name: GitHub
+    url: https://github.com/
+    publisher: github.com
+    verified: "2026-12-03"
+    expires: "2027-01-02"
+    evidence:
+      - {field: publisher, value: github.com, source: "https://github.com/", date: "2026-12-03"}
+      - {field: topics, value: [software development, project management], source: "https://github.com/", date: "2026-12-03"}
+      - {field: setup, value: {step: "Install GitHub CLI for your operating system and follow the gh auth login prompts."}, source: "https://cli.github.com/manual/gh_auth_login", date: "2026-12-03"}
+      - {field: route, value: {kind: cli, address: "https://cli.github.com/manual/", scope: "GitHub CLI", requires: gh}, source: "https://cli.github.com/manual/", date: "2026-12-03"}
+      - {field: route, value: {kind: api, api_endpoint: "https://api.github.com/", address: "https://docs.github.com/en/rest", scope: "GitHub REST API"}, source: "https://docs.github.com/en/rest", date: "2026-12-03"}
+      - {field: repository_owner, value: github.com/github, source: "https://docs.github.com/en/copilot/concepts/customizations/mcp", date: "2026-12-03"}
+      - {field: route, value: {kind: mcp, address: "https://github.com/github/github-mcp-server", scope: "GitHub MCP server. Attachment requires reviewed artifact pins."}, source: "https://github.com/github/github-mcp-server", date: "2026-12-03"}
+      - {field: terms, value: {basis: "GitHub Terms of Service"}, source: "https://docs.github.com/en/site-policy/github-terms/github-terms-of-service", date: "2026-12-03"}
+  - name: Telegram
+    url: https://telegram.org/
+    publisher: telegram.org
+    verified: "2026-12-03"
+    expires: "2027-01-02"
+    evidence:
+      - {field: publisher, value: telegram.org, source: "https://telegram.org/", date: "2026-12-03"}
+      - {field: topics, value: [messaging], source: "https://telegram.org/", date: "2026-12-03"}
+      - {field: setup, value: {step: "Create a bot with BotFather and follow the feed adapter setup for the chat you want to connect."}, source: "https://core.telegram.org/bots/tutorial", date: "2026-12-03"}
+      - {field: route, value: {kind: channel, address: "https://core.telegram.org/bots/api", scope: "Bot messaging", adapter: telegram}, source: "https://core.telegram.org/bots/api", date: "2026-12-03"}
+      - {field: route, value: {kind: api, api_endpoint: "https://api.telegram.org/", address: "https://core.telegram.org/bots/api", scope: "Telegram Bot API"}, source: "https://core.telegram.org/bots/api", date: "2026-12-03"}
+      - {field: terms, value: {basis: "Telegram Bot Platform Developer Terms"}, source: "https://telegram.org/tos/bot-developers", date: "2026-12-03"}

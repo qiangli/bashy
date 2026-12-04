@@ -102,7 +102,7 @@ echo "$*" >> "$FAKE_LOG"
 src="$BASHY_HOME/src/bashy"
 case "$1 $2" in
   "src fetch"|"src upgrade")
-    mkdir -p "$src/examples/outpost-profile" "$src/examples/share-docs" "$src/examples/share-route-satellite" "$src/examples/backup-pull" "$src/examples/workflow" "$src/examples/triage" "$src/examples/inventory" "$src/examples/vendor-recheck" "$src/examples/satellite-member" "$src/examples/onboard" "$src/examples/satellite-provision" "$src/examples/media" "$src/examples/film" "$src/examples/record" "$src/examples/cast" "$src/examples/chrome" "$src/examples/service-door" "$src/examples/defaults" "$src/examples/oss-rods" "$src/examples/api-rods" "$src/examples/shape-feed" "$src/examples/ask-route" "$src/examples/apps" "$src/kb/defaults/pages"
+    mkdir -p "$src/examples/outpost-profile" "$src/examples/share-docs" "$src/examples/share-route-satellite" "$src/examples/backup-pull" "$src/examples/workflow" "$src/examples/triage" "$src/examples/inventory" "$src/examples/vendor-recheck" "$src/examples/satellite-member" "$src/examples/onboard" "$src/examples/satellite-provision" "$src/examples/media" "$src/examples/film" "$src/examples/record" "$src/examples/cast" "$src/examples/chrome" "$src/examples/service-door" "$src/examples/defaults" "$src/examples/oss-rods" "$src/examples/api-rods" "$src/examples/shape-feed" "$src/examples/ask-route" "$src/examples/apps" "$src/examples/toolbox" "$src/kb/defaults/pages"
     : > "$src/examples/outpost-profile/outpost-profile.bsh"
     : > "$src/examples/inventory/inventory.bsh"
     mkdir -p "$src/examples/outpost-check"
@@ -146,6 +146,7 @@ case "$1 $2" in
     : > "$src/examples/workflow/workflow.bsh"
     : > "$src/examples/triage/triage.bsh"
     : > "$src/examples/apps/apps.bsh"
+    : > "$src/examples/toolbox/toolbox.bsh"
     : > "$src/examples/apps/sources.yaml"
     : > "$src/examples/apps/starters.yaml"
     : > "$src/examples/backup-pull/backup-pull.bsh"
@@ -242,7 +243,7 @@ func TestApplyFetchesRegistersAndReports(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("apply: exit %d\n%s", code, out)
 	}
-	for _, want := range []string{"fetched the bashy source pin", "outpost-profile: registered", "outpost-check: registered", "inventory: registered", "vendor-recheck: registered", "satellite-member: registered", "onboard: registered", "satellite-provision: registered", "media: registered", "film: registered", "showcase: registered", "record: registered", "cast: registered", "chrome: registered", "chrome-open: registered", "plan: registered", "image: registered", "narrate: registered", "song: registered", "animate: registered", "tavily: registered", "brave: registered", "serper: registered", "search-claude: registered", "search-codex: registered", "search-agy: registered", "search-muse: registered", "shape-feed: registered", "ask-route: registered", "share-docs: registered", "share-route-satellite: registered", "backup-pull: registered", "workflow: registered", "triage: registered", "apps: registered", "bashy-defaults: registered", "kb defaults: 2 page(s)", "song-acestep: registered", "image-klein: registered", "narrate-local: registered", "transcribe-whisperx: registered", "translate-ollama: registered", "animate-prerendered: registered", "animate-echomimic: registered", "film-lipsync: registered", "translate: registered", "song-replicate: registered", "image-replicate: registered", "animate-replicate: registered", "replicate-media: registered"} {
+	for _, want := range []string{"fetched the bashy source pin", "outpost-profile: registered", "outpost-check: registered", "inventory: registered", "vendor-recheck: registered", "satellite-member: registered", "onboard: registered", "satellite-provision: registered", "media: registered", "film: registered", "showcase: registered", "record: registered", "cast: registered", "chrome: registered", "chrome-open: registered", "plan: registered", "image: registered", "narrate: registered", "song: registered", "animate: registered", "tavily: registered", "brave: registered", "serper: registered", "search-claude: registered", "search-codex: registered", "search-agy: registered", "search-muse: registered", "shape-feed: registered", "ask-route: registered", "share-docs: registered", "share-route-satellite: registered", "backup-pull: registered", "workflow: registered", "triage: registered", "apps: registered", "toolbox: registered", "bashy-defaults: registered", "kb defaults: 2 page(s)", "song-acestep: registered", "image-klein: registered", "narrate-local: registered", "transcribe-whisperx: registered", "translate-ollama: registered", "animate-prerendered: registered", "animate-echomimic: registered", "film-lipsync: registered", "translate: registered", "song-replicate: registered", "image-replicate: registered", "animate-replicate: registered", "replicate-media: registered"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("apply output missing %q:\n%s", want, out)
 		}
@@ -252,6 +253,7 @@ func TestApplyFetchesRegistersAndReports(t *testing.T) {
 	}
 	for name, rel := range map[string]string{
 		"apps":          "examples/apps/apps.bsh",
+		"toolbox":       "examples/toolbox/toolbox.bsh",
 		"media":         "examples/media/media.bsh",
 		"film":          "examples/film/film.bsh",
 		"showcase":      "examples/showcase/showcase.bsh",
@@ -741,17 +743,22 @@ func TestAppsThroughRegisteredCommand(t *testing.T) {
 	bin := bashyBin(t)
 	root := moduleRoot(t)
 	home := filepath.Join(t.TempDir(), "bhome")
-	pin := filepath.Join(home, "src", "bashy", "examples", "apps")
-	if err := os.MkdirAll(pin, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	for _, name := range []string{"apps.bsh", "sources.yaml", "starters.yaml", "go.mod", "go.sum"} {
-		b, err := os.ReadFile(filepath.Join(root, "examples", "apps", name))
-		if err != nil {
+	for example, files := range map[string][]string{
+		"apps":    {"apps.bsh", "sources.yaml", "starters.yaml", "go.mod", "go.sum"},
+		"toolbox": {"toolbox.bsh", "go.mod", "go.sum"},
+	} {
+		pin := filepath.Join(home, "src", "bashy", "examples", example)
+		if err := os.MkdirAll(pin, 0o755); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(filepath.Join(pin, name), b, 0o644); err != nil {
-			t.Fatal(err)
+		for _, name := range files {
+			b, err := os.ReadFile(filepath.Join(root, "examples", example, name))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(pin, name), b, 0o644); err != nil {
+				t.Fatal(err)
+			}
 		}
 	}
 	env := append(os.Environ(),
@@ -774,8 +781,11 @@ func TestAppsThroughRegisteredCommand(t *testing.T) {
 		return string(out)
 	}
 	apply := run("--bashsharp", filepath.Join(root, "examples", "defaults", "bashy-defaults.bsh"), "apply")
-	if !strings.Contains(apply, "apps: registered") {
-		t.Fatalf("apply did not register apps:\n%s", apply)
+	if !strings.Contains(apply, "apps: registered") || !strings.Contains(apply, "toolbox: registered") {
+		t.Fatalf("apply did not register apps and toolbox:\n%s", apply)
+	}
+	if out := run("toolbox", "list", "--json"); !strings.Contains(out, `"tools"`) {
+		t.Fatalf("toolbox list on a fresh home:\n%s", out)
 	}
 	if out := run("apps", "discover", "--dry-run"); !strings.Contains(out, "apps and tools") {
 		t.Fatalf("apps discover --dry-run through the registered command:\n%s", out)

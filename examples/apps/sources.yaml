@@ -20,15 +20,17 @@ topics:
   music: [audio, playlists]
 
 weights: {fit: 40, reach: 20, openness: 15, terms: 10, effort: 10, freshness: 5}
-route_order: [site, cli, api, mcp, channel, browser]
+need_fit_weight: 65
+route_order: [site, cli, channel, api, mcp, browser]
 openness: {site: 100, cli: 85, api: 80, mcp: 90, channel: 60, browser: 30}
-effort: {site: 100, cli: 85, api: 45, mcp: 80, channel: 55, browser: 40}
+effort: {site: 100, cli: 85, api: 45, mcp: 80, channel: 80, browser: 40}
 record_days: 30
 freshness_days: 365
 results_per_source: 8
 site_path: /agents.txt
 site_probes: 8
 limits: {bytes: 524288, redirects: 3, seconds: 8}
+inventory_seconds: 25
 
 # Survey organizations, grouped by original data owner, for corroboration.
 survey_sources:
@@ -69,6 +71,8 @@ listing_domains: [github.com, apps.apple.com, play.google.com, apps.microsoft.co
 listing_keys: {play.google.com: id}
 
 repository_hosts: [github.com]
+repository_metadata:
+  github.com: https://api.github.com/repos/
 route_labels:
   documentation: [documentation, docs, developer portal, developers, integrations]
   repository: [GitHub, source code, official repository]
@@ -76,7 +80,9 @@ route_labels:
   api: [API, REST API, APIs, OpenAPI]
   mcp: [MCP, Model Context Protocol]
   channel: [bot, bots, bot API, channel adapter]
+  browser: [browser automation, automated browsing, scraping]
   terms: [terms, developer policy, usage policy]
+  setup: [sign in, log in, getting started, setup]
 terms_allow: [developers can operate, you may use, you can use, grant you permission, license to access and use, permitted to use, welcome all developers to use]
 terms_deny: [you may not use, may not access, must not use, is prohibited, are prohibited, do not permit, may only use]
 channel_adapters:
@@ -84,18 +90,22 @@ channel_adapters:
     name: slack
     documentation: https://api.slack.com/bot-users
     terms: https://slack.com/terms/api
+    terms_note: Connect through the Slack app's bot scopes under the Slack API Terms.
     source: https://github.com/qiangli/yoke/blob/65ff4efd2fd4/pkg/feed/adapters/slack.go
   discord.com:
     name: discord
     documentation: https://discord.com/developers/docs/quick-start/getting-started
     terms: https://support-dev.discord.com/hc/en-us/articles/8562894815383-Discord-Developer-Terms-of-Service
+    terms_note: Install a bot and use its granted server permissions under the Discord Developer Terms.
     source: https://github.com/qiangli/yoke/blob/65ff4efd2fd4/pkg/feed/adapters/discord.go
   telegram.org:
     name: telegram
     documentation: https://core.telegram.org/bots/api
     terms: https://telegram.org/tos/bot-developers
+    terms_note: The feed adapter uses a bot token and the Telegram Bot API under the Bot Platform Developer Terms.
     source: https://github.com/qiangli/yoke/blob/65ff4efd2fd4/pkg/feed/adapters/telegram.go
   matrix.org:
     name: matrix
     documentation: https://spec.matrix.org/latest/client-server-api/
+    terms_note: The adapter uses the Matrix Client-Server API. Check the terms of the homeserver you connect.
     source: https://github.com/qiangli/yoke/blob/65ff4efd2fd4/pkg/feed/adapters/matrix.go

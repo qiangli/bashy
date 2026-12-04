@@ -17,7 +17,7 @@ route and raises a digest-bound approval; repeat after approval to attach it.
 route. It can create a read-only HTTP tool or a Bash# skill-script with typed
 arguments and ordered API calls. A write effect is shown in a separate approval
 and defaults to denied. `shape NAME WISH`, `list`, `check [NAME]`, and `remove NAME` operate on
-connected apps. Action verbs accept `--json`; add and build accept `--dry-run`.
+connected apps. Action verbs accept `--json`. Add, build and guide accept `--dry-run`.
 No action verb grants spend, destroy or credential effects. An approval is
 required before registration, and a changed proposal asks again.
 
@@ -25,14 +25,20 @@ A local YAML profile may contain `region`, `age_band`, `interests`, `roles`,
 `system`, `assistant`, and `has`. Inventory supplements it. Only topic labels
 from `sources.yaml` enter search queries; `--dry-run` shows every query and
 performs no inventory, network, or cache write. Choose a search provider with
-`bashy providers search`, `--provider NAME`, or `BASHY_APPS_SEARCH_PROVIDER`.
+`bashy providers search`. If a provider is unavailable, run
+`bashy NAME --doctor` and follow its setup instructions. Check readiness
+without searching with `bashy search --provider NAME --dry-run -- "calendar apps"`.
+Then use `bashy apps discover --provider NAME -- "calendar apps"` or set
+`BASHY_APPS_SEARCH_PROVIDER`.
 The public registry and toolbox can run without a web search provider.
-Discovered records expire after 30 days. Each attempted web search, registry
-request, or toolbox lookup counts as one `search-requests` unit; `--run ID`
-charges before each attempt. Results are suggestions, never attachments.
+Discovered records expire after 30 days. Each dispatched web search, registry
+request, or toolbox lookup counts as one `search-requests` unit. With `--run ID`,
+the workflow must authorize each dispatch.
 
-Fetched text is capped, JSON-quoted untrusted data. Publisher, terms, artifact
-pins, and lookalike checks gate `add`; unknown terms yield a guide. Site
+Fetched text is capped, JSON-quoted untrusted data. Official documentation
+provides the terms basis for the documented CLI, API or MCP interface unless
+published terms prohibit it. Browser automation requires explicit permission.
+Publisher, terms, artifact pins, and lookalike checks gate `add`. Site
 self-descriptions are read through `bashy site explore`, whose guarded fetch
 refuses private addresses; its output is untrusted data like any other fetch.
 
@@ -63,9 +69,11 @@ import (
 	"reflect"
 	"regexp"
 	"runtime"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"golang.org/x/net/html"
@@ -73,7 +81,7 @@ import (
 )
 
 const schema = "bashy-app-records-v1"
-const providerHelp = "Run bashy providers search and use --provider NAME or set BASHY_APPS_SEARCH_PROVIDER to choose a web search provider."
+const providerHelp = `Run bashy providers search, then bashy NAME --doctor for an unavailable provider. Choose a ready provider with bashy apps discover --provider NAME -- "calendar apps".`
 const maxCacheRecords = 250
 
 type Fact struct {
@@ -108,43 +116,48 @@ type Limits struct {
 	Seconds   float64 `yaml:"seconds"`
 }
 type Config struct {
-	Topics           map[string][]string `yaml:"topics"`
-	Weights          map[string]float64  `yaml:"weights"`
-	RouteOrder       []string            `yaml:"route_order"`
-	Openness         map[string]float64  `yaml:"openness"`
-	Effort           map[string]float64  `yaml:"effort"`
-	RecordDays       int                 `yaml:"record_days"`
-	FreshnessDays    int                 `yaml:"freshness_days"`
-	ResultsPerSource int                 `yaml:"results_per_source"`
-	SitePath         string              `yaml:"site_path"`
-	SiteProbes       int                 `yaml:"site_probes"`
-	Limits           Limits              `yaml:"limits"`
-	SurveySources    map[string]string   `yaml:"survey_sources"`
-	Sources          []Source            `yaml:"sources"`
-	ListingDomains   []string            `yaml:"listing_domains"`
-	ListingKeys      map[string]string   `yaml:"listing_keys"`
-	RepositoryHosts  []string            `yaml:"repository_hosts"`
-	RouteLabels      map[string][]string `yaml:"route_labels"`
-	TermsAllow       []string            `yaml:"terms_allow"`
-	TermsDeny        []string            `yaml:"terms_deny"`
-	ChannelAdapters  map[string]Channel  `yaml:"channel_adapters"`
+	Topics             map[string][]string `yaml:"topics"`
+	Weights            map[string]float64  `yaml:"weights"`
+	RouteOrder         []string            `yaml:"route_order"`
+	Openness           map[string]float64  `yaml:"openness"`
+	Effort             map[string]float64  `yaml:"effort"`
+	RecordDays         int                 `yaml:"record_days"`
+	FreshnessDays      int                 `yaml:"freshness_days"`
+	ResultsPerSource   int                 `yaml:"results_per_source"`
+	SitePath           string              `yaml:"site_path"`
+	SiteProbes         int                 `yaml:"site_probes"`
+	Limits             Limits              `yaml:"limits"`
+	InventorySeconds   float64             `yaml:"inventory_seconds"`
+	NeedFitWeight      float64             `yaml:"need_fit_weight"`
+	SurveySources      map[string]string   `yaml:"survey_sources"`
+	Sources            []Source            `yaml:"sources"`
+	ListingDomains     []string            `yaml:"listing_domains"`
+	ListingKeys        map[string]string   `yaml:"listing_keys"`
+	RepositoryHosts    []string            `yaml:"repository_hosts"`
+	RepositoryMetadata map[string]string   `yaml:"repository_metadata"`
+	RouteLabels        map[string][]string `yaml:"route_labels"`
+	TermsAllow         []string            `yaml:"terms_allow"`
+	TermsDeny          []string            `yaml:"terms_deny"`
+	ChannelAdapters    map[string]Channel  `yaml:"channel_adapters"`
 }
 type Channel struct {
 	Name          string `yaml:"name"`
 	Source        string `yaml:"source"`
 	Documentation string `yaml:"documentation"`
 	Terms         string `yaml:"terms"`
+	TermsNote     string `yaml:"terms_note"`
 }
 
 type Profile struct {
-	Region    string            `yaml:"region"`
-	AgeBand   string            `yaml:"age_band"`
-	Interests []string          `yaml:"interests"`
-	Roles     []string          `yaml:"roles"`
-	System    string            `yaml:"system"`
-	Assistant string            `yaml:"assistant"`
-	Has       []string          `yaml:"has"`
-	Installed map[string]string `yaml:"-"`
+	Region     string            `yaml:"region"`
+	AgeBand    string            `yaml:"age_band"`
+	Interests  []string          `yaml:"interests"`
+	Roles      []string          `yaml:"roles"`
+	System     string            `yaml:"system"`
+	Assistant  string            `yaml:"assistant"`
+	Has        []string          `yaml:"has"`
+	Installed  map[string]string `yaml:"-"`
+	NeedTopics []string          `yaml:"-"`
 }
 type Input struct {
 	Value    *float64 `json:"value"`
@@ -219,6 +232,7 @@ func command(argv []string, l Limits, asJSON bool) (map[string]any, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(l.Seconds*float64(time.Second)))
 	defer cancel()
 	c := exec.CommandContext(ctx, argv[0], argv[1:]...)
+	c.WaitDelay = time.Second
 	var stderr limitedStderr
 	c.Stderr = &stderr
 	c.Env = append(os.Environ(), "GOWORK=off")
@@ -229,6 +243,8 @@ func command(argv []string, l Limits, asJSON bool) (map[string]any, error) {
 	if err = c.Start(); err != nil {
 		return nil, err
 	}
+	stop := context.AfterFunc(ctx, func() { _ = out.Close() })
+	defer stop()
 	b, readErr := bounded(out, l.Bytes)
 	if readErr != nil {
 		_ = c.Process.Kill()
@@ -259,6 +275,18 @@ func command(argv []string, l Limits, asJSON bool) (map[string]any, error) {
 	}
 	return v, nil
 }
+
+var refusedNetworks = []netip.Prefix{
+	netip.PrefixFrom(netip.AddrFrom4([4]byte{100, 64}), 10), // shared address space
+	netip.PrefixFrom(netip.AddrFrom4([4]byte{192, 0}), 24),  // IETF protocol assignments
+	netip.PrefixFrom(netip.AddrFrom4([4]byte{192, 0, 2}), 24),
+	netip.PrefixFrom(netip.AddrFrom4([4]byte{198, 18}), 15), // benchmarking
+	netip.PrefixFrom(netip.AddrFrom4([4]byte{198, 51, 100}), 24),
+	netip.PrefixFrom(netip.AddrFrom4([4]byte{203, 0, 113}), 24),
+	netip.PrefixFrom(netip.AddrFrom4([4]byte{240}), 4), // reserved
+	netip.MustParsePrefix("2001:db8::/32"),
+}
+
 func publicIP(s string) bool {
 	a, e := netip.ParseAddr(s)
 	if e != nil {
@@ -268,8 +296,8 @@ func publicIP(s string) bool {
 	if !a.IsGlobalUnicast() || a.IsPrivate() || a.IsLoopback() || a.IsLinkLocalUnicast() || a.IsLinkLocalMulticast() {
 		return false
 	}
-	for _, raw := range []string{"100.64.0.0/10", "192.0.0.0/24", "192.0.2.0/24", "198.18.0.0/15", "198.51.100.0/24", "203.0.113.0/24", "240.0.0.0/4", "2001:db8::/32"} {
-		if netip.MustParsePrefix(raw).Contains(a) {
+	for _, network := range refusedNetworks {
+		if network.Contains(a) {
 			return false
 		}
 	}
@@ -500,7 +528,7 @@ func record(name, address string, publisher *string, day time.Time, days int, fa
 	return Record{name, address, publisher, day.Format("2006-01-02"), day.AddDate(0, 0, days).Format("2006-01-02"), facts}
 }
 
-var fields = map[string]bool{"topics": true, "reach": true, "publisher": true, "terms": true, "route": true, "last_release": true, "observation": true, "site_description": true, "licence": true, "archived": true, "repository": true, "repository_owner": true, "repository_activity": true, "channel_adapter": true}
+var fields = map[string]bool{"topics": true, "reach": true, "publisher": true, "publisher_domain": true, "terms": true, "route": true, "last_release": true, "observation": true, "site_description": true, "licence": true, "archived": true, "repository": true, "repository_owner": true, "repository_activity": true, "channel_adapter": true, "setup": true}
 
 func validateRecords(f RecordFile) error {
 	if f.Schema != schema {
@@ -671,8 +699,15 @@ func normalize(payload map[string]any, source Source, cfg Config, day time.Time)
 func keyFor(r Record, c Config, starters []Record) string {
 	h := host(r.URL)
 	for _, seed := range starters {
+		if r.URL == seed.URL {
+			return host(seed.URL)
+		}
+	}
+	for _, seed := range starters {
 		if seed.Publisher != nil && within(h, *seed.Publisher) {
-			return *seed.Publisher
+			if !isListing(h, c) {
+				return host(seed.URL)
+			}
 		}
 	}
 	for _, d := range c.ListingDomains {
@@ -877,6 +912,33 @@ func repository(raw string, c Config) (address, owner string) {
 		return "", owner
 	}
 	return "https://" + u.Hostname() + "/" + parts[0] + "/" + strings.TrimSuffix(parts[1], ".git"), owner
+}
+
+// The repository's homepage is only a lead. Its publisher must independently
+// link back to the repository or its owner before the MCP route can be used.
+func repositoryHomepage(address string, c Config, read func(string, Limits, bool) (string, []byte, error)) (string, error) {
+	repo, _ := repository(address, c)
+	base := c.RepositoryMetadata[host(repo)]
+	if repo == "" || base == "" {
+		return "", nil
+	}
+	u, _ := url.Parse(repo)
+	endpoint := strings.TrimSuffix(base, "/") + u.EscapedPath()
+	_, body, err := read(endpoint, c.Limits, true)
+	if err != nil {
+		return "", err
+	}
+	var meta struct {
+		Homepage string `json:"homepage"`
+	}
+	if err := json.Unmarshal(body, &meta); err != nil {
+		return "", errors.New("invalid repository metadata")
+	}
+	homepage := publicURL(meta.Homepage, nil)
+	if homepage == "" || isListing(host(homepage), c) {
+		return "", nil
+	}
+	return homepage, nil
 }
 
 var repoComponent = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$`)
@@ -1106,18 +1168,16 @@ func publicRouteFacts(r Record, leads []Record, c Config, day time.Time, bashy, 
 		}
 	}
 	addTerms := func(kind string) bool {
-		allowed, denied := false, false
+		denied := false
 		for _, page := range termsPages {
 			f := termsFact(page, kind, c, day)
 			facts = append(facts, f)
 			switch asMap(f.Value)["allows"] {
-			case true:
-				allowed = true
 			case false:
 				denied = true
 			}
 		}
-		return allowed && !denied
+		return denied
 	}
 	for _, kind := range []string{"cli", "api", "channel"} {
 		doc := officialDocs[kind]
@@ -1132,15 +1192,25 @@ func publicRouteFacts(r Record, leads []Record, c Config, day time.Time, bashy, 
 		facts = append(facts, fact("route", details, doc.address, day), publish)
 		addTerms(kind)
 	}
+	checkedRepos := map[string]bool{}
 	for _, lead := range leads {
 		for _, f := range by(lead, "repository") {
 			address, owner := repository(str(f.Value), c)
-			if _, ok := repos[owner]; ok && !contains(directRepos, address) {
+			if _, ok := repos[owner]; !ok || address == "" || contains(directRepos, address) ||
+				checkedRepos[address] || len(checkedRepos) >= 2 {
+				continue
+			}
+			checkedRepos[address] = true
+			homepage := ""
+			if lead.URL == address && r.URL != address {
+				homepage, _ = repositoryHomepage(address, c, doors.Fetch)
+			}
+			if homepage == r.URL {
 				directRepos = append(directRepos, address)
 			}
 		}
 	}
-	if len(directRepos) > 0 && addTerms("mcp") {
+	if len(directRepos) > 0 && !addTerms("mcp") {
 		for _, address := range directRepos[:min(2, len(directRepos))] {
 			_, owner := repository(address, c)
 			archived := false
@@ -1178,9 +1248,21 @@ func publicRouteFacts(r Record, leads []Record, c Config, day time.Time, bashy, 
 			break
 		}
 	}
-	if len(facts) == 0 && len(termsPages) > 0 {
-		// Preserve the official link even when the terms say nothing about a route.
-		facts = append(facts, fact("terms", map[string]any{"basis": "No verified route was found."}, termsPages[0].address, day))
+	for _, page := range termsPages {
+		facts = append(facts, fact("terms", map[string]any{"basis": "Publisher terms page"}, page.address, day))
+	}
+	if len(termsPages) > 0 && !addTerms("browser") {
+		// A browser route requires an affirmative terms fact at evaluation.
+		facts = append(facts, fact("route", map[string]any{"kind": "browser", "address": homepage.address}, homepage.address, day))
+	}
+	for _, link := range homepage.links {
+		if within(host(link.address), domain) && phrase(link.label, c.RouteLabels["setup"]) {
+			facts = append(facts, fact("setup", map[string]any{"step": "Follow the publisher's sign-in or setup instructions."}, link.address, day))
+			break
+		}
+	}
+	if len(facts) > 0 && !hasField(facts, "publisher") {
+		facts = append(facts, publish)
 	}
 	return facts
 }
@@ -1356,6 +1438,75 @@ func publisherFacts(r Record, address string, publications []Fact, c Config) []F
 	}
 	return out
 }
+
+// A separately branded documentation host must be attested by the
+// publisher. Curated attestations are never inferred from a search hit.
+func publisherDomain(r Record, address string, current []Fact) bool {
+	if r.Publisher == nil || publicURL(address, nil) == "" {
+		return false
+	}
+	if within(host(address), *r.Publisher) {
+		return true
+	}
+	for _, f := range current {
+		if f.Field == "publisher_domain" && within(host(f.Source), *r.Publisher) && within(host(address), str(f.Value)) {
+			return true
+		}
+	}
+	return false
+}
+
+func publisherDocument(r Record, address string, current []Fact, c Config) bool {
+	if _, owner := repository(address, c); owner != "" {
+		for _, f := range current {
+			if f.Field == "repository_owner" && str(f.Value) == owner && publisherDomain(r, f.Source, current) {
+				return true
+			}
+		}
+		return false
+	}
+	h := host(address)
+	listing := isListing(h, c)
+	for _, repoHost := range c.RepositoryHosts {
+		if h != repoHost && within(h, repoHost) {
+			listing = false
+		}
+	}
+	return !listing && publisherDomain(r, address, current)
+}
+
+func topicFit(r Record, wanted []string) float64 {
+	matched := map[string]bool{}
+	for _, f := range by(r, "topics") {
+		for _, topic := range stringsOf(f.Value) {
+			if contains(wanted, topic) {
+				matched[topic] = true
+			}
+		}
+	}
+	return 100 * float64(len(matched)) / float64(len(wanted))
+}
+
+func score(v Candidate, p Profile, c Config) float64 {
+	weights := c.Weights
+	fitWeight, otherScale := weights["fit"], 1.0
+	if len(p.NeedTopics) > 0 && c.NeedFitWeight > fitWeight && fitWeight < 100 {
+		fitWeight = c.NeedFitWeight
+		otherScale = (100 - fitWeight) / (100 - weights["fit"])
+	}
+	total := 0.0
+	for _, k := range []string{"fit", "reach", "openness", "terms", "effort", "freshness"} {
+		weight := weights[k] * otherScale
+		if k == "fit" {
+			weight = fitWeight
+		}
+		if x := v.Inputs[k].Value; x != nil {
+			total += weight * *x / 100
+		}
+	}
+	return float64(int(total*10000+0.5)) / 10000
+}
+
 func input(v *float64, fs []Fact) Input {
 	if fs == nil {
 		fs = []Fact{}
@@ -1369,20 +1520,20 @@ func evaluate(r Record, p Profile, needed []string, c Config, day time.Time) Can
 		v.Inputs[k] = input(nil, nil)
 	}
 	topicFacts := by(r, "topics")
+	if len(p.NeedTopics) > 0 {
+		// An explicit need is the fit target for this request. Profile
+		// topics still inform the search, and drive fit without a need.
+		needed = p.NeedTopics
+	}
 	if len(needed) > 0 && len(topicFacts) > 0 {
-		matched := map[string]bool{}
-		for _, f := range topicFacts {
-			for _, t := range stringsOf(f.Value) {
-				for _, n := range needed {
-					if t == n {
-						matched[t] = true
-					}
-				}
-			}
+		fit := topicFit(r, needed)
+		matchField := "profile_match"
+		if len(p.NeedTopics) > 0 {
+			matchField = "need_match"
 		}
 		fs := append([]Fact{}, topicFacts...)
-		fs = append(fs, Fact{"profile_match", len(matched), "local profile", day.Format("2006-01-02")})
-		v.Inputs["fit"] = input(ptr(100*float64(len(matched))/float64(len(needed))), fs)
+		fs = append(fs, Fact{matchField, fit, "local profile", day.Format("2006-01-02")})
+		v.Inputs["fit"] = input(ptr(fit), fs)
 	}
 	rval, rfs := reach(r, p, c)
 	v.Inputs["reach"] = input(rval, rfs)
@@ -1467,87 +1618,108 @@ func evaluate(r Record, p Profile, needed []string, c Config, day time.Time) Can
 			if has {
 				effort = 100
 			}
-			publisher := publisherFacts(r, address, pubs, c)
-			if len(publisher) == 0 && (kind == "mcp" || kind == "cli") && r.Publisher != nil {
-				_, owner := repository(address, c)
-				for _, f := range current {
-					if owner != "" && f.Field == "repository_owner" && str(f.Value) == owner && within(host(f.Source), *r.Publisher) {
-						publisher = append(publisher, f)
-					}
-				}
-			}
-			if len(publisher) == 0 {
-				v.Reason = "Publisher could not be verified."
+			// The app identity is independent of the interface address.
+			publisher := publisherFacts(r, r.URL, pubs, c)
+			published := publisherDocument(r, address, current, c) && publisherDocument(r, option.Source, current, c)
+			if len(publisher) == 0 || !published && (kind == "api" || kind == "cli" || kind == "mcp") {
+				v.Reason = "Publisher or interface documentation could not be verified."
 				continue
 			}
-			if v.Inputs["openness"].Value == nil {
+			apiEndpoint := ""
+			if endpoint := str(details["api_endpoint"]); kind == "api" && endpoint != "" {
+				apiEndpoint = publicURL(endpoint, nil)
+				if apiEndpoint == "" || !publisherDocument(r, apiEndpoint, current, c) {
+					v.Reason = "The API endpoint could not be verified."
+					continue
+				}
+			}
+			var basis []Fact
+			permit, denied := false, false
+			for _, f := range terms {
+				m := asMap(f.Value)
+				if str(m["route"]) == kind && (publisherDomain(r, f.Source, current) || kind == "channel" && f.Source == c.ChannelAdapters[*r.Publisher].Terms) {
+					basis = append(basis, f)
+					permit = permit || m["allows"] == true
+					denied = denied || m["allows"] == false
+				}
+			}
+			if denied {
+				v.Inputs["terms"] = input(ptr(0), basis)
+				v.Reason = "Published terms do not permit this route."
+				continue
+			}
+			switch kind {
+			case "api", "cli", "mcp":
+				permit = true
+				basis = append(basis, Fact{"terms", map[string]any{"route": kind, "basis": "Publisher documentation for outside use"}, option.Source, option.Date})
+			case "channel":
+				adapter := c.ChannelAdapters[*r.Publisher]
+				permit = adapter.Name != "" && adapter.Name == str(details["adapter"]) &&
+					address == adapter.Documentation && option.Source == adapter.Documentation
+				if permit {
+					source := adapter.Terms
+					if source == "" {
+						source = adapter.Source
+					}
+					note := adapter.TermsNote
+					if note == "" {
+						note = "An existing feed adapter uses the documented channel interface."
+					}
+					basis = append(basis, Fact{"terms", map[string]any{"route": kind, "basis": note}, source, option.Date})
+				}
+			case "site", "browser":
+				permit = permit && publisherDomain(r, address, current) && publisherDomain(r, option.Source, current)
+			}
+			if !permit {
+				continue
+			}
+			archived := false
+			for _, f := range by(r, "archived") {
+				archived = archived || f.Value == true
+			}
+			switch {
+			case site:
+				v.Route, v.NextAction = "site", "add"
+				v.Reason = "Verified publisher and published site terms."
+			case kind == "mcp" && !archived && pinned(details):
+				v.Route, v.NextAction = kind, "add"
+				v.Reason = "Verified publisher documentation and artifact pins."
+			case kind == "cli" || kind == "channel" || kind == "browser":
+				v.Route, v.NextAction = kind, "guide"
+				v.Reason = "A documented setup route is available."
+			case kind == "api":
+				v.Route, v.NextAction = kind, "build"
+				v.Reason = "The publisher documents this API for outside use."
+			default:
+				v.Reason = "An active, pinned artifact is required."
+			}
+			if v.Route != "guide" {
+				artifact := map[string]any{"address": address, "commit": details["commit"], "sha256": details["sha256"], "requires": details["requires"], "adapter": details["adapter"], "scope": details["scope"], "publisher_evidence": publisher}
+				if apiEndpoint != "" {
+					artifact["api_endpoint"] = apiEndpoint
+				}
+				v.Artifact = artifact
+				v.Inputs["terms"] = input(ptr(100), basis)
 				v.Inputs["openness"] = input(ptr(c.Openness[kind]), append([]Fact{option}, publisher...))
 				fs := []Fact{option}
 				if has {
 					fs = append(fs, Fact{"availability", true, p.Installed[prerequisite], day.Format("2006-01-02")})
 				}
 				v.Inputs["effort"] = input(ptr(effort), fs)
-			}
-			var allowed []Fact
-			for _, f := range terms {
-				m := asMap(f.Value)
-				if str(m["route"]) == kind && r.Publisher != nil && within(host(f.Source), *r.Publisher) {
-					allowed = append(allowed, f)
-				}
-			}
-			permit, denied := false, false
-			for _, f := range allowed {
-				permit = permit || asMap(f.Value)["allows"] == true
-				denied = denied || asMap(f.Value)["allows"] == false
-			}
-			if denied {
-				v.Inputs["terms"] = input(ptr(0), allowed)
-				v.Reason = "Published terms do not permit this route."
-				continue
-			}
-			if !permit {
-				v.Inputs["terms"] = input(nil, allowed)
-				continue
-			}
-			v.Inputs["terms"] = input(ptr(100), allowed)
-			archived := false
-			for _, f := range by(r, "archived") {
-				if f.Value == true {
-					archived = true
-				}
-			}
-			if site {
-				v.Route = "site"
-				v.NextAction = "add"
-				v.Reason = "Verified publisher and published site terms."
-			} else if kind == "mcp" && !archived && pinned(details) {
-				v.Route = kind
-				v.NextAction = "add"
-				v.Reason = "Verified publisher, terms and artifact pins."
-			} else if kind == "cli" || kind == "channel" {
-				v.Route = kind
-				v.NextAction = "guide"
-				v.Reason = "The publisher documents a manual setup route."
-			} else if kind == "api" {
-				v.Route = kind
-				v.NextAction = "build"
-				v.Reason = "Published API terms permit building a connector."
-			} else {
-				v.Reason = "An active, pinned artifact is required."
-			}
-			if v.Route != "guide" {
-				v.Artifact = map[string]any{"address": address, "commit": details["commit"], "sha256": details["sha256"], "requires": details["requires"], "adapter": details["adapter"], "publisher_evidence": publisher}
 				goto scored
 			}
 		}
 	}
 scored:
-	for _, k := range []string{"fit", "reach", "openness", "terms", "effort", "freshness"} {
-		if x := v.Inputs[k].Value; x != nil {
-			v.Score += c.Weights[k] * (*x) / 100
+	if v.Route == "guide" && v.Reason == "Terms are unknown." {
+		for _, f := range by(r, "setup") {
+			if note := str(asMap(f.Value)["interface"]); note != "" {
+				v.Reason = note + "."
+				break
+			}
 		}
 	}
-	v.Score = float64(int(v.Score*10000+0.5)) / 10000
+	v.Score = score(v, p, c)
 	return v
 }
 func contains(xs []string, x string) bool {
@@ -1583,12 +1755,10 @@ func rank(rows []Record, p Profile, needed []string, c Config, day time.Time) []
 				a.Route = "guide"
 				a.NextAction = "guide"
 				a.Artifact = nil
-				for _, field := range []string{"openness", "effort"} {
-					if value := a.Inputs[field].Value; value != nil {
-						a.Score -= c.Weights[field] * *value / 100
-						a.Inputs[field] = input(nil, nil)
-					}
+				for _, field := range []string{"openness", "effort", "terms"} {
+					a.Inputs[field] = input(nil, nil)
 				}
+				a.Score = score(*a, p, c)
 				a.Reason = "Lookalike name under a different publisher."
 				a.Lookalike = map[string]string{"name": b.Name, "url": b.URL}
 				break
@@ -1598,6 +1768,9 @@ func rank(rows []Record, p Profile, needed []string, c Config, day time.Time) []
 	sort.SliceStable(out, func(i, j int) bool {
 		if out[i].Score != out[j].Score {
 			return out[i].Score > out[j].Score
+		}
+		if a, b := out[i].Inputs["reach"].Value, out[j].Inputs["reach"].Value; (a != nil) != (b != nil) {
+			return a != nil
 		}
 		if strings.ToLower(out[i].Name) != strings.ToLower(out[j].Name) {
 			return strings.ToLower(out[i].Name) < strings.ToLower(out[j].Name)
@@ -1744,8 +1917,9 @@ func reason(e error) string {
 	return s
 }
 func discover(opt Options, bashy string, c Config, starters []Record, p Profile, dir string, day time.Time, doors Doors) Result {
-	needed := profileTopics(p, opt.Need, c)
-	topics := needed
+	p.NeedTopics = matching([]string{clipped(opt.Need, 512)}, c.Topics)
+	needed := profileTopics(p, "", c)
+	topics := profileTopics(p, opt.Need, c)
 	if len(topics) == 0 {
 		topics = []string{"personal productivity"}
 	}
@@ -1783,7 +1957,92 @@ func discover(opt Options, bashy string, c Config, starters []Record, p Profile,
 	for _, s := range p.Has {
 		p.Installed[words(s)] = "local profile"
 	}
-	inventory, e := exampleCall(doors.Call, opt.ExamplesDir, []string{bashy, "inventory", "--json"}, c.Limits, true)
+	type doorReply struct {
+		payload map[string]any
+		err     error
+		sent    bool
+	}
+	inventoryReply := make(chan doorReply, 1)
+	go func() {
+		limits := c.Limits
+		limits.Seconds = max(limits.Seconds, c.InventorySeconds)
+		inventory, err := exampleCall(doors.Call, opt.ExamplesDir, []string{bashy, "inventory", "--json"}, limits, true)
+		inventoryReply <- doorReply{payload: inventory, err: err}
+	}()
+
+	searchArgs := func(q Query, provider string, dry bool) []string {
+		argv := []string{bashy, "search", "--json", "--max", strconv.Itoa(c.ResultsPerSource)}
+		if provider != "" {
+			argv = append(argv, "--provider", provider)
+		}
+		if dry {
+			argv = append(argv, "--dry-run")
+		}
+		return append(argv, "--", q.Query)
+	}
+	var selectProvider sync.Once
+	var selected string
+	var budget sync.Mutex
+	refused := false
+	authorize := func() bool {
+		if opt.Run == "" {
+			return true
+		}
+		budget.Lock()
+		defer budget.Unlock()
+		if !refused {
+			_, err := doors.Call([]string{bashy, "workflow", "charge", opt.Run, "search-requests=1"}, c.Limits, false)
+			refused = err != nil
+		}
+		return !refused
+	}
+	replies := make([]doorReply, len(planned))
+	groups := map[string][]int{}
+	for i, plan := range planned {
+		groups[plan.source.ID] = append(groups[plan.source.ID], i)
+	}
+	var requests sync.WaitGroup
+	for _, indices := range groups {
+		requests.Go(func() {
+			// Each source retains its query, response and timeout limits.
+			for _, i := range indices {
+				s, q := planned[i].source, planned[i].query
+				reply := &replies[i]
+				if s.Door == "search" {
+					selectProvider.Do(func() {
+						preview, err := doors.Call(searchArgs(q, opt.Provider, true), c.Limits, true)
+						if err == nil {
+							selected = str(preview["provider"])
+						}
+					})
+					if selected == "" {
+						reply.err = errors.New("no search provider could be selected")
+						continue
+					}
+				}
+				if !authorize() {
+					reply.err = errors.New("workflow search charge failed")
+					continue
+				}
+				reply.sent = true
+				switch s.Door {
+				case "search":
+					reply.payload, reply.err = doors.Call(searchArgs(q, selected, false), c.Limits, true)
+				case "toolbox":
+					reply.payload, reply.err = exampleCall(doors.Call, opt.ExamplesDir, []string{bashy, "toolbox", "find", "--json", "--", q.Query}, c.Limits, true)
+				case "registry":
+					var body []byte
+					_, body, reply.err = doors.Fetch(q.URL, c.Limits, true)
+					if reply.err == nil {
+						reply.err = json.Unmarshal(body, &reply.payload)
+					}
+				}
+			}
+		})
+	}
+	requests.Wait()
+	inv := <-inventoryReply
+	inventory, e := inv.payload, inv.err
 	if e != nil {
 		failures = append(failures, Failure{"inventory", reason(e)})
 	} else {
@@ -1806,33 +2065,13 @@ func discover(opt Options, bashy string, c Config, starters []Record, p Profile,
 	var found []Record
 	var surveys []Fact
 	online, searched, charged := false, false, 0
-	for _, plan := range planned {
-		s, q := plan.source, plan.query
-		if opt.Run != "" {
-			_, e = doors.Call([]string{bashy, "workflow", "charge", opt.Run, "search-requests=1"}, c.Limits, false)
-			if e != nil {
-				failures = append(failures, Failure{s.ID, "workflow search charge failed"})
-				break
-			}
+	for i, plan := range planned {
+		s := plan.source
+		reply := replies[i]
+		if reply.sent {
+			charged++
 		}
-		charged++
-		var payload map[string]any
-		if s.Door == "search" {
-			argv := []string{bashy, "search", "--json", "--max", strconv.Itoa(c.ResultsPerSource)}
-			if opt.Provider != "" {
-				argv = append(argv, "--provider", opt.Provider)
-			}
-			argv = append(argv, "--", q.Query)
-			payload, e = doors.Call(argv, c.Limits, true)
-		} else if s.Door == "toolbox" {
-			payload, e = exampleCall(doors.Call, opt.ExamplesDir, []string{bashy, "toolbox", "find", "--json", "--", q.Query}, c.Limits, true)
-		} else {
-			var body []byte
-			_, body, e = doors.Fetch(q.URL, c.Limits, true)
-			if e == nil {
-				e = json.Unmarshal(body, &payload)
-			}
-		}
+		payload, e := reply.payload, reply.err
 		if e != nil {
 			failures = append(failures, Failure{s.ID, reason(e)})
 			continue
@@ -1863,40 +2102,90 @@ func discover(opt Options, bashy string, c Config, starters []Record, p Profile,
 			fresh[keyFor(r, c, starters)] = true
 		}
 		probed := map[string][]Fact{}
+		seeded := map[string]bool{}
+		for _, seed := range starters {
+			if hasField(seed.Evidence, "setup") && day.Before(date(seed.Expires)) {
+				seeded[keyFor(seed, c, starters)] = true
+			}
+		}
+		type probeReply struct {
+			key      string
+			homepage string
+			facts    []Fact
+			failures []Failure
+		}
+		probes := make([]probeReply, c.SiteProbes)
 		count := 0
+		var probing sync.WaitGroup
 		for _, v := range priority {
 			h := host(v.URL)
-			if seen[h] || isListing(h, c) {
+			key := keyFor(v.Record, c, starters)
+			_, owner := repository(v.URL, c)
+			listing := isListing(h, c)
+			if seen[key] || seeded[key] || listing && owner == "" {
 				continue
 			}
-			seen[h] = true
-			if count >= c.SiteProbes {
+			seen[key] = true
+			if count >= len(probes) {
 				break
 			}
+			reply := &probes[count]
 			count++
-			facts, er := siteFacts(v.Record, c, day, func(u string) (map[string]any, error) {
-				return doors.Call([]string{bashy, "site", "explore", u, "--json"}, c.Limits, true)
+			probing.Go(func() {
+				reply.key = key
+				if listing {
+					homepage, err := repositoryHomepage(v.URL, c, doors.Fetch)
+					if err != nil {
+						reply.failures = append(reply.failures, Failure{v.URL, reason(err)})
+					}
+					if homepage == "" {
+						return
+					}
+					lead := v.Record
+					lead.URL = homepage
+					facts := publicRouteFacts(lead, []Record{v.Record}, c, day, bashy, opt.ExamplesDir, doors, &reply.failures)
+					for _, f := range facts {
+						if details := asMap(f.Value); f.Field == "route" && str(details["kind"]) == "mcp" && str(details["address"]) == v.URL {
+							reply.homepage, reply.facts = homepage, facts
+							break
+						}
+					}
+					return
+				}
+				facts, err := siteFacts(v.Record, c, day, func(u string) (map[string]any, error) {
+					return doors.Call([]string{bashy, "site", "explore", u, "--json"}, c.Limits, true)
+				})
+				if err != nil {
+					reply.failures = append(reply.failures, Failure{h, reason(err)})
+				}
+				if !hasField(facts, "terms") && len(c.RouteLabels) > 0 {
+					facts = append(facts, publicRouteFacts(v.Record, discovered, c, day, bashy, opt.ExamplesDir, doors, &reply.failures)...)
+				}
+				reply.facts = facts
 			})
-			if er != nil {
-				failures = append(failures, Failure{h, reason(er)})
-			}
-			if !hasField(facts, "terms") && len(c.RouteLabels) > 0 {
-				facts = append(facts, publicRouteFacts(v.Record, discovered, c, day, bashy, opt.ExamplesDir, doors, &failures)...)
-			}
-			if len(facts) != 0 {
-				probed[keyFor(v.Record, c, starters)] = facts
+		}
+		probing.Wait()
+		homepages := map[string]string{}
+		for _, reply := range probes[:count] {
+			failures = append(failures, reply.failures...)
+			if len(reply.facts) > 0 {
+				probed[reply.key] = reply.facts
+				homepages[reply.key] = reply.homepage
 			}
 		}
 		var toSave []Record
 		for i, r := range rows {
 			key := keyFor(r, c, starters)
 			if facts := probed[key]; len(facts) > 0 {
+				if homepage := homepages[key]; homepage != "" {
+					r.URL = homepage
+				}
 				// An authoritative new observation replaces prior route evidence
 				// from this probe. Starter survey facts keep their original dates.
 				evidence := make([]Fact, 0, len(r.Evidence)+len(facts))
 				for _, f := range r.Evidence {
 					switch f.Field {
-					case "site_description", "route", "terms", "repository_owner", "licence", "last_release", "repository_activity", "channel_adapter", "archived":
+					case "site_description", "route", "terms", "setup", "repository_owner", "licence", "last_release", "repository_activity", "channel_adapter", "archived":
 						continue
 					}
 					evidence = append(evidence, f)
@@ -1915,10 +2204,11 @@ func discover(opt Options, bashy string, c Config, starters []Record, p Profile,
 			}
 		}
 		if len(toSave) > 0 {
-			if er := saveCache(dir, toSave); er != nil {
+			if er := saveCache(dir, combine(toSave, c, starters)); er != nil {
 				failures = append(failures, Failure{"catalog", "could not save discovered records"})
 			}
 		}
+		rows = combine(rows, c, starters)
 	}
 	candidates := rank(rows, p, needed, c, day)
 	if opt.Max < len(candidates) {
@@ -1954,6 +2244,7 @@ type AppGuide struct {
 	Steps       []string `json:"steps"`
 	TermsBasis  []Fact   `json:"terms_basis"`
 	TermsStatus string   `json:"terms_status"`
+	TermsLinks  []string `json:"terms_links,omitempty"`
 	Sources     []Fact   `json:"sources"`
 }
 
@@ -2226,7 +2517,32 @@ func guideFor(v Candidate) *AppGuide {
 			guide.TermsStatus = "restricted"
 		}
 	}
+	if v.Lookalike == nil {
+		for _, f := range by(v.Record, "setup") {
+			if publicURL(f.Source, nil) == "" {
+				continue
+			}
+			guide.Link = f.Source
+			if step := str(asMap(f.Value)["step"]); step != "" {
+				guide.Steps[0] = step
+			}
+			break
+		}
+		for _, f := range by(v.Record, "terms") {
+			if !contains(guide.TermsLinks, f.Source) {
+				guide.TermsLinks = append(guide.TermsLinks, f.Source)
+			}
+		}
+		for _, f := range v.Inputs["terms"].Evidence {
+			if !slices.ContainsFunc(guide.TermsBasis, func(existing Fact) bool { return reflect.DeepEqual(existing, f) }) {
+				guide.TermsBasis = append(guide.TermsBasis, f)
+			}
+		}
+	}
 	artifact := asMap(v.Artifact)
+	if hasField(v.Evidence, "setup") {
+		return guide
+	}
 	switch v.Route {
 	case "cli":
 		guide.Link = str(artifact["address"])
@@ -2422,6 +2738,9 @@ func act(verb, name, bashy, home string, c Config, starters []Record, day time.T
 	out.Reason = v.Reason
 	if verb == "guide" || verb == "add" && v.NextAction == "guide" {
 		out.Status = "guide"
+		if dry {
+			out.Status = "preview"
+		}
 		out.NextAction = "guide"
 		out.Guide = guideFor(v)
 		return out, nil
@@ -2738,8 +3057,13 @@ func builtDigest(doc HTTPTool, b []byte, file string) (string, error) {
 }
 func buildAction(out ActionResult, v Candidate, bashy, home string, c Config, doors Doors) (ActionResult, error) {
 	sourceDigest := out.Digest
-	address := str(asMap(v.Artifact)["address"])
-	u, e := parsePublic(address)
+	artifact := asMap(v.Artifact)
+	address := str(artifact["address"])
+	endpoint := str(artifact["api_endpoint"])
+	if endpoint == "" {
+		endpoint = address
+	}
+	u, e := parsePublic(endpoint)
 	if e != nil {
 		return out, e
 	}
@@ -2835,7 +3159,7 @@ func buildAction(out ActionResult, v Candidate, bashy, home string, c Config, do
 	if _, e = doors.Call(args, c.Limits, false); e != nil {
 		return out, e
 	}
-	row := Connected{Name: v.Name, Route: "api", CatalogURL: v.URL, Address: address, Digest: out.Digest, SourceDigest: sourceDigest, Command: commandName, SecretNames: []string{}}
+	row := Connected{Name: v.Name, Route: "api", CatalogURL: v.URL, Address: endpoint, Digest: out.Digest, SourceDigest: sourceDigest, Command: commandName, SecretNames: []string{}}
 	if e = atomicJSON(connectedPath(home, v.Name), row); e != nil {
 		_, _ = doors.Call([]string{bashy, "commands", "rm", commandName}, c.Limits, false)
 		return out, e
@@ -3215,8 +3539,8 @@ func runAction(verb string, args []string) error {
 	if (verb == "add" || verb == "build" || verb == "guide" || verb == "shape" || verb == "remove") && name == "" {
 		return errors.New("NAME required")
 	}
-	if dry && verb != "add" && verb != "build" {
-		return errors.New("--dry-run is only for add and build")
+	if dry && verb != "add" && verb != "build" && verb != "guide" {
+		return errors.New("--dry-run is only for add, build and guide")
 	}
 	base := dataBase()
 	var c Config

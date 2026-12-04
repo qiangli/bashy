@@ -133,7 +133,7 @@ func TestGuideAndAbsentEntryPoints(t *testing.T) {
 		}
 		return result
 	}
-	add, guide := run("add", "YouTube"), run("guide", "YouTube")
+	add, guide := run("add", "ChatGPT"), run("guide", "ChatGPT")
 	if !reflect.DeepEqual(add, guide) || guide.Status != "guide" || guide.Guide.Link == "" || len(guide.Guide.Steps) == 0 || guide.Guide.TermsStatus != "unknown" || len(guide.Guide.Sources) == 0 {
 		t.Fatalf("guide exit result: %+v / %+v", add, guide)
 	}
