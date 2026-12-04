@@ -158,9 +158,16 @@ func main() {
 		return cmd.CombinedOutput()
 	}
 	var mu sync.Mutex
+	const (
+		beforeAdd = iota
+		afterAddReview
+		beforeRemove
+		afterRemoveReview
+	)
+	phase := beforeAdd
 	var requests int
 	var discovery, inventory, invocation, latestToolOutput string
-	var resume, attached bool
+	var attached bool
 	type action struct {
 		Schema        string `json:"schema"`
 		Status        string `json:"status"`
@@ -169,7 +176,7 @@ func main() {
 		ApprovalToken string `json:"approval_token"`
 		Digest        string `json:"digest"`
 	}
-	var pending action
+	var pending, removed action
 	scriptCall := func(id, script string) map[string]any {
 		// Use the effects envelope prescribed by the shipped Genie profile
 		// for registry commands reached through the Bashy front door.
@@ -215,10 +222,12 @@ func main() {
 			switch {
 			case strings.Contains(latestToolOutput, "bashy-app-discovery-v1"):
 				discovery = latestToolOutput
-			case state.Schema == "bashy-app-action-v1" && state.Status == "gated" && state.Route == "cli" && !resume:
+			case state.Schema == "bashy-app-action-v1" && state.Status == "gated" && state.Route == "cli" && (phase == beforeAdd || phase == beforeRemove):
 				pending = state
 			case state.Schema == "bashy-app-action-v1" && state.Status == "connected" && state.Route == "cli":
 				attached = true
+			case state.Schema == "bashy-app-action-v1" && state.Status == "removed" && state.Route == "cli":
+				removed = state
 			case state.Schema == "bashy-app-action-v1" && state.Status == "ok":
 				inventory = latestToolOutput
 			case strings.Contains(latestToolOutput, booking):
@@ -227,20 +236,26 @@ func main() {
 		}
 		delta, reason := map[string]any{"content": "APP_FIXTURE_FAILED"}, "stop"
 		switch {
-		case !resume && requests == 1:
+		case phase == beforeAdd && requests == 1:
 			delta, reason = scriptCall("call_discover", "bashy apps discover --json --max 1 -- calendar"), "tool_calls"
-		case !resume && pending.ApprovalID != "":
+		case phase == beforeAdd && pending.ApprovalID != "":
 			delta = map[string]any{"content": "APP_REVIEW_REQUIRED"}
-		case !resume && strings.Contains(discovery, fixture):
+		case phase == beforeAdd && strings.Contains(discovery, fixture):
 			delta, reason = scriptCall("call_add", "bashy apps add --json -- '"+fixture+"'"), "tool_calls"
-		case resume && requests == 1:
+		case phase == afterAddReview && requests == 1:
 			delta, reason = scriptCall("call_add_approved", "bashy apps add --json -- '"+fixture+"'"), "tool_calls"
-		case strings.Contains(invocation, booking):
+		case phase == afterAddReview && strings.Contains(invocation, booking):
 			delta = map[string]any{"content": "APP_BOOKING_OBSERVED"}
-		case attached && strings.Contains(inventory, appCommand):
+		case phase == afterAddReview && attached && strings.Contains(inventory, appCommand):
 			delta, reason = scriptCall("call_calendar", "bashy "+appCommand), "tool_calls"
-		case attached:
+		case phase == afterAddReview && attached:
 			delta, reason = scriptCall("call_apps_list", "bashy apps list --json"), "tool_calls"
+		case (phase == beforeRemove || phase == afterRemoveReview) && requests == 1:
+			delta, reason = scriptCall("call_remove", "bashy apps remove --json -- '"+fixture+"'"), "tool_calls"
+		case phase == beforeRemove && pending.ApprovalID != "":
+			delta = map[string]any{"content": "APP_REMOVAL_REVIEW_REQUIRED"}
+		case phase == afterRemoveReview && removed.Status == "removed":
+			delta = map[string]any{"content": "APP_REMOVAL_OBSERVED"}
 		}
 		chunk, _ := json.Marshal(map[string]any{"choices": []any{map[string]any{"delta": delta, "finish_reason": reason}}})
 		w.Header().Set("Content-Type", "text/event-stream")
@@ -259,12 +274,30 @@ func main() {
 		}
 		return string(out)
 	}
+	turn := func(next int, prompt string) string {
+		t.Helper()
+		mu.Lock()
+		phase, requests, pending = next, 0, action{}
+		mu.Unlock()
+		return run("genie", "--", prompt)
+	}
+	approve := func(review action) {
+		t.Helper()
+		// The synthetic owner decides between Genie turns. No model tool can
+		// approve. The normal Bashy host still enforces the reviewed digest.
+		run("approve", "allow", review.ApprovalID, "--option", "allow", "--token", review.ApprovalToken)
+		decision := run("approve", "show", review.ApprovalID, "--json")
+		var shown struct{ State string }
+		if err := json.Unmarshal([]byte(decision), &shown); err != nil || shown.State != "allow" {
+			t.Fatalf("fixture approval did not settle: %v\n%s", err, decision)
+		}
+	}
 	run("commands", "add", "apps", "--set", "exec.0="+bin, "--set", "exec.1=--bashsharp",
 		"--set", "exec.2="+apps, "--set", "effects.0=read", "--set", "effects.1=write",
 		"--set", "effects.2=exec", "--set", "effects.3=net", "--set", "env.0="+fixtureOwner,
 		"--set", "env.1=BASHY_ASK_NO_SOCKET=1", "--set", "env.2=BASHY_ASK_DIR="+filepath.Join(home, "ask"))
 	run("apps", "list", "--json") // Warm the exact candidate's app adapter without attaching apps.
-	first := run("genie", "--", "Use Bashy to discover and add a calendar app. Stop for human review.")
+	first := turn(beforeAdd, "Use Bashy to discover and add a calendar app. Stop for human review.")
 	mu.Lock()
 	review, discovered, last := pending, discovery, latestToolOutput
 	mu.Unlock()
@@ -275,24 +308,13 @@ func main() {
 	if _, err := os.Stat(connected); !os.IsNotExist(err) {
 		t.Fatalf("app registered before approval: %v", err)
 	}
-	// The synthetic owner decides between Genie turns. No model tool can
-	// approve. The normal Bashy host still enforces the reviewed digest.
-	run("approve", "allow", review.ApprovalID, "--option", "allow", "--token", review.ApprovalToken)
-	decision := run("approve", "show", review.ApprovalID, "--json")
-	var shown struct{ State string }
-	if err := json.Unmarshal([]byte(decision), &shown); err != nil || shown.State != "allow" {
-		t.Fatalf("fixture approval did not settle: %v\n%s", err, decision)
-	}
+	approve(review)
+	out := turn(afterAddReview, "The calendar addition is now approved. Retry the same action and use the app to record a fixture booking.")
 	mu.Lock()
-	resume, requests = true, 0
+	booked, last := attached && strings.Contains(inventory, fixture) && strings.Contains(invocation, booking), latestToolOutput
 	mu.Unlock()
-	out := run("genie", "--", "The calendar addition is now approved. Retry the same action and use the app to record a fixture booking.")
-	mu.Lock()
-	defer mu.Unlock()
-	if !attached || !strings.Contains(inventory, fixture) ||
-		!strings.Contains(invocation, booking) || !strings.Contains(out, "APP_BOOKING_OBSERVED") {
-		t.Fatalf("Genie did not complete the Bashy app flow: requests=%d, attached=%t\nlatest tool result=%s\noutput=%s",
-			requests, attached, latestToolOutput, out)
+	if !booked || !strings.Contains(out, "APP_BOOKING_OBSERVED") {
+		t.Fatalf("Genie did not complete the Bashy app flow: latest tool result=%s\noutput=%s", last, out)
 	}
 	record, err := os.ReadFile(connected)
 	if err != nil || !strings.Contains(string(record), review.Digest) || len(review.Digest) != 64 {
@@ -300,5 +322,28 @@ func main() {
 	}
 	if actual, err := os.ReadFile(filepath.Join(workspace, "booking.txt")); err != nil || string(actual) != booking {
 		t.Fatalf("calendar fixture state = %q, %v; want %q", actual, err, booking)
+	}
+	firstRemove := turn(beforeRemove, "Use Bashy to remove the connected fixture calendar app. Stop for human review.")
+	mu.Lock()
+	removeReview, last := pending, latestToolOutput
+	mu.Unlock()
+	if removeReview.ApprovalID == "" || removeReview.ApprovalID == review.ApprovalID || removeReview.ApprovalToken == "" ||
+		len(removeReview.Digest) != 64 || removeReview.Digest == review.Digest || !strings.Contains(firstRemove, "APP_REMOVAL_REVIEW_REQUIRED") {
+		t.Fatalf("Genie did not stop for a distinct removal review: latest tool result=%s\noutput=%s", last, firstRemove)
+	}
+	if stillConnected, err := os.ReadFile(connected); err != nil || string(stillConnected) != string(record) {
+		t.Fatalf("connection changed before removal approval: %v\n%s", err, stillConnected)
+	}
+	approve(removeReview)
+	removal := turn(afterRemoveReview, "The removal is approved. Retry the same Bashy app removal.")
+	mu.Lock()
+	removedAction, last := removed, latestToolOutput
+	mu.Unlock()
+	if removedAction.Status != "removed" || removedAction.Digest != removeReview.Digest ||
+		!strings.Contains(removal, "APP_REMOVAL_OBSERVED") {
+		t.Fatalf("Genie did not execute the approved removal: latest tool result=%s\noutput=%s", last, removal)
+	}
+	if _, err := os.Stat(connected); !os.IsNotExist(err) {
+		t.Fatalf("connection remains after approved removal: %v", err)
 	}
 }
