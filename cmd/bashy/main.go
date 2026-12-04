@@ -42,11 +42,9 @@ func init() {
 	if utilityInvocation(os.Args[0]) {
 		return
 	}
-	// `bashy ycode`: the YAML agent engine, wired here rather than imported by
-	// internal/agentos — ycode imports bashy's pkg/harnessrunner, which imports
-	// agentos, so only package main can close the loop.
-	agentos.YcodeMain = ycodecli.Main
-	agentos.YcodeHasExplicitConfig = ycodecli.HasExplicitConfig
+	// `bashy ycode`: the YAML agent engine, wired here so internal/agentos
+	// does not import it. ycode imports nothing from bashy.
+	wireYcodeHost()
 	// The engine's terminal frontend is ycode's native TUI; a literal line
 	// typed there (ladder rung 0/1) runs on bashy itself, byte-identically.
 	ycodecli.LiteralShell = cli.LiteralCommand

@@ -83,7 +83,7 @@ run_tests
 At run time the declaration is the function's cap and `@contain` re-executes
 each external child through `bashy contain --net deny --`, so a contained
 `python` has no network whatever it tries. The harness preflight
-(`pkg/harnessrunner`) reads the same declaration: a call to `run_tests`
+(ycode `pkg/harnessrunner`) reads the same declaration: a call to `run_tests`
 compiles to the declared envelope (scope `declared`); without `@contain` a
 declaration that omits `net` keeps a possible `net` effect, because nothing
 enforces it. `sandbox` names the podman engine — `contain` is the
