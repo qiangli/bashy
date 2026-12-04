@@ -2841,6 +2841,7 @@ type ActionResult struct {
 	Approve map[string]string `json:"approve,omitempty"`
 	ApprovalID string        `json:"approval_id,omitempty"`
 	Approval   string        `json:"approval,omitempty"`
+	Review     *ActionReview `json:"review,omitempty"`
 	TestAllowPrivate bool     `json:"test_allow_private,omitempty"`
 	Command    []string      `json:"command,omitempty"`
 	Connected  []Connected   `json:"connected,omitempty"`
@@ -2851,6 +2852,12 @@ type ActionResult struct {
 	Checks     []CheckResult `json:"checks,omitempty"`
 	Candidates []Candidate   `json:"candidates,omitempty"`
 	Guide      *AppGuide     `json:"guide,omitempty"`
+}
+
+type ActionReview struct {
+	Phase   string   `json:"phase"`
+	Summary string   `json:"summary"`
+	Effects []string `json:"effects,omitempty"`
 }
 type CheckResult struct {
 	Name   string `json:"name"`
@@ -3424,6 +3431,7 @@ func act(verb, name, bashy, home string, c Config, starters []Record, day time.T
 			out.Status = "gated"
 			out.ApprovalToken = approvalDigest(verb, out.Digest)
 			out.Approve = map[string]string{"approval_id": out.ApprovalID, "digest": out.ApprovalToken}
+			out.Review = &ActionReview{Phase: verb, Summary: "Remove the connected app " + name, Effects: []string{"delete"}}
 			return out, nil
 		}
 		if e = audit(home, verb, name, "started", row.Digest); e != nil {
@@ -3641,6 +3649,7 @@ func act(verb, name, bashy, home string, c Config, starters []Record, day time.T
 		out.Status = "gated"
 		out.ApprovalToken = approvalDigest(verb, out.Digest)
 		out.Approve = map[string]string{"approval_id": out.ApprovalID, "digest": out.ApprovalToken}
+		out.Review = &ActionReview{Phase: verb, Summary: verb + " " + name + " via " + out.Route}
 		return out, nil
 	}
 	if e = audit(home, verb, name, "approved", out.Digest); e != nil {
@@ -4063,6 +4072,7 @@ func buildAction(out ActionResult, v Candidate, bashy, home string, c Config, do
 		out.Status = "gated"
 		out.ApprovalToken = approvalDigest("register", generatedDigest)
 		out.Approve = map[string]string{"approval_id": out.ApprovalID, "digest": out.ApprovalToken}
+		out.Review = &ActionReview{Phase: "register", Summary: "Register the generated " + doc.Mode + " tool for " + v.Name, Effects: doc.Effects}
 		return out, nil
 	}
 	script := os.Getenv("BASHY_SCRIPT_PATH")

@@ -35,7 +35,7 @@ import (
 const mcpUsage = `usage: bashy mcp serve [--transport stdio|http] [--listen ADDR] [--allow EFFECTS]
                        [--tools default|all|site|NAME,...] [--max-output BYTES] [--outpost]
                        [--hosted] [--timeout DURATION] [--exec-timeout DURATION]
-                       [--site-dir DIR] [--site-app APP]
+                       [--site-dir DIR] [--site-app APP] [--app-approval-user USER]
        bashy mcp tools [--tools default|all|site|NAME,...] [--json]
        bashy mcp connect URL [--account REF] [--json]
 
@@ -67,6 +67,8 @@ local MCP client over stdio to a remote site MCP on a satellite.
   --site-app APP            shaped app the shape tools act on; its outpost upstream
                             (or source) is read and its signed stamp decides the tier
   --allow EFFECTS           grant destroy,spend,cred,priv (comma-separated)
+  --app-approval-user USER  allow a trusted stdio client to present this user's
+                            Bashy app approval prompts
   --exec-timeout DURATION   default per-call timeout for the exec tools
                             (shell_exec, run_tool, direct tools, bashy);
                             a call's own timeout_ms overrides it. On
@@ -119,14 +121,14 @@ func dispatchMCP(args []string) int {
 	var execTimeout time.Duration
 	allow := ""
 	profile, listen := "default", ""
-	siteDir, siteApp := "", ""
+	siteDir, siteApp, appApprovalUser := "", "", ""
 	rest := args[1:]
 	for i := 0; i < len(rest); i++ {
 		a := rest[i]
 		name, value, hasValue := strings.Cut(a, "=")
 		if !hasValue {
 			switch a {
-			case "--transport", "--allow", "--tools", "--listen", "--site-dir", "--site-app", "--timeout", "--exec-timeout":
+			case "--transport", "--allow", "--tools", "--listen", "--site-dir", "--site-app", "--timeout", "--exec-timeout", "--app-approval-user":
 				name, value, hasValue = a, "", false
 				if i+1 < len(rest) {
 					i++
@@ -171,6 +173,12 @@ func dispatchMCP(args []string) int {
 				return 2
 			}
 			allow = value
+		case "--app-approval-user":
+			appApprovalUser = strings.TrimSpace(value)
+			if !hasValue || appApprovalUser == "" {
+				fmt.Fprintln(os.Stderr, "bashy mcp: --app-approval-user requires a user")
+				return 2
+			}
 		case "--tools", "--listen", "--site-dir", "--site-app":
 			if !hasValue || value == "" {
 				fmt.Fprint(os.Stderr, mcpUsage)
@@ -200,6 +208,10 @@ func dispatchMCP(args []string) int {
 	}
 	if outpost && transport != "http" {
 		fmt.Fprintln(os.Stderr, "bashy mcp: --outpost requires --transport http")
+		return 2
+	}
+	if appApprovalUser != "" && (transport != "stdio" || profile == "site") {
+		fmt.Fprintln(os.Stderr, "bashy mcp: --app-approval-user requires local stdio and excludes --tools site")
 		return 2
 	}
 	if hosted && (transport != "http" || outpost || profile == "site") {
@@ -291,6 +303,9 @@ func dispatchMCP(args []string) int {
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "bashy mcp:", err)
 		return 2
+	}
+	if appApprovalUser != "" {
+		registerMCPAppReview(srv, appApprovalUser)
 	}
 	if err := runMCPStdio(ctx, srv, opts, maxOutput, execTimeout); err != nil {
 		fmt.Fprintln(os.Stderr, "bashy mcp:", err)

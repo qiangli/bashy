@@ -14,7 +14,7 @@ Full synopsis:
     usage: bashy mcp serve [--transport stdio|http] [--listen ADDR] [--allow EFFECTS]
                            [--tools default|all|site|NAME,...] [--max-output BYTES]
                            [--outpost] [--hosted] [--timeout DURATION]
-                           [--site-dir DIR] [--site-app APP]
+                           [--site-dir DIR] [--site-app APP] [--app-approval-user USER]
            bashy mcp tools [--tools default|all|site|NAME,...] [--json]
            bashy mcp connect URL [--account REF] [--json]
 
@@ -129,6 +129,14 @@ Codex (`~/.codex/config.toml`):
     [mcp_servers.bashy]
     command = "bashy"
     args = ["mcp", "serve"]
+
+For a trusted local client with MCP form elicitation, append
+`"--app-approval-user", "USER"` to `args`, using the name Bashy assigns to the
+human who owns the app approval queue. This explicitly trusts that client to
+present approval prompts and return the user's choice. `apps_review` takes the
+full pending approval ID. It shows the plan digest and records the decision on
+this host. After approval, retry the original app action. A client without
+form elicitation leaves the approval pending.
 
 OpenCode (`opencode.json`):
 
