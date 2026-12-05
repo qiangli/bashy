@@ -11,8 +11,30 @@ import (
 	"testing"
 	"time"
 
+	"github.com/qiangli/yoke/pkg/fleet"
 	"github.com/qiangli/yoke/pkg/steward"
 )
+
+func (g *gate) stewardBinding(t *testing.T) {
+	// The seat disables seeded models. Register the inert steward's model in
+	// its own local catalog through the same verbs a real seat uses.
+	g.cli(t, "b", "model", "add", "gpt5.6-sol", "--provider", "openai", "--kind", "subscription", "--upstream", "gpt5.6-sol")
+	g.cli(t, "b", "agent", "add", directorIdentity, "--tool", "codex", "--model", "gpt5.6-sol")
+
+	// Resolve, never launch: this regression also runs in native preflight.
+	t.Setenv("BASHY_FLEET_SEEDS", "roster")
+	for _, noun := range []string{"TOOLS", "MODELS", "AGENTS"} {
+		t.Setenv("BASHY_"+noun+"_PATH", "")
+	}
+	catalog := fleet.New(fleet.WithRoot(filepath.Join(g.owners["b"].home, "fleet")), fleet.WithoutCloudOverlay())
+	agent, tool, model, err := catalog.Binding(directorIdentity)
+	if err != nil {
+		t.Fatalf("seat steward binding must resolve with seeded roster disabled: %v", err)
+	}
+	if agent.Name != directorIdentity || tool.Name != "codex" || model.Name != "gpt5.6-sol" || model.Target() != "gpt5.6-sol" {
+		t.Fatalf("unexpected steward binding: agent=%q tool=%q model=%q target=%q", agent.Name, tool.Name, model.Name, model.Target())
+	}
+}
 
 func (g *gate) startSteward(t *testing.T) {
 	// The Go test host verifies the OS account and tmpfs registry before invoking
@@ -25,7 +47,6 @@ func (g *gate) startSteward(t *testing.T) {
 	if err := json.Unmarshal([]byte(raw), &view); err != nil || view.Liveness != steward.LivenessLive || view.Authority.Holder.Name != directorIdentity || view.Authority.Epoch == 0 {
 		t.Fatalf("expected configured director to hold live steward: %v %s", err, raw)
 	}
-	g.cli(t, "b", "agent", "add", directorIdentity, "--tool", "codex", "--model", "gpt5.6-sol")
 	// Only the supervisor's long-lived chat agent is inert. Restore the harness
 	// binding as soon as that process is live, before the first 20-second tick.
 	g.cli(t, "b", "tools", "set", "codex", "--set", "cli.binary="+filepath.Join(g.bin, executable("steward-idle")))
