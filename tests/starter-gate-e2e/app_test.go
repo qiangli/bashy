@@ -63,7 +63,7 @@ func (g *gate) build(t *testing.T) {
 	cmd.Env = buildEnv
 	g.must(t, "build workspace adapters", capture(cmd, nil))
 	args = []string{"go", "build", "-o", filepath.Join(g.bin, "cache", "toolchain") + string(os.PathSeparator)}
-	for _, verb := range []string{"go", "node", "npm"} {
+	for _, verb := range []string{"go", "node", "npm", "git-scm"} {
 		dir := filepath.Join(g.bin, "toolchain", verb)
 		if err := os.MkdirAll(dir, 0755); err != nil {
 			t.Fatal(err)

@@ -300,8 +300,9 @@ func validatePositive(evidence, mutation string, lock map[string]string, gitVers
 // Keep the seven established workflows and their verdict grouping unchanged.
 // Rehearsals always execute anew; no pack digest or Go test cache skips a run.
 func runAllWorkflows(run func(string) error) error {
-	errs := []error{runWorkflows(run)}
-	for _, row := range []string{"aoc", "solo", "owner-admin", "solo-no-owner-delegation"} {
+	// Rehearsal rows run first, solo first: the single-owner test needs it.
+	var errs []error
+	for _, row := range []string{"solo", "solo-no-owner-delegation", "aoc", "owner-admin"} {
 		name := "recipe-" + row
 		err := run(name)
 		fmt.Printf("%s: %s err=%v\n", name, verdictNonNil(err), err)
@@ -309,6 +310,7 @@ func runAllWorkflows(run func(string) error) error {
 			errs = append(errs, fmt.Errorf("%s: %w", name, err))
 		}
 	}
+	errs = append(errs, runWorkflows(run))
 	return errors.Join(errs...)
 }
 func verdictNonNil(err error) string {

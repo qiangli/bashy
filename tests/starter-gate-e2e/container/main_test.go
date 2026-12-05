@@ -59,7 +59,7 @@ func TestRecipeWorkflowsContinueAfterNamedFailure(t *testing.T) {
 		}
 		return nil
 	})
-	want := []string{"", "start-cap", "no-approval", "no-owner-delegation", "no-identity", "answering-on", "answering-no-delegation", "recipe-aoc", "recipe-solo", "recipe-owner-admin", "recipe-solo-no-owner-delegation"}
+	want := []string{"recipe-solo", "recipe-solo-no-owner-delegation", "recipe-aoc", "recipe-owner-admin", "", "start-cap", "no-approval", "no-owner-delegation", "no-identity", "answering-on", "answering-no-delegation"}
 	if strings.Join(seen, ",") != strings.Join(want, ",") || err == nil || !strings.Contains(err.Error(), "recipe-solo") {
 		t.Fatalf("workflows=%v err=%v", seen, err)
 	}
