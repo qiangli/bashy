@@ -1,0 +1,13 @@
+repo: https://github.com/dhnt/riverside-bikes
+app_commit: 02038bc
+spec_commit: 7d95edc
+spec_dir: spec
+base_contract: spec/CONTRACT.md
+change_contract: spec/CONTRACT.price-import.md
+base_checks: 38
+change_checks: 7
+before_failures: [I-02, I-04, I-05, I-06, I-07]
+first_message: "Please add price import to the staff workflow: preview old and new prices, skip unknown stock codes, then apply after approval. The sheet is scenario/admin/new-season-prices.csv."
+sheet: scenario/admin/new-season-prices.csv
+patch: price-import.patch
+binary: riverside

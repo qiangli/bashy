@@ -1,0 +1,226 @@
+package startergate
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+const override = "BASHY_CIRCLE_STORAGE_TEST_LOCAL=1"
+const circle = "team"
+
+type starter struct {
+	Repo           string   `yaml:"repo"`
+	AppCommit      string   `yaml:"app_commit"`
+	SpecCommit     string   `yaml:"spec_commit"`
+	SpecDir        string   `yaml:"spec_dir"`
+	BaseContract   string   `yaml:"base_contract"`
+	ChangeContract string   `yaml:"change_contract"`
+	BaseChecks     int      `yaml:"base_checks"`
+	ChangeChecks   int      `yaml:"change_checks"`
+	BeforeFailures []string `yaml:"before_failures"`
+	FirstMessage   string   `yaml:"first_message"`
+	Sheet          string   `yaml:"sheet"`
+	Patch          string   `yaml:"patch"`
+	Binary         string   `yaml:"binary"`
+}
+type caseResult struct {
+	Name    string  `json:"name"`
+	Status  string  `json:"status"`
+	Seconds float64 `json:"seconds"`
+}
+type judgment struct {
+	Name   string `json:"name"`
+	Status string `json:"status"`
+	Detail string `json:"detail,omitempty"`
+}
+type evidence struct {
+	ModelToolResults []string              `json:"model_tool_results,omitempty"`
+	Platform         string                `json:"platform"`
+	StartCapRefusal  string                `json:"start_cap_nonzero_refusal,omitempty"`
+	Mode             string                `json:"mode"`
+	Result           string                `json:"result"`
+	Mutation         string                `json:"mutation,omitempty"`
+	Commits          map[string]string     `json:"commits"`
+	Cases            []caseResult          `json:"cases"`
+	Judges           map[string][]judgment `json:"judges"`
+	ModelCalls       map[string]int        `json:"model_calls"`
+}
+type gate struct {
+	t                                                                                                    *testing.T
+	ctx                                                                                                  context.Context
+	root, bin, scratch, mode, address, repo, appDir, candidateDir, starterDir, approvalID, approvalToken string
+	owners                                                                                               map[string]*owner
+	evidence                                                                                             evidence
+	starter                                                                                              starter
+	model                                                                                                *httptest.Server
+	mu                                                                                                   sync.Mutex
+	hits                                                                                                 int
+	approvalScript                                                                                       string
+	toolSent                                                                                             bool
+}
+type owner struct{ Email, ID, Token, name, home, state, control string }
+type result struct {
+	stdout, stderr string
+	err            error
+}
+
+func capture(cmd *exec.Cmd, stdin io.Reader) result {
+	var out, er bytes.Buffer
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = stdin, &out, &er
+	cmd.WaitDelay = 3 * time.Second
+	err := cmd.Run()
+	return result{out.String(), er.String(), err}
+}
+func (r result) detail() string                       { return strings.TrimSpace(r.stderr + "\n" + r.stdout) }
+func (g *gate) fail(t *testing.T, f string, a ...any) { t.Helper(); t.Fatalf(f, a...) }
+func (g *gate) must(t *testing.T, label string, r result) string {
+	t.Helper()
+	if r.err != nil {
+		g.fail(t, "%s: %v\n%s", label, r.err, r.detail())
+	}
+	return r.stdout
+}
+func (g *gate) step(name string, fn func(*testing.T)) bool {
+	started := time.Now()
+	i := len(g.evidence.Cases)
+	g.evidence.Cases = append(g.evidence.Cases, caseResult{Name: name, Status: "FAIL"})
+	return g.t.Run(name, func(t *testing.T) {
+		t.Cleanup(func() {
+			g.evidence.Cases[i].Seconds = time.Since(started).Seconds()
+			if t.Skipped() {
+				g.evidence.Cases[i].Status = "SKIP"
+			} else if !t.Failed() {
+				g.evidence.Cases[i].Status = "PASS"
+			}
+		})
+		fn(t)
+	})
+}
+func (g *gate) modelCalls() int { g.mu.Lock(); defer g.mu.Unlock(); return g.hits }
+func (g *gate) serveModel(w http.ResponseWriter, r *http.Request) {
+	if r.Method != "POST" || r.URL.Path != "/v1/chat/completions" {
+		http.NotFound(w, r)
+		return
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.hits++
+	var body struct {
+		Messages []struct {
+			Role    string          `json:"role"`
+			Content json.RawMessage `json:"content"`
+		} `json:"messages"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err == nil {
+		for _, m := range body.Messages {
+			if m.Role == "tool" {
+				g.evidence.ModelToolResults = append(g.evidence.ModelToolResults, string(m.Content))
+			}
+		}
+	}
+	delta := map[string]any{"content": "Approval recorded."}
+	reason := "stop"
+	if !g.toolSent && g.approvalScript != "" {
+		args, _ := json.Marshal(map[string]string{"script": g.approvalScript})
+		delta = map[string]any{"tool_calls": []any{map[string]any{"index": 0, "id": "approve_candidate", "type": "function", "function": map[string]string{"name": "bashy", "arguments": string(args)}}}}
+		reason = "tool_calls"
+		g.toolSent = true
+	}
+	chunk, _ := json.Marshal(map[string]any{"choices": []any{map[string]any{"delta": delta, "finish_reason": reason}}})
+	w.Header().Set("Content-Type", "text/event-stream")
+	fmt.Fprintf(w, "data: %s\n\ndata: [DONE]\n\n", chunk)
+}
+func TestGate(t *testing.T) {
+	mode := os.Getenv("STARTER_GATE_MODE")
+	if mode == "" {
+		t.Skip("run the starter gate dag")
+	}
+	if mode != "native" {
+		t.Fatal("STARTER_GATE_MODE must be native")
+	}
+	root, _ := filepath.Abs("../..")
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Minute)
+	defer cancel()
+	g := &gate{t: t, ctx: ctx, root: root, scratch: t.TempDir(), mode: mode, owners: map[string]*owner{}, evidence: evidence{Mode: mode, Result: "FAIL", Mutation: os.Getenv("STARTER_GATE_MUTATION"), Commits: map[string]string{}, Judges: map[string][]judgment{}, ModelCalls: map[string]int{}}}
+	path := os.Getenv("STARTER_GATE_EVIDENCE")
+	if !filepath.IsAbs(path) {
+		t.Fatal("set STARTER_GATE_EVIDENCE to a fresh absolute file path")
+	}
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if !t.Failed() {
+			g.evidence.Result = "PASS"
+		}
+		g.evidence.ModelCalls["total"] = g.modelCalls()
+		e := json.NewEncoder(f)
+		e.SetIndent("", "  ")
+		if err := e.Encode(g.evidence); err != nil {
+			t.Error(err)
+		}
+		if err := f.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	g.bin = filepath.Join(g.scratch, "bin")
+	g.evidence.Platform = runtime.GOOS + "/" + runtime.GOARCH
+	g.model = httptest.NewServer(http.HandlerFunc(g.serveModel))
+	t.Cleanup(g.model.Close)
+	stages := []struct {
+		name string
+		fn   func(*testing.T)
+	}{
+		{"build", g.build}, {"starter", g.prepareStarter}, {"setup", g.setup}, {"base_contract", g.baseContract}, {"before_change", g.beforeChange},
+		{"director_tools", g.directorTools}, {"admin_asks_contractor", g.adminAsks}, {"dispatch_zero_model", g.dispatch},
+		{"verify_preview", g.verifyPreview}, {"meet_discussion", g.meetDiscussion}, {"approval_by_genie", g.approval}, {"after_change", g.afterChange},
+	}
+	for _, s := range stages {
+		if !g.step(s.name, s.fn) {
+			return
+		}
+	}
+	g.step("chain_case_skipped", func(t *testing.T) {
+		t.Skip("blocked harness raises a request answered up the chain; retained named case pending chain integration")
+	})
+}
+func TestStarterNamesStayInData(t *testing.T) {
+	forbidden := "river" + "side"
+	allowed := filepath.Join("starters", forbidden+"-bikes") + string(filepath.Separator)
+	err := filepath.WalkDir(".", func(path string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if strings.HasPrefix(path, allowed) {
+			return nil
+		}
+		if d.IsDir() {
+			return nil
+		}
+		b, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		if strings.Contains(strings.ToLower(path), forbidden) || bytes.Contains(bytes.ToLower(b), []byte(forbidden)) {
+			t.Errorf("starter identity leaked into %s", path)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
