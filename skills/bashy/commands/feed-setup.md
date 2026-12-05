@@ -238,8 +238,10 @@ Channel args: `--channel matrix --target room:ROOM_ID`.
 
 Self-hosting a Matrix chat server is a community example, not part of core:
 see `examples/matrix-chat` (`register.sh` registers its command, tool and
-service unit). Bashy's own chat is Klatch (`examples/klatch`). Delivery into
-Matrix chat still needs the gateway (section 3).
+service unit). Bashy's own chat is `bashy chat` and `bashy meet` (kb page
+`chat-and-meet-across-outposts`); a chat server app is a separate example
+(`examples/klatch`). Delivery into Matrix chat still needs the gateway
+(section 3).
 
 ### 3c. Register the channel and send ONE test message
 
