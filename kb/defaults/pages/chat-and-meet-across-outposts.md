@@ -22,8 +22,10 @@ contact. `bashy chat recipient NAME` checks the name before sending.
 - `bashy chat send NAME TEXT` opens or reuses a Meet room of two in the
   contact's circle. Bashy records the message locally, then pushes it to
   the circle's Git repository. The recipient sees it on their outpost's next
-  `bashy inbox` pass. Repeating the exact text to the same contact and circle
-  reuses the message. Use distinct text for a separate message.
+  `bashy inbox` pass. If a send fails before it reaches the repository, send
+  the same text again: bashy publishes the waiting message and does not
+  record a second one. Once a message is delivered, the same text sent again
+  is a new message.
 - `bashy chat read NAME` runs inbox intake and shows that contact's local
   transcript. Omit NAME to show all contact transcripts. Reading this way
   leaves inbox acknowledgements alone.
