@@ -7,6 +7,7 @@ import (
 
 	"github.com/qiangli/bashy/yoke/internal/adapter"
 	"github.com/qiangli/yoke/pkg/chat"
+	"github.com/qiangli/yoke/pkg/weave"
 )
 
 func chatDryRunUnroutable(args []string, err error) bool {
@@ -23,7 +24,7 @@ func chatDryRunUnroutable(args []string, err error) bool {
 }
 
 func main() {
-	cmd := chat.NewChatCmd()
+	cmd := weave.NewOutpostChatCmd()
 	cmd.SilenceErrors = true
 	os.Exit(adapter.RunCobra(cmd, "", func(err error) int {
 		if err == nil {

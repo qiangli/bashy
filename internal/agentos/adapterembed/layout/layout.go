@@ -17,9 +17,11 @@ var Folders = []string{"optional", "toolchain", "yoke", "examples"}
 // ExtraExampleScripts lists adapter/helper .bsh scripts under examples/ whose
 // filenames do not match their immediate parent directory name.
 var ExtraExampleScripts = map[string]bool{
-	"examples/defaults/bashy-defaults.bsh":                true,
-	"examples/desk/kit/outpost.bsh":                       true,
-	"examples/transcribe/adapters/transcribe-adapter.bsh": true,
+	"examples/circle-storage/fix-hub-storage.bsh":          true,
+	"examples/circle-storage/fix-recipient-membership.bsh": true,
+	"examples/defaults/bashy-defaults.bsh":                 true,
+	"examples/desk/kit/outpost.bsh":                        true,
+	"examples/transcribe/adapters/transcribe-adapter.bsh":  true,
 }
 
 // ShouldEmbed reports whether a slash-separated path relative to the bashy

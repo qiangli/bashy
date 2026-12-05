@@ -1,0 +1,99 @@
+#!/usr/bin/env -S bashy --bashsharp
+
+~~~skill as guide
+---
+name: fix-hub-storage
+description: Configure missing circle hub storage or verify an existing Git repository.
+metadata:
+  requires: "has=bashy"
+---
+Run `bashy fix-hub-storage CIRCLE [--address HTTPS_URL] [--create]`.
+Supply the owner's approved repository address or request it through Bashy's
+approval path. An owner can authorize creating a private GitHub repository
+at that address with `--create`.
+~~~
+
+set -eu
+
+if [[ $# == 0 ]]; then
+    printf '%s\n' '[hub-storage-not-configured] specify the circle from bashy member list' >&2
+    exit 2
+fi
+
+circle=$1
+shift
+
+storage_token=${GH_TOKEN:-${GITHUB_TOKEN:-}}
+run_storage() {
+    GH_TOKEN=$storage_token bashy profile storage "$@"
+}
+
+with_storage_credential() {
+    local result status value_file
+    if result=$(run_storage "$@" 2>&1); then
+        printf '%s\n' "$result"
+        return
+    else
+        status=$?
+    fi
+    if [[ $result != *'GitHub credential is missing'* ]]; then
+        printf '%s\n' "$result" >&2
+        return "$status"
+    fi
+    printf '%s\n' "$result" >&2
+    value_file=$(bashy ask --channel rendezvous --kind secret --name GH_TOKEN \
+        --prompt 'GitHub token with access to the circle repository')
+    storage_token=$(cat -- "$value_file")
+    rm -f -- "$value_file"
+    run_storage "$@"
+}
+
+
+# A member refreshes the remote owner's card. Storage is set by its owner.
+if [[ $circle == */* ]]; then
+    owner=${circle%%/*}
+    name=${circle#*/}
+    remote_address() {
+        bashy contacts show --json -- "$owner" |
+            bashy jq -er --arg name "$name" '
+                .card.links[]? | split("#bashy-circle-storage=") |
+                select(length == 2 and ($name == "" or .[1] == $name)) | .[0]'
+    }
+    bashy contacts sync
+    if ! address=$(remote_address); then
+        approval=$(bashy ask --channel rendezvous --kind text --name circle-storage-ready \
+            --prompt "Ask the owner of $circle to configure its repository with bashy fix-hub-storage. Confirm when the contact card is ready.")
+        rm -f -- "$approval"
+        bashy contacts sync
+        if ! address=$(remote_address); then
+            printf '[hub-storage-not-configured] retry after the owner sets storage with bashy fix-hub-storage %q\n' "$circle" >&2
+            exit 1
+        fi
+    fi
+    with_storage_credential verify --address "$address"
+    exit 0
+fi
+
+if [[ $# == 0 ]]; then
+    if result=$(bashy profile storage verify -- "$circle" 2>&1); then
+        printf '%s\n' "$result"
+        exit 0
+    fi
+    if [[ $result == *'GitHub credential is missing'* ]]; then
+        with_storage_credential verify -- "$circle"
+        exit 0
+    fi
+    if [[ $result != *'[hub-storage-not-configured]'* ]]; then
+        printf '%s\n' "$result" >&2
+        exit 1
+    fi
+    value_file=$(bashy ask --channel rendezvous --kind text --name circle-storage-address \
+        --prompt "Choose an existing private Git repository for circle $circle. Every circle member can read every message kept there.")
+    address=
+    IFS= read -r address < "$value_file" || [[ -n $address ]]
+    rm -f -- "$value_file"
+    set -- --address "$address"
+fi
+
+with_storage_credential set "$@" -- "$circle"
+with_storage_credential verify -- "$circle"

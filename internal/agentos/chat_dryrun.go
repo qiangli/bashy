@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/qiangli/yoke/pkg/chat"
+	"github.com/qiangli/yoke/pkg/weave"
 )
 
 // runChatCmd runs `bashy chat` and returns its exit code. A --dry-run that
@@ -13,7 +14,7 @@ import (
 // not an error: it reports the unroutable reason and exits 0. Usage errors
 // (bad flags, out-of-range band) and non-dry-run failures stay non-zero.
 func runChatCmd(args []string, stdout, stderr io.Writer) int {
-	cmd := chat.NewChatCmd()
+	cmd := weave.NewOutpostChatCmd()
 	setCobraArgs(cmd, args)
 	cmd.SetOut(stdout)
 	cmd.SetErr(stderr)
