@@ -37,7 +37,7 @@ if [ "${BASHY_UPDATE_ALLOW_AGENT:-}" != 1 ]; then
 			exit 3
 		fi
 	done
-else
+elif [ "$dry" = 0 ]; then
 	logdir=${BASHY_HOME:-$HOME/.bashy}/log
 	mkdir -p "$logdir"
 	printf '%s update override BASHY_UPDATE_ALLOW_AGENT=1 by %s ref=%s\n' "$(date -u +%FT%TZ)" "${BASHY_AGENT:-${USER:-unknown}}" "$ref" >> "$logdir/update.log"
@@ -47,6 +47,7 @@ home=${BASHY_HOME:-$HOME/.bashy}
 owned=0
 [ -n "$src" ] || owned=1
 src=${src:-$home/src/bashy-update}
+host_src=$home/src/bashy
 repo=${BASHY_UPDATE_REPO:-https://github.com/qiangli/bashy.git}
 git=/usr/bin/git
 [ -x "$git" ] || git=git
@@ -57,8 +58,18 @@ old=$("${current:-bashy}" --version 2>/dev/null | head -1 || true)
 echo "update: build checkout $src  ref $ref"
 echo "update: installed now: ${old:-none} (${current:-not on PATH})"
 if [ "$dry" = 1 ]; then
+	if [ -d "$host_src/.git" ]; then
+		echo "update: would fetch and refresh $host_src to the commit built from $ref after installation"
+	else
+		echo "update: no host source checkout at $host_src (would skip refresh)"
+	fi
 	echo "update: dry run; nothing changed"
 	exit 0
+fi
+
+if [ "$src" -ef "$host_src" ]; then
+	echo "update: $src is the host source checkout. Omit --src or pass a separate build checkout." >&2
+	exit 4
 fi
 
 if [ ! -d "$src/.git" ]; then
@@ -83,8 +94,10 @@ if [ -n "$dirty" ]; then
 	fi
 fi
 "$git" -C "$src" checkout -q --detach "$ref"
+commit=$("$git" -C "$src" rev-parse HEAD)
 echo "update: building $("$git" -C "$src" log --oneline -1)"
 
+start_dir=$PWD
 cd "$src"
 GOWORK=off "${current:-bashy}" dag build
 echo "update: built $(./bin/bashy --version | head -1)"
@@ -95,8 +108,27 @@ if [ -n "$current" ] && [ -f "$current" ]; then
 	echo "update: backed up the previous binary to $current.bak-$stamp"
 fi
 
-GOWORK=off "${current:-bashy}" go run ./tools/installbashy -bash bin/bash -bashy bin/bashy
+# Match installbashy's directory precedence and use that executable even
+# when the previous installation is still earlier on PATH.
+for install_dir in "${DHNT_BIN_DIR:-}" "${BASHY_INSTALL_DIR:-}" "${HOME:-.}/.local/bin"; do
+	install_dir=${install_dir#"${install_dir%%[![:space:]]*}"}
+	install_dir=${install_dir%"${install_dir##*[![:space:]]}"}
+	[ -z "$install_dir" ] || break
+done
+case "$install_dir" in
+/*) ;;
+*) install_dir=$PWD/$install_dir ;;
+esac
+installed=$install_dir/bashy
+GOWORK=off "${current:-bashy}" go run ./tools/installbashy -bash bin/bash -bashy bin/bashy -dir "$install_dir"
+cd "$start_dir"
+
+if [ ! -d "$host_src/.git" ]; then
+	echo "update: no host source checkout at $host_src (skipping refresh)"
+elif ! "$installed" src upgrade bashy "$commit"; then
+	echo "update: the binary was installed, but refreshing $host_src failed. Resolve the cause above and run 'bashy src upgrade bashy $commit'." >&2
+fi
 
 echo "update: was  ${old:-none}"
-echo "update: now  $(bashy --version | head -1)"
+echo "update: now  $("$installed" --version | head -1)"
 echo "update: restart agent sessions (and 'outpost restart') to pick up the new binary"
