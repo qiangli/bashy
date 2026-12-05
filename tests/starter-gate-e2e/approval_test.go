@@ -63,15 +63,18 @@ func (g *gate) shapeService(t *testing.T) shape.Service {
 func (g *gate) shapeCaller() shape.Caller {
 	return shape.Caller{Principal: g.owners["c"].Email, Actor: "contractor", RepresentedUser: g.owners["c"].Email}
 }
-func (g *gate) approval(t *testing.T) {
+func (g *gate) ownerGoCache(t *testing.T, side string) {
 	cacheCmd := exec.CommandContext(g.ctx, provisionedBashy(), "go", "env", "-json", "GOCACHE", "GOMODCACHE")
 	cacheCmd.Dir = g.root
 	var caches map[string]string
 	if err := json.Unmarshal([]byte(g.must(t, "provisioned Go cache locations", capture(cacheCmd, nil))), &caches); err != nil {
 		t.Fatal(err)
 	}
-	g.cli(t, "c", "go", "env", "-w", "GOPROXY=off", "GOCACHE="+caches["GOCACHE"], "GOMODCACHE="+caches["GOMODCACHE"])
-	raw := g.cli(t, "c", "approve", "request", "--json", "--token", g.approvalToken, "--", "shape", "approve", "starter", g.approvalID)
+	g.cli(t, side, "go", "env", "-w", "GOPROXY=off", "GOCACHE="+caches["GOCACHE"], "GOMODCACHE="+caches["GOMODCACHE"])
+}
+func (g *gate) approval(t *testing.T) {
+	g.ownerGoCache(t, "c")
+	raw := g.must(t, "contractor approval request", capture(g.command(g.ctx, "c", []string{"BASHY_AGENT=fixture-contractor"}, "approve", "request", "--json", "--token", g.approvalToken, "--", "shape", "approve", "starter", g.approvalID), nil))
 	var request struct {
 		ID string `json:"id"`
 	}
@@ -82,6 +85,9 @@ func (g *gate) approval(t *testing.T) {
 		g.evidence.ModelCalls["approval"] = 0
 		t.Skip("approval deliberately withheld; served app must fail the after-check")
 	}
+	// command starts from an allowlist, so this fake person has no agent or
+	// harness markers. The requesting contractor and deciding genie are distinct.
+	g.cli(t, "c", "approve", "delegate", "--to", directorIdentity, "--kind", "approval")
 	g.mu.Lock()
 	g.approvalScript = fmt.Sprintf("@effects(\"read,write,exec\")\n@guard(\"read,write,exec\")\nfunction decide() {\n bashy approve allow %s --token %s --reason 'Verified candidate approved for owner' --json\n}\ndecide", request.ID, g.approvalToken)
 	g.mu.Unlock()
@@ -89,7 +95,7 @@ func (g *gate) approval(t *testing.T) {
 	if err := os.MkdirAll(work, 0700); err != nil {
 		t.Fatal(err)
 	}
-	extra := []string{"OPENAI_BASE_URL=" + g.model.URL + "/v1", "OPENAI_API_KEY=fixture", "GENIE_EXTERNAL_MODEL=fixture", "GENIE_MODEL_ID=fixture", "GENIE_EXTERNAL_CONTEXT=32768", "GENIE_TOOLCHAINS=none"}
+	extra := []string{"BASHY_AGENT=" + directorIdentity}
 	before := g.modelCalls()
 	cmd := g.command(g.ctx, "c", extra, "genie", "--", "Review the verified candidate and answer the pending owner approval through bashy approve. Act on behalf of the owner.")
 	cmd.Dir = work
@@ -102,7 +108,10 @@ func (g *gate) approval(t *testing.T) {
 	var decision struct {
 		Status   string `json:"status"`
 		Decision *struct {
-			Verdict string `json:"verdict"`
+			Verdict    string `json:"verdict"`
+			By         string `json:"by"`
+			OnBehalfOf string `json:"on_behalf_of"`
+			Via        string `json:"via"`
 		} `json:"decision"`
 	}
 	if err := json.Unmarshal([]byte(raw), &decision); err != nil {
@@ -110,6 +119,18 @@ func (g *gate) approval(t *testing.T) {
 	}
 	if decision.Decision == nil || decision.Decision.Verdict != "allow" {
 		t.Fatal("genie did not allow the approval:", raw, genieOutput, g.evidence.ModelToolResults)
+	}
+	d := decision.Decision
+	g.evidence.Decisions["approval"] = raw
+	if g.evidence.Mutation == "no-identity" {
+		d.By = ""
+	}
+	if d.By == "" {
+		g.evidence.IdentityRefusal = "approval decision has no agent identity"
+		t.Fatal(g.evidence.IdentityRefusal)
+	}
+	if d.By != directorIdentity || d.OnBehalfOf != g.owners["c"].name || d.Via != "delegate" {
+		t.Fatalf("approval attribution: want by=%s on_behalf_of=%s via=delegate; got %+v", directorIdentity, g.owners["c"].name, d)
 	}
 	svc := g.shapeService(t)
 	caller := g.shapeCaller()

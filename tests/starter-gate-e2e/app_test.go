@@ -202,7 +202,7 @@ func (g *gate) directorTools(t *testing.T) {
 	if g.evidence.Mutation == "start-cap" {
 		cap = "1"
 	}
-	raw := g.cli(t, "b", "director", "--harness", "codex", "--model", "controlled", "--start-cap", cap, "--start-period", "1h", "--harness-timeout", "2m", "--json")
+	raw := g.cli(t, "b", "director", "--harness", "codex", "--model", "controlled", "--identity", directorIdentity, "--start-cap", cap, "--start-period", "1h", "--harness-timeout", "2m", "--json")
 	var c struct {
 		Tools    []string `json:"tools"`
 		StartCap int      `json:"start_cap"`
