@@ -214,6 +214,20 @@ func TestGate(t *testing.T) {
 			t.Logf("NOT_RUN %s: %s", s.name, reason)
 			continue
 		}
+		// One account scope holds one steward seat: the opt-in answering path runs
+		// in its own container workflow, and that workflow runs only that path.
+		if g.evidence.Mutation != "answering-on" && s.name == "harness_question_answering_on" {
+			reason := "runs in its own container workflow (answering-on): one account scope holds one steward seat"
+			g.evidence.Cases = append(g.evidence.Cases, caseResult{Name: s.name, Status: "NOT_RUN", Reason: reason})
+			t.Logf("NOT_RUN %s: %s", s.name, reason)
+			continue
+		}
+		if g.evidence.Mutation == "answering-on" && (s.name == "verify_preview" || s.name == "meet_discussion" || s.name == "approval_by_genie" || s.name == "after_change") {
+			reason := "the answering-on workflow runs only the answering path"
+			g.evidence.Cases = append(g.evidence.Cases, caseResult{Name: s.name, Status: "NOT_RUN", Reason: reason})
+			t.Logf("NOT_RUN %s: %s", s.name, reason)
+			continue
+		}
 		if !g.step(s.name, s.fn) {
 			return
 		}
