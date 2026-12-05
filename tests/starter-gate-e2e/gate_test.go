@@ -168,6 +168,17 @@ func TestGate(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Minute)
 	defer cancel()
 	g := &gate{t: t, ctx: ctx, root: root, scratch: t.TempDir(), mode: mode, owners: map[string]*owner{}, evidence: evidence{Mode: mode, Result: "FAIL", Mutation: os.Getenv("STARTER_GATE_MUTATION"), Commits: map[string]string{}, Judges: map[string][]judgment{}, ModelCalls: map[string]int{}}}
+	// Go marks module-cache files read-only; a seat's cache inside the scratch
+	// tree would make t.TempDir's RemoveAll fail after a passing run. This
+	// cleanup is registered after TempDir's, so it runs first.
+	t.Cleanup(func() {
+		_ = filepath.WalkDir(g.scratch, func(p string, d os.DirEntry, err error) error {
+			if err == nil && d.IsDir() {
+				_ = os.Chmod(p, 0o755)
+			}
+			return nil
+		})
+	})
 	g.evidence.Decisions = map[string]string{}
 	g.evidence.DirectorSettings = map[string]string{}
 	path := os.Getenv("STARTER_GATE_EVIDENCE")
