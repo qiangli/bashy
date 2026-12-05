@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	yokemcp "github.com/qiangli/yoke/mcp"
+	"github.com/qiangli/yoke/pkg/feed/gitstore"
 	"github.com/qiangli/yoke/pkg/fleet/cloudboxfake"
 	"github.com/qiangli/yoke/pkg/meet"
 	"github.com/qiangli/yoke/pkg/social"
@@ -18,8 +19,10 @@ import (
 )
 
 func TestContactChatAcrossOutposts(t *testing.T) {
-	if _, err := exec.LookPath("git"); err != nil {
-		t.Skip("circle storage needs Git")
+	// The store runs the git bashy provisions, so the fixture does too. A
+	// host with no git is a venue defect, not a reason to skip.
+	if out, err := exec.Command(gitstore.Bin(), "--version").CombinedOutput(); err != nil {
+		t.Fatalf("no usable git for the store (%s): %v\n%s", gitstore.Bin(), err, out)
 	}
 	isolateUnifiedInbox(t)
 	t.Chdir(t.TempDir())
@@ -135,7 +138,7 @@ func TestContactChatAcrossOutposts(t *testing.T) {
 	repo := filepath.Join(t.TempDir(), "circle.git")
 	git := func(args ...string) string {
 		t.Helper()
-		out, err := exec.Command("git", args...).CombinedOutput()
+		out, err := exec.Command(gitstore.Bin(), args...).CombinedOutput()
 		if err != nil {
 			t.Fatalf("git %v: %v\n%s", args, err, out)
 		}

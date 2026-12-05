@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/qiangli/yoke/pkg/bus"
+	"github.com/qiangli/yoke/pkg/feed/gitstore"
 	"github.com/qiangli/yoke/pkg/fleet/cloudboxfake"
 	"github.com/qiangli/yoke/pkg/meet"
 	"github.com/qiangli/yoke/pkg/social"
@@ -25,8 +26,10 @@ func (f circleStorageTransport) RoundTrip(r *http.Request) (*http.Response, erro
 }
 
 func TestMCPCircleStorageRepairs(t *testing.T) {
-	if _, err := exec.LookPath("git"); err != nil {
-		t.Skip("circle storage needs Git")
+	// The store runs the git bashy provisions, so the fixture does too. A
+	// host with no git is a venue defect, not a reason to skip.
+	if out, err := exec.Command(gitstore.Bin(), "--version").CombinedOutput(); err != nil {
+		t.Fatalf("no usable git for the store (%s): %v\n%s", gitstore.Bin(), err, out)
 	}
 	ringDir(t)
 	home := t.TempDir()
@@ -42,7 +45,7 @@ func TestMCPCircleStorageRepairs(t *testing.T) {
 	const missingAddress = "https://store.example.invalid/missing.git"
 	git := func(args ...string) {
 		t.Helper()
-		if out, err := exec.Command("git", args...).CombinedOutput(); err != nil {
+		if out, err := exec.Command(gitstore.Bin(), args...).CombinedOutput(); err != nil {
 			t.Fatalf("git %v: %v\n%s", args, err, out)
 		}
 	}
