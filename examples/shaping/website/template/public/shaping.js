@@ -561,7 +561,8 @@
       panel.appendChild(shape);
     }
 
-    renderRequestBox(panel);
+    // The owner opts in per site (site.json "visitor_questions": true).
+    if (info.questions === true) renderRequestBox(panel);
 
     renderShapeBox(panel, info);
 

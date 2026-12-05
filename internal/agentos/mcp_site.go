@@ -715,6 +715,10 @@ func (s *siteMCP) siteRequest(ctx context.Context, req *mcpsdk.CallToolRequest, 
 	if err := s.allowRead(c, "site_request"); err != nil {
 		return nil, out, err
 	}
+	if !siteQuestionsEnabled(s.dir) {
+		siteRequestLogf("site_request refused for app %q: visitor questions are off for this site; fix: set \"visitor_questions\": true in %s", s.app, filepath.Join(s.dir, "site.json"))
+		return nil, out, errors.New("refused: this site does not take visitor questions")
+	}
 	if strings.TrimSpace(in.Question) == "" || !utf8.ValidString(in.Question) {
 		return nil, out, errors.New("refused: enter a question")
 	}
@@ -1014,4 +1018,21 @@ func dispatchSiteMCPTools(asJSON bool) int {
 		return 1
 	}
 	return 0
+}
+
+// siteQuestionsEnabled reports the site owner's opt-in, site.json
+// "visitor_questions": true. Off when the file is missing, unreadable or the
+// key is absent: a public entry is never on by default.
+func siteQuestionsEnabled(dir string) bool {
+	if strings.TrimSpace(dir) == "" {
+		return false
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, "site.json"))
+	if err != nil {
+		return false
+	}
+	var cfg struct {
+		VisitorQuestions bool `json:"visitor_questions"`
+	}
+	return json.Unmarshal(raw, &cfg) == nil && cfg.VisitorQuestions
 }

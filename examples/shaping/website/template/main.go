@@ -70,6 +70,10 @@ type Config struct {
 	Views      []View              `json:"views"`
 	Properties map[string]Property `json:"properties,omitempty"`
 	Wishes     []Wish              `json:"wishes,omitempty"`
+	// VisitorQuestions turns on the panel's question box and the site's
+	// site_request tool: a visitor's question is posted to the circle's admin.
+	// Off by default; the owner opts in per site.
+	VisitorQuestions bool `json:"visitor_questions,omitempty"`
 }
 
 type server struct {
@@ -383,6 +387,7 @@ func (s *server) me(w http.ResponseWriter, r *http.Request) {
 		"views":      refs,
 		"properties": props,
 		"wishes":     s.allowedWishes(),
+		"questions":  s.cfg.VisitorQuestions,
 		"shape":      ownerOnly(c, s.cfg.ShapeURL),
 		"version":    s.version,
 		// Without the outpost secret nobody can be identified: this is the

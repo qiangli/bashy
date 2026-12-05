@@ -30,6 +30,7 @@ var fixture = fstest.MapFS{
 	"site.json": {Data: []byte(`{"site_url":"https://example.com","title":"Example Person","contact":"mailto:owner@example.com",
 	  "ai":{"base_url":"http://127.0.0.1:1","model":"m","key_env":"SITE_AI_KEY","daily_cap":5,"daily_max":50},
 	  "shape_url":"/matrix/h/host/app/apps/shape/site-shaping/",
+	  "visitor_questions":true,
 	  "views":[{"name":"recruiter-summary","title":"Recruiter summary","prompt":"Summarize.","audience":{"account":true}}],
 	  "properties":{
 	    "theme":{"values":["default","dark","light"],"class_prefix":"ss-theme-"},
@@ -1107,5 +1108,20 @@ async function openFor(who, sse) {
 	cmd := exec.Command(nodeBin, "-e", domHarness, "--", scriptTmp, front.URL, mount)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("DOM wish box test failed: %v\n%s", err, out)
+	}
+}
+
+// TestVisitorQuestionsAreOptIn: the panel offers the question box only when
+// the owner turned visitor_questions on in site.json; off by default.
+func TestVisitorQuestionsAreOptIn(t *testing.T) {
+	s := newTestServer(t, "http://127.0.0.1:1", "http://127.0.0.1:1", "k")
+	_, on := do(t, s, "GET", "/_shaping/api/me", who{})
+	if on["questions"] != true {
+		t.Fatalf("fixture opts in, want questions=true, got %v", on["questions"])
+	}
+	s.cfg.VisitorQuestions = false
+	_, off := do(t, s, "GET", "/_shaping/api/me", who{})
+	if off["questions"] != false {
+		t.Fatalf("not opted in, want questions=false, got %v", off["questions"])
 	}
 }
