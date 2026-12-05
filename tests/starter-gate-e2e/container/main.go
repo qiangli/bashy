@@ -157,11 +157,11 @@ func run() error {
 		return err
 	}
 	full["venue"] = map[string]any{
-		"base_image":     lock["base_image"],
-		"base_digest":    lock["base_digest"],
-		"added_package":  "git",
-		"added_version":  strings.TrimSpace(string(gitVersion)),
-		"note":           "platform git added to the test image; the official base image does not ship it",
+		"base_image":    lock["base_image"],
+		"base_digest":   lock["base_digest"],
+		"added_package": "git",
+		"added_version": strings.TrimSpace(string(gitVersion)),
+		"note":          "platform git added to the test image; the official base image does not ship it",
 	}
 	if out, err := json.MarshalIndent(full, "", "  "); err == nil {
 		if err := os.WriteFile(evidence, out, 0644); err != nil {
@@ -178,7 +178,7 @@ func run() error {
 		}
 		passed[c.Name] = true
 	}
-	for _, name := range []string{"vacant_steward_refused", "steward_live", "dispatch_zero_model", "harness_question", "approval_by_genie", "after_change"} {
+	for _, name := range []string{"vacant_steward_refused", "steward_live", "dispatch_zero_model", "harness_question", "harness_question_answering_on", "approval_by_genie", "after_change"} {
 		if !passed[name] {
 			return fmt.Errorf("container lacks passing case %s", name)
 		}

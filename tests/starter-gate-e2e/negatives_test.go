@@ -44,7 +44,7 @@ func TestNegatives(t *testing.T) {
 				want = "after_change"
 			}
 			if mutation == "no-delegation" {
-				want = "harness_question"
+				want = "harness_question_answering_on"
 			}
 			if mutation == "no-identity" {
 				want = "approval_by_genie"

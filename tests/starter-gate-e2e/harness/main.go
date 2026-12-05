@@ -39,7 +39,9 @@ func main() {
 			}
 			return
 		}
-		cmd := exec.Command(c["bashy"], "approve", "request", "--kind", "info", "--title", "Which candidate should I use?", "--json")
+		// The OFF request stays pending at the owner. Give the ON case its
+		// own key so request idempotency does not reuse that forwarded need.
+		cmd := exec.Command(c["bashy"], "approve", "request", "--kind", "info", "--title", "Which candidate should I use?", "--key", c["question_key"], "--json")
 		cmd.Env = append(os.Environ(), "BASHY_AGENT=fixture-contractor")
 		out, err := cmd.Output()
 		if err != nil {

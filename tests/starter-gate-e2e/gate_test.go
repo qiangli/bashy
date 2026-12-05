@@ -49,20 +49,22 @@ type judgment struct {
 	Detail string `json:"detail,omitempty"`
 }
 type evidence struct {
-	IdentityRefusal   string                `json:"identity_refusal,omitempty"`
-	Decisions         map[string]string     `json:"decisions"`
-	DelegationRefusal string                `json:"delegation_refusal,omitempty"`
-	Forwarded         bool                  `json:"forwarded,omitempty"`
-	ModelToolResults  []string              `json:"model_tool_results,omitempty"`
-	Platform          string                `json:"platform"`
-	StartCapRefusal   string                `json:"start_cap_nonzero_refusal,omitempty"`
-	Mode              string                `json:"mode"`
-	Result            string                `json:"result"`
-	Mutation          string                `json:"mutation,omitempty"`
-	Commits           map[string]string     `json:"commits"`
-	Cases             []caseResult          `json:"cases"`
-	Judges            map[string][]judgment `json:"judges"`
-	ModelCalls        map[string]int        `json:"model_calls"`
+	DirectorSettings    map[string]string     `json:"director_settings"`
+	QuestionForwardNote string                `json:"question_forward_note,omitempty"`
+	IdentityRefusal     string                `json:"identity_refusal,omitempty"`
+	Decisions           map[string]string     `json:"decisions"`
+	DelegationRefusal   string                `json:"delegation_refusal,omitempty"`
+	Forwarded           bool                  `json:"forwarded,omitempty"`
+	ModelToolResults    []string              `json:"model_tool_results,omitempty"`
+	Platform            string                `json:"platform"`
+	StartCapRefusal     string                `json:"start_cap_nonzero_refusal,omitempty"`
+	Mode                string                `json:"mode"`
+	Result              string                `json:"result"`
+	Mutation            string                `json:"mutation,omitempty"`
+	Commits             map[string]string     `json:"commits"`
+	Cases               []caseResult          `json:"cases"`
+	Judges              map[string][]judgment `json:"judges"`
+	ModelCalls          map[string]int        `json:"model_calls"`
 }
 type gate struct {
 	t                                                                                                    *testing.T
@@ -167,6 +169,7 @@ func TestGate(t *testing.T) {
 	defer cancel()
 	g := &gate{t: t, ctx: ctx, root: root, scratch: t.TempDir(), mode: mode, owners: map[string]*owner{}, evidence: evidence{Mode: mode, Result: "FAIL", Mutation: os.Getenv("STARTER_GATE_MUTATION"), Commits: map[string]string{}, Judges: map[string][]judgment{}, ModelCalls: map[string]int{}}}
 	g.evidence.Decisions = map[string]string{}
+	g.evidence.DirectorSettings = map[string]string{}
 	path := os.Getenv("STARTER_GATE_EVIDENCE")
 	if !filepath.IsAbs(path) {
 		t.Fatal("set STARTER_GATE_EVIDENCE to a fresh absolute file path")
@@ -179,6 +182,7 @@ func TestGate(t *testing.T) {
 		if !t.Failed() {
 			g.evidence.Result = "PASS"
 		}
+		t.Logf("starter gate %s (%s): product ships with director answering off; answering-on is contractor-seat opt-in coverage", g.evidence.Result, mode)
 		g.evidence.ModelCalls["total"] = g.modelCalls()
 		e := json.NewEncoder(f)
 		e.SetIndent("", "  ")
@@ -200,10 +204,11 @@ func TestGate(t *testing.T) {
 		{"build", g.build}, {"starter", g.prepareStarter}, {"setup", g.setup}, {"base_contract", g.baseContract}, {"before_change", g.beforeChange},
 		{"director_tools", g.directorTools}, {"admin_asks_contractor", g.adminAsks}, {"vacant_steward_refused", g.vacantSteward}, {"steward_binding", g.stewardBinding}, {"steward_live", g.startSteward}, {"dispatch_zero_model", g.dispatch},
 		{"harness_question", g.harnessQuestion},
+		{"harness_question_answering_on", g.harnessQuestionAnsweringOn},
 		{"verify_preview", g.verifyPreview}, {"meet_discussion", g.meetDiscussion}, {"approval_by_genie", g.approval}, {"after_change", g.afterChange},
 	}
 	for _, s := range stages {
-		if mode == "native" && (s.name == "steward_live" || s.name == "dispatch_zero_model" || s.name == "harness_question" || s.name == "verify_preview" || s.name == "meet_discussion" || s.name == "approval_by_genie" || s.name == "after_change") {
+		if mode == "native" && (s.name == "steward_live" || s.name == "dispatch_zero_model" || s.name == "harness_question" || s.name == "harness_question_answering_on" || s.name == "verify_preview" || s.name == "meet_discussion" || s.name == "approval_by_genie" || s.name == "after_change") {
 			reason := "requires a live steward in an isolated OS scope; run the container lane after R6k"
 			g.evidence.Cases = append(g.evidence.Cases, caseResult{Name: s.name, Status: "NOT_RUN", Reason: reason})
 			t.Logf("NOT_RUN %s: %s", s.name, reason)
