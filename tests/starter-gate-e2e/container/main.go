@@ -101,7 +101,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	args := []string{"oci", "run", "--rm", "--userns=keep-id:uid=10001,gid=10001", "--user", "10001:10001", "--passwd=false", "--tmpfs", "/gate:rw,mode=1777", "-v", filepath.Dir(root) + ":" + filepath.Dir(root) + ":rw", "-v", filepath.Dir(evidence) + ":/evidence:rw", "-w", root, "-e", "HOME=/gate/account", "-e", "USER=gate"}
+	args := []string{"oci", "run", "--rm", "--userns=keep-id:uid=10001,gid=10001", "--user", "10001:10001", "--passwd=false", "--tmpfs", "/gate:rw,mode=1777", "-v", filepath.Dir(root) + ":" + filepath.Dir(root) + ":rw", "-v", filepath.Dir(evidence) + ":/evidence:rw", "-w", root, "-e", "HOME=/gate/account", "-e", "USER=gate", "-e", "BASHY_ADAPTERS_ROOT=" + root}
 	for _, key := range []string{"STARTER_GATE_STARTER"} {
 		if p := os.Getenv(key); p != "" {
 			p, err = filepath.Abs(p)
