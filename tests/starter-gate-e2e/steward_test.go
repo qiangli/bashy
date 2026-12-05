@@ -31,7 +31,7 @@ func (g *gate) stewardBinding(t *testing.T) {
 	if err != nil {
 		t.Fatalf("seat steward binding must resolve with seeded roster disabled: %v", err)
 	}
-	if agent.Name != directorIdentity || tool.Name != "ycode" || model.Name != "gpt5.6-sol" || model.Target() != "gpt5.6-sol" {
+	if agent.Name != directorIdentity || tool.Name != "codex" || model.Name != "gpt5.6-sol" || model.Target() != "gpt5.6-sol" {
 		t.Fatalf("unexpected steward binding: agent=%q tool=%q model=%q target=%q", agent.Name, tool.Name, model.Name, model.Target())
 	}
 }
