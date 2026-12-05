@@ -775,6 +775,8 @@ func TestPanelWishBoxByScopeAndMCPFlow(t *testing.T) {
 			isErr := false
 			errText := ""
 			switch rpc.Params.Name {
+			case "site_request":
+				resultObj = map[string]any{"accepted": true, "request_ref": "req-visitor-1"}
 			case "shape_wish":
 				candSeq++
 				cid := "cand-" + strconv.Itoa(candSeq)
@@ -1017,13 +1019,22 @@ async function openFor(who, sse) {
 }
 
 (async () => {
-  // 1. Non-shape callers (edit-only member, unscoped member, account, anonymous) get NO wish box and NO console link.
+  // 1. Everyone gets exactly one visitor-question box. Non-shape callers
+  //    still get NO shape wish box and NO console link.
   for (const who of ["edit", "unscoped", "account", "anonymous"]) {
     const doc = await openFor(who, false);
+    assert.ok(doc.querySelector(".ss-request-box"), who + " must see visitor question box");
     assert.strictEqual(doc.querySelector(".ss-shape"), null, who + " must not see owner shape link");
     assert.strictEqual(doc.querySelector(".ss-shape-box"), null, who + " must not see shape wish box");
     assert.strictEqual(doc.querySelector(".ss-shape-approve"), null, who + " must not see approve");
   }
+
+  const visitorDoc = await openFor("anonymous", false);
+  const visitorBox = visitorDoc.querySelector(".ss-request-box");
+  visitorBox.querySelector(".ss-request-input").value = "Can you fit a child seat?";
+  visitorBox.querySelector(".ss-request-submit").click();
+  const visitorStatus = visitorBox.querySelector(".ss-request-status");
+  await waitUntil(() => /Question sent \(req-visitor-1\)/.test(visitorStatus.textContent), "visitor request status: " + visitorStatus.textContent);
 
   // 2. Member with shape scope: gets wish box (no console shape link, no approve),
   //    posts wish/verify/preview to <mount>/mcp (including SSE framing), shows status + preview.
@@ -1060,13 +1071,15 @@ async function openFor(who, sse) {
   assert.strictEqual(ownerBox.querySelector(".ss-shape-approve"), null, "approve button removed after approval");
   assert.strictEqual(ownerBox.querySelector(".ss-wish-input").value, "", "wish input cleared after approval");
 
-  // 4. Inspect recorded MCP calls: only shape member + owner reached <mount>/mcp,
+  // 4. Inspect recorded MCP calls: one anonymous site request plus the shape
+  //    member + owner calls reached <mount>/mcp,
   //    no Authorization header/token/password was sent, CSRF header was echoed, page was "/about".
   const callsResp = await (await fetch(origin + "/_test/calls")).json();
   const calls = callsResp.calls;
   assert.deepStrictEqual(
     calls.map(c => c.caller + ":" + c.tool),
     [
+      "anonymous:site_request",
       "member with shape:shape_wish",
       "member with shape:shape_verify",
       "member with shape:shape_preview",
@@ -1081,10 +1094,13 @@ async function openFor(who, sse) {
     assert.strictEqual(c.csrf_header, "csrf-abc", "must echo X-CSRF-Token: " + JSON.stringify(c));
     assert.strictEqual(c.proto_header, "2025-06-18", "unexpected MCP-Protocol-Version");
   }
-  assert.strictEqual(calls[0].args.request, "Add FAQ hours");
+  assert.strictEqual(calls[0].args.question, "Can you fit a child seat?");
   assert.strictEqual(calls[0].args.page, "/about");
-  assert.strictEqual(calls[3].args.request, "Publish holiday banner");
-  assert.strictEqual(calls[3].args.page, "/about");
+  assert.ok(/^v-/.test(calls[0].args.visitor_ref), "visitor ref must be opaque");
+  assert.strictEqual(calls[1].args.request, "Add FAQ hours");
+  assert.strictEqual(calls[1].args.page, "/about");
+  assert.strictEqual(calls[4].args.request, "Publish holiday banner");
+  assert.strictEqual(calls[4].args.page, "/about");
 })().catch(err => { console.error(err); process.exit(1); });
 `
 

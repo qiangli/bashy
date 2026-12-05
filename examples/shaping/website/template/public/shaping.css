@@ -78,7 +78,8 @@
   text-decoration: none;
   font-weight: 600;
 }
-#ss-panel-root .ss-shape-box {
+#ss-panel-root .ss-shape-box,
+#ss-panel-root .ss-request-box {
   margin: 12px 0;
   padding: 10px 0;
   border-top: 1px solid var(--ss-line);
@@ -88,7 +89,8 @@
   flex-direction: column;
   gap: 8px;
 }
-#ss-panel-root .ss-wish-input {
+#ss-panel-root .ss-wish-input,
+#ss-panel-root .ss-request-input {
   width: 100%;
   box-sizing: border-box;
   padding: 8px 10px;
@@ -100,6 +102,7 @@
   resize: vertical;
 }
 #ss-panel-root .ss-wish-submit,
+#ss-panel-root .ss-request-submit,
 #ss-panel-root .ss-shape-approve {
   align-self: flex-start;
   padding: 6px 12px;
@@ -112,16 +115,19 @@
   cursor: pointer;
 }
 #ss-panel-root .ss-wish-submit:disabled,
+#ss-panel-root .ss-request-submit:disabled,
 #ss-panel-root .ss-shape-approve:disabled {
   opacity: 0.6;
   cursor: default;
 }
-#ss-panel-root .ss-shape-status {
+#ss-panel-root .ss-shape-status,
+#ss-panel-root .ss-request-status {
   margin: 6px 0 0;
   font-size: 13px;
   color: var(--ss-muted);
 }
 #ss-panel-root .ss-shape-status:empty,
+#ss-panel-root .ss-request-status:empty,
 #ss-panel-root .ss-shape-actions:empty {
   display: none;
 }
