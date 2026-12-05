@@ -78,6 +78,26 @@ func (g *gate) build(t *testing.T) {
 	cmd.Dir = filepath.Join(g.root, "toolchain")
 	cmd.Env = buildEnv
 	g.must(t, "build provisioned tool adapters", capture(cmd, nil))
+	// Pack steps call jq and mktemp, which the candidate serves as optional
+	// adapters (optional/jq, optional/mktemp): stage and prebuild them like the
+	// toolchain adapters above. In-process verbs (cat, grep, mkdir, mv, rm) and
+	// the yoke adapters (dag, conform) need nothing here.
+	args = []string{"go", "build", "-o", filepath.Join(g.bin, "cache", "optional") + string(os.PathSeparator)}
+	for _, verb := range []string{"jq", "mktemp"} {
+		dir := filepath.Join(g.bin, "optional", verb)
+		if err := os.MkdirAll(dir, 0755); err != nil {
+			t.Fatal(err)
+		}
+		copyFile(t, g, filepath.Join(g.root, "optional", verb, verb+".bsh"), filepath.Join(dir, verb+".bsh"), 0644)
+		args = append(args, "./"+verb)
+	}
+	if err := os.MkdirAll(filepath.Join(g.bin, "cache", "optional"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	cmd = exec.CommandContext(g.ctx, provisionedBashy(t), args...)
+	cmd.Dir = filepath.Join(g.root, "optional")
+	cmd.Env = buildEnv
+	g.must(t, "build optional pack adapters", capture(cmd, nil))
 	for _, name := range []string{"fix-hub-storage", "fix-recipient-membership"} {
 		copyFile(t, g, filepath.Join(g.root, "examples", "circle-storage", name+".bsh"), filepath.Join(g.bin, name+".bsh"), 0644)
 	}
