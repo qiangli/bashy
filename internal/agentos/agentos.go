@@ -84,6 +84,7 @@ import (
 	coreskills "github.com/qiangli/yoke/pkg/skills"
 	yokestats "github.com/qiangli/yoke/pkg/stats"
 	"github.com/qiangli/yoke/pkg/steward"
+	"github.com/qiangli/yoke/pkg/team"
 	"github.com/qiangli/yoke/pkg/telemetry"
 	"github.com/qiangli/yoke/pkg/toolcmd"
 	"github.com/qiangli/yoke/pkg/weave"
@@ -138,7 +139,7 @@ var (
 	// the one thing an ACP host puts in its `command:` slot. A bare shim would
 	// put a JSON-RPC server behind a three-letter word in every interactive
 	// shell, which no script should ever reach by accident.
-	directFrontDoorVerbs = []string{"autopilot", "ycode", "install-agent", "mb", "ping", "out", "full", "awd", "supervisord", "service", "llm", "limit", "proxy", "outpost", "connect", "linux", "mod", "explain", "approve", "tmpl", "acp", "share"}
+	directFrontDoorVerbs = []string{"autopilot", "ycode", "install-agent", "mb", "ping", "out", "full", "awd", "supervisord", "service", "llm", "limit", "proxy", "outpost", "connect", "linux", "mod", "explain", "approve", "team", "tmpl", "acp", "share"}
 	agentModeShimVerbs   = []string{"go", "cmake", "clang", "zig", "node", "npm", "npx", "pnpm", "yarn", "python", "pip", "uv", "mise", "cargo", "rustc", "rustup", "rust", "pwsh", "git-scm", "curl"}
 	// doctor/context/audit folded into `inspect` on 2026-09-12: same bodies,
 	// reachable as `bashy <name>` for existing callers, listed under --all.
@@ -1180,6 +1181,17 @@ Go source also accepts --go-file, --go-test-file, --go-xtest-file,
 	case "herald", "a2a", "acp", "ask":
 		folder, entry, _ := lookupAdaptedVerb(os.Args[1])
 		dispatchExit(runCommandAdapter(folder, entry, os.Args[1], os.Args[2:]))
+	case "team":
+		// The chain of command on this host (Sprint 791): who reports to whom,
+		// and the roles an agent may graft under the steward.
+		cmd := team.NewTeamCmd()
+		cmd.SilenceErrors, cmd.SilenceUsage = true, true
+		setCobraArgs(cmd, os.Args[2:])
+		if err := cmd.Execute(); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			dispatchExit(1)
+		}
+		dispatchExit(0)
 	case "approve":
 		cmd := ask.NewApproveCmd()
 		cmd.AddCommand(newApproveSrcCmd())
