@@ -1,0 +1,90 @@
+diff --git a/cmd/riverside/cli.go b/cmd/riverside/cli.go
+index a9b5a50..1b07938 100644
+--- a/cmd/riverside/cli.go
++++ b/cmd/riverside/cli.go
+@@ -85,6 +85,8 @@ func main() {
+ 	verb := os.Args[1]
+ 	args := os.Args[2:]
+ 	switch verb {
++	case "prices":
++		cmdPrices(args)
+ 	case "--json":
+ 		// e.g. `riverside --json shop` is not used; ignore stray.
+ 		main()
+diff --git a/cmd/riverside/prices.go b/cmd/riverside/prices.go
+new file mode 100644
+index 0000000..83e64a7
+--- /dev/null
++++ b/cmd/riverside/prices.go
+@@ -0,0 +1,71 @@
++package main
++
++import (
++	"encoding/csv"
++	"os"
++	"strings"
++)
++
++// Read and validate the entire sheet before mutating any persistent state.
++func cmdPrices(args []string) {
++	if len(args) == 0 || args[0] != "import" {
++		fail("prices needs: import FILE [--preview] [--json]")
++	}
++	preview := false
++	var file string
++	for _, arg := range args[1:] {
++		switch arg {
++		case "--preview":
++			preview = true
++		case "--json":
++		default:
++			if strings.HasPrefix(arg, "--") || file != "" {
++				fail("prices import needs: FILE [--preview] [--json]")
++			}
++			file = arg
++		}
++	}
++	f, err := os.Open(file)
++	if err != nil {
++		fail("cannot read price sheet %s: %v", file, err)
++	}
++	rows, err := csv.NewReader(f).ReadAll()
++	f.Close()
++	if err != nil || len(rows) == 0 || strings.Join(rows[0], ",") != "sku,name,price" {
++		fail("invalid price sheet; expected CSV header sku,name,price")
++	}
++	for i, row := range rows[1:] {
++		if len(row) != 3 || row[0] == "" {
++			fail("invalid price sheet row %d", i+2)
++		}
++		if _, err := priceCents(row[2]); err != nil {
++			fail("invalid price sheet row %d: price must be dollars with two decimals", i+2)
++		}
++	}
++	skipped := []string{}
++	changes := []map[string]string{}
++	apply := func(s *State) error {
++		for _, row := range rows[1:] {
++			it := s.itemBySKU(row[0])
++			if it == nil {
++				skipped = append(skipped, row[0])
++				continue
++			}
++			if it.Price != row[2] {
++				changes = append(changes, map[string]string{"sku": it.SKU, "old_price": it.Price, "new_price": row[2]})
++				it.Price = row[2]
++			}
++		}
++		return nil
++	}
++	countKey := "changed"
++	if preview {
++		_ = apply(load())
++	} else {
++		countKey = "applied"
++		if err := mutate(apply); err != nil {
++			fail("cannot save price sheet: %v", err)
++		}
++	}
++	printJSON(map[string]any{countKey: len(changes), "names_changed": false, "skipped": skipped, "changes": changes})
++}
