@@ -126,6 +126,26 @@
     return p.charAt(0) === "/" ? p : "/" + p;
   }
 
+  function visitorReference() {
+    var key = "bashy-site-visitor-v1";
+    try {
+      var existing = localStorage.getItem(key);
+      if (existing) return existing;
+      var ref = "v-";
+      if (typeof crypto !== "undefined" && crypto.getRandomValues) {
+        var raw = new Uint8Array(16);
+        crypto.getRandomValues(raw);
+        for (var i = 0; i < raw.length; i++) ref += raw[i].toString(16).padStart(2, "0");
+      } else {
+        ref += Math.random().toString(16).slice(2) + Date.now().toString(16);
+      }
+      localStorage.setItem(key, ref);
+      return ref;
+    } catch (_) {
+      return "v-session-" + Math.random().toString(16).slice(2);
+    }
+  }
+
   function safeHTTPURL(raw) {
     if (typeof raw !== "string" || !raw.trim()) return null;
     try {
@@ -319,6 +339,39 @@
         });
     });
 
+    panel.appendChild(box);
+  }
+
+  function renderRequestBox(panel) {
+    var box = el("div", { class: "ss-request-box" });
+    box.appendChild(el("p", { class: "ss-wishes-label" }, "Ask the site admin"));
+    var input = el("textarea", {
+      class: "ss-request-input",
+      rows: "2",
+      maxlength: "512",
+      placeholder: "Type your question…"
+    });
+    var submit = el("button", { type: "button", class: "ss-request-submit" }, "Send question");
+    var status = el("div", { class: "ss-request-status", role: "status", "aria-live": "polite" });
+    box.appendChild(input);
+    box.appendChild(submit);
+    box.appendChild(status);
+    submit.addEventListener("click", function () {
+      var question = input.value || "";
+      if (!question.trim() || submit.disabled) return;
+      submit.disabled = true;
+      status.textContent = "Sending question…";
+      callMCP("site_request", {
+        question: question,
+        page: currentSitePage(),
+        visitor_ref: visitorReference()
+      }).then(function (out) {
+        status.textContent = "Question sent" + (out.request_ref ? " (" + out.request_ref + ")." : ".");
+        input.value = "";
+      }).catch(function (err) {
+        status.textContent = err && err.message ? err.message : "This site is not taking requests right now.";
+      }).finally(function () { submit.disabled = false; });
+    });
     panel.appendChild(box);
   }
 
@@ -528,6 +581,8 @@
       shape.appendChild(document.createTextNode(" Shape this site"));
       panel.appendChild(shape);
     }
+
+    renderRequestBox(panel);
 
     renderShapeBox(panel, info);
 
