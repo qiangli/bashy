@@ -230,13 +230,13 @@ func (g *gate) build(t *testing.T) {
 		{"bashy", g.root}, {"yoke", filepath.Join(g.root, "..", "yoke")},
 		{"outpost", filepath.Join(g.root, "..", "outpost")},
 	} {
-		sha := g.must(t, "expected Git HEAD from "+repo.name, capture(exec.CommandContext(g.ctx, "git", "-C", repo.dir, "rev-parse", "HEAD"), nil))
+		sha := g.must(t, "expected Git HEAD from "+repo.name, capture(exec.CommandContext(g.ctx, gitBin(), "-C", repo.dir, "rev-parse", "HEAD"), nil))
 		g.evidence.Commits[repo.name] = strings.TrimSpace(sha)
 	}
 	for _, product := range []struct{ dir, name string }{
 		{g.root, "bashy"}, {filepath.Join(g.root, "..", "outpost"), "outpost"},
 	} {
-		cmd := exec.CommandContext(g.ctx, "go", "build", "-o", filepath.Join(g.bin, executable(product.name)), "./cmd/"+product.name)
+		cmd := exec.CommandContext(g.ctx, goBin(), "build", "-o", filepath.Join(g.bin, executable(product.name)), "./cmd/"+product.name)
 		if product.name == "bashy" && g.mode != "native" {
 			cmd = exec.CommandContext(g.ctx, "sh", "scripts/go-product.sh", "build", "-o", filepath.Join(g.bin, "bashy"), "./cmd/bashy")
 		}
@@ -256,7 +256,7 @@ func (g *gate) build(t *testing.T) {
 		copyFile(t, g, src, filepath.Join(dir, verb+".bsh"), 0644)
 		args = append(args, "./"+verb)
 	}
-	cmd := exec.CommandContext(g.ctx, "go", args...)
+	cmd := exec.CommandContext(g.ctx, goBin(), args...)
 	cmd.Dir, cmd.Env = filepath.Join(g.root, "yoke"), buildEnv()
 	g.must(t, "expected to build the CLI adapters", capture(cmd, nil))
 	if g.mode != "vendors" {

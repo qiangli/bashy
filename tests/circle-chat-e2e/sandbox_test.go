@@ -276,7 +276,7 @@ func gitEnv() []string {
 
 func (g *gate) git(t *testing.T, args ...string) string {
 	t.Helper()
-	cmd := exec.CommandContext(g.ctx, "git", args...)
+	cmd := exec.CommandContext(g.ctx, gitBin(), args...)
 	cmd.Env = append(append(systemEnv(), gitEnv()...), "HOME="+g.scratch, "USERPROFILE="+g.scratch,
 		"GIT_CONFIG_GLOBAL="+filepath.Join(g.scratch, "gitconfig"))
 	return g.must(t, "expected fixture Git "+args[0]+" to succeed", capture(cmd, nil))
