@@ -85,7 +85,10 @@ func (g *gate) setup(t *testing.T) {
 	g.git(t, "init", "--bare", "--initial-branch=main", g.repo)
 
 	if g.mode == "native" {
-		fake, owners := seedControl(t, false)
+		// The fake control plane must outlive this step: started on the
+		// step's own *testing.T it is closed when "setup" returns, and every
+		// later case finds the connection refused.
+		fake, owners := seedControl(g.t, false)
 		g.owners = owners
 		for _, side := range []string{"a", "b", "c"} {
 			g.setupOwner(t, side, "", fake.URL())
