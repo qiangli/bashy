@@ -23,6 +23,7 @@ const circle = "team"
 const directorIdentity = "owner-genie"
 
 type starter struct {
+	Pack           string   `yaml:"pack"`
 	Repo           string   `yaml:"repo"`
 	AppCommit      string   `yaml:"app_commit"`
 	SpecCommit     string   `yaml:"spec_commit"`
