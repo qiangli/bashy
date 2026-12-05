@@ -204,8 +204,8 @@ func TestGate(t *testing.T) {
 		{"build", g.build}, {"starter", g.prepareStarter}, {"setup", g.setup}, {"base_contract", g.baseContract}, {"before_change", g.beforeChange},
 		{"director_tools", g.directorTools}, {"admin_asks_contractor", g.adminAsks}, {"vacant_steward_refused", g.vacantSteward}, {"steward_binding", g.stewardBinding}, {"steward_live", g.startSteward}, {"dispatch_zero_model", g.dispatch},
 		{"harness_question", g.harnessQuestion},
-		{"harness_question_answering_on", g.harnessQuestionAnsweringOn},
 		{"verify_preview", g.verifyPreview}, {"meet_discussion", g.meetDiscussion}, {"approval_by_genie", g.approval}, {"after_change", g.afterChange},
+		{"harness_question_answering_on", g.harnessQuestionAnsweringOn},
 	}
 	for _, s := range stages {
 		if mode == "native" && (s.name == "steward_live" || s.name == "dispatch_zero_model" || s.name == "harness_question" || s.name == "harness_question_answering_on" || s.name == "verify_preview" || s.name == "meet_discussion" || s.name == "approval_by_genie" || s.name == "after_change") {
