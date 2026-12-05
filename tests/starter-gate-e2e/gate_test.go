@@ -198,7 +198,7 @@ func TestGate(t *testing.T) {
 		fn   func(*testing.T)
 	}{
 		{"build", g.build}, {"starter", g.prepareStarter}, {"setup", g.setup}, {"base_contract", g.baseContract}, {"before_change", g.beforeChange},
-		{"director_tools", g.directorTools}, {"admin_asks_contractor", g.adminAsks}, {"vacant_steward_refused", g.vacantSteward}, {"steward_live", g.startSteward}, {"dispatch_zero_model", g.dispatch},
+		{"director_tools", g.directorTools}, {"admin_asks_contractor", g.adminAsks}, {"vacant_steward_refused", g.vacantSteward}, {"steward_binding", g.stewardBinding}, {"steward_live", g.startSteward}, {"dispatch_zero_model", g.dispatch},
 		{"harness_question", g.harnessQuestion},
 		{"verify_preview", g.verifyPreview}, {"meet_discussion", g.meetDiscussion}, {"approval_by_genie", g.approval}, {"after_change", g.afterChange},
 	}
