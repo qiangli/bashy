@@ -38,6 +38,7 @@ func TestAppsVerbIsFreeForRegistration(t *testing.T) {
 }
 
 func TestAppsRegisteredSkillHelp(t *testing.T) {
+	ringDir(t)
 	writeRecord(t, fleet.Command{
 		Name: "apps", Synopsis: "Discover apps and tools from public evidence and a local profile.",
 		Exec: []string{"bashy", "--bashsharp", "apps.bsh"}, Effects: []string{"read", "net"},
