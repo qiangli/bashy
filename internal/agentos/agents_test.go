@@ -562,8 +562,12 @@ func useAgentsHome(t *testing.T, home string) {
 	t.Helper()
 	t.Setenv("BASHY_ROOM_DIR", filepath.Join(home, "room"))
 	// The roster reads $BASHY_HOME/weave when BASHY_HOME is set (TestMain sets
-	// it to the isolated test home), so point it at this fixture home too.
-	t.Setenv("BASHY_HOME", filepath.Join(home, ".bashy"))
+	// it to the isolated test home). A test that already set BASHY_HOME to this
+	// fixture home keeps it; otherwise point it at <home>/.bashy, where
+	// writeAgentsQueue writes.
+	if os.Getenv("BASHY_HOME") != home {
+		t.Setenv("BASHY_HOME", filepath.Join(home, ".bashy"))
+	}
 	// The fleet catalog must not read the host's own store or shared rings.
 	t.Setenv("BASHY_FLEET_DIR", filepath.Join(home, "fleet"))
 	for _, k := range []string{"BASHY_TOOLS_PATH", "BASHY_MODELS_PATH", "BASHY_AGENTS_PATH"} {
