@@ -12,11 +12,13 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-func provisionedBashy() string {
-	if p := os.Getenv("BASHY"); p != "" {
-		return p
+func provisionedBashy(t *testing.T) string {
+	t.Helper()
+	p := os.Getenv("BASHY")
+	if !filepath.IsAbs(p) {
+		t.Fatal("BASHY must name the absolute provisioned executable; run bashy dag -f tests/starter-gate-e2e/dag.md native (or seated inside the gate container)")
 	}
-	return "bashy"
+	return p
 }
 func (g *gate) build(t *testing.T) {
 	buildEnv := g.workspaceEnv(t)
@@ -27,7 +29,7 @@ func (g *gate) build(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Resolve live workspace modules rather than guessing sibling checkout paths.
-	cmd := exec.CommandContext(g.ctx, provisionedBashy(), "go", "list", "-m", "-f", "{{.Dir}}", "github.com/qiangli/yoke")
+	cmd := exec.CommandContext(g.ctx, provisionedBashy(t), "go", "list", "-m", "-f", "{{.Dir}}", "github.com/qiangli/yoke")
 	cmd.Dir = g.root
 	cmd.Env = buildEnv
 	yoke := strings.TrimSpace(g.must(t, "workspace yoke", capture(cmd, nil)))
@@ -35,13 +37,13 @@ func (g *gate) build(t *testing.T) {
 		g.evidence.Commits[name] = strings.TrimSpace(g.git(t, "-C", dir, "rev-parse", "HEAD"))
 	}
 	for _, p := range []struct{ dir, name, pkg string }{{g.root, "bashy", "./cmd/bashy"}, {filepath.Join(g.root, "..", "outpost"), "outpost", "./cmd/outpost"}, {filepath.Join(g.root, "tests", "starter-gate-e2e"), "harness", "./harness"}} {
-		cmd := exec.CommandContext(g.ctx, provisionedBashy(), "go", "build", "-o", filepath.Join(g.bin, executable(p.name)), p.pkg)
+		cmd := exec.CommandContext(g.ctx, provisionedBashy(t), "go", "build", "-o", filepath.Join(g.bin, executable(p.name)), p.pkg)
 		cmd.Dir = p.dir
 		cmd.Env = buildEnv
 		g.must(t, "build "+p.name, capture(cmd, nil))
 	}
 	if g.mode == "seated" {
-		cmd := exec.CommandContext(g.ctx, provisionedBashy(), "go", "build", "-o", filepath.Join(g.bin, executable("seat-host")), "./tests/starter-gate-e2e/seat-host")
+		cmd := exec.CommandContext(g.ctx, provisionedBashy(t), "go", "build", "-o", filepath.Join(g.bin, executable("seat-host")), "./tests/starter-gate-e2e/seat-host")
 		cmd.Dir, cmd.Env = g.root, buildEnv
 		g.must(t, "build isolated seat host", capture(cmd, nil))
 		copyFile(t, g, filepath.Join(g.bin, executable("seat-host")), filepath.Join(g.bin, executable("steward-idle")), 0755)
@@ -56,7 +58,7 @@ func (g *gate) build(t *testing.T) {
 		copyFile(t, g, filepath.Join(g.root, "yoke", verb, verb+".bsh"), filepath.Join(dir, verb+".bsh"), 0644)
 		args = append(args, "./"+verb)
 	}
-	cmd = exec.CommandContext(g.ctx, provisionedBashy(), args...)
+	cmd = exec.CommandContext(g.ctx, provisionedBashy(t), args...)
 	cmd.Dir = filepath.Join(g.root, "yoke")
 	cmd.Env = buildEnv
 	g.must(t, "build workspace adapters", capture(cmd, nil))
@@ -72,7 +74,7 @@ func (g *gate) build(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(g.bin, "cache", "toolchain"), 0755); err != nil {
 		t.Fatal(err)
 	}
-	cmd = exec.CommandContext(g.ctx, provisionedBashy(), args...)
+	cmd = exec.CommandContext(g.ctx, provisionedBashy(t), args...)
 	cmd.Dir = filepath.Join(g.root, "toolchain")
 	cmd.Env = buildEnv
 	g.must(t, "build provisioned tool adapters", capture(cmd, nil))
@@ -200,7 +202,7 @@ func (g *gate) afterChange(t *testing.T) {
 }
 func (g *gate) directorTools(t *testing.T) {
 	g.cli(t, "b", "tools", "set", "codex", "--set", "cli.binary="+filepath.Join(g.bin, executable("harness")))
-	cfg := map[string]string{"git": gitBin(), "candidate": g.candidateDir, "patch": filepath.Join(g.starterDir, g.starter.Patch), "receipt": filepath.Join(g.scratch, "harness-receipt")}
+	cfg := map[string]string{"git": gitBin(t), "candidate": g.candidateDir, "patch": filepath.Join(g.starterDir, g.starter.Patch), "receipt": filepath.Join(g.scratch, "harness-receipt")}
 	b, _ := json.Marshal(cfg)
 	if err := os.WriteFile(filepath.Join(g.bin, executable("harness"))+".json", b, 0600); err != nil {
 		t.Fatal(err)

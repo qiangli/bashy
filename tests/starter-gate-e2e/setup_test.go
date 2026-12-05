@@ -24,7 +24,27 @@ func executable(name string) string {
 	}
 	return name
 }
-func gitBin() string { return gitstore.Bin() }
+func gitBin(t *testing.T) string {
+	t.Helper()
+	p, err := gateGitPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+func gateGitPath() (string, error) {
+	// Keep the product's resolver, but never exec its bare-name fallback.
+	p := gitstore.Bin()
+	if !filepath.IsAbs(p) {
+		fix := "provide the platform Git in the gate image or host, verify it with bashy git-scm --version, then rerun the gate"
+		if runtime.GOOS == "windows" {
+			fix = "provision Git with bashy git-scm --version, then rerun the gate"
+		}
+		return "", fmt.Errorf("gate has no resolved Git executable: gitstore.Bin returned %q; %s", p, fix)
+	}
+	return p, nil
+}
 func hostBinCache() string {
 	d, e := binmgr.CacheDir()
 	if e != nil {
@@ -175,7 +195,7 @@ func gitEnv() []string {
 }
 func (g *gate) git(t *testing.T, args ...string) string {
 	t.Helper()
-	cmd := exec.CommandContext(g.ctx, gitBin(), args...)
+	cmd := exec.CommandContext(g.ctx, gitBin(t), args...)
 	cmd.Env = append(append(systemEnv(), gitEnv()...), "HOME="+g.scratch, "USERPROFILE="+g.scratch, "GIT_CONFIG_GLOBAL="+filepath.Join(g.scratch, "gitconfig"))
 	return g.must(t, "expected fixture Git "+args[0]+" to succeed", capture(cmd, nil))
 }

@@ -23,8 +23,8 @@ func run() error {
 		return fmt.Errorf("container gate requires the Linux gate host; use the native task here")
 	}
 	bashy := os.Getenv("BASHY")
-	if bashy == "" {
-		bashy = "bashy"
+	if !filepath.IsAbs(bashy) {
+		return fmt.Errorf("BASHY must name the absolute provisioned executable; run bashy dag -f tests/starter-gate-e2e/dag.md container")
 	}
 	call := func(args ...string) error {
 		c := exec.Command(bashy, args...)
