@@ -1,0 +1,71 @@
+package startergate
+
+import (
+	"encoding/json"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+)
+
+func TestNegatives(t *testing.T) {
+	if os.Getenv("STARTER_GATE_MODE") == "" {
+		t.Skip("run the starter gate dag")
+	}
+	for _, mutation := range []string{"start-cap", "no-approval"} {
+		t.Run(mutation, func(t *testing.T) {
+			path := os.Getenv("STARTER_GATE_EVIDENCE") + "." + mutation + ".json"
+			exe, err := os.Executable()
+			if err != nil {
+				t.Fatal(err)
+			}
+			cmd := exec.CommandContext(t.Context(), exe, "-test.run=^TestGate$", "-test.v", "-test.timeout=15m")
+			cmd.Env = append(os.Environ(), "STARTER_GATE_MUTATION="+mutation, "STARTER_GATE_EVIDENCE="+path)
+			r := capture(cmd, nil)
+			if r.err == nil {
+				t.Fatal("negative gate unexpectedly exited zero:", r.detail())
+			}
+			b, err := os.ReadFile(filepath.Clean(path))
+			if err != nil {
+				t.Fatal(err, r.detail())
+			}
+			var e evidence
+			if err = json.Unmarshal(b, &e); err != nil || e.Result != "FAIL" {
+				t.Fatalf("negative gate verdict was not FAIL: %v %s", err, b)
+			}
+			want := "dispatch_zero_model"
+			if mutation == "no-approval" {
+				want = "after_change"
+			}
+			found := false
+			for _, c := range e.Cases {
+				if c.Name == want && c.Status == "FAIL" {
+					found = true
+				} else if c.Status == "FAIL" {
+					t.Fatalf("negative failed for an unrelated reason in %s:\n%s", c.Name, r.detail())
+				}
+			}
+			if !found {
+				t.Fatalf("expected failed case %s:\n%s", want, r.detail())
+			}
+			if mutation == "no-approval" {
+				before := map[string]string{}
+				after := map[string]string{}
+				for _, j := range e.Judges["before"] {
+					before[j.Name] = j.Status
+				}
+				for _, j := range e.Judges["after"] {
+					after[j.Name] = j.Status
+				}
+				if len(before) == 0 || !reflect.DeepEqual(before, after) {
+					t.Fatalf("after-check did not observe unchanged app: %+v", e.Judges["after"])
+				}
+			} else if !strings.Contains(e.StartCapRefusal, "[start-cap-reached]") {
+				t.Fatalf("start-cap negative failed without the required nonzero refusal: %s", r.detail())
+			}
+			t.Logf("%s gate verdict FAIL confirmed; evidence %s", mutation, path)
+		})
+	}
+}

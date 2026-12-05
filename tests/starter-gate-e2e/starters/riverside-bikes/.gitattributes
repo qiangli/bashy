@@ -1,0 +1,2 @@
+# Unified diff context prefixes precede the source file's indentation.
+*.patch -whitespace
