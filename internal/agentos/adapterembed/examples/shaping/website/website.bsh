@@ -268,8 +268,9 @@ app_secret() {
 }
 
 start_site_mcp() {
-    # Record the exec'd process's PID even when nohup or setsid wraps it.
-    launcher='printf "%s\n" "$$" >"$1" || exit; shift; exec "$@"'
+    # Use file descriptors directly so a bashy-backed sh can replace itself
+    # and the listener can write readiness before that process exits.
+    launcher='printf "%s\n" "$$" >"$1" || exit; log=$2; shift 2; exec "$@" >>"$log" 2>&1 </dev/null'
     if command -v setsid >/dev/null 2>&1; then
         setsid nohup sh -c "$launcher" website-mcp "$@"
     else
@@ -403,7 +404,7 @@ cmd_serve() {
     trap 'stop_site_pid "$mcp_pidf"; mv -f "$mcp_log" "$failed_mcp_log"' EXIT
     trap 'exit 1' INT TERM
     : >"$mcp_log"
-    start_site_mcp "$mcp_pidf" "$(bashy_bin)" "$@" >"$mcp_log" 2>&1 </dev/null &
+    start_site_mcp "$mcp_pidf" "$mcp_log" "$(bashy_bin)" "$@" >>"$mcp_log" 2>&1 </dev/null &
     # The MCP listener binds :0 itself, so the reported port is already held.
     mcp_pid=""
     mcp_port=""

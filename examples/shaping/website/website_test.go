@@ -139,6 +139,7 @@ func newFixture(t *testing.T) *fixture {
 		"BASHY_HINTS=off",
 		"FAKE_LOG=" + f.log,
 		"FAKE_BASHY_LOG=" + f.bashyLog,
+		"FAKE_MCP_FAIL=0",
 		"FAKE_GO_LOG=" + f.goLog,
 		"FAKE_SITE_PID=" + filepath.Join(root, "site-stub.pid"),
 		"WEBSITE_OUTPOST_BIN=" + filepath.Join(fakes, "outpost"),
@@ -417,6 +418,14 @@ func TestUpUnpairedWithoutPairCodeFails(t *testing.T) {
 // ends it. Nothing outside temp dirs is touched.
 func TestServeBuildsViaFakeGoAndStops(t *testing.T) {
 	f := newFixture(t)
+	// Exercise the launcher with bashy's sh shim ahead of the system shell.
+	shimDir := t.TempDir()
+	shim := []byte("#!/bin/sh\nexec \"$WEBSITE_TEST_BASHY\" \"$@\"\n")
+	if err := os.WriteFile(filepath.Join(shimDir, "sh"), shim, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("WEBSITE_TEST_BASHY", f.bin)
+	t.Setenv("PATH", shimDir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	if out, code := f.website(nil, "enable", f.site, "--site", "https://example.com"); code != 0 {
 		t.Fatalf("enable: exit %d\n%s", code, out)
 	}
