@@ -15,6 +15,9 @@ import (
 func (g *gate) workspaceEnv(t *testing.T) []string {
 	cmd := exec.CommandContext(g.ctx, provisionedBashy(), "go", "env", "GOWORK")
 	cmd.Dir = g.root
+	if os.Getenv("STARTER_GATE_LOCAL_CLONE") != "" {
+		cmd.Env = append(os.Environ(), "BASHY_OFFLINE=1")
+	}
 	path := strings.TrimSpace(g.must(t, "locate workspace", capture(cmd, nil)))
 	if path == "" || path == "off" {
 		t.Fatal("run with the umbrella go.work active")
@@ -60,5 +63,9 @@ func (g *gate) workspaceEnv(t *testing.T) []string {
 	if err = os.WriteFile(dest, modfile.Format(w.Syntax), 0600); err != nil {
 		t.Fatal(err)
 	}
-	return append(os.Environ(), "GOWORK="+dest, "CGO_ENABLED=0")
+	env := append(os.Environ(), "GOWORK="+dest, "CGO_ENABLED=0")
+	if os.Getenv("STARTER_GATE_LOCAL_CLONE") != "" {
+		env = append(env, "BASHY_OFFLINE=1", "GOPROXY=off", "GOSUMDB=off")
+	}
+	return env
 }
