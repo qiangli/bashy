@@ -350,7 +350,9 @@ func stewardWatchMessages(ctx context.Context, errW io.Writer, s stewardChatSess
 			return
 		case <-msgs.C:
 		}
-		if !s.Live() {
+		// select picks at random when the tick and the stop are both ready;
+		// never start a director pass after the steward was told to stop.
+		if ctx.Err() != nil || !s.Live() {
 			return
 		}
 		if passRunning {
