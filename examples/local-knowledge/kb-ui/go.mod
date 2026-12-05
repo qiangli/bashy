@@ -4,7 +4,7 @@ go 1.27.0
 
 toolchain go1.27.4
 
-require github.com/qiangli/yoke v0.0.0-20261205213501-e27290fd2960
+require github.com/qiangli/yoke v0.0.0-20261205215614-3f7a9fdf9336
 
 require (
 	contrib.go.opencensus.io/exporter/prometheus v0.4.2 // indirect
@@ -110,9 +110,9 @@ require (
 	github.com/qiangli/bonsai v0.0.0-20261123172747-32d78887eb27 // indirect
 	github.com/qiangli/coreutils v0.0.0-20261204232423-44fd021d61bc // indirect
 	github.com/qiangli/gfy v0.0.0-20261121101804-aab4f6fad5be // indirect
-	github.com/qiangli/yoke/pkg/core v0.0.0-20261205213501-e27290fd2960 // indirect
-	github.com/qiangli/yoke/pkg/llmgw v0.0.0-20261205213501-e27290fd2960 // indirect
-	github.com/qiangli/yoke/pkg/provider v0.0.0-20261205213501-e27290fd2960 // indirect
+	github.com/qiangli/yoke/pkg/core v0.0.0-20261205215614-3f7a9fdf9336 // indirect
+	github.com/qiangli/yoke/pkg/llmgw v0.0.0-20261205215614-3f7a9fdf9336 // indirect
+	github.com/qiangli/yoke/pkg/provider v0.0.0-20261205215614-3f7a9fdf9336 // indirect
 	github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec // indirect
 	github.com/richardlehane/mscfb v1.0.8 // indirect
 	github.com/richardlehane/msoleps v1.0.6 // indirect
@@ -197,14 +197,14 @@ replace github.com/odvcencio/gotreesitter => github.com/qiangli/gotreesitter v0.
 
 replace modernc.org/sqlite => github.com/qiangli/sqlite v1.50.2-0.20261018085128-5fb52bf328cb
 
-replace github.com/go-git/go-billy/v5 => github.com/qiangli/yoke/external/go-billy v0.0.0-20261205213501-e27290fd2960
+replace github.com/go-git/go-billy/v5 => github.com/qiangli/yoke/external/go-billy v0.0.0-20261205215614-3f7a9fdf9336
 
-replace github.com/mattn/go-runewidth => github.com/qiangli/yoke/external/runewidth v0.0.0-20261205213501-e27290fd2960
+replace github.com/mattn/go-runewidth => github.com/qiangli/yoke/external/runewidth v0.0.0-20261205215614-3f7a9fdf9336
 
 replace github.com/ollama/ollama => github.com/qiangli/ollama v0.0.0-20261016181410-b0d0bbba93ab
 
-replace github.com/qiangli/yoke/pkg/llmgw => github.com/qiangli/yoke/pkg/llmgw v0.0.0-20261205213501-e27290fd2960
+replace github.com/qiangli/yoke/pkg/llmgw => github.com/qiangli/yoke/pkg/llmgw v0.0.0-20261205215614-3f7a9fdf9336
 
-replace github.com/qiangli/yoke/pkg/oci => github.com/qiangli/yoke/pkg/oci v0.0.0-20261205213501-e27290fd2960
+replace github.com/qiangli/yoke/pkg/oci => github.com/qiangli/yoke/pkg/oci v0.0.0-20261205215614-3f7a9fdf9336
 
-replace github.com/qiangli/yoke/pkg/provider => github.com/qiangli/yoke/pkg/provider v0.0.0-20261205213501-e27290fd2960
+replace github.com/qiangli/yoke/pkg/provider => github.com/qiangli/yoke/pkg/provider v0.0.0-20261205215614-3f7a9fdf9336
