@@ -6,10 +6,12 @@ From the bashy checkout, with the umbrella workspace active:
 STARTER_GATE_EVIDENCE=/absolute/fresh/evidence.json bashy dag -f tests/starter-gate-e2e/dag.md native
 ```
 
-The DAG builds the workspace bashy/yoke pair and the required adapters with
-`$BASHY go`. It runs one passing workflow and four independent mutations whose
-child gate verdicts must be `FAIL`. Evidence is created exclusively at runtime;
-negative evidence is written beside the requested file with a mutation suffix.
+The native DAG builds the workspace bashy/yoke pair and required adapters with
+`$BASHY go`. It runs starter preparation, circle setup, the base and before-change
+contracts, director configuration, chat delivery, vacant-seat refusal, and
+starter isolation. Seated cases and four workflow mutations are explicitly
+`NOT_RUN` with reasons in the evidence. **Native PASS is preflight only.**
+Evidence is created exclusively at runtime.
 No account or external model is used. Each run gets private owner homes, a fake
 control plane, circle Git storage and an in-process model endpoint.
 
@@ -17,8 +19,25 @@ control plane, circle Git storage and an in-process model endpoint.
 discovered by default). `STARTER_GATE_LOCAL_CLONE` selects an existing clone
 containing both pinned revisions instead of cloning the public URL. Provisioned
 tools and their dependency caches must already exist for an offline run.
-`STARTER_GATE_MODE=native` enables direct package execution; unset skips the
-integration tests. The manager owns validation on other platforms.
+`STARTER_GATE_MODE=native` enables preflight; `seated` selects the full workflow
+inside an isolated container account. Unset skips integration tests. The manager
+owns container execution on the Linux gate host.
+
+R6i requires the configured director to hold the live steward seat. Private
+`HOME` directories cannot isolate the OS-account-rooted steward registry.
+The native refusal case checks `[not-steward]`, vacant liveness, no director
+record, no harness receipt, unchanged configuration, and zero model calls.
+
+In the seated lane, the Go `seat-host` fixture embeds the shipped
+`steward.NewStewardCmd` authorize/claim commands with a fake-owner capability
+verifier. Before opening any store, it requires the OS account home to be
+`/gate/account` and the registry's enclosing mount to be the container's
+`/gate` tmpfs. It records the fake owner's approval through the normal grant
+and claim journal. The shipped `bashy steward start --agent owner-genie`
+foreground supervisor runs an inert Go chat agent and invokes the director on
+its normal message tick. The fixture observes that loop's output and never
+launches a successful director pass directly or injects the pass's identity.
+The production identity handoff is required; R6k is not worked around here.
 
 The director launches a Go stand-in through the registered harness binary. It
 applies the data-selected patch to an isolated copy of the pinned reference.
@@ -37,7 +56,8 @@ approval. The no-identity mutation removes the observed decision identity to
 prove the attribution assertion fails. With approval withheld, the
 served reference binary stays unchanged and the same after-contract fails.
 The start-cap mutation sets cap 1 with `bashy director`, sends a second chat
-request, and requires a nonzero director pass with `[start-cap-reached]`.
+request, and requires the supervisor to report its pass's `[start-cap-reached]`
+failure.
 
 The harness also raises an information need. The director answers on the
 controlled model, records the delegated answer, and resumes the harness, which
@@ -54,8 +74,13 @@ generic gate. `TestNegatives` rejects failures in unrelated setup steps.
 The `container` DAG task uses a Go launcher and `bashy oci` (Podman) on the
 Linux gate host. It builds from the Bashy base image and digest in
 `tools/bashy-build/image.lock`, mounts the complete umbrella clone and evidence
-directory, and runs this same native DAG. It uses the public starter clone and
-container-local tool provisioning; native offline cache settings are not
-inherited. `STARTER_GATE_STARTER` can select fixture data for either lane.
+directory, and runs the seated DAG in five sequential containers: the main
+workflow and each of the four negatives. Each has a fresh account scope and
+tmpfs registry; no host registry is mounted. The launcher validates the main
+seated case inventory and reuses `TestNegatives` in evidence-only mode to
+check the intended failure case and assertions for each negative. It uses the
+public starter clone and container-local tool provisioning; native offline
+cache settings are not inherited. `STARTER_GATE_STARTER` selects fixture data.
 Container execution requires network access for provisioning. The launcher
-checks the resulting evidence is a Linux PASS; native remains the default.
+refuses native preflight evidence as a seated Linux PASS. Native remains the
+default.

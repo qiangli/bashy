@@ -1,6 +1,7 @@
 package startergate
 
 import (
+	"bytes"
 	"encoding/json"
 	"os"
 	"os/exec"
@@ -38,6 +39,12 @@ func (g *gate) build(t *testing.T) {
 		cmd.Dir = p.dir
 		cmd.Env = buildEnv
 		g.must(t, "build "+p.name, capture(cmd, nil))
+	}
+	if g.mode == "seated" {
+		cmd := exec.CommandContext(g.ctx, provisionedBashy(), "go", "build", "-o", filepath.Join(g.bin, executable("seat-host")), "./tests/starter-gate-e2e/seat-host")
+		cmd.Dir, cmd.Env = g.root, buildEnv
+		g.must(t, "build isolated seat host", capture(cmd, nil))
+		copyFile(t, g, filepath.Join(g.bin, executable("seat-host")), filepath.Join(g.bin, executable("steward-idle")), 0755)
 	}
 	verbs := []string{"ask", "chat", "contacts", "inbox", "meet", "member", "profile", "dag"}
 	args := []string{"go", "build", "-o", filepath.Join(g.bin, "cache", "yoke") + string(os.PathSeparator)}
@@ -225,7 +232,7 @@ func (g *gate) adminAsks(t *testing.T) {
 }
 func (g *gate) dispatch(t *testing.T) {
 	before := g.modelCalls()
-	r := g.verb("b", "meet", "director-pass", "--reader", "steward-holder")
+	r := g.waitDirectorPass(0)
 	raw := g.must(t, "director starts stand-in harness", r)
 	if !strings.Contains(raw, "director started") {
 		t.Fatal("director pass did no work:", raw)
@@ -239,14 +246,40 @@ func (g *gate) dispatch(t *testing.T) {
 		t.Fatal("dispatch used a model")
 	}
 	if g.evidence.Mutation == "start-cap" {
+		offset := g.stewardLogOffset()
 		g.cli(t, "a", "chat", "send", g.owners["b"].ID, "Please review the change again.")
 		g.cli(t, "b", "inbox", "--peek")
-		r = g.verb("b", "meet", "director-pass", "--reader", "steward-holder")
+		r = g.waitDirectorPass(offset)
 		if r.err == nil || !strings.Contains(r.detail(), "[start-cap-reached]") {
 			t.Fatalf("expected nonzero start-cap-reached, got %v %s", r.err, r.detail())
 		}
 		g.evidence.StartCapRefusal = r.detail()
 		t.Fatal("workflow FAIL: second request refused with [start-cap-reached]")
+	}
+}
+
+// A configured director with a pending message still has no authority while
+// its steward seat is vacant. The reader label does not grant authority.
+func (g *gate) vacantSteward(t *testing.T) {
+	dir := filepath.Join(g.owners["b"].home, ".bashy", "meet", "director")
+	config := filepath.Join(dir, "config.json")
+	before, err := os.ReadFile(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	calls := g.modelCalls()
+	r := g.verb("b", "meet", "director-pass", "--reader", "steward-holder")
+	if r.err == nil || !strings.Contains(r.detail(), "[not-steward]") || !strings.Contains(r.detail(), "liveness=vacant") {
+		t.Fatalf("expected vacant steward refusal: %v %s", r.err, r.detail())
+	}
+	for _, path := range []string{filepath.Join(dir, "record.jsonl"), filepath.Join(g.scratch, "harness-receipt")} {
+		if _, err := os.Stat(path); !os.IsNotExist(err) {
+			t.Fatalf("vacant pass recorded or started work: %s: %v", filepath.Base(path), err)
+		}
+	}
+	after, err := os.ReadFile(config)
+	if err != nil || !bytes.Equal(before, after) || g.modelCalls() != calls {
+		t.Fatalf("vacant pass changed configuration or called the model: %v", err)
 	}
 }
 func (g *gate) meetDiscussion(t *testing.T) {
