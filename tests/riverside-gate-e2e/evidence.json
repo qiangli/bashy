@@ -1,0 +1,64 @@
+{
+  "mode": "native",
+  "result": "pass",
+  "commits": {
+    "bashy": "f0335b3360ea5709ac41b55321cc64014d7190c5",
+    "model_hits": "1",
+    "outpost": "4296aedf457c79358353342427b7fa1c93e67c71",
+    "yoke": "9a324f65d93a94f2acaad1e83563a70c4a4b8f6c"
+  },
+  "cases": [
+    {
+      "name": "build",
+      "status": "pass"
+    },
+    {
+      "name": "setup",
+      "status": "pass"
+    },
+    {
+      "name": "director_tools",
+      "status": "pass"
+    },
+    {
+      "name": "dispatch_zero_model",
+      "status": "pass"
+    },
+    {
+      "name": "admin_asks_contractor",
+      "status": "pass"
+    },
+    {
+      "name": "harness_shaping",
+      "status": "pass"
+    },
+    {
+      "name": "verify_preview",
+      "status": "pass"
+    },
+    {
+      "name": "approval_by_genie",
+      "status": "pass"
+    },
+    {
+      "name": "meet_discussion",
+      "status": "pass"
+    },
+    {
+      "name": "conform_judges",
+      "status": "pass"
+    },
+    {
+      "name": "negative_owner_never_approves",
+      "status": "pass"
+    },
+    {
+      "name": "chain_case_skipped",
+      "status": "skip"
+    },
+    {
+      "name": "cleanup",
+      "status": "pass"
+    }
+  ]
+}

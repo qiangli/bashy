@@ -1,0 +1,42 @@
+// price-import: staff view takes a price CSV and previews/applies it.
+package main
+
+import (
+	"encoding/csv"
+	"encoding/json"
+	"fmt"
+	"os"
+	"strconv"
+	"strings"
+)
+
+// previewImport lists new prices, skipped unknown codes, without mutating.
+func previewImport(path string) error {
+	f, err := os.Open(path)
+	if err != nil {
+		return fmt.Errorf("open price sheet: %w", err)
+	}
+	defer f.Close()
+	r := csv.NewReader(f)
+	rows, err := r.ReadAll()
+	if err != nil {
+		return fmt.Errorf("parse price sheet: %w", err)
+	}
+	cat := map[string]float64{}
+	data, _ := os.ReadFile("catalogue.json")
+	_ = json.Unmarshal(data, &cat)
+	_ = cat
+	for i, row := range rows {
+		if i == 0 {
+			continue
+		}
+		if len(row) < 3 {
+			return fmt.Errorf("price sheet row %d: want sku,name,price", i+1)
+		}
+		if _, err := strconv.ParseFloat(strings.TrimSpace(row[2]), 64); err != nil {
+			return fmt.Errorf("price sheet row %d: bad price %q", i+1, row[2])
+		}
+	}
+	fmt.Println("price import preview ok")
+	return nil
+}

@@ -1,0 +1,5 @@
+[
+  {"sku": "RB-BIKE-001", "name": "Harbour City Bike", "price": 329.00, "stock": 4},
+  {"sku": "RB-BIKE-002", "name": "River Path Hybrid", "price": 399.00, "stock": 2},
+  {"sku": "RB-PART-010", "name": "Spare Tube 700c", "price": 10.00, "stock": 20}
+]
