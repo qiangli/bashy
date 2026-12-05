@@ -164,10 +164,21 @@ func TestContactChatAcrossOutposts(t *testing.T) {
 		t.Fatal(err)
 	}
 	ok(verify...)
-	parity("chat_send", map[string]any{"name": peerName, "text": body}, "chat", "send", peerName, body)
+	// The retry publishes the pending event; it does not record a second one.
+	ok(send...)
 	files := git("-C", repo, "ls-tree", "-r", "--name-only", "main")
 	if strings.Count(files, ".json") != 1 {
 		t.Fatalf("retry stored more than one file: %q", files)
+	}
+	if rooms, err := meet.ContactChats(peerID, true); err != nil || len(rooms) != 1 || len(rooms[0].Events) != 1 {
+		t.Fatalf("retry recorded a second local event: %+v, %v", rooms, err)
+	}
+	// Once published, the same text is a new message: saying "ok" twice sends twice.
+	const again = "ok"
+	parity("chat_send", map[string]any{"name": peerName, "text": again}, "chat", "send", peerName, again)
+	files = git("-C", repo, "ls-tree", "-r", "--name-only", "main")
+	if strings.Count(files, ".json") != 3 {
+		t.Fatalf("two sends of the same text after delivery should be two messages: %q", files)
 	}
 
 	selectHost(peerHost)
