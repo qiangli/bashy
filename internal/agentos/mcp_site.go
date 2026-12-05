@@ -76,6 +76,7 @@ type siteMCP struct {
 type siteCaller struct {
 	Principal, Tier, Circle string
 	Groups                  []string
+	Visitor                 string
 }
 
 func newSiteMCP(ctx context.Context, app, dir string, outpost bool) *siteMCP {
@@ -133,7 +134,7 @@ func (s *siteMCP) caller(header http.Header) siteCaller {
 			if tier == "signed-in" {
 				tier = siteTierAccount
 			}
-			return siteCaller{Principal: principal, Tier: tier, Circle: rel.Circle, Groups: append([]string(nil), rel.Groups...)}
+			return siteCaller{Principal: principal, Tier: tier, Circle: rel.Circle, Groups: append([]string(nil), rel.Groups...), Visitor: rel.Visitor}
 		}
 		if user != "" {
 			return siteCaller{Principal: user, Tier: siteTierAccount}
@@ -562,7 +563,6 @@ func (s *siteMCP) cite(_ context.Context, req *mcpsdk.CallToolRequest, in siteCi
 const (
 	siteRequestMaxQuestionBytes = 512
 	siteRequestMaxPageBytes     = 512
-	siteRequestMaxVisitorBytes  = 128
 	siteRequestPerVisitor       = 3
 	siteRequestOverall          = 30
 	siteRequestWindow           = 10 * time.Minute
@@ -571,9 +571,8 @@ const (
 var errSiteRequestNoAdmin = errors.New("site_request: no admin")
 
 type siteRequestInput struct {
-	Question   string `json:"question" jsonschema:"the visitor's question, stored only as quoted data"`
-	Page       string `json:"page" jsonschema:"page path the question came from"`
-	VisitorRef string `json:"visitor_ref" jsonschema:"opaque browser-generated visitor reference"`
+	Question string `json:"question" jsonschema:"the visitor's question, stored only as quoted data"`
+	Page     string `json:"page" jsonschema:"page path the question came from"`
 }
 
 type siteRequestOutput struct {
@@ -631,7 +630,7 @@ func (l *siteRequestLimiter) admit(visitor string) (time.Duration, string) {
 
 var (
 	siteRequestAdmins = resolveSiteRequestAdmins
-	siteRequestSend   = meet.SendContactChat
+	siteRequestSend   = meet.SendVisitorQuestion
 	siteRequestLogf   = log.Printf
 )
 
@@ -684,13 +683,22 @@ func siteRequestReference() (string, error) {
 	return hex.EncodeToString(raw[:]), nil
 }
 
-func siteRequestBody(ref string, in siteRequestInput) (string, error) {
+func siteRequestVisitor(c siteCaller) string {
+	key := strings.TrimSpace(c.Visitor)
+	if key == "" {
+		key = c.Tier + "\n" + c.Principal
+	}
+	sum := sha256.Sum256([]byte("bashy-site-visitor-v1\n" + key))
+	return "v-" + hex.EncodeToString(sum[:12])
+}
+
+func siteRequestBody(ref, visitor string, in siteRequestInput) (string, error) {
 	data, err := json.Marshal(struct {
 		RequestRef string `json:"request_ref"`
 		VisitorRef string `json:"visitor_ref"`
 		Page       string `json:"page"`
 		Question   string `json:"question"`
-	}{ref, in.VisitorRef, in.Page, in.Question})
+	}{ref, visitor, in.Page, in.Question})
 	if err != nil {
 		return "", err
 	}
@@ -701,17 +709,30 @@ func siteRequestRefusal() error {
 	return errors.New("refused: this site is not taking requests right now")
 }
 
-func (s *siteMCP) siteRequest(ctx context.Context, _ *mcpsdk.CallToolRequest, in siteRequestInput) (*mcpsdk.CallToolResult, siteRequestOutput, error) {
+func (s *siteMCP) siteRequest(ctx context.Context, req *mcpsdk.CallToolRequest, in siteRequestInput) (*mcpsdk.CallToolResult, siteRequestOutput, error) {
 	var out siteRequestOutput
+	c := s.caller(requestHeader(req))
+	if err := s.allowRead(c, "site_request"); err != nil {
+		return nil, out, err
+	}
 	if strings.TrimSpace(in.Question) == "" || !utf8.ValidString(in.Question) {
 		return nil, out, errors.New("refused: enter a question")
 	}
 	if len(in.Question) > siteRequestMaxQuestionBytes {
 		return nil, out, fmt.Errorf("refused: question is too large (maximum %d bytes)", siteRequestMaxQuestionBytes)
 	}
-	if strings.TrimSpace(in.Page) == "" || len(in.Page) > siteRequestMaxPageBytes || !utf8.ValidString(in.Page) ||
-		strings.TrimSpace(in.VisitorRef) == "" || len(in.VisitorRef) > siteRequestMaxVisitorBytes || !utf8.ValidString(in.VisitorRef) {
-		return nil, out, errors.New("refused: invalid page or visitor reference")
+	if strings.TrimSpace(in.Page) == "" || len(in.Page) > siteRequestMaxPageBytes || !utf8.ValidString(in.Page) {
+		return nil, out, errors.New("refused: invalid page")
+	}
+	ref, err := siteRequestReference()
+	if err != nil {
+		siteRequestLogf("site_request refused for app %q: request reference generation failed: %v", s.app, err)
+		return nil, out, siteRequestRefusal()
+	}
+	visitor := siteRequestVisitor(c)
+	body, err := siteRequestBody(ref, visitor, in)
+	if err != nil || len(body) > 1024 {
+		return nil, out, fmt.Errorf("refused: question is too large (maximum %d bytes)", siteRequestMaxQuestionBytes)
 	}
 	admins, err := siteRequestAdmins(s.app)
 	if err != nil || len(admins) == 0 {
@@ -721,22 +742,13 @@ func (s *siteMCP) siteRequest(ctx context.Context, _ *mcpsdk.CallToolRequest, in
 	if s.requests == nil {
 		s.requests = newSiteRequestLimiter(time.Now)
 	}
-	if retry, limit := s.requests.admit(in.VisitorRef); retry > 0 {
+	if retry, limit := s.requests.admit(visitor); retry > 0 {
 		seconds := int64((retry + time.Second - 1) / time.Second)
 		return nil, out, fmt.Errorf("refused: request %s limit reached; try again in %d seconds", limit, seconds)
 	}
-	ref, err := siteRequestReference()
-	if err != nil {
-		siteRequestLogf("site_request refused for app %q: request reference generation failed: %v", s.app, err)
-		return nil, out, siteRequestRefusal()
-	}
-	body, err := siteRequestBody(ref, in)
-	if err != nil || len(body) > 1024 {
-		return nil, out, fmt.Errorf("refused: question is too large (maximum %d bytes)", siteRequestMaxQuestionBytes)
-	}
-	// A contact chat is a pair, so one request deliberately selects the first
-	// admitted admin in stable profile-ID order and performs exactly one send.
-	if _, err := siteRequestSend(ctx, admins[0], body); err != nil {
+	// One request deliberately selects the first admitted admin in stable
+	// profile-ID order and performs exactly one room-store send.
+	if _, err := siteRequestSend(ctx, s.app, admins[0], body); err != nil {
 		siteRequestLogf("site_request delivery failed for app %q admin %q: %v; fix: verify the circle store with bashy profile storage verify %s --write --json", s.app, admins[0].ID, err, admins[0].Circle)
 		return nil, out, siteRequestRefusal()
 	}
@@ -850,7 +862,7 @@ func newSiteMCPServer(s *siteMCP, version string, audit func(yokemcp.Record)) *m
 	mcpsdk.AddTool(srv, &mcpsdk.Tool{Name: "cite", Annotations: readOnly,
 		Description: "Return the citation record {url, section_id, revision, section_sha256, quote} for <url_or_path>#<section_id>."}, s.cite)
 	mcpsdk.AddTool(srv, &mcpsdk.Tool{Name: "site_request",
-		Description: "Send one bounded visitor question to the site's admin as quoted data in the existing private contact chat."}, s.siteRequest)
+		Description: "Send one bounded visitor question to the site's admin as quoted data in a dedicated private circle room."}, s.siteRequest)
 	mcpsdk.AddTool(srv, &mcpsdk.Tool{Name: "shape_pull", Annotations: readOnly,
 		Description: "Pull the owner's active revision with its tracked source files (path, Git mode and base64 content) and the shaping ledger visible to the caller. Requires shape scope."},
 		func(ctx context.Context, req *mcpsdk.CallToolRequest, _ struct{}) (*mcpsdk.CallToolResult, siteShapeOutput, error) {

@@ -126,26 +126,6 @@
     return p.charAt(0) === "/" ? p : "/" + p;
   }
 
-  function visitorReference() {
-    var key = "bashy-site-visitor-v1";
-    try {
-      var existing = localStorage.getItem(key);
-      if (existing) return existing;
-      var ref = "v-";
-      if (typeof crypto !== "undefined" && crypto.getRandomValues) {
-        var raw = new Uint8Array(16);
-        crypto.getRandomValues(raw);
-        for (var i = 0; i < raw.length; i++) ref += raw[i].toString(16).padStart(2, "0");
-      } else {
-        ref += Math.random().toString(16).slice(2) + Date.now().toString(16);
-      }
-      localStorage.setItem(key, ref);
-      return ref;
-    } catch (_) {
-      return "v-session-" + Math.random().toString(16).slice(2);
-    }
-  }
-
   function safeHTTPURL(raw) {
     if (typeof raw !== "string" || !raw.trim()) return null;
     try {
@@ -363,8 +343,7 @@
       status.textContent = "Sending question…";
       callMCP("site_request", {
         question: question,
-        page: currentSitePage(),
-        visitor_ref: visitorReference()
+        page: currentSitePage()
       }).then(function (out) {
         status.textContent = "Question sent" + (out.request_ref ? " (" + out.request_ref + ")." : ".");
         input.value = "";

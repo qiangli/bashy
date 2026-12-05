@@ -1096,7 +1096,7 @@ async function openFor(who, sse) {
   }
   assert.strictEqual(calls[0].args.question, "Can you fit a child seat?");
   assert.strictEqual(calls[0].args.page, "/about");
-  assert.ok(/^v-/.test(calls[0].args.visitor_ref), "visitor ref must be opaque");
+  assert.strictEqual(calls[0].args.visitor_ref, undefined, "browser must not choose visitor attribution");
   assert.strictEqual(calls[1].args.request, "Add FAQ hours");
   assert.strictEqual(calls[1].args.page, "/about");
   assert.strictEqual(calls[4].args.request, "Publish holiday banner");
