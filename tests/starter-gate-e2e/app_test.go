@@ -126,7 +126,7 @@ func (g *gate) appCommand(dir string, args ...string) *exec.Cmd {
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), "BASHY="+filepath.Join(g.bin, executable("bashy")), "BASHY_HINTS=off", "BASHY_FORCE_AGENT_SHELL=0", "BASHY_ADAPTERS_ROOT="+g.bin, "BASHY_ADAPTER_CACHE="+filepath.Join(g.bin, "cache"))
 	if os.Getenv("STARTER_GATE_LOCAL_CLONE") != "" {
-		cmd.Env = append(cmd.Env, "npm_config_offline=true", "GOPROXY=off", "GOSUMDB=off")
+		cmd.Env = append(cmd.Env, "BASHY_OFFLINE=1", "npm_config_offline=true", "GOPROXY=off", "GOSUMDB=off")
 	}
 	return cmd
 }
