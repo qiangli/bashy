@@ -106,6 +106,7 @@ func TestSiteMCPUnscopedWishUsesOwnerQueue(t *testing.T) {
 	shapeServiceOptions = func(string) shape.Options { return shape.Options{Home: home} }
 	shapeTrackingRoot = func(string) (string, error) { return filepath.Join(home, "tracking"), nil }
 	shapeAuthoredActor = func(string) (string, error) { return "owner-agent", nil }
+	stubShapingAgent(t)
 	writeSiteOutpostConfig(t, "http://127.0.0.1:1", false)
 	connect := serveSiteHTTP(t, newSiteMCP(context.Background(), "site", "", true))
 	cs := connect(func(h http.Header) {

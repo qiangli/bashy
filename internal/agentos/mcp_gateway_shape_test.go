@@ -285,6 +285,7 @@ func TestGatewayShapeLedgerNamesClient(t *testing.T) {
 	shapeServiceOptions = func(string) shape.Options { return shape.Options{Home: home} }
 	shapeTrackingRoot = func(string) (string, error) { return filepath.Join(home, "tracking"), nil }
 	shapeAuthoredActor = func(string) (string, error) { return "owner-agent", nil }
+	stubShapingAgent(t)
 	ctx, connect := gatewayTypedServer(t)
 	t.Chdir(home)
 	member := gatewayShapeCaller{tier: "member", user: "member@example.com", circle: "company", groups: "support",
