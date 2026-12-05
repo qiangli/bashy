@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"time"
 )
 
 func main() {
@@ -27,6 +28,40 @@ func main() {
 	var c map[string]string
 	if err = json.Unmarshal(b, &c); err != nil {
 		panic(err)
+	}
+	if c["question"] != "" {
+		if strings.Contains(strings.Join(os.Args[1:], " "), "Director answer:") {
+			if !strings.Contains(strings.Join(os.Args[1:], " "), "Use the verified candidate.") {
+				panic("missing controlled answer")
+			}
+			if err := os.WriteFile(c["continued"], []byte("continued after director answer"), 0600); err != nil {
+				panic(err)
+			}
+			return
+		}
+		cmd := exec.Command(c["bashy"], "approve", "request", "--kind", "info", "--title", "Which candidate should I use?", "--json")
+		cmd.Env = append(os.Environ(), "BASHY_AGENT=fixture-contractor")
+		out, err := cmd.Output()
+		if err != nil {
+			if exit, ok := err.(*exec.ExitError); ok {
+				_ = os.WriteFile(c["question"]+".error", exit.Stderr, 0600)
+			}
+			panic(err)
+		}
+		if err := os.WriteFile(c["question"], out, 0600); err != nil {
+			panic(err)
+		}
+		for i := 0; ; i++ {
+			if _, err := os.Stat(c["release"]); err == nil {
+				break
+			}
+			if i == 600 {
+				panic("question handshake timed out")
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+		fmt.Println("Blocked: Which candidate should I use?")
+		return
 	}
 	cmd := exec.Command(c["git"], "-C", c["candidate"], "apply", "--check", c["patch"])
 	if out, err := cmd.CombinedOutput(); err != nil {

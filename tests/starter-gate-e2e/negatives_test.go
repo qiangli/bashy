@@ -14,7 +14,7 @@ func TestNegatives(t *testing.T) {
 	if os.Getenv("STARTER_GATE_MODE") == "" {
 		t.Skip("run the starter gate dag")
 	}
-	for _, mutation := range []string{"start-cap", "no-approval"} {
+	for _, mutation := range []string{"start-cap", "no-approval", "no-delegation", "no-identity"} {
 		t.Run(mutation, func(t *testing.T) {
 			path := os.Getenv("STARTER_GATE_EVIDENCE") + "." + mutation + ".json"
 			exe, err := os.Executable()
@@ -39,6 +39,12 @@ func TestNegatives(t *testing.T) {
 			if mutation == "no-approval" {
 				want = "after_change"
 			}
+			if mutation == "no-delegation" {
+				want = "harness_question"
+			}
+			if mutation == "no-identity" {
+				want = "approval_by_genie"
+			}
 			found := false
 			for _, c := range e.Cases {
 				if c.Name == want && c.Status == "FAIL" {
@@ -62,8 +68,14 @@ func TestNegatives(t *testing.T) {
 				if len(before) == 0 || !reflect.DeepEqual(before, after) {
 					t.Fatalf("after-check did not observe unchanged app: %+v", e.Judges["after"])
 				}
-			} else if !strings.Contains(e.StartCapRefusal, "[start-cap-reached]") {
+			} else if mutation == "start-cap" && !strings.Contains(e.StartCapRefusal, "[start-cap-reached]") {
 				t.Fatalf("start-cap negative failed without the required nonzero refusal: %s", r.detail())
+			}
+			if mutation == "no-delegation" && (e.DelegationRefusal == "" || !e.Forwarded) {
+				t.Fatal("missing refusal and forwarding evidence")
+			}
+			if mutation == "no-identity" && e.IdentityRefusal != "approval decision has no agent identity" {
+				t.Fatal("identity mutation did not reach the attribution assertion")
 			}
 			t.Logf("%s gate verdict FAIL confirmed; evidence %s", mutation, path)
 		})
