@@ -73,6 +73,12 @@ func run() error {
 	if strings.TrimSpace(string(base)) != lock["base_digest"] {
 		return fmt.Errorf("cached Bashy base differs from image.lock")
 	}
+	// Build FROM the verified local image ID: a bare manifest digest is not a
+	// reference the local builder can resolve.
+	baseID, err := exec.Command(bashy, "oci", "image", "inspect", "--format", "{{.Id}}", lock["base_image"]).Output()
+	if err != nil || strings.TrimSpace(string(baseID)) == "" {
+		return fmt.Errorf("resolve the locked Bashy base's local image ID: %v", err)
+	}
 	dir, err := os.MkdirTemp("", "starter-container-")
 	if err != nil {
 		return err
@@ -83,7 +89,7 @@ func run() error {
 	if err := os.WriteFile(filepath.Join(dir, "passwd"), []byte("root:x:0:0:root:/root:/bashy\ngate:x:10001:10001:Gate:/gate/account:/bashy\n"), 0644); err != nil {
 		return err
 	}
-	recipe := "FROM " + lock["base_digest"] + "\nCOPY passwd /etc/passwd\nWORKDIR /work\nENTRYPOINT [\"/bashy\"]\n"
+	recipe := "FROM " + strings.TrimSpace(string(baseID)) + "\nCOPY passwd /etc/passwd\nWORKDIR /work\nENTRYPOINT [\"/bashy\"]\n"
 	if err := os.WriteFile(filepath.Join(dir, "Containerfile"), []byte(recipe), 0600); err != nil {
 		return err
 	}
