@@ -80,13 +80,25 @@ done
 [ -n "$dir" ] && [ -n "$out" ] || { echo "fake go: unexpected args: $*" >&2; exit 1; }
 case "$out" in /*) ;; *) out="$dir/$out" ;; esac
 mkdir -p "$(dirname "$out")"
-printf '#!/bin/sh\nfor i in 1 2 3 4 5 6; do sleep 5; done\n' > "$out"
+cat > "$out" <<'STUB'
+#!/bin/sh
+echo "$$" > "$FAKE_SITE_PID"
+for i in 1 2 3 4 5 6; do sleep 5; done
+STUB
 chmod +x "$out"
 `
 
-// fakeBashy records argv only (register runs it in dry-run mode at most).
+// fakeBashy simulates the site MCP's readiness line and stays alive until stop.
 const fakeBashy = `#!/bin/sh
 echo "$*" >> "$FAKE_BASHY_LOG"
+if [ "$1 $2" = "mcp serve" ]; then
+  if [ "$FAKE_MCP_FAIL" = 1 ]; then
+    echo 'fixture listener failed' >&2
+    exit 1
+  fi
+  echo 'listening on http://127.0.0.1:18451/mcp' >&2
+  for i in 1 2 3 4 5 6; do sleep 5; done
+fi
 exit 0
 `
 
@@ -123,10 +135,12 @@ func newFixture(t *testing.T) *fixture {
 	}
 	f.env = []string{
 		"HOME=" + filepath.Join(root, "home"),
+		"BASHY_HOME=" + filepath.Join(root, "home", ".bashy"),
 		"BASHY_HINTS=off",
 		"FAKE_LOG=" + f.log,
 		"FAKE_BASHY_LOG=" + f.bashyLog,
 		"FAKE_GO_LOG=" + f.goLog,
+		"FAKE_SITE_PID=" + filepath.Join(root, "site-stub.pid"),
 		"WEBSITE_OUTPOST_BIN=" + filepath.Join(fakes, "outpost"),
 		"SHAPING_OUTPOST_BIN=" + filepath.Join(fakes, "outpost"),
 		"WEBSITE_BASHY_BIN=" + filepath.Join(fakes, "bashy"),
@@ -318,7 +332,9 @@ func TestServeDryRunPrintsBuildRegisterAndStart(t *testing.T) {
 	wantAll(t, "serve --dry-run", out,
 		"GOWORK=off CGO_ENABLED=0",
 		"build -trimpath -o .build/site-shaping .",
-		"apps add site --port 18930 --trust-cloud-identity",
+		"mcp serve --transport http --listen 127.0.0.1:0 --tools site --outpost",
+		"--site-dir "+f.site+" --site-app site-shaping --site-outpost-app site",
+		"apps add site --port 18930 --trust-cloud-identity --mcp-port <bound-port>",
 		"-addr 127.0.0.1:18930",
 		"SITE_SSO_SECRET from outpost apps secret site")
 	if got := f.goCalls(); got != "" {
@@ -326,6 +342,9 @@ func TestServeDryRunPrintsBuildRegisterAndStart(t *testing.T) {
 	}
 	if got := f.calls(); got != "" {
 		t.Errorf("dry-run called outpost: %q", got)
+	}
+	if got := f.bashyCalls(); got != "" {
+		t.Errorf("dry-run started MCP: %q", got)
 	}
 }
 
@@ -403,6 +422,7 @@ func TestServeBuildsViaFakeGoAndStops(t *testing.T) {
 	}
 	stub := filepath.Join(f.site, ".build", "site-shaping")
 	t.Cleanup(func() { exec.Command("pkill", "-f", stub).Run() })
+	t.Cleanup(func() { f.website(nil, "stop", "--name", "site") })
 	out, code := f.website([]string{secret}, "serve", f.site, "--name", "site")
 	if code != 0 {
 		t.Fatalf("serve: exit %d\n%s", code, out)
@@ -414,12 +434,81 @@ func TestServeBuildsViaFakeGoAndStops(t *testing.T) {
 		t.Errorf("fake go did not write the stub server binary: %v", err)
 	}
 	wantAll(t, "go argv", f.goCalls(), "build -trimpath -o .build/site-shaping .")
+	wantAll(t, "bashy argv", f.bashyCalls(),
+		"mcp serve --transport http --listen 127.0.0.1:0 --tools site --outpost",
+		"--site-dir "+f.site+" --site-app site-shaping --site-outpost-app site")
 	wantAll(t, "outpost argv", f.calls(),
-		"apps add site --port 18930 --trust-cloud-identity",
+		"apps add site --port 18930 --trust-cloud-identity --mcp-port 18451",
 		"apps secret site")
+	pids := make(map[string]string)
+	for unit, path := range map[string]string{
+		"site": filepath.Join(f.root, "site-stub.pid"),
+		"MCP":  filepath.Join(f.state, "site.mcp.pid"),
+	} {
+		deadline := time.Now().Add(5 * time.Second)
+		for {
+			body, err := os.ReadFile(path)
+			if err == nil && len(body) > 0 {
+				pids[unit] = strings.TrimSpace(string(body))
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("%s did not record its pid: %v", unit, err)
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+		if err := exec.Command("/bin/sh", "-c", `kill -0 "$1"`, "sh", pids[unit]).Run(); err != nil {
+			t.Fatalf("%s did not stay running (pid %s): %v", unit, pids[unit], err)
+		}
+	}
+
+	calls := f.calls()
+	out, code = f.website([]string{secret, "FAKE_MCP_FAIL=1"}, "serve", f.site, "--name", "site")
+	if code == 0 || f.calls() != calls {
+		t.Fatalf("failed restart changed registration: exit %d\n%s\n%s", code, out, f.calls())
+	}
+	for unit, pid := range pids {
+		if err := exec.Command("/bin/sh", "-c", `kill -0 "$1"`, "sh", pid).Run(); err != nil {
+			t.Fatalf("failed restart stopped %s (pid %s): %v", unit, pid, err)
+		}
+	}
+
 	out, code = f.website(nil, "stop", "--name", "site")
 	if code != 0 || !strings.Contains(out, "stopped: site") {
 		t.Errorf("stop: exit %d\n%s", code, out)
+	}
+	for unit, pid := range pids {
+		deadline := time.Now().Add(5 * time.Second)
+		for exec.Command("/bin/sh", "-c", `kill -0 "$1"`, "sh", pid).Run() == nil {
+			if time.Now().After(deadline) {
+				t.Fatalf("%s still running after stop (pid %s)", unit, pid)
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+	}
+}
+
+func TestServeMCPStartFailureDoesNotRegister(t *testing.T) {
+	f := newFixture(t)
+	if out, code := f.website(nil, "enable", f.site, "--site", "https://example.com"); code != 0 {
+		t.Fatalf("enable: exit %d\n%s", code, out)
+	}
+	out, code := f.website([]string{"FAKE_MCP_FAIL=1"}, "serve", f.site, "--name", "site")
+	if code == 0 {
+		t.Fatalf("serve accepted a failed MCP listener:\n%s", out)
+	}
+	errorLog := filepath.Join(f.state, "site.mcp-error.log")
+	wantAll(t, "MCP failure", out, "site MCP did not start", "cat '"+errorLog+"'", "retry website serve")
+	body, err := os.ReadFile(errorLog)
+	if err != nil || !strings.Contains(string(body), "fixture listener failed") {
+		t.Errorf("missing failure detail in MCP log: %q, %v", body, err)
+	}
+	if got := f.calls(); got != "" {
+		t.Errorf("failed startup called outpost: %q", got)
+	}
+	entries, err := filepath.Glob(filepath.Join(f.state, "site.mcp*.pid"))
+	if err != nil || len(entries) != 0 {
+		t.Errorf("failed startup left MCP pid files: %v, %v", entries, err)
 	}
 }
 

@@ -55,9 +55,10 @@ const (
 // the shape verbs through the existing shape service, each gated by the
 // caller tier the pages' front stamped on the request.
 type siteMCP struct {
-	app     string // shaped app and outpost app name (--site-app)
-	dir     string // site module directory (--site-dir)
-	outpost bool   // behind the outpost app proxy: callers come from its stamp
+	app        string // shaped app name (--site-app)
+	dir        string // site module directory (--site-dir)
+	outpost    bool   // behind the outpost app proxy: callers come from its stamp
+	outpostApp string // proxy registration name, if different from app (--site-outpost-app)
 	// stamp is the outpost app whose key signs the caller, when it is not
 	// the shaped app itself: the gateway's bashy-mcp app, for the typed
 	// shape tools that name their app per call.
@@ -84,6 +85,13 @@ func newSiteMCP(ctx context.Context, app, dir string, outpost bool) *siteMCP {
 		requests: newSiteRequestLimiter(time.Now)}
 }
 
+func (s *siteMCP) outpostAppName() string {
+	if s.outpostApp != "" {
+		return s.outpostApp
+	}
+	return s.app
+}
+
 // caller resolves the principal from the request the front proxied. Without
 // --outpost the server is loopback-only and its caller is the local owner.
 // Behind --outpost only a signature from this app's key counts: an unsigned
@@ -103,7 +111,7 @@ func (s *siteMCP) caller(header http.Header) siteCaller {
 	anonymous := siteCaller{Principal: "anonymous", Tier: siteTierAnonymous}
 	stamp := s.stamp
 	if stamp == "" {
-		stamp = s.app
+		stamp = s.outpostAppName()
 	}
 	if header == nil || stamp == "" {
 		return anonymous
@@ -154,7 +162,7 @@ func (s *siteMCP) requireLogin() bool {
 	if !ok {
 		return true
 	}
-	entry, ok := config.app(s.app)
+	entry, ok := config.app(s.outpostAppName())
 	return !ok || entry.RequireLogin
 }
 
@@ -217,7 +225,7 @@ func (s *siteMCP) siteBase() (string, error) {
 	s.once.Do(func() {
 		if s.app != "" && s.dir == "" {
 			if config, ok := readMCPOutpostConfig(); ok {
-				if entry, ok := config.app(s.app); ok && entry.Port > 0 {
+				if entry, ok := config.app(s.outpostAppName()); ok && entry.Port > 0 {
 					scheme, host := entry.Scheme, entry.Host
 					if scheme == "" {
 						scheme = "http"
@@ -974,25 +982,23 @@ func siteToolDefinitions() ([]*mcpsdk.Tool, error) {
 // transport admits every loopback request: the tier of each call is decided
 // per tool from the stamp, so an anonymous caller still reaches the read
 // tools of a public site and is refused the rest by name.
-func runSiteMCP(ctx context.Context, transport, listen, app, dir, version string, outpost bool) error {
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	srv := newSiteMCPServer(newSiteMCP(ctx, app, dir, outpost), version, mcpAudit())
+func runSiteMCP(site *siteMCP, transport, listen, version string) error {
+	srv := newSiteMCPServer(site, version, mcpAudit())
 	if transport != "http" {
-		err := srv.Run(ctx, &mcpsdk.StdioTransport{})
+		err := srv.Run(site.ctx, &mcpsdk.StdioTransport{})
 		if errors.Is(err, io.EOF) || errors.Is(err, context.Canceled) || (err != nil && strings.Contains(err.Error(), "server is closing")) {
 			return nil
 		}
 		return err
 	}
-	addr, shutdown, err := yokemcp.ServeHTTPServerWithAuth(ctx, srv, listen, func(r *http.Request) bool {
+	addr, shutdown, err := yokemcp.ServeHTTPServerWithAuth(site.ctx, srv, listen, func(r *http.Request) bool {
 		return coopauth.IsLoopbackAddr(r.RemoteAddr)
 	})
 	if err != nil {
 		return err
 	}
 	fmt.Fprintf(os.Stderr, "listening on http://%s/mcp\n", addr)
-	<-ctx.Done()
+	<-site.ctx.Done()
 	return shutdown()
 }
 

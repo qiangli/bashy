@@ -58,9 +58,10 @@ site two ways: the static host, unchanged, and the engine face
    - `website wishes add DIR --id ID --label LABEL --patch PROP=VAL [--json]`
      (refuses any entry outside `site.json`'s declared `properties`, fail-closed)
    - `website wishes rm DIR --id ID [--json]`
-3. `website serve DIR --name NAME` — builds the server, registers the
-   outpost app NAME (cloudbox public, trusted identity), reads its SSO
-   secret, and runs it on loopback. Set the AI key first in the variable
+3. `website serve DIR --name NAME` — builds the server, starts the site MCP
+   on a free loopback port, registers both ports with outpost (cloudbox
+   public, trusted identity), and starts the server with its SSO secret.
+   Set the AI key first in the variable
    `site.json` names (`SITE_AI_KEY` by default) — any OpenAI-compatible
    route: a free API tier, or `bashy llm` on the owner's machine.
 4. `website register DIR --name NAME` — registers the same repo as a shaped
@@ -71,7 +72,7 @@ site two ways: the static host, unchanged, and the engine face
    `<a href="https://<cloudbox>/matrix/h/<host>/app/<name>/">Shape this page</a>`.
 
 `website status` shows the server, the outpost app and the engine URL;
-`website stop` stops the server (the static site is unaffected).
+`website stop` stops the server and site MCP.
 
 ## Rules
 
@@ -266,6 +267,16 @@ app_secret() {
     "$(outpost_bin)" apps secret "$1" 2>/dev/null || true
 }
 
+start_site_mcp() {
+    # Record the exec'd process's PID even when nohup or setsid wraps it.
+    launcher='printf "%s\n" "$$" >"$1" || exit; shift; exec "$@"'
+    if command -v setsid >/dev/null 2>&1; then
+        setsid nohup sh -c "$launcher" website-mcp "$@"
+    else
+        nohup sh -c "$launcher" website-mcp "$@"
+    fi
+}
+
 read_active_rev() {
     [ -f "$1" ] || return 1
     while IFS= read -r line || [ -n "$line" ]; do
@@ -375,24 +386,56 @@ cmd_serve() {
             site_version=$(env git -c "safe.directory=*" -C "$dir" rev-parse --verify HEAD 2>/dev/null || true)
         fi
     fi
+    mcp_app=${shape_app%%,*}
+    set -- mcp serve --transport http --listen 127.0.0.1:0 --tools site --outpost \
+        --site-dir "$dir" --site-app "$mcp_app" --site-outpost-app "$NAME"
     if [ "$DRY_RUN" = 1 ]; then
-        echo "would run: $(outpost_bin) apps add $NAME --port $PORT --trust-cloud-identity"
-    else
-        # The daemon may be restarting (an attach restarts it): retry briefly.
-        n=0
-        until "$(outpost_bin)" apps add "$NAME" --port "$PORT" --trust-cloud-identity; do
-            n=$((n + 1))
-            [ "$n" -lt 20 ] || fail "outpost did not accept the app (is the daemon running? outpost start)"
-            sleep 3
-        done
-    fi
-    if [ "$DRY_RUN" = 1 ]; then
+        echo "would run: $(bashy_bin) $*"
+        echo "would run: $(outpost_bin) apps add $NAME --port $PORT --trust-cloud-identity --mcp-port <bound-port>"
         echo "would run: $dir/.build/site-shaping -addr 127.0.0.1:$PORT (SITE_SSO_SECRET from outpost apps secret $NAME)"
         return 0
     fi
+
+    # Keep the previous pair running until outpost accepts the new listener.
+    mcp_log="$st/$NAME.mcp.$$.log"
+    mcp_pidf="$st/$NAME.mcp.$$.pid"
+    failed_mcp_log="$st/$NAME.mcp-error.log"
+    trap 'stop_site_pid "$mcp_pidf"; mv -f "$mcp_log" "$failed_mcp_log"' EXIT
+    trap 'exit 1' INT TERM
+    : >"$mcp_log"
+    start_site_mcp "$mcp_pidf" "$(bashy_bin)" "$@" >"$mcp_log" 2>&1 </dev/null &
+    # The MCP listener binds :0 itself, so the reported port is already held.
+    mcp_pid=""
+    mcp_port=""
+    for ((n = 0; n < 100; n++)); do
+        if [ -s "$mcp_pidf" ]; then
+            mcp_pid=$(cat "$mcp_pidf")
+            kill -0 "$mcp_pid" 2>/dev/null || break
+        fi
+        mcp_port=$(sed -n 's|^listening on http://127\.0\.0\.1:\([1-9][0-9]*\)/mcp$|\1|p' "$mcp_log")
+        if [ -n "$mcp_pid" ] && [ -n "$mcp_port" ]; then
+            break
+        fi
+        sleep 0.1
+    done
+    if [ -z "$mcp_port" ] || [ -z "$mcp_pid" ] || ! kill -0 "$mcp_pid" 2>/dev/null; then
+        fail "site MCP did not start; inspect the error with cat '$failed_mcp_log', then retry $PROG serve '$dir' --name '$NAME'"
+    fi
+
+    # The daemon may be restarting (an attach restarts it): retry briefly.
+    n=0
+    until "$(outpost_bin)" apps add "$NAME" --port "$PORT" --trust-cloud-identity --mcp-port "$mcp_port"; do
+        n=$((n + 1))
+        [ "$n" -lt 20 ] || fail "outpost rejected the app; check outpost apps add --help for --mcp-port, then run outpost start and retry $PROG serve '$dir' --name '$NAME'"
+        sleep 3
+    done
     secret=$(app_secret "$NAME")
     [ -n "$secret" ] || echo "$PROG: warning: no SSO secret for $NAME; every visitor will be anonymous" >&2
     cmd_stop_quiet
+    mv -f "$mcp_log" "$st/$NAME.mcp.log"
+    mcp_log="$st/$NAME.mcp.log"
+    mv -f "$mcp_pidf" "$st/$NAME.mcp.pid"
+    mcp_pidf="$st/$NAME.mcp.pid"
     # Its own session, so it outlives the shell (or ssh session) that started it.
     if command -v setsid >/dev/null 2>&1; then
         SITE_SSO_SECRET="$secret" SITE_SHAPE_APP="$shape_app" SITE_SHAPE_HOME="$shape_home" SITE_SHAPE_PRINCIPAL="$shape_principal" SITE_GO_BIN="$(go_bin)" SITE_VERSION="$site_version" setsid nohup "$dir/.build/site-shaping" -addr "127.0.0.1:$PORT" >"$st/$NAME.log" 2>&1 </dev/null &
@@ -401,22 +444,28 @@ cmd_serve() {
     fi
     echo $! >"$st/$NAME.pid"
     echo "$PORT" >"$st/$NAME.port"
+    trap - EXIT INT TERM
     echo "serving: $NAME on 127.0.0.1:$PORT (pid $(cat "$st/$NAME.pid"), log $st/$NAME.log)"
     echo "engine face: https://<cloudbox>/matrix/h/<this host>/app/$NAME/ — link it from the static site"
 }
 
-cmd_stop_quiet() {
-    pidf="$(state_dir)/$NAME.pid"
-    if [ -f "$pidf" ]; then
-        kill "$(cat "$pidf")" 2>/dev/null || true
-        rm -f "$pidf"
+stop_site_pid() {
+    if [ -f "$1" ]; then
+        kill "$(cat "$1")" 2>/dev/null || true
+        rm -f "$1"
     fi
+}
+
+cmd_stop_quiet() {
+    stop_site_pid "$(state_dir)/$NAME.pid"
+    stop_site_pid "$(state_dir)/$NAME.mcp.pid"
     # The recorded pid may be a wrapper's: also stop whatever holds the port.
     portf="$(state_dir)/$NAME.port"
     if [ -f "$portf" ] && have_pkill; then
         # [s]: the pattern must not match a wrapper's own command line.
         pkill -f "[s]ite-shaping -addr 127.0.0.1:$(cat "$portf")" 2>/dev/null || true
     fi
+    rm -f "$portf"
 }
 
 cmd_stop() {

@@ -175,6 +175,51 @@ func stubSiteShape(t *testing.T) *[]shapeCLIRequest {
 	return &calls
 }
 
+func TestSiteMCPSeparateOutpostApp(t *testing.T) {
+	ctx := context.Background()
+	writeSiteOutpostConfig(t, "http://127.0.0.1:18451", false)
+	s := newSiteMCP(ctx, "site-shaping", siteQuestionsDir(t, true), true)
+	s.outpostApp = "site"
+	if s.requireLogin() {
+		t.Fatal("site did not use the outpost mount's public read policy")
+	}
+
+	header := make(http.Header)
+	stamp(header, siteTestKey, siteTierOwner, "owner@example.com", "")
+	req := &mcpsdk.CallToolRequest{Extra: &mcpsdk.RequestExtra{Header: header}}
+	calls := stubSiteShape(t)
+	_, _, err := s.shape(ctx, req, "shape_wish", shapeCLIRequest{Verb: "wish"})
+	if err != nil {
+		t.Fatalf("shape_wish with a signed owner on the outpost mount: %v", err)
+	}
+	if len(*calls) != 1 || (*calls)[0].App != "site-shaping" || (*calls)[0].Caller.Tier != siteTierOwner {
+		t.Fatalf("expected owner wish for the shaped app, got %+v", *calls)
+	}
+
+	header.Set("X-Forwarded-Prefix", "/h/host/app/site-shaping")
+	if caller := s.caller(header); caller.Tier != siteTierAnonymous {
+		t.Fatalf("a stamp for the wrong mount resolved to %q", caller.Tier)
+	}
+
+	admin := book.Recipient{Target: book.Target{ID: "admin", Circle: "team"}}
+	var deliveredApp string
+	withSiteRequestStubs(t, []book.Recipient{admin}, nil, func(_ context.Context, app string, _ book.Recipient, _ string) (string, error) {
+		deliveredApp = app
+		return "room", nil
+	})
+	_, result, err := s.siteRequest(ctx, nil, siteRequestInput{Question: "Is the shop open?", Page: "/"})
+	if err != nil || !result.Accepted || deliveredApp != "site-shaping" {
+		t.Fatalf("anonymous request = %+v, app = %q, error = %v", result, deliveredApp, err)
+	}
+}
+
+func TestSiteMCPOutpostAppRequiresSiteProfile(t *testing.T) {
+	code := dispatchMCP([]string{"serve", "--site-outpost-app", "site"})
+	if code != 2 {
+		t.Fatalf("expected usage error for --site-outpost-app outside the site profile, got %d", code)
+	}
+}
+
 func TestSiteMCPToolsAreExactlyTheContract(t *testing.T) {
 	defs, err := siteToolDefinitions()
 	if err != nil {
