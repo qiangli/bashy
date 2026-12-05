@@ -4,6 +4,7 @@ package main
 import (
 	"bufio"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -118,7 +119,7 @@ func run() error {
 			args = append(args, "-v", p+":"+p+":ro", "-e", key+"="+p)
 		}
 	}
-	for _, mutation := range []string{"", "start-cap", "no-approval", "no-delegation", "no-identity"} {
+	return runWorkflows(func(mutation string) error {
 		path := evidence
 		if mutation != "" {
 			path += "." + mutation + ".json"
@@ -129,24 +130,62 @@ func run() error {
 		runArgs := append([]string(nil), args...)
 		runArgs = append(runArgs, "-e", "STARTER_GATE_EVIDENCE=/evidence/"+filepath.Base(path), "-e", "STARTER_GATE_MUTATION="+mutation, strings.TrimSpace(string(id)), "dag", "-f", "tests/starter-gate-e2e/dag.md", "seated")
 		err := call(runArgs...)
-		if mutation == "" && err != nil {
-			return fmt.Errorf("seated workflow failed: %w", err)
+		if mutation == "" || mutation == "answering-on" {
+			return errors.Join(err, validatePositive(path, mutation, lock, strings.TrimSpace(string(gitVersion))))
 		}
-		if mutation != "" && err == nil {
+		if err == nil {
 			return fmt.Errorf("negative %s unexpectedly passed", mutation)
 		}
+		test := "TestNegatives"
+		if mutation == "answering-no-delegation" {
+			test = "TestAnsweringNegatives"
+		}
+		verify := exec.Command(bashy, "go", "test", "./tests/starter-gate-e2e", "-run", "^"+test+"$/^"+mutation+"$", "-count=1", "-v")
+		verify.Env = append(os.Environ(), "STARTER_GATE_MODE=seated", "STARTER_GATE_NEGATIVES_READ_ONLY=1", "STARTER_GATE_EVIDENCE="+evidence)
+		verify.Stdout, verify.Stderr = os.Stdout, os.Stderr
+		return verify.Run()
+	})
+}
+
+// All workflows run, including after unexpected success or missing evidence.
+// Opt-in results have their own verdict and never change the landing verdict.
+func runWorkflows(run func(string) error) error {
+	var landing, optIn []error
+	for _, mutation := range []string{"", "start-cap", "no-approval", "no-owner-delegation", "no-identity", "answering-on", "answering-no-delegation"} {
+		name, group := mutation, "landing"
+		if name == "" {
+			name = "main"
+		}
+		if strings.HasPrefix(mutation, "answering-") {
+			group = "answering-on (opt-in)"
+		}
+		err := run(mutation)
+		status := "PASS"
+		if err != nil {
+			status = "FAIL"
+			err = fmt.Errorf("%s: %w", name, err)
+			if group == "landing" {
+				landing = append(landing, err)
+			} else {
+				optIn = append(optIn, err)
+			}
+		}
+		fmt.Printf("%s %s: %s err=%v\n", group, name, status, err)
 	}
-	// Opt-in coverage: the product ships with director answering off. The
-	// answering-on path runs in its own container (its own account scope) and is
-	// reported separately; it does not decide the landing verdict.
-	optPath := evidence + ".answering-on.json"
-	if _, err := os.Stat(optPath); !os.IsNotExist(err) {
-		return fmt.Errorf("workflow evidence already exists or is inaccessible: %s", optPath)
+	fmt.Printf("landing verdict: %s; answering-on (opt-in) verdict: %s\n", verdict(landing), verdict(optIn))
+	all := append(landing, optIn...)
+	fmt.Printf("overall gate verdict: %s\n", verdict(all))
+	return errors.Join(all...)
+}
+
+func verdict(errs []error) string {
+	if len(errs) != 0 {
+		return "FAIL"
 	}
-	optArgs := append([]string(nil), args...)
-	optArgs = append(optArgs, "-e", "STARTER_GATE_EVIDENCE=/evidence/"+filepath.Base(optPath), "-e", "STARTER_GATE_MUTATION=answering-on", strings.TrimSpace(string(id)), "dag", "-f", "tests/starter-gate-e2e/dag.md", "seated")
-	optErr := call(optArgs...)
-	fmt.Printf("answering-on (opt-in, own container): err=%v evidence=%s\n", optErr, optPath)
+	return "PASS"
+}
+
+func validatePositive(evidence, mutation string, lock map[string]string, gitVersion string) error {
 	data, err := os.ReadFile(evidence)
 	if err != nil {
 		return err
@@ -171,7 +210,7 @@ func run() error {
 		"base_image":    lock["base_image"],
 		"base_digest":   lock["base_digest"],
 		"added_package": "git",
-		"added_version": strings.TrimSpace(string(gitVersion)),
+		"added_version": gitVersion,
 		"note":          "platform git added to the test image; the official base image does not ship it",
 	}
 	if out, err := json.MarshalIndent(full, "", "  "); err == nil {
@@ -184,6 +223,9 @@ func run() error {
 	}
 	passed := map[string]bool{}
 	for _, c := range result.Cases {
+		if mutation == "answering-on" && c.Status == "NOT_RUN" && (c.Name == "verify_preview" || c.Name == "meet_discussion" || c.Name == "approval_by_genie" || c.Name == "after_change") {
+			continue
+		}
 		if c.Name == "harness_question_answering_on" && c.Status == "NOT_RUN" {
 			continue
 		}
@@ -192,15 +234,16 @@ func run() error {
 		}
 		passed[c.Name] = true
 	}
-	for _, name := range []string{"vacant_steward_refused", "steward_live", "dispatch_zero_model", "harness_question", "harness_question_answering_on", "approval_by_genie", "after_change"} {
+	required := []string{"vacant_steward_refused", "steward_live", "dispatch_zero_model", "harness_question"}
+	if mutation == "answering-on" {
+		required = append(required, "harness_question_answering_on")
+	} else {
+		required = append(required, "approval_by_genie", "after_change")
+	}
+	for _, name := range required {
 		if !passed[name] {
 			return fmt.Errorf("container lacks passing case %s", name)
 		}
 	}
-	// Reuse the gate's exact negative assertions, against the four files from
-	// separate containers. This mode never launches a workflow on the host.
-	verify := exec.Command(bashy, "go", "test", "./tests/starter-gate-e2e", "-run", "^TestNegatives$", "-count=1", "-v")
-	verify.Env = append(os.Environ(), "STARTER_GATE_MODE=seated", "STARTER_GATE_NEGATIVES_READ_ONLY=1", "STARTER_GATE_EVIDENCE="+evidence)
-	verify.Stdout, verify.Stderr = os.Stdout, os.Stderr
-	return verify.Run()
+	return nil
 }

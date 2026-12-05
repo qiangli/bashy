@@ -89,7 +89,7 @@ func (g *gate) runHarnessQuestion(t *testing.T, answering bool) {
 	if err := json.Unmarshal([]byte(initial), &original); err != nil || original.Need.Title != "Which candidate should I use?" || original.Need.RequestRoute == nil || original.Need.CurrentLink != "steward" {
 		t.Fatalf("unexpected harness question before routing: %v %s", err, initial)
 	}
-	if answering && g.evidence.Mutation == "no-delegation" {
+	if answering && g.evidence.Mutation == "answering-no-delegation" {
 		// Revoke as the person after routing, before the director answers.
 		// The OFF case retains its delegation to isolate the answering switch.
 		g.cli(t, "b", "approve", "delegate", "--revoke")
@@ -163,7 +163,7 @@ func (g *gate) runHarnessQuestion(t *testing.T, answering bool) {
 		}
 		return
 	}
-	if g.evidence.Mutation == "no-delegation" {
+	if g.evidence.Mutation == "answering-no-delegation" {
 		if view.Decision != nil || view.Need.CurrentLink != "owner" || g.evidence.ModelCalls[key] != 0 {
 			t.Fatalf("need was not forwarded without approval: %s", raw)
 		}

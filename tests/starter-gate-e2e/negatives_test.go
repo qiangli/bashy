@@ -12,10 +12,18 @@ import (
 )
 
 func TestNegatives(t *testing.T) {
+	testNegatives(t, []string{"start-cap", "no-approval", "no-owner-delegation", "no-identity"})
+}
+
+func TestAnsweringNegatives(t *testing.T) {
+	testNegatives(t, []string{"answering-no-delegation"})
+}
+
+func testNegatives(t *testing.T, mutations []string) {
 	if os.Getenv("STARTER_GATE_MODE") != "seated" {
 		t.Skip("workflow mutations require the isolated seated lane; native is preflight only")
 	}
-	for _, mutation := range []string{"start-cap", "no-approval", "no-delegation", "no-identity"} {
+	for _, mutation := range mutations {
 		t.Run(mutation, func(t *testing.T) {
 			path := os.Getenv("STARTER_GATE_EVIDENCE") + "." + mutation + ".json"
 			exe, err := os.Executable()
@@ -39,14 +47,17 @@ func TestNegatives(t *testing.T) {
 			if err = json.Unmarshal(b, &e); err != nil || e.Result != "FAIL" {
 				t.Fatalf("negative gate verdict was not FAIL: %v %s", err, b)
 			}
+			if e.Mutation != mutation || e.Mode != "seated" {
+				t.Fatalf("wrong workflow evidence: mutation=%q mode=%q", e.Mutation, e.Mode)
+			}
 			want := "dispatch_zero_model"
 			if mutation == "no-approval" {
 				want = "after_change"
 			}
-			if mutation == "no-delegation" {
+			if mutation == "answering-no-delegation" {
 				want = "harness_question_answering_on"
 			}
-			if mutation == "no-identity" {
+			if mutation == "no-identity" || mutation == "no-owner-delegation" {
 				want = "approval_by_genie"
 			}
 			found := false
@@ -75,11 +86,23 @@ func TestNegatives(t *testing.T) {
 			} else if mutation == "start-cap" && !strings.Contains(e.StartCapRefusal, "[start-cap-reached]") {
 				t.Fatalf("start-cap negative failed without the required nonzero refusal: %s", r.detail())
 			}
-			if mutation == "no-delegation" && (e.DelegationRefusal == "" || !e.Forwarded) {
+			if mutation == "answering-no-delegation" && (e.DelegationRefusal == "" || !e.Forwarded) {
 				t.Fatal("missing refusal and forwarding evidence")
 			}
 			if mutation == "no-identity" && e.IdentityRefusal != "approval decision has no agent identity" {
 				t.Fatal("identity mutation did not reach the attribution assertion")
+			}
+			if mutation == "no-owner-delegation" && (!e.OwnerApprovalPending || !strings.Contains(e.OwnerDelegationRefusal, "no delegation from") || !strings.Contains(e.OwnerDelegationRefusal, "bashy approve delegate --to "+directorIdentity+" --kind approval")) {
+				t.Fatal("missing pending approval and owner-delegation refusal with cause and fix")
+			}
+			if mutation == "no-owner-delegation" {
+				var decision struct {
+					State    string          `json:"state"`
+					Decision json.RawMessage `json:"decision"`
+				}
+				if err := json.Unmarshal([]byte(e.Decisions["approval"]), &decision); err != nil || decision.State != "pending" || (len(decision.Decision) != 0 && string(decision.Decision) != "null") {
+					t.Fatal("stored approval evidence does not prove a pending, undecided request")
+				}
 			}
 			t.Logf("%s gate verdict FAIL confirmed; evidence %s", mutation, path)
 		})

@@ -49,22 +49,25 @@ type judgment struct {
 	Detail string `json:"detail,omitempty"`
 }
 type evidence struct {
-	DirectorSettings    map[string]string     `json:"director_settings"`
-	QuestionForwardNote string                `json:"question_forward_note,omitempty"`
-	IdentityRefusal     string                `json:"identity_refusal,omitempty"`
-	Decisions           map[string]string     `json:"decisions"`
-	DelegationRefusal   string                `json:"delegation_refusal,omitempty"`
-	Forwarded           bool                  `json:"forwarded,omitempty"`
-	ModelToolResults    []string              `json:"model_tool_results,omitempty"`
-	Platform            string                `json:"platform"`
-	StartCapRefusal     string                `json:"start_cap_nonzero_refusal,omitempty"`
-	Mode                string                `json:"mode"`
-	Result              string                `json:"result"`
-	Mutation            string                `json:"mutation,omitempty"`
-	Commits             map[string]string     `json:"commits"`
-	Cases               []caseResult          `json:"cases"`
-	Judges              map[string][]judgment `json:"judges"`
-	ModelCalls          map[string]int        `json:"model_calls"`
+	ApprovalDelegationGap  string                `json:"approval_matched_delegation_unavailable,omitempty"`
+	OwnerDelegationRefusal string                `json:"owner_delegation_refusal,omitempty"`
+	OwnerApprovalPending   bool                  `json:"owner_approval_pending,omitempty"`
+	DirectorSettings       map[string]string     `json:"director_settings"`
+	QuestionForwardNote    string                `json:"question_forward_note,omitempty"`
+	IdentityRefusal        string                `json:"identity_refusal,omitempty"`
+	Decisions              map[string]string     `json:"decisions"`
+	DelegationRefusal      string                `json:"delegation_refusal,omitempty"`
+	Forwarded              bool                  `json:"forwarded,omitempty"`
+	ModelToolResults       []string              `json:"model_tool_results,omitempty"`
+	Platform               string                `json:"platform"`
+	StartCapRefusal        string                `json:"start_cap_nonzero_refusal,omitempty"`
+	Mode                   string                `json:"mode"`
+	Result                 string                `json:"result"`
+	Mutation               string                `json:"mutation,omitempty"`
+	Commits                map[string]string     `json:"commits"`
+	Cases                  []caseResult          `json:"cases"`
+	Judges                 map[string][]judgment `json:"judges"`
+	ModelCalls             map[string]int        `json:"model_calls"`
 }
 type gate struct {
 	t                                                                                                    *testing.T
@@ -215,7 +218,7 @@ func TestGate(t *testing.T) {
 		{"build", g.build}, {"starter", g.prepareStarter}, {"setup", g.setup}, {"base_contract", g.baseContract}, {"before_change", g.beforeChange},
 		{"director_tools", g.directorTools}, {"admin_asks_contractor", g.adminAsks}, {"vacant_steward_refused", g.vacantSteward}, {"steward_binding", g.stewardBinding}, {"steward_live", g.startSteward}, {"dispatch_zero_model", g.dispatch},
 		{"harness_question", g.harnessQuestion},
-		{"verify_preview", g.verifyPreview}, {"meet_discussion", g.meetDiscussion}, {"approval_by_genie", g.approval}, {"after_change", g.afterChange},
+		{"verify_preview", g.verifyPreview}, {"meet_discussion", g.meetDiscussion}, {"approval_by_genie", g.approvalStage}, {"after_change", g.afterChange},
 		{"harness_question_answering_on", g.harnessQuestionAnsweringOn},
 	}
 	for _, s := range stages {
@@ -227,13 +230,13 @@ func TestGate(t *testing.T) {
 		}
 		// One account scope holds one steward seat: the opt-in answering path runs
 		// in its own container workflow, and that workflow runs only that path.
-		if g.evidence.Mutation != "answering-on" && s.name == "harness_question_answering_on" {
+		if !answeringWorkflow(g.evidence.Mutation) && s.name == "harness_question_answering_on" {
 			reason := "runs in its own container workflow (answering-on): one account scope holds one steward seat"
 			g.evidence.Cases = append(g.evidence.Cases, caseResult{Name: s.name, Status: "NOT_RUN", Reason: reason})
 			t.Logf("NOT_RUN %s: %s", s.name, reason)
 			continue
 		}
-		if g.evidence.Mutation == "answering-on" && (s.name == "verify_preview" || s.name == "meet_discussion" || s.name == "approval_by_genie" || s.name == "after_change") {
+		if answeringWorkflow(g.evidence.Mutation) && (s.name == "verify_preview" || s.name == "meet_discussion" || s.name == "approval_by_genie" || s.name == "after_change") {
 			reason := "the answering-on workflow runs only the answering path"
 			g.evidence.Cases = append(g.evidence.Cases, caseResult{Name: s.name, Status: "NOT_RUN", Reason: reason})
 			t.Logf("NOT_RUN %s: %s", s.name, reason)
@@ -244,7 +247,7 @@ func TestGate(t *testing.T) {
 		}
 	}
 	if mode == "native" {
-		for _, name := range []string{"start-cap", "no-approval", "no-delegation", "no-identity"} {
+		for _, name := range []string{"start-cap", "no-approval", "no-owner-delegation", "no-identity", "answering-no-delegation"} {
 			reason := "seated workflow mutation; not covered by native preflight"
 			g.evidence.Cases = append(g.evidence.Cases, caseResult{Name: "negative/" + name, Status: "NOT_RUN", Reason: reason})
 			t.Logf("NOT_RUN negative/%s: %s", name, reason)
