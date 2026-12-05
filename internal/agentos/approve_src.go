@@ -23,10 +23,10 @@ var approveSrcForm = []string{"src", "protected-edit"}
 // answer. ViaTimeout is a denial by construction (Allowed is false), so it
 // can never pass the gate below; anything outside this set is refused.
 var humanVias = map[string]bool{
-	ask.ViaHuman:  true,
-	ask.ViaReview: true,
-	ask.ViaChat:   true,
-	ask.ViaACP:    true,
+	ask.ViaHuman: true,
+	// ViaReview is an automated model verdict, not a person (Sprint 791 K7).
+	ask.ViaChat: true,
+	ask.ViaACP:  true,
 }
 
 func newApproveSrcCmd() *cobra.Command {

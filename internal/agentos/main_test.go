@@ -3,6 +3,7 @@ package agentos
 import (
 	"context"
 	"fmt"
+	"github.com/qiangli/yoke/pkg/fleet"
 	"os"
 	"path/filepath"
 	"strings"
@@ -120,6 +121,20 @@ func TestMain(m *testing.M) {
 	if os.Getenv(toolFenceEchoEnv) != "" || foreignReExec() {
 		fmt.Println(strings.Join(os.Args[1:], " "))
 		os.Exit(0)
+	}
+
+	// The suite plays the PERSON unless a test sets an agent itself: an agent
+	// identity inherited from the harness running `go test` (an agent session's
+	// BASHY_INSTANCE, a CLAUDECODE marker) would make every local approval
+	// decision an agent's, which needs the person's delegation (Sprint 791), so
+	// the same suite would pass in CI and fail under an agent.
+	// Only in the top-level process: helper re-execs inherit the cleared
+	// environment plus whatever a test set on purpose (AI_AGENT=1).
+	if os.Getenv("BASHY_TEST_AGENT_ENV_CLEARED") == "" {
+		for _, k := range append([]string{"BASHY_AGENT", "BASHY_AGENT_ID", "WEAVE_AGENT", "BASHY_INSTANCE", "BASHY_INSTANCE_UUID"}, fleet.MarkerEnvs()...) {
+			os.Unsetenv(k)
+		}
+		os.Setenv("BASHY_TEST_AGENT_ENV_CLEARED", "1")
 	}
 
 	// Isolate install-agent's shim writes from the real ~/.bashy/shims (seen

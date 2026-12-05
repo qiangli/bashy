@@ -111,8 +111,18 @@ func TestApproveSrcRefusesSkillOnlyPaths(t *testing.T) {
 func TestApproveSrcRefusesAnAgentsAllow(t *testing.T) {
 	id := raiseSrcEdit(t, "src", "protected-edit", "yoke", "pkg/ask/store.go")
 	t.Setenv("BASHY_AGENT", "genie-seat")
+	// With no delegation the agent's allow is refused outright; even a
+	// delegate's allow is recorded via delegate, which is not a human channel.
+	if _, err := ask.Decide(id, ask.Decision{Verdict: ask.VerdictAllow}, ask.DecideOpts{}); err == nil {
+		t.Fatal("an agent with no delegation allowed a protected edit's approval")
+	}
+	t.Setenv("BASHY_AGENT", "")
+	if _, err := ask.SetDelegation(ask.Delegation{To: "genie-seat", Kinds: []string{ask.NeedApproval}}); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("BASHY_AGENT", "genie-seat")
 	if _, err := ask.Decide(id, ask.Decision{Verdict: ask.VerdictAllow}, ask.DecideOpts{}); err != nil {
-		t.Fatalf("Decide: %v", err)
+		t.Fatalf("delegate Decide: %v", err)
 	}
 	if _, err := approveSrcRecord("yoke", []string{"pkg/ask/store.go"}, id, ""); err == nil || !strings.Contains(err.Error(), "cannot self-approve") {
 		t.Fatalf("an agent's allow authorized a protected edit: %v", err)

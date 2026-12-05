@@ -51,7 +51,13 @@ kind=$1; shift
 bashy=$(dirname "$0")/bashy
 case $kind in
     gotest)    exec env LAUNCHER_IMPL="$(cat "$(dirname "$0")/impl")" sh "$(dirname "$0")/launcher.sh" gotest "$@" ;;
-    human)     exec env BASHY_PRINCIPAL=tester "$bashy" "$@" ;;
+    # The person plays with no agent identity: an inherited one (the gate run
+    # by an agent) would make A-04/A-05's local allow an agent's, refused
+    # without the person's delegation (Sprint 791).
+    human)     exec env -u BASHY_AGENT -u BASHY_AGENT_ID -u WEAVE_AGENT -u BASHY_INSTANCE -u BASHY_INSTANCE_UUID \
+                 -u CLAUDECODE -u CLAUDE_CODE_ENTRYPOINT -u CODEX_SANDBOX -u CODEX_THREAD_ID -u GEMINI_CLI \
+                 -u GOOSE_TERMINAL -u OPENCODE_CLIENT -u CLINE_ACTIVE -u HERMES_AGENT -u KIMI_CODE -u OPENCLAW \
+                 -u AGENT -u AI_AGENT BASHY_PRINCIPAL=tester "$bashy" "$@" ;;
     stranger)  exec env BASHY_PRINCIPAL=mallory "$bashy" "$@" ;;
     agent:?*)  exec env BASHY_PRINCIPAL=tester BASHY_AGENT="${kind#agent:}" "$bashy" "$@" ;;
     *)         echo "session: unknown kind: $kind" >&2; exit 2 ;;
