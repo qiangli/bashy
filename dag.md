@@ -321,6 +321,31 @@ set -eu
 python3 tests/contained-genie-e2e/run.py --evidence "${CONTAINED_GENIE_EVIDENCE:?set a fresh raw log path}"
 ```
 
+### test-team-chain-e2e
+Run the team-chain acceptance test with a fake owner in a fresh Bashy sandbox.
+Use a claimed OCI host with the Bashy base image from tools/bashy-build/image.lock
+loaded. BASHY_TEAM_CHAIN_IMAGE can select another locally built Bashy base.
+Effects: cred, destroy, exec, net, persist, priv, read, write
+
+```bash
+set -eu
+image=${BASHY_TEAM_CHAIN_IMAGE:-$(sed -n 's/^base_image=//p' tools/bashy-build/image.lock)}
+"$BASHY" sandbox image exists "$image" || {
+  printf 'Bashy base image missing: %s\n' "$image" >&2
+  exit 1
+}
+arch=$("$BASHY" sandbox image inspect --format '{{.Architecture}}' "$image")
+artifacts=$(mktemp -d "$PWD/.team-chain-e2e.XXXXXX")
+trap 'rm -rf "$artifacts"' EXIT
+chmod 755 "$artifacts"
+env GOOS=linux GOARCH="$arch" CGO_ENABLED=0 go build -o "$artifacts/bashy" ./cmd/bashy
+env GOOS=linux GOARCH="$arch" CGO_ENABLED=0 go test -c -tags e2e -o "$artifacts/agentos.test" ./internal/agentos
+"$BASHY" sandbox run --rm --pull=never --network=none \
+  --volume "$artifacts:/team-chain:ro" --entrypoint /team-chain/agentos.test \
+  --env BASHY_E2E_SANDBOX=1 --env BASHY_E2E_BIN=/team-chain/bashy \
+  "$image" -test.v -test.run '^TestTeamChainE2E$' -test.timeout 110s
+```
+
 ### test-shaping-real-agent
 Opt-in pre-release Hello World lifecycle through the real shaping delegate.
 Requires `BASHY_REAL_AGENT_E2E=1`, `SHAPING_SMOKE_AGENT=TOOL:MODEL`, and
