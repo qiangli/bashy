@@ -4,9 +4,12 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/qiangli/yoke/pkg/atlas"
 )
@@ -44,12 +47,67 @@ func TestDirectorIsSameNamedCLIAndMCPSchema(t *testing.T) {
 		return "", "", 0
 	}
 	tool := mcpVerbCommand("director", entry)
-	if _, _, code := tool.Run(t.Context(), []string{"--harness", "codex", "--model", "director-small"}, "", ""); code != 0 {
+	for _, flag := range []string{"--harness", "--model", "--json"} {
+		if !strings.Contains(tool.Usage, flag) {
+			t.Errorf("director MCP schema %q lacks CLI argument %s", tool.Usage, flag)
+		}
+	}
+	if _, _, code := tool.Run(t.Context(), []string{"--harness", "codex", "--model", "director-small", "--json"}, "", ""); code != 0 {
 		t.Fatalf("director MCP code = %d", code)
 	}
-	want := []string{bashySelfPath(), "director", "--harness", "codex", "--model", "director-small"}
+	want := []string{bashySelfPath(), "director", "--harness", "codex", "--model", "director-small", "--json"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("director MCP argv = %#v, want %#v", got, want)
+	}
+}
+
+func TestStewardLivenessContinuesDuringLongDirectorTurnAndOnlyOnePassRuns(t *testing.T) {
+	hermeticStewardEnv(t)
+	oldRun := runDirectorInboxPass
+	oldHeartbeat := heartbeatHostStewardSeat
+	oldHeartbeatPoll, oldLivePoll, oldMessagePoll := stewardHeartbeatPoll, stewardLivenessPoll, stewardMessagePoll
+	t.Cleanup(func() {
+		runDirectorInboxPass = oldRun
+		heartbeatHostStewardSeat = oldHeartbeat
+		stewardHeartbeatPoll, stewardLivenessPoll, stewardMessagePoll = oldHeartbeatPoll, oldLivePoll, oldMessagePoll
+	})
+	stewardHeartbeatPoll = 5 * time.Millisecond
+	stewardLivenessPoll = 5 * time.Millisecond
+	stewardMessagePoll = time.Millisecond
+
+	var mu sync.Mutex
+	starts, heartbeats := 0, 0
+	runDirectorInboxPass = func(ctx context.Context, _ string) (string, error) {
+		mu.Lock()
+		starts++
+		mu.Unlock()
+		<-ctx.Done() // a scaled stand-in for a several-minute harness turn
+		return "", ctx.Err()
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	heartbeatHostStewardSeat = func(uint64) error {
+		mu.Lock()
+		heartbeats++
+		n := heartbeats
+		mu.Unlock()
+		if n == 4 {
+			cancel()
+		}
+		return nil
+	}
+	bgCtx, stopBG := context.WithCancel(t.Context())
+	var wg sync.WaitGroup
+	sess := &stewardSession{Agent: "seat-holder", Topic: "role:steward", SeatHeld: true, Epoch: 7}
+	reason, _ := stewardWatch(ctx, bgCtx, &wg, io.Discard, &fakeStewardChatSession{live: true}, sess, stewardStartOptions{})
+	stopBG()
+	wg.Wait()
+	mu.Lock()
+	defer mu.Unlock()
+	if reason != "stop requested" || heartbeats < 4 {
+		t.Fatalf("long director turn stopped liveness: reason=%q heartbeats=%d", reason, heartbeats)
+	}
+	if starts != 1 {
+		t.Fatalf("director passes started during one long turn = %d, want 1", starts)
 	}
 }
 

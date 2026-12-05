@@ -64,7 +64,9 @@ var (
 	startStewardChat = func(ctx context.Context, agent string, opts chat.SessionOptions) (stewardChatSession, error) {
 		return chat.Start(ctx, agent, opts)
 	}
+	stewardHeartbeatPoll = stewardHeartbeatEvery
 	stewardLivenessPoll  = stewardLivenessEvery
+	stewardMessagePoll   = stewardMsgPollEvery
 	runDirectorInboxPass = invokeDirectorInboxPass
 )
 
@@ -202,7 +204,7 @@ func stewardWatch(ctx, bgCtx context.Context, bgWG *sync.WaitGroup, errW io.Writ
 		stewardWatchMessages(bgCtx, errW, s, sess, opt)
 	}()
 
-	heartbeat := time.NewTicker(stewardHeartbeatEvery)
+	heartbeat := time.NewTicker(stewardHeartbeatPoll)
 	defer heartbeat.Stop()
 	alive := time.NewTicker(stewardLivenessPoll)
 	defer alive.Stop()
@@ -288,7 +290,7 @@ func stewardWatchMessages(ctx context.Context, errW io.Writer, s stewardChatSess
 	// three rounds of guessing on live runs. The counts are the other half:
 	// they are what a wrong prime would show up in.
 	fmt.Fprintf(errW, "steward: message watch armed on seat %s and board %s (%d + %d already seen, poll %s)\n",
-		sess.Topic, sess.Agent, len(watch.seenSeat), len(watch.seenBoard), stewardMsgPollEvery)
+		sess.Topic, sess.Agent, len(watch.seenSeat), len(watch.seenBoard), stewardMessagePoll)
 
 	front, ferr := resolveStewardFront(opt.Front)
 	if ferr != nil {
@@ -331,8 +333,16 @@ func stewardWatchMessages(ctx context.Context, errW io.Writer, s stewardChatSess
 		}
 	}
 
-	msgs := time.NewTicker(stewardMsgPollEvery)
+	msgs := time.NewTicker(stewardMessagePoll)
 	defer msgs.Stop()
+	passCtx, cancelPass := context.WithCancel(ctx)
+	var passWG sync.WaitGroup
+	defer func() {
+		cancelPass()
+		passWG.Wait()
+	}()
+	passDone := make(chan struct{}, 1)
+	passRunning := false
 	missed := 0
 	for {
 		select {
@@ -343,7 +353,22 @@ func stewardWatchMessages(ctx context.Context, errW io.Writer, s stewardChatSess
 		if !s.Live() {
 			return
 		}
-		pollDirectorInbox(ctx, errW, sess.Agent)
+		if passRunning {
+			select {
+			case <-passDone:
+				passRunning = false
+			default:
+			}
+		}
+		if !passRunning {
+			passRunning = true
+			passWG.Add(1)
+			go func() {
+				defer passWG.Done()
+				pollDirectorInbox(passCtx, errW, sess.Agent)
+				passDone <- struct{}{}
+			}()
+		}
 		if sphereDirErr == nil {
 			pollSphereInbox(ctx, errW, sphereFront, sphereDir, time.Now().UTC())
 		}
