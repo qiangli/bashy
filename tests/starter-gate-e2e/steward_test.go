@@ -19,7 +19,7 @@ func (g *gate) stewardBinding(t *testing.T) {
 	// The seat disables seeded models. Register the inert steward's model in
 	// its own local catalog through the same verbs a real seat uses.
 	g.cli(t, "b", "model", "add", "gpt5.6-sol", "--provider", "openai", "--kind", "subscription", "--upstream", "gpt5.6-sol")
-	g.cli(t, "b", "agent", "add", directorIdentity, "--tool", "ycode", "--model", "gpt5.6-sol")
+	g.cli(t, "b", "agent", "add", directorIdentity, "--tool", "codex", "--model", "gpt5.6-sol")
 
 	// Resolve, never launch: this regression also runs in native preflight.
 	t.Setenv("BASHY_FLEET_SEEDS", "roster")
