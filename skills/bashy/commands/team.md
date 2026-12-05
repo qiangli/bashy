@@ -17,9 +17,9 @@ or `assistant`, genie included, so a run with no person present still has a
 chain. Custom roles (an architect, a reviewer, a site manager) are grafted
 under that spine and always reach the steward.
 
-**A blocking question goes to `bashy approve request`, not to the console.**
-Nobody reads a question you print. The request lands on the first live link
-of your chain that may answer it.
+A blocking question goes to `bashy approve request`, not to the console: it reaches the first link of your chain that can answer.
+
+Nobody reads a question you print.
 
 ## Read the chain
 
@@ -43,3 +43,15 @@ refusal names the cause and the command that fixes it, and exits non-zero.
 
 A custom role is a board address: `bashy mb send architect:791 "…"` reaches
 its holder, and its role inbox keeps the mail across a handover.
+
+## Templates (YAML)
+
+    bashy team templates                          # shipped starters + saved templates
+    bashy team apply webapp --scope sprint:791    # architect, ux-designer, code-reviewer under conductor:791
+    bashy team save myteam --scope sprint:791     # snapshot this scope's roles for reuse
+
+The shipped starter is `webapp`. Labels get the scope suffix
+(`architect:791`), each role reports to the scope's conductor, and
+`bashy team show --scope sprint:791` totals their point budgets. Apply uses
+the same graft and authority check as `team add`: the conductor of sprint N
+may apply to sprint N only.

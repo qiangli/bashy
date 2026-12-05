@@ -60,6 +60,11 @@ One call replaces the usual probe dance (`uname`/`hostname`/`id`/`env`/
 host**, and a recommended-commands list. Use the reported `bashy_path`
 for later calls.
 
+The same call lists your chain of command (`chain`: your role to the owner,
+with holder and liveness per link; `bashy team chain` shows the same path).
+
+A blocking question goes to `bashy approve request`, not to the console: it reaches the first link of your chain that can answer.
+
 ## Second hop: durable state (kb · inbox · todo)
 
 Everything else on this page helps you *do* the work. These three are the

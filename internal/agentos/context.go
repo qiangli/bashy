@@ -22,6 +22,7 @@ import (
 	"github.com/qiangli/yoke/pkg/chat"
 	"github.com/qiangli/yoke/pkg/handoff"
 	coreskills "github.com/qiangli/yoke/pkg/skills"
+	"github.com/qiangli/yoke/pkg/team"
 )
 
 func isTerminal(f *os.File) bool {
@@ -75,6 +76,40 @@ type contextReport struct {
 	// `bashy inspect actions`. Never omitted: an empty family is a 0, and
 	// script is 0 today because nothing projects that family yet.
 	Actions inspectActionCounts `json:"actions"`
+	// Chain is the caller's path to the owner with holder and liveness per link.
+	Chain *contextChain `json:"chain,omitempty"`
+}
+
+type contextChain struct {
+	Links            []contextChainLink `json:"links,omitempty"`
+	Roles            []string           `json:"roles,omitempty"`
+	Fix              string             `json:"fix,omitempty"`
+	Error            string             `json:"error,omitempty"`
+	BlockingQuestion string             `json:"blocking_question"`
+}
+
+type contextChainLink struct {
+	Label     string `json:"label"`
+	ReportsTo string `json:"reports_to,omitempty"`
+	Scope     string `json:"scope"`
+	Holder    string `json:"holder,omitempty"`
+	Liveness  string `json:"liveness"`
+	Budget    *int32 `json:"budget,omitempty"`
+}
+
+func collectChain() *contextChain {
+	info := team.CallerChainInfo("")
+	out := &contextChain{Roles: info.Roles, Fix: info.Fix, Error: info.Error, BlockingQuestion: info.BlockingQuestion}
+	// Strip the duplicated "team: ...\n  fix: ..." wrapper for plain display.
+	if out.Error != "" {
+		if i := strings.Index(out.Error, "\n"); i >= 0 {
+			out.Error = strings.TrimSpace(out.Error[:i])
+		}
+	}
+	for _, l := range info.Links {
+		out.Links = append(out.Links, contextChainLink{Label: l.Label, ReportsTo: l.ReportsTo, Scope: l.Scope, Holder: l.Holder, Liveness: string(l.Liveness), Budget: l.Budget})
+	}
+	return out
 }
 
 type contextMode struct {
@@ -252,6 +287,7 @@ func collectContext() contextReport {
 		report.Mode.Agent = agent
 	}
 	report = fillContext(report, bashyPath)
+	report.Chain = collectChain()
 	report.Skills = coreskills.Applicable(skillsOptions()...)
 	report.Actions = collectInspectActionCounts()
 	report.Environment, report.EnvironmentRedacted = collectEnvironment()
@@ -560,6 +596,26 @@ func printContextPlain(r contextReport) {
 			}
 			fmt.Printf("  %s%s: %s\n", s.Name, mark, s.Description)
 		}
+	}
+	if r.Chain != nil {
+		fmt.Println("chain:")
+		if r.Chain.Error != "" {
+			fmt.Printf("  chain error: %s\n", r.Chain.Error)
+			if len(r.Chain.Roles) > 0 {
+				fmt.Printf("  roles: %s\n", strings.Join(r.Chain.Roles, ", "))
+			}
+			if r.Chain.Fix != "" {
+				fmt.Printf("  fix: %s\n", r.Chain.Fix)
+			}
+		}
+		for _, l := range r.Chain.Links {
+			if l.Holder != "" {
+				fmt.Printf("  %s: %s (%s)\n", l.Label, l.Holder, l.Liveness)
+			} else {
+				fmt.Printf("  %s (%s)\n", l.Label, l.Liveness)
+			}
+		}
+		fmt.Printf("  %s\n", r.Chain.BlockingQuestion)
 	}
 	a := r.Actions
 	fmt.Printf("actions: command=%d script=%d agent=%d skill=%d (list: bashy inspect actions)\n", a.Command, a.Script, a.Agent, a.Skill)
