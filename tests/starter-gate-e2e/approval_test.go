@@ -64,7 +64,7 @@ func (g *gate) shapeCaller() shape.Caller {
 	return shape.Caller{Principal: g.owners["c"].Email, Actor: "contractor", RepresentedUser: g.owners["c"].Email}
 }
 func (g *gate) ownerGoCache(t *testing.T, side string) {
-	cacheCmd := exec.CommandContext(g.ctx, provisionedBashy(), "go", "env", "-json", "GOCACHE", "GOMODCACHE")
+	cacheCmd := exec.CommandContext(g.ctx, provisionedBashy(t), "go", "env", "-json", "GOCACHE", "GOMODCACHE")
 	cacheCmd.Dir = g.root
 	var caches map[string]string
 	if err := json.Unmarshal([]byte(g.must(t, "provisioned Go cache locations", capture(cacheCmd, nil))), &caches); err != nil {

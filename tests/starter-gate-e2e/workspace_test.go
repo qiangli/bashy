@@ -13,7 +13,7 @@ import (
 // Extend a private copy of the supplied workspace to include adapter modules.
 // The live bashy/yoke selections and all sibling overrides remain authoritative.
 func (g *gate) workspaceEnv(t *testing.T) []string {
-	cmd := exec.CommandContext(g.ctx, provisionedBashy(), "go", "env", "GOWORK")
+	cmd := exec.CommandContext(g.ctx, provisionedBashy(t), "go", "env", "GOWORK")
 	cmd.Dir = g.root
 	if os.Getenv("STARTER_GATE_LOCAL_CLONE") != "" {
 		cmd.Env = append(os.Environ(), "BASHY_OFFLINE=1")
