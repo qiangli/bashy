@@ -41,6 +41,7 @@ type caseResult struct {
 	Name    string  `json:"name"`
 	Status  string  `json:"status"`
 	Seconds float64 `json:"seconds"`
+	Reason  string  `json:"reason,omitempty"`
 }
 type judgment struct {
 	Name   string `json:"name"`
@@ -76,6 +77,7 @@ type gate struct {
 	approvalScript                                                                                       string
 	toolSent                                                                                             bool
 	questionMode                                                                                         bool
+	stewardLog                                                                                           string
 }
 type owner struct{ Email, ID, Token, name, home, state, control string }
 type result struct {
@@ -157,8 +159,8 @@ func TestGate(t *testing.T) {
 	if mode == "" {
 		t.Skip("run the starter gate dag")
 	}
-	if mode != "native" {
-		t.Fatal("STARTER_GATE_MODE must be native")
+	if mode != "native" && mode != "seated" {
+		t.Fatal("STARTER_GATE_MODE must be native or seated")
 	}
 	root, _ := filepath.Abs("../..")
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Minute)
@@ -196,13 +198,26 @@ func TestGate(t *testing.T) {
 		fn   func(*testing.T)
 	}{
 		{"build", g.build}, {"starter", g.prepareStarter}, {"setup", g.setup}, {"base_contract", g.baseContract}, {"before_change", g.beforeChange},
-		{"director_tools", g.directorTools}, {"admin_asks_contractor", g.adminAsks}, {"dispatch_zero_model", g.dispatch},
+		{"director_tools", g.directorTools}, {"admin_asks_contractor", g.adminAsks}, {"vacant_steward_refused", g.vacantSteward}, {"steward_live", g.startSteward}, {"dispatch_zero_model", g.dispatch},
 		{"harness_question", g.harnessQuestion},
 		{"verify_preview", g.verifyPreview}, {"meet_discussion", g.meetDiscussion}, {"approval_by_genie", g.approval}, {"after_change", g.afterChange},
 	}
 	for _, s := range stages {
+		if mode == "native" && (s.name == "steward_live" || s.name == "dispatch_zero_model" || s.name == "harness_question" || s.name == "verify_preview" || s.name == "meet_discussion" || s.name == "approval_by_genie" || s.name == "after_change") {
+			reason := "requires a live steward in an isolated OS scope; run the container lane after R6k"
+			g.evidence.Cases = append(g.evidence.Cases, caseResult{Name: s.name, Status: "NOT_RUN", Reason: reason})
+			t.Logf("NOT_RUN %s: %s", s.name, reason)
+			continue
+		}
 		if !g.step(s.name, s.fn) {
 			return
+		}
+	}
+	if mode == "native" {
+		for _, name := range []string{"start-cap", "no-approval", "no-delegation", "no-identity"} {
+			reason := "seated workflow mutation; not covered by native preflight"
+			g.evidence.Cases = append(g.evidence.Cases, caseResult{Name: "negative/" + name, Status: "NOT_RUN", Reason: reason})
+			t.Logf("NOT_RUN negative/%s: %s", name, reason)
 		}
 	}
 }

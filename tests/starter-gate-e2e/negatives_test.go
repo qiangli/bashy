@@ -2,6 +2,7 @@ package startergate
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -11,8 +12,8 @@ import (
 )
 
 func TestNegatives(t *testing.T) {
-	if os.Getenv("STARTER_GATE_MODE") == "" {
-		t.Skip("run the starter gate dag")
+	if os.Getenv("STARTER_GATE_MODE") != "seated" {
+		t.Skip("workflow mutations require the isolated seated lane; native is preflight only")
 	}
 	for _, mutation := range []string{"start-cap", "no-approval", "no-delegation", "no-identity"} {
 		t.Run(mutation, func(t *testing.T) {
@@ -23,7 +24,10 @@ func TestNegatives(t *testing.T) {
 			}
 			cmd := exec.CommandContext(t.Context(), exe, "-test.run=^TestGate$", "-test.v", "-test.timeout=15m")
 			cmd.Env = append(os.Environ(), "STARTER_GATE_MUTATION="+mutation, "STARTER_GATE_EVIDENCE="+path)
-			r := capture(cmd, nil)
+			r := result{err: errors.New("validate the isolated container's negative evidence")}
+			if os.Getenv("STARTER_GATE_NEGATIVES_READ_ONLY") != "1" {
+				r = capture(cmd, nil)
+			}
 			if r.err == nil {
 				t.Fatal("negative gate unexpectedly exited zero:", r.detail())
 			}

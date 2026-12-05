@@ -1,4 +1,4 @@
-// Run the native DAG in a Linux image derived from the locked Bashy base.
+// Run the seated DAG in a Linux image derived from the locked Bashy base.
 package main
 
 import (
@@ -79,7 +79,11 @@ func run() error {
 	}
 	defer os.RemoveAll(dir)
 	// No arbitrary image override: the repository's Bashy base is authoritative.
-	recipe := "FROM " + lock["base_digest"] + "\nWORKDIR /work\nENTRYPOINT [\"/bashy\"]\n"
+	// A real container account, independent of the host's home and registry.
+	if err := os.WriteFile(filepath.Join(dir, "passwd"), []byte("root:x:0:0:root:/root:/bashy\ngate:x:10001:10001:Gate:/gate/account:/bashy\n"), 0644); err != nil {
+		return err
+	}
+	recipe := "FROM " + lock["base_digest"] + "\nCOPY passwd /etc/passwd\nWORKDIR /work\nENTRYPOINT [\"/bashy\"]\n"
 	if err := os.WriteFile(filepath.Join(dir, "Containerfile"), []byte(recipe), 0600); err != nil {
 		return err
 	}
@@ -91,7 +95,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	args := []string{"oci", "run", "--rm", "--userns=keep-id:uid=10001,gid=10001", "--user", "10001:10001", "-v", filepath.Dir(root) + ":" + filepath.Dir(root) + ":rw", "-v", filepath.Dir(evidence) + ":/evidence:rw", "-w", root, "-e", "STARTER_GATE_EVIDENCE=/evidence/" + filepath.Base(evidence)}
+	args := []string{"oci", "run", "--rm", "--userns=keep-id:uid=10001,gid=10001", "--user", "10001:10001", "--passwd=false", "--tmpfs", "/gate:rw,mode=1777", "-v", filepath.Dir(root) + ":" + filepath.Dir(root) + ":rw", "-v", filepath.Dir(evidence) + ":/evidence:rw", "-w", root, "-e", "HOME=/gate/account", "-e", "USER=gate"}
 	for _, key := range []string{"STARTER_GATE_STARTER"} {
 		if p := os.Getenv(key); p != "" {
 			p, err = filepath.Abs(p)
@@ -101,9 +105,23 @@ func run() error {
 			args = append(args, "-v", p+":"+p+":ro", "-e", key+"="+p)
 		}
 	}
-	args = append(args, strings.TrimSpace(string(id)), "dag", "-f", "tests/starter-gate-e2e/dag.md", "native")
-	if err := call(args...); err != nil {
-		return err
+	for _, mutation := range []string{"", "start-cap", "no-approval", "no-delegation", "no-identity"} {
+		path := evidence
+		if mutation != "" {
+			path += "." + mutation + ".json"
+		}
+		if _, err := os.Stat(path); !os.IsNotExist(err) {
+			return fmt.Errorf("workflow evidence already exists or is inaccessible: %s", path)
+		}
+		runArgs := append([]string(nil), args...)
+		runArgs = append(runArgs, "-e", "STARTER_GATE_EVIDENCE=/evidence/"+filepath.Base(path), "-e", "STARTER_GATE_MUTATION="+mutation, strings.TrimSpace(string(id)), "dag", "-f", "tests/starter-gate-e2e/dag.md", "seated")
+		err := call(runArgs...)
+		if mutation == "" && err != nil {
+			return fmt.Errorf("seated workflow failed: %w", err)
+		}
+		if mutation != "" && err == nil {
+			return fmt.Errorf("negative %s unexpectedly passed", mutation)
+		}
 	}
 	data, err := os.ReadFile(evidence)
 	if err != nil {
@@ -112,12 +130,34 @@ func run() error {
 	var result struct {
 		Result   string `json:"result"`
 		Platform string `json:"platform"`
+		Mode     string `json:"mode"`
+		Cases    []struct {
+			Name   string `json:"name"`
+			Status string `json:"status"`
+		} `json:"cases"`
 	}
 	if err := json.Unmarshal(data, &result); err != nil {
 		return err
 	}
-	if result.Result != "PASS" || !strings.HasPrefix(result.Platform, "linux/") {
-		return fmt.Errorf("container did not produce Linux PASS evidence: %s", data)
+	if result.Result != "PASS" || result.Mode != "seated" || !strings.HasPrefix(result.Platform, "linux/") {
+		return fmt.Errorf("container did not produce seated Linux PASS evidence: %s", data)
 	}
-	return nil
+	passed := map[string]bool{}
+	for _, c := range result.Cases {
+		if c.Status != "PASS" {
+			return fmt.Errorf("container case %s was %s", c.Name, c.Status)
+		}
+		passed[c.Name] = true
+	}
+	for _, name := range []string{"vacant_steward_refused", "steward_live", "dispatch_zero_model", "harness_question", "approval_by_genie", "after_change"} {
+		if !passed[name] {
+			return fmt.Errorf("container lacks passing case %s", name)
+		}
+	}
+	// Reuse the gate's exact negative assertions, against the four files from
+	// separate containers. This mode never launches a workflow on the host.
+	verify := exec.Command(bashy, "go", "test", "./tests/starter-gate-e2e", "-run", "^TestNegatives$", "-count=1", "-v")
+	verify.Env = append(os.Environ(), "STARTER_GATE_MODE=seated", "STARTER_GATE_NEGATIVES_READ_ONLY=1", "STARTER_GATE_EVIDENCE="+evidence)
+	verify.Stdout, verify.Stderr = os.Stdout, os.Stderr
+	return verify.Run()
 }
