@@ -84,3 +84,42 @@ cache settings are not inherited. `STARTER_GATE_STARTER` selects fixture data.
 Container execution requires network access for provisioning. The launcher
 refuses native preflight evidence as a seated Linux PASS. Native remains the
 default.
+
+## Pack recipes
+
+The same container launcher also runs `recipe-aoc`, `recipe-solo` and
+`recipe-owner-admin`, then `recipe-solo-no-owner-delegation`. The original
+seven workflows retain their inputs and verdict grouping. Recipe failures are
+reported by stage and do not stop later workflows. An unsupported self-request
+or owner dispatch is a product finding, never bypassed by the fixture.
+
+Recipes select the starter's `pack` and the named seats row in place. Missing
+admin/contractor roles use the owner's existing HOME and account configuration;
+no additional transport, sandbox or runner is introduced. The pack `request`
+target supplies the actual chat text. After activation and `after_change`, the
+asking seat loads the shop and price sheet, the pack `judge` target must return
+38 and 7 passing checks, and a measured result row is retained. The actual
+command record is passed through the pack `scrub` target (which invokes
+`scrub.bsh`) and `publish-scratch` with `PUBLISH=scratch`; published bytes must
+match the scrubbed artifact. Evidence retains that artifact, the selected seats,
+all pack file hashes, named stages and explicit fake-layer disclosure.
+
+Every invocation uses `-count=1`, and pack targets use `--force`. Every regular
+pack file contributes to the digest; a mid-run edit refuses evidence and asks
+for a rerun. The answer-key patch is used only by the existing gate stand-in.
+The pack never reads it. Full recipe PASS requires the Linux container lane;
+launcher unit tests and native preflight are insufficient.
+# Four-seat visitor recipe
+
+`recipe-visitor-aoc` selects only the v0.4 row source from the real-run pack;
+the price rows retain v0.3. Its stand-in patch lives in starter fixture data.
+The visitor opens the shipped website shaping layer, then calls `site_request`
+on the direct loopback site MCP with no stamp. The server uses `--outpost`
+and an isolated offline public-app registration so the caller is anonymous,
+not the local owner. No daemon or satellite ingress is exercised. All seven
+shape tools must refuse that caller. Site read-tool success is not claimed.
+
+`recipe-visitor-aoc-questions-off` must fail at `visitor_question`, with the
+specific opt-out refusal, unchanged circle-store HEAD and no visitor room.
+The manager runs both rows in the container lane; local package tests are
+input/launcher checks, not end-to-end evidence.

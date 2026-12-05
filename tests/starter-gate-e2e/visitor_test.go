@@ -1,0 +1,242 @@
+package startergate
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+)
+
+func freeVisitorAddress(t *testing.T) string {
+	t.Helper()
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := l.Addr().String()
+	_ = l.Close()
+	return addr
+}
+
+// Processes are confined to fixture homes and die before the fixture is removed.
+func (g *gate) visitorProcess(t *testing.T, name string, cmd *exec.Cmd, address string) {
+	t.Helper()
+	log, err := os.Create(filepath.Join(g.scratch, name+".log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd.Stdout, cmd.Stderr = log, log
+	if err := cmd.Start(); err != nil {
+		log.Close()
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+	g.t.Cleanup(func() {
+		_ = cmd.Process.Kill()
+		select {
+		case <-done:
+		case <-time.After(5 * time.Second):
+		}
+		_ = log.Close()
+	})
+	for deadline := time.Now().Add(30 * time.Second); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
+		select {
+		case err := <-done:
+			b, _ := os.ReadFile(log.Name())
+			t.Fatalf("%s stopped: %v %s", name, err, b)
+		default:
+		}
+		c, err := net.DialTimeout("tcp", address, 100*time.Millisecond)
+		if err == nil {
+			c.Close()
+			return
+		}
+	}
+	b, _ := os.ReadFile(log.Name())
+	t.Fatalf("%s did not listen: %s", name, b)
+}
+
+func (g *gate) visitorApp(t *testing.T, args ...string) string {
+	t.Helper()
+	cmd := exec.CommandContext(g.ctx, filepath.Join(g.appDir, "bin", g.starter.Binary), args...)
+	cmd.Dir = g.appDir
+	cmd.Env = append(systemEnv(), "HOME="+g.owners["a"].home, "USERPROFILE="+g.owners["a"].home)
+	g.recordAction("a", cmd.Args)
+	return g.must(t, "shop "+args[0], capture(cmd, nil))
+}
+
+func (g *gate) visitorSiteSetup(t *testing.T) {
+	g.visitorApp(t, "load", filepath.Join(g.appDir, g.starter.ShopData), "--json")
+	raw := g.visitorApp(t, "start", "--json")
+	var started struct {
+		URL string `json:"url"`
+	}
+	if json.Unmarshal([]byte(raw), &started) != nil || started.URL == "" {
+		t.Fatalf("shop start: %s", raw)
+	}
+	g.t.Cleanup(func() {
+		cmd := exec.Command(filepath.Join(g.appDir, "bin", g.starter.Binary), "stop")
+		cmd.Env = append(systemEnv(), "HOME="+g.owners["a"].home, "USERPROFILE="+g.owners["a"].home)
+		_ = cmd.Run()
+	})
+	layer := filepath.Join(g.scratch, "site-layer")
+	script := filepath.Join(g.root, "examples", "shaping", "website", "website.bsh")
+	g.cli(t, "c", "--bashsharp", script, "enable", layer, "--site", started.URL, "--title", "Starter shop")
+	config := filepath.Join(layer, "site.json")
+	data, err := os.ReadFile(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cfg map[string]any
+	if err := json.Unmarshal(data, &cfg); err != nil {
+		t.Fatal(err)
+	}
+	cfg["visitor_questions"] = g.evidence.Mutation != "visitor-questions-off"
+	writeJSON(t, config, cfg)
+	build := g.appCommand(layer, "go", "build", "-o", filepath.Join(layer, "site-layer"), ".")
+	build.Env = append(build.Env, "GOWORK=off")
+	g.must(t, "build shipped website layer", capture(build, nil))
+	address := freeVisitorAddress(t)
+	layerCmd := exec.CommandContext(g.ctx, filepath.Join(layer, "site-layer"), "-addr", address)
+	layerCmd.Dir, layerCmd.Env = layer, g.command(g.ctx, "c", nil).Env
+	g.visitorProcess(t, "website-layer", layerCmd, address)
+	g.siteURL = "http://" + address
+	g.cli(t, "c", "app", "add", "starter", "--set", "type=shaped", "--set", "source="+g.appDir, "--set", "shaping.kind=cli")
+	g.cli(t, "c", "shape", "scope", "set", "edit", "--app", "starter", "--email", g.owners["a"].Email)
+	// --outpost determines the caller tier from a stamp. No stamp => anonymous.
+	// Without it, loopback is the local OWNER and would invalidate this test.
+	_, port, _ := net.SplitHostPort(address)
+	offline := exec.CommandContext(g.ctx, filepath.Join(g.bin, executable("outpost")), "apps", "add", "starter", "--scheme", "http", "--port", port, "--offline", "--json")
+	offline.Env, offline.Dir = g.command(g.ctx, "c", nil).Env, g.owners["c"].home
+	g.must(t, "isolated offline public-site registration (no daemon)", capture(offline, nil))
+	g.evidence.Cases = append(g.evidence.Cases, caseResult{Name: "public_site_offline_registration", Status: "PASS"})
+	address = freeVisitorAddress(t)
+	server := g.command(g.ctx, "c", nil, "mcp", "serve", "--transport", "http", "--listen", address, "--tools", "site", "--site-dir", layer, "--site-app", "starter", "--outpost")
+	g.visitorProcess(t, "site-mcp", server, address)
+	g.evidence.Cases = append(g.evidence.Cases, caseResult{Name: "site_mcp_unsigned_transport", Status: "PASS"})
+	g.siteMCPURL = "http://" + address + "/mcp"
+	question, err := os.ReadFile(filepath.Join(g.appDir, g.pack.Source.Question))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The scenario file follows its question with a parenthetical fixture note.
+	g.visitorQuestion, _, _ = strings.Cut(strings.TrimSpace(string(question)), "\n")
+	g.evidence.Decisions["site_setup"] = "website enable + shipped layer binary + offline public app registration + site MCP --outpost; direct unsigned loopback; no outpost daemon or satellite ingress"
+}
+
+func (g *gate) visitorOpenSite(t *testing.T) {
+	// The fourth fake account has no circle membership. Its public request carries
+	// no bearer credential or identity stamp, exactly like an anonymous visitor.
+	g.recordAction("v", []string{"GET", g.siteURL})
+	client := &http.Client{Timeout: 10 * time.Second}
+	resp, err := client.Get(g.siteURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	b, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil || resp.StatusCode != 200 || !strings.Contains(string(b), "_shaping/") {
+		t.Fatalf("visitor did not open the shaped shop: status=%d err=%v", resp.StatusCode, err)
+	}
+}
+
+func (g *gate) visitorMCP(t *testing.T) *mcp.ClientSession {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(g.ctx, 60*time.Second)
+	t.Cleanup(cancel)
+	client := mcp.NewClient(&mcp.Implementation{Name: "fake-visitor", Version: "1"}, nil)
+	cs, err := client.Connect(ctx, &mcp.StreamableClientTransport{Endpoint: g.siteMCPURL}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = cs.Close() })
+	return cs
+}
+
+func (g *gate) visitorBoundary(t *testing.T) {
+	cs := g.visitorMCP(t)
+	// A read-only shaping call is refused at the anonymous tier, proving this
+	// client did not accidentally inherit the serving owner's loopback authority.
+	for _, tool := range []struct {
+		name string
+		args map[string]any
+	}{
+		{"shape_pull", map[string]any{}}, {"shape_push", map[string]any{"base_revision": "fixture", "patch": "fixture", "why": "boundary probe", "expect": "refusal", "agent": "fake-visitor"}},
+		{"shape_wish", map[string]any{"request": "boundary probe"}}, {"shape_verify", map[string]any{"id": "fixture"}}, {"shape_preview", map[string]any{"id": "fixture"}},
+		{"shape_approve", map[string]any{"id": "fixture"}}, {"shape_undo", map[string]any{}},
+	} {
+		probe, err := cs.CallTool(g.ctx, &mcp.CallToolParams{Name: tool.name, Arguments: tool.args})
+		text := ""
+		if probe != nil {
+			for _, c := range probe.Content {
+				if c, ok := c.(*mcp.TextContent); ok {
+					text += c.Text
+				}
+			}
+		}
+		if err != nil || probe == nil || !probe.IsError || !strings.Contains(text, "anonymous") || !strings.Contains(text, "refused") {
+			t.Fatalf("%s anonymous boundary not proved: %v %s", tool.name, err, text)
+		}
+	}
+}
+
+func (g *gate) visitorAsk(t *testing.T) {
+	cs := g.visitorMCP(t)
+	before := strings.TrimSpace(g.git(t, "-C", g.repo, "for-each-ref", "--format=%(refname) %(objectname)"))
+	g.recordAction("v", []string{"site_request", g.visitorQuestion})
+	result, err := cs.CallTool(g.ctx, &mcp.CallToolParams{Name: "site_request", Arguments: map[string]any{"question": g.visitorQuestion, "page": "/"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := ""
+	for _, c := range result.Content {
+		if c, ok := c.(*mcp.TextContent); ok {
+			text += c.Text
+		}
+	}
+	if g.evidence.Mutation == "visitor-questions-off" {
+		after := strings.TrimSpace(g.git(t, "-C", g.repo, "for-each-ref", "--format=%(refname) %(objectname)"))
+		rooms, _ := filepath.Glob(filepath.Join(g.owners["c"].home, ".bashy", "meet", "visitor-questions-*"))
+		if !result.IsError || !strings.Contains(text, "does not take visitor questions") || before != after || len(rooms) != 0 {
+			t.Fatalf("visitor opt-out failed: %s storeChanged=%v rooms=%d", text, before != after, len(rooms))
+		}
+		g.evidence.Decisions["visitor_opt_out"] = "refused at site_request; circle store HEAD unchanged; zero local visitor rooms; no admin/contractor send"
+		t.Fatal("workflow FAIL at visitor_question: visitor questions disabled; no message sent")
+	}
+	var receipt struct {
+		Accepted bool   `json:"accepted"`
+		Ref      string `json:"request_ref"`
+	}
+	if result.IsError || json.Unmarshal([]byte(text), &receipt) != nil || !receipt.Accepted || receipt.Ref == "" {
+		t.Fatalf("site_request failed: %s", text)
+	}
+	rooms, err := filepath.Glob(filepath.Join(g.owners["c"].home, ".bashy", "meet", "visitor-questions-*"))
+	if err != nil || len(rooms) != 1 {
+		t.Fatalf("visitor room count=%d err=%v", len(rooms), err)
+	}
+	g.visitorRoom = filepath.Base(rooms[0])
+	g.evidence.Decisions["visitor_question"] = fmt.Sprintf("accepted request %s into %s; anonymous client", receipt.Ref, g.visitorRoom)
+}
+
+func (g *gate) visitorRead(t *testing.T) {
+	g.cli(t, "a", "inbox", "--peek")
+	raw := g.cli(t, "a", "meet", "read", g.visitorRoom, "--as", g.owners["a"].ID, "--peek", "--json")
+	if strings.Count(raw, g.visitorQuestion) != 1 {
+		t.Fatalf("admin did not read exactly one visitor question: %s", raw)
+	}
+	if _, err := os.Stat(filepath.Join(g.scratch, "harness-receipt")); !os.IsNotExist(err) {
+		t.Fatal("visitor question dispatched harness before admin contact chat")
+	}
+	g.evidence.Decisions["admin_reads_question"] = "admin read exactly one quoted visitor question through inbox / meet read before contact chat"
+}

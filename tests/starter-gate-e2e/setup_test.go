@@ -93,7 +93,28 @@ func (g *gate) setup(t *testing.T) {
 	g.git(t, "init", "--bare", "--initial-branch=main", g.repo)
 	fake, owners := seedOwners(g.t)
 	g.owners = owners
-	for _, side := range []string{"a", "b", "c"} {
+	if g.recipeName == "visitor-aoc" {
+		g.owners["v"] = &owner{Email: "visitor@example.invalid", ID: "p-visitor", Token: fake.AddOwner("visitor@example.invalid")}
+		g.setupOwner(t, "v", fake.URL())
+	}
+	if g.pack != nil {
+		if _, ok := g.row["admin"]; !ok {
+			g.owners["a"] = g.owners["c"]
+		}
+		if _, ok := g.row["contractor"]; !ok {
+			g.owners["b"] = g.owners["c"]
+		}
+	}
+	seen := map[*owner]bool{}
+	sides := []string{"a", "b", "c"}
+	if g.pack != nil {
+		sides = []string{"c", "a", "b"}
+	}
+	for _, side := range sides {
+		if seen[g.owners[side]] {
+			continue
+		}
+		seen[g.owners[side]] = true
 		g.setupOwner(t, side, fake.URL())
 	}
 	// Outpost pairing is already staged by setupOwner; keep fake alive for whole gate via g.t cleanup.
@@ -102,8 +123,13 @@ func (g *gate) setup(t *testing.T) {
 	// Circle storage must be set before meet open; use the shipped verify/set path.
 	g.cli(t, "a", "profile", "storage", "set", circle, "--address", g.address)
 	g.cli(t, "a", "profile", "storage", "verify", circle, "--json")
-	g.invite(t, "b")
-	g.invite(t, "c")
+	seen = map[*owner]bool{g.owners["a"]: true}
+	for _, side := range []string{"b", "c"} {
+		if !seen[g.owners[side]] {
+			g.invite(t, side)
+			seen[g.owners[side]] = true
+		}
+	}
 	g.sync(t, "a", "b", "c")
 }
 
@@ -201,19 +227,36 @@ func (g *gate) git(t *testing.T, args ...string) string {
 }
 func (g *gate) command(ctx context.Context, side string, extra []string, args ...string) *exec.Cmd {
 	o := g.owners[side]
+	if g.pack != nil {
+		g.recordAction(side, args)
+	}
 	bin := g.bin
+	fleetRoot := filepath.Join(o.home, "fleet")
+	if g.soloRecipe() {
+		// BashyDelegate deliberately drops BASHY_FLEET_DIR; use the default
+		// seat-local catalog so the child resolves the same stand-in binding.
+		fleetRoot = filepath.Join(o.home, ".config", "bashy")
+	}
 	path := os.Getenv("PATH")
 	env := append(gitEnv(), override, "PATH="+bin+string(os.PathListSeparator)+path,
 		"HOME="+o.home, "USERPROFILE="+o.home, "APPDATA="+filepath.Join(o.home, "config"),
 		"LOCALAPPDATA="+filepath.Join(o.home, "cache"), "XDG_CONFIG_HOME="+filepath.Join(o.home, "config"),
 		"XDG_CACHE_HOME="+filepath.Join(o.home, "cache"),
 		"USER="+o.name, "LOGNAME="+o.name, "USERNAME="+o.name, "BASHY_HOME="+filepath.Join(o.home, "bashy"),
-		"BASHY_FLEET_DIR="+filepath.Join(o.home, "fleet"), "BASHY_ASK_DIR="+filepath.Join(o.home, ".bashy", "ask"),
+		"BASHY_FLEET_DIR="+fleetRoot, "BASHY_ASK_DIR="+filepath.Join(o.home, ".bashy", "ask"),
 		"BASHY_ADAPTERS_ROOT="+bin, "BASHY_ADAPTER_CACHE="+filepath.Join(bin, "cache"),
 		"BASHY_CLOUDBOX_URL="+o.control, "BASHY_FLEET_TOKEN="+o.Token,
 		"BASHY_OFFLINE=1", "BASHY_FORCE_AGENT_SHELL=0", "BASHY_HINTS=off", "BASHY_ASK_NO_SOCKET=1",
 		"GIT_CONFIG_GLOBAL="+filepath.Join(o.home, "gitconfig"), "BASHY_FLEET_SEEDS=roster")
 	env = append(env, "OPENAI_BASE_URL="+g.model.URL+"/v1", "OPENAI_API_KEY=fixture", "GENIE_EXTERNAL_MODEL=fixture", "GENIE_MODEL_ID=fixture", "GENIE_EXTERNAL_CONTEXT=32768", "GENIE_TOOLCHAINS=none")
+	if g.pack != nil {
+		role := map[string]string{"a": "admin", "b": "contractor", "c": "owner"}[side]
+		seat, ok := g.row[role]
+		if !ok {
+			seat = g.row["owner"]
+		}
+		env = append(env, "GENIE_MODEL_ID="+seat.Model)
+	}
 	if g.mode == "seated" {
 		env = append(env, "BASHY_HOST_ID=starter-gate-container")
 	}

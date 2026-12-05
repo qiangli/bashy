@@ -63,7 +63,7 @@ func (g *gate) build(t *testing.T) {
 	cmd.Env = buildEnv
 	g.must(t, "build workspace adapters", capture(cmd, nil))
 	args = []string{"go", "build", "-o", filepath.Join(g.bin, "cache", "toolchain") + string(os.PathSeparator)}
-	for _, verb := range []string{"go", "node", "npm"} {
+	for _, verb := range []string{"go", "node", "npm", "git-scm"} {
 		dir := filepath.Join(g.bin, "toolchain", verb)
 		if err := os.MkdirAll(dir, 0755); err != nil {
 			t.Fatal(err)
@@ -78,6 +78,26 @@ func (g *gate) build(t *testing.T) {
 	cmd.Dir = filepath.Join(g.root, "toolchain")
 	cmd.Env = buildEnv
 	g.must(t, "build provisioned tool adapters", capture(cmd, nil))
+	// Pack steps call jq and mktemp, which the candidate serves as optional
+	// adapters (optional/jq, optional/mktemp): stage and prebuild them like the
+	// toolchain adapters above. In-process verbs (cat, grep, mkdir, mv, rm) and
+	// the yoke adapters (dag, conform) need nothing here.
+	args = []string{"go", "build", "-o", filepath.Join(g.bin, "cache", "optional") + string(os.PathSeparator)}
+	for _, verb := range []string{"jq", "mktemp"} {
+		dir := filepath.Join(g.bin, "optional", verb)
+		if err := os.MkdirAll(dir, 0755); err != nil {
+			t.Fatal(err)
+		}
+		copyFile(t, g, filepath.Join(g.root, "optional", verb, verb+".bsh"), filepath.Join(dir, verb+".bsh"), 0644)
+		args = append(args, "./"+verb)
+	}
+	if err := os.MkdirAll(filepath.Join(g.bin, "cache", "optional"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	cmd = exec.CommandContext(g.ctx, provisionedBashy(t), args...)
+	cmd.Dir = filepath.Join(g.root, "optional")
+	cmd.Env = buildEnv
+	g.must(t, "build optional pack adapters", capture(cmd, nil))
 	for _, name := range []string{"fix-hub-storage", "fix-recipient-membership"} {
 		copyFile(t, g, filepath.Join(g.root, "examples", "circle-storage", name+".bsh"), filepath.Join(g.bin, name+".bsh"), 0644)
 	}
@@ -100,6 +120,9 @@ func (g *gate) prepareStarter(t *testing.T) {
 	if err = yaml.Unmarshal(b, &g.starter); err != nil {
 		t.Fatal(err)
 	}
+	if g.recipeName != "" {
+		g.readRecipe(t)
+	}
 	s := g.starter
 	if s.Repo == "" || s.AppCommit == "" || s.SpecCommit == "" || s.FirstMessage == "" || s.BaseChecks < 1 || s.ChangeChecks < 1 {
 		t.Fatal("starter data is incomplete")
@@ -119,6 +142,19 @@ func (g *gate) prepareStarter(t *testing.T) {
 	if err = os.WriteFile(filepath.Join(g.appDir, s.ChangeContract), []byte(contract), 0644); err != nil {
 		t.Fatal(err)
 	}
+	if g.recipeName == "visitor-aoc" {
+		for _, path := range []string{g.pack.Source.Question, g.pack.Source.Request, g.pack.Source.Sheet} {
+			data := g.git(t, "-C", g.appDir, "show", s.SpecCommit+":"+path)
+			dest := filepath.Join(g.appDir, path)
+			if err := os.MkdirAll(filepath.Dir(dest), 0755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(dest, []byte(data), 0644); err != nil {
+				t.Fatal(err)
+			}
+			g.git(t, "-C", g.appDir, "add", "--", path)
+		}
+	}
 	g.git(t, "-C", g.appDir, "checkout", "-b", "starter-base")
 	g.git(t, "-C", g.appDir, "add", "--", s.ChangeContract)
 	g.git(t, "-C", g.appDir, "commit", "-m", "fixture: overlay the pinned change contract")
@@ -129,6 +165,9 @@ func (g *gate) prepareStarter(t *testing.T) {
 	g.git(t, "clone", "--no-hardlinks", g.appDir, g.candidateDir)
 	copyFile(t, g, filepath.Join(g.appDir, s.ChangeContract), filepath.Join(g.candidateDir, s.ChangeContract), 0644)
 	g.buildApp(t, g.appDir)
+	if g.pack != nil {
+		g.starter.FirstMessage = strings.TrimSpace(g.packStep(t, "request"))
+	}
 }
 func (g *gate) appCommand(dir string, args ...string) *exec.Cmd {
 	cmd := exec.CommandContext(g.ctx, filepath.Join(g.bin, executable("bashy")), args...)
@@ -200,18 +239,21 @@ func (g *gate) afterChange(t *testing.T) {
 		t.Fatal("served app fails the change contract")
 	}
 }
-func (g *gate) directorTools(t *testing.T) {
-	g.cli(t, "b", "tools", "set", "codex", "--set", "cli.binary="+filepath.Join(g.bin, executable("harness")))
+func (g *gate) harnessTools(t *testing.T) {
+	g.cli(t, g.shapingSeat(), "tools", "set", "codex", "--set", "cli.binary="+filepath.Join(g.bin, executable("harness")))
 	cfg := map[string]string{"git": gitBin(t), "candidate": g.candidateDir, "patch": filepath.Join(g.starterDir, g.starter.Patch), "receipt": filepath.Join(g.scratch, "harness-receipt")}
 	b, _ := json.Marshal(cfg)
 	if err := os.WriteFile(filepath.Join(g.bin, executable("harness"))+".json", b, 0600); err != nil {
 		t.Fatal(err)
 	}
+}
+func (g *gate) directorTools(t *testing.T) {
+	g.harnessTools(t)
 	cap := "4"
 	if g.evidence.Mutation == "start-cap" {
 		cap = "1"
 	}
-	raw := g.cli(t, "b", "director", "--harness", "codex", "--model", "controlled", "--identity", directorIdentity, "--start-cap", cap, "--start-period", "1h", "--harness-timeout", "2m", "--json")
+	raw := g.cli(t, "b", "director", "--harness", "codex", "--model", g.directorModel(), "--identity", directorIdentity, "--start-cap", cap, "--start-period", "1h", "--harness-timeout", "2m", "--json")
 	var c struct {
 		Tools    []string `json:"tools"`
 		StartCap int      `json:"start_cap"`
@@ -225,11 +267,12 @@ func (g *gate) directorTools(t *testing.T) {
 	}
 }
 func (g *gate) adminAsks(t *testing.T) {
-	g.cli(t, "a", "chat", "send", g.owners["b"].ID, g.starter.FirstMessage)
-	g.cli(t, "b", "inbox", "--peek")
-	raw := g.cli(t, "b", "chat", "read", g.owners["a"].ID)
+	asker, shaper := g.askingSeat(), g.shapingSeat()
+	g.cli(t, asker, "chat", "send", g.owners[shaper].ID, g.starter.FirstMessage)
+	g.cli(t, shaper, "inbox", "--peek")
+	raw := g.cli(t, shaper, "chat", "read", g.owners[asker].ID)
 	if !strings.Contains(raw, g.starter.FirstMessage) {
-		t.Fatal("request did not reach contractor through circle storage:", raw)
+		t.Fatal("request did not reach shaping seat through circle storage:", raw)
 	}
 }
 func (g *gate) dispatch(t *testing.T) {
@@ -242,6 +285,9 @@ func (g *gate) dispatch(t *testing.T) {
 	receipt, err := os.ReadFile(filepath.Join(g.scratch, "harness-receipt"))
 	if err != nil || !strings.Contains(string(receipt), "patch applied") {
 		t.Fatalf("harness did not apply patch: %v %s", err, receipt)
+	}
+	if g.pack != nil {
+		g.evidence.Cases = append(g.evidence.Cases, caseResult{Name: "stand_in_change", Status: "PASS"})
 	}
 	g.evidence.ModelCalls["dispatch"] = g.modelCalls() - before
 	if g.evidence.ModelCalls["dispatch"] != 0 {

@@ -1,4 +1,5 @@
 repo: https://github.com/dhnt/riverside-bikes
+pack: ../../../../../agent-bench/packs/riverside-bikes
 app_commit: 02038bc
 spec_commit: 7d95edc
 spec_dir: spec
@@ -10,4 +11,7 @@ before_failures: [I-02, I-04, I-05, I-06, I-07]
 first_message: "Please add price import to the staff workflow: preview old and new prices, skip unknown stock codes, then apply after approval. The sheet is scenario/admin/new-season-prices.csv."
 sheet: scenario/admin/new-season-prices.csv
 patch: price-import.patch
+visitor_patch: saturday-hours.patch
 binary: riverside
+shop_data: spec/examples/shop.json
+import_count: 24

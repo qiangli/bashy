@@ -17,6 +17,15 @@ func main() {
 			return
 		}
 	}
+	// The shaping delegate (yoke pkg/chat delegateAuth) first runs the tool's
+	// subscription check, for codex `[lane args] login status`, and accepts
+	// only "Logged in using ChatGPT". The stand-in is a fake signed-in
+	// subscription (a fixture credential); the director's dispatch path does
+	// not run this check.
+	if n := len(os.Args); n >= 3 && os.Args[n-2] == "login" && os.Args[n-1] == "status" {
+		fmt.Println("Logged in using ChatGPT")
+		return
+	}
 	exe, err := os.Executable()
 	if err != nil {
 		panic(err)

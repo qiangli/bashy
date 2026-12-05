@@ -8,6 +8,30 @@ import (
 	"testing"
 )
 
+func TestVisitorNegativeRequiresRefusalAndNoSend(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "evidence.json")
+	valid := `{"result":"FAIL","mode":"seated","platform":"linux/amd64","mutation":"visitor-questions-off","recipe":{"row":"visitor-aoc"},"decisions":{"visitor_opt_out":"refused at site_request; circle store HEAD unchanged; zero local visitor rooms; no admin/contractor send"},"cases":[{"name":"site_setup","status":"PASS"},{"name":"visitor_open_site","status":"PASS"},{"name":"visitor_question","status":"FAIL"}]}`
+	for _, tc := range []struct {
+		name, data string
+		pass       bool
+	}{
+		{"expected", valid, true},
+		{"wrong-stage", strings.ReplaceAll(valid, "visitor_question\"", "request\""), false},
+		{"missing-no-send", strings.ReplaceAll(valid, "circle store HEAD unchanged", "not checked"), false},
+		{"unexpected-success", strings.Replace(valid, `"result":"FAIL"`, `"result":"PASS"`, 1), false},
+		{"dispatched", strings.Replace(valid, `"cases":[`, `"cases":[{"name":"dispatch","status":"PASS"},`, 1), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := os.WriteFile(path, []byte(tc.data), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if err := validateVisitorNegative(path); (err == nil) != tc.pass {
+				t.Fatalf("pass=%v err=%v", tc.pass, err)
+			}
+		})
+	}
+}
+
 func TestWorkflowsContinueAndSeparateOptIn(t *testing.T) {
 	for _, failed := range []string{"main", "no-owner-delegation", "answering-no-delegation"} {
 		t.Run(failed, func(t *testing.T) {
@@ -47,5 +71,45 @@ func TestMainDoesNotRequireIsolatedAnsweringCase(t *testing.T) {
 	}
 	if err := validatePositive(path, "answering-on", nil, "fixture"); err == nil {
 		t.Fatal("answering-on passed without its required case")
+	}
+}
+
+func TestRecipeWorkflowsContinueAfterNamedFailure(t *testing.T) {
+	var seen []string
+	err := runAllWorkflows(func(name string) error {
+		seen = append(seen, name)
+		if name == "recipe-solo" {
+			return errors.New("request: self dispatch unsupported")
+		}
+		return nil
+	})
+	want := []string{"recipe-solo", "recipe-solo-no-owner-delegation", "recipe-aoc", "recipe-owner-admin", "recipe-visitor-aoc", "recipe-visitor-aoc-questions-off", "", "start-cap", "no-approval", "no-owner-delegation", "no-identity", "answering-on", "answering-no-delegation"}
+	if strings.Join(seen, ",") != strings.Join(want, ",") || err == nil || !strings.Contains(err.Error(), "recipe-solo") {
+		t.Fatalf("workflows=%v err=%v", seen, err)
+	}
+}
+
+func TestRecipeCannotPassOnLegacyEvidence(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "evidence.json")
+	data := `{"result":"PASS","mode":"seated","platform":"linux/amd64","cases":[]}`
+	if err := os.WriteFile(path, []byte(data), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := validatePositive(path, "recipe-aoc", nil, "fixture"); err == nil {
+		t.Fatal("missing recipe stages accepted")
+	}
+	if err := validateRecipeNegative(path, "solo"); err == nil {
+		t.Fatal("positive evidence accepted as negative")
+	}
+}
+
+func TestRecipeNegativeRejectsAnEarlierFailure(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "negative.json")
+	data := `{"result":"FAIL","mode":"seated","platform":"linux/amd64","mutation":"no-owner-delegation","recipe":{"row":"solo"},"owner_approval_pending":true,"owner_delegation_refusal":"no delegation from owner; bashy approve delegate --to owner-genie --kind approval","cases":[{"name":"request","status":"FAIL"}]}`
+	if err := os.WriteFile(path, []byte(data), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := validateRecipeNegative(path, "solo"); err == nil {
+		t.Fatal("earlier product failure accepted as delegation negative")
 	}
 }

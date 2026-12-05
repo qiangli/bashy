@@ -16,6 +16,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/qiangli/bashy/tests/starter-gate-e2e/recipe"
 )
 
 const override = "BASHY_CIRCLE_STORAGE_TEST_LOCAL=1"
@@ -23,6 +25,10 @@ const circle = "team"
 const directorIdentity = "owner-genie"
 
 type starter struct {
+	VisitorPatch   string   `yaml:"visitor_patch"`
+	ImportCount    int      `yaml:"import_count"`
+	ShopData       string   `yaml:"shop_data"`
+	Pack           string   `yaml:"pack"`
 	Repo           string   `yaml:"repo"`
 	AppCommit      string   `yaml:"app_commit"`
 	SpecCommit     string   `yaml:"spec_commit"`
@@ -42,6 +48,9 @@ type caseResult struct {
 	Status  string  `json:"status"`
 	Seconds float64 `json:"seconds"`
 	Reason  string  `json:"reason,omitempty"`
+	// Log keeps the failing command's own output (stdout and stderr, bounded)
+	// so a red stage carries its cause in the evidence, not only in the test log.
+	Log string `json:"log,omitempty"`
 }
 type judgment struct {
 	Name   string `json:"name"`
@@ -49,6 +58,7 @@ type judgment struct {
 	Detail string `json:"detail,omitempty"`
 }
 type evidence struct {
+	Recipe                 *recipeEvidence       `json:"recipe,omitempty"`
 	ApprovalDelegationGap  string                `json:"approval_matched_delegation_unavailable,omitempty"`
 	OwnerDelegationRefusal string                `json:"owner_delegation_refusal,omitempty"`
 	OwnerApprovalPending   bool                  `json:"owner_approval_pending,omitempty"`
@@ -70,6 +80,12 @@ type evidence struct {
 	ModelCalls             map[string]int        `json:"model_calls"`
 }
 type gate struct {
+	siteURL, siteMCPURL, visitorQuestion, visitorRoom                                                    string
+	lastFailure                                                                                          string
+	pack                                                                                                 *recipe.Inputs
+	row                                                                                                  map[string]recipe.Seat
+	actions                                                                                              []map[string]string
+	recipeName                                                                                           string
 	t                                                                                                    *testing.T
 	ctx                                                                                                  context.Context
 	root, bin, scratch, mode, address, repo, appDir, candidateDir, starterDir, approvalID, approvalToken string
@@ -102,9 +118,22 @@ func (g *gate) fail(t *testing.T, f string, a ...any) { t.Helper(); t.Fatalf(f, 
 func (g *gate) must(t *testing.T, label string, r result) string {
 	t.Helper()
 	if r.err != nil {
+		g.noteFailure(fmt.Sprintf("%s: %v\n%s", label, r.err, r.detail()))
 		g.fail(t, "%s: %v\n%s", label, r.err, r.detail())
 	}
 	return r.stdout
+}
+
+// noteFailure remembers the latest failing command's output for the stage's
+// evidence (bounded, newest wins).
+func (g *gate) noteFailure(text string) {
+	const max = 16 << 10
+	if len(text) > max {
+		text = text[:max] + "\n[truncated]"
+	}
+	g.mu.Lock()
+	g.lastFailure = text
+	g.mu.Unlock()
 }
 func (g *gate) step(name string, fn func(*testing.T)) bool {
 	started := time.Now()
@@ -117,6 +146,11 @@ func (g *gate) step(name string, fn func(*testing.T)) bool {
 				g.evidence.Cases[i].Status = "SKIP"
 			} else if !t.Failed() {
 				g.evidence.Cases[i].Status = "PASS"
+			} else {
+				g.mu.Lock()
+				g.evidence.Cases[i].Log = g.lastFailure
+				g.lastFailure = ""
+				g.mu.Unlock()
 			}
 		})
 		fn(t)
@@ -211,17 +245,34 @@ func TestGate(t *testing.T) {
 	g.evidence.Platform = runtime.GOOS + "/" + runtime.GOARCH
 	g.model = httptest.NewServer(http.HandlerFunc(g.serveModel))
 	t.Cleanup(g.model.Close)
-	stages := []struct {
+	type stage struct {
 		name string
 		fn   func(*testing.T)
-	}{
+	}
+	stages := []stage{
 		{"build", g.build}, {"starter", g.prepareStarter}, {"setup", g.setup}, {"base_contract", g.baseContract}, {"before_change", g.beforeChange},
 		{"director_tools", g.directorTools}, {"admin_asks_contractor", g.adminAsks}, {"vacant_steward_refused", g.vacantSteward}, {"steward_binding", g.stewardBinding}, {"steward_live", g.startSteward}, {"dispatch_zero_model", g.dispatch},
 		{"harness_question", g.harnessQuestion},
 		{"verify_preview", g.verifyPreview}, {"meet_discussion", g.meetDiscussion}, {"approval_by_genie", g.approvalStage}, {"after_change", g.afterChange},
 		{"harness_question_answering_on", g.harnessQuestionAnsweringOn},
 	}
+	if name := os.Getenv("STARTER_GATE_RECIPE"); name != "" {
+		g.recipeName = name
+		stages = append(stages[:len(stages)-1],
+			stage{"admin_load", g.recipeLoad},
+			stage{"judge", g.recipeJudge},
+			stage{"result_row", g.recipeResult},
+			stage{"scrub", g.recipeScrub},
+			stage{"publish_scratch", g.recipePublish})
+	}
 	for _, s := range stages {
+		if g.recipeName == "visitor-aoc" && s.name == "admin_asks_contractor" {
+			for _, extra := range []stage{{"site_setup", g.visitorSiteSetup}, {"visitor_open_site", g.visitorOpenSite}, {"anonymous_shape_refusals", g.visitorBoundary}, {"visitor_question", g.visitorAsk}, {"admin_reads_question", g.visitorRead}} {
+				if !g.step(extra.name, extra.fn) {
+					return
+				}
+			}
+		}
 		if mode == "native" && (s.name == "steward_live" || s.name == "dispatch_zero_model" || s.name == "harness_question" || s.name == "harness_question_answering_on" || s.name == "verify_preview" || s.name == "meet_discussion" || s.name == "approval_by_genie" || s.name == "after_change") {
 			reason := "requires a live steward in an isolated OS scope; run the container lane after R6k"
 			g.evidence.Cases = append(g.evidence.Cases, caseResult{Name: s.name, Status: "NOT_RUN", Reason: reason})
@@ -242,7 +293,23 @@ func TestGate(t *testing.T) {
 			t.Logf("NOT_RUN %s: %s", s.name, reason)
 			continue
 		}
-		if !g.step(s.name, s.fn) {
+		name := s.name
+		if g.recipeName != "" {
+			if mapped := map[string]string{"starter": "pack_inputs", "setup": "accounts", "admin_asks_contractor": "request", "dispatch_zero_model": "dispatch", "approval_by_genie": "owner_approval"}[name]; mapped != "" {
+				name = mapped
+			}
+		}
+		if g.soloRecipe() {
+			switch s.name {
+			case "director_tools":
+				name, s.fn = "harness_tools", g.harnessTools
+			case "admin_asks_contractor":
+				name, s.fn = "shape_wish", g.shapeWish
+			case "vacant_steward_refused", "steward_binding", "steward_live", "dispatch_zero_model", "harness_question", "meet_discussion":
+				continue // Solo has no director or circle request to itself.
+			}
+		}
+		if !g.step(name, s.fn) {
 			return
 		}
 	}

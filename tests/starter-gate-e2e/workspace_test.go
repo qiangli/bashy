@@ -53,7 +53,7 @@ func (g *gate) workspaceEnv(t *testing.T) []string {
 			}
 		}
 	}
-	for _, dir := range []string{"yoke", "toolchain"} {
+	for _, dir := range []string{"yoke", "toolchain", "optional"} {
 		if err = w.AddUse(filepath.Join(g.root, dir), ""); err != nil {
 			t.Fatal(err)
 		}

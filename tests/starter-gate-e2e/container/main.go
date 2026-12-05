@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+
+	"github.com/qiangli/bashy/tests/starter-gate-e2e/recipe"
 )
 
 func main() {
@@ -119,17 +121,49 @@ func run() error {
 			args = append(args, "-v", p+":"+p+":ro", "-e", key+"="+p)
 		}
 	}
-	return runWorkflows(func(mutation string) error {
+	return runAllWorkflows(func(workflow string) error {
+		mutation := workflow
+		row := strings.TrimPrefix(workflow, "recipe-")
+		isRecipe := row != workflow
+		if isRecipe {
+			mutation = ""
+			if strings.HasSuffix(row, "-questions-off") {
+				row = strings.TrimSuffix(row, "-questions-off")
+				mutation = "visitor-questions-off"
+			}
+			if strings.HasSuffix(row, "-no-owner-delegation") {
+				row = strings.TrimSuffix(row, "-no-owner-delegation")
+				mutation = "no-owner-delegation"
+			}
+		}
 		path := evidence
-		if mutation != "" {
-			path += "." + mutation + ".json"
+		if workflow != "" {
+			path += "." + workflow + ".json"
 		}
 		if _, err := os.Stat(path); !os.IsNotExist(err) {
 			return fmt.Errorf("workflow evidence already exists or is inaccessible: %s", path)
 		}
 		runArgs := append([]string(nil), args...)
+		if isRecipe {
+			runArgs = append(runArgs, "-e", "STARTER_GATE_RECIPE="+row)
+		}
 		runArgs = append(runArgs, "-e", "STARTER_GATE_EVIDENCE=/evidence/"+filepath.Base(path), "-e", "STARTER_GATE_MUTATION="+mutation, strings.TrimSpace(string(id)), "dag", "-f", "tests/starter-gate-e2e/dag.md", "seated")
 		err := call(runArgs...)
+		if isRecipe && mutation == "visitor-questions-off" {
+			if err == nil {
+				return fmt.Errorf("visitor opt-out negative unexpectedly passed")
+			}
+			return validateVisitorNegative(path)
+		}
+		if isRecipe && mutation == "no-owner-delegation" {
+			if err == nil {
+				return fmt.Errorf("recipe negative unexpectedly passed")
+			}
+			return validateRecipeNegative(path, row)
+		}
+		if isRecipe {
+			return errors.Join(err, validatePositive(path, workflow, lock, strings.TrimSpace(string(gitVersion))))
+		}
 		if mutation == "" || mutation == "answering-on" {
 			return errors.Join(err, validatePositive(path, mutation, lock, strings.TrimSpace(string(gitVersion))))
 		}
@@ -240,10 +274,144 @@ func validatePositive(evidence, mutation string, lock map[string]string, gitVers
 	} else {
 		required = append(required, "approval_by_genie", "after_change")
 	}
+	if strings.HasPrefix(mutation, "recipe-") {
+		required = recipe.RequiredStages(strings.TrimPrefix(mutation, "recipe-"))
+		var detail struct {
+			Recipe struct {
+				Row        string `json:"row"`
+				FakeLayers string `json:"fake_layers"`
+				Inputs     struct {
+					Digest string `json:"digest"`
+				} `json:"inputs"`
+			} `json:"recipe"`
+		}
+		if err := json.Unmarshal(data, &detail); err != nil {
+			return err
+		}
+		if detail.Recipe.Row != strings.TrimPrefix(mutation, "recipe-") || detail.Recipe.FakeLayers != recipe.Layers(detail.Recipe.Row) || detail.Recipe.Inputs.Digest == "" {
+			return fmt.Errorf("recipe evidence lacks row, pack identity or fake-layer disclosure")
+		}
+		cases := map[string][]string{}
+		for _, c := range result.Cases {
+			cases[c.Name] = append(cases[c.Name], c.Status)
+		}
+		if err := recipe.ValidateStages(cases, detail.Recipe.Row); err != nil {
+			return err
+		}
+	}
 	for _, name := range required {
 		if !passed[name] {
 			return fmt.Errorf("container lacks passing case %s", name)
 		}
+	}
+	return nil
+}
+
+// Keep the seven established workflows and their verdict grouping unchanged.
+// Rehearsals always execute anew; no pack digest or Go test cache skips a run.
+func runAllWorkflows(run func(string) error) error {
+	// STARTER_GATE_ONLY runs one named workflow: a diagnosis, never a lane run.
+	if only := strings.TrimSpace(os.Getenv("STARTER_GATE_ONLY")); only != "" {
+		err := run(only)
+		fmt.Printf("%s (only): %s err=%v\n", only, verdictNonNil(err), err)
+		return err
+	}
+	// Rehearsal rows run first, solo first: the single-owner test needs it.
+	var errs []error
+	for _, row := range []string{"solo", "solo-no-owner-delegation", "aoc", "owner-admin", "visitor-aoc", "visitor-aoc-questions-off"} {
+		name := "recipe-" + row
+		err := run(name)
+		fmt.Printf("%s: %s err=%v\n", name, verdictNonNil(err), err)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", name, err))
+		}
+	}
+	errs = append(errs, runWorkflows(run))
+	return errors.Join(errs...)
+}
+func verdictNonNil(err error) string {
+	if err != nil {
+		return "FAIL"
+	}
+	return "PASS"
+}
+
+func validateRecipeNegative(path, row string) error {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	var e struct {
+		Result   string `json:"result"`
+		Mode     string `json:"mode"`
+		Platform string `json:"platform"`
+		Mutation string `json:"mutation"`
+		Pending  bool   `json:"owner_approval_pending"`
+		Refusal  string `json:"owner_delegation_refusal"`
+		Recipe   struct {
+			Row string `json:"row"`
+		} `json:"recipe"`
+		Cases []struct {
+			Name   string `json:"name"`
+			Status string `json:"status"`
+		} `json:"cases"`
+	}
+	if err = json.Unmarshal(data, &e); err != nil {
+		return err
+	}
+	if e.Result != "FAIL" || e.Mode != "seated" || !strings.HasPrefix(e.Platform, "linux/") || e.Recipe.Row != row || e.Mutation != "no-owner-delegation" || !e.Pending || !strings.Contains(e.Refusal, "no delegation from") || !strings.Contains(e.Refusal, "bashy approve delegate --to ") {
+		return fmt.Errorf("recipe negative lacks pending owner-delegation refusal")
+	}
+	found := false
+	for _, c := range e.Cases {
+		if c.Name == "owner_approval" && c.Status == "FAIL" && !found {
+			found = true
+			continue
+		}
+		if found || c.Status != "PASS" {
+			return fmt.Errorf("recipe negative failed outside owner_approval: %s %s", c.Name, c.Status)
+		}
+	}
+	if !found {
+		return fmt.Errorf("recipe negative did not fail at owner_approval")
+	}
+	return nil
+}
+
+func validateVisitorNegative(path string) error {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	var e struct {
+		Result, Mode, Platform, Mutation string
+		Decisions                        map[string]string
+		Recipe                           struct{ Row string }
+		Cases                            []struct{ Name, Status string }
+	}
+	if err := json.Unmarshal(data, &e); err != nil {
+		return err
+	}
+	if e.Result != "FAIL" || e.Mode != "seated" || !strings.HasPrefix(e.Platform, "linux/") || e.Mutation != "visitor-questions-off" || e.Recipe.Row != "visitor-aoc" || e.Decisions["visitor_opt_out"] != "refused at site_request; circle store HEAD unchanged; zero local visitor rooms; no admin/contractor send" {
+		return fmt.Errorf("visitor negative lacks exact refusal and zero-send evidence")
+	}
+	found := false
+	seen := map[string]bool{}
+	for _, c := range e.Cases {
+		if seen[c.Name] || found {
+			return fmt.Errorf("duplicate or post-refusal stage %s", c.Name)
+		}
+		seen[c.Name] = true
+		if c.Name == "visitor_question" && c.Status == "FAIL" {
+			found = true
+			continue
+		}
+		if c.Status != "PASS" {
+			return fmt.Errorf("visitor negative failed outside visitor_question: %s", c.Name)
+		}
+	}
+	if !found || !seen["site_setup"] || !seen["visitor_open_site"] || seen["request"] || seen["dispatch"] {
+		return fmt.Errorf("visitor negative has incomplete preconditions or dispatched work")
 	}
 	return nil
 }
