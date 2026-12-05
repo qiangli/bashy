@@ -22,22 +22,21 @@ func (g *gate) harnessQuestion(t *testing.T) {
 	}
 	// The person grants the exact director identity, separately from the harness.
 	g.cli(t, "b", "approve", "delegate", "--to", directorIdentity, "--kind", "info", "--kind", "decision")
-	g.cli(t, "a", "chat", "send", g.owners["b"].ID, "Please ask which candidate to use before continuing.")
-	g.cli(t, "b", "inbox", "--peek")
 	g.mu.Lock()
 	g.questionMode = true
 	g.mu.Unlock()
 	defer func() { g.mu.Lock(); g.questionMode = false; g.mu.Unlock() }()
 	before := g.modelCalls()
-	cmd := g.command(g.ctx, "b", []string{"BASHY_AGENT=" + directorIdentity}, "meet", "director-pass", "--reader", "steward-holder")
+	offset := g.stewardLogOffset()
+	g.cli(t, "a", "chat", "send", g.owners["b"].ID, "Please ask which candidate to use before continuing.")
+	g.cli(t, "b", "inbox", "--peek")
 	work := filepath.Join(g.scratch, "director-work")
 	if err := os.MkdirAll(work, 0700); err != nil {
 		t.Fatal(err)
 	}
 	// Genie control state lives under the fake HOME, outside its work tree.
-	cmd.Dir = work
 	done := make(chan result, 1)
-	go func() { done <- capture(cmd, nil) }()
+	go func() { done <- g.waitDirectorPass(offset) }()
 	var request struct {
 		ID string `json:"id"`
 	}

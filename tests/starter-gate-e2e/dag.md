@@ -8,16 +8,25 @@ default: native
 ## Tasks
 
 ### native
-Run the native gate, four failing workflow mutations, and the starter isolation test.
+Run native preflight: build, pinned starter, circle setup, base and before-change contracts, director configuration, chat delivery, vacant-steward refusal, and starter isolation. Evidence explicitly lists seated workflow cases and all four mutations as NOT_RUN. A native PASS is not full workflow acceptance.
 Effects: read, write, exec, net
 Band: none
 
 ```bash
-STARTER_GATE_MODE=native "$BASHY" go test ./tests/starter-gate-e2e -run '^Test(Gate|Negatives|StarterNamesStayInData)$' -count=1 -v -timeout=40m
+STARTER_GATE_MODE=native "$BASHY" go test ./tests/starter-gate-e2e -run '^Test(Gate|StarterNamesStayInData)$' -count=1 -v -timeout=40m
+```
+
+### seated
+Run one full workflow in an isolated OS scope. The container launcher runs this target five times, once per workflow, then validates the four mutations. This lane requires live steward setup and the production steward identity handoff; it must not be replaced by native preflight evidence.
+Effects: read, write, exec, net
+Band: none
+
+```bash
+STARTER_GATE_MODE=seated "$BASHY" go test ./tests/starter-gate-e2e -run '^Test(Gate|StarterNamesStayInData)$' -count=1 -v -timeout=40m
 ```
 
 ### container
-Build from the locked Bashy base and run the same native DAG with Podman through Bashy OCI. Evidence is mounted to the host. Run on the Linux gate host with a complete umbrella clone and provisioned network access for tools and dependencies.
+Build from the locked Bashy base and run the seated DAG with Podman through Bashy OCI. Evidence is mounted to the host. Run on the Linux gate host with a complete umbrella clone and provisioned network access for tools and dependencies. Native preflight evidence is refused.
 Effects: read, write, exec, net
 Band: none
 

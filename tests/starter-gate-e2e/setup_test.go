@@ -194,6 +194,9 @@ func (g *gate) command(ctx context.Context, side string, extra []string, args ..
 		"BASHY_OFFLINE=1", "BASHY_FORCE_AGENT_SHELL=0", "BASHY_HINTS=off", "BASHY_ASK_NO_SOCKET=1",
 		"GIT_CONFIG_GLOBAL="+filepath.Join(o.home, "gitconfig"), "BASHY_FLEET_SEEDS=roster")
 	env = append(env, "OPENAI_BASE_URL="+g.model.URL+"/v1", "OPENAI_API_KEY=fixture", "GENIE_EXTERNAL_MODEL=fixture", "GENIE_MODEL_ID=fixture", "GENIE_EXTERNAL_CONTEXT=32768", "GENIE_TOOLCHAINS=none")
+	if g.mode == "seated" {
+		env = append(env, "BASHY_HOST_ID=starter-gate-container")
+	}
 	if cache := hostBinCache(); cache != "" {
 		env = append(env, "BASHY_BIN_CACHE="+cache)
 	}
