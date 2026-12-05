@@ -73,7 +73,7 @@ func TestDirectorHelpCarriesDefaultDelegationFix(t *testing.T) {
 	}
 	for _, want := range []string{
 		"information requests", "Any risk tag",
-		"bashy approve delegate --to genie --kind info --kind decision",
+		"bashy approve delegate --to NAME --kind approval --kind info --kind decision",
 	} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("director help lacks %q:\n%s", want, out.String())
