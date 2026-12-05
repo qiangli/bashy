@@ -265,7 +265,7 @@ func validatePositive(evidence, mutation string, lock map[string]string, gitVers
 		required = append(required, "approval_by_genie", "after_change")
 	}
 	if strings.HasPrefix(mutation, "recipe-") {
-		required = recipe.Stages
+		required = recipe.RequiredStages(strings.TrimPrefix(mutation, "recipe-"))
 		var detail struct {
 			Recipe struct {
 				Row        string `json:"row"`
@@ -285,7 +285,7 @@ func validatePositive(evidence, mutation string, lock map[string]string, gitVers
 		for _, c := range result.Cases {
 			cases[c.Name] = append(cases[c.Name], c.Status)
 		}
-		if err := recipe.ValidateStages(cases); err != nil {
+		if err := recipe.ValidateStages(cases, detail.Recipe.Row); err != nil {
 			return err
 		}
 	}

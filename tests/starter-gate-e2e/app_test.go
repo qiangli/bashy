@@ -226,13 +226,16 @@ func (g *gate) afterChange(t *testing.T) {
 		t.Fatal("served app fails the change contract")
 	}
 }
-func (g *gate) directorTools(t *testing.T) {
-	g.cli(t, "b", "tools", "set", "codex", "--set", "cli.binary="+filepath.Join(g.bin, executable("harness")))
+func (g *gate) harnessTools(t *testing.T) {
+	g.cli(t, g.shapingSeat(), "tools", "set", "codex", "--set", "cli.binary="+filepath.Join(g.bin, executable("harness")))
 	cfg := map[string]string{"git": gitBin(t), "candidate": g.candidateDir, "patch": filepath.Join(g.starterDir, g.starter.Patch), "receipt": filepath.Join(g.scratch, "harness-receipt")}
 	b, _ := json.Marshal(cfg)
 	if err := os.WriteFile(filepath.Join(g.bin, executable("harness"))+".json", b, 0600); err != nil {
 		t.Fatal(err)
 	}
+}
+func (g *gate) directorTools(t *testing.T) {
+	g.harnessTools(t)
 	cap := "4"
 	if g.evidence.Mutation == "start-cap" {
 		cap = "1"
@@ -251,11 +254,12 @@ func (g *gate) directorTools(t *testing.T) {
 	}
 }
 func (g *gate) adminAsks(t *testing.T) {
-	g.cli(t, "a", "chat", "send", g.owners["b"].ID, g.starter.FirstMessage)
-	g.cli(t, "b", "inbox", "--peek")
-	raw := g.cli(t, "b", "chat", "read", g.owners["a"].ID)
+	asker, shaper := g.askingSeat(), g.shapingSeat()
+	g.cli(t, asker, "chat", "send", g.owners[shaper].ID, g.starter.FirstMessage)
+	g.cli(t, shaper, "inbox", "--peek")
+	raw := g.cli(t, shaper, "chat", "read", g.owners[asker].ID)
 	if !strings.Contains(raw, g.starter.FirstMessage) {
-		t.Fatal("request did not reach contractor through circle storage:", raw)
+		t.Fatal("request did not reach shaping seat through circle storage:", raw)
 	}
 }
 func (g *gate) dispatch(t *testing.T) {

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/qiangli/bashy/tests/starter-gate-e2e/recipe"
+	"github.com/qiangli/yoke/pkg/shape"
 )
 
 type recipeEvidence struct {
@@ -172,4 +173,56 @@ func (g *gate) recipePublish(t *testing.T) {
 	if string(b) != string(g.evidence.Recipe.Actions) {
 		t.Fatal("scratch publication differs from scrubbed action artifact")
 	}
+}
+
+// Seat selection is data-driven; the legacy seven workflows retain a/b/c.
+func (g *gate) askingSeat() string {
+	if g.recipeName != "" {
+		if _, ok := g.row["admin"]; !ok {
+			return "c"
+		}
+	}
+	return "a"
+}
+func (g *gate) shapingSeat() string {
+	if g.recipeName != "" {
+		if _, ok := g.row["contractor"]; !ok {
+			return "c"
+		}
+	}
+	return "b"
+}
+func (g *gate) soloRecipe() bool {
+	return g.recipeName != "" && g.row != nil && len(g.row) == 1
+}
+
+func (g *gate) shapeWish(t *testing.T) {
+	seat := g.row["owner"]
+	g.cli(t, "c", "model", "add", seat.Model, "--provider", "openai", "--kind", "subscription", "--upstream", seat.Model)
+	// Register the actual CLI source. Generation uses the shipped BashyDelegate;
+	// the existing gate verifier and owner-approval stages judge its output.
+	g.cli(t, "c", "app", "add", "starter", "--set", "type=shaped", "--set", "source="+g.appDir,
+		"--set", "shaping.kind=cli", "--set", "shaping.build.0=bashy", "--set", "shaping.build.1=go",
+		"--set", "shaping.build.2=build", "--set", "shaping.build.3=-o", "--set", "shaping.build.4={output}",
+		"--set", "shaping.build.5=./cmd/"+g.starter.Binary, "--set", "shaping.test.0=bashy", "--set", "shaping.test.1=dag",
+		"--set", "shaping.test.2=-f", "--set", "shaping.test.3="+filepath.Join(g.starter.SpecDir, "dag.md"), "--set", "shaping.test.4=test")
+	// Shape chooses a fresh candidate directory. The same stand-in patches its
+	// launch cwd, rather than the preallocated director candidate.
+	writeJSON(t, filepath.Join(g.bin, executable("harness"))+".json", map[string]string{
+		"git": gitBin(t), "candidate": ".", "patch": filepath.Join(g.starterDir, g.starter.Patch), "receipt": filepath.Join(g.scratch, "harness-receipt"),
+	})
+	cmd := g.command(g.ctx, "c", nil, "shape", "--json", "--user", g.owners["c"].Email,
+		"--agent", seat.Adapter+":"+seat.Model, "wish", "starter", g.starter.FirstMessage)
+	cmd.Dir = g.appDir
+	raw := g.must(t, "shape_wish: owner shaping delegate runs stand-in", capture(cmd, nil))
+	var candidate shape.Candidate
+	if err := json.Unmarshal([]byte(raw), &candidate); err != nil || candidate.Status != shape.Ready || candidate.Workspace == "" || candidate.Rev == "" {
+		t.Fatalf("shape_wish: no ready candidate: %v %s", err, raw)
+	}
+	receipt, err := os.ReadFile(filepath.Join(g.scratch, "harness-receipt"))
+	if err != nil || !strings.Contains(string(receipt), "patch applied") {
+		t.Fatalf("shape_wish: stand-in did not apply change: %v %s", err, receipt)
+	}
+	g.candidateDir = candidate.Workspace
+	g.evidence.Cases = append(g.evidence.Cases, caseResult{Name: "stand_in_change", Status: "PASS"})
 }

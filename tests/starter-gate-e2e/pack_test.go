@@ -67,3 +67,26 @@ func TestBusinessSeatRows(t *testing.T) {
 		}
 	}
 }
+
+func TestRecipeSeatRouting(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		roles         []string
+		asker, shaper string
+		solo          bool
+	}{
+		{"solo", []string{"owner"}, "c", "c", true},
+		{"owner-admin", []string{"owner", "admin"}, "a", "c", false},
+		{"aoc", []string{"owner", "admin", "contractor"}, "a", "b", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g := &gate{recipeName: tc.name, row: map[string]recipe.Seat{}}
+			for _, role := range tc.roles {
+				g.row[role] = recipe.Seat{}
+			}
+			if g.askingSeat() != tc.asker || g.shapingSeat() != tc.shaper || g.soloRecipe() != tc.solo {
+				t.Fatalf("routing: asker=%s shaper=%s solo=%v", g.askingSeat(), g.shapingSeat(), g.soloRecipe())
+			}
+		})
+	}
+}

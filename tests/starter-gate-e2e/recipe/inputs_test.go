@@ -122,3 +122,27 @@ func TestSeatsRejectsMissingOwnerAndNonFixtureBinding(t *testing.T) {
 		t.Fatal("unbound solo harness accepted")
 	}
 }
+
+func TestSoloRequiresShapeAndDistinctApproval(t *testing.T) {
+	cases := map[string][]string{}
+	for _, name := range RequiredStages("solo") {
+		cases[name] = []string{"PASS"}
+	}
+	if err := ValidateStages(cases, "solo"); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"shape_wish", "verify_preview", "owner_approval"} {
+		delete(cases, name)
+		if err := ValidateStages(cases, "solo"); err == nil {
+			t.Fatalf("accepted missing %s", name)
+		}
+		cases[name] = []string{"PASS"}
+	}
+	if err := ValidateStages(cases, "aoc"); err == nil {
+		t.Fatal("solo evidence accepted as director dispatch")
+	}
+	cases["dispatch"] = []string{"PASS"}
+	if err := ValidateStages(cases, "solo"); err == nil {
+		t.Fatal("solo director dispatch accepted")
+	}
+}

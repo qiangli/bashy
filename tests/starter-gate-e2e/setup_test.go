@@ -102,7 +102,11 @@ func (g *gate) setup(t *testing.T) {
 		}
 	}
 	seen := map[*owner]bool{}
-	for _, side := range []string{"a", "b", "c"} {
+	sides := []string{"a", "b", "c"}
+	if g.pack != nil {
+		sides = []string{"c", "a", "b"}
+	}
+	for _, side := range sides {
 		if seen[g.owners[side]] {
 			continue
 		}
@@ -223,13 +227,19 @@ func (g *gate) command(ctx context.Context, side string, extra []string, args ..
 		g.recordAction(side, args)
 	}
 	bin := g.bin
+	fleetRoot := filepath.Join(o.home, "fleet")
+	if g.soloRecipe() {
+		// BashyDelegate deliberately drops BASHY_FLEET_DIR; use the default
+		// seat-local catalog so the child resolves the same stand-in binding.
+		fleetRoot = filepath.Join(o.home, ".config", "bashy")
+	}
 	path := os.Getenv("PATH")
 	env := append(gitEnv(), override, "PATH="+bin+string(os.PathListSeparator)+path,
 		"HOME="+o.home, "USERPROFILE="+o.home, "APPDATA="+filepath.Join(o.home, "config"),
 		"LOCALAPPDATA="+filepath.Join(o.home, "cache"), "XDG_CONFIG_HOME="+filepath.Join(o.home, "config"),
 		"XDG_CACHE_HOME="+filepath.Join(o.home, "cache"),
 		"USER="+o.name, "LOGNAME="+o.name, "USERNAME="+o.name, "BASHY_HOME="+filepath.Join(o.home, "bashy"),
-		"BASHY_FLEET_DIR="+filepath.Join(o.home, "fleet"), "BASHY_ASK_DIR="+filepath.Join(o.home, ".bashy", "ask"),
+		"BASHY_FLEET_DIR="+fleetRoot, "BASHY_ASK_DIR="+filepath.Join(o.home, ".bashy", "ask"),
 		"BASHY_ADAPTERS_ROOT="+bin, "BASHY_ADAPTER_CACHE="+filepath.Join(bin, "cache"),
 		"BASHY_CLOUDBOX_URL="+o.control, "BASHY_FLEET_TOKEN="+o.Token,
 		"BASHY_OFFLINE=1", "BASHY_FORCE_AGENT_SHELL=0", "BASHY_HINTS=off", "BASHY_ASK_NO_SOCKET=1",

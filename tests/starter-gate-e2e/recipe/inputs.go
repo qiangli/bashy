@@ -134,8 +134,27 @@ const FakeLayers = "The hub and owner identities are cloudboxfake; owner authori
 
 // ValidateStages requires one affirmative observation per stage. A helper exit
 // status, a duplicate row or a native preflight is not rehearsal evidence.
-func ValidateStages(cases map[string][]string) error {
-	for _, name := range Stages {
+func RequiredStages(row string) []string {
+	stages := append([]string(nil), Stages...)
+	if row == "solo" {
+		stages = []string{"pack_inputs", "accounts", "harness_tools", "shape_wish", "stand_in_change", "verify_preview", "owner_approval", "after_change", "admin_load", "judge", "result_row", "scrub", "publish_scratch"}
+	}
+	return stages
+}
+
+func ValidateStages(cases map[string][]string, row ...string) error {
+	name := ""
+	if len(row) > 0 {
+		name = row[0]
+	}
+	if name == "solo" {
+		for _, forbidden := range []string{"request", "dispatch", "director_tools", "steward_live", "harness_question"} {
+			if _, ok := cases[forbidden]; ok {
+				return fmt.Errorf("solo must use shape_wish, not director stage %s", forbidden)
+			}
+		}
+	}
+	for _, name := range RequiredStages(name) {
 		statuses := cases[name]
 		if len(statuses) != 1 || statuses[0] != "PASS" {
 			return fmt.Errorf("rehearsal stage %s requires exactly one PASS, got %v", name, statuses)

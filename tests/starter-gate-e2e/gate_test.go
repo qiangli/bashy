@@ -268,6 +268,16 @@ func TestGate(t *testing.T) {
 				name = mapped
 			}
 		}
+		if g.soloRecipe() {
+			switch s.name {
+			case "director_tools":
+				name, s.fn = "harness_tools", g.harnessTools
+			case "admin_asks_contractor":
+				name, s.fn = "shape_wish", g.shapeWish
+			case "vacant_steward_refused", "steward_binding", "steward_live", "dispatch_zero_model", "harness_question", "meet_discussion":
+				continue // Solo has no director or circle request to itself.
+			}
+		}
 		if !g.step(name, s.fn) {
 			return
 		}
