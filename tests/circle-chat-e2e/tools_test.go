@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"runtime"
 
+	"github.com/qiangli/yoke/pkg/binmgr"
 	"github.com/qiangli/yoke/pkg/feed/gitstore"
 )
 
@@ -32,4 +33,14 @@ func goBin() string {
 func fileExists(path string) bool {
 	info, err := os.Stat(path)
 	return err == nil && !info.IsDir()
+}
+
+// hostBinCache is this host's cache of tools bashy provisioned, resolved in
+// the gate's own environment before any owner home replaces it.
+func hostBinCache() string {
+	dir, err := binmgr.CacheDir()
+	if err != nil {
+		return ""
+	}
+	return dir
 }

@@ -308,6 +308,14 @@ func (g *gate) command(ctx context.Context, side string, stdin bool, extra []str
 	if g.mode != "vendors" {
 		env = append(env, "BASHY_FLEET_SEEDS=off")
 	}
+	if o.container == "" {
+		// A native owner has a fresh home, which would hide the cache where
+		// bashy keeps the tools it provisions (MinGit on Windows) while the
+		// run is offline. Share that cache: it holds tools, not state.
+		if cache := hostBinCache(); cache != "" {
+			env = append(env, "BASHY_BIN_CACHE="+cache)
+		}
+	}
 	env = append(env, extra...)
 	bashy := filepath.Join(bin, executable("bashy"))
 	if o.container != "" {
