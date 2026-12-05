@@ -116,7 +116,7 @@ import (
 // surface lister) is itself shimmed so it is reachable bare.
 var (
 	alwaysShimVerbs = []string{
-		"weave", "sprint", "todo", "handoff", "resume", "claim", "chat", "delegate", "coach", "meet", "mcp", "capability", "foreman", "supervise", "agent", "sdlc", "web", "dag", "schedule", "secret", "account", "ask", "bus", "feed", "herald", "search", "sota", "genie", "stats", "skill", "craft", "kb", "lexicon", "define", "tool", "model", "person", "whois", "inbox", "instance", "notify", "activity", "memory", "run", "agentic", "commands", "inspect", "adapt", "adapter", "infra", "token", "fleet", "member", "profile", "contacts", "group", "superadmin", "suite", "desktop", "journey", "satellite", "reproduce", "paired-host", "offer", "files", "resource", "otel", "self", "src", "shape", "check", "gate", "pair", "judge", "conform", "selftest", "dhnt", "release", "app", "transpile", "transcribe", "providers",
+		"weave", "sprint", "todo", "handoff", "resume", "claim", "chat", "delegate", "coach", "meet", "director", "mcp", "capability", "foreman", "supervise", "agent", "sdlc", "web", "dag", "schedule", "secret", "account", "ask", "bus", "feed", "herald", "search", "sota", "genie", "stats", "skill", "craft", "kb", "lexicon", "define", "tool", "model", "person", "whois", "inbox", "instance", "notify", "activity", "memory", "run", "agentic", "commands", "inspect", "adapt", "adapter", "infra", "token", "fleet", "member", "profile", "contacts", "group", "superadmin", "suite", "desktop", "journey", "satellite", "reproduce", "paired-host", "offer", "files", "resource", "otel", "self", "src", "shape", "check", "gate", "pair", "judge", "conform", "selftest", "dhnt", "release", "app", "transpile", "transcribe", "providers",
 		"git", "gh", "act", "act-runner", "rclone", "oci", "podman", "ollama",
 		"loom", "zot", "seaweedfs", "kopia", "mirror",
 		"kubectl", "helm", "sphere", "peer", "tessaro", "login", "dks",
@@ -1059,6 +1059,9 @@ Go source also accepts --go-file, --go-test-file, --go-xtest-file,
 		// yoke/meet adapter, which carries its own copy of the steward
 		// activation hooks.
 		dispatchExit(runCommandAdapter("yoke", "meet", os.Args[1], os.Args[2:]))
+	case "director":
+		args := append([]string{"director"}, os.Args[2:]...)
+		dispatchExit(runCommandAdapter("yoke", "meet", os.Args[1], args))
 	case "app":
 		// The app launcher: ONE local surface with a start page of tiles and every
 		// other bashy web surface deep-linked beneath it — the shape
