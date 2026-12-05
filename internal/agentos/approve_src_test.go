@@ -21,9 +21,12 @@ func raiseSrcEdit(t *testing.T, argv ...string) string {
 	return r.ID
 }
 
+// decide records the PERSON's answer through the human channel. It names the
+// channel instead of relying on the test process having no agent identity: under
+// an agent harness a bare local Decide is (correctly) the agent's decision.
 func decide(t *testing.T, id, verdict string) {
 	t.Helper()
-	if _, err := ask.Decide(id, ask.Decision{Verdict: verdict}, ask.DecideOpts{}); err != nil {
+	if _, err := ask.Decide(id, ask.Decision{Verdict: verdict}, ask.DecideOpts{Via: ask.ViaHuman}); err != nil {
 		t.Fatalf("Decide: %v", err)
 	}
 }
@@ -99,5 +102,19 @@ func TestApproveSrcRefusesSkillOnlyPaths(t *testing.T) {
 	decide(t, id, ask.VerdictAllow)
 	if _, err := approveSrcRecord("yoke", []string{"pkg/weave/engine.go"}, id, ""); err == nil {
 		t.Fatal("wrote an approval no merge requires")
+	}
+}
+
+// An allow decided by an agent process is the agent's, recorded via agent, and
+// never authorizes a protected edit: an agent cannot approve its own change by
+// running `bashy approve allow`. Sprint 791 attribution fix.
+func TestApproveSrcRefusesAnAgentsAllow(t *testing.T) {
+	id := raiseSrcEdit(t, "src", "protected-edit", "yoke", "pkg/ask/store.go")
+	t.Setenv("BASHY_AGENT", "genie-seat")
+	if _, err := ask.Decide(id, ask.Decision{Verdict: ask.VerdictAllow}, ask.DecideOpts{}); err != nil {
+		t.Fatalf("Decide: %v", err)
+	}
+	if _, err := approveSrcRecord("yoke", []string{"pkg/ask/store.go"}, id, ""); err == nil || !strings.Contains(err.Error(), "cannot self-approve") {
+		t.Fatalf("an agent's allow authorized a protected edit: %v", err)
 	}
 }
