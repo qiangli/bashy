@@ -9,11 +9,15 @@ import (
 	"sync"
 	"time"
 
+	"github.com/bashsharp/bashsharp/cli"
+	gogit "github.com/go-git/go-git/v5"
+	"github.com/go-git/go-git/v5/plumbing"
 	"github.com/qiangli/coreutils/pkg/lockfile"
 	"github.com/spf13/cobra"
 
 	ygit "github.com/qiangli/yoke/git"
 	"github.com/qiangli/yoke/pkg/artifact"
+	"github.com/qiangli/yoke/pkg/decision"
 	"github.com/qiangli/yoke/pkg/src"
 )
 
@@ -44,9 +48,10 @@ const (
 // srcPinFacts is what the refresh decision is taken from.
 type srcPinFacts struct {
 	Present  bool   // $BASHY_HOME/src/bashy is a git checkout
-	Release  string // release commit of the running binary ("" in a development build)
+	Release  string // target commit from the binary or BASHY_SRC_COMMIT
 	Pristine string // tip of the `pristine` branch src fetch creates ("" when absent)
 	Dirty    bool   // the worktree has uncommitted changes
+	Allowed  bool   // release build, explicit override, or reachable from origin's default branch
 }
 
 // decideSrcPinRefresh maps the facts to an action and, for a refusal, the
@@ -61,9 +66,33 @@ func decideSrcPinRefresh(f srcPinFacts) (action, reason string) {
 		return srcPinCurrent, ""
 	case f.Dirty:
 		return srcPinRefuse, "it has uncommitted changes"
+	case !f.Allowed:
+		return srcPinRefuse, "this binary is an unstamped build and its commit is not reachable from the checkout's local origin default branch"
 	default:
 		return srcPinUpgrade, ""
 	}
+}
+
+var (
+	srcPinBashyVersion  = cli.BashyVersion
+	srcPinReleaseCommit = src.ReleaseCommit
+)
+
+// srcPinOnOriginDefault uses only this checkout's remote-tracking refs and objects.
+func srcPinOnOriginDefault(dir, commit string) bool {
+	repo, err := gogit.PlainOpen(dir)
+	if err != nil {
+		return false
+	}
+	tip, err := repo.Reference(plumbing.ReferenceName("refs/remotes/origin/HEAD"), true)
+	if err == plumbing.ErrReferenceNotFound {
+		tip, err = repo.Reference(plumbing.ReferenceName("refs/remotes/origin/main"), true)
+	}
+	if err != nil {
+		return false
+	}
+	ok, err := ygit.IsAncestor(dir, commit, tip.Hash().String())
+	return err == nil && ok
 }
 
 // srcPinUpgradeFunc moves the checkout; tests replace it to stay offline.
@@ -86,7 +115,7 @@ func loosePristineRef(dir string) string {
 // srcPinInspect gathers the facts for the checkout under home.
 func srcPinInspect(home string) (srcPinFacts, string) {
 	dir := filepath.Join(src.SrcDir(home), "bashy")
-	f := srcPinFacts{Release: src.ReleaseCommit()}
+	f := srcPinFacts{Release: srcPinReleaseCommit()}
 	if !isDirPath(filepath.Join(dir, ".git")) {
 		return f, dir
 	}
@@ -107,6 +136,10 @@ func srcPinInspect(home string) (srcPinFacts, string) {
 	}
 	if _, entries, err := ygit.Status(dir); err != nil || len(entries) > 0 {
 		f.Dirty = true
+	}
+	if !f.Dirty {
+		f.Allowed = srcPinBashyVersion() != "" || strings.TrimSpace(os.Getenv("BASHY_SRC_COMMIT")) != "" ||
+			srcPinOnOriginDefault(dir, f.Release)
 	}
 	return f, dir
 }
@@ -134,19 +167,29 @@ func refreshSrcPin(home string, w io.Writer) (string, error) {
 	if action == srcPinRefuse {
 		return refused(reason)
 	}
+	lockPath := filepath.Join(src.SrcDir(home), ".refresh.lock")
+	for _, path := range []string{dir, lockPath} {
+		if err := decision.CheckTestWritePath(path); err != nil {
+			return srcPinRefuse, err
+		}
+	}
 	if artifact.IsSealed("") && !isDirPath(filepath.Join(src.SeedDir(home), "bashy")) && !isDirPath(filepath.Join(src.SeedDir(home), "bashy.git")) {
 		return refused(artifact.ErrSealedNetworkDenied.Error())
 	}
 	// One refresh at a time: adapters start concurrently and each would
 	// otherwise move the same checkout.
-	lock, err := lockfile.AcquireWithin(filepath.Join(src.SrcDir(home), ".refresh.lock"), 3*time.Minute,
+	lock, err := lockfile.AcquireWithin(lockPath, 3*time.Minute,
 		lockfile.Holder{Name: "bashy", Intent: "refresh the source checkout to the running release"})
 	if err != nil {
 		return refused(err.Error())
 	}
 	defer lock.Release()
-	if f, _ = srcPinInspect(home); f.Pristine == f.Release {
-		return srcPinCurrent, nil // another process moved it while this one waited.
+	f, _ = srcPinInspect(home)
+	switch action, reason := decideSrcPinRefresh(f); action {
+	case srcPinSkip, srcPinCurrent:
+		return action, nil
+	case srcPinRefuse:
+		return refused(reason)
 	}
 	if w != nil {
 		fmt.Fprintf(w, "bashy: refreshing the source checkout %s to this release (%s -> %s)\n", dir, shortSHA12(f.Pristine), shortSHA12(f.Release))
