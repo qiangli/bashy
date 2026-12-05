@@ -89,7 +89,7 @@ func run() error {
 	if err := os.WriteFile(filepath.Join(dir, "passwd"), []byte("root:x:0:0:root:/root:/bashy\ngate:x:10001:10001:Gate:/gate/account:/bashy\n"), 0644); err != nil {
 		return err
 	}
-	recipe := "FROM " + strings.TrimSpace(string(baseID)) + "\nCOPY passwd /etc/passwd\nWORKDIR /work\nENTRYPOINT [\"/bashy\"]\n"
+	recipe := "FROM " + strings.TrimSpace(string(baseID)) + "\nRUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates && rm -rf /var/lib/apt/lists/*\nCOPY passwd /etc/passwd\nWORKDIR /work\nENTRYPOINT [\"/bashy\"]\n"
 	if err := os.WriteFile(filepath.Join(dir, "Containerfile"), []byte(recipe), 0600); err != nil {
 		return err
 	}
@@ -100,6 +100,13 @@ func run() error {
 	id, err := os.ReadFile(iid)
 	if err != nil {
 		return err
+	}
+	// Venue: the official base ships no git, which the product requires on Unix
+	// (yoke external/gitscm: "unix hosts use the platform git"). Record exactly
+	// what the derived test image adds.
+	gitVersion, err := exec.Command(bashy, "oci", "run", "--rm", "--entrypoint", "dpkg-query", strings.TrimSpace(string(id)), "-W", "-f", "${Version}", "git").Output()
+	if err != nil || strings.TrimSpace(string(gitVersion)) == "" {
+		return fmt.Errorf("record the platform git added to the test image: %v", err)
 	}
 	args := []string{"oci", "run", "--rm", "--userns=keep-id:uid=10001,gid=10001", "--user", "10001:10001", "--passwd=false", "--tmpfs", "/gate:rw,mode=1777", "-v", filepath.Dir(root) + ":" + filepath.Dir(root) + ":rw", "-v", filepath.Dir(evidence) + ":/evidence:rw", "-w", root, "-e", "HOME=/gate/account", "-e", "USER=gate", "-e", "BASHY_ADAPTERS_ROOT=" + root}
 	for _, key := range []string{"STARTER_GATE_STARTER"} {
@@ -144,6 +151,22 @@ func run() error {
 	}
 	if err := json.Unmarshal(data, &result); err != nil {
 		return err
+	}
+	var full map[string]any
+	if err := json.Unmarshal(data, &full); err != nil {
+		return err
+	}
+	full["venue"] = map[string]any{
+		"base_image":     lock["base_image"],
+		"base_digest":    lock["base_digest"],
+		"added_package":  "git",
+		"added_version":  strings.TrimSpace(string(gitVersion)),
+		"note":           "platform git added to the test image; the official base image does not ship it",
+	}
+	if out, err := json.MarshalIndent(full, "", "  "); err == nil {
+		if err := os.WriteFile(evidence, out, 0644); err != nil {
+			return err
+		}
 	}
 	if result.Result != "PASS" || result.Mode != "seated" || !strings.HasPrefix(result.Platform, "linux/") {
 		return fmt.Errorf("container did not produce seated Linux PASS evidence: %s", data)
