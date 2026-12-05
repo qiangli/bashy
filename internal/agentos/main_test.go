@@ -3,7 +3,6 @@ package agentos
 import (
 	"context"
 	"fmt"
-	"github.com/qiangli/yoke/pkg/fleet"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,6 +11,8 @@ import (
 	"github.com/bashsharp/bashsharp/cli"
 	"github.com/qiangli/bashy/internal/tmpl"
 	_ "github.com/qiangli/coreutils/cmds/all"
+	"github.com/qiangli/yoke/pkg/fleet"
+	"github.com/qiangli/yoke/pkg/testenv"
 )
 
 // TestMain isolates the registered-command ring and the compiled host's
@@ -28,8 +29,8 @@ const toolFenceEchoEnv = "BASHY_TOOLFENCE_TEST_ECHO"
 // tmplTestChildEnv switches the test binary into `bashy tmpl` (polyglot_tmpl_test.go).
 const tmplTestChildEnv = "BASHY_TMPL_TEST_CHILD"
 
-// isolationSentinel marks a process whose BASHY_SHIM_DIR the top-level TestMain
-// already pointed at a throwaway dir. It is inherited across the package's
+// isolationSentinel marks a process that inherited an isolated home. It is
+// inherited across the package's
 // `<self> -test.run=^TestXHelper$` re-execs, so those children do not allocate
 // (and then, via os.Exit, leak) a second /tmp isolation dir.
 const isolationSentinel = "BASHY_AGENTOS_TEST_ISOLATED"
@@ -137,20 +138,11 @@ func TestMain(m *testing.M) {
 		os.Setenv("BASHY_TEST_AGENT_ENV_CLEARED", "1")
 	}
 
-	// Isolate install-agent's shim writes from the real ~/.bashy/shims (seen
-	// poisoned on a dev host 2026-10-08) by pointing BASHY_SHIM_DIR — which
-	// shimDir() honors — at a throwaway /tmp dir. Done once in the top-level
-	// process and inherited across the package's -test.run=^Helper$ re-execs
-	// (isolationSentinel), so a helper that os.Exit()s never allocates and
-	// leaks its own dir. /tmp keeps the path short; the dir only holds
-	// shell-script shims. HOME and BASHY_HOME are deliberately left alone:
-	// tests that resolve the real bashy under $HOME/.local/bin (remote
-	// install) and the agent-roster / inbox identity stores depend on the real
-	// home, and overriding it there is both unnecessary (shimDir already
-	// honors BASHY_SHIM_DIR) and regressive.
+	// Isolate the top-level process once so re-execs and built bashy
+	// children inherit the test home. A short /tmp path also leaves room
+	// for Unix socket names.
 	var shimBase string
 	if os.Getenv(isolationSentinel) == "" {
-		os.Setenv(isolationSentinel, "1")
 		testRealShimDir, testRealShimSet = os.LookupEnv("BASHY_SHIM_DIR")
 		if home, herr := os.UserHomeDir(); herr == nil {
 			testRealHome, testRealHomeSet = home, true
@@ -159,26 +151,29 @@ func TestMain(m *testing.M) {
 		if berr != nil {
 			b, berr = os.MkdirTemp("", "bashy-agentos-")
 		}
-		if berr == nil {
-			shimBase = b
-			testIsolatedBase = b
-			testIsolatedShimDir = filepath.Join(b, "shims")
-			_ = os.MkdirAll(testIsolatedShimDir, 0o755)
-			_ = os.Setenv("BASHY_SHIM_DIR", testIsolatedShimDir)
-			// Redirect coordination, sprint, message-board and foreman stores
-			// away from ~/.bashy and default stage announcements off so an
-			// unisolated test in this package can never post to the real board
-			// or register a managed session in the host foreman/supervisor.
-			for _, store := range []string{
-				"MB", "ROOM", "MEET", "MAILBOX", "COORD",
-				"SPRINT", "FOREMAN", "RESOURCES", "HANDOFF", "TODO",
-			} {
-				p := filepath.Join(b, strings.ToLower(store))
-				_ = os.MkdirAll(p, 0o700)
-				_ = os.Setenv("BASHY_"+store+"_DIR", p)
-			}
-			_ = os.Setenv("BASHY_SPRINT_ANNOUNCE", "0")
+		if berr != nil {
+			panic(berr)
 		}
+		if err := testenv.IsolateHome(b); err != nil {
+			_ = os.RemoveAll(b)
+			panic(err)
+		}
+		os.Setenv(isolationSentinel, "1")
+		shimBase = b
+		testIsolatedBase = b
+		testIsolatedShimDir = filepath.Join(b, "shims")
+		_ = os.MkdirAll(testIsolatedShimDir, 0o755)
+		_ = os.Setenv("BASHY_SHIM_DIR", testIsolatedShimDir)
+		// Override explicit store settings a caller may already have exported.
+		for _, store := range []string{
+			"MB", "ROOM", "MEET", "MAILBOX", "COORD",
+			"SPRINT", "FOREMAN", "RESOURCES", "HANDOFF", "TODO",
+		} {
+			p := filepath.Join(b, strings.ToLower(store))
+			_ = os.MkdirAll(p, 0o700)
+			_ = os.Setenv("BASHY_"+store+"_DIR", p)
+		}
+		_ = os.Setenv("BASHY_SPRINT_ANNOUNCE", "0")
 	}
 
 	dir, err := os.MkdirTemp("", "bashy-agentos-commands-")

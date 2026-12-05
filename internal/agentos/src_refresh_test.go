@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	gogit "github.com/go-git/go-git/v5"
+	"github.com/go-git/go-git/v5/plumbing"
 	ygit "github.com/qiangli/yoke/git"
 	"github.com/qiangli/yoke/pkg/src"
 )
@@ -26,7 +28,8 @@ func TestDecideSrcPinRefresh(t *testing.T) {
 		{"development build", srcPinFacts{Present: true, Pristine: oldSHA}, srcPinSkip, ""},
 		{"at this release", srcPinFacts{Present: true, Release: newSHA, Pristine: newSHA}, srcPinCurrent, ""},
 		{"at this release, edited", srcPinFacts{Present: true, Release: newSHA, Pristine: newSHA, Dirty: true}, srcPinCurrent, ""},
-		{"previous release, untouched", srcPinFacts{Present: true, Release: newSHA, Pristine: oldSHA}, srcPinUpgrade, ""},
+		{"previous release, untouched", srcPinFacts{Present: true, Release: newSHA, Pristine: oldSHA, Allowed: true}, srcPinUpgrade, ""},
+		{"unpublished commit", srcPinFacts{Present: true, Release: newSHA, Pristine: oldSHA}, srcPinRefuse, "unstamped build"},
 		{"previous release, uncommitted edits", srcPinFacts{Present: true, Release: newSHA, Pristine: oldSHA, Dirty: true}, srcPinRefuse, "uncommitted changes"},
 		{"not created by bashy", srcPinFacts{Present: true, Release: newSHA}, srcPinRefuse, "no pristine branch"},
 	} {
@@ -44,7 +47,7 @@ func upgradedSrcFixture(t *testing.T) (home, dir, oldSHA, newSHA string) {
 	t.Helper()
 	home = t.TempDir()
 	t.Setenv("BASHY_HOME", home)
-	t.Setenv("BASHY_OFFLINE", "")
+	t.Setenv("BASHY_OFFLINE", "1")
 	seed := filepath.Join(home, "seed", "bashy")
 	if err := os.MkdirAll(seed, 0o755); err != nil {
 		t.Fatal(err)
@@ -84,6 +87,86 @@ func upgradedSrcFixture(t *testing.T) (home, dir, oldSHA, newSHA string) {
 	}
 	t.Setenv("BASHY_SRC_COMMIT", newSHA) // the binary is now release N.
 	return home, dir, oldSHA, newSHA
+}
+
+func TestRefreshSrcPinBuildEligibility(t *testing.T) {
+	for _, tc := range []struct {
+		name, version string
+		publishMain   bool
+		defaultTrunk  bool
+		want          string
+	}{
+		{name: "unstamped branch build", want: srcPinRefuse},
+		{name: "stamped release", version: "1.0.0", want: srcPinUpgrade},
+		{name: "unstamped on origin main", publishMain: true, want: srcPinUpgrade},
+		{name: "unstamped on origin default branch", defaultTrunk: true, want: srcPinUpgrade},
+		{name: "origin HEAD takes precedence over main", publishMain: true, defaultTrunk: true, want: srcPinRefuse},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			home, dir, oldSHA, newSHA := upgradedSrcFixture(t)
+			t.Setenv("BASHY_SRC_COMMIT", "")
+			version, release := srcPinBashyVersion, srcPinReleaseCommit
+			srcPinBashyVersion = func() string { return tc.version }
+			srcPinReleaseCommit = func() string { return newSHA }
+			t.Cleanup(func() { srcPinBashyVersion, srcPinReleaseCommit = version, release })
+
+			repo, err := gogit.PlainOpen(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			setRef := func(ref *plumbing.Reference) {
+				t.Helper()
+				if err := repo.Storer.SetReference(ref); err != nil {
+					t.Fatal(err)
+				}
+			}
+			mainSHA := oldSHA
+			if tc.publishMain {
+				mainSHA = newSHA
+			}
+			setRef(plumbing.NewHashReference("refs/remotes/origin/main", plumbing.NewHash(mainSHA)))
+			if tc.defaultTrunk {
+				trunkSHA := newSHA
+				if tc.publishMain {
+					trunkSHA = oldSHA
+				}
+				setRef(plumbing.NewHashReference("refs/remotes/origin/trunk", plumbing.NewHash(trunkSHA)))
+				setRef(plumbing.NewSymbolicReference("refs/remotes/origin/HEAD", "refs/remotes/origin/trunk"))
+			}
+
+			action, err := refreshSrcPin(home, nil)
+			if action != tc.want {
+				t.Fatalf("refreshSrcPin = %q, %v; want %q", action, err, tc.want)
+			}
+			wantSHA := newSHA
+			if tc.want == srcPinRefuse {
+				wantSHA = oldSHA
+				if err == nil || !strings.Contains(err.Error(), "unstamped build") ||
+					!strings.Contains(err.Error(), "bashy src upgrade bashy "+newSHA) {
+					t.Fatalf("refusal = %v, want reason and upgrade command", err)
+				}
+			} else if err != nil {
+				t.Fatal(err)
+			}
+			if got, err := ygit.ResolveCommit(dir, "pristine"); err != nil || got != wantSHA {
+				t.Fatalf("pristine = %q, %v; want %s", got, err, wantSHA)
+			}
+		})
+	}
+}
+
+func TestRefreshSrcPinRefusesForbiddenHome(t *testing.T) {
+	home, dir, oldSHA, _ := upgradedSrcFixture(t)
+	t.Setenv("BASHY_TEST_FORBIDDEN_HOME", home)
+	action, err := refreshSrcPin(home, nil)
+	if action != srcPinRefuse || err == nil || !strings.Contains(err.Error(), dir) ||
+		!strings.Contains(err.Error(), "test process would write into the real account") ||
+		!strings.Contains(err.Error(), "Isolate HOME and BASHY_HOME") {
+		t.Fatalf("refreshSrcPin = %q, %v; want refusal with path, cause and fix", action, err)
+	}
+	if got, err := ygit.ResolveCommit(dir, "pristine"); err != nil || got != oldSHA {
+		t.Fatalf("pristine = %q, %v; want it left at %s", got, err, oldSHA)
+	}
 }
 
 // After an upgrade the untouched checkout is moved to the new release, so

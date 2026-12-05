@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/qiangli/yoke/pkg/shape/boundary"
+	"github.com/qiangli/yoke/pkg/testenv"
 )
 
 // asBashyMainEnv set turns the test binary into bashy: TestMain hands the
@@ -26,11 +27,23 @@ func TestMain(m *testing.M) {
 		main()
 		os.Exit(0)
 	}
+	os.Exit(runIsolatedTests(m))
+}
+
+func runIsolatedTests(m *testing.M) int {
+	dir, err := os.MkdirTemp("", "bashy-cmd-tests-")
+	if err != nil {
+		panic(err)
+	}
+	defer os.RemoveAll(dir)
+	if err := testenv.IsolateHome(dir); err != nil {
+		panic(err)
+	}
 	code := m.Run()
 	for _, f := range testCleanups {
 		f()
 	}
-	os.Exit(code)
+	return code
 }
 
 // testCleanups run after the whole package's tests (e.g. removing the
