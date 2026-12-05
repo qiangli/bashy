@@ -20,6 +20,7 @@ import (
 
 const override = "BASHY_CIRCLE_STORAGE_TEST_LOCAL=1"
 const circle = "team"
+const directorIdentity = "owner-genie"
 
 type starter struct {
 	Repo           string   `yaml:"repo"`
@@ -47,16 +48,20 @@ type judgment struct {
 	Detail string `json:"detail,omitempty"`
 }
 type evidence struct {
-	ModelToolResults []string              `json:"model_tool_results,omitempty"`
-	Platform         string                `json:"platform"`
-	StartCapRefusal  string                `json:"start_cap_nonzero_refusal,omitempty"`
-	Mode             string                `json:"mode"`
-	Result           string                `json:"result"`
-	Mutation         string                `json:"mutation,omitempty"`
-	Commits          map[string]string     `json:"commits"`
-	Cases            []caseResult          `json:"cases"`
-	Judges           map[string][]judgment `json:"judges"`
-	ModelCalls       map[string]int        `json:"model_calls"`
+	IdentityRefusal   string                `json:"identity_refusal,omitempty"`
+	Decisions         map[string]string     `json:"decisions"`
+	DelegationRefusal string                `json:"delegation_refusal,omitempty"`
+	Forwarded         bool                  `json:"forwarded,omitempty"`
+	ModelToolResults  []string              `json:"model_tool_results,omitempty"`
+	Platform          string                `json:"platform"`
+	StartCapRefusal   string                `json:"start_cap_nonzero_refusal,omitempty"`
+	Mode              string                `json:"mode"`
+	Result            string                `json:"result"`
+	Mutation          string                `json:"mutation,omitempty"`
+	Commits           map[string]string     `json:"commits"`
+	Cases             []caseResult          `json:"cases"`
+	Judges            map[string][]judgment `json:"judges"`
+	ModelCalls        map[string]int        `json:"model_calls"`
 }
 type gate struct {
 	t                                                                                                    *testing.T
@@ -70,6 +75,7 @@ type gate struct {
 	hits                                                                                                 int
 	approvalScript                                                                                       string
 	toolSent                                                                                             bool
+	questionMode                                                                                         bool
 }
 type owner struct{ Email, ID, Token, name, home, state, control string }
 type result struct {
@@ -132,6 +138,9 @@ func (g *gate) serveModel(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	delta := map[string]any{"content": "Approval recorded."}
+	if g.questionMode {
+		delta["content"] = `{"verdict":"allow","reason":"Use the verified candidate."}`
+	}
 	reason := "stop"
 	if !g.toolSent && g.approvalScript != "" {
 		args, _ := json.Marshal(map[string]string{"script": g.approvalScript})
@@ -155,6 +164,7 @@ func TestGate(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Minute)
 	defer cancel()
 	g := &gate{t: t, ctx: ctx, root: root, scratch: t.TempDir(), mode: mode, owners: map[string]*owner{}, evidence: evidence{Mode: mode, Result: "FAIL", Mutation: os.Getenv("STARTER_GATE_MUTATION"), Commits: map[string]string{}, Judges: map[string][]judgment{}, ModelCalls: map[string]int{}}}
+	g.evidence.Decisions = map[string]string{}
 	path := os.Getenv("STARTER_GATE_EVIDENCE")
 	if !filepath.IsAbs(path) {
 		t.Fatal("set STARTER_GATE_EVIDENCE to a fresh absolute file path")
@@ -187,6 +197,7 @@ func TestGate(t *testing.T) {
 	}{
 		{"build", g.build}, {"starter", g.prepareStarter}, {"setup", g.setup}, {"base_contract", g.baseContract}, {"before_change", g.beforeChange},
 		{"director_tools", g.directorTools}, {"admin_asks_contractor", g.adminAsks}, {"dispatch_zero_model", g.dispatch},
+		{"harness_question", g.harnessQuestion},
 		{"verify_preview", g.verifyPreview}, {"meet_discussion", g.meetDiscussion}, {"approval_by_genie", g.approval}, {"after_change", g.afterChange},
 	}
 	for _, s := range stages {
@@ -194,9 +205,6 @@ func TestGate(t *testing.T) {
 			return
 		}
 	}
-	g.step("chain_case_skipped", func(t *testing.T) {
-		t.Skip("blocked harness raises a request answered up the chain; retained named case pending chain integration")
-	})
 }
 func TestStarterNamesStayInData(t *testing.T) {
 	forbidden := "river" + "side"
