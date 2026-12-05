@@ -65,7 +65,7 @@ func run() error {
 	if lock["base_image"] == "" || lock["base_digest"] == "" {
 		return fmt.Errorf("image.lock lacks the Bashy base identity")
 	}
-	inspect := exec.Command(bashy, "oci", "image", "inspect", "--format", "{{.Id}}", lock["base_image"])
+	inspect := exec.Command(bashy, "oci", "image", "inspect", "--format", "{{.Digest}}", lock["base_image"])
 	base, err := inspect.Output()
 	if err != nil {
 		return fmt.Errorf("inspect locked Bashy base (preload it on the Linux gate host): %w", err)
