@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/qiangli/yoke/pkg/atlas"
+	"github.com/qiangli/yoke/pkg/meet"
 )
 
 func TestStewardScheduleRunsDirectorPassAndReportsRefusal(t *testing.T) {
@@ -58,6 +59,25 @@ func TestDirectorIsSameNamedCLIAndMCPSchema(t *testing.T) {
 	want := []string{bashySelfPath(), "director", "--harness", "codex", "--model", "director-small", "--json"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("director MCP argv = %#v, want %#v", got, want)
+	}
+}
+
+func TestDirectorHelpCarriesDefaultDelegationFix(t *testing.T) {
+	cmd := meet.NewDirectorCmd()
+	var out bytes.Buffer
+	cmd.SetOut(&out)
+	cmd.SetErr(&out)
+	cmd.SetArgs([]string{"--help"})
+	if err := cmd.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"information requests", "Any risk tag",
+		"bashy approve delegate --to genie --kind info --kind decision",
+	} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("director help lacks %q:\n%s", want, out.String())
+		}
 	}
 }
 
