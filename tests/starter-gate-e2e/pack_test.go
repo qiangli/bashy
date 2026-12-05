@@ -40,3 +40,30 @@ func TestRealRunPackInputs(t *testing.T) {
 		})
 	}
 }
+
+func TestBusinessSeatRows(t *testing.T) {
+	paths, err := filepath.Glob("starters/*/starter.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range paths {
+		b, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var s starter
+		if err = yaml.Unmarshal(b, &s); err != nil {
+			t.Fatal(err)
+		}
+		p, err := recipe.Load(filepath.Join(filepath.Dir(path), s.Pack))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for name, count := range map[string]int{"aoc": 3, "solo": 1, "owner-admin": 2} {
+			seats, err := p.Seats(name)
+			if err != nil || len(seats) != count {
+				t.Fatalf("%s: %v seats=%v", name, err, seats)
+			}
+		}
+	}
+}

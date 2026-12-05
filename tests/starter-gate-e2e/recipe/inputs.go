@@ -130,7 +130,7 @@ func (p *Inputs) Unchanged() error {
 
 var Stages = []string{"pack_inputs", "accounts", "request", "dispatch", "stand_in_change", "owner_approval", "admin_load", "judge", "result_row", "scrub", "publish_scratch"}
 
-const FakeLayers = "The hub and owner identities are cloudboxfake; owner authorize uses the seat-host fake verifier; harness launch targets the gate's headless stand-in through the configured adapter. The real run is the first to exercise the real hub, owner authorization and vendor harness launch."
+const FakeLayers = "The hub and owner identities are cloudboxfake; owner authorize uses the seat-host fake verifier; harness launch targets the gate's headless stand-in through the configured adapter. Genie uses a controlled model stub, and shape activation copies the verified binary inside the fixture. The real run is the first to exercise the real hub, owner authorization and vendor harness launch."
 
 // ValidateStages requires one affirmative observation per stage. A helper exit
 // status, a duplicate row or a native preflight is not rehearsal evidence.
@@ -147,4 +147,21 @@ func ValidateStages(cases map[string][]string) error {
 		}
 	}
 	return nil
+}
+
+// Seats selects business roles without inventing an absent admin or contractor.
+func (p *Inputs) Seats(row string) (map[string]Seat, error) {
+	seats := p.Rows[row]
+	if _, ok := seats["owner"]; !ok {
+		return nil, fmt.Errorf("seats row %q has no owner; select a row with an owner", row)
+	}
+	for role, seat := range seats {
+		if role != "owner" && role != "admin" && role != "contractor" {
+			return nil, fmt.Errorf("unknown seat %q; use owner, admin or contractor", role)
+		}
+		if seat.Harness != "starter-gate-stand-in" || seat.Adapter != "codex" || seat.Model == "" || seat.DirectorModel == "" || seat.MinimumBand < 1 {
+			return nil, fmt.Errorf("seat %s must bind the gate stand-in, codex adapter and explicit models/band", role)
+		}
+	}
+	return seats, nil
 }

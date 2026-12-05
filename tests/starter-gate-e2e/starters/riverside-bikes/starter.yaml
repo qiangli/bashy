@@ -12,3 +12,5 @@ first_message: "Please add price import to the staff workflow: preview old and n
 sheet: scenario/admin/new-season-prices.csv
 patch: price-import.patch
 binary: riverside
+shop_data: spec/examples/shop.json
+import_count: 24

@@ -16,6 +16,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/qiangli/bashy/tests/starter-gate-e2e/recipe"
 )
 
 const override = "BASHY_CIRCLE_STORAGE_TEST_LOCAL=1"
@@ -23,6 +25,8 @@ const circle = "team"
 const directorIdentity = "owner-genie"
 
 type starter struct {
+	ImportCount    int      `yaml:"import_count"`
+	ShopData       string   `yaml:"shop_data"`
 	Pack           string   `yaml:"pack"`
 	Repo           string   `yaml:"repo"`
 	AppCommit      string   `yaml:"app_commit"`
@@ -50,6 +54,7 @@ type judgment struct {
 	Detail string `json:"detail,omitempty"`
 }
 type evidence struct {
+	Recipe                 *recipeEvidence       `json:"recipe,omitempty"`
 	ApprovalDelegationGap  string                `json:"approval_matched_delegation_unavailable,omitempty"`
 	OwnerDelegationRefusal string                `json:"owner_delegation_refusal,omitempty"`
 	OwnerApprovalPending   bool                  `json:"owner_approval_pending,omitempty"`
@@ -71,6 +76,10 @@ type evidence struct {
 	ModelCalls             map[string]int        `json:"model_calls"`
 }
 type gate struct {
+	pack                                                                                                 *recipe.Inputs
+	row                                                                                                  map[string]recipe.Seat
+	actions                                                                                              []map[string]string
+	recipeName                                                                                           string
 	t                                                                                                    *testing.T
 	ctx                                                                                                  context.Context
 	root, bin, scratch, mode, address, repo, appDir, candidateDir, starterDir, approvalID, approvalToken string
@@ -212,15 +221,25 @@ func TestGate(t *testing.T) {
 	g.evidence.Platform = runtime.GOOS + "/" + runtime.GOARCH
 	g.model = httptest.NewServer(http.HandlerFunc(g.serveModel))
 	t.Cleanup(g.model.Close)
-	stages := []struct {
+	type stage struct {
 		name string
 		fn   func(*testing.T)
-	}{
+	}
+	stages := []stage{
 		{"build", g.build}, {"starter", g.prepareStarter}, {"setup", g.setup}, {"base_contract", g.baseContract}, {"before_change", g.beforeChange},
 		{"director_tools", g.directorTools}, {"admin_asks_contractor", g.adminAsks}, {"vacant_steward_refused", g.vacantSteward}, {"steward_binding", g.stewardBinding}, {"steward_live", g.startSteward}, {"dispatch_zero_model", g.dispatch},
 		{"harness_question", g.harnessQuestion},
 		{"verify_preview", g.verifyPreview}, {"meet_discussion", g.meetDiscussion}, {"approval_by_genie", g.approvalStage}, {"after_change", g.afterChange},
 		{"harness_question_answering_on", g.harnessQuestionAnsweringOn},
+	}
+	if name := os.Getenv("STARTER_GATE_RECIPE"); name != "" {
+		g.recipeName = name
+		stages = append(stages[:len(stages)-1],
+			stage{"admin_load", g.recipeLoad},
+			stage{"judge", g.recipeJudge},
+			stage{"result_row", g.recipeResult},
+			stage{"scrub", g.recipeScrub},
+			stage{"publish_scratch", g.recipePublish})
 	}
 	for _, s := range stages {
 		if mode == "native" && (s.name == "steward_live" || s.name == "dispatch_zero_model" || s.name == "harness_question" || s.name == "harness_question_answering_on" || s.name == "verify_preview" || s.name == "meet_discussion" || s.name == "approval_by_genie" || s.name == "after_change") {
@@ -243,7 +262,13 @@ func TestGate(t *testing.T) {
 			t.Logf("NOT_RUN %s: %s", s.name, reason)
 			continue
 		}
-		if !g.step(s.name, s.fn) {
+		name := s.name
+		if g.recipeName != "" {
+			if mapped := map[string]string{"starter": "pack_inputs", "setup": "accounts", "admin_asks_contractor": "request", "dispatch_zero_model": "dispatch", "approval_by_genie": "owner_approval"}[name]; mapped != "" {
+				name = mapped
+			}
+		}
+		if !g.step(name, s.fn) {
 			return
 		}
 	}

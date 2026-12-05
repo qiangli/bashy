@@ -84,3 +84,28 @@ cache settings are not inherited. `STARTER_GATE_STARTER` selects fixture data.
 Container execution requires network access for provisioning. The launcher
 refuses native preflight evidence as a seated Linux PASS. Native remains the
 default.
+
+## Pack recipes
+
+The same container launcher also runs `recipe-aoc`, `recipe-solo` and
+`recipe-owner-admin`, then `recipe-solo-no-owner-delegation`. The original
+seven workflows retain their inputs and verdict grouping. Recipe failures are
+reported by stage and do not stop later workflows. An unsupported self-request
+or owner dispatch is a product finding, never bypassed by the fixture.
+
+Recipes select the starter's `pack` and the named seats row in place. Missing
+admin/contractor roles use the owner's existing HOME and account configuration;
+no additional transport, sandbox or runner is introduced. The pack `request`
+target supplies the actual chat text. After activation and `after_change`, the
+asking seat loads the shop and price sheet, the pack `judge` target must return
+38 and 7 passing checks, and a measured result row is retained. The actual
+command record is passed through the pack `scrub` target (which invokes
+`scrub.bsh`) and `publish-scratch` with `PUBLISH=scratch`; published bytes must
+match the scrubbed artifact. Evidence retains that artifact, the selected seats,
+all pack file hashes, named stages and explicit fake-layer disclosure.
+
+Every invocation uses `-count=1`, and pack targets use `--force`. Every regular
+pack file contributes to the digest; a mid-run edit refuses evidence and asks
+for a rerun. The answer-key patch is used only by the existing gate stand-in.
+The pack never reads it. Full recipe PASS requires the Linux container lane;
+launcher unit tests and native preflight are insufficient.

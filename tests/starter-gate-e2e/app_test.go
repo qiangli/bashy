@@ -100,6 +100,9 @@ func (g *gate) prepareStarter(t *testing.T) {
 	if err = yaml.Unmarshal(b, &g.starter); err != nil {
 		t.Fatal(err)
 	}
+	if g.recipeName != "" {
+		g.readRecipe(t)
+	}
 	s := g.starter
 	if s.Repo == "" || s.AppCommit == "" || s.SpecCommit == "" || s.FirstMessage == "" || s.BaseChecks < 1 || s.ChangeChecks < 1 {
 		t.Fatal("starter data is incomplete")
@@ -129,6 +132,9 @@ func (g *gate) prepareStarter(t *testing.T) {
 	g.git(t, "clone", "--no-hardlinks", g.appDir, g.candidateDir)
 	copyFile(t, g, filepath.Join(g.appDir, s.ChangeContract), filepath.Join(g.candidateDir, s.ChangeContract), 0644)
 	g.buildApp(t, g.appDir)
+	if g.pack != nil {
+		g.starter.FirstMessage = strings.TrimSpace(g.packStep(t, "request"))
+	}
 }
 func (g *gate) appCommand(dir string, args ...string) *exec.Cmd {
 	cmd := exec.CommandContext(g.ctx, filepath.Join(g.bin, executable("bashy")), args...)
@@ -211,7 +217,7 @@ func (g *gate) directorTools(t *testing.T) {
 	if g.evidence.Mutation == "start-cap" {
 		cap = "1"
 	}
-	raw := g.cli(t, "b", "director", "--harness", "codex", "--model", "controlled", "--identity", directorIdentity, "--start-cap", cap, "--start-period", "1h", "--harness-timeout", "2m", "--json")
+	raw := g.cli(t, "b", "director", "--harness", "codex", "--model", g.directorModel(), "--identity", directorIdentity, "--start-cap", cap, "--start-period", "1h", "--harness-timeout", "2m", "--json")
 	var c struct {
 		Tools    []string `json:"tools"`
 		StartCap int      `json:"start_cap"`
@@ -242,6 +248,9 @@ func (g *gate) dispatch(t *testing.T) {
 	receipt, err := os.ReadFile(filepath.Join(g.scratch, "harness-receipt"))
 	if err != nil || !strings.Contains(string(receipt), "patch applied") {
 		t.Fatalf("harness did not apply patch: %v %s", err, receipt)
+	}
+	if g.pack != nil {
+		g.evidence.Cases = append(g.evidence.Cases, caseResult{Name: "stand_in_change", Status: "PASS"})
 	}
 	g.evidence.ModelCalls["dispatch"] = g.modelCalls() - before
 	if g.evidence.ModelCalls["dispatch"] != 0 {

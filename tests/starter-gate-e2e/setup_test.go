@@ -93,7 +93,20 @@ func (g *gate) setup(t *testing.T) {
 	g.git(t, "init", "--bare", "--initial-branch=main", g.repo)
 	fake, owners := seedOwners(g.t)
 	g.owners = owners
+	if g.pack != nil {
+		if _, ok := g.row["admin"]; !ok {
+			g.owners["a"] = g.owners["c"]
+		}
+		if _, ok := g.row["contractor"]; !ok {
+			g.owners["b"] = g.owners["c"]
+		}
+	}
+	seen := map[*owner]bool{}
 	for _, side := range []string{"a", "b", "c"} {
+		if seen[g.owners[side]] {
+			continue
+		}
+		seen[g.owners[side]] = true
 		g.setupOwner(t, side, fake.URL())
 	}
 	// Outpost pairing is already staged by setupOwner; keep fake alive for whole gate via g.t cleanup.
@@ -102,8 +115,13 @@ func (g *gate) setup(t *testing.T) {
 	// Circle storage must be set before meet open; use the shipped verify/set path.
 	g.cli(t, "a", "profile", "storage", "set", circle, "--address", g.address)
 	g.cli(t, "a", "profile", "storage", "verify", circle, "--json")
-	g.invite(t, "b")
-	g.invite(t, "c")
+	seen = map[*owner]bool{g.owners["a"]: true}
+	for _, side := range []string{"b", "c"} {
+		if !seen[g.owners[side]] {
+			g.invite(t, side)
+			seen[g.owners[side]] = true
+		}
+	}
 	g.sync(t, "a", "b", "c")
 }
 
@@ -201,6 +219,9 @@ func (g *gate) git(t *testing.T, args ...string) string {
 }
 func (g *gate) command(ctx context.Context, side string, extra []string, args ...string) *exec.Cmd {
 	o := g.owners[side]
+	if g.pack != nil {
+		g.recordAction(side, args)
+	}
 	bin := g.bin
 	path := os.Getenv("PATH")
 	env := append(gitEnv(), override, "PATH="+bin+string(os.PathListSeparator)+path,
@@ -214,6 +235,14 @@ func (g *gate) command(ctx context.Context, side string, extra []string, args ..
 		"BASHY_OFFLINE=1", "BASHY_FORCE_AGENT_SHELL=0", "BASHY_HINTS=off", "BASHY_ASK_NO_SOCKET=1",
 		"GIT_CONFIG_GLOBAL="+filepath.Join(o.home, "gitconfig"), "BASHY_FLEET_SEEDS=roster")
 	env = append(env, "OPENAI_BASE_URL="+g.model.URL+"/v1", "OPENAI_API_KEY=fixture", "GENIE_EXTERNAL_MODEL=fixture", "GENIE_MODEL_ID=fixture", "GENIE_EXTERNAL_CONTEXT=32768", "GENIE_TOOLCHAINS=none")
+	if g.pack != nil {
+		role := map[string]string{"a": "admin", "b": "contractor", "c": "owner"}[side]
+		seat, ok := g.row[role]
+		if !ok {
+			seat = g.row["owner"]
+		}
+		env = append(env, "GENIE_MODEL_ID="+seat.Model)
+	}
 	if g.mode == "seated" {
 		env = append(env, "BASHY_HOST_ID=starter-gate-container")
 	}

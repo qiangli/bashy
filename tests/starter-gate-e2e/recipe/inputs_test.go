@@ -102,3 +102,23 @@ func TestNoMissingDuplicateOrNonpassingStage(t *testing.T) {
 		}
 	}
 }
+
+func TestSeatsRejectsMissingOwnerAndNonFixtureBinding(t *testing.T) {
+	p, err := Load(fixture(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = p.Seats("absent"); err == nil {
+		t.Fatal("absent row accepted")
+	}
+	p.Rows["solo"] = map[string]Seat{"owner": p.Rows["rehearsal"]["owner"]}
+	if row, err := p.Seats("solo"); err != nil || len(row) != 1 {
+		t.Fatalf("solo: %v %v", row, err)
+	}
+	seat := p.Rows["solo"]["owner"]
+	seat.Harness = "unbound"
+	p.Rows["solo"]["owner"] = seat
+	if _, err = p.Seats("solo"); err == nil {
+		t.Fatal("unbound solo harness accepted")
+	}
+}

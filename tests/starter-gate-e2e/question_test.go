@@ -33,7 +33,7 @@ func (g *gate) runHarnessQuestion(t *testing.T, answering bool) {
 	}
 	setting := g.cli(t, "b", "director", "--json")
 	var config meet.DirectorConfig
-	if err := json.Unmarshal([]byte(setting), &config); err != nil || config.Answering != answering || config.Identity != directorIdentity || config.Model != "controlled" {
+	if err := json.Unmarshal([]byte(setting), &config); err != nil || config.Answering != answering || config.Identity != directorIdentity || config.Model != g.directorModel() {
 		t.Fatalf("unexpected director setting: %v %s", err, setting)
 	}
 	g.evidence.DirectorSettings[key] = setting

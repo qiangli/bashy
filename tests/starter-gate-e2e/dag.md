@@ -17,7 +17,7 @@ STARTER_GATE_MODE=native "$BASHY" go test ./tests/starter-gate-e2e -run '^Test(G
 ```
 
 ### seated
-Run one full workflow in an isolated OS scope. The container launcher runs this target five times, once per workflow, then validates the four mutations. This lane requires live steward setup and the production steward identity handoff; it must not be replaced by native preflight evidence.
+Run one full workflow in an isolated OS scope. The container launcher runs this target in a fresh container for each of the seven established workflows and each recipe row/negative, then validates their evidence. This lane requires live steward setup and the production steward identity handoff; it must not be replaced by native preflight evidence.
 Effects: read, write, exec, net
 Band: none
 
