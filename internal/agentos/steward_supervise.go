@@ -64,7 +64,8 @@ var (
 	startStewardChat = func(ctx context.Context, agent string, opts chat.SessionOptions) (stewardChatSession, error) {
 		return chat.Start(ctx, agent, opts)
 	}
-	stewardLivenessPoll = stewardLivenessEvery
+	stewardLivenessPoll  = stewardLivenessEvery
+	runDirectorInboxPass = invokeDirectorInboxPass
 )
 
 type stewardSyncWriter struct {
@@ -342,6 +343,7 @@ func stewardWatchMessages(ctx context.Context, errW io.Writer, s stewardChatSess
 		if !s.Live() {
 			return
 		}
+		pollDirectorInbox(ctx, errW, sess.Agent)
 		if sphereDirErr == nil {
 			pollSphereInbox(ctx, errW, sphereFront, sphereDir, time.Now().UTC())
 		}
@@ -433,6 +435,23 @@ func stewardWatchMessages(ctx context.Context, errW io.Writer, s stewardChatSess
 		// "never fired" looked identical from the outside — which is exactly
 		// what happened on the first live run, and cost an hour of guessing.
 		fmt.Fprintf(errW, "steward: delivered a message notice (%d seat, %d board)\n", len(newSeat), len(newBoard))
+	}
+}
+
+// pollDirectorInbox joins the seat director to the steward's existing message
+// schedule. The supervisor is already the live steward holder, so no daemon or
+// second poll loop is introduced. Circle text remains data: the Meet pass
+// chooses the closed start-harness operation before launching it.
+func pollDirectorInbox(ctx context.Context, errW io.Writer, reader string) {
+	report, err := runDirectorInboxPass(ctx, reader)
+	if strings.TrimSpace(report) != "" {
+		fmt.Fprintf(errW, "steward: %s", report)
+		if !strings.HasSuffix(report, "\n") {
+			fmt.Fprintln(errW)
+		}
+	}
+	if err != nil {
+		fmt.Fprintf(errW, "steward: director inbox pass failed: %v\n", err)
 	}
 }
 
