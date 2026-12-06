@@ -1,6 +1,8 @@
 # Room card — Sprint 795 / story 63edc3dd
 
-This is a **partial delivery**, not the story's sandbox acceptance.
+This includes part 2 history routing; it is not the story's sandbox acceptance.
+Production hosted access remains blocked on the credential contract below;
+new hosted history routes are verified with a fake hub and injected identity.
 
 `room_card.html` is the self-contained resource at `ui://bashy/room-card`,
 served as `text/html;profile=mcp-app` on local stdio, local/outpost HTTP and
@@ -11,12 +13,23 @@ an explicit reconnect button. Transcript text is inserted as text, never HTML.
 
 The tools are `room_card_list`, `room_card_read`, `room_card_wait`, and
 `room_post_as_person`. All use the public delivery-buffer wire contract.
-`room_card_list` derives room IDs from posts visible to the caller. Read/wait
-filter the selected room after receiving the circle cursor. There is no ack:
-reading the card must not prematurely remove a post for other readers of the
-same seat. Posting uses a client-generated stable ID for retries and the
-credential's self profile as `human@<profile-id>`. The model's existing
-`chat_send`/`room_post` route is unchanged.
+`room_card_list` reads local meet sessions on local/outpost servers, including
+shared boards and contact/outpost chats of the requested circle. Read uses the
+outpost's complete `transcript.jsonl`, preserving shared post IDs from
+`origin.source = session:<id>`. The pinned yoke package exposes the store path
+and record types, but its complete readers are private; its exported inbox
+history API omits outbound/directed records and cannot serve this view.
+
+With no outpost, list/read use the contract's `/rooms` and
+`/rooms/{room}/history` routes. History accepts `before` and `limit` (default
+50, maximum 200), returns `next`, and is presented newest last. The card can
+load older pages while waiting for live posts. Wait uses its own opaque cursor;
+shared post IDs deduplicate transcript/history and buffer delivery in the card.
+There is no ack: reading the card must not remove posts for other readers.
+Person posting resolves recipients from the current room roster on the server,
+ignoring caller-supplied recipients. The card never infers seats from posts.
+Posting keeps a client-generated ID for retries and uses `human@<profile-id>`.
+The model's existing `chat_send`/`room_post` route is unchanged.
 
 ## Security boundary
 
@@ -39,18 +52,13 @@ the server operator's account as a substitute.
 
 ## Remaining integration decisions
 
-* The buffer contract has no room catalogue or roster route, nor a durable
-  transcript read route. The current list/transcript covers visible buffered
-  posts (up to 24 hours), omits empty rooms, and derives recipients from the
-  selected transcript. A full catalogue, authoritative roster, and historical
-  transcript need the hub contract; they are not invented here.
 * A trusted app/model distinction in gateway claims and a profile-bound hosted
   buffer credential are needed for person posting through HTTP gateways.
 * Existing read tools receive UI metadata. A browser link can be appended when
   their result identifies canonical `circle` and `room` IDs. Existing local
   Meet refs and peer names do not themselves identify those IDs; mapping them
   needs the room/store contract. `room_card_read` always returns the exact
-  `/rooms/<circle>/<room>` link after a successful buffer read.
+  `/rooms/<circle>/<room>` link after a successful history read.
 * The parallel hub page must consume/share this asset or reconcile its page
   with it. This repository does not serve the hub route. Browser sign-in,
   sandbox rendering and the hub's page/API integration were not tested here.
@@ -62,8 +70,15 @@ HOME/BASHY_HOME and the existing GOMODCACHE/GOCACHE passed explicitly.
 
 * `TestRoomCardResourceAndVisibility`: resource list/read, MIME, tool UI links,
   app-only metadata, and absence of network/model/timer APIs in the page.
-* `TestRoomCardBufferAndPersonSeat`: fake buffer read, human seat on post,
-  wait delivery after a post, cursor reuse and empty timeout response.
+* `TestRoomCardOutpostHistory`: local shared/contact/owner rooms, empty rooms,
+  circle filtering, paged transcript and server-derived roster recipients.
+* `TestRoomCardHostedHistoryRoutesAndRoster`: fake hub rooms/history routes,
+  seat and pagination queries, chronological results and roster recipients.
+* `TestRoomCardBufferAndPersonSeat`: human seat on post, wait delivery after a
+  post, overlapping/repeated delivery, cursor reuse and empty timeout response.
+* `TestRoomCardTranscriptWaitDedupAndPaging`: embedded JavaScript under Node
+  with a minimal DOM/host stub; duplicate posts display once, roster-derived
+  recipients, older pages and late delivery remain chronological.
 * `TestRoomCardModelCallRefused`: task-bound person call has cause and fix.
 * `TestRoomCardRefusals`: non-member refusal preserves cause/fix; malformed
   wait responses cannot cause an unbounded immediate wait loop.
