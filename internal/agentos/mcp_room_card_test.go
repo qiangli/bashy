@@ -5,6 +5,9 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -101,13 +104,17 @@ func TestRoomCardBufferAndPersonSeat(t *testing.T) {
 			}
 			select {
 			case p := <-posted:
-				json.NewEncoder(w).Encode(map[string]any{"posts": []any{p}, "cursor": "next"})
+				json.NewEncoder(w).Encode(map[string]any{"posts": []any{map[string]any{"room": "room", "id": "old", "body": "hello"}, p, p}, "cursor": "next"})
 			case <-time.After(30 * time.Millisecond):
 				w.Write([]byte(`{"posts":[],"cursor":"next"}`))
 			}
 			return
 		}
-		w.Write([]byte(`{"posts":[{"room":"room","id":"old","from":"peer@fixture","to":["human@profile-fixture"],"body":"hello"}],"cursor":"start"}`))
+		if strings.HasSuffix(r.URL.Path, "/rooms") {
+			w.Write([]byte(`{"rooms":[{"room":"room","roster":["peer@fixture","quiet@fixture"]}]}`))
+			return
+		}
+		w.Write([]byte(`{"posts":[{"room_id":"room","id":"old","from":"peer@fixture","body":"hello"}],"next":""}`))
 	}))
 	defer hub.Close()
 	backend := roomCardBackend{identity: func(context.Context, *mcpsdk.CallToolRequest) (roomCardAccount, error) {
@@ -193,5 +200,172 @@ func TestRoomCardReadToolFallback(t *testing.T) {
 		if !strings.Contains(string(raw), "https://hub.example/rooms/circle/room") {
 			t.Fatalf("%s fallback: %s", name, raw)
 		}
+	}
+}
+
+func TestRoomCardOutpostHistory(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("BASHY_MEET_DIR", dir)
+	for _, room := range []string{"room", "empty", "foreign"} {
+		circle := "circle"
+		if room == "foreign" {
+			circle = "other"
+		}
+		d := filepath.Join(dir, room)
+		if err := os.MkdirAll(d, 0700); err != nil {
+			t.Fatal(err)
+		}
+		state := `{"id":"` + room + `","shared":true,"owned_storage_circle":"` + circle + `","participants":["peer@fixture","quiet@fixture"]}`
+		if err := os.WriteFile(filepath.Join(d, "state.json"), []byte(state), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	transcript := `{"speaker":"peer@fixture","text":"first","ts":"2026-01-01T00:00:00Z","origin":{"source":"session:old"}}
+{"speaker":"peer@fixture","text":"second","ts":"2026-01-02T00:00:00Z","origin":{"source":"session:new"}}
+`
+	if err := os.WriteFile(filepath.Join(dir, "room", "transcript.jsonl"), []byte(transcript), 0600); err != nil {
+		t.Fatal(err)
+	}
+	hub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != "POST" {
+			t.Errorf("outpost read called hub: %s", r.URL.Path)
+			http.NotFound(w, r)
+			return
+		}
+		var p struct{ To []string }
+		json.NewDecoder(r.Body).Decode(&p)
+		if strings.Join(p.To, ",") != "peer@fixture,quiet@fixture" {
+			t.Errorf("outpost roster recipients: %v", p.To)
+		}
+		w.WriteHeader(201)
+		w.Write([]byte(`{"id":"post"}`))
+	}))
+	defer hub.Close()
+	for _, fixture := range []struct{ id, state string }{
+		{"contact", `{"id":"contact","shared":true,"contact_chat":{"self":"fixture","peer":"peer","circle":"fixture/circle"}}`},
+		{"outpost-chat", `{"id":"outpost-chat","shared":true,"owned_storage_circle":"owner","participants":["peer@fixture"]}`},
+	} {
+		d := filepath.Join(dir, fixture.id)
+		if err := os.MkdirAll(d, 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(d, "state.json"), []byte(fixture.state), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	b := roomCardForMode(false, false)
+	if !roomCardForMode(true, false).local {
+		t.Fatal("connector must use outpost rooms")
+	}
+	b.identity = func(context.Context, *mcpsdk.CallToolRequest) (roomCardAccount, error) {
+		return roomCardAccount{base: hub.URL, profile: "fixture"}, nil
+	}
+	list, err := b.call(t.Context(), nil, "room_card_list", roomCardInput{Circle: "circle"})
+	raw, _ := json.Marshal(list)
+	if err != nil || !strings.Contains(string(raw), `"room":"empty"`) || !strings.Contains(string(raw), `"room":"contact"`) || strings.Contains(string(raw), "foreign") || strings.Contains(string(raw), "outpost-chat") {
+		t.Fatalf("list %s: %v", raw, err)
+	}
+	ownerRooms, ownerErr := b.call(t.Context(), nil, "room_card_list", roomCardInput{Circle: "owner"})
+	ownerRaw, _ := json.Marshal(ownerRooms)
+	if ownerErr != nil || !strings.Contains(string(ownerRaw), "outpost-chat") || strings.Contains(string(ownerRaw), "contact") {
+		t.Fatalf("owner rooms: %s %v", ownerRaw, ownerErr)
+	}
+	_, err = b.call(t.Context(), nil, "room_post_as_person", roomCardInput{Circle: "circle", Room: "room", ID: "post", Text: "hello", To: []string{"untrusted@fixture"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var in roomCardInput
+	json.Unmarshal([]byte(`{"circle":"circle","room":"room","limit":1}`), &in)
+	r, err := b.call(t.Context(), nil, "room_card_read", in)
+	raw, _ = json.Marshal(r)
+	if err != nil || !strings.Contains(string(raw), `"id":"new"`) || strings.Contains(string(raw), `"id":"old"`) || r["next"] != "new" {
+		t.Fatalf("page %s: %v", raw, err)
+	}
+	json.Unmarshal([]byte(`{"circle":"circle","room":"room","limit":1,"before":"new"}`), &in)
+	r, err = b.call(t.Context(), nil, "room_card_read", in)
+	raw, _ = json.Marshal(r)
+	if err != nil || !strings.Contains(string(raw), `"id":"old"`) || r["next"] != "" {
+		t.Fatalf("older %s: %v", raw, err)
+	}
+}
+
+func TestRoomCardHostedHistoryRoutesAndRoster(t *testing.T) {
+	hub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/v1/chat/circles/circle/rooms":
+			if r.URL.Query().Get("seat") != "human@fixture" {
+				t.Error("seat")
+			}
+			w.Write([]byte(`{"rooms":[{"room":"room","roster":["quiet@fixture","human@fixture"]}]}`))
+		case "/api/v1/chat/circles/circle/rooms/room/history":
+			if r.URL.Query().Get("before") != "boundary" || r.URL.Query().Get("limit") != "2" {
+				t.Error("pagination")
+			}
+			w.Write([]byte(`{"posts":[{"room_id":"room","id":"new","body":"second"},{"room_id":"room","id":"old","body":"first"}],"next":"old"}`))
+		case "/api/v1/chat/circles/circle/posts":
+			var p struct{ To []string }
+			json.NewDecoder(r.Body).Decode(&p)
+			if strings.Join(p.To, ",") != "quiet@fixture" {
+				t.Errorf("recipients: %v", p.To)
+			}
+			w.WriteHeader(201)
+			w.Write([]byte(`{"id":"post"}`))
+		default:
+			t.Errorf("unexpected route %s", r.URL.Path)
+			http.NotFound(w, r)
+		}
+	}))
+	defer hub.Close()
+	b := roomCardForMode(false, true)
+	b.identity = func(context.Context, *mcpsdk.CallToolRequest) (roomCardAccount, error) {
+		return roomCardAccount{base: hub.URL, profile: "fixture"}, nil
+	}
+	if _, err := b.call(t.Context(), nil, "room_card_list", roomCardInput{Circle: "circle"}); err != nil {
+		t.Fatal(err)
+	}
+	var in roomCardInput
+	json.Unmarshal([]byte(`{"circle":"circle","room":"room","before":"boundary","limit":2}`), &in)
+	r, err := b.call(t.Context(), nil, "room_card_read", in)
+	raw, _ := json.Marshal(r)
+	if err != nil || strings.Index(string(raw), `"id":"old"`) > strings.Index(string(raw), `"id":"new"`) {
+		t.Fatalf("history %s: %v", raw, err)
+	}
+	_, err = b.call(t.Context(), nil, "room_post_as_person", roomCardInput{Circle: "circle", Room: "room", ID: "post", Text: "hello", To: []string{"untrusted@fixture"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Exercise the embedded script with a tiny DOM and host bridge; no browser or hub.
+func TestRoomCardTranscriptWaitDedupAndPaging(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Fatal("node is required for the room-card script unit test")
+	}
+	script := strings.Split(strings.Split(roomCardHTML, "<script>")[1], "</script>")[0]
+	harness := `
+const assert=require('node:assert/strict');
+const elements=new Map();
+function element(){return {children:[],hidden:false,disabled:false,value:'',append(...rows){this.children.push(...rows)},prepend(...rows){this.children.unshift(...rows)},replaceChildren(...rows){this.children=rows}}}
+global.document={getElementById(id){if(!elements.has(id))elements.set(id,element());return elements.get(id)},createElement:element,documentElement:{style:{}}};
+global.parent={postMessage(){}};global.window={addEventListener(){}};
+`
+	checks := `
+circle='circle';current='room';
+append({posts:[{id:'old',room:'room',from:'speaker',body:'history'}],roster:['silent@fixture']});
+append({posts:[{id:'old',room:'room',from:'speaker',body:'history'},{id:'new',room:'room',from:'speaker',body:'live'},{id:'new',room:'room',body:'live'}]});
+assert.equal($('transcript').children.length,2);
+assert.deepEqual([...recipients],['silent@fixture']);
+append({posts:[{id:'earlier',room:'room',body:'earlier'}]},true);
+assert.equal($('transcript').children[0].children[1].textContent,'earlier');
+assert.equal($('transcript').children[2].children[1].textContent,'live');
+seen=new Set();$('transcript').replaceChildren();
+append({posts:[{id:'recent',room:'room',body:'recent',at:'2026-01-02T00:00:00Z'}]});
+append({posts:[{id:'late',room:'room',body:'late',at:'2026-01-01T00:00:00Z'}]});
+assert.equal($('transcript').children[0].children[1].textContent,'late');
+`
+	cmd := exec.Command(node, "-e", harness+script+checks)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("card script: %v\n%s", err, out)
 	}
 }

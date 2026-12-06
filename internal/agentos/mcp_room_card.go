@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -28,11 +29,14 @@ var roomCardHTML string
 
 type roomCardAccount struct{ base, token, profile string }
 type roomCardBackend struct {
+	local    bool
 	identity func(context.Context, *mcpsdk.CallToolRequest) (roomCardAccount, error)
 }
 type roomCardInput struct {
 	Circle string   `json:"circle"`
 	Room   string   `json:"room,omitempty"`
+	Before string   `json:"before,omitempty"`
+	Limit  int      `json:"limit,omitempty"`
 	After  string   `json:"after,omitempty"`
 	ID     string   `json:"id,omitempty"`
 	To     []string `json:"to,omitempty"`
@@ -52,7 +56,7 @@ func roomCardPersonAllowed(req *mcpsdk.CallToolRequest) error {
 }
 
 func roomCardForMode(outpost, hosted bool) roomCardBackend {
-	return roomCardBackend{identity: func(ctx context.Context, req *mcpsdk.CallToolRequest) (roomCardAccount, error) {
+	return roomCardBackend{local: !hosted, identity: func(ctx context.Context, req *mcpsdk.CallToolRequest) (roomCardAccount, error) {
 		if hosted {
 			return roomCardAccount{}, fmt.Errorf("hosted claims lack a profile-bound buffer credential; call hosts() and open the hub room page")
 		}
@@ -161,13 +165,13 @@ func registerRoomCard(srv *mcpsdk.Server, backend roomCardBackend) {
 func roomCardDescription(name string) string {
 	switch name {
 	case "room_card_list":
-		return "List rooms visible in the circle's delivery buffer (last 24 hours)."
+		return "List the circle rooms and their rosters."
 	case "room_card_wait":
 		return "Wait up to 25 seconds for new circle posts; reuse the returned opaque cursor."
 	case "room_post_as_person":
 		return "Post directly from the room card as the signed-in person. App-only; task-bound calls are refused."
 	default:
-		return "Read the room's available delivery-buffer transcript and its browser link."
+		return "Read a page of stored room history, newest last, and its browser link."
 	}
 }
 
@@ -188,12 +192,87 @@ func (b roomCardBackend) call(ctx context.Context, req *mcpsdk.CallToolRequest, 
 		return nil, err
 	}
 	seat := "human@" + account.profile
+	if in.Limit <= 0 {
+		in.Limit = 50
+	}
+	if in.Limit > 200 {
+		in.Limit = 200
+	}
+	if name == "room_card_list" || name == "room_card_read" || name == "room_post_as_person" {
+		var rooms []any
+		if b.local {
+			rooms, err = roomCardLocalRooms(ctx, in.Circle, account.profile)
+		} else {
+			var result map[string]any
+			result, err = roomCardRequest(ctx, account, http.MethodGet, "/api/v1/chat/circles/"+url.PathEscape(in.Circle)+"/rooms?"+url.Values{"seat": {seat}}.Encode(), nil)
+			if err == nil {
+				var ok bool
+				rooms, ok = result["rooms"].([]any)
+				if !ok {
+					err = fmt.Errorf("hub omitted room catalogue; call room_card_list(circle) to retry")
+				}
+			}
+		}
+		if err != nil {
+			return nil, err
+		}
+		if name == "room_card_list" {
+			return map[string]any{"rooms": rooms}, nil
+		}
+		var selected map[string]any
+		for _, r := range rooms {
+			if m, ok := r.(map[string]any); ok && m["room"] == in.Room {
+				selected = m
+				break
+			}
+		}
+		if selected == nil {
+			return nil, fmt.Errorf("room is absent from this circle; call room_card_list(circle) and select a room")
+		}
+		raw, _ := json.Marshal(selected["roster"])
+		var roster []string
+		_ = json.Unmarshal(raw, &roster)
+		if name == "room_card_read" {
+			var result map[string]any
+			if b.local {
+				result, err = roomCardLocalHistory(in.Room, in)
+			} else {
+				q := url.Values{"seat": {seat}, "before": {in.Before}, "limit": {strconv.Itoa(in.Limit)}}
+				result, err = roomCardRequest(ctx, account, http.MethodGet, "/api/v1/chat/circles/"+url.PathEscape(in.Circle)+"/rooms/"+url.PathEscape(in.Room)+"/history?"+q.Encode(), nil)
+				if err == nil {
+					posts, ok := result["posts"].([]any)
+					_, nextOK := result["next"].(string)
+					if !ok || !nextOK {
+						return nil, fmt.Errorf("hub omitted history posts or next boundary; call room_card_read(circle, room) to retry")
+					}
+					slices.Reverse(posts)
+					for _, raw := range posts {
+						if p, ok := raw.(map[string]any); ok {
+							p["room"] = in.Room
+						}
+					}
+				}
+			}
+			if err != nil {
+				return nil, err
+			}
+			result["roster"] = roster
+			result["room_url"] = strings.TrimRight(account.base, "/") + "/rooms/" + url.PathEscape(in.Circle) + "/" + url.PathEscape(in.Room)
+			return result, nil
+		}
+		in.To = nil
+		for _, recipient := range roster {
+			if recipient != seat && !slices.Contains(in.To, recipient) {
+				in.To = append(in.To, recipient)
+			}
+		}
+	}
 	path := "/api/v1/chat/circles/" + url.PathEscape(in.Circle) + "/posts"
 	method := http.MethodGet
 	var body io.Reader
 	if name == "room_post_as_person" {
 		if in.ID == "" || len(in.ID) > 128 || len(in.To) == 0 || len(in.Text) > 8192 || strings.TrimSpace(in.Text) == "" || !utf8.ValidString(in.Text) {
-			return nil, fmt.Errorf("post requires an ID, recipients and 1–8192 bytes of UTF-8 text; call room_post_as_person(circle, room, id, to, text) from the card")
+			return nil, fmt.Errorf("post requires an ID, a nonempty room roster and 1–8192 bytes of UTF-8 text; call room_card_read(circle, room), then room_post_as_person(circle, room, id, text) from the card")
 		}
 		data, _ := json.Marshal(map[string]any{"room": in.Room, "id": in.ID, "from": seat, "to": in.To, "body": in.Text})
 		body = bytes.NewReader(data)
@@ -206,6 +285,39 @@ func (b roomCardBackend) call(ctx context.Context, req *mcpsdk.CallToolRequest, 
 		}
 		path += "?" + q.Encode()
 	}
+	result, err := roomCardRequest(ctx, account, method, path, body)
+	if err != nil {
+		return nil, err
+	}
+
+	if name != "room_post_as_person" {
+		_, hasPosts := result["posts"].([]any)
+		_, hasCursor := result["cursor"].(string)
+		if !hasPosts || !hasCursor {
+			return nil, fmt.Errorf("delivery buffer omitted posts or cursor; call room_card_read(circle, room) to reconnect")
+		}
+	}
+	if posts, ok := result["posts"].([]any); ok {
+		filtered := []any{}
+		for _, raw := range posts {
+			p, ok := raw.(map[string]any)
+			if !ok {
+				continue
+			}
+			room, _ := p["room"].(string)
+			if in.Room == "" || room == in.Room {
+				filtered = append(filtered, p)
+			}
+		}
+		result["posts"] = filtered
+	}
+	if in.Room != "" {
+		result["room_url"] = strings.TrimRight(account.base, "/") + "/rooms/" + url.PathEscape(in.Circle) + "/" + url.PathEscape(in.Room)
+	}
+	return result, nil
+}
+
+func roomCardRequest(ctx context.Context, account roomCardAccount, method, path string, body io.Reader) (map[string]any, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	request, err := http.NewRequestWithContext(ctx, method, strings.TrimRight(account.base, "/")+path, body)
@@ -238,37 +350,5 @@ func (b roomCardBackend) call(ctx context.Context, req *mcpsdk.CallToolRequest, 
 		return nil, fmt.Errorf("%s; fix: %s", cause, fix)
 	}
 
-	if name != "room_post_as_person" {
-		_, hasPosts := result["posts"].([]any)
-		_, hasCursor := result["cursor"].(string)
-		if !hasPosts || !hasCursor {
-			return nil, fmt.Errorf("delivery buffer omitted posts or cursor; call room_card_read(circle, room) to reconnect")
-		}
-	}
-	if posts, ok := result["posts"].([]any); ok {
-		filtered := []any{}
-		rooms := []string{}
-		for _, raw := range posts {
-			p, ok := raw.(map[string]any)
-			if !ok {
-				continue
-			}
-			room, _ := p["room"].(string)
-			if room != "" && !slices.Contains(rooms, room) {
-				rooms = append(rooms, room)
-			}
-			if in.Room == "" || room == in.Room {
-				filtered = append(filtered, p)
-			}
-		}
-		result["posts"] = filtered
-		if name == "room_card_list" {
-			slices.Sort(rooms)
-			result["rooms"] = rooms
-		}
-	}
-	if in.Room != "" {
-		result["room_url"] = strings.TrimRight(account.base, "/") + "/rooms/" + url.PathEscape(in.Circle) + "/" + url.PathEscape(in.Room)
-	}
 	return result, nil
 }

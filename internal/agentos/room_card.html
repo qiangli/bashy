@@ -5,36 +5,40 @@
 </style></head><body>
 <header><strong>Rooms</strong><a id="link" hidden target="_blank" rel="noopener noreferrer">Open in browser</a></header>
 <form id="choose"><label>Circle <input id="circle" required autocomplete="off"></label><button>Open</button><label>Room <select id="rooms" aria-label="Room"></select></label></form>
-<p><small>Posts available in the delivery buffer (up to 24 hours).</small></p>
+<p><small>Room history, oldest first.</small></p><button id="older" hidden>Load older posts</button>
 <ol id="transcript" aria-label="Room transcript" aria-live="polite"></ol>
 <form id="post"><label for="body">Your message</label><textarea id="body" required maxlength="8192"></textarea><button id="send" disabled>Post as me</button></form>
 <p id="status" role="status">Connecting to the host…</p><button id="retry" hidden>Reconnect</button>
 <script>
 'use strict';
 const $=id=>document.getElementById(id),pending=new Map();
-let seq=0,generation=0,current='',circle='',recipients=new Set(),seen=new Set(),ready=false,postID='',postText='';
+let seq=0,generation=0,current='',circle='',recipients=new Set(),seen=new Set(),ready=false,postID='',postText='',before='';
 function send(message){parent.postMessage({jsonrpc:'2.0',...message},'*')}
 function rpc(method,params){return new Promise((resolve,reject)=>{const id=++seq;pending.set(id,{resolve,reject});send({id,method,params})})}
 function fail(error){$('status').textContent=error.message||String(error);$('retry').hidden=false}
 async function tool(name,args){const r=await rpc('tools/call',{name,arguments:args});if(r.isError)throw Error((r.content||[]).map(c=>c.text||'').join('\n'));if(r.structuredContent)return r.structuredContent;return JSON.parse((r.content||[]).find(c=>c.type==='text').text)}
-function append(result){
- for(const p of result.posts||[]){if(p.room!==current||seen.has(p.id))continue;seen.add(p.id);if(p.from)recipients.add(p.from);for(const seat of p.to||[])recipients.add(seat);
- const row=document.createElement('li'),speaker=document.createElement('strong'),body=document.createElement('p');speaker.textContent=p.from;body.textContent=p.body;row.append(speaker,body);$('transcript').append(row)}
+function append(result,older=false){
+ if(result.roster)recipients=new Set(result.roster);
+ const rows=[];
+ for(const p of result.posts||[]){if(p.room!==current||seen.has(p.id))continue;seen.add(p.id);
+ const row=document.createElement('li'),speaker=document.createElement('strong'),body=document.createElement('p');row.postTime=Date.parse(p.at)||0;speaker.textContent=p.from;body.textContent=p.body;row.append(speaker,body);rows.push(row)}
+ const all=older?[...rows,...$('transcript').children]:[...$('transcript').children,...rows];
+ all.sort((a,b)=>a.postTime-b.postTime);$('transcript').replaceChildren(...all);
  if(result.room_url){const u=new URL(result.room_url);if(u.protocol==='https:'||u.protocol==='http:'){$('link').href=u.href;$('link').hidden=false}}
  $('send').disabled=!current||recipients.size===0;
 }
 async function selectRoom(room){
- const run=++generation;current=room;seen=new Set();recipients=new Set();$('transcript').replaceChildren();$('send').disabled=true;$('link').hidden=true;$('retry').hidden=true;
+ const run=++generation;current=room;before='';$('older').hidden=true;seen=new Set();recipients=new Set();$('transcript').replaceChildren();$('send').disabled=true;$('link').hidden=true;$('retry').hidden=true;
  if(!room)return;
  const args={circle,room};
- try{let r=await tool('room_card_read',args);if(run!==generation)return;append(r);$('status').textContent='Connected';
+ try{let r=await tool('room_card_read',args);if(run!==generation)return;append(r);before=r.next||'';$('older').hidden=!before;$('status').textContent='Connected';
  while(run===generation){r=await tool('room_card_wait',{...args,after:r.cursor||''});if(run!==generation)return;append(r)}
  }catch(e){if(run===generation)fail(e)}
 }
 async function openCircle(preferred=''){
- ++generation;circle=$('circle').value.trim();if(!circle)return;
- try{const r=await tool('room_card_list',{circle});const rooms=r.rooms||[];if(preferred&&!rooms.includes(preferred))rooms.push(preferred);$('rooms').replaceChildren();for(const room of rooms){const option=document.createElement('option');option.value=room;option.textContent=room;$('rooms').append(option)}
- if(preferred)$('rooms').value=preferred;selectRoom($('rooms').value);if(!rooms.length)$('status').textContent='No rooms visible in the delivery buffer.';
+ const run=++generation;circle=$('circle').value.trim();if(!circle)return;
+ try{const r=await tool('room_card_list',{circle});if(run!==generation)return;const rooms=r.rooms||[];$('rooms').replaceChildren();for(const room of rooms){const option=document.createElement('option');option.value=room.room;option.textContent=room.topic||room.room;$('rooms').append(option)}
+ if(preferred)$('rooms').value=preferred;selectRoom($('rooms').value);if(!rooms.length)$('status').textContent='No rooms in this circle.';
  }catch(e){fail(e)}
 }
 window.addEventListener('message',event=>{
@@ -45,10 +49,13 @@ window.addEventListener('message',event=>{
  if(m.method==='ping')send({id:m.id,result:{}});
  if(m.method==='ui/resource-teardown'){++generation;send({id:m.id,result:{}})}
 });
+$('older').onclick=async()=>{const run=generation;$('older').disabled=true;
+ try{const r=await tool('room_card_read',{circle,room:current,before});if(run!==generation)return;append(r,true);before=r.next||'';$('older').hidden=!before}catch(e){if(run===generation)fail(e)}finally{$('older').disabled=false}
+};
 $('choose').onsubmit=e=>{e.preventDefault();openCircle()};$('rooms').onchange=()=>selectRoom($('rooms').value);$('retry').onclick=()=>selectRoom(current);
 $('post').onsubmit=async e=>{e.preventDefault();const text=$('body').value;if(new TextEncoder().encode(text).length>8192){fail(Error('Message exceeds 8 KiB; shorten it and post again.'));return}
  if(text!==postText){postID=crypto.randomUUID();postText=text}const run=generation;$('send').disabled=true;
- try{await tool('room_post_as_person',{circle,room:current,id:postID,to:[...recipients],text});if(run===generation){$('body').value='';postText='';$('status').textContent='Posted'}}catch(error){fail(error)}finally{if(run===generation)$('send').disabled=false}
+ try{await tool('room_post_as_person',{circle,room:current,id:postID,text});if(run===generation){$('body').value='';postText='';$('status').textContent='Posted'}}catch(error){fail(error)}finally{if(run===generation)$('send').disabled=false}
 };
 rpc('ui/initialize',{protocolVersion:'2026-01-26',appInfo:{name:'Bashy room card',version:'1.0.0'},appCapabilities:{}}).then(r=>{const theme=r.hostContext?.theme;if(theme==='light'||theme==='dark')document.documentElement.style.colorScheme=theme;ready=true;send({method:'ui/notifications/initialized',params:{}});$('status').textContent='Choose a circle.'}).catch(fail);
 </script></body></html>
