@@ -2,7 +2,7 @@
 
 Check these before you start — they may save you a failed approach:
 
-- [repo/page] Access DigitalOcean and AWS with vault-held credentials (curl for DO, secret exec for AWS) — How to reach the DigitalOcean and AWS APIs with credentials kept in the bashy vault, why doctl can act on the wrong DO team, and the AWS budget guard — WHEN listing, creating or deleting droplets or Lightsail resources, or a D  (kb:access-digitalocean-and-aws-with-vault-held-credentials)
+- [repo/page] Set up any agentic tool with the cloudbox/bashy MCP server (general steps; dots, Duet, Spark, Muse specifics) — WHEN an agent (CLI, IDE, chat UI or always-on assistant) needs to connect itself or its person's tool to cloudbox/bashy: which door (remote gateway https://ai.dhnt.io/mcp, local bashy mcp serve, shapeware site /mcp), discovery, adding the s  (kb:connect-vendor-agent-uis)
 
 More: `bashy kb search <query>` (or `bashy kb show <slug>`).
 
