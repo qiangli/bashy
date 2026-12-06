@@ -40,9 +40,9 @@ require (
 	github.com/qiangli/bash v0.0.0-20261204231255-9b47c19eda73 // indirect
 	github.com/qiangli/coreutils v0.0.0-20261204232423-44fd021d61bc // indirect
 	github.com/qiangli/gfy v0.0.0-20261121101804-aab4f6fad5be // indirect
-	github.com/qiangli/yoke/pkg/core v0.0.0-20261206080955-1306090ccbcc // indirect
-	github.com/qiangli/yoke/pkg/llmgw v0.0.0-20261206080955-1306090ccbcc // indirect
-	github.com/qiangli/yoke/pkg/provider v0.0.0-20261206080955-1306090ccbcc // indirect
+	github.com/qiangli/yoke/pkg/core v0.0.0-20261206093858-77b24deba435 // indirect
+	github.com/qiangli/yoke/pkg/llmgw v0.0.0-20261206093858-77b24deba435 // indirect
+	github.com/qiangli/yoke/pkg/provider v0.0.0-20261206093858-77b24deba435 // indirect
 	github.com/richardlehane/mscfb v1.0.8 // indirect
 	github.com/richardlehane/msoleps v1.0.6 // indirect
 	github.com/rogpeppe/go-internal v1.16.0 // indirect
@@ -130,7 +130,7 @@ replace github.com/odvcencio/gotreesitter => github.com/qiangli/gotreesitter v0.
 
 replace modernc.org/sqlite => github.com/qiangli/sqlite v1.50.2-0.20261018085128-5fb52bf328cb
 
-replace github.com/qiangli/ycode/examples/genie v0.0.0 => github.com/qiangli/ycode/examples/genie v0.0.0-20261121101805-4c6cee72ad8a
+replace github.com/qiangli/ycode/examples/genie v0.0.0 => github.com/qiangli/ycode/examples/genie v0.0.0-20261206094522-116e55e74234
 
 // viper v1.4.0 (via the umbrella workspace) requires the pre-split monolithic
 // github.com/ugorji/go v1.1.4, which still contains the codec package that
@@ -141,24 +141,24 @@ replace github.com/ugorji/go v1.1.4 => github.com/ugorji/go v1.2.14
 
 // S488: cross-module replacements are not inherited from yoke or Outpost.
 // Keep the shipped engine, file manager, and mesh on their permissive forks.
-replace github.com/go-git/go-billy/v5 => github.com/qiangli/yoke/external/go-billy v0.0.0-20261206080955-1306090ccbcc
+replace github.com/go-git/go-billy/v5 => github.com/qiangli/yoke/external/go-billy v0.0.0-20261206093858-77b24deba435
 
-replace github.com/hashicorp/go-multierror => github.com/qiangli/yoke/external/multierror v0.0.0-20261206080955-1306090ccbcc
+replace github.com/hashicorp/go-multierror => github.com/qiangli/yoke/external/multierror v0.0.0-20261206093858-77b24deba435
 
-replace github.com/hashicorp/errwrap => github.com/qiangli/yoke/external/errwrap v0.0.0-20261206080955-1306090ccbcc
+replace github.com/hashicorp/errwrap => github.com/qiangli/yoke/external/errwrap v0.0.0-20261206093858-77b24deba435
 
 replace github.com/hashicorp/yamux => github.com/qiangli/yamux v0.1.0
 
 replace github.com/libp2p/go-yamux/v5 => github.com/qiangli/yamux/v5 v5.0.0
 
-replace github.com/cyphar/filepath-securejoin => github.com/qiangli/yoke/external/securejoin v0.0.0-20261206080955-1306090ccbcc
+replace github.com/cyphar/filepath-securejoin => github.com/qiangli/yoke/external/securejoin v0.0.0-20261206093858-77b24deba435
 
 // S407.6: all shell, utility, and background-job routes link the lazy MIT
 // fork so TUI-only width tables are built only when a width is queried.
-replace github.com/mattn/go-runewidth => github.com/qiangli/yoke/external/runewidth v0.0.0-20261206080955-1306090ccbcc
+replace github.com/mattn/go-runewidth => github.com/qiangli/yoke/external/runewidth v0.0.0-20261206093858-77b24deba435
 
 require (
-	github.com/qiangli/yoke v0.0.0-20261206080955-1306090ccbcc
+	github.com/qiangli/yoke v0.0.0-20261206093858-77b24deba435
 	github.com/spf13/cobra v1.10.2
 	github.com/spf13/pflag v1.0.10
 	golang.org/x/net v0.62.0
