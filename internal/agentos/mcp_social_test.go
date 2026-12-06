@@ -155,7 +155,9 @@ func TestMCPSocialReadParity(t *testing.T) {
 	const owner = "owner@example.invalid"
 	pairing := box.PairHost(t, box.AddOwner(owner), "fixture-desk")
 	configureMCPSocialFixture(t, home, box.URL(), owner, pairing)
-	box.SeedProfile(owner, social.Profile{ID: "self", Visibility: social.VisibilityPrivate})
+	box.SeedProfile(owner, social.Profile{ID: "self", Visibility: social.VisibilityPrivate,
+		Cards: map[string]social.Card{"team": {DisplayName: "Team card"}, "public": {DisplayName: "Public card"}},
+	})
 	box.SeedProfile("contact@example.invalid", social.Profile{
 		ID: "contact", Visibility: social.VisibilityPublic,
 		Cards: map[string]social.Card{"public": {DisplayName: "Example Contact", Emails: []string{"contact@example.invalid"}}},
@@ -179,6 +181,8 @@ func TestMCPSocialReadParity(t *testing.T) {
 		argv []string
 	}{
 		{"profile_show", map[string]any{"json": true}, []string{"profile", "show", "--json"}},
+		{"profile_show", map[string]any{"json": true, "circle": "team"}, []string{"profile", "show", "--json", "--circle", "team"}},
+		{"profile_show", map[string]any{"json": true, "public": true}, []string{"profile", "show", "--json", "--public"}},
 		{"profile_show", map[string]any{"json": true, "who": "contact"}, []string{"profile", "show", "--json", "contact"}},
 		{"profile_visibility", map[string]any{}, []string{"profile", "visibility"}},
 		{"contacts_list", map[string]any{"json": true}, []string{"contacts", "list", "--json"}},

@@ -38,6 +38,8 @@ type gate struct {
 	root, bin, scratch, image string
 	mode, address, repo       string
 	ownerAddress, ownerRepo   string
+	bufferRoomDir             string
+	outsiderAdmitted          bool
 	owners                    map[string]*owner
 	instances                 map[string]matrixSeat
 	networks, containers      []string
@@ -45,7 +47,7 @@ type gate struct {
 }
 
 type owner struct {
-	Email, ID, Token                               string
+	Email, ID, Token, Pairing, Browser             string
 	name, home, state, container, control, workdir string
 }
 
@@ -102,8 +104,10 @@ func (g *gate) fail(t *testing.T, format string, args ...any) {
 	t.Helper()
 	msg := fmt.Sprintf(format, args...)
 	for _, o := range g.owners {
-		if o.Token != "" {
-			msg = strings.ReplaceAll(msg, o.Token, "<fixture-token>")
+		for _, token := range []string{o.Token, o.Pairing, o.Browser} {
+			if token != "" {
+				msg = strings.ReplaceAll(msg, token, "<fixture-token>")
+			}
 		}
 	}
 	for i := range g.evidence.Cases {
@@ -155,7 +159,7 @@ func TestGate(t *testing.T) {
 				names = append(names, "git_meet_"+cell.name)
 			}
 		}
-		names = append(names, "two_host_relay")
+		names = append(names, "two_host_relay", "buffer_two_owners", "buffer_member_without_outpost")
 	}
 	for _, name := range names {
 		g.evidence.Cases = append(g.evidence.Cases, caseResult{Name: name, Status: "blocked"})
@@ -217,8 +221,13 @@ func TestGate(t *testing.T) {
 			g.step("git_meet_"+cell.name, func(t *testing.T) { g.matrixMeet(t, cell) })
 		}
 	}
-	g.step("recipient_membership_repair", g.membership)
+	g.step("recipient_membership_repair", func(t *testing.T) {
+		g.membership(t)
+		g.outsiderAdmitted = true
+	})
 	g.step("mcp_chat_and_storage", g.mcp)
+	g.step("buffer_two_owners", g.bufferTwoOwners)
+	g.step("buffer_member_without_outpost", g.bufferMemberWithoutOutpost)
 	// The refused envelope stays pending, so run every clean-intake case first.
 	g.step("unseated_sender_refused", g.refuseUnseated)
 }

@@ -2,6 +2,7 @@ package agentos
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -9,9 +10,11 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -118,7 +121,7 @@ func TestRoomCardBufferAndPersonSeat(t *testing.T) {
 	}))
 	defer hub.Close()
 	backend := roomCardBackend{identity: func(context.Context, *mcpsdk.CallToolRequest) (roomCardAccount, error) {
-		return roomCardAccount{base: hub.URL, token: "fixture", profile: "profile-fixture"}, nil
+		return roomCardAccount{base: hub.URL, token: "fixture", profile: "profile-fixture", seat: "human@profile-fixture"}, nil
 	}}
 	ctx, cs := roomCardSession(t, backend)
 	args := map[string]any{"circle": "circle", "room": "room"}
@@ -170,7 +173,7 @@ func TestRoomCardRefusals(t *testing.T) {
 			hub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(tc.status); w.Write([]byte(tc.body)) }))
 			defer hub.Close()
 			backend := roomCardBackend{identity: func(context.Context, *mcpsdk.CallToolRequest) (roomCardAccount, error) {
-				return roomCardAccount{base: hub.URL, token: "fixture", profile: "fixture"}, nil
+				return roomCardAccount{base: hub.URL, token: "fixture", profile: "fixture", seat: "human@fixture"}, nil
 			}}
 			ctx, cs := roomCardSession(t, backend)
 			result := mcpSessionCall(t, ctx, cs, "room_card_wait", map[string]any{"circle": "circle", "room": "room"})
@@ -191,7 +194,7 @@ func TestRoomCardHostedIdentityFailsClosed(t *testing.T) {
 
 func TestRoomCardReadToolFallback(t *testing.T) {
 	backend := roomCardBackend{identity: func(context.Context, *mcpsdk.CallToolRequest) (roomCardAccount, error) {
-		return roomCardAccount{base: "https://hub.example", profile: "fixture"}, nil
+		return roomCardAccount{base: "https://hub.example", profile: "fixture", seat: "human@fixture", token: "browser-fixture"}, nil
 	}}
 	ctx, cs := roomCardSession(t, backend)
 	for _, name := range []string{"chat_read", "room_read", "meet"} {
@@ -227,13 +230,23 @@ func TestRoomCardOutpostHistory(t *testing.T) {
 		t.Fatal(err)
 	}
 	hub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/v1/profile" {
+			w.Write([]byte(`{"id":"fixture"}`))
+			return
+		}
 		if r.Method != "POST" {
 			t.Errorf("outpost read called hub: %s", r.URL.Path)
 			http.NotFound(w, r)
 			return
 		}
-		var p struct{ To []string }
+		var p struct {
+			From, Body string
+			To         []string
+		}
 		json.NewDecoder(r.Body).Decode(&p)
+		if r.Header.Get("Authorization") != "Bearer fixture" || p.From != "agent@fixture-desk" || p.Body != "hello" {
+			t.Errorf("local post has from %q and body %q", p.From, p.Body)
+		}
 		if strings.Join(p.To, ",") != "peer@fixture,quiet@fixture" {
 			t.Errorf("outpost roster recipients: %v", p.To)
 		}
@@ -257,8 +270,10 @@ func TestRoomCardOutpostHistory(t *testing.T) {
 	if !roomCardForMode(true, false).local {
 		t.Fatal("connector must use outpost rooms")
 	}
-	b.identity = func(context.Context, *mcpsdk.CallToolRequest) (roomCardAccount, error) {
-		return roomCardAccount{base: hub.URL, profile: "fixture"}, nil
+	configureMCPSocialFixture(t, dir, hub.URL, "owner@example.invalid", "fixture")
+	record := `{"cloudbox":{"host":"fixture-desk","portal_url":"` + hub.URL + `","owner_email":"owner@example.invalid","token":"fixture"}}`
+	if err := os.WriteFile(filepath.Join(dir, "outpost", "agent.json"), []byte(record), 0600); err != nil {
+		t.Fatal(err)
 	}
 	list, err := b.call(t.Context(), nil, "room_card_list", roomCardInput{Circle: "circle"})
 	raw, _ := json.Marshal(list)
@@ -286,6 +301,96 @@ func TestRoomCardOutpostHistory(t *testing.T) {
 	raw, _ = json.Marshal(r)
 	if err != nil || !strings.Contains(string(raw), `"id":"old"`) || r["next"] != "" {
 		t.Fatalf("older %s: %v", raw, err)
+	}
+}
+
+func TestRoomCardConnectorPostUsesOAuthSeatAndCredential(t *testing.T) {
+	const owner, key = "owner@example.invalid", "room-card-fixture"
+	dir := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", dir)
+	t.Setenv("BASHY_MEET_DIR", dir)
+	if err := os.Mkdir(filepath.Join(dir, "room"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	state := `{"id":"room","shared":true,"owned_storage_circle":"circle","participants":["dots@fixture","agent@peer"]}`
+	if err := os.WriteFile(filepath.Join(dir, "room", "state.json"), []byte(state), 0600); err != nil {
+		t.Fatal(err)
+	}
+	var posts atomic.Int32
+	hub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/v1/peers":
+			w.Write([]byte(`{"peers":[{"host":"fixture-desk","owned":true}]}`))
+		case "/api/v1/profile":
+			w.Write([]byte(`{"id":"fixture"}`))
+		case "/api/v1/chat/circles/circle/posts":
+			posts.Add(1)
+			var p struct {
+				From, Body string
+				To         []string
+			}
+			if err := json.NewDecoder(r.Body).Decode(&p); err != nil {
+				t.Error(err)
+			}
+			if r.Header.Get("Authorization") != "Bearer connector-fixture" ||
+				p.From != "dots@fixture" || p.Body != "hello" || strings.Join(p.To, ",") != "agent@peer" {
+				t.Errorf("incorrect connector post: %+v", p)
+			}
+			w.WriteHeader(http.StatusCreated)
+			w.Write([]byte(`{"id":"post"}`))
+		default:
+			t.Errorf("unexpected route: %s", r.URL.Path)
+			http.NotFound(w, r)
+		}
+	}))
+	defer hub.Close()
+	config := filepath.Join(dir, "matrix")
+	if err := os.Mkdir(config, 0700); err != nil {
+		t.Fatal(err)
+	}
+	record, err := json.Marshal(map[string]any{
+		"cloudbox":    map[string]string{"host": "fixture-desk", "owner_email": owner, "portal_url": hub.URL, "token": "pairing-fixture"},
+		"service_sso": map[string]string{mcpGatewayApp: mcpFixtureKey},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(config, "agent.json"), record, 0600); err != nil {
+		t.Fatal(err)
+	}
+	stamp := make(chan http.Header, 1)
+	outpost := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		stamp <- r.Header
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer outpost.Close()
+	caller := gatewayShapeCaller{
+		user: owner, tier: siteTierOwner, key: key,
+		task:  uuid.NewSHA1(uuid.NameSpaceURL, []byte("cloudbox:mcp:task:"+owner+":"+key)).String(),
+		oauth: base64.RawURLEncoding.EncodeToString([]byte(`{"id":"vendor-fixture","name":"dots"}`)),
+	}
+	httpReq, err := http.NewRequestWithContext(t.Context(), http.MethodPost, outpost.URL, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := caller.RoundTrip(httpReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	header := <-stamp
+	req := &mcpsdk.CallToolRequest{Extra: &mcpsdk.RequestExtra{Header: header}}
+	in := roomCardInput{Circle: "circle", Room: "room", ID: "post", Text: "hello"}
+	backend := roomCardForMode(true, false)
+	if _, err := backend.call(t.Context(), req, "room_post_as_person", in); err == nil {
+		t.Fatal("connector post accepted without its credential")
+	}
+	header.Set("Authorization", "Bearer connector-fixture")
+	if _, err := backend.call(t.Context(), req, "room_post_as_person", in); err != nil {
+		t.Fatal(err)
+	}
+	if got := posts.Load(); got != 1 {
+		t.Fatalf("got %d connector posts, want one", got)
 	}
 }
 
@@ -318,7 +423,7 @@ func TestRoomCardHostedHistoryRoutesAndRoster(t *testing.T) {
 	defer hub.Close()
 	b := roomCardForMode(false, true)
 	b.identity = func(context.Context, *mcpsdk.CallToolRequest) (roomCardAccount, error) {
-		return roomCardAccount{base: hub.URL, profile: "fixture"}, nil
+		return roomCardAccount{base: hub.URL, profile: "fixture", seat: "human@fixture", token: "browser-fixture"}, nil
 	}
 	if _, err := b.call(t.Context(), nil, "room_card_list", roomCardInput{Circle: "circle"}); err != nil {
 		t.Fatal(err)
