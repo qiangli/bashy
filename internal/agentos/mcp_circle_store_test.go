@@ -23,7 +23,7 @@ func TestMemberCircleStoreHelpReachesYoke(t *testing.T) {
 	if err != nil {
 		t.Fatalf("member store --help: %v\n%s", err, out)
 	}
-	for _, want := range []string{"Set, show or verify a circle's backing store", "set", "show", "verify"} {
+	for _, want := range []string{"Set, show, verify or unlink a circle's backing store", "set", "show", "verify"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("member store --help missing %q:\n%s", want, out)
 		}

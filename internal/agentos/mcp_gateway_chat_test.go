@@ -121,7 +121,7 @@ func TestGatewayAssistantChat(t *testing.T) {
 	t.Run("account destination never relayed", func(t *testing.T) {
 		t.Setenv("BASHY_MB_DIR", t.TempDir())
 		for _, name := range []string{"peer@fixture-account", "@peer@fixture-account"} {
-			call(t, "owner", "first", "chat_send", map[string]any{"name": name, "text": "for this account"}, "owner-store")
+			call(t, "owner", "first", "chat_send", map[string]any{"name": name, "text": "for this account"}, "has no available storage address")
 		}
 		posts, err := bus.Posts()
 		if err != nil || len(posts) != 0 {
