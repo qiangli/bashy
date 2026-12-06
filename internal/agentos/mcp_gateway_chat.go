@@ -3,16 +3,15 @@ package agentos
 import (
 	"context"
 	"fmt"
-	"maps"
 	"net/http"
 	"regexp"
-	"slices"
 	"strings"
-	"time"
 
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/qiangli/yoke/pkg/atlas"
+	"github.com/qiangli/yoke/pkg/bus"
 	"github.com/qiangli/yoke/pkg/fleet"
+	"github.com/qiangli/yoke/pkg/social"
 )
 
 var gatewayChatEffects = map[string][]string{
@@ -34,82 +33,76 @@ type gatewayChatReadInput struct {
 
 var gatewaySeatPart = regexp.MustCompile(`^[[:alnum:]][[:alnum:]_.-]*$`)
 
-// Resolve against the paired account, including offline outposts. An online
-// subset would silently move a product's seat when the home goes offline.
-func gatewayAssistantSeat(ctx context.Context, header http.Header) (string, error) {
+// Use the canonical pairing for both the ownership check and the self profile.
+// Interactive credential overrides must never select the gateway's account.
+func gatewayAccountSeat(ctx context.Context, header http.Header) (string, error) {
 	member, client, valid := gatewayRoomIdentity(header)
+	if !valid {
+		return "", fmt.Errorf("missing or invalid gateway OAuth exchange; reconnect the client and call hosts()")
+	}
 	caller := (&siteMCP{outpost: true, stamp: mcpGatewayApp}).caller(header)
-	if caller.Tier != siteTierOwner {
-		return "", fmt.Errorf("assistant seats require the outpost owner; reconnect as its owner and call hosts()")
+	owner, base, token := fleet.PairedMaster()
+	if owner == "" || base == "" || token == "" {
+		return "", fmt.Errorf("outpost lacks a complete account pairing; check outpost peers status")
+	}
+	if caller.Tier != siteTierOwner || !strings.EqualFold(member, owner) {
+		return "", fmt.Errorf("gateway sign-in does not own the paired account; reconnect as its owner and call hosts()")
 	}
 	product := strings.ToLower(strings.TrimSpace(client.Name))
-	if !valid || !gatewaySeatPart.MatchString(product) {
+	if !gatewaySeatPart.MatchString(product) {
 		return "", fmt.Errorf("missing or invalid gateway product identity; reconnect with a seat-compatible OAuth client name and call hosts()")
 	}
-	owner, base, token := fleet.PairedMaster()
-	_, local := fleet.PairedHostIdentity()
-	if !strings.EqualFold(member, owner) || base == "" || token == "" || local == "" {
-		return "", fmt.Errorf("gateway owner does not match the outpost pairing; verify the pairing with outpost peers status")
-	}
-	c := fleet.PairedHostsClient{BaseURL: base, Token: token, HTTP: &http.Client{Timeout: 10 * time.Second}}
+	c := fleet.PairedHostsClient{BaseURL: base, Token: token, HTTP: social.AccountHTTPClient()}
 	peers, _, err := c.ListPeers()
 	if err != nil {
 		return "", fmt.Errorf("account outpost list unavailable; check outpost peers status and retry")
 	}
-	owned := map[string]string{}
 	for _, peer := range peers {
-		if !peer.Owned {
-			continue
-		}
-		if !gatewaySeatPart.MatchString(peer.Host) {
-			return "", fmt.Errorf("invalid owned outpost name; inspect outpost peers status")
-		}
-		owned[strings.ToLower(peer.Host)] = peer.Host
-	}
-	names := slices.Sorted(maps.Values(owned))
-	if len(names) == 0 {
-		return "", fmt.Errorf("no owned outpost found; check outpost peers status")
-	}
-	home := names[0]
-	if len(names) > 1 {
-		homes, err := assistantHomes(ctx)
-		if err != nil {
-			return "", err
-		}
-		selected := homes[product]
-		fix := assistantHomeSetCall(product, home)
-		if selected == "" {
-			return "", fmt.Errorf("multiple owned outposts (%s) and no home configured for %s; call %s", strings.Join(names, ", "), product, fix)
-		}
-		home = owned[strings.ToLower(selected)]
-		if home == "" {
-			return "", fmt.Errorf("home %q for %s is not owned; owned outposts: %s; call %s", selected, product, strings.Join(names, ", "), fix)
+		if peer.Owned {
+			profiles := social.Client{BaseURL: base, Token: token, HTTP: c.HTTP}
+			profile, err := profiles.GetSelf(ctx)
+			if err != nil || !gatewaySeatPart.MatchString(profile.ID) {
+				return "", fmt.Errorf("paired account profile ID unavailable; check bashy profile show --json")
+			}
+			return product + "@" + profile.ID, nil
 		}
 	}
-	if !strings.EqualFold(local, home) {
-		return "", fmt.Errorf("the home outpost is %q; call hosts() and retry with host %q", home, home)
-	}
-	return product + "@" + home, nil
+	return hostedDeliveryBufferSeat(ctx, member, product)
+}
+
+// hostedDeliveryBufferSeat is the handoff for an account without an outpost.
+func hostedDeliveryBufferSeat(ctx context.Context, member, product string) (string, error) {
+	return "", fmt.Errorf("account has no owned outpost and the hosted delivery buffer is not available yet; pair an outpost with outpost register --code CODE --server URL --name NAME and retry")
 }
 
 func registerGatewayChatTools(srv *mcpsdk.Server) {
-	run := func(ctx context.Context, args ...string) (*mcpsdk.CallToolResult, any, error) {
-		if seat, _ := ctx.Value(gatewaySeatKey{}).(string); seat == "" {
+	run := func(ctx context.Context, verb, target string, operands ...string) (*mcpsdk.CallToolResult, any, error) {
+		seat, _ := ctx.Value(gatewaySeatKey{}).(string)
+		if seat == "" {
 			return mcpGatewayRefusal("missing verified assistant seat; reconnect as the owner and call hosts()"), nil, nil
 		}
-		stdout, stderr, exit := mcpExecVerb(ctx, append([]string{"chat"}, args...), "", "")
+		args := []string{"chat", verb}
+		if target != "" || verb == "send" {
+			_, account, _ := bus.SplitSeatAddress(seat)
+			address := bus.NormalizeSeatAddress(target)
+			_, host, qualified := bus.SplitSeatAddress(address)
+			// Until yoke recognizes account destinations, keep them out of its relay resolver.
+			if qualified && strings.EqualFold(host, account) && bus.IsRemoteAddress(address) {
+				return mcpGatewayRefusal("this outpost lacks owner-store routing for account seats; call hosts() and retry on an outpost with account routing support"), nil, nil
+			}
+			args = append(args, "--", target)
+			args = append(args, operands...)
+		}
+		stdout, stderr, exit := mcpExecVerb(ctx, args, "", "")
 		return mcpHostedOutput(stdout, stderr, exit), nil, nil
 	}
 	mcpsdk.AddTool(srv, &mcpsdk.Tool{Name: "chat_send", Description: "Send a message from your assistant seat."}, func(ctx context.Context, _ *mcpsdk.CallToolRequest, in gatewayChatSendInput) (*mcpsdk.CallToolResult, any, error) {
-		return run(ctx, "send", "--", in.Name, in.Text)
+		return run(ctx, "send", in.Name, in.Text)
 	})
 	mcpsdk.AddTool(srv, &mcpsdk.Tool{Name: "chat_read", Description: "Read chat messages, optionally from a named peer."}, func(ctx context.Context, _ *mcpsdk.CallToolRequest, in gatewayChatReadInput) (*mcpsdk.CallToolResult, any, error) {
-		if in.Name == "" {
-			return run(ctx, "read")
-		}
-		return run(ctx, "read", "--", in.Name)
+		return run(ctx, "read", in.Name)
 	})
 	mcpsdk.AddTool(srv, &mcpsdk.Tool{Name: "chat_list", Description: "List local chat rooms.", Annotations: &mcpsdk.ToolAnnotations{ReadOnlyHint: true}}, func(ctx context.Context, _ *mcpsdk.CallToolRequest, _ struct{}) (*mcpsdk.CallToolResult, any, error) {
-		return run(ctx, "list")
+		return run(ctx, "list", "")
 	})
 }

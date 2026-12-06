@@ -575,7 +575,6 @@ func mcpAudit() func(yokemcp.Record) {
 
 func runMCPStdio(ctx context.Context, srv *mcpsdk.Server, opts yokemcp.Options, maxOutput int, defaultTimeout time.Duration) error {
 	ctx, cancel := context.WithCancel(ctx)
-	registerAssistantHomeTools(srv)
 	sessions := registerMCPShells(ctx, srv, maxOutput, defaultTimeout)
 	watcher := watchMCPRegistered(ctx, srv, opts, 2*time.Second)
 	defer func() { cancel(); <-sessions.done; <-watcher }()
@@ -591,7 +590,6 @@ func runMCPStdio(ctx context.Context, srv *mcpsdk.Server, opts yokemcp.Options, 
 // over loopback-only stateless Streamable HTTP, until ctx is cancelled.
 func runMCPHTTP(ctx context.Context, srv *mcpsdk.Server, opts yokemcp.Options, maxOutput int, defaultTimeout time.Duration, listen string, outpost bool) error {
 	ctx, cancel := context.WithCancel(ctx)
-	registerAssistantHomeTools(srv)
 	sessions := registerMCPShells(ctx, srv, maxOutput, defaultTimeout)
 	watcher := watchMCPRegistered(ctx, srv, opts, 2*time.Second)
 	defer func() { cancel(); <-sessions.done; <-watcher }()
