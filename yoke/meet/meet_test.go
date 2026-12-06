@@ -8,8 +8,34 @@ import (
 	"testing"
 
 	"github.com/qiangli/bashy/yoke/internal/adapter"
+	"github.com/qiangli/yoke/pkg/bus"
 	"github.com/qiangli/yoke/pkg/meet"
 )
+
+func TestStandaloneSharedBoardAdmitsRemoteSeat(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("BASHY_HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, "config"))
+	t.Setenv("BASHY_MEET_DIR", filepath.Join(home, "meet"))
+	previousResolver, previousSessionID := bus.RemoteResolve, meet.SharedSessionID
+	t.Cleanup(func() {
+		bus.RemoteResolve, meet.SharedSessionID = previousResolver, previousSessionID
+	})
+	wireMeet()
+	meet.SharedSessionID = func() (string, error) { return "fixture-session", nil }
+
+	cmd := meet.NewMeetCmd()
+	var out, errOut bytes.Buffer
+	cmd.SetOut(&out)
+	cmd.SetErr(&errOut)
+	args := []string{"open", "--board", "--shared", "--dry-run", "--topic", "Relay fixture",
+		"--participant", "fixture-reader@fixture-peer"}
+	if code := adapter.RunCobraArgs(cmd, args, "bashy meet:", nil); code != 0 {
+		t.Fatalf("expected shared board to admit the remote attendee, exit=%d stderr=%s", code, &errOut)
+	}
+}
 
 func TestStandaloneExternalSenderGetsPairCode(t *testing.T) {
 	home := t.TempDir()

@@ -25,15 +25,19 @@ import (
 	"github.com/qiangli/yoke/pkg/weave"
 )
 
-// WireRemoteMail connects cross-host board mail: a target the local ladder
+// WireRemoteResolver connects seat lookup: a target the local ladder
 // cannot place, or one spelled <name>@<host>, is asked of the repo's shared
-// session roster, and the message rides that session as the relay. The repo
-// the caller stands in is the session key.
-func WireRemoteMail() {
+// session roster or the paired account's owned outposts.
+func WireRemoteResolver() {
 	bus.RemoteResolve = func(target string) (bus.RemoteRoute, error) {
 		cwd, _ := os.Getwd()
 		return weave.ResolveRemoteParticipant(context.Background(), cwd, target)
 	}
+}
+
+// WireRemoteMail connects cross-host board mail to the repo session relay.
+func WireRemoteMail() {
+	WireRemoteResolver()
 	bus.RemoteSend = func(m bus.RemoteMessage) (bus.RemoteReceipt, error) {
 		cwd, _ := os.Getwd()
 		return weave.SendRemoteMessage(context.Background(), cwd, m)
