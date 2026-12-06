@@ -88,7 +88,15 @@ func mcpGatewayExecute(ctx context.Context, call *mcpsdk.CallToolRequest, next f
 			return mcpGatewayRefusal("meet room access refused"), nil
 		}
 	}
-	contactTool := isSocialMCPTool(call.Params.Name)
+	_, chatTool := gatewayChatEffects[call.Params.Name]
+	if chatTool {
+		seat, err := gatewayAssistantSeat(header)
+		if err != nil {
+			return mcpGatewayRefusal(err.Error()), nil
+		}
+		ctx = context.WithValue(ctx, gatewaySeatKey{}, seat)
+	}
+	contactTool := !chatTool && isSocialMCPTool(call.Params.Name)
 	if contactTool {
 		if res := mcpGatewayContactsGate(call, header); res != nil {
 			return res, nil
@@ -132,6 +140,9 @@ func mcpGatewayExecute(ctx context.Context, call *mcpsdk.CallToolRequest, next f
 		return mcpGatewayRefusal("refused: gateway claim: " + err.Error()), nil
 	}
 	if !fresh {
+		if chatTool && existing != taskID {
+			return mcpGatewayRefusal("gateway task belongs to another exchange; retry the chat call with a fresh task key"), nil
+		}
 		if contactTool && existing != taskID {
 			return mcpGatewayRefusal("contact book access refused"), nil
 		}
