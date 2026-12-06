@@ -574,6 +574,7 @@ func mcpAudit() func(yokemcp.Record) {
 }
 
 func runMCPStdio(ctx context.Context, srv *mcpsdk.Server, opts yokemcp.Options, maxOutput int, defaultTimeout time.Duration) error {
+	registerRoomCard(srv, roomCardForMode(false, false))
 	ctx, cancel := context.WithCancel(ctx)
 	sessions := registerMCPShells(ctx, srv, maxOutput, defaultTimeout)
 	watcher := watchMCPRegistered(ctx, srv, opts, 2*time.Second)
@@ -589,6 +590,7 @@ func runMCPStdio(ctx context.Context, srv *mcpsdk.Server, opts yokemcp.Options, 
 // the registered-ring watcher attach to the server actually being served —
 // over loopback-only stateless Streamable HTTP, until ctx is cancelled.
 func runMCPHTTP(ctx context.Context, srv *mcpsdk.Server, opts yokemcp.Options, maxOutput int, defaultTimeout time.Duration, listen string, outpost bool) error {
+	registerRoomCard(srv, roomCardForMode(outpost, false))
 	ctx, cancel := context.WithCancel(ctx)
 	sessions := registerMCPShells(ctx, srv, maxOutput, defaultTimeout)
 	watcher := watchMCPRegistered(ctx, srv, opts, 2*time.Second)
