@@ -336,6 +336,7 @@ func (h *mcpHosted) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "unavailable", http.StatusServiceUnavailable)
 		return
 	}
+	registerRoomCard(srv, roomCardForMode(false, true))
 	srv.AddReceivingMiddleware(call.gate(&policy))
 	mcpsdk.NewStreamableHTTPHandler(func(*http.Request) *mcpsdk.Server { return srv }, &mcpsdk.StreamableHTTPOptions{Stateless: true}).ServeHTTP(w, r)
 }
