@@ -180,3 +180,7 @@ require (
 	golang.org/x/net v0.62.0
 	golang.org/x/term v0.48.0
 )
+
+// yoke requires yoke/pkg/oci at the zero version through a local replace,
+// which does not reach consumers; pin it like the other yoke modules.
+replace github.com/qiangli/yoke/pkg/oci => github.com/qiangli/yoke/pkg/oci v0.0.0-20261206161007-dad52d4d87be

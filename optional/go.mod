@@ -181,3 +181,7 @@ require (
 // custom/toolshortcut. A local path replace is the only way to satisfy
 // this under GOWORK=off, which AssertStandaloneDeps's leak check uses.
 replace github.com/qiangli/bashy/custom => ../custom
+
+// yoke requires yoke/pkg/oci at the zero version through a local replace,
+// which does not reach consumers; pin it like the other yoke modules.
+replace github.com/qiangli/yoke/pkg/oci => github.com/qiangli/yoke/pkg/oci v0.0.0-20261206161007-dad52d4d87be

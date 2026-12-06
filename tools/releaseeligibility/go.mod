@@ -88,3 +88,9 @@ replace github.com/qiangli/yoke/pkg/llmgw => github.com/qiangli/yoke/pkg/llmgw v
 replace github.com/qiangli/yoke/pkg/oci => github.com/qiangli/yoke/pkg/oci v0.0.0-20261206161007-dad52d4d87be
 
 replace github.com/qiangli/yoke/pkg/provider => github.com/qiangli/yoke/pkg/provider v0.0.0-20261206161007-dad52d4d87be
+
+// yoke's files panel uses the maintained File Browser (module
+// github.com/gtsteffaniak/filebrowser/backend) via the qiangli/filebrowser-quantum
+// fork's fbembed branch. Bumping it must also update
+// internal/agentos/src_mount.go.
+replace github.com/gtsteffaniak/filebrowser/backend => github.com/qiangli/filebrowser-quantum/backend v0.0.0-20261115042727-40f3c84d55a9
