@@ -260,6 +260,16 @@ func (g *gate) matrixChat(t *testing.T, cell matrixCell) {
 						g.fail(t, "Git contact chat line %q has sender %q and seat %q, want the sending profile and %q; inspect it with bashy chat read %s",
 							msg, post.From, post.FromSeat, want, target(seats[1-i]))
 					}
+				} else if sameOwner && seats[i].instance {
+					// Owned-outpost chat stores the stable instance address and carries
+					// the instance's label in from_party; readers show the label (yoke
+					// a0a2738f). Requiring the label in from contradicted that design and
+					// P3_A4, which expects the instance address (story 2d29e36f).
+					want := seats[i].chatName() + "@" + outpostName(seats[i].side)
+					if post.From != want || post.FromParty == nil || post.FromParty.UUID != seats[i].uuid || post.FromParty.Label != seats[i].name {
+						g.fail(t, "Git owned-outpost chat line %q has sender %q and party %+v, want %q with party %s/%s",
+							msg, post.From, post.FromParty, want, seats[i].uuid, seats[i].name)
+					}
 				} else if post.From != seats[i].address() && (sameOwner || post.From != g.owners[seats[i].side].ID) {
 					g.fail(t, "expected Git chat line %q from %s, got %q", msg, seats[i].address(), post.From)
 				}
