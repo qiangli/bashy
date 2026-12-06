@@ -27,10 +27,10 @@ const roomCardMIME = "text/html;profile=mcp-app"
 //go:embed room_card.html
 var roomCardHTML string
 
-type roomCardAccount struct{ base, token, profile string }
+type roomCardAccount struct{ base, token, profile, seat string }
 type roomCardBackend struct {
-	local    bool
-	identity func(context.Context, *mcpsdk.CallToolRequest) (roomCardAccount, error)
+	local, connector bool
+	identity         func(context.Context, *mcpsdk.CallToolRequest) (roomCardAccount, error)
 }
 type roomCardInput struct {
 	Circle string   `json:"circle"`
@@ -43,10 +43,8 @@ type roomCardInput struct {
 	Text   string   `json:"text,omitempty"`
 }
 
-// The January 2026 Apps spec delegates visibility enforcement to the host;
-// it defines no authenticated app-origin marker. Do not invent one in args.
-// Existing gateway/hosted tasks cannot distinguish an app from a model turn,
-// so person posting fails closed for ALL task-bound calls pending that contract.
+// Task headers are meaningful only on the authenticated connector path.
+// App-only visibility is enforced by the MCP Apps host.
 func roomCardPersonAllowed(req *mcpsdk.CallToolRequest) error {
 	h := requestHeader(req)
 	if h.Get(mcpGatewayTaskHeader) != "" || h.Get(mcpGatewayKeyHeader) != "" {
@@ -56,25 +54,34 @@ func roomCardPersonAllowed(req *mcpsdk.CallToolRequest) error {
 }
 
 func roomCardForMode(outpost, hosted bool) roomCardBackend {
-	return roomCardBackend{local: !hosted, identity: func(ctx context.Context, req *mcpsdk.CallToolRequest) (roomCardAccount, error) {
+	return roomCardBackend{local: !hosted, connector: outpost, identity: func(ctx context.Context, req *mcpsdk.CallToolRequest) (roomCardAccount, error) {
 		if hosted {
 			return roomCardAccount{}, fmt.Errorf("hosted claims lack a profile-bound buffer credential; call hosts() and open the hub room page")
 		}
+		host, base, token := fleet.PairedOutpost()
 		if outpost {
-			if _, err := gatewayAccountSeat(ctx, requestHeader(req)); err != nil {
+			header := requestHeader(req)
+			seat, err := gatewayAccountSeat(ctx, header)
+			if err != nil {
 				return roomCardAccount{}, err
 			}
+			_, profile, _ := strings.Cut(seat, "@")
+			bearer, _ := strings.CutPrefix(header.Get("Authorization"), "Bearer ")
+			bearer = strings.TrimSpace(bearer)
+			if bearer == token {
+				bearer = ""
+			}
+			return roomCardAccount{base: base, token: bearer, profile: profile, seat: seat}, nil
 		}
-		_, base, token := fleet.PairedMaster()
-		if base == "" || token == "" {
-			return roomCardAccount{}, fmt.Errorf("no paired account credential; run outpost peers status and reconnect")
+		if host == "" || base == "" || token == "" {
+			return roomCardAccount{}, fmt.Errorf("no paired outpost seat and credential; run outpost peers status and reconnect")
 		}
 		client := social.Client{BaseURL: base, Token: token, HTTP: social.AccountHTTPClient()}
 		profile, err := client.GetSelf(ctx)
 		if err != nil || !gatewaySeatPart.MatchString(profile.ID) {
 			return roomCardAccount{}, fmt.Errorf("paired profile unavailable; run bashy profile show --json")
 		}
-		return roomCardAccount{base: strings.TrimRight(base, "/"), token: token, profile: profile.ID}, nil
+		return roomCardAccount{base: strings.TrimRight(base, "/"), token: token, profile: profile.ID, seat: "agent@" + host}, nil
 	}}
 }
 
@@ -169,14 +176,14 @@ func roomCardDescription(name string) string {
 	case "room_card_wait":
 		return "Wait up to 25 seconds for new circle posts; reuse the returned opaque cursor."
 	case "room_post_as_person":
-		return "Post directly from the room card as the signed-in person. App-only; task-bound calls are refused."
+		return "Post directly from the room card using its authenticated seat. App-only."
 	default:
 		return "Read a page of stored room history, newest last, and its browser link."
 	}
 }
 
 func (b roomCardBackend) call(ctx context.Context, req *mcpsdk.CallToolRequest, name string, in roomCardInput) (map[string]any, error) {
-	if name == "room_post_as_person" {
+	if name == "room_post_as_person" && !b.connector {
 		if err := roomCardPersonAllowed(req); err != nil {
 			return nil, err
 		}
@@ -191,7 +198,7 @@ func (b roomCardBackend) call(ctx context.Context, req *mcpsdk.CallToolRequest, 
 	if err != nil {
 		return nil, err
 	}
-	seat := "human@" + account.profile
+	seat := account.seat
 	if in.Limit <= 0 {
 		in.Limit = 50
 	}
@@ -318,6 +325,9 @@ func (b roomCardBackend) call(ctx context.Context, req *mcpsdk.CallToolRequest, 
 }
 
 func roomCardRequest(ctx context.Context, account roomCardAccount, method, path string, body io.Reader) (map[string]any, error) {
+	if account.token == "" || account.seat == "" {
+		return nil, fmt.Errorf("room card lacks a seat-bound delivery buffer credential; reconnect the connector and call room_card_read(circle, room), or open the hub room page")
+	}
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	request, err := http.NewRequestWithContext(ctx, method, strings.TrimRight(account.base, "/")+path, body)

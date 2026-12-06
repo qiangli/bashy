@@ -15,6 +15,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -70,7 +71,7 @@ func TestServeCircleControl(t *testing.T) {
 func pairOutposts(t *testing.T, fake *cloudboxfake.Fake, owners map[string]*owner) {
 	t.Helper()
 	for _, side := range []string{"a", "b", "c"} {
-		fake.PairHost(t, owners[side].Token, outpostName(side))
+		owners[side].Pairing = fake.PairHost(t, owners[side].Token, outpostName(side))
 	}
 }
 
@@ -83,7 +84,25 @@ func controlHandler(t *testing.T, fake *cloudboxfake.Fake, owners map[string]*ow
 		t.Fatalf("setup: expected a fake control plane URL: %v", err)
 	}
 	mux := http.NewServeMux()
-	mux.Handle("/", httputil.NewSingleHostReverseProxy(base))
+	proxy := httputil.NewSingleHostReverseProxy(base)
+	var buffer atomic.Bool
+	owners["outsider"].Browser = fake.AddOwnerSession(owners["outsider"].Email)
+	mux.HandleFunc("POST /fixture/buffer/{mode}", func(w http.ResponseWriter, r *http.Request) {
+		on := r.PathValue("mode") == "on"
+		if on {
+			fake.EnableChatBuffer()
+		}
+		buffer.Store(on)
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("/api/v1/chat/circles/", func(w http.ResponseWriter, r *http.Request) {
+		if !buffer.Load() {
+			http.NotFound(w, r)
+			return
+		}
+		proxy.ServeHTTP(w, r)
+	})
+	mux.Handle("/", proxy)
 	mux.HandleFunc("GET /fixture", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		if err := json.NewEncoder(w).Encode(owners); err != nil {
@@ -180,7 +199,7 @@ func (g *gate) sandbox(t *testing.T, store string) {
 	control := prefix + "-control"
 	g.startContainer(t, control, []string{
 		"--cap-drop=all", "--network", g.networks[0], "--network", g.networks[1],
-		"--env", "CIRCLE_CHAT_CONTROL=" + g.mode,
+		"--env", "CIRCLE_CHAT_CONTROL=" + g.mode, "--volume", store + ":/storage:z",
 	}, "/fixture/circle-fixture", "-test.run=^TestServeCircleControl$")
 	var bases []string
 	for _, network := range g.networks {
@@ -350,6 +369,9 @@ func (g *gate) command(ctx context.Context, side string, stdin bool, extra []str
 		if cache := hostBinCache(); cache != "" {
 			env = append(env, "BASHY_BIN_CACHE="+cache)
 		}
+	}
+	if g.bufferRoomDir != "" {
+		env = append(env, "BASHY_MEET_DIR="+filepath.Join(o.home, g.bufferRoomDir))
 	}
 	env = append(env, extra...)
 	bashy := filepath.Join(bin, executable("bashy"))
