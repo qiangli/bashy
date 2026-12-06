@@ -88,9 +88,16 @@ func mcpGatewayExecute(ctx context.Context, call *mcpsdk.CallToolRequest, next f
 			return mcpGatewayRefusal("meet room access refused"), nil
 		}
 	}
+	homeTool := call.Params.Name == assistantHomeSet || call.Params.Name == assistantHomeShow
+	if homeTool {
+		caller := (&siteMCP{outpost: true, stamp: mcpGatewayApp}).caller(header)
+		if caller.Tier != siteTierOwner || !gatewayContactsOwner(header) {
+			return mcpGatewayRefusal("assistant homes require the paired owner; reconnect as the owner and call assistant_home_show({})"), nil
+		}
+	}
 	_, chatTool := gatewayChatEffects[call.Params.Name]
 	if chatTool {
-		seat, err := gatewayAssistantSeat(header)
+		seat, err := gatewayAssistantSeat(ctx, header)
 		if err != nil {
 			return mcpGatewayRefusal(err.Error()), nil
 		}
@@ -140,6 +147,9 @@ func mcpGatewayExecute(ctx context.Context, call *mcpsdk.CallToolRequest, next f
 		return mcpGatewayRefusal("refused: gateway claim: " + err.Error()), nil
 	}
 	if !fresh {
+		if homeTool && existing != taskID {
+			return mcpGatewayRefusal("gateway task belongs to another exchange; retry assistant_home_show({}) with a fresh task key"), nil
+		}
 		if chatTool && existing != taskID {
 			return mcpGatewayRefusal("gateway task belongs to another exchange; retry the chat call with a fresh task key"), nil
 		}

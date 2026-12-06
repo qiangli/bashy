@@ -16,6 +16,7 @@ import (
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/qiangli/yoke/pkg/bus"
 	"github.com/qiangli/yoke/pkg/contacts/book"
+	"github.com/qiangli/yoke/pkg/social"
 )
 
 func TestGatewayAssistantChat(t *testing.T) {
@@ -26,7 +27,37 @@ func TestGatewayAssistantChat(t *testing.T) {
 	const local = "home-outpost"
 	var peers atomic.Value
 	peers.Store([]string{local})
+	var card atomic.Value
+	seedHome := func(home string) {
+		agents := []social.AgentEntry{{Name: "agent:another@other-outpost"}}
+		if home != "" {
+			agents = append(agents, social.AgentEntry{Name: "agent:fixture@" + home})
+		}
+		card.Store(social.Card{Agents: agents})
+	}
+	seedHome("")
 	hub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/v1/secrets/home-owner":
+			json.NewEncoder(w).Encode(map[string]string{"name": "home-owner", "value": "fixture-owner"})
+			return
+		case "/api/v1/profile":
+			if r.Method == http.MethodPut {
+				if r.Header.Get("Authorization") != "Bearer fixture-owner" {
+					http.Error(w, "wrong writer", http.StatusForbidden)
+					return
+				}
+				var update social.Profile
+				if err := json.NewDecoder(r.Body).Decode(&update); err != nil {
+					t.Error(err)
+					return
+				}
+				card.Store(update.Cards["owner"])
+			}
+			w.Header().Set("ETag", `"fixture"`)
+			json.NewEncoder(w).Encode(map[string]any{"visibility": "members", "cards": map[string]any{"owner": card.Load()}})
+			return
+		}
 		if r.URL.Path != "/api/v1/peers" {
 			http.NotFound(w, r)
 			return
@@ -38,6 +69,8 @@ func TestGatewayAssistantChat(t *testing.T) {
 		json.NewEncoder(w).Encode(map[string]any{"peers": rows})
 	}))
 	defer hub.Close()
+	t.Setenv("BASHY_CLOUDBOX_URL", hub.URL)
+	t.Setenv("BASHY_SECRETS_TOKEN", "fixture-vault")
 	cfg := filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "outpost", "agent.json")
 	if err := os.MkdirAll(filepath.Dir(cfg), 0700); err != nil {
 		t.Fatal(err)
@@ -99,7 +132,53 @@ func TestGatewayAssistantChat(t *testing.T) {
 	})
 	t.Run("several outposts need home", func(t *testing.T) {
 		peers.Store([]string{local, "other-outpost"})
-		call(t, "owner", "first", "chat_list", map[string]any{}, "bashy chat list")
+		call(t, "owner", "first", "chat_list", map[string]any{}, `assistant_home_set({\"product\":\"fixture\",\"outpost\":\"home-outpost\",\"owner_secret\":\"NAME\"})`)
+	})
+	t.Run("configured home seat", func(t *testing.T) {
+		peers.Store([]string{"other-outpost", local})
+		seedHome(local)
+		t.Setenv("BASHY_MB_DIR", t.TempDir())
+		call(t, "owner", "first", "chat_send", map[string]any{"name": "fixture-recipient", "text": "configured seat"}, "")
+		posts, err := bus.Posts()
+		if err != nil || len(posts) != 1 || posts[0].From != "fixture@home-outpost" {
+			t.Fatalf("posts=%v err=%v", posts, err)
+		}
+	})
+	t.Run("configured home at another outpost", func(t *testing.T) {
+		peers.Store([]string{local, "other-outpost"})
+		seedHome("other-outpost")
+		call(t, "owner", "first", "chat_list", map[string]any{}, `call hosts() and retry with host \"other-outpost\"`)
+	})
+	t.Run("unowned home lists owned outposts", func(t *testing.T) {
+		peers.Store([]string{local, "other-outpost"})
+		seedHome("unowned")
+		raw := call(t, "owner", "first", "chat_list", map[string]any{}, "unowned")
+		for _, part := range []string{local, "other-outpost", "assistant_home_set"} {
+			if !strings.Contains(raw, part) {
+				t.Fatal(raw)
+			}
+		}
+	})
+	t.Run("show lists product homes", func(t *testing.T) {
+		seedHome(local)
+		raw := call(t, "owner", "first", "assistant_home_show", map[string]any{}, "")
+		for _, part := range []string{`"fixture":"home-outpost"`, `"another":"other-outpost"`} {
+			if !strings.Contains(raw, part) {
+				t.Fatal(raw)
+			}
+		}
+	})
+	t.Run("set replaces previous home", func(t *testing.T) {
+		seedHome("other-outpost")
+		call(t, "owner", "first", "assistant_home_set", map[string]any{"product": "Fixture", "outpost": local, "owner_secret": "home-owner"}, "")
+		homes, err := social.HomeOutposts(social.Profile{Cards: map[string]social.Card{"owner": card.Load().(social.Card)}})
+		if err != nil || homes["fixture"] != local || homes["another"] != "other-outpost" {
+			t.Fatalf("homes=%v err=%v", homes, err)
+		}
+	})
+	t.Run("home tools require owner", func(t *testing.T) {
+		call(t, "member", "first", "assistant_home_show", map[string]any{}, "owner")
+		call(t, "member", "first", "assistant_home_set", map[string]any{"product": "fixture", "outpost": local, "owner_secret": "home-owner"}, "owner")
 	})
 }
 
@@ -130,6 +209,23 @@ func seedGatewayChatTranscript(t *testing.T) {
 	} {
 		if err := os.WriteFile(filepath.Join(dir, file), []byte(data+"\n"), 0600); err != nil {
 			t.Fatal(err)
+		}
+	}
+}
+
+func TestAssistantHomeLocalTools(t *testing.T) {
+	ringDir(t)
+	defs, err := mcpToolDefinitions(mcpTestOptions(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := map[string]bool{}
+	for _, def := range defs {
+		names[def.Name] = true
+	}
+	for _, name := range []string{"assistant_home_set", "assistant_home_show"} {
+		if !names[name] {
+			t.Errorf("missing %s", name)
 		}
 	}
 }
