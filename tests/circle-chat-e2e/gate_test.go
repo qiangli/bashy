@@ -39,7 +39,7 @@ type gate struct {
 	mode, address, repo       string
 	ownerAddress, ownerRepo   string
 	owners                    map[string]*owner
-	instances                 map[string][]string
+	instances                 map[string]matrixSeat
 	networks, containers      []string
 	evidence                  evidence
 }

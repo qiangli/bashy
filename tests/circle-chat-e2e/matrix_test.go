@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/qiangli/yoke/pkg/bus"
+	"github.com/qiangli/yoke/pkg/fleet"
 	"github.com/qiangli/yoke/pkg/meet"
 )
 
@@ -15,9 +17,17 @@ type matrixSeat struct {
 	side, name, binding string
 	env                 []string
 	instance            bool
+	uuid                string
 }
 
 func (s matrixSeat) address() string { return s.name + "@" + outpostName(s.side) }
+
+func (s matrixSeat) chatName() string {
+	if s.instance {
+		return fleet.InstanceAddressPrefix + s.uuid
+	}
+	return s.name
+}
 
 type matrixCell struct {
 	name  string
@@ -96,21 +106,20 @@ func matrixCells() []matrixCell {
 func (g *gate) prepareSeat(t *testing.T, seat matrixSeat) matrixSeat {
 	t.Helper()
 	if g.instances == nil {
-		g.instances = make(map[string][]string)
+		g.instances = make(map[string]matrixSeat)
 	}
 	key := seat.address()
 	if seat.instance {
 		key = "instance:" + key
 	}
-	if env, ok := g.instances[key]; ok {
-		seat.env = env
-		return seat
+	if prepared, ok := g.instances[key]; ok {
+		return prepared
 	}
 	if !seat.instance {
 		tool, model, _ := strings.Cut(seat.binding, ":")
 		g.cli(t, seat.side, "agent", "add", seat.name, "--tool", tool, "--model", model)
 		seat.env = []string{"BASHY_PRINCIPAL=dhnt:agent/" + seat.name, "BASHY_AGENT=" + seat.name}
-		g.instances[key] = seat.env
+		g.instances[key] = seat
 		return seat
 	}
 	out := g.cli(t, seat.side, "instance", "open", "--label", seat.name, seat.binding)
@@ -119,8 +128,16 @@ func (g *gate) prepareSeat(t *testing.T, seat matrixSeat) matrixSeat {
 		!strings.HasPrefix(fields[2], "BASHY_INSTANCE=") {
 		g.fail(t, "expected instance open to export an identity for %s: %s", seat.address(), out)
 	}
-	seat.env = append(fields[1:], "BASHY_AGENT="+seat.name)
-	g.instances[key] = seat.env
+	uuid, err := fleet.ParseInstanceUUID(strings.TrimPrefix(fields[2], "BASHY_INSTANCE="))
+	if err != nil {
+		g.fail(t, "instance open returned an invalid UUID for %s: %v; inspect it with bashy instance list", seat.address(), err)
+	}
+	seat.uuid = uuid
+	// The stand-in has no vendor process to supply a session. Keep one
+	// distinct session claim per opened instance across its CLI calls.
+	claim := bus.HashSessionClaim("circle chat fixture session " + uuid)
+	seat.env = append(fields[1:], "BASHY_AGENT="+seat.name, "BASHY_SESSION_CLAIM="+claim)
+	g.instances[key] = seat
 	return seat
 }
 
@@ -171,7 +188,7 @@ func (g *gate) matrixChat(t *testing.T, cell matrixCell) {
 	target := func(s matrixSeat) string {
 		switch {
 		case sameHost:
-			return s.name
+			return s.chatName()
 		case sameOwner:
 			return s.address()
 		default:
@@ -185,9 +202,6 @@ func (g *gate) matrixChat(t *testing.T, cell matrixCell) {
 			return g.matrixMCP(t, seats[i], "chat_send", map[string]any{"name": name, "text": body})
 		}
 		r := g.asSeat(seats[i], "chat", "send", "--", name, body)
-		if r.err != nil && sameHost && strings.Contains(r.stderr, "matches no role, instance, agent, board reader") && strings.Contains(r.stderr, name) {
-			g.expectedFailure(t, "new", "the standalone chat adapter does not wire the local agent catalog; bashy chat send "+name+" TEXT cannot resolve the registered seat")
-		}
 		return g.must(t, seats[i].address()+" sends chat", r)
 	}
 	read := func(i int) string {
@@ -208,32 +222,29 @@ func (g *gate) matrixChat(t *testing.T, cell matrixCell) {
 	if cell.mcp {
 		g.expectText(t, "desktop seat's sent transcript", read(first), messages[first], 1)
 	}
-	var beforeReply string
-	if sameHost {
-		r := g.asSeat(seats[1], "chat", "read", target(seats[0]))
-		if r.err != nil && strings.Contains(r.stderr, "resolves to a local seat") {
-			// The local path sends and reads via MB today. Prove both
-			// deliveries before recording the missing Git transcript.
-			inbox := func(i int) string {
-				return g.must(t, seats[i].address()+" reads chat mail", g.asSeat(seats[i], "inbox", "--peek"))
-			}
-			g.expectText(t, "local chat recipient before replying", inbox(1), messages[0], 1)
-			send(1)
-			g.expectText(t, "local chat initiator after reply", inbox(0), messages[1], 1)
-			g.expectedFailure(t, "new", "same-outpost chat writes to local mail only; bashy chat read "+target(seats[0])+" refuses the local seat")
-		}
-		beforeReply = g.must(t, "expected a Git transcript for local chat", r)
-	} else {
-		beforeReply = read(1 - first)
-	}
-	g.expectText(t, "chat recipient before replying", beforeReply, messages[first], 1)
+	g.expectText(t, "chat recipient before replying", read(1-first), messages[first], 1)
 	replyReceipt := send(1 - first)
+	if sameHost {
+		// Local chat is a mail thread. Read both directions twice to check
+		// attribution and ensure that reading leaves one copy of each message.
+		for i := range seats {
+			for range 2 {
+				out := read(i)
+				g.verifyVendorEmails(t, cell, out)
+				for j, msg := range messages {
+					g.expectText(t, seats[i].address()+" local chat transcript", out, msg, 1)
+					g.expectText(t, seats[i].address()+" local chat speaker", out, "\t"+seats[j].chatName()+"\t"+msg, 1)
+				}
+			}
+		}
+		return
+	}
 	room := lastField(replyReceipt)
 	if room == "" || room != lastField(receipt) {
 		g.fail(t, "expected both chat sends to identify the same room")
 	}
 	repo := g.repo
-	if sameOwner && !sameHost {
+	if sameOwner {
 		repo = g.ownerRepo
 	}
 	posts := g.gitRoomPosts(t, cell, repo, room)
@@ -242,7 +253,14 @@ func (g *gate) matrixChat(t *testing.T, cell matrixCell) {
 		for _, post := range posts {
 			if post.Body == msg {
 				count++
-				if post.From != seats[i].address() && (sameOwner || post.From != g.owners[seats[i].side].ID) {
+				if !sameOwner && seats[i].instance {
+					// Contact envelopes route by profile and record the originating instance separately.
+					want := seats[i].chatName() + "@" + outpostName(seats[i].side)
+					if post.From != g.owners[seats[i].side].ID || post.FromSeat != want {
+						g.fail(t, "Git contact chat line %q has sender %q and seat %q, want the sending profile and %q; inspect it with bashy chat read %s",
+							msg, post.From, post.FromSeat, want, target(seats[1-i]))
+					}
+				} else if post.From != seats[i].address() && (sameOwner || post.From != g.owners[seats[i].side].ID) {
 					g.fail(t, "expected Git chat line %q from %s, got %q", msg, seats[i].address(), post.From)
 				}
 			}
@@ -261,6 +279,11 @@ func (g *gate) matrixChat(t *testing.T, cell matrixCell) {
 			}
 			for j, msg := range messages {
 				g.expectText(t, seats[i].address()+" chat transcript", out, msg, 1)
+				if !sameOwner && seats[j].instance {
+					speaker := seats[j].chatName() + "@" + outpostName(seats[j].side)
+					g.expectText(t, seats[i].address()+" chat instance speaker", out, "\t"+speaker+"\t"+msg, 1)
+					continue
+				}
 				if !strings.Contains(out, "\t"+seats[j].address()+"\t"+msg) &&
 					(seats[i].side != seats[j].side || !strings.Contains(out, "\t"+seats[j].name+"\t"+msg)) {
 					if !sameOwner && !strings.Contains(out, "\t"+g.owners[seats[j].side].ID+"@contact\t"+msg) &&
