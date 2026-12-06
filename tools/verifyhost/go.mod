@@ -4,7 +4,7 @@ go 1.27.0
 
 toolchain go1.27.4
 
-require github.com/qiangli/yoke v0.0.0-20261206093858-77b24deba435
+require github.com/qiangli/yoke v0.0.0-20261206100705-eba5accd612b
 
 require (
 	dario.cat/mergo v1.0.2 // indirect
@@ -36,7 +36,7 @@ require (
 	github.com/power-devops/perfstat v0.0.0-20240221224432-82ca36839d55 // indirect
 	github.com/qiangli/bash v0.0.0-20261204231255-9b47c19eda73 // indirect
 	github.com/qiangli/coreutils v0.0.0-20261204232423-44fd021d61bc // indirect
-	github.com/qiangli/yoke/pkg/core v0.0.0-20261206093858-77b24deba435 // indirect
+	github.com/qiangli/yoke/pkg/core v0.0.0-20261206100705-eba5accd612b // indirect
 	github.com/sergi/go-diff v1.4.0 // indirect
 	github.com/shirou/gopsutil/v4 v4.26.6 // indirect
 	github.com/skeema/knownhosts v1.3.2 // indirect
@@ -81,8 +81,8 @@ replace mvdan.cc/sh/v3 => github.com/qiangli/sh/v3 v3.0.0-20261106222844-d291300
 
 replace github.com/ollama/ollama => github.com/qiangli/ollama v0.0.0-20261016181410-b0d0bbba93ab
 
-replace github.com/qiangli/yoke/pkg/llmgw => github.com/qiangli/yoke/pkg/llmgw v0.0.0-20261206093858-77b24deba435
+replace github.com/qiangli/yoke/pkg/llmgw => github.com/qiangli/yoke/pkg/llmgw v0.0.0-20261206100705-eba5accd612b
 
-replace github.com/qiangli/yoke/pkg/oci => github.com/qiangli/yoke/pkg/oci v0.0.0-20261206093858-77b24deba435
+replace github.com/qiangli/yoke/pkg/oci => github.com/qiangli/yoke/pkg/oci v0.0.0-20261206100705-eba5accd612b
 
-replace github.com/qiangli/yoke/pkg/provider => github.com/qiangli/yoke/pkg/provider v0.0.0-20261206093858-77b24deba435
+replace github.com/qiangli/yoke/pkg/provider => github.com/qiangli/yoke/pkg/provider v0.0.0-20261206100705-eba5accd612b
