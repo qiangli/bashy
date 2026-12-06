@@ -25,8 +25,9 @@ func wireMeet() {
 	meet.Notify = notifyMeetInvitation
 	meet.FetchMB = fetchMeetMessageBoardPosts
 	meet.PostMB = postMeetMessageBoardPost
-	// Shared rooms: without this a post to a shared room stays on this host
-	// and `meet open --shared` is refused.
+	// Shared boards use the remote resolver hook for attendee admission and
+	// the shared room relay to deliver posts.
+	commswire.WireRemoteResolver()
 	commswire.WireSharedRooms()
 }
 

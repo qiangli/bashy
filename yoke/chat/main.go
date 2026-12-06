@@ -6,8 +6,10 @@ import (
 	"strings"
 
 	"github.com/qiangli/bashy/yoke/internal/adapter"
+	"github.com/qiangli/bashy/yoke/internal/commswire"
 	"github.com/qiangli/yoke/pkg/chat"
 	"github.com/qiangli/yoke/pkg/weave"
+	"github.com/spf13/cobra"
 )
 
 func chatDryRunUnroutable(args []string, err error) bool {
@@ -23,9 +25,15 @@ func chatDryRunUnroutable(args []string, err error) bool {
 	return dry && strings.Contains(err.Error(), "chat: no operable agent matches")
 }
 
-func main() {
+func newChatCmd() *cobra.Command {
+	commswire.WireRemoteResolver()
 	cmd := weave.NewOutpostChatCmd()
 	cmd.SilenceErrors = true
+	return cmd
+}
+
+func main() {
+	cmd := newChatCmd()
 	os.Exit(adapter.RunCobra(cmd, "", func(err error) int {
 		if err == nil {
 			return 0

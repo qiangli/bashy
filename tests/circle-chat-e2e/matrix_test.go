@@ -185,13 +185,8 @@ func (g *gate) matrixChat(t *testing.T, cell matrixCell) {
 			return g.matrixMCP(t, seats[i], "chat_send", map[string]any{"name": name, "text": body})
 		}
 		r := g.asSeat(seats[i], "chat", "send", "--", name, body)
-		if r.err != nil {
-			switch {
-			case !sameHost && sameOwner && strings.Contains(r.stderr, "no participant answers to that name"):
-				g.expectedFailure(t, "new", "the standalone chat adapter does not wire remote resolution; bashy chat send "+name+" TEXT cannot resolve an owned outpost")
-			case sameHost && strings.Contains(r.stderr, "matches no role, instance, agent, board reader") && strings.Contains(r.stderr, name):
-				g.expectedFailure(t, "new", "the standalone chat adapter does not wire the local agent catalog; bashy chat send "+name+" TEXT cannot resolve the registered seat")
-			}
+		if r.err != nil && sameHost && strings.Contains(r.stderr, "matches no role, instance, agent, board reader") && strings.Contains(r.stderr, name) {
+			g.expectedFailure(t, "new", "the standalone chat adapter does not wire the local agent catalog; bashy chat send "+name+" TEXT cannot resolve the registered seat")
 		}
 		return g.must(t, seats[i].address()+" sends chat", r)
 	}
@@ -201,9 +196,6 @@ func (g *gate) matrixChat(t *testing.T, cell matrixCell) {
 			return g.matrixMCP(t, seats[i], "chat_read", map[string]any{"name": name})
 		}
 		r := g.asSeat(seats[i], "chat", "read", name)
-		if r.err != nil && !sameHost && sameOwner && strings.Contains(r.stderr, "no participant answers to that name") {
-			g.expectedFailure(t, "new", "the standalone chat adapter does not wire remote resolution; bashy chat read "+name+" cannot resolve an owned outpost")
-		}
 		return g.must(t, seats[i].address()+" reads chat", r)
 	}
 	first := 0

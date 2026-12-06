@@ -182,9 +182,6 @@ func (g *gate) matrixMCP(t *testing.T, seat matrixSeat, name string, args map[st
 				ExitCode       *int `json:"exit_code"`
 				Stdout, Stderr string
 			}](t, g, name+" command result", string(raw))
-			if out.ExitCode != nil && *out.ExitCode != 0 && strings.Contains(out.Stderr, "no participant answers to that name") {
-				g.expectedFailure(t, "new", "MCP "+name+" cannot resolve the owned outpost; call it with name="+fmt.Sprint(args["name"]))
-			}
 			if out.ExitCode == nil || *out.ExitCode != 0 {
 				g.fail(t, "expected MCP %s to succeed for %s: %s", name, seat.address(), raw)
 			}
