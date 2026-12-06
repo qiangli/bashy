@@ -3,8 +3,10 @@ package agentos
 import (
 	"context"
 	"fmt"
+	"maps"
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -34,7 +36,7 @@ var gatewaySeatPart = regexp.MustCompile(`^[[:alnum:]][[:alnum:]_.-]*$`)
 
 // Resolve against the paired account, including offline outposts. An online
 // subset would silently move a product's seat when the home goes offline.
-func gatewayAssistantSeat(header http.Header) (string, error) {
+func gatewayAssistantSeat(ctx context.Context, header http.Header) (string, error) {
 	member, client, valid := gatewayRoomIdentity(header)
 	caller := (&siteMCP{outpost: true, stamp: mcpGatewayApp}).caller(header)
 	if caller.Tier != siteTierOwner {
@@ -54,7 +56,7 @@ func gatewayAssistantSeat(header http.Header) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("account outpost list unavailable; check outpost peers status and retry")
 	}
-	home := ""
+	owned := map[string]string{}
 	for _, peer := range peers {
 		if !peer.Owned {
 			continue
@@ -62,13 +64,27 @@ func gatewayAssistantSeat(header http.Header) (string, error) {
 		if !gatewaySeatPart.MatchString(peer.Host) {
 			return "", fmt.Errorf("invalid owned outpost name; inspect outpost peers status")
 		}
-		if home != "" && !strings.EqualFold(home, peer.Host) {
-			return "", fmt.Errorf("multiple owned outposts require a home outpost for %s; this profile version cannot store it. Run bashy chat list on the intended outpost to use local chat", product)
-		}
-		home = peer.Host
+		owned[strings.ToLower(peer.Host)] = peer.Host
 	}
-	if home == "" {
+	names := slices.Sorted(maps.Values(owned))
+	if len(names) == 0 {
 		return "", fmt.Errorf("no owned outpost found; check outpost peers status")
+	}
+	home := names[0]
+	if len(names) > 1 {
+		homes, err := assistantHomes(ctx)
+		if err != nil {
+			return "", err
+		}
+		selected := homes[product]
+		fix := assistantHomeSetCall(product, home)
+		if selected == "" {
+			return "", fmt.Errorf("multiple owned outposts (%s) and no home configured for %s; call %s", strings.Join(names, ", "), product, fix)
+		}
+		home = owned[strings.ToLower(selected)]
+		if home == "" {
+			return "", fmt.Errorf("home %q for %s is not owned; owned outposts: %s; call %s", selected, product, strings.Join(names, ", "), fix)
+		}
 	}
 	if !strings.EqualFold(local, home) {
 		return "", fmt.Errorf("the home outpost is %q; call hosts() and retry with host %q", home, home)

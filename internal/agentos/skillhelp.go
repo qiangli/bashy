@@ -409,6 +409,7 @@ func mcpToolDefinitions(opts yokemcp.Options) ([]*mcpsdk.Tool, error) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
+	registerAssistantHomeTools(srv)
 	shells := registerMCPShells(ctx, srv, defaultMCPMaxOutput, 0)
 	defer func() { cancel(); <-shells.done }()
 	st, ct := mcpsdk.NewInMemoryTransports()

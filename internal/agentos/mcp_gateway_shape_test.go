@@ -82,6 +82,7 @@ func gatewayTypedServer(t *testing.T) (context.Context, func(gatewayShapeCaller)
 	registerGatewayShapeTools(ctx, srv)
 	registerGatewayContactTools(srv)
 	registerGatewayChatTools(srv)
+	registerAssistantHomeTools(srv)
 	addr, stop, err := yokemcp.ServeHTTPServerWithAuth(ctx, srv, "127.0.0.1:0", mcpOutpostAuthenticate)
 	if err != nil {
 		t.Fatal(err)
