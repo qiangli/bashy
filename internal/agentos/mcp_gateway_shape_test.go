@@ -29,6 +29,7 @@ import (
 type gatewayShapeCaller struct {
 	tier, user, circle, groups string
 	task, key, client          string
+	oauth                      string
 }
 
 func (g gatewayShapeCaller) RoundTrip(r *http.Request) (*http.Response, error) {
@@ -48,7 +49,7 @@ func (g gatewayShapeCaller) RoundTrip(r *http.Request) (*http.Response, error) {
 		rmac.Write([]byte("v2\n" + g.tier + "\n" + g.circle + "\n" + g.groups + "\n\n" + g.user + "\n" + prefix + "\n" + ts))
 		r.Header.Set("X-Outpost-Relationship-Sig", hex.EncodeToString(rmac.Sum(nil)))
 	}
-	for name, value := range map[string]string{mcpGatewayTaskHeader: g.task, mcpGatewayKeyHeader: g.key, mcpGatewayClientHeader: g.client} {
+	for name, value := range map[string]string{mcpGatewayTaskHeader: g.task, mcpGatewayKeyHeader: g.key, mcpGatewayClientHeader: g.client, mcpGatewayOAuthClientHeader: g.oauth} {
 		if value != "" {
 			r.Header.Set(name, value)
 		}
@@ -80,6 +81,7 @@ func gatewayTypedServer(t *testing.T) (context.Context, func(gatewayShapeCaller)
 	t.Cleanup(cancel)
 	registerGatewayShapeTools(ctx, srv)
 	registerGatewayContactTools(srv)
+	registerGatewayChatTools(srv)
 	addr, stop, err := yokemcp.ServeHTTPServerWithAuth(ctx, srv, "127.0.0.1:0", mcpOutpostAuthenticate)
 	if err != nil {
 		t.Fatal(err)

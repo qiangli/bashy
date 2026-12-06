@@ -82,6 +82,9 @@ func TestMain(m *testing.M) {
 	// Carrier helpers re-exec this binary; intercept them before the generic
 	// foreign-re-exec guard and before package test isolation.
 	cli.MaybeRunJobCarrierHelper()
+	if os.Getenv("BASHY_GATEWAY_CHAT_TEST_CHILD") == "1" && len(os.Args) > 1 && os.Args[1] == "chat" {
+		os.Exit(gatewayChatFixtureCLI())
+	}
 	// The supervisord integration tests re-exec this binary as a scripted
 	// stand-in for the dag root (supervisord_test.go). Gated by its own env
 	// var and checked first so its `dag … svc` argv reaches the child, not the

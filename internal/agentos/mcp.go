@@ -304,6 +304,7 @@ func dispatchMCP(args []string) int {
 			registerGatewayCommandTools(srv)
 			registerGatewayShapeTools(ctx, srv)
 			registerGatewayRoomTools(srv)
+			registerGatewayChatTools(srv)
 			registerGatewayContactTools(srv)
 			registerGatewayAppsTools(srv)
 		}
@@ -405,10 +406,14 @@ func configureMCPOutpost(opts *yokemcp.Options) {
 		// these three calls, backed by the same Cobra commands.
 		return slices.DeleteFunc(registered(), func(command yokemcp.RegisteredCommand) bool {
 			_, legacy := gatewayContactEffects[command.Name]
-			return legacy
+			_, chat := gatewayChatEffects[command.Name]
+			return legacy || chat
 		})
 	}
 	opts.Policy.Typed = mcpGatewayShapeEffects()
+	for name, effects := range gatewayChatEffects {
+		opts.Policy.Typed[name] = effects
+	}
 	for name, effects := range gatewayRoomEffects {
 		opts.Policy.Typed[name] = effects
 	}
