@@ -16,9 +16,11 @@ import (
 // (which Cobra does not describe structurally) and call-specific effects.
 // An empty effect list is a help-only entry. A new path needs a binding.
 type socialMCPBinding struct {
-	effects  []string
-	operands []tool.ArgFlag
-	addFlags []string
+	name      string
+	effects   []string
+	operands  []tool.ArgFlag
+	addFlags  []string
+	flagNames map[string]string
 }
 
 var (
@@ -63,6 +65,9 @@ var socialMCPBindings = map[string]socialMCPBinding{
 	"contacts scope deny":    {effects: socialWrite, operands: contactScopeOperands()},
 	"contacts log":           {effects: socialRead},
 	"member invite":          {effects: append(slices.Clone(socialWriteNet), atlas.EffSend), operands: []tool.ArgFlag{{Name: "email", Type: "string", Required: true}}},
+	"member store set":       {name: "circle_store_set", effects: socialWriteNet, operands: []tool.ArgFlag{{Name: "circle", Type: "string", Required: true}}, flagNames: map[string]string{"owner-secret": "owner_secret"}},
+	"member store show":      {name: "circle_store_show", effects: socialReadNet, operands: []tool.ArgFlag{{Name: "circle", Type: "string"}}},
+	"member store verify":    {name: "circle_store_verify", effects: socialWriteNet, operands: []tool.ArgFlag{{Name: "circle", Type: "string", Required: true}}},
 	"chat recipient":         {effects: socialRead, operands: []tool.ArgFlag{socialName}},
 	"chat send":              {effects: []string{atlas.EffWrite, atlas.EffNet, atlas.EffSend}, operands: []tool.ArgFlag{socialName, {Name: "text", Type: "string", Required: true}}},
 	"chat read":              {effects: []string{atlas.EffRead, atlas.EffWrite, atlas.EffNet}, operands: []tool.ArgFlag{{Name: "name", Type: "string"}}},
@@ -83,10 +88,23 @@ func contactScopeOperands() []tool.ArgFlag {
 
 func socialMCPName(path string) string { return strings.ReplaceAll(path, " ", "_") }
 
+func socialBindingName(path string, binding socialMCPBinding) string {
+	if binding.name != "" {
+		return binding.name
+	}
+	return socialMCPName(path)
+}
+
 func isSocialMCPTool(name string) bool {
-	path := strings.ReplaceAll(name, "_", " ")
-	_, ok := socialMCPBindings[path]
-	return ok || name == "profile_visibility_set" || name == "contacts_reach_herald"
+	if name == "profile_visibility_set" || name == "contacts_reach_herald" {
+		return true
+	}
+	for path, binding := range socialMCPBindings {
+		if socialBindingName(path, binding) == name {
+			return true
+		}
+	}
+	return false
 }
 
 func socialMCPCommands() []yokemcp.RegisteredCommand {
@@ -102,7 +120,7 @@ func socialMCPCommands() []yokemcp.RegisteredCommand {
 			if err != nil {
 				continue
 			}
-			commands = append(commands, socialMCPCommand(socialMCPName(path), verbs, cmd, schema, binding))
+			commands = append(commands, socialMCPCommand(socialBindingName(path, binding), verbs, cmd, schema, binding))
 			// These verbs have read and write forms. Giving the write its
 			// own tool lets the existing effect policy gate it before dispatch.
 			switch path {
@@ -128,8 +146,13 @@ func socialMCPCommand(name string, verbs []string, cmd *cobra.Command, schema to
 			(name == "profile_visibility" && flag.Name == "owner-secret")
 	})
 	// The invoked command owns defaults, including any shaped defaults.
+	cliFlags := make(map[string]string, len(binding.flagNames))
 	for i := range schema.Flags {
 		schema.Flags[i].Default = ""
+		if alias, ok := binding.flagNames[schema.Flags[i].Name]; ok {
+			cliFlags[alias] = schema.Flags[i].Name
+			schema.Flags[i].Name = alias
+		}
 	}
 	schema.Flags = append(schema.Flags, binding.operands...)
 	synopsis := cmd.Short
@@ -166,6 +189,9 @@ func socialMCPCommand(name string, verbs []string, cmd *cobra.Command, schema to
 				if slices.ContainsFunc(binding.operands, func(p tool.ArgFlag) bool { return p.Name == operand }) {
 					values[operand], argv = rest[0], rest[1:]
 					continue
+				}
+				if cliName, ok := cliFlags[operand]; ok {
+					flag = "--" + cliName
 				}
 				args = append(args, flag)
 				if slices.ContainsFunc(schema.Flags, func(f tool.ArgFlag) bool { return f.Name == operand && f.Type != "bool" }) {

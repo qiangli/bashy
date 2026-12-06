@@ -106,7 +106,7 @@ func cobraVerb(name string) *cobra.Command {
 	case "satellite":
 		return fleet.NewSatelliteCmd()
 	case "member":
-		return fleet.NewMemberCmd()
+		return schemaMemberCmd()
 	case "profile":
 		return social.NewProfileCmd()
 	case "contacts":
@@ -331,6 +331,11 @@ func cobraVerb(name string) *cobra.Command {
 // schemaKBCmd is the one kb tree: the runtime dispatch and the schema
 // projection both build it here, so `kb memory` cannot be mounted in one and
 // missing from the other.
+func schemaMemberCmd() *cobra.Command {
+	cmd := fleet.NewMemberCmd()
+	cmd.AddCommand(social.NewCircleStoreCmd())
+	return cmd
+}
 func schemaKBCmd() *cobra.Command {
 	cmd := kb.NewKBCmd()
 	cmd.AddCommand(newKBRecallCmd(), newKBContextCmd(), newKBAskCmd(), newKBMemoryCmd())
