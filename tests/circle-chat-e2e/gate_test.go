@@ -37,14 +37,16 @@ type gate struct {
 	ctx                       context.Context
 	root, bin, scratch, image string
 	mode, address, repo       string
+	ownerAddress, ownerRepo   string
 	owners                    map[string]*owner
+	instances                 map[string][]string
 	networks, containers      []string
 	evidence                  evidence
 }
 
 type owner struct {
-	Email, ID, Token                      string
-	name, home, state, container, control string
+	Email, ID, Token                               string
+	name, home, state, container, control, workdir string
 }
 
 type result struct {
@@ -75,7 +77,9 @@ func (g *gate) step(name string, fn func(*testing.T)) bool {
 			return g.t.Run(name, func(t *testing.T) {
 				entry.Status = "fail"
 				t.Cleanup(func() {
-					if !t.Failed() {
+					if t.Skipped() {
+						entry.Status = "skip"
+					} else if !t.Failed() {
 						entry.Status = "pass"
 					}
 				})
@@ -113,9 +117,9 @@ func (g *gate) fail(t *testing.T, format string, args ...any) {
 func target(mode string) string {
 	switch mode {
 	case "native":
-		return "test-native"
+		return "native"
 	case "vendors":
-		return "test-vendors"
+		return "vendor-smoke"
 	default:
 		return "test-circle-chat-e2e"
 	}
@@ -144,6 +148,14 @@ func TestGate(t *testing.T) {
 		"mcp_chat_and_storage", "unseated_sender_refused", "cleanup"}
 	if mode == "vendors" {
 		names = []string{"build", "setup", "vendor_smoke", "cleanup"}
+	} else {
+		for _, cell := range matrixCells() {
+			names = append(names, "git_chat_"+cell.name)
+			if !cell.mcp {
+				names = append(names, "git_meet_"+cell.name)
+			}
+		}
+		names = append(names, "two_host_relay")
 	}
 	for _, name := range names {
 		g.evidence.Cases = append(g.evidence.Cases, caseResult{Name: name, Status: "blocked"})
@@ -192,12 +204,19 @@ func TestGate(t *testing.T) {
 		g.step("vendor_smoke", g.smoke)
 		return
 	}
+	g.step("two_host_relay", g.twoHostRelay)
 	if !g.step("missing_storage_repair", g.storageRepair) {
 		return
 	}
 	g.step("direct_chat_once_and_reply", g.directChat)
 	g.step("shared_meet_once", g.sharedMeet)
 	g.step("failed_send_retry_and_repeat", g.retry)
+	for _, cell := range matrixCells() {
+		g.step("git_chat_"+cell.name, func(t *testing.T) { g.matrixChat(t, cell) })
+		if !cell.mcp {
+			g.step("git_meet_"+cell.name, func(t *testing.T) { g.matrixMeet(t, cell) })
+		}
+	}
 	g.step("recipient_membership_repair", g.membership)
 	g.step("mcp_chat_and_storage", g.mcp)
 	// The refused envelope stays pending, so run every clean-intake case first.
@@ -245,7 +264,7 @@ func (g *gate) build(t *testing.T) {
 	}
 	// Reuse the contact-card gate's sealed adapter layout. The wrappers see
 	// their prebuilt executables and need neither Go nor network in the image.
-	verbs := []string{"ask", "chat", "contacts", "inbox", "meet", "member", "profile"}
+	verbs := []string{"ask", "chat", "contacts", "inbox", "mb", "meet", "member", "profile"}
 	args := []string{"build", "-o", filepath.Join(g.bin, "cache", "yoke") + string(os.PathSeparator)}
 	for _, verb := range verbs {
 		dir := filepath.Join(g.bin, "yoke", verb)

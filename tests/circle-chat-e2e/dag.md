@@ -9,7 +9,8 @@ default: test-circle-chat-e2e
 
 ### test-circle-chat-e2e
 
-Run the seven cases on two isolated Linux Podman networks.
+Run the circle repair cases, Git-store chat and meet matrix, desktop MCP stdio case,
+and two-host relay check on two isolated Linux Podman networks.
 
 Effects: exec, net, read, write
 
@@ -19,7 +20,7 @@ CIRCLE_CHAT_MODE=podman command go test ./tests/circle-chat-e2e -run '^TestGate$
 
 ### native
 
-Run the same seven cases in isolated local homes with a loopback control plane.
+Run the same cases in isolated local homes with a loopback control plane.
 
 Effects: exec, net, read, write
 

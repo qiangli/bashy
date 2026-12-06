@@ -170,7 +170,11 @@ func (g *gate) openBoard(t *testing.T, local string, remote ...string) string {
 	}
 	// stdin is EOF, so open creates the board and exits the REPL without
 	// closing the board or starting a turn.
-	out := g.cli(t, "a", args...)
+	return g.roomFromOpen(t, g.cli(t, "a", args...))
+}
+
+func (g *gate) roomFromOpen(t *testing.T, out string) string {
+	t.Helper()
 	match := roomIDLine.FindStringSubmatch(out)
 	if len(match) != 2 {
 		g.fail(t, "expected meet open to announce the new shared room ID: %s", out)
@@ -221,7 +225,7 @@ func (g *gate) retry(t *testing.T) {
 }
 
 func (g *gate) membership(t *testing.T) {
-	c := g.owners["c"]
+	c := g.owners["outsider"]
 	const body = "circle membership repaired line"
 	send := []string{"chat", "send", c.ID, body}
 	g.refused(t, "send to an unknown contact", g.verb("a", send...),
@@ -229,7 +233,7 @@ func (g *gate) membership(t *testing.T) {
 	g.cli(t, "a", "contacts", "add", c.ID)
 	g.refused(t, "send to a known contact outside the circle", g.verb("a", send...),
 		"[recipient-not-in-circle]", "bashy member invite -- "+c.Email)
-	g.expectText(t, "C's inbox before membership repair", g.cli(t, "c", "inbox", "--peek"), body, 0)
+	g.expectText(t, "C's inbox before membership repair", g.cli(t, "outsider", "inbox", "--peek"), body, 0)
 	// The repair invites and immediately checks membership. The second
 	// owner still has to accept the invitation through the fake plane.
 	repair := g.verb("a", "fix-recipient-membership", c.ID, c.Email, circle)
@@ -237,11 +241,11 @@ func (g *gate) membership(t *testing.T) {
 		g.refused(t, "repair's check before the invitation is accepted", repair,
 			"[recipient-not-in-circle]", "bashy member invite")
 	}
-	g.accept(t, "c")
-	g.sync(t, "a", "c")
+	g.accept(t, "outsider")
+	g.sync(t, "a", "outsider")
 	g.cli(t, "a", "fix-recipient-membership", c.ID)
 	g.cli(t, "a", send...)
-	g.expectChat(t, "c", "a", body, 1)
+	g.expectChat(t, "outsider", "a", body, 1)
 }
 
 func (g *gate) refuseUnseated(t *testing.T) {

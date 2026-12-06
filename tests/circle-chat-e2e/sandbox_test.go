@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"net/http/httputil"
 	"net/url"
 	"os"
@@ -26,19 +27,25 @@ const controlPort = "18080"
 
 // Like contact-card-e2e, use cloudboxfake for both profile cards and the
 // invitation lifecycle. Circle Git chat uses no peer-ticket or circuit relay.
-func seedControl(t *testing.T, smoke bool) (*cloudboxfake.Fake, map[string]*owner) {
+func seedControl(t *testing.T, secondOutpost bool) (*cloudboxfake.Fake, map[string]*owner) {
 	t.Helper()
 	fake := cloudboxfake.New(t)
 	owners := make(map[string]*owner)
-	for _, side := range []string{"a", "b", "c"} {
-		email := side + "@example.invalid"
-		id := "p-" + side
-		if smoke && side == "c" {
+	for _, side := range []string{"a", "b", "c", "outsider"} {
+		if secondOutpost && side == "c" {
 			owners[side] = &owner{Email: owners["b"].Email, ID: owners["b"].ID, Token: owners["b"].Token}
 			continue
 		}
+		profile := side
+		if side == "outsider" {
+			if !secondOutpost {
+				continue
+			}
+			profile = "c"
+		}
+		email, id := profile+"@example.invalid", "p-"+profile
 		owners[side] = &owner{Email: email, ID: id, Token: fake.AddOwner(email)}
-		label := "Fixture " + strings.ToUpper(side)
+		label := "Fixture " + strings.ToUpper(profile)
 		fake.SeedProfile(email, social.Profile{
 			ID: id, Visibility: social.VisibilityPublic, Cards: map[string]social.Card{
 				"public": {DisplayName: label, Emails: []string{email}},
@@ -54,7 +61,23 @@ func TestServeCircleControl(t *testing.T) {
 	if mode == "" {
 		t.Skip("control container entry point")
 	}
-	fake, owners := seedControl(t, mode == "vendors")
+	fake, owners := seedControl(t, true)
+	pairOutposts(t, fake, owners)
+	server := &http.Server{Addr: ":" + controlPort, Handler: controlHandler(t, fake, owners), ReadHeaderTimeout: 5 * time.Second}
+	t.Fatalf("setup: expected the control plane to keep serving: %v", server.ListenAndServe())
+}
+
+func pairOutposts(t *testing.T, fake *cloudboxfake.Fake, owners map[string]*owner) {
+	t.Helper()
+	for _, side := range []string{"a", "b", "c"} {
+		fake.PairHost(t, owners[side].Token, outpostName(side))
+	}
+}
+
+func outpostName(side string) string { return "circle-" + side }
+
+func controlHandler(t *testing.T, fake *cloudboxfake.Fake, owners map[string]*owner) http.Handler {
+	t.Helper()
 	base, err := url.Parse(fake.URL())
 	if err != nil {
 		t.Fatalf("setup: expected a fake control plane URL: %v", err)
@@ -67,8 +90,8 @@ func TestServeCircleControl(t *testing.T) {
 			t.Errorf("setup: expected to publish fixture identities: %v", err)
 		}
 	})
-	server := &http.Server{Addr: ":" + controlPort, Handler: mux, ReadHeaderTimeout: 5 * time.Second}
-	t.Fatalf("setup: expected the control plane to keep serving: %v", server.ListenAndServe())
+	registerRelayFixture(mux, owners["b"].Token)
+	return mux
 }
 
 func (g *gate) pod(ctx context.Context, args ...string) *exec.Cmd {
@@ -82,19 +105,34 @@ func (g *gate) setup(t *testing.T) {
 	}
 	g.repo = filepath.Join(store, "circle.git")
 	g.address = g.repo
+	// The owner-only store has a different admission policy from the team
+	// store. Sharing a repository between those scopes rejects team posts
+	// as cross-account writes to an owned outpost store.
+	g.ownerRepo = filepath.Join(store, "owned", "circle.git")
+	g.ownerAddress = g.ownerRepo
+	if g.mode != "vendors" {
+		if err := os.MkdirAll(filepath.Dir(g.ownerRepo), 0755); err != nil {
+			g.fail(t, "expected to stage the owned-outpost Git store: %v", err)
+		}
+		g.git(t, "init", "--bare", "--initial-branch=main", g.ownerRepo)
+	}
 	g.git(t, "init", "--bare", "--initial-branch=main", g.repo)
 
 	if g.mode == "native" {
 		// The fake control plane must outlive this step: started on the
 		// step's own *testing.T it is closed when "setup" returns, and every
 		// later case finds the connection refused.
-		fake, owners := seedControl(g.t, false)
+		fake, owners := seedControl(g.t, true)
+		pairOutposts(t, fake, owners)
+		control := httptest.NewServer(controlHandler(t, fake, owners))
+		g.t.Cleanup(control.Close)
 		g.owners = owners
-		for _, side := range []string{"a", "b", "c"} {
-			g.setupOwner(t, side, "", fake.URL())
+		for _, side := range []string{"a", "b", "c", "outsider"} {
+			g.setupOwner(t, side, "", control.URL)
 		}
 	} else {
 		g.address = "/storage/circle.git"
+		g.ownerAddress = "/storage/owned/circle.git"
 		g.sandbox(t, store)
 	}
 	if g.mode != "vendors" {
@@ -157,13 +195,10 @@ func (g *gate) sandbox(t *testing.T, store string) {
 	for i, side := range []string{"a", "b", "c"} {
 		index := min(i, 1)
 		name := prefix + "-" + side
-		if side == "c" && g.mode != "vendors" {
-			continue
-		}
 		opts := []string{"--network", g.networks[index], "--volume", store + ":/storage:z"}
 		opts = append(opts, g.stateMount(t, side, "/state")...)
-		if side == "b" && g.mode != "vendors" {
-			opts = append(opts, g.stateMount(t, "c", "/extra")...)
+		if side == "b" {
+			opts = append(opts, g.stateMount(t, "outsider", "/extra")...)
 		}
 		g.startContainer(t, name, opts, "/bin/sleep", "3600")
 	}
@@ -174,7 +209,7 @@ func (g *gate) sandbox(t *testing.T, store string) {
 		ctx, cancel := context.WithTimeout(g.ctx, 30*time.Second)
 		for {
 			probe := capture(g.pod(ctx, "exec", name, "curl", "--fail", "--silent", "--show-error", "--max-time", "2", bases[i]+"/fixture"), nil)
-			if probe.err == nil && json.Unmarshal([]byte(probe.stdout), &fixtures[i]) == nil && len(fixtures[i]) == 3 {
+			if probe.err == nil && json.Unmarshal([]byte(probe.stdout), &fixtures[i]) == nil && len(fixtures[i]) == 4 {
 				break
 			}
 			select {
@@ -187,14 +222,14 @@ func (g *gate) sandbox(t *testing.T, store string) {
 		cancel()
 	}
 	g.owners = fixtures[0]
-	for i, side := range []string{"a", "b", "c"} {
+	for i, side := range []string{"a", "b", "c", "outsider"} {
 		o, other := g.owners[side], fixtures[1][side]
 		if o == nil || other == nil || *o != *other || o.Token == "" {
 			g.fail(t, "expected identical fake owner %s on both networks", side)
 		}
 		index := min(i, 1)
 		container := prefix + "-" + side
-		if side == "c" && g.mode != "vendors" {
+		if side == "outsider" {
 			container = prefix + "-b"
 		}
 		g.setupOwner(t, side, container, bases[index])
@@ -237,7 +272,7 @@ func (g *gate) setupOwner(t *testing.T, side, container, base string) {
 	o.home = o.state
 	if container != "" {
 		o.home = "/state"
-		if side == "c" && g.mode != "vendors" {
+		if side == "outsider" {
 			o.home = "/extra"
 		}
 	}
@@ -247,7 +282,7 @@ func (g *gate) setupOwner(t *testing.T, side, container, base string) {
 	}
 	// Match the contact-card gate's fake Outpost pairing. It supplies a
 	// distinct host name for room seats and the public social API identity.
-	host := "circle-" + side
+	host := outpostName(side)
 	record := map[string]any{"agent_name": host, "portal_url": base, "access_token": o.Token,
 		"cloudbox": map[string]string{"host": host, "portal_url": base, "token": o.Token, "owner_email": o.Email}}
 	data, err := json.Marshal(record)
@@ -318,8 +353,12 @@ func (g *gate) command(ctx context.Context, side string, stdin bool, extra []str
 	}
 	env = append(env, extra...)
 	bashy := filepath.Join(bin, executable("bashy"))
+	workdir := o.workdir
+	if workdir == "" {
+		workdir = o.home
+	}
 	if o.container != "" {
-		flags := []string{"exec", "--workdir", o.home}
+		flags := []string{"exec", "--workdir", workdir}
 		if stdin {
 			flags = append(flags, "--interactive")
 		}
@@ -330,7 +369,7 @@ func (g *gate) command(ctx context.Context, side string, stdin bool, extra []str
 		return g.pod(ctx, append(flags, args...)...)
 	}
 	cmd := exec.CommandContext(ctx, bashy, args...)
-	cmd.Env, cmd.Dir = append(systemEnv(), env...), o.state
+	cmd.Env, cmd.Dir = append(systemEnv(), env...), workdir
 	return cmd
 }
 

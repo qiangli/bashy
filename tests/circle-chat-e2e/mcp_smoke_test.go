@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"strings"
 	"testing"
 	"time"
 
@@ -150,3 +151,46 @@ func (g *gate) smoke(t *testing.T) {
 
 func smokeBoard(side string) string { return "circle-smoke-board-" + side }
 func smokeChat(side string) string  { return "circle-smoke-chat-" + side }
+
+func (g *gate) matrixMCP(t *testing.T, seat matrixSeat, name string, args map[string]any) string {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(g.ctx, 70*time.Second)
+	defer cancel()
+	client := mcp.NewClient(&mcp.Implementation{Name: "circle-chat-gate", Version: "1"}, nil)
+	cmd := g.command(ctx, seat.side, true, seat.env, "mcp", "serve", "--transport", "stdio",
+		"--tools", "chat_send,chat_read", "--allow", "priv", "--exec-timeout", "60s")
+	session, err := client.Connect(ctx, &mcp.CommandTransport{Command: cmd}, nil)
+	if err != nil {
+		g.fail(t, "expected MCP stdio for %s: %v", seat.address(), err)
+	}
+	defer session.Close()
+	list, err := session.ListTools(ctx, nil)
+	if err != nil {
+		g.fail(t, "expected MCP tools/list for %s: %v", seat.address(), err)
+	}
+	for _, tool := range list.Tools {
+		if tool.Name == name {
+			reply, err := session.CallTool(ctx, &mcp.CallToolParams{Name: name, Arguments: args})
+			if err != nil || reply == nil || reply.IsError {
+				g.fail(t, "expected MCP %s for %s: %v %+v", name, seat.address(), err, reply)
+			}
+			raw, err := json.Marshal(reply.StructuredContent)
+			if err != nil {
+				g.fail(t, "expected MCP %s to return its command result: %v", name, err)
+			}
+			out := decode[struct {
+				ExitCode       *int `json:"exit_code"`
+				Stdout, Stderr string
+			}](t, g, name+" command result", string(raw))
+			if out.ExitCode != nil && *out.ExitCode != 0 && strings.Contains(out.Stderr, "no participant answers to that name") {
+				g.expectedFailure(t, "new", "MCP "+name+" cannot resolve the owned outpost; call it with name="+fmt.Sprint(args["name"]))
+			}
+			if out.ExitCode == nil || *out.ExitCode != 0 {
+				g.fail(t, "expected MCP %s to succeed for %s: %s", name, seat.address(), raw)
+			}
+			return out.Stdout
+		}
+	}
+	g.expectedFailure(t, "71b47dca", "MCP tools/list does not advertise "+name+" for the owned-outpost chat seat")
+	return ""
+}
