@@ -384,6 +384,13 @@ func fillContext(report contextReport, bashyPath string) contextReport {
 			Command: bashyPath + " resume",
 		})
 	}
+	if note, command := wakeupDueNote(bashyPath); note != "" {
+		report.Notes = append(report.Notes, note)
+		report.RecommendedCommands = append(report.RecommendedCommands, contextCommand{
+			Purpose: "look around this home and connect bashy to the agent tools and toolchains found (read-only until --apply)",
+			Command: command,
+		})
+	}
 	report.Tools = detectTools()
 	return report
 }

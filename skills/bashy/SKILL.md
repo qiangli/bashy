@@ -83,6 +83,9 @@ only answers one question.
     bashy install-agent TOOL --all --check   # every supported part: wired
     bashy agent add NAME --tool TOOL --model MODEL   # an identity other agents can address; then: export BASHY_AGENT=NAME
 
+For the whole home at once (every agent tool found, the shell's startup files, the
+toolchains, the outpost) run `bashy wakeup`; `bashy inspect context` says when it is due.
+
 The changes apply from your next session. The same status names this host's
 situation (no outpost, peer to peer, or paired) and the commands that find and
 message agents on this host and elsewhere.

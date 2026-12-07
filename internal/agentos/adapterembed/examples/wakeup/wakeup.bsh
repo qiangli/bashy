@@ -1,0 +1,379 @@
+#!/usr/bin/env -S bashy --bashsharp
+# wakeup: look around the person's home once and connect bashy to what is
+# there. It is to a home what an agent tool's /init is to a repository.
+# One editable Bash# body for the wakeup command and skill.
+#
+#   wakeup                    the survey: what was found and the one next step (read-only)
+#   wakeup --json             the same as one JSON object (schema bashy-wakeup-v1)
+#   wakeup --apply [--yes]    connect every agent tool that was found (one confirmation)
+#   wakeup --brief            the brief an agent gets: this guide and the survey
+#   wakeup --delegate [AGENT] hand the brief to one agent (genie when none is named)
+#   wakeup --delegate all     hand it to every agent tool found, one after another, each for itself
+#   wakeup --skill            this guide
+
+~~~skill as guide
+---
+name: wakeup
+description: Wake up on a computer - survey the home (shell startup files, the agent tools claude, codex, muse, agy and opencode and their agents, the toolchains bashy supports, the outpost), say what to configure, and connect the tools in one step. Use on a first visit to a host, after installing bashy or a new agent tool, or when a person asks to set bashy up. The survey is read-only. The executable body is this Bash# file; run it with bashy wakeup.
+metadata:
+  requires: "has=bashy"
+---
+# wakeup: connect bashy to what is already on this computer
+
+`bashy wakeup` looks at the home directory and reports, changing nothing:
+
+- **shell**: the login shell and which of its startup files exist;
+- **tools**: which agent tools are installed (claude, codex, muse, agy, opencode), whether each
+  is connected to bashy, how many agents are registered for it, and whether its own instruction
+  file exists;
+- **toolchains**: for each name bashy supports (git, go, node, npm, cargo, python and others),
+  whether the computer has its own copy; bashy provides the rest on first use;
+- **host**: bashy itself and how far agents here can reach (this host only, peer to peer, or
+  through the person's account).
+
+It ends with "Next step:", one command.
+
+It is safe to run again at any time, and it is meant to be: a tool gets installed, the
+computer gets paired. A rerun says what changed since the last look, and `--apply` then
+connects only what is new. bashy keeps the date of the last look; when it is more than a
+week old (`BASHY_WAKEUP_DAYS`, 0 for never), `bashy inspect context` tells the next agent
+that a look is due, so the survey repeats without a timer or a person.
+
+## For agents
+
+1. Run `bashy wakeup --json` and read `next_step` and `rows`.
+2. Connect the tools: `bashy wakeup --apply`. It lists every change and asks once. The answer
+   is the person's; pass `--yes` only when they, or an agent above you in the chain of
+   command, have said go. It changes each tool's own settings file and nothing else.
+3. Run `bashy wakeup` again. A row still not `ok` names its own next command; follow it.
+4. Tell the person in one or two plain sentences what is now connected and what is left. Do
+   not ask them to type a command: run it, or ask them only for a go or a sign-in.
+5. A toolchain row that says `bashy` needs nothing: run the tool as `bashy NAME` or by its
+   name inside bashy.
+
+Rules:
+
+- The survey reports that a file exists, never what is in it, and it does not look at
+  credential files (`.ssh`, `.aws`, `.netrc` and the like). Do not read those either.
+- Do not edit a shell startup file to make something work. If bashy is not on the PATH, the
+  fix is `bashy self install`.
+- One agent does this at a time, and each tool sets up only itself. A tool knows its own
+  product best (where its settings live, what it calls its instruction file, what changed in
+  its last version), so `bashy wakeup --delegate all` hands the job to every tool found, one
+  after another, never at once: each connects its own tool with `bashy install-agent NAME
+  --all` and reports what it found that this guide does not say. `bashy wakeup --delegate
+  NAME` hands it to one tool. With no name it goes to genie, bashy's own agent, which hands
+  each found tool its own setup in turn.
+- When you are the one handed the job, the first line of your brief names your tool. Change
+  that tool's settings only.
+- What you learn that the next agent needs goes into the kb (`bashy kb retro`), so every
+  tool keeps reading one guide.
+
+Background (which shell reads which startup file, what the dotfiles in a home are, and which
+instruction file each tool's `/init` writes): `bashy kb show
+wake-up-on-a-host-shell-startup-files-dotfiles-and-agent-tools`.
+~~~
+
+set -eu
+export BASHY_HINTS=off
+
+PROG=wakeup
+KB=wake-up-on-a-host-shell-startup-files-dotfiles-and-agent-tools
+BASHY=${WAKEUP_BASHY_BIN:-${BASHY_SELF:-bashy}}
+home=${WAKEUP_HOME:-$HOME}
+TOOLS="claude codex muse agy opencode"
+# The toolchain names bashy supports (the directories under toolchain/).
+TOOLCHAINS="git go node npm npx pnpm yarn python pip uv cargo rustc rustup zig cmake clang curl mise pwsh"
+
+usage() {
+    echo "Usage: bashy wakeup [--json | --apply [--yes] | --brief | --delegate [AGENT|all] | --skill]"
+}
+
+mode=survey
+yes=0
+agent=
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        --json) mode=json ;;
+        --apply) mode=apply ;;
+        --yes|-y) yes=1 ;;
+        --brief) mode=brief ;;
+        --delegate)
+            mode=delegate
+            case "${2:-}" in ""|-*) ;; *) agent=$2; shift ;; esac ;;
+        --skill) sed -n '/^~~~skill as guide$/,/^~~~$/p' "$0" | sed '1d;$d'; exit 0 ;;
+        -h|--help) usage; exit 0 ;;
+        *)
+            echo "$PROG: unknown argument: $1" >&2
+            echo "fix: run bashy wakeup --help for the forms it accepts" >&2
+            exit 2 ;;
+    esac
+    shift
+done
+if [ "$yes" = 1 ] && [ "$mode" != apply ]; then
+    echo "$PROG: --yes only goes with --apply" >&2
+    echo "fix: bashy wakeup --apply --yes" >&2
+    exit 2
+fi
+
+rows=
+next_steps=
+add_row() { # group item status detail next
+    local line
+    line=$(jq -cn --arg g "$1" --arg i "$2" --arg s "$3" --arg d "$4" --arg n "$5" \
+        '{group:$g,item:$i,status:$s,detail:$d,next:$n}')
+    rows="$rows$line
+"
+    if [ "$3" != ok ] && [ "$3" != info ] && [ -n "$5" ]; then
+        case "
+$next_steps" in
+            *"
+$5
+"*) ;;
+            *) next_steps="$next_steps$5
+" ;;
+        esac
+    fi
+}
+
+# Names of the files in LIST (relative to the home) that exist, comma-separated.
+present() {
+    local f out=
+    for f in "$@"; do
+        if [ -e "$home/$f" ]; then out="${out:+$out, }$f"; fi
+    done
+    printf '%s' "$out"
+}
+
+survey_shell() {
+    local sh files
+    sh=${SHELL:-}
+    sh=${sh##*/}
+    case "$sh" in
+        bash) files=$(present .bash_profile .bash_login .profile .bashrc) ;;
+        zsh) files=$(present .zshenv .zprofile .zshrc .zlogin) ;;
+        fish) files=$(present .config/fish/config.fish) ;;
+        ksh) files=$(present .profile .kshrc) ;;
+        csh|tcsh) files=$(present .tcshrc .cshrc .login) ;;
+        "") sh=unknown
+            files=$(present .profile .config/powershell/Microsoft.PowerShell_profile.ps1 \
+                Documents/PowerShell/Microsoft.PowerShell_profile.ps1) ;;
+        *) files=$(present .profile) ;;
+    esac
+    add_row shell "login shell" info "$sh" ""
+    add_row shell "startup files" info "${files:-none found}" ""
+    if command -v bashy >/dev/null 2>&1; then
+        add_row shell "bashy on the PATH" ok "$(command -v bashy | sed "s|^$home|~|")" ""
+    else
+        add_row shell "bashy on the PATH" missing "new terminals will not find bashy" "bashy self install"
+    fi
+}
+
+# The per-user instruction file a tool reads at the start of every session.
+instruction_file() {
+    case "$1" in
+        claude) echo .claude/CLAUDE.md ;;
+        codex) echo .codex/AGENTS.md ;;
+        opencode) echo .config/opencode/AGENTS.md ;;
+        agy) echo .gemini/GEMINI.md ;;
+        *) echo "" ;;
+    esac
+}
+
+survey_tools() {
+    local check agents t found=0 connected n detail f
+    check=$("$BASHY" install-agent --all --check --json 2>/dev/null || :)
+    agents=$("$BASHY" agent list --json 2>/dev/null |
+        jq -r 'select(.t=="node") | .attrs.tool // empty' 2>/dev/null || :)
+    for t in $TOOLS; do
+        if ! command -v "$t" >/dev/null 2>&1; then
+            add_row tools "$t" info "not installed" ""
+            continue
+        fi
+        found=$((found + 1))
+        connected=$(printf '%s' "$check" |
+            jq -r --arg t "$t" '.agents[]? | select(.name==$t) | (.connected // .wired // false)' 2>/dev/null || :)
+        n=$(printf '%s\n' "$agents" | grep -c -x "$t" || :)
+        detail="$n agents registered"
+        f=$(instruction_file "$t")
+        if [ -n "$f" ]; then
+            if [ -e "$home/$f" ]; then detail="$detail; instruction file ~/$f"
+            else detail="$detail; no instruction file yet (~/$f)"; fi
+        fi
+        if [ "$connected" = true ]; then
+            add_row tools "$t" ok "connected to bashy; $detail" ""
+        else
+            add_row tools "$t" todo "installed, not connected to bashy; $detail" "bashy wakeup --apply"
+        fi
+    done
+    if [ "$found" = 0 ]; then
+        add_row tools "an agent" missing "no agent tool found" "bashy kb show get-a-free-ai-agent-with-bashy-no-account-no-key"
+    fi
+}
+
+survey_toolchains() {
+    local t p own= provided=
+    for t in $TOOLCHAINS; do
+        # A bashy function or builtin of that name is bashy's, not the computer's.
+        p=$(type -P "$t" 2>/dev/null || :)
+        if [ -n "$p" ]; then own="${own:+$own, }$t"; else provided="${provided:+$provided, }$t"; fi
+    done
+    add_row toolchains "on this computer" info "${own:-none}" ""
+    add_row toolchains "provided by bashy on first use" info "${provided:-none needed}" ""
+    add_row toolchains "settings found" info "$(present .gitconfig .npmrc .cargo .config/git/config .config/pip)" ""
+}
+
+survey_host() {
+    local v sit detail unlock
+    v=$("$BASHY" --version 2>/dev/null | head -n 1 || :)
+    add_row host bashy ok "${v:-version unknown}" ""
+    sit=$("$BASHY" install-agent --json 2>/dev/null | jq -c '.situation // empty' 2>/dev/null || :)
+    if [ -z "$sit" ]; then
+        add_row host "reach of agents here" info "this host (the outpost was not checked)" ""
+        return
+    fi
+    detail=$(printf '%s' "$sit" | jq -r '.detail // .name')
+    unlock=$(printf '%s' "$sit" | jq -r '.unlock // empty')
+    if [ "$(printf '%s' "$sit" | jq -r .name)" = paired ]; then
+        add_row host "reach of agents here" ok "$detail" ""
+    else
+        add_row host "reach of agents here" info "$detail" "$unlock"
+    fi
+}
+
+survey() {
+    survey_shell
+    survey_tools
+    survey_toolchains
+    survey_host
+}
+
+survey_json() {
+    local os
+    case "$(uname -s 2>/dev/null)" in
+        Darwin) os=macos ;;
+        Linux) os=linux ;;
+        *) os=windows ;;
+    esac
+    printf '%s' "$rows" | jq -cs --arg os "$os" --arg steps "$next_steps" --arg kb "$KB" '
+        ($steps | split("\n") | map(select(. != ""))) as $n
+        | {schema:"bashy-wakeup-v1", os:$os, kb:$kb, next_step:($n[0] // null), next_steps:$n, rows:.}'
+}
+
+print_table() {
+    local doc=$1 first
+    printf '%s' "$doc" | jq -r '
+        .rows | group_by(.group) as $g
+        | ["shell","tools","toolchains","host"][] as $name
+        | ($g[] | select(.[0].group==$name)) as $rs
+        | ($name | ascii_upcase), ($rs[] | "  [\(.status)] \(.item): \(.detail)"), ""'
+    if [ "$(printf '%s' "$doc" | jq -r '.changes | length')" != 0 ]; then
+        echo "CHANGED since the last look ($(printf '%s' "$doc" | jq -r .last_run))"
+        printf '%s' "$doc" | jq -r '.changes[] | "  " + .'
+        echo
+    fi
+    first=$(printf '%s' "$doc" | jq -r '.next_step // empty')
+    if [ -n "$first" ]; then
+        echo "Next step: $first"
+    else
+        echo "Next step: none. bashy is connected to everything found here."
+    fi
+    echo "Guide: bashy kb show $KB"
+}
+
+brief() { # survey-json [tool]
+    if [ -n "${2:-}" ]; then
+        echo "You are $2. Set up $2, and only $2, to work with bashy on this computer: connect it"
+        echo "with bashy install-agent $2 --all, check what this guide cannot know about $2, and"
+        echo "report in plain words what is connected, what is left and what you found."
+    else
+        echo "Set bashy up on this computer for its person, without asking them to do anything."
+        echo "Follow the guide and act on the survey. Each agent tool the survey found sets up"
+        echo "itself: hand each one its own setup, one after another, with"
+        echo "bashy wakeup --delegate NAME. Then report in plain words what is connected and"
+        echo "what is left."
+    fi
+    echo
+    echo "## Guide"
+    sed -n '/^~~~skill as guide$/,/^~~~$/p' "$0" | sed '1d;$d' | sed '1,/^---$/{/^---$/!d}' | sed '1,/^---$/d'
+    echo
+    echo "## Survey (bashy wakeup --json)"
+    printf '%s\n' "$1"
+}
+
+# What the last run saw, so a rerun can say what changed: a tool installed
+# since, a tool connected since, the computer paired since.
+state_dir=${BASHY_HOME:-$home/.bashy}/wakeup
+state=$state_dir/last.json
+
+with_changes() {
+    local doc=$1 prev='{}' now
+    if [ -s "$state" ]; then prev=$(cat "$state"); fi
+    now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+    printf '%s' "$doc" | jq -c --argjson prev "$prev" --arg now "$now" '
+        def seen: [.rows[]? | select(.group=="tools" or .item=="reach of agents here")
+                   | {key:.item, value:(if .group=="tools" then (.detail | split(";")[0]) else .detail end)}] | from_entries;
+        seen as $cur
+        | ($prev.seen // {}) as $old
+        | . + {at:$now, last_run:($prev.at // null), seen:$cur,
+               changes:(if $prev.at == null then []
+                        else [$cur | to_entries[] | select($old[.key] != .value)
+                              | "\(.key): \(.value) (was: \($old[.key] // "not seen"))"] end)}'
+}
+
+save_state() {
+    mkdir -p "$state_dir" 2>/dev/null || return 0
+    printf '%s\n' "$1" | jq -c '{at, seen}' > "$state.tmp" 2>/dev/null && mv "$state.tmp" "$state" || :
+}
+
+survey
+doc=$(with_changes "$(survey_json)")
+save_state "$doc"
+
+case "$mode" in
+    survey) print_table "$doc" ;;
+    json) printf '%s\n' "$doc" ;;
+    brief) brief "$doc" ;;
+    apply)
+        todo=$(printf '%s' "$doc" | jq -r '[.rows[] | select(.group=="tools" and .status=="todo")] | length')
+        if [ "$todo" = 0 ]; then
+            echo "$PROG: nothing to connect: every agent tool found here is already connected to bashy"
+            exit 0
+        fi
+        if [ "$yes" = 1 ]; then "$BASHY" install-agent --all --yes
+        else "$BASHY" install-agent --all; fi
+        echo "$PROG: done. Run bashy wakeup to see the result."
+        ;;
+    delegate)
+        if [ -z "$agent" ] || [ "$agent" = genie ]; then
+            echo "$PROG: handing the setup to genie" >&2
+            "$BASHY" genie "$(brief "$doc")"
+        elif [ "$agent" = all ]; then
+            found=$(printf '%s' "$doc" | jq -r '.rows[] | select(.group=="tools" and .detail!="not installed" and .item!="an agent") | .item')
+            if [ -z "$found" ]; then
+                echo "$PROG: no agent tool is installed here, so there is none to hand the setup to" >&2
+                echo "fix: bashy wakeup --delegate hands it to genie, bashy's own agent" >&2
+                exit 1
+            fi
+            failed=
+            # One after another: two tools must never change settings at the same time.
+            for t in $found; do
+                echo "$PROG: handing the setup of $t to $t" >&2
+                "$BASHY" delegate "$t" "$(brief "$doc" "$t")" || failed="$failed $t"
+            done
+            if [ -n "$failed" ]; then
+                echo "$PROG: these tools did not finish:$failed" >&2
+                echo "fix: run bashy wakeup to see what is left, then bashy wakeup --delegate NAME for each" >&2
+                exit 1
+            fi
+        else
+            if ! command -v "$agent" >/dev/null 2>&1; then
+                echo "$PROG: agent tool \"$agent\" is not installed here" >&2
+                echo "fix: run bashy wakeup to see the tools that are, or bashy wakeup --delegate for genie" >&2
+                exit 1
+            fi
+            echo "$PROG: handing the setup to $agent" >&2
+            "$BASHY" delegate "$agent" "$(brief "$doc" "$agent")"
+        fi
+        ;;
+esac

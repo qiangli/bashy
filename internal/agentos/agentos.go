@@ -1433,6 +1433,13 @@ Go source also accepts --go-file, --go-test-file, --go-xtest-file,
 			dispatchExit(runCommandAdapter("examples", "outpost-check", "outpost-check", os.Args[3:]))
 		}
 		dispatchExit(runCommandAdapter("yoke", "outpost", "outpost", os.Args[2:]))
+	case "wakeup":
+		// Built in, so it works on an install where nothing is registered
+		// yet; a registered or shaped wakeup still wins.
+		if rec, ok := registeredLookup("wakeup"); ok {
+			dispatchExit(runRegisteredFrontDoor(rec, os.Args[2:]))
+		}
+		dispatchExit(runCommandAdapter("examples", "wakeup", "wakeup", os.Args[2:]))
 	case "peer", "sphere", "tessaro", "login", "mirror":
 		folder, entry, _ := lookupAdaptedVerb(os.Args[1])
 		dispatchExit(runCommandAdapter(folder, entry, os.Args[1], os.Args[2:]))
