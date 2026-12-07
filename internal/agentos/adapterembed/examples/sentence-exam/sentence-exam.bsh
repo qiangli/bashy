@@ -4,12 +4,14 @@
 name: sentence-exam
 description: Measure named agents on the Sprint 807 command situations in temporary repositories.
 ---
-Run examples/sentence-exam/sentence-exam.bsh [--allow-metered] AGENT ...
+Run examples/sentence-exam/sentence-exam.bsh [--book open|link|none] [--allow-metered] AGENT ...
 Run with --contribution AUTHOR READER to test a shared sandbox KB with two vendors.
-Requires Go, git and bashy. The flag permits metered and mixed billing.
+Requires Go, git and bashy. The --allow-metered flag permits metered and mixed billing.
 Each situation contributes one pass or fail and total model-call latency in
-milliseconds to tool-use. Read it with bashy capability best
-tool-use --all. A score compares canonical command arguments in
+milliseconds. The default book mode, open, supplies the command rows and records
+under tool-use. Link supplies only the official sentence-list URL and records
+under tool-use-closed-link. None omits the reference and records under
+tool-use-closed-none. Read a mode with bashy capability best CAPABILITY --all. A score compares canonical command arguments in
 order and requires successful execution. Situation 17 retains the historical
 NONE key. An exam failure is a measurement. A harness error exits nonzero.
 ~~~

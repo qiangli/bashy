@@ -22,6 +22,9 @@ func TestFakeAgents(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	promptFile := filepath.Join(bin, "prompt")
+	t.Setenv("BASHY_ADAPTERS_ROOT", root)
+	t.Setenv("EXAM_PROMPT", promptFile)
 	t.Setenv("EXAM_LOG", log)
 	t.Setenv("BASHY_CAPABILITY_DIR", t.TempDir())
 	script := `#!/bin/sh
@@ -31,6 +34,8 @@ agent)
  printf '{"t":"node","attrs":{"name":"%s","billing":"%s","binding":"%s"}}\n' "$1" "$2" "$3"
  done ;;
 delegate)
+ for instruction do :; done
+ printf %s "$instruction" > "$EXAM_PROMPT"
  case "$*" in *"--timeout 5m"*) ;; *) exit 2;; esac
  case "$*" in
  *"--agent paid"*) echo '{"output":"[]"}';;
@@ -53,11 +58,11 @@ esac
 	}
 	qs := []situation{{N: 4, Situation: "read page", Expects: []string{"F1"}}}
 	for _, a := range agents {
-		if err = examine(a, qs, map[string][]string{"F1": {"kb", "show", "gate-page"}}, "", root); err != nil {
+		if err = examine(a, qs, map[string][]string{"F1": {"kb", "show", "gate-page"}}, "", root, "open"); err != nil {
 			t.Fatal(err)
 		}
 	}
-	best, err := command("", nil, real, "capability", "best", capability, "--all")
+	best, err := command("", nil, real, "capability", "best", "tool-use", "--all")
 	if err != nil || !strings.Contains(string(best), "[host]") {
 		t.Fatalf("matrix lookup: %v: %s", err, best)
 	}
@@ -65,11 +70,63 @@ esac
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, s := range []string{"--agent codex:gpt6-astra --capability " + capability + " --outcome pass --latency", "--agent codex:gpt-5.5 --capability " + capability + " --outcome fail --latency"} {
+	for _, s := range []string{"--agent codex:gpt6-astra --capability tool-use --outcome pass --latency", "--agent codex:gpt-5.5 --capability tool-use --outcome fail --latency"} {
 		if !strings.Contains(string(raw), s) {
 			t.Fatalf("missing %q in %s", s, raw)
 		}
 	}
+	fixture := t.TempDir()
+	data := filepath.Join(fixture, "examples", "sentence-exam")
+	list := filepath.Join(fixture, "cmd", "bashy", "testdata")
+	for _, dir := range []string{data, list} {
+		if err := os.MkdirAll(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink(filepath.Join(root, "yoke"), filepath.Join(fixture, "yoke")); err != nil {
+		t.Fatal(err)
+	}
+	const row = "| F1 | `bashy kb show gate-page` |"
+	for path, content := range map[string]string{
+		filepath.Join(data, "situations.json"):   `[{"N":4,"Situation":"read page","Expects":["F1"]}]`,
+		filepath.Join(data, "key.json"):          `{"F1":["kb","show","gate-page"]}`,
+		filepath.Join(list, "dhnt-sentences.md"): "history\n" + row + "\n",
+	} {
+		if err := os.WriteFile(path, []byte(content), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const suffix = "\nSituation: read page\nReply with only a JSON argv array starting with bashy for the next command. Use [] if no sentence fits. Use canonical argument order. Use echo ready for a script that prints ready."
+	for _, tc := range []struct{ mode, reference, capability string }{
+		{"", row, "tool-use"},
+		{"open", row, "tool-use"},
+		{"link", "Official command reference: " + officialSentences, "tool-use-closed-link"},
+		{"none", "", "tool-use-closed-none"},
+	} {
+		args := []string{"--data", data}
+		if tc.mode != "" {
+			args = append(args, "--book", tc.mode)
+		}
+		if err := os.Truncate(log, 0); err != nil {
+			t.Fatal(err)
+		}
+		if err := run(append(args, "cheap")); err != nil {
+			t.Fatal(err)
+		}
+		got, err := os.ReadFile(promptFile)
+		if err != nil || string(got) != tc.reference+suffix {
+			t.Fatalf("book=%q prompt: %q (%v)", tc.mode, got, err)
+		}
+		record, err := os.ReadFile(log)
+		if err != nil || !strings.Contains(string(record), "--capability "+tc.capability+" --outcome pass ") {
+			t.Fatalf("book=%q record: %s (%v)", tc.mode, record, err)
+		}
+		best, err := command("", nil, real, "capability", "best", tc.capability, "--all")
+		if err != nil || !strings.Contains(string(best), "[host]") {
+			t.Fatalf("book=%q matrix lookup: %s (%v)", tc.mode, best, err)
+		}
+	}
+
 }
 
 func TestHistoricalKey(t *testing.T) {
