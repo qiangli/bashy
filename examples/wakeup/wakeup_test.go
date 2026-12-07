@@ -92,7 +92,7 @@ const fakeBashy = `#!/bin/sh
 echo "$*" >> "$FAKE_BASHY_LOG"
 case "$*" in
   "--version") echo "bashy, version test" ;;
-  "install-agent --all --check --json")
+  "install-agent --json")
     printf '{"schema_version":"bashy-install-agent-v1","agents":['
     sep=
     for t in claude codex muse agy opencode; do
@@ -101,9 +101,7 @@ case "$*" in
       printf '%s{"name":"%s","installed":true,"wired":%s,"connected":%s}' "$sep" "$t" "$c" "$c"
       sep=,
     done
-    echo ']}' ;;
-  "install-agent --json")
-    if [ -n "$FAKE_SITUATION" ]; then printf '{"situation":%s}\n' "$FAKE_SITUATION"; else echo '{}'; fi ;;
+    printf '], "situation":%s}\n' "${FAKE_SITUATION:-null}" ;;
   "agent list --json")
     echo '{"t":"header"}'
     echo '{"t":"node","attrs":{"tool":"claude"}}'

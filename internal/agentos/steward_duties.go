@@ -31,7 +31,10 @@ type stewardDuty struct {
 // The catalog is compiled in. Duty logic and authorization for changing
 // effects are separate additions.
 var (
-	stewardDuties      = []stewardDuty{}
+	stewardDuties = []stewardDuty{
+		{Name: "wakeup", Interval: time.Minute, Timeout: 2 * time.Minute, Effects: []string{atlas.EffRead}},
+		{Name: "health", Interval: 24 * time.Hour, Timeout: 2 * time.Minute, Effects: []string{atlas.EffRead, atlas.EffNet}},
+	}
 	executeStewardDuty = runStewardDuty
 )
 
@@ -56,6 +59,9 @@ func newStewardDutySchedule(duties []stewardDuty, now func() time.Time, run func
 	start := now().UTC()
 	for i, duty := range duties {
 		s.due[i] = start.Add(duty.Interval)
+		if duty.Name == "wakeup" || duty.Name == "health" {
+			s.due[i] = start
+		}
 	}
 	return s
 }
@@ -98,7 +104,14 @@ func watchStewardDuties(ctx context.Context, errW io.Writer, duties []stewardDut
 	}
 	defer file.Close()
 	journal := json.NewEncoder(file)
-	schedule := newStewardDutySchedule(duties, time.Now, executeStewardDuty)
+	schedule := newStewardDutySchedule(duties, time.Now, func(ctx context.Context, duty stewardDuty) int {
+		switch duty.Name {
+		case "wakeup", "health":
+			return stewardMaintenance(ctx, dir, errW, duty.Name)
+		default:
+			return executeStewardDuty(ctx, duty)
+		}
+	})
 	tick := time.NewTicker(stewardDutyPoll)
 	defer tick.Stop()
 	for {
@@ -121,12 +134,20 @@ func runStewardDuty(ctx context.Context, duty stewardDuty) int {
 	}) {
 		return -1
 	}
+	return runStewardCommand(ctx, nil, nil, duty.Command...)
+}
+
+// runStewardCommand invokes the current binary without an interactive terminal.
+func runStewardCommand(ctx context.Context, output io.Writer, env []string, args ...string) int {
 	exe, err := os.Executable()
 	if err != nil {
 		return -1
 	}
 	// No terminal input and no output is passed to the agent as instructions.
-	cmd := exec.CommandContext(ctx, exe, duty.Command...)
+	cmd := exec.CommandContext(ctx, exe, args...)
+	cmd.Env = env
+	cmd.Stdout = output
+	cmd.WaitDelay = time.Second
 	var contain repairContain
 	contain.prepare(cmd)
 	if err := cmd.Start(); err != nil {

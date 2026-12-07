@@ -1430,6 +1430,9 @@ Go source also accepts --go-file, --go-test-file, --go-xtest-file,
 		dispatchExit(dispatchLinux(os.Args[2:]))
 	case "outpost":
 		if len(os.Args) > 2 && os.Args[2] == "check" {
+			if os.Getenv(stewardCheckEnv) == "1" {
+				dispatchExit(runNestedStewardOutpostCheck(ctx, os.Args[3:]...))
+			}
 			if rec, ok := registeredLookup("outpost-check"); ok {
 				dispatchExit(runRegisteredFrontDoor(rec, os.Args[3:]))
 			}
