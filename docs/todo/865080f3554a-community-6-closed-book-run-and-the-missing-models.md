@@ -16,3 +16,14 @@ Extends the measurement once story 1 exists. Closed-book: the agent gets the lin
 ## Owner decision, 2026-12-07
 
 Go for metered models, kept to the minimum a proof of concept needs; sandbox and fake-account runs preferred.
+
+## Worker brief (manager, 2026-12-07)
+
+Build the closed-book mode only; the manager runs the real agents afterwards.
+
+1. Read `examples/sentence-exam/main.go` (how the prompt is built and scored) and its test with the fake agent.
+2. Add one option, `--book open|link|none`, default `open` (today's behaviour, unchanged). `link`: the prompt carries the official link to the sentence list and not its text. `none`: neither. Everything else (situations, scoring, sandbox) stays the same.
+3. The recorded result must say which mode it was measured in, so a closed-book result is never mixed with an open-book one in the capability matrix: record under a separate capability name per mode (for example `tool-use-closed-link`, `tool-use-closed-none`) and print the mode in the summary.
+4. Tests with the fake agent: each mode's prompt contains or omits exactly what it should; the default is byte-identical to today's prompt; the capability name per mode.
+5. Update the guide text in `sentence-exam.bsh` and run `go generate ./internal/agentos/adapterembed`.
+6. Rules: Go only; no model call of any kind and never `--allow-metered`; temp homes only; run only `go vet ./examples/sentence-exam/`, the exam's own tests and `go build -o /dev/null ./cmd/bashy`; no host names, logins, addresses or home paths in any file.
