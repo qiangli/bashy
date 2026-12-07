@@ -20,7 +20,31 @@ import (
 	"time"
 )
 
-const capability = "tool-use"
+type bookMode string
+
+func (b bookMode) capability() string {
+	if b == "open" {
+		return "tool-use"
+	}
+	return "tool-use-closed-" + string(b)
+}
+
+func (b bookMode) reference(data string) (string, error) {
+	switch b {
+	case "none":
+		return "", nil
+	case "link":
+		return "Official command reference: " + officialSentences, nil
+	}
+	ref, err := os.ReadFile(filepath.Join(data, "../../cmd/bashy/testdata/dhnt-sentences.md"))
+	if err != nil {
+		return "", err
+	}
+	// Present the command list without its change history and past exam results.
+	lines := strings.Split(string(ref), "\n")
+	lines = slices.DeleteFunc(lines, func(s string) bool { return !strings.HasPrefix(s, "| ") || !strings.Contains(s, "\x60bashy ") })
+	return strings.Join(lines, "\n"), nil
+}
 
 type situation struct {
 	N         int
@@ -186,7 +210,7 @@ func sandboxEnv(dir, adapterRoot string) ([]string, error) {
 	return []string{"BASHY_ADAPTERS_ROOT=" + adapterRoot, "BASHY_ADAPTER_CACHE=" + cache, "HOME=" + dir, "USERPROFILE=" + dir, "PATH=" + os.Getenv("PATH"), "BASHY_SPRINT_ANNOUNCE=0"}, nil
 }
 
-func examine(a agent, qs []situation, key map[string][]string, ref, adapterRoot string) error {
+func examine(a agent, qs []situation, key map[string][]string, ref, adapterRoot string, book bookMode) error {
 	dir, err := os.MkdirTemp("", "sentence-exam-")
 	if err != nil {
 		return err
@@ -218,24 +242,33 @@ func examine(a agent, qs []situation, key map[string][]string, ref, adapterRoot 
 	for _, q := range qs {
 		outcome, elapsed := attempt(a, q, key, repo, env, ref)
 		ms := strconv.FormatInt(elapsed.Milliseconds(), 10)
-		if _, err = command("", nil, "bashy", "capability", "record", "--agent", a.Binding, "--capability", capability, "--outcome", outcome, "--latency", ms); err != nil {
+		if _, err = command("", nil, "bashy", "capability", "record", "--agent", a.Binding, "--capability", book.capability(), "--outcome", outcome, "--latency", ms); err != nil {
 			return err
 		}
-		fmt.Printf("%s\t%d\t%s\t%s ms\n", a.Name, q.N, outcome, ms)
+		fmt.Printf("%s\t%d\t%s\t%s ms\tbook=%s\n", a.Name, q.N, outcome, ms, book)
 	}
 	return nil
 }
 
-func run() error {
-	data := flag.String("data", ".", "exam data directory")
-	contribution := flag.Bool("contribution", false, "run the unattended two-agent KB contribution test")
-	metered := flag.Bool("allow-metered", false, "allow metered agents")
-	flag.Parse()
-	if flag.NArg() == 0 {
+func run(args []string) error {
+	flags := flag.NewFlagSet("sentence-exam", flag.ContinueOnError)
+	book := flags.String("book", "open", "sentence reference: open, link or none")
+	data := flags.String("data", ".", "exam data directory")
+	contribution := flags.Bool("contribution", false, "run the unattended two-agent KB contribution test")
+	metered := flags.Bool("allow-metered", false, "allow metered agents")
+	if err := flags.Parse(args); err != nil {
+		return err
+	}
+	switch *book {
+	case "open", "link", "none":
+	default:
+		return fmt.Errorf("invalid --book %q (want open, link or none)", *book)
+	}
+	if flags.NArg() == 0 {
 		return errors.New("supply at least one registered agent name")
 	}
 	if *contribution {
-		agents, err := roster(flag.Args(), *metered)
+		agents, err := roster(flags.Args(), *metered)
 		if err != nil {
 			return err
 		}
@@ -265,26 +298,24 @@ func run() error {
 			}
 		}
 	}
-	ref, err := os.ReadFile(filepath.Join(*data, "../../cmd/bashy/testdata/dhnt-sentences.md"))
+	mode := bookMode(*book)
+	ref, err := mode.reference(*data)
 	if err != nil {
 		return err
 	}
-	// Present the command list without its change history and past exam results.
-	lines := strings.Split(string(ref), "\n")
-	lines = slices.DeleteFunc(lines, func(s string) bool { return !strings.HasPrefix(s, "| ") || !strings.Contains(s, "\x60bashy ") })
-	agents, err := roster(flag.Args(), *metered)
+	agents, err := roster(flags.Args(), *metered)
 	if err != nil {
 		return err
 	}
 	for _, a := range agents {
-		if err = examine(a, qs, key, strings.Join(lines, "\n"), filepath.Join(*data, "../..")); err != nil {
+		if err = examine(a, qs, key, ref, filepath.Join(*data, "../.."), mode); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 func main() {
-	if err := run(); err != nil {
+	if err := run(os.Args[1:]); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}

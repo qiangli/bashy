@@ -2,7 +2,7 @@
 
 Check these before you start — they may save you a failed approach:
 
-- [repo/page] Repeat full POSIX Profile D tests: kit application, baseline reuse and annual renewal — Public S575 full Profile D engineering playbook: licensed kit application, exact separated Bash/Coreutils baseline, isolated native preparation, Go-only providers, original 117-target / 9,337-TP launch, verified retention and owned venue cleanup; repeat tests  (kb:full-profile-d-posix-runbook)
+- [repo/page] Work with cloud providers safely: one model for DigitalOcean, AWS, Google Cloud and Azure — Cross-cloud policy and procedure for agents: scoped automation identity via secret exec, interactive-login (root) caveat, least-privilege policies, GPU quota requests, budgets that EXCLUDE credits, explicit --yes spend, tagged self-  (kb:work-with-cloud-providers-safely-do-aws-gcloud-azure)
 
 More: `bashy kb search <query>` (or `bashy kb show <slug>`).
 
