@@ -2,7 +2,7 @@
 
 Check these before you start — they may save you a failed approach:
 
-- [repo/page] Set up any agentic tool with the cloudbox/bashy MCP server (general steps; dots, Duet, Spark, Muse specifics) — WHEN an agent (CLI, IDE, chat UI or always-on assistant) needs to connect itself or its person's tool to cloudbox/bashy: which door (remote gateway https://ai.dhnt.io/mcp, local bashy mcp serve, shapeware site /mcp), discovery, adding the s  (kb:connect-vendor-agent-uis)
+- [repo/page] Run a class or meeting on one page — Run a class, meeting, workshop or retrospective on one live page: start from page templates, open both doors (outpost + LAN) with a join code, change the page in seconds with data verbs or in minutes by shaping a new block kind, then export the session record. Use when facilitating a group with the page  (kb:run-a-class-or-meeting-on-one-page)
 
 More: `bashy kb search <query>` (or `bashy kb show <slug>`).
 

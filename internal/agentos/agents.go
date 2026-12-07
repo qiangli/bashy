@@ -230,7 +230,15 @@ func newAgentsRosterCmd(opts ...fleet.Option) *cobra.Command {
 	// `agent whoami` used to be a top-level `agent` verb one letter away from
 	// `agents` — two unrelated commands an agent had to tell apart by number.
 	// The identity helper lives under the noun it is about.
-	cmd.AddCommand(agentcmd.NewWhoamiCmd())
+	whoami := agentcmd.NewWhoamiCmd()
+	resolve := whoami.RunE
+	whoami.RunE = func(cmd *cobra.Command, args []string) error {
+		if err := resolve(cmd, args); err != nil {
+			return fmt.Errorf("%w\nOpen an instance in this shell, using your tool:model binding in place of the example, then retry bashy agent whoami:\n  eval \"$(bashy instance open claude:opus5.5)\"", err)
+		}
+		return nil
+	}
+	cmd.AddCommand(whoami)
 	return cmd
 }
 

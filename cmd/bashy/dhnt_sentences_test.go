@@ -42,7 +42,7 @@ var dhntSentenceFixtures = map[string]sentenceFixture{
 	"A3": {mode: "run", slots: map[string]string{"TASK WORDS": "install bashy"}},
 	"A4": {mode: "run"},
 	"A5": {mode: "run"},
-	"A6": {mode: "form", why: "the identity is stamped by the tool that launched the agent"},
+	"A6": {mode: "run", exit: 1, want: `eval "$(bashy instance open claude:opus5.5)"`},
 
 	"A7":  {mode: "run", want: `"parts"`},
 	"A8":  {mode: "run", want: "bashy-wakeup-v1"},
@@ -232,7 +232,7 @@ func TestDhntSentencesRun(t *testing.T) {
 	}
 
 	work := t.TempDir()
-	run := func(args ...string) (string, string, int) {
+	runWithEnv := func(env []string, args ...string) (string, string, int) {
 		t.Helper()
 		self, err := os.Executable()
 		if err != nil {
@@ -245,7 +245,7 @@ func TestDhntSentencesRun(t *testing.T) {
 		// The caller's own agent identity and workspace must not leak in: an
 		// identity that is registered on the host is unknown in the throwaway
 		// home, and bashy rightly refuses to sign with it.
-		for _, kv := range os.Environ() {
+		for _, kv := range env {
 			if strings.HasPrefix(kv, "BASHY_AGENT=") || strings.HasPrefix(kv, "WEAVE_") {
 				continue
 			}
@@ -264,6 +264,9 @@ func TestDhntSentencesRun(t *testing.T) {
 			t.Fatalf("run bashy %v: %v", args, err)
 		}
 		return out.String(), errb.String(), 0
+	}
+	run := func(args ...string) (string, string, int) {
+		return runWithEnv(os.Environ(), args...)
 	}
 
 	// What the sentences assume: a repository with one commit, one sprint,
@@ -332,6 +335,33 @@ func TestDhntSentencesRun(t *testing.T) {
 			}
 			switch fx.mode {
 			case "run":
+				run := run
+				if s.id == "A6" {
+					// Start in a plain shell, even when the gate itself runs
+					// under a launcher or a vendor CLI.
+					env := []string{
+						"HOME=" + t.TempDir(),
+						"PATH=" + os.Getenv("PATH"),
+						"BASHY_INSTANCES_DIR=" + t.TempDir(),
+					}
+					run = func(args ...string) (string, string, int) {
+						return runWithEnv(env, args...)
+					}
+					t.Run("after_open", func(t *testing.T) {
+						exports, errb, code := run("instance", "open", "claude:opus5.5")
+						fields := strings.Fields(exports)
+						if code != 0 || len(fields) != 3 || fields[0] != "export" ||
+							!strings.HasPrefix(fields[1], "BASHY_PRINCIPAL=") ||
+							!strings.HasPrefix(fields[2], "BASHY_INSTANCE=") {
+							t.Fatalf("bashy instance open: exit %d\nstdout: %s\nstderr: %s", code, exports, errb)
+						}
+						out, errb, code := runWithEnv(append(env, fields[1:]...), argv...)
+						want := "instance/" + strings.TrimPrefix(fields[2], "BASHY_INSTANCE=")
+						if code != 0 || strings.TrimSpace(out) != want {
+							t.Fatalf("bashy agent whoami: exit %d, want identity %q\nstdout: %s\nstderr: %s", code, want, out, errb)
+						}
+					})
+				}
 				out, errb, code := run(argv...)
 				if code != fx.exit {
 					t.Fatalf("bashy %s\nexit %d, want %d\nstdout: %s\nstderr: %s", strings.Join(argv, " "), code, fx.exit, out, errb)
