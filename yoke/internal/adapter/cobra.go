@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/qiangli/yoke/pkg/flagwish"
 	"github.com/qiangli/yoke/pkg/lens/provider"
 	"github.com/qiangli/yoke/pkg/lens/stream"
 	"github.com/qiangli/yoke/pkg/ref"
@@ -97,6 +98,9 @@ func RunCobraArgs(cmd *cobra.Command, args []string, errPrefix string, exitCode 
 			fmt.Fprintf(cmd.ErrOrStderr(), "bashy: %v\n", err)
 			return 2
 		}
+		// An unknown flag stays a usage error; its text names the nearest
+		// flag, the corrected command and the recorded wish.
+		flagwish.Cobra(cmd, out)
 		cmd.SetArgs(out)
 	}
 	err := cmd.Execute()

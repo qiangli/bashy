@@ -8,6 +8,7 @@ import (
 	"sync/atomic"
 
 	"github.com/qiangli/coreutils/pkg/weavecli"
+	"github.com/qiangli/yoke/pkg/flagwish"
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 )
@@ -107,6 +108,9 @@ func setCobraArgs(cmd *cobra.Command, args []string) {
 		dispatchExit(2)
 		return
 	}
+	// An unknown flag stays a usage error; its text names the nearest flag,
+	// the corrected command and the recorded wish (yoke docs/flag-wishes.md).
+	flagwish.Cobra(cmd, out)
 	cmd.SetArgs(out)
 }
 
