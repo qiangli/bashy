@@ -263,6 +263,9 @@ func updateReminderText(current, latest string, fetched bool) string {
 // one is due and prints the reminder when a newer release is known. It never
 // waits on the network and never fails the command.
 func maybeUpdateReminder(args []string, w io.Writer, now time.Time) {
+	if os.Getenv(stewardCheckEnv) == "1" {
+		return
+	}
 	if len(args) < 2 || os.Getenv(updateCheckChildEnv) != "" {
 		return
 	}
@@ -394,7 +397,11 @@ func runSelfUpdateCheck(ctx context.Context, out io.Writer, now time.Time, asJSO
 	reason := updateCheckSkipReason()
 	st := loadUpdateState()
 	var refreshErr error
-	if reason == "" && (refresh || st.Latest == "") {
+	if os.Getenv(stewardCheckEnv) == "1" {
+		if reason == "" && st.Latest == "" {
+			reason = "no cached release check yet"
+		}
+	} else if reason == "" && (refresh || st.Latest == "") {
 		st, refreshErr = refreshUpdateState(ctx, now)
 	}
 	r := buildUpdateReport(st, reason)

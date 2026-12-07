@@ -118,6 +118,7 @@ fi
 
 rows=
 next_steps=
+agent_check=
 add_row() { # group item status detail next
     local line
     line=$(jq -cn --arg g "$1" --arg i "$2" --arg s "$3" --arg d "$4" --arg n "$5" \
@@ -181,8 +182,8 @@ instruction_file() {
 }
 
 survey_tools() {
-    local check agents t found=0 connected n detail f
-    check=$("$BASHY" install-agent --all --check --json 2>/dev/null || :)
+    local agents t found=0 connected n detail f
+    agent_check=$("$BASHY" install-agent --json 2>/dev/null || :)
     agents=$("$BASHY" agent list --json 2>/dev/null |
         jq -r 'select(.t=="node") | .attrs.tool // empty' 2>/dev/null || :)
     for t in $TOOLS; do
@@ -191,8 +192,8 @@ survey_tools() {
             continue
         fi
         found=$((found + 1))
-        connected=$(printf '%s' "$check" |
-            jq -r --arg t "$t" '.agents[]? | select(.name==$t) | (.connected // .wired // false)' 2>/dev/null || :)
+        connected=$(printf '%s' "$agent_check" |
+            jq -r --arg t "$t" '.agents[]? | select(.name==$t) | (if has("connected") then .connected else (.wired // false) end)' 2>/dev/null || :)
         n=$(printf '%s\n' "$agents" | grep -c -x "$t" || :)
         detail="$n agents registered"
         f=$(instruction_file "$t")
@@ -227,7 +228,7 @@ survey_host() {
     local v sit detail unlock
     v=$("$BASHY" --version 2>/dev/null | head -n 1 || :)
     add_row host bashy ok "${v:-version unknown}" ""
-    sit=$("$BASHY" install-agent --json 2>/dev/null | jq -c '.situation // empty' 2>/dev/null || :)
+    sit=$(printf '%s' "$agent_check" | jq -c '.situation // empty' 2>/dev/null || :)
     if [ -z "$sit" ]; then
         add_row host "reach of agents here" info "this host (the outpost was not checked)" ""
         return
@@ -255,9 +256,9 @@ survey_json() {
         Linux) os=linux ;;
         *) os=windows ;;
     esac
-    printf '%s' "$rows" | jq -cs --arg os "$os" --arg steps "$next_steps" --arg kb "$KB" '
+    printf '%s' "$rows" | jq -cs --arg os "$os" --arg steps "$next_steps" --arg kb "$KB" --arg checks "$agent_check" '
         ($steps | split("\n") | map(select(. != ""))) as $n
-        | {schema:"bashy-wakeup-v1", os:$os, kb:$kb, next_step:($n[0] // null), next_steps:$n, rows:.}'
+        | {schema:"bashy-wakeup-v1", os:$os, kb:$kb, next_step:($n[0] // null), next_steps:$n, rows:., agents: (try ($checks | fromjson | .agents) catch null)}'
 }
 
 print_table() {

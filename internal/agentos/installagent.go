@@ -15,6 +15,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -64,6 +65,8 @@ func dispatchInstallAgent(args []string) int {
 	hooksMode := fs.Bool("hooks", false, "install turn-boundary inbox unread hooks (SessionStart + UserPromptSubmit) so the agent sees waiting mail within one turn")
 	asName := fs.String("as", "", "with --hooks: bake this registered bashy identity into the hook command (same as `bashy inbox --as`); without it the hook stays silent unless the session is attributable")
 	allMode := fs.Bool("all", false, "wire every part the agent supports (shell, local MCP server, inbox hook, bashy skill) after one confirmation; with --check report each part, with --uninstall remove exactly those parts")
+	skipShell := fs.Bool("skip-shell", false, "with a named --all: leave shell wiring alone")
+	missingOnly := fs.Bool("missing-only", false, "with a named --all: install only missing parts")
 	dryRun := fs.Bool("dry-run", false, "with --mcp, --hooks or --all: print the entry instead of writing it")
 	signIn := fs.Bool("sign-in", false, "include subscription worker sign-in state (may take seconds)")
 	asJSON := fs.Bool("json", false, "emit the bashy-install-agent-v1 envelope (status view, or --check for one agent)")
@@ -114,7 +117,8 @@ the changes only, --check reports each part as wired, missing or not
 supported, and --uninstall removes exactly what --all added. When both the
 remote bashy connector and the local server are present, --check says so in
 one line and names how to prefer the local one, without changing account or
-connector settings.
+connector settings. With a named tool, --skip-shell leaves shell wiring alone,
+and --missing-only skips parts already wired.
 
 --dry-run prints the entry instead of writing it; other agents have no MCP
 config writer. muse has no project-level MCP config on record, so --project
@@ -158,6 +162,10 @@ With no agent, prints the wiring status of every known agent; --json emits it
 		rest = append(rest, a)
 	}
 	if err := fs.Parse(rest); err != nil {
+		return 2
+	}
+	if (*skipShell || *missingOnly) && (!*allMode || name == "" || *uninstall) {
+		fmt.Fprintln(os.Stderr, "install-agent: --skip-shell and --missing-only require a named --all installation or check")
 		return 2
 	}
 	if *signIn && (name != "" || *allMode) {
@@ -244,7 +252,7 @@ With no agent, prints the wiring status of every known agent; --json emits it
 			fmt.Fprint(os.Stderr, "install-agent: --check cannot be combined with --uninstall\n")
 			return 2
 		}
-		return dispatchInstallAgentAll(name, shell, strings.TrimSpace(*asName), *reviewUser, *project, *dryRun, *uninstall, *check, *yes)
+		return dispatchInstallAgentAll(name, shell, strings.TrimSpace(*asName), *reviewUser, *project, *dryRun, *uninstall, *check, *yes, allInstallSelection{skipShell: *skipShell, missingOnly: *missingOnly})
 	}
 	if *mcpMode && *hooksMode {
 		fmt.Fprint(os.Stderr, "install-agent: --mcp cannot be combined with --hooks\n")
@@ -2054,6 +2062,9 @@ func remoteBashyConnectorPresent(name string, project bool) bool {
 func allPartWired(name string, spec agentAllSpec, p installAgentPart, shell string, project bool) bool {
 	switch p {
 	case partShell:
+		if os.Getenv(stewardCheckEnv) == "1" {
+			return stewardShellPresent(name, project)
+		}
 		ins, ok := agentInstallers(false)[name]
 		return ok && ins.check(shell, project) == nil
 	case partMCP:
@@ -2116,11 +2127,18 @@ func removeInstallAgentAllState(name string, project bool) {
 	_ = os.Remove(installAgentAllStatePath(name, project))
 }
 
-func dispatchInstallAgentAll(name, shell, as, reviewUser string, project, dryRun, uninstall, check, yes bool) int {
+type allInstallSelection struct {
+	skipShell, missingOnly bool
+}
+
+func dispatchInstallAgentAll(name, shell, as, reviewUser string, project, dryRun, uninstall, check, yes bool, selection ...allInstallSelection) int {
 	spec, ok := agentAllSpecs[name]
 	if !ok {
 		fmt.Fprintf(os.Stderr, "install-agent: --all: unknown agent %q (try: claude opencode codex agy muse)\n", name)
 		return 2
+	}
+	if len(selection) > 0 && selection[0].skipShell {
+		spec.Parts = slices.DeleteFunc(slices.Clone(spec.Parts), func(p installAgentPart) bool { return p == partShell })
 	}
 	if check {
 		failed := false
@@ -2193,6 +2211,14 @@ func dispatchInstallAgentAll(name, shell, as, reviewUser string, project, dryRun
 		if err := preflightCodexMCPReview(mcp.entry(project), reviewUser, added[partMCP]); err != nil {
 			fmt.Fprintf(os.Stderr, "install-agent: %s: %v\n", name, err)
 			return 1
+		}
+	}
+	if len(selection) > 0 && selection[0].missingOnly {
+		spec.Parts = slices.DeleteFunc(slices.Clone(spec.Parts), func(p installAgentPart) bool {
+			return allPartWired(name, spec, p, shell, project)
+		})
+		if len(spec.Parts) == 0 {
+			return 0
 		}
 	}
 	changes := allPartChanges(name, spec, shell, as, project, mcp)
@@ -2454,10 +2480,13 @@ func agentStatusRows(installers map[string]agentInstaller, shell string) []insta
 		if _, err := installAgentLookPath(name); err == nil {
 			row.Installed = true
 		}
-		if err := installers[name].check(shell, false); err == nil {
+		var shellErr error
+		if os.Getenv(stewardCheckEnv) == "1" {
+			row.Wired = stewardShellPresent(name, false)
+		} else if shellErr = installers[name].check(shell, false); shellErr == nil {
 			row.Wired = true
 		} else {
-			row.Error = err.Error()
+			row.Error = shellErr.Error()
 		}
 		if self, ok := installAgentDetectTool(); ok && self == name {
 			row.ThisSession = true
