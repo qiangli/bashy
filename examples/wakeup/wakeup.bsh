@@ -35,7 +35,7 @@ It ends with "Next step:", one command.
 
 It is safe to run again at any time, and it is meant to be: a tool gets installed, the
 computer gets paired. A rerun says what changed since the last look, and `--apply` then
-connects only what is new. bashy keeps the date of the last look; when it is more than a
+connects only what is new. bashy keeps the date of the last look for the home and for the agent tool that ran it; when it is more than a
 week old (`BASHY_WAKEUP_DAYS`, 0 for never), `bashy inspect context` tells the next agent
 that a look is due, so the survey repeats without a timer or a person.
 
@@ -324,7 +324,18 @@ with_changes() {
 
 save_state() {
     mkdir -p "$state_dir" 2>/dev/null || return 0
-    printf '%s\n' "$1" | jq -c '{at, seen}' > "$state.tmp" 2>/dev/null && mv "$state.tmp" "$state" || :
+    local tmp key=${BASHY_WAKEUP_TOOL_KEY:-}
+    tmp=$(mktemp "$state_dir/.look.XXXXXXXX") || return 0
+    if printf '%s\n' "$1" | jq -c '{at, seen}' > "$tmp"; then
+        case "$key" in
+            ""|*[!0-9a-f]*) ;;
+            *) if [ "${#key}" = 64 ]; then
+                   printf '%s\n' "$1" | jq -c '{at}' > "$tmp.tool" && mv "$tmp.tool" "$state_dir/tool-$key.json"
+               fi ;;
+        esac
+        mv "$tmp" "$state" || :
+    fi
+    rm -f "$tmp" "$tmp.tool"
 }
 
 survey

@@ -1440,6 +1440,8 @@ Go source also accepts --go-file, --go-test-file, --go-xtest-file,
 		}
 		dispatchExit(runCommandAdapter("yoke", "outpost", "outpost", os.Args[2:]))
 	case "wakeup":
+		tool, _ := coreskills.DetectAgent()
+		_ = os.Setenv("BASHY_WAKEUP_TOOL_KEY", wakeupToolKey(tool))
 		// Built in, so it works on an install where nothing is registered
 		// yet; a registered or shaped wakeup still wins.
 		if rec, ok := registeredLookup("wakeup"); ok {
