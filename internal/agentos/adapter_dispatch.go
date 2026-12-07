@@ -311,9 +311,11 @@ func runCommandAdapter(folder, entry, invokedAs string, args []string) (code int
 	carrier := propagation.MapCarrier{}
 	otel.GetTextMapPropagator().Inject(ctx, carrier)
 	stageParent := carrier.Get("traceparent")
+	activeSlot := false
 	if !certProfile() {
 		for _, slotName := range uniqueStrings(invokedAs, entry) {
 			if active, ok, err := shapeSlotSelect(slotName); err == nil && ok && active.Path != "" {
+				activeSlot = true
 				env, envErr := slot.EntryEnvironment(active.Path, appendAdapterEnv(os.Environ(), invokedAs, false))
 				if envErr == nil {
 					if stageParent != "" {
@@ -323,6 +325,10 @@ func runCommandAdapter(folder, entry, invokedAs string, args []string) (code int
 				}
 			}
 		}
+	}
+
+	if !activeSlot && folder == "yoke" && starterAdapter(entry, args) && coldStarterAdapter(entry) {
+		return runStarterAdapter(entry, args)
 	}
 
 	scriptPath := resolveAdapterScript(folder, entry)
@@ -341,6 +347,9 @@ func runCommandAdapter(folder, entry, invokedAs string, args []string) (code int
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
 	cmd.Env = append(appendAdapterEnv(os.Environ(), invokedAs, true), "BASHY_SCRIPT_PATH="+scriptPath)
+	if folder == "examples" && entry == "self-heal" && (len(args) == 0 || args[0] == "check" || args[0] == "--json") {
+		cmd.Env = append(stripEnvKey(cmd.Env, stewardCheckEnv), stewardCheckEnv+"=1")
+	}
 	if stageParent != "" {
 		cmd.Env = append(cmd.Env, "BASHY_STAGE_TRACEPARENT="+stageParent)
 	}

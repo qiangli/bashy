@@ -94,8 +94,11 @@ check_binary() {
     fi
     current=$(printf '%s\n' "$out" | jq -r '.current // ""')
     latest=$(printf '%s\n' "$out" | jq -r '.latest // ""')
-    if [ "$(printf '%s\n' "$out" | jq -r '.applies')" != true ]; then
-        row bashy ok "no release check here: $(printf '%s\n' "$out" | jq -r '.reason // ""')" ""
+    reason=$(printf '%s\n' "$out" | jq -r '.reason // ""')
+    if [ "$reason" = "no cached release check yet" ]; then
+        row bashy check "$reason" "bashy self update --check --refresh"
+    elif [ "$(printf '%s\n' "$out" | jq -r '.applies')" != true ]; then
+        row bashy ok "no release check here: $reason" ""
     elif [ "$(printf '%s\n' "$out" | jq -r '.update_available')" = true ]; then
         ready="not downloaded yet"
         [ "$(printf '%s\n' "$out" | jq -r '.fetched')" != true ] || ready="already downloaded and verified"
@@ -177,6 +180,10 @@ check_commands() {
 check_outpost() {
     if ! command -v outpost >/dev/null 2>&1; then
         row outpost ok "not installed (optional)" ""
+        return
+    fi
+    if [ "${BASHY_STEWARD_SHIPPED_CHECK:-}" = 1 ]; then
+        row outpost info "installed; release and relay checks require network access" "bashy outpost check"
         return
     fi
     out=$("$(bashy_bin)" outpost check --json 2>/dev/null) || true
