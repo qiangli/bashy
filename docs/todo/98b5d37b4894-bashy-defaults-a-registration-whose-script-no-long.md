@@ -3,13 +3,17 @@ id: 98b5d37b4894
 kind: bug
 title: 'bashy-defaults: a registration whose script no longer exists is kept as ''own'' and the command exits 127'
 seq: 3404
-status: todo
+status: assigned
 priority: p2
 labels:
     - defaults
     - onboarding
 reporter: claude
 created: 2026-12-07T06:50:08.431518Z
+assignee: claude-fable5.2
+sprint: 806
+sprint_id: 95b3c08c-a27e-5b21-8122-69fb9b0ad222
+sprint_title: 'bashy: self-heal for agents — broken default commands repair themselves, one heal command says what is wrong and what to run'
 ---
 
 Seen 2026-12-06 on the dev box after Sprint 805. bashy-defaults status shows about 30 default commands (onboard, outpost-profile, bashy-defaults itself, the service-door verbs) as 'own', registered to scripts under two deleted temporary directories (tmp.*/src/bashy/examples/...). Running any of them exits 127 with 'No such file or directory'. merge and apply keep them ('kept your own registration; --force replaces it'), and --force would also replace deliberate registrations (record and cast point at a working checkout).

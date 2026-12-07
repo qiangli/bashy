@@ -226,6 +226,20 @@ func (f *fixture) registered(name string) string {
 	return string(b)
 }
 
+// own registers name to a script of the user's that exists, and returns its
+// path. A registration whose script is gone is repaired, not kept.
+func (f *fixture) own(name, file string) string {
+	f.t.Helper()
+	p := filepath.Join(filepath.Dir(f.home), file)
+	if err := os.WriteFile(p, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		f.t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(f.reg, name), []byte(p), 0o644); err != nil {
+		f.t.Fatal(err)
+	}
+	return p
+}
+
 func (f *fixture) calls() string {
 	b, _ := os.ReadFile(f.log)
 	return string(b)
@@ -368,14 +382,12 @@ func TestApplyFetchesRegistersAndReports(t *testing.T) {
 // --force replaces it.
 func TestApplyKeepsOwnRegistrationUnlessForced(t *testing.T) {
 	f := newFixture(t)
-	if err := os.WriteFile(filepath.Join(f.reg, "outpost-profile"), []byte("/my/own/outpost-profile.bsh"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	mine := f.own("outpost-profile", "my-outpost-profile.bsh")
 	out, code := f.run("apply")
-	if code != 0 || !strings.Contains(out, "kept your own registration (/my/own/outpost-profile.bsh)") {
+	if code != 0 || !strings.Contains(out, "kept your own registration (") || !strings.Contains(out, "my-outpost-profile.bsh)") {
 		t.Fatalf("apply did not keep the user's command: exit %d\n%s", code, out)
 	}
-	if got := f.registered("outpost-profile"); got != "/my/own/outpost-profile.bsh" {
+	if got := f.registered("outpost-profile"); got != mine {
 		t.Fatalf("user registration overwritten: %q", got)
 	}
 	if out, code := f.run("apply", "--force"); code != 0 {
@@ -383,6 +395,33 @@ func TestApplyKeepsOwnRegistrationUnlessForced(t *testing.T) {
 	}
 	if got, want := f.registered("outpost-profile"), f.pin("examples/outpost-profile/outpost-profile.bsh"); got != want {
 		t.Fatalf("--force did not replace: %q, want %q", got, want)
+	}
+}
+
+// A registration whose script no longer exists is repaired by merge without
+// --force; one that points at a script that exists is still kept.
+func TestMergeRepairsRegistrationWhoseScriptIsGone(t *testing.T) {
+	f := newFixture(t)
+	if _, code := f.run("apply"); code != 0 {
+		t.Fatal("apply failed")
+	}
+	gone := "/gone/tmp.abc/src/bashy/examples/onboard/onboard.bsh"
+	if err := os.WriteFile(filepath.Join(f.reg, "onboard"), []byte(gone), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	mine := f.own("outpost-profile", "mine.bsh")
+	out, code := f.run("merge")
+	if code != 0 {
+		t.Fatalf("merge: exit %d\n%s", code, out)
+	}
+	if !strings.Contains(out, "onboard: its script is gone ("+gone+"); repairing from the source pin") {
+		t.Errorf("merge did not say what it repaired:\n%s", out)
+	}
+	if got, want := f.registered("onboard"), f.pin("examples/onboard/onboard.bsh"); got != want {
+		t.Errorf("onboard = %q, want the pin path %q", got, want)
+	}
+	if got := f.registered("outpost-profile"); got != mine {
+		t.Errorf("a registration whose script exists was replaced: %q", got)
 	}
 }
 
@@ -395,12 +434,14 @@ func TestStatus(t *testing.T) {
 	if _, code := f.run("apply"); code != 0 {
 		t.Fatal("apply failed")
 	}
-	if err := os.WriteFile(filepath.Join(f.reg, "outpost-profile"), []byte("/elsewhere.bsh"), 0o644); err != nil {
+	f.own("outpost-profile", "elsewhere.bsh")
+	if err := os.WriteFile(filepath.Join(f.reg, "onboard"), []byte("/gone/tmp.abc/src/bashy/examples/onboard/onboard.bsh"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	out, _ := f.run("status")
 	// Paths under the home directory print as $HOME/..., so match the tail.
-	for _, want := range []string{"bhome/src/bashy\n", "outpost-profile  own (/elsewhere.bsh)", "bashy-defaults   default", "kb defaults: 2 page(s)"} {
+	for _, want := range []string{"bhome/src/bashy\n", "outpost-profile  own (", "elsewhere.bsh)",
+		"onboard          broken (/gone/tmp.abc/src/bashy/examples/onboard/onboard.bsh is gone; repair: bashy-defaults merge)", "bashy-defaults   default", "kb defaults: 2 page(s)"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("status missing %q:\n%s", want, out)
 		}
@@ -440,15 +481,13 @@ func TestMergeReportsShadowedPages(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(pages, "b.md"), nil, 0o644); err != nil { // identical: not reported
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(f.reg, "outpost-profile"), []byte("/mine.bsh"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	mine := f.own("outpost-profile", "mine.bsh")
 	f.extraEnv = []string{"BASHY_KB_DIR=" + hostKB}
 	out, code := f.run("merge")
 	if code != 0 {
 		t.Fatalf("merge: exit %d\n%s", code, out)
 	}
-	for _, want := range []string{"shadowed: a", "yours:   ", "a.md", "default: ", "1 shadowed page(s)", "kept your own registration (/mine.bsh)"} {
+	for _, want := range []string{"shadowed: a", "yours:   ", "a.md", "default: ", "1 shadowed page(s)", "kept your own registration (", "mine.bsh)"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("merge output missing %q:\n%s", want, out)
 		}
@@ -459,7 +498,7 @@ func TestMergeReportsShadowedPages(t *testing.T) {
 	if b, _ := os.ReadFile(filepath.Join(pages, "a.md")); string(b) != "my own notes" {
 		t.Error("merge changed a page")
 	}
-	if got := f.registered("outpost-profile"); got != "/mine.bsh" {
+	if got := f.registered("outpost-profile"); got != mine {
 		t.Errorf("merge overwrote the user's command: %q", got)
 	}
 }

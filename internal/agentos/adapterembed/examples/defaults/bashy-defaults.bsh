@@ -31,10 +31,11 @@ bashy --bashsharp "${BASHY_HOME:-$HOME/.bashy}/src/bashy/examples/defaults/bashy
   to the installed release with `bashy src upgrade bashy`), registers each
   default command from the pin with `bashy commands add`, and reports the
   default kb pages. A command you registered yourself under the same name
-  (pointing elsewhere) is kept; `--force` replaces it. Running `apply`
-  again is safe.
-- `status` prints the pin, each default command (default, own, missing),
-  and how many default kb pages are present.
+  (pointing elsewhere) is kept; `--force` replaces it. A registration whose
+  script no longer exists is repaired from the pin. Running `apply` again is
+  safe.
+- `status` prints the pin, each default command (default, own, broken,
+  missing), and how many default kb pages are present.
 - `merge` is for a host that already has a setup (after an upgrade): it
   registers default commands the host is missing, keeps the ones you
   registered yourself, and lists every kb page of yours that SHADOWS a
@@ -278,8 +279,14 @@ cmd_apply() {
         current=$(registered_path "$name")
         registry=$(registry_path "$path")
         if [ -n "$current" ] && [ "$current" != "$registry" ] && [ "$force" != 1 ]; then
-            echo "$PROG: $name: kept your own registration ($current); --force replaces it"
-            continue
+            # A registration is kept only while its script exists. One whose
+            # script is gone (a cleared cache, a deleted checkout, a temporary
+            # home) is not a choice to preserve: it can only fail.
+            if [ -f "$current" ]; then
+                echo "$PROG: $name: kept your own registration ($current); --force replaces it"
+                continue
+            fi
+            echo "$PROG: $name: its script is gone ($current); repairing from the source pin"
         fi
         set -- --set "exec.0=$(runtime_bin)" --set exec.1=--bashsharp --set "exec.2=$registry"
         [ -z "$role" ] || set -- "$@" --set "exec.3=$role"
@@ -360,6 +367,8 @@ cmd_status() {
             state=missing
         elif [ "$current" = "$(registry_path "$src/$rel")" ]; then
             state=default
+        elif [ ! -f "$current" ]; then
+            state="broken ($current is gone; repair: $PROG merge)"
         else
             state="own ($current)"
         fi

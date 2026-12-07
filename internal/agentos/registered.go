@@ -254,6 +254,7 @@ func runRegisteredFrontDoor(rec fleet.Command, args []string) (code int) {
 		return 2
 	}
 	args = bound[1:]
+	rec = healRegisteredScript(rec, os.Stderr)
 	argv, err := registeredRuntime().Argv(context.Background(), rec, args)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "bashy: %s: %v\n", rec.Name, err)
