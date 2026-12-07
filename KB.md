@@ -2,7 +2,7 @@
 
 Check these before you start — they may save you a failed approach:
 
-- [repo/page] Run a class or meeting on one page — Run a class, meeting, workshop or retrospective on one live page: start from page templates, open both doors (outpost + LAN) with a join code, change the page in seconds with data verbs or in minutes by shaping a new block kind, then export the session record. Use when facilitating a group with the page  (kb:run-a-class-or-meeting-on-one-page)
+- [repo/page] Agent session transcripts are scratch; durable knowledge goes in bashy kb — Where agents keep knowledge vs transcripts, and when transcripts may be deleted — WHEN ending a session, cleaning disk, or adding a new agent tool (keywords: transcript, session, history, codex, claude, agy, muse, zcode, ycode, genie,  (kb:agent-session-transcripts-are-scratch-durable-knowledge-goes-in)
 
 More: `bashy kb search <query>` (or `bashy kb show <slug>`).
 
