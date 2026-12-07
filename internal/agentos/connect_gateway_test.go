@@ -296,6 +296,51 @@ func TestGatewayConnectCatalogCLISettingsPathMatchesInstaller(t *testing.T) {
 	}
 }
 
+func TestGatewayConnectCatalogMetaEntriesDistinct(t *testing.T) {
+	recipes, err := readConnectRecipes(connectRecipes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	consumer, ok := recipes["meta-ai"]
+	if !ok {
+		t.Fatal("meta-ai missing from the catalog")
+	}
+	code, ok := recipes["muse"]
+	if !ok {
+		t.Fatal("muse missing from the catalog")
+	}
+	if consumer.Kind != "assistant" || consumer.Level != "L0" || consumer.Title != "Meta AI" {
+		t.Errorf("meta-ai = %q/%q/%q, want Meta AI assistant at L0", consumer.Title, consumer.Kind, consumer.Level)
+	}
+	if consumer.CLI != nil {
+		t.Errorf("meta-ai carries a CLI block %+v; the terminal-agent block belongs to the code entry", consumer.CLI)
+	}
+	if !strings.Contains(consumer.LevelNote, "2026-") {
+		t.Errorf("meta-ai level_note %q, want a dated vendor re-check", consumer.LevelNote)
+	}
+	if code.Kind != "cli" || code.Title != "Muse" {
+		t.Errorf("muse = %q/%q, want Muse cli", code.Title, code.Kind)
+	}
+	if code.Settings != "" || code.Desktop != nil {
+		t.Errorf("muse carries settings %q or a desktop block; want neither", code.Settings)
+	}
+	if code.CLI == nil || code.CLI.SettingsFile == "" {
+		t.Errorf("muse CLI route = %+v, want the settings-file route", code.CLI)
+	}
+	var out bytes.Buffer
+	cmd := newConnectCmd(recipes, nil)
+	cmd.SetOut(&out)
+	cmd.SetArgs([]string{"--list"})
+	if err := cmd.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"meta-ai — Meta AI", "muse — Muse"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("list output missing %q", want)
+		}
+	}
+}
+
 func TestGatewayConnectCatalogSurfaceSchema(t *testing.T) {
 	recipes, err := readConnectRecipes(connectRecipes)
 	if err != nil {
@@ -432,7 +477,7 @@ func TestGatewayConnectFreeTier(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, id := range []string{"chatgpt", "claude", "duet", "gemini", "spark", "muse"} {
+	for _, id := range []string{"chatgpt", "claude", "duet", "gemini", "spark", "meta-ai"} {
 		if recipes[id].FreeTier == nil {
 			t.Errorf("%s: vendor assistant entry has no free_tier", id)
 		}
@@ -458,7 +503,7 @@ func TestGatewayConnectDesktop(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, id := range []string{"chatgpt", "claude", "gemini", "muse", "codex"} {
+	for _, id := range []string{"chatgpt", "claude", "gemini", "meta-ai", "codex"} {
 		d := recipes[id].Desktop
 		if d == nil {
 			t.Errorf("%s: vendor assistant entry has no desktop entry", id)
