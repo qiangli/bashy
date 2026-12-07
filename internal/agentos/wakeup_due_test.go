@@ -60,3 +60,29 @@ func TestWakeupDueNote(t *testing.T) {
 		t.Fatalf("0 turns the note off: %q", note)
 	}
 }
+
+func TestWakeupToolDue(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("BASHY_HOME", home)
+	t.Setenv(wakeupEveryEnv, "7")
+	path := wakeupStatePath()
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		t.Fatal(err)
+	}
+	recent := []byte(`{"at":"` + time.Now().UTC().Format(time.RFC3339) + `"}`)
+	for _, p := range []string{path, filepath.Join(filepath.Dir(path), "tool-"+wakeupToolKey("codex")+".json")} {
+		if err := os.WriteFile(p, recent, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, tool := range []string{"", "codex", "claude", "../codex"} {
+		note, _ := wakeupToolDueNote("bashy", tool)
+		if (note != "") != (tool != "" && tool != "codex") {
+			t.Errorf("%q: %q", tool, note)
+		}
+	}
+	t.Setenv(wakeupEveryEnv, "0")
+	if note, _ := wakeupToolDueNote("bashy", "claude"); note != "" {
+		t.Fatal(note)
+	}
+}

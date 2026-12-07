@@ -26,7 +26,11 @@ func selfInstallWakeup(parent context.Context, target string, fresh bool, out io
 	ctx, cancel := context.WithTimeout(parent, 3*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, target, "--bashsharp", script, "--json")
-	cmd.Env = append(os.Environ(), "WAKEUP_BASHY_BIN="+target)
+	cmd.Env = os.Environ()
+	for _, key := range []string{"BASH_ENV", "ENV", "WAKEUP_HOME", "BASHY_WAKEUP_TOOL_KEY"} {
+		cmd.Env = stripEnvKey(cmd.Env, key)
+	}
+	cmd.Env = append(cmd.Env, "WAKEUP_BASHY_BIN="+target, stewardCheckEnv+"=1")
 	cmd.SysProcAttr = ownProcessGroupAttr()
 	cmd.Cancel = func() error { return killProcessGroup(cmd.Process) }
 	cmd.WaitDelay = 100 * time.Millisecond
@@ -35,12 +39,16 @@ func selfInstallWakeup(parent context.Context, target string, fresh bool, out io
 		fmt.Fprintln(out, "Checking your agent tools took too long. Run bashy wakeup later.")
 		return
 	}
+	if err != nil {
+		fmt.Fprintln(out, "The tool check could not finish. Run bashy wakeup later.")
+		return
+	}
 	var survey struct {
 		maintenanceSurvey
 		Next string `json:"next_step"`
 	}
-	if err != nil || json.Unmarshal(data, &survey) != nil || survey.Schema != "bashy-wakeup-v1" || len(survey.Rows) == 0 {
-		fmt.Fprintln(out, "The tool check could not produce a report. Run bashy wakeup later.")
+	if json.Unmarshal(data, &survey) != nil || survey.Schema != "bashy-wakeup-v1" || len(survey.Rows) == 0 {
+		fmt.Fprintln(out, "The tool check returned an unreadable report. Run bashy wakeup later.")
 		return
 	}
 	found, pending := 0, 0

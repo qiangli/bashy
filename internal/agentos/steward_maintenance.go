@@ -53,7 +53,7 @@ func maintenanceEnv() []string {
 	// The supervisor enforces its inherited envelope before dispatch. These
 	// fixed scripts need to be able to invoke Bashy's own JSON readers.
 	for _, key := range []string{autopilotLevelEnv, autopilotCapEnv, autopilotTreeEnv,
-		"BASHY_AUTOPILOT_CONFIRM", "BASH_ENV", "ENV", "WAKEUP_BASHY_BIN", "WAKEUP_HOME",
+		"BASHY_AUTOPILOT_CONFIRM", "BASH_ENV", "ENV", "WAKEUP_BASHY_BIN", "WAKEUP_HOME", "BASHY_WAKEUP_TOOL_KEY",
 		"SELF_HEAL_BASHY_BIN", stewardCheckEnv, "BASHY_HINTS"} {
 		env = stripEnvKey(env, key)
 	}

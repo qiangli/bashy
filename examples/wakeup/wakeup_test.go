@@ -471,3 +471,27 @@ func TestBadArgumentsAreRefusedWithTheFix(t *testing.T) {
 		t.Errorf("--skill: exit %d\n%s", code, out)
 	}
 }
+
+func TestWakeupCallingToolRecorded(t *testing.T) {
+	f := newFixture(t, "codex", "claude")
+	dir := filepath.Join(f.home, ".bashy", "wakeup")
+	for i, tool := range []string{"codex", "claude"} {
+		cmd := exec.Command(f.bin, "wakeup", "--json")
+		cmd.Env = append(append([]string{}, f.env...), "AGENT="+tool)
+		cmd.Dir = f.home
+		if data, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%s: %v: %s", tool, err, data)
+		}
+		files, err := filepath.Glob(filepath.Join(dir, "tool-*.json"))
+		if err != nil || len(files) != i+1 {
+			t.Fatalf("%s recorded %v (%v)", tool, files, err)
+		}
+		for _, p := range append(files, filepath.Join(dir, "last.json")) {
+			var state struct{ At time.Time }
+			data, err := os.ReadFile(p)
+			if err != nil || json.Unmarshal(data, &state) != nil || state.At.IsZero() {
+				t.Fatalf("invalid date in %s: %q (%v)", p, data, err)
+			}
+		}
+	}
+}

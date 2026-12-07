@@ -58,6 +58,17 @@ echo '{"schema":"bashy-wakeup-v1","rows":[{"group":"tools","status":"info"},{"gr
 		t.Fatal("disabled check ran")
 	}
 	t.Setenv(wakeupEveryEnv, "1")
+	if err := os.WriteFile(target, []byte("#!/bin/sh\nexec /bin/sleep 30\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	var timeout bytes.Buffer
+	start := time.Now()
+	selfInstallWakeup(ctx, target, true, &timeout)
+	if time.Since(start) > 2*time.Second || strings.Count(timeout.String(), "\n") != 1 || !strings.Contains(timeout.String(), "took too long") {
+		t.Fatalf("timeout: %s", timeout.String())
+	}
 	if err := os.Remove(target); err != nil {
 		t.Fatal(err)
 	}
