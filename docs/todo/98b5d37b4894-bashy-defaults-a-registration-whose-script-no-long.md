@@ -21,3 +21,9 @@ Two causes to separate before fixing:
 Acceptance: a test with a registration pointing at a missing file shows 'broken' in status and is repaired by merge without --force; a registration pointing at an existing other file is still kept. The leaking test or script isolates the registry.
 
 Workaround on a host: bashy commands rm NAME for each broken name, then bashy-defaults merge.
+
+## Design note, 2026-12-06 (owner asked whether registrations belong in a cache folder)
+
+No. A registration is a setting the person or an agent chose, so it stays in the config store (`~/.config/bashy/commands/NAME.yaml`); a cache may be deleted at any time, which would produce this same failure. The fragile part is what a default's record stores: an absolute path into one source tree. On this host the records are dated 2026-11-12 and point into a temporary `BASHY_HOME`, so they died with it.
+
+Preferred repair for defaults only: record the script relative to the source pin (for example `src:bashy/examples/onboard/onboard.bsh`) and resolve it against the current `BASHY_HOME` when the command runs. Then a moved or temporary home cannot leave a dead path, and an upgrade needs no re-registration. Commands a person registers by their own path are unchanged. The `broken` status and the repair by `merge` above are still needed for records that already exist.
