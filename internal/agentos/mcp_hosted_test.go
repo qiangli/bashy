@@ -22,11 +22,14 @@ import (
 	"github.com/qiangli/yoke/pkg/fleet"
 )
 
-const mcpHostedFixtureKey = "unit-test-hosted-runner-key"
+const (
+	mcpHostedFixtureKey    = "unit-test-hosted-runner-key"
+	mcpHostedFixtureCaller = "caller@example.test"
+)
 
 func mcpHostedFixtureIdentity(key string) mcpHostedIdentity {
 	now := time.Now()
-	return mcpHostedIdentity{Schema: mcpHostedSchema, Caller: "caller@example.test", TaskID: "task-1",
+	return mcpHostedIdentity{Schema: mcpHostedSchema, Caller: mcpHostedFixtureCaller, TaskID: "task-1",
 		IdempotencyKey: key, IssuedAt: now.Unix(), ExpiresAt: now.Add(time.Minute).Unix()}
 }
 
@@ -46,6 +49,7 @@ func mcpHostedToken(t *testing.T, id mcpHostedIdentity, key string) string {
 func mcpHostedFixture(t *testing.T, timeout time.Duration, maxOutput int) (*mcpHosted, string) {
 	t.Helper()
 	ringDir(t)
+	mcpFixtureConfig(t)
 	dir := t.TempDir()
 	keyPath := filepath.Join(dir, "runner.key")
 	if err := os.WriteFile(keyPath, []byte(mcpHostedFixtureKey+"\n"), 0600); err != nil {
@@ -172,6 +176,7 @@ func (tr *mcpHostedTransport) set(token string) {
 
 func (tr *mcpHostedTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	r = r.Clone(r.Context())
+	(gatewayShapeCaller{user: mcpHostedFixtureCaller, tier: "owner"}).stamp(r)
 	tr.mu.Lock()
 	r.Header.Set(mcpHostedHeader, tr.token)
 	tr.mu.Unlock()
