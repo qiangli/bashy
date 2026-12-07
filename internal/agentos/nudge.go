@@ -388,6 +388,8 @@ func sniffHookEvent(data []byte) string {
 				return "SessionStart"
 			case "userpromptsubmit":
 				return "UserPromptSubmit"
+			case "preinvocation":
+				return "PreInvocation"
 			}
 			return name
 		}
@@ -395,9 +397,14 @@ func sniffHookEvent(data []byte) string {
 	return ""
 }
 
-// hookEnvelope renders the model-visible hook output both harnesses honor:
-// hookSpecificOutput.additionalContext. Empty hint never reaches here — the
-// hook stays silent instead, so an empty turn costs the model zero tokens.
+const (
+	inboxHookFormatAdditionalContext = "additional-context"
+	inboxHookFormatInjectSteps       = "inject-steps"
+)
+
+// hookEnvelope renders the hookSpecificOutput.additionalContext JSON output
+// honored by Claude Code, Codex and Muse. Empty hint never reaches here —
+// callers on this format stay silent instead, so an empty turn costs zero tokens.
 func hookEnvelope(event, hint string) string {
 	b, _ := json.Marshal(map[string]any{
 		"hookSpecificOutput": map[string]any{
@@ -408,14 +415,30 @@ func hookEnvelope(event, hint string) string {
 	return string(b)
 }
 
-// dispatchInboxHook runs `bashy inbox-hook [--as NAME] [--for EVENT]`, the
-// turn-boundary entrypoint installed into Claude Code (SessionStart /
-// UserPromptSubmit settings hooks) and Codex (SessionStart / UserPromptSubmit
-// inline hooks) by `bashy install-agent <agent> --hooks`. It prints at most
-// one JSON envelope on stdout when unread mail waits, else exits 0 silent.
-// Stdin carries the harness hook JSON (used only to name the event); stdout is
-// the model-visible channel here, so diagnostics stay on stderr and errors
-// that would pollute context exit silently.
+// injectStepsHookEnvelope renders Antigravity's protojson SessionStartHookResult /
+// PreInvocationHookResult injectSteps output. That contract requires a JSON object
+// on every invocation ({} when quiet, injectSteps systemMessage when hinting).
+func injectStepsHookEnvelope(hint string) string {
+	b, _ := json.Marshal(map[string]any{
+		"injectSteps": []any{
+			map[string]any{
+				"systemMessage": map[string]any{
+					"systemMessage": hint,
+				},
+			},
+		},
+	})
+	return string(b)
+}
+
+// dispatchInboxHook runs `bashy inbox-hook [--as NAME] [--for EVENT] [--format FORMAT]`,
+// the turn/invocation-boundary entrypoint installed by `bashy install-agent <agent> --hooks`.
+// Under the default additional-context format it prints at most one JSON
+// envelope on stdout when unread mail waits, else exits 0 silent; under
+// inject-steps it prints {} when quiet so JSON-only hook runners always receive
+// a valid JSON object. Stdin carries the harness hook JSON (used only to name
+// the event); stdout is the model-visible channel here, so diagnostics stay on
+// stderr and errors that would pollute context exit quietly.
 func dispatchInboxHook(args []string) int {
 	return dispatchInboxHookTo(args, os.Stdin, os.Stdout, os.Stderr)
 }
@@ -425,11 +448,26 @@ func dispatchInboxHookTo(args []string, stdin io.Reader, stdout, stderr io.Write
 	fs.SetOutput(stderr)
 	as := fs.String("as", "", "read as this identity (same as `bashy inbox --as`)")
 	forName := fs.String("for", "", "hook event name (default: sniffed from hook JSON on stdin, else SessionStart)")
+	format := fs.String("format", "", "output envelope format: additional-context (default) or inject-steps")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
-	if hintsForceOff() || chatInboxOff() {
+	fmtName := strings.TrimSpace(*format)
+	switch fmtName {
+	case "", inboxHookFormatAdditionalContext, inboxHookFormatInjectSteps:
+	default:
+		fmt.Fprintf(stderr, "inbox-hook: unknown --format %q (cause: only %q and %q are supported; fix: pass --format %s or --format %s, or omit --format)\n",
+			fmtName, inboxHookFormatAdditionalContext, inboxHookFormatInjectSteps, inboxHookFormatAdditionalContext, inboxHookFormatInjectSteps)
+		return 2
+	}
+	quiet := func() int {
+		if fmtName == inboxHookFormatInjectSteps {
+			fmt.Fprintln(stdout, "{}")
+		}
 		return 0
+	}
+	if hintsForceOff() || chatInboxOff() {
+		return quiet()
 	}
 	event := strings.TrimSpace(*forName)
 	var payload []byte
@@ -447,7 +485,7 @@ func dispatchInboxHookTo(args []string, stdin io.Reader, stdout, stderr io.Write
 		} else if retired {
 			fmt.Fprintf(stderr, "inbox-hook: identity is retired; staying silent\n")
 		}
-		return 0
+		return quiet()
 	}
 	fp, fpOK := inboxSourcesFingerprint(reader)
 	st := loadInboxHintArrivals()
@@ -461,6 +499,10 @@ func dispatchInboxHookTo(args []string, stdin io.Reader, stdout, stderr io.Write
 		next.save()
 	}
 	if hint == "" {
+		return quiet()
+	}
+	if fmtName == inboxHookFormatInjectSteps {
+		fmt.Fprintln(stdout, injectStepsHookEnvelope(hint))
 		return 0
 	}
 	fmt.Fprintln(stdout, hookEnvelope(event, hint))

@@ -66,14 +66,23 @@ func TestInstallAgentAllTableMatchesWriters(t *testing.T) {
 			if _, ok := hookWriters()[name]; !ok {
 				t.Fatalf("%s table says hooks but no hook writer", name)
 			}
+			if spec.HookKind == "" {
+				t.Fatalf("%s supports hooks so it must carry HookKind: %+v", name, spec)
+			}
+		} else {
+			if _, ok := hookWriters()[name]; ok {
+				t.Fatalf("%s table omits hooks but hookWriters carries an entry", name)
+			}
 		}
 	}
 	// The unsupported direction must be data too, not a hidden branch.
 	if agentAllSpecs["opencode"].supports(partHooks) {
 		t.Fatal("opencode table unexpectedly supports hooks")
 	}
-	if !agentAllSpecs["claude"].supports(partHooks) || !agentAllSpecs["codex"].supports(partHooks) {
-		t.Fatal("claude/codex must support hooks per the table")
+	for _, name := range []string{"claude", "codex", "agy", "antigravity", "muse"} {
+		if !agentAllSpecs[name].supports(partHooks) {
+			t.Fatalf("%s must support hooks per the table", name)
+		}
 	}
 }
 
@@ -436,5 +445,63 @@ echo "fake claude: $*" >&2; exit 1
 	}
 	if skillWired(agentAllSpecs["claude"].SkillRoot(false)) {
 		t.Fatal("uninstall left claude skill")
+	}
+}
+
+func TestInstallAgentAllAgyAndMuseRoundTrip(t *testing.T) {
+	for _, name := range []string{"agy", "muse"} {
+		t.Run(name, func(t *testing.T) {
+			setupAllHome(t)
+			shell := fakeAllShell(t)
+			withFakeSelfExe(t)
+			onlyInstalled(t, name)
+
+			if r := rowNamed(t, statusEnvelope(t, shell), name); r.Parts["hooks"] != "missing" || r.HookKind == "" {
+				t.Fatalf("%s status before install: %+v", name, r)
+			}
+
+			out, code := captureInstallAgentStdout(t, func() int {
+				return dispatchInstallAgent([]string{name, "--all", "--yes"})
+			})
+			if code != 0 {
+				t.Fatalf("%s --all code=%d out=%s", name, code, out)
+			}
+			if r := rowNamed(t, statusEnvelope(t, shell), name); !r.Connected || r.Parts["hooks"] != "wired" {
+				t.Fatalf("%s status after install: %+v", name, r)
+			}
+
+			out, code = captureInstallAgentStdout(t, func() int {
+				return dispatchInstallAgent([]string{name, "--all", "--check"})
+			})
+			if code != 0 {
+				t.Fatalf("%s --all --check code=%d out=%s", name, code, out)
+			}
+			for _, want := range []string{
+				"shell: wired",
+				"mcp: wired",
+				"hooks: wired — " + agentAllSpecs[name].HookKind,
+				"skill: wired",
+			} {
+				if !strings.Contains(out, want) {
+					t.Fatalf("%s check missing %q:\n%s", name, want, out)
+				}
+			}
+
+			out, code = captureInstallAgentStdout(t, func() int {
+				return dispatchInstallAgent([]string{name, "--all", "--uninstall"})
+			})
+			if code != 0 {
+				t.Fatalf("%s --all --uninstall code=%d out=%s", name, code, out)
+			}
+			if r := rowNamed(t, statusEnvelope(t, shell), name); r.Parts["hooks"] != "missing" {
+				t.Fatalf("%s status after uninstall: %+v", name, r)
+			}
+			out, code = captureInstallAgentStdout(t, func() int {
+				return dispatchInstallAgent([]string{name, "--all", "--check"})
+			})
+			if code == 0 || !strings.Contains(out, "hooks: missing — "+agentAllSpecs[name].HookKind) {
+				t.Fatalf("%s check after uninstall code=%d out=%s", name, code, out)
+			}
+		})
 	}
 }
