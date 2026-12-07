@@ -8,6 +8,7 @@ import (
 	"runtime"
 	"strings"
 
+	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/qiangli/yoke/pkg/coopauth"
 )
 
@@ -127,4 +128,12 @@ func mcpOutpostAuthenticate(r *http.Request) bool {
 	}
 	prefix := strings.TrimRight(r.Header.Get(coopauth.HdrForwardedPrefix), "/")
 	return strings.HasSuffix(prefix, "/app/bashy-mcp")
+}
+
+// The HTTP front has already verified the caller. Resolve its relationship
+// through the same signed stamp the gateway shape and chat handlers use.
+func mcpOutpostCallerGate() mcpsdk.Middleware {
+	return mcpCallerGate(true, func(call *mcpsdk.CallToolRequest) string {
+		return (&siteMCP{outpost: true, stamp: mcpGatewayApp}).caller(requestHeader(call)).Tier
+	})
 }

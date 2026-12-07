@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -34,6 +35,11 @@ type gatewayShapeCaller struct {
 
 func (g gatewayShapeCaller) RoundTrip(r *http.Request) (*http.Response, error) {
 	r = r.Clone(r.Context())
+	g.stamp(r)
+	return http.DefaultTransport.RoundTrip(r)
+}
+
+func (g gatewayShapeCaller) stamp(r *http.Request) {
 	prefix, ts := "/h/host/app/"+mcpGatewayApp, strconv.FormatInt(time.Now().Unix(), 10)
 	r.Header.Set("X-Forwarded-Prefix", prefix)
 	r.Header.Set("Remote-User", g.user)
@@ -54,7 +60,6 @@ func (g gatewayShapeCaller) RoundTrip(r *http.Request) (*http.Response, error) {
 			r.Header.Set(name, value)
 		}
 	}
-	return http.DefaultTransport.RoundTrip(r)
 }
 
 // gatewayTypedServer serves typed tools behind the outpost authentication hook.
@@ -83,20 +88,37 @@ func gatewayTypedServer(t *testing.T) (context.Context, func(gatewayShapeCaller)
 	registerGatewayContactTools(srv)
 	registerGatewayChatTools(srv)
 	registerGatewayRoomTools(srv)
-	addr, stop, err := yokemcp.ServeHTTPServerWithAuth(ctx, srv, "127.0.0.1:0", mcpOutpostAuthenticate)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { stop() })
+	srv.AddReceivingMiddleware(mcpOutpostCallerGate())
+	mcp := mcpsdk.NewStreamableHTTPHandler(func(*http.Request) *mcpsdk.Server { return srv },
+		&mcpsdk.StreamableHTTPOptions{Stateless: true})
 	return ctx, func(g gatewayShapeCaller) *mcpsdk.ClientSession {
+		transport := gatewayShapeTestTransport{caller: g, handler: mcp}
 		cs, err := mcpsdk.NewClient(&mcpsdk.Implementation{Name: "fake-vendor", Version: "1"}, nil).Connect(ctx,
-			&mcpsdk.StreamableClientTransport{Endpoint: "http://" + addr + "/mcp", HTTPClient: &http.Client{Transport: g}}, nil)
+			&mcpsdk.StreamableClientTransport{Endpoint: "http://localhost/mcp", HTTPClient: &http.Client{Transport: transport}}, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() { cs.Close() })
 		return cs
 	}
+}
+
+type gatewayShapeTestTransport struct {
+	caller  gatewayShapeCaller
+	handler http.Handler
+}
+
+func (tr gatewayShapeTestTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	r = r.Clone(r.Context())
+	r.RemoteAddr = "127.0.0.1:1234"
+	tr.caller.stamp(r)
+	w := httptest.NewRecorder()
+	if mcpOutpostAuthenticate(r) {
+		tr.handler.ServeHTTP(w, r)
+	} else {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+	}
+	return w.Result(), nil
 }
 
 func gatewayShapeScopes(t *testing.T) string {

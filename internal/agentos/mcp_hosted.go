@@ -268,7 +268,7 @@ func mcpHostedInProcess() []string {
 }
 
 func newMCPHosted(allow, profile, version string, timeout time.Duration, maxOutput int) (*mcpHosted, error) {
-	opts, err := mcpOptions(allow, profile)
+	opts, err := mcpOptionsWithRegistry(allow, profile, mcpIdentityRegistry(false))
 	if err != nil {
 		return nil, err
 	}
@@ -338,6 +338,16 @@ func (h *mcpHosted) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	registerRoomCard(srv, roomCardForMode(false, true))
 	srv.AddReceivingMiddleware(call.gate(&policy))
+	// The signed v1 identity names the caller, not their relationship.
+	// Only an existing verified relationship for that same principal can
+	// establish ownership. Effect approvals cannot supply it.
+	srv.AddReceivingMiddleware(mcpCallerGate(false, func(_ *mcpsdk.CallToolRequest) string {
+		caller := (&siteMCP{outpost: true, stamp: mcpGatewayApp}).caller(r.Header)
+		if caller.Principal == id.Caller {
+			return caller.Tier
+		}
+		return siteTierAccount
+	}))
 	mcpsdk.NewStreamableHTTPHandler(func(*http.Request) *mcpsdk.Server { return srv }, &mcpsdk.StreamableHTTPOptions{Stateless: true}).ServeHTTP(w, r)
 }
 

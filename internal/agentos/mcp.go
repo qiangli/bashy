@@ -275,7 +275,11 @@ func dispatchMCP(args []string) int {
 		}
 		return 0
 	}
-	opts, err := mcpOptions(allow, profile)
+	registry := mcpRegisteredCommands
+	if outpost {
+		registry = mcpIdentityRegistry(true)
+	}
+	opts, err := mcpOptionsWithRegistry(allow, profile, registry)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "bashy mcp:", err)
 		return 2
@@ -426,12 +430,16 @@ func configureMCPOutpost(opts *yokemcp.Options) {
 }
 
 func mcpOptions(allow, profile string) (yokemcp.Options, error) {
+	return mcpOptionsWithRegistry(allow, profile, mcpRegisteredCommands)
+}
+
+func mcpOptionsWithRegistry(allow, profile string, registry func() []yokemcp.RegisteredCommand) (yokemcp.Options, error) {
 	grants, err := yokemcp.ParseAllow(allow)
 	if err != nil {
 		return yokemcp.Options{}, err
 	}
 	opts := yokemcp.Options{Policy: &yokemcp.Policy{Allow: grants, Audit: mcpAudit()},
-		Registered: mcpRegisteredCommands, RunScript: mcpRunScript}
+		Registered: registry, RunScript: mcpRunScript}
 	switch profile {
 	case "default":
 		_, commands, verbs := commandsCatalog()
@@ -469,7 +477,7 @@ func mcpOptions(allow, profile string) (yokemcp.Options, error) {
 		opts.Tools = slices.DeleteFunc(opts.Tools, func(name string) bool {
 			return name == "db_lifecycle" || name == "kb_memory" || name == "kb_memory_retrieve" || name == "kb_memory_index_sync" || name == "kb_memory_maintain"
 		})
-		for _, command := range mcpRegisteredCommands() {
+		for _, command := range registry() {
 			if slices.Contains(selectedNames, command.Name) {
 				opts.Tools = slices.DeleteFunc(opts.Tools, func(name string) bool { return name == command.Name })
 			}
@@ -483,7 +491,7 @@ func mcpOptions(allow, profile string) (yokemcp.Options, error) {
 			}
 		}
 		opts.Registered = func() []yokemcp.RegisteredCommand {
-			ring := mcpRegisteredCommands()
+			ring := registry()
 			out := make([]yokemcp.RegisteredCommand, 0, len(ring)+len(selected))
 			for _, command := range ring {
 				if profile == "all" || slices.Contains(selectedNames, command.Name) {
@@ -598,6 +606,7 @@ func runMCPHTTP(ctx context.Context, srv *mcpsdk.Server, opts yokemcp.Options, m
 	var authenticate func(*http.Request) bool
 	if outpost {
 		authenticate = mcpOutpostAuthenticate
+		srv.AddReceivingMiddleware(mcpOutpostCallerGate())
 	}
 	addr, shutdown, err := yokemcp.ServeHTTPServerWithAuth(ctx, srv, listen, authenticate)
 	if err != nil {
