@@ -34,15 +34,20 @@ func wakeupStatePath() string {
 
 // wakeupDueNote returns the note and the command for the first-hop record,
 // or two empty strings when the survey is recent enough or the note is off.
-func wakeupDueNote(bashyPath string) (note, command string) {
+func wakeupDays() int {
 	days := wakeupEveryDefault
 	if v := os.Getenv(wakeupEveryEnv); v != "" {
 		n, err := strconv.Atoi(v)
 		if err != nil || n < 0 {
-			return "", ""
+			return 0
 		}
 		days = n
 	}
+	return days
+}
+
+func wakeupDueNote(bashyPath string) (note, command string) {
+	days := wakeupDays()
 	if days == 0 {
 		return "", ""
 	}

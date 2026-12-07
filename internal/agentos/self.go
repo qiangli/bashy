@@ -203,6 +203,8 @@ the install still succeeds and prints the command to run later.
 		if err != nil {
 			return err
 		}
+		_, targetErr := os.Stat(target)
+		fresh := errors.Is(targetErr, os.ErrNotExist)
 		if source {
 			if !cmd.Flags().Changed("version") {
 				version = "dev"
@@ -271,6 +273,7 @@ the install still succeeds and prints the command to run later.
 				return c.Run()
 			})
 		}
+		selfInstallWakeup(cmd.Context(), target, fresh, cmd.OutOrStdout())
 		return nil
 	}}
 	cmd.Flags().StringVar(&version, "version", envOr("BASHY_SELF_VERSION", "latest"), "Release tag to fetch instead of using adjacent files")
