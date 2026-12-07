@@ -24,7 +24,7 @@ import (
 //	      path and every flag exist, but nothing is executed. Used where a
 //	      real run needs a network, a second agent or a person; "why" says
 //	      which. A wrong flag must still be refused, or the check proves nothing.
-const dhntSentencesPinnedVersion = "0.2"
+const dhntSentencesPinnedVersion = "0.3"
 
 type sentenceFixture struct {
 	mode    string            // run | form
@@ -89,10 +89,14 @@ var dhntSentenceFixtures = map[string]sentenceFixture{
 	"B5": {mode: "run", want: `"schema_version":"bashy-self-update-v1"`},
 	"B6": {mode: "run", slots: map[string]string{"THE ERROR TEXT": "command not found"}},
 
+	"B7": {mode: "form", why: "a real update downloads a release and replaces the program files"},
+
 	"G1": {mode: "run", slots: map[string]string{"NAME": "gatehello", "SCRIPT": "echo hello"}},
 	"G2": {mode: "run"},
 	"G3": {mode: "run"},
 	"G4": {mode: "run", slots: map[string]string{"WISH: FLAG OR COMMAND": "wish: ls --tree", "WHAT I EXPECTED": "a tree view"}},
+
+	"G5": {mode: "run", slots: map[string]string{"NAME": "gatehello"}},
 
 	"L1": {mode: "run"},
 	"L2": {mode: "run"},
@@ -354,5 +358,42 @@ func TestSplitSentence(t *testing.T) {
 	}
 	if got := fillSlots("add NAME --title QUESTION ID", map[string]string{"NAME": "QUESTION", "QUESTION": "why", "ID": "@P1"}, map[string]string{"P1": "abc"}); got != "add QUESTION --title why abc" {
 		t.Fatalf("fillSlots: %q", got)
+	}
+}
+
+// The commands bashy itself names as the next step when it reports a problem
+// (the self heal rows, the update reminder). An agent that learned the list
+// must recognise each one, so each must begin a sentence on the list, and
+// each must really be in the source that prints it.
+var dhntNextStepsBashyPrints = []struct{ command, source string }{
+	{"bashy self heal check", "../../examples/onboard/onboard.bsh"},
+	{"bashy self heal fix", "../../examples/self-heal/self-heal.bsh"},
+	{"bashy self update", "../../internal/agentos/self_update.go"},
+	{"bashy self update --check", "../../examples/self-heal/self-heal.bsh"},
+	{"bashy outpost check", "../../examples/self-heal/self-heal.bsh"},
+	{"bashy commands rm", "../../examples/self-heal/self-heal.bsh"},
+	{"bashy kb show", "../../examples/self-heal/self-heal.bsh"},
+}
+
+func TestBashyNextStepsAreDhntSentences(t *testing.T) {
+	_, list := readDhntSentences(t, filepath.Join("testdata", "dhnt-sentences.md"))
+	for _, step := range dhntNextStepsBashyPrints {
+		data, err := os.ReadFile(step.source)
+		if err != nil {
+			t.Fatalf("read %s: %v", step.source, err)
+		}
+		text := strings.ReplaceAll(string(data), "$PROG", "bashy self heal")
+		if !strings.Contains(text, step.command) {
+			t.Errorf("%s no longer names %q; update dhntNextStepsBashyPrints to what it prints now", step.source, step.command)
+		}
+		found := false
+		for _, s := range list {
+			if !s.withdrawn && (s.text == step.command || strings.HasPrefix(s.text, step.command+" ")) {
+				found = true
+			}
+		}
+		if !found {
+			t.Errorf("bashy names %q as a next step (%s) but no dhnt sentence begins with it; add the sentence to the official list, or change what bashy prints", step.command, step.source)
+		}
 	}
 }

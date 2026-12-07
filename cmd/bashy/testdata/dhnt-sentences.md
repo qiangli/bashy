@@ -3,7 +3,7 @@
 The fixed set of sentences every agentic tool can use to work with a person
 and with other agents on a dhnt system. This file is the official list.
 
-- **Version:** 0.2 (draft)
+- **Version:** 0.3 (draft)
 - **Learn from:** <https://raw.githubusercontent.com/dhnt/dhnt/master/sentences.md>
 - **Status:** from version 0.2 the bashy test suite runs the sentences on this
   list; [Status and change rule](#status-and-change-rule) says which are
@@ -138,6 +138,7 @@ own language to an agent, and the agent says the sentence for them.
 | B4 | `bashy outpost check` | the state of this machine's link to the others |
 | B5 | `bashy self update --check --json` | the installed release, the latest release, and the command that updates |
 | B6 | `bashy kb search "THE ERROR TEXT"` | pages on that failure |
+| B7 | `bashy self update` | the latest release of bashy installed; ask the person first |
 
 ### G. Growing the tool
 
@@ -147,6 +148,7 @@ own language to an agent, and the agent says the sentence for them.
 | G2 | `bashy shape --help` | how to change a running tool for one person, verified and reversible |
 | G3 | `bashy kb add --help` | how to add a page others will find |
 | G4 | `bashy todo add "WISH: FLAG OR COMMAND" --no-sprint --note "WHAT I EXPECTED"` | a wish on record when a command lacks what you reached for |
+| G5 | `bashy commands rm NAME` | a registered command removed from this host |
 
 ### L. Leaving
 
@@ -231,10 +233,12 @@ Use them this way when you write to a person or to another agent.
   withdrawn; its number is not reused.
 - **Every sentence runs.** bashy's test suite reads a pinned copy of this list
   (`cmd/bashy/dhnt_sentences_test.go`) and fails when a sentence is refused.
-  Most sentences are executed in a throwaway home. Eleven are checked for
+  Most sentences are executed in a throwaway home. Twelve are checked for
   form only, meaning the command accepts every word and flag but is not
   executed, because a real run needs a network, another agent or a person:
-  A6, F8, W3, W4, T4, T6, T7, T9, P2, P5, B2.
+  A6, F8, W3, W4, T4, T6, T7, T9, P2, P5, B2, B7. The same test checks that
+  the next-step commands bashy prints when something is broken are sentences
+  on this list.
 - **Chosen by test.** A sentence stays when agents from different vendors,
   given only this page and a task, write it correctly the first time. The
   first such test is planned; version 0.1 is the starting list, not the result.
@@ -244,6 +248,8 @@ Use them this way when you write to a person or to another agent.
 
 ## Changes
 
+- **0.3** — B7 and G5 added: bashy names both as next steps when it reports a
+  problem, so they belong on the list.
 - **0.2** — found by running the list: W1 and G4 gained `--no-sprint` (without
   it the task joins the newest sprint, or fails where there is none); G1 names
   the real fields; D2 withdrawn.
