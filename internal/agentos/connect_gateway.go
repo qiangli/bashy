@@ -80,7 +80,7 @@ func (s connectSurface) validate() error {
 		value   string
 		allowed []string
 	}{
-		{"id", s.ID, []string{"terminal", "desktop-chat", "desktop-agent", "web", "mobile"}},
+		{"id", s.ID, []string{"terminal", "headless", "desktop-chat", "desktop-agent", "web", "mobile"}},
 		{"door", s.Door, []string{"local", "remote", "both"}},
 		{"elicitation", s.Elicitation, []string{"form", "form+url", "none", "unverified"}},
 		{"cards", s.Cards, []string{"yes", "no", "unverified"}},
@@ -419,6 +419,7 @@ type connectCLI struct {
 	Argv         []string          `yaml:"argv"`
 	SettingsFile string            `yaml:"settings_file"`
 	ServerMap    string            `yaml:"server_map"`
+	Root         map[string]any    `yaml:"root"`
 	Entry        map[string]string `yaml:"entry"`
 }
 
@@ -828,6 +829,13 @@ func (c connectCLI) install(ctx context.Context, endpoint string, stdout, stderr
 		return errors.New("client settings must be a regular file")
 	}
 	return updateJSONFile(path, func(config map[string]any) (bool, error) {
+		changed := false
+		for key, value := range c.Root {
+			if _, exists := config[key]; !exists {
+				config[key] = value
+				changed = true
+			}
+		}
 		servers, ok := config[c.ServerMap].(map[string]any)
 		if !ok {
 			if _, exists := config[c.ServerMap]; exists {
@@ -850,7 +858,7 @@ func (c connectCLI) install(ctx context.Context, endpoint string, stdout, stderr
 					return false, errors.New("client already has a different server with this name")
 				}
 			}
-			return false, nil
+			return changed, nil
 		}
 		servers[connectServerID] = entry
 		return true, nil

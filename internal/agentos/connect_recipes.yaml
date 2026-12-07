@@ -460,13 +460,31 @@ muse:
   title: Muse
   level: L0
   kind: cli
-  level_note: 'Terminal coding agent; no vendor desktop, mobile or browser app. Catalog facts recorded 2026-12-04; Windows and Linux unverified.'
+  level_note: 'Local stdio verified and local loopback HTTP verified 2026-12-06 (story 676c08bd0974); remote gateway unverified until its sign-in is proven; Windows and Linux unverified.'
   reference: https://dev.meta.ai/docs/muse-code/extending.md
   note: Terminal coding agent with no vendor desktop, mobile or browser app. Windows and Linux are unverified.
   cli:
     settings_file: .config/muse/settings.json
     server_map: mcpServers
+    root: {schema_version: 1}
     entry: {type: streamable-http, url: "{endpoint}"}
+  surfaces:
+    - id: terminal
+      door: both
+      elicitation: unverified
+      cards: unverified
+      push: "no"
+      install: L0. Local stdio verified and local loopback HTTP verified 2026-12-06 (story 676c08bd0974); remote gateway unverified until its sign-in is proven. Use the local stdio server or the loopback HTTP entry in the terminal.
+      verified: live 2026-12-06
+      sources: ["https://dev.meta.ai/docs/muse-code/extending.md"]
+    - id: headless
+      door: both
+      elicitation: unverified
+      cards: unverified
+      push: "no"
+      install: L0. Local stdio verified and local loopback HTTP verified 2026-12-06 (story 676c08bd0974); remote gateway unverified until its sign-in is proven. Use the same entry non-interactively in headless runs.
+      verified: live 2026-12-06
+      sources: ["https://dev.meta.ai/docs/muse-code/extending.md"]
 codex:
   title: Codex CLI
   level: L2
