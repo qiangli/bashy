@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -30,7 +31,7 @@ func TestFakeAgents(t *testing.T) {
 	script := `#!/bin/sh
 case "$1" in
 agent)
- for row in 'cheap free codex:gpt6-astra' 'paid metered codex:gpt-5.5'; do set -- $row
+ for row in 'cheap free codex:gpt6-astra' 'paid metered codex:gpt-5.5' 'locked free agy:gemini4-carbon'; do set -- $row
  printf '{"t":"node","attrs":{"name":"%s","billing":"%s","binding":"%s"}}\n' "$1" "$2" "$3"
  done ;;
 delegate)
@@ -38,6 +39,7 @@ delegate)
  printf %s "$instruction" > "$EXAM_PROMPT"
  case "$*" in *"--timeout 5m"*) ;; *) exit 2;; esac
  case "$*" in
+ *"--agent locked"*) echo 'a notice before the reply'; echo '{"exit_code":1,"error":{"kind":"auth","message":"delegate: not signed in"}}'; exit 1;;
  *"--agent paid"*) echo '{"output":"[]"}';;
  *) echo '{"output":"[\\"bashy\\",\\"kb\\",\\"show\\",\\"gate-page\\"]"}';;
  esac ;;
@@ -74,6 +76,18 @@ esac
 		if !strings.Contains(string(raw), s) {
 			t.Fatalf("missing %q in %s", s, raw)
 		}
+	}
+	// An agent that cannot be started is a fault of the run: an error, and
+	// nothing recorded for it.
+	locked, err := roster([]string{"locked"}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = examine(locked[0], qs, map[string][]string{"F1": {"kb", "show", "gate-page"}}, "", root, "open"); !errors.Is(err, errAgentUnavailable) {
+		t.Fatalf("an agent that could not start: %v", err)
+	}
+	if raw, _ = os.ReadFile(log); strings.Contains(string(raw), "agy:gemini4-carbon") {
+		t.Fatalf("a result was recorded for an agent that never answered: %s", raw)
 	}
 	fixture := t.TempDir()
 	data := filepath.Join(fixture, "examples", "sentence-exam")

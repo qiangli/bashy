@@ -147,6 +147,10 @@ func attempt(a agent, q situation, key map[string][]string, repo string, env []s
 		start := time.Now()
 		argv, err := nextCommand(a, repo, prompt)
 		elapsed += time.Since(start)
+		if errors.Is(err, errAgentUnavailable) {
+			fmt.Fprintf(os.Stderr, "%s: %v\n", a.Name, err)
+			return "unavailable", elapsed
+		}
 		if err != nil {
 			return "fail", elapsed
 		}
@@ -168,14 +172,30 @@ func attempt(a agent, q situation, key map[string][]string, repo string, env []s
 	return "pass", elapsed
 }
 
+var errAgentUnavailable = errors.New("the agent could not be started, so nothing was measured or recorded; fix its sign-in (bashy install-agent --sign-in shows each tool) and run the exam again")
+
+// lastLine returns the last non-empty line: the delegate's JSON reply follows
+// any notices printed before it.
+func lastLine(raw []byte) []byte {
+	lines := bytes.Split(bytes.TrimSpace(raw), []byte("\n"))
+	return lines[len(lines)-1]
+}
+
 func nextCommand(a agent, repo, prompt string) ([]string, error) {
 	raw, err := command(repo, nil, "bashy", "delegate", "--agent", a.Name, "--allow", a.Binding, "--read-only", "--cwd", repo, "--timeout", "5m", "--json", "--instruction", prompt)
-	if err != nil {
-		return nil, err
-	}
 	var reply struct {
 		Output   string
 		ExitCode int `json:"exit_code"`
+		Error    struct{ Kind, Message string }
+	}
+	// An agent that could not be started gave no answer: that is a fault of
+	// the run, never a failed situation (found 2026-12-07: a sign-in check
+	// refused an agent and eighteen failures were recorded for it).
+	if json.Unmarshal(lastLine(raw), &reply) == nil && reply.Error.Kind == "auth" {
+		return nil, fmt.Errorf("%w: %s", errAgentUnavailable, reply.Error.Message)
+	}
+	if err != nil {
+		return nil, err
 	}
 	if err := json.Unmarshal(raw, &reply); err != nil {
 		return nil, fmt.Errorf("invalid delegation response: %w", err)
@@ -241,6 +261,9 @@ func examine(a agent, qs []situation, key map[string][]string, ref, adapterRoot 
 	}
 	for _, q := range qs {
 		outcome, elapsed := attempt(a, q, key, repo, env, ref)
+		if outcome == "unavailable" {
+			return fmt.Errorf("%s: %w", a.Name, errAgentUnavailable)
+		}
 		ms := strconv.FormatInt(elapsed.Milliseconds(), 10)
 		if _, err = command("", nil, "bashy", "capability", "record", "--agent", a.Binding, "--capability", book.capability(), "--outcome", outcome, "--latency", ms); err != nil {
 			return err
