@@ -5,6 +5,7 @@ name: sentence-exam
 description: Measure named agents on the Sprint 807 command situations in temporary repositories.
 ---
 Run examples/sentence-exam/sentence-exam.bsh [--allow-metered] AGENT ...
+Run with --contribution AUTHOR READER to test a shared sandbox KB with two vendors.
 Requires Go, git and bashy. The flag permits metered and mixed billing.
 Each situation contributes one pass or fail and total model-call latency in
 milliseconds to tool-use. Read it with bashy capability best
@@ -17,4 +18,4 @@ if [[ ${1:-} == --skill || ${1:-} == --help ]]; then
     exit 0
 fi
 dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd) || exit 1
-exec go run "$dir/main.go" -data "$dir" "$@"
+exec go run "$dir/main.go" "$dir/contribution.go" -data "$dir" "$@"
