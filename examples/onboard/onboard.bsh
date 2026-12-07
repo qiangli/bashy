@@ -9,6 +9,7 @@
 #   onboard pair [--code <code>] [--name <host>]
 #   onboard accept [<id>] [--circle <c>]
 #   onboard attach [<satellite>]
+##   onboard connect <site-mcp-url> [--account <ref>] [--json]
 #   onboard tray
 #   onboard status
 #
@@ -38,6 +39,9 @@ person can do, printing exactly what to do next and ending with
 and skips what is already done, so rerunning is the resume. Each action
 is one `satellite-member` verb (`bashy satellite-member --skill` has the
 details); this command only orders them.
+
+After accepting, `onboard connect URL [--account REF] [--json]` runs the member’s
+stdio bridge. Use --json for a one-shot connection probe.
 
 ## The sequence
 
@@ -93,6 +97,7 @@ usage_lines() {
     echo "       $PROG accept [<id>] [--circle <family|friend|team|guest>]"
     echo "       $PROG attach [<satellite>]"
     echo "       $PROG tray                                tray autostart (bashy-tray install)"
+    echo "       $PROG connect URL [--account REF] [--json]"
     echo "       $PROG status"
 }
 
@@ -450,6 +455,13 @@ case "$sub" in
             shift
         done
         cmd_accept "$id" "$circle"
+        ;;
+    connect)
+        case "${1:-}" in
+            https://*) ;;
+            *) fail "missing HTTPS site MCP URL. Use: $PROG connect https://SATELLITE/matrix/h/HOST/app/APP/mcp" 2 ;;
+        esac
+        run "$(bashy_bin)" mcp connect "$@" || fail "MCP connection failed. Check the site URL and member account, then retry connect."
         ;;
     attach)
         [ $# -le 1 ] || usage
