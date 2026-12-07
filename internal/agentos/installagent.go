@@ -65,6 +65,7 @@ func dispatchInstallAgent(args []string) int {
 	asName := fs.String("as", "", "with --hooks: bake this registered bashy identity into the hook command (same as `bashy inbox --as`); without it the hook stays silent unless the session is attributable")
 	allMode := fs.Bool("all", false, "wire every part the agent supports (shell, local MCP server, inbox hook, bashy skill) after one confirmation; with --check report each part, with --uninstall remove exactly those parts")
 	dryRun := fs.Bool("dry-run", false, "with --mcp, --hooks or --all: print the entry instead of writing it")
+	signIn := fs.Bool("sign-in", false, "include subscription worker sign-in state (may take seconds)")
 	asJSON := fs.Bool("json", false, "emit the bashy-install-agent-v1 envelope (status view, or --check for one agent)")
 	fs.Usage = func() {
 		fmt.Fprint(os.Stderr, `usage: bashy install-agent <agent> [--shell PATH] [--project] [--check] [--uninstall]
@@ -74,12 +75,14 @@ func dispatchInstallAgent(args []string) int {
        bashy install-agent <agent> --hooks [--as NAME] [--project] [--dry-run] [--check] [--uninstall]
        bashy install-agent <agent> --all [--yes] [--dry-run] [--check] [--uninstall] [--project] [--as NAME]
        bashy install-agent --all [--yes] [--dry-run] [--check] [--project] [--as NAME]
-       bashy install-agent [--json]
+       bashy install-agent [--json] [--sign-in]
 
 Wire a coding agent to use bashy as its shell.
 
 With no agent: the status of every known agent tool, part by part (shell,
 mcp, hooks, skill), and the command that connects what is missing.
+--sign-in also runs the subscription worker checks (may take seconds).
+OpenCode uses provider-specific credentials and has no single subscription check.
 --all with no agent connects every installed tool after ONE confirmation
 that lists every change; --dry-run prints the list only; --check reports
 each tool and exits 1 when a supported part is missing.
@@ -157,6 +160,10 @@ With no agent, prints the wiring status of every known agent; --json emits it
 	if err := fs.Parse(rest); err != nil {
 		return 2
 	}
+	if *signIn && (name != "" || *allMode) {
+		fmt.Fprintln(os.Stderr, "install-agent: --sign-in requires the status view (no tool or --all)")
+		return 2
+	}
 	reviewOptIn := false
 	fs.Visit(func(f *flag.Flag) { reviewOptIn = reviewOptIn || f.Name == "app-approval-user" })
 	if reviewOptIn {
@@ -204,10 +211,14 @@ With no agent, prints the wiring status of every known agent; --json emits it
 		return dispatchInstallAgentAllTools(os.Stdout, installers, shell, strings.TrimSpace(*asName), *project, *dryRun, *check, *yes)
 	}
 	if name == "" {
-		if *asJSON {
-			return writeAgentStatusJSON(os.Stdout, installers, shell)
+		rows := agentStatusRows(installers, shell)
+		if *signIn {
+			addWorkerSignIn(rows, fleet.ProbeWorkers(context.Background(), fleet.New(), fleet.SubscriptionWorkers, 10*time.Second))
 		}
-		printAgentStatus(os.Stdout, installers, shell)
+		if *asJSON {
+			return writeAgentStatusJSON(os.Stdout, rows, shell)
+		}
+		printAgentStatus(os.Stdout, rows, shell)
 		return 0
 	}
 	ins, ok := installers[name]
@@ -2264,6 +2275,7 @@ type installAgentRow struct {
 	Parts     map[string]string `json:"parts,omitempty"`
 	Connected bool              `json:"connected"`
 	Next      string            `json:"next,omitempty"`
+	SignIn    string            `json:"sign_in,omitempty"`
 	// ThisSession marks the tool the calling session runs under, so an agent
 	// reading the status knows which row is its own.
 	ThisSession bool `json:"this_session,omitempty"`
@@ -2462,8 +2474,24 @@ func agentStatusRows(installers map[string]agentInstaller, shell string) []insta
 	return rows
 }
 
-func writeAgentStatusJSON(w io.Writer, installers map[string]agentInstaller, shell string) int {
-	rows := agentStatusRows(installers, shell)
+func addWorkerSignIn(rows []installAgentRow, reports []fleet.WorkerReport) {
+	states := make(map[string]string, len(reports))
+	for _, report := range reports {
+		states[report.Name] = string(report.State)
+	}
+	for i := range rows {
+		state := states[rows[i].Name]
+		if state == "" {
+			state = "unavailable"
+			if rows[i].Name == "opencode" {
+				state = "not probed (provider-specific sign-in)"
+			}
+		}
+		rows[i].SignIn = state
+	}
+}
+
+func writeAgentStatusJSON(w io.Writer, rows []installAgentRow, shell string) int {
 	env := installAgentEnvelope{SchemaVersion: installAgentSchemaVersion, Shell: shell, Agents: rows, NextStep: statusNextStep(rows), Situation: currentSituation()}
 	enc := json.NewEncoder(w)
 	enc.SetIndent("", "  ")
@@ -2495,12 +2523,15 @@ func writeAgentCheckJSON(w io.Writer, name, shell string, project bool, checkErr
 	return 0
 }
 
-func printAgentStatus(w io.Writer, installers map[string]agentInstaller, shell string) {
+func printAgentStatus(w io.Writer, rows []installAgentRow, shell string) {
 	fmt.Fprintf(w, "shell: %s\n\n", shell)
-	rows := agentStatusRows(installers, shell)
 	for _, row := range rows {
+		signIn := ""
+		if row.SignIn != "" {
+			signIn = "   sign-in: " + row.SignIn
+		}
 		if !row.Installed {
-			fmt.Fprintf(w, "  %-9s%-15s\n", row.Name, "not installed")
+			fmt.Fprintf(w, "  %-9s%-15s%s\n", row.Name, "not installed", signIn)
 			continue
 		}
 		var parts []string
@@ -2517,14 +2548,14 @@ func printAgentStatus(w io.Writer, installers map[string]agentInstaller, shell s
 		if row.ThisSession {
 			self = "   <- this session"
 		}
-		fmt.Fprintf(w, "  %-9s%-15s%-20s %s%s\n", row.Name, "installed", state, strings.Join(parts, " · "), self)
+		fmt.Fprintf(w, "  %-9s%-15s%-20s %s%s\n", row.Name, "installed", state, strings.Join(parts, " · "), signIn+self)
 	}
 	if next := statusNextStep(rows); next != "" {
 		fmt.Fprintf(w, "\nconnect what is missing: %s   (preview: add --dry-run)\n", next)
 	} else {
 		fmt.Fprint(w, "\nevery installed tool is connected\n")
 	}
-	fmt.Fprint(w, "one part of one tool: bashy install-agent <agent> [--mcp|--hooks]   sign-in state: bashy agent workers\n")
+	fmt.Fprint(w, "one part of one tool: bashy install-agent <agent> [--mcp|--hooks]   sign-in state: add --sign-in   session identity: bashy agent whoami\n")
 	printSituation(w, currentSituation())
 }
 
