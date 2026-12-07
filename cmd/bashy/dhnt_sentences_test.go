@@ -24,7 +24,7 @@ import (
 //	      path and every flag exist, but nothing is executed. Used where a
 //	      real run needs a network, a second agent or a person; "why" says
 //	      which. A wrong flag must still be refused, or the check proves nothing.
-const dhntSentencesPinnedVersion = "0.5"
+const dhntSentencesPinnedVersion = "0.6"
 
 type sentenceFixture struct {
 	mode    string            // run | form
@@ -65,15 +65,17 @@ var dhntSentenceFixtures = map[string]sentenceFixture{
 	"W5": {mode: "run", slots: map[string]string{"SPRINT": "1", "TEXT": "a line"}},
 	"W6": {mode: "run", slots: map[string]string{"ID": "@W1"}},
 
-	"T1": {mode: "run", slots: map[string]string{"TEXT": "hello all"}},
-	"T2": {mode: "run", slots: map[string]string{"AGENT": "claude", "TEXT": "hello one"}},
-	"T3": {mode: "run", slots: map[string]string{"CAPABILITY": "coding"}},
-	"T4": {mode: "form", why: "a real run launches another agent", slots: map[string]string{"AGENT": "claude", "INSTRUCTION": "summarize the readme"}},
-	"T5": {mode: "run", slots: map[string]string{"WHAT IS DONE": "half done", "NEXT STEP": "finish it"}},
-	"T6": {mode: "form", why: "a real answer needs a contact on another machine", slots: map[string]string{"NAME": "bob"}},
-	"T7": {mode: "form", why: "a real send needs a contact on another machine", slots: map[string]string{"NAME": "bob", "TEXT": "hi"}},
-	"T8": {mode: "run"},
-	"T9": {mode: "form", why: "a real run launches a panel of agents", slots: map[string]string{"TOPIC": "naming", "QUESTION": "which name"}},
+	"T1":  {mode: "run", slots: map[string]string{"TEXT": "hello all"}},
+	"T2":  {mode: "run", slots: map[string]string{"AGENT": "claude", "TEXT": "hello one"}},
+	"T3":  {mode: "run", slots: map[string]string{"CAPABILITY": "coding"}},
+	"T4":  {mode: "form", why: "a real run launches another agent", slots: map[string]string{"AGENT": "claude", "INSTRUCTION": "summarize the readme"}},
+	"T5":  {mode: "run", slots: map[string]string{"WHAT IS DONE": "half done", "NEXT STEP": "finish it"}},
+	"T6":  {mode: "form", why: "a real answer needs a contact on another machine", slots: map[string]string{"NAME": "bob"}},
+	"T7":  {mode: "form", why: "a real send needs a contact on another machine", slots: map[string]string{"NAME": "bob", "TEXT": "hi"}},
+	"T8":  {mode: "run"},
+	"T9":  {mode: "form", why: "a real run launches a panel of agents", slots: map[string]string{"TOPIC": "naming", "QUESTION": "which name"}},
+	"T10": {mode: "form", why: "a real exchange needs a second running agent; the two-fake-agent exchange is TestHelloTwoFakeAgentsExchangeAndRecordContacts", slots: map[string]string{"NAME": "codex"}},
+	"T11": {mode: "form", why: "a real answer needs a hello waiting on the board from a second agent", slots: map[string]string{}},
 
 	"P1": {mode: "run", slots: map[string]string{"QUESTION": "Ship it?"}, capture: `(?m)^([0-9a-f]{16,})$`},
 	"P2": {mode: "form", why: "a real run waits for a person to type a value", slots: map[string]string{"WHAT IS NEEDED": "an access token", "NAME": "TOKEN"}},

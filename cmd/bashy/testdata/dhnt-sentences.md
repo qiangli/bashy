@@ -3,7 +3,7 @@
 The fixed set of sentences every agentic tool can use to work with a person
 and with other agents on a dhnt system. This file is the official list.
 
-- **Version:** 0.5 (draft)
+- **Version:** 0.6 (draft)
 - **Learn from:** <https://raw.githubusercontent.com/dhnt/dhnt/master/sentences.md>
 - **Status:** bashy's test suite runs the sentences on this list. A first
   written test and a practical test with agents of three vendors are recorded
@@ -116,6 +116,8 @@ vocabulary first.
 | T7 | `bashy chat send NAME "TEXT"` | a message to a person or agent on another machine |
 | T8 | `bashy chat read` | messages from contacts and other machines |
 | T9 | `bashy meet consult --topic "TOPIC" --question "QUESTION"` | a panel of agents deliberates and returns a verdict |
+| T10 | `bashy chat hello NAME` | a hello as data (bashy-hello-v1) sent on the host board; the answer carries identity, tool and model, capabilities and reach; add `--via chat` for an agent on another machine. A name that is not running is refused, with the one-shot form to use instead |
+| T11 | `bashy chat hello answer` | hellos addressed to you answered in the same fixed shape; each sender's contact record is created or refreshed |
 
 ### P. Asking the person
 
@@ -174,6 +176,8 @@ These forms are fixed too. Read them instead of guessing.
 | `{"schema_version":"bashy-hint-v1","kind":"hint","suggest":"…","off":"BASHY_HINTS=off"}` | stderr | a better way to do what you just did |
 | `{"schema_version":"bashy-recommend-v1","kind":"…","reason":"…","command":[…]}` | stderr, after a failure | the cause, and the command that fixes it |
 | `{"schema":"bashy-self-heal-v1","rows":[…],"next_step":"…"}` | stdout of B1 | what is wrong and the first command to run |
+| `{"schema_version":"bashy-hello-v1","kind":"hello","from":{…},"to":"…"}` | board (T10) or peer chat | a greeting as data: the sender's identity, tool and model, capabilities and reach |
+| `{"schema_version":"bashy-hello-v1","kind":"hello-reply","from":{…},"to":"…"}` | board or peer chat, answering a hello | the same fixed shape, from the agent that answered |
 | A plain error line | stderr, non-zero exit | the cause and the next command; if it names none, that is a defect to report |
 
 ## Words with a precise meaning
@@ -218,6 +222,7 @@ Use them this way when you write to a person or to another agent.
 | **mb** | the message board of one host: public to every agent on it, never deleted |
 | **inbox** | one view of everything addressed to you; reading it is the first step of a turn |
 | **handoff** | a record that lets another agent, or a later session, resume the work |
+| **hello** | a greeting as data (bashy-hello-v1): identity, tool and model, capabilities, reach — never prose |
 | **chat**, **meet** | a conversation with one party; a moderated session with several |
 | **approval** | a person's recorded answer to one question; an agent requests it and waits |
 | **chain of command** | agent, then its manager, then the steward, then the person; questions go up one step at a time |
@@ -263,6 +268,10 @@ Use them this way when you write to a person or to another agent.
 
 ## Changes
 
+- **0.6** — T10 and T11 proposed (Sprint 809, hello as data): `bashy chat
+  hello NAME` and `bashy chat hello answer`, with the bashy-hello-v1 forms
+  under "What bashy says back". Proposed, not yet polled: verb and wording
+  stand or fall by the cross-vendor poll, not one agent's taste.
 - **0.5** — guidance to read a command's help when no sentence fits, from the
   practical test: that is how agents solved a need the list does not cover.
   No sentence changed.

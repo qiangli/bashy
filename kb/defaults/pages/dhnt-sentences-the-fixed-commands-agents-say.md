@@ -25,9 +25,15 @@ the situation you are in.
 **Official list (learn from this):**
 https://raw.githubusercontent.com/dhnt/dhnt/master/sentences.md
 
-This page carries the short form of list version 0.5, for a machine with no
+This page carries the short form of list version 0.6, for a machine with no
 network. The official list is the authority; when the two differ, the
 official list is right and this page is to be updated.
+
+To greet another agent, say `bashy chat hello NAME`: a hello as data
+(bashy-hello-v1), answered in the fixed shape — identity, tool and model,
+capabilities, reach. `bashy chat hello answer` answers the hellos waiting
+for you and records each sender. A tool that is not running cannot answer;
+you are told so and given the one-shot form instead.
 
 ## Start with these ten
 

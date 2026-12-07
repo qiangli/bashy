@@ -14,6 +14,18 @@ import (
 // not an error: it reports the unroutable reason and exits 0. Usage errors
 // (bad flags, out-of-range band) and non-dry-run failures stay non-zero.
 func runChatCmd(args []string, stdout, stderr io.Writer) int {
+	if len(args) > 0 && args[0] == "hello" {
+		cmd := newHelloCmd(stdout, stderr)
+		setCobraArgs(cmd, args[1:])
+		cmd.SetOut(stdout)
+		cmd.SetErr(stderr)
+		cmd.SilenceErrors = true
+		if err := cmd.Execute(); err != nil {
+			fmt.Fprintln(stderr, "Error:", err)
+			return 1
+		}
+		return 0
+	}
 	cmd := weave.NewOutpostChatCmd()
 	setCobraArgs(cmd, args)
 	cmd.SetOut(stdout)
