@@ -28,6 +28,8 @@ that will serve the app. Each member works under their own account.
    TEAM-students with the students. Teachers can open the shared app as
    members of TEAM. Family and friends use TEAM directly for both scopes.
 4. Run `team-space setup TEAM CIRCLE HOST STYLE`. Keep the room ID it prints.
+   Use `bashy meet invite ROOM AGENT` for each registered participant who
+   needs a seat. A group label grants app access and does not seat an agent.
    If a step fails, use the individual steps in the skill guide to continue.
    Check the result with `bashy group ls TEAM`, `bashy share ls`,
    `bashy shape scope ls --app TEAM` and `bashy shape autonomy TEAM`.

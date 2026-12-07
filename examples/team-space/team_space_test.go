@@ -19,14 +19,31 @@ func TestTeamSpace(t *testing.T) {
 		t.Run(tc.style, func(t *testing.T) {
 			dir := t.TempDir()
 			fake := filepath.Join(dir, "verb")
-			if err := os.WriteFile(fake, []byte("#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"$TRACE\"\n"), 0700); err != nil {
+			const fakeVerb = `#!/bin/sh
+set -eu
+printf '%s\n' "$*" >> "$TRACE"
+cd "$SANDBOX"
+case "$1 $2" in
+    'member invite') printf '%s' "$3" > pending ;;
+    '--bashsharp '*) test "$3" = accept && test "$4" = invite-id && mv pending member ;;
+    'group add') test "$4" = "$(cat member)" && touch "$3.group" ;;
+    'meet open') touch room ;;
+    'app new') test -f room && touch "$3.app" ;;
+    'shape scope') test -f "$6.app" && test -f "${10}.group" && touch "$4.scope" ;;
+    'shape autonomy') test -f edit.scope && test -f shape.scope && touch autonomy ;;
+    'share add') test -f autonomy && test -f "$7.group" && touch shared ;;
+    'mcp connect') test -f shared && test -f member ;;
+    *) exit 2 ;;
+esac
+`
+			if err := os.WriteFile(fake, []byte(fakeVerb), 0700); err != nil {
 				t.Fatal(err)
 			}
 			trace := filepath.Join(dir, "trace")
 			run := func(script string, wantStop bool, args ...string) {
 				t.Helper()
 				cmd := exec.Command("bashy", append([]string{"--bashsharp", script}, args...)...)
-				cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + dir, "XDG_CONFIG_HOME=" + dir, "TEAM_SPACE_BASHY_BIN=" + fake, "ONBOARD_BASHY_BIN=" + fake, "TRACE=" + trace}
+				cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + dir, "XDG_CONFIG_HOME=" + dir, "TEAM_SPACE_BASHY_BIN=" + fake, "ONBOARD_BASHY_BIN=" + fake, "SANDBOX=" + dir, "TRACE=" + trace}
 				out, err := cmd.CombinedOutput()
 				if (err != nil) != wantStop || wantStop && !strings.Contains(string(out), "co-approvers") {
 					t.Fatalf("%v: %v %s", args, err, out)
@@ -38,18 +55,42 @@ func TestTeamSpace(t *testing.T) {
 			run(script, false, "invite", "work", email)
 			run("../onboard/onboard.bsh", false, "accept", "invite-id", "--circle", "work")
 			run(script, false, "members", "crew", email)
-			run(script, tc.style != "business", "setup", "crew", "work", "host", tc.style)
-			if tc.style == "business" {
-				run("../onboard/onboard.bsh", false, "connect", url, "--json")
+			roleCalls := []string{}
+			for _, group := range []string{tc.edit, tc.shape} {
+				if group != "crew" && (len(roleCalls) == 0 || roleCalls[len(roleCalls)-1] != "group add "+group+" "+email) {
+					run(script, false, "members", group, email)
+					roleCalls = append(roleCalls, "group add "+group+" "+email)
+				}
 			}
+			run(script, tc.style != "business", "setup", "crew", "work", "host", tc.style)
+			if tc.style != "business" {
+				if _, err := os.Stat(filepath.Join(dir, "shared")); !os.IsNotExist(err) {
+					t.Fatal("setup must stop before sharing with an unresolved approver")
+				}
+				// The fixture owner accepts sole approval and resumes at share.
+				run(script, false, "share", "crew", "work", "host")
+			}
+			run("../onboard/onboard.bsh", false, "connect", url, "--json")
 			got, err := os.ReadFile(trace)
 			if err != nil {
 				t.Fatal(err)
 			}
-			want := strings.Join([]string{"member invite " + email + " --circle work", "--bashsharp ../onboard/../satellite-member/satellite-member.bsh accept invite-id --circle work", "group add crew " + email, "meet open --board --shared --circle work --topic crew", "app new crew", "shape scope set edit --app crew --circle work --group " + tc.edit, "shape scope set shape --app crew --circle work --group " + tc.shape, "shape autonomy crew " + tc.level, ""}, "\n")
-			if tc.style == "business" {
-				want += "share add host/crew --circle work --group crew\nmcp connect " + url + " --json\n"
+			calls := []string{
+				"member invite " + email + " --circle work",
+				"--bashsharp ../onboard/../satellite-member/satellite-member.bsh accept invite-id --circle work",
+				"group add crew " + email,
 			}
+			calls = append(calls, roleCalls...)
+			calls = append(calls,
+				"meet open --board --shared --circle work --topic crew",
+				"app new crew",
+				"shape scope set edit --app crew --circle work --group "+tc.edit,
+				"shape scope set shape --app crew --circle work --group "+tc.shape,
+				"shape autonomy crew "+tc.level,
+				"share add host/crew --circle work --group crew",
+				"mcp connect "+url+" --json",
+			)
+			want := strings.Join(calls, "\n") + "\n"
 			if string(got) != want {
 				t.Fatalf("verb trace:\n%s\nwant:\n%s", got, want)
 			}

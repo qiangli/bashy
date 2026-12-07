@@ -28,9 +28,13 @@ and its group. The app name is TEAM. The host is its owner host ID.
 Styles are business, family, friends and classmates. Only the owner can
 set app autonomy. No inspected verb appoints parents or members as
 co-approvers. Resolve that policy with the owner before sharing.
-For a policy choice use P3: bashy approve request --kind decision
---title "Which working style?" --option family:Family --option friends:Friends
---recommend family (as one command, with the applicable options).
+For a policy choice use P3, supplying the applicable styles as options.
+
+    bashy approve request --kind decision --title "Which working style?" --option family:Family --option friends:Friends --recommend family
+
+If the style stops at co-approvers, use P1 and wait for the decision.
+
+    bashy approve request --kind decision --title "Share with the owner as sole approver?" --option yes --option no --recommend no
 ~~~
 fail() { echo "team-space: $*" >&2; exit 1; }
 usage() { fail "invalid arguments. Run team-space --help for the step and its inputs."; }
