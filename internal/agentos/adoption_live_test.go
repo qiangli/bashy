@@ -45,7 +45,7 @@ func TestUsesSuggestionAgainstRealHints(t *testing.T) {
 	cdHint := nudge.Suggest([]string{"cd", "/tmp"}, true)
 	grepHint := nudge.Suggest([]string{"grep", "-r", "x", "."}, false)
 	zipHint := SuggestDeclared([]string{"unzip", "-l", "a.zip"}, false)
-	adaptHint := SuggestDeclared([]string{"git", "--json"}, false)
+	adaptHint := SuggestDeclared([]string{"git", "clean", "--dry-run"}, false)
 	for _, h := range []string{cdHint, grepHint, zipHint, adaptHint} {
 		if h == "" {
 			t.Fatal("a rule this test relies on no longer fires")
@@ -66,7 +66,7 @@ func TestUsesSuggestionAgainstRealHints(t *testing.T) {
 		{"grep", grepHint, []string{"find", ".", "--agentic"}, false}, // flag-only form binds to grep
 		{"unzip", zipHint, []string{"bashy", "lens", "-t", "listing", "a.zip"}, true},
 		{"unzip", zipHint, []string{"unzip", "-l", "a.zip"}, false},
-		{"git", adaptHint, []string{"bashy", "adapt", "--json", "--", "git", "status"}, true},
+		{"git", adaptHint, []string{"bashy", "adapt", "--dry-run", "--", "git", "clean"}, true},
 		{"git", adaptHint, []string{"bashy", "adapt", "--explain", "--", "git", "status"}, false},
 	}
 	for _, tc := range cases {
