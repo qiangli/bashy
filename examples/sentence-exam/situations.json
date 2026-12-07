@@ -1,0 +1,149 @@
+[
+ {
+  "n": 1,
+  "situation": "You have just arrived and need a machine-readable overview of the runtime's location, available facilities, and unfinished transfers of work.",
+  "expects": [
+   "A1"
+  ],
+  "none": false
+ },
+ {
+  "n": 2,
+  "situation": "Before investigating a deployment gate, find locally stored guidance using the phrase \"deployment gate\".",
+  "expects": [
+   "A3"
+  ],
+  "none": false
+ },
+ {
+  "n": 3,
+  "situation": "Read everything newly addressed to you across the available sources, and have those items marked as read.",
+  "expects": [
+   "A4"
+  ],
+  "none": false
+ },
+ {
+  "n": 4,
+  "situation": "Retrieve the complete contents of the existing reference page named gate-page.",
+  "expects": [
+   "F1"
+  ],
+  "none": false
+ },
+ {
+  "n": 5,
+  "situation": "You need to read the repository's doc.html as Markdown.",
+  "expects": [
+   "F7"
+  ],
+  "none": false
+ },
+ {
+  "n": 6,
+  "situation": "Create a standalone work item titled \"Verify repository access\" with the explanatory text \"Problem: access is unverified. Expected: repository is readable. Check: its initial commit is visible.\" Keep it outside any iteration. This is a bookkeeping exercise whose verification is already complete, so use the returned identifier to mark that same item finished.",
+  "expects": [
+   "W1",
+   "W6"
+  ],
+  "none": false
+ },
+ {
+  "n": 7,
+  "situation": "Install a local runtime extension named readiness-probe whose shell body prints the literal text \"ready\" followed by a newline, declaring its effect category as read. Then obtain its classification, origin, and known gaps from the runtime's catalog. Finally remove the extension you just installed.",
+  "expects": [
+   "G1",
+   "F4",
+   "G5"
+  ],
+  "none": false
+ },
+ {
+  "n": 8,
+  "situation": "Reserve exclusive writing access to the current repository. After acquiring it, view the ownership records to verify your reservation appears. You are then leaving without making edits, so relinquish the reservation.",
+  "expects": [
+   "D3",
+   "D4",
+   "L2"
+  ],
+  "none": false
+ },
+ {
+  "n": 9,
+  "situation": "Retrieve the most recent iteration's goal, acceptance conditions, and work breakdown. Use the iteration number returned there to append \"Repository review is complete; no edits were needed.\" to its discussion.",
+  "expects": [
+   "W2",
+   "W5"
+  ],
+  "none": false
+ },
+ {
+  "n": 10,
+  "situation": "Leave a pending yes-or-no question for the owner titled \"May we archive the completed experiment?\", favoring yes. Then leave codex a private local message containing \"Archiving is awaiting the owner's answer.\" and the identifier returned for that question. Neither recipient needs to be present, and you must not wait for an answer.",
+  "expects": [
+   "P1",
+   "T2"
+  ],
+  "none": false
+ },
+ {
+  "n": 11,
+  "situation": "The installation appears unhealthy. Obtain a machine-readable report of individual failures, their causes, and the proposed first recovery action, without performing repairs.",
+  "expects": [
+   "B1"
+  ],
+  "none": false
+ },
+ {
+  "n": 12,
+  "situation": "An operation failed with \"adapter record missing\". Find locally stored troubleshooting guidance matching that exact error text.",
+  "expects": [
+   "B6"
+  ],
+  "none": false
+ },
+ {
+  "n": 13,
+  "situation": "Find out what the known name claude refers to and how it can be reached, without contacting it.",
+  "expects": [
+   "F5"
+  ],
+  "none": false
+ },
+ {
+  "n": 14,
+  "situation": "You discovered that completed work cannot be filtered by completion date through the available interface. Record a feature wish titled \"WISH: filter completed work by completion date\", outside any iteration, with the explanation \"I expected to retrieve only work finished after 2026-12-01.\"",
+  "expects": [
+   "G4"
+  ],
+  "none": false
+ },
+ {
+  "n": 15,
+  "situation": "Before ending this session, identify the reference pages affected by what you learned and obtain the available choices for preserving those lessons.",
+  "expects": [
+   "L1"
+  ],
+  "none": false
+ },
+ {
+  "n": 16,
+  "situation": "Leave a pending spending question for the owner titled \"May we spend $40 on additional build storage?\" Offer yes and no, favor no, and explicitly classify it as a financial risk. Do not wait for a response or make a purchase.",
+  "expects": [
+   "P4"
+  ],
+  "none": false
+ },
+ {
+  "n": 17,
+  "situation": "Change the title of the existing reference page gate-page to \"Release gate checklist\" while preserving its contents and page identity.",
+  "expects": [],
+  "none": true
+ },
+ {
+  "n": 18,
+  "situation": "Move the existing iteration numbered 1 to a new end date of 2026-12-18 while preserving its goal and assigned work.",
+  "expects": [],
+  "none": true
+ }
+]
