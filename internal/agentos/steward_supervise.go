@@ -141,7 +141,8 @@ func runStewardSupervisor(ctx context.Context, errW io.Writer, opt stewardStartO
 	defer stopDuties()
 	var dutyWG sync.WaitGroup
 	if len(stewardDuties) > 0 {
-		dutyWG.Go(func() { watchStewardDuties(dutyCtx, errW, stewardDuties) })
+		digest := sess.SeatHeld
+		dutyWG.Go(func() { watchStewardDuties(dutyCtx, errW, stewardDuties, digest) })
 	}
 
 	var stopReason string

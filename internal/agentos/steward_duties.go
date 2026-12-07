@@ -15,7 +15,9 @@ import (
 	"slices"
 	"time"
 
+	"github.com/qiangli/yoke/pkg/ask"
 	"github.com/qiangli/yoke/pkg/atlas"
+	"github.com/qiangli/yoke/pkg/meet"
 )
 
 var stewardDutyPoll = 5 * time.Second
@@ -91,7 +93,7 @@ func (s *stewardDutySchedule) check(ctx context.Context, journal *json.Encoder) 
 	return nil
 }
 
-func watchStewardDuties(ctx context.Context, errW io.Writer, duties []stewardDuty) {
+func watchStewardDuties(ctx context.Context, errW io.Writer, duties []stewardDuty, digest bool) {
 	dir, err := stewardStateDir()
 	if err != nil {
 		fmt.Fprintf(errW, "steward: duty journal unavailable: %v\n", err)
@@ -112,6 +114,8 @@ func watchStewardDuties(ctx context.Context, errW io.Writer, duties []stewardDut
 			return executeStewardDuty(ctx, duty)
 		}
 	})
+	owner := meet.HostHuman()
+	var lastDigestError string
 	tick := time.NewTicker(stewardDutyPoll)
 	defer tick.Stop()
 	for {
@@ -119,6 +123,17 @@ func watchStewardDuties(ctx context.Context, errW io.Writer, duties []stewardDut
 		case <-ctx.Done():
 			return
 		case <-tick.C:
+			if digest && ctx.Err() == nil {
+				err := checkStewardDigest(dir, owner, time.Now().UTC(), ask.PendingNeeds, func(key, text string) error {
+					return postStewardDigest(owner, key, text)
+				})
+				if err == nil {
+					lastDigestError = ""
+				} else if message := err.Error(); message != lastDigestError {
+					fmt.Fprintf(errW, "steward: could not prepare or post the digest: %v\n", err)
+					lastDigestError = message
+				}
+			}
 			if err := schedule.check(ctx, journal); err != nil {
 				fmt.Fprintf(errW, "steward: %v\n", err)
 				return
