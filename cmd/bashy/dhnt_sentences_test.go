@@ -24,7 +24,7 @@ import (
 //	      path and every flag exist, but nothing is executed. Used where a
 //	      real run needs a network, a second agent or a person; "why" says
 //	      which. A wrong flag must still be refused, or the check proves nothing.
-const dhntSentencesPinnedVersion = "0.3"
+const dhntSentencesPinnedVersion = "0.4"
 
 type sentenceFixture struct {
 	mode    string            // run | form
@@ -233,7 +233,16 @@ func TestDhntSentencesRun(t *testing.T) {
 		defer cancel()
 		cmd := exec.CommandContext(ctx, self, args...)
 		cmd.Dir = work
-		cmd.Env = append(os.Environ(), asBashyMainEnv+"=1", "BASHY_HINTS=off", "BASHY_UPDATE_CHECK=off", "CI=1")
+		// The caller's own agent identity and workspace must not leak in: an
+		// identity that is registered on the host is unknown in the throwaway
+		// home, and bashy rightly refuses to sign with it.
+		for _, kv := range os.Environ() {
+			if strings.HasPrefix(kv, "BASHY_AGENT=") || strings.HasPrefix(kv, "WEAVE_") {
+				continue
+			}
+			cmd.Env = append(cmd.Env, kv)
+		}
+		cmd.Env = append(cmd.Env, asBashyMainEnv+"=1", "BASHY_HINTS=off", "BASHY_UPDATE_CHECK=off", "CI=1")
 		var out, errb strings.Builder
 		cmd.Stdout, cmd.Stderr = &out, &errb
 		err = cmd.Run()

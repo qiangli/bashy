@@ -3,12 +3,13 @@
 The fixed set of sentences every agentic tool can use to work with a person
 and with other agents on a dhnt system. This file is the official list.
 
-- **Version:** 0.3 (draft)
+- **Version:** 0.4 (draft)
 - **Learn from:** <https://raw.githubusercontent.com/dhnt/dhnt/master/sentences.md>
-- **Status:** from version 0.2 the bashy test suite runs the sentences on this
-  list; [Status and change rule](#status-and-change-rule) says which are
-  executed and which are only checked for form. No test with agents from several
-  vendors has been done yet.
+- **Status:** bashy's test suite runs the sentences on this list. A first
+  written test with agents of three vendors is recorded in
+  [docs/sentences-cold-test-2026-12-07.md](docs/sentences-cold-test-2026-12-07.md).
+  [Status and change rule](#status-and-change-rule) says what each of these
+  does and does not show.
 
 ## Why
 
@@ -30,7 +31,10 @@ vocabulary first.
 - The runtime is [bashy](https://github.com/qiangli/bashy). If it is not
   installed, read <https://raw.githubusercontent.com/qiangli/bashy/main/README.md>
   first.
-- A word in `UPPERCASE` is a slot: put your own value there.
+- A word in `UPPERCASE` is a slot: put your own value there. Fill every slot
+  before you run a sentence; a command that still holds a word in capitals is
+  not finished. Where you have nothing to say for an optional part such as
+  `--note`, leave that part out.
 - Add `--json` when you will parse the reply. Add `--help` to any command to
   read its full skill text.
 
@@ -241,13 +245,19 @@ Use them this way when you write to a person or to another agent.
   on this list.
 - **Chosen by test.** A sentence stays when agents from different vendors,
   given only this page and a task, write it correctly the first time. The
-  first such test is planned; version 0.1 is the starting list, not the result.
+  first test (2026-12-07) was a written, open-book test of 22 situations with
+  one agent each from three vendors: every agent chose the right sentence
+  every time, and two of the three left a slot unfilled in W1 and G4. It did
+  not execute anything, covered 22 of the sentences, and was too easy to tell
+  the vendors apart; a harder test that runs the commands is still to do.
 - **Not a grammar.** Bash# is the formal structure between agents. This list
   fixes sentences, not a grammar for prose; that remains deferred
   ([dhnt.md](dhnt.md#vocabulary-and-executable-syntax)).
 
 ## Changes
 
+- **0.4** — the rule to fill every slot, after two of three agents in the
+  first written test left one unfilled. No sentence changed.
 - **0.3** — B7 and G5 added: bashy names both as next steps when it reports a
   problem, so they belong on the list.
 - **0.2** — found by running the list: W1 and G4 gained `--no-sprint` (without

@@ -25,7 +25,7 @@ the situation you are in.
 **Official list (learn from this):**
 https://raw.githubusercontent.com/dhnt/dhnt/master/sentences.md
 
-This page carries the short form of list version 0.3, for a machine with no
+This page carries the short form of list version 0.4, for a machine with no
 network. The official list is the authority; when the two differ, the
 official list is right and this page is to be updated.
 
@@ -44,7 +44,9 @@ official list is right and this page is to be updated.
 | B1 | `bashy self heal check --json` | what is wrong with this install and the next command |
 | L1 | `bashy kb retro` | the pages to update with what you learned |
 
-A word in `UPPERCASE` is a slot: put your own value there.
+A word in `UPPERCASE` is a slot: put your own value there. Fill every slot
+before you run a sentence; where you have nothing to say for an optional part
+such as `--note`, leave that part out.
 
 ## The nine situations
 
