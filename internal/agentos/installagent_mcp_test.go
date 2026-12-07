@@ -103,6 +103,32 @@ func TestInstallAgentMCPDryRunAgy(t *testing.T) {
 				t.Fatalf("%s entry = %q, missing %s", name, got, want)
 			}
 		}
+		projGot := w.entry(true)
+		for _, want := range []string{`"mcpServers"`, `"bashy"`, filepath.Join(".agents", "mcp_config.json")} {
+			if !strings.Contains(projGot, want) {
+				t.Fatalf("%s project entry = %q, missing %s", name, projGot, want)
+			}
+		}
+	}
+}
+
+func TestInstallAgentAgySkillRootScopes(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	wantUser := filepath.Join(home, ".gemini", "config", "skills")
+	wantProject := filepath.Join(".agents", "skills")
+	for _, name := range []string{"agy", "antigravity"} {
+		spec, ok := agentAllSpecs[name]
+		if !ok || spec.SkillRoot == nil {
+			t.Fatalf("missing SkillRoot for %s", name)
+		}
+		if got := spec.SkillRoot(false); got != wantUser {
+			t.Fatalf("%s SkillRoot(false) = %q, want %q", name, got, wantUser)
+		}
+		if got := spec.SkillRoot(true); got != wantProject {
+			t.Fatalf("%s SkillRoot(true) = %q, want %q", name, got, wantProject)
+		}
 	}
 }
 

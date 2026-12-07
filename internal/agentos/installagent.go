@@ -130,8 +130,8 @@ and --missing-only skips parts already wired.
 
 --dry-run prints the entry instead of writing it; other agents have no MCP
 config writer. muse has no project-level MCP config on record, so --project
-still writes its user-level file and says so; agy --project writes the
-workspace .agents/mcp_config.json instead.
+still writes its user-level file and says so; agy --project writes workspace
+.agents/mcp_config.json, .agents/hooks.json and .agents/skills/bashy instead.
 
 --app-approval-user explicitly trusts your local Codex client to present app
 approvals for the named Bashy queue owner. Use it in user-level Codex setup
@@ -2170,6 +2170,13 @@ func homeJoin(parts ...string) string {
 	return filepath.Join(append([]string{home}, parts...)...)
 }
 
+func agySkillRoot(project bool) string {
+	if project {
+		return filepath.Join(".agents", "skills")
+	}
+	return homeJoin(".gemini", "config", "skills")
+}
+
 var agentAllSpecs = map[string]agentAllSpec{
 	"claude": {
 		Parts:    []installAgentPart{partShell, partMCP, partHooks, partSkill},
@@ -2206,13 +2213,13 @@ var agentAllSpecs = map[string]agentAllSpec{
 	"agy": {
 		Parts:     []installAgentPart{partShell, partMCP, partHooks, partSkill},
 		HookKind:  "SessionStart + PreInvocation command hook (hooks.json, inject-steps)",
-		SkillRoot: func(bool) string { return homeJoin(".gemini", "config", "skills") },
+		SkillRoot: agySkillRoot,
 	},
 	"antigravity": {
 		Parts:     []installAgentPart{partShell, partMCP, partHooks, partSkill},
 		SkillTool: "agy",
 		HookKind:  "SessionStart + PreInvocation command hook (hooks.json, inject-steps)",
-		SkillRoot: func(bool) string { return homeJoin(".gemini", "config", "skills") },
+		SkillRoot: agySkillRoot,
 	},
 	"muse": {
 		Parts:     []installAgentPart{partShell, partMCP, partHooks, partSkill},

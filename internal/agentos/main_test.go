@@ -103,6 +103,9 @@ func TestMain(m *testing.M) {
 			os.Exit(appsDoorFixture(os.Args[1:]))
 		}
 	}
+	if os.Getenv("BASHY_TEST_INBOX_HOOK_CHILD") == "1" && len(os.Args) > 1 && os.Args[1] == "inbox-hook" {
+		os.Exit(dispatchInboxHook(os.Args[2:]))
+	}
 	// Front-door adapter trampolines (runCommandAdapter) re-exec bashySelfPath()
 	// — which resolves to this .test binary during in-process dispatch tests —
 	// with BASHY_ADAPTER_EXEC=1 and `--bashsharp <adapter.bsh> <args...>`.
