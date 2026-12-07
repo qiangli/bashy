@@ -3,8 +3,9 @@ id: "887614996955"
 kind: task
 title: 'connect 13: circle boundaries: material is labelled with its audience and a send that would carry it outside is blocked feature p1'
 seq: 3441
-status: todo
+status: assigned
 created: 2026-12-07T13:19:46.094736Z
+assignee: claude-fable5.2
 sprint: 809
 sprint_id: 26f045c7-76e7-5005-87c6-c130df37150b
 sprint_title: 'Discover, connect, collaborate: one view and one step for every agent tool on a host'
@@ -19,3 +20,15 @@ Every block raises an alert up the chain of command (manager, steward, person) t
 ## Added 2026-12-07 (owner): the supervisor takes the remedial action
 
 The blocked agent does not choose the remedy. The next link up its chain of command does, with existing verbs: steer the agent (bashy chat steer), narrow its contact scope (bashy contacts scope deny), stop its session, or escalate; the action taken is recorded with the alert, and an alert nobody acts on moves up one step like an approval request. Releasing material across a boundary stays with the person unless they delegated the access risk (bashy approve delegate --allow-risk). In the first slice: the alert carries the list of remedial commands for the supervisor, and a test shows that the blocked agent's own attempt to release or to widen its scope is refused. Inspect how approval hops and steward escalation time out before building the hand-up.
+
+## Owner decisions and first slice, 2026-12-07
+
+Decisions: (1) hard circles yes, default for a circle with other owners; (2) a suspected leak is decided by the agent above in the chain; (3) the host board is guarded and the chain of command resolves it (examples: a credential leaked into a console log, where the supervisor fixes the root cause and rotates it; a worker must never know a root token entrusted to the steward); (4) default audiences as proposed. Keep it simple; grow it over time.
+
+Inspection finding: the host board stored a post as written and masked secrets only on display (verified in a throwaway home: token-shaped strings were in posts.jsonl raw). A value redactor with a name per secret already exists (yoke pkg/secrets), cross-host sends already mask known values (bus.RedactCrossHostBody), and needs requests already route up the chain with an idempotency key (ask.RaiseNeed).
+
+Delivered (slice A): yoke 8481ddef masks known secret values at bus.PostMessageSeq and calls bus.LeakReporter; bashy 806ed772 wires it to an urgent action request up the sender's chain, naming the secret by name only, and tells the sender. Tests: yoke TestBoardMasksKnownSecretValueAndReportsOnce; bashy TestLeakIsReportedUpTheChainWithoutTheValue. Pins bumped in ycode ccae8ecc, outpost 7fb6ee2a and all nine bashy modules (5d3c99ec); TestSiblingPinsAgree, standalone and Windows builds pass.
+
+Not verified: a real alert landing with a real supervisor on a live host (the test uses a seam for the request). Not covered: credential-shaped strings that are not known values (the shape matcher has false positives), files other than the board (a console log on disk), and cross-host sends, which mask but do not report.
+
+Remaining slices, in order: B the same report on cross-host sends (remote.go, contact chat, rooms); C audience labels on room posts and kb pages plus the reference check; D the session rule for hard circles. Layers 4 and 5 after those.
