@@ -4,7 +4,7 @@ go 1.27.0
 
 toolchain go1.27.4
 
-require github.com/qiangli/yoke v0.0.0-20261207232132-1ac19aa47bc4
+require github.com/qiangli/yoke v0.0.0-20261207232920-f5bfbb007ca5
 
 require (
 	dario.cat/mergo v1.0.2 // indirect
@@ -36,7 +36,7 @@ require (
 	github.com/power-devops/perfstat v0.0.0-20240221224432-82ca36839d55 // indirect
 	github.com/qiangli/bash v0.0.0-20261204231255-9b47c19eda73 // indirect
 	github.com/qiangli/coreutils v0.0.0-20261206160644-abfd15727a7a // indirect
-	github.com/qiangli/yoke/pkg/core v0.0.0-20261207232132-1ac19aa47bc4 // indirect
+	github.com/qiangli/yoke/pkg/core v0.0.0-20261207232920-f5bfbb007ca5 // indirect
 	github.com/sergi/go-diff v1.4.0 // indirect
 	github.com/shirou/gopsutil/v4 v4.26.6 // indirect
 	github.com/skeema/knownhosts v1.3.2 // indirect
@@ -81,11 +81,11 @@ replace mvdan.cc/sh/v3 => github.com/qiangli/sh/v3 v3.0.0-20261106222844-d291300
 
 replace github.com/ollama/ollama => github.com/qiangli/ollama v0.0.0-20261016181410-b0d0bbba93ab
 
-replace github.com/qiangli/yoke/pkg/llmgw => github.com/qiangli/yoke/pkg/llmgw v0.0.0-20261207232132-1ac19aa47bc4
+replace github.com/qiangli/yoke/pkg/llmgw => github.com/qiangli/yoke/pkg/llmgw v0.0.0-20261207232920-f5bfbb007ca5
 
-replace github.com/qiangli/yoke/pkg/oci => github.com/qiangli/yoke/pkg/oci v0.0.0-20261207232132-1ac19aa47bc4
+replace github.com/qiangli/yoke/pkg/oci => github.com/qiangli/yoke/pkg/oci v0.0.0-20261207232920-f5bfbb007ca5
 
-replace github.com/qiangli/yoke/pkg/provider => github.com/qiangli/yoke/pkg/provider v0.0.0-20261207232132-1ac19aa47bc4
+replace github.com/qiangli/yoke/pkg/provider => github.com/qiangli/yoke/pkg/provider v0.0.0-20261207232920-f5bfbb007ca5
 
 // yoke's files panel uses the maintained File Browser (module
 // github.com/gtsteffaniak/filebrowser/backend) via the qiangli/filebrowser-quantum
