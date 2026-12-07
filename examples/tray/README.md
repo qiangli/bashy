@@ -23,8 +23,10 @@ Outpost's lifecycle belongs to its supervisor (and the admin UI); a second
 controller in the user session fights the supervisor.
 
 **Browser hubs: on/off** is the one switch, and it keeps that rule. Outpost's
-`browser-hub` (Chrome, 58082) and `browser-hub-edge` (Edge, 58084) services
-(each browser's port is 58081 + its first letter - 'b'; Brave 58081)
+`browser-hub` service (58082) reaches every browser and profile whose bashy
+live extension is 0.15.0 or newer; `browser-hub-edge` (58084) stays for an
+older extension in Edge (an older extension uses its browser's own port,
+58081 + its first letter - 'b'; Brave 58081). The services
 stay running; the item flips every running hub's *logical* gate together
 (`GET`/`POST http://127.0.0.1:58082/gate`, authorised by the token in
 `$BASHY_HOME/browser/hub-control.token`). Off, the hub refuses the bashy live

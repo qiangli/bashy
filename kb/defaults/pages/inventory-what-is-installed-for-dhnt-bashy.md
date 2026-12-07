@@ -36,8 +36,9 @@ browser extension, Chromium browsers, the ChatGPT/Claude/Gemini/Meta AI desktop 
 The browser extension check is local and exact: installed means a Chrome, Edge or Brave profile holds
 bashy live (the store copy's `Extensions/lfbmlehkecabhobacnppikmhgmpnfclm` folder, or an unpacked copy
 named in the profile preferences; nothing else is read), connected means the local bashy hub reports
-`extension_connected=true`. Not installed: recommend installing it. Installed but not connected: start
-`bashy browser --mode live hub` and click Connect this tab.
+`extension_connected=true`. Not installed: recommend installing it. Installed but not connected: check
+`bashy browser hub status` (it lists every connected browser profile); extension 0.15.0 or newer
+connects by itself, an older one needs Connect this tab in its popup. Steps: `bashy-live-browser-extension`.
 
 It also reads the default browser (macOS LaunchServices `https` handler, Linux `xdg-settings get
 default-web-browser`, Windows `https` UserChoice ProgId) and aims the recommendation there: a Chromium
