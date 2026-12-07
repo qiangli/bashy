@@ -55,6 +55,7 @@ destination path.`,
 		selfFixedPointCmd(), selfRunnerStageCmd(),
 		selfRefreshSrcCmd(),
 		selfUpdateCmd(),
+		selfHealCmd(),
 	)
 	return cmd
 }
@@ -681,4 +682,37 @@ func envOr(name, fallback string) string {
 		return v
 	}
 	return fallback
+}
+
+// selfHealCmd runs the self-heal skill-script from the copy embedded in this
+// binary, so it works when the registrations or the release source are gone.
+func selfHealCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "heal [check|fix|rebuild] [flags]",
+		Short: "Say what is wrong with this install and which command fixes it; repair what is safe",
+		Long: `bashy self heal checks this install and directs the repair.
+
+  bashy self heal check [--json]   one row per item: status, detail, next command
+  bashy self heal fix              run the safe repairs (release source, default commands)
+  bashy self heal fix --binary     also update bashy, bash and sh (ask the person first)
+  bashy self heal fix --outpost    also bring a never-paired outpost level (ask the person first)
+  bashy self heal rebuild          rebuild bashy from source instead of fetching a release
+
+It runs a Bash# skill-script compiled into bashy; bashy self heal --skill
+prints it.`,
+		DisableFlagParsing: true,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if len(args) == 1 && (args[0] == "-h" || args[0] == "--help") {
+				return cmd.Help()
+			}
+			if code := runCommandAdapter("examples", "self-heal", "self-heal", args); code != 0 {
+				dispatchExit(code)
+			}
+			return nil
+		},
+	}
+	// Declared so the common-options layer lets it through; the skill-script
+	// parses its own arguments.
+	cmd.Flags().Bool("json", false, "With check: emit JSON")
+	return cmd
 }

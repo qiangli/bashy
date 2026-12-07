@@ -111,7 +111,8 @@ func validUpdateMode(m string) bool {
 }
 
 // updateMode is the environment override, else the stored setting, else
-// notify. An unknown value falls back to the next source, never to "on more".
+// fetch: the verified archive is on disk before the reminder, so the update an
+// agent is asked to run is a local copy (owner, 2026-12-06). An unknown value falls back to the next source, never to "on more".
 func updateMode(st updateState) string {
 	if m := strings.ToLower(strings.TrimSpace(os.Getenv(updateCheckEnv))); validUpdateMode(m) {
 		return m
@@ -119,7 +120,7 @@ func updateMode(st updateState) string {
 	if validUpdateMode(st.Mode) {
 		return st.Mode
 	}
-	return updateModeNotify
+	return updateModeFetch
 }
 
 // bashyReleaseVersion is the running binary's release tag ("v1.0.0-rc.47"),
@@ -346,8 +347,8 @@ the hosted plane. To install the pair on a new machine use bashy self install.
 
 Once a day, on the first bashy command, a background check asks GitHub for
 the latest release. When one is newer, bashy prints one reminder a day on
-stderr. Modes: notify (default) reminds; fetch also downloads and verifies
-the archive ahead of time, so the update is a local copy; off does neither.
+stderr. Modes: fetch (default) also downloads and verifies the archive ahead
+of time, so the update is a local copy; notify only reminds; off does neither.
 BASHY_UPDATE_CHECK=off|notify|fetch overrides the stored mode for one
 process. The check does not run for sh or bash, in CI, on a sealed or
 offline install, on a development build, or when a package manager or a

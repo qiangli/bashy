@@ -103,8 +103,8 @@ func TestNewerRelease(t *testing.T) {
 
 func TestUpdateModePrecedence(t *testing.T) {
 	newUpdateFixture(t, "v1.0.0")
-	if got := updateMode(updateState{}); got != updateModeNotify {
-		t.Errorf("default mode = %q, want notify", got)
+	if got := updateMode(updateState{}); got != updateModeFetch {
+		t.Errorf("default mode = %q, want fetch", got)
 	}
 	if got := updateMode(updateState{Mode: "fetch"}); got != updateModeFetch {
 		t.Errorf("stored mode = %q, want fetch", got)
@@ -296,6 +296,7 @@ func TestRefreshFetchesOnlyInFetchMode(t *testing.T) {
 	now := time.Date(2026, 12, 6, 9, 0, 0, 0, time.UTC)
 	t.Run("notify", func(t *testing.T) {
 		f := newUpdateFixture(t, "v1.0.0")
+		t.Setenv(updateCheckEnv, updateModeNotify)
 		st, err := refreshUpdateState(context.Background(), now)
 		if err != nil || st.Latest != "v1.2.0" || st.Fetched != "" || len(f.fetches) != 0 {
 			t.Fatalf("notify refresh: st=%+v fetches=%v err=%v", st, f.fetches, err)
@@ -341,7 +342,7 @@ func TestSelfUpdateCheckReport(t *testing.T) {
 		if err := json.Unmarshal(buf.Bytes(), &r); err != nil {
 			t.Fatalf("%v\n%s", err, buf.String())
 		}
-		if r.Schema != updateSchema || !r.Applies || !r.Available || r.Current != "v1.0.0" || r.Latest != "v1.2.0" || r.Command != "bashy self update" || r.Mode != updateModeNotify {
+		if r.Schema != updateSchema || !r.Applies || !r.Available || r.Current != "v1.0.0" || r.Latest != "v1.2.0" || r.Command != "bashy self update" || r.Mode != updateModeFetch || !r.Fetched {
 			t.Fatalf("report: %+v", r)
 		}
 	})

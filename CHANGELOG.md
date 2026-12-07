@@ -38,9 +38,16 @@ frozen release candidate before the tag.
   newer, bashy prints one reminder a day on stderr. `bashy self update`
   installs it: `bashy`, `bash` and `sh` only, never outpost.
   `bashy self update --check --json` reports current and latest, and
-  `--mode off|notify|fetch` sets the behaviour (`fetch` downloads and verifies
-  ahead of time). No check runs in CI, on sealed, offline or development
+  `--mode off|notify|fetch` sets the behaviour (`fetch`, the default,
+  downloads and verifies ahead of time). No check runs in CI, on sealed, offline or development
   builds, or for `sh` and `bash`.
+- **Self-heal.** `bashy self heal check` reports each part of the install with
+  its cause and the next command; `bashy self heal fix` runs the safe repairs.
+  A default command whose script is gone (a cleared cache, a deleted
+  checkout) repairs itself on its next call, and `bashy-defaults merge`
+  repairs such registrations instead of keeping them.
+- **kb: bashy as a tool.** One default page mapping install, update or build,
+  use, diagnose and going further, with where to get help.
 - **Tray as an optional default command.** `bashy tray install` builds the
   tray on first use and starts it at login; `bashy onboard` names that command
   when the tray is absent.

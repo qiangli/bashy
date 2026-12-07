@@ -75,7 +75,7 @@ install it unasked. Prerequisites per OS and `tray.yaml`:
 ```sh
 bashy self update --check --json   # current, latest, update_available, command
 bashy self update                  # install the latest release
-bashy self update --mode off       # or notify (default), or fetch
+bashy self update --mode off       # or notify, or fetch (default)
 ```
 
 - `bashy self update` replaces `bashy`, `bash` and `sh` only. It never
@@ -85,9 +85,10 @@ bashy self update --mode off       # or notify (default), or fetch
   the latest release. When one is newer, bashy prints one reminder a day on
   stderr (a `bashy-hint-v1` line for an agent). Ask the person, then run the
   command it names.
-- `fetch` mode also downloads and verifies the archive ahead of time, so the
-  update is a local copy. `BASHY_UPDATE_CHECK=off|notify|fetch` overrides the
-  stored mode for one process.
+- By default (`fetch` mode) the check also downloads and verifies the archive
+  ahead of time, so the update is a local copy; `notify` only reminds.
+  `BASHY_UPDATE_CHECK=off|notify|fetch` overrides the stored mode for one
+  process.
 - No check runs for `sh` or `bash`, in CI, on a sealed or offline install, on a
   development build, or when a package manager or release mirror owns the
   install.
@@ -95,3 +96,10 @@ bashy self update --mode off       # or notify (default), or fetch
   `bashy-defaults merge --upgrade` for new default commands and kb pages.
 - New machine, or the pair together: use the installer or
   `bashy self install` (see `outpost-install-check-fix-upgrade`).
+
+## When something is wrong
+
+`bashy self heal check` gives one row per item with its cause and the next
+command; `bashy self heal fix` runs the safe repairs. A default command whose
+script is gone repairs itself on its next call. The whole map, with where to
+get help: `bashy-as-a-tool-install-update-use-diagnose-go-further`.

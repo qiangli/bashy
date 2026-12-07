@@ -1,0 +1,271 @@
+#!/usr/bin/env -S bashy --bashsharp
+# self-heal: say what is wrong with this bashy install and which command fixes
+# it; run the repairs that are safe. One editable Bash# body for the command
+# and the skill. Run it as: bashy self heal
+#
+#   self-heal check [--json]
+#   self-heal fix [--binary] [--outpost]
+#   self-heal rebuild [args for bashy update]
+
+~~~skill as guide
+---
+name: self-heal
+description: Check a bashy install and direct its repair. One row per item (bashy binary, release source, registered commands, outpost) with a status, the cause, and the next command to run as written. Use when a bashy command is "not found" or exits 127, after a cache or disk clean-up, after an upgrade, or before pairing outpost.
+metadata:
+  requires: "has=bashy"
+---
+# self-heal — what is wrong, and the command that fixes it
+
+Run `bashy self heal check` first. It changes nothing. Each row has a status,
+a detail that names the cause, and a `next` command you can run as written.
+With `--json`, `next_step` holds the first command to run, or `null`.
+
+## Which repairs need the person
+
+| Repair | Command | Ask the person first |
+|---|---|---|
+| Fetch the release source again | `bashy self heal fix` | no |
+| Repair registered default commands | `bashy self heal fix` | no |
+| Update bashy, bash and sh | `bashy self heal fix --binary` | yes |
+| Bring a never-paired outpost level | `bashy self heal fix --outpost` | yes |
+| Rebuild bashy from source | `bashy self heal rebuild` | yes |
+
+`fix` with no flag does only the first two. It never replaces a binary.
+
+## What heals by itself
+
+- A default command whose script is gone repairs itself the next time it is
+  called: bashy fetches the release source, runs the command from it, and
+  repairs the registrations in the background. It says so on stderr.
+- A cleared adapter cache is rebuilt on the next call.
+- The daily update check downloads and verifies a newer release ahead of time
+  (mode `fetch`), so `bashy self update` is a local copy.
+
+## Fetch or rebuild
+
+Fetching the release is the default: it is the build that passed the release
+gate, and it is verified against its checksums. `bashy self heal rebuild`
+builds from source instead (`bashy update`); bashy provisions the Go toolchain.
+The result is a development build: the update check does not apply to it.
+
+## Outpost
+
+`bashy self update` never changes outpost. A paired outpost is kept level by
+the hosted plane. One that was never paired gets no rollout, so before pairing
+check its row: when it is behind the release, ask the person, then run
+`bashy self heal fix --outpost`, then pair.
+
+## More help
+
+- `bashy kb search "<what you see>"`, and the map of install, update, use,
+  diagnose and going further:
+  `bashy kb show bashy-as-a-tool-install-update-use-diagnose-go-further`
+- `bashy inspect doctor` for the host, `bashy outpost check` for outpost
+- `bashy <command> --help` for any command
+- Report a defect: https://github.com/qiangli/bashy/issues (include the
+  output of `bashy self heal check --json`); security reports follow
+  SECURITY.md in that repository
+~~~
+
+set -e
+
+PROG="bashy self heal"
+KB_PAGE=bashy-as-a-tool-install-update-use-diagnose-go-further
+ISSUES=https://github.com/qiangli/bashy/issues
+
+bashy_bin() { printf '%s\n' "${SELF_HEAL_BASHY_BIN:-${BASHY_SELF:-bashy}}"; }
+home_dir() { printf '%s\n' "${BASHY_HOME:-$HOME/.bashy}"; }
+src_dir() { printf '%s\n' "$(home_dir)/src/bashy"; }
+commands_dir() { printf '%s\n' "${BASHY_COMMANDS_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/bashy/commands}"; }
+defaults_script() { printf '%s\n' "$(src_dir)/examples/defaults/bashy-defaults.bsh"; }
+
+ROWS=""
+row() {  # item status detail next
+    ROWS="$ROWS$(jq -c -n --arg item "$1" --arg status "$2" --arg detail "$3" --arg next "$4" \
+        '{item:$item,status:$status,detail:$detail,next:$next}')
+"
+}
+
+check_binary() {
+    out=$("$(bashy_bin)" self update --check --json 2>/dev/null) || out=
+    if [ -z "$out" ]; then
+        row bashy check "could not read the update state" "bashy self update --check --refresh"
+        return
+    fi
+    current=$(printf '%s\n' "$out" | jq -r '.current // ""')
+    latest=$(printf '%s\n' "$out" | jq -r '.latest // ""')
+    if [ "$(printf '%s\n' "$out" | jq -r '.applies')" != true ]; then
+        row bashy ok "no release check here: $(printf '%s\n' "$out" | jq -r '.reason // ""')" ""
+    elif [ "$(printf '%s\n' "$out" | jq -r '.update_available')" = true ]; then
+        ready="not downloaded yet"
+        [ "$(printf '%s\n' "$out" | jq -r '.fetched')" != true ] || ready="already downloaded and verified"
+        row bashy update "$current installed; $latest available ($ready); ask the person first" "$PROG fix --binary"
+    else
+        row bashy ok "$current is the latest release" ""
+    fi
+}
+
+check_source() {
+    if [ -d "$(src_dir)/examples" ]; then
+        row "release source" ok "$(src_dir)" ""
+    else
+        row "release source" repair "missing at $(src_dir): default commands and kb pages come from it" "$PROG fix"
+    fi
+}
+
+# Names of registered commands whose script no longer exists.
+broken_commands() {
+    dir=$(commands_dir)
+    [ -d "$dir" ] || return 0
+    for f in "$dir"/*.yaml; do
+        [ -f "$f" ] || continue
+        script=
+        take=0
+        while IFS= read -r line; do
+            if [ "$take" = 1 ]; then
+                script=${line#*- }
+                break
+            fi
+            case "$line" in *"- --bashsharp") take=1 ;; esac
+        done < "$f"
+        [ -n "$script" ] || continue
+        script=${script#\"}; script=${script%\"}
+        if [ ! -f "$script" ]; then
+            name=${f##*/}
+            printf '%s\n' "${name%.yaml}"
+        fi
+    done
+}
+
+check_commands() {
+    broken=$(broken_commands)
+    if [ -z "$broken" ]; then
+        row "registered commands" ok "every registered script exists" ""
+        return
+    fi
+    n=0
+    list=
+    while IFS= read -r name; do
+        [ -n "$name" ] || continue
+        n=$((n + 1))
+        [ "$n" -gt 6 ] || list="$list $name"
+    done <<< "$broken"
+    [ "$n" -le 6 ] || list="$list ..."
+    row "registered commands" repair "$n registered to a script that is gone:$list" "$PROG fix"
+}
+
+check_outpost() {
+    if ! command -v outpost >/dev/null 2>&1; then
+        row outpost ok "not installed (optional)" ""
+        return
+    fi
+    out=$("$(bashy_bin)" outpost check --json 2>/dev/null) || true
+    release=$(printf '%s\n' "$out" | jq -r '(.rows // [])[] | select(.item == "release") | .status' 2>/dev/null) || release=
+    detail=$(printf '%s\n' "$out" | jq -r '(.rows // [])[] | select(.item == "release") | .detail' 2>/dev/null) || detail=
+    pairing=$(printf '%s\n' "$out" | jq -r '(.rows // [])[] | select(.item == "pairing") | .status' 2>/dev/null) || pairing=
+    if [ -z "$release" ]; then
+        row outpost check "could not read the outpost check" "bashy outpost check"
+    elif [ "$release" = ok ] || [ "$release" = info ]; then
+        row outpost ok "$detail" ""
+    elif [ "$pairing" = ok ]; then
+        row outpost wait "$detail; it is paired, so the hosted plane brings it level; do not replace it by hand" "bashy outpost check"
+    else
+        row outpost update "$detail; it was never paired, so nothing updates it; ask the person, then bring it level before pairing" "$PROG fix --outpost"
+    fi
+}
+
+collect() {
+    ROWS=""
+    check_binary
+    check_source
+    check_commands
+    check_outpost
+}
+
+cmd_check() {
+    collect
+    if [ "$1" = 1 ]; then
+        printf '%s' "$ROWS" | jq -c -s --arg kb "$KB_PAGE" --arg issues "$ISSUES" \
+            '{schema:"bashy-self-heal-v1",rows:.,next_step:((map(select(.next != "")) | .[0].next) // null),kb:$kb,issues:$issues}'
+        return 0
+    fi
+    while IFS= read -r r; do
+        [ -n "$r" ] || continue
+        printf '%-20s %-7s %s\n' "$(printf '%s\n' "$r" | jq -r .item)" "$(printf '%s\n' "$r" | jq -r .status)" "$(printf '%s\n' "$r" | jq -r .detail)"
+        next=$(printf '%s\n' "$r" | jq -r .next)
+        [ -z "$next" ] || printf '%-20s %-7s next: %s\n' "" "" "$next"
+    done <<< "$ROWS"
+    echo "more: bashy kb show $KB_PAGE · bashy self heal --skill · report a defect: $ISSUES"
+}
+
+fail() { echo "$PROG: $1" >&2; exit "${2:-1}"; }
+
+cmd_fix() {
+    binary=0; outpost=0
+    for a in "$@"; do
+        case "$a" in
+            --binary) binary=1 ;;
+            --outpost) outpost=1 ;;
+            *) fail "unknown option $a; use: $PROG fix [--binary] [--outpost]" 2 ;;
+        esac
+    done
+    if [ ! -d "$(src_dir)/examples" ]; then
+        echo "$PROG: fetching the release source"
+        "$(bashy_bin)" src fetch bashy >/dev/null ||
+            fail "cannot fetch the release source; check the network, then run: $PROG fix" 1
+    fi
+    if [ -f "$(defaults_script)" ]; then
+        echo "$PROG: repairing default commands"
+        "$(bashy_bin)" --bashsharp "$(defaults_script)" merge ||
+            fail "default commands were not repaired; see the lines above, then run: $PROG check" 1
+    fi
+    left=$(broken_commands)
+    if [ -n "$left" ]; then
+        echo "$PROG: these are not default commands, so bashy cannot restore their script:"
+        while IFS= read -r name; do
+            [ -z "$name" ] || echo "  $name    remove it: bashy commands rm $name"
+        done <<< "$left"
+    fi
+    if [ "$binary" = 1 ]; then
+        echo "$PROG: updating bashy, bash and sh"
+        "$(bashy_bin)" self update || fail "the update did not finish; see the line above" 1
+    fi
+    if [ "$outpost" = 1 ]; then
+        out=$("$(bashy_bin)" outpost check --json 2>/dev/null) || true
+        pairing=$(printf '%s\n' "$out" | jq -r '(.rows // [])[] | select(.item == "pairing") | .status' 2>/dev/null) || pairing=
+        if [ "$pairing" = ok ]; then
+            fail "this outpost is paired: the hosted plane rolls out its version. Nothing was changed. If it stays behind, run: bashy outpost check" 1
+        fi
+        echo "$PROG: installing the current release pair (bashy and outpost)"
+        "$(bashy_bin)" self install --version latest || fail "the paired install did not finish; see the line above" 1
+    fi
+    echo
+    cmd_check 0
+}
+
+usage() {
+    echo "usage: $PROG check [--json]"
+    echo "       $PROG fix [--binary] [--outpost]"
+    echo "       $PROG rebuild [args for bashy update]"
+    echo "       $PROG --skill"
+}
+
+verb=${1:-check}
+[ $# -eq 0 ] || shift
+case "$verb" in
+    check)
+        json=0
+        for a in "$@"; do
+            case "$a" in --json) json=1 ;; *) fail "unknown option $a; use: $PROG check [--json]" 2 ;; esac
+        done
+        cmd_check "$json"
+        ;;
+    fix) cmd_fix "$@" ;;
+    rebuild)
+        echo "$PROG: rebuilding bashy from source (bashy update); the result is a development build"
+        exec "$(bashy_bin)" update "$@"
+        ;;
+    --skill) sed -n '/^~~~skill/,/^~~~$/p' "$0" | sed '1d;$d' ;;
+    -h|--help|help) usage ;;
+    *) usage >&2; exit 2 ;;
+esac
