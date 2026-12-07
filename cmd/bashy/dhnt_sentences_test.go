@@ -24,7 +24,7 @@ import (
 //	      path and every flag exist, but nothing is executed. Used where a
 //	      real run needs a network, a second agent or a person; "why" says
 //	      which. A wrong flag must still be refused, or the check proves nothing.
-const dhntSentencesPinnedVersion = "0.6"
+const dhntSentencesPinnedVersion = "0.7"
 
 type sentenceFixture struct {
 	mode    string            // run | form
@@ -76,6 +76,8 @@ var dhntSentenceFixtures = map[string]sentenceFixture{
 	"T9":  {mode: "form", why: "a real run launches a panel of agents", slots: map[string]string{"TOPIC": "naming", "QUESTION": "which name"}},
 	"T10": {mode: "form", why: "a real exchange needs a second running agent; the two-fake-agent exchange is TestHelloTwoFakeAgentsExchangeAndRecordContacts", slots: map[string]string{"NAME": "codex"}},
 	"T11": {mode: "form", why: "a real answer needs a hello waiting on the board from a second agent", slots: map[string]string{}},
+	"T12": {mode: "form", why: "a real introduction needs a second agent to receive it and a third to be about; the three-fake-agent flow is TestIntroduceSameOwnerAcceptRecordsUsableReference", slots: map[string]string{"TO": "claude", "ABOUT": "agy"}},
+	"T13": {mode: "form", why: "a real acceptance needs an introduction waiting on the board from a second agent", slots: map[string]string{}},
 
 	"P1": {mode: "run", slots: map[string]string{"QUESTION": "Ship it?"}, capture: `(?m)^([0-9a-f]{16,})$`},
 	"P2": {mode: "form", why: "a real run waits for a person to type a value", slots: map[string]string{"WHAT IS NEEDED": "an access token", "NAME": "TOKEN"}},

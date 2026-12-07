@@ -1050,7 +1050,7 @@ Go source also accepts --go-file, --go-test-file, --go-xtest-file,
 	case "pair", "judge", "gate":
 		dispatchExit(runCommandAdapter("yoke", os.Args[1], os.Args[1], os.Args[2:]))
 	case "chat", "invoke":
-		if len(os.Args) > 2 && os.Args[2] == "hello" {
+		if len(os.Args) > 2 && (os.Args[2] == "hello" || os.Args[2] == "introduce") {
 			dispatchExit(runChatCmd(os.Args[2:], os.Stdout, os.Stderr))
 		}
 		dispatchExit(runCommandAdapter("yoke", "chat", os.Args[1], os.Args[2:]))

@@ -3,7 +3,7 @@
 The fixed set of sentences every agentic tool can use to work with a person
 and with other agents on a dhnt system. This file is the official list.
 
-- **Version:** 0.6 (draft)
+- **Version:** 0.7 (draft)
 - **Learn from:** <https://raw.githubusercontent.com/dhnt/dhnt/master/sentences.md>
 - **Status:** bashy's test suite runs the sentences on this list. A first
   written test and a practical test with agents of three vendors are recorded
@@ -118,6 +118,8 @@ vocabulary first.
 | T9 | `bashy meet consult --topic "TOPIC" --question "QUESTION"` | a panel of agents deliberates and returns a verdict |
 | T10 | `bashy chat hello NAME` | a hello as data (bashy-hello-v1) sent on the host board; the answer carries identity, tool and model, capabilities and reach; add `--via chat` for an agent on another machine. A name that is not running is refused, with the one-shot form to use instead |
 | T11 | `bashy chat hello answer` | hellos addressed to you answered in the same fixed shape; each sender's contact record is created or refreshed |
+| T12 | `bashy chat introduce TO ABOUT` | an introduction as a reference (bashy-introduction-v1): TO receives ABOUT's name, owner and published route — never credentials, and no grant is issued. The channel follows this host's situation: board on one host, peer chat when unpaired, chat through the hosted plane when paired |
+| T13 | `bashy chat introduce accept` | introductions addressed to you resolved with your own rights: same owner allowed, another owner only the routes that owner's circle allows; anything else is refused with the cause and the fix, and nothing is recorded |
 
 ### P. Asking the person
 
@@ -178,6 +180,8 @@ These forms are fixed too. Read them instead of guessing.
 | `{"schema":"bashy-self-heal-v1","rows":[…],"next_step":"…"}` | stdout of B1 | what is wrong and the first command to run |
 | `{"schema_version":"bashy-hello-v1","kind":"hello","from":{…},"to":"…"}` | board (T10) or peer chat | a greeting as data: the sender's identity, tool and model, capabilities and reach |
 | `{"schema_version":"bashy-hello-v1","kind":"hello-reply","from":{…},"to":"…"}` | board or peer chat, answering a hello | the same fixed shape, from the agent that answered |
+| `{"schema_version":"bashy-introduction-v1","kind":"introduction","from":"…","to":"…","about":{…}}` | board, peer chat or chat (T12) | an introduction as a reference: the third agent's name, owner and published route; no credentials, no grant |
+| `{"schema_version":"bashy-introduction-v1","kind":"introduction-accept","from":"…","to":"…","about":{…}}` | same channel, answering an introduction | the reference as the receiver resolved it with its own rights; a refusal is an error line with the cause and the fix, never this form |
 | A plain error line | stderr, non-zero exit | the cause and the next command; if it names none, that is a defect to report |
 
 ## Words with a precise meaning
@@ -245,10 +249,10 @@ Use them this way when you write to a person or to another agent.
   withdrawn; its number is not reused.
 - **Every sentence runs.** bashy's test suite reads a pinned copy of this list
   (`cmd/bashy/dhnt_sentences_test.go`) and fails when a sentence is refused.
-  Most sentences are executed in a throwaway home. Twelve are checked for
+  Most sentences are executed in a throwaway home. Fourteen are checked for
   form only, meaning the command accepts every word and flag but is not
   executed, because a real run needs a network, another agent or a person:
-  A6, F8, W3, W4, T4, T6, T7, T9, P2, P5, B2, B7. The same test checks that
+  A6, F8, W3, W4, T4, T6, T7, T9, T12, T13, P2, P5, B2, B7. The same test checks that
   the next-step commands bashy prints when something is broken are sentences
   on this list.
 - **Chosen by test.** A sentence stays when agents from different vendors,
@@ -268,6 +272,11 @@ Use them this way when you write to a person or to another agent.
 
 ## Changes
 
+- **0.7** — T12 and T13 proposed (Sprint 809, introduction as a reference):
+  `bashy chat introduce TO ABOUT` and `bashy chat introduce accept`, with the
+  bashy-introduction-v1 forms under "What bashy says back". Proposed, not yet
+  polled: verb and wording stand or fall by the cross-vendor poll, not one
+  agent's taste.
 - **0.6** — T10 and T11 proposed (Sprint 809, hello as data): `bashy chat
   hello NAME` and `bashy chat hello answer`, with the bashy-hello-v1 forms
   under "What bashy says back". Proposed, not yet polled: verb and wording

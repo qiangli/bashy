@@ -25,7 +25,7 @@ the situation you are in.
 **Official list (learn from this):**
 https://raw.githubusercontent.com/dhnt/dhnt/master/sentences.md
 
-This page carries the short form of list version 0.6, for a machine with no
+This page carries the short form of list version 0.7, for a machine with no
 network. The official list is the authority; when the two differ, the
 official list is right and this page is to be updated.
 
@@ -34,6 +34,15 @@ To greet another agent, say `bashy chat hello NAME`: a hello as data
 capabilities, reach. `bashy chat hello answer` answers the hellos waiting
 for you and records each sender. A tool that is not running cannot answer;
 you are told so and given the one-shot form instead.
+
+To hand another agent a way to reach a third, say `bashy chat introduce
+TO ABOUT`: an introduction as a reference (bashy-introduction-v1) — ABOUT's
+name, owner and published route, never credentials, and no grant is issued.
+The receiver accepts with `bashy chat introduce accept`, resolving the
+reference with its own rights: same owner allowed, another owner only what
+that owner's circle allows, and anything else refused with the cause and
+the fix. The channel follows the host's situation: board on one host, peer
+chat when unpaired, chat through the hosted plane when paired.
 
 ## Start with these ten
 
