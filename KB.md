@@ -2,7 +2,7 @@
 
 Check these before you start — they may save you a failed approach:
 
-- [repo/page] Repeat full POSIX Profile D tests: kit application, baseline reuse and annual renewal — Public S575 full Profile D engineering playbook: licensed kit application, exact separated Bash/Coreutils baseline, isolated native preparation, Go-only providers, original 117-target / 9,337-TP launch, verified retention and owned venue cleanup; repeat tests  (kb:full-profile-d-posix-runbook)
+- [repo/page] Register a Bash# example command from the release source pin (one .bsh = command + skill) — Find and register Bashy's shipped Bash# example scripts as commands with bashy src fetch + bashy commands add, so the script and its embedded skill guide match the installed release — WHEN a runbook step is already covered  (kb:register-a-bash-example-command-from-the-release-source-pin)
 
 More: `bashy kb search <query>` (or `bashy kb show <slug>`).
 
