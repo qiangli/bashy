@@ -57,3 +57,25 @@ func TestLeakIsReportedUpTheChainWithoutTheValue(t *testing.T) {
 		t.Errorf("no fallback command when the alert fails: %s", out.String())
 	}
 }
+
+// A leak on a cross-host send is described as leaving the host, not as a
+// board post, and still never carries the value.
+func TestReportLeakToChainNamesACrossHostSurface(t *testing.T) {
+	var got ask.NeedSpec
+	old := leakRaiseNeed
+	leakRaiseNeed = func(spec ask.NeedSpec) (ask.Request, error) { got = spec; return ask.Request{}, nil }
+	defer func() { leakRaiseNeed = old }()
+	var out bytes.Buffer
+	reportLeakToChain(&out, bus.LeakReport{Surface: "peer", From: "worker", To: "other@host", Names: []string{"DEPLOY_TOKEN"}})
+	for _, want := range []string{"in a peer message to another host", "worker", "DEPLOY_TOKEN", "other@host", "before it was sent", "rotate"} {
+		if !strings.Contains(got.Title, want) {
+			t.Errorf("title %q lacks %q", got.Title, want)
+		}
+	}
+	if strings.Contains(got.Title, "host board") || len(got.Refs) != 0 {
+		t.Errorf("a cross-host leak was described as a board post: %q refs=%v", got.Title, got.Refs)
+	}
+	if got.Key != "leak:worker:DEPLOY_TOKEN" || got.Urgency != "urgent" {
+		t.Errorf("key=%q urgency=%q", got.Key, got.Urgency)
+	}
+}

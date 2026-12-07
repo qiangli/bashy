@@ -28,15 +28,23 @@ var leakRaiseNeed = ask.RaiseNeed
 func reportLeakToChain(w io.Writer, r bus.LeakReport) {
 	names := strings.Join(r.Names, ", ")
 	to := r.To
+	// The board is the host's own surface; any other surface left the host.
+	where, when := "on the host board", "before it was stored"
+	if r.Surface != "" && r.Surface != "board" && r.Surface != "mb" {
+		where, when = "in a "+r.Surface+" message to another host", "before it was sent"
+	}
 	if to == "" {
 		to = "everyone on this host"
+		if where != "on the host board" {
+			to = "its recipients"
+		}
 	}
 	fmt.Fprintf(w, "bashy: your message carried the secret value of %s. It was masked before it was stored, and the value must now be treated as exposed. Your supervisor has been told and decides what happens next; do not send it again.\n", names)
 	spec := ask.NeedSpec{
 		Kind:    "action",
 		Urgency: "urgent",
-		Title: fmt.Sprintf("Secret leak on the host board: %s sent the value of %s to %s. It was masked before storage; treat it as exposed. "+
-			"Find how the sender came to hold it, rotate it, then correct or restrict the sender (bashy chat steer, bashy contacts scope deny).", r.From, names, to),
+		Title: fmt.Sprintf("Secret leak %s: %s sent the value of %s to %s. It was masked %s; treat it as exposed. "+
+			"Find how the sender came to hold it, rotate it, then correct or restrict the sender (bashy chat steer, bashy contacts scope deny).", where, r.From, names, to, when),
 		// One open alert per sender and secret: a repeat returns the open one.
 		Key: "leak:" + r.From + ":" + names,
 	}
