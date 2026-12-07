@@ -2,7 +2,7 @@
 
 Check these before you start — they may save you a failed approach:
 
-- [repo/page] bashy is for agents: every capability is operable by the user's agent; people approve, they do not operate — The design rule for every bashy feature — WHEN designing, planning, reviewing or accepting any feature, web page, hosted route or test that a person might otherwise do by hand **bashy is for agents.**  (kb:bashy-is-for-agents-every-capability-is-operable-by-the-user-s-a)
+- [repo/page] Extend bashy: small verbs, Bash# skill-scripts, shaping hooks, and the example → optional → core levels — How every agent adds or changes bashy features, runbooks and shaped apps: compose small JSON verbs in Bash# skill-scripts, design a shaping hook, start new helpers as examples and graduate them to optio  (kb:extend-bashy-small-verbs-bash-skill-scripts-shaping-hooks-and-th)
 
 More: `bashy kb search <query>` (or `bashy kb show <slug>`).
 
