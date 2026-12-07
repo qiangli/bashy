@@ -137,21 +137,41 @@ broken_commands() {
     done
 }
 
+# is_default NAME: the release source lists NAME as a default command.
+is_default() {
+    [ -f "$(defaults_script)" ] || return 1
+    while IFS= read -r line; do
+        case "$line" in "$1|"*|"DEFAULT_COMMANDS=\"$1|"*) return 0 ;; esac
+    done < "$(defaults_script)"
+    return 1
+}
+
 check_commands() {
     broken=$(broken_commands)
     if [ -z "$broken" ]; then
         row "registered commands" ok "every registered script exists" ""
         return
     fi
-    n=0
-    list=
+    n=0; list=; other=0; others=; first=
     while IFS= read -r name; do
         [ -n "$name" ] || continue
-        n=$((n + 1))
-        [ "$n" -gt 6 ] || list="$list $name"
+        if is_default "$name"; then
+            n=$((n + 1))
+            [ "$n" -gt 6 ] || list="$list $name"
+        else
+            other=$((other + 1))
+            [ -n "$first" ] || first=$name
+            [ "$other" -gt 6 ] || others="$others $name"
+        fi
     done <<< "$broken"
     [ "$n" -le 6 ] || list="$list ..."
-    row "registered commands" repair "$n registered to a script that is gone:$list" "$PROG fix"
+    [ "$other" -le 6 ] || others="$others ..."
+    if [ "$n" -gt 0 ]; then
+        row "default commands" repair "$n registered to a script that is gone:$list" "$PROG fix"
+    fi
+    if [ "$other" -gt 0 ]; then
+        row "other commands" check "$other registered to a script that is gone and not default commands, so bashy cannot restore them:$others; remove each, or register it again with its script" "bashy commands rm $first"
+    fi
 }
 
 check_outpost() {
