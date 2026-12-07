@@ -7,7 +7,7 @@ status: assigned
 priority: p1
 created: 2026-12-07T13:09:13.181006Z
 weave: 39
-assignee: muse-wonder
+assignee: claude-fable5.2
 sprint: 809
 sprint_id: 26f045c7-76e7-5005-87c6-c130df37150b
 sprint_title: 'Discover, connect, collaborate: one view and one step for every agent tool on a host'
