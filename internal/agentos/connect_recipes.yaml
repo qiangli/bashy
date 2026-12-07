@@ -412,9 +412,9 @@ muse:
   reference: https://dev.meta.ai/products/connectors
   note: The hosted settings have no custom connector URL field. An owner can apply for the Meta AI Connectors preview.
   cli:
-    settings_file: .muse/settings.json
+    settings_file: .config/muse/settings.json
     server_map: mcpServers
-    entry: {type: streamable_http, url: "{endpoint}"}
+    entry: {type: streamable-http, url: "{endpoint}"}
   steps:
     - {instruction: Open Meta AI Connectors and choose “Apply for early access”. If accepted follow the developer onboarding and invite testers.}
   free_tier:

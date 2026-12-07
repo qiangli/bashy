@@ -271,6 +271,31 @@ func TestGatewayConnectCatalogLevels(t *testing.T) {
 	}
 }
 
+func TestGatewayConnectCatalogCLISettingsPathMatchesInstaller(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("XDG_CONFIG_HOME", "")
+	recipes, err := readConnectRecipes(connectRecipes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, ok := recipes["muse"]
+	if !ok || r.CLI == nil {
+		t.Fatalf("muse CLI route missing: %+v", r.CLI)
+	}
+	if r.CLI.Entry["type"] != "streamable-http" || r.CLI.Entry["url"] != "{endpoint}" || r.CLI.ServerMap != "mcpServers" {
+		t.Errorf("muse CLI entry = %+v, want type streamable-http with the endpoint under mcpServers", r.CLI)
+	}
+	catalogPath := filepath.Join(home, r.CLI.SettingsFile)
+	if installerPath := museMCPConfigPath(false); catalogPath != installerPath {
+		t.Errorf("catalog settings path %q != installer settings path %q; they must not drift", catalogPath, installerPath)
+	}
+	if !strings.HasSuffix(filepath.ToSlash(r.CLI.SettingsFile), "muse/settings.json") {
+		t.Errorf("catalog settings_file %q, want muse/settings.json under the config home", r.CLI.SettingsFile)
+	}
+}
+
 func TestGatewayConnectCatalogSurfaceSchema(t *testing.T) {
 	recipes, err := readConnectRecipes(connectRecipes)
 	if err != nil {
