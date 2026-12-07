@@ -9,7 +9,7 @@
 #   onboard pair [--code <code>] [--name <host>]
 #   onboard accept [<id>] [--circle <c>]
 #   onboard attach [<satellite>]
-##   onboard connect <site-mcp-url> [--account <ref>] [--json]
+#   onboard connect <site-mcp-url> [--account <ref>] [--json]
 #   onboard tray
 #   onboard status
 #
