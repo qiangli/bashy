@@ -3,9 +3,11 @@ id: c62b312cd452
 kind: test
 title: 'connect 12: the journey as one unattended test: register, explore, hello, collaborate, introduction across the three situations'
 seq: 3439
-status: todo
+status: assigned
 priority: p1
 created: 2026-12-07T13:09:13.181006Z
+weave: 39
+assignee: muse-wonder
 sprint: 809
 sprint_id: 26f045c7-76e7-5005-87c6-c130df37150b
 sprint_title: 'Discover, connect, collaborate: one view and one step for every agent tool on a host'

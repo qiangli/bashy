@@ -3,9 +3,11 @@ id: 19e77a121bb5
 kind: feature
 title: 'live D: the digest: one message to the person saying what ran, what changed and what needs them'
 seq: 3449
-status: todo
+status: assigned
 priority: p2
 created: 2026-12-07T17:06:37.509981Z
+weave: 38
+assignee: codex-9b722181
 sprint: 810
 sprint_id: 7efa9bea-0d4d-5c35-b3e5-09cce6f17976
 sprint_title: 'genie as the live agent: duties on the steward''s tick, quiet unless needed'
