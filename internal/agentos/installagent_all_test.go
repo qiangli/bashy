@@ -66,12 +66,15 @@ func TestInstallAgentAllTableMatchesWriters(t *testing.T) {
 			if _, ok := hookWriters()[name]; !ok {
 				t.Fatalf("%s table says hooks but no hook writer", name)
 			}
-			if spec.HookKind == "" {
-				t.Fatalf("%s supports hooks so it must carry HookKind: %+v", name, spec)
+			if spec.HookKind == "" || spec.HookFallback != "" || spec.HookLimit != "" {
+				t.Fatalf("%s supports hooks so it must carry HookKind only: %+v", name, spec)
 			}
 		} else {
 			if _, ok := hookWriters()[name]; ok {
 				t.Fatalf("%s table omits hooks but hookWriters carries an entry", name)
+			}
+			if spec.HookKind != "" || spec.HookFallback == "" || spec.HookLimit == "" {
+				t.Fatalf("%s omits hooks so it must state HookFallback and HookLimit: %+v", name, spec)
 			}
 		}
 	}
@@ -165,7 +168,7 @@ func TestInstallAgentAllInstallCheckUninstallRoundTrip(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("--all --check code=%d out=%s", code, out)
 	}
-	for _, want := range []string{"shell: wired", "mcp: wired", "hooks: not supported", "skill: wired"} {
+	for _, want := range []string{"shell: wired", "mcp: wired", "hooks: not supported — fallback:", "next bashy inbox", "skill: wired"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("check output missing %q: %s", want, out)
 		}

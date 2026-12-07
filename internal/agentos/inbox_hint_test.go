@@ -717,11 +717,42 @@ func TestCodexHookBlockRoundTrip(t *testing.T) {
 }
 
 func TestHookWriterRejectsNonHookAgents(t *testing.T) {
-	if rc := dispatchInstallAgentHooks("opencode", "/bin/bashy", "", false, false, false, false); rc != 1 {
+	oldErr := os.Stderr
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.Stderr = w
+	errDone := make(chan string)
+	go func() {
+		var buf bytes.Buffer
+		_, _ = buf.ReadFrom(r)
+		errDone <- buf.String()
+	}()
+	rc := dispatchInstallAgentHooks("opencode", "/bin/bashy", "", false, false, false, false)
+	_ = w.Close()
+	os.Stderr = oldErr
+	errOut := <-errDone
+	if rc != 1 {
 		t.Errorf("opencode hooks must be an explicit unsupported error, got %d", rc)
 	}
-	if rc := dispatchInstallAgentHooks("claude", "/bin/bashy", "alice", false, true, false, false); rc != 0 {
-		t.Errorf("dry-run must succeed, got %d", rc)
+	for _, want := range []string{"fallback:", "next bashy inbox", "fix:"} {
+		if !strings.Contains(errOut, want) {
+			t.Errorf("opencode --hooks stderr %q missing %q", errOut, want)
+		}
+	}
+
+	out, checkRC := captureHookStdout(t, func() int {
+		return dispatchInstallAgentHooks("opencode", "/bin/bashy", "", false, false, false, true)
+	})
+	if checkRC != 1 || !strings.Contains(out, "opencode hooks: not supported — fallback:") {
+		t.Errorf("opencode --hooks --check rc=%d out=%q", checkRC, out)
+	}
+
+	if _, dryRC := captureHookStdout(t, func() int {
+		return dispatchInstallAgentHooks("claude", "/bin/bashy", "alice", false, true, false, false)
+	}); dryRC != 0 {
+		t.Errorf("dry-run must succeed, got %d", dryRC)
 	}
 }
 

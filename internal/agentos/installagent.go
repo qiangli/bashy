@@ -103,12 +103,16 @@ offers a command hook (claude: SessionStart + UserPromptSubmit in settings.json;
 codex: SessionStart + UserPromptSubmit inline hooks in config.toml; agy:
 SessionStart + PreInvocation in hooks.json using --format inject-steps; muse:
 SessionStart + UserPromptSubmit in muse/settings.json, or .muse/hooks.json with
---project). The hook runs bashy inbox-hook read-only: one model-visible unread
-hint when mail waits, quiet otherwise ({} under inject-steps, empty stdout
-under additional-context), and it never consumes mail. This is not the MCP
-skill export and not generic notify: it is the inbox turn hook. Codex lists new
-hooks for trust review (/hooks) before they first run; approve them there (or
-run that session with --dangerously-bypass-hook-trust).
+--project). opencode has no turn-boundary command hook in opencode.json
+(AGENTS.md loads once at session start; plugins run in the shared background
+server), so its fallback is the stderr unread hint on the next bashy command and
+reading the message at the tool's next bashy inbox. The hook runs bashy
+inbox-hook read-only: one model-visible unread hint when mail waits, quiet
+otherwise ({} under inject-steps, empty stdout under additional-context), and it
+never consumes mail. This is not the MCP skill export and not generic notify: it
+is the inbox turn hook. Codex lists new hooks for trust review (/hooks) before
+they first run; approve them there (or run that session with
+--dangerously-bypass-hook-trust).
 
 --mcp registers "bashy mcp serve" as an MCP server with the agent (claude: via
 the claude CLI "mcp add" command; codex: ~/.codex/config.toml mcp_servers;
@@ -1612,6 +1616,15 @@ func dispatchInstallAgentHooks(name, shell, as string, project, dryRun, uninstal
 	}
 	w, ok := hookWriters()[name]
 	if !ok {
+		if spec, hasSpec := agentAllSpecs[name]; hasSpec && spec.HookFallback != "" {
+			if check {
+				fmt.Printf("install-agent: %s hooks: %s\n", name, formatPartCheckStatus(spec, partHooks, partStatusNotSupported))
+				return 1
+			}
+			fmt.Fprintf(os.Stderr, "install-agent: %s has no turn-boundary command hook (supported: %s) — fallback: %s (limit: %s); fix: run `bashy install-agent %s --all` so waiting mail is hinted on shell commands and read at the session's next `bashy inbox`\n",
+				name, supportedHookAgentsList(), spec.HookFallback, spec.HookLimit, name)
+			return 1
+		}
 		fmt.Fprintf(os.Stderr, "install-agent: no inbox-hook writer for %q (supported: %s); fix: run `bashy install-agent %s --all` to wire its supported parts\n", name, supportedHookAgentsList(), name)
 		return 1
 	}
@@ -2132,9 +2145,12 @@ const (
 
 var allInstallParts = []installAgentPart{partShell, partMCP, partHooks, partSkill}
 
-// agentAllSpecs is the data table of which parts each agent supports. No
-// branch on an agent name elsewhere selects parts; install/check/uninstall
-// dispatch through the existing shell/MCP/hook writers by part.
+// agentAllSpecs is the data table of which parts each agent supports and how
+// a message reaches a running session (either a real hook point via HookKind,
+// paired with partHooks and a hookWriters entry, or a stated fallback and its
+// limit via HookFallback + HookLimit). No branch on an agent name elsewhere
+// selects parts or fallback prose; install/check/uninstall dispatch through
+// the existing shell/MCP/hook writers by part.
 type agentAllSpec struct {
 	Parts     []installAgentPart
 	SkillTool string // fleet tool name for the skill export ("" = same as agent)
@@ -2143,6 +2159,10 @@ type agentAllSpec struct {
 	ShellLogin bool
 	// HookKind names the native turn/invocation hook point when partHooks is supported.
 	HookKind string
+	// HookFallback and HookLimit state how mail reaches a running session and
+	// what its limit is when the tool has no usable turn command hook.
+	HookFallback string
+	HookLimit    string
 }
 
 func homeJoin(parts ...string) string {
@@ -2173,7 +2193,9 @@ var agentAllSpecs = map[string]agentAllSpec{
 		},
 	},
 	"opencode": {
-		Parts: []installAgentPart{partShell, partMCP, partSkill},
+		Parts:        []installAgentPart{partShell, partMCP, partSkill},
+		HookFallback: "stderr unread hint on the next bashy command; the message is read at the tool's next bashy inbox",
+		HookLimit:    "opencode.json has no turn command hook (AGENTS.md loads once at session start; plugins run in the shared background server), so mail waits until the session runs a bashy command or bashy inbox",
 		SkillRoot: func(project bool) string {
 			if project {
 				return filepath.Join(".opencode", "skills")
@@ -2200,8 +2222,14 @@ var agentAllSpecs = map[string]agentAllSpec{
 }
 
 func formatPartCheckStatus(spec agentAllSpec, p installAgentPart, status string) string {
-	if p == partHooks && spec.HookKind != "" {
+	if p != partHooks {
+		return status
+	}
+	if spec.HookKind != "" {
 		return status + " — " + spec.HookKind
+	}
+	if spec.HookFallback != "" {
+		return status + " — fallback: " + spec.HookFallback + " (limit: " + spec.HookLimit + ")"
 	}
 	return status
 }
@@ -2536,15 +2564,17 @@ var installAgentOrder = []string{"claude", "opencode", "agy", "muse", "codex"}
 // tool whose shell is wired can still lack the MCP server, the inbox hook or
 // the skill.
 type installAgentRow struct {
-	Name      string            `json:"name"`
-	Installed bool              `json:"installed"`
-	Wired     bool              `json:"wired"`
-	Error     string            `json:"error,omitempty"`
-	Parts     map[string]string `json:"parts,omitempty"`
-	HookKind  string            `json:"hook_kind,omitempty"`
-	Connected bool              `json:"connected"`
-	Next      string            `json:"next,omitempty"`
-	SignIn    string            `json:"sign_in,omitempty"`
+	Name         string            `json:"name"`
+	Installed    bool              `json:"installed"`
+	Wired        bool              `json:"wired"`
+	Error        string            `json:"error,omitempty"`
+	Parts        map[string]string `json:"parts,omitempty"`
+	HookKind     string            `json:"hook_kind,omitempty"`
+	HookFallback string            `json:"hook_fallback,omitempty"`
+	HookLimit    string            `json:"hook_limit,omitempty"`
+	Connected    bool              `json:"connected"`
+	Next         string            `json:"next,omitempty"`
+	SignIn       string            `json:"sign_in,omitempty"`
 	// ThisSession marks the tool the calling session runs under, so an agent
 	// reading the status knows which row is its own.
 	ThisSession bool `json:"this_session,omitempty"`
@@ -2736,6 +2766,8 @@ func agentStatusRows(installers map[string]agentInstaller, shell string) []insta
 		}
 		if spec, ok := agentAllSpecs[name]; ok {
 			row.HookKind = spec.HookKind
+			row.HookFallback = spec.HookFallback
+			row.HookLimit = spec.HookLimit
 		}
 		if parts, complete := agentPartStatuses(name, shell, false); parts != nil {
 			row.Parts = parts
@@ -2829,6 +2861,11 @@ func printAgentStatus(w io.Writer, rows []installAgentRow, shell string) {
 		fmt.Fprintf(w, "\nconnect what is missing: %s   (preview: add --dry-run)\n", next)
 	} else {
 		fmt.Fprint(w, "\nevery installed tool is connected\n")
+	}
+	for _, row := range rows {
+		if row.Installed && row.HookFallback != "" {
+			fmt.Fprintf(w, "next step for %s mail (no turn hook): %s\n", row.Name, row.HookFallback)
+		}
 	}
 	fmt.Fprint(w, "one part of one tool: bashy install-agent <agent> [--mcp|--hooks]   sign-in state: add --sign-in   session identity: bashy agent whoami\n")
 	printSituation(w, currentSituation())
