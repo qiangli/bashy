@@ -310,9 +310,7 @@ gemini:
   level_note: 'Docs claim, re-checked 2026-12-03 on Google’s help page: custom MCP app connects; the live re-check is owed after the next release train.'
   settings: https://gemini.google.com/apps
   reference: https://support.google.com/gemini/answer/17209137?hl=en
-  note: Connected Apps availability depends on account eligibility and History.
-  cli:
-    argv: [gemini, mcp, add, --scope, user, --transport, http, bashy-shapeware, "{endpoint}"]
+  note: Connected Apps availability depends on account eligibility and History. Remote sign-in is unverified (G2 and G2h).
   steps:
     - {instruction: Open the Gemini connectors page (gemini.google.com/apps opens Connectors) and choose “+ Custom”.}
     - {instruction: In “Connect to an MCP server” paste the MCP server URL and leave Client ID and Client secret empty.}
@@ -342,22 +340,6 @@ gemini:
     clients: [Gemini]
     prefill: unchecked
   surfaces:
-    - id: terminal
-      door: both
-      elicitation: unverified
-      cards: unverified
-      push: "no"
-      install: L0. Configure a stdio server for bashy mcp serve or add the gateway URL with gemini mcp add.
-      verified: docs 2026-12-06
-      sources: ["https://geminicli.com/docs/tools/mcp-server/"]
-    - id: desktop-chat
-      door: remote
-      elicitation: unverified
-      cards: unverified
-      push: "no"
-      install: L0. Designed only. When a custom connector is available, the hub serves the account seat product@<profile-id>.
-      verified: docs 2026-12-06
-      sources: ["https://support.google.com/gemini/answer/17209137?hl=en"]
     - id: web
       door: remote
       elicitation: unverified
@@ -374,6 +356,19 @@ gemini:
       install: L1. Use the custom app added on the web in the same Gemini account.
       verified: docs 2026-12-06
       sources: ["https://support.google.com/gemini/answer/17209137?hl=en"]
+  not_targeted:
+    - tool: Gemini CLI (gemini-cli)
+      reason: superseded
+      verified: docs 2026-12-04
+      sources: [https://geminicli.com/docs/tools/mcp-server/]
+    - tool: Antigravity IDE
+      reason: superseded
+      verified: docs 2026-12-04
+      sources: [https://antigravity.google/docs/]
+    - tool: SSE and httpUrl
+      reason: deprecated
+      verified: docs 2026-12-04
+      sources: [https://antigravity.google/docs/mcp/]
 spark:
   title: Gemini Spark
   level: L1
@@ -691,9 +686,9 @@ agy:
   title: Antigravity CLI
   level: L0
   kind: cli
-  level_note: 'Catalog entry added: the gateway endpoint is written to the recorded MCP config; no live connect claimed. Docs 2026-12-03.'
+  level_note: Local stdio and loopback HTTP verified with agy 1.5.25 on macOS arm64, 2026-12-06 (story 9a47658f9127). Remote sign-in remains unverified (G2 and G2h).
   reference: https://antigravity.google/docs/mcp/
-  note: A remote server must use Streamable HTTP with the endpoint under serverUrl; url and the legacy httpUrl load no tools. For the local server instead, `bashy install-agent agy --mcp` writes `bashy mcp serve`.
+  note: Use serverUrl or url for Streamable HTTP. For local stdio, `bashy install-agent agy --mcp` configures `bashy mcp serve`.
   cli:
     settings_file: .gemini/config/mcp_config.json
     server_map: mcpServers
@@ -709,14 +704,6 @@ agy:
       elicitation: unverified
       cards: unverified
       push: "no"
-      install: L0. Configure the bashy stdio command or the hub serverUrl in Antigravity MCP settings.
-      verified: docs 2026-12-06
-      sources: ["https://antigravity.google/docs/mcp/"]
-    - id: desktop-agent
-      door: both
-      elicitation: unverified
-      cards: unverified
-      push: "no"
-      install: L0. Configure the bashy stdio command or the hub serverUrl in Antigravity MCP settings.
-      verified: docs 2026-12-06
+      install: L0. Local stdio and loopback HTTP verified with agy 1.5.25 on macOS arm64, 2026-12-06 (story 9a47658f9127). Remote sign-in remains unverified (G2 and G2h). Use the stdio command or a loopback serverUrl in the terminal.
+      verified: live 2026-12-06
       sources: ["https://antigravity.google/docs/mcp/"]
