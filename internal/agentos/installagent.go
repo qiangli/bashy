@@ -2603,7 +2603,8 @@ type installAgentEnvelope struct {
 }
 
 // hostSituation says how far this host's agents can reach: only this host
-// (no outpost), other machines peer to peer (an unpaired outpost), or the
+// (no outpost), finding other machines on the network (an unpaired outpost:
+// it discovers them, but a message to them needs pairing), or the
 // owner's circles through the account (a paired outpost). For each it names
 // the commands that find and message an agent there, so an agent does not
 // have to work out which verbs apply.
@@ -2618,7 +2619,7 @@ type hostSituation struct {
 
 type situationCommands struct {
 	Find    string `json:"find_agents"`
-	Message string `json:"message_agent"`
+	Message string `json:"message_agent,omitempty"`
 }
 
 type outpostCheckRow struct {
@@ -2648,7 +2649,7 @@ var installAgentOutpostRows = func() ([]outpostCheckRow, error) {
 func classifySituation(rows []outpostCheckRow, probeErr error) *hostSituation {
 	here := situationCommands{Find: "bashy agent list", Message: `bashy mb send AGENT "TEXT"`}
 	sit := &hostSituation{Name: "none", ThisHost: here,
-		Unlock: "bashy outpost check", Unlocks: "agents on your other machines, peer to peer"}
+		Unlock: "bashy outpost check", Unlocks: "finding your other machines on this network; a message to them also needs pairing"}
 	if probeErr != nil {
 		sit.Detail = "could not read the outpost check (" + probeErr.Error() + "); agents on this host can still work together"
 		return sit
@@ -2665,9 +2666,12 @@ func classifySituation(rows []outpostCheckRow, probeErr error) *hostSituation {
 		sit.Detail = "outpost is installed but not running: agents here reach each other only on this host"
 	case !ok("pairing"):
 		sit.Name = "peer"
-		sit.Detail = "outpost is running and not paired: agents reach other machines on your network peer to peer"
-		sit.Elsewhere = &situationCommands{Find: "bashy peer peers", Message: "bashy peer chat --help"}
-		sit.Unlock, sit.Unlocks = "bashy onboard", "agents and people in your circles, through your account"
+		// An unpaired outpost discovers machines on the network, but its direct
+		// chat needs a ticket the hosted plane signs, so nothing can be sent
+		// until the outpost is paired (outpost docs/peer-chat-unpaired-proof.md).
+		sit.Detail = "outpost is running and not paired: agents can find other machines on your network, but cannot message them until this outpost is paired"
+		sit.Elsewhere = &situationCommands{Find: "bashy peer peers list"}
+		sit.Unlock, sit.Unlocks = "bashy onboard", "messages to agents on your other machines, and to agents and people in your circles, through your account"
 	default:
 		sit.Name = "paired"
 		// The pairing row also names the account; keep the host name only.
@@ -2694,7 +2698,11 @@ func printSituation(w io.Writer, sit *hostSituation) {
 	fmt.Fprintf(w, "\nsituation: %s — %s\n", sit.Name, sit.Detail)
 	fmt.Fprintf(w, "  agents on this host   find: %-22s message: %s\n", sit.ThisHost.Find, sit.ThisHost.Message)
 	if sit.Elsewhere != nil {
-		fmt.Fprintf(w, "  agents elsewhere      find: %-22s message: %s\n", sit.Elsewhere.Find, sit.Elsewhere.Message)
+		message := sit.Elsewhere.Message
+		if message == "" {
+			message = "not until paired"
+		}
+		fmt.Fprintf(w, "  agents elsewhere      find: %-22s message: %s\n", sit.Elsewhere.Find, message)
 	}
 	if sit.Unlock != "" {
 		fmt.Fprintf(w, "  to reach %s: %s\n", sit.Unlocks, sit.Unlock)

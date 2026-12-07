@@ -3,7 +3,7 @@
 The fixed set of sentences every agentic tool can use to work with a person
 and with other agents on a dhnt system. This file is the official list.
 
-- **Version:** 0.8 (draft)
+- **Version:** 0.9 (draft)
 - **Learn from:** <https://raw.githubusercontent.com/dhnt/dhnt/master/sentences.md>
 - **Status:** bashy's test suite runs the sentences on this list. A first
   written test and a practical test with agents of three vendors are recorded
@@ -122,7 +122,7 @@ vocabulary first.
 | T9 | `bashy meet consult --topic "TOPIC" --question "QUESTION"` | a panel of agents deliberates and returns a verdict |
 | T10 | `bashy chat hello NAME` | a hello as data (bashy-hello-v1) sent on the host board; the answer carries identity, tool and model, capabilities and reach; add `--via chat` for an agent on another machine. A name that is not running is refused, with the one-shot form to use instead |
 | T11 | `bashy chat hello answer` | hellos addressed to you answered in the same fixed shape; each sender's contact record is created or refreshed |
-| T12 | `bashy chat introduce TO ABOUT` | an introduction as a reference (bashy-introduction-v1): TO receives ABOUT's name, owner and published route — never credentials, and no grant is issued. The channel follows this host's situation: board on one host, peer chat when unpaired, chat through the hosted plane when paired |
+| T12 | `bashy chat introduce TO ABOUT` | an introduction as a reference (bashy-introduction-v1): TO receives ABOUT's name, owner and published route — never credentials, and no grant is issued. The channel follows this host's situation: the host board on one host or with an unpaired outpost, chat through the hosted plane when paired |
 | T13 | `bashy chat introduce accept` | introductions addressed to you resolved with your own rights: same owner allowed, another owner only the routes that owner's circle allows; anything else is refused with the cause and the fix, and nothing is recorded |
 
 ### P. Asking the person
@@ -201,7 +201,7 @@ Use them this way when you write to a person or to another agent.
 | **bashy** | the shell and agent runtime installed on every machine; what you run |
 | **Bash#** | the language sentences are written in: bash, with typed code and fenced blocks |
 | **outpost** | one machine's own agent service. It runs at boot, dials out, and carries what its owner allows |
-| **situation** | how far agents on this host can reach: `none` for this host alone, `peer` for a running unpaired outpost reaching peers on the network, or `paired` for an outpost reaching contacts through the owner’s account |
+| **situation** | how far agents on this host can reach: `none` for this host alone, `peer` for a running unpaired outpost that can find other machines on the network but cannot message them until it is paired, or `paired` for an outpost reaching contacts through the owner’s account |
 | **satellite** | an owner's always-on host where the outposts of one circle meet |
 | **hosted plane** | the sign-in door at ai.dhnt.io: accounts, pairing, who knows whom. It routes requests and does not store your data |
 | **circle** | a set of people an owner has chosen to share with |
@@ -277,6 +277,7 @@ Use them this way when you write to a person or to another agent.
 
 ## Changes
 
+- **0.9** — a correction, no new sentence: an unpaired outpost finds other machines on the network but cannot message them until it is paired (its direct chat needs a ticket the hosted plane signs). The word situation and the description of T12 said otherwise.
 - **0.8** — A7 to A10 cover tool connections, the home survey, connecting the tools found and who an agent can reach.
 
 - **0.7** — T12 and T13 proposed (Sprint 809, introduction as a reference):

@@ -11,7 +11,7 @@ tags:
     - language
     - agents
 status: candidate
-evidence: '2026-12-07: list version 0.8; every sentence is run or form-checked by cmd/bashy/dhnt_sentences_test.go (Sprint 809)'
+evidence: '2026-12-07: list version 0.9; every sentence is run or form-checked by cmd/bashy/dhnt_sentences_test.go (Sprint 809)'
 source:
     tool: claude-ebee7905
 created: "2026-12-07T11:44:13Z"
@@ -25,7 +25,7 @@ the situation you are in.
 **Official list (learn from this):**
 https://raw.githubusercontent.com/dhnt/dhnt/master/sentences.md
 
-This page carries the short form of list version 0.8, for a machine with no
+This page carries the short form of list version 0.9, for a machine with no
 network. The official list is the authority; when the two differ, the
 official list is right and this page is to be updated.
 

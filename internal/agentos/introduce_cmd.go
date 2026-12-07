@@ -96,7 +96,11 @@ func viaForSituation(sit *hostSituation) string {
 	}
 	switch sit.Name {
 	case "peer":
-		return "peer"
+		// An unpaired outpost finds machines on the network but cannot send
+		// to them (its direct chat needs pairing), so an introduction made
+		// there travels on the host board. --via peer still names the peer
+		// channel for outposts that can use it.
+		return "board"
 	case "paired":
 		return "chat"
 	default:

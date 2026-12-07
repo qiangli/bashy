@@ -152,8 +152,8 @@ func TestIntroduceSituationChannelFollowsStory7Table(t *testing.T) {
 		t.Fatalf("no outpost via = %q, want board", got)
 	}
 	peer := classifySituation([]outpostCheckRow{{Item: "installed", Status: "ok"}, {Item: "daemon", Status: "ok"}, {Item: "pairing", Status: "action"}}, nil)
-	if got := viaForSituation(peer); got != "peer" {
-		t.Fatalf("unpaired via = %q, want peer (situation b)", got)
+	if got := viaForSituation(peer); got != "board" {
+		t.Fatalf("unpaired via = %q, want board (an unpaired outpost cannot send)", got)
 	}
 	paired := classifySituation([]outpostCheckRow{{Item: "installed", Status: "ok"}, {Item: "daemon", Status: "ok"}, {Item: "pairing", Status: "ok"}}, nil)
 	if got := viaForSituation(paired); got != "chat" {
