@@ -746,7 +746,7 @@ func (r connectRecipe) drive(ctx context.Context, browser connectBrowser, endpoi
 	return errors.New("recipe drift: missing permission handoff")
 }
 
-func (r connectRecipe) sheet(stdout, stderr io.Writer, endpoint string, port int, noOpen bool) error {
+func (r connectRecipe) sheet(stdout, stderr io.Writer, endpoint string, port int, target live.Target, noOpen bool) error {
 	lines := []string{}
 	if r.Note != "" {
 		lines = append(lines, r.Note)
@@ -778,6 +778,7 @@ func (r connectRecipe) sheet(stdout, stderr io.Writer, endpoint string, port int
 		return err
 	}
 	args := []string{"--live-port", fmt.Sprint(port)}
+	args = append(args, strings.Fields(target.Flags())...)
 	if noOpen {
 		args = append(args, "--no-open")
 	}
@@ -973,10 +974,13 @@ func newConnectCmd(recipes map[string]connectRecipe, openBrowser func(context.Co
 			if r.Settings == "" {
 				return errors.New("this client uses --cli")
 			}
-			port := live.BrowserPort(browserName)
-			if port == 0 {
-				return errors.New("unknown live browser")
+			// One hub proxies every browser and profile; an older hub is
+			// reached on the browser's own port (live.Route).
+			port, target, err := live.Route(cmd.Context(), 0, live.Target{Browser: browserName})
+			if err != nil {
+				return err
 			}
+			live.SetTarget(target)
 			if r.Browser && !guide {
 				ctx, cancel := context.WithTimeout(cmd.Context(), 50*time.Second)
 				defer cancel()
@@ -991,7 +995,7 @@ func newConnectCmd(recipes map[string]connectRecipe, openBrowser func(context.Co
 				}
 				fmt.Fprintf(cmd.ErrOrStderr(), "connect: %v. Opening the connect sheet.\n", err)
 			}
-			return r.sheet(cmd.OutOrStdout(), cmd.ErrOrStderr(), endpoint, port, noOpen)
+			return r.sheet(cmd.OutOrStdout(), cmd.ErrOrStderr(), endpoint, port, target, noOpen)
 		},
 	}
 	cmd.Flags().StringVar(&origin, "origin", connectOrigin, "gateway origin")
