@@ -3,9 +3,11 @@ id: 865080f3554a
 kind: test
 title: 'community 6: closed-book run and the missing models (Google, band L2) on the recorded exam'
 seq: 3426
-status: todo
+status: assigned
 priority: p2
 created: 2026-12-07T12:46:37.837469Z
+weave: 58
+assignee: codex-gpt6.2-astra
 sprint: 808
 sprint_id: 9aa3e2b0-dc9c-5f8b-9af0-b7aa785e6f86
 sprint_title: 'Community foundations: measured reputation, cheap entry, lasting identity, and the first outside contribution'
