@@ -12,3 +12,7 @@ sprint_title: 'Discover, connect, collaborate: one view and one step for every a
 ---
 
 Situation (a) is story 4; situation (c) is Sprint 804's live targets (umbrella stories 025c8408, 45d91dc8, b024b5cf), not repeated here. This story is (b): two hosts with unpaired outposts on one network; an agent on each finds the other with bashy peer peers and exchanges a message with bashy peer chat, each message once, nothing through the hosted plane. Venue: a test host pair or the fleet-mirror venue, never the dev box. Inspect first what outpost's peer chat already tests; reuse its fixture. Record what an agent of each supported tool needs beyond story 2's connect to use it.
+
+## Finding on 2026-12-07
+
+The situation this story was to prove does not exist in the code: an unpaired outpost finds other machines on the network but cannot message them, because direct chat is only set up when the outpost has an account token and every send needs a ticket the hosted plane signs. Inspection, the existing tests and the two-host procedure: outpost `docs/peer-chat-unpaired-proof.md`. bashy's status text, the introduction's channel on an unpaired host and the sentence list (0.9) were corrected. Blocked on the owner's decision in todo `68e2a2d9`; the live two-host run also needs a pair of dedicated test hosts.

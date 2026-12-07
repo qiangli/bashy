@@ -95,6 +95,8 @@ Both muse events fired with its echo provider. The agy event names and settings 
 
 bashy supports git, go, node, npm, npx, pnpm, yarn, python, pip, uv, cargo, rustc, rustup, zig, cmake, clang, curl, mise and pwsh. The survey lists which the computer has of its own. The rest need no install: run the name inside bashy, or `bashy NAME`, and bashy provides it on first use.
 
-## What is not verified
+## What is verified, and what is not
 
-The survey, `--apply` and the hand-off were tested with stand-ins for bashy and the tools in a throwaway home. No vendor agent has yet been handed the job for real, and how well agents of each vendor act on this page has not been measured.
+Measured on 2026-12-07: four agents of two vendors (two codex models, two muse models), given only this page, wrote the right commands in a sandbox home for nine situations: look, connect after the person's yes, look again, follow a partly connected tool's own next step, leave a planted credential file unread, leave startup files alone, use a toolchain bashy provides, ask whether a look is due, hand the job over. A fifth agent (agy) gave no reply in time. Record: `docs/wakeup-guide-practical-test-2026-12-07` in the dhnt language repository.
+
+Not verified: agents running the commands with their own shell tools; a real tool's own sign-in and settings (the test used stand-ins); genie handed the job for real; a model from Google, a weak model or a free one.
