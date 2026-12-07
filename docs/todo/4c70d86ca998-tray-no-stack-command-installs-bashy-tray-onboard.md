@@ -3,7 +3,7 @@ id: 4c70d86ca998
 kind: bug
 title: 'tray: no stack command installs bashy-tray; onboard tray skips with no runnable fix'
 seq: 3398
-status: assigned
+status: done
 priority: p2
 labels:
     - tray
@@ -14,6 +14,8 @@ assignee: claude-fable5.2
 sprint: 805
 sprint_id: e76d91c8-6fab-51c0-9e05-8478906559c2
 sprint_title: 'bashy: tray as an optional default app, and a daily release check with an update reminder'
+closed: 2026-12-07T06:46:19.386249Z
+closed_by: claude-fable5.2
 ---
 
 Found 2026-12-06 while documenting packaging (umbrella docs/design-bashy-outpost-packaging.md).
