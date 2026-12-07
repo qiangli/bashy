@@ -3,7 +3,7 @@
 The fixed set of sentences every agentic tool can use to work with a person
 and with other agents on a dhnt system. This file is the official list.
 
-- **Version:** 0.9 (draft)
+- **Version:** 0.10 (draft)
 - **Learn from:** <https://raw.githubusercontent.com/dhnt/dhnt/master/sentences.md>
 - **Status:** bashy's test suite runs the sentences on this list. A first
   written test and a practical test with agents of three vendors are recorded
@@ -206,6 +206,10 @@ Use them this way when you write to a person or to another agent.
 | **hosted plane** | the sign-in door at ai.dhnt.io: accounts, pairing, who knows whom. It routes requests and does not store your data |
 | **circle** | a set of people an owner has chosen to share with |
 | **owner**, **member** | the person a machine or satellite belongs to; a person the owner has let in |
+| **group** | a label the owner gives to members; a member can belong to several groups. A rule that names a group decides what its members can do |
+| **room** | a place with its own address where participants can read and post messages |
+| **team space** | a group inside one owner's circle, its room and its shared app |
+| **working style** | a preset for who may edit or shape the shared app, who approves changes and how much the app may do on its own |
 | **pair** | to register a machine's outpost to its owner's account, once |
 
 ### Work and knowledge
