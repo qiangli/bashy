@@ -135,6 +135,15 @@ func runStewardSupervisor(ctx context.Context, errW io.Writer, opt stewardStartO
 
 	fmt.Fprintf(errW, "steward: %s is live; reachable on bus %s\n", sess.Agent, sess.Topic)
 
+	// Duties belong to the supervisor's tenure and keep their schedule through
+	// an in-place agent switch. Cancel and join before wrapping up the seat.
+	dutyCtx, stopDuties := context.WithCancel(stopCtx)
+	defer stopDuties()
+	var dutyWG sync.WaitGroup
+	if len(stewardDuties) > 0 {
+		dutyWG.Go(func() { watchStewardDuties(dutyCtx, errW, stewardDuties) })
+	}
+
 	var stopReason string
 	for {
 		bgCtx, stopBG := context.WithCancel(stopCtx)
@@ -153,10 +162,14 @@ func runStewardSupervisor(ctx context.Context, errW io.Writer, opt stewardStartO
 
 		reason, req := stewardWatch(stopCtx, bgCtx, &bgWG, errW, agentSession, sess, opt)
 		stopBG()
+		switching := req != nil && req.Action == stewardControlSwitch
+		if !switching {
+			stopDuties()
+		}
 		bgWG.Wait()
 		stopReason = reason
 
-		if req == nil || req.Action != stewardControlSwitch {
+		if !switching {
 			break
 		}
 		// SWITCH IN PLACE: same supervisor, same seat, same epoch.
@@ -169,10 +182,14 @@ func runStewardSupervisor(ctx context.Context, errW io.Writer, opt stewardStartO
 			stopReason = "switch failed and the previous agent could not be relaunched"
 			out := &stewardStopOutcome{Agent: sess.Agent, StoppedAt: time.Now().UTC(), Detail: stopReason,
 				NoteWritten: res.NoteWritten, NoteID: res.NoteID, NoteBy: res.NoteBy, NoteDetail: res.NoteDetail}
+			stopDuties()
+			dutyWG.Wait()
 			return stewardStandDown(errW, sess, opt, stopReason, out)
 		}
 		agentSession = next
 	}
+
+	dutyWG.Wait()
 
 	// The agent is still up here — that is the point of sessCtx — so the
 	// wrap-up has somebody to ask. endSession fires on the deferred cancel,

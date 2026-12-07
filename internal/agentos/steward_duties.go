@@ -1,0 +1,143 @@
+// Copyright (c) 2025 qiangli
+// See LICENSE for licensing information
+
+package agentos
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"time"
+
+	"github.com/qiangli/yoke/pkg/atlas"
+)
+
+var stewardDutyPoll = 5 * time.Second
+
+type stewardDuty struct {
+	Name     string
+	Command  []string // arguments to the running bashy binary
+	Interval time.Duration
+	Timeout  time.Duration
+	Effects  []string
+}
+
+// The catalog is compiled in. Duty logic and authorization for changing
+// effects are separate additions.
+var (
+	stewardDuties      = []stewardDuty{}
+	executeStewardDuty = runStewardDuty
+)
+
+type stewardDutyRun struct {
+	Name       string    `json:"name"`
+	StartedAt  time.Time `json:"started_at"`
+	FinishedAt time.Time `json:"finished_at"`
+	Effects    []string  `json:"effects"`
+	ExitStatus int       `json:"exit_status"`
+	TimedOut   bool      `json:"timed_out"`
+}
+
+type stewardDutySchedule struct {
+	duties []stewardDuty
+	due    []time.Time
+	now    func() time.Time
+	run    func(context.Context, stewardDuty) int
+}
+
+func newStewardDutySchedule(duties []stewardDuty, now func() time.Time, run func(context.Context, stewardDuty) int) *stewardDutySchedule {
+	s := &stewardDutySchedule{duties: duties, due: make([]time.Time, len(duties)), now: now, run: run}
+	start := now().UTC()
+	for i, duty := range duties {
+		s.due[i] = start.Add(duty.Interval)
+	}
+	return s
+}
+
+func (s *stewardDutySchedule) check(ctx context.Context, journal *json.Encoder) error {
+	// Compare wall time, which includes suspend even when Go's monotonic clock
+	// stops during sleep. One snapshot defines the list due on this tick.
+	now := s.now().UTC()
+	for i, duty := range s.duties {
+		if ctx.Err() != nil {
+			return nil
+		}
+		if now.Before(s.due[i]) {
+			continue
+		}
+		run := stewardDutyRun{Name: duty.Name, StartedAt: s.now().UTC(), Effects: duty.Effects}
+		dutyCtx, cancel := context.WithTimeout(ctx, duty.Timeout)
+		run.ExitStatus = s.run(dutyCtx, duty)
+		run.TimedOut = errors.Is(dutyCtx.Err(), context.DeadlineExceeded)
+		cancel()
+		run.FinishedAt = s.now().UTC()
+		s.due[i] = run.FinishedAt.Add(duty.Interval)
+		if err := journal.Encode(run); err != nil {
+			return fmt.Errorf("could not journal duty %q: %w", duty.Name, err)
+		}
+	}
+	return nil
+}
+
+func watchStewardDuties(ctx context.Context, errW io.Writer, duties []stewardDuty) {
+	dir, err := stewardStateDir()
+	if err != nil {
+		fmt.Fprintf(errW, "steward: duty journal unavailable: %v\n", err)
+		return
+	}
+	file, err := os.OpenFile(filepath.Join(dir, "duty-runs.jsonl"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
+	if err != nil {
+		fmt.Fprintf(errW, "steward: duty journal unavailable: %v\n", err)
+		return
+	}
+	defer file.Close()
+	journal := json.NewEncoder(file)
+	schedule := newStewardDutySchedule(duties, time.Now, executeStewardDuty)
+	tick := time.NewTicker(stewardDutyPoll)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+			if err := schedule.check(ctx, journal); err != nil {
+				fmt.Fprintf(errW, "steward: %v\n", err)
+				return
+			}
+		}
+	}
+}
+
+func runStewardDuty(ctx context.Context, duty stewardDuty) int {
+	// Only explicitly read-only catalog entries may execute in this slice.
+	if len(duty.Command) == 0 || len(duty.Effects) == 0 || slices.ContainsFunc(duty.Effects, func(effect string) bool {
+		return effect != atlas.EffRead
+	}) {
+		return -1
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		return -1
+	}
+	// No terminal input and no output is passed to the agent as instructions.
+	cmd := exec.CommandContext(ctx, exe, duty.Command...)
+	var contain repairContain
+	contain.prepare(cmd)
+	if err := cmd.Start(); err != nil {
+		return -1
+	}
+	if err := contain.attach(cmd); err != nil {
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+		return -1
+	}
+	defer contain.finish()
+	_ = cmd.Wait()
+	return cmd.ProcessState.ExitCode()
+}
