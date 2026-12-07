@@ -20,3 +20,9 @@ Built and merged: a read-only survey at the end of an install (three plain lines
 Measured: four agents of two vendors handled nine of nine scored situations from the kb page alone; agy gave no reply in time. Record: dhnt language repository, `docs/wakeup-guide-practical-test-2026-12-07`.
 
 Open, waiting on the owner: genie handed the job for real on a host (it would change that host's real tool settings), and which parts may be connected with no confirmation.
+
+## Owner decisions, 2026-12-07
+
+- Genie may act on the dev box's real tools, and the installed bashy there may be updated as needed.
+- Connecting with no confirmation is allowed for what auto discovery finds under the same owner, and inside a shared circle or group within its defined scope. The manager keeps one exception: the codex part that changes the login shell is still put to the owner.
+- Metered runs are allowed, kept to a minimum; sandbox and fake-account runs are preferred.

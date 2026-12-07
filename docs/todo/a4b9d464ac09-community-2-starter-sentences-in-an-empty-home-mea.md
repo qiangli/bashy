@@ -56,3 +56,7 @@ Deferring the clone until a wrapper needs to build helps a host with a cached bi
 3. For F2, generate help from each owning command at release build time, or use an equivalent linked command when available. Cover both classic help and the skill text composed from it. A release test should also account for the default update policy and B1's optional outpost release probes.
 
 No single resolver edit supplies the missing executable on a cold installation. Choosing between shipping platform binaries and maintaining linked command parity changes the release contract. Stop here pending that choice. The ten-row network-denied regression and timings on a clean release host remain outstanding.
+
+## Owner decision, 2026-12-07
+
+Option 2: build the starter operations into bashy, as linked fallbacks, following the todo precedent. The owner's limit: a rod, not a fish. Only the minimum the starter sentences need is linked (kb search and retro, inbox read, mb send to a local agent, and their help); every other subcommand keeps today's path. No prebuilt executables are shipped per release.

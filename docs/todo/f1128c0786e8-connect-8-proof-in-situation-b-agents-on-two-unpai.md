@@ -16,3 +16,7 @@ Situation (a) is story 4; situation (c) is Sprint 804's live targets (umbrella s
 ## Finding on 2026-12-07
 
 The situation this story was to prove does not exist in the code: an unpaired outpost finds other machines on the network but cannot message them, because direct chat is only set up when the outpost has an account token and every send needs a ticket the hosted plane signs. Inspection, the existing tests and the two-host procedure: outpost `docs/peer-chat-unpaired-proof.md`. bashy's status text, the introduction's channel on an unpaired host and the sentence list (0.9) were corrected. Blocked on the owner's decision in todo `68e2a2d9`; the live two-host run also needs a pair of dedicated test hosts.
+
+## Owner decision, 2026-12-07
+
+No. Outposts authenticate through the hosted plane to message each other, the same owner's included; direct messaging between unpaired outposts is not to be built. Situation (b) stays "find, not message". What is left of this story: an attempt to message from an unpaired outpost must fail loudly and name pairing as the fix, with a test. No two-host run is needed for that.
