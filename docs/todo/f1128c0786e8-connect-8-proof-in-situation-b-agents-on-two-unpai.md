@@ -3,7 +3,7 @@ id: f1128c0786e8
 kind: test
 title: 'connect 8: proof in situation (b): agents on two unpaired outposts discover and message each other peer to peer'
 seq: 3435
-status: todo
+status: blocked
 priority: p2
 created: 2026-12-07T13:03:20.990314Z
 sprint: 809
