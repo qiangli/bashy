@@ -5,6 +5,7 @@ package agentos
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"flag"
@@ -62,7 +63,7 @@ func dispatchInstallAgent(args []string) int {
 	yes := fs.Bool("yes", false, "perform invasive steps without prompting (codex: attempt chsh)")
 	mcpMode := fs.Bool("mcp", false, "register `bashy mcp serve` with the agent instead of wiring its shell")
 	reviewUser := fs.String("app-approval-user", "", "with codex --mcp or --all: trust this local client to present app approvals for USER")
-	hooksMode := fs.Bool("hooks", false, "install turn-boundary inbox unread hooks (SessionStart + UserPromptSubmit) so the agent sees waiting mail within one turn")
+	hooksMode := fs.Bool("hooks", false, "install turn/invocation-boundary inbox unread hooks so the agent sees waiting mail without polling")
 	asName := fs.String("as", "", "with --hooks: bake this registered bashy identity into the hook command (same as `bashy inbox --as`); without it the hook stays silent unless the session is attributable")
 	allMode := fs.Bool("all", false, "wire every part the agent supports (shell, local MCP server, inbox hook, bashy skill) after one confirmation; with --check report each part, with --uninstall remove exactly those parts")
 	skipShell := fs.Bool("skip-shell", false, "with a named --all: leave shell wiring alone")
@@ -97,13 +98,20 @@ agents:
   muse       Muse          PATH shim dir (~/.bashy/shims), AGENT=muse marker
   codex      Codex CLI     login shell via chsh (reads /etc/passwd; invasive)
 
---hooks installs the native turn-boundary inbox hook both harnesses support
-(claude: SessionStart + UserPromptSubmit settings hooks; codex: SessionStart +
-UserPromptSubmit inline hooks in config.toml). The hook runs bashy inbox-hook
-read-only: one model-visible unread hint when mail waits, silence otherwise,
-and it never consumes mail. This is not the MCP skill export and not generic
-notify: it is the inbox turn hook. Codex lists new hooks for trust review
-(/hooks) before they first run; approve them there (or run that session with
+--hooks installs the native turn/invocation-boundary inbox hook where the tool
+offers a command hook (claude: SessionStart + UserPromptSubmit in settings.json;
+codex: SessionStart + UserPromptSubmit inline hooks in config.toml; agy:
+SessionStart + PreInvocation in hooks.json using --format inject-steps; muse:
+SessionStart + UserPromptSubmit in muse/settings.json, or .muse/hooks.json with
+--project). opencode has no turn-boundary command hook in opencode.json
+(AGENTS.md loads once at session start; plugins run in the shared background
+server), so its fallback is the stderr unread hint on the next bashy command and
+reading the message at the tool's next bashy inbox. The hook runs bashy
+inbox-hook read-only: one model-visible unread hint when mail waits, quiet
+otherwise ({} under inject-steps, empty stdout under additional-context), and it
+never consumes mail. This is not the MCP skill export and not generic notify: it
+is the inbox turn hook. Codex lists new hooks for trust review (/hooks) before
+they first run; approve them there (or run that session with
 --dangerously-bypass-hook-trust).
 
 --mcp registers "bashy mcp serve" as an MCP server with the agent (claude: via
@@ -218,6 +226,10 @@ With no agent, prints the wiring status of every known agent; --json emits it
 		}
 		return dispatchInstallAgentAllTools(os.Stdout, installers, shell, strings.TrimSpace(*asName), *project, *dryRun, *check, *yes)
 	}
+	if name == "" && *hooksMode {
+		fmt.Fprintf(os.Stderr, "install-agent: --hooks needs a tool name; fix: run `bashy install-agent <tool> --hooks` (supported: %s)\n", supportedHookAgentsList())
+		return 2
+	}
 	if name == "" {
 		rows := agentStatusRows(installers, shell)
 		if *signIn {
@@ -267,7 +279,7 @@ With no agent, prints the wiring status of every known agent; --json emits it
 			return 2
 		}
 		if name == "" {
-			fmt.Fprint(os.Stderr, "install-agent: --hooks needs an agent (try: claude codex)\n")
+			fmt.Fprintf(os.Stderr, "install-agent: --hooks needs a tool name; fix: run `bashy install-agent <tool> --hooks` (supported: %s)\n", supportedHookAgentsList())
 			return 2
 		}
 		return dispatchInstallAgentHooks(name, shell, strings.TrimSpace(*asName), *project, *dryRun, *uninstall, *check)
@@ -1520,21 +1532,41 @@ func museMCPWriter() mcpWriter {
 	}, map[string]any{"schema_version": 1})
 }
 
-// --- turn-boundary inbox hooks (Sprint 321) ----------------------------------
+// --- turn-boundary inbox hooks (Sprint 321 / Sprint 809) ---------------------
 
-// inboxHookEvents are the turn-boundary events both harnesses fire and both
-// honor additionalContext for: once per session and once per user turn. Any
-// other event would either not be turn-scoped (PreToolUse) or not
-// model-visible in the same way, so the installer wires exactly these two.
+// inboxHookEvents are the turn-boundary events harnesses on the
+// additional-context contract fire once per session and once per user turn.
 var inboxHookEvents = []string{"SessionStart", "UserPromptSubmit"}
 
-// inboxHookCommand is the exact command a harness hook runs. as is the baked
-// registered identity ("" leaves attribution ambient, in which case the hook
-// stays silent unless the session resolves one itself).
+// agyInboxHookEvents are the lifecycle events Antigravity's hooks.json fires
+// once at session startup and before each model invocation.
+var agyInboxHookEvents = []string{"SessionStart", "PreInvocation"}
+
+const agyInboxHookName = "bashy-inbox"
+
+func quoteHookShellArg(s string) string {
+	if strings.ContainsAny(s, " \t\"'") {
+		return `"` + strings.ReplaceAll(s, `"`, `\"`) + `"`
+	}
+	return s
+}
+
+// inboxHookCommand is the exact command a harness hook runs on the default
+// additional-context contract. as is the baked registered identity ("" leaves
+// attribution ambient, in which case the hook stays silent unless the session
+// resolves one itself).
 func inboxHookCommand(shell, event, as string) string {
-	cmd := shell + " inbox-hook --for " + event
+	return inboxHookCommandWithFormat(shell, "", event, as)
+}
+
+func inboxHookCommandWithFormat(shell, format, event, as string) string {
+	cmd := quoteHookShellArg(shell) + " inbox-hook"
+	if format != "" {
+		cmd += " --format " + format
+	}
+	cmd += " --for " + event
 	if as != "" {
-		cmd += " --as " + as
+		cmd += " --as " + quoteHookShellArg(as)
 	}
 	return cmd
 }
@@ -1555,17 +1587,25 @@ type hookWriter struct {
 
 func hookWriters() map[string]hookWriter {
 	return map[string]hookWriter{
-		"claude": claudeHookWriter(),
-		"codex":  codexHookWriter(),
+		"claude":      claudeHookWriter(),
+		"codex":       codexHookWriter(),
+		"agy":         agyHookWriter("agy"),
+		"antigravity": agyHookWriter("antigravity"),
+		"muse":        museHookWriter(),
 	}
 }
 
-func dispatchInstallAgentHooks(name, shell, as string, project, dryRun, uninstall, check bool) int {
-	w, ok := hookWriters()[name]
-	if !ok {
-		fmt.Fprintf(os.Stderr, "install-agent: no inbox-hook writer for %q (supported: claude codex) — generic notify and the MCP skill export are not inbox hooks\n", name)
-		return 1
+func supportedHookAgentsList() string {
+	var names []string
+	for _, name := range installAgentOrder {
+		if agentAllSpecs[name].supports(partHooks) {
+			names = append(names, name)
+		}
 	}
+	return strings.Join(names, " ")
+}
+
+func dispatchInstallAgentHooks(name, shell, as string, project, dryRun, uninstall, check bool) int {
 	if dryRun && uninstall {
 		fmt.Fprint(os.Stderr, "install-agent: --dry-run cannot be combined with --uninstall\n")
 		return 2
@@ -1574,16 +1614,34 @@ func dispatchInstallAgentHooks(name, shell, as string, project, dryRun, uninstal
 		fmt.Fprint(os.Stderr, "install-agent: --check cannot be combined with --dry-run or --uninstall\n")
 		return 2
 	}
+	w, ok := hookWriters()[name]
+	if !ok {
+		if spec, hasSpec := agentAllSpecs[name]; hasSpec && spec.HookFallback != "" {
+			if check {
+				fmt.Printf("install-agent: %s hooks: %s\n", name, formatPartCheckStatus(spec, partHooks, partStatusNotSupported))
+				return 1
+			}
+			fmt.Fprintf(os.Stderr, "install-agent: %s has no turn-boundary command hook (supported: %s) — fallback: %s (limit: %s); fix: run `bashy install-agent %s --all` so waiting mail is hinted on shell commands and read at the session's next `bashy inbox`\n",
+				name, supportedHookAgentsList(), spec.HookFallback, spec.HookLimit, name)
+			return 1
+		}
+		fmt.Fprintf(os.Stderr, "install-agent: no inbox-hook writer for %q (supported: %s); fix: run `bashy install-agent %s --all` to wire its supported parts\n", name, supportedHookAgentsList(), name)
+		return 1
+	}
 	switch {
 	case dryRun:
 		fmt.Print(w.entry(shell, as, project))
 		return 0
 	case check:
+		detail := ""
+		if spec, hasSpec := agentAllSpecs[name]; hasSpec && spec.HookKind != "" {
+			detail = " — " + spec.HookKind
+		}
 		if err := w.check(shell, as, project); err != nil {
-			fmt.Fprintf(os.Stderr, "install-agent: %s hooks: CHECK FAILED: %v\n", name, err)
+			fmt.Fprintf(os.Stderr, "install-agent: %s hooks: CHECK FAILED%s: %v\n", name, detail, err)
 			return 1
 		}
-		fmt.Printf("install-agent: %s hooks: OK\n", name)
+		fmt.Printf("install-agent: %s hooks: OK%s\n", name, detail)
 		return 0
 	case uninstall:
 		msg, err := w.uninstall(shell, as, project)
@@ -1710,52 +1768,235 @@ func claudeHookElementIsInbox(el any) bool {
 	return false
 }
 
-func claudeHookWriter() hookWriter {
+// settingsHooksWriter installs JSON {"hooks": {"SessionStart": [...],
+// "UserPromptSubmit": [...]}} entries for harnesses that share the
+// hookSpecificOutput.additionalContext settings-hook schema (claude and muse).
+func settingsHooksWriter(name string, pathFn func(bool) string, rootFn func(bool) map[string]any, noteFn func(bool) string) hookWriter {
 	return hookWriter{
 		entry: func(shell, as string, project bool) string {
 			m := map[string]any{}
 			mergeClaudeInboxHooks(m, shell, as)
-			b, _ := json.MarshalIndent(map[string]any{"hooks": m["hooks"]}, "", "  ")
-			scope := claudeSettingsPath(project)
+			doc := map[string]any{"hooks": m["hooks"]}
+			if rootFn != nil {
+				for k, v := range rootFn(project) {
+					doc[k] = v
+				}
+			}
+			b, _ := json.MarshalIndent(doc, "", "  ")
+			scope := pathFn(project)
 			return fmt.Sprintf("# merge into %s under \"hooks\" (existing keys preserved):\n%s\n", scope, b)
 		},
 		install: func(shell, as string, project bool) (string, error) {
-			path := claudeSettingsPath(project)
+			path := pathFn(project)
 			changed := false
-			err := mergeJSONFile(path, func(m map[string]any) {
+			err := mergeMCPSettings(path, func(m map[string]any) {
+				if rootFn != nil {
+					for k, v := range rootFn(project) {
+						if _, ok := m[k]; !ok {
+							m[k] = v
+						}
+					}
+				}
 				changed = mergeClaudeInboxHooks(m, shell, as)
 			})
 			if err != nil {
 				return "", err
 			}
 			if !changed {
-				return fmt.Sprintf("claude: inbox hooks already present in %s", path), nil
+				return fmt.Sprintf("%s: inbox hooks already present in %s", name, path), nil
 			}
-			return fmt.Sprintf("claude: wrote SessionStart + UserPromptSubmit inbox hooks to %s (restart claude to pick them up)", path), nil
+			note := ""
+			if noteFn != nil {
+				note = noteFn(project)
+			}
+			return fmt.Sprintf("%s: wrote SessionStart + UserPromptSubmit inbox hooks to %s%s", name, path, note), nil
 		},
 		uninstall: func(_ string, _ string, project bool) (string, error) {
-			path := claudeSettingsPath(project)
+			path := pathFn(project)
+			if _, err := os.Stat(path); os.IsNotExist(err) {
+				return fmt.Sprintf("%s: no inbox hooks in %s", name, path), nil
+			}
 			changed := false
-			err := mergeJSONFile(path, func(m map[string]any) {
+			err := mergeMCPSettings(path, func(m map[string]any) {
 				changed = stripClaudeInboxHooks(m)
 			})
 			if err != nil {
 				return "", err
 			}
 			if !changed {
-				return fmt.Sprintf("claude: no inbox hooks in %s", path), nil
+				return fmt.Sprintf("%s: no inbox hooks in %s", name, path), nil
 			}
-			return fmt.Sprintf("claude: removed inbox hooks from %s", path), nil
+			return fmt.Sprintf("%s: removed inbox hooks from %s", name, path), nil
 		},
 		check: func(_ string, _ string, project bool) error {
-			path := claudeSettingsPath(project)
+			path := pathFn(project)
 			m, err := readJSONFile(path)
 			if err != nil {
-				return fmt.Errorf("%s: %w", path, err)
+				return fmt.Errorf("%s: %w (fix: run `bashy install-agent %s --hooks [--as NAME]`)", path, err, name)
 			}
 			for _, event := range inboxHookEvents {
 				if !claudeHookHasCommand(m, event) {
-					return fmt.Errorf("%s has no inbox-hook for %s (run `bashy install-agent claude --hooks [--as NAME]`)", path, event)
+					return fmt.Errorf("%s has no inbox-hook for %s (fix: run `bashy install-agent %s --hooks [--as NAME]`)", path, event, name)
+				}
+			}
+			return nil
+		},
+	}
+}
+
+func claudeHookWriter() hookWriter {
+	return settingsHooksWriter("claude", claudeSettingsPath, nil, func(bool) string {
+		return " (restart claude to pick them up)"
+	})
+}
+
+// museHooksConfigPath is Muse's hooks file: user-level in muse/settings.json
+// under the config home (verified with muse 1.4.3 exec --provider echo), or
+// project-level in .muse/hooks.json (loaded when the workspace is trusted;
+// .muse/settings.json is not loaded by Muse).
+func museHooksConfigPath(project bool) string {
+	if project {
+		return filepath.Join(".muse", "hooks.json")
+	}
+	return museMCPConfigPath(false)
+}
+
+func museHookWriter() hookWriter {
+	return settingsHooksWriter("muse", museHooksConfigPath, func(project bool) map[string]any {
+		if project {
+			return nil
+		}
+		return map[string]any{"schema_version": 1}
+	}, func(project bool) string {
+		if project {
+			return " (trust the workspace in muse to load .muse/hooks.json)"
+		}
+		return " (restart muse to pick them up)"
+	})
+}
+
+// agyHooksConfigPath is Antigravity's lifecycle hooks file: user-level at
+// ~/.gemini/config/hooks.json, or per workspace at .agents/hooks.json
+// (documented in Antigravity's built-in agy-customizations/docs/hooks.md).
+func agyHooksConfigPath(project bool) string {
+	if project {
+		return filepath.Join(".agents", "hooks.json")
+	}
+	return homeJoin(".gemini", "config", "hooks.json")
+}
+
+func agyInboxHookSpec(shell, as string) map[string]any {
+	spec := map[string]any{}
+	for _, event := range agyInboxHookEvents {
+		spec[event] = []any{
+			map[string]any{
+				"type":    "command",
+				"command": inboxHookCommandWithFormat(shell, inboxHookFormatInjectSteps, event, as),
+				"timeout": 30,
+			},
+		}
+	}
+	return spec
+}
+
+func agyHookHasCommand(m map[string]any, event string) bool {
+	wantFormat := "--format " + inboxHookFormatInjectSteps
+	wantEvent := "--for " + event
+	for _, raw := range m {
+		spec, _ := raw.(map[string]any)
+		if spec == nil {
+			continue
+		}
+		if enabled, ok := spec["enabled"].(bool); ok && !enabled {
+			continue
+		}
+		arr, _ := spec[event].([]any)
+		for _, h := range arr {
+			hm, _ := h.(map[string]any)
+			if hm == nil {
+				continue
+			}
+			if typ, ok := hm["type"].(string); ok && typ != "" && typ != "command" {
+				continue
+			}
+			cmd, _ := hm["command"].(string)
+			if strings.Contains(cmd, "inbox-hook") && strings.Contains(cmd, wantFormat) && strings.Contains(cmd, wantEvent) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func mergeAgyInboxHooks(m map[string]any, shell, as string) (changed bool) {
+	desired := agyInboxHookSpec(shell, as)
+	if cur, ok := m[agyInboxHookName]; ok {
+		a, err1 := json.Marshal(cur)
+		b, err2 := json.Marshal(desired)
+		if err1 == nil && err2 == nil && bytes.Equal(a, b) {
+			return false
+		}
+	}
+	m[agyInboxHookName] = desired
+	return true
+}
+
+func stripAgyInboxHooks(m map[string]any) (changed bool) {
+	if _, ok := m[agyInboxHookName]; ok {
+		delete(m, agyInboxHookName)
+		return true
+	}
+	return false
+}
+
+func agyHookWriter(name string) hookWriter {
+	return hookWriter{
+		entry: func(shell, as string, project bool) string {
+			m := map[string]any{}
+			mergeAgyInboxHooks(m, shell, as)
+			b, _ := json.MarshalIndent(m, "", "  ")
+			return fmt.Sprintf("# merge into %s (existing named hooks preserved):\n%s\n", agyHooksConfigPath(project), b)
+		},
+		install: func(shell, as string, project bool) (string, error) {
+			path := agyHooksConfigPath(project)
+			changed := false
+			err := mergeMCPSettings(path, func(m map[string]any) {
+				changed = mergeAgyInboxHooks(m, shell, as)
+			})
+			if err != nil {
+				return "", err
+			}
+			if !changed {
+				return fmt.Sprintf("%s: inbox hooks already present in %s", name, path), nil
+			}
+			return fmt.Sprintf("%s: wrote SessionStart + PreInvocation inbox hooks to %s", name, path), nil
+		},
+		uninstall: func(_ string, _ string, project bool) (string, error) {
+			path := agyHooksConfigPath(project)
+			if _, err := os.Stat(path); os.IsNotExist(err) {
+				return fmt.Sprintf("%s: no inbox hooks in %s", name, path), nil
+			}
+			changed := false
+			err := mergeMCPSettings(path, func(m map[string]any) {
+				changed = stripAgyInboxHooks(m)
+			})
+			if err != nil {
+				return "", err
+			}
+			if !changed {
+				return fmt.Sprintf("%s: no inbox hooks in %s", name, path), nil
+			}
+			return fmt.Sprintf("%s: removed inbox hooks from %s", name, path), nil
+		},
+		check: func(_ string, _ string, project bool) error {
+			path := agyHooksConfigPath(project)
+			m, err := readJSONFile(path)
+			if err != nil {
+				return fmt.Errorf("%s: %w (fix: run `bashy install-agent %s --hooks [--as NAME]`)", path, err, name)
+			}
+			for _, event := range agyInboxHookEvents {
+				if !agyHookHasCommand(m, event) {
+					return fmt.Errorf("%s has no enabled inbox-hook (--format %s) for %s (fix: run `bashy install-agent %s --hooks [--as NAME]`)", path, inboxHookFormatInjectSteps, event, name)
 				}
 			}
 			return nil
@@ -1904,15 +2145,24 @@ const (
 
 var allInstallParts = []installAgentPart{partShell, partMCP, partHooks, partSkill}
 
-// agentAllSpecs is the data table of which parts each agent supports. No
-// branch on an agent name elsewhere selects parts; install/check/uninstall
-// dispatch through the existing shell/MCP/hook writers by part.
+// agentAllSpecs is the data table of which parts each agent supports and how
+// a message reaches a running session (either a real hook point via HookKind,
+// paired with partHooks and a hookWriters entry, or a stated fallback and its
+// limit via HookFallback + HookLimit). No branch on an agent name elsewhere
+// selects parts or fallback prose; install/check/uninstall dispatch through
+// the existing shell/MCP/hook writers by part.
 type agentAllSpec struct {
 	Parts     []installAgentPart
 	SkillTool string // fleet tool name for the skill export ("" = same as agent)
 	SkillRoot func(project bool) string
 	// ShellLogin marks agents whose shell part changes the login shell.
 	ShellLogin bool
+	// HookKind names the native turn/invocation hook point when partHooks is supported.
+	HookKind string
+	// HookFallback and HookLimit state how mail reaches a running session and
+	// what its limit is when the tool has no usable turn command hook.
+	HookFallback string
+	HookLimit    string
 }
 
 func homeJoin(parts ...string) string {
@@ -1922,7 +2172,8 @@ func homeJoin(parts ...string) string {
 
 var agentAllSpecs = map[string]agentAllSpec{
 	"claude": {
-		Parts: []installAgentPart{partShell, partMCP, partHooks, partSkill},
+		Parts:    []installAgentPart{partShell, partMCP, partHooks, partSkill},
+		HookKind: "SessionStart + UserPromptSubmit command hook (settings.json)",
 		SkillRoot: func(bool) string {
 			if d := strings.TrimSpace(os.Getenv("CLAUDE_CONFIG_DIR")); d != "" {
 				return filepath.Join(d, "skills")
@@ -1933,6 +2184,7 @@ var agentAllSpecs = map[string]agentAllSpec{
 	"codex": {
 		Parts:      []installAgentPart{partShell, partMCP, partHooks, partSkill},
 		ShellLogin: true,
+		HookKind:   "SessionStart + UserPromptSubmit command hook (config.toml)",
 		SkillRoot: func(bool) string {
 			if d := strings.TrimSpace(os.Getenv("CODEX_HOME")); d != "" {
 				return filepath.Join(d, "skills")
@@ -1941,7 +2193,9 @@ var agentAllSpecs = map[string]agentAllSpec{
 		},
 	},
 	"opencode": {
-		Parts: []installAgentPart{partShell, partMCP, partSkill},
+		Parts:        []installAgentPart{partShell, partMCP, partSkill},
+		HookFallback: "stderr unread hint on the next bashy command; the message is read at the tool's next bashy inbox",
+		HookLimit:    "opencode.json has no turn command hook (AGENTS.md loads once at session start; plugins run in the shared background server), so mail waits until the session runs a bashy command or bashy inbox",
 		SkillRoot: func(project bool) string {
 			if project {
 				return filepath.Join(".opencode", "skills")
@@ -1950,18 +2204,34 @@ var agentAllSpecs = map[string]agentAllSpec{
 		},
 	},
 	"agy": {
-		Parts:     []installAgentPart{partShell, partMCP, partSkill},
+		Parts:     []installAgentPart{partShell, partMCP, partHooks, partSkill},
+		HookKind:  "SessionStart + PreInvocation command hook (hooks.json, inject-steps)",
 		SkillRoot: func(bool) string { return homeJoin(".gemini", "config", "skills") },
 	},
 	"antigravity": {
-		Parts:     []installAgentPart{partShell, partMCP, partSkill},
+		Parts:     []installAgentPart{partShell, partMCP, partHooks, partSkill},
 		SkillTool: "agy",
+		HookKind:  "SessionStart + PreInvocation command hook (hooks.json, inject-steps)",
 		SkillRoot: func(bool) string { return homeJoin(".gemini", "config", "skills") },
 	},
 	"muse": {
-		Parts:     []installAgentPart{partShell, partMCP, partSkill},
+		Parts:     []installAgentPart{partShell, partMCP, partHooks, partSkill},
+		HookKind:  "SessionStart + UserPromptSubmit command hook (muse/settings.json; --project: .muse/hooks.json)",
 		SkillRoot: func(bool) string { return filepath.Join(filepath.Dir(museMCPConfigPath(false)), "skills") },
 	},
+}
+
+func formatPartCheckStatus(spec agentAllSpec, p installAgentPart, status string) string {
+	if p != partHooks {
+		return status
+	}
+	if spec.HookKind != "" {
+		return status + " — " + spec.HookKind
+	}
+	if spec.HookFallback != "" {
+		return status + " — fallback: " + spec.HookFallback + " (limit: " + spec.HookLimit + ")"
+	}
+	return status
 }
 
 func (s agentAllSpec) supports(p installAgentPart) bool {
@@ -2152,7 +2422,7 @@ func dispatchInstallAgentAll(name, shell, as, reviewUser string, project, dryRun
 					failed = true
 				}
 			}
-			fmt.Printf("install-agent: %s %s: %s\n", name, p, status)
+			fmt.Printf("install-agent: %s %s: %s\n", name, p, formatPartCheckStatus(spec, p, status))
 		}
 		if spec.supports(partMCP) && mcpLocalWired(name, project) && remoteBashyConnectorPresent(name, project) {
 			fmt.Printf("install-agent: %s: two doors: both the remote bashy connector and the local bashy MCP server are present; to prefer the local one, disable or remove the remote bashy connector in %s's account/connector settings (or select the local \"bashy\" server there) — bashy did not change your account or connector settings\n", name, name)
@@ -2294,14 +2564,17 @@ var installAgentOrder = []string{"claude", "opencode", "agy", "muse", "codex"}
 // tool whose shell is wired can still lack the MCP server, the inbox hook or
 // the skill.
 type installAgentRow struct {
-	Name      string            `json:"name"`
-	Installed bool              `json:"installed"`
-	Wired     bool              `json:"wired"`
-	Error     string            `json:"error,omitempty"`
-	Parts     map[string]string `json:"parts,omitempty"`
-	Connected bool              `json:"connected"`
-	Next      string            `json:"next,omitempty"`
-	SignIn    string            `json:"sign_in,omitempty"`
+	Name         string            `json:"name"`
+	Installed    bool              `json:"installed"`
+	Wired        bool              `json:"wired"`
+	Error        string            `json:"error,omitempty"`
+	Parts        map[string]string `json:"parts,omitempty"`
+	HookKind     string            `json:"hook_kind,omitempty"`
+	HookFallback string            `json:"hook_fallback,omitempty"`
+	HookLimit    string            `json:"hook_limit,omitempty"`
+	Connected    bool              `json:"connected"`
+	Next         string            `json:"next,omitempty"`
+	SignIn       string            `json:"sign_in,omitempty"`
 	// ThisSession marks the tool the calling session runs under, so an agent
 	// reading the status knows which row is its own.
 	ThisSession bool `json:"this_session,omitempty"`
@@ -2491,6 +2764,11 @@ func agentStatusRows(installers map[string]agentInstaller, shell string) []insta
 		if self, ok := installAgentDetectTool(); ok && self == name {
 			row.ThisSession = true
 		}
+		if spec, ok := agentAllSpecs[name]; ok {
+			row.HookKind = spec.HookKind
+			row.HookFallback = spec.HookFallback
+			row.HookLimit = spec.HookLimit
+		}
 		if parts, complete := agentPartStatuses(name, shell, false); parts != nil {
 			row.Parts = parts
 			row.Connected = row.Installed && complete
@@ -2584,6 +2862,11 @@ func printAgentStatus(w io.Writer, rows []installAgentRow, shell string) {
 	} else {
 		fmt.Fprint(w, "\nevery installed tool is connected\n")
 	}
+	for _, row := range rows {
+		if row.Installed && row.HookFallback != "" {
+			fmt.Fprintf(w, "next step for %s mail (no turn hook): %s\n", row.Name, row.HookFallback)
+		}
+	}
 	fmt.Fprint(w, "one part of one tool: bashy install-agent <agent> [--mcp|--hooks]   sign-in state: add --sign-in   session identity: bashy agent whoami\n")
 	printSituation(w, currentSituation())
 }
@@ -2608,7 +2891,7 @@ func dispatchInstallAgentAllTools(w io.Writer, installers map[string]agentInstal
 		parts, complete := agentPartStatuses(name, shell, project)
 		if check {
 			for _, p := range allInstallParts {
-				fmt.Fprintf(w, "install-agent: %s %s: %s\n", name, p, parts[string(p)])
+				fmt.Fprintf(w, "install-agent: %s %s: %s\n", name, p, formatPartCheckStatus(spec, p, parts[string(p)]))
 			}
 		}
 		if complete {

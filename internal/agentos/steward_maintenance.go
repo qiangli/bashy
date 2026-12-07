@@ -132,7 +132,7 @@ func maintenanceToolPaths(name string) []string {
 	case "opencode":
 		return append(paths, opencodeConfigPath(false))
 	case "agy":
-		return append(paths, agyMCPConfigPath(false), shimDir())
+		return append(paths, agyMCPConfigPath(false), agyHooksConfigPath(false), shimDir())
 	case "muse":
 		return append(paths, museMCPConfigPath(false), shimDir())
 	}

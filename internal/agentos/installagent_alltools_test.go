@@ -227,3 +227,59 @@ func TestInstallAgentWorkerSignIn(t *testing.T) {
 		}
 	}
 }
+
+func TestInstallAgentHooklessFallbackInStatusView(t *testing.T) {
+	setupAllHome(t)
+	shell := fakeAllShell(t)
+	withFakeSelfExe(t)
+	onlyInstalled(t, "opencode")
+
+	// Before connecting: JSON row states fallback + limit and no pretend hook;
+	// text status view writes the fallback in its next-step block.
+	env := statusEnvelope(t, shell)
+	oc := rowNamed(t, env, "opencode")
+	if oc.Parts["hooks"] != "not supported" || oc.HookKind != "" {
+		t.Fatalf("opencode must not carry a pretend hook: %+v", oc)
+	}
+	if !strings.Contains(oc.HookFallback, "next bashy inbox") || oc.HookLimit == "" {
+		t.Fatalf("opencode row missing stated fallback/limit: %+v", oc)
+	}
+	var text bytes.Buffer
+	printAgentStatus(&text, agentStatusRows(agentInstallers(false), shell), shell)
+	for _, want := range []string{
+		"connect what is missing: bashy install-agent opencode --all",
+		"next step for opencode mail (no turn hook):",
+		"the message is read at the tool's next bashy inbox",
+	} {
+		if !strings.Contains(text.String(), want) {
+			t.Fatalf("unconnected status view missing %q:\n%s", want, text.String())
+		}
+	}
+
+	// After connecting: next_step is empty in JSON, and text status keeps the
+	// mail fallback beside "every installed tool is connected".
+	if out, code := captureInstallAgentStdout(t, func() int {
+		return dispatchInstallAgent([]string{"opencode", "--all", "--yes"})
+	}); code != 0 {
+		t.Fatalf("opencode --all --yes exited %d:\n%s", code, out)
+	}
+	text.Reset()
+	printAgentStatus(&text, agentStatusRows(agentInstallers(false), shell), shell)
+	for _, want := range []string{
+		"every installed tool is connected",
+		"next step for opencode mail (no turn hook):",
+		"the message is read at the tool's next bashy inbox",
+	} {
+		if !strings.Contains(text.String(), want) {
+			t.Fatalf("connected status view missing %q:\n%s", want, text.String())
+		}
+	}
+
+	// When no hookless tool is installed, no fallback line clutters the status view.
+	onlyInstalled(t, "agy")
+	text.Reset()
+	printAgentStatus(&text, agentStatusRows(agentInstallers(false), shell), shell)
+	if strings.Contains(text.String(), "no turn hook") {
+		t.Fatalf("hookless fallback printed when opencode is not installed:\n%s", text.String())
+	}
+}

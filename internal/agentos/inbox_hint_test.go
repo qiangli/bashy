@@ -336,6 +336,12 @@ func TestSniffHookEventBothCasings(t *testing.T) {
 	if got := sniffHookEvent([]byte(`{"hookEventName":"UserPromptSubmit","prompt":"hi"}`)); got != "UserPromptSubmit" {
 		t.Errorf("camel UserPromptSubmit: %q", got)
 	}
+	if got := sniffHookEvent([]byte(`{"hookEventName":"PreInvocation","invocationNum":2}`)); got != "PreInvocation" {
+		t.Errorf("camel PreInvocation: %q", got)
+	}
+	if got := sniffHookEvent([]byte(`{"hook_event_name":"preinvocation"}`)); got != "PreInvocation" {
+		t.Errorf("lower preinvocation: %q", got)
+	}
 	if got := sniffHookEvent([]byte(`{"hookEventName":"Stop"}`)); got != "Stop" {
 		t.Errorf("passthrough event: %q", got)
 	}
@@ -412,6 +418,82 @@ func TestInboxHookEmptyStaysSilent(t *testing.T) {
 	}
 	if stdout.String() != "" {
 		t.Fatalf("empty inbox must stay silent on stdout: %q", stdout.String())
+	}
+}
+
+func TestInboxHookInjectStepsEnvelopeAndQuietObject(t *testing.T) {
+	isolateUnifiedInbox(t)
+	isolateHintState(t)
+	reader := inboxTestReader
+
+	// 1. Unknown --format fails closed with cause and fix on stderr.
+	var stdout, stderr bytes.Buffer
+	if rc := dispatchInboxHookTo([]string{"--format", "bogus"}, nil, &stdout, &stderr); rc != 2 {
+		t.Fatalf("unknown format rc=%d, want 2", rc)
+	}
+	if !strings.Contains(stderr.String(), "fix:") || stdout.Len() != 0 {
+		t.Fatalf("unknown format stderr=%q stdout=%q", stderr.String(), stdout.String())
+	}
+
+	// 2. Empty inbox emits {} so Antigravity's protojson parser always gets an object.
+	stdout.Reset()
+	stderr.Reset()
+	if rc := dispatchInboxHookTo([]string{"--as", reader, "--format", "inject-steps"}, strings.NewReader(`{"hookEventName":"PreInvocation","invocationNum":1}`), &stdout, &stderr); rc != 0 {
+		t.Fatalf("empty inject-steps rc=%d stderr=%q", rc, stderr.String())
+	}
+	if strings.TrimSpace(stdout.String()) != "{}" {
+		t.Fatalf("empty inject-steps stdout=%q, want {}", stdout.String())
+	}
+
+	// 3. Seeded mail emits injectSteps[0].systemMessage.systemMessage without consuming mail.
+	seedHintMail(t, reader)
+	stdout.Reset()
+	if rc := dispatchInboxHookTo([]string{"--as", reader, "--format", "inject-steps"}, strings.NewReader(`{"hookEventName":"PreInvocation","invocationNum":1}`), &stdout, &stderr); rc != 0 {
+		t.Fatalf("seeded inject-steps rc=%d stderr=%q", rc, stderr.String())
+	}
+	var env struct {
+		InjectSteps []struct {
+			SystemMessage struct {
+				SystemMessage string `json:"systemMessage"`
+			} `json:"systemMessage"`
+		} `json:"injectSteps"`
+	}
+	if err := json.Unmarshal([]byte(strings.TrimSpace(stdout.String())), &env); err != nil {
+		t.Fatalf("decode injectSteps envelope: %v (%q)", err, stdout.String())
+	}
+	if len(env.InjectSteps) != 1 {
+		t.Fatalf("want 1 injected step, got %+v", env)
+	}
+	gotHint := env.InjectSteps[0].SystemMessage.SystemMessage
+	for _, want := range []string{"2 unread", "mb:", "conductor", "bashy inbox"} {
+		if !strings.Contains(gotHint, want) {
+			t.Errorf("injectSteps systemMessage %q missing %q", gotHint, want)
+		}
+	}
+	if got := bus.SeenSeq(reader); got != 0 {
+		t.Fatalf("inject-steps hook consumed mail: SeenSeq=%d", got)
+	}
+
+	// 4. Duplicate invocation in the same turn emits {}.
+	stdout.Reset()
+	if rc := dispatchInboxHookTo([]string{"--as", reader, "--format", "inject-steps"}, strings.NewReader(`{"hookEventName":"PreInvocation"}`), &stdout, &stderr); rc != 0 {
+		t.Fatalf("duplicate inject-steps rc=%d", rc)
+	}
+	if strings.TrimSpace(stdout.String()) != "{}" {
+		t.Fatalf("duplicate inject-steps must emit {}, got %q", stdout.String())
+	}
+
+	// 5. Kill switches and retired principals still emit {} on stdout under inject-steps.
+	t.Setenv("BASHY_CHAT_INBOX", "off")
+	stdout.Reset()
+	if rc := dispatchInboxHookTo([]string{"--as", reader, "--format", "inject-steps"}, nil, &stdout, &stderr); rc != 0 || strings.TrimSpace(stdout.String()) != "{}" {
+		t.Fatalf("BASHY_CHAT_INBOX=off inject-steps: rc=%d stdout=%q", rc, stdout.String())
+	}
+	t.Setenv("BASHY_CHAT_INBOX", "")
+	t.Setenv("BASHY_PRINCIPAL", "dhnt:agent/retired-gone")
+	stdout.Reset()
+	if rc := dispatchInboxHookTo([]string{"--format", "inject-steps"}, nil, &stdout, &stderr); rc != 0 || strings.TrimSpace(stdout.String()) != "{}" {
+		t.Fatalf("retired principal inject-steps: rc=%d stdout=%q", rc, stdout.String())
 	}
 }
 
@@ -635,11 +717,305 @@ func TestCodexHookBlockRoundTrip(t *testing.T) {
 }
 
 func TestHookWriterRejectsNonHookAgents(t *testing.T) {
-	if rc := dispatchInstallAgentHooks("opencode", "/bin/bashy", "", false, false, false, false); rc != 1 {
+	oldErr := os.Stderr
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.Stderr = w
+	errDone := make(chan string)
+	go func() {
+		var buf bytes.Buffer
+		_, _ = buf.ReadFrom(r)
+		errDone <- buf.String()
+	}()
+	rc := dispatchInstallAgentHooks("opencode", "/bin/bashy", "", false, false, false, false)
+	_ = w.Close()
+	os.Stderr = oldErr
+	errOut := <-errDone
+	if rc != 1 {
 		t.Errorf("opencode hooks must be an explicit unsupported error, got %d", rc)
 	}
-	if rc := dispatchInstallAgentHooks("claude", "/bin/bashy", "alice", false, true, false, false); rc != 0 {
-		t.Errorf("dry-run must succeed, got %d", rc)
+	for _, want := range []string{"fallback:", "next bashy inbox", "fix:"} {
+		if !strings.Contains(errOut, want) {
+			t.Errorf("opencode --hooks stderr %q missing %q", errOut, want)
+		}
+	}
+
+	out, checkRC := captureHookStdout(t, func() int {
+		return dispatchInstallAgentHooks("opencode", "/bin/bashy", "", false, false, false, true)
+	})
+	if checkRC != 1 || !strings.Contains(out, "opencode hooks: not supported — fallback:") {
+		t.Errorf("opencode --hooks --check rc=%d out=%q", checkRC, out)
+	}
+
+	if _, dryRC := captureHookStdout(t, func() int {
+		return dispatchInstallAgentHooks("claude", "/bin/bashy", "alice", false, true, false, false)
+	}); dryRC != 0 {
+		t.Errorf("dry-run must succeed, got %d", dryRC)
+	}
+}
+
+func setupHookTestHome(t *testing.T) (home, shell string) {
+	t.Helper()
+	home = t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, "xdg"))
+	t.Setenv("BASHY_SHIM_DIR", filepath.Join(home, "shims"))
+	shell = filepath.Join(t.TempDir(), "bashy")
+	if err := os.WriteFile(shell, []byte("#!/bin/sh\necho ok\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("BASHY_SELF", shell)
+	t.Setenv("BASHY_PREFS", "")
+	return home, shell
+}
+
+func captureHookStdout(t *testing.T, fn func() int) (string, int) {
+	t.Helper()
+	old := os.Stdout
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.Stdout = w
+	done := make(chan string)
+	go func() {
+		var buf bytes.Buffer
+		_, _ = buf.ReadFrom(r)
+		done <- buf.String()
+	}()
+	code := fn()
+	_ = w.Close()
+	os.Stdout = old
+	return <-done, code
+}
+
+func TestAgyHooksInstallCheckUninstallAndDryRun(t *testing.T) {
+	for _, project := range []bool{false, true} {
+		name := "user"
+		if project {
+			name = "project"
+		}
+		t.Run(name, func(t *testing.T) {
+			_, shell := setupHookTestHome(t)
+			if project {
+				ws := t.TempDir()
+				origWD, err := os.Getwd()
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Chdir(ws); err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() { _ = os.Chdir(origWD) })
+			}
+
+			path := agyHooksConfigPath(project)
+			// Dry-run prints the entry and writes nothing.
+			args := []string{"agy", "--hooks", "--as", "alice"}
+			if project {
+				args = append(args, "--project")
+			}
+			out, code := captureHookStdout(t, func() int {
+				return dispatchInstallAgent(append(append([]string{}, args...), "--dry-run"))
+			})
+			if code != 0 || !strings.Contains(out, `"bashy-inbox"`) || !strings.Contains(out, "--format inject-steps --for PreInvocation --as alice") {
+				t.Fatalf("agy dry-run code=%d out=%s", code, out)
+			}
+			if _, err := os.Stat(path); !os.IsNotExist(err) {
+				t.Fatalf("dry-run created %s", path)
+			}
+
+			// Seed a fake settings file with an existing named hook that must survive.
+			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			seed := `{"lint-checker":{"PostToolUse":[{"matcher":"run_command","hooks":[{"command":"./lint.sh"}]}]}}` + "\n"
+			if err := os.WriteFile(path, []byte(seed), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if rc := dispatchInstallAgentHooks("agy", shell, "", project, false, false, true); rc == 0 {
+				t.Fatal("check before install unexpectedly succeeded")
+			}
+
+			// Install merges bashy-inbox alongside lint-checker and is idempotent.
+			out, code = captureHookStdout(t, func() int {
+				return dispatchInstallAgent(args)
+			})
+			if code != 0 || !strings.Contains(out, "SessionStart + PreInvocation") {
+				t.Fatalf("agy install code=%d out=%s", code, out)
+			}
+			out, code = captureHookStdout(t, func() int {
+				return dispatchInstallAgent(args)
+			})
+			if code != 0 || !strings.Contains(out, "already present") {
+				t.Fatalf("agy second install code=%d out=%s", code, out)
+			}
+
+			checkArgs := []string{"agy", "--hooks", "--check"}
+			if project {
+				checkArgs = append(checkArgs, "--project")
+			}
+			out, code = captureHookStdout(t, func() int {
+				return dispatchInstallAgent(checkArgs)
+			})
+			if code != 0 || !strings.Contains(out, "agy hooks: OK") || !strings.Contains(out, "PreInvocation") {
+				t.Fatalf("agy check code=%d out=%s", code, out)
+			}
+
+			doc, err := readJSONFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if doc["lint-checker"] == nil {
+				t.Fatalf("agy install clobbered sibling named hook: %v", doc)
+			}
+			// Disabling bashy-inbox makes --check report missing.
+			doc[agyInboxHookName].(map[string]any)["enabled"] = false
+			rawDisabled, err := json.Marshal(doc)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, append(rawDisabled, '\n'), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if rc := dispatchInstallAgentHooks("agy", shell, "", project, false, false, true); rc == 0 {
+				t.Fatal("disabled agy hook passed --check")
+			}
+
+			// Uninstall removes bashy-inbox and preserves lint-checker.
+			unArgs := []string{"agy", "--hooks", "--uninstall"}
+			if project {
+				unArgs = append(unArgs, "--project")
+			}
+			out, code = captureHookStdout(t, func() int {
+				return dispatchInstallAgent(unArgs)
+			})
+			if code != 0 || !strings.Contains(out, "removed inbox hooks") {
+				t.Fatalf("agy uninstall code=%d out=%s", code, out)
+			}
+			doc, err = readJSONFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if doc[agyInboxHookName] != nil || doc["lint-checker"] == nil {
+				t.Fatalf("agy uninstall post-state wrong: %v", doc)
+			}
+			if rc := dispatchInstallAgentHooks("agy", shell, "", project, false, false, true); rc == 0 {
+				t.Fatal("agy check passed after uninstall")
+			}
+		})
+	}
+}
+
+func TestMuseHooksInstallCheckUninstallAndDryRun(t *testing.T) {
+	for _, project := range []bool{false, true} {
+		name := "user"
+		if project {
+			name = "project"
+		}
+		t.Run(name, func(t *testing.T) {
+			_, shell := setupHookTestHome(t)
+			if project {
+				ws := t.TempDir()
+				origWD, err := os.Getwd()
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Chdir(ws); err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() { _ = os.Chdir(origWD) })
+			}
+
+			path := museHooksConfigPath(project)
+			args := []string{"muse", "--hooks", "--as", "bob"}
+			if project {
+				args = append(args, "--project")
+			}
+			out, code := captureHookStdout(t, func() int {
+				return dispatchInstallAgent(append(append([]string{}, args...), "--dry-run"))
+			})
+			if code != 0 || !strings.Contains(out, "--for UserPromptSubmit --as bob") {
+				t.Fatalf("muse dry-run code=%d out=%s", code, out)
+			}
+			if _, err := os.Stat(path); !os.IsNotExist(err) {
+				t.Fatalf("dry-run created %s", path)
+			}
+
+			// Seed fake settings file with sibling keys and unrelated PreToolUse hook.
+			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			seed := `{"keep":true,"hooks":{"PreToolUse":["keep-me"]}}` + "\n"
+			if err := os.WriteFile(path, []byte(seed), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if rc := dispatchInstallAgentHooks("muse", shell, "", project, false, false, true); rc == 0 {
+				t.Fatal("muse check before install unexpectedly succeeded")
+			}
+
+			out, code = captureHookStdout(t, func() int {
+				return dispatchInstallAgent(args)
+			})
+			if code != 0 || !strings.Contains(out, "SessionStart + UserPromptSubmit") {
+				t.Fatalf("muse install code=%d out=%s", code, out)
+			}
+			out, code = captureHookStdout(t, func() int {
+				return dispatchInstallAgent(args)
+			})
+			if code != 0 || !strings.Contains(out, "already present") {
+				t.Fatalf("muse second install code=%d out=%s", code, out)
+			}
+
+			checkArgs := []string{"muse", "--hooks", "--check"}
+			if project {
+				checkArgs = append(checkArgs, "--project")
+			}
+			out, code = captureHookStdout(t, func() int {
+				return dispatchInstallAgent(checkArgs)
+			})
+			if code != 0 || !strings.Contains(out, "muse hooks: OK") {
+				t.Fatalf("muse check code=%d out=%s", code, out)
+			}
+
+			doc, err := readJSONFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !project && doc["schema_version"] == nil {
+				t.Fatalf("user muse settings.json missing schema_version: %v", doc)
+			}
+			if doc["keep"] != true {
+				t.Fatalf("muse install lost sibling key: %v", doc)
+			}
+
+			unArgs := []string{"muse", "--hooks", "--uninstall"}
+			if project {
+				unArgs = append(unArgs, "--project")
+			}
+			out, code = captureHookStdout(t, func() int {
+				return dispatchInstallAgent(unArgs)
+			})
+			if code != 0 || !strings.Contains(out, "removed inbox hooks") {
+				t.Fatalf("muse uninstall code=%d out=%s", code, out)
+			}
+			doc, err = readJSONFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if claudeHookHasCommand(doc, "SessionStart") || claudeHookHasCommand(doc, "UserPromptSubmit") {
+				t.Fatalf("muse uninstall left inbox hooks: %v", doc)
+			}
+			if doc["keep"] != true || doc["hooks"].(map[string]any)["PreToolUse"].([]any)[0] != "keep-me" {
+				t.Fatalf("muse uninstall damaged unrelated keys: %v", doc)
+			}
+			if rc := dispatchInstallAgentHooks("muse", shell, "", project, false, false, true); rc == 0 {
+				t.Fatal("muse check passed after uninstall")
+			}
+		})
 	}
 }
 
