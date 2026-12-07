@@ -365,30 +365,6 @@ gemini:
       reason: superseded
       verified: docs 2026-12-04
       sources: [https://antigravity.google/docs/]
-    - tool: IDE extensions and ACP
-      reason: third-party host
-      verified: docs 2026-12-04
-      sources: [https://developers.google.com/gemini-code-assist/docs/overview]
-    - tool: Firebase Studio
-      reason: closed
-      verified: docs 2026-12-04
-      sources: [https://firebase.google.com/docs/studio]
-    - tool: Jules
-      reason: closed
-      verified: docs 2026-12-04
-      sources: [https://jules.google/docs/]
-    - tool: Gemini in Chrome
-      reason: closed
-      verified: docs 2026-12-04
-      sources: [https://gemini.google/overview/gemini-in-chrome/]
-    - tool: Google Workspace
-      reason: closed
-      verified: docs 2026-12-04
-      sources: [https://workspace.google.com/solutions/ai/]
-    - tool: Project Mariner
-      reason: preview
-      verified: docs 2026-12-04
-      sources: [https://deepmind.google/models/project-mariner/]
     - tool: SSE and httpUrl
       reason: deprecated
       verified: docs 2026-12-04
