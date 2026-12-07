@@ -127,6 +127,10 @@ func TestMain(m *testing.M) {
 		os.Exit(0)
 	}
 
+	os.Exit(runAgentOSTests(m))
+}
+
+func runAgentOSTests(m *testing.M) int {
 	// The suite plays the PERSON unless a test sets an agent itself: an agent
 	// identity inherited from the harness running `go test` (an agent session's
 	// BASHY_INSTANCE, a CLAUDECODE marker) would make every local approval
@@ -144,7 +148,6 @@ func TestMain(m *testing.M) {
 	// Isolate the top-level process once so re-execs and built bashy
 	// children inherit the test home. A short /tmp path also leaves room
 	// for Unix socket names.
-	var shimBase string
 	if os.Getenv(isolationSentinel) == "" {
 		testRealShimDir, testRealShimSet = os.LookupEnv("BASHY_SHIM_DIR")
 		if home, herr := os.UserHomeDir(); herr == nil {
@@ -157,12 +160,24 @@ func TestMain(m *testing.M) {
 		if berr != nil {
 			panic(berr)
 		}
+		defer func() {
+			// A shim install or a helper that calls os.Exit may leave
+			// read-only directories in the parent-owned fixture.
+			_ = filepath.WalkDir(b, func(p string, entry os.DirEntry, err error) error {
+				if err == nil && entry.IsDir() {
+					_ = os.Chmod(p, 0700)
+				}
+				return nil
+			})
+			if err := os.RemoveAll(b); err != nil {
+				panic(err)
+			}
+		}()
 		if err := testenv.IsolateHome(b); err != nil {
-			_ = os.RemoveAll(b)
 			panic(err)
 		}
 		os.Setenv(isolationSentinel, "1")
-		shimBase = b
+		os.Setenv("BASHY_TEST_ISOLATION_ROOT", b)
 		testIsolatedBase = b
 		testIsolatedShimDir = filepath.Join(b, "shims")
 		_ = os.MkdirAll(testIsolatedShimDir, 0o755)
@@ -179,10 +194,13 @@ func TestMain(m *testing.M) {
 		_ = os.Setenv("BASHY_SPRINT_ANNOUNCE", "0")
 	}
 
-	dir, err := os.MkdirTemp("", "bashy-agentos-commands-")
+	// Helpers that exit inside m.Run cannot run a defer. Their parent
+	// owns the enclosing tree and removes their private directories.
+	dir, err := os.MkdirTemp(os.Getenv("BASHY_TEST_ISOLATION_ROOT"), "bashy-agentos-commands-")
 	if err != nil {
 		panic(err)
 	}
+	defer os.RemoveAll(dir)
 	os.Setenv("BASHY_COMMANDS_DIR", filepath.Join(dir, "commands"))
 	os.Setenv("BASHY_COMMANDS_PATH", "")
 	os.Setenv("BASHY_SKILLS_DIR", filepath.Join(dir, "skills"))
@@ -198,18 +216,5 @@ func TestMain(m *testing.M) {
 	runSprintOwnerCommand = func(_ context.Context, path string, args []string, _ string, _ []string) ([]byte, error) {
 		return nil, fmt.Errorf("refusing unstubbed sprint-owner launch in test: %s %s", path, strings.Join(args, " "))
 	}
-	code := m.Run()
-	os.RemoveAll(dir)
-	if shimBase != "" {
-		// Explicit cleanup before os.Exit (which skips defers). A codex/shim
-		// install may leave read-only files, so widen permissions first.
-		_ = filepath.Walk(shimBase, func(p string, info os.FileInfo, werr error) error {
-			if werr == nil && info != nil {
-				_ = os.Chmod(p, 0o700)
-			}
-			return nil
-		})
-		os.RemoveAll(shimBase)
-	}
-	os.Exit(code)
+	return m.Run()
 }

@@ -6,6 +6,7 @@ package agentos
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"fmt"
 	"io/fs"
 	"os"
@@ -14,7 +15,6 @@ import (
 	"runtime"
 	"slices"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -131,50 +131,40 @@ func makeTreeWritable(root string) {
 	})
 }
 
-// acpSharedHome is the one HOME both process-level ACP tests run against:
-// the first `bashy acp` in a fresh HOME cold-builds the yoke/chat adapter
-// (over 120 s on an 8-CPU-capped venue, which blew both tests' warm-path
-// contexts in story 389edc3a9dc8), so it is warmed exactly once here with an
-// explicit cold budget instead of each test paying it alone. The dir is
-// left in the temp root for the OS to reap: registering t.Cleanup on the
-// first test would delete it before the second test runs.
-var (
-	acpSharedOnce sync.Once
-	acpSharedDir  string
-	acpSharedErr  error
-)
+// Capture the account cache before TestMain redirects HOME and XDG_CACHE_HOME.
+var testUserCacheDir, testUserCacheErr = os.UserCacheDir()
 
-func acpSharedHome(t *testing.T, bin string) string {
+func acpTestEnv(t *testing.T, bin string) []string {
 	t.Helper()
-	acpSharedOnce.Do(func() {
-		dir, err := os.MkdirTemp("", "bashy-acp-shared-")
-		if err != nil {
-			acpSharedErr = err
-			return
-		}
-		acpSharedDir = dir
-		env := acpEnvFor(dir)
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
-		defer cancel()
-		cmd := exec.CommandContext(ctx, bin, "acp", "--help")
-		cmd.Env = env
-		cmd.Stdin = strings.NewReader("")
-		if out, err := cmd.CombinedOutput(); err != nil {
-			acpSharedErr = fmt.Errorf("warm chat adapter (`bashy acp --help`): %v: %s", err, out)
-		}
-	})
-	if acpSharedErr != nil {
-		t.Fatalf("acp shared-home warm-up: %v", acpSharedErr)
+	if testUserCacheErr != nil {
+		t.Fatal(testUserCacheErr)
 	}
-	return acpSharedDir
-}
-
-// acpTestEnv isolates the server from the invoking agent's own identity and
-// stores, and keeps it offline: a help render and a refused turn must touch
-// neither the operator's fleet nor the network.
-func acpTestEnv(t *testing.T) []string {
-	t.Helper()
-	return acpEnvFor(acpSharedHome(t, acpTestBinary(t)))
+	root, ok := findBashySourceRoot(mustGetwd())
+	if !ok {
+		t.Fatal("missing adapter sources")
+	}
+	h := sha256.New()
+	fmt.Fprintln(h, runtime.Version(), runtime.GOOS, runtime.GOARCH)
+	for _, name := range []string{"go.mod", "go.sum", "acp/main.go", "acp/acp.bsh", "chat/main.go", "chat/chat.bsh", "herald/main.go", "herald/herald.bsh"} {
+		data, err := os.ReadFile(filepath.Join(root, "yoke", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		fmt.Fprintf(h, "%x\n", sha256.Sum256(data))
+	}
+	// Only compiled artifacts cross runs. Go keys its own build and module
+	// caches by input, and the adapter wrappers publish by atomic rename.
+	cache := filepath.Join(testUserCacheDir, "bashy", "acp-test", fmt.Sprintf("%x", h.Sum(nil)))
+	env := append(acpEnvFor(t.TempDir()), adaptersRootEnv+"="+root,
+		"BASHY_ADAPTER_CACHE="+cache, "GOCACHE="+os.Getenv("GOCACHE"), "GOMODCACHE="+os.Getenv("GOMODCACHE"))
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, bin, "acp", "--help")
+	cmd.Env = env
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("warm ACP adapter: %v: %s", err, out)
+	}
+	return env
 }
 
 func acpEnvFor(home string) []string {
@@ -203,7 +193,7 @@ func acpEnvFor(home string) []string {
 // day it lands, with no edit here.
 func TestACPHelpIsHeraldACPHelpByteForByte(t *testing.T) {
 	bin := acpTestBinary(t)
-	env := acpTestEnv(t)
+	env := acpTestEnv(t, bin)
 
 	// Help is a stdout claim: compare stdout only. A cold adapter build
 	// legitimately writes module-download and build noise to stderr, and
@@ -255,11 +245,12 @@ func TestACPHelpIsHeraldACPHelpByteForByte(t *testing.T) {
 func TestACPProcessLevelInitializeSessionPrompt(t *testing.T) {
 	bin := acpTestBinary(t)
 
+	env := acpTestEnv(t, bin)
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
 
 	cmd := exec.CommandContext(ctx, bin, "acp")
-	cmd.Env = acpTestEnv(t)
+	cmd.Env = env
 	cmd.Stderr = os.Stderr
 
 	// NewClient initializes and strictly rejects a protocol version other than
