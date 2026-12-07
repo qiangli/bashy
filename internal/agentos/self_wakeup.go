@@ -13,6 +13,9 @@ import (
 	"time"
 )
 
+// The lines are for a person who is not technical. They never ask the person
+// to type a command: each says what an agent will do, with the command in
+// brackets for that agent.
 func selfInstallWakeup(parent context.Context, target string, fresh bool, out io.Writer) {
 	if wakeupDays() == 0 {
 		return
@@ -36,11 +39,11 @@ func selfInstallWakeup(parent context.Context, target string, fresh bool, out io
 	cmd.WaitDelay = 100 * time.Millisecond
 	data, err := cmd.Output()
 	if ctx.Err() == context.DeadlineExceeded {
-		fmt.Fprintln(out, "Checking your agent tools took too long. Run bashy wakeup later.")
+		fmt.Fprintln(out, "Checking your agent tools took too long. Your next agent session will check again.")
 		return
 	}
 	if err != nil {
-		fmt.Fprintln(out, "The tool check could not finish. Run bashy wakeup later.")
+		fmt.Fprintln(out, "The tool check could not finish. Your next agent session will check again.")
 		return
 	}
 	var survey struct {
@@ -48,7 +51,7 @@ func selfInstallWakeup(parent context.Context, target string, fresh bool, out io
 		Next string `json:"next_step"`
 	}
 	if json.Unmarshal(data, &survey) != nil || survey.Schema != "bashy-wakeup-v1" || len(survey.Rows) == 0 {
-		fmt.Fprintln(out, "The tool check returned an unreadable report. Run bashy wakeup later.")
+		fmt.Fprintln(out, "The tool check returned an unreadable report. Your next agent session will check again.")
 		return
 	}
 	found, pending := 0, 0
@@ -67,11 +70,11 @@ func selfInstallWakeup(parent context.Context, target string, fresh bool, out io
 	next := "Everything is connected. No next step is needed."
 	switch survey.Next {
 	case "bashy wakeup --apply":
-		next = "To review and connect your tools, run bashy wakeup --apply."
+		next = "Your agent will offer to connect them (bashy wakeup --apply). You only answer yes or no."
 	case "bashy self install":
-		next = "Make bashy available in new terminals with bashy self install."
+		next = "New terminals do not find bashy yet. Your agent can fix that (bashy self install)."
 	case "bashy kb show get-a-free-ai-agent-with-bashy-no-account-no-key":
-		next = "To find an agent tool, run " + survey.Next + "."
+		next = "No agent tool was found. bashy has a free one; any agent can set it up (" + survey.Next + ")."
 	}
 	fmt.Fprintf(out, "Agent tools found: %d\nStill to connect: %d\n%s\n", found, pending, next)
 }

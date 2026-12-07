@@ -33,7 +33,7 @@ echo '{"schema":"bashy-wakeup-v1","rows":[{"group":"tools","status":"info"},{"gr
 		selfInstallWakeup(context.Background(), target, fresh, &out)
 		return out.String()
 	}
-	expected := "Agent tools found: 2\nStill to connect: 1\nTo review and connect your tools, run bashy wakeup --apply.\n"
+	expected := "Agent tools found: 2\nStill to connect: 1\nYour agent will offer to connect them (bashy wakeup --apply). You only answer yes or no.\n"
 	if got := run(false); got != expected {
 		t.Fatal(got)
 	}
@@ -72,7 +72,7 @@ echo '{"schema":"bashy-wakeup-v1","rows":[{"group":"tools","status":"info"},{"gr
 	if err := os.Remove(target); err != nil {
 		t.Fatal(err)
 	}
-	if got := run(true); strings.Count(got, "\n") != 1 || !strings.Contains(got, "Run bashy wakeup later") {
+	if got := run(true); strings.Count(got, "\n") != 1 || !strings.Contains(got, "Your next agent session will check again") {
 		t.Fatal(got)
 	}
 }
