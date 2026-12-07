@@ -247,7 +247,10 @@ cmd_pair() {
         return 0
     fi
     if [ -z "$code" ] && [ "$DRY_RUN" != 1 ]; then
-        echo "$PROG: this machine is not paired yet. Do this once, with YOUR OWN account:"
+        echo "$PROG: this machine is not paired yet."
+        echo "  Before pairing, check that this outpost is level with the release: bashy self heal check"
+        echo "  (an outpost that was never paired gets no updates; if its row says update, ask the person, then: bashy self heal fix --outpost)"
+        echo "  Then do this once, with YOUR OWN account:"
         echo "  1. In a browser, sign in to the cloudbox portal with your own account (not the satellite owner's)."
         echo "  2. Hosts page -> \"Generate invite code\" (or, signed in here: bashy satellite-member code)."
         echo "  3. Back here: bashy $PROG pair --code <code>"
