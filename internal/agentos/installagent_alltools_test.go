@@ -11,6 +11,8 @@ import (
 	"errors"
 	"strings"
 	"testing"
+
+	"github.com/qiangli/yoke/pkg/fleet"
 )
 
 // onlyInstalled makes the status view and --all see exactly these tools as
@@ -32,7 +34,7 @@ func onlyInstalled(t *testing.T, names ...string) {
 func statusEnvelope(t *testing.T, shell string) installAgentEnvelope {
 	t.Helper()
 	var buf bytes.Buffer
-	if code := writeAgentStatusJSON(&buf, agentInstallers(false), shell); code != 0 {
+	if code := writeAgentStatusJSON(&buf, agentStatusRows(agentInstallers(false), shell), shell); code != 0 {
 		t.Fatalf("status JSON exited %d", code)
 	}
 	var env installAgentEnvelope
@@ -87,7 +89,7 @@ func TestInstallAgentStatusReportsEveryPart(t *testing.T) {
 		t.Fatalf("shell-only opencode must be wired but not connected: %+v", oc)
 	}
 	var text bytes.Buffer
-	printAgentStatus(&text, agentInstallers(false), shell)
+	printAgentStatus(&text, agentStatusRows(agentInstallers(false), shell), shell)
 	for _, want := range []string{"not fully connected", "shell wired", "mcp missing", "bashy install-agent --all", "not installed"} {
 		if !strings.Contains(text.String(), want) {
 			t.Errorf("text status lacks %q:\n%s", want, text.String())
@@ -206,8 +208,22 @@ func TestInstallAgentSelfRegistrationPath(t *testing.T) {
 		t.Fatalf("connecting myself must not touch another tool: %+v", r)
 	}
 	var text bytes.Buffer
-	printAgentStatus(&text, agentInstallers(false), shell)
+	printAgentStatus(&text, agentStatusRows(agentInstallers(false), shell), shell)
 	if !strings.Contains(text.String(), "<- this session") {
 		t.Fatalf("text status does not mark this session's tool:\n%s", text.String())
+	}
+}
+
+func TestInstallAgentWorkerSignIn(t *testing.T) {
+	rows := []installAgentRow{{Name: "opencode"}, {Name: "codex", Installed: true}, {Name: "claude"}}
+	before, err := json.Marshal(rows)
+	if err != nil || bytes.Contains(before, []byte("sign_in")) {
+		t.Fatalf("default rows: %s (%v)", before, err)
+	}
+	addWorkerSignIn(rows, []fleet.WorkerReport{{Name: "claude", State: fleet.WorkerOffline}, {Name: "codex", State: fleet.WorkerExpired}})
+	for i, want := range []string{"not probed (provider-specific sign-in)", "expired", "offline"} {
+		if rows[i].SignIn != want {
+			t.Errorf("%s sign-in = %q, want %q", rows[i].Name, rows[i].SignIn, want)
+		}
 	}
 }

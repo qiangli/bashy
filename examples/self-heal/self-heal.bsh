@@ -10,7 +10,7 @@
 ~~~skill as guide
 ---
 name: self-heal
-description: Check a bashy install and direct its repair. One row per item (bashy binary, release source, registered commands, outpost) with a status, the cause, and the next command to run as written. Use when a bashy command is "not found" or exits 127, after a cache or disk clean-up, after an upgrade, or before pairing outpost.
+description: Check a bashy install and direct its repair. One row per item (bashy binary, release source, registered commands, outpost, agent tools) with a status, the cause, and the next command to run as written. Use when a bashy command is "not found" or exits 127, after a cache or disk clean-up, after an upgrade, or before pairing outpost.
 metadata:
   requires: "has=bashy"
 ---
@@ -194,12 +194,28 @@ check_outpost() {
     fi
 }
 
+check_agent_tools() {
+    if ! out=$("$(bashy_bin)" install-agent --json) ||
+       ! counts=$(printf '%s' "$out" | jq -er '.agents | arrays | map(select(.installed)) | "\(length) \(map(select(.connected == false)) | length)"'); then
+        row "agent tools" check "could not read connection status" "bashy install-agent --json"
+        return
+    fi
+    detail="${counts% *} installed, ${counts#* } not fully connected"
+    if [ "${counts#* }" = 0 ]; then
+        row "agent tools" ok "$detail" ""
+    else
+        next=$(printf '%s' "$out" | jq -r '.next_step // "bashy install-agent --all"')
+        row "agent tools" repair "$detail" "$next"
+    fi
+}
+
 collect() {
     ROWS=""
     check_binary
     check_source
     check_commands
     check_outpost
+    check_agent_tools
 }
 
 cmd_check() {
