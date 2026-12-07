@@ -2,7 +2,7 @@
 
 Check these before you start — they may save you a failed approach:
 
-- [repo/page] Run a class or meeting on one page — Run a class, meeting, workshop or retrospective on one live page: start from page templates, open both doors (outpost + LAN) with a join code, change the page in seconds with data verbs or in minutes by shaping a new block kind, then export the session record. Use when facilitating a group with the page  (kb:run-a-class-or-meeting-on-one-page)
+- [repo/page] Enable an app for consumer shaping — Make any app (static public/ or its own loopback server) shapeable by its consumers: shaped.json with server + genie.examples, bashy app add --type shaped, CLI following the console runtime address, Genie injection check, member wish to undo, and the failures found doing it — WHEN an app owner wants me  (kb:enable-an-app-for-consumer-shaping)
 
 More: `bashy kb search <query>` (or `bashy kb show <slug>`).
 
