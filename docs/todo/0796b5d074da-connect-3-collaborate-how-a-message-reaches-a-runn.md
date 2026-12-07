@@ -3,11 +3,10 @@ id: 0796b5d074da
 kind: spike
 title: 'connect 3: collaborate: how a message reaches a running session, per tool (turn hook or stated fallback) for agy, muse and opencode'
 seq: 3430
-status: assigned
+status: todo
 priority: p1
 created: 2026-12-07T12:59:12.810364Z
-weave: 32
-assignee: agy-gemini4-carbon
+assignee: claude-fable5.2
 sprint: 809
 sprint_id: 26f045c7-76e7-5005-87c6-c130df37150b
 sprint_title: 'Discover, connect, collaborate: one view and one step for every agent tool on a host'
