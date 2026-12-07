@@ -144,10 +144,14 @@ func loadMCPAppReview(id, human string) (ask.Request, string, error) {
 	if _, decided := ask.LoadDecision(id); decided {
 		return ask.Request{}, "", ask.ErrDecided
 	}
-	for _, effect := range []string{atlas.EffDestroy, atlas.EffSpend, atlas.EffCred, atlas.EffPriv} {
-		if slices.Contains(need.Risk, effect) || slices.Contains(r.Approval.Effects, effect) {
-			return ask.Request{}, "", fmt.Errorf("this privileged approval must be reviewed on the Bashy host")
-		}
+	if slices.ContainsFunc(need.Risk, func(risk string) bool {
+		return slices.Contains(ask.NonDelegable, risk) || clientReviewRequiresHost(risk)
+	}) || slices.ContainsFunc(r.Approval.Effects, clientReviewRequiresHost) {
+		return ask.Request{}, "", fmt.Errorf("this approval carries a restricted risk; review it on the Bashy host with bashy approve")
 	}
 	return r, key[2], nil
+}
+
+func clientReviewRequiresHost(effect string) bool {
+	return inboundApprovalRisk(effect) != "" || effect == atlas.EffPriv
 }
