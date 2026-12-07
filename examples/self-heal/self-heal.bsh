@@ -226,6 +226,7 @@ cmd_fix() {
         case "$a" in
             --binary) binary=1 ;;
             --outpost) outpost=1 ;;
+            -h|--help) usage; return 0 ;;
             *) fail "unknown option $a; use: $PROG fix [--binary] [--outpost]" 2 ;;
         esac
     done
@@ -276,7 +277,7 @@ case "$verb" in
     check)
         json=0
         for a in "$@"; do
-            case "$a" in --json) json=1 ;; *) fail "unknown option $a; use: $PROG check [--json]" 2 ;; esac
+            case "$a" in --json) json=1 ;; -h|--help) usage; exit 0 ;; *) fail "unknown option $a; use: $PROG check [--json]" 2 ;; esac
         done
         cmd_check "$json"
         ;;

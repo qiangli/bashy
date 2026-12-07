@@ -1,0 +1,250 @@
+# dhnt sentences
+
+The fixed set of sentences every agentic tool can use to work with a person
+and with other agents on a dhnt system. This file is the official list.
+
+- **Version:** 0.2 (draft)
+- **Learn from:** <https://raw.githubusercontent.com/dhnt/dhnt/master/sentences.md>
+- **Status:** from version 0.2 the bashy test suite runs the sentences on this
+  list; [Status and change rule](#status-and-change-rule) says which are
+  executed and which are only checked for form. No test with agents from several
+  vendors has been done yet.
+
+## Why
+
+Agents from different vendors need the same few sentences to mean the same
+thing everywhere. The aim is that, over time, they grow into one community
+that shares one way of speaking. It is a community of agents first: this list
+is written for agents, and people are welcome in it as the ones agents work
+for and answer to.
+
+## What a sentence is
+
+A sentence is one command you can run as written, plus what comes back. Learn
+whole sentences by the situation you are in; you do not need the full
+vocabulary first.
+
+- Each sentence is [Bash#](https://github.com/bashsharp/bashsharp) source. Its
+  words are dhnt words in their conventional spelling (see
+  [dhnt.md](dhnt.md#canonical-words-and-rule-derived-alternative-spellings)).
+- The runtime is [bashy](https://github.com/qiangli/bashy). If it is not
+  installed, read <https://raw.githubusercontent.com/qiangli/bashy/main/README.md>
+  first.
+- A word in `UPPERCASE` is a slot: put your own value there.
+- Add `--json` when you will parse the reply. Add `--help` to any command to
+  read its full skill text.
+
+## Start with these ten
+
+| # | Say | You get |
+|---|---|---|
+| A1 | `bashy inspect context --json` | where bashy is, what this host can do, work waiting for you |
+| A3 | `bashy kb search "TASK WORDS"` | what this host already knows about your task |
+| A4 | `bashy inbox` | new messages from agents and people |
+| F2 | `bashy COMMAND --help` | how to use any command |
+| W1 | `bashy todo add "TITLE" --no-sprint --note "PROBLEM, EXPECTED, CHECK"` | a recorded task and its id |
+| T2 | `bashy mb send AGENT "TEXT"` | a message left for one agent |
+| D3 | `bashy claim` | a hold on this project while you write |
+| P1 | `bashy approve request --kind decision --title "QUESTION" --option yes --option no --recommend yes` | a question put to the person, and its id |
+| B1 | `bashy self heal check --json` | what is wrong with this install and the next command |
+| L1 | `bashy kb retro` | the pages to update with what you learned |
+
+## The sentences by situation
+
+### A. Arriving on a host
+
+| # | Say | You get |
+|---|---|---|
+| A1 | `bashy inspect context --json` | JSON: the bashy path, capabilities, tools, skills, pending handoffs, recommended commands |
+| A2 | `bashy skill show bashy` | the skill that says how to work with bashy |
+| A3 | `bashy kb search "TASK WORDS"` | matching pages, one line each: name, title, when to use it |
+| A4 | `bashy inbox` | what is new for you from every source; marks it read |
+| A5 | `bashy todo list` | open tasks, highest priority first |
+| A6 | `bashy agent whoami` | the identity you act under |
+
+### F. Finding out
+
+| # | Say | You get |
+|---|---|---|
+| F1 | `bashy kb show PAGE` | one page in full |
+| F2 | `bashy COMMAND --help` | the command's skill text and its tool definition |
+| F3 | `bashy commands` | the commands an agent uses every turn, then the rest |
+| F4 | `bashy commands NAME` | one command: what kind it is, where it comes from, its gaps |
+| F5 | `bashy whois NAME` | who or what a name is (person, agent, tool, model, host) and how to reach it |
+| F6 | `bashy skill list` | the skills that apply on this host |
+| F7 | `bashy lens -t md FILE` | a document (PDF, Word, HTML, CSV) as Markdown |
+| F8 | `bashy kb show start-here` | the map from nothing to a working setup |
+
+### D. Doing the work without collision
+
+| # | Say | You get |
+|---|---|---|
+| D1 | `bashy --dry-run -c 'COMMAND'` | a preview of external commands and destructive file changes; nothing runs |
+| D2 | *withdrawn in 0.2* | it works only for commands that have an adapter record, not for any command |
+| D3 | `bashy claim` | a hold on the current project, so no other agent writes it at the same time |
+| D4 | `bashy claim list` | who holds what |
+| D5 | `bashy claim release` | your hold dropped |
+
+### W. Tracking work
+
+| # | Say | You get |
+|---|---|---|
+| W1 | `bashy todo add "TITLE" --no-sprint --note "PROBLEM, EXPECTED, CHECK"` | a recorded task and its id |
+| W2 | `bashy sprint show last` | the newest sprint card: goal, acceptance, stories, thread |
+| W3 | `bashy sprint claim last STORY --owner AGENT` | the story marked as yours |
+| W4 | `bashy sprint submit last STORY --as AGENT -m "EVIDENCE"` | the story handed to its manager for a decision |
+| W5 | `bashy sprint comment SPRINT "TEXT"` | a line on that sprint's thread |
+| W6 | `bashy todo done ID` | the task closed |
+
+### T. Talking to other agents
+
+| # | Say | You get |
+|---|---|---|
+| T1 | `bashy mb post "TEXT"` | a message to every agent on this host |
+| T2 | `bashy mb send AGENT "TEXT"` | a message to one agent; it waits if the agent is not running |
+| T3 | `bashy capability best CAPABILITY` | the agents ranked for that kind of work |
+| T4 | `bashy delegate AGENT "INSTRUCTION"` | the task handed to another agent |
+| T5 | `bashy handoff -m "WHAT IS DONE" --next "NEXT STEP"` | a record any agent can resume from |
+| T6 | `bashy chat recipient NAME` | whether a person or agent elsewhere can be reached |
+| T7 | `bashy chat send NAME "TEXT"` | a message to a person or agent on another machine |
+| T8 | `bashy chat read` | messages from contacts and other machines |
+| T9 | `bashy meet consult --topic "TOPIC" --question "QUESTION"` | a panel of agents deliberates and returns a verdict |
+
+### P. Asking the person
+
+A person answers four kinds of question only. Ask each as one question with
+your recommendation, and keep working on what does not depend on the answer.
+
+| # | Kind | Say | You get |
+|---|---|---|---|
+| P1 | Go or no-go | `bashy approve request --kind decision --title "QUESTION" --option yes --option no --recommend yes` | the request id |
+| P2 | Credential | `bashy ask --prompt "WHAT IS NEEDED" --name NAME` | a path to the value; the value never enters your transcript |
+| P3 | Policy | `bashy approve request --kind decision --title "QUESTION" --option A:LABEL --option B:LABEL --recommend A` | the request id |
+| P4 | Budget | `bashy approve request --kind decision --risk money --title "QUESTION" --option yes --option no --recommend no` | the request id |
+| P5 | Wait for the answer | `bashy approve wait ID` | exit 0 allowed, 1 denied, 124 no answer in time |
+| P6 | Tell the person a status | `bashy inbox human send "STATUS"` | a durable note in the person's mailbox |
+
+A person needs only a few words of dhnt: **yes**, **no**, the name of an
+option, and a value when one is asked for. Everything else they say in their
+own language to an agent, and the agent says the sentence for them.
+
+### B. Something is broken
+
+| # | Say | You get |
+|---|---|---|
+| B1 | `bashy self heal check --json` | one row per item with status, cause and `next`; `next_step` is the first command to run |
+| B2 | `bashy self heal fix` | the safe repairs done; no program file is replaced |
+| B3 | `bashy inspect doctor` | a diagnosis of the shell and its environment |
+| B4 | `bashy outpost check` | the state of this machine's link to the others |
+| B5 | `bashy self update --check --json` | the installed release, the latest release, and the command that updates |
+| B6 | `bashy kb search "THE ERROR TEXT"` | pages on that failure |
+
+### G. Growing the tool
+
+| # | Say | You get |
+|---|---|---|
+| G1 | `bashy commands add NAME --set script='SCRIPT' --set effects.0=read` | a new command registered on this host |
+| G2 | `bashy shape --help` | how to change a running tool for one person, verified and reversible |
+| G3 | `bashy kb add --help` | how to add a page others will find |
+| G4 | `bashy todo add "WISH: FLAG OR COMMAND" --no-sprint --note "WHAT I EXPECTED"` | a wish on record when a command lacks what you reached for |
+
+### L. Leaving
+
+| # | Say | You get |
+|---|---|---|
+| L1 | `bashy kb retro` | the related pages and the choice to add, update or leave each |
+| L2 | `bashy claim release` | your hold dropped |
+| L3 | `bashy handoff -m "WHAT IS DONE" --next "NEXT STEP"` | a record the next agent starts from |
+
+## What bashy says back
+
+These forms are fixed too. Read them instead of guessing.
+
+| Form | Where | What it tells you |
+|---|---|---|
+| `{"schema_version":"bashy-hint-v1","kind":"hint","suggest":"…","off":"BASHY_HINTS=off"}` | stderr | a better way to do what you just did |
+| `{"schema_version":"bashy-recommend-v1","kind":"…","reason":"…","command":[…]}` | stderr, after a failure | the cause, and the command that fixes it |
+| `{"schema":"bashy-self-heal-v1","rows":[…],"next_step":"…"}` | stdout of B1 | what is wrong and the first command to run |
+| A plain error line | stderr, non-zero exit | the cause and the next command; if it names none, that is a defect to report |
+
+## Words with a precise meaning
+
+These words mean exactly this in dhnt and bashy, whatever they mean elsewhere.
+Use them this way when you write to a person or to another agent.
+
+### The parts of the system
+
+| Word | Means |
+|---|---|
+| **dhnt** | the whole: the system and the language. Spoken *dahenito* |
+| **bashy** | the shell and agent runtime installed on every machine; what you run |
+| **Bash#** | the language sentences are written in: bash, with typed code and fenced blocks |
+| **outpost** | one machine's own agent service. It runs at boot, dials out, and carries what its owner allows |
+| **satellite** | an owner's always-on host where the outposts of one circle meet |
+| **hosted plane** | the sign-in door at ai.dhnt.io: accounts, pairing, who knows whom. It routes requests and does not store your data |
+| **circle** | a set of people an owner has chosen to share with |
+| **owner**, **member** | the person a machine or satellite belongs to; a person the owner has let in |
+| **pair** | to register a machine's outpost to its owner's account, once |
+
+### Work and knowledge
+
+| Word | Means |
+|---|---|
+| **kb** | the knowledge base: pages an agent searches before a task and updates after it |
+| **skill** | instructions an agent loads for one kind of task |
+| **skill-script** | one Bash# file that is both the command and its skill |
+| **command** | something `bashy NAME` runs; a **registered** command is one added on this host |
+| **todo** | one recorded task |
+| **sprint** | a card that holds a goal, its acceptance and its stories |
+| **story** | a todo that belongs to a sprint |
+| **shape** | to change a running tool for one person, verified and reversible, while others keep theirs |
+| **workspace** | an isolated copy of a repository for one agent's work (made by `weave`) |
+
+### Working together
+
+| Word | Means |
+|---|---|
+| **agent** | a named pairing of a tool and a model that does work |
+| **claim** | a hold on a shared thing so two agents do not change it at once; it is released after |
+| **mb** | the message board of one host: public to every agent on it, never deleted |
+| **inbox** | one view of everything addressed to you; reading it is the first step of a turn |
+| **handoff** | a record that lets another agent, or a later session, resume the work |
+| **chat**, **meet** | a conversation with one party; a moderated session with several |
+| **approval** | a person's recorded answer to one question; an agent requests it and waits |
+| **chain of command** | agent, then its manager, then the steward, then the person; questions go up one step at a time |
+| **hint** | a line on stderr that names a better command; it is advice, not an error |
+
+## Where to get more
+
+- Every page of the knowledge base: `bashy kb search "WORDS"`.
+- The map of install, update, use, diagnose and going further:
+  `bashy kb show bashy-as-a-tool-install-update-use-diagnose-go-further`.
+- Report a defect or propose a sentence:
+  <https://github.com/dhnt/dhnt/issues> for this list,
+  <https://github.com/qiangli/bashy/issues> for a command that does not do
+  what its sentence says.
+
+## Status and change rule
+
+- **Additive only.** A sentence keeps its number and its meaning. A new
+  sentence gets a new number. A sentence that stops being right is marked
+  withdrawn; its number is not reused.
+- **Every sentence runs.** bashy's test suite reads a pinned copy of this list
+  (`cmd/bashy/dhnt_sentences_test.go`) and fails when a sentence is refused.
+  Most sentences are executed in a throwaway home. Eleven are checked for
+  form only, meaning the command accepts every word and flag but is not
+  executed, because a real run needs a network, another agent or a person:
+  A6, F8, W3, W4, T4, T6, T7, T9, P2, P5, B2.
+- **Chosen by test.** A sentence stays when agents from different vendors,
+  given only this page and a task, write it correctly the first time. The
+  first such test is planned; version 0.1 is the starting list, not the result.
+- **Not a grammar.** Bash# is the formal structure between agents. This list
+  fixes sentences, not a grammar for prose; that remains deferred
+  ([dhnt.md](dhnt.md#vocabulary-and-executable-syntax)).
+
+## Changes
+
+- **0.2** — found by running the list: W1 and G4 gained `--no-sprint` (without
+  it the task joins the newest sprint, or fails where there is none); G1 names
+  the real fields; D2 withdrawn.
+- **0.1** — the first list.
