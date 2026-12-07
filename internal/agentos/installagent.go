@@ -73,8 +73,16 @@ func dispatchInstallAgent(args []string) int {
        bashy install-agent codex --all --app-approval-user USER [--dry-run] [--yes]
        bashy install-agent <agent> --hooks [--as NAME] [--project] [--dry-run] [--check] [--uninstall]
        bashy install-agent <agent> --all [--yes] [--dry-run] [--check] [--uninstall] [--project] [--as NAME]
+       bashy install-agent --all [--yes] [--dry-run] [--check] [--project] [--as NAME]
+       bashy install-agent [--json]
 
 Wire a coding agent to use bashy as its shell.
+
+With no agent: the status of every known agent tool, part by part (shell,
+mcp, hooks, skill), and the command that connects what is missing.
+--all with no agent connects every installed tool after ONE confirmation
+that lists every change; --dry-run prints the list only; --check reports
+each tool and exits 1 when a supported part is missing.
 
 agents:
   claude     Claude Code   settings.json env.CLAUDE_CODE_SHELL   (E2E verified)
@@ -180,6 +188,21 @@ With no agent, prints the wiring status of every known agent; --json emits it
 	}
 
 	installers := agentInstallers(*yes)
+	if name == "" && *allMode {
+		if *mcpMode || *hooksMode || *probe {
+			fmt.Fprint(os.Stderr, "install-agent: --all cannot be combined with --mcp, --hooks or --probe\n")
+			return 2
+		}
+		if *uninstall {
+			fmt.Fprint(os.Stderr, "install-agent: --all --uninstall needs a tool: removal is one tool at a time, so nothing is removed by accident; run: bashy install-agent TOOL --all --uninstall\n")
+			return 2
+		}
+		if *dryRun && *check {
+			fmt.Fprint(os.Stderr, "install-agent: --dry-run cannot be combined with --check\n")
+			return 2
+		}
+		return dispatchInstallAgentAllTools(os.Stdout, installers, shell, strings.TrimSpace(*asName), *project, *dryRun, *check, *yes)
+	}
 	if name == "" {
 		if *asJSON {
 			return writeAgentStatusJSON(os.Stdout, installers, shell)
@@ -2229,12 +2252,25 @@ const installAgentSchemaVersion = "bashy-install-agent-v1"
 // writers first, then the shim-based agents, then the invasive one.
 var installAgentOrder = []string{"claude", "opencode", "agy", "muse", "codex"}
 
+// installAgentRow is one tool in the status view. Wired keeps its first
+// meaning, the shell part only; Parts and Connected say the rest, because a
+// tool whose shell is wired can still lack the MCP server, the inbox hook or
+// the skill.
 type installAgentRow struct {
-	Name      string `json:"name"`
-	Installed bool   `json:"installed"`
-	Wired     bool   `json:"wired"`
-	Error     string `json:"error,omitempty"`
+	Name      string            `json:"name"`
+	Installed bool              `json:"installed"`
+	Wired     bool              `json:"wired"`
+	Error     string            `json:"error,omitempty"`
+	Parts     map[string]string `json:"parts,omitempty"`
+	Connected bool              `json:"connected"`
+	Next      string            `json:"next,omitempty"`
 }
+
+const (
+	partStatusWired        = "wired"
+	partStatusMissing      = "missing"
+	partStatusNotSupported = "not supported"
+)
 
 type installAgentEnvelope struct {
 	SchemaVersion string            `json:"schema_version"`
@@ -2244,13 +2280,59 @@ type installAgentEnvelope struct {
 	Wired         *bool             `json:"wired,omitempty"`
 	Error         string            `json:"error,omitempty"`
 	Agents        []installAgentRow `json:"agents,omitempty"`
+	NextStep      string            `json:"next_step,omitempty"`
+}
+
+// installAgentLookPath finds a tool on PATH; a seam for tests.
+var installAgentLookPath = exec.LookPath
+
+// agentPartStatuses reports each part of one tool as wired, missing or not
+// supported, in the order of allInstallParts.
+func agentPartStatuses(name, shell string, project bool) (map[string]string, bool) {
+	spec, ok := agentAllSpecs[name]
+	if !ok {
+		return nil, false
+	}
+	parts := map[string]string{}
+	complete := true
+	for _, p := range allInstallParts {
+		switch {
+		case !spec.supports(p):
+			parts[string(p)] = partStatusNotSupported
+		case allPartWired(name, spec, p, shell, project):
+			parts[string(p)] = partStatusWired
+		default:
+			parts[string(p)] = partStatusMissing
+			complete = false
+		}
+	}
+	return parts, complete
+}
+
+// statusNextStep is the one command that connects what the rows show as
+// missing: the tool's own --all when one tool needs it, --all for the host
+// when several do.
+func statusNextStep(rows []installAgentRow) string {
+	var need []string
+	for _, r := range rows {
+		if r.Next != "" {
+			need = append(need, r.Next)
+		}
+	}
+	switch len(need) {
+	case 0:
+		return ""
+	case 1:
+		return need[0]
+	}
+	return "bashy install-agent --all"
 }
 
 func agentStatusRows(installers map[string]agentInstaller, shell string) []installAgentRow {
 	rows := make([]installAgentRow, 0, len(installAgentOrder))
 	for _, name := range installAgentOrder {
 		row := installAgentRow{Name: name}
-		if _, err := exec.LookPath(name); err == nil {
+		if _, err := installAgentLookPath(name); err == nil {
 			row.Installed = true
 		}
 		if err := installers[name].check(shell, false); err == nil {
@@ -2258,13 +2340,21 @@ func agentStatusRows(installers map[string]agentInstaller, shell string) []insta
 		} else {
 			row.Error = err.Error()
 		}
+		if parts, complete := agentPartStatuses(name, shell, false); parts != nil {
+			row.Parts = parts
+			row.Connected = row.Installed && complete
+			if row.Installed && !complete {
+				row.Next = "bashy install-agent " + name + " --all"
+			}
+		}
 		rows = append(rows, row)
 	}
 	return rows
 }
 
 func writeAgentStatusJSON(w io.Writer, installers map[string]agentInstaller, shell string) int {
-	env := installAgentEnvelope{SchemaVersion: installAgentSchemaVersion, Shell: shell, Agents: agentStatusRows(installers, shell)}
+	rows := agentStatusRows(installers, shell)
+	env := installAgentEnvelope{SchemaVersion: installAgentSchemaVersion, Shell: shell, Agents: rows, NextStep: statusNextStep(rows)}
 	enc := json.NewEncoder(w)
 	enc.SetIndent("", "  ")
 	if err := enc.Encode(env); err != nil {
@@ -2297,16 +2387,120 @@ func writeAgentCheckJSON(w io.Writer, name, shell string, project bool, checkErr
 
 func printAgentStatus(w io.Writer, installers map[string]agentInstaller, shell string) {
 	fmt.Fprintf(w, "shell: %s\n\n", shell)
-	for _, row := range agentStatusRows(installers, shell) {
-		onPath := ""
-		if row.Installed {
-			onPath = " (installed)"
+	rows := agentStatusRows(installers, shell)
+	for _, row := range rows {
+		if !row.Installed {
+			fmt.Fprintf(w, "  %-9s%-15s\n", row.Name, "not installed")
+			continue
 		}
-		status := "not wired"
-		if row.Wired {
-			status = "wired + check OK"
+		var parts []string
+		for _, p := range allInstallParts {
+			if st := row.Parts[string(p)]; st != "" && st != partStatusNotSupported {
+				parts = append(parts, string(p)+" "+st)
+			}
 		}
-		fmt.Fprintf(w, "  %-9s%-13s %s\n", row.Name, onPath, status)
+		state := "connected"
+		if !row.Connected {
+			state = "not fully connected"
+		}
+		fmt.Fprintf(w, "  %-9s%-15s%-20s %s\n", row.Name, "installed", state, strings.Join(parts, " · "))
 	}
-	fmt.Fprint(w, "\nwire one: bashy install-agent <agent>   verify: bashy install-agent <agent> --check\n")
+	if next := statusNextStep(rows); next != "" {
+		fmt.Fprintf(w, "\nconnect what is missing: %s   (preview: add --dry-run)\n", next)
+	} else {
+		fmt.Fprint(w, "\nevery installed tool is connected\n")
+	}
+	fmt.Fprint(w, "one part of one tool: bashy install-agent <agent> [--mcp|--hooks]   sign-in state: bashy agent workers\n")
+}
+
+// dispatchInstallAgentAllTools is `install-agent --all` with no tool: every
+// installed tool that lacks a supported part is connected through its own
+// --all, after one confirmation that lists every change.
+func dispatchInstallAgentAllTools(w io.Writer, installers map[string]agentInstaller, shell, as string, project, dryRun, check, yes bool) int {
+	type pending struct {
+		name    string
+		changes []string
+	}
+	var todo []pending
+	installed := 0
+	for _, name := range installAgentOrder {
+		if _, err := installAgentLookPath(name); err != nil {
+			fmt.Fprintf(w, "install-agent: %s: not installed; skipped\n", name)
+			continue
+		}
+		installed++
+		spec := agentAllSpecs[name]
+		parts, complete := agentPartStatuses(name, shell, project)
+		if check {
+			for _, p := range allInstallParts {
+				fmt.Fprintf(w, "install-agent: %s %s: %s\n", name, p, parts[string(p)])
+			}
+		}
+		if complete {
+			if !check {
+				fmt.Fprintf(w, "install-agent: %s: already connected\n", name)
+			}
+			continue
+		}
+		var changes []string
+		for _, c := range allPartChanges(name, spec, shell, as, project, mcpWriters()[name]) {
+			part := c
+			if i := strings.Index(c, ":"); i > 0 {
+				part = c[:i]
+			}
+			if parts[part] == partStatusMissing {
+				changes = append(changes, c)
+			}
+		}
+		todo = append(todo, pending{name, changes})
+	}
+	if installed == 0 {
+		fmt.Fprintln(os.Stderr, "install-agent: none of the known agent tools is installed (claude opencode agy muse codex), so there is nothing to connect; install one, then run: bashy install-agent --all")
+		return 1
+	}
+	if check {
+		if len(todo) > 0 {
+			fmt.Fprintln(w, "install-agent: connect what is missing: bashy install-agent --all")
+			return 1
+		}
+		return 0
+	}
+	if len(todo) == 0 {
+		fmt.Fprintln(w, "install-agent: every installed tool is connected; nothing to do")
+		return 0
+	}
+	verb := "will"
+	if dryRun {
+		verb = "would"
+	}
+	fmt.Fprintf(w, "install-agent: --all %s make these changes:\n", verb)
+	for _, t := range todo {
+		fmt.Fprintf(w, "  %s\n", t.name)
+		for _, c := range t.changes {
+			// A change can carry a whole config entry; the host-wide list
+			// shows its first line and the tool's own dry run shows the rest.
+			if i := strings.Index(c, "\n"); i >= 0 {
+				c = c[:i] + "  (full entry: bashy install-agent " + t.name + " --all --dry-run)"
+			}
+			fmt.Fprintf(w, "    - %s\n", c)
+		}
+	}
+	if dryRun {
+		return 0
+	}
+	if !yes && !installAgentAllConfirm() {
+		fmt.Fprintln(w, "install-agent: aborted; nothing changed")
+		return 0
+	}
+	failed := false
+	for _, t := range todo {
+		if code := dispatchInstallAgentAll(t.name, shell, as, "", project, false, false, false, true); code != 0 {
+			fmt.Fprintf(os.Stderr, "install-agent: %s was not fully connected; see the lines above, then run: bashy install-agent %s --all --check\n", t.name, t.name)
+			failed = true
+		}
+	}
+	if failed {
+		return 1
+	}
+	return 0
 }
