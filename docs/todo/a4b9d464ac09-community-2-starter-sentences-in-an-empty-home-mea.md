@@ -46,3 +46,13 @@ These are release targets for one invocation per empty home, from a local scratc
 | L1 kb retro | 65,536 | No | Review local knowledge and its bookkeeping |
 
 T2 with an explicitly remote address can use the requested transport. The cold-entry case uses a local recipient. For each writer verify its record, and for readers verify the expected reply, including useful empty-state or missing-identity diagnostics. A fast failure to resolve an adapter is a failure. A release-host run should observe network attempts as well as disk growth with default update settings. A warmed adapter cache, BASHY_OFFLINE dispatch shortcut or disabled update reminder can hide a default-path violation.
+
+## Product options and stopping point
+
+Deferring the clone until a wrapper needs to build helps a host with a cached binary. Every cold adapter in A3, A4, T2 and L1 still needs an implementation on a genuinely empty host. Running the embedded launcher first merely moves the error to Go's missing package. Treating all help as atlas text would also drop command-owned flags and nested help.
+
+1. Preserve standalone dispatch and provide verified, release-matched executables for the starter adapters at installation. Resolve these before attempting a source fetch, preserving explicit roots and shaped slots. This needs packaging and version selection on each supported platform.
+2. Provide linked cold-install fallbacks for the starter operations, following todo's precedent. Establish parity with yoke/kb's extended command tree and exit codes, inbox's identity and reader state, and mb's audience resolution, claim errors and remote-mail wiring before changing dispatch. Checking for a Go tool or returning an empty success would mask missing functionality.
+3. For F2, generate help from each owning command at release build time, or use an equivalent linked command when available. Cover both classic help and the skill text composed from it. A release test should also account for the default update policy and B1's optional outpost release probes.
+
+No single resolver edit supplies the missing executable on a cold installation. Choosing between shipping platform binaries and maintaining linked command parity changes the release contract. Stop here pending that choice. The ten-row network-denied regression and timings on a clean release host remain outstanding.
