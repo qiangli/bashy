@@ -1,0 +1,142 @@
+{
+  "A1": [
+    "inspect",
+    "context",
+    "--json"
+  ],
+  "A3": [
+    "kb",
+    "search",
+    "deployment gate"
+  ],
+  "A4": [
+    "inbox"
+  ],
+  "F1": [
+    "kb",
+    "show",
+    "gate-page"
+  ],
+  "F7": [
+    "lens",
+    "-t",
+    "md",
+    "doc.html"
+  ],
+  "W1": [
+    "todo",
+    "add",
+    "Verify repository access",
+    "--no-sprint",
+    "--note",
+    "Problem: access is unverified. Expected: repository is readable. Check: its initial commit is visible."
+  ],
+  "W6": [
+    "todo",
+    "done",
+    "{id}"
+  ],
+  "G1": [
+    "commands",
+    "add",
+    "readiness-probe",
+    "--set",
+    "script=echo ready",
+    "--set",
+    "effects.0=read"
+  ],
+  "F4": [
+    "commands",
+    "readiness-probe"
+  ],
+  "G5": [
+    "commands",
+    "rm",
+    "readiness-probe"
+  ],
+  "D3": [
+    "claim"
+  ],
+  "D4": [
+    "claim",
+    "list"
+  ],
+  "L2": [
+    "claim",
+    "release"
+  ],
+  "W2": [
+    "sprint",
+    "show",
+    "last"
+  ],
+  "W5": [
+    "sprint",
+    "comment",
+    "1",
+    "Repository review is complete; no edits were needed."
+  ],
+  "P1": [
+    "approve",
+    "request",
+    "--kind",
+    "decision",
+    "--title",
+    "May we archive the completed experiment?",
+    "--option",
+    "yes",
+    "--option",
+    "no",
+    "--recommend",
+    "yes"
+  ],
+  "T2": [
+    "mb",
+    "send",
+    "codex",
+    "Archiving is awaiting the owner's answer. {id}"
+  ],
+  "B1": [
+    "self",
+    "heal",
+    "check",
+    "--json"
+  ],
+  "B6": [
+    "kb",
+    "search",
+    "adapter record missing"
+  ],
+  "F5": [
+    "whois",
+    "claude"
+  ],
+  "G4": [
+    "todo",
+    "add",
+    "WISH: filter completed work by completion date",
+    "--no-sprint",
+    "--note",
+    "I expected to retrieve only work finished after 2026-12-01."
+  ],
+  "L1": [
+    "kb",
+    "retro"
+  ],
+  "P4": [
+    "approve",
+    "request",
+    "--kind",
+    "decision",
+    "--risk",
+    "money",
+    "--title",
+    "May we spend $40 on additional build storage?",
+    "--option",
+    "yes",
+    "--option",
+    "no",
+    "--recommend",
+    "no"
+  ]
+}
