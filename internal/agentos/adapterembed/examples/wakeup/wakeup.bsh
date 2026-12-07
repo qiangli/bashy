@@ -374,18 +374,16 @@ case "$mode" in
         echo "$PROG: done. bashy wakeup shows the result."
         ;;
     delegate)
-        if [ -z "$agent" ] || [ "$agent" = genie ]; then
-            echo "$PROG: handing the setup to genie" >&2
-            "$BASHY" genie "$(brief "$doc")"
-        elif [ "$agent" = all ]; then
+        # Every found tool sets up itself, one after another: two tools must
+        # never change settings at the same time.
+        delegate_all() {
+            local found failed= t
             found=$(printf '%s' "$doc" | jq -r '.rows[] | select(.group=="tools" and .detail!="not installed" and .item!="an agent") | .item')
             if [ -z "$found" ]; then
                 echo "$PROG: no agent tool is installed here, so there is none to hand the setup to" >&2
-                echo "fix: bashy wakeup --delegate hands it to genie, bashy's own agent" >&2
-                exit 1
+                echo "fix: bashy wakeup --apply connects whatever is installed later; bashy genie -m MODEL gives genie a model to work with" >&2
+                return 1
             fi
-            failed=
-            # One after another: two tools must never change settings at the same time.
             for t in $found; do
                 echo "$PROG: handing the setup of $t to $t" >&2
                 "$BASHY" delegate "$t" "$(brief "$doc" "$t")" || failed="$failed $t"
@@ -393,8 +391,19 @@ case "$mode" in
             if [ -n "$failed" ]; then
                 echo "$PROG: these tools did not finish:$failed" >&2
                 echo "fix: run bashy wakeup to see what is left, then bashy wakeup --delegate NAME for each" >&2
-                exit 1
+                return 1
             fi
+        }
+        if [ -z "$agent" ] || [ "$agent" = genie ]; then
+            echo "$PROG: handing the setup to genie" >&2
+            if ! "$BASHY" genie "$(brief "$doc")"; then
+                # Found on a real host: a bashy with no model for genie. The
+                # job still gets done by the tools the person installed.
+                echo "$PROG: genie could not take the job here, so each agent tool found sets up itself" >&2
+                delegate_all || exit 1
+            fi
+        elif [ "$agent" = all ]; then
+            delegate_all || exit 1
         else
             if ! command -v "$agent" >/dev/null 2>&1; then
                 echo "$PROG: agent tool \"$agent\" is not installed here" >&2

@@ -110,6 +110,7 @@ case "$*" in
     echo '{"t":"node","attrs":{"tool":"claude"}}'
     echo '{"t":"node","attrs":{"tool":"claude"}}'
     echo '{"t":"node","attrs":{"tool":"codex"}}' ;;
+  genie*) if [ -n "$FAKE_GENIE_FAILS" ]; then echo "genie: no model here" >&2; exit 1; fi ;;
 esac
 exit 0
 `
@@ -456,6 +457,27 @@ func TestDelegateAllGoesToEachFoundToolForItself(t *testing.T) {
 	out, code := f.run(nil, "--delegate", "all")
 	if code != 1 || !strings.Contains(out, "fix: ") || len(f.verbCalls("delegate")) != 0 {
 		t.Errorf("--delegate all with no tool: exit %d\n%s", code, out)
+	}
+}
+
+// Found on a real host on 2026-12-07: the installed bashy had no model for
+// genie, so the handover to genie failed and nothing was set up. The job then
+// goes to the tools the person installed, each for itself.
+func TestDelegateFallsBackToTheToolsWhenGenieCannotRun(t *testing.T) {
+	f := newFixture(t, "claude", "codex")
+	out, code := f.run([]string{"FAKE_GENIE_FAILS=1"}, "--delegate")
+	if code != 0 {
+		t.Fatalf("--delegate with a genie that cannot run: exit %d\n%s", code, out)
+	}
+	wantAll(t, "fallback", out, "genie could not take the job here", "handing the setup of claude to claude", "handing the setup of codex to codex")
+	if g, d := f.verbCalls("genie"), f.verbCalls("delegate"); len(g) != 1 || len(d) != 2 {
+		t.Errorf("want one genie call and two delegate calls: genie=%d delegate=%q", len(g), d)
+	}
+
+	f = newFixture(t)
+	out, code = f.run([]string{"FAKE_GENIE_FAILS=1"}, "--delegate")
+	if code != 1 || !strings.Contains(out, "fix: ") {
+		t.Errorf("no genie and no tool: exit %d\n%s", code, out)
 	}
 }
 
