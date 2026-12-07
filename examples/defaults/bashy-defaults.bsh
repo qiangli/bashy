@@ -93,6 +93,9 @@ for EchoMimicV3 does), the M5 Replicate API rods
 (examples/shape-feed: designated issue feed into `bashy shape wish`),
 `apps` (examples/apps: discover, suggest, add, build, shape, list, check and
 remove a person's apps; bashy's own web apps are `bashy app`),
+`tray` (examples/tray: the optional desktop tray icon for outpost; registered,
+not built, at install: `bashy tray install` builds it on first use and starts
+it at login, and needs a C toolchain and the platform webview),
 `toolbox` (examples/toolbox: find, attach, check and remove tools), and
 `bashy-defaults` itself.
 
@@ -122,6 +125,7 @@ fix-recipient-membership|examples/circle-storage/fix-recipient-membership.bsh|re
 vendor-recheck|examples/vendor-recheck/vendor-recheck.bsh|read,exec,net
 satellite-member|examples/satellite-member/satellite-member.bsh|read,write,exec
 onboard|examples/onboard/onboard.bsh|read,write,exec
+tray|examples/tray/tray.bsh|read,write,exec,net
 satellite-provision|examples/satellite-provision/satellite-provision.bsh|read,write,exec,net
 media|examples/media/media.bsh|read,write,exec,net
 film|examples/film/film.bsh|read,write,exec,net

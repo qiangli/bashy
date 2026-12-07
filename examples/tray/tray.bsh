@@ -17,6 +17,12 @@ done
 if [[ $stale == true ]]; then
   mkdir -p "${bin%/*}"
   run_go() { if command -v go >/dev/null 2>&1; then go "$@"; else BASHY_ADAPTER_INPROC=1 "${BASHY_SELF:-bashy}" go "$@"; fi; }
-  (cd "$root" && GOWORK=off run_go build -buildvcs=false -trimpath -o "$bin.tmp.$$" . && { mv -f "$bin.tmp.$$" "$bin" || { rm -f "$bin.tmp.$$"; [[ -x "$bin" ]]; }; })
+  # The tray links the platform webview, so it is the one adapter that needs
+  # cgo; on Windows the GUI subsystem flag keeps a console window from opening.
+  ldflags=(); [[ -n $ext ]] && ldflags=(-ldflags -H=windowsgui)
+  if ! (cd "$root" && CGO_ENABLED=1 GOWORK=off run_go build -buildvcs=false -trimpath "${ldflags[@]}" -o "$bin.tmp.$$" . && { mv -f "$bin.tmp.$$" "$bin" || { rm -f "$bin.tmp.$$"; [[ -x "$bin" ]]; }; }); then
+    echo "bashy tray: the build failed. The tray needs a C toolchain and the platform webview; the per-OS list and install commands are in: bashy kb show run-the-bashy-tray-icon-prerequisites-trayyaml-and-login-autostart" >&2
+    exit 1
+  fi
 fi
 exec "$bin" "$@"

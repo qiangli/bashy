@@ -58,7 +58,8 @@ details); this command only orders them.
    is attached; several are listed to choose from. Runs
    `satellite-member attach <satellite>`.
 5. `onboard tray`: runs `bashy-tray install` (login autostart for the tray
-   icon; idempotent). When bashy-tray is not on PATH it says so and skips.
+   icon; idempotent). When bashy-tray is not on PATH it says so, names
+   `bashy tray install` (which builds the tray on first use) and skips.
 6. `onboard status`: the state of every step on one screen.
 
 ## Agent rules
@@ -328,7 +329,7 @@ cmd_tray() {
         return 0
     fi
     if ! command -v "$(tray_bin)" >/dev/null 2>&1; then
-        echo "$PROG: tray: bashy-tray is not installed (optional; build examples/tray); skipped"
+        echo "$PROG: tray: bashy-tray is not installed (optional); skipped. To install it and start it at login: bashy tray install"
         return 0
     fi
     "$(tray_bin)" install || fail "tray: bashy-tray install failed" 1
@@ -351,7 +352,7 @@ cmd_status() {
     if command -v "$(tray_bin)" >/dev/null 2>&1; then
         echo "tray: bashy-tray installed (autostart: $(tray_bin) install)"
     else
-        echo "tray: not installed (optional)"
+        echo "tray: not installed (optional; install: bashy tray install)"
     fi
 }
 

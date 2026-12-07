@@ -32,7 +32,19 @@ browser. The tray only watches outpost: it never starts or stops it (that is the
 
 ## Prerequisites per OS
 
-`bashy-tray` is optional and built from `examples/tray` with cgo (`CGO_ENABLED=1 go build -o bashy-tray .`).
+The tray is optional. It is a default registered command, built on first use:
+
+```sh
+bashy tray install     # build if needed, then start the tray at every login
+bashy tray             # run it now
+```
+
+`bashy tray` builds `examples/tray` from bashy's release source with cgo, so the
+C toolchain and webview below must be present; a failed build says so and
+points here. If `bashy tray` is "command not found", the default commands are
+missing: run `bashy-defaults merge --upgrade`. A hand build
+(`CGO_ENABLED=1 go build -o bashy-tray .` in `examples/tray`) placed on PATH
+works the same way under the name `bashy-tray`.
 `bashy` and `outpost` must be on PATH.
 
 | OS | Needs |
@@ -58,8 +70,8 @@ URLs must be absolute http/https without credentials. Read at startup: restart t
 ## Install / uninstall autostart
 
 ```sh
-bashy-tray install      # start the tray at every login
-bashy-tray uninstall    # remove it
+bashy tray install      # start the tray at every login (bashy-tray install for a hand build)
+bashy tray uninstall    # remove it
 ```
 
 Both are idempotent and say so when there is nothing to change. The entry points at the
@@ -72,5 +84,6 @@ resolved path of the running `bashy-tray`; rerun `install` after moving the bina
 | Linux | `$XDG_CONFIG_HOME/autostart/bashy-tray.desktop` (default `~/.config/autostart`) |
 
 `bashy onboard` (and `onboard tray`) calls `bashy-tray install` as its last step; when
-`bashy-tray` is not on PATH it prints a skip line and carries on. The change takes effect
+`bashy-tray` is not on PATH it prints a skip line that names `bashy tray install` and
+carries on. Onboarding never builds the tray by itself. The change takes effect
 at the next login; to start now, just run `bashy-tray`.
