@@ -1,0 +1,84 @@
+#!/usr/bin/env -S bashy --bashsharp
+~~~skill as guide
+---
+name: team-space
+description: Form a group inside one owner's circle and share a shaped app.
+---
+Run this skill-script on the host that owns the starter app.
+
+    team-space invite CIRCLE EMAIL...
+    team-space members TEAM EMAIL...
+    team-space room TEAM CIRCLE
+    team-space app TEAM
+    team-space style TEAM CIRCLE STYLE
+    team-space share TEAM CIRCLE HOST
+
+Invite first. After acceptance, add members to TEAM. For business, also
+add each admin to TEAM-admins and each contractor to TEAM-contractors
+with the same members command. A classmates teacher joins TEAM as a
+viewer and stays outside TEAM-students. Add the classmates who shape to
+TEAM-students. Use a fresh team name and app. Open a shared board in a
+circle with Git storage configured. Its audience is the circle.
+Apply the style before sharing. Each scope and share names its circle
+and its group. The app name is TEAM. The host is its owner host ID.
+
+Styles are business, family, friends and classmates. Only the owner can
+set app autonomy. No inspected verb appoints parents or members as
+co-approvers. Resolve that policy with the owner before sharing.
+For a policy choice use P3: bashy approve request --kind decision
+--title "Which working style?" --option family:Family --option friends:Friends
+--recommend family (as one command, with the applicable options).
+~~~
+fail() { echo "team-space: $*" >&2; exit 1; }
+usage() { fail "invalid arguments. Run team-space --help for the step and its inputs."; }
+run() {
+    "${TEAM_SPACE_BASHY_BIN:-bashy}" "$@" || fail "$1 $2 failed. Check its diagnostic, correct the inputs and retry this step."
+}
+slug() { [[ "$1" =~ ^[a-z][a-z0-9-]*$ ]] || usage; }
+circle_name() { slug "$1"; [[ ${#1} -le 32 && "$1" != owner && "$1" != public ]] || usage; }
+case "${1:-}" in
+    --help|--skill|-h) sed -n '/^~~~skill/,/^~~~$/p' "$0" | sed '1d;$d'; exit 0 ;;
+esac
+[ $# -ge 2 ] || usage
+step=$1; team=$2; shift 2
+slug "$team"
+case "$step" in
+    invite|members)
+        [ $# -gt 0 ] || usage
+        for email in "$@"; do [[ "$email" =~ ^[[:alnum:]][^[:space:],@]*@[^[:space:],@]+$ ]] || usage; done
+        if [ "$step" = invite ]; then
+            circle_name "$team"
+            for email in "$@"; do run member invite "$email" --circle "$team"; done
+        else
+            run group add "$team" "$@"
+        fi ;;
+    app) [ $# -eq 0 ] || usage; run app new "$team" ;;
+    room) [ $# -eq 1 ] || usage; circle_name "$1"
+        run meet open --board --shared --circle "$1" --topic "$team" ;;
+    share) [ $# -eq 2 ] || usage; circle_name "$1"; slug "$2"
+        run share add "$2/$team" --circle "$1" --group "$team" ;;
+    style)
+        [ $# -eq 2 ] || usage; circle_name "$1"; circle=$1
+        case "$2" in business|family|friends|classmates) ;; *) usage ;; esac
+        preset="$(dirname "$0")/styles/$2.yaml"
+        # Shipped presets use one plain YAML scalar per line.
+        field() { sed -n "s/^$1: //p" "$preset"; }
+        audience() {
+            case "$1" in
+                team) echo "$team" ;;
+                admins|contractors|students) echo "$team-$1" ;;
+                *) return 1 ;;
+            esac
+        }
+        edit=$(audience "$(field edit)") && shape=$(audience "$(field shape)") || fail "invalid scope in $preset. Restore its edit and shape group labels."
+        level=$(field autonomy); approver=$(field approver)
+        case "$level" in approve|auto|observe) ;; *) fail "invalid autonomy in $preset. Choose approve, auto or observe." ;; esac
+        case "$approver" in owner|parents|everyone) ;; *) fail "invalid approver in $preset. Restore its documented approver." ;; esac
+        run shape scope set edit --app "$team" --circle "$circle" --group "$edit"
+        run shape scope set shape --app "$team" --circle "$circle" --group "$shape"
+        run shape autonomy "$team" "$level"
+        if [ "$approver" != owner ]; then
+            fail "scopes and autonomy applied. No verb appoints $approver as co-approvers. Stop here and ask the owner to resolve approval policy before sharing."
+        fi ;;
+    *) usage ;;
+esac
