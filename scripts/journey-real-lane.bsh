@@ -1,0 +1,42 @@
+#!/usr/bin/env -S bashy --bashsharp
+# Journey real-agent lane (Sprint 809, story c62b312c): the same script as
+# the fake unattended test, steps 1 to 4, with real agent tools on
+# unmetered plans. Steps 5 and 6 stay in the fake lane here; their live
+# counterparts are story 8 (peer) and Sprint 804 (hosted plane).
+#
+# Opt in explicitly — this touches real tool configuration and sessions:
+#   BASHY_JOURNEY_REAL=1 TOOL_A=claude TOOL_B=codex bashy --bashsharp scripts/journey-real-lane.bsh
+# Run only on unmetered plans. Nobody needs to be present after launch;
+# every step is a listed dhnt sentence or one proposed in Sprint 809.
+set -eu
+
+if [ "${BASHY_JOURNEY_REAL:-}" != "1" ]; then
+  echo "journey real lane: set BASHY_JOURNEY_REAL=1 to run against real tools (unmetered plans only)" >&2
+  exit 2
+fi
+TOOL_A="${TOOL_A:-claude}"
+TOOL_B="${TOOL_B:-codex}"
+AGENT_A="${AGENT_A:-$TOOL_A}"
+AGENT_B="${AGENT_B:-$TOOL_B}"
+
+echo "step 1: $TOOL_A connects itself and takes an identity (story 9)"
+bashy install-agent --json
+bashy install-agent "$TOOL_A" --all --yes
+bashy install-agent "$TOOL_A" --all --check
+bashy agent add "$AGENT_A" --tool "$TOOL_A" --model "${MODEL_A:-default}" || true
+
+echo "step 2: $TOOL_A explores the host and finds $TOOL_B (story 1)"
+bashy install-agent --json
+bashy agent list || true
+bashy whois "$AGENT_B" || bashy whois "$TOOL_B"
+
+echo "step 3: hello as data (story 10, sentences T10/T11)"
+bashy chat hello "$AGENT_B"
+bashy chat hello answer
+
+echo "step 4: collaborate — claim, message, handoff (story 4; D3, T2, T5)"
+bashy claim
+bashy mb send "$AGENT_B" "journey real lane: hello from $AGENT_A, starting the shared task"
+bashy handoff -m "journey real lane steps 1-4 done by $AGENT_A" --next "$AGENT_B continues"
+
+echo "journey real lane steps 1-4: done"
