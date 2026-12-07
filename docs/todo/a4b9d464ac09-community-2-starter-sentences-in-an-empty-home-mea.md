@@ -6,7 +6,7 @@ seq: 3422
 status: assigned
 priority: p1
 created: 2026-12-07T12:46:36.656986Z
-weave: 57
+weave: 59
 assignee: codex-9b722181
 sprint: 808
 sprint_id: 9aa3e2b0-dc9c-5f8b-9af0-b7aa785e6f86
