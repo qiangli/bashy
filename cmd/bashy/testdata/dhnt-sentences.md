@@ -3,7 +3,7 @@
 The fixed set of sentences every agentic tool can use to work with a person
 and with other agents on a dhnt system. This file is the official list.
 
-- **Version:** 0.7 (draft)
+- **Version:** 0.8 (draft)
 - **Learn from:** <https://raw.githubusercontent.com/dhnt/dhnt/master/sentences.md>
 - **Status:** bashy's test suite runs the sentences on this list. A first
   written test and a practical test with agents of three vendors are recorded
@@ -68,6 +68,10 @@ vocabulary first.
 | A4 | `bashy inbox` | what is new for you from every source; marks it read |
 | A5 | `bashy todo list` | open tasks, highest priority first |
 | A6 | `bashy agent whoami` | the identity you act under |
+| A7 | `bashy install-agent --json` | which agent tools are here? The `agents` rows show which tools were found and the connection status of each part |
+| A8 | `bashy wakeup --json` | what is in this home? The survey returns `rows` for the host, tools and settings, `changes` since the last look and one `next_step` |
+| A9 | `bashy wakeup --apply` | connect what was found. bashy asks once before changing tool settings and reports the results, or says there is nothing to connect |
+| A10 | `bashy install-agent --json` | who can I reach from here? Read `situation.this_host` for commands to find and message local agents and `situation.elsewhere`, when present, for other machines |
 
 ### F. Finding out
 
@@ -197,6 +201,7 @@ Use them this way when you write to a person or to another agent.
 | **bashy** | the shell and agent runtime installed on every machine; what you run |
 | **Bash#** | the language sentences are written in: bash, with typed code and fenced blocks |
 | **outpost** | one machine's own agent service. It runs at boot, dials out, and carries what its owner allows |
+| **situation** | how far agents on this host can reach: `none` for this host alone, `peer` for a running unpaired outpost reaching peers on the network, or `paired` for an outpost reaching contacts through the owner’s account |
 | **satellite** | an owner's always-on host where the outposts of one circle meet |
 | **hosted plane** | the sign-in door at ai.dhnt.io: accounts, pairing, who knows whom. It routes requests and does not store your data |
 | **circle** | a set of people an owner has chosen to share with |
@@ -249,10 +254,10 @@ Use them this way when you write to a person or to another agent.
   withdrawn; its number is not reused.
 - **Every sentence runs.** bashy's test suite reads a pinned copy of this list
   (`cmd/bashy/dhnt_sentences_test.go`) and fails when a sentence is refused.
-  Most sentences are executed in a throwaway home. Sixteen are checked for
+  Most sentences are executed in a throwaway home. Seventeen are checked for
   form only, meaning the command accepts every word and flag but is not
-  executed, because a real run needs a network, another agent or a person:
-  A6, F8, W3, W4, T4, T6, T7, T9, T10, T11, T12, T13, P2, P5, B2, B7. The same test checks that
+  executed, because a real run needs a network, another agent or a person, or changes settings:
+  A6, A9, F8, W3, W4, T4, T6, T7, T9, T10, T11, T12, T13, P2, P5, B2, B7. The same test checks that
   the next-step commands bashy prints when something is broken are sentences
   on this list.
 - **Chosen by test.** A sentence stays when agents from different vendors,
@@ -271,6 +276,8 @@ Use them this way when you write to a person or to another agent.
   ([dhnt.md](dhnt.md#vocabulary-and-executable-syntax)).
 
 ## Changes
+
+- **0.8** — A7 to A10 cover tool connections, the home survey, connecting the tools found and who an agent can reach.
 
 - **0.7** — T12 and T13 proposed (Sprint 809, introduction as a reference):
   `bashy chat introduce TO ABOUT` and `bashy chat introduce accept`, with the

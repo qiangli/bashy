@@ -24,7 +24,7 @@ import (
 //	      path and every flag exist, but nothing is executed. Used where a
 //	      real run needs a network, a second agent or a person; "why" says
 //	      which. A wrong flag must still be refused, or the check proves nothing.
-const dhntSentencesPinnedVersion = "0.7"
+const dhntSentencesPinnedVersion = "0.8"
 
 type sentenceFixture struct {
 	mode    string            // run | form
@@ -43,6 +43,11 @@ var dhntSentenceFixtures = map[string]sentenceFixture{
 	"A4": {mode: "run"},
 	"A5": {mode: "run"},
 	"A6": {mode: "form", why: "the identity is stamped by the tool that launched the agent"},
+
+	"A7":  {mode: "run", want: `"parts"`},
+	"A8":  {mode: "run", want: "bashy-wakeup-v1"},
+	"A9":  {mode: "form", why: "connecting the tools found changes their settings and needs the person's confirmation"},
+	"A10": {mode: "run", want: `"this_host"`},
 
 	"F1": {mode: "run", slots: map[string]string{"PAGE": "gate-page"}},
 	"F2": {mode: "run", slots: map[string]string{"COMMAND": "todo"}},
