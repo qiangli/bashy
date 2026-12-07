@@ -27,3 +27,22 @@ With only the executable, no registrations, slots, checkout or adapter cache, th
 * **Other starters.** A1 inspect, D3 claim and P1 approve use linked handlers. W1 todo uses `store_dispatch.go` and a wrapper marked `bashy-inproc-fallback`. On a binary-only install it can materialize that script and re-enter the linked todo command without cloning or compiling. In a discoverable checkout the same wrapper can build todo. B1 uses the embedded shell script in `examples/self-heal`. Its check reports a missing source tree and its fix fetches it. Check also invokes self update, install-agent discovery and, when outpost is installed, outpost check.
 * **Release versus dev.** The wrapper test has no release-version branch. In yoke's `pkg/src/{commit,fetch}.go`, the VCS revision (overridable with BASHY_SRC_COMMIT) selects the checkout. An unstamped dev executable without an override refuses the clone. A VCS-stamped dev executable can fetch just like a release. For an existing stale pin, `src_refresh.go` additionally checks whether updating a clean checkout is permitted. Independently, `self_update.go` skips automatic release checks on dev builds. An eligible release with default fetch mode can start a detached latest-release check and download an update. B1 can query release metadata directly on a cold update state. Neither is the adapter source clone.
 * **Environment and test.** Go's default module and build-cache paths followed the temporary HOME, accounting for the observed 1.8 GB and 1.6 GB. An unseeded newcomer really pays that cost. The Sprint 807 test also discarded reusable host caches and ran several sentences in one home. The sentence exam supplies BASHY_ADAPTERS_ROOT and BASHY_ADAPTER_CACHE for functional testing. Its sandboxEnv returns an explicit environment list without GOMODCACHE or GOCACHE, so a stale or absent adapter still needs those two variables explicitly pinned in a disk-limited experiment.
+
+## Cold-entry acceptance budgets
+
+These are release targets for one invocation per empty home, from a local scratch project outside any bashy checkout, with a short task, title, question or message. Count peak logical bytes of regular files under HOME including hidden caches and child processes. Include startup and any detached work. Each command should answer within five seconds on the test host. The caps allow small local records or script extraction. They are acceptance thresholds, not measurements.
+
+| Sentence | Maximum bytes | Network permitted | Local work covered |
+|---|---:|---|---|
+| A1 inspect context | 65,536 | No | Discover local capabilities and identity |
+| A3 kb search | 65,536 | No | Search an empty local store |
+| A4 inbox | 262,144 | No | Read local sources and record reader bookkeeping |
+| F2 COMMAND --help | 65,536 | No | Render help locally, including for a Go-backed command |
+| W1 todo add --no-sprint | 262,144 | No | Extract the wrapper and persist one task |
+| T2 mb send | 262,144 | No for a local agent | Append one message and its identity metadata |
+| D3 claim | 65,536 | No | Record a local project hold |
+| P1 approve request | 65,536 | No | Record a pending question and two choices |
+| B1 self heal check | 262,144 | No | Extract diagnostic scripts and report local state |
+| L1 kb retro | 65,536 | No | Review local knowledge and its bookkeeping |
+
+T2 with an explicitly remote address can use the requested transport. The cold-entry case uses a local recipient. For each writer verify its record, and for readers verify the expected reply, including useful empty-state or missing-identity diagnostics. A fast failure to resolve an adapter is a failure. A release-host run should observe network attempts as well as disk growth with default update settings. A warmed adapter cache, BASHY_OFFLINE dispatch shortcut or disabled update reminder can hide a default-path violation.
