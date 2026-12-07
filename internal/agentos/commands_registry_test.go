@@ -1,6 +1,7 @@
 package agentos
 
 import (
+	"bytes"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -159,5 +160,32 @@ func TestCommandsCRUDThroughDispatch(t *testing.T) {
 	}
 	if _, ok := registeredLookup("gl2"); ok {
 		t.Error("rm did not unregister gl2")
+	}
+}
+
+// Todo 3a5bf835: a successful rm printed "removed command NAME" and then
+// warned `command NAME is not retired; retire it before removal` — advice
+// that can no longer be followed once the removal has happened. The
+// completed removal must not carry the stale warning.
+func TestCommandsRegistryRmDropsStaleRetireWarning(t *testing.T) {
+	ringDir(t)
+	var out, errBuf bytes.Buffer
+	if code := executeCommandsRegistry([]string{"add", "rmwarn44", "--set", "script=echo hi", "--set", "effects.0=pure"}, &out, &errBuf); code != 0 {
+		t.Fatalf("add exit = %d (stderr %q)", code, errBuf.String())
+	}
+	out.Reset()
+	errBuf.Reset()
+	code := executeCommandsRegistry([]string{"rm", "rmwarn44"}, &out, &errBuf)
+	if code != 0 {
+		t.Fatalf("rm exit = %d (stderr %q)", code, errBuf.String())
+	}
+	if !strings.Contains(out.String(), "removed command rmwarn44") {
+		t.Errorf("rm stdout = %q, want the removal line", out.String())
+	}
+	if strings.Contains(errBuf.String(), "not retired") {
+		t.Errorf("rm stderr = %q: stale retire warning survived a completed removal", errBuf.String())
+	}
+	if _, ok := registeredLookup("rmwarn44"); ok {
+		t.Error("rm did not unregister rmwarn44")
 	}
 }

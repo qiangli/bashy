@@ -221,7 +221,7 @@ func TestDeclaredNudgeRows(t *testing.T) {
 		{[]string{"tar", "-t", "-f", "a.tgz"}, "lens -t listing"},
 		{[]string{"python", "-c", "import yaml"}, "lens"},
 		{[]string{"yq", ".a"}, "lens"},
-		{[]string{"git", "status", "--json"}, "bashy adapt --json"},
+		{[]string{"git", "status", "--json"}, "bashy adapter list"},
 		{[]string{"git", "clean", "--dry-run"}, "bashy adapt --dry-run"},
 		{[]string{"rm", "-r", "/tmp/foo"}, ""},
 		{[]string{"rm", "-r", "/opt/data"}, "--dry-run"},
@@ -234,6 +234,24 @@ func TestDeclaredNudgeRows(t *testing.T) {
 		if tc.want != "" && !strings.Contains(got, tc.want) {
 			t.Errorf("%v: hint %q does not contain %q", tc.args, got, tc.want)
 		}
+	}
+}
+
+// Todo 348b21cf: the adapt hint promised "common options for any command"
+// but adapt only covers adapter-matched commands. A covered pair still gets
+// the adapt form; an uncovered pair must not promise adapt and must name
+// the way to find coverage instead.
+func TestAdaptHintOnlyWhenCovered(t *testing.T) {
+	covered := SuggestDeclared([]string{"git", "clean", "--dry-run"}, false)
+	if !strings.Contains(covered, "bashy adapt --dry-run") {
+		t.Errorf("covered hint = %q, want the adapt form", covered)
+	}
+	uncovered := SuggestDeclared([]string{"git", "status", "--json"}, false)
+	if strings.Contains(uncovered, "bashy adapt --json") || strings.Contains(uncovered, "for any command") {
+		t.Errorf("uncovered hint = %q: must not promise adapt", uncovered)
+	}
+	if !strings.Contains(uncovered, "bashy adapter list") {
+		t.Errorf("uncovered hint = %q, want the next step (bashy adapter list)", uncovered)
 	}
 }
 

@@ -65,7 +65,7 @@ var lensTriggerDecls = []TriggerRow{
 }
 
 var adaptTriggerDecls = []TriggerRow{
-	{Intent: "use any common option on a foreign command (git, tar, apt, docker\u2026)", Trigger: "bashy adapt --OPTION -- CMD", Word: "bashy adapt --OPTION -- CMD", Gloss: "common options for any foreign command", Prior: "— (new, taught by hint)", Example: "bashy adapt --json -- git status", Recipe: "bashy adapt --explain -- git status"},
+	{Intent: "use a common option on a foreign command an adapter covers (git, tar, apt, docker\u2026)", Trigger: "bashy adapt --OPTION -- CMD", Word: "bashy adapt --OPTION -- CMD", Gloss: "common options for adapter-covered foreign commands", Prior: "— (new, taught by hint)", Example: "bashy adapt --dry-run -- git clean", Recipe: "bashy adapt --explain -- git status"},
 }
 
 // TriggerRows generates the trigger-word table from the vocabulary and the

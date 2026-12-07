@@ -10,6 +10,7 @@
 package agentos
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -78,15 +79,47 @@ func commandsRegistryArgs(args []string) ([]string, bool) {
 // script syntax probe. The index is dropped afterwards so a `NAME` typed
 // right after `add NAME` resolves.
 func runCommandsRegistry(args []string) int {
+	return executeCommandsRegistry(args, os.Stdout, os.Stderr)
+}
+
+// executeCommandsRegistry is runCommandsRegistry with its streams named so
+// tests can capture them.
+func executeCommandsRegistry(args []string, stdout, stderr io.Writer) int {
 	defer resetRegisteredIndex()
 	cmd := fleet.NewCommandsCmd(fleet.WithReservedNames(reservedCommandName), fleet.WithCommandProbe(scriptSyntaxProbe))
 	cmd.Use = "commands"
+	cmd.SetOut(stdout)
+	var errBuf bytes.Buffer
+	cmd.SetErr(&errBuf)
 	setCobraArgs(cmd, args)
 	if err := cmd.Execute(); err != nil {
-		fmt.Fprintf(os.Stderr, "bashy commands: %v\n", err)
+		_, _ = stderr.Write(errBuf.Bytes())
+		fmt.Fprintf(stderr, "bashy commands: %v\n", err)
 		return fleet.ExitCode(err)
 	}
+	_, _ = stderr.Write([]byte(dropRetiredWarning(errBuf.String())))
 	return 0
+}
+
+// dropRetiredWarning removes the fleet rm warning "is not retired; retire
+// it before removal" from a successful run's stderr. The warning is printed
+// before the removal runs, so after a completed removal it advises a step
+// that can no longer be taken and misleads agents into undoing the removal
+// (todo 3a5bf835). On failure the text is kept verbatim: the removal did
+// not happen, so the advice is still actionable there.
+func dropRetiredWarning(s string) string {
+	if !strings.Contains(s, "is not retired; retire it before removal") {
+		return s
+	}
+	lines := strings.SplitAfter(s, "\n")
+	kept := make([]string, 0, len(lines))
+	for _, line := range lines {
+		if strings.Contains(line, "is not retired; retire it before removal") {
+			continue
+		}
+		kept = append(kept, line)
+	}
+	return strings.Join(kept, "")
 }
 
 func dispatchCommands(args []string) int {
