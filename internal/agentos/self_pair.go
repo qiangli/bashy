@@ -74,15 +74,10 @@ func adjacentProduct(exe string) (map[string]string, error) {
 // A running daemon owns its upgrade/rollback ledger, so hand it the whole
 // staged archive using the candidate outpost CLI (which understands this format).
 func installProduct(ctx context.Context, members map[string]string, target string, stdout, stderr io.Writer) error {
-	marker := filepath.Join(filepath.Dir(target), ".outpost-installed-via")
-	if data, err := os.ReadFile(marker); err == nil {
-		via := strings.TrimSpace(string(data))
-		if via != "" && via != "installer" && via != "manual" {
-			return fmt.Errorf("installed via %s; use that package manager to upgrade", via)
-		}
-	} else if !errors.Is(err, os.ErrNotExist) {
+	if err := refuseManagedInstall(filepath.Dir(target)); err != nil {
 		return err
 	}
+	marker := filepath.Join(filepath.Dir(target), ".outpost-installed-via")
 	outpost := members[binmgr.BinaryName("outpost")]
 	_, err := probeProduct(ctx, members)
 	if err != nil {
@@ -197,6 +192,42 @@ func probeProduct(ctx context.Context, members map[string]string) (string, error
 // It rolls earlier swaps back on an ordinary I/O failure; existing daemons use
 // outpost's persistent upgrade transaction instead.
 func installProductFiles(members map[string]string, target string) error {
+	return installMemberFiles(members, productMemberNames(members), target)
+}
+
+// shellMemberNames is the product without outpost: what `bashy self update`
+// installs. Outpost versions are rolled out by the hosted plane, so a bashy
+// update must never carry one.
+func shellMemberNames(memberSets ...map[string]string) []string {
+	outpost := binmgr.BinaryName("outpost")
+	var names []string
+	for _, name := range productMemberNames(memberSets...) {
+		if name != outpost {
+			names = append(names, name)
+		}
+	}
+	return names
+}
+
+// refuseManagedInstall reports an install that a package manager owns; such
+// an install is upgraded by that manager, never by a file swap.
+func refuseManagedInstall(dir string) error {
+	data, err := os.ReadFile(filepath.Join(dir, ".outpost-installed-via"))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if via := strings.TrimSpace(string(data)); via != "" && via != "installer" && via != "manual" {
+		return fmt.Errorf("installed via %s; use that package manager to upgrade", via)
+	}
+	return nil
+}
+
+// installMemberFiles installs the named members beside target with the same
+// stage, swap and roll-back steps for any subset of the product.
+func installMemberFiles(members map[string]string, names []string, target string) error {
 	dir := filepath.Dir(target)
 	if err := os.MkdirAll(dir, 0755); err != nil {
 		return err
@@ -211,7 +242,7 @@ func installProductFiles(members map[string]string, target string) error {
 		existed       bool
 	}
 	items := []item{}
-	for _, name := range productMemberNames(members) {
+	for _, name := range names {
 		dst := filepath.Join(dir, name)
 		if name == releaseBinaryName() {
 			dst = target

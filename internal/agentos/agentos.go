@@ -577,6 +577,8 @@ func Dispatch() {
 		dispatch()
 		return
 	}
+	// Front-door verbs only: the plain shell paths above never reach this.
+	maybeUpdateReminder(os.Args, os.Stderr, time.Now())
 
 	h := interp.ExecHandlerFunc(func(ctx context.Context, _ []string) (err error) {
 		defer func() {

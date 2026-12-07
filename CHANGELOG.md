@@ -33,6 +33,19 @@ frozen release candidate before the tag.
 
 ### Added
 
+- **Update check and `bashy self update`.** Once a day, on the first bashy
+  command, a background check asks GitHub for the latest release; when one is
+  newer, bashy prints one reminder a day on stderr. `bashy self update`
+  installs it: `bashy`, `bash` and `sh` only, never outpost.
+  `bashy self update --check --json` reports current and latest, and
+  `--mode off|notify|fetch` sets the behaviour (`fetch` downloads and verifies
+  ahead of time). No check runs in CI, on sealed, offline or development
+  builds, or for `sh` and `bash`.
+- **Tray as an optional default command.** `bashy tray install` builds the
+  tray on first use and starts it at login; `bashy onboard` names that command
+  when the tray is absent.
+- **kb: what an install puts on a machine.** One default page on the five
+  layers a command can be in, the tray and updating.
 - **Shape: open in my assistant.** A shape request that waits for one of your
   own assistants has an "Open in my assistant" button, in the page's Shape form
   and in the browser extension (0.14.0). It opens that assistant's own UI beside

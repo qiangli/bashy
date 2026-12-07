@@ -54,6 +54,7 @@ destination path.`,
 		selfOCICmd(),
 		selfFixedPointCmd(), selfRunnerStageCmd(),
 		selfRefreshSrcCmd(),
+		selfUpdateCmd(),
 	)
 	return cmd
 }
