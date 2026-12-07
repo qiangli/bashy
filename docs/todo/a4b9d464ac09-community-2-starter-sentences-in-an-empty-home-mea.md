@@ -60,3 +60,14 @@ No single resolver edit supplies the missing executable on a cold installation. 
 ## Owner decision, 2026-12-07
 
 Option 2: build the starter operations into bashy, as linked fallbacks, following the todo precedent. The owner's limit: a rod, not a fish. Only the minimum the starter sentences need is linked (kb search and retro, inbox read, mb send to a local agent, and their help); every other subcommand keeps today's path. No prebuilt executables are shipped per release.
+
+## Worker brief (manager, 2026-12-07)
+
+Build option 2, minimum only.
+
+1. Read first: `internal/agentos/store_dispatch.go` and its test (the todo precedent, marker `# bashy-inproc-fallback`), `adapter_dispatch.go` (`resolveAdapterScript`, `embeddedAdapterBuildsGo`, `adapterSourceFetch`), and the yoke packages behind kb, inbox and mb that bashy's go.mod already requires.
+2. With no shape slot, explicit adapter root, source pin, checkout or adapter cache, these must answer in process with no clone, no compile and no network: `kb search QUERY`, `kb retro`, `inbox` (read), `mb send` to a local agent, and `--help` of kb, inbox and mb. Call the same yoke package code the standalone commands call; do not write a second implementation and do not return an empty success. A subcommand outside this list keeps today's path unchanged, and so does every case where a slot, root, pin, checkout or cache exists.
+3. If a yoke package is not importable as it stands (its command lives in package main), stop and report which one and the smallest yoke change that would export it. Do not copy its code into bashy.
+4. Add one regression test with ten rows, one per starter sentence in the budget table above: each runs in its own empty temp HOME, from a scratch directory outside any checkout, with the network denied (a proxy variable pointing at a closed local port, `GOFLAGS=-mod=mod` not set, `GOPROXY=off`), and fails when the regular files under HOME exceed the row's byte cap or when the reply is not the expected one. Rows that today's code already satisfies still get a row.
+5. Rules: Go only; temp homes only, never the real home; pin `GOMODCACHE` and `GOCACHE` to the host's existing caches in tests so nothing is downloaded; run only the tests you add or touch plus `go build -o /dev/null ./cmd/bashy` and `go vet ./internal/agentos`; no full suites; never pass `--allow-metered`; no model calls; no host names, logins, addresses or home paths in any file; every new error names the cause and the next command. If embedded copies change, run `go generate ./internal/agentos/adapterembed`.
+6. Report: what each of the ten rows measured (bytes, seconds), what is still not covered, and anything in the story's source trace that turned out wrong.
