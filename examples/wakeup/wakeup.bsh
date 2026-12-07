@@ -182,7 +182,7 @@ instruction_file() {
 }
 
 survey_tools() {
-    local agents t found=0 connected n detail f
+    local agents t found=0 connected n detail f wired missing own
     agent_check=$("$BASHY" install-agent --json 2>/dev/null || :)
     agents=$("$BASHY" agent list --json 2>/dev/null |
         jq -r 'select(.t=="node") | .attrs.tool // empty' 2>/dev/null || :)
@@ -201,8 +201,19 @@ survey_tools() {
             if [ -e "$home/$f" ]; then detail="$detail; instruction file ~/$f"
             else detail="$detail; no instruction file yet (~/$f)"; fi
         fi
+        # A tool with some parts wired and some missing has been through a
+        # connect already: sending the reader back to --apply would loop, so
+        # its row names the missing parts and that tool's own next command.
+        wired=$(printf '%s' "$agent_check" |
+            jq -r --arg t "$t" '[.agents[]? | select(.name==$t) | (.parts // {}) | to_entries[] | select(.value=="wired")] | length' 2>/dev/null || :)
+        missing=$(printf '%s' "$agent_check" |
+            jq -r --arg t "$t" '[.agents[]? | select(.name==$t) | (.parts // {}) | to_entries[] | select(.value=="missing") | .key] | join(", ")' 2>/dev/null || :)
+        own=$(printf '%s' "$agent_check" |
+            jq -r --arg t "$t" '.agents[]? | select(.name==$t) | (.next // empty)' 2>/dev/null || :)
         if [ "$connected" = true ]; then
             add_row tools "$t" ok "connected to bashy; $detail" ""
+        elif [ "${wired:-0}" != 0 ] && [ -n "$missing" ]; then
+            add_row tools "$t" todo "partly connected to bashy (missing: $missing); $detail" "${own:-bashy install-agent $t --all}"
         else
             add_row tools "$t" todo "installed, not connected to bashy; $detail" "bashy wakeup --apply"
         fi
@@ -347,14 +358,20 @@ case "$mode" in
     json) printf '%s\n' "$doc" ;;
     brief) brief "$doc" ;;
     apply)
-        todo=$(printf '%s' "$doc" | jq -r '[.rows[] | select(.group=="tools" and .status=="todo")] | length')
+        todo=$(printf '%s' "$doc" | jq -r '[.rows[] | select(.group=="tools" and .status=="todo" and .next=="bashy wakeup --apply")] | length')
+        partial=$(printf '%s' "$doc" | jq -r '.rows[] | select(.group=="tools" and .status=="todo" and .next!="bashy wakeup --apply") | "  \(.item): \(.detail | split(";")[0]); next: \(.next)"')
+        if [ "$todo" = 0 ] && [ -n "$partial" ]; then
+            echo "$PROG: nothing new to connect. A connect was already tried for these tools and a part is still missing:"
+            printf '%s\n' "$partial"
+            exit 0
+        fi
         if [ "$todo" = 0 ]; then
             echo "$PROG: nothing to connect: every agent tool found here is already connected to bashy"
             exit 0
         fi
         if [ "$yes" = 1 ]; then "$BASHY" install-agent --all --yes
         else "$BASHY" install-agent --all; fi
-        echo "$PROG: done. Run bashy wakeup to see the result."
+        echo "$PROG: done. bashy wakeup shows the result."
         ;;
     delegate)
         if [ -z "$agent" ] || [ "$agent" = genie ]; then

@@ -87,7 +87,8 @@ func (e *buildError) Error() string { return e.err.Error() + "\n" + e.out }
 
 // fakeBashy records argv and answers the probes wakeup makes.
 // FAKE_CONNECTED is a space-separated list of tools reported as connected;
-// FAKE_SITUATION is the situation object, when the outpost was checked.
+// FAKE_PARTIAL lists tools with one part wired and one missing (a connect was
+// already tried); FAKE_SITUATION is the situation object, when the outpost was checked.
 const fakeBashy = `#!/bin/sh
 echo "$*" >> "$FAKE_BASHY_LOG"
 case "$*" in
@@ -98,7 +99,9 @@ case "$*" in
     for t in claude codex muse agy opencode; do
       c=false
       case " $FAKE_CONNECTED " in *" $t "*) c=true ;; esac
-      printf '%s{"name":"%s","installed":true,"wired":%s,"connected":%s}' "$sep" "$t" "$c" "$c"
+      extra=
+      case " $FAKE_PARTIAL " in *" $t "*) extra=',"parts":{"shell":"wired","mcp":"missing"},"next":"bashy install-agent '"$t"' --all"' ;; esac
+      printf '%s{"name":"%s","installed":true,"wired":%s,"connected":%s%s}' "$sep" "$t" "$c" "$c" "$extra"
       sep=,
     done
     printf '], "situation":%s}\n' "${FAKE_SITUATION:-null}" ;;
@@ -493,5 +496,30 @@ func TestWakeupCallingToolRecorded(t *testing.T) {
 				t.Fatalf("invalid date in %s: %q (%v)", p, data, err)
 			}
 		}
+	}
+}
+
+// A tool that a connect already left partly wired names its own next
+// command, so a reader following next_step does not loop on --apply; and
+// --apply then changes nothing and says which part is missing.
+func TestPartlyConnectedToolNamesItsOwnNextStep(t *testing.T) {
+	f := newFixture(t, "claude", "codex")
+	env := []string{"FAKE_CONNECTED=codex", "FAKE_PARTIAL=claude"}
+	d := f.survey(env...)
+	r := d.row(t, "claude")
+	if r.Status != "todo" || r.Next != "bashy install-agent claude --all" ||
+		!strings.Contains(r.Detail, "partly connected to bashy (missing: mcp)") {
+		t.Errorf("claude = %+v", r)
+	}
+	if d.NextStep == nil || *d.NextStep != "bashy install-agent claude --all" {
+		t.Errorf("next_step = %v", d.NextStep)
+	}
+	out, code := f.run(env, "--apply", "--yes")
+	if code != 0 || !strings.Contains(out, "nothing new to connect") || !strings.Contains(out, "claude: partly connected") ||
+		!strings.Contains(out, "next: bashy install-agent claude --all") {
+		t.Errorf("--apply on a partly connected tool: exit %d\n%s", code, out)
+	}
+	if len(f.verbCalls("install-agent --all")) != 0 {
+		t.Errorf("--apply ran the connect again: %q", f.bashyCalls())
 	}
 }
