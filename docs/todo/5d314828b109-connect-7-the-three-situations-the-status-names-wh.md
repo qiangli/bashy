@@ -3,9 +3,10 @@ id: 5d314828b109
 kind: feature
 title: 'connect 7: the three situations: the status names which one this host is in and what discover and message mean there'
 seq: 3434
-status: todo
+status: assigned
 priority: p1
 created: 2026-12-07T13:03:20.682949Z
+assignee: claude-fable5.2
 sprint: 809
 sprint_id: 26f045c7-76e7-5005-87c6-c130df37150b
 sprint_title: 'Discover, connect, collaborate: one view and one step for every agent tool on a host'

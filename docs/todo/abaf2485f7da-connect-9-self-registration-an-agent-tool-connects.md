@@ -3,9 +3,10 @@ id: abaf2485f7da
 kind: feature
 title: 'connect 9: self-registration: an agent tool connects itself to bashy and takes an identity, with one consent from its person'
 seq: 3436
-status: todo
+status: assigned
 priority: p1
 created: 2026-12-07T13:09:12.262462Z
+assignee: claude-fable5.2
 sprint: 809
 sprint_id: 26f045c7-76e7-5005-87c6-c130df37150b
 sprint_title: 'Discover, connect, collaborate: one view and one step for every agent tool on a host'
