@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -216,27 +217,66 @@ func TestSkillHelpSelection(t *testing.T) {
 	}
 }
 
-func TestSkillHelpGoldens(t *testing.T) {
+// The skill rendering of a command's help is checked for what it must
+// guarantee, not against a stored copy of the help text: a stored copy goes
+// red every time the command gains a flag (todo f814129f). It must carry
+// the skill front matter and heading, and every content line of the
+// command's own current help.
+func TestSkillHelpCarriesTheCommandHelp(t *testing.T) {
 	for _, name := range []string{"sprint", "mcp"} {
 		t.Run(name, func(t *testing.T) {
-			got := skillHelpProcess(t, "classic", "help", "--format", "skill", name)
-			path := filepath.Join("testdata", "skillhelp", name+".skill")
-			if os.Getenv("BASHY_UPDATE_SKILL_GOLDEN") == "1" {
-				if err := os.WriteFile(path, got, 0644); err != nil {
-					t.Fatal(err)
+			got := string(skillHelpProcess(t, "classic", "help", "--format", "skill", name))
+			head := "---\nname: bashy-" + name + "\ndescription: \""
+			if !strings.HasPrefix(got, head) {
+				t.Fatalf("skill help does not open with the front matter %q:\n%.200s", head, got)
+			}
+			rest := got[len(head):]
+			desc, body, ok := strings.Cut(rest, "\"\n---\n# bashy "+name+"\n")
+			if !ok || strings.TrimSpace(desc) == "" || strings.Contains(desc, "\n") {
+				t.Fatalf("skill help lacks a one-line description or the '# bashy %s' heading:\n%.300s", name, got)
+			}
+			classic := ownHelp(t, name)
+			have := map[string]bool{}
+			for _, l := range strings.Split(body, "\n") {
+				have[strings.TrimSpace(l)] = true
+			}
+			checked := 0
+			for _, l := range strings.Split(classic, "\n") {
+				// Indentation and a leading "usage:" are the rendering's to
+				// change; the words of each line are not.
+				l = strings.TrimSpace(l)
+				if rest, ok := strings.CutPrefix(strings.ToLower(l), "usage:"); ok {
+					l = strings.TrimSpace(l[len(l)-len(rest):])
+				}
+				if l == "" || classicHelpHeading.MatchString(l) {
+					continue
+				}
+				checked++
+				if !have[l] {
+					t.Errorf("skill help dropped a line of `bashy %s --help`: %q", name, l)
 				}
 			}
-			want, err := os.ReadFile(path)
-			if err != nil {
-				t.Fatal(err)
-			}
-			want = bytes.ReplaceAll(want, []byte("\r\n"), []byte("\n"))
-			if !bytes.Equal(got, want) {
-				t.Fatalf("skill golden %s changed:\n%s", name, got)
+			if checked < 5 {
+				t.Fatalf("`bashy %s --help` gave %d content lines; the check compared nothing:\n%s", name, checked, classic)
 			}
 		})
 	}
 }
+
+// ownHelp is what `bashy NAME --help` prints in the classic format, from
+// either stream and whatever its exit status: some verbs print their usage
+// on stderr.
+func ownHelp(t *testing.T, name string) string {
+	t.Helper()
+	cmd := exec.Command(os.Args[0], "-test.run=^TestSkillHelpProcess$", "--", name, "--help")
+	cmd.Env = append(os.Environ(), "BASHY_TEST_SKILLHELP=1", "BASHY_HELP_FORMAT=classic")
+	out, _ := cmd.CombinedOutput()
+	return string(out)
+}
+
+// classicHelpHeading is a section heading of classic help ("Usage:",
+// "Available Commands:"), which the skill rendering writes as "## Usage".
+var classicHelpHeading = regexp.MustCompile(`^[A-Z][A-Za-z ]*:$`)
 
 // The canonical doc leads; the command's own preamble still follows it
 // rather than being dropped, since a command's preamble can carry
