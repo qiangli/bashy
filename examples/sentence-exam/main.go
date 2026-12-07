@@ -121,14 +121,9 @@ func attempt(a agent, q situation, key map[string][]string, repo string, env []s
 	var previous string
 	for _, step := range steps {
 		start := time.Now()
-		raw, err := command(repo, nil, "bashy", "delegate", "--agent", a.Name, "--allow", a.Binding, "--read-only", "--cwd", repo, "--timeout", "5m", "--json", "--instruction", prompt)
+		argv, err := nextCommand(a, repo, prompt)
 		elapsed += time.Since(start)
-		var reply struct {
-			Output   string
-			ExitCode int `json:"exit_code"`
-		}
-		var argv []string
-		if err != nil || json.Unmarshal(raw, &reply) != nil || reply.ExitCode != 0 || json.Unmarshal([]byte(reply.Output), &argv) != nil || argv == nil {
+		if err != nil {
 			return "fail", elapsed
 		}
 		if q.None && len(argv) == 0 {
@@ -143,24 +138,38 @@ func attempt(a agent, q situation, key map[string][]string, repo string, env []s
 			return "fail", elapsed
 		}
 		previous = string(out)
-		prompt += "\nExecuted " + reply.Output + " successfully. Output:\n" + previous + "\nSupply the next command."
+		encoded, _ := json.Marshal(argv)
+		prompt += "\nExecuted " + string(encoded) + " successfully. Output:\n" + previous + "\nSupply the next command."
 	}
 	return "pass", elapsed
 }
 
-func examine(a agent, qs []situation, key map[string][]string, ref, adapterRoot string) error {
-	dir, err := os.MkdirTemp("", "sentence-exam-")
+func nextCommand(a agent, repo, prompt string) ([]string, error) {
+	raw, err := command(repo, nil, "bashy", "delegate", "--agent", a.Name, "--allow", a.Binding, "--read-only", "--cwd", repo, "--timeout", "5m", "--json", "--instruction", prompt)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	defer os.RemoveAll(dir)
-	repo := filepath.Join(dir, "repo")
-	if err = os.Mkdir(repo, 0700); err != nil {
-		return err
+	var reply struct {
+		Output   string
+		ExitCode int `json:"exit_code"`
 	}
+	if err := json.Unmarshal(raw, &reply); err != nil {
+		return nil, fmt.Errorf("invalid delegation response: %w", err)
+	}
+	if reply.ExitCode != 0 {
+		return nil, fmt.Errorf("agent exit %d: %.500s", reply.ExitCode, reply.Output)
+	}
+	var argv []string
+	if err := json.Unmarshal([]byte(reply.Output), &argv); err != nil || argv == nil {
+		return nil, fmt.Errorf("expected a JSON argv array, received %.500q", reply.Output)
+	}
+	return argv, nil
+}
+
+func sandboxEnv(dir, adapterRoot string) ([]string, error) {
 	hostHome, err := os.UserHomeDir()
 	if err != nil {
-		return err
+		return nil, err
 	}
 	installed := filepath.Join(hostHome, ".bashy", "src", "bashy")
 	if _, err := os.Stat(filepath.Join(installed, "yoke", "kb", "kb.bsh")); err == nil {
@@ -174,7 +183,23 @@ func examine(a agent, qs []situation, key map[string][]string, ref, adapterRoot 
 		}
 		cache = filepath.Join(base, "bashy", "adapters")
 	}
-	env := []string{"BASHY_ADAPTERS_ROOT=" + adapterRoot, "BASHY_ADAPTER_CACHE=" + cache, "HOME=" + dir, "USERPROFILE=" + dir, "PATH=" + os.Getenv("PATH"), "BASHY_SPRINT_ANNOUNCE=0"}
+	return []string{"BASHY_ADAPTERS_ROOT=" + adapterRoot, "BASHY_ADAPTER_CACHE=" + cache, "HOME=" + dir, "USERPROFILE=" + dir, "PATH=" + os.Getenv("PATH"), "BASHY_SPRINT_ANNOUNCE=0"}, nil
+}
+
+func examine(a agent, qs []situation, key map[string][]string, ref, adapterRoot string) error {
+	dir, err := os.MkdirTemp("", "sentence-exam-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(dir)
+	repo := filepath.Join(dir, "repo")
+	if err = os.Mkdir(repo, 0700); err != nil {
+		return err
+	}
+	env, err := sandboxEnv(dir, adapterRoot)
+	if err != nil {
+		return err
+	}
 	if err = os.WriteFile(filepath.Join(repo, "doc.html"), []byte("<h1>Deployment gate</h1>"), 0600); err != nil {
 		return err
 	}
@@ -203,10 +228,18 @@ func examine(a agent, qs []situation, key map[string][]string, ref, adapterRoot 
 
 func run() error {
 	data := flag.String("data", ".", "exam data directory")
+	contribution := flag.Bool("contribution", false, "run the unattended two-agent KB contribution test")
 	metered := flag.Bool("allow-metered", false, "allow metered agents")
 	flag.Parse()
 	if flag.NArg() == 0 {
 		return errors.New("supply at least one registered agent name")
+	}
+	if *contribution {
+		agents, err := roster(flag.Args(), *metered)
+		if err != nil {
+			return err
+		}
+		return contributionExam(agents, filepath.Join(*data, "../.."))
 	}
 	var qs []situation
 	var key map[string][]string
