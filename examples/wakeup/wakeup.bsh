@@ -360,8 +360,20 @@ case "$mode" in
     apply)
         todo=$(printf '%s' "$doc" | jq -r '[.rows[] | select(.group=="tools" and .status=="todo" and .next=="bashy wakeup --apply")] | length')
         partial=$(printf '%s' "$doc" | jq -r '.rows[] | select(.group=="tools" and .status=="todo" and .next!="bashy wakeup --apply") | "  \(.item): \(.detail | split(";")[0]); next: \(.next)"')
+        # A partly connected tool is finished with its own step, once per run
+        # and only when no confirmation is wanted (found on a real host: every
+        # tool there was partly connected by an older install, and the run
+        # stopped). The codex part that changes the login shell is never part
+        # of it. A tool that still misses a part afterwards is listed, not retried.
+        if [ "$yes" = 1 ] && [ -n "$partial" ]; then
+            for t in $(printf '%s' "$doc" | jq -r '.rows[] | select(.group=="tools" and .status=="todo" and .next!="bashy wakeup --apply") | .item'); do
+                echo "$PROG: finishing $t"
+                "$BASHY" install-agent "$t" --all --yes --skip-shell --missing-only || echo "$PROG: $t did not finish; bashy wakeup shows what is left" >&2
+            done
+            [ "$todo" = 0 ] && { echo "$PROG: done. bashy wakeup shows the result."; exit 0; }
+        fi
         if [ "$todo" = 0 ] && [ -n "$partial" ]; then
-            echo "$PROG: nothing new to connect. A connect was already tried for these tools and a part is still missing:"
+            echo "$PROG: nothing new to connect. These tools are partly connected; each line names its next step:"
             printf '%s\n' "$partial"
             exit 0
         fi

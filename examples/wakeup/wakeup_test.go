@@ -536,10 +536,22 @@ func TestPartlyConnectedToolNamesItsOwnNextStep(t *testing.T) {
 	if d.NextStep == nil || *d.NextStep != "bashy install-agent claude --all" {
 		t.Errorf("next_step = %v", d.NextStep)
 	}
-	out, code := f.run(env, "--apply", "--yes")
+	out, code := f.run(env, "--apply")
 	if code != 0 || !strings.Contains(out, "nothing new to connect") || !strings.Contains(out, "claude: partly connected") ||
 		!strings.Contains(out, "next: bashy install-agent claude --all") {
 		t.Errorf("--apply on a partly connected tool: exit %d\n%s", code, out)
+	}
+	if len(f.verbCalls("install-agent claude")) != 0 {
+		t.Errorf("--apply without --yes changed a partly connected tool: %q", f.bashyCalls())
+	}
+	// With no confirmation wanted, the tool is finished with its own step,
+	// once, and never the login-shell part.
+	out, code = f.run(env, "--apply", "--yes")
+	if code != 0 || !strings.Contains(out, "finishing claude") {
+		t.Errorf("--apply --yes on a partly connected tool: exit %d\n%s", code, out)
+	}
+	if c := f.verbCalls("install-agent claude"); len(c) != 1 || c[0] != "install-agent claude --all --yes --skip-shell --missing-only" {
+		t.Errorf("want one finishing call, got %q", c)
 	}
 	if len(f.verbCalls("install-agent --all")) != 0 {
 		t.Errorf("--apply ran the connect again: %q", f.bashyCalls())
