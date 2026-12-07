@@ -3,11 +3,10 @@ id: 961b82aa225c
 kind: feature
 title: 'live A: the tick: the steward''s supervisor runs a short list of duties when each is due, one at a time'
 seq: 3446
-status: assigned
+status: todo
 priority: p1
 created: 2026-12-07T17:06:36.564407Z
-weave: 31
-assignee: codex-9b722181
+assignee: claude-fable5.2
 sprint: 810
 sprint_id: 7efa9bea-0d4d-5c35-b3e5-09cce6f17976
 sprint_title: 'genie as the live agent: duties on the steward''s tick, quiet unless needed'

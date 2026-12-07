@@ -3,11 +3,10 @@ id: 5d3c2a66984a
 kind: feature
 title: 'connect 10: hello: a fixed greeting between two agents in Bash# sentences: who I am, what I can do, how to reach me'
 seq: 3437
-status: assigned
+status: todo
 priority: p1
 created: 2026-12-07T13:09:12.605011Z
-weave: 30
-assignee: muse-wonder
+assignee: claude-fable5.2
 sprint: 809
 sprint_id: 26f045c7-76e7-5005-87c6-c130df37150b
 sprint_title: 'Discover, connect, collaborate: one view and one step for every agent tool on a host'

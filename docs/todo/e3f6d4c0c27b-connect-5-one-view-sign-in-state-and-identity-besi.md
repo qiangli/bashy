@@ -3,11 +3,10 @@ id: e3f6d4c0c27b
 kind: enhancement
 title: 'connect 5: one view: sign-in state and identity beside the parts, and a self heal row for agent tools'
 seq: 3432
-status: assigned
+status: todo
 priority: p2
 created: 2026-12-07T12:59:13.383421Z
-weave: 33
-assignee: codex-gpt6.2-astra
+assignee: claude-fable5.2
 sprint: 809
 sprint_id: 26f045c7-76e7-5005-87c6-c130df37150b
 sprint_title: 'Discover, connect, collaborate: one view and one step for every agent tool on a host'
