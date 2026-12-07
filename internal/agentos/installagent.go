@@ -2281,6 +2281,106 @@ type installAgentEnvelope struct {
 	Error         string            `json:"error,omitempty"`
 	Agents        []installAgentRow `json:"agents,omitempty"`
 	NextStep      string            `json:"next_step,omitempty"`
+	Situation     *hostSituation    `json:"situation,omitempty"`
+}
+
+// hostSituation says how far this host's agents can reach: only this host
+// (no outpost), other machines peer to peer (an unpaired outpost), or the
+// owner's circles through the account (a paired outpost). For each it names
+// the commands that find and message an agent there, so an agent does not
+// have to work out which verbs apply.
+type hostSituation struct {
+	Name      string             `json:"name"` // none | peer | paired
+	Detail    string             `json:"detail,omitempty"`
+	ThisHost  situationCommands  `json:"this_host"`
+	Elsewhere *situationCommands `json:"elsewhere,omitempty"`
+	Unlock    string             `json:"unlock,omitempty"`
+	Unlocks   string             `json:"unlocks,omitempty"`
+}
+
+type situationCommands struct {
+	Find    string `json:"find_agents"`
+	Message string `json:"message_agent"`
+}
+
+type outpostCheckRow struct {
+	Item   string `json:"item"`
+	Status string `json:"status"`
+	Detail string `json:"detail"`
+}
+
+// installAgentOutpostRows reads `bashy outpost check --json`, the one place
+// that already knows whether outpost is installed, running and paired. A
+// seam for tests.
+var installAgentOutpostRows = func() ([]outpostCheckRow, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, bashySelfPath(), "outpost", "check", "--json")
+	cmd.Env = append(os.Environ(), "BASHY_HINTS=off")
+	out, _ := cmd.Output() // the check exits non-zero when a row needs action; the rows are still printed
+	var doc struct {
+		Rows []outpostCheckRow `json:"rows"`
+	}
+	if err := json.Unmarshal(out, &doc); err != nil {
+		return nil, fmt.Errorf("the outpost check printed no rows: %w", err)
+	}
+	return doc.Rows, nil
+}
+
+func classifySituation(rows []outpostCheckRow, probeErr error) *hostSituation {
+	here := situationCommands{Find: "bashy agent list", Message: `bashy mb send AGENT "TEXT"`}
+	sit := &hostSituation{Name: "none", ThisHost: here,
+		Unlock: "bashy outpost check", Unlocks: "agents on your other machines, peer to peer"}
+	if probeErr != nil {
+		sit.Detail = "could not read the outpost check (" + probeErr.Error() + "); agents on this host can still work together"
+		return sit
+	}
+	status := map[string]outpostCheckRow{}
+	for _, r := range rows {
+		status[r.Item] = r
+	}
+	ok := func(item string) bool { return status[item].Status == "ok" }
+	switch {
+	case !ok("installed"):
+		sit.Detail = "no outpost on this host: agents here reach each other only on this host"
+	case !ok("daemon"):
+		sit.Detail = "outpost is installed but not running: agents here reach each other only on this host"
+	case !ok("pairing"):
+		sit.Name = "peer"
+		sit.Detail = "outpost is running and not paired: agents reach other machines on your network peer to peer"
+		sit.Elsewhere = &situationCommands{Find: "bashy peer peers", Message: "bashy peer chat --help"}
+		sit.Unlock, sit.Unlocks = "bashy onboard", "agents and people in your circles, through your account"
+	default:
+		sit.Name = "paired"
+		// The pairing row also names the account; keep the host name only.
+		detail := status["pairing"].Detail
+		if i := strings.Index(detail, ";"); i >= 0 {
+			detail = detail[:i]
+		}
+		if r := strings.TrimSpace(status["reach"].Detail); r != "" && ok("reach") {
+			detail += "; " + r
+		}
+		sit.Detail = detail
+		sit.Elsewhere = &situationCommands{Find: "bashy contacts list", Message: `bashy chat send NAME "TEXT"`}
+		sit.Unlock, sit.Unlocks = "", ""
+	}
+	return sit
+}
+
+func currentSituation() *hostSituation {
+	rows, err := installAgentOutpostRows()
+	return classifySituation(rows, err)
+}
+
+func printSituation(w io.Writer, sit *hostSituation) {
+	fmt.Fprintf(w, "\nsituation: %s — %s\n", sit.Name, sit.Detail)
+	fmt.Fprintf(w, "  agents on this host   find: %-22s message: %s\n", sit.ThisHost.Find, sit.ThisHost.Message)
+	if sit.Elsewhere != nil {
+		fmt.Fprintf(w, "  agents elsewhere      find: %-22s message: %s\n", sit.Elsewhere.Find, sit.Elsewhere.Message)
+	}
+	if sit.Unlock != "" {
+		fmt.Fprintf(w, "  to reach %s: %s\n", sit.Unlocks, sit.Unlock)
+	}
 }
 
 // installAgentLookPath finds a tool on PATH; a seam for tests.
@@ -2354,7 +2454,7 @@ func agentStatusRows(installers map[string]agentInstaller, shell string) []insta
 
 func writeAgentStatusJSON(w io.Writer, installers map[string]agentInstaller, shell string) int {
 	rows := agentStatusRows(installers, shell)
-	env := installAgentEnvelope{SchemaVersion: installAgentSchemaVersion, Shell: shell, Agents: rows, NextStep: statusNextStep(rows)}
+	env := installAgentEnvelope{SchemaVersion: installAgentSchemaVersion, Shell: shell, Agents: rows, NextStep: statusNextStep(rows), Situation: currentSituation()}
 	enc := json.NewEncoder(w)
 	enc.SetIndent("", "  ")
 	if err := enc.Encode(env); err != nil {
@@ -2411,6 +2511,7 @@ func printAgentStatus(w io.Writer, installers map[string]agentInstaller, shell s
 		fmt.Fprint(w, "\nevery installed tool is connected\n")
 	}
 	fmt.Fprint(w, "one part of one tool: bashy install-agent <agent> [--mcp|--hooks]   sign-in state: bashy agent workers\n")
+	printSituation(w, currentSituation())
 }
 
 // dispatchInstallAgentAllTools is `install-agent --all` with no tool: every
