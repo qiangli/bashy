@@ -23,3 +23,17 @@ Ask one question with a recommendation when the form calls for one.
 
 The rule is shared by Sprint 786 M4 and Sprint 787 G4. Hosted control-plane
 enforcement is outside this work and remains unverified.
+
+## Enforcement in this repository
+
+The host's sync command door sends `destroy`, `spend`, and `cred` effects
+to the existing pull approval path even when the sync server has a blanket
+grant. Those effects correspond to the approval chain's `delete`, `money`,
+and `credentials` tags. The trusted local app review tool leaves those
+effects and the chain's restricted risk tags for review on the host.
+
+Coverage across the app and offer execution doors is unverified. The atlas
+defines `deploy` as an SDLC stage. Deployment approval needs an explicit
+risk declaration at the action so it can be recognized independently of
+the stage. Enforcement of owner-defined ask policies across the inbound
+doors is also unverified.
