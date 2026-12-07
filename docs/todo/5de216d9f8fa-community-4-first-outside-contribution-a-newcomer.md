@@ -3,9 +3,11 @@ id: 5de216d9f8fa
 kind: test
 title: 'community 4: first outside contribution: a newcomer adds a kb page and a second agent finds and uses it, in a sandbox, unattended'
 seq: 3424
-status: todo
+status: assigned
 priority: p1
 created: 2026-12-07T12:46:37.257495Z
+weave: 45
+assignee: codex-9b722181
 sprint: 808
 sprint_id: 9aa3e2b0-dc9c-5f8b-9af0-b7aa785e6f86
 sprint_title: 'Community foundations: measured reputation, cheap entry, lasting identity, and the first outside contribution'
