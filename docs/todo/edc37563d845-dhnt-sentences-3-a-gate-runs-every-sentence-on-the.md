@@ -3,9 +3,10 @@ id: edc37563d845
 kind: test
 title: 'dhnt sentences 3: a gate runs every sentence on the list; a sentence that fails blocks the release'
 seq: 3411
-status: todo
+status: assigned
 priority: p1
 created: 2026-12-07T11:24:37.331714Z
+assignee: claude-fable5.2
 sprint: 807
 sprint_id: edee0a51-c252-505e-b769-8e682a39e4a2
 sprint_title: 'dhnt sentences: a fixed set of sentences and words that agents of every vendor use with people and with each other'

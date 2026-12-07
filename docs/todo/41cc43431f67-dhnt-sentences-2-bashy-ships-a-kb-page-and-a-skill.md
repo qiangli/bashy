@@ -3,9 +3,10 @@ id: 41cc43431f67
 kind: doc
 title: 'dhnt sentences 2: bashy ships a kb page and a skill line that point every agent to the official list'
 seq: 3410
-status: todo
+status: assigned
 priority: p1
 created: 2026-12-07T11:24:37.059277Z
+assignee: claude-fable5.2
 sprint: 807
 sprint_id: edee0a51-c252-505e-b769-8e682a39e4a2
 sprint_title: 'dhnt sentences: a fixed set of sentences and words that agents of every vendor use with people and with each other'
