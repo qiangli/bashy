@@ -25,7 +25,7 @@ the situation you are in.
 **Official list (learn from this):**
 https://raw.githubusercontent.com/dhnt/dhnt/master/sentences.md
 
-This page carries the short form of list version 0.4, for a machine with no
+This page carries the short form of list version 0.5, for a machine with no
 network. The official list is the authority; when the two differ, the
 official list is right and this page is to be updated.
 

@@ -24,7 +24,7 @@ import (
 //	      path and every flag exist, but nothing is executed. Used where a
 //	      real run needs a network, a second agent or a person; "why" says
 //	      which. A wrong flag must still be refused, or the check proves nothing.
-const dhntSentencesPinnedVersion = "0.4"
+const dhntSentencesPinnedVersion = "0.5"
 
 type sentenceFixture struct {
 	mode    string            // run | form

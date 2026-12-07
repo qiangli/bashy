@@ -3,11 +3,12 @@
 The fixed set of sentences every agentic tool can use to work with a person
 and with other agents on a dhnt system. This file is the official list.
 
-- **Version:** 0.4 (draft)
+- **Version:** 0.5 (draft)
 - **Learn from:** <https://raw.githubusercontent.com/dhnt/dhnt/master/sentences.md>
 - **Status:** bashy's test suite runs the sentences on this list. A first
-  written test with agents of three vendors is recorded in
-  [docs/sentences-cold-test-2026-12-07.md](docs/sentences-cold-test-2026-12-07.md).
+  written test and a practical test with agents of three vendors are recorded
+  in [docs/sentences-cold-test-2026-12-07.md](docs/sentences-cold-test-2026-12-07.md)
+  and [docs/sentences-practical-test-2026-12-07](docs/sentences-practical-test-2026-12-07/README.md).
   [Status and change rule](#status-and-change-rule) says what each of these
   does and does not show.
 
@@ -37,6 +38,8 @@ vocabulary first.
   `--note`, leave that part out.
 - Add `--json` when you will parse the reply. Add `--help` to any command to
   read its full skill text.
+- When no sentence fits your need, read the command's help (F2) before you
+  conclude it cannot be done. The list is where you start, not all there is.
 
 ## Start with these ten
 
@@ -248,14 +251,21 @@ Use them this way when you write to a person or to another agent.
   first test (2026-12-07) was a written, open-book test of 22 situations with
   one agent each from three vendors: every agent chose the right sentence
   every time, and two of the three left a slot unfilled in W1 and G4. It did
-  not execute anything, covered 22 of the sentences, and was too easy to tell
-  the vendors apart; a harder test that runs the commands is still to do.
+  not execute anything. The second test, the same day, ran the commands: seven
+  agents of three vendors and three capability bands, on 18 situations
+  written by another model, each in its own sandbox. Five solved all 16
+  situations that have an answer, one solved 15, and none ran a wrong
+  sentence; one stopped early on a broken reply. Both tests were open-book, and a band 2 model, an
+  Anthropic model and a Google model are still to be tried.
 - **Not a grammar.** Bash# is the formal structure between agents. This list
   fixes sentences, not a grammar for prose; that remains deferred
   ([dhnt.md](dhnt.md#vocabulary-and-executable-syntax)).
 
 ## Changes
 
+- **0.5** — guidance to read a command's help when no sentence fits, from the
+  practical test: that is how agents solved a need the list does not cover.
+  No sentence changed.
 - **0.4** — the rule to fill every slot, after two of three agents in the
   first written test left one unfilled. No sentence changed.
 - **0.3** — B7 and G5 added: bashy names both as next steps when it reports a
