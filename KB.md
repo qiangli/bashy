@@ -2,7 +2,7 @@
 
 Check these before you start — they may save you a failed approach:
 
-- [repo/page] Agent session transcripts are scratch; durable knowledge goes in bashy kb — Where agents keep knowledge vs transcripts, and when transcripts may be deleted — WHEN ending a session, cleaning disk, or adding a new agent tool (keywords: transcript, session, history, codex, claude, agy, muse, zcode, ycode, genie,  (kb:agent-session-transcripts-are-scratch-durable-knowledge-goes-in)
+- [repo/page] bashy is for agents: every capability is operable by the user's agent; people approve, they do not operate — The design rule for every bashy feature — WHEN designing, planning, reviewing or accepting any feature, web page, hosted route or test that a person might otherwise do by hand **bashy is for agents.**  (kb:bashy-is-for-agents-every-capability-is-operable-by-the-user-s-a)
 
 More: `bashy kb search <query>` (or `bashy kb show <slug>`).
 
