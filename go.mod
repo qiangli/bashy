@@ -104,6 +104,7 @@ require (
 	github.com/qiangli/coreutils v0.0.0-20261206160644-abfd15727a7a
 	github.com/qiangli/ycode v0.3.1-dev.0.20261207203611-3c67ddef49c2
 	github.com/qiangli/ycode/examples/genie v0.0.0
+	github.com/qiangli/bashy/yoke v0.0.0
 	github.com/qiangli/yoke v0.0.0-20261207202348-01e868e1ff48
 	github.com/qiangli/yoke/external/otel v0.0.0-20261207202348-01e868e1ff48
 	github.com/qiangli/yoke/pkg/core v0.0.0-20261207202348-01e868e1ff48
@@ -618,3 +619,5 @@ require (
 	tags.cncf.io/container-device-interface v1.1.0 // indirect
 	tags.cncf.io/container-device-interface/specs-go v1.1.0 // indirect
 )
+
+replace github.com/qiangli/bashy/yoke => ./yoke

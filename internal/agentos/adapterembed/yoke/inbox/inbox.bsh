@@ -6,10 +6,9 @@ here=${BASH_SOURCE[0]%/*}; [[ $here == "${BASH_SOURCE[0]}" ]] && here=.
 gomod="$here/go.mod"; [[ -f "$gomod" ]] || gomod="$here/../go.mod"
 ext=; [[ ${OS:-} == Windows_NT || ${OSTYPE:-} == msys* || ${OSTYPE:-} == cygwin* ]] && ext=.exe
 bin="${BASHY_ADAPTER_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/bashy/adapters}/yoke/inbox$ext"
-# Multi-file package: any changed source file (not only main.go) rebuilds.
 stale=
 if [[ ! -x "$bin" || "$gomod" -nt "$bin" ]]; then stale=1; fi
-for src in "$here"/*.go; do
+for src in "$here"/*.go "$here/../pkg/inboxcmd"/*.go "$here/../internal/commandcobra"/*.go; do
   if [[ "$src" -nt "$bin" ]]; then stale=1; fi
 done
 if [[ -n "$stale" ]]; then

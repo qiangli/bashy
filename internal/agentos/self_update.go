@@ -269,6 +269,9 @@ func maybeUpdateReminder(args []string, w io.Writer, now time.Time) {
 	if len(args) < 2 || os.Getenv(updateCheckChildEnv) != "" {
 		return
 	}
+	if skipStarterUpdate(args[1:]) {
+		return
+	}
 	switch args[1] {
 	case "self", "update", "runner":
 		// The person is already managing the binary, or this is a helper.
