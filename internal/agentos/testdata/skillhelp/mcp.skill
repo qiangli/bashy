@@ -9,6 +9,7 @@ description: "serve bashy commands to agents over the Model Context Protocol (st
                        [--tools default|all|site|NAME,...] [--max-output BYTES] [--outpost]
                        [--hosted] [--timeout DURATION] [--exec-timeout DURATION]
                        [--site-dir DIR] [--site-app APP] [--app-approval-user USER]
+                       [--site-outpost-app NAME]
        bashy mcp tools [--tools default|all|site|NAME,...] [--json]
        bashy mcp connect URL [--account REF] [--json]
 
@@ -39,6 +40,8 @@ local MCP client over stdio to a remote site MCP on a satellite.
   --site-dir DIR            site module the site profile reads (its own renderer)
   --site-app APP            shaped app the shape tools act on; its outpost upstream
                             (or source) is read and its signed stamp decides the tier
+  --site-outpost-app NAME   with --tools site --outpost, use this outpost registration
+                            for identity and upstream when it differs from --site-app
   --allow EFFECTS           grant destroy,spend,cred,priv (comma-separated)
   --app-approval-user USER  allow a trusted stdio client to present this user's
                             Bashy app approval prompts
