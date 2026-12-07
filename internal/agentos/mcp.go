@@ -401,6 +401,14 @@ func dispatchMCPTools(args []string) int {
 }
 
 func configureMCPOutpost(opts *yokemcp.Options) {
+	// The sync door hands risky command calls to the pull conductor, which
+	// binds approval to the exact request. A server-wide effect grant
+	// cannot stand in for that approval.
+	for effect := range opts.Policy.Allow {
+		if inboundApprovalRisk(effect) != "" {
+			delete(opts.Policy.Allow, effect)
+		}
+	}
 	// Every executing call claims the shared host gateway record so the
 	// pull fallback with the same idempotency key never runs it twice.
 	opts.Policy.Execute = mcpGatewayExecute
