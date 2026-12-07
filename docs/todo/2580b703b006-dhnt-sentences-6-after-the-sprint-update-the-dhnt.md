@@ -3,9 +3,10 @@ id: 2580b703b006
 kind: doc
 title: 'dhnt sentences 6: after the sprint, update the dhnt README and the list''s status with what was measured'
 seq: 3414
-status: todo
+status: assigned
 priority: p2
 created: 2026-12-07T11:24:38.133318Z
+assignee: claude-fable5.2
 sprint: 807
 sprint_id: edee0a51-c252-505e-b769-8e682a39e4a2
 sprint_title: 'dhnt sentences: a fixed set of sentences and words that agents of every vendor use with people and with each other'

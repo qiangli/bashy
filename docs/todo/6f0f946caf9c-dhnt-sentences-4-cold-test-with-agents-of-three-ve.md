@@ -3,9 +3,10 @@ id: 6f0f946caf9c
 kind: test
 title: 'dhnt sentences 4: cold test with agents of three vendors; record first-try correctness per sentence; revise the list'
 seq: 3412
-status: todo
+status: assigned
 priority: p1
 created: 2026-12-07T11:24:37.601389Z
+assignee: claude-fable5.2
 sprint: 807
 sprint_id: edee0a51-c252-505e-b769-8e682a39e4a2
 sprint_title: 'dhnt sentences: a fixed set of sentences and words that agents of every vendor use with people and with each other'
