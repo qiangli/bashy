@@ -3,9 +3,10 @@ id: 1137b3c36298
 kind: feature
 title: 'connect 15: bashy wakeup: survey the home (shell startup files, agent tools and their agents, toolchains), say what to configure, and do it in one step or hand it to one agent feature p1'
 seq: 3444
-status: doing
+status: assigned
 priority: p1
 created: 2026-12-07T16:43:35.66203Z
+assignee: claude-fable5.2
 sprint: 809
 sprint_id: 26f045c7-76e7-5005-87c6-c130df37150b
 sprint_title: 'Discover, connect, collaborate: one view and one step for every agent tool on a host'
