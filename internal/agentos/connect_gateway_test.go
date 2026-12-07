@@ -6,11 +6,16 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/qiangli/yoke/pkg/browser/wire"
 	"github.com/qiangli/yoke/pkg/meet"
@@ -271,6 +276,184 @@ func TestGatewayConnectCatalogLevels(t *testing.T) {
 	}
 }
 
+func TestGatewayConnectCatalogCLISettingsPathMatchesInstaller(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("XDG_CONFIG_HOME", "")
+	recipes, err := readConnectRecipes(connectRecipes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, ok := recipes["muse"]
+	if !ok || r.CLI == nil {
+		t.Fatalf("muse CLI route missing: %+v", r.CLI)
+	}
+	if r.CLI.Entry["type"] != "streamable-http" || r.CLI.Entry["url"] != "{endpoint}" || r.CLI.ServerMap != "mcpServers" {
+		t.Errorf("muse CLI entry = %+v, want type streamable-http with the endpoint under mcpServers", r.CLI)
+	}
+	catalogPath := filepath.Join(home, r.CLI.SettingsFile)
+	if installerPath := museMCPConfigPath(false); catalogPath != installerPath {
+		t.Errorf("catalog settings path %q != installer settings path %q; they must not drift", catalogPath, installerPath)
+	}
+	if !strings.HasSuffix(filepath.ToSlash(r.CLI.SettingsFile), "muse/settings.json") {
+		t.Errorf("catalog settings_file %q, want muse/settings.json under the config home", r.CLI.SettingsFile)
+	}
+}
+
+func TestGatewayConnectCatalogMetaEntriesDistinct(t *testing.T) {
+	recipes, err := readConnectRecipes(connectRecipes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	consumer, ok := recipes["meta-ai"]
+	if !ok {
+		t.Fatal("meta-ai missing from the catalog")
+	}
+	code, ok := recipes["muse"]
+	if !ok {
+		t.Fatal("muse missing from the catalog")
+	}
+	if consumer.Kind != "assistant" || consumer.Level != "L0" || consumer.Title != "Meta AI" {
+		t.Errorf("meta-ai = %q/%q/%q, want Meta AI assistant at L0", consumer.Title, consumer.Kind, consumer.Level)
+	}
+	if consumer.CLI != nil {
+		t.Errorf("meta-ai carries a CLI block %+v; the terminal-agent block belongs to the code entry", consumer.CLI)
+	}
+	if !strings.Contains(consumer.LevelNote, "2026-") {
+		t.Errorf("meta-ai level_note %q, want a dated vendor re-check", consumer.LevelNote)
+	}
+	if code.Kind != "cli" || code.Title != "Muse" {
+		t.Errorf("muse = %q/%q, want Muse cli", code.Title, code.Kind)
+	}
+	if code.Settings != "" || code.Desktop != nil {
+		t.Errorf("muse carries settings %q or a desktop block; want neither", code.Settings)
+	}
+	if code.CLI == nil || code.CLI.SettingsFile == "" {
+		t.Errorf("muse CLI route = %+v, want the settings-file route", code.CLI)
+	}
+	var out bytes.Buffer
+	cmd := newConnectCmd(recipes, nil)
+	cmd.SetOut(&out)
+	cmd.SetArgs([]string{"--list"})
+	if err := cmd.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"meta-ai — Meta AI", "muse — Muse"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("list output missing %q", want)
+		}
+	}
+}
+
+func TestGatewayConnectCatalogMuseSurfaces(t *testing.T) {
+	recipes, err := readConnectRecipes(connectRecipes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := recipes["muse"]
+	var ids []string
+	for _, s := range r.Surfaces {
+		ids = append(ids, s.ID)
+		if s.Door != "both" || s.Elicitation != "unverified" || s.Cards != "unverified" || s.Push != "no" {
+			t.Errorf("muse %s surface = %+v, want both/unverified/unverified/no", s.ID, s)
+		}
+		if s.Verified != "live 2026-12-06" || !strings.Contains(s.Install, "676c08bd0974") || !strings.Contains(s.Install, "remote gateway unverified") {
+			t.Errorf("muse %s surface evidence = %q / %q, want the dated measured doors", s.ID, s.Verified, s.Install)
+		}
+	}
+	if got := strings.Join(ids, " "); got != "terminal headless" {
+		t.Errorf("muse surfaces = %q, want terminal headless only", got)
+	}
+	if !strings.Contains(r.LevelNote, "Local stdio verified") || !strings.Contains(r.LevelNote, "loopback HTTP verified") || !strings.Contains(r.LevelNote, "remote gateway unverified") || !strings.Contains(r.LevelNote, "Windows and Linux unverified") {
+		t.Errorf("muse level_note = %q, want the measured doors and unverified systems", r.LevelNote)
+	}
+}
+
+func TestGatewayConnectCatalogMuseFakeGateway(t *testing.T) {
+	bin, err := exec.LookPath("muse")
+	if err != nil {
+		t.Skip("muse executable not available")
+	}
+	var mu sync.Mutex
+	var methods []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		var body struct {
+			Method string `json:"method"`
+			ID     any    `json:"id"`
+			Params struct {
+				ProtocolVersion string `json:"protocolVersion"`
+			} `json:"params"`
+		}
+		_ = json.NewDecoder(req.Body).Decode(&body)
+		mu.Lock()
+		methods = append(methods, body.Method)
+		mu.Unlock()
+		if body.ID == nil {
+			w.WriteHeader(http.StatusAccepted)
+			return
+		}
+		var result any
+		switch body.Method {
+		case "initialize":
+			v := body.Params.ProtocolVersion
+			if v == "" {
+				v = "2025-03-26"
+			}
+			result = map[string]any{"protocolVersion": v, "capabilities": map[string]any{"tools": map[string]any{}}, "serverInfo": map[string]any{"name": "fake", "version": "0"}}
+		case "tools/list":
+			result = map[string]any{"tools": []any{map[string]any{"name": "hosts", "description": "list hosts", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{}}}}}
+		default:
+			result = map[string]any{}
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Mcp-Session-Id", "fake-session")
+		_ = json.NewEncoder(w).Encode(map[string]any{"jsonrpc": "2.0", "id": body.ID, "result": result})
+	}))
+	defer srv.Close()
+
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+	recipes, err := readConnectRecipes(connectRecipes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	endpoint := srv.URL + "/mcp"
+	var out bytes.Buffer
+	cmd := newConnectCmd(recipes, nil)
+	cmd.SetOut(&out)
+	cmd.SetErr(&out)
+	cmd.SetIn(strings.NewReader("y\n"))
+	cmd.SetArgs([]string{"muse", "--cli", "--origin", srv.URL})
+	if err := cmd.Execute(); err != nil {
+		t.Fatalf("connect --gateway muse --cli against the fake gateway: %v (out %q)", err, out.String())
+	}
+	settingsPath := museMCPConfigPath(false)
+	data, err := os.ReadFile(settingsPath)
+	if err != nil {
+		t.Fatalf("read written settings %q: %v (out %q)", settingsPath, err, out.String())
+	}
+	if !strings.Contains(string(data), `"streamable-http"`) || !strings.Contains(string(data), endpoint) {
+		t.Fatalf("written settings missing the streamable-http gateway entry: %s", data)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
+	defer cancel()
+	execCmd := exec.CommandContext(ctx, bin, "exec", "--provider", "echo", "--yolo", "hello")
+	execCmd.Dir = t.TempDir()
+	execCmd.Env = append(os.Environ(), "HOME="+home, "XDG_CONFIG_HOME="+filepath.Join(home, ".config"))
+	if b, err := execCmd.CombinedOutput(); err != nil {
+		t.Fatalf("muse exec: %v: %s", err, b)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	joined := strings.Join(methods, " ")
+	if !strings.Contains(joined, "initialize") || !strings.Contains(joined, "tools/list") {
+		t.Fatalf("fake gateway saw %q, want initialize and tools/list from the real muse executable", joined)
+	}
+}
+
 func TestGatewayConnectCatalogSurfaceSchema(t *testing.T) {
 	recipes, err := readConnectRecipes(connectRecipes)
 	if err != nil {
@@ -407,7 +590,7 @@ func TestGatewayConnectFreeTier(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, id := range []string{"chatgpt", "claude", "duet", "gemini", "spark", "muse"} {
+	for _, id := range []string{"chatgpt", "claude", "duet", "gemini", "spark", "meta-ai"} {
 		if recipes[id].FreeTier == nil {
 			t.Errorf("%s: vendor assistant entry has no free_tier", id)
 		}
@@ -433,7 +616,7 @@ func TestGatewayConnectDesktop(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, id := range []string{"chatgpt", "claude", "gemini", "muse", "codex"} {
+	for _, id := range []string{"chatgpt", "claude", "gemini", "meta-ai", "codex"} {
 		d := recipes[id].Desktop
 		if d == nil {
 			t.Errorf("%s: vendor assistant entry has no desktop entry", id)

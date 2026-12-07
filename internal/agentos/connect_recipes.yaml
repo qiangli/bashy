@@ -403,18 +403,14 @@ spark:
       install: L1. Use the custom Gemini connected app in a Gemini task (formerly Spark) from the same account.
       verified: docs 2026-12-06
       sources: ["https://support.google.com/gemini/answer/17209137?hl=en", "https://support.google.com/gemini/answer/17094507?hl=en"]
-muse:
-  title: Muse
+meta-ai:
+  title: Meta AI
   level: L0
   kind: assistant
-  level_note: 'No custom connector by URL on any plan; Meta AI Connectors early access applied for. Live 2026-12-01.'
+  level_note: 'No custom connector by URL on any plan; Meta AI Connectors early access applied for. Live 2026-12-01; vendor re-check due 2026-12-06.'
   settings: https://dev.meta.ai/products/connectors
   reference: https://dev.meta.ai/products/connectors
   note: The hosted settings have no custom connector URL field. An owner can apply for the Meta AI Connectors preview.
-  cli:
-    settings_file: .muse/settings.json
-    server_map: mcpServers
-    entry: {type: streamable_http, url: "{endpoint}"}
   steps:
     - {instruction: Open Meta AI Connectors and choose “Apply for early access”. If accepted follow the developer onboarding and invite testers.}
   free_tier:
@@ -436,14 +432,6 @@ muse:
     verified: docs 2026-12-01
     sources: [https://ai.meta.com/meta-ai/download/]
   surfaces:
-    - id: terminal
-      door: both
-      elicitation: unverified
-      cards: unverified
-      push: "no"
-      install: L0. Configure Muse Code MCP servers for bashy mcp serve over stdio or for the gateway over Streamable HTTP.
-      verified: docs 2026-12-06
-      sources: ["https://dev.meta.ai/docs/muse-code/extending.md"]
     - id: desktop-chat
       door: remote
       elicitation: unverified
@@ -468,6 +456,35 @@ muse:
       install: L0. Meta AI custom connector access depends on vendor onboarding. Designed only. When a custom connector is available, the hub serves the account seat product@<profile-id>.
       verified: docs 2026-12-06
       sources: ["https://dev.meta.ai/products/connectors"]
+muse:
+  title: Muse
+  level: L0
+  kind: cli
+  level_note: 'Local stdio verified and local loopback HTTP verified 2026-12-06 (story 676c08bd0974); remote gateway unverified until its sign-in is proven; Windows and Linux unverified.'
+  reference: https://dev.meta.ai/docs/muse-code/extending.md
+  note: Terminal coding agent with no vendor desktop, mobile or browser app. Windows and Linux are unverified.
+  cli:
+    settings_file: .config/muse/settings.json
+    server_map: mcpServers
+    root: {schema_version: 1}
+    entry: {type: streamable-http, url: "{endpoint}"}
+  surfaces:
+    - id: terminal
+      door: both
+      elicitation: unverified
+      cards: unverified
+      push: "no"
+      install: L0. Local stdio verified and local loopback HTTP verified 2026-12-06 (story 676c08bd0974); remote gateway unverified until its sign-in is proven. Use the local stdio server or the loopback HTTP entry in the terminal.
+      verified: live 2026-12-06
+      sources: ["https://dev.meta.ai/docs/muse-code/extending.md"]
+    - id: headless
+      door: both
+      elicitation: unverified
+      cards: unverified
+      push: "no"
+      install: L0. Local stdio verified and local loopback HTTP verified 2026-12-06 (story 676c08bd0974); remote gateway unverified until its sign-in is proven. Use the same entry non-interactively in headless runs.
+      verified: live 2026-12-06
+      sources: ["https://dev.meta.ai/docs/muse-code/extending.md"]
 codex:
   title: Codex CLI
   level: L2
