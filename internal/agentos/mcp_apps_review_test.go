@@ -59,7 +59,11 @@ func TestMCPAppReviewNeedsClientDecision(t *testing.T) {
 		{name: "wrong owner", action: "accept", decision: "allow", owner: "someone-else"},
 		{name: "forged response", owner: "fixture", forged: true},
 		{name: "expired", owner: "fixture", expired: true},
-		{name: "privileged", owner: "fixture", risk: "spend"},
+		{name: "legacy spend effect", owner: "fixture", risk: "spend"},
+		{name: "budget risk", owner: "fixture", risk: "money"},
+		{name: "deployment risk", owner: "fixture", risk: "deploy"},
+		{name: "credential risk", owner: "fixture", risk: "credentials"},
+		{name: "deletion risk", owner: "fixture", risk: "delete"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv("BASHY_ASK_DIR", t.TempDir())

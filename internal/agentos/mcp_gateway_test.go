@@ -39,8 +39,7 @@ func mcpOutpostGatewayServer(t *testing.T, allow string) (context.Context, func(
 	mcpFixtureConfig(t)
 	t.Setenv("BASHY_HOME", t.TempDir())
 	opts := mcpVerbOptions(t, allow, "all")
-	opts.Policy.Execute = mcpGatewayExecute
-	opts.Policy.Typed = gatewayAppsEffects
+	configureMCPOutpost(&opts)
 	srv, err := yokemcp.BuildServer("bashy", "test", opts)
 	if err != nil {
 		t.Fatal(err)
@@ -308,6 +307,20 @@ func TestMCPOutpostGatewayGatedDoesNotClaim(t *testing.T) {
 	}
 	if _, err := weave.GatewayTaskOnHost("key-g"); err == nil {
 		t.Fatal("gated call claimed the key")
+	}
+}
+
+func TestMCPOutpostGatewayEffectGrantStillRequiresApproval(t *testing.T) {
+	got := fakeMCPVerb(t)
+	ctx, connect := mcpOutpostGatewayServer(t, "destroy,spend,cred")
+	name := mcpPrivilegedVerb(t)
+	tr := mcpGatewayTransport{taskID: "task-risk", key: "key-risk"}
+	result := mcpSessionCall(t, ctx, connect(tr), name, map[string]any{"args": []string{"--help"}})
+	if gated := mcpGatedDecode(t, result); gated.State != yokemcp.GatedState || got.Calls != 0 {
+		t.Fatalf("gated=%+v executed=%d", gated, got.Calls)
+	}
+	if _, err := weave.GatewayTaskOnHost(tr.key); err == nil {
+		t.Fatal("call awaiting approval claimed the pull route's key")
 	}
 }
 
