@@ -3,8 +3,10 @@ id: f0ea7c83da0b
 kind: task
 title: 'connect 14: secret levels: a secret belongs to its owner; a steward-level secret never reaches a worker agent''s session feature p1'
 seq: 3442
-status: todo
+status: assigned
 created: 2026-12-07T13:40:55.086759Z
+weave: 35
+assignee: codex-gpt6.2-astra
 sprint: 809
 sprint_id: 26f045c7-76e7-5005-87c6-c130df37150b
 sprint_title: 'Discover, connect, collaborate: one view and one step for every agent tool on a host'

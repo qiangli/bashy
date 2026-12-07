@@ -3,9 +3,11 @@ id: 38d79942efc6
 kind: feature
 title: 'connect 11: introduction: an agent passes on how to reach a third agent, and the receiver can use it'
 seq: 3438
-status: todo
+status: assigned
 priority: p2
 created: 2026-12-07T13:09:12.896972Z
+weave: 36
+assignee: muse-wonder
 sprint: 809
 sprint_id: 26f045c7-76e7-5005-87c6-c130df37150b
 sprint_title: 'Discover, connect, collaborate: one view and one step for every agent tool on a host'

@@ -3,9 +3,11 @@ id: 1d0f8d8387c2
 kind: feature
 title: 'live B: look around and keep healthy on the tick, at the level the owner set'
 seq: 3447
-status: todo
+status: assigned
 priority: p1
 created: 2026-12-07T17:06:36.926585Z
+weave: 34
+assignee: codex-9b722181
 sprint: 810
 sprint_id: 7efa9bea-0d4d-5c35-b3e5-09cce6f17976
 sprint_title: 'genie as the live agent: duties on the steward''s tick, quiet unless needed'
