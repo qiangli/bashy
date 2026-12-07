@@ -249,10 +249,10 @@ Use them this way when you write to a person or to another agent.
   withdrawn; its number is not reused.
 - **Every sentence runs.** bashy's test suite reads a pinned copy of this list
   (`cmd/bashy/dhnt_sentences_test.go`) and fails when a sentence is refused.
-  Most sentences are executed in a throwaway home. Fourteen are checked for
+  Most sentences are executed in a throwaway home. Sixteen are checked for
   form only, meaning the command accepts every word and flag but is not
   executed, because a real run needs a network, another agent or a person:
-  A6, F8, W3, W4, T4, T6, T7, T9, T12, T13, P2, P5, B2, B7. The same test checks that
+  A6, F8, W3, W4, T4, T6, T7, T9, T10, T11, T12, T13, P2, P5, B2, B7. The same test checks that
   the next-step commands bashy prints when something is broken are sentences
   on this list.
 - **Chosen by test.** A sentence stays when agents from different vendors,
