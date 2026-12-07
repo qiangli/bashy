@@ -2,7 +2,7 @@
 
 Check these before you start — they may save you a failed approach:
 
-- [repo/page] bashy is for agents: every capability is operable by the user's agent; people approve, they do not operate — The design rule for every bashy feature — WHEN designing, planning, reviewing or accepting any feature, web page, hosted route or test that a person might otherwise do by hand **bashy is for agents.**  (kb:bashy-is-for-agents-every-capability-is-operable-by-the-user-s-a)
+- [repo/page] Run a class or meeting on one page — Run a class, meeting, workshop or retrospective on one live page: start from page templates, open both doors (outpost + LAN) with a join code, change the page in seconds with data verbs or in minutes by shaping a new block kind, then export the session record. Use when facilitating a group with the page  (kb:run-a-class-or-meeting-on-one-page)
 
 More: `bashy kb search <query>` (or `bashy kb show <slug>`).
 
