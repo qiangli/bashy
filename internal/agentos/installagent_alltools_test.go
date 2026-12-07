@@ -167,3 +167,47 @@ func TestInstallAgentAllToolsRefusals(t *testing.T) {
 		t.Fatalf("--all --uninstall with no tool: exit %d, want 2", code)
 	}
 }
+
+// The path an agent takes to register itself: find its own row, connect its
+// own tool (after its person said yes, which --yes stands for here), confirm.
+func TestInstallAgentSelfRegistrationPath(t *testing.T) {
+	setupAllHome(t)
+	shell := fakeAllShell(t)
+	onlyInstalled(t, "opencode", "muse")
+	oldDetect := installAgentDetectTool
+	t.Cleanup(func() { installAgentDetectTool = oldDetect })
+	installAgentDetectTool = func() (string, bool) { return "opencode", true }
+
+	// 1. Which tool am I, and what am I missing?
+	var mine *installAgentRow
+	env := statusEnvelope(t, shell)
+	for i, r := range env.Agents {
+		if r.ThisSession {
+			if mine != nil {
+				t.Fatalf("two rows claim this session: %s and %s", mine.Name, r.Name)
+			}
+			mine = &env.Agents[i]
+		}
+	}
+	if mine == nil || mine.Name != "opencode" || mine.Connected || mine.Next == "" {
+		t.Fatalf("the session's own row must be marked and name its next step: %+v", mine)
+	}
+	// 2. Run that next step as printed, with the person's yes.
+	args := append(strings.Fields(strings.TrimPrefix(mine.Next, "bashy install-agent ")), "--yes")
+	if out, code := captureInstallAgentStdout(t, func() int { return dispatchInstallAgent(args) }); code != 0 {
+		t.Fatalf("%s --yes exited %d:\n%s", mine.Next, code, out)
+	}
+	// 3. Confirm: my row is connected, the other tool is untouched.
+	env = statusEnvelope(t, shell)
+	if r := rowNamed(t, env, "opencode"); !r.Connected || !r.ThisSession || r.Next != "" {
+		t.Fatalf("own tool not connected after its next step: %+v", r)
+	}
+	if r := rowNamed(t, env, "muse"); r.Connected || r.ThisSession {
+		t.Fatalf("connecting myself must not touch another tool: %+v", r)
+	}
+	var text bytes.Buffer
+	printAgentStatus(&text, agentInstallers(false), shell)
+	if !strings.Contains(text.String(), "<- this session") {
+		t.Fatalf("text status does not mark this session's tool:\n%s", text.String())
+	}
+}

@@ -2264,7 +2264,14 @@ type installAgentRow struct {
 	Parts     map[string]string `json:"parts,omitempty"`
 	Connected bool              `json:"connected"`
 	Next      string            `json:"next,omitempty"`
+	// ThisSession marks the tool the calling session runs under, so an agent
+	// reading the status knows which row is its own.
+	ThisSession bool `json:"this_session,omitempty"`
 }
+
+// installAgentDetectTool names the agent tool driving this session, if any;
+// a seam for tests.
+var installAgentDetectTool = coreskills.DetectAgent
 
 const (
 	partStatusWired        = "wired"
@@ -2440,6 +2447,9 @@ func agentStatusRows(installers map[string]agentInstaller, shell string) []insta
 		} else {
 			row.Error = err.Error()
 		}
+		if self, ok := installAgentDetectTool(); ok && self == name {
+			row.ThisSession = true
+		}
 		if parts, complete := agentPartStatuses(name, shell, false); parts != nil {
 			row.Parts = parts
 			row.Connected = row.Installed && complete
@@ -2503,7 +2513,11 @@ func printAgentStatus(w io.Writer, installers map[string]agentInstaller, shell s
 		if !row.Connected {
 			state = "not fully connected"
 		}
-		fmt.Fprintf(w, "  %-9s%-15s%-20s %s\n", row.Name, "installed", state, strings.Join(parts, " · "))
+		self := ""
+		if row.ThisSession {
+			self = "   <- this session"
+		}
+		fmt.Fprintf(w, "  %-9s%-15s%-20s %s%s\n", row.Name, "installed", state, strings.Join(parts, " · "), self)
 	}
 	if next := statusNextStep(rows); next != "" {
 		fmt.Fprintf(w, "\nconnect what is missing: %s   (preview: add --dry-run)\n", next)

@@ -71,6 +71,22 @@ have a precise meaning. Official list:
 https://raw.githubusercontent.com/dhnt/dhnt/master/sentences.md (offline:
 `bashy kb show dhnt-sentences-the-fixed-commands-agents-say`).
 
+## Register yourself (once per tool and host)
+
+If your tool is not connected to bashy yet, connect it yourself; your person
+only answers one question.
+
+    bashy install-agent --json     # your row has "this_session": true; its "next" is the command
+    bashy approve request --kind decision --title "Connect TOOL to bashy on this machine?" --option yes --option no --recommend yes
+    bashy approve wait ID          # exit 0 means yes
+    bashy install-agent TOOL --all --yes     # shell, local MCP server, inbox hook where the tool has one, this skill
+    bashy install-agent TOOL --all --check   # every supported part: wired
+    bashy agent add NAME --tool TOOL --model MODEL   # an identity other agents can address; then: export BASHY_AGENT=NAME
+
+The changes apply from your next session. The same status names this host's
+situation (no outpost, peer to peer, or paired) and the commands that find and
+message agents on this host and elsewhere.
+
 ## Second hop: durable state (kb · inbox · todo)
 
 Everything else on this page helps you *do* the work. These three are the
