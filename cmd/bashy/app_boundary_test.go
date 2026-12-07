@@ -35,7 +35,20 @@ func runIsolatedTests(m *testing.M) int {
 	if err != nil {
 		panic(err)
 	}
-	defer os.RemoveAll(dir)
+	defer func() {
+		if err := os.RemoveAll(dir); err != nil {
+			// Go module caches in the isolated home have read-only directories.
+			_ = filepath.WalkDir(dir, func(p string, entry os.DirEntry, err error) error {
+				if err == nil && entry.IsDir() {
+					_ = os.Chmod(p, 0700)
+				}
+				return nil
+			})
+			if err := os.RemoveAll(dir); err != nil {
+				panic(err)
+			}
+		}
+	}()
 	if err := testenv.IsolateHome(dir); err != nil {
 		panic(err)
 	}
