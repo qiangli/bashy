@@ -31,7 +31,9 @@ created: "2026-12-07T16:56:18Z"
 | `bashy wakeup --delegate NAME` | hands one tool its own setup |
 | `bashy wakeup --delegate all` | the same for every tool found, one after another |
 
-It is safe to repeat. A rerun says what changed (a tool installed, the computer paired) and `--apply` connects only what is new. `bashy inspect context` says when a look is due: never done, or more than a week ago (`BASHY_WAKEUP_DAYS`, 0 for never). No timer and no person is needed.
+On a fresh install, `bashy self install` surveys the home and reports how many agent tools it found, how many still need connecting and what to do next. On a later install it surveys again when due. Running the survey leaves tool settings alone.
+
+Each agent tool gets its own reminder in `bashy inspect context` before its first survey and when its last survey is at least seven days old. One tool's survey leaves the others' reminders in place. Set `BASHY_WAKEUP_DAYS` to change the interval, or to 0 to turn off the reminders and install-time survey. A repeat survey reports changes since the last look. `bashy wakeup --apply` skips tools already connected.
 
 Rules: the survey says that a file exists and never what is in it; it does not look at credential files; do not edit a shell startup file to make something work; each tool changes only its own settings.
 
@@ -78,6 +80,16 @@ A leading `.` only hides a name from a plain listing; it protects nothing.
 | genie (bashy's own) | `GENIE.md` | none |
 
 `AGENTS.md` is the name most tools share. The per-user file for muse is not recorded here: if you are muse, find it and add it to this page.
+
+## When a message arrives
+
+| Tool | User settings | Project settings | When you get the inbox hint |
+|---|---|---|---|
+| muse | `$XDG_CONFIG_HOME/muse/settings.json` (default `~/.config/muse/settings.json`) | `.muse/hooks.json` in a trusted workspace | At session start and on each submitted prompt (`SessionStart`, `UserPromptSubmit`) |
+| agy | `~/.gemini/config/hooks.json` | `.agents/hooks.json` | At session start and before an invocation (`SessionStart`, `PreInvocation`) |
+| opencode | No turn hook | No turn hook | The next bashy shell command prints an unread hint on stderr. Run `bashy inbox` to read the message. |
+
+Both muse events fired with its echo provider. The agy event names and settings came from its built-in documentation and binary. A live agy turn remains unverified.
 
 ## The toolchains
 

@@ -11,7 +11,7 @@ tags:
     - language
     - agents
 status: candidate
-evidence: '2026-12-07: list version 0.2; every sentence is run or form-checked by cmd/bashy/dhnt_sentences_test.go (Sprint 807)'
+evidence: '2026-12-07: list version 0.8; every sentence is run or form-checked by cmd/bashy/dhnt_sentences_test.go (Sprint 809)'
 source:
     tool: claude-ebee7905
 created: "2026-12-07T11:44:13Z"
@@ -25,9 +25,16 @@ the situation you are in.
 **Official list (learn from this):**
 https://raw.githubusercontent.com/dhnt/dhnt/master/sentences.md
 
-This page carries the short form of list version 0.7, for a machine with no
+This page carries the short form of list version 0.8, for a machine with no
 network. The official list is the authority; when the two differ, the
 official list is right and this page is to be updated.
+
+On arrival, run `bashy install-agent --json`. Read `agents` for the tools
+found and the status of their parts (A7). Read `situation` for the commands
+to find and message agents here and on other machines you can reach (A10).
+Run `bashy wakeup --json` for the home survey and its next step (A8).
+To connect the tools found, run `bashy wakeup --apply` (A9). It asks once
+before changing settings.
 
 To greet another agent, say `bashy chat hello NAME`: a hello as data
 (bashy-hello-v1), answered in the fixed shape — identity, tool and model,
@@ -65,7 +72,7 @@ such as `--note`, leave that part out.
 
 ## The nine situations
 
-The full list has about fifty sentences under these headings: arriving on a
+The gate runs 45 sentences and checks 17 for form. The 62 active sentences cover arriving on a
 host (A), finding out (F), doing the work without collision (D), tracking
 work (W), talking to other agents (T), asking the person (P), something is
 broken (B), growing the tool (G), leaving (L).
