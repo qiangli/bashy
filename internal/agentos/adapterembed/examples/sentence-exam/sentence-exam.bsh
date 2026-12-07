@@ -1,0 +1,21 @@
+#!/usr/bin/env -S bashy --bashsharp
+~~~skill as guide
+---
+name: sentence-exam
+description: Measure named agents on the Sprint 807 command situations in temporary repositories.
+---
+Run examples/sentence-exam/sentence-exam.bsh [--allow-metered] AGENT ...
+Run with --contribution AUTHOR READER to test a shared sandbox KB with two vendors.
+Requires Go, git and bashy. The flag permits metered and mixed billing.
+Each situation contributes one pass or fail and total model-call latency in
+milliseconds to tool-use. Read it with bashy capability best
+tool-use --all. A score compares canonical command arguments in
+order and requires successful execution. Situation 17 retains the historical
+NONE key. An exam failure is a measurement. A harness error exits nonzero.
+~~~
+if [[ ${1:-} == --skill || ${1:-} == --help ]]; then
+    sed -n '/^~~~skill as guide$/,/^~~~$/p' "$0" | sed '1d;$d'
+    exit 0
+fi
+dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd) || exit 1
+exec go run "$dir/main.go" "$dir/contribution.go" -data "$dir" "$@"
