@@ -1,0 +1,14 @@
+---
+id: f1128c0786e8
+kind: test
+title: 'connect 8: proof in situation (b): agents on two unpaired outposts discover and message each other peer to peer'
+seq: 3435
+status: todo
+priority: p2
+created: 2026-12-07T13:03:20.990314Z
+sprint: 809
+sprint_id: 26f045c7-76e7-5005-87c6-c130df37150b
+sprint_title: 'Discover, connect, collaborate: one view and one step for every agent tool on a host'
+---
+
+Situation (a) is story 4; situation (c) is Sprint 804's live targets (umbrella stories 025c8408, 45d91dc8, b024b5cf), not repeated here. This story is (b): two hosts with unpaired outposts on one network; an agent on each finds the other with bashy peer peers and exchanges a message with bashy peer chat, each message once, nothing through the hosted plane. Venue: a test host pair or the fleet-mirror venue, never the dev box. Inspect first what outpost's peer chat already tests; reuse its fixture. Record what an agent of each supported tool needs beyond story 2's connect to use it.
