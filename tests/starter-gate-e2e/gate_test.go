@@ -80,6 +80,7 @@ type evidence struct {
 	ModelCalls             map[string]int        `json:"model_calls"`
 }
 type gate struct {
+	visitorApproval, visitorRef, visitorCandidate                                                        string
 	siteURL, siteMCPURL, visitorQuestion, visitorRoom, visitorTodo                                       string
 	lastFailure                                                                                          string
 	pack                                                                                                 *recipe.Inputs
@@ -267,7 +268,7 @@ func TestGate(t *testing.T) {
 	}
 	for _, s := range stages {
 		if g.recipeName == "visitor-aoc" && s.name == "admin_asks_contractor" {
-			for _, extra := range []stage{{"site_setup", g.visitorSiteSetup}, {"visitor_open_site", g.visitorOpenSite}, {"anonymous_shape_refusals", g.visitorBoundary}, {"visitor_question", g.visitorAsk}, {"admin_reads_question", g.visitorRead}, {"visitor_triage_candidate", g.visitorDelegate}} {
+			for _, extra := range []stage{{"site_setup", g.visitorSiteSetup}, {"visitor_open_site", g.visitorOpenSite}, {"anonymous_shape_refusals", g.visitorBoundary}, {"visitor_question", g.visitorAsk}, {"admin_reads_question", g.visitorRead}, {"visitor_triage_candidate", g.visitorDelegate}, {"visitor_resolved", g.visitorResolve}, {"visitor_owner_only", g.visitorOwnerOnly}} {
 				if !g.step(extra.name, extra.fn) {
 					return
 				}

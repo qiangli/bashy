@@ -146,7 +146,7 @@ func Layers(row string) string {
 func RequiredStages(row string) []string {
 	stages := append([]string(nil), Stages...)
 	if row == "visitor-aoc" {
-		stages = append(stages, "site_setup", "public_site_offline_registration", "site_mcp_unsigned_transport", "anonymous_shape_refusals", "visitor_open_site", "visitor_question", "admin_reads_question", "visitor_triage_candidate", "verify_preview", "after_change")
+		stages = append(stages, "site_setup", "public_site_offline_registration", "site_mcp_unsigned_transport", "anonymous_shape_refusals", "visitor_open_site", "visitor_question", "admin_reads_question", "visitor_triage_candidate", "visitor_resolved", "visitor_owner_only", "verify_preview", "after_change")
 	}
 	if row == "solo" {
 		stages = []string{"pack_inputs", "accounts", "harness_tools", "shape_wish", "stand_in_change", "verify_preview", "owner_approval", "after_change", "admin_load", "judge", "result_row", "scrub", "publish_scratch"}

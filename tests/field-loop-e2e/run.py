@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Field-loop e2e: incident heal, owner feed, and scheduled feed with fakes.
+"""Field-loop e2e: incident, feed, schedule, and visitor bug with fakes.
 
 Run only on a claimed gate lane (FIELD_LOOP_GATE=1). Sandbox with fakes:
 a deterministic fake shaping agent (fixtures/tools/codex), an issues file for
@@ -14,11 +14,14 @@ Scenarios (F4):
   (b) owner issue via shape-feed --apply -> todo (origin feed, reporter) ->
       wish --source feed:ID -> approve -> activated; non-owner skipped;
   (c) same feed from `bashy schedule` once; after `bashy shape auto off`
-      a second run files nothing and the log shows the refusal.
+      a second run files nothing and the log shows the refusal;
+  (d) visitor bug -> triage under the owner's rule -> verified candidate ->
+      activation -> reply through site MCP and todo closure.
 Interfaces written against F3b: `shape wish --source KIND:REF`, the
 off-switch/log on the wish path, and shape-feed calling `shape approve`.
 """
 import argparse
+from datetime import datetime
 import hashlib
 import json
 import os
@@ -28,6 +31,8 @@ import subprocess
 import sys
 import tempfile
 import time
+
+from sandbox import visitor_site
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
@@ -61,12 +66,12 @@ def main():
                 raise AssertionError(msg)
             record(f"ok - {msg}")
 
-        def run(*argv, check_rc=True, timeout=None):
+        def run(*argv, check_rc=True, timeout=None, env=None):
             record("+ " + " ".join(str(a) for a in argv))
             proc = subprocess.run([str(a) for a in argv], cwd=str(ops),
                                   stdout=subprocess.PIPE,
                                   stderr=subprocess.STDOUT, text=True,
-                                  timeout=timeout or WAIT)
+                                  timeout=timeout or WAIT, env=env)
             record(proc.stdout.rstrip())
             if check_rc and proc.returncode:
                 raise AssertionError(
@@ -76,11 +81,11 @@ def main():
         def bashy(*argv, **kw):
             return run(binary, *argv, **kw)
 
-        def bashy_json(*argv):
+        def bashy_json(*argv, **kw):
             if "--" in argv:
-                out = bashy(*argv).stdout
+                out = bashy(*argv, **kw).stdout
             else:
-                out = bashy(*argv, "--json").stdout
+                out = bashy(*argv, "--json", **kw).stdout
             # The last JSON document in the output, single-line or
             # pretty-printed (notes may precede it).
             lines = out.splitlines()
@@ -96,7 +101,7 @@ def main():
                         continue
             raise AssertionError(f"no JSON in output of {argv}: {out!r}")
 
-        for path in (Path(__file__), HERE / "fixtures/issues.json",
+        for path in (Path(__file__), HERE / "sandbox.py", HERE / "fixtures/issues.json",
                      ROOT / "dag.md"):
             record(f"{path.name} sha256="
                    f"{hashlib.sha256(path.read_bytes()).hexdigest()}")
@@ -120,7 +125,11 @@ def main():
         fixture_bin = HERE / "fixtures" / "tools"
         env = dict(os.environ)
         env.update({
-            "HOME": str(home), "BASHY_HOME": str(home / ".bashy"),
+            "HOME": str(home), "USERPROFILE": str(home),
+            "XDG_CONFIG_HOME": str(home / ".config"),
+            "BASHY_HOME": str(home / ".bashy"),
+            "BASHY_ASK_DIR": str(home / ".bashy" / "ask"),
+            "BASHY_ASK_NO_SOCKET": "1", "BASHY_OFFLINE": "1",
             "BASHY_HINTS": "off", "BROWSER": "/usr/bin/true",
             "PATH": f"{fixture_bin}:{home}/bin:{os.environ.get('PATH', '')}",
             "GIT_TERMINAL_PROMPT": "0", "GOWORK": "off",
@@ -129,6 +138,11 @@ def main():
             "GOMODCACHE": go_env["GOMODCACHE"], "GOCACHE": go_env["GOCACHE"],
             "BASHY_PRINCIPAL": OWNER, "FIELD_LOOP_OWNER": OWNER,
         })
+        for key in ("BASHY_AGENT", "BASHY_AGENT_ID", "BASHY_INSTANCE",
+                    "WEAVE_AGENT", "BASHY_FLEET_DIR"):
+            env.pop(key, None)
+        (home / "bin").mkdir()
+        (home / "bin" / "bashy").symlink_to(binary)
         os.environ.clear()
         os.environ.update(env)
         for name in ("codex", "open", "xdg-open"):
@@ -174,6 +188,8 @@ def main():
         bashy("src", "release", APP, base_rev, "--user", OWNER, "--shared")
 
         auto_log = lambda: bashy("shape", "auto", "log").stdout  # noqa: E731
+
+        app_todos = Path(os.environ["BASHY_HOME"]) / "shape" / APP / "docs" / "todo"
 
         def todo_items():
             out = bashy("todo", "list", "--all", "--json").stdout
@@ -230,16 +246,51 @@ def main():
             except Exception:  # noqa: BLE001 - not up yet
                 time.sleep(1)
         check(console.poll() is None, f"console serving on {base_url}")
+        private = ("incident-fixture@example.invalid",
+                   "/home/field-loop-incident-fixture",
+                   "field-loop-incident.example.invalid")
+        email, private_home, private_host = private
         report = json.dumps({
             "kind": "script", "path": "/",
             "message": "injected 5xx: form page returns 500 "
-                       "(FIELD_LOOP_5XX_MARKER)"}).encode()
-        req = urllib.request.Request(
-            f"{base_url}/api/shape/{APP}/incidents", data=report,
-            headers={"Content-Type": "application/json"}, method="POST")
-        with urllib.request.urlopen(req, timeout=30) as resp:
-            record(f"incident report -> HTTP {resp.status}: "
-                   f"{resp.read().decode(errors='replace')[:400]}")
+                       "(FIELD_LOOP_5XX_MARKER)",
+            "stack": f"at fixtureRender\ncredential={email} "
+                     f"session={private_home} token={private_host}",
+            "email": email, "home": private_home, "host": private_host,
+        }).encode()
+        incident_url = f"{base_url}/api/shape/{APP}/incidents"
+        before_incident = set(app_todos.glob("*.md"))
+
+        def report_incident():
+            req = urllib.request.Request(
+                incident_url, data=report,
+                headers={"Content-Type": "application/json"}, method="POST")
+            with urllib.request.urlopen(req, timeout=30) as resp:
+                check(resp.status == 201, "console accepted script incident")
+                return json.load(resp)["incident"]
+
+        incident_id = report_incident()
+        filed = set(app_todos.glob("*.md")) - before_incident
+        check(len(filed) == 1, "first console incident adds one app todo")
+        incident_todo, = filed
+        todo_text = incident_todo.read_text()
+        check(all(part in todo_text for part in (
+            "\norigin: feedback:console\n", "\npriority: p0\n",
+            "seen 1 times", f'Ref: "{incident_id}"',
+        )), "console incident filed a linked p0 todo")
+        check(report_incident() == incident_id, "repeat reuses the console incident")
+        check(set(app_todos.glob("*.md")) - before_incident == filed
+              and "seen 2 times" in incident_todo.read_text(),
+              "repeating the incident increments the same todo")
+        with urllib.request.urlopen(f"{incident_url}/{incident_id}", timeout=30) as resp:
+            incident = json.load(resp)
+        check(incident["count"] == 2 and "at fixtureRender" in incident["evidence"],
+              "console record counts the repeat and retains the stack frame")
+        request_records = bashy_json("approve", "list")
+        incident_records = [json.dumps(incident), incident_todo.read_text(),
+                            json.dumps(request_records)]
+        check(all(marker not in entry for marker in private for entry in incident_records),
+              "incident, app todo and routing records omit the private fixture values")
         deadline = time.monotonic() + WAIT
         healed = ""
         while time.monotonic() < deadline:
@@ -328,6 +379,93 @@ def main():
         # is refused and logged there (unit-tested in yoke pkg/shape).
         check("\tswitch\toff" in auto_log(),
               "auto log shows unattended shaping switched off")
+        # --- (d) app-independent visitor intake through reply and close ---
+        record("== (d) form visitor bug -> triage -> verified -> active -> reply ==")
+        bashy("shape", "auto", "on")
+        bashy("shape", "autonomy", APP, "approve")
+        bashy("model", "add", "gpt-field-loop", "--provider", "openai",
+              "--kind", "subscription", "--upstream", "gpt-field-loop")
+        roster = home / ".config" / "bashy" / "rosters" / "roles.yaml"
+        roster.parent.mkdir(parents=True, exist_ok=True)
+        roster.write_text(f'name: roles\nroles:\n  worker: "{AGENT}"\n')
+        triage = ROOT / "examples" / "team-triage" / "team-triage.bsh"
+        triage_env = dict(os.environ, TEAM_TRIAGE_BASHY_BIN=str(binary))
+        triage_agent, intake_agent = "field-loop-triage", "field-loop-intake"
+        bashy("--bashsharp", triage, "setup", APP, env=triage_env)
+        bashy("team", "assign", "admin:autofix", "--to", triage_agent)
+        bashy("team", "add", "intake", "--reports-to", "admin:autofix", "--scope", "host")
+        bashy("team", "assign", "intake", "--to", intake_agent)
+        path = Path(bashy("approve", "rules", "path", APP).stdout.strip())
+        check(path == app_todos.parents[1] / "rules.yaml",
+              "form owner rules live beside the app issue list")
+        path.write_text("rules:\n"
+                        "  - id: form-visitor-bug\n"
+                        "    match: {kind: triage, labels: [site, visitor, bug]}\n"
+                        "    allow: approve\n")
+        admin_email = "field-loop-admin@example.invalid"
+        bashy("shape", "scope", "set", "edit", "--app", APP, "--email", admin_email)
+        circle = home / "circle.git"
+        run("git", "init", "--bare", "--initial-branch=main", circle)
+        question = "The confirmation is missing after submission."
+        reply = "The reported problem has been addressed."
+        with visitor_site(binary, APP, ops, home, circle, admin_email, intake_agent) as site:
+            receipt = site("site_request", {"kind": "bug", "question": question, "page": "/"})
+            check(receipt.get("accepted") and receipt.get("filed"), "visitor bug was filed")
+            ref = receipt["request_ref"]
+            reports = [p for p in app_todos.glob("*.md")
+                       if f'Ref: "{ref}"' in p.read_text()]
+            check(len(reports) == 1, "one form app todo references the visitor receipt")
+            report_text = reports[0].read_text()
+            check(all(part in report_text for part in (
+                '\norigin: feedback:site\n', 'Tier: "visitor"',
+                f"<<<REQUEST\n{question}\nREQUEST>>>",
+            )), "form todo preserves site origin, visitor tier and fenced text")
+            item = next(line[4:].strip() for line in report_text.splitlines()
+                        if line.startswith("id: "))
+            requests = [r for r in bashy_json("approve", "list")["approvals"]
+                        if f"todo:{item}" in (r.get("need") or {}).get("refs", [])]
+            check(len(requests) == 1, "form todo has one linked triage request")
+            req = requests[0]
+            check(req["state"] == "pending" and req["held_at"] == "admin:autofix"
+                  and req["holder"] == triage_agent and req["need"]["kind"] == "triage",
+                  "form triage reaches the seated stand-in")
+            before = bashy_json("shape", "status", APP, "--user", OWNER)["active"]
+            triage_env["BASHY_AGENT"] = triage_agent
+            out = bashy("--bashsharp", triage, "run", APP, env=triage_env).stdout
+            check(f"delegate {item} " in out, "triage delegated the form bug")
+            decision = bashy_json("approve", "show", req["id"])["decision"]
+            check(decision["verdict"] == "allow" and decision["rule_id"] == "form-visitor-bug"
+                  and "for form: rule form-visitor-bug" in reports[0].read_text(),
+                  "form triage approval and todo note record the owner rule")
+            status = bashy_json("shape", "status", APP, "--user", OWNER)
+            candidates = [c for c in status["candidates"]
+                          if c.get("todo") == item
+                          and c.get("source") == {"kind": "feed", "ref": item}]
+            check(len(candidates) == 1, "one form shaping candidate links the todo")
+            candidate_id = candidates[0]["id"]
+            verified = bashy_json("shape", "verify", APP, candidate_id, "--user", OWNER)
+            check(verified["status"] == "verified" and verified["verdict"]["pass"]
+                  and verified["tracking_item"] == f"todo:{item}",
+                  "stand-in candidate passed the form verifier")
+            check(site("site_request_status", {"ref": ref}) == {"status": "filed"},
+                  "visitor can read the pending request")
+            approved = bashy_json("shape", "approve", APP, candidate_id, "--user", OWNER)
+            active = bashy_json("shape", "status", APP, "--user", OWNER)["active"]
+            check(approved["status"] == "approved" and bool(active)
+                  and active == approved["rev"] and active != before,
+                  "owner stand-in activated the approved form revision")
+            bashy("todo", "--app", APP, "resolve", item, reply)
+            check(site("site_request_status", {"ref": ref}) == {"status": "done", "reply": reply},
+                  "visitor reads the resolution through site MCP")
+            closed = reports[0].read_text()
+            check("\nstatus: done\n" in closed, "form todo closed")
+            frontmatter = closed.split("---", 2)[1]
+            timestamps = dict(line.split(": ", 1) for line in frontmatter.splitlines()
+                              if line.startswith(("created: ", "closed: ")))
+            dates = {key: datetime.fromisoformat(value.strip('"'))
+                     for key, value in timestamps.items()}
+            elapsed = (dates["closed"] - dates["created"]).total_seconds()
+            check(elapsed >= 0, f"form filing to close took {elapsed:.6f} seconds")
         record(PASS + f"; evidence {args.evidence}")
         print(PASS)
 
