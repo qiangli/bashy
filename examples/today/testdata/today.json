@@ -1,0 +1,85 @@
+{
+  "schema": "dhnt.today/v1",
+  "owner": "p-fixture-owner",
+  "generated_at": "2026-12-08T16:00:00Z",
+  "last_seen": "2026-12-08T08:00:00Z",
+  "sections": [
+    {
+      "id": "needs_you",
+      "title": "Needs you",
+      "items": [
+        {
+          "id": "approve:req-1",
+          "source": "approve",
+          "time": "2026-12-08T09:12:00Z",
+          "title": "Budget: order a 700x25 tube for 12 USD",
+          "summary": "Your agent recommends yes: cheapest of three offers, pickup Friday.",
+          "next": "bashy approve show req-1",
+          "answers": [
+            {"label": "Yes", "command": "bashy approve grant req-1"},
+            {"label": "No", "command": "bashy approve deny req-1"}
+          ]
+        }
+      ]
+    },
+    {
+      "id": "people",
+      "title": "People",
+      "items": [
+        {
+          "id": "room:family",
+          "source": "meet",
+          "time": "2026-12-08T10:40:00Z",
+          "title": "Family: 3 new posts",
+          "summary": "Dinner moved to Saturday 6 pm; Mom asks if you can bring dessert.",
+          "next": "bashy meet brief family --as owner"
+        }
+      ]
+    },
+    {
+      "id": "work",
+      "title": "Work",
+      "items": [
+        {
+          "id": "todo:5f2a",
+          "source": "todo",
+          "time": "2026-12-08T11:05:00Z",
+          "title": "Blocked: site deploy waits for a credential",
+          "summary": "Your agent stopped at the DNS step.",
+          "next": "bashy todo show 5f2a"
+        }
+      ]
+    },
+    {
+      "id": "following",
+      "title": "Following",
+      "items": [
+        {
+          "id": "feed:riverside-bikes:42",
+          "source": "feed",
+          "time": "2026-12-08T07:30:00Z",
+          "title": "Riverside Bikes: used road bikes in stock",
+          "summary": "Two 54 cm frames arrived.",
+          "next": "bashy feed read riverside-bikes"
+        }
+      ]
+    },
+    {
+      "id": "apps",
+      "title": "Apps",
+      "items": [
+        {
+          "id": "app:storefront",
+          "source": "apps",
+          "time": "2026-12-08T06:00:00Z",
+          "title": "storefront",
+          "summary": "Up; 2 new orders.",
+          "next": "bashy app show storefront"
+        }
+      ]
+    }
+  ],
+  "caught_up": "You are caught up. Next check at 18:00.",
+  "limited": false,
+  "limited_reason": ""
+}
