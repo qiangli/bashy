@@ -18,8 +18,10 @@ import (
 type issueAppKey struct{}
 
 func fileAppIssue(ctx context.Context, store *issue.Store, app string, report issue.Issue) (issue.Filed, error) {
-	// Qualify deduplication by app and reporter in an owner's shared queue.
-	report.Signature = strings.Join([]string{app, report.Source, report.Kind, report.Reporter,
+	// Qualify deduplication by app, not by reporter: the same request from
+	// many people is one todo whose count shows how many asked (Sprint 812).
+	// Every reporter still gets the reply through the shared reply record.
+	report.Signature = strings.Join([]string{app, report.Source, report.Kind,
 		strings.ToLower(strings.Join(strings.Fields(report.Text), " "))}, "\x00")
 	return issue.File(context.WithValue(ctx, issueAppKey{}, app), store, report)
 }
