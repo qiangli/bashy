@@ -31,6 +31,12 @@ of each case. It records `BASHY_CIRCLE_STORAGE_TEST_LOCAL=1` after the storage
 tool emits both the log and verification field for that override. The gate
 uses no provider credential or live account.
 
+`late_joiner_three_accounts_one_room` uses the fixture's third account. A and
+B open the room first; the third account joins the circle later through the
+existing membership-repair case. The case checks that all three accounts can
+read and post in that original room. A red result records Sprint 803 Step 2
+item 1: the room's roster is fixed at open and `meet` has no join verb.
+
 ## Native Windows and macOS
 
 The `native` target runs the same seven cases with a loopback fake control

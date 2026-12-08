@@ -39,6 +39,7 @@ type gate struct {
 	mode, address, repo       string
 	ownerAddress, ownerRepo   string
 	bufferRoomDir             string
+	sharedRoom                string
 	outsiderAdmitted          bool
 	owners                    map[string]*owner
 	instances                 map[string]matrixSeat
@@ -150,6 +151,7 @@ func TestGate(t *testing.T) {
 	names := []string{"build", "setup", "missing_storage_repair", "direct_chat_once_and_reply",
 		"shared_meet_once", "failed_send_retry_and_repeat", "recipient_membership_repair",
 		"mcp_chat_and_storage", "unseated_sender_refused", "cleanup"}
+	names = append(names, "late_joiner_three_accounts_one_room")
 	if mode == "vendors" {
 		names = []string{"build", "setup", "vendor_smoke", "cleanup"}
 	} else {
@@ -228,6 +230,7 @@ func TestGate(t *testing.T) {
 	g.step("mcp_chat_and_storage", g.mcp)
 	g.step("buffer_two_owners", g.bufferTwoOwners)
 	g.step("buffer_member_without_outpost", g.bufferMemberWithoutOutpost)
+	g.step("late_joiner_three_accounts_one_room", g.lateJoiner)
 	// The refused envelope stays pending, so run every clean-intake case first.
 	g.step("unseated_sender_refused", g.refuseUnseated)
 }

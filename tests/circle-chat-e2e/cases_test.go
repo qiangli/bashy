@@ -192,9 +192,39 @@ func (g *gate) boardHistory(t *testing.T, side, room string) string {
 func (g *gate) sharedMeet(t *testing.T) {
 	const body = "circle board first line"
 	room := g.openBoard(t, "", g.owners["b"].name+"@"+g.owners["b"].name)
+	g.sharedRoom = room
 	g.cli(t, "a", "meet", "tell", room, "--as", g.owners["a"].name, body)
 	for range 2 {
 		g.expectText(t, "B's shared board transcript", g.boardHistory(t, "b", room), body, 1)
+	}
+}
+
+// The third account is admitted to the circle by recipient_membership_repair,
+// after shared_meet_once opened this room for A and B.
+func (g *gate) lateJoiner(t *testing.T) {
+	if g.sharedRoom == "" || !g.outsiderAdmitted {
+		g.fail(t, "late joiner fixture requires an A/B room opened before the third account joined the circle")
+	}
+	c := g.owners["outsider"]
+	if c.ID == g.owners["a"].ID || c.ID == g.owners["b"].ID {
+		g.fail(t, "late joiner fixture requires three distinct accounts")
+	}
+	const body = "circle board line before third account joined"
+	// A can still write to the existing room after C joins the circle.
+	g.cli(t, "a", "meet", "tell", g.sharedRoom, "--as", g.owners["a"].name, body)
+	g.must(t, "expected the third account's inbox to pull the shared board", g.verb("outsider", "inbox", "--peek"))
+	observed := g.verb("outsider", "meet", "observe", g.sharedRoom, "--follow=false", "--json")
+	if observed.err != nil || !strings.Contains(observed.stdout, body) {
+		g.fail(t, "Step 2 item 1: third account %s joined the circle after room %s opened but cannot observe it; the room has a fixed name@outpost roster and meet has no join verb: %v\n%s", c.ID, g.sharedRoom, observed.err, observed.detail())
+	}
+	const reply = "circle board third account reply"
+	posted := g.verb("outsider", "meet", "tell", g.sharedRoom, "--as", c.name, reply)
+	if posted.err != nil {
+		g.fail(t, "Step 2 item 1: third account %s joined the circle after room %s opened but cannot post; the room has a fixed name@outpost roster and meet has no join verb: %v\n%s", c.ID, g.sharedRoom, posted.err, posted.detail())
+	}
+	g.expectText(t, "A's shared board transcript after late join", g.boardHistory(t, "a", g.sharedRoom), reply, 1)
+	for _, side := range []string{"b", "outsider"} {
+		g.expectText(t, side+"'s shared board transcript after late join", g.boardHistory(t, side, g.sharedRoom), reply, 1)
 	}
 }
 
