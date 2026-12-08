@@ -14,6 +14,10 @@ func routeFiledIssue(ctx context.Context, filed issue.Filed, report issue.Issue)
 		return nil
 	}
 	app, _ := ctx.Value(issueAppKey{}).(string)
+	if app == "" {
+		// feedback request --app files into the app's own list and names it.
+		app = report.App
+	}
 	if app == "" && report.Source == "console" && report.Kind == "runtime" {
 		// The pinned console detector qualifies its incident signature by app.
 		app, _, _ = strings.Cut(report.Signature, "\x00")
