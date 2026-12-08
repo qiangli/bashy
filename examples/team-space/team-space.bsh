@@ -9,7 +9,7 @@ Run this skill-script on the host that owns the starter app.
     team-space invite CIRCLE EMAIL...
     team-space members TEAM EMAIL...
     team-space setup TEAM CIRCLE HOST STYLE
-    team-space room TEAM CIRCLE
+    team-space room TEAM CIRCLE [open]
     team-space app TEAM
     team-space style TEAM CIRCLE STYLE
     team-space share TEAM CIRCLE HOST
@@ -21,6 +21,9 @@ with the same members command. A classmates teacher joins TEAM as a
 viewer and stays outside TEAM-students. Add the classmates who shape to
 TEAM-students. Use a fresh team name and app. Open a shared board in a
 circle with Git storage configured. Its audience is the circle.
+A room is invite-only unless its step ends with open: room CIRCLE open
+also opens the room to TEAM, so team members seat themselves on their
+first post without a per-seat invite.
 After the member and role groups are ready, setup runs room, app, style
 and share in order, then link prints the team's address: its always-on
 default link. On a partial run, use the individual steps to resume.
@@ -72,8 +75,15 @@ case "$step" in
         bashy --bashsharp "$0" link "$team" || exit 1 ;;
     app) [ $# -eq 0 ] || usage; run app new "$team" ;;
     link) [ $# -eq 0 ] || usage; run profile show --group "$team" --url ;;
-    room) [ $# -eq 1 ] || usage; circle_name "$1"
-        run meet open --board --shared --circle "$1" --topic "$team" ;;
+    room) [ $# -ge 1 ] && [ $# -le 2 ] || usage; circle_name "$1"
+        if [ $# -eq 2 ]; then [ "$2" = open ] || usage; fi
+        opened=$(run meet open --board --shared --circle "$1" --topic "$team") || exit 1
+        printf '%s\n' "$opened"
+        if [ $# -eq 2 ]; then
+            room_id=$(printf '%s\n' "$opened" | sed -n 's/^  id[[:space:]][[:space:]]*\([^[:space:]]*\).*/\1/p')
+            [ -n "$room_id" ] || fail "meet open did not announce a room ID. Check its diagnostic and retry this step."
+            run meet invite "$room_id" --group "$team"
+        fi ;;
     share) [ $# -eq 2 ] || usage; circle_name "$1"; slug "$2"
         run share add "$2/$team" --circle "$1" --group "$team" ;;
     style)

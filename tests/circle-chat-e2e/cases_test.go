@@ -200,7 +200,9 @@ func (g *gate) sharedMeet(t *testing.T) {
 }
 
 // The third account is admitted to the circle by recipient_membership_repair,
-// after shared_meet_once opened this room for A and B.
+// after shared_meet_once opened this room for A and B. The room is then opened
+// to a group, and the third account joins that group, so it seats itself on
+// its first post with no per-seat invite.
 func (g *gate) lateJoiner(t *testing.T) {
 	if g.sharedRoom == "" || !g.outsiderAdmitted {
 		g.fail(t, "late joiner fixture requires an A/B room opened before the third account joined the circle")
@@ -209,6 +211,9 @@ func (g *gate) lateJoiner(t *testing.T) {
 	if c.ID == g.owners["a"].ID || c.ID == g.owners["b"].ID {
 		g.fail(t, "late joiner fixture requires three distinct accounts")
 	}
+	const joinGroup = "late-joiners"
+	// A opens the already-open shared room to the group.
+	g.cli(t, "a", "meet", "invite", g.sharedRoom, "--group", joinGroup)
 	const body = "circle board line before third account joined"
 	// A can still write to the existing room after C joins the circle.
 	g.cli(t, "a", "meet", "tell", g.sharedRoom, "--as", g.owners["a"].name, body)
@@ -217,6 +222,14 @@ func (g *gate) lateJoiner(t *testing.T) {
 	if observed.err != nil || !strings.Contains(observed.stdout, body) {
 		g.fail(t, "Step 2 item 1: third account %s joined the circle after room %s opened but cannot observe it; the room has a fixed name@outpost roster and meet has no join verb: %v\n%s", c.ID, g.sharedRoom, observed.err, observed.detail())
 	}
+	// C is in the circle but not yet in the room's group: its post is refused
+	// with the group-named cause and the per-seat invite fix.
+	g.refused(t, "post by a circle member outside the room's group",
+		g.verb("outsider", "meet", "tell", g.sharedRoom, "--as", c.name, "circle board outsider knock"),
+		"group "+joinGroup, "bashy meet invite "+g.sharedRoom)
+	// The circle owner makes C an active member of the group through the
+	// same hub group verb a real owner uses.
+	g.cli(t, "a", "group", "add", joinGroup, c.Email)
 	const reply = "circle board third account reply"
 	posted := g.verb("outsider", "meet", "tell", g.sharedRoom, "--as", c.name, reply)
 	if posted.err != nil {
