@@ -1,0 +1,82 @@
+{{define "head"}}<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Storefront</title>
+<style>
+body { color: #213028; background: #f8f8f1; font: 1rem/1.55 system-ui, sans-serif; max-width: 52rem; margin: auto; padding: 1.5rem; }
+nav { border-bottom: 1px solid #b4c0b5; padding-bottom: .75rem; }
+a { color: #245945; margin-right: 1rem; }
+ul { padding-left: 1.25rem; }
+.product { display: block; border-bottom: 1px solid #b4c0b5; padding: .75rem 0; }
+.product strong, .product small { display: block; }
+label { display: block; margin-bottom: .75rem; }
+input, button { font: inherit; padding: .3rem .5rem; }
+input[type=number] { width: 5rem; }
+button { color: white; background: #245945; border: 1px solid #245945; border-radius: .25rem; cursor: pointer; }
+table { border-collapse: collapse; text-align: left; }
+th, td { border-bottom: 1px solid #b4c0b5; padding: .4rem .65rem; vertical-align: top; }
+</style>
+<nav aria-label="Storefront"><a href="/">Catalog</a><a href="/book">Book a visit</a><a href="/staff">Staff</a></nav>
+{{end}}
+{{define "hours"}}
+<h2>Opening hours</h2>
+<ul>{{range $day, $hours := .}}<li>{{$day}} {{$hours}}</li>{{end}}</ul>
+<p>Closed on unlisted days.</p>
+{{end}}
+{{define "contact"}}
+<label>Name <input name="name" autocomplete="name" required></label>
+<label>Email or phone <input name="contact" required></label>
+{{end}}
+{{define "catalog"}}{{template "head"}}
+<main>
+<h1>Storefront</h1>
+<form method="post" action="/order">
+<h2>Catalog and basket</h2>
+{{range .Items}}
+<label class="product">
+<strong>{{.Name}}</strong>
+{{money .Price}} · {{.Stock}} in stock
+{{if .Condition}}<small>{{.Condition}}</small>{{end}}
+{{if .Stock}}<br>Quantity <input aria-label="Quantity for {{.Name}}" type="number" name="qty_{{.ID}}" min="0" max="{{.Stock}}" value="0">{{end}}
+</label>
+{{end}}
+<h2>Pickup details</h2>
+{{template "contact"}}
+<button>Place pickup order</button>
+</form>
+{{template "hours" .Hours}}
+</main>
+</html>{{end}}
+{{define "book"}}{{template "head"}}
+<main>
+<h1>Book a visit</h1>
+<form method="post">
+<label>Date <input type="date" name="date" required></label>
+{{template "contact"}}
+<button>Book visit</button>
+</form>
+{{template "hours" .}}
+</main>
+</html>{{end}}
+{{define "confirmation"}}{{template "head"}}
+<main><h1>{{.}}</h1><a href="/">Back to the catalog</a></main>
+</html>{{end}}
+{{define "staff"}}{{template "head"}}
+<main>
+<h1>Staff</h1>
+<h2>Pickup orders</h2>
+<table>
+<thead><tr><th>Name</th><th>Contact</th><th>Items</th><th>Total</th></tr></thead>
+<tbody>{{range .Orders}}<tr><td>{{.Name}}</td><td>{{.Contact}}</td>
+<td>{{range .Lines}}{{.Quantity}} × {{.Name}}<br>{{end}}</td><td>{{money .Total}}</td></tr>
+{{else}}<tr><td colspan="4">No pickup orders yet.</td></tr>{{end}}</tbody>
+</table>
+<h2>Bookings</h2>
+<table>
+<thead><tr><th>Date</th><th>Name</th><th>Contact</th></tr></thead>
+<tbody>{{range .Bookings}}<tr><td>{{.Date}}</td><td>{{.Name}}</td><td>{{.Contact}}</td></tr>
+{{else}}<tr><td colspan="3">No bookings yet.</td></tr>{{end}}</tbody>
+</table>
+</main>
+</html>{{end}}

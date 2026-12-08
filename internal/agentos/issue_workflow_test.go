@@ -3,6 +3,7 @@ package agentos
 import (
 	"context"
 	"net/http"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -165,5 +166,37 @@ func TestFeedbackIssueCloseSendsInboxReply(t *testing.T) {
 	}
 	if !slices.Equal(recipients, []string{"member@example.test", "owner@example.test"}) {
 		t.Fatalf("reply recipients = %v", recipients)
+	}
+}
+
+func TestStorefrontVisitorFilesIssue(t *testing.T) {
+	isolateIssueWorkflow(t)
+	dir := filepath.Join("..", "..", "examples", "storefront")
+	oldLookup := shapeAppLookup
+	t.Cleanup(func() { shapeAppLookup = oldLookup })
+	shapeAppLookup = func(name string) (shape.App, error) {
+		return shape.App{Name: name, Owner: "owner@example.test"}, nil
+	}
+	sent := 0
+	withSiteRequestStubs(t, []book.Recipient{{Target: book.Target{ID: "admin"}}}, nil,
+		func(context.Context, string, book.Recipient, string) (string, error) {
+			sent++
+			return "room", nil
+		})
+	writeSiteAppOutpostConfig(t, "storefront", "http://127.0.0.1:1", false)
+	connect := serveSiteHTTP(t, newSiteMCP(t.Context(), "storefront", dir, true))
+	visitor := connect(nil)
+	out, refusal := callSite(t, visitor, "site_request", map[string]any{
+		"kind": "feature", "question": "Could you open an hour later on Saturdays?", "page": "/",
+	})
+	if refusal != "" || out["filed"] != true || sent != 1 {
+		t.Fatalf("storefront intake = %v, %q, deliveries = %d", out, refusal, sent)
+	}
+	items, err := todo.AppStore(src.Home(), "storefront").List()
+	if err != nil || len(items) != 1 {
+		t.Fatalf("storefront issues = %v, error = %v", items, err)
+	}
+	if tier, ref := feedbackMetadata(items[0]); tier != "visitor" || ref != out["request_ref"] || items[0].Kind != issue.KindFeature {
+		t.Fatalf("storefront issue = %+v", items[0])
 	}
 }
