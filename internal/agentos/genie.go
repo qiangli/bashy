@@ -388,9 +388,10 @@ func genieLocalModelRefusal(verb, model string) string {
 		}
 		what = "the local model " + model
 	}
-	return fmt.Sprintf("%s: this bashy is the lean build, with no local model engine, so it cannot run %s.\n"+
-		"  use a hosted model: %s -m MODEL   (API models: bashy model list; a door grant also works)\n"+
-		"  or run local models with the engines build of bashy (bashy dag build-host)\n", verb, what, verb)
+	// One build (owner, 2026-12-07): the message names the route that works
+	// on it and no other kind of build.
+	return fmt.Sprintf("%s: bashy has no local model engine, so it cannot run %s.\n"+
+		"  use a hosted model: %s -m MODEL   (API models: bashy model list; a door grant also works)\n", verb, what, verb)
 }
 
 // genieOllamaBuild is probeOllamaEngine's build kind, a variable for tests.

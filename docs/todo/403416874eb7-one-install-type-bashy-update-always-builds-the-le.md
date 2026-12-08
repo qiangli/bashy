@@ -3,9 +3,10 @@ id: 403416874eb7
 kind: task
 title: 'one install type: bashy update always builds the lean build, so it would replace an engines build; standardize on one build (bash and Bash#, the POSIX coreutils, yoke core built in)'
 seq: 3457
-status: todo
+status: done
 priority: p1
 created: 2026-12-07T23:06:46.918982Z
+closed: 2026-12-08T00:37:07.909322Z
 ---
 
 Owner, 2026-12-07: `bashy update` must not change what kind of install a machine has, and there should be only one kind: bash and Bash#, the POSIX-required coreutils, and yoke core built in. Standardize and simplify.
@@ -45,3 +46,7 @@ What "one build" then means, to be confirmed in the plan:
 4. `bashy update` needs no kind to preserve.
 
 This is a mass change under the umbrella rules (a build, release and packaging change across many files): it gets its own sprint and a written plan before code. The plan must say which platforms lose a working feature between the removal and the on-demand replacement, and order the stories so none does.
+
+## Owner, 2026-12-07: keep it simple
+
+"Just have the update to the regular build. KISS/MVP." So no removal sprint and no plan: `bashy update`, the installer and every release already produce the regular build, and that is the one build. Nothing is removed. Done here: genie's refusal no longer speaks of a lean or an engines build; it names the route that works on the regular build (a hosted model). The tagged host build stays in the tree as a developer option and is not offered to anyone. Closed.
