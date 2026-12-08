@@ -222,11 +222,22 @@ func (g *gate) lateJoiner(t *testing.T) {
 	if observed.err != nil || !strings.Contains(observed.stdout, body) {
 		g.fail(t, "Step 2 item 1: third account %s joined the circle after room %s opened but cannot observe it; the room has a fixed name@outpost roster and meet has no join verb: %v\n%s", c.ID, g.sharedRoom, observed.err, observed.detail())
 	}
-	// C is in the circle but not yet in the room's group: its post is refused
-	// with the group-named cause and the per-seat invite fix.
-	g.refused(t, "post by a circle member outside the room's group",
-		g.verb("outsider", "meet", "tell", g.sharedRoom, "--as", c.name, "circle board outsider knock"),
-		"group "+joinGroup, "bashy meet invite "+g.sharedRoom)
+	// C is in the circle but not yet in the room's group. Only the circle
+	// owner can check the group, so C's post is queued pending admission and
+	// the owner's host holds it with the group-named cause and fix.
+	const knock = "circle board outsider knock"
+	queued := g.verb("outsider", "meet", "tell", g.sharedRoom, "--as", c.name, knock)
+	if queued.err != nil || !strings.Contains(queued.stdout+queued.stderr, "pending admission by the circle owner for group "+joinGroup) {
+		g.fail(t, "expected the outsider's post to be queued pending admission for group %s: %v\n%s", joinGroup, queued.err, queued.detail())
+	}
+	held := g.verb("a", "inbox", "--peek")
+	if !strings.Contains(held.stdout+held.stderr, "not an active member of group "+joinGroup) ||
+		!strings.Contains(held.stdout+held.stderr, "bashy group add "+joinGroup) {
+		g.fail(t, "expected the owner's intake to hold the outsider's post with the group-named cause and fix:\n%s", held.detail())
+	}
+	for _, side := range []string{"a", "b"} {
+		g.expectText(t, side+"'s shared board transcript before admission", g.boardHistory(t, side, g.sharedRoom), knock, 0)
+	}
 	// The circle owner makes C an active member of the group through the
 	// same hub group verb a real owner uses.
 	g.cli(t, "a", "group", "add", joinGroup, c.Email)
