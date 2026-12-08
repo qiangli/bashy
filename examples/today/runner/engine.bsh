@@ -1,0 +1,414 @@
+~~~go
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"time"
+)
+
+type answer struct {
+	Label   string `json:"label"`
+	Command string `json:"command"`
+}
+
+type item struct {
+	ID      string   `json:"id"`
+	Source  string   `json:"source"`
+	Time    string   `json:"time"`
+	Title   string   `json:"title"`
+	Summary string   `json:"summary"`
+	Next    string   `json:"next"`
+	Answers []answer `json:"answers,omitempty"`
+}
+
+type section struct {
+	ID    string `json:"id"`
+	Title string `json:"title"`
+	Items []item `json:"items"`
+}
+
+type document struct {
+	Schema        string    `json:"schema"`
+	Owner         string    `json:"owner"`
+	GeneratedAt   time.Time `json:"generated_at"`
+	LastSeen      time.Time `json:"last_seen"`
+	Sections      []section `json:"sections"`
+	CaughtUp      string    `json:"caught_up"`
+	Limited       bool      `json:"limited"`
+	LimitedReason string    `json:"limited_reason"`
+}
+
+type record map[string]json.RawMessage
+
+func readField[T any](row record, key string) T {
+	var value T
+	_ = json.Unmarshal(row[key], &value)
+	return value
+}
+
+func (r record) text(key string) string { return readField[string](r, key) }
+
+type composer struct {
+	run   func(...string) ([]byte, error)
+	since time.Time
+	errs  []string
+}
+
+func (c *composer) read(target any, args ...string) {
+	data, err := c.run(args...)
+	if err == nil {
+		if stream, ok := target.(*[]record); ok && len(bytes.TrimSpace(data)) > 0 && bytes.TrimSpace(data)[0] == '{' {
+			decoder := json.NewDecoder(bytes.NewReader(data))
+			for {
+				var row record
+				err = decoder.Decode(&row)
+				if errors.Is(err, io.EOF) {
+					err = nil
+					break
+				}
+				if err != nil {
+					break
+				}
+				*stream = append(*stream, row)
+			}
+		} else if len(bytes.TrimSpace(data)) != 0 {
+			err = json.Unmarshal(data, target)
+		}
+	}
+	if err != nil {
+		c.errs = append(c.errs, fmt.Sprintf("%s: %v. Run bashy %s.", strings.Join(args, " "), err, strings.Join(args, " ")))
+	}
+}
+
+var literal = regexp.MustCompile(`^[a-zA-Z0-9_./:@][a-zA-Z0-9_./:@-]*$`)
+
+func quote(value string) string {
+	if literal.MatchString(value) {
+		return value
+	}
+	return "'" + strings.ReplaceAll(value, "'", "'\\''") + "'"
+}
+
+func (c *composer) newTime(value string) bool {
+	t, err := time.Parse(time.RFC3339Nano, value)
+	return err == nil && t.After(c.since)
+}
+
+func (c *composer) approvals() []item {
+	var list struct{ Approvals []record }
+	c.read(&list, "approve", "list", "--json")
+	var items []item
+	for _, r := range list.Approvals {
+		id, at := r.text("id"), r.text("created")
+		if id == "" || !c.newTime(at) {
+			continue
+		}
+		need := readField[record](r, "need")
+		title := need.text("title")
+		if title == "" {
+			title = strings.Join(readField[[]string](r, "argv"), " ")
+		}
+		if title == "" {
+			title = "Approval " + id
+		}
+		summary := r.text("prompt")
+		if recommend := need.text("recommend"); recommend != "" {
+			summary = strings.TrimSpace("Your agent recommends " + recommend + ". " + summary)
+		}
+		items = append(items, item{"approve:" + id, "approve", at, title, summary,
+			"bashy approve show " + quote(id), []answer{
+				{"Yes", "bashy approve allow " + quote(id)},
+				{"No", "bashy approve deny " + quote(id)},
+			}})
+	}
+	return items
+}
+
+func (c *composer) brief(id, name, reader string) []item {
+	if name == "" {
+		name = id
+	}
+	var brief struct{ Changes struct{ Items []record } }
+	c.read(&brief, "meet", "brief", id, "--as", reader, "--all", "--json")
+	return c.conversation("meet", id, name, "bashy meet brief " + quote(id) + " --as " + quote(reader), brief.Changes.Items)
+}
+
+func (c *composer) conversation(source, id, name, next string, events []record) []item {
+	var newest time.Time
+	var summaries []string
+	for _, e := range events {
+		at, err := time.Parse(time.RFC3339Nano, e.text("ts"))
+		if err != nil || !at.After(c.since) || e.text("text") == "" {
+			continue
+		}
+		if at.After(newest) {
+			newest = at
+		}
+		summaries = append(summaries, e.text("text"))
+	}
+	if len(summaries) == 0 {
+		return nil
+	}
+	prefix := source
+	if source == "meet" {
+		prefix = "room"
+	}
+	return []item{{prefix + ":" + id, source, newest.Format(time.RFC3339Nano),
+		fmt.Sprintf("%s: %d new posts", name, len(summaries)),
+		strings.Join(summaries, " "), next, nil}}
+}
+
+func (c *composer) people(reader string) []item {
+	var rooms, chats []record
+	c.read(&rooms, "meet", "list", "--json")
+	c.read(&chats, "chat", "read", "--json")
+	var items []item
+	chatRooms := map[string]bool{}
+	for _, room := range chats {
+		id := room.text("id")
+		chatRooms[id] = true
+		items = append(items, c.conversation("chat", id, room.text("contact"), "bashy chat read",
+			readField[[]record](room, "events"))...)
+	}
+	for _, row := range rooms {
+		room := readField[record](row, "attrs")
+		id := room.text("id")
+		if row.text("type") != "meet/room" || id == "" || chatRooms[id] {
+			continue
+		}
+		for _, participant := range readField[[]string](room, "participants") {
+			if strings.EqualFold(participant, reader) {
+				items = append(items, c.brief(id, room.text("name"), reader)...)
+				break
+			}
+		}
+	}
+	return items
+}
+
+func (c *composer) inbox() []item {
+	var events []record
+	c.read(&events, "inbox", "--json")
+	var items []item
+	for _, e := range events {
+		at := e.text("at")
+		if !c.newTime(at) || e.text("source") == "meet" {
+			continue
+		}
+		title := e.text("topic")
+		if title == "" {
+			title = "Inbox message from " + e.text("from")
+		}
+		id := fmt.Sprintf("inbox:%s:%d", e.text("source"), readField[int64](e, "seq"))
+		items = append(items, item{id, "inbox", at, title, e.text("body"), "bashy inbox", nil})
+	}
+	return items
+}
+
+func (c *composer) todos() []item {
+	var rows []record
+	c.read(&rows, "todo", "list", "--json")
+	var items []item
+	for _, row := range rows {
+		if row.text("t") != "node" || row.text("kind") != "todo" {
+			continue
+		}
+		r := readField[record](row, "attrs")
+		id, at := r.text("id"), r.text("created")
+		if c.newTime(at) && id != "" {
+			items = append(items, item{"todo:" + id, "todo", at, r.text("title"), r.text("state"), "bashy todo show " + quote(id), nil})
+		}
+	}
+	return items
+}
+
+func (c *composer) following() []item {
+	var posts []record
+	c.read(&posts, "feed", "read", "--json", "--since", c.since.Format(time.RFC3339Nano))
+	var items []item
+	for _, r := range posts {
+		id, at := r.text("id"), r.text("time")
+		if c.newTime(at) && id != "" {
+			items = append(items, item{"feed:" + id, "feed", at, r.text("title"), r.text("summary"), r.text("command"), nil})
+		}
+	}
+	return items
+}
+
+func (c *composer) apps() []item {
+	var list struct{ Connected []record }
+	c.read(&list, "apps", "list", "--json")
+	var items []item
+	for _, r := range list.Connected {
+		name, at := r.text("name"), r.text("added_at")
+		if date, err := time.Parse(time.DateOnly, at); err == nil {
+			at = date.Format(time.RFC3339)
+		}
+		if c.newTime(at) && name != "" {
+			items = append(items, item{"app:" + name, "apps", at, name, r.text("level"), "bashy apps check " + quote(name), nil})
+		}
+	}
+	return items
+}
+
+func (c *composer) compose(now time.Time, owner, reader string) document {
+	needs := c.approvals()
+	inbox := c.inbox()
+	sections := []section{
+		{"needs_you", "Needs you", needs},
+		{"people", "People", c.people(reader)},
+		{"work", "Work", append(inbox, c.todos()...)},
+		{"following", "Following", c.following()},
+		{"apps", "Apps", c.apps()},
+	}
+	doc := document{
+		Schema: "dhnt.today/v1", Owner: owner, GeneratedAt: now, LastSeen: c.since,
+		Sections: []section{}, CaughtUp: "You are caught up.",
+		Limited: len(c.errs) != 0, LimitedReason: strings.Join(c.errs, "\n"),
+	}
+	for _, section := range sections {
+		if len(section.Items) > 0 {
+			doc.Sections = append(doc.Sections, section)
+		}
+	}
+	return doc
+}
+
+func terminal(w io.Writer, doc document) {
+	index, choice := 0, 0
+	for _, section := range doc.Sections {
+		fmt.Fprintln(w, section.Title)
+		for _, item := range section.Items {
+			index++
+			fmt.Fprintf(w, "%d. %s\n   %s\n   %s\n", index, item.Title, item.Summary, item.Next)
+			if len(item.Answers) != 0 {
+				fmt.Fprint(w, "   ")
+				for i, answer := range item.Answers {
+					if i > 0 {
+						fmt.Fprint(w, "  ")
+					}
+					fmt.Fprintf(w, "[%d] %s", choice+i+1, answer.Label)
+				}
+				fmt.Fprintln(w)
+				for _, answer := range item.Answers {
+					choice++
+					fmt.Fprintf(w, "   [%d] %s\n", choice, answer.Command)
+				}
+			}
+		}
+	}
+	if doc.Limited {
+		fmt.Fprintln(w, doc.LimitedReason)
+	}
+	fmt.Fprintln(w, doc.CaughtUp)
+}
+
+func runner(args ...string) ([]byte, error) {
+	bashy := os.Getenv("BASHY_SELF")
+	if bashy == "" {
+		bashy = "bashy"
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, bashy, args...)
+	b, err := cmd.Output()
+	if ctx.Err() != nil {
+		return b, ctx.Err()
+	}
+	var exit *exec.ExitError
+	if errors.As(err, &exit) && len(exit.Stderr) > 0 {
+		err = fmt.Errorf("%w: %s", err, strings.TrimSpace(string(exit.Stderr)))
+	}
+	return b, err
+}
+
+func saveSeen(path string, now time.Time) error {
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return err
+	}
+	f, err := os.CreateTemp(dir, ".last-seen-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name())
+	_, writeErr := fmt.Fprintln(f, now.Format(time.RFC3339Nano))
+	if err := errors.Join(writeErr, f.Close()); err != nil {
+		return err
+	}
+	return os.Rename(f.Name(), path)
+}
+
+func run(args []string, w io.Writer, calls func(...string) ([]byte, error), now time.Time) error {
+	home := os.Getenv("BASHY_HOME")
+	if home == "" {
+		userHome, err := os.UserHomeDir()
+		if err != nil {
+			return fmt.Errorf("%w. Set BASHY_HOME and run bashy today", err)
+		}
+		home = filepath.Join(userHome, ".bashy")
+	}
+	mark := filepath.Join(home, "apps", "today", "last_seen")
+	mode := strings.Join(args, " ")
+	switch mode {
+	case "seen":
+		if err := saveSeen(mark, now); err != nil {
+			return fmt.Errorf("%w. Check permissions and run bashy today seen", err)
+		}
+		_, err := fmt.Fprintln(w, now.Format(time.RFC3339Nano))
+		return err
+	case "--help", "-h":
+		fmt.Fprintln(w, "Usage: bashy today [--json] | bashy today seen")
+		return nil
+	case "", "--json":
+	default:
+		return fmt.Errorf("unrecognized arguments %q. Run bashy today --help", mode)
+	}
+	since := time.Unix(0, 0).UTC()
+	b, err := os.ReadFile(mark)
+	switch {
+	case err == nil:
+		since, err = time.Parse(time.RFC3339Nano, strings.TrimSpace(string(b)))
+		if err != nil {
+			return fmt.Errorf("invalid last_seen in %s. Run bashy today seen to reset it", mark)
+		}
+	case !os.IsNotExist(err):
+		return fmt.Errorf("%w. Check permissions and run bashy today", err)
+	}
+	c := composer{run: calls, since: since}
+	owner := "owner"
+	if data, err := calls("profile", "show", "--json"); err == nil {
+		var profile struct{ Profile struct{ ID string } }
+		if json.Unmarshal(data, &profile) == nil && profile.Profile.ID != "" {
+			owner = profile.Profile.ID
+		}
+	}
+	reader := os.Getenv("BASHY_AGENT")
+	if reader == "" {
+		reader = "owner"
+	}
+	doc := c.compose(now, owner, reader)
+	if mode == "--json" {
+		return json.NewEncoder(w).Encode(doc)
+	}
+	terminal(w, doc)
+	return nil
+}
+
+func main() {
+	if err := run(os.Args[1:], os.Stdout, runner, time.Now().UTC()); err != nil {
+		fmt.Fprintln(os.Stderr, "today:", err)
+		os.Exit(1)
+	}
+}
+~~~

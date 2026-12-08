@@ -1,0 +1,155 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+)
+
+const at = "2026-12-08T10:40:00Z"
+
+func fake(args ...string) ([]byte, error) {
+	var out string
+	if len(args) >= 3 && strings.Join(args[:3], " ") == "feed read --json" {
+		return []byte(`[{"id":"42","time":"` + at + `","title":"Road bikes","summary":"In stock","command":"bashy feed read 42"}]`), nil
+	}
+	switch strings.Join(args, " ") {
+	case "approve list --json":
+		out = `{"approvals":[{"id":"req-1","created":"` + at + `","need":{"title":"Order a tube","recommend":"yes"}}]}`
+	case "meet list --json":
+		out = `{"t":"node","type":"meet/room","attrs":{"id":"family","name":"Family","participants":["owner"]}}`
+	case "meet brief family --as owner --all --json":
+		out = `{"changes":{"items":[{"ts":"` + at + `","text":"Dinner moved to Saturday."}]}}`
+	case "chat read --json":
+		out = `[{"id":"dm-1","contact":"Mom","events":[{"ts":"` + at + `","text":"Bring dessert"}]}]`
+	case "inbox --json":
+		out = `{"source":"mb","seq":1,"at":"` + at + `","topic":"Deploy complete","body":"Done"}`
+	case "todo list --json":
+		out = `{"t":"header"}
+{"t":"node","kind":"todo","attrs":{"id":"5f2a","created":"` + at + `","title":"Site is blocked","state":"blocked"}}`
+	case "profile show --json":
+		out = `{"profile":{"id":"p-fixture-owner"}}`
+	case "apps list --json":
+		out = `{"connected":[{"name":"storefront","added_at":"` + at + `","level":"A1"}]}`
+	default:
+		return nil, fmt.Errorf("unexpected fake call %v", args)
+	}
+	return []byte(out), nil
+}
+
+func sameShape(t *testing.T, actual, fixture any) {
+	t.Helper()
+	switch sample := fixture.(type) {
+	case map[string]any:
+		row, ok := actual.(map[string]any)
+		if !ok || len(row) != len(sample) {
+			t.Fatalf("shape mismatch\nactual: %v\nfixture: %v", actual, sample)
+		}
+		for key, value := range sample {
+			sameShape(t, row[key], value)
+		}
+	case []any:
+		rows, ok := actual.([]any)
+		if !ok || len(rows) == 0 {
+			t.Fatalf("expected populated array, got %v", actual)
+		}
+		for i, row := range rows {
+			sameShape(t, row, sample[min(i, len(sample)-1)])
+		}
+	default:
+		if reflect.TypeOf(actual) != reflect.TypeOf(fixture) {
+			t.Fatalf("expected %T, got %T", fixture, actual)
+		}
+	}
+}
+
+func TestContract(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("BASHY_HOME", "")
+	t.Setenv("BASHY_AGENT", "owner")
+	now, _ := time.Parse(time.RFC3339, "2026-12-08T16:00:00Z")
+	var out bytes.Buffer
+	if err := run([]string{"--json"}, &out, fake, now); err != nil {
+		t.Fatal(err)
+	}
+	fixture, err := os.ReadFile("today.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var actual, sample any
+	if err := json.Unmarshal(out.Bytes(), &actual); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(fixture, &sample); err != nil {
+		t.Fatal(err)
+	}
+	sameShape(t, actual, sample)
+	var doc document
+	if err := json.Unmarshal(out.Bytes(), &doc); err != nil {
+		t.Fatal(err)
+	}
+	if doc.Schema != "dhnt.today/v1" || doc.Owner != "p-fixture-owner" || doc.Limited || len(doc.Sections) != 5 {
+		t.Fatalf("unexpected document: %+v", doc)
+	}
+	out.Reset()
+	if err := run(nil, &out, fake, now); err != nil {
+		t.Fatal(err)
+	}
+	text := out.String()
+	for i, section := range doc.Sections {
+		want := sample.(map[string]any)["sections"].([]any)[i].(map[string]any)["id"]
+		if section.ID != want {
+			t.Fatalf("section %d = %s, want %s", i, section.ID, want)
+		}
+		for j, item := range section.Items {
+			before, after, found := strings.Cut(text, item.Title)
+			if !found || !strings.Contains(before, section.Title) && j == 0 {
+				t.Fatalf("missing %q in render", item.Title)
+			}
+			text = after
+		}
+	}
+	if !strings.HasSuffix(out.String(), doc.CaughtUp+"\n") ||
+		!strings.Contains(out.String(), "[1] Yes  [2] No") ||
+		!strings.Contains(out.String(), "[2] bashy approve deny req-1") {
+		t.Fatalf("missing answers or closing line: %s", &out)
+	}
+	out.Reset()
+	if err := run([]string{"seen"}, &out, fake, now); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(filepath.Join(home, ".bashy", "apps", "today", "last_seen"))
+	if err != nil || strings.TrimSpace(string(data)) != now.Format(time.RFC3339Nano) {
+		t.Fatalf("mark = %q, error = %v", data, err)
+	}
+	out.Reset()
+	if err := run([]string{"--json"}, &out, fake, now.Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(out.Bytes(), &doc); err != nil {
+		t.Fatal(err)
+	}
+	if !doc.LastSeen.Equal(now) || len(doc.Sections) != 0 {
+		t.Fatalf("mark did not filter older items: %+v", doc)
+	}
+}
+
+func TestMissingFeedJSON(t *testing.T) {
+	composer := composer{since: time.Unix(0, 0), run: func(args ...string) ([]byte, error) {
+		if args[0] == "feed" {
+			return nil, fmt.Errorf("unknown flag --json")
+		}
+		return fake(args...)
+	}}
+	doc := composer.compose(time.Now(), "owner", "owner")
+	if !doc.Limited || !strings.Contains(doc.LimitedReason, "feed read --json") || len(doc.Sections) != 4 {
+		t.Fatalf("unexpected limited result: %+v", doc)
+	}
+}

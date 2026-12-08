@@ -146,7 +146,7 @@ func cobraVerb(name string) *cobra.Command {
 	case "gate":
 		return gate.NewGateCmd()
 	case "chat":
-		return weave.NewOutpostChatCmd()
+		return newBashyChatCmd()
 	case "coach":
 		return chat.NewCoachCmd()
 	case "delegate":

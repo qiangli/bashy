@@ -178,6 +178,7 @@ triage|examples/triage/triage.bsh|read,write,exec,net
 team-triage|examples/team-triage/team-triage.bsh|read,write,exec
 backup-pull|examples/backup-pull/backup-pull.bsh|read,write,exec,net
 apps|examples/apps/apps.bsh|read,write,exec,net||||||Discover candidates, register permitted routes, and list shapeable apps.
+today|examples/today/today.bsh|read,write,exec,net||||||Catch up across approvals, people, work, following, and apps.
 toolbox|examples/toolbox/toolbox.bsh|read,write,exec,net||||||Find and manage external tools and MCP servers.
 bashy-defaults|examples/defaults/bashy-defaults.bsh|read,write,exec"
 

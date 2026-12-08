@@ -1,0 +1,15 @@
+#!/usr/bin/env -S bashy --bashsharp
+~~~skill as guide
+---
+name: today
+description: Catch up on what changed since you last looked.
+---
+Run `bashy today --json` for the dhnt.today/v1 document, `bashy today` for
+its terminal view, or `bashy today seen` after looking to move the local mark.
+~~~
+here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd) || {
+    echo "today: cannot locate its runtime. Run bashy-defaults apply." >&2
+    exit 1
+}
+export BASHY_SELF="${BASH:-${BASHY_SELF:-bashy}}"
+exec "$BASHY_SELF" --bashsharp "$here/runner/engine.bsh" "$@"

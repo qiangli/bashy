@@ -1,12 +1,16 @@
 package agentos
 
 import (
+	"encoding/json"
 	"fmt"
 	"io"
 	"strings"
 
+	"github.com/qiangli/yoke/pkg/bus"
 	"github.com/qiangli/yoke/pkg/chat"
+	"github.com/qiangli/yoke/pkg/meet"
 	"github.com/qiangli/yoke/pkg/weave"
+	"github.com/spf13/cobra"
 )
 
 // runChatCmd runs `bashy chat` and returns its exit code. A --dry-run that
@@ -38,7 +42,7 @@ func runChatCmd(args []string, stdout, stderr io.Writer) int {
 		}
 		return 0
 	}
-	cmd := weave.NewOutpostChatCmd()
+	cmd := newBashyChatCmd()
 	setCobraArgs(cmd, args)
 	cmd.SetOut(stdout)
 	cmd.SetErr(stderr)
@@ -71,4 +75,70 @@ func chatDryRunUnroutable(args []string, err error) bool {
 		}
 	}
 	return dry && strings.Contains(err.Error(), "chat: no operable agent matches")
+}
+
+func newBashyChatCmd() *cobra.Command {
+	cmd := weave.NewOutpostChatCmd()
+	for _, sub := range cmd.Commands() {
+		if sub.Name() != "read" {
+			continue
+		}
+		var asJSON bool
+		readText := sub.RunE
+		sub.Flags().BoolVar(&asJSON, "json", false, "emit locally available chat rooms and messages as JSON")
+		sub.RunE = func(cmd *cobra.Command, args []string) error {
+			if !asJSON {
+				return readText(cmd, args)
+			}
+			if err := readChatJSON(cmd, args); err != nil {
+				return fmt.Errorf("chat read: %w; run bashy chat read to sync messages and retry bashy chat read --json", err)
+			}
+			return nil
+		}
+	}
+	return cmd
+}
+
+// readChatJSON reads the structured local snapshot. Inbox intake also runs
+// during today, before this snapshot is taken.
+func readChatJSON(cmd *cobra.Command, args []string) error {
+	var peer, outpost string
+	if len(args) != 0 {
+		rec, err := bus.ResolveRecipient(args[0])
+		if err == nil && rec.Contact != nil {
+			peer = rec.Contact.ID
+		} else {
+			route, routeErr := bus.ResolveRemote(args[0])
+			if routeErr != nil {
+				return routeErr
+			}
+			if !route.Owned {
+				return fmt.Errorf("%q does not name a contact or account chat", args[0])
+			}
+			outpost = route.Participant
+		}
+	}
+	type roomView struct {
+		ID      string       `json:"id"`
+		Contact string       `json:"contact"`
+		Events  []meet.Event `json:"events"`
+	}
+	rooms := []roomView{}
+	add := func(snapshots []meet.ContactChatRoom, err error) error {
+		for _, room := range snapshots {
+			rooms = append(rooms, roomView{room.ID, room.Contact, room.Events})
+		}
+		return err
+	}
+	if outpost == "" {
+		if err := add(meet.ContactChats(peer, true)); err != nil {
+			return err
+		}
+	}
+	if peer == "" {
+		if err := add(meet.OutpostChats(outpost, true)); err != nil {
+			return err
+		}
+	}
+	return json.NewEncoder(cmd.OutOrStdout()).Encode(rooms)
 }

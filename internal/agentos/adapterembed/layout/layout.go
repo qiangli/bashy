@@ -120,6 +120,10 @@ func Companions(scriptPath string, data []byte) []Companion {
 		files = append(files, goModuleFiles[:]...)
 	}
 	switch scriptPath {
+	case "examples/today/today.bsh":
+		files = append(files,
+			Companion{Embedded: "runner/engine.bsh", Runtime: "runner/engine.bsh"},
+			Companion{Embedded: "runner/go.mod.embed", Runtime: "runner/go.mod"})
 	case "examples/apps/apps.bsh":
 		files = append(files, Companion{Embedded: "sources.yaml", Runtime: "sources.yaml"},
 			Companion{Embedded: "starters.yaml", Runtime: "starters.yaml"})

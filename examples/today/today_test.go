@@ -1,0 +1,43 @@
+package today
+
+import (
+	"bytes"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"testing"
+)
+
+func TestTodaySkill(t *testing.T) {
+	script, err := os.ReadFile("runner/engine.bsh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, code, ok := bytes.Cut(script, []byte("~~~go\n"))
+	if !ok {
+		t.Fatal("missing Go fence")
+	}
+	code, _, ok = bytes.Cut(code, []byte("\n~~~"))
+	if !ok {
+		t.Fatal("unterminated Go fence")
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "main.go"), code, 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, file := range []string{"testdata/contract_test.go", "testdata/today.json"} {
+		data, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, filepath.Base(file)), data, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cmd := exec.Command("go", "test", "main.go", "contract_test.go")
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "HOME="+t.TempDir(), "GOWORK=off")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+}

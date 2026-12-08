@@ -4578,6 +4578,15 @@ func runAction(verb string, args []string) error {
 	if !dry { out.ActualMS=time.Since(started).Milliseconds() }
 	out.StepTimings=recorder.snapshot()
 	if asJSON {
+		if verb == "list" {
+			if out.Connected == nil {
+				out.Connected = []Connected{}
+			}
+			return json.NewEncoder(os.Stdout).Encode(struct {
+				ActionResult
+				Connected []Connected `json:"connected"`
+			}{out, out.Connected})
+		}
 		fmt.Println(quote(out))
 		return nil
 	}
