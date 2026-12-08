@@ -4,13 +4,13 @@ go 1.27.0
 
 toolchain go1.27.4
 
-require github.com/qiangli/yoke v0.0.0-20261208175416-0b4b274942e0
+require github.com/qiangli/yoke v0.0.0-20261208180924-2ae8bc5105db
 
 require (
-	github.com/qiangli/yoke/pkg/core v0.0.0-20261208175416-0b4b274942e0 // indirect
-	github.com/qiangli/yoke/pkg/llmgw v0.0.0-20261208091917-559b80e8839f // indirect
-	github.com/qiangli/yoke/pkg/oci v0.0.0-20261208091917-559b80e8839f // indirect
-	github.com/qiangli/yoke/pkg/provider v0.0.0-20261208091917-559b80e8839f // indirect
+	github.com/qiangli/yoke/pkg/core v0.0.0-20261208180924-2ae8bc5105db // indirect
+	github.com/qiangli/yoke/pkg/llmgw v0.0.0-20261208180924-2ae8bc5105db // indirect
+	github.com/qiangli/yoke/pkg/oci v0.0.0-20261208180924-2ae8bc5105db // indirect
+	github.com/qiangli/yoke/pkg/provider v0.0.0-20261208180924-2ae8bc5105db // indirect
 )
 
 replace github.com/ollama/ollama => github.com/qiangli/ollama v0.0.0-20261016181410-b0d0bbba93ab

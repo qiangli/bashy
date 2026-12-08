@@ -265,6 +265,8 @@ github.com/qiangli/bonsai v0.0.0-20261123172747-32d78887eb27 h1:4UJW3ptFwsnBqdW3
 github.com/qiangli/bonsai v0.0.0-20261123172747-32d78887eb27/go.mod h1:2j+PlaUVQ2sMH7s+RrtS3M/0Sq1nnV0qLk6QuEPgoFg=
 github.com/qiangli/coreutils v0.0.0-20261206160644-abfd15727a7a h1:CJwa1MNP7BGwZ7wUlD3kZCr9AX1yTcTNOhvb92OhUl8=
 github.com/qiangli/coreutils v0.0.0-20261206160644-abfd15727a7a/go.mod h1:mwOuoyoyP3p2M+svfM4m2P8uSZGWBh8YI8rVL4Y0xM4=
+github.com/qiangli/coreutils v0.0.0-20261208175013-0894b66d6ffe h1:2ti+iQL4oRwmh8691t1bH7+0rix+efUbb3wlzuQoOYM=
+github.com/qiangli/coreutils v0.0.0-20261208175013-0894b66d6ffe/go.mod h1:mwOuoyoyP3p2M+svfM4m2P8uSZGWBh8YI8rVL4Y0xM4=
 github.com/qiangli/coreutils/third_party/goawk v0.0.0-20261126163007-96e079612fa5 h1:ooQKtXfVK4KWta/SoZerb6gLB3U7vDiIPfWNT7ITTsM=
 github.com/qiangli/coreutils/third_party/goawk v0.0.0-20261126163007-96e079612fa5/go.mod h1:Le6Thtg9hV79moxaF31tDROc0yQkfq2btRlA/a1l9ys=
 github.com/qiangli/gfy v0.0.0-20261121101804-aab4f6fad5be h1:Xv6MbE4Ru3aN638bTQVkrSyp1/g5M7wozvA0rPTmoC8=
@@ -293,6 +295,8 @@ github.com/qiangli/yoke v0.0.0-20261208091917-559b80e8839f h1:+14CD/PHatE6iYB7xS
 github.com/qiangli/yoke v0.0.0-20261208091917-559b80e8839f/go.mod h1:AfsaUUslfTZvAD6eQUUkwKca5Y+96WYKkwxhbv8N75I=
 github.com/qiangli/yoke v0.0.0-20261208175416-0b4b274942e0 h1:2Oq+OzbMAepcE81hFojWsuPt/XOka4lSZBpI6lM2TfQ=
 github.com/qiangli/yoke v0.0.0-20261208175416-0b4b274942e0/go.mod h1:AfsaUUslfTZvAD6eQUUkwKca5Y+96WYKkwxhbv8N75I=
+github.com/qiangli/yoke v0.0.0-20261208180924-2ae8bc5105db h1:B6u8/ZgYPn6HMIQf181iho9WsO04QCt2R8e0iQEEZa0=
+github.com/qiangli/yoke v0.0.0-20261208180924-2ae8bc5105db/go.mod h1:AgKQ3Dap9dMEhPkNQpAGZiqk/m7Jlr2/AIjOsPVUkeo=
 github.com/qiangli/yoke/external/go-billy v0.0.0-20261207232920-f5bfbb007ca5 h1:FmRuXgb9+95aS/FgzbbiFYP2SOBvsJSHSTSGwvmOuN0=
 github.com/qiangli/yoke/external/go-billy v0.0.0-20261207232920-f5bfbb007ca5/go.mod h1:Q0Q5T6VFoIzC2QCjcH2DnKhvD6lvneoJKxG0TYasq8E=
 github.com/qiangli/yoke/external/runewidth v0.0.0-20261207232920-f5bfbb007ca5 h1:Pu+b/B0IJe4cpL2UNpEywS8/i0PrnjnqdYc8+O+2pcg=
@@ -317,6 +321,8 @@ github.com/qiangli/yoke/pkg/core v0.0.0-20261208091917-559b80e8839f h1:EoUhjC/rm
 github.com/qiangli/yoke/pkg/core v0.0.0-20261208091917-559b80e8839f/go.mod h1:GkHThG3k0Zgeals9RK1KURix9mMr6tF4uUWG39R8QUU=
 github.com/qiangli/yoke/pkg/core v0.0.0-20261208175416-0b4b274942e0 h1:b9Z7hGD46WxGR5dqR1KpkTZ/T0v7/OZLcUK4VQteXBc=
 github.com/qiangli/yoke/pkg/core v0.0.0-20261208175416-0b4b274942e0/go.mod h1:GkHThG3k0Zgeals9RK1KURix9mMr6tF4uUWG39R8QUU=
+github.com/qiangli/yoke/pkg/core v0.0.0-20261208180924-2ae8bc5105db h1:E2OvubEpt+vR54GvaaN8A9xIzePoMi0k3aUd1lpsKJs=
+github.com/qiangli/yoke/pkg/core v0.0.0-20261208180924-2ae8bc5105db/go.mod h1:GkHThG3k0Zgeals9RK1KURix9mMr6tF4uUWG39R8QUU=
 github.com/qiangli/yoke/pkg/llmgw v0.0.0-20261207232920-f5bfbb007ca5 h1:50IWLLrETkdebkhTtEzB/c98J9QKeW744U9hPAo9La0=
 github.com/qiangli/yoke/pkg/llmgw v0.0.0-20261207232920-f5bfbb007ca5/go.mod h1:qnFfvTf2RU1yod0Evh3RtVf799b0NcSp76lX3qELSa4=
 github.com/qiangli/yoke/pkg/oci v0.0.0-20261207232920-f5bfbb007ca5 h1:Sh9dyWWY7Ys0RMI1z0fewXMyaexF+B3HyWzqyNUsr70=
@@ -339,6 +345,8 @@ github.com/qiangli/yoke/pkg/provider v0.0.0-20261208085835-da837f3768fc h1:xUHRx
 github.com/qiangli/yoke/pkg/provider v0.0.0-20261208085835-da837f3768fc/go.mod h1:p0yUuA4jVCMcbhp855EvkGBSRidmzhtrmPpjIe6yrzQ=
 github.com/qiangli/yoke/pkg/provider v0.0.0-20261208091917-559b80e8839f h1:nSvO6b1WthJgx68wXU6NmrPL3mLfMnYwhVa6xk2qKKM=
 github.com/qiangli/yoke/pkg/provider v0.0.0-20261208091917-559b80e8839f/go.mod h1:p0yUuA4jVCMcbhp855EvkGBSRidmzhtrmPpjIe6yrzQ=
+github.com/qiangli/yoke/pkg/provider v0.0.0-20261208180924-2ae8bc5105db h1:fBKoJt5C+HOCwd/pGbPnOZJ+zQz8SJ885IcJ/oygV4M=
+github.com/qiangli/yoke/pkg/provider v0.0.0-20261208180924-2ae8bc5105db/go.mod h1:p0yUuA4jVCMcbhp855EvkGBSRidmzhtrmPpjIe6yrzQ=
 github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec h1:W09IVJc94icq4NjY3clb7Lk8O1qJ8BdBEF8z0ibU0rE=
 github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec/go.mod h1:qqbHyh8v60DhA7CoWK5oRCqLrMHRGoxYCSS9EjAz6Eo=
 github.com/richardlehane/mscfb v1.0.8 h1:UXdg61fxF69/X9yMYuRHAWSrGXIul/UAPivAsUXMme8=

@@ -38,12 +38,12 @@ require (
 	github.com/pjbgf/sha1cd v0.7.0 // indirect
 	github.com/power-devops/perfstat v0.0.0-20240221224432-82ca36839d55 // indirect
 	github.com/qiangli/bash v0.0.0-20261204231255-9b47c19eda73 // indirect
-	github.com/qiangli/coreutils v0.0.0-20261206160644-abfd15727a7a // indirect
+	github.com/qiangli/coreutils v0.0.0-20261208175013-0894b66d6ffe // indirect
 	github.com/qiangli/gfy v0.0.0-20261121101804-aab4f6fad5be // indirect
-	github.com/qiangli/yoke/pkg/core v0.0.0-20261208175416-0b4b274942e0 // indirect
-	github.com/qiangli/yoke/pkg/llmgw v0.0.0-20261208091917-559b80e8839f // indirect
-	github.com/qiangli/yoke/pkg/oci v0.0.0-20261208091917-559b80e8839f // indirect
-	github.com/qiangli/yoke/pkg/provider v0.0.0-20261208091917-559b80e8839f // indirect
+	github.com/qiangli/yoke/pkg/core v0.0.0-20261208180924-2ae8bc5105db // indirect
+	github.com/qiangli/yoke/pkg/llmgw v0.0.0-20261208180924-2ae8bc5105db // indirect
+	github.com/qiangli/yoke/pkg/oci v0.0.0-20261208180924-2ae8bc5105db // indirect
+	github.com/qiangli/yoke/pkg/provider v0.0.0-20261208180924-2ae8bc5105db // indirect
 	github.com/richardlehane/mscfb v1.0.8 // indirect
 	github.com/richardlehane/msoleps v1.0.6 // indirect
 	github.com/rogpeppe/go-internal v1.16.0 // indirect
@@ -159,7 +159,7 @@ replace github.com/cyphar/filepath-securejoin => github.com/qiangli/yoke/externa
 replace github.com/mattn/go-runewidth => github.com/qiangli/yoke/external/runewidth v0.0.0-20261207232920-f5bfbb007ca5
 
 require (
-	github.com/qiangli/yoke v0.0.0-20261208175416-0b4b274942e0
+	github.com/qiangli/yoke v0.0.0-20261208180924-2ae8bc5105db
 	github.com/spf13/cobra v1.10.2
 	github.com/spf13/pflag v1.0.10
 	golang.org/x/net v0.62.0

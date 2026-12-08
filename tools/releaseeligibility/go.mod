@@ -4,7 +4,7 @@ go 1.27.0
 
 toolchain go1.27.4
 
-require github.com/qiangli/yoke v0.0.0-20261208175416-0b4b274942e0
+require github.com/qiangli/yoke v0.0.0-20261208180924-2ae8bc5105db
 
 require (
 	dario.cat/mergo v1.0.2 // indirect
@@ -35,11 +35,11 @@ require (
 	github.com/pjbgf/sha1cd v0.7.0 // indirect
 	github.com/power-devops/perfstat v0.0.0-20240221224432-82ca36839d55 // indirect
 	github.com/qiangli/bash v0.0.0-20261204231255-9b47c19eda73 // indirect
-	github.com/qiangli/coreutils v0.0.0-20261206160644-abfd15727a7a // indirect
-	github.com/qiangli/yoke/pkg/core v0.0.0-20261208175416-0b4b274942e0 // indirect
-	github.com/qiangli/yoke/pkg/llmgw v0.0.0-20261208091917-559b80e8839f // indirect
-	github.com/qiangli/yoke/pkg/oci v0.0.0-20261208091917-559b80e8839f // indirect
-	github.com/qiangli/yoke/pkg/provider v0.0.0-20261208091917-559b80e8839f // indirect
+	github.com/qiangli/coreutils v0.0.0-20261208175013-0894b66d6ffe // indirect
+	github.com/qiangli/yoke/pkg/core v0.0.0-20261208180924-2ae8bc5105db // indirect
+	github.com/qiangli/yoke/pkg/llmgw v0.0.0-20261208180924-2ae8bc5105db // indirect
+	github.com/qiangli/yoke/pkg/oci v0.0.0-20261208180924-2ae8bc5105db // indirect
+	github.com/qiangli/yoke/pkg/provider v0.0.0-20261208180924-2ae8bc5105db // indirect
 	github.com/sergi/go-diff v1.4.0 // indirect
 	github.com/shirou/gopsutil/v4 v4.26.6 // indirect
 	github.com/skeema/knownhosts v1.3.2 // indirect
