@@ -5,13 +5,9 @@ import (
 	_ "embed"
 	"encoding/json"
 	"fmt"
-	"html"
-	"net"
-	"net/http"
 	"os"
 	"os/exec"
 	"strings"
-	"sync"
 
 	mcp "github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -20,48 +16,6 @@ const todayCardURI = "ui://bashy/today"
 
 //go:embed today_card.html
 var todayCardHTML string
-
-var todayWindow struct {
-	sync.Once
-	url string
-	err error
-}
-
-func todayWindowURL() (string, error) {
-	todayWindow.Do(func() {
-		listener, err := net.Listen("tcp", "127.0.0.1:0")
-		if err != nil {
-			todayWindow.err = err
-			return
-		}
-		todayWindow.url = "http://" + listener.Addr().String() + "/today"
-		mux := http.NewServeMux()
-		mux.HandleFunc("GET /today", func(w http.ResponseWriter, r *http.Request) {
-			raw, err := todayRead(r.Context())
-			if err != nil {
-				http.Error(w, err.Error(), 500)
-				return
-			}
-			var doc todayDocument
-			if json.Unmarshal(raw, &doc) != nil {
-				http.Error(w, "invalid today page", 500)
-				return
-			}
-			w.Header().Set("Content-Type", "text/html; charset=utf-8")
-			fmt.Fprint(w, "<!doctype html><html><meta charset=utf-8><title>Today</title><body style='font:16px system-ui;max-width:48rem;margin:auto'><h1>Today</h1>")
-			for _, s := range doc.Sections {
-				fmt.Fprintf(w, "<section><h2>%s</h2>", html.EscapeString(s.Title))
-				for _, i := range s.Items {
-					fmt.Fprintf(w, "<article><h3>%s</h3><p>%s</p><p>%s</p></article>", html.EscapeString(i.Title), html.EscapeString(i.Summary), html.EscapeString(i.Next))
-				}
-				fmt.Fprint(w, "</section>")
-			}
-			fmt.Fprintf(w, "<p>%s</p></body></html>", html.EscapeString(doc.CaughtUp))
-		})
-		go http.Serve(listener, mux)
-	})
-	return todayWindow.url, todayWindow.err
-}
 
 // todaySurface uses the catalog, never a vendor-specific UI guess. An empty
 // client is a direct terminal invocation, even when Bashy is installed.
@@ -86,13 +40,11 @@ func todaySurface(client, surface string, machine, outpost bool) string {
 			break
 		}
 	}
-	// A phone or a browser tab is not the screen of the bashy machine: it
-	// takes the signed-in dhnt.io page, as does anyone without a machine (the
-	// page then shows a limited today). Browser and mobile come first.
-	if machine && surface != "mobile" && surface != "web" {
-		return "window"
-	}
-	return "link"
+	// Release scope (owner, 2026-12-08): today is supported only where the
+	// assistant renders web apps inline. Every other surface gets the same
+	// sections as plain text with a note that the inline view is not supported
+	// there yet; window and link alternatives are planned later.
+	return "text"
 }
 
 type todayDocument struct {
@@ -162,11 +114,8 @@ func registerTodayCard(srv *mcp.Server, machine, outpost bool) {
 		_ = json.Unmarshal(raw, &data)
 		data["surface"] = mode
 		body := todayText(doc)
-		if mode == "window" {
-			if url, err := todayWindowURL(); err == nil {
-				body += "Open today: " + url + "\n"
-				data["url"] = url
-			}
+		if mode == "text" {
+			body += "The inline today view is not supported on this surface yet.\n"
 		}
 		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: body}}, StructuredContent: data}, nil, nil
 	})
