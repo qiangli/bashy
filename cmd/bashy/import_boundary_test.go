@@ -9,8 +9,19 @@ import (
 
 // commandFolders are the five folders whose entries are independently built
 // commands reached through their Bash# adapters (adapter_dispatch.go). bashy
-// runs them across the process boundary; it never links their packages.
+// normally runs them across the process boundary.
 var commandFolders = []string{"optional", "toolchain", "yoke", "custom", "examples"}
+
+// Sprint 808's cold-install starter sentences intentionally link these three
+// yoke command entries and their two internal dependencies. Keep this list
+// exact so every other command entry still fails the import boundary.
+var starterCommandPackages = map[string]bool{
+	"github.com/qiangli/bashy/yoke/pkg/inboxcmd":          true,
+	"github.com/qiangli/bashy/yoke/pkg/kbcmd":             true,
+	"github.com/qiangli/bashy/yoke/pkg/mbcmd":             true,
+	"github.com/qiangli/bashy/yoke/internal/commandcobra": true,
+	"github.com/qiangli/bashy/yoke/internal/commswire":    true,
+}
 
 func isCommandEntry(pkg string) bool {
 	for _, folder := range commandFolders {
@@ -24,7 +35,7 @@ func isCommandEntry(pkg string) bool {
 
 // TestBashyImportBoundary is the link proof for the thin core (P5): the
 // cmd/bashy dependency graph, on every release OS and build profile, holds no
-// package from a command folder. There is no allowlist.
+// package from a command folder except the explicit Sprint 808 starters.
 func TestBashyImportBoundary(t *testing.T) {
 	for _, tc := range []struct{ goos, tags string }{
 		{"linux", ""},
@@ -51,7 +62,7 @@ func TestBashyImportBoundary(t *testing.T) {
 				if _, ok := required[pkg]; ok {
 					required[pkg] = true
 				}
-				if isCommandEntry(pkg) {
+				if isCommandEntry(pkg) && !starterCommandPackages[pkg] {
 					t.Errorf("cmd/bashy links command entry package %s", pkg)
 				}
 			}

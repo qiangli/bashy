@@ -20,6 +20,9 @@ func TestContributionRequiresSearchOpenAndUse(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Go makes module-cache files read-only by default. This child uses a
+	// cache under t.TempDir, which must remain removable during test cleanup.
+	env = append(env, "GOFLAGS=-modcacherw")
 	if _, err := command(repo, env, "git", "init", "-q"); err != nil {
 		t.Fatal(err)
 	}
