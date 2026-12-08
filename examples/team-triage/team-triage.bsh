@@ -15,7 +15,12 @@ agent), by hand or from `bashy schedule`:
 (`bashy team add admin:autofix --reports-to steward --scope host
 --decides triage`). It also writes the owner's starter rules for APP with
 `bashy approve rules init APP` if none exist. The rules live in the bashy
-home, never in the app's source tree.
+home, never in the app's source tree. When the `auto-issue-resolution`
+workflow exists, `setup` also links the seat holder as that workflow's
+`triage` role (`bashy workflow link auto-issue-resolution triage HOLDER`),
+so the chain's triage seat and the workflow's triage role are the same
+holder: one role files (via `bashy triage --from feedback:APP`, which runs
+the `run` step below) and decides.
 
 `run APP` reads the pending `triage` requests for APP (`bashy approve list
 --json`) and the todo each one references from the app's own issue list
@@ -73,6 +78,18 @@ setup)
         "$BIN" approve rules init "$app" || fail "approve rules init failed. Check its diagnostic and retry this step."
     else
         echo "rules: $path already in force"
+    fi
+    # One triage role: when the auto-issue-resolution workflow exists, link
+    # the seat holder as its triage role, so the chain seat and the workflow
+    # role stay the same holder.
+    holder=$("$BIN" team show --json | jqr -r '.roles[] | select(.label == "admin:autofix") | .holder // empty' | head -n 1) \
+        || fail "team show failed. Check its diagnostic and retry this step."
+    if [ -n "$holder" ]; then
+        if "$BIN" workflow show auto-issue-resolution >/dev/null 2>&1; then
+            "$BIN" workflow link auto-issue-resolution triage "$holder" >/dev/null \
+                || fail "workflow link failed. Check its diagnostic and retry this step."
+            echo "workflow: linked $holder as triage role in auto-issue-resolution"
+        fi
     fi
     ;;
 run|status)

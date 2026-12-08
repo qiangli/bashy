@@ -146,6 +146,9 @@ if len(argv) >= 2 and argv[0] == "meet" and argv[1] == "read":
         sys.stderr.write("EMPTY (seen through 0)\n")
     sys.exit(0)
 
+if len(argv) >= 1 and argv[0] == "team-triage":
+    sys.exit(0)
+
 if len(argv) >= 2 and argv[0] == "todo":
     sub = argv[1]
     rest = argv[2:]
@@ -937,6 +940,48 @@ func TestSkillGuideUsageAndDefaultsEntry(t *testing.T) {
 	for i, line := range strings.Split(text, "\n") {
 		if strings.Contains(line, "| while ") {
 			t.Errorf("bashy-defaults.bsh:%d has pipe-fed loop: %s", i+1, line)
+		}
+	}
+}
+
+func TestFeedbackSourceDelegatesToTeamTriage(t *testing.T) {
+	f := newFixture(t)
+
+	out, code := f.run("--from", "feedback:shop", "--dry-run")
+	if code != 0 {
+		t.Fatalf("feedback triage exit %d:\n%s", code, out)
+	}
+	calls := f.calls(f.bashyLog)
+	want := []string{"team-triage", "run", "shop", "--dry-run"}
+	if len(calls) != 1 || !slices.Equal(calls[0], want) {
+		t.Fatalf("bashy calls = %v, want exact [%v]", calls, strings.Join(want, " "))
+	}
+	if got := len(f.todos()); got != 0 {
+		t.Fatalf("feedback delegation filed %d stories, want 0 (team-triage decides)", got)
+	}
+
+	if err := os.Remove(f.bashyLog); err != nil {
+		t.Fatal(err)
+	}
+	if _, code := f.run("--from", "feedback:shop"); code != 0 {
+		t.Fatalf("feedback triage without --dry-run failed")
+	}
+	calls = f.calls(f.bashyLog)
+	if len(calls) != 1 || !slices.Equal(calls[0], []string{"team-triage", "run", "shop"}) {
+		t.Fatalf("bashy calls = %v, want [team-triage run shop]", calls)
+	}
+
+	for _, bad := range [][]string{
+		{"--from", "feedback:bad name"},
+		{"--from", "feedback:"},
+		{"--from", "feedback:shop", "--json"},
+		{"--from", "feedback:shop", "--epic", "custom-epic"},
+		{"--from", "feedback:shop", "--as", "reader"},
+		{"--from", "gh:acme/shop", "--dry-run"},
+		{"--from", "room:issues", "--dry-run"},
+	} {
+		if _, code := f.run(bad...); code != 2 {
+			t.Errorf("args %v: exit %d, want 2", bad, code)
 		}
 	}
 }

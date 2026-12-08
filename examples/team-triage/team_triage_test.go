@@ -123,6 +123,40 @@ func TestRunDecidesByVerdictPolicyAndKind(t *testing.T) {
 	}
 }
 
+func TestSetupLinksSeatHolderAsWorkflowTriageRole(t *testing.T) {
+	dir := t.TempDir()
+	fake := `#!/bin/sh
+set -eu
+printf '%s\n' "$*" >> "$TRACE"
+case "$*" in
+  'team show --json') echo '{"roles":[{"label":"admin:autofix","reports_to":"steward","scope":"host","holder":"shop-agent","liveness":"live"}]}' ;;
+  'team add '*) ;;
+  'approve rules path '*) echo none ;;
+  'approve rules init '*) ;;
+  'approve rules show '*) echo '{"path":"x","triage":{}}' ;;
+  'workflow show auto-issue-resolution') echo '{"name":"auto-issue-resolution"}' ;;
+  'workflow link auto-issue-resolution triage shop-agent') ;;
+  *) echo "fake: unexpected $*" >&2; exit 2 ;;
+esac
+`
+	fakePath := filepath.Join(dir, "verb")
+	if err := os.WriteFile(fakePath, []byte(fake), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	script, err := filepath.Abs("team-triage.bsh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	env := append(os.Environ(), "TEAM_TRIAGE_BASHY_BIN="+fakePath, "TRACE="+filepath.Join(dir, "trace"))
+	if out := run(t, env, script, "setup", "shop"); !strings.Contains(out, "workflow: linked shop-agent as triage role") {
+		t.Fatalf("setup output lacks workflow link line:\n%s", out)
+	}
+	trace, _ := os.ReadFile(filepath.Join(dir, "trace"))
+	if !strings.Contains(string(trace), "workflow link auto-issue-resolution triage shop-agent") {
+		t.Fatalf("trace lacks workflow link call:\n%s", trace)
+	}
+}
+
 func TestDryRunChangesNothing(t *testing.T) {
 	dir, script, env := setup(t)
 	out := run(t, env, script, "run", "shop", "--dry-run")
