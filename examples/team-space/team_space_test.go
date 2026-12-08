@@ -32,6 +32,7 @@ case "$1 $2" in
     'shape scope') test -f "$6.app" && test -f "${10}.group" && touch "$4.scope" ;;
     'shape autonomy') test -f edit.scope && test -f shape.scope && touch autonomy ;;
     'share add') test -f autonomy && test -f "$7.group" && touch shared ;;
+    'profile show') test -f shared && test "$3 $4 $5" = "--group crew --url" && echo "https://niwota.info/teamspace/owner-profile/crew" ;;
     'mcp connect') test -f shared && test -f member ;;
     *) exit 2 ;;
 esac
@@ -69,6 +70,7 @@ esac
 				}
 				// The fixture owner accepts sole approval and resumes at share.
 				run(script, false, "share", "crew", "work", "host")
+				run(script, false, "link", "crew")
 			}
 			run("../onboard/onboard.bsh", false, "connect", url, "--json")
 			got, err := os.ReadFile(trace)
@@ -88,6 +90,7 @@ esac
 				"shape scope set shape --app crew --circle work --group "+tc.shape,
 				"shape autonomy crew "+tc.level,
 				"share add host/crew --circle work --group crew",
+				"profile show --group crew --url",
 				"mcp connect "+url+" --json",
 			)
 			want := strings.Join(calls, "\n") + "\n"

@@ -13,6 +13,7 @@ Run this skill-script on the host that owns the starter app.
     team-space app TEAM
     team-space style TEAM CIRCLE STYLE
     team-space share TEAM CIRCLE HOST
+    team-space link TEAM
 
 Invite first. After acceptance, add members to TEAM. For business, also
 add each admin to TEAM-admins and each contractor to TEAM-contractors
@@ -21,7 +22,8 @@ viewer and stays outside TEAM-students. Add the classmates who shape to
 TEAM-students. Use a fresh team name and app. Open a shared board in a
 circle with Git storage configured. Its audience is the circle.
 After the member and role groups are ready, setup runs room, app, style
-and share in order. On a partial run, use the individual steps to resume.
+and share in order, then link prints the team's address: its always-on
+default link. On a partial run, use the individual steps to resume.
 Apply the style before sharing. Each scope and share names its circle
 and its group. The app name is TEAM. The host is its owner host ID.
 
@@ -66,8 +68,10 @@ case "$step" in
         bashy --bashsharp "$0" room "$team" "$1" || exit 1
         bashy --bashsharp "$0" app "$team" || exit 1
         bashy --bashsharp "$0" style "$team" "$1" "$3" || exit 1
-        bashy --bashsharp "$0" share "$team" "$1" "$2" || exit 1 ;;
+        bashy --bashsharp "$0" share "$team" "$1" "$2" || exit 1
+        bashy --bashsharp "$0" link "$team" || exit 1 ;;
     app) [ $# -eq 0 ] || usage; run app new "$team" ;;
+    link) [ $# -eq 0 ] || usage; run profile show --group "$team" --url ;;
     room) [ $# -eq 1 ] || usage; circle_name "$1"
         run meet open --board --shared --circle "$1" --topic "$team" ;;
     share) [ $# -eq 2 ] || usage; circle_name "$1"; slug "$2"
