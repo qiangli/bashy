@@ -45,7 +45,7 @@ replace github.com/odvcencio/gotreesitter => github.com/qiangli/gotreesitter v0.
 
 replace modernc.org/sqlite => github.com/qiangli/sqlite v1.50.2-0.20261018085128-5fb52bf328cb
 
-replace github.com/qiangli/ycode/examples/genie v0.0.0 => github.com/qiangli/ycode/examples/genie v0.0.0-20261208181118-8f50c82631c9
+replace github.com/qiangli/ycode/examples/genie v0.0.0 => github.com/qiangli/ycode/examples/genie v0.0.0-20261208182230-92360f50b49a
 
 tool (
 	github.com/qiangli/bash/cmd/bash
@@ -80,7 +80,7 @@ replace github.com/mattn/go-runewidth => github.com/qiangli/yoke/external/runewi
 require (
 	github.com/a2aproject/a2a-go/v2 v2.3.1
 	github.com/aymanbagabas/go-pty v0.2.3
-	github.com/bashsharp/bashsharp v0.0.0-20261206160959-bd42f054d01e
+	github.com/bashsharp/bashsharp v0.0.0-20261208181841-ecdc1aa3aee5
 	github.com/benhoyt/goawk v1.31.0
 	github.com/chromedp/chromedp v0.15.1
 	github.com/creack/pty/v2 v2.0.1
@@ -103,7 +103,7 @@ require (
 	github.com/qiangli/bash v0.0.0-20261204231255-9b47c19eda73
 	github.com/qiangli/bashy/yoke v0.0.0
 	github.com/qiangli/coreutils v0.0.0-20261208175013-0894b66d6ffe
-	github.com/qiangli/ycode v0.3.1-dev.0.20261208181118-8f50c82631c9
+	github.com/qiangli/ycode v0.3.1-dev.0.20261208182230-92360f50b49a
 	github.com/qiangli/ycode/examples/genie v0.0.0
 	github.com/qiangli/yoke v0.0.0-20261208180924-2ae8bc5105db
 	github.com/qiangli/yoke/external/otel v0.0.0-20261208180924-2ae8bc5105db

@@ -42,7 +42,6 @@ require (
 	github.com/qiangli/gfy v0.0.0-20261121101804-aab4f6fad5be // indirect
 	github.com/qiangli/yoke/pkg/core v0.0.0-20261208180924-2ae8bc5105db // indirect
 	github.com/qiangli/yoke/pkg/llmgw v0.0.0-20261208180924-2ae8bc5105db // indirect
-	github.com/qiangli/yoke/pkg/oci v0.0.0-20261208180924-2ae8bc5105db // indirect
 	github.com/qiangli/yoke/pkg/provider v0.0.0-20261208180924-2ae8bc5105db // indirect
 	github.com/richardlehane/mscfb v1.0.8 // indirect
 	github.com/richardlehane/msoleps v1.0.6 // indirect
@@ -97,7 +96,7 @@ require (
 
 // Dependency replaces are not transitive: keep the embedded awk on the same
 // immutable POSIX formatter and ERE-backend fork pinned by coreutils.
-replace github.com/benhoyt/goawk => github.com/qiangli/coreutils/third_party/goawk v0.0.0-20261126163007-96e079612fa5
+replace github.com/benhoyt/goawk => github.com/qiangli/coreutils/third_party/goawk v0.0.0-20261208175013-0894b66d6ffe
 
 replace github.com/jaegertracing/jaeger => github.com/qiangli/jaeger v0.0.0-20260426223533-5aaa7eb1f040
 
