@@ -17,6 +17,7 @@ import (
 
 	mcp "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/qiangli/yoke/pkg/fleet/cloudboxfake"
+	"github.com/qiangli/yoke/pkg/social"
 )
 
 func todayAcceptanceJSON[T any](t *testing.T, raw []byte) T {
@@ -71,6 +72,7 @@ func TestTodayAcceptance(t *testing.T) {
 		home, bashyHome string
 		command         func(...string) *exec.Cmd
 		run             func(...string) []byte
+		runFor          func(*testing.T, ...string) []byte
 	}
 	newOwner := func(principal, agent string) owner {
 		t.Helper()
@@ -78,7 +80,8 @@ func TestTodayAcceptance(t *testing.T) {
 		bashyHome := filepath.Join(home, ".bashy")
 		commands := filepath.Join(home, "commands")
 		address := principal + "@example.invalid"
-		pairing := hub.PairHost(t, hub.AddOwner(address), principal+"-desk")
+		token := hub.AddOwner(address)
+		pairing := hub.PairHost(t, token, principal+"-desk")
 		record, err := json.Marshal(map[string]any{"cloudbox": map[string]string{
 			"portal_url": hub.URL(), "owner_email": address, "token": pairing,
 		}})
@@ -87,6 +90,7 @@ func TestTodayAcceptance(t *testing.T) {
 		}
 		write(filepath.Join(bashyHome, "outpost", "agent.json"), record)
 		env := []string{
+			"BASHY_FLEET_TOKEN=" + token, social.StorageTestOverride + "=1",
 			"BASHY_CLOUDBOX_URL=" + hub.URL(), "HOME=" + home, "USERPROFILE=" + home,
 			"BASHY_HOME=" + bashyHome, "BASHY_COMMANDS_DIR=" + commands,
 			"BASHY_FLEET_DIR=" + filepath.Join(home, "fleet"),
@@ -109,7 +113,7 @@ func TestTodayAcceptance(t *testing.T) {
 			cmd.Dir, cmd.Env = home, env
 			return cmd
 		}
-		run := func(args ...string) []byte {
+		runFor := func(t *testing.T, args ...string) []byte {
 			t.Helper()
 			cmd := command(args...)
 			var stderr bytes.Buffer
@@ -120,6 +124,7 @@ func TestTodayAcceptance(t *testing.T) {
 			}
 			return out
 		}
+		run := func(args ...string) []byte { return runFor(t, args...) }
 		write(filepath.Join(commands, "card.html"), card)
 		for _, file := range []string{"sources.yaml", "starters.yaml"} {
 			data, err := os.ReadFile(filepath.Join(root, "examples", "apps", file))
@@ -139,7 +144,7 @@ func TestTodayAcceptance(t *testing.T) {
 			"--set", "exec.0="+bin, "--set", "exec.1=--bashsharp",
 			"--set", "exec.2="+filepath.Join(root, "examples", "apps", "apps.bsh"),
 		)
-		return owner{home, bashyHome, command, run}
+		return owner{home, bashyHome, command, run, runFor}
 	}
 	connect := func(t *testing.T, o owner, name string) *mcp.ClientSession {
 		t.Helper()
@@ -306,40 +311,107 @@ func TestTodayAcceptance(t *testing.T) {
 	if t.Failed() {
 		return
 	}
-	t.Run("two_owners_approval", func(t *testing.T) {
-		const title = "Approve the Today acceptance request"
-		request := todayAcceptanceJSON[struct{ ID string }](t, a.run("approve", "request", "--kind", "approval", "--title", title, "--json"))
-		if request.ID == "" {
-			t.Fatal("approval request has no ID. Run bashy approve list --json")
+	if !t.Run("two_owners_room", func(t *testing.T) {
+		const (
+			aEmail  = "owner-a@example.invalid"
+			bEmail  = "owner-b@example.invalid"
+			aID     = "p-owner-a"
+			bID     = "p-owner-b"
+			message = "Acceptance hello from Duet"
+			reply   = "Acceptance reply from dots"
+		)
+		for _, profile := range []struct{ email, id, name string }{
+			{aEmail, aID, "Owner A"}, {bEmail, bID, "Owner B"},
+		} {
+			hub.SeedProfile(profile.email, social.Profile{
+				ID: profile.id, Visibility: social.VisibilityPublic,
+				Cards: map[string]social.Card{
+					"public": {DisplayName: profile.name, Emails: []string{profile.email}},
+					"team":   {DisplayName: profile.name},
+				},
+			})
 		}
-		assertPending := func(o owner, label string, want bool) {
+		a.runFor(t, "contacts", "add", bID)
+		invite := todayAcceptanceJSON[struct{ Invitation struct{ ID string } }](t,
+			a.runFor(t, "member", "invite", bEmail, "--circle", "team", "--json"))
+		if invite.Invitation.ID == "" {
+			t.Fatal("the team invitation has no ID. Run bashy invitation list --json")
+		}
+		b.runFor(t, "member", "accept", invite.Invitation.ID)
+		a.runFor(t, "contacts", "sync")
+
+		repo := filepath.Join(a.home, "circle.git")
+		git("init", "--bare", "--initial-branch=main", repo)
+		a.runFor(t, "profile", "storage", "set", "team", "--address", repo)
+		a.runFor(t, "profile", "storage", "verify", "team", "--write", "--json")
+		b.runFor(t, "contacts", "sync")
+
+		assertMessage := func(o owner, raw []byte, want string) string {
 			t.Helper()
-			raw := o.run("today", "--json")
 			p := todayAcceptanceJSON[page](t, raw)
 			for _, section := range p.Sections {
-				if section.ID == "needs_you" && slices.ContainsFunc(section.Items, func(i item) bool {
-					return i.ID == "approve:"+request.ID && i.Title == title
-				}) {
-					if !want {
-						t.Fatalf("answered approval still appears in Needs you: %s. Run bashy approve list --json", raw)
+				if section.ID != "people" {
+					continue
+				}
+				for _, entry := range section.Items {
+					if strings.HasPrefix(entry.ID, "chat:") && strings.Contains(entry.Summary, want) {
+						return entry.ID
 					}
-					return
 				}
 			}
-			if want {
-				t.Fatalf("approval %s is missing from %s's Needs you: %s. Run bashy approve list --json in that owner's home", request.ID, label, raw)
-			}
+			snapshot, snapshotErr := o.command("chat", "read", "--json").CombinedOutput()
+			inbox, inboxErr := o.command("inbox", "--json").CombinedOutput()
+			synced, syncErr := o.command("chat", "read").CombinedOutput()
+			t.Fatalf("People is missing %q: %s\nchat snapshot (%v): %s\ninbox (%v): %s\nchat read (%v): %s\nRun bashy chat read --json", want, raw, snapshotErr, snapshot, inboxErr, inbox, syncErr, synced)
+			return ""
 		}
-		assertPending(a, "A", true)
-		assertPending(b, "B", true)
-		_, data := call(t, connect(t, b, "dots"), "answer", request.ID, "allow", "--json")
-		answer := todayAcceptanceJSON[struct{ ID, Decision string }](t, data)
-		if answer.ID != request.ID || answer.Decision != "allow" {
-			t.Fatalf("Today returned the wrong answer: %s. Run bashy approve show %s", data, request.ID)
+		a.runFor(t, "chat", "send", bID, message)
+		bRaw := b.runFor(t, "today", "--json")
+		roomID := assertMessage(b, bRaw, message)
+		bText, _ := call(t, connect(t, b, "dots"))
+		if !strings.Contains(bText, message) {
+			t.Fatalf("dots Today text is missing %q: %s. Run bashy today", message, bText)
 		}
-		assertPending(a, "A", false)
-		assertPending(b, "B", false)
-	})
+		b.runFor(t, "chat", "send", aID, reply)
+		aRaw := a.runFor(t, "today", "--json")
+		if got := assertMessage(a, aRaw, reply); got != roomID {
+			t.Fatalf("reply appears in %s, want %s. Run bashy chat read --json", got, roomID)
+		}
+
+		aBefore := todayAcceptanceJSON[page](t, aRaw)
+		bBefore := todayAcceptanceJSON[page](t, bRaw)
+		b.runFor(t, "today", "seen")
+		bAfter := todayAcceptanceJSON[page](t, b.runFor(t, "today", "--json"))
+		aAfter := todayAcceptanceJSON[page](t, a.runFor(t, "today", "--json"))
+		if !bAfter.LastSeen.After(bBefore.LastSeen) || !aAfter.LastSeen.Equal(aBefore.LastSeen) {
+			t.Fatalf("Today marks changed incorrectly: A %s → %s, B %s → %s. Run bashy today --json for both owners",
+				aBefore.LastSeen, aAfter.LastSeen, bBefore.LastSeen, bAfter.LastSeen)
+		}
+	}) {
+		return
+	}
+
+	if !t.Run("feedback_loop", func(t *testing.T) {
+		const feedback = "Give my Today the heading My morning"
+		b.runFor(t, "agent", "add", "dots", "--tool", "codex", "--model", "gpt5.6-sol")
+		id := strings.TrimSpace(string(b.runFor(t, "feedback", "request", feedback,
+			"--app", "today", "--source", "today", "--kind", "bug")))
+		list := b.runFor(t, "todo", "--app", "today", "list")
+		if id == "" || !bytes.Contains(list, []byte(feedback)) {
+			t.Fatalf("B's Today feedback %q is missing from the app todo list: %s. Run bashy todo --app today list", id, list)
+		}
+		for _, name := range []string{"triage", "team-triage"} {
+			b.runFor(t, "commands", "add", name, "--set", "exec.0="+bin,
+				"--set", "exec.1=--bashsharp", "--set", "exec.2="+filepath.Join(root, "examples", name, name+".bsh"))
+		}
+		b.runFor(t, "approve", "rules", "init", "today")
+		decision := b.runFor(t, "triage", "--from", "feedback:today", "--dry-run")
+		if !bytes.Contains(decision, []byte("dry-run: would delegate "+id+" ")) {
+			t.Fatalf("triage did not decide Today bug %s: %s. Run bashy approve list --json in B's home", id, decision)
+		}
+	}) {
+		return
+	}
 
 	before := todayAcceptanceJSON[page](t, a.run("today", "--json"))
 	a.run("today", "seen")
