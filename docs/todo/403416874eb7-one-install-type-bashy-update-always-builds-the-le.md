@@ -25,3 +25,23 @@ To decide in a written plan before any code (a build and packaging change across
 - what genie does on a machine with neither.
 
 Small repair until then: update records and keeps the build kind it found, and says which kind it installed.
+
+## Owner decision, 2026-12-07 (later the same day)
+
+"Forget about the lean build. One build." There is one bashy build. The word "lean" and the choice between two kinds go away.
+
+Inspection the same day:
+
+- Two build tags make the second kind today: `bashy_engines` (podman and ollama linked in process; cgo; not cross-platform) and `bashy_obs` (the observability stack, about 193 MB). They are set only by `dag build-host` and the host-release script and workflow.
+- Every released binary on every platform, the installer and `bashy update` already produce the build without those tags. So that build is the one build; nothing has to change for a person who installed a release.
+- 22 Go files (about 4,800 lines) carry the tags; nine places in `dag.md`, seven scripts and two workflows name them.
+- On macOS the build without the tags reports no way to fetch a local model engine (`probeOllamaEngine` returns only "lean"); elsewhere `Provisionable` exists.
+
+What "one build" then means, to be confirmed in the plan:
+
+1. The tagged variants are removed as build kinds: `build-host`, the host-release lane, the tag matrix, and the tagged halves of the 22 files.
+2. What only they had becomes something the one build fetches and runs on first use, as it already does for other managed externals: a local model engine, the VM for the cluster tier, the observability stack. Until that exists for a platform, the verb refuses and names a route that works (a hosted model for genie).
+3. Product text stops saying "lean build" or "engines build" (genie's refusal, the ollama status field, help, docs).
+4. `bashy update` needs no kind to preserve.
+
+This is a mass change under the umbrella rules (a build, release and packaging change across many files): it gets its own sprint and a written plan before code. The plan must say which platforms lose a working feature between the removal and the on-demand replacement, and order the stories so none does.
