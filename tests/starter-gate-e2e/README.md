@@ -114,7 +114,12 @@ launcher unit tests and native preflight are insufficient.
 `recipe-visitor-aoc` selects only the v0.4 row source from the real-run pack;
 the price rows retain v0.3. Its stand-in patch lives in starter fixture data.
 The visitor opens the shipped website shaping layer, then calls `site_request`
-on the direct loopback site MCP with no stamp. The server uses `--outpost`
+on the direct loopback site MCP with kind `feature` and no stamp. The row
+checks that the app's issue list contains one fenced visitor report linked
+to the request receipt. It also checks that the linked triage request reaches
+the fixture agent seated at `admin:autofix` and that `team-triage run
+--dry-run` selects delegation under the fixture's label rule. The server uses
+`--outpost`
 and an isolated offline public-app registration so the caller is anonymous,
 not the local owner. No daemon or satellite ingress is exercised. All seven
 shape tools must refuse that caller. Site read-tool success is not claimed.

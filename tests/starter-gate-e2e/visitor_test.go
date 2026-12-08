@@ -10,11 +10,14 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/qiangli/yoke/pkg/ask"
+	"github.com/qiangli/yoke/pkg/todo"
 )
 
 func freeVisitorAddress(t *testing.T) string {
@@ -128,7 +131,12 @@ func (g *gate) visitorSiteSetup(t *testing.T) {
 	g.must(t, "isolated offline public-site registration (no daemon)", capture(offline, nil))
 	g.evidence.Cases = append(g.evidence.Cases, caseResult{Name: "public_site_offline_registration", Status: "PASS"})
 	address = freeVisitorAddress(t)
-	server := g.command(g.ctx, "c", nil, "mcp", "serve", "--transport", "http", "--listen", address, "--tools", "site", "--site-dir", layer, "--site-app", "starter", "--outpost")
+	var siteEnv []string
+	if g.evidence.Mutation != "visitor-questions-off" {
+		g.visitorTriageSetup(t)
+		siteEnv = []string{"BASHY_AGENT=" + visitorIntakeAgent}
+	}
+	server := g.command(g.ctx, "c", siteEnv, "mcp", "serve", "--transport", "http", "--listen", address, "--tools", "site", "--site-dir", layer, "--site-app", "starter", "--outpost")
 	g.visitorProcess(t, "site-mcp", server, address)
 	g.evidence.Cases = append(g.evidence.Cases, caseResult{Name: "site_mcp_unsigned_transport", Status: "PASS"})
 	g.siteMCPURL = "http://" + address + "/mcp"
@@ -197,11 +205,89 @@ func (g *gate) visitorBoundary(t *testing.T) {
 	}
 }
 
+const (
+	visitorIntakeAgent = "fixture-site-intake"
+	visitorTriageAgent = "fixture-triage-admin"
+)
+
+func (g *gate) visitorTriage(t *testing.T, agent, verb string, flags ...string) string {
+	t.Helper()
+	script := filepath.Join(g.root, "examples", "team-triage", "team-triage.bsh")
+	env := []string{"TEAM_TRIAGE_BASHY_BIN=" + filepath.Join(g.bin, executable("bashy"))}
+	if agent != "" {
+		env = append(env, "BASHY_AGENT="+agent)
+	}
+	args := append([]string{"--bashsharp", script, verb, "starter"}, flags...)
+	return g.must(t, "team-triage "+verb, capture(g.command(g.ctx, "c", env, args...), nil))
+}
+
+func (g *gate) visitorTriageSetup(t *testing.T) {
+	t.Helper()
+	g.visitorTriage(t, "", "setup")
+	g.cli(t, "c", "team", "assign", "admin:autofix", "--to", visitorTriageAgent)
+	// Intake starts below the triage admin in the chain. The MCP transport
+	// still derives the visitor's tier from the unsigned request.
+	g.cli(t, "c", "team", "add", "intake", "--reports-to", "admin:autofix", "--scope", "host")
+	g.cli(t, "c", "team", "assign", "intake", "--to", visitorIntakeAgent)
+	path := strings.TrimSpace(g.cli(t, "c", "approve", "rules", "path", "starter"))
+	want := filepath.Join(todo.AppRoot(filepath.Join(g.owners["c"].home, "bashy"), "starter"), "rules.yaml")
+	if path != want {
+		t.Fatalf("rules path = %q, want app fixture path %q", path, want)
+	}
+	const rules = `rules:
+  - id: visitor-feature
+    match: {kind: triage, labels: [site, visitor, feature]}
+    allow: approve
+`
+	if err := os.WriteFile(path, []byte(rules), 0600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (g *gate) assertVisitorTriage(t *testing.T, itemID string) {
+	t.Helper()
+	raw := g.cli(t, "c", "approve", "list", "--json")
+	var queue struct {
+		Approvals []struct {
+			ID     string
+			State  string
+			Holder string
+			HeldAt string `json:"held_at"`
+			Need   *ask.Need
+		}
+	}
+	if err := json.Unmarshal([]byte(raw), &queue); err != nil {
+		t.Fatalf("approve list: %v", err)
+	}
+	var ids []string
+	for _, req := range queue.Approvals {
+		if req.Need == nil || !slices.Contains(req.Need.Refs, "todo:"+itemID) {
+			continue
+		}
+		if req.State != "pending" || req.Need.Kind != "triage" || req.Need.App != "starter" ||
+			req.HeldAt != "admin:autofix" || req.Holder != visitorTriageAgent {
+			t.Fatalf("todo %s: unexpected triage route: %s", itemID, raw)
+		}
+		ids = append(ids, req.ID)
+	}
+	if len(ids) != 1 || ids[0] == "" {
+		t.Fatalf("todo %s: want one linked triage request, got %v", itemID, ids)
+	}
+	dryRun := g.visitorTriage(t, visitorTriageAgent, "run", "--dry-run")
+	for _, want := range []string{"would delegate " + itemID, "req=" + ids[0] + ": rule visitor-feature"} {
+		if !strings.Contains(dryRun, want) {
+			t.Fatalf("team-triage dry-run missing %q: %s", want, dryRun)
+		}
+	}
+	g.evidence.Cases = append(g.evidence.Cases, caseResult{Name: "visitor_triage_route_and_rule", Status: "PASS"})
+}
+
 func (g *gate) visitorAsk(t *testing.T) {
 	cs := g.visitorMCP(t)
+	store := todo.AppStore(filepath.Join(g.owners["c"].home, "bashy"), "starter")
 	before := strings.TrimSpace(g.git(t, "-C", g.repo, "for-each-ref", "--format=%(refname) %(objectname)"))
-	g.recordAction("v", []string{"site_request", g.visitorQuestion})
-	result, err := cs.CallTool(g.ctx, &mcp.CallToolParams{Name: "site_request", Arguments: map[string]any{"question": g.visitorQuestion, "page": "/"}})
+	g.recordAction("v", []string{"site_request", "feature", g.visitorQuestion})
+	result, err := cs.CallTool(g.ctx, &mcp.CallToolParams{Name: "site_request", Arguments: map[string]any{"kind": "feature", "question": g.visitorQuestion, "page": "/"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -214,19 +300,41 @@ func (g *gate) visitorAsk(t *testing.T) {
 	if g.evidence.Mutation == "visitor-questions-off" {
 		after := strings.TrimSpace(g.git(t, "-C", g.repo, "for-each-ref", "--format=%(refname) %(objectname)"))
 		rooms, _ := filepath.Glob(filepath.Join(g.owners["c"].home, ".bashy", "meet", "visitor-questions-*"))
-		if !result.IsError || !strings.Contains(text, "does not take visitor questions") || before != after || len(rooms) != 0 {
-			t.Fatalf("visitor opt-out failed: %s storeChanged=%v rooms=%d", text, before != after, len(rooms))
+		items, err := store.List()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !result.IsError || !strings.Contains(text, "does not take visitor questions") || before != after || len(rooms) != 0 || len(items) != 0 {
+			t.Fatalf("visitor opt-out failed: %s storeChanged=%v rooms=%d appTodos=%d", text, before != after, len(rooms), len(items))
 		}
 		g.evidence.Decisions["visitor_opt_out"] = "refused at site_request; circle store HEAD unchanged; zero local visitor rooms; no admin/contractor send"
 		t.Fatal("workflow FAIL at visitor_question: visitor questions disabled; no message sent")
 	}
 	var receipt struct {
 		Accepted bool   `json:"accepted"`
+		Filed    bool   `json:"filed"`
 		Ref      string `json:"request_ref"`
 	}
-	if result.IsError || json.Unmarshal([]byte(text), &receipt) != nil || !receipt.Accepted || receipt.Ref == "" {
+	if result.IsError || json.Unmarshal([]byte(text), &receipt) != nil || !receipt.Accepted || !receipt.Filed || receipt.Ref == "" {
 		t.Fatalf("site_request failed: %s", text)
 	}
+	items, err := store.List()
+	if err != nil {
+		t.Fatal(err)
+	}
+	report := "<<<REQUEST\n" + g.visitorQuestion + "\nREQUEST>>>"
+	var matches []string
+	for _, item := range items {
+		if item.Origin == "feedback:site" && item.Kind == "feature" &&
+			strings.Contains(item.Body, fmt.Sprintf("Tier: %q\nRef: %q", "visitor", receipt.Ref)) &&
+			strings.Contains(item.Body, report) {
+			matches = append(matches, item.ID)
+		}
+	}
+	if len(matches) != 1 {
+		t.Fatalf("site_request %s: found %d matching fenced visitor feature todos in the app issue list, want 1", receipt.Ref, len(matches))
+	}
+	g.assertVisitorTriage(t, matches[0])
 	rooms, err := filepath.Glob(filepath.Join(g.owners["c"].home, ".bashy", "meet", "visitor-questions-*"))
 	if err != nil || len(rooms) != 1 {
 		t.Fatalf("visitor room count=%d err=%v", len(rooms), err)
