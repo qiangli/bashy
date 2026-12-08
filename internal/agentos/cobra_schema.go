@@ -41,6 +41,7 @@ import (
 	"github.com/qiangli/yoke/pkg/contacts"
 	"github.com/qiangli/yoke/pkg/craft"
 	"github.com/qiangli/yoke/pkg/dag"
+	"github.com/qiangli/yoke/pkg/feedback"
 	"github.com/qiangli/yoke/pkg/fleet"
 	"github.com/qiangli/yoke/pkg/gate"
 	"github.com/qiangli/yoke/pkg/handoff"
@@ -65,7 +66,6 @@ import (
 	"github.com/qiangli/yoke/pkg/steward"
 	"github.com/qiangli/yoke/pkg/supervise"
 	"github.com/qiangli/yoke/pkg/team"
-	"github.com/qiangli/yoke/pkg/todo"
 	"github.com/qiangli/yoke/pkg/toolcmd"
 	"github.com/qiangli/yoke/pkg/weave"
 	"github.com/qiangli/yoke/pkg/webconsole"
@@ -135,8 +135,10 @@ func cobraVerb(name string) *cobra.Command {
 		return newLexiconCmd()
 	case "define":
 		return newDefineCmd()
+	case "feedback":
+		return feedback.NewFeedbackCmd()
 	case "todo", "issue":
-		return todo.NewTodoCmd()
+		return newTodoCommand()
 	case "pair":
 		return pair.NewPairCmd()
 	case "judge":

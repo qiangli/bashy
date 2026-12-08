@@ -598,6 +598,7 @@ var verbSynopsis = map[string]string{
 	"gate":               "does this project pass? (the one command that decides)",
 	"pair":               "two agents + a gate: one proposes, one BREAKS it (writes the failing test) — a proof, not an opinion",
 	"judge":              "panel verdict on work with NO gate to run (a plan, a design). For code, use `pair` — it acts",
+	"feedback":           "file bug and feature requests and manage runtime feedback capture",
 	"todo":               "task list, git-repo aware: this repo's committed docs/todo/ (or a --base-dir), else the host's ~/.bashy/todo/",
 	"invoke":             "hidden compatibility alias for bashy chat",
 	"delegate":           "hand a task to an agent — another one, or YOURSELF (same tool, run detached to stay responsive)",

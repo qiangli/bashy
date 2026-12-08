@@ -9,6 +9,7 @@ import (
 
 	"github.com/qiangli/yoke/pkg/capability"
 	"github.com/qiangli/yoke/pkg/fleet"
+	"github.com/qiangli/yoke/pkg/issue"
 	"github.com/qiangli/yoke/pkg/shape"
 	"github.com/qiangli/yoke/pkg/src"
 	"github.com/qiangli/yoke/pkg/todo"
@@ -287,7 +288,18 @@ func executeShapeCLI(ctx context.Context, r shapeCLIRequest) (any, error) {
 		if hostKind || profilePage || shape.IsBashyTarget(app.Name) {
 			return svc.Wish(ctx, caller, wish)
 		}
-		return webconsole.LocalShapeWish(ctx, app, caller, opts, wish)
+		candidate, err := webconsole.LocalShapeWish(ctx, app, caller, opts, wish)
+		if err == nil && candidate.Kind == shape.KindRequest && caller.Tier == siteTierMember {
+			store, storeErr := todo.UserStoreAt(src.Home(), svc.Owner())
+			if storeErr != nil {
+				return candidate, storeErr
+			}
+			_, err = fileAppIssue(ctx, store, app.Name, issue.Issue{
+				Source: "shape", Kind: issue.KindFeature, Tier: siteTierMember,
+				Reporter: caller.Principal, Text: wish.Request, Ref: candidate.ID,
+			})
+		}
+		return candidate, err
 	case "show":
 		return svc.Show(ctx, caller, r.ID)
 	case "diff":

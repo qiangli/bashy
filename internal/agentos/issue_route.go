@@ -1,0 +1,38 @@
+package agentos
+
+import (
+	"context"
+	"slices"
+	"strings"
+
+	"github.com/qiangli/yoke/pkg/ask"
+	"github.com/qiangli/yoke/pkg/issue"
+)
+
+func routeFiledIssue(ctx context.Context, filed issue.Filed, report issue.Issue) error {
+	if !filed.Created {
+		return nil
+	}
+	app, _ := ctx.Value(issueAppKey{}).(string)
+	if app == "" && report.Source == "console" && report.Kind == "runtime" {
+		// The pinned console detector qualifies its incident signature by app.
+		app, _, _ = strings.Cut(report.Signature, "\x00")
+	}
+	title, _, _ := strings.Cut(strings.TrimSpace(report.Text), "\n")
+	title = strings.Join(strings.Fields(title), " ")
+	if runes := []rune(title); len(runes) > 100 {
+		title = string(runes[:100]) + "…"
+	}
+	if app == "" {
+		_, err := ask.RaiseTriage(ctx, filed.ID, title, report.Kind, "")
+		return err
+	}
+	labels := slices.Clone(report.Labels)
+	for _, label := range []string{report.Source, report.Kind, report.Tier} {
+		if label != "" && !slices.Contains(labels, label) {
+			labels = append(labels, label)
+		}
+	}
+	_, err := ask.RaiseTriageApp(ctx, app, filed.ID, app+": "+title, report.Kind, "", labels)
+	return err
+}

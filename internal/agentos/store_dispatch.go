@@ -8,6 +8,7 @@ import (
 	"os"
 	"strings"
 
+	"github.com/qiangli/yoke/pkg/issue"
 	"github.com/qiangli/yoke/pkg/todo"
 )
 
@@ -31,6 +32,14 @@ import (
 //     resolveAdapterScript skips the source fetch and the wrapper re-enters
 //     this binary in-process.
 func dispatchTodo(invokedAs string, args []string) int {
+	cmd, _, err := newTodoCommand().Find(args)
+	if err == nil && cmd.Name() == "resolve" {
+		return runTodoInproc(args)
+	}
+	if err == nil && (cmd.Name() == "done" || cmd.Name() == "status") &&
+		strings.TrimSpace(os.Getenv(adaptersRootEnv)) == "" && !hasActiveShapeSlot(invokedAs, "todo") {
+		return runTodoInproc(args)
+	}
 	return dispatchStoreVerb("todo", invokedAs, args, runTodoInproc)
 }
 
@@ -73,11 +82,24 @@ func hasActiveShapeSlot(invokedAs, entry string) bool {
 // "bashy todo:" prefix and exit 1 on error).
 func runTodoInproc(args []string) int {
 	clearAdapterTrampolineEnv()
-	cmd := todo.NewTodoCmd()
+	cmd := newTodoCommand()
 	setCobraArgs(cmd, args)
 	if err := cmd.Execute(); err != nil {
 		fmt.Fprintln(os.Stderr, "bashy todo:", err)
 		return 1
 	}
 	return 0
+}
+
+func init() {
+	issue.Route = routeFiledIssue
+	previous := todo.StoryClosed
+	todo.StoryClosed = func(store *issue.Store, item *issue.Issue, verb string) error {
+		if previous != nil {
+			if err := previous(store, item, verb); err != nil {
+				return err
+			}
+		}
+		return replyToIssueReporter(store, item)
+	}
 }

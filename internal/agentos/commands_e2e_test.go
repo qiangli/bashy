@@ -211,6 +211,10 @@ func TestE2EAllListedCommandsDispatch(t *testing.T) {
 		t.Fatalf("empty catalog: %d coreutils, %d verbs", len(cat.Coreutils), len(cat.Verbs))
 	}
 
+	if !contains(cat.Verbs, "feedback") {
+		t.Fatal("feedback missing from the front-door catalog")
+	}
+
 	// Builtins: a sample resolves as a builtin.
 	for _, b := range []string{"cd", "export", "echo", "read"} {
 		if !contains(cat.Builtins, b) {
@@ -245,7 +249,7 @@ func TestE2EAllListedCommandsDispatch(t *testing.T) {
 	// Native front-door verbs (safe, side-effect-free `--help`) + engine verbs
 	// (docker/podman/ollama — the regression class) are really invoked.
 	native := set("install-agent", "weave", "sprint", "claim", "chat", "agent", "model", "tool", "person", "sdlc", "web", "dag",
-		"schedule", "secret", "ask", "bus", "skill", "app", "run", "commands", "inspect", "context", "doctor",
+		"schedule", "secret", "ask", "feedback", "bus", "skill", "app", "run", "commands", "inspect", "context", "doctor",
 		"self", "src", "transcribe", "check", "verify", "git", "dhnt", "release", "awd", "supervisord", "service", "limit", "mod", "linux",
 		// hidden number aliases: byte-identical to their singular, and the only
 		// thing that proves the `case` arm exists is invoking them.

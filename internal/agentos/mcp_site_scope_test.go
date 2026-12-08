@@ -17,6 +17,7 @@ import (
 
 	"github.com/qiangli/yoke/pkg/shape"
 	"github.com/qiangli/yoke/pkg/shape/state"
+	"github.com/qiangli/yoke/pkg/todo"
 )
 
 func TestSiteMCPScopeMatrix(t *testing.T) {
@@ -106,6 +107,8 @@ func TestSiteMCPScopeMatrix(t *testing.T) {
 func TestSiteMCPUnscopedWishUsesOwnerQueue(t *testing.T) {
 	home, source := t.TempDir(), t.TempDir()
 	t.Setenv("BASHY_HOME", home)
+	t.Setenv("BASHY_ASK_DIR", t.TempDir())
+	t.Setenv("BASHY_TODO_DIR", t.TempDir())
 	t.Chdir(home)
 	oldLookup, oldOptions, oldRoot, oldActor := shapeAppLookup, shapeServiceOptions, shapeTrackingRoot, shapeAuthoredActor
 	t.Cleanup(func() {
@@ -135,6 +138,17 @@ func TestSiteMCPUnscopedWishUsesOwnerQueue(t *testing.T) {
 	}
 	if candidate.Kind != shape.KindRequest || candidate.Status != shape.Requested || candidate.Principal != "member@example.com" || candidate.RepresentedUser != "member@example.com" || candidate.ActivationPrincipal != "" || candidate.Workspace != "" || candidate.Actor != "" {
 		t.Fatalf("request=%+v", candidate)
+	}
+	store, err := todo.UserStoreAt(home, "owner@example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	items, err := store.List()
+	if err != nil || len(items) != 1 || items[0].Kind != "feature" || items[0].Origin != "feedback:shape" {
+		t.Fatalf("owner feedback todos = %v, %v", items, err)
+	}
+	if tier, ref := feedbackMetadata(items[0]); tier != "member" || ref != candidate.ID {
+		t.Fatalf("wish metadata = %q, %q", tier, ref)
 	}
 	// Opening the owner queue through the core proves the real adapter retained
 	// the owner identity. An independent member queue must remain absent.

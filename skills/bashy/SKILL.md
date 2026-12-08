@@ -270,6 +270,8 @@ re-imports it).
   markdown-defined task DAGs. Read the `conductor` skill
   (`bashy skill show conductor`) before orchestrating a fleet.
 
+**Issue workflow.** Use `bashy feedback request --kind bug|feature TEXT` to file an issue. A shaped app can accept bug and feature reports through `site_request` when its owner enables `visitor_questions`. New reports reach the chain's triage seat, and runtime incidents send an urgent notice. Set the app's triage defaults and delegated approval rules in `${BASHY_HOME:-$HOME/.bashy}/shape/APP/rules.yaml`. Close the feedback todo with `bashy todo resolve` to deliver the resolution. See `bashy kb show handle-issues-in-a-shaped-app` for owner setup.
+
 ## Agent-ready sites (any page that follows the convention)
 
 Treat any page with a visible `## For agents {#agents}` block as a repo root:
