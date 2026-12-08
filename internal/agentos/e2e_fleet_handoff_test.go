@@ -347,8 +347,9 @@ func TestE2EFleetShapeHandoff(t *testing.T) {
 		t.Fatalf("a claim after expiry: %q", refusal)
 	}
 
-	// The room shows every step, once, in order, with the member and the
-	// OAuth client that acted.
+	// The member's view of the room shows each step in order with the
+	// OAuth client that acted. Read it through Meet because the gateway
+	// room_read tool serves the paired owner's view.
 	var page struct {
 		Events []struct {
 			Event meet.Event `json:"event"`
@@ -358,8 +359,12 @@ func TestE2EFleetShapeHandoff(t *testing.T) {
 	}
 	var transcript strings.Builder
 	for after := 0; ; after = page.Next {
-		if refusal := call(dots, "room_read", map[string]any{"ref": room, "after": after}, &page); refusal != "" {
-			t.Fatal(refusal)
+		raw, err := meet.GatewayRoom(admin, "dots", "oauth-dots", "room_read", room, "", after)
+		if err != nil {
+			t.Fatalf("read the member transcript: %v; rerun TestE2EFleetShapeHandoff", err)
+		}
+		if err := json.Unmarshal(raw, &page); err != nil {
+			t.Fatalf("decode the member transcript: %v; rerun TestE2EFleetShapeHandoff", err)
 		}
 		for _, e := range page.Events {
 			transcript.WriteString(e.Event.Speaker + ": " + e.Event.Text + "\n")
@@ -395,7 +400,7 @@ func TestE2EFleetShapeHandoff(t *testing.T) {
 		"room_brief":    {"ref": room},
 		"shape_handoff": {"ref": room, "action": "claim", "id": req.ID},
 	} {
-		if refusal := call(outsider, tool, args, nil); !strings.Contains(refusal, "refused") {
+		if refusal := call(outsider, tool, args, nil); !strings.Contains(refusal, "lacks access to Meet") {
 			t.Fatalf("outsider %s: %q", tool, refusal)
 		}
 	}

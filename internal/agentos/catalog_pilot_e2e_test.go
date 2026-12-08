@@ -20,17 +20,10 @@ import (
 	"github.com/qiangli/yoke/pkg/shape/slot"
 )
 
-// TestPilotCatalogDispatchE2E proves the Sprint 677 P3 mechanism end-to-end on
-// one real command ("stats"):
-//   1. Catalog lookup resolves stats -> github.com/qiangli/yoke/pkg/stats.NewCmd.
-//   2. First `bashy stats ...` builds on demand via cmdgen into the tree-hash
-//      build cache and stages/activates a yoke/pkg/shape/slot side slot.
-//   3. Output, --help (classic + skill), shell shim (`bashy -c 'stats ...'`),
-//      and non-zero exit codes match the in-process baseline byte-for-byte.
-//   4. Warm dispatch hits the active slot with zero rebuild.
-//   5. An isolated source edit -> targeted package test -> generate/build ->
-//      Stage/Activate -> verified live dispatch cycle completes in seconds,
-//      and slot Undo / Restore("release") recover cleanly.
+// TestPilotCatalogDispatchE2E exercises the stats Bash# adapter as the cold
+// baseline, then builds and activates a command from the catalog. It checks
+// parity through the live Bashy binary, including shell dispatch and a source
+// edit followed by activation, Undo and Restore.
 func TestPilotCatalogDispatchE2E(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping pilot e2e build in -short mode")
@@ -68,7 +61,7 @@ func TestPilotCatalogDispatchE2E(t *testing.T) {
 	home := t.TempDir()
 	baseEnv := append(os.Environ(),
 		"BASHY_HOME="+home,
-		"BASHY_CMD_GOWORK="+goWork,
+		"BASHY_ADAPTER_CACHE="+filepath.Join(home, "adapter-cache"),
 		"BASHY_HINTS=off",
 		"OTEL_SDK_DISABLED=true",
 	)
@@ -92,57 +85,58 @@ func TestPilotCatalogDispatchE2E(t *testing.T) {
 
 	sampleJSONL := "{\"instance_id\":\"i1\",\"resolved\":true}\n{\"instance_id\":\"i2\",\"resolved\":false}\n"
 
-	// 1. Cold on-demand slot build via `bashy stats summary --json`.
-	slotOut, slotErr, slotCode, coldDur := run(nil, sampleJSONL, "stats", "summary", "--json")
-	if slotCode != 0 {
-		t.Fatalf("cold `bashy stats summary --json` exit %d\nstdout=%s\nstderr=%s", slotCode, slotOut, slotErr)
+	// With no active slot, the cold command runs the Bash# adapter.
+	baselineOut, baselineErr, baselineCode, _ := run(nil, sampleJSONL, "stats", "summary", "--json")
+	if baselineCode != 0 {
+		t.Fatalf("cold `bashy stats summary --json` exit %d\nstdout=%s\nstderr=%s", baselineCode, baselineOut, baselineErr)
 	}
 	var doc map[string]any
-	if err := json.Unmarshal([]byte(slotOut), &doc); err != nil {
-		t.Fatalf("decode stats json: %v\n%s", err, slotOut)
+	if err := json.Unmarshal([]byte(baselineOut), &doc); err != nil {
+		t.Fatalf("decode stats json: %v\n%s", err, baselineOut)
 	}
 	if doc["schema_version"] != "bashy-stats-summary-v1" {
 		t.Fatalf("schema_version = %v, want bashy-stats-summary-v1", doc["schema_version"])
 	}
+	helpEnv := []string{"BASHY_HELP_FORMAT=classic"}
+	baselineHelp, _, baselineHelpCode, _ := run(helpEnv, "", "stats", "--help")
+	_, _, baselineEmptyCode, _ := run(nil, "", "stats", "summary")
 
-	// Confirm the shape slot and tree-hash build cache were both populated.
+	// Generate and activate the initial slot explicitly. The adapter selects
+	// active slots, while cmdgen owns the build and tree-hash cache.
 	store := slot.Store{Home: home, App: "stats"}
+	buildOpts := cmdgen.BuildOptions{Home: home, GoWork: goWork}
+	initial, err := cmdgen.BuildAndActivateSlot(context.Background(), entry, buildOpts)
+	if err != nil {
+		t.Fatalf("build initial stats slot: %v; rerun TestPilotCatalogDispatchE2E from the umbrella workspace", err)
+	}
 	v1, found, err := store.Select()
-	if err != nil || !found {
-		t.Fatalf("slot.Store.Select() after cold dispatch = (%+v, %v, %v)", v1, found, err)
+	if err != nil || !found || v1.Digest != initial.Version.Digest {
+		t.Fatalf("select initial stats slot = (%+v, %v, %v); rerun TestPilotCatalogDispatchE2E", v1, found, err)
 	}
-	cacheEntries, err := os.ReadDir(filepath.Join(home, "shape-cache", "cmd", "stats"))
-	if err != nil || len(cacheEntries) == 0 {
-		t.Fatalf("tree-hash build cache missing under shape-cache/cmd/stats: %v", err)
+	if _, err := os.Stat(initial.CachePath); err != nil {
+		t.Fatalf("initial stats binary missing from cmdgen cache: %v; rerun TestPilotCatalogDispatchE2E", err)
 	}
-	t.Logf("pilot cold on-demand build+dispatch: %s (slot=%s, digest=%s)", coldDur.Round(time.Millisecond), v1.Path, v1.Digest[:12])
-
-	// 2. Parity against the in-process switch (`BASHY_CMD_DISPATCH=inprocess`).
-	inprocOut, inprocErr, inprocCode, _ := run([]string{"BASHY_CMD_DISPATCH=inprocess"}, sampleJSONL, "stats", "summary", "--json")
-	if inprocCode != 0 || inprocOut != slotOut {
-		t.Fatalf("parity mismatch vs inprocess:\ncode=%d stderr=%s\nslot:\n%s\ninproc:\n%s", inprocCode, inprocErr, slotOut, inprocOut)
+	slotOut, slotErr, slotCode, _ := run(nil, sampleJSONL, "stats", "summary", "--json")
+	if slotCode != 0 || slotOut != baselineOut {
+		t.Fatalf("slot/adapter output mismatch: code=%d stderr=%s\nslot:\n%s\nadapter:\n%s", slotCode, slotErr, slotOut, baselineOut)
 	}
-
-	// Help parity (classic + skill) and non-zero exit code parity.
-	helpSlot, _, helpCode, _ := run([]string{"BASHY_HELP_FORMAT=classic"}, "", "stats", "--help")
-	helpInproc, _, helpInprocCode, _ := run([]string{"BASHY_HELP_FORMAT=classic", "BASHY_CMD_DISPATCH=inprocess"}, "", "stats", "--help")
-	if helpCode != 0 || helpInprocCode != 0 || helpSlot != helpInproc {
-		t.Fatalf("help parity mismatch: codes=(%d,%d)\nslot:\n%s\ninproc:\n%s", helpCode, helpInprocCode, helpSlot, helpInproc)
+	helpSlot, _, helpCode, _ := run(helpEnv, "", "stats", "--help")
+	if helpCode != 0 || baselineHelpCode != 0 || helpSlot != baselineHelp {
+		t.Fatalf("help parity mismatch: codes=(%d,%d)\nslot:\n%s\nadapter:\n%s", helpCode, baselineHelpCode, helpSlot, baselineHelp)
 	}
 	_, _, emptyCode, _ := run(nil, "", "stats", "summary")
-	_, _, emptyInprocCode, _ := run([]string{"BASHY_CMD_DISPATCH=inprocess"}, "", "stats", "summary")
-	if emptyCode == 0 || emptyCode != emptyInprocCode {
-		t.Fatalf("error exit code parity mismatch: slot=%d inproc=%d", emptyCode, emptyInprocCode)
+	if emptyCode == 0 || emptyCode != baselineEmptyCode {
+		t.Fatalf("error exit code parity mismatch: slot=%d adapter=%d", emptyCode, baselineEmptyCode)
 	}
 
-	// 3. Bare-name shell shim (`bashy -c 'stats summary --json'`) uses the active slot.
+	// Bare-name shell shim (`bashy -c 'stats summary --json'`) uses the active slot.
 	shimOut, shimErr, shimCode, warmDur := run(nil, sampleJSONL, "-c", "stats summary --json")
 	if shimCode != 0 || shimOut != slotOut {
 		t.Fatalf("shell shim mismatch: code=%d stderr=%s\ngot:\n%s\nwant:\n%s", shimCode, shimErr, shimOut, slotOut)
 	}
 	t.Logf("pilot warm slot dispatch (via shell shim): %s", warmDur.Round(time.Millisecond))
 
-	// 4. Measure full edit -> targeted test -> generate -> build -> Stage -> Activate -> verified active slot cycle.
+	// Measure full edit -> targeted test -> generate -> build -> Stage -> Activate -> verified active slot cycle.
 	editedYoke := filepath.Join(t.TempDir(), "yoke-edited")
 	copyYokeStatsSubset(t, filepath.Join(umbrellaRoot, "yoke"), editedYoke)
 
@@ -167,6 +161,7 @@ func TestPilotCatalogDispatchE2E(t *testing.T) {
 	testStart := time.Now()
 	testCmd := exec.Command("go", "test", "./pkg/stats")
 	testCmd.Dir = editedYoke
+	testCmd.Env = append(os.Environ(), "GOWORK=off")
 	if out, err := testCmd.CombinedOutput(); err != nil {
 		t.Fatalf("edited pkg/stats unit test failed: %v\n%s", err, out)
 	}
@@ -206,7 +201,7 @@ func TestPilotCatalogDispatchE2E(t *testing.T) {
 		cycleDur.Round(time.Millisecond), cycleDur.Minutes(),
 		testDur.Round(time.Millisecond), buildDur.Round(time.Millisecond), verifyDur.Round(time.Millisecond))
 
-	// 5. Undo and Restore("release") recover v1 immediately with zero rebuild.
+	// Undo and Restore("release") recover v1 immediately with zero rebuild.
 	if _, err := store.Undo(); err != nil {
 		t.Fatalf("slot Undo: %v", err)
 	}

@@ -22,15 +22,18 @@ var gatewayRoomEffects = map[string][]string{
 	// room_brief is the pull answer for an assistant that cannot be pushed
 	// to: the shape requests addressed to it, its person's own requests, and
 	// who that person may ask. Reading it renews the claims the client holds.
-	"room_brief": {atlas.EffRead},
-	"room_read":  {atlas.EffRead},
-	"room_post":  {atlas.EffWrite},
+	gatewayRoomBriefTool: {atlas.EffRead},
+	"room_read":          {atlas.EffRead},
+	"room_post":          {atlas.EffWrite},
 	// shape_handoff moves one Shape button request: request, claim,
 	// candidate, approve, deny, show.
 	gatewayShapeHandoffTool: {atlas.EffWrite},
 }
 
-const gatewayShapeHandoffTool = "shape_handoff"
+const (
+	gatewayRoomBriefTool    = "room_brief"
+	gatewayShapeHandoffTool = "shape_handoff"
+)
 
 type gatewayShapeHandoffInput struct {
 	// Ref is the durable id of the shape room.

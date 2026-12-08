@@ -84,7 +84,10 @@ func mcpGatewayExecute(ctx context.Context, call *mcpsdk.CallToolRequest, next f
 	}
 	_, chatTool := gatewayChatEffects[call.Params.Name]
 	_, roomTool := gatewayRoomEffects[call.Params.Name]
-	if chatTool || roomTool && call.Params.Name != gatewayShapeHandoffTool {
+	// Shape polling and handoff use the admitted Meet member and their
+	// bound OAuth client. Account seats serve chat and room messages.
+	shapeTool := call.Params.Name == gatewayRoomBriefTool || call.Params.Name == gatewayShapeHandoffTool
+	if chatTool || roomTool && !shapeTool {
 		seat, err := gatewayAccountSeat(ctx, header)
 		if err != nil {
 			return mcpGatewayRefusal(err.Error()), nil
