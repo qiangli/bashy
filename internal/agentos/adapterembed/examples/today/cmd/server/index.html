@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Today</title>
+<style>
+  :root { color-scheme: light dark; font: 16px/1.5 system-ui, sans-serif; }
+  body { margin: 0; }
+  main { max-width: 48rem; margin: auto; padding: 2rem 1.25rem; }
+  h1 { font-size: clamp(2rem, 8vw, 3.5rem); margin: 0 0 1rem; }
+  h2 { font-size: 1.125rem; margin: 2rem 0 .5rem; }
+  ol { margin: 0; padding-left: 1.5rem; }
+  li { padding: .5rem 0; overflow-wrap: anywhere; }
+  code { display: block; margin: .25rem 0; overflow-wrap: anywhere; }
+  button { font: inherit; cursor: pointer; }
+  p { margin: .25rem 0; }
+  #status { white-space: pre-line; }
+</style>
+</head>
+<body>
+<main data-defaults="{{.}}">
+  <h1>Today</h1>
+  <p id="status" role="status">Loading today…</p>
+  <div id="sections"></div>
+  <p id="closing"></p>
+</main>
+<script>
+  const status = document.querySelector('#status');
+  const sections = document.querySelector('#sections');
+  const defaults = document.querySelector('main').dataset.defaults;
+  function add(parent, tag, text) {
+    const element = document.createElement(tag);
+    if (text !== undefined) element.textContent = text;
+    parent.append(element);
+    return element;
+  }
+  async function read(path) {
+    const response = await fetch(path, {cache: 'no-store'});
+    if (!response.ok) throw Error(await response.text());
+    return response.json();
+  }
+  async function show() {
+    const team = defaults
+      ? read('../' + encodeURIComponent(defaults) + '/view.json').catch(() => ({}))
+      : {};
+    const [data, personal, inherited] = await Promise.all([
+      read('./data.json'), read('./view.json'), team
+    ]);
+    if (data.schema !== 'dhnt.today/v1') throw Error('Unexpected today format. Run bashy today --json.');
+    const view = {heading: 'Today', show_summaries: true, ...inherited, ...personal};
+    document.querySelector('h1').textContent = view.heading;
+    document.title = view.heading;
+    status.textContent = data.limited ? data.limited_reason : '';
+    let index = 1;
+    for (const section of data.sections) {
+      const block = add(sections, 'section');
+      add(block, 'h2', section.title);
+      const list = add(block, 'ol');
+      list.start = index;
+      for (const item of section.items) {
+        index++;
+        const row = add(list, 'li');
+        add(row, 'strong', item.title);
+        if (view.show_summaries && item.summary) add(row, 'p', item.summary);
+        add(row, 'code', item.next);
+        for (const answer of item.answers ?? []) {
+          const choice = add(row, 'p', answer.label);
+          add(choice, 'code', answer.command);
+          const copy = add(choice, 'button', 'Copy command');
+          copy.type = 'button';
+          copy.onclick = async () => {
+            try {
+              await navigator.clipboard.writeText(answer.command);
+              copy.textContent = 'Copied';
+            } catch {
+              copy.textContent = 'Select the command to copy it';
+            }
+          };
+        }
+      }
+    }
+    document.querySelector('#closing').textContent = data.caught_up;
+  }
+  show().catch(error => { status.textContent = error.message; });
+</script>
+</body>
+</html>

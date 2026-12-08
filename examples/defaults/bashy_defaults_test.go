@@ -146,6 +146,8 @@ case "$1 $2" in
     : > "$src/examples/workflow/workflow.bsh"
     : > "$src/examples/triage/triage.bsh"
     : > "$src/examples/apps/apps.bsh"
+    mkdir -p "$src/examples/today"
+    : > "$src/examples/today/today.bsh"
     : > "$src/examples/toolbox/toolbox.bsh"
     : > "$src/examples/apps/sources.yaml"
     : > "$src/examples/apps/starters.yaml"
@@ -162,6 +164,8 @@ case "$1 $2" in
       case "$a" in exec.2=*) printf '%s' "${a#exec.2=}" > "$FAKE_REG/$name" ;; exec.3=*) printf '%s' "${a#exec.3=}" > "$FAKE_REG/$name.role" ;; esac
     done
     ;;
+  "app show") [ -f "$FAKE_REG/shaped-today" ] || exit 1 ;;
+  "--bashsharp $src/examples/today/today.bsh") [ "$3" = install ] && : > "$FAKE_REG/shaped-today" ;;
   "tool show") [ -f "$FAKE_REG/tool-replicate-media" ] || exit 1 ;;
   "tool add") : > "$FAKE_REG/tool-replicate-media" ;;
   *) echo "fake bashy: unexpected $*" >&2; exit 1 ;;
@@ -257,7 +261,7 @@ func TestApplyFetchesRegistersAndReports(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("apply: exit %d\n%s", code, out)
 	}
-	for _, want := range []string{"fetched the bashy source pin", "outpost-profile: registered", "outpost-check: registered", "inventory: registered", "vendor-recheck: registered", "satellite-member: registered", "onboard: registered", "satellite-provision: registered", "media: registered", "film: registered", "showcase: registered", "record: registered", "cast: registered", "chrome: registered", "chrome-open: registered", "plan: registered", "image: registered", "narrate: registered", "song: registered", "animate: registered", "tavily: registered", "brave: registered", "serper: registered", "search-claude: registered", "search-codex: registered", "search-agy: registered", "search-muse: registered", "shape-feed: registered", "ask-route: registered", "share-docs: registered", "share-route-satellite: registered", "backup-pull: registered", "workflow: registered", "triage: registered", "apps: registered", "toolbox: registered", "bashy-defaults: registered", "kb defaults: 2 page(s)", "song-acestep: registered", "image-klein: registered", "narrate-local: registered", "transcribe-whisperx: registered", "translate-ollama: registered", "animate-prerendered: registered", "animate-echomimic: registered", "film-lipsync: registered", "translate: registered", "song-replicate: registered", "image-replicate: registered", "animate-replicate: registered", "replicate-media: registered"} {
+	for _, want := range []string{"fetched the bashy source pin", "outpost-profile: registered", "outpost-check: registered", "inventory: registered", "vendor-recheck: registered", "satellite-member: registered", "onboard: registered", "satellite-provision: registered", "media: registered", "film: registered", "showcase: registered", "record: registered", "cast: registered", "chrome: registered", "chrome-open: registered", "plan: registered", "image: registered", "narrate: registered", "song: registered", "animate: registered", "tavily: registered", "brave: registered", "serper: registered", "search-claude: registered", "search-codex: registered", "search-agy: registered", "search-muse: registered", "shape-feed: registered", "ask-route: registered", "share-docs: registered", "share-route-satellite: registered", "backup-pull: registered", "workflow: registered", "triage: registered", "apps: registered", "today: registered", "toolbox: registered", "bashy-defaults: registered", "kb defaults: 2 page(s)", "song-acestep: registered", "image-klein: registered", "narrate-local: registered", "transcribe-whisperx: registered", "translate-ollama: registered", "animate-prerendered: registered", "animate-echomimic: registered", "film-lipsync: registered", "translate: registered", "song-replicate: registered", "image-replicate: registered", "animate-replicate: registered", "replicate-media: registered"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("apply output missing %q:\n%s", want, out)
 		}
@@ -267,6 +271,7 @@ func TestApplyFetchesRegistersAndReports(t *testing.T) {
 	}
 	for name, rel := range map[string]string{
 		"apps":          "examples/apps/apps.bsh",
+		"today":         "examples/today/today.bsh",
 		"toolbox":       "examples/toolbox/toolbox.bsh",
 		"media":         "examples/media/media.bsh",
 		"film":          "examples/film/film.bsh",
@@ -785,6 +790,7 @@ func TestAppsThroughRegisteredCommand(t *testing.T) {
 	for example, files := range map[string][]string{
 		"apps":    {"apps.bsh", "sources.yaml", "starters.yaml", "go.mod", "go.sum"},
 		"toolbox": {"toolbox.bsh", "go.mod", "go.sum"},
+		"today":   {"today.bsh", "runner/engine.bsh", "runner/go.mod", "shaped.json", "site.json", "app.mod", "cmd/server/main.go", "cmd/server/index.html", "cmd/server/view.json"},
 	} {
 		pin := filepath.Join(home, "src", "bashy", "examples", example)
 		if err := os.MkdirAll(pin, 0o755); err != nil {
@@ -795,13 +801,18 @@ func TestAppsThroughRegisteredCommand(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := os.WriteFile(filepath.Join(pin, name), b, 0o644); err != nil {
+			path := filepath.Join(pin, name)
+			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, b, 0o644); err != nil {
 				t.Fatal(err)
 			}
 		}
 	}
 	env := append(os.Environ(),
 		"BASHY_HOME="+home, "BASHY_HINTS=off",
+		"PATH="+filepath.Dir(bin)+string(os.PathListSeparator)+os.Getenv("PATH"),
 		"BASHY_DEFAULTS_BASHY_BIN="+bin,
 		"BASHY_COMMANDS_DIR="+filepath.Join(home, "commands"),
 		"BASHY_FLEET_DIR="+filepath.Join(home, "fleet"),
@@ -822,6 +833,12 @@ func TestAppsThroughRegisteredCommand(t *testing.T) {
 	apply := run("--bashsharp", filepath.Join(root, "examples", "defaults", "bashy-defaults.bsh"), "apply")
 	if !strings.Contains(apply, "apps: registered") || !strings.Contains(apply, "toolbox: registered") {
 		t.Fatalf("apply did not register apps and toolbox:\n%s", apply)
+	}
+	if out := run("app", "show", "today", "--json"); !strings.Contains(out, `"type": "shaped"`) {
+		t.Fatalf("defaults did not install the Today app:\n%s", out)
+	}
+	if out := run("today", "seen"); !strings.Contains(out, "T") {
+		t.Fatalf("registered today did not print the seen mark:\n%s", out)
 	}
 	if out := run("toolbox", "list", "--json"); !strings.Contains(out, `"tools"`) {
 		t.Fatalf("toolbox list on a fresh home:\n%s", out)

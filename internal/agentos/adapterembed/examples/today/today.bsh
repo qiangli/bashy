@@ -6,10 +6,14 @@ description: Catch up on what changed since you last looked.
 ---
 Run `bashy today --json` for the dhnt.today/v1 document, `bashy today` for
 its terminal view, or `bashy today seen` after looking to move the local mark.
+Open the registered personal app with `bashy app`, and request a personal
+candidate with `bashy shape wish today "WISH"`.
+Use `bashy today --group GROUP --json` for the matching team-space view.
 ~~~
 here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd) || {
     echo "today: cannot locate its runtime. Run bashy-defaults apply." >&2
     exit 1
 }
+export BASHY_TODAY_TEMPLATE_DIR="$here"
 export BASHY_SELF="${BASH:-${BASHY_SELF:-bashy}}"
 exec "$BASHY_SELF" --bashsharp "$here/runner/engine.bsh" "$@"

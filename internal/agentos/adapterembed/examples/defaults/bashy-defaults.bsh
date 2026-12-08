@@ -311,6 +311,9 @@ cmd_apply() {
         done
         "$(bashy_bin)" commands add "$name" "$@" >/dev/null || fail "cannot register $name" 1
         echo "$PROG: $name: registered from the source pin"
+        if [ "$name" = today ] && ! "$(bashy_bin)" app show today >/dev/null 2>&1; then
+            "$(bashy_bin)" --bashsharp "$registry" install || fail "cannot register the Today app. Run bashy today install" 1
+        fi
     done <<< "$DEFAULT_COMMANDS"
     tool_path="$src/examples/api-rods/replicate.yaml"
     if [ -f "$tool_path" ]; then

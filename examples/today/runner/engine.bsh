@@ -6,12 +6,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 )
@@ -104,7 +106,7 @@ func (c *composer) newTime(value string) bool {
 	return err == nil && t.After(c.since)
 }
 
-func (c *composer) approvals() []item {
+func (c *composer) approvals(group string) []item {
 	var list struct{ Approvals []record }
 	c.read(&list, "approve", "list", "--json")
 	var items []item
@@ -114,6 +116,9 @@ func (c *composer) approvals() []item {
 			continue
 		}
 		need := readField[record](r, "need")
+		if group != "" && !slices.Contains(readField[[]string](need, "refs"), "group:"+group) {
+			continue
+		}
 		title := need.text("title")
 		if title == "" {
 			title = strings.Join(readField[[]string](r, "argv"), " ")
@@ -134,13 +139,19 @@ func (c *composer) approvals() []item {
 	return items
 }
 
-func (c *composer) brief(id, name, reader string) []item {
+func (c *composer) brief(id, name, reader string, shared bool) []item {
 	if name == "" {
 		name = id
 	}
 	var brief struct{ Changes struct{ Items []record } }
 	c.read(&brief, "meet", "brief", id, "--as", reader, "--all", "--json")
-	return c.conversation("meet", id, name, "bashy meet brief " + quote(id) + " --as " + quote(reader), brief.Changes.Items)
+	events := brief.Changes.Items
+	if shared {
+		events = slices.DeleteFunc(events, func(row record) bool {
+			return row.text("to") != "" || readField[bool](row, "directed")
+		})
+	}
+	return c.conversation("meet", id, name, "bashy meet brief " + quote(id) + " --as " + quote(reader), events)
 }
 
 func (c *composer) conversation(source, id, name, next string, events []record) []item {
@@ -188,7 +199,7 @@ func (c *composer) people(reader string) []item {
 		}
 		for _, participant := range readField[[]string](room, "participants") {
 			if strings.EqualFold(participant, reader) {
-				items = append(items, c.brief(id, room.text("name"), reader)...)
+				items = append(items, c.brief(id, room.text("name"), reader, false)...)
 				break
 			}
 		}
@@ -261,15 +272,82 @@ func (c *composer) apps() []item {
 	return items
 }
 
-func (c *composer) compose(now time.Time, owner, reader string) document {
-	needs := c.approvals()
-	inbox := c.inbox()
-	sections := []section{
-		{"needs_you", "Needs you", needs},
-		{"people", "People", c.people(reader)},
-		{"work", "Work", append(inbox, c.todos()...)},
-		{"following", "Following", c.following()},
-		{"apps", "Apps", c.apps()},
+func (c *composer) teamBrief(group, reader string) []item {
+	var rows []record
+	c.read(&rows, "meet", "list", "--json")
+	var matches []string
+	for _, row := range rows {
+		room := readField[record](row, "attrs")
+		if row.text("type") != "meet/room" || !readField[bool](room, "shared") {
+			continue
+		}
+		if (room.text("name") == group || room.text("topic") == group) && room.text("id") != "" {
+			matches = append(matches, room.text("id"))
+		}
+	}
+	if len(matches) != 1 {
+		c.errs = append(c.errs, fmt.Sprintf("meet list found %d shared rooms for %s. Run bashy meet list to check the team room.", len(matches), group))
+		return nil
+	}
+	return c.brief(matches[0], group, reader, true)
+}
+
+func (c *composer) sharedApps(group string) []item {
+	hosts := []string{}
+	if host := os.Getenv("BASHY_TODAY_HOST"); host != "" {
+		hosts = append(hosts, host)
+	} else {
+		var paired struct{ Peers []record }
+		previousErrors := len(c.errs)
+		c.read(&paired, "paired-host", "ls", "--json")
+		for _, peer := range paired.Peers {
+			if readField[bool](peer, "owned") && peer.text("host") != "" {
+				hosts = append(hosts, peer.text("host"))
+			}
+		}
+		if len(hosts) == 0 && len(c.errs) == previousErrors {
+			c.errs = append(c.errs, "paired-host ls found no owned host. Run bashy paired-host ls to locate the team host.")
+		}
+	}
+	slices.Sort(hosts)
+	hosts = slices.Compact(hosts)
+	var items []item
+	seen := map[string]bool{}
+	for _, host := range hosts {
+		var list struct{ Shares []record }
+		c.read(&list, "share", "ls", host, "--json")
+		for _, share := range list.Shares {
+			name, at := share.text("app"), share.text("created")
+			id := "app:" + host + "/" + name
+			if name == "" || seen[id] || !c.newTime(at) ||
+				!slices.Contains(readField[[]string](share, "groups"), group) {
+				continue
+			}
+			seen[id] = true
+			items = append(items, item{id, "apps", at, name, "Shared with " + group, "bashy share ls " + quote(host), nil})
+		}
+	}
+	return items
+}
+
+func (c *composer) compose(now time.Time, owner, reader, group string) document {
+	needs := c.approvals(group)
+	var sections []section
+	if group == "" {
+		inbox := c.inbox()
+		sections = []section{
+			{"needs_you", "Needs you", needs},
+			{"people", "People", c.people(reader)},
+			{"work", "Work", append(inbox, c.todos()...)},
+			{"following", "Following", c.following()},
+			{"apps", "Apps", c.apps()},
+		}
+	} else {
+		sections = []section{
+			{"needs_you", "Needs you", needs},
+			{"people", "People", c.teamBrief(group, reader)},
+			{"apps", "Apps", c.sharedApps(group)},
+		}
 	}
 	doc := document{
 		Schema: "dhnt.today/v1", Owner: owner, GeneratedAt: now, LastSeen: c.since,
@@ -313,14 +391,20 @@ func terminal(w io.Writer, doc document) {
 	fmt.Fprintln(w, doc.CaughtUp)
 }
 
-func runner(args ...string) ([]byte, error) {
-	bashy := os.Getenv("BASHY_SELF")
-	if bashy == "" {
-		bashy = "bashy"
+func bashyBinary() string {
+	if bashy := os.Getenv("BASHY_SELF"); bashy != "" {
+		return bashy
 	}
+	if bashy := os.Getenv("BASHY_EXE"); bashy != "" {
+		return bashy
+	}
+	return "bashy"
+}
+
+func runner(args ...string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, bashy, args...)
+	cmd := exec.CommandContext(ctx, bashyBinary(), args...)
 	b, err := cmd.Output()
 	if ctx.Err() != nil {
 		return b, ctx.Err()
@@ -332,47 +416,178 @@ func runner(args ...string) ([]byte, error) {
 	return b, err
 }
 
-func saveSeen(path string, now time.Time) error {
+func saveState(path, value string) error {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return err
 	}
-	f, err := os.CreateTemp(dir, ".last-seen-*")
+	f, err := os.CreateTemp(dir, ".state-*")
 	if err != nil {
 		return err
 	}
 	defer os.Remove(f.Name())
-	_, writeErr := fmt.Fprintln(f, now.Format(time.RFC3339Nano))
+	_, writeErr := fmt.Fprintln(f, value)
 	if err := errors.Join(writeErr, f.Close()); err != nil {
 		return err
 	}
 	return os.Rename(f.Name(), path)
 }
 
+var groupName = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
+
+const usage = "Usage: bashy today [--group GROUP] [--json] | bashy today seen | bashy today install [--group GROUP [--host HOST] | --defaults-from GROUP]"
+
+func install(home, userHome, group, host string, calls func(...string) ([]byte, error)) error {
+	name := "today"
+	dir := filepath.Join(home, "apps", "today", "personal")
+	if group != "" {
+		name = group
+		dir = filepath.Join(home, "apps", "today", "groups", group)
+	}
+	path := filepath.Join(dir, "source")
+	if data, err := calls("app", "show", name, "--json"); err == nil {
+		var app struct{ Source string }
+		if json.Unmarshal(data, &app) == nil && filepath.Clean(app.Source) == filepath.Join(home, "src", name) {
+			manifest, _ := os.ReadFile(filepath.Join(app.Source, "go.mod"))
+			if bytes.HasPrefix(manifest, []byte("module github.com/qiangli/bashy/examples/today/app\n")) {
+				return nil
+			}
+		}
+		return fmt.Errorf("app %q already has another source. Run bashy app show %s to inspect it", name, quote(name))
+	}
+	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
+		if err := seedApp(dir, path, home, userHome, group, host); err != nil {
+			return err
+		}
+	} else if err != nil {
+		return err
+	}
+	_, err := calls("app", "add", name, "--type", "shaped", "--source", path, "--label", "Today")
+	return err
+}
+
+func seedApp(dir, path, home, userHome, group, host string) error {
+	bashy, err := exec.LookPath(bashyBinary())
+	if err != nil {
+		return err
+	}
+	bashy, err = filepath.Abs(bashy)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return err
+	}
+	staged, err := os.MkdirTemp(dir, ".app-*")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(staged)
+	templateDir := os.Getenv("BASHY_TODAY_TEMPLATE_DIR")
+	if templateDir == "" {
+		templateDir = filepath.Join("examples", "today")
+	}
+	for _, name := range []string{"site.json", "app.mod", "cmd/server/main.go", "cmd/server/index.html", "cmd/server/view.json"} {
+		data, err := os.ReadFile(filepath.Join(templateDir, name))
+		if err != nil {
+			return err
+		}
+		dest := filepath.Join(staged, name)
+		if name == "app.mod" {
+			dest = filepath.Join(staged, "go.mod")
+		}
+		if err := os.MkdirAll(filepath.Dir(dest), 0700); err != nil {
+			return err
+		}
+		if err := os.WriteFile(dest, data, 0600); err != nil {
+			return err
+		}
+	}
+	raw, err := os.ReadFile(filepath.Join(templateDir, "shaped.json"))
+	if err != nil {
+		return err
+	}
+	var manifest struct {
+		Server struct {
+			Main string   `json:"main"`
+			Args []string `json:"args"`
+		} `json:"server"`
+	}
+	if err := json.Unmarshal(raw, &manifest); err != nil {
+		return err
+	}
+	manifest.Server.Args = append(manifest.Server.Args, "-bashy", bashy, "-home", home, "-user-home", userHome)
+	if group != "" {
+		manifest.Server.Args = append(manifest.Server.Args, "-group", group, "-host", host)
+	}
+	raw, err = json.MarshalIndent(manifest, "", "  ")
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(staged, "shaped.json"), raw, 0600); err != nil {
+		return err
+	}
+	return os.Rename(staged, path)
+}
+
 func run(args []string, w io.Writer, calls func(...string) ([]byte, error), now time.Time) error {
+	mode := "show"
+	if len(args) > 0 && (args[0] == "install" || args[0] == "seen") {
+		mode, args = args[0], args[1:]
+	}
+	flags := flag.NewFlagSet("today", flag.ContinueOnError)
+	flags.SetOutput(io.Discard)
+	asJSON := flags.Bool("json", false, "emit JSON")
+	group := flags.String("group", "", "team audience")
+	host := flags.String("host", "", "team host")
+	defaults := flags.String("defaults-from", "", "team app providing personal defaults")
+	if err := flags.Parse(args); errors.Is(err, flag.ErrHelp) {
+		fmt.Fprintln(w, usage)
+		return nil
+	} else if err != nil {
+		return fmt.Errorf("%w. Run bashy today --help", err)
+	}
+	if flags.NArg() != 0 || (*group != "" && (!groupName.MatchString(*group) || *group == "today")) ||
+		(*defaults != "" && (!groupName.MatchString(*defaults) || *defaults == "today" || *group != "")) ||
+		(*host != "" && (mode != "install" || *group == "")) ||
+		(*defaults != "" && mode != "install") || (*asJSON && mode != "show") {
+		return errors.New("invalid arguments. Run bashy today --help")
+	}
+	userHome, err := os.UserHomeDir()
+	if err != nil {
+		return fmt.Errorf("%w. Set HOME and run bashy today", err)
+	}
 	home := os.Getenv("BASHY_HOME")
 	if home == "" {
-		userHome, err := os.UserHomeDir()
-		if err != nil {
-			return fmt.Errorf("%w. Set BASHY_HOME and run bashy today", err)
-		}
 		home = filepath.Join(userHome, ".bashy")
 	}
-	mark := filepath.Join(home, "apps", "today", "last_seen")
-	mode := strings.Join(args, " ")
-	switch mode {
-	case "seen":
-		if err := saveSeen(mark, now); err != nil {
+	home, err = filepath.Abs(home)
+	if err != nil {
+		return fmt.Errorf("%w. Set BASHY_HOME to an absolute path and run bashy today", err)
+	}
+	if mode == "install" {
+		if err := install(home, userHome, *group, *host, calls); err != nil {
+			return fmt.Errorf("%w. Check the registration with bashy app list or retry bashy today install", err)
+		}
+		if *defaults != "" {
+			if err := saveState(filepath.Join(home, "apps", "today", "defaults-from"), *defaults); err != nil {
+				return fmt.Errorf("%w. Check permissions and retry bashy today install --defaults-from %s", err, *defaults)
+			}
+		}
+		fmt.Fprintln(w, "Open the app with bashy app.")
+		return nil
+	}
+	markDir := filepath.Join(home, "apps", "today")
+	if *group != "" {
+		markDir = filepath.Join(markDir, "groups", *group)
+	}
+	mark := filepath.Join(markDir, "last_seen")
+	if mode == "seen" {
+		if err := saveState(mark, now.Format(time.RFC3339Nano)); err != nil {
 			return fmt.Errorf("%w. Check permissions and run bashy today seen", err)
 		}
 		_, err := fmt.Fprintln(w, now.Format(time.RFC3339Nano))
 		return err
-	case "--help", "-h":
-		fmt.Fprintln(w, "Usage: bashy today [--json] | bashy today seen")
-		return nil
-	case "", "--json":
-	default:
-		return fmt.Errorf("unrecognized arguments %q. Run bashy today --help", mode)
 	}
 	since := time.Unix(0, 0).UTC()
 	b, err := os.ReadFile(mark)
@@ -397,8 +612,8 @@ func run(args []string, w io.Writer, calls func(...string) ([]byte, error), now 
 	if reader == "" {
 		reader = "owner"
 	}
-	doc := c.compose(now, owner, reader)
-	if mode == "--json" {
+	doc := c.compose(now, owner, reader, *group)
+	if *asJSON {
 		return json.NewEncoder(w).Encode(doc)
 	}
 	terminal(w, doc)

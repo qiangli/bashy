@@ -29,7 +29,7 @@ case "$1 $2" in
     'group add') test "$4" = "$(cat member)" && touch "$3.group" ;;
     'meet open') touch room && printf 'meet: resolved session\n  id           fixture-room\n' ;;
     'meet invite') test -f room && test "$3" = fixture-room && test "$4 $5" = "--group crew" && touch opened ;;
-    'app new') test -f room && touch "$3.app" ;;
+    'today install') test -f room && touch "$4.app" ;;
     'shape scope') test -f "$6.app" && test -f "${10}.group" && touch "$4.scope" ;;
     'shape autonomy') test -f edit.scope && test -f shape.scope && touch autonomy ;;
     'share add') test -f autonomy && test -f "$7.group" && touch shared ;;
@@ -81,7 +81,7 @@ esac
 			calls = append(calls, roleCalls...)
 			calls = append(calls,
 				"meet open --board --shared --circle work --topic crew",
-				"app new crew",
+				"today install --group crew --host host",
 				"shape scope set edit --app crew --circle work --group "+tc.edit,
 				"shape scope set shape --app crew --circle work --group "+tc.shape,
 			)

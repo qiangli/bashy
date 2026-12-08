@@ -148,8 +148,74 @@ func TestMissingFeedJSON(t *testing.T) {
 		}
 		return fake(args...)
 	}}
-	doc := composer.compose(time.Now(), "owner", "owner")
+	doc := composer.compose(time.Now(), "owner", "owner", "")
 	if !doc.Limited || !strings.Contains(doc.LimitedReason, "feed read --json") || len(doc.Sections) != 4 {
 		t.Fatalf("unexpected limited result: %+v", doc)
+	}
+}
+
+func TestGroupUsesOnlyGroupSources(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("BASHY_HOME", "")
+	t.Setenv("BASHY_AGENT", "owner")
+	t.Setenv("BASHY_TODAY_HOST", "host")
+	groupCalls := func(args ...string) ([]byte, error) {
+		var out string
+		switch strings.Join(args, " ") {
+		case "profile show --json":
+			return fake(args...)
+		case "approve list --json":
+			out = `{"approvals":[
+				{"id":"group-approval","created":"` + at + `","need":{"title":"Shared decision","refs":["group:crew"]}},
+				{"id":"personal-approval","created":"` + at + `","need":{"title":"Private question"}}
+			]}`
+		case "meet list --json":
+			out = `{"t":"node","type":"meet/room","attrs":{"id":"crew-room","topic":"crew","shared":true}}
+{"t":"node","type":"meet/room","attrs":{"id":"personal-room","topic":"crew","shared":false}}`
+		case "meet brief crew-room --as owner --all --json":
+			out = `{"changes":{"items":[
+				{"ts":"` + at + `","text":"Shared note"},
+				{"ts":"` + at + `","text":"Private note","to":"owner","directed":true}
+			]}}`
+		case "share ls host --json":
+			out = `{"shares":[
+				{"app":"shared-app","groups":["crew"],"created":"` + at + `"},
+				{"app":"unrelated-app","groups":["another-team"],"created":"` + at + `"}
+			]}`
+		default:
+			t.Fatalf("unexpected team call: %v", args)
+		}
+		return []byte(out), nil
+	}
+	var buf bytes.Buffer
+	now := time.Now().UTC()
+	if err := run([]string{"--group", "crew", "--json"}, &buf, groupCalls, now); err != nil {
+		t.Fatal(err)
+	}
+	var doc document
+	if err := json.Unmarshal(buf.Bytes(), &doc); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"approve:group-approval", "room:crew-room", "app:host/shared-app"}
+	if len(doc.Sections) != len(want) || doc.Limited {
+		t.Fatalf("team result = %s", &buf)
+	}
+	for i, section := range doc.Sections {
+		if len(section.Items) != 1 || section.Items[0].ID != want[i] {
+			t.Fatalf("section %d = %+v, want %s", i, section, want[i])
+		}
+	}
+	if strings.Contains(buf.String(), "Private") {
+		t.Fatalf("team result contains personal material: %s", &buf)
+	}
+	if err := run([]string{"seen"}, &buf, groupCalls, now); err != nil {
+		t.Fatal(err)
+	}
+	buf.Reset()
+	if err := run([]string{"--group", "crew", "--json"}, &buf, groupCalls, now); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(buf.String(), "Shared note") {
+		t.Fatalf("personal seen advanced the team mark: %s", &buf)
 	}
 }
