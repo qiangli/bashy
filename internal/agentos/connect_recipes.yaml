@@ -262,21 +262,17 @@ claude:
       reason: preview
       verified: docs 2026-12-04
       sources: [https://code.claude.com/docs/en/channels]
-    - tool: Claude Duet
-      reason: preview
-      verified: docs 2026-12-04
-      sources: [https://claude.com/product/claude-duet]
   launch:
     url: https://claude.ai/new
     clients: [Claude]
     prefill: unchecked
 duet:
   title: Claude Duet
-  level: L0
+  level: L1
   kind: assistant
-  level_note: 'Research preview behind a waitlist; whether it sees the account connector is unchecked. Docs 2026-12-01.'
+  level_note: 'Duet access is approved (owner decision, Sprint 813); Duet reuses the Claude connector in the same account, so it inherits the Claude L1 connector route. Fake-gateway clients named duet pass the chat, room and room card tools on the seat duet@<profile-id>; real-account runs are post-go-live. Docs 2026-12-08.'
   reuse: claude
-  note: Duet is a research preview. Availability and reuse of the account connector are checked in V12.
+  note: Duet reuses the Claude account connector; connect Claude once and use Duet in the same account.
   free_tier:
     custom: "no"
     conditions: Duet itself needs Pro, Max or Ultra (research preview with a waitlist; US, India, Indonesia, Brazil and Japan)
@@ -288,7 +284,7 @@ duet:
       elicitation: unverified
       cards: unverified
       push: "no"
-      install: L0. Designed only. No documented duet client for this surface. A future hosted client can use the hub connector as product@<profile-id>.
+      install: L1. Duet reuses the Claude connector in the same account; when a custom connector is available, the hub serves the account seat product@<profile-id>.
       verified: docs 2026-12-06
       sources: [https://support.claude.com/en/articles/17631495-get-started-with-claude-duet]
     - id: desktop-chat
@@ -296,7 +292,7 @@ duet:
       elicitation: unverified
       cards: unverified
       push: "no"
-      install: L0. Designed only. No documented duet client for this surface. A future hosted client can use the hub connector as product@<profile-id>.
+      install: L1. Duet reuses the Claude connector in the same account; when a custom connector is available, the hub serves the account seat product@<profile-id>.
       verified: docs 2026-12-06
       sources: [https://support.claude.com/en/articles/17631495-get-started-with-claude-duet]
     - id: web
@@ -304,7 +300,7 @@ duet:
       elicitation: unverified
       cards: unverified
       push: "no"
-      install: L0. Designed only. No documented duet client for this surface. A future hosted client can use the hub connector as product@<profile-id>.
+      install: L1. Duet reuses the Claude connector in the same account; when a custom connector is available, the hub serves the account seat product@<profile-id>.
       verified: docs 2026-12-06
       sources: [https://support.claude.com/en/articles/17631495-get-started-with-claude-duet]
     - id: mobile
@@ -312,7 +308,7 @@ duet:
       elicitation: unverified
       cards: unverified
       push: "no"
-      install: L0. Duet uses apps from the Claude account in the mobile preview. Custom hub connector reuse awaits verification. Designed only. When a custom connector is available, the hub serves the account seat product@<profile-id>.
+      install: L1. Duet reuses the Claude connector in the same account; the hub serves the account seat product@<profile-id>.
       verified: docs 2026-12-06
       sources: ["https://support.claude.com/en/articles/17631495-get-started-with-claude-duet"]
 gemini:
@@ -509,7 +505,7 @@ muse:
   title: Muse
   level: L0
   kind: cli
-  level_note: 'Local stdio verified and local loopback HTTP verified 2026-12-06 (story 676c08bd0974); remote gateway unverified until its sign-in is proven; Windows and Linux unverified.'
+  level_note: 'Local stdio verified and local loopback HTTP verified 2026-12-06 (story 676c08bd0974); remote gateway sign-in verified against the fake gateway (TestGatewayConnectCatalogMuseFakeGateway and its OAuth variant in connect_gateway_test.go); real-account sign-in is post-go-live; Windows and Linux unverified.'
   reference: https://dev.meta.ai/docs/muse-code/extending.md
   note: Terminal coding agent with no vendor desktop, mobile or browser app. Windows and Linux are unverified.
   cli:
@@ -524,7 +520,7 @@ muse:
       approval_fixture: none
       cards: unverified
       push: "no"
-      install: L0. Local stdio verified and local loopback HTTP verified 2026-12-06 (story 676c08bd0974); remote gateway unverified until its sign-in is proven. Use the local stdio server or the loopback HTTP entry in the terminal. Native untrusted, on-request and never approval modes and the approval judge are client controls. Their mapping to MCP elicitation and Bashy app review is unverified.
+      install: L0. Local stdio verified and local loopback HTTP verified 2026-12-06 (story 676c08bd0974); remote gateway sign-in verified against the fake gateway (TestGatewayConnectCatalogMuseFakeGateway in connect_gateway_test.go), real-account sign-in post-go-live. Use the local stdio server or the loopback HTTP entry in the terminal. Native untrusted, on-request and never approval modes and the approval judge are client controls. Their mapping to MCP elicitation and Bashy app review is unverified.
       verified: live 2026-12-06
       sources: ["https://dev.meta.ai/docs/muse-code/extending.md", "https://dev.meta.ai/docs/muse-code/permissions", "https://github.com/qiangli/bashy/blob/main/docs/inbound-tool-approval.md"]
     - id: headless
@@ -533,7 +529,7 @@ muse:
       approval_fixture: none
       cards: unverified
       push: "no"
-      install: L0. Local stdio verified and local loopback HTTP verified 2026-12-06 (story 676c08bd0974); remote gateway unverified until its sign-in is proven. Use the same entry non-interactively in headless runs. Native untrusted, on-request and never approval modes and the approval judge are client controls. Their mapping to MCP elicitation and Bashy app review is unverified.
+      install: L0. Local stdio verified and local loopback HTTP verified 2026-12-06 (story 676c08bd0974); remote gateway sign-in verified against the fake gateway (TestGatewayConnectCatalogMuseFakeGateway in connect_gateway_test.go), real-account sign-in post-go-live. Use the same entry non-interactively in headless runs. Native untrusted, on-request and never approval modes and the approval judge are client controls. Their mapping to MCP elicitation and Bashy app review is unverified.
       verified: live 2026-12-06
       sources: ["https://dev.meta.ai/docs/muse-code/extending.md", "https://dev.meta.ai/docs/muse-code/permissions", "https://github.com/qiangli/bashy/blob/main/docs/inbound-tool-approval.md"]
     - id: desktop-agent

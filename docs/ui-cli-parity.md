@@ -56,6 +56,27 @@ owner and member flows alike.
 | Suites page: list, create, add, remove, delete | `bashy suite ls` / `set NAME HOST/APP...` / `add NAME HOST/APP` / `remove NAME HOST/APP` / `rm NAME` (`show NAME` reads one suite) |
 | Suites page: share, unshare, list grants | `bashy suite share NAME --circle C` (or `--email E`) / `unshare NAME SHARE_ID` / `shares NAME` — circle membership is checked live |
 
+## Community operations (Sprint 813 S1/S2: join, room, feed)
+
+Every community operation has a CLI verb and an MCP equivalent. The MCP
+column names the gateway tool a vendor assistant calls on its own seat,
+`product@<profile-id>` (fake clients: chatgpt, dots, claude, duet). An
+account with no outpost is refused outside these operations with the cause
+and the fix (pair an outpost).
+
+| Console action | bashy verb | MCP (gateway) |
+|---|---|---|
+| Join: list pending invitations | `bashy member invitations --json` | S1 join tools (`e0ed7beb`): list invitations on the signed-in account |
+| Join: accept an invitation (mutual) | `bashy member accept ID [--circle C] --json` | S1 join tools (`e0ed7beb`): accept on the signed-in account |
+| Join: see my circles and their members | `bashy member ls [--circle C] --json` / `bashy member of --json` | S1 join tools (`e0ed7beb`): my circles and members |
+| Room: list rooms | `bashy meet` room list / `bashy chat list` | `room_list`, `room_card_list` |
+| Room: read a room | `bashy meet tell` / `bashy chat read` | `room_read`, `room_card_read` |
+| Room: wait for new posts | `bashy inbox --peek` | `room_card_wait` |
+| Room: post in a room | `bashy chat send` / `bashy meet tell` | `room_post`, `chat_send`; room card: `room_post_as_person` (app-only) |
+| Room: open the room page (out-of-band chat) | `bashy page open ID --json` | room card link (`room_url`) from `room_card_read`; the card stays a view with a link |
+| Feed: follow / unfollow | `bashy feed` follow (public profile) | S1 feed tools (`e0ed7beb`): follow, unfollow, following on the signed-in account |
+| Feed: read a feed | `bashy feed fetch --unread` / `bashy feed read` | S1 feed tools (`e0ed7beb`): read; no feed posting without an outpost |
+
 ## Satellite web console
 
 | Console action | bashy verb |
