@@ -4,13 +4,11 @@ import (
 	"context"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"path/filepath"
 	"strconv"
 	"strings"
 
 	"github.com/qiangli/yoke/pkg/issue"
-	"github.com/qiangli/yoke/pkg/shape"
 	"github.com/qiangli/yoke/pkg/src"
 	"github.com/qiangli/yoke/pkg/todo"
 )
@@ -27,28 +25,15 @@ func fileAppIssue(ctx context.Context, store *issue.Store, app string, report is
 }
 
 func (s *siteMCP) fileSiteIssue(ctx context.Context, caller siteCaller, ref string, in siteRequestInput) error {
-	app, err := shapeAppLookup(s.app)
-	if err != nil {
+	if _, err := shapeAppLookup(s.app); err != nil {
 		return err
-	}
-	owner := (shape.Service{App: app}).Owner()
-	if cfg, ok := readMCPOutpostConfig(); ok && s.outpost && owner == "" {
-		owner = cfg.ownerEmail()
-	}
-	if !s.outpost && owner == "" {
-		owner = caller.Principal
-	}
-	if owner == "" {
-		return errors.New("site request: shaped app owner is not configured")
 	}
 	tier, reporter := "visitor", siteRequestVisitor(caller)
 	if caller.Tier == siteTierMember || caller.Tier == siteTierOwner {
 		tier, reporter = caller.Tier, caller.Principal
 	}
-	store, err := todo.UserStoreAt(src.Home(), owner)
-	if err != nil {
-		return err
-	}
+	// The app's own issue list, where its triage seat reads (Sprint 812).
+	store := todo.AppStore(src.Home(), s.app)
 	filed, err := fileAppIssue(ctx, store, s.app, issue.Issue{
 		Source: "site", Kind: in.Kind, Tier: tier, Reporter: reporter, Text: in.Question, Ref: ref,
 	})

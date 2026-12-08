@@ -22,13 +22,13 @@ case "$*" in
   'approve rules init '*) echo "rules: wrote starter" ;;
   'approve rules show '*) echo '{"path":"x","triage":{"bug":"p1","feature":"p2","park":[{"tier":"visitor","kind":"feature"}]}}' ;;
   'approve list --json') cat "$FIXTURE/list.json" ;;
-  'todo show '*) cat "$FIXTURE/todo-$3.json" ;;
+  'todo --app shop show '*) cat "$FIXTURE/todo-$5.json" ;;
   'approve rules check '*)
     case "$*" in
       *'--label hours'*) echo '{"allowed":true,"rule_id":"extra-hours","cause":"","path":"x"}' ;;
       *) echo '{"allowed":false,"rule_id":"","cause":"no rule with allow: approve matches this request","path":"x"}' ;;
     esac ;;
-  'todo edit '*) cat > /dev/null 2>&1 || true ;;
+  'todo --app shop edit '*) cat > /dev/null 2>&1 || true ;;
   'shape wish '*|'approve allow '*) ;;
   *) echo "fake: unexpected $*" >&2; exit 2 ;;
 esac
@@ -111,7 +111,7 @@ func TestRunDecidesByVerdictPolicyAndKind(t *testing.T) {
 		"approve allow r1 --reason",
 		"approve allow r2 --reason",
 		"shape wish shop checkout fails --todo fb-3 --source feed:fb-3",
-		"todo edit fb-4 --priority p2",
+		"todo --app shop edit fb-4 --priority p2",
 		"approve rules check shop --kind triage --label feature --tier visitor --source site --label site --label feature --label visitor --label hours --json",
 	} {
 		if !strings.Contains(tr, want) {
@@ -130,7 +130,7 @@ func TestDryRunChangesNothing(t *testing.T) {
 		t.Fatalf("dry-run output:\n%s", out)
 	}
 	trace, _ := os.ReadFile(filepath.Join(dir, "trace"))
-	for _, verb := range []string{"todo edit", "shape wish", "approve allow"} {
+	for _, verb := range []string{"edit fb-", "shape wish", "approve allow"} {
 		if strings.Contains(string(trace), verb) {
 			t.Fatalf("dry-run ran %q:\n%s", verb, trace)
 		}
@@ -158,7 +158,7 @@ func TestStatusListsQueueOnly(t *testing.T) {
 		t.Fatalf("status output:\n%s", out)
 	}
 	trace, _ := os.ReadFile(filepath.Join(dir, "trace"))
-	if strings.Contains(string(trace), "approve rules check") || strings.Contains(string(trace), "todo edit") {
+	if strings.Contains(string(trace), "approve rules check") || strings.Contains(string(trace), " edit fb-") {
 		t.Fatalf("status acted:\n%s", trace)
 	}
 }

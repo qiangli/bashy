@@ -54,10 +54,10 @@ require (
 	github.com/power-devops/perfstat v0.0.0-20240221224432-82ca36839d55 // indirect
 	github.com/qiangli/coreutils v0.0.0-20261206160644-abfd15727a7a // indirect
 	github.com/qiangli/gfy v0.0.0-20261121101804-aab4f6fad5be // indirect
-	github.com/qiangli/yoke/pkg/core v0.0.0-20261208071452-715a6270abe8 // indirect
-	github.com/qiangli/yoke/pkg/llmgw v0.0.0-20261208071452-715a6270abe8 // indirect
-	github.com/qiangli/yoke/pkg/oci v0.0.0-20261208071452-715a6270abe8 // indirect
-	github.com/qiangli/yoke/pkg/provider v0.0.0-20261208071452-715a6270abe8 // indirect
+	github.com/qiangli/yoke/pkg/core v0.0.0-20261208075145-62f74a5f1581 // indirect
+	github.com/qiangli/yoke/pkg/llmgw v0.0.0-20261208075145-62f74a5f1581 // indirect
+	github.com/qiangli/yoke/pkg/oci v0.0.0-20261208075145-62f74a5f1581 // indirect
+	github.com/qiangli/yoke/pkg/provider v0.0.0-20261208075145-62f74a5f1581 // indirect
 	github.com/richardlehane/mscfb v1.0.8 // indirect
 	github.com/richardlehane/msoleps v1.0.6 // indirect
 	github.com/rogpeppe/go-internal v1.16.0 // indirect
@@ -175,7 +175,7 @@ replace github.com/mattn/go-runewidth => github.com/qiangli/yoke/external/runewi
 
 require (
 	github.com/qiangli/bash v0.0.0-20261204231255-9b47c19eda73
-	github.com/qiangli/yoke v0.0.0-20261208071452-715a6270abe8
+	github.com/qiangli/yoke v0.0.0-20261208075145-62f74a5f1581
 	github.com/spf13/cobra v1.10.2
 	github.com/spf13/pflag v1.0.10
 	golang.org/x/net v0.62.0

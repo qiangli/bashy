@@ -18,7 +18,8 @@ agent), by hand or from `bashy schedule`:
 home, never in the app's source tree.
 
 `run APP` reads the pending `triage` requests for APP (`bashy approve list
---json`) and the todo each one references (`bashy todo show`). It asks the
+--json`) and the todo each one references from the app's own issue list
+(`bashy todo --app APP show`). It asks the
 owner's rules for a verdict (`bashy approve rules check`, the same check
 used at approval time). Then it acts:
 
@@ -96,7 +97,7 @@ run|status)
     # cannot swallow the remaining items.
     while IFS="$(printf '\t')" read -r req todo labels source <&3; do
         [ -n "$todo" ] || continue
-        node=$("$BIN" todo show "$todo" --json) || fail "todo show $todo failed. Check its diagnostic and retry this step."
+        node=$("$BIN" todo --app "$app" show "$todo" --json) || fail "todo show $todo failed. Check its diagnostic and retry this step."
         kind=$(printf '%s' "$node" | jqr 'select(.t? == "node") | .type // empty' | head -n 1)
         title=$(printf '%s' "$node" | jqr 'select(.t? == "node") | .name // empty' | head -n 1)
         [ -n "$kind" ] || kind=feature
@@ -133,7 +134,7 @@ run|status)
             echo "dry-run: would $decision $todo ($kind, $prio) req=$req: $why"
             continue
         fi
-        "$BIN" todo edit "$todo" --priority "$prio" || fail "todo edit $todo failed. Check its diagnostic and retry this step."
+        "$BIN" todo --app "$app" edit "$todo" --priority "$prio" || fail "todo edit $todo failed. Check its diagnostic and retry this step."
         case "$decision" in
             delegate)
                 "$BIN" shape wish "$app" "$title" --todo "$todo" --source "feed:$todo" || fail "shape wish $app failed. Check its diagnostic and retry this step."
@@ -143,7 +144,7 @@ run|status)
             escalate) : ;;
         esac
         body=$(printf '%s' "$node" | jqr 'select(.t? == "node") | .attrs.body // empty')
-        printf '%s\n\n[triage] %s\n' "$body" "$note" | "$BIN" todo edit "$todo" --note - \
+        printf '%s\n\n[triage] %s\n' "$body" "$note" | "$BIN" todo --app "$app" edit "$todo" --note - \
             || fail "recording the decision on $todo failed. Check its diagnostic and retry this step."
         echo "$decision $todo ($kind, $prio) req=$req: $why"
     done 3<<ITEMS

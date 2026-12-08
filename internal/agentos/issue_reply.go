@@ -93,7 +93,14 @@ func newTodoCommand() *cobra.Command {
 			if err := bus.ValidateCoordinationBody(resolution); err != nil {
 				return err
 			}
+			appName, _ := cmd.Flags().GetString("app")
 			baseDir, _ := cmd.Flags().GetString("base-dir")
+			if appName != "" {
+				if owner != "" || baseDir != "" {
+					return errors.New("todo resolve: --app selects the app's issue list; drop --store-owner and --base-dir")
+				}
+				baseDir = todo.AppRoot(src.Home(), appName)
+			}
 			repo, _ := cmd.Flags().GetBool("repo")
 			user, _ := cmd.Flags().GetBool("user")
 			var store *issue.Store

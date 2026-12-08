@@ -139,10 +139,7 @@ func TestSiteMCPUnscopedWishUsesOwnerQueue(t *testing.T) {
 	if candidate.Kind != shape.KindRequest || candidate.Status != shape.Requested || candidate.Principal != "member@example.com" || candidate.RepresentedUser != "member@example.com" || candidate.ActivationPrincipal != "" || candidate.Workspace != "" || candidate.Actor != "" {
 		t.Fatalf("request=%+v", candidate)
 	}
-	store, err := todo.UserStoreAt(home, "owner@example.com")
-	if err != nil {
-		t.Fatal(err)
-	}
+	store := todo.AppStore(home, "site") // the app's own issue list
 	items, err := store.List()
 	if err != nil || len(items) != 1 || items[0].Kind != "feature" || items[0].Origin != "feedback:shape" {
 		t.Fatalf("owner feedback todos = %v, %v", items, err)

@@ -88,10 +88,7 @@ func TestSiteIssueIntakeAndReply(t *testing.T) {
 	connect := serveSiteHTTP(t, s)
 	visitor := connect(func(h http.Header) { stampAudience(h, siteTestKey, "account", "", "v-first", "", "") })
 	other := connect(func(h http.Header) { stampAudience(h, siteTestKey, "account", "", "v-other", "", "") })
-	store, err := todo.UserStoreAt(src.Home(), "owner@example.test")
-	if err != nil {
-		t.Fatal(err)
-	}
+	store := todo.AppStore(src.Home(), "site") // the app's own issue list
 	if _, refusal := callSite(t, visitor, "site_request", map[string]any{"question": "Is this open?", "page": "/"}); refusal != "" {
 		t.Fatal(refusal)
 	}
@@ -118,7 +115,7 @@ func TestSiteIssueIntakeAndReply(t *testing.T) {
 	}
 
 	cmd := newTodoCommand()
-	cmd.SetArgs([]string{"resolve", item.ID, "The link now opens.", "--store-owner", "owner@example.test"})
+	cmd.SetArgs([]string{"--app", "site", "resolve", item.ID, "The link now opens."})
 	if err := cmd.Execute(); err != nil {
 		t.Fatal(err)
 	}

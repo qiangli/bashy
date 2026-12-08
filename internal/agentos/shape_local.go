@@ -290,10 +290,7 @@ func executeShapeCLI(ctx context.Context, r shapeCLIRequest) (any, error) {
 		}
 		candidate, err := webconsole.LocalShapeWish(ctx, app, caller, opts, wish)
 		if err == nil && candidate.Kind == shape.KindRequest && caller.Tier == siteTierMember {
-			store, storeErr := todo.UserStoreAt(src.Home(), svc.Owner())
-			if storeErr != nil {
-				return candidate, storeErr
-			}
+			store := todo.AppStore(src.Home(), app.Name)
 			_, err = fileAppIssue(ctx, store, app.Name, issue.Issue{
 				Source: "shape", Kind: issue.KindFeature, Tier: siteTierMember,
 				Reporter: caller.Principal, Text: wish.Request, Ref: candidate.ID,
