@@ -187,6 +187,6 @@ func (g *gate) matrixMCP(t *testing.T, seat matrixSeat, name string, args map[st
 			return out.Stdout
 		}
 	}
-	g.expectedFailure(t, "71b47dca", "MCP tools/list does not advertise "+name+" for the owned-outpost chat seat")
+	g.fail(t, "expected MCP tools/list to advertise %s for the owned-outpost chat seat", name)
 	return ""
 }

@@ -43,6 +43,7 @@ var socialMCPBindings = map[string]socialMCPBinding{
 	"profile grant list":     {effects: socialOwnerRead},
 	"profile grant revoke":   {effects: socialWriteNet, operands: []tool.ArgFlag{{Name: "id", Type: "string", Required: true}}},
 	"profile card":           {},
+	"profile card show":      {effects: socialReadNet},
 	"profile card set":       {effects: socialWriteNet, operands: []tool.ArgFlag{socialFields}},
 	"profile card remove":    {effects: socialWriteNet},
 	"profile card agent":     {},

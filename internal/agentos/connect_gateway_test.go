@@ -362,14 +362,14 @@ func TestGatewayConnectCatalogMuseSurfaces(t *testing.T) {
 		if s.Door != "both" || s.Elicitation != "unverified" || s.Cards != "unverified" || s.Push != "no" {
 			t.Errorf("muse %s surface = %+v, want both/unverified/unverified/no", s.ID, s)
 		}
-		if s.Verified != "live 2026-12-06" || !strings.Contains(s.Install, "676c08bd0974") || !strings.Contains(s.Install, "remote gateway unverified") {
+		if s.Verified != "live 2026-12-06" || !strings.Contains(s.Install, "676c08bd0974") || !strings.Contains(s.Install, "fake gateway") {
 			t.Errorf("muse %s surface evidence = %q / %q, want the dated measured doors", s.ID, s.Verified, s.Install)
 		}
 	}
 	if got := strings.Join(ids, " "); got != "terminal headless" {
 		t.Errorf("muse surfaces = %q, want terminal and headless measurement rows", got)
 	}
-	if !strings.Contains(r.LevelNote, "Local stdio verified") || !strings.Contains(r.LevelNote, "loopback HTTP verified") || !strings.Contains(r.LevelNote, "remote gateway unverified") || !strings.Contains(r.LevelNote, "Windows and Linux unverified") {
+	if !strings.Contains(r.LevelNote, "Local stdio verified") || !strings.Contains(r.LevelNote, "loopback HTTP verified") || !strings.Contains(r.LevelNote, "fake gateway") || !strings.Contains(r.LevelNote, "Windows and Linux unverified") {
 		t.Errorf("muse level_note = %q, want the measured doors and unverified systems", r.LevelNote)
 	}
 }
