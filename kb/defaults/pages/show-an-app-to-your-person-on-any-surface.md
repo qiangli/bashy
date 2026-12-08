@@ -30,12 +30,13 @@ The same rule applies to any app that provides a complete view. Use
 
 ## Surface register
 
-Browser-based assistants come first; terminal support follows later.
+Browser-based UIs come first: the vendors' web and desktop apps, and their native mobile apps. Terminal support follows later.
 
 | View | Surface | Technique |
 |---|---|---|
 | today | assistant with inline cards (ChatGPT, Claude: web and desktop) | `ui://bashy/today` card (local) or `ui://dhnt/today` (dhnt.io gateway) |
 | today | browser assistant without inline cards (Duet, dots) | link to the signed-in today at dhnt.io; the reply lists the same sections |
+| today | vendor mobile app (cards not yet verified) | link to the signed-in today at dhnt.io, opened in the phone's browser |
 | chat or meet room | browser assistant without inline cards | link to the room's page; never re-summarize the room |
 | chat or meet room | terminal agent (later) | `bashy meet serve ROOM` and open a local browser tab with the same interface |
 | today | terminal agent (later) | `bashy today` text render |
