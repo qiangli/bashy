@@ -81,6 +81,8 @@ Why your own account: `satellite-sharing-model-one-owner-mutual-membership-pair-
 Add `https://ai.dhnt.io/mcp` as a custom connector in the assistant and approve the dhnt sign-in:
 `connect-vendor-agent-uis` (or https://ai.dhnt.io/connect). A desktop app that runs local MCP servers
 can also run `bashy mcp serve` on this computer.
+What works in each assistant once connected (today, chat and meet, apps, other agents), per
+vendor: `use-dhnt-from-your-vendor-assistant`.
 
 Then tell it which apps you use every day, and let it find and add them, with your approval at
 every step: `add-your-apps-from-your-assistant`.

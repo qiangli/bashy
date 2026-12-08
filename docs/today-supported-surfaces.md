@@ -40,5 +40,9 @@ alternative (a link to your today page, a browser tab opened by bashy, a
 terminal view). Gemini Enterprise, which shows MCP apps inline, is a
 candidate once checked. The list here changes when support changes.
 
+Per vendor, what works and how to connect, for you and your agent: kb page
+`use-dhnt-from-your-vendor-assistant` (also at
+https://ai.dhnt.io/kb/use-dhnt-from-your-vendor-assistant.md).
+
 For agents: the kb page `show-an-app-to-your-person-on-any-surface` lists
 every surface and the technique bashy uses for it.
