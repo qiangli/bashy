@@ -174,6 +174,7 @@ share-docs|examples/share-docs/share-docs.bsh|read,write,exec,net
 share-route-satellite|examples/share-route-satellite/share-route-satellite.bsh|read,write,exec,net
 workflow|examples/workflow/workflow.bsh|read,write
 triage|examples/triage/triage.bsh|read,write,exec,net
+team-triage|examples/team-triage/team-triage.bsh|read,write,exec
 backup-pull|examples/backup-pull/backup-pull.bsh|read,write,exec,net
 apps|examples/apps/apps.bsh|read,write,exec,net||||||Discover candidates, register permitted routes, and list shapeable apps.
 toolbox|examples/toolbox/toolbox.bsh|read,write,exec,net||||||Find and manage external tools and MCP servers.
