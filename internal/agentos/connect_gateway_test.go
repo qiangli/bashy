@@ -3,6 +3,7 @@ package agentos
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -451,6 +452,289 @@ func TestGatewayConnectCatalogMuseFakeGateway(t *testing.T) {
 	joined := strings.Join(methods, " ")
 	if !strings.Contains(joined, "initialize") || !strings.Contains(joined, "tools/list") {
 		t.Fatalf("fake gateway saw %q, want initialize and tools/list from the real muse executable", joined)
+	}
+}
+
+type syncBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *syncBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *syncBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
+}
+
+// fakeOAuthGateway records an OAuth 2.1 authorization-code flow with PKCE.
+type fakeOAuthGateway struct {
+	mu            sync.Mutex
+	registrations int
+	regRedirects  []string
+	challenge     string
+	challengeMeth string
+	authClient    string
+	tokenSeen     bool
+	tokenCode     string
+	tokenClient   string
+	pkceOK        bool
+	mcpMethods    []string
+	mcpAuths      []string
+}
+
+func (g *fakeOAuthGateway) handler() http.Handler {
+	writeJSON := func(w http.ResponseWriter, code int, v any) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(code)
+		_ = json.NewEncoder(w).Encode(v)
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		base := "http://" + req.Host
+		switch {
+		case req.Method == http.MethodGet && (req.URL.Path == "/.well-known/oauth-protected-resource" || strings.HasPrefix(req.URL.Path, "/.well-known/oauth-protected-resource/")):
+			writeJSON(w, http.StatusOK, map[string]any{"resource": base + "/mcp", "authorization_servers": []string{base}, "bearer_methods_supported": []string{"header"}, "scopes_supported": []string{"mcp"}})
+		case req.Method == http.MethodGet && (req.URL.Path == "/.well-known/oauth-authorization-server" || req.URL.Path == "/.well-known/openid-configuration" || strings.HasPrefix(req.URL.Path, "/.well-known/openid-configuration/")):
+			writeJSON(w, http.StatusOK, map[string]any{"issuer": base, "authorization_endpoint": base + "/authorize", "token_endpoint": base + "/token", "registration_endpoint": base + "/register", "response_types_supported": []string{"code"}, "grant_types_supported": []string{"authorization_code", "refresh_token"}, "code_challenge_methods_supported": []string{"S256"}, "token_endpoint_auth_methods_supported": []string{"none"}, "scopes_supported": []string{"mcp"}})
+		case req.Method == http.MethodPost && req.URL.Path == "/register":
+			var body struct {
+				RedirectURIs []string `json:"redirect_uris"`
+			}
+			_ = json.NewDecoder(req.Body).Decode(&body)
+			g.mu.Lock()
+			g.registrations++
+			g.regRedirects = append([]string(nil), body.RedirectURIs...)
+			g.mu.Unlock()
+			writeJSON(w, http.StatusCreated, map[string]any{"client_id": "fake-client-1", "client_id_issued_at": 1700000000, "redirect_uris": body.RedirectURIs, "grant_types": []string{"authorization_code", "refresh_token"}, "response_types": []string{"code"}, "token_endpoint_auth_method": "none"})
+		case req.Method == http.MethodGet && req.URL.Path == "/authorize":
+			q := req.URL.Query()
+			g.mu.Lock()
+			g.challenge = q.Get("code_challenge")
+			g.challengeMeth = q.Get("code_challenge_method")
+			g.authClient = q.Get("client_id")
+			g.mu.Unlock()
+			redir := q.Get("redirect_uri")
+			if redir == "" || q.Get("client_id") == "" {
+				writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid_request"})
+				return
+			}
+			loc := redir + "?code=fake-code&state=" + url.QueryEscape(q.Get("state"))
+			http.Redirect(w, req, loc, http.StatusFound)
+		case req.Method == http.MethodPost && req.URL.Path == "/token":
+			if err := req.ParseForm(); err != nil {
+				writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid_request"})
+				return
+			}
+			verifier := req.Form.Get("code_verifier")
+			g.mu.Lock()
+			g.tokenSeen = true
+			g.tokenCode = req.Form.Get("code")
+			g.tokenClient = req.Form.Get("client_id")
+			sum := sha256.Sum256([]byte(verifier))
+			g.pkceOK = verifier != "" && g.challenge != "" && base64.RawURLEncoding.EncodeToString(sum[:]) == g.challenge
+			pkceOK := g.pkceOK
+			g.mu.Unlock()
+			if req.Form.Get("grant_type") != "authorization_code" || req.Form.Get("code") != "fake-code" || !pkceOK {
+				writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid_grant"})
+				return
+			}
+			writeJSON(w, http.StatusOK, map[string]any{"access_token": "fake-token-123", "token_type": "Bearer", "expires_in": 3600, "scope": "mcp"})
+		case req.URL.Path == "/mcp":
+			if req.Header.Get("Authorization") != "Bearer fake-token-123" {
+				w.Header().Set("WWW-Authenticate", `Bearer resource_metadata="`+base+`/.well-known/oauth-protected-resource", scope="mcp"`)
+				writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "unauthorized"})
+				return
+			}
+			if req.Method == http.MethodGet {
+				w.WriteHeader(http.StatusMethodNotAllowed)
+				return
+			}
+			var body struct {
+				Method string `json:"method"`
+				ID     any    `json:"id"`
+				Params struct {
+					ProtocolVersion string `json:"protocolVersion"`
+				} `json:"params"`
+			}
+			_ = json.NewDecoder(req.Body).Decode(&body)
+			g.mu.Lock()
+			g.mcpMethods = append(g.mcpMethods, body.Method)
+			g.mcpAuths = append(g.mcpAuths, req.Header.Get("Authorization"))
+			g.mu.Unlock()
+			if body.ID == nil {
+				w.WriteHeader(http.StatusAccepted)
+				return
+			}
+			var result any
+			switch body.Method {
+			case "initialize":
+				v := body.Params.ProtocolVersion
+				if v == "" {
+					v = "2025-03-26"
+				}
+				result = map[string]any{"protocolVersion": v, "capabilities": map[string]any{"tools": map[string]any{}}, "serverInfo": map[string]any{"name": "fake", "version": "0"}}
+			case "tools/list":
+				result = map[string]any{"tools": []any{map[string]any{"name": "hosts", "description": "list hosts", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{}}}}}
+			default:
+				result = map[string]any{}
+			}
+			w.Header().Set("Mcp-Session-Id", "fake-session")
+			writeJSON(w, http.StatusOK, map[string]any{"jsonrpc": "2.0", "id": body.ID, "result": result})
+		default:
+			writeJSON(w, http.StatusNotFound, map[string]any{"error": "not_found"})
+		}
+	})
+}
+
+func TestGatewayConnectCatalogMuseFakeGatewayOAuth(t *testing.T) {
+	bin, err := exec.LookPath("muse")
+	if err != nil {
+		t.Skip("muse executable not available: " + err.Error())
+	}
+	versionCmd := exec.Command(bin, "--version")
+	versionOut, _ := versionCmd.CombinedOutput()
+	t.Logf("muse version: %s", strings.TrimSpace(string(versionOut)))
+
+	gw := &fakeOAuthGateway{}
+	srv := httptest.NewServer(gw.handler())
+	defer srv.Close()
+
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+	recipes, err := readConnectRecipes(connectRecipes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	cmd := newConnectCmd(recipes, nil)
+	cmd.SetOut(&out)
+	cmd.SetErr(&out)
+	cmd.SetIn(strings.NewReader("y\n"))
+	cmd.SetArgs([]string{"muse", "--cli", "--origin", srv.URL})
+	if err := cmd.Execute(); err != nil {
+		t.Fatalf("connect --gateway muse --cli against the fake gateway: %v (out %q)", err, out.String())
+	}
+	if data, err := os.ReadFile(museMCPConfigPath(false)); err != nil || !strings.Contains(string(data), `"streamable-http"`) || !strings.Contains(string(data), srv.URL+"/mcp") {
+		t.Fatalf("written settings missing streamable-http entry: %v %s", err, data)
+	}
+
+	// Drive `muse mcp login <server> --headless`: it prints the authorize URL
+	// and reads the final redirect URL from stdin (no browser, no person).
+	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
+	defer cancel()
+	loginCmd := exec.CommandContext(ctx, bin, "mcp", "login", connectServerID, "--headless")
+	loginCmd.Dir = t.TempDir()
+	loginCmd.Env = append(os.Environ(), "HOME="+home, "XDG_CONFIG_HOME="+filepath.Join(home, ".config"))
+	stdin, err := loginCmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var loginOut syncBuffer
+	loginCmd.Stdout = &loginOut
+	loginCmd.Stderr = &loginOut
+	if err := loginCmd.Start(); err != nil {
+		t.Fatalf("muse mcp login <server> --headless: %v", err)
+	}
+	var authURL string
+	deadline := time.Now().Add(30 * time.Second)
+	for time.Now().Before(deadline) {
+		if loginCmd.ProcessState != nil && loginCmd.ProcessState.Exited() {
+			break
+		}
+		s := loginOut.String()
+		if i := strings.Index(s, "/authorize?"); i >= 0 {
+			start := strings.LastIndex(s[:i], "http")
+			if start >= 0 {
+				rest := s[start:]
+				if end := strings.IndexAny(rest, " \t\r\n"); end >= 0 {
+					authURL = rest[:end]
+				} else {
+					authURL = rest
+				}
+				break
+			}
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if authURL == "" {
+		_ = loginCmd.Process.Kill()
+		_ = loginCmd.Wait()
+		t.Fatalf("muse mcp login <server> --headless did not print an authorize URL (blocker: sign-in needs a person or the URL was not printed); output: %q", loginOut.String())
+	}
+	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	authResp, err := client.Get(authURL)
+	if err != nil {
+		_ = loginCmd.Process.Kill()
+		t.Fatalf("follow authorize URL %q: %v", authURL, err)
+	}
+	loc := authResp.Header.Get("Location")
+	_ = authResp.Body.Close()
+	if loc == "" {
+		_ = loginCmd.Process.Kill()
+		t.Fatalf("fake gateway /authorize returned %d without Location; login output: %q", authResp.StatusCode, loginOut.String())
+	}
+	if _, err := fmt.Fprintln(stdin, loc); err != nil {
+		t.Fatalf("paste redirect URL to muse mcp login: %v; output: %q", err, loginOut.String())
+	}
+	waitErr := make(chan error, 1)
+	go func() { waitErr <- loginCmd.Wait() }()
+	select {
+	case err := <-waitErr:
+		if err != nil {
+			t.Fatalf("muse mcp login <server> --headless failed (blocker: cannot complete sign-in without a person): %v; output: %q", err, loginOut.String())
+		}
+	case <-ctx.Done():
+		_ = loginCmd.Process.Kill()
+		t.Fatalf("muse mcp login <server> --headless timed out: %v; output: %q", ctx.Err(), loginOut.String())
+	}
+	if !strings.Contains(loginOut.String(), "Logged in") {
+		t.Fatalf("muse mcp login output missing Logged in: %q", loginOut.String())
+	}
+
+	gw.mu.Lock()
+	regs, challenge, meth, authClient := gw.registrations, gw.challenge, gw.challengeMeth, gw.authClient
+	tokenSeen, tokenCode, tokenClient, pkceOK := gw.tokenSeen, gw.tokenCode, gw.tokenClient, gw.pkceOK
+	mcpBefore := len(gw.mcpMethods)
+	gw.mu.Unlock()
+	if regs < 1 {
+		t.Error("fake gateway saw no dynamic client registration")
+	}
+	if challenge == "" || meth != "S256" || authClient != "fake-client-1" {
+		t.Errorf("authorize saw challenge=%q method=%q client=%q, want S256 challenge for fake-client-1", challenge, meth, authClient)
+	}
+	if !tokenSeen || tokenCode != "fake-code" || tokenClient != "fake-client-1" || !pkceOK {
+		t.Errorf("token exchange seen=%v code=%q client=%q pkceOK=%v, want authorization_code exchange with valid PKCE verifier", tokenSeen, tokenCode, tokenClient, pkceOK)
+	}
+
+	execCtx, execCancel := context.WithTimeout(t.Context(), 60*time.Second)
+	defer execCancel()
+	execCmd := exec.CommandContext(execCtx, bin, "exec", "--provider", "echo", "--yolo", "hello")
+	execCmd.Dir = t.TempDir()
+	execCmd.Env = append(os.Environ(), "HOME="+home, "XDG_CONFIG_HOME="+filepath.Join(home, ".config"))
+	if b, err := execCmd.CombinedOutput(); err != nil {
+		t.Fatalf("muse exec after OAuth login: %v: %s", err, b)
+	}
+	gw.mu.Lock()
+	defer gw.mu.Unlock()
+	methods := gw.mcpMethods[mcpBefore:]
+	auths := gw.mcpAuths[mcpBefore:]
+	joined := strings.Join(methods, " ")
+	if !strings.Contains(joined, "initialize") || !strings.Contains(joined, "tools/list") {
+		t.Fatalf("fake gateway saw %q after login, want authorized initialize and tools/list", joined)
+	}
+	for i, a := range auths {
+		if methods[i] == "initialize" || methods[i] == "tools/list" {
+			if a != "Bearer fake-token-123" {
+				t.Errorf("%s carried Authorization %q, want the issued bearer token", methods[i], a)
+			}
+		}
 	}
 }
 
