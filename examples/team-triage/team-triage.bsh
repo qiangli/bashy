@@ -1,0 +1,152 @@
+#!/usr/bin/env -S bashy --bashsharp
+~~~skill as guide
+---
+name: team-triage
+description: Triage feedback issues for one shaped app from the triage seat in the chain of command - delegate to shaping, park in the backlog, or leave to climb - by the owner's rules. Works for any shaped app.
+---
+Run this skill-script as whoever holds the triage seat (a person or an
+agent), by hand or from `bashy schedule`:
+
+    team-triage setup APP
+    team-triage run APP [--dry-run]
+    team-triage status APP
+
+`setup APP` seats `admin:autofix` in the chain of command if it is missing
+(`bashy team add admin:autofix --reports-to steward --scope host
+--decides triage`). It also writes the owner's starter rules for APP with
+`bashy approve rules init APP` if none exist. The rules live in the bashy
+home, never in the app's source tree.
+
+`run APP` reads the pending `triage` requests for APP (`bashy approve list
+--json`) and the todo each one references (`bashy todo show`). It asks the
+owner's rules for a verdict (`bashy approve rules check`, the same check
+used at approval time). Then it acts:
+
+- delegate: the rules allow it, or it is a bug. Set the todo priority, run
+  `bashy shape wish APP --todo ID --source feed`, and allow the triage
+  request with a note.
+- park: the policy's park list names the reporter's tier and the kind. Set
+  the priority, allow the request with a note, and leave the todo in the
+  backlog.
+- escalate: anything else. Record the decision and leave the request
+  undecided, so it climbs the chain to the steward, the assistant and the
+  owner.
+
+Each decision is appended to the todo. `--dry-run` reads only and prints
+what it would do. `status APP` lists the queued requests for APP.
+
+This script holds no rule logic; the decision comes from `bashy approve
+rules check`. It names no app or domain. `TEAM_TRIAGE_BASHY_BIN`
+overrides the bashy used for verb calls; `bashy jq` reads JSON.
+~~~
+
+set -eu
+
+PROG=team-triage
+BIN=${TEAM_TRIAGE_BASHY_BIN:-bashy}
+
+fail() { echo "$PROG: $*" >&2; exit 1; }
+usage() { fail "invalid arguments. Run $PROG --help for the steps and their inputs."; }
+jqr() { bashy jq -r "$@"; }
+
+case "${1:-}" in
+    --help|--skill|-h) sed -n '/^~~~skill as guide/,/^~~~$/p' "$0" | sed '1d;$d'; exit 0 ;;
+esac
+[ $# -ge 2 ] || usage
+step=$1; app=$2; shift 2
+case "$app" in *[!a-zA-Z0-9._-]*|"") usage ;; esac
+
+case "$step" in
+setup)
+    [ $# -eq 0 ] || usage
+    roles=$("$BIN" team show --json) || fail "team show failed. Check its diagnostic and retry this step."
+    case "$roles" in
+        *'"admin:autofix"'*) echo "team: admin:autofix already seated" ;;
+        *) "$BIN" team add admin:autofix --reports-to steward --scope host --decides triage \
+               || fail "team add failed. Check its diagnostic and retry this step."
+           echo "team: seated admin:autofix (decides triage)" ;;
+    esac
+    path=$("$BIN" approve rules path "$app") || fail "approve rules path failed. Check its diagnostic and retry this step."
+    if [ "$path" = none ]; then
+        "$BIN" approve rules init "$app" || fail "approve rules init failed. Check its diagnostic and retry this step."
+    else
+        echo "rules: $path already in force"
+    fi
+    ;;
+run|status)
+    dry=0
+    for a in "$@"; do case "$a" in --dry-run) dry=1 ;; *) usage ;; esac; done
+    policy=$("$BIN" approve rules show "$app" --json) || fail "approve rules show failed. Check the rules file it names and retry this step."
+    bugp=$(printf '%s' "$policy" | jqr '.triage.bug // "p1"')
+    featurep=$(printf '%s' "$policy" | jqr '.triage.feature // "p2"')
+    parks=$(printf '%s' "$policy" | jqr '(.triage.park // [])[] | "\(.tier):\(.kind)"')
+    list=$("$BIN" approve list --json) || fail "approve list failed. Check its diagnostic and retry this step."
+    items=$(printf '%s' "$list" | jqr --arg app "$app" '
+        (.approvals // [])[]
+        | select(.state == "pending" and (.need.kind // "") == "triage")
+        | select((.need.app // "") == $app)
+        | [.id, ((.need.refs // [])[] | select(startswith("todo:")) | ltrimstr("todo:")),
+           ((.need.labels // []) | join(",")), (.need.source // "")] | @tsv')
+    if [ -z "$items" ]; then
+        echo "queue: no pending triage requests for $app"
+        exit 0
+    fi
+    # The loop reads its items on fd 3, so a verb inside it that reads stdin
+    # cannot swallow the remaining items.
+    while IFS="$(printf '\t')" read -r req todo labels source <&3; do
+        [ -n "$todo" ] || continue
+        node=$("$BIN" todo show "$todo" --json) || fail "todo show $todo failed. Check its diagnostic and retry this step."
+        kind=$(printf '%s' "$node" | jqr 'select(.t? == "node") | .type // empty' | head -n 1)
+        title=$(printf '%s' "$node" | jqr 'select(.t? == "node") | .name // empty' | head -n 1)
+        [ -n "$kind" ] || kind=feature
+        case "$kind" in bug) prio=$bugp ;; *) prio=$featurep ;; esac
+        tier=
+        for t in visitor member owner; do
+            case ",$labels," in *",$t,"*) tier=$t ;; esac
+        done
+        if [ "$step" = status ]; then
+            echo "$todo $kind $prio tier=${tier:-?} req=$req $title"
+            continue
+        fi
+        set -- --kind triage --label "$kind"
+        [ -z "$tier" ] || set -- "$@" --tier "$tier"
+        [ -z "$source" ] || set -- "$@" --source "$source"
+        old_ifs=$IFS; IFS=,
+        for l in $labels; do [ -z "$l" ] || set -- "$@" --label "$l"; done
+        IFS=$old_ifs
+        verdict=$("$BIN" approve rules check "$app" "$@" --json) || fail "approve rules check failed. Check its diagnostic and retry this step."
+        allowed=$(printf '%s' "$verdict" | jqr '.allowed')
+        rule=$(printf '%s' "$verdict" | jqr '.rule_id // ""')
+        if [ "$allowed" = true ] && [ -n "$rule" ] && [ "$rule" != "no rule" ]; then
+            decision=delegate; why="rule $rule"
+        elif [ "$kind" = bug ]; then
+            decision=delegate; why="bug"
+        elif printf '%s\n' "$parks" | grep -Fxq "${tier:-?}:$kind"; then
+            decision=park; why="park ${tier}:$kind"
+        else
+            decision=escalate; why=$(printf '%s' "$verdict" | jqr '.cause // "no rule"')
+        fi
+        note="team-triage: $decision $todo ($kind, $prio) for $app: $why"
+        if [ "$dry" = 1 ]; then
+            echo "dry-run: would $decision $todo ($kind, $prio) req=$req: $why"
+            continue
+        fi
+        "$BIN" todo edit "$todo" --priority "$prio" || fail "todo edit $todo failed. Check its diagnostic and retry this step."
+        case "$decision" in
+            delegate)
+                "$BIN" shape wish "$app" --todo "$todo" --source feed || fail "shape wish $app failed. Check its diagnostic and retry this step."
+                "$BIN" approve allow "$req" --reason "$note" || fail "approve allow $req failed. Check its diagnostic and retry this step." ;;
+            park)
+                "$BIN" approve allow "$req" --reason "$note" || fail "approve allow $req failed. Check its diagnostic and retry this step." ;;
+            escalate) : ;;
+        esac
+        body=$(printf '%s' "$node" | jqr 'select(.t? == "node") | .attrs.body // empty')
+        printf '%s\n\n[triage] %s\n' "$body" "$note" | "$BIN" todo edit "$todo" --note - \
+            || fail "recording the decision on $todo failed. Check its diagnostic and retry this step."
+        echo "$decision $todo ($kind, $prio) req=$req: $why"
+    done 3<<ITEMS
+$items
+ITEMS
+    ;;
+*) usage ;;
+esac
