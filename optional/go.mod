@@ -47,8 +47,9 @@ require (
 	github.com/pjbgf/sha1cd v0.7.0 // indirect
 	github.com/power-devops/perfstat v0.0.0-20240221224432-82ca36839d55 // indirect
 	github.com/qiangli/gfy v0.0.0-20261121101804-aab4f6fad5be // indirect
-	github.com/qiangli/yoke/pkg/core v0.0.0-20261208180924-2ae8bc5105db // indirect
-	github.com/qiangli/yoke/pkg/provider v0.0.0-20261208180924-2ae8bc5105db // indirect
+	github.com/qiangli/yoke/pkg/core v0.0.0-20261208182749-bd1fd2f320ea // indirect
+	github.com/qiangli/yoke/pkg/oci v0.0.0-20261208182749-bd1fd2f320ea // indirect
+	github.com/qiangli/yoke/pkg/provider v0.0.0-20261208182749-bd1fd2f320ea // indirect
 	github.com/richardlehane/mscfb v1.0.8 // indirect
 	github.com/richardlehane/msoleps v1.0.6 // indirect
 	github.com/robfig/cron/v3 v3.0.1 // indirect
@@ -169,7 +170,7 @@ require (
 	github.com/qiangli/bash v0.0.0-20261204231255-9b47c19eda73
 	github.com/qiangli/bashy/custom v0.0.0-00010101000000-000000000000
 	github.com/qiangli/coreutils v0.0.0-20261208175013-0894b66d6ffe
-	github.com/qiangli/yoke v0.0.0-20261208180924-2ae8bc5105db
+	github.com/qiangli/yoke v0.0.0-20261208182749-bd1fd2f320ea
 	github.com/spf13/cobra v1.10.2
 	github.com/spf13/pflag v1.0.10
 )
