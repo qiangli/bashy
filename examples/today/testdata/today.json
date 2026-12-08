@@ -3,6 +3,42 @@
   "owner": "p-fixture-owner",
   "generated_at": "2026-12-08T16:00:00Z",
   "last_seen": "2026-12-08T08:00:00Z",
+  "status": [
+    {
+      "id": "machines",
+      "label": "Machines",
+      "value": "2 of 2 online",
+      "next": "bashy steward dashboard"
+    },
+    {
+      "id": "agents",
+      "label": "Agents working",
+      "value": "3",
+      "next": "bashy weave list"
+    },
+    {
+      "id": "waiting",
+      "label": "Waiting on you",
+      "value": "1",
+      "next": "bashy approve list"
+    }
+  ],
+  "controls": {
+    "steer": {
+      "label": "Tell your agents",
+      "hint": "Say what you want in your own words",
+      "command": "bashy chat send steward \"REQUEST\""
+    },
+    "go": {
+      "label": "Resume",
+      "command": "bashy weave resume"
+    },
+    "stop": {
+      "label": "Stop all my agents",
+      "command": "bashy weave pause",
+      "undo": "bashy weave resume"
+    }
+  },
   "sections": [
     {
       "id": "needs_you",
@@ -16,8 +52,14 @@
           "summary": "Your agent recommends yes: cheapest of three offers, pickup Friday.",
           "next": "bashy approve show req-1",
           "answers": [
-            {"label": "Yes", "command": "bashy approve allow req-1"},
-            {"label": "No", "command": "bashy approve deny req-1"}
+            {
+              "label": "Yes",
+              "command": "bashy approve allow req-1"
+            },
+            {
+              "label": "No",
+              "command": "bashy approve deny req-1"
+            }
           ]
         }
       ]
