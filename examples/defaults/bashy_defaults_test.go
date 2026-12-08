@@ -16,6 +16,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -148,6 +149,7 @@ case "$1 $2" in
     : > "$src/examples/apps/apps.bsh"
     mkdir -p "$src/examples/today"
     : > "$src/examples/today/today.bsh"
+    printf '<main>Today</main>' > "$src/examples/today/card.html"
     : > "$src/examples/toolbox/toolbox.bsh"
     : > "$src/examples/apps/sources.yaml"
     : > "$src/examples/apps/starters.yaml"
@@ -212,7 +214,7 @@ func (f *fixture) run(args ...string) (string, int) {
 	cmd := exec.CommandContext(ctx, f.bin, append([]string{"--bashsharp", f.script}, args...)...)
 	cmd.Env = append(os.Environ(),
 		"BASHY_HOME="+f.home, "HOME="+filepath.Dir(f.home), "BASHY_HINTS=off",
-		"BASHY_DEFAULTS_BASHY_BIN="+f.fake, "FAKE_LOG="+f.log, "FAKE_REG="+f.reg)
+		"BASHY_DEFAULTS_BASHY_BIN="+f.fake, "FAKE_LOG="+f.log, "FAKE_REG="+f.reg, "BASHY_COMMANDS_DIR="+filepath.Join(f.reg, "commands"))
 	cmd.Env = append(cmd.Env, f.extraEnv...)
 	cmd.Dir = filepath.Dir(f.home)
 	out, err := cmd.CombinedOutput()
@@ -291,6 +293,15 @@ func TestApplyFetchesRegistersAndReports(t *testing.T) {
 		if got, want := f.registered(name), f.pin(rel); got != want {
 			t.Errorf("%s exec = %q, want %q", name, got, want)
 		}
+	}
+	if !slices.ContainsFunc(strings.Split(f.calls(), "\n"), func(call string) bool {
+		return strings.HasPrefix(call, "commands add today ") && strings.HasSuffix(call, "--set ui=card.html")
+	}) {
+		t.Error("Today registration missing its view")
+	}
+	card, err := os.ReadFile(filepath.Join(f.reg, "commands", "card.html"))
+	if err != nil || string(card) != "<main>Today</main>" {
+		t.Fatalf("installed Today view = %q, err = %v", card, err)
 	}
 	// Service verbs pass their open role as the door's first fixed argument.
 	for name, role := range map[string]string{"chrome-open": "open", "plan": "plan", "image": "image.generate", "narrate": "narrate", "song": "song", "animate": "animate", "translate": "translate"} {

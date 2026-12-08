@@ -1,0 +1,97 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Today</title><style>body{font:15px system-ui,sans-serif;margin:16px;color:#202328}section{margin:18px 0}article{padding:9px 0;border-bottom:1px solid #ddd}p{margin:5px 0}button{margin:4px;padding:6px 10px}</style></head><body><h1>Today</h1><main id="page"></main><p id="status" role="status"></p><script>
+'use strict';
+let seq = 0;
+const pending = new Map();
+const status = document.getElementById('status');
+
+function send(message) {
+  parent.postMessage({jsonrpc: '2.0', ...message}, '*');
+}
+
+function rpc(method, params) {
+  return new Promise((resolve, reject) => {
+    const id = ++seq;
+    pending.set(id, {resolve, reject});
+    send({id, method, params});
+  });
+}
+
+async function today(args) {
+  const result = await rpc('tools/call', {name: 'today', arguments: {args}});
+  if (result.isError) {
+    throw Error(result.structuredContent?.stderr || result.content.map(part => part.text).join('\n'));
+  }
+  return result.structuredContent;
+}
+
+function addText(parentNode, tag, value) {
+  const child = document.createElement(tag);
+  child.textContent = value;
+  parentNode.append(child);
+}
+
+function render(doc) {
+  const page = document.getElementById('page');
+  page.replaceChildren();
+  for (const section of doc.sections) {
+    const node = document.createElement('section');
+    addText(node, 'h2', section.title);
+    for (const item of section.items) {
+      const row = document.createElement('article');
+      addText(row, 'h3', item.title);
+      addText(row, 'p', item.summary);
+      addText(row, 'p', item.next);
+      for (const answer of item.answers || []) {
+        const match = /^bashy approve (allow|deny) /.exec(answer.command);
+        if (!match || !item.id.startsWith('approve:')) continue;
+        const id = item.id.slice('approve:'.length);
+        const button = document.createElement('button');
+        button.textContent = answer.label;
+        button.onclick = async () => {
+          const buttons = row.querySelectorAll('button');
+          for (const choice of buttons) choice.disabled = true;
+          try {
+            await today(['answer', id, match[1], '--json']);
+            status.textContent = 'Answered';
+            render(await today(['--json']));
+          } catch (error) {
+            status.textContent = String(error);
+          } finally {
+            for (const choice of buttons) choice.disabled = false;
+          }
+        };
+        row.append(button);
+      }
+      node.append(row);
+    }
+    page.append(node);
+  }
+  if (doc.limited) addText(page, 'p', doc.limited_reason);
+  addText(page, 'p', doc.caught_up);
+}
+
+window.addEventListener('message', event => {
+  if (event.source !== parent) return;
+  const message = event.data;
+  if (message?.jsonrpc !== '2.0') return;
+  if (pending.has(message.id)) {
+    const handler = pending.get(message.id);
+    pending.delete(message.id);
+    if (message.error) handler.reject(Error(message.error.message));
+    else handler.resolve(message.result);
+  } else if (message.method === 'ping' || message.method === 'ui/resource-teardown') {
+    send({id: message.id, result: {}});
+  }
+});
+
+async function initialize() {
+  await rpc('ui/initialize', {
+    appInfo: {name: 'Today', version: '1'},
+    appCapabilities: {},
+    protocolVersion: '2026-01-26'
+  });
+  send({method: 'ui/notifications/initialized'});
+  render(await today(['--json']));
+}
+initialize().catch(error => { status.textContent = String(error); });
+</script></body></html>

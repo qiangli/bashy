@@ -291,6 +291,8 @@ github.com/qiangli/yoke v0.0.0-20261208085835-da837f3768fc h1:1/41SHHJI/l+IUPHby
 github.com/qiangli/yoke v0.0.0-20261208085835-da837f3768fc/go.mod h1:AfsaUUslfTZvAD6eQUUkwKca5Y+96WYKkwxhbv8N75I=
 github.com/qiangli/yoke v0.0.0-20261208091917-559b80e8839f h1:+14CD/PHatE6iYB7xSRpF70ZAXW4G+aqaUaVUX8MS48=
 github.com/qiangli/yoke v0.0.0-20261208091917-559b80e8839f/go.mod h1:AfsaUUslfTZvAD6eQUUkwKca5Y+96WYKkwxhbv8N75I=
+github.com/qiangli/yoke v0.0.0-20261208175416-0b4b274942e0 h1:2Oq+OzbMAepcE81hFojWsuPt/XOka4lSZBpI6lM2TfQ=
+github.com/qiangli/yoke v0.0.0-20261208175416-0b4b274942e0/go.mod h1:AfsaUUslfTZvAD6eQUUkwKca5Y+96WYKkwxhbv8N75I=
 github.com/qiangli/yoke/external/go-billy v0.0.0-20261207232920-f5bfbb007ca5 h1:FmRuXgb9+95aS/FgzbbiFYP2SOBvsJSHSTSGwvmOuN0=
 github.com/qiangli/yoke/external/go-billy v0.0.0-20261207232920-f5bfbb007ca5/go.mod h1:Q0Q5T6VFoIzC2QCjcH2DnKhvD6lvneoJKxG0TYasq8E=
 github.com/qiangli/yoke/external/runewidth v0.0.0-20261207232920-f5bfbb007ca5 h1:Pu+b/B0IJe4cpL2UNpEywS8/i0PrnjnqdYc8+O+2pcg=
@@ -313,6 +315,8 @@ github.com/qiangli/yoke/pkg/core v0.0.0-20261208085835-da837f3768fc h1:OK8MmnvUE
 github.com/qiangli/yoke/pkg/core v0.0.0-20261208085835-da837f3768fc/go.mod h1:GkHThG3k0Zgeals9RK1KURix9mMr6tF4uUWG39R8QUU=
 github.com/qiangli/yoke/pkg/core v0.0.0-20261208091917-559b80e8839f h1:EoUhjC/rmaBBoRgeNF7p1lUVX2h5N3Cnu/LEHYHnfhs=
 github.com/qiangli/yoke/pkg/core v0.0.0-20261208091917-559b80e8839f/go.mod h1:GkHThG3k0Zgeals9RK1KURix9mMr6tF4uUWG39R8QUU=
+github.com/qiangli/yoke/pkg/core v0.0.0-20261208175416-0b4b274942e0 h1:b9Z7hGD46WxGR5dqR1KpkTZ/T0v7/OZLcUK4VQteXBc=
+github.com/qiangli/yoke/pkg/core v0.0.0-20261208175416-0b4b274942e0/go.mod h1:GkHThG3k0Zgeals9RK1KURix9mMr6tF4uUWG39R8QUU=
 github.com/qiangli/yoke/pkg/llmgw v0.0.0-20261207232920-f5bfbb007ca5 h1:50IWLLrETkdebkhTtEzB/c98J9QKeW744U9hPAo9La0=
 github.com/qiangli/yoke/pkg/llmgw v0.0.0-20261207232920-f5bfbb007ca5/go.mod h1:qnFfvTf2RU1yod0Evh3RtVf799b0NcSp76lX3qELSa4=
 github.com/qiangli/yoke/pkg/oci v0.0.0-20261207232920-f5bfbb007ca5 h1:Sh9dyWWY7Ys0RMI1z0fewXMyaexF+B3HyWzqyNUsr70=

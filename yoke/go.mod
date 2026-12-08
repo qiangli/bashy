@@ -166,7 +166,7 @@ require (
 	github.com/prometheus/statsd_exporter v0.29.0 // indirect
 	github.com/qiangli/bash v0.0.0-20261204231255-9b47c19eda73 // indirect
 	github.com/qiangli/bonsai v0.0.0-20261123172747-32d78887eb27 // indirect
-	github.com/qiangli/yoke/pkg/core v0.0.0-20261208091917-559b80e8839f // indirect
+	github.com/qiangli/yoke/pkg/core v0.0.0-20261208175416-0b4b274942e0 // indirect
 	github.com/qiangli/yoke/pkg/llmgw v0.0.0-20261208091917-559b80e8839f // indirect
 	github.com/qiangli/yoke/pkg/provider v0.0.0-20261208091917-559b80e8839f // indirect
 	github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec // indirect
@@ -325,7 +325,7 @@ require (
 	github.com/itchyny/gojq v0.12.19
 	github.com/qiangli/coreutils v0.0.0-20261206160644-abfd15727a7a
 	github.com/qiangli/gfy v0.0.0-20261121101804-aab4f6fad5be
-	github.com/qiangli/yoke v0.0.0-20261208091917-559b80e8839f
+	github.com/qiangli/yoke v0.0.0-20261208175416-0b4b274942e0
 	github.com/rjeczalik/notify v0.9.3
 	github.com/spf13/cobra v1.10.2
 	github.com/spf13/pflag v1.0.10

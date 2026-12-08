@@ -53,7 +53,7 @@ func mcpRegisteredSchema(args *fleet.CommandSchema) *tool.ArgSchema {
 	return schema
 }
 
-func mcpRegisteredCommands() []yokemcp.RegisteredCommand {
+func mcpRegisteredCommands() ([]yokemcp.RegisteredCommand, error) {
 	// The shell's directory fingerprint detects adds/removals. Force a reload
 	// here as well so an in-place YAML edit updates the schema and dispatch rung.
 	registeredMu.Lock()
@@ -62,8 +62,16 @@ func mcpRegisteredCommands() []yokemcp.RegisteredCommand {
 	var out []yokemcp.RegisteredCommand
 	for _, rec := range registeredCommands() {
 		name := rec.Name
+		html, err := rec.ReadUI()
+		if err != nil {
+			return nil, err
+		}
+		var view *yokemcp.CommandUI
+		if rec.UI != "" {
+			view = &yokemcp.CommandUI{HTML: html}
+		}
 		out = append(out, yokemcp.RegisteredCommand{
-			Name: name, Synopsis: rec.Synopsis, Usage: rec.Long,
+			Name: name, Synopsis: rec.Synopsis, Usage: rec.Long, UI: view,
 			Effects: slices.Clone(rec.Effects), OS: slices.Clone(rec.OS), Schema: mcpRegisteredSchema(rec.Args),
 			Run: func(ctx context.Context, argv []string, stdin, dir string) (string, string, int) {
 				// Quote every word; shell metacharacters in structured arguments are data.
@@ -87,7 +95,7 @@ func mcpRegisteredCommands() []yokemcp.RegisteredCommand {
 			},
 		})
 	}
-	return out
+	return out, nil
 }
 
 // os.ReadDir sorts names. Include each file's mtime, since editing a record

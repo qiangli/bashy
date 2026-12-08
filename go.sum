@@ -1101,6 +1101,8 @@ github.com/qiangli/ycode/examples/genie v0.0.0-20261208143137-3810728b9531 h1:vk
 github.com/qiangli/ycode/examples/genie v0.0.0-20261208143137-3810728b9531/go.mod h1:x6GayEqdfjk/3fNlF26YJD4sAEZo7RIC8TAdqcntvu4=
 github.com/qiangli/yoke v0.0.0-20261208142842-46b165df87a1 h1:nAjdhTPaxZ+Sa8EIcmi6wJ/2OfSSoansIVFTfsy9VZ0=
 github.com/qiangli/yoke v0.0.0-20261208142842-46b165df87a1/go.mod h1:AfsaUUslfTZvAD6eQUUkwKca5Y+96WYKkwxhbv8N75I=
+github.com/qiangli/yoke v0.0.0-20261208175416-0b4b274942e0 h1:2Oq+OzbMAepcE81hFojWsuPt/XOka4lSZBpI6lM2TfQ=
+github.com/qiangli/yoke v0.0.0-20261208175416-0b4b274942e0/go.mod h1:AfsaUUslfTZvAD6eQUUkwKca5Y+96WYKkwxhbv8N75I=
 github.com/qiangli/yoke/external/go-billy v0.0.0-20261207232920-f5bfbb007ca5 h1:FmRuXgb9+95aS/FgzbbiFYP2SOBvsJSHSTSGwvmOuN0=
 github.com/qiangli/yoke/external/go-billy v0.0.0-20261207232920-f5bfbb007ca5/go.mod h1:Q0Q5T6VFoIzC2QCjcH2DnKhvD6lvneoJKxG0TYasq8E=
 github.com/qiangli/yoke/external/multierror v0.0.0-20261207232920-f5bfbb007ca5 h1:ePe77hHu0J+Dr52KWTrq+NDmBR4ODF+W0dcUe92j5JQ=
@@ -1113,6 +1115,8 @@ github.com/qiangli/yoke/external/securejoin v0.0.0-20261207232920-f5bfbb007ca5 h
 github.com/qiangli/yoke/external/securejoin v0.0.0-20261207232920-f5bfbb007ca5/go.mod h1:wz56MWzWglqLR8cYd6rDw6atLTts3Krdq2ZWwzhmjyI=
 github.com/qiangli/yoke/pkg/core v0.0.0-20261208142842-46b165df87a1 h1:HppJm/7+qmnVNSw3VXptgJNnF10+4uTPCOOjB0KiiBA=
 github.com/qiangli/yoke/pkg/core v0.0.0-20261208142842-46b165df87a1/go.mod h1:GkHThG3k0Zgeals9RK1KURix9mMr6tF4uUWG39R8QUU=
+github.com/qiangli/yoke/pkg/core v0.0.0-20261208175416-0b4b274942e0 h1:b9Z7hGD46WxGR5dqR1KpkTZ/T0v7/OZLcUK4VQteXBc=
+github.com/qiangli/yoke/pkg/core v0.0.0-20261208175416-0b4b274942e0/go.mod h1:GkHThG3k0Zgeals9RK1KURix9mMr6tF4uUWG39R8QUU=
 github.com/qiangli/yoke/pkg/llmgw v0.0.0-20261208142842-46b165df87a1 h1:StfQjfwKc7Fgngs2/ndm4wYt6tXHGL2ahjtC0hi5ikY=
 github.com/qiangli/yoke/pkg/llmgw v0.0.0-20261208142842-46b165df87a1/go.mod h1:qnFfvTf2RU1yod0Evh3RtVf799b0NcSp76lX3qELSa4=
 github.com/qiangli/yoke/pkg/oci v0.0.0-20261208142842-46b165df87a1 h1:7t12b7U6I8EtEumU91K8zET4Xvw3ywIBPYpxxASG1rQ=

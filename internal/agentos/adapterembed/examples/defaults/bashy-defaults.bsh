@@ -309,6 +309,12 @@ cmd_apply() {
             set -- "$@" --set "effects.$i=$e"
             i=$((i + 1))
         done
+        if [ "$name" = today ] && [ -f "$src/examples/today/card.html" ]; then
+            command_dir=${BASHY_COMMANDS_DIR:-${BASHY_FLEET_DIR:-$HOME/.config/bashy}/commands}
+            mkdir -p -- "$command_dir" && cp -- "$src/examples/today/card.html" "$command_dir/card.html" ||
+                fail "cannot install the Today view in $command_dir. Check permissions and run bashy-defaults apply" 1
+            set -- "$@" --set ui=card.html
+        fi
         "$(bashy_bin)" commands add "$name" "$@" >/dev/null || fail "cannot register $name" 1
         echo "$PROG: $name: registered from the source pin"
         if [ "$name" = today ] && ! "$(bashy_bin)" app show today >/dev/null 2>&1; then

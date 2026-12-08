@@ -373,7 +373,11 @@ func detailedHelpMCPTool(name string, entry atlas.Entry) (*mcpsdk.Tool, error) {
 func helpMCPTool(name string, entry atlas.Entry) (*mcpsdk.Tool, error) {
 	command := mcpVerbCommand(name, entry)
 	// Registered commands carry richer schemas; retain the server's adapter.
-	for _, registered := range mcpRegisteredCommands() {
+	commands, err := mcpRegisteredCommands()
+	if err != nil {
+		return nil, err
+	}
+	for _, registered := range commands {
 		if registered.Name == name {
 			command = registered
 			break

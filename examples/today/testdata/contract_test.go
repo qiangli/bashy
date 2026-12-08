@@ -219,3 +219,38 @@ func TestGroupUsesOnlyGroupSources(t *testing.T) {
 		t.Fatalf("personal seen advanced the team mark: %s", &buf)
 	}
 }
+
+func TestTodayAnswer(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("BASHY_HOME", t.TempDir())
+	t.Setenv("BASHY_AGENT", "owner")
+	now, _ := time.Parse(time.RFC3339, at)
+	var applied [][]string
+	calls := func(args ...string) ([]byte, error) {
+		if len(args) == 3 && args[0] == "approve" && args[1] != "list" {
+			applied = append(applied, args)
+			return []byte("Approval recorded"), nil
+		}
+		return fake(args...)
+	}
+
+	var out bytes.Buffer
+	err := run([]string{"answer", "missing", "deny", "--json"}, &out, calls, now)
+	if err == nil || !strings.Contains(err.Error(), "not on the current page") || !strings.Contains(err.Error(), "bashy today") || len(applied) != 0 {
+		t.Fatalf("missing approval: err=%v, applied=%v", err, applied)
+	}
+	if err := run([]string{"answer", "req-1", "allow", "--json"}, &out, calls, now); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(applied, [][]string{{"approve", "allow", "req-1"}}) || !json.Valid(out.Bytes()) {
+		t.Fatalf("applied=%v, output=%q", applied, out.String())
+	}
+
+	out.Reset()
+	if err := run([]string{"seen"}, &out, calls, now); err != nil {
+		t.Fatal(err)
+	}
+	if err := run([]string{"answer", "req-1", "deny"}, &out, calls, now); err == nil || len(applied) != 1 {
+		t.Fatalf("approval before last-seen mark: err=%v, applied=%v", err, applied)
+	}
+}

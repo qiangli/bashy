@@ -6,6 +6,8 @@ description: Catch up on what changed since you last looked.
 ---
 Run `bashy today --json` for the dhnt.today/v1 document, `bashy today` for
 its terminal view, or `bashy today seen` after looking to move the local mark.
+Run `bashy today answer ID allow|deny [--json]` for an approval still on
+the personal page. Use the approval ID from its answer command.
 Open the registered personal app with `bashy app`, and request a personal
 candidate with `bashy shape wish today "WISH"`.
 Use `bashy today --group GROUP --json` for the matching team-space view.

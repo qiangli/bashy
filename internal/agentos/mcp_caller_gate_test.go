@@ -151,7 +151,10 @@ func TestMCPIdentityRegistryReserved(t *testing.T) {
 		writeRecord(t, fleet.Command{Name: name, Synopsis: "fixture", Exec: []string{"fixture"}})
 	}
 	for _, outpost := range []bool{true, false} {
-		commands := mcpIdentityRegistry(outpost)()
+		commands, err := mcpIdentityRegistry(outpost)()
+		if err != nil {
+			t.Fatal(err)
+		}
 		for _, name := range []string{"offer_ledger", "list_tools", "future_tool"} {
 			found := slices.ContainsFunc(commands, func(command yokemcp.RegisteredCommand) bool {
 				return command.Name == name

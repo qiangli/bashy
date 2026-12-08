@@ -4,7 +4,7 @@ go 1.27.0
 
 toolchain go1.27.4
 
-require github.com/qiangli/yoke v0.0.0-20261208091917-559b80e8839f
+require github.com/qiangli/yoke v0.0.0-20261208175416-0b4b274942e0
 
 require (
 	contrib.go.opencensus.io/exporter/prometheus v0.4.2 // indirect
@@ -110,7 +110,7 @@ require (
 	github.com/qiangli/bonsai v0.0.0-20261123172747-32d78887eb27 // indirect
 	github.com/qiangli/coreutils v0.0.0-20261206160644-abfd15727a7a // indirect
 	github.com/qiangli/gfy v0.0.0-20261121101804-aab4f6fad5be // indirect
-	github.com/qiangli/yoke/pkg/core v0.0.0-20261208091917-559b80e8839f // indirect
+	github.com/qiangli/yoke/pkg/core v0.0.0-20261208175416-0b4b274942e0 // indirect
 	github.com/qiangli/yoke/pkg/llmgw v0.0.0-20261208091917-559b80e8839f // indirect
 	github.com/qiangli/yoke/pkg/oci v0.0.0-20261208091917-559b80e8839f // indirect
 	github.com/qiangli/yoke/pkg/provider v0.0.0-20261208091917-559b80e8839f // indirect

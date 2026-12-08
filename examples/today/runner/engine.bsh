@@ -362,6 +362,34 @@ func (c *composer) compose(now time.Time, owner, reader, group string) document 
 	return doc
 }
 
+func (c *composer) applyAnswer(w io.Writer, id, decision string, asJSON bool) error {
+	args := []string{"approve", decision, id}
+	command := "bashy approve " + decision + " " + quote(id)
+	for _, entry := range c.approvals("") {
+		if !slices.ContainsFunc(entry.Answers, func(a answer) bool { return a.Command == command }) {
+			continue
+		}
+		output, err := c.run(args...)
+		if err != nil {
+			return fmt.Errorf("approval %q failed: %w. Run bashy today to refresh the available answers", id, err)
+		}
+		if asJSON {
+			if err := json.NewEncoder(w).Encode(map[string]string{"id": id, "decision": decision, "output": string(output)}); err != nil {
+				return fmt.Errorf("cannot print the recorded answer: %w. Run bashy approve show %s", err, quote(id))
+			}
+			return nil
+		}
+		if _, err := w.Write(output); err != nil {
+			return fmt.Errorf("cannot print the recorded answer: %w. Run bashy approve show %s", err, quote(id))
+		}
+		return nil
+	}
+	if len(c.errs) != 0 {
+		return errors.New(strings.Join(c.errs, "\n"))
+	}
+	return fmt.Errorf("answer %s for approval %q is not on the current page. Run bashy today to see available answers", decision, id)
+}
+
 func terminal(w io.Writer, doc document) {
 	index, choice := 0, 0
 	for _, section := range doc.Sections {
@@ -435,7 +463,7 @@ func saveState(path, value string) error {
 
 var groupName = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
 
-const usage = "Usage: bashy today [--group GROUP] [--json] | bashy today seen | bashy today install [--group GROUP [--host HOST] | --defaults-from GROUP]"
+const usage = "Usage: bashy today [--group GROUP] [--json] | bashy today answer ID allow|deny [--json] | bashy today seen | bashy today install [--group GROUP [--host HOST] | --defaults-from GROUP]"
 
 func install(home, userHome, group, host string, calls func(...string) ([]byte, error)) error {
 	name := "today"
@@ -532,8 +560,15 @@ func seedApp(dir, path, home, userHome, group, host string) error {
 
 func run(args []string, w io.Writer, calls func(...string) ([]byte, error), now time.Time) error {
 	mode := "show"
+	var id, decision string
 	if len(args) > 0 && (args[0] == "install" || args[0] == "seen") {
 		mode, args = args[0], args[1:]
+	}
+	if len(args) > 0 && args[0] == "answer" {
+		if len(args) < 3 || args[1] == "" || (args[2] != "allow" && args[2] != "deny") {
+			return errors.New("answer requires an approval ID and allow or deny. Run bashy today --help")
+		}
+		mode, id, decision, args = "answer", args[1], args[2], args[3:]
 	}
 	flags := flag.NewFlagSet("today", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
@@ -550,7 +585,8 @@ func run(args []string, w io.Writer, calls func(...string) ([]byte, error), now 
 	if flags.NArg() != 0 || (*group != "" && (!groupName.MatchString(*group) || *group == "today")) ||
 		(*defaults != "" && (!groupName.MatchString(*defaults) || *defaults == "today" || *group != "")) ||
 		(*host != "" && (mode != "install" || *group == "")) ||
-		(*defaults != "" && mode != "install") || (*asJSON && mode != "show") {
+		(*defaults != "" && mode != "install") || (*asJSON && mode != "show" && mode != "answer") ||
+		(mode == "answer" && *group != "") {
 		return errors.New("invalid arguments. Run bashy today --help")
 	}
 	userHome, err := os.UserHomeDir()
@@ -601,6 +637,9 @@ func run(args []string, w io.Writer, calls func(...string) ([]byte, error), now 
 		return fmt.Errorf("%w. Check permissions and run bashy today", err)
 	}
 	c := composer{run: calls, since: since}
+	if mode == "answer" {
+		return c.applyAnswer(w, id, decision, *asJSON)
+	}
 	owner := "owner"
 	if data, err := calls("profile", "show", "--json"); err == nil {
 		var profile struct{ Profile struct{ ID string } }

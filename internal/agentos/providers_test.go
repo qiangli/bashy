@@ -40,7 +40,11 @@ func TestProvidersCLIAndMCPDiscovery(t *testing.T) {
 		t.Fatalf("selected = %+v, %v", selected, err)
 	}
 	names := map[string]bool{}
-	for _, c := range mcpRegisteredCommands() {
+	commands, err := mcpRegisteredCommands()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range commands {
 		names[c.Name] = true
 	}
 	for _, name := range []string{"plan", "image"} {
@@ -48,7 +52,7 @@ func TestProvidersCLIAndMCPDiscovery(t *testing.T) {
 			t.Fatalf("MCP missing %s", name)
 		}
 	}
-	definitions, err := mcpToolDefinitions(yokemcp.Options{Registered: mcpRegisteredCommands})
+	definitions, err := mcpToolDefinitions(yokemcp.Options{Registered: func() []yokemcp.RegisteredCommand { return commands }})
 	if err != nil {
 		t.Fatal(err)
 	}

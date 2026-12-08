@@ -76,10 +76,11 @@ func mcpCallerGate(outpost bool, relation func(*mcpsdk.CallToolRequest) string) 
 
 // An arbitrary registered runner must never replace a bounded handler by
 // choosing its name, including during a live registry refresh.
-func mcpIdentityRegistry(outpost bool) func() []yokemcp.RegisteredCommand {
-	return func() []yokemcp.RegisteredCommand {
-		return slices.DeleteFunc(mcpRegisteredCommands(), func(command yokemcp.RegisteredCommand) bool {
+func mcpIdentityRegistry(outpost bool) func() ([]yokemcp.RegisteredCommand, error) {
+	return func() ([]yokemcp.RegisteredCommand, error) {
+		commands, err := mcpRegisteredCommands()
+		return slices.DeleteFunc(commands, func(command yokemcp.RegisteredCommand) bool {
 			return mcpBoundedTool(command.Name, outpost)
-		})
+		}), err
 	}
 }

@@ -461,3 +461,59 @@ func TestMCPRegisteredWatcher(t *testing.T) {
 	}
 	waitDescription("")
 }
+
+func TestMCPRegisteredCommandUI(t *testing.T) {
+	dir := ringDir(t)
+	const name = "view-fixture"
+	const html = "<main>Fixture view</main>"
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("MCP_FIXTURE_HELPER", "1")
+	writeRecord(t, fleet.Command{
+		Name: name, Exec: []string{exe, "-test.run=^TestMCPRegisteredHelperProcess$", "--"},
+		Effects: []string{"exec"}, UI: "card.html",
+	})
+	if err := os.WriteFile(filepath.Join(dir, "card.html"), []byte(html), 0600); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cs, _ := mcpFrontClient(t, mcpTestOptions(t))
+	list, err := cs.ListTools(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const uri = "ui://bashy/" + name
+	found := false
+	for _, tool := range list.Tools {
+		if tool.Name == name {
+			ui, _ := tool.Meta["ui"].(map[string]any)
+			found = ui["resourceUri"] == uri
+		}
+	}
+	if !found {
+		t.Fatalf("%s missing _meta.ui.resourceUri %s", name, uri)
+	}
+	view, err := cs.ReadResource(ctx, &mcpsdk.ReadResourceParams{URI: uri})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(view.Contents) != 1 || view.Contents[0].Text != html || view.Contents[0].MIMEType != "text/html;profile=mcp-app" {
+		t.Fatalf("resource contents = %+v", view.Contents)
+	}
+	result, err := cs.CallTool(ctx, &mcpsdk.CallToolParams{Name: name, Arguments: map[string]any{"stdin": "view input"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, ok := result.StructuredContent.(map[string]any)
+	if result.IsError || !ok || data["stdin"] != "view input" || data["stdout"] != nil {
+		t.Fatalf("unexpected structured result: %+v", result)
+	}
+
+	if err := os.Remove(filepath.Join(dir, "card.html")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := mcpOptions("", "default"); err == nil || !strings.Contains(err.Error(), "card.html") {
+		t.Fatalf("missing view error = %v", err)
+	}
+}

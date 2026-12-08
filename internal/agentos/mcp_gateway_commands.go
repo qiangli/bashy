@@ -39,7 +39,11 @@ func registerGatewayCommandTools(srv *mcpsdk.Server) {
 				infos = append(infos, info)
 				seen[name] = true
 			}
-			for _, command := range mcpRegisteredCommands() {
+			commands, err := mcpRegisteredCommands()
+			if err != nil {
+				return nil, yokemcp.ListToolsOutput{}, err
+			}
+			for _, command := range commands {
 				if !seen[command.Name] {
 					infos = append(infos, yokemcp.ToolInfo{Name: command.Name, Synopsis: command.Synopsis, Usage: command.Usage})
 				}
@@ -49,7 +53,11 @@ func registerGatewayCommandTools(srv *mcpsdk.Server) {
 		})
 	mcpsdk.AddTool(srv, &mcpsdk.Tool{Name: "run_tool", Description: "Run one command on this host under its effect policy and audit."},
 		func(ctx context.Context, _ *mcpsdk.CallToolRequest, in yokemcp.RunToolInput) (*mcpsdk.CallToolResult, yokemcp.RunToolOutput, error) {
-			for _, command := range mcpRegisteredCommands() {
+			commands, err := mcpRegisteredCommands()
+			if err != nil {
+				return nil, yokemcp.RunToolOutput{}, err
+			}
+			for _, command := range commands {
 				if command.Name == in.Name && tool.Lookup(in.Name) == nil {
 					stdout, stderr, exit := gatewayRegisteredRun(ctx, command, in)
 					return nil, yokemcp.RunToolOutput{Stdout: stdout, Stderr: stderr, ExitCode: exit}, nil

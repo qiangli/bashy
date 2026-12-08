@@ -14,6 +14,7 @@ import (
 	"os/signal"
 	"slices"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -442,10 +443,26 @@ func mcpOptions(allow, profile string) (yokemcp.Options, error) {
 	return mcpOptionsWithRegistry(allow, profile, mcpRegisteredCommands)
 }
 
-func mcpOptionsWithRegistry(allow, profile string, registry func() []yokemcp.RegisteredCommand) (yokemcp.Options, error) {
+func mcpOptionsWithRegistry(allow, profile string, loadRegistry func() ([]yokemcp.RegisteredCommand, error)) (yokemcp.Options, error) {
 	grants, err := yokemcp.ParseAllow(allow)
 	if err != nil {
 		return yokemcp.Options{}, err
+	}
+	last, err := loadRegistry()
+	if err != nil {
+		return yokemcp.Options{}, err
+	}
+	var registryMu sync.Mutex
+	registry := func() []yokemcp.RegisteredCommand {
+		registryMu.Lock()
+		defer registryMu.Unlock()
+		commands, err := loadRegistry()
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "bashy mcp: refresh registered commands:", err)
+		} else {
+			last = commands
+		}
+		return slices.Clone(last)
 	}
 	opts := yokemcp.Options{Policy: &yokemcp.Policy{Allow: grants, Audit: mcpAudit()},
 		Registered: registry, RunScript: mcpRunScript}
@@ -486,7 +503,7 @@ func mcpOptionsWithRegistry(allow, profile string, registry func() []yokemcp.Reg
 		opts.Tools = slices.DeleteFunc(opts.Tools, func(name string) bool {
 			return name == "db_lifecycle" || name == "kb_memory" || name == "kb_memory_retrieve" || name == "kb_memory_index_sync" || name == "kb_memory_maintain"
 		})
-		for _, command := range registry() {
+		for _, command := range last {
 			if slices.Contains(selectedNames, command.Name) {
 				opts.Tools = slices.DeleteFunc(opts.Tools, func(name string) bool { return name == command.Name })
 			}
@@ -592,7 +609,6 @@ func mcpAudit() func(yokemcp.Record) {
 
 func runMCPStdio(ctx context.Context, srv *mcpsdk.Server, opts yokemcp.Options, maxOutput int, defaultTimeout time.Duration) error {
 	registerRoomCard(srv, roomCardForMode(false, false))
-	registerTodayCard(srv)
 	ctx, cancel := context.WithCancel(ctx)
 	sessions := registerMCPShells(ctx, srv, maxOutput, defaultTimeout)
 	watcher := watchMCPRegistered(ctx, srv, opts, 2*time.Second)
@@ -609,7 +625,6 @@ func runMCPStdio(ctx context.Context, srv *mcpsdk.Server, opts yokemcp.Options, 
 // over loopback-only stateless Streamable HTTP, until ctx is cancelled.
 func runMCPHTTP(ctx context.Context, srv *mcpsdk.Server, opts yokemcp.Options, maxOutput int, defaultTimeout time.Duration, listen string, outpost bool) error {
 	registerRoomCard(srv, roomCardForMode(outpost, false))
-	registerTodayCard(srv)
 	ctx, cancel := context.WithCancel(ctx)
 	sessions := registerMCPShells(ctx, srv, maxOutput, defaultTimeout)
 	watcher := watchMCPRegistered(ctx, srv, opts, 2*time.Second)
