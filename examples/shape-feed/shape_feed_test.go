@@ -164,6 +164,10 @@ case "$1" in
     printf '%s\n' "$*" >> "$GH_LOG"
     cat "$GH_FIXTURE"
     ;;
+  fetch)
+    printf '%s\n' "$*" >> "$HUB_LOG"
+    cat "$HUB_FIXTURE"
+    ;;
   *)
     echo "unexpected bashy call: $*" >&2
     exit 1
@@ -172,31 +176,35 @@ esac
 `
 
 type fixture struct {
-	t         *testing.T
-	realBin   string
-	script    string
-	wrapper   string
-	todoDir   string
-	wishLog   string
-	ghLog     string
-	ghFixture string
-	workDir   string
-	env       []string // extra environment for the script (FAKE_* knobs)
+	t          *testing.T
+	realBin    string
+	script     string
+	wrapper    string
+	todoDir    string
+	wishLog    string
+	ghLog      string
+	ghFixture  string
+	hubLog     string
+	hubFixture string
+	workDir    string
+	env        []string // extra environment for the script (FAKE_* knobs)
 }
 
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
 	root := t.TempDir()
 	f := &fixture{
-		t:         t,
-		realBin:   bashyBin(t),
-		script:    filepath.Join(moduleRoot(t), "examples", "shape-feed", "shape-feed.bsh"),
-		wrapper:   filepath.Join(root, "wrapbashy"),
-		todoDir:   filepath.Join(root, "todos"),
-		wishLog:   filepath.Join(root, "wish.log"),
-		ghLog:     filepath.Join(root, "gh.log"),
-		ghFixture: filepath.Join(root, "gh-issues.json"),
-		workDir:   filepath.Join(root, "work"),
+		t:          t,
+		realBin:    bashyBin(t),
+		script:     filepath.Join(moduleRoot(t), "examples", "shape-feed", "shape-feed.bsh"),
+		wrapper:    filepath.Join(root, "wrapbashy"),
+		todoDir:    filepath.Join(root, "todos"),
+		wishLog:    filepath.Join(root, "wish.log"),
+		ghLog:      filepath.Join(root, "gh.log"),
+		ghFixture:  filepath.Join(root, "gh-issues.json"),
+		hubLog:     filepath.Join(root, "hub.log"),
+		hubFixture: filepath.Join(root, "hub-feedback.json"),
+		workDir:    filepath.Join(root, "work"),
 	}
 	for _, d := range []string{f.todoDir, f.workDir} {
 		if err := os.MkdirAll(d, 0o755); err != nil {
@@ -224,6 +232,8 @@ func (f *fixture) run(args ...string) (string, int) {
 		"WISH_LOG="+f.wishLog,
 		"GH_LOG="+f.ghLog,
 		"GH_FIXTURE="+f.ghFixture,
+		"HUB_LOG="+f.hubLog,
+		"HUB_FIXTURE="+f.hubFixture,
 	)
 	cmd.Env = append(cmd.Env, f.env...)
 	if adapterDir != "" {
@@ -526,6 +536,105 @@ func TestShapeFeedOffSwitchFilesNothing(t *testing.T) {
 	}
 	if fileExists(f.wishLog) {
 		t.Fatal("off switch still called shape wish")
+	}
+}
+
+// The hub admin GET shape, as a file-source fixture: aggregated defect
+// records, one of them repeated, so dedupe by signature leaves two items.
+const adminFixture = `[
+  {"schema": "dhnt-defect-v1", "signature": "aaaaaaaaaaaaaaaa", "verb": "todo", "flags": [], "code": 1, "class": "exit", "cause": "todo add crashed", "os": "darwin", "arch": "arm64", "version": "v1", "count": 3, "first_seen": "2026-12-01T00:00:00Z", "last_seen": "2026-12-02T00:00:00Z"},
+  {"schema": "dhnt-defect-v1", "signature": "aaaaaaaaaaaaaaaa", "verb": "todo", "flags": [], "code": 1, "class": "exit", "cause": "todo add crashed", "os": "darwin", "arch": "arm64", "version": "v1", "count": 3, "first_seen": "2026-12-01T00:00:00Z", "last_seen": "2026-12-02T00:00:00Z"},
+  {"schema": "dhnt-defect-v1", "signature": "bbbbbbbbbbbbbbbb", "verb": "kb", "flags": [], "code": 2, "class": "exit", "cause": "kb search crashed", "os": "darwin", "arch": "arm64", "version": "v1", "count": 1, "first_seen": "2026-12-01T00:00:00Z", "last_seen": "2026-12-01T00:00:00Z"}
+]`
+
+func TestShapeFeedAdminFixturePreviewOnePerSignature(t *testing.T) {
+	f := newFixture(t)
+	out, code := f.run("form", "--source", "file:"+f.writeIssues(adminFixture))
+	if code != 0 {
+		t.Fatalf("admin preview exit %d:\n%s", code, out)
+	}
+	if !strings.Contains(out, "matched=2") || !strings.Contains(out, "would_file=2") {
+		t.Fatalf("expected one preview item per signature:\n%s", out)
+	}
+	if !strings.Contains(out, "signature=aaaaaaaaaaaaaaaa count=3") || !strings.Contains(out, "signature=bbbbbbbbbbbbbbbb count=1") {
+		t.Fatalf("preview missing signature/count lines:\n%s", out)
+	}
+	if got := f.listTodos(); len(got) != 0 {
+		t.Fatalf("preview filed %d todos, want 0", len(got))
+	}
+	if fileExists(f.wishLog) {
+		t.Fatal("preview invoked shape wish")
+	}
+	// A re-read previews the same two signatures and still files nothing.
+	out, code = f.run("form", "--source", "file:"+f.writeIssues(adminFixture))
+	if code != 0 || !strings.Contains(out, "matched=2") || !strings.Contains(out, "would_file=2") {
+		t.Fatalf("admin re-read exit %d:\n%s", code, out)
+	}
+	if got := f.listTodos(); len(got) != 0 {
+		t.Fatalf("re-read filed %d todos, want 0", len(got))
+	}
+}
+
+// Filing an aggregated defect needs a shipped verb that files with a given
+// signature and count over pkg/issue.File. None exists, so --apply stops,
+// names it, and files nothing.
+func TestShapeFeedAdminApplyStopsNamingMissingVerb(t *testing.T) {
+	f := newFixture(t)
+	out, code := f.run("form", "--source", "file:"+f.writeIssues(adminFixture), "--apply")
+	if code == 0 {
+		t.Fatalf("admin apply must stop, got exit 0:\n%s", out)
+	}
+	for _, want := range []string{"no shipped verb can file with a given signature and count", "bashy feedback request", "--signature", "--count", "nothing filed"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("STOP output missing %q:\n%s", want, out)
+		}
+	}
+	if got := f.listTodos(); len(got) != 0 {
+		t.Fatalf("STOP filed %d todos, want 0", len(got))
+	}
+	if fileExists(f.wishLog) {
+		t.Fatal("STOP still called shape wish")
+	}
+}
+
+func TestShapeFeedAdminOffSwitchRespected(t *testing.T) {
+	f := newFixture(t)
+	f.env = []string{"FAKE_AUTO=off"}
+	out, code := f.run("form", "--source", "file:"+f.writeIssues(adminFixture), "--apply")
+	if code != 0 || !strings.Contains(out, "unattended shaping is off") {
+		t.Fatalf("exit %d:\n%s", code, out)
+	}
+	if got := f.listTodos(); len(got) != 0 {
+		t.Fatalf("off switch filed %d todos", len(got))
+	}
+	if fileExists(f.wishLog) {
+		t.Fatal("off switch still called shape wish")
+	}
+}
+
+func TestShapeFeedHubFeedbackSource(t *testing.T) {
+	f := newFixture(t)
+	if err := os.WriteFile(f.hubFixture, []byte(adminFixture), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	f.env = []string{"SHAPE_FEED_HUB_URL=https://hub.example.test", "SHAPE_FEED_HUB_TOKEN=test-token"}
+	out, code := f.run("form", "--source", "hub-feedback")
+	if code != 0 {
+		t.Fatalf("hub preview exit %d:\n%s", code, out)
+	}
+	if !strings.Contains(out, "matched=2") || !strings.Contains(out, "would_file=2") {
+		t.Fatalf("unexpected hub preview:\n%s", out)
+	}
+	hubCalls, err := os.ReadFile(f.hubLog)
+	if err != nil {
+		t.Fatalf("missing hub log: %v", err)
+	}
+	wantHub := "fetch -f -t test-token https://hub.example.test/api/v1/admin/feedback"
+	if strings.TrimSpace(string(hubCalls)) != wantHub {
+		t.Fatalf("hub call = %q, want %q", strings.TrimSpace(string(hubCalls)), wantHub)
+	}
+	if got := f.listTodos(); len(got) != 0 {
+		t.Fatalf("hub preview filed %d todos, want 0", len(got))
 	}
 }
 

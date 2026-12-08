@@ -4,6 +4,7 @@
 #
 #   shape-feed APP --source gh:OWNER/REPO#LABEL [--owner LOGIN] [--agent TOOL:MODEL] [--apply]
 #   shape-feed APP --source file:PATH[#LABEL] [--owner LOGIN] [--agent TOOL:MODEL] [--apply]
+#   shape-feed APP --source hub-feedback [--agent TOOL:MODEL] [--apply]
 #
 # Preview by default; pass --apply to file new todos, call
 # `bashy shape wish APP --todo ID --source feed:ID` and activate a verified candidate.
@@ -31,6 +32,7 @@ reverts it).
 ```sh
 shape-feed APP --source gh:OWNER/REPO#LABEL [--owner LOGIN] [--apply]
 shape-feed APP --source file:PATH[#LABEL] [--owner LOGIN] [--apply]
+shape-feed APP --source hub-feedback [--apply]
 ```
 
 - **Preview by default**: without `--apply`, prints what would be filed and
@@ -56,7 +58,26 @@ shape-feed APP --source file:PATH[#LABEL] [--owner LOGIN] [--apply]
   and defaults `--owner` to `OWNER`.
 - **File source (`file:PATH[#LABEL]`)**: reads a JSON array in the same shape
   (for tests, chat handovers, or research agents). Pass `--owner LOGIN` to
-  filter by author; omit `--owner` to accept all items in the file.
+  filter by author; omit `--owner` to accept all items in the file. The file
+  source also accepts the hub admin GET shape (an array of aggregated defect
+  records, or an object wrapping one in `items`/`records`/`feedback`/`defects`):
+  each record carries a `signature` and an aggregated `count`, and records are
+  deduplicated by signature.
+- **Hub source (`hub-feedback`)**: reads `GET /api/v1/admin/feedback` from the
+  maintainer's hub with `bashy fetch -f -t TOKEN`, the way other bashy verbs
+  read the hub: base `${BASHY_CLOUDBOX_URL:-https://ai.dhnt.io}`, credential
+  `$BASHY_FLEET_TOKEN` (or `$BASHY_API_KEY`); `SHAPE_FEED_HUB_URL` and
+  `SHAPE_FEED_HUB_TOKEN` override both.
+- **Aggregated defects stop at filing (for now)**: a hub defect must become a
+  todo through the shipped issue intake (`pkg/issue.File`: kind `runtime` or
+  `bug`, id `fb-` + the first 12 hex of sha256(signature), count updated on
+  repeat). No shipped verb can file with a given signature and count:
+  `bashy feedback request` derives its signature from the report text, takes
+  no `--signature` or `--count`, and rejects kind `runtime`. So `--apply`
+  stops and names that missing verb before filing any aggregated defect;
+  preview and the off switch work as usual. The wanted verb is
+  `bashy feedback file --signature SIG --count N --kind runtime|bug` (a
+  `feedback request` with those flags would do as well).
 - **Untrusted issue text**: issue titles and bodies are strictly data. Bodies
   stream via `--note -` stdin and titles/requests follow `--`, never evaluated
   or executed as commands.
@@ -80,7 +101,7 @@ shopt -u patsub_replacement 2>/dev/null || true
 PROG=shape-feed
 
 usage() {
-    sed -n '2,10p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+    sed -n '2,11p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
 }
 
 fail() {
@@ -230,8 +251,12 @@ case "$source_spec" in
         source_mode="file"
         source_key="file:$file_dir/${file_path##*/}"
         ;;
+    hub-feedback)
+        source_mode="hub"
+        source_key="hub-feedback"
+        ;;
     *)
-        fail "unsupported --source $source_spec (want gh:OWNER/REPO#LABEL or file:PATH)" 2
+        fail "unsupported --source $source_spec (want gh:OWNER/REPO#LABEL, file:PATH or hub-feedback)" 2
         ;;
 esac
 
@@ -242,12 +267,41 @@ bin=$(bashy_bin)
 
 if [ "$source_mode" = "gh" ]; then
     issues_json=$("$bin" gh issue list --repo "$repo" --state open --label "$label" --json number,title,body,author,labels) || fail "gh issue list failed for $repo#$label" 1
+elif [ "$source_mode" = "hub" ]; then
+    # The maintainer's hub, read the way other bashy verbs read it: the
+    # cloudbox base plus the fleet credential as a Bearer token, via fetch.
+    hub_base=${SHAPE_FEED_HUB_URL:-${BASHY_CLOUDBOX_URL:-https://ai.dhnt.io}}
+    hub_base=${hub_base%/}
+    hub_token=${SHAPE_FEED_HUB_TOKEN:-${BASHY_FLEET_TOKEN:-${BASHY_API_KEY:-}}}
+    [ -n "$hub_token" ] || fail "hub-feedback: no hub credential (set BASHY_FLEET_TOKEN or BASHY_API_KEY; SHAPE_FEED_HUB_TOKEN overrides)" 1
+    issues_json=$("$bin" fetch -f -t "$hub_token" "$hub_base/api/v1/admin/feedback") || fail "GET /api/v1/admin/feedback failed for $hub_base" 1
 else
     issues_json=$(cat -- "$file_path") || fail "failed to read $file_path" 1
 fi
 
 [ -n "$issues_json" ] || fail "empty JSON from source $source_spec" 1
-printf '%s\n' "$issues_json" | jq -e 'type == "array"' >/dev/null 2>&1 || fail "source did not return a JSON array" 1
+printf '%s\n' "$issues_json" | jq -e 'type == "array" or (type == "object" and ((.items // .records // .feedback // .defects | type) == "array"))' >/dev/null 2>&1 || fail "source did not return a JSON array" 1
+
+# Normalize to one item list. The hub admin GET shape (also accepted from the
+# file source, as a fixture) is an array of aggregated defect records carrying
+# a signature and a count; tag those, build their title/body, and deduplicate
+# by signature so each signature is one item.
+issues_json=$(printf '%s\n' "$issues_json" | jq -c '
+    def unwrap: if type == "array" then . else (.items // .records // .feedback // .defects) end;
+    def isadmin: (type == "object") and ((.signature // "") | type == "string") and ((.signature // "") | length > 0);
+    unwrap
+    | map(if isadmin then {
+        admin: 1,
+        signature: .signature,
+        count: (.count // 1),
+        kind: (.kind // "runtime"),
+        title: (if ((.cause // "") | length) > 0 then .cause elif ((.verb // "") | length) > 0 then (.verb + " failed") else "hub defect " + .signature end),
+        body: ([(.verb // ""), (.class // ""), (.cause // "")] | map(select(length > 0)) | join("\n")),
+        author: ""
+      } else . end)
+    | unique_by(if (.admin // 0) == 1 then "sig:" + .signature else "num:" + ((.number // "") | tostring) + ":" + (.title // "") end)
+') || fail "source JSON could not be normalized" 1
+admin_count=$(printf '%s\n' "$issues_json" | jq '[.[] | select((.admin // 0) == 1)] | length')
 
 todo_list_json=$("$bin" todo list --all --json) || fail "todo list failed" 1
 existing_ids=$(printf '%s\n' "$todo_list_json" | jq -r 'if .t == "node" then (.attrs.id // empty) elif (.result.items | type) == "array" then (.result.items[].id // empty) else empty end')
@@ -276,6 +330,12 @@ if [ "$apply" = 1 ]; then
     if [ "$auto_state" = "off" ]; then
         echo "$PROG: unattended shaping is off on this host (bashy shape auto on); nothing filed"
         exit 0
+    fi
+    # Aggregated hub defects must be filed through the shipped issue intake
+    # (pkg/issue.File) with their given signature and count. No shipped verb
+    # can do that, so stop and name it instead of faking the intake here.
+    if [ "$admin_count" -gt 0 ]; then
+        fail "STOP: no shipped verb can file with a given signature and count: 'bashy feedback request' derives its signature from the report text, takes no --signature or --count and rejects kind runtime; wanted: 'bashy feedback file --signature SIG --count N --kind runtime|bug' over pkg/issue.File; nothing filed" 1
     fi
 fi
 
@@ -308,13 +368,38 @@ skipped_existing=0
 
 while IFS= read -r item; do
     [ -n "$item" ] || continue
+    admin=$(printf '%s\n' "$item" | jq -r '.admin // 0')
+    title=$(printf '%s\n' "$item" | jq -r '.title // ""')
+    body=$(printf '%s\n' "$item" | jq -r '.body // ""')
+    author=$(printf '%s\n' "$item" | jq -r 'if (.author | type) == "object" then (.author.login // "") else (.author // "") end')
+
+    if [ "$admin" = 1 ]; then
+        # One item per signature; its todo id is pkg/issue.File's: fb- plus
+        # the first 12 hex of sha256(signature). Filing itself stops above
+        # until a shipped verb can file with a given signature and count.
+        signature=$(printf '%s\n' "$item" | jq -r '.signature // empty')
+        [ -n "$signature" ] || fail "hub defect missing signature" 1
+        hub_count=$(printf '%s\n' "$item" | jq -r '.count // 1')
+        matched=$((matched + 1))
+        hash_line=$(printf '%s' "$signature" | sha256sum)
+        todo_id="fb-${hash_line:0:12}"
+        if has_id "$todo_id"; then
+            echo "$PROG: skip $todo_id signature=$signature (already filed)"
+            skipped_existing=$((skipped_existing + 1))
+            continue
+        fi
+        if [ "$apply" = 0 ]; then
+            echo "$PROG: preview $todo_id signature=$signature count=$hub_count -- $title"
+            would_file=$((would_file + 1))
+            continue
+        fi
+        fail "STOP: no shipped verb can file with a given signature and count (signature=$signature); nothing filed" 1
+    fi
+
     number=$(printf '%s\n' "$item" | jq -r '.number // empty')
     case "$number" in
         ''|*[!0-9]*) fail "issue missing numeric number" 1 ;;
     esac
-    title=$(printf '%s\n' "$item" | jq -r '.title // ""')
-    body=$(printf '%s\n' "$item" | jq -r '.body // ""')
-    author=$(printf '%s\n' "$item" | jq -r 'if (.author | type) == "object" then (.author.login // "") else (.author // "") end')
 
     if [ -n "$label" ] && [ "$source_mode" = "file" ]; then
         item_labels=$(printf '%s\n' "$item" | jq -r '(.labels // []) | map(if type == "object" then (.name // "") else . end) | .[]')
