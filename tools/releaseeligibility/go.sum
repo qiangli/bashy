@@ -268,6 +268,8 @@ github.com/qiangli/yoke v0.0.0-20261208080651-e1ce314c13c2 h1:TydrcEGMUsZo6bsOYo
 github.com/qiangli/yoke v0.0.0-20261208080651-e1ce314c13c2/go.mod h1:AfsaUUslfTZvAD6eQUUkwKca5Y+96WYKkwxhbv8N75I=
 github.com/qiangli/yoke v0.0.0-20261208085835-da837f3768fc h1:1/41SHHJI/l+IUPHbyLxH5ggBvwgEtsOi5qA4ySXrgI=
 github.com/qiangli/yoke v0.0.0-20261208085835-da837f3768fc/go.mod h1:AfsaUUslfTZvAD6eQUUkwKca5Y+96WYKkwxhbv8N75I=
+github.com/qiangli/yoke v0.0.0-20261208091917-559b80e8839f h1:+14CD/PHatE6iYB7xSRpF70ZAXW4G+aqaUaVUX8MS48=
+github.com/qiangli/yoke v0.0.0-20261208091917-559b80e8839f/go.mod h1:AfsaUUslfTZvAD6eQUUkwKca5Y+96WYKkwxhbv8N75I=
 github.com/qiangli/yoke/external/go-billy v0.0.0-20261207232920-f5bfbb007ca5 h1:FmRuXgb9+95aS/FgzbbiFYP2SOBvsJSHSTSGwvmOuN0=
 github.com/qiangli/yoke/external/go-billy v0.0.0-20261207232920-f5bfbb007ca5/go.mod h1:Q0Q5T6VFoIzC2QCjcH2DnKhvD6lvneoJKxG0TYasq8E=
 github.com/qiangli/yoke/pkg/core v0.0.0-20261207232920-f5bfbb007ca5 h1:0AaEiWZgrn/B/9lNiekv2gHi/kbQmjGmEbImk0FzUSc=
@@ -286,6 +288,8 @@ github.com/qiangli/yoke/pkg/core v0.0.0-20261208080651-e1ce314c13c2 h1:1lITc9411
 github.com/qiangli/yoke/pkg/core v0.0.0-20261208080651-e1ce314c13c2/go.mod h1:GkHThG3k0Zgeals9RK1KURix9mMr6tF4uUWG39R8QUU=
 github.com/qiangli/yoke/pkg/core v0.0.0-20261208085835-da837f3768fc h1:OK8MmnvUEsPfQr4hQRPDlkEKTXm+G7lKUFzA8uxPAJQ=
 github.com/qiangli/yoke/pkg/core v0.0.0-20261208085835-da837f3768fc/go.mod h1:GkHThG3k0Zgeals9RK1KURix9mMr6tF4uUWG39R8QUU=
+github.com/qiangli/yoke/pkg/core v0.0.0-20261208091917-559b80e8839f h1:EoUhjC/rmaBBoRgeNF7p1lUVX2h5N3Cnu/LEHYHnfhs=
+github.com/qiangli/yoke/pkg/core v0.0.0-20261208091917-559b80e8839f/go.mod h1:GkHThG3k0Zgeals9RK1KURix9mMr6tF4uUWG39R8QUU=
 github.com/qiangli/yoke/pkg/llmgw v0.0.0-20261207232920-f5bfbb007ca5 h1:50IWLLrETkdebkhTtEzB/c98J9QKeW744U9hPAo9La0=
 github.com/qiangli/yoke/pkg/llmgw v0.0.0-20261207232920-f5bfbb007ca5/go.mod h1:qnFfvTf2RU1yod0Evh3RtVf799b0NcSp76lX3qELSa4=
 github.com/qiangli/yoke/pkg/oci v0.0.0-20261207232920-f5bfbb007ca5 h1:Sh9dyWWY7Ys0RMI1z0fewXMyaexF+B3HyWzqyNUsr70=
