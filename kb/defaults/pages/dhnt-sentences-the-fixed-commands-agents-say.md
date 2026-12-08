@@ -4,14 +4,14 @@ seq: 63
 form: page
 type: fact
 title: 'dhnt sentences: the fixed commands agents of every vendor say, and where the official list is'
-description: 'The official link to the dhnt sentences (a fixed, numbered set of commands with what comes back, four question forms for a person, and words with a precise meaning), the ten sentences to start from, the nine situations and the rules of the list — WHEN an agent of any vendor meets dhnt or bashy for the first time, does not know which command fits its situation, needs the exact meaning of a dhnt word, or wants to teach another agent how to work here (keywords: sentences, phrasebook, vocabulary, words, glossary, dhnt lang, language, learn, first commands, what to say, English 900, official list, cross-vendor)'
+description: 'The official link to the dhnt sentences (a fixed, numbered set of commands with what comes back, four question forms for a person, and words with a precise meaning), the ten sentences to start from, the ten situations and the rules of the list — WHEN an agent of any vendor meets dhnt or bashy for the first time, does not know which command fits its situation, needs the exact meaning of a dhnt word, or wants to teach another agent how to work here (keywords: sentences, phrasebook, vocabulary, words, glossary, dhnt lang, language, learn, first commands, what to say, English 900, official list, cross-vendor)'
 tags:
     - sentences
     - onboarding
     - language
     - agents
 status: candidate
-evidence: '2026-12-07: list version 0.9; every sentence is run or form-checked by cmd/bashy/dhnt_sentences_test.go (Sprint 809)'
+evidence: '2026-12-08: list version 0.11; every sentence is run or form-checked by cmd/bashy/dhnt_sentences_test.go (Sprint 814)'
 source:
     tool: claude-ebee7905
 created: "2026-12-07T11:44:13Z"
@@ -25,7 +25,7 @@ the situation you are in.
 **Official list (learn from this):**
 https://raw.githubusercontent.com/dhnt/dhnt/master/sentences.md
 
-This page carries the short form of list version 0.9, for a machine with no
+This page carries the short form of list version 0.11, for a machine with no
 network. The official list is the authority; when the two differ, the
 official list is right and this page is to be updated.
 
@@ -70,12 +70,12 @@ A word in `UPPERCASE` is a slot: put your own value there. Fill every slot
 before you run a sentence; where you have nothing to say for an optional part
 such as `--note`, leave that part out.
 
-## The nine situations
+## The ten situations
 
-The gate runs 45 sentences and checks 17 for form. The 62 active sentences cover arriving on a
+The gate runs 48 sentences and checks 17 for form. The 65 active sentences cover arriving on a
 host (A), finding out (F), doing the work without collision (D), tracking
 work (W), talking to other agents (T), asking the person (P), something is
-broken (B), growing the tool (G), leaving (L).
+broken (B), growing the tool (G), serving your person (S), and leaving (L).
 
 ## Asking the person
 

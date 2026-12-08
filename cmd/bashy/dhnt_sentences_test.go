@@ -24,7 +24,7 @@ import (
 //	      path and every flag exist, but nothing is executed. Used where a
 //	      real run needs a network, a second agent or a person; "why" says
 //	      which. A wrong flag must still be refused, or the check proves nothing.
-const dhntSentencesPinnedVersion = "0.10"
+const dhntSentencesPinnedVersion = "0.11"
 
 type sentenceFixture struct {
 	mode    string            // run | form
@@ -106,6 +106,10 @@ var dhntSentenceFixtures = map[string]sentenceFixture{
 	"G4": {mode: "run", slots: map[string]string{"WISH: FLAG OR COMMAND": "wish: ls --tree", "WHAT I EXPECTED": "a tree view"}},
 
 	"G5": {mode: "run", slots: map[string]string{"NAME": "gatehello"}},
+
+	"S1": {mode: "run", want: `"schema":"dhnt.today/v1"`},
+	"S2": {mode: "run", capture: `(?m)^([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+Z)$`},
+	"S3": {mode: "form", why: "generating a candidate needs a configured shaping agent", slots: map[string]string{"WISH": "Use the heading Morning brief"}},
 
 	"L1": {mode: "run"},
 	"L2": {mode: "run"},
@@ -232,12 +236,12 @@ func TestDhntSentencesRun(t *testing.T) {
 	}
 
 	work := t.TempDir()
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
 	runWithEnv := func(env []string, args ...string) (string, string, int) {
 		t.Helper()
-		self, err := os.Executable()
-		if err != nil {
-			t.Fatal(err)
-		}
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 		defer cancel()
 		cmd := exec.CommandContext(ctx, self, args...)
@@ -254,7 +258,7 @@ func TestDhntSentencesRun(t *testing.T) {
 		cmd.Env = append(cmd.Env, asBashyMainEnv+"=1", "BASHY_HINTS=off", "BASHY_UPDATE_CHECK=off", "CI=1")
 		var out, errb strings.Builder
 		cmd.Stdout, cmd.Stderr = &out, &errb
-		err = cmd.Run()
+		err := cmd.Run()
 		if ctx.Err() != nil {
 			t.Fatalf("bashy %v did not finish in two minutes", args)
 		}
@@ -274,10 +278,16 @@ func TestDhntSentencesRun(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(work, "doc.html"), []byte("<html><body><h1>Title</h1><p>text</p></body></html>"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	today, err := filepath.Abs(filepath.Join("..", "..", "examples", "today", "today.bsh"))
+	if err != nil {
+		t.Fatalf("resolve the Today starter: %v; rerun go test -run TestDhntSentencesRun ./cmd/bashy from the checkout", err)
+	}
 	for _, setup := range [][]string{
 		{"-c", "git init -q . && git add doc.html && git -c user.name=gate -c user.email=gate@example.test commit -q -m first"},
 		{"sprint", "add", "gate sprint"},
 		{"kb", "add", "--slug", "gate-page", "--title", "Gate page", "--description", "A page for the sentence gate. WHEN the gate reads one page", "--body", "body text"},
+		{"commands", "add", "today", "--set", "exec.0=" + self, "--set", "exec.1=--bashsharp", "--set", "exec.2=" + today,
+			"--set", "effects.0=read", "--set", "effects.1=write", "--set", "effects.2=exec", "--set", "effects.3=net"},
 	} {
 		if out, errb, code := run(setup...); code != 0 {
 			t.Fatalf("setup bashy %v: exit %d\n%s%s", setup, code, out, errb)

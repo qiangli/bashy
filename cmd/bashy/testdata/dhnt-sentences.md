@@ -3,7 +3,7 @@
 The fixed set of sentences every agentic tool can use to work with a person
 and with other agents on a dhnt system. This file is the official list.
 
-- **Version:** 0.10 (draft)
+- **Version:** 0.11 (draft)
 - **Learn from:** <https://raw.githubusercontent.com/dhnt/dhnt/master/sentences.md>
 - **Status:** bashy's test suite runs the sentences on this list. A first
   written test and a practical test with agents of three vendors are recorded
@@ -165,6 +165,14 @@ own language to an agent, and the agent says the sentence for them.
 | G4 | `bashy todo add "WISH: FLAG OR COMMAND" --no-sprint --note "WHAT I EXPECTED"` | a wish on record when a command lacks what you reached for |
 | G5 | `bashy commands rm NAME` | a registered command removed from this host |
 
+### S. Serving your person
+
+| # | Say | You get |
+|---|---|---|
+| S1 | `bashy today --json` | the person's today as a `dhnt.today/v1` document |
+| S2 | `bashy today seen` | the new local seen timestamp. Run this after looking at today to move the mark |
+| S3 | `bashy shape wish today "WISH"` | a candidate change to the person's own today for review |
+
 ### L. Leaving
 
 | # | Say | You get |
@@ -224,6 +232,7 @@ Use them this way when you write to a person or to another agent.
 | **sprint** | a card that holds a goal, its acceptance and its stories |
 | **story** | a todo that belongs to a sprint |
 | **shape** | to change a running tool for one person, verified and reversible, while others keep theirs |
+| **today** | the personal catch-up view of what needs the person and what is new since they last looked. Its sections, in order, are Needs you, People, Work, Following and Apps. Empty sections are omitted |
 | **workspace** | an isolated copy of a repository for one agent's work (made by `weave`) |
 
 ### Working together
@@ -281,6 +290,7 @@ Use them this way when you write to a person or to another agent.
 
 ## Changes
 
+- **0.11** — the word today and S1 to S3 for reading today, marking it seen and requesting a personal change.
 - **0.9** — a correction, no new sentence: an unpaired outpost finds other machines on the network but cannot message them until it is paired (its direct chat needs a ticket the hosted plane signs). The word situation and the description of T12 said otherwise.
 - **0.8** — A7 to A10 cover tool connections, the home survey, connecting the tools found and who an agent can reach.
 
