@@ -25,8 +25,8 @@ func TestTodaySurfaceCatalog(t *testing.T) {
 		{"", "terminal", true, false, "text"},
 		{"dots", "web", false, true, "text"},
 		{"duet", "web", true, true, "text"},
-		{"chatgpt", "mobile", true, true, "text"},
-		{"claude", "mobile", false, false, "text"},
+		{"chatgpt", "mobile", true, true, "inline"},
+		{"claude", "mobile", false, false, "inline"},
 		{"gemini", "web", false, false, "text"},
 	}
 	for _, c := range cases {

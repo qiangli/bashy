@@ -88,10 +88,10 @@ chatgpt:
     - id: mobile
       door: remote
       elicitation: unverified
-      cards: unverified
+      cards: "yes"
       push: "no"
       install: L1. Add the custom MCP app on the web and use the plugin containing it if available to your account on mobile.
-      verified: docs 2026-12-04
+      verified: docs 2026-12-08
       sources: [https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt, https://help.openai.com/en/articles/20001256-plugins-in-chatgpt, https://learn.chatgpt.com/docs/plugins]
   not_targeted:
     - tool: ChatGPT for Excel and Google Sheets
@@ -216,10 +216,10 @@ claude:
     - id: mobile
       door: remote
       elicitation: unverified
-      cards: unverified
+      cards: "yes"
       push: "no"
       install: L1. Add the remote connector on the web or desktop and reuse it from the same Claude account.
-      verified: docs 2026-12-04
+      verified: docs 2026-12-08
       sources: [https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp, https://support.claude.com/en/articles/11725091-when-to-use-desktop-and-web-connectors]
   not_targeted:
     - tool: Claude Code editor extensions
@@ -803,7 +803,7 @@ agy:
     - id: desktop-agent
       door: both
       elicitation: unverified
-      cards: "yes"
+      cards: unverified
       push: "no"
       install: L0. Configure the Bashy stdio command or a hub serverUrl in the Antigravity App MCP settings. Gateway sign-in is unverified.
       verified: docs 2026-12-07

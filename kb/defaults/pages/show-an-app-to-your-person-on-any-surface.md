@@ -27,19 +27,19 @@ The same rule applies to any app that provides a complete view. Use
 ## Surface register
 
 Release scope: today is supported where the vendor assistant renders web apps
-inline (the catalog's `cards: "yes"`: ChatGPT and Claude, web and desktop).
+inline (the catalog's `cards: "yes"`: ChatGPT and Claude, web, desktop and mobile).
 On every other surface the `today` tool returns the same sections as plain
 text and says the inline view is not supported there yet. Present that text
 as returned. The person-facing statement of what is supported is bashy
 `docs/today-supported-surfaces.md`; when a person asks where today works, give
-them that answer: ChatGPT or Claude on the web or desktop; elsewhere, bashy
+them that answer: ChatGPT or Claude on the web, desktop or phone; elsewhere, bashy
 tools only.
 
 | View | Surface | Technique | Status |
 |---|---|---|---|
 | today | assistant that renders web apps inline | `ui://bashy/today` card (local) or `ui://dhnt/today` (dhnt.io gateway) | supported |
 | today | browser assistant without inline apps (Duet, dots) | link to a signed-in today page at dhnt.io | later |
-| today | vendor mobile app, inline not yet verified | link opened in the phone's browser | later |
+| today | other vendors' mobile apps without inline apps | link opened in the phone's browser | later |
 | chat or meet room | terminal agent | `bashy meet serve ROOM` and a local browser tab with the same interface | later |
 | today | terminal agent | `bashy today` text render | later |
 
