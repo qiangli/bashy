@@ -7,7 +7,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"os/exec"
+	"slices"
 	"testing"
 
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -23,8 +25,12 @@ func checkGenieAppApprovalProfiles(t *testing.T, ctx context.Context, scratch ge
 		t.Fatal(err)
 	}
 	profiles := make(map[string]*mcpsdk.ElicitationCapabilities)
-	for _, recipe := range recipes {
+	fixtures := make(map[string]*mcpsdk.ElicitationCapabilities)
+	for name, recipe := range recipes {
 		for _, surface := range recipe.Surfaces {
+			if surface.ApprovalFixture == "none" {
+				fixtures[name+"/"+surface.ID] = nil
+			}
 			switch surface.Elicitation {
 			case "form":
 				profiles["form"] = &mcpsdk.ElicitationCapabilities{Form: &mcpsdk.FormElicitationCapabilities{}}
@@ -37,17 +43,15 @@ func checkGenieAppApprovalProfiles(t *testing.T, ctx context.Context, scratch ge
 		}
 	}
 	for _, profile := range []string{"form", "url-only", "none"} {
-		t.Run(profile, func(t *testing.T) {
-			capabilities, fromCatalog := profiles[profile]
-			if !fromCatalog {
-				if profile != "none" {
-					t.Fatalf("no shipped surface supplies the %q capability profile", profile)
-				}
-				t.Log("the catalog has no explicit none row, so this client is synthetic")
-			}
-			if profile == "url-only" {
-				t.Log("URL-only is a synthetic projection of the catalog's form+url capability")
-			}
+		capabilities, fromCatalog := profiles[profile]
+		if !fromCatalog && profile != "none" {
+			t.Fatalf("no shipped surface supplies the %q capability profile", profile)
+		}
+		fixtures[profile] = capabilities
+	}
+	for _, fixture := range slices.Sorted(maps.Keys(fixtures)) {
+		capabilities := fixtures[fixture]
+		t.Run(fixture, func(t *testing.T) {
 			cmd := exec.CommandContext(ctx, scratch.bin, "mcp", "serve", "--transport", "stdio", "--tools", "apps")
 			cmd.Dir, cmd.Env = scratch.workspace, env
 			options := &mcpsdk.ClientOptions{Capabilities: &mcpsdk.ClientCapabilities{Elicitation: capabilities}}

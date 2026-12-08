@@ -113,8 +113,9 @@ func checkGenieAppsBashyOnlyInstall(t *testing.T, scratch genieAppsTestHome) {
 			env = append(env, "PATH="+path, "BASHY_HOME="+filepath.Join(home, ".bashy"), "BASHY_HINTS=off", "BASHY_ADVISOR=off")
 			ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 			defer cancel()
-			run := func(flag string) ([]byte, error) {
-				cmd := exec.CommandContext(ctx, candidate, "install-agent", name, "--all", flag)
+			run := func(flags ...string) ([]byte, error) {
+				args := append([]string{"install-agent", name, "--all"}, flags...)
+				cmd := exec.CommandContext(ctx, candidate, args...)
 				cmd.Dir, cmd.Env = workspace, env
 				return cmd.CombinedOutput()
 			}
@@ -126,16 +127,18 @@ func checkGenieAppsBashyOnlyInstall(t *testing.T, scratch genieAppsTestHome) {
 			if out, err := run("--yes"); err != nil {
 				t.Fatalf("wire with Bashy alone: %v\n%s", err, out)
 			}
+			checkFlags := []string{"--check"}
 			if runtime.GOOS == "windows" {
-				// The shim writer emits a POSIX script. The current shell
-				// checker launches that path directly, which needs Unix.
+				// Some installers write a POSIX shim, which the native
+				// Windows checker cannot execute. Check the remaining parts
+				// when the shim is present.
 				if _, err := os.Stat(filepath.Join(home, ".bashy", "shims", "bash")); err == nil {
-					t.Skip("the installed POSIX shell shim cannot run natively on Windows")
+					checkFlags = append(checkFlags, "--skip-shell")
 				} else if !os.IsNotExist(err) {
 					t.Fatal(err)
 				}
 			}
-			if out, err := run("--check"); err != nil {
+			if out, err := run(checkFlags...); err != nil {
 				t.Fatalf("check Bashy wiring: %v\n%s", err, out)
 			}
 		})

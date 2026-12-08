@@ -16,6 +16,8 @@
 # surfaces describes the native tools in scope. Push is an MCP server
 # delivering an event to an open session; no means there is no documented
 # route in scope. Cards are MCP Apps interfaces, not elicitation prompts.
+# approval_fixture selects an offline Bashy approval case independently of the
+# live elicitation status. none exercises the host queue fallback.
 # not_targeted records sprint scope decisions with documentation for the tool.
 chatgpt:
   title: ChatGPT
@@ -343,19 +345,21 @@ gemini:
     - id: web
       door: remote
       elicitation: unverified
+      approval_fixture: none
       cards: unverified
       push: "no"
-      install: L1. Add the hub MCP URL under Connected Apps in Gemini on the web.
+      install: L1. Add the hub MCP URL under Connected Apps in Gemini on the web. Native Bashy app review is unverified.
       verified: docs 2026-12-06
-      sources: ["https://support.google.com/gemini/answer/17209137?hl=en"]
+      sources: ["https://support.google.com/gemini/answer/17209137?hl=en", "https://github.com/qiangli/bashy/blob/main/docs/inbound-tool-approval.md"]
     - id: mobile
       door: remote
       elicitation: unverified
+      approval_fixture: none
       cards: unverified
       push: "no"
-      install: L1. Use the custom app added on the web in the same Gemini account.
+      install: L1. Use the custom app added on the web in the same Gemini account. Native Bashy app review is unverified.
       verified: docs 2026-12-06
-      sources: ["https://support.google.com/gemini/answer/17209137?hl=en"]
+      sources: ["https://support.google.com/gemini/answer/17209137?hl=en", "https://github.com/qiangli/bashy/blob/main/docs/inbound-tool-approval.md"]
   not_targeted:
     - tool: Gemini CLI (gemini-cli)
       reason: superseded
@@ -467,19 +471,21 @@ muse:
     - id: terminal
       door: both
       elicitation: unverified
+      approval_fixture: none
       cards: unverified
       push: "no"
-      install: L0. Local stdio verified and local loopback HTTP verified 2026-12-06 (story 676c08bd0974); remote gateway unverified until its sign-in is proven. Use the local stdio server or the loopback HTTP entry in the terminal.
+      install: L0. Local stdio verified and local loopback HTTP verified 2026-12-06 (story 676c08bd0974); remote gateway unverified until its sign-in is proven. Use the local stdio server or the loopback HTTP entry in the terminal. Native untrusted, on-request and never approval modes and the approval judge are client controls. Their mapping to MCP elicitation and Bashy app review is unverified.
       verified: live 2026-12-06
-      sources: ["https://dev.meta.ai/docs/muse-code/extending.md"]
+      sources: ["https://dev.meta.ai/docs/muse-code/extending.md", "https://dev.meta.ai/docs/muse-code/permissions", "https://github.com/qiangli/bashy/blob/main/docs/inbound-tool-approval.md"]
     - id: headless
       door: both
       elicitation: unverified
+      approval_fixture: none
       cards: unverified
       push: "no"
-      install: L0. Local stdio verified and local loopback HTTP verified 2026-12-06 (story 676c08bd0974); remote gateway unverified until its sign-in is proven. Use the same entry non-interactively in headless runs.
+      install: L0. Local stdio verified and local loopback HTTP verified 2026-12-06 (story 676c08bd0974); remote gateway unverified until its sign-in is proven. Use the same entry non-interactively in headless runs. Native untrusted, on-request and never approval modes and the approval judge are client controls. Their mapping to MCP elicitation and Bashy app review is unverified.
       verified: live 2026-12-06
-      sources: ["https://dev.meta.ai/docs/muse-code/extending.md"]
+      sources: ["https://dev.meta.ai/docs/muse-code/extending.md", "https://dev.meta.ai/docs/muse-code/permissions", "https://github.com/qiangli/bashy/blob/main/docs/inbound-tool-approval.md"]
 codex:
   title: Codex CLI
   level: L2
@@ -688,7 +694,7 @@ agy:
   kind: cli
   level_note: Local stdio and loopback HTTP verified with agy 1.5.25 on macOS arm64, 2026-12-06 (story 9a47658f9127). Remote sign-in remains unverified (G2 and G2h).
   reference: https://antigravity.google/docs/mcp/
-  note: Use serverUrl or url for Streamable HTTP. For local stdio, `bashy install-agent agy --mcp` configures `bashy mcp serve`.
+  note: Use serverUrl or url for Streamable HTTP. For local stdio, `bashy install-agent agy --mcp` configures `bashy mcp serve`. The default MCP tool call timeout is 180 seconds. For longer synchronous builds, set a higher timeoutSeconds in the Bashy server entry.
   cli:
     settings_file: .gemini/config/mcp_config.json
     server_map: mcpServers
@@ -702,8 +708,9 @@ agy:
     - id: terminal
       door: both
       elicitation: unverified
+      approval_fixture: none
       cards: unverified
       push: "no"
-      install: L0. Local stdio and loopback HTTP verified with agy 1.5.25 on macOS arm64, 2026-12-06 (story 9a47658f9127). Remote sign-in remains unverified (G2 and G2h). Use the stdio command or a loopback serverUrl in the terminal.
+      install: L0. Local stdio and loopback HTTP verified with agy 1.5.25 on macOS arm64, 2026-12-06 (story 9a47658f9127). Remote sign-in remains unverified (G2 and G2h). Use the stdio command or a loopback serverUrl in the terminal. Native Bashy app review is unverified.
       verified: live 2026-12-06
-      sources: ["https://antigravity.google/docs/mcp/"]
+      sources: ["https://antigravity.google/docs/mcp/", "https://github.com/qiangli/bashy/blob/main/docs/inbound-tool-approval.md"]
