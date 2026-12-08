@@ -1,0 +1,27 @@
+#!/usr/bin/env -S bashy --bashsharp
+# Show an app's full view through the local Bashy front door.
+~~~skill as guide
+---
+name: show-app
+description: Show a full app view to the person on the available surface.
+metadata:
+  requires: "has=bashy"
+---
+# show-app
+
+Run `bashy show-app today` to print the complete today view. A connected
+assistant should call the `today` MCP tool so its client capabilities select
+the card or window automatically.
+~~~
+
+app="${1:-}"
+[ -n "$app" ] || { echo 'usage: bashy show-app APP [--client NAME]' >&2; exit 2; }
+shift
+client=""
+if [ "${1:-}" = --client ]; then client="${2:-}"; shift 2; fi
+[ "$#" -eq 0 ] || { echo 'usage: bashy show-app APP [--client NAME]' >&2; exit 2; }
+if [ "$app" = today ]; then
+  bashy today
+else
+  bashy app show "$app"
+fi

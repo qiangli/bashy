@@ -169,6 +169,7 @@ image-replicate|examples/api-rods/replicate-media.bsh|read,write,exec,net,spend|
 animate-replicate|examples/api-rods/replicate-media.bsh|read,write,exec,net,spend|animate|animate|api|has=jq has=curl has=ffprobe has=python3
 shape-feed|examples/shape-feed/shape-feed.bsh|read,write,exec,net
 ask-route|examples/ask-route/ask-route.bsh|read,write,exec
+show-app|examples/show-app/show-app.bsh|read,exec
 research|examples/research/research.bsh|read,write,exec,net
 share-docs|examples/share-docs/share-docs.bsh|read,write,exec,net
 share-route-satellite|examples/share-route-satellite/share-route-satellite.bsh|read,write,exec,net
