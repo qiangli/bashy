@@ -130,6 +130,19 @@ func trackedTreeHash(t *testing.T, root, dir string, m module.Version) string {
 		}
 		files = append(files, zipFile{path: strings.TrimPrefix(name, dir+"/"), full: full})
 	}
+	// Like cmd/go and the local proxy publisher (yoke 302b207d), a nested
+	// module without its own LICENSE carries the repository's.
+	hasLicense := false
+	for _, f := range files {
+		if f.Path() == "LICENSE" {
+			hasLicense = true
+		}
+	}
+	if !hasLicense && dir != "." {
+		if info, err := os.Lstat(filepath.Join(root, "LICENSE")); err == nil && info.Mode().IsRegular() && info.Size() <= modzip.MaxLICENSE {
+			files = append(files, zipFile{path: "LICENSE", full: filepath.Join(root, "LICENSE")})
+		}
+	}
 	var buf bytes.Buffer
 	if err := modzip.Create(&buf, m, files); err != nil {
 		t.Fatalf("zip %s: %v", m, err)
