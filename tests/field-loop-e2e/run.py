@@ -382,7 +382,10 @@ def main():
         # --- (d) app-independent visitor intake through reply and close ---
         record("== (d) form visitor bug -> triage -> verified -> active -> reply ==")
         bashy("shape", "auto", "on")
-        bashy("shape", "autonomy", APP, "approve")
+        # Autonomy is the local owner session's act: run it as the OS user,
+        # not as the represented fixture principal.
+        owner_session = {k: v for k, v in os.environ.items() if k != "BASHY_PRINCIPAL"}
+        bashy("shape", "autonomy", APP, "approve", env=owner_session)
         bashy("model", "add", "gpt-field-loop", "--provider", "openai",
               "--kind", "subscription", "--upstream", "gpt-field-loop")
         roster = home / ".config" / "bashy" / "rosters" / "roles.yaml"
@@ -403,7 +406,8 @@ def main():
                         "    match: {kind: triage, labels: [site, visitor, bug]}\n"
                         "    allow: approve\n")
         admin_email = "field-loop-admin@example.invalid"
-        bashy("shape", "scope", "set", "edit", "--app", APP, "--email", admin_email)
+        bashy("shape", "scope", "set", "edit", "--app", APP, "--email", admin_email,
+              env=owner_session)
         circle = home / "circle.git"
         run("git", "init", "--bare", "--initial-branch=main", circle)
         question = "The confirmation is missing after submission."
