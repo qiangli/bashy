@@ -55,6 +55,15 @@ func TestShapeScopeCLI(t *testing.T) {
 	if scopes, err := run("ls", "edit"); err != nil || scopes.Edit == nil || scopes.Shape != nil {
 		t.Fatalf("filtered ls: %+v %v", scopes, err)
 	}
+	if scopes, err := run("set", "approve", "--circle", "company", "--group", "parents"); err != nil || !scopes.AdmitsMember(appserver.ScopeApprove, "company", []string{"parents"}, "") {
+		t.Fatalf("set approve: %+v %v", scopes, err)
+	}
+	if scopes, err := run("ls", "approve"); err != nil || !scopes.AdmitsMember(appserver.ScopeApprove, "company", []string{"parents"}, "") || scopes.Edit != nil || scopes.Shape != nil {
+		t.Fatalf("ls approve: %+v %v", scopes, err)
+	}
+	if scopes, err := run("rm", "approve"); err != nil || scopes.Approve != nil || scopes.Edit == nil || scopes.Shape == nil {
+		t.Fatalf("rm approve: %+v %v", scopes, err)
+	}
 	if scopes, err := run("rm", "shape"); err != nil || scopes.Shape != nil || scopes.Edit == nil {
 		t.Fatalf("rm: %+v %v", scopes, err)
 	}

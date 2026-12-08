@@ -184,9 +184,16 @@ func (s *siteMCP) allowShape(c siteCaller, tool string) error {
 	if c.Tier != siteTierOwner && c.Tier != siteTierMember {
 		return siteRefusal(c, tool, "owner tier required")
 	}
+	requiredScope := appserver.ScopeShape
 	if c.Tier == siteTierMember {
 		switch tool {
 		case "shape_wish", "shape_pull", "shape_push", "shape_verify", "shape_preview", "shape_show":
+		case "shape_approve", "shape_undo":
+			// The gateway's gated pull route executes as the host owner.
+			if s.stamp == mcpGatewayApp {
+				return siteRefusal(c, tool, "owner tier required")
+			}
+			requiredScope = appserver.ScopeApprove
 		default:
 			return siteRefusal(c, tool, "owner tier required")
 		}
@@ -203,7 +210,10 @@ func (s *siteMCP) allowShape(c siteCaller, tool string) error {
 		if err != nil {
 			return err
 		}
-		if !scopes.AdmitsMember(appserver.ScopeShape, c.Circle, c.Groups, strings.TrimPrefix(c.Principal, "cloud:")) && tool != "shape_wish" {
+		if !scopes.AdmitsMember(requiredScope, c.Circle, c.Groups, strings.TrimPrefix(c.Principal, "cloud:")) && tool != "shape_wish" {
+			if requiredScope == appserver.ScopeApprove {
+				return siteRefusal(c, tool, fmt.Sprintf("approve scope required; the owner can grant it with `bashy shape scope set approve --app %s --circle C --group G`", s.app))
+			}
 			return siteRefusal(c, tool, "shape scope required")
 		}
 		// Out-of-scope wishes go through R5a, which files an owner request.
@@ -897,7 +907,7 @@ func newSiteMCPServer(s *siteMCP, version string, audit func(yokemcp.Record)) *m
 	for _, verb := range []struct{ tool, verb, doc string }{
 		{"shape_verify", "verify", "Owner or member with shape scope: run the trusted verifier on a candidate."},
 		{"shape_preview", "preview", "Owner or member with shape scope: return the isolated preview URL of a candidate."},
-		{"shape_approve", "approve", "Owner only: verify again and activate a candidate."},
+		{"shape_approve", "approve", "Owner or member with approve scope: verify again and activate a candidate."},
 	} {
 		verb := verb
 		mcpsdk.AddTool(srv, &mcpsdk.Tool{Name: verb.tool, Description: verb.doc},
@@ -909,7 +919,7 @@ func newSiteMCPServer(s *siteMCP, version string, audit func(yokemcp.Record)) *m
 			})
 	}
 	mcpsdk.AddTool(srv, &mcpsdk.Tool{Name: "shape_undo",
-		Description: "Owner only: restore the previous version through the trusted gate."},
+		Description: "Owner or member with approve scope: restore the previous version through the trusted gate."},
 		func(ctx context.Context, req *mcpsdk.CallToolRequest, _ siteShapeUndoInput) (*mcpsdk.CallToolResult, siteShapeOutput, error) {
 			return s.shape(ctx, req, "shape_undo", shapeCLIRequest{Verb: "undo"})
 		})

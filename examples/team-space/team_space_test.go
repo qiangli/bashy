@@ -10,11 +10,11 @@ import (
 
 // Exercise the actual Bash# entry points. Only the composed verbs are faked.
 func TestTeamSpace(t *testing.T) {
-	for _, tc := range []struct{ style, edit, shape, level string }{
-		{"business", "crew-admins", "crew-contractors", "approve"},
-		{"family", "crew", "crew", "auto"},
-		{"friends", "crew", "crew", "auto"},
-		{"classmates", "crew-students", "crew-students", "auto"},
+	for _, tc := range []struct{ style, edit, shape, approve, level string }{
+		{"business", "crew-admins", "crew-contractors", "", "approve"},
+		{"family", "crew", "crew", "crew-parents", "auto"},
+		{"friends", "crew", "crew", "crew", "auto"},
+		{"classmates", "crew-students", "crew-students", "crew", "auto"},
 	} {
 		t.Run(tc.style, func(t *testing.T) {
 			dir := t.TempDir()
@@ -41,38 +41,32 @@ esac
 				t.Fatal(err)
 			}
 			trace := filepath.Join(dir, "trace")
-			run := func(script string, wantStop bool, args ...string) {
+			run := func(script string, args ...string) {
 				t.Helper()
 				cmd := exec.Command("bashy", append([]string{"--bashsharp", script}, args...)...)
 				cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + dir, "XDG_CONFIG_HOME=" + dir, "TEAM_SPACE_BASHY_BIN=" + fake, "ONBOARD_BASHY_BIN=" + fake, "SANDBOX=" + dir, "TRACE=" + trace}
 				out, err := cmd.CombinedOutput()
-				if (err != nil) != wantStop || wantStop && !strings.Contains(string(out), "co-approvers") {
+				if err != nil {
 					t.Fatalf("%v: %v %s", args, err, out)
 				}
 			}
 			const script = "team-space.bsh"
 			const email = "member@example.invalid"
 			const url = "https://satellite.invalid/matrix/h/host/app/crew/mcp"
-			run(script, false, "invite", "work", email)
-			run("../onboard/onboard.bsh", false, "accept", "invite-id", "--circle", "work")
-			run(script, false, "members", "crew", email)
+			run(script, "invite", "work", email)
+			run("../onboard/onboard.bsh", "accept", "invite-id", "--circle", "work")
+			run(script, "members", "crew", email)
 			roleCalls := []string{}
-			for _, group := range []string{tc.edit, tc.shape} {
-				if group != "crew" && (len(roleCalls) == 0 || roleCalls[len(roleCalls)-1] != "group add "+group+" "+email) {
-					run(script, false, "members", group, email)
+			added := map[string]bool{"crew": true, "": true}
+			for _, group := range []string{tc.edit, tc.shape, tc.approve} {
+				if !added[group] {
+					run(script, "members", group, email)
+					added[group] = true
 					roleCalls = append(roleCalls, "group add "+group+" "+email)
 				}
 			}
-			run(script, tc.style != "business", "setup", "crew", "work", "host", tc.style)
-			if tc.style != "business" {
-				if _, err := os.Stat(filepath.Join(dir, "shared")); !os.IsNotExist(err) {
-					t.Fatal("setup must stop before sharing with an unresolved approver")
-				}
-				// The fixture owner accepts sole approval and resumes at share.
-				run(script, false, "share", "crew", "work", "host")
-				run(script, false, "link", "crew")
-			}
-			run("../onboard/onboard.bsh", false, "connect", url, "--json")
+			run(script, "setup", "crew", "work", "host", tc.style)
+			run("../onboard/onboard.bsh", "connect", url, "--json")
 			got, err := os.ReadFile(trace)
 			if err != nil {
 				t.Fatal(err)
@@ -88,6 +82,11 @@ esac
 				"app new crew",
 				"shape scope set edit --app crew --circle work --group "+tc.edit,
 				"shape scope set shape --app crew --circle work --group "+tc.shape,
+			)
+			if tc.approve != "" {
+				calls = append(calls, "shape scope set approve --app crew --circle work --group "+tc.approve)
+			}
+			calls = append(calls,
 				"shape autonomy crew "+tc.level,
 				"share add host/crew --circle work --group crew",
 				"profile show --group crew --url",

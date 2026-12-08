@@ -126,7 +126,9 @@ func executeShapeCLI(ctx context.Context, r shapeCLIRequest) (any, error) {
 		case "restore":
 			return src.RestoreSealed(ctx, "", r.App, r.ID, r.User, src.RestoreSealedOptions{})
 		case "undo":
-			return src.UndoSealed(ctx, "", r.App, r.User, src.RestoreSealedOptions{})
+			if r.Caller == nil {
+				return src.UndoSealed(ctx, "", r.App, r.User, src.RestoreSealedOptions{})
+			}
 		case "release":
 			return src.Release("", r.App, r.ID, r.User, src.ReleaseOptions{Repair: r.Repair, Contract: r.Contract})
 		case "offer":
@@ -300,6 +302,8 @@ func executeShapeCLI(ctx context.Context, r shapeCLIRequest) (any, error) {
 		return svc.ReviewSpec(ctx, caller, r.ID)
 	case "approve":
 		return svc.Approve(ctx, caller, r.ID)
+	case "undo":
+		return svc.WebUndo(ctx, caller, nil, "")
 	case "reject":
 		return svc.Reject(ctx, caller, r.ID)
 	case "suggest":

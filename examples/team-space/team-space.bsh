@@ -17,10 +17,10 @@ Run this skill-script on the host that owns the starter app.
 
 Invite first. After acceptance, add members to TEAM. For business, also
 add each admin to TEAM-admins and each contractor to TEAM-contractors
-with the same members command. A classmates teacher joins TEAM as a
-viewer and stays outside TEAM-students. Add the classmates who shape to
-TEAM-students. Use a fresh team name and app. Open a shared board in a
-circle with Git storage configured. Its audience is the circle.
+with the same members command. For classmates, add students to
+TEAM-students. For family, add parents to TEAM-parents. Use a fresh team
+name and app. Open a shared board in a circle with Git storage configured.
+Its audience is the circle.
 After the member and role groups are ready, setup runs room, app, style
 and share in order, then link prints the team's address: its always-on
 default link. On a partial run, use the individual steps to resume.
@@ -28,15 +28,12 @@ Apply the style before sharing. Each scope and share names its circle
 and its group. The app name is TEAM. The host is its owner host ID.
 
 Styles are business, family, friends and classmates. Only the owner can
-set app autonomy. No inspected verb appoints parents or members as
-co-approvers. Resolve that policy with the owner before sharing.
+set app autonomy. Approval is owner-only in business, shared with
+TEAM-parents in family, and shared with TEAM in friends and classmates. Approvers can also shape
+and edit, including teachers in the classmates team.
 For a policy choice use P3, supplying the applicable styles as options.
 
     bashy approve request --kind decision --title "Which working style?" --option family:Family --option friends:Friends --recommend family
-
-If the style stops at co-approvers, use P1 and wait for the decision.
-
-    bashy approve request --kind decision --title "Share with the owner as sole approver?" --option yes --option no --recommend no
 ~~~
 fail() { echo "team-space: $*" >&2; exit 1; }
 usage() { fail "invalid arguments. Run team-space --help for the step and its inputs."; }
@@ -92,12 +89,17 @@ case "$step" in
         edit=$(audience "$(field edit)") && shape=$(audience "$(field shape)") || fail "invalid scope in $preset. Restore its edit and shape group labels."
         level=$(field autonomy); approver=$(field approver)
         case "$level" in approve|auto|observe) ;; *) fail "invalid autonomy in $preset. Choose approve, auto or observe." ;; esac
-        case "$approver" in owner|parents|everyone) ;; *) fail "invalid approver in $preset. Restore its documented approver." ;; esac
+        case "$approver" in
+            owner) approve= ;;
+            parents) approve="$team-parents" ;;
+            everyone) approve="$team" ;;
+            *) fail "invalid approver in $preset. Restore its documented approver." ;;
+        esac
         run shape scope set edit --app "$team" --circle "$circle" --group "$edit"
         run shape scope set shape --app "$team" --circle "$circle" --group "$shape"
-        run shape autonomy "$team" "$level"
-        if [ "$approver" != owner ]; then
-            fail "scopes and autonomy applied. No verb appoints $approver as co-approvers. Stop here and ask the owner to resolve approval policy before sharing."
-        fi ;;
+        if [ -n "$approve" ]; then
+            run shape scope set approve --app "$team" --circle "$circle" --group "$approve"
+        fi
+        run shape autonomy "$team" "$level" ;;
     *) usage ;;
 esac

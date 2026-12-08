@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -21,7 +22,7 @@ import (
 func TestSiteMCPScopeMatrix(t *testing.T) {
 	calls := stubSiteShape(t)
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "shaped.json"), []byte(`{"scopes":{"shape":{"circles":["contractor"],"groups":["support"]},"edit":{"circles":["company"],"groups":["support"]}}}`), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "shaped.json"), []byte(`{"scopes":{"approve":{"circles":["contractor"],"emails":["member@example.com"]},"shape":{"circles":["contractor"],"groups":["support"]},"edit":{"circles":["company"],"groups":["support"]}}}`), 0600); err != nil {
 		t.Fatal(err)
 	}
 	shapeAppLookup = func(string) (shape.App, error) { return shape.App{Name: "site", SourceDir: dir}, nil }
@@ -32,6 +33,7 @@ func TestSiteMCPScopeMatrix(t *testing.T) {
 		wish, shape, approve, tamper bool
 	}{
 		{name: "owner", tier: "owner", wish: true, shape: true, approve: true},
+		{name: "member approve", tier: "member", circle: "contractor", groups: "approvers", wish: true, shape: true, approve: true},
 		{name: "member shape", tier: "member", circle: "contractor", groups: "support,extra", wish: true, shape: true},
 		{name: "member edit", tier: "member", circle: "company", groups: "support", wish: true},
 		{name: "member no scope", tier: "member", circle: "contractor", groups: "other", wish: true},
@@ -40,7 +42,10 @@ func TestSiteMCPScopeMatrix(t *testing.T) {
 		{name: "tampered audience", tier: "member", circle: "company", groups: "support", tamper: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			user := "member@example.com"
+			user := "shaper@example.com"
+			if tc.tier == "member" && tc.approve {
+				user = "cloud:member@example.com"
+			}
 			if tc.tier == "owner" {
 				user = "owner@example.com"
 			}
@@ -74,6 +79,10 @@ func TestSiteMCPScopeMatrix(t *testing.T) {
 					t.Fatalf("%s refusal=%s want allowed=%v", tool, refusal, want)
 				}
 				if !want {
+					if tc.name == "member shape" && (tool == "shape_approve" || tool == "shape_undo") &&
+						(!strings.Contains(refusal, "approve scope required") || !strings.Contains(refusal, "bashy shape scope set approve --app site --circle C --group G")) {
+						t.Fatalf("%s refusal lacks the cause or fix: %q", tool, refusal)
+					}
 					if len(*calls) != before {
 						t.Fatal("refused tool executed")
 					}
@@ -83,10 +92,10 @@ func TestSiteMCPScopeMatrix(t *testing.T) {
 				if tool == "shape_push" && (r.Verb != "push" || r.BaseRevision != "base" || r.Patch != "diff") || tool == "shape_pull" && r.Verb != "pull" {
 					t.Fatalf("%s dispatch = %+v", tool, r)
 				}
-				if r.Owner != "owner@example.com" || r.Caller == nil || r.Caller.Principal != user || r.Caller.Circle != tc.circle || r.Caller.Tier != tc.tier {
+				if r.Owner != "owner@example.com" || r.Caller == nil || r.Caller.Principal != user || r.Caller.Circle != tc.circle || r.Caller.Tier != tc.tier || r.Caller.Email != strings.TrimPrefix(user, "cloud:") {
 					t.Fatalf("lost trusted caller: %+v", r)
 				}
-				if tc.groups != "" && (len(r.Caller.Groups) == 0 || r.Caller.Groups[0] != "support" && tc.groups != "other") {
+				if tc.groups != "" && !slices.Equal(r.Caller.Groups, strings.Split(tc.groups, ",")) {
 					t.Fatalf("lost groups: %+v", r.Caller)
 				}
 			}
