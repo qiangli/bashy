@@ -13,6 +13,7 @@ tags:
     - storage
 status: candidate
 created: "2026-12-05T00:07:01Z"
+evidence: '2026-12-04: last revised in bashy 6f2d36f6 (chat retry wording matches the pending-message rule).'
 ---
 
 Use `bashy contacts sync` to refresh the contacts and circle cards visible to

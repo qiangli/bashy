@@ -12,6 +12,7 @@ tags:
     - followers
 status: candidate
 created: "2026-12-08T00:00:00Z"
+evidence: '2026-12-08: written with bashy ce940bd6 (Sprint 813 S3 blogger recipe; its tests at that commit).'
 ---
 
 The blogger publishes from their own satellite. Followers follow from any

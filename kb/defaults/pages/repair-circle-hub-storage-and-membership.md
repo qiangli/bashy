@@ -13,6 +13,7 @@ tags:
     - membership
 status: candidate
 created: "2026-12-04T00:00:00Z"
+evidence: '2026-12-04: written with bashy 3cc6fddf (circle storage repairs exposed through bashy and MCP; its tests at that commit).'
 ---
 
 Every member of this circle can read every message kept here. Every member of the circle has super admin access to the circle's messages. Include only people you would give that access to.

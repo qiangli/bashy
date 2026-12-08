@@ -14,6 +14,7 @@ source:
     episode: ep-1cc77ca766c54a62
     parent_episode: ep-35da20fe1fe1b1b6
 created: "2026-12-08T07:09:40Z"
+evidence: '2026-12-08: last revised in bashy 0d6325be (triage --from feedback:APP runs team-triage; its tests at that commit).'
 ---
 
 # Handle issues in a shaped app

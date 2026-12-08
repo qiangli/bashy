@@ -16,6 +16,7 @@ evidence: bashy examples/wakeup tests with fakes (GOWORK=off go -C examples/wake
 source:
     tool: claude-ebee7905
 created: "2026-12-07T16:56:18Z"
+updated: "2026-12-07"
 ---
 
 `bashy wakeup` looks around a person's home once and connects bashy to what is there. It is to a home what an agent tool's `/init` is to a repository. It is built in and is a Bash# skill-script (`examples/wakeup/wakeup.bsh`): the command and its guide are one file. Read the guide with `bashy wakeup --skill`.

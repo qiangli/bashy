@@ -7,6 +7,7 @@ title: Use dhnt from your vendor assistant, by vendor (for people and agents)
 description: 'The vendor assistant is the person''s dhnt screen. Per vendor (ChatGPT, Claude, Codex, Gemini and Antigravity, Meta AI and Muse, OpenCode and other agents): what works, how to connect, and what the agent does, including when a person only pasted https://ai.dhnt.io/ or https://niwota.info/. WHEN an agent is given a dhnt or niwota link, or a person asks how to use dhnt from their assistant (keywords: dhnt.io, niwota.info, vendor assistant, connect, today, ChatGPT, Claude, Codex, Gemini, Antigravity, Muse, collaborate with agents)'
 tags: [start, vendor-assistants, connect, today, collaboration]
 status: candidate
+evidence: '2026-12-08: per-vendor facts read from internal/agentos/connect_recipes.yaml and docs/today-supported-surfaces.md at bashy 92f0c31b; linked kb slugs exist; live sites read 2026-12-08.'
 ---
 
 # Use dhnt from your vendor assistant

@@ -18,6 +18,7 @@ source:
     episode: ep-02eac6e2a51cfd5a
     parent_episode: ep-b7b018a2789b3da7
 created: "2026-12-04T09:45:31Z"
+updated: "2026-12-04"
 ---
 
 # Add an agentic tool to bashy

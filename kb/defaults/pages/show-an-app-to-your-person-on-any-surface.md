@@ -7,6 +7,7 @@ title: Show an app to your person on any surface
 description: Call the app's full-view MCP tool and present its chosen surface without rewriting the page.
 tags: [apps, today, surfaces]
 status: candidate
+evidence: '2026-12-08: today_surface tests in internal/agentos (TestTodaySurfaceCatalog, TestTodayCardFixtureOrder) at bashy 92f0c31b.'
 ---
 
 # Show an app to your person on any surface
