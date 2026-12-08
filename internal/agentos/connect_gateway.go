@@ -64,14 +64,15 @@ type connectRecipe struct {
 }
 
 type connectSurface struct {
-	ID          string   `yaml:"id" json:"id"`
-	Door        string   `yaml:"door" json:"door"`
-	Elicitation string   `yaml:"elicitation" json:"elicitation"`
-	Cards       string   `yaml:"cards" json:"cards"`
-	Push        string   `yaml:"push" json:"push"`
-	Install     string   `yaml:"install" json:"install"`
-	Verified    string   `yaml:"verified" json:"verified"`
-	Sources     []string `yaml:"sources" json:"sources"`
+	ID              string   `yaml:"id" json:"id"`
+	Door            string   `yaml:"door" json:"door"`
+	Elicitation     string   `yaml:"elicitation" json:"elicitation"`
+	ApprovalFixture string   `yaml:"approval_fixture" json:"approval_fixture,omitempty"`
+	Cards           string   `yaml:"cards" json:"cards"`
+	Push            string   `yaml:"push" json:"push"`
+	Install         string   `yaml:"install" json:"install"`
+	Verified        string   `yaml:"verified" json:"verified"`
+	Sources         []string `yaml:"sources" json:"sources"`
 }
 
 func (s connectSurface) validate() error {
@@ -83,6 +84,7 @@ func (s connectSurface) validate() error {
 		{"id", s.ID, []string{"terminal", "headless", "desktop-chat", "desktop-agent", "web", "mobile"}},
 		{"door", s.Door, []string{"local", "remote", "both"}},
 		{"elicitation", s.Elicitation, []string{"form", "form+url", "none", "unverified"}},
+		{"approval_fixture", s.ApprovalFixture, []string{"", "none"}},
 		{"cards", s.Cards, []string{"yes", "no", "unverified"}},
 		{"push", s.Push, []string{"yes", "preview", "no"}},
 	} {

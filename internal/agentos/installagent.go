@@ -62,7 +62,7 @@ func dispatchInstallAgent(args []string) int {
 	uninstall := fs.Bool("uninstall", false, "reverse a previous install")
 	yes := fs.Bool("yes", false, "perform invasive steps without prompting (codex: attempt chsh)")
 	mcpMode := fs.Bool("mcp", false, "register `bashy mcp serve` with the agent instead of wiring its shell")
-	reviewUser := fs.String("app-approval-user", "", "with codex --mcp or --all: trust this local client to present app approvals for USER")
+	reviewUser := fs.String("app-approval-user", "", "with --mcp or --all: trust this local client to present app approvals for USER")
 	hooksMode := fs.Bool("hooks", false, "install turn/invocation-boundary inbox unread hooks so the agent sees waiting mail without polling")
 	asName := fs.String("as", "", "with --hooks: bake this registered bashy identity into the hook command (same as `bashy inbox --as`); without it the hook stays silent unless the session is attributable")
 	allMode := fs.Bool("all", false, "wire every part the agent supports (shell, local MCP server, inbox hook, bashy skill) after one confirmation; with --check report each part, with --uninstall remove exactly those parts")
@@ -74,8 +74,8 @@ func dispatchInstallAgent(args []string) int {
 	fs.Usage = func() {
 		fmt.Fprint(os.Stderr, `usage: bashy install-agent <agent> [--shell PATH] [--project] [--check] [--uninstall]
        bashy install-agent <agent> --mcp [--project] [--dry-run] [--uninstall]
-       bashy install-agent codex --mcp --app-approval-user USER [--dry-run]
-       bashy install-agent codex --all --app-approval-user USER [--dry-run] [--yes]
+       bashy install-agent AGENT --mcp --app-approval-user USER [--dry-run]
+       bashy install-agent AGENT --all --app-approval-user USER [--dry-run] [--yes]
        bashy install-agent <agent> --hooks [--as NAME] [--project] [--dry-run] [--check] [--uninstall]
        bashy install-agent <agent> --all [--yes] [--dry-run] [--check] [--uninstall] [--project] [--as NAME]
        bashy install-agent --all [--yes] [--dry-run] [--check] [--project] [--as NAME]
@@ -133,8 +133,8 @@ config writer. muse has no project-level MCP config on record, so --project
 still writes its user-level file and says so; agy --project writes workspace
 .agents/mcp_config.json, .agents/hooks.json and .agents/skills/bashy instead.
 
---app-approval-user explicitly trusts your local Codex client to present app
-approvals for the named Bashy queue owner. Use it in user-level Codex setup
+--app-approval-user explicitly trusts your local MCP client to present app
+approvals for the named Bashy queue owner. Use it in user-level setup
 with --mcp or --all. For an MCP entry installed separately, use --mcp to
 upgrade the managed entry in place.
 
@@ -183,8 +183,12 @@ With no agent, prints the wiring status of every known agent; --json emits it
 	reviewOptIn := false
 	fs.Visit(func(f *flag.Flag) { reviewOptIn = reviewOptIn || f.Name == "app-approval-user" })
 	if reviewOptIn {
-		if name != "codex" || (!*mcpMode && !*allMode) || *project || *uninstall || *check {
-			fmt.Fprintln(os.Stderr, "install-agent: --app-approval-user requires user-level codex --mcp or --all installation")
+		if name == "" || (!*mcpMode && !*allMode) || *project || *uninstall || *check {
+			fmt.Fprintln(os.Stderr, "install-agent: --app-approval-user requires a named user-level --mcp or --all installation")
+			return 2
+		}
+		if mcpWriters()[name].approvalUser == nil {
+			fmt.Fprintf(os.Stderr, "install-agent: %s cannot configure --app-approval-user; use a supported local MCP writer or the host approval queue\n", name)
 			return 2
 		}
 		*reviewUser = strings.TrimSpace(*reviewUser)
@@ -870,6 +874,9 @@ func mcpServerCommand() string {
 // known MCP config surface have no writer: dispatch reports
 // "no MCP config writer for <agent>" instead of guessing a format.
 type mcpWriter struct {
+	// approvalUser binds a local review user and returns a preflight for --all.
+	approvalUser func(user string, allowUpgrade bool) (mcpWriter, func() error)
+
 	// entry renders the exact entry install would write (or the exact
 	// command it would run) without touching anything.
 	entry func(project bool) string
@@ -891,6 +898,14 @@ func isBashyServeCommand(cmd string, args []string) bool {
 		return false
 	}
 	return cmd == mcpServerCommand() || filepath.Base(cmd) == "bashy"
+}
+
+func mcpServeArgsWithoutApproval(args []string) []string {
+	if len(args) == 4 && args[2] == "--app-approval-user" && args[3] != "" &&
+		strings.TrimSpace(args[3]) == args[3] && !strings.ContainsFunc(args[3], unicode.IsControl) {
+		return args[:2]
+	}
+	return args
 }
 
 func stringsFromAny(v any) []string {
@@ -951,7 +966,7 @@ func localFromStdioEntry(entry map[string]any) bool {
 	if cmd == "" {
 		return false
 	}
-	return isBashyServeCommand(cmd, stringsFromAny(entry["args"]))
+	return isBashyServeCommand(cmd, mcpServeArgsWithoutApproval(stringsFromAny(entry["args"])))
 }
 
 // checkJSONServers parses a JSON config's server map exactly: local is the
@@ -1015,7 +1030,7 @@ func dispatchInstallAgentMCP(name string, project, dryRun, uninstall, check, pro
 		return 1
 	}
 	if reviewUser != "" {
-		w = codexMCPWriterWithReview(reviewUser, true)
+		w, _ = w.approvalUser(reviewUser, true)
 	}
 	if !uninstall {
 		if _, err := installAgentPrefsProjection(); err != nil {
@@ -1238,9 +1253,8 @@ func codexMCPCheck(_ bool) (bool, bool) {
 					args = append(args, s)
 				}
 			}
-		} else if len(args) == 4 && args[2] == "--app-approval-user" && args[3] != "" &&
-			strings.TrimSpace(args[3]) == args[3] && !strings.ContainsFunc(args[3], unicode.IsControl) {
-			args = args[:2]
+		} else {
+			args = mcpServeArgsWithoutApproval(args)
 		}
 		if cmd != "" && isBashyServeCommand(cmd, args) {
 			local = true
@@ -1250,7 +1264,14 @@ func codexMCPCheck(_ bool) (bool, bool) {
 }
 
 func codexMCPWriter() mcpWriter {
-	return codexMCPWriterWithReview("", true)
+	w := codexMCPWriterWithReview("", true)
+	w.approvalUser = func(user string, allowUpgrade bool) (mcpWriter, func() error) {
+		review := codexMCPWriterWithReview(user, allowUpgrade)
+		return review, func() error {
+			return preflightCodexMCPReview(review.entry(false), user, allowUpgrade)
+		}
+	}
+	return w
 }
 
 func codexMCPWriterWithReview(reviewUser string, allowUpgrade bool) mcpWriter {
@@ -1488,7 +1509,15 @@ func jsonMCPWriter(name string, pathFn func(bool) string, serverFn func() map[st
 				if servers == nil {
 					servers = map[string]any{}
 				}
-				servers[mcpServerName] = serverFn()
+				server := serverFn()
+				if existing, ok := servers[mcpServerName].(map[string]any); ok {
+					args := stringsFromAny(existing["args"])
+					if len(args) == 4 && existing["command"] == server["command"] && localFromStdioEntry(existing) {
+						// Keep an explicit local approval opt-in on routine reinstall.
+						server["args"] = args
+					}
+				}
+				servers[mcpServerName] = server
 				m["mcpServers"] = servers
 			})
 			if err != nil {
@@ -1519,7 +1548,7 @@ func jsonMCPWriter(name string, pathFn func(bool) string, serverFn func() map[st
 }
 
 func agyMCPWriter() mcpWriter {
-	return jsonMCPWriter("agy", agyMCPConfigPath, func() map[string]any {
+	return jsonMCPWriterWithApproval("agy", agyMCPConfigPath, func() map[string]any {
 		return stdioMCPServerEntry(true, nil)
 	}, nil)
 }
@@ -1527,7 +1556,7 @@ func agyMCPWriter() mcpWriter {
 func museMCPWriter() mcpWriter {
 	// The fleet catalog declares muse's entry fields (type/mode) and the
 	// settings root key (schema_version); nothing else is added.
-	return jsonMCPWriter("muse", museMCPConfigPath, func() map[string]any {
+	return jsonMCPWriterWithApproval("muse", museMCPConfigPath, func() map[string]any {
 		return stdioMCPServerEntry(false, map[string]any{"type": "stdio", "mode": "optional"})
 	}, map[string]any{"schema_version": 1})
 }
@@ -2484,15 +2513,16 @@ func dispatchInstallAgentAll(name, shell, as, reviewUser string, project, dryRun
 	}
 	mcp := mcpWriters()[name]
 	if reviewUser != "" {
-		mcp = codexMCPWriterWithReview(reviewUser, added[partMCP])
-		if err := preflightCodexMCPReview(mcp.entry(project), reviewUser, added[partMCP]); err != nil {
+		var preflight func() error
+		mcp, preflight = mcp.approvalUser(reviewUser, added[partMCP])
+		if err := preflight(); err != nil {
 			fmt.Fprintf(os.Stderr, "install-agent: %s: %v\n", name, err)
 			return 1
 		}
 	}
 	if len(selection) > 0 && selection[0].missingOnly {
 		spec.Parts = slices.DeleteFunc(slices.Clone(spec.Parts), func(p installAgentPart) bool {
-			return allPartWired(name, spec, p, shell, project)
+			return !(p == partMCP && reviewUser != "") && allPartWired(name, spec, p, shell, project)
 		})
 		if len(spec.Parts) == 0 {
 			return 0
