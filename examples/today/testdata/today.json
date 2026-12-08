@@ -16,7 +16,7 @@
           "summary": "Your agent recommends yes: cheapest of three offers, pickup Friday.",
           "next": "bashy approve show req-1",
           "answers": [
-            {"label": "Yes", "command": "bashy approve grant req-1"},
+            {"label": "Yes", "command": "bashy approve allow req-1"},
             {"label": "No", "command": "bashy approve deny req-1"}
           ]
         }
