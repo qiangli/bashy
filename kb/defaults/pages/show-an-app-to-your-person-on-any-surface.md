@@ -27,3 +27,18 @@ different words.
 
 The same rule applies to any app that provides a complete view. Use
 `bashy show-app APP [--client NAME]` on a Bashy machine.
+
+## Surface register
+
+Browser-based assistants come first; terminal support follows later.
+
+| View | Surface | Technique |
+|---|---|---|
+| today | assistant with inline cards (ChatGPT, Claude: web and desktop) | `ui://bashy/today` card (local) or `ui://dhnt/today` (dhnt.io gateway) |
+| today | browser assistant without inline cards (Duet, dots) | link to the signed-in today at dhnt.io; the reply lists the same sections |
+| chat or meet room | browser assistant without inline cards | link to the room's page; never re-summarize the room |
+| chat or meet room | terminal agent (later) | `bashy meet serve ROOM` and open a local browser tab with the same interface |
+| today | terminal agent (later) | `bashy today` text render |
+
+A gap with no technique here is filed as a todo labelled `surface-gap` and
+discussed with the owner before anything is built for it.
