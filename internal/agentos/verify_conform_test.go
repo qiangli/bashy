@@ -56,6 +56,8 @@ func TestConformMatchesJudgeCLI(t *testing.T) {
 }
 
 func TestSelftestMigration(t *testing.T) {
+	// Compare both entry points with wish recording disabled by the Go test guard.
+	t.Setenv("BASHY_HOME", "")
 	const notice = "conform: the test batteries moved to \"bashy selftest\"; this forward will be removed\n"
 	for _, args := range [][]string{{"--list", "--json"}, {"compat", "--help"}, {"compliance", "--help"}, {"conformance", "--help"}, {"benchmark", "--help"}, {"--list", "--bad-flag"}} {
 		var out, stderr, wantOut, wantErr bytes.Buffer

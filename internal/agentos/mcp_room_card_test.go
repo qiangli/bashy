@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -444,8 +445,11 @@ func TestRoomCardHostedHistoryRoutesAndRoster(t *testing.T) {
 // Exercise the embedded script with a tiny DOM and host bridge; no browser or hub.
 func TestRoomCardTranscriptWaitDedupAndPaging(t *testing.T) {
 	node, err := exec.LookPath("node")
+	if errors.Is(err, exec.ErrNotFound) {
+		t.Skip("node is missing from PATH; the room-card script test requires Node.js")
+	}
 	if err != nil {
-		t.Fatal("node is required for the room-card script unit test")
+		t.Fatal(err)
 	}
 	script := strings.Split(strings.Split(roomCardHTML, "<script>")[1], "</script>")[0]
 	harness := `

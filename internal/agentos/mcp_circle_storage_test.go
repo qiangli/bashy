@@ -14,7 +14,6 @@ import (
 	"github.com/qiangli/yoke/pkg/bus"
 	"github.com/qiangli/yoke/pkg/feed/gitstore"
 	"github.com/qiangli/yoke/pkg/fleet/cloudboxfake"
-	"github.com/qiangli/yoke/pkg/meet"
 	"github.com/qiangli/yoke/pkg/social"
 	"github.com/qiangli/yoke/pkg/weave"
 )
@@ -52,7 +51,7 @@ func TestMCPCircleStorageRepairs(t *testing.T) {
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 	t.Setenv("GIT_CONFIG_GLOBAL", filepath.Join(t.TempDir(), "gitconfig"))
 	t.Setenv("GIT_CONFIG_COUNT", "0")
-	t.Setenv("GH_TOKEN", "provider-fixture")
+	t.Setenv("BASHY_SECRETS_TOKEN", "vault-fixture")
 	t.Setenv("BASHY_API_KEY", "")
 	git("init", "--bare", "--initial-branch=main", repo)
 	git("config", "--global", "url."+filepath.ToSlash(repo)+".insteadOf", address)
@@ -67,6 +66,9 @@ func TestMCPCircleStorageRepairs(t *testing.T) {
 	created, protected := false, false
 	transport := http.DefaultTransport
 	http.DefaultTransport = circleStorageTransport(func(r *http.Request) (*http.Response, error) {
+		if r.Method == "GET" && r.URL.String() == box.URL()+"/api/v1/secrets/github-circle-fixture.example" && r.Header.Get("Authorization") == "Bearer vault-fixture" {
+			return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(`{"value":"provider-fixture"}`)), Request: r}, nil
+		}
 		if r.URL.Host != "api.github.com" {
 			return transport.RoundTrip(r)
 		}
@@ -166,9 +168,15 @@ func TestInboxStorageWarningKeepsLocalMail(t *testing.T) {
 	t.Setenv("BASHY_HOME", t.TempDir())
 	t.Setenv("BASHY_MAILBOX_DIR", t.TempDir())
 	missing := filepath.Join(t.TempDir(), "missing.git")
-	priorStores := meet.SharedStorageAddresses
-	t.Cleanup(func() { meet.SharedStorageAddresses = priorStores })
-	meet.SharedStorageAddresses = func() []string { return []string{missing} }
+	// A failed pull from this account's own circle is an actionable warning.
+	box := cloudboxfake.New(t)
+	const owner = "owner@example.invalid"
+	t.Setenv("BASHY_CLOUDBOX_URL", box.URL())
+	t.Setenv("BASHY_FLEET_TOKEN", box.AddOwner(owner))
+	t.Setenv(social.StorageTestOverride, "1")
+	box.SeedProfile(owner, social.Profile{ID: "owner", Visibility: social.VisibilityMembers, Cards: map[string]social.Card{
+		"team": {Links: []string{missing + "#bashy-circle-storage=team"}},
+	}})
 	deliverSessionMail = weave.DeliverRemoteMail
 	if err := bus.PostMessage(bus.Post{From: "human", To: inboxTestReader, Body: "retained local mail"}); err != nil {
 		t.Fatal(err)

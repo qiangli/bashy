@@ -148,15 +148,15 @@ func TestReminderStartsOneCheckADay(t *testing.T) {
 	now := time.Date(2026, 12, 6, 9, 0, 0, 0, time.UTC)
 	var buf bytes.Buffer
 	maybeUpdateReminder([]string{"bashy", "todo", "list"}, &buf, now)
-	maybeUpdateReminder([]string{"bashy", "kb", "search"}, &buf, now.Add(time.Minute))
-	maybeUpdateReminder([]string{"bashy", "inbox"}, &buf, now.Add(23*time.Hour))
+	maybeUpdateReminder([]string{"bashy", "todo", "list"}, &buf, now.Add(time.Minute))
+	maybeUpdateReminder([]string{"bashy", "todo", "list"}, &buf, now.Add(23*time.Hour))
 	if f.spawns != 1 {
 		t.Fatalf("checks started = %d, want 1 within a day", f.spawns)
 	}
 	if buf.Len() != 0 {
 		t.Fatalf("no release is known yet, yet a reminder was printed: %s", buf.String())
 	}
-	maybeUpdateReminder([]string{"bashy", "inbox"}, &buf, now.Add(25*time.Hour))
+	maybeUpdateReminder([]string{"bashy", "todo", "list"}, &buf, now.Add(25*time.Hour))
 	if f.spawns != 2 {
 		t.Fatalf("checks started = %d, want 2 after a day", f.spawns)
 	}
