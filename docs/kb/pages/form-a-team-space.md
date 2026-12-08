@@ -37,9 +37,9 @@ that will serve the app. Each member works under their own account.
    The starter app can read the caller's groups from its verified identity.
    The example website's identity.go and audience.go implement the group check.
 5. Business uses owner approval. Family grants approve scope to TEAM-parents.
-   Friends and classmates grant approve scope to TEAM. The approve scope
-   also grants shape and edit access, so classmates teachers in TEAM can
-   approve and shape alongside students in TEAM-students.
+   Friends grant approve scope to TEAM and classmates to TEAM-students:
+   everyone who shapes also approves. The approve scope includes shape and
+   edit. A classmates teacher in TEAM stays a viewer.
 6. Give the member the app's actual site MCP URL. Probe it from their machine
    with `onboard connect URL --account REF --json`. A local MCP client that
    can launch a stdio command uses the absolute bashy executable with arguments

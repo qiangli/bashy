@@ -14,7 +14,7 @@ func TestTeamSpace(t *testing.T) {
 		{"business", "crew-admins", "crew-contractors", "", "approve"},
 		{"family", "crew", "crew", "crew-parents", "auto"},
 		{"friends", "crew", "crew", "crew", "auto"},
-		{"classmates", "crew-students", "crew-students", "crew", "auto"},
+		{"classmates", "crew-students", "crew-students", "crew-students", "auto"},
 	} {
 		t.Run(tc.style, func(t *testing.T) {
 			dir := t.TempDir()

@@ -18,6 +18,7 @@ Run this skill-script on the host that owns the starter app.
 Invite first. After acceptance, add members to TEAM. For business, also
 add each admin to TEAM-admins and each contractor to TEAM-contractors
 with the same members command. For classmates, add students to
+TEAM-students; a teacher joins TEAM as a viewer and stays outside
 TEAM-students. For family, add parents to TEAM-parents. Use a fresh team
 name and app. Open a shared board in a circle with Git storage configured.
 Its audience is the circle.
@@ -29,8 +30,8 @@ and its group. The app name is TEAM. The host is its owner host ID.
 
 Styles are business, family, friends and classmates. Only the owner can
 set app autonomy. Approval is owner-only in business, shared with
-TEAM-parents in family, and shared with TEAM in friends and classmates. Approvers can also shape
-and edit, including teachers in the classmates team.
+TEAM-parents in family, and shared with everyone who shapes in friends
+(TEAM) and classmates (TEAM-students). A classmates teacher stays a viewer.
 For a policy choice use P3, supplying the applicable styles as options.
 
     bashy approve request --kind decision --title "Which working style?" --option family:Family --option friends:Friends --recommend family
@@ -92,7 +93,7 @@ case "$step" in
         case "$approver" in
             owner) approve= ;;
             parents) approve="$team-parents" ;;
-            everyone) approve="$team" ;;
+            everyone) approve="$shape" ;;
             *) fail "invalid approver in $preset. Restore its documented approver." ;;
         esac
         run shape scope set edit --app "$team" --circle "$circle" --group "$edit"
