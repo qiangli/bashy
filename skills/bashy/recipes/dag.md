@@ -88,8 +88,8 @@ read file at a commit without checkout
 bashy lens -t md "git:${RECIPE_REV:?set RECIPE_REV}:${RECIPE_PATH:?set RECIPE_PATH}"
 ```
 
-### use-any-common-option-on-a-foreign-command-git-tar-apt-docker
-use any common option on a foreign command (git, tar, apt, docker…)
+### use-a-common-option-on-a-foreign-command-an-adapter-covers-git-tar-apt-docker
+use a common option on a foreign command an adapter covers (git, tar, apt, docker…)
 
 ```bash
 bashy adapt --explain -- git status

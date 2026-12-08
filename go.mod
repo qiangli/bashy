@@ -45,7 +45,7 @@ replace github.com/odvcencio/gotreesitter => github.com/qiangli/gotreesitter v0.
 
 replace modernc.org/sqlite => github.com/qiangli/sqlite v1.50.2-0.20261018085128-5fb52bf328cb
 
-replace github.com/qiangli/ycode/examples/genie => github.com/qiangli/ycode/examples/genie v0.0.0-20261208092042-06a476d0d1ad
+replace github.com/qiangli/ycode/examples/genie v0.0.0 => github.com/qiangli/ycode/examples/genie v0.0.0-20261208092042-06a476d0d1ad
 
 tool (
 	github.com/qiangli/bash/cmd/bash

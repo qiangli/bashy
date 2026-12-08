@@ -1,0 +1,113 @@
+#!/usr/bin/env -S bashy --bashsharp
+# blogger: publish a public profile and signed feed, follow and read it,
+# and reach the blogger's assistant through the agent route on the card.
+# One editable Bash# body for the blogger command and skill.
+#
+#   blogger publish HANDLE "DISPLAY NAME"   # publisher: public card
+#   blogger agent HANDLE AGENT [--mcp URL] [--a2a URL] [--sphere-chat]
+#   blogger post HANDLE FILE [--headline H] [--dek D] [--label L]
+#   blogger follow URL                       # follower: contacts + feed
+#   blogger read [ID|--all]                  # follower: fetch then read
+#   blogger reach NAME                       # follower assistant: route
+#
+# Thin wrapper over verbs (rod not fish): every action is one `profile`,
+# `feed` or `contacts` verb call, so the publish + follow + read + reach
+# flow lives in ONE place. This script only orders the steps and stops at
+# the steps a person must do. A missing verb means STOP and name it.
+
+~~~skill as guide
+---
+name: blogger
+description: Run a blog with followers on a satellite - publish a public profile and signed feed, follow and read as a follower, reach the blogger through the agent route.
+---
+Run this skill-script on the publisher's satellite for publish, agent and
+post; run follow, read and reach on each follower's machine.
+
+    blogger publish HANDLE "DISPLAY NAME"
+    blogger agent HANDLE AGENT [--mcp URL] [--a2a URL]
+    blogger post HANDLE FILE [--headline H] [--dek D]
+    blogger follow URL
+    blogger read [--all]
+    blogger reach NAME
+
+Publish first: it sets the display name on the public card and opens the
+card to public visibility, so followers can find it. Then attach the
+assistant's agent route to the public card, so a follower's assistant can
+reach the blogger. Post markdown files to the signed feed; every post is
+signed before it reaches a sink. Followers follow once (contacts add for
+the card, feed follow for the sink) and read with fetch-then-read: fetch
+verifies every signature before the entry is shown, read moves the cursor.
+Reach shows the best published route to the blogger's assistant.
+Recipients of undelivered curiosity should retry reads, not re-follow:
+following twice is harmless but never required.
+~~~
+fail() { echo "blogger: $*" >&2; exit 1; }
+usage() { fail "invalid arguments. Run blogger --help for the step and its inputs."; }
+run() {
+    "${BLOGGER_BASHY_BIN:-bashy}" "$@" || fail "$1 $2 failed. Check its diagnostic, correct the inputs and retry this step."
+}
+slug() { [[ "$1" =~ ^[a-z][a-z0-9-]*$ ]] || usage; }
+case "${1:-}" in
+    --help|--skill|-h) sed -n '/^~~~skill/,/^~~~$/p' "$0" | sed '1d;$d'; exit 0 ;;
+esac
+[ $# -ge 1 ] || usage
+step=$1; shift
+case "$step" in
+    publish)
+        [ $# -eq 2 ] || usage
+        slug "$1"
+        run profile set "display-name=$2"
+        run profile visibility public ;;
+    agent)
+        [ $# -ge 2 ] || usage
+        slug "$1"; agent=$2; shift 2
+        case "$agent" in ""|--*) usage ;; esac
+        mcp=""; a2a=""; sphere=""
+        while [ $# -gt 0 ]; do
+            case "$1" in
+                --mcp) [ $# -ge 2 ] || usage; mcp=$2; shift 2 ;;
+                --a2a) [ $# -ge 2 ] || usage; a2a=$2; shift 2 ;;
+                --sphere-chat) sphere="--sphere-chat"; shift ;;
+                *) usage ;;
+            esac
+        done
+        # shellcheck disable=SC2086
+        run profile card agent add "$agent" --public ${mcp:+--mcp "$mcp"} ${a2a:+--a2a "$a2a"} $sphere ;;
+    post)
+        [ $# -ge 2 ] || usage
+        slug "$1"; file=$2; shift 2
+        [ -f "$file" ] || usage
+        headline=""; dek=""; labels=""
+        while [ $# -gt 0 ]; do
+            case "$1" in
+                --headline) [ $# -ge 2 ] || usage; headline=$2; shift 2 ;;
+                --dek) [ $# -ge 2 ] || usage; dek=$2; shift 2 ;;
+                --label) [ $# -ge 2 ] || usage; labels="$labels --label $2"; shift 2 ;;
+                *) usage ;;
+            esac
+        done
+        # shellcheck disable=SC2086
+        if [ -n "$headline" ]; then
+            run feed post "$file" --headline "$headline" ${dek:+--dek "$dek"} $labels
+        else
+            run feed post "$file" ${dek:+--dek "$dek"} $labels
+        fi ;;
+    follow)
+        [ $# -eq 1 ] || usage
+        run contacts add "$1"
+        run feed follow "$1" ;;
+    read)
+        if [ $# -eq 0 ]; then
+            run feed fetch
+            run feed read --all
+        elif [ $# -eq 1 ]; then
+            run feed fetch
+            run feed read "$1"
+        else
+            usage
+        fi ;;
+    reach)
+        [ $# -eq 1 ] || usage
+        run contacts reach "$1" ;;
+    *) usage ;;
+esac

@@ -35,7 +35,7 @@ case "${1:-}" in
   read-file-at-a-commit-without-checkout) # read file at a commit without checkout
     bashy lens -t md "git:${RECIPE_REV:?set RECIPE_REV}:${RECIPE_PATH:?set RECIPE_PATH}"
     ;;
-  use-any-common-option-on-a-foreign-command-git-tar-apt-docker) # use any common option on a foreign command (git, tar, apt, docker…)
+  use-a-common-option-on-a-foreign-command-an-adapter-covers-git-tar-apt-docker) # use a common option on a foreign command an adapter covers (git, tar, apt, docker…)
     bashy adapt --explain -- git status
     ;;
   *) printf 'Available tasks:\n' >&2
@@ -50,7 +50,7 @@ case "${1:-}" in
      printf '  list-an-archive-or-container\n' >&2
      printf '  show-a-command-for-powershell-cmd-mcp-or-a-skill\n' >&2
      printf '  read-file-at-a-commit-without-checkout\n' >&2
-     printf '  use-any-common-option-on-a-foreign-command-git-tar-apt-docker\n' >&2
+     printf '  use-a-common-option-on-a-foreign-command-an-adapter-covers-git-tar-apt-docker\n' >&2
      exit 2
      ;;
 esac

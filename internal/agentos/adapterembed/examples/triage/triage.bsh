@@ -12,7 +12,16 @@ metadata:
 ```sh
 bashy triage --from gh:OWNER/REPO [--epic auto-issue-resolution] [--json]
 bashy triage --from room:CHANNEL [--as NAME] [--epic auto-issue-resolution] [--json]
+bashy triage --from feedback:APP [--dry-run]
 ```
+
+`--from feedback:APP` triages already-filed app feedback items by running
+the `team-triage` run step for APP (`bashy team-triage run APP`), so the
+workflow's triage step covers app feedback too. The chain's triage seat
+(`admin:autofix`, seated by `team-triage setup`) and the workflow's `triage`
+role are the same holder: `team-triage setup` links the seat holder into the
+workflow's `triage` role, so filing (triage.bsh) and deciding (team-triage)
+stay one role.
 
 In the default solo-first workflow, the owner's assistant runs this step by
 calling `bashy triage`. To replace the default triage expert as the team grows,
@@ -67,7 +76,7 @@ export BASHY_HINTS=off
 PROG=triage
 
 usage() {
-    echo "Usage: bashy $PROG --from gh:OWNER/REPO | --from room:CHANNEL [--as NAME] [--epic auto-issue-resolution] [--json] | --skill" >&2
+    echo "Usage: bashy $PROG --from gh:OWNER/REPO | --from room:CHANNEL [--as NAME] [--epic auto-issue-resolution] [--json] | --from feedback:APP [--dry-run] | --skill" >&2
 }
 
 if [ "${1:-}" = "--skill" ] && [ $# -eq 1 ]; then
@@ -108,7 +117,8 @@ import shutil
 import subprocess
 import sys
 
-USAGE = "Usage: bashy triage --from gh:OWNER/REPO | --from room:CHANNEL [--as NAME] [--epic auto-issue-resolution] [--json] | --skill"
+USAGE = "Usage: bashy triage --from gh:OWNER/REPO | --from room:CHANNEL [--as NAME] [--epic auto-issue-resolution] [--json] | --from feedback:APP [--dry-run] | --skill"
+APP_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 
 OPEN_STATES = {"todo", "open", "assigned", "doing", "blocked", "triaged", "in_progress"}
 CLOSED_STATES = {"done", "wontfix", "closed", "known"}
@@ -237,7 +247,9 @@ def parse_cli(argv):
     source = None
     as_opt = None
     epic = "auto-issue-resolution"
+    epic_set = False
     json_out = False
+    dry_run = False
     i = 0
     while i < len(argv):
         arg = argv[i]
@@ -246,6 +258,10 @@ def parse_cli(argv):
             sys.exit(0)
         if arg == "--json":
             json_out = True
+            i += 1
+            continue
+        if arg == "--dry-run":
+            dry_run = True
             i += 1
             continue
         if arg == "--from":
@@ -274,10 +290,12 @@ def parse_cli(argv):
             if i + 1 >= len(argv):
                 usage_error()
             epic = argv[i + 1]
+            epic_set = True
             i += 2
             continue
         if arg.startswith("--epic="):
             epic = arg.split("=", 1)[1]
+            epic_set = True
             i += 1
             continue
         usage_error(f"unexpected argument: {arg}")
@@ -293,17 +311,28 @@ def parse_cli(argv):
         usage_error(f"invalid --epic {epic!r} (want [a-z0-9][a-z0-9._-]*)")
 
     if source.startswith("gh:"):
+        if dry_run:
+            usage_error("--dry-run is only valid with --from feedback:APP")
         repo = source[3:]
         parts = repo.split("/")
         if len(parts) != 2 or not all(REPO_PART_RE.fullmatch(p) for p in parts):
             usage_error(f"invalid GitHub source {source!r} (want gh:OWNER/REPO)")
-        return ("gh", repo, epic_norm, json_out, as_opt)
+        return ("gh", repo, epic_norm, json_out, as_opt, False)
     if source.startswith("room:"):
+        if dry_run:
+            usage_error("--dry-run is only valid with --from feedback:APP")
         channel = source[5:]
         if not channel or channel.startswith("-") or any(c.isspace() or ord(c) < 32 for c in channel):
             usage_error(f"invalid room source {source!r} (want room:CHANNEL)")
-        return ("room", channel, epic_norm, json_out, as_opt)
-    usage_error(f"unsupported --from {source!r} (want gh:OWNER/REPO or room:CHANNEL)")
+        return ("room", channel, epic_norm, json_out, as_opt, False)
+    if source.startswith("feedback:"):
+        app = source[len("feedback:"):]
+        if not APP_RE.fullmatch(app):
+            usage_error(f"invalid feedback source {source!r} (want feedback:APP)")
+        if as_opt is not None or epic_set or json_out:
+            usage_error("--from feedback:APP takes only [--dry-run]")
+        return ("feedback", app, epic_norm, False, None, dry_run)
+    usage_error(f"unsupported --from {source!r} (want gh:OWNER/REPO, room:CHANNEL or feedback:APP)")
 
 
 def clean_single_line(value):
@@ -743,10 +772,25 @@ def file_story(bashy_bin, source_spec, epic, item, kind, priority):
     return parse_added_story_id(res.stdout)
 
 
+def run_feedback(bashy_bin, app, dry_run):
+    cmd = [bashy_bin, "team-triage", "run", app]
+    if dry_run:
+        cmd.append("--dry-run")
+    try:
+        proc = subprocess.run(cmd, text=True, timeout=300)
+    except FileNotFoundError:
+        fail(f"executable not found: {bashy_bin}")
+    except subprocess.TimeoutExpired:
+        fail("team-triage run timed out")
+    sys.exit(proc.returncode)
+
+
 def main():
     fallback_bashy = sys.argv[1]
-    mode, target, epic, json_out, as_opt = parse_cli(sys.argv[2:])
+    mode, target, epic, json_out, as_opt, dry_run = parse_cli(sys.argv[2:])
     bashy_bin = os.environ.get("TRIAGE_BASHY_BIN") or shutil.which("bashy") or fallback_bashy
+    if mode == "feedback":
+        run_feedback(bashy_bin, target, dry_run)
     gh_bin = os.environ.get("TRIAGE_GH_BIN") or shutil.which("gh") or "gh"
 
     source_spec = f"{mode}:{target}"
