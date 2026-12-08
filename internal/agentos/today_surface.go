@@ -33,8 +33,11 @@ func todaySurface(init *mcp.InitializeParams, surface string) (string, todayClie
 	if init.ClientInfo != nil {
 		client, mode = todayCatalogSurface(init.ClientInfo.Name, surface)
 	}
+	// A declared MCP Apps UI extension is the strongest evidence and upgrades
+	// to inline. Its absence proves nothing: nearly every client sends a
+	// capabilities object, and hosts that render apps may not advertise the
+	// extension yet, so absence keeps the catalog's answer.
 	if init.Capabilities != nil {
-		mode = "text"
 		if _, ok := init.Capabilities.Extensions[todayUIExtension]; ok {
 			mode = "inline"
 		}

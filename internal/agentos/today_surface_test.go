@@ -68,7 +68,8 @@ func TestTodayCardFixtureOrder(t *testing.T) {
 		{"duet_fallback", "duet", "desktop-chat", "text", "duet", "desktop-chat", nil},
 		{"terminal_fallback", "", "terminal", "text", "", "", nil},
 		{"unknown_fallback", "fixture-client", "web", "text", "", "", nil},
-		{"no_ui_overrides_catalog", "chatgpt", "web", "text", "chatgpt", "web", &mcp.ClientCapabilities{}},
+		{"no_ui_keeps_catalog", "chatgpt", "web", "inline", "chatgpt", "web", &mcp.ClientCapabilities{}},
+		{"no_ui_keeps_catalog_text", "dots", "web", "text", "dots", "web", &mcp.ClientCapabilities{}},
 		{"ui_overrides_catalog", "duet", "desktop-chat", "inline", "duet", "desktop-chat", ui},
 		{"unknown_with_ui", "fixture-client", "web", "inline", "", "", ui},
 	} {
