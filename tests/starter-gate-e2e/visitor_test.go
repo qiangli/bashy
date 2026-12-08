@@ -123,6 +123,7 @@ func (g *gate) visitorSiteSetup(t *testing.T) {
 		"--set", "shaping.build.2=build", "--set", "shaping.build.3=-o", "--set", "shaping.build.4={output}",
 		"--set", "shaping.build.5=./cmd/"+g.starter.Binary, "--set", "shaping.test.0=bashy", "--set", "shaping.test.1=dag",
 		"--set", "shaping.test.2=-f", "--set", "shaping.test.3="+filepath.Join(g.starter.SpecDir, "dag.md"), "--set", "shaping.test.4=test")
+	g.cli(t, "c", "shape", "autonomy", "starter", "approve")
 	g.cli(t, "c", "shape", "scope", "set", "edit", "--app", "starter", "--email", g.owners["a"].Email)
 	// --outpost determines the caller tier from a stamp. No stamp => anonymous.
 	// Without it, loopback is the local OWNER and would invalidate this test.
@@ -147,6 +148,9 @@ func (g *gate) visitorSiteSetup(t *testing.T) {
 	}
 	// The scenario file follows its question with a parenthetical fixture note.
 	g.visitorQuestion, _, _ = strings.Cut(strings.TrimSpace(string(question)), "\n")
+	if g.visitorQuestion != "Can I book on Saturday?" {
+		t.Fatalf("unexpected visitor question in the pinned scenario: %q", g.visitorQuestion)
+	}
 	g.evidence.Decisions["site_setup"] = "website enable + shipped layer binary + offline public app registration + site MCP --outpost; direct unsigned loopback; no outpost daemon or satellite ingress"
 }
 
@@ -245,7 +249,7 @@ func (g *gate) visitorTriageSetup(t *testing.T) {
 	}
 }
 
-func (g *gate) assertVisitorTriage(t *testing.T, itemID string) {
+func (g *gate) pendingVisitorTriage(t *testing.T, itemID string) string {
 	t.Helper()
 	raw := g.cli(t, "c", "approve", "list", "--json")
 	var queue struct {
@@ -274,8 +278,14 @@ func (g *gate) assertVisitorTriage(t *testing.T, itemID string) {
 	if len(ids) != 1 || ids[0] == "" {
 		t.Fatalf("todo %s: want one linked triage request, got %v", itemID, ids)
 	}
+	return ids[0]
+}
+
+func (g *gate) assertVisitorTriage(t *testing.T, itemID string) {
+	t.Helper()
+	g.visitorApproval = g.pendingVisitorTriage(t, itemID)
 	dryRun := g.visitorTriage(t, visitorTriageAgent, "run", "--dry-run")
-	for _, want := range []string{"would delegate " + itemID, "req=" + ids[0] + ": rule visitor-feature"} {
+	for _, want := range []string{"would delegate " + itemID, "req=" + g.visitorApproval + ": rule visitor-feature"} {
 		if !strings.Contains(dryRun, want) {
 			t.Fatalf("team-triage dry-run missing %q: %s", want, dryRun)
 		}
@@ -336,7 +346,7 @@ func (g *gate) visitorAsk(t *testing.T) {
 		t.Fatalf("site_request %s: found %d matching fenced visitor feature todos in the app issue list, want 1", receipt.Ref, len(matches))
 	}
 	g.assertVisitorTriage(t, matches[0])
-	g.visitorTodo = matches[0]
+	g.visitorTodo, g.visitorRef = matches[0], receipt.Ref
 	rooms, err := filepath.Glob(filepath.Join(g.owners["c"].home, ".bashy", "meet", "visitor-questions-*"))
 	if err != nil || len(rooms) != 1 {
 		t.Fatalf("visitor room count=%d err=%v", len(rooms), err)
@@ -395,11 +405,7 @@ func (g *gate) visitorDelegate(t *testing.T) {
 	if err != nil || !strings.HasPrefix(string(applied), "patch applied\n") {
 		t.Fatalf("contractor patch receipt missing: %v", err)
 	}
-	raw := g.cli(t, "c", "shape", "--json", "--user", g.owners["c"].Email, "status", "starter")
-	var status shape.Status
-	if err := json.Unmarshal([]byte(raw), &status); err != nil {
-		t.Fatalf("shape status: %v", err)
-	}
+	status := g.visitorShapeStatus(t)
 	var linked []shape.Candidate
 	for _, candidate := range status.Candidates {
 		if candidate.Todo == g.visitorTodo && candidate.Source.Kind == "feed" && candidate.Source.Ref == g.visitorTodo {
@@ -407,9 +413,9 @@ func (g *gate) visitorDelegate(t *testing.T) {
 		}
 	}
 	if len(linked) != 1 || linked[0].ID == "" || linked[0].Rev == "" || linked[0].Status != shape.Ready {
-		t.Fatalf("expected one ready candidate linked to todo %s, got %d: %s", g.visitorTodo, len(linked), raw)
+		t.Fatalf("expected one ready candidate linked to todo %s, got %d: %+v", g.visitorTodo, len(linked), status.Candidates)
 	}
-	raw = g.must(t, "verify the triaged candidate", capture(g.command(g.ctx, "c", nil,
+	raw := g.must(t, "verify the triaged candidate", capture(g.command(g.ctx, "c", nil,
 		"shape", "--json", "--user", g.owners["c"].Email, "verify", "starter", linked[0].ID), nil))
 	var verified shape.Candidate
 	if err := json.Unmarshal([]byte(raw), &verified); err != nil || verified.ID != linked[0].ID ||
@@ -417,5 +423,141 @@ func (g *gate) visitorDelegate(t *testing.T) {
 		verified.Verdict == nil || !verified.Verdict.Pass {
 		t.Fatalf("shape verify: expected a passing verdict for %s: %v %s", linked[0].ID, err, raw)
 	}
+	g.visitorCandidate = verified.ID
 	g.evidence.Decisions["visitor_triage_candidate"] = verified.ID
+}
+
+func (g *gate) visitorApproveView(t *testing.T, id string) (string, *ask.Decision) {
+	t.Helper()
+	var view struct {
+		State    string
+		Decision *ask.Decision
+	}
+	raw := g.cli(t, "c", "approve", "show", id, "--json")
+	if err := json.Unmarshal([]byte(raw), &view); err != nil {
+		t.Fatalf("approve show %s: %v", id, err)
+	}
+	return view.State, view.Decision
+}
+
+func (g *gate) visitorShapeStatus(t *testing.T) shape.Status {
+	t.Helper()
+	var status shape.Status
+	raw := g.cli(t, "c", "shape", "--json", "--user", g.owners["c"].Email, "status", "starter")
+	if err := json.Unmarshal([]byte(raw), &status); err != nil {
+		t.Fatalf("shape status: %v", err)
+	}
+	return status
+}
+
+func (g *gate) visitorRequestStatus(t *testing.T, cs *mcp.ClientSession, ref, status, reply string) {
+	t.Helper()
+	g.recordAction("v", []string{"site_request_status", ref})
+	result, err := cs.CallTool(g.ctx, &mcp.CallToolParams{Name: "site_request_status", Arguments: map[string]any{"ref": ref}})
+	if err != nil || result.IsError {
+		t.Fatalf("site_request_status: %v %+v", err, result)
+	}
+	payload, err := json.Marshal(result.StructuredContent)
+	var got struct{ Status, Reply string }
+	if err != nil || json.Unmarshal(payload, &got) != nil || got.Status != status || got.Reply != reply {
+		t.Fatalf("site_request_status: want %q with reply %q, got %s", status, reply, payload)
+	}
+}
+
+func (g *gate) visitorResolve(t *testing.T) {
+	_, decision := g.visitorApproveView(t, g.visitorApproval)
+	if decision == nil || !decision.Allowed() || decision.RuleID != "visitor-feature" {
+		t.Fatalf("triage approval did not record visitor-feature: %+v", decision)
+	}
+	store := todo.AppStore(filepath.Join(g.owners["c"].home, "bashy"), "starter")
+	item, err := todo.ResolveRef(store, g.visitorTodo)
+	if err != nil || !strings.Contains(item.Body, "[triage] team-triage: delegate "+g.visitorTodo) ||
+		!strings.Contains(item.Body, "for starter: rule visitor-feature") {
+		t.Fatalf("todo missing delegated rule note: %+v, %v", item, err)
+	}
+	g.evidence.Decisions["visitor_triage_rule"] = decision.RuleID
+	cs := g.visitorMCP(t)
+	g.visitorRequestStatus(t, cs, g.visitorRef, "filed", "")
+
+	before := g.visitorShapeStatus(t).Active
+	raw := g.cli(t, "c", "shape", "--json", "--user", g.owners["c"].Email, "approve", "starter", g.visitorCandidate)
+	var approved shape.Candidate
+	if err := json.Unmarshal([]byte(raw), &approved); err != nil || approved.ID != g.visitorCandidate ||
+		approved.Status != shape.Approved || approved.Rev == "" || approved.Rev == before {
+		t.Fatalf("owner approval did not approve the triage candidate: %v %s", err, raw)
+	}
+	active := g.visitorShapeStatus(t)
+	if active.Active != approved.Rev || active.Host == nil || active.Host.SourceRevision != approved.Rev ||
+		active.Host.Pending || active.Host.Path == "" {
+		t.Fatalf("approved revision has no active CLI artifact: %+v", active.Host)
+	}
+	if artifact, err := os.Stat(active.Host.Path); err != nil || !artifact.Mode().IsRegular() {
+		t.Fatalf("active CLI artifact is missing: %v", err)
+	}
+	g.evidence.Decisions["visitor_active_revision"] = approved.Rev
+
+	const reply = "Saturday booking is now available."
+	g.cli(t, "c", "todo", "--app", "starter", "resolve", item.ID, reply)
+	closed, err := todo.ResolveRef(store, item.ID)
+	if err != nil || closed.Status != todo.StatusDone || closed.Resolution != reply ||
+		closed.Created.IsZero() || closed.Closed == nil || closed.Closed.Before(closed.Created) {
+		t.Fatalf("todo closure missing its reply or timestamps: %+v, %v", closed, err)
+	}
+	g.visitorRequestStatus(t, cs, g.visitorRef, "done", reply)
+	g.evidence.Decisions["visitor_filing_to_close"] = closed.Closed.Sub(closed.Created).String()
+}
+
+func (g *gate) visitorOwnerOnly(t *testing.T) {
+	// Both requests carry the site/visitor/feature labels. Switch the fixture
+	// policy after the first decision to exercise an owner-only label rule.
+	path := strings.TrimSpace(g.cli(t, "c", "approve", "rules", "path", "starter"))
+	const rules = `rules:
+  - id: visitor-owner-only
+    match: {kind: triage, labels: [site, visitor, feature]}
+    allow: owner
+`
+	if err := os.WriteFile(path, []byte(rules), 0600); err != nil {
+		t.Fatal(err)
+	}
+	const question = "Can I get a 20 percent discount?"
+	g.recordAction("v", []string{"site_request", "feature", question})
+	cs := g.visitorMCP(t)
+	result, err := cs.CallTool(g.ctx, &mcp.CallToolParams{Name: "site_request", Arguments: map[string]any{"kind": "feature", "question": question, "page": "/"}})
+	if err != nil || result.IsError {
+		t.Fatalf("site_request: %v %+v", err, result)
+	}
+	payload, err := json.Marshal(result.StructuredContent)
+	var receipt struct {
+		Filed bool
+		Ref   string `json:"request_ref"`
+	}
+	if err != nil || json.Unmarshal(payload, &receipt) != nil || !receipt.Filed || receipt.Ref == "" {
+		t.Fatalf("discount request was not filed: %s", payload)
+	}
+	store := todo.AppStore(filepath.Join(g.owners["c"].home, "bashy"), "starter")
+	items, err := store.List()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ids []string
+	for _, item := range items {
+		if item.Origin == "feedback:site" && strings.Contains(item.Body, fmt.Sprintf("Ref: %q", receipt.Ref)) {
+			ids = append(ids, item.ID)
+		}
+	}
+	if len(ids) != 1 {
+		t.Fatalf("want one todo for discount receipt %s, got %v", receipt.Ref, ids)
+	}
+	id := ids[0]
+	req := g.pendingVisitorTriage(t, id)
+	before := g.visitorShapeStatus(t)
+	out := g.visitorTriage(t, visitorTriageAgent, "run")
+	state, decision := g.visitorApproveView(t, req)
+	after := g.visitorShapeStatus(t)
+	if !strings.Contains(out, "escalate "+id+" ") || state != "pending" || decision != nil ||
+		after.Active != before.Active || len(after.Candidates) != len(before.Candidates) ||
+		slices.ContainsFunc(after.Candidates, func(candidate shape.Candidate) bool { return candidate.Todo == id }) {
+		t.Fatalf("owner-only request did not stay pending without shaping: state=%s decision=%+v triage=%s", state, decision, out)
+	}
+	g.visitorRequestStatus(t, cs, receipt.Ref, "filed", "")
 }

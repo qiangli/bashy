@@ -1,7 +1,7 @@
 # Field-loop end-to-end gate
 
 Sandbox e2e with fakes for the Sprint 730 field loop (F4). It exercises the
-existing shaping workflow from three sources against the real `form`
+existing shaping workflow from four sources against the real `form`
 shapeware app, in a throwaway HOME, with no network, no real GitHub and no
 browser. It finishes in a few minutes; waits are configurable.
 
@@ -48,6 +48,9 @@ Environment:
 - **(a) Incident heal.** The harness registers `form` from a throwaway git
   copy, injects the 5xx marker, reports the incident, and waits for the
   console incident repair (fake agent) to activate a healed revision.
+  Repeating the report increments the console incident and its one p0 app
+  todo. The incident, todo and routing records omit markers supplied in
+  credential-shaped stack fields and extra request metadata.
   `bashy shape auto log` must show `trigger`, `attempt`, `verdict` and
   `activation`, and `bashy shape restore` must bring the previous revision
   back.
@@ -59,6 +62,13 @@ Environment:
   `bashy schedule add` and run once with `bashy schedule run`. After
   `bashy shape auto off`, a second run files nothing and
   `bashy shape auto log` shows the `refusal`.
+- **(d) Visitor bug.** The form case reuses this harness's app registration
+  and shaping stand-in. A loopback profile fixture and a local Git circle
+  store support the shipped site MCP. An unsigned visitor files a bug,
+  the seated triage agent delegates under the form owner's label rule, and
+  the owner stand-in activates the verified revision. The visitor reads the
+  recorded reply through site MCP after resolution, and the evidence
+  records the filing-to-close time.
 
 A failure leaves the todo from (b) in `known` status with what was tried
 (shape-feed's failure path) and the evidence log records every command.

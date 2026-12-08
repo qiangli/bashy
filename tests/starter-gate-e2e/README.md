@@ -121,9 +121,15 @@ the fixture agent seated at `admin:autofix` and that `team-triage run
 --dry-run` selects delegation under the fixture's label rule. A real
 `team-triage run` then uses the contractor stand-in to apply the Saturday patch. The row checks
 that `shape verify` passes on the candidate linked to the filed todo.
+The triage decision and todo note record the owner rule ID. With app autonomy
+set to `approve`, the owner stand-in activates the verified revision and
+resolves the todo. The visitor reads the reply through `site_request_status`,
+and the evidence records the elapsed time between filing and closure.
+A second feature request asks for a 20 percent discount under an owner-only
+label rule. It stays pending and produces no candidate.
 The server uses `--outpost` and an isolated offline public-app registration to
 identify the caller as anonymous. No daemon or satellite ingress is exercised. All seven
-shape tools must refuse that caller. Site read-tool success is not claimed.
+shape tools must refuse that caller. The request status read uses that same unsigned visitor transport.
 
 `recipe-visitor-aoc-questions-off` must fail at `visitor_question`, with the
 specific opt-out refusal, unchanged circle-store HEAD and no visitor room.
