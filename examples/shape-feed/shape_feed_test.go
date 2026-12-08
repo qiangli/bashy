@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -133,6 +134,10 @@ case "$1" in
   todo)
     exec "$REAL_BASHY" "$@"
     ;;
+  feedback)
+    printf '%s\0' "$@" >> "$FEEDBACK_LOG"
+    exec "$REAL_BASHY" "$@"
+    ;;
   shape)
     case "$2" in
       auto)
@@ -145,6 +150,10 @@ case "$1" in
           exit 1
         fi
         printf '{"id":"cand1","status":"%s"}\n' "${FAKE_WISH_STATUS:-verified}"
+        ;;
+      verify)
+        printf '%s\n' "$*" >> "$WISH_LOG"
+        echo '{"id":"cand1","status":"verified"}'
         ;;
       approve)
         printf '%s\n' "$*" >> "$WISH_LOG"
@@ -176,35 +185,37 @@ esac
 `
 
 type fixture struct {
-	t          *testing.T
-	realBin    string
-	script     string
-	wrapper    string
-	todoDir    string
-	wishLog    string
-	ghLog      string
-	ghFixture  string
-	hubLog     string
-	hubFixture string
-	workDir    string
-	env        []string // extra environment for the script (FAKE_* knobs)
+	t           *testing.T
+	realBin     string
+	script      string
+	wrapper     string
+	todoDir     string
+	wishLog     string
+	feedbackLog string
+	ghLog       string
+	ghFixture   string
+	hubLog      string
+	hubFixture  string
+	workDir     string
+	env         []string // extra environment for the script (FAKE_* knobs)
 }
 
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
 	root := t.TempDir()
 	f := &fixture{
-		t:          t,
-		realBin:    bashyBin(t),
-		script:     filepath.Join(moduleRoot(t), "examples", "shape-feed", "shape-feed.bsh"),
-		wrapper:    filepath.Join(root, "wrapbashy"),
-		todoDir:    filepath.Join(root, "todos"),
-		wishLog:    filepath.Join(root, "wish.log"),
-		ghLog:      filepath.Join(root, "gh.log"),
-		ghFixture:  filepath.Join(root, "gh-issues.json"),
-		hubLog:     filepath.Join(root, "hub.log"),
-		hubFixture: filepath.Join(root, "hub-feedback.json"),
-		workDir:    filepath.Join(root, "work"),
+		t:           t,
+		realBin:     bashyBin(t),
+		script:      filepath.Join(moduleRoot(t), "examples", "shape-feed", "shape-feed.bsh"),
+		wrapper:     filepath.Join(root, "wrapbashy"),
+		todoDir:     filepath.Join(root, "todos"),
+		wishLog:     filepath.Join(root, "wish.log"),
+		feedbackLog: filepath.Join(root, "feedback.log"),
+		ghLog:       filepath.Join(root, "gh.log"),
+		ghFixture:   filepath.Join(root, "gh-issues.json"),
+		hubLog:      filepath.Join(root, "hub.log"),
+		hubFixture:  filepath.Join(root, "hub-feedback.json"),
+		workDir:     filepath.Join(root, "work"),
 	}
 	for _, d := range []string{f.todoDir, f.workDir} {
 		if err := os.MkdirAll(d, 0o755); err != nil {
@@ -230,6 +241,7 @@ func (f *fixture) run(args ...string) (string, int) {
 		"SHAPE_FEED_BASHY_BIN="+f.wrapper,
 		"REAL_BASHY="+f.realBin,
 		"WISH_LOG="+f.wishLog,
+		"FEEDBACK_LOG="+f.feedbackLog,
 		"GH_LOG="+f.ghLog,
 		"GH_FIXTURE="+f.ghFixture,
 		"HUB_LOG="+f.hubLog,
@@ -575,25 +587,65 @@ func TestShapeFeedAdminFixturePreviewOnePerSignature(t *testing.T) {
 	}
 }
 
-// Filing an aggregated defect needs a shipped verb that files with a given
-// signature and count over pkg/issue.File. None exists, so --apply stops,
-// names it, and files nothing.
-func TestShapeFeedAdminApplyStopsNamingMissingVerb(t *testing.T) {
+func TestShapeFeedAdminApplyAndReread(t *testing.T) {
 	f := newFixture(t)
-	out, code := f.run("form", "--source", "file:"+f.writeIssues(adminFixture), "--apply")
-	if code == 0 {
-		t.Fatalf("admin apply must stop, got exit 0:\n%s", out)
+	cmd := exec.Command("git", "init", "-q", f.workDir)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("git init: %v\n%s", err, out)
 	}
-	for _, want := range []string{"no shipped verb can file with a given signature and count", "bashy feedback request", "--signature", "--count", "nothing filed"} {
-		if !strings.Contains(out, want) {
-			t.Fatalf("STOP output missing %q:\n%s", want, out)
+	f.env = []string{"FAKE_WISH_STATUS=ready"}
+	firstSig, secondSig := "aaaaaaaaaaaaaaaa", "bbbbbbbbbbbbbbbb"
+	wantIDs := []string{"fb-0c0beacef887", "fb-2e61afd25d3c"}
+
+	for _, pass := range []struct {
+		input      string
+		firstCount string
+		wantFiled  string
+	}{
+		{adminFixture, "3", "filed=2"},
+		{strings.ReplaceAll(adminFixture, `"count": 3`, `"count": 9`), "9", "filed=0"},
+	} {
+		out, code := f.run("form", "--source", "file:"+f.writeIssues(pass.input), "--apply")
+		if code != 0 || !strings.Contains(out, pass.wantFiled) || !strings.Contains(out, "activated=0") {
+			t.Fatalf("admin apply exit %d, want %s:\n%s", code, pass.wantFiled, out)
+		}
+		todos := f.listTodos()
+		var ids []string
+		for _, todo := range todos {
+			ids = append(ids, todo.ID)
+		}
+		slices.Sort(ids)
+		if !slices.Equal(ids, wantIDs) {
+			t.Fatalf("todo ids = %v, want %v", ids, wantIDs)
+		}
+		if !strings.Contains(f.todoShow(wantIDs[0]), "seen "+pass.firstCount+" times") {
+			t.Fatalf("todo count did not reach %s", pass.firstCount)
+		}
+		trace, err := os.ReadFile(f.feedbackLog)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := []string{
+			"feedback", "request", "--kind", "runtime", "--signature", firstSig, "--count", pass.firstCount, "--source", "hub-feedback", "--", "todo add crashed\n\ntodo\nexit\ntodo add crashed",
+			"feedback", "request", "--kind", "runtime", "--signature", secondSig, "--count", "1", "--source", "hub-feedback", "--", "kb search crashed\n\nkb\nexit\nkb search crashed",
+		}
+		if got := strings.Split(strings.TrimSuffix(string(trace), "\x00"), "\x00"); !slices.Equal(got, want) {
+			t.Fatalf("feedback argv = %q, want %q", got, want)
+		}
+		if err := os.Remove(f.feedbackLog); err != nil {
+			t.Fatal(err)
 		}
 	}
-	if got := f.listTodos(); len(got) != 0 {
-		t.Fatalf("STOP filed %d todos, want 0", len(got))
+	trace, err := os.ReadFile(f.wishLog)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if fileExists(f.wishLog) {
-		t.Fatal("STOP still called shape wish")
+	want := "shape wish form --todo " + wantIDs[0] + " --source feed:" + wantIDs[0] + " --json -- todo add crashed\n" +
+		"shape verify form cand1 --json\n" +
+		"shape wish form --todo " + wantIDs[1] + " --source feed:" + wantIDs[1] + " --json -- kb search crashed\n" +
+		"shape verify form cand1 --json\n"
+	if string(trace) != want {
+		t.Fatalf("shape trace = %q, want %q", trace, want)
 	}
 }
 
@@ -607,8 +659,8 @@ func TestShapeFeedAdminOffSwitchRespected(t *testing.T) {
 	if got := f.listTodos(); len(got) != 0 {
 		t.Fatalf("off switch filed %d todos", len(got))
 	}
-	if fileExists(f.wishLog) {
-		t.Fatal("off switch still called shape wish")
+	if fileExists(f.feedbackLog) || fileExists(f.wishLog) {
+		t.Fatal("off switch still called feedback request or shape wish")
 	}
 }
 

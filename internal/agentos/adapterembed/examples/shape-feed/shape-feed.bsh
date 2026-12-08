@@ -4,14 +4,15 @@
 #
 #   shape-feed APP --source gh:OWNER/REPO#LABEL [--owner LOGIN] [--agent TOOL:MODEL] [--apply]
 #   shape-feed APP --source file:PATH[#LABEL] [--owner LOGIN] [--agent TOOL:MODEL] [--apply]
+#   shape-feed APP --source hub-feedback [--agent TOOL:MODEL] [--apply]
 #
 # Preview by default; pass --apply to file new todos, call
-# `bashy shape wish APP --todo ID --source feed:ID` and activate a verified candidate.
+# `bashy shape wish APP --todo ID --source feed:ID` and verify the candidate.
 
 ~~~skill as guide
 ---
 name: shape-feed
-description: Read open issues from a designated source (GitHub label or JSON file) into source-keyed todos and enter bashy shape wish. Preview by default; --apply writes todos, calls shape wish with the feed as its source and activates a verified candidate; it does nothing while bashy shape auto is off. Issue text is treated strictly as data and never executed.
+description: Read open issues from a designated source (GitHub label, JSON file, or hub feedback) into source-keyed todos and enter bashy shape wish. Preview by default; --apply writes todos, calls shape wish with the feed as its source and verifies the candidate; it does nothing while bashy shape auto is off. Issue text is treated strictly as data and never executed.
 metadata:
   requires: "has=bashy"
 ---
@@ -22,7 +23,7 @@ Reads open issues from one designated source, keeps only items authored by
 ID from the source and issue number (`meet adopt` sha256 pattern so re-reads
 never duplicate), files each new item with `--origin feed` and `--reporter`,
 and enters `bashy shape wish APP --todo ID --source feed:ID -- REQUEST`. A
-candidate that comes back verified is activated with `bashy shape approve`
+GitHub or ordinary file issue candidate is activated with `bashy shape approve`
 (which verifies again and keeps the existing rollback; `bashy shape undo APP`
 reverts it).
 
@@ -31,6 +32,7 @@ reverts it).
 ```sh
 shape-feed APP --source gh:OWNER/REPO#LABEL [--owner LOGIN] [--apply]
 shape-feed APP --source file:PATH[#LABEL] [--owner LOGIN] [--apply]
+shape-feed APP --source hub-feedback [--apply]
 ```
 
 - **Preview by default**: without `--apply`, prints what would be filed and
@@ -56,17 +58,31 @@ shape-feed APP --source file:PATH[#LABEL] [--owner LOGIN] [--apply]
   and defaults `--owner` to `OWNER`.
 - **File source (`file:PATH[#LABEL]`)**: reads a JSON array in the same shape
   (for tests, chat handovers, or research agents). Pass `--owner LOGIN` to
-  filter by author; omit `--owner` to accept all items in the file.
+  filter by author; omit `--owner` to accept all items in the file. The file
+  source also accepts the hub admin GET shape (an array of aggregated defect
+  records, or an object wrapping one in `items`/`records`/`feedback`/`defects`):
+  each record carries a `signature` and an aggregated `count`, and records are
+  deduplicated by signature.
+- **Hub source (`hub-feedback`)**: reads `GET /api/v1/admin/feedback` from the
+  maintainer's hub with `bashy fetch -f -t TOKEN`, the way other bashy verbs
+  read the hub: base `${BASHY_CLOUDBOX_URL:-https://ai.dhnt.io}`, credential
+  `$BASHY_FLEET_TOKEN` (or `$BASHY_API_KEY`); `SHAPE_FEED_HUB_URL` and
+  `SHAPE_FEED_HUB_TOKEN` override both.
+- **Aggregated defects**: `--apply` passes each signature and count to
+  `bashy feedback request` with source `hub-feedback`. Run in the product
+  repository to file into its todo store. Each re-read updates the existing
+  todo's count. Only new todos start a wish, using the defect title. The feed
+  verifies ready candidates and leaves verified candidates for review.
 - **Untrusted issue text**: issue titles and bodies are strictly data. Bodies
   stream via `--note -` stdin and titles/requests follow `--`, never evaluated
   or executed as commands.
 
 `SHAPE_FEED_BASHY_BIN` (or `BASHY_BIN`) overrides the `bashy` binary used for
-`gh`, `todo`, and `shape` calls.
+`gh`, `todo`, `feedback`, `fetch`, and `shape` calls.
 
 ## Verification
 
-`go test ./examples/shape-feed/` drives `shape-feed` with `--source file:...`
+`(cd examples/shape-feed && GOWORK=off go test ./...)` drives `shape-feed` with `--source file:...`
 against a real `bashy todo` store: preview files nothing, `--apply` files one
 todo per owner issue and skips others, a second `--apply` files nothing, shell
 metacharacters in issue text are never executed, the off switch files nothing,
@@ -80,7 +96,7 @@ shopt -u patsub_replacement 2>/dev/null || true
 PROG=shape-feed
 
 usage() {
-    sed -n '2,10p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+    sed -n '2,11p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
 }
 
 fail() {
@@ -230,8 +246,12 @@ case "$source_spec" in
         source_mode="file"
         source_key="file:$file_dir/${file_path##*/}"
         ;;
+    hub-feedback)
+        source_mode="hub"
+        source_key="hub-feedback"
+        ;;
     *)
-        fail "unsupported --source $source_spec (want gh:OWNER/REPO#LABEL or file:PATH)" 2
+        fail "unsupported --source $source_spec (want gh:OWNER/REPO#LABEL, file:PATH or hub-feedback)" 2
         ;;
 esac
 
@@ -242,12 +262,41 @@ bin=$(bashy_bin)
 
 if [ "$source_mode" = "gh" ]; then
     issues_json=$("$bin" gh issue list --repo "$repo" --state open --label "$label" --json number,title,body,author,labels) || fail "gh issue list failed for $repo#$label" 1
+elif [ "$source_mode" = "hub" ]; then
+    # The maintainer's hub, read the way other bashy verbs read it: the
+    # cloudbox base plus the fleet credential as a Bearer token, via fetch.
+    hub_base=${SHAPE_FEED_HUB_URL:-${BASHY_CLOUDBOX_URL:-https://ai.dhnt.io}}
+    hub_base=${hub_base%/}
+    hub_token=${SHAPE_FEED_HUB_TOKEN:-${BASHY_FLEET_TOKEN:-${BASHY_API_KEY:-}}}
+    [ -n "$hub_token" ] || fail "hub-feedback: no hub credential (set BASHY_FLEET_TOKEN or BASHY_API_KEY; SHAPE_FEED_HUB_TOKEN overrides)" 1
+    issues_json=$("$bin" fetch -f -t "$hub_token" "$hub_base/api/v1/admin/feedback") || fail "GET /api/v1/admin/feedback failed for $hub_base" 1
 else
     issues_json=$(cat -- "$file_path") || fail "failed to read $file_path" 1
 fi
 
 [ -n "$issues_json" ] || fail "empty JSON from source $source_spec" 1
-printf '%s\n' "$issues_json" | jq -e 'type == "array"' >/dev/null 2>&1 || fail "source did not return a JSON array" 1
+printf '%s\n' "$issues_json" | jq -e 'type == "array" or (type == "object" and ((.items // .records // .feedback // .defects | type) == "array"))' >/dev/null 2>&1 || fail "source did not return a JSON array" 1
+
+# Normalize to one item list. The hub admin GET shape (also accepted from the
+# file source, as a fixture) is an array of aggregated defect records carrying
+# a signature and a count; tag those, build their title/body, and deduplicate
+# by signature so each signature is one item.
+issues_json=$(printf '%s\n' "$issues_json" | jq -c '
+    def unwrap: if type == "array" then . else (.items // .records // .feedback // .defects) end;
+    def isadmin: (type == "object") and ((.signature // "") | type == "string") and ((.signature // "") | length > 0);
+    unwrap
+    | map(if isadmin then {
+        admin: 1,
+        signature: .signature,
+        count: (.count // 1),
+        kind: (.kind // "runtime"),
+        title: (if ((.cause // "") | length) > 0 then .cause elif ((.verb // "") | length) > 0 then (.verb + " failed") else "hub defect " + .signature end),
+        body: ([(.verb // ""), (.class // ""), (.cause // "")] | map(select(length > 0)) | join("\n")),
+        author: ""
+      } else . end)
+    | sort_by(if (.admin // 0) == 1 then -.count else 0 end)
+    | unique_by(if (.admin // 0) == 1 then "sig:" + .signature else "num:" + ((.number // "") | tostring) + ":" + (.title // "") end)
+') || fail "source JSON could not be normalized" 1
 
 todo_list_json=$("$bin" todo list --all --json) || fail "todo list failed" 1
 existing_ids=$(printf '%s\n' "$todo_list_json" | jq -r 'if .t == "node" then (.attrs.id // empty) elif (.result.items | type) == "array" then (.result.items[].id // empty) else empty end')
@@ -308,56 +357,91 @@ skipped_existing=0
 
 while IFS= read -r item; do
     [ -n "$item" ] || continue
-    number=$(printf '%s\n' "$item" | jq -r '.number // empty')
-    case "$number" in
-        ''|*[!0-9]*) fail "issue missing numeric number" 1 ;;
-    esac
+    admin=$(printf '%s\n' "$item" | jq -r '.admin // 0')
     title=$(printf '%s\n' "$item" | jq -r '.title // ""')
     body=$(printf '%s\n' "$item" | jq -r '.body // ""')
     author=$(printf '%s\n' "$item" | jq -r 'if (.author | type) == "object" then (.author.login // "") else (.author // "") end')
 
-    if [ -n "$label" ] && [ "$source_mode" = "file" ]; then
-        item_labels=$(printf '%s\n' "$item" | jq -r '(.labels // []) | map(if type == "object" then (.name // "") else . end) | .[]')
-        if ! has_label "$label" "$item_labels"; then
+    if [ "$admin" = 1 ]; then
+        signature=$(printf '%s' "$item" | jq -r '.signature')
+        hub_count=$(printf '%s' "$item" | jq -r '.count')
+        kind=$(printf '%s' "$item" | jq -r '.kind')
+        matched=$((matched + 1))
+        hash_line=$(printf '%s' "$signature" | sha256sum)
+        todo_id="fb-${hash_line:0:12}"
+        item_ref="signature=$signature"
+        if [ "$apply" = 0 ]; then
+            if has_id "$todo_id"; then
+                echo "$PROG: skip $todo_id $item_ref (already filed)"
+                skipped_existing=$((skipped_existing + 1))
+            else
+                echo "$PROG: preview $todo_id $item_ref count=$hub_count -- $title"
+                would_file=$((would_file + 1))
+            fi
             continue
         fi
-    fi
-
-    if [ -n "$owner" ]; then
-        if [ -z "$author" ] || [ "${author,,}" != "${owner,,}" ]; then
-            skipped_owner=$((skipped_owner + 1))
+        report="$title"
+        if [ -n "$body" ]; then
+            report="$title"$'\n\n'"$body"
+        fi
+        "$bin" feedback request --kind "$kind" --signature "$signature" --count "$hub_count" --source hub-feedback -- "$report" >/dev/null \
+            || fail "feedback request failed for $item_ref ($todo_id)" 1
+        if has_id "$todo_id"; then
+            echo "$PROG: updated $todo_id $item_ref count=$hub_count"
+            skipped_existing=$((skipped_existing + 1))
             continue
         fi
-    fi
+        request=$title
+    else
+        number=$(printf '%s\n' "$item" | jq -r '.number // empty')
+        case "$number" in
+            ''|*[!0-9]*) fail "issue missing numeric number" 1 ;;
+        esac
 
-    matched=$((matched + 1))
-    hash_line=$(printf 'shape-feed\0%s\0%s' "$source_key" "$number" | sha256sum)
-    todo_id=${hash_line:0:12}
+        if [ -n "$label" ] && [ "$source_mode" = "file" ]; then
+            item_labels=$(printf '%s\n' "$item" | jq -r '(.labels // []) | map(if type == "object" then (.name // "") else . end) | .[]')
+            if ! has_label "$label" "$item_labels"; then
+                continue
+            fi
+        fi
 
-    if has_id "$todo_id"; then
-        echo "$PROG: skip $todo_id #$number (already filed)"
-        skipped_existing=$((skipped_existing + 1))
-        continue
-    fi
+        if [ -n "$owner" ]; then
+            if [ -z "$author" ] || [ "${author,,}" != "${owner,,}" ]; then
+                skipped_owner=$((skipped_owner + 1))
+                continue
+            fi
+        fi
 
-    [ -n "$title" ] || title="Issue #$number"
-    request=$title
-    if [ -n "$body" ]; then
-        request="$title"$'\n\n'"$body"
-    fi
+        matched=$((matched + 1))
+        hash_line=$(printf 'shape-feed\0%s\0%s' "$source_key" "$number" | sha256sum)
+        todo_id=${hash_line:0:12}
 
-    if [ "$apply" = 0 ]; then
-        echo "$PROG: preview $todo_id #$number [$author] -- $title"
-        would_file=$((would_file + 1))
-        continue
-    fi
+        if has_id "$todo_id"; then
+            echo "$PROG: skip $todo_id #$number (already filed)"
+            skipped_existing=$((skipped_existing + 1))
+            continue
+        fi
 
-    todo_args=(todo add --no-sprint --id "$todo_id" --origin feed --note - --json)
-    if [ -n "$author" ]; then
-        todo_args+=(--reporter "$author")
+        [ -n "$title" ] || title="Issue #$number"
+        request=$title
+        if [ -n "$body" ]; then
+            request="$title"$'\n\n'"$body"
+        fi
+
+        if [ "$apply" = 0 ]; then
+            echo "$PROG: preview $todo_id #$number [$author] -- $title"
+            would_file=$((would_file + 1))
+            continue
+        fi
+
+        todo_args=(todo add --no-sprint --id "$todo_id" --origin feed --note - --json)
+        if [ -n "$author" ]; then
+            todo_args+=(--reporter "$author")
+        fi
+        todo_args+=(-- "$title")
+        printf '%s' "$body" | "$bin" "${todo_args[@]}" >/dev/null || fail "todo add failed for #$number ($todo_id)" 1
+        item_ref="#$number"
     fi
-    todo_args+=(-- "$title")
-    printf '%s' "$body" | "$bin" "${todo_args[@]}" >/dev/null || fail "todo add failed for #$number ($todo_id)" 1
     existing_ids="$existing_ids"$'\n'"$todo_id"
 
     filed=$((filed + 1))
@@ -371,8 +455,7 @@ while IFS= read -r item; do
     candidate=$(printf '%s\n' "$wish_json" | jq -r '.id // empty' 2>/dev/null) || candidate=""
     status=$(printf '%s\n' "$wish_json" | jq -r '.status // empty' 2>/dev/null) || status=""
     case "$status" in
-        # shape approve verifies again before it activates, so a ready
-        # candidate is approved too; a failed verification leaves it known.
+        # Only GitHub and ordinary file issues proceed to approval.
         ready|verified)
             case "$candidate" in
                 ''|*[!0-9A-Za-z_-]*)
@@ -381,6 +464,24 @@ while IFS= read -r item; do
                     continue
                     ;;
             esac
+            if [ "$admin" = 1 ]; then
+                if [ "$status" = ready ]; then
+                    verify_cmd="bashy shape verify $app $candidate"
+                    if ! verify_json=$("$bin" shape verify "$app" "$candidate" --json 2>"$err_file"); then
+                        mark_known "$todo_id" "$verify_cmd" "$(last_error)"
+                        known=$((known + 1))
+                        continue
+                    fi
+                    status=$(printf '%s\n' "$verify_json" | jq -r '.status // empty' 2>/dev/null) || status=""
+                    if [ "$status" != verified ]; then
+                        mark_known "$todo_id" "$verify_cmd" "candidate $candidate stopped at ${status:-no status}"
+                        known=$((known + 1))
+                        continue
+                    fi
+                fi
+                echo "$PROG: verified $todo_id $item_ref candidate $candidate -- $title"
+                continue
+            fi
             if "$bin" shape ${agent:+--agent "$agent"} approve "$app" "$candidate" --json >/dev/null 2>"$err_file"; then
                 echo "$PROG: activated $todo_id #$number candidate $candidate [$author] -- $title"
                 activated=$((activated + 1))
@@ -390,7 +491,7 @@ while IFS= read -r item; do
             fi
             ;;
         requested|reported)
-            echo "$PROG: filed $todo_id #$number candidate $candidate ($status, awaiting the owner) [$author] -- $title"
+            echo "$PROG: filed $todo_id $item_ref candidate $candidate ($status, awaiting the owner) [$author] -- $title"
             ;;
         *)
             detail=$(printf '%s\n' "$wish_json" | jq -r '.verdict.detail // .error // empty' 2>/dev/null) || detail=""
