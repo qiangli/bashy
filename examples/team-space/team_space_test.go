@@ -27,7 +27,8 @@ case "$1 $2" in
     'member invite') printf '%s' "$3" > pending ;;
     '--bashsharp '*) test "$3" = accept && test "$4" = invite-id && mv pending member ;;
     'group add') test "$4" = "$(cat member)" && touch "$3.group" ;;
-    'meet open') touch room ;;
+    'meet open') touch room && printf 'meet: resolved session\n  id           fixture-room\n' ;;
+    'meet invite') test -f room && test "$3" = fixture-room && test "$4 $5" = "--group crew" && touch opened ;;
     'app new') test -f room && touch "$3.app" ;;
     'shape scope') test -f "$6.app" && test -f "${10}.group" && touch "$4.scope" ;;
     'shape autonomy') test -f edit.scope && test -f shape.scope && touch autonomy ;;
@@ -67,6 +68,7 @@ esac
 			}
 			run(script, "setup", "crew", "work", "host", tc.style)
 			run("../onboard/onboard.bsh", "connect", url, "--json")
+			run(script, "room", "crew", "work", "open")
 			got, err := os.ReadFile(trace)
 			if err != nil {
 				t.Fatal(err)
@@ -91,6 +93,8 @@ esac
 				"share add host/crew --circle work --group crew",
 				"profile show --group crew --url",
 				"mcp connect "+url+" --json",
+				"meet open --board --shared --circle work --topic crew",
+				"meet invite fixture-room --group crew",
 			)
 			want := strings.Join(calls, "\n") + "\n"
 			if string(got) != want {

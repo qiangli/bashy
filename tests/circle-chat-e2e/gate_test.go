@@ -276,7 +276,7 @@ func (g *gate) build(t *testing.T) {
 	}
 	// Reuse the contact-card gate's sealed adapter layout. The wrappers see
 	// their prebuilt executables and need neither Go nor network in the image.
-	verbs := []string{"ask", "chat", "contacts", "inbox", "mb", "meet", "member", "profile"}
+	verbs := []string{"ask", "chat", "contacts", "group", "inbox", "mb", "meet", "member", "profile"}
 	args := []string{"build", "-o", filepath.Join(g.bin, "cache", "yoke") + string(os.PathSeparator)}
 	for _, verb := range verbs {
 		dir := filepath.Join(g.bin, "yoke", verb)
