@@ -86,13 +86,13 @@ func todaySurface(client, surface string, machine, outpost bool) string {
 			break
 		}
 	}
-	if machine {
+	// A phone or a browser tab is not the screen of the bashy machine: it
+	// takes the signed-in dhnt.io page, as does anyone without a machine (the
+	// page then shows a limited today). Browser and mobile come first.
+	if machine && surface != "mobile" && surface != "web" {
 		return "window"
 	}
-	if outpost {
-		return "link"
-	}
-	return "text"
+	return "link"
 }
 
 type todayDocument struct {

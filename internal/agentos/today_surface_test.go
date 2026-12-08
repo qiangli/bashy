@@ -24,6 +24,10 @@ func TestTodaySurfaceCatalog(t *testing.T) {
 		{"duet", "desktop-chat", true, false, "window"},
 		{"", "terminal", true, false, "text"},
 		{"dots", "web", false, true, "link"},
+		{"duet", "web", true, true, "link"},
+		{"chatgpt", "mobile", true, true, "link"},
+		{"claude", "mobile", false, false, "link"},
+		{"gemini", "web", false, false, "link"},
 	}
 	for _, c := range cases {
 		if got := todaySurface(c.client, c.surface, c.machine, c.outpost); got != c.want {
