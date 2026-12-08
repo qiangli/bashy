@@ -144,6 +144,7 @@ func atlasCatalog(builtins, core, verbs, hidden []string) []atlasRecord {
 // lists it with a conductor consumer: the tool-record fallback would leave it
 // without effects, which the v1.0 release bar counts as no atlas entry.
 var bashyOwnedVerbAtlas = map[string]atlas.Entry{
+	"feedback": {Stage: atlas.StageCross, Group: atlas.GroupOrch, Tier: atlas.TierWorkplace, Effects: []string{atlas.EffRead, atlas.EffWrite}, Stability: atlas.StabilityExperimental},
 	"transcribe": {
 		Stage: atlas.StageCross, Group: atlas.GroupToolchains, Tier: atlas.TierUserland,
 		Caps:      []string{atlas.CapSpawnsProcesses},

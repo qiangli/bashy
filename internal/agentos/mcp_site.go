@@ -28,6 +28,7 @@ import (
 	"github.com/qiangli/yoke/pkg/contacts/book"
 	"github.com/qiangli/yoke/pkg/coopauth"
 	"github.com/qiangli/yoke/pkg/fleet"
+	"github.com/qiangli/yoke/pkg/issue"
 	"github.com/qiangli/yoke/pkg/meet"
 	"github.com/qiangli/yoke/pkg/shape"
 	"github.com/qiangli/yoke/pkg/shape/appserver"
@@ -589,6 +590,7 @@ const (
 var errSiteRequestNoAdmin = errors.New("site_request: no admin")
 
 type siteRequestInput struct {
+	Kind     string `json:"kind,omitempty" jsonschema:"question (default), bug, or feature"`
 	Question string `json:"question" jsonschema:"the visitor's question, stored only as quoted data"`
 	Page     string `json:"page" jsonschema:"page path the question came from"`
 }
@@ -596,6 +598,8 @@ type siteRequestInput struct {
 type siteRequestOutput struct {
 	Accepted   bool   `json:"accepted"`
 	RequestRef string `json:"request_ref"`
+	Filed      bool   `json:"filed,omitempty"`
+	Message    string `json:"message,omitempty"`
 }
 
 type siteRequestLimiter struct {
@@ -737,6 +741,13 @@ func (s *siteMCP) siteRequest(ctx context.Context, req *mcpsdk.CallToolRequest, 
 		siteRequestLogf("site_request refused for app %q: visitor questions are off for this site; fix: set \"visitor_questions\": true in %s", s.app, filepath.Join(s.dir, "site.json"))
 		return nil, out, errors.New("refused: this site does not take visitor questions")
 	}
+	switch in.Kind {
+	case "", issue.KindQuestion:
+		in.Kind = issue.KindQuestion
+	case issue.KindBug, issue.KindFeature:
+	default:
+		return nil, out, errors.New("refused: kind must be question, bug, or feature")
+	}
 	if strings.TrimSpace(in.Question) == "" || !utf8.ValidString(in.Question) {
 		return nil, out, errors.New("refused: enter a question")
 	}
@@ -774,7 +785,15 @@ func (s *siteMCP) siteRequest(ctx context.Context, req *mcpsdk.CallToolRequest, 
 		siteRequestLogf("site_request delivery failed for app %q admin %q: %v; fix: verify the circle store with bashy profile storage verify %s --write --json", s.app, admins[0].ID, err, admins[0].Circle)
 		return nil, out, siteRequestRefusal()
 	}
-	return nil, siteRequestOutput{Accepted: true, RequestRef: ref}, nil
+	out = siteRequestOutput{Accepted: true, RequestRef: ref}
+	if in.Kind != issue.KindQuestion {
+		if err := s.fileSiteIssue(ctx, c, ref, in); err != nil {
+			siteRequestLogf("site_request filing failed for app %q: %v", s.app, err)
+			return nil, siteRequestOutput{}, siteRequestRefusal()
+		}
+		out.Filed, out.Message = true, "Your request is filed and will be answered."
+	}
+	return nil, out, nil
 }
 
 type siteShapeWishInput struct {
@@ -884,7 +903,7 @@ func newSiteMCPServer(s *siteMCP, version string, audit func(yokemcp.Record)) *m
 	mcpsdk.AddTool(srv, &mcpsdk.Tool{Name: "cite", Annotations: readOnly,
 		Description: "Return the citation record {url, section_id, revision, section_sha256, quote} for <url_or_path>#<section_id>."}, s.cite)
 	mcpsdk.AddTool(srv, &mcpsdk.Tool{Name: "site_request",
-		Description: "Send one bounded visitor question to the site's admin as quoted data in a dedicated private circle room."}, s.siteRequest)
+		Description: "Send a question to the site admin, or file a bug or feature request for a reply."}, s.siteRequest)
 	mcpsdk.AddTool(srv, &mcpsdk.Tool{Name: "shape_pull", Annotations: readOnly,
 		Description: "Pull the owner's active revision with its tracked source files (path, Git mode and base64 content) and the shaping ledger visible to the caller. Requires shape scope."},
 		func(ctx context.Context, req *mcpsdk.CallToolRequest, _ struct{}) (*mcpsdk.CallToolResult, siteShapeOutput, error) {
