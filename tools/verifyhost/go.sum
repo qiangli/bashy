@@ -284,6 +284,8 @@ github.com/qiangli/yoke v0.0.0-20261208180924-2ae8bc5105db h1:B6u8/ZgYPn6HMIQf18
 github.com/qiangli/yoke v0.0.0-20261208180924-2ae8bc5105db/go.mod h1:AgKQ3Dap9dMEhPkNQpAGZiqk/m7Jlr2/AIjOsPVUkeo=
 github.com/qiangli/yoke v0.0.0-20261208182749-bd1fd2f320ea h1:PcrTPtDzmXwER+bT67Y/m1lxS+LIh/A0x0SM7GjQGIk=
 github.com/qiangli/yoke v0.0.0-20261208182749-bd1fd2f320ea/go.mod h1:AgKQ3Dap9dMEhPkNQpAGZiqk/m7Jlr2/AIjOsPVUkeo=
+github.com/qiangli/yoke v0.0.0-20261208190318-8d4f46ce3fda h1:N4pMFIqQn/CZPAHCMwvk76FGoDp06QsNLZ7h4bOBUWA=
+github.com/qiangli/yoke v0.0.0-20261208190318-8d4f46ce3fda/go.mod h1:AgKQ3Dap9dMEhPkNQpAGZiqk/m7Jlr2/AIjOsPVUkeo=
 github.com/qiangli/yoke/pkg/core v0.0.0-20261207232920-f5bfbb007ca5 h1:0AaEiWZgrn/B/9lNiekv2gHi/kbQmjGmEbImk0FzUSc=
 github.com/qiangli/yoke/pkg/core v0.0.0-20261207232920-f5bfbb007ca5/go.mod h1:GkHThG3k0Zgeals9RK1KURix9mMr6tF4uUWG39R8QUU=
 github.com/qiangli/yoke/pkg/core v0.0.0-20261208043438-cc6df5b44f92 h1:vbwyyn0nJLEYZKSjLFnXLgLooRz4EhlrJlTzShAuZSw=
@@ -308,6 +310,8 @@ github.com/qiangli/yoke/pkg/core v0.0.0-20261208180924-2ae8bc5105db h1:E2OvubEpt
 github.com/qiangli/yoke/pkg/core v0.0.0-20261208180924-2ae8bc5105db/go.mod h1:GkHThG3k0Zgeals9RK1KURix9mMr6tF4uUWG39R8QUU=
 github.com/qiangli/yoke/pkg/core v0.0.0-20261208182749-bd1fd2f320ea h1:ubNo7mF1/yLn1e+Xn53E+uzJwNfTYG6nYstR5PjlrOE=
 github.com/qiangli/yoke/pkg/core v0.0.0-20261208182749-bd1fd2f320ea/go.mod h1:GkHThG3k0Zgeals9RK1KURix9mMr6tF4uUWG39R8QUU=
+github.com/qiangli/yoke/pkg/core v0.0.0-20261208190318-8d4f46ce3fda h1:l2VA0aoiOaAVxWxjs4rPlDchvbV68jqyw19R2ZObss0=
+github.com/qiangli/yoke/pkg/core v0.0.0-20261208190318-8d4f46ce3fda/go.mod h1:GkHThG3k0Zgeals9RK1KURix9mMr6tF4uUWG39R8QUU=
 github.com/qiangli/yoke/pkg/llmgw v0.0.0-20261207232920-f5bfbb007ca5 h1:50IWLLrETkdebkhTtEzB/c98J9QKeW744U9hPAo9La0=
 github.com/qiangli/yoke/pkg/llmgw v0.0.0-20261207232920-f5bfbb007ca5/go.mod h1:qnFfvTf2RU1yod0Evh3RtVf799b0NcSp76lX3qELSa4=
 github.com/qiangli/yoke/pkg/oci v0.0.0-20261207232920-f5bfbb007ca5 h1:Sh9dyWWY7Ys0RMI1z0fewXMyaexF+B3HyWzqyNUsr70=
