@@ -7,6 +7,7 @@ title: Show an app to your person on any surface
 description: Call the app's registered command tool and present its view or CLI output.
 tags: [apps, today, surfaces]
 status: candidate
+evidence: '2026-12-08: rewritten with bashy e64a7c09 (today served through its registered CLI command; the view is declared on the command); TestMCPRegisteredCommandUI and TestTodayAcceptance pass at bashy d82e7f92.'
 ---
 
 # Show an app to your person on any surface
