@@ -107,10 +107,10 @@ func TestRunDecidesByVerdictPolicyAndKind(t *testing.T) {
 	trace, _ := os.ReadFile(filepath.Join(dir, "trace"))
 	tr := string(trace)
 	for _, want := range []string{
-		"shape wish shop --todo fb-1 --source feed",
+		"shape wish shop open on a new day --todo fb-1 --source feed:fb-1",
 		"approve allow r1 --reason",
 		"approve allow r2 --reason",
-		"shape wish shop --todo fb-3 --source feed",
+		"shape wish shop checkout fails --todo fb-3 --source feed:fb-3",
 		"todo edit fb-4 --priority p2",
 		"approve rules check shop --kind triage --label feature --tier visitor --source site --label site --label feature --label visitor --label hours --json",
 	} {
@@ -118,7 +118,7 @@ func TestRunDecidesByVerdictPolicyAndKind(t *testing.T) {
 			t.Errorf("trace lacks %q:\n%s", want, tr)
 		}
 	}
-	if strings.Contains(tr, "approve allow r4") || strings.Contains(tr, "shape wish shop --todo fb-4") {
+	if strings.Contains(tr, "approve allow r4") || strings.Contains(tr, "--todo fb-4") {
 		t.Errorf("an escalated request was answered or shaped:\n%s", tr)
 	}
 }

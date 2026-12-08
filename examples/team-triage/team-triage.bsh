@@ -23,7 +23,8 @@ owner's rules for a verdict (`bashy approve rules check`, the same check
 used at approval time). Then it acts:
 
 - delegate: the rules allow it, or it is a bug. Set the todo priority, run
-  `bashy shape wish APP --todo ID --source feed`, and allow the triage
+  `bashy shape wish APP "TITLE" --todo ID --source feed:ID` (the request is
+  the todo's title; its fenced text stays on the todo), and allow the triage
   request with a note.
 - park: the policy's park list names the reporter's tier and the kind. Set
   the priority, allow the request with a note, and leave the todo in the
@@ -99,6 +100,7 @@ run|status)
         kind=$(printf '%s' "$node" | jqr 'select(.t? == "node") | .type // empty' | head -n 1)
         title=$(printf '%s' "$node" | jqr 'select(.t? == "node") | .name // empty' | head -n 1)
         [ -n "$kind" ] || kind=feature
+        [ -n "$title" ] || fail "todo $todo has no title to shape from. Check it with bashy todo show $todo and retry this step."
         case "$kind" in bug) prio=$bugp ;; *) prio=$featurep ;; esac
         tier=
         for t in visitor member owner; do
@@ -134,7 +136,7 @@ run|status)
         "$BIN" todo edit "$todo" --priority "$prio" || fail "todo edit $todo failed. Check its diagnostic and retry this step."
         case "$decision" in
             delegate)
-                "$BIN" shape wish "$app" --todo "$todo" --source feed || fail "shape wish $app failed. Check its diagnostic and retry this step."
+                "$BIN" shape wish "$app" "$title" --todo "$todo" --source "feed:$todo" || fail "shape wish $app failed. Check its diagnostic and retry this step."
                 "$BIN" approve allow "$req" --reason "$note" || fail "approve allow $req failed. Check its diagnostic and retry this step." ;;
             park)
                 "$BIN" approve allow "$req" --reason "$note" || fail "approve allow $req failed. Check its diagnostic and retry this step." ;;
