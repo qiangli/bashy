@@ -17,6 +17,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/qiangli/yoke/pkg/ask"
+	"github.com/qiangli/yoke/pkg/shape"
 	"github.com/qiangli/yoke/pkg/todo"
 )
 
@@ -215,7 +216,7 @@ func (g *gate) visitorTriage(t *testing.T, agent, verb string, flags ...string) 
 	script := filepath.Join(g.root, "examples", "team-triage", "team-triage.bsh")
 	env := []string{"TEAM_TRIAGE_BASHY_BIN=" + filepath.Join(g.bin, executable("bashy"))}
 	if agent != "" {
-		env = append(env, "BASHY_AGENT="+agent)
+		env = append(env, "BASHY_AGENT="+agent, "BASHY_PRINCIPAL="+g.owners["c"].Email)
 	}
 	args := append([]string{"--bashsharp", script, verb, "starter"}, flags...)
 	return g.must(t, "team-triage "+verb, capture(g.command(g.ctx, "c", env, args...), nil))
@@ -335,6 +336,7 @@ func (g *gate) visitorAsk(t *testing.T) {
 		t.Fatalf("site_request %s: found %d matching fenced visitor feature todos in the app issue list, want 1", receipt.Ref, len(matches))
 	}
 	g.assertVisitorTriage(t, matches[0])
+	g.visitorTodo = matches[0]
 	rooms, err := filepath.Glob(filepath.Join(g.owners["c"].home, ".bashy", "meet", "visitor-questions-*"))
 	if err != nil || len(rooms) != 1 {
 		t.Fatalf("visitor room count=%d err=%v", len(rooms), err)
@@ -353,4 +355,67 @@ func (g *gate) visitorRead(t *testing.T) {
 		t.Fatal("visitor question dispatched harness before admin contact chat")
 	}
 	g.evidence.Decisions["admin_reads_question"] = "admin read exactly one quoted visitor question through inbox / meet read before contact chat"
+}
+
+func (g *gate) visitorDelegate(t *testing.T) {
+	contractor := g.row["contractor"]
+	agent := contractor.Adapter + ":" + contractor.Model
+	g.cli(t, "c", "tools", "set", contractor.Adapter, "--set", "cli.binary="+filepath.Join(g.bin, executable("harness")))
+	g.cli(t, "c", "model", "add", contractor.Model, "--provider", "openai", "--kind", "subscription", "--upstream", contractor.Model)
+	rosters := filepath.Join(g.owners["c"].home, ".config", "bashy", "rosters")
+	if err := os.MkdirAll(rosters, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(rosters, "roles.yaml"), []byte(fmt.Sprintf("name: roles\nroles:\n  worker: %q\n", agent)), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	// The triage wish allocates its own checkout. Restore the director's
+	// harness config afterwards so its existing stages keep their fixture.
+	config := filepath.Join(g.bin, executable("harness")) + ".json"
+	original, err := os.ReadFile(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := os.WriteFile(config, original, 0600); err != nil {
+			t.Error(err)
+		}
+	}()
+	receipt := filepath.Join(g.scratch, "visitor-triage-harness-receipt")
+	writeJSON(t, config, map[string]string{
+		"git": gitBin(t), "candidate": ".", "patch": filepath.Join(g.starterDir, g.starter.Patch), "receipt": receipt,
+	})
+
+	out := g.visitorTriage(t, visitorTriageAgent, "run")
+	if !strings.Contains(out, "delegate "+g.visitorTodo) {
+		t.Fatalf("team-triage did not delegate todo %s: %s", g.visitorTodo, out)
+	}
+	applied, err := os.ReadFile(receipt)
+	if err != nil || !strings.HasPrefix(string(applied), "patch applied\n") {
+		t.Fatalf("contractor patch receipt missing: %v", err)
+	}
+	raw := g.cli(t, "c", "shape", "--json", "--user", g.owners["c"].Email, "status", "starter")
+	var status shape.Status
+	if err := json.Unmarshal([]byte(raw), &status); err != nil {
+		t.Fatalf("shape status: %v", err)
+	}
+	var linked []shape.Candidate
+	for _, candidate := range status.Candidates {
+		if candidate.Todo == g.visitorTodo && candidate.Source.Kind == "feed" && candidate.Source.Ref == g.visitorTodo {
+			linked = append(linked, candidate)
+		}
+	}
+	if len(linked) != 1 || linked[0].ID == "" || linked[0].Rev == "" || linked[0].Status != shape.Ready {
+		t.Fatalf("expected one ready candidate linked to todo %s, got %d: %s", g.visitorTodo, len(linked), raw)
+	}
+	raw = g.must(t, "verify the triaged candidate", capture(g.command(g.ctx, "c", nil,
+		"shape", "--json", "--user", g.owners["c"].Email, "verify", "starter", linked[0].ID), nil))
+	var verified shape.Candidate
+	if err := json.Unmarshal([]byte(raw), &verified); err != nil || verified.ID != linked[0].ID ||
+		verified.TrackingItem != "todo:"+g.visitorTodo || verified.Status != shape.Verified ||
+		verified.Verdict == nil || !verified.Verdict.Pass {
+		t.Fatalf("shape verify: expected a passing verdict for %s: %v %s", linked[0].ID, err, raw)
+	}
+	g.evidence.Decisions["visitor_triage_candidate"] = verified.ID
 }
