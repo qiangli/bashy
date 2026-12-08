@@ -25,7 +25,7 @@ func TestChatRecipientRefusals(t *testing.T) {
 	const email = "recipient@example.invalid"
 	if _, err := cache.Update(func(b *book.Book) error {
 		b.Cards["public-profile"] = social.View{
-			ID: "public-profile", Card: social.Card{Emails: []string{email}},
+			ID: "public-profile", Card: social.Card{DisplayName: "Public Fixture", Emails: []string{email}},
 		}
 		b.FormerMembers = map[string]book.FormerMember{"past-profile": {Email: email}}
 		return nil
