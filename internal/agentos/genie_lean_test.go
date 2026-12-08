@@ -27,9 +27,15 @@ func TestGenieLocalModelRefusalOnLeanBuild(t *testing.T) {
 	t.Cleanup(func() { genieOllamaBuild = old })
 
 	msg := genieLocalModelRefusal("bashy ycode", "")
-	for _, want := range []string{"bashy ycode: this bashy is the lean build", "none was chosen", "bashy ycode -m MODEL", "bashy dag build-host"} {
+	for _, want := range []string{"bashy ycode: bashy has no local model engine", "none was chosen", "bashy ycode -m MODEL"} {
 		if !strings.Contains(msg, want) {
 			t.Fatalf("auto-pick refusal lacks %q:\n%s", want, msg)
+		}
+	}
+	// One build (owner, 2026-12-07): the message never sends anyone to another kind of build.
+	for _, banned := range []string{"lean build", "engines build", "build-host"} {
+		if strings.Contains(msg, banned) {
+			t.Fatalf("refusal names another kind of build (%q):\n%s", banned, msg)
 		}
 	}
 	if msg := genieLocalModelRefusal("bashy genie", "gpt-oss:20b"); !strings.Contains(msg, "the local model gpt-oss:20b") {
