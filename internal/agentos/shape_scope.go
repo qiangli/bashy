@@ -46,9 +46,9 @@ func addShapeScopeCmd(parent *cobra.Command, o *shapeCLIOptions) {
 	for _, verb := range []string{"ls", "set", "rm"} {
 		var appName string
 		var circles, groups, emails []string
-		use, args := verb+" edit|shape --app APP", cobra.ExactArgs(1)
+		use, args := verb+" edit|shape|approve --app APP", cobra.ExactArgs(1)
 		if verb == "ls" {
-			use, args = "ls [edit|shape] --app APP", cobra.MaximumNArgs(1)
+			use, args = "ls [edit|shape|approve] --app APP", cobra.MaximumNArgs(1)
 		}
 		sub := &cobra.Command{Use: use, Args: args}
 		sub.Flags().StringVar(&appName, "app", "", "registered shaped app")
@@ -68,7 +68,7 @@ func addShapeScopeCmd(parent *cobra.Command, o *shapeCLIOptions) {
 				name = args[0]
 			}
 			if name != "" && !appserver.ValidScope(name) {
-				return fmt.Errorf("shape scope: unknown scope %q (want edit or shape)", name)
+				return fmt.Errorf("shape scope: unknown scope %q (want edit, shape or approve)", name)
 			}
 			if appName == "" || appName == "." || appName == ".." || strings.ContainsAny(appName, "/\\") {
 				return fmt.Errorf("shape scope: app must be one path segment")
@@ -106,12 +106,7 @@ func addShapeScopeCmd(parent *cobra.Command, o *shapeCLIOptions) {
 						return fmt.Errorf("shape scope: set needs --circle, --group or --email")
 					}
 				}
-				switch name {
-				case appserver.ScopeEdit:
-					manifest.Scopes.Edit = audience
-				case appserver.ScopeShape:
-					manifest.Scopes.Shape = audience
-				}
+				setShapeScope(manifest.Scopes, name, audience)
 				data, err = json.MarshalIndent(manifest, "", "  ")
 				if err != nil {
 					return err
@@ -127,17 +122,24 @@ func addShapeScopeCmd(parent *cobra.Command, o *shapeCLIOptions) {
 			if name != "" && verb == "ls" {
 				audience, _ := scopes.AudienceFor(name)
 				scopes = &appserver.Scopes{}
-				if name == appserver.ScopeEdit {
-					scopes.Edit = audience
-				} else {
-					scopes.Shape = audience
-				}
+				setShapeScope(scopes, name, audience)
 			}
 			return writeShapeResult(c.OutOrStdout(), map[string]any{"app": appName, "scopes": scopes}, o.JSON)
 		}
 		scope.AddCommand(sub)
 	}
 	parent.AddCommand(scope)
+}
+
+func setShapeScope(scopes *appserver.Scopes, name string, audience *appserver.Audience) {
+	switch name {
+	case appserver.ScopeEdit:
+		scopes.Edit = audience
+	case appserver.ScopeShape:
+		scopes.Shape = audience
+	case appserver.ScopeApprove:
+		scopes.Approve = audience
+	}
 }
 
 func scopeValues(values []string) []string {

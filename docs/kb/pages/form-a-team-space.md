@@ -26,7 +26,8 @@ that will serve the app. Each member works under their own account.
 3. Choose the working style. For business, populate TEAM-admins and
    TEAM-contractors using the members step. For classmates, populate
    TEAM-students with the students. Teachers can open the shared app as
-   members of TEAM. Family and friends use TEAM directly for both scopes.
+   members of TEAM. For family, populate TEAM-parents using the members step.
+   Family and friends use TEAM for edit and shape.
 4. Run `team-space setup TEAM CIRCLE HOST STYLE`. Keep the room ID it prints.
    Use `bashy meet invite ROOM AGENT` for each registered participant who
    needs a seat. A group label grants app access and does not seat an agent.
@@ -35,11 +36,10 @@ that will serve the app. Each member works under their own account.
    `bashy shape scope ls --app TEAM` and `bashy shape autonomy TEAM`.
    The starter app can read the caller's groups from its verified identity.
    The example website's identity.go and audience.go implement the group check.
-5. Business uses owner approval. For the other styles, setup stops after
-   setting scopes and autonomy because the CLI has no app co-approver grant.
-   If the owner accepts the available policy, finish with
-   `team-space share TEAM CIRCLE HOST`. Hosted provisioning and connector
-   authentication on the hosted side are outside this recipe.
+5. Business uses owner approval. Family grants approve scope to TEAM-parents.
+   Friends grant approve scope to TEAM and classmates to TEAM-students:
+   everyone who shapes also approves. The approve scope includes shape and
+   edit. A classmates teacher in TEAM stays a viewer.
 6. Give the member the app's actual site MCP URL. Probe it from their machine
    with `onboard connect URL --account REF --json`. A local MCP client that
    can launch a stdio command uses the absolute bashy executable with arguments
@@ -48,13 +48,11 @@ that will serve the app. Each member works under their own account.
 
 ## When the agent needs the person
 
-Use P1 before accepting a change of approval policy, and continue only after
-the owner answers yes. Use P3 when a working style has not been chosen.
+Use P3 when a working style has not been chosen.
 Use P2 for a required credential. P4 applies only if a separate paid action
 is proposed. Run the applicable command and wait for its answer.
 
 ```sh
-bashy approve request --kind decision --title "Share with the owner as sole approver?" --option yes --option no --recommend no
 bashy approve request --kind decision --title "Which working style?" --option business:Business --option family:Family --option friends:Friends --option classmates:Classmates --recommend business
 bashy ask --prompt "Which credential does the client require?" --name CONNECTOR_CREDENTIAL
 bashy approve request --kind decision --risk money --title "Approve the quoted plan cost?" --option yes --option no --recommend no
