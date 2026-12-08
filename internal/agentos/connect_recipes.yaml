@@ -471,19 +471,21 @@ muse:
     - id: terminal
       door: both
       elicitation: unverified
+      approval_fixture: none
       cards: unverified
       push: "no"
-      install: L0. Local stdio verified and local loopback HTTP verified 2026-12-06 (story 676c08bd0974); remote gateway unverified until its sign-in is proven. Use the local stdio server or the loopback HTTP entry in the terminal.
+      install: L0. Local stdio verified and local loopback HTTP verified 2026-12-06 (story 676c08bd0974); remote gateway unverified until its sign-in is proven. Use the local stdio server or the loopback HTTP entry in the terminal. Native untrusted, on-request and never approval modes and the approval judge are client controls. Their mapping to MCP elicitation and Bashy app review is unverified.
       verified: live 2026-12-06
-      sources: ["https://dev.meta.ai/docs/muse-code/extending.md"]
+      sources: ["https://dev.meta.ai/docs/muse-code/extending.md", "https://dev.meta.ai/docs/muse-code/permissions", "https://github.com/qiangli/bashy/blob/main/docs/inbound-tool-approval.md"]
     - id: headless
       door: both
       elicitation: unverified
+      approval_fixture: none
       cards: unverified
       push: "no"
-      install: L0. Local stdio verified and local loopback HTTP verified 2026-12-06 (story 676c08bd0974); remote gateway unverified until its sign-in is proven. Use the same entry non-interactively in headless runs.
+      install: L0. Local stdio verified and local loopback HTTP verified 2026-12-06 (story 676c08bd0974); remote gateway unverified until its sign-in is proven. Use the same entry non-interactively in headless runs. Native untrusted, on-request and never approval modes and the approval judge are client controls. Their mapping to MCP elicitation and Bashy app review is unverified.
       verified: live 2026-12-06
-      sources: ["https://dev.meta.ai/docs/muse-code/extending.md"]
+      sources: ["https://dev.meta.ai/docs/muse-code/extending.md", "https://dev.meta.ai/docs/muse-code/permissions", "https://github.com/qiangli/bashy/blob/main/docs/inbound-tool-approval.md"]
 codex:
   title: Codex CLI
   level: L2
