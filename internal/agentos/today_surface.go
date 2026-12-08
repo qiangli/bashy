@@ -17,34 +17,59 @@ const todayCardURI = "ui://bashy/today"
 //go:embed today_card.html
 var todayCardHTML string
 
-// todaySurface uses the catalog, never a vendor-specific UI guess. An empty
-// client is a direct terminal invocation, even when Bashy is installed.
-func todaySurface(client, surface string, machine, outpost bool) string {
-	if client == "" || surface == "terminal" {
-		return "text"
+const todayUIExtension = "io.modelcontextprotocol/ui"
+
+type todayClient struct {
+	ID      string `json:"id,omitempty"`
+	Surface string `json:"surface,omitempty"`
+}
+
+func todaySurface(init *mcp.InitializeParams, surface string) (string, todayClient) {
+	mode := "text"
+	var client todayClient
+	if init == nil {
+		return mode, client
 	}
-	recipes, err := readConnectRecipes(connectRecipes)
-	if err == nil {
-		for id, recipe := range recipes {
-			if !strings.EqualFold(client, id) && !strings.EqualFold(client, recipe.Title) {
-				continue
-			}
-			if surface == "" {
-				surface = "desktop-chat"
-			}
-			for _, s := range recipe.Surfaces {
-				if s.ID == surface && s.Cards == "yes" {
-					return "inline"
-				}
-			}
-			break
+	if init.ClientInfo != nil {
+		client, mode = todayCatalogSurface(init.ClientInfo.Name, surface)
+	}
+	if init.Capabilities != nil {
+		mode = "text"
+		if _, ok := init.Capabilities.Extensions[todayUIExtension]; ok {
+			mode = "inline"
 		}
 	}
-	// Release scope (owner, 2026-12-08): today is supported only where the
-	// assistant renders web apps inline. Every other surface gets the same
-	// sections as plain text with a note that the inline view is not supported
-	// there yet; window and link alternatives are planned later.
-	return "text"
+	return mode, client
+}
+
+func todayCatalogSurface(name, surface string) (todayClient, string) {
+	if name == "" {
+		return todayClient{}, "text"
+	}
+	if surface == "" {
+		surface = "desktop-chat"
+	}
+	recipes, err := readConnectRecipes(connectRecipes)
+	if err != nil {
+		return todayClient{}, "text"
+	}
+	for id, recipe := range recipes {
+		if !strings.EqualFold(name, id) && !strings.EqualFold(name, recipe.Title) {
+			continue
+		}
+		for _, s := range recipe.Surfaces {
+			if s.ID != surface {
+				continue
+			}
+			client := todayClient{ID: id, Surface: s.ID}
+			if s.Cards == "yes" && surface != "terminal" {
+				return client, "inline"
+			}
+			return client, "text"
+		}
+		break
+	}
+	return todayClient{}, "text"
 }
 
 type todayDocument struct {
@@ -88,7 +113,7 @@ func todayText(d todayDocument) string {
 	return b.String()
 }
 
-func registerTodayCard(srv *mcp.Server, machine, outpost bool) {
+func registerTodayCard(srv *mcp.Server) {
 	srv.AddResource(&mcp.Resource{URI: todayCardURI, Name: "Today", MIMEType: roomCardMIME}, func(context.Context, *mcp.ReadResourceRequest) (*mcp.ReadResourceResult, error) {
 		return &mcp.ReadResourceResult{Contents: []*mcp.ResourceContents{{URI: todayCardURI, MIMEType: roomCardMIME, Text: todayCardHTML, Meta: mcp.Meta{"ui": map[string]any{"prefersBorder": true, "csp": map[string]any{"connectDomains": []string{}, "resourceDomains": []string{}}}}}}}, nil
 	})
@@ -103,16 +128,15 @@ func registerTodayCard(srv *mcp.Server, machine, outpost bool) {
 		if err = json.Unmarshal(raw, &doc); err != nil || doc.Schema != "dhnt.today/v1" {
 			return mcpGatewayRefusal("today returned an invalid dhnt.today/v1 page"), nil, nil
 		}
-		client := ""
+		var init *mcp.InitializeParams
 		if req.Session != nil {
-			if init := req.Session.InitializeParams(); init != nil && init.ClientInfo != nil {
-				client = init.ClientInfo.Name
-			}
+			init = req.Session.InitializeParams()
 		}
-		mode := todaySurface(client, in.Surface, machine, outpost)
+		mode, client := todaySurface(init, in.Surface)
 		var data map[string]any
 		_ = json.Unmarshal(raw, &data)
 		data["surface"] = mode
+		data["client"] = client
 		body := todayText(doc)
 		if mode == "text" {
 			body += "The inline today view is not supported on this surface yet.\n"
