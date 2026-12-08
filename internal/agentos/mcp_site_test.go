@@ -67,11 +67,16 @@ func fakeSite(t *testing.T) *httptest.Server {
 // "site": its signing key, login posture and loopback upstream.
 func writeSiteOutpostConfig(t *testing.T, upstream string, requireLogin bool) {
 	t.Helper()
+	writeSiteAppOutpostConfig(t, "site", upstream, requireLogin)
+}
+
+func writeSiteAppOutpostConfig(t *testing.T, app, upstream string, requireLogin bool) {
+	t.Helper()
 	dir := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", dir)
 	host, port, _ := net.SplitHostPort(strings.TrimPrefix(upstream, "http://"))
 	n, _ := strconv.Atoi(port)
-	data, _ := json.Marshal(map[string]any{"oauth2_email": "owner@example.com", "apps": []map[string]any{{"name": "site", "scheme": "http", "host": host, "port": n,
+	data, _ := json.Marshal(map[string]any{"oauth2_email": "owner@example.com", "apps": []map[string]any{{"name": app, "scheme": "http", "host": host, "port": n,
 		"require_login": requireLogin, "sso_secret": siteTestKey}}})
 	if err := os.MkdirAll(filepath.Join(dir, "matrix"), 0o700); err != nil {
 		t.Fatal(err)

@@ -113,11 +113,9 @@ func (g *gate) prepareStarter(t *testing.T) {
 	}
 	p, _ = filepath.Abs(p)
 	g.starterDir = filepath.Dir(p)
-	b, err := os.ReadFile(p)
+	var err error
+	g.starter, err = readStarter(p)
 	if err != nil {
-		t.Fatal(err)
-	}
-	if err = yaml.Unmarshal(b, &g.starter); err != nil {
 		t.Fatal(err)
 	}
 	if g.recipeName != "" {
@@ -178,8 +176,22 @@ func (g *gate) appCommand(dir string, args ...string) *exec.Cmd {
 	}
 	return cmd
 }
+func readStarter(path string) (starter, error) {
+	var s starter
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return s, err
+	}
+	err = yaml.Unmarshal(data, &s)
+	return s, err
+}
+
+func (g *gate) appBuildCommand(dir string) *exec.Cmd {
+	return g.appCommand(dir, "dag", "-f", filepath.Join(g.starter.SpecDir, "dag.md"), "build")
+}
+
 func (g *gate) buildApp(t *testing.T, dir string) {
-	g.must(t, "app spec dag build", capture(g.appCommand(dir, "dag", "-f", filepath.Join(g.starter.SpecDir, "dag.md"), "build"), nil))
+	g.must(t, "app spec dag build", capture(g.appBuildCommand(dir), nil))
 }
 func (g *gate) judge(t *testing.T, key, dir, contract string, count int, failures []string) bool {
 	cmd := g.appCommand(filepath.Join(dir, g.starter.SpecDir), "conform", "run", filepath.Base(contract), "--path", "../bin", "--fresh-home", "--json")
