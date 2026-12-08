@@ -232,7 +232,7 @@ func (g *gate) command(ctx context.Context, side string, extra []string, args ..
 	}
 	bin := g.bin
 	fleetRoot := filepath.Join(o.home, "fleet")
-	if g.soloRecipe() {
+	if g.soloRecipe() || (g.recipeName == "visitor-aoc" && side == "c") {
 		// BashyDelegate deliberately drops BASHY_FLEET_DIR; use the default
 		// seat-local catalog so the child resolves the same stand-in binding.
 		fleetRoot = filepath.Join(o.home, ".config", "bashy")

@@ -118,10 +118,11 @@ on the direct loopback site MCP with kind `feature` and no stamp. The row
 checks that the app's issue list contains one fenced visitor report linked
 to the request receipt. It also checks that the linked triage request reaches
 the fixture agent seated at `admin:autofix` and that `team-triage run
---dry-run` selects delegation under the fixture's label rule. The server uses
-`--outpost`
-and an isolated offline public-app registration so the caller is anonymous,
-not the local owner. No daemon or satellite ingress is exercised. All seven
+--dry-run` selects delegation under the fixture's label rule. A real
+`team-triage run` then uses the contractor stand-in to apply the Saturday patch. The row checks
+that `shape verify` passes on the candidate linked to the filed todo.
+The server uses `--outpost` and an isolated offline public-app registration to
+identify the caller as anonymous. No daemon or satellite ingress is exercised. All seven
 shape tools must refuse that caller. Site read-tool success is not claimed.
 
 `recipe-visitor-aoc-questions-off` must fail at `visitor_question`, with the
