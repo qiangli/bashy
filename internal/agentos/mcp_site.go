@@ -39,7 +39,7 @@ import (
 // siteMCPTools are the tool names of the `site` profile, in the order the
 // site template's /.well-known/mcp/server-card.json lists them.
 var siteMCPTools = []string{"list_pages", "read_page", "cite",
-	"site_request",
+	"site_request", "site_request_status",
 	"shape_wish", "shape_pull", "shape_push", "shape_verify", "shape_preview", "shape_approve", "shape_undo"}
 
 // Caller tiers, the same names the outpost relationship stamp carries.
@@ -904,6 +904,8 @@ func newSiteMCPServer(s *siteMCP, version string, audit func(yokemcp.Record)) *m
 		Description: "Return the citation record {url, section_id, revision, section_sha256, quote} for <url_or_path>#<section_id>."}, s.cite)
 	mcpsdk.AddTool(srv, &mcpsdk.Tool{Name: "site_request",
 		Description: "Send a question to the site admin, or file a bug or feature request for a reply."}, s.siteRequest)
+	mcpsdk.AddTool(srv, &mcpsdk.Tool{Name: "site_request_status", Annotations: readOnly,
+		Description: "Read the status and reply for your filed request by request_ref."}, s.siteRequestStatus)
 	mcpsdk.AddTool(srv, &mcpsdk.Tool{Name: "shape_pull", Annotations: readOnly,
 		Description: "Pull the owner's active revision with its tracked source files (path, Git mode and base64 content) and the shaping ledger visible to the caller. Requires shape scope."},
 		func(ctx context.Context, req *mcpsdk.CallToolRequest, _ struct{}) (*mcpsdk.CallToolResult, siteShapeOutput, error) {
