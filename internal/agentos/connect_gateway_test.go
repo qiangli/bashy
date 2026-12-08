@@ -355,6 +355,9 @@ func TestGatewayConnectCatalogMuseSurfaces(t *testing.T) {
 	r := recipes["muse"]
 	var ids []string
 	for _, s := range r.Surfaces {
+		if s.ID != "terminal" && s.ID != "headless" {
+			continue
+		}
 		ids = append(ids, s.ID)
 		if s.Door != "both" || s.Elicitation != "unverified" || s.Cards != "unverified" || s.Push != "no" {
 			t.Errorf("muse %s surface = %+v, want both/unverified/unverified/no", s.ID, s)
@@ -364,7 +367,7 @@ func TestGatewayConnectCatalogMuseSurfaces(t *testing.T) {
 		}
 	}
 	if got := strings.Join(ids, " "); got != "terminal headless" {
-		t.Errorf("muse surfaces = %q, want terminal headless only", got)
+		t.Errorf("muse surfaces = %q, want terminal and headless measurement rows", got)
 	}
 	if !strings.Contains(r.LevelNote, "Local stdio verified") || !strings.Contains(r.LevelNote, "loopback HTTP verified") || !strings.Contains(r.LevelNote, "remote gateway unverified") || !strings.Contains(r.LevelNote, "Windows and Linux unverified") {
 		t.Errorf("muse level_note = %q, want the measured doors and unverified systems", r.LevelNote)
@@ -744,17 +747,29 @@ func TestGatewayConnectCatalogSurfaceSchema(t *testing.T) {
 		t.Fatal(err)
 	}
 	for client, want := range map[string]string{
+		"agy":     "terminal desktop-agent web mobile",
+		"chatgpt": "terminal desktop-chat web mobile",
 		"claude":  "terminal desktop-chat desktop-agent web mobile",
-		"chatgpt": "desktop-chat web mobile",
-		"codex":   "terminal desktop-agent",
+		"codex":   "terminal desktop-agent web mobile",
+		"dots":    "terminal desktop-chat web mobile",
+		"duet":    "terminal desktop-chat web mobile",
+		"gemini":  "terminal desktop-chat web mobile",
+		"meta-ai": "terminal desktop-chat web mobile",
+		"muse":    "terminal headless desktop-agent web mobile",
+		"spark":   "terminal desktop-chat web mobile",
 	} {
 		recipe := recipes[client]
 		var ids []string
 		for _, surface := range recipe.Surfaces {
 			ids = append(ids, surface.ID)
 		}
-		if got := strings.Join(ids, " "); got != want || len(recipe.NotTargeted) == 0 {
-			t.Errorf("%s: surfaces %q, exclusions %d; want surfaces %q and exclusions", client, got, len(recipe.NotTargeted), want)
+		if got := strings.Join(ids, " "); got != want {
+			t.Errorf("%s: surfaces %q, want %q", client, got, want)
+		}
+	}
+	for _, client := range []string{"claude", "chatgpt", "codex", "gemini"} {
+		if len(recipes[client].NotTargeted) == 0 {
+			t.Errorf("%s: missing surface exclusions", client)
 		}
 	}
 
