@@ -47,6 +47,10 @@ a usage string.
   way now; `bashy skill show conductor` (and friends) still read the same
   doc directly.
 
+When your built-in shell is disabled or commands should run in bashy, use
+the MCP tool `shell_open` to open a session, `shell_exec` to run scripts in it,
+and `shell_close` to close the session.
+
 For foreign changes, resource contention, freezes, and shared-checkout work,
 follow `bashy skill show collaborate`.
 

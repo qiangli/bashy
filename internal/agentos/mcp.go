@@ -367,6 +367,7 @@ func dispatchMCPTools(args []string) int {
 	}
 	env := mcpToolsEnvelope{SchemaVersion: mcpToolsSchemaVersion, Profile: profile, Transports: []string{"stdio", "http"},
 		AllTools: opts.AllTools, Tools: append([]string{}, opts.Tools...), Registered: []string{}}
+	env.Tools = append(env.Tools, mcpShellToolNames[:]...)
 	slices.Sort(env.Tools)
 	if opts.Registered != nil {
 		for _, command := range opts.Registered() {

@@ -8,13 +8,13 @@ import (
 	"encoding/json"
 	"fmt"
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/qiangli/bash/interp"
+	"github.com/qiangli/bash/pathconv"
 	"github.com/qiangli/coreutils/tool"
 	yokemcp "github.com/qiangli/yoke/mcp"
 	"github.com/qiangli/yoke/pkg/fleet"
 	"github.com/qiangli/yoke/pkg/policy/audit"
 	"io"
-	"github.com/qiangli/bash/interp"
-	"github.com/qiangli/bash/pathconv"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -121,6 +121,7 @@ func TestMCPRegisteredCommandProfiles(t *testing.T) {
 					}
 				})
 				var wantListing strings.Builder
+				wantListing.WriteString("shell_close\nshell_exec\nshell_open\n")
 				for _, name := range tc.want {
 					fmt.Fprintf(&wantListing, "%s\t(registered)\n", name)
 				}
@@ -143,13 +144,16 @@ func TestMCPRegisteredCommandProfiles(t *testing.T) {
 	}
 }
 
-func mcpFrontClient(t *testing.T, opts yokemcp.Options) (context.Context, *mcpsdk.ClientSession, *mcpsdk.Server) {
+func mcpFrontClient(t *testing.T, opts yokemcp.Options, configure ...func(context.Context, *mcpsdk.Server)) (context.Context, *mcpsdk.ClientSession, *mcpsdk.Server) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	t.Cleanup(cancel)
 	srv, err := yokemcp.BuildServer("bashy", "test", opts)
 	if err != nil {
 		t.Fatal(err)
+	}
+	for _, setup := range configure {
+		setup(ctx, srv)
 	}
 	st, ct := mcpsdk.NewInMemoryTransports()
 	ss, err := srv.Connect(ctx, st, nil)
@@ -197,8 +201,12 @@ func TestMCPProfilesAndSyntheticNames(t *testing.T) {
 	if err != nil || !all.AllTools || !all.Policy.Allow["priv"] || !all.Policy.Allow["cred"] {
 		t.Fatalf("all: %+v %v", all, err)
 	}
-	ctx, cs, srv := mcpFrontClient(t, opts)
-	registerMCPShells(ctx, srv, defaultMCPMaxOutput, 0)
+	ctx, cs, _ := mcpFrontClient(t, opts, func(ctx context.Context, srv *mcpsdk.Server) {
+		registerMCPShells(ctx, srv, defaultMCPMaxOutput, 0)
+	})
+	if got := cs.InitializeResult().Instructions; !strings.Contains(got, mcpShellInstructions) {
+		t.Errorf("initialize instructions lack shell guidance: %q", got)
+	}
 	for _, name := range []string{"shell_open", "shell_exec", "shell_close"} {
 		if tool.Lookup(name) != nil {
 			t.Errorf("synthetic tool leaked into registry: %s", name)
@@ -207,6 +215,11 @@ func TestMCPProfilesAndSyntheticNames(t *testing.T) {
 	list, err := cs.ListTools(ctx, nil)
 	if err != nil {
 		t.Fatal(err)
+	}
+	for _, name := range []string{"shell_open", "shell_exec", "shell_close"} {
+		if !slices.ContainsFunc(list.Tools, func(item *mcpsdk.Tool) bool { return item.Name == name }) {
+			t.Errorf("tools/list missing %s", name)
+		}
 	}
 	for _, item := range list.Tools {
 		if item.Name == "cat" {
@@ -367,7 +380,7 @@ func TestMCPHTTP(t *testing.T) {
 		t.Fatal(err)
 	}
 	sessions := registerMCPShells(ctx, srv, 65536, 0)
-	defer func() { <-sessions.done }()
+	defer func() { cancel(); <-sessions.done }()
 	addr, shutdown, err := yokemcp.ServeHTTPServerWithShutdown(ctx, srv, "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -376,11 +389,14 @@ func TestMCPHTTP(t *testing.T) {
 	if _, _, err := yokemcp.ServeHTTPServerWithShutdown(ctx, srv, "0.0.0.0:0"); err == nil {
 		t.Fatal("non-loopback bind accepted")
 	}
-	cs, err := mcpsdk.NewClient(&mcpsdk.Implementation{Name: "http-test", Version: "1"}, nil).Connect(ctx, &mcpsdk.StreamableClientTransport{Endpoint: "http://" + addr + "/mcp"}, nil)
+	cs, err := mcpsdk.NewClient(&mcpsdk.Implementation{Name: "http-test", Version: "1"}, nil).Connect(ctx, &mcpsdk.StreamableClientTransport{Endpoint: "http://" + addr + "/mcp"}, &mcpsdk.ClientSessionOptions{ProtocolVersion: "2025-11-25"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer cs.Close()
+	if got := cs.InitializeResult().Instructions; !strings.Contains(got, mcpShellInstructions) {
+		t.Errorf("HTTP initialize instructions lack shell guidance: %q", got)
+	}
 	list, err := cs.ListTools(ctx, nil)
 	if err != nil {
 		t.Fatal(err)

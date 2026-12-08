@@ -128,10 +128,8 @@ func checkGenieAppsBashyOnlyInstall(t *testing.T, scratch genieAppsTestHome) {
 				t.Fatalf("wire with Bashy alone: %v\n%s", err, out)
 			}
 			checkFlags := []string{"--check"}
-			if runtime.GOOS == "windows" {
-				// Some installers write a POSIX shim, which the native
-				// Windows checker cannot execute. Check the remaining parts
-				// when the shim is present.
+			if runtime.GOOS == "windows" && spec.forOS(runtime.GOOS).supports(partShell) {
+				// The native Windows checker cannot execute POSIX shims.
 				if _, err := os.Stat(filepath.Join(home, ".bashy", "shims", "bash")); err == nil {
 					checkFlags = append(checkFlags, "--skip-shell")
 				} else if !os.IsNotExist(err) {

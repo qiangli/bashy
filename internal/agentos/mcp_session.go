@@ -14,11 +14,11 @@ import (
 	"sync"
 	"time"
 
-	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/bashsharp/bashsharp/cli"
-	yokemcp "github.com/qiangli/yoke/mcp"
+	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/qiangli/bash/interp"
 	"github.com/qiangli/bash/syntax"
+	yokemcp "github.com/qiangli/yoke/mcp"
 )
 
 const defaultMCPMaxOutput = 65536
@@ -83,10 +83,29 @@ type mcpShells struct {
 // direct tools and the bashy script tool (yokemcp.TimeoutExitCode).
 const mcpExecTimeoutExit = yokemcp.TimeoutExitCode
 
+const mcpShellInstructions = "When your built-in shell is disabled or commands should run in bashy, use shell_open to open a session, shell_exec to run scripts in it, and shell_close to close the session."
+
+var mcpShellToolNames = [...]string{"shell_open", "shell_exec", "shell_close"}
+
 func registerMCPShells(ctx context.Context, srv *mcpsdk.Server, maxOutput int, defaultTimeout time.Duration) *mcpShells {
-	for _, name := range []string{"shell_open", "shell_exec", "shell_close"} {
+	for _, name := range mcpShellToolNames {
 		yokemcp.DeclareSyntheticEffects(srv, name, []string{"exec"})
 	}
+	srv.AddReceivingMiddleware(func(next mcpsdk.MethodHandler) mcpsdk.MethodHandler {
+		return func(ctx context.Context, method string, req mcpsdk.Request) (mcpsdk.Result, error) {
+			result, err := next(ctx, method, req)
+			if err != nil {
+				return result, err
+			}
+			switch reply := result.(type) {
+			case *mcpsdk.InitializeResult:
+				reply.Instructions += "\n\n" + mcpShellInstructions
+			case *mcpsdk.DiscoverResult:
+				reply.Instructions += "\n\n" + mcpShellInstructions
+			}
+			return result, err
+		}
+	})
 	m := &mcpShells{ctx: ctx, sessions: make(map[string]*mcpShell), maxOutput: maxOutput, defaultTimeout: defaultTimeout, done: make(chan struct{})}
 	mcpsdk.AddTool(srv, &mcpsdk.Tool{Name: "shell_open", Description: "Open an isolated persistent bashy shell."}, m.open)
 	mcpsdk.AddTool(srv, &mcpsdk.Tool{Name: "shell_exec", Description: "Execute a script in a persistent shell. Effect: exec. Optional timeout_ms bounds the call (0 uses the serve-level --exec-timeout default); on expiry the process tree is killed and the call returns exit_code 124 with partial output. Large streams return {path, bytes, preview}; files live until shell_close."}, m.exec)
