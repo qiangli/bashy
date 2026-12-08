@@ -2174,6 +2174,9 @@ const (
 
 var allInstallParts = []installAgentPart{partShell, partMCP, partHooks, partSkill}
 
+// installAgentGOOS is the host platform, injectable for install-agent tests.
+var installAgentGOOS = runtime.GOOS
+
 // agentAllSpecs is the data table of which parts each agent supports and how
 // a message reaches a running session (either a real hook point via HookKind,
 // paired with partHooks and a hookWriters entry, or a stated fallback and its
@@ -2186,6 +2189,8 @@ type agentAllSpec struct {
 	SkillRoot func(project bool) string
 	// ShellLogin marks agents whose shell part changes the login shell.
 	ShellLogin bool
+	// ShellUnsupportedOS lists systems where the shell part does not apply.
+	ShellUnsupportedOS []string
 	// HookKind names the native turn/invocation hook point when partHooks is supported.
 	HookKind string
 	// HookFallback and HookLimit state how mail reaches a running session and
@@ -2251,9 +2256,10 @@ var agentAllSpecs = map[string]agentAllSpec{
 		SkillRoot: agySkillRoot,
 	},
 	"muse": {
-		Parts:     []installAgentPart{partShell, partMCP, partHooks, partSkill},
-		HookKind:  "SessionStart + UserPromptSubmit command hook (muse/settings.json; --project: .muse/hooks.json)",
-		SkillRoot: func(bool) string { return filepath.Join(filepath.Dir(museMCPConfigPath(false)), "skills") },
+		ShellUnsupportedOS: []string{"windows"},
+		Parts:              []installAgentPart{partShell, partMCP, partHooks, partSkill},
+		HookKind:           "SessionStart + UserPromptSubmit command hook (muse/settings.json; --project: .muse/hooks.json)",
+		SkillRoot:          func(bool) string { return filepath.Join(filepath.Dir(museMCPConfigPath(false)), "skills") },
 	},
 }
 
@@ -2268,6 +2274,13 @@ func formatPartCheckStatus(spec agentAllSpec, p installAgentPart, status string)
 		return status + " — fallback: " + spec.HookFallback + " (limit: " + spec.HookLimit + ")"
 	}
 	return status
+}
+
+func (s agentAllSpec) forOS(goos string) agentAllSpec {
+	if slices.Contains(s.ShellUnsupportedOS, goos) {
+		s.Parts = slices.DeleteFunc(slices.Clone(s.Parts), func(p installAgentPart) bool { return p == partShell })
+	}
+	return s
 }
 
 func (s agentAllSpec) supports(p installAgentPart) bool {
@@ -2443,18 +2456,19 @@ func dispatchInstallAgentAll(name, shell, as, reviewUser string, project, dryRun
 		fmt.Fprintf(os.Stderr, "install-agent: --all: unknown agent %q (try: claude opencode codex agy muse)\n", name)
 		return 2
 	}
+	spec = spec.forOS(installAgentGOOS)
 	if len(selection) > 0 && selection[0].skipShell {
 		spec.Parts = slices.DeleteFunc(slices.Clone(spec.Parts), func(p installAgentPart) bool { return p == partShell })
 	}
 	if check {
 		failed := false
 		for _, p := range allInstallParts {
-			status := "not supported"
+			status := partStatusNotSupported
 			if spec.supports(p) {
 				if allPartWired(name, spec, p, shell, project) {
-					status = "wired"
+					status = partStatusWired
 				} else {
-					status = "missing"
+					status = partStatusMissing
 					failed = true
 				}
 			}
@@ -2756,6 +2770,7 @@ func agentPartStatuses(name, shell string, project bool) (map[string]string, boo
 	if !ok {
 		return nil, false
 	}
+	spec = spec.forOS(installAgentGOOS)
 	parts := map[string]string{}
 	complete := true
 	for _, p := range allInstallParts {
@@ -2798,13 +2813,14 @@ func agentStatusRows(installers map[string]agentInstaller, shell string) []insta
 		if _, err := installAgentLookPath(name); err == nil {
 			row.Installed = true
 		}
-		var shellErr error
-		if os.Getenv(stewardCheckEnv) == "1" {
-			row.Wired = stewardShellPresent(name, false)
-		} else if shellErr = installers[name].check(shell, false); shellErr == nil {
-			row.Wired = true
-		} else {
-			row.Error = shellErr.Error()
+		if agentAllSpecs[name].forOS(installAgentGOOS).supports(partShell) {
+			if os.Getenv(stewardCheckEnv) == "1" {
+				row.Wired = stewardShellPresent(name, false)
+			} else if err := installers[name].check(shell, false); err == nil {
+				row.Wired = true
+			} else {
+				row.Error = err.Error()
+			}
 		}
 		if self, ok := installAgentDetectTool(); ok && self == name {
 			row.ThisSession = true
@@ -2932,7 +2948,7 @@ func dispatchInstallAgentAllTools(w io.Writer, installers map[string]agentInstal
 			continue
 		}
 		installed++
-		spec := agentAllSpecs[name]
+		spec := agentAllSpecs[name].forOS(installAgentGOOS)
 		parts, complete := agentPartStatuses(name, shell, project)
 		if check {
 			for _, p := range allInstallParts {

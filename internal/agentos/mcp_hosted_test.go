@@ -261,6 +261,10 @@ func TestMCPHostedServe(t *testing.T) {
 	}
 	defer cs.Close()
 
+	if got := cs.InitializeResult().Instructions; strings.Contains(got, "shell_open") {
+		t.Errorf("hosted initialize advertises shell sessions: %q", got)
+	}
+
 	// Shell sessions and the in-process state tools are not served.
 	names := map[string]bool{}
 	params := &mcpsdk.ListToolsParams{}

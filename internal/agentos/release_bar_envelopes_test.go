@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -210,6 +211,14 @@ func TestMCPToolsJSONCarriesVersionedEnvelope(t *testing.T) {
 	})
 	if strings.HasPrefix(text, "{") || strings.TrimSpace(text) == "" {
 		t.Errorf("text listing is wrong: %q", firstLine(text))
+	}
+	for _, name := range []string{"shell_open", "shell_exec", "shell_close"} {
+		if !slices.Contains(tools, any(name)) {
+			t.Errorf("JSON tools missing %s", name)
+		}
+		if !slices.Contains(strings.Split(text, "\n"), name) {
+			t.Errorf("text tools missing %s", name)
+		}
 	}
 	if code := dispatchMCP([]string{"tools", "--tools", ""}); code != 2 {
 		t.Errorf("empty --tools exited %d, want 2", code)
