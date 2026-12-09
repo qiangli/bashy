@@ -5,6 +5,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -17,7 +18,7 @@ func cli(t *testing.T, url, stdin string, args ...string) (string, string, error
 		t.Skip("bashy is not on PATH; the CLI test needs it to run artisan.bsh")
 	}
 	cmd := exec.Command(bashy, append([]string{"--bashsharp", "../../artisan.bsh"}, args...)...)
-	cmd.Env = append(os.Environ(), "ARTISAN_URL="+url, "ARTISAN_PASSCODE=", "BASHY_HINTS=off")
+	cmd.Env = append(os.Environ(), "BASHY_HOME="+cliHome, "ARTISAN_URL="+url, "ARTISAN_PASSCODE=", "BASHY_HINTS=off")
 	cmd.Stdin = strings.NewReader(stdin)
 	var out, errOut strings.Builder
 	cmd.Stdout, cmd.Stderr = &out, &errOut
@@ -25,7 +26,21 @@ func cli(t *testing.T, url, stdin string, args ...string) (string, string, error
 	return out.String(), errOut.String(), err
 }
 
+// cliHome is the person's bashy home for the CLI under test; kept checks the
+// receipt a visitor verb saved there for bashy apps orders and bashy today.
+var cliHome string
+
+func kept(t *testing.T, id, status string) {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join(cliHome, "apps", "orders", id+".json"))
+	var r struct{ Status, Shop string }
+	if err != nil || json.Unmarshal(b, &r) != nil || r.Status != status || !strings.HasPrefix(r.Shop, "http://127.0.0.1") {
+		t.Fatalf("kept receipt %s: %v %s", id, err, b)
+	}
+}
+
 func TestCLIEveryOperation(t *testing.T) {
+	cliHome = t.TempDir()
 	s, err := openStudio(assets, t.TempDir(), "test-passcode")
 	if err != nil {
 		t.Fatal(err)
@@ -42,6 +57,7 @@ func TestCLIEveryOperation(t *testing.T) {
 	if err != nil || json.Unmarshal([]byte(out), &rec) != nil || rec.Total != 8400 || len(rec.Lines) != 2 {
 		t.Fatalf("request: %v %s %s", err, out, stderr)
 	}
+	kept(t, rec.ID, "open")
 	if again, _, err := cli(t, srv.URL, "", append(args, "--id", rec.ID)...); err != nil || again != out {
 		t.Fatalf("retry: %v %s", err, again)
 	}

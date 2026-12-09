@@ -728,3 +728,25 @@ func TestShoppingCountsOnToday(t *testing.T) {
 		t.Fatalf("count rows missing: %v, %+v", want, doc)
 	}
 }
+
+// Starter receipts in the person's store read as items, not orders.
+func TestShoppingCountNamesStarterReceipts(t *testing.T) {
+	now := time.Date(2026, 12, 8, 11, 0, 0, 0, time.UTC)
+	c := composer{since: now, run: func(args ...string) ([]byte, error) {
+		if strings.Join(args, " ") == "apps orders --json" {
+			return []byte(`[{"id":"a","kind":"pickup"},{"id":"b","kind":"rsvp"}]`), nil
+		}
+		return fake(args...)
+	}}
+	for _, section := range c.compose(now, "owner", "owner", "").Sections {
+		for _, row := range section.Items {
+			if row.ID == "orders:summary" {
+				if row.Title != "2 open items" {
+					t.Fatalf("mixed receipts: %+v", row)
+				}
+				return
+			}
+		}
+	}
+	t.Fatal("orders row missing")
+}

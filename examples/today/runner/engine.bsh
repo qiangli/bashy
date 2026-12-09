@@ -690,6 +690,16 @@ func (c *composer) shoppingCount(id, noun, link string, args ...string) []item {
 	if len(rows) == 0 {
 		return nil
 	}
+	if noun == "open order" {
+		// Starter receipts (requests, bookings, inquiries, RSVPs) share the
+		// store with pickup orders; see docs/plan-today-person-side.md.
+		for _, r := range rows {
+			if kind := r.text("kind"); kind != "" && kind != "pickup" {
+				noun = "open item"
+				break
+			}
+		}
+	}
 	return []item{{id, "apps", "", plural(len(rows), noun), "", link, nil}}
 }
 

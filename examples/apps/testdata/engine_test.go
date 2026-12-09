@@ -2054,3 +2054,31 @@ func TestShoppingCLIEntryPoint(t *testing.T) {
 		}
 	}
 }
+
+// A starter's visitor verb saves its receipt in the person's store; apps
+// orders lists it until its status is final (docs/plan-today-person-side.md).
+func TestStarterReceiptsListUntilFinal(t *testing.T) {
+	t.Setenv("STOREFRONT_DATA", "")
+	home := t.TempDir()
+	statuses := map[string]string{"req": "open", "rsvp": "going", "book": "confirmed", "gone": "cancelled", "no": "declined", "fin": "done"}
+	for id, status := range statuses {
+		row := pickupOrder{Schema: pickupSchema, ID: id, Kind: "rsvp", Status: status, Slot: "2030-01-07 18:00", Currency: "USD"}
+		if err := atomicJSON(filepath.Join(home, "orders", id+".json"), row); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rows, err := shoppingOrders(home, "", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, row := range rows {
+		got[row.ID] = row.Slot
+	}
+	if len(got) != 3 || got["req"] == "" || got["rsvp"] != "2030-01-07 18:00" || got["book"] == "" {
+		t.Fatalf("open starter receipts: %+v", rows)
+	}
+	if all, _ := shoppingOrders(home, "", true); len(all) != len(statuses) {
+		t.Fatalf("all receipts: %d", len(all))
+	}
+}

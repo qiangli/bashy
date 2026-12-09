@@ -297,3 +297,4 @@ Weave-round verification + retro reports (historical, not load-bearing):
 - [Sprint 816 T3 chat plan](plan-s816-t3-chat.md) — visible on-behalf attribution and family conversation summaries.
 
 - [Artisan starter plan](plan-artisan-starter.md) — examples/artisan, the craft-led creator starter beside the storefront.
+- [Today: the person's side of every starter](plan-today-person-side.md) — starter receipts kept in the person's bashy home, listed by apps orders and Today.

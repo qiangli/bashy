@@ -16,7 +16,8 @@ As a visitor: `bashy artisan profile` prints the public `/artisan.json`
 (work, offers with what remains, terms).
 `bashy artisan request --offer ID[=QTY]... --max-cents N --name NAME --contact CONTACT [--brief TEXT] [--id ID]`
 sends a request and prints its `dhnt.order/v1` receipt; rerun with the
-printed `--id` to retry safely. `bashy artisan follow --name NAME --contact CONTACT`
+printed `--id` to retry safely. The receipt is kept in your bashy home, where
+`bashy apps orders` and `bashy today` list it. `bashy artisan follow --name NAME --contact CONTACT`
 follows the artisan.
 
 As the owner: `bashy artisan requests [--json]`, `bashy artisan followers [--json]`
@@ -87,6 +88,20 @@ owner() {
         fail "The studio at $url refused or did not answer. Check that the server runs there (--url) and that the passcode matches."
 }
 
+# keep RECEIPT prints a dhnt.order/v1 receipt and saves the person's copy in
+# their bashy home, where bashy apps orders and bashy today list it.
+keep() {
+    local dir id tmp
+    printf '%s\n' "$1"
+    id=$(printf '%s' "$1" | "$runner" jq -r 'select(.schema == "dhnt.order/v1") | .id' 2>/dev/null)
+    [[ $id =~ ^[A-Za-z0-9_-]{1,64}$ ]] ||
+        fail "The server at $url answered without a dhnt.order/v1 receipt, so nothing was saved for bashy apps orders. Update its starter with bashy-defaults apply."
+    dir=${BASHY_HOME:-$HOME/.bashy}/apps/orders
+    mkdir -p "$dir" && tmp=$(mktemp "$dir/.receipt.XXXXXX") &&
+        printf '%s' "$1" | "$runner" jq --arg shop "$url" '. + {shop: $shop}' >"$tmp" && mv -f "$tmp" "$dir/$id.json" ||
+        fail "The request was sent, but its receipt could not be saved in $dir. Check that directory's permissions, then rerun the same command with --id $id."
+}
+
 case "${1:-help}" in
     help|--help|-h)
         printf '%s\n' 'Usage: bashy artisan install [APP] | source DIR | profile | request --offer ID[=QTY]... --max-cents N --name NAME --contact CONTACT [--brief TEXT] [--id ID] | follow --name NAME --contact CONTACT | requests [--json] | followers [--json] | close ID  [--url URL] [--passcode-stdin]'
@@ -126,7 +141,8 @@ case "${1:-help}" in
             [[ $offer =~ ^[A-Za-z0-9._-]+$ && $qty =~ ^[1-9][0-9]*$ ]] || fail "Write --offer as ID or ID=QTY, as in --offer field-notebook=2 (got $o)."
             fields+=("qty_$offer" "$qty")
         done
-        post /api/requests "$(form "${fields[@]}")"
+        out=$(post /api/requests "$(form "${fields[@]}")") || exit 1
+        keep "$out"
         ;;
     follow)
         [ -n "$name" ] && [ -n "$contact" ] || fail 'Give --name and --contact, as in bashy artisan follow --name Robin --contact robin@example.com.'

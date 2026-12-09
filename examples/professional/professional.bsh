@@ -20,7 +20,8 @@ of the next two weeks;
 books a slot and prints its receipt;
 `bashy professional inquire --service ID --brief TEXT --name NAME --contact CONTACT [--id ID]`
 asks for a scope and a quote. Rerun either with the receipt's `--id` to retry
-safely.
+safely. Each receipt is kept in your bashy home, where
+`bashy apps orders` and `bashy today` list it.
 
 As the professional: `bashy professional requests [--json]` lists bookings
 and inquiries; `bashy professional confirm|decline|done ID` moves one on.
@@ -102,6 +103,20 @@ owner() {
         fail "The office at $url refused or did not answer. Check that the server runs there (--url), that the passcode matches, and the id with bashy professional requests."
 }
 
+# keep RECEIPT prints a dhnt.order/v1 receipt and saves the person's copy in
+# their bashy home, where bashy apps orders and bashy today list it.
+keep() {
+    local dir id tmp
+    printf '%s\n' "$1"
+    id=$(printf '%s' "$1" | "$runner" jq -r 'select(.schema == "dhnt.order/v1") | .id' 2>/dev/null)
+    [[ $id =~ ^[A-Za-z0-9_-]{1,64}$ ]] ||
+        fail "The server at $url answered without a dhnt.order/v1 receipt, so nothing was saved for bashy apps orders. Update its starter with bashy-defaults apply."
+    dir=${BASHY_HOME:-$HOME/.bashy}/apps/orders
+    mkdir -p "$dir" && tmp=$(mktemp "$dir/.receipt.XXXXXX") &&
+        printf '%s' "$1" | "$runner" jq --arg shop "$url" '. + {shop: $shop}' >"$tmp" && mv -f "$tmp" "$dir/$id.json" ||
+        fail "The request was sent, but its receipt could not be saved in $dir. Check that directory's permissions, then rerun the same command with --id $id."
+}
+
 case "${1:-help}" in
     help|--help|-h)
         printf '%s\n' 'Usage: bashy professional install [APP] | source DIR | profile | slots | book --service ID --date YYYY-MM-DD --time HH:MM --max-cents N --name NAME --contact CONTACT [--brief TEXT] [--id ID] | inquire --service ID --brief TEXT --name NAME --contact CONTACT [--id ID] | requests [--json] | confirm ID | decline ID | done ID  [--url URL] [--passcode-stdin]'
@@ -140,13 +155,15 @@ case "${1:-help}" in
         rid=$(retry_id book "$service" "$date" "$time" "$name" "$contact") || exit 1
         fields=(id "$rid" name "$name" contact "$contact" service "$service" date "$date" time "$time" max_cents "$max_cents")
         [ -n "$brief" ] && fields+=(brief "$brief")
-        post /api/bookings "$(form "${fields[@]}")"
+        out=$(post /api/bookings "$(form "${fields[@]}")") || exit 1
+        keep "$out"
         ;;
     inquire)
         [ -n "$service" ] && [ -n "$brief" ] && [ -n "$name" ] && [ -n "$contact" ] ||
             fail 'Give --service, --brief (what you need), --name and --contact. Find services with bashy professional profile.'
         rid=$(retry_id inquire "$service" "$brief" "$name" "$contact") || exit 1
-        post /api/inquiries "$(form id "$rid" name "$name" contact "$contact" service "$service" brief "$brief")"
+        out=$(post /api/inquiries "$(form id "$rid" name "$name" contact "$contact" service "$service" brief "$brief")") || exit 1
+        keep "$out"
         ;;
     requests)
         out=$(owner "$url/office/api/records") || exit 1

@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"embed"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -235,7 +236,22 @@ func (s *shop) bookAPI(w http.ResponseWriter, r *http.Request) {
 	}
 	date := r.PostForm.Get("date")
 	status, message := s.addBooking(name, contact, date, true)
-	pickupJSON(w, status, map[string]string{"date": date, "message": message})
+	if status != http.StatusOK {
+		pickupJSON(w, status, map[string]string{"date": date, "message": message})
+		return
+	}
+	pickupJSON(w, status, bookingReceipt(contact, date, message))
+}
+
+// bookingReceipt is the visitor's dhnt.order/v1 receipt for a visit. The id
+// comes from the contact and the day, so a retry returns the same receipt.
+func bookingReceipt(contact, date, message string) pickupReceipt {
+	sum := sha256.Sum256([]byte(strings.ToLower(contact) + "\n" + date))
+	return pickupReceipt{
+		Schema: "dhnt.order/v1", ID: hex.EncodeToString(sum[:]), Kind: "booking", Status: "open",
+		CreatedAt: time.Now().UTC().Format(time.RFC3339), Slot: date, Lines: []pickupLine{},
+		Currency: "USD", Message: message,
+	}
 }
 
 // addBooking books a visit. With retrySafe, a booking for the same day and

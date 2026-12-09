@@ -20,7 +20,8 @@ to pass it over MCP).
 
 Visitors book a visit with
 `bashy storefront book --date YYYY-MM-DD --name NAME --contact CONTACT`
-(rerunning it does not book twice) and order for pickup with
+(it prints a receipt, kept for `bashy apps orders` and
+`bashy today`; rerunning it does not book twice) and order for pickup with
 `bashy apps order --shop URL --item ID --max-cents N`.
 ~~~
 fail() { printf 'storefront: %s\n' "$1" >&2; exit 1; }
@@ -73,6 +74,20 @@ staff() {
         fail "The shop at $url refused or did not answer. Check that the server runs there (--url) and that the passcode matches."
 }
 
+# keep RECEIPT prints a dhnt.order/v1 receipt and saves the person's copy in
+# their bashy home, where bashy apps orders and bashy today list it.
+keep() {
+    local dir id tmp
+    printf '%s\n' "$1"
+    id=$(printf '%s' "$1" | "$runner" jq -r 'select(.schema == "dhnt.order/v1") | .id' 2>/dev/null)
+    [[ $id =~ ^[A-Za-z0-9_-]{1,64}$ ]] ||
+        fail "The server at $url answered without a dhnt.order/v1 receipt, so nothing was saved for bashy apps orders. Update its starter with bashy-defaults apply."
+    dir=${BASHY_HOME:-$HOME/.bashy}/apps/orders
+    mkdir -p "$dir" && tmp=$(mktemp "$dir/.receipt.XXXXXX") &&
+        printf '%s' "$1" | "$runner" jq --arg shop "$url" '. + {shop: $shop}' >"$tmp" && mv -f "$tmp" "$dir/$id.json" ||
+        fail "The request was sent, but its receipt could not be saved in $dir. Check that directory's permissions, then rerun the same command with --id $id."
+}
+
 case "${1:-help}" in
     help|--help|-h)
         printf '%s\n' 'Usage: bashy storefront install [APP] | source DIR | catalog | book --date YYYY-MM-DD --name NAME --contact CONTACT | orders [--json] | bookings [--json] | close ID  [--url URL] [--passcode-stdin]'
@@ -102,7 +117,7 @@ case "${1:-help}" in
         out=$("$runner" fetch --json=false -f -X POST -H 'Content-Type: application/x-www-form-urlencoded' \
             -d "$(form name "$name" contact "$contact" date "$date")" "$url/api/bookings" 2>/dev/null) ||
             fail "${out:-No storefront answered at $url. Check that it runs there, or pass --url.}"
-        printf '%s\n' "$out"
+        keep "$out"
         ;;
     orders)
         out=$(staff "$url/staff/api/records") || exit 1

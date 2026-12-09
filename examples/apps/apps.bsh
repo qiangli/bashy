@@ -4668,6 +4668,7 @@ type pickupOrder struct {
 	Kind        string       `json:"kind"`
 	Status      string       `json:"status"`
 	CreatedAt   string       `json:"created_at"`
+	Slot        string       `json:"slot,omitempty"`
 	Lines       []pickupLine `json:"lines"`
 	Currency    string       `json:"currency"`
 	Total       int64        `json:"total_cents"`
@@ -4910,11 +4911,18 @@ func shoppingPlace(home, bashy, shop, id, name, contact, group, request string, 
 	return nil, errors.New("item or price does not fit the order. Run bashy apps compare and check --item, --qty and --max-cents")
 }
 
+// pickupFinal reports a receipt that needs nothing more. A starter's receipt
+// (request, booking, inquiry, RSVP) stays listed while open, going or
+// confirmed; see docs/plan-today-person-side.md.
+func pickupFinal(status string) bool {
+	return slices.Contains([]string{"closed", "cancelled", "declined", "done"}, status)
+}
+
 func shoppingOrders(home, group string, all bool) ([]pickupOrder, error) {
 	orders := []pickupOrder{}
 	add := func(rows ...pickupOrder) {
 		for _, row := range rows {
-			if row.Schema == pickupSchema && (group == "" || row.Group == group) && (all || row.Status == "open") {
+			if row.Schema == pickupSchema && (group == "" || row.Group == group) && (all || !pickupFinal(row.Status)) {
 				orders = append(orders, row)
 			}
 		}
@@ -5090,7 +5098,7 @@ func runShopping(verb string, args []string) error {
 			if err := readJSON(path, shoppingLimits.Bytes, &row); err != nil {
 				return fmt.Errorf("read order: %w. Run bashy apps orders --all to check the order ID", err)
 			}
-			if action == "close" && row.Status == "open" {
+			if action == "close" && !pickupFinal(row.Status) {
 				if row.SellerAgent != "" {
 					if _, err := commandText([]string{bashy, "capability", "record", "--agent", row.SellerAgent, "--capability", "tool-use", "--outcome", *outcome}, shoppingLimits); err != nil {
 						return fmt.Errorf("record seller reputation: %w. Run bashy capability record --help", err)

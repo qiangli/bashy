@@ -17,7 +17,8 @@ the club, news and upcoming events with spots left; `bashy club events
 [--json]` lists the events with their ids;
 `bashy club join --name NAME --contact CONTACT` joins;
 `bashy club rsvp EVENT-ID [--cancel] --contact CONTACT` answers for a member
-(default contact `$CLUB_CONTACT`) and prints the RSVP's receipt.
+(default contact `$CLUB_CONTACT`) and prints the RSVP's receipt. The receipt is kept in your bashy home, where
+`bashy apps orders` and `bashy today` list it.
 
 As the organizer: `bashy club organizer [--json]` shows members, events
 with who is going, and announcements;
@@ -134,6 +135,20 @@ auto_id() {
     printf '%s\n' "$@" | "$runner" sha256sum | cut -c1-16
 }
 
+# keep RECEIPT prints a dhnt.order/v1 receipt and saves the person's copy in
+# their bashy home, where bashy apps orders and bashy today list it.
+keep() {
+    local dir id tmp
+    printf '%s\n' "$1"
+    id=$(printf '%s' "$1" | "$runner" jq -r 'select(.schema == "dhnt.order/v1") | .id' 2>/dev/null)
+    [[ $id =~ ^[A-Za-z0-9_-]{1,64}$ ]] ||
+        fail "The server at $url answered without a dhnt.order/v1 receipt, so nothing was saved for bashy apps orders. Update its starter with bashy-defaults apply."
+    dir=${BASHY_HOME:-$HOME/.bashy}/apps/orders
+    mkdir -p "$dir" && tmp=$(mktemp "$dir/.receipt.XXXXXX") &&
+        printf '%s' "$1" | "$runner" jq --arg shop "$url" '. + {shop: $shop}' >"$tmp" && mv -f "$tmp" "$dir/$id.json" ||
+        fail "The request was sent, but its receipt could not be saved in $dir. Check that directory's permissions, then rerun the same command with --id $id."
+}
+
 case "${1:-help}" in
     help|--help|-h)
         printf '%s\n' 'Usage: bashy club install [APP] | source DIR | show | events | join --name NAME --contact CONTACT | rsvp EVENT-ID [--cancel] --contact CONTACT | organizer | event add|remove ... | announcement add|remove ... | member add|remove ...  [--url URL] [--passcode-stdin] [--json]. Run bashy skill show club for every option.'
@@ -180,7 +195,8 @@ case "${1:-help}" in
         [ -n "$contact" ] || fail 'Give --contact, the one you joined with (or set CLUB_CONTACT).'
         status=going
         [ -n "$cancel" ] && status=cancelled
-        post /api/rsvp "$(form event "$2" contact "$contact" status "$status")"
+        out=$(post /api/rsvp "$(form event "$2" contact "$contact" status "$status")") || exit 1
+        keep "$out"
         ;;
     organizer)
         signin

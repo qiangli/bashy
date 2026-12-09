@@ -5,6 +5,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -22,7 +23,7 @@ func cli(t *testing.T, url, passcode string, args ...string) (string, string, er
 		args = append([]string{"--passcode-stdin"}, args...)
 	}
 	cmd := exec.Command(bashy, append([]string{"--bashsharp", "../../club.bsh"}, args...)...)
-	cmd.Env = append(os.Environ(), "CLUB_URL="+url, "CLUB_PASSCODE=", "CLUB_CONTACT=", "BASHY_HINTS=off")
+	cmd.Env = append(os.Environ(), "BASHY_HOME="+cliHome, "CLUB_URL="+url, "CLUB_PASSCODE=", "CLUB_CONTACT=", "BASHY_HINTS=off")
 	cmd.Stdin = strings.NewReader(passcode + "\n")
 	var out, errOut strings.Builder
 	cmd.Stdout, cmd.Stderr = &out, &errOut
@@ -30,7 +31,21 @@ func cli(t *testing.T, url, passcode string, args ...string) (string, string, er
 	return out.String(), errOut.String(), err
 }
 
+// cliHome is the person's bashy home for the CLI under test; kept checks the
+// receipt a visitor verb saved there for bashy apps orders and bashy today.
+var cliHome string
+
+func kept(t *testing.T, id, status string) {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join(cliHome, "apps", "orders", id+".json"))
+	var r struct{ Status, Shop string }
+	if err != nil || json.Unmarshal(b, &r) != nil || r.Status != status || !strings.HasPrefix(r.Shop, "http://127.0.0.1") {
+		t.Fatalf("kept receipt %s: %v %s", id, err, b)
+	}
+}
+
 func TestCLIEveryOperation(t *testing.T) {
+	cliHome = t.TempDir()
 	c, err := openClub(assets, t.TempDir(), "test-passcode", func() time.Time { return monday })
 	if err != nil {
 		t.Fatal(err)
@@ -68,10 +83,12 @@ func TestCLIEveryOperation(t *testing.T) {
 	if json.Unmarshal([]byte(out), &rec) != nil || rec.Kind != "rsvp" || rec.Status != "going" || rec.Slot != "2030-01-09 18:00" {
 		t.Fatalf("rsvp: %s", out)
 	}
+	kept(t, rec.ID, "going")
 	if _, stderr, err := cli(t, srv.URL, "", "rsvp", stretch, "--contact", "ben@example.test"); err == nil || !strings.Contains(stderr, "full") {
 		t.Fatalf("full: %v %s", err, stderr)
 	}
 	run("", "rsvp", stretch, "--cancel", "--contact", "ana@example.test")
+	kept(t, rec.ID, "cancelled")
 	run("", "rsvp", stretch, "--contact", "ben@example.test")
 
 	if _, stderr, err := cli(t, srv.URL, "", "organizer"); err == nil || !strings.Contains(stderr, "--passcode-stdin") {

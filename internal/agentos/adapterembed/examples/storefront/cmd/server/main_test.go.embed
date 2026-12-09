@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -212,6 +213,14 @@ func TestBookingAPI(t *testing.T) {
 	}
 	if len(s.records.Bookings) != 1 {
 		t.Fatalf("retry booked twice: %+v", s.records.Bookings)
+	}
+	form.Set("contact", "A@Example.test")
+	var first, again pickupReceipt
+	json.Unmarshal(request(h, "POST", "/api/bookings", form, false).Body.Bytes(), &first)
+	form.Set("contact", "a@example.test")
+	json.Unmarshal(request(h, "POST", "/api/bookings", form, false).Body.Bytes(), &again)
+	if first.Schema != "dhnt.order/v1" || first.Kind != "booking" || first.Slot != form.Get("date") || first.ID == "" || first.ID != again.ID {
+		t.Fatalf("booking receipts: %+v %+v", first, again)
 	}
 	for i := 1; i < s.catalog.BookingsPerDay; i++ {
 		form.Set("contact", fmt.Sprintf("b%d@example.test", i))

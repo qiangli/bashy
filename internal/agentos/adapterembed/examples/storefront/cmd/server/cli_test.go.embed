@@ -1,10 +1,12 @@
 package main
 
 import (
+	"encoding/json"
 	"net/http/httptest"
 	"net/url"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -18,7 +20,7 @@ func cli(t *testing.T, shop, stdin string, args ...string) (string, string, erro
 		t.Skip("bashy is not on PATH; the CLI test needs it to run storefront.bsh")
 	}
 	cmd := exec.Command(bashy, append([]string{"--bashsharp", "../../storefront.bsh"}, args...)...)
-	cmd.Env = append(os.Environ(), "STOREFRONT_URL="+shop, "STOREFRONT_STAFF_PASSCODE=", "BASHY_HINTS=off")
+	cmd.Env = append(os.Environ(), "BASHY_HOME="+cliHome, "STOREFRONT_URL="+shop, "STOREFRONT_STAFF_PASSCODE=", "BASHY_HINTS=off")
 	cmd.Stdin = strings.NewReader(stdin)
 	var out, errOut strings.Builder
 	cmd.Stdout, cmd.Stderr = &out, &errOut
@@ -28,7 +30,21 @@ func cli(t *testing.T, shop, stdin string, args ...string) (string, string, erro
 
 // TestCLIEveryOperation covers the staff verbs and booking. Pickup orders
 // from agents go through bashy apps order, which examples/apps tests.
+// cliHome is the person's bashy home for the CLI under test; kept checks the
+// receipt a visitor verb saved there for bashy apps orders and bashy today.
+var cliHome string
+
+func kept(t *testing.T, id, status string) {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join(cliHome, "apps", "orders", id+".json"))
+	var r struct{ Status, Shop string }
+	if err != nil || json.Unmarshal(b, &r) != nil || r.Status != status || !strings.HasPrefix(r.Shop, "http://127.0.0.1") {
+		t.Fatalf("kept receipt %s: %v %s", id, err, b)
+	}
+}
+
 func TestCLIEveryOperation(t *testing.T) {
+	cliHome = t.TempDir()
 	s, err := openShop(assets, t.TempDir(), "test-passcode")
 	if err != nil {
 		t.Fatal(err)
@@ -53,6 +69,11 @@ func TestCLIEveryOperation(t *testing.T) {
 	if len(s.records.Bookings) != 1 || s.records.Bookings[0].Name != "Agent & Co" {
 		t.Fatalf("bookings: %+v", s.records.Bookings)
 	}
+	saved, _ := filepath.Glob(filepath.Join(cliHome, "apps", "orders", "*.json"))
+	if len(saved) != 1 {
+		t.Fatalf("kept bookings: %v", saved)
+	}
+	kept(t, strings.TrimSuffix(filepath.Base(saved[0]), ".json"), "open")
 	if _, stderr, err := cli(t, srv.URL, "", "book", "--date", "2000-01-03", "--name", "A", "--contact", "b"); err == nil || !strings.Contains(stderr, "upcoming day") {
 		t.Fatalf("past booking: %v %s", err, stderr)
 	}

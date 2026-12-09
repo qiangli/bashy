@@ -27,7 +27,9 @@ type pickupReceipt struct {
 	Kind      string       `json:"kind"`
 	Status    string       `json:"status"`
 	CreatedAt string       `json:"created_at"`
+	Slot      string       `json:"slot,omitempty"`
 	Lines     []pickupLine `json:"lines"`
+	Message   string       `json:"message,omitempty"`
 	Currency  string       `json:"currency"`
 	Total     int64        `json:"total_cents"`
 }
