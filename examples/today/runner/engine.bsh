@@ -1137,6 +1137,16 @@ func pushToday(home, userHome string, html, heartbeat bool, calls func(...string
 			pushSleep(delay)
 			continue
 		}
+		if resp.StatusCode == http.StatusForbidden {
+			var refusal struct {
+				Code     string   `json:"code"`
+				Granted  []string `json:"granted_scopes"`
+				Required string   `json:"required_scope"`
+			}
+			if json.Unmarshal(response, &refusal) == nil && refusal.Code == "insufficient_scope" {
+				return "", fmt.Errorf("the hub refused the push: this outpost's hub token was issued before the %s scope existed (it holds %s). The account owner catches it up once: sign in to %s, open Hosts and choose Refresh scopes (or re-pair this machine with outpost pair); then run bashy today push", refusal.Required, strings.Join(refusal.Granted, ","), base)
+			}
+		}
 		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 			return "", fmt.Errorf("hub push failed (%s): %s. Run bashy outpost check, then retry bashy today push", resp.Status, strings.TrimSpace(string(response)))
 		}

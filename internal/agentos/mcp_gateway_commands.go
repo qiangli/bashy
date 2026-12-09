@@ -17,6 +17,33 @@ var gatewayRegisteredRun = func(ctx context.Context, command yokemcp.RegisteredC
 	return command.Run(ctx, in.Args, in.Stdin, in.Dir)
 }
 
+// gatewayVerbRun runs one of bashy's own verbs (sprint, todo, inbox, kb, ...)
+// as `bashy VERB ARGS`, the same execution the pull route gives a run
+// directive, so a vendor assistant gets one answer on either route.
+var gatewayVerbRun = func(ctx context.Context, in yokemcp.RunToolInput) (string, string, int) {
+	return mcpExecVerb(ctx, append([]string{in.Name}, in.Args...), in.Stdin, in.Dir)
+}
+
+// gatewayVerb reports whether name is a bashy verb run_tool should run as
+// `bashy NAME`: an atlas verb that is neither an in-process tool nor one of
+// the tools this server bounds to its own typed surface. The effect policy
+// has already admitted the call by the time run_tool sees it.
+func gatewayVerb(name string) bool {
+	if name == "" || strings.HasPrefix(name, "-") || tool.Lookup(name) != nil || mcpBoundedTool(name, true) {
+		return false
+	}
+	if _, ok := atlas.Lookup(name); !ok {
+		return false
+	}
+	return slices.Contains(atlas.VerbNames(), name)
+}
+
+// gatewayUnknownCommand is the refusal for a name this host does not run.
+// An MCP caller cannot type a CLI flag, so the fix it names is a tool call.
+func gatewayUnknownCommand(name string) string {
+	return "run_tool: \"" + name + "\" is not a command on this host. Call list_tools for the commands it runs, then call run_tool with one of those names and its arguments in args.\n"
+}
+
 // The generic Yoke pair dispatches the static coreutils registry. On an
 // outpost the member's registered commands are also part of that pair, and
 // the catalog is read for each call so a new command needs no reconnect.
@@ -37,6 +64,14 @@ func registerGatewayCommandTools(srv *mcpsdk.Server) {
 					info.Group, info.Caps = entry.Group, entry.Caps
 				}
 				infos = append(infos, info)
+				seen[name] = true
+			}
+			for _, name := range atlas.VerbNames() {
+				if seen[name] || !gatewayVerb(name) {
+					continue
+				}
+				entry, _ := atlas.Lookup(name)
+				infos = append(infos, yokemcp.ToolInfo{Name: name, Synopsis: synopsisOf(name), Usage: "bashy " + name + " --help", Group: entry.Group, Caps: entry.Caps})
 				seen[name] = true
 			}
 			commands, err := mcpRegisteredCommands()
@@ -62,6 +97,13 @@ func registerGatewayCommandTools(srv *mcpsdk.Server) {
 					stdout, stderr, exit := gatewayRegisteredRun(ctx, command, in)
 					return nil, yokemcp.RunToolOutput{Stdout: stdout, Stderr: stderr, ExitCode: exit}, nil
 				}
+			}
+			if gatewayVerb(in.Name) {
+				stdout, stderr, exit := gatewayVerbRun(ctx, in)
+				return nil, yokemcp.RunToolOutput{Stdout: stdout, Stderr: stderr, ExitCode: exit}, nil
+			}
+			if tool.Lookup(in.Name) == nil {
+				return nil, yokemcp.RunToolOutput{Stderr: gatewayUnknownCommand(in.Name), ExitCode: 127}, nil
 			}
 			var out, errout bytes.Buffer
 			env := make([]string, 0, len(in.Env))

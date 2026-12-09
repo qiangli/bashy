@@ -136,6 +136,37 @@ func TestPushUsesPairedHubDigestAndRetryAfter(t *testing.T) {
 	}
 }
 
+// A token issued before content:write existed is refused with the hub's
+// insufficient_scope body; the error names that cause and the owner's fix
+// (dev box, 2026-12-09), not a check that reports everything ok.
+func TestPushInsufficientScopeNamesRefresh(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("BASHY_HOME", filepath.Join(home, ".bashy"))
+	hub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusForbidden)
+		fmt.Fprint(w, `{"code":"insufficient_scope","error":"insufficient scope","granted_scopes":["host"],"required_scope":"content:write"}`)
+	}))
+	defer hub.Close()
+	config := filepath.Join(home, ".config", "outpost")
+	if err := os.MkdirAll(config, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(config, "agent.json"), []byte(fmt.Sprintf(`{"cloudbox":{"portal_url":%q,"token":"paired-token"}}`, hub.URL)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	oldClient := pushHTTPClient
+	pushHTTPClient = hub.Client()
+	defer func() { pushHTTPClient = oldClient }()
+	render := func(args ...string) ([]byte, error) { return []byte(`{"schema":"dhnt.today/v1"}`), nil }
+	var out bytes.Buffer
+	err := run([]string{"push"}, &out, render, time.Now())
+	if err == nil || !strings.Contains(err.Error(), "content:write") || !strings.Contains(err.Error(), "Refresh scopes") || strings.Contains(err.Error(), "outpost check") {
+		t.Fatalf("insufficient scope error = %v", err)
+	}
+}
+
 func TestPushHTMLAndMissingPairingNameFix(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)

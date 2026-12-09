@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"runtime"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -333,4 +334,53 @@ func mcpPrivilegedVerb(t *testing.T) string {
 	}
 	t.Fatal("no privileged verb fixture")
 	return ""
+}
+
+// A vendor assistant reaches bashy's own verbs through run_tool on the sync
+// route (dots, 2026-12-09: run_tool sprint exited 2 with a CLI-only hint).
+func TestGatewayRunToolRunsBashyVerb(t *testing.T) {
+	got := fakeMCPVerb(t)
+	ctx, connect := mcpOutpostGatewayServer(t, "")
+	cs := connect(mcpGatewayTransport{taskID: "task-verb", key: "key-verb"})
+	listed := mcpSessionCall(t, ctx, cs, "list_tools", map[string]any{})
+	raw, err := json.Marshal(listed.StructuredContent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var inventory yokemcp.ListToolsOutput
+	if err := json.Unmarshal(raw, &inventory); err != nil || !slices.ContainsFunc(inventory.Tools, func(info yokemcp.ToolInfo) bool { return info.Name == "sprint" }) {
+		t.Fatalf("sprint missing from list_tools: %v", err)
+	}
+	res := mcpSessionCall(t, ctx, cs, "run_tool", map[string]any{"name": "sprint", "args": []string{"board"}})
+	raw, err = json.Marshal(res.StructuredContent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out yokemcp.RunToolOutput
+	if err := json.Unmarshal(raw, &out); err != nil || out.Stdout != "canned stdout" || out.ExitCode != 7 {
+		t.Fatalf("run_tool sprint: %+v %v (%+v)", out, err, res)
+	}
+	if got.Calls != 1 || len(got.Argv) < 2 || !slices.Equal(got.Argv[len(got.Argv)-2:], []string{"sprint", "board"}) {
+		t.Fatalf("verb argv %v calls %d", got.Argv, got.Calls)
+	}
+}
+
+func TestGatewayRunToolPrivilegedVerbStillGates(t *testing.T) {
+	got := fakeMCPVerb(t)
+	ctx, connect := mcpOutpostGatewayServer(t, "")
+	name := mcpPrivilegedVerb(t)
+	res := mcpSessionCall(t, ctx, connect(mcpGatewayTransport{taskID: "task-rg", key: "key-rg"}), "run_tool", map[string]any{"name": name, "args": []string{"--help"}})
+	if gated := mcpGatedDecode(t, res); gated.State != yokemcp.GatedState || got.Calls != 0 {
+		t.Fatalf("run_tool %s: gated=%+v executed=%d", name, gated, got.Calls)
+	}
+}
+
+func TestGatewayRunToolUnknownNamesListTools(t *testing.T) {
+	got := fakeMCPVerb(t)
+	ctx, connect := mcpOutpostGatewayServer(t, "")
+	res := mcpSessionCall(t, ctx, connect(mcpGatewayTransport{taskID: "task-u", key: "key-u"}), "run_tool", map[string]any{"name": "--list"})
+	raw, _ := json.Marshal(res)
+	if got.Calls != 0 || !strings.Contains(string(raw), "list_tools") {
+		t.Fatalf("unknown name refusal does not name list_tools: %s", raw)
+	}
 }
