@@ -1,13 +1,12 @@
 package agentos
 
 import (
-	"bytes"
 	"context"
+	"fmt"
 	"slices"
 	"strings"
 
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
-	"github.com/qiangli/coreutils/multicall"
 	"github.com/qiangli/coreutils/tool"
 	yokemcp "github.com/qiangli/yoke/mcp"
 	"github.com/qiangli/yoke/pkg/atlas"
@@ -38,34 +37,6 @@ func gatewayVerb(name string) bool {
 	return slices.Contains(atlas.VerbNames(), name)
 }
 
-// gatewayGatedEffect returns the first effect of name (a registered command
-// or an atlas verb, narrowed by its subcommand) that the effect policy gates
-// behind an approval, or "" when it has none or name is unknown.
-func gatewayGatedEffect(name string, args []string, commands []yokemcp.RegisteredCommand) string {
-	var effects []string
-	found := false
-	for _, command := range commands {
-		if command.Name == name {
-			effects, found = command.Effects, true
-			break
-		}
-	}
-	if !found {
-		entry, ok := atlas.Lookup(name)
-		if !ok {
-			return ""
-		}
-		effects = atlas.NarrowEffects(append([]string{name}, args...), entry.Effects)
-	}
-	for _, effect := range effects {
-		switch effect {
-		case atlas.EffDestroy, atlas.EffSpend, atlas.EffCred, "priv":
-			return effect
-		}
-	}
-	return ""
-}
-
 // gatewayUnknownCommand is the refusal for a name this host does not run.
 // An MCP caller cannot type a CLI flag, so the fix it names is a tool call.
 func gatewayUnknownCommand(name string) string {
@@ -77,7 +48,8 @@ func gatewayUnknownCommand(name string) string {
 // the catalog is read for each call so a new command needs no reconnect.
 // Yoke's Policy middleware still checks effects and records the call before
 // either handler runs.
-func registerGatewayCommandTools(srv *mcpsdk.Server) {
+func registerGatewayCommandTools(srv *mcpsdk.Server, policy *yokemcp.Policy) {
+	srv.AddReceivingMiddleware(gatewayGroupGate(policy))
 	mcpsdk.AddTool(srv, &mcpsdk.Tool{Name: "list_tools", Description: "List this host's commands, including commands registered after connection."},
 		func(_ context.Context, _ *mcpsdk.CallToolRequest, _ yokemcp.ListToolsInput) (*mcpsdk.CallToolResult, yokemcp.ListToolsOutput, error) {
 			infos := make([]yokemcp.ToolInfo, 0)
@@ -107,7 +79,7 @@ func registerGatewayCommandTools(srv *mcpsdk.Server) {
 				return nil, yokemcp.ListToolsOutput{}, err
 			}
 			for _, command := range commands {
-				if !seen[command.Name] {
+				if !seen[command.Name] && len(command.Effects) > 0 {
 					infos = append(infos, yokemcp.ToolInfo{Name: command.Name, Synopsis: command.Synopsis, Usage: command.Usage})
 				}
 			}
@@ -116,44 +88,11 @@ func registerGatewayCommandTools(srv *mcpsdk.Server) {
 		})
 	mcpsdk.AddTool(srv, &mcpsdk.Tool{Name: "run_tool", Description: "Run one command on this host under its effect policy and audit."},
 		func(ctx context.Context, _ *mcpsdk.CallToolRequest, in yokemcp.RunToolInput) (*mcpsdk.CallToolResult, yokemcp.RunToolOutput, error) {
-			commands, err := mcpRegisteredCommands()
-			if err != nil {
-				return nil, yokemcp.RunToolOutput{}, err
+			plan, ok := ctx.Value(gatewayPlanKey{}).(*gatewayPlan)
+			if !ok {
+				return nil, yokemcp.RunToolOutput{}, fmt.Errorf("gateway policy unavailable; run it at the machine")
 			}
-			// Agents write the command as they would type it: `bashy sprint
-			// board`. A leading bashy names this host's own front door, so
-			// run_tool runs the command after it (dots and Duet, 2026-12-09).
-			// The effect policy judged the name bashy, not the command, so a
-			// command with a gated effect is refused here with the direct call
-			// that puts it through its approval.
-			if in.Name == "bashy" && len(in.Args) > 0 && !strings.HasPrefix(in.Args[0], "-") {
-				name, args := in.Args[0], in.Args[1:]
-				if effect := gatewayGatedEffect(name, args, commands); effect != "" {
-					return nil, yokemcp.RunToolOutput{ExitCode: 2, Stderr: "run_tool: " + name + " has the " + effect + " effect, which needs approval. Call run_tool with name \"" + name + "\" and the rest in args, so the approval applies.\n"}, nil
-				}
-				in.Name, in.Args = name, args
-			}
-			for _, command := range commands {
-				if command.Name == in.Name && tool.Lookup(in.Name) == nil {
-					stdout, stderr, exit := gatewayRegisteredRun(ctx, command, in)
-					return nil, yokemcp.RunToolOutput{Stdout: stdout, Stderr: stderr, ExitCode: exit}, nil
-				}
-			}
-			if gatewayVerb(in.Name) {
-				stdout, stderr, exit := gatewayVerbRun(ctx, in)
-				return nil, yokemcp.RunToolOutput{Stdout: stdout, Stderr: stderr, ExitCode: exit}, nil
-			}
-			if tool.Lookup(in.Name) == nil {
-				return nil, yokemcp.RunToolOutput{Stderr: gatewayUnknownCommand(in.Name), ExitCode: 127}, nil
-			}
-			var out, errout bytes.Buffer
-			env := make([]string, 0, len(in.Env))
-			for k, v := range in.Env {
-				env = append(env, k+"="+v)
-			}
-			rc := &tool.RunContext{Ctx: ctx, Dir: in.Dir, Env: env, FS: tool.NewLocalFS(),
-				Stdio: tool.Stdio{In: strings.NewReader(in.Stdin), Out: &out, Err: &errout}}
-			exit := multicall.Dispatch(rc, in.Name, in.Args)
-			return nil, yokemcp.RunToolOutput{Stdout: out.String(), Stderr: errout.String(), ExitCode: exit}, nil
+			out, err := plan.run(ctx, in)
+			return nil, out, err
 		})
 }

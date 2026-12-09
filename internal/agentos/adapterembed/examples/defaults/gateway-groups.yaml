@@ -1,0 +1,10 @@
+# Shape on the host in $BASHY_HOME/defaults/gateway-groups.yaml.
+# Names override atlas effects. The strongest matching effect wins.
+effects:
+  allow: [pure, read, net]
+  approve: [write, send, spend, remote, exec, persist]
+  never: [destroy, priv, cred]
+names:
+  audit: [todo, sprint, kb, issue, claim, team, people, person, handoff, steward, lexicon, capability, leaderboard, resume, director, mb, inbox, bus, messages, notify]
+  approve: [cp, mv, tee, sed, patch, tar]
+  never: [rm, shred, dd, truncate, unlink, kill, chmod, chown, chgrp, chcon, install, mknod, newgrp, renice, env, printenv, secret, secrets, login, tessaro, account, ask]

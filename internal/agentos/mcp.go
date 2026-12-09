@@ -306,7 +306,7 @@ func dispatchMCP(args []string) int {
 			return 2
 		}
 		if outpost {
-			registerGatewayCommandTools(srv)
+			registerGatewayCommandTools(srv, opts.Policy)
 			registerGatewayShapeTools(ctx, srv)
 			registerGatewayRoomTools(srv)
 			registerGatewayChatTools(srv)

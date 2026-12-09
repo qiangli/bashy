@@ -135,6 +135,8 @@ func Companions(scriptPath string, data []byte) []Companion {
 		files = append(files, goModuleFiles[:]...)
 	}
 	switch scriptPath {
+	case "examples/defaults/bashy-defaults.bsh":
+		files = append(files, Companion{Embedded: "gateway-groups.yaml", Runtime: "gateway-groups.yaml"})
 	case "examples/today/today.bsh":
 		files = append(files,
 			Companion{Embedded: "runner/engine.bsh", Runtime: "runner/engine.bsh"},

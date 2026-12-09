@@ -74,6 +74,9 @@ func mcpRegisteredCommands() ([]yokemcp.RegisteredCommand, error) {
 			Name: name, Synopsis: rec.Synopsis, Usage: rec.Long, UI: view,
 			Effects: slices.Clone(rec.Effects), OS: slices.Clone(rec.OS), Schema: mcpRegisteredSchema(rec.Args),
 			Run: func(ctx context.Context, argv []string, stdin, dir string) (string, string, int) {
+				if _, gateway := ctx.Value(gatewayPlanKey{}).(*gatewayPlan); gateway {
+					return gatewayRunRecord(ctx, rec, argv)
+				}
 				// Quote every word; shell metacharacters in structured arguments are data.
 				// Entering the normal interpreter reuses registeredResolver's binder and
 				// registeredHandler's download/exec/script/env/cwd dispatch unchanged.

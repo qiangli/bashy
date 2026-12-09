@@ -1,9 +1,14 @@
 package agentos
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
+	"io"
 	"net/http"
+	"os"
+	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
@@ -11,8 +16,13 @@ import (
 	"time"
 
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/qiangli/bash/expand"
+	"github.com/qiangli/bash/interp"
+	"github.com/qiangli/bash/syntax"
 	yokemcp "github.com/qiangli/yoke/mcp"
+	"github.com/qiangli/yoke/pkg/dag"
 	"github.com/qiangli/yoke/pkg/fleet"
+	"github.com/qiangli/yoke/pkg/policy/advice"
 	"github.com/qiangli/yoke/pkg/weave"
 )
 
@@ -36,16 +46,24 @@ func (g mcpGatewayTransport) RoundTrip(r *http.Request) (*http.Response, error) 
 // signed loopback HTTP with the gateway claim hook.
 func mcpOutpostGatewayServer(t *testing.T, allow string) (context.Context, func(mcpGatewayTransport) *mcpsdk.ClientSession) {
 	t.Helper()
+	return mcpOutpostGatewayServerAudited(t, allow, nil)
+}
+
+func mcpOutpostGatewayServerAudited(t *testing.T, allow string, audit func(yokemcp.Record)) (context.Context, func(mcpGatewayTransport) *mcpsdk.ClientSession) {
+	t.Helper()
 	ringDir(t)
 	mcpFixtureConfig(t)
 	t.Setenv("BASHY_HOME", t.TempDir())
 	opts := mcpVerbOptions(t, allow, "all")
+	if audit != nil {
+		opts.Policy.Audit = audit
+	}
 	configureMCPOutpost(&opts)
 	srv, err := yokemcp.BuildServer("bashy", "test", opts)
 	if err != nil {
 		t.Fatal(err)
 	}
-	registerGatewayCommandTools(srv)
+	registerGatewayCommandTools(srv, opts.Policy)
 	registerGatewayAppsTools(srv)
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	t.Cleanup(cancel)
@@ -411,7 +429,178 @@ func TestGatewayRunToolLeadingBashyKeepsTheGate(t *testing.T) {
 	ctx, connect := mcpOutpostGatewayServer(t, "")
 	res := mcpSessionCall(t, ctx, connect(mcpGatewayTransport{taskID: "task-lbg", key: "key-lbg"}), "run_tool", map[string]any{"name": "bashy", "args": []string{"secret", "show", "X"}})
 	raw, _ := json.Marshal(res)
-	if got.Calls != 0 || !strings.Contains(string(raw), "approval") {
-		t.Fatalf("run_tool bashy secret ran or did not name the approval: calls=%d %s", got.Calls, raw)
+	if got.Calls != 0 || !strings.Contains(string(raw), "run it at the machine") {
+		t.Fatalf("run_tool bashy secret ran or did not name the machine: calls=%d %s", got.Calls, raw)
+	}
+}
+
+func TestGatewayRunToolGroupPolicy(t *testing.T) {
+	ctx, connect := mcpOutpostGatewayServer(t, "destroy")
+	dir := t.TempDir()
+	src := filepath.Join(dir, "source")
+	dst := filepath.Join(dir, "destination")
+	if err := os.WriteFile(src, []byte("original"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	prog := "gateway-path-fixture"
+	if err := os.WriteFile(filepath.Join(dir, prog), []byte("#!/bin/sh\nexit 0\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	for _, tc := range []struct {
+		name    string
+		args    []string
+		exit    int
+		message string
+	}{
+		{"rm", []string{src}, 126, "run it at the machine"},
+		{"bashy", []string{"rm", src}, 126, "run it at the machine"},
+		{prog, nil, 127, "list_tools"},
+	} {
+		res := mcpSessionCall(t, ctx, connect(mcpGatewayTransport{tc.name, tc.name}), "run_tool", map[string]any{"name": tc.name, "args": append([]string{}, tc.args...)})
+		out := mcpVerbDecode(t, res)
+		if !res.IsError || out.ExitCode != tc.exit || !strings.Contains(out.Stderr, tc.message) {
+			t.Errorf("%s: %+v", tc.name, out)
+		}
+	}
+	res := mcpSessionCall(t, ctx, connect(mcpGatewayTransport{"copy", "copy"}), "run_tool", map[string]any{"name": "cp", "args": []string{src, dst}})
+	if g := mcpGatedDecode(t, res); g.State != yokemcp.GatedState || !slices.Contains(g.Effects, "write") {
+		t.Fatalf("copy: %+v", res)
+	}
+	if _, err := weave.GatewayTaskOnHost("copy"); err == nil {
+		t.Fatal("copy claimed pull approval key")
+	}
+	if b, err := os.ReadFile(src); err != nil || string(b) != "original" {
+		t.Fatalf("source: %q %v", b, err)
+	}
+	if _, err := os.Stat(dst); !os.IsNotExist(err) {
+		t.Fatalf("destination: %v", err)
+	}
+}
+
+func TestLocalMCPRunToolRmStillHonorsGrant(t *testing.T) {
+	ringDir(t)
+	ctx, cs, _ := mcpFrontClient(t, mcpVerbOptions(t, "destroy", "all"))
+	file := filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(file, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	res := mcpSessionCall(t, ctx, cs, "run_tool", map[string]any{"name": "rm", "args": []string{file}})
+	if out := mcpVerbDecode(t, res); res.IsError || out.ExitCode != 0 {
+		t.Fatalf("local rm: %+v", res)
+	}
+	if _, err := os.Stat(file); !os.IsNotExist(err) {
+		t.Fatalf("local rm: %v", err)
+	}
+}
+
+func TestGatewayRunToolAuditAndLiteralArgs(t *testing.T) {
+	var records []yokemcp.Record
+	ctx, connect := mcpOutpostGatewayServerAudited(t, "", func(r yokemcp.Record) {
+		if r.Tool == "gateway" {
+			records = append(records, r)
+		}
+	})
+	old := gatewayVerbRun
+	t.Cleanup(func() { gatewayVerbRun = old })
+	gatewayVerbRun = func(ctx context.Context, in yokemcp.RunToolInput) (string, string, int) {
+		if _, ok := advice.CapFrom(ctx); !ok {
+			t.Error("verb dispatched without a cap")
+		}
+		if in.Name != "todo" || !slices.Equal(in.Args, []string{"add", "one $(uname) * ' ; |"}) {
+			t.Errorf("verb argv: %s %q", in.Name, in.Args)
+		}
+		return "added", "", 0
+	}
+	res := mcpSessionCall(t, ctx, connect(mcpGatewayTransport{"todo", "todo"}), "run_tool", map[string]any{"name": "todo", "args": []string{"add", "one $(uname) * ' ; |"}})
+	if out := mcpVerbDecode(t, res); out.Stdout != "added" || out.ExitCode != 0 || len(records) != 1 || records[0].Command != "todo" || !records[0].Allowed {
+		t.Fatalf("response %+v audit %+v", res, records)
+	}
+}
+
+func TestGatewayRunToolHostOverride(t *testing.T) {
+	ctx, connect := mcpOutpostGatewayServer(t, "")
+	dir := filepath.Join(os.Getenv("BASHY_HOME"), "defaults")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	// Override a legacy privileged effect to exercise both group precedence
+	// and the real outpost middleware ordering. rm operates on a temp file.
+	if err := os.WriteFile(filepath.Join(dir, "gateway-groups.yaml"), []byte("names:\n  audit: [rm]\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	f := filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(f, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	res := mcpSessionCall(t, ctx, connect(mcpGatewayTransport{"override", "override"}), "run_tool", map[string]any{"name": "rm", "args": []string{f}})
+	if out := mcpVerbDecode(t, res); res.IsError || out.ExitCode != 0 {
+		t.Fatalf("override: %+v", res)
+	}
+	if _, err := os.Stat(f); !os.IsNotExist(err) {
+		t.Fatalf("override did not execute: %v", err)
+	}
+}
+
+func TestGatewayRunToolRegisteredExecutable(t *testing.T) {
+	ctx, connect := mcpOutpostGatewayServer(t, "")
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	const name = "gateway-test-executable"
+	writeRecord(t, fleet.Command{Name: name, Synopsis: "registered fixture", Exec: []string{self, "-test.run=^TestGatewayRegisteredChild$", "--"}, Env: []string{"BASHY_GATEWAY_TEST_CHILD=1"}, Effects: []string{"pure"}})
+	res := mcpSessionCall(t, ctx, connect(mcpGatewayTransport{"registered", "registered"}), "run_tool", map[string]any{"name": name, "args": []string{"one $(uname) * ' ; |", ""}})
+	if out := mcpVerbDecode(t, res); res.IsError || out.ExitCode != 0 || !strings.Contains(out.Stdout, "registered argv OK") {
+		t.Fatalf("registered executable: %+v", res)
+	}
+}
+
+func TestGatewayRegisteredChild(t *testing.T) {
+	if os.Getenv("BASHY_GATEWAY_TEST_CHILD") == "" {
+		return
+	}
+	if !slices.Equal(os.Args[len(os.Args)-2:], []string{"one $(uname) * ' ; |", ""}) || os.Getenv("PATH") != "" {
+		t.Fatalf("argv %q PATH %q", os.Args, os.Getenv("PATH"))
+	}
+	fmt.Println("registered argv OK")
+}
+
+// A compound AST is host-owned. Caller arguments enter only as literal
+// words. Every external leaf in a function, pipe or subshell hits the ring.
+func TestGatewayRunnerCompoundLeaves(t *testing.T) {
+	ringDir(t)
+	t.Setenv("BASHY_HOME", t.TempDir())
+	p, err := loadGatewayPlan()
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(path, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, src := range []string{`f() { bashy rm "$1"; }; f "$1"`, `(bashy rm "$1")`, `echo data | bashy rm "$1"`} {
+		f, err := syntax.NewParser().Parse(strings.NewReader(src), "fixture")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var stderr bytes.Buffer
+		// Include destroy in the outer effect ceiling so this exercises the
+		// independent never group, including when the caller has a broader cap.
+		cap, err := advice.ParseCap("read,write,destroy")
+		if err != nil {
+			t.Fatal(err)
+		}
+		runner, err := interp.New(interp.StdIO(nil, io.Discard, &stderr), interp.Params("--", path), interp.Env(expand.ListEnviron("PATH=")), interp.ExecHandlers(dag.CapExecHandler(), p.dispatch(yokemcp.RunToolInput{})))
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = runner.Run(advice.WithCap(context.Background(), cap), f)
+		if status, ok := interp.IsExitStatus(err); !ok || status != 126 || !strings.Contains(stderr.String(), "run it at the machine") {
+			t.Errorf("compound %q: %v %q", src, err, stderr.String())
+		}
+		if _, err := os.Stat(path); err != nil {
+			t.Fatal(err)
+		}
 	}
 }

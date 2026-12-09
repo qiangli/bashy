@@ -268,8 +268,9 @@ func TestGatewayOutpostToolsListedAndRunnable(t *testing.T) {
 	}
 
 	// Locally: the same server shape lists and runs it without the gateway.
-	lctx, lcs, _ := mcpFrontClient(t, mcpVerbOptions(t, "", "all"), func(_ context.Context, srv *mcpsdk.Server) {
-		registerGatewayCommandTools(srv)
+	opts := mcpVerbOptions(t, "", "all")
+	lctx, lcs, _ := mcpFrontClient(t, opts, func(_ context.Context, srv *mcpsdk.Server) {
+		registerGatewayCommandTools(srv, opts.Policy)
 	})
 	llisted, err := lcs.ListTools(lctx, nil)
 	if err != nil {
