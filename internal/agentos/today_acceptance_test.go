@@ -93,6 +93,9 @@ func TestTodayAcceptance(t *testing.T) {
 			"BASHY_FLEET_TOKEN=" + token, social.StorageTestOverride + "=1",
 			"BASHY_CLOUDBOX_URL=" + hub.URL(), "HOME=" + home, "USERPROFILE=" + home,
 			"BASHY_HOME=" + bashyHome, "BASHY_COMMANDS_DIR=" + commands,
+			// Two looks are compared byte for byte: no read may fall back to
+			// the cache under test load.
+			"BASHY_TODAY_READ_BUDGET=2m",
 			"BASHY_FLEET_DIR=" + filepath.Join(home, "fleet"),
 			"XDG_CONFIG_HOME=" + filepath.Join(home, "config"), "XDG_DATA_HOME=" + filepath.Join(home, "data"),
 			"BASHY_PRINCIPAL=" + principal, "BASHY_AGENT=" + agent,
@@ -266,7 +269,7 @@ func TestTodayAcceptance(t *testing.T) {
 		t.Fatalf("fixture app did not connect: %+v. Run bashy apps list --json", add)
 	}
 	a.run("approve", "request", "--kind", "approval", "--title", "Acceptance local approval", "--json")
-	wantItem := []string{"Acceptance local approval", "Acceptance room message", "Acceptance work item", "Acceptance feed post", "Fixture CLI"}
+	wantItem := []string{"Acceptance local approval", "Acceptance room message", "1 new todo", "Acceptance feed post", "Fixture CLI"}
 
 	for _, name := range []string{"duet", "dots", "claude", "chatgpt"} {
 		t.Run(name, func(t *testing.T) {
@@ -357,6 +360,24 @@ func TestTodayAcceptance(t *testing.T) {
 					if strings.HasPrefix(entry.ID, "chat:") && strings.Contains(entry.Summary, want) {
 						return entry.ID
 					}
+					// today is a summary: with several conversations People is one
+					// line (count + link). The message itself is in the linked view.
+					if entry.ID == "people:summary" {
+						var rooms []struct {
+							ID     string
+							Events []struct{ Text string }
+						}
+						data, err := o.command("chat", "read", "--json").Output()
+						if err == nil && json.Unmarshal(data, &rooms) == nil {
+							for _, room := range rooms {
+								for _, e := range room.Events {
+									if strings.Contains(e.Text, want) {
+										return "chat:" + room.ID
+									}
+								}
+							}
+						}
+					}
 				}
 			}
 			snapshot, snapshotErr := o.command("chat", "read", "--json").CombinedOutput()
@@ -369,7 +390,7 @@ func TestTodayAcceptance(t *testing.T) {
 		bRaw := b.runFor(t, "today", "--json")
 		roomID := assertMessage(b, bRaw, message)
 		bText, _ := call(t, connect(t, b, "dots"))
-		if !strings.Contains(bText, message) {
+		if !strings.Contains(bText, message) && !strings.Contains(bText, "conversations with new posts") {
 			t.Fatalf("dots Today text is missing %q: %s. Run bashy today", message, bText)
 		}
 		b.runFor(t, "chat", "send", aID, reply)

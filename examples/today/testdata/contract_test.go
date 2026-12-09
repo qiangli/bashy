@@ -35,6 +35,8 @@ func fake(args ...string) ([]byte, error) {
 {"t":"node","kind":"todo","attrs":{"id":"5f2a","created":"` + at + `","title":"Site is blocked","state":"blocked"}}`
 	case "profile show --json":
 		out = `{"profile":{"id":"p-fixture-owner"}}`
+	case "sprint status --json":
+		out = `{"result":{"now":"` + at + `","on_clock":[{"id":1}],"overdue":[],"idle":[{"id":2},{"id":3}]}}`
 	case "apps list --json":
 		out = `{"connected":[{"name":"storefront","added_at":"` + at + `","level":"A1"}]}`
 	default:
@@ -136,7 +138,9 @@ func TestContract(t *testing.T) {
 	if err := json.Unmarshal(out.Bytes(), &doc); err != nil {
 		t.Fatal(err)
 	}
-	if !doc.LastSeen.Equal(now) || len(doc.Sections) != 0 {
+	// Only the sprint board's counts remain: they are the board's state, not
+	// news, so a dashboard keeps them after seen.
+	if !doc.LastSeen.Equal(now) || len(doc.Sections) != 1 || len(doc.Sections[0].Items) != 1 || doc.Sections[0].Items[0].ID != "sprint:status" {
 		t.Fatalf("mark did not filter older items: %+v", doc)
 	}
 }
@@ -252,5 +256,113 @@ func TestTodayAnswer(t *testing.T) {
 	}
 	if err := run([]string{"answer", "req-1", "deny"}, &out, calls, now); err == nil || len(applied) != 1 {
 		t.Fatalf("approval before last-seen mark: err=%v, applied=%v", err, applied)
+	}
+}
+
+// A read that misses the budget (inbox syncs over the network first) must not
+// hold the page: today answers within the budget, names the read as updating,
+// starts one background refresh, and shows the cached answer once there is one.
+func TestSlowReadAnswersWithinBudget(t *testing.T) {
+	t.Setenv("BASHY_HOME", t.TempDir())
+	budget := readBudget
+	readBudget = 300 * time.Millisecond
+	defer func() { readBudget = budget }()
+	refreshes := 0
+	spawn := spawnRefresh
+	spawnRefresh = func(string) { refreshes++ }
+	defer func() { spawnRefresh = spawn }()
+	slow := func(args ...string) ([]byte, error) {
+		if strings.Join(args, " ") == "inbox --json" {
+			time.Sleep(2 * time.Second)
+		}
+		return fake(args...)
+	}
+	now := time.Date(2026, 12, 8, 11, 0, 0, 0, time.UTC)
+	look := func(calls func(...string) ([]byte, error)) document {
+		t.Helper()
+		var out bytes.Buffer
+		started := time.Now()
+		if err := run([]string{"--json"}, &out, calls, now); err != nil {
+			t.Fatal(err)
+		}
+		if took := time.Since(started); took > time.Second {
+			t.Fatalf("today took %s with a slow read", took)
+		}
+		var doc document
+		if err := json.Unmarshal(out.Bytes(), &doc); err != nil {
+			t.Fatal(err)
+		}
+		return doc
+	}
+	has := func(doc document, title string) bool {
+		for _, s := range doc.Sections {
+			for _, it := range s.Items {
+				if it.Title == title {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	first := look(slow)
+	if len(first.Updating) != 1 || first.Updating[0] != "inbox --json" || first.Limited || has(first, "1 new inbox message") || !has(first, "Order a tube") || refreshes != 1 {
+		t.Fatalf("first look = %+v (refreshes %d)", first, refreshes)
+	}
+	var out bytes.Buffer
+	if err := run([]string{"refresh"}, &out, fake, now); err != nil || out.Len() != 0 {
+		t.Fatalf("refresh: %v %q", err, out.String())
+	}
+	second := look(slow)
+	if len(second.Updating) != 1 || !has(second, "1 new inbox message") {
+		t.Fatalf("cached look = %+v", second)
+	}
+	// A failing read with a cached answer shows the cache, not an error.
+	failing := func(args ...string) ([]byte, error) {
+		if strings.Join(args, " ") == "inbox --json" {
+			return nil, fmt.Errorf("rename: no such file")
+		}
+		return fake(args...)
+	}
+	third := look(failing)
+	if third.Limited || len(third.Updating) != 1 || !has(third, "1 new inbox message") {
+		t.Fatalf("failed read with a cache = %+v", third)
+	}
+}
+
+// today is a summary: several items in a part fold into one line with the
+// count, a hint and the command that opens the full view; Work is stats.
+func TestTodayIsASummary(t *testing.T) {
+	t.Setenv("BASHY_HOME", t.TempDir())
+	many := func(args ...string) ([]byte, error) {
+		switch strings.Join(args, " ") {
+		case "approve list --json":
+			return []byte(`{"approvals":[{"id":"a","created":"` + at + `","need":{"title":"One"}},{"id":"b","created":"` + at + `","need":{"title":"Two"}},{"id":"c","created":"` + at + `","need":{"title":"Three"}},{"id":"d","created":"` + at + `","need":{"title":"Four"}}]}`), nil
+		case "inbox --json":
+			return []byte(`{"source":"mb","seq":1,"at":"` + at + `","from":"manager","topic":"mb"}
+{"source":"mb","seq":2,"at":"` + at + `","from":"manager","topic":"mb"}
+{"source":"mb","seq":3,"at":"` + at + `","from":"worker","topic":"mb"}`), nil
+		}
+		return fake(args...)
+	}
+	var out bytes.Buffer
+	if err := run([]string{"--json"}, &out, many, time.Date(2026, 12, 8, 11, 0, 0, 0, time.UTC)); err != nil {
+		t.Fatal(err)
+	}
+	var doc document
+	if err := json.Unmarshal(out.Bytes(), &doc); err != nil {
+		t.Fatal(err)
+	}
+	byID := map[string][]item{}
+	for _, s := range doc.Sections {
+		byID[s.ID] = s.Items
+	}
+	needs := byID["needs_you"]
+	if len(needs) != 1 || needs[0].Title != "4 approvals waiting" || needs[0].Next != "bashy approve list" || !strings.Contains(needs[0].Summary, "and 1 more") {
+		t.Fatalf("needs you = %+v", needs)
+	}
+	work := byID["work"]
+	if len(work) != 3 || work[0].Title != "3 new inbox messages" || work[0].Summary != "From manager (2), worker (1)." || work[0].Next != "bashy inbox" ||
+		work[1].Next != "bashy todo list" || work[2].Summary != "1 on the clock, 0 overdue, 2 idle." || work[2].Next != "bashy sprint board" {
+		t.Fatalf("work = %+v", work)
 	}
 }
