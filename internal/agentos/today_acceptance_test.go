@@ -5,6 +5,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -429,6 +431,145 @@ func TestTodayAcceptance(t *testing.T) {
 		decision := b.runFor(t, "triage", "--from", "feedback:today", "--dry-run")
 		if !bytes.Contains(decision, []byte("dry-run: would delegate "+id+" ")) {
 			t.Fatalf("triage did not decide Today bug %s: %s. Run bashy approve list --json in B's home", id, decision)
+		}
+	}) {
+		return
+	}
+
+	if !t.Run("shopping_order_and_wish", func(t *testing.T) {
+		shopBin := filepath.Join(t.TempDir(), "storefront")
+		if runtime.GOOS == "windows" {
+			shopBin += ".exe"
+		}
+		buildShop := exec.CommandContext(ctx, goBin, "build", "-o", shopBin, "./cmd/server")
+		buildShop.Dir = filepath.Join(root, "examples", "storefront")
+		buildShop.Env = append(os.Environ(), "GOWORK=off", "GOMODCACHE="+strings.TrimSpace(modCache), "GOCACHE="+strings.TrimSpace(buildCache))
+		if out, err := buildShop.CombinedOutput(); err != nil {
+			t.Fatalf("build storefront starter: %v\n%s\nCheck GOWORK=off go -C examples/storefront build ./cmd/server", err, out)
+		}
+		ln, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatalf("allocate loopback port for storefront: %v", err)
+		}
+		addr := ln.Addr().String()
+		_ = ln.Close()
+		shopURL := "http://" + addr
+		sellerOrders := filepath.Join(b.bashyHome, "apps", "orders")
+		shopCmd := exec.CommandContext(ctx, shopBin, "-addr", addr, "-data", t.TempDir(), "-orders", sellerOrders)
+		shopCmd.Env = append(b.command().Env, "STOREFRONT_SELLER_AGENT=codex:gpt5.6-sol")
+		if err := shopCmd.Start(); err != nil {
+			t.Fatalf("start storefront starter: %v", err)
+		}
+		t.Cleanup(func() {
+			_ = shopCmd.Process.Kill()
+			_ = shopCmd.Wait()
+		})
+		ready := false
+		for range 60 {
+			resp, rerr := http.Get(shopURL + "/agents.txt")
+			if rerr == nil {
+				_ = resp.Body.Close()
+				if resp.StatusCode == http.StatusOK {
+					ready = true
+					break
+				}
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+		if !ready {
+			t.Fatalf("storefront at %s did not become ready. Check examples/storefront/cmd/server", shopURL)
+		}
+
+		// 1. Compare offers via the buyer skill-script (and generic apps command).
+		compared := todayAcceptanceJSON[struct {
+			Schema string
+			Offers []struct {
+				Shop       string
+				ItemID     string `json:"item_id"`
+				PriceCents int64  `json:"price_cents"`
+			}
+		}](t, a.runFor(t, "--bashsharp", filepath.Join(root, "examples", "apps", "buyer.bsh"),
+			"compare", "woven basket", "--shop", shopURL, "--allow-private", "--json"))
+		if compared.Schema != "dhnt.offers/v1" || len(compared.Offers) != 1 || compared.Offers[0].ItemID != "basket" || compared.Offers[0].PriceCents != 1500 {
+			t.Fatalf("unexpected storefront offers: %+v. Run bashy apps compare basket --shop %s --allow-private --json", compared, shopURL)
+		}
+
+		// 2. First order attempt raises one budget decision approval (sentence P4).
+		type orderAction struct {
+			Status     string
+			ApprovalID string `json:"approval_id"`
+			Order      struct {
+				Schema     string
+				ID         string
+				Status     string
+				TotalCents int64 `json:"total_cents"`
+			}
+		}
+		orderArgs := []string{"apps", "order", "--shop", shopURL, "--item", "basket", "--qty", "1",
+			"--name", "Owner A", "--contact", "owner-a@example.invalid", "--max-cents", "2000", "--allow-private", "--json"}
+		gated := todayAcceptanceJSON[orderAction](t, a.runFor(t, orderArgs...))
+		if gated.Status != "gated" || gated.ApprovalID == "" {
+			t.Fatalf("expected one budget approval gate, got %+v", gated)
+		}
+		// Budget decision appears in Needs you on buyer's Today and is answered directly from Today.
+		answerCmd := a.command("today", "answer", gated.ApprovalID, "allow", "--json")
+		answerCmd.Env = append(answerCmd.Env, "BASHY_AGENT=")
+		if out, err := answerCmd.CombinedOutput(); err != nil {
+			t.Fatalf("human owner could not answer budget approval from Today: %v\n%s\nRun bashy today --json", err, out)
+		}
+
+		// 3. Repeat places the pickup order; open order shows in Work on both buyer's and seller's Today.
+		placed := todayAcceptanceJSON[orderAction](t, a.runFor(t, orderArgs...))
+		if placed.Status != "ordered" || placed.Order.Schema != "dhnt.order/v1" || placed.Order.ID == "" || placed.Order.TotalCents != 1500 {
+			t.Fatalf("expected placed dhnt.order/v1 order, got %+v", placed)
+		}
+		hasOpenOrder := func(p page) bool {
+			for _, s := range p.Sections {
+				if s.ID == "work" {
+					for _, it := range s.Items {
+						if it.ID == "order:open" && it.Title == "1 open order" && strings.Contains(it.Summary, "Storefront ($15.00)") {
+							return true
+						}
+					}
+				}
+			}
+			return false
+		}
+		if buyerPage := todayAcceptanceJSON[page](t, a.runFor(t, "today", "--json")); !hasOpenOrder(buyerPage) {
+			t.Fatalf("buyer Today Work is missing the open order: %+v. Run bashy today --json", buyerPage)
+		}
+		if sellerPage := todayAcceptanceJSON[page](t, b.runFor(t, "today", "--json")); !hasOpenOrder(sellerPage) {
+			t.Fatalf("seller Today Work is missing the received order: %+v. Run bashy today --json", sellerPage)
+		}
+
+		// 4. Standing wish matches followed feed post and surfaces in Following on Today.
+		a.runFor(t, "apps", "wish", "add", "Acceptance feed", "--json")
+		withWish := todayAcceptanceJSON[page](t, a.runFor(t, "today", "--json"))
+		foundWish := false
+		for _, s := range withWish.Sections {
+			if s.ID == "following" {
+				for _, it := range s.Items {
+					if it.ID == "wish:matches" && it.Title == "1 standing wish match" {
+						foundWish = true
+					}
+				}
+			}
+		}
+		if !foundWish {
+			t.Fatalf("buyer Today Following is missing the standing wish match: %+v. Run bashy apps wish match --json", withWish)
+		}
+
+		// 5. Pickup closes the order, records seller agent reputation, and removes it from buyer Today.
+		closed := todayAcceptanceJSON[orderAction](t, a.runFor(t, "apps", "order", "close", placed.Order.ID, "--outcome", "pass", "--json"))
+		if closed.Status != "closed" || closed.Order.Status != "closed" {
+			t.Fatalf("close order: %+v", closed)
+		}
+		if afterClose := todayAcceptanceJSON[page](t, a.runFor(t, "today", "--json")); hasOpenOrder(afterClose) {
+			t.Fatalf("closed order remained in Work on buyer Today: %+v", afterClose)
+		}
+		capOut := a.runFor(t, "capability", "show", "codex:gpt5.6-sol")
+		if !bytes.Contains(capOut, []byte("tool-use")) || !bytes.Contains(capOut, []byte("host")) {
+			t.Fatalf("seller agent capability matrix did not record host tool-use outcome: %s", capOut)
 		}
 	}) {
 		return

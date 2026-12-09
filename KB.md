@@ -2,7 +2,7 @@
 
 Check these before you start — they may save you a failed approach:
 
-- [repo/page] Work with cloud providers safely: one model for DigitalOcean, AWS, Google Cloud and Azure — Cross-cloud policy and procedure for agents: scoped automation identity via secret exec, interactive-login (root) caveat, least-privilege policies, GPU quota requests, budgets that EXCLUDE credits, explicit --yes spend, tagged self-  (kb:work-with-cloud-providers-safely-do-aws-gcloud-azure)
+- [repo/page] Enable an app for consumer shaping — Make any app (static public/ or its own loopback server) shapeable by its consumers: shaped.json with server + genie.examples, bashy app add --type shaped, CLI following the console runtime address, Genie injection check, member wish to undo, and the failures found doing it — WHEN an app owner wants me  (kb:enable-an-app-for-consumer-shaping)
 
 More: `bashy kb search <query>` (or `bashy kb show <slug>`).
 

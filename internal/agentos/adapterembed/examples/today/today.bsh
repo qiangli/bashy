@@ -10,6 +10,10 @@ Run `bashy today answer ID allow|deny [--json]` for an approval still on
 the personal page. Use the approval ID from its answer command.
 Open the registered personal app with `bashy app`, and request a personal
 candidate with `bashy shape wish today "WISH"`.
+Open `dhnt.order/v1` orders under `$BASHY_HOME/apps/orders/` summarize in
+`Work` (`bashy apps orders`), and standing wishes in
+`$BASHY_HOME/apps/wishes.json` summarize new feed matches in `Following`
+(`bashy apps wish match`).
 Use `bashy today --group GROUP --json` for the matching team-space view.
 ~~~
 here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd) || {

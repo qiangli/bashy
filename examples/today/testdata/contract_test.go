@@ -392,3 +392,115 @@ func TestTodayHTMLRendersTheAppPage(t *testing.T) {
 		t.Fatal("--html with --json must be refused")
 	}
 }
+
+func TestTodayOrdersAndStandingWishesSummary(t *testing.T) {
+	home := t.TempDir()
+	bashyHome := filepath.Join(home, ".bashy")
+	t.Setenv("HOME", home)
+	t.Setenv("BASHY_HOME", bashyHome)
+	t.Setenv("BASHY_AGENT", "owner")
+	t.Setenv("BASHY_TODAY_HOST", "host")
+
+	ordersDir := filepath.Join(bashyHome, "apps", "orders")
+	if err := os.MkdirAll(ordersDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	writeOrder := func(name, content string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(ordersDir, name), []byte(content), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeOrder("ord-1.json", `{"schema":"dhnt.order/v1","id":"ord-1","shop":"Riverside Bikes","status":"open","created_at":"`+at+`","updated_at":"`+at+`","currency":"USD","total_cents":1200}`)
+	writeOrder("ord-closed.json", `{"schema":"dhnt.order/v1","id":"ord-closed","shop":"Old Shop","status":"closed","created_at":"`+at+`","updated_at":"`+at+`","currency":"USD","total_cents":900}`)
+	writeOrder("ord-team.json", `{"schema":"dhnt.order/v1","id":"ord-team","shop":"Team Supply","group":"crew","status":"open","created_at":"`+at+`","updated_at":"`+at+`","currency":"USD","total_cents":4500}`)
+
+	// Test YAML standing wish fallback first, then JSON standing wishes.
+	if err := os.WriteFile(filepath.Join(bashyHome, "apps", "wishes.yaml"), []byte("schema: dhnt.wishes/v1\nwishes:\n  - id: wish-1\n    text: \"road bikes stock\"\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	now := time.Date(2026, 12, 8, 16, 0, 0, 0, time.UTC)
+	var out bytes.Buffer
+	if err := run([]string{"--json"}, &out, fake, now); err != nil {
+		t.Fatal(err)
+	}
+	fixture, err := os.ReadFile("today.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var actual, sample any
+	if json.Unmarshal(out.Bytes(), &actual) != nil || json.Unmarshal(fixture, &sample) != nil {
+		t.Fatal("unmarshal shape check")
+	}
+	sameShape(t, actual, sample)
+
+	var doc document
+	if err := json.Unmarshal(out.Bytes(), &doc); err != nil {
+		t.Fatal(err)
+	}
+	byID := map[string][]item{}
+	for _, s := range doc.Sections {
+		byID[s.ID] = s.Items
+	}
+	var openOrd *item
+	for i := range byID["work"] {
+		if byID["work"][i].ID == "order:open" {
+			openOrd = &byID["work"][i]
+		}
+	}
+	if openOrd == nil || openOrd.Title != "1 open order" || openOrd.Summary != "Riverside Bikes ($12.00)." || openOrd.Next != "bashy apps orders" {
+		t.Fatalf("unexpected open order summary in Work: %+v (work=%+v)", openOrd, byID["work"])
+	}
+	if strings.Contains(out.String(), "Old Shop") || strings.Contains(out.String(), "Team Supply") {
+		t.Fatalf("closed or team order leaked into personal Today: %s", &out)
+	}
+	following := byID["following"]
+	if len(following) != 2 || following[0].ID != "wish:matches" || following[0].Title != "1 standing wish match" ||
+		following[0].Next != "bashy apps wish match" || !strings.Contains(following[0].Summary, "road bikes stock: Road bikes") {
+		t.Fatalf("unexpected wish match summary in Following: %+v", following)
+	}
+
+	// Multiple personal open orders fold into shop counts.
+	writeOrder("ord-2.json", `{"schema":"dhnt.order/v1","id":"ord-2","shop":"Hilltop Cycles","status":"open","created_at":"`+at+`","updated_at":"`+at+`","currency":"USD","total_cents":1500}`)
+	out.Reset()
+	if err := run([]string{"--json"}, &out, fake, now); err != nil || json.Unmarshal(out.Bytes(), &doc) != nil {
+		t.Fatal("second today run")
+	}
+	for _, s := range doc.Sections {
+		if s.ID == "work" {
+			for _, it := range s.Items {
+				if it.ID == "order:open" && (it.Title != "2 open orders" || !strings.HasPrefix(it.Summary, "From ") || it.Next != "bashy apps orders") {
+					t.Fatalf("multi-order summary: %+v", it)
+				}
+			}
+		}
+	}
+
+	// Team today shows only the team's open order.
+	groupCalls := func(args ...string) ([]byte, error) {
+		switch strings.Join(args, " ") {
+		case "profile show --json":
+			return fake(args...)
+		case "approve list --json":
+			return []byte(`{"approvals":[]}`), nil
+		case "meet list --json":
+			return []byte(`{"t":"node","type":"meet/room","attrs":{"id":"crew-room","topic":"crew","shared":true}}`), nil
+		case "meet brief crew-room --as owner --all --json":
+			return []byte(`{"changes":{"items":[]}}`), nil
+		case "share ls host --json":
+			return []byte(`{"shares":[]}`), nil
+		default:
+			t.Fatalf("unexpected group call: %v", args)
+			return nil, nil
+		}
+	}
+	out.Reset()
+	if err := run([]string{"--group", "crew", "--json"}, &out, groupCalls, now); err != nil || json.Unmarshal(out.Bytes(), &doc) != nil {
+		t.Fatalf("team today: %v", err)
+	}
+	if len(doc.Sections) != 1 || doc.Sections[0].ID != "work" || len(doc.Sections[0].Items) != 1 ||
+		doc.Sections[0].Items[0].Summary != "Team Supply ($45.00)." || doc.Sections[0].Items[0].Next != "bashy apps orders --group crew" {
+		t.Fatalf("team order summary: %+v", doc.Sections)
+	}
+}

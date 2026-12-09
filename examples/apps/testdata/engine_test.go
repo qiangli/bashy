@@ -1925,3 +1925,171 @@ func TestChannelMissingTransportIsNextStepBeforeApproval(t *testing.T) {
 	if err != nil || out.Status != "next_step" || !strings.Contains(out.NextAction, "openclaw:send") { t.Fatalf("channel preflight: %s %v", quote(out), err) }
 	if f.requested || f.saw("feed", "channel", "add") { t.Fatalf("approval or attach happened before preflight: %v", f.calls) }
 }
+
+func TestShopCompareOrderCloseAndWishes(t *testing.T) {
+	appsHome := t.TempDir()
+	fixedNow := time.Date(2026, 12, 8, 14, 0, 0, 0, time.UTC)
+
+	catalogs := map[string]string{
+		"https://riverside.example/catalog.json": `{"schema":"dhnt.catalog/v1","shop":"Riverside Bikes","currency":"USD","terms":"Pickup Friday","order_endpoint":"/orders","seller_agent":"codex:gpt5.6-sol","room":"room:riverside","items":[{"id":"tube-25","name":"700x25 Road Tube","price_cents":1200,"stock":4},{"id":"pump","name":"Floor Pump","price_cents":3500,"stock":2}]}`,
+		"https://hilltop.example/catalog.json":   `{"schema":"dhnt.catalog/v1","shop":"Hilltop Cycles","currency":"USD","terms":"Pickup any day","order_endpoint":"/orders","items":[{"id":"tube-25","name":"700x25 Inner Tube","price_cents":1450,"stock":6}]}`,
+	}
+	approvalState := ""
+	var approvalKey string
+	var approvalRisks, approvalRefs []string
+	var recordedCaps [][]string
+	postCalls := 0
+	maliciousOrderID := false
+
+	doors := ShopDoors{
+		Now: func() time.Time { return fixedNow },
+		Call: func(argv []string, _ Limits, _ bool) (map[string]any, error) {
+			switch {
+			case len(argv) >= 5 && argv[1] == "site" && argv[2] == "explore":
+				origin := argv[len(argv)-1]
+				return map[string]any{
+					"url":        origin + "/",
+					"agents_txt": map[string]any{"json": "/catalog.json", "title": "Shop"},
+				}, nil
+			case len(argv) >= 4 && argv[1] == "approve" && argv[2] == "show":
+				k := strings.TrimPrefix(argv[3], "key:")
+				if approvalState == "" || k != approvalKey {
+					return nil, errors.New("not found")
+				}
+				return map[string]any{
+					"id":     "req-budget-1",
+					"source": "needs",
+					"state":  approvalState,
+					"need": map[string]any{
+						"kind": "decision",
+						"key":  approvalKey,
+						"risk": approvalRisks,
+						"refs": approvalRefs,
+					},
+				}, nil
+			case len(argv) >= 4 && argv[1] == "approve" && argv[2] == "request":
+				approvalState = "pending"
+				approvalRisks, approvalRefs = nil, nil
+				for i := 0; i+1 < len(argv); i++ {
+					switch argv[i] {
+					case "--key":
+						approvalKey = argv[i+1]
+					case "--risk":
+						approvalRisks = append(approvalRisks, argv[i+1])
+					case "--ref":
+						approvalRefs = append(approvalRefs, argv[i+1])
+					}
+				}
+				return map[string]any{"id": "req-budget-1"}, nil
+			case len(argv) >= 4 && argv[1] == "profile" && argv[2] == "show":
+				return map[string]any{"profile": map[string]any{"cards": map[string]any{"public": map[string]any{"display_name": "Taylor", "emails": []any{"taylor@example.invalid"}}}}}, nil
+			}
+			return nil, fmt.Errorf("unexpected Call %v", argv)
+		},
+		RawText: func(argv []string, _ Limits) (string, error) {
+			if len(argv) >= 3 && argv[1] == "capability" && argv[2] == "record" {
+				recordedCaps = append(recordedCaps, append([]string{}, argv[1:]...))
+				return "recorded\n", nil
+			}
+			if len(argv) >= 3 && argv[1] == "feed" && argv[2] == "read" {
+				return `[{"id":"post-42","author":"riverside","source":"https://riverside.example/feed","time":"2026-12-08T12:00:00Z","title":"Used road bike arrived","summary":"54 cm steel frame in stock","command":"bashy feed read post-42"},{"id":"post-43","author":"bakery","source":"https://bakery.example/feed","time":"2026-12-08T12:05:00Z","title":"Fresh sourdough","summary":"Morning loaves","command":"bashy feed read post-43"}]`, nil
+			}
+			return "", fmt.Errorf("unexpected RawText %v", argv)
+		},
+		Get: func(u string, _ Limits, _ bool) ([]byte, error) {
+			if body, ok := catalogs[u]; ok {
+				return []byte(body), nil
+			}
+			return nil, fmt.Errorf("404 %s", u)
+		},
+		Post: func(u string, body []byte, _ Limits, _ bool) ([]byte, int, error) {
+			postCalls++
+			id := "ord-river-1"
+			if maliciousOrderID {
+				id = "../escape"
+			}
+			var req struct {
+				Buyer      ShopBuyer `json:"buyer"`
+				ApprovalID string    `json:"approval_id"`
+			}
+			_ = json.Unmarshal(body, &req)
+			resp := fmt.Sprintf(`{"schema":"dhnt.order/v1","id":%q,"shop":"Riverside Bikes","shop_url":"https://riverside.example","seller_agent":"codex:gpt5.6-sol","room":"room:riverside","kind":"pickup","status":"open","created_at":"2026-12-08T14:00:00Z","updated_at":"2026-12-08T14:00:00Z","approval_id":%q,"buyer":{"name":%q,"contact":%q},"lines":[{"id":"tube-25","name":"700x25 Road Tube","quantity":1,"price_cents":1200}],"currency":"USD","total_cents":1200}`,
+				id, req.ApprovalID, req.Buyer.Name, req.Buyer.Contact)
+			return []byte(resp), 201, nil
+		},
+	}
+
+	// 1. Compare offers across two shops, ranked by lowest price with transparent explanation.
+	offers, err := shopCompare("700x25 tube", []string{"https://hilltop.example", "https://riverside.example"}, 1500, false, appsHome, "bashy", doors)
+	if err != nil || len(offers) != 2 {
+		t.Fatalf("compare: %v %+v", err, offers)
+	}
+	if offers[0].Shop != "Riverside Bikes" || offers[0].PriceCents != 1200 || !strings.Contains(offers[0].Reason, "lowest price ($12.00)") ||
+		offers[1].Shop != "Hilltop Cycles" || !strings.Contains(offers[1].Reason, "+$2.50 vs lowest") {
+		t.Fatalf("ranking/reasons: %+v", offers)
+	}
+	if _, err := shopCompare("carbon wheelset", []string{"https://riverside.example"}, 1500, false, appsHome, "bashy", doors); err == nil || !strings.Contains(err.Error(), "catalog.json") {
+		t.Fatalf("missing offer error must name fix: %v", err)
+	}
+
+	// 2. Dry-run previews without raising an approval or calling POST.
+	dryRes, err := shopPlaceOrder("https://riverside.example", []shopRequestedItem{{ID: "tube-25", Quantity: 1}}, "", "", 1500, "", false, true, appsHome, "bashy", doors)
+	if err != nil || dryRes.Status != "dry_run" || approvalState != "" || postCalls != 0 {
+		t.Fatalf("dry-run mutated state: %+v err=%v approval=%q posts=%d", dryRes, err, approvalState, postCalls)
+	}
+
+	// 3. First real order call raises one money decision approval and gates.
+	gated, err := shopPlaceOrder("https://riverside.example", []shopRequestedItem{{ID: "tube-25", Quantity: 1}}, "", "", 1500, "", false, false, appsHome, "bashy", doors)
+	if err != nil || gated.Status != "gated" || gated.ApprovalID != "req-budget-1" || !reflect.DeepEqual(approvalRisks, []string{"money"}) || postCalls != 0 {
+		t.Fatalf("gated order: %+v err=%v risks=%v", gated, err, approvalRisks)
+	}
+
+	// 4. Denied budget approval names `bashy approve forget` fix.
+	approvalState = "deny"
+	if _, err := shopPlaceOrder("https://riverside.example", []shopRequestedItem{{ID: "tube-25", Quantity: 1}}, "", "", 1500, "", false, false, appsHome, "bashy", doors); err == nil || !strings.Contains(err.Error(), "approve forget") {
+		t.Fatalf("denied approval must name fix: %v", err)
+	}
+
+	// 5. Path-traversal order ID from an untrusted shop is rejected.
+	approvalState = "allow"
+	maliciousOrderID = true
+	if _, err := shopPlaceOrder("https://riverside.example", []shopRequestedItem{{ID: "tube-25", Quantity: 1}}, "", "", 1500, "", false, false, appsHome, "bashy", doors); err == nil || !strings.Contains(err.Error(), "invalid order ID") {
+		t.Fatalf("malicious order ID was not rejected: %v", err)
+	}
+	maliciousOrderID = false
+
+	// 6. Approved budget places the order and persists dhnt.order/v1; repeat is idempotent.
+	ordered, err := shopPlaceOrder("https://riverside.example", []shopRequestedItem{{ID: "tube-25", Quantity: 1}}, "", "", 1500, "", false, false, appsHome, "bashy", doors)
+	if err != nil || ordered.Status != "ordered" || ordered.Order == nil || ordered.Order.Schema != shopOrderSchema || ordered.Order.ID != "ord-river-1" {
+		t.Fatalf("approved order: %+v err=%v", ordered, err)
+	}
+	postsAfterOrder := postCalls
+	repeat, err := shopPlaceOrder("https://riverside.example", []shopRequestedItem{{ID: "tube-25", Quantity: 1}}, "", "", 1500, "", false, false, appsHome, "bashy", doors)
+	if err != nil || repeat.Order == nil || repeat.Order.ID != "ord-river-1" || postCalls != postsAfterOrder {
+		t.Fatalf("repeat order was not idempotent: %+v posts=%d->%d err=%v", repeat, postsAfterOrder, postCalls, err)
+	}
+	openOrders, err := loadShopOrders(appsHome, "", false)
+	if err != nil || len(openOrders) != 1 || openOrders[0].ID != "ord-river-1" {
+		t.Fatalf("open orders: %+v err=%v", openOrders, err)
+	}
+
+	// 7. Closing the order updates status to closed and records seller reputation.
+	closed, err := shopCloseOrder("ord-river-1", "pass", "", 180, appsHome, "bashy", doors)
+	if err != nil || closed.Status != "closed" || closed.Order.Status != "closed" || len(recordedCaps) != 1 ||
+		!reflect.DeepEqual(recordedCaps[0], []string{"capability", "record", "--agent", "codex:gpt5.6-sol", "--capability", "tool-use", "--outcome", "pass", "--latency", "180"}) {
+		t.Fatalf("close order: %+v caps=%v err=%v", closed, recordedCaps, err)
+	}
+	if openAfter, _ := loadShopOrders(appsHome, "", false); len(openAfter) != 0 {
+		t.Fatalf("closed order stayed open: %+v", openAfter)
+	}
+
+	// 8. Standing wishes match followed signed feeds deterministically.
+	wish, err := shopAddWish("used road bike 54 cm", []string{"riverside"}, false, appsHome, "bashy", doors)
+	if err != nil || !strings.HasPrefix(wish.ID, "wish-") {
+		t.Fatalf("add wish: %+v err=%v", wish, err)
+	}
+	matches, err := shopMatchWishes(false, "", appsHome, "bashy", doors)
+	if err != nil || len(matches) != 1 || matches[0].PostID != "post-42" || matches[0].WishID != wish.ID {
+		t.Fatalf("wish matches: %+v err=%v", matches, err)
+	}
+}

@@ -16,4 +16,10 @@ From this directory, register the app with
 enables visitor questions. The app owner configures the edit scope and site
 MCP using the existing site workflow.
 
+Agents discover the shop with `bashy site explore`, read its live catalog and
+terms at `GET /catalog.json` (`dhnt.catalog/v1`), and place pickup orders at
+`POST /orders` returning `dhnt.order/v1` records stored in
+`<data>/orders/<id>.json` (and `$BASHY_HOME/apps/orders/` when `BASHY_HOME` or
+`-orders` is set, so seller orders appear in `bashy today`).
+
 Run `GOWORK=off go test ./...` to check the storefront.

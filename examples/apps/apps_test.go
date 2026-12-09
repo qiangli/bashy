@@ -1028,3 +1028,47 @@ func TestRealColdRemoveLeavesNothing(t *testing.T) {
 		t.Fatalf("re-add after remove = %+v, want gated (approvals withdrawn)", again)
 	}
 }
+
+func TestBuyerSkillScriptHelpAndWishCLI(t *testing.T) {
+	bashy := builtBashy(t)
+	home := t.TempDir()
+	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	defer cancel()
+	goEnv, err := exec.CommandContext(ctx, "go", "env", "GOMODCACHE", "GOCACHE").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	modCache, buildCache, _ := strings.Cut(strings.TrimSpace(string(goEnv)), "\n")
+	runBuyer := func(args ...string) ([]byte, string, error) {
+		var stderr strings.Builder
+		cmd := exec.CommandContext(ctx, bashy, append([]string{"--bashsharp", "./buyer.bsh"}, args...)...)
+		cmd.Stderr = &stderr
+		cmd.Env = append(os.Environ(), "HOME="+home, "USERPROFILE="+home, "BASHY_HOME="+filepath.Join(home, ".bashy"),
+			"APPS_BASHY_BIN="+bashy, "GOWORK=off", "GOPROXY=off",
+			"GOMODCACHE="+strings.TrimSpace(modCache), "GOCACHE="+strings.TrimSpace(buildCache))
+		out, err := cmd.Output()
+		return out, stderr.String(), err
+	}
+	helpOut, helpErr, err := runBuyer("--help")
+	if err != nil || !strings.Contains(string(helpOut), "name: buyer") || !strings.Contains(string(helpOut), "dhnt.order/v1") {
+		t.Fatalf("buyer --help: %v\n%s\n%s", err, helpOut, helpErr)
+	}
+	if _, badErr, err := runBuyer("bogus"); err == nil || !strings.Contains(badErr, "buyer --help") {
+		t.Fatalf("unknown buyer step should fail naming fix: %v\n%s", err, badErr)
+	}
+	addOut, addErr, err := runBuyer("wish", "add", "used road bike 54 cm", "--json")
+	if err != nil {
+		t.Fatalf("buyer wish add: %v\n%s\n%s", err, addOut, addErr)
+	}
+	var added struct{ ID, Text string }
+	if json.Unmarshal(addOut, &added) != nil || added.ID == "" || added.Text != "used road bike 54 cm" {
+		t.Fatalf("buyer wish add JSON: %s\n%s", addOut, addErr)
+	}
+	listOut, listErr, err := runBuyer("wish", "list", "--json")
+	if err != nil || !strings.Contains(string(listOut), added.ID) {
+		t.Fatalf("buyer wish list: %v\n%s\n%s", err, listOut, listErr)
+	}
+	if rmOut, rmErr, err := runBuyer("wish", "remove", added.ID, "--json"); err != nil || !strings.Contains(string(rmOut), "removed") {
+		t.Fatalf("buyer wish remove: %v\n%s\n%s", err, rmOut, rmErr)
+	}
+}

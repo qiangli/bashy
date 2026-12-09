@@ -71,6 +71,7 @@ func (r record) text(key string) string { return readField[string](r, key) }
 type composer struct {
 	run   func(...string) ([]byte, error)
 	since time.Time
+	home  string
 	mu    sync.Mutex
 	errs  []string
 }
@@ -442,6 +443,232 @@ func (c *composer) sprints() []item {
 		"bashy sprint board", nil}}
 }
 
+var todayWordPattern = regexp.MustCompile(`[a-z0-9]+`)
+
+func todayWords(s string) []string {
+	return todayWordPattern.FindAllString(strings.ToLower(s), -1)
+}
+
+func todayWordsMatch(need []string, text string) bool {
+	if len(need) == 0 {
+		return false
+	}
+	have := map[string]bool{}
+	for _, w := range todayWords(text) {
+		have[w] = true
+	}
+	for _, q := range need {
+		if !have[q] {
+			return false
+		}
+	}
+	return true
+}
+
+func todayMoney(cents int64, currency string) string {
+	cur := strings.ToUpper(strings.TrimSpace(currency))
+	if cur == "" || cur == "USD" {
+		return fmt.Sprintf("$%d.%02d", cents/100, cents%100)
+	}
+	return fmt.Sprintf("%d.%02d %s", cents/100, cents%100, cur)
+}
+
+func (c *composer) orders(group string) []item {
+	if c.home == "" {
+		return nil
+	}
+	dir := filepath.Join(c.home, "apps", "orders")
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil
+	}
+	count, newest := 0, ""
+	shops := map[string]int{}
+	var order []string
+	var singleShop, singleCurrency string
+	var singleTotal int64
+	for _, ent := range entries {
+		if ent.IsDir() || !strings.HasSuffix(ent.Name(), ".json") || strings.HasPrefix(ent.Name(), ".") {
+			continue
+		}
+		raw, err := os.ReadFile(filepath.Join(dir, ent.Name()))
+		if err != nil {
+			continue
+		}
+		var ord struct {
+			ID         string `json:"id"`
+			Shop       string `json:"shop"`
+			Group      string `json:"group"`
+			Status     string `json:"status"`
+			CreatedAt  string `json:"created_at"`
+			UpdatedAt  string `json:"updated_at"`
+			Currency   string `json:"currency"`
+			TotalCents int64  `json:"total_cents"`
+		}
+		if json.Unmarshal(raw, &ord) != nil || ord.ID == "" || ord.Status != "open" || ord.Group != group {
+			continue
+		}
+		count++
+		at := ord.UpdatedAt
+		if at == "" {
+			at = ord.CreatedAt
+		}
+		if at > newest {
+			newest = at
+		}
+		shop := strings.TrimSpace(ord.Shop)
+		if shop == "" {
+			shop = "shop"
+		}
+		if shops[shop] == 0 {
+			order = append(order, shop)
+		}
+		shops[shop]++
+		singleShop, singleCurrency, singleTotal = shop, ord.Currency, ord.TotalCents
+	}
+	if count == 0 {
+		return nil
+	}
+	if newest == "" {
+		newest = time.Now().UTC().Format(time.RFC3339)
+	}
+	next := "bashy apps orders"
+	if group != "" {
+		next += " --group " + quote(group)
+	}
+	if count == 1 && singleTotal > 0 {
+		return []item{{"order:open", "order", newest, plural(count, "open order"),
+			fmt.Sprintf("%s (%s).", singleShop, todayMoney(singleTotal, singleCurrency)), next, nil}}
+	}
+	slices.SortStableFunc(order, func(a, b string) int { return shops[b] - shops[a] })
+	var top []string
+	for _, s := range order[:min(3, len(order))] {
+		top = append(top, fmt.Sprintf("%s (%d)", s, shops[s]))
+	}
+	summary := "From " + strings.Join(top, ", ")
+	if len(order) > 3 {
+		summary += fmt.Sprintf(" and %d more", len(order)-3)
+	}
+	return []item{{"order:open", "order", newest, plural(count, "open order"), summary + ".", next, nil}}
+}
+
+type todayWish struct {
+	ID    string   `json:"id"`
+	Text  string   `json:"text"`
+	Feeds []string `json:"feeds"`
+}
+
+func loadTodayWishes(home string) []todayWish {
+	if home == "" {
+		return nil
+	}
+	if raw, err := os.ReadFile(filepath.Join(home, "apps", "wishes.json")); err == nil {
+		var doc struct {
+			Wishes []todayWish `json:"wishes"`
+		}
+		if json.Unmarshal(raw, &doc) == nil {
+			return doc.Wishes
+		}
+	}
+	raw, err := os.ReadFile(filepath.Join(home, "apps", "wishes.yaml"))
+	if err != nil {
+		return nil
+	}
+	var wishes []todayWish
+	var cur todayWish
+	flush := func() {
+		if strings.TrimSpace(cur.Text) != "" {
+			wishes = append(wishes, cur)
+		}
+		cur = todayWish{}
+	}
+	for line := range strings.Lines(string(raw)) {
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" || strings.HasPrefix(trimmed, "#") {
+			continue
+		}
+		if after, ok := strings.CutPrefix(trimmed, "- "); ok {
+			flush()
+			trimmed = strings.TrimSpace(after)
+		}
+		key, val, ok := strings.Cut(trimmed, ":")
+		if !ok {
+			continue
+		}
+		val = strings.Trim(strings.TrimSpace(val), `"'`)
+		switch strings.TrimSpace(key) {
+		case "id":
+			cur.ID = val
+		case "text":
+			cur.Text = val
+		}
+	}
+	flush()
+	return wishes
+}
+
+func (c *composer) wishMatches() []item {
+	wishes := loadTodayWishes(c.home)
+	if len(wishes) == 0 {
+		return nil
+	}
+	data, err := c.run("feed", "read", "--json", "--since", c.since.Format(time.RFC3339Nano))
+	if err != nil || len(bytes.TrimSpace(data)) == 0 {
+		return nil
+	}
+	var posts []record
+	if json.Unmarshal(data, &posts) != nil {
+		return nil
+	}
+	count, newest := 0, ""
+	var hints []string
+	for _, w := range wishes {
+		need := todayWords(w.Text)
+		if len(need) == 0 {
+			continue
+		}
+		for _, p := range posts {
+			id, at := p.text("id"), p.text("time")
+			if id == "" || !c.newTime(at) {
+				continue
+			}
+			if len(w.Feeds) > 0 {
+				src, author := strings.ToLower(p.text("source")), strings.ToLower(p.text("author"))
+				matchedFeed := false
+				for _, f := range w.Feeds {
+					fl := strings.ToLower(strings.TrimSpace(f))
+					if fl != "" && (src == fl || author == fl || strings.Contains(src, fl)) {
+						matchedFeed = true
+						break
+					}
+				}
+				if !matchedFeed {
+					continue
+				}
+			}
+			if !todayWordsMatch(need, p.text("title")+" "+p.text("summary")) {
+				continue
+			}
+			count++
+			if at > newest {
+				newest = at
+			}
+			if len(hints) < 3 {
+				hints = append(hints, strings.TrimSpace(w.Text)+": "+strings.TrimSpace(p.text("title")))
+			}
+		}
+	}
+	if count == 0 {
+		return nil
+	}
+	summary := strings.Join(hints, "; ")
+	if count > 3 {
+		summary += fmt.Sprintf("; and %d more", count-3)
+	}
+	return []item{{"wish:matches", "wish", newest, plural(count, "standing wish match|standing wish matches"),
+		summary + ".", "bashy apps wish match", nil}}
+}
+
 // summarize folds a part's items into one line: the count, the first three
 // titles, the newest time and the command for the full view.
 func summarize(id, noun, link string, items []item) item {
@@ -580,12 +807,15 @@ func (c *composer) compose(now time.Time, owner, reader, group string) document 
 			part{"work", "Work", c.inbox, "", ""},
 			part{"work", "Work", c.todos, "", ""},
 			part{"work", "Work", c.sprints, "", ""},
+			part{"work", "Work", func() []item { return c.orders("") }, "", ""},
+			part{"following", "Following", c.wishMatches, "", ""},
 			part{"following", "Following", c.following, "new post", "bashy feed read"},
 			part{"apps", "Apps", c.apps, "app", "bashy apps list"},
 		)
 	} else {
 		parts = append(parts,
 			part{"people", "People", func() []item { return c.teamBrief(group, reader) }, "conversation with new posts|conversations with new posts", "bashy meet list"},
+			part{"work", "Work", func() []item { return c.orders(group) }, "", ""},
 			part{"apps", "Apps", func() []item { return c.sharedApps(group) }, "shared app", "bashy share ls"},
 		)
 	}
@@ -924,7 +1154,7 @@ func run(args []string, w io.Writer, calls func(...string) ([]byte, error), now 
 		}
 		reads.deadline = time.Now().Add(budget)
 	}
-	c := composer{run: reads.call, since: since}
+	c := composer{run: reads.call, since: since, home: home}
 	reads.start("profile", "show", "--json") // in parallel with the sections
 	reader := os.Getenv("BASHY_AGENT")
 	if reader == "" {

@@ -18,6 +18,12 @@ route. It can create a read-only HTTP tool or a Bash# skill-script with typed
 arguments and ordered API calls. A write effect is shown in a separate approval
 and defaults to denied. `shape NAME WISH`, `list`, `check [NAME]`, and `remove NAME` operate on
 connected apps. Action verbs accept `--json`. Add, build and guide accept `--dry-run`.
+Buyer verbs: `compare NEED [--shop URL]... [--max-cents N] [--json]` (alias `offers`),
+`order --shop URL --item ID [--qty N]... [--name NAME --contact CONTACT] [--max-cents N] [--group GROUP] [--dry-run] [--json]`,
+`order show ID [--json]`, `order close ID [--outcome pass|fail] [--agent TOOL:MODEL] [--json]`,
+`orders [--all] [--group GROUP] [--json]`, and
+`wish add|list|remove|match` for standing wishes matched against followed signed feeds.
+Companion skill-script: `examples/apps/buyer.bsh`.
 `bashy stats history --json` summarizes local app step and door durations;
 `bashy stats history-export` emits the allow-listed records as JSON lines.
 No action verb grants spend, destroy or credential effects. An approval is
@@ -4152,12 +4158,24 @@ func run() error {
 	if verb == "call" {
 		return runHTTPCall(os.Args[2:])
 	}
+	if verb == "compare" || verb == "offers" {
+		return runShopCompare(os.Args[2:])
+	}
+	if verb == "order" {
+		return runShopOrder(os.Args[2:])
+	}
+	if verb == "orders" {
+		return runShopOrders(os.Args[2:])
+	}
+	if verb == "wish" {
+		return runShopWish(os.Args[2:])
+	}
 	if verb == "find" || verb == "search" {
 		verb = "discover"
 	}
 	if verb != "discover" {
 		if !contains([]string{"suggest", "add", "build", "guide", "shape", "list", "check", "remove"}, verb) {
-			return errors.New("unknown apps verb")
+			return errors.New("unknown apps verb. Run bashy apps --help")
 		}
 		return runAction(verb, os.Args[2:])
 	}
@@ -4641,5 +4659,1465 @@ func runAction(verb string, args []string) error {
 		fmt.Println(out.NextAction)
 	}
 	return nil
+}
+
+const (
+	shopOrderSchema       = "dhnt.order/v1"
+	shopOrdersSchema      = "dhnt.orders/v1"
+	shopOffersSchema      = "dhnt.offers/v1"
+	shopWishesSchema      = "dhnt.wishes/v1"
+	shopWishMatchesSchema = "dhnt.wish-matches/v1"
+)
+
+var (
+	shopWordPattern  = regexp.MustCompile(`[a-z0-9]+`)
+	shopOrderIDValid = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$`)
+	shopGroupValid   = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
+)
+
+type ShopBuyer struct {
+	Name    string `json:"name"`
+	Contact string `json:"contact"`
+}
+
+type ShopOrderLine struct {
+	ID         string `json:"id"`
+	Name       string `json:"name"`
+	Quantity   int    `json:"quantity"`
+	PriceCents int64  `json:"price_cents"`
+}
+
+type ShopOrder struct {
+	Schema      string          `json:"schema"`
+	ID          string          `json:"id"`
+	Shop        string          `json:"shop"`
+	ShopURL     string          `json:"shop_url,omitempty"`
+	SellerAgent string          `json:"seller_agent,omitempty"`
+	Room        string          `json:"room,omitempty"`
+	CheckoutURL string          `json:"checkout_url,omitempty"`
+	Group       string          `json:"group,omitempty"`
+	Kind        string          `json:"kind"`
+	Status      string          `json:"status"`
+	CreatedAt   string          `json:"created_at"`
+	UpdatedAt   string          `json:"updated_at"`
+	ClosedAt    string          `json:"closed_at,omitempty"`
+	ApprovalID  string          `json:"approval_id,omitempty"`
+	Buyer       ShopBuyer       `json:"buyer"`
+	Lines       []ShopOrderLine `json:"lines"`
+	Currency    string          `json:"currency"`
+	TotalCents  int64           `json:"total_cents"`
+}
+
+type ShopOffer struct {
+	Shop        string `json:"shop"`
+	ShopURL     string `json:"shop_url"`
+	OrderURL    string `json:"order_url"`
+	SellerAgent string `json:"seller_agent,omitempty"`
+	Room        string `json:"room,omitempty"`
+	CheckoutURL string `json:"checkout_url,omitempty"`
+	Terms       string `json:"terms,omitempty"`
+	ItemID      string `json:"item_id"`
+	Name        string `json:"name"`
+	Condition   string `json:"condition,omitempty"`
+	PriceCents  int64  `json:"price_cents"`
+	Currency    string `json:"currency"`
+	Stock       int    `json:"stock"`
+	Source      string `json:"source"`
+	Date        string `json:"date"`
+	Reason      string `json:"reason"`
+}
+
+type ShopOrderAction struct {
+	Schema     string          `json:"schema"`
+	Status     string          `json:"status"`
+	ApprovalID string          `json:"approval_id,omitempty"`
+	Digest     string          `json:"digest,omitempty"`
+	Shop       string          `json:"shop,omitempty"`
+	ShopURL    string          `json:"shop_url,omitempty"`
+	Lines      []ShopOrderLine `json:"lines,omitempty"`
+	Currency   string          `json:"currency,omitempty"`
+	TotalCents int64           `json:"total_cents,omitempty"`
+	NextAction string          `json:"next_action,omitempty"`
+	Order      *ShopOrder      `json:"order,omitempty"`
+	Reputation string          `json:"reputation,omitempty"`
+}
+
+type ShopWish struct {
+	ID        string   `json:"id" yaml:"id"`
+	Text      string   `json:"text" yaml:"text"`
+	Feeds     []string `json:"feeds,omitempty" yaml:"feeds,omitempty"`
+	CreatedAt string   `json:"created_at" yaml:"created_at"`
+}
+
+type ShopWishFile struct {
+	Schema string     `json:"schema" yaml:"schema"`
+	Wishes []ShopWish `json:"wishes" yaml:"wishes"`
+}
+
+type ShopWishMatch struct {
+	WishID  string `json:"wish_id"`
+	Wish    string `json:"wish"`
+	PostID  string `json:"post_id"`
+	Author  string `json:"author,omitempty"`
+	Source  string `json:"source,omitempty"`
+	Time    string `json:"time"`
+	Title   string `json:"title"`
+	Summary string `json:"summary,omitempty"`
+	Command string `json:"command"`
+}
+
+type ShopDoors struct {
+	Call    func([]string, Limits, bool) (map[string]any, error)
+	RawText func([]string, Limits) (string, error)
+	Get     func(string, Limits, bool) ([]byte, error)
+	Post    func(string, []byte, Limits, bool) ([]byte, int, error)
+	Now     func() time.Time
+}
+
+func defaultShopDoors() ShopDoors {
+	return ShopDoors{
+		Call:    command,
+		RawText: commandText,
+		Get:     shopHTTPGet,
+		Post:    shopHTTPPost,
+		Now:     func() time.Time { return time.Now().UTC() },
+	}
+}
+
+func shopAppsHome() (string, string) {
+	home := os.Getenv("BASHY_HOME")
+	if home == "" {
+		h, _ := os.UserHomeDir()
+		home = filepath.Join(h, ".bashy")
+	}
+	bashy := os.Getenv("APPS_BASHY_BIN")
+	if bashy == "" {
+		bashy = os.Getenv("BASHY_SELF")
+	}
+	if bashy == "" {
+		bashy = os.Getenv("BASHY_EXE")
+	}
+	if bashy == "" {
+		bashy = "bashy"
+	}
+	return filepath.Join(home, "apps"), bashy
+}
+
+func shopLimits() Limits {
+	return Limits{Bytes: 1 << 20, Redirects: 3, Seconds: 20}
+}
+
+func shopWords(s string) []string {
+	return shopWordPattern.FindAllString(strings.ToLower(s), -1)
+}
+
+func shopWordsMatch(queryWords []string, text string) bool {
+	if len(queryWords) == 0 {
+		return true
+	}
+	have := map[string]bool{}
+	for _, w := range shopWords(text) {
+		have[w] = true
+	}
+	for _, q := range queryWords {
+		if !have[q] {
+			return false
+		}
+	}
+	return true
+}
+
+func formatShopMoney(cents int64, currency string) string {
+	cur := strings.ToUpper(strings.TrimSpace(currency))
+	if cur == "" || cur == "USD" {
+		return fmt.Sprintf("$%d.%02d", cents/100, cents%100)
+	}
+	return fmt.Sprintf("%d.%02d %s", cents/100, cents%100, cur)
+}
+
+func isCloudMetadataAddr(a netip.Addr) bool {
+	a = a.Unmap()
+	return a.String() == "169.254.169.254" || a.String() == "fd00:ec2::254" || a.IsUnspecified()
+}
+
+func parseShopURL(raw string, allowPrivate bool) (*url.URL, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return nil, errors.New("missing --shop URL. Pass --shop https://SHOP or run bashy apps compare --help")
+	}
+	if allowPrivate || testAllowPrivate() {
+		u, err := url.Parse(raw)
+		if err != nil || u.Hostname() == "" || u.User != nil || (u.Scheme != "http" && u.Scheme != "https") {
+			return nil, fmt.Errorf("invalid shop URL %q. Pass an http(s)://HOST URL without credentials", raw)
+		}
+		if a, perr := netip.ParseAddr(u.Hostname()); perr == nil && isCloudMetadataAddr(a) {
+			return nil, errors.New("cloud metadata address refused. Pass a shop URL")
+		}
+		return u, nil
+	}
+	u, err := parsePublic(raw)
+	if err != nil {
+		return nil, fmt.Errorf("shop URL %q refused (%v). Use public https:// or pass --allow-private in a sandbox", raw, err)
+	}
+	return u, nil
+}
+
+func shopHTTPClient(l Limits, allowPrivate bool) (*http.Client, *http.Transport) {
+	if !allowPrivate && !testAllowPrivate() {
+		return publicClient(l)
+	}
+	transport := &http.Transport{
+		Proxy:             nil,
+		ForceAttemptHTTP2: false,
+		DisableKeepAlives: true,
+		TLSClientConfig:   &tls.Config{MinVersion: tls.VersionTLS12},
+	}
+	transport.DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
+		h, p, err := net.SplitHostPort(address)
+		if err != nil {
+			return nil, err
+		}
+		if a, perr := netip.ParseAddr(h); perr == nil {
+			if isCloudMetadataAddr(a) {
+				return nil, errors.New("cloud metadata address refused")
+			}
+			var d net.Dialer
+			return d.DialContext(ctx, network, net.JoinHostPort(h, p))
+		}
+		ips, err := net.DefaultResolver.LookupIPAddr(ctx, h)
+		if err != nil {
+			return nil, err
+		}
+		var d net.Dialer
+		var last error
+		for _, ip := range ips {
+			if a, ok := netip.AddrFromSlice(ip.IP); ok && isCloudMetadataAddr(a) {
+				return nil, errors.New("cloud metadata address refused")
+			}
+			conn, er := d.DialContext(ctx, network, net.JoinHostPort(ip.IP.String(), p))
+			if er == nil {
+				return conn, nil
+			}
+			last = er
+		}
+		if last == nil {
+			last = errors.New("no usable shop address")
+		}
+		return nil, last
+	}
+	client := &http.Client{
+		Transport: transport,
+		Timeout:   time.Duration(l.Seconds * float64(time.Second)),
+		CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+	return client, transport
+}
+
+func shopHTTPGet(raw string, l Limits, allowPrivate bool) ([]byte, error) {
+	target, err := parseShopURL(raw, allowPrivate)
+	if err != nil {
+		return nil, err
+	}
+	client, transport := shopHTTPClient(l, allowPrivate)
+	defer transport.CloseIdleConnections()
+	req, err := http.NewRequest(http.MethodGet, target.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Accept", "application/json")
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("reach %s: %v. Check the shop URL and retry", target.Host, err)
+	}
+	defer resp.Body.Close()
+	body, err := bounded(resp.Body, l.Bytes)
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return nil, fmt.Errorf("%s returned HTTP %d. Run bashy site explore %s", target.Host, resp.StatusCode, target.Scheme+"://"+target.Host)
+	}
+	return body, nil
+}
+
+func shopHTTPPost(raw string, payload []byte, l Limits, allowPrivate bool) ([]byte, int, error) {
+	target, err := parseShopURL(raw, allowPrivate)
+	if err != nil {
+		return nil, 0, err
+	}
+	client, transport := shopHTTPClient(l, allowPrivate)
+	defer transport.CloseIdleConnections()
+	req, err := http.NewRequest(http.MethodPost, target.String(), bytes.NewReader(payload))
+	if err != nil {
+		return nil, 0, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json")
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, 0, fmt.Errorf("post order to %s: %v. Check the shop server and retry", target.Host, err)
+	}
+	defer resp.Body.Close()
+	body, err := bounded(resp.Body, l.Bytes)
+	if err != nil {
+		return nil, resp.StatusCode, err
+	}
+	return body, resp.StatusCode, nil
+}
+
+type shopCatalogDoc struct {
+	Shop          string `json:"shop"`
+	ShopURL       string `json:"shop_url"`
+	Currency      string `json:"currency"`
+	Terms         string `json:"terms"`
+	OrderEndpoint string `json:"order_endpoint"`
+	SellerAgent   string `json:"seller_agent"`
+	Room          string `json:"room"`
+	CheckoutURL   string `json:"checkout_url"`
+	Items         []struct {
+		ID         string `json:"id"`
+		Name       string `json:"name"`
+		Condition  string `json:"condition"`
+		PriceCents int64  `json:"price_cents"`
+		Stock      int    `json:"stock"`
+	} `json:"items"`
+}
+
+func exploreShopCatalog(bashy, rawShop string, allowPrivate bool, l Limits, doors ShopDoors) (shopCatalogDoc, string, string, string, error) {
+	var zero shopCatalogDoc
+	base, err := parseShopURL(rawShop, allowPrivate)
+	if err != nil {
+		return zero, "", "", "", err
+	}
+	origin := base.Scheme + "://" + base.Host
+	exploreArgv := []string{bashy, "site", "explore", "--json"}
+	if allowPrivate || testAllowPrivate() {
+		exploreArgv = append(exploreArgv, "--allow-private")
+	}
+	exploreArgv = append(exploreArgv, origin)
+	explored, err := doors.Call(exploreArgv, l, true)
+	if err != nil {
+		return zero, "", "", "", fmt.Errorf("explore %s failed (%v). Verify the shop serves /agents.txt with bashy site explore %s", origin, err, origin)
+	}
+	catalogPath := "/catalog.json"
+	for _, sectionKey := range []string{"agents_txt", "agent"} {
+		if v := strings.TrimSpace(str(asMap(explored[sectionKey])["json"])); v != "" {
+			catalogPath = v
+			break
+		}
+	}
+	catURL, err := base.Parse(catalogPath)
+	if err != nil || !strings.EqualFold(catURL.Host, base.Host) {
+		return zero, "", "", "", fmt.Errorf("shop %s advertised an invalid catalog URL. Inspect bashy site explore %s", origin, origin)
+	}
+	raw, err := doors.Get(catURL.String(), l, allowPrivate)
+	if err != nil {
+		return zero, "", "", "", err
+	}
+	var cat shopCatalogDoc
+	if err := json.Unmarshal(raw, &cat); err != nil {
+		return zero, "", "", "", fmt.Errorf("invalid catalog JSON at %s. Check GET %s", catURL, catURL)
+	}
+	if strings.TrimSpace(cat.Shop) == "" {
+		cat.Shop = strings.TrimSpace(str(asMap(explored["agents_txt"])["title"]))
+	}
+	if cat.Shop == "" {
+		cat.Shop = base.Hostname()
+	}
+	if strings.TrimSpace(cat.Currency) == "" {
+		cat.Currency = "USD"
+	} else {
+		cat.Currency = strings.ToUpper(strings.TrimSpace(cat.Currency))
+	}
+	orderEndpoint := strings.TrimSpace(cat.OrderEndpoint)
+	if orderEndpoint == "" {
+		orderEndpoint = "/orders"
+	}
+	ordURL, err := base.Parse(orderEndpoint)
+	if err != nil || !strings.EqualFold(ordURL.Host, base.Host) {
+		return zero, "", "", "", fmt.Errorf("shop %s advertised an invalid order endpoint. Inspect GET %s", origin, catURL)
+	}
+	return cat, origin, catURL.String(), ordURL.String(), nil
+}
+
+func connectedShopURLs(appsHome string, allowPrivate bool) []string {
+	var urls []string
+	seen := map[string]bool{}
+	rows, err := connectedList(appsHome)
+	if err == nil {
+		for _, r := range rows {
+			addr := r.Address
+			if addr == "" {
+				addr = r.CatalogURL
+			}
+			if r.Route != "site" || addr == "" {
+				continue
+			}
+			if u, perr := parseShopURL(addr, allowPrivate); perr == nil {
+				origin := u.Scheme + "://" + u.Host
+				if !seen[origin] {
+					seen[origin] = true
+					urls = append(urls, origin)
+				}
+			}
+		}
+	}
+	return urls
+}
+
+func shopCompare(need string, shops []string, maxCents int64, allowPrivate bool, appsHome, bashy string, doors ShopDoors) ([]ShopOffer, error) {
+	if len(shops) == 0 {
+		shops = connectedShopURLs(appsHome, allowPrivate)
+	}
+	if len(shops) == 0 {
+		return nil, errors.New("no shops specified or connected. Pass --shop URL or connect a shop with bashy apps discover")
+	}
+	l := shopLimits()
+	words := shopWords(need)
+	day := doors.Now().UTC().Format(time.DateOnly)
+	var offers []ShopOffer
+	var firstErr error
+	for _, rawShop := range shops {
+		cat, origin, sourceURL, orderURL, err := exploreShopCatalog(bashy, rawShop, allowPrivate, l, doors)
+		if err != nil {
+			if firstErr == nil {
+				firstErr = err
+			}
+			continue
+		}
+		for _, it := range cat.Items {
+			if it.Stock < 1 || it.ID == "" {
+				continue
+			}
+			if maxCents > 0 && it.PriceCents > maxCents {
+				continue
+			}
+			if !shopWordsMatch(words, it.ID+" "+it.Name+" "+it.Condition) {
+				continue
+			}
+			offers = append(offers, ShopOffer{
+				Shop:        cat.Shop,
+				ShopURL:     origin,
+				OrderURL:    orderURL,
+				SellerAgent: strings.TrimSpace(cat.SellerAgent),
+				Room:        strings.TrimSpace(cat.Room),
+				CheckoutURL: strings.TrimSpace(cat.CheckoutURL),
+				Terms:       strings.TrimSpace(cat.Terms),
+				ItemID:      it.ID,
+				Name:        it.Name,
+				Condition:   it.Condition,
+				PriceCents:  it.PriceCents,
+				Currency:    cat.Currency,
+				Stock:       it.Stock,
+				Source:      sourceURL,
+				Date:        day,
+			})
+		}
+	}
+	if len(offers) == 0 {
+		if firstErr != nil {
+			return nil, firstErr
+		}
+		return nil, fmt.Errorf("no in-stock offers matched %q. Widen --max-cents or check GET <shop>/catalog.json", need)
+	}
+	sort.SliceStable(offers, func(i, j int) bool {
+		if offers[i].PriceCents != offers[j].PriceCents {
+			return offers[i].PriceCents < offers[j].PriceCents
+		}
+		if offers[i].Stock != offers[j].Stock {
+			return offers[i].Stock > offers[j].Stock
+		}
+		if offers[i].Shop != offers[j].Shop {
+			return offers[i].Shop < offers[j].Shop
+		}
+		return offers[i].ItemID < offers[j].ItemID
+	})
+	lowest := offers[0].PriceCents
+	for i := range offers {
+		priceText := formatShopMoney(offers[i].PriceCents, offers[i].Currency)
+		if offers[i].PriceCents == lowest {
+			offers[i].Reason = fmt.Sprintf("lowest price (%s), %d in stock at %s (no paid ranking)", priceText, offers[i].Stock, offers[i].Shop)
+		} else {
+			diff := formatShopMoney(offers[i].PriceCents-lowest, offers[i].Currency)
+			offers[i].Reason = fmt.Sprintf("%s (+%s vs lowest), %d in stock at %s (no paid ranking)", priceText, diff, offers[i].Stock, offers[i].Shop)
+		}
+	}
+	return offers, nil
+}
+
+func runShopCompare(args []string) error {
+	var shops []string
+	var positional []string
+	var maxCents int64
+	asJSON, allowPrivate := false, false
+	for i := 0; i < len(args); i++ {
+		switch args[i] {
+		case "--help", "-h":
+			fmt.Println("Usage: apps compare [NEED] [--shop URL]... [--max-cents CENTS] [--allow-private] [--json]")
+			return nil
+		case "--json":
+			asJSON = true
+		case "--allow-private":
+			allowPrivate = true
+		case "--shop":
+			i++
+			if i >= len(args) {
+				return errors.New("--shop requires a URL. Run bashy apps compare --help")
+			}
+			shops = append(shops, args[i])
+		case "--max-cents":
+			i++
+			if i >= len(args) {
+				return errors.New("--max-cents requires a positive integer. Run bashy apps compare --help")
+			}
+			n, err := strconv.ParseInt(args[i], 10, 64)
+			if err != nil || n < 1 {
+				return errors.New("--max-cents must be a positive integer in cents. Run bashy apps compare --help")
+			}
+			maxCents = n
+		case "--":
+			positional = append(positional, args[i+1:]...)
+			i = len(args)
+		default:
+			if strings.HasPrefix(args[i], "-") {
+				return fmt.Errorf("unknown flag %s. Run bashy apps compare --help", args[i])
+			}
+			positional = append(positional, args[i])
+		}
+	}
+	need := strings.TrimSpace(strings.Join(positional, " "))
+	appsHome, bashy := shopAppsHome()
+	offers, err := shopCompare(need, shops, maxCents, allowPrivate, appsHome, bashy, defaultShopDoors())
+	if err != nil {
+		return err
+	}
+	if asJSON {
+		return json.NewEncoder(os.Stdout).Encode(map[string]any{
+			"schema": shopOffersSchema,
+			"need":   need,
+			"offers": offers,
+		})
+	}
+	for i, o := range offers {
+		cond := ""
+		if o.Condition != "" {
+			cond = " [" + o.Condition + "]"
+		}
+		fmt.Printf("%d. %s%s — %s (%s)\n   reason: %s\n   source: %s (%s)\n   order:  bashy apps order --shop %s --item %s --qty 1\n",
+			i+1, o.Name, cond, formatShopMoney(o.PriceCents, o.Currency), o.Shop, o.Reason, o.Source, o.Date, o.ShopURL, o.ItemID)
+	}
+	return nil
+}
+
+func resolveShopBuyer(nameFlag, contactFlag, bashy string, l Limits, doors ShopDoors) (ShopBuyer, error) {
+	name := strings.TrimSpace(nameFlag)
+	contactInfo := strings.TrimSpace(contactFlag)
+	if (name == "" || contactInfo == "") && doors.Call != nil {
+		if view, err := doors.Call([]string{bashy, "profile", "show", "--json"}, l, true); err == nil {
+			prof := asMap(view["profile"])
+			cards := asMap(prof["cards"])
+			pub := asMap(cards["public"])
+			if name == "" {
+				name = strings.TrimSpace(str(pub["display_name"]))
+				if name == "" {
+					name = strings.TrimSpace(str(prof["display_name"]))
+				}
+			}
+			if contactInfo == "" {
+				if emails := stringsOf(pub["emails"]); len(emails) > 0 {
+					contactInfo = strings.TrimSpace(emails[0])
+				}
+			}
+		}
+	}
+	if name == "" || contactInfo == "" {
+		return ShopBuyer{}, errors.New("buyer --name and --contact are required. Pass --name NAME --contact EMAIL and retry bashy apps order")
+	}
+	return ShopBuyer{Name: name, Contact: contactInfo}, nil
+}
+
+func shopOrdersDir(appsHome string) string {
+	return filepath.Join(appsHome, "orders")
+}
+
+func loadShopOrders(appsHome, group string, includeAll bool) ([]ShopOrder, error) {
+	dir := shopOrdersDir(appsHome)
+	entries, err := os.ReadDir(dir)
+	if os.IsNotExist(err) {
+		return []ShopOrder{}, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("read %s: %v. Check directory permissions", dir, err)
+	}
+	out := []ShopOrder{}
+	for _, ent := range entries {
+		if ent.IsDir() || !strings.HasSuffix(ent.Name(), ".json") || strings.HasPrefix(ent.Name(), ".") {
+			continue
+		}
+		var ord ShopOrder
+		if err := readJSON(filepath.Join(dir, ent.Name()), 65536, &ord); err != nil {
+			continue
+		}
+		if ord.ID == "" {
+			continue
+		}
+		if group != "*" && ord.Group != group {
+			continue
+		}
+		if !includeAll && ord.Status != "open" {
+			continue
+		}
+		out = append(out, ord)
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		ti, tj := out[i].UpdatedAt, out[j].UpdatedAt
+		if ti == "" {
+			ti = out[i].CreatedAt
+		}
+		if tj == "" {
+			tj = out[j].CreatedAt
+		}
+		if ti != tj {
+			return ti > tj
+		}
+		return out[i].ID < out[j].ID
+	})
+	return out, nil
+}
+
+func requestBudgetApproval(appsHome, bashy, title, digest, shopOrigin, group string, doors ShopDoors, l Limits) (string, bool, error) {
+	key := "apps-order-" + digest
+	digestRef := "digest:sha256:" + digest
+	refs := []string{digestRef, shopOrigin}
+	args := []string{
+		bashy, "approve", "request", "--json",
+		"--kind", "decision", "--risk", "money",
+		"--title", title, "--key", key,
+		"--option", "yes", "--option", "no", "--recommend", "yes",
+		"--ref", digestRef, "--ref", shopOrigin,
+	}
+	if group != "" {
+		gref := "group:" + group
+		args = append(args, "--ref", gref)
+		refs = append(refs, gref)
+	}
+	show := []string{bashy, "approve", "show", "key:" + key, "--json"}
+	view, err := doors.Call(show, l, true)
+	requested := err != nil
+	if requested {
+		if _, err = doors.Call(args, l, true); err != nil {
+			return "", false, fmt.Errorf("raise budget approval failed (%v). Check bashy approve list", err)
+		}
+		view, err = doors.Call(show, l, true)
+	}
+	if err != nil {
+		return "", false, fmt.Errorf("read budget approval failed (%v). Run bashy approve show key:%s", err, key)
+	}
+	need := asMap(view["need"])
+	if str(view["source"]) != "needs" || str(need["kind"]) != "decision" || str(need["key"]) != key ||
+		!reflect.DeepEqual(stringsOf(need["risk"]), []string{"money"}) || !reflect.DeepEqual(stringsOf(need["refs"]), refs) {
+		return "", false, fmt.Errorf("approval key:%s did not match the order digest. Run bashy approve forget key:%s", key, key)
+	}
+	id := str(view["id"])
+	if id == "" {
+		return "", false, errors.New("budget approval returned no ID. Check bashy approve list --json")
+	}
+	if requested {
+		_ = audit(appsHome, "order", shopOrigin, "approval_requested", digest)
+	}
+	switch str(view["state"]) {
+	case "allow":
+		return id, true, nil
+	case "pending":
+		return id, false, nil
+	case "deny":
+		return id, false, fmt.Errorf("budget approval %s was denied. Run bashy approve forget %s to ask again", id, id)
+	default:
+		return id, false, fmt.Errorf("unexpected approval state %q. Run bashy approve show %s", str(view["state"]), id)
+	}
+}
+
+type shopRequestedItem struct {
+	ID       string
+	Quantity int
+}
+
+func shopPlaceOrder(rawShop string, requested []shopRequestedItem, buyerName, buyerContact string, maxCents int64, group string, allowPrivate, dry bool, appsHome, bashy string, doors ShopDoors) (ShopOrderAction, error) {
+	out := ShopOrderAction{Schema: "bashy-shop-action-v1"}
+	if group != "" && (!shopGroupValid.MatchString(group) || group == "today") {
+		return out, errors.New("invalid --group name. Use lowercase letters, digits and hyphens")
+	}
+	if len(requested) == 0 {
+		return out, errors.New("at least one --item ID is required. Run bashy apps order --help")
+	}
+	if testAllowPrivate() && !allowPrivate && !dry {
+		if p := os.Getenv("BASHY_PRINCIPAL"); p != "" && !strings.Contains(strings.ToLower(p), "fixture") && !strings.Contains(strings.ToLower(p), "test") && !strings.Contains(strings.ToLower(p), "example") {
+			return out, errors.New("BASHY_APPS_TEST_ALLOW_PRIVATE refuses a non-fixture principal; pass --allow-private explicitly")
+		}
+	}
+	l := shopLimits()
+	buyer, err := resolveShopBuyer(buyerName, buyerContact, bashy, l, doors)
+	if err != nil {
+		return out, err
+	}
+	cat, origin, _, orderURL, err := exploreShopCatalog(bashy, rawShop, allowPrivate, l, doors)
+	if err != nil {
+		return out, err
+	}
+	byID := map[string]struct {
+		Name  string
+		Price int64
+		Stock int
+	}{}
+	for _, it := range cat.Items {
+		byID[it.ID] = struct {
+			Name  string
+			Price int64
+			Stock int
+		}{it.Name, it.PriceCents, it.Stock}
+	}
+	qtyByID := map[string]int{}
+	var orderIDs []string
+	for _, req := range requested {
+		id := strings.TrimSpace(req.ID)
+		if id == "" || req.Quantity < 1 {
+			return out, errors.New("each --item needs a non-empty ID and positive --qty. Run bashy apps order --help")
+		}
+		if qtyByID[id] == 0 {
+			orderIDs = append(orderIDs, id)
+		}
+		qtyByID[id] += req.Quantity
+	}
+	sort.Strings(orderIDs)
+	var lines []ShopOrderLine
+	var total int64
+	var summaryParts []string
+	for _, id := range orderIDs {
+		it, ok := byID[id]
+		if !ok {
+			return out, fmt.Errorf("item %q not in %s catalog. Run bashy apps compare --shop %s", id, cat.Shop, origin)
+		}
+		qty := qtyByID[id]
+		if qty > it.Stock {
+			return out, fmt.Errorf("%s has %d in stock (requested %d). Run bashy apps compare --shop %s", it.Name, it.Stock, qty, origin)
+		}
+		lines = append(lines, ShopOrderLine{ID: id, Name: it.Name, Quantity: qty, PriceCents: it.Price})
+		total += int64(qty) * it.Price
+		summaryParts = append(summaryParts, fmt.Sprintf("%d x %s", qty, it.Name))
+	}
+	if maxCents > 0 && total > maxCents {
+		return out, fmt.Errorf("total %s exceeds --max-cents %s. Adjust --qty or --max-cents", formatShopMoney(total, cat.Currency), formatShopMoney(maxCents, cat.Currency))
+	}
+	digest := actionDigest("order", map[string]any{
+		"shop_url":    origin,
+		"order_url":   orderURL,
+		"group":       group,
+		"buyer":       buyer,
+		"currency":    cat.Currency,
+		"total_cents": total,
+		"lines":       lines,
+	})
+	title := fmt.Sprintf("Budget: order %s from %s for %s?", clipped(strings.Join(summaryParts, ", "), 180), clipped(cat.Shop, 60), formatShopMoney(total, cat.Currency))
+	out.Digest = digest
+	out.Shop = cat.Shop
+	out.ShopURL = origin
+	out.Lines = lines
+	out.Currency = cat.Currency
+	out.TotalCents = total
+	if dry {
+		out.Status = "dry_run"
+		out.NextAction = fmt.Sprintf("Would raise budget approval %q and POST order to %s", title, orderURL)
+		return out, nil
+	}
+	approvalID, allowed, err := requestBudgetApproval(appsHome, bashy, title, digest, origin, group, doors, l)
+	if err != nil {
+		return out, err
+	}
+	out.ApprovalID = approvalID
+	if !allowed {
+		out.Status = "gated"
+		out.NextAction = fmt.Sprintf("Approve %s with bashy approve allow %s, then repeat bashy apps order", approvalID, approvalID)
+		return out, nil
+	}
+	if existing, lerr := loadShopOrders(appsHome, "*", true); lerr == nil {
+		for i := range existing {
+			if existing[i].ApprovalID == approvalID {
+				out.Status = "ordered"
+				cp := existing[i]
+				out.Order = &cp
+				return out, nil
+			}
+		}
+	}
+	type wireLine struct {
+		ID       string `json:"id"`
+		Quantity int    `json:"quantity"`
+	}
+	wireLines := make([]wireLine, 0, len(lines))
+	for _, ln := range lines {
+		wireLines = append(wireLines, wireLine{ID: ln.ID, Quantity: ln.Quantity})
+	}
+	payload, err := json.Marshal(map[string]any{
+		"buyer":       buyer,
+		"lines":       wireLines,
+		"approval_id": approvalID,
+		"group":       group,
+	})
+	if err != nil {
+		return out, err
+	}
+	respBody, code, err := doors.Post(orderURL, payload, l, allowPrivate)
+	if err != nil {
+		return out, err
+	}
+	if code < 200 || code >= 300 {
+		var apiErr struct{ Error string }
+		_ = json.Unmarshal(respBody, &apiErr)
+		msg := strings.TrimSpace(apiErr.Error)
+		if msg == "" {
+			msg = fmt.Sprintf("HTTP %d", code)
+		}
+		return out, fmt.Errorf("shop refused order (%s). Run bashy apps compare --shop %s", clipped(msg, 90), origin)
+	}
+	var rec ShopOrder
+	if err := json.Unmarshal(respBody, &rec); err != nil {
+		return out, fmt.Errorf("shop returned invalid order JSON. Inspect POST %s", orderURL)
+	}
+	if !shopOrderIDValid.MatchString(rec.ID) {
+		return out, fmt.Errorf("shop returned invalid order ID %q. Inspect POST %s", clipped(rec.ID, 32), orderURL)
+	}
+	now := doors.Now().UTC().Format(time.RFC3339)
+	rec.Schema = shopOrderSchema
+	if rec.Shop == "" {
+		rec.Shop = cat.Shop
+	}
+	rec.ShopURL = origin
+	if rec.SellerAgent == "" {
+		rec.SellerAgent = strings.TrimSpace(cat.SellerAgent)
+	}
+	if rec.Room == "" {
+		rec.Room = strings.TrimSpace(cat.Room)
+	}
+	if rec.CheckoutURL == "" {
+		rec.CheckoutURL = strings.TrimSpace(cat.CheckoutURL)
+	}
+	rec.Group = group
+	if rec.Kind == "" {
+		rec.Kind = "pickup"
+	}
+	rec.Status = "open"
+	if rec.CreatedAt == "" {
+		rec.CreatedAt = now
+	}
+	rec.UpdatedAt = rec.CreatedAt
+	rec.ApprovalID = approvalID
+	rec.Buyer = buyer
+	if len(rec.Lines) == 0 {
+		rec.Lines = lines
+	}
+	if rec.Currency == "" {
+		rec.Currency = cat.Currency
+	}
+	if rec.TotalCents == 0 {
+		rec.TotalCents = total
+	}
+	if err := atomicJSON(filepath.Join(shopOrdersDir(appsHome), rec.ID+".json"), rec); err != nil {
+		return out, fmt.Errorf("save order %s: %v. Check permissions under %s", rec.ID, err, shopOrdersDir(appsHome))
+	}
+	_ = audit(appsHome, "order", cat.Shop, "ordered", digest)
+	out.Status = "ordered"
+	out.Order = &rec
+	return out, nil
+}
+
+func shopCloseOrder(id, outcome, agentFlag string, latencyMS int, appsHome, bashy string, doors ShopDoors) (ShopOrderAction, error) {
+	out := ShopOrderAction{Schema: "bashy-shop-action-v1"}
+	if !shopOrderIDValid.MatchString(id) {
+		return out, fmt.Errorf("invalid order ID %q. Run bashy apps orders to list open orders", id)
+	}
+	if outcome == "" {
+		outcome = "pass"
+	}
+	if outcome != "pass" && outcome != "fail" {
+		return out, errors.New("--outcome must be pass or fail. Run bashy apps order --help")
+	}
+	path := filepath.Join(shopOrdersDir(appsHome), id+".json")
+	var ord ShopOrder
+	if err := readJSON(path, 65536, &ord); err != nil {
+		return out, fmt.Errorf("order %q not found. Run bashy apps orders to list open orders", id)
+	}
+	agent := strings.TrimSpace(agentFlag)
+	if agent == "" {
+		agent = strings.TrimSpace(ord.SellerAgent)
+	}
+	if agent != "" {
+		capArgs := []string{bashy, "capability", "record", "--agent", agent, "--capability", "tool-use", "--outcome", outcome}
+		if latencyMS > 0 {
+			capArgs = append(capArgs, "--latency", strconv.Itoa(latencyMS))
+		}
+		if _, err := doors.RawText(capArgs, shopLimits()); err != nil {
+			return out, fmt.Errorf("record seller reputation for %s failed (%v). Check bashy capability show %s", agent, err, agent)
+		}
+		out.Reputation = agent + ":" + outcome
+	}
+	now := doors.Now().UTC().Format(time.RFC3339)
+	ord.Status = "closed"
+	ord.ClosedAt = now
+	ord.UpdatedAt = now
+	if agent != "" && ord.SellerAgent == "" {
+		ord.SellerAgent = agent
+	}
+	if err := atomicJSON(path, ord); err != nil {
+		return out, fmt.Errorf("save closed order %s: %v. Check permissions on %s", id, err, path)
+	}
+	out.Status = "closed"
+	out.Order = &ord
+	return out, nil
+}
+
+func runShopOrder(args []string) error {
+	if len(args) > 0 && (args[0] == "--help" || args[0] == "-h" || args[0] == "help") {
+		fmt.Println("Usage: apps order --shop URL --item ID [--qty N]... [--name NAME --contact CONTACT] [--max-cents CENTS] [--group GROUP] [--allow-private] [--dry-run] [--json]")
+		fmt.Println("       apps order show ID [--json]")
+		fmt.Println("       apps order close ID [--outcome pass|fail] [--agent TOOL:MODEL] [--latency MS] [--json]")
+		return nil
+	}
+	appsHome, bashy := shopAppsHome()
+	doors := defaultShopDoors()
+	if len(args) > 0 && args[0] == "show" {
+		var id string
+		asJSON := false
+		for _, a := range args[1:] {
+			if a == "--json" {
+				asJSON = true
+			} else if strings.HasPrefix(a, "-") || id != "" {
+				return errors.New("Usage: bashy apps order show ID [--json]")
+			} else {
+				id = a
+			}
+		}
+		if !shopOrderIDValid.MatchString(id) {
+			return errors.New("order ID required. Run bashy apps orders to list open orders")
+		}
+		var ord ShopOrder
+		if err := readJSON(filepath.Join(shopOrdersDir(appsHome), id+".json"), 65536, &ord); err != nil {
+			return fmt.Errorf("order %q not found. Run bashy apps orders --all to list orders", id)
+		}
+		if asJSON {
+			return json.NewEncoder(os.Stdout).Encode(ord)
+		}
+		printShopOrderText(ord)
+		return nil
+	}
+	if len(args) > 0 && args[0] == "close" {
+		var id, outcome, agent string
+		var latency int
+		asJSON := false
+		for i := 1; i < len(args); i++ {
+			switch args[i] {
+			case "--json":
+				asJSON = true
+			case "--outcome":
+				i++
+				if i >= len(args) {
+					return errors.New("--outcome requires pass or fail. Run bashy apps order --help")
+				}
+				outcome = args[i]
+			case "--agent":
+				i++
+				if i >= len(args) {
+					return errors.New("--agent requires TOOL:MODEL. Run bashy apps order --help")
+				}
+				agent = args[i]
+			case "--latency":
+				i++
+				if i >= len(args) {
+					return errors.New("--latency requires milliseconds. Run bashy apps order --help")
+				}
+				n, err := strconv.Atoi(args[i])
+				if err != nil || n < 0 {
+					return errors.New("--latency must be a non-negative integer. Run bashy apps order --help")
+				}
+				latency = n
+			default:
+				if strings.HasPrefix(args[i], "-") || id != "" {
+					return errors.New("Usage: bashy apps order close ID [--outcome pass|fail] [--agent TOOL:MODEL] [--json]")
+				}
+				id = args[i]
+			}
+		}
+		if id == "" {
+			return errors.New("order ID required. Run bashy apps orders to list open orders")
+		}
+		res, err := shopCloseOrder(id, outcome, agent, latency, appsHome, bashy, doors)
+		if err != nil {
+			return err
+		}
+		if asJSON {
+			return json.NewEncoder(os.Stdout).Encode(res)
+		}
+		fmt.Printf("order: closed %s (%s)\n", res.Order.ID, res.Order.Shop)
+		if res.Reputation != "" {
+			fmt.Printf("reputation: recorded %s\n", res.Reputation)
+		}
+		return nil
+	}
+	var shopURL, name, contactInfo, group string
+	var maxCents int64
+	var items []shopRequestedItem
+	asJSON, allowPrivate, dry := false, false, false
+	for i := 0; i < len(args); i++ {
+		switch args[i] {
+		case "--json":
+			asJSON = true
+		case "--allow-private":
+			allowPrivate = true
+		case "--dry-run":
+			dry = true
+		case "--shop":
+			i++
+			if i >= len(args) {
+				return errors.New("--shop requires a URL. Run bashy apps order --help")
+			}
+			shopURL = args[i]
+		case "--item":
+			i++
+			if i >= len(args) {
+				return errors.New("--item requires an item ID. Run bashy apps order --help")
+			}
+			id, qtyPart, hasColon := strings.Cut(args[i], ":")
+			qty := 1
+			if hasColon {
+				n, err := strconv.Atoi(qtyPart)
+				if err != nil || n < 1 {
+					return errors.New("--item ID:QTY requires a positive quantity. Run bashy apps order --help")
+				}
+				qty = n
+			}
+			items = append(items, shopRequestedItem{ID: id, Quantity: qty})
+		case "--qty":
+			i++
+			if i >= len(args) || len(items) == 0 {
+				return errors.New("--qty follows --item ID with a positive integer. Run bashy apps order --help")
+			}
+			n, err := strconv.Atoi(args[i])
+			if err != nil || n < 1 {
+				return errors.New("--qty must be a positive integer. Run bashy apps order --help")
+			}
+			items[len(items)-1].Quantity = n
+		case "--name":
+			i++
+			if i >= len(args) {
+				return errors.New("--name requires a buyer name. Run bashy apps order --help")
+			}
+			name = args[i]
+		case "--contact":
+			i++
+			if i >= len(args) {
+				return errors.New("--contact requires an email or phone. Run bashy apps order --help")
+			}
+			contactInfo = args[i]
+		case "--group":
+			i++
+			if i >= len(args) {
+				return errors.New("--group requires a group name. Run bashy apps order --help")
+			}
+			group = args[i]
+		case "--max-cents":
+			i++
+			if i >= len(args) {
+				return errors.New("--max-cents requires a positive integer. Run bashy apps order --help")
+			}
+			n, err := strconv.ParseInt(args[i], 10, 64)
+			if err != nil || n < 1 {
+				return errors.New("--max-cents must be a positive integer in cents. Run bashy apps order --help")
+			}
+			maxCents = n
+		default:
+			return fmt.Errorf("unknown argument %q. Run bashy apps order --help", args[i])
+		}
+	}
+	res, err := shopPlaceOrder(shopURL, items, name, contactInfo, maxCents, group, allowPrivate, dry, appsHome, bashy, doors)
+	if err != nil {
+		return err
+	}
+	if asJSON {
+		return json.NewEncoder(os.Stdout).Encode(res)
+	}
+	switch res.Status {
+	case "dry_run":
+		fmt.Printf("order: dry_run — %s (%s)\n%s\n", res.Shop, formatShopMoney(res.TotalCents, res.Currency), res.NextAction)
+	case "gated":
+		fmt.Printf("order: gated — %s\n%s\n", res.ApprovalID, res.NextAction)
+	case "ordered":
+		printShopOrderText(*res.Order)
+	}
+	return nil
+}
+
+func printShopOrderText(ord ShopOrder) {
+	var parts []string
+	for _, ln := range ord.Lines {
+		parts = append(parts, fmt.Sprintf("%d x %s", ln.Quantity, ln.Name))
+	}
+	fmt.Printf("%s  %s  %s  %s  %s\n", ord.ID, ord.Status, ord.Shop, formatShopMoney(ord.TotalCents, ord.Currency), strings.Join(parts, ", "))
+	if ord.Room != "" {
+		fmt.Printf("  room: %s\n", ord.Room)
+	}
+	if ord.CheckoutURL != "" {
+		fmt.Printf("  checkout: %s\n", ord.CheckoutURL)
+	}
+}
+
+func runShopOrders(args []string) error {
+	var group string
+	includeAll, asJSON := false, false
+	for i := 0; i < len(args); i++ {
+		switch args[i] {
+		case "--help", "-h":
+			fmt.Println("Usage: apps orders [--all] [--group GROUP] [--json]")
+			return nil
+		case "--all":
+			includeAll = true
+		case "--json":
+			asJSON = true
+		case "--group":
+			i++
+			if i >= len(args) {
+				return errors.New("--group requires a group name. Run bashy apps orders --help")
+			}
+			group = args[i]
+		default:
+			return fmt.Errorf("unknown argument %q. Run bashy apps orders --help", args[i])
+		}
+	}
+	if group != "" && (!shopGroupValid.MatchString(group) || group == "today") {
+		return errors.New("invalid --group name. Run bashy apps orders --help")
+	}
+	appsHome, _ := shopAppsHome()
+	orders, err := loadShopOrders(appsHome, group, includeAll)
+	if err != nil {
+		return err
+	}
+	if asJSON {
+		return json.NewEncoder(os.Stdout).Encode(map[string]any{
+			"schema": shopOrdersSchema,
+			"orders": orders,
+		})
+	}
+	if len(orders) == 0 {
+		fmt.Println("No open orders. Run bashy apps compare NEED --shop URL to compare offers.")
+		return nil
+	}
+	for _, ord := range orders {
+		printShopOrderText(ord)
+	}
+	return nil
+}
+
+func loadShopWishes(appsHome string) (ShopWishFile, error) {
+	out := ShopWishFile{Schema: shopWishesSchema, Wishes: []ShopWish{}}
+	jsonPath := filepath.Join(appsHome, "wishes.json")
+	if err := readJSON(jsonPath, 65536, &out); err == nil {
+		if out.Schema == "" {
+			out.Schema = shopWishesSchema
+		}
+		if out.Wishes == nil {
+			out.Wishes = []ShopWish{}
+		}
+		return out, nil
+	} else if !os.IsNotExist(err) {
+		return out, fmt.Errorf("read %s: %v. Fix or remove the corrupt wishes.json file", jsonPath, err)
+	}
+	yamlPath := filepath.Join(appsHome, "wishes.yaml")
+	if err := readYAML(yamlPath, 65536, &out); err == nil {
+		if out.Schema == "" {
+			out.Schema = shopWishesSchema
+		}
+		if out.Wishes == nil {
+			out.Wishes = []ShopWish{}
+		}
+		return out, nil
+	} else if !os.IsNotExist(err) {
+		return out, fmt.Errorf("read %s: %v. Fix or remove the corrupt wishes.yaml file", yamlPath, err)
+	}
+	return out, nil
+}
+
+func saveShopWishes(appsHome string, wf ShopWishFile) error {
+	wf.Schema = shopWishesSchema
+	if wf.Wishes == nil {
+		wf.Wishes = []ShopWish{}
+	}
+	return atomicJSON(filepath.Join(appsHome, "wishes.json"), wf)
+}
+
+func shopAddWish(text string, feeds []string, follow bool, appsHome, bashy string, doors ShopDoors) (ShopWish, error) {
+	clean := strings.TrimSpace(strings.Join(strings.Fields(text), " "))
+	if clean == "" || len(shopWords(clean)) == 0 {
+		return ShopWish{}, errors.New("standing wish text is required. Run bashy apps wish add \"used road bike 54 cm\"")
+	}
+	wf, err := loadShopWishes(appsHome)
+	if err != nil {
+		return ShopWish{}, err
+	}
+	if follow {
+		for _, f := range feeds {
+			if _, ferr := doors.RawText([]string{bashy, "feed", "follow", f}, shopLimits()); ferr != nil {
+				return ShopWish{}, fmt.Errorf("feed follow %s failed (%v). Check bashy feed follow %s", f, ferr, f)
+			}
+		}
+	}
+	id := "wish-" + actionDigest("wish", map[string]any{"text": strings.ToLower(clean), "feeds": feeds})[:8]
+	for _, existing := range wf.Wishes {
+		if existing.ID == id {
+			return existing, nil
+		}
+	}
+	w := ShopWish{
+		ID:        id,
+		Text:      clean,
+		Feeds:     feeds,
+		CreatedAt: doors.Now().UTC().Format(time.RFC3339),
+	}
+	wf.Wishes = append(wf.Wishes, w)
+	if err := saveShopWishes(appsHome, wf); err != nil {
+		return ShopWish{}, fmt.Errorf("save wishes.json: %v. Check permissions under %s", err, appsHome)
+	}
+	return w, nil
+}
+
+func shopMatchWishes(fetchFirst bool, since, appsHome, bashy string, doors ShopDoors) ([]ShopWishMatch, error) {
+	wf, err := loadShopWishes(appsHome)
+	if err != nil {
+		return nil, err
+	}
+	if len(wf.Wishes) == 0 {
+		return []ShopWishMatch{}, nil
+	}
+	l := shopLimits()
+	if fetchFirst {
+		if _, ferr := doors.RawText([]string{bashy, "feed", "fetch", "--json"}, l); ferr != nil {
+			return nil, fmt.Errorf("feed fetch failed (%v). Follow a shop feed first with bashy feed follow URL", ferr)
+		}
+	}
+	readArgs := []string{bashy, "feed", "read", "--json"}
+	if strings.TrimSpace(since) != "" {
+		readArgs = append(readArgs, "--since", strings.TrimSpace(since))
+	}
+	raw, err := doors.RawText(readArgs, l)
+	if err != nil {
+		return nil, fmt.Errorf("feed read failed (%v). Run bashy feed read --json to inspect your followed feeds", err)
+	}
+	var posts []struct {
+		ID      string `json:"id"`
+		Author  string `json:"author"`
+		Source  string `json:"source"`
+		Time    string `json:"time"`
+		Title   string `json:"title"`
+		Summary string `json:"summary"`
+		Command string `json:"command"`
+	}
+	if strings.TrimSpace(raw) != "" {
+		if err := json.Unmarshal([]byte(raw), &posts); err != nil {
+			return nil, fmt.Errorf("parse feed read --json: %v. Run bashy feed read --json", err)
+		}
+	}
+	matches := []ShopWishMatch{}
+	for _, w := range wf.Wishes {
+		qwords := shopWords(w.Text)
+		if len(qwords) == 0 {
+			continue
+		}
+		for _, p := range posts {
+			if p.ID == "" {
+				continue
+			}
+			if len(w.Feeds) > 0 {
+				feedOK := false
+				for _, f := range w.Feeds {
+					if strings.EqualFold(f, p.Source) || strings.EqualFold(f, p.Author) || strings.Contains(strings.ToLower(p.Source), strings.ToLower(f)) {
+						feedOK = true
+						break
+					}
+				}
+				if !feedOK {
+					continue
+				}
+			}
+			if !shopWordsMatch(qwords, p.Title+" "+p.Summary) {
+				continue
+			}
+			cmd := p.Command
+			if cmd == "" {
+				cmd = "bashy feed read " + p.ID
+			}
+			matches = append(matches, ShopWishMatch{
+				WishID:  w.ID,
+				Wish:    w.Text,
+				PostID:  p.ID,
+				Author:  p.Author,
+				Source:  p.Source,
+				Time:    p.Time,
+				Title:   p.Title,
+				Summary: p.Summary,
+				Command: cmd,
+			})
+		}
+	}
+	return matches, nil
+}
+
+func runShopWish(args []string) error {
+	if len(args) == 0 || args[0] == "--help" || args[0] == "-h" || args[0] == "help" {
+		fmt.Println("Usage: apps wish add TEXT [--feed SOURCE]... [--follow] [--json]")
+		fmt.Println("       apps wish list [--json]")
+		fmt.Println("       apps wish remove ID [--json]")
+		fmt.Println("       apps wish match [--fetch] [--since RFC3339] [--json]")
+		return nil
+	}
+	appsHome, bashy := shopAppsHome()
+	doors := defaultShopDoors()
+	sub := args[0]
+	rest := args[1:]
+	switch sub {
+	case "add":
+		var feeds, words []string
+		asJSON, follow := false, false
+		for i := 0; i < len(rest); i++ {
+			switch rest[i] {
+			case "--json":
+				asJSON = true
+			case "--follow":
+				follow = true
+			case "--feed":
+				i++
+				if i >= len(rest) {
+					return errors.New("--feed requires a source URL or author. Run bashy apps wish --help")
+				}
+				feeds = append(feeds, rest[i])
+			case "--":
+				words = append(words, rest[i+1:]...)
+				i = len(rest)
+			default:
+				if strings.HasPrefix(rest[i], "-") {
+					return fmt.Errorf("unknown flag %s. Run bashy apps wish --help", rest[i])
+				}
+				words = append(words, rest[i])
+			}
+		}
+		w, err := shopAddWish(strings.Join(words, " "), feeds, follow, appsHome, bashy, doors)
+		if err != nil {
+			return err
+		}
+		if asJSON {
+			return json.NewEncoder(os.Stdout).Encode(w)
+		}
+		fmt.Printf("wish: added %s — %s\n", w.ID, w.Text)
+		return nil
+	case "list":
+		asJSON := false
+		for _, a := range rest {
+			if a == "--json" {
+				asJSON = true
+			} else {
+				return fmt.Errorf("unknown argument %q. Run bashy apps wish --help", a)
+			}
+		}
+		wf, err := loadShopWishes(appsHome)
+		if err != nil {
+			return err
+		}
+		if asJSON {
+			return json.NewEncoder(os.Stdout).Encode(wf)
+		}
+		if len(wf.Wishes) == 0 {
+			fmt.Println("No standing wishes. Add one with bashy apps wish add \"item description\".")
+			return nil
+		}
+		for _, w := range wf.Wishes {
+			fmt.Printf("%s  %s\n", w.ID, w.Text)
+		}
+		return nil
+	case "remove", "rm":
+		var id string
+		asJSON := false
+		for _, a := range rest {
+			if a == "--json" {
+				asJSON = true
+			} else if strings.HasPrefix(a, "-") || id != "" {
+				return errors.New("Usage: bashy apps wish remove ID [--json]")
+			} else {
+				id = a
+			}
+		}
+		if id == "" {
+			return errors.New("wish ID required. Run bashy apps wish list to see active wishes")
+		}
+		wf, err := loadShopWishes(appsHome)
+		if err != nil {
+			return err
+		}
+		idx := -1
+		for i, w := range wf.Wishes {
+			if w.ID == id {
+				idx = i
+				break
+			}
+		}
+		if idx < 0 {
+			return fmt.Errorf("standing wish %q not found. Run bashy apps wish list to see active wishes", id)
+		}
+		wf.Wishes = append(wf.Wishes[:idx], wf.Wishes[idx+1:]...)
+		if err := saveShopWishes(appsHome, wf); err != nil {
+			return err
+		}
+		if asJSON {
+			return json.NewEncoder(os.Stdout).Encode(map[string]string{"status": "removed", "id": id})
+		}
+		fmt.Printf("wish: removed %s\n", id)
+		return nil
+	case "match":
+		var since string
+		asJSON, fetchFirst := false, false
+		for i := 0; i < len(rest); i++ {
+			switch rest[i] {
+			case "--json":
+				asJSON = true
+			case "--fetch":
+				fetchFirst = true
+			case "--since":
+				i++
+				if i >= len(rest) {
+					return errors.New("--since requires an RFC3339 timestamp. Run bashy apps wish --help")
+				}
+				since = rest[i]
+			default:
+				return fmt.Errorf("unknown argument %q. Run bashy apps wish --help", rest[i])
+			}
+		}
+		matches, err := shopMatchWishes(fetchFirst, since, appsHome, bashy, doors)
+		if err != nil {
+			return err
+		}
+		if asJSON {
+			return json.NewEncoder(os.Stdout).Encode(map[string]any{
+				"schema":  shopWishMatchesSchema,
+				"matches": matches,
+			})
+		}
+		if len(matches) == 0 {
+			fmt.Println("No standing wish matches. Follow shop feeds with bashy feed follow URL.")
+			return nil
+		}
+		for _, m := range matches {
+			fmt.Printf("%s (%s): %s\n  %s\n  %s\n", m.Wish, m.WishID, m.Title, m.Summary, m.Command)
+		}
+		return nil
+	default:
+		return fmt.Errorf("unknown wish action %q. Run bashy apps wish --help", sub)
+	}
 }
 ~~~
