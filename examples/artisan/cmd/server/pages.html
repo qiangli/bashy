@@ -1,0 +1,110 @@
+{{define "head"}}<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Artisan</title>
+<link rel="alternate" type="application/json" href="/artisan.json" title="Artisan profile for agents">
+<style>
+body { color: #2b2520; background: #faf7f2; font: 1rem/1.6 Georgia, serif; max-width: 46rem; margin: auto; padding: 1.5rem; }
+nav { border-bottom: 1px solid #cfc3b4; padding-bottom: .75rem; font-family: system-ui, sans-serif; }
+a { color: #7a4a24; margin-right: 1rem; }
+.craft { font-style: italic; color: #5e5146; }
+.entry { border-bottom: 1px solid #cfc3b4; padding: .75rem 0; }
+.entry strong, .entry small { display: block; }
+small { color: #5e5146; font-family: system-ui, sans-serif; }
+label { display: block; margin-bottom: .75rem; font-family: system-ui, sans-serif; }
+input, textarea, button { font: inherit; padding: .3rem .5rem; }
+input[type=number] { width: 5rem; }
+textarea { width: 100%; min-height: 5rem; }
+button { color: white; background: #7a4a24; border: 1px solid #7a4a24; border-radius: .25rem; cursor: pointer; }
+table { border-collapse: collapse; text-align: left; font-family: system-ui, sans-serif; }
+th, td { border-bottom: 1px solid #cfc3b4; padding: .4rem .65rem; vertical-align: top; }
+</style>
+<nav aria-label="Artisan"><a href="/">Home</a><a href="/work">Work</a><a href="/offers">Offers</a><a href="/follow">Follow</a><a href="/studio">Studio</a></nav>
+{{end}}
+{{define "contact"}}
+<label>Name <input name="name" autocomplete="name" required></label>
+<label>Email or phone <input name="contact" required></label>
+{{end}}
+{{define "works"}}{{range .}}
+<div class="entry">
+<strong>{{if .URL}}<a href="{{.URL}}">{{.Title}}</a>{{else}}{{.Title}}{{end}}</strong>
+<small>{{.Kind}} · {{.Date}}</small>
+{{.Summary}}
+</div>
+{{else}}<p>No work published yet.</p>{{end}}{{end}}
+{{define "home"}}{{template "head"}}
+<main>
+<h1>{{.Artisan.Name}}</h1>
+<p class="craft">{{.Artisan.Craft}}</p>
+<p>{{.Artisan.Bio}}</p>
+{{with .Artisan.Links}}<p>{{range .}}<a href="{{.URL}}">{{.Label}}</a>{{end}}</p>{{end}}
+<h2>Recent work</h2>
+{{template "works" .Works}}
+<p><a href="/work">All work</a><a href="/offers">Offers</a><a href="/follow">Follow</a></p>
+</main>
+</html>{{end}}
+{{define "work"}}{{template "head"}}
+<main>
+<h1>Work</h1>
+{{template "works" .}}
+</main>
+</html>{{end}}
+{{define "offers"}}{{template "head"}}
+<main>
+<h1>Offers</h1>
+<form method="post" action="/request">
+{{range .}}
+<label class="entry">
+<strong>{{.Name}}</strong>
+<small>{{.Kind}} · {{money .Price}}{{with .Remaining}} · {{.}} left{{end}}</small>
+{{.Description}}
+{{if .Available}}<br>Quantity <input aria-label="Quantity for {{.Name}}" type="number" name="qty_{{.ID}}" min="0" max="{{.Available}}" value="0">{{else}}<br><em>Not available right now.</em>{{end}}
+</label>
+{{end}}
+<h2>Your request</h2>
+<label>Brief (for commissions and sessions) <textarea name="brief"></textarea></label>
+{{template "contact"}}
+<p><small>A request is not a payment. You will get a reply to arrange payment and timing.</small></p>
+<button>Send request</button>
+</form>
+</main>
+</html>{{end}}
+{{define "follow"}}{{template "head"}}
+<main>
+<h1>Follow {{.Name}}</h1>
+<p>Hear about new work and new offers.</p>
+<form method="post">
+{{template "contact"}}
+<button>Follow</button>
+</form>
+</main>
+</html>{{end}}
+{{define "confirmation"}}{{template "head"}}
+<main><h1>{{.}}</h1><a href="/">Back home</a></main>
+</html>{{end}}
+{{define "studio"}}{{template "head"}}
+<main>
+<h1>Studio</h1>
+<h2>Requests</h2>
+<table>
+<thead><tr><th>Name</th><th>Contact</th><th>Offers</th><th>Brief</th><th>Total</th><th>Status</th></tr></thead>
+<tbody>{{range .Requests}}<tr><td>{{.Name}}</td><td>{{.Contact}}</td>
+<td>{{range .Lines}}{{.Quantity}} × {{.Name}}<br>{{end}}</td><td>{{.Brief}}</td><td>{{money .Total}}</td><td>{{with .Receipt}}
+{{.Status}}{{if eq .Status "open"}}
+<form method="post" action="/studio/requests/close">
+<input type="hidden" name="id" value="{{.ID}}">
+<input type="hidden" name="token" value="{{$.CloseToken}}">
+<button type="submit">Mark done</button>
+</form>
+{{end}}{{end}}</td></tr>
+{{else}}<tr><td colspan="6">No requests yet.</td></tr>{{end}}</tbody>
+</table>
+<h2>Followers</h2>
+<table>
+<thead><tr><th>Since</th><th>Name</th><th>Contact</th></tr></thead>
+<tbody>{{range .Followers}}<tr><td>{{.Since}}</td><td>{{.Name}}</td><td>{{.Contact}}</td></tr>
+{{else}}<tr><td colspan="3">No followers yet.</td></tr>{{end}}</tbody>
+</table>
+</main>
+</html>{{end}}

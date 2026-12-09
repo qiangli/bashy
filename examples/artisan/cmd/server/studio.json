@@ -1,0 +1,21 @@
+{
+  "artisan": {
+    "name": "Sam Rivera",
+    "craft": "Hand-bound notebooks and essays on slow making",
+    "bio": "I make notebooks by hand and write about the craft: tools, materials, and the habits that keep a small studio going. Everything here is my own work.",
+    "links": [
+      {"label": "Newsletter archive", "url": "https://example.com/letters"}
+    ]
+  },
+  "works": [
+    {"id": "linen-thread", "title": "Why I switched to linen thread", "kind": "essay", "date": "2026-11-28", "summary": "Three years of binding with waxed linen, and what it changed."},
+    {"id": "field-notebook", "title": "Field notebook, edition of 12", "kind": "piece", "date": "2026-11-10", "summary": "Coptic-stitched, recycled cotton paper, waxed canvas cover."},
+    {"id": "studio-tour", "title": "A tour of a one-table studio", "kind": "video", "date": "2026-10-21", "summary": "Every tool I use, and the ones I stopped using."}
+  ],
+  "offers": [
+    {"id": "field-notebook", "name": "Field notebook", "kind": "product", "price_cents": 4800, "capacity": 6, "description": "From the current edition. Ships or picks up when ready."},
+    {"id": "binding-guide", "name": "Binding guide (PDF)", "kind": "product", "price_cents": 1200, "description": "My step-by-step guide to a first Coptic binding."},
+    {"id": "custom-journal", "name": "Custom journal commission", "kind": "commission", "price_cents": 15000, "capacity": 2, "description": "Describe the size, paper and cover you want in the brief."},
+    {"id": "binding-session", "name": "One-hour binding session", "kind": "session", "price_cents": 6000, "capacity": 4, "description": "A video call to bind a book together. Suggest times in the brief."}
+  ]
+}

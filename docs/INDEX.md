@@ -295,3 +295,5 @@ Weave-round verification + retro reports (historical, not load-bearing):
 - [Software shaping validation follow-up](plan-shaping-validation-followup.md) — Sprint 579 carries H5/H7 unchanged from implementation Sprint 564.
 
 - [Sprint 816 T3 chat plan](plan-s816-t3-chat.md) — visible on-behalf attribution and family conversation summaries.
+
+- [Artisan starter plan](plan-artisan-starter.md) — examples/artisan, the craft-led creator starter beside the storefront.
