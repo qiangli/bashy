@@ -114,11 +114,13 @@ func ReferencedSiblings(data []byte) []string {
 }
 
 // starterFiles names each starter app's content file and second Go file
-// under cmd/server; the rest of a starter's layout is shared.
+// (empty when it has only main.go) under cmd/server; the rest of a
+// starter's layout is shared.
 var starterFiles = map[string]struct{ data, code string }{
 	"artisan.bsh":      {"studio.json", "agent.go"},
 	"storefront.bsh":   {"catalog.json", "pickup.go"},
 	"professional.bsh": {"practice.json", "agent.go"},
+	"household.bsh":    {"household.json", ""},
 }
 
 // Companions lists files that must travel with a mirrored script.
@@ -143,7 +145,8 @@ func Companions(scriptPath string, data []byte) []Companion {
 		}
 		files = append(files, Companion{Embedded: "main.go.embed", Runtime: "main.go"})
 
-	case "examples/artisan/artisan.bsh", "examples/storefront/storefront.bsh", "examples/professional/professional.bsh":
+	case "examples/artisan/artisan.bsh", "examples/storefront/storefront.bsh", "examples/professional/professional.bsh",
+		"examples/household/household.bsh":
 		// Starter apps: the whole source travels so install can register
 		// it as a shaped app. Go sources and go.mod stay data in the mirror.
 		own := starterFiles[path.Base(scriptPath)]
@@ -152,6 +155,9 @@ func Companions(scriptPath string, data []byte) []Companion {
 			files = append(files, Companion{Embedded: name, Runtime: name})
 		}
 		for _, name := range []string{"main.go", own.code, "main_test.go", "cli_test.go"} {
+			if name == "" {
+				continue
+			}
 			name = "cmd/server/" + name
 			files = append(files, Companion{Embedded: name + ".embed", Runtime: name})
 		}

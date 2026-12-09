@@ -1,0 +1,66 @@
+{{define "by"}}<select name="by" aria-label="Who is this">{{range .}}<option>{{.}}</option>{{end}}</select>{{end}}
+{{define "button"}}<form method="post" action="/form"><input type="hidden" name="token" value="{{.Token}}"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="action" value="{{.Action}}"><input type="hidden" name="id" value="{{.ID}}">{{if .By}}<input type="hidden" name="by" value="{{.By}}">{{end}}<button type="submit">{{.Label}}</button></form>{{end}}
+{{define "home"}}<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{{.Name}}</title>
+<style>
+body { color: #2d2a26; background: #fbf8f3; font: 1rem/1.5 system-ui, sans-serif; max-width: 52rem; margin: auto; padding: 1.5rem; }
+section { border-top: 1px solid #d8cfc2; margin-top: 1.25rem; }
+ul { list-style: none; padding: 0; }
+li { padding: .35rem 0; border-bottom: 1px dotted #d8cfc2; }
+small { color: #6b6257; }
+.done { text-decoration: line-through; color: #8a8175; }
+.late { color: #a33a1c; }
+form { display: inline; }
+form.add { display: block; margin-top: .5rem; }
+input, select, button { font: inherit; padding: .2rem .4rem; }
+button { color: white; background: #6a4c2e; border: 1px solid #6a4c2e; border-radius: .25rem; cursor: pointer; }
+</style>
+<h1>{{.Name}}</h1>
+<p><small>{{range $i, $m := .Members}}{{if $i}}, {{end}}{{$m}}{{end}} · today {{.Today}}</small></p>
+
+<section>
+<h2>Shopping</h2>
+<ul>{{range .Shop}}<li><span class="{{if .Done}}done{{end}}">{{.Text}}{{if .Qty}} ({{.Qty}}){{end}}</span> <small>{{.By}}</small>
+{{if not .Done}}{{template "button" (dict "Token" $.Token "Kind" "shop" "Action" "done" "ID" .ID "By" "" "Label" "bought")}}{{end}}
+{{template "button" (dict "Token" $.Token "Kind" "shop" "Action" "remove" "ID" .ID "By" "" "Label" "remove")}}</li>
+{{else}}<li><small>Nothing to buy.</small></li>{{end}}</ul>
+{{template "button" (dict "Token" $.Token "Kind" "shop" "Action" "clear" "ID" "" "By" "" "Label" "clear bought")}}
+<form class="add" method="post" action="/form"><input type="hidden" name="token" value="{{.Token}}"><input type="hidden" name="kind" value="shop"><input type="hidden" name="action" value="add">
+<input name="text" placeholder="Item" required> <input name="qty" placeholder="How many" size="8"> {{template "by" .Members}} <button>Add</button></form>
+</section>
+
+<section>
+<h2>Chores</h2>
+<ul>{{range .Chores}}<li><span class="{{if .Done}}done{{else if lt .Due $.Today}}late{{end}}">{{.Title}}</span> <small>{{.Who}} · {{.Every}}{{if not .Done}} · due {{.Due}}{{end}}{{if .LastDone}} · last done {{.LastDone}} by {{.LastBy}}{{end}}</small>
+{{if not .Done}}{{template "button" (dict "Token" $.Token "Kind" "chores" "Action" "done" "ID" .ID "By" .Who "Label" "done")}}{{end}}
+{{template "button" (dict "Token" $.Token "Kind" "chores" "Action" "remove" "ID" .ID "By" "" "Label" "remove")}}</li>
+{{else}}<li><small>No chores.</small></li>{{end}}</ul>
+<form class="add" method="post" action="/form"><input type="hidden" name="token" value="{{.Token}}"><input type="hidden" name="kind" value="chores"><input type="hidden" name="action" value="add">
+<input name="title" placeholder="Chore" required> <select name="who" aria-label="Whose turn">{{range .Members}}<option>{{.}}</option>{{end}}</select>
+<select name="every" aria-label="How often"><option>once</option><option>daily</option><option>weekly</option></select>
+<input type="date" name="due" aria-label="Due"> {{template "by" .Members}} <button>Add</button></form>
+</section>
+
+<section>
+<h2>Calendar</h2>
+<ul>{{range .Events}}<li>{{.Date}}{{if .Time}} {{.Time}}{{end}} · {{.Title}} <small>{{if .Who}}{{.Who}} · {{end}}{{.Note}}</small>
+{{template "button" (dict "Token" $.Token "Kind" "events" "Action" "remove" "ID" .ID "By" "" "Label" "remove")}}</li>
+{{else}}<li><small>Nothing coming up.</small></li>{{end}}</ul>
+<form class="add" method="post" action="/form"><input type="hidden" name="token" value="{{.Token}}"><input type="hidden" name="kind" value="events"><input type="hidden" name="action" value="add">
+<input name="title" placeholder="What" required> <input type="date" name="date" required aria-label="Date"> <input type="time" name="time" aria-label="Time">
+<select name="who" aria-label="Who"><option value="">—</option><option>everyone</option>{{range .Members}}<option>{{.}}</option>{{end}}</select>
+<input name="note" placeholder="Note"> {{template "by" .Members}} <button>Add</button></form>
+</section>
+
+<section>
+<h2>Notes</h2>
+<ul>{{range .Notes}}<li>{{.Text}} <small>{{.By}}</small>
+{{template "button" (dict "Token" $.Token "Kind" "notes" "Action" "remove" "ID" .ID "By" "" "Label" "remove")}}</li>
+{{else}}<li><small>No notes.</small></li>{{end}}</ul>
+<form class="add" method="post" action="/form"><input type="hidden" name="token" value="{{.Token}}"><input type="hidden" name="kind" value="notes"><input type="hidden" name="action" value="add">
+<input name="text" placeholder="Note" required size="40"> {{template "by" .Members}} <button>Add</button></form>
+</section>
+</html>{{end}}

@@ -1,0 +1,8 @@
+{
+  "name": "The Lane Street home",
+  "members": ["Sam", "Jordan", "Kai"],
+  "starter_chores": [
+    {"title": "Take out the recycling", "who": "Kai", "every": "weekly", "due_in_days": 2},
+    {"title": "Water the plants", "who": "Jordan", "every": "daily", "due_in_days": 0}
+  ]
+}

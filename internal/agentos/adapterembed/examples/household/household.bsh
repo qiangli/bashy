@@ -1,0 +1,193 @@
+#!/usr/bin/env -S bashy --bashsharp
+~~~skill as guide
+---
+name: household
+description: Install, run and use the household starter, a private home base with a shopping list, rotating chores, a family calendar and notes.
+---
+Run `bashy household install` to register the starter as a shaped app named
+`household`, then open it with `bashy app` and shape it together with
+`bashy shape wish household "WISH"`. Run `bashy household source DIR` to
+copy the starter to DIR to build and run it yourself.
+
+Every other verb talks to the running server at `--url URL` (default
+`$HOUSEHOLD_URL`, else http://127.0.0.1:8093) and signs in with
+`HOUSEHOLD_PASSCODE`, or with the passcode on standard input when given
+`--passcode-stdin` (the way to pass it over MCP). Say who you are with
+`--as NAME` (default `$HOUSEHOLD_MEMBER`), one of the home's members.
+
+- `bashy household show [--json]`: everything at once.
+- `bashy household shop [list] | add TEXT [--qty N] | done ID | remove ID | clear`
+- `bashy household chores [list] | add TITLE [--who NAME] [--every once|daily|weekly] [--due YYYY-MM-DD] | done ID | remove ID`
+  (done hands a daily or weekly chore to the next member)
+- `bashy household events [list] | add TITLE --date YYYY-MM-DD [--time HH:MM] [--who NAME|everyone] [--note TEXT] | remove ID`
+- `bashy household notes [list] | add TEXT | remove ID`
+
+`add` takes `--id ID` to retry safely; without one it makes an id from the
+entry, so repeating the same add the same day does not add twice. Lists take
+`--json`.
+~~~
+fail() { printf 'household: %s\n' "$1" >&2; exit 1; }
+runner=${BASH:-${BASHY_SELF:-bashy}}
+files=(go.mod shaped.json site.json starter.yaml spec/dag.md
+    cmd/server/main.go cmd/server/main_test.go cmd/server/cli_test.go
+    cmd/server/pages.html cmd/server/household.json)
+url=${HOUSEHOLD_URL:-http://127.0.0.1:8093}
+as=${HOUSEHOLD_MEMBER:-}
+json= id= qty= who= every= due= date= time= note=
+args=()
+value() { [ "$#" -ge 2 ] || fail "Give $1 a value. Run bashy household --help for the verbs."; }
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        --url) value "$@"; url=$2; shift 2 ;;
+        --url=*) url=${1#--url=}; shift ;;
+        --json) json=1; shift ;;
+        --passcode-stdin) IFS= read -r HOUSEHOLD_PASSCODE || [ -n "$HOUSEHOLD_PASSCODE" ] ||
+            fail 'Write the passcode on standard input when using --passcode-stdin.'; shift ;;
+        --as) value "$@"; as=$2; shift 2 ;;
+        --id) value "$@"; id=$2; shift 2 ;;
+        --qty) value "$@"; qty=$2; shift 2 ;;
+        --who) value "$@"; who=$2; shift 2 ;;
+        --every) value "$@"; every=$2; shift 2 ;;
+        --due) value "$@"; due=$2; shift 2 ;;
+        --date) value "$@"; date=$2; shift 2 ;;
+        --time) value "$@"; time=$2; shift 2 ;;
+        --note) value "$@"; note=$2; shift 2 ;;
+        *) args+=("$1"); shift ;;
+    esac
+done
+set -- "${args[@]}"
+here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd) || fail 'Run bashy-defaults apply to restore the household starter.'
+
+copy_to() {
+    local f
+    for f in "${files[@]}"; do
+        mkdir -p -- "$1/$(dirname -- "$f")" && cp -- "$here/$f" "$1/$f" ||
+            fail 'Run bashy-defaults apply to restore the household starter, then retry.'
+    done
+}
+
+signin() {
+    [ -n "${HOUSEHOLD_PASSCODE:-}" ] || fail 'Set HOUSEHOLD_PASSCODE, or pass --passcode-stdin with the passcode on standard input, then retry.'
+}
+
+state() {
+    signin
+    "$runner" fetch --json=false -f -u "home:$HOUSEHOLD_PASSCODE" "$url/api/state" 2>/dev/null ||
+        fail "The household at $url refused or did not answer. Check that the server runs there (--url) and that the passcode matches."
+}
+
+# change KIND ACTION JSON posts one change and prints the server's message;
+# a refusal is shown as the error, since the server says how to fix it.
+change() {
+    local out msg
+    signin
+    out=$("$runner" fetch --json=false -u "home:$HOUSEHOLD_PASSCODE" -X POST -H 'Content-Type: application/json' -d "$3" "$url/api/$1/$2" 2>/dev/null) ||
+        fail "The household at $url did not answer. Check that the server runs there (--url)."
+    msg=$(printf '%s' "$out" | "$runner" jq -r '.message // empty' 2>/dev/null)
+    if [ -z "$msg" ]; then
+        fail "${out:-The household refused the change.} Check that the passcode matches."
+    fi
+    if printf '%s' "$out" | "$runner" jq -e '.result == null' >/dev/null 2>&1; then
+        fail "$msg"
+    fi
+    if [ -n "$json" ]; then printf '%s\n' "$out"; else printf '%s\n' "$msg"; fi
+}
+
+# body KEY VALUE... prints a JSON object of the non-empty pairs.
+body() {
+    local filter='{}' a=()
+    while [ "$#" -gt 1 ]; do
+        a+=(--arg "$1" "$2")
+        filter+=" + (if \$$1 == \"\" then {} else {\"$1\": \$$1} end)"
+        shift 2
+    done
+    "$runner" jq -cn "${a[@]}" "$filter"
+}
+
+auto_id() {
+    [ -n "$id" ] && { printf '%s' "$id"; return; }
+    printf '%s\n' "$@" "$(date +%F)" | "$runner" sha256sum | cut -c1-16
+}
+
+list() {
+    local out
+    out=$(state) || exit 1
+    if [ -n "$json" ]; then
+        printf '%s\n' "$out" | "$runner" jq ".$1"
+        return
+    fi
+    case "$1" in
+        shop) printf '%s\n' "$out" | "$runner" jq -r '.shop[] | [.id, (if .done then "bought" else "to buy" end), .text, (.qty // ""), .by] | @tsv' ;;
+        chores) printf '%s\n' "$out" | "$runner" jq -r '.chores[] | [.id, (if .done then "done" else "due " + .due end), .who, .every, .title] | @tsv' ;;
+        events) printf '%s\n' "$out" | "$runner" jq -r '.events[] | [.id, .date, (.time // ""), .title, (.who // ""), (.note // "")] | @tsv' ;;
+        notes) printf '%s\n' "$out" | "$runner" jq -r '.notes[] | [.id, .by, .text] | @tsv' ;;
+    esac
+}
+
+need_as() {
+    [ -n "$as" ] || fail 'Say who you are with --as NAME (or set HOUSEHOLD_MEMBER); bashy household show lists the members.'
+}
+
+case "${1:-help}" in
+    help|--help|-h)
+        printf '%s\n' 'Usage: bashy household install [APP] | source DIR | show | shop|chores|events|notes [list|add|done|remove|clear] ...  [--as NAME] [--url URL] [--passcode-stdin] [--json]. Run bashy skill show household for every option.'
+        ;;
+    install)
+        app=${2:-household}
+        [[ $app =~ ^[a-z][a-z0-9-]{0,62}$ ]] || fail 'Use an app name of lowercase letters, digits and dashes, as in bashy household install our-home.'
+        stage=$(mktemp -d) || fail 'Check temporary directory permissions and retry bashy household install.'
+        trap 'rm -rf -- "$stage"' EXIT
+        copy_to "$stage"
+        "$runner" app add "$app" --type shaped --source "$stage" --label 'Household' ||
+            fail "Run bashy app show $app to check the existing registration, then retry bashy household install."
+        ;;
+    source)
+        [ -n "${2:-}" ] || fail 'Name a new directory, as in bashy household source ./our-home.'
+        [ ! -e "$2" ] || fail "$2 already exists. Choose a new directory."
+        copy_to "$2"
+        printf '%s\n' "Copied the household starter to $2. Edit cmd/server/household.json (name, members), then run bashy dag -f spec/dag.md build there."
+        ;;
+    show)
+        out=$(state) || exit 1
+        if [ -n "$json" ]; then
+            printf '%s\n' "$out"
+        else
+            printf '%s\n' "$out" | "$runner" jq -r '"\(.name) (\(.members | join(", "))), today \(.today)",
+                "Shopping:", (.shop[] | "  \(.id)  \(if .done then "[x]" else "[ ]" end) \(.text)\(if .qty then " (\(.qty))" else "" end)"),
+                "Chores:", (.chores[] | "  \(.id)  \(if .done then "done" else "due \(.due)" end)  \(.who)  \(.title) (\(.every))"),
+                "Upcoming:", (.events[] | "  \(.id)  \(.date) \(.time // "")  \(.title)\(if .who then " · \(.who)" else "" end)"),
+                "Notes:", (.notes[] | "  \(.id)  \(.text) (\(.by))")'
+        fi
+        ;;
+    shop|chores|events|notes)
+        kind=$1 action=${2:-list}
+        case "$action" in
+            list) list "$kind" ;;
+            add)
+                need_as
+                text=${3:-}
+                [ -n "$text" ] || fail "Say what to add, as in bashy household $kind add \"...\" --as NAME."
+                case "$kind" in
+                    shop) change shop add "$(body id "$(auto_id shop "$text")" text "$text" qty "$qty" by "$as")" ;;
+                    chores) change chores add "$(body id "$(auto_id chores "$text")" title "$text" who "$who" every "$every" due "$due" by "$as")" ;;
+                    events) change events add "$(body id "$(auto_id events "$text" "$date")" title "$text" date "$date" time "$time" who "$who" note "$note" by "$as")" ;;
+                    notes) change notes add "$(body id "$(auto_id notes "$text")" text "$text" by "$as")" ;;
+                esac
+                ;;
+            done)
+                [ -n "${3:-}" ] || fail "Give the id from bashy household $kind, as in bashy household $kind done ID."
+                [ "$kind" = chores ] && need_as
+                change "$kind" done "$(body id "$3" by "$as")"
+                ;;
+            remove)
+                [ -n "${3:-}" ] || fail "Give the id from bashy household $kind, as in bashy household $kind remove ID."
+                change "$kind" remove "$(body id "$3")"
+                ;;
+            clear) change "$kind" clear '{}' ;;
+            *) fail "Use list, add, done, remove or clear after $kind. Run bashy household --help." ;;
+        esac
+        ;;
+    *)
+        fail "Unknown verb $1. Run bashy household --help for the verbs."
+        ;;
+esac
