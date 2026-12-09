@@ -1,0 +1,53 @@
+#!/usr/bin/env -S bashy --bashsharp
+~~~skill as guide
+---
+name: tasks
+description: Open a shapeable task board backed by bashy todo.
+---
+Run `bashy tasks list [--json]` for personal tasks or
+`bashy tasks --group GROUP list [--json]` for an explicit team list.
+Use the same prefix with `add`, `show`, `start`, or `done`.
+Run `bashy tasks [--group GROUP] install` to register the board, then open
+it with `bashy app`. Shape it with `bashy shape wish tasks "WISH"` or use
+`tasks-GROUP` for the team app.
+~~~
+fail() { printf 'tasks: %s\n' "$1" >&2; exit 1; }
+runner=${BASH:-${BASHY_SELF:-bashy}}
+scope=(--user)
+app=tasks
+group=
+if [ "${1:-}" = --group ]; then
+    group=${2:-}
+    [[ "$group" =~ ^[a-z][a-z0-9-]*$ ]] || fail 'Supply a group slug as in bashy tasks --group GROUP list.'
+    app="tasks-$group"
+    scope=(--app "$app")
+    shift 2
+fi
+case "${1:-list}" in
+    --help|-h)
+        printf '%s\n' 'Usage: bashy tasks [--group GROUP] [install | list | add | show | start | status | done | edit | rm] [TODO OPTIONS]'
+        exit 0 ;;
+    install)
+        [ "$#" -eq 1 ] || fail 'Run bashy tasks [--group GROUP] install without extra arguments.' ;;
+    *)
+        [ "$#" -gt 0 ] || set -- list
+        if [ "$1" = add ]; then
+            shift
+            set -- add --no-sprint "$@"
+        fi
+        "$runner" todo "${scope[@]}" "$@" || fail 'Check the arguments with bashy todo --help and retry.'
+        exit 0 ;;
+esac
+
+here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd) || fail 'Run bashy-defaults apply to restore the Tasks starter.'
+binary=$(command -v "$runner") || fail 'Put bashy on PATH and retry bashy tasks install.'
+stage=$(mktemp -d) || fail 'Check temporary directory permissions and retry bashy tasks install.'
+trap 'rm -rf -- "$stage"' EXIT
+cp -- "$here/main.go" "$here/index.html" "$here/site.json" "$stage/" &&
+    cp -- "$here/app.mod" "$stage/go.mod" ||
+    fail 'Run bashy-defaults apply to restore the Tasks starter.'
+jq -n --arg bashy "$binary" --arg home "${BASHY_HOME:-$HOME/.bashy}" --arg user "$HOME" --arg group "${group:-}" \
+    '{server:{main:".",args:["-addr","$ADDR","-bashy",$bashy,"-home",$home,"-user-home",$user,"-group",$group]}}' \
+    > "$stage/shaped.json" || fail 'Check temporary directory permissions and retry bashy tasks install.'
+"$runner" app add "$app" --type shaped --source "$stage" --label 'Tasks' ||
+    fail "Run bashy app show $app to check the existing registration, then retry bashy tasks install."

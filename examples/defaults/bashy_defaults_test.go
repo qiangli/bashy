@@ -147,7 +147,8 @@ case "$1 $2" in
     : > "$src/examples/workflow/workflow.bsh"
     : > "$src/examples/triage/triage.bsh"
     : > "$src/examples/apps/apps.bsh"
-    mkdir -p "$src/examples/today"
+    mkdir -p "$src/examples/today" "$src/examples/board/tasks"
+    : > "$src/examples/board/tasks/tasks.bsh"
     : > "$src/examples/today/today.bsh"
     printf '<main>Today</main>' > "$src/examples/today/card.html"
     : > "$src/examples/toolbox/toolbox.bsh"
@@ -274,6 +275,7 @@ func TestApplyFetchesRegistersAndReports(t *testing.T) {
 	for name, rel := range map[string]string{
 		"apps":          "examples/apps/apps.bsh",
 		"today":         "examples/today/today.bsh",
+		"tasks":         "examples/board/tasks/tasks.bsh",
 		"toolbox":       "examples/toolbox/toolbox.bsh",
 		"media":         "examples/media/media.bsh",
 		"film":          "examples/film/film.bsh",

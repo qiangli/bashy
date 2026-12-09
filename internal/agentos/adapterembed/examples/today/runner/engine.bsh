@@ -4,10 +4,13 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
+	"html/template"
 	"io"
 	"os"
 	"os/exec"
@@ -15,6 +18,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -48,6 +52,10 @@ type document struct {
 	CaughtUp      string    `json:"caught_up"`
 	Limited       bool      `json:"limited"`
 	LimitedReason string    `json:"limited_reason"`
+	// Updating names the reads that did not answer within the read budget:
+	// their items come from the last cached answer (or are not shown yet)
+	// while a background refresh brings them up to date.
+	Updating []string `json:"updating,omitempty"`
 }
 
 type record map[string]json.RawMessage
@@ -63,11 +71,15 @@ func (r record) text(key string) string { return readField[string](r, key) }
 type composer struct {
 	run   func(...string) ([]byte, error)
 	since time.Time
+	mu    sync.Mutex
 	errs  []string
 }
 
 func (c *composer) read(target any, args ...string) {
 	data, err := c.run(args...)
+	if errors.Is(err, errUpdating) {
+		return // not answered yet and nothing cached: shown once the refresh lands
+	}
 	if err == nil {
 		if stream, ok := target.(*[]record); ok && len(bytes.TrimSpace(data)) > 0 && bytes.TrimSpace(data)[0] == '{' {
 			decoder := json.NewDecoder(bytes.NewReader(data))
@@ -88,8 +100,139 @@ func (c *composer) read(target any, args ...string) {
 		}
 	}
 	if err != nil {
+		c.mu.Lock()
 		c.errs = append(c.errs, fmt.Sprintf("%s: %v. Run bashy %s.", strings.Join(args, " "), err, strings.Join(args, " ")))
+		c.mu.Unlock()
 	}
+}
+
+// readBudget bounds how long today waits for its reads, so the whole command
+// answers within about three seconds (owner requirement 2026-12-08). Some
+// reads sync over the network first (inbox, contacts) and can take seconds:
+// past the budget today shows their last cached answer and a detached
+// refresh updates the cache for the next look.
+var readBudget = 1400 * time.Millisecond
+
+var errUpdating = errors.New("still updating")
+
+type pendingRead struct {
+	done chan struct{}
+	data []byte
+	err  error
+}
+
+// fastReads runs each distinct read once, in parallel, caching every answer
+// under dir; a read still running at the deadline is answered from the cache.
+type fastReads struct {
+	run      func(...string) ([]byte, error)
+	dir      string
+	deadline time.Time
+	mu       sync.Mutex
+	reads    map[string]*pendingRead
+	missed   []string
+}
+
+func readKey(args []string) string {
+	sum := sha256.Sum256([]byte(strings.Join(args, "\x00")))
+	return hex.EncodeToString(sum[:12])
+}
+
+func (f *fastReads) start(args ...string) *pendingRead {
+	key := readKey(args)
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if p, ok := f.reads[key]; ok {
+		return p
+	}
+	p := &pendingRead{done: make(chan struct{})}
+	f.reads[key] = p
+	go func() {
+		p.data, p.err = f.run(args...)
+		if p.err == nil && f.dir != "" && os.MkdirAll(f.dir, 0o700) == nil {
+			tmp := filepath.Join(f.dir, key+".tmp")
+			if os.WriteFile(tmp, p.data, 0o600) == nil {
+				_ = os.Rename(tmp, filepath.Join(f.dir, key+".json"))
+			}
+		}
+		close(p.done)
+	}()
+	return p
+}
+
+func (f *fastReads) call(args ...string) ([]byte, error) {
+	p := f.start(args...)
+	select {
+	case <-p.done: // already answered: never counted late, even past the deadline
+		return f.answer(args, p)
+	default:
+	}
+	timer := time.NewTimer(time.Until(f.deadline))
+	defer timer.Stop()
+	select {
+	case <-p.done:
+		return f.answer(args, p)
+	case <-timer.C:
+	}
+	return f.stale(args, errUpdating)
+}
+
+// answer returns a finished read; a failed one falls back to its last good
+// answer (marked updating), so a passing failure does not empty a section.
+func (f *fastReads) answer(args []string, p *pendingRead) ([]byte, error) {
+	if p.err == nil {
+		return p.data, nil
+	}
+	if _, err := os.Stat(filepath.Join(f.dir, readKey(args)+".json")); err != nil {
+		return p.data, p.err
+	}
+	return f.stale(args, p.err)
+}
+
+func (f *fastReads) stale(args []string, miss error) ([]byte, error) {
+	f.mu.Lock()
+	f.missed = append(f.missed, strings.Join(args, " "))
+	f.mu.Unlock()
+	if data, err := os.ReadFile(filepath.Join(f.dir, readKey(args)+".json")); err == nil {
+		return data, nil
+	}
+	return nil, miss
+}
+
+func (f *fastReads) late() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.missed)
+}
+
+// spawnRefresh starts `bashy today refresh` detached, so the reads that missed
+// the budget finish and land in the cache without holding this answer.
+var spawnRefresh = func(group string) {
+	args := []string{"today", "refresh"}
+	if group != "" {
+		args = append(args, "--group", group)
+	}
+	cmd := exec.Command(bashyBinary(), args...)
+	if cmd.Start() == nil {
+		_ = cmd.Process.Release()
+	}
+}
+
+// refreshLock keeps one refresh at a time; a lock older than two minutes is
+// taken over (a refresh that died).
+func refreshLock(dir string) (func(), bool) {
+	if os.MkdirAll(dir, 0o700) != nil {
+		return nil, false
+	}
+	path := filepath.Join(dir, "refresh.lock")
+	if info, err := os.Stat(path); err == nil && time.Since(info.ModTime()) > 2*time.Minute {
+		_ = os.Remove(path)
+	}
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		return nil, false
+	}
+	_ = f.Close()
+	return func() { _ = os.Remove(path) }, true
 }
 
 var literal = regexp.MustCompile(`^[a-zA-Z0-9_./:@][a-zA-Z0-9_./:@-]*$`)
@@ -151,7 +294,7 @@ func (c *composer) brief(id, name, reader string, shared bool) []item {
 			return row.text("to") != "" || readField[bool](row, "directed")
 		})
 	}
-	return c.conversation("meet", id, name, "bashy meet brief " + quote(id) + " --as " + quote(reader), events)
+	return c.conversation("meet", id, name, "bashy meet brief "+quote(id)+" --as "+quote(reader), events)
 }
 
 func (c *composer) conversation(source, id, name, next string, events []record) []item {
@@ -207,40 +350,139 @@ func (c *composer) people(reader string) []item {
 	return items
 }
 
+// Work is a summary, not a list (owner 2026-12-08: "just show the stats and
+// a link"): one line each for new inbox messages, new todos and sprints, and
+// the command that opens the full view.
 func (c *composer) inbox() []item {
 	var events []record
 	c.read(&events, "inbox", "--json")
-	var items []item
+	count, newest := 0, ""
+	senders := map[string]int{}
+	var order []string
 	for _, e := range events {
 		at := e.text("at")
 		if !c.newTime(at) || e.text("source") == "meet" {
 			continue
 		}
-		title := e.text("topic")
-		if title == "" {
-			title = "Inbox message from " + e.text("from")
+		count++
+		if at > newest {
+			newest = at
 		}
-		id := fmt.Sprintf("inbox:%s:%d", e.text("source"), readField[int64](e, "seq"))
-		items = append(items, item{id, "inbox", at, title, e.text("body"), "bashy inbox", nil})
+		from := e.text("from")
+		if from == "" {
+			from = e.text("source")
+		}
+		if senders[from] == 0 {
+			order = append(order, from)
+		}
+		senders[from]++
 	}
-	return items
+	if count == 0 {
+		return nil
+	}
+	slices.SortStableFunc(order, func(a, b string) int { return senders[b] - senders[a] })
+	var top []string
+	for _, from := range order[:min(3, len(order))] {
+		top = append(top, fmt.Sprintf("%s (%d)", from, senders[from]))
+	}
+	summary := "From " + strings.Join(top, ", ")
+	if len(order) > 3 {
+		summary += fmt.Sprintf(" and %d more", len(order)-3)
+	}
+	return []item{{"inbox:new", "inbox", newest, plural(count, "new inbox message"), summary + ".", "bashy inbox", nil}}
 }
 
-func (c *composer) todos() []item {
+func (c *composer) todos(group string) []item {
+	args := []string{"todo"}
+	if group != "" {
+		args = append(args, "--app", "tasks-"+group)
+	}
+	args = append(args, "list")
+	next := "bashy " + strings.Join(args, " ")
 	var rows []record
-	c.read(&rows, "todo", "list", "--json")
-	var items []item
-	for _, row := range rows {
-		if row.text("t") != "node" || row.text("kind") != "todo" {
-			continue
+	c.read(&rows, append(args, "--json")...)
+	count, blocked, newest := 0, 0, ""
+	add := func(r record) {
+		at := r.text("created")
+		if !c.newTime(at) || r.text("id") == "" {
+			return
 		}
-		r := readField[record](row, "attrs")
-		id, at := r.text("id"), r.text("created")
-		if c.newTime(at) && id != "" {
-			items = append(items, item{"todo:" + id, "todo", at, r.text("title"), r.text("state"), "bashy todo show " + quote(id), nil})
+		count++
+		if r.text("state") == "blocked" {
+			blocked++
+		}
+		if at > newest {
+			newest = at
 		}
 	}
-	return items
+	for _, row := range rows {
+		// Current versions return result.items. Older todo adapters emit nodes.
+		for _, task := range readField[[]record](readField[record](row, "result"), "items") {
+			add(task)
+		}
+		if row.text("t") == "node" && row.text("kind") == "todo" {
+			add(readField[record](row, "attrs"))
+		}
+	}
+	if count == 0 {
+		return nil
+	}
+	return []item{{"todo:new", "todo", newest, plural(count, "new todo"), fmt.Sprintf("%d blocked.", blocked), next, nil}}
+}
+
+// sprints reports the board's counts; the board itself is one command away.
+func (c *composer) sprints() []item {
+	var status struct {
+		Result struct {
+			Now     string
+			OnClock []record `json:"on_clock"`
+			Overdue []record
+			Idle    []record
+		}
+	}
+	// A host with no sprint board has nothing to report: no error, no line.
+	if data, err := c.run("sprint", "status", "--json"); err != nil || json.Unmarshal(data, &status) != nil {
+		return nil
+	}
+	r := status.Result
+	if len(r.OnClock)+len(r.Overdue)+len(r.Idle) == 0 {
+		return nil
+	}
+	return []item{{"sprint:status", "sprint", r.Now, "Sprints",
+		fmt.Sprintf("%d on the clock, %d overdue, %d idle.", len(r.OnClock), len(r.Overdue), len(r.Idle)),
+		"bashy sprint board", nil}}
+}
+
+// summarize folds a part's items into one line: the count, the first three
+// titles, the newest time and the command for the full view.
+func summarize(id, noun, link string, items []item) item {
+	newest := ""
+	var titles []string
+	for i, it := range items {
+		if it.Time > newest {
+			newest = it.Time
+		}
+		if i < 3 {
+			titles = append(titles, it.Title)
+		}
+	}
+	hint := strings.Join(titles, "; ")
+	if len(items) > 3 {
+		hint += fmt.Sprintf("; and %d more", len(items)-3)
+	}
+	return item{id + ":summary", items[0].Source, newest, plural(len(items), noun), hint + ".", link, nil}
+}
+
+// plural spells a count; noun is "one|many" when the plural is not noun+s.
+func plural(n int, noun string) string {
+	one, many, irregular := strings.Cut(noun, "|")
+	if !irregular {
+		many = one + "s"
+	}
+	if n == 1 {
+		return "1 " + one
+	}
+	return fmt.Sprintf("%d %s", n, many)
 }
 
 func (c *composer) following() []item {
@@ -331,23 +573,56 @@ func (c *composer) sharedApps(group string) []item {
 }
 
 func (c *composer) compose(now time.Time, owner, reader, group string) document {
-	needs := c.approvals(group)
-	var sections []section
+	// Every part is filled in parallel; parts sharing a section id are joined
+	// in order (Work = inbox, then todos).
+	// today is a summary (owner 2026-12-08): a part with several items
+	// becomes one line, its count and the first few titles, and the command
+	// that opens the full app or page. One item is already that line.
+	type part struct {
+		id, title string
+		fill      func() []item
+		noun      string
+		link      string
+	}
+	parts := []part{{"needs_you", "Needs you", func() []item { return c.approvals(group) }, "approval waiting|approvals waiting", "bashy approve list"}}
 	if group == "" {
-		inbox := c.inbox()
-		sections = []section{
-			{"needs_you", "Needs you", needs},
-			{"people", "People", c.people(reader)},
-			{"work", "Work", append(inbox, c.todos()...)},
-			{"following", "Following", c.following()},
-			{"apps", "Apps", c.apps()},
-		}
+		parts = append(parts,
+			part{"people", "People", func() []item { return c.people(reader) }, "conversation with new posts|conversations with new posts", "bashy chat read"},
+			part{"work", "Work", c.inbox, "", ""},
+			part{"work", "Work", func() []item { return c.todos("") }, "", ""},
+			part{"work", "Work", c.sprints, "", ""},
+			part{"following", "Following", c.following, "new post", "bashy feed read"},
+			part{"apps", "Apps", c.apps, "app", "bashy apps list"},
+		)
 	} else {
-		sections = []section{
-			{"needs_you", "Needs you", needs},
-			{"people", "People", c.teamBrief(group, reader)},
-			{"apps", "Apps", c.sharedApps(group)},
+		parts = append(parts,
+			part{"people", "People", func() []item { return c.teamBrief(group, reader) }, "conversation with new posts|conversations with new posts", "bashy meet list"},
+			part{"work", "Work", func() []item { return c.todos(group) }, "", ""},
+			part{"apps", "Apps", func() []item { return c.sharedApps(group) }, "shared app", "bashy share ls"},
+		)
+	}
+	filled := make([][]item, len(parts))
+	var wg sync.WaitGroup
+	for i, p := range parts {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			filled[i] = p.fill()
+		}()
+	}
+	wg.Wait()
+	for i, p := range parts {
+		if p.noun != "" && len(filled[i]) > 1 {
+			filled[i] = []item{summarize(p.id, p.noun, p.link, filled[i])}
 		}
+	}
+	var sections []section
+	for i, p := range parts {
+		if n := len(sections); n > 0 && sections[n-1].ID == p.id {
+			sections[n-1].Items = append(sections[n-1].Items, filled[i]...)
+			continue
+		}
+		sections = append(sections, section{p.id, p.title, filled[i]})
 	}
 	doc := document{
 		Schema: "dhnt.today/v1", Owner: owner, GeneratedAt: now, LastSeen: c.since,
@@ -416,6 +691,9 @@ func terminal(w io.Writer, doc document) {
 	if doc.Limited {
 		fmt.Fprintln(w, doc.LimitedReason)
 	}
+	if len(doc.Updating) > 0 {
+		fmt.Fprintf(w, "Still updating (shown from the last look): %s. Run bashy today again in a few seconds.\n", strings.Join(doc.Updating, ", "))
+	}
 	fmt.Fprintln(w, doc.CaughtUp)
 }
 
@@ -463,7 +741,7 @@ func saveState(path, value string) error {
 
 var groupName = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
 
-const usage = "Usage: bashy today [--group GROUP] [--json] | bashy today answer ID allow|deny [--json] | bashy today seen | bashy today install [--group GROUP [--host HOST] | --defaults-from GROUP]"
+const usage = "Usage: bashy today [--group GROUP] [--json | --html] | bashy today answer ID allow|deny [--json] | bashy today seen | bashy today install [--group GROUP [--host HOST] | --defaults-from GROUP]"
 
 func install(home, userHome, group, host string, calls func(...string) ([]byte, error)) error {
 	name := "today"
@@ -561,7 +839,7 @@ func seedApp(dir, path, home, userHome, group, host string) error {
 func run(args []string, w io.Writer, calls func(...string) ([]byte, error), now time.Time) error {
 	mode := "show"
 	var id, decision string
-	if len(args) > 0 && (args[0] == "install" || args[0] == "seen") {
+	if len(args) > 0 && (args[0] == "install" || args[0] == "seen" || args[0] == "refresh") {
 		mode, args = args[0], args[1:]
 	}
 	if len(args) > 0 && args[0] == "answer" {
@@ -573,6 +851,7 @@ func run(args []string, w io.Writer, calls func(...string) ([]byte, error), now 
 	flags := flag.NewFlagSet("today", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	asJSON := flags.Bool("json", false, "emit JSON")
+	asHTML := flags.Bool("html", false, "render the app's page.html")
 	group := flags.String("group", "", "team audience")
 	host := flags.String("host", "", "team host")
 	defaults := flags.String("defaults-from", "", "team app providing personal defaults")
@@ -586,6 +865,7 @@ func run(args []string, w io.Writer, calls func(...string) ([]byte, error), now 
 		(*defaults != "" && (!groupName.MatchString(*defaults) || *defaults == "today" || *group != "")) ||
 		(*host != "" && (mode != "install" || *group == "")) ||
 		(*defaults != "" && mode != "install") || (*asJSON && mode != "show" && mode != "answer") ||
+		(mode == "refresh" && *host != "") || (*asHTML && (*asJSON || mode != "show")) ||
 		(mode == "answer" && *group != "") {
 		return errors.New("invalid arguments. Run bashy today --help")
 	}
@@ -636,27 +916,71 @@ func run(args []string, w io.Writer, calls func(...string) ([]byte, error), now 
 	case !os.IsNotExist(err):
 		return fmt.Errorf("%w. Check permissions and run bashy today", err)
 	}
-	c := composer{run: calls, since: since}
 	if mode == "answer" {
+		c := composer{run: calls, since: since}
 		return c.applyAnswer(w, id, decision, *asJSON)
 	}
-	owner := "owner"
-	if data, err := calls("profile", "show", "--json"); err == nil {
-		var profile struct{ Profile struct{ ID string } }
-		if json.Unmarshal(data, &profile) == nil && profile.Profile.ID != "" {
-			owner = profile.Profile.ID
+	cacheDir := filepath.Join(markDir, "cache")
+	reads := &fastReads{run: calls, dir: cacheDir, reads: map[string]*pendingRead{}}
+	if mode == "refresh" {
+		release, ok := refreshLock(cacheDir)
+		if !ok {
+			return nil // another refresh is already bringing the cache up to date
 		}
+		defer release()
+		reads.deadline = time.Now().Add(time.Minute)
+	} else {
+		budget := readBudget
+		if v, err := time.ParseDuration(os.Getenv("BASHY_TODAY_READ_BUDGET")); err == nil && v > 0 {
+			budget = v // a slow host or a test that compares two looks
+		}
+		reads.deadline = time.Now().Add(budget)
 	}
+	c := composer{run: reads.call, since: since}
+	reads.start("profile", "show", "--json") // in parallel with the sections
 	reader := os.Getenv("BASHY_AGENT")
 	if reader == "" {
 		reader = "owner"
 	}
-	doc := c.compose(now, owner, reader, *group)
+	doc := c.compose(now, "owner", reader, *group)
+	if data, err := reads.call("profile", "show", "--json"); err == nil {
+		var profile struct{ Profile struct{ ID string } }
+		if json.Unmarshal(data, &profile) == nil && profile.Profile.ID != "" {
+			doc.Owner = profile.Profile.ID
+		}
+	}
+	if mode == "refresh" {
+		return nil
+	}
+	if late := reads.late(); len(late) > 0 {
+		doc.Updating = late
+		spawnRefresh(*group)
+	}
 	if *asJSON {
 		return json.NewEncoder(w).Encode(doc)
 	}
+	if *asHTML {
+		return page(w, doc)
+	}
 	terminal(w, doc)
 	return nil
+}
+
+// page renders the today app's own page.html with the document. It is the
+// whole web view: dhnt.io frames it as sent, so a person changes their page
+// by shaping or replacing page.html (or registering their own today), never
+// by a hub release.
+func page(w io.Writer, doc document) error {
+	dir := os.Getenv("BASHY_TODAY_TEMPLATE_DIR")
+	path := filepath.Join(dir, "page.html")
+	if dir == "" {
+		return errors.New("no today app folder. Run bashy today from its registration (bashy commands show today)")
+	}
+	tmpl, err := template.ParseFiles(path)
+	if err != nil {
+		return fmt.Errorf("%w. Restore page.html with bashy-defaults merge, or shape it with bashy shape wish today", err)
+	}
+	return tmpl.Execute(w, doc)
 }
 
 func main() {

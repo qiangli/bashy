@@ -23,3 +23,9 @@ On a console with the team app available, run
 `bashy today install --defaults-from GROUP` to use that team's view
 preferences for fields you leave unset. Team members reach the team app
 through the existing team-space address.
+
+Work shows the count of new open todos and how many of them are blocked,
+with the command for the full list. The personal command keeps the usual
+`bashy todo` scope based on where you run it. The personal web app runs from
+the owner's home. Team Today reads only `bashy todo --app tasks-GROUP list`.
+See [Tasks](../board/tasks/README.md) for the shapeable board.
