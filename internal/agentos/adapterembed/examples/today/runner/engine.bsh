@@ -1144,7 +1144,10 @@ func pushToday(home, userHome string, html, heartbeat bool, calls func(...string
 				Required string   `json:"required_scope"`
 			}
 			if json.Unmarshal(response, &refusal) == nil && refusal.Code == "insufficient_scope" {
-				return "", fmt.Errorf("the hub refused the push: this outpost's hub token was issued before the %s scope existed (it holds %s). The account owner catches it up once: sign in to %s, open Hosts and choose Refresh scopes (or re-pair this machine with outpost pair); then run bashy today push", refusal.Required, strings.Join(refusal.Granted, ","), base)
+				if slices.Contains(refusal.Granted, "host") && !slices.Contains(refusal.Granted, refusal.Required) && len(refusal.Granted) == 1 {
+					return "", fmt.Errorf("the hub refused the push: it does not yet accept this outpost's pair-once host token for today (the token holds host; the hub asked for %s). The fix is on the hub side and arrives with its next release; nothing on this machine changes it. Until then today is read on this machine with bashy today, and chat still arrives every minute. Retry with bashy today push after the hub update", refusal.Required)
+				}
+				return "", fmt.Errorf("the hub refused the push: this outpost's hub token was issued before the %s scope existed (it holds %s). The account owner catches it up once: sign in to %s, open Outposts and choose Refresh scopes (or re-pair this machine with outpost pair); then run bashy today push", refusal.Required, strings.Join(refusal.Granted, ","), base)
 			}
 		}
 		if resp.StatusCode < 200 || resp.StatusCode >= 300 {

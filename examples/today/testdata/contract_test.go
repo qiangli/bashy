@@ -162,7 +162,7 @@ func TestPushInsufficientScopeNamesRefresh(t *testing.T) {
 	render := func(args ...string) ([]byte, error) { return []byte(`{"schema":"dhnt.today/v1"}`), nil }
 	var out bytes.Buffer
 	err := run([]string{"push"}, &out, render, time.Now())
-	if err == nil || !strings.Contains(err.Error(), "content:write") || !strings.Contains(err.Error(), "Refresh scopes") || strings.Contains(err.Error(), "outpost check") {
+	if err == nil || !strings.Contains(err.Error(), "content:write") || !strings.Contains(err.Error(), "pair-once host token") || strings.Contains(err.Error(), "outpost check") || strings.Contains(err.Error(), "Refresh scopes") {
 		t.Fatalf("insufficient scope error = %v", err)
 	}
 }
