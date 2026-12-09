@@ -14,12 +14,8 @@ github.com/hexops/gotextdiff v1.0.3 h1:gitA9+qJrrTCsiCl7+kh75nPqQt1cx4ZkudSTLoUq
 github.com/hexops/gotextdiff v1.0.3/go.mod h1:pSWU5MAI3yDq+fZBTazCSJysOMbxWL1BSow5/V2vxeg=
 github.com/microcosm-cc/bluemonday v1.0.27 h1:MpEUotklkwCSLeH+Qdx1VJgNqLlpY2KXwXFM08ygZfk=
 github.com/microcosm-cc/bluemonday v1.0.27/go.mod h1:jFi9vgW+H7c3V0lb6nR74Ib/DIB5OBs92Dimizgw2cA=
-github.com/qiangli/bashy/examples/desk/chart v0.1.5 h1:R2LCCo8P+5mZEqHsY8YttJJcj2iiNeHfIW7Aw6Tvf70=
-github.com/qiangli/bashy/examples/desk/chart v0.1.5/go.mod h1:/jOENjCjHzCRiSvSZGpfetagItfk43CjjO1gjk5SJiU=
 github.com/qiangli/bashy/examples/desk/chart v0.1.6 h1:aKnG4nhbagZzfTEa33ybt/n10jBDPM6FP8Ob04Yt8T4=
 github.com/qiangli/bashy/examples/desk/chart v0.1.6/go.mod h1:ZsuKtiv+IzDpCZf5XNu1/NyyeBlO6R5LRRiV5Omlzmc=
-github.com/qiangli/bashy/examples/desk/kit v0.5.0 h1:m+U1EUS8DQhSWIPt74dGEzaVfJL9Vj0pXuOWbPOtyV4=
-github.com/qiangli/bashy/examples/desk/kit v0.5.0/go.mod h1:su+lTUIe8p0MNo8cmSOXRC5r9TLtqJHpnLB5+RgSWpE=
 github.com/qiangli/bashy/examples/desk/kit v0.5.1 h1:yQpYl/h/0G73a94SybjfYBNHpxNUfBE7J0wHKV4ydx0=
 github.com/qiangli/bashy/examples/desk/kit v0.5.1/go.mod h1:su+lTUIe8p0MNo8cmSOXRC5r9TLtqJHpnLB5+RgSWpE=
 github.com/yuin/goldmark v1.8.2 h1:kEGpgqJXdgbkhcOgBxkC0X0PmoPG1ZyoZ117rDVp4zE=
