@@ -22,12 +22,14 @@ package, a sibling bashy module, or a yoke/coreutils command package.
 Fast (< 3 s each). Run it with
 `cd <dir> && GOWORK=off GOTOOLCHAIN=go1.27.4 go test -run TestStandaloneDeps .`
 
-## Go apps (standalone `main` packages) — 19
+## Go apps (standalone `main` packages) — 20
 
 | Main package | Disposition | Adapter / reason |
 |---|---|---|
 | `brainstorm/server` | converted (pre-existing adapter) | `brainstorm/brainstorm.bsh` builds `server/` GOWORK=off; deps test added |
 | `calendar` | converted (pre-existing) | `calendar/calendar.bsh`; deps test added |
+| `site-check` | converted | `site-check/site-check.bsh` builds the standalone passive review and ownership proof command |
+
 | `clip/server` | converted (pre-existing) | `clip/clip.bsh`; deps test added |
 | `desk/chart` | converted (pre-existing) | `desk/chart/chart.bsh`; deps test added |
 | `desk/form/server` | converted (pre-existing) | `desk/form/form.bsh`; deps test added |

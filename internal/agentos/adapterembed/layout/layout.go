@@ -191,6 +191,10 @@ func Companions(scriptPath string, data []byte) []Companion {
 		}
 	case "examples/toolbox/toolbox.bsh":
 		files = append(files, Companion{Embedded: "bin/toolbox", Runtime: "bin/toolbox", Executable: true})
+	case "examples/site-check/site-check.bsh":
+		for _, name := range []string{"go.mod", "main.go", "passive.go"} {
+			files = append(files, Companion{Embedded: name + ".embed", Runtime: name})
+		}
 	case "examples/shaping/profile-page/profile-page.bsh":
 		files = append(files, Companion{Embedded: "layout.yaml", Runtime: "layout.yaml"})
 	case "examples/record/record.bsh":
