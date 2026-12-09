@@ -30,6 +30,8 @@ import (
 
 type gatewayPlanKey struct{}
 type gatewayPlan struct {
+	admitted     []string // exact approve-group argv for this preview or settled approval
+	preview      bool
 	networkGated bool // single request, set by the typed handler after an offline cache miss
 	audit        func(yokemcp.Record)
 	table        *gatewaypolicy.Table
@@ -66,7 +68,7 @@ func (p *gatewayPlan) registered(name string) *yokemcp.RegisteredCommand {
 
 func (p *gatewayPlan) classify(argv []string) (group string, effects []string) {
 	name := argv[0]
-	if name == "bashy" || strings.ContainsAny(name, `/\`) {
+	if name == "gateway" || name == "bashy" || strings.ContainsAny(name, `/\`) {
 		return "", nil
 	}
 	if p.external(name) {
@@ -138,6 +140,30 @@ func gatewayGroupGate(policy *yokemcp.Policy) mcpsdk.Middleware {
 					res.StructuredContent = yokemcp.RunToolOutput{ExitCode: 126, Stderr: msg}
 				}
 			}
+			if group == "approve" && res != nil {
+				if _, ok := res.StructuredContent.(yokemcp.Gated); ok {
+					in.Dir, err = filepath.Abs(in.Dir)
+					if err != nil {
+						return mcpGatewayRefusal("gateway directory unavailable; choose an absolute working directory"), nil
+					}
+					info, err := p.describe(ctx, in)
+					if err != nil {
+						return mcpGatewayRefusal(err.Error()), nil
+					}
+					if call.Extra != nil {
+						h := call.Extra.Header
+						if err := rememberGatewayInput(h.Get(mcpGatewayTaskHeader), h.Get(mcpGatewayKeyHeader), in, info.Digest); err != nil {
+							return mcpGatewayRefusal(err.Error()), nil
+						}
+					}
+					res.StructuredContent = struct {
+						yokemcp.Gated
+						Plan   string `json:"plan"`
+						Digest string `json:"digest"`
+					}{res.StructuredContent.(yokemcp.Gated), info.Plan, info.Digest}
+					res.Content[0].(*mcpsdk.TextContent).Text += "\n" + info.Plan
+				}
+			}
 			if res != nil {
 				if policy.Audit != nil {
 					exit := 126
@@ -189,7 +215,7 @@ func gatewayGroupGate(policy *yokemcp.Policy) mcpsdk.Middleware {
 func (p *gatewayPlan) run(ctx context.Context, in yokemcp.RunToolInput) (yokemcp.RunToolOutput, error) {
 	argv := gatewayArgv(in)
 	group, effects := p.classify(argv)
-	if group != "allow" && group != "audit" {
+	if group != "allow" && group != "audit" && !(group == "approve" && slices.Equal(argv, p.admitted)) {
 		return yokemcp.RunToolOutput{}, fmt.Errorf("gateway group %q cannot execute %q; run it at the machine", group, argv[0])
 	}
 	// The group table grants the baseline effect ceiling. A name override
@@ -211,6 +237,7 @@ func (p *gatewayPlan) run(ctx context.Context, in yokemcp.RunToolInput) (yokemcp
 	if err != nil {
 		return yokemcp.RunToolOutput{}, err
 	}
+	ctx = context.WithValue(ctx, gatewayPlanKey{}, p)
 	ctx = advice.WithCap(advice.WithVouch(ctx, effects), cap)
 	var out, errout bytes.Buffer
 	opts := []interp.RunnerOption{interp.Env(expand.ListEnviron("PATH=")), interp.StdIO(strings.NewReader(in.Stdin), &out, &errout), interp.ExecHandlers(dag.CapExecHandler(), p.dispatch(in))}
@@ -249,7 +276,7 @@ func (p *gatewayPlan) dispatch(in yokemcp.RunToolInput) func(interp.ExecHandlerF
 			}
 			group, eff := p.classify(args)
 			hc := interp.HandlerCtx(ctx)
-			if res := gatewayDenied(args[0], group, eff); res != nil {
+			if res := gatewayDenied(args[0], group, eff); res != nil && !(group == "approve" && slices.Equal(args, p.admitted)) {
 				fmt.Fprintln(hc.Stderr, res.Content[0].(*mcpsdk.TextContent).Text)
 				if group == "" || group == "undeclared" {
 					return interp.ExitStatus(127)
@@ -261,6 +288,9 @@ func (p *gatewayPlan) dispatch(in yokemcp.RunToolInput) func(interp.ExecHandlerF
 			leaf.Name, leaf.Args, leaf.Dir = args[0], args[1:], hc.Dir
 			var stdout, stderr string
 			var exit int
+			if p.preview {
+				return p.previewLeaf(ctx, leaf, eff, env)
+			}
 			if p.external(leaf.Name) {
 				stdout, stderr, exit = p.runContained(ctx, leaf)
 			} else if cmd := p.registered(leaf.Name); cmd != nil {

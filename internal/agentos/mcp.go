@@ -589,8 +589,12 @@ var mcpTypedCalls = map[string]func() yokemcp.RegisteredCommand{
 // Keep the transport's single call record in the same hash-chained audit as
 // shell dispatch. Action identifies the MCP tool; Binary identifies its command.
 func mcpAudit() func(yokemcp.Record) {
+	return mcpAuditFor(auditActor())
+}
+
+func mcpAuditFor(actor audit.Actor) func(yokemcp.Record) {
 	writer := newAuditWriter()
-	actor, host := auditActor(), auditHost()
+	host := auditHost()
 	return func(r yokemcp.Record) {
 		if writer == nil {
 			data, _ := json.Marshal(r)

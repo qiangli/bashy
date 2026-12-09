@@ -559,6 +559,11 @@ var frontDoorObserving atomic.Bool
 // the private exit signal only delays process exit until observers have seen
 // the real status.
 func Dispatch() {
+	// The conductor owns this protocol. Common options inside the literal argv
+	// must never be consumed by shaped or formatted front-door dispatch.
+	if len(os.Args) > 2 && os.Args[1] == "gateway" && (os.Args[2] == "run" || os.Args[2] == "plan") {
+		os.Exit(dispatchGateway(context.Background(), os.Args[2:], os.Stdout, os.Stderr))
+	}
 	// Ollama v0.21.2 starts its inference subprocess by re-executing
 	// os.Executable() with argv[1] == "runner". Handle that protocol before
 	// shell/front-door dispatch so it reaches only the runner embedded in this

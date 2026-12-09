@@ -633,3 +633,39 @@ func TestGatewayTodayAuditedAndChildFindsBashy(t *testing.T) {
 		t.Fatalf("child env BASHY_SELF=%q BASHY_EXE=%q", self, exe)
 	}
 }
+
+func TestGatewaySyncCopyApproval(t *testing.T) {
+	ctx, connect := mcpOutpostGatewayServer(t, "")
+	dir := t.TempDir()
+	for _, changed := range []bool{false, true} {
+		key := fmt.Sprintf("copy-%t", changed)
+		src, dst := "A", key
+		if err := os.WriteFile(filepath.Join(dir, src), []byte("first"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		result := mcpSessionCall(t, ctx, connect(mcpGatewayTransport{key, key}), "run_tool", map[string]any{"name": "cp", "args": []string{src, dst}, "dir": dir})
+		data, _ := json.Marshal(result.StructuredContent)
+		var plan gatewayDescription
+		if err := json.Unmarshal(data, &plan); err != nil || plan.Digest == "" || !strings.Contains(plan.Plan, "copy from") || !strings.Contains(plan.Plan, dst) {
+			t.Fatalf("missing copy plan: %s", data)
+		}
+		if _, err := os.Stat(filepath.Join(dir, dst)); !os.IsNotExist(err) {
+			t.Fatal("copy ran during preview")
+		}
+		if changed {
+			if err := os.WriteFile(filepath.Join(dir, src), []byte("other"), 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		var out, errout bytes.Buffer
+		code := dispatchGateway(ctx, []string{"run", "--caller", "member", "--task", key, "--key", key, "--approved-plan", plan.Digest, "--", "cp", src, dst}, &out, &errout)
+		copied, err := os.ReadFile(filepath.Join(dir, dst))
+		if changed {
+			if code != 126 || !strings.Contains(errout.String(), "the plan changed; ask again") || !os.IsNotExist(err) {
+				t.Fatalf("changed: %d %q %v", code, &errout, err)
+			}
+		} else if code != 0 || err != nil || string(copied) != "first" {
+			t.Fatalf("approved: %d %q %v", code, &errout, err)
+		}
+	}
+}
