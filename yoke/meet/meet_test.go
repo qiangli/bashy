@@ -71,7 +71,7 @@ func TestStandaloneHelpAndDeps(t *testing.T) {
 	if out.Len() == 0 {
 		t.Fatalf("meet --help produced empty stdout")
 	}
-	adapter.AssertStandaloneDeps(t, "meet", "github.com/qiangli/bashy/yoke/internal/commswire")
+	adapter.AssertStandaloneDeps(t, "meet", "github.com/qiangli/bashy/yoke/internal/commswire", "github.com/qiangli/bashy/yoke/pkg/chatmark", "github.com/qiangli/bashy/yoke/internal/commandcobra")
 }
 
 func TestWireMeetInstallsEverySeam(t *testing.T) {

@@ -475,12 +475,12 @@ func (c *composer) brief(id, name, reader string, shared bool) []item {
 			return row.text("to") != "" || readField[bool](row, "directed")
 		})
 	}
-	return c.conversation("meet", id, name, "bashy meet brief "+quote(id)+" --as "+quote(reader), events)
+	return c.conversation("meet", id, name, "bashy meet brief "+quote(id)+" --as "+quote(reader)+" --all", events)
 }
 
 func (c *composer) conversation(source, id, name, next string, events []record) []item {
 	var newest time.Time
-	var summaries []string
+	count, onBehalf := 0, 0
 	for _, e := range events {
 		at, err := time.Parse(time.RFC3339Nano, e.text("ts"))
 		if err != nil || !at.After(c.since) || e.text("text") == "" || isWire(e.text("text")) {
@@ -489,9 +489,12 @@ func (c *composer) conversation(source, id, name, next string, events []record) 
 		if at.After(newest) {
 			newest = at
 		}
-		summaries = append(summaries, e.text("text"))
+		count++
+		if strings.HasPrefix(e.text("text"), "[Agent on behalf of ") {
+			onBehalf++
+		}
 	}
-	if len(summaries) == 0 {
+	if count == 0 {
 		return nil
 	}
 	prefix := source
@@ -499,8 +502,8 @@ func (c *composer) conversation(source, id, name, next string, events []record) 
 		prefix = "room"
 	}
 	return []item{{prefix + ":" + id, source, newest.Format(time.RFC3339Nano),
-		fmt.Sprintf("%s: %d new posts", name, len(summaries)),
-		strings.Join(summaries, " "), next, nil}}
+		fmt.Sprintf("%s: %s", name, plural(count, "new post")),
+		plural(onBehalf, "on-behalf reply|on-behalf replies") + ". Open the conversation for the full record.", next, nil}}
 }
 
 func (c *composer) people(reader string) []item {
@@ -768,7 +771,7 @@ func (c *composer) compose(now time.Time, owner, reader, group string) document 
 	parts := []part{{"needs_you", "Needs you", func() []item { return c.approvals(group) }, "approval waiting|approvals waiting", "bashy approve list"}}
 	if group == "" {
 		parts = append(parts,
-			part{"people", "People", func() []item { return c.people(reader) }, "conversation with new posts|conversations with new posts", "bashy chat read"},
+			part{"people", "People", func() []item { return c.people(reader) }, "", ""},
 			part{"work", "Work", c.inbox, "", ""},
 			part{"work", "Work", func() []item { return c.todos("") }, "", ""},
 			part{"work", "Work", c.sprints, "", ""},

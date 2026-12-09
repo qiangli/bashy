@@ -38,6 +38,27 @@ TEAM-parents in family, and shared with everyone who shapes in friends
 For a policy choice use P3, supplying the applicable styles as options.
 
     bashy approve request --kind decision --title "Which working style?" --option family:Family --option friends:Friends --recommend family
+
+Family chat by intent: resolve the person's intended recipient from their
+existing contacts; ask if the name is ambiguous. "Tell Mom I will be late":
+
+    bashy chat send --on-behalf-of 'Alex' 'Mom' 'I will be late'
+    bashy meet tell ROOM --on-behalf-of 'Alex' 'Saturday is free'
+    bashy chat read 'Mom'
+    bashy meet brief ROOM --as AGENT
+    bashy today --group family --json
+
+The authenticated agent remains the sender. The visible on-behalf mark is
+part of the room record, not permission. Direct personal sends keep working
+without the flag. Agents mark routine replies within the family's agreed
+boundary. Outside it, use bashy approve request and wait for the person;
+their own vendor-assistant chat is sufficient for their decision.
+The family style in styles/family.yaml retains team editing and shaping,
+with parent approval. It grants no extra permission to disclose calendars,
+spend money or commit another member. Keep plans, lists and photos in the
+family's app and send references. Today shows counts and the command to
+the full record. Translate when asked; shape personal or family details
+with bashy shape wish, preview, approve and undo. Other families are unchanged.
 ~~~
 fail() { echo "team-space: $*" >&2; exit 1; }
 usage() { fail "invalid arguments. Run team-space --help for the step and its inputs."; }

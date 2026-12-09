@@ -216,10 +216,10 @@ func TestContactChatAcrossOutposts(t *testing.T) {
 	if err != nil || strings.Count(out, body) != 1 {
 		t.Fatalf("recipient inbox after a second pull = %q, %v", out, err)
 	}
-	ok("chat", "send", "p-sender", "reply through same circle")
+	ok("chat", "send", "--on-behalf-of", "Alex", "p-sender", "reply through same circle")
 
 	selectHost(senderHost)
-	if got := parity("chat_read", map[string]any{}, "chat", "read"); strings.Count(got, "reply through same circle") != 1 || strings.Count(got, body) != 1 {
+	if got := parity("chat_read", map[string]any{}, "chat", "read"); strings.Count(got, "[Agent on behalf of Alex] reply through same circle") != 1 || strings.Count(got, body) != 1 {
 		t.Fatalf("read did not pull the reply into the existing room: %q", got)
 	}
 	ok("member", "rm", peer)
