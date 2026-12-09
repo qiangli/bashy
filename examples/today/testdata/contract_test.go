@@ -2,8 +2,12 @@ package main
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -48,6 +52,99 @@ func fake(args ...string) ([]byte, error) {
 		return nil, fmt.Errorf("unexpected fake call %v", args)
 	}
 	return []byte(out), nil
+}
+
+func TestPushUsesPairedHubDigestAndRetryAfter(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("BASHY_HOME", filepath.Join(home, ".bashy"))
+	var requests int
+	var sleeps []time.Duration
+	hub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests++
+		if r.Method != http.MethodPut || r.URL.Path != "/api/v1/content/today" || r.Header.Get("Authorization") != "Bearer paired-token" {
+			t.Fatalf("request = %s %s auth=%q", r.Method, r.URL.Path, r.Header.Get("Authorization"))
+		}
+		var in struct {
+			ContentType string          `json:"content_type"`
+			Body        json.RawMessage `json:"body"`
+			Digest      string          `json:"digest"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+			t.Fatal(err)
+		}
+		var body []byte
+		if in.ContentType == "application/json" {
+			body = in.Body
+		} else {
+			var text string
+			if err := json.Unmarshal(in.Body, &text); err != nil {
+				t.Fatal(err)
+			}
+			body = []byte(text)
+		}
+		sum := sha256.Sum256(body)
+		if in.Digest != hex.EncodeToString(sum[:]) || in.Digest != strings.ToLower(in.Digest) {
+			t.Fatalf("digest %q does not match %q", in.Digest, body)
+		}
+		if requests == 1 {
+			w.Header().Set("Retry-After", "2")
+			http.Error(w, `{"error":"slow down","fix":"retry"}`, http.StatusTooManyRequests)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, `{"changed":true}`)
+	}))
+	defer hub.Close()
+	config := filepath.Join(home, ".config", "outpost")
+	if err := os.MkdirAll(config, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(config, "agent.json"), []byte(fmt.Sprintf(`{"cloudbox":{"portal_url":%q,"token":"paired-token"}}`, hub.URL)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	oldClient, oldSleep := pushHTTPClient, pushSleep
+	pushHTTPClient = hub.Client()
+	pushSleep = func(d time.Duration) { sleeps = append(sleeps, d) }
+	defer func() { pushHTTPClient, pushSleep = oldClient, oldSleep }()
+	render := func(args ...string) ([]byte, error) {
+		if strings.Join(args, " ") == "today --json" {
+			return []byte(`{"schema":"dhnt.today/v1"}` + "\n"), nil
+		}
+		return nil, fmt.Errorf("unexpected call: %v", args)
+	}
+	var out bytes.Buffer
+	if err := run([]string{"push"}, &out, render, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if requests != 2 || !reflect.DeepEqual(sleeps, []time.Duration{2 * time.Second}) || !strings.HasPrefix(out.String(), "pushed ") {
+		t.Fatalf("requests=%d sleeps=%v out=%q", requests, sleeps, out.String())
+	}
+	out.Reset()
+	if err := run([]string{"push"}, &out, render, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if requests != 2 || !strings.HasPrefix(out.String(), "unchanged ") {
+		t.Fatalf("unchanged contacted hub: requests=%d out=%q", requests, out.String())
+	}
+	out.Reset()
+	if err := run([]string{"push", "--heartbeat"}, &out, render, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if requests != 3 {
+		t.Fatalf("heartbeat requests=%d", requests)
+	}
+}
+
+func TestPushHTMLAndMissingPairingNameFix(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("BASHY_HOME", filepath.Join(home, ".bashy"))
+	render := func(args ...string) ([]byte, error) { return []byte("<main>Today</main>"), nil }
+	var out bytes.Buffer
+	if err := run([]string{"push", "--html"}, &out, render, time.Now()); err == nil || !strings.Contains(err.Error(), "bashy outpost check") {
+		t.Fatalf("missing pairing error = %v", err)
+	}
 }
 
 func sameShape(t *testing.T, actual, fixture any) {
