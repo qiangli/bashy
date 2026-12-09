@@ -121,6 +121,7 @@ var starterFiles = map[string]struct{ data, code string }{
 	"storefront.bsh":   {"catalog.json", "pickup.go"},
 	"professional.bsh": {"practice.json", "agent.go"},
 	"household.bsh":    {"household.json", ""},
+	"club.bsh":         {"club.json", "agent.go"},
 }
 
 // Companions lists files that must travel with a mirrored script.
@@ -146,7 +147,7 @@ func Companions(scriptPath string, data []byte) []Companion {
 		files = append(files, Companion{Embedded: "main.go.embed", Runtime: "main.go"})
 
 	case "examples/artisan/artisan.bsh", "examples/storefront/storefront.bsh", "examples/professional/professional.bsh",
-		"examples/household/household.bsh":
+		"examples/household/household.bsh", "examples/club/club.bsh":
 		// Starter apps: the whole source travels so install can register
 		// it as a shaped app. Go sources and go.mod stay data in the mirror.
 		own := starterFiles[path.Base(scriptPath)]

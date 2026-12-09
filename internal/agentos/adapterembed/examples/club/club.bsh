@@ -1,0 +1,224 @@
+#!/usr/bin/env -S bashy --bashsharp
+~~~skill as guide
+---
+name: club
+description: Install, run and use the club starter, for a running club, parents' group or small nonprofit with events, RSVPs, members and announcements.
+---
+Run `bashy club install` to register the starter as a shaped app named
+`club`, then open it with `bashy app` and shape it with
+`bashy shape wish club "WISH"`. Run `bashy club source DIR` to copy the
+starter to DIR to build and run it yourself.
+
+Every other verb talks to the running server at `--url URL` (default
+`$CLUB_URL`, else http://127.0.0.1:8094).
+
+As a visitor or member (or their agent): `bashy club show [--json]` prints
+the club, news and upcoming events with spots left; `bashy club events
+[--json]` lists the events with their ids;
+`bashy club join --name NAME --contact CONTACT` joins;
+`bashy club rsvp EVENT-ID [--cancel] --contact CONTACT` answers for a member
+(default contact `$CLUB_CONTACT`) and prints the RSVP's receipt.
+
+As the organizer: `bashy club organizer [--json]` shows members, events
+with who is going, and announcements;
+`bashy club event add TITLE --date YYYY-MM-DD [--time HH:MM] [--place PLACE] [--capacity N] [--note TEXT] [--id ID]`,
+`bashy club event remove ID`, `bashy club announcement add TEXT [--id ID]`,
+`bashy club announcement remove ID`,
+`bashy club member add --name NAME --contact CONTACT` and
+`bashy club member remove ID`. These sign in with `CLUB_PASSCODE`, or with
+the passcode on standard input when given `--passcode-stdin` (the way to
+pass it over MCP). Adding without `--id` makes one from the entry, so
+repeating the same add does not add it twice.
+~~~
+fail() { printf 'club: %s\n' "$1" >&2; exit 1; }
+runner=${BASH:-${BASHY_SELF:-bashy}}
+files=(go.mod shaped.json site.json starter.yaml spec/dag.md
+    cmd/server/main.go cmd/server/agent.go cmd/server/main_test.go cmd/server/cli_test.go
+    cmd/server/pages.html cmd/server/club.json)
+url=${CLUB_URL:-http://127.0.0.1:8094}
+contact=${CLUB_CONTACT:-}
+json= cancel= name= id= date= time= place= capacity= note=
+args=()
+value() { [ "$#" -ge 2 ] || fail "Give $1 a value. Run bashy club --help for the verbs."; }
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        --url) value "$@"; url=$2; shift 2 ;;
+        --url=*) url=${1#--url=}; shift ;;
+        --json) json=1; shift ;;
+        --cancel) cancel=1; shift ;;
+        --passcode-stdin) IFS= read -r CLUB_PASSCODE || [ -n "$CLUB_PASSCODE" ] ||
+            fail 'Write the passcode on standard input when using --passcode-stdin.'; shift ;;
+        --name) value "$@"; name=$2; shift 2 ;;
+        --contact) value "$@"; contact=$2; shift 2 ;;
+        --id) value "$@"; id=$2; shift 2 ;;
+        --date) value "$@"; date=$2; shift 2 ;;
+        --time) value "$@"; time=$2; shift 2 ;;
+        --place) value "$@"; place=$2; shift 2 ;;
+        --capacity) value "$@"; capacity=$2; shift 2 ;;
+        --note) value "$@"; note=$2; shift 2 ;;
+        *) args+=("$1"); shift ;;
+    esac
+done
+set -- "${args[@]}"
+here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd) || fail 'Run bashy-defaults apply to restore the club starter.'
+
+copy_to() {
+    local f
+    for f in "${files[@]}"; do
+        mkdir -p -- "$1/$(dirname -- "$f")" && cp -- "$here/$f" "$1/$f" ||
+            fail 'Run bashy-defaults apply to restore the club starter, then retry.'
+    done
+}
+
+# form KEY VALUE... prints a URL-encoded form body.
+form() {
+    local body= encoded
+    while [ "$#" -gt 1 ]; do
+        encoded=$("$runner" jq -rn --arg v "$2" '$v|@uri') || fail 'Could not encode the request. Check bashy jq.'
+        body+="${body:+&}$1=$encoded"
+        shift 2
+    done
+    printf '%s' "$body"
+}
+
+# post PATH BODY sends a visitor form and prints the server's answer; a
+# refusal is shown as the error, since the server says how to fix it.
+post() {
+    local out
+    out=$("$runner" fetch --json=false -f -X POST -H 'Content-Type: application/x-www-form-urlencoded' -d "$2" "$url$1" 2>/dev/null) ||
+        fail "${out:-No club server answered at $url. Check that it runs there, or pass --url.}"
+    printf '%s\n' "$out"
+}
+
+public() {
+    "$runner" fetch --json=false -f "$url/club.json" 2>/dev/null ||
+        fail "No club at $url. Check that the server runs there, or pass --url."
+}
+
+signin() {
+    [ -n "${CLUB_PASSCODE:-}" ] || fail 'Set CLUB_PASSCODE, or pass --passcode-stdin with the passcode on standard input, then retry.'
+}
+
+# organize KIND ACTION JSON posts one organizer change and prints its message.
+organize() {
+    local out msg
+    signin
+    out=$("$runner" fetch --json=false -u "organizer:$CLUB_PASSCODE" -X POST -H 'Content-Type: application/json' -d "$3" "$url/organizer/api/$1/$2" 2>/dev/null) ||
+        fail "The club at $url did not answer. Check that the server runs there (--url)."
+    msg=$(printf '%s' "$out" | "$runner" jq -r '.message // empty' 2>/dev/null)
+    [ -n "$msg" ] || fail "${out:-The club refused the change.} Check that the passcode matches."
+    if printf '%s' "$out" | "$runner" jq -e '.result == null' >/dev/null 2>&1; then
+        fail "$msg"
+    fi
+    if [ -n "$json" ]; then printf '%s\n' "$out"; else printf '%s\n' "$msg"; fi
+}
+
+# body KEY VALUE... prints a JSON object of the non-empty pairs; capacity is
+# a number.
+body() {
+    local filter='{}' a=()
+    while [ "$#" -gt 1 ]; do
+        a+=(--arg "$1" "$2")
+        if [ "$1" = capacity ]; then
+            filter+=" + (if \$$1 == \"\" then {} else {\"$1\": (\$$1 | tonumber)} end)"
+        else
+            filter+=" + (if \$$1 == \"\" then {} else {\"$1\": \$$1} end)"
+        fi
+        shift 2
+    done
+    "$runner" jq -cn "${a[@]}" "$filter"
+}
+
+auto_id() {
+    [ -n "$id" ] && { printf '%s' "$id"; return; }
+    printf '%s\n' "$@" | "$runner" sha256sum | cut -c1-16
+}
+
+case "${1:-help}" in
+    help|--help|-h)
+        printf '%s\n' 'Usage: bashy club install [APP] | source DIR | show | events | join --name NAME --contact CONTACT | rsvp EVENT-ID [--cancel] --contact CONTACT | organizer | event add|remove ... | announcement add|remove ... | member add|remove ...  [--url URL] [--passcode-stdin] [--json]. Run bashy skill show club for every option.'
+        ;;
+    install)
+        app=${2:-club}
+        [[ $app =~ ^[a-z][a-z0-9-]{0,62}$ ]] || fail 'Use an app name of lowercase letters, digits and dashes, as in bashy club install running-club.'
+        stage=$(mktemp -d) || fail 'Check temporary directory permissions and retry bashy club install.'
+        trap 'rm -rf -- "$stage"' EXIT
+        copy_to "$stage"
+        "$runner" app add "$app" --type shaped --source "$stage" --label 'Club' ||
+            fail "Run bashy app show $app to check the existing registration, then retry bashy club install."
+        ;;
+    source)
+        [ -n "${2:-}" ] || fail 'Name a new directory, as in bashy club source ./running-club.'
+        [ ! -e "$2" ] || fail "$2 already exists. Choose a new directory."
+        copy_to "$2"
+        printf '%s\n' "Copied the club starter to $2. Edit cmd/server/club.json, then run bashy dag -f spec/dag.md build there."
+        ;;
+    show)
+        out=$(public) || exit 1
+        if [ -n "$json" ]; then
+            printf '%s\n' "$out"
+        else
+            printf '%s\n' "$out" | "$runner" jq -r '"\(.name): \(.about)", "\(.members) members. \(.dues_note)",
+                (if (.announcements | length) > 0 then "News:", (.announcements[] | "  \(.at)  \(.text)") else empty end),
+                "Upcoming:", (.events[] | "  \(.id)  \(.date) \(.time // "")  \(.title)\(if .place then " · \(.place)" else "" end) · \(.going) going\(if .spots_left != null then ", \(.spots_left) spots left" else "" end)")'
+        fi
+        ;;
+    events)
+        out=$(public) || exit 1
+        if [ -n "$json" ]; then
+            printf '%s\n' "$out" | "$runner" jq '.events'
+        else
+            printf '%s\n' "$out" | "$runner" jq -r '.events[] | [.id, .date, (.time // ""), .title, (.place // ""), (.going | tostring), (if .spots_left != null then (.spots_left | tostring) else "" end)] | @tsv'
+        fi
+        ;;
+    join)
+        [ -n "$name" ] && [ -n "$contact" ] || fail 'Give --name and --contact, as in bashy club join --name Ana --contact ana@example.com.'
+        post /api/join "$(form name "$name" contact "$contact")"
+        ;;
+    rsvp)
+        [ -n "${2:-}" ] || fail 'Give the event id from bashy club events, as in bashy club rsvp EVENT-ID --contact CONTACT.'
+        [ -n "$contact" ] || fail 'Give --contact, the one you joined with (or set CLUB_CONTACT).'
+        status=going
+        [ -n "$cancel" ] && status=cancelled
+        post /api/rsvp "$(form event "$2" contact "$contact" status "$status")"
+        ;;
+    organizer)
+        signin
+        out=$("$runner" fetch --json=false -f -u "organizer:$CLUB_PASSCODE" "$url/organizer/api/records" 2>/dev/null) ||
+            fail "The club at $url refused or did not answer. Check that the server runs there (--url) and that the passcode matches."
+        if [ -n "$json" ]; then
+            printf '%s\n' "$out"
+        else
+            printf '%s\n' "$out" | "$runner" jq -r '"\(.name)",
+                "Events:", (.events[] | "  \(.id)  \(.date) \(.time // "")  \(.title) · \(.going) going: \([.attendees[] | "\(.name) <\(.contact)>"] | join(", "))"),
+                "Announcements:", (.announcements[] | "  \(.id)  \(.at)  \(.text)"),
+                "Members:", (.members[] | "  \(.id)  \(.name) <\(.contact)> joined \(.joined)")'
+        fi
+        ;;
+    event|announcement|member)
+        kind=${1}s action=${2:-}
+        case "$1/$action" in
+            event/add)
+                [ -n "${3:-}" ] && [ -n "$date" ] || fail 'Give the title and --date, as in bashy club event add "Saturday 5 km" --date YYYY-MM-DD.'
+                [ -z "$capacity" ] || [[ $capacity =~ ^[0-9]+$ ]] || fail 'Give --capacity as a whole number; 0 means no limit.'
+                organize events add "$(body id "$(auto_id event "$3" "$date")" title "$3" date "$date" time "$time" place "$place" capacity "$capacity" note "$note")"
+                ;;
+            announcement/add)
+                [ -n "${3:-}" ] || fail 'Give the text, as in bashy club announcement add "New route along the river".'
+                organize announcements add "$(body id "$(auto_id announcement "$3" "$(date +%F)")" text "$3")"
+                ;;
+            member/add)
+                [ -n "$name" ] && [ -n "$contact" ] || fail 'Give --name and --contact, as in bashy club member add --name Cleo --contact cleo@example.com.'
+                organize members add "$(body name "$name" contact "$contact")"
+                ;;
+            */remove)
+                [ -n "${3:-}" ] || fail "Give the id from bashy club organizer, as in bashy club $1 remove ID."
+                organize "$kind" remove "$(body id "$3")"
+                ;;
+            *) fail "Use add or remove after $1. Run bashy club --help." ;;
+        esac
+        ;;
+    *)
+        fail "Unknown verb $1. Run bashy club --help for the verbs."
+        ;;
+esac

@@ -184,6 +184,7 @@ artisan|examples/artisan/artisan.bsh|read,write,exec,net||||||Install and manage
 storefront|examples/storefront/storefront.bsh|read,write,exec,net||||||Install and manage the storefront starter: catalog, pickup orders and bookings.
 professional|examples/professional/professional.bsh|read,write,exec,net||||||Install and use the professional starter: services, bookings and inquiries.
 household|examples/household/household.bsh|read,write,exec,net||||||Install and use the household starter: shopping, chores, calendar and notes.
+club|examples/club/club.bsh|read,write,exec,net||||||Install and use the club starter: events, RSVPs, members and announcements.
 toolbox|examples/toolbox/toolbox.bsh|read,write,exec,net||||||Find and manage external tools and MCP servers.
 bashy-defaults|examples/defaults/bashy-defaults.bsh|read,write,exec"
 

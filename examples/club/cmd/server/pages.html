@@ -1,0 +1,75 @@
+{{define "head"}}<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Club</title>
+<link rel="alternate" type="application/json" href="/club.json" title="Club events for agents">
+<style>
+body { color: #1e2a24; background: #f5f8f4; font: 1rem/1.55 system-ui, sans-serif; max-width: 48rem; margin: auto; padding: 1.5rem; }
+nav { border-bottom: 1px solid #b9c8bd; padding-bottom: .75rem; }
+a { color: #2b6040; margin-right: 1rem; }
+.entry { border-bottom: 1px solid #b9c8bd; padding: .6rem 0; }
+.entry strong, .entry small { display: block; }
+small { color: #55675b; }
+label { display: block; margin-bottom: .6rem; }
+input, select, button { font: inherit; padding: .25rem .45rem; }
+button { color: white; background: #2b6040; border: 1px solid #2b6040; border-radius: .25rem; cursor: pointer; }
+form.inline { display: inline; }
+table { border-collapse: collapse; text-align: left; }
+th, td { border-bottom: 1px solid #b9c8bd; padding: .35rem .6rem; vertical-align: top; }
+</style>
+<nav aria-label="Club"><a href="/">Club</a><a href="/organizer">Organizer</a></nav>
+{{end}}
+{{define "home"}}{{template "head"}}
+<main>
+<h1>{{.Club.Name}}</h1>
+<p>{{.Club.About}}</p>
+<p><small>{{.Members}} members · {{.Club.DuesNote}}</small></p>
+{{with .Announcements}}<h2>News</h2>{{range .}}<div class="entry"><small>{{.At}}</small>{{.Text}}</div>{{end}}{{end}}
+<h2>Upcoming</h2>
+{{range .Events}}<div class="entry"><strong>{{.Title}}</strong>
+<small>{{.Date}}{{if .Time}} {{.Time}}{{end}}{{if .Place}} · {{.Place}}{{end}} · {{.Going}} going{{with .SpotsLeft}} · {{.}} spots left{{end}}</small>{{.Note}}</div>
+{{else}}<p>No events scheduled.</p>{{end}}
+<h2>RSVP</h2>
+<form method="post" action="/rsvp">
+<label>Event <select name="event">{{range .Events}}<option value="{{.ID}}">{{.Date}} {{.Title}}</option>{{end}}</select></label>
+<label>Your contact (as when you joined) <input name="contact" required></label>
+<label><select name="status"><option value="going">I'm going</option><option value="cancelled">I can't make it</option></select></label>
+<button>Send</button>
+</form>
+<h2>Join</h2>
+<form method="post" action="/join">
+<label>Name <input name="name" autocomplete="name" required></label>
+<label>Email or phone <input name="contact" required></label>
+<button>Join</button>
+</form>
+<p><small>{{.Club.Contact}}</small></p>
+</main>
+</html>{{end}}
+{{define "confirmation"}}{{template "head"}}
+<main><h1>{{.}}</h1><a href="/">Back to the club</a></main>
+</html>{{end}}
+{{define "remove"}}<form class="inline" method="post" action="/organizer/form"><input type="hidden" name="token" value="{{.Token}}"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="action" value="remove"><input type="hidden" name="id" value="{{.ID}}"><button type="submit">remove</button></form>{{end}}
+{{define "organizer"}}{{template "head"}}
+<main>
+<h1>Organizer · {{.Name}}</h1>
+<h2>Events</h2>
+<table><thead><tr><th>When</th><th>Event</th><th>Going</th><th></th></tr></thead>
+<tbody>{{range .Events}}<tr><td>{{.Date}} {{.Time}}</td><td>{{.Title}}<br><small>{{.Place}}{{if .Capacity}} · capacity {{.Capacity}}{{end}}</small></td>
+<td>{{range .Attendees}}{{.Name}} <small>{{.Contact}}</small><br>{{else}}<small>nobody yet</small>{{end}}</td>
+<td>{{template "remove" (dict "Token" $.Token "Kind" "events" "ID" .ID)}}</td></tr>
+{{else}}<tr><td colspan="4">No upcoming events.</td></tr>{{end}}</tbody></table>
+<form method="post" action="/organizer/form"><input type="hidden" name="token" value="{{.Token}}"><input type="hidden" name="kind" value="events"><input type="hidden" name="action" value="add">
+<p><input name="title" placeholder="Event" required> <input type="date" name="date" required aria-label="Date"> <input type="time" name="time" aria-label="Time">
+<input name="place" placeholder="Place"> <input type="number" name="capacity" min="0" value="0" aria-label="Capacity, 0 for no limit" size="5">
+<input name="note" placeholder="Note"> <button>Add event</button></p></form>
+<h2>Announcements</h2>
+{{range .Announcements}}<div class="entry"><small>{{.At}}</small>{{.Text}} {{template "remove" (dict "Token" $.Token "Kind" "announcements" "ID" .ID)}}</div>{{end}}
+<form method="post" action="/organizer/form"><input type="hidden" name="token" value="{{.Token}}"><input type="hidden" name="kind" value="announcements"><input type="hidden" name="action" value="add">
+<p><input name="text" placeholder="Announcement" required size="40"> <button>Announce</button></p></form>
+<h2>Members</h2>
+<table><thead><tr><th>Name</th><th>Contact</th><th>Joined</th><th></th></tr></thead>
+<tbody>{{range .Members}}<tr><td>{{.Name}}</td><td>{{.Contact}}</td><td>{{.Joined}}</td><td>{{template "remove" (dict "Token" $.Token "Kind" "members" "ID" .ID)}}</td></tr>
+{{else}}<tr><td colspan="4">No members yet.</td></tr>{{end}}</tbody></table>
+</main>
+</html>{{end}}

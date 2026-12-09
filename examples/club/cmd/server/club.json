@@ -1,0 +1,9 @@
+{
+  "name": "Riverside Morning Runners",
+  "about": "A free running club for every pace. We meet by the boathouse and run 5 km together, then coffee.",
+  "contact": "Write to the organizer through the club page.",
+  "dues_note": "No dues. Bring a few dollars for coffee if you like.",
+  "starter_events": [
+    {"title": "Saturday 5 km", "in_days": 5, "time": "08:00", "place": "Boathouse", "capacity": 20, "note": "All paces welcome."}
+  ]
+}
