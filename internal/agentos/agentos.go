@@ -601,7 +601,8 @@ func Dispatch() {
 		dispatchWithContext(ctx)
 		return nil
 	})
-	mws := observingExecMiddlewares()
+	_, dispatchGwCap, _ := gatewayCapOption(nil)
+	mws := observingExecMiddlewares(dispatchGwCap)
 	if os.Args[1] != "autopilot" {
 		session, levelErr := autopilotEnvironment(nil)
 		if levelErr != nil {
@@ -1897,10 +1898,17 @@ func WireSessionExec(initialDryRun bool) func([]interp.RunnerOption, bool, []str
 // front-door commands. Every middleware here observes and returns the exact
 // result it received; middleware that can advise, refuse, learn, or rewrite
 // output belongs only in wireExec below.
-func observingExecMiddlewares() []func(interp.ExecHandlerFunc) interp.ExecHandlerFunc {
+func observingExecMiddlewares(gwCap ...*GatewayCap) []func(interp.ExecHandlerFunc) interp.ExecHandlerFunc {
 	mws := []func(interp.ExecHandlerFunc) interp.ExecHandlerFunc{telemetry.ExecMiddleware}
 	aw := newAuditWriter()
 	mws = append(mws, auditHandler(aw, auditActor(), auditHost()))
+	// The gateway cap sits just inside audit: the ledger records every
+	// dispatched command, including the ones this rung refuses.
+	var gw *GatewayCap
+	if len(gwCap) > 0 {
+		gw = gwCap[0]
+	}
+	mws = append(mws, gatewayCapMiddleware(gw))
 	if execHistEnabled() {
 		mws = append(mws, execHistHandler(newRecorder()))
 	}
@@ -1909,6 +1917,16 @@ func observingExecMiddlewares() []func(interp.ExecHandlerFunc) interp.ExecHandle
 }
 
 func wireExec(opts []interp.RunnerOption, posix bool, env []string, stdin io.Reader, stdout, stderr io.Writer, initialDryRun bool, sessions ...*autopilotSession) []interp.RunnerOption {
+	// The environment-carried gateway cap (gatewaycap.go): a malformed cap
+	// fails the runner closed, a valid one is pinned read-only in the
+	// runner's environment and enforced by gatewayCapMiddleware below.
+	gwOpt, gwCap, gwErr := gatewayCapOption(env)
+	if gwErr != nil {
+		return append(opts, func(*interp.Runner) error { return gwErr })
+	}
+	if gwOpt != nil {
+		opts = append(opts, gwOpt)
+	}
 	session, levelErr := autopilotEnvironment(env)
 	if len(sessions) > 0 {
 		session = sessions[0]
@@ -2033,7 +2051,7 @@ func wireExec(opts []interp.RunnerOption, posix bool, env []string, stdin io.Rea
 	// outermost so it records the final outcome after every other middleware has
 	// run; the advisor is next (it reads the exit to advise); dry-run and the
 	// coreutils userland handler are innermost.
-	mws := observingExecMiddlewares()
+	mws := observingExecMiddlewares(gwCap)
 	if session != nil {
 		mws = append([]func(interp.ExecHandlerFunc) interp.ExecHandlerFunc{session.middleware}, mws...)
 	}

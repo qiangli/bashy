@@ -131,17 +131,39 @@ func auditHandler(w *audit.Writer, actor audit.Actor, host string) func(interp.E
 			}
 			start := time.Now()
 
-			effects := containedEffects(ctx, args[0], effectsForCtx(ctx, args[0]))
+			effects := effectsForCtx(ctx, args[0])
+			if ge, ok := gatewayAuditEffects(ctx, args); ok {
+				effects = ge
+			}
+			effects = containedEffects(ctx, args[0], effects)
 			choice := "allow"
 			var err error
 
 			cap, capped := advice.CapFrom(ctx)
+			var gwCap *GatewayCap
+			if !capped {
+				// The environment-carried gateway cap governs this shell
+				// even though no rung has put it on the context yet (the
+				// gateway middleware just inside installs it there).
+				if g, present, gerr := GatewayCapFromEnv(nil); gerr == nil && present {
+					cap, capped = g.Cap, true
+					gwCap = &g
+				}
+			}
 			var over []string
 			if capped {
 				over = cap.Exceeded(effects)
 				if len(over) > 0 {
 					choice = "deny"
-					reportCapDenial(ctx, args[0], effects, over, cap)
+					if gwCap != nil {
+						// A gateway refusal names the gateway cause and
+						// the run_tool fix, not the @guard spelling.
+						if stderr := safeHandlerStderr(ctx); stderr != nil {
+							fmt.Fprint(stderr, gatewayRefusalText(gatewayOffenderArgv(args, cap), effects, over, *gwCap))
+						}
+					} else {
+						reportCapDenial(ctx, args[0], effects, over, cap)
+					}
 				}
 			}
 

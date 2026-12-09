@@ -80,6 +80,12 @@ func main() {
 	if adoptingOwnedFrame {
 		cli.AdoptGoSourceProcessEnvironment()
 	}
+	// The gateway cap (BASHY_GATEWAY_CAP) is checked before every entry
+	// point below — a capped child refuses here, never unconfined. Unset
+	// leaves every path below unchanged.
+	if code, handled := gatewayCapMain(); handled {
+		os.Exit(code)
+	}
 	if utilityInvocation(os.Args[0]) {
 		multicall.Main("coreutils")
 		return

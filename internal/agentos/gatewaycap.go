@@ -1,0 +1,916 @@
+// Copyright (c) 2026 qiangli
+// See LICENSE for licensing information
+
+package agentos
+
+// The gateway cap, carried in the environment (S2 of 87d3f426).
+//
+// S1 (mcp_gateway_commands.go) runs a gateway call in a bashy subshell under
+// a group cap: the gate's owner/group/world decision becomes an advice.Cap
+// over the atlas effect vocabulary. The cap used to live only in the process
+// context (advice.CapFrom), so a child process started with exec (coreutils
+// tool/exec.go StartCommand, used by xargs, find -exec, timeout, nice, env,
+// make ...) ran uncapped. This file is the small shared contract both sides
+// use — the one type, the one parse, the one check:
+//
+//   - EnvGatewayCap carries the cap as its canonical comma-joined effect
+//     list (advice.Cap.String), EnvGatewayCaller the original caller's
+//     reference. The shell exports both to every child environment; commands
+//     already pass their environment on, so children inherit the cap.
+//   - Every bashy entry point reads them at process start
+//     (CheckGatewayProcessStart), installs the cap, and checks its own
+//     command's effects before running. A set but malformed value refuses
+//     (126): never run unconfined.
+//   - Narrow only: where several cap values are visible (repeated env
+//     entries, a context cap over an env cap) the effective cap is their
+//     intersection. Inside a capped shell the two variables are read-only
+//     and exported (gatewayEnvGuard), so they cannot be unset or exported
+//     differently.
+//
+// Gateway mode is `bashy mcp serve --outpost` only. With neither variable
+// set, nothing in this file changes any behaviour: the person's own
+// terminal and local MCP stdio are exactly as before.
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/qiangli/bash/expand"
+	"github.com/qiangli/bash/interp"
+	"github.com/qiangli/bash/syntax"
+	"github.com/qiangli/coreutils/tool"
+	"github.com/qiangli/yoke/pkg/atlas"
+	"github.com/qiangli/yoke/pkg/policy/advice"
+)
+
+const (
+	// EnvGatewayCap carries the gateway effect cap (an advice.Cap spelled
+	// as its sorted comma-joined effect list) to every child process.
+	EnvGatewayCap = "BASHY_GATEWAY_CAP"
+	// EnvGatewayCaller carries the original gateway caller's reference
+	// alongside the cap, so a refusal or audit row names who the call is
+	// for. The shell cannot set or change it (gatewayEnvGuard).
+	EnvGatewayCaller = "BASHY_GATEWAY_CALLER"
+)
+
+// GatewayCap is one environment-carried cap: the allowed effects plus the
+// caller reference it rides with.
+type GatewayCap struct {
+	Cap    advice.Cap
+	Caller string
+}
+
+// Env returns the environment assignments carrying g.
+func (g GatewayCap) Env() []string {
+	out := []string{EnvGatewayCap + "=" + g.Cap.String()}
+	if g.Caller != "" {
+		out = append(out, EnvGatewayCaller+"="+g.Caller)
+	}
+	return out
+}
+
+// GatewayCapFromEnv reads the cap in env (os.Environ shape; nil means the
+// process environment). present is false when EnvGatewayCap is not set at
+// all. A set but malformed value is an error, never "no cap". When the
+// variable appears more than once — a crafted environment can do that —
+// the result is the intersection of every occurrence, so a second, wider
+// copy can never widen the first.
+func GatewayCapFromEnv(env []string) (g GatewayCap, present bool, err error) {
+	if env == nil {
+		env = os.Environ()
+	}
+	var caps []advice.Cap
+	for _, kv := range env {
+		k, v, ok := strings.Cut(kv, "=")
+		if !ok {
+			continue
+		}
+		switch k {
+		case EnvGatewayCap:
+			c, perr := advice.ParseCap(v)
+			if perr != nil {
+				return GatewayCap{}, true, fmt.Errorf("%s: %w", EnvGatewayCap, perr)
+			}
+			caps = append(caps, c)
+		case EnvGatewayCaller:
+			g.Caller = v
+		}
+	}
+	if len(caps) == 0 {
+		return GatewayCap{}, false, nil
+	}
+	g.Cap = caps[0]
+	for _, c := range caps[1:] {
+		g.Cap = g.Cap.Intersect(c)
+	}
+	return g, true, nil
+}
+
+type gatewayCallerKey struct{}
+
+// WithGatewayCaller returns ctx naming ref as the gateway caller whose cap
+// governs this run.
+func WithGatewayCaller(ctx context.Context, ref string) context.Context {
+	return context.WithValue(ctx, gatewayCallerKey{}, ref)
+}
+
+// GatewayCallerFrom returns the gateway caller reference on ctx, if any.
+func GatewayCallerFrom(ctx context.Context) (string, bool) {
+	v, ok := ctx.Value(gatewayCallerKey{}).(string)
+	return v, ok
+}
+
+// gatewayEnvGuard pins the two gateway variables in a runner's environment:
+// always present with the values the process started under, exported (so
+// every child inherits them) and read-only (so `unset`, assignment and
+// `export` of a different value are refused by the interpreter itself).
+type gatewayEnvGuard struct {
+	expand.Environ
+	values map[string]string
+}
+
+func (g gatewayEnvGuard) Get(name string) expand.Variable {
+	if v, ok := g.values[name]; ok {
+		return expand.Variable{Set: true, Exported: true, ReadOnly: true, Kind: expand.String, Str: v}
+	}
+	return g.Environ.Get(name)
+}
+
+func (g gatewayEnvGuard) Each(fn func(name string, vr expand.Variable) bool) {
+	cont := true
+	g.Environ.Each(func(name string, vr expand.Variable) bool {
+		if _, pinned := g.values[name]; pinned {
+			return true
+		}
+		cont = fn(name, vr)
+		return cont
+	})
+	if !cont {
+		return
+	}
+	for name, v := range g.values {
+		if !fn(name, expand.Variable{Set: true, Exported: true, ReadOnly: true, Kind: expand.String, Str: v}) {
+			return
+		}
+	}
+}
+
+// gatewayCapOption pins the environment-carried cap in a runner built by
+// wireExec. env is the runner's environment (nil = the process one).
+func gatewayCapOption(env []string) (interp.RunnerOption, *GatewayCap, error) {
+	g, present, err := GatewayCapFromEnv(env)
+	if err != nil {
+		return nil, nil, err
+	}
+	if !present {
+		return nil, nil, nil
+	}
+	values := map[string]string{EnvGatewayCap: g.Cap.String()}
+	if g.Caller != "" {
+		values[EnvGatewayCaller] = g.Caller
+	}
+	opt := func(r *interp.Runner) error {
+		if r.Env != nil {
+			r.Env = gatewayEnvGuard{Environ: r.Env, values: values}
+		}
+		return nil
+	}
+	return opt, &g, nil
+}
+
+// GatewayRefusal spells a cap refusal: the cause (what was tried, which
+// effects it needs, what the cap allows, for whom) and the fix (the tool
+// call that puts the operation through the gateway's own gate).
+func GatewayRefusal(cmd string, effects, over []string, g GatewayCap) string {
+	name := baseName(cmd)
+	who := ""
+	if g.Caller != "" {
+		who = " for caller " + g.Caller
+	}
+	return fmt.Sprintf("bashy: %s: refused by the gateway cap%s (allowed: %s): %s needs %s, which this cap does not allow. "+
+		"To run it, call run_tool with name %q and the same arguments from the gateway, where it goes through the gate and the owner can approve it, or ask the caller to widen the cap.\n",
+		name, who, g.Cap.String(), name, strings.Join(over, ","), name)
+}
+
+func gatewayRefusalText(argv []string, effects, over []string, g GatewayCap) string {
+	cmd := ""
+	if len(argv) > 0 {
+		cmd = argv[0]
+	}
+	text := GatewayRefusal(cmd, effects, over, g)
+	if len(effects) > 0 {
+		text = strings.Replace(text, "needs "+strings.Join(over, ","),
+			"("+strings.Join(effects, ",")+") needs "+strings.Join(over, ","), 1)
+	}
+	return text
+}
+
+// gatewayCapMiddleware is the shell-side half of the carriage: for every
+// dispatched command it installs the effective cap — the context cap
+// intersected with the environment cap, narrow only — on the handler
+// context, then checks the command's effects, seeing through launcher
+// commands (env, xargs, timeout, nice, find -exec/-delete, sh/bash/bashy
+// -c ...) to the command that would actually run. It sits outside the
+// audit handler so the ledger records the outcome of the governed argv,
+// and it is inert when no cap is in force anywhere.
+func gatewayCapMiddleware(envCap *GatewayCap) func(interp.ExecHandlerFunc) interp.ExecHandlerFunc {
+	return func(next interp.ExecHandlerFunc) interp.ExecHandlerFunc {
+		return func(ctx context.Context, args []string) error {
+			g, capped := gatewayEffectiveCap(ctx, envCap)
+			if !capped || len(args) == 0 {
+				return next(ctx, args)
+			}
+			ctx = advice.WithCap(ctx, g.Cap)
+			if g.Caller != "" {
+				ctx = WithGatewayCaller(ctx, g.Caller)
+			}
+			effects := GatewayCommandEffects(args)
+			if over := g.Cap.Exceeded(effects); len(over) > 0 {
+				if stderr := safeHandlerStderr(ctx); stderr != nil {
+					fmt.Fprint(stderr, gatewayRefusalText(gatewayOffenderArgv(args, g.Cap), effects, over, g))
+				}
+				return interp.ExitStatus(capDeniedStatus)
+			}
+			return next(ctx, args)
+		}
+	}
+}
+
+// gatewayAuditEffects is the classification the audit rung uses while an
+// environment gateway cap is in force: the same launcher-transparent
+// reading the gateway middleware enforces, so the ledger and the gate
+// never disagree about what a dispatched argv would do (a nested
+// `bashy -c 'echo …'` is its script, not an unknown command). ok is false
+// when no gateway cap is set or the command is unclassified, leaving the
+// audit's own atlas/vouch reading in charge.
+func gatewayAuditEffects(ctx context.Context, args []string) (effects []string, ok bool) {
+	if _, present, err := GatewayCapFromEnv(nil); err != nil || !present {
+		return nil, false
+	}
+	eff := GatewayCommandEffects(args)
+	if eff == nil {
+		return nil, false
+	}
+	return eff, true
+}
+
+func gatewayEffectiveCap(ctx context.Context, envCap *GatewayCap) (GatewayCap, bool) {
+	var g GatewayCap
+	capped := false
+	if envCap != nil {
+		g, capped = *envCap, true
+	}
+	if ctxCap, ok := advice.CapFrom(ctx); ok {
+		if capped {
+			g.Cap = g.Cap.Intersect(ctxCap)
+		} else {
+			g.Cap, capped = ctxCap, true
+		}
+	}
+	if caller, ok := GatewayCallerFrom(ctx); ok && caller != "" {
+		g.Caller = caller
+	}
+	return g, capped
+}
+
+// GatewayCommandEffects returns the atlas effects of the operation argv
+// would actually perform. Launcher commands are transparent: the effects
+// are the operand command's, recursively (env's own classification never
+// governs its operand — `env rm X` is rm). A shell or bashy -c contributes
+// the effects of every command in its script. Unclassified commands yield
+// nil, which a cap reads as "unknown" and denies (fail closed).
+func GatewayCommandEffects(argv []string) []string {
+	return gatewayArgvEffects(argv, 0)
+}
+
+const gatewayMaxUnwrap = 8
+
+func gatewayArgvEffects(argv []string, depth int) []string {
+	if len(argv) == 0 || depth > gatewayMaxUnwrap {
+		return nil
+	}
+	name := normalizeCommandName(baseName(argv[0]))
+	if strings.HasPrefix(name, "bashy") {
+		name = "bashy" // the binary answers to build-suffixed names (bashy-s2, the sh shim's path)
+	}
+	switch name {
+	case "env":
+		// `env -S "rm X"` carries its command inside one split-string word.
+		for i, a := range argv[1:] {
+			if s, ok := strings.CutPrefix(a, "--split-string="); ok {
+				return gatewayArgvEffects(strings.Fields(s), depth+1)
+			}
+			if a == "-S" || a == "--split-string" {
+				if i+2 < len(argv) {
+					return gatewayArgvEffects(strings.Fields(argv[i+2]), depth+1)
+				}
+				return declaredEffects(argv[0])
+			}
+		}
+		rest := envOperand(argv[1:])
+		if rest == nil {
+			return declaredEffects(argv[0])
+		}
+		return gatewayArgvEffects(rest, depth+1)
+	case "xargs":
+		rest := xargsOperand(argv[1:])
+		if rest == nil {
+			return declaredEffects("echo")
+		}
+		return gatewayArgvEffects(rest, depth+1)
+	case "timeout":
+		rest := timeoutOperand(argv[1:])
+		if rest == nil {
+			return declaredEffects(argv[0])
+		}
+		return gatewayArgvEffects(rest, depth+1)
+	case "nice":
+		rest := niceOperand(argv[1:])
+		if rest == nil {
+			return declaredEffects(argv[0])
+		}
+		return gatewayArgvEffects(rest, depth+1)
+	case "nohup":
+		if len(argv) > 1 {
+			return gatewayArgvEffects(argv[1:], depth+1)
+		}
+		return declaredEffects(argv[0])
+	case "stdbuf":
+		rest := stdbufOperand(argv[1:])
+		if rest == nil {
+			return declaredEffects(argv[0])
+		}
+		return gatewayArgvEffects(rest, depth+1)
+	case "find":
+		return findEffects(argv[1:])
+	case "sh", "bash", "bashy":
+		if script, ok := dashCScript(argv[1:]); ok {
+			return GatewayScriptEffects(script)
+		}
+		if name == "bashy" {
+			if len(argv) > 1 && !strings.HasPrefix(argv[1], "-") {
+				return gatewayArgvEffects(argv[1:], depth+1)
+			}
+			return []string{atlas.EffPure}
+		}
+		return declaredEffects(argv[0])
+	}
+	switch name {
+	case "exec", "command", "builtin":
+		rest := builtinOperand(name, argv[1:])
+		if rest == nil {
+			return []string{atlas.EffPure}
+		}
+		return gatewayArgvEffects(rest, depth+1)
+	case "eval":
+		return GatewayScriptEffects(strings.Join(argv[1:], " "))
+	case "source", ".":
+		return []string{atlas.EffRead}
+	}
+	if e, ok := atlas.Lookup(name); ok {
+		return atlas.NarrowEffects(argv, e.Effects)
+	}
+	if eff := declaredEffects(argv[0]); eff != nil {
+		return eff
+	}
+	// Shell builtins carry no governed effect of their own; the commands
+	// they run (a sourced file's, an eval's) are governed where they
+	// dispatch. Tampering with the cap variables is refused by the
+	// read-only environment, not by classification.
+	if shellBuiltin(name) {
+		return []string{atlas.EffPure}
+	}
+	return nil
+}
+
+// builtinOperand returns the command a shell builtin launcher would run:
+// exec's operand (after -a/-c/-l), command's (after -p; nil for -v/-V,
+// which only print), builtin's first word onward.
+func builtinOperand(name string, args []string) []string {
+	i := 0
+	for i < len(args) {
+		a := args[i]
+		switch name {
+		case "exec":
+			switch {
+			case a == "-a":
+				i += 2
+			case a == "-c" || a == "-l" || a == "--" || strings.HasPrefix(a, "-"):
+				i++
+			default:
+				return args[i:]
+			}
+		case "command":
+			switch {
+			case a == "-v" || a == "-V":
+				return nil
+			case strings.HasPrefix(a, "-"):
+				i++
+			default:
+				return args[i:]
+			}
+		default: // builtin
+			return args[i:]
+		}
+	}
+	return nil
+}
+
+func shellBuiltin(name string) bool {
+	switch name {
+	case "alias", "bg", "break", "cd", "compgen", "complete", "compopt", "continue",
+		"declare", "dirs", "disown", "enable", "exit", "export", "fc", "fg", "getopts",
+		"hash", "help", "history", "jobs", "let", "local", "logout", "mapfile", "popd",
+		"pushd", "read", "readarray", "readonly", "return", "set", "shift", "shopt",
+		"suspend", "times", "trap", "type", "typeset", "ulimit", "umask", "unalias",
+		"unset", "wait":
+		return true
+	}
+	return false
+}
+
+// gatewayOffenderArgv unwraps launcher argv to the command that would
+// actually run, for refusal messages: `xargs rm X` refuses as rm, and a
+// shell -c refuses as the first command inside its script that cap denies.
+func gatewayOffenderArgv(argv []string, cap advice.Cap) []string {
+	for depth := 0; depth < gatewayMaxUnwrap && len(argv) > 0; depth++ {
+		name := normalizeCommandName(baseName(argv[0]))
+		if strings.HasPrefix(name, "bashy") {
+			name = "bashy"
+		}
+		var rest []string
+		switch name {
+		case "env":
+			rest = envOperand(argv[1:])
+		case "xargs":
+			rest = xargsOperand(argv[1:])
+		case "timeout":
+			rest = timeoutOperand(argv[1:])
+		case "nice":
+			rest = niceOperand(argv[1:])
+		case "stdbuf":
+			rest = stdbufOperand(argv[1:])
+		case "nohup":
+			if len(argv) > 1 {
+				rest = argv[1:]
+			}
+		case "exec", "command", "builtin":
+			rest = builtinOperand(name, argv[1:])
+		case "find":
+			rest = findExecTemplate(argv[1:])
+		case "sh", "bash", "bashy":
+			if script, ok := dashCScript(argv[1:]); ok {
+				if inner, _, _, denied := GatewayScriptOffender(script, cap); denied && len(inner) > 0 {
+					return inner
+				}
+				return argv
+			}
+			if name == "bashy" && len(argv) > 1 && !strings.HasPrefix(argv[1], "-") {
+				rest = argv[1:]
+			}
+		}
+		if rest == nil {
+			return argv
+		}
+		argv = rest
+	}
+	return argv
+}
+
+// findExecTemplate returns a find -exec/-ok template's argv, if any.
+func findExecTemplate(args []string) []string {
+	for i, a := range args {
+		if a == "-exec" || a == "-execdir" || a == "-ok" || a == "-okdir" {
+			var tmpl []string
+			for _, t := range args[i+1:] {
+				if t == ";" || t == "+" {
+					break
+				}
+				tmpl = append(tmpl, t)
+			}
+			return tmpl
+		}
+	}
+	return nil
+}
+
+// envOperand returns env's command argv: assignments and options skipped.
+// nil means env runs no command (it prints or modifies the environment).
+func envOperand(args []string) []string {
+	i := 0
+	for i < len(args) {
+		a := args[i]
+		switch {
+		case a == "--":
+			i++
+			if i >= len(args) {
+				return nil
+			}
+			return args[i:]
+		case a == "-i" || a == "--ignore-environment" || a == "-" || a == "-0" || a == "--null":
+			i++
+		case a == "-u" || a == "--unset" || a == "-C" || a == "--chdir" || a == "-S" || a == "--split-string" || a == "--argv0" || a == "-a":
+			i += 2
+		case strings.HasPrefix(a, "--unset=") || strings.HasPrefix(a, "--chdir=") || strings.HasPrefix(a, "--split-string=") || strings.HasPrefix(a, "--argv0="):
+			i++
+		case strings.HasPrefix(a, "-") && a != "-":
+			return nil // an option shape envOperand does not model: fail closed via env's caller
+		case strings.Contains(a, "=") && !strings.HasPrefix(a, "="):
+			i++
+		default:
+			return args[i:]
+		}
+	}
+	return nil
+}
+
+// xargsOperand returns the command xargs would run (its first non-option
+// word onward), or nil for xargs's default command, echo.
+func xargsOperand(args []string) []string {
+	i := 0
+	for i < len(args) {
+		a := args[i]
+		switch {
+		case a == "--":
+			i++
+			if i >= len(args) {
+				return nil
+			}
+			return args[i:]
+		case !strings.HasPrefix(a, "-") || a == "-":
+			return args[i:]
+		case xargsOptionTakesValue(a):
+			i += 2
+		default:
+			i++
+		}
+	}
+	return nil
+}
+
+func xargsOptionTakesValue(a string) bool {
+	// Long forms carry their value inline (--max-args=N); the short forms
+	// below take the next word when spelled bare (-n 5, -I R ...).
+	switch a {
+	case "-a", "--arg-file", "-d", "--delimiter", "-E", "-I", "--replace", "-L", "--max-lines",
+		"-n", "--max-args", "-P", "--max-procs", "-s", "--max-chars", "-e", "--eof":
+		return true
+	}
+	return false
+}
+
+// timeoutOperand skips timeout's options and its one duration operand.
+func timeoutOperand(args []string) []string {
+	i := 0
+	for i < len(args) {
+		a := args[i]
+		switch {
+		case a == "--":
+			i++
+			if i >= len(args) {
+				return nil
+			}
+			return timeoutCommand(args[i:])
+		case a == "-k" || a == "--kill-after" || a == "-s" || a == "--signal":
+			i += 2
+		case strings.HasPrefix(a, "--kill-after=") || strings.HasPrefix(a, "--signal="):
+			i++
+		case strings.HasPrefix(a, "-") && a != "-":
+			i++
+		default:
+			return timeoutCommand(args[i:])
+		}
+	}
+	return nil
+}
+
+// timeoutCommand drops the duration word; nil when no command remains.
+func timeoutCommand(args []string) []string {
+	if len(args) < 2 {
+		return nil
+	}
+	return args[1:]
+}
+
+func niceOperand(args []string) []string {
+	i := 0
+	for i < len(args) {
+		a := args[i]
+		switch {
+		case a == "--":
+			i++
+			if i >= len(args) {
+				return nil
+			}
+			return args[i:]
+		case a == "-n" || a == "--adjustment":
+			i += 2
+		case strings.HasPrefix(a, "--adjustment="):
+			i++
+		case strings.HasPrefix(a, "-") && a != "-":
+			i++ // -5, +5 and friends: the increment itself
+		default:
+			return args[i:]
+		}
+	}
+	return nil
+}
+
+func stdbufOperand(args []string) []string {
+	i := 0
+	for i < len(args) {
+		a := args[i]
+		switch {
+		case a == "--":
+			i++
+			if i >= len(args) {
+				return nil
+			}
+			return args[i:]
+		case a == "-i" || a == "--input" || a == "-o" || a == "--output" || a == "-e" || a == "--error":
+			i += 2
+		case strings.HasPrefix(a, "--input=") || strings.HasPrefix(a, "--output=") || strings.HasPrefix(a, "--error="):
+			i++
+		case strings.HasPrefix(a, "-") && a != "-":
+			i++
+		default:
+			return args[i:]
+		}
+	}
+	return nil
+}
+
+// findEffects classifies a find invocation: -delete destroys, -exec/-ok
+// (and their -dir forms) run their template command; anything else is
+// find's own declared classification.
+func findEffects(args []string) []string {
+	for i, a := range args {
+		switch a {
+		case "-delete":
+			return []string{atlas.EffDestroy}
+		case "-exec", "-execdir", "-ok", "-okdir":
+			var tmpl []string
+			for _, t := range args[i+1:] {
+				if t == ";" || t == "+" {
+					break
+				}
+				tmpl = append(tmpl, strings.ReplaceAll(t, "{}", "PATH"))
+			}
+			if len(tmpl) == 0 {
+				return declaredEffects("find")
+			}
+			return gatewayArgvEffects(tmpl, 0)
+		}
+	}
+	return declaredEffects("find")
+}
+
+// dashCScript returns the command string of a `-c` invocation among args
+// (also spelled inside a combined flag word such as -ec or -lc).
+func dashCScript(args []string) (string, bool) {
+	for i, a := range args {
+		if a == "--" {
+			return "", false
+		}
+		if a == "-c" || (len(a) > 1 && a[0] == '-' && a[1] != '-' && strings.ContainsRune(a[1:], 'c')) {
+			if i+1 < len(args) {
+				return args[i+1], true
+			}
+			return "", false
+		}
+		if !strings.HasPrefix(a, "-") {
+			return "", false // first operand: a script file, not -c
+		}
+	}
+	return "", false
+}
+
+// GatewayScriptEffects returns the union of the effects of every simple
+// command in a shell script (command substitutions included; a function
+// body counts whether or not the script calls it — under a cap, fail
+// closed). An unparseable script defers to the shell's own syntax error
+// and classifies as pure here.
+func GatewayScriptEffects(script string) []string {
+	f, err := syntax.NewParser().Parse(strings.NewReader(script), "")
+	if err != nil {
+		return []string{atlas.EffPure}
+	}
+	seen := map[string]bool{}
+	var out []string
+	unknown := false
+	add := func(effects []string) {
+		if effects == nil {
+			unknown = true // an unclassified command: the union fails closed below
+			return
+		}
+		for _, e := range effects {
+			if !seen[e] {
+				seen[e] = true
+				out = append(out, e)
+			}
+		}
+	}
+	syntax.Walk(f, func(n syntax.Node) bool {
+		call, ok := n.(*syntax.CallExpr)
+		if !ok || len(call.Args) == 0 {
+			return true
+		}
+		argv := make([]string, 0, len(call.Args))
+		for _, w := range call.Args {
+			argv = append(argv, wordLiteral(w))
+		}
+		if argv[0] == "" {
+			add(nil)
+			return true
+		}
+		add(GatewayCommandEffects(argv))
+		return true
+	})
+	if unknown {
+		return nil // Cap.Exceeded reads a missing classification as unknown and denies
+	}
+	if len(out) == 0 {
+		return []string{atlas.EffPure}
+	}
+	return out
+}
+
+// GatewayScriptOffender returns the first simple command in script whose
+// effects exceed cap, with its effects and the exceeded atoms. denied is
+// false when every command in the script fits the cap.
+func GatewayScriptOffender(script string, cap advice.Cap) (argv []string, effects, over []string, denied bool) {
+	f, err := syntax.NewParser().Parse(strings.NewReader(script), "")
+	if err != nil {
+		return nil, nil, nil, false
+	}
+	syntax.Walk(f, func(n syntax.Node) bool {
+		if denied {
+			return true
+		}
+		call, ok := n.(*syntax.CallExpr)
+		if !ok || len(call.Args) == 0 {
+			return true
+		}
+		candidate := make([]string, 0, len(call.Args))
+		for _, w := range call.Args {
+			candidate = append(candidate, wordLiteral(w))
+		}
+		if candidate[0] == "" {
+			argv, effects, over, denied = candidate, nil, cap.Exceeded(nil), true
+			return true
+		}
+		eff := GatewayCommandEffects(candidate)
+		if o := cap.Exceeded(eff); len(o) > 0 {
+			argv, effects, over, denied = gatewayOffenderArgv(candidate, cap), eff, o, true
+		}
+		return true
+	})
+	return argv, effects, over, denied
+}
+
+func wordLiteral(w *syntax.Word) string {
+	if w == nil || len(w.Parts) != 1 {
+		return ""
+	}
+	if lit, ok := w.Parts[0].(*syntax.Lit); ok {
+		return lit.Value
+	}
+	return ""
+}
+
+// CheckGatewayProcessStart is the process-start check every bashy entry
+// point runs (cmd/bashy main: bashy itself, a bashy verb, bashy -c, the
+// sh/bash names, and every userland name the multicall image answers to).
+// It reports (126, true) when this invocation must refuse under the
+// environment cap — a malformed cap, or a command whose effects exceed it
+// — and (0, false) when the invocation may proceed (deeper enforcement in
+// the shell governs what it runs next). Internal helper invocations (the
+// job-carrier and owned-exec re-execs) arrive with their real argv already
+// adopted and classify like any other command.
+func CheckGatewayProcessStart(argv0 string, args []string, stderr io.Writer) (int, bool) {
+	g, present, err := GatewayCapFromEnv(nil)
+	if !present {
+		return 0, false
+	}
+	if err != nil {
+		fmt.Fprintf(stderr, "bashy: %v; refusing to run. Fix %s (unset it to run without a gateway cap, or set it to a comma-separated effect list such as \"read,net\"), then retry.\n", err, EnvGatewayCap)
+		return capDeniedStatus, true
+	}
+	name := gatewayInvocationName(argv0)
+	if strings.HasPrefix(name, "bashy") {
+		name = "bashy"
+	}
+	var argv []string
+	switch {
+	case name == "sh" || name == "bash":
+		return checkShellStart(g, args, stderr)
+	case name == "coreutils":
+		if len(args) == 0 {
+			return 0, false
+		}
+		argv = args
+	case name != "bashy" && tool.Lookup(name) != nil:
+		argv = append([]string{name}, args...)
+	default: // bashy itself
+		if len(args) == 0 {
+			return 0, false // an interactive or stdin shell: wireExec governs
+		}
+		if script, ok := dashCScript(args); ok {
+			return checkScriptStart(g, script, stderr)
+		}
+		// A verb or tool name classifies directly; anything else with an
+		// operand is a script file to check. A name the atlas knows is
+		// never a file here (bashy would run the verb, not open it).
+		if _, known := atlas.Lookup(args[0]); !known && tool.Lookup(args[0]) == nil {
+			if file := shellOperand(args); file != "" {
+				if _, err := os.Stat(file); err == nil {
+					return checkFileStart(g, file, stderr)
+				}
+			}
+		}
+		argv = append([]string{"bashy"}, args...)
+	}
+	effects := GatewayCommandEffects(argv)
+	if over := g.Cap.Exceeded(effects); len(over) > 0 {
+		fmt.Fprint(stderr, gatewayRefusalText(gatewayOffenderArgv(argv, g.Cap), effects, over, g))
+		return capDeniedStatus, true
+	}
+	return 0, false
+}
+
+func gatewayInvocationName(argv0 string) string {
+	name := filepath.Base(argv0)
+	name = strings.TrimPrefix(name, "-")
+	if len(name) > 4 && strings.EqualFold(name[len(name)-4:], ".exe") {
+		name = name[:len(name)-4]
+	}
+	return name
+}
+
+// checkScriptStart refuses a -c script naming its first offending command.
+func checkScriptStart(g GatewayCap, script string, stderr io.Writer) (int, bool) {
+	if argv, effects, over, denied := GatewayScriptOffender(script, g.Cap); denied {
+		fmt.Fprint(stderr, gatewayRefusalText(argv, effects, over, g))
+		return capDeniedStatus, true
+	}
+	return 0, false
+}
+
+// checkFileStart refuses a script file naming its first offending command;
+// an unreadable file keeps the shell's own error and is not handled here.
+func checkFileStart(g GatewayCap, file string, stderr io.Writer) (int, bool) {
+	if b, err := os.ReadFile(file); err == nil && len(b) <= 4<<20 {
+		return checkScriptStart(g, string(b), stderr)
+	}
+	return 0, false
+}
+
+// shellOperand returns the first non-option operand of a shell invocation
+// (its script file), skipping option words and the values of options that
+// take one (-o, -O, +o, +O).
+func shellOperand(args []string) string {
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		switch {
+		case a == "--":
+			if i+1 < len(args) {
+				return args[i+1]
+			}
+			return ""
+		case a == "-o" || a == "-O" || a == "+o" || a == "+O":
+			i++
+		case strings.HasPrefix(a, "-") || strings.HasPrefix(a, "+"):
+			continue
+		default:
+			return a
+		}
+	}
+	return ""
+}
+
+// checkShellStart governs a sh/bash invocation: its -c script or script
+// file is checked now; a bare (interactive/stdin) shell has nothing to
+// check yet and its commands stay governed by the parent's classification
+// of this invocation plus the child's own per-command checks where wired.
+func checkShellStart(g GatewayCap, args []string, stderr io.Writer) (int, bool) {
+	if script, ok := dashCScript(args); ok {
+		return checkScriptStart(g, script, stderr)
+	}
+	for _, a := range args {
+		if a == "--" {
+			continue
+		}
+		if strings.HasPrefix(a, "-") {
+			if strings.Contains(a, "s") {
+				return 0, false // -s: commands arrive on stdin, unchecked here
+			}
+			continue
+		}
+		return checkFileStart(g, a, stderr)
+	}
+	return 0, false
+}
