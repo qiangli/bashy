@@ -21,6 +21,9 @@ var starterCommandPackages = map[string]bool{
 	"github.com/qiangli/bashy/yoke/pkg/mbcmd":             true,
 	"github.com/qiangli/bashy/yoke/internal/commandcobra": true,
 	"github.com/qiangli/bashy/yoke/internal/commswire":    true,
+	// Sprint 816 T3: the --on-behalf-of flag helper (stdlib and cobra only),
+	// shared by core's chat and meet schemas and the yoke chat/meet commands.
+	"github.com/qiangli/bashy/yoke/pkg/chatmark": true,
 }
 
 func isCommandEntry(pkg string) bool {
