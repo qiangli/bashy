@@ -682,6 +682,30 @@ func (c *composer) following() []item {
 	return items
 }
 
+func (c *composer) shoppingCount(id, noun, link string, args ...string) []item {
+	var rows []record
+	c.read(&rows, args...)
+	if len(rows) == 0 {
+		return nil
+	}
+	return []item{{id, "apps", "", plural(len(rows), noun), "", link, nil}}
+}
+
+func (c *composer) orders(group string) []item {
+	args := []string{"apps", "orders", "--json"}
+	link := "bashy apps orders"
+	if group != "" {
+		args = append(args, "--group", group)
+		link += " --group " + quote(group)
+	}
+	return c.shoppingCount("orders:summary", "open order", link, args...)
+}
+
+func (c *composer) wishes() []item {
+	return c.shoppingCount("wishes:summary", "new wish match|new wish matches", "bashy apps wish match",
+		"apps", "wish", "match", "--json", "--since", c.since.Format(time.RFC3339Nano))
+}
+
 func (c *composer) apps() []item {
 	var list struct{ Connected []record }
 	c.read(&list, "apps", "list", "--json")
@@ -775,13 +799,16 @@ func (c *composer) compose(now time.Time, owner, reader, group string) document 
 			part{"work", "Work", c.inbox, "", ""},
 			part{"work", "Work", func() []item { return c.todos("") }, "", ""},
 			part{"work", "Work", c.sprints, "", ""},
+			part{"work", "Work", func() []item { return c.orders("") }, "", ""},
 			part{"following", "Following", c.following, "new post", "bashy feed read"},
+			part{"following", "Following", c.wishes, "", ""},
 			part{"apps", "Apps", c.apps, "app", "bashy apps list"},
 		)
 	} else {
 		parts = append(parts,
 			part{"people", "People", func() []item { return c.teamBrief(group, reader) }, "conversation with new posts|conversations with new posts", "bashy meet list"},
 			part{"work", "Work", func() []item { return c.todos(group) }, "", ""},
+			part{"work", "Work", func() []item { return c.orders(group) }, "", ""},
 			part{"apps", "Apps", func() []item { return c.sharedApps(group) }, "shared app", "bashy share ls"},
 		)
 	}

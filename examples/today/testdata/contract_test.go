@@ -19,7 +19,12 @@ func fake(args ...string) ([]byte, error) {
 	if len(args) >= 3 && strings.Join(args[:3], " ") == "feed read --json" {
 		return []byte(`[{"id":"42","time":"` + at + `","title":"Road bikes","summary":"In stock","command":"bashy feed read 42"}]`), nil
 	}
+	if len(args) >= 4 && strings.Join(args[:4], " ") == "apps wish match --json" {
+		return []byte(`[]`), nil
+	}
 	switch strings.Join(args, " ") {
+	case "apps orders --json":
+		out = `[]`
 	case "approve list --json":
 		out = `{"approvals":[{"id":"req-1","created":"` + at + `","need":{"title":"Order a tube","recommend":"yes"}}]}`
 	case "meet list --json":
@@ -181,6 +186,8 @@ func TestGroupUsesOnlyGroupSources(t *testing.T) {
 				{"ts":"` + at + `","text":"Shared note"},
 				{"ts":"` + at + `","text":"Private note","to":"owner","directed":true}
 			]}}`
+		case "apps orders --json --group crew":
+			out = `[]`
 		case "todo --app tasks-crew list --json":
 			out = `{"result":{"items":[{"id":"crew-task","created":"` + at + `","title":"Private task detail","state":"blocked"}]}}`
 		case "share ls host --json":
@@ -563,4 +570,33 @@ func TestPeopleKeepsEachFullViewCommand(t *testing.T) {
 		return
 	}
 	t.Fatal("People section missing")
+}
+
+func TestShoppingCountsOnToday(t *testing.T) {
+	now := time.Date(2026, 12, 8, 11, 0, 0, 0, time.UTC)
+	c := composer{since: now, run: func(args ...string) ([]byte, error) {
+		switch strings.Join(args, " ") {
+		case "apps orders --json":
+			return []byte(`[{"id":"secret-order-1"},{"id":"secret-order-2"}]`), nil
+		case "apps wish match --json --since 2026-12-08T11:00:00Z":
+			return []byte(`[{"wish":{"text":"private terms"}}]`), nil
+		default:
+			return fake(args...)
+		}
+	}}
+	doc := c.compose(now, "owner", "owner", "")
+	want := map[string]string{"orders:summary": "2 open orders|bashy apps orders", "wishes:summary": "1 new wish match|bashy apps wish match"}
+	for _, section := range doc.Sections {
+		for _, row := range section.Items {
+			if expected, ok := want[row.ID]; ok {
+				if row.Title+"|"+row.Next != expected || row.Summary != "" || len(row.Answers) != 0 {
+					t.Fatalf("shopping row: %+v", row)
+				}
+				delete(want, row.ID)
+			}
+		}
+	}
+	if doc.Limited || len(want) != 0 {
+		t.Fatalf("count rows missing: %v, %+v", want, doc)
+	}
 }

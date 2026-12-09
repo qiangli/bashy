@@ -9,6 +9,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"net/netip"
 	"net/url"
 	"os"
@@ -16,6 +17,7 @@ import (
 	"reflect"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -1924,4 +1926,131 @@ func TestChannelMissingTransportIsNextStepBeforeApproval(t *testing.T) {
 	out, err := act("add", "Aspen", "bashy", home, c, []Record{rec}, today, false, Doors{Call: call, Fetch: f.fetch})
 	if err != nil || out.Status != "next_step" || !strings.Contains(out.NextAction, "openclaw:send") { t.Fatalf("channel preflight: %s %v", quote(out), err) }
 	if f.requested || f.saw("feed", "channel", "add") { t.Fatalf("approval or attach happened before preflight: %v", f.calls) }
+}
+
+func TestPickupRequiresReviewedBudget(t *testing.T) {
+	t.Setenv("BASHY_APPS_TEST_ALLOW_PRIVATE", "1")
+	var posts atomic.Int32
+	shop := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/catalog.json":
+			fmt.Fprint(w, `{"title":"Fixture","currency":"USD","order_url":"/api/orders","items":[{"id":"bike","name":"Used road bike","stock":1,"price_cents":1000}]}`)
+		case "/api/orders":
+			posts.Add(1)
+			if err := r.ParseForm(); err != nil || r.PostForm.Get("max_cents") != "1000" || r.PostForm.Get("qty_bike") != "1" {
+				t.Errorf("reservation form: %v %v", r.PostForm, err)
+			}
+			_ = json.NewEncoder(w).Encode(pickupOrder{
+				Schema: pickupSchema, ID: r.PostForm.Get("id"), Kind: "pickup", Status: "open",
+				CreatedAt: "2026-12-08T10:40:00Z", Currency: "USD", Total: 1000,
+				Lines: []pickupLine{{ID: "bike", Name: "Used road bike", Quantity: 1, Price: 1000}},
+			})
+		default:
+			t.Errorf("unexpected request: %s", r.URL)
+			http.NotFound(w, r)
+		}
+	}))
+	defer shop.Close()
+	home := t.TempDir()
+	t.Setenv("STOREFRONT_DATA", "")
+	offers, err := shoppingCompare("used bike", []string{shop.URL}, 1000)
+	if err != nil || len(offers) != 1 || offers[0].Source != shop.URL || offers[0].Date == "" || offers[0].Reason == "" {
+		t.Fatalf("compare: %+v %v", offers, err)
+	}
+	state, option := "pending", ""
+	var need map[string]any
+	calls := 0
+	call := func(argv []string, _ Limits, _ bool) (map[string]any, error) {
+		calls++
+		if argv[2] == "request" {
+			need = map[string]any{"kind": "decision", "risk": []any{"money"}}
+			for i, arg := range argv {
+				switch arg {
+				case "--key", "--title":
+					need[strings.TrimPrefix(arg, "--")] = argv[i+1]
+				case "--ref":
+					need["refs"] = append(stringsOf(need["refs"]), argv[i+1])
+				}
+			}
+			return nil, nil
+		}
+		if need == nil {
+			return nil, errors.New("not found")
+		}
+		return map[string]any{"id": "fixture-approval", "source": "needs", "state": state, "need": need,
+			"decision": map[string]any{"option_id": option}}, nil
+	}
+	place := func(dry bool) (any, error) {
+		return shoppingPlace(home, "bashy", shop.URL, "bike", "Fixture", "fixture@example.invalid", "crew", "", 1, 1000, dry, call)
+	}
+	if _, err := place(true); err != nil || calls != 0 || posts.Load() != 0 {
+		t.Fatalf("dry run created effects: calls=%d posts=%d err=%v", calls, posts.Load(), err)
+	}
+	result, err := place(false)
+	if pending, ok := result.(map[string]any); err != nil || !ok || pending["approval_id"] != "fixture-approval" || posts.Load() != 0 {
+		t.Fatalf("pending reservation: %v %v", result, err)
+	}
+	state, option = "allow", "no"
+	if _, err := place(false); err == nil || posts.Load() != 0 {
+		t.Fatalf("negative option reserved: %v", err)
+	}
+	state, option = "allow", "yes"
+	for range 2 {
+		result, err := place(false)
+		if receipt, ok := result.(pickupOrder); err != nil || !ok || receipt.Group != "crew" || receipt.Total != 1000 {
+			t.Fatalf("approved receipt: %+v %v", result, err)
+		}
+	}
+	if posts.Load() != 1 {
+		t.Fatalf("posted %d times", posts.Load())
+	}
+	rows, err := shoppingOrders(home, "crew", false)
+	if err != nil || len(rows) != 1 {
+		t.Fatalf("team orders: %+v %v", rows, err)
+	}
+	rows, err = shoppingOrders(home, "other", false)
+	if err != nil || len(rows) != 0 {
+		t.Fatalf("unrelated team orders: %+v %v", rows, err)
+	}
+}
+
+func TestStandingWishReadsWithoutAdvancingFeed(t *testing.T) {
+	home := t.TempDir()
+	const since = "2026-12-08T10:40:00Z"
+	read := func(argv []string, _ Limits) (string, error) {
+		want := []string{"bashy", "feed", "read", "--json", "--since", since}
+		if !reflect.DeepEqual(argv, want) {
+			t.Fatalf("feed read: %v, want %v", argv, want)
+		}
+		return `[{"id":"match","title":"Used road bike","source":"shop-a"},
+			{"id":"other-shop","title":"Used road bike","source":"shop-b"},
+			{"id":"wrong-item","title":"New road bike","source":"shop-a"}]`, nil
+	}
+	created, err := shoppingWishes(home, "bashy", "add", "used road bike", "shop-a", "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := shoppingWishes(home, "bashy", "match", "", "", since, read)
+	rows, ok := result.([]shoppingMatch)
+	if err != nil || !ok || len(rows) != 1 || rows[0].Post.ID != "match" || rows[0].Wish != created {
+		t.Fatalf("wish result: %+v %v", result, err)
+	}
+}
+
+func TestShoppingCLIEntryPoint(t *testing.T) {
+	t.Setenv("BASHY_HOME", t.TempDir())
+	t.Setenv("STOREFRONT_DATA", "")
+	original := os.Args
+	defer func() { os.Args = original }()
+	for _, args := range [][]string{
+		{"apps", "orders", "--json"},
+		{"apps", "wish", "list", "--json"},
+		{"apps", "order", "--help"},
+		{"apps", "compare", "--help"},
+	} {
+		os.Args = args
+		if err := run(); err != nil {
+			t.Fatalf("%v: %v", args, err)
+		}
+	}
 }

@@ -88,3 +88,53 @@ func TestBookingHoursAndCapacity(t *testing.T) {
 		t.Fatalf("staff bookings: %d %s", w.Code, w.Body)
 	}
 }
+
+func TestPickupReceiptRetryAndClose(t *testing.T) {
+	data := t.TempDir()
+	s, err := openShop(assets, data, "staff-fixture")
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := s.handler()
+	id := strings.Repeat("f", 64)
+	form := url.Values{"id": {id}, "name": {"Fixture"}, "contact": {"fixture@example.invalid"}, "qty_lamp": {"2"}, "max_cents": {"4800"}}
+	post := func(path string, values url.Values, staff bool) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(http.MethodPost, path, strings.NewReader(values.Encode()))
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		if staff {
+			r.SetBasicAuth("staff", "staff-fixture")
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w
+	}
+	form.Set("max_cents", "4700")
+	if w := post("/api/orders", form, false); w.Code != http.StatusConflict {
+		t.Fatalf("price changed: %d %s", w.Code, w.Body)
+	}
+	form.Set("max_cents", "4800")
+	first := post("/api/orders", form, false)
+	if first.Code != http.StatusCreated || strings.Contains(first.Body.String(), "fixture@example.invalid") {
+		t.Fatalf("receipt: %d %s", first.Code, first.Body)
+	}
+	reopened, err := openShop(assets, data, "staff-fixture")
+	if err != nil {
+		t.Fatal(err)
+	}
+	h = reopened.handler()
+	retry := post("/api/orders", form, false)
+	if retry.Code != http.StatusOK || retry.Body.String() != first.Body.String() || len(reopened.records.Orders) != 1 {
+		t.Fatalf("idempotent receipt: %d %s", retry.Code, retry.Body)
+	}
+	close := url.Values{"id": {id}, "token": {"invalid"}}
+	if w := post("/staff/orders/close", close, true); w.Code != http.StatusForbidden {
+		t.Fatalf("invalid staff form: %d %s", w.Code, w.Body)
+	}
+	close.Set("token", reopened.pickupCloseToken())
+	if w := post("/staff/orders/close", close, true); w.Code != http.StatusSeeOther {
+		t.Fatalf("close: %d %s", w.Code, w.Body)
+	}
+	if w := post("/api/orders", form, false); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"status":"closed"`) {
+		t.Fatalf("closed receipt: %d %s", w.Code, w.Body)
+	}
+}
