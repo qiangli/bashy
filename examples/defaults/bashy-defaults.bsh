@@ -178,7 +178,7 @@ triage|examples/triage/triage.bsh|read,write,exec,net
 team-triage|examples/team-triage/team-triage.bsh|read,write,exec
 backup-pull|examples/backup-pull/backup-pull.bsh|read,write,exec,net
 apps|examples/apps/apps.bsh|read,write,exec,net||||||Discover candidates, register permitted routes, and list shapeable apps.
-today|examples/today/today.bsh|read,write,exec,net||||||Catch up across approvals, people, work, following, and apps.
+today|examples/today/today.bsh|read,write,exec,net,persist||||||Catch up across approvals, people, work, following, and apps.
 tasks|examples/board/tasks/tasks.bsh|read,write,exec||||||Read and manage a personal or team task list.
 artisan|examples/artisan/artisan.bsh|read,write,exec,net||||||Install and manage the artisan starter: work, offers and followers.
 storefront|examples/storefront/storefront.bsh|read,write,exec,net||||||Install and manage the storefront starter: catalog, pickup orders and bookings.
