@@ -141,6 +141,7 @@ func TestCLIDiscoversAppRuntime(t *testing.T) {
 	for _, key := range []string{"VIEWER_ADDR", "VIEWER_DATA", "VIEWER_PREFIX", "VIEWER_PUBLIC_URL", "VIEWER_KEY", "BASHY_APP", "BASHY_APP_ADDR", "BASHY_APP_DATA"} {
 		t.Setenv(key, "")
 	}
+	t.Setenv("BASHY_HOME", t.TempDir()) // no hand-started viewer record
 	const publicURL = "https://console.example.test/apps/viewer"
 	payload, err := json.Marshal(kit.AppRuntime{Addr: strings.TrimPrefix(base, "http://"), Data: data, URL: publicURL})
 	if err != nil {
@@ -907,5 +908,39 @@ func TestViewerSandboxE2E(t *testing.T) {
 	pdfBytes, err := os.ReadFile(pdfOut)
 	if err != nil || !bytes.HasPrefix(pdfBytes, []byte("%PDF-")) {
 		t.Fatalf("sandbox PDF export invalid: err=%v, len=%d", err, len(pdfBytes))
+	}
+}
+
+// A viewer started by hand has no console runtime record; the CLI finds it
+// through the record serve writes, and only while /healthz answers.
+func TestCLIFindsHandStartedViewer(t *testing.T) {
+	for _, key := range []string{"VIEWER_ADDR", "VIEWER_DATA", "VIEWER_PREFIX", "VIEWER_PUBLIC_URL", "VIEWER_KEY", "BASHY_APP", "BASHY_APP_ADDR", "BASHY_APP_DATA"} {
+		t.Setenv(key, "")
+	}
+	t.Setenv("BASHY_HOME", t.TempDir())
+	t.Setenv("BASHY_BIN", filepath.Join(t.TempDir(), "no-console"))
+	base, data := startServer(t, "")
+	writeServeRecord(strings.TrimPrefix(base, "http://"), data)
+	for _, args := range [][]string{
+		{"add", "report", "--body", "# First page"},
+		{"append", "report", "--body", "# Second page"},
+		{"open", "report"},
+	} {
+		var out bytes.Buffer
+		if code := runCLI(args, strings.NewReader(""), &out); code != 0 || !strings.Contains(out.String(), base+"/?id=report") {
+			t.Fatalf("%v: exit %d: %s", args, code, out.String())
+		}
+	}
+	removeServeRecord()
+	if _, err := os.Stat(serveRecordPath()); !os.IsNotExist(err) {
+		t.Fatalf("record not removed by its own process: %v", err)
+	}
+	raw, _ := json.Marshal(serveRecord{Addr: "127.0.0.1:1", Data: data, PID: 1})
+	if err := os.WriteFile(serveRecordPath(), raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	if code := runCLI([]string{"open", "report"}, strings.NewReader(""), &out); code == 0 || !strings.Contains(out.String(), "bashy viewer serve") {
+		t.Fatalf("dead record: exit %d: %s", code, out.String())
 	}
 }

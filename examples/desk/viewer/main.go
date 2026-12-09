@@ -686,6 +686,8 @@ func serve(addr, data, prefix string) {
 	a := &app{dir: data, prefix: prefix, baseURL: "http://" + net.JoinHostPort("127.0.0.1", port) + prefix}
 	fmt.Printf("\nDesk viewer — keep this terminal running\nParticipant: %s/\nSaved books: %s\nCtrl-C stops the server.\n\n",
 		a.baseURL, filepath.Join(data, "items"))
+	writeServeRecord(net.JoinHostPort("127.0.0.1", port), data)
+	defer removeServeRecord()
 	srv := &http.Server{
 		Handler:           a,
 		ReadHeaderTimeout: 5 * time.Second,

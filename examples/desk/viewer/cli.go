@@ -193,7 +193,12 @@ func runCLI(args []string, stdin io.Reader, stdout io.Writer) int {
 		case "add", "append", "open", "show", "list", "share", "close", "join", "export":
 			info, err := kit.DiscoverAppRuntime(tool)
 			if err != nil {
-				return kit.UsageError(stdout, tool, o.asJSON, fmt.Sprintf("cannot discover viewer: %v", err))
+				served, serr := discoverServed()
+				if serr != nil {
+					return kit.UsageError(stdout, tool, o.asJSON, fmt.Sprintf("cannot discover viewer: %v; or start one with bashy viewer serve (%v)", err, serr))
+				}
+				o.addr, o.dir = served.Addr, served.Data
+				break
 			}
 			o.addr, o.dir = info.Addr, info.Data
 			if o.publicURL == "" {

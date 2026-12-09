@@ -248,7 +248,7 @@ func runRegisteredFrontDoor(rec fleet.Command, args []string) (code int) {
 	}
 	ctx, finish := telemetry.BeginInvocation(context.Background(), rec.Name, verb)
 	defer func() { finish(code) }()
-	bound, err := interp.BindCommandSchema(rec.Name, registered.Schema(rec.Args), append([]string{rec.Name}, args...))
+	bound, err := bindRegisteredFrontDoor(rec.Name, registered.Schema(rec.Args), args)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "bashy: %v\n", err)
 		return 2
