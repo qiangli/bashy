@@ -1,0 +1,102 @@
+#!/usr/bin/env -S bashy --bashsharp
+~~~skill as guide
+---
+name: storefront
+description: Install, run and manage the storefront starter, a small shop with a catalog, pickup orders and visit bookings.
+---
+Run `bashy storefront install` to register the starter as a shaped app named
+`storefront`, then open it with `bashy app` and shape it with
+`bashy shape wish storefront "WISH"`. Run `bashy storefront source DIR` to
+copy the starter to DIR to build and run it yourself.
+
+The other verbs talk to the running server at `--url URL` (default
+`$STOREFRONT_URL`, else http://127.0.0.1:8090):
+`bashy storefront catalog` prints the public `/catalog.json`;
+`bashy storefront orders [--json]` and `bashy storefront bookings [--json]`
+list the shop's records; `bashy storefront close ID` marks a reservation
+picked up. Those three sign in as staff with `STOREFRONT_STAFF_PASSCODE`.
+~~~
+fail() { printf 'storefront: %s\n' "$1" >&2; exit 1; }
+runner=${BASH:-${BASHY_SELF:-bashy}}
+files=(go.mod shaped.json site.json starter.yaml spec/dag.md
+    cmd/server/main.go cmd/server/pickup.go cmd/server/main_test.go
+    cmd/server/pages.html cmd/server/catalog.json)
+url=${STOREFRONT_URL:-http://127.0.0.1:8090}
+json=
+args=()
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        --url) url=${2:-}; shift 2 || fail 'Give --url a value, as in --url http://127.0.0.1:8090.' ;;
+        --url=*) url=${1#--url=}; shift ;;
+        --json) json=1; shift ;;
+        *) args+=("$1"); shift ;;
+    esac
+done
+set -- "${args[@]}"
+here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd) || fail 'Run bashy-defaults apply to restore the storefront starter.'
+
+copy_to() {
+    local f
+    for f in "${files[@]}"; do
+        mkdir -p -- "$1/$(dirname -- "$f")" && cp -- "$here/$f" "$1/$f" ||
+            fail 'Run bashy-defaults apply to restore the storefront starter, then retry.'
+    done
+}
+
+staff() {
+    [ -n "${STOREFRONT_STAFF_PASSCODE:-}" ] || fail 'Set STOREFRONT_STAFF_PASSCODE to the passcode the server was started with, then retry.'
+    "$runner" fetch --json=false -f -u "staff:$STOREFRONT_STAFF_PASSCODE" "$@" 2>/dev/null ||
+        fail "The shop at $url refused or did not answer. Check that the server runs there (--url) and that STOREFRONT_STAFF_PASSCODE matches."
+}
+
+case "${1:-help}" in
+    help|--help|-h)
+        printf '%s\n' 'Usage: bashy storefront install [APP] | source DIR | catalog | orders [--json] | bookings [--json] | close ID  [--url URL]'
+        ;;
+    install)
+        app=${2:-storefront}
+        [[ $app =~ ^[a-z][a-z0-9-]{0,62}$ ]] || fail 'Use an app name of lowercase letters, digits and dashes, as in bashy storefront install my-shop.'
+        stage=$(mktemp -d) || fail 'Check temporary directory permissions and retry bashy storefront install.'
+        trap 'rm -rf -- "$stage"' EXIT
+        copy_to "$stage"
+        "$runner" app add "$app" --type shaped --source "$stage" --label 'Storefront' ||
+            fail "Run bashy app show $app to check the existing registration, then retry bashy storefront install."
+        ;;
+    source)
+        [ -n "${2:-}" ] || fail 'Name a new directory, as in bashy storefront source ./my-shop.'
+        [ ! -e "$2" ] || fail "$2 already exists. Choose a new directory."
+        copy_to "$2"
+        printf '%s\n' "Copied the storefront starter to $2. Edit cmd/server/catalog.json, then run bashy dag -f spec/dag.md build there."
+        ;;
+    catalog)
+        "$runner" fetch --json=false -f "$url/catalog.json" 2>/dev/null ||
+            fail "No storefront catalog at $url. Check that the server runs there, or pass --url."
+        ;;
+    orders)
+        out=$(staff "$url/staff/api/records") || exit 1
+        if [ -n "$json" ]; then
+            printf '%s\n' "$out" | "$runner" jq '.Orders // []'
+        else
+            printf '%s\n' "$out" | "$runner" jq -r '(.Orders // [])[] |
+                [(.Receipt.id // "-"), (.Receipt.status // "browser"), .Name, .Contact,
+                 ([.Lines[] | "\(.Quantity)x \(.Name)"] | join("; ")),
+                 ("$\(.Total / 100 | floor).\(.Total % 100 + 100 | tostring | .[1:])")] | @tsv'
+        fi
+        ;;
+    bookings)
+        out=$(staff "$url/staff/api/records") || exit 1
+        if [ -n "$json" ]; then
+            printf '%s\n' "$out" | "$runner" jq '.Bookings // []'
+        else
+            printf '%s\n' "$out" | "$runner" jq -r '(.Bookings // [])[] | [.Date, .Name, .Contact] | @tsv'
+        fi
+        ;;
+    close)
+        [[ ${2:-} =~ ^[a-f0-9]{64}$ ]] || fail 'Give the reservation ID from bashy storefront orders, as in bashy storefront close ID.'
+        staff -X POST -H 'Content-Type: application/json' -d "{\"id\":\"$2\"}" "$url/staff/api/orders/close" >/dev/null
+        printf '%s\n' "Closed reservation $2."
+        ;;
+    *)
+        fail "Unknown verb $1. Run bashy storefront --help for the verbs."
+        ;;
+esac

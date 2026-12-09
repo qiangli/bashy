@@ -1,0 +1,3 @@
+spec_dir: spec
+binary: storefront
+shop_data: cmd/server/catalog.json

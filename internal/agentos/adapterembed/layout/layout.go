@@ -135,6 +135,22 @@ func Companions(scriptPath string, data []byte) []Companion {
 		}
 		files = append(files, Companion{Embedded: "main.go.embed", Runtime: "main.go"})
 
+	case "examples/storefront/storefront.bsh":
+		// Starter apps: the whole source travels so install can register
+		// it as a shaped app. Go sources and go.mod stay data in the mirror.
+		data := "studio.json"
+		code := "agent.go"
+		if path.Base(scriptPath) == "storefront.bsh" {
+			data, code = "catalog.json", "pickup.go"
+		}
+		files = append(files, Companion{Embedded: "go.mod.embed", Runtime: "go.mod"})
+		for _, name := range []string{"shaped.json", "site.json", "starter.yaml", "spec/dag.md", "cmd/server/pages.html", "cmd/server/" + data} {
+			files = append(files, Companion{Embedded: name, Runtime: name})
+		}
+		for _, name := range []string{"main.go", code, "main_test.go"} {
+			name = "cmd/server/" + name
+			files = append(files, Companion{Embedded: name + ".embed", Runtime: name})
+		}
 	case "examples/apps/apps.bsh":
 		files = append(files, Companion{Embedded: "sources.yaml", Runtime: "sources.yaml"},
 			Companion{Embedded: "starters.yaml", Runtime: "starters.yaml"})

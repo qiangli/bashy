@@ -145,6 +145,8 @@ func (s *shop) handler() http.Handler {
 	mux.HandleFunc("POST /book", s.book)
 	mux.HandleFunc("GET /staff", s.staff)
 	mux.HandleFunc("POST /staff/orders/close", s.closePickup)
+	mux.HandleFunc("GET /staff/api/records", s.staffRecords)
+	mux.HandleFunc("POST /staff/api/orders/close", s.closePickupAPI)
 	mux.HandleFunc("GET /llms.txt", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		fmt.Fprintln(w, "# Storefront\n\nCatalog, opening hours and pickup orders at /. Book a visit at /book. Agents can read /catalog.json for terms, stock and the reservation tool.")

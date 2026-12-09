@@ -1,7 +1,10 @@
 # Storefront starter
 
-Run `bashy dag -f spec/dag.md build` from this directory, then start
-`./bin/storefront` and open <http://127.0.0.1:8090>. The catalog and opening
+With bashy installed, run `bashy storefront install` to register the
+starter as a shaped app, then open it with `bashy app` and shape it with
+`bashy shape wish storefront "WISH"`. To build and run it yourself, run
+`bashy storefront source DIR`, then `bashy dag -f spec/dag.md build` in DIR,
+start `./bin/storefront` and open <http://127.0.0.1:8090>. The catalog and opening
 hours are in `cmd/server/catalog.json`. Prices are in cents. Condition is
 optional, and a day omitted from the hours is closed.
 
@@ -17,6 +20,17 @@ enables visitor questions. The app owner configures the edit scope and site
 MCP using the existing site workflow.
 
 Run `GOWORK=off go test ./...` to check the storefront.
+
+## Command
+
+`bashy storefront` (this directory's `storefront.bsh`) is the agent's way
+in. `install [APP]` and `source DIR` set the starter up. The other verbs
+talk to the running server at `--url URL` (default `$STOREFRONT_URL`, else
+http://127.0.0.1:8090): `catalog` prints `/catalog.json`; `orders` and
+`bookings` list the shop's records (tab-separated, or `--json`); and
+`close ID` marks a reservation picked up. These three sign in as staff with
+`STOREFRONT_STAFF_PASSCODE` through `GET /staff/api/records` and
+`POST /staff/api/orders/close`, which takes a JSON body `{"id": "..."}`.
 
 ## Agent reservations
 

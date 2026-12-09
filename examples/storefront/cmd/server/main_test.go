@@ -138,3 +138,36 @@ func TestPickupReceiptRetryAndClose(t *testing.T) {
 		t.Fatalf("closed receipt: %d %s", w.Code, w.Body)
 	}
 }
+
+func TestStaffAPI(t *testing.T) {
+	s, err := openShop(assets, t.TempDir(), "test-passcode")
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := s.handler()
+	id := strings.Repeat("e", 64)
+	request(h, "POST", "/api/orders", url.Values{"id": {id}, "name": {"Agent"}, "contact": {"a@example.test"}, "qty_basket": {"1"}, "max_cents": {"1500"}}, false)
+	if w := request(h, "GET", "/staff/api/records", nil, false); w.Code != 401 {
+		t.Fatalf("records without sign-in: %d", w.Code)
+	}
+	if w := request(h, "GET", "/staff/api/records", nil, true); w.Code != 200 || !strings.Contains(w.Body.String(), `"`+id+`"`) {
+		t.Fatalf("records: %d %s", w.Code, w.Body)
+	}
+	closeOrder := func(contentType, body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest("POST", "/staff/api/orders/close", strings.NewReader(body))
+		req.Header.Set("Content-Type", contentType)
+		req.SetBasicAuth("staff", "test-passcode")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, req)
+		return w
+	}
+	if w := closeOrder("application/x-www-form-urlencoded", "id="+id); w.Code != 415 {
+		t.Fatalf("form close: %d", w.Code)
+	}
+	if w := closeOrder("application/json", `{"id":"missing"}`); w.Code != 404 || !strings.Contains(w.Body.String(), "bashy storefront orders") {
+		t.Fatalf("unknown close: %d %s", w.Code, w.Body)
+	}
+	if w := closeOrder("application/json", `{"id":"`+id+`"}`); w.Code != 200 || s.records.Orders[0].Receipt.Status != "closed" {
+		t.Fatalf("close: %d %s", w.Code, w.Body)
+	}
+}

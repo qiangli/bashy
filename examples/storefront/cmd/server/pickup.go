@@ -134,7 +134,54 @@ func (s *shop) closePickup(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Invalid staff form. Reload /staff and try again.", http.StatusForbidden)
 		return
 	}
-	id := r.PostForm.Get("id")
+	switch s.closeOrder(r.PostForm.Get("id")) {
+	case http.StatusOK:
+		http.Redirect(w, r, "/staff", http.StatusSeeOther)
+	case http.StatusNotFound:
+		http.Error(w, "Reservation ID was not found. Reload /staff for current reservations.", http.StatusNotFound)
+	default:
+		http.Error(w, "Could not close the reservation. Check the shop data directory and retry from /staff.", http.StatusInternalServerError)
+	}
+}
+
+// staffRecords gives the staff CLI the shop's orders and bookings.
+func (s *shop) staffRecords(w http.ResponseWriter, r *http.Request) {
+	if !s.staffAuthorized(w, r) {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	pickupJSON(w, http.StatusOK, s.records)
+}
+
+// closePickupAPI is the staff CLI route to mark a reservation picked up. It
+// takes a JSON body: a browser cannot send one cross-site without a preflight
+// this server never answers, so cached Basic Auth credentials cannot be
+// replayed.
+func (s *shop) closePickupAPI(w http.ResponseWriter, r *http.Request) {
+	if !s.staffAuthorized(w, r) {
+		return
+	}
+	var body struct {
+		ID string `json:"id"`
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 4096)
+	if r.Header.Get("Content-Type") != "application/json" || json.NewDecoder(r.Body).Decode(&body) != nil {
+		http.Error(w, `Send Content-Type: application/json and a body {"id":"RESERVATION-ID"}, as bashy storefront close ID does.`, http.StatusUnsupportedMediaType)
+		return
+	}
+	status := s.closeOrder(body.ID)
+	message := map[int]string{
+		http.StatusOK:       "Reservation closed.",
+		http.StatusNotFound: "Reservation ID was not found. Run bashy storefront orders for current reservations.",
+	}[status]
+	if message == "" {
+		message = "Could not close the reservation. Check the shop data directory and retry."
+	}
+	pickupJSON(w, status, map[string]string{"id": body.ID, "message": message})
+}
+
+func (s *shop) closeOrder(id string) int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	next := s.records
@@ -147,11 +194,9 @@ func (s *shop) closePickup(w http.ResponseWriter, r *http.Request) {
 		receipt.Status = "closed"
 		next.Orders[i].Receipt = &receipt
 		if err := s.save(next); err != nil {
-			http.Error(w, "Could not close the reservation. Check the shop data directory and retry from /staff.", http.StatusInternalServerError)
-			return
+			return http.StatusInternalServerError
 		}
-		http.Redirect(w, r, "/staff", http.StatusSeeOther)
-		return
+		return http.StatusOK
 	}
-	http.Error(w, "Reservation ID was not found. Reload /staff for current reservations.", http.StatusNotFound)
+	return http.StatusNotFound
 }

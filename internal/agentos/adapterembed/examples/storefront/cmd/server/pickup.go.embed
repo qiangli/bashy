@@ -1,0 +1,202 @@
+package main
+
+import (
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"os"
+	"regexp"
+	"strconv"
+	"time"
+)
+
+type pickupLine struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	Quantity int    `json:"quantity"`
+	Price    int64  `json:"price_cents"`
+}
+
+type pickupReceipt struct {
+	Schema    string       `json:"schema"`
+	ID        string       `json:"id"`
+	Kind      string       `json:"kind"`
+	Status    string       `json:"status"`
+	CreatedAt string       `json:"created_at"`
+	Lines     []pickupLine `json:"lines"`
+	Currency  string       `json:"currency"`
+	Total     int64        `json:"total_cents"`
+}
+
+var reservationID = regexp.MustCompile(`^[a-f0-9]{64}$`)
+
+func pickupJSON(w http.ResponseWriter, status int, data any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(data)
+}
+
+func (s *shop) publicCatalog(w http.ResponseWriter, _ *http.Request) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	pickupJSON(w, http.StatusOK, struct {
+		Title       string `json:"title"`
+		Terms       string `json:"terms"`
+		OrderURL    string `json:"order_url"`
+		Currency    string `json:"currency"`
+		Room        string `json:"room,omitempty"`
+		SellerAgent string `json:"seller_agent,omitempty"`
+		Checkout    string `json:"checkout_url,omitempty"`
+		Items       []item `json:"items"`
+	}{
+		Title: "Storefront", Terms: "Reserve for pickup. Payment is handled separately by the shop.",
+		OrderURL: "/api/orders", Currency: "USD", Room: os.Getenv("STOREFRONT_ROOM"),
+		SellerAgent: os.Getenv("STOREFRONT_SELLER_AGENT"), Checkout: os.Getenv("STOREFRONT_CHECKOUT_URL"),
+		Items: s.inventory(),
+	})
+}
+
+func (s *shop) reservePickup(w http.ResponseWriter, r *http.Request) {
+	name, address := contact(w, r)
+	if name == "" {
+		return
+	}
+	id := r.PostForm.Get("id")
+	total, err := strconv.ParseInt(r.PostForm.Get("max_cents"), 10, 64)
+	if !reservationID.MatchString(id) || err != nil || total < 0 {
+		http.Error(w, "Provide a reservation ID and approved price in cents. Run bashy apps order --help.", http.StatusBadRequest)
+		return
+	}
+	hash := fmt.Sprintf("%x", sha256.Sum256([]byte(r.PostForm.Encode())))
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, existing := range s.records.Orders {
+		if existing.Receipt == nil || existing.Receipt.ID != id {
+			continue
+		}
+		if existing.RequestHash != hash {
+			http.Error(w, "This reservation ID belongs to a different request. Retry the original order.", http.StatusConflict)
+			return
+		}
+		pickupJSON(w, http.StatusOK, existing.Receipt)
+		return
+	}
+	receipt := &pickupReceipt{
+		Schema: "dhnt.order/v1", ID: id, Kind: "pickup", Status: "open", Currency: "USD",
+		CreatedAt: time.Now().UTC().Format(time.RFC3339Nano),
+	}
+	order := order{Name: name, Contact: address, Lines: make(map[string]line), Receipt: receipt, RequestHash: hash}
+	for _, item := range s.inventory() {
+		key := "qty_" + item.ID
+		if !r.PostForm.Has(key) {
+			continue
+		}
+		n, err := strconv.Atoi(r.PostForm.Get(key))
+		if err != nil || n < 1 || n > 1000 || n > item.Stock || item.Price < 0 || item.Price > (total-order.Total)/int64(n) {
+			http.Error(w, "Quantity or price changed. Run bashy apps compare and review the current offer.", http.StatusConflict)
+			return
+		}
+		order.Lines[item.ID] = line{item.Name, n, item.Price}
+		receipt.Lines = append(receipt.Lines, pickupLine{item.ID, item.Name, n, item.Price})
+		order.Total += int64(n) * item.Price
+	}
+	if len(receipt.Lines) == 0 || len(r.PostForm) != 4+len(receipt.Lines) || total != order.Total {
+		http.Error(w, "Items or price do not match the reviewed order. Run bashy apps compare and request a new quote.", http.StatusConflict)
+		return
+	}
+	receipt.Total = order.Total
+	next := s.records
+	next.Orders = append(next.Orders, order)
+	if err := s.save(next); err != nil {
+		http.Error(w, "Could not save the reservation. Check the shop data directory and retry the same order.", http.StatusInternalServerError)
+		return
+	}
+	pickupJSON(w, http.StatusCreated, receipt)
+}
+
+// The staff form token prevents cross-origin pages from closing reservations
+// using the browser's cached Basic Auth credentials.
+func (s *shop) pickupCloseToken() string {
+	mac := hmac.New(sha256.New, []byte(s.passcode))
+	mac.Write([]byte("storefront:close-pickup"))
+	return fmt.Sprintf("%x", mac.Sum(nil))
+}
+
+func (s *shop) closePickup(w http.ResponseWriter, r *http.Request) {
+	if !s.staffAuthorized(w, r) {
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 4096)
+	if err := r.ParseForm(); err != nil || !hmac.Equal([]byte(r.PostForm.Get("token")), []byte(s.pickupCloseToken())) {
+		http.Error(w, "Invalid staff form. Reload /staff and try again.", http.StatusForbidden)
+		return
+	}
+	switch s.closeOrder(r.PostForm.Get("id")) {
+	case http.StatusOK:
+		http.Redirect(w, r, "/staff", http.StatusSeeOther)
+	case http.StatusNotFound:
+		http.Error(w, "Reservation ID was not found. Reload /staff for current reservations.", http.StatusNotFound)
+	default:
+		http.Error(w, "Could not close the reservation. Check the shop data directory and retry from /staff.", http.StatusInternalServerError)
+	}
+}
+
+// staffRecords gives the staff CLI the shop's orders and bookings.
+func (s *shop) staffRecords(w http.ResponseWriter, r *http.Request) {
+	if !s.staffAuthorized(w, r) {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	pickupJSON(w, http.StatusOK, s.records)
+}
+
+// closePickupAPI is the staff CLI route to mark a reservation picked up. It
+// takes a JSON body: a browser cannot send one cross-site without a preflight
+// this server never answers, so cached Basic Auth credentials cannot be
+// replayed.
+func (s *shop) closePickupAPI(w http.ResponseWriter, r *http.Request) {
+	if !s.staffAuthorized(w, r) {
+		return
+	}
+	var body struct {
+		ID string `json:"id"`
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 4096)
+	if r.Header.Get("Content-Type") != "application/json" || json.NewDecoder(r.Body).Decode(&body) != nil {
+		http.Error(w, `Send Content-Type: application/json and a body {"id":"RESERVATION-ID"}, as bashy storefront close ID does.`, http.StatusUnsupportedMediaType)
+		return
+	}
+	status := s.closeOrder(body.ID)
+	message := map[int]string{
+		http.StatusOK:       "Reservation closed.",
+		http.StatusNotFound: "Reservation ID was not found. Run bashy storefront orders for current reservations.",
+	}[status]
+	if message == "" {
+		message = "Could not close the reservation. Check the shop data directory and retry."
+	}
+	pickupJSON(w, status, map[string]string{"id": body.ID, "message": message})
+}
+
+func (s *shop) closeOrder(id string) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	next := s.records
+	next.Orders = append([]order(nil), s.records.Orders...)
+	for i, order := range next.Orders {
+		if order.Receipt == nil || order.Receipt.ID != id {
+			continue
+		}
+		receipt := *order.Receipt
+		receipt.Status = "closed"
+		next.Orders[i].Receipt = &receipt
+		if err := s.save(next); err != nil {
+			return http.StatusInternalServerError
+		}
+		return http.StatusOK
+	}
+	return http.StatusNotFound
+}
