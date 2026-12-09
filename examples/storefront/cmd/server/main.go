@@ -24,9 +24,11 @@ import (
 var assets embed.FS
 
 type item struct {
-	ID, Name, Condition string
-	Price               int64 `json:"price_cents"`
-	Stock               int
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	Condition string `json:"condition,omitempty"`
+	Price     int64  `json:"price_cents"`
+	Stock     int    `json:"stock"`
 }
 
 type catalog struct {
@@ -45,6 +47,8 @@ type order struct {
 	Name, Contact string
 	Lines         map[string]line
 	Total         int64
+	Receipt       *pickupReceipt `json:",omitempty"`
+	RequestHash   string         `json:",omitempty"`
 }
 
 type booking struct {
@@ -133,14 +137,17 @@ func (s *shop) handler() http.Handler {
 		}{s.inventory(), s.catalog.Hours})
 	})
 	mux.HandleFunc("POST /order", s.placeOrder)
+	mux.HandleFunc("GET /catalog.json", s.publicCatalog)
+	mux.HandleFunc("POST /api/orders", s.reservePickup)
 	mux.HandleFunc("GET /book", func(w http.ResponseWriter, r *http.Request) {
 		render(w, "book", s.catalog.Hours)
 	})
 	mux.HandleFunc("POST /book", s.book)
 	mux.HandleFunc("GET /staff", s.staff)
+	mux.HandleFunc("POST /staff/orders/close", s.closePickup)
 	mux.HandleFunc("GET /llms.txt", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-		fmt.Fprintln(w, "# Storefront\n\nCatalog, opening hours and pickup orders at /. Book a visit at /book.")
+		fmt.Fprintln(w, "# Storefront\n\nCatalog, opening hours and pickup orders at /. Book a visit at /book. Agents can read /catalog.json for terms, stock and the reservation tool.")
 	})
 	return mux
 }
@@ -233,22 +240,32 @@ func (s *shop) confirm(w http.ResponseWriter, next records, message string) {
 	render(w, "confirmation", message)
 }
 
-func (s *shop) staff(w http.ResponseWriter, r *http.Request) {
+func (s *shop) staffAuthorized(w http.ResponseWriter, r *http.Request) bool {
 	w.Header().Set("Cache-Control", "no-store")
 	if s.passcode == "" {
 		http.Error(w, "Set STOREFRONT_STAFF_PASSCODE to enable the staff view.", http.StatusServiceUnavailable)
-		return
+		return false
 	}
 	user, password, _ := r.BasicAuth()
 	actual, expected := sha256.Sum256([]byte(password)), sha256.Sum256([]byte(s.passcode))
 	if user != "staff" || subtle.ConstantTimeCompare(actual[:], expected[:]) != 1 {
 		w.Header().Set("WWW-Authenticate", `Basic realm="Storefront staff"`)
 		http.Error(w, "Staff sign-in required.", http.StatusUnauthorized)
+		return false
+	}
+	return true
+}
+
+func (s *shop) staff(w http.ResponseWriter, r *http.Request) {
+	if !s.staffAuthorized(w, r) {
 		return
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	render(w, "staff", s.records)
+	render(w, "staff", struct {
+		records
+		CloseToken string
+	}{s.records, s.pickupCloseToken()})
 }
 
 func main() {

@@ -17,3 +17,25 @@ enables visitor questions. The app owner configures the edit scope and site
 MCP using the existing site workflow.
 
 Run `GOWORK=off go test ./...` to check the storefront.
+
+## Agent reservations
+
+`GET /catalog.json` publishes the catalog, current stock, pickup terms and
+the shop's reservation path. `POST /api/orders` accepts form fields `id`
+(a 64-character lowercase hex retry key), `name`, `contact`, `max_cents`
+(the approved total), and `qty_<item-id>` per line. A successful response
+is a `dhnt.order/v1` receipt with `kind: pickup`, `status: open`, IDs,
+quantities, unit prices, currency, total and creation time. The shop keeps
+contact information in its private ledger. Retrying the same request
+returns the same receipt, including after stock sells out.
+
+Set `STOREFRONT_DATA` in the seller's bashy environment to the storefront's
+`-data` directory to include its open reservations in `bashy today`.
+Staff can mark a pickup complete from `/staff`. Browser orders and
+bookings continue through the shop's existing pages.
+
+The seller can publish a room, seller identity (`tool:model`) and optional
+checkout URL with `STOREFRONT_ROOM`, `STOREFRONT_SELLER_AGENT` and
+`STOREFRONT_CHECKOUT_URL`. Use the blogger recipe in `examples/blogger`
+to publish a shop profile and signed arrivals. The buyer recipe is
+`examples/apps/buyer.bsh`.

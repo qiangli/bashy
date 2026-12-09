@@ -67,10 +67,17 @@ th, td { border-bottom: 1px solid #b4c0b5; padding: .4rem .65rem; vertical-align
 <h1>Staff</h1>
 <h2>Pickup orders</h2>
 <table>
-<thead><tr><th>Name</th><th>Contact</th><th>Items</th><th>Total</th></tr></thead>
+<thead><tr><th>Name</th><th>Contact</th><th>Items</th><th>Total</th><th>Reservation</th></tr></thead>
 <tbody>{{range .Orders}}<tr><td>{{.Name}}</td><td>{{.Contact}}</td>
-<td>{{range .Lines}}{{.Quantity}} × {{.Name}}<br>{{end}}</td><td>{{money .Total}}</td></tr>
-{{else}}<tr><td colspan="4">No pickup orders yet.</td></tr>{{end}}</tbody>
+<td>{{range .Lines}}{{.Quantity}} × {{.Name}}<br>{{end}}</td><td>{{money .Total}}</td><td>{{with .Receipt}}
+{{.Status}}{{if eq .Status "open"}}
+<form method="post" action="/staff/orders/close">
+<input type="hidden" name="id" value="{{.ID}}">
+<input type="hidden" name="token" value="{{$.CloseToken}}">
+<button type="submit">Mark picked up</button>
+</form>
+{{end}}{{end}}</td></tr>
+{{else}}<tr><td colspan="5">No pickup orders yet.</td></tr>{{end}}</tbody>
 </table>
 <h2>Bookings</h2>
 <table>

@@ -1,0 +1,21 @@
+#!/usr/bin/env -S bashy --bashsharp
+~~~skill as guide
+---
+name: buyer
+description: Compare storefront offers, request a pickup budget decision, and track reservations and standing wishes.
+---
+# Shop for pickup
+
+1. Run `bashy apps discover NEED` and `bashy site explore URL` to find shops and inspect their terms and routes. For a shop with a pickup catalog, run `bashy apps compare 'search terms' --shop URL --max-cents N`. Repeat `--shop` for multiple offers. Use the discovery guide for other routes.
+2. Recommend an offer using the price, source and date. Run `bashy apps order --shop URL --item ID --qty N --max-cents N --dry-run` to preview the exact total in cents.
+3. With the buyer's chosen pickup name and contact, repeat the order with `--name NAME --contact CONTACT` and without `--dry-run`. It will request one budget decision. Send the person to Needs you on today. After approval, rerun the same command to reserve. Use a fresh `--request REF` for another purchase with identical details. Keep the buyer's contact on their machine until the approved reservation.
+4. Open `bashy apps orders` from Work. Use `bashy apps order show ID` to read the shop's room or optional checkout link. Use the shop's checkout for payment. After pickup, run `bashy apps order close ID` to record the outcome, with `--outcome fail` when appropriate.
+5. To watch for an arrival, run `bashy feed follow URL`, then `bashy apps wish add 'used road bike'`. Fetch followed feeds with `bashy feed fetch`. Today summarizes new matches in Following. Run `bashy apps wish match` to read the matching posts.
+
+This script dispatches the shopping verbs to `bashy apps`. Quotes preserve a phrase as one argument.
+~~~
+case "${1:-}" in
+    compare|order|orders|wish) exec "${BASHY_SELF:-bashy}" apps "$@" ;;
+    *) echo 'Usage: buyer compare|order|orders|wish. Run bashy apps --help for arguments.' >&2
+       exit 2 ;;
+esac
