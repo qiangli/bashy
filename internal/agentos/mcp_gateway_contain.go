@@ -112,6 +112,7 @@ func (p *gatewayPlan) runContained(ctx context.Context, in yokemcp.RunToolInput)
 	}
 	args := []string{"contain", "--provider", provider, "--net", "deny", "--dir", dir}
 	env := []string{"BASHY_GATEWAY_WORKDIR=" + dir, "BASHY_OFFLINE=1", "PATH=" + program.bin + string(os.PathListSeparator) + gatewaySystemPath}
+	env = append(env, gatewayCapEnv(ctx)...)
 	home, _ := os.UserHomeDir()
 	env = append(env, "HOME="+home)
 	cache, _ := os.UserCacheDir()

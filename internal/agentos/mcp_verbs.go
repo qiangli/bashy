@@ -25,7 +25,7 @@ var mcpVerbExec = func(ctx context.Context, argv []string, stdin, dir string) (s
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
 	cmd.Dir, cmd.Env, cmd.Stdin = dir, os.Environ(), strings.NewReader(stdin)
 	if _, gateway := ctx.Value(gatewayPlanKey{}).(*gatewayPlan); gateway {
-		cmd.Env = append(gatewayChildEnv(nil), "PATH=", adapterInprocEnv+"=1")
+		cmd.Env = append(append(gatewayChildEnv(nil), gatewayCapEnv(ctx)...), "PATH=", adapterInprocEnv+"=1")
 	}
 	if seat, _ := ctx.Value(gatewaySeatKey{}).(string); seat != "" {
 		cmd.Env = append(cmd.Env, "BASHY_PRINCIPAL=dhnt:agent/"+seat, "BASHY_INSTANCE=", "BASHY_INSTANCE_UUID=", "BASHY_AGENT="+seat)

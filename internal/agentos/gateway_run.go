@@ -149,6 +149,10 @@ func dispatchGateway(ctx context.Context, args []string, stdout, stderr io.Write
 		return 126
 	}
 	group, effects := p.classify(argv)
+	if msg := gatewayTypedHint(group, argv); msg != "" {
+		fmt.Fprint(stderr, msg)
+		return 127
+	}
 	if group != "approve" && group != "allow" && group != "audit" {
 		out := gatewayDenied(argv[0], group, effects).StructuredContent.(yokemcp.RunToolOutput)
 		fmt.Fprint(stderr, out.Stderr)
@@ -195,6 +199,9 @@ func dispatchGateway(ctx context.Context, args []string, stdout, stderr io.Write
 		actor.Human = *caller
 	}
 	p.audit = mcpAuditFor(actor)
+	if *caller != "" {
+		ctx = WithGatewayCaller(ctx, *caller)
+	}
 	out, err := p.run(ctx, in)
 	if err != nil {
 		fmt.Fprintf(stderr, "gateway: %v; check the host policy and arguments\n", err)

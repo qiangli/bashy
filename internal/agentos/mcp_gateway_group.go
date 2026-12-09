@@ -133,6 +133,10 @@ func gatewayGroupGate(policy *yokemcp.Policy) mcpsdk.Middleware {
 			argv := gatewayArgv(in)
 			group, effects := p.classify(argv)
 			res := gatewayDenied(argv[0], group, effects)
+			if msg := gatewayTypedHint(group, argv); msg != "" {
+				res = mcpGatewayRefusal(msg)
+				res.StructuredContent = yokemcp.RunToolOutput{ExitCode: 127, Stderr: msg}
+			}
 			if p.external(argv[0]) && group != "never" {
 				if _, err := p.table.Workspace(in.Dir); err != nil {
 					msg := err.Error()
@@ -298,7 +302,7 @@ func (p *gatewayPlan) dispatch(in yokemcp.RunToolInput) func(interp.ExecHandlerF
 			} else if gatewayVerb(leaf.Name) {
 				stdout, stderr, exit = gatewayVerbRun(ctx, leaf)
 			} else {
-				rc := &tool.RunContext{Ctx: ctx, Dir: hc.Dir, Env: env, FS: tool.NewLocalFS(), Stdio: tool.Stdio{In: hc.Stdin, Out: hc.Stdout, Err: hc.Stderr}}
+				rc := &tool.RunContext{Ctx: ctx, Dir: hc.Dir, Env: append(slices.Clone(env), gatewayCapEnv(ctx)...), FS: tool.NewLocalFS(), Stdio: tool.Stdio{In: hc.Stdin, Out: hc.Stdout, Err: hc.Stderr}}
 				exit = multicall.Dispatch(rc, leaf.Name, leaf.Args)
 			}
 			if group == "audit" && p.audit != nil {
@@ -344,7 +348,7 @@ func gatewayRunRecord(ctx context.Context, rec fleet.Command, args []string) (st
 	if rec.Cwd != "" {
 		cmd.Dir = rec.Cwd
 	}
-	cmd.Env = append(gatewayChildEnv(rec.Env), "PATH=")
+	cmd.Env = append(append(gatewayChildEnv(rec.Env), gatewayCapEnv(ctx)...), "PATH=")
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = hc.Stdin, hc.Stdout, hc.Stderr
 	if err := cmd.Run(); err != nil {
 		if cmd.ProcessState != nil {
@@ -355,13 +359,37 @@ func gatewayRunRecord(ctx context.Context, rec fleet.Command, args []string) (st
 	return "", "", 0
 }
 
+// gatewayTypedHint names the dedicated MCP tool for a command that has one
+// (profile show is profile_show), so the refusal points at the right call.
+func gatewayTypedHint(group string, argv []string) string {
+	if group != "" || len(argv) < 2 {
+		return ""
+	}
+	typed := argv[0] + "_" + strings.ReplaceAll(argv[1], "-", "_")
+	if !mcpBoundedTool(typed, true) {
+		return ""
+	}
+	return fmt.Sprintf("run_tool: %q has its own tool; call the %s tool instead.\n", argv[0]+" "+argv[1], typed)
+}
+
+// gatewayCapEnv carries this call's effect cap (and its caller) into a child
+// process, where every bashy entry point checks itself against it (S2).
+func gatewayCapEnv(ctx context.Context) []string {
+	cap, ok := advice.CapFrom(ctx)
+	if !ok {
+		return nil
+	}
+	caller, _ := GatewayCallerFrom(ctx)
+	return GatewayCap{Cap: cap, Caller: caller}.Env()
+}
+
 // gatewayChildEnv drops PATH and names bashy's own executable, so a child
 // that calls bashy by name (a registered Bash# command such as today) still
 // reaches it with no PATH.
 func gatewayChildEnv(extra []string) []string {
 	env := slices.DeleteFunc(append(os.Environ(), extra...), func(s string) bool {
 		k, _, _ := strings.Cut(s, "=")
-		return strings.EqualFold(k, "PATH") || k == "BASHY_SELF" || k == "BASHY_EXE"
+		return strings.EqualFold(k, "PATH") || k == "BASHY_SELF" || k == "BASHY_EXE" || k == EnvGatewayCap || k == EnvGatewayCaller
 	})
 	self := bashySelfPath()
 	return append(env, "BASHY_SELF="+self, "BASHY_EXE="+self)
