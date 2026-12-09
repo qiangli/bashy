@@ -6,6 +6,8 @@ import (
 	"io"
 	"strings"
 
+	"github.com/qiangli/bashy/yoke/pkg/chatmark"
+
 	"github.com/qiangli/yoke/pkg/bus"
 	"github.com/qiangli/yoke/pkg/chat"
 	"github.com/qiangli/yoke/pkg/meet"
@@ -79,6 +81,7 @@ func chatDryRunUnroutable(args []string, err error) bool {
 
 func newBashyChatCmd() *cobra.Command {
 	cmd := weave.NewOutpostChatCmd()
+	chatmark.AddSendFlag(cmd)
 	for _, sub := range cmd.Commands() {
 		if sub.Name() != "read" {
 			continue
@@ -90,6 +93,15 @@ func newBashyChatCmd() *cobra.Command {
 			if !asJSON {
 				return readText(cmd, args)
 			}
+			// Today reads its sections concurrently. Pull through the existing
+			// reader before taking the snapshot instead of racing its inbox read.
+			out := cmd.OutOrStdout()
+			cmd.SetOut(io.Discard)
+			err := readText(cmd, args)
+			cmd.SetOut(out)
+			if err != nil {
+				fmt.Fprintf(cmd.ErrOrStderr(), "chat read: sync failed (%v); showing locally available messages. Run bashy chat read to retry delivery.\n", err)
+			}
 			if err := readChatJSON(cmd, args); err != nil {
 				return fmt.Errorf("chat read: %w; run bashy chat read to sync messages and retry bashy chat read --json", err)
 			}
@@ -99,8 +111,7 @@ func newBashyChatCmd() *cobra.Command {
 	return cmd
 }
 
-// readChatJSON reads the structured local snapshot. Inbox intake also runs
-// during today, before this snapshot is taken.
+// readChatJSON reads the structured local snapshot after the caller's intake.
 func readChatJSON(cmd *cobra.Command, args []string) error {
 	var peer, outpost string
 	if len(args) != 0 {

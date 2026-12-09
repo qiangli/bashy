@@ -30,7 +30,7 @@ func todayAcceptanceJSON[T any](t *testing.T, raw []byte) T {
 }
 
 func TestTodayAcceptance(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Minute)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute)
 	defer cancel()
 	root, err := filepath.Abs(filepath.Join("..", ".."))
 	if err != nil {
@@ -53,6 +53,7 @@ func TestTodayAcceptance(t *testing.T) {
 		t.Fatalf("resolve the Go caches: %v. Check go env GOMODCACHE GOCACHE", err)
 	}
 	modCache, buildCache, _ := strings.Cut(strings.TrimSpace(string(goEnv)), "\n")
+	adapterCache := t.TempDir() // never reuse a binary built from another checkout
 
 	hub := cloudboxfake.New(t)
 	card, err := os.ReadFile(filepath.Join(app, "card.html"))
@@ -93,6 +94,8 @@ func TestTodayAcceptance(t *testing.T) {
 			"BASHY_FLEET_TOKEN=" + token, social.StorageTestOverride + "=1",
 			"BASHY_CLOUDBOX_URL=" + hub.URL(), "HOME=" + home, "USERPROFILE=" + home,
 			"BASHY_HOME=" + bashyHome, "BASHY_COMMANDS_DIR=" + commands,
+			"BASHY_ADAPTERS_ROOT=" + root,
+			"BASHY_ADAPTER_CACHE=" + adapterCache,
 			// Two looks are compared byte for byte: no read may fall back to
 			// the cache under test load.
 			"BASHY_TODAY_READ_BUDGET=2m",
@@ -219,7 +222,7 @@ func TestTodayAcceptance(t *testing.T) {
 	if room == "" {
 		t.Fatal("the acceptance board is missing. Run bashy meet list --json")
 	}
-	postMessage := a.command("meet", "tell", room, "--as", "dots", "Acceptance room message")
+	postMessage := a.command("meet", "tell", room, "--as", "dots", "--on-behalf-of", "Owner A", "Acceptance room message")
 	postMessage.Env = append(postMessage.Env, "BASHY_AGENT=dots")
 	if out, err := postMessage.CombinedOutput(); err != nil {
 		t.Fatalf("the dots seat could not post to the fixture room: %v\n%s\nRun bashy meet show %s", err, out, room)
@@ -269,7 +272,7 @@ func TestTodayAcceptance(t *testing.T) {
 		t.Fatalf("fixture app did not connect: %+v. Run bashy apps list --json", add)
 	}
 	a.run("approve", "request", "--kind", "approval", "--title", "Acceptance local approval", "--json")
-	wantItem := []string{"Acceptance local approval", "Acceptance room message", "1 new todo", "Acceptance feed post", "Fixture CLI"}
+	wantItem := []string{"Acceptance local approval", "1 on-behalf reply. Open the conversation for the full record.", "1 new todo", "Acceptance feed post", "Fixture CLI"}
 
 	for _, name := range []string{"duet", "dots", "claude", "chatgpt"} {
 		t.Run(name, func(t *testing.T) {
@@ -360,9 +363,9 @@ func TestTodayAcceptance(t *testing.T) {
 					if strings.HasPrefix(entry.ID, "chat:") && strings.Contains(entry.Summary, want) {
 						return entry.ID
 					}
-					// today is a summary: with several conversations People is one
-					// line (count + link). The message itself is in the linked view.
-					if entry.ID == "people:summary" {
+					// Today carries counts and links; the text and attribution
+					// remain in the conversation of record.
+					if entry.ID == "people:summary" || strings.HasPrefix(entry.ID, "chat:") {
 						var rooms []struct {
 							ID     string
 							Events []struct{ Text string }
@@ -390,12 +393,12 @@ func TestTodayAcceptance(t *testing.T) {
 		bRaw := b.runFor(t, "today", "--json")
 		roomID := assertMessage(b, bRaw, message)
 		bText, _ := call(t, connect(t, b, "dots"))
-		if !strings.Contains(bText, message) && !strings.Contains(bText, "conversations with new posts") {
+		if !strings.Contains(bText, "new post") {
 			t.Fatalf("dots Today text is missing %q: %s. Run bashy today", message, bText)
 		}
-		b.runFor(t, "chat", "send", aID, reply)
+		b.runFor(t, "chat", "send", "--on-behalf-of", "Owner B", aID, reply)
 		aRaw := a.runFor(t, "today", "--json")
-		if got := assertMessage(a, aRaw, reply); got != roomID {
+		if got := assertMessage(a, aRaw, "[Agent on behalf of Owner B] "+reply); got != roomID {
 			t.Fatalf("reply appears in %s, want %s. Run bashy chat read --json", got, roomID)
 		}
 

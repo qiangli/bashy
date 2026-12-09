@@ -8,6 +8,7 @@ import (
 
 	"github.com/qiangli/bashy/yoke/internal/adapter"
 	"github.com/qiangli/bashy/yoke/internal/commswire"
+	"github.com/qiangli/bashy/yoke/pkg/chatmark"
 	"github.com/qiangli/yoke/pkg/meet"
 	// Registers the app-pair store used by external-sender meet dm.
 	_ "github.com/qiangli/yoke/pkg/webconsole"
@@ -35,5 +36,7 @@ func main() {
 	// Multi-participant deliberation session: agentic CLIs + a human take
 	// turns; a dedicated notes-only secretary keeps and files the minutes.
 	wireMeet()
-	os.Exit(adapter.RunCobra(meet.NewMeetCmd(), "bashy meet:", nil))
+	cmd := meet.NewMeetCmd()
+	chatmark.AddFlag(cmd, "tell")
+	os.Exit(adapter.RunCobra(cmd, "bashy meet:", nil))
 }

@@ -1,6 +1,7 @@
 package agentos
 
 import (
+	"github.com/qiangli/bashy/yoke/pkg/chatmark"
 	"github.com/qiangli/coreutils/pkg/schedule"
 	"github.com/qiangli/coreutils/tool"
 	"github.com/qiangli/yoke/external/act"
@@ -152,7 +153,9 @@ func cobraVerb(name string) *cobra.Command {
 	case "delegate":
 		return chat.NewDelegateCmd()
 	case "meet":
-		return meet.NewMeetCmd()
+		cmd := meet.NewMeetCmd()
+		chatmark.AddFlag(cmd, "tell")
+		return cmd
 	case "director":
 		return meet.NewDirectorCmd()
 	case "app":

@@ -7,6 +7,7 @@ import (
 
 	"github.com/qiangli/bashy/yoke/internal/adapter"
 	"github.com/qiangli/bashy/yoke/internal/commswire"
+	"github.com/qiangli/bashy/yoke/pkg/chatmark"
 	"github.com/qiangli/yoke/pkg/chat"
 	"github.com/qiangli/yoke/pkg/weave"
 	"github.com/spf13/cobra"
@@ -28,6 +29,7 @@ func chatDryRunUnroutable(args []string, err error) bool {
 func newChatCmd() *cobra.Command {
 	commswire.WireRemoteResolver()
 	cmd := weave.NewOutpostChatCmd()
+	chatmark.AddSendFlag(cmd)
 	cmd.SilenceErrors = true
 	return cmd
 }

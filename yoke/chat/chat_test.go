@@ -27,7 +27,7 @@ func TestStandaloneHelpAndDeps(t *testing.T) {
 	if out.Len() == 0 {
 		t.Fatalf("chat --help produced empty stdout")
 	}
-	adapter.AssertStandaloneDeps(t, "chat", "github.com/qiangli/bashy/yoke/internal/commswire")
+	adapter.AssertStandaloneDeps(t, "chat", "github.com/qiangli/bashy/yoke/internal/commswire", "github.com/qiangli/bashy/yoke/pkg/chatmark", "github.com/qiangli/bashy/yoke/internal/commandcobra")
 }
 
 func TestStandaloneChatResolvesOwnedOutpost(t *testing.T) {

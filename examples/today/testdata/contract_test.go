@@ -219,7 +219,7 @@ func TestGroupUsesOnlyGroupSources(t *testing.T) {
 	if err := run([]string{"--group", "crew", "--json"}, &buf, groupCalls, now); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(buf.String(), "Shared note") {
+	if !strings.Contains(buf.String(), "crew: 1 new post") {
 		t.Fatalf("personal seen advanced the team mark: %s", &buf)
 	}
 }
@@ -391,4 +391,46 @@ func TestTodayHTMLRendersTheAppPage(t *testing.T) {
 	if err := run([]string{"--html", "--json"}, &out, fake, now); err == nil {
 		t.Fatal("--html with --json must be refused")
 	}
+}
+
+func TestConversationBriefCountsAndAttribution(t *testing.T) {
+	since, _ := time.Parse(time.RFC3339, "2026-12-08T10:00:00Z")
+	c := composer{since: since}
+	var events []record
+	if err := json.Unmarshal([]byte(`[
+ {"ts":"2026-12-08T09:00:00Z","text":"old"},
+ {"ts":"2026-12-08T10:40:00Z","text":"I will be late"},
+ {"ts":"2026-12-08T10:41:00Z","text":"[Agent on behalf of Alex] Saturday is free"},
+ {"ts":"bad","text":"invalid time"}]`), &events); err != nil {
+		t.Fatal(err)
+	}
+	got := c.conversation("chat", "family", "Family", "bashy chat read", events)
+	if len(got) != 1 || got[0].Title != "Family: 2 new posts" || !strings.Contains(got[0].Summary, "1 on-behalf reply") || got[0].Next != "bashy chat read" {
+		t.Fatalf("brief: %+v", got)
+	}
+	if strings.Contains(got[0].Summary, "Saturday") || strings.Contains(got[0].Summary, "late") {
+		t.Fatal("today leaked the full conversation into its summary")
+	}
+	c.since, _ = time.Parse(time.RFC3339, "2026-12-08T11:00:00Z")
+	if got := c.conversation("chat", "family", "Family", "bashy chat read", events); len(got) != 0 {
+		t.Fatalf("seen posts remain: %+v", got)
+	}
+}
+
+func TestPeopleKeepsEachFullViewCommand(t *testing.T) {
+	c := composer{run: fake, since: time.Unix(0, 0).UTC()}
+	doc := c.compose(time.Now(), "fixture", "owner", "")
+	for _, section := range doc.Sections {
+		if section.ID != "people" {
+			continue
+		}
+		if len(section.Items) != 2 {
+			t.Fatalf("people=%+v", section)
+		}
+		if section.Items[0].Next != "bashy chat read" || section.Items[1].Next != "bashy meet brief family --as owner --all" {
+			t.Fatalf("full views=%+v", section.Items)
+		}
+		return
+	}
+	t.Fatal("People section missing")
 }
