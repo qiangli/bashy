@@ -392,18 +392,20 @@ func (c *composer) inbox() []item {
 	return []item{{"inbox:new", "inbox", newest, plural(count, "new inbox message"), summary + ".", "bashy inbox", nil}}
 }
 
-func (c *composer) todos() []item {
+func (c *composer) todos(group string) []item {
+	args := []string{"todo"}
+	if group != "" {
+		args = append(args, "--app", "tasks-"+group)
+	}
+	args = append(args, "list")
+	next := "bashy " + strings.Join(args, " ")
 	var rows []record
-	c.read(&rows, "todo", "list", "--json")
+	c.read(&rows, append(args, "--json")...)
 	count, blocked, newest := 0, 0, ""
-	for _, row := range rows {
-		if row.text("t") != "node" || row.text("kind") != "todo" {
-			continue
-		}
-		r := readField[record](row, "attrs")
+	add := func(r record) {
 		at := r.text("created")
 		if !c.newTime(at) || r.text("id") == "" {
-			continue
+			return
 		}
 		count++
 		if r.text("state") == "blocked" {
@@ -413,10 +415,19 @@ func (c *composer) todos() []item {
 			newest = at
 		}
 	}
+	for _, row := range rows {
+		// Current versions return result.items. Older todo adapters emit nodes.
+		for _, task := range readField[[]record](readField[record](row, "result"), "items") {
+			add(task)
+		}
+		if row.text("t") == "node" && row.text("kind") == "todo" {
+			add(readField[record](row, "attrs"))
+		}
+	}
 	if count == 0 {
 		return nil
 	}
-	return []item{{"todo:new", "todo", newest, plural(count, "new todo"), fmt.Sprintf("%d blocked.", blocked), "bashy todo list", nil}}
+	return []item{{"todo:new", "todo", newest, plural(count, "new todo"), fmt.Sprintf("%d blocked.", blocked), next, nil}}
 }
 
 // sprints reports the board's counts; the board itself is one command away.
@@ -578,7 +589,7 @@ func (c *composer) compose(now time.Time, owner, reader, group string) document 
 		parts = append(parts,
 			part{"people", "People", func() []item { return c.people(reader) }, "conversation with new posts|conversations with new posts", "bashy chat read"},
 			part{"work", "Work", c.inbox, "", ""},
-			part{"work", "Work", c.todos, "", ""},
+			part{"work", "Work", func() []item { return c.todos("") }, "", ""},
 			part{"work", "Work", c.sprints, "", ""},
 			part{"following", "Following", c.following, "new post", "bashy feed read"},
 			part{"apps", "Apps", c.apps, "app", "bashy apps list"},
@@ -586,6 +597,7 @@ func (c *composer) compose(now time.Time, owner, reader, group string) document 
 	} else {
 		parts = append(parts,
 			part{"people", "People", func() []item { return c.teamBrief(group, reader) }, "conversation with new posts|conversations with new posts", "bashy meet list"},
+			part{"work", "Work", func() []item { return c.todos(group) }, "", ""},
 			part{"apps", "Apps", func() []item { return c.sharedApps(group) }, "shared app", "bashy share ls"},
 		)
 	}

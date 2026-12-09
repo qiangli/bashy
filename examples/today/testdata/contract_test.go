@@ -181,6 +181,8 @@ func TestGroupUsesOnlyGroupSources(t *testing.T) {
 				{"ts":"` + at + `","text":"Shared note"},
 				{"ts":"` + at + `","text":"Private note","to":"owner","directed":true}
 			]}}`
+		case "todo --app tasks-crew list --json":
+			out = `{"result":{"items":[{"id":"crew-task","created":"` + at + `","title":"Private task detail","state":"blocked"}]}}`
 		case "share ls host --json":
 			out = `{"shares":[
 				{"app":"shared-app","groups":["crew"],"created":"` + at + `"},
@@ -200,7 +202,7 @@ func TestGroupUsesOnlyGroupSources(t *testing.T) {
 	if err := json.Unmarshal(buf.Bytes(), &doc); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"approve:group-approval", "room:crew-room", "app:host/shared-app"}
+	want := []string{"approve:group-approval", "room:crew-room", "todo:new", "app:host/shared-app"}
 	if len(doc.Sections) != len(want) || doc.Limited {
 		t.Fatalf("team result = %s", &buf)
 	}
@@ -208,6 +210,10 @@ func TestGroupUsesOnlyGroupSources(t *testing.T) {
 		if len(section.Items) != 1 || section.Items[0].ID != want[i] {
 			t.Fatalf("section %d = %+v, want %s", i, section, want[i])
 		}
+	}
+	task := doc.Sections[2].Items[0]
+	if task.Title != "1 new todo" || task.Summary != "1 blocked." || task.Next != "bashy todo --app tasks-crew list" {
+		t.Fatalf("team task summary = %+v", task)
 	}
 	if strings.Contains(buf.String(), "Private") {
 		t.Fatalf("team result contains personal material: %s", &buf)

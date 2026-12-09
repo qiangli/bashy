@@ -7,6 +7,9 @@ imports a local adapter branch into a shaped app, and lets the app
 console select a version and data directory for each paired principal.
 It targets Linux and the web UI.
 
+For a board backed by the personal or team `bashy todo` list, see the
+[Tasks starter](tasks/README.md).
+
 ## Install and run
 
 Requirements: `bashy`, Go, Node 24 or later, Corepack, a PostgreSQL

@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Today</title>
+<style>
+body{font:15px/1.45 system-ui,sans-serif;margin:0;padding:20px;color:#1f2328;background:#f6f7f9}
+h1{font-size:22px;margin:0 0 14px}
+.grid{display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(260px,1fr))}
+section{background:#fff;border:1px solid #e3e5e8;border-radius:10px;padding:12px 14px}
+h2{font-size:13px;text-transform:uppercase;letter-spacing:.04em;color:#59636e;margin:0 0 8px}
+.item{padding:6px 0;border-top:1px solid #eef0f2}.item:first-of-type{border-top:0}
+.title{font-weight:600}.summary{color:#454c54;font-size:14px}
+code{font:12.5px ui-monospace,monospace;background:#f1f3f5;border-radius:4px;padding:1px 5px}
+.note{color:#59636e;font-size:13px;margin:12px 0 0}
+</style>
+</head>
+<body>
+<h1>Today</h1>
+{{if .Limited}}<p class="note">{{.LimitedReason}}</p>{{end}}
+<div class="grid">
+{{range .Sections}}<section>
+<h2>{{.Title}}</h2>
+{{range .Items}}<div class="item">
+<div class="title">{{.Title}}</div>
+{{if .Summary}}<div class="summary">{{.Summary}}</div>{{end}}
+<div><code>{{.Next}}</code></div>
+{{range .Answers}}<div><code>{{.Command}}</code></div>{{end}}
+</div>{{end}}
+</section>{{end}}
+</div>
+{{if .Updating}}<p class="note">Still updating, shown from your last look: {{range $i, $r := .Updating}}{{if $i}}, {{end}}{{$r}}{{end}}. Reload in a few seconds.</p>{{end}}
+<p class="note">{{.CaughtUp}} This page is your today app's page.html: change it with <code>bashy shape wish today "..."</code>.</p>
+</body>
+</html>
