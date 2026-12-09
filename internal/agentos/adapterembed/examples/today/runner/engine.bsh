@@ -12,6 +12,8 @@ import (
 	"fmt"
 	"html/template"
 	"io"
+	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -1024,7 +1026,127 @@ func saveState(path, value string) error {
 
 var groupName = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
 
-const usage = "Usage: bashy today [--group GROUP] [--json | --html] | bashy today answer ID allow|deny [--json] | bashy today seen | bashy today install [--group GROUP [--host HOST] | --defaults-from GROUP]"
+const usage = "Usage: bashy today [--group GROUP] [--json | --html] | bashy today push [--html] | bashy today answer ID allow|deny [--json] | bashy today seen | bashy today install [--group GROUP [--host HOST] | --defaults-from GROUP]"
+
+type pairing struct {
+	Cloudbox struct {
+		PortalURL string `json:"portal_url"`
+		Token     string `json:"token"`
+	} `json:"cloudbox"`
+}
+
+var pushHTTPClient = &http.Client{Timeout: 30 * time.Second}
+var pushSleep = time.Sleep
+
+func pairedHub(userHome string) (string, string, error) {
+	roots := []string{}
+	if root := strings.TrimSpace(os.Getenv("XDG_CONFIG_HOME")); root != "" {
+		roots = append(roots, root)
+	}
+	root := filepath.Join(userHome, ".config")
+	if len(roots) == 0 || filepath.Clean(roots[0]) != root {
+		roots = append(roots, root)
+	}
+	for _, name := range []string{"outpost", "matrix"} {
+		for _, root := range roots {
+			data, err := os.ReadFile(filepath.Join(root, name, "agent.json"))
+			if errors.Is(err, os.ErrNotExist) {
+				continue
+			}
+			if err != nil {
+				return "", "", fmt.Errorf("cannot read the outpost pairing: %w. Run bashy outpost check", err)
+			}
+			var p pairing
+			if json.Unmarshal(data, &p) != nil {
+				return "", "", errors.New("the outpost pairing is invalid. Run bashy outpost check to repair it")
+			}
+			base, token := strings.TrimRight(strings.TrimSpace(p.Cloudbox.PortalURL), "/"), strings.TrimSpace(p.Cloudbox.Token)
+			if base == "" || token == "" {
+				return "", "", errors.New("the outpost pairing has no hub or token. Run bashy outpost check to pair this machine")
+			}
+			if u, err := url.Parse(base); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+				return "", "", errors.New("the paired hub URL is invalid. Run bashy outpost check to repair it")
+			}
+			return base, token, nil
+		}
+	}
+	return "", "", errors.New("this machine has no outpost pairing. Run bashy outpost check, then retry bashy today push")
+}
+
+func pushToday(home, userHome string, html, heartbeat bool, calls func(...string) ([]byte, error)) (string, error) {
+	format, contentType := "--json", "application/json"
+	if html {
+		format, contentType = "--html", "text/html"
+	}
+	body, err := calls("today", format)
+	if err != nil {
+		return "", fmt.Errorf("today could not render %s: %w. Run bashy today %s to repair the render", format, err, format)
+	}
+	if len(body) == 0 {
+		return "", fmt.Errorf("today rendered an empty %s page. Run bashy today %s to inspect it", contentType, format)
+	}
+	if !html {
+		var compact bytes.Buffer
+		if err := json.Compact(&compact, body); err != nil {
+			return "", fmt.Errorf("today rendered invalid JSON: %w. Run bashy today --json to inspect it", err)
+		}
+		body = compact.Bytes()
+	}
+	sum := sha256.Sum256(body)
+	digest := hex.EncodeToString(sum[:])
+	state := filepath.Join(home, "apps", "today", "last_pushed_digest")
+	if previous, err := os.ReadFile(state); err == nil && strings.TrimSpace(string(previous)) == digest && !heartbeat {
+		return "unchanged " + digest, nil
+	} else if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return "", fmt.Errorf("cannot read the last pushed digest: %w. Check %s permissions and retry", err, state)
+	}
+	base, token, err := pairedHub(userHome)
+	if err != nil {
+		return "", err
+	}
+	var rawBody any = json.RawMessage(body)
+	if html {
+		rawBody = string(body)
+	}
+	payload, err := json.Marshal(map[string]any{"content_type": contentType, "body": rawBody, "digest": digest})
+	if err != nil {
+		return "", fmt.Errorf("cannot encode the today push: %w. Retry bashy today push", err)
+	}
+	endpoint := base + "/api/v1/content/today"
+	for attempt := 0; attempt < 2; attempt++ {
+		req, err := http.NewRequest(http.MethodPut, endpoint, bytes.NewReader(payload))
+		if err != nil {
+			return "", fmt.Errorf("cannot create the hub request: %w. Run bashy outpost check", err)
+		}
+		req.Header.Set("Authorization", "Bearer "+token)
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := pushHTTPClient.Do(req)
+		if err != nil {
+			return "", fmt.Errorf("the paired hub is unavailable: %w. Check the network and run bashy today push again", err)
+		}
+		response, readErr := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+		closeErr := resp.Body.Close()
+		if readErr != nil || closeErr != nil {
+			return "", fmt.Errorf("cannot read the hub response: %v. Check the network and retry bashy today push", errors.Join(readErr, closeErr))
+		}
+		if resp.StatusCode == http.StatusTooManyRequests && attempt == 0 {
+			delay, err := time.ParseDuration(strings.TrimSpace(resp.Header.Get("Retry-After")) + "s")
+			if err != nil || delay <= 0 {
+				return "", errors.New("the hub rate limit omitted a valid Retry-After. Wait one minute, then retry bashy today push")
+			}
+			pushSleep(delay)
+			continue
+		}
+		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+			return "", fmt.Errorf("hub push failed (%s): %s. Run bashy outpost check, then retry bashy today push", resp.Status, strings.TrimSpace(string(response)))
+		}
+		if err := saveState(state, digest); err != nil {
+			return "", fmt.Errorf("the hub accepted today but its digest could not be saved: %w. Check %s permissions before retrying", err, state)
+		}
+		return "pushed " + digest, nil
+	}
+	return "", errors.New("the hub kept rate limiting today. Wait for Retry-After, then retry bashy today push")
+}
 
 func install(home, userHome, group, host string, calls func(...string) ([]byte, error)) error {
 	name := "today"
@@ -1053,6 +1175,38 @@ func install(home, userHome, group, host string, calls func(...string) ([]byte, 
 	}
 	_, err := calls("app", "add", name, "--type", "shaped", "--source", path, "--label", "Today")
 	return err
+}
+
+func registerPushSchedule(calls func(...string) ([]byte, error)) error {
+	data, err := calls("schedule", "list", "--json")
+	if err != nil {
+		return fmt.Errorf("cannot list scheduled jobs: %w. Run bashy schedule list --json, repair the scheduler, then retry bashy today install", err)
+	}
+	var list struct {
+		Jobs []struct {
+			ID   string `json:"id"`
+			Name string `json:"name"`
+		} `json:"jobs"`
+	}
+	if err := json.Unmarshal(data, &list); err != nil {
+		return fmt.Errorf("the scheduler returned invalid JSON: %w. Run bashy schedule list --json, repair it, then retry bashy today install", err)
+	}
+	for _, job := range list.Jobs {
+		if job.Name != "today-push" && job.Name != "today-heartbeat" {
+			continue
+		}
+		if _, err := calls("schedule", "rm", job.ID); err != nil {
+			return fmt.Errorf("cannot replace scheduled job %s: %w. Run bashy schedule rm %s, then retry bashy today install", job.Name, err, quote(job.ID))
+		}
+	}
+	bin := bashyBinary()
+	if _, err := calls("schedule", "add", "--every", "1m", "--name", "today-push", "--", bin, "today", "push"); err != nil {
+		return fmt.Errorf("cannot schedule the one-minute today push: %w. Run bashy schedule add --every 1m --name today-push -- bashy today push", err)
+	}
+	if _, err := calls("schedule", "add", "--every", "15m", "--name", "today-heartbeat", "--", bin, "today", "push", "--heartbeat"); err != nil {
+		return fmt.Errorf("cannot schedule the today heartbeat: %w. Run bashy schedule add --every 15m --name today-heartbeat -- bashy today push --heartbeat", err)
+	}
+	return nil
 }
 
 func seedApp(dir, path, home, userHome, group, host string) error {
@@ -1122,7 +1276,7 @@ func seedApp(dir, path, home, userHome, group, host string) error {
 func run(args []string, w io.Writer, calls func(...string) ([]byte, error), now time.Time) error {
 	mode := "show"
 	var id, decision string
-	if len(args) > 0 && (args[0] == "install" || args[0] == "seen" || args[0] == "refresh") {
+	if len(args) > 0 && (args[0] == "install" || args[0] == "seen" || args[0] == "refresh" || args[0] == "push") {
 		mode, args = args[0], args[1:]
 	}
 	if len(args) > 0 && args[0] == "answer" {
@@ -1135,6 +1289,7 @@ func run(args []string, w io.Writer, calls func(...string) ([]byte, error), now 
 	flags.SetOutput(io.Discard)
 	asJSON := flags.Bool("json", false, "emit JSON")
 	asHTML := flags.Bool("html", false, "render the app's page.html")
+	heartbeat := flags.Bool("heartbeat", false, "send an unchanged digest (scheduler use)")
 	group := flags.String("group", "", "team audience")
 	host := flags.String("host", "", "team host")
 	defaults := flags.String("defaults-from", "", "team app providing personal defaults")
@@ -1148,8 +1303,8 @@ func run(args []string, w io.Writer, calls func(...string) ([]byte, error), now 
 		(*defaults != "" && (!groupName.MatchString(*defaults) || *defaults == "today" || *group != "")) ||
 		(*host != "" && (mode != "install" || *group == "")) ||
 		(*defaults != "" && mode != "install") || (*asJSON && mode != "show" && mode != "answer") ||
-		(mode == "refresh" && *host != "") || (*asHTML && (*asJSON || mode != "show")) ||
-		(mode == "answer" && *group != "") {
+		(mode == "refresh" && *host != "") || (*asHTML && (*asJSON || (mode != "show" && mode != "push"))) ||
+		(mode == "answer" && *group != "") || (*heartbeat && mode != "push") || (mode == "push" && (*group != "" || *asJSON)) {
 		return errors.New("invalid arguments. Run bashy today --help")
 	}
 	userHome, err := os.UserHomeDir()
@@ -1173,8 +1328,21 @@ func run(args []string, w io.Writer, calls func(...string) ([]byte, error), now 
 				return fmt.Errorf("%w. Check permissions and retry bashy today install --defaults-from %s", err, *defaults)
 			}
 		}
+		if *group == "" && *defaults == "" {
+			if err := registerPushSchedule(calls); err != nil {
+				return err
+			}
+		}
 		fmt.Fprintln(w, "Open the app with bashy app.")
 		return nil
+	}
+	if mode == "push" {
+		result, err := pushToday(home, userHome, *asHTML, *heartbeat, calls)
+		if err != nil {
+			return err
+		}
+		_, err = fmt.Fprintln(w, result)
+		return err
 	}
 	markDir := filepath.Join(home, "apps", "today")
 	if *group != "" {

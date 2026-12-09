@@ -11,6 +11,8 @@ the personal page. Use the approval ID from its answer command.
 Open the registered personal app with `bashy app`, and request a personal
 candidate with `bashy shape wish today "WISH"`.
 Use `bashy today --group GROUP --json` for the matching team-space view.
+Run `bashy today push [--html]` to publish the current personal summary to
+the paired hub. `bashy today install` registers the minute push and heartbeat.
 ~~~
 here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd) || {
     echo "today: cannot locate its runtime. Run bashy-defaults apply." >&2
