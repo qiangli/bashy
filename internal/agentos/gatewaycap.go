@@ -37,6 +37,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/qiangli/bash/expand"
@@ -369,6 +370,11 @@ func gatewayArgvEffects(argv []string, depth int) []string {
 	case "eval":
 		return GatewayScriptEffects(strings.Join(argv[1:], " "))
 	case "source", ".":
+		return []string{atlas.EffRead}
+	}
+	// The ~~~skill fence discovers its skills with `skills run skill --list`
+	// (polyglot_rows.go): a listing, not a run, so it only reads.
+	if (name == "skills" || name == "skill") && slices.Contains(argv, "--list") && !slices.Contains(argv, "--") {
 		return []string{atlas.EffRead}
 	}
 	if e, ok := atlas.Lookup(name); ok {
@@ -862,8 +868,17 @@ func checkScriptStart(g GatewayCap, script string, stderr io.Writer) (int, bool)
 
 // checkFileStart refuses a script file naming its first offending command;
 // an unreadable file keeps the shell's own error and is not handled here.
+//
+// A Bash# file (.bsh, or text fences) is not pre-scanned: its fences are not
+// shell commands, so a POSIX scan misreads them ("~~~skill needs unknown")
+// and refused every registered Bash# command, today included. Its commands
+// are still checked one by one as the shell dispatches them, under the same
+// environment cap (wireExec's gateway rung).
 func checkFileStart(g GatewayCap, file string, stderr io.Writer) (int, bool) {
 	if b, err := os.ReadFile(file); err == nil && len(b) <= 4<<20 {
+		if strings.HasSuffix(file, ".bsh") || strings.HasPrefix(string(b), "~~~") || strings.Contains(string(b), "\n~~~") {
+			return 0, false
+		}
 		return checkScriptStart(g, string(b), stderr)
 	}
 	return 0, false

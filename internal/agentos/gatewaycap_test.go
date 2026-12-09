@@ -284,3 +284,35 @@ func TestCheckGatewayProcessStartMalformed(t *testing.T) {
 		t.Fatalf("malformed refusal must name the variable, got %q", errBuf.String())
 	}
 }
+
+// A Bash# file starts under the cap (its fences are not shell commands); its
+// commands are checked as they run. A plain sh file is still pre-scanned.
+func TestCheckGatewayProcessStartBashSharpFile(t *testing.T) {
+	dir := t.TempDir()
+	bsh := filepath.Join(dir, "app.bsh")
+	if err := os.WriteFile(bsh, []byte("#!/usr/bin/env -S bashy --bashsharp\n~~~skill as guide\n---\nname: app\n---\n~~~\necho hi\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(EnvGatewayCap, "pure,read")
+	var stderr strings.Builder
+	if code, handled := CheckGatewayProcessStart("bashy", []string{"--bashsharp", bsh}, &stderr); handled {
+		t.Fatalf("Bash# file refused at start: %d %q", code, stderr.String())
+	}
+	sh := filepath.Join(dir, "x.sh")
+	if err := os.WriteFile(sh, []byte("rm "+filepath.Join(dir, "victim")+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, handled := CheckGatewayProcessStart("bashy", []string{sh}, &stderr); !handled {
+		t.Fatal("a plain sh file that removes a file must be refused at start")
+	}
+}
+
+// The skill fence's discovery listing reads; running a skill does not.
+func TestGatewaySkillsListIsRead(t *testing.T) {
+	if got := GatewayCommandEffects([]string{"bashy", "skills", "run", "skill", "--list", "--json"}); !slices.Equal(got, []string{"read"}) {
+		t.Fatalf("skills run skill --list = %v", got)
+	}
+	if got := GatewayCommandEffects([]string{"skills", "run", "deploy"}); slices.Equal(got, []string{"read"}) {
+		t.Fatalf("skills run deploy must keep its run effects, got %v", got)
+	}
+}
