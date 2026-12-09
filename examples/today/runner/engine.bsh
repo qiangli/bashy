@@ -110,7 +110,7 @@ func (c *composer) read(target any, args ...string) {
 // reads sync over the network first (inbox, contacts) and can take seconds:
 // past the budget today shows their last cached answer and a detached
 // refresh updates the cache for the next look.
-var readBudget = 1800 * time.Millisecond
+var readBudget = 1400 * time.Millisecond
 
 var errUpdating = errors.New("still updating")
 
