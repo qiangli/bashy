@@ -311,7 +311,13 @@ func TestSlowReadAnswersWithinBudget(t *testing.T) {
 		return false
 	}
 	first := look(slow)
-	if len(first.Updating) != 1 || first.Updating[0] != "inbox --json" || first.Limited || has(first, "1 new inbox message") || !has(first, "Order a tube") || refreshes != 1 {
+	// People's chat read waits for the inbox intake pass, so a slow inbox
+	// may hold it past the budget too: both are then served as updating.
+	late := map[string]bool{}
+	for _, u := range first.Updating {
+		late[u] = true
+	}
+	if !late["inbox --json"] || len(late) != len(first.Updating) || first.Limited || has(first, "1 new inbox message") || !has(first, "Order a tube") || refreshes != 1 {
 		t.Fatalf("first look = %+v (refreshes %d)", first, refreshes)
 	}
 	var out bytes.Buffer
@@ -319,7 +325,7 @@ func TestSlowReadAnswersWithinBudget(t *testing.T) {
 		t.Fatalf("refresh: %v %q", err, out.String())
 	}
 	second := look(slow)
-	if len(second.Updating) != 1 || !has(second, "1 new inbox message") {
+	if len(second.Updating) == 0 || !has(second, "1 new inbox message") {
 		t.Fatalf("cached look = %+v", second)
 	}
 	// A failing read with a cached answer shows the cache, not an error.
@@ -330,7 +336,7 @@ func TestSlowReadAnswersWithinBudget(t *testing.T) {
 		return fake(args...)
 	}
 	third := look(failing)
-	if third.Limited || len(third.Updating) != 1 || !has(third, "1 new inbox message") {
+	if third.Limited || len(third.Updating) == 0 || !has(third, "1 new inbox message") {
 		t.Fatalf("failed read with a cache = %+v", third)
 	}
 }
@@ -370,6 +376,124 @@ func TestTodayIsASummary(t *testing.T) {
 	if len(work) != 3 || work[0].Title != "3 new inbox messages" || work[0].Summary != "From manager (2), worker (1)." || work[0].Next != "bashy inbox" ||
 		work[1].Next != "bashy todo list" || work[2].Summary != "1 on the clock, 0 overdue, 2 idle." || work[2].Next != "bashy sprint board" {
 		t.Fatalf("work = %+v", work)
+	}
+}
+
+// Cross-owner approvals (Sprint 816, story 73b94785a23d): a request A
+// addresses to B with --ref owner:<B> rides chat to B's Needs you, B answers
+// once with today answer, and the answer rides chat back so A's own queue is
+// settled through approve — then it leaves both pages. Fakes only: the chat
+// bus below is shared in-memory state, never a network or a hub.
+func TestCrossOwnerApprovalRoute(t *testing.T) {
+	for _, decision := range []string{"allow", "deny"} {
+		t.Run(decision, func(t *testing.T) {
+			var texts []string
+			var applied [][]string
+			pending := true
+			now, _ := time.Parse(time.RFC3339, "2026-12-08T16:00:00Z")
+			mkFake := func(profile string) func(...string) ([]byte, error) {
+				return func(args ...string) ([]byte, error) {
+					key := strings.Join(args, " ")
+					switch {
+					case key == "profile show --json":
+						return []byte(`{"profile":{"id":"` + profile + `"}}`), nil
+					case key == "approve list --json":
+						if profile == "p-owner-a" && pending {
+							return []byte(`{"approvals":[{"id":"req-x","created":"` + at + `","need":{"title":"Share the ladder","recommend":"yes","refs":["owner:p-owner-b"]}}]}`), nil
+						}
+						return []byte(`{"approvals":[]}`), nil
+					case key == "chat read --json":
+						var events []string
+						for _, text := range texts {
+							raw, _ := json.Marshal(text)
+							events = append(events, `{"ts":"`+at+`","text":`+string(raw)+`}`)
+						}
+						return []byte(`[{"id":"dm-ab","contact":"Peer","events":[` + strings.Join(events, ",") + `]}]`), nil
+					case len(args) == 4 && args[0] == "chat" && args[1] == "send":
+						texts = append(texts, args[3])
+						return []byte("sent"), nil
+					case len(args) == 3 && args[0] == "approve" && (args[1] == "allow" || args[1] == "deny"):
+						applied = append(applied, append([]string{}, args...))
+						pending = false
+						return []byte("Approval recorded"), nil
+					}
+					return fake(args...)
+				}
+			}
+			homeA, homeB := t.TempDir(), t.TempDir()
+			look := func(home, profile string) document {
+				t.Helper()
+				t.Setenv("HOME", home)
+				t.Setenv("BASHY_HOME", filepath.Join(home, ".bashy"))
+				t.Setenv("BASHY_AGENT", "owner")
+				var out bytes.Buffer
+				if err := run([]string{"--json"}, &out, mkFake(profile), now); err != nil {
+					t.Fatal(err)
+				}
+				var doc document
+				if err := json.Unmarshal(out.Bytes(), &doc); err != nil {
+					t.Fatal(err)
+				}
+				return doc
+			}
+			has := func(doc document, id string) bool {
+				for _, s := range doc.Sections {
+					for _, it := range s.Items {
+						if it.ID == id {
+							return true
+						}
+					}
+				}
+				return false
+			}
+			answer := func(home, profile, id, dec string) error {
+				t.Helper()
+				t.Setenv("HOME", home)
+				t.Setenv("BASHY_HOME", filepath.Join(home, ".bashy"))
+				t.Setenv("BASHY_AGENT", "owner")
+				var out bytes.Buffer
+				return run([]string{"answer", id, dec, "--json"}, &out, mkFake(profile), now)
+			}
+
+			aDoc := look(homeA, "p-owner-a")
+			if !has(aDoc, "approve:req-x") {
+				t.Fatalf("requester page lost its approval: %+v", aDoc.Sections)
+			}
+			joined := strings.Join(texts, "\n")
+			if !strings.Contains(joined, "[[bashy-approval-request]]") || !strings.Contains(joined, `"to":"p-owner-b"`) {
+				t.Fatalf("request was not routed to B over chat: %q", joined)
+			}
+			// Only the addressee may answer: A's own attempt is refused.
+			if err := answer(homeA, "p-owner-a", "req-x", decision); err == nil ||
+				!strings.Contains(err.Error(), "addressed to p-owner-b") || !strings.Contains(err.Error(), "bashy today") || len(applied) != 0 {
+				t.Fatalf("requester answering for the addressee: err=%v applied=%v", err, applied)
+			}
+			bDoc := look(homeB, "p-owner-b")
+			if !has(bDoc, "xapprove:req-x") {
+				t.Fatalf("addressee Needs you is missing the request: %+v", bDoc.Sections)
+			}
+			if strings.Contains(fmt.Sprint(bDoc.Sections), "[[bashy-approval-request]]") && has(bDoc, "people:summary") {
+				t.Fatalf("approval wire leaked into People")
+			}
+			if err := answer(homeB, "p-owner-b", "req-x", decision); err != nil {
+				t.Fatalf("addressee answer: %v", err)
+			}
+			// Once only: a second answer is refused and names the fix.
+			if err := answer(homeB, "p-owner-b", "req-x", decision); err == nil ||
+				!strings.Contains(err.Error(), "bashy today") {
+				t.Fatalf("second answer was not refused: %v", err)
+			}
+			if bAfter := look(homeB, "p-owner-b"); has(bAfter, "xapprove:req-x") {
+				t.Fatalf("answered request stayed on B's page: %+v", bAfter.Sections)
+			}
+			aAfter := look(homeA, "p-owner-a")
+			if has(aAfter, "approve:req-x") {
+				t.Fatalf("answered request stayed on A's page: %+v", aAfter.Sections)
+			}
+			if len(applied) != 1 || strings.Join(applied[0], " ") != "approve "+decision+" req-x" {
+				t.Fatalf("A's queue was not settled through approve: %v", applied)
+			}
+		})
 	}
 }
 

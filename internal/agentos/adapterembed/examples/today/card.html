@@ -42,9 +42,11 @@ function render(doc) {
       addText(row, 'p', item.summary);
       addText(row, 'p', item.next);
       for (const answer of item.answers || []) {
-        const match = /^bashy approve (allow|deny) /.exec(answer.command);
-        if (!match || !item.id.startsWith('approve:')) continue;
-        const id = item.id.slice('approve:'.length);
+        const local = /^bashy approve (allow|deny) /.exec(answer.command);
+        const cross = /^bashy today answer \S+ (allow|deny)$/.exec(answer.command);
+        const match = local || cross;
+        if (!match || !(item.id.startsWith('approve:') || item.id.startsWith('xapprove:'))) continue;
+        const id = item.id.slice(item.id.indexOf(':') + 1);
         const button = document.createElement('button');
         button.textContent = answer.label;
         button.onclick = async () => {

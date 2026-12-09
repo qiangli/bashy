@@ -29,3 +29,15 @@ with the command for the full list. The personal command keeps the usual
 `bashy todo` scope based on where you run it. The personal web app runs from
 the owner's home. Team Today reads only `bashy todo --app tasks-GROUP list`.
 See [Tasks](../board/tasks/README.md) for the shapeable board.
+
+Cross-owner approvals: approvals stay in each machine's local queue.
+Address one to another owner with
+`bashy approve request --kind approval --title TITLE --ref owner:PROFILE-ID`
+(raise it on the requester's machine, where PROFILE-ID is the other
+owner's profile id from `bashy profile show`). The requester's Today
+forwards it once over `bashy chat`; it appears in the addressee's
+Needs you, and only that owner answers it, once, with
+`bashy today answer ID allow|deny` (or the answer buttons). The answer
+rides chat back and settles the requester's queue through
+`bashy approve`, so the item then leaves both pages. Approval wire
+messages are not shown as chat posts.

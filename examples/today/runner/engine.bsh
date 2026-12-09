@@ -69,10 +69,19 @@ func readField[T any](row record, key string) T {
 func (r record) text(key string) string { return readField[string](r, key) }
 
 type composer struct {
-	run   func(...string) ([]byte, error)
+	run func(...string) ([]byte, error)
+	// exec runs a command that changes something (approve, chat send). It
+	// never goes through the budgeted, cached read path: a side effect is
+	// neither answered from the cache nor abandoned at the read budget.
+	exec  func(...string) ([]byte, error)
 	since time.Time
+	self  string
 	mu    sync.Mutex
 	errs  []string
+
+	chats   []record
+	hasChat bool
+	chatMu  sync.Mutex
 }
 
 func (c *composer) read(target any, args ...string) {
@@ -201,7 +210,14 @@ func (f *fastReads) stale(args []string, miss error) ([]byte, error) {
 func (f *fastReads) late() []string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return slices.Clone(f.missed)
+	// Several callers may wait on one read; name each late read once.
+	var out []string
+	for _, m := range f.missed {
+		if !slices.Contains(out, m) {
+			out = append(out, m)
+		}
+	}
+	return out
 }
 
 // spawnRefresh starts `bashy today refresh` detached, so the reads that missed
@@ -249,9 +265,115 @@ func (c *composer) newTime(value string) bool {
 	return err == nil && t.After(c.since)
 }
 
+// Cross-owner approvals (Sprint 816, story 73b94785a23d): approvals live in
+// each machine's local queue, so today routes one addressed to another owner
+// over the existing chat transport. The requester addresses a request with
+// `bashy approve request --ref owner:<profile-id>`; the addressee answers
+// once with `bashy today answer ID allow|deny`, and the answer rides chat
+// back so the requester's own queue is settled through `bashy approve`.
+const (
+	wireRequest = "[[bashy-approval-request]] "
+	wireAnswer  = "[[bashy-approval-answer]] "
+)
+
+type approvalWire struct {
+	ID        string `json:"id"`
+	From      string `json:"from"`
+	To        string `json:"to"`
+	Title     string `json:"title,omitempty"`
+	Recommend string `json:"recommend,omitempty"`
+	Created   string `json:"created,omitempty"`
+	Decision  string `json:"decision,omitempty"`
+	By        string `json:"by,omitempty"`
+}
+
+func wireLine(prefix string, w approvalWire) string {
+	data, err := json.Marshal(w)
+	if err != nil {
+		return ""
+	}
+	return prefix + string(data)
+}
+
+func parseWire(text, prefix string) (approvalWire, bool) {
+	rest, ok := strings.CutPrefix(text, prefix)
+	if !ok {
+		return approvalWire{}, false
+	}
+	var w approvalWire
+	if json.Unmarshal([]byte(rest), &w) != nil || w.ID == "" {
+		return approvalWire{}, false
+	}
+	return w, true
+}
+
+func isWire(text string) bool {
+	_, a := parseWire(text, wireRequest)
+	_, b := parseWire(text, wireAnswer)
+	return a || b
+}
+
+func (c *composer) chatRooms() []record {
+	c.chatMu.Lock()
+	defer c.chatMu.Unlock()
+	if !c.hasChat {
+		c.hasChat = true
+		// inbox --json and chat read --json both run an intake pass over the
+		// hub's chat buffer. Run in parallel, the pass that acknowledges a
+		// post first files it, and the other can read the transcript before
+		// the post is filed (two-owner acceptance, 2026-12-09). Wait for this
+		// look's inbox pass first; the read cache runs it once.
+		var intake []record
+		c.read(&intake, "inbox", "--json")
+		c.read(&c.chats, "chat", "read", "--json")
+	}
+	return c.chats
+}
+
+func (c *composer) wires() (requests, answers []approvalWire) {
+	for _, room := range c.chatRooms() {
+		for _, e := range readField[[]record](room, "events") {
+			text := e.text("text")
+			if w, ok := parseWire(text, wireRequest); ok {
+				requests = append(requests, w)
+			} else if w, ok := parseWire(text, wireAnswer); ok {
+				answers = append(answers, w)
+			}
+		}
+	}
+	return requests, answers
+}
+
+// addressee returns the owner:<id> ref on a need, or "" when it is local.
+func addressee(need record) string {
+	for _, ref := range readField[[]string](need, "refs") {
+		if id, ok := strings.CutPrefix(ref, "owner:"); ok {
+			return id
+		}
+	}
+	return ""
+}
+
 func (c *composer) approvals(group string) []item {
 	var list struct{ Approvals []record }
 	c.read(&list, "approve", "list", "--json")
+	self := c.self
+	if self == "" {
+		self = "owner"
+	}
+	var requests, answers []approvalWire
+	if group == "" {
+		requests, answers = c.wires()
+	}
+	sent := map[string]bool{}
+	for _, w := range requests {
+		sent[w.ID] = true
+	}
+	answered := map[string]approvalWire{}
+	for _, w := range answers {
+		answered[w.ID] = w
+	}
+	local := map[string]bool{}
 	var items []item
 	for _, r := range list.Approvals {
 		id, at := r.text("id"), r.text("created")
@@ -262,12 +384,43 @@ func (c *composer) approvals(group string) []item {
 		if group != "" && !slices.Contains(readField[[]string](need, "refs"), "group:"+group) {
 			continue
 		}
+		local[id] = true
 		title := need.text("title")
 		if title == "" {
 			title = strings.Join(readField[[]string](r, "argv"), " ")
 		}
 		if title == "" {
 			title = "Approval " + id
+		}
+		to := addressee(need)
+		if group == "" && to != "" && to != self {
+			// A returned answer settles this queue entry through the
+			// approval chain; then it leaves this page too.
+			if w, ok := answered[id]; ok && w.To == self && w.From == to &&
+				(w.Decision == "allow" || w.Decision == "deny") {
+				if _, err := c.exec("approve", w.Decision, id); err != nil {
+					c.mu.Lock()
+					c.errs = append(c.errs, fmt.Sprintf("cross-owner answer for approval %s could not be recorded: %v. Run bashy approve %s %s", id, err, w.Decision, quote(id)))
+					c.mu.Unlock()
+				} else {
+					continue
+				}
+			}
+			if !sent[id] {
+				line := wireLine(wireRequest, approvalWire{
+					ID: id, From: self, To: to, Title: title,
+					Recommend: need.text("recommend"), Created: at,
+				})
+				if line == "" {
+					c.mu.Lock()
+					c.errs = append(c.errs, fmt.Sprintf("approval %s could not be encoded for %s. Run bashy approve show %s", id, to, quote(id)))
+					c.mu.Unlock()
+				} else if _, err := c.exec("chat", "send", to, line); err != nil {
+					c.mu.Lock()
+					c.errs = append(c.errs, fmt.Sprintf("approval %s could not be sent to %s: %v. Run bashy chat send %s to retry, then bashy today", id, to, err, quote(to)))
+					c.mu.Unlock()
+				}
+			}
 		}
 		summary := r.text("prompt")
 		if recommend := need.text("recommend"); recommend != "" {
@@ -277,6 +430,34 @@ func (c *composer) approvals(group string) []item {
 			"bashy approve show " + quote(id), []answer{
 				{"Yes", "bashy approve allow " + quote(id)},
 				{"No", "bashy approve deny " + quote(id)},
+			}})
+	}
+	if group != "" {
+		return items
+	}
+	// Incoming: a request addressed to me, not yet answered, not local.
+	for _, w := range requests {
+		if w.To != self || w.From == self || local[w.ID] {
+			continue
+		}
+		if _, ok := answered[w.ID]; ok {
+			continue
+		}
+		if w.Created != "" && !c.newTime(w.Created) {
+			continue
+		}
+		summary := "Asked by " + w.From + "."
+		if w.Recommend != "" {
+			summary = "Asked by " + w.From + ". Their agent recommends " + w.Recommend + "."
+		}
+		at := w.Created
+		if at == "" {
+			at = c.since.Format(time.RFC3339Nano)
+		}
+		items = append(items, item{"xapprove:" + w.ID, "approve", at, w.Title, summary,
+			"bashy today answer " + quote(w.ID) + " allow", []answer{
+				{"Yes", "bashy today answer " + quote(w.ID) + " allow"},
+				{"No", "bashy today answer " + quote(w.ID) + " deny"},
 			}})
 	}
 	return items
@@ -302,7 +483,7 @@ func (c *composer) conversation(source, id, name, next string, events []record) 
 	var summaries []string
 	for _, e := range events {
 		at, err := time.Parse(time.RFC3339Nano, e.text("ts"))
-		if err != nil || !at.After(c.since) || e.text("text") == "" {
+		if err != nil || !at.After(c.since) || e.text("text") == "" || isWire(e.text("text")) {
 			continue
 		}
 		if at.After(newest) {
@@ -323,9 +504,9 @@ func (c *composer) conversation(source, id, name, next string, events []record) 
 }
 
 func (c *composer) people(reader string) []item {
-	var rooms, chats []record
+	var rooms []record
 	c.read(&rooms, "meet", "list", "--json")
-	c.read(&chats, "chat", "read", "--json")
+	chats := c.chatRooms()
 	var items []item
 	chatRooms := map[string]bool{}
 	for _, room := range chats {
@@ -638,11 +819,70 @@ func (c *composer) compose(now time.Time, owner, reader, group string) document 
 }
 
 func (c *composer) applyAnswer(w io.Writer, id, decision string, asJSON bool) error {
+	self := c.self
+	if self == "" {
+		self = "owner"
+	}
+	// A cross-owner item is answered by sending its answer back over chat;
+	// only the owner it was addressed to may answer, and only once. Each
+	// refusal first records what it would refuse, then refuses.
+	{
+		requests, answers := c.wires()
+		{
+			for _, req := range requests {
+				if req.ID != id {
+					continue
+				}
+				for _, a := range answers {
+					if a.ID == id {
+						msg := fmt.Sprintf("today would refuse a second answer for approval %q: %s already answered it. Run bashy today to refresh the page", id, a.By)
+						c.errs = append(c.errs, msg)
+						return errors.New(msg)
+					}
+				}
+				if req.To != self {
+					msg := fmt.Sprintf("today would refuse an answer for approval %q: it is addressed to %s, not %s. Run bashy today on %s's machine so they can answer it", id, req.To, self, req.To)
+					c.errs = append(c.errs, msg)
+					return errors.New(msg)
+				}
+				line := wireLine(wireAnswer, approvalWire{
+					ID: id, From: self, To: req.From, Decision: decision, By: self,
+				})
+				if _, err := c.exec("chat", "send", req.From, line); err != nil {
+					return fmt.Errorf("answer for approval %q could not be sent to %s: %w. Run bashy chat send %s to retry, then bashy today answer %s %s", id, req.From, err, quote(req.From), quote(id), decision)
+				}
+				if asJSON {
+					if err := json.NewEncoder(w).Encode(map[string]string{"id": id, "decision": decision, "output": "answer sent to " + req.From}); err != nil {
+						return fmt.Errorf("cannot print the recorded answer: %w. Run bashy today", err)
+					}
+					return nil
+				}
+				_, err := fmt.Fprintf(w, "Answer sent to %s.\n", req.From)
+				if err != nil {
+					return fmt.Errorf("cannot print the recorded answer: %w. Run bashy today", err)
+				}
+				return nil
+			}
+		}
+	}
 	args := []string{"approve", decision, id}
 	command := "bashy approve " + decision + " " + quote(id)
 	for _, entry := range c.approvals("") {
 		if !slices.ContainsFunc(entry.Answers, func(a answer) bool { return a.Command == command }) {
 			continue
+		}
+		// An approval addressed to another owner is theirs to answer.
+		var list struct{ Approvals []record }
+		c.read(&list, "approve", "list", "--json")
+		for _, r := range list.Approvals {
+			if r.text("id") != id {
+				continue
+			}
+			if to := addressee(readField[record](r, "need")); to != "" && to != self {
+				msg := fmt.Sprintf("today would refuse an answer for approval %q: it is addressed to %s, not %s. Wait for their answer, or run bashy approve show %s to see who holds it", id, to, self, quote(id))
+				c.errs = append(c.errs, msg)
+				return errors.New(msg)
+			}
 		}
 		output, err := c.run(args...)
 		if err != nil {
@@ -705,6 +945,19 @@ func bashyBinary() string {
 		return bashy
 	}
 	return "bashy"
+}
+
+// selfID resolves this machine's owner profile id, falling back to "owner".
+func selfID(calls func(...string) ([]byte, error)) string {
+	data, err := calls("profile", "show", "--json")
+	if err != nil {
+		return "owner"
+	}
+	var profile struct{ Profile struct{ ID string } }
+	if json.Unmarshal(data, &profile) != nil || profile.Profile.ID == "" {
+		return "owner"
+	}
+	return profile.Profile.ID
 }
 
 func runner(args ...string) ([]byte, error) {
@@ -917,7 +1170,7 @@ func run(args []string, w io.Writer, calls func(...string) ([]byte, error), now 
 		return fmt.Errorf("%w. Check permissions and run bashy today", err)
 	}
 	if mode == "answer" {
-		c := composer{run: calls, since: since}
+		c := composer{run: calls, exec: calls, since: since, self: selfID(calls)}
 		return c.applyAnswer(w, id, decision, *asJSON)
 	}
 	cacheDir := filepath.Join(markDir, "cache")
@@ -936,18 +1189,21 @@ func run(args []string, w io.Writer, calls func(...string) ([]byte, error), now 
 		}
 		reads.deadline = time.Now().Add(budget)
 	}
-	c := composer{run: reads.call, since: since}
+	c := composer{run: reads.call, exec: calls, since: since}
 	reads.start("profile", "show", "--json") // in parallel with the sections
 	reader := os.Getenv("BASHY_AGENT")
 	if reader == "" {
 		reader = "owner"
 	}
-	doc := c.compose(now, "owner", reader, *group)
 	if data, err := reads.call("profile", "show", "--json"); err == nil {
 		var profile struct{ Profile struct{ ID string } }
 		if json.Unmarshal(data, &profile) == nil && profile.Profile.ID != "" {
-			doc.Owner = profile.Profile.ID
+			c.self = profile.Profile.ID
 		}
+	}
+	doc := c.compose(now, "owner", reader, *group)
+	if c.self != "" {
+		doc.Owner = c.self
 	}
 	if mode == "refresh" {
 		return nil
