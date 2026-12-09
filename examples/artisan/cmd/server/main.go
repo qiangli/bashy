@@ -215,6 +215,8 @@ func (s *studio) handler() http.Handler {
 	})
 	mux.HandleFunc("GET /studio", s.studioView)
 	mux.HandleFunc("POST /studio/requests/close", s.closeRequest)
+	mux.HandleFunc("GET /studio/api/records", s.recordsAPI)
+	mux.HandleFunc("POST /studio/api/requests/close", s.closeRequestAPI)
 	mux.HandleFunc("GET /llms.txt", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		fmt.Fprintf(w, "# %s\n\n%s\n\nBody of work at /work, offers at /offers, follow at /follow. Agents can read /artisan.json for the work, offers, terms and the request and follow tools.\n", s.data.Artisan.Name, s.data.Artisan.Craft)

@@ -1,0 +1,102 @@
+#!/usr/bin/env -S bashy --bashsharp
+~~~skill as guide
+---
+name: artisan
+description: Install, run and manage the artisan starter, a craft-led creator's home base with work, offers and followers.
+---
+Run `bashy artisan install` to register the starter as a shaped app named
+`artisan`, then open it with `bashy app` and shape it with
+`bashy shape wish artisan "WISH"`. Run `bashy artisan source DIR` to copy
+the starter to DIR to build and run it yourself.
+
+The other verbs talk to the running server at `--url URL` (default
+`$ARTISAN_URL`, else http://127.0.0.1:8091):
+`bashy artisan profile` prints the public `/artisan.json`;
+`bashy artisan requests [--json]` and `bashy artisan followers [--json]`
+list the studio's records; `bashy artisan close ID` marks a request done.
+Those three sign in as the owner with `ARTISAN_PASSCODE`.
+~~~
+fail() { printf 'artisan: %s\n' "$1" >&2; exit 1; }
+runner=${BASH:-${BASHY_SELF:-bashy}}
+files=(go.mod shaped.json site.json starter.yaml spec/dag.md
+    cmd/server/main.go cmd/server/agent.go cmd/server/main_test.go
+    cmd/server/pages.html cmd/server/studio.json)
+url=${ARTISAN_URL:-http://127.0.0.1:8091}
+json=
+args=()
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        --url) url=${2:-}; shift 2 || fail 'Give --url a value, as in --url http://127.0.0.1:8091.' ;;
+        --url=*) url=${1#--url=}; shift ;;
+        --json) json=1; shift ;;
+        *) args+=("$1"); shift ;;
+    esac
+done
+set -- "${args[@]}"
+here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd) || fail 'Run bashy-defaults apply to restore the artisan starter.'
+
+copy_to() {
+    local f
+    for f in "${files[@]}"; do
+        mkdir -p -- "$1/$(dirname -- "$f")" && cp -- "$here/$f" "$1/$f" ||
+            fail 'Run bashy-defaults apply to restore the artisan starter, then retry.'
+    done
+}
+
+owner() {
+    [ -n "${ARTISAN_PASSCODE:-}" ] || fail 'Set ARTISAN_PASSCODE to the passcode the server was started with, then retry.'
+    "$runner" fetch --json=false -f -u "artisan:$ARTISAN_PASSCODE" "$@" 2>/dev/null ||
+        fail "The studio at $url refused or did not answer. Check that the server runs there (--url) and that ARTISAN_PASSCODE matches."
+}
+
+case "${1:-help}" in
+    help|--help|-h)
+        printf '%s\n' 'Usage: bashy artisan install [APP] | source DIR | profile | requests [--json] | followers [--json] | close ID  [--url URL]'
+        ;;
+    install)
+        app=${2:-artisan}
+        [[ $app =~ ^[a-z][a-z0-9-]{0,62}$ ]] || fail 'Use an app name of lowercase letters, digits and dashes, as in bashy artisan install my-studio.'
+        stage=$(mktemp -d) || fail 'Check temporary directory permissions and retry bashy artisan install.'
+        trap 'rm -rf -- "$stage"' EXIT
+        copy_to "$stage"
+        "$runner" app add "$app" --type shaped --source "$stage" --label 'Artisan' ||
+            fail "Run bashy app show $app to check the existing registration, then retry bashy artisan install."
+        ;;
+    source)
+        [ -n "${2:-}" ] || fail 'Name a new directory, as in bashy artisan source ./my-studio.'
+        [ ! -e "$2" ] || fail "$2 already exists. Choose a new directory."
+        copy_to "$2"
+        printf '%s\n' "Copied the artisan starter to $2. Edit cmd/server/studio.json, then run bashy dag -f spec/dag.md build there."
+        ;;
+    profile)
+        "$runner" fetch --json=false -f "$url/artisan.json" 2>/dev/null ||
+            fail "No artisan profile at $url. Check that the server runs there, or pass --url."
+        ;;
+    requests)
+        out=$(owner "$url/studio/api/records") || exit 1
+        if [ -n "$json" ]; then
+            printf '%s\n' "$out" | "$runner" jq '.Requests // []'
+        else
+            printf '%s\n' "$out" | "$runner" jq -r '(.Requests // [])[] |
+                [.Receipt.id, .Receipt.status, .Name, .Contact,
+                 ([.Lines[] | "\(.Quantity)x \(.Name)"] | join("; ")),
+                 ("$\(.Total / 100 | floor).\(.Total % 100 + 100 | tostring | .[1:])"), (.Brief // "")] | @tsv'
+        fi
+        ;;
+    followers)
+        out=$(owner "$url/studio/api/records") || exit 1
+        if [ -n "$json" ]; then
+            printf '%s\n' "$out" | "$runner" jq '.Followers // []'
+        else
+            printf '%s\n' "$out" | "$runner" jq -r '(.Followers // [])[] | [.Since, .Name, .Contact] | @tsv'
+        fi
+        ;;
+    close)
+        [[ ${2:-} =~ ^[a-f0-9]{64}$ ]] || fail 'Give the request ID from bashy artisan requests, as in bashy artisan close ID.'
+        owner -X POST -H 'Content-Type: application/json' -d "{\"id\":\"$2\"}" "$url/studio/api/requests/close" >/dev/null
+        printf '%s\n' "Closed request $2."
+        ;;
+    *)
+        fail "Unknown verb $1. Run bashy artisan --help for the verbs."
+        ;;
+esac

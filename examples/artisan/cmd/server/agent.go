@@ -153,7 +153,43 @@ func (s *studio) closeRequest(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Invalid studio form. Reload /studio and try again.", http.StatusForbidden)
 		return
 	}
-	id := r.PostForm.Get("id")
+	if status, msg := s.close(r.PostForm.Get("id")); status != http.StatusOK {
+		http.Error(w, msg+" Reload /studio for current requests.", status)
+		return
+	}
+	http.Redirect(w, r, "/studio", http.StatusSeeOther)
+}
+
+// recordsAPI gives the owner's CLI the studio's requests and followers.
+func (s *studio) recordsAPI(w http.ResponseWriter, r *http.Request) {
+	if !s.authorized(w, r) {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	writeJSON(w, http.StatusOK, s.records)
+}
+
+// closeRequestAPI is the owner's CLI route to mark a request done. It takes
+// a JSON body: a browser cannot send one cross-site without a preflight this
+// server never answers, so cached Basic Auth credentials cannot be replayed.
+func (s *studio) closeRequestAPI(w http.ResponseWriter, r *http.Request) {
+	if !s.authorized(w, r) {
+		return
+	}
+	var body struct {
+		ID string `json:"id"`
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 4096)
+	if r.Header.Get("Content-Type") != "application/json" || json.NewDecoder(r.Body).Decode(&body) != nil {
+		http.Error(w, `Send Content-Type: application/json and a body {"id":"REQUEST-ID"}, as bashy artisan close ID does.`, http.StatusUnsupportedMediaType)
+		return
+	}
+	status, msg := s.close(body.ID)
+	writeJSON(w, status, map[string]string{"id": body.ID, "message": msg})
+}
+
+func (s *studio) close(id string) (int, string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	next := s.records
@@ -166,11 +202,9 @@ func (s *studio) closeRequest(w http.ResponseWriter, r *http.Request) {
 		rec.Status = "closed"
 		next.Requests[i].Receipt = &rec
 		if err := s.save(next); err != nil {
-			http.Error(w, "Could not close the request. Check the artisan's data directory and retry from /studio.", http.StatusInternalServerError)
-			return
+			return http.StatusInternalServerError, "Could not close the request. Check the artisan's data directory and retry."
 		}
-		http.Redirect(w, r, "/studio", http.StatusSeeOther)
-		return
+		return http.StatusOK, "Request closed."
 	}
-	http.Error(w, "Request id was not found. Reload /studio for current requests.", http.StatusNotFound)
+	return http.StatusNotFound, "Request id was not found. Run bashy artisan requests for current ids."
 }

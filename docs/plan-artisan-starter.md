@@ -54,3 +54,12 @@ Payment, newsletter sending, feed/RSS, `bashy today` integration (`STOREFRONT_DA
 ## Tracking
 
 Umbrella todo `db0e4553e698` (rescoped 2026-12-09). Check: `GOWORK=off go test ./...` in `examples/artisan`. The app has no `.bsh` script, so it is outside `internal/agentos/adapterembed`, like `examples/storefront`.
+
+## Shipped in the binary (owner, 2026-12-09)
+
+Owner follow-up: a starter is only reachable by every bashy user when it is a `.bsh` command embedded in the binary, like Today and Tasks. Both starters now carry one, on the same branch, merged after rc.49:
+
+- `examples/artisan/artisan.bsh` (`bashy artisan`): `install [APP]`, `source DIR`, `profile`, `requests`, `followers`, `close ID`.
+- `examples/storefront/storefront.bsh` (`bashy storefront`, umbrella todo `72b4df94d6b9`): `install [APP]`, `source DIR`, `catalog`, `orders`, `bookings`, `close ID`.
+- Each server gains owner JSON routes for the CLI (`GET .../api/records`, `POST .../api/.../close` with a JSON body, which a browser cannot send cross-site without a preflight).
+- `internal/agentos/adapterembed/layout/layout.go` lists the full source as companions (Go files and `go.mod` as `.embed` data); `examples/defaults/bashy-defaults.bsh` registers both commands; the mirror is regenerated with `go run ./sync.go`.

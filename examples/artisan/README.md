@@ -8,8 +8,11 @@ that audience increasingly arrives through agents, so the starter publishes
 everything as data an agent can read and act on, beside the pages people
 see.
 
-Run `bashy dag -f spec/dag.md build` from this directory, then start
-`./bin/artisan` and open <http://127.0.0.1:8091>. Everything about the
+With bashy installed, run `bashy artisan install` to register the starter
+as a shaped app, then open it with `bashy app` and shape it with
+`bashy shape wish artisan "WISH"`. To build and run it yourself, run
+`bashy artisan source DIR`, then `bashy dag -f spec/dag.md build` in DIR,
+start `./bin/artisan` and open <http://127.0.0.1:8091>. Everything about the
 artisan is data in `cmd/server/studio.json`:
 
 - `artisan`: name, craft (one line), bio and optional links.
@@ -33,6 +36,17 @@ enables visitor questions. The app owner configures the edit scope and site
 MCP using the existing site workflow.
 
 Run `GOWORK=off go test ./...` to check the starter.
+
+## Command
+
+`bashy artisan` (this directory's `artisan.bsh`) is the agent's way in.
+`install [APP]` and `source DIR` set the starter up. The other verbs talk to
+the running server at `--url URL` (default `$ARTISAN_URL`, else
+http://127.0.0.1:8091): `profile` prints `/artisan.json`; `requests` and
+`followers` list the studio's records (tab-separated, or `--json`); and
+`close ID` marks a request done. These three sign in with
+`ARTISAN_PASSCODE` through `GET /studio/api/records` and
+`POST /studio/api/requests/close`, which takes a JSON body `{"id": "..."}`.
 
 ## Agents
 

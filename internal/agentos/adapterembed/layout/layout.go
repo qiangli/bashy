@@ -135,7 +135,7 @@ func Companions(scriptPath string, data []byte) []Companion {
 		}
 		files = append(files, Companion{Embedded: "main.go.embed", Runtime: "main.go"})
 
-	case "examples/storefront/storefront.bsh":
+	case "examples/artisan/artisan.bsh", "examples/storefront/storefront.bsh":
 		// Starter apps: the whole source travels so install can register
 		// it as a shaped app. Go sources and go.mod stay data in the mirror.
 		data := "studio.json"

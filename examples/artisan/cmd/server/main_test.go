@@ -105,6 +105,37 @@ func TestRequestFollowAndStudio(t *testing.T) {
 	}
 }
 
+func TestOwnerAPI(t *testing.T) {
+	s, h := open(t, t.TempDir())
+	call(h, "POST", "/request", url.Values{"name": {"Taylor"}, "contact": {"t@example.test"}, "qty_binding-guide": {"1"}}, false)
+	if w := call(h, "GET", "/studio/api/records", nil, false); w.Code != 401 {
+		t.Fatalf("records without sign-in: %d", w.Code)
+	}
+	w := call(h, "GET", "/studio/api/records", nil, true)
+	var got records
+	if err := json.Unmarshal(w.Body.Bytes(), &got); w.Code != 200 || err != nil || len(got.Requests) != 1 {
+		t.Fatalf("records: %d %s", w.Code, w.Body)
+	}
+	id := got.Requests[0].Receipt.ID
+	closeReq := func(contentType, body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest("POST", "/studio/api/requests/close", strings.NewReader(body))
+		req.Header.Set("Content-Type", contentType)
+		req.SetBasicAuth("artisan", "test-passcode")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, req)
+		return w
+	}
+	if w := closeReq("application/x-www-form-urlencoded", "id="+id); w.Code != 415 {
+		t.Fatalf("form close: %d", w.Code)
+	}
+	if w := closeReq("application/json", `{"id":"missing"}`); w.Code != 404 || !strings.Contains(w.Body.String(), "bashy artisan requests") {
+		t.Fatalf("unknown close: %d %s", w.Code, w.Body)
+	}
+	if w := closeReq("application/json", `{"id":"`+id+`"}`); w.Code != 200 || s.records.Requests[0].Receipt.Status != "closed" {
+		t.Fatalf("close: %d %s", w.Code, w.Body)
+	}
+}
+
 func TestStudioNeedsPasscode(t *testing.T) {
 	s, err := openStudio(assets, t.TempDir(), "")
 	if err != nil {
