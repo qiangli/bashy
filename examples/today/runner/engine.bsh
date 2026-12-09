@@ -10,6 +10,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"html/template"
 	"io"
 	"os"
 	"os/exec"
@@ -728,7 +729,7 @@ func saveState(path, value string) error {
 
 var groupName = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
 
-const usage = "Usage: bashy today [--group GROUP] [--json] | bashy today answer ID allow|deny [--json] | bashy today seen | bashy today install [--group GROUP [--host HOST] | --defaults-from GROUP]"
+const usage = "Usage: bashy today [--group GROUP] [--json | --html] | bashy today answer ID allow|deny [--json] | bashy today seen | bashy today install [--group GROUP [--host HOST] | --defaults-from GROUP]"
 
 func install(home, userHome, group, host string, calls func(...string) ([]byte, error)) error {
 	name := "today"
@@ -838,6 +839,7 @@ func run(args []string, w io.Writer, calls func(...string) ([]byte, error), now 
 	flags := flag.NewFlagSet("today", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	asJSON := flags.Bool("json", false, "emit JSON")
+	asHTML := flags.Bool("html", false, "render the app's page.html")
 	group := flags.String("group", "", "team audience")
 	host := flags.String("host", "", "team host")
 	defaults := flags.String("defaults-from", "", "team app providing personal defaults")
@@ -851,7 +853,7 @@ func run(args []string, w io.Writer, calls func(...string) ([]byte, error), now 
 		(*defaults != "" && (!groupName.MatchString(*defaults) || *defaults == "today" || *group != "")) ||
 		(*host != "" && (mode != "install" || *group == "")) ||
 		(*defaults != "" && mode != "install") || (*asJSON && mode != "show" && mode != "answer") ||
-		(mode == "refresh" && *host != "") ||
+		(mode == "refresh" && *host != "") || (*asHTML && (*asJSON || mode != "show")) ||
 		(mode == "answer" && *group != "") {
 		return errors.New("invalid arguments. Run bashy today --help")
 	}
@@ -945,8 +947,28 @@ func run(args []string, w io.Writer, calls func(...string) ([]byte, error), now 
 	if *asJSON {
 		return json.NewEncoder(w).Encode(doc)
 	}
+	if *asHTML {
+		return page(w, doc)
+	}
 	terminal(w, doc)
 	return nil
+}
+
+// page renders the today app's own page.html with the document. It is the
+// whole web view: dhnt.io frames it as sent, so a person changes their page
+// by shaping or replacing page.html (or registering their own today), never
+// by a hub release.
+func page(w io.Writer, doc document) error {
+	dir := os.Getenv("BASHY_TODAY_TEMPLATE_DIR")
+	path := filepath.Join(dir, "page.html")
+	if dir == "" {
+		return errors.New("no today app folder. Run bashy today from its registration (bashy commands show today)")
+	}
+	tmpl, err := template.ParseFiles(path)
+	if err != nil {
+		return fmt.Errorf("%w. Restore page.html with bashy-defaults merge, or shape it with bashy shape wish today", err)
+	}
+	return tmpl.Execute(w, doc)
 }
 
 func main() {

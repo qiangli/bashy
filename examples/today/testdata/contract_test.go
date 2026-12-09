@@ -366,3 +366,29 @@ func TestTodayIsASummary(t *testing.T) {
 		t.Fatalf("work = %+v", work)
 	}
 }
+
+// --html renders the app's own page.html with the document: the web view a
+// person replaces by shaping, framed by dhnt.io as sent.
+func TestTodayHTMLRendersTheAppPage(t *testing.T) {
+	t.Setenv("BASHY_HOME", t.TempDir())
+	dir := t.TempDir()
+	t.Setenv("BASHY_TODAY_TEMPLATE_DIR", dir)
+	now := time.Date(2026, 12, 8, 11, 0, 0, 0, time.UTC)
+	var out bytes.Buffer
+	if err := run([]string{"--html"}, &out, fake, now); err == nil || !strings.Contains(err.Error(), "page.html") {
+		t.Fatalf("missing page.html must name the fix: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "page.html"), []byte(`<p>{{range .Sections}}[{{.Title}}]{{end}} {{(index (index .Sections 0).Items 0).Title}}</p>`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	if err := run([]string{"--html"}, &out, fake, now); err != nil {
+		t.Fatal(err)
+	}
+	if got := out.String(); !strings.Contains(got, "[Needs you][People][Work][Following][Apps]") || !strings.Contains(got, "Order a tube") {
+		t.Fatalf("page = %s", got)
+	}
+	if err := run([]string{"--html", "--json"}, &out, fake, now); err == nil {
+		t.Fatal("--html with --json must be refused")
+	}
+}

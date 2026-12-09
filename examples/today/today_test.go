@@ -2,6 +2,7 @@ package today
 
 import (
 	"bytes"
+	"html/template"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -39,5 +40,32 @@ func TestTodaySkill(t *testing.T) {
 	cmd.Env = append(os.Environ(), "HOME="+t.TempDir(), "GOWORK=off")
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("%v\n%s", err, out)
+	}
+}
+
+// The default page.html is the person's web view on dhnt.io (today --html);
+// it must render the document shape and stay script-free for the sandbox.
+func TestDefaultPageRenders(t *testing.T) {
+	tmpl, err := template.ParseFiles("page.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc := map[string]any{
+		"Limited": false, "CaughtUp": "You are caught up.", "Updating": []string{"inbox --json"},
+		"Sections": []map[string]any{{"Title": "Work", "Items": []map[string]any{{
+			"Title": "3 new todos", "Summary": "1 blocked.", "Next": "bashy todo list",
+			"Answers": []map[string]any{}}}}},
+	}
+	var out bytes.Buffer
+	if err := tmpl.Execute(&out, doc); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"<h2>Work</h2>", "3 new todos", "<code>bashy todo list</code>", "Still updating, shown from your last look: inbox --json"} {
+		if !bytes.Contains(out.Bytes(), []byte(want)) {
+			t.Fatalf("page missing %q:\n%s", want, out.String())
+		}
+	}
+	if bytes.Contains(out.Bytes(), []byte("<script")) {
+		t.Fatal("the default page must not need scripts")
 	}
 }
