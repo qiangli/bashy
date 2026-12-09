@@ -8,3 +8,5 @@ names:
   audit: [today, todo, sprint, kb, issue, claim, team, people, person, handoff, steward, lexicon, capability, leaderboard, resume, director, mb, inbox, bus, messages, notify]
   approve: [cp, mv, tee, sed, patch, tar]
   never: [rm, shred, dd, truncate, unlink, kill, chmod, chown, chgrp, chcon, install, mknod, newgrp, renice, env, printenv, secret, secrets, login, tessaro, account, ask]
+# Host overrides replace this list. weave admits individual weave workspaces.
+workspaces: [weave]

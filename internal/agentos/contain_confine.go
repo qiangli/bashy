@@ -430,6 +430,12 @@ func runConfined(c *containConfine, provider string, argv []string) int {
 		fmt.Fprintf(os.Stderr, "bashy contain: %v; nothing ran\n", err)
 		return containUnsupportedStatus
 	}
+	// A gateway caller may control entries in the workspace between policy
+	// admission and re-exec. Reject a path that now resolves elsewhere.
+	if allowed := os.Getenv("BASHY_GATEWAY_WORKDIR"); allowed != "" && c.Dir != allowed {
+		fmt.Fprintln(os.Stderr, "bashy contain: workspace directory changed after admission; retry with its allowed canonical path")
+		return containUnsupportedStatus
+	}
 	if backend == confineSeatbelt {
 		return runSeatbeltConfined(c, argv)
 	}

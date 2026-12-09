@@ -6,7 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/user"
 	"path/filepath"
+	"strings"
 
 	"github.com/qiangli/bashy/internal/agentos/adapterembed"
 	"gopkg.in/yaml.v3"
@@ -14,6 +16,8 @@ import (
 
 type Table struct {
 	names, effects map[string]string
+	workspaces     []string
+	home           string
 }
 
 // Load takes a snapshot of the shipped defaults and the owner's host overrides.
@@ -35,6 +39,7 @@ func Load() (*Table, error) {
 		}
 		home = filepath.Join(userHome, ".bashy")
 	}
+	table.home = home
 	data, err = os.ReadFile(filepath.Join(home, "defaults", filename))
 	if errors.Is(err, os.ErrNotExist) {
 		return table, nil
@@ -46,11 +51,22 @@ func Load() (*Table, error) {
 }
 
 func (t *Table) apply(data []byte) error {
-	var rows struct{ Names, Effects map[string][]string }
+	var rows struct {
+		Names, Effects map[string][]string
+		Workspaces     []string
+	}
 	dec := yaml.NewDecoder(bytes.NewReader(data))
 	dec.KnownFields(true)
 	if err := dec.Decode(&rows); err != nil {
 		return err
+	}
+	if rows.Workspaces != nil {
+		for _, root := range rows.Workspaces {
+			if root != "weave" && !filepath.IsAbs(root) {
+				return fmt.Errorf("workspace %q must be absolute or weave", root)
+			}
+		}
+		t.workspaces = rows.Workspaces
 	}
 	if err := applyGroups(t.names, rows.Names); err != nil {
 		return err
@@ -102,4 +118,68 @@ func (t *Table) Group(name string, effects []string) string {
 		}
 	}
 	return group
+}
+
+// Workspace resolves the actual directory before checking owner grants.
+func (t *Table) Workspace(path string) (string, error) {
+	denied := fmt.Errorf("gateway directory %q is outside an allowed workspace; add the workspace to workspaces in defaults/gateway-groups.yaml and pass its absolute dir", path)
+	if !filepath.IsAbs(path) {
+		return "", denied
+	}
+	dir, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return "", denied
+	}
+	info, err := os.Stat(dir)
+	if err != nil || !info.IsDir() {
+		return "", denied
+	}
+	account, err := user.Current()
+	if err != nil {
+		return "", fmt.Errorf("gateway cannot identify account home; check the host account")
+	}
+	for _, home := range []string{account.HomeDir, os.Getenv("HOME")} {
+		if home == "" {
+			continue
+		}
+		real, err := filepath.EvalSymlinks(home)
+		if err != nil {
+			return "", denied
+		}
+		// Compare identities too: the host filesystem may fold case.
+		for ancestor := real; ; ancestor = filepath.Dir(ancestor) {
+			fi, err := os.Stat(ancestor)
+			if err != nil {
+				return "", denied
+			}
+			if os.SameFile(info, fi) {
+				return "", fmt.Errorf("gateway dir contains the home directory; choose an allowed workspace below it")
+			}
+			if ancestor == filepath.Dir(ancestor) {
+				break
+			}
+		}
+	}
+	for _, root := range t.workspaces {
+		weave := root == "weave"
+		if weave {
+			root = filepath.Join(t.home, "weave")
+		}
+		real, err := filepath.EvalSymlinks(root)
+		if err != nil {
+			continue
+		}
+		rel, err := filepath.Rel(real, dir)
+		if err != nil || !filepath.IsLocal(rel) {
+			continue
+		}
+		if weave {
+			parts := strings.Split(rel, string(filepath.Separator))
+			if len(parts) < 3 || parts[1] != "workspaces" {
+				continue
+			}
+		}
+		return dir, nil
+	}
+	return "", denied
 }

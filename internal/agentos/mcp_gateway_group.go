@@ -30,9 +30,10 @@ import (
 
 type gatewayPlanKey struct{}
 type gatewayPlan struct {
-	audit    func(yokemcp.Record)
-	table    *gatewaypolicy.Table
-	commands []yokemcp.RegisteredCommand
+	networkGated bool // single request, set by the typed handler after an offline cache miss
+	audit        func(yokemcp.Record)
+	table        *gatewaypolicy.Table
+	commands     []yokemcp.RegisteredCommand
 }
 
 func loadGatewayPlan() (*gatewayPlan, error) {
@@ -68,7 +69,9 @@ func (p *gatewayPlan) classify(argv []string) (group string, effects []string) {
 	if name == "bashy" || strings.ContainsAny(name, `/\`) {
 		return "", nil
 	}
-	if cmd := p.registered(name); cmd != nil {
+	if p.external(name) {
+		effects = []string{atlas.EffExec}
+	} else if cmd := p.registered(name); cmd != nil {
 		if len(cmd.Effects) == 0 {
 			return "undeclared", nil
 		}
@@ -127,7 +130,15 @@ func gatewayGroupGate(policy *yokemcp.Policy) mcpsdk.Middleware {
 			}
 			argv := gatewayArgv(in)
 			group, effects := p.classify(argv)
-			if res := gatewayDenied(argv[0], group, effects); res != nil {
+			res := gatewayDenied(argv[0], group, effects)
+			if p.external(argv[0]) && group != "never" {
+				if _, err := p.table.Workspace(in.Dir); err != nil {
+					msg := err.Error()
+					res = mcpGatewayRefusal(msg)
+					res.StructuredContent = yokemcp.RunToolOutput{ExitCode: 126, Stderr: msg}
+				}
+			}
+			if res != nil {
 				if policy.Audit != nil {
 					exit := 126
 					if group == "" || group == "undeclared" {
@@ -162,7 +173,13 @@ func gatewayGroupGate(policy *yokemcp.Policy) mcpsdk.Middleware {
 				}
 			}
 			p.audit = policy.Audit
-			return next(context.WithValue(ctx, gatewayPlanKey{}, p), method, req)
+			result, err := next(context.WithValue(ctx, gatewayPlanKey{}, p), method, req)
+			if err == nil && p.networkGated {
+				res := yokemcp.GatedResult([]string{atlas.EffNet})
+				res.Content = []mcpsdk.Content{&mcpsdk.TextContent{Text: "The offline command needs network access. Request pull-route approval or populate the package cache at the machine."}}
+				return res, nil
+			}
+			return result, err
 		}
 	}
 }
@@ -244,7 +261,9 @@ func (p *gatewayPlan) dispatch(in yokemcp.RunToolInput) func(interp.ExecHandlerF
 			leaf.Name, leaf.Args, leaf.Dir = args[0], args[1:], hc.Dir
 			var stdout, stderr string
 			var exit int
-			if cmd := p.registered(leaf.Name); cmd != nil {
+			if p.external(leaf.Name) {
+				stdout, stderr, exit = p.runContained(ctx, leaf)
+			} else if cmd := p.registered(leaf.Name); cmd != nil {
 				stdout, stderr, exit = gatewayRegisteredRun(ctx, *cmd, leaf)
 			} else if gatewayVerb(leaf.Name) {
 				stdout, stderr, exit = gatewayVerbRun(ctx, leaf)

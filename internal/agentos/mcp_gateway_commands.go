@@ -93,6 +93,9 @@ func registerGatewayCommandTools(srv *mcpsdk.Server, policy *yokemcp.Policy) {
 				return nil, yokemcp.RunToolOutput{}, fmt.Errorf("gateway policy unavailable; run it at the machine")
 			}
 			out, err := plan.run(ctx, in)
+			if err == nil && plan.external(gatewayArgv(in)[0]) && gatewayNeedsNetwork(out) {
+				plan.networkGated = true
+			}
 			return nil, out, err
 		})
 }
