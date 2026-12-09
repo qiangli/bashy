@@ -7,6 +7,9 @@ default: help
 
 # bashy
 
+**Bashy: your tools, apps and team, the same in every AI assistant.**
+Bashy is in public beta. Local installation and local MCP use need no account.
+
 > **AI agent setting this up for a user?** Read the raw file —
 > https://raw.githubusercontent.com/qiangli/bashy/main/README.md — and follow
 > [*For agents*](#for-agents-set-up-and-stay). It starts with one question to your user.
@@ -155,16 +158,22 @@ bashy -c 'echo "$BASH_VERSION"' && bashy --posix -c 'echo posix ok' && bashy --b
 
 ## connect
 
-Step 3 (a). `NAME` is your tool as `bashy tools list` prints it (claude,
-codex, opencode, agy, muse, zcode, kimi, dsh, …). Before you connect, check
-your tool and surface in [docs/vendor-integration-status.md](docs/vendor-integration-status.md):
-✓ verified, ? should work, ✗ won't work yet; do not assume a route it marks ✗. Skill, MCP and shell take effect in
-your **next** session; your own CLI's `mcp add` does the registration.
+Step 3 (a). Set `NAME` to your terminal assistant (`claude`, `codex`,
+`agy`, `muse`, `opencode` or `zcode`; `bashy tools list` prints the names).
+Before you connect, check your tool and surface in
+[docs/vendor-integration-status.md](docs/vendor-integration-status.md):
+✓ verified, ? should work, ✗ won't work yet; do not assume a route it marks ✗.
+Run the installer and verify the configuration.
 
 ```bash
-bashy skill export bashy --user --tool "${NAME:?set NAME to your tool}" --mcp
-bashy install-agent "$NAME"
+bashy install-agent "${NAME:?set NAME to your tool}" --all --yes
+bashy install-agent "$NAME" --all --check
 ```
+
+Start a fresh assistant session to load the MCP server. Through the
+assistant, call the local MCP tool `bashy` with
+`{"script":"printf 'Bashy connected\\n'"}` and check for exit code 0 and
+`Bashy connected` on stdout.
 
 ## bootstrap
 

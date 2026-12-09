@@ -43,7 +43,7 @@ This page is for any agent (CLI, IDE, chat UI or always-on assistant) whose pers
   An unauthenticated POST to `/mcp` answers 401 with the challenge, which is expected.
 
 ## 3. Add the server
-- **A CLI agent that can edit its own MCP config:** add a remote (HTTP or Streamable HTTP) server named `dhnt` with the URL above, using the tool's own command. For example, Claude Code: `claude mcp add --transport http dhnt https://ai.dhnt.io/mcp`. Other CLIs (codex, gemini, opencode, muse): use the add command or config entry their `--help` documents for a remote HTTP server; do not guess flags. Ask the person once before changing their config.
+- **Terminal assistants:** use the [Bashy install guide](https://github.com/qiangli/bashy/blob/main/docs/install.md#install-bashy) for the checksum-verified installers and release archives. Follow the [terminal setup](https://github.com/qiangli/bashy#for-agents-set-up-and-stay) for Claude Code, Codex, agy, Muse CLI, OpenCode and ZCode. The local MCP server works with no hub account. For the hosted connector, add the HTTP endpoint above with your client's documented setup and approve the hub sign-in.
 - **A hosted chat UI:** the agent cannot add a connector to itself. Either:
   - tell the person the exact clicks (per-vendor section below); or
   - with the bashy live browser extension installed (Chrome Web Store item `lfbmlehkecabhobacnppikmhgmpnfclm`, which Edge installs from the Chrome store too), drive the person's own logged-in browser with `bashy browser --mode live`, fill in the form, and stop at the consent screens.
