@@ -39,14 +39,24 @@ Run `GOWORK=off go test ./...` to check the starter.
 
 ## Command
 
-`bashy artisan` (this directory's `artisan.bsh`) is the agent's way in.
-`install [APP]` and `source DIR` set the starter up. The other verbs talk to
-the running server at `--url URL` (default `$ARTISAN_URL`, else
-http://127.0.0.1:8091): `profile` prints `/artisan.json`; `requests` and
-`followers` list the studio's records (tab-separated, or `--json`); and
-`close ID` marks a request done. These three sign in with
-`ARTISAN_PASSCODE` through `GET /studio/api/records` and
-`POST /studio/api/requests/close`, which takes a JSON body `{"id": "..."}`.
+`bashy artisan` (this directory's `artisan.bsh`) does everything the pages
+do, so agents can use it from a shell or over MCP. `install [APP]` and
+`source DIR` set the starter up. The other verbs talk to the running server
+at `--url URL` (default `$ARTISAN_URL`, else http://127.0.0.1:8091):
+
+- Visitors: `profile` prints `/artisan.json`;
+  `request --offer ID[=QTY]... --max-cents N --name NAME --contact CONTACT [--brief TEXT] [--id ID]`
+  sends a request and prints its receipt (rerun with the receipt's `--id`
+  to retry safely); `follow --name NAME --contact CONTACT` follows.
+- The owner: `requests` and `followers` list the studio's records
+  (tab-separated, or `--json`), and `close ID` marks a request done. They
+  sign in with `ARTISAN_PASSCODE`, or `--passcode-stdin` reads it from
+  standard input, which is how an MCP caller passes it. They use
+  `GET /studio/api/records` and `POST /studio/api/requests/close`, which
+  takes a JSON body `{"id": "..."}`.
+
+`go test` runs `cmd/server/cli_test.go` through every verb when `bashy` is
+on PATH.
 
 ## Agents
 

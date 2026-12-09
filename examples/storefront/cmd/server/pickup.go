@@ -2,7 +2,9 @@ package main
 
 import (
 	"crypto/hmac"
+	"crypto/rand"
 	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -32,6 +34,14 @@ type pickupReceipt struct {
 
 var reservationID = regexp.MustCompile(`^[a-f0-9]{64}$`)
 
+func newReservationID() string {
+	b := make([]byte, 32)
+	if _, err := rand.Read(b); err != nil {
+		panic(err)
+	}
+	return hex.EncodeToString(b)
+}
+
 func pickupJSON(w http.ResponseWriter, status int, data any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
@@ -43,17 +53,19 @@ func (s *shop) publicCatalog(w http.ResponseWriter, _ *http.Request) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	pickupJSON(w, http.StatusOK, struct {
-		Title       string `json:"title"`
-		Terms       string `json:"terms"`
-		OrderURL    string `json:"order_url"`
-		Currency    string `json:"currency"`
-		Room        string `json:"room,omitempty"`
-		SellerAgent string `json:"seller_agent,omitempty"`
-		Checkout    string `json:"checkout_url,omitempty"`
-		Items       []item `json:"items"`
+		Title       string            `json:"title"`
+		Terms       string            `json:"terms"`
+		OrderURL    string            `json:"order_url"`
+		BookingURL  string            `json:"booking_url"`
+		Hours       map[string]string `json:"hours"`
+		Currency    string            `json:"currency"`
+		Room        string            `json:"room,omitempty"`
+		SellerAgent string            `json:"seller_agent,omitempty"`
+		Checkout    string            `json:"checkout_url,omitempty"`
+		Items       []item            `json:"items"`
 	}{
 		Title: "Storefront", Terms: "Reserve for pickup. Payment is handled separately by the shop.",
-		OrderURL: "/api/orders", Currency: "USD", Room: os.Getenv("STOREFRONT_ROOM"),
+		OrderURL: "/api/orders", BookingURL: "/api/bookings", Hours: s.catalog.Hours, Currency: "USD", Room: os.Getenv("STOREFRONT_ROOM"),
 		SellerAgent: os.Getenv("STOREFRONT_SELLER_AGENT"), Checkout: os.Getenv("STOREFRONT_CHECKOUT_URL"),
 		Items: s.inventory(),
 	})

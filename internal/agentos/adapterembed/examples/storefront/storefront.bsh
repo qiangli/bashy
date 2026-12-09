@@ -13,8 +13,15 @@ The other verbs talk to the running server at `--url URL` (default
 `$STOREFRONT_URL`, else http://127.0.0.1:8090):
 `bashy storefront catalog` prints the public `/catalog.json`;
 `bashy storefront orders [--json]` and `bashy storefront bookings [--json]`
-list the shop's records; `bashy storefront close ID` marks a reservation
-picked up. Those three sign in as staff with `STOREFRONT_STAFF_PASSCODE`.
+list the shop's records; `bashy storefront close ID` marks an order
+picked up. Those three sign in as staff with `STOREFRONT_STAFF_PASSCODE`, or
+with the passcode on standard input when given `--passcode-stdin` (the way
+to pass it over MCP).
+
+Visitors book a visit with
+`bashy storefront book --date YYYY-MM-DD --name NAME --contact CONTACT`
+(rerunning it does not book twice) and order for pickup with
+`bashy apps order --shop URL --item ID --max-cents N`.
 ~~~
 fail() { printf 'storefront: %s\n' "$1" >&2; exit 1; }
 runner=${BASH:-${BASHY_SELF:-bashy}}
@@ -22,13 +29,19 @@ files=(go.mod shaped.json site.json starter.yaml spec/dag.md
     cmd/server/main.go cmd/server/pickup.go cmd/server/main_test.go
     cmd/server/pages.html cmd/server/catalog.json)
 url=${STOREFRONT_URL:-http://127.0.0.1:8090}
-json=
+json= name= contact= date=
 args=()
+value() { [ "$#" -ge 2 ] || fail "Give $1 a value. Run bashy storefront --help for the verbs."; }
 while [ "$#" -gt 0 ]; do
     case "$1" in
-        --url) url=${2:-}; shift 2 || fail 'Give --url a value, as in --url http://127.0.0.1:8090.' ;;
+        --url) value "$@"; url=$2; shift 2 ;;
         --url=*) url=${1#--url=}; shift ;;
         --json) json=1; shift ;;
+        --passcode-stdin) IFS= read -r STOREFRONT_STAFF_PASSCODE || [ -n "$STOREFRONT_STAFF_PASSCODE" ] ||
+            fail 'Write the passcode on standard input when using --passcode-stdin.'; shift ;;
+        --date) value "$@"; date=$2; shift 2 ;;
+        --name) value "$@"; name=$2; shift 2 ;;
+        --contact) value "$@"; contact=$2; shift 2 ;;
         *) args+=("$1"); shift ;;
     esac
 done
@@ -43,15 +56,26 @@ copy_to() {
     done
 }
 
+# form KEY VALUE... prints a URL-encoded form body.
+form() {
+    local body= encoded
+    while [ "$#" -gt 1 ]; do
+        encoded=$("$runner" jq -rn --arg v "$2" '$v|@uri') || fail 'Could not encode the request. Check bashy jq.'
+        body+="${body:+&}$1=$encoded"
+        shift 2
+    done
+    printf '%s' "$body"
+}
+
 staff() {
-    [ -n "${STOREFRONT_STAFF_PASSCODE:-}" ] || fail 'Set STOREFRONT_STAFF_PASSCODE to the passcode the server was started with, then retry.'
+    [ -n "${STOREFRONT_STAFF_PASSCODE:-}" ] || fail 'Set STOREFRONT_STAFF_PASSCODE, or pass --passcode-stdin with the passcode on standard input, then retry.'
     "$runner" fetch --json=false -f -u "staff:$STOREFRONT_STAFF_PASSCODE" "$@" 2>/dev/null ||
-        fail "The shop at $url refused or did not answer. Check that the server runs there (--url) and that STOREFRONT_STAFF_PASSCODE matches."
+        fail "The shop at $url refused or did not answer. Check that the server runs there (--url) and that the passcode matches."
 }
 
 case "${1:-help}" in
     help|--help|-h)
-        printf '%s\n' 'Usage: bashy storefront install [APP] | source DIR | catalog | orders [--json] | bookings [--json] | close ID  [--url URL]'
+        printf '%s\n' 'Usage: bashy storefront install [APP] | source DIR | catalog | book --date YYYY-MM-DD --name NAME --contact CONTACT | orders [--json] | bookings [--json] | close ID  [--url URL] [--passcode-stdin]'
         ;;
     install)
         app=${2:-storefront}
@@ -72,13 +96,21 @@ case "${1:-help}" in
         "$runner" fetch --json=false -f "$url/catalog.json" 2>/dev/null ||
             fail "No storefront catalog at $url. Check that the server runs there, or pass --url."
         ;;
+    book)
+        [[ $date =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] && [ -n "$name" ] && [ -n "$contact" ] ||
+            fail 'Give --date YYYY-MM-DD, --name and --contact. The opening hours are in bashy storefront catalog.'
+        out=$("$runner" fetch --json=false -f -X POST -H 'Content-Type: application/x-www-form-urlencoded' \
+            -d "$(form name "$name" contact "$contact" date "$date")" "$url/api/bookings" 2>/dev/null) ||
+            fail "${out:-No storefront answered at $url. Check that it runs there, or pass --url.}"
+        printf '%s\n' "$out"
+        ;;
     orders)
         out=$(staff "$url/staff/api/records") || exit 1
         if [ -n "$json" ]; then
             printf '%s\n' "$out" | "$runner" jq '.Orders // []'
         else
             printf '%s\n' "$out" | "$runner" jq -r '(.Orders // [])[] |
-                [(.Receipt.id // "-"), (.Receipt.status // "browser"), .Name, .Contact,
+                [(.Receipt.id // "-"), (.Receipt.status // "-"), .Name, .Contact,
                  ([.Lines[] | "\(.Quantity)x \(.Name)"] | join("; ")),
                  ("$\(.Total / 100 | floor).\(.Total % 100 + 100 | tostring | .[1:])")] | @tsv'
         fi
@@ -92,9 +124,9 @@ case "${1:-help}" in
         fi
         ;;
     close)
-        [[ ${2:-} =~ ^[a-f0-9]{64}$ ]] || fail 'Give the reservation ID from bashy storefront orders, as in bashy storefront close ID.'
+        [[ ${2:-} =~ ^[a-f0-9]{64}$ ]] || fail 'Give the order ID from bashy storefront orders, as in bashy storefront close ID.'
         staff -X POST -H 'Content-Type: application/json' -d "{\"id\":\"$2\"}" "$url/staff/api/orders/close" >/dev/null
-        printf '%s\n' "Closed reservation $2."
+        printf '%s\n' "Closed order $2."
         ;;
     *)
         fail "Unknown verb $1. Run bashy storefront --help for the verbs."

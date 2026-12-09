@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -169,5 +170,62 @@ func TestStaffAPI(t *testing.T) {
 	}
 	if w := closeOrder("application/json", `{"id":"`+id+`"}`); w.Code != 200 || s.records.Orders[0].Receipt.Status != "closed" {
 		t.Fatalf("close: %d %s", w.Code, w.Body)
+	}
+}
+
+func TestBrowserOrderCanBeClosed(t *testing.T) {
+	s, err := openShop(assets, t.TempDir(), "test-passcode")
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := s.handler()
+	if w := request(h, "POST", "/order", url.Values{"name": {"Walk-in"}, "contact": {"w@example.test"}, "qty_planter": {"2"}}, false); w.Code != 200 {
+		t.Fatalf("order: %d %s", w.Code, w.Body)
+	}
+	rec := s.records.Orders[0].Receipt
+	if rec == nil || rec.Schema != "dhnt.order/v1" || rec.Status != "open" || rec.Total != 3600 || len(rec.Lines) != 1 || !reservationID.MatchString(rec.ID) {
+		t.Fatalf("browser receipt: %+v", rec)
+	}
+	if w := request(h, "GET", "/staff", nil, true); !strings.Contains(w.Body.String(), "Mark picked up") {
+		t.Fatalf("staff cannot close a browser order: %s", w.Body)
+	}
+	if s.closeOrder(rec.ID) != 200 || s.records.Orders[0].Receipt.Status != "closed" {
+		t.Fatal("browser order did not close")
+	}
+}
+
+func TestBookingAPI(t *testing.T) {
+	s, err := openShop(assets, t.TempDir(), "test-passcode")
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := s.handler()
+	monday := time.Now().AddDate(0, 0, 7)
+	for monday.Weekday() != time.Monday {
+		monday = monday.AddDate(0, 0, 1)
+	}
+	form := url.Values{"name": {"Agent"}, "contact": {"a@example.test"}, "date": {monday.Format(time.DateOnly)}}
+	for range 2 {
+		if w := request(h, "POST", "/api/bookings", form, false); w.Code != 200 || !strings.Contains(w.Body.String(), "Visit booked") {
+			t.Fatalf("api booking: %d %s", w.Code, w.Body)
+		}
+	}
+	if len(s.records.Bookings) != 1 {
+		t.Fatalf("retry booked twice: %+v", s.records.Bookings)
+	}
+	for i := 1; i < s.catalog.BookingsPerDay; i++ {
+		form.Set("contact", fmt.Sprintf("b%d@example.test", i))
+		request(h, "POST", "/api/bookings", form, false)
+	}
+	form.Set("contact", "late@example.test")
+	if w := request(h, "POST", "/api/bookings", form, false); w.Code != 409 {
+		t.Fatalf("full day: %d %s", w.Code, w.Body)
+	}
+	form.Set("date", "2000-01-03")
+	if w := request(h, "POST", "/api/bookings", form, false); w.Code != 400 || !strings.Contains(w.Body.String(), "/catalog.json") {
+		t.Fatalf("past day: %d %s", w.Code, w.Body)
+	}
+	if w := request(h, "GET", "/catalog.json", nil, false); !strings.Contains(w.Body.String(), `"booking_url":"/api/bookings"`) || !strings.Contains(w.Body.String(), `"Saturday"`) {
+		t.Fatalf("catalog lacks booking tool: %s", w.Body)
 	}
 }

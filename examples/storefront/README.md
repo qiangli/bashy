@@ -23,14 +23,24 @@ Run `GOWORK=off go test ./...` to check the storefront.
 
 ## Command
 
-`bashy storefront` (this directory's `storefront.bsh`) is the agent's way
-in. `install [APP]` and `source DIR` set the starter up. The other verbs
-talk to the running server at `--url URL` (default `$STOREFRONT_URL`, else
-http://127.0.0.1:8090): `catalog` prints `/catalog.json`; `orders` and
-`bookings` list the shop's records (tab-separated, or `--json`); and
-`close ID` marks a reservation picked up. These three sign in as staff with
-`STOREFRONT_STAFF_PASSCODE` through `GET /staff/api/records` and
-`POST /staff/api/orders/close`, which takes a JSON body `{"id": "..."}`.
+`bashy storefront` (this directory's `storefront.bsh`) does everything the
+pages do, so agents can use it from a shell or over MCP. `install [APP]` and
+`source DIR` set the starter up. The other verbs talk to the running server
+at `--url URL` (default `$STOREFRONT_URL`, else http://127.0.0.1:8090):
+
+- Visitors: `catalog` prints `/catalog.json`;
+  `book --date YYYY-MM-DD --name NAME --contact CONTACT` books a visit
+  (rerunning it does not book twice); pickup orders go through
+  `bashy apps order --shop URL --item ID --max-cents N`.
+- Staff: `orders` and `bookings` list the shop's records (tab-separated, or
+  `--json`), and `close ID` marks any order picked up, from the browser or
+  from an agent. They sign in with `STOREFRONT_STAFF_PASSCODE`, or
+  `--passcode-stdin` reads it from standard input, which is how an MCP
+  caller passes it. They use `GET /staff/api/records` and
+  `POST /staff/api/orders/close`, which takes a JSON body `{"id": "..."}`.
+
+`go test` runs `cmd/server/cli_test.go` through every verb when `bashy` is
+on PATH.
 
 ## Agent reservations
 
@@ -45,7 +55,11 @@ returns the same receipt, including after stock sells out.
 
 Set `STOREFRONT_DATA` in the seller's bashy environment to the storefront's
 `-data` directory to include its open reservations in `bashy today`.
-Staff can mark a pickup complete from `/staff`. Browser orders and
+`POST /api/bookings` takes `name`, `contact` and `date` (YYYY-MM-DD, a day
+the shop is open per `hours` in `/catalog.json`); booking the same day with
+the same contact again returns the existing booking. Every order, browser
+or agent, gets a receipt, so staff can mark any pickup complete from
+`/staff` or with `bashy storefront close`. Browser orders and
 bookings continue through the shop's existing pages.
 
 The seller can publish a room, seller identity (`tool:model`) and optional

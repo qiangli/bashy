@@ -147,7 +147,7 @@ func Companions(scriptPath string, data []byte) []Companion {
 		for _, name := range []string{"shaped.json", "site.json", "starter.yaml", "spec/dag.md", "cmd/server/pages.html", "cmd/server/" + data} {
 			files = append(files, Companion{Embedded: name, Runtime: name})
 		}
-		for _, name := range []string{"main.go", code, "main_test.go"} {
+		for _, name := range []string{"main.go", code, "main_test.go", "cli_test.go"} {
 			name = "cmd/server/" + name
 			files = append(files, Companion{Embedded: name + ".embed", Runtime: name})
 		}

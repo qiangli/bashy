@@ -2,19 +2,27 @@
 ~~~skill as guide
 ---
 name: artisan
-description: Install, run and manage the artisan starter, a craft-led creator's home base with work, offers and followers.
+description: Install, run and use the artisan starter, a craft-led creator's home base with work, offers and followers.
 ---
 Run `bashy artisan install` to register the starter as a shaped app named
 `artisan`, then open it with `bashy app` and shape it with
 `bashy shape wish artisan "WISH"`. Run `bashy artisan source DIR` to copy
 the starter to DIR to build and run it yourself.
 
-The other verbs talk to the running server at `--url URL` (default
-`$ARTISAN_URL`, else http://127.0.0.1:8091):
-`bashy artisan profile` prints the public `/artisan.json`;
-`bashy artisan requests [--json]` and `bashy artisan followers [--json]`
-list the studio's records; `bashy artisan close ID` marks a request done.
-Those three sign in as the owner with `ARTISAN_PASSCODE`.
+Every other verb talks to the running server at `--url URL` (default
+`$ARTISAN_URL`, else http://127.0.0.1:8091).
+
+As a visitor: `bashy artisan profile` prints the public `/artisan.json`
+(work, offers with what remains, terms).
+`bashy artisan request --offer ID[=QTY]... --max-cents N --name NAME --contact CONTACT [--brief TEXT] [--id ID]`
+sends a request and prints its `dhnt.order/v1` receipt; rerun with the
+printed `--id` to retry safely. `bashy artisan follow --name NAME --contact CONTACT`
+follows the artisan.
+
+As the owner: `bashy artisan requests [--json]`, `bashy artisan followers [--json]`
+and `bashy artisan close ID` sign in with `ARTISAN_PASSCODE`, or with the
+passcode on standard input when given `--passcode-stdin` (the way to pass it
+over MCP).
 ~~~
 fail() { printf 'artisan: %s\n' "$1" >&2; exit 1; }
 runner=${BASH:-${BASHY_SELF:-bashy}}
@@ -22,13 +30,23 @@ files=(go.mod shaped.json site.json starter.yaml spec/dag.md
     cmd/server/main.go cmd/server/agent.go cmd/server/main_test.go
     cmd/server/pages.html cmd/server/studio.json)
 url=${ARTISAN_URL:-http://127.0.0.1:8091}
-json=
+json= name= contact= brief= max_cents= id=
+offers=()
 args=()
+value() { [ "$#" -ge 2 ] || fail "Give $1 a value. Run bashy artisan --help for the verbs."; }
 while [ "$#" -gt 0 ]; do
     case "$1" in
-        --url) url=${2:-}; shift 2 || fail 'Give --url a value, as in --url http://127.0.0.1:8091.' ;;
+        --url) value "$@"; url=$2; shift 2 ;;
         --url=*) url=${1#--url=}; shift ;;
         --json) json=1; shift ;;
+        --passcode-stdin) IFS= read -r ARTISAN_PASSCODE || [ -n "$ARTISAN_PASSCODE" ] ||
+            fail 'Write the passcode on standard input when using --passcode-stdin.'; shift ;;
+        --offer) value "$@"; offers+=("$2"); shift 2 ;;
+        --max-cents) value "$@"; max_cents=$2; shift 2 ;;
+        --name) value "$@"; name=$2; shift 2 ;;
+        --contact) value "$@"; contact=$2; shift 2 ;;
+        --brief) value "$@"; brief=$2; shift 2 ;;
+        --id) value "$@"; id=$2; shift 2 ;;
         *) args+=("$1"); shift ;;
     esac
 done
@@ -43,15 +61,35 @@ copy_to() {
     done
 }
 
+# form KEY VALUE... prints a URL-encoded form body.
+form() {
+    local body= encoded
+    while [ "$#" -gt 1 ]; do
+        encoded=$("$runner" jq -rn --arg v "$2" '$v|@uri') || fail 'Could not encode the request. Check bashy jq.'
+        body+="${body:+&}$1=$encoded"
+        shift 2
+    done
+    printf '%s' "$body"
+}
+
+# post PATH BODY sends a visitor form and prints the server's answer; a
+# refusal is shown as the error, since the server says how to fix it.
+post() {
+    local out
+    out=$("$runner" fetch --json=false -f -X POST -H 'Content-Type: application/x-www-form-urlencoded' -d "$2" "$url$1" 2>/dev/null) ||
+        fail "${out:-No artisan server answered at $url. Check that it runs there, or pass --url.}"
+    printf '%s\n' "$out"
+}
+
 owner() {
-    [ -n "${ARTISAN_PASSCODE:-}" ] || fail 'Set ARTISAN_PASSCODE to the passcode the server was started with, then retry.'
+    [ -n "${ARTISAN_PASSCODE:-}" ] || fail 'Set ARTISAN_PASSCODE, or pass --passcode-stdin with the passcode on standard input, then retry.'
     "$runner" fetch --json=false -f -u "artisan:$ARTISAN_PASSCODE" "$@" 2>/dev/null ||
-        fail "The studio at $url refused or did not answer. Check that the server runs there (--url) and that ARTISAN_PASSCODE matches."
+        fail "The studio at $url refused or did not answer. Check that the server runs there (--url) and that the passcode matches."
 }
 
 case "${1:-help}" in
     help|--help|-h)
-        printf '%s\n' 'Usage: bashy artisan install [APP] | source DIR | profile | requests [--json] | followers [--json] | close ID  [--url URL]'
+        printf '%s\n' 'Usage: bashy artisan install [APP] | source DIR | profile | request --offer ID[=QTY]... --max-cents N --name NAME --contact CONTACT [--brief TEXT] [--id ID] | follow --name NAME --contact CONTACT | requests [--json] | followers [--json] | close ID  [--url URL] [--passcode-stdin]'
         ;;
     install)
         app=${2:-artisan}
@@ -71,6 +109,28 @@ case "${1:-help}" in
     profile)
         "$runner" fetch --json=false -f "$url/artisan.json" 2>/dev/null ||
             fail "No artisan profile at $url. Check that the server runs there, or pass --url."
+        ;;
+    request)
+        [ "${#offers[@]}" -gt 0 ] && [ -n "$name" ] && [ -n "$contact" ] && [[ $max_cents =~ ^[0-9]+$ ]] ||
+            fail 'Give --offer ID[=QTY] (repeatable), --max-cents (the approved total), --name and --contact. Read the offers with bashy artisan profile.'
+        if [ -z "$id" ]; then
+            id=$(printf '%s\n' "$name" "$contact" "${offers[@]}" "$brief" "$(date +%s)" "$RANDOM$RANDOM" | "$runner" sha256sum | cut -c1-64) ||
+                fail 'Could not make a request id. Pass one with --id (64 lowercase hex characters).'
+        fi
+        [[ $id =~ ^[a-f0-9]{64}$ ]] || fail 'Use an --id of 64 lowercase hex characters, as printed by a previous bashy artisan request.'
+        fields=(id "$id" name "$name" contact "$contact" max_cents "$max_cents")
+        [ -n "$brief" ] && fields+=(brief "$brief")
+        for o in "${offers[@]}"; do
+            offer=${o%%=*} qty=1
+            [ "$offer" != "$o" ] && qty=${o#*=}
+            [[ $offer =~ ^[A-Za-z0-9._-]+$ && $qty =~ ^[1-9][0-9]*$ ]] || fail "Write --offer as ID or ID=QTY, as in --offer field-notebook=2 (got $o)."
+            fields+=("qty_$offer" "$qty")
+        done
+        post /api/requests "$(form "${fields[@]}")"
+        ;;
+    follow)
+        [ -n "$name" ] && [ -n "$contact" ] || fail 'Give --name and --contact, as in bashy artisan follow --name Robin --contact robin@example.com.'
+        post /api/follow "$(form name "$name" contact "$contact")"
         ;;
     requests)
         out=$(owner "$url/studio/api/records") || exit 1

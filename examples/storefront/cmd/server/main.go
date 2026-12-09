@@ -143,13 +143,14 @@ func (s *shop) handler() http.Handler {
 		render(w, "book", s.catalog.Hours)
 	})
 	mux.HandleFunc("POST /book", s.book)
+	mux.HandleFunc("POST /api/bookings", s.bookAPI)
 	mux.HandleFunc("GET /staff", s.staff)
 	mux.HandleFunc("POST /staff/orders/close", s.closePickup)
 	mux.HandleFunc("GET /staff/api/records", s.staffRecords)
 	mux.HandleFunc("POST /staff/api/orders/close", s.closePickupAPI)
 	mux.HandleFunc("GET /llms.txt", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-		fmt.Fprintln(w, "# Storefront\n\nCatalog, opening hours and pickup orders at /. Book a visit at /book. Agents can read /catalog.json for terms, stock and the reservation tool.")
+		fmt.Fprintln(w, "# Storefront\n\nCatalog, opening hours and pickup orders at /. Book a visit at /book. Agents can read /catalog.json for terms, stock, hours and the reservation and booking tools.")
 	})
 	return mux
 }
@@ -181,7 +182,13 @@ func (s *shop) placeOrder(w http.ResponseWriter, r *http.Request) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	order := order{Name: name, Contact: contact, Lines: make(map[string]line)}
+	// Browser orders get a receipt too, so staff can close them from /staff
+	// or with bashy storefront close.
+	receipt := &pickupReceipt{
+		Schema: "dhnt.order/v1", ID: newReservationID(), Kind: "pickup", Status: "open", Currency: "USD",
+		CreatedAt: time.Now().UTC().Format(time.RFC3339Nano),
+	}
+	order := order{Name: name, Contact: contact, Lines: make(map[string]line), Receipt: receipt}
 	for _, item := range s.inventory() {
 		raw := r.PostForm.Get("qty_" + item.ID)
 		if raw == "" || raw == "0" {
@@ -193,12 +200,14 @@ func (s *shop) placeOrder(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		order.Lines[item.ID] = line{item.Name, quantity, item.Price}
+		receipt.Lines = append(receipt.Lines, pickupLine{item.ID, item.Name, quantity, item.Price})
 		order.Total += int64(quantity) * item.Price
 	}
 	if len(order.Lines) == 0 {
 		http.Error(w, "Add an item to your basket.", http.StatusBadRequest)
 		return
 	}
+	receipt.Total = order.Total
 	next := s.records
 	next.Orders = append(next.Orders, order)
 	s.confirm(w, next, "Pickup order placed.")
@@ -209,28 +218,57 @@ func (s *shop) book(w http.ResponseWriter, r *http.Request) {
 	if name == "" {
 		return
 	}
+	status, message := s.addBooking(name, contact, r.PostForm.Get("date"), false)
+	if status != http.StatusOK {
+		http.Error(w, message, status)
+		return
+	}
+	render(w, "confirmation", message)
+}
+
+// bookAPI is the agent and CLI route to book a visit. Booking the same day
+// again with the same contact returns the existing booking.
+func (s *shop) bookAPI(w http.ResponseWriter, r *http.Request) {
+	name, contact := contact(w, r)
+	if name == "" {
+		return
+	}
 	date := r.PostForm.Get("date")
+	status, message := s.addBooking(name, contact, date, true)
+	pickupJSON(w, status, map[string]string{"date": date, "message": message})
+}
+
+// addBooking books a visit. With retrySafe, a booking for the same day and
+// contact is returned instead of a second one (agents retry); the browser
+// form keeps booking as many visits as the day allows.
+func (s *shop) addBooking(name, contact, date string, retrySafe bool) (int, string) {
 	day, err := time.Parse(time.DateOnly, date)
 	today := time.Now().Format(time.DateOnly)
 	if err != nil || date < today || s.catalog.Hours[day.Weekday().String()] == "" {
-		http.Error(w, "Choose an upcoming day when the shop is open.", http.StatusBadRequest)
-		return
+		return http.StatusBadRequest, "Choose an upcoming day when the shop is open (YYYY-MM-DD). The hours are in /catalog.json."
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	count := 0
 	for _, booking := range s.records.Bookings {
-		if booking.Date == date {
-			count++
+		if booking.Date != date {
+			continue
 		}
+		if retrySafe && strings.EqualFold(booking.Contact, contact) {
+			return http.StatusOK, "Visit booked for " + date + "."
+		}
+		count++
 	}
 	if count >= s.catalog.BookingsPerDay {
-		http.Error(w, "This day is fully booked.", http.StatusConflict)
-		return
+		return http.StatusConflict, "This day is fully booked. Choose another day."
 	}
 	next := s.records
-	next.Bookings = append(next.Bookings, booking{name, contact, date})
-	s.confirm(w, next, "Visit booked for "+date+".")
+	next.Bookings = append(append([]booking(nil), next.Bookings...), booking{name, contact, date})
+	if err := s.save(next); err != nil {
+		log.Print(err)
+		return http.StatusInternalServerError, "Could not save the booking. Try again."
+	}
+	return http.StatusOK, "Visit booked for " + date + "."
 }
 
 func (s *shop) confirm(w http.ResponseWriter, next records, message string) {
