@@ -69,7 +69,11 @@ func readField[T any](row record, key string) T {
 func (r record) text(key string) string { return readField[string](r, key) }
 
 type composer struct {
-	run   func(...string) ([]byte, error)
+	run func(...string) ([]byte, error)
+	// exec runs a command that changes something (approve, chat send). It
+	// never goes through the budgeted, cached read path: a side effect is
+	// neither answered from the cache nor abandoned at the read budget.
+	exec  func(...string) ([]byte, error)
 	since time.Time
 	self  string
 	mu    sync.Mutex
@@ -380,7 +384,7 @@ func (c *composer) approvals(group string) []item {
 			// approval chain; then it leaves this page too.
 			if w, ok := answered[id]; ok && w.To == self && w.From == to &&
 				(w.Decision == "allow" || w.Decision == "deny") {
-				if _, err := c.run("approve", w.Decision, id); err != nil {
+				if _, err := c.exec("approve", w.Decision, id); err != nil {
 					c.mu.Lock()
 					c.errs = append(c.errs, fmt.Sprintf("cross-owner answer for approval %s could not be recorded: %v. Run bashy approve %s %s", id, err, w.Decision, quote(id)))
 					c.mu.Unlock()
@@ -397,7 +401,7 @@ func (c *composer) approvals(group string) []item {
 					c.mu.Lock()
 					c.errs = append(c.errs, fmt.Sprintf("approval %s could not be encoded for %s. Run bashy approve show %s", id, to, quote(id)))
 					c.mu.Unlock()
-				} else if _, err := c.run("chat", "send", to, line); err != nil {
+				} else if _, err := c.exec("chat", "send", to, line); err != nil {
 					c.mu.Lock()
 					c.errs = append(c.errs, fmt.Sprintf("approval %s could not be sent to %s: %v. Run bashy chat send %s to retry, then bashy today", id, to, err, quote(to)))
 					c.mu.Unlock()
@@ -818,7 +822,7 @@ func (c *composer) applyAnswer(w io.Writer, id, decision string, asJSON bool) er
 				line := wireLine(wireAnswer, approvalWire{
 					ID: id, From: self, To: req.From, Decision: decision, By: self,
 				})
-				if _, err := c.run("chat", "send", req.From, line); err != nil {
+				if _, err := c.exec("chat", "send", req.From, line); err != nil {
 					return fmt.Errorf("answer for approval %q could not be sent to %s: %w. Run bashy chat send %s to retry, then bashy today answer %s %s", id, req.From, err, quote(req.From), quote(id), decision)
 				}
 				if asJSON {
@@ -1140,7 +1144,7 @@ func run(args []string, w io.Writer, calls func(...string) ([]byte, error), now 
 		return fmt.Errorf("%w. Check permissions and run bashy today", err)
 	}
 	if mode == "answer" {
-		c := composer{run: calls, since: since, self: selfID(calls)}
+		c := composer{run: calls, exec: calls, since: since, self: selfID(calls)}
 		return c.applyAnswer(w, id, decision, *asJSON)
 	}
 	cacheDir := filepath.Join(markDir, "cache")
@@ -1159,7 +1163,7 @@ func run(args []string, w io.Writer, calls func(...string) ([]byte, error), now 
 		}
 		reads.deadline = time.Now().Add(budget)
 	}
-	c := composer{run: reads.call, since: since}
+	c := composer{run: reads.call, exec: calls, since: since}
 	reads.start("profile", "show", "--json") // in parallel with the sections
 	reader := os.Getenv("BASHY_AGENT")
 	if reader == "" {
