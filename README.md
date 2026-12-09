@@ -48,6 +48,12 @@ Technical tour (3:33): [youtu.be/2eRX3ZJuYeM](https://youtu.be/2eRX3ZJuYeM).*
 > *"Set up bashy from https://github.com/qiangli/bashy"*. It installs bashy,
 > asks you once, connects itself, and keeps working with you through bashy's tools.
 
+**Which assistants work, and where?** One table per vendor (Anthropic, OpenAI,
+Google, Meta, OpenCode, Z.ai) and surface (terminal, desktop, browser, mobile):
+what is verified, what should work, and what won't yet, with the evidence for
+each: **[docs/vendor-integration-status.md](docs/vendor-integration-status.md)**.
+The products themselves: [docs/vendor-agent-tools-by-surface.md](docs/vendor-agent-tools-by-surface.md).
+
 **Prefer the terminal?** Paste one line (checksum-verified, into `~/.local/bin`, no sudo).
 Add `--service` / `-Service` to also run Outpost as an unpaired boot service. This uses `sudo` on macOS and Linux. On Windows, run the installer from an elevated PowerShell as the account that will run Outpost.
 
@@ -150,7 +156,9 @@ bashy -c 'echo "$BASH_VERSION"' && bashy --posix -c 'echo posix ok' && bashy --b
 ## connect
 
 Step 3 (a). `NAME` is your tool as `bashy tools list` prints it (claude,
-codex, opencode, agy, muse, zcode, kimi, dsh, …). Skill, MCP and shell take effect in
+codex, opencode, agy, muse, zcode, kimi, dsh, …). Before you connect, check
+your tool and surface in [docs/vendor-integration-status.md](docs/vendor-integration-status.md):
+✓ verified, ? should work, ✗ won't work yet; do not assume a route it marks ✗. Skill, MCP and shell take effect in
 your **next** session; your own CLI's `mcp add` does the registration.
 
 ```bash
