@@ -1,0 +1,101 @@
+{{define "head"}}<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Professional</title>
+<link rel="alternate" type="application/json" href="/pro.json" title="Professional profile for agents">
+<style>
+body { color: #1f2933; background: #f7f9fb; font: 1rem/1.6 system-ui, sans-serif; max-width: 48rem; margin: auto; padding: 1.5rem; }
+nav { border-bottom: 1px solid #c3ccd5; padding-bottom: .75rem; }
+a { color: #1d4f7a; margin-right: 1rem; }
+.title { color: #52606d; }
+.entry { border-bottom: 1px solid #c3ccd5; padding: .75rem 0; }
+.entry strong, .entry small { display: block; }
+small { color: #52606d; }
+label { display: block; margin-bottom: .75rem; }
+input, select, textarea, button { font: inherit; padding: .3rem .5rem; }
+textarea { width: 100%; min-height: 5rem; }
+button { color: white; background: #1d4f7a; border: 1px solid #1d4f7a; border-radius: .25rem; cursor: pointer; }
+table { border-collapse: collapse; text-align: left; }
+th, td { border-bottom: 1px solid #c3ccd5; padding: .4rem .65rem; vertical-align: top; }
+td form { display: inline; }
+</style>
+<nav aria-label="Professional"><a href="/">Home</a><a href="/work">Work</a><a href="/services">Services</a><a href="/office">Office</a></nav>
+{{end}}
+{{define "contact"}}
+<label>Name <input name="name" autocomplete="name" required></label>
+<label>Email or phone <input name="contact" required></label>
+{{end}}
+{{define "cases"}}{{range .}}
+<div class="entry">
+<strong>{{if .URL}}<a href="{{.URL}}">{{.Title}}</a>{{else}}{{.Title}}{{end}}</strong>
+<small>{{.Client}} · {{.Year}}</small>
+{{.Summary}}
+</div>
+{{else}}<p>No case studies published yet.</p>{{end}}{{end}}
+{{define "home"}}{{template "head"}}
+<main>
+<h1>{{.Professional.Name}}</h1>
+<p class="title">{{.Professional.Title}}</p>
+<p>{{.Professional.Summary}}</p>
+{{with .Professional.Links}}<p>{{range .}}<a href="{{.URL}}">{{.Label}}</a>{{end}}</p>{{end}}
+{{with .Credentials}}<h2>Credentials</h2>
+<ul>{{range .}}<li>{{.Title}}, {{.Issuer}} ({{.Year}})</li>{{end}}</ul>{{end}}
+<h2>Recent work</h2>
+{{template "cases" .Work}}
+<p><a href="/work">All work</a><a href="/services">Services and booking</a></p>
+</main>
+</html>{{end}}
+{{define "work"}}{{template "head"}}
+<main>
+<h1>Work</h1>
+{{template "cases" .}}
+</main>
+</html>{{end}}
+{{define "services"}}{{template "head"}}
+<main>
+<h1>Services</h1>
+{{range .Services}}
+<div class="entry">
+<strong>{{.Name}}</strong>
+<small>{{.Kind}} · {{if .Rate}}{{money .Rate}} per {{.Unit}}{{else}}free, {{.Unit}}{{end}}{{if .Bookable}} · book a slot{{else}} · send an inquiry{{end}}</small>
+{{.Description}}
+</div>
+{{end}}
+<h2>Book a slot</h2>
+<form method="post" action="/book">
+<label>Service <select name="service">{{range .Services}}{{if .Bookable}}<option value="{{.ID}}">{{.Name}}</option>{{end}}{{end}}</select></label>
+<label>Slot <select name="slot" required>{{range .Slots}}<option>{{.}}</option>{{else}}<option value="">No open slots in the next two weeks</option>{{end}}</select></label>
+<label>Notes (optional) <textarea name="brief"></textarea></label>
+{{template "contact"}}
+<button>Book</button>
+</form>
+<h2>Send an inquiry</h2>
+<form method="post" action="/inquire">
+<label>Service <select name="service">{{range .Services}}<option value="{{.ID}}">{{.Name}}</option>{{end}}</select></label>
+<label>What you need <textarea name="brief" required></textarea></label>
+{{template "contact"}}
+<button>Send inquiry</button>
+</form>
+<p><small>Bookings hold the slot until confirmed. Payment is arranged directly.</small></p>
+</main>
+</html>{{end}}
+{{define "confirmation"}}{{template "head"}}
+<main><h1>{{.}}</h1><a href="/">Back home</a></main>
+</html>{{end}}
+{{define "office"}}{{template "head"}}
+<main>
+<h1>Office</h1>
+<table>
+<thead><tr><th>Kind</th><th>Slot</th><th>Service</th><th>Name</th><th>Contact</th><th>Brief</th><th>Status</th></tr></thead>
+<tbody>{{range .Requests}}{{with .Receipt}}<tr><td>{{.Kind}}</td><td>{{.Slot}}</td><td>{{range .Lines}}{{.Name}}{{end}}</td>{{end}}
+<td>{{.Name}}</td><td>{{.Contact}}</td><td>{{.Brief}}</td><td>{{with .Receipt}}{{.Status}}
+{{if or (eq .Status "open") (eq .Status "confirmed")}}{{$id := .ID}}{{range $s := (list "confirmed" "declined" "done")}}
+<form method="post" action="/office/requests/status">
+<input type="hidden" name="id" value="{{$id}}"><input type="hidden" name="status" value="{{$s}}">
+<input type="hidden" name="token" value="{{$.Token}}"><button type="submit">{{$s}}</button>
+</form>{{end}}{{end}}{{end}}</td></tr>
+{{else}}<tr><td colspan="7">No bookings or inquiries yet.</td></tr>{{end}}</tbody>
+</table>
+</main>
+</html>{{end}}

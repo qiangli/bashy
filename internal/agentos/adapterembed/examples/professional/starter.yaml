@@ -1,0 +1,3 @@
+spec_dir: spec
+binary: professional
+shop_data: cmd/server/practice.json

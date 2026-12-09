@@ -149,7 +149,8 @@ case "$1 $2" in
     : > "$src/examples/apps/apps.bsh"
     mkdir -p "$src/examples/today" "$src/examples/board/tasks"
     : > "$src/examples/board/tasks/tasks.bsh"
-    mkdir -p "$src/examples/artisan" "$src/examples/storefront"
+    mkdir -p "$src/examples/artisan" "$src/examples/storefront" "$src/examples/professional"
+    : > "$src/examples/professional/professional.bsh"
     : > "$src/examples/artisan/artisan.bsh"
     : > "$src/examples/storefront/storefront.bsh"
     : > "$src/examples/today/today.bsh"
@@ -267,7 +268,7 @@ func TestApplyFetchesRegistersAndReports(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("apply: exit %d\n%s", code, out)
 	}
-	for _, want := range []string{"fetched the bashy source pin", "outpost-profile: registered", "outpost-check: registered", "inventory: registered", "vendor-recheck: registered", "satellite-member: registered", "onboard: registered", "satellite-provision: registered", "media: registered", "film: registered", "showcase: registered", "record: registered", "cast: registered", "chrome: registered", "chrome-open: registered", "plan: registered", "image: registered", "narrate: registered", "song: registered", "animate: registered", "tavily: registered", "brave: registered", "serper: registered", "search-claude: registered", "search-codex: registered", "search-agy: registered", "search-muse: registered", "shape-feed: registered", "ask-route: registered", "share-docs: registered", "share-route-satellite: registered", "backup-pull: registered", "workflow: registered", "triage: registered", "apps: registered", "today: registered", "artisan: registered", "storefront: registered", "toolbox: registered", "bashy-defaults: registered", "kb defaults: 2 page(s)", "song-acestep: registered", "image-klein: registered", "narrate-local: registered", "transcribe-whisperx: registered", "translate-ollama: registered", "animate-prerendered: registered", "animate-echomimic: registered", "film-lipsync: registered", "translate: registered", "song-replicate: registered", "image-replicate: registered", "animate-replicate: registered", "replicate-media: registered"} {
+	for _, want := range []string{"fetched the bashy source pin", "outpost-profile: registered", "outpost-check: registered", "inventory: registered", "vendor-recheck: registered", "satellite-member: registered", "onboard: registered", "satellite-provision: registered", "media: registered", "film: registered", "showcase: registered", "record: registered", "cast: registered", "chrome: registered", "chrome-open: registered", "plan: registered", "image: registered", "narrate: registered", "song: registered", "animate: registered", "tavily: registered", "brave: registered", "serper: registered", "search-claude: registered", "search-codex: registered", "search-agy: registered", "search-muse: registered", "shape-feed: registered", "ask-route: registered", "share-docs: registered", "share-route-satellite: registered", "backup-pull: registered", "workflow: registered", "triage: registered", "apps: registered", "today: registered", "artisan: registered", "storefront: registered", "professional: registered", "toolbox: registered", "bashy-defaults: registered", "kb defaults: 2 page(s)", "song-acestep: registered", "image-klein: registered", "narrate-local: registered", "transcribe-whisperx: registered", "translate-ollama: registered", "animate-prerendered: registered", "animate-echomimic: registered", "film-lipsync: registered", "translate: registered", "song-replicate: registered", "image-replicate: registered", "animate-replicate: registered", "replicate-media: registered"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("apply output missing %q:\n%s", want, out)
 		}
@@ -281,6 +282,7 @@ func TestApplyFetchesRegistersAndReports(t *testing.T) {
 		"tasks":         "examples/board/tasks/tasks.bsh",
 		"artisan":       "examples/artisan/artisan.bsh",
 		"storefront":    "examples/storefront/storefront.bsh",
+		"professional":  "examples/professional/professional.bsh",
 		"toolbox":       "examples/toolbox/toolbox.bsh",
 		"media":         "examples/media/media.bsh",
 		"film":          "examples/film/film.bsh",

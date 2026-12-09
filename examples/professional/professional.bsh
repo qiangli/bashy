@@ -1,0 +1,172 @@
+#!/usr/bin/env -S bashy --bashsharp
+~~~skill as guide
+---
+name: professional
+description: Install, run and use the professional starter, a consultant's, freelancer's, tutor's or coach's home base with services, bookings and inquiries.
+---
+Run `bashy professional install` to register the starter as a shaped app
+named `professional`, then open it with `bashy app` and shape it with
+`bashy shape wish professional "WISH"`. Run `bashy professional source DIR`
+to copy the starter to DIR to build and run it yourself.
+
+Every other verb talks to the running server at `--url URL` (default
+`$PRO_URL`, else http://127.0.0.1:8092).
+
+As a visitor (a client, learner or hiring manager, or their agent):
+`bashy professional profile` prints `/pro.json` (credentials, case studies,
+services and rates, terms); `bashy professional slots` lists the open slots
+of the next two weeks;
+`bashy professional book --service ID --date YYYY-MM-DD --time HH:MM --max-cents N --name NAME --contact CONTACT [--brief TEXT] [--id ID]`
+books a slot and prints its receipt;
+`bashy professional inquire --service ID --brief TEXT --name NAME --contact CONTACT [--id ID]`
+asks for a scope and a quote. Rerun either with the receipt's `--id` to retry
+safely.
+
+As the professional: `bashy professional requests [--json]` lists bookings
+and inquiries; `bashy professional confirm|decline|done ID` moves one on.
+These sign in with `PRO_PASSCODE`, or with the passcode on standard input
+when given `--passcode-stdin` (the way to pass it over MCP).
+~~~
+fail() { printf 'professional: %s\n' "$1" >&2; exit 1; }
+runner=${BASH:-${BASHY_SELF:-bashy}}
+files=(go.mod shaped.json site.json starter.yaml spec/dag.md
+    cmd/server/main.go cmd/server/agent.go cmd/server/main_test.go cmd/server/cli_test.go
+    cmd/server/pages.html cmd/server/practice.json)
+url=${PRO_URL:-http://127.0.0.1:8092}
+json= name= contact= brief= max_cents= id= service= date= time=
+args=()
+value() { [ "$#" -ge 2 ] || fail "Give $1 a value. Run bashy professional --help for the verbs."; }
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        --url) value "$@"; url=$2; shift 2 ;;
+        --url=*) url=${1#--url=}; shift ;;
+        --json) json=1; shift ;;
+        --passcode-stdin) IFS= read -r PRO_PASSCODE || [ -n "$PRO_PASSCODE" ] ||
+            fail 'Write the passcode on standard input when using --passcode-stdin.'; shift ;;
+        --service) value "$@"; service=$2; shift 2 ;;
+        --date) value "$@"; date=$2; shift 2 ;;
+        --time) value "$@"; time=$2; shift 2 ;;
+        --max-cents) value "$@"; max_cents=$2; shift 2 ;;
+        --name) value "$@"; name=$2; shift 2 ;;
+        --contact) value "$@"; contact=$2; shift 2 ;;
+        --brief) value "$@"; brief=$2; shift 2 ;;
+        --id) value "$@"; id=$2; shift 2 ;;
+        *) args+=("$1"); shift ;;
+    esac
+done
+set -- "${args[@]}"
+here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd) || fail 'Run bashy-defaults apply to restore the professional starter.'
+
+copy_to() {
+    local f
+    for f in "${files[@]}"; do
+        mkdir -p -- "$1/$(dirname -- "$f")" && cp -- "$here/$f" "$1/$f" ||
+            fail 'Run bashy-defaults apply to restore the professional starter, then retry.'
+    done
+}
+
+# form KEY VALUE... prints a URL-encoded form body.
+form() {
+    local body= encoded
+    while [ "$#" -gt 1 ]; do
+        encoded=$("$runner" jq -rn --arg v "$2" '$v|@uri') || fail 'Could not encode the request. Check bashy jq.'
+        body+="${body:+&}$1=$encoded"
+        shift 2
+    done
+    printf '%s' "$body"
+}
+
+# post PATH BODY sends a visitor form and prints the server's answer; a
+# refusal is shown as the error, since the server says how to fix it.
+post() {
+    local out
+    out=$("$runner" fetch --json=false -f -X POST -H 'Content-Type: application/x-www-form-urlencoded' -d "$2" "$url$1" 2>/dev/null) ||
+        fail "${out:-No professional server answered at $url. Check that it runs there, or pass --url.}"
+    printf '%s\n' "$out"
+}
+
+# retry_id prints --id, or a fresh 64-hex id made portably with sha256sum.
+retry_id() {
+    local made=$id
+    if [ -z "$made" ]; then
+        made=$(printf '%s\n' "$@" "$(date +%s)" "$RANDOM$RANDOM" | "$runner" sha256sum | cut -c1-64) ||
+            fail 'Could not make a request id. Pass one with --id (64 lowercase hex characters).'
+    fi
+    [[ $made =~ ^[a-f0-9]{64}$ ]] || fail 'Use an --id of 64 lowercase hex characters, as printed by a previous request.'
+    printf '%s' "$made"
+}
+
+owner() {
+    [ -n "${PRO_PASSCODE:-}" ] || fail 'Set PRO_PASSCODE, or pass --passcode-stdin with the passcode on standard input, then retry.'
+    "$runner" fetch --json=false -f -u "pro:$PRO_PASSCODE" "$@" 2>/dev/null ||
+        fail "The office at $url refused or did not answer. Check that the server runs there (--url), that the passcode matches, and the id with bashy professional requests."
+}
+
+case "${1:-help}" in
+    help|--help|-h)
+        printf '%s\n' 'Usage: bashy professional install [APP] | source DIR | profile | slots | book --service ID --date YYYY-MM-DD --time HH:MM --max-cents N --name NAME --contact CONTACT [--brief TEXT] [--id ID] | inquire --service ID --brief TEXT --name NAME --contact CONTACT [--id ID] | requests [--json] | confirm ID | decline ID | done ID  [--url URL] [--passcode-stdin]'
+        ;;
+    install)
+        app=${2:-professional}
+        [[ $app =~ ^[a-z][a-z0-9-]{0,62}$ ]] || fail 'Use an app name of lowercase letters, digits and dashes, as in bashy professional install my-practice.'
+        stage=$(mktemp -d) || fail 'Check temporary directory permissions and retry bashy professional install.'
+        trap 'rm -rf -- "$stage"' EXIT
+        copy_to "$stage"
+        "$runner" app add "$app" --type shaped --source "$stage" --label 'Professional' ||
+            fail "Run bashy app show $app to check the existing registration, then retry bashy professional install."
+        ;;
+    source)
+        [ -n "${2:-}" ] || fail 'Name a new directory, as in bashy professional source ./my-practice.'
+        [ ! -e "$2" ] || fail "$2 already exists. Choose a new directory."
+        copy_to "$2"
+        printf '%s\n' "Copied the professional starter to $2. Edit cmd/server/practice.json, then run bashy dag -f spec/dag.md build there."
+        ;;
+    profile)
+        "$runner" fetch --json=false -f "$url/pro.json" 2>/dev/null ||
+            fail "No professional profile at $url. Check that the server runs there, or pass --url."
+        ;;
+    slots)
+        out=$("$runner" fetch --json=false -f "$url/pro.json" 2>/dev/null) ||
+            fail "No professional profile at $url. Check that the server runs there, or pass --url."
+        if [ -n "$json" ]; then
+            printf '%s\n' "$out" | "$runner" jq '.open_slots'
+        else
+            printf '%s\n' "$out" | "$runner" jq -r '.open_slots[]'
+        fi
+        ;;
+    book)
+        [ -n "$service" ] && [ -n "$date" ] && [ -n "$time" ] && [ -n "$name" ] && [ -n "$contact" ] && [[ $max_cents =~ ^[0-9]+$ ]] ||
+            fail 'Give --service, --date YYYY-MM-DD, --time HH:MM, --max-cents (the approved rate), --name and --contact. Find services with bashy professional profile and times with bashy professional slots.'
+        rid=$(retry_id book "$service" "$date" "$time" "$name" "$contact") || exit 1
+        fields=(id "$rid" name "$name" contact "$contact" service "$service" date "$date" time "$time" max_cents "$max_cents")
+        [ -n "$brief" ] && fields+=(brief "$brief")
+        post /api/bookings "$(form "${fields[@]}")"
+        ;;
+    inquire)
+        [ -n "$service" ] && [ -n "$brief" ] && [ -n "$name" ] && [ -n "$contact" ] ||
+            fail 'Give --service, --brief (what you need), --name and --contact. Find services with bashy professional profile.'
+        rid=$(retry_id inquire "$service" "$brief" "$name" "$contact") || exit 1
+        post /api/inquiries "$(form id "$rid" name "$name" contact "$contact" service "$service" brief "$brief")"
+        ;;
+    requests)
+        out=$(owner "$url/office/api/records") || exit 1
+        if [ -n "$json" ]; then
+            printf '%s\n' "$out" | "$runner" jq '.Requests // []'
+        else
+            printf '%s\n' "$out" | "$runner" jq -r '(.Requests // [])[] |
+                [.Receipt.id, .Receipt.kind, .Receipt.status, (.Receipt.slot // "-"),
+                 (.Receipt.lines[0].name), .Name, .Contact, (.Brief // "")] | @tsv'
+        fi
+        ;;
+    confirm|decline|done)
+        [[ ${2:-} =~ ^[a-f0-9]{64}$ ]] || fail "Give the request ID from bashy professional requests, as in bashy professional $1 ID."
+        status=$1
+        [ "$status" = confirm ] && status=confirmed
+        [ "$status" = decline ] && status=declined
+        owner -X POST -H 'Content-Type: application/json' -d "{\"id\":\"$2\",\"status\":\"$status\"}" "$url/office/api/requests/status" >/dev/null
+        printf '%s\n' "Request $2 is $status."
+        ;;
+    *)
+        fail "Unknown verb $1. Run bashy professional --help for the verbs."
+        ;;
+esac

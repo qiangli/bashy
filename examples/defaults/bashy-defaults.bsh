@@ -182,6 +182,7 @@ today|examples/today/today.bsh|read,write,exec,net||||||Catch up across approval
 tasks|examples/board/tasks/tasks.bsh|read,write,exec||||||Read and manage a personal or team task list.
 artisan|examples/artisan/artisan.bsh|read,write,exec,net||||||Install and manage the artisan starter: work, offers and followers.
 storefront|examples/storefront/storefront.bsh|read,write,exec,net||||||Install and manage the storefront starter: catalog, pickup orders and bookings.
+professional|examples/professional/professional.bsh|read,write,exec,net||||||Install and use the professional starter: services, bookings and inquiries.
 toolbox|examples/toolbox/toolbox.bsh|read,write,exec,net||||||Find and manage external tools and MCP servers.
 bashy-defaults|examples/defaults/bashy-defaults.bsh|read,write,exec"
 

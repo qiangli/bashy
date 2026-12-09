@@ -1,0 +1,31 @@
+{
+  "professional": {
+    "name": "Alex Moreno",
+    "title": "Data engineering consultant",
+    "summary": "I help small teams get their data pipelines reliable and cheap to run: reviews, hands-on fixes, and coaching so the team can keep it that way.",
+    "links": [
+      {"label": "Writing", "url": "https://example.com/notes"}
+    ]
+  },
+  "credentials": [
+    {"title": "Ten years building data platforms", "issuer": "Two startups and one public company", "year": "2016-2026"},
+    {"title": "Certified cloud data engineer", "issuer": "A major cloud provider", "year": "2024"}
+  ],
+  "work": [
+    {"id": "nightly-batch", "title": "Nightly batch from 6 hours to 40 minutes", "client": "A regional retailer", "year": "2026", "summary": "Rewrote the slowest joins and added incremental loads; the cloud bill fell by half."},
+    {"id": "alerts", "title": "Alerts the on-call team trusts", "client": "A logistics startup", "year": "2025", "summary": "Cut noisy alerts by 80% with data contracts at the pipeline boundaries."}
+  ],
+  "services": [
+    {"id": "intro-call", "name": "Intro call", "kind": "session", "rate_cents": 0, "unit": "30 minutes", "bookable": true, "description": "Tell me about your pipeline and what hurts. No obligation."},
+    {"id": "review", "name": "Pipeline review", "kind": "session", "rate_cents": 25000, "unit": "hour", "bookable": true, "description": "A working session on your code and dashboards, with written notes after."},
+    {"id": "project", "name": "Fixed-scope project", "kind": "project", "rate_cents": 600000, "unit": "project", "description": "Send an inquiry with your goal and timeline; I reply with a scope and a quote."}
+  ],
+  "hours": {
+    "Monday": "09:00-17:00",
+    "Tuesday": "09:00-17:00",
+    "Wednesday": "09:00-17:00",
+    "Thursday": "09:00-17:00",
+    "Friday": "09:00-12:00"
+  },
+  "slot_minutes": 60
+}
