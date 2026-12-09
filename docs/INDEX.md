@@ -1,5 +1,6 @@
 # bashy docs index
 
+- [bashy v1.0.0-rc.49 release notes](releases/v1.0.0-rc.49.md)
 - [bashy v1.0.0-rc.48 release notes](releases/v1.0.0-rc.48.md)
 - [Thin core, commands on demand](decision-thin-core-command-delivery.md) — P5 (Sprint 692) decision record: the scratch image ships the thin core; adapters build on demand (toolchain + source pin), with prebuilt-per-release as the fallback; before/after size and package counts, adapter first-use latency, and what stays linked and why.
 
