@@ -384,3 +384,34 @@ func TestGatewayRunToolUnknownNamesListTools(t *testing.T) {
 		t.Fatalf("unknown name refusal does not name list_tools: %s", raw)
 	}
 }
+
+// An agent that writes run_tool bashy sprint board gets the verb run, not
+// "bashy is not a command on this host" (dots and Duet, 2026-12-09).
+func TestGatewayRunToolAcceptsLeadingBashy(t *testing.T) {
+	got := fakeMCPVerb(t)
+	ctx, connect := mcpOutpostGatewayServer(t, "")
+	res := mcpSessionCall(t, ctx, connect(mcpGatewayTransport{taskID: "task-lb", key: "key-lb"}), "run_tool", map[string]any{"name": "bashy", "args": []string{"sprint", "board"}})
+	raw, err := json.Marshal(res.StructuredContent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out yokemcp.RunToolOutput
+	if err := json.Unmarshal(raw, &out); err != nil || out.Stdout != "canned stdout" {
+		t.Fatalf("run_tool bashy sprint board: %+v %v (%+v)", out, err, res)
+	}
+	if got.Calls != 1 || len(got.Argv) < 2 || !slices.Equal(got.Argv[len(got.Argv)-2:], []string{"sprint", "board"}) {
+		t.Fatalf("verb argv %v calls %d", got.Argv, got.Calls)
+	}
+}
+
+// A leading bashy must not carry a gated command past the effect policy,
+// which judged the name bashy.
+func TestGatewayRunToolLeadingBashyKeepsTheGate(t *testing.T) {
+	got := fakeMCPVerb(t)
+	ctx, connect := mcpOutpostGatewayServer(t, "")
+	res := mcpSessionCall(t, ctx, connect(mcpGatewayTransport{taskID: "task-lbg", key: "key-lbg"}), "run_tool", map[string]any{"name": "bashy", "args": []string{"secret", "show", "X"}})
+	raw, _ := json.Marshal(res)
+	if got.Calls != 0 || !strings.Contains(string(raw), "approval") {
+		t.Fatalf("run_tool bashy secret ran or did not name the approval: calls=%d %s", got.Calls, raw)
+	}
+}

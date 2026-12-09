@@ -38,6 +38,34 @@ func gatewayVerb(name string) bool {
 	return slices.Contains(atlas.VerbNames(), name)
 }
 
+// gatewayGatedEffect returns the first effect of name (a registered command
+// or an atlas verb, narrowed by its subcommand) that the effect policy gates
+// behind an approval, or "" when it has none or name is unknown.
+func gatewayGatedEffect(name string, args []string, commands []yokemcp.RegisteredCommand) string {
+	var effects []string
+	found := false
+	for _, command := range commands {
+		if command.Name == name {
+			effects, found = command.Effects, true
+			break
+		}
+	}
+	if !found {
+		entry, ok := atlas.Lookup(name)
+		if !ok {
+			return ""
+		}
+		effects = atlas.NarrowEffects(append([]string{name}, args...), entry.Effects)
+	}
+	for _, effect := range effects {
+		switch effect {
+		case atlas.EffDestroy, atlas.EffSpend, atlas.EffCred, "priv":
+			return effect
+		}
+	}
+	return ""
+}
+
 // gatewayUnknownCommand is the refusal for a name this host does not run.
 // An MCP caller cannot type a CLI flag, so the fix it names is a tool call.
 func gatewayUnknownCommand(name string) string {
@@ -91,6 +119,19 @@ func registerGatewayCommandTools(srv *mcpsdk.Server) {
 			commands, err := mcpRegisteredCommands()
 			if err != nil {
 				return nil, yokemcp.RunToolOutput{}, err
+			}
+			// Agents write the command as they would type it: `bashy sprint
+			// board`. A leading bashy names this host's own front door, so
+			// run_tool runs the command after it (dots and Duet, 2026-12-09).
+			// The effect policy judged the name bashy, not the command, so a
+			// command with a gated effect is refused here with the direct call
+			// that puts it through its approval.
+			if in.Name == "bashy" && len(in.Args) > 0 && !strings.HasPrefix(in.Args[0], "-") {
+				name, args := in.Args[0], in.Args[1:]
+				if effect := gatewayGatedEffect(name, args, commands); effect != "" {
+					return nil, yokemcp.RunToolOutput{ExitCode: 2, Stderr: "run_tool: " + name + " has the " + effect + " effect, which needs approval. Call run_tool with name \"" + name + "\" and the rest in args, so the approval applies.\n"}, nil
+				}
+				in.Name, in.Args = name, args
 			}
 			for _, command := range commands {
 				if command.Name == in.Name && tool.Lookup(in.Name) == nil {
