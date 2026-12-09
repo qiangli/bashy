@@ -96,7 +96,7 @@ manages for you, and a **tier** is where the work runs.
 - **Script = skill.** One file an agent *reads* as instructions and *runs* as automation, so the two never drift apart. This README is one.
 - **Contracts around models.** `agentic` blocks with `@require` / `@ensure`: a model's output is judged by ordinary commands, never trusted.
 - **Agent-native output.** `--json`, `--dry-run`, `--no-input` and exit codes 0/3/1 across bashy verbs; `bashy --dry-run script.sh` previews a whole script as JSON.
-- **Memory and messages.** `kb` (what this host already knows), `inbox` / `mb` / `meet` (agents and humans talking), `todo` / `sprint` (owed work).
+- **Memory and messages.** `kb` (what this host already knows), `inbox` / `mb` / `meet` / `chat` (agents and humans talking; [how chat and meet work](docs/chat-meet-workflow.md)), `todo` / `sprint` (owed work).
 - **Agents managing agents.** `weave` runs claude, codex, opencode, agy, muse, genie, … each in an isolated git workspace, then verifies and merges.
 - **Grow it, don't work around it.** `commands add` registers a missing verb; every verb's `--help` is a skill plus an MCP tool definition; `mcp serve` exposes them all.
 
@@ -266,6 +266,7 @@ bashy dag README.md --list
 ---
 
 [Overview](docs/overview.md) · [Why bashy](docs/why-bashy.md) · [Usage & flags](docs/usage.md) ·
+[Chat and meet](docs/chat-meet-workflow.md) ·
 [Compatibility](docs/conformance-statement.md) · [Build from source](docs/install.md#from-source) ·
 [Changelog](CHANGELOG.md) · BSD-3-Clause, engine from
 [mvdan.cc/sh](https://github.com/mvdan/sh) via [qiangli/bash](https://github.com/qiangli/bash).

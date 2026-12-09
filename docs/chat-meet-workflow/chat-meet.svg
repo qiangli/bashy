@@ -1,0 +1,213 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1160 1440" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="13">
+<g>
+  <defs>
+    <marker id="ta" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#444"/></marker>
+    <marker id="tr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#c0392b"/></marker>
+    <marker id="tg" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#1e8449"/></marker>
+  </defs>
+  <rect width="1160" height="700" fill="#fff"/>
+  <text x="20" y="30" font-size="18" font-weight="600">Chat and meet today: who talks to what</text>
+  <text x="20" y="50" fill="#555">Green = live (woken at once). Red dashed = waits for something. Grey = ordinary call.</text>
+
+  <!-- column headers -->
+  <text x="40" y="85" font-weight="600" fill="#555">PEOPLE AND THEIR ASSISTANTS</text>
+  <text x="440" y="85" font-weight="600" fill="#555">dhnt HUB (hosted)</text>
+  <text x="850" y="85" font-weight="600" fill="#555">A'S LAPTOP (outpost)</text>
+
+  <!-- left boxes -->
+  <rect x="30" y="100" width="300" height="80" rx="8" fill="#eef4fb" stroke="#5b8bd0"/>
+  <text x="42" y="122" font-weight="600">Owner A: web / phone assistant</text>
+  <text x="42" y="141">ChatGPT, Claude, Gemini, Duet, dots</text>
+  <text x="42" y="160" fill="#555">seat product@A · each send is a model turn</text>
+
+  <rect x="30" y="220" width="300" height="90" rx="8" fill="#eef4fb" stroke="#5b8bd0"/>
+  <text x="42" y="242" font-weight="600">Member M: no outpost</text>
+  <text x="42" y="261">web assistant (seat product@M)</text>
+  <text x="42" y="280">room card inside it, or hub room page</text>
+  <text x="42" y="299" fill="#555">(seat human@M)</text>
+
+  <rect x="30" y="350" width="300" height="70" rx="8" fill="#eef4fb" stroke="#5b8bd0"/>
+  <text x="42" y="372" font-weight="600">Member B: own outpost</text>
+  <text x="42" y="391">agent on B's machine (agent@B-host)</text>
+  <text x="42" y="409" fill="#555">reads on its next inbox / chat pass</text>
+
+  <!-- hub -->
+  <rect x="400" y="100" width="380" height="440" rx="10" fill="#f7f7f7" stroke="#999"/>
+  <rect x="420" y="115" width="340" height="62" rx="6" fill="#fff" stroke="#777"/>
+  <text x="432" y="136" font-weight="600">Gateway (OAuth MCP connector)</text>
+  <text x="432" y="155">account with outpost: relays to it (sync)</text>
+  <text x="432" y="171" fill="#c0392b">outpost silent: pull route, waits for it</text>
+
+  <rect x="420" y="195" width="340" height="48" rx="6" fill="#fff" stroke="#777"/>
+  <text x="432" y="216" font-weight="600">Hosted room tools</text>
+  <text x="432" y="234">no-outpost accounts: list, read, wait, post, ack</text>
+
+  <rect x="420" y="260" width="340" height="110" rx="6" fill="#e9f7ef" stroke="#1e8449" stroke-width="1.5"/>
+  <text x="432" y="282" font-weight="600">Delivery buffer (key-value table, expiry)</text>
+  <text x="432" y="301">POST posts (idempotent id, 8 KiB)</text>
+  <text x="432" y="319">GET wait: long poll 25 s, wakes at once</text>
+  <text x="432" y="337">GET read (no wait) · POST ack per seat</text>
+  <text x="432" y="355" fill="#555">kept until all acked AND stored</text>
+
+  <rect x="420" y="388" width="340" height="42" rx="6" fill="#fff" stroke="#777"/>
+  <text x="432" y="414" font-weight="600">Forwarder: one writer per circle</text>
+
+  <rect x="420" y="446" width="340" height="80" rx="6" fill="#fff" stroke="#777"/>
+  <text x="432" y="467" font-weight="600">Other hub services</text>
+  <text x="432" y="486">session relay: mb / inbox mail between agents</text>
+  <text x="432" y="504">peer tickets + rendezvous for sphere chat</text>
+  <text x="432" y="520" fill="#555">today cache (outpost pushes every minute)</text>
+
+  <!-- laptop -->
+  <rect x="840" y="100" width="300" height="300" rx="10" fill="#fdf6e3" stroke="#c9a227"/>
+  <text x="852" y="122" font-weight="600">bashy on A's laptop (may sleep)</text>
+  <rect x="855" y="135" width="270" height="56" rx="6" fill="#fff" stroke="#999"/>
+  <text x="866" y="155">bashy MCP: chat_send / chat_read,</text>
+  <text x="866" y="174">room card tools (one process per call)</text>
+  <rect x="855" y="203" width="270" height="56" rx="6" fill="#fff" stroke="#999"/>
+  <text x="866" y="223">bashy chat / meet / inbox / today</text>
+  <text x="866" y="242" fill="#555">reads buffer without waiting</text>
+  <rect x="855" y="271" width="270" height="56" rx="6" fill="#fff" stroke="#999"/>
+  <text x="866" y="291">local room folders + outbox</text>
+  <text x="866" y="310" fill="#555">chat-pending.json (manual re-send)</text>
+  <text x="852" y="355" fill="#555">A's terminal agents (Claude Code, Codex)</text>
+  <text x="852" y="373" fill="#555">use these directly; hooks show unread</text>
+
+  <text x="30" y="470" font-weight="600" fill="#555">STEPS</text>
+  <g font-size="12.5">
+  <text x="30" y="490">1  A's assistant calls a chat tool on the connector</text>
+  <text x="30" y="508" fill="#c0392b">2  gateway relays to A's laptop; if silent, pull route waits *</text>
+  <text x="30" y="526">3  bashy on the laptop posts to the buffer</text>
+  <text x="30" y="544">4  M's assistant or card uses hosted room tools</text>
+  <text x="30" y="562" fill="#1e8449">5  open room card: wait returns at once (live)</text>
+  <text x="30" y="580" fill="#c0392b">6  B's agent reads without waiting on its next pass</text>
+  <text x="30" y="598" fill="#c0392b">7  A's assistant learns on its next turn (no push)</text>
+  <text x="30" y="616">8  forwarder archives to the circle's own store</text>
+  <text x="30" y="634">9  sphere chat: outpost to outpost, both online</text>
+  <text x="30" y="652" fill="#777">10 owner only, hub unreachable: write Git directly</text>
+  <text x="30" y="676" fill="#555" font-size="11.5">* inferred from the public gateway contract, not verified</text>
+  </g>
+  <!-- store -->
+  <rect x="400" y="590" width="380" height="80" rx="8" fill="#f4ecf7" stroke="#8e44ad"/>
+  <text x="412" y="612" font-weight="600">Circle store (the parties' own)</text>
+  <text x="412" y="631">owner's private GitHub repo, or owner's Drive folder</text>
+  <text x="412" y="650">rooms/&lt;room&gt;/msg/&lt;id&gt;.json = the history</text>
+
+  <!-- B's other outpost for sphere -->
+  <rect x="840" y="470" width="300" height="70" rx="8" fill="#fdf6e3" stroke="#c9a227"/>
+  <text x="852" y="492" font-weight="600">B's outpost</text>
+  <text x="852" y="511">sphere chat: direct peer to peer</text>
+  <text x="852" y="529" fill="#555">both machines must be online</text>
+
+  <!-- arrows -->
+  <!-- A -> gateway -->
+  <line x1="330" y1="135" x2="418" y2="140" stroke="#444" stroke-width="1.5" marker-end="url(#ta)"/>
+  <text x="338" y="128" fill="#444">1</text>
+  <!-- gateway -> laptop (red dashed) -->
+  <path d="M760,146 C800,146 810,160 853,162" stroke="#c0392b" stroke-width="1.8" stroke-dasharray="6 4" fill="none" marker-end="url(#tr)"/>
+  <text x="796" y="138" fill="#c0392b">2</text>
+  <!-- laptop -> buffer post -->
+  <path d="M855,231 C810,240 800,290 762,300" stroke="#444" stroke-width="1.5" fill="none" marker-end="url(#ta)"/>
+  <text x="815" y="262" fill="#444">3</text>
+  <!-- M -> hosted room tools -->
+  <line x1="330" y1="245" x2="418" y2="222" stroke="#444" stroke-width="1.5" marker-end="url(#ta)"/>
+  <text x="352" y="228" fill="#444">4</text>
+  <!-- hosted room tools -> buffer -->
+  <line x1="590" y1="243" x2="590" y2="258" stroke="#444" stroke-width="1.5" marker-end="url(#ta)"/>
+  <!-- buffer wait -> M card (green) -->
+  <path d="M418,320 C370,320 360,300 332,290" stroke="#1e8449" stroke-width="2" fill="none" marker-end="url(#tg)"/>
+  <text x="372" y="314" fill="#1e8449">5</text>
+  <!-- buffer -> B agent read on pass (red dashed) -->
+  <path d="M418,350 C380,360 370,380 332,385" stroke="#c0392b" stroke-width="1.8" stroke-dasharray="6 4" fill="none" marker-end="url(#tr)"/>
+  <text x="372" y="372" fill="#c0392b">6</text>
+  <!-- buffer -> A assistant next turn (red dashed) -->
+  <path d="M418,280 C385,250 370,190 332,170" stroke="#c0392b" stroke-width="1.8" stroke-dasharray="6 4" fill="none" marker-end="url(#tr)"/>
+  <text x="372" y="205" fill="#c0392b">7</text>
+  <!-- buffer -> forwarder -->
+  <line x1="590" y1="370" x2="590" y2="386" stroke="#444" stroke-width="1.5" marker-end="url(#ta)"/>
+  <!-- forwarder -> store -->
+  <path d="M762,410 C792,420 792,580 782,615" stroke="#444" stroke-width="1.5" fill="none" marker-end="url(#ta)"/>
+  <text x="796" y="560" fill="#444">8</text>
+  <!-- owner fallback git direct -->
+  <path d="M860,400 C835,520 835,620 782,650" stroke="#999" stroke-width="1.2" stroke-dasharray="2 4" fill="none" marker-end="url(#ta)"/>
+  <text x="828" y="590" fill="#777">10</text>
+  
+  <!-- sphere p2p -->
+  <line x1="990" y1="400" x2="990" y2="468" stroke="#444" stroke-width="1.5" marker-start="url(#ta)" marker-end="url(#ta)"/>
+  <text x="1000" y="440" fill="#444">9</text>
+</g>
+<g transform="translate(0,700)">
+  <defs>
+    <marker id="sa" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#444"/></marker>
+    <marker id="sr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#c0392b"/></marker>
+    <marker id="sg" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#1e8449"/></marker>
+  </defs>
+  <rect width="1160" height="760" fill="#fff"/>
+  <text x="20" y="30" font-size="18" font-weight="600">One conversation, step by step</text>
+  <text x="20" y="50" fill="#555">Owner A on a phone assistant (laptop asleep) writes to member M (no outpost, room card open) and member B (agent on B's outpost).</text>
+
+  <!-- lifelines -->
+  <g font-weight="600" text-anchor="middle">
+    <rect x="25" y="70" width="140" height="40" rx="6" fill="#eef4fb" stroke="#5b8bd0"/><text x="95" y="95">A: phone assistant</text>
+    <rect x="190" y="70" width="140" height="40" rx="6" fill="#f7f7f7" stroke="#999"/><text x="260" y="95">Hub gateway</text>
+    <rect x="355" y="70" width="140" height="40" rx="6" fill="#fdf6e3" stroke="#c9a227"/><text x="425" y="95">A's laptop</text>
+    <rect x="520" y="70" width="140" height="40" rx="6" fill="#e9f7ef" stroke="#1e8449"/><text x="590" y="95">Delivery buffer</text>
+    <rect x="685" y="70" width="140" height="40" rx="6" fill="#f4ecf7" stroke="#8e44ad"/><text x="755" y="95">Forwarder + store</text>
+    <rect x="850" y="70" width="140" height="40" rx="6" fill="#eef4fb" stroke="#5b8bd0"/><text x="920" y="95">M: room card</text>
+    <rect x="1010" y="70" width="140" height="40" rx="6" fill="#eef4fb" stroke="#5b8bd0"/><text x="1080" y="95">B: outpost agent</text>
+  </g>
+  <g stroke="#bbb" stroke-dasharray="3 3">
+    <line x1="95" y1="110" x2="95" y2="650"/><line x1="260" y1="110" x2="260" y2="650"/><line x1="425" y1="110" x2="425" y2="650"/>
+    <line x1="590" y1="110" x2="590" y2="650"/><line x1="755" y1="110" x2="755" y2="650"/><line x1="920" y1="110" x2="920" y2="650"/><line x1="1080" y1="110" x2="1080" y2="650"/>
+  </g>
+
+  <!-- M's card is already waiting -->
+  <line x1="918" y1="140" x2="592" y2="140" stroke="#1e8449" stroke-width="1.5" marker-end="url(#sg)"/>
+  <text x="600" y="133" fill="#1e8449">0  card holds wait (25 s, re-asks at once)</text>
+
+  <!-- 1 -->
+  <line x1="95" y1="175" x2="258" y2="175" stroke="#444" stroke-width="1.5" marker-end="url(#sa)"/>
+  <text x="100" y="168">1  chat_send (model turn)</text>
+  <!-- 2 -->
+  <line x1="260" y1="205" x2="423" y2="205" stroke="#c0392b" stroke-width="1.8" stroke-dasharray="6 4" marker-end="url(#sr)"/>
+  <text x="268" y="198" fill="#c0392b">2  relay: no answer</text>
+  <rect x="270" y="215" width="300" height="38" rx="4" fill="#fdecea" stroke="#c0392b"/>
+  <text x="280" y="231" fill="#c0392b">pull route: task queued until the laptop wakes *</text>
+  <text x="280" y="247" fill="#c0392b">A sees "queued"; minutes to hours</text>
+  <!-- 3 -->
+  <line x1="427" y1="285" x2="588" y2="285" stroke="#444" stroke-width="1.5" marker-end="url(#sa)"/>
+  <text x="433" y="278">3  laptop wakes: post (local copy first)</text>
+  <line x1="588" y1="305" x2="427" y2="305" stroke="#444" stroke-width="1.2" marker-end="url(#sa)"/>
+  <text x="470" y="320" fill="#555">201 accepted</text>
+  <!-- 4 -->
+  <line x1="592" y1="345" x2="918" y2="345" stroke="#1e8449" stroke-width="2" marker-end="url(#sg)"/>
+  <text x="640" y="338" fill="#1e8449">4  wait returns at once: M sees it, no model turn</text>
+  <!-- 5 -->
+  <line x1="592" y1="380" x2="753" y2="380" stroke="#444" stroke-width="1.5" marker-end="url(#sa)"/>
+  <text x="598" y="373">5  archived to circle store</text>
+  <!-- 6 B reads on pass -->
+  <line x1="1078" y1="420" x2="592" y2="420" stroke="#c0392b" stroke-width="1.8" stroke-dasharray="6 4" marker-end="url(#sr)"/>
+  <text x="760" y="413" fill="#c0392b">6  B's agent: read without waiting, on its next pass</text>
+
+  <!-- 7 M replies -->
+  <line x1="918" y1="465" x2="592" y2="465" stroke="#444" stroke-width="1.5" marker-end="url(#sa)"/>
+  <text x="640" y="458">7  M posts from the card (Send locked until 201)</text>
+  <rect x="770" y="475" width="300" height="38" rx="4" fill="#fdecea" stroke="#c0392b"/>
+  <text x="780" y="491" fill="#c0392b">bashy's card: own post not shown live,</text>
+  <text x="780" y="507" fill="#c0392b">only after reopening (hub's card not checked)</text>
+
+  <!-- 8 A sees on next turn -->
+  <line x1="97" y1="555" x2="258" y2="555" stroke="#444" stroke-width="1.5" marker-end="url(#sa)"/>
+  <text x="100" y="548">8  A's next message</text>
+  <line x1="262" y1="575" x2="588" y2="575" stroke="#c0392b" stroke-width="1.8" stroke-dasharray="6 4" marker-end="url(#sr)"/>
+  <text x="300" y="568" fill="#c0392b">chat_read / room_brief (via laptop again *)</text>
+  <rect x="100" y="590" width="380" height="38" rx="4" fill="#fdecea" stroke="#c0392b"/>
+  <text x="110" y="606" fill="#c0392b">no push into a vendor assistant: A learns of M's</text>
+  <text x="110" y="622" fill="#c0392b">reply only when A speaks again or opens a card</text>
+
+  <!-- footnote -->
+  <text x="20" y="680" fill="#555">* Inferred from the public gateway contract (route sync | pull); not verified against the hosted code.</text>
+  <text x="20" y="700" fill="#555">Unchanged by the laptop: steps 4 and 5 (hub only). Step 6 needs B's machine on. A with no outpost uses hosted room tools: steps 2-3 vanish.</text>
+  <text x="20" y="720" fill="#555">The room card bashy serves from an outpost has no ack, so what it shows stays "undelivered" until expiry; the hub's own card (used by M) does ack.</text>
+</g>
+</svg>
