@@ -306,6 +306,14 @@ func gatewayRunRecord(ctx context.Context, rec fleet.Command, args []string) (st
 	return "", "", 0
 }
 
+// gatewayChildEnv drops PATH and names bashy's own executable, so a child
+// that calls bashy by name (a registered Bash# command such as today) still
+// reaches it with no PATH.
 func gatewayChildEnv(extra []string) []string {
-	return slices.DeleteFunc(append(os.Environ(), extra...), func(s string) bool { k, _, _ := strings.Cut(s, "="); return strings.EqualFold(k, "PATH") })
+	env := slices.DeleteFunc(append(os.Environ(), extra...), func(s string) bool {
+		k, _, _ := strings.Cut(s, "=")
+		return strings.EqualFold(k, "PATH") || k == "BASHY_SELF" || k == "BASHY_EXE"
+	})
+	self := bashySelfPath()
+	return append(env, "BASHY_SELF="+self, "BASHY_EXE="+self)
 }

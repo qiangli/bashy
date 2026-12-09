@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/qiangli/bashy/internal/gatewaypolicy"
 	"io"
 	"net/http"
 	"os"
@@ -602,5 +603,33 @@ func TestGatewayRunnerCompoundLeaves(t *testing.T) {
 		if _, err := os.Stat(path); err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+// today is the person's daily surface: from a gateway call it runs logged,
+// not behind an approval, and a child it starts finds bashy with no PATH.
+func TestGatewayTodayAuditedAndChildFindsBashy(t *testing.T) {
+	table, err := gatewaypolicy.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := table.Group("today", []string{"read", "write", "exec", "net"}); got != "audit" {
+		t.Fatalf("today group = %q", got)
+	}
+	env := gatewayChildEnv(nil)
+	self, exe := "", ""
+	for _, kv := range env {
+		k, v, _ := strings.Cut(kv, "=")
+		switch k {
+		case "BASHY_SELF":
+			self = v
+		case "BASHY_EXE":
+			exe = v
+		case "PATH":
+			t.Fatalf("child env keeps PATH: %s", kv)
+		}
+	}
+	if self == "" || self != exe {
+		t.Fatalf("child env BASHY_SELF=%q BASHY_EXE=%q", self, exe)
 	}
 }
