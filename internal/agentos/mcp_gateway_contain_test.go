@@ -91,3 +91,17 @@ func TestGatewayContainedToolchain(t *testing.T) {
 		t.Fatalf("network: %+v", res)
 	}
 }
+
+// Only the toolchain list is external; any other host program stays refused
+// (owner decision (a): no PATH for gateway calls).
+func TestGatewayExternalIsToolchainsOnly(t *testing.T) {
+	p := &gatewayPlan{}
+	for _, name := range []string{"ssh", "security", "osascript", "curl", "open", "sudo"} {
+		if p.external(name) {
+			t.Fatalf("%s must not be an external gateway tool", name)
+		}
+	}
+	if !p.external("go") || !p.external("python3") {
+		t.Fatal("toolchains must stay external")
+	}
+}

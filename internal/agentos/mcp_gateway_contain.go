@@ -10,7 +10,6 @@ import (
 	"runtime"
 	"strings"
 
-	"github.com/qiangli/coreutils/tool"
 	"github.com/qiangli/yoke/external/gotoolchain"
 	"github.com/qiangli/yoke/external/node"
 	"github.com/qiangli/yoke/external/python"
@@ -24,16 +23,10 @@ func (p *gatewayPlan) external(name string) bool {
 	case "go", "cargo", "rustc", "python", "python3", "node", "npm", "npx", "make", "cmake", "cc", "clang", "gcc", "g++", "c++", "uv", "pip", "pip3", "zig", "bun", "yarn", "pnpm":
 		return true
 	}
-	// Preserve the established front doors. Other installed host programs
-	// can use this path only under a literal executable name.
-	if name == "" || name == "bashy" || strings.HasPrefix(name, "-") || strings.ContainsAny(name, "/\\:*?[]\x00") || tool.Lookup(name) != nil || p.registered(name) != nil || mcpBoundedTool(name, true) {
-		return false
-	}
-	if gatewayVerb(name) {
-		return false
-	}
-	_, err := gatewayExecutable(name)
-	return err == nil
+	// Owner decision (a), 2026-12-09: no PATH for gateway calls. Only the
+	// toolchains above run, and only contained; any other host program is
+	// refused like an unknown name.
+	return false
 }
 
 const gatewaySystemPath = "/opt/homebrew/bin:/usr/local/bin:/usr/local/go/bin:/usr/bin:/bin"
