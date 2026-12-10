@@ -240,11 +240,11 @@ func main() {
 	clubDoc := doc(body)
 	facet, side := you(clubDoc)
 	check(code == 200 && clubDoc["schema"] == "dhnt.club/v1" && facet == "owner" && side == "producer",
-		"the owner's assistant reads the club as data, on the producer side")
+		"the owner's assistant reads the club as data, on the producer side (got %d %s %s)", code, facet, side)
 	// The member's assistant, another vendor, from another host.
 	code, body = as(member, "GET", "/app/club/club.json", "", nil)
 	facet, side = you(doc(body))
-	check(code == 200 && facet == "member" && side == "consumer", "the member's assistant reads the club as a consumer")
+	check(code == 200 && facet == "member" && side == "consumer", "the member's assistant reads the club as a consumer (got %d %s %s)", code, facet, side)
 	code, _ = as(outsider, "GET", "/app/club/club.json", "", nil)
 	check(code == 401 || code == 403, "a non-member is refused by the mount's grant gate")
 	code, _ = as("", "GET", "/app/club/club.json", "", nil)
