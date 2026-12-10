@@ -731,3 +731,23 @@ func TestSiteRequestRefusedUnlessOwnerOptedIn(t *testing.T) {
 		t.Fatalf("refused requests sent %d messages", sent)
 	}
 }
+
+// TestSiteRequestReadsOptInFromSiteAppSource: a site served as --site-app
+// behind its outpost upstream never starts its own server, so s.dir stays
+// empty; the opt-in still comes from the app's source (Sprint 824 S11: every
+// remote report to a console-hosted starter was refused).
+func TestSiteRequestReadsOptInFromSiteAppSource(t *testing.T) {
+	dir := siteQuestionsDir(t, true)
+	old := siteAppSource
+	siteAppSource = func(app string) (string, bool) { return dir, app == "club" }
+	t.Cleanup(func() { siteAppSource = old })
+	if got := newSiteMCP(context.Background(), "club", "", true).siteDir(); got != dir {
+		t.Fatalf("siteDir = %q, want the app source %q", got, dir)
+	}
+	if got := newSiteMCP(context.Background(), "other", "", true).siteDir(); got != "" {
+		t.Fatalf("siteDir for an unregistered app = %q, want none", got)
+	}
+	if !siteQuestionsEnabled(newSiteMCP(context.Background(), "club", "", true).siteDir()) {
+		t.Fatal("the app source opts in, but site questions read as off")
+	}
+}

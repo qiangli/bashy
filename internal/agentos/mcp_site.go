@@ -248,12 +248,12 @@ func (s *siteMCP) siteBase() (string, error) {
 					return
 				}
 			}
-			a, ok := fleet.New().App(s.app)
-			if !ok || a.Source == "" {
+			source, ok := siteAppSource(s.app)
+			if !ok {
 				s.baseErr = fmt.Errorf("site: app %q has neither an outpost upstream nor a source directory", s.app)
 				return
 			}
-			s.dir = a.Source
+			s.dir = source
 		}
 		if s.dir == "" {
 			s.baseErr = errors.New("site: serve with --site-dir DIR or --site-app APP")
@@ -737,8 +737,8 @@ func (s *siteMCP) siteRequest(ctx context.Context, req *mcpsdk.CallToolRequest, 
 	if err := s.allowRead(c, "site_request"); err != nil {
 		return nil, out, err
 	}
-	if !siteQuestionsEnabled(s.dir) {
-		siteRequestLogf("site_request refused for app %q: visitor questions are off for this site; fix: set \"visitor_questions\": true in %s", s.app, filepath.Join(s.dir, "site.json"))
+	if dir := s.siteDir(); !siteQuestionsEnabled(dir) {
+		siteRequestLogf("site_request refused for app %q: visitor questions are off for this site; fix: set \"visitor_questions\": true in %s", s.app, filepath.Join(dir, "site.json"))
 		return nil, out, errors.New("refused: this site does not take visitor questions")
 	}
 	switch in.Kind {
@@ -1072,4 +1072,24 @@ func siteQuestionsEnabled(dir string) bool {
 		VisitorQuestions bool `json:"visitor_questions"`
 	}
 	return json.Unmarshal(raw, &cfg) == nil && cfg.VisitorQuestions
+}
+
+// siteAppSource is the source directory of a registered app.
+var siteAppSource = func(app string) (string, bool) {
+	a, ok := fleet.New().App(app)
+	return a.Source, ok && a.Source != ""
+}
+
+// siteDir is the site module's directory: the --site-dir, or the source of
+// the --site-app. siteBase sets s.dir only when it has to start the site's
+// own server; an app reached through its outpost upstream keeps its
+// site.json in its source all the same.
+func (s *siteMCP) siteDir() string {
+	if s.dir != "" || s.app == "" {
+		return s.dir
+	}
+	if source, ok := siteAppSource(s.app); ok {
+		return source
+	}
+	return ""
 }
