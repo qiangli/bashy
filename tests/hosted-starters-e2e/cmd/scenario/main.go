@@ -16,6 +16,9 @@ package main
 
 import (
 	"bytes"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -249,15 +252,13 @@ func main() {
 	check(os.WriteFile(cfg, raw, 0o600) == nil, "the console's mount secret recorded as service_sso")
 	after, _ := os.ReadFile(cfg)
 	check(strings.Contains(string(after), "service_sso"), "service_sso survives in the outpost config")
+	directStamp(secret, owner, "owner")
 
 	// Diagnostics: where the console reads trust from, and the secrets there.
 	fmt.Printf("XDG_CONFIG_HOME=%q HOME=%q\n", os.Getenv("XDG_CONFIG_HOME"), home)
 	if raw, err := os.ReadFile(cfg); err == nil {
 		var c struct {
 			ServiceSSO map[string]string `json:"service_sso"`
-			Apps       []struct {
-				Name, SSOSecret string `json:"name"`
-			} `json:"apps"`
 		}
 		_ = json.Unmarshal(raw, &c)
 		var full map[string]any
@@ -373,4 +374,32 @@ func main() {
 func lastLine(s string) string {
 	lines := strings.Split(strings.TrimSpace(s), "\n")
 	return lines[len(lines)-1]
+}
+
+// directStamp asks the console directly, signed like outpost does with the
+// console mount's secret, which facet the club then reports.
+func directStamp(secret, user, kind string) {
+	prefix, ts := "/app/apps", fmt.Sprint(time.Now().Unix())
+	sign := func(payload string) string {
+		m := hmac.New(sha256.New, []byte(secret))
+		m.Write([]byte(payload))
+		return hex.EncodeToString(m.Sum(nil))
+	}
+	req, _ := http.NewRequest("GET", "http://"+console+"/club/club.json", nil)
+	req.Header.Set("X-Forwarded-Prefix", prefix)
+	req.Header.Set("Remote-User", user)
+	req.Header.Set("Remote-Email", user)
+	req.Header.Set("X-Outpost-Identity-Ts", ts)
+	req.Header.Set("X-Outpost-Identity-Sig", sign(user+"\n\n"+prefix+"\n"+ts))
+	req.Header.Set("X-Outpost-Relationship", kind)
+	req.Header.Set("X-Outpost-Relationship-Sig", sign("v2\n"+kind+"\n\n\n\n"+user+"\n"+prefix+"\n"+ts))
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		fmt.Println("direct stamp:", err)
+		return
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(resp.Body)
+	f, s := you(doc(raw))
+	fmt.Printf("direct stamp %s (%s) -> %d facet=%s side=%s %s\n", user, kind, resp.StatusCode, f, s, firstLine(raw))
 }
