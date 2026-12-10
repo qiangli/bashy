@@ -394,7 +394,7 @@ func gatewayArgvEffects(argv []string, depth int) []string {
 	if (name == "skills" || name == "skill") && slices.Contains(argv, "--list") && !slices.Contains(argv, "--") {
 		return []string{atlas.EffRead}
 	}
-	if e, ok := atlas.Lookup(name); ok {
+	if e, ok := gatewayEntry(name); ok {
 		return atlas.NarrowEffects(argv, e.Effects)
 	}
 	if eff := declaredEffects(argv[0]); eff != nil {
@@ -848,7 +848,7 @@ func CheckGatewayProcessStart(argv0 string, args []string, stderr io.Writer) (in
 		// A verb or tool name classifies directly; anything else with an
 		// operand is a script file to check. A name the atlas knows is
 		// never a file here (bashy would run the verb, not open it).
-		if _, known := atlas.Lookup(args[0]); !known && tool.Lookup(args[0]) == nil {
+		if _, known := gatewayEntry(args[0]); !known && tool.Lookup(args[0]) == nil {
 			if file := shellOperand(args); file != "" {
 				if _, err := os.Stat(file); err == nil {
 					return checkFileStart(g, file, stderr)
