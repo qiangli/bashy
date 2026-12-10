@@ -1,0 +1,36 @@
+# household starter feature list (shapeware v0.1). IDs are stable across versions.
+# effort is relative size in Fibonacci points (1, 2, 3, 5, 8, 13 = split it).
+- id: private-household
+  effort: 2
+  status: verified
+  critical: true
+  intent: The household is private; a visitor reads nothing and gets no Today rows, and the dormant sitter acts as a visitor until the owner activates it.
+  acceptance:
+    - H-01 refuses the household to a visitor and H-02 gives the visitor no rows.
+- id: agent-document
+  effort: 2
+  status: verified
+  critical: true
+  intent: A member's agent reads the household as data, /household.json with schema dhnt.household/v1, including the caller's facet and rights.
+  acceptance:
+    - H-03 reads it with show --json and H-04 reads /household.json.
+- id: lists-as-verbs
+  effort: 5
+  status: verified
+  intent: Every change to the shopping list, chores, events and notes is a verb; update changes only the fields given; adding with an id it holds adds nothing; a standalone change names the member who acts.
+  acceptance:
+    - H-05 refuses a change without --as, H-06 adds, H-07 repeats without a second copy.
+    - H-08, H-12, H-14 and H-16 update shop, events, notes and chores; H-09 refuses an empty update and H-17 a who that is not a member.
+    - H-10 and H-15 list; H-19 ticks off, H-20 clears, H-21 hands a chore on and H-22 removes.
+- id: today-rows
+  effort: 1
+  status: verified
+  intent: The household gives each facet its own Today rows, dhnt.today.app/v1.
+  acceptance:
+    - H-02 gives the visitor's rows and H-18 the owner's.
+- id: usage-errors
+  effort: 1
+  status: verified
+  intent: An unknown verb or kind is refused with exit 1.
+  acceptance:
+    - H-23 refuses an unknown kind and H-24 an unknown verb.

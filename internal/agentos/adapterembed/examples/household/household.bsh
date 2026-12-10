@@ -36,6 +36,8 @@ there `--as NAME` is required for changes.
   (done hands a daily or weekly chore to the next member)
 - `bashy household events [list] | add TITLE --date YYYY-MM-DD [--time HH:MM] [--who NAME|everyone] [--note TEXT] | remove ID`
 - `bashy household notes [list] | add TEXT | remove ID`
+- `bashy household KIND update ID [TEXT] [--qty N] [--who NAME] [--every E] [--due D] [--date D] [--time T] [--note TEXT]`:
+  change the fields given; the others stay as they are
 
 `add` takes `--id ID` to retry safely; without one it makes an id from the
 entry, so repeating the same add the same day does not add twice. Lists take
@@ -43,7 +45,7 @@ entry, so repeating the same add the same day does not add twice. Lists take
 ~~~
 fail() { printf 'household: %s\n' "$1" >&2; exit 1; }
 runner=${BASH:-${BASHY_SELF:-bashy}}
-files=(README.md household.bsh go.mod shaped.json site.json starter.yaml spec/dag.md
+files=(README.md household.bsh go.mod shaped.json site.json starter.yaml spec/dag.md spec/CONTRACT.md spec/features.yaml
     cmd/server/main.go cmd/server/facets.go cmd/server/main_test.go
     cmd/server/cli_test.go cmd/server/facets_test.go
     cmd/server/pages.html cmd/server/household.json cmd/server/facets.json)
@@ -178,7 +180,7 @@ need_as() {
 
 case "${1:-help}" in
     help|--help|-h)
-        printf '%s\n' 'Usage: bashy household install [APP] | source DIR | show | list KIND | today | shop|chores|events|notes [list|add|done|remove|clear] ...  [--as NAME] [--app NAME] [--url URL] [--passcode-stdin] [--json]. Run bashy skill show household for every option.'
+        printf '%s\n' 'Usage: bashy household install [APP] | source DIR | show | list KIND | today | shop|chores|events|notes [list|add|update|done|remove|clear] ...  [--as NAME] [--app NAME] [--url URL] [--passcode-stdin] [--json]. Run bashy skill show household for every option.'
         ;;
     install)
         app=${2:-household}
@@ -236,12 +238,24 @@ case "${1:-help}" in
                 [ "$kind" = chores ] && need_as
                 change "$kind" done "$(body id "$3" by "$as")"
                 ;;
+            update)
+                [ -n "${3:-}" ] || fail "Give the id from bashy household $kind and what changes, as in bashy household $kind update ID \"new text\"."
+                text=${4:-}
+                case "$kind" in
+                    shop) b=$(body id "$3" text "$text" qty "$qty") ;;
+                    chores) b=$(body id "$3" title "$text" who "$who" every "$every" due "$due") ;;
+                    events) b=$(body id "$3" title "$text" date "$date" time "$time" who "$who" note "$note") ;;
+                    notes) b=$(body id "$3" text "$text") ;;
+                esac
+                [ "$b" != "{\"id\":\"$3\"}" ] || fail "Say what changes: new text, or a field such as --qty, --who, --every, --due, --date, --time or --note."
+                change "$kind" update "$b"
+                ;;
             remove)
                 [ -n "${3:-}" ] || fail "Give the id from bashy household $kind, as in bashy household $kind remove ID."
                 change "$kind" remove "$(body id "$3")"
                 ;;
             clear) change "$kind" clear '{}' ;;
-            *) fail "Use list, add, done, remove or clear after $kind. Run bashy household --help." ;;
+            *) fail "Use list, add, update, done, remove or clear after $kind. Run bashy household --help." ;;
         esac
         ;;
     *)

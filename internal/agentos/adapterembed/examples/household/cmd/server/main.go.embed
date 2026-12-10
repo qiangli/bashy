@@ -644,11 +644,19 @@ func (h *home) handler() http.Handler {
 		}
 		http.Redirect(w, r, "./", http.StatusSeeOther)
 	})
-	mux.HandleFunc("GET /api/state", func(w http.ResponseWriter, r *http.Request) {
+	// The agent document (dhnt.household/v1): what the caller's facet may
+	// read, and the facet with its rights. A household is private, so a
+	// visitor is refused; /api/state is the earlier name of the same document.
+	agentDoc := func(w http.ResponseWriter, r *http.Request) {
 		if readable, ok := h.readAny(w, r); ok {
-			writeJSON(w, http.StatusOK, h.state().asJSON(readable))
+			m := h.state().asJSON(readable)
+			res := h.blueprint.resolve(h.callerOf(r))
+			m["you"] = map[string]any{"facet": res.Name, "can": res.Can}
+			writeJSON(w, http.StatusOK, m)
 		}
-	})
+	}
+	mux.HandleFunc("GET /household.json", agentDoc)
+	mux.HandleFunc("GET /api/state", agentDoc)
 	mux.HandleFunc("GET /today.json", h.todayAPI)
 	// POST /api/{kind}/{action} takes a JSON body: a browser cannot send one
 	// cross-site without a preflight this server never answers.
@@ -676,7 +684,7 @@ func (h *home) handler() http.Handler {
 	mux.HandleFunc("DELETE /api/{kind}/{id}", h.deleteAPI)
 	mux.HandleFunc("GET /llms.txt", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-		fmt.Fprintln(w, "# Household\n\nA private household app. Members and their agents use bashy household with the household passcode; GET /api/state (Basic Auth, user home) returns the shopping list, chores, upcoming events and notes.")
+		fmt.Fprintln(w, "# Household\n\nA private household app. Members and their agents use bashy household with the household passcode; GET /household.json (Basic Auth, user home; /api/state is the same) returns the shopping list, chores, upcoming events and notes.")
 	})
 	return mux
 }
