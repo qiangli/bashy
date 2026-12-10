@@ -26,11 +26,37 @@ type mcpOutpostApp struct {
 
 type mcpOutpostConfig struct {
 	OAuth2Email string            `json:"oauth2_email"`
+	AdminUsers  []string          `json:"admin_users"`
 	ServiceSSO  map[string]string `json:"service_sso"`
 	Apps        []mcpOutpostApp   `json:"apps"`
 	Cloudbox    *struct {
 		OwnerEmail string `json:"owner_email"`
 	} `json:"cloudbox"`
+}
+
+// isHostOwner reports whether a signed identity is the host's owner: a
+// populated admin_users list is the authority (as in outpost and the
+// console), else the paired owner (ownerEmail: the current pairing, else
+// oauth2_email).
+func (c mcpOutpostConfig) isHostOwner(email string) bool {
+	email = strings.TrimSpace(email)
+	if email == "" {
+		return false
+	}
+	if len(c.AdminUsers) > 0 {
+		for _, a := range c.AdminUsers {
+			if strings.EqualFold(strings.TrimSpace(a), email) {
+				return true
+			}
+		}
+		return false
+	}
+	return strings.EqualFold(c.ownerEmail(), email)
+}
+
+// hasHostOwner reports whether the config names the host's owner at all.
+func (c mcpOutpostConfig) hasHostOwner() bool {
+	return len(c.AdminUsers) > 0 || c.ownerEmail() != ""
 }
 
 func (c mcpOutpostConfig) ownerEmail() string {

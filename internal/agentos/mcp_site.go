@@ -824,6 +824,17 @@ type siteShapeOutput struct {
 // tests.
 var siteHostOwnerLine = webconsole.HostOwnerPrincipal
 
+// siteAppOwner is the owner bound to the app, if any (a profile page's fixed
+// owner): such an app is served and shaped on that owner's line, not the
+// host owner's.
+var siteAppOwner = func(app string) string {
+	a, ok := fleet.New().App(app)
+	if !ok || a.Shaping == nil || a.Shaping.ProfilePage == nil {
+		return ""
+	}
+	return strings.TrimSpace(a.Shaping.ProfilePage.Owner)
+}
+
 var siteShapeExecute = func(ctx context.Context, r shapeCLIRequest) (any, error) { return shapeCLIExecute(ctx, r) }
 
 func (s *siteMCP) shape(ctx context.Context, req *mcpsdk.CallToolRequest, tool string, r shapeCLIRequest) (*mcpsdk.CallToolResult, siteShapeOutput, error) {
@@ -847,17 +858,18 @@ func (s *siteMCP) shape(ctx context.Context, req *mcpsdk.CallToolRequest, tool s
 	if haveConfig && s.outpost {
 		r.Owner = config.ownerEmail()
 	}
-	// The console serves an owner-hosted app from the host owner's line (the
-	// OS user). Shaping on the owner's behalf targets that same line: the
-	// host owner, and the caller too when it is that owner (outpost's verified
-	// owner named by the config, as the console's cloud-owner bridge; or the
-	// local OS user on a loopback-only site). Otherwise an approved change
-	// activated on a line the console never serves.
-	if line := siteHostOwnerLine(); line != "" {
+	// The console serves an owner-hosted app with no registered owner from
+	// the host owner's line (the OS user). Shaping on the owner's behalf
+	// targets that same line: the host owner, and the caller too when it is
+	// that owner (outpost's verified owner tier whose identity the config
+	// names: admin_users, else the paired owner; or the local OS user on a
+	// loopback-only site). Otherwise an approved change activated on a line
+	// the console never serves.
+	if line := siteHostOwnerLine(); line != "" && siteAppOwner(s.app) == "" {
 		hostOwner := false
 		if s.outpost {
-			hostOwner = haveConfig && r.Owner != ""
-			if c.Tier == siteTierOwner && hostOwner && strings.EqualFold(strings.TrimPrefix(c.Principal, "cloud:"), r.Owner) {
+			hostOwner = haveConfig && config.hasHostOwner()
+			if c.Tier == siteTierOwner && hostOwner && config.isHostOwner(strings.TrimPrefix(c.Principal, "cloud:")) {
 				r.User, r.Caller.Principal = line, line
 			}
 		} else if c.Tier == siteTierOwner && strings.EqualFold(c.Principal, coopauth.SystemUser()) {
