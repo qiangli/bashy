@@ -333,6 +333,13 @@ func runCommandAdapter(folder, entry, invokedAs string, args []string) (code int
 
 	scriptPath := resolveAdapterScript(folder, entry)
 	if scriptPath == "" {
+		if root := strings.TrimSpace(os.Getenv(adaptersRootEnv)); root != "" {
+			// An explicit adapter root is authoritative: nothing else is
+			// searched, not even the adapters built into this binary.
+			fmt.Fprintf(os.Stderr, "bashy %s: adapter %s/%s/%s.bsh not found under %s=%s, the only place searched while %s is set. Add the adapter there, or unset %s to use the one built into bashy, then run the command again.\n",
+				invokedAs, folder, entry, entry, adaptersRootEnv, root, adaptersRootEnv, adaptersRootEnv)
+			return 127
+		}
 		fmt.Fprintf(os.Stderr, "bashy %s: adapter %s/%s/%s.bsh not found\n", invokedAs, folder, entry, entry)
 		return 127
 	}

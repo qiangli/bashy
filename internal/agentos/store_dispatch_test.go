@@ -8,6 +8,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/qiangli/yoke/pkg/shape/slot"
 )
 
 // Story 47152899bfdf: the embedded todo/sprint wrappers carry the in-process
@@ -109,5 +111,89 @@ func TestTodoSprintFreshHomeTrimmedBinaryRunsWithoutGo(t *testing.T) {
 				t.Fatal("todo/sprint cloned bashy source into ~/.bashy/src/bashy on a fresh HOME")
 			}
 		})
+	}
+}
+
+// Story 29c01704ba9d: a brand-new, empty HOME and BASHY_HOME with no checkout
+// and no adapter-root override still resolves `bashy todo` to the wrapper
+// built into the binary, materialized under the new home's cache, and that
+// wrapper carries the in-process fallback (no source fetch, no go).
+func TestTodoAdapterResolvesFromEmptyHome(t *testing.T) {
+	origRoots, origFetch := adapterCandidateRoots, adapterSourceFetch
+	t.Cleanup(func() { adapterCandidateRoots, adapterSourceFetch = origRoots, origFetch })
+	adapterCandidateRoots = func() []string { return nil }
+	adapterSourceFetch = func(string) error {
+		t.Error("todo adapter resolution fetched the release source on an empty HOME")
+		return os.ErrNotExist
+	}
+
+	home := t.TempDir()
+	cwd := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("BASHY_HOME", filepath.Join(home, "bashy"))
+	t.Setenv("XDG_CACHE_HOME", "")
+	t.Setenv("BASHY_ADAPTER_CACHE", "")
+	t.Setenv(adaptersRootEnv, "")
+	t.Setenv("GOWORK", "off")
+	t.Chdir(cwd)
+	t.Setenv("PWD", cwd)
+
+	for _, verb := range []string{"todo", "issue"} {
+		folder, entry, ok := lookupAdaptedVerb(verb)
+		if !ok || folder != "yoke" || entry != "todo" {
+			t.Fatalf("lookupAdaptedVerb(%q) = %q, %q, %v; want yoke, todo, true", verb, folder, entry, ok)
+		}
+	}
+	got := resolveAdapterScript("yoke", "todo")
+	if got == "" || !isRegularFile(got) {
+		t.Fatalf("resolveAdapterScript(yoke, todo) on an empty HOME = %q, want the materialized built-in wrapper", got)
+	}
+	want := filepath.ToSlash(filepath.Join(home, ".cache", "bashy", "embedded-adapters")) + "/"
+	if !strings.HasPrefix(filepath.ToSlash(got), want) || !strings.HasSuffix(filepath.ToSlash(got), "/yoke/todo/todo.bsh") {
+		t.Fatalf("todo adapter materialized at %q, want under %s and ending in yoke/todo/todo.bsh", got, want)
+	}
+	body, err := os.ReadFile(got)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(body, []byte("# bashy-inproc-fallback")) {
+		t.Fatalf("materialized todo wrapper lacks # bashy-inproc-fallback:\n%s", body)
+	}
+}
+
+// Story 29c01704ba9d: the starter gate ran `bashy todo --app starter show ID`
+// with BASHY_ADAPTERS_ROOT naming a staged root that held no yoke/todo. An
+// explicit root is authoritative, so the command stops; the diagnostic must
+// name that cause and the fix instead of a bare "not found".
+func TestMissingAdapterUnderOverrideNamesCauseAndFix(t *testing.T) {
+	origSelect := shapeSlotSelect
+	t.Cleanup(func() { shapeSlotSelect = origSelect })
+	shapeSlotSelect = func(string) (slot.Version, bool, error) { return slot.Version{}, false, nil }
+
+	home := t.TempDir()
+	root := t.TempDir() // a staged adapter root without yoke/todo
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("BASHY_HOME", filepath.Join(home, "bashy"))
+	t.Setenv("BASHY_OFFLINE", "1")
+	t.Setenv(adapterInprocEnv, "")
+	t.Setenv(adaptersRootEnv, root)
+
+	if got := resolveAdapterScript("yoke", "todo"); got != "" {
+		t.Fatalf("resolveAdapterScript under an override without yoke/todo = %q, want empty (the override is authoritative)", got)
+	}
+	out, errStr, code := captureCommandAdapterRun(t, "yoke", "todo", "todo", []string{"--app", "starter", "show", "fb-25a8b77cda38", "--json"})
+	if code != 127 {
+		t.Fatalf("exit = %d, want 127; stdout=%q stderr=%q", code, out, errStr)
+	}
+	for _, want := range []string{
+		"bashy todo: adapter yoke/todo/todo.bsh not found under " + adaptersRootEnv + "=" + root,
+		"Add the adapter there",
+		"unset " + adaptersRootEnv,
+	} {
+		if !strings.Contains(errStr, want) {
+			t.Errorf("diagnostic lacks %q:\n%s", want, errStr)
+		}
 	}
 }

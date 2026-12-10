@@ -20,6 +20,15 @@ func provisionedBashy(t *testing.T) string {
 	}
 	return p
 }
+
+// stagedYokeAdapters are the yoke adapters the gate stages and prebuilds under
+// g.bin. Every gate command runs with BASHY_ADAPTERS_ROOT=g.bin, and an
+// explicit adapter root is authoritative: a yoke adapter verb that a gate step
+// calls and that is absent here stops with "adapter ... not found" (exit 127),
+// with no fallback to the copy built into bashy. `todo` is here because
+// examples/team-triage reads and edits the app's issue list with it.
+var stagedYokeAdapters = []string{"ask", "chat", "contacts", "inbox", "meet", "member", "profile", "dag", "todo"}
+
 func (g *gate) build(t *testing.T) {
 	buildEnv := g.workspaceEnv(t)
 	if os.Getenv("GOWORK") == "off" {
@@ -48,9 +57,8 @@ func (g *gate) build(t *testing.T) {
 		g.must(t, "build isolated seat host", capture(cmd, nil))
 		copyFile(t, g, filepath.Join(g.bin, executable("seat-host")), filepath.Join(g.bin, executable("steward-idle")), 0755)
 	}
-	verbs := []string{"ask", "chat", "contacts", "inbox", "meet", "member", "profile", "dag"}
 	args := []string{"go", "build", "-o", filepath.Join(g.bin, "cache", "yoke") + string(os.PathSeparator)}
-	for _, verb := range verbs {
+	for _, verb := range stagedYokeAdapters {
 		dir := filepath.Join(g.bin, "yoke", verb)
 		if err := os.MkdirAll(dir, 0755); err != nil {
 			t.Fatal(err)
