@@ -123,6 +123,20 @@ func ownFlag(c *cobra.Command, name string) bool {
 	return c.Flags().Lookup(name) != nil || c.PersistentFlags().Lookup(name) != nil || c.InheritedFlags().Lookup(name) != nil
 }
 
+// nativeFlagPassthrough mirrors internal/agentos: per-tool flags the tool
+// defines itself despite colliding with bashy's common-option vocabulary.
+// gh's --json takes a field list on view/list subcommands; --jq and
+// --template shape it. They must reach gh unchanged.
+var nativeFlagPassthrough = map[string]map[string]bool{
+	"gh": {"json": true, "jq": true, "template": true},
+}
+
+func passthroughFlag(path, norm string) bool {
+	tool, _, _ := strings.Cut(path, " ")
+	flags, ok := nativeFlagPassthrough[tool]
+	return ok && flags[norm]
+}
+
 func applyCommonOptions(root *cobra.Command, args []string) ([]string, error) {
 	target, _, err := root.Find(args)
 	if err != nil || target == nil {
@@ -151,7 +165,7 @@ func applyCommonOptions(root *cobra.Command, args []string) ([]string, error) {
 			out = append(out, a)
 			continue
 		}
-		if ownFlag(target, norm) {
+		if ownFlag(target, norm) || passthroughFlag(path, norm) {
 			out = append(out, a)
 			continue
 		}
@@ -186,7 +200,7 @@ func applyCommonOptions(root *cobra.Command, args []string) ([]string, error) {
 					continue
 				}
 			}
-			return nil, fmt.Errorf("--json unsupported for %s", path)
+			return nil, fmt.Errorf("--json unsupported for %s: %s does not define --json; drop --json, or for a foreign command use 'bashy adapt --json -- %s ...' (see 'bashy adapter list')", path, path, path)
 		case "fields":
 			if hasVal && val == "" {
 				continue

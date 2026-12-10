@@ -573,6 +573,63 @@ func TestCommonOptionFindingRules(t *testing.T) {
 	}
 }
 
+// TestApplyCommonOptionsGHPassthrough pins stories dd6f0eb5/77bb44ae: gh
+// defines --json FIELDS (plus --jq/--template) on view/list subcommands, so
+// those argument vectors must reach gh unchanged instead of being refused
+// as bashy's own --json. One case per documented flag/form.
+func TestApplyCommonOptionsGHPassthrough(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		args []string
+	}{
+		{"repo view --json field", []string{"repo", "view", "OWNER/REPO", "--json", "name"}},
+		{"repo view --json visibility", []string{"repo", "view", "OWNER/REPO", "--json", "visibility"}},
+		{"repo view --json=field form", []string{"repo", "view", "OWNER/REPO", "--json=nameWithOwner"}},
+		{"pr list --json with --jq", []string{"pr", "list", "--json", "number", "--jq", ".[0]"}},
+		{"pr list --json with --template", []string{"pr", "list", "--json", "number,title", "--template", "{{range .}}{{.number}}{{end}}"}},
+		{"issue list --json", []string{"issue", "list", "--json", "number,title"}},
+		{"search repos --json", []string{"search", "repos", "QUERY", "--json", "name"}},
+		{"api --jq alone passes", []string{"api", "repos/OWNER/REPO", "--jq", ".name"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var got []string
+			root := &cobra.Command{
+				Use: "gh", DisableFlagParsing: true,
+				RunE: func(_ *cobra.Command, a []string) error { got = a; return nil },
+			}
+			out, err := applyCommonOptions(root, tc.args)
+			if err != nil {
+				t.Fatalf("applyCommonOptions(%v): %v", tc.args, err)
+			}
+			if !slices.Equal(out, tc.args) {
+				t.Fatalf("applyCommonOptions(%v) = %v, want unchanged", tc.args, out)
+			}
+			root.SetArgs(out)
+			if err := root.Execute(); err != nil {
+				t.Fatalf("Execute: %v", err)
+			}
+			if !slices.Equal(got, tc.args) {
+				t.Fatalf("gh received %v, want %v unchanged", got, tc.args)
+			}
+		})
+	}
+	// Only gh's documented flags pass: --fields is not a gh flag and a
+	// non-gh tool still refuses --json.
+	t.Run("gh --fields still refused with fix", func(t *testing.T) {
+		root := &cobra.Command{Use: "gh", DisableFlagParsing: true, RunE: func(*cobra.Command, []string) error { return nil }}
+		if _, err := applyCommonOptions(root, []string{"repo", "view", "x/y", "--fields", "name"}); err == nil || !strings.Contains(err.Error(), "--fields unsupported for gh") {
+			t.Fatalf("gh --fields err = %v", err)
+		}
+	})
+	t.Run("non-gh --json still refused with fix", func(t *testing.T) {
+		root := &cobra.Command{Use: "other", RunE: func(*cobra.Command, []string) error { return nil }}
+		_, err := applyCommonOptions(root, []string{"--json"})
+		if err == nil || !strings.Contains(err.Error(), "--json unsupported for other") || !strings.Contains(err.Error(), "bashy adapt") {
+			t.Fatalf("other --json err = %v, want refusal naming cause and fix", err)
+		}
+	})
+}
+
 // TestApplyCommonOptions covers the engine-handled common options on a command
 // that does not itself declare --explain, --json, or --fields.
 func TestApplyCommonOptions(t *testing.T) {

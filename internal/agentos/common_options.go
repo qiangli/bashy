@@ -158,6 +158,25 @@ func findDeepestSubcommand(root *cobra.Command, args []string) *cobra.Command {
 	return cur
 }
 
+// nativeFlagPassthrough lists, per front-door tool, the long flags that
+// tool defines itself even though they collide with bashy's common-option
+// vocabulary. Such flags must reach the tool unchanged: gh's --json takes
+// a field list (not a bool) on its view/list subcommands, and --jq /
+// --template shape that output, so refusing or rewriting them breaks the
+// documented upstream interface. Generalise by adding a tool entry here,
+// never by special-casing a single call site.
+var nativeFlagPassthrough = map[string]map[string]bool{
+	"gh": {"json": true, "jq": true, "template": true},
+}
+
+// passthroughFlag reports whether norm is a native flag of the tool named
+// by the first element of path (the resolved command path).
+func passthroughFlag(path, norm string) bool {
+	tool, _, _ := strings.Cut(path, " ")
+	flags, ok := nativeFlagPassthrough[tool]
+	return ok && flags[norm]
+}
+
 // applyCommonOptions strips engine-handled common options from args (a
 // command's own flag of the same name always wins) and arranges their
 // behaviour on the resolved command. A non-nil error is a native exit 2.
@@ -189,7 +208,7 @@ func applyCommonOptions(root *cobra.Command, args []string) ([]string, error) {
 			out = append(out, a)
 			continue
 		}
-		if ownFlag(target, norm) {
+		if ownFlag(target, norm) || passthroughFlag(path, norm) {
 			out = append(out, a)
 			continue
 		}
@@ -224,7 +243,7 @@ func applyCommonOptions(root *cobra.Command, args []string) ([]string, error) {
 					continue
 				}
 			}
-			return nil, fmt.Errorf("--json unsupported for %s", path)
+			return nil, fmt.Errorf("--json unsupported for %s: %s does not define --json; drop --json, or for a foreign command use 'bashy adapt --json -- %s ...' (see 'bashy adapter list')", path, path, path)
 		case "fields":
 			if hasVal && val == "" {
 				continue
