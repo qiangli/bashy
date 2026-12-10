@@ -48,8 +48,8 @@ in with `PRO_PASSCODE`, or with the passcode on standard input when given
 fail() { printf 'professional: %s\n' "$1" >&2; exit 1; }
 runner=${BASH:-${BASHY_SELF:-bashy}}
 files=(README.md professional.bsh go.mod shaped.json site.json starter.yaml spec/dag.md spec/CONTRACT.md spec/features.yaml
-    cmd/server/main.go cmd/server/agent.go cmd/server/facets.go cmd/server/main_test.go
-    cmd/server/cli_test.go cmd/server/facets_test.go
+    cmd/server/main.go cmd/server/agent.go cmd/server/decisions.go cmd/server/facets.go cmd/server/main_test.go
+    cmd/server/cli_test.go cmd/server/decisions_test.go cmd/server/facets_test.go
     cmd/server/pages.html cmd/server/practice.json cmd/server/facets.json)
 url=
 app=${PRO_APP:-professional}

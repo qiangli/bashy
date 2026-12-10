@@ -268,6 +268,8 @@ func (p *practice) handler() http.Handler {
 	mux.HandleFunc("POST /inquire", func(w http.ResponseWriter, r *http.Request) { p.browser(w, r, "inquiry") })
 	mux.HandleFunc("GET /pro.json", p.publicProfile)
 	mux.HandleFunc("GET /today.json", p.today)
+	mux.HandleFunc("GET /decisions.json", p.decisionsAPI)
+	mux.HandleFunc("POST /decisions/{id}", p.decideAPI)
 	mux.HandleFunc("GET /office", p.officeView)
 	mux.HandleFunc("POST /office/requests/status", p.statusForm)
 	mux.HandleFunc("GET /office/api/records", p.recordsAPI)

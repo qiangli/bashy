@@ -124,7 +124,7 @@ var starterFiles = map[string]struct {
 }{
 	"artisan.bsh":      {"studio.json", "agent.go", true, nil},
 	"storefront.bsh":   {"catalog.json", "pickup.go", true, []string{"records.go"}},
-	"professional.bsh": {"practice.json", "agent.go", true, nil},
+	"professional.bsh": {"practice.json", "agent.go", true, []string{"decisions.go", "decisions_test.go"}},
 	"household.bsh":    {"household.json", "", true, nil},
 	"club.bsh":         {"club.json", "agent.go", true, nil},
 }

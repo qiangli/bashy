@@ -440,17 +440,23 @@ func (p *practice) updateAPI(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "No "+kind+" request has id "+id+". Run bashy professional list "+kind+" for current ids.", http.StatusNotFound)
 		return
 	}
+	// The status first: a refused move (a request already done) must leave
+	// the brief unchanged too, so a refusal means nothing changed.
 	status, msg := http.StatusOK, ""
-	if o.Brief != nil {
-		if status, msg = p.setBrief(id, *o.Brief); status != http.StatusOK {
-			http.Error(w, msg, status)
-			return
-		}
-	}
 	if o.Status != "" {
 		if status, msg = p.setStatus(id, o.Status); status != http.StatusOK {
 			http.Error(w, msg, status)
 			return
+		}
+	}
+	if o.Brief != nil {
+		briefStatus, briefMsg := p.setBrief(id, *o.Brief)
+		if briefStatus != http.StatusOK {
+			http.Error(w, briefMsg, briefStatus)
+			return
+		}
+		if o.Status == "" {
+			status, msg = briefStatus, briefMsg
 		}
 	}
 	writeJSON(w, status, map[string]string{"id": id, "status": o.Status, "message": msg})

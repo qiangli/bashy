@@ -38,7 +38,12 @@ type visitorOption struct {
 type blueprint struct {
 	Facets      []facetSpec         `json:"facets"`
 	Perspective map[string][]string `json:"perspective"`
-	Options     []visitorOption     `json:"visitor_options"`
+	// Decisions configures who decides a request (decisions.go): the owner,
+	// unless "at" names a chain link the owner delegates to.
+	Decisions struct {
+		At string `json:"at"`
+	} `json:"decisions"`
+	Options []visitorOption `json:"visitor_options"`
 }
 
 // perspective is the side of the service a facet acts on: "producer" (the
