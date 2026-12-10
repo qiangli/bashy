@@ -1,0 +1,57 @@
+# artisan starter feature list (shapeware v0.1). IDs are stable across versions.
+# effort is relative size in Fibonacci points (1, 2, 3, 5, 8, 13 = split it).
+- id: agent-document
+  effort: 2
+  status: verified
+  critical: true
+  intent: Any caller's agent reads the studio as data, /artisan.json with schema dhnt.artisan/v1, including what the caller's facet may do.
+  acceptance:
+    - A-01 reads the studio with profile --json as a visitor, with the facet and its rights.
+- id: visitor-options
+  effort: 2
+  status: verified
+  intent: A visitor shapes the view only through the options the owner offers, kept in the visitor's own bashy home.
+  acceptance:
+    - A-02 lists the offered options, A-03 keeps one and A-05 clears it.
+    - A-04 refuses an option the owner does not offer.
+- id: approved-request
+  effort: 3
+  status: verified
+  critical: true
+  intent: A request spends only the approved total, returns a dhnt.order/v1 receipt, and a retry with the same id creates nothing new.
+  acceptance:
+    - A-08 refuses offers that cost more than max_cents and A-09 an id that is not 64 hex characters.
+    - A-10 returns the receipt and A-11 returns the same receipt on retry.
+- id: follow
+  effort: 1
+  status: verified
+  intent: A visitor follows the artisan.
+  acceptance:
+    - A-12 follows.
+- id: facet-rights
+  effort: 2
+  status: verified
+  critical: true
+  intent: The caller's facet decides each operation.
+  acceptance:
+    - A-07 refuses requests to a visitor and A-13 refuses the owner's CLI without the owner facet.
+- id: owner-records-as-data
+  effort: 5
+  status: verified
+  intent: The owner reads and changes every record kind through verbs, and records read as data with lowercase keys.
+  acceptance:
+    - A-14 reads requests, A-15 and A-16 read followers.
+    - A-18 updates a brief, A-19 closes a request, A-20 shows the change and A-21 reopens it.
+    - A-22 removes a follower and A-23 a request.
+- id: today-rows
+  effort: 1
+  status: verified
+  intent: The studio gives each facet its own Today rows, dhnt.today.app/v1.
+  acceptance:
+    - A-06 gives the visitor's rows and A-17 the owner's.
+- id: usage-errors
+  effort: 1
+  status: verified
+  intent: An unknown verb or kind is refused with exit 1.
+  acceptance:
+    - A-24 refuses an unknown kind and A-25 an unknown verb.
