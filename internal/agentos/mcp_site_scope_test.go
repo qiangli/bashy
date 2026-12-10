@@ -93,7 +93,12 @@ func TestSiteMCPScopeMatrix(t *testing.T) {
 				if tool == "shape_push" && (r.Verb != "push" || r.BaseRevision != "base" || r.Patch != "diff") || tool == "shape_pull" && r.Verb != "pull" {
 					t.Fatalf("%s dispatch = %+v", tool, r)
 				}
-				if r.Owner != "owner@example.com" || r.Caller == nil || r.Caller.Principal != user || r.Caller.Circle != tc.circle || r.Caller.Tier != tc.tier || r.Caller.Email != strings.TrimPrefix(user, "cloud:") {
+				// The config's owner acts on the host owner line.
+				line := user
+				if tc.tier == "owner" {
+					line = siteTestHostOwner
+				}
+				if r.Owner != siteTestHostOwner || r.Caller == nil || r.Caller.Principal != line || r.Caller.Circle != tc.circle || r.Caller.Tier != tc.tier || r.Caller.Email != strings.TrimPrefix(user, "cloud:") {
 					t.Fatalf("lost trusted caller: %+v", r)
 				}
 				if tc.groups != "" && !slices.Equal(r.Caller.Groups, strings.Split(tc.groups, ",")) {
@@ -150,7 +155,7 @@ func TestSiteMCPUnscopedWishUsesOwnerQueue(t *testing.T) {
 	// Opening the owner queue through the core proves the real adapter retained
 	// the owner identity. An independent member queue must remain absent.
 	svc := shape.Service{App: shape.App{Name: "site"}, Options: shape.Options{Home: home}}
-	ownerDir, err := svc.CandidateDir("owner@example.com", candidate.ID)
+	ownerDir, err := svc.CandidateDir(siteTestHostOwner, candidate.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -164,7 +169,7 @@ func TestSiteMCPUnscopedWishUsesOwnerQueue(t *testing.T) {
 	if err = json.Unmarshal(stored, &record); err != nil {
 		t.Fatal(err)
 	}
-	if record.ActivationPrincipal != "owner@example.com" || record.Actor != "owner-agent" {
+	if record.ActivationPrincipal != siteTestHostOwner || record.Actor != "owner-agent" {
 		t.Fatalf("stored request=%+v", record)
 	}
 	memberDir, err := svc.CandidateDir("member@example.com", candidate.ID)
@@ -244,7 +249,7 @@ func TestSiteMCPMemberSourceTransfer(t *testing.T) {
 	cs := serveSiteHTTP(t, newSiteMCP(context.Background(), "site", "", true))(func(h http.Header) {
 		stampAudience(h, siteTestKey, "member", "member@example.com", "", "contractor", "support")
 	})
-	const owner = "owner@example.com"
+	const owner = siteTestHostOwner
 	prior := state.AutoDecision{Time: time.Now().Add(-time.Hour), App: "site", Problem: "todo:private-ticket", Candidate: "0123456789abcdef",
 		Principal: owner, Line: owner, Agent: "prior-agent", Rev: hash.String(),
 		Event: "activation", Result: "activated", Why: "Keep the heading readable"}
@@ -440,6 +445,37 @@ func TestSiteMCPMemberPushAndFailedVerifyHaveNoHostFields(t *testing.T) {
 		}
 		if got := strings.Contains(refusal, host); got != (tier == "owner") {
 			t.Errorf("%s verify refusal contains host path = %v: %q", tier, got, refusal)
+		}
+	}
+}
+
+// TestSiteShapeTargetsTheHostOwnerLine: the console serves an owner-hosted
+// app from the host owner's line, so shaping through the site MCP targets it.
+// Only outpost's verified owner named by the config acts as that owner; a
+// member's candidate activates on the owner's line, and an owner-tier caller
+// the config does not name keeps its own identity (Sprint 824 S11).
+func TestSiteShapeTargetsTheHostOwnerLine(t *testing.T) {
+	calls := stubSiteShape(t)
+	writeSiteOutpostConfig(t, "http://127.0.0.1:1", false) // host owner line: siteTestHostOwner
+	connect := serveSiteHTTP(t, newSiteMCP(context.Background(), "site", "", true))
+	for _, tc := range []struct{ tier, user, wantUser string }{
+		{"owner", "owner@example.com", siteTestHostOwner},
+		{"member", "m@example.net", "m@example.net"},
+		{"owner", "other@example.net", "other@example.net"},
+	} {
+		cs := connect(func(h http.Header) {
+			stampAudience(h, siteTestKey, tc.tier, tc.user, "", "company", "support")
+		})
+		*calls = nil
+		if _, refusal := callSite(t, cs, "shape_wish", map[string]any{"request": "Change the heading"}); refusal != "" {
+			t.Fatalf("%s %s: %s", tc.tier, tc.user, refusal)
+		}
+		if len(*calls) != 1 {
+			t.Fatalf("%s %s: %d shape calls", tc.tier, tc.user, len(*calls))
+		}
+		r := (*calls)[0]
+		if r.Owner != siteTestHostOwner || r.User != tc.wantUser || r.Caller.Principal != tc.wantUser || r.Caller.Email != tc.user {
+			t.Errorf("%s %s: owner=%q user=%q caller=%q email=%q; want owner %s, user %q", tc.tier, tc.user, r.Owner, r.User, r.Caller.Principal, r.Caller.Email, siteTestHostOwner, tc.wantUser)
 		}
 	}
 }
