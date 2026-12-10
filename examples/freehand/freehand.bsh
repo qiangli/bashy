@@ -9,6 +9,12 @@
 #   freehand smoke [--shell both|bashy|gnu|PATH] [--json] [--] ARGS...
 #                                                      run three small real tasks under each shell;
 #                                                      ARGS (model, provider, key) go to Freehand
+#   freehand bench --tasks PATH_OR_DATASET [--n N] [--shell both|gnu|bashy] [--runs-dir DIR]
+#                  [--parallel P] [--bashy-linux FILE] [--json] [--] ARGS...
+#                                                      paired Harbor benchmark: the same tasks, model and settings
+#                                                      under the container's GNU bash and under bashy; names the
+#                                                      tasks that pass with gnu and fail with bashy (exit 1).
+#                                                      ARGS (-m MODEL, --ak KEY=VALUE, --ae KEY=VALUE) go to Harbor
 #   freehand --skill | --help
 #
 # Freehand gives a model one tool, bash, found by looking up `bash` on PATH.
@@ -17,7 +23,7 @@
 ~~~skill as guide
 ---
 name: freehand
-description: Run the Freehand agent harness (one bash tool, model-managed context) with bashy as its shell, and compare bashy with another bash under the same harness. Verbs run, shell, selftest (Freehand's offline tests under each shell, no model cost) and smoke (three small real tasks under each shell).
+description: Run the Freehand agent harness (one bash tool, model-managed context) with bashy as its shell, and compare bashy with another bash under the same harness. Verbs run, shell, selftest (Freehand's offline tests under each shell, no model cost), smoke (three small real tasks under each shell) and bench (the same Harbor tasks under the container's GNU bash and under bashy, paired).
 metadata:
   requires: "has=bashy"
 ---
@@ -38,6 +44,7 @@ bashy freehand shell                              # which bash Freehand will fin
 bashy freehand selftest                           # offline tests, both shells
 bashy freehand selftest --shell bashy --json
 bashy freehand smoke -- --provider openai-chat --api-base URL --api-key-env VAR --model NAME
+bashy freehand bench --tasks ./tasks --n 5 --bashy-linux ./bashy-linux-amd64 -- -m MODEL --ak KEY=VALUE
 ```
 
 - `--shell bashy` (default for run) uses the running bashy. `--shell gnu` uses
@@ -55,12 +62,76 @@ bashy freehand smoke -- --provider openai-chat --api-base URL --api-key-env VAR 
   permissions. Run tasks you do not trust in a container.
 - Freehand's settings and sessions stay in its own folder (`~/.freehand`);
   selftest and smoke use a separate folder under the bashy cache.
+- **bench** runs `harbor run` with Freehand's own Harbor adapter over the same
+  tasks, once per shell (gnu, then bashy), into `DIR/gnu` and `DIR/bashy`
+  (`--runs-dir`, default a dated folder under the bashy cache). It is a paired
+  comparison to find tasks that pass with one shell and fail with the other,
+  not a leaderboard run. It needs Docker (what Harbor uses) and costs model
+  tokens. See "Benchmark" below.
 - Output with `--json` is one JSON object per line.
+
+## Benchmark
+
+```sh
+bashy freehand bench --tasks PATH_OR_DATASET [--n N] [--shell both|gnu|bashy] \
+    [--runs-dir DIR] [--parallel P] [--bashy-linux FILE] [--json] [--] ARGS...
+```
+
+- `--tasks` is a folder of Harbor tasks (or one task) when the path exists,
+  otherwise a Harbor dataset such as `terminal-bench@2.0`. `--n` runs only the
+  first N tasks (Harbor's `--n-tasks`); both arms get the same flags, so the
+  same tasks. `--parallel` is Harbor's `--n-concurrent` (default 1).
+- gnu arm: the container's own `bash`, nothing changed.
+- bashy arm: a Linux bashy binary of the container's architecture is copied
+  into the task container as `/tmp/.fh-bashy-bin/bash`, and that folder is put
+  first on PATH for Freehand's runtime, so its `bash -lc COMMAND` is bashy.
+  Give the binary with `--bashy-linux FILE` or `BASHY_LINUX_BIN=FILE` (a
+  static `linux/amd64` or `linux/arm64` build, for example from
+  `bashy dag dist`). It must match the container's `uname -m`; the run says so
+  when it does not.
+- Every trial records the `bash --version` line seen inside the container, and
+  the report prints it per arm. A bashy arm whose container shell does not say
+  bashy fails that trial instead of reporting a false comparison.
+- Output: one line per task and arm (task, shell, passed or failed, seconds,
+  cost and tokens when Harbor has them, the trial folder), then the paired
+  counts pass/pass, pass/fail, fail/pass, fail/fail and the names of tasks that
+  pass under gnu and fail under bashy. The exit status is 1 when there is at
+  least one such task. A trial that errored (for example the model API was
+  unreachable) counts as failed and shows its error; read it before treating
+  the task as a shell difference. Harbor's own output goes to
+  `DIR/ARM/harbor.log`.
+
+Model settings are Harbor's agent flags, written after `--` exactly as for
+`harbor run`: `-m MODEL` is the model, each `--ak KEY=VALUE` sets one Freehand
+setting (`provider`, `api_base`, `api_key_env`, `reasoning_effort`, ...; an
+unknown key is ignored with a warning), `--ae KEY=VALUE` sets a variable in the
+container. The adapter fixes `auth` to the API key, so the key is read, inside
+the container, from the variable `api_key_env` names. The adapter does not
+copy your environment into the container, so bench copies that one variable
+from your shell into the container for the run (it is never written to a file
+or an argument list); export it before you run.
+
+For an OpenAI-compatible Chat Completions endpoint (model `zai.glm-5` on
+Amazon Bedrock, key in `AWS_BEDROCK_API_KEY`):
+
+```sh
+export AWS_BEDROCK_API_KEY=...
+bashy freehand bench --tasks ./tasks --n 5 --bashy-linux ./bashy-linux-amd64 -- \
+    -m zai.glm-5 \
+    --ak provider=openai-chat \
+    --ak api_base=https://bedrock-runtime.us-east-1.amazonaws.com/openai/v1 \
+    --ak api_key_env=AWS_BEDROCK_API_KEY
+```
+
+`provider` is `openai-chat` for Chat Completions (`openai-responses` and
+`anthropic` are the other two); `api_base` includes the version (`/v1`).
 
 ## Limits
 
 - Freehand does not start on native Windows; use WSL there.
 - selftest needs `git` and network access the first time.
+- bench needs Docker (or another Harbor environment named in ARGS, such as
+  `--env daytona`) and Python 3.12 or later for Harbor; uv provides it.
 ~~~
 
 ~~~pyproject as fh
@@ -71,6 +142,210 @@ requires-python = ">=3.10"
 dependencies = ["freehand-ai==0.1.5"]
 ~~~
 
+~~~python as py
+"""fh_bench: the Harbor agent and the result reader of `freehand bench`.
+
+Written out by freehand.bsh into its cache and run in a uv environment with Harbor
+(Python 3.12 or later) and Freehand. Two parts:
+
+  BenchFreehandAgent  Freehand's own Harbor adapter, plus: for bench_shell=bashy a bashy binary is
+                      copied into the task container and its folder, holding only `bash`, is put
+                      first on PATH for run.sh; the key variable named by api_key_env is passed
+                      from the host to the container; the `bash --version` line seen in the
+                      container is saved as shell.json in the trial's agent folder.
+  report              reads the trial folders under RUNS/ARM/*/* and prints the paired comparison.
+"""
+import json
+import os
+import shutil
+import struct
+import sys
+import tempfile
+from datetime import datetime
+from pathlib import Path
+
+SHIM_DIR = "/tmp/.fh-bashy-bin"
+ELF_MACHINE = {"x86_64": 0x3E, "amd64": 0x3E, "aarch64": 0xB7, "arm64": 0xB7}
+BINARY_FLAG = "--bashy-linux FILE (or BASHY_LINUX_BIN=FILE)"
+
+
+def elf_machine(path):
+    with open(path, "rb") as f:
+        head = f.read(20)
+    if len(head) < 20 or head[:4] != b"\x7fELF":
+        return None
+    return struct.unpack(("<" if head[5] == 1 else ">") + "H", head[18:20])[0]
+
+
+def make_agent():
+    """The Harbor agent class. Built in a function because the fence of a Bash# file holds only functions;
+    freehand.bsh appends `BenchFreehandAgent = make_agent()` and the main call when it writes this file out for Harbor."""
+    from freehand.integrations.harbor import FreehandAgent
+
+    class _EnvWith:
+        """The task environment, with fixed variables added to every command run through it."""
+
+        def __init__(self, env, extra):
+            self._env = env
+            self._extra = extra
+
+        def __getattr__(self, name):
+            return getattr(self._env, name)
+
+        async def exec(self, command, cwd=None, env=None, **kwargs):
+            return await self._env.exec(command, cwd=cwd, env={**(env or {}), **self._extra}, **kwargs)
+
+
+    class BenchFreehandAgent(FreehandAgent):
+        def __init__(self, *args, bench_shell="gnu", **kwargs):
+            super().__init__(*args, **kwargs)
+            self.bench_shell = str(bench_shell)
+            if self.bench_shell not in ("gnu", "bashy"):
+                raise ValueError(f"freehand bench: bench_shell is gnu or bashy, got {bench_shell!r}")
+
+        async def _install_bashy(self, environment):
+            raw = os.environ.get("FH_BENCH_BASHY_BIN", "")
+            src = Path(raw)
+            if not raw or not src.is_file():
+                raise RuntimeError(f"freehand bench: no bashy binary at {raw!r}; pass {BINARY_FLAG} naming a Linux bashy build")
+            arch = ((await environment.exec("uname -m")).stdout or "").strip()
+            have = elf_machine(src)
+            if have is None or ELF_MACHINE.get(arch) != have:
+                raise RuntimeError(
+                    f"freehand bench: {src} is not a Linux binary for this container ({arch or 'unknown architecture'}); "
+                    f"pass {BINARY_FLAG} naming a linux/{'arm64' if arch in ('aarch64', 'arm64') else 'amd64'} build")
+            with tempfile.TemporaryDirectory() as td:
+                staged = Path(td) / "bash"
+                shutil.copyfile(src, staged)
+                staged.chmod(0o755)
+                await environment.exec(f"rm -rf {SHIM_DIR} && mkdir -p {SHIM_DIR}")
+                await environment.upload_file(staged, f"{SHIM_DIR}/bash")
+            r = await environment.exec(f"chmod 755 {SHIM_DIR} {SHIM_DIR}/bash 2>/dev/null; test -x {SHIM_DIR}/bash")
+            if r.return_code != 0:
+                raise RuntimeError(f"freehand bench: could not make {SHIM_DIR}/bash executable in the container; "
+                                   "the task image must allow writing under /tmp for its agent user")
+            return SHIM_DIR
+
+        async def run(self, instruction, environment, context):
+            extra = {}
+            key = self.overrides.get("api_key_env")
+            if key and os.environ.get(str(key)):
+                extra[str(key)] = os.environ[str(key)]
+            if self.bench_shell == "bashy":
+                shim = await self._install_bashy(environment)
+                base = ((await environment.exec('printf %s "$PATH"')).stdout or "").strip()
+                extra["PATH"] = f"{shim}:{base}" if base else shim
+            seen = _EnvWith(environment, extra)
+            probe = await seen.exec("command -v bash; bash --version 2>&1 | head -n 1")
+            lines = [x.strip() for x in (probe.stdout or "").splitlines() if x.strip()]
+            where, version = (lines[0], lines[-1]) if len(lines) >= 2 else ("", " ".join(lines))
+            self.logs_dir.mkdir(parents=True, exist_ok=True)
+            (self.logs_dir / "shell.json").write_text(
+                json.dumps({"arm": self.bench_shell, "path": where, "version": version}) + "\n", encoding="utf-8")
+            is_bashy = "bashy" in version.lower()
+            if self.bench_shell == "bashy" and not is_bashy:
+                raise RuntimeError(f"freehand bench: the bashy arm found '{version or where or 'no bash'}' in the container, not bashy; "
+                                   f"check the binary given with {BINARY_FLAG}")
+            if self.bench_shell == "gnu" and is_bashy:
+                raise RuntimeError("freehand bench: the gnu arm found bashy as the container's bash; use a task image whose bash is GNU bash")
+            await super().run(instruction, seen, context)
+
+    return BenchFreehandAgent
+
+
+# ---------------------------------------------------------------- report
+def _seconds(d):
+    try:
+        a, b = (datetime.fromisoformat(d[k].replace("Z", "+00:00")) for k in ("started_at", "finished_at"))
+        return round((b - a).total_seconds(), 1)
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _trial(arm, rj):
+    d = json.loads(rj.read_text(encoding="utf-8"))
+    rewards = ((d.get("verifier_result") or {}).get("rewards")) or {}
+    reward = rewards.get("reward", next(iter(rewards.values()), None))
+    ctx = d.get("agent_result") or {}
+    exc = d.get("exception_info") or {}
+    shell = {}
+    try:
+        shell = json.loads((rj.parent / "agent" / "shell.json").read_text(encoding="utf-8"))
+    except Exception:  # noqa: BLE001
+        pass
+    return {"kind": "trial", "task": d.get("task_name") or rj.parent.name, "shell": arm,
+            "result": "passed" if reward is not None and reward >= 1 else "failed",
+            "reward": reward, "seconds": _seconds(d), "cost_usd": ctx.get("cost_usd"),
+            "input_tokens": ctx.get("n_input_tokens"), "output_tokens": ctx.get("n_output_tokens"),
+            "error": exc.get("exception_type"), "bash": shell.get("version"), "bash_path": shell.get("path"),
+            "trial_dir": str(rj.parent), "_at": d.get("finished_at") or ""}
+
+
+def report(runs, arms, as_json):
+    out, per = [], {}
+    for arm in arms:
+        found = sorted(Path(runs, arm).glob("*/*/result.json"))   # RUNS/ARM/JOB/TRIAL/result.json; the job's own is one level up
+        if not found:
+            print(f"freehand bench: no trial results under {Path(runs, arm)}; read {Path(runs, arm, 'harbor.log')} for the cause", file=sys.stderr)
+            sys.exit(2)
+        last = {}
+        for rj in found:
+            t = _trial(arm, rj)
+            if t["task"] not in last or t["_at"] >= last[t["task"]]["_at"]:
+                last[t["task"]] = t
+        per[arm] = last
+        out.append({"kind": "arm", "shell": arm, "tasks": len(last),
+                    "bash": next((t["bash"] for t in last.values() if t["bash"]), None)})
+    rows = [per[a][k] for k in sorted({k for a in arms for k in per[a]}) for a in arms if k in per[a]]
+    summary = {"kind": "summary", "pass_pass": 0, "pass_fail": 0, "fail_pass": 0, "fail_fail": 0,
+               "gnu_pass_bashy_fail": [], "gnu_fail_bashy_pass": [], "unpaired": []}
+    if "gnu" in per and "bashy" in per:
+        for k in sorted(set(per["gnu"]) | set(per["bashy"])):
+            g, b = per["gnu"].get(k), per["bashy"].get(k)
+            if g is None or b is None:
+                summary["unpaired"].append(k)
+                continue
+            gp, bp = g["result"] == "passed", b["result"] == "passed"
+            summary[("pass" if gp else "fail") + "_" + ("pass" if bp else "fail")] += 1
+            note = {"task": k, "gnu_error": g["error"], "bashy_error": b["error"], "gnu_trial": g["trial_dir"], "bashy_trial": b["trial_dir"]}
+            if gp and not bp:
+                summary["gnu_pass_bashy_fail"].append(note)
+            if bp and not gp:
+                summary["gnu_fail_bashy_pass"].append(note)
+    for r in rows:
+        r.pop("_at", None)
+    if as_json:
+        for r in out + rows + [summary]:
+            print(json.dumps(r))
+    else:
+        for a in out:
+            print(f"{a['shell']:<6} {a['tasks']} tasks, bash in container: {a['bash'] or 'not recorded'}")
+        for r in rows:
+            cost = f"${r['cost_usd']:.4f}" if r["cost_usd"] is not None else "-"
+            tok = f"in={r['input_tokens']} out={r['output_tokens']}" if r["input_tokens"] is not None else "-"
+            err = f"  error={r['error']}" if r["error"] else ""
+            secs = f"{r['seconds']}s" if r["seconds"] is not None else "-"
+            print(f"{r['task']}  {r['shell']:<6} {r['result']:<6} {secs}  {cost}  {tok}  {r['trial_dir']}{err}")
+        if "gnu" in per and "bashy" in per:
+            s = summary
+            print(f"paired: pass/pass {s['pass_pass']}, pass/fail {s['pass_fail']}, fail/pass {s['fail_pass']}, fail/fail {s['fail_fail']}"
+                  "  (gnu/bashy)")
+            for key, title in (("gnu_pass_bashy_fail", "pass under gnu, fail under bashy"), ("gnu_fail_bashy_pass", "fail under gnu, pass under bashy")):
+                for n in s[key]:
+                    errs = ", ".join(f"{a} error {n[a + '_error']}" for a in ("gnu", "bashy") if n[a + "_error"])
+                    print(f"{title}: {n['task']}" + (f"  ({errs}; read it before blaming the shell)" if errs else "") + f"  {n['bashy_trial']}")
+            if s["unpaired"]:
+                print("not run in both arms: " + ", ".join(s["unpaired"]))
+    return 1 if summary["gnu_pass_bashy_fail"] else 0
+
+
+def main():
+    if len(sys.argv) >= 4 and sys.argv[1] == "report":
+        return report(sys.argv[2], sys.argv[3].split(","), len(sys.argv) > 4 and sys.argv[4] == "json")
+    print("usage: fh_bench.py report RUNS_DIR ARM[,ARM] [json]", file=sys.stderr)
+    return 2
+~~~
+
 set -euo pipefail
 export BASHY_HINTS=off
 
@@ -79,7 +354,7 @@ DEFAULT_REF=c6cf586ae2cf9819b6ac9084a6e5b9c9339fef23
 CACHE="${BASHY_FREEHAND_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/bashy/freehand}"
 
 fail() { echo "$PROG: $1" >&2; exit "${2:-1}"; }
-usage() { sed -n '2,15p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,/^$/p' "${BASH_SOURCE[0]}" | sed '$d; s/^# \{0,1\}//'; }
 run_uv() { if command -v uv >/dev/null 2>&1; then uv "$@"; else "$(bashy_bin)" uv "$@"; fi; }
 
 bashy_bin() {
@@ -136,6 +411,21 @@ freehand_run() {  # SHELLNAME ARGS...
     dir=$(shim "$name")
     proj=$(project)
     PATH="$dir:$PATH" run_uv run -q --project "$proj" freehand "$@"
+}
+
+# Harbor needs Python 3.12 or later and the file's one fenced project asks for
+# 3.10 (a Bash# file takes one pyproject fence), so bench gets its own
+# environment from uv, pinned to the versions the adapter was read against.
+BENCH_UV=(--no-project --python '>=3.12' --with harbor==0.28.0 --with freehand-ai==0.1.5)
+
+# bench_module writes the fenced Python (the Harbor agent and the reader) to the
+# cache and prints its folder, which goes on PYTHONPATH for Harbor.
+bench_module() {
+    local dir="$CACHE/bench-py"
+    mkdir -p "$dir"
+    { sed -n '/^~~~python as py$/,/^~~~$/p' "${BASH_SOURCE[0]}" | sed '1d;$d'
+      printf '\nBenchFreehandAgent = make_agent()\n\nif __name__ == "__main__":\n    sys.exit(main())\n'; } >"$dir/fh_bench.py"
+    printf '%s\n' "$dir"
 }
 
 json_str() { printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'; }
@@ -223,6 +513,75 @@ cmd_smoke() {  # SHELLSEL JSON ARGS...
     return "$rc"
 }
 
+cmd_bench() {  # ARGS of the bench verb, as typed
+    local tasks= n= sel=both runs= par=1 bin=${BASHY_LINUX_BIN:-} json=false
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --tasks) [ $# -ge 2 ] || fail "--tasks needs a folder of Harbor tasks or a dataset such as terminal-bench@2.0" 2; tasks=$2; shift 2 ;;
+            --tasks=*) tasks=${1#*=}; shift ;;
+            --n) [ $# -ge 2 ] || fail "--n needs a number of tasks" 2; n=$2; shift 2 ;;
+            --n=*) n=${1#*=}; shift ;;
+            --shell) [ $# -ge 2 ] || fail "--shell needs both, gnu or bashy" 2; sel=$2; shift 2 ;;
+            --shell=*) sel=${1#*=}; shift ;;
+            --runs-dir) [ $# -ge 2 ] || fail "--runs-dir needs a folder" 2; runs=$2; shift 2 ;;
+            --runs-dir=*) runs=${1#*=}; shift ;;
+            --parallel) [ $# -ge 2 ] || fail "--parallel needs a number" 2; par=$2; shift 2 ;;
+            --parallel=*) par=${1#*=}; shift ;;
+            --bashy-linux) [ $# -ge 2 ] || fail "--bashy-linux needs the path of a Linux bashy binary" 2; bin=$2; shift 2 ;;
+            --bashy-linux=*) bin=${1#*=}; shift ;;
+            --json) json=true; shift ;;
+            --) shift; break ;;
+            *) fail "bench does not take '$1'; put model settings after --, for example: bashy freehand bench --tasks ./tasks -- -m MODEL --ak provider=openai-chat" 2 ;;
+        esac
+    done
+    [ -n "$tasks" ] || fail "bench needs --tasks; run: bashy freehand bench --tasks ./tasks --n 5 --bashy-linux ./bashy-linux-amd64 -- -m MODEL" 2
+    case "$sel" in both|gnu|bashy) ;; *) fail "bench --shell takes both, gnu or bashy; got '$sel'" 2 ;; esac
+    case "$n" in ''|*[!0-9]*) [ -z "$n" ] || fail "--n takes a whole number; got '$n'" 2 ;; esac
+    case "$par" in ''|*[!0-9]*|0) fail "--parallel takes a whole number of 1 or more; got '$par'" 2 ;; esac
+    case "$sel" in
+        both|bashy)
+            [ -n "$bin" ] || fail "the bashy arm needs a Linux bashy binary; pass --bashy-linux FILE (or set BASHY_LINUX_BIN=FILE); build one with: bashy dag dist" 2
+            [ -f "$bin" ] || fail "--bashy-linux $bin is not a file; pass --bashy-linux with the path of a linux/amd64 or linux/arm64 bashy build" 2
+            case "$bin" in /*) ;; *) bin=$PWD/$bin ;; esac ;;
+    esac
+    local a k
+    for a in "$@"; do
+        case "$a" in
+            api_key_env=*|*=api_key_env=*) ;;
+            *) continue ;;
+        esac
+        k=${a#*api_key_env=}
+        [ -n "${!k:-}" ] || fail "the key variable $k is not set in this shell; run: export $k=YOUR_KEY and run bench again" 2
+    done
+
+    local mod name dir rc=0 flag status
+    mod=$(bench_module)
+    [ -n "$runs" ] || runs="$CACHE/bench/$(date +%Y%m%d-%H%M%S)"
+    case "$runs" in /*) ;; *) runs=$PWD/$runs ;; esac
+    if [ -e "$tasks" ]; then flag=--path; else flag=--dataset; fi
+    for name in $(arms "$sel"); do
+        dir="$runs/$name"
+        [ ! -e "$dir" ] || fail "$dir already exists; pass --runs-dir with a new folder (for example --runs-dir $runs-2) and run again" 2
+    done
+    for name in $(arms "$sel"); do
+        dir="$runs/$name"
+        mkdir -p "$dir"
+        echo "$PROG: bench $name arm, output in $dir (harbor log: $dir/harbor.log)" >&2
+        status=0
+        PYTHONPATH="$mod${PYTHONPATH:+:$PYTHONPATH}" FH_BENCH_BASHY_BIN="$bin" \
+            run_uv run -q "${BENCH_UV[@]}" harbor run \
+            -a fh_bench:BenchFreehandAgent "$flag" "$tasks" ${n:+--n-tasks "$n"} \
+            --n-concurrent "$par" --jobs-dir "$dir" --job-name run --yes \
+            --ak "bench_shell=$name" "$@" >"$dir/harbor.log" 2>&1 || status=$?
+        [ "$status" -eq 0 ] || echo "$PROG: harbor exited $status for the $name arm; read $dir/harbor.log" >&2
+    done
+    local ofmt=text csv=$sel
+    [ "$sel" != both ] || csv=gnu,bashy
+    [ "$json" = true ] && ofmt=json
+    run_uv run -q "${BENCH_UV[@]}" python "$mod/fh_bench.py" report "$runs" "$csv" "$ofmt" || rc=$?
+    return "$rc"
+}
+
 case "${OS:-}${OSTYPE:-}" in
     *Windows_NT*|*msys*|*cygwin*)
         fail "Freehand does not start on native Windows yet; run this inside WSL: wsl -- bashy freehand ..." 2 ;;
@@ -231,6 +590,7 @@ esac
 verb=run sel= ref=$DEFAULT_REF json=false
 case "${1:-}" in
     shell|selftest|smoke) verb=$1; shift ;;
+    bench) shift; cmd_bench "$@"; exit $? ;;
     --skill) sed -n '/^~~~skill as guide$/,/^~~~$/p' "${BASH_SOURCE[0]}" | sed '1d;$d'; exit 0 ;;
     -h|--help|help) usage; exit 0 ;;
 esac
