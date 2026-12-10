@@ -46,7 +46,7 @@ console the owner needs nothing more; a standalone server signs in with
 ~~~
 fail() { printf 'artisan: %s\n' "$1" >&2; exit 1; }
 runner=${BASH:-${BASHY_SELF:-bashy}}
-files=(README.md artisan.bsh go.mod shaped.json site.json starter.yaml spec/dag.md spec/CONTRACT.md spec/features.yaml
+files=(README.md artisan.bsh go.mod contract.bsh checks/go.bsh shaped.json site.json starter.yaml spec/dag.md spec/CONTRACT.md spec/features.yaml
     cmd/server/main.go cmd/server/agent.go cmd/server/facets.go cmd/server/main_test.go
     cmd/server/cli_test.go cmd/server/facets_test.go
     cmd/server/pages.html cmd/server/studio.json cmd/server/facets.json)
