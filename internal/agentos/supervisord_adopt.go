@@ -109,18 +109,6 @@ func ownLookalike(command string, argv []string, self, bashyHome string) bool {
 	return effectiveBashyHome(home) == effectiveBashyHome(bashyHome)
 }
 
-// effectiveBashyHome resolves an unset BASHY_HOME to the default ~/.bashy.
-func effectiveBashyHome(v string) string {
-	if v = strings.TrimSpace(v); v == "" {
-		h, err := os.UserHomeDir()
-		if err != nil {
-			h = os.TempDir()
-		}
-		v = filepath.Join(h, ".bashy")
-	}
-	return filepath.Clean(v)
-}
-
 // replaceLookalikes stops every process that listens on u's declared tcp
 // ports and is provably u's own orphan, returning one line per process.
 func replaceLookalikes(u fleet.Service, self, bashyHome string) []string {

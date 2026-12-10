@@ -264,3 +264,15 @@ func rememberGatewayInput(task, key string, in yokemcp.RunToolInput, digest stri
 	}
 	return err
 }
+
+// effectiveBashyHome resolves an unset BASHY_HOME to the default ~/.bashy.
+func effectiveBashyHome(v string) string {
+	if v = strings.TrimSpace(v); v == "" {
+		h, err := os.UserHomeDir()
+		if err != nil {
+			h = os.TempDir()
+		}
+		v = filepath.Join(h, ".bashy")
+	}
+	return filepath.Clean(v)
+}
