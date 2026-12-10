@@ -593,7 +593,8 @@ func TestGitUnimplementedVerbsError(t *testing.T) {
 		buf := &bytes.Buffer{}
 		root.SetOut(buf)
 		root.SetErr(buf)
-		root.SetArgs(args)
+		// Cobra interprets nil as os.Args[1:]. Bare git has an empty argv.
+		root.SetArgs(append([]string{}, args...))
 		err := root.Execute()
 		return buf.String(), err
 	}
