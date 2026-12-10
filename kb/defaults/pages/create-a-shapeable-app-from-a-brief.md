@@ -4,17 +4,18 @@ seq: 90
 form: page
 type: runbook
 title: Create a shapeable app from a brief that works out of the box like the starters
-description: 'Turn a short brief into a shapeable app with bashy as the only tool, in one pass and with few questions: answer five questions from the brief, meet the starter bar (content as data, a JSON view for agents, retry-safe API routes, dhnt.order/v1 receipts, a protected owner side, a CLI verb for every operation so MCP comes with it, tests, sample content so it works on install), copy the nearest starter (artisan, professional, storefront, household, club) or start from bashy app new, verify each item, report the choices — WHEN a person or their agent asks for a new app, site, tool, sign-up sheet, booking or ordering page, group app or business app (keywords: new app, create app, starter, scaffold, shapeable, shaped app, app new, shape wish, source, install, cli parity, mcp, receipt, agent-first, out of the box, rod not fish)'
+description: 'Turn a short brief into a shapeable app with bashy as the only tool, in one pass and with few questions: answer five questions from the brief, meet the starter bar (content as data, a JSON view for agents, CRUD per record kind checked by the caller's facet, dhnt.order/v1 receipts, every facet declared with the unused ones dormant and activated by one wish, Today rows per facet, a CLI verb for every operation so MCP comes with it, tests, sample content so it works on install), copy the nearest starter (artisan, professional, storefront, household, club) or start from bashy app new, verify each item, report the choices — WHEN a person or their agent asks for a new app, site, tool, sign-up sheet, booking or ordering page, group app or business app (keywords: new app, create app, starter, scaffold, shapeable, shaped app, app new, shape wish, source, install, cli parity, mcp, receipt, agent-first, out of the box, rod not fish)'
 tags:
     - shaping
     - apps
     - starters
     - agent-first
-status: candidate
-evidence: '2026-12-09: five starters built to this bar in bashy examples (artisan, professional, storefront, household, club; bashy 4eb62e89, 178f7d32, ae21787f, 1d7bb26d), each with a CLI test through every verb; commands checked against bashy --help (app new, app add, shape wish/diff/preview/approve, commands add, <starter> source).'
+status: validated
+evidence: '2026-12-09 Sprint 823 B3: a fresh agent with no other context built a community-garden volunteer-shift app from a one-line brief using only this page (route B, club copy), facet blueprint with a dormant lead group, records API, Today rows; every step-4 check passed (8 N/A). Its findings were fixed the same day (bashy 3541866e): source copies README and command, commands add synopsis, shape status --user, both retry-id styles, facet checks via standalone visitor and facet tests, BASHY_HOME not HOME in CLI tests.'
 source:
     tool: claude-b7b0218e
 created: "2026-12-09T23:56:46Z"
+updated: "2026-12-10T03:49:16Z"
 ---
 
 Goal: any bashy user, through their agent, turns a brief ("a sign-up sheet for our picnic", "an app for my tutoring", "a shared app for our band") into a shapeable app: it runs on the owner's host, people see it as pages, agents use it through a command (and so through MCP), and the owner keeps changing it by shaping. bashy is the whole tool: every step below is a bashy command.
