@@ -531,6 +531,7 @@ cmd_bench() {  # ARGS of the bench verb, as typed
             --bashy-linux=*) bin=${1#*=}; shift ;;
             --json) json=true; shift ;;
             --) shift; break ;;
+            -h|--help|help) usage; exit 0 ;;
             *) fail "bench does not take '$1'; put model settings after --, for example: bashy freehand bench --tasks ./tasks -- -m MODEL --ak provider=openai-chat" 2 ;;
         esac
     done
