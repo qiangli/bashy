@@ -59,5 +59,32 @@ class OfflineGoTests(unittest.TestCase):
                     runner.offline_go()
 
 
+class WhiteboardRunnerTests(unittest.TestCase):
+    def test_whiteboard_browser_runner_exists_and_uses_barrier(self):
+        path = Path(runner.ROOT) / "examples/whiteboard/browser-test.mjs"
+        self.assertTrue(path.is_file(), "whiteboard browser runner must exist (deleted by 93a5de97)")
+        src = path.read_text()
+        self.assertIn("barrier.mjs", src)
+        self.assertIn("hold('whiteboard'", src)
+        self.assertIn("/whiteboard/api/state?id=e2e", src)
+
+    def test_node_below_20_blocks_with_fix_line(self):
+        def fake_command(argv, **kwargs):
+            if argv[:2] == ["node", "--version"]:
+                return subprocess.CompletedProcess(argv, 0, "v18.19.0\n")
+            raise AssertionError("unexpected command " + str(argv))
+        with mock.patch.object(runner, "command", side_effect=fake_command):
+            with self.assertRaisesRegex(runner.Blocked, "Node >=20 required.*install Node 20"):
+                runner.node_major()
+
+    def test_node_at_least_20_passes(self):
+        def fake_command(argv, **kwargs):
+            if argv[:2] == ["node", "--version"]:
+                return subprocess.CompletedProcess(argv, 0, "v22.3.0\n")
+            raise AssertionError("unexpected command " + str(argv))
+        with mock.patch.object(runner, "command", side_effect=fake_command):
+            self.assertEqual(runner.node_major(), 22)
+
+
 if __name__ == "__main__":
     unittest.main()

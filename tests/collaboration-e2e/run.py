@@ -67,9 +67,24 @@ def offline_go():
     raise Blocked("Go 1.27+ required offline; no usable local or cached toolchain")
 
 
+def node_major():
+    try:
+        out = command(["node", "--version"], capture_output=True, text=True).stdout.strip()
+    except (OSError, subprocess.CalledProcessError) as exc:
+        raise Blocked("Node >=20 required; node --version failed; install Node 20+ (https://nodejs.org/) and ensure node is on PATH") from exc
+    match = re.fullmatch(r"v(\d+)\.(\d+)\.(\d+)", out)
+    if not match:
+        raise Blocked(f"Node >=20 required; found {out!r}; install Node 20+ (https://nodejs.org/) and ensure node is on PATH")
+    major = int(match.group(1))
+    if major < 20:
+        raise Blocked(f"Node >=20 required; found {out!r}; install Node 20+ (https://nodejs.org/) and ensure node is on PATH")
+    return major
+
+
 def preflight():
     for program in ("bashy", "node", "python3"):
         require(shutil.which(program), program + " unavailable")
+    node_major()
     go_binary = offline_go()
     playwright = os.environ.get("PLAYWRIGHT_MODULE")
     require(playwright and Path(playwright).is_file(), "PLAYWRIGHT_MODULE must name an existing Playwright module")
@@ -118,7 +133,8 @@ def probe(endpoint, name):
     if name == "matrix":
         ensure("versions" in data, "Matrix versions response invalid")
     elif name == "whiteboard":
-        ensure(len(data.get("strokes", [])) == 1, "whiteboard persisted stroke unavailable")
+        ensure(data.get("id") == "e2e" and len(data.get("notes", [])) == 1,
+               "whiteboard persisted board unavailable; check desk board e2e notes")
     else:
         ensure(data.get("phase") == "closed", "brainstorm closed session unavailable")
 
