@@ -1,0 +1,127 @@
+// Copyright (c) 2026 qiangli
+// See LICENSE for licensing information
+
+// Command runner runs the hosted-starters scenario once on a claimed Linux
+// gate lane (Sprint 824 S11): one disposable container from the locked base
+// image, networking off, the candidate binaries and the bashy source mounted
+// read-only. It records the image identity, binary hashes and the raw
+// scenario log as evidence, and fails unless the scenario passed.
+//
+//	HSE_GATE=1 HSE_BIN=DIR go run ./cmd/runner -evidence FILE
+//
+// HSE_BIN holds linux builds of bashy, outpost, delegate (yoke ./delegate),
+// scenario and codex (this module's cmd/scenario and cmd/codex).
+package main
+
+import (
+	"bufio"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"time"
+)
+
+const pass = "PASS hosted starters across vendors"
+
+func fail(format string, args ...any) {
+	fmt.Fprintf(os.Stderr, "runner: "+format+"\n", args...)
+	os.Exit(1)
+}
+
+func sum(path string) string {
+	f, err := os.Open(path)
+	if err != nil {
+		fail("%v", err)
+	}
+	defer f.Close()
+	h := sha256.New()
+	_, _ = io.Copy(h, f)
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+func main() {
+	evidence := flag.String("evidence", "", "a new raw log file")
+	flag.Parse()
+	if runtime.GOOS != "linux" || os.Getenv("HSE_GATE") != "1" || *evidence == "" {
+		fail("run on a claimed Linux gate lane: HSE_GATE=1 HSE_BIN=DIR go run ./cmd/runner -evidence FILE")
+	}
+	here, _ := os.Getwd()
+	root := filepath.Clean(filepath.Join(here, "..", ".."))
+	lock := map[string]string{}
+	raw, err := os.ReadFile(filepath.Join(root, "tools/bashy-build/image.lock"))
+	if err != nil {
+		fail("read the image lock: %v (run from bashy/tests/hosted-starters-e2e)", err)
+	}
+	sc := bufio.NewScanner(strings.NewReader(string(raw)))
+	for sc.Scan() {
+		if k, v, ok := strings.Cut(sc.Text(), "="); ok && !strings.HasPrefix(k, "#") {
+			lock[k] = v
+		}
+	}
+	if err := os.MkdirAll(filepath.Dir(*evidence), 0o755); err != nil {
+		fail("%v", err)
+	}
+	log, err := os.OpenFile(*evidence, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
+	if err != nil {
+		fail("evidence must be a new file: %v", err)
+	}
+	defer log.Close()
+	record := func(format string, args ...any) {
+		line := fmt.Sprintf(format, args...)
+		fmt.Fprintln(log, line)
+		fmt.Println(line)
+	}
+	image := lock["base_image"]
+	out, err := exec.Command("bashy", "oci", "image", "inspect", "--format", "{{.Digest}} {{.Id}}", image).Output()
+	info := strings.Fields(string(out))
+	if err != nil || len(info) != 2 || info[0] != lock["base_digest"] {
+		fail("the cached base image %s differs from image.lock (%v %q)", image, err, out)
+	}
+	record("image %s %s", image, strings.Join(info, " "))
+	bin, err := filepath.Abs(os.Getenv("HSE_BIN"))
+	if err != nil || bin == "" {
+		fail("set HSE_BIN to the folder of candidate binaries")
+	}
+	goroot, err := exec.Command("go", "env", "GOROOT").Output()
+	if err != nil {
+		fail("go env GOROOT: %v", err)
+	}
+	git, err := exec.LookPath("git")
+	if err != nil {
+		fail("the gate lane needs a git compatible with the Ubuntu base")
+	}
+	mounts := map[string]string{"/bashy-src": root, "/go": strings.TrimSpace(string(goroot)), "/tools/git": git}
+	for _, tool := range []string{"bashy", "outpost", "delegate", "scenario", "codex"} {
+		p := filepath.Join(bin, tool)
+		record("%s sha256=%s", tool, sum(p))
+		mounts["/tools/"+tool] = p
+	}
+	nonce := make([]byte, 6)
+	_, _ = rand.Read(nonce)
+	name := "hosted-starters-" + hex.EncodeToString(nonce)
+	argv := []string{"oci", "run", "--rm", "--name", name, "--pull=never", "--network=none", "--cap-drop=all",
+		"--security-opt=no-new-privileges", "--cpus=4", "--entrypoint=/tools/scenario", "-w", "/tmp"}
+	for dest, src := range mounts {
+		argv = append(argv, "-v", src+":"+dest+":ro")
+	}
+	argv = append(argv, info[1])
+	cmd := exec.Command("bashy", argv...)
+	cmd.Stdout, cmd.Stderr = log, log
+	start := time.Now()
+	runErr := cmd.Run()
+	_ = exec.Command("bashy", "oci", "rm", "-f", "--ignore", name).Run()
+	record("scenario took %s", time.Since(start).Round(time.Second))
+	body, _ := os.ReadFile(*evidence)
+	if runErr != nil || !strings.Contains(string(body), "\n"+pass+"\n") {
+		fail("scenario failed (%v); see %s", runErr, *evidence)
+	}
+	fmt.Printf("%s; evidence %s\n", pass, *evidence)
+}
