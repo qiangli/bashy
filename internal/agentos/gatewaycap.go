@@ -119,6 +119,20 @@ func WithGatewayCaller(ctx context.Context, ref string) context.Context {
 	return context.WithValue(ctx, gatewayCallerKey{}, ref)
 }
 
+type gatewayOriginKey struct{}
+
+// withGatewayOrigin marks ctx as running a gateway call. Only a cap set on
+// such a ctx crosses execve (gatewayCapEnv); a local @guard or @effects cap
+// stays in-process, where its vouches live.
+func withGatewayOrigin(ctx context.Context) context.Context {
+	return context.WithValue(ctx, gatewayOriginKey{}, true)
+}
+
+func gatewayOrigin(ctx context.Context) bool {
+	v, _ := ctx.Value(gatewayOriginKey{}).(bool)
+	return v
+}
+
 // GatewayCallerFrom returns the gateway caller reference on ctx, if any.
 func GatewayCallerFrom(ctx context.Context) (string, bool) {
 	v, ok := ctx.Value(gatewayCallerKey{}).(string)
@@ -225,7 +239,7 @@ func gatewayCapMiddleware(envCap *GatewayCap) func(interp.ExecHandlerFunc) inter
 			if !capped || len(args) == 0 {
 				return next(ctx, args)
 			}
-			ctx = advice.WithCap(ctx, g.Cap)
+			ctx = withGatewayOrigin(advice.WithCap(ctx, g.Cap))
 			if g.Caller != "" {
 				ctx = WithGatewayCaller(ctx, g.Caller)
 			}
@@ -265,7 +279,10 @@ func gatewayEffectiveCap(ctx context.Context, envCap *GatewayCap) (GatewayCap, b
 	if envCap != nil {
 		g, capped = *envCap, true
 	}
-	if ctxCap, ok := advice.CapFrom(ctx); ok {
+	// A local @guard/@effects cap is enforced (with its vouches) by the
+	// shell's own cap handler; this gate takes a ctx cap only from a gateway
+	// call, so it never refuses what an author's declaration vouched for.
+	if ctxCap, ok := advice.CapFrom(ctx); ok && (capped || gatewayOrigin(ctx)) {
 		if capped {
 			g.Cap = g.Cap.Intersect(ctxCap)
 		} else {

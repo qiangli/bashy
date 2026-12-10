@@ -242,7 +242,7 @@ func (p *gatewayPlan) run(ctx context.Context, in yokemcp.RunToolInput) (yokemcp
 		return yokemcp.RunToolOutput{}, err
 	}
 	ctx = context.WithValue(ctx, gatewayPlanKey{}, p)
-	ctx = advice.WithCap(advice.WithVouch(ctx, effects), cap)
+	ctx = withGatewayOrigin(advice.WithCap(advice.WithVouch(ctx, effects), cap))
 	var out, errout bytes.Buffer
 	opts := []interp.RunnerOption{interp.Env(expand.ListEnviron("PATH=")), interp.StdIO(strings.NewReader(in.Stdin), &out, &errout), interp.ExecHandlers(dag.CapExecHandler(), p.dispatch(in))}
 	if in.Dir != "" {
@@ -376,7 +376,7 @@ func gatewayTypedHint(group string, argv []string) string {
 // process, where every bashy entry point checks itself against it (S2).
 func gatewayCapEnv(ctx context.Context) []string {
 	cap, ok := advice.CapFrom(ctx)
-	if !ok {
+	if !ok || !gatewayOrigin(ctx) {
 		return nil
 	}
 	caller, _ := GatewayCallerFrom(ctx)
