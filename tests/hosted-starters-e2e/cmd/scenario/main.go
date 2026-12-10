@@ -225,12 +225,12 @@ func main() {
 	for app := range mcpPorts {
 		run("bashy", "--bashsharp", filepath.Join(src, "examples", app, app+".bsh"), "install")
 	}
-	start("bashy", "app", "serve", "--port", "22749")
-	ready(console)
 	// The console is one outpost app, "apps": the console trusts the stamps
 	// outpost signs for it, so each caller reaches an app as its facet. Each
 	// app's site MCP is its own mount.
 	run("outpost", "apps", "add", "apps", "--url", "http://"+console, "--require-login", "--trust-cloud-identity")
+	start("bashy", "app", "serve", "--port", "22749")
+	ready(console)
 	for app, port := range mcpPorts {
 		run("outpost", "apps", "add", app, "--url", "http://"+console+"/"+app, "--require-login",
 			"--trust-cloud-identity", "--mcp-port", port)
