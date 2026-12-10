@@ -1,0 +1,260 @@
+#!/usr/bin/env -S bashy --bashsharp
+# freehand: run the Freehand agent harness with bashy as its one tool, and
+# compare bashy with another bash under it.
+#
+#   freehand [--shell bashy|gnu|PATH] [--] ARGS...     run Freehand; ARGS go to it unchanged
+#   freehand shell [--shell bashy|gnu|PATH]            print the bash Freehand will find, and its version
+#   freehand selftest [--shell both|bashy|gnu|PATH] [--ref COMMIT] [--json]
+#                                                      run Freehand's own offline tests under each shell
+#   freehand smoke [--shell both|bashy|gnu|PATH] [--json] [--] ARGS...
+#                                                      run three small real tasks under each shell;
+#                                                      ARGS (model, provider, key) go to Freehand
+#   freehand --skill | --help
+#
+# Freehand gives a model one tool, bash, found by looking up `bash` on PATH.
+# This command puts the chosen shell first on PATH and changes nothing else.
+
+~~~skill as guide
+---
+name: freehand
+description: Run the Freehand agent harness (one bash tool, model-managed context) with bashy as its shell, and compare bashy with another bash under the same harness. Verbs run, shell, selftest (Freehand's offline tests under each shell, no model cost) and smoke (three small real tasks under each shell).
+metadata:
+  requires: "has=bashy"
+---
+# freehand: an agent harness whose only tool is the shell
+
+Freehand (github.com/microsoft/FreeHand, MIT) gives a model one tool, `bash`.
+It finds the shell by looking up `bash` on PATH and runs every command as
+`bash -lc COMMAND`. This command puts a shell of your choice first on PATH as
+`bash` and then runs Freehand; nothing else is changed. Freehand itself is
+declared in the fenced project below and is installed on first use.
+
+## Usage
+
+```sh
+bashy freehand -p "fix the failing test"          # Freehand, bashy as its shell
+bashy freehand --shell gnu -p "fix the failing test"
+bashy freehand shell                              # which bash Freehand will find
+bashy freehand selftest                           # offline tests, both shells
+bashy freehand selftest --shell bashy --json
+bashy freehand smoke -- --provider openai-chat --api-base URL --api-key-env VAR --model NAME
+```
+
+- `--shell bashy` (default for run) uses the running bashy. `--shell gnu` uses
+  the first `bash` on PATH that is not bashy. `--shell PATH` uses that file.
+  `both` (default for selftest and smoke) runs gnu, then bashy.
+- **selftest** fetches Freehand's source at a pinned commit (`--ref` changes
+  it) and runs its core offline suite, which scripts the model APIs and costs
+  nothing. It prints one line per shell: tests passed, failed, skipped. It
+  exits 1 when a test fails under bashy that passes under the other shell, and
+  names each such test.
+- **smoke** runs three small tasks in fresh temporary folders (write a file,
+  fix a script, count with a pipeline) and checks each result itself. Model
+  settings are Freehand's own arguments after `--`. It costs model tokens.
+- Freehand has no sandbox and asks before nothing: its commands run with your
+  permissions. Run tasks you do not trust in a container.
+- Freehand's settings and sessions stay in its own folder (`~/.freehand`);
+  selftest and smoke use a separate folder under the bashy cache.
+- Output with `--json` is one JSON object per line.
+
+## Limits
+
+- Freehand does not start on native Windows; use WSL there.
+- selftest needs `git` and network access the first time.
+~~~
+
+~~~pyproject as fh
+[project]
+name = "freehand-on-bashy"
+version = "0.1.0"
+requires-python = ">=3.10"
+dependencies = ["freehand-ai==0.1.5"]
+~~~
+
+set -euo pipefail
+export BASHY_HINTS=off
+
+PROG=freehand
+DEFAULT_REF=c6cf586ae2cf9819b6ac9084a6e5b9c9339fef23
+CACHE="${BASHY_FREEHAND_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/bashy/freehand}"
+
+fail() { echo "$PROG: $1" >&2; exit "${2:-1}"; }
+usage() { sed -n '2,15p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
+run_uv() { if command -v uv >/dev/null 2>&1; then uv "$@"; else "$(bashy_bin)" uv "$@"; fi; }
+
+bashy_bin() {
+    local b=${BASHY_SELF:-${BASHY_BIN:-}}
+    [ -n "$b" ] || b=$(command -v bashy || true)
+    [ -n "$b" ] || fail "cannot find the bashy binary; set BASHY_BIN=/path/to/bashy and run again"
+    printf '%s\n' "$b"
+}
+
+is_bashy() { "$1" --version 2>/dev/null | head -1 | grep -q bashy; }
+
+# gnu_bin prints the first bash on PATH that is not bashy.
+gnu_bin() {
+    local dir cand IFS=:
+    for dir in $PATH; do
+        cand="$dir/bash"
+        if [ -x "$cand" ] && ! is_bashy "$cand"; then printf '%s\n' "$cand"; return 0; fi
+    done
+    fail "no bash other than bashy is on PATH; pass --shell /path/to/bash and run again"
+}
+
+# shell_path NAME prints the executable for bashy, gnu or a path.
+shell_path() {
+    case "$1" in
+        bashy) bashy_bin ;;
+        gnu) gnu_bin ;;
+        */*) [ -x "$1" ] || fail "--shell $1 is not an executable file; give the full path of a bash"; printf '%s\n' "$1" ;;
+        *) fail "--shell takes bashy, gnu, both or a path; got '$1'" 2 ;;
+    esac
+}
+
+# shim NAME makes a folder holding only `bash`, linked to the chosen shell,
+# and prints the folder.
+shim() {
+    local target dir
+    target=$(shell_path "$1")
+    dir="$CACHE/shim/$(printf '%s' "$target" | cksum | cut -d' ' -f1)"
+    mkdir -p "$dir"
+    ln -sf "$target" "$dir/bash"
+    printf '%s\n' "$dir"
+}
+
+shell_version() { "$(shim "$1")/bash" --version 2>/dev/null | head -1; }
+
+# project prints the folder of the fenced pyproject, where uv keeps the
+# environment that holds Freehand.
+project() {
+    file := fh.run("python", "-c", "import os; print(os.environ['BASHPP_FENCE_FILE'])")
+    printf '%s\n' "${file%/*}"
+}
+
+freehand_run() {  # SHELLNAME ARGS...
+    local name=$1 dir proj; shift
+    dir=$(shim "$name")
+    proj=$(project)
+    PATH="$dir:$PATH" run_uv run -q --project "$proj" freehand "$@"
+}
+
+json_str() { printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'; }
+
+arms() {  # both|NAME -> names, one per line
+    if [ "$1" = both ]; then printf 'gnu\nbashy\n'; else printf '%s\n' "$1"; fi
+}
+
+cmd_shell() {
+    local name=$1 dir
+    dir=$(shim "$name")
+    printf '%s\n%s\n' "$(PATH="$dir:$PATH" command -v bash)" "$(shell_version "$name")"
+}
+
+cmd_selftest() {  # SHELLSEL REF JSON
+    local sel=$1 ref=$2 json=$3 src="$CACHE/src" logs="$CACHE/logs" name rc=0
+    command -v git >/dev/null 2>&1 || fail "selftest needs git to fetch Freehand's source; install git and run again"
+    mkdir -p "$logs"
+    if [ ! -d "$src/.git" ]; then
+        git clone -q https://github.com/microsoft/FreeHand.git "$src" ||
+            fail "could not fetch Freehand's source; check network access to github.com and run again"
+    fi
+    (cd "$src" && { git checkout -q "$ref" 2>/dev/null || { git fetch -q origin && git checkout -q "$ref"; }; }) ||
+        fail "commit $ref is not in Freehand's repository; pass --ref with a commit that is"
+    (cd "$src" && run_uv sync --extra dev -q) || fail "could not set up Freehand's test environment with uv; run 'uv sync --extra dev' in $src to see why"
+    for name in $(arms "$sel"); do
+        local dir log passed failed skipped status=0
+        dir=$(shim "$name"); log="$logs/selftest-$name.log"
+        (cd "$src" && PATH="$dir:$PATH" FREEHAND_HOME="$CACHE/home-selftest-$name" \
+            run_uv run --no-sync python .github/scripts/ci.py parallel --shards 3 -- \
+            uv run --no-sync pytest -q --suite=core -p no:cacheprovider -rf) >"$log" 2>&1 || status=$?
+        passed=$(grep -Eo '[0-9]+ passed' "$log" | awk '{s+=$1} END{print s+0}')
+        failed=$(grep -Eo '[0-9]+ failed' "$log" | awk '{s+=$1} END{print s+0}')
+        skipped=$(grep -Eo '[0-9]+ skipped' "$log" | awk '{s+=$1} END{print s+0}')
+        grep -E '^FAILED ' "$log" | sed 's/ - .*//' | sort -u >"$logs/selftest-$name.failed" || true
+        if [ "$json" = true ]; then
+            printf '{"verb":"selftest","shell":"%s","bash":"%s","ref":"%s","passed":%s,"failed":%s,"skipped":%s,"exit":%s,"log":"%s"}\n' \
+                "$name" "$(json_str "$(shell_version "$name")")" "$ref" "$passed" "$failed" "$skipped" "$status" "$(json_str "$log")"
+        else
+            printf '%-6s %s passed, %s failed, %s skipped (exit %s)  %s\n' "$name" "$passed" "$failed" "$skipped" "$status" "$(shell_version "$name")"
+        fi
+        [ "$passed" -gt 0 ] || { echo "$PROG: no test ran under $name; read $log for the cause" >&2; rc=1; }
+    done
+    if [ "$sel" = both ]; then
+        local only
+        only=$(comm -13 "$logs/selftest-gnu.failed" "$logs/selftest-bashy.failed")
+        if [ -n "$only" ]; then
+            echo "$PROG: tests that fail under bashy and pass under the other bash:" >&2
+            printf '%s\n' "$only" >&2
+            echo "$PROG: read $logs/selftest-bashy.log, then file each with: bashy todo add \"...\" --kind bug" >&2
+            rc=1
+        fi
+    elif [ -s "$logs/selftest-$sel.failed" ]; then
+        rc=1
+    fi
+    return "$rc"
+}
+
+# Each smoke task: name, a setup command, the request, and a check command
+# that exits 0 when the work is right. All run in a fresh folder.
+SMOKE_TASKS='write|true|Create a file named hello.txt whose only content is the line: hello from the shell|[ "$(cat hello.txt)" = "hello from the shell" ]
+fix|printf "#!/bin/sh\necho \$((2 + ))\n" > sum.sh|The script sum.sh has a syntax error. Fix it so that running sh sum.sh prints 5.|[ "$(sh sum.sh)" = 5 ]
+count|for i in 1 2 3 4 5 6 7; do echo "row $i" > "f$i.log"; done; echo x > note.txt|Count the files in this folder whose names end in .log and write only that number to count.txt|[ "$(tr -d "[:space:]" < count.txt)" = 7 ]'
+
+cmd_smoke() {  # SHELLSEL JSON ARGS...
+    local sel=$1 json=$2 name rc=0; shift 2
+    for name in $(arms "$sel"); do
+        local task setup ask check
+        while IFS='|' read -r task setup ask check; do
+            local work status=0 ok=fail start=$SECONDS
+            work=$(mktemp -d "${TMPDIR:-/tmp}/freehand-smoke.XXXXXX")
+            (cd "$work" && sh -c "$setup")
+            (cd "$work" && FREEHAND_HOME="$CACHE/home-smoke" freehand_run "$name" -p "$ask" "$@") >"$work/.freehand.out" 2>"$work/.freehand.err" || status=$?
+            if (cd "$work" && sh -c "$check") >/dev/null 2>&1; then ok=pass; else rc=1; fi
+            if [ "$json" = true ]; then
+                printf '{"verb":"smoke","shell":"%s","task":"%s","result":"%s","exit":%s,"seconds":%s,"dir":"%s"}\n' \
+                    "$name" "$task" "$ok" "$status" "$((SECONDS - start))" "$(json_str "$work")"
+            else
+                printf '%-6s %-6s %s (exit %s, %ss)  %s\n' "$name" "$task" "$ok" "$status" "$((SECONDS - start))" "$work"
+            fi
+        done <<<"$SMOKE_TASKS"
+    done
+    [ "$rc" -eq 0 ] || echo "$PROG: a task failed; its folder holds the files and Freehand's output (.freehand.out, .freehand.err)" >&2
+    return "$rc"
+}
+
+case "${OS:-}${OSTYPE:-}" in
+    *Windows_NT*|*msys*|*cygwin*)
+        fail "Freehand does not start on native Windows yet; run this inside WSL: wsl -- bashy freehand ..." 2 ;;
+esac
+
+verb=run sel= ref=$DEFAULT_REF json=false
+case "${1:-}" in
+    shell|selftest|smoke) verb=$1; shift ;;
+    --skill) sed -n '/^~~~skill as guide$/,/^~~~$/p' "${BASH_SOURCE[0]}" | sed '1d;$d'; exit 0 ;;
+    -h|--help|help) usage; exit 0 ;;
+esac
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --shell) [ $# -ge 2 ] || fail "--shell needs a value: bashy, gnu, both or a path" 2; sel=$2; shift 2 ;;
+        --shell=*) sel=${1#*=}; shift ;;
+        --ref) [ "$verb" = selftest ] || break; [ $# -ge 2 ] || fail "--ref needs a commit" 2; ref=$2; shift 2 ;;
+        --json) [ "$verb" != run ] || break; json=true; shift ;;
+        --) shift; break ;;
+        *) break ;;
+    esac
+done
+
+# Resolve every chosen shell here, in the main shell, so a wrong value stops
+# the command before any work starts.
+if [ "$verb" = run ] && [ "${sel:-bashy}" = both ]; then fail "run takes one shell; use --shell bashy, gnu or a path" 2; fi
+case "$verb" in run|shell) sel=${sel:-bashy} ;; *) sel=${sel:-both} ;; esac
+for name in $(arms "$sel"); do shell_path "$name" >/dev/null; done
+
+case "$verb" in
+    run)
+        freehand_run "$sel" "$@" ;;
+    shell)
+        for name in $(arms "$sel"); do cmd_shell "$name"; done ;;
+    selftest) cmd_selftest "$sel" "$ref" "$json" ;;
+    smoke) cmd_smoke "$sel" "$json" "$@" ;;
+esac
