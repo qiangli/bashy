@@ -19,8 +19,9 @@ created: "2026-12-01T17:27:43Z"
 updated: "2026-12-03T18:58:57Z"
 ---
 
-**Any assistant. Your computer. Your people.** dhnt lets any AI assistant safely work on your own
-computer, and with the people you work with, whatever assistant they use. You approve what matters.
+**Bashy: your tools, apps and team, the same in every AI assistant.**
+Bashy is in public beta. Local Bashy and its local MCP connection need no
+account. Use the hosted hub to sign up and sign in for pairing and sharing.
 
 **One address: https://ai.dhnt.io/** Everything else starts from it. This page is the map, in order;
 each step links the page with the details.
@@ -78,6 +79,10 @@ Why your own account: `satellite-sharing-model-one-owner-mutual-membership-pair-
 
 ## 5. Connect your assistant to dhnt
 
+For Claude Code, Codex, agy, Muse CLI, OpenCode or ZCode, follow
+[the Bashy README](https://github.com/qiangli/bashy#for-agents-set-up-and-stay)
+to connect the local MCP server and make a first call from a fresh session.
+
 Add `https://ai.dhnt.io/mcp` as a custom connector in the assistant and approve the dhnt sign-in:
 `connect-vendor-agent-uis` (or https://ai.dhnt.io/connect). A desktop app that runs local MCP servers
 can also run `bashy mcp serve` on this computer.
@@ -102,6 +107,11 @@ contractor or company employee, the family's techie, or a small business owner s
   `join-someone-s-satellite-as-a-member-and-share-your-machine-by-c` (or `bashy onboard`).
 - Share with your circle: one owner per satellite, membership is mutual, everyone pairs their own
   machines with their own account: `satellite-sharing-model-one-owner-mutual-membership-pair-with-your-own-account`.
+
+To build the open-source components of a satellite yourself, follow the
+[Bashy source build](https://github.com/qiangli/bashy/blob/main/docs/install.md#from-source)
+and [Outpost source build](https://github.com/qiangli/outpost#build-from-source).
+The hosted hub is private. It has no local installer or source build.
 
 ## 7. Shape your apps
 

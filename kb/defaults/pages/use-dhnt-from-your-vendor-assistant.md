@@ -50,8 +50,10 @@ and the vendor's own consent screens; you do the rest.
 | Codex CLI and the Codex part of the ChatGPT desktop app | agent adds it (one yes) | text | yes |
 | Gemini and Gemini Spark | connector, person adds it once | text | yes |
 | Antigravity | local bashy server; remote sign-in not yet verified | text | yes, through local bashy |
-| Meta AI and Muse | not supported: MCP connector access is on a waitlist | none | none |
+| Meta AI | hosted custom connector access is on a waitlist | none | none |
+| Muse CLI | local Bashy MCP server | see the terminal setup below | local Bashy tools |
 | OpenCode (free), VS Code Copilot and other agents | agent adds it (one yes) | text | yes |
+| ZCode CLI | local Bashy MCP server | see the terminal setup below | local Bashy tools |
 
 "Inline view" means today appears in the conversation as one interactive
 page, and its answer buttons work directly. "Text" means the same sections,
@@ -126,13 +128,20 @@ can show apps inline and is planned once checked.
   configures the local bashy server. Signing in to the dhnt server from
   Antigravity is not verified yet; use the local server.
 
-## Meta AI and Muse
+## Meta AI and Muse CLI
 
-**For you.** Not supported yet: Meta has not opened custom connectors (MCP)
-to everyone; access is on a waitlist. Use another assistant meanwhile.
+**For you.** Meta AI hosted custom connectors are on a waitlist. Muse CLI
+can connect to a local Bashy MCP server.
 
-**For the agent.** Say so plainly and suggest one of the assistants above.
-Do not attempt a workaround.
+**For the agent.** In Muse CLI, follow the
+[terminal setup](https://github.com/qiangli/bashy#for-agents-set-up-and-stay)
+with `NAME=muse`. Open a fresh session for the first MCP call.
+
+## ZCode CLI
+
+**For the agent.** Follow the
+[terminal setup](https://github.com/qiangli/bashy#for-agents-set-up-and-stay)
+with `NAME=zcode`. Open a fresh session for the first MCP call.
 
 ## OpenCode (free) and other agents
 
@@ -140,10 +149,12 @@ Do not attempt a workaround.
 `bashy opencode --model big-pickle`: a free agent, no sign-in. VS Code Copilot,
 Cursor and other agents that take an MCP server work the same way.
 
-**For the agent.** Ask once, then add `https://ai.dhnt.io/mcp` with your
-client's MCP add command (`opencode mcp add bashy-shapeware --global --url
-https://ai.dhnt.io/mcp`, `code --add-mcp ...`), or with bashy installed,
-`bashy install-agent AGENT --mcp`. today is text.
+**For the agent.** In OpenCode, follow the
+[terminal setup](https://github.com/qiangli/bashy#for-agents-set-up-and-stay)
+with `NAME=opencode`. Open a fresh session for the first local MCP call.
+For the hosted connector, use the client's MCP setup flow with
+`https://ai.dhnt.io/mcp` and approve the hub sign-in. The hosted `today`
+view is text.
 
 ## today, for every agent
 
