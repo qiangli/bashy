@@ -21,6 +21,8 @@ Goal: any bashy user, through their agent, turns a brief ("a sign-up sheet for o
 
 Wishes (route A, and every change after the first build) need a shaping agent on the console: see [[give-your-console-a-shaping-agent-byok]] or [[get-a-free-ai-agent-with-bashy-no-account-no-key]]. Route B builds without one.
 
+**Known gaps (2026-12-09, not validated yet).** The starters meet this bar when run as a standalone server (`bin/<app> -data DIR`, the command's `--url`). Installed in the console (`bashy APP install`), they keep data per person, so a visitor's action does not reach the owner. The console passes who the caller is but not their relationship, and the command still targets the standalone port. Every app must also carry a facet blueprint (visitor, owner and member facets such as admin or contractor declared, with the unused ones dormant and activated later by one wish), and must plug into Today. Until the plan `docs/plan-one-app-every-facet.md` in the dhnt umbrella lands, run multi-person apps standalone and say so in the report.
+
 ## 1. Turn the brief into five answers
 
 Answer these yourself from the brief; where it is silent, take the nearest starter's choice. Do not send the owner questions to fill gaps: build, then report the choices (step 4) so the owner corrects them with one wish each. Ask (`bashy ask`) only what a person must decide: money, credentials, who may see private data, go or no-go. Record every choice in the app's README.
