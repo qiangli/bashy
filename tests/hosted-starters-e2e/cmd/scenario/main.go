@@ -250,6 +250,33 @@ func main() {
 	after, _ := os.ReadFile(cfg)
 	check(strings.Contains(string(after), "service_sso"), "service_sso survives in the outpost config")
 
+	// Diagnostics: where the console reads trust from, and the secrets there.
+	fmt.Printf("XDG_CONFIG_HOME=%q HOME=%q\n", os.Getenv("XDG_CONFIG_HOME"), home)
+	if raw, err := os.ReadFile(cfg); err == nil {
+		var c struct {
+			ServiceSSO map[string]string `json:"service_sso"`
+			Apps       []struct {
+				Name, SSOSecret string `json:"name"`
+			} `json:"apps"`
+		}
+		_ = json.Unmarshal(raw, &c)
+		var full map[string]any
+		_ = json.Unmarshal(raw, &full)
+		apps, _ := full["apps"].([]any)
+		for _, a := range apps {
+			m, _ := a.(map[string]any)
+			s, _ := m["sso_secret"].(string)
+			if len(s) > 6 {
+				s = s[:6]
+			}
+			fmt.Printf("outpost app %v sso_secret=%s… enabled=%v trust=%v\n", m["name"], s, m["enabled"], m["trust_cloud_identity"])
+		}
+		s := c.ServiceSSO["apps"]
+		if len(s) > 6 {
+			s = s[:6]
+		}
+		fmt.Printf("service_sso.apps=%s…\n", s)
+	}
 	// Diagnostics: the identity headers outpost forwards, seen by an echo app.
 	echoMux := http.NewServeMux()
 	echoMux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
