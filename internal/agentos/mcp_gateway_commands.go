@@ -31,10 +31,37 @@ func gatewayVerb(name string) bool {
 	if name == "" || strings.HasPrefix(name, "-") || tool.Lookup(name) != nil || mcpBoundedTool(name, true) {
 		return false
 	}
-	if _, ok := atlas.Lookup(name); !ok {
-		return false
+	if _, ok := atlas.Lookup(name); ok {
+		return slices.Contains(atlas.VerbNames(), name)
 	}
-	return slices.Contains(atlas.VerbNames(), name)
+	_, ok := bashyOwnedVerbAtlas[name]
+	return ok
+}
+
+// gatewayEntry resolves name's classification the way bashy's own records
+// do: the shared atlas first, then bashy's table of the verbs it owns. The
+// gate groups and caps a call by this entry, so a bashy-owned verb is
+// neither unknown to the gateway nor classified twice.
+func gatewayEntry(name string) (atlas.Entry, bool) {
+	if e, ok := atlas.Lookup(name); ok {
+		return e, true
+	}
+	e, ok := bashyOwnedVerbAtlas[name]
+	return e, ok
+}
+
+// gatewayVerbNames lists every name gatewayVerb may admit, shared atlas
+// verbs first, then bashy's own, sorted.
+func gatewayVerbNames() []string {
+	names := atlas.VerbNames()
+	own := make([]string, 0, len(bashyOwnedVerbAtlas))
+	for name := range bashyOwnedVerbAtlas {
+		if !slices.Contains(names, name) {
+			own = append(own, name)
+		}
+	}
+	slices.Sort(own)
+	return append(names, own...)
 }
 
 // gatewayUnknownCommand is the refusal for a name this host does not run.
@@ -66,11 +93,11 @@ func registerGatewayCommandTools(srv *mcpsdk.Server, policy *yokemcp.Policy) {
 				infos = append(infos, info)
 				seen[name] = true
 			}
-			for _, name := range atlas.VerbNames() {
+			for _, name := range gatewayVerbNames() {
 				if seen[name] || !gatewayVerb(name) {
 					continue
 				}
-				entry, _ := atlas.Lookup(name)
+				entry, _ := gatewayEntry(name)
 				infos = append(infos, yokemcp.ToolInfo{Name: name, Synopsis: synopsisOf(name), Usage: "bashy " + name + " --help", Group: entry.Group, Caps: entry.Caps})
 				seen[name] = true
 			}

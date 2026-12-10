@@ -79,7 +79,7 @@ func (p *gatewayPlan) classify(argv []string) (group string, effects []string) {
 		}
 		effects = cmd.Effects
 	} else {
-		entry, ok := atlas.Lookup(name)
+		entry, ok := gatewayEntry(name)
 		if !ok || tool.Lookup(name) == nil && !gatewayVerb(name) {
 			// Explicit never names are refused even on builds without the command.
 			if p.table.Override(name) == "never" {
@@ -185,7 +185,7 @@ func gatewayGroupGate(policy *yokemcp.Policy) mcpsdk.Middleware {
 			// All other middleware, schema checks and the host claim still run.
 			if in.Name != "bashy" {
 				var base []string
-				if entry, ok := atlas.Lookup(in.Name); ok {
+				if entry, ok := gatewayEntry(in.Name); ok {
 					base = atlas.NarrowEffects(argv, entry.Effects)
 				}
 				if err := policy.Check(in.Name, base); err != nil {
@@ -234,7 +234,7 @@ func (p *gatewayPlan) run(ctx context.Context, in yokemcp.RunToolInput) (yokemcp
 		}
 	}
 	capEffects = append(capEffects, effects...)
-	if entry, ok := atlas.Lookup(argv[0]); ok {
+	if entry, ok := gatewayEntry(argv[0]); ok {
 		capEffects = append(capEffects, entry.Effects...)
 	}
 	cap, err := advice.ParseCap(strings.Join(capEffects, ","))

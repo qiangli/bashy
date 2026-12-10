@@ -143,8 +143,13 @@ func atlasCatalog(builtins, core, verbs, hidden []string) []atlasRecord {
 // the shared atlas deliberately suppresses (Bashy #40) while Part 4a still
 // lists it with a conductor consumer: the tool-record fallback would leave it
 // without effects, which the v1.0 release bar counts as no atlas entry.
+// Effects here are each verb's worst case over its subcommands: the gateway
+// gate (Sprint 822, todo fe554cb1) groups calls by them, with reads narrowed
+// by atlas.NarrowEffects. Granting access to others (membership, sharing,
+// offers) is priv and credentials are cred, so those changes never run from
+// a gateway call.
 var bashyOwnedVerbAtlas = map[string]atlas.Entry{
-	"feedback": {Stage: atlas.StageCross, Group: atlas.GroupOrch, Tier: atlas.TierWorkplace, Effects: []string{atlas.EffRead, atlas.EffWrite}, Stability: atlas.StabilityExperimental},
+	"feedback": {Stage: atlas.StageCross, Group: atlas.GroupOrch, Tier: atlas.TierWorkplace, Effects: []string{atlas.EffNet, atlas.EffRead, atlas.EffWrite, atlas.EffSend, atlas.EffPersist}, Stability: atlas.StabilityExperimental},
 	"transcribe": {
 		Stage: atlas.StageCross, Group: atlas.GroupToolchains, Tier: atlas.TierUserland,
 		Caps:      []string{atlas.CapSpawnsProcesses},
@@ -164,7 +169,7 @@ var bashyOwnedVerbAtlas = map[string]atlas.Entry{
 	},
 	"proxy": {
 		Stage: atlas.StageCross, Group: atlas.GroupNet, Tier: atlas.TierUserland,
-		Caps: []string{atlas.CapDaemon}, Effects: []string{atlas.EffNet},
+		Caps: []string{atlas.CapDaemon}, Effects: []string{atlas.EffNet, atlas.EffExec, atlas.EffPersist},
 		Stability: atlas.StabilityExperimental,
 	},
 	"adapt":   {Stage: atlas.StageCross, Group: atlas.GroupShellutils, Tier: atlas.TierWorkplace, Caps: []string{atlas.CapSpawnsProcesses}, Effects: []string{atlas.EffExec}, Stability: atlas.StabilityExperimental},
@@ -178,7 +183,7 @@ var bashyOwnedVerbAtlas = map[string]atlas.Entry{
 	"token": {
 		Stage: atlas.StageCross, Group: atlas.GroupPlatform, Tier: atlas.TierWorkplace,
 		Caps:      []string{atlas.CapJSON, atlas.CapNeedsNetwork, atlas.CapNeedsPairing},
-		Effects:   []string{atlas.EffNet, atlas.EffRead, atlas.EffWrite},
+		Effects:   []string{atlas.EffNet, atlas.EffRead, atlas.EffWrite, atlas.EffDestroy, atlas.EffPriv, atlas.EffCred},
 		Stability: atlas.StabilityExperimental,
 	},
 	// The coordination-credential verb (S490.15b): master-token save reads
@@ -188,7 +193,7 @@ var bashyOwnedVerbAtlas = map[string]atlas.Entry{
 	"fleet": {
 		Stage: atlas.StageCross, Group: atlas.GroupPlatform, Tier: atlas.TierWorkplace,
 		Caps:      []string{atlas.CapJSON, atlas.CapNeedsNetwork, atlas.CapNeedsPairing},
-		Effects:   []string{atlas.EffNet, atlas.EffRead, atlas.EffWrite, atlas.EffPersist},
+		Effects:   []string{atlas.EffNet, atlas.EffRead, atlas.EffWrite, atlas.EffPersist, atlas.EffCred},
 		Stability: atlas.StabilityExperimental,
 	},
 	// Satellite operations (S490, S598): list/show read operations,
@@ -196,13 +201,13 @@ var bashyOwnedVerbAtlas = map[string]atlas.Entry{
 	"satellite": {
 		Stage: atlas.StageCross, Group: atlas.GroupPlatform, Tier: atlas.TierWorkplace,
 		Caps:      []string{atlas.CapJSON, atlas.CapNeedsNetwork, atlas.CapNeedsPairing},
-		Effects:   []string{atlas.EffNet, atlas.EffRead, atlas.EffWrite, atlas.EffPersist},
+		Effects:   []string{atlas.EffNet, atlas.EffRead, atlas.EffWrite, atlas.EffPersist, atlas.EffRemote, atlas.EffDestroy, atlas.EffPriv, atlas.EffCred},
 		Stability: atlas.StabilityExperimental,
 	},
 	"member": {
 		Stage: atlas.StageCross, Group: atlas.GroupPlatform, Tier: atlas.TierWorkplace,
 		Caps:      []string{atlas.CapJSON, atlas.CapNeedsNetwork, atlas.CapNeedsPairing},
-		Effects:   []string{atlas.EffNet, atlas.EffRead, atlas.EffWrite},
+		Effects:   []string{atlas.EffNet, atlas.EffRead, atlas.EffWrite, atlas.EffSend, atlas.EffDestroy, atlas.EffPriv},
 		Stability: atlas.StabilityExperimental,
 	},
 	"profile": {
@@ -214,25 +219,25 @@ var bashyOwnedVerbAtlas = map[string]atlas.Entry{
 	"contacts": {
 		Stage: atlas.StageCross, Group: atlas.GroupPlatform, Tier: atlas.TierWorkplace,
 		Caps:      []string{atlas.CapJSON, atlas.CapNeedsNetwork, atlas.CapNeedsPairing},
-		Effects:   []string{atlas.EffNet, atlas.EffRead, atlas.EffWrite, atlas.EffPersist},
+		Effects:   []string{atlas.EffNet, atlas.EffRead, atlas.EffWrite, atlas.EffPersist, atlas.EffPriv},
 		Stability: atlas.StabilityExperimental,
 	},
 	"group": {
 		Stage: atlas.StageCross, Group: atlas.GroupPlatform, Tier: atlas.TierWorkplace,
 		Caps:      []string{atlas.CapJSON, atlas.CapNeedsNetwork, atlas.CapNeedsPairing},
-		Effects:   []string{atlas.EffNet, atlas.EffRead, atlas.EffWrite},
+		Effects:   []string{atlas.EffNet, atlas.EffRead, atlas.EffWrite, atlas.EffDestroy, atlas.EffPriv},
 		Stability: atlas.StabilityExperimental,
 	},
 	"superadmin": {
 		Stage: atlas.StageCross, Group: atlas.GroupPlatform, Tier: atlas.TierWorkplace,
 		Caps:      []string{atlas.CapJSON, atlas.CapNeedsNetwork},
-		Effects:   []string{atlas.EffNet, atlas.EffRead, atlas.EffWrite},
+		Effects:   []string{atlas.EffNet, atlas.EffRead, atlas.EffWrite, atlas.EffDestroy, atlas.EffPriv},
 		Stability: atlas.StabilityExperimental,
 	},
 	"desktop": {
 		Stage: atlas.StageCross, Group: atlas.GroupPlatform, Tier: atlas.TierWorkplace,
 		Caps:      []string{atlas.CapJSON, atlas.CapNeedsNetwork},
-		Effects:   []string{atlas.EffNet, atlas.EffRead, atlas.EffWrite},
+		Effects:   []string{atlas.EffNet, atlas.EffRead, atlas.EffWrite, atlas.EffSend, atlas.EffExec},
 		Stability: atlas.StabilityExperimental,
 	},
 	"journey": {
@@ -244,7 +249,7 @@ var bashyOwnedVerbAtlas = map[string]atlas.Entry{
 	"suite": {
 		Stage: atlas.StageCross, Group: atlas.GroupPlatform, Tier: atlas.TierWorkplace,
 		Caps:      []string{atlas.CapJSON, atlas.CapNeedsNetwork, atlas.CapNeedsPairing},
-		Effects:   []string{atlas.EffNet, atlas.EffRead, atlas.EffWrite},
+		Effects:   []string{atlas.EffNet, atlas.EffRead, atlas.EffWrite, atlas.EffDestroy, atlas.EffPriv},
 		Stability: atlas.StabilityExperimental,
 	},
 	// Plan-only recreation dry-run (S490): reproduce --plan reads master
@@ -266,14 +271,14 @@ var bashyOwnedVerbAtlas = map[string]atlas.Entry{
 	"offer": {
 		Stage: atlas.StageCross, Group: atlas.GroupPlatform, Tier: atlas.TierWorkplace,
 		Caps:      []string{atlas.CapJSON, atlas.CapNeedsNetwork},
-		Effects:   []string{atlas.EffNet, atlas.EffRead, atlas.EffWrite},
+		Effects:   []string{atlas.EffNet, atlas.EffRead, atlas.EffWrite, atlas.EffRemote, atlas.EffSpend, atlas.EffPriv},
 		Stability: atlas.StabilityExperimental,
 	},
 	// Sprint 739: designated folders shared read-only (yoke pkg/sharedfiles).
 	"files": {
 		Stage: atlas.StageCross, Group: atlas.GroupPlatform, Tier: atlas.TierWorkplace,
 		Caps:      []string{atlas.CapJSON, atlas.CapNeedsNetwork},
-		Effects:   []string{atlas.EffNet, atlas.EffRead, atlas.EffWrite},
+		Effects:   []string{atlas.EffNet, atlas.EffRead, atlas.EffWrite, atlas.EffPriv},
 		Stability: atlas.StabilityExperimental,
 	},
 	"paired-host": {
@@ -284,12 +289,12 @@ var bashyOwnedVerbAtlas = map[string]atlas.Entry{
 	},
 	"resource": {
 		Stage: atlas.StageCross, Group: atlas.GroupDiagnostics, Tier: atlas.TierUserland,
-		Caps: []string{atlas.CapJSON, atlas.CapReadOnly}, Effects: []string{atlas.EffRead},
+		Caps: []string{atlas.CapJSON}, Effects: []string{atlas.EffRead, atlas.EffWrite, atlas.EffPersist},
 		Stability: atlas.StabilityExperimental,
 	},
 	"resources": {
 		Stage: atlas.StageCross, Group: atlas.GroupDiagnostics, Tier: atlas.TierUserland,
-		Caps: []string{atlas.CapJSON, atlas.CapReadOnly}, Effects: []string{atlas.EffRead}, AliasOf: "resource",
+		Caps: []string{atlas.CapJSON}, Effects: []string{atlas.EffRead, atlas.EffWrite, atlas.EffPersist}, AliasOf: "resource",
 		Stability: atlas.StabilityExperimental,
 	},
 	"out": {
@@ -385,7 +390,7 @@ var bashyOwnedVerbAtlas = map[string]atlas.Entry{
 	"service": {
 		Stage: atlas.StageDeploy, Group: atlas.GroupOrch, Tier: atlas.TierWorkplace,
 		Caps:    []string{atlas.CapSpawnsProcesses},
-		Effects: []string{atlas.EffExec},
+		Effects: []string{atlas.EffExec, atlas.EffRead, atlas.EffWrite, atlas.EffPersist, atlas.EffDestroy},
 		OS:      atlas.OSes(), Partial: []string{atlas.OSWindows},
 		Stability: atlas.StabilityExperimental,
 	},
@@ -397,13 +402,13 @@ var bashyOwnedVerbAtlas = map[string]atlas.Entry{
 	"outpost": {
 		Stage: atlas.StageDeploy, Group: atlas.GroupPlatform, Tier: atlas.TierSphere,
 		Caps:      []string{atlas.CapSpawnsProcesses},
-		Effects:   []string{atlas.EffExec, atlas.EffNet},
+		Effects:   []string{atlas.EffExec, atlas.EffNet, atlas.EffRead, atlas.EffWrite, atlas.EffRemote, atlas.EffDestroy, atlas.EffPriv, atlas.EffCred},
 		Stability: atlas.StabilityExperimental,
 	},
 	"connect": {
 		Stage: atlas.StageCode, Group: atlas.GroupPlatform, Tier: atlas.TierSphere,
 		Caps:      []string{atlas.CapSpawnsProcesses},
-		Effects:   []string{atlas.EffExec, atlas.EffNet},
+		Effects:   []string{atlas.EffExec, atlas.EffNet, atlas.EffPriv, atlas.EffCred},
 		Stability: atlas.StabilityExperimental,
 	},
 	// linux stands up a Linux execution environment (WSL2 / podman) and runs
@@ -423,6 +428,7 @@ var bashyOwnedVerbAtlas = map[string]atlas.Entry{
 		Group:     atlas.GroupPlatform,
 		Tier:      atlas.TierUserland,
 		Caps:      []string{atlas.CapJSON, atlas.CapReadOnly},
+		Effects:   []string{atlas.EffRead},
 		Stability: atlas.StabilityExperimental,
 	},
 	// release turns a .goreleaser.yaml into named, checksummed artifacts. It
@@ -459,7 +465,7 @@ var bashyOwnedVerbAtlas = map[string]atlas.Entry{
 		Group:     atlas.GroupOrch,
 		Tier:      atlas.TierUserland,
 		Caps:      []string{atlas.CapJSON},
-		Effects:   []string{atlas.EffRead, atlas.EffWrite},
+		Effects:   []string{atlas.EffRead, atlas.EffWrite, atlas.EffPersist, atlas.EffCred},
 		Stability: atlas.StabilityExperimental,
 	},
 	"notify": {
@@ -479,7 +485,7 @@ var bashyOwnedVerbAtlas = map[string]atlas.Entry{
 		Group:     atlas.GroupOrch,
 		Tier:      atlas.TierUserland,
 		Caps:      []string{atlas.CapJSON},
-		Effects:   []string{atlas.EffRead, atlas.EffWrite},
+		Effects:   []string{atlas.EffRead, atlas.EffWrite, atlas.EffPersist, atlas.EffSend},
 		Stability: atlas.StabilityExperimental,
 	},
 	// memory reads and writes host-local named-agent memory (yoke pkg/agentmem,
