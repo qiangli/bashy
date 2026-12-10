@@ -196,7 +196,7 @@ case "${1:-help}" in
         [ -n "${2:-}" ] || fail 'Name a new directory, as in bashy household source ./our-home.'
         [ ! -e "$2" ] || fail "$2 already exists. Choose a new directory."
         copy_to "$2"
-        printf '%s\n' "Copied the household starter to $2. Edit cmd/server/household.json (name, members), then run bashy dag -f spec/dag.md build there."
+        printf '%s\n' "Copied the household starter to $2. Rename it for your app first (kb create-a-shapeable-app-from-a-brief, B1), edit cmd/server/household.json (name, members), then run bashy dag -f spec/dag.md build there."
         ;;
     show)
         out=$(state) || exit 1

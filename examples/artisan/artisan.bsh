@@ -193,7 +193,7 @@ case "${1:-help}" in
         [ -n "${2:-}" ] || fail 'Name a new directory, as in bashy artisan source ./my-studio.'
         [ ! -e "$2" ] || fail "$2 already exists. Choose a new directory."
         copy_to "$2"
-        printf '%s\n' "Copied the artisan starter to $2. Edit cmd/server/studio.json, then run bashy dag -f spec/dag.md build there."
+        printf '%s\n' "Copied the artisan starter to $2. Rename it for your app first (kb create-a-shapeable-app-from-a-brief, B1), edit cmd/server/studio.json, then run bashy dag -f spec/dag.md build there."
         ;;
     profile|show)
         q=$(chosen)

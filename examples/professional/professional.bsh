@@ -205,7 +205,7 @@ case "${1:-help}" in
         [ -n "${2:-}" ] || fail 'Name a new directory, as in bashy professional source ./my-practice.'
         [ ! -e "$2" ] || fail "$2 already exists. Choose a new directory."
         copy_to "$2"
-        printf '%s\n' "Copied the professional starter to $2. Edit cmd/server/practice.json, then run bashy dag -f spec/dag.md build there."
+        printf '%s\n' "Copied the professional starter to $2. Rename it for your app first (kb create-a-shapeable-app-from-a-brief, B1), edit cmd/server/practice.json, then run bashy dag -f spec/dag.md build there."
         ;;
     profile|show)
         public

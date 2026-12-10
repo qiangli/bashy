@@ -47,7 +47,7 @@ func (p *practice) decisionsAPI(w http.ResponseWriter, r *http.Request) {
 		if len(req.Receipt.Lines) > 0 {
 			what = req.Receipt.Lines[0].Name
 		}
-		title := fmt.Sprintf("%s asks about %s. Confirm it?", req.Name, what)
+		title := fmt.Sprintf("%s sent an inquiry (%s). Accept it?", req.Name, what)
 		if req.Receipt.Kind == "booking" {
 			title = fmt.Sprintf("%s books %s at %s. Confirm it?", req.Name, what, req.Receipt.Slot)
 		}

@@ -184,7 +184,7 @@ case "${1:-help}" in
         [ -n "${2:-}" ] || fail 'Name a new directory, as in bashy storefront source ./my-shop.'
         [ ! -e "$2" ] || fail "$2 already exists. Choose a new directory."
         copy_to "$2"
-        printf '%s\n' "Copied the storefront starter to $2. Edit cmd/server/catalog.json, then run bashy dag -f spec/dag.md build there."
+        printf '%s\n' "Copied the storefront starter to $2. Rename it for your app first (kb create-a-shapeable-app-from-a-brief, B1), edit cmd/server/catalog.json, then run bashy dag -f spec/dag.md build there."
         ;;
     catalog|show)
         public

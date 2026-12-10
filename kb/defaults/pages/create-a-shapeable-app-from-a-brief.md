@@ -11,11 +11,11 @@ tags:
     - starters
     - agent-first
 status: validated
-evidence: '2026-12-09 Sprint 823 B3: a fresh agent with no other context built a community-garden volunteer-shift app from a one-line brief using only this page (route B, club copy), facet blueprint with a dormant lead group, records API, Today rows; every step-4 check passed (8 N/A). Its findings were fixed the same day (bashy 3541866e): source copies README and command, commands add synopsis, shape status --user, both retry-id styles, facet checks via standalone visitor and facet tests, BASHY_HOME not HOME in CLI tests.'
+evidence: '2026-12-10 Sprint 824: bar items 14-18 (contract, perspective, owner decisions, view, open) added; all five starters meet them (contracts pass, shape-lint clean). 2026-12-09 Sprint 823 B3: a fresh agent with no other context built a community-garden volunteer-shift app from a one-line brief using only this page (route B, club copy), facet blueprint with a dormant lead group, records API, Today rows; every step-4 check passed (8 N/A). Its findings were fixed the same day (bashy 3541866e): source copies README and command, commands add synopsis, shape status --user, both retry-id styles, facet checks via standalone visitor and facet tests, BASHY_HOME not HOME in CLI tests.'
 source:
     tool: claude-b7b0218e
 created: "2026-12-09T23:56:46Z"
-updated: "2026-12-10T03:49:16Z"
+updated: "2026-12-10T10:30:00Z"
 ---
 
 Goal: any bashy user, through their agent, turns a brief ("a sign-up sheet for our picnic", "an app for my tutoring", "a shared app for our band") into a shapeable app: it runs on the owner's host, people see it as pages, agents use it through a command (and so through MCP), and the owner keeps changing it by shaping. bashy is the whole tool: every step below is a bashy command.
@@ -50,6 +50,12 @@ Whatever route builds it, the finished app works like the shipped starters (arti
 12. **Every facet exists, at least as a blueprint**: `cmd/server/facets.json` declares the facets in order (owner; each owner-defined member group, such as admin or contractor; member; visitor) with each one's create/read/update/delete letters per record kind, and the visitor options the owner offers. Facets the brief does not need are `dormant`: they answer as their fallback and name the wish that activates them, and activating one changes only its status. A refusal says who the caller is and how the operation becomes possible.
 13. **Plugs into Today**: `GET /today.json` returns `{"schema":"dhnt.today.app/v1","rows":[{id,title,count,next}]}` for the caller's facet (a dormant facet gets its fallback's rows), and `bashy APP today` prints the same; `bashy today` shows the rows in its Apps section.
 
+14. **Judged by a contract**: `spec/CONTRACT.md` (conform format: one `### ID` per assertion, a console block with `--json` output, `exit:`) covers every verb, the facet refusals, the agent document and the Today rows; `spec/features.yaml` maps each feature to its assertions and `spec/dag.md` has the lifecycle steps (source, build, test, install, run); `starter.yaml` names it as `base_contract`. Every starter ships one: copy it with the starter and edit it with the app. After every approved wish the contract still passes.
+15. **Producer and consumer are declared**: `facets.json` carries a `perspective` map, `{"producer": [owner and the roles acting for the owner], "consumer": [those the service serves]}`, and `/<app>.json` tells the caller its side in `you.perspective`. Producers shape and offer the app; consumers use it and shape only their own view (the visitor options and their view file).
+16. **Owner decisions go through the chain of command**: a request the owner must decide (confirm a booking, accept an inquiry) is listed at `GET /decisions.json` (`dhnt.decisions/v1`: id, title, options, recommend, fields such as `total_cents=N:cents`) and answered at `POST /decisions/{id}` with `{"option": ID}`, owner only. The bashy console raises each one to the owner's chain and posts the answer back. The owner decides by default; `facets.json` `"decisions": {"at": ROLE}` delegates them to a role the owner scoped to the app (`bashy team add ROLE --reports-to steward --scope app:APP`). The professional starter is the reference (`cmd/server/decisions.go`).
+17. **A view comes free**: `bashy APP show --json` prints the agent document, so `bashy show-app APP --view` renders the app for any assistant and `--open` puts it in the desk viewer; no page is needed for that.
+18. **Open, not closed**: a new operation is a new verb in the `.bsh` (register a separate tool with `bashy commands add`); a third-party service or runtime is reached only from a Bash# fenced block in a skill-script, and every package it uses is pinned in the app's `go.mod`/`go.sum`. The server stays Go.
+
 The brief can add requirements; it cannot remove these. A requirement the bar does not cover (a field, a limit, a schedule) gets its own check in step 4.
 
 ## 3. Choose the route
@@ -78,11 +84,19 @@ Every starter carries the facet blueprint (bar item 12); club is the reference: 
 
 A person's own summary across apps is not a new app: it belongs in `bashy today`, which already lists the receipts a person keeps (bar item 7).
 
-Then rename: the Go module in `go.mod`, `binary` and the data file in `starter.yaml`, the build and test targets in `spec/dag.md`, the title in `site.json`, the `.bsh` file and every name inside it. Keep `shaped.json` as it is (`cmd/server`, `-addr`, `-data`). The app is its own module with the standard library only; never import another starter. Read the copied README first: it is the worked example for the rest of this route.
+Then rename everything the starter is called, with the brief's own words: the record kinds and verbs follow the brief (a tutor's "questions" and `ask`, not the starter's "inquiries" and `inquire`), the same word in `facets.json`, the API routes, the CLI and the contract. The places to rename:
+
+- `go.mod` (the module), `starter.yaml` (`binary`, the data file), `site.json` (the title), `spec/dag.md` (the build, test, install and run targets);
+- the `.bsh` file name and every name inside it, including its `files=(...)` list, the environment variables (`PRO_PASSCODE`, `PRO_URL`, `PRO_APP`, `PRO_ROOM` become `APP_PASSCODE` and so on), the owner's sign-in user, and the default port;
+- the server: the agent document's path and schema (`/pro.json` and `dhnt.professional/v1` become `/APP.json` and `dhnt.APP/v1`; the starters' agent documents are `/artisan.json`, `/pro.json`, `/catalog.json`, `/household.json` and `/club.json`), the top-level JSON key, the default data directory (`.professional`), the passcode variable, the sign-in user, the port and the page titles;
+- the README: rewrite it for the new app, recording the five answers, your choices, the verbs and the facets;
+- `spec/CONTRACT.md` and `spec/features.yaml`: keep the copied assertions as the pattern (server start and stop, one per verb, the facet refusals, the agent document, Today, the decisions), change names, data and expected output, pick a port and an assertion prefix of your own so it never collides with the starter's, and add one assertion per requirement the brief adds. `bashy conform spec check DIR/spec` prints nothing and exits 0 when the spec is sound.
+
+Keep `shaped.json` as it is (`cmd/server`, `-addr`, `-data`). The app is its own module with the standard library only; never import another starter. Read the copied README first: it is the worked example for the rest of this route.
 
 ### B2. Put the content in the data file
 
-Replace the starter's data file (`cmd/server/<name>.json`) with the owner's content, using generic sample values until the owner gives real ones. Add a field when the brief needs one; the server reads the file at start, so the owner changes content by editing data, not code.
+Replace the starter's data file (`cmd/server/<name>.json`) with the owner's content, using generic sample values until the owner gives real ones. The copied tests and contract assert the sample content (ids, names, prices, counts, open slots derived from the hours): change them together with the data, one kind of content at a time, so a red test always points at one change. Add a field when the brief needs one; the server reads the file at start, so the owner changes content by editing data, not code.
 
 ### B3. Agents first: the JSON view and the receipt
 
@@ -126,7 +140,8 @@ The synopsis is the description agents see for the MCP tool. The command and app
 
 - Server tests (`cmd/server/main_test.go`) on a fixed clock: pages render, an action persists, a retry returns the same receipt, a wrong passcode is refused, limits are enforced.
 - A CLI test (`cmd/server/cli_test.go`) runs the real `.bsh` through every verb against a test server, with `BASHY_HOME` set to a temporary directory (never `HOME`: a fresh `HOME` rebuilds the Go caches, over 1 GB), and checks the kept receipt. A stand-in for the console (strip the mount, set the facet headers) lets it run the verbs as each facet.
-- `bashy dag -f spec/dag.md test` runs both; `bashy dag -f spec/dag.md build` builds `bin/<app>`.
+- `bashy dag -f spec/dag.md test` runs both; `bashy dag -f spec/dag.md build` builds `bin/<app>`. The CLI test runs every verb and takes minutes on a busy machine; pass `-timeout 20m` to `go test` there.
+- The contract: register the command first (B6) so `bashy APP` resolves, then `bashy conform run spec/CONTRACT.md --dir DIR`. Before registering, put a small `bashy` wrapper on the PATH for the run (`--path WRAPDIR`) that runs `bashy --bashsharp DIR/APP.bsh "$@"` when its first argument is `APP` and the real bashy otherwise. With `--fresh-home`, keep the Go caches: run it as `GOCACHE=$(go env GOCACHE) GOMODCACHE=$(go env GOMODCACHE) bashy conform run ... --fresh-home`.
 
 ### B8. Run it, then shape it
 
@@ -146,12 +161,12 @@ When the app must be judged by `bashy conform` or rebuilt by another agent, writ
 
 ## 4. Verify the bar, then hand it over
 
-Run each check that applies (route A: 1, 2, 6, 7, 10, 11, 13 and the brief) against the running app (`bashy app list` shows its URL) and fix by a wish or in the source before calling it done. URL is the app's address, APP its command.
+Start with `bashy shape-lint DIR` (seconds, no server: it checks bar items 7, 12, 13, 14, 15 and 18 statically and names each fix). Run each check that applies (route A: 1, 2, 6, 7, 10, 11, 13 and the brief) against the running app (`bashy app list` shows its URL) and fix by a wish or in the source before calling it done. URL is the app's address, APP its command.
 
 | Bar | Check |
 |---|---|
 | 1, 10 | `bashy app show APP` says type shaped; `bashy shape status APP --user os:$(id -un)` shows the owner's active version |
-| 2 | `bashy fetch --json=false URL/APP.json \| bashy jq .schema` prints `dhnt.APP/v1`; no contact of another person in it |
+| 2 | `bashy APP show --json \| bashy jq .schema` prints `dhnt.APP/v1` (it reads the app's agent document, wherever B1 put it); no contact of another person in it |
 | 3, 4 | send one visitor action twice (with the same `--id` where the command takes one): the same receipt both times; a bad field is refused with the fix |
 | 5, 11 | right after install: pages render, the JSON view answers, a visitor action returns a receipt; an owner verb through the console works without a passcode, and standalone without the passcode is refused and names `--passcode-stdin` |
 | 3, 12 | through a local console you are always the owner, so check the other facets two ways: against a standalone server (no passcode, so you are a visitor) `bashy APP list KIND --url URL` for an owner-only kind and a write on it are refused with the reason; and the app's facet tests (`go test -run 'Facet\|Blueprint\|Dormant' ./...`) prove each facet and that a dormant facet's refusal names the activating wish. `/APP.json` reports `you.facet` |
@@ -160,6 +175,11 @@ Run each check that applies (route A: 1, 2, 6, 7, 10, 11, 13 and the brief) agai
 | 7 | after a visitor verb, `bashy apps orders` lists its receipt and `bashy today` counts it |
 | 8 | a spending action above `max_cents` is refused |
 | 9 | `bashy dag -f spec/dag.md test` passes, the CLI test included (route A: the app's own checks pass on `bashy shape approve`) |
+| 14 | `bashy shape-lint DIR` is clean, then `bashy conform run spec/CONTRACT.md --dir DIR` passes every assertion (with `--fresh-home`, keep the Go caches as B7 shows) |
+| 15 | `/APP.json` as a visitor has `you.perspective` `consumer`; as the owner, `producer` |
+| 16 | after a visitor action the owner must decide, `/decisions.json` (owner) lists it, a visitor is refused, and posting `{"option":"confirm"}` settles the record |
+| 17 | `bashy show-app APP --view` prints a title, your side and a table per list |
+| 18 | `bashy shape-lint DIR` reports no fence or pins error |
 | brief | one check per requirement the brief adds |
 
 Report to the owner what the app does, the five answers and the choices you made, and the result of each check, failures included.
