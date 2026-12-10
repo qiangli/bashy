@@ -154,9 +154,9 @@ call() {
 records() {
     local out
     out=$(call "/api/$1") || return 1
-    printf '%s' "$out" | "$runner" jq -c 'map(
-        if has("Receipt") then {id: (.Receipt.id // ""), status: (.Receipt.status // ""), name: .Name, contact: .Contact,
-            brief: (.Brief // ""), lines: (.Receipt.lines // []), total_cents: .Total, created_at: (.Receipt.created_at // "")}
+    printf '%s' "$out" | "$runner" jq -c --arg kind "$1" 'map(
+        if has("Name") and $kind == "requests" then {id: (.Receipt.id // ""), status: (.Receipt.status // ""), name: .Name, contact: .Contact,
+            brief: (.Brief // ""), lines: (.Receipt.lines // []), total_cents: (.Total // 0), created_at: (.Receipt.created_at // "")}
         elif has("Name") then {id: .ID, name: .Name, contact: .Contact, since: .Since}
         else . end)'
 }

@@ -217,8 +217,10 @@ case "${1:-help}" in
     order)
         [ "${#items[@]}" -gt 0 ] && [ -n "$name" ] && [ -n "$contact" ] && [[ $max_cents =~ ^[0-9]+$ ]] ||
             fail 'Give --item ID[=QTY] (repeatable), --max-cents (the approved total), --name and --contact. Read the items with bashy storefront catalog.'
+        # Without --id the id comes from the order itself and the day, so
+        # running the same order again the same day does not order twice.
         if [ -z "$id" ]; then
-            id=$(printf '%s\n' "$name" "$contact" "${items[@]}" "$(date +%s)" "$RANDOM$RANDOM" | "$runner" sha256sum | cut -c1-64) ||
+            id=$(printf '%s\n' "$name" "$contact" "${items[@]}" "$(date +%F)" | "$runner" sha256sum | cut -c1-64) ||
                 fail 'Could not make an order id. Pass one with --id (64 lowercase hex characters).'
         fi
         [[ $id =~ ^[a-f0-9]{64}$ ]] || fail 'Use an --id of 64 lowercase hex characters, as printed by a previous bashy storefront order.'
@@ -227,11 +229,12 @@ case "${1:-help}" in
             item=${it%%=*} qty=1
             [ "$item" != "$it" ] && qty=${it#*=}
             [[ $item =~ ^[A-Za-z0-9._-]+$ && $qty =~ ^[1-9][0-9]*$ ]] || fail "Write --item as ID or ID=QTY, as in --item planter=2 (got $it)."
+            [[ " ${seen:-} " != *" $item "* ]] || fail "Name each item once, with its quantity, as in --item $item=2."
+            seen="${seen:-} $item"
             fields+=("qty_$item" "$qty")
         done
-        out=$("$runner" fetch --json=false -f -X POST -H 'Content-Type: application/x-www-form-urlencoded' \
-            -d "$(form "${fields[@]}")" "$url/api/orders" 2>/dev/null) ||
-            fail "${out:-The shop at $url refused the order. Read bashy storefront catalog for current items and prices, then retry with the same --id.}"
+        hint="Read bashy storefront catalog for current items and prices, then retry with --id $id."
+        out=$(call -X POST -H 'Content-Type: application/x-www-form-urlencoded' -d "$(form "${fields[@]}")" "$url/api/orders") || exit 1
         keep "$out"
         ;;
     book)
