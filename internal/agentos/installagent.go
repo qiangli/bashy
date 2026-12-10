@@ -480,12 +480,17 @@ func opencodeInstaller() agentInstaller {
 // --- agy / muse: PATH shim dir ---------------------------------------------
 
 // shimDir is where install-agent writes the bash/sh/zsh PATH shims. It honors
-// BASHY_SHIM_DIR so tests (and relocated installs) redirect the writes away
-// from the developer's real ~/.bashy/shims; the package test harness sets it
-// to a throwaway /tmp dir (main_test.go).
-func shimDir() string {
+// BASHY_SHIM_DIR first, then project scope, BASHY_HOME, and the user home.
+func shimDir(project ...bool) string {
 	if d := strings.TrimSpace(os.Getenv("BASHY_SHIM_DIR")); d != "" {
 		return d
+	}
+	if len(project) > 0 && project[0] {
+		cwd, _ := os.Getwd()
+		return filepath.Join(cwd, ".bashy", "shims")
+	}
+	if d := strings.TrimSpace(os.Getenv("BASHY_HOME")); d != "" {
+		return filepath.Join(d, "shims")
 	}
 	home, _ := os.UserHomeDir()
 	return filepath.Join(home, ".bashy", "shims")
@@ -623,8 +628,8 @@ func shimInstaller(agent string) agentInstaller {
 	}
 	return agentInstaller{
 		name: agent,
-		install: func(shell string, _ bool) (string, error) {
-			dir := shimDir()
+		install: func(shell string, project bool) (string, error) {
+			dir := shimDir(project)
 			if err := os.MkdirAll(dir, 0o755); err != nil {
 				return "", err
 			}
@@ -648,17 +653,21 @@ func shimInstaller(agent string) agentInstaller {
 
 (bashy meet/chat/weave inject this automatically via the launcher.)`, agent, dir, envNote, dir, launch), nil
 		},
-		uninstall: func(_ bool) (string, error) {
-			dir := shimDir()
+		uninstall: func(project bool) (string, error) {
+			dir := shimDir(project)
 			for _, name := range shimNames {
 				_ = os.Remove(filepath.Join(dir, name))
 			}
 			return fmt.Sprintf("%s: removed bash/sh/zsh shims from %s", agent, dir), nil
 		},
-		check: func(_ string, _ bool) error {
-			shim := filepath.Join(shimDir(), "bash")
+		check: func(_ string, project bool) error {
+			shim := filepath.Join(shimDir(project), "bash")
 			if _, err := os.Stat(shim); err != nil {
-				return fmt.Errorf("shim missing: %s (run bashy install-agent %s first)", shim, agent)
+				scope := ""
+				if project {
+					scope = " --project"
+				}
+				return fmt.Errorf("shim missing: %s (run bashy install-agent %s%s first)", shim, agent, scope)
 			}
 			return probeShell(shim, "-c", "echo ok")
 		},

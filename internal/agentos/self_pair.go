@@ -147,9 +147,26 @@ func installProduct(ctx context.Context, members map[string]string, target strin
 }
 
 func probeProduct(ctx context.Context, members map[string]string) (string, error) {
-	probeCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
-	defer cancel()
-	data, err := exec.CommandContext(probeCtx, members[binmgr.BinaryName("outpost")], "version", "--json").Output()
+	return probeProductWithBudgets(ctx, members, 60*time.Second, 15*time.Second)
+}
+
+func probeProductWithBudgets(ctx context.Context, members map[string]string, firstBudget, repeatBudget time.Duration) (string, error) {
+	seen := make(map[string]bool)
+	probe := func(exe string, args ...string) ([]byte, error) {
+		budget := repeatBudget
+		if !seen[exe] {
+			budget = firstBudget
+			seen[exe] = true
+		}
+		probeCtx, cancel := context.WithTimeout(ctx, budget)
+		defer cancel()
+		data, err := exec.CommandContext(probeCtx, exe, args...).Output()
+		if err != nil && errors.Is(probeCtx.Err(), context.DeadlineExceeded) {
+			return nil, fmt.Errorf("probe %s timed out; re-run the installer: %w", filepath.Base(exe), probeCtx.Err())
+		}
+		return data, err
+	}
+	data, err := probe(members[binmgr.BinaryName("outpost")], "version", "--json")
 	if err != nil {
 		return "", fmt.Errorf("probe outpost: %w", err)
 	}
@@ -168,7 +185,7 @@ func probeProduct(ctx context.Context, members map[string]string) (string, error
 	}
 	for _, name := range []string{binmgr.BinaryName("bash"), binmgr.BinaryName("sh")} {
 		if err := installpair.VerifyOptional(members[name], func(exe string, args ...string) ([]byte, error) {
-			return exec.CommandContext(probeCtx, exe, args...).Output()
+			return probe(exe, args...)
 		}); err != nil {
 			return "", fmt.Errorf("invalid %s launcher/payload pair: %w", name, err)
 		}
@@ -177,7 +194,7 @@ func probeProduct(ctx context.Context, members map[string]string) (string, error
 		if name == binmgr.BinaryName("outpost") {
 			continue
 		}
-		data, err := exec.CommandContext(probeCtx, members[name], "--version").Output()
+		data, err := probe(members[name], "--version")
 		if err != nil {
 			return "", fmt.Errorf("probe %s: %w", name, err)
 		}
