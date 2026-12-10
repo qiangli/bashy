@@ -32,9 +32,37 @@ func bookingID(contact, date string) string {
 	return hex.EncodeToString(sum[:])
 }
 
+// bookingView and orderView are records as data for agents: lowercase keys,
+// each with its id. Storage keeps the booking and order structs unchanged,
+// so data written by earlier versions still loads.
 type bookingView struct {
-	ID string `json:"id"`
-	booking
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Contact string `json:"contact"`
+	Date    string `json:"date"`
+}
+
+type orderView struct {
+	ID        string       `json:"id"`
+	Status    string       `json:"status"`
+	Name      string       `json:"name"`
+	Contact   string       `json:"contact"`
+	Lines     []pickupLine `json:"lines"`
+	Total     int64        `json:"total_cents"`
+	CreatedAt string       `json:"created_at"`
+}
+
+func viewBooking(b booking) bookingView {
+	return bookingView{bookingID(b.Contact, b.Date), b.Name, b.Contact, b.Date}
+}
+
+func viewOrder(o order) orderView {
+	v := orderView{Name: o.Name, Contact: o.Contact, Lines: []pickupLine{}, Total: o.Total}
+	if o.Receipt != nil {
+		v.ID, v.Status, v.CreatedAt = o.Receipt.ID, o.Receipt.Status, o.Receipt.CreatedAt
+		v.Lines = append(v.Lines, o.Receipt.Lines...)
+	}
+	return v
 }
 
 func (s *shop) listAPI(w http.ResponseWriter, r *http.Request) {
@@ -48,12 +76,16 @@ func (s *shop) listAPI(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if kind == "orders" {
-		pickupJSON(w, http.StatusOK, append([]order{}, s.records.Orders...))
+		out := []orderView{}
+		for _, o := range s.records.Orders {
+			out = append(out, viewOrder(o))
+		}
+		pickupJSON(w, http.StatusOK, out)
 		return
 	}
 	out := []bookingView{}
 	for _, b := range s.records.Bookings {
-		out = append(out, bookingView{bookingID(b.Contact, b.Date), b})
+		out = append(out, viewBooking(b))
 	}
 	pickupJSON(w, http.StatusOK, out)
 }

@@ -61,6 +61,7 @@ func (s *shop) publicCatalog(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	pickupJSON(w, http.StatusOK, struct {
+		Schema      string            `json:"schema"`
 		Title       string            `json:"title"`
 		Terms       string            `json:"terms"`
 		OrderURL    string            `json:"order_url"`
@@ -75,7 +76,7 @@ func (s *shop) publicCatalog(w http.ResponseWriter, r *http.Request) {
 		RecordsURL  string            `json:"records_url"`
 		You         map[string]any    `json:"you"`
 	}{
-		Title: "Storefront", Terms: "Reserve for pickup. Payment is handled separately by the shop.",
+		Schema: "dhnt.storefront/v1", Title: "Storefront", Terms: "Reserve for pickup. Payment is handled separately by the shop.",
 		OrderURL: "/api/orders", BookingURL: "/api/bookings", Hours: s.catalog.Hours, Currency: "USD", Room: os.Getenv("STOREFRONT_ROOM"),
 		SellerAgent: os.Getenv("STOREFRONT_SELLER_AGENT"), Checkout: os.Getenv("STOREFRONT_CHECKOUT_URL"),
 		Items: items, Options: s.blueprint.Options, RecordsURL: "/api/{kind}",
@@ -119,8 +120,12 @@ func (s *shop) reservePickup(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		n, err := strconv.Atoi(r.PostForm.Get(key))
-		if err != nil || n < 1 || n > 1000 || n > item.Stock || item.Price < 0 || item.Price > (total-order.Total)/int64(n) {
+		if err != nil || n < 1 || n > 1000 || n > item.Stock || item.Price < 0 {
 			http.Error(w, "Quantity or price changed. Run bashy apps compare and review the current offer.", http.StatusConflict)
+			return
+		}
+		if item.Price > (total-order.Total)/int64(n) {
+			http.Error(w, "The items cost more than max_cents ("+strconv.FormatInt(total, 10)+"). Read GET /catalog.json, get the total approved, and send max_cents equal to it.", http.StatusConflict)
 			return
 		}
 		order.Lines[item.ID] = line{item.Name, n, item.Price}

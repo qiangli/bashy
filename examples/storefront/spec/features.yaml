@@ -1,0 +1,56 @@
+# storefront starter feature list (shapeware v0.1). IDs are stable across versions.
+# effort is relative size in Fibonacci points (1, 2, 3, 5, 8, 13 = split it).
+- id: agent-document
+  effort: 2
+  status: verified
+  critical: true
+  intent: Any caller's agent reads the shop as data, /catalog.json with schema dhnt.storefront/v1, including what the caller's facet may do.
+  acceptance:
+    - S-01 reads the catalog as a visitor, with the facet and its rights.
+- id: visitor-options
+  effort: 2
+  status: verified
+  intent: A visitor shapes the view only through the options the owner offers.
+  acceptance:
+    - S-02 lists the offered options and S-04 keeps one and clears it.
+    - S-03 refuses an option the owner does not offer.
+- id: approved-order
+  effort: 3
+  status: verified
+  critical: true
+  intent: A pickup order spends only the approved total and returns a dhnt.order/v1 receipt; a retry with the same id creates nothing new.
+  acceptance:
+    - S-07 refuses items that cost more than max_cents, S-08 orders with a receipt and S-09 returns the same receipt on retry.
+- id: book-a-visit
+  effort: 2
+  status: verified
+  intent: A visitor books a visit on an open day and keeps the receipt.
+  acceptance:
+    - S-10 books and S-11 refuses a booking without a date.
+- id: facet-rights
+  effort: 2
+  status: verified
+  critical: true
+  intent: The caller's facet decides each operation.
+  acceptance:
+    - S-06 refuses orders to a visitor.
+- id: staff-records-as-data
+  effort: 5
+  status: verified
+  intent: Staff read and change every record kind through verbs, and records read as data with lowercase keys.
+  acceptance:
+    - S-12 reads orders, S-13 bookings and S-14 the same through list.
+    - S-16 refuses to close an unknown order, S-17 closes one and S-18 shows it closed.
+    - S-19 removes a booking, S-20 an order and S-21 shows none remain.
+- id: today-rows
+  effort: 1
+  status: verified
+  intent: The shop gives each facet its own Today rows, dhnt.today.app/v1.
+  acceptance:
+    - S-05 gives the visitor's rows and S-15 the owner's.
+- id: usage-errors
+  effort: 1
+  status: verified
+  intent: An unknown verb or kind is refused with exit 1.
+  acceptance:
+    - S-22 refuses an unknown kind and S-23 an unknown verb.

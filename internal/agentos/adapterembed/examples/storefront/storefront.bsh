@@ -40,17 +40,22 @@ Visitors book a visit with
 `bashy storefront book --date YYYY-MM-DD --name NAME --contact CONTACT`
 (it prints a receipt, kept for `bashy apps orders` and
 `bashy today`; rerunning it does not book twice) and order for pickup with
-`bashy apps order --shop URL --item ID --max-cents N`.
+`bashy storefront order --item ID[=QTY]... --max-cents N --name NAME --contact CONTACT [--id ID]`
+(the approved total; the same receipt on a retry with the same `--id`), or from
+anywhere with `bashy apps order --shop URL --item ID --max-cents N`. The
+owner removes an order (its stock returns) or a booking with
+`bashy storefront remove orders|bookings ID`.
 ~~~
 fail() { printf 'storefront: %s\n' "$1" >&2; exit 1; }
 runner=${BASH:-${BASHY_SELF:-bashy}}
-files=(README.md storefront.bsh go.mod shaped.json site.json starter.yaml spec/dag.md
+files=(README.md storefront.bsh go.mod shaped.json site.json starter.yaml spec/dag.md spec/CONTRACT.md spec/features.yaml
     cmd/server/main.go cmd/server/pickup.go cmd/server/records.go cmd/server/facets.go
-    cmd/server/main_test.go cmd/server/facets_test.go
+    cmd/server/main_test.go cmd/server/cli_test.go cmd/server/facets_test.go
     cmd/server/pages.html cmd/server/catalog.json cmd/server/facets.json)
 url=
 app=${STOREFRONT_APP:-storefront}
-json= name= contact= date=
+json= name= contact= date= max_cents= id=
+items=()
 args=()
 value() { [ "$#" -ge 2 ] || fail "Give $1 a value. Run bashy storefront --help for the verbs."; }
 while [ "$#" -gt 0 ]; do
@@ -64,6 +69,9 @@ while [ "$#" -gt 0 ]; do
         --date) value "$@"; date=$2; shift 2 ;;
         --name) value "$@"; name=$2; shift 2 ;;
         --contact) value "$@"; contact=$2; shift 2 ;;
+        --item) value "$@"; items+=("$2"); shift 2 ;;
+        --max-cents) value "$@"; max_cents=$2; shift 2 ;;
+        --id) value "$@"; id=$2; shift 2 ;;
         *) args+=("$1"); shift ;;
     esac
 done
@@ -120,6 +128,19 @@ call() {
     printf '%s\n' "$out"
 }
 
+# records KIND reads orders or bookings through the records API as data with
+# lowercase keys. A server from an earlier starter answers with its stored
+# field names; they are mapped to the same keys.
+records() {
+    local out
+    out=$(call "$url/api/$1") || return 1
+    printf '%s' "$out" | "$runner" jq -c 'map(
+        if has("Lines") then {id: (.Receipt.id // ""), status: (.Receipt.status // ""), name: .Name, contact: .Contact,
+            lines: (.Receipt.lines // []), total_cents: .Total, created_at: (.Receipt.created_at // "")}
+        elif has("Date") then {id: .id, name: .Name, contact: .Contact, date: .Date}
+        else . end)'
+}
+
 # chosen prints the visitor's saved options, comma-separated.
 chosen() {
     [ -f "$prefs" ] && "$runner" jq -r '(.options // []) | join(",")' "$prefs" 2>/dev/null
@@ -147,7 +168,7 @@ keep() {
 
 case "${1:-help}" in
     help|--help|-h)
-        printf '%s\n' 'Usage: bashy storefront install [APP] | source DIR | catalog | options [set ID...|clear] | list orders|bookings [--json] | today [--json] | book --date YYYY-MM-DD --name NAME --contact CONTACT | orders [--json] | bookings [--json] | close ID  [--app NAME] [--url URL] [--passcode-stdin]. Run bashy skill show storefront for every option.'
+        printf '%s\n' 'Usage: bashy storefront install [APP] | source DIR | catalog | options [set ID...|clear] | list orders|bookings [--json] | today [--json] | book --date YYYY-MM-DD --name NAME --contact CONTACT | order --item ID[=QTY]... --max-cents N --name NAME --contact CONTACT [--id ID] | orders [--json] | bookings [--json] | close ID | remove orders|bookings ID  [--app NAME] [--url URL] [--passcode-stdin]. Run bashy skill show storefront for every option.'
         ;;
     install)
         app=${2:-storefront}
@@ -193,6 +214,26 @@ case "${1:-help}" in
         out=$(call "$url/api/$2") || exit 1
         if [ -n "$json" ]; then printf '%s\n' "$out"; else printf '%s\n' "$out" | "$runner" jq -c '.[]'; fi
         ;;
+    order)
+        [ "${#items[@]}" -gt 0 ] && [ -n "$name" ] && [ -n "$contact" ] && [[ $max_cents =~ ^[0-9]+$ ]] ||
+            fail 'Give --item ID[=QTY] (repeatable), --max-cents (the approved total), --name and --contact. Read the items with bashy storefront catalog.'
+        if [ -z "$id" ]; then
+            id=$(printf '%s\n' "$name" "$contact" "${items[@]}" "$(date +%s)" "$RANDOM$RANDOM" | "$runner" sha256sum | cut -c1-64) ||
+                fail 'Could not make an order id. Pass one with --id (64 lowercase hex characters).'
+        fi
+        [[ $id =~ ^[a-f0-9]{64}$ ]] || fail 'Use an --id of 64 lowercase hex characters, as printed by a previous bashy storefront order.'
+        fields=(id "$id" name "$name" contact "$contact" max_cents "$max_cents")
+        for it in "${items[@]}"; do
+            item=${it%%=*} qty=1
+            [ "$item" != "$it" ] && qty=${it#*=}
+            [[ $item =~ ^[A-Za-z0-9._-]+$ && $qty =~ ^[1-9][0-9]*$ ]] || fail "Write --item as ID or ID=QTY, as in --item planter=2 (got $it)."
+            fields+=("qty_$item" "$qty")
+        done
+        out=$("$runner" fetch --json=false -f -X POST -H 'Content-Type: application/x-www-form-urlencoded' \
+            -d "$(form "${fields[@]}")" "$url/api/orders" 2>/dev/null) ||
+            fail "${out:-The shop at $url refused the order. Read bashy storefront catalog for current items and prices, then retry with the same --id.}"
+        keep "$out"
+        ;;
     book)
         [[ $date =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] && [ -n "$name" ] && [ -n "$contact" ] ||
             fail 'Give --date YYYY-MM-DD, --name and --contact. The opening hours are in bashy storefront catalog.'
@@ -202,28 +243,34 @@ case "${1:-help}" in
         keep "$out"
         ;;
     orders)
-        out=$(call "$url/staff/api/records") || exit 1
+        out=$(records orders) || exit 1
         if [ -n "$json" ]; then
-            printf '%s\n' "$out" | "$runner" jq '.Orders // []'
+            printf '%s\n' "$out" | "$runner" jq .
         else
-            printf '%s\n' "$out" | "$runner" jq -r '(.Orders // [])[] |
-                [(.Receipt.id // "-"), (.Receipt.status // "-"), .Name, .Contact,
-                 ([.Lines[] | "\(.Quantity)x \(.Name)"] | join("; ")),
-                 ("$\(.Total / 100 | floor).\(.Total % 100 + 100 | tostring | .[1:])")] | @tsv'
+            printf '%s\n' "$out" | "$runner" jq -r '.[] |
+                [(if .id == "" then "-" else .id end), (if .status == "" then "-" else .status end), .name, .contact,
+                 ([.lines[] | "\(.quantity)x \(.name)"] | join("; ")),
+                 ("$\(.total_cents / 100 | floor).\(.total_cents % 100 + 100 | tostring | .[1:])")] | @tsv'
         fi
         ;;
     bookings)
-        out=$(call "$url/staff/api/records") || exit 1
+        out=$(records bookings) || exit 1
         if [ -n "$json" ]; then
-            printf '%s\n' "$out" | "$runner" jq '.Bookings // []'
+            printf '%s\n' "$out" | "$runner" jq .
         else
-            printf '%s\n' "$out" | "$runner" jq -r '(.Bookings // [])[] | [.Date, .Name, .Contact] | @tsv'
+            printf '%s\n' "$out" | "$runner" jq -r '.[] | [.date, .name, .contact, .id] | @tsv'
         fi
         ;;
     close)
         [[ ${2:-} =~ ^[a-f0-9]{64}$ ]] || fail 'Give the order ID from bashy storefront orders, as in bashy storefront close ID.'
-        call -X POST -H 'Content-Type: application/json' -d "{\"id\":\"$2\"}" "$url/staff/api/orders/close" >/dev/null
-        printf '%s\n' "Closed order $2."
+        out=$(call -X POST -H 'Content-Type: application/json' -d "{\"id\":\"$2\"}" "$url/staff/api/orders/close") || exit 1
+        if [ -n "$json" ]; then printf '%s\n' "$out"; else printf '%s\n' "Closed order $2."; fi
+        ;;
+    remove)
+        [[ ${2:-} =~ ^(orders|bookings)$ && ${3:-} =~ ^[a-f0-9]{64}$ ]] ||
+            fail 'Name a kind and an id, as in bashy storefront remove bookings ID (an order is cancelled and its stock returns). Run bashy storefront orders or bookings for the ids.'
+        out=$(call -X DELETE "$url/api/$2/$3") || exit 1
+        if [ -n "$json" ]; then printf '%s\n' "$out"; else printf '%s\n' "$out" | "$runner" jq -r '.message'; fi
         ;;
     *)
         fail "Unknown verb $1. Run bashy storefront --help for the verbs."
