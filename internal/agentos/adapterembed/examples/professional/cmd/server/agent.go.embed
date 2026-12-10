@@ -307,10 +307,10 @@ func (p *practice) listAPI(w http.ResponseWriter, r *http.Request) {
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	out := []request{}
+	out := []requestView{}
 	for _, req := range p.records.Requests {
 		if req.Receipt.Kind == receiptKind(kind) {
-			out = append(out, req)
+			out = append(out, viewRequest(req))
 		}
 	}
 	writeJSON(w, http.StatusOK, out)
@@ -372,7 +372,49 @@ func (p *practice) createAPI(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, req.Receipt)
 }
 
-// updateAPI moves a request on: {"status":"confirmed|declined|done"}.
+// requestView is a booking or inquiry as data for agents: lowercase keys,
+// with its id, kind, status, slot and lines from the receipt. Storage keeps
+// the request struct unchanged, so data written by earlier versions loads.
+type requestView struct {
+	ID        string        `json:"id"`
+	Kind      string        `json:"kind"`
+	Status    string        `json:"status"`
+	Slot      string        `json:"slot"`
+	Name      string        `json:"name"`
+	Contact   string        `json:"contact"`
+	Brief     string        `json:"brief"`
+	Lines     []receiptLine `json:"lines"`
+	Total     int64         `json:"total_cents"`
+	CreatedAt string        `json:"created_at"`
+}
+
+func viewRequest(r request) requestView {
+	return requestView{ID: r.Receipt.ID, Kind: r.Receipt.Kind, Status: r.Receipt.Status, Slot: r.Receipt.Slot,
+		Name: r.Name, Contact: r.Contact, Brief: r.Brief, Lines: append([]receiptLine{}, r.Receipt.Lines...),
+		Total: r.Receipt.Total, CreatedAt: r.Receipt.CreatedAt}
+}
+
+// setBrief replaces a request's brief.
+func (p *practice) setBrief(id, brief string) (int, string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	next := p.records
+	next.Requests = append([]request(nil), p.records.Requests...)
+	for i, req := range next.Requests {
+		if req.Receipt.ID != id {
+			continue
+		}
+		next.Requests[i].Brief = strings.TrimSpace(brief)
+		if err := p.save(next); err != nil {
+			return http.StatusInternalServerError, "Could not update the request. Check the professional's data directory and retry."
+		}
+		return http.StatusOK, "Request updated."
+	}
+	return http.StatusNotFound, "Request id was not found. Run bashy professional requests for current ids."
+}
+
+// updateAPI moves a request on with {"status":"confirmed|declined|done"}
+// and replaces its brief with {"brief":"..."}; either or both.
 func (p *practice) updateAPI(w http.ResponseWriter, r *http.Request) {
 	kind, id := r.PathValue("kind"), r.PathValue("id")
 	if !knownKind(w, kind) {
@@ -381,15 +423,36 @@ func (p *practice) updateAPI(w http.ResponseWriter, r *http.Request) {
 	if _, ok := p.allow(w, r, kind, 'u'); !ok {
 		return
 	}
-	o, ok := readOp(w, r)
-	if !ok {
+	var o struct {
+		Status string  `json:"status"`
+		Brief  *string `json:"brief"`
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 16<<10)
+	if r.Header.Get("Content-Type") != "application/json" || json.NewDecoder(r.Body).Decode(&o) != nil {
+		http.Error(w, "Send Content-Type: application/json with a JSON object body, as bashy professional does.", http.StatusUnsupportedMediaType)
+		return
+	}
+	if o.Status == "" && o.Brief == nil {
+		http.Error(w, `Send Content-Type: application/json with {"status":"confirmed|declined|done"}, {"brief":"TEXT"} or both, as bashy professional update does.`, http.StatusBadRequest)
 		return
 	}
 	if p.kindOf(id) != kind {
 		http.Error(w, "No "+kind+" request has id "+id+". Run bashy professional list "+kind+" for current ids.", http.StatusNotFound)
 		return
 	}
-	status, msg := p.setStatus(id, o.Status)
+	status, msg := http.StatusOK, ""
+	if o.Brief != nil {
+		if status, msg = p.setBrief(id, *o.Brief); status != http.StatusOK {
+			http.Error(w, msg, status)
+			return
+		}
+	}
+	if o.Status != "" {
+		if status, msg = p.setStatus(id, o.Status); status != http.StatusOK {
+			http.Error(w, msg, status)
+			return
+		}
+	}
 	writeJSON(w, status, map[string]string{"id": id, "status": o.Status, "message": msg})
 }
 

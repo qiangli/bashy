@@ -47,13 +47,13 @@ in with `PRO_PASSCODE`, or with the passcode on standard input when given
 ~~~
 fail() { printf 'professional: %s\n' "$1" >&2; exit 1; }
 runner=${BASH:-${BASHY_SELF:-bashy}}
-files=(README.md professional.bsh go.mod shaped.json site.json starter.yaml spec/dag.md
+files=(README.md professional.bsh go.mod shaped.json site.json starter.yaml spec/dag.md spec/CONTRACT.md spec/features.yaml
     cmd/server/main.go cmd/server/agent.go cmd/server/facets.go cmd/server/main_test.go
     cmd/server/cli_test.go cmd/server/facets_test.go
     cmd/server/pages.html cmd/server/practice.json cmd/server/facets.json)
 url=
 app=${PRO_APP:-professional}
-json= name= contact= brief= max_cents= id= service= date= time=
+json= name= contact= brief= brief_set= status= max_cents= id= service= date= time=
 args=()
 value() { [ "$#" -ge 2 ] || fail "Give $1 a value. Run bashy professional --help for the verbs."; }
 while [ "$#" -gt 0 ]; do
@@ -70,7 +70,8 @@ while [ "$#" -gt 0 ]; do
         --max-cents) value "$@"; max_cents=$2; shift 2 ;;
         --name) value "$@"; name=$2; shift 2 ;;
         --contact) value "$@"; contact=$2; shift 2 ;;
-        --brief) value "$@"; brief=$2; shift 2 ;;
+        --brief) value "$@"; brief=$2; brief_set=1; shift 2 ;;
+        --status) value "$@"; status=$2; shift 2 ;;
         --id) value "$@"; id=$2; shift 2 ;;
         *) args+=("$1"); shift ;;
     esac
@@ -147,6 +148,19 @@ owner() {
     printf '%s\n' "$out"
 }
 
+# records KIND reads bookings or inquiries through the records API as data
+# with lowercase keys. A server from an earlier starter answers with its
+# stored field names; they are mapped to the same keys.
+records() {
+    local out
+    out=$(owner "$url/api/$1") || return 1
+    printf '%s' "$out" | "$runner" jq -c 'map(
+        if has("Receipt") then {id: .Receipt.id, kind: .Receipt.kind, status: .Receipt.status, slot: (.Receipt.slot // ""),
+            name: .Name, contact: .Contact, brief: (.Brief // ""), lines: (.Receipt.lines // []),
+            total_cents: .Receipt.total_cents, created_at: .Receipt.created_at}
+        else . end)'
+}
+
 # chosen prints the visitor's saved options, comma-separated.
 chosen() {
     [ -f "$prefs" ] && "$runner" jq -r '(.options // []) | join(",")' "$prefs" 2>/dev/null
@@ -175,7 +189,7 @@ keep() {
 
 case "${1:-help}" in
     help|--help|-h)
-        printf '%s\n' 'Usage: bashy professional install [APP] | source DIR | profile | slots | options [set ID...|clear] | list KIND [--json] | today [--json] | book --service ID --date YYYY-MM-DD --time HH:MM --max-cents N --name NAME --contact CONTACT [--brief TEXT] [--id ID] | inquire --service ID --brief TEXT --name NAME --contact CONTACT [--id ID] | requests [--json] | confirm ID | decline ID | done ID  [--app NAME] [--url URL] [--passcode-stdin]'
+        printf '%s\n' 'Usage: bashy professional install [APP] | source DIR | profile | slots | options [set ID...|clear] | list KIND [--json] | today [--json] | book --service ID --date YYYY-MM-DD --time HH:MM --max-cents N --name NAME --contact CONTACT [--brief TEXT] [--id ID] | inquire --service ID --brief TEXT --name NAME --contact CONTACT [--id ID] | requests [--json] | confirm ID | decline ID | done ID | update KIND ID [--status S] [--brief TEXT] | remove KIND ID  [--app NAME] [--url URL] [--passcode-stdin]'
         ;;
     install)
         app=${2:-professional}
@@ -218,12 +232,12 @@ case "${1:-help}" in
         ;;
     list)
         [[ ${2:-} =~ ^(bookings|inquiries)$ ]] || fail 'Name a kind: bookings or inquiries, as in bashy professional list bookings.'
-        out=$(owner "$url/api/$2") || exit 1
+        out=$(records "$2") || exit 1
         if [ -n "$json" ]; then
             printf '%s\n' "$out"
         else
-            printf '%s\n' "$out" | "$runner" jq -r '.[] | [.Receipt.id, .Receipt.status, (.Receipt.slot // "-"),
-                (.Receipt.lines[0].name), .Name, .Contact, (.Brief // "")] | @tsv'
+            printf '%s\n' "$out" | "$runner" jq -r '.[] | [.id, .status, (if .slot == "" then "-" else .slot end),
+                (.lines[0].name), .name, .contact, .brief] | @tsv'
         fi
         ;;
     slots)
@@ -252,13 +266,14 @@ case "${1:-help}" in
         keep "$out"
         ;;
     requests)
-        out=$(owner "$url/office/api/records") || exit 1
+        b=$(records bookings) && i=$(records inquiries) || exit 1
+        out=$(printf '%s\n%s\n' "$b" "$i" | "$runner" jq -sc 'add | sort_by(.created_at)')
         if [ -n "$json" ]; then
-            printf '%s\n' "$out" | "$runner" jq '.Requests // []'
+            printf '%s\n' "$out" | "$runner" jq .
         else
-            printf '%s\n' "$out" | "$runner" jq -r '(.Requests // [])[] |
-                [.Receipt.id, .Receipt.kind, .Receipt.status, (.Receipt.slot // "-"),
-                 (.Receipt.lines[0].name), .Name, .Contact, (.Brief // "")] | @tsv'
+            printf '%s\n' "$out" | "$runner" jq -r '.[] |
+                [.id, .kind, .status, (if .slot == "" then "-" else .slot end),
+                 (.lines[0].name), .name, .contact, .brief] | @tsv'
         fi
         ;;
     confirm|decline|done)
@@ -266,8 +281,22 @@ case "${1:-help}" in
         status=$1
         [ "$status" = confirm ] && status=confirmed
         [ "$status" = decline ] && status=declined
-        owner -X POST -H 'Content-Type: application/json' -d "{\"id\":\"$2\",\"status\":\"$status\"}" "$url/office/api/requests/status" >/dev/null || exit 1
-        printf '%s\n' "Request $2 is $status."
+        out=$(owner -X POST -H 'Content-Type: application/json' -d "{\"id\":\"$2\",\"status\":\"$status\"}" "$url/office/api/requests/status") || exit 1
+        if [ -n "$json" ]; then printf '%s\n' "$out"; else printf '%s\n' "Request $2 is $status."; fi
+        ;;
+    update)
+        [[ ${2:-} =~ ^(bookings|inquiries)$ && ${3:-} =~ ^[a-f0-9]{64}$ ]] ||
+            fail 'Name a kind and a request id, as in bashy professional update inquiries ID --brief TEXT. Run bashy professional requests for the ids.'
+        [ -n "$status" ] || [ -n "$brief_set" ] || fail 'Give --status confirmed|declined|done or --brief TEXT, as in bashy professional update bookings ID --brief "Bring the schema".'
+        body=$("$runner" jq -cn --arg s "$status" --arg b "$brief" --arg bs "$brief_set" '(if $s == "" then {} else {status: $s} end) + (if $bs == "" then {} else {brief: $b} end)')
+        out=$(owner -X PATCH -H 'Content-Type: application/json' -d "$body" "$url/api/$2/$3") || exit 1
+        if [ -n "$json" ]; then printf '%s\n' "$out"; else printf '%s\n' "$out" | "$runner" jq -r '.message'; fi
+        ;;
+    remove)
+        [[ ${2:-} =~ ^(bookings|inquiries)$ && ${3:-} =~ ^[a-f0-9]{64}$ ]] ||
+            fail 'Name a kind and a request id, as in bashy professional remove bookings ID. Run bashy professional requests for the ids.'
+        out=$(owner -X DELETE "$url/api/$2/$3") || exit 1
+        if [ -n "$json" ]; then printf '%s\n' "$out"; else printf '%s\n' "$out" | "$runner" jq -r '.message'; fi
         ;;
     *)
         fail "Unknown verb $1. Run bashy professional --help for the verbs."

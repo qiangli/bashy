@@ -1,0 +1,52 @@
+# professional starter feature list (shapeware v0.1). IDs are stable across versions.
+# effort is relative size in Fibonacci points (1, 2, 3, 5, 8, 13 = split it).
+- id: agent-document
+  effort: 2
+  status: verified
+  critical: true
+  intent: Any caller's agent reads the practice as data, /pro.json with schema dhnt.professional/v1, its open slots, and what the caller's facet may do.
+  acceptance:
+    - P-01 reads the practice with profile --json as a visitor, with the facet and its rights.
+    - P-02 lists open slots.
+- id: visitor-options
+  effort: 2
+  status: verified
+  intent: A visitor shapes the view only through the options the owner offers.
+  acceptance:
+    - P-03 lists the offered options and P-05 keeps one and clears it.
+    - P-04 refuses an option the owner does not offer.
+- id: approved-booking
+  effort: 3
+  status: verified
+  critical: true
+  intent: A booking spends only the approved rate and an inquiry carries a brief; each returns a dhnt.order/v1 receipt, and a retry with the same id creates nothing new.
+  acceptance:
+    - P-08 refuses a rate above max_cents and P-09 books with a receipt.
+    - P-10 sends an inquiry and P-11 returns the same receipt on retry.
+- id: facet-rights
+  effort: 2
+  status: verified
+  critical: true
+  intent: The caller's facet decides each operation.
+  acceptance:
+    - P-07 refuses bookings to a visitor and P-12 refuses the owner's CLI without the owner facet.
+- id: owner-records-as-data
+  effort: 5
+  status: verified
+  intent: The owner reads and changes every request through verbs, and requests read as data with lowercase keys.
+  acceptance:
+    - P-13 reads every request and P-19 reads inquiries.
+    - P-15 edits a brief, P-16 confirms, P-17 marks done and P-20 declines.
+    - P-18 refuses to decline a finished request and P-21 removes an inquiry.
+- id: today-rows
+  effort: 1
+  status: verified
+  intent: The practice gives each facet its own Today rows, dhnt.today.app/v1.
+  acceptance:
+    - P-06 gives the visitor's rows and P-14 the owner's.
+- id: usage-errors
+  effort: 1
+  status: verified
+  intent: An unknown verb or kind is refused with exit 1.
+  acceptance:
+    - P-22 refuses an unknown kind and P-23 an unknown verb.
