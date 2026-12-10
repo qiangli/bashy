@@ -10,7 +10,9 @@ import (
 )
 
 func routeFiledIssue(ctx context.Context, filed issue.Filed, report issue.Issue) error {
-	if !filed.Created {
+	// A new item, or one reopened because it recurred after a fix (L1), is
+	// news for triage; a plain repeat only raised the count.
+	if !filed.Created && !filed.Reopened {
 		return nil
 	}
 	app, _ := ctx.Value(issueAppKey{}).(string)
@@ -26,6 +28,9 @@ func routeFiledIssue(ctx context.Context, filed issue.Filed, report issue.Issue)
 	title = strings.Join(strings.Fields(title), " ")
 	if runes := []rune(title); len(runes) > 100 {
 		title = string(runes[:100]) + "…"
+	}
+	if filed.Reopened {
+		title = "recurred after fix: " + title
 	}
 	if app == "" {
 		_, err := ask.RaiseTriage(ctx, filed.ID, title, report.Kind, "")
