@@ -138,6 +138,23 @@ certification placeholder):
   `viewer/register.sh` sets `GOWORK=off`, and `form stop` no longer fails when
   the stopping server has already removed `server.json`.
 
+## [1.0.0-rc.49] — 2026-12-10
+
+Full notes: [docs/releases/v1.0.0-rc.49.md](docs/releases/v1.0.0-rc.49.md).
+Frozen candidate `56d0d089` plus two pin-only commits (the source pin record
+fix and the ycode pin cascade) and these notes. Build coordinate: Go 1.27, toolchain
+go1.27.4; Bash compatibility 5.3. Supersedes rc.48, which was published as a
+pre-release and not promoted.
+
+### Fixed
+
+- **diff, grep, cmp and tty report a write error when SIGPIPE is ignored.** With
+  SIGPIPE ignored, a closed output pipe now prints the write error and exits
+  with status greater than 1, as POSIX requires; with SIGPIPE at its default
+  they still end quietly.
+- **`bashy src` for yoke and coreutils.** The recorded source pins match the
+  linked modules again, so `bashy src show` and `fetch` work for both.
+
 ## [1.0.0-rc.47] — 2026-12-03
 
 Same code as rc.46-dev (gated candidate `22acc351`); the tagged commit adds only
