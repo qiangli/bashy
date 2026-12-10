@@ -168,7 +168,7 @@ keep() {
 
 case "${1:-help}" in
     help|--help|-h)
-        printf '%s\n' 'Usage: bashy storefront install [APP] | source DIR | catalog | options [set ID...|clear] | list orders|bookings [--json] | today [--json] | book --date YYYY-MM-DD --name NAME --contact CONTACT | order --item ID[=QTY]... --max-cents N --name NAME --contact CONTACT [--id ID] | orders [--json] | bookings [--json] | close ID | remove orders|bookings ID  [--app NAME] [--url URL] [--passcode-stdin]. Run bashy skill show storefront for every option.'
+        printf '%s\n' 'Usage: bashy storefront install [APP] | source DIR | catalog (or show) | options [set ID...|clear] | list orders|bookings [--json] | today [--json] | book --date YYYY-MM-DD --name NAME --contact CONTACT | order --item ID[=QTY]... --max-cents N --name NAME --contact CONTACT [--id ID] | orders [--json] | bookings [--json] | close ID | remove orders|bookings ID  [--app NAME] [--url URL] [--passcode-stdin]. Run bashy skill show storefront for every option.'
         ;;
     install)
         app=${2:-storefront}
@@ -185,7 +185,7 @@ case "${1:-help}" in
         copy_to "$2"
         printf '%s\n' "Copied the storefront starter to $2. Edit cmd/server/catalog.json, then run bashy dag -f spec/dag.md build there."
         ;;
-    catalog)
+    catalog|show)
         public
         ;;
     options)

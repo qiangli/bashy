@@ -3,7 +3,7 @@
 ~~~skill as guide
 ---
 name: show-app
-description: Show a full app view to the person on the available surface.
+description: Show a full app view to the person on the available surface, or compose one on the fly from the app's data.
 metadata:
   requires: "has=bashy"
 ---
@@ -11,17 +11,98 @@ metadata:
 
 Run `bashy show-app today` to print the complete today view. A connected
 assistant should call the `today` MCP tool so its client capabilities select
-the card or window automatically.
+the card or window automatically. `bashy show-app APP` shows another app
+through `bashy app show APP`.
+
+Any app whose command answers `show --json` with its agent document (every
+starter: artisan, professional, storefront, household, club) also has a view
+composed on the fly from that data, with no page of its own needed:
+
+- `bashy show-app APP --view` prints the view as Markdown for the assistant
+  to render: the title, who you are (facet and producer or consumer side),
+  and each list in the document as a table.
+- `--open` also adds the page to the desk viewer (book `app-APP`) and prints
+  its link for a person's browser. A viewer must be running (`bashy viewer
+  serve`, or the console's).
+- The view is data the person shapes: a jq program at
+  `~/.bashy/apps/views/APP.jq` (or `--jq FILE`) replaces the default one.
+  It reads the agent document and prints Markdown. Start from
+  `bashy show-app APP --print-view > ~/.bashy/apps/views/APP.jq`.
+- Pass the app's own flags after `--`, as in
+  `bashy show-app club --view -- --url http://127.0.0.1:8094`.
 ~~~
 
+usage='usage: bashy show-app APP [--client NAME] [--view [--open] [--jq FILE] [-- APP-FLAGS...]] | APP --print-view'
+fail() { printf 'show-app: %s\n' "$1" >&2; exit "${2:-1}"; }
 app="${1:-}"
-[ -n "$app" ] || { echo 'usage: bashy show-app APP [--client NAME]' >&2; exit 2; }
+[ -n "$app" ] || fail "$usage" 2
 shift
-client=""
-if [ "${1:-}" = --client ]; then client="${2:-}"; shift 2; fi
-[ "$#" -eq 0 ] || { echo 'usage: bashy show-app APP [--client NAME]' >&2; exit 2; }
-if [ "$app" = today ]; then
-  bashy today
-else
-  bashy app show "$app"
+client="" view="" open="" jqfile="" print=""
+app_args=()
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --client) [ "$#" -ge 2 ] || fail "$usage" 2; client=$2; shift 2 ;;
+    --view) view=1; shift ;;
+    --open) view=1; open=1; shift ;;
+    --jq) [ "$#" -ge 2 ] || fail "$usage" 2; view=1; jqfile=$2; shift 2 ;;
+    --print-view) print=1; shift ;;
+    --) shift; app_args=("$@"); break ;;
+    *) fail "$usage" 2 ;;
+  esac
+done
+
+# The default view: any agent document to Markdown. Lists of records become
+# tables; nested values are shown as compact JSON.
+default_view='
+def cell: (if type == "object" or type == "array" then tojson else tostring end)
+  | gsub("\\|"; "\\|") | gsub("\n"; " ") | if length > 80 then .[0:77] + "..." else . end;
+def table: (map(keys) | add | unique) as $k
+  | ("| " + ($k | join(" | ")) + " |"),
+    ("|" + ($k | map("---") | join("|")) + "|"),
+    (.[] | . as $r | "| " + ($k | map(($r[.] // "") | cell) | join(" | ")) + " |");
+"# " + (.name // .title // .artisan.name // .professional.name // $app),
+"",
+(if .you then "You: **\(.you.facet)**, \(.you.perspective // "consumer") side; may \(.you.can | to_entries | map("\(.key) \(.value)") | join(", "))", "" else empty end),
+(to_entries[] | select(.key | test("^(about|bio|summary|terms|dues_note|contact)$")) | select(.value | type == "string") | "**\(.key)**: \(.value)", ""),
+(to_entries[] | select(.value | type == "array" and length > 0 and (.[0] | type) == "object") | "## \(.key)", "", (.value | table), "")
+'
+if [ -n "$print" ]; then
+  printf '%s\n' "$default_view"
+  exit 0
 fi
+
+if [ -z "$view" ]; then
+  [ "${#app_args[@]}" -eq 0 ] || fail "$usage" 2
+  if [ "$app" = today ]; then
+    bashy today
+  else
+    bashy app show "$app"
+  fi
+  exit
+fi
+
+[[ $app =~ ^[a-z][a-z0-9-]{0,62}$ ]] || fail "Name an app of lowercase letters, digits and dashes, as in bashy show-app club --view." 2
+[ "$app" != today ] || fail 'today has its own view: run bashy show-app today, or bashy today --json for the data.' 2
+data=$(bashy "$app" show --json "${app_args[@]}") ||
+  fail "bashy $app show --json gave no agent document. Check that the app runs (bashy $app today), or pass its flags after --, as in bashy show-app $app --view -- --url URL."
+printf '%s' "$data" | bashy jq -e 'type == "object"' >/dev/null 2>&1 ||
+  fail "bashy $app show --json did not print a JSON object, so there is nothing to view. Check bashy $app --help."
+program=$default_view
+shaped=${BASHY_HOME:-$HOME/.bashy}/apps/views/$app.jq
+[ -n "$jqfile" ] || { [ -f "$shaped" ] && jqfile=$shaped; }
+if [ -n "$jqfile" ]; then
+  program=$(cat -- "$jqfile") || fail "Could not read the view $jqfile. Check the path, or remove it to use the default view."
+fi
+page=$(printf '%s' "$data" | bashy jq -r --arg app "$app" "$program") ||
+  fail "The view ${jqfile:-default} failed on $app's data. Fix the jq program, or start again from bashy show-app $app --print-view."
+printf '%s\n' "$page"
+[ -n "$open" ] || exit 0
+
+book=app-$app
+tmp=$(mktemp) || fail 'Check temporary directory permissions and retry.'
+trap 'rm -f -- "$tmp"' EXIT
+printf '%s\n' "$page" > "$tmp"
+bashy viewer add "$book" --title "$app" >/dev/null 2>&1 || true
+bashy viewer append "$book" -f "$tmp" >/dev/null ||
+  fail "The desk viewer did not take the page. Start one with bashy viewer serve (or open /viewer/ in the console), then rerun with --open."
+bashy viewer open "$book"

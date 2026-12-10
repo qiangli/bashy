@@ -177,7 +177,7 @@ keep() {
 
 case "${1:-help}" in
     help|--help|-h)
-        printf '%s\n' 'Usage: bashy artisan install [APP] | source DIR | profile | options [set ID...|clear] | list KIND | today | request --offer ID[=QTY]... --max-cents N --name NAME --contact CONTACT [--brief TEXT] [--id ID] | follow --name NAME --contact CONTACT | requests | followers | close ID | update ID [--status open|closed] [--brief TEXT] | remove requests|followers ID  [--app NAME] [--url URL] [--passcode-stdin] [--json]. Run bashy skill show artisan for every option.'
+        printf '%s\n' 'Usage: bashy artisan install [APP] | source DIR | profile (or show) | options [set ID...|clear] | list KIND | today | request --offer ID[=QTY]... --max-cents N --name NAME --contact CONTACT [--brief TEXT] [--id ID] | follow --name NAME --contact CONTACT | requests | followers | close ID | update ID [--status open|closed] [--brief TEXT] | remove requests|followers ID  [--app NAME] [--url URL] [--passcode-stdin] [--json]. Run bashy skill show artisan for every option.'
         ;;
     install)
         app=${2:-artisan}
@@ -194,7 +194,7 @@ case "${1:-help}" in
         copy_to "$2"
         printf '%s\n' "Copied the artisan starter to $2. Edit cmd/server/studio.json, then run bashy dag -f spec/dag.md build there."
         ;;
-    profile)
+    profile|show)
         q=$(chosen)
         call "/artisan.json${q:+?options=$q}" || exit 1
         ;;

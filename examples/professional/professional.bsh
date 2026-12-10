@@ -189,7 +189,7 @@ keep() {
 
 case "${1:-help}" in
     help|--help|-h)
-        printf '%s\n' 'Usage: bashy professional install [APP] | source DIR | profile | slots | options [set ID...|clear] | list KIND [--json] | today [--json] | book --service ID --date YYYY-MM-DD --time HH:MM --max-cents N --name NAME --contact CONTACT [--brief TEXT] [--id ID] | inquire --service ID --brief TEXT --name NAME --contact CONTACT [--id ID] | requests [--json] | confirm ID | decline ID | done ID | update KIND ID [--status S] [--brief TEXT] | remove KIND ID  [--app NAME] [--url URL] [--passcode-stdin]'
+        printf '%s\n' 'Usage: bashy professional install [APP] | source DIR | profile (or show) | slots | options [set ID...|clear] | list KIND [--json] | today [--json] | book --service ID --date YYYY-MM-DD --time HH:MM --max-cents N --name NAME --contact CONTACT [--brief TEXT] [--id ID] | inquire --service ID --brief TEXT --name NAME --contact CONTACT [--id ID] | requests [--json] | confirm ID | decline ID | done ID | update KIND ID [--status S] [--brief TEXT] | remove KIND ID  [--app NAME] [--url URL] [--passcode-stdin]'
         ;;
     install)
         app=${2:-professional}
@@ -206,7 +206,7 @@ case "${1:-help}" in
         copy_to "$2"
         printf '%s\n' "Copied the professional starter to $2. Edit cmd/server/practice.json, then run bashy dag -f spec/dag.md build there."
         ;;
-    profile)
+    profile|show)
         public
         ;;
     options)
