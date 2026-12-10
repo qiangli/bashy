@@ -162,15 +162,16 @@ cmd_selftest() {  # SHELLSEL REF JSON
         fail "commit $ref is not in Freehand's repository; pass --ref with a commit that is"
     (cd "$src" && run_uv sync --extra dev -q) || fail "could not set up Freehand's test environment with uv; run 'uv sync --extra dev' in $src to see why"
     for name in $(arms "$sel"); do
-        local dir log passed failed skipped status=0
-        dir=$(shim "$name"); log="$logs/selftest-$name.log"
-        (cd "$src" && PATH="$dir:$PATH" FREEHAND_HOME="$CACHE/home-selftest-$name" \
+        local dir log label passed failed skipped status=0
+        label=$(printf '%s' "$name" | tr -c 'A-Za-z0-9._-' '_')   # a path is a valid shell name, not a valid file name
+        dir=$(shim "$name"); log="$logs/selftest-$label.log"
+        (cd "$src" && PATH="$dir:$PATH" FREEHAND_HOME="$CACHE/home-selftest-$label" \
             run_uv run --no-sync python .github/scripts/ci.py parallel --shards 3 -- \
             uv run --no-sync pytest -q --suite=core -p no:cacheprovider -rf) >"$log" 2>&1 || status=$?
         passed=$({ grep -Eo '[0-9]+ passed' "$log" || true; } | awk '{s+=$1} END{print s+0}')
         failed=$({ grep -Eo '[0-9]+ failed' "$log" || true; } | awk '{s+=$1} END{print s+0}')
         skipped=$({ grep -Eo '[0-9]+ skipped' "$log" || true; } | awk '{s+=$1} END{print s+0}')
-        { grep -E '^FAILED ' "$log" || true; } | sed 's/ - .*//' | sort -u >"$logs/selftest-$name.failed"
+        { grep -E '^FAILED ' "$log" || true; } | sed 's/ - .*//' | sort -u >"$logs/selftest-$label.failed"
         if [ "$json" = true ]; then
             printf '{"verb":"selftest","shell":"%s","bash":"%s","ref":"%s","passed":%s,"failed":%s,"skipped":%s,"exit":%s,"log":"%s"}\n' \
                 "$name" "$(json_str "$(shell_version "$name")")" "$ref" "$passed" "$failed" "$skipped" "$status" "$(json_str "$log")"
@@ -188,7 +189,7 @@ cmd_selftest() {  # SHELLSEL REF JSON
             echo "$PROG: read $logs/selftest-bashy.log, then file each with: bashy todo add \"...\" --kind bug" >&2
             rc=1
         fi
-    elif [ -s "$logs/selftest-$sel.failed" ]; then
+    elif [ -s "$logs/selftest-$(printf '%s' "$sel" | tr -c 'A-Za-z0-9._-' '_').failed" ]; then
         rc=1
     fi
     return "$rc"
