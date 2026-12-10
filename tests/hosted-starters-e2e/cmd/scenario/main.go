@@ -91,7 +91,7 @@ func satellite() {
 		}
 		granted.Store(true)
 		apps := map[string]any{}
-		for app := range mcpPorts {
+		for _, app := range []string{"apps", "club", "professional"} {
 			apps[app] = []map[string]any{{"groups": []string{"support"}}}
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"host": "test-host", "owner": owner, "revision": 1,
@@ -227,6 +227,10 @@ func main() {
 	}
 	start("bashy", "app", "serve", "--port", "22749")
 	ready(console)
+	// The console is one outpost app, "apps": the console trusts the stamps
+	// outpost signs for it, so each caller reaches an app as its facet. Each
+	// app's site MCP is its own mount.
+	run("outpost", "apps", "add", "apps", "--url", "http://"+console, "--require-login", "--trust-cloud-identity")
 	for app, port := range mcpPorts {
 		run("outpost", "apps", "add", app, "--url", "http://"+console+"/"+app, "--require-login",
 			"--trust-cloud-identity", "--mcp-port", port)
@@ -236,30 +240,30 @@ func main() {
 	}
 
 	// A browser-based assistant (the owner's) reads each app as data.
-	code, body := as(owner, "GET", "/app/club/club.json", "", nil)
+	code, body := as(owner, "GET", "/app/apps/club/club.json", "", nil)
 	clubDoc := doc(body)
 	facet, side := you(clubDoc)
 	check(code == 200 && clubDoc["schema"] == "dhnt.club/v1" && facet == "owner" && side == "producer",
 		"the owner's assistant reads the club as data, on the producer side (got %d %s %s)", code, facet, side)
 	// The member's assistant, another vendor, from another host.
-	code, body = as(member, "GET", "/app/club/club.json", "", nil)
+	code, body = as(member, "GET", "/app/apps/club/club.json", "", nil)
 	facet, side = you(doc(body))
 	check(code == 200 && facet == "member" && side == "consumer", "the member's assistant reads the club as a consumer (got %d %s %s)", code, facet, side)
-	code, _ = as(outsider, "GET", "/app/club/club.json", "", nil)
+	code, _ = as(outsider, "GET", "/app/apps/club/club.json", "", nil)
 	check(code == 401 || code == 403, "a non-member is refused by the mount's grant gate")
-	code, _ = as("", "GET", "/app/club/club.json", "", nil)
+	code, _ = as("", "GET", "/app/apps/club/club.json", "", nil)
 	check(code == 401 || code == 403, "an anonymous caller is refused")
 
 	// The member books a professional slot; the owner decides through the
 	// decisions bridge and their approval queue.
-	_, body = as(member, "GET", "/app/professional/pro.json", "", nil)
+	_, body = as(member, "GET", "/app/apps/professional/pro.json", "", nil)
 	slots, _ := doc(body)["open_slots"].([]any)
 	check(len(slots) > 0, "the member's assistant sees open slots")
 	slot, _ := slots[len(slots)-1].(string)
 	day, at, _ := strings.Cut(slot, " ")
 	form := url.Values{"id": {strings.Repeat("e", 64)}, "name": {"Mia"}, "contact": {member},
 		"service": {"intro-call"}, "date": {day}, "time": {at}, "max_cents": {"0"}}
-	code, body = as(member, "POST", "/app/professional/api/bookings", "application/x-www-form-urlencoded", []byte(form.Encode()))
+	code, body = as(member, "POST", "/app/apps/professional/api/bookings", "application/x-www-form-urlencoded", []byte(form.Encode()))
 	check(code/100 == 2 && doc(body)["status"] == "open", "the member booked and holds an open receipt")
 	decision := ""
 	for i := 0; i < 100 && decision == ""; i++ {
@@ -278,7 +282,7 @@ func main() {
 	run("bashy", "approve", "allow", decision, "--option", "confirm", "--reason", "owner confirms")
 	confirmed := false
 	for i := 0; i < 100 && !confirmed; i++ {
-		_, body = as(owner, "GET", "/app/professional/api/bookings", "", nil)
+		_, body = as(owner, "GET", "/app/apps/professional/api/bookings", "", nil)
 		confirmed = strings.Contains(string(body), `"status":"confirmed"`)
 		time.Sleep(200 * time.Millisecond)
 	}
@@ -301,7 +305,7 @@ func main() {
 	check(structured(res)["status"] == "approved", "the owner approved the member's candidate: %v", res)
 	renamed := false
 	for i := 0; i < 100 && !renamed; i++ {
-		_, body = as(member, "GET", "/app/club/club.json", "", nil)
+		_, body = as(member, "GET", "/app/apps/club/club.json", "", nil)
 		renamed = doc(body)["name"] == "Riverside Runners"
 		time.Sleep(300 * time.Millisecond)
 	}
