@@ -58,8 +58,11 @@ jobs:
           gh release download "$TAG" -D release-dist
           ./scripts/verify-release-asset-set.sh release-dist
           python3 scripts/local-release-evidence.py verify "$RUNNER_TEMP/local-security-evidence.json" --commit "$COMMIT" --dist release-dist
-          python3 scripts/release-signing-status.py read-note candidate-notes.md darwin
-          python3 scripts/release-signing-status.py read-note candidate-notes.md windows
+          # Read the notes under a non-UTF-8 platform default (as on Windows,
+          # cp1252): a codec regression in release-signing-status.py must fail
+          # here at preflight, not later in signature-qa (rc.48/rc.49).
+          PYTHONUTF8=0 LC_ALL=C PYTHONCOERCECLOCALE=0 python3 scripts/release-signing-status.py read-note candidate-notes.md darwin
+          PYTHONUTF8=0 LC_ALL=C PYTHONCOERCECLOCALE=0 python3 scripts/release-signing-status.py read-note candidate-notes.md windows
           cp "$RUNNER_TEMP/local-security-evidence.json" local-security-evidence.json
       - uses: actions/upload-artifact@v4
         with:
