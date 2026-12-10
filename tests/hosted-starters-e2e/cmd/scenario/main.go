@@ -16,9 +16,6 @@ package main
 
 import (
 	"bytes"
-	"crypto/hmac"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -94,7 +91,7 @@ func satellite() {
 		}
 		granted.Store(true)
 		apps := map[string]any{}
-		for _, app := range []string{"apps", "club", "professional", "echo"} {
+		for _, app := range []string{"apps", "club", "professional"} {
 			apps[app] = []map[string]any{{"groups": []string{"support"}}}
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"host": "test-host", "owner": owner, "revision": 1,
@@ -266,51 +263,7 @@ func main() {
 	check(os.WriteFile(cfg, raw, 0o600) == nil, "the console's mount secret recorded as service_sso")
 	after, _ := os.ReadFile(cfg)
 	check(strings.Contains(string(after), "service_sso"), "service_sso survives in the outpost config")
-	directStamp(secret, owner, "owner")
 
-	// Diagnostics: where the console reads trust from, and the secrets there.
-	fmt.Printf("XDG_CONFIG_HOME=%q HOME=%q\n", os.Getenv("XDG_CONFIG_HOME"), home)
-	if raw, err := os.ReadFile(cfg); err == nil {
-		var c struct {
-			ServiceSSO map[string]string `json:"service_sso"`
-		}
-		_ = json.Unmarshal(raw, &c)
-		var full map[string]any
-		_ = json.Unmarshal(raw, &full)
-		apps, _ := full["apps"].([]any)
-		for _, a := range apps {
-			m, _ := a.(map[string]any)
-			s, _ := m["sso_secret"].(string)
-			if len(s) > 6 {
-				s = s[:6]
-			}
-			fmt.Printf("outpost app %v sso_secret=%s… enabled=%v trust=%v\n", m["name"], s, m["enabled"], m["trust_cloud_identity"])
-		}
-		s := c.ServiceSSO["apps"]
-		if len(s) > 6 {
-			s = s[:6]
-		}
-		fmt.Printf("service_sso.apps=%s…\n", s)
-	}
-	// Diagnostics: the identity headers outpost forwards, seen by an echo app.
-	echoMux := http.NewServeMux()
-	echoMux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-		for k, v := range r.Header {
-			if strings.HasPrefix(k, "X-Outpost") || strings.HasPrefix(k, "Remote-") || strings.HasPrefix(k, "X-Periscope") || k == "X-Forwarded-Prefix" {
-				fmt.Fprintf(w, "%s=%s\n", k, strings.Join(v, ","))
-			}
-		}
-	})
-	go func() { _ = http.ListenAndServe("127.0.0.1:18890", echoMux) }()
-	run("outpost", "apps", "add", "echo", "--url", "http://127.0.0.1:18890", "--require-login", "--trust-cloud-identity")
-	for _, u := range []string{owner, member} {
-		_, b := as(u, "GET", "/app/echo/", "", nil)
-		fmt.Printf("echo headers for %s:\n%s", u, b)
-	}
-	// Diagnostics: who the console thinks each caller is.
-	for _, u := range []string{owner, member} {
-		as(u, "GET", "/app/apps/club/_shaping/api/me", "", nil)
-	}
 	// A browser-based assistant (the owner's) reads each app as data.
 	code, body := as(owner, "GET", "/app/apps/club/club.json", "", nil)
 	clubDoc := doc(body)
@@ -383,10 +336,10 @@ func main() {
 	res, _ = mcp(owner, "club", "shape_approve", map[string]any{"id": id})
 	approved, _ := structured(res)["result"].(map[string]any)
 	if approved == nil {
-		v, _ := mcp(member, "club", "shape_verify", map[string]any{"id": id})
-		fmt.Printf("shape verify (diagnostic): %v\n", v)
+		// On a failed approval the verifier's own record says which check
+		// failed and why.
 		ev, _ := exec.Command("sh", "-c", `f=$(ls -t $(find "$HOME" -path '*evidence*' -name '*.json' 2>/dev/null) 2>/dev/null | head -1); echo "$f"; cat "$f"`).CombinedOutput()
-		fmt.Printf("verifier evidence (diagnostic): %s\n", ev)
+		fmt.Printf("verifier evidence: %s\n", ev)
 	}
 	check(approved["status"] == "approved" || approved["status"] == "active", "the owner approved the member's candidate: %v", res)
 	renamed := false
@@ -395,10 +348,6 @@ func main() {
 		renamed = doc(body)["name"] == "Riverside Runners"
 		time.Sleep(300 * time.Millisecond)
 	}
-	if !renamed {
-		_, ob := as(owner, "GET", "/app/apps/club/club.json", "", nil)
-		fmt.Printf("names (diagnostic): member=%v owner=%v\n", doc(body)["name"], doc(ob)["name"])
-	}
 	check(renamed, "the shaped club serves the new name to the member")
 	fmt.Println(pass)
 }
@@ -406,32 +355,4 @@ func main() {
 func lastLine(s string) string {
 	lines := strings.Split(strings.TrimSpace(s), "\n")
 	return lines[len(lines)-1]
-}
-
-// directStamp asks the console directly, signed like outpost does with the
-// console mount's secret, which facet the club then reports.
-func directStamp(secret, user, kind string) {
-	prefix, ts := "/app/apps", fmt.Sprint(time.Now().Unix())
-	sign := func(payload string) string {
-		m := hmac.New(sha256.New, []byte(secret))
-		m.Write([]byte(payload))
-		return hex.EncodeToString(m.Sum(nil))
-	}
-	req, _ := http.NewRequest("GET", "http://"+console+"/club/club.json", nil)
-	req.Header.Set("X-Forwarded-Prefix", prefix)
-	req.Header.Set("Remote-User", user)
-	req.Header.Set("Remote-Email", user)
-	req.Header.Set("X-Outpost-Identity-Ts", ts)
-	req.Header.Set("X-Outpost-Identity-Sig", sign(user+"\n\n"+prefix+"\n"+ts))
-	req.Header.Set("X-Outpost-Relationship", kind)
-	req.Header.Set("X-Outpost-Relationship-Sig", sign("v2\n"+kind+"\n\n\n\n"+user+"\n"+prefix+"\n"+ts))
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		fmt.Println("direct stamp:", err)
-		return
-	}
-	defer resp.Body.Close()
-	raw, _ := io.ReadAll(resp.Body)
-	f, s := you(doc(raw))
-	fmt.Printf("direct stamp %s (%s) -> %d facet=%s side=%s %s\n", user, kind, resp.StatusCode, f, s, firstLine(raw))
 }
