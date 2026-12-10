@@ -71,6 +71,7 @@ while [ "$#" -gt 0 ]; do
         --contact) value "$@"; contact=$2; shift 2 ;;
         --brief) value "$@"; brief=$2; brief_set=1; shift 2 ;;
         --id) value "$@"; id=$2; shift 2 ;;
+        --kind) value "$@"; report_kind=$2; shift 2 ;;
         *) args+=("$1"); shift ;;
     esac
 done
@@ -177,7 +178,7 @@ keep() {
 
 case "${1:-help}" in
     help|--help|-h)
-        printf '%s\n' 'Usage: bashy artisan install [APP] | source DIR | profile (or show) | options [set ID...|clear] | list KIND | today | request --offer ID[=QTY]... --max-cents N --name NAME --contact CONTACT [--brief TEXT] [--id ID] | follow --name NAME --contact CONTACT | requests | followers | close ID | update ID [--status open|closed] [--brief TEXT] | remove requests|followers ID  [--app NAME] [--url URL] [--passcode-stdin] [--json]. Run bashy skill show artisan for every option.'
+        printf '%s\n' 'Usage: bashy artisan install [APP] | source DIR | report TEXT [--kind bug|feature] | profile (or show) | options [set ID...|clear] | list KIND | today | request --offer ID[=QTY]... --max-cents N --name NAME --contact CONTACT [--brief TEXT] [--id ID] | follow --name NAME --contact CONTACT | requests | followers | close ID | update ID [--status open|closed] [--brief TEXT] | remove requests|followers ID  [--app NAME] [--url URL] [--passcode-stdin] [--json]. Run bashy skill show artisan for every option.'
         ;;
     install)
         app=${2:-artisan}
@@ -284,6 +285,18 @@ case "${1:-help}" in
             fail 'Name a kind and an id, as in bashy artisan remove followers ID or bashy artisan remove requests ID. Run bashy artisan list KIND for the ids.'
         out=$(call "/api/$2/$3" -X DELETE) || exit 1
         if [ -n "$json" ]; then printf '%s\n' "$out"; else printf '%s\n' "$out" | "$runner" jq -r '.message'; fi
+        ;;
+    report)
+        # Feedback from any caller, producer or consumer, goes to the owner's
+        # issue list for this app (deduplicated by text; triage picks it up).
+        # bashy feedback off turns it off for this host.
+        [ -n "${2:-}" ] || fail "Say what went wrong or what you wish for, as in bashy artisan report \"The booking page is slow\" [--kind bug|feature]."
+        rkind=${report_kind:-bug}
+        [[ $rkind =~ ^(bug|feature)$ ]] || fail "Use --kind bug or --kind feature."
+        facet=$( (call /today.json) 2>/dev/null | "$runner" jq -r '.facet // empty' 2>/dev/null)
+        case "$facet" in owner|member|visitor) ;; "") facet=visitor ;; *) facet=member ;; esac
+        "$runner" feedback request "${*:2}" --app "$app" --kind "$rkind" --tier "$facet" --source "artisan" ||
+            fail "The report was not filed. Check bashy feedback status, then retry."
         ;;
     *)
         fail "Unknown verb $1. Run bashy artisan --help for the verbs."

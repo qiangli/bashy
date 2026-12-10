@@ -80,6 +80,7 @@ while [ "$#" -gt 0 ]; do
         --place) value "$@"; place=$2; shift 2 ;;
         --capacity) value "$@"; capacity=$2; shift 2 ;;
         --note) value "$@"; note=$2; shift 2 ;;
+        --kind) value "$@"; report_kind=$2; shift 2 ;;
         *) args+=("$1"); shift ;;
     esac
 done
@@ -213,7 +214,7 @@ keep() {
 
 case "${1:-help}" in
     help|--help|-h)
-        printf '%s\n' 'Usage: bashy club install [APP] | source DIR | show | events | options [set ID...|clear] | list KIND | today | join --name NAME --contact CONTACT | rsvp EVENT-ID [--cancel] --contact CONTACT | organizer | event add|update|remove ... | announcement add TEXT [--notify]|update|remove ... | member add|update|remove ...  [--app NAME] [--url URL] [--passcode-stdin] [--json]. Run bashy skill show club for every option.'
+        printf '%s\n' 'Usage: bashy club install [APP] | source DIR | report TEXT [--kind bug|feature] | show | events | options [set ID...|clear] | list KIND | today | join --name NAME --contact CONTACT | rsvp EVENT-ID [--cancel] --contact CONTACT | organizer | event add|update|remove ... | announcement add TEXT [--notify]|update|remove ... | member add|update|remove ...  [--app NAME] [--url URL] [--passcode-stdin] [--json]. Run bashy skill show club for every option.'
         ;;
     install)
         app=${2:-club}
@@ -344,6 +345,18 @@ case "${1:-help}" in
                 ;;
             *) fail "Use add, update or remove after $1. Run bashy club --help." ;;
         esac
+        ;;
+    report)
+        # Feedback from any caller, producer or consumer, goes to the owner's
+        # issue list for this app (deduplicated by text; triage picks it up).
+        # bashy feedback off turns it off for this host.
+        [ -n "${2:-}" ] || fail "Say what went wrong or what you wish for, as in bashy club report \"The booking page is slow\" [--kind bug|feature]."
+        rkind=${report_kind:-bug}
+        [[ $rkind =~ ^(bug|feature)$ ]] || fail "Use --kind bug or --kind feature."
+        facet=$( (get /today.json) 2>/dev/null | "$runner" jq -r '.facet // empty' 2>/dev/null)
+        case "$facet" in owner|member|visitor) ;; "") facet=visitor ;; *) facet=member ;; esac
+        "$runner" feedback request "${*:2}" --app "$app" --kind "$rkind" --tier "$facet" --source "club" ||
+            fail "The report was not filed. Check bashy feedback status, then retry."
         ;;
     *)
         fail "Unknown verb $1. Run bashy club --help for the verbs."

@@ -44,7 +44,7 @@ has at least one assertion below.
 ### S-01
 Build and start a standalone server; a visitor reads the agent document.
 ```console
-$ rm -rf .contract-data bin/storefront; GOWORK=off go build -o bin/storefront ./cmd/server && (STOREFRONT_STAFF_PASSCODE=pass1 ./bin/storefront -addr 127.0.0.1:18190 -data ./.contract-data >.contract-serve.log 2>&1 & echo $! >.contract.pid); for i in $(seq 1 50); do curl -sf http://127.0.0.1:18190/catalog.json >/dev/null && break; sleep 0.2; done
+$ rm -rf .contract-data .contract-home .contract-serve.log bin/storefront; GOWORK=off go build -o bin/storefront ./cmd/server && (STOREFRONT_STAFF_PASSCODE=pass1 ./bin/storefront -addr 127.0.0.1:18190 -data ./.contract-data >.contract-serve.log 2>&1 & echo $! >.contract.pid); for i in $(seq 1 50); do curl -sf http://127.0.0.1:18190/catalog.json >/dev/null && break; sleep 0.2; done
 $ bashy storefront catalog --url http://127.0.0.1:18190 --json
 {"schema":"dhnt.storefront/v1","items":"...","options":[{"id":"in_stock","label":"Only items in stock"}],"you":{"facet":"visitor","can":{"bookings":"c","orders":"c"},"perspective":"consumer"},"...":"..."}
 ```
@@ -222,7 +222,7 @@ exit: 1
 ### S-24
 Stop the server.
 ```console
-$ kill $(cat .contract.pid) 2>/dev/null; rm -f .contract.pid; echo stopped
+$ kill $(cat .contract.pid) 2>/dev/null; rm -rf .contract.pid .contract-data .contract-home .contract-serve.log bin; echo stopped
 stopped
 ```
 exit: 0

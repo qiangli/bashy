@@ -72,6 +72,7 @@ while [ "$#" -gt 0 ]; do
         --item) value "$@"; items+=("$2"); shift 2 ;;
         --max-cents) value "$@"; max_cents=$2; shift 2 ;;
         --id) value "$@"; id=$2; shift 2 ;;
+        --kind) value "$@"; report_kind=$2; shift 2 ;;
         *) args+=("$1"); shift ;;
     esac
 done
@@ -168,7 +169,7 @@ keep() {
 
 case "${1:-help}" in
     help|--help|-h)
-        printf '%s\n' 'Usage: bashy storefront install [APP] | source DIR | catalog (or show) | options [set ID...|clear] | list orders|bookings [--json] | today [--json] | book --date YYYY-MM-DD --name NAME --contact CONTACT | order --item ID[=QTY]... --max-cents N --name NAME --contact CONTACT [--id ID] | orders [--json] | bookings [--json] | close ID | remove orders|bookings ID  [--app NAME] [--url URL] [--passcode-stdin]. Run bashy skill show storefront for every option.'
+        printf '%s\n' 'Usage: bashy storefront install [APP] | source DIR | report TEXT [--kind bug|feature] | catalog (or show) | options [set ID...|clear] | list orders|bookings [--json] | today [--json] | book --date YYYY-MM-DD --name NAME --contact CONTACT | order --item ID[=QTY]... --max-cents N --name NAME --contact CONTACT [--id ID] | orders [--json] | bookings [--json] | close ID | remove orders|bookings ID  [--app NAME] [--url URL] [--passcode-stdin]. Run bashy skill show storefront for every option.'
         ;;
     install)
         app=${2:-storefront}
@@ -274,6 +275,18 @@ case "${1:-help}" in
             fail 'Name a kind and an id, as in bashy storefront remove bookings ID (an order is cancelled and its stock returns). Run bashy storefront orders or bookings for the ids.'
         out=$(call -X DELETE "$url/api/$2/$3") || exit 1
         if [ -n "$json" ]; then printf '%s\n' "$out"; else printf '%s\n' "$out" | "$runner" jq -r '.message'; fi
+        ;;
+    report)
+        # Feedback from any caller, producer or consumer, goes to the owner's
+        # issue list for this app (deduplicated by text; triage picks it up).
+        # bashy feedback off turns it off for this host.
+        [ -n "${2:-}" ] || fail "Say what went wrong or what you wish for, as in bashy storefront report \"The booking page is slow\" [--kind bug|feature]."
+        rkind=${report_kind:-bug}
+        [[ $rkind =~ ^(bug|feature)$ ]] || fail "Use --kind bug or --kind feature."
+        facet=$( (call "$url/today.json") 2>/dev/null | "$runner" jq -r '.facet // empty' 2>/dev/null)
+        case "$facet" in owner|member|visitor) ;; "") facet=visitor ;; *) facet=member ;; esac
+        "$runner" feedback request "${*:2}" --app "$app" --kind "$rkind" --tier "$facet" --source "storefront" ||
+            fail "The report was not filed. Check bashy feedback status, then retry."
         ;;
     *)
         fail "Unknown verb $1. Run bashy storefront --help for the verbs."

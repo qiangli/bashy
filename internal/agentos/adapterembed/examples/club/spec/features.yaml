@@ -57,6 +57,12 @@
   intent: An outside service is reached through a registered command whose skill-script holds the call in a Bash# fence; the app stays Go with the standard library, and a failed delivery is loud.
   acceptance:
     - C-33 posts an announcement to a team-chat webhook through club-notify and C-34 fails loudly without one.
+- id: report-intake
+  effort: 1
+  status: verified
+  intent: Any caller files a problem or wish into the owner's issue list for the app, deduplicated, with the caller's tier; the feedback loop picks it up.
+  acceptance:
+    - C-35 files a report and lists it in the app's issue list.
 - id: today-rows
   effort: 1
   status: verified

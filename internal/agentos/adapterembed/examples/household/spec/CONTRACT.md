@@ -41,7 +41,7 @@ has at least one assertion below.
 ### H-01
 Build and start a standalone server; a visitor is refused the household.
 ```console
-$ rm -rf .contract-data bin/household; GOWORK=off go build -o bin/household ./cmd/server && (HOUSEHOLD_PASSCODE=pass1 ./bin/household -addr 127.0.0.1:18193 -data ./.contract-data >.contract-serve.log 2>&1 & echo $! >.contract.pid); for i in $(seq 1 50); do curl -s -o /dev/null http://127.0.0.1:18193/today.json && break; sleep 0.2; done
+$ rm -rf .contract-data .contract-home .contract-serve.log bin/household; GOWORK=off go build -o bin/household ./cmd/server && (HOUSEHOLD_PASSCODE=pass1 ./bin/household -addr 127.0.0.1:18193 -data ./.contract-data >.contract-serve.log 2>&1 & echo $! >.contract.pid); for i in $(seq 1 50); do curl -s -o /dev/null http://127.0.0.1:18193/today.json && break; sleep 0.2; done
 $ bashy household show --url http://127.0.0.1:18193 --json
 ```
 exit: 1
@@ -228,7 +228,7 @@ exit: 1
 ### H-25
 Stop the server.
 ```console
-$ kill $(cat .contract.pid) 2>/dev/null; rm -f .contract.pid; echo stopped
+$ kill $(cat .contract.pid) 2>/dev/null; rm -rf .contract.pid .contract-data .contract-home .contract-serve.log bin; echo stopped
 stopped
 ```
 exit: 0

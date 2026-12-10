@@ -45,7 +45,7 @@ has at least one assertion below.
 ### C-01
 Build the starter and start a standalone server with a passcode; the visitor reads the agent document with `show --json`.
 ```console
-$ rm -rf .contract-data bin/club; GOWORK=off go build -o bin/club ./cmd/server && (CLUB_PASSCODE=pass1 ./bin/club -addr 127.0.0.1:18194 -data ./.contract-data >.contract-serve.log 2>&1 & echo $! >.contract.pid); for i in $(seq 1 50); do curl -sf http://127.0.0.1:18194/club.json >/dev/null && break; sleep 0.2; done
+$ rm -rf .contract-data .contract-home bin/club; GOWORK=off go build -o bin/club ./cmd/server && (CLUB_PASSCODE=pass1 ./bin/club -addr 127.0.0.1:18194 -data ./.contract-data >.contract-serve.log 2>&1 & echo $! >.contract.pid); for i in $(seq 1 50); do curl -sf http://127.0.0.1:18194/club.json >/dev/null && break; sleep 0.2; done
 $ bashy club show --url http://127.0.0.1:18194 --json
 {"schema":"dhnt.club/v1","name":"Riverside Morning Runners","members":0,"announcements":[],"events":[{"id":"{ID}","title":"Saturday 5 km","date":"...","time":"08:00","place":"Boathouse","capacity":20,"note":"All paces welcome.","going":0,"spots_left":20}],"options":[{"id":"open","label":"Only events with spots left"},{"id":"week","label":"Only events in the next 7 days"}],"you":{"facet":"visitor","can":{"announcements":"r","events":"r","members":"c","rsvps":"cud"},"perspective":"consumer"},"...":"..."}
 ```
@@ -257,6 +257,15 @@ $ CLUB_PASSCODE=pass1 bashy club announcement add "Spare shoes at the boathouse"
 ```
 exit: 1
 
+### C-35
+Any caller reports a problem or a wish with `report`: it is filed in the owner's issue list for the app, deduplicated by its text, with the caller's tier (the feedback loop's intake, on by default; `bashy feedback off` turns it off on a host).
+```console
+$ BASHY_HOME=./.contract-home bashy club report "RSVP page is slow" --url http://127.0.0.1:18194 && BASHY_HOME=./.contract-home bashy todo list --app club --all --json | bashy jq -c 'select(.t == "node") | .attrs | {id, kind, title}'
+fb-42c83f74b3c5
+{"id":"fb-42c83f74b3c5","kind":"bug","title":"RSVP page is slow"}
+```
+exit: 0
+
 ### C-24
 The organizer updates a member.
 ```console
@@ -306,7 +315,7 @@ exit: 1
 ### C-30
 Stop the server.
 ```console
-$ kill $(cat .contract.pid) 2>/dev/null; rm -f .contract.pid; echo stopped
+$ kill $(cat .contract.pid) 2>/dev/null; rm -rf .contract.pid .contract-data .contract-home .contract-webhook.json .contract-serve.log bin; echo stopped
 stopped
 ```
 exit: 0
