@@ -1,0 +1,53 @@
+# club starter feature list (shapeware v0.1). IDs are stable across versions.
+# effort is relative size in Fibonacci points (1, 2, 3, 5, 8, 13 = split it).
+- id: agent-document
+  effort: 2
+  status: verified
+  critical: true
+  intent: Any caller's agent reads the club as data, /club.json with schema dhnt.club/v1, including what the caller's facet may do.
+  acceptance:
+    - C-01 reads the club with show --json as a visitor, with the facet and its rights.
+    - C-02 and C-07 list the upcoming events with their ids.
+- id: visitor-options
+  effort: 2
+  status: verified
+  intent: A visitor shapes the view only through the options the owner offers, kept in the visitor's own bashy home.
+  acceptance:
+    - C-03 lists the offered options, C-04 keeps one and C-06 clears it.
+    - C-05 refuses an option the owner does not offer.
+- id: facet-rights
+  effort: 3
+  status: verified
+  critical: true
+  intent: The caller's facet decides each operation, and a refusal exits 1 with how to sign in.
+  acceptance:
+    - C-08 refuses members to a visitor and C-13 refuses an event add.
+    - C-20 and C-21 let the organizer read members and RSVPs.
+- id: join-and-rsvp
+  effort: 3
+  status: verified
+  intent: A visitor joins, and a member answers an event and keeps a dhnt.order/v1 receipt.
+  acceptance:
+    - C-10 joins and C-11 answers an event with a receipt.
+    - C-12 refuses an event that does not exist.
+- id: organizer-verbs
+  effort: 5
+  status: verified
+  intent: Every organizer operation is a verb, and repeating an add with the same id adds nothing.
+  acceptance:
+    - C-14 adds an event, C-15 repeats it without a second copy, C-16 updates it and C-27 removes it.
+    - C-17 adds, C-18 updates and C-26 removes an announcement.
+    - C-19 adds, C-24 updates and C-25 removes a member.
+    - C-23 shows the organizer view.
+- id: today-rows
+  effort: 1
+  status: verified
+  intent: The club gives each facet its own Today rows, dhnt.today.app/v1.
+  acceptance:
+    - C-09 gives the visitor's rows and C-22 the owner's.
+- id: usage-errors
+  effort: 1
+  status: verified
+  intent: An unknown verb or kind is refused with exit 1.
+  acceptance:
+    - C-28 refuses an unknown verb and C-29 an unknown kind.
