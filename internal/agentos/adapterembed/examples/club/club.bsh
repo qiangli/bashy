@@ -21,7 +21,9 @@ update or delete is data in `cmd/server/facets.json`; the console tells the
 club who calls. A dormant facet (admin, to start with) acts as a member
 until the owner activates it with a wish; a refused operation says so.
 `bashy club list KIND [--json]` reads events, announcements, members or
-rsvps, as far as your facet may.
+rsvps, as far as your facet may. `bashy club today [--json]` prints the club's
+lines for your Today (what `bashy today` shows from it): upcoming events
+for everyone, going counts and members for the owner.
 
 As a visitor or member (or their agent): `bashy club show [--json]` prints
 the club, news and upcoming events with spots left; `bashy club events
@@ -210,7 +212,7 @@ keep() {
 
 case "${1:-help}" in
     help|--help|-h)
-        printf '%s\n' 'Usage: bashy club install [APP] | source DIR | show | events | options [set ID...|clear] | list KIND | join --name NAME --contact CONTACT | rsvp EVENT-ID [--cancel] --contact CONTACT | organizer | event add|update|remove ... | announcement add|update|remove ... | member add|update|remove ...  [--app NAME] [--url URL] [--passcode-stdin] [--json]. Run bashy skill show club for every option.'
+        printf '%s\n' 'Usage: bashy club install [APP] | source DIR | show | events | options [set ID...|clear] | list KIND | today | join --name NAME --contact CONTACT | rsvp EVENT-ID [--cancel] --contact CONTACT | organizer | event add|update|remove ... | announcement add|update|remove ... | member add|update|remove ...  [--app NAME] [--url URL] [--passcode-stdin] [--json]. Run bashy skill show club for every option.'
         ;;
     install)
         app=${2:-club}
@@ -273,6 +275,10 @@ case "${1:-help}" in
             clear) rm -f "$prefs" && printf '%s\n' 'Cleared your options.' ;;
             *) fail 'Use bashy club options, options set ID..., or options clear.' ;;
         esac
+        ;;
+    today)
+        out=$(get /today.json) || exit 1
+        if [ -n "$json" ]; then printf '%s\n' "$out"; else printf '%s\n' "$out" | "$runner" jq -r '.rows[] | "\(.title)\t\(.next)"'; fi
         ;;
     list)
         [[ ${2:-} =~ ^(events|announcements|members|rsvps)$ ]] || fail 'Name a kind: events, announcements, members or rsvps, as in bashy club list members.'

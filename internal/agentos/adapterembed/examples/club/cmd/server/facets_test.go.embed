@@ -195,3 +195,37 @@ func TestVisitorOptions(t *testing.T) {
 		t.Fatalf("unknown option: %d %s", w.Code, w.Body)
 	}
 }
+
+// TestTodayRowsPerFacet: the Today contract gives each facet its own rows;
+// a dormant admin gets the member's rows, never the admin's.
+func TestTodayRowsPerFacet(t *testing.T) {
+	t.Setenv("BASHY_APP_ADDR", "127.0.0.1:1")
+	h := clubWith(t, "").handler()
+	as(h, "visitor", "", "POST", "/api/members", `{"name":"Ana","contact":"ana@example.test"}`)
+	var doc struct {
+		Schema, Facet string
+		Rows          []todayRow
+	}
+	rows := func(facet, groups string) string {
+		t.Helper()
+		w := as(h, facet, groups, "GET", "/today.json", "")
+		doc.Rows = nil
+		if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &doc) != nil || doc.Schema != "dhnt.today.app/v1" {
+			t.Fatalf("%s today: %d %s", facet, w.Code, w.Body)
+		}
+		var out []string
+		for _, r := range doc.Rows {
+			out = append(out, r.ID+"="+r.Title+"|"+r.Next)
+		}
+		return doc.Facet + ":" + strings.Join(out, ";")
+	}
+	if got := rows("owner", ""); got != "owner:events=1 upcoming event, 0 going|bashy club organizer;members=1 member|bashy club list members" {
+		t.Fatalf("owner rows: %s", got)
+	}
+	if got := rows("visitor", ""); got != "visitor:events=1 upcoming event|bashy club events" {
+		t.Fatalf("visitor rows: %s", got)
+	}
+	if got := rows("member", "admin"); got != "member:events=1 upcoming event|bashy club events" {
+		t.Fatalf("dormant admin rows: %s", got)
+	}
+}

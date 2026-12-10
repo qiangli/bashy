@@ -41,3 +41,14 @@ Needs you, and only that owner answers it, once, with
 rides chat back and settles the requester's queue through
 `bashy approve`, so the item then leaves both pages. Approval wire
 messages are not shown as chat posts.
+
+## Apps add their own lines
+
+Every app registered on this host's console can add lines to Today through
+one contract: `GET <mount>/today.json` answers
+`{"schema":"dhnt.today.app/v1","rows":[{"id","title","count","next"}]}` for
+the person asking. The console tells the app who that is (their facet:
+owner, member, visitor), so each app answers for the person's own view; a
+dormant facet adds nothing of its own. An app without the contract (404),
+or a console that is not running, adds nothing. The club starter is the
+worked example (`bashy club today`).

@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"sort"
 	"os/exec"
 	"path/filepath"
 	"regexp"
@@ -734,6 +735,82 @@ func (c *composer) apps() []item {
 	return items
 }
 
+// appRows asks every app registered on this host's console for its Today
+// rows (the Today contract, GET <mount>/today.json). The console tells each
+// app who is asking, so every app answers for the person's own facet. An
+// app without the contract (404) or a console that is not running adds
+// nothing; an app that fails (5xx) is reported.
+func (c *composer) appRows() []item {
+	var list struct{ Apps []record }
+	c.read(&list, "app", "list", "--json")
+	base := strings.TrimRight(os.Getenv("BASHY_CONSOLE_URL"), "/")
+	if base == "" {
+		base = "http://127.0.0.1:22749"
+	}
+	type answer struct {
+		name string
+		rows []item
+	}
+	var answers []answer
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	for _, app := range list.Apps {
+		name, mount := app.text("name"), app.text("path")
+		if app.text("source") != "registered" || name == "" || !strings.HasPrefix(mount, "/") {
+			continue
+		}
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			data, err := c.run("fetch", "--json", "--timeout", "1s", base+mount+"today.json")
+			if err != nil {
+				return
+			}
+			var env struct {
+				StatusCode int             `json:"status_code"`
+				Body       json.RawMessage `json:"body"`
+			}
+			if json.Unmarshal(data, &env) != nil || env.StatusCode == http.StatusNotFound {
+				return
+			}
+			if env.StatusCode >= 500 {
+				mu.Lock()
+				c.errs = append(c.errs, fmt.Sprintf("app %s answered %d for its Today rows. Run bashy app show %s and open the app to see why.", name, env.StatusCode, name))
+				mu.Unlock()
+				return
+			}
+			body := []byte(env.Body)
+			var text string
+			if json.Unmarshal(body, &text) == nil {
+				body = []byte(text)
+			}
+			var doc struct {
+				Schema string
+				Rows   []struct{ ID, Title, Next string }
+			}
+			if env.StatusCode != http.StatusOK || json.Unmarshal(body, &doc) != nil || doc.Schema != "dhnt.today.app/v1" {
+				return
+			}
+			var rows []item
+			for _, r := range doc.Rows {
+				if r.ID != "" && r.Title != "" {
+					rows = append(rows, item{"app:" + name + ":" + r.ID, "apps", "", r.Title, name, r.Next, nil})
+				}
+			}
+			mu.Lock()
+			answers = append(answers, answer{name, rows})
+			mu.Unlock()
+		}()
+	}
+	wg.Wait()
+	sort.Slice(answers, func(i, j int) bool { return answers[i].name < answers[j].name })
+	var items []item
+	for _, a := range answers {
+		items = append(items, a.rows...)
+	}
+	return items
+}
+
 func (c *composer) teamBrief(group, reader string) []item {
 	var rows []record
 	c.read(&rows, "meet", "list", "--json")
@@ -814,6 +891,7 @@ func (c *composer) compose(now time.Time, owner, reader, group string) document 
 			part{"work", "Work", func() []item { return c.orders("") }, "", ""},
 			part{"following", "Following", c.following, "new post", "bashy feed read"},
 			part{"following", "Following", c.wishes, "", ""},
+			part{"apps", "Apps", c.appRows, "", ""},
 			part{"apps", "Apps", c.apps, "app", "bashy apps list"},
 		)
 	} else {

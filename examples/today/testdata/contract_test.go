@@ -26,7 +26,17 @@ func fake(args ...string) ([]byte, error) {
 	if len(args) >= 4 && strings.Join(args[:4], " ") == "apps wish match --json" {
 		return []byte(`[]`), nil
 	}
+	if len(args) >= 4 && strings.Join(args[:4], " ") == "fetch --json --timeout 1s" {
+		switch args[4] {
+		case "http://127.0.0.1:22749/club/today.json":
+			return []byte(`{"status_code":200,"body":"{\"schema\":\"dhnt.today.app/v1\",\"rows\":[{\"id\":\"events\",\"title\":\"2 upcoming events, 3 going\",\"count\":2,\"next\":\"bashy club organizer\"}]}"}`), nil
+		case "http://127.0.0.1:22749/viewer/today.json":
+			return []byte(`{"status_code":404,"body":"404 page not found"}`), nil
+		}
+	}
 	switch strings.Join(args, " ") {
+	case "app list --json":
+		out = `{"apps":[{"name":"files","path":"/files/","source":"builtin"},{"name":"club","path":"/club/","source":"registered"},{"name":"viewer","path":"/viewer/","source":"registered"}]}`
 	case "apps orders --json":
 		out = `[]`
 	case "approve list --json":
@@ -271,10 +281,17 @@ func TestContract(t *testing.T) {
 	if err := json.Unmarshal(out.Bytes(), &doc); err != nil {
 		t.Fatal(err)
 	}
-	// Only the sprint board's counts remain: they are the board's state, not
-	// news, so a dashboard keeps them after seen.
-	if !doc.LastSeen.Equal(now) || len(doc.Sections) != 1 || len(doc.Sections[0].Items) != 1 || doc.Sections[0].Items[0].ID != "sprint:status" {
-		t.Fatalf("mark did not filter older items: %+v", doc)
+	// Only state remains: the sprint board's counts and each app's Today
+	// rows (the app's current counts, not news), so a dashboard keeps them
+	// after seen.
+	var kept []string
+	for _, section := range doc.Sections {
+		for _, row := range section.Items {
+			kept = append(kept, row.ID)
+		}
+	}
+	if !doc.LastSeen.Equal(now) || strings.Join(kept, ",") != "sprint:status,app:club:events" {
+		t.Fatalf("mark did not filter older items: %v %+v", kept, doc)
 	}
 }
 
@@ -749,4 +766,26 @@ func TestShoppingCountNamesStarterReceipts(t *testing.T) {
 		}
 	}
 	t.Fatal("orders row missing")
+}
+
+// Every registered app answers the Today contract for the person's facet;
+// an app without it (404) adds nothing and is not an error.
+func TestAppRowsOnToday(t *testing.T) {
+	now := time.Date(2026, 12, 8, 11, 0, 0, 0, time.UTC)
+	c := composer{since: now, run: fake}
+	doc := c.compose(now, "owner", "owner", "")
+	for _, section := range doc.Sections {
+		for _, row := range section.Items {
+			if row.ID == "app:club:events" {
+				if section.ID != "apps" || row.Title != "2 upcoming events, 3 going" || row.Next != "bashy club organizer" || row.Summary != "club" {
+					t.Fatalf("club row: %+v in %s", row, section.ID)
+				}
+				if doc.Limited {
+					t.Fatalf("limited: %s", doc.LimitedReason)
+				}
+				return
+			}
+		}
+	}
+	t.Fatalf("club row missing: %+v", doc)
 }

@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -431,4 +432,46 @@ func (c *club) deleteAPI(w http.ResponseWriter, r *http.Request) {
 	}
 	status, result, msg := c.organize(kind, "remove", organizerOp{ID: r.PathValue("id")})
 	writeJSON(w, status, map[string]any{"message": msg, "result": result})
+}
+
+// todayRow is one line an app gives the caller's Today: a count, its
+// title, and the command that opens the details.
+type todayRow struct {
+	ID    string `json:"id"`
+	Title string `json:"title"`
+	Count int    `json:"count"`
+	Next  string `json:"next"`
+}
+
+// today is the Today contract (GET /today.json): rows for the caller's
+// facet. A dormant facet gets its fallback's rows, never its own.
+func (c *club) today(w http.ResponseWriter, r *http.Request) {
+	res := c.blueprint.resolve(c.callerOf(r))
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	events := c.upcoming()
+	going := 0
+	for _, e := range events {
+		going += e.Going
+	}
+	rows := []todayRow{}
+	if len(events) > 0 {
+		row := todayRow{ID: "events", Title: plural(len(events), "upcoming event", "upcoming events"), Count: len(events), Next: "bashy club events"}
+		if res.can("members", 'r') {
+			row.Title += fmt.Sprintf(", %d going", going)
+			row.Next = "bashy club organizer"
+		}
+		rows = append(rows, row)
+	}
+	if res.can("members", 'r') {
+		rows = append(rows, todayRow{ID: "members", Title: plural(len(c.records.Members), "member", "members"), Count: len(c.records.Members), Next: "bashy club list members"})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"schema": "dhnt.today.app/v1", "app": c.data.Name, "facet": res.Name, "rows": rows})
+}
+
+func plural(n int, one, many string) string {
+	if n == 1 {
+		return "1 " + one
+	}
+	return fmt.Sprintf("%d %s", n, many)
 }

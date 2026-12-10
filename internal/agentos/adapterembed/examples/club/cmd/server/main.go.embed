@@ -396,6 +396,7 @@ func (c *club) handler() http.Handler {
 		render(w, "confirmation", msg)
 	})
 	mux.HandleFunc("GET /club.json", c.publicClub)
+	mux.HandleFunc("GET /today.json", c.today)
 	mux.HandleFunc("POST /api/join", c.joinAPI)
 	mux.HandleFunc("POST /api/rsvp", c.rsvpAPI)
 	mux.HandleFunc("GET /organizer", func(w http.ResponseWriter, r *http.Request) {
