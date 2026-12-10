@@ -91,7 +91,7 @@ func satellite() {
 		}
 		granted.Store(true)
 		apps := map[string]any{}
-		for _, app := range []string{"apps", "club", "professional"} {
+		for _, app := range []string{"apps", "club", "professional", "echo"} {
 			apps[app] = []map[string]any{{"groups": []string{"support"}}}
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"host": "test-host", "owner": owner, "revision": 1,
@@ -250,6 +250,21 @@ func main() {
 	after, _ := os.ReadFile(cfg)
 	check(strings.Contains(string(after), "service_sso"), "service_sso survives in the outpost config")
 
+	// Diagnostics: the identity headers outpost forwards, seen by an echo app.
+	echoMux := http.NewServeMux()
+	echoMux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		for k, v := range r.Header {
+			if strings.HasPrefix(k, "X-Outpost") || strings.HasPrefix(k, "Remote-") || strings.HasPrefix(k, "X-Periscope") || k == "X-Forwarded-Prefix" {
+				fmt.Fprintf(w, "%s=%s\n", k, strings.Join(v, ","))
+			}
+		}
+	})
+	go func() { _ = http.ListenAndServe("127.0.0.1:18890", echoMux) }()
+	run("outpost", "apps", "add", "echo", "--url", "http://127.0.0.1:18890", "--require-login", "--trust-cloud-identity")
+	for _, u := range []string{owner, member} {
+		_, b := as(u, "GET", "/app/echo/", "", nil)
+		fmt.Printf("echo headers for %s:\n%s", u, b)
+	}
 	// Diagnostics: who the console thinks each caller is.
 	for _, u := range []string{owner, member} {
 		as(u, "GET", "/app/apps/club/_shaping/api/me", "", nil)
