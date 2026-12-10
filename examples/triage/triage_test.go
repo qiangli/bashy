@@ -106,7 +106,7 @@ with open(os.environ["FAKE_GH_FIXTURE"], "r", encoding="utf-8") as fh:
 `
 
 // fakeBashyScript stands in for `bashy` on PATH: it serves `bashy meet read`
-// (emitting canonical meet.Event JSONL) and `bashy todo list|show|add`
+// (emitting canonical meet.Event JSONL), feedback request and todo list|show|edit
 // (emitting bashy's graph-stream NDJSON shape so both list and show exercise
 // real-world two-step body loading), while refusing any other verb (room,
 // shape, approve, agent, secret, ...).
@@ -198,70 +198,53 @@ if len(argv) >= 2 and argv[0] == "todo":
         sys.stderr.write(f"todo {want_id} not found\n")
         sys.exit(1)
 
-    if sub == "add":
-        kind = "task"
-        priority = ""
-        labels = []
-        origin = ""
-        note_mode = ""
-        no_sprint = False
-        title_parts = []
-        i = 0
-        after_ddash = False
-        while i < len(rest):
-            arg = rest[i]
-            if after_ddash:
-                title_parts.append(arg)
-                i += 1
-                continue
-            if arg == "--":
-                after_ddash = True
-                i += 1
-                continue
-            if arg == "--no-sprint":
-                no_sprint = True
-                i += 1
-            elif arg == "--json":
-                i += 1
-            elif arg == "--kind" and i + 1 < len(rest):
-                kind = rest[i + 1]
-                i += 2
-            elif arg == "--priority" and i + 1 < len(rest):
-                priority = rest[i + 1]
-                i += 2
-            elif arg == "--label" and i + 1 < len(rest):
-                labels.append(rest[i + 1])
-                i += 2
-            elif arg == "--origin" and i + 1 < len(rest):
-                origin = rest[i + 1]
-                i += 2
-            elif arg == "--note" and i + 1 < len(rest):
-                note_mode = rest[i + 1]
-                i += 2
+    if sub == "edit":
+        if os.environ.get("FAKE_EDIT_FAIL"):
+            sys.stderr.write("store is read-only\n")
+            sys.exit(1)
+        item = next(x for x in items if x["id"] == rest[0])
+        for i in range(1, len(rest), 2):
+            key, value = rest[i:i+2]
+            if key == "--label":
+                item["labels"] = list(dict.fromkeys(item.get("labels", []) + [value]))
+            elif key in ("--kind", "--priority", "--title"):
+                item[key[2:]] = value
             else:
-                if arg.startswith("-"):
-                    sys.stderr.write(f"unexpected flag on todo add: {arg}\n")
-                    sys.exit(2)
-                title_parts.append(arg)
-                i += 1
-
-        body = sys.stdin.read() if note_mode == "-" else note_mode
-        new_id = f"story{len(items) + 1:07d}"
-        rec = {
-            "id": new_id,
-            "title": " ".join(title_parts),
-            "body": body,
-            "status": "todo",
-            "kind": kind,
-            "priority": priority,
-            "labels": labels,
-            "origin": origin,
-            "no_sprint": no_sprint,
-        }
-        items.append(rec)
+                sys.exit(2)
         save_store(items)
-        print(json.dumps({"id": new_id, "status": "todo", "title": rec["title"], "kind": kind}))
         sys.exit(0)
+
+if argv[:2] == ["feedback", "request"]:
+    if os.environ.get("FAKE_FEEDBACK_FAIL"):
+        sys.stderr.write("triage routing unavailable\n")
+        sys.exit(1)
+    if os.environ.get("FAKE_FEEDBACK_BAD_ID"):
+        print("not-an-id")
+        sys.exit(0)
+    import hashlib
+    flags = {}
+    i = 2
+    while argv[i] != "--":
+        key, value = argv[i:i+2]
+        if key not in ("--kind", "--signature", "--source", "--ref"):
+            sys.exit(2)
+        flags[key] = value
+        i += 2
+    assert len(argv[i+1:]) == 1
+    assert flags["--kind"] in ("bug", "feature", "runtime")
+    text = argv[i+1]
+    new_id = "fb-" + hashlib.sha256(flags["--signature"].encode()).hexdigest()[:12]
+    items = load_store()
+    item = next((x for x in items if x["id"] == new_id), None)
+    if item is None:
+        item = {"id": new_id, "title": text.splitlines()[0], "body": text,
+                "kind": flags["--kind"], "origin": "feedback:" + flags["--source"],
+                "status": "todo", "count": 0}
+        items.append(item)
+    item["count"] += 1
+    save_store(items)
+    print(new_id)
+    sys.exit(0)
 
 sys.stderr.write(f"refused unexpected bashy command: {argv}\n")
 sys.exit(99)
@@ -277,6 +260,7 @@ type todoRecord struct {
 	Labels   []string `json:"labels"`
 	Origin   string   `json:"origin"`
 	NoSprint bool     `json:"no_sprint"`
+	Count    int      `json:"count"`
 }
 
 type triageRow struct {
@@ -306,6 +290,9 @@ type fixture struct {
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
 	root := t.TempDir()
+	if err := os.Mkdir(filepath.Join(root, ".git"), 0755); err != nil {
+		t.Fatal(err)
+	}
 	fakeBin := filepath.Join(root, "bin")
 	if err := os.MkdirAll(fakeBin, 0o755); err != nil {
 		t.Fatal(err)
@@ -415,7 +402,10 @@ func (f *fixture) run(args ...string) (string, int) {
 
 func (f *fixture) runEnv(extra map[string]string, args ...string) (string, int) {
 	f.t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	// Intake plus metadata editing makes two CLI calls per item; allow the
+	// multi-item fixture to finish on a loaded build host. Each script command
+	// retains its own 60-second timeout.
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, f.runnerBin, append([]string{"--bashsharp", f.script}, args...)...)
 	cmd.Dir = f.root
@@ -807,9 +797,9 @@ func TestInjectionLookingTitleAndBodyStayData(t *testing.T) {
 		}
 	}
 
-	// Verify fake bashy received only todo calls (never shape, approve, agent, etc.).
+	// Only intake and todo metadata calls are permitted (never shape/approve/agent).
 	for _, argv := range f.calls(f.bashyLog) {
-		if len(argv) == 0 || argv[0] != "todo" {
+		if len(argv) == 0 || (argv[0] != "todo" && argv[0] != "feedback") {
 			t.Fatalf("unexpected bashy call from untrusted issue text: %v", argv)
 		}
 	}
@@ -878,6 +868,11 @@ func TestIdempotentRerun(t *testing.T) {
 	}
 	if got := len(f.todos()); got != 2 {
 		t.Fatalf("rerun created duplicate stories: got %d, want 2", got)
+	}
+	for _, item := range f.todos() {
+		if item.Count != 2 || item.Origin != "feedback:triage" {
+			t.Fatalf("repeat did not use feedback intake: %+v", item)
+		}
 	}
 }
 
@@ -983,5 +978,102 @@ func TestFeedbackSourceDelegatesToTeamTriage(t *testing.T) {
 		if _, code := f.run(bad...); code != 2 {
 			t.Errorf("args %v: exit %d, want 2", bad, code)
 		}
+	}
+}
+
+// Exercise the pinned feedback CLI and issue.File, not a duplicate model in the fake.
+// Offline mode keeps todo in-process instead of building a source adapter.
+func TestRealFeedbackIntakeRepeat(t *testing.T) {
+	f := newFixture(t)
+	wrapper := filepath.Join(f.fakeBinDir, "real-feedback")
+	binJSON, _ := json.Marshal(f.runnerBin)
+	homeJSON, _ := json.Marshal(filepath.Join(f.root, "isolated-home"))
+	script := "#!/usr/bin/env python3\nimport os, sys\nhome = " + string(homeJSON) + "\nos.makedirs(home, exist_ok=True)\nenv = {'PATH': os.environ['PATH'], 'HOME': home, 'USER': 'triage-test', 'XDG_CONFIG_HOME': home + '/config', 'XDG_CACHE_HOME': home + '/cache', 'BASHY_HOME': home + '/bashy', 'BASHY_HINTS': 'off', 'BASHY_OFFLINE': '1'}\nexe = " + string(binJSON) + "\nos.execve(exe, [exe] + sys.argv[1:], env)\n"
+	if err := os.WriteFile(wrapper, []byte(script), 0755); err != nil {
+		t.Fatal(err)
+	}
+	f.writeGH([]map[string]any{{"number": 1, "title": "Crash on startup", "body": "A panic occurs.", "url": "https://github.com/acme/shop/issues/1"}})
+	for i := 0; i < 2; i++ {
+		out, code := f.runEnv(map[string]string{"TRIAGE_BASHY_BIN": wrapper}, "--from", "gh:acme/shop", "--epic", "test-epic", "--json")
+		if code != 0 {
+			t.Fatalf("run %d exit %d: %s", i, code, out)
+		}
+		var rows []triageRow
+		if err := json.Unmarshal([]byte(out), &rows); err != nil || len(rows) != 1 {
+			t.Fatalf("run %d output: %s (%v)", i, out, err)
+		}
+		want := "filed"
+		if i == 1 {
+			want = "duplicate"
+		}
+		if rows[0].Status != want {
+			t.Fatalf("run %d: %+v", i, rows)
+		}
+	}
+	files, err := filepath.Glob(filepath.Join(f.root, "docs", "todo", "*.md"))
+	if err != nil || len(files) != 1 {
+		t.Fatalf("todo files: %v (%v)", files, err)
+	}
+	raw, err := os.ReadFile(files[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"seen 2 times", "feedback:triage", "priority: p1", "test-epic", "Source: https://github.com/acme/shop/issues/1"} {
+		if !strings.Contains(string(raw), want) {
+			t.Errorf("missing %q in real todo:\n%s", want, raw)
+		}
+	}
+}
+
+func TestRoomRepeatIncrementsCountAcrossEpics(t *testing.T) {
+	f := newFixture(t)
+	f.writeRoomEvents([]map[string]any{{"kind": "human", "speaker": "alice", "text": "Crash on startup", "ts": "2026-12-02T22:00:01Z"}})
+	for _, epic := range []string{"first-epic", "second-epic"} {
+		out, code := f.run("--from", "room:issues", "--epic", epic)
+		if code != 0 {
+			t.Fatalf("%s: %d %s", epic, code, out)
+		}
+	}
+	items := f.todos()
+	if len(items) != 1 || items[0].Count != 2 || items[0].Priority != "p1" || !slices.Equal(items[0].Labels, []string{"first-epic", "second-epic"}) {
+		t.Fatalf("repeat across epics: %+v", items)
+	}
+}
+
+func TestIntakeErrorsGiveRepairCommands(t *testing.T) {
+	for _, tc := range []struct{ env, cause, fix string }{
+		{"FAKE_FEEDBACK_FAIL", "triage routing unavailable", "retry:"},
+		{"FAKE_EDIT_FAIL", "store is read-only", "repair:"},
+		{"FAKE_FEEDBACK_BAD_ID", "invalid id", "todo list --json"},
+	} {
+		t.Run(tc.env, func(t *testing.T) {
+			f := newFixture(t)
+			f.writeGH([]map[string]any{{"number": 1, "title": "Crash on startup", "url": "https://github.com/acme/shop/issues/1"}})
+			out, code := f.runEnv(map[string]string{tc.env: "1"}, "--from", "gh:acme/shop")
+			if code != 1 || !strings.Contains(out, tc.cause) || !strings.Contains(out, tc.fix) {
+				t.Fatalf("exit %d: %s", code, out)
+			}
+			if tc.env == "FAKE_FEEDBACK_BAD_ID" {
+				for _, args := range f.calls(f.bashyLog) {
+					if len(args) > 1 && args[0] == "todo" && args[1] == "edit" {
+						t.Fatalf("edited invalid ID: %v", args)
+					}
+				}
+			}
+		})
+	}
+}
+
+func TestOutsideRepoRefusesBeforeFiling(t *testing.T) {
+	f := newFixture(t)
+	if err := os.Remove(filepath.Join(f.root, ".git")); err != nil {
+		t.Fatal(err)
+	}
+	out, code := f.run("--from", "gh:acme/shop")
+	if code != 1 || !strings.Contains(out, "different personal stores") || !strings.Contains(out, "cd /path/to/repo &&") {
+		t.Fatalf("exit %d: %s", code, out)
+	}
+	if len(f.calls(f.bashyLog)) != 0 {
+		t.Fatal("called intake before scope refusal")
 	}
 }
