@@ -92,7 +92,10 @@ func TestCLIEveryOperation(t *testing.T) {
 	if _, stderr, err := cli(t, srv.URL, "wrong\n", "--passcode-stdin", "confirm", rec.ID); err == nil || !strings.Contains(stderr, "passcode") {
 		t.Fatalf("confirm with a wrong passcode: %v %s", err, stderr)
 	}
-	for verb, want := range map[string]string{"confirm": "confirmed", "done": "done"} {
+	// In order: done only follows confirm. (A map here ran them in random
+	// order, so the test failed whenever done came first.)
+	for _, step := range [][2]string{{"confirm", "confirmed"}, {"done", "done"}} {
+		verb, want := step[0], step[1]
 		if _, _, err := cli(t, srv.URL, "test-passcode\n", "--passcode-stdin", verb, rec.ID); err != nil || p.records.Requests[0].Receipt.Status != want {
 			t.Fatalf("%s: %v %+v", verb, err, p.records.Requests[0].Receipt)
 		}
