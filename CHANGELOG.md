@@ -31,6 +31,27 @@ frozen release candidate before the tag.
 
 ## [Unreleased]
 
+## [1.0.0-rc.50] — 2026-12-10
+
+Notes: [docs/releases/v1.0.0-rc.50.md](docs/releases/v1.0.0-rc.50.md).
+
+### Fixed
+
+- Chat read of another owner's post works against the hosted hub again (no
+  more "GET /api/v1/peers: 404"; a regression since rc.47).
+- Installers from an agent's tool runner: `install.sh` gives each first-run
+  check its own time budget and names the one that timed out; `install.ps1`
+  no longer stops when its output is redirected; `bashy install-agent` writes
+  shims under `BASHY_HOME` (or the project with `--project`);
+  `bashy-defaults merge --upgrade` passes the release commit again.
+- bashy as an MCP server: scripts resolve `bashy` by name when the server is
+  registered by absolute path; app review works with MCP 2026-07-28 clients.
+- Documented upstream flags: `gh --json/--jq/--template` pass through;
+  `git ls-remote` and `git log --format` run natively with their switches
+  intact; `ps aux|ax|-axo|eww` and `-o lstart`; `sed -i ''` and `first~step`.
+- `bashy todo` keeps its host list under `BASHY_HOME`; the steward prunes
+  idle build and test temp folders.
+
 ### Added
 
 - **Update check and `bashy self update`.** Once a day, on the first bashy
