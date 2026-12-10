@@ -185,6 +185,8 @@ storefront|examples/storefront/storefront.bsh|read,write,exec,net||||||Install a
 professional|examples/professional/professional.bsh|read,write,exec,net||||||Install and use the professional starter: services, bookings and inquiries.
 household|examples/household/household.bsh|read,write,exec,net||||||Install and use the household starter: shopping, chores, calendar and notes.
 club|examples/club/club.bsh|read,write,exec,net||||||Install and use the club starter: events, RSVPs, members and announcements.
+club-notify|examples/club-notify/club-notify.bsh|read,exec,net||||||Post a club announcement to a team-chat webhook: the sample third-party integration for the starters.
+shape-lint|examples/shape-lint/shape-lint.bsh|read,exec||||||Quick static conformance check of a shapeable app folder against the starter bar.
 toolbox|examples/toolbox/toolbox.bsh|read,write,exec,net||||||Find and manage external tools and MCP servers.
 bashy-defaults|examples/defaults/bashy-defaults.bsh|read,write,exec"
 
