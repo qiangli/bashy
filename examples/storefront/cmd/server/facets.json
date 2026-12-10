@@ -1,0 +1,33 @@
+{
+  "facets": [
+    {
+      "name": "owner",
+      "when": "owner",
+      "status": "active",
+      "can": {"orders": "crud", "bookings": "crud"}
+    },
+    {
+      "name": "clerk",
+      "when": "member:clerk",
+      "status": "dormant",
+      "fallback": "member",
+      "can": {"orders": "ru", "bookings": "r"},
+      "activate": "Activate the storefront's clerk facet: set its status to active in cmd/server/facets.json"
+    },
+    {
+      "name": "member",
+      "when": "member",
+      "status": "active",
+      "can": {"orders": "c", "bookings": "c"}
+    },
+    {
+      "name": "visitor",
+      "when": "*",
+      "status": "active",
+      "can": {"orders": "c", "bookings": "c"}
+    }
+  ],
+  "visitor_options": [
+    {"id": "in_stock", "label": "Only items in stock"}
+  ]
+}

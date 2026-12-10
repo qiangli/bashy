@@ -9,29 +9,50 @@ Run `bashy artisan install` to register the starter as a shaped app named
 `bashy shape wish artisan "WISH"`. Run `bashy artisan source DIR` to copy
 the starter to DIR to build and run it yourself.
 
-Every other verb talks to the running server at `--url URL` (default
-`$ARTISAN_URL`, else http://127.0.0.1:8091).
+Every other verb talks to the artisan at `--url URL`: by default the copy
+the bashy console runs (`http://127.0.0.1:22749/APP` once
+`bashy artisan install` registered it; `--app NAME` or `$ARTISAN_APP` for
+another name, `$BASHY_CONSOLE_URL` for another console), else
+`$ARTISAN_URL`, else a standalone server at http://127.0.0.1:8091.
+
+Each caller is one facet of the artisan: the owner, a member (and the
+owner's groups, such as assistant), or a visitor. What each facet may
+create, read, update or delete (requests, followers) is data in
+`cmd/server/facets.json`; the console tells the artisan who calls. A dormant
+facet (assistant, to start with) acts as a member until the owner activates
+it with a wish; a refused operation says so.
+`bashy artisan list KIND [--json]` reads requests or followers, as far as
+your facet may. `bashy artisan today [--json]` prints the artisan's lines
+for your Today: open requests and followers for the owner, offers available
+for everyone else.
 
 As a visitor: `bashy artisan profile` prints the public `/artisan.json`
-(work, offers with what remains, terms).
+(work, offers with what remains, terms, and `you`: your facet).
+`bashy artisan options` lists the views the owner offers visitors, and
+`bashy artisan options set ID...` (or `clear`) keeps your choice in your
+bashy home for `profile`.
 `bashy artisan request --offer ID[=QTY]... --max-cents N --name NAME --contact CONTACT [--brief TEXT] [--id ID]`
 sends a request and prints its `dhnt.order/v1` receipt; rerun with the
 printed `--id` to retry safely. The receipt is kept in your bashy home, where
 `bashy apps orders` and `bashy today` list it. `bashy artisan follow --name NAME --contact CONTACT`
 follows the artisan.
 
-As the owner: `bashy artisan requests [--json]`, `bashy artisan followers [--json]`
-and `bashy artisan close ID` sign in with `ARTISAN_PASSCODE`, or with the
-passcode on standard input when given `--passcode-stdin` (the way to pass it
-over MCP).
+As the owner: `bashy artisan requests [--json]`, `bashy artisan followers [--json]`,
+`bashy artisan close ID` and
+`bashy artisan update ID [--status open|closed] [--brief TEXT]`. Through the
+console the owner needs nothing more; a standalone server signs in with
+`ARTISAN_PASSCODE`, or with the passcode on standard input when given
+`--passcode-stdin` (the way to pass it over MCP).
 ~~~
 fail() { printf 'artisan: %s\n' "$1" >&2; exit 1; }
 runner=${BASH:-${BASHY_SELF:-bashy}}
 files=(go.mod shaped.json site.json starter.yaml spec/dag.md
-    cmd/server/main.go cmd/server/agent.go cmd/server/main_test.go
-    cmd/server/pages.html cmd/server/studio.json)
-url=${ARTISAN_URL:-http://127.0.0.1:8091}
-json= name= contact= brief= max_cents= id=
+    cmd/server/main.go cmd/server/agent.go cmd/server/facets.go cmd/server/main_test.go
+    cmd/server/cli_test.go cmd/server/facets_test.go
+    cmd/server/pages.html cmd/server/studio.json cmd/server/facets.json)
+url=
+app=${ARTISAN_APP:-artisan}
+json= name= contact= brief= max_cents= id= status= brief_set=
 offers=()
 args=()
 value() { [ "$#" -ge 2 ] || fail "Give $1 a value. Run bashy artisan --help for the verbs."; }
@@ -39,6 +60,8 @@ while [ "$#" -gt 0 ]; do
     case "$1" in
         --url) value "$@"; url=$2; shift 2 ;;
         --url=*) url=${1#--url=}; shift ;;
+        --app) value "$@"; app=$2; shift 2 ;;
+        --status) value "$@"; status=$2; shift 2 ;;
         --json) json=1; shift ;;
         --passcode-stdin) IFS= read -r ARTISAN_PASSCODE || [ -n "$ARTISAN_PASSCODE" ] ||
             fail 'Write the passcode on standard input when using --passcode-stdin.'; shift ;;
@@ -46,12 +69,29 @@ while [ "$#" -gt 0 ]; do
         --max-cents) value "$@"; max_cents=$2; shift 2 ;;
         --name) value "$@"; name=$2; shift 2 ;;
         --contact) value "$@"; contact=$2; shift 2 ;;
-        --brief) value "$@"; brief=$2; shift 2 ;;
+        --brief) value "$@"; brief=$2; brief_set=1; shift 2 ;;
         --id) value "$@"; id=$2; shift 2 ;;
         *) args+=("$1"); shift ;;
     esac
 done
 set -- "${args[@]}"
+# Talk to the console's copy of a registered artisan, else a standalone server.
+case "${1:-help}" in
+    help|--help|-h|install|source) ;;
+    *)
+        if [ -z "$url" ]; then
+            if [ -n "${ARTISAN_URL:-}" ]; then
+                url=$ARTISAN_URL
+            elif "$runner" app show "$app" >/dev/null 2>&1; then
+                url=${BASHY_CONSOLE_URL:-http://127.0.0.1:22749}/$app
+            else
+                url=http://127.0.0.1:8091
+            fi
+        fi
+        ;;
+esac
+auth=()
+prefs=${BASHY_HOME:-$HOME/.bashy}/apps/prefs/$app.json
 here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd) || fail 'Run bashy-defaults apply to restore the artisan starter.'
 
 copy_to() {
@@ -82,10 +122,30 @@ post() {
     printf '%s\n' "$out"
 }
 
-owner() {
-    [ -n "${ARTISAN_PASSCODE:-}" ] || fail 'Set ARTISAN_PASSCODE, or pass --passcode-stdin with the passcode on standard input, then retry.'
-    "$runner" fetch --json=false -f -u "artisan:$ARTISAN_PASSCODE" "$@" 2>/dev/null ||
-        fail "The studio at $url refused or did not answer. Check that the server runs there (--url) and that the passcode matches."
+# chosen prints the visitor's saved options, comma-separated.
+chosen() {
+    [ -f "$prefs" ] && "$runner" jq -r '(.options // []) | join(",")' "$prefs" 2>/dev/null
+}
+
+# signin sends the passcode when one is set: a standalone server needs it;
+# the console says who the caller is by itself.
+signin() {
+    auth=()
+    [ -z "${ARTISAN_PASSCODE:-}" ] || auth=(-u "artisan:$ARTISAN_PASSCODE")
+}
+
+# call PATH [FETCH-ARGS...] sends one request with the caller's facet and
+# prints the body; a refusal fails with the server's reason.
+call() {
+    local out code path=$1
+    shift
+    signin
+    out=$("$runner" fetch --json "${auth[@]}" "$@" "$url$path" 2>/dev/null) ||
+        fail "No artisan answered at $url. Check that it runs there (bashy app, or --url)."
+    code=$(printf '%s' "$out" | "$runner" jq -r '.status_code')
+    out=$(printf '%s' "$out" | "$runner" jq -r '.body | if type == "string" then . else tojson end')
+    [[ $code == 2* ]] || fail "${out:-The artisan refused the request (HTTP $code).} Through the console the owner needs no passcode; a standalone server takes --passcode-stdin."
+    printf '%s\n' "$out"
 }
 
 # keep RECEIPT prints a dhnt.order/v1 receipt and saves the person's copy in
@@ -104,7 +164,7 @@ keep() {
 
 case "${1:-help}" in
     help|--help|-h)
-        printf '%s\n' 'Usage: bashy artisan install [APP] | source DIR | profile | request --offer ID[=QTY]... --max-cents N --name NAME --contact CONTACT [--brief TEXT] [--id ID] | follow --name NAME --contact CONTACT | requests [--json] | followers [--json] | close ID  [--url URL] [--passcode-stdin]'
+        printf '%s\n' 'Usage: bashy artisan install [APP] | source DIR | profile | options [set ID...|clear] | list KIND | today | request --offer ID[=QTY]... --max-cents N --name NAME --contact CONTACT [--brief TEXT] [--id ID] | follow --name NAME --contact CONTACT | requests | followers | close ID | update ID [--status open|closed] [--brief TEXT]  [--app NAME] [--url URL] [--passcode-stdin] [--json]. Run bashy skill show artisan for every option.'
         ;;
     install)
         app=${2:-artisan}
@@ -122,8 +182,42 @@ case "${1:-help}" in
         printf '%s\n' "Copied the artisan starter to $2. Edit cmd/server/studio.json, then run bashy dag -f spec/dag.md build there."
         ;;
     profile)
-        "$runner" fetch --json=false -f "$url/artisan.json" 2>/dev/null ||
-            fail "No artisan profile at $url. Check that the server runs there, or pass --url."
+        q=$(chosen)
+        call "/artisan.json${q:+?options=$q}" || exit 1
+        ;;
+    options)
+        case "${2:-}" in
+            "")
+                out=$(call /artisan.json) || exit 1
+                printf '%s\n' "$out" | "$runner" jq -r --arg mine "$(chosen)" '(.options // [])[] as $o | "\($o.id)\t\($o.label)\(if ($mine | split(",") | index($o.id)) then "\t(chosen)" else "" end)"'
+                ;;
+            set)
+                [ "$#" -ge 3 ] || fail 'Name the options, as in bashy artisan options set available. Run bashy artisan options for the ids.'
+                mkdir -p "$(dirname "$prefs")" && printf '%s\n' "${@:3}" | "$runner" jq -R . | "$runner" jq -sc '{options: .}' >"$prefs" ||
+                    fail "Could not save your options in $prefs. Check that directory's permissions."
+                q=$(chosen)
+                call "/artisan.json?options=$q" >/dev/null || { rm -f "$prefs"; exit 1; }
+                printf '%s\n' "Kept options ${*:3} for bashy artisan profile."
+                ;;
+            clear) rm -f "$prefs" && printf '%s\n' 'Cleared your options.' ;;
+            *) fail 'Use bashy artisan options, options set ID..., or options clear.' ;;
+        esac
+        ;;
+    today)
+        out=$(call /today.json) || exit 1
+        if [ -n "$json" ]; then printf '%s\n' "$out"; else printf '%s\n' "$out" | "$runner" jq -r '.rows[] | "\(.title)\t\(.next)"'; fi
+        ;;
+    list)
+        [[ ${2:-} =~ ^(requests|followers)$ ]] || fail 'Name a kind: requests or followers, as in bashy artisan list followers.'
+        out=$(call "/api/$2") || exit 1
+        if [ -n "$json" ]; then printf '%s\n' "$out"; else printf '%s\n' "$out" | "$runner" jq -c '.[]'; fi
+        ;;
+    update)
+        [[ ${2:-} =~ ^[a-f0-9]{64}$ ]] || fail 'Give the request ID from bashy artisan requests, as in bashy artisan update ID --status open.'
+        [ -n "$status" ] || [ -n "$brief_set" ] || fail 'Give --status open|closed or --brief TEXT, as in bashy artisan update ID --status open.'
+        body=$("$runner" jq -cn --arg s "$status" --arg b "$brief" --arg bs "$brief_set" '(if $s == "" then {} else {status: $s} end) + (if $bs == "" then {} else {brief: $b} end)')
+        out=$(call "/api/requests/$2" -X PATCH -H 'Content-Type: application/json' -d "$body") || exit 1
+        if [ -n "$json" ]; then printf '%s\n' "$out"; else printf '%s\n' "$out" | "$runner" jq -r '.message'; fi
         ;;
     request)
         [ "${#offers[@]}" -gt 0 ] && [ -n "$name" ] && [ -n "$contact" ] && [[ $max_cents =~ ^[0-9]+$ ]] ||
@@ -149,7 +243,7 @@ case "${1:-help}" in
         post /api/follow "$(form name "$name" contact "$contact")"
         ;;
     requests)
-        out=$(owner "$url/studio/api/records") || exit 1
+        out=$(call /studio/api/records) || exit 1
         if [ -n "$json" ]; then
             printf '%s\n' "$out" | "$runner" jq '.Requests // []'
         else
@@ -160,7 +254,7 @@ case "${1:-help}" in
         fi
         ;;
     followers)
-        out=$(owner "$url/studio/api/records") || exit 1
+        out=$(call /studio/api/records) || exit 1
         if [ -n "$json" ]; then
             printf '%s\n' "$out" | "$runner" jq '.Followers // []'
         else
@@ -169,7 +263,7 @@ case "${1:-help}" in
         ;;
     close)
         [[ ${2:-} =~ ^[a-f0-9]{64}$ ]] || fail 'Give the request ID from bashy artisan requests, as in bashy artisan close ID.'
-        owner -X POST -H 'Content-Type: application/json' -d "{\"id\":\"$2\"}" "$url/studio/api/requests/close" >/dev/null
+        call /studio/api/requests/close -X POST -H 'Content-Type: application/json' -d "{\"id\":\"$2\"}" >/dev/null || exit 1
         printf '%s\n' "Closed request $2."
         ;;
     *)

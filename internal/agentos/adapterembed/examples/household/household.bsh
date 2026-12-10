@@ -9,13 +9,28 @@ Run `bashy household install` to register the starter as a shaped app named
 `bashy shape wish household "WISH"`. Run `bashy household source DIR` to
 copy the starter to DIR to build and run it yourself.
 
-Every other verb talks to the running server at `--url URL` (default
-`$HOUSEHOLD_URL`, else http://127.0.0.1:8093) and signs in with
-`HOUSEHOLD_PASSCODE`, or with the passcode on standard input when given
-`--passcode-stdin` (the way to pass it over MCP). Say who you are with
-`--as NAME` (default `$HOUSEHOLD_MEMBER`), one of the home's members.
+Every other verb talks to the household at `--url URL`: by default the copy
+the bashy console runs (`http://127.0.0.1:22749/APP` once
+`bashy household install` registered it; `--app NAME` or `$HOUSEHOLD_APP`
+for another name, `$BASHY_CONSOLE_URL` for another console), else
+`$HOUSEHOLD_URL`, else a standalone server at http://127.0.0.1:8093.
 
-- `bashy household show [--json]`: everything at once.
+The household is private. Each caller is one facet of it: the owner, a
+member (and the owner's groups, such as sitter), or a visitor, who may do
+nothing. What each facet may create, read, update or delete is data in
+`cmd/server/facets.json`; the console tells the household who calls, and
+records the caller as the one who acted unless `--as NAME` (default
+`$HOUSEHOLD_MEMBER`) names a member. A dormant facet (sitter, to start with:
+read events and notes, read and tick off chores) acts as a visitor until the
+owner activates it with a wish; a refused operation says so. A standalone
+server signs in with `HOUSEHOLD_PASSCODE`, or with the passcode on standard
+input when given `--passcode-stdin` (the way to pass it over MCP), and
+there `--as NAME` is required for changes.
+
+- `bashy household show [--json]`: everything your facet may read.
+- `bashy household list KIND [--json]`: the records of shop, chores, events or notes.
+- `bashy household today [--json]`: the household's lines for your Today
+  (what `bashy today` shows from it): to buy, chores due, events this week.
 - `bashy household shop [list] | add TEXT [--qty N] | done ID | remove ID | clear`
 - `bashy household chores [list] | add TITLE [--who NAME] [--every once|daily|weekly] [--due YYYY-MM-DD] | done ID | remove ID`
   (done hands a daily or weekly chore to the next member)
@@ -29,9 +44,11 @@ entry, so repeating the same add the same day does not add twice. Lists take
 fail() { printf 'household: %s\n' "$1" >&2; exit 1; }
 runner=${BASH:-${BASHY_SELF:-bashy}}
 files=(go.mod shaped.json site.json starter.yaml spec/dag.md
-    cmd/server/main.go cmd/server/main_test.go cmd/server/cli_test.go
-    cmd/server/pages.html cmd/server/household.json)
-url=${HOUSEHOLD_URL:-http://127.0.0.1:8093}
+    cmd/server/main.go cmd/server/facets.go cmd/server/main_test.go
+    cmd/server/cli_test.go cmd/server/facets_test.go
+    cmd/server/pages.html cmd/server/household.json cmd/server/facets.json)
+url=
+app=${HOUSEHOLD_APP:-household}
 as=${HOUSEHOLD_MEMBER:-}
 json= id= qty= who= every= due= date= time= note=
 args=()
@@ -40,6 +57,7 @@ while [ "$#" -gt 0 ]; do
     case "$1" in
         --url) value "$@"; url=$2; shift 2 ;;
         --url=*) url=${1#--url=}; shift ;;
+        --app) value "$@"; app=$2; shift 2 ;;
         --json) json=1; shift ;;
         --passcode-stdin) IFS= read -r HOUSEHOLD_PASSCODE || [ -n "$HOUSEHOLD_PASSCODE" ] ||
             fail 'Write the passcode on standard input when using --passcode-stdin.'; shift ;;
@@ -56,6 +74,22 @@ while [ "$#" -gt 0 ]; do
     esac
 done
 set -- "${args[@]}"
+# Talk to the console's copy of a registered household, else a standalone server.
+case "${1:-help}" in
+    help|--help|-h|install|source) ;;
+    *)
+        if [ -z "$url" ]; then
+            if [ -n "${HOUSEHOLD_URL:-}" ]; then
+                url=$HOUSEHOLD_URL
+            elif "$runner" app show "$app" >/dev/null 2>&1; then
+                url=${BASHY_CONSOLE_URL:-http://127.0.0.1:22749}/$app
+            else
+                url=http://127.0.0.1:8093
+            fi
+        fi
+        ;;
+esac
+auth=()
 here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd) || fail 'Run bashy-defaults apply to restore the household starter.'
 
 copy_to() {
@@ -66,26 +100,37 @@ copy_to() {
     done
 }
 
+# signin sends the passcode when one is set: a standalone server needs it;
+# the console says who the caller is by itself.
 signin() {
-    [ -n "${HOUSEHOLD_PASSCODE:-}" ] || fail 'Set HOUSEHOLD_PASSCODE, or pass --passcode-stdin with the passcode on standard input, then retry.'
+    auth=()
+    [ -z "${HOUSEHOLD_PASSCODE:-}" ] || auth=(-u "home:$HOUSEHOLD_PASSCODE")
 }
 
-state() {
+# get PATH reads with the caller's facet and fails with the server's reason.
+get() {
+    local out code
     signin
-    "$runner" fetch --json=false -f -u "home:$HOUSEHOLD_PASSCODE" "$url/api/state" 2>/dev/null ||
-        fail "The household at $url refused or did not answer. Check that the server runs there (--url) and that the passcode matches."
+    out=$("$runner" fetch --json "${auth[@]}" "$url$1" 2>/dev/null) ||
+        fail "No household answered at $url. Check that it runs there (bashy app, or --url)."
+    code=$(printf '%s' "$out" | "$runner" jq -r '.status_code')
+    out=$(printf '%s' "$out" | "$runner" jq -r '.body | if type == "string" then . else tojson end')
+    [[ $code == 2* ]] || fail "${out:-The household refused the request (HTTP $code).} Through the console the household knows who you are; a standalone server takes HOUSEHOLD_PASSCODE or --passcode-stdin."
+    printf '%s\n' "$out"
 }
+
+state() { get /api/state; }
 
 # change KIND ACTION JSON posts one change and prints the server's message;
 # a refusal is shown as the error, since the server says how to fix it.
 change() {
     local out msg
     signin
-    out=$("$runner" fetch --json=false -u "home:$HOUSEHOLD_PASSCODE" -X POST -H 'Content-Type: application/json' -d "$3" "$url/api/$1/$2" 2>/dev/null) ||
-        fail "The household at $url did not answer. Check that the server runs there (--url)."
+    out=$("$runner" fetch --json=false "${auth[@]}" -X POST -H 'Content-Type: application/json' -d "$3" "$url/api/$1/$2" 2>/dev/null) ||
+        fail "The household at $url did not answer. Check that the server runs there (bashy app, or --url)."
     msg=$(printf '%s' "$out" | "$runner" jq -r '.message // empty' 2>/dev/null)
     if [ -z "$msg" ]; then
-        fail "${out:-The household refused the change.} Check that the passcode matches."
+        fail "${out:-The household refused the change.} Through the console the household knows who you are; a standalone server takes HOUSEHOLD_PASSCODE or --passcode-stdin."
     fi
     if printf '%s' "$out" | "$runner" jq -e '.result == null' >/dev/null 2>&1; then
         fail "$msg"
@@ -111,26 +156,29 @@ auto_id() {
 
 list() {
     local out
-    out=$(state) || exit 1
+    out=$(get "/api/$1") || exit 1
     if [ -n "$json" ]; then
-        printf '%s\n' "$out" | "$runner" jq ".$1"
+        printf '%s\n' "$out" | "$runner" jq .
         return
     fi
     case "$1" in
-        shop) printf '%s\n' "$out" | "$runner" jq -r '.shop[] | [.id, (if .done then "bought" else "to buy" end), .text, (.qty // ""), .by] | @tsv' ;;
-        chores) printf '%s\n' "$out" | "$runner" jq -r '.chores[] | [.id, (if .done then "done" else "due " + .due end), .who, .every, .title] | @tsv' ;;
-        events) printf '%s\n' "$out" | "$runner" jq -r '.events[] | [.id, .date, (.time // ""), .title, (.who // ""), (.note // "")] | @tsv' ;;
-        notes) printf '%s\n' "$out" | "$runner" jq -r '.notes[] | [.id, .by, .text] | @tsv' ;;
+        shop) printf '%s\n' "$out" | "$runner" jq -r '.[] | [.id, (if .done then "bought" else "to buy" end), .text, (.qty // ""), .by] | @tsv' ;;
+        chores) printf '%s\n' "$out" | "$runner" jq -r '.[] | [.id, (if .done then "done" else "due " + .due end), .who, .every, .title] | @tsv' ;;
+        events) printf '%s\n' "$out" | "$runner" jq -r '.[] | [.id, .date, (.time // ""), .title, (.who // ""), (.note // "")] | @tsv' ;;
+        notes) printf '%s\n' "$out" | "$runner" jq -r '.[] | [.id, .by, .text] | @tsv' ;;
     esac
 }
 
+# need_as asks a standalone caller (signed in with the passcode) who acts;
+# through the console the household records the caller itself.
 need_as() {
-    [ -n "$as" ] || fail 'Say who you are with --as NAME (or set HOUSEHOLD_MEMBER); bashy household show lists the members.'
+    [ -n "$as" ] || [ -z "${HOUSEHOLD_PASSCODE:-}" ] ||
+        fail 'Say who you are with --as NAME (or set HOUSEHOLD_MEMBER); bashy household show lists the members.'
 }
 
 case "${1:-help}" in
     help|--help|-h)
-        printf '%s\n' 'Usage: bashy household install [APP] | source DIR | show | shop|chores|events|notes [list|add|done|remove|clear] ...  [--as NAME] [--url URL] [--passcode-stdin] [--json]. Run bashy skill show household for every option.'
+        printf '%s\n' 'Usage: bashy household install [APP] | source DIR | show | list KIND | today | shop|chores|events|notes [list|add|done|remove|clear] ...  [--as NAME] [--app NAME] [--url URL] [--passcode-stdin] [--json]. Run bashy skill show household for every option.'
         ;;
     install)
         app=${2:-household}
@@ -153,11 +201,20 @@ case "${1:-help}" in
             printf '%s\n' "$out"
         else
             printf '%s\n' "$out" | "$runner" jq -r '"\(.name) (\(.members | join(", "))), today \(.today)",
-                "Shopping:", (.shop[] | "  \(.id)  \(if .done then "[x]" else "[ ]" end) \(.text)\(if .qty then " (\(.qty))" else "" end)"),
-                "Chores:", (.chores[] | "  \(.id)  \(if .done then "done" else "due \(.due)" end)  \(.who)  \(.title) (\(.every))"),
-                "Upcoming:", (.events[] | "  \(.id)  \(.date) \(.time // "")  \(.title)\(if .who then " · \(.who)" else "" end)"),
-                "Notes:", (.notes[] | "  \(.id)  \(.text) (\(.by))")'
+                "Shopping:", ((.shop // [])[] | "  \(.id)  \(if .done then "[x]" else "[ ]" end) \(.text)\(if .qty then " (\(.qty))" else "" end)"),
+                "Chores:", ((.chores // [])[] | "  \(.id)  \(if .done then "done" else "due \(.due)" end)  \(.who)  \(.title) (\(.every))"),
+                "Upcoming:", ((.events // [])[] | "  \(.id)  \(.date) \(.time // "")  \(.title)\(if .who then " · \(.who)" else "" end)"),
+                "Notes:", ((.notes // [])[] | "  \(.id)  \(.text) (\(.by))")'
         fi
+        ;;
+    today)
+        out=$(get /today.json) || exit 1
+        if [ -n "$json" ]; then printf '%s\n' "$out"; else printf '%s\n' "$out" | "$runner" jq -r '.rows[] | "\(.title)\t\(.next)"'; fi
+        ;;
+    list)
+        [[ ${2:-} =~ ^(shop|chores|events|notes)$ ]] || fail 'Name a kind: shop, chores, events or notes, as in bashy household list chores.'
+        out=$(get "/api/$2") || exit 1
+        if [ -n "$json" ]; then printf '%s\n' "$out"; else printf '%s\n' "$out" | "$runner" jq -c '.[]'; fi
         ;;
     shop|chores|events|notes)
         kind=$1 action=${2:-list}

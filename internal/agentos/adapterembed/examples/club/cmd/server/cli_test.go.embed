@@ -242,3 +242,23 @@ func TestCLIFacets(t *testing.T) {
 		t.Fatalf("default console URL: %v %s %s", err, out, stderr)
 	}
 }
+
+// TestCLIUnknownOption: an option the owner does not offer is refused with
+// the server's reason, and nothing is kept.
+func TestCLIUnknownOption(t *testing.T) {
+	cliHome = t.TempDir()
+	t.Setenv("BASHY_APP_ADDR", "127.0.0.1:1")
+	c, err := openClub(assets, t.TempDir(), "", func() time.Time { return monday })
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(consoleStandIn(c.handler(), func() (string, string) { return "visitor", "" }))
+	defer srv.Close()
+	_, stderr, err := cliEnv(t, nil, "options", "set", "cheap", "--url", srv.URL+"/club")
+	if err == nil || !strings.Contains(stderr, "open, week") {
+		t.Fatalf("unknown option: %v %s", err, stderr)
+	}
+	if _, err := os.Stat(filepath.Join(cliHome, "apps", "prefs", "club.json")); !os.IsNotExist(err) {
+		t.Fatalf("unknown option was kept: %v", err)
+	}
+}

@@ -21,8 +21,6 @@ Goal: any bashy user, through their agent, turns a brief ("a sign-up sheet for o
 
 Wishes (route A, and every change after the first build) need a shaping agent on the console: see [[give-your-console-a-shaping-agent-byok]] or [[get-a-free-ai-agent-with-bashy-no-account-no-key]]. Route B builds without one.
 
-**Known gaps (2026-12-09, not validated yet).** The starters meet this bar when run as a standalone server (`bin/<app> -data DIR`, the command's `--url`). Installed in the console (`bashy APP install`), they keep data per person, so a visitor's action does not reach the owner. The console passes who the caller is but not their relationship, and the command still targets the standalone port. Every app must also carry a facet blueprint (visitor, owner and member facets such as admin or contractor declared, with the unused ones dormant and activated later by one wish), and must plug into Today. Until the plan `docs/plan-one-app-every-facet.md` in the dhnt umbrella lands, run multi-person apps standalone and say so in the report.
-
 ## 1. Turn the brief into five answers
 
 Answer these yourself from the brief; where it is silent, take the nearest starter's choice. Do not send the owner questions to fill gaps: build, then report the choices (step 4) so the owner corrects them with one wish each. Ask (`bashy ask`) only what a person must decide: money, credentials, who may see private data, go or no-go. Record every choice in the app's README.
@@ -39,15 +37,17 @@ Whatever route builds it, the finished app works like the shipped starters (arti
 
 1. **Content is data**: what the owner edits lives in one data file, read at start.
 2. **Agents first**: `GET /<app>.json` (schema `dhnt.<app>/v1`) gives a visitor's agent everything it needs, including what remains (stock, slots, spots), the terms and the action URLs, and never another person's contact details.
-3. **One API route per action**: `POST /api/<action>`, safe to retry (the caller's `id` returns the same answer for the same request and is refused for a different one). Every refusal says how to fix it.
+3. **Data is first-class CRUD**: every record kind the app keeps has `GET`/`POST /api/<kind>` and `PATCH`/`DELETE /api/<kind>/<id>`, each allowed or refused by the caller's facet (item 12). A visitor action may also have its own route, `POST /api/<action>`, safe to retry (the caller's `id` returns the same answer for the same request and is refused for a different one). Every refusal says how to fix it.
 4. **Receipts**: an action the owner must act on returns a `dhnt.order/v1` receipt (`schema`, `id`, `kind`, `status`, `created_at`, optional `slot`, `lines`, `currency`, `total_cents`).
-5. **The owner's side is protected**: a passcode from an environment variable; owner API routes take JSON bodies; owner forms carry a signed token; records are saved with a temporary file and a rename.
+5. **The owner's side is protected**: in the console the app knows each caller's facet from the console (headers `X-Bashy-Facet`, `X-Bashy-Principal`, `X-Bashy-Groups`, trusted only when `BASHY_APP_ADDR` is set); run standalone, a passcode from an environment variable makes the owner and the headers are ignored. Writes take JSON bodies; page forms carry a signed token; records are saved with a temporary file and a rename.
 6. **Pages are one view**: nothing is possible only through a page.
 7. **Every operation has a CLI verb, so MCP comes with it**: `bashy <app>` is a `.bsh` file whose `~~~skill as guide` fence documents a verb for every operation the app has, visitor and owner alike, `install` and `source` included. An operation without a verb is a missing feature, even when the brief only describes pages. No separate MCP tool is written: a registered command is already an MCP tool. Visitor verbs print the receipt and keep it in `${BASHY_HOME:-$HOME/.bashy}/apps/orders/`; owner verbs accept `--passcode-stdin` (MCP passes no environment).
 8. **Consent stays with the person**: a spending action takes the person's approved limit (`max_cents`) and refuses above it; the app never collects payment.
 9. **Tested**: server tests, and a CLI test that runs the real command through every verb.
-10. **Shapeable**: registered as a shaped app; later changes are wishes with preview, approval and undo.
-11. **Works out of the box**: it ships with sample content, so right after `bashy APP install` (route A: `bashy app new`) the pages render, the JSON view answers and the first visitor action returns a receipt, with nothing else to set up. The owner's side refuses until the passcode is set: the server's error names the variable, the command's names `--passcode-stdin`.
+10. **Shapeable**: registered as a shaped app with one app-wide data directory (`"data": "app"` in `shaped.json`, so what a visitor sends reaches the owner); later changes are wishes with preview, approval and undo.
+11. **Works out of the box**: it ships with sample content, so right after `bashy APP install` (route A: `bashy app new`) the pages render, the JSON view answers and the first visitor action returns a receipt, with nothing else to set up. Through the console the owner needs nothing more; standalone, the owner's side refuses until the passcode is set, and the error says how (`--passcode-stdin` for the command).
+12. **Every facet exists, at least as a blueprint**: `cmd/server/facets.json` declares the facets in order (owner; each owner-defined member group, such as admin or contractor; member; visitor) with each one's create/read/update/delete letters per record kind, and the visitor options the owner offers. Facets the brief does not need are `dormant`: they answer as their fallback and name the wish that activates them, and activating one changes only its status. A refusal says who the caller is and how the operation becomes possible.
+13. **Plugs into Today**: `GET /today.json` returns `{"schema":"dhnt.today.app/v1","rows":[{id,title,count,next}]}` for the caller's facet (a dormant facet gets its fallback's rows), and `bashy APP today` prints the same; `bashy today` shows the rows in its Apps section.
 
 The brief can add requirements; it cannot remove these. A requirement the bar does not cover (a field, a limit, a schedule) gets its own check in step 4.
 
@@ -73,6 +73,8 @@ Default to B, even when no starter is an exact fit: copying the closest one meet
 | a private group's shared lists and chores | household | `bashy household source DIR` |
 | members, events with capacity and RSVPs, news | club | `bashy club source DIR` |
 
+Every starter carries the facet blueprint (bar item 12); club is the reference: read its `cmd/server/facets.go`, `facets.json` and `facets_test.go` first. Keep the facets the brief needs active, rename the groups to the brief's roles, and leave the rest dormant.
+
 A person's own summary across apps is not a new app: it belongs in `bashy today`, which already lists the receipts a person keeps (bar item 7).
 
 Then rename: the Go module in `go.mod`, `binary` and the data file in `starter.yaml`, the build and test targets in `spec/dag.md`, the title in `site.json`, the `.bsh` file and every name inside it. Keep `shaped.json` as it is (`cmd/server`, `-addr`, `-data`). The app is its own module with the standard library only; never import another starter. Read the copied README first: it is the worked example for the rest of this route.
@@ -89,9 +91,9 @@ Replace the starter's data file (`cmd/server/<name>.json`) with the owner's cont
 - Every refusal says how to fix it (which field, which limit, where to read the current state).
 - Payment, approval and identity stay with the person: take a `max_cents` the person approved and refuse anything above it; never collect payment in the app.
 
-### B4. The owner's side
+### B4. Facets: who may do what
 
-The owner's pages and API sit behind a passcode from an environment variable (Basic Auth). Owner API routes take JSON bodies, so a browser on another site cannot submit them; owner forms in pages carry a signed form token. Records are saved with a temporary file and a rename, so a crash never leaves half a file.
+Edit `cmd/server/facets.json`, not code: the record kinds, each facet's letters from `crud` per kind, which facets are dormant (with a fallback and the activation text), and `visitor_options`. `facets.go` reads the caller from the console's headers (only when `BASHY_APP_ADDR` is set) or, standalone, from the passcode, and every route checks `allow(kind, op)`. Writes take JSON bodies, so a browser on another site cannot submit them; page forms carry a signed token (a random key when there is no passcode). Records are saved with a temporary file and a rename, so a crash never leaves half a file. Add `GET /today.json` with the rows each facet should see in Today.
 
 ### B5. Pages are one view of the same data
 
@@ -102,6 +104,8 @@ The owner's pages and API sit behind a passcode from an environment variable (Ba
 The renamed `.bsh` starts with a `~~~skill as guide` fence that describes every verb, then implements them:
 
 - `install [APP]` registers the app (`bashy app add APP --type shaped --source DIR`); `source DIR` copies it for changes.
+- Every other verb talks to the console's copy once the app is registered (`http://127.0.0.1:22749/APP`, `--app NAME`, `$BASHY_CONSOLE_URL`), else to a standalone server (`--url`); through the console the owner needs no passcode.
+- `list KIND` reads any record kind the caller's facet may, `today` prints the Today rows, and `options [set ID...|clear]` keeps a visitor's chosen options in their own bashy home.
 - One verb per visitor action and per owner action, so the command covers everything the pages and API do.
 - A visitor verb prints the receipt and keeps a copy in `${BASHY_HOME:-$HOME/.bashy}/apps/orders/<id>.json` with a `shop` field set to the app's URL (copy the `keep` helper from any starter).
 - An owner verb reads the passcode from its environment variable, or from standard input with `--passcode-stdin`: an MCP tool call passes arguments and standard input but not environment variables.
@@ -138,14 +142,16 @@ When the app must be judged by `bashy conform` or rebuilt by another agent, writ
 
 ## 4. Verify the bar, then hand it over
 
-Run each check that applies (route A: 1, 2, 6, 7, 10, 11 and the brief) against the running app (`bashy app list` shows its URL) and fix by a wish or in the source before calling it done. URL is the app's address, APP its command.
+Run each check that applies (route A: 1, 2, 6, 7, 10, 11, 13 and the brief) against the running app (`bashy app list` shows its URL) and fix by a wish or in the source before calling it done. URL is the app's address, APP its command.
 
 | Bar | Check |
 |---|---|
 | 1, 10 | `bashy app show APP` says type shaped; `bashy shape status APP` shows the active version |
 | 2 | `bashy fetch --json=false URL/APP.json \| bashy jq .schema` prints `dhnt.APP/v1`; no contact of another person in it |
 | 3, 4 | send one action twice with the same `--id`: the same receipt both times; a bad field is refused with the fix |
-| 5, 11 | right after install: pages render, the JSON view answers, a visitor action returns a receipt; an owner verb without the passcode is refused and names `--passcode-stdin`, and with it it works |
+| 5, 11 | right after install: pages render, the JSON view answers, a visitor action returns a receipt; an owner verb through the console works without a passcode, and standalone without the passcode is refused and names `--passcode-stdin` |
+| 3, 12 | as a visitor, `bashy APP list KIND` for an owner-only kind and a write on it are refused with the reason; a dormant facet's refusal names the activating wish; `/APP.json` reports `you.facet` |
+| 13 | `bashy APP today` prints rows for your facet; `bashy today` shows them under Apps |
 | 6, 7 | `bashy APP --help` lists a verb for every action the pages offer; run each one |
 | 7 | after a visitor verb, `bashy apps orders` lists its receipt and `bashy today` counts it |
 | 8 | a spending action above `max_cents` is refused |
@@ -158,7 +164,8 @@ Report to the owner what the app does, the five answers and the choices you made
 
 - CLI parity holds for the app's whole life: a wish that adds an operation adds its command verb (and its test) in the same change, or it is not approved.
 - Every route ends in the same place: a shaped app on the owner's console, a JSON view and a command for agents, pages for people. A route that skips the agent surface is not done.
-- When visitors send things the owner acts on, take route B or adopt its parts: a from-scratch version loses the receipt shape, the retry rules and the passcode handling that the starters already test.
+- When visitors send things the owner acts on, take route B or adopt its parts: a from-scratch version loses the receipt shape, the retry rules and the facet checks that the starters already test.
+- Never trust facet headers outside the console: a standalone server ignores them, since anyone could send them.
 - Change a running app by wishes, not by editing files behind the gate, so every change has a preview, an approval and an undo.
 - No separate MCP tool and no new protocol: the command is the interface, and MCP comes with it.
 - One store for what a person sent: the visitor's receipts go to `apps/orders`, never to a store of the app's own on the visitor's host.

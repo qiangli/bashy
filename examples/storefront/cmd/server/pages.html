@@ -11,13 +11,14 @@ ul { padding-left: 1.25rem; }
 .product { display: block; border-bottom: 1px solid #b4c0b5; padding: .75rem 0; }
 .product strong, .product small { display: block; }
 label { display: block; margin-bottom: .75rem; }
+label.inline { display: inline; margin-right: .75rem; }
 input, button { font: inherit; padding: .3rem .5rem; }
 input[type=number] { width: 5rem; }
 button { color: white; background: #245945; border: 1px solid #245945; border-radius: .25rem; cursor: pointer; }
 table { border-collapse: collapse; text-align: left; }
 th, td { border-bottom: 1px solid #b4c0b5; padding: .4rem .65rem; vertical-align: top; }
 </style>
-<nav aria-label="Storefront"><a href="/">Catalog</a><a href="/book">Book a visit</a><a href="/staff">Staff</a></nav>
+<nav aria-label="Storefront"><a href="./">Catalog</a><a href="book">Book a visit</a><a href="staff">Staff</a></nav>
 {{end}}
 {{define "hours"}}
 <h2>Opening hours</h2>
@@ -31,7 +32,8 @@ th, td { border-bottom: 1px solid #b4c0b5; padding: .4rem .65rem; vertical-align
 {{define "catalog"}}{{template "head"}}
 <main>
 <h1>Storefront</h1>
-<form method="post" action="/order">
+{{with .Options}}<form method="get" action="./"><small>Show:</small> {{range .}}<label class="inline"><input type="checkbox" name="options" value="{{.ID}}"{{if .Chosen}} checked{{end}}> {{.Label}}</label> {{end}}<button>Apply</button></form>{{end}}
+<form method="post" action="order">
 <h2>Catalog and basket</h2>
 {{range .Items}}
 <label class="product">
@@ -60,7 +62,7 @@ th, td { border-bottom: 1px solid #b4c0b5; padding: .4rem .65rem; vertical-align
 </main>
 </html>{{end}}
 {{define "confirmation"}}{{template "head"}}
-<main><h1>{{.}}</h1><a href="/">Back to the catalog</a></main>
+<main><h1>{{.}}</h1><a href="./">Back to the catalog</a></main>
 </html>{{end}}
 {{define "staff"}}{{template "head"}}
 <main>
@@ -71,7 +73,7 @@ th, td { border-bottom: 1px solid #b4c0b5; padding: .4rem .65rem; vertical-align
 <tbody>{{range .Orders}}<tr><td>{{.Name}}</td><td>{{.Contact}}</td>
 <td>{{range .Lines}}{{.Quantity}} × {{.Name}}<br>{{end}}</td><td>{{money .Total}}</td><td>{{with .Receipt}}
 {{.Status}}{{if eq .Status "open"}}
-<form method="post" action="/staff/orders/close">
+<form method="post" action="staff/orders/close">
 <input type="hidden" name="id" value="{{.ID}}">
 <input type="hidden" name="token" value="{{$.CloseToken}}">
 <button type="submit">Mark picked up</button>

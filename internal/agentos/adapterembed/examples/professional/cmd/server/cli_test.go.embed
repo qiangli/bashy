@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
@@ -101,5 +102,133 @@ func TestCLIEveryOperation(t *testing.T) {
 	}
 	if _, stderr, err := cli(t, srv.URL, "test-passcode\n", "--passcode-stdin", "requests", "--json"); err != nil {
 		t.Fatalf("requests --json: %v %s", err, stderr)
+	}
+}
+
+// cliEnv runs professional.bsh with extra environment and no PRO_URL default.
+func cliEnv(t *testing.T, env []string, args ...string) (string, string, error) {
+	t.Helper()
+	bashy, err := exec.LookPath("bashy")
+	if err != nil {
+		t.Skip("bashy is not on PATH; the CLI test needs it to run professional.bsh")
+	}
+	cmd := exec.Command(bashy, append([]string{"--bashsharp", "../../professional.bsh"}, args...)...)
+	cmd.Env = append(os.Environ(), append([]string{"BASHY_HOME=" + cliHome, "PRO_URL=", "PRO_PASSCODE=", "PRO_APP=", "BASHY_HINTS=off"}, env...)...)
+	var out, errOut strings.Builder
+	cmd.Stdout, cmd.Stderr = &out, &errOut
+	err = cmd.Run()
+	return out.String(), errOut.String(), err
+}
+
+// consoleStandIn does what the bashy console does for a shaped app's
+// server: strips the app's mount and sets the caller's facet headers
+// (dropping any the caller sent). facet() picks the caller's facet.
+func consoleStandIn(h http.Handler, facet func() (string, string)) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r.URL.Path = strings.TrimPrefix(r.URL.Path, "/professional")
+		if r.URL.Path == "" {
+			r.URL.Path = "/"
+		}
+		f, groups := facet()
+		r.Header.Set("X-Bashy-Facet", f)
+		r.Header.Set("X-Bashy-Principal", f+":cli")
+		r.Header.Del("X-Bashy-Groups")
+		if groups != "" {
+			r.Header.Set("X-Bashy-Groups", groups)
+		}
+		h.ServeHTTP(w, r)
+	})
+}
+
+// TestCLIFacets: through the console the owner's verbs need no passcode, a
+// visitor is refused with the reason, a dormant contractor is told the wish
+// that activates it, and list, today and visitor options work.
+func TestCLIFacets(t *testing.T) {
+	cliHome = t.TempDir()
+	t.Setenv("BASHY_APP_ADDR", "127.0.0.1:1")
+	p, err := openPractice(assets, t.TempDir(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.now = func() time.Time { return monday }
+	who, groups := "visitor", ""
+	srv := httptest.NewServer(consoleStandIn(p.handler(), func() (string, string) { return who, groups }))
+	defer srv.Close()
+	at := []string{"--url", srv.URL + "/professional"}
+	run := func(args ...string) string {
+		t.Helper()
+		out, stderr, err := cliEnv(t, nil, append(args, at...)...)
+		if err != nil {
+			t.Fatalf("%s %v: %v %s %s", who, args, err, out, stderr)
+		}
+		return out
+	}
+	refused := func(want string, args ...string) {
+		t.Helper()
+		if _, stderr, err := cliEnv(t, nil, append(args, at...)...); err == nil || !strings.Contains(stderr, want) {
+			t.Fatalf("%s %v: %v %s", who, args, err, stderr)
+		}
+	}
+
+	var rec receipt
+	out := run("book", "--service", "review", "--date", "2030-01-08", "--time", "10:00", "--max-cents", "25000", "--name", "Taylor", "--contact", "t@example.test")
+	if json.Unmarshal([]byte(out), &rec) != nil || rec.Status != "open" {
+		t.Fatalf("visitor book: %s", out)
+	}
+	if out := run("today"); out != "69 open slots in the next 14 days\tbashy professional slots\n" {
+		t.Fatalf("visitor today: %q", out)
+	}
+	refused("As visitor you cannot read bookings", "list", "bookings")
+	refused("As visitor you cannot update bookings", "confirm", rec.ID)
+	if out := run("options"); !strings.Contains(out, "bookable\tOnly services you can book") {
+		t.Fatalf("options: %s", out)
+	}
+	run("options", "set", "bookable")
+	if out := run("profile"); strings.Contains(out, "Fixed-scope project") || !strings.Contains(out, "Pipeline review") {
+		t.Fatalf("profile with the bookable option: %s", out)
+	}
+	if out := run("options"); !strings.Contains(out, "bookable\tOnly services you can book\t(chosen)") {
+		t.Fatalf("chosen option: %s", out)
+	}
+	run("options", "clear")
+	if out := run("profile"); !strings.Contains(out, "Fixed-scope project") {
+		t.Fatalf("profile after clearing options: %s", out)
+	}
+
+	who, groups = "member", "contractor"
+	refused("bashy shape wish professional", "list", "bookings")
+
+	who, groups = "owner", ""
+	if out := run("today", "--json"); !strings.Contains(out, `"facet":"owner"`) || !strings.Contains(out, `"1 open request"`) {
+		t.Fatalf("owner today: %s", out)
+	}
+	if out := run("list", "bookings"); !strings.Contains(out, rec.ID+"\topen\t2030-01-08 10:00\tPipeline review\tTaylor") {
+		t.Fatalf("owner list bookings: %q", out)
+	}
+	if out := run("list", "inquiries", "--json"); strings.TrimSpace(out) != "[]" {
+		t.Fatalf("owner list inquiries: %s", out)
+	}
+	run("confirm", rec.ID)
+	if out := run("requests"); !strings.Contains(out, rec.ID+"\tbooking\tconfirmed") {
+		t.Fatalf("owner requests: %s", out)
+	}
+
+	// With the professional registered, the command finds the console's copy
+	// by itself. An installed bashy older than the facet console cannot
+	// register this starter (shaped.json server.data); then only this part
+	// is skipped.
+	src := t.TempDir()
+	if out, err := exec.Command("cp", "-R", "../../.", src).CombinedOutput(); err != nil {
+		t.Fatalf("copy starter: %v %s", err, out)
+	}
+	reg := exec.Command("bashy", "app", "add", "professional", "--type", "shaped", "--source", src)
+	reg.Env = append(os.Environ(), "BASHY_HOME="+cliHome, "BASHY_HINTS=off")
+	if out, err := reg.CombinedOutput(); err != nil {
+		t.Logf("default console URL not checked: bashy app add refused the starter (%v): %s", err, out)
+		return
+	}
+	out, stderr, err := cliEnv(t, []string{"BASHY_CONSOLE_URL=" + srv.URL}, "done", rec.ID)
+	if err != nil || !strings.Contains(out, "is done") || p.records.Requests[0].Receipt.Status != "done" {
+		t.Fatalf("default console URL: %v %s %s", err, out, stderr)
 	}
 }

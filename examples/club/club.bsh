@@ -269,7 +269,7 @@ case "${1:-help}" in
                 [ "$#" -ge 3 ] || fail 'Name the options, as in bashy club options set open week. Run bashy club options for the ids.'
                 mkdir -p "$(dirname "$prefs")" && printf '%s\n' "${@:3}" | "$runner" jq -R . | "$runner" jq -sc '{options: .}' >"$prefs" ||
                     fail "Could not save your options in $prefs. Check that directory's permissions."
-                public >/dev/null || { rm -f "$prefs"; exit 1; }
+                ( get "/club.json?options=$(chosen)" >/dev/null ) || { rm -f "$prefs"; exit 1; }
                 printf '%s\n' "Kept options ${*:3} for bashy club show and events."
                 ;;
             clear) rm -f "$prefs" && printf '%s\n' 'Cleared your options.' ;;

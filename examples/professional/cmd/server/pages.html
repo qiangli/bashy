@@ -3,7 +3,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Professional</title>
-<link rel="alternate" type="application/json" href="/pro.json" title="Professional profile for agents">
+<link rel="alternate" type="application/json" href="pro.json" title="Professional profile for agents">
 <style>
 body { color: #1f2933; background: #f7f9fb; font: 1rem/1.6 system-ui, sans-serif; max-width: 48rem; margin: auto; padding: 1.5rem; }
 nav { border-bottom: 1px solid #c3ccd5; padding-bottom: .75rem; }
@@ -20,7 +20,7 @@ table { border-collapse: collapse; text-align: left; }
 th, td { border-bottom: 1px solid #c3ccd5; padding: .4rem .65rem; vertical-align: top; }
 td form { display: inline; }
 </style>
-<nav aria-label="Professional"><a href="/">Home</a><a href="/work">Work</a><a href="/services">Services</a><a href="/office">Office</a></nav>
+<nav aria-label="Professional"><a href="./">Home</a><a href="work">Work</a><a href="services">Services</a><a href="office">Office</a></nav>
 {{end}}
 {{define "contact"}}
 <label>Name <input name="name" autocomplete="name" required></label>
@@ -43,7 +43,7 @@ td form { display: inline; }
 <ul>{{range .}}<li>{{.Title}}, {{.Issuer}} ({{.Year}})</li>{{end}}</ul>{{end}}
 <h2>Recent work</h2>
 {{template "cases" .Work}}
-<p><a href="/work">All work</a><a href="/services">Services and booking</a></p>
+<p><a href="work">All work</a><a href="services">Services and booking</a></p>
 </main>
 </html>{{end}}
 {{define "work"}}{{template "head"}}
@@ -55,6 +55,10 @@ td form { display: inline; }
 {{define "services"}}{{template "head"}}
 <main>
 <h1>Services</h1>
+{{with .Options}}<form method="get" action="services">{{range .}}
+<label><input type="checkbox" name="options" value="{{.ID}}"{{if .Chosen}} checked{{end}}> {{.Label}}</label>{{end}}
+<button>Show</button>
+</form>{{end}}
 {{range .Services}}
 <div class="entry">
 <strong>{{.Name}}</strong>
@@ -63,7 +67,7 @@ td form { display: inline; }
 </div>
 {{end}}
 <h2>Book a slot</h2>
-<form method="post" action="/book">
+<form method="post" action="book">
 <label>Service <select name="service">{{range .Services}}{{if .Bookable}}<option value="{{.ID}}">{{.Name}}</option>{{end}}{{end}}</select></label>
 <label>Slot <select name="slot" required>{{range .Slots}}<option>{{.}}</option>{{else}}<option value="">No open slots in the next two weeks</option>{{end}}</select></label>
 <label>Notes (optional) <textarea name="brief"></textarea></label>
@@ -71,7 +75,7 @@ td form { display: inline; }
 <button>Book</button>
 </form>
 <h2>Send an inquiry</h2>
-<form method="post" action="/inquire">
+<form method="post" action="inquire">
 <label>Service <select name="service">{{range .Services}}<option value="{{.ID}}">{{.Name}}</option>{{end}}</select></label>
 <label>What you need <textarea name="brief" required></textarea></label>
 {{template "contact"}}
@@ -81,7 +85,7 @@ td form { display: inline; }
 </main>
 </html>{{end}}
 {{define "confirmation"}}{{template "head"}}
-<main><h1>{{.}}</h1><a href="/">Back home</a></main>
+<main><h1>{{.}}</h1><a href="./">Back home</a></main>
 </html>{{end}}
 {{define "office"}}{{template "head"}}
 <main>
@@ -91,7 +95,7 @@ td form { display: inline; }
 <tbody>{{range .Requests}}{{with .Receipt}}<tr><td>{{.Kind}}</td><td>{{.Slot}}</td><td>{{range .Lines}}{{.Name}}{{end}}</td>{{end}}
 <td>{{.Name}}</td><td>{{.Contact}}</td><td>{{.Brief}}</td><td>{{with .Receipt}}{{.Status}}
 {{if or (eq .Status "open") (eq .Status "confirmed")}}{{$id := .ID}}{{range $s := (list "confirmed" "declined" "done")}}
-<form method="post" action="/office/requests/status">
+<form method="post" action="office/requests/status">
 <input type="hidden" name="id" value="{{$id}}"><input type="hidden" name="status" value="{{$s}}">
 <input type="hidden" name="token" value="{{$.Token}}"><button type="submit">{{$s}}</button>
 </form>{{end}}{{end}}{{end}}</td></tr>

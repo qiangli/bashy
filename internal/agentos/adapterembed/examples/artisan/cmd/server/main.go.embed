@@ -5,8 +5,6 @@ package main
 
 import (
 	"crypto/rand"
-	"crypto/sha256"
-	"crypto/subtle"
 	"embed"
 	"encoding/hex"
 	"encoding/json"
@@ -19,13 +17,14 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 )
 
-//go:embed studio.json pages.html
+//go:embed studio.json facets.json pages.html
 var assets embed.FS
 
 type link struct {
@@ -103,11 +102,13 @@ type records struct {
 }
 
 type studio struct {
-	data     studioData
-	file     string
-	passcode string
-	mu       sync.Mutex
-	records  records
+	data      studioData
+	blueprint blueprint
+	formKey   []byte
+	file      string
+	passcode  string
+	mu        sync.Mutex
+	records   records
 }
 
 const maxQuantity = 100
@@ -124,6 +125,16 @@ func openStudio(source fs.FS, data, passcode string) (*studio, error) {
 	}
 	if err := json.Unmarshal(raw, &s.data); err != nil {
 		return nil, fmt.Errorf("studio.json: %w", err)
+	}
+	if s.blueprint, err = loadBlueprint(source); err != nil {
+		return nil, err
+	}
+	s.formKey = []byte(passcode)
+	if passcode == "" {
+		s.formKey = make([]byte, 32)
+		if _, err := rand.Read(s.formKey); err != nil {
+			return nil, err
+		}
 	}
 	raw, err = os.ReadFile(s.file)
 	if errors.Is(err, os.ErrNotExist) {
@@ -195,13 +206,33 @@ func (s *studio) handler() http.Handler {
 	mux.HandleFunc("GET /offers", func(w http.ResponseWriter, r *http.Request) {
 		s.mu.Lock()
 		defer s.mu.Unlock()
-		render(w, "offers", s.listings())
+		chosen := chosenOptions(r)
+		offers, err := s.applyOptions(s.listings(), chosen)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		type option struct {
+			visitorOption
+			Chosen bool
+		}
+		var options []option
+		for _, o := range s.blueprint.Options {
+			options = append(options, option{o, slices.Contains(chosen, o.ID)})
+		}
+		render(w, "offers", struct {
+			Offers  []listing
+			Options []option
+		}{offers, options})
 	})
 	mux.HandleFunc("POST /request", s.placeRequest)
 	mux.HandleFunc("GET /follow", func(w http.ResponseWriter, r *http.Request) {
 		render(w, "follow", s.data.Artisan)
 	})
 	mux.HandleFunc("POST /follow", func(w http.ResponseWriter, r *http.Request) {
+		if _, ok := s.allow(w, r, "followers", 'c'); !ok {
+			return
+		}
 		if msg, ok := s.follow(w, r); ok {
 			render(w, "confirmation", msg)
 		}
@@ -209,6 +240,9 @@ func (s *studio) handler() http.Handler {
 	mux.HandleFunc("GET /artisan.json", s.publicProfile)
 	mux.HandleFunc("POST /api/requests", s.apiRequest)
 	mux.HandleFunc("POST /api/follow", func(w http.ResponseWriter, r *http.Request) {
+		if _, ok := s.allow(w, r, "followers", 'c'); !ok {
+			return
+		}
 		if msg, ok := s.follow(w, r); ok {
 			writeJSON(w, http.StatusOK, map[string]string{"status": "following", "message": msg})
 		}
@@ -217,6 +251,11 @@ func (s *studio) handler() http.Handler {
 	mux.HandleFunc("POST /studio/requests/close", s.closeRequest)
 	mux.HandleFunc("GET /studio/api/records", s.recordsAPI)
 	mux.HandleFunc("POST /studio/api/requests/close", s.closeRequestAPI)
+	mux.HandleFunc("GET /today.json", s.today)
+	mux.HandleFunc("GET /api/{kind}", s.listAPI)
+	mux.HandleFunc("POST /api/{kind}", s.createAPI)
+	mux.HandleFunc("PATCH /api/{kind}/{id}", s.updateAPI)
+	mux.HandleFunc("DELETE /api/{kind}/{id}", s.deleteAPI)
 	mux.HandleFunc("GET /llms.txt", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		fmt.Fprintf(w, "# %s\n\n%s\n\nBody of work at /work, offers at /offers, follow at /follow. Agents can read /artisan.json for the work, offers, terms and the request and follow tools.\n", s.data.Artisan.Name, s.data.Artisan.Craft)
@@ -255,6 +294,9 @@ func newID() string {
 // placeRequest takes a request from the offers page. Every request gets a
 // receipt, so the studio can close browser and agent requests alike.
 func (s *studio) placeRequest(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.allow(w, r, "requests", 'c'); !ok {
+		return
+	}
 	name, contact := contact(w, r)
 	if name == "" {
 		return
@@ -297,47 +339,62 @@ func (req *request) add(rec *receipt, l listing, n int) {
 	req.Total += int64(n) * l.Price
 }
 
-// follow adds a follower; following again with the same contact is a no-op.
+// follow adds a follower from a form; following again with the same contact
+// is a no-op.
 func (s *studio) follow(w http.ResponseWriter, r *http.Request) (string, bool) {
 	name, contact := contact(w, r)
 	if name == "" {
 		return "", false
 	}
+	status, msg := s.addFollower(name, contact)
+	if status >= 400 {
+		http.Error(w, msg, status)
+		return "", false
+	}
+	return msg, true
+}
+
+func (s *studio) addFollower(name, contact string) (int, string) {
+	name, contact = strings.TrimSpace(name), strings.TrimSpace(contact)
+	if name == "" || contact == "" {
+		return http.StatusBadRequest, "Enter a name and contact information."
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, f := range s.records.Followers {
 		if strings.EqualFold(f.Contact, contact) {
-			return "You already follow " + s.data.Artisan.Name + ".", true
+			return http.StatusOK, "You already follow " + s.data.Artisan.Name + "."
 		}
 	}
 	next := s.records
 	next.Followers = append(append([]follower(nil), next.Followers...), follower{name, contact, time.Now().UTC().Format(time.DateOnly)})
 	if err := s.save(next); err != nil {
 		log.Print(err)
-		http.Error(w, "Could not save your follow. Try again.", http.StatusInternalServerError)
-		return "", false
+		return http.StatusInternalServerError, "Could not save your follow. Try again."
 	}
-	return "You now follow " + s.data.Artisan.Name + ".", true
+	return http.StatusCreated, "You now follow " + s.data.Artisan.Name + "."
 }
 
-func (s *studio) authorized(w http.ResponseWriter, r *http.Request) bool {
+// studioAllowed admits the studio (requests and followers with contacts):
+// whoever may do op on requests — the owner, and an active facet the owner
+// granted it. Standalone without a passcode it says how to enable the view.
+func (s *studio) studioAllowed(w http.ResponseWriter, r *http.Request, op byte) bool {
 	w.Header().Set("Cache-Control", "no-store")
-	if s.passcode == "" {
-		http.Error(w, "Set ARTISAN_PASSCODE before starting the server to enable the studio view.", http.StatusServiceUnavailable)
+	if !underConsole() && s.passcode == "" {
+		http.Error(w, "Set ARTISAN_PASSCODE before starting the server to enable the studio view, or run the artisan in the bashy console (bashy artisan install).", http.StatusServiceUnavailable)
 		return false
 	}
-	user, password, _ := r.BasicAuth()
-	actual, expected := sha256.Sum256([]byte(password)), sha256.Sum256([]byte(s.passcode))
-	if user != "artisan" || subtle.ConstantTimeCompare(actual[:], expected[:]) != 1 {
+	if res := s.blueprint.resolve(s.callerOf(r)); !res.can("requests", op) && !underConsole() {
 		w.Header().Set("WWW-Authenticate", `Basic realm="Artisan studio"`)
 		http.Error(w, "Studio sign-in required: user artisan, password ARTISAN_PASSCODE.", http.StatusUnauthorized)
 		return false
 	}
-	return true
+	_, ok := s.allow(w, r, "requests", op)
+	return ok
 }
 
 func (s *studio) studioView(w http.ResponseWriter, r *http.Request) {
-	if !s.authorized(w, r) {
+	if !s.studioAllowed(w, r, 'r') {
 		return
 	}
 	s.mu.Lock()

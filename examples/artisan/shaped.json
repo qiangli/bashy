@@ -1,1 +1,1 @@
-{"server":{"main":"cmd/server","args":["-addr","$ADDR","-data","$DATA"]}}
+{"server":{"main":"cmd/server","args":["-addr","$ADDR","-data","$DATA"],"data":"app"}}

@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"os"
@@ -91,5 +92,132 @@ func TestCLIEveryOperation(t *testing.T) {
 	}
 	if _, _, err := cli(t, srv.URL, "test-passcode\n", "--passcode-stdin", "close", id); err != nil || s.records.Orders[0].Receipt.Status != "closed" {
 		t.Fatalf("close a browser order: %v %+v", err, s.records.Orders[0].Receipt)
+	}
+}
+
+// cliEnv runs storefront.bsh with extra environment and no STOREFRONT_URL.
+func cliEnv(t *testing.T, env []string, args ...string) (string, string, error) {
+	t.Helper()
+	bashy, err := exec.LookPath("bashy")
+	if err != nil {
+		t.Skip("bashy is not on PATH; the CLI test needs it to run storefront.bsh")
+	}
+	cmd := exec.Command(bashy, append([]string{"--bashsharp", "../../storefront.bsh"}, args...)...)
+	cmd.Env = append(os.Environ(), append([]string{"BASHY_HOME=" + cliHome, "STOREFRONT_URL=", "STOREFRONT_STAFF_PASSCODE=", "BASHY_HINTS=off"}, env...)...)
+	var out, errOut strings.Builder
+	cmd.Stdout, cmd.Stderr = &out, &errOut
+	err = cmd.Run()
+	return out.String(), errOut.String(), err
+}
+
+// consoleStandIn does what the bashy console does for a shaped app's
+// server: strips the app's mount and sets the caller's facet headers
+// (dropping any the caller sent). facet() picks the caller's facet.
+func consoleStandIn(h http.Handler, facet func() (string, string)) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r.URL.Path = strings.TrimPrefix(r.URL.Path, "/storefront")
+		if r.URL.Path == "" {
+			r.URL.Path = "/"
+		}
+		f, groups := facet()
+		r.Header.Set("X-Bashy-Facet", f)
+		r.Header.Set("X-Bashy-Principal", f+":cli")
+		r.Header.Del("X-Bashy-Groups")
+		if groups != "" {
+			r.Header.Set("X-Bashy-Groups", groups)
+		}
+		h.ServeHTTP(w, r)
+	})
+}
+
+// TestCLIFacets: through the console the owner's verbs need no passcode, a
+// visitor is refused with the reason, a dormant clerk is told the wish
+// that activates it, and list, today and visitor options work.
+func TestCLIFacets(t *testing.T) {
+	cliHome = t.TempDir()
+	t.Setenv("BASHY_APP_ADDR", "127.0.0.1:1")
+	s, err := openShop(assets, t.TempDir(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	who, groups := "visitor", ""
+	srv := httptest.NewServer(consoleStandIn(s.handler(), func() (string, string) { return who, groups }))
+	defer srv.Close()
+	at := []string{"--url", srv.URL + "/storefront"}
+	run := func(args ...string) string {
+		t.Helper()
+		out, stderr, err := cliEnv(t, nil, append(args, at...)...)
+		if err != nil {
+			t.Fatalf("%s %v: %v %s %s", who, args, err, out, stderr)
+		}
+		return out
+	}
+	refused := func(want string, args ...string) {
+		t.Helper()
+		if _, stderr, err := cliEnv(t, nil, append(args, at...)...); err == nil || !strings.Contains(stderr, want) {
+			t.Fatalf("%s %v: %v %s", who, args, err, stderr)
+		}
+	}
+
+	day := nextMonday()
+	run("book", "--date", day, "--name", "Ben", "--contact", "ben@example.test")
+	as(s.handler(), "visitor", "", "POST", "/api/orders", lampOrder)
+	if out := run("today"); out != "3 items in stock\tbashy storefront catalog\n" {
+		t.Fatalf("visitor today: %q", out)
+	}
+	refused("As visitor you cannot read orders", "list", "orders")
+	refused("As visitor you cannot read orders", "orders")
+	who, groups = "member", "clerk"
+	refused(`bashy shape wish storefront "Activate the storefront's clerk facet`, "list", "orders")
+
+	who, groups = "owner", ""
+	if out := run("today", "--json"); !strings.Contains(out, `"facet":"owner"`) || !strings.Contains(out, "1 open order") || !strings.Contains(out, "1 upcoming visit") {
+		t.Fatalf("owner today: %s", out)
+	}
+	if out := run("list", "bookings"); !strings.Contains(out, bookingID("ben@example.test", day)) {
+		t.Fatalf("owner list bookings: %s", out)
+	}
+	id := strings.Repeat("ab", 32)
+	if out := run("list", "orders", "--json"); !strings.Contains(out, id) {
+		t.Fatalf("owner list orders: %s", out)
+	}
+	run("close", id)
+	if out := run("orders"); !strings.Contains(out, id+"\tclosed") {
+		t.Fatalf("owner orders after close: %s", out)
+	}
+
+	who = "visitor"
+	if out := run("options"); !strings.Contains(out, "in_stock\tOnly items in stock") {
+		t.Fatalf("options: %s", out)
+	}
+	refused("offers in_stock", "options", "set", "cheap")
+	run("options", "set", "in_stock")
+	as(s.handler(), "visitor", "", "POST", "/api/orders", "id="+strings.Repeat("cd", 32)+"&name=Cy&contact=c%40example.test&qty_lamp=1&max_cents=2400")
+	if out := run("catalog"); strings.Contains(out, "Desk lamp") || !strings.Contains(out, "Woven basket") {
+		t.Fatalf("catalog with the in_stock option: %s", out)
+	}
+	run("options", "clear")
+	if out := run("catalog"); !strings.Contains(out, "Desk lamp") {
+		t.Fatalf("catalog after clearing options: %s", out)
+	}
+
+	// With the shop registered, the command finds the console's copy by
+	// itself. An installed bashy older than the facet console cannot
+	// register this starter (shaped.json server.data); then only this part
+	// is skipped.
+	src := t.TempDir()
+	if out, err := exec.Command("cp", "-R", "../../.", src).CombinedOutput(); err != nil {
+		t.Fatalf("copy starter: %v %s", err, out)
+	}
+	reg := exec.Command("bashy", "app", "add", "storefront", "--type", "shaped", "--source", src)
+	reg.Env = append(os.Environ(), "BASHY_HOME="+cliHome, "BASHY_HINTS=off")
+	if out, err := reg.CombinedOutput(); err != nil {
+		t.Logf("default console URL not checked: bashy app add refused the starter (%v): %s", err, out)
+		return
+	}
+	who = "owner"
+	out, stderr, err := cliEnv(t, []string{"BASHY_CONSOLE_URL=" + srv.URL}, "today")
+	if err != nil || !strings.Contains(out, "open order") {
+		t.Fatalf("default console URL: %v %s %s", err, out, stderr)
 	}
 }

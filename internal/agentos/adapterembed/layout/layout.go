@@ -120,12 +120,13 @@ func ReferencedSiblings(data []byte) []string {
 var starterFiles = map[string]struct {
 	data, code string
 	facets     bool
+	extra      []string // further Go files under cmd/server
 }{
-	"artisan.bsh":      {"studio.json", "agent.go", false},
-	"storefront.bsh":   {"catalog.json", "pickup.go", false},
-	"professional.bsh": {"practice.json", "agent.go", false},
-	"household.bsh":    {"household.json", "", false},
-	"club.bsh":         {"club.json", "agent.go", true},
+	"artisan.bsh":      {"studio.json", "agent.go", true, nil},
+	"storefront.bsh":   {"catalog.json", "pickup.go", true, []string{"records.go"}},
+	"professional.bsh": {"practice.json", "agent.go", true, nil},
+	"household.bsh":    {"household.json", "", true, nil},
+	"club.bsh":         {"club.json", "agent.go", true, nil},
 }
 
 // Companions lists files that must travel with a mirrored script.
@@ -166,6 +167,7 @@ func Companions(scriptPath string, data []byte) []Companion {
 			files = append(files, Companion{Embedded: "cmd/server/facets.json", Runtime: "cmd/server/facets.json"})
 			code = append(code, "facets.go", "facets_test.go")
 		}
+		code = append(code, own.extra...)
 		for _, name := range code {
 			if name == "" {
 				continue

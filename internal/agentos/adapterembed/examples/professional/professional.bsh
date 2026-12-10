@@ -9,8 +9,24 @@ named `professional`, then open it with `bashy app` and shape it with
 `bashy shape wish professional "WISH"`. Run `bashy professional source DIR`
 to copy the starter to DIR to build and run it yourself.
 
-Every other verb talks to the running server at `--url URL` (default
-`$PRO_URL`, else http://127.0.0.1:8092).
+Every other verb talks to the professional at `--url URL`: by default the
+copy the bashy console runs (`http://127.0.0.1:22749/APP` once
+`bashy professional install` registered it; `--app NAME` or `$PRO_APP` for
+another name, `$BASHY_CONSOLE_URL` for another console), else `$PRO_URL`,
+else a standalone server at http://127.0.0.1:8092.
+
+Each caller is one facet of the practice: the owner, a member (and the
+owner's groups, such as contractor), or a visitor. What each facet may
+create, read, update or delete is data in `cmd/server/facets.json`; the
+console tells the server who calls. A dormant facet (contractor, to start
+with) acts as a member until the owner activates it with a wish; a refused
+operation says so. `bashy professional list KIND [--json]` reads bookings or
+inquiries, as far as your facet may. `bashy professional today [--json]`
+prints the professional's lines for your Today (what `bashy today` shows
+from it): open requests for the owner, open slots for everyone else.
+`bashy professional options` lists the views the owner offers visitors, and
+`bashy professional options set ID...` (or `clear`) keeps your choice in
+your bashy home for `profile`.
 
 As a visitor (a client, learner or hiring manager, or their agent):
 `bashy professional profile` prints `/pro.json` (credentials, case studies,
@@ -25,15 +41,18 @@ safely. Each receipt is kept in your bashy home, where
 
 As the professional: `bashy professional requests [--json]` lists bookings
 and inquiries; `bashy professional confirm|decline|done ID` moves one on.
-These sign in with `PRO_PASSCODE`, or with the passcode on standard input
-when given `--passcode-stdin` (the way to pass it over MCP).
+Through the console the owner needs nothing more; a standalone server signs
+in with `PRO_PASSCODE`, or with the passcode on standard input when given
+`--passcode-stdin` (the way to pass it over MCP).
 ~~~
 fail() { printf 'professional: %s\n' "$1" >&2; exit 1; }
 runner=${BASH:-${BASHY_SELF:-bashy}}
 files=(go.mod shaped.json site.json starter.yaml spec/dag.md
-    cmd/server/main.go cmd/server/agent.go cmd/server/main_test.go cmd/server/cli_test.go
-    cmd/server/pages.html cmd/server/practice.json)
-url=${PRO_URL:-http://127.0.0.1:8092}
+    cmd/server/main.go cmd/server/agent.go cmd/server/facets.go cmd/server/main_test.go
+    cmd/server/cli_test.go cmd/server/facets_test.go
+    cmd/server/pages.html cmd/server/practice.json cmd/server/facets.json)
+url=
+app=${PRO_APP:-professional}
 json= name= contact= brief= max_cents= id= service= date= time=
 args=()
 value() { [ "$#" -ge 2 ] || fail "Give $1 a value. Run bashy professional --help for the verbs."; }
@@ -41,6 +60,7 @@ while [ "$#" -gt 0 ]; do
     case "$1" in
         --url) value "$@"; url=$2; shift 2 ;;
         --url=*) url=${1#--url=}; shift ;;
+        --app) value "$@"; app=$2; shift 2 ;;
         --json) json=1; shift ;;
         --passcode-stdin) IFS= read -r PRO_PASSCODE || [ -n "$PRO_PASSCODE" ] ||
             fail 'Write the passcode on standard input when using --passcode-stdin.'; shift ;;
@@ -56,6 +76,22 @@ while [ "$#" -gt 0 ]; do
     esac
 done
 set -- "${args[@]}"
+# Talk to the console's copy of a registered professional, else a standalone server.
+case "${1:-help}" in
+    help|--help|-h|install|source) ;;
+    *)
+        if [ -z "$url" ]; then
+            if [ -n "${PRO_URL:-}" ]; then
+                url=$PRO_URL
+            elif "$runner" app show "$app" >/dev/null 2>&1; then
+                url=${BASHY_CONSOLE_URL:-http://127.0.0.1:22749}/$app
+            else
+                url=http://127.0.0.1:8092
+            fi
+        fi
+        ;;
+esac
+prefs=${BASHY_HOME:-$HOME/.bashy}/apps/prefs/$app.json
 here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd) || fail 'Run bashy-defaults apply to restore the professional starter.'
 
 copy_to() {
@@ -97,10 +133,30 @@ retry_id() {
     printf '%s' "$made"
 }
 
+# owner ARGS... calls the server with the caller's facet and prints the body,
+# or fails with the server's reason. The passcode is sent only when set: a
+# standalone server needs it; the console says who the caller is by itself.
 owner() {
-    [ -n "${PRO_PASSCODE:-}" ] || fail 'Set PRO_PASSCODE, or pass --passcode-stdin with the passcode on standard input, then retry.'
-    "$runner" fetch --json=false -f -u "pro:$PRO_PASSCODE" "$@" 2>/dev/null ||
-        fail "The office at $url refused or did not answer. Check that the server runs there (--url), that the passcode matches, and the id with bashy professional requests."
+    local out code auth=()
+    [ -z "${PRO_PASSCODE:-}" ] || auth=(-u "pro:$PRO_PASSCODE")
+    out=$("$runner" fetch --json "${auth[@]}" "$@" 2>/dev/null) ||
+        fail "No professional answered at $url. Check that it runs there (bashy app, or --url)."
+    code=$(printf '%s' "$out" | "$runner" jq -r '.status_code')
+    out=$(printf '%s' "$out" | "$runner" jq -r '.body | if type == "string" then . else tojson end')
+    [[ $code == 2* ]] || fail "${out:-The professional refused the request (HTTP $code).} Through the console the owner needs no passcode; a standalone server takes --passcode-stdin."
+    printf '%s\n' "$out"
+}
+
+# chosen prints the visitor's saved options, comma-separated.
+chosen() {
+    [ -f "$prefs" ] && "$runner" jq -r '(.options // []) | join(",")' "$prefs" 2>/dev/null
+}
+
+public() {
+    local q
+    q=$(chosen)
+    "$runner" fetch --json=false -f "$url/pro.json${q:+?options=$q}" 2>/dev/null ||
+        fail "No professional profile at $url. Check that the server runs there (bashy app, or --url), or clear your options with bashy professional options clear."
 }
 
 # keep RECEIPT prints a dhnt.order/v1 receipt and saves the person's copy in
@@ -119,7 +175,7 @@ keep() {
 
 case "${1:-help}" in
     help|--help|-h)
-        printf '%s\n' 'Usage: bashy professional install [APP] | source DIR | profile | slots | book --service ID --date YYYY-MM-DD --time HH:MM --max-cents N --name NAME --contact CONTACT [--brief TEXT] [--id ID] | inquire --service ID --brief TEXT --name NAME --contact CONTACT [--id ID] | requests [--json] | confirm ID | decline ID | done ID  [--url URL] [--passcode-stdin]'
+        printf '%s\n' 'Usage: bashy professional install [APP] | source DIR | profile | slots | options [set ID...|clear] | list KIND [--json] | today [--json] | book --service ID --date YYYY-MM-DD --time HH:MM --max-cents N --name NAME --contact CONTACT [--brief TEXT] [--id ID] | inquire --service ID --brief TEXT --name NAME --contact CONTACT [--id ID] | requests [--json] | confirm ID | decline ID | done ID  [--app NAME] [--url URL] [--passcode-stdin]'
         ;;
     install)
         app=${2:-professional}
@@ -137,8 +193,38 @@ case "${1:-help}" in
         printf '%s\n' "Copied the professional starter to $2. Edit cmd/server/practice.json, then run bashy dag -f spec/dag.md build there."
         ;;
     profile)
-        "$runner" fetch --json=false -f "$url/pro.json" 2>/dev/null ||
-            fail "No professional profile at $url. Check that the server runs there, or pass --url."
+        public
+        ;;
+    options)
+        case "${2:-}" in
+            "")
+                out=$(public) || exit 1
+                printf '%s\n' "$out" | "$runner" jq -r --arg mine "$(chosen)" '(.options // [])[] as $o | "\($o.id)\t\($o.label)\(if ($mine | split(",") | index($o.id)) then "\t(chosen)" else "" end)"'
+                ;;
+            set)
+                [ "$#" -ge 3 ] || fail 'Name the options, as in bashy professional options set bookable. Run bashy professional options for the ids.'
+                mkdir -p "$(dirname "$prefs")" && printf '%s\n' "${@:3}" | "$runner" jq -R . | "$runner" jq -sc '{options: .}' >"$prefs" ||
+                    fail "Could not save your options in $prefs. Check that directory's permissions."
+                public >/dev/null || { rm -f "$prefs"; exit 1; }
+                printf '%s\n' "Kept options ${*:3} for bashy professional profile."
+                ;;
+            clear) rm -f "$prefs" && printf '%s\n' 'Cleared your options.' ;;
+            *) fail 'Use bashy professional options, options set ID..., or options clear.' ;;
+        esac
+        ;;
+    today)
+        out=$(owner "$url/today.json") || exit 1
+        if [ -n "$json" ]; then printf '%s\n' "$out"; else printf '%s\n' "$out" | "$runner" jq -r '.rows[] | "\(.title)\t\(.next)"'; fi
+        ;;
+    list)
+        [[ ${2:-} =~ ^(bookings|inquiries)$ ]] || fail 'Name a kind: bookings or inquiries, as in bashy professional list bookings.'
+        out=$(owner "$url/api/$2") || exit 1
+        if [ -n "$json" ]; then
+            printf '%s\n' "$out"
+        else
+            printf '%s\n' "$out" | "$runner" jq -r '.[] | [.Receipt.id, .Receipt.status, (.Receipt.slot // "-"),
+                (.Receipt.lines[0].name), .Name, .Contact, (.Brief // "")] | @tsv'
+        fi
         ;;
     slots)
         out=$("$runner" fetch --json=false -f "$url/pro.json" 2>/dev/null) ||
@@ -180,7 +266,7 @@ case "${1:-help}" in
         status=$1
         [ "$status" = confirm ] && status=confirmed
         [ "$status" = decline ] && status=declined
-        owner -X POST -H 'Content-Type: application/json' -d "{\"id\":\"$2\",\"status\":\"$status\"}" "$url/office/api/requests/status" >/dev/null
+        owner -X POST -H 'Content-Type: application/json' -d "{\"id\":\"$2\",\"status\":\"$status\"}" "$url/office/api/requests/status" >/dev/null || exit 1
         printf '%s\n' "Request $2 is $status."
         ;;
     *)

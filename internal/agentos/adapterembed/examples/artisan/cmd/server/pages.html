@@ -3,7 +3,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Artisan</title>
-<link rel="alternate" type="application/json" href="/artisan.json" title="Artisan profile for agents">
+<link rel="alternate" type="application/json" href="artisan.json" title="Artisan profile for agents">
 <style>
 body { color: #2b2520; background: #faf7f2; font: 1rem/1.6 Georgia, serif; max-width: 46rem; margin: auto; padding: 1.5rem; }
 nav { border-bottom: 1px solid #cfc3b4; padding-bottom: .75rem; font-family: system-ui, sans-serif; }
@@ -20,7 +20,7 @@ button { color: white; background: #7a4a24; border: 1px solid #7a4a24; border-ra
 table { border-collapse: collapse; text-align: left; font-family: system-ui, sans-serif; }
 th, td { border-bottom: 1px solid #cfc3b4; padding: .4rem .65rem; vertical-align: top; }
 </style>
-<nav aria-label="Artisan"><a href="/">Home</a><a href="/work">Work</a><a href="/offers">Offers</a><a href="/follow">Follow</a><a href="/studio">Studio</a></nav>
+<nav aria-label="Artisan"><a href="./">Home</a><a href="work">Work</a><a href="offers">Offers</a><a href="follow">Follow</a><a href="studio">Studio</a></nav>
 {{end}}
 {{define "contact"}}
 <label>Name <input name="name" autocomplete="name" required></label>
@@ -41,7 +41,7 @@ th, td { border-bottom: 1px solid #cfc3b4; padding: .4rem .65rem; vertical-align
 {{with .Artisan.Links}}<p>{{range .}}<a href="{{.URL}}">{{.Label}}</a>{{end}}</p>{{end}}
 <h2>Recent work</h2>
 {{template "works" .Works}}
-<p><a href="/work">All work</a><a href="/offers">Offers</a><a href="/follow">Follow</a></p>
+<p><a href="work">All work</a><a href="offers">Offers</a><a href="follow">Follow</a></p>
 </main>
 </html>{{end}}
 {{define "work"}}{{template "head"}}
@@ -53,8 +53,9 @@ th, td { border-bottom: 1px solid #cfc3b4; padding: .4rem .65rem; vertical-align
 {{define "offers"}}{{template "head"}}
 <main>
 <h1>Offers</h1>
-<form method="post" action="/request">
-{{range .}}
+{{with .Options}}<form method="get" action="offers"><small>Show:</small> {{range .}}<label><input type="checkbox" name="options" value="{{.ID}}"{{if .Chosen}} checked{{end}}> {{.Label}}</label> {{end}}<button>Apply</button></form>{{end}}
+<form method="post" action="request">
+{{range .Offers}}
 <label class="entry">
 <strong>{{.Name}}</strong>
 <small>{{.Kind}} · {{money .Price}}{{with .Remaining}} · {{.}} left{{end}}</small>
@@ -74,14 +75,14 @@ th, td { border-bottom: 1px solid #cfc3b4; padding: .4rem .65rem; vertical-align
 <main>
 <h1>Follow {{.Name}}</h1>
 <p>Hear about new work and new offers.</p>
-<form method="post">
+<form method="post" action="follow">
 {{template "contact"}}
 <button>Follow</button>
 </form>
 </main>
 </html>{{end}}
 {{define "confirmation"}}{{template "head"}}
-<main><h1>{{.}}</h1><a href="/">Back home</a></main>
+<main><h1>{{.}}</h1><a href="./">Back home</a></main>
 </html>{{end}}
 {{define "studio"}}{{template "head"}}
 <main>
@@ -92,7 +93,7 @@ th, td { border-bottom: 1px solid #cfc3b4; padding: .4rem .65rem; vertical-align
 <tbody>{{range .Requests}}<tr><td>{{.Name}}</td><td>{{.Contact}}</td>
 <td>{{range .Lines}}{{.Quantity}} × {{.Name}}<br>{{end}}</td><td>{{.Brief}}</td><td>{{money .Total}}</td><td>{{with .Receipt}}
 {{.Status}}{{if eq .Status "open"}}
-<form method="post" action="/studio/requests/close">
+<form method="post" action="studio/requests/close">
 <input type="hidden" name="id" value="{{.ID}}">
 <input type="hidden" name="token" value="{{$.CloseToken}}">
 <button type="submit">Mark done</button>

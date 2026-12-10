@@ -6,8 +6,6 @@ package main
 
 import (
 	"crypto/rand"
-	"crypto/sha256"
-	"crypto/subtle"
 	"embed"
 	"encoding/hex"
 	"encoding/json"
@@ -20,12 +18,13 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
 )
 
-//go:embed practice.json pages.html
+//go:embed practice.json facets.json pages.html
 var assets embed.FS
 
 type link struct {
@@ -89,12 +88,14 @@ type records struct {
 }
 
 type practice struct {
-	data     practiceData
-	file     string
-	passcode string
-	mu       sync.Mutex
-	records  records
-	now      func() time.Time
+	data      practiceData
+	blueprint blueprint
+	formKey   []byte
+	file      string
+	passcode  string
+	mu        sync.Mutex
+	records   records
+	now       func() time.Time
 }
 
 var pages = template.Must(template.New("pages.html").Funcs(template.FuncMap{
@@ -115,6 +116,16 @@ func openPractice(source fs.FS, data, passcode string) (*practice, error) {
 	}
 	if p.data.SlotMinutes <= 0 {
 		return nil, errors.New("practice.json: set slot_minutes to the length of one booking, such as 60")
+	}
+	if p.blueprint, err = loadBlueprint(source); err != nil {
+		return nil, err
+	}
+	p.formKey = []byte(passcode)
+	if passcode == "" {
+		p.formKey = make([]byte, 32)
+		if _, err := rand.Read(p.formKey); err != nil {
+			return nil, err
+		}
 	}
 	raw, err = os.ReadFile(p.file)
 	if errors.Is(err, os.ErrNotExist) {
@@ -230,23 +241,41 @@ func (p *practice) handler() http.Handler {
 		render(w, "work", p.data.Work)
 	})
 	mux.HandleFunc("GET /services", func(w http.ResponseWriter, r *http.Request) {
+		chosen := chosenOptions(r)
+		services, err := p.applyOptions(p.data.Services, chosen)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		type option struct {
+			visitorOption
+			Chosen bool
+		}
+		var options []option
+		for _, o := range p.blueprint.Options {
+			options = append(options, option{o, slices.Contains(chosen, o.ID)})
+		}
 		p.mu.Lock()
 		defer p.mu.Unlock()
 		render(w, "services", struct {
 			Services []service
 			Slots    []string
 			Hours    map[string]string
-		}{p.data.Services, p.openSlots(), p.data.Hours})
+			Options  []option
+		}{services, p.openSlots(), p.data.Hours, options})
 	})
 	mux.HandleFunc("POST /book", func(w http.ResponseWriter, r *http.Request) { p.browser(w, r, "booking") })
 	mux.HandleFunc("POST /inquire", func(w http.ResponseWriter, r *http.Request) { p.browser(w, r, "inquiry") })
 	mux.HandleFunc("GET /pro.json", p.publicProfile)
-	mux.HandleFunc("POST /api/bookings", func(w http.ResponseWriter, r *http.Request) { p.api(w, r, "booking") })
-	mux.HandleFunc("POST /api/inquiries", func(w http.ResponseWriter, r *http.Request) { p.api(w, r, "inquiry") })
+	mux.HandleFunc("GET /today.json", p.today)
 	mux.HandleFunc("GET /office", p.officeView)
 	mux.HandleFunc("POST /office/requests/status", p.statusForm)
 	mux.HandleFunc("GET /office/api/records", p.recordsAPI)
 	mux.HandleFunc("POST /office/api/requests/status", p.statusAPI)
+	mux.HandleFunc("GET /api/{kind}", p.listAPI)
+	mux.HandleFunc("POST /api/{kind}", p.createAPI)
+	mux.HandleFunc("PATCH /api/{kind}/{id}", p.updateAPI)
+	mux.HandleFunc("DELETE /api/{kind}/{id}", p.deleteAPI)
 	mux.HandleFunc("GET /llms.txt", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		fmt.Fprintf(w, "# %s\n\n%s\n\nCase studies at /work, services, booking and inquiries at /services. Agents can read /pro.json for services, rates, open slots, terms and the booking and inquiry tools.\n", p.data.Professional.Name, p.data.Professional.Title)
@@ -284,6 +313,9 @@ func newID() string {
 
 // browser takes a booking or an inquiry from the services page.
 func (p *practice) browser(w http.ResponseWriter, r *http.Request, kind string) {
+	if _, ok := p.allow(w, r, recordKind(kind), 'c'); !ok {
+		return
+	}
 	name, address := contact(w, r)
 	if name == "" {
 		return
@@ -347,24 +379,26 @@ func (p *practice) newRequest(kind, id, name, address, serviceID, date, clock, b
 	}
 }
 
-func (p *practice) authorized(w http.ResponseWriter, r *http.Request) bool {
+// officeAllowed admits the office for operation op on kind: whoever the
+// blueprint allows it (the owner, and an active facet the owner granted it).
+// Standalone it asks for the PRO_PASSCODE sign-in, or says how to enable it.
+func (p *practice) officeAllowed(w http.ResponseWriter, r *http.Request, kind string, op byte) bool {
 	w.Header().Set("Cache-Control", "no-store")
-	if p.passcode == "" {
-		http.Error(w, "Set PRO_PASSCODE before starting the server to enable the office view.", http.StatusServiceUnavailable)
+	if !underConsole() && p.passcode == "" {
+		http.Error(w, "Set PRO_PASSCODE before starting the server to enable the office view, or run the professional in the bashy console (bashy professional install).", http.StatusServiceUnavailable)
 		return false
 	}
-	user, password, _ := r.BasicAuth()
-	actual, expected := sha256.Sum256([]byte(password)), sha256.Sum256([]byte(p.passcode))
-	if user != "pro" || subtle.ConstantTimeCompare(actual[:], expected[:]) != 1 {
+	if res := p.blueprint.resolve(p.callerOf(r)); !res.can(kind, op) && !underConsole() {
 		w.Header().Set("WWW-Authenticate", `Basic realm="Professional office"`)
 		http.Error(w, "Office sign-in required: user pro, password PRO_PASSCODE.", http.StatusUnauthorized)
 		return false
 	}
-	return true
+	_, ok := p.allow(w, r, kind, op)
+	return ok
 }
 
 func (p *practice) officeView(w http.ResponseWriter, r *http.Request) {
-	if !p.authorized(w, r) {
+	if !p.officeAllowed(w, r, "bookings", 'r') {
 		return
 	}
 	p.mu.Lock()

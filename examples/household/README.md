@@ -32,18 +32,50 @@ server opens (title, whose turn, `every` once, daily or weekly, and
 Run `GOWORK=off go test ./...` to check the starter. `cmd/server/cli_test.go`
 drives `bashy household` through every verb when `bashy` is on PATH.
 
+## Facets: one household, a view for each caller
+
+Each caller is one facet of the household, and every record kind (shop,
+chores, events, notes) can be created, read, updated and deleted by the
+facets `cmd/server/facets.json` allows. The household is private: a visitor
+may do nothing.
+
+| Facet | Who | Starts | Can |
+|---|---|---|---|
+| `owner` | the household's owner | active | everything |
+| `sitter` | a member in the owner's `sitter` group | **dormant** (acts as `visitor`: nothing) | read events and notes, read chores and mark them done |
+| `member` | any member of the owner's circle | active | everything |
+| `visitor` | anyone else | active | nothing |
+
+In the bashy console the app learns who calls from the console itself
+(`shaped.json` asks for one app-wide data directory, `"data": "app"`), and a
+change is recorded as made by the caller unless `by` names a member. Run
+standalone, `HOUSEHOLD_PASSCODE` (user `home`) makes the caller the owner and
+everyone else is refused. A dormant facet answers as its fallback and names
+the wish that activates it, `bashy shape wish household "Activate the
+household's sitter facet: set its status to active in
+cmd/server/facets.json"`; activating it changes only that file. The file's
+`visitor_options` stays empty: there is nothing to offer visitors.
+
+The records API is `GET /api/{kind}`, `POST /api/{kind}` (JSON body),
+`PATCH /api/{kind}/{id}` (changed fields, or `{"done": true}`) and
+`DELETE /api/{kind}/{id}`, each checked against the caller's facet.
+`GET /today.json` (`dhnt.today.app/v1`) gives the caller's Today rows: to
+buy, chores due, events this week.
+
 ## Command
 
 `bashy household` (this directory's `household.bsh`) does everything the page
 does, so members' agents can use it from a shell or over MCP. `install [APP]`
-and `source DIR` set the starter up. Every other verb talks to the running
-server at `--url URL` (default `$HOUSEHOLD_URL`, else
-http://127.0.0.1:8093) and signs in with `HOUSEHOLD_PASSCODE`, or
+and `source DIR` set the starter up. Every other verb talks to the household the
+console runs once it is registered (`--app NAME` for another name), else
+`$HOUSEHOLD_URL`, else a standalone server at http://127.0.0.1:8093;
+`--url URL` picks one. A standalone server signs in with `HOUSEHOLD_PASSCODE`, or
 `--passcode-stdin` reads it from standard input, which is how an MCP caller
 passes it. `--as NAME` (default `$HOUSEHOLD_MEMBER`) says which member is
 acting.
 
 - `show [--json]`
+- `list KIND [--json]` and `today [--json]`
 - `shop [list] | add TEXT [--qty N] | done ID | remove ID | clear`
 - `chores [list] | add TITLE [--who NAME] [--every once|daily|weekly] [--due YYYY-MM-DD] | done ID | remove ID`
 - `events [list] | add TITLE --date YYYY-MM-DD [--time HH:MM] [--who NAME|everyone] [--note TEXT] | remove ID`

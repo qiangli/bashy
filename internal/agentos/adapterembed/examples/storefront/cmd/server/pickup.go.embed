@@ -51,9 +51,15 @@ func pickupJSON(w http.ResponseWriter, status int, data any) {
 	_ = json.NewEncoder(w).Encode(data)
 }
 
-func (s *shop) publicCatalog(w http.ResponseWriter, _ *http.Request) {
+func (s *shop) publicCatalog(w http.ResponseWriter, r *http.Request) {
+	res := s.blueprint.resolve(s.callerOf(r))
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	items, err := s.applyOptions(s.inventory(), chosenOptions(r))
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
 	pickupJSON(w, http.StatusOK, struct {
 		Title       string            `json:"title"`
 		Terms       string            `json:"terms"`
@@ -65,11 +71,15 @@ func (s *shop) publicCatalog(w http.ResponseWriter, _ *http.Request) {
 		SellerAgent string            `json:"seller_agent,omitempty"`
 		Checkout    string            `json:"checkout_url,omitempty"`
 		Items       []item            `json:"items"`
+		Options     []visitorOption   `json:"options"`
+		RecordsURL  string            `json:"records_url"`
+		You         map[string]any    `json:"you"`
 	}{
 		Title: "Storefront", Terms: "Reserve for pickup. Payment is handled separately by the shop.",
 		OrderURL: "/api/orders", BookingURL: "/api/bookings", Hours: s.catalog.Hours, Currency: "USD", Room: os.Getenv("STOREFRONT_ROOM"),
 		SellerAgent: os.Getenv("STOREFRONT_SELLER_AGENT"), Checkout: os.Getenv("STOREFRONT_CHECKOUT_URL"),
-		Items: s.inventory(),
+		Items: items, Options: s.blueprint.Options, RecordsURL: "/api/{kind}",
+		You: map[string]any{"facet": res.Name, "can": res.Can},
 	})
 }
 
@@ -134,13 +144,13 @@ func (s *shop) reservePickup(w http.ResponseWriter, r *http.Request) {
 // The staff form token prevents cross-origin pages from closing reservations
 // using the browser's cached Basic Auth credentials.
 func (s *shop) pickupCloseToken() string {
-	mac := hmac.New(sha256.New, []byte(s.passcode))
+	mac := hmac.New(sha256.New, s.formKey)
 	mac.Write([]byte("storefront:close-pickup"))
 	return fmt.Sprintf("%x", mac.Sum(nil))
 }
 
 func (s *shop) closePickup(w http.ResponseWriter, r *http.Request) {
-	if !s.staffAuthorized(w, r) {
+	if !s.staffAuthorized(w, r, 'u') {
 		return
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 4096)
@@ -150,7 +160,9 @@ func (s *shop) closePickup(w http.ResponseWriter, r *http.Request) {
 	}
 	switch s.closeOrder(r.PostForm.Get("id")) {
 	case http.StatusOK:
-		http.Redirect(w, r, "/staff", http.StatusSeeOther)
+		// Relative, so it stays under the console's mount of the app.
+		w.Header().Set("Location", "../../staff")
+		w.WriteHeader(http.StatusSeeOther)
 	case http.StatusNotFound:
 		http.Error(w, "Reservation ID was not found. Reload /staff for current reservations.", http.StatusNotFound)
 	default:
@@ -160,7 +172,7 @@ func (s *shop) closePickup(w http.ResponseWriter, r *http.Request) {
 
 // staffRecords gives the staff CLI the shop's orders and bookings.
 func (s *shop) staffRecords(w http.ResponseWriter, r *http.Request) {
-	if !s.staffAuthorized(w, r) {
+	if !s.staffAuthorized(w, r, 'r') {
 		return
 	}
 	s.mu.Lock()
@@ -173,7 +185,7 @@ func (s *shop) staffRecords(w http.ResponseWriter, r *http.Request) {
 // this server never answers, so cached Basic Auth credentials cannot be
 // replayed.
 func (s *shop) closePickupAPI(w http.ResponseWriter, r *http.Request) {
-	if !s.staffAuthorized(w, r) {
+	if !s.staffAuthorized(w, r, 'u') {
 		return
 	}
 	var body struct {

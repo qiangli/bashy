@@ -1,0 +1,31 @@
+{
+  "facets": [
+    {
+      "name": "owner",
+      "when": "owner",
+      "status": "active",
+      "can": {"shop": "crud", "chores": "crud", "events": "crud", "notes": "crud"}
+    },
+    {
+      "name": "sitter",
+      "when": "member:sitter",
+      "status": "dormant",
+      "fallback": "visitor",
+      "can": {"events": "r", "notes": "r", "chores": "ru"},
+      "activate": "Activate the household's sitter facet: set its status to active in cmd/server/facets.json"
+    },
+    {
+      "name": "member",
+      "when": "member",
+      "status": "active",
+      "can": {"shop": "crud", "chores": "crud", "events": "crud", "notes": "crud"}
+    },
+    {
+      "name": "visitor",
+      "when": "*",
+      "status": "active",
+      "can": {}
+    }
+  ],
+  "visitor_options": []
+}

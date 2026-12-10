@@ -2,7 +2,9 @@
 // people who share a home, with a shopping list, chores that rotate, a
 // family calendar and notes. The home's name, members and first chores are
 // data in household.json; everything else is kept in the -data directory.
-// Every page and API needs the household passcode: there are no visitors.
+// The household is private: in the bashy console the caller's facet
+// (facets.json) decides what it may do, and a visitor may do nothing; run
+// standalone every page and API needs the household passcode.
 package main
 
 import (
@@ -30,7 +32,7 @@ import (
 	"time"
 )
 
-//go:embed household.json pages.html
+//go:embed household.json facets.json pages.html
 var assets embed.FS
 
 type starterChore struct {
@@ -107,15 +109,21 @@ type op struct {
 	Date   string `json:"date"`
 	Time   string `json:"time"`
 	Note   string `json:"note"`
+	Done   bool   `json:"done"`
+	// principal is the console's name for the caller; it may stand in for
+	// a member name in by.
+	principal string
 }
 
 type home struct {
-	data     homeData
-	file     string
-	passcode string
-	mu       sync.Mutex
-	records  records
-	now      func() time.Time
+	data      homeData
+	blueprint blueprint
+	formKey   []byte
+	file      string
+	passcode  string
+	mu        sync.Mutex
+	records   records
+	now       func() time.Time
 }
 
 var (
@@ -147,6 +155,16 @@ func openHome(source fs.FS, data, passcode string, now func() time.Time) (*home,
 	}
 	if len(h.data.Members) == 0 {
 		return nil, errors.New("household.json: list the people who live here under members")
+	}
+	if h.blueprint, err = loadBlueprint(source); err != nil {
+		return nil, err
+	}
+	h.formKey = []byte(passcode)
+	if passcode == "" {
+		h.formKey = make([]byte, 32)
+		if _, err := rand.Read(h.formKey); err != nil {
+			return nil, err
+		}
 	}
 	raw, err = os.ReadFile(h.file)
 	if errors.Is(err, os.ErrNotExist) {
@@ -215,7 +233,7 @@ func (h *home) apply(o op) (int, any, string) {
 		return http.StatusNotFound, nil, "Use one of shop, chores, events or notes."
 	}
 	if o.Action == "add" || (o.Action == "done" && o.Kind == "chores") {
-		if !slices.Contains(h.data.Members, o.By) {
+		if !slices.Contains(h.data.Members, o.By) && (o.principal == "" || o.By != o.principal) {
 			return http.StatusBadRequest, nil, "Say who you are with by, one of: " + strings.Join(h.data.Members, ", ") + "."
 		}
 	}
@@ -248,6 +266,9 @@ func (h *home) apply(o op) (int, any, string) {
 		case "chores":
 			if o.Who == "" {
 				o.Who = o.By
+				if !slices.Contains(h.data.Members, o.Who) {
+					o.Who = h.data.Members[0]
+				}
 			}
 			if o.Every == "" {
 				o.Every = "once"
@@ -311,6 +332,71 @@ func (h *home) apply(o op) (int, any, string) {
 		default:
 			return http.StatusBadRequest, nil, "Only shop items and chores can be done. Remove events and notes instead."
 		}
+	case "update":
+		// update changes the fields given; empty fields stay as they are.
+		switch o.Kind {
+		case "shop":
+			if i := slices.IndexFunc(next.Shop, func(x item) bool { return x.ID == o.ID }); i >= 0 {
+				if t := strings.TrimSpace(o.Text); t != "" {
+					next.Shop[i].Text = t
+				}
+				if q := strings.TrimSpace(o.Qty); q != "" {
+					next.Shop[i].Qty = q
+				}
+				return h.commit(next, next.Shop[i], "Updated.")
+			}
+		case "chores":
+			if i := slices.IndexFunc(next.Chores, func(x chore) bool { return x.ID == o.ID }); i >= 0 {
+				c := &next.Chores[i]
+				if t := strings.TrimSpace(o.Title); t != "" {
+					c.Title = t
+				}
+				if o.Who != "" {
+					c.Who = o.Who
+				}
+				if o.Every != "" {
+					c.Every = o.Every
+				}
+				if o.Due != "" {
+					c.Due = o.Due
+				}
+				if !slices.Contains(h.data.Members, c.Who) || !slices.Contains([]string{"once", "daily", "weekly"}, c.Every) || !validDate(c.Due) {
+					return http.StatusBadRequest, nil, "Use who (a member), every (once, daily or weekly) and due (YYYY-MM-DD)."
+				}
+				return h.commit(next, *c, "Updated.")
+			}
+		case "events":
+			if i := slices.IndexFunc(next.Events, func(x event) bool { return x.ID == o.ID }); i >= 0 {
+				e := &next.Events[i]
+				if t := strings.TrimSpace(o.Title); t != "" {
+					e.Title = t
+				}
+				if o.Date != "" {
+					e.Date = o.Date
+				}
+				if o.Time != "" {
+					e.Time = o.Time
+				}
+				if o.Who != "" {
+					e.Who = o.Who
+				}
+				if n := strings.TrimSpace(o.Note); n != "" {
+					e.Note = n
+				}
+				if !validDate(e.Date) || (e.Time != "" && !timePattern.MatchString(e.Time)) ||
+					(e.Who != "" && e.Who != "everyone" && !slices.Contains(h.data.Members, e.Who)) {
+					return http.StatusBadRequest, nil, "Use a date YYYY-MM-DD, a time HH:MM and who (a member or everyone)."
+				}
+				return h.commit(next, *e, "Updated.")
+			}
+		case "notes":
+			if i := slices.IndexFunc(next.Notes, func(x note) bool { return x.ID == o.ID }); i >= 0 {
+				if t := strings.TrimSpace(o.Text); t != "" {
+					next.Notes[i].Text = t
+				}
+				return h.commit(next, next.Notes[i], "Updated.")
+			}
+		}
 	case "remove":
 		before := len(next.Shop) + len(next.Chores) + len(next.Events) + len(next.Notes)
 		next.Shop = slices.DeleteFunc(next.Shop, func(x item) bool { return x.ID == o.ID && o.Kind == "shop" })
@@ -327,7 +413,7 @@ func (h *home) apply(o op) (int, any, string) {
 		next.Shop = slices.DeleteFunc(next.Shop, func(x item) bool { return x.Done })
 		return h.commit(next, map[string]int{"removed": len(h.records.Shop) - len(next.Shop)}, "Cleared bought items.")
 	default:
-		return http.StatusNotFound, nil, "Use add, done, remove, or clear for the shopping list."
+		return http.StatusNotFound, nil, "Use add, update, done, remove, or clear for the shopping list."
 	}
 	return http.StatusNotFound, nil, "No " + o.Kind + " entry has id " + o.ID + ". Run bashy household show for current ids."
 }
@@ -428,7 +514,7 @@ func (h *home) authorized(w http.ResponseWriter, r *http.Request) bool {
 // formToken keeps cross-origin pages from posting the household's forms
 // with the browser's cached Basic Auth credentials.
 func (h *home) formToken() string {
-	mac := hmac.New(sha256.New, []byte(h.passcode))
+	mac := hmac.New(sha256.New, h.formKey)
 	mac.Write([]byte("household:form"))
 	return fmt.Sprintf("%x", mac.Sum(nil))
 }
@@ -440,22 +526,100 @@ func writeJSON(w http.ResponseWriter, status int, data any) {
 	_ = json.NewEncoder(w).Encode(data)
 }
 
+// signedIn admits a request to the facet check: under the console the
+// console says who calls, so everyone reaches allow (which refuses a
+// visitor with the reason); standalone only the household (passcode) does.
+func (h *home) signedIn(w http.ResponseWriter, r *http.Request) bool {
+	if underConsole() {
+		w.Header().Set("Cache-Control", "no-store")
+		return true
+	}
+	return h.authorized(w, r)
+}
+
+// readAny admits a caller that may read at least one kind and returns the
+// kinds it may read; otherwise it refuses with the reason.
+func (h *home) readAny(w http.ResponseWriter, r *http.Request) ([]string, bool) {
+	if !h.signedIn(w, r) {
+		return nil, false
+	}
+	res := h.blueprint.resolve(h.callerOf(r))
+	if kinds := res.readable(); len(kinds) > 0 {
+		if res.Dormant != nil {
+			w.Header().Set("X-Household-Dormant-Facet", res.Dormant.Name)
+		}
+		return kinds, true
+	}
+	// Name a kind the dormant facet could read, so the refusal names the wish.
+	kind := "shop"
+	if res.Dormant != nil {
+		for _, k := range kinds {
+			if strings.IndexByte(res.Dormant.Can[k], 'r') >= 0 {
+				kind = k
+				break
+			}
+		}
+	}
+	h.allow(w, r, kind, 'r')
+	return nil, false
+}
+
+// only keeps the kinds the caller may read.
+func (s state) only(readable []string) state {
+	if !slices.Contains(readable, "shop") {
+		s.Shop = nil
+	}
+	if !slices.Contains(readable, "chores") {
+		s.Chores = nil
+	}
+	if !slices.Contains(readable, "events") {
+		s.Events = nil
+	}
+	if !slices.Contains(readable, "notes") {
+		s.Notes = nil
+	}
+	return s
+}
+
+// asJSON is a state with only the readable kinds as keys.
+func (s state) asJSON(readable []string) map[string]any {
+	m := map[string]any{"schema": s.Schema, "name": s.Name, "members": s.Members, "today": s.Today}
+	all := map[string]any{"shop": s.Shop, "chores": s.Chores, "events": s.Events, "notes": s.Notes}
+	for _, k := range readable {
+		m[k] = all[k]
+	}
+	return m
+}
+
+// byDefault fills in who acts: under the console the caller's principal
+// stands in for by when no member is named.
+func (h *home) byDefault(r *http.Request, o *op) {
+	if !underConsole() {
+		return
+	}
+	o.principal = r.Header.Get("X-Bashy-Principal")
+	if o.By == "" {
+		o.By = o.principal
+	}
+}
+
 func (h *home) handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
-		if !h.authorized(w, r) {
+		readable, ok := h.readAny(w, r)
+		if !ok {
 			return
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		if err := pages.ExecuteTemplate(w, "home", struct {
 			state
 			Token string
-		}{h.state(), h.formToken()}); err != nil {
+		}{h.state().only(readable), h.formToken()}); err != nil {
 			log.Print(err)
 		}
 	})
 	mux.HandleFunc("POST /form", func(w http.ResponseWriter, r *http.Request) {
-		if !h.authorized(w, r) {
+		if !h.signedIn(w, r) {
 			return
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, 16<<10)
@@ -464,36 +628,52 @@ func (h *home) handler() http.Handler {
 			return
 		}
 		f := r.PostForm
+		if !knownKind(w, f.Get("kind")) {
+			return
+		}
+		if _, ok := h.allow(w, r, f.Get("kind"), actionOp(f.Get("action"))); !ok {
+			return
+		}
 		o := op{Kind: f.Get("kind"), Action: f.Get("action"), ID: f.Get("id"), By: f.Get("by"), Text: f.Get("text"),
 			Qty: f.Get("qty"), Title: f.Get("title"), Who: f.Get("who"), Every: f.Get("every"), Due: f.Get("due"),
 			Date: f.Get("date"), Time: f.Get("time"), Note: f.Get("note")}
+		h.byDefault(r, &o)
 		if status, _, msg := h.apply(o); status >= 400 {
 			http.Error(w, msg, status)
 			return
 		}
-		http.Redirect(w, r, "/", http.StatusSeeOther)
+		http.Redirect(w, r, "./", http.StatusSeeOther)
 	})
 	mux.HandleFunc("GET /api/state", func(w http.ResponseWriter, r *http.Request) {
-		if h.authorized(w, r) {
-			writeJSON(w, http.StatusOK, h.state())
+		if readable, ok := h.readAny(w, r); ok {
+			writeJSON(w, http.StatusOK, h.state().asJSON(readable))
 		}
 	})
+	mux.HandleFunc("GET /today.json", h.todayAPI)
 	// POST /api/{kind}/{action} takes a JSON body: a browser cannot send one
 	// cross-site without a preflight this server never answers.
 	mux.HandleFunc("POST /api/{kind}/{action}", func(w http.ResponseWriter, r *http.Request) {
-		if !h.authorized(w, r) {
+		if !h.signedIn(w, r) {
 			return
 		}
-		var o op
-		r.Body = http.MaxBytesReader(w, r.Body, 16<<10)
-		if r.Header.Get("Content-Type") != "application/json" || json.NewDecoder(r.Body).Decode(&o) != nil {
-			http.Error(w, "Send Content-Type: application/json with a JSON object body, as bashy household does.", http.StatusUnsupportedMediaType)
+		if slices.Contains(kinds, r.PathValue("kind")) {
+			if _, ok := h.allow(w, r, r.PathValue("kind"), actionOp(r.PathValue("action"))); !ok {
+				return
+			}
+		}
+		o, ok := readOp(w, r)
+		if !ok {
 			return
 		}
 		o.Kind, o.Action = r.PathValue("kind"), r.PathValue("action")
+		h.byDefault(r, &o)
 		status, result, msg := h.apply(o)
 		writeJSON(w, status, map[string]any{"message": msg, "result": result})
 	})
+	mux.HandleFunc("GET /api/{kind}", h.listAPI)
+	mux.HandleFunc("POST /api/{kind}", h.createAPI)
+	mux.HandleFunc("PATCH /api/{kind}/{id}", h.updateAPI)
+	mux.HandleFunc("DELETE /api/{kind}/{id}", h.deleteAPI)
 	mux.HandleFunc("GET /llms.txt", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		fmt.Fprintln(w, "# Household\n\nA private household app. Members and their agents use bashy household with the household passcode; GET /api/state (Basic Auth, user home) returns the shopping list, chores, upcoming events and notes.")

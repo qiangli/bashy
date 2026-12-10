@@ -1,0 +1,33 @@
+{
+  "facets": [
+    {
+      "name": "owner",
+      "when": "owner",
+      "status": "active",
+      "can": {"requests": "crud", "followers": "crud"}
+    },
+    {
+      "name": "assistant",
+      "when": "member:assistant",
+      "status": "dormant",
+      "fallback": "member",
+      "can": {"requests": "ru", "followers": "r"},
+      "activate": "Activate the artisan's assistant facet: set its status to active in cmd/server/facets.json"
+    },
+    {
+      "name": "member",
+      "when": "member",
+      "status": "active",
+      "can": {"requests": "c", "followers": "c"}
+    },
+    {
+      "name": "visitor",
+      "when": "*",
+      "status": "active",
+      "can": {"requests": "c", "followers": "c"}
+    }
+  ],
+  "visitor_options": [
+    {"id": "available", "label": "Only offers still available"}
+  ]
+}

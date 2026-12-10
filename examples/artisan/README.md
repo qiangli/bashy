@@ -37,12 +37,50 @@ MCP using the existing site workflow.
 
 Run `GOWORK=off go test ./...` to check the starter.
 
+## Facets: one artisan, a view for each caller
+
+Each caller is one facet of the artisan, and every record kind the server
+keeps (requests, followers) can be created, read, updated and deleted by
+the facets `cmd/server/facets.json` allows:
+
+| Facet | Who | Starts | Can |
+|---|---|---|---|
+| `owner` | the artisan | active | everything |
+| `assistant` | a member in the owner's `assistant` group | **dormant** (acts as `member`) | read and update requests, read followers |
+| `member` | any member of the owner's circle | active | send requests, follow |
+| `visitor` | anyone else | active | send requests, follow |
+
+In the bashy console the app learns who calls from the console itself
+(`shaped.json` asks for one app-wide data directory, `"data": "app"`, so
+what a visitor sends reaches the owner). Run standalone, `ARTISAN_PASSCODE`
+makes the caller the owner and everyone else is a visitor. A dormant facet
+answers as its fallback and names the wish that activates it:
+`bashy shape wish artisan "Activate the artisan's assistant facet: set its
+status to active in cmd/server/facets.json"`; activating it changes only
+that file. Add a facet the same way.
+
+The file also lists `visitor_options`, the views the owner offers visitors
+(only offers still available). A visitor picks them on the offers page or
+with `bashy artisan options set ID...`, kept in their own bashy home;
+`/artisan.json` takes `?options=ID,...`.
+
+The records API is `GET /api/{kind}`, `POST /api/{kind}` (JSON body; a
+request takes `{"id","name","contact","max_cents","brief","lines":{"OFFER-ID":QTY}}`
+with the same retry contract as the form), `PATCH /api/{kind}/{id}` (a
+request's `status` open or closed and `brief`; a follower's `name` and
+`contact`) and `DELETE /api/{kind}/{id}`, each checked against the caller's
+facet. `/artisan.json` says who you are (`you.facet`, `you.can`), and
+`GET /today.json` gives the caller's Today rows (open requests and
+followers for the owner, offers available for everyone else).
+
 ## Command
 
 `bashy artisan` (this directory's `artisan.bsh`) does everything the pages
 do, so agents can use it from a shell or over MCP. `install [APP]` and
-`source DIR` set the starter up. The other verbs talk to the running server
-at `--url URL` (default `$ARTISAN_URL`, else http://127.0.0.1:8091):
+`source DIR` set the starter up. The other verbs talk to the console's copy
+(`http://127.0.0.1:22749/APP` once installed), else `$ARTISAN_URL`, else
+http://127.0.0.1:8091; `--url URL` and `--app NAME` override. `list KIND`,
+`today` and `options [set ID...|clear]` work for every facet:
 
 - Visitors: `profile` prints `/artisan.json`;
   `request --offer ID[=QTY]... --max-cents N --name NAME --contact CONTACT [--brief TEXT] [--id ID]`
@@ -83,5 +121,5 @@ publish a profile and signed arrivals.
 ## Shape it
 
 The starter leaves these to the artisan's own shaping: payment, sending
-letters to followers, a feed, showing open requests in `bashy today`, and
+letters to followers, a feed, and
 storing data somewhere other than local files.

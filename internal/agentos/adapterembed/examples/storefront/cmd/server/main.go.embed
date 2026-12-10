@@ -1,10 +1,8 @@
 package main
 
 import (
-	"crypto/sha256"
-	"crypto/subtle"
+	"crypto/rand"
 	"embed"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -15,13 +13,14 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 )
 
-//go:embed catalog.json pages.html
+//go:embed catalog.json facets.json pages.html
 var assets embed.FS
 
 type item struct {
@@ -62,11 +61,13 @@ type records struct {
 }
 
 type shop struct {
-	catalog  catalog
-	file     string
-	passcode string
-	mu       sync.Mutex
-	records  records
+	catalog   catalog
+	blueprint blueprint
+	formKey   []byte
+	file      string
+	passcode  string
+	mu        sync.Mutex
+	records   records
 }
 
 var pages = template.Must(template.New("pages.html").Funcs(template.FuncMap{
@@ -81,6 +82,16 @@ func openShop(source fs.FS, data, passcode string) (*shop, error) {
 	}
 	if err := json.Unmarshal(raw, &s.catalog); err != nil {
 		return nil, err
+	}
+	if s.blueprint, err = loadBlueprint(source); err != nil {
+		return nil, err
+	}
+	s.formKey = []byte(passcode)
+	if passcode == "" {
+		s.formKey = make([]byte, 32)
+		if _, err := rand.Read(s.formKey); err != nil {
+			return nil, err
+		}
 	}
 	raw, err = os.ReadFile(s.file)
 	if errors.Is(err, os.ErrNotExist) {
@@ -132,23 +143,44 @@ func (s *shop) handler() http.Handler {
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
 		s.mu.Lock()
 		defer s.mu.Unlock()
+		chosen := chosenOptions(r)
+		items, err := s.applyOptions(s.inventory(), chosen)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		type option struct {
+			visitorOption
+			Chosen bool
+		}
+		var options []option
+		for _, o := range s.blueprint.Options {
+			options = append(options, option{o, slices.Contains(chosen, o.ID)})
+		}
 		render(w, "catalog", struct {
-			Items []item
-			Hours map[string]string
-		}{s.inventory(), s.catalog.Hours})
+			Items   []item
+			Hours   map[string]string
+			Options []option
+		}{items, s.catalog.Hours, options})
 	})
 	mux.HandleFunc("POST /order", s.placeOrder)
 	mux.HandleFunc("GET /catalog.json", s.publicCatalog)
-	mux.HandleFunc("POST /api/orders", s.reservePickup)
+	mux.HandleFunc("GET /today.json", s.today)
 	mux.HandleFunc("GET /book", func(w http.ResponseWriter, r *http.Request) {
 		render(w, "book", s.catalog.Hours)
 	})
 	mux.HandleFunc("POST /book", s.book)
-	mux.HandleFunc("POST /api/bookings", s.bookAPI)
 	mux.HandleFunc("GET /staff", s.staff)
 	mux.HandleFunc("POST /staff/orders/close", s.closePickup)
 	mux.HandleFunc("GET /staff/api/records", s.staffRecords)
 	mux.HandleFunc("POST /staff/api/orders/close", s.closePickupAPI)
+	// The records API; POST /api/orders and /api/bookings are also the
+	// public order and booking contracts (form bodies, as bashy apps order
+	// sends them).
+	mux.HandleFunc("GET /api/{kind}", s.listAPI)
+	mux.HandleFunc("POST /api/{kind}", s.createAPI)
+	mux.HandleFunc("PATCH /api/{kind}/{id}", s.updateAPI)
+	mux.HandleFunc("DELETE /api/{kind}/{id}", s.deleteAPI)
 	mux.HandleFunc("GET /llms.txt", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		fmt.Fprintln(w, "# Storefront\n\nCatalog, opening hours and pickup orders at /. Book a visit at /book. Agents can read /catalog.json for terms, stock, hours and the reservation and booking tools.")
@@ -177,6 +209,9 @@ func contact(w http.ResponseWriter, r *http.Request) (name, contact string) {
 }
 
 func (s *shop) placeOrder(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.allow(w, r, "orders", 'c'); !ok {
+		return
+	}
 	name, contact := contact(w, r)
 	if name == "" {
 		return
@@ -215,6 +250,9 @@ func (s *shop) placeOrder(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *shop) book(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.allow(w, r, "bookings", 'c'); !ok {
+		return
+	}
 	name, contact := contact(w, r)
 	if name == "" {
 		return
@@ -246,9 +284,8 @@ func (s *shop) bookAPI(w http.ResponseWriter, r *http.Request) {
 // bookingReceipt is the visitor's dhnt.order/v1 receipt for a visit. The id
 // comes from the contact and the day, so a retry returns the same receipt.
 func bookingReceipt(contact, date, message string) pickupReceipt {
-	sum := sha256.Sum256([]byte(strings.ToLower(contact) + "\n" + date))
 	return pickupReceipt{
-		Schema: "dhnt.order/v1", ID: hex.EncodeToString(sum[:]), Kind: "booking", Status: "open",
+		Schema: "dhnt.order/v1", ID: bookingID(contact, date), Kind: "booking", Status: "open",
 		CreatedAt: time.Now().UTC().Format(time.RFC3339), Slot: date, Lines: []pickupLine{},
 		Currency: "USD", Message: message,
 	}
@@ -296,24 +333,27 @@ func (s *shop) confirm(w http.ResponseWriter, next records, message string) {
 	render(w, "confirmation", message)
 }
 
-func (s *shop) staffAuthorized(w http.ResponseWriter, r *http.Request) bool {
+// staffAuthorized admits the staff view and its routes for op on orders:
+// whoever the blueprint lets (the owner, and an active facet the owner
+// granted it). Standalone, the staff passcode makes the owner; without a
+// passcode it says how to enable the view.
+func (s *shop) staffAuthorized(w http.ResponseWriter, r *http.Request, op byte) bool {
 	w.Header().Set("Cache-Control", "no-store")
-	if s.passcode == "" {
-		http.Error(w, "Set STOREFRONT_STAFF_PASSCODE to enable the staff view.", http.StatusServiceUnavailable)
+	if !underConsole() && s.passcode == "" {
+		http.Error(w, "Set STOREFRONT_STAFF_PASSCODE before starting the server to enable the staff view, or run the storefront in the bashy console (bashy storefront install).", http.StatusServiceUnavailable)
 		return false
 	}
-	user, password, _ := r.BasicAuth()
-	actual, expected := sha256.Sum256([]byte(password)), sha256.Sum256([]byte(s.passcode))
-	if user != "staff" || subtle.ConstantTimeCompare(actual[:], expected[:]) != 1 {
+	if res := s.blueprint.resolve(s.callerOf(r)); !res.can("orders", op) && !underConsole() {
 		w.Header().Set("WWW-Authenticate", `Basic realm="Storefront staff"`)
-		http.Error(w, "Staff sign-in required.", http.StatusUnauthorized)
+		http.Error(w, "Staff sign-in required: user staff, password STOREFRONT_STAFF_PASSCODE (bashy storefront --passcode-stdin).", http.StatusUnauthorized)
 		return false
 	}
-	return true
+	_, ok := s.allow(w, r, "orders", op)
+	return ok
 }
 
 func (s *shop) staff(w http.ResponseWriter, r *http.Request) {
-	if !s.staffAuthorized(w, r) {
+	if !s.staffAuthorized(w, r, 'r') {
 		return
 	}
 	s.mu.Lock()

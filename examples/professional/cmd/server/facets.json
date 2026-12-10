@@ -1,0 +1,33 @@
+{
+  "facets": [
+    {
+      "name": "owner",
+      "when": "owner",
+      "status": "active",
+      "can": {"bookings": "crud", "inquiries": "crud"}
+    },
+    {
+      "name": "contractor",
+      "when": "member:contractor",
+      "status": "dormant",
+      "fallback": "member",
+      "can": {"bookings": "ru", "inquiries": "r"},
+      "activate": "Activate the professional's contractor facet: set its status to active in cmd/server/facets.json"
+    },
+    {
+      "name": "member",
+      "when": "member",
+      "status": "active",
+      "can": {"bookings": "c", "inquiries": "c"}
+    },
+    {
+      "name": "visitor",
+      "when": "*",
+      "status": "active",
+      "can": {"bookings": "c", "inquiries": "c"}
+    }
+  ],
+  "visitor_options": [
+    {"id": "bookable", "label": "Only services you can book"}
+  ]
+}
