@@ -239,6 +239,10 @@ func main() {
 		ready("127.0.0.1:" + port)
 	}
 
+	// Diagnostics: who the console thinks each caller is.
+	for _, u := range []string{owner, member} {
+		as(u, "GET", "/app/apps/club/_shaping/api/me", "", nil)
+	}
 	// A browser-based assistant (the owner's) reads each app as data.
 	code, body := as(owner, "GET", "/app/apps/club/club.json", "", nil)
 	clubDoc := doc(body)
