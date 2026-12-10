@@ -28,7 +28,7 @@ bashy --bashsharp "${BASHY_HOME:-$HOME/.bashy}/src/bashy/examples/defaults/bashy
 ```
 
 - `apply` fetches the source pin when it is missing (`--upgrade` moves it
-  to the installed release with `bashy src upgrade bashy`), registers each
+  to the installed release), registers each
   default command from the pin with `bashy commands add`, and reports the
   default kb pages. A command you registered yourself under the same name
   (pointing elsewhere) is kept; `--force` replaces it. A registration whose
@@ -274,7 +274,11 @@ cmd_apply() {
         "$(bashy_bin)" src fetch bashy >/dev/null || fail "cannot fetch the bashy source pin" 1
         echo "$PROG: fetched the bashy source pin into $src"
     elif [ "$upgrade" = 1 ]; then
-        "$(bashy_bin)" src upgrade bashy >/dev/null || fail "cannot upgrade the bashy source pin" 1
+        commit=$("$(bashy_bin)" src show self | sed -n 's/^commit: //p')
+        case $commit in
+            ""|*[!0-9a-fA-F]*) fail "cannot determine the installed release commit; run bashy src show self and install a stamped release" 1 ;;
+        esac
+        "$(bashy_bin)" src upgrade bashy "$commit" >/dev/null || fail "cannot upgrade the bashy source pin to $commit; resolve the error above and run bashy src upgrade bashy $commit" 1
         echo "$PROG: upgraded the bashy source pin"
     fi
     [ -d "$src/examples" ] || fail "no source pin at $src" 1

@@ -102,7 +102,10 @@ const fakeBashy = `#!/bin/sh
 echo "$*" >> "$FAKE_LOG"
 src="$BASHY_HOME/src/bashy"
 case "$1 $2" in
-  "src fetch"|"src upgrade")
+  "src show") printf "command: self\nrepo: bashy\ncommit: 1234567890abcdef1234567890abcdef12345678\n" ;;
+  "src upgrade") [ "$#" = 4 ] && [ "$4" = 1234567890abcdef1234567890abcdef12345678 ] || exit 1
+    mkdir -p "$src/examples" ;;
+  "src fetch")
     mkdir -p "$src/examples/outpost-profile" "$src/examples/share-docs" "$src/examples/share-route-satellite" "$src/examples/backup-pull" "$src/examples/workflow" "$src/examples/triage" "$src/examples/inventory" "$src/examples/vendor-recheck" "$src/examples/satellite-member" "$src/examples/onboard" "$src/examples/satellite-provision" "$src/examples/media" "$src/examples/film" "$src/examples/record" "$src/examples/cast" "$src/examples/chrome" "$src/examples/service-door" "$src/examples/defaults" "$src/examples/oss-rods" "$src/examples/api-rods" "$src/examples/shape-feed" "$src/examples/ask-route" "$src/examples/apps" "$src/examples/toolbox" "$src/kb/defaults/pages"
     : > "$src/examples/outpost-profile/outpost-profile.bsh"
     : > "$src/examples/inventory/inventory.bsh"
@@ -407,7 +410,7 @@ func TestApplyFetchesRegistersAndReports(t *testing.T) {
 	if after := strings.Count(f.calls(), "src fetch"); after != before {
 		t.Errorf("second apply fetched again (%d -> %d)", before, after)
 	}
-	if _, code := f.run("apply", "--upgrade"); code != 0 || !strings.Contains(f.calls(), "src upgrade bashy") {
+	if _, code := f.run("merge", "--upgrade"); code != 0 || !strings.Contains(f.calls(), "src upgrade bashy 1234567890abcdef1234567890abcdef12345678\n") {
 		t.Errorf("--upgrade did not run src upgrade:\n%s", f.calls())
 	}
 }
