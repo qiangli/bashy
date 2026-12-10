@@ -1,0 +1,149 @@
+#!/usr/bin/env -S bashy --bashsharp
+~~~skill as guide
+---
+name: shape-lint
+description: Quick static conformance check of a shapeable app folder against the starter bar (spec, facets, perspective, a verb per record kind, agent document and Today routes, go.mod pins, Bash# fences). No server, no build; seconds.
+metadata:
+  requires: "has=bashy"
+---
+# shape-lint
+
+`bashy shape-lint DIR [--json]` checks an app folder (a starter, or an app
+made from one with `bashy <starter> source DIR`) against the starter bar of
+the kb runbook `create-a-shapeable-app-from-a-brief`, without starting
+anything. Run it before `bashy conform run`, and after every approved wish.
+
+It checks:
+- `spec/`: `bashy conform spec check` (CONTRACT.md, features.yaml, dag.md);
+- `starter.yaml` names a `base_contract` that exists;
+- `shaped.json` keeps app data shared (`"data": "app"`);
+- `cmd/server/facets.json` parses, declares owner, member and visitor, and
+  has a `perspective` map placing every facet as producer or consumer;
+- every record kind the owner may update or delete has a verb for it in the
+  app's skill-script usage line;
+- the Go server serves `/today.json` and an agent document `/<name>.json`;
+- `go.mod` exists, with `go.sum` when it requires modules;
+- no third-party runtime (python, node, npx, pip, ruby) is called outside a
+  Bash# fence.
+
+Every finding names the rule, the file and the fix. It exits 0 when clean or
+with warnings only, 1 with any error, 2 on usage errors. `--json` prints
+`{"schema":"bashy-shape-lint-v1","dir":...,"findings":[{rule,severity,subject,message,fix}]}`.
+~~~
+set -uo pipefail
+runner=${BASH:-${BASHY_SELF:-bashy}}
+json= dir=
+for a in "$@"; do
+    case "$a" in
+        --json) json=1 ;;
+        -h|--help) printf '%s\n' 'Usage: bashy shape-lint DIR [--json]. Run bashy skill show shape-lint for the checks.'; exit 0 ;;
+        -*) printf 'shape-lint: unknown flag %s. Run bashy shape-lint --help.\n' "$a" >&2; exit 2 ;;
+        *) [ -z "$dir" ] || { printf 'shape-lint: give one folder. Run bashy shape-lint --help.\n' >&2; exit 2; }; dir=$a ;;
+    esac
+done
+[ -n "$dir" ] && [ -d "$dir" ] || { printf 'shape-lint: name an app folder, as in bashy shape-lint ./my-club (make one with bashy club source ./my-club).\n' >&2; exit 2; }
+dir=${dir%/}
+findings=()
+add() { # severity rule subject message fix
+    findings+=("$("$runner" jq -cn --arg s "$1" --arg r "$2" --arg sub "$3" --arg m "$4" --arg f "$5" \
+        '{rule: $r, severity: $s, subject: $sub, message: $m, fix: $f}')")
+}
+
+# spec folder
+if [ -d "$dir/spec" ]; then
+    if out=$("$runner" conform spec check "$dir/spec" 2>&1); then
+        [ -z "$out" ] || add warning spec "spec/" "$out" "Review the warnings with bashy conform spec check $dir/spec."
+    else
+        add error spec "spec/" "$(printf '%s' "$out" | head -5)" "Fix the findings that bashy conform spec check $dir/spec prints; kb shapeware-spec-from-app shows the form."
+    fi
+else
+    add error spec "spec/" "no spec folder" "Copy spec/ from the nearest starter (bashy club source /tmp/club) and adapt CONTRACT.md, features.yaml and dag.md."
+fi
+
+# starter.yaml base_contract
+if [ -f "$dir/starter.yaml" ]; then
+    bc=$(sed -n 's/^base_contract:[[:space:]]*//p' "$dir/starter.yaml" | head -1)
+    if [ -z "$bc" ]; then
+        add error base-contract starter.yaml "no base_contract" "Add the line base_contract: spec/CONTRACT.md to $dir/starter.yaml."
+    elif [ ! -f "$dir/$bc" ]; then
+        add error base-contract starter.yaml "base_contract $bc does not exist" "Write $dir/$bc, or point base_contract at the contract that exists."
+    fi
+else
+    add warning base-contract starter.yaml "no starter.yaml" "Add starter.yaml with spec_dir: spec and base_contract: spec/CONTRACT.md."
+fi
+
+# shaped.json shared app data
+if [ -f "$dir/shaped.json" ]; then
+    data=$("$runner" jq -r '.server.data // ""' "$dir/shaped.json" 2>/dev/null)
+    [ "$data" = app ] || add warning app-data shaped.json "server.data is \"$data\", so each person gets separate data" "Set \"data\": \"app\" under server in $dir/shaped.json so the owner, members and visitors share the app's records."
+else
+    add error app-data shaped.json "no shaped.json" "Copy shaped.json from the nearest starter."
+fi
+
+# facets.json
+facets=$dir/cmd/server/facets.json
+kinds=()
+if [ -f "$facets" ] && "$runner" jq -e . "$facets" >/dev/null 2>&1; then
+    for f in owner member visitor; do
+        "$runner" jq -e --arg f "$f" '[.facets[]?.name] | index($f)' "$facets" >/dev/null 2>&1 ||
+            add error facets facets.json "no $f facet" "Declare the $f facet in $facets (dormant if unused), as cmd/server/facets.json in the club starter does."
+    done
+    if "$runner" jq -e '.perspective | type == "object"' "$facets" >/dev/null 2>&1; then
+        while IFS= read -r f; do
+            [ -n "$f" ] && add error perspective facets.json "facet $f is neither producer nor consumer" "Add $f to perspective.producer (the owner and roles acting for the owner) or perspective.consumer in $facets."
+        done < <("$runner" jq -r '(.perspective.producer // []) + (.perspective.consumer // []) as $placed | .facets[]?.name | select(. as $n | $placed | index($n) | not)' "$facets")
+    else
+        add error perspective facets.json "no perspective map" "Add \"perspective\": {\"producer\": [\"owner\"], \"consumer\": [\"member\", \"visitor\"]} to $facets."
+    fi
+    mapfile -t kinds < <("$runner" jq -r '[.facets[]? | select(.name == "owner") | .can | to_entries[] | select(.value | test("[ud]")) | .key] | unique[]' "$facets")
+else
+    add error facets facets.json "missing or not JSON" "Copy cmd/server/facets.json from the nearest starter and fix its JSON (bashy jq . $facets shows the error)."
+fi
+
+# a verb per record kind the owner changes
+script=$(ls "$dir"/*.bsh 2>/dev/null | head -1)
+if [ -n "$script" ]; then
+    usage=$(grep -m1 'Usage:' "$script")
+    for k in "${kinds[@]}"; do
+        stem=${k%s}
+        if ! printf '%s\n' "$usage" | sed 's/ | /\n/g' | grep -iE "($stem|KIND)" | grep -qE '(remove|update|close|done|confirm|decline|cancel|clear)'; then
+            add warning verbs "$(basename "$script")" "the usage line names no verb that changes $k" "Add a verb for $k (update or remove KIND ID over PATCH/DELETE /api/$k/{id}), and list it in the Usage line of $script."
+        fi
+    done
+    # third-party runtimes outside Bash# fences
+    while IFS= read -r line; do
+        add error fence "$(basename "$script")" "line ${line%%:*} calls a third-party runtime outside a Bash# fence" "Wrap that code in a ~~~ fenced block (for example ~~~python) so Bash# runs and pins it."
+    done < <(awk '/^~~~/ { inside = !inside; next } !inside && /(^|[[:space:];|&(])(python3?|node|npx|pip3?|ruby)[[:space:]]/ { print NR ": " $0 }' "$script")
+else
+    add error verbs "*.bsh" "no skill-script" "Write the app's CLI as DIR/APP.bsh (copy the nearest starter's), one verb per operation."
+fi
+
+# routes
+src=$(cat "$dir"/cmd/server/*.go 2>/dev/null)
+printf '%s' "$src" | grep -q '"GET /today.json"' ||
+    add error routes cmd/server "no GET /today.json" "Serve the Today rows (dhnt.today.app/v1) at GET /today.json, as the club starter's todayAPI does."
+printf '%s' "$src" | grep -E '"GET /[a-z0-9-]+\.json"' | grep -vqE '/(today|decisions)\.json' ||
+    add error routes cmd/server "no agent document GET /<name>.json" "Serve the app as data at GET /<name>.json with schema dhnt.<name>/v1 and the caller's you block, as club's agent.go does."
+
+# go.mod pins
+if [ -f "$dir/go.mod" ]; then
+    if grep -qE '^require|^[[:space:]]+[a-z0-9.-]+\.[a-z]+/' "$dir/go.mod" && [ ! -f "$dir/go.sum" ]; then
+        add error pins go.mod "go.mod requires modules but there is no go.sum" "Run GOWORK=off go mod tidy in $dir and keep go.sum with the app."
+    fi
+else
+    add error pins go.mod "no go.mod" "Add go.mod (GOWORK=off go mod init example.com/APP in $dir); every package the app uses is pinned there."
+fi
+
+errors=0
+for f in "${findings[@]}"; do
+    [ "$(printf '%s' "$f" | "$runner" jq -r .severity)" = error ] && errors=$((errors + 1))
+done
+if [ -n "$json" ]; then
+    printf '%s\n' "${findings[@]}" | "$runner" jq -sc --arg d "$dir" '{schema: "bashy-shape-lint-v1", dir: $d, findings: .}'
+else
+    for f in "${findings[@]}"; do
+        printf '%s' "$f" | "$runner" jq -r '"\(.severity): \(.rule) \(.subject): \(.message)\n  fix: \(.fix)"'
+    done
+    [ "${#findings[@]}" -gt 0 ] || printf '%s\n' "$dir: clean"
+fi
+[ "$errors" -eq 0 ]
