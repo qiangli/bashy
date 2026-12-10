@@ -86,7 +86,7 @@ Replace the starter's data file (`cmd/server/<name>.json`) with the owner's cont
 ### B3. Agents first: the JSON view and the receipt
 
 - `GET /<app>.json` returns everything a visitor's agent needs, with a versioned schema name (`dhnt.<app>/v1`), what remains (stock, open slots, spots left), the terms, and the URLs of the actions. It never contains another person's contact details.
-- Each visitor action is `POST /api/<action>` with form fields. Retries are safe: the caller sends an `id` (64 hex characters) and a repeat with the same id and the same request returns the same answer; the same id with a different request is refused.
+- Each visitor action is `POST /api/<action>` with form fields. Retries are safe, one of two ways: the caller sends an `id` (64 hex characters), and a repeat with the same id and request returns the same answer while the same id with a different request is refused (artisan, professional, storefront); or the id is derived from the request itself, so answering again updates the same record (club: event plus member).
 - An action the owner must act on returns a `dhnt.order/v1` receipt: `schema`, `id`, `kind` (request, booking, inquiry, rsvp...), `status`, `created_at`, optional `slot`, `lines`, `currency`, `total_cents`. That shared shape is what lets `bashy apps orders` and `bashy today` show it to the visitor.
 - Every refusal says how to fix it (which field, which limit, where to read the current state).
 - Payment, approval and identity stay with the person: take a `max_cents` the person approved and refuse anything above it; never collect payment in the app.
@@ -115,13 +115,16 @@ Make it callable as `bashy <app>` on the owner's host:
 
 ```sh
 bashy commands add APP --set exec.0=bashy --set exec.1=--bashsharp --set "exec.2=DIR/APP.bsh" \
+  --set "synopsis=One line: what the app does, for agents" \
   --set effects.0=read --set effects.1=write --set effects.2=exec --set effects.3=net
 ```
+
+The synopsis is the description agents see for the MCP tool. The command and app registries live in the user's own config (`~/.config/bashy`), whatever `BASHY_HOME` says, so a test must not register into them. A new bashy home gets `bashy today` and `bashy apps` from the defaults: run `bashy-defaults apply` once.
 
 ### B7. Test what you claim
 
 - Server tests (`cmd/server/main_test.go`) on a fixed clock: pages render, an action persists, a retry returns the same receipt, a wrong passcode is refused, limits are enforced.
-- A CLI test (`cmd/server/cli_test.go`) runs the real `.bsh` through every verb against a test server, with `BASHY_HOME` set to a temporary directory, and checks the kept receipt.
+- A CLI test (`cmd/server/cli_test.go`) runs the real `.bsh` through every verb against a test server, with `BASHY_HOME` set to a temporary directory (never `HOME`: a fresh `HOME` rebuilds the Go caches, over 1 GB), and checks the kept receipt. A stand-in for the console (strip the mount, set the facet headers) lets it run the verbs as each facet.
 - `bashy dag -f spec/dag.md test` runs both; `bashy dag -f spec/dag.md build` builds `bin/<app>`.
 
 ### B8. Run it, then shape it
@@ -146,11 +149,11 @@ Run each check that applies (route A: 1, 2, 6, 7, 10, 11, 13 and the brief) agai
 
 | Bar | Check |
 |---|---|
-| 1, 10 | `bashy app show APP` says type shaped; `bashy shape status APP` shows the active version |
+| 1, 10 | `bashy app show APP` says type shaped; `bashy shape status APP --user os:$(id -un)` shows the owner's active version |
 | 2 | `bashy fetch --json=false URL/APP.json \| bashy jq .schema` prints `dhnt.APP/v1`; no contact of another person in it |
-| 3, 4 | send one action twice with the same `--id`: the same receipt both times; a bad field is refused with the fix |
+| 3, 4 | send one visitor action twice (with the same `--id` where the command takes one): the same receipt both times; a bad field is refused with the fix |
 | 5, 11 | right after install: pages render, the JSON view answers, a visitor action returns a receipt; an owner verb through the console works without a passcode, and standalone without the passcode is refused and names `--passcode-stdin` |
-| 3, 12 | as a visitor, `bashy APP list KIND` for an owner-only kind and a write on it are refused with the reason; a dormant facet's refusal names the activating wish; `/APP.json` reports `you.facet` |
+| 3, 12 | through a local console you are always the owner, so check the other facets two ways: against a standalone server (no passcode, so you are a visitor) `bashy APP list KIND --url URL` for an owner-only kind and a write on it are refused with the reason; and the app's facet tests (`go test -run 'Facet\|Blueprint\|Dormant' ./...`) prove each facet and that a dormant facet's refusal names the activating wish. `/APP.json` reports `you.facet` |
 | 13 | `bashy APP today` prints rows for your facet; `bashy today` shows them under Apps |
 | 6, 7 | `bashy APP --help` lists a verb for every action the pages offer; run each one |
 | 7 | after a visitor verb, `bashy apps orders` lists its receipt and `bashy today` counts it |

@@ -47,7 +47,7 @@ in with `PRO_PASSCODE`, or with the passcode on standard input when given
 ~~~
 fail() { printf 'professional: %s\n' "$1" >&2; exit 1; }
 runner=${BASH:-${BASHY_SELF:-bashy}}
-files=(go.mod shaped.json site.json starter.yaml spec/dag.md
+files=(README.md professional.bsh go.mod shaped.json site.json starter.yaml spec/dag.md
     cmd/server/main.go cmd/server/agent.go cmd/server/facets.go cmd/server/main_test.go
     cmd/server/cli_test.go cmd/server/facets_test.go
     cmd/server/pages.html cmd/server/practice.json cmd/server/facets.json)

@@ -222,25 +222,11 @@ func TestCLIFacets(t *testing.T) {
 		t.Fatalf("events after clearing options: %s", out)
 	}
 
-	// With the club registered, the command finds the console's copy by
-	// itself. An installed bashy older than the facet console cannot
-	// register this starter (shaped.json server.data); then only this part
-	// is skipped.
-	src := t.TempDir()
-	if out, err := exec.Command("cp", "-R", "../../.", src).CombinedOutput(); err != nil {
-		t.Fatalf("copy starter: %v %s", err, out)
-	}
-	reg := exec.Command("bashy", "app", "add", "club", "--type", "shaped", "--source", src)
-	reg.Env = append(os.Environ(), "BASHY_HOME="+cliHome, "BASHY_HINTS=off")
-	if out, err := reg.CombinedOutput(); err != nil {
-		t.Logf("default console URL not checked: bashy app add refused the starter (%v): %s", err, out)
-		return
-	}
-	who = "owner"
-	out, stderr, err := cliEnv(t, []string{"BASHY_CONSOLE_URL=" + srv.URL}, "announcement", "add", "Found by default")
-	if err != nil || !strings.Contains(out, "Announced") {
-		t.Fatalf("default console URL: %v %s %s", err, out, stderr)
-	}
+	// The default console URL (the command finding the console's copy once
+	// the app is registered) is not tested here: bashy app add writes the
+	// real user's app registry (~/.config/bashy/apps) whatever BASHY_HOME
+	// says, so a test would register into the host. It was verified against
+	// a real console in Sprint 823 B1 and B3.
 }
 
 // TestCLIUnknownOption: an option the owner does not offer is refused with

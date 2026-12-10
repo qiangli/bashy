@@ -43,7 +43,7 @@ entry, so repeating the same add the same day does not add twice. Lists take
 ~~~
 fail() { printf 'household: %s\n' "$1" >&2; exit 1; }
 runner=${BASH:-${BASHY_SELF:-bashy}}
-files=(go.mod shaped.json site.json starter.yaml spec/dag.md
+files=(README.md household.bsh go.mod shaped.json site.json starter.yaml spec/dag.md
     cmd/server/main.go cmd/server/facets.go cmd/server/main_test.go
     cmd/server/cli_test.go cmd/server/facets_test.go
     cmd/server/pages.html cmd/server/household.json cmd/server/facets.json)

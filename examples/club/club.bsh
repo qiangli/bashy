@@ -51,7 +51,7 @@ the same add does not add it twice.
 ~~~
 fail() { printf 'club: %s\n' "$1" >&2; exit 1; }
 runner=${BASH:-${BASHY_SELF:-bashy}}
-files=(go.mod shaped.json site.json starter.yaml spec/dag.md
+files=(README.md club.bsh go.mod shaped.json site.json starter.yaml spec/dag.md
     cmd/server/main.go cmd/server/agent.go cmd/server/facets.go cmd/server/main_test.go
     cmd/server/cli_test.go cmd/server/facets_test.go
     cmd/server/pages.html cmd/server/club.json cmd/server/facets.json)

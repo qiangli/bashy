@@ -159,7 +159,7 @@ func Companions(scriptPath string, data []byte) []Companion {
 		// it as a shaped app. Go sources and go.mod stay data in the mirror.
 		own := starterFiles[path.Base(scriptPath)]
 		files = append(files, Companion{Embedded: "go.mod.embed", Runtime: "go.mod"})
-		for _, name := range []string{"shaped.json", "site.json", "starter.yaml", "spec/dag.md", "cmd/server/pages.html", "cmd/server/" + own.data} {
+		for _, name := range []string{"README.md", "shaped.json", "site.json", "starter.yaml", "spec/dag.md", "cmd/server/pages.html", "cmd/server/" + own.data} {
 			files = append(files, Companion{Embedded: name, Runtime: name})
 		}
 		code := []string{"main.go", own.code, "main_test.go", "cli_test.go"}
