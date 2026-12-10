@@ -479,3 +479,49 @@ func TestSiteShapeTargetsTheHostOwnerLine(t *testing.T) {
 		}
 	}
 }
+
+// TestSiteShapeHostOwnerRule: the caller maps to the host owner only when the
+// config names it (admin_users, else the paired owner), and a profile page
+// with a bound owner keeps that owner's line.
+func TestSiteShapeHostOwnerRule(t *testing.T) {
+	calls := stubSiteShape(t)
+	writeSiteOutpostConfig(t, "http://127.0.0.1:1", false)
+	connect := serveSiteHTTP(t, newSiteMCP(context.Background(), "site", "", true))
+	wish := func(user string) shapeCLIRequest {
+		t.Helper()
+		cs := connect(func(h http.Header) { stampAudience(h, siteTestKey, "owner", user, "", "", "") })
+		*calls = nil
+		if _, refusal := callSite(t, cs, "shape_wish", map[string]any{"request": "Change the heading"}); refusal != "" || len(*calls) != 1 {
+			t.Fatalf("%s: %q, %d calls", user, refusal, len(*calls))
+		}
+		return (*calls)[0]
+	}
+	// admin_users is the authority when present; oauth2_email no longer is.
+	cfg := filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "matrix", "agent.json")
+	raw, err := os.ReadFile(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var conf map[string]any
+	if err := json.Unmarshal(raw, &conf); err != nil {
+		t.Fatal(err)
+	}
+	conf["admin_users"] = []string{"Admin@Example.com"}
+	raw, _ = json.Marshal(conf)
+	if err := os.WriteFile(cfg, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if r := wish("admin@example.com"); r.User != siteTestHostOwner || r.Owner != siteTestHostOwner {
+		t.Errorf("admin: user=%q owner=%q, want the host owner line", r.User, r.Owner)
+	}
+	if r := wish("owner@example.com"); r.User != "owner@example.com" {
+		t.Errorf("oauth2_email beside admin_users: user=%q, want its own identity", r.User)
+	}
+	// A profile page's bound owner keeps its own line.
+	old := siteAppOwner
+	siteAppOwner = func(string) string { return "registered@example.com" }
+	t.Cleanup(func() { siteAppOwner = old })
+	if r := wish("admin@example.com"); r.User != "admin@example.com" || r.Owner == siteTestHostOwner {
+		t.Errorf("registered owner: user=%q owner=%q, want no host mapping", r.User, r.Owner)
+	}
+}
