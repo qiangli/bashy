@@ -1,0 +1,10 @@
+Run a warm session for repeated bashy -c calls over an owner-only local socket.
+
+Usage: bashy serve [-h | --help] [socket]
+
+The optional socket path defaults to BASHY_SESSION if set, then to
+bashy/session.sock in your user cache directory (or a per-user temp directory
+if the cache directory is unavailable).
+
+Set BASHY_SESSION in the client environment to the path printed at startup.
+Stop the server with Ctrl-C or SIGTERM. The socket is removed on exit.

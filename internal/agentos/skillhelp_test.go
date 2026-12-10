@@ -82,7 +82,7 @@ func TestSkillHelpExplicit(t *testing.T) {
 }
 
 func TestSkillHelpClassicSnapshots(t *testing.T) {
-	for _, name := range []string{"sprint", "weave", "model"} {
+	for _, name := range []string{"sprint", "weave", "model", "serve"} {
 		t.Run(name, func(t *testing.T) {
 			got := skillHelpProcess(t, "classic", name, "--help")
 			path := filepath.Join("testdata", "skillhelp", name+".classic")
@@ -101,9 +101,12 @@ func TestSkillHelpClassicSnapshots(t *testing.T) {
 			if !bytes.Equal(human, want) {
 				t.Fatalf("human classic %s changed", name)
 			}
-			explicit := skillHelpProcess(t, "skill", "help", "--format", "classic", name)
-			if !bytes.Equal(explicit, want) {
-				t.Fatalf("explicit classic %s changed", name)
+			// serve owns its help directly and is not a catalogued help verb.
+			if name != "serve" {
+				explicit := skillHelpProcess(t, "skill", "help", "--format", "classic", name)
+				if !bytes.Equal(explicit, want) {
+					t.Fatalf("explicit classic %s changed", name)
+				}
 			}
 			if !bytes.Equal(got, want) {
 				t.Fatalf("classic %s changed", name)

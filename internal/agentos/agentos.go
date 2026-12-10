@@ -832,17 +832,7 @@ func dispatchWithContext(ctx context.Context) {
 		}
 		dispatchExit(0)
 	case "serve":
-		// Warm session: one already-initialized process serves many
-		// `bashy -c "…"` calls. Optional socket path arg overrides the default.
-		socket := ""
-		if len(os.Args) > 2 {
-			socket = os.Args[2]
-		}
-		if err := session.Serve(socket); err != nil {
-			fmt.Fprintln(os.Stderr, "bashy serve:", err)
-			dispatchExit(1)
-		}
-		dispatchExit(0)
+		dispatchExit(runServe(os.Args[2:], os.Stdout, os.Stderr, session.Serve))
 	case "mcp":
 		// Agent consumption surface: run the yoke MCP server over stdio
 		// so any MCP client can launch `bashy mcp serve` (see mcp.go).
