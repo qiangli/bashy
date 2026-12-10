@@ -51,5 +51,6 @@ These topics are long and only some tasks need them, so each lives in one named 
 
 ## Notes that apply across tasks
 
+- A blocking question goes to `bashy approve request`, not to the console: it reaches the first link of your chain that can answer.
 - The userland (`ls`, `grep`, `sed` and the rest) is in-process and identical on every platform, so platform-specific alternatives give different behaviour for no gain.
 - When something that worked fails, naming what fails and comparing it with the last good run comes before a fix, because an environment problem fixed in code stays broken. `bashy kb show extend-bashy-small-verbs-bash-skill-scripts-shaping-hooks-and-th` collects the longer guidance on extending bashy with small verbs.
