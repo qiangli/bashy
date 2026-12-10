@@ -359,12 +359,16 @@ func main() {
 	// The member shapes the club through their assistant (stub delegate).
 	_, code = mcp(outsider, "club", "shape_wish", map[string]any{"request": "Rename the club", "agent": binding})
 	check(code == 401 || code == 403, "a non-member cannot shape")
+	// Without shape scope a member's wish is only a request on the owner's
+	// queue; the owner lets the support group shape the club.
+	run("bashy", "shape", "scope", "set", "shape", "--app", "club", "--circle", "company", "--group", "support")
 	res, code = mcp(member, "club", "shape_wish", map[string]any{"request": "Rename the club to Riverside Runners", "agent": binding})
-	cand := structured(res)
-	check(code == 200 && cand["id"] != nil, "the member's wish produced a candidate: %v", res)
+	cand, _ := structured(res)["result"].(map[string]any)
 	id, _ := cand["id"].(string)
+	check(code == 200 && id != "" && cand["kind"] != "request", "the member's wish produced a candidate: %v", res)
 	res, _ = mcp(owner, "club", "shape_approve", map[string]any{"id": id})
-	check(structured(res)["status"] == "approved", "the owner approved the member's candidate: %v", res)
+	approved, _ := structured(res)["result"].(map[string]any)
+	check(approved["status"] == "approved" || approved["status"] == "active", "the owner approved the member's candidate: %v", res)
 	renamed := false
 	for i := 0; i < 100 && !renamed; i++ {
 		_, body = as(member, "GET", "/app/apps/club/club.json", "", nil)
