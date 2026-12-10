@@ -112,11 +112,11 @@ basic-auth password (with user "oauth2", which GitHub accepts).`,
 	// Verbs neither serves get a workaround hint instead of cobra's
 	// generic "unknown command".
 	cmd.Args = cobra.ArbitraryArgs
-	// Let flags meant for an unimplemented verb (e.g. `rebase -i`)
-	// reach the handler below instead of dying on flag parsing.
-	cmd.FParseErrWhitelist = cobra.FParseErrWhitelist{UnknownFlags: true}
+	// The engine owns the flags of verbs without a dedicated command.
+	// pflag's unknown-flags whitelist discards the switch and its operand.
+	cmd.DisableFlagParsing = true
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
-		if len(args) == 0 {
+		if len(args) == 0 || len(args) == 1 && (args[0] == "--help" || args[0] == "-h") {
 			return cmd.Help()
 		}
 		res, err := outgit.ExecOrExternal(cmd.Context(), ".", args, external)
@@ -916,6 +916,7 @@ func dispatchGit(args []string) {
 	var cmd *cobra.Command
 	if external {
 		cmd = gitscm.NewGitSCMCmd()
+		setCobraArgs(cmd, rest)
 	} else {
 		// Global options before the verb (-C DIR, --no-pager, …) are
 		// applied as real git would; cobra never sees them.
@@ -943,9 +944,16 @@ func dispatchGit(args []string) {
 			dispatchExit(gitRunEngineArgv(rest))
 		}
 		cmd = gitCmd()
+		// Git owns options after the verb, including common names like --null.
+		target, _, err := cmd.Find(rest)
+		if err == nil && target.DisableFlagParsing {
+			disableCobraCompletion(cmd)
+			cmd.SetArgs(append([]string{}, rest...))
+		} else {
+			setCobraArgs(cmd, rest)
+		}
 	}
 	cmd.SilenceErrors = true
-	setCobraArgs(cmd, rest)
 	if err := cmd.Execute(); err != nil {
 		var exit *exec.ExitError
 		if errors.As(err, &exit) {

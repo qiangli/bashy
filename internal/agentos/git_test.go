@@ -5,9 +5,45 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/spf13/cobra"
 )
+
+// Capture the argv at the Cobra handler boundary independently of which
+// git verbs the pinned yoke version implements.
+func TestGitHandlerArgv(t *testing.T) {
+	const remote = "file:///repo"
+	for _, want := range [][]string{
+		{"ls-remote", "--heads", remote, "refs/heads/main"},
+		{"ls-remote", "--tags", remote},
+		{"ls-remote", "--exit-code", remote, "refs/heads/missing"},
+		{"log", "--format=%H", "-1"},
+	} {
+		t.Run(strings.Join(want[:2], " "), func(t *testing.T) {
+			root := gitCmd()
+			target, _, err := root.Find(want)
+			if err != nil {
+				t.Fatal(err)
+			}
+			target.RunE = func(cmd *cobra.Command, args []string) error {
+				if cmd != root {
+					args = append([]string{cmd.Name()}, args...)
+				}
+				if !slices.Equal(args, want) {
+					t.Errorf("git handler received %q, want %q", args, want)
+				}
+				return nil
+			}
+			root.SetArgs(want)
+			if err := root.Execute(); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
 
 // TestGitCommandWiring exercises the cobra wiring end-to-end against
 // an on-disk tempdir repo. The library logic is covered in
