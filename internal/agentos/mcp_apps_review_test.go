@@ -66,8 +66,15 @@ func TestMCPAppReviewNeedsClientDecision(t *testing.T) {
 		{name: "deletion risk", owner: "fixture", risk: "delete"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			t.Setenv("BASHY_ASK_DIR", t.TempDir())
-			t.Setenv("BASHY_ROOM_DIR", t.TempDir())
+			home := t.TempDir()
+			t.Chdir(home)
+			// RaiseNeed also consults the decision journal and KB rules for precedent.
+			t.Setenv("HOME", home)
+			t.Setenv("USERPROFILE", home)
+			t.Setenv("BASHY_HOME", filepath.Join(home, ".bashy"))
+			t.Setenv("BASHY_KB_DIR", filepath.Join(home, "kb"))
+			t.Setenv("BASHY_ASK_DIR", filepath.Join(home, "ask"))
+			t.Setenv("BASHY_ROOM_DIR", filepath.Join(home, "room"))
 			t.Setenv("BASHY_ASK_NO_SOCKET", "1")
 			t.Setenv("BASHY_PRINCIPAL", "fixture")
 			digest := strings.Repeat("a", 64)
@@ -81,6 +88,10 @@ func TestMCPAppReviewNeedsClientDecision(t *testing.T) {
 			r, err := ask.RaiseNeed(spec)
 			if err != nil {
 				t.Fatal(err)
+			}
+			if decision, ok := ask.LoadDecision(r.ID); ok {
+				t.Fatalf("fresh approval %s already settled via %q (%s). Check that BASHY_HOME and BASHY_KB_DIR are private to this case, then rerun go test ./internal/agentos -run '^TestMCPAppReviewNeedsClientDecision$' on the gate host",
+					r.ID, decision.Via, decision.Verdict)
 			}
 			if tc.expired {
 				r.Expires = time.Now().Add(-time.Minute)
