@@ -114,14 +114,18 @@ func ReferencedSiblings(data []byte) []string {
 }
 
 // starterFiles names each starter app's content file and second Go file
-// (empty when it has only main.go) under cmd/server; the rest of a
+// (empty when it has only main.go) under cmd/server, and whether it carries
+// the facet blueprint (facets.json, facets.go and its test); the rest of a
 // starter's layout is shared.
-var starterFiles = map[string]struct{ data, code string }{
-	"artisan.bsh":      {"studio.json", "agent.go"},
-	"storefront.bsh":   {"catalog.json", "pickup.go"},
-	"professional.bsh": {"practice.json", "agent.go"},
-	"household.bsh":    {"household.json", ""},
-	"club.bsh":         {"club.json", "agent.go"},
+var starterFiles = map[string]struct {
+	data, code string
+	facets     bool
+}{
+	"artisan.bsh":      {"studio.json", "agent.go", false},
+	"storefront.bsh":   {"catalog.json", "pickup.go", false},
+	"professional.bsh": {"practice.json", "agent.go", false},
+	"household.bsh":    {"household.json", "", false},
+	"club.bsh":         {"club.json", "agent.go", true},
 }
 
 // Companions lists files that must travel with a mirrored script.
@@ -155,7 +159,12 @@ func Companions(scriptPath string, data []byte) []Companion {
 		for _, name := range []string{"shaped.json", "site.json", "starter.yaml", "spec/dag.md", "cmd/server/pages.html", "cmd/server/" + own.data} {
 			files = append(files, Companion{Embedded: name, Runtime: name})
 		}
-		for _, name := range []string{"main.go", own.code, "main_test.go", "cli_test.go"} {
+		code := []string{"main.go", own.code, "main_test.go", "cli_test.go"}
+		if own.facets {
+			files = append(files, Companion{Embedded: "cmd/server/facets.json", Runtime: "cmd/server/facets.json"})
+			code = append(code, "facets.go", "facets_test.go")
+		}
+		for _, name := range code {
 			if name == "" {
 				continue
 			}

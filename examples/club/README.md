@@ -25,12 +25,46 @@ contacts. Public pages and `/club.json` never show a member's contact.
 Run `GOWORK=off go test ./...` to check the starter. `cmd/server/cli_test.go`
 drives `bashy club` through every verb when `bashy` is on PATH.
 
+## Facets: one club, a view for each caller
+
+Each caller is one facet of the club, and every record kind (events,
+announcements, members, rsvps) can be created, read, updated and deleted
+by the facets `cmd/server/facets.json` allows:
+
+| Facet | Who | Starts | Can |
+|---|---|---|---|
+| `owner` | the club's owner | active | everything |
+| `admin` | a member in the owner's `admin` group | **dormant** (acts as `member`) | run events and news, read members and RSVPs |
+| `member` | any member of the owner's circle | active | read events and news, join, RSVP |
+| `visitor` | anyone else | active | read events and news, join, RSVP |
+
+In the bashy console the app learns who calls from the console itself
+(`shaped.json` asks for one app-wide data directory, `"data": "app"`, so
+what a visitor sends reaches the owner). Run standalone, `CLUB_PASSCODE`
+makes the caller the owner and everyone else is a visitor. A dormant facet
+answers as its fallback and names the wish that activates it, for example
+`bashy shape wish club "Activate the club's admin facet: set its status to
+active in cmd/server/facets.json"`; activating it changes only that file.
+Add a facet (a `contractor` group, say) the same way.
+
+The file also lists `visitor_options`, the views the owner offers visitors
+(only events with spots left, only the next 7 days). A visitor picks them on
+the page or with `bashy club options set ID...`, kept in their own bashy
+home; the records API takes `?options=ID,...`.
+
+The records API is `GET /api/{kind}`, `POST /api/{kind}` (JSON body),
+`PATCH /api/{kind}/{id}` and `DELETE /api/{kind}/{id}`, each checked against
+the caller's facet; `/club.json` says who you are (`you.facet`, `you.can`).
+
 ## Command
 
 `bashy club` (this directory's `club.bsh`) does everything the pages do, so
 agents can use it from a shell or over MCP. `install [APP]` and `source DIR`
-set the starter up. The other verbs talk to the running server at
-`--url URL` (default `$CLUB_URL`, else http://127.0.0.1:8094):
+set the starter up. The other verbs talk to the club the console runs once it is
+registered (`--app NAME` for another name), else `$CLUB_URL`, else a
+standalone server at http://127.0.0.1:8094; `--url URL` picks one.
+`list KIND` reads any kind your facet may, and `event|announcement|member
+update` complete create, read, update and delete:
 
 - Visitors and members: `show` and `events` (with ids; `--json` for both),
   `join --name NAME --contact CONTACT`, and

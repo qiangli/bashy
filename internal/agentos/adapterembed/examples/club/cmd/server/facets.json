@@ -1,0 +1,34 @@
+{
+  "facets": [
+    {
+      "name": "owner",
+      "when": "owner",
+      "status": "active",
+      "can": {"events": "crud", "announcements": "crud", "members": "crud", "rsvps": "crud"}
+    },
+    {
+      "name": "admin",
+      "when": "member:admin",
+      "status": "dormant",
+      "fallback": "member",
+      "can": {"events": "crud", "announcements": "crud", "members": "r", "rsvps": "r"},
+      "activate": "Activate the club's admin facet: set its status to active in cmd/server/facets.json"
+    },
+    {
+      "name": "member",
+      "when": "member",
+      "status": "active",
+      "can": {"events": "r", "announcements": "r", "members": "c", "rsvps": "cud"}
+    },
+    {
+      "name": "visitor",
+      "when": "*",
+      "status": "active",
+      "can": {"events": "r", "announcements": "r", "members": "c", "rsvps": "cud"}
+    }
+  ],
+  "visitor_options": [
+    {"id": "open", "label": "Only events with spots left"},
+    {"id": "week", "label": "Only events in the next 7 days"}
+  ]
+}

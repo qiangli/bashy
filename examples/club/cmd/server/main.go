@@ -10,7 +10,6 @@ import (
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
-	"crypto/subtle"
 	"embed"
 	"encoding/hex"
 	"encoding/json"
@@ -31,7 +30,7 @@ import (
 	"time"
 )
 
-//go:embed club.json pages.html
+//go:embed club.json facets.json pages.html
 var assets embed.FS
 
 type starterEvent struct {
@@ -89,12 +88,14 @@ type records struct {
 }
 
 type club struct {
-	data     clubData
-	file     string
-	passcode string
-	mu       sync.Mutex
-	records  records
-	now      func() time.Time
+	data      clubData
+	blueprint blueprint
+	formKey   []byte
+	file      string
+	passcode  string
+	mu        sync.Mutex
+	records   records
+	now       func() time.Time
 }
 
 var (
@@ -121,6 +122,16 @@ func openClub(source fs.FS, data, passcode string, now func() time.Time) (*club,
 	}
 	if err := json.Unmarshal(raw, &c.data); err != nil {
 		return nil, fmt.Errorf("club.json: %w", err)
+	}
+	if c.blueprint, err = loadBlueprint(source); err != nil {
+		return nil, err
+	}
+	c.formKey = []byte(passcode)
+	if passcode == "" {
+		c.formKey = make([]byte, 32)
+		if _, err := rand.Read(c.formKey); err != nil {
+			return nil, err
+		}
 	}
 	raw, err = os.ReadFile(c.file)
 	if errors.Is(err, os.ErrNotExist) {
@@ -298,26 +309,28 @@ func (c *club) announcements() []announcement {
 	return out
 }
 
-func (c *club) authorized(w http.ResponseWriter, r *http.Request) bool {
+// organizerAllowed admits the organizer view: whoever may read members
+// (their contacts) — the owner, and an active facet the owner granted it.
+// Standalone without a passcode it says how to enable the view.
+func (c *club) organizerAllowed(w http.ResponseWriter, r *http.Request) bool {
 	w.Header().Set("Cache-Control", "no-store")
-	if c.passcode == "" {
-		http.Error(w, "Set CLUB_PASSCODE before starting the server to enable the organizer view.", http.StatusServiceUnavailable)
+	if !underConsole() && c.passcode == "" {
+		http.Error(w, "Set CLUB_PASSCODE before starting the server to enable the organizer view, or run the club in the bashy console (bashy club install).", http.StatusServiceUnavailable)
 		return false
 	}
-	user, password, _ := r.BasicAuth()
-	actual, expected := sha256.Sum256([]byte(password)), sha256.Sum256([]byte(c.passcode))
-	if user != "organizer" || subtle.ConstantTimeCompare(actual[:], expected[:]) != 1 {
+	if res := c.blueprint.resolve(c.callerOf(r)); !res.can("members", 'r') && !underConsole() {
 		w.Header().Set("WWW-Authenticate", `Basic realm="Club organizer"`)
 		http.Error(w, "Organizer sign-in required: user organizer, password CLUB_PASSCODE.", http.StatusUnauthorized)
 		return false
 	}
-	return true
+	_, ok := c.allow(w, r, "members", 'r')
+	return ok
 }
 
 // formToken keeps cross-origin pages from posting organizer forms with the
 // browser's cached Basic Auth credentials.
 func (c *club) formToken() string {
-	mac := hmac.New(sha256.New, []byte(c.passcode))
+	mac := hmac.New(sha256.New, c.formKey)
 	mac.Write([]byte("club:organizer-form"))
 	return fmt.Sprintf("%x", mac.Sum(nil))
 }
@@ -334,16 +347,34 @@ func (c *club) handler() http.Handler {
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
 		c.mu.Lock()
 		defer c.mu.Unlock()
+		chosen := chosenOptions(r)
+		events, err := c.applyOptions(c.upcoming(), chosen)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		type option struct {
+			visitorOption
+			Chosen bool
+		}
+		var options []option
+		for _, o := range c.blueprint.Options {
+			options = append(options, option{o, slices.Contains(chosen, o.ID)})
+		}
 		render(w, "home", struct {
 			Club          clubData
 			Events        []eventView
 			Announcements []announcement
 			Members       int
-		}{c.data, c.upcoming(), c.announcements(), len(c.records.Members)})
+			Options       []option
+		}{c.data, events, c.announcements(), len(c.records.Members), options})
 	})
 	mux.HandleFunc("POST /join", func(w http.ResponseWriter, r *http.Request) {
 		r.Body = http.MaxBytesReader(w, r.Body, 16<<10)
 		_ = r.ParseForm()
+		if _, ok := c.allow(w, r, "members", 'c'); !ok {
+			return
+		}
 		status, _, msg := c.join(r.PostForm.Get("name"), r.PostForm.Get("contact"))
 		if status >= 400 {
 			http.Error(w, msg, status)
@@ -354,6 +385,9 @@ func (c *club) handler() http.Handler {
 	mux.HandleFunc("POST /rsvp", func(w http.ResponseWriter, r *http.Request) {
 		r.Body = http.MaxBytesReader(w, r.Body, 16<<10)
 		_ = r.ParseForm()
+		if _, ok := c.allow(w, r, "rsvps", rsvpOp(r.PostForm.Get("status"))); !ok {
+			return
+		}
 		status, _, msg := c.respond(r.PostForm.Get("event"), r.PostForm.Get("contact"), r.PostForm.Get("status"))
 		if status >= 400 {
 			http.Error(w, msg, status)
@@ -365,7 +399,7 @@ func (c *club) handler() http.Handler {
 	mux.HandleFunc("POST /api/join", c.joinAPI)
 	mux.HandleFunc("POST /api/rsvp", c.rsvpAPI)
 	mux.HandleFunc("GET /organizer", func(w http.ResponseWriter, r *http.Request) {
-		if !c.authorized(w, r) {
+		if !c.organizerAllowed(w, r) {
 			return
 		}
 		c.mu.Lock()
@@ -373,15 +407,15 @@ func (c *club) handler() http.Handler {
 		render(w, "organizer", c.organizerView())
 	})
 	mux.HandleFunc("POST /organizer/form", func(w http.ResponseWriter, r *http.Request) {
-		if !c.authorized(w, r) {
-			return
-		}
 		r.Body = http.MaxBytesReader(w, r.Body, 16<<10)
 		if err := r.ParseForm(); err != nil || !hmac.Equal([]byte(r.PostForm.Get("token")), []byte(c.formToken())) {
 			http.Error(w, "Invalid organizer form. Reload /organizer and try again.", http.StatusForbidden)
 			return
 		}
 		f := r.PostForm
+		if _, ok := c.allow(w, r, f.Get("kind"), actionOp(f.Get("action"))); !ok {
+			return
+		}
 		o := organizerOp{ID: f.Get("id"), Title: f.Get("title"), Date: f.Get("date"), Time: f.Get("time"),
 			Place: f.Get("place"), Note: f.Get("note"), Text: f.Get("text")}
 		fmt.Sscan(f.Get("capacity"), &o.Capacity)
@@ -392,7 +426,7 @@ func (c *club) handler() http.Handler {
 		http.Redirect(w, r, "/organizer", http.StatusSeeOther)
 	})
 	mux.HandleFunc("GET /organizer/api/records", func(w http.ResponseWriter, r *http.Request) {
-		if !c.authorized(w, r) {
+		if !c.organizerAllowed(w, r) {
 			return
 		}
 		c.mu.Lock()
@@ -400,6 +434,10 @@ func (c *club) handler() http.Handler {
 		writeJSON(w, http.StatusOK, c.organizerView())
 	})
 	mux.HandleFunc("POST /organizer/api/{kind}/{action}", c.organizerAPI)
+	mux.HandleFunc("GET /api/{kind}", c.listAPI)
+	mux.HandleFunc("POST /api/{kind}", c.createAPI)
+	mux.HandleFunc("PATCH /api/{kind}/{id}", c.updateAPI)
+	mux.HandleFunc("DELETE /api/{kind}/{id}", c.deleteAPI)
 	mux.HandleFunc("GET /llms.txt", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		fmt.Fprintf(w, "# %s\n\n%s\n\nAgents can read /club.json for upcoming events with spots left, announcements, and the join and RSVP tools.\n", c.data.Name, c.data.About)

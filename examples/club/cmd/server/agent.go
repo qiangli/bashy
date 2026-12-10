@@ -40,13 +40,21 @@ func writeJSON(w http.ResponseWriter, status int, data any) {
 // publicClub is what a visitor's agent reads: the club, upcoming events with
 // spots left, announcements and the join and RSVP tools. No member contact
 // is ever published.
-func (c *club) publicClub(w http.ResponseWriter, _ *http.Request) {
+func (c *club) publicClub(w http.ResponseWriter, r *http.Request) {
+	res := c.blueprint.resolve(c.callerOf(r))
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	events, err := c.applyOptions(c.upcoming(), chosenOptions(r))
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"schema": "dhnt.club/v1", "name": c.data.Name, "about": c.data.About, "contact": c.data.Contact,
-		"dues_note": c.data.DuesNote, "members": len(c.records.Members), "events": c.upcoming(),
+		"dues_note": c.data.DuesNote, "members": len(c.records.Members), "events": events,
 		"announcements": c.announcements(), "join_url": "/api/join", "rsvp_url": "/api/rsvp",
+		"records_url": "/api/{kind}", "options": c.blueprint.Options,
+		"you":   map[string]any{"facet": res.Name, "can": res.Can},
 		"terms": "Join with a name and contact, then RSVP to events with the same contact. Dues, if any, are paid in person.",
 	})
 }
@@ -54,6 +62,9 @@ func (c *club) publicClub(w http.ResponseWriter, _ *http.Request) {
 func (c *club) joinAPI(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 16<<10)
 	_ = r.ParseForm()
+	if _, ok := c.allow(w, r, "members", 'c'); !ok {
+		return
+	}
 	status, m, msg := c.join(r.PostForm.Get("name"), r.PostForm.Get("contact"))
 	if status >= 400 {
 		http.Error(w, msg, status)
@@ -67,6 +78,9 @@ func (c *club) joinAPI(w http.ResponseWriter, r *http.Request) {
 func (c *club) rsvpAPI(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 16<<10)
 	_ = r.ParseForm()
+	if _, ok := c.allow(w, r, "rsvps", rsvpOp(r.PostForm.Get("status"))); !ok {
+		return
+	}
 	status, rec, msg := c.respond(r.PostForm.Get("event"), r.PostForm.Get("contact"), r.PostForm.Get("status"))
 	if status >= 400 {
 		http.Error(w, msg, status)
@@ -86,6 +100,8 @@ type organizerOp struct {
 	Text     string `json:"text"`
 	Name     string `json:"name"`
 	Contact  string `json:"contact"`
+	Event    string `json:"event"`
+	Status   string `json:"status"`
 }
 
 // organize adds or removes events, announcements and members. Adding with an
@@ -129,6 +145,57 @@ func (c *club) organize(kind, action string, o organizerOp) (int, any, string) {
 		a := announcement{ID: o.ID, Text: o.Text, At: c.day(0)}
 		next.Announcements = append(next.Announcements, a)
 		return c.commit(next, http.StatusCreated, a, "Announced.")
+	case "events/update":
+		i := slices.IndexFunc(next.Events, func(e event) bool { return e.ID == o.ID })
+		if i < 0 {
+			break
+		}
+		e := next.Events[i]
+		if t := strings.TrimSpace(o.Title); t != "" {
+			e.Title = t
+		}
+		if o.Date != "" {
+			e.Date = o.Date
+		}
+		if o.Time != "" {
+			e.Time = o.Time
+		}
+		if o.Place != "" {
+			e.Place = strings.TrimSpace(o.Place)
+		}
+		if o.Note != "" {
+			e.Note = strings.TrimSpace(o.Note)
+		}
+		if o.Capacity != 0 {
+			e.Capacity = max(0, o.Capacity)
+		}
+		if !validDate(e.Date) || (e.Time != "" && !timePattern.MatchString(e.Time)) {
+			return http.StatusBadRequest, nil, "Use a date YYYY-MM-DD and a time HH:MM."
+		}
+		next.Events[i] = e
+		return c.commit(next, http.StatusOK, e, "Event updated.")
+	case "announcements/update":
+		i := slices.IndexFunc(next.Announcements, func(a announcement) bool { return a.ID == o.ID })
+		if i < 0 {
+			break
+		}
+		if o.Text = strings.TrimSpace(o.Text); o.Text == "" {
+			return http.StatusBadRequest, nil, "Write the announcement in text."
+		}
+		next.Announcements[i].Text = o.Text
+		return c.commit(next, http.StatusOK, next.Announcements[i], "Announcement updated.")
+	case "members/update":
+		i := slices.IndexFunc(next.Members, func(m member) bool { return m.ID == o.ID })
+		if i < 0 {
+			break
+		}
+		if n := strings.TrimSpace(o.Name); n != "" {
+			next.Members[i].Name = n
+		}
+		if ct := strings.TrimSpace(o.Contact); ct != "" {
+			next.Members[i].Contact = ct
+		}
+		return c.commit(next, http.StatusOK, next.Members[i], "Member updated.")
 	case "events/remove":
 		n := len(next.Events)
 		next.Events = slices.DeleteFunc(next.Events, func(e event) bool { return e.ID == o.ID })
@@ -150,7 +217,7 @@ func (c *club) organize(kind, action string, o organizerOp) (int, any, string) {
 			return c.commit(next, http.StatusOK, map[string]string{"id": o.ID}, "Member removed with their RSVPs.")
 		}
 	default:
-		return http.StatusNotFound, nil, "Use events, announcements or members with add or remove."
+		return http.StatusNotFound, nil, "Use events, announcements or members with add, update or remove."
 	}
 	return http.StatusNotFound, nil, "No " + kind + " entry has id " + o.ID + ". Run bashy club organizer for current ids."
 }
@@ -211,7 +278,7 @@ func (c *club) organizerView() organizerState {
 // organizerAPI is the organizer's CLI route. It takes a JSON body: a browser
 // cannot send one cross-site without a preflight this server never answers.
 func (c *club) organizerAPI(w http.ResponseWriter, r *http.Request) {
-	if !c.authorized(w, r) {
+	if _, ok := c.allow(w, r, r.PathValue("kind"), actionOp(r.PathValue("action"))); !ok {
 		return
 	}
 	var o organizerOp
@@ -221,5 +288,147 @@ func (c *club) organizerAPI(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	status, result, msg := c.organize(r.PathValue("kind"), r.PathValue("action"), o)
+	writeJSON(w, status, map[string]any{"message": msg, "result": result})
+}
+
+// rsvpOp is the operation an RSVP answer is: going creates, cancelled deletes.
+func rsvpOp(status string) byte {
+	if status == "cancelled" {
+		return 'd'
+	}
+	return 'c'
+}
+
+// actionOp maps an organizer action to its operation.
+func actionOp(action string) byte {
+	switch action {
+	case "add":
+		return 'c'
+	case "update":
+		return 'u'
+	case "remove":
+		return 'd'
+	}
+	return 'r'
+}
+
+// The records API: create, read, update and delete for every kind, each
+// checked against the caller's facet (facets.json). Writes take a JSON body,
+// so a browser cannot send them cross-site without a preflight.
+
+func knownKind(w http.ResponseWriter, kind string) bool {
+	if !slices.Contains(kinds, kind) {
+		http.Error(w, "Unknown kind "+kind+". Use "+strings.Join(kinds, ", ")+".", http.StatusNotFound)
+		return false
+	}
+	return true
+}
+
+func readOp(w http.ResponseWriter, r *http.Request) (organizerOp, bool) {
+	var o organizerOp
+	r.Body = http.MaxBytesReader(w, r.Body, 16<<10)
+	if r.Header.Get("Content-Type") != "application/json" || json.NewDecoder(r.Body).Decode(&o) != nil {
+		http.Error(w, "Send Content-Type: application/json with a JSON object body, as bashy club does.", http.StatusUnsupportedMediaType)
+		return o, false
+	}
+	return o, true
+}
+
+func (c *club) listAPI(w http.ResponseWriter, r *http.Request) {
+	kind := r.PathValue("kind")
+	if !knownKind(w, kind) {
+		return
+	}
+	if _, ok := c.allow(w, r, kind, 'r'); !ok {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	switch kind {
+	case "events":
+		events, err := c.applyOptions(c.upcoming(), chosenOptions(r))
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		writeJSON(w, http.StatusOK, events)
+	case "announcements":
+		writeJSON(w, http.StatusOK, c.announcements())
+	case "members":
+		writeJSON(w, http.StatusOK, append([]member{}, c.records.Members...))
+	case "rsvps":
+		writeJSON(w, http.StatusOK, append([]rsvp{}, c.records.RSVPs...))
+	}
+}
+
+func (c *club) createAPI(w http.ResponseWriter, r *http.Request) {
+	kind := r.PathValue("kind")
+	if !knownKind(w, kind) {
+		return
+	}
+	if _, ok := c.allow(w, r, kind, 'c'); !ok {
+		return
+	}
+	o, ok := readOp(w, r)
+	if !ok {
+		return
+	}
+	if kind == "rsvps" {
+		status, rec, msg := c.respond(o.Event, o.Contact, "going")
+		if status >= 400 {
+			http.Error(w, msg, status)
+			return
+		}
+		writeJSON(w, status, rec)
+		return
+	}
+	status, result, msg := c.organize(kind, "add", o)
+	writeJSON(w, status, map[string]any{"message": msg, "result": result})
+}
+
+func (c *club) updateAPI(w http.ResponseWriter, r *http.Request) {
+	kind := r.PathValue("kind")
+	if !knownKind(w, kind) {
+		return
+	}
+	if _, ok := c.allow(w, r, kind, 'u'); !ok {
+		return
+	}
+	o, ok := readOp(w, r)
+	if !ok {
+		return
+	}
+	o.ID = r.PathValue("id")
+	if kind == "rsvps" {
+		status, rec, msg := c.respond(o.ID, o.Contact, o.Status)
+		if status >= 400 {
+			http.Error(w, msg, status)
+			return
+		}
+		writeJSON(w, status, rec)
+		return
+	}
+	status, result, msg := c.organize(kind, "update", o)
+	writeJSON(w, status, map[string]any{"message": msg, "result": result})
+}
+
+func (c *club) deleteAPI(w http.ResponseWriter, r *http.Request) {
+	kind := r.PathValue("kind")
+	if !knownKind(w, kind) {
+		return
+	}
+	if _, ok := c.allow(w, r, kind, 'd'); !ok {
+		return
+	}
+	if kind == "rsvps" {
+		status, rec, msg := c.respond(r.PathValue("id"), r.URL.Query().Get("contact"), "cancelled")
+		if status >= 400 {
+			http.Error(w, msg, status)
+			return
+		}
+		writeJSON(w, status, rec)
+		return
+	}
+	status, result, msg := c.organize(kind, "remove", organizerOp{ID: r.PathValue("id")})
 	writeJSON(w, status, map[string]any{"message": msg, "result": result})
 }

@@ -9,12 +9,25 @@ Run `bashy club install` to register the starter as a shaped app named
 `bashy shape wish club "WISH"`. Run `bashy club source DIR` to copy the
 starter to DIR to build and run it yourself.
 
-Every other verb talks to the running server at `--url URL` (default
-`$CLUB_URL`, else http://127.0.0.1:8094).
+Every other verb talks to the club at `--url URL`: by default the copy the
+bashy console runs (`http://127.0.0.1:22749/APP` once `bashy club install`
+registered it; `--app NAME` or `$CLUB_APP` for another name,
+`$BASHY_CONSOLE_URL` for another console), else `$CLUB_URL`, else a
+standalone server at http://127.0.0.1:8094.
+
+Each caller is one facet of the club: the owner, a member (and the owner's
+groups, such as admin), or a visitor. What each facet may create, read,
+update or delete is data in `cmd/server/facets.json`; the console tells the
+club who calls. A dormant facet (admin, to start with) acts as a member
+until the owner activates it with a wish; a refused operation says so.
+`bashy club list KIND [--json]` reads events, announcements, members or
+rsvps, as far as your facet may.
 
 As a visitor or member (or their agent): `bashy club show [--json]` prints
 the club, news and upcoming events with spots left; `bashy club events
-[--json]` lists the events with their ids;
+[--json]` lists the events with their ids; `bashy club options` lists the
+views the owner offers visitors, and `bashy club options set ID...` (or
+`clear`) keeps your choice in your bashy home for `show` and `events`;
 `bashy club join --name NAME --contact CONTACT` joins;
 `bashy club rsvp EVENT-ID [--cancel] --contact CONTACT` answers for a member
 (default contact `$CLUB_CONTACT`) and prints the RSVP's receipt. The receipt is kept in your bashy home, where
@@ -23,28 +36,35 @@ the club, news and upcoming events with spots left; `bashy club events
 As the organizer: `bashy club organizer [--json]` shows members, events
 with who is going, and announcements;
 `bashy club event add TITLE --date YYYY-MM-DD [--time HH:MM] [--place PLACE] [--capacity N] [--note TEXT] [--id ID]`,
+`bashy club event update ID [--title T] [--date D] [--time T] [--place P] [--capacity N] [--note TEXT]`,
 `bashy club event remove ID`, `bashy club announcement add TEXT [--id ID]`,
-`bashy club announcement remove ID`,
-`bashy club member add --name NAME --contact CONTACT` and
-`bashy club member remove ID`. These sign in with `CLUB_PASSCODE`, or with
-the passcode on standard input when given `--passcode-stdin` (the way to
-pass it over MCP). Adding without `--id` makes one from the entry, so
-repeating the same add does not add it twice.
+`bashy club announcement update ID TEXT`, `bashy club announcement remove ID`,
+`bashy club member add --name NAME --contact CONTACT`,
+`bashy club member update ID [--name NAME] [--contact CONTACT]` and
+`bashy club member remove ID`. Through the console the owner needs nothing
+more; a standalone server signs in with `CLUB_PASSCODE`, or with the
+passcode on standard input when given `--passcode-stdin` (the way to pass
+it over MCP). Adding without `--id` makes one from the entry, so repeating
+the same add does not add it twice.
 ~~~
 fail() { printf 'club: %s\n' "$1" >&2; exit 1; }
 runner=${BASH:-${BASHY_SELF:-bashy}}
 files=(go.mod shaped.json site.json starter.yaml spec/dag.md
-    cmd/server/main.go cmd/server/agent.go cmd/server/main_test.go cmd/server/cli_test.go
-    cmd/server/pages.html cmd/server/club.json)
-url=${CLUB_URL:-http://127.0.0.1:8094}
+    cmd/server/main.go cmd/server/agent.go cmd/server/facets.go cmd/server/main_test.go
+    cmd/server/cli_test.go cmd/server/facets_test.go
+    cmd/server/pages.html cmd/server/club.json cmd/server/facets.json)
+url=
+app=${CLUB_APP:-club}
 contact=${CLUB_CONTACT:-}
-json= cancel= name= id= date= time= place= capacity= note=
+json= cancel= name= id= date= time= place= capacity= note= title=
 args=()
 value() { [ "$#" -ge 2 ] || fail "Give $1 a value. Run bashy club --help for the verbs."; }
 while [ "$#" -gt 0 ]; do
     case "$1" in
         --url) value "$@"; url=$2; shift 2 ;;
         --url=*) url=${1#--url=}; shift ;;
+        --app) value "$@"; app=$2; shift 2 ;;
+        --title) value "$@"; title=$2; shift 2 ;;
         --json) json=1; shift ;;
         --cancel) cancel=1; shift ;;
         --passcode-stdin) IFS= read -r CLUB_PASSCODE || [ -n "$CLUB_PASSCODE" ] ||
@@ -61,6 +81,23 @@ while [ "$#" -gt 0 ]; do
     esac
 done
 set -- "${args[@]}"
+# Talk to the console's copy of a registered club, else a standalone server.
+case "${1:-help}" in
+    help|--help|-h|install|source) ;;
+    *)
+        if [ -z "$url" ]; then
+            if [ -n "${CLUB_URL:-}" ]; then
+                url=$CLUB_URL
+            elif "$runner" app show "$app" >/dev/null 2>&1; then
+                url=${BASHY_CONSOLE_URL:-http://127.0.0.1:22749}/$app
+            else
+                url=http://127.0.0.1:8094
+            fi
+        fi
+        ;;
+esac
+auth=()
+prefs=${BASHY_HOME:-$HOME/.bashy}/apps/prefs/$app.json
 here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd) || fail 'Run bashy-defaults apply to restore the club starter.'
 
 copy_to() {
@@ -91,23 +128,45 @@ post() {
     printf '%s\n' "$out"
 }
 
-public() {
-    "$runner" fetch --json=false -f "$url/club.json" 2>/dev/null ||
-        fail "No club at $url. Check that the server runs there, or pass --url."
+# chosen prints the visitor's saved options, comma-separated.
+chosen() {
+    [ -f "$prefs" ] && "$runner" jq -r '(.options // []) | join(",")' "$prefs" 2>/dev/null
 }
 
+public() {
+    local q
+    q=$(chosen)
+    "$runner" fetch --json=false -f "$url/club.json${q:+?options=$q}" 2>/dev/null ||
+        fail "No club at $url. Check that the server runs there (bashy app, or --url), or clear your options with bashy club options clear."
+}
+
+# signin sends the passcode when one is set: a standalone server needs it;
+# the console says who the caller is by itself.
 signin() {
-    [ -n "${CLUB_PASSCODE:-}" ] || fail 'Set CLUB_PASSCODE, or pass --passcode-stdin with the passcode on standard input, then retry.'
+    auth=()
+    [ -z "${CLUB_PASSCODE:-}" ] || auth=(-u "organizer:$CLUB_PASSCODE")
+}
+
+# get PATH reads with the caller's facet and fails with the server's reason.
+get() {
+    local out code
+    signin
+    out=$("$runner" fetch --json "${auth[@]}" "$url$1" 2>/dev/null) ||
+        fail "No club answered at $url. Check that it runs there (bashy app, or --url)."
+    code=$(printf '%s' "$out" | "$runner" jq -r '.status_code')
+    out=$(printf '%s' "$out" | "$runner" jq -r '.body | if type == "string" then . else tojson end')
+    [[ $code == 2* ]] || fail "${out:-The club refused the request (HTTP $code).} Through the console the owner needs no passcode; a standalone server takes --passcode-stdin."
+    printf '%s\n' "$out"
 }
 
 # organize KIND ACTION JSON posts one organizer change and prints its message.
 organize() {
     local out msg
     signin
-    out=$("$runner" fetch --json=false -u "organizer:$CLUB_PASSCODE" -X POST -H 'Content-Type: application/json' -d "$3" "$url/organizer/api/$1/$2" 2>/dev/null) ||
-        fail "The club at $url did not answer. Check that the server runs there (--url)."
+    out=$("$runner" fetch --json=false "${auth[@]}" -X POST -H 'Content-Type: application/json' -d "$3" "$url/organizer/api/$1/$2" 2>/dev/null) ||
+        fail "The club at $url did not answer. Check that the server runs there (bashy app, or --url)."
     msg=$(printf '%s' "$out" | "$runner" jq -r '.message // empty' 2>/dev/null)
-    [ -n "$msg" ] || fail "${out:-The club refused the change.} Check that the passcode matches."
+    [ -n "$msg" ] || fail "${out:-The club refused the change.} Through the console the owner needs no passcode; a standalone server takes --passcode-stdin."
     if printf '%s' "$out" | "$runner" jq -e '.result == null' >/dev/null 2>&1; then
         fail "$msg"
     fi
@@ -151,7 +210,7 @@ keep() {
 
 case "${1:-help}" in
     help|--help|-h)
-        printf '%s\n' 'Usage: bashy club install [APP] | source DIR | show | events | join --name NAME --contact CONTACT | rsvp EVENT-ID [--cancel] --contact CONTACT | organizer | event add|remove ... | announcement add|remove ... | member add|remove ...  [--url URL] [--passcode-stdin] [--json]. Run bashy skill show club for every option.'
+        printf '%s\n' 'Usage: bashy club install [APP] | source DIR | show | events | options [set ID...|clear] | list KIND | join --name NAME --contact CONTACT | rsvp EVENT-ID [--cancel] --contact CONTACT | organizer | event add|update|remove ... | announcement add|update|remove ... | member add|update|remove ...  [--app NAME] [--url URL] [--passcode-stdin] [--json]. Run bashy skill show club for every option.'
         ;;
     install)
         app=${2:-club}
@@ -198,10 +257,32 @@ case "${1:-help}" in
         out=$(post /api/rsvp "$(form event "$2" contact "$contact" status "$status")") || exit 1
         keep "$out"
         ;;
+    options)
+        case "${2:-}" in
+            "")
+                out=$(public) || exit 1
+                printf '%s\n' "$out" | "$runner" jq -r --arg mine "$(chosen)" '(.options // [])[] as $o | "\($o.id)\t\($o.label)\(if ($mine | split(",") | index($o.id)) then "\t(chosen)" else "" end)"'
+                ;;
+            set)
+                [ "$#" -ge 3 ] || fail 'Name the options, as in bashy club options set open week. Run bashy club options for the ids.'
+                mkdir -p "$(dirname "$prefs")" && printf '%s\n' "${@:3}" | "$runner" jq -R . | "$runner" jq -sc '{options: .}' >"$prefs" ||
+                    fail "Could not save your options in $prefs. Check that directory's permissions."
+                public >/dev/null || { rm -f "$prefs"; exit 1; }
+                printf '%s\n' "Kept options ${*:3} for bashy club show and events."
+                ;;
+            clear) rm -f "$prefs" && printf '%s\n' 'Cleared your options.' ;;
+            *) fail 'Use bashy club options, options set ID..., or options clear.' ;;
+        esac
+        ;;
+    list)
+        [[ ${2:-} =~ ^(events|announcements|members|rsvps)$ ]] || fail 'Name a kind: events, announcements, members or rsvps, as in bashy club list members.'
+        q=
+        [ "$2" = events ] && q=$(chosen)
+        out=$(get "/api/$2${q:+?options=$q}") || exit 1
+        if [ -n "$json" ]; then printf '%s\n' "$out"; else printf '%s\n' "$out" | "$runner" jq -c '.[]'; fi
+        ;;
     organizer)
-        signin
-        out=$("$runner" fetch --json=false -f -u "organizer:$CLUB_PASSCODE" "$url/organizer/api/records" 2>/dev/null) ||
-            fail "The club at $url refused or did not answer. Check that the server runs there (--url) and that the passcode matches."
+        out=$(get /organizer/api/records) || exit 1
         if [ -n "$json" ]; then
             printf '%s\n' "$out"
         else
@@ -227,11 +308,24 @@ case "${1:-help}" in
                 [ -n "$name" ] && [ -n "$contact" ] || fail 'Give --name and --contact, as in bashy club member add --name Cleo --contact cleo@example.com.'
                 organize members add "$(body name "$name" contact "$contact")"
                 ;;
+            event/update)
+                [ -n "${3:-}" ] || fail 'Give the event id, as in bashy club event update ID --capacity 30.'
+                [ -z "$capacity" ] || [[ $capacity =~ ^[0-9]+$ ]] || fail 'Give --capacity as a whole number; 0 means no limit.'
+                organize events update "$(body id "$3" title "$title" date "$date" time "$time" place "$place" capacity "$capacity" note "$note")"
+                ;;
+            announcement/update)
+                [ -n "${3:-}" ] && [ -n "${4:-}" ] || fail 'Give the id and the new text, as in bashy club announcement update ID "Route changed".'
+                organize announcements update "$(body id "$3" text "$4")"
+                ;;
+            member/update)
+                [ -n "${3:-}" ] && { [ -n "$name" ] || [ -n "$contact" ]; } || fail 'Give the member id and --name or --contact, as in bashy club member update ID --name "Cleo B".'
+                organize members update "$(body id "$3" name "$name" contact "$contact")"
+                ;;
             */remove)
                 [ -n "${3:-}" ] || fail "Give the id from bashy club organizer, as in bashy club $1 remove ID."
                 organize "$kind" remove "$(body id "$3")"
                 ;;
-            *) fail "Use add or remove after $1. Run bashy club --help." ;;
+            *) fail "Use add, update or remove after $1. Run bashy club --help." ;;
         esac
         ;;
     *)
