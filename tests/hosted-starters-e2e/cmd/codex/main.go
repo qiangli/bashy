@@ -30,15 +30,26 @@ func main() {
 		fmt.Fprintln(os.Stderr, "stub has no edit for this request")
 		os.Exit(2)
 	}
-	const path = "cmd/server/club.json"
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
+	// The data and the module's own tests that pin the name; spec/ stays the
+	// owner's (a candidate changing it is held).
+	edited := 0
+	for _, path := range []string{"cmd/server/club.json", "cmd/server/main_test.go", "cmd/server/cli_test.go"} {
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		out := strings.ReplaceAll(string(raw), "Riverside Morning Runners", "Riverside Runners")
+		if out != string(raw) {
+			if os.WriteFile(path, []byte(out), 0o644) != nil {
+				fmt.Fprintln(os.Stderr, "could not write", path)
+				os.Exit(1)
+			}
+			edited++
+		}
 	}
-	edited := strings.Replace(string(raw), `"name": "Riverside Morning Runners"`, `"name": "Riverside Runners"`, 1)
-	if edited == string(raw) || os.WriteFile(path, []byte(edited), 0o644) != nil {
-		fmt.Fprintln(os.Stderr, "could not rename the club in", path)
+	if edited == 0 {
+		fmt.Fprintln(os.Stderr, "could not rename the club")
 		os.Exit(1)
 	}
 	fmt.Println("Renamed the club.")
