@@ -167,10 +167,10 @@ cmd_selftest() {  # SHELLSEL REF JSON
         (cd "$src" && PATH="$dir:$PATH" FREEHAND_HOME="$CACHE/home-selftest-$name" \
             run_uv run --no-sync python .github/scripts/ci.py parallel --shards 3 -- \
             uv run --no-sync pytest -q --suite=core -p no:cacheprovider -rf) >"$log" 2>&1 || status=$?
-        passed=$(grep -Eo '[0-9]+ passed' "$log" | awk '{s+=$1} END{print s+0}')
-        failed=$(grep -Eo '[0-9]+ failed' "$log" | awk '{s+=$1} END{print s+0}')
-        skipped=$(grep -Eo '[0-9]+ skipped' "$log" | awk '{s+=$1} END{print s+0}')
-        grep -E '^FAILED ' "$log" | sed 's/ - .*//' | sort -u >"$logs/selftest-$name.failed" || true
+        passed=$({ grep -Eo '[0-9]+ passed' "$log" || true; } | awk '{s+=$1} END{print s+0}')
+        failed=$({ grep -Eo '[0-9]+ failed' "$log" || true; } | awk '{s+=$1} END{print s+0}')
+        skipped=$({ grep -Eo '[0-9]+ skipped' "$log" || true; } | awk '{s+=$1} END{print s+0}')
+        { grep -E '^FAILED ' "$log" || true; } | sed 's/ - .*//' | sort -u >"$logs/selftest-$name.failed"
         if [ "$json" = true ]; then
             printf '{"verb":"selftest","shell":"%s","bash":"%s","ref":"%s","passed":%s,"failed":%s,"skipped":%s,"exit":%s,"log":"%s"}\n' \
                 "$name" "$(json_str "$(shell_version "$name")")" "$ref" "$passed" "$failed" "$skipped" "$status" "$(json_str "$log")"
