@@ -369,8 +369,8 @@ func main() {
 	res, _ = mcp(owner, "club", "shape_approve", map[string]any{"id": id})
 	approved, _ := structured(res)["result"].(map[string]any)
 	if approved == nil {
-		out, _ := exec.Command("bashy", "shape", "verify", "club", id, "--user", member, "--json").CombinedOutput()
-		fmt.Printf("shape verify (diagnostic): %s\n", out)
+		v, _ := mcp(member, "club", "shape_verify", map[string]any{"id": id})
+		fmt.Printf("shape verify (diagnostic): %v\n", v)
 	}
 	check(approved["status"] == "approved" || approved["status"] == "active", "the owner approved the member's candidate: %v", res)
 	renamed := false
