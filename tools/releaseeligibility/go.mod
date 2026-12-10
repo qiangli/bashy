@@ -4,7 +4,7 @@ go 1.27.0
 
 toolchain go1.27.4
 
-require github.com/qiangli/yoke v0.0.0-20261210113246-24f9696793e1
+require github.com/qiangli/yoke v0.0.0-20261210191959-fe9fafeb45ef
 
 require (
 	dario.cat/mergo v1.0.2 // indirect
@@ -35,7 +35,7 @@ require (
 	github.com/pjbgf/sha1cd v0.7.0 // indirect
 	github.com/power-devops/perfstat v0.0.0-20240221224432-82ca36839d55 // indirect
 	github.com/qiangli/bash v0.0.0-20261204231255-9b47c19eda73 // indirect
-	github.com/qiangli/coreutils v0.0.0-20261209074320-7b202670f63a // indirect
+	github.com/qiangli/coreutils v0.0.0-20261210191857-d00c23efdab6 // indirect
 	github.com/qiangli/yoke/pkg/core v0.0.0-20261209094937-98923a68a3ec // indirect
 	github.com/qiangli/yoke/pkg/llmgw v0.0.0-20261209094937-98923a68a3ec // indirect
 	github.com/qiangli/yoke/pkg/provider v0.0.0-20261209094937-98923a68a3ec // indirect

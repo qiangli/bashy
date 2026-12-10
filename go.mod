@@ -102,10 +102,10 @@ require (
 	github.com/pkg/sftp v1.13.10
 	github.com/qiangli/bash v0.0.0-20261204231255-9b47c19eda73
 	github.com/qiangli/bashy/yoke v0.0.0
-	github.com/qiangli/coreutils v0.0.0-20261210014501-2daaaa06d4f5
+	github.com/qiangli/coreutils v0.0.0-20261210191857-d00c23efdab6
 	github.com/qiangli/ycode v0.3.1-dev.0.20261210090338-2366c8839a63
 	github.com/qiangli/ycode/examples/genie v0.0.0
-	github.com/qiangli/yoke v0.0.0-20261210145908-a15ca61a19b4
+	github.com/qiangli/yoke v0.0.0-20261210191959-fe9fafeb45ef
 	github.com/qiangli/yoke/external/otel v0.0.0-20261209094937-98923a68a3ec
 	github.com/qiangli/yoke/pkg/core v0.0.0-20261209094937-98923a68a3ec
 	github.com/rjeczalik/notify v0.9.3

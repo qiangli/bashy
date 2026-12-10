@@ -323,9 +323,9 @@ replace github.com/mattn/go-runewidth => github.com/qiangli/yoke/external/runewi
 require (
 	github.com/bashsharp/bashsharp v0.0.0-20261209095319-0805da86ac9a
 	github.com/itchyny/gojq v0.12.19
-	github.com/qiangli/coreutils v0.0.0-20261209074320-7b202670f63a
+	github.com/qiangli/coreutils v0.0.0-20261210191857-d00c23efdab6
 	github.com/qiangli/gfy v0.0.0-20261121101804-aab4f6fad5be
-	github.com/qiangli/yoke v0.0.0-20261210113246-24f9696793e1
+	github.com/qiangli/yoke v0.0.0-20261210191959-fe9fafeb45ef
 	github.com/rjeczalik/notify v0.9.3
 	github.com/spf13/cobra v1.10.2
 	github.com/spf13/pflag v1.0.10
