@@ -11,7 +11,7 @@
 //
 // HSE_BIN holds linux builds of bashy, outpost, delegate (yoke ./delegate),
 // scenario and codex (this module's cmd/scenario and cmd/codex), and the
-// adapter-jq (optional/jq) and adapter-fetch (yoke/fetch) adapters.
+// adapter-jq, adapter-sha256sum (optional/) and adapter-fetch (yoke/fetch).
 package main
 
 import (
@@ -106,8 +106,8 @@ func main() {
 		mounts["/tools/"+tool] = p
 	}
 	// Adapters an owner's bashy has already built (the starters' CLIs call
-	// jq and fetch); the scenario puts them in the adapter cache.
-	for _, a := range []string{"jq", "fetch"} {
+	// jq, fetch and sha256sum); the scenario puts them in the adapter cache.
+	for _, a := range []string{"jq", "fetch", "sha256sum"} {
 		p := filepath.Join(bin, "adapter-"+a)
 		record("adapter %s sha256=%s", a, sum(p))
 		mounts["/adapters/"+a] = p

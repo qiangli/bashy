@@ -206,7 +206,7 @@ func setup() {
 	check(os.MkdirAll(cache, 0o755) == nil, "adapter cache")
 	raw, err := os.ReadFile("/tools/delegate")
 	check(err == nil && os.WriteFile(filepath.Join(cache, "delegate"), raw, 0o755) == nil, "delegate adapter in place")
-	for dest, src := range map[string]string{"optional/jq": "/adapters/jq", "yoke/fetch": "/adapters/fetch"} {
+	for dest, src := range map[string]string{"optional/jq": "/adapters/jq", "optional/sha256sum": "/adapters/sha256sum", "yoke/fetch": "/adapters/fetch"} {
 		raw, err := os.ReadFile(src)
 		p := filepath.Join(home, ".cache/bashy/adapters", dest)
 		check(err == nil && os.MkdirAll(filepath.Dir(p), 0o755) == nil && os.WriteFile(p, raw, 0o755) == nil, "%s adapter in place", dest)
