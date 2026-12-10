@@ -293,7 +293,7 @@ replace github.com/odvcencio/gotreesitter => github.com/qiangli/gotreesitter v0.
 
 replace modernc.org/sqlite => github.com/qiangli/sqlite v1.50.2-0.20261018085128-5fb52bf328cb
 
-replace github.com/qiangli/ycode/examples/genie v0.0.0 => github.com/qiangli/ycode/examples/genie v0.0.0-20261210090338-2366c8839a63
+replace github.com/qiangli/ycode/examples/genie v0.0.0 => github.com/qiangli/ycode/examples/genie v0.0.0-20261210193328-2391c7507a6f
 
 // viper v1.4.0 (via the umbrella workspace) requires the pre-split monolithic
 // github.com/ugorji/go v1.1.4, which still contains the codec package that
