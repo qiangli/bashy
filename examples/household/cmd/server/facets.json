@@ -1,31 +1,55 @@
 {
   "facets": [
     {
+      "can": {
+        "chores": "crud",
+        "events": "crud",
+        "notes": "crud",
+        "shop": "crud"
+      },
       "name": "owner",
-      "when": "owner",
       "status": "active",
-      "can": {"shop": "crud", "chores": "crud", "events": "crud", "notes": "crud"}
+      "when": "owner"
     },
     {
-      "name": "sitter",
-      "when": "member:sitter",
-      "status": "dormant",
+      "activate": "Activate the household's sitter facet: set its status to active in cmd/server/facets.json",
+      "can": {
+        "chores": "ru",
+        "events": "r",
+        "notes": "r"
+      },
       "fallback": "visitor",
-      "can": {"events": "r", "notes": "r", "chores": "ru"},
-      "activate": "Activate the household's sitter facet: set its status to active in cmd/server/facets.json"
+      "name": "sitter",
+      "status": "dormant",
+      "when": "member:sitter"
     },
     {
+      "can": {
+        "chores": "crud",
+        "events": "crud",
+        "notes": "crud",
+        "shop": "crud"
+      },
       "name": "member",
-      "when": "member",
       "status": "active",
-      "can": {"shop": "crud", "chores": "crud", "events": "crud", "notes": "crud"}
+      "when": "member"
     },
     {
+      "can": {},
       "name": "visitor",
-      "when": "*",
       "status": "active",
-      "can": {}
+      "when": "*"
     }
   ],
+  "perspective": {
+    "consumer": [
+      "visitor"
+    ],
+    "producer": [
+      "owner",
+      "sitter",
+      "member"
+    ]
+  },
   "visitor_options": []
 }

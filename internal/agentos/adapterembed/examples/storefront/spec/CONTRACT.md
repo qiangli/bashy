@@ -46,7 +46,7 @@ Build and start a standalone server; a visitor reads the agent document.
 ```console
 $ rm -rf .contract-data bin/storefront; GOWORK=off go build -o bin/storefront ./cmd/server && (STOREFRONT_STAFF_PASSCODE=pass1 ./bin/storefront -addr 127.0.0.1:18190 -data ./.contract-data >.contract-serve.log 2>&1 & echo $! >.contract.pid); for i in $(seq 1 50); do curl -sf http://127.0.0.1:18190/catalog.json >/dev/null && break; sleep 0.2; done
 $ bashy storefront catalog --url http://127.0.0.1:18190 --json
-{"schema":"dhnt.storefront/v1","items":"...","options":[{"id":"in_stock","label":"Only items in stock"}],"you":{"facet":"visitor","can":{"bookings":"c","orders":"c"}},"...":"..."}
+{"schema":"dhnt.storefront/v1","items":"...","options":[{"id":"in_stock","label":"Only items in stock"}],"you":{"facet":"visitor","can":{"bookings":"c","orders":"c"},"perspective":"consumer"},"...":"..."}
 ```
 exit: 0
 

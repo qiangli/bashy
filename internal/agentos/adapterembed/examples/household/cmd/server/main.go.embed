@@ -651,7 +651,7 @@ func (h *home) handler() http.Handler {
 		if readable, ok := h.readAny(w, r); ok {
 			m := h.state().asJSON(readable)
 			res := h.blueprint.resolve(h.callerOf(r))
-			m["you"] = map[string]any{"facet": res.Name, "can": res.Can}
+			m["you"] = map[string]any{"facet": res.Name, "can": res.Can, "perspective": h.blueprint.perspective(res.Name)}
 			writeJSON(w, http.StatusOK, m)
 		}
 	}

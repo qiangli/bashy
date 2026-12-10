@@ -150,7 +150,7 @@ func TestConsoleFacetsCRUD(t *testing.T) {
 	if w := as(h, "owner", "", "DELETE", "/api/bookings/"+bookingID("ben@example.test", day), ""); w.Code != http.StatusOK || len(s.records.Bookings) != 0 {
 		t.Fatalf("owner delete booking: %d %s", w.Code, w.Body)
 	}
-	if w := as(h, "visitor", "", "GET", "/catalog.json", ""); !strings.Contains(w.Body.String(), `"you":{"can":{"bookings":"c","orders":"c"},"facet":"visitor"}`) ||
+	if w := as(h, "visitor", "", "GET", "/catalog.json", ""); !strings.Contains(w.Body.String(), `"you":{"can":{"bookings":"c","orders":"c"},"facet":"visitor","perspective":"consumer"}`) ||
 		!strings.Contains(w.Body.String(), `"records_url":"/api/{kind}"`) || !strings.Contains(w.Body.String(), `"order_url":"/api/orders"`) {
 		t.Fatalf("catalog.json lacks the caller's facet: %s", w.Body)
 	}

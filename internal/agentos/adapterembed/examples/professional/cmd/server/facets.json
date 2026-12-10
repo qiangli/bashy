@@ -1,33 +1,58 @@
 {
   "facets": [
     {
+      "can": {
+        "bookings": "crud",
+        "inquiries": "crud"
+      },
       "name": "owner",
-      "when": "owner",
       "status": "active",
-      "can": {"bookings": "crud", "inquiries": "crud"}
+      "when": "owner"
     },
     {
-      "name": "contractor",
-      "when": "member:contractor",
-      "status": "dormant",
+      "activate": "Activate the professional's contractor facet: set its status to active in cmd/server/facets.json",
+      "can": {
+        "bookings": "ru",
+        "inquiries": "r"
+      },
       "fallback": "member",
-      "can": {"bookings": "ru", "inquiries": "r"},
-      "activate": "Activate the professional's contractor facet: set its status to active in cmd/server/facets.json"
+      "name": "contractor",
+      "status": "dormant",
+      "when": "member:contractor"
     },
     {
+      "can": {
+        "bookings": "c",
+        "inquiries": "c"
+      },
       "name": "member",
-      "when": "member",
       "status": "active",
-      "can": {"bookings": "c", "inquiries": "c"}
+      "when": "member"
     },
     {
+      "can": {
+        "bookings": "c",
+        "inquiries": "c"
+      },
       "name": "visitor",
-      "when": "*",
       "status": "active",
-      "can": {"bookings": "c", "inquiries": "c"}
+      "when": "*"
     }
   ],
+  "perspective": {
+    "consumer": [
+      "member",
+      "visitor"
+    ],
+    "producer": [
+      "owner",
+      "contractor"
+    ]
+  },
   "visitor_options": [
-    {"id": "bookable", "label": "Only services you can book"}
+    {
+      "id": "bookable",
+      "label": "Only services you can book"
+    }
   ]
 }

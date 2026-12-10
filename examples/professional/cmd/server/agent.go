@@ -84,7 +84,7 @@ func (p *practice) publicProfile(w http.ResponseWriter, r *http.Request) {
 		Currency:  "USD", BookingURL: "/api/bookings", InquiryURL: "/api/inquiries",
 		Room: os.Getenv("PRO_ROOM"), Agent: os.Getenv("PRO_AGENT"), Checkout: os.Getenv("PRO_CHECKOUT_URL"),
 		RecordsURL: "/api/{kind}", Options: p.blueprint.Options,
-		You: map[string]any{"facet": res.Name, "can": res.Can},
+		You: map[string]any{"facet": res.Name, "can": res.Can, "perspective": p.blueprint.perspective(res.Name)},
 	})
 }
 

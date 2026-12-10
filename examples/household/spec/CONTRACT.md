@@ -58,7 +58,7 @@ exit: 0
 The owner reads the agent document with the facet and its rights.
 ```console
 $ HOUSEHOLD_PASSCODE=pass1 bashy household show --url http://127.0.0.1:18193 --json
-{"schema":"dhnt.household/v1","name":"The Lane Street home","members":["Sam","Jordan","Kai"],"today":"...","shop":[],"chores":"...","events":[],"notes":[],"you":{"facet":"owner","can":{"chores":"crud","events":"crud","notes":"crud","shop":"crud"}}}
+{"schema":"dhnt.household/v1","name":"The Lane Street home","members":["Sam","Jordan","Kai"],"today":"...","shop":[],"chores":"...","events":[],"notes":[],"you":{"facet":"owner","can":{"chores":"crud","events":"crud","notes":"crud","shop":"crud"},"perspective":"producer"}}
 ```
 exit: 0
 
@@ -66,7 +66,7 @@ exit: 0
 `/household.json` is the same document.
 ```console
 $ curl -s -u home:pass1 http://127.0.0.1:18193/household.json | bashy jq -c '{schema, you}'
-{"schema":"dhnt.household/v1","you":{"can":{"chores":"crud","events":"crud","notes":"crud","shop":"crud"},"facet":"owner"}}
+{"schema":"dhnt.household/v1","you":{"can":{"chores":"crud","events":"crud","notes":"crud","shop":"crud"},"facet":"owner","perspective":"producer"}}
 ```
 exit: 0
 

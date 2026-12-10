@@ -44,7 +44,7 @@ Build and start a standalone server; a visitor reads the agent document.
 ```console
 $ rm -rf .contract-data bin/artisan; GOWORK=off go build -o bin/artisan ./cmd/server && (ARTISAN_PASSCODE=pass1 ./bin/artisan -addr 127.0.0.1:18191 -data ./.contract-data >.contract-serve.log 2>&1 & echo $! >.contract.pid); for i in $(seq 1 50); do curl -sf http://127.0.0.1:18191/artisan.json >/dev/null && break; sleep 0.2; done
 $ bashy artisan profile --url http://127.0.0.1:18191 --json
-{"schema":"dhnt.artisan/v1","artisan":{"name":"Sam Rivera","...":"..."},"works":"...","offers":"...","options":[{"id":"available","label":"Only offers still available"}],"you":{"facet":"visitor","can":{"followers":"c","requests":"c"},"...":"..."},"...":"..."}
+{"schema":"dhnt.artisan/v1","artisan":{"name":"Sam Rivera","...":"..."},"works":"...","offers":"...","options":[{"id":"available","label":"Only offers still available"}],"you":{"facet":"visitor","can":{"followers":"c","requests":"c"},"perspective":"consumer"},"...":"..."}
 ```
 exit: 0
 

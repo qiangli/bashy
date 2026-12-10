@@ -86,7 +86,7 @@ func (s *studio) publicProfile(w http.ResponseWriter, r *http.Request) {
 		Terms:    "Requests are not payments. The artisan replies to arrange payment, delivery or a time.",
 		Currency: "USD", RequestURL: "/api/requests", FollowURL: "/api/follow", RecordsURL: "/api/{kind}",
 		Followers: len(s.records.Followers), Options: s.blueprint.Options,
-		You:  map[string]any{"facet": res.Name, "can": res.Can},
+		You:  map[string]any{"facet": res.Name, "can": res.Can, "perspective": s.blueprint.perspective(res.Name)},
 		Room: os.Getenv("ARTISAN_ROOM"), ArtisanAgent: os.Getenv("ARTISAN_AGENT"), Checkout: os.Getenv("ARTISAN_CHECKOUT_URL"),
 	})
 }

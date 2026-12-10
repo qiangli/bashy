@@ -1,34 +1,70 @@
 {
   "facets": [
     {
+      "can": {
+        "announcements": "crud",
+        "events": "crud",
+        "members": "crud",
+        "rsvps": "crud"
+      },
       "name": "owner",
-      "when": "owner",
       "status": "active",
-      "can": {"events": "crud", "announcements": "crud", "members": "crud", "rsvps": "crud"}
+      "when": "owner"
     },
     {
-      "name": "admin",
-      "when": "member:admin",
-      "status": "dormant",
+      "activate": "Activate the club's admin facet: set its status to active in cmd/server/facets.json",
+      "can": {
+        "announcements": "crud",
+        "events": "crud",
+        "members": "r",
+        "rsvps": "r"
+      },
       "fallback": "member",
-      "can": {"events": "crud", "announcements": "crud", "members": "r", "rsvps": "r"},
-      "activate": "Activate the club's admin facet: set its status to active in cmd/server/facets.json"
+      "name": "admin",
+      "status": "dormant",
+      "when": "member:admin"
     },
     {
+      "can": {
+        "announcements": "r",
+        "events": "r",
+        "members": "c",
+        "rsvps": "cud"
+      },
       "name": "member",
-      "when": "member",
       "status": "active",
-      "can": {"events": "r", "announcements": "r", "members": "c", "rsvps": "cud"}
+      "when": "member"
     },
     {
+      "can": {
+        "announcements": "r",
+        "events": "r",
+        "members": "c",
+        "rsvps": "cud"
+      },
       "name": "visitor",
-      "when": "*",
       "status": "active",
-      "can": {"events": "r", "announcements": "r", "members": "c", "rsvps": "cud"}
+      "when": "*"
     }
   ],
+  "perspective": {
+    "consumer": [
+      "member",
+      "visitor"
+    ],
+    "producer": [
+      "owner",
+      "admin"
+    ]
+  },
   "visitor_options": [
-    {"id": "open", "label": "Only events with spots left"},
-    {"id": "week", "label": "Only events in the next 7 days"}
+    {
+      "id": "open",
+      "label": "Only events with spots left"
+    },
+    {
+      "id": "week",
+      "label": "Only events in the next 7 days"
+    }
   ]
 }

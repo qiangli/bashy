@@ -1,33 +1,58 @@
 {
   "facets": [
     {
+      "can": {
+        "followers": "crud",
+        "requests": "crud"
+      },
       "name": "owner",
-      "when": "owner",
       "status": "active",
-      "can": {"requests": "crud", "followers": "crud"}
+      "when": "owner"
     },
     {
-      "name": "assistant",
-      "when": "member:assistant",
-      "status": "dormant",
+      "activate": "Activate the artisan's assistant facet: set its status to active in cmd/server/facets.json",
+      "can": {
+        "followers": "r",
+        "requests": "ru"
+      },
       "fallback": "member",
-      "can": {"requests": "ru", "followers": "r"},
-      "activate": "Activate the artisan's assistant facet: set its status to active in cmd/server/facets.json"
+      "name": "assistant",
+      "status": "dormant",
+      "when": "member:assistant"
     },
     {
+      "can": {
+        "followers": "c",
+        "requests": "c"
+      },
       "name": "member",
-      "when": "member",
       "status": "active",
-      "can": {"requests": "c", "followers": "c"}
+      "when": "member"
     },
     {
+      "can": {
+        "followers": "c",
+        "requests": "c"
+      },
       "name": "visitor",
-      "when": "*",
       "status": "active",
-      "can": {"requests": "c", "followers": "c"}
+      "when": "*"
     }
   ],
+  "perspective": {
+    "consumer": [
+      "member",
+      "visitor"
+    ],
+    "producer": [
+      "owner",
+      "assistant"
+    ]
+  },
   "visitor_options": [
-    {"id": "available", "label": "Only offers still available"}
+    {
+      "id": "available",
+      "label": "Only offers still available"
+    }
   ]
 }

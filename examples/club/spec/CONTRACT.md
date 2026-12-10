@@ -47,7 +47,7 @@ Build the starter and start a standalone server with a passcode; the visitor rea
 ```console
 $ rm -rf .contract-data bin/club; GOWORK=off go build -o bin/club ./cmd/server && (CLUB_PASSCODE=pass1 ./bin/club -addr 127.0.0.1:18194 -data ./.contract-data >.contract-serve.log 2>&1 & echo $! >.contract.pid); for i in $(seq 1 50); do curl -sf http://127.0.0.1:18194/club.json >/dev/null && break; sleep 0.2; done
 $ bashy club show --url http://127.0.0.1:18194 --json
-{"schema":"dhnt.club/v1","name":"Riverside Morning Runners","members":0,"announcements":[],"events":[{"id":"{ID}","title":"Saturday 5 km","date":"...","time":"08:00","place":"Boathouse","capacity":20,"note":"All paces welcome.","going":0,"spots_left":20}],"options":[{"id":"open","label":"Only events with spots left"},{"id":"week","label":"Only events in the next 7 days"}],"you":{"facet":"visitor","can":{"announcements":"r","events":"r","members":"c","rsvps":"cud"},"...":"..."},"...":"..."}
+{"schema":"dhnt.club/v1","name":"Riverside Morning Runners","members":0,"announcements":[],"events":[{"id":"{ID}","title":"Saturday 5 km","date":"...","time":"08:00","place":"Boathouse","capacity":20,"note":"All paces welcome.","going":0,"spots_left":20}],"options":[{"id":"open","label":"Only events with spots left"},{"id":"week","label":"Only events in the next 7 days"}],"you":{"facet":"visitor","can":{"announcements":"r","events":"r","members":"c","rsvps":"cud"},"perspective":"consumer"},"...":"..."}
 ```
 exit: 0
 
@@ -221,6 +221,24 @@ The organizer view lists members, events with attendees, and announcements.
 ```console
 $ CLUB_PASSCODE=pass1 bashy club organizer --url http://127.0.0.1:18194 --json
 {"schema":"dhnt.club.organizer/v1","name":"Riverside Morning Runners","members":"...","events":"...","announcements":"...","...":"..."}
+```
+exit: 0
+
+### C-31
+The organizer is on the producer side of the club: the agent document says so.
+```console
+$ curl -s -u organizer:pass1 http://127.0.0.1:18194/club.json | bashy jq -c .you
+{"can":{"announcements":"crud","events":"crud","members":"crud","rsvps":"crud"},"facet":"owner","perspective":"producer"}
+```
+exit: 0
+
+### C-32
+Any caller gets a view composed on the fly from the agent document, with no page of its own: the title, the caller's side, and each list as a table.
+```console
+$ bashy show-app club --view -- --url http://127.0.0.1:18194 | head -3
+# Riverside Morning Runners
+
+You: **visitor**, consumer side; may announcements r, events r, members c, rsvps cud
 ```
 exit: 0
 

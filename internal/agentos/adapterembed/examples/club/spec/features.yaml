@@ -39,6 +39,18 @@
     - C-17 adds, C-18 updates and C-26 removes an announcement.
     - C-19 adds, C-24 updates and C-25 removes a member.
     - C-23 shows the organizer view.
+- id: perspective
+  effort: 1
+  status: verified
+  intent: The agent document tells the caller which side of the service it acts on, producer or consumer, as facets.json declares.
+  acceptance:
+    - C-01 gives a visitor the consumer side and C-31 gives the organizer the producer side.
+- id: view-on-the-fly
+  effort: 1
+  status: verified
+  intent: A view of the club is composed from its agent document by bashy show-app --view, so no handwritten page is needed for an agent or a person to see it.
+  acceptance:
+    - C-32 renders the visitor view as Markdown.
 - id: today-rows
   effort: 1
   status: verified

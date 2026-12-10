@@ -80,7 +80,7 @@ func (s *shop) publicCatalog(w http.ResponseWriter, r *http.Request) {
 		OrderURL: "/api/orders", BookingURL: "/api/bookings", Hours: s.catalog.Hours, Currency: "USD", Room: os.Getenv("STOREFRONT_ROOM"),
 		SellerAgent: os.Getenv("STOREFRONT_SELLER_AGENT"), Checkout: os.Getenv("STOREFRONT_CHECKOUT_URL"),
 		Items: items, Options: s.blueprint.Options, RecordsURL: "/api/{kind}",
-		You: map[string]any{"facet": res.Name, "can": res.Can},
+		You: map[string]any{"facet": res.Name, "can": res.Can, "perspective": s.blueprint.perspective(res.Name)},
 	})
 }
 

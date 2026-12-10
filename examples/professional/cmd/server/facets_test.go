@@ -156,7 +156,7 @@ func TestConsoleFacetsCRUD(t *testing.T) {
 	if w := as(h, "visitor", "", "GET", "/api/events", ""); w.Code != http.StatusNotFound {
 		t.Fatalf("unknown kind: %d", w.Code)
 	}
-	if w := as(h, "visitor", "", "GET", "/pro.json", ""); !strings.Contains(w.Body.String(), `"you":{"can":{"bookings":"c","inquiries":"c"},"facet":"visitor"}`) ||
+	if w := as(h, "visitor", "", "GET", "/pro.json", ""); !strings.Contains(w.Body.String(), `"you":{"can":{"bookings":"c","inquiries":"c"},"facet":"visitor","perspective":"consumer"}`) ||
 		!strings.Contains(w.Body.String(), `"records_url":"/api/{kind}"`) {
 		t.Fatalf("pro.json lacks the caller's facet: %s", w.Body)
 	}

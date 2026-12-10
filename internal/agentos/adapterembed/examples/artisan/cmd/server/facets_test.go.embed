@@ -153,7 +153,7 @@ func TestConsoleFacetsCRUD(t *testing.T) {
 	if w := as(h, "owner", "", "DELETE", "/api/requests/"+rec.ID, ""); w.Code != http.StatusNotFound {
 		t.Fatalf("delete twice: %d", w.Code)
 	}
-	if w := as(h, "visitor", "", "GET", "/artisan.json", ""); !strings.Contains(w.Body.String(), `"you":{"can":{"followers":"c","requests":"c"},"facet":"visitor"}`) ||
+	if w := as(h, "visitor", "", "GET", "/artisan.json", ""); !strings.Contains(w.Body.String(), `"you":{"can":{"followers":"c","requests":"c"},"facet":"visitor","perspective":"consumer"}`) ||
 		!strings.Contains(w.Body.String(), `"records_url":"/api/{kind}"`) {
 		t.Fatalf("artisan.json lacks the caller's facet: %s", w.Body)
 	}

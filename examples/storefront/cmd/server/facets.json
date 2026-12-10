@@ -1,33 +1,58 @@
 {
   "facets": [
     {
+      "can": {
+        "bookings": "crud",
+        "orders": "crud"
+      },
       "name": "owner",
-      "when": "owner",
       "status": "active",
-      "can": {"orders": "crud", "bookings": "crud"}
+      "when": "owner"
     },
     {
-      "name": "clerk",
-      "when": "member:clerk",
-      "status": "dormant",
+      "activate": "Activate the storefront's clerk facet: set its status to active in cmd/server/facets.json",
+      "can": {
+        "bookings": "r",
+        "orders": "ru"
+      },
       "fallback": "member",
-      "can": {"orders": "ru", "bookings": "r"},
-      "activate": "Activate the storefront's clerk facet: set its status to active in cmd/server/facets.json"
+      "name": "clerk",
+      "status": "dormant",
+      "when": "member:clerk"
     },
     {
+      "can": {
+        "bookings": "c",
+        "orders": "c"
+      },
       "name": "member",
-      "when": "member",
       "status": "active",
-      "can": {"orders": "c", "bookings": "c"}
+      "when": "member"
     },
     {
+      "can": {
+        "bookings": "c",
+        "orders": "c"
+      },
       "name": "visitor",
-      "when": "*",
       "status": "active",
-      "can": {"orders": "c", "bookings": "c"}
+      "when": "*"
     }
   ],
+  "perspective": {
+    "consumer": [
+      "member",
+      "visitor"
+    ],
+    "producer": [
+      "owner",
+      "clerk"
+    ]
+  },
   "visitor_options": [
-    {"id": "in_stock", "label": "Only items in stock"}
+    {
+      "id": "in_stock",
+      "label": "Only items in stock"
+    }
   ]
 }

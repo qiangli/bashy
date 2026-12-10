@@ -55,7 +55,7 @@ func (c *club) publicClub(w http.ResponseWriter, r *http.Request) {
 		"dues_note": c.data.DuesNote, "members": len(c.records.Members), "events": events,
 		"announcements": c.announcements(), "join_url": "/api/join", "rsvp_url": "/api/rsvp",
 		"records_url": "/api/{kind}", "options": c.blueprint.Options,
-		"you":   map[string]any{"facet": res.Name, "can": res.Can},
+		"you":   map[string]any{"facet": res.Name, "can": res.Can, "perspective": c.blueprint.perspective(res.Name)},
 		"terms": "Join with a name and contact, then RSVP to events with the same contact. Dues, if any, are paid in person.",
 	})
 }

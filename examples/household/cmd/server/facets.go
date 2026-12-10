@@ -35,8 +35,22 @@ type visitorOption struct {
 }
 
 type blueprint struct {
-	Facets  []facetSpec     `json:"facets"`
-	Options []visitorOption `json:"visitor_options"`
+	Facets      []facetSpec         `json:"facets"`
+	Perspective map[string][]string `json:"perspective"`
+	Options     []visitorOption     `json:"visitor_options"`
+}
+
+// perspective is the side of the service a facet acts on: "producer" (the
+// owner and the roles acting for the owner, who shape and offer it) or
+// "consumer" (those it serves), as facets.json declares. A facet the file
+// does not place is a consumer.
+func (b blueprint) perspective(facet string) string {
+	for side, facets := range b.Perspective {
+		if slices.Contains(facets, facet) {
+			return side
+		}
+	}
+	return "consumer"
 }
 
 func loadBlueprint(source fs.FS) (blueprint, error) {
