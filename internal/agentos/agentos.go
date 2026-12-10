@@ -1409,7 +1409,13 @@ Go source also accepts --go-file, --go-test-file, --go-xtest-file,
 			}
 			cmd := gotoolchain.NewGoCmd()
 			setCobraArgs(cmd, os.Args[2:])
+			cmd.SilenceErrors = true
 			if err := cmd.Execute(); err != nil {
+				var childExit *exec.ExitError
+				if errors.As(err, &childExit) {
+					dispatchExit(childExitStatus(childExit))
+				}
+				cmd.PrintErrln(cmd.ErrPrefix(), err.Error())
 				dispatchExit(1)
 			}
 			dispatchExit(0)

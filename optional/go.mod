@@ -1,5 +1,8 @@
 module github.com/qiangli/bashy/optional
 
+// Adapter launchers also use this file’s mtime to invalidate cached binaries.
+// Updated for shared external tool exit status handling.
+
 go 1.27.0
 
 toolchain go1.27.4

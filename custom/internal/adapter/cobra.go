@@ -14,6 +14,7 @@ import (
 	"io"
 	"net/url"
 	"os"
+	"os/exec"
 	"strconv"
 	"strings"
 
@@ -98,7 +99,23 @@ func RunCobraArgs(cmd *cobra.Command, args []string, errPrefix string, exitCode 
 		}
 		cmd.SetArgs(out)
 	}
+	// Cobra normally reports every RunE error. A completed child owns its
+	// diagnostics, so silence Cobra only when RunE returns a child status.
+	originalErrors, originalUsage := cmd.SilenceErrors, cmd.SilenceUsage
+	defer func() {
+		cmd.SilenceErrors, cmd.SilenceUsage = originalErrors, originalUsage
+	}()
+	var childExit *exec.ExitError
+	restoreRuns := watchChildExits(cmd, func(err error) {
+		if errors.As(err, &childExit) {
+			cmd.SilenceErrors, cmd.SilenceUsage = true, true
+		}
+	})
+	defer restoreRuns()
 	err := cmd.Execute()
+	if childExit != nil {
+		return ChildExitStatus(childExit)
+	}
 	if err == nil {
 		return 0
 	}
@@ -109,6 +126,29 @@ func RunCobraArgs(cmd *cobra.Command, args []string, errPrefix string, exitCode 
 		return exitCode(err)
 	}
 	return 1
+}
+
+// watchChildExits observes the result before Cobra handles it, leaving
+// argument parsing, launch errors, and post-run behavior to Cobra.
+func watchChildExits(cmd *cobra.Command, observe func(error)) func() {
+	run := cmd.RunE
+	if run != nil {
+		cmd.RunE = func(c *cobra.Command, args []string) error {
+			err := run(c, args)
+			observe(err)
+			return err
+		}
+	}
+	var restoreChildren []func()
+	for _, child := range cmd.Commands() {
+		restoreChildren = append(restoreChildren, watchChildExits(child, observe))
+	}
+	return func() {
+		cmd.RunE = run
+		for _, restore := range restoreChildren {
+			restore()
+		}
+	}
 }
 
 func certProfile() bool {
