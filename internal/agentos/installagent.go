@@ -903,16 +903,27 @@ type mcpWriter struct {
 // `mcp serve`: the command is the registered bashy executable (by identity
 // or by the name bashy) and the args are precisely mcp, serve.
 func isBashyServeCommand(cmd string, args []string) bool {
-	if len(args) != 2 || args[0] != "mcp" || args[1] != "serve" {
+	if !slices.Equal(args, mcpServeArgs()) && !slices.Equal(args, mcpServeArgsLegacy()) {
 		return false
 	}
 	return cmd == mcpServerCommand() || filepath.Base(cmd) == "bashy"
 }
 
+// mcpServeArgs is the argument list install-agent writes after the bashy
+// executable: the lean tool profile (core tools plus view-bearing commands;
+// list_tools/run_tool still reach every command). `--tools all` remains for
+// anyone who wants the full list. Root cause this fixes: the bare `mcp serve`
+// it used to write made every client load ~165 tool definitions (~183 KB).
+func mcpServeArgs() []string { return []string{"mcp", "serve", "--tools", "lean"} }
+
+// mcpServeArgsLegacy is what earlier install-agent versions wrote; entries
+// carrying it are still recognized as bashy's (and upgraded on re-install).
+func mcpServeArgsLegacy() []string { return []string{"mcp", "serve"} }
+
 func mcpServeArgsWithoutApproval(args []string) []string {
-	if len(args) == 4 && args[2] == "--app-approval-user" && args[3] != "" &&
-		strings.TrimSpace(args[3]) == args[3] && !strings.ContainsFunc(args[3], unicode.IsControl) {
-		return args[:2]
+	if n := len(args); n >= 4 && args[n-2] == "--app-approval-user" && args[n-1] != "" &&
+		strings.TrimSpace(args[n-1]) == args[n-1] && !strings.ContainsFunc(args[n-1], unicode.IsControl) {
+		return args[:n-2]
 	}
 	return args
 }
@@ -1091,7 +1102,7 @@ func claudeMCPWriter() mcpWriter {
 		if prefs, _ := installAgentPrefsProjection(); prefs != "" {
 			args = append(args, "-e", fleet.EnvBashyPrefs+"="+prefs)
 		}
-		return append(args, "--", mcpServerCommand(), "mcp", "serve")
+		return append(append(args, "--", mcpServerCommand()), mcpServeArgs()...)
 	}
 	removeArgv := func(project bool) []string {
 		return []string{"mcp", "remove", "-s", claudeMCPScope(project), mcpServerName}
@@ -1371,7 +1382,7 @@ func codexMCPWriterWithReview(reviewUser string, allowUpgrade bool) mcpWriter {
 // key (shape verified against the opencode config schema's McpLocalConfig:
 // type/command required, command an argv array).
 func opencodeMCPServer() map[string]any {
-	srv := map[string]any{"type": "local", "command": []string{mcpServerCommand(), "mcp", "serve"}}
+	srv := map[string]any{"type": "local", "command": append([]string{mcpServerCommand()}, mcpServeArgs()...)}
 	if prefs, _ := installAgentPrefsProjection(); prefs != "" {
 		srv["environment"] = map[string]string{fleet.EnvBashyPrefs: prefs}
 	}
@@ -1459,7 +1470,7 @@ func museMCPConfigPath(_ bool) string {
 // "env" when the vendor's entry schema carries an env map (agy does; the
 // muse entry is limited to the fields its catalog record declares).
 func stdioMCPServerEntry(withEnv bool, extra map[string]any) map[string]any {
-	srv := map[string]any{"command": mcpServerCommand(), "args": []string{"mcp", "serve"}}
+	srv := map[string]any{"command": mcpServerCommand(), "args": mcpServeArgs()}
 	if withEnv {
 		if prefs, _ := installAgentPrefsProjection(); prefs != "" {
 			srv["env"] = map[string]string{fleet.EnvBashyPrefs: prefs}
@@ -1521,9 +1532,10 @@ func jsonMCPWriter(name string, pathFn func(bool) string, serverFn func() map[st
 				server := serverFn()
 				if existing, ok := servers[mcpServerName].(map[string]any); ok {
 					args := stringsFromAny(existing["args"])
-					if len(args) == 4 && existing["command"] == server["command"] && localFromStdioEntry(existing) {
-						// Keep an explicit local approval opt-in on routine reinstall.
-						server["args"] = args
+					if len(mcpServeArgsWithoutApproval(args)) != len(args) && existing["command"] == server["command"] && localFromStdioEntry(existing) {
+						// Keep an explicit local approval opt-in on routine reinstall,
+						// moving a pre-lean entry to the lean profile.
+						server["args"] = append(mcpServeArgs(), "--app-approval-user", args[len(args)-1])
 					}
 				}
 				servers[mcpServerName] = server

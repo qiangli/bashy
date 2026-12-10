@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -56,10 +57,10 @@ func TestInstallAgentMCPDryRunClaude(t *testing.T) {
 	if !ok {
 		t.Fatal("no MCP config writer for claude")
 	}
-	if got := w.entry(false); got != "claude mcp add -s user bashy -- "+fakeSelfExe+" mcp serve\n" {
+	if got := w.entry(false); got != "claude mcp add -s user bashy -- "+fakeSelfExe+" mcp serve --tools lean\n" {
 		t.Fatalf("claude entry = %q", got)
 	}
-	if got := w.entry(true); got != "claude mcp add -s project bashy -- "+fakeSelfExe+" mcp serve\n" {
+	if got := w.entry(true); got != "claude mcp add -s project bashy -- "+fakeSelfExe+" mcp serve --tools lean\n" {
 		t.Fatalf("claude project entry = %q", got)
 	}
 }
@@ -70,7 +71,7 @@ func TestInstallAgentMCPDryRunCodex(t *testing.T) {
 	if !ok {
 		t.Fatal("no MCP config writer for codex")
 	}
-	want := "[mcp_servers.bashy]\ncommand = \"" + fakeSelfExe + "\"\nargs = [\"mcp\", \"serve\"]\n"
+	want := "[mcp_servers.bashy]\ncommand = \"" + fakeSelfExe + "\"\nargs = [\"mcp\", \"serve\", \"--tools\", \"lean\"]\n"
 	if got := w.entry(false); got != want {
 		t.Fatalf("codex entry = %q, want %q", got, want)
 	}
@@ -206,7 +207,7 @@ func TestInstallAgentMCPJSONWritersRoundTrip(t *testing.T) {
 		if entry == nil || servers["keep"] == nil {
 			t.Fatalf("%s servers = %v", tc.name, servers)
 		}
-		if args, _ := entry["args"].([]any); len(args) != 2 || args[0] != "mcp" || args[1] != "serve" {
+		if args, _ := entry["args"].([]any); len(args) != 4 || args[0] != "mcp" || args[1] != "serve" || args[2] != "--tools" || args[3] != "lean" {
 			t.Fatalf("%s entry args = %v", tc.name, entry["args"])
 		}
 		for k, v := range tc.extra {
@@ -371,5 +372,27 @@ func TestInstallAgentMCPOpencodeMergeRoundTrip(t *testing.T) {
 	}
 	if servers["other"] == nil {
 		t.Fatalf("uninstall removed sibling entry: %v", servers)
+	}
+}
+
+// install-agent writes the lean profile, and an entry an older install wrote
+// (bare `mcp serve`) is still recognized as bashy's own.
+func TestInstallAgentWritesLeanProfileAndRecognizesLegacy(t *testing.T) {
+	withFakeSelfExe(t)
+	if got := strings.Join(mcpServeArgs(), " "); got != "mcp serve --tools lean" {
+		t.Fatalf("mcpServeArgs = %q", got)
+	}
+	if !isBashyServeCommand(fakeSelfExe, mcpServeArgs()) || !isBashyServeCommand(fakeSelfExe, mcpServeArgsLegacy()) {
+		t.Fatal("current and legacy serve args must both be recognized")
+	}
+	if isBashyServeCommand(fakeSelfExe, []string{"mcp", "serve", "--tools", "all"}) {
+		t.Fatal("a user-chosen --tools all entry is custom, not bashy's default wiring")
+	}
+	// Approval user rides on either form.
+	if got := mcpServeArgsWithoutApproval(append(mcpServeArgs(), "--app-approval-user", "u")); !slices.Equal(got, mcpServeArgs()) {
+		t.Fatalf("lean approval strip = %v", got)
+	}
+	if got := mcpServeArgsWithoutApproval(append(mcpServeArgsLegacy(), "--app-approval-user", "u")); !slices.Equal(got, mcpServeArgsLegacy()) {
+		t.Fatalf("legacy approval strip = %v", got)
 	}
 }

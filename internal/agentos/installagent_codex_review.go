@@ -21,7 +21,16 @@ var codexMCPTable = regexp.MustCompile(`(?m)^[ \t]*\[mcp_servers(?:\]|\.)`)
 var codexMCPInline = regexp.MustCompile(`(?m)^[ \t]*(?:mcp_servers|"mcp_servers"|'mcp_servers')[ \t]*=`)
 
 func codexMCPArgsLine(reviewUser string) string {
-	const standard = `args = ["mcp", "serve"`
+	return codexMCPArgsLineOf(mcpServeArgs(), reviewUser)
+}
+
+func codexMCPArgsLineOf(base []string, reviewUser string) string {
+	words := make([]string, len(base))
+	for i, w := range base {
+		q, _ := json.Marshal(w)
+		words[i] = string(q)
+	}
+	standard := "args = [" + strings.Join(words, ", ")
 	if reviewUser == "" {
 		return standard + "]"
 	}
@@ -88,19 +97,29 @@ func codexMCPReviewConfig(data []byte, entry, reviewUser string, allowUpgrade bo
 		return "", custom
 	}
 	args, _ := server["args"].([]any)
-	want := []any{"mcp", "serve", "--app-approval-user", reviewUser}
+	want := []any{}
+	for _, a := range append(mcpServeArgs(), "--app-approval-user", reviewUser) {
+		want = append(want, a)
+	}
 	if slices.Equal(args, want) {
 		return string(data), nil
 	}
-	if !slices.Equal(args, []any{"mcp", "serve"}) {
+	// An entry from before the lean profile upgrades to lean + review.
+	var base []string
+	for _, candidate := range [][]string{mcpServeArgs(), mcpServeArgsLegacy()} {
+		if slices.Equal(stringsFromAny(args), candidate) {
+			base = candidate
+		}
+	}
+	if base == nil {
 		return "", custom
 	}
 	if !allowUpgrade {
 		return "", errors.New("use codex --mcp --app-approval-user to upgrade a Bashy MCP entry installed separately from --all")
 	}
 	server["args"] = want
-	standard := codexMCPServerEntry()
-	updated := strings.Replace(standard, codexMCPArgsLine(""), codexMCPArgsLine(reviewUser), 1)
+	standard := strings.Replace(codexMCPServerEntry(), codexMCPArgsLine(""), codexMCPArgsLineOf(base, ""), 1)
+	updated := strings.Replace(standard, codexMCPArgsLineOf(base, ""), codexMCPArgsLine(reviewUser), 1)
 	for _, ending := range []string{"\n", "\r\n"} {
 		before := strings.ReplaceAll(standard, "\n", ending)
 		if strings.Count(string(data), before) != 1 {

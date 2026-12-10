@@ -31,7 +31,7 @@ func TestInstallAgentJSONApprovalUserSlot(t *testing.T) {
 			t.Setenv("USERPROFILE", home)
 			t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
 			const owner = "fixture-owner"
-			want := []string{"mcp", "serve", "--app-approval-user", owner}
+			want := []string{"mcp", "serve", "--tools", "lean", "--app-approval-user", owner}
 
 			args := func() []string {
 				t.Helper()

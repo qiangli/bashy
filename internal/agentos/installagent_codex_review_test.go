@@ -24,7 +24,7 @@ func TestInstallAgentCodexAppReviewOptIn(t *testing.T) {
 		}
 	})
 	want := "[mcp_servers.bashy]\ncommand = \"" + fakeSelfExe + "\"\n" +
-		`args = ["mcp", "serve", "--app-approval-user", "domain\\app\"owner,one"]` + "\n"
+		`args = ["mcp", "serve", "--tools", "lean", "--app-approval-user", "domain\\app\"owner,one"]` + "\n"
 	if preview != want {
 		t.Fatalf("preview = %q, want %q", preview, want)
 	}

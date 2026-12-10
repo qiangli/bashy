@@ -36,11 +36,11 @@ import (
 // mcpUsage is the `bashy mcp` front-door usage, printed to stderr with
 // exit 2 when no subcommand (or --help) is given.
 const mcpUsage = `usage: bashy mcp serve [--transport stdio|http] [--listen ADDR] [--allow EFFECTS]
-                       [--tools default|all|site|NAME,...] [--max-output BYTES] [--outpost]
+                       [--tools default|lean|all|site|NAME,...] [--max-output BYTES] [--outpost]
                        [--hosted] [--timeout DURATION] [--exec-timeout DURATION]
                        [--site-dir DIR] [--site-app APP] [--app-approval-user USER]
                        [--site-outpost-app NAME]
-       bashy mcp tools [--tools default|all|site|NAME,...] [--json]
+       bashy mcp tools [--tools default|lean|all|site|NAME,...] [--json]
        bashy mcp connect URL [--account REF] [--json]
 
 Serve bashy commands to agents over the Model Context Protocol, or connect a
@@ -64,6 +64,9 @@ local MCP client over stdio to a remote site MCP on a satellite.
                             the bashy-mcp-connect-v1 envelope without tokens)
   --tools default           registered tools, core commands, and typed profile,
                             contacts, and sphere chat tools
+  --tools lean              the core tools (list_tools, run_tool, shell_*, server_info) plus
+                            the registered commands that declare a view (ui:); list_tools
+                            and run_tool still reach every command
   --tools all               all canonical registry commands and visible verbs for this OS
   --tools site              the site profile: list_pages, read_page, cite and the
                             owner-only shape_wish/verify/preview/approve/undo
@@ -312,6 +315,7 @@ func dispatchMCP(args []string) int {
 			fmt.Fprintln(os.Stderr, "bashy mcp:", err)
 			return 2
 		}
+		registerMCPCatalog(srv, opts, mcpRing(registry))
 		if outpost {
 			registerGatewayCommandTools(srv, opts.Policy)
 			registerGatewayShapeTools(ctx, srv)
@@ -331,6 +335,7 @@ func dispatchMCP(args []string) int {
 		fmt.Fprintln(os.Stderr, "bashy mcp:", err)
 		return 2
 	}
+	registerMCPCatalog(srv, opts, mcpRing(registry))
 	if appApprovalUser != "" {
 		registerMCPAppReview(srv, appApprovalUser)
 	}
@@ -530,6 +535,13 @@ func mcpOptionsWithRegistry(allow, profile string, loadRegistry func() ([]yokemc
 			}
 			opts.Tools = append(opts.Tools, name)
 		}
+	case "lean":
+		// Core tools only; the registered commands that carry a view stay
+		// listed (an MCP Apps view is bound to its tool definition).
+		opts.Registered = func() []yokemcp.RegisteredCommand {
+			return slices.DeleteFunc(registry(), func(c yokemcp.RegisteredCommand) bool { return c.UI == nil })
+		}
+		return opts, nil
 	case "all":
 		opts.AllTools = true
 	default:

@@ -15,7 +15,7 @@ func jsonMCPWriterWithApproval(name string, pathFn func(bool) string, serverFn f
 	writer.approvalUser = func(user string, allowUpgrade bool) (mcpWriter, func() error) {
 		reviewServer := func() map[string]any {
 			server := serverFn()
-			server["args"] = []string{"mcp", "serve", "--app-approval-user", user}
+			server["args"] = append(mcpServeArgs(), "--app-approval-user", user)
 			return server
 		}
 		review := jsonMCPWriter(name, pathFn, reviewServer, root)
