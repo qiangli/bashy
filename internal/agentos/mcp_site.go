@@ -820,6 +820,10 @@ type siteShapeOutput struct {
 	Result    any    `json:"result"`
 }
 
+// siteHostOwnerLine is the console's principal for the host owner; a var for
+// tests.
+var siteHostOwnerLine = webconsole.HostOwnerPrincipal
+
 var siteShapeExecute = func(ctx context.Context, r shapeCLIRequest) (any, error) { return shapeCLIExecute(ctx, r) }
 
 func (s *siteMCP) shape(ctx context.Context, req *mcpsdk.CallToolRequest, tool string, r shapeCLIRequest) (*mcpsdk.CallToolResult, siteShapeOutput, error) {
@@ -839,8 +843,30 @@ func (s *siteMCP) shape(ctx context.Context, req *mcpsdk.CallToolRequest, tool s
 	}
 	r.Caller = &shape.Caller{Principal: c.Principal, Actor: actor, RepresentedUser: c.Principal,
 		Tier: c.Tier, Circle: c.Circle, Groups: append([]string(nil), c.Groups...), Email: strings.TrimPrefix(c.Principal, "cloud:")}
-	if config, ok := readMCPOutpostConfig(); ok && s.outpost {
+	config, haveConfig := readMCPOutpostConfig()
+	if haveConfig && s.outpost {
 		r.Owner = config.ownerEmail()
+	}
+	// The console serves an owner-hosted app from the host owner's line (the
+	// OS user). Shaping on the owner's behalf targets that same line: the
+	// host owner, and the caller too when it is that owner (outpost's verified
+	// owner named by the config, as the console's cloud-owner bridge; or the
+	// local OS user on a loopback-only site). Otherwise an approved change
+	// activated on a line the console never serves.
+	if line := siteHostOwnerLine(); line != "" {
+		hostOwner := false
+		if s.outpost {
+			hostOwner = haveConfig && r.Owner != ""
+			if c.Tier == siteTierOwner && hostOwner && strings.EqualFold(strings.TrimPrefix(c.Principal, "cloud:"), r.Owner) {
+				r.User, r.Caller.Principal = line, line
+			}
+		} else if c.Tier == siteTierOwner && strings.EqualFold(c.Principal, coopauth.SystemUser()) {
+			hostOwner = true
+			r.User, r.Caller.Principal = line, line
+		}
+		if hostOwner {
+			r.Owner = line
+		}
 	}
 	if r.Owner == "" {
 		if c.Tier != siteTierOwner {

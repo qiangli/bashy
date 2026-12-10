@@ -70,8 +70,15 @@ func writeSiteOutpostConfig(t *testing.T, upstream string, requireLogin bool) {
 	writeSiteAppOutpostConfig(t, "site", upstream, requireLogin)
 }
 
+// siteTestHostOwner stands in for the console's host owner line (the OS
+// user) in site tests: shaping on the owner's behalf targets it.
+const siteTestHostOwner = "os:hostuser"
+
 func writeSiteAppOutpostConfig(t *testing.T, app, upstream string, requireLogin bool) {
 	t.Helper()
+	oldLine := siteHostOwnerLine
+	siteHostOwnerLine = func() string { return siteTestHostOwner }
+	t.Cleanup(func() { siteHostOwnerLine = oldLine })
 	dir := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", dir)
 	host, port, _ := net.SplitHostPort(strings.TrimPrefix(upstream, "http://"))
@@ -567,7 +574,7 @@ func TestSiteMCPTiersOverHTTP(t *testing.T) {
 					t.Fatalf("owner shape_wish = %v %s", out, refusal)
 				}
 				r := (*calls)[len(*calls)-1]
-				if r.Verb != "wish" || r.App != "site" || r.User != "owner@example.com" || r.Actor != "site-owner-agent" || r.Element != "section=team revision=abc123def456" || r.Agent != "claude:sonnet" {
+				if r.Verb != "wish" || r.App != "site" || r.User != siteTestHostOwner || r.Actor != "site-owner-agent" || r.Element != "section=team revision=abc123def456" || r.Agent != "claude:sonnet" {
 					t.Fatalf("shape request = %+v", r)
 				}
 				for _, tool := range []string{"shape_verify", "shape_preview", "shape_approve"} {
@@ -589,7 +596,7 @@ func TestSiteMCPTiersOverHTTP(t *testing.T) {
 			}
 			want := "refused: caller " + tc.principal + " (tier " + tc.tier + ") is not authorized for shape_wish; owner tier required"
 			if tc.kind == "member" {
-				if refusal != "" || len(*calls) != before+1 || (*calls)[before].Owner != "owner@example.com" || (*calls)[before].Caller.Tier != "member" {
+				if refusal != "" || len(*calls) != before+1 || (*calls)[before].Owner != siteTestHostOwner || (*calls)[before].Caller.Tier != "member" {
 					t.Fatalf("member request = %v %s, calls=%+v", out, refusal, *calls)
 				}
 			} else if refusal != want || len(*calls) != before {

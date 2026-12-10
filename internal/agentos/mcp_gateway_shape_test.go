@@ -190,6 +190,9 @@ func TestGatewayShapeToolsListed(t *testing.T) {
 // rules refuse is refused by name before any gate, claim or execution.
 func TestGatewayShapeTierAndGate(t *testing.T) {
 	calls := stubSiteShape(t)
+	oldLine := siteHostOwnerLine
+	siteHostOwnerLine = func() string { return siteTestHostOwner }
+	t.Cleanup(func() { siteHostOwnerLine = oldLine })
 	dir := gatewayShapeScopes(t)
 	shapeAppLookup = func(string) (shape.App, error) { return shape.App{Name: "notes", SourceDir: dir}, nil }
 	ctx, connect := gatewayTypedServer(t)
@@ -228,8 +231,13 @@ func TestGatewayShapeTierAndGate(t *testing.T) {
 						t.Fatalf("%s did not run: %s", tool.Name, text)
 					}
 					r := (*calls)[before]
-					if r.App != "notes" || r.Verb != tool.Sub || r.Client != "Claude" || r.Owner != "owner@example.com" ||
-						r.Caller == nil || r.Caller.Principal != caller.user || r.Caller.Tier != caller.tier || r.Caller.Circle != caller.circle {
+					// The config's owner acts on the host owner line.
+					line := caller.user
+					if caller.tier == "owner" {
+						line = siteTestHostOwner
+					}
+					if r.App != "notes" || r.Verb != tool.Sub || r.Client != "Claude" || r.Owner != siteTestHostOwner ||
+						r.Caller == nil || r.Caller.Principal != line || r.Caller.Tier != caller.tier || r.Caller.Circle != caller.circle {
 						t.Fatalf("%s dispatch = %+v caller = %+v", tool.Name, r, r.Caller)
 					}
 					if tool.Operand == "id" && r.ID != "c1" || tool.Operand == "request" && r.Request != "Make the title bigger" || tool.Operand == "level" && (r.Level != "auto" || r.ForUser != "member@example.com") {
