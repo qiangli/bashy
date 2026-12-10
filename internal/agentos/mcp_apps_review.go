@@ -78,10 +78,10 @@ func registerMCPAppReview(server *mcp.Server, human string) {
 		fmt.Fprint(mac, prompt, "\x00", r.Approval.Token)
 		state := hex.EncodeToString(mac.Sum(nil))
 		if len(call.Params.InputResponses) == 0 && call.Params.RequestState == "" {
-			init := call.Session.InitializeParams()
-			if init == nil || init.Capabilities == nil || init.Capabilities.Elicitation == nil ||
-				(init.Capabilities.Elicitation.Form == nil && init.Capabilities.Elicitation.URL != nil) {
-				return mcpGatewayRefusal("approval remains pending; this client cannot show a review prompt"), nil, nil
+			caps := call.ClientCapabilities()
+			if caps == nil || caps.Elicitation == nil ||
+				(caps.Elicitation.Form == nil && caps.Elicitation.URL != nil) {
+				return mcpGatewayRefusal("approval remains pending because this client cannot show a form review prompt. Run bashy approve show " + r.ID + " on the Bashy host."), nil, nil
 			}
 			return &mcp.CallToolResult{RequestState: state, InputRequests: mcp.InputRequestMap{
 				"review": &mcp.ElicitParams{Message: prompt, RequestedSchema: &jsonschema.Schema{

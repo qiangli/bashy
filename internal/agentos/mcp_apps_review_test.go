@@ -50,7 +50,7 @@ func TestMCPAppReviewNeedsClientDecision(t *testing.T) {
 		protocol, risk                      string
 		forged, expired, urlOnly            bool
 	}{
-		{name: "allow", action: "accept", decision: "allow", owner: "fixture", want: "allow"},
+		{name: "stateless allow", action: "accept", decision: "allow", owner: "fixture", want: "allow", protocol: "2026-07-28"},
 		{name: "legacy allow", action: "accept", decision: "allow", owner: "fixture", want: "allow", protocol: "2025-11-25"},
 		{name: "decline", action: "decline", owner: "fixture", want: "deny"},
 		{name: "cancel", action: "cancel", owner: "fixture"},
@@ -121,6 +121,9 @@ func TestMCPAppReviewNeedsClientDecision(t *testing.T) {
 				t.Fatal(err)
 			}
 			t.Cleanup(func() { _ = session.Close() })
+			if tc.protocol != "" && session.InitializeResult().ProtocolVersion != tc.protocol {
+				t.Fatalf("negotiated protocol = %q, want %q", session.InitializeResult().ProtocolVersion, tc.protocol)
+			}
 			params := &mcp.CallToolParams{Name: "apps_review", Arguments: map[string]string{"approval_id": r.ID}}
 			if tc.forged {
 				params.RequestState = strings.Repeat("0", 64)
@@ -128,7 +131,8 @@ func TestMCPAppReviewNeedsClientDecision(t *testing.T) {
 			}
 			result, err := session.CallTool(ctx, params)
 			if err != nil || result.IsError != (tc.want == "") {
-				t.Fatalf("review: %+v, %v", result, err)
+				resultJSON, _ := json.Marshal(result)
+				t.Fatalf("review: %s, %v", resultJSON, err)
 			}
 			if prompted != (tc.action != "" && tc.owner == "fixture") {
 				t.Fatalf("unexpected prompt result: %t", prompted)
