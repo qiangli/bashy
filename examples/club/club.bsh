@@ -40,7 +40,7 @@ with who is going, and announcements;
 `bashy club event add TITLE --date YYYY-MM-DD [--time HH:MM] [--place PLACE] [--capacity N] [--note TEXT] [--id ID]`,
 `bashy club event update ID [--title T] [--date D] [--time T] [--place P] [--capacity N] [--note TEXT]`,
 `bashy club event remove ID`, `bashy club announcement add TEXT [--id ID]`,
-`bashy club announcement update ID TEXT`, `bashy club announcement remove ID`,
+`bashy club announcement update ID TEXT` (`announcement add ... --notify` also posts it through the registered `club-notify` command, or the command or `.bsh` file `$CLUB_NOTIFY_CMD` names; see `bashy skill show club-notify`), `bashy club announcement remove ID`,
 `bashy club member add --name NAME --contact CONTACT`,
 `bashy club member update ID [--name NAME] [--contact CONTACT]` and
 `bashy club member remove ID`. Through the console the owner needs nothing
@@ -51,14 +51,14 @@ the same add does not add it twice.
 ~~~
 fail() { printf 'club: %s\n' "$1" >&2; exit 1; }
 runner=${BASH:-${BASHY_SELF:-bashy}}
-files=(README.md club.bsh go.mod shaped.json site.json starter.yaml spec/dag.md spec/CONTRACT.md spec/features.yaml
+files=(README.md club.bsh go.mod shaped.json site.json starter.yaml spec/dag.md spec/CONTRACT.md spec/features.yaml spec/fakes/webhook.go
     cmd/server/main.go cmd/server/agent.go cmd/server/facets.go cmd/server/main_test.go
     cmd/server/cli_test.go cmd/server/facets_test.go
     cmd/server/pages.html cmd/server/club.json cmd/server/facets.json)
 url=
 app=${CLUB_APP:-club}
 contact=${CLUB_CONTACT:-}
-json= cancel= name= id= date= time= place= capacity= note= title=
+json= cancel= name= id= date= time= place= capacity= note= title= notify=
 args=()
 value() { [ "$#" -ge 2 ] || fail "Give $1 a value. Run bashy club --help for the verbs."; }
 while [ "$#" -gt 0 ]; do
@@ -69,6 +69,7 @@ while [ "$#" -gt 0 ]; do
         --title) value "$@"; title=$2; shift 2 ;;
         --json) json=1; shift ;;
         --cancel) cancel=1; shift ;;
+        --notify) notify=1; shift ;;
         --passcode-stdin) IFS= read -r CLUB_PASSCODE || [ -n "$CLUB_PASSCODE" ] ||
             fail 'Write the passcode on standard input when using --passcode-stdin.'; shift ;;
         --name) value "$@"; name=$2; shift 2 ;;
@@ -212,7 +213,7 @@ keep() {
 
 case "${1:-help}" in
     help|--help|-h)
-        printf '%s\n' 'Usage: bashy club install [APP] | source DIR | show | events | options [set ID...|clear] | list KIND | today | join --name NAME --contact CONTACT | rsvp EVENT-ID [--cancel] --contact CONTACT | organizer | event add|update|remove ... | announcement add|update|remove ... | member add|update|remove ...  [--app NAME] [--url URL] [--passcode-stdin] [--json]. Run bashy skill show club for every option.'
+        printf '%s\n' 'Usage: bashy club install [APP] | source DIR | show | events | options [set ID...|clear] | list KIND | today | join --name NAME --contact CONTACT | rsvp EVENT-ID [--cancel] --contact CONTACT | organizer | event add|update|remove ... | announcement add TEXT [--notify]|update|remove ... | member add|update|remove ...  [--app NAME] [--url URL] [--passcode-stdin] [--json]. Run bashy skill show club for every option.'
         ;;
     install)
         app=${2:-club}
@@ -308,7 +309,17 @@ case "${1:-help}" in
                 ;;
             announcement/add)
                 [ -n "${3:-}" ] || fail 'Give the text, as in bashy club announcement add "New route along the river".'
-                organize announcements add "$(body id "$(auto_id announcement "$3" "$(date +%F)")" text "$3")"
+                organize announcements add "$(body id "$(auto_id announcement "$3" "$(date +%F)")" text "$3")" || exit 1
+                if [ -n "$notify" ]; then
+                    # A third party is reached through a registered command (rod, not
+                    # fish): club-notify by default, or the one CLUB_NOTIFY_CMD names.
+                    cmd=${CLUB_NOTIFY_CMD:-club-notify}
+                    club_name=$(public 2>/dev/null | "$runner" jq -r '.name // empty' 2>/dev/null)
+                    run=("$runner" "$cmd")
+                    [[ $cmd == *.bsh ]] && run=("$runner" --bashsharp "$cmd")
+                    "${run[@]}" --title "${club_name:-$app}" --text "$3" >&2 ||
+                        fail "Announced, but $cmd did not deliver it. Register a notify command (bashy commands add $cmd ..., see bashy skill show club-notify) or set CLUB_NOTIFY_WEBHOOK, then send it with bashy $cmd --text TEXT."
+                fi
                 ;;
             member/add)
                 [ -n "$name" ] && [ -n "$contact" ] || fail 'Give --name and --contact, as in bashy club member add --name Cleo --contact cleo@example.com.'

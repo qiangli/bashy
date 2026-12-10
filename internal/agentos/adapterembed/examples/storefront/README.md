@@ -107,3 +107,26 @@ checkout URL with `STOREFRONT_ROOM`, `STOREFRONT_SELLER_AGENT` and
 `STOREFRONT_CHECKOUT_URL`. Use the blogger recipe in `examples/blogger`
 to publish a shop profile and signed arrivals. The buyer recipe is
 `examples/apps/buyer.bsh`.
+
+## Extend it (rod, not fish)
+
+This starter is a sample to copy and grow, not a sealed app.
+
+- **A new operation is a new verb.** Add it to `storefront.bsh` (and its usage
+  line), back it with the server's `/api/{kind}` routes, and add a test and
+  a `spec/CONTRACT.md` assertion in the same change. A separate tool is
+  registered with `bashy commands add NAME ...`; every registered command is
+  also an MCP tool. `bashy shape-lint DIR` checks the result in seconds.
+- **A third party goes through a registered command.** The server stays Go
+  with the standard library; an outside service (mail, team chat, payments,
+  a calendar) is called from a Bash# fenced block in a skill-script, and the
+  packages it uses are pinned by that folder's `go.mod`. `examples/club-notify`
+  is the worked sample (`bashy club announcement add TEXT --notify`).
+- **People are asked in dhnt sentences.** A decision for a person goes
+  through `bashy approve request` (sentence P1) with options, a
+  recommendation and a default, never as free text; the owner's decisions
+  reach the owner's chain through the console (`/decisions.json`, see
+  `examples/professional`).
+- **Change the running app by wishes**: `bashy shape wish storefront "WISH"`, then
+  preview, approve or undo. Its contract must still pass after each approved
+  wish.

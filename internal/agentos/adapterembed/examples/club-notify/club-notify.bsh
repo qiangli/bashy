@@ -1,0 +1,86 @@
+#!/usr/bin/env -S bashy --bashsharp
+~~~skill as guide
+---
+name: club-notify
+description: Sample third-party integration for the starters - post a club announcement to a team chat webhook (Slack, Mattermost, Rocket.Chat, Discord's /slack endpoint) from a Bash# Go fence. Register it once and bashy club announcement add --notify uses it.
+---
+`bashy club-notify --text TEXT [--title TITLE] [--webhook URL] [--dry-run]`
+posts `{"text": "*TITLE*: TEXT"}` to the incoming-webhook URL in `--webhook`
+or `$CLUB_NOTIFY_WEBHOOK`, and prints `{"schema":"bashy-club-notify-v1","status":"sent"|"dry-run",...}`.
+
+This is the pattern for reaching any third party from a starter (rod, not
+fish): the app's own server stays Go with the standard library; the outside
+call lives in a separate registered command whose skill-script holds it in a
+Bash# fenced block (here `~~~go`, pinned by this folder's `go.mod`). Swap the
+fence for another service, or register your own command, and point the app
+at it:
+
+    bashy commands add club-notify --set exec.0=bashy --set exec.1=--bashsharp --set exec.2=DIR/club-notify.bsh
+    bashy club announcement add "Route changed" --notify        # uses club-notify
+    CLUB_NOTIFY_CMD=my-notify bashy club announcement add ... --notify
+
+The same shape serves every tier: a userland command here; on the workplace
+tier a `bashy mb`/`bashy chat` post; in a sandbox a `bashy oci` call; on the
+cloud tier `bashy aws`/`gcloud`. The webhook URL is a credential: keep it in
+the environment or the vault, never in the app's data.
+~~~
+
+~~~go as go
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"strings"
+	"time"
+)
+
+// Payload is the incoming-webhook body most team chats accept.
+func Payload(title, text string) (string, error) {
+	msg := strings.TrimSpace(text)
+	if t := strings.TrimSpace(title); t != "" {
+		msg = "*" + t + "*: " + msg
+	}
+	b, err := json.Marshal(map[string]string{"text": msg})
+	return string(b), err
+}
+
+// Post sends the payload to the webhook and returns the HTTP status.
+func Post(url, payload string) (int, error) {
+	if !strings.HasPrefix(url, "https://") && !strings.HasPrefix(url, "http://127.0.0.1") && !strings.HasPrefix(url, "http://localhost") {
+		return 0, fmt.Errorf("the webhook must be https (or loopback for a test fake), got %q", url)
+	}
+	c := &http.Client{Timeout: 10 * time.Second}
+	resp, err := c.Post(url, "application/json", bytes.NewBufferString(payload))
+	if err != nil {
+		return 0, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode/100 != 2 {
+		return resp.StatusCode, fmt.Errorf("the webhook answered HTTP %d", resp.StatusCode)
+	}
+	return resp.StatusCode, nil
+}
+~~~
+
+fail() { printf 'club-notify: %s\n' "$1" >&2; exit "${2:-1}"; }
+title= text= webhook=${CLUB_NOTIFY_WEBHOOK:-} dry=
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        --title) [ "$#" -ge 2 ] || fail 'Give --title a value.' 2; title=$2; shift 2 ;;
+        --text) [ "$#" -ge 2 ] || fail 'Give --text a value.' 2; text=$2; shift 2 ;;
+        --webhook) [ "$#" -ge 2 ] || fail 'Give --webhook a URL.' 2; webhook=$2; shift 2 ;;
+        --dry-run) dry=1; shift ;;
+        -h|--help) printf '%s\n' 'Usage: bashy club-notify --text TEXT [--title TITLE] [--webhook URL] [--dry-run]. Run bashy skill show club-notify.'; exit 0 ;;
+        *) fail "Unknown argument $1. Run bashy club-notify --help." 2 ;;
+    esac
+done
+[ -n "$text" ] || fail 'Give --text, as in bashy club-notify --title "Riverside Runners" --text "Route changed".' 2
+payload := go.Payload(title, text)
+if [ -n "$dry" ]; then
+    printf '{"schema":"bashy-club-notify-v1","status":"dry-run","payload":%s}\n' "$payload"
+    exit 0
+fi
+[ -n "$webhook" ] || fail 'Set CLUB_NOTIFY_WEBHOOK (or pass --webhook) to your team chat incoming-webhook URL; preview without one with --dry-run.' 2
+code := go.Post(webhook, payload)
+printf '{"schema":"bashy-club-notify-v1","status":"sent","http_status":%s}\n' "$code"

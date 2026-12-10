@@ -51,6 +51,12 @@
   intent: A view of the club is composed from its agent document by bashy show-app --view, so no handwritten page is needed for an agent or a person to see it.
   acceptance:
     - C-32 renders the visitor view as Markdown.
+- id: third-party-through-a-command
+  effort: 2
+  status: verified
+  intent: An outside service is reached through a registered command whose skill-script holds the call in a Bash# fence; the app stays Go with the standard library, and a failed delivery is loud.
+  acceptance:
+    - C-33 posts an announcement to a team-chat webhook through club-notify and C-34 fails loudly without one.
 - id: today-rows
   effort: 1
   status: verified

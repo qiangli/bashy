@@ -162,6 +162,10 @@ func Companions(scriptPath string, data []byte) []Companion {
 		for _, name := range []string{"README.md", "shaped.json", "site.json", "starter.yaml", "spec/dag.md", "spec/CONTRACT.md", "spec/features.yaml", "cmd/server/pages.html", "cmd/server/" + own.data} {
 			files = append(files, Companion{Embedded: name, Runtime: name})
 		}
+		if path.Base(scriptPath) == "club.bsh" {
+			// The contract's fake team-chat webhook (C-33), kept as data.
+			files = append(files, Companion{Embedded: "spec/fakes/webhook.go.embed", Runtime: "spec/fakes/webhook.go"})
+		}
 		code := []string{"main.go", own.code, "main_test.go", "cli_test.go"}
 		if own.facets {
 			files = append(files, Companion{Embedded: "cmd/server/facets.json", Runtime: "cmd/server/facets.json"})

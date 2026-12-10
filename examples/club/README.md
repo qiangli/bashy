@@ -99,3 +99,26 @@ body.
 The starter leaves these to the club's own shaping: a login for each member,
 reminders before events, waitlists, collecting dues, and sharing the
 calendar.
+
+## Extend it (rod, not fish)
+
+This starter is a sample to copy and grow, not a sealed app.
+
+- **A new operation is a new verb.** Add it to `club.bsh` (and its usage
+  line), back it with the server's `/api/{kind}` routes, and add a test and
+  a `spec/CONTRACT.md` assertion in the same change. A separate tool is
+  registered with `bashy commands add NAME ...`; every registered command is
+  also an MCP tool. `bashy shape-lint DIR` checks the result in seconds.
+- **A third party goes through a registered command.** The server stays Go
+  with the standard library; an outside service (mail, team chat, payments,
+  a calendar) is called from a Bash# fenced block in a skill-script, and the
+  packages it uses are pinned by that folder's `go.mod`. `examples/club-notify`
+  is the worked sample (`bashy club announcement add TEXT --notify`).
+- **People are asked in dhnt sentences.** A decision for a person goes
+  through `bashy approve request` (sentence P1) with options, a
+  recommendation and a default, never as free text; the owner's decisions
+  reach the owner's chain through the console (`/decisions.json`, see
+  `examples/professional`).
+- **Change the running app by wishes**: `bashy shape wish club "WISH"`, then
+  preview, approve or undo. Its contract must still pass after each approved
+  wish.

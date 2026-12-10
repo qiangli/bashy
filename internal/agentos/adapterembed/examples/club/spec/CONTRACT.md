@@ -242,6 +242,21 @@ You: **visitor**, consumer side; may announcements r, events r, members c, rsvps
 ```
 exit: 0
 
+### C-33
+A third party through a registered command: `announcement add --notify` hands the text to `club-notify`, whose Bash# Go fence posts it to the team-chat webhook (a local fake here).
+```console
+$ (go run spec/fakes/webhook.go -addr 127.0.0.1:18195 -out .contract-webhook.json >/dev/null 2>&1 & echo $! >.contract-webhook.pid); for i in $(seq 1 100); do curl -s -o /dev/null http://127.0.0.1:18195/ && break; sleep 0.2; done; CLUB_PASSCODE=pass1 CLUB_NOTIFY_WEBHOOK=http://127.0.0.1:18195/hook bashy club announcement add "Track night moved" --id a2 --notify --url http://127.0.0.1:18194 >/dev/null 2>&1; cat .contract-webhook.json; kill $(cat .contract-webhook.pid) 2>/dev/null; pkill -f "webhook -addr 127.0.0.1:18195" 2>/dev/null; rm -f .contract-webhook.pid
+{"text":"*Riverside Morning Runners*: Track night moved"}
+```
+exit: 0
+
+### C-34
+Without a webhook the announcement is still made, and the notify failure is loud: exit 1 with how to fix it.
+```console
+$ CLUB_PASSCODE=pass1 bashy club announcement add "Spare shoes at the boathouse" --id a3 --notify --url http://127.0.0.1:18194
+```
+exit: 1
+
 ### C-24
 The organizer updates a member.
 ```console
