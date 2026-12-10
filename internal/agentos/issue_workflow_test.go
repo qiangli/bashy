@@ -200,3 +200,55 @@ func TestStorefrontVisitorFilesIssue(t *testing.T) {
 		t.Fatalf("storefront issue = %+v", items[0])
 	}
 }
+
+// A report that comes back after its todo was closed means the fix did not
+// hold: it reaches triage again as its own question ("recurred after fix:"),
+// so the earlier triage answer is not replayed as a precedent, while a plain
+// repeat of an open item adds no request (Sprint 825 L1, routing in ecbca31f).
+func TestRecurrenceAfterFixRoutesAgain(t *testing.T) {
+	isolateIssueWorkflow(t)
+	ctx := context.Background()
+	store := todo.RepoStore(t.TempDir())
+	bug := issue.Issue{Source: "site", Kind: issue.KindBug, Tier: "visitor", Text: "Checkout button does nothing"}
+	first, err := fileAppIssue(ctx, store, "example", bug)
+	if err != nil || !first.Created {
+		t.Fatalf("file = %+v, %v", first, err)
+	}
+	if _, err := fileAppIssue(ctx, store, "example", bug); err != nil {
+		t.Fatal(err)
+	}
+	triageTitles := func() []string {
+		t.Helper()
+		requests, err := ask.ListApprovals()
+		if err != nil {
+			t.Fatal(err)
+		}
+		var titles []string
+		for _, req := range requests {
+			if need := req.Approval.Need; need != nil && need.Kind == ask.NeedTriage {
+				titles = append(titles, need.Title)
+			}
+		}
+		return titles
+	}
+	if titles := triageTitles(); len(titles) != 1 {
+		t.Fatalf("after a repeat of an open item: triage requests %q, want 1", titles)
+	}
+
+	item, err := store.Resolve(first.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	item.Status = "done"
+	if _, err := store.Save(item); err != nil {
+		t.Fatal(err)
+	}
+	again, err := fileAppIssue(ctx, store, "example", bug)
+	if err != nil || !again.Reopened {
+		t.Fatalf("recurrence = %+v, %v; want Reopened", again, err)
+	}
+	titles := triageTitles()
+	if len(titles) != 2 || !slices.ContainsFunc(titles, func(s string) bool { return strings.Contains(s, "recurred after fix: ") }) {
+		t.Fatalf("after recurrence: triage requests %q; want a second one titled recurred after fix", titles)
+	}
+}
