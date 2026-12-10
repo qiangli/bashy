@@ -16,7 +16,7 @@ evidence: '2026-12-03: every linked slug exists in kb/defaults (step 5 now also 
 source:
     tool: claude
 created: "2026-12-01T17:27:43Z"
-updated: "2026-12-03T18:58:57Z"
+updated: "2026-12-10T23:48:00Z"
 ---
 
 **Bashy: your tools, apps and team, the same in every AI assistant.**

@@ -14,12 +14,15 @@ evidence: '2026-12-01: ''today'' examples rest on shipped paths (gateway run wit
 source:
     tool: claude
 created: "2026-12-01T19:30:36Z"
+updated: "2026-12-10T23:48:00Z"
 ---
+**Bashy: your tools, apps and team, the same in every AI assistant.**
+
 What dhnt and bashy are, in three versions: pick the one that fits you, or the person you are helping.
 Agents helping a person: use that person's version, show one concrete thing first, and ask before any
 install or sign-in. The full setup map is kb page `start-here`.
 
-**Any assistant. Your computer. Your people.** Your AI assistant is stuck inside its app: it can't do
+Your AI assistant is stuck inside its app: it can't do
 things on your own computer, and it can't work with your friend who uses a different one. dhnt lets any AI
 assistant safely work on your own computer, and with the people you work with, whatever assistant they
 use. You approve what matters.

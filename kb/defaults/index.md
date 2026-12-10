@@ -1,5 +1,7 @@
 # kb index
 
+**Bashy: your tools, apps and team, the same in every AI assistant.**
+
 61 page(s). Search: `bashy kb search <query>` — check before starting a task; `bashy kb retro` after. Pages live under pages/.
 
 - #90 [create-a-shapeable-app-from-a-brief](pages/create-a-shapeable-app-from-a-brief.md) `validated/runbook` Create a shapeable app from a brief that works out of the box like the starters — Turn a short brief into a shapeable app with bashy as the only tool, in one pass and with few questions: answer five questions from the brief, meet the starter bar (content as data, a JSON view for agents, CRUD per record kind checked by the caller's facet, dhnt.order/v1 receipts, every facet declared with the unused ones dormant and activated by one wish, Today rows per facet, a CLI verb for every operation so MCP comes with it, tests, sample content so it works on install), copy the nearest starter (artisan, professional, storefront, household, club) or start from bashy app new, verify each item, report the choices — WHEN a person or their agent asks for a new app, site, tool, sign-up sheet, booking or ordering page, group app or business app (keywords: new app, create app, starter, scaffold, shapeable, shaped app, app new, shape wish, source, install, cli parity, mcp, receipt, agent-first, out of the box, rod not fish)
