@@ -168,8 +168,12 @@ func (s *studio) apiRequest(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		n, err := strconv.Atoi(form.Get(key))
-		if err != nil || n < 1 || n > l.Available() || l.Price < 0 || l.Price > (total-req.Total)/int64(n) {
+		if err != nil || n < 1 || n > l.Available() || l.Price < 0 {
 			http.Error(w, "Quantity or price changed for "+l.ID+". Read GET /artisan.json again and review the current offer.", http.StatusConflict)
+			return
+		}
+		if l.Price > (total-req.Total)/int64(n) {
+			http.Error(w, "The offers cost more than max_cents ("+strconv.FormatInt(total, 10)+"). Read GET /artisan.json, get the total approved, and send max_cents equal to it.", http.StatusConflict)
 			return
 		}
 		req.add(rec, l, n)
@@ -288,10 +292,40 @@ func (s *studio) updateRequest(id, status string, brief *string) (int, string) {
 // checked against the caller's facet (facets.json). Writes take a JSON body,
 // so a browser cannot send them cross-site without a preflight.
 
-// followerView is a follower with its id, derived from the contact.
+// followerView is a follower as data for agents: lowercase keys and its id,
+// derived from the contact. Storage keeps the follower struct unchanged.
 type followerView struct {
-	ID string
-	follower
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Contact string `json:"contact"`
+	Since   string `json:"since"`
+}
+
+func viewFollower(f follower) followerView {
+	return followerView{followerID(f.Contact), f.Name, f.Contact, f.Since}
+}
+
+// requestView is a request as data for agents: lowercase keys, with its id,
+// status and lines from the receipt. Storage keeps the request struct
+// unchanged, so data written by earlier versions still loads.
+type requestView struct {
+	ID        string        `json:"id"`
+	Status    string        `json:"status"`
+	Name      string        `json:"name"`
+	Contact   string        `json:"contact"`
+	Brief     string        `json:"brief"`
+	Lines     []receiptLine `json:"lines"`
+	Total     int64         `json:"total_cents"`
+	CreatedAt string        `json:"created_at"`
+}
+
+func viewRequest(r request) requestView {
+	v := requestView{Name: r.Name, Contact: r.Contact, Brief: r.Brief, Lines: []receiptLine{}, Total: r.Total}
+	if r.Receipt != nil {
+		v.ID, v.Status, v.CreatedAt = r.Receipt.ID, r.Receipt.Status, r.Receipt.CreatedAt
+		v.Lines = append(v.Lines, r.Receipt.Lines...)
+	}
+	return v
 }
 
 func followerID(contact string) string {
@@ -336,12 +370,16 @@ func (s *studio) listAPI(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if kind == "requests" {
-		writeJSON(w, http.StatusOK, append([]request{}, s.records.Requests...))
+		out := []requestView{}
+		for _, req := range s.records.Requests {
+			out = append(out, viewRequest(req))
+		}
+		writeJSON(w, http.StatusOK, out)
 		return
 	}
 	out := []followerView{}
 	for _, f := range s.records.Followers {
-		out = append(out, followerView{followerID(f.Contact), f})
+		out = append(out, viewFollower(f))
 	}
 	writeJSON(w, http.StatusOK, out)
 }

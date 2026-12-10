@@ -148,6 +148,19 @@ call() {
     printf '%s\n' "$out"
 }
 
+# records KIND reads requests or followers through the records API as data
+# with lowercase keys. A server from an earlier starter answers with its
+# stored field names; they are mapped to the same keys.
+records() {
+    local out
+    out=$(call "/api/$1") || return 1
+    printf '%s' "$out" | "$runner" jq -c 'map(
+        if has("Receipt") then {id: (.Receipt.id // ""), status: (.Receipt.status // ""), name: .Name, contact: .Contact,
+            brief: (.Brief // ""), lines: (.Receipt.lines // []), total_cents: .Total, created_at: (.Receipt.created_at // "")}
+        elif has("Name") then {id: .ID, name: .Name, contact: .Contact, since: .Since}
+        else . end)'
+}
+
 # keep RECEIPT prints a dhnt.order/v1 receipt and saves the person's copy in
 # their bashy home, where bashy apps orders and bashy today list it.
 keep() {
@@ -164,7 +177,7 @@ keep() {
 
 case "${1:-help}" in
     help|--help|-h)
-        printf '%s\n' 'Usage: bashy artisan install [APP] | source DIR | profile | options [set ID...|clear] | list KIND | today | request --offer ID[=QTY]... --max-cents N --name NAME --contact CONTACT [--brief TEXT] [--id ID] | follow --name NAME --contact CONTACT | requests | followers | close ID | update ID [--status open|closed] [--brief TEXT]  [--app NAME] [--url URL] [--passcode-stdin] [--json]. Run bashy skill show artisan for every option.'
+        printf '%s\n' 'Usage: bashy artisan install [APP] | source DIR | profile | options [set ID...|clear] | list KIND | today | request --offer ID[=QTY]... --max-cents N --name NAME --contact CONTACT [--brief TEXT] [--id ID] | follow --name NAME --contact CONTACT | requests | followers | close ID | update ID [--status open|closed] [--brief TEXT] | remove requests|followers ID  [--app NAME] [--url URL] [--passcode-stdin] [--json]. Run bashy skill show artisan for every option.'
         ;;
     install)
         app=${2:-artisan}
@@ -209,7 +222,7 @@ case "${1:-help}" in
         ;;
     list)
         [[ ${2:-} =~ ^(requests|followers)$ ]] || fail 'Name a kind: requests or followers, as in bashy artisan list followers.'
-        out=$(call "/api/$2") || exit 1
+        out=$(records "$2") || exit 1
         if [ -n "$json" ]; then printf '%s\n' "$out"; else printf '%s\n' "$out" | "$runner" jq -c '.[]'; fi
         ;;
     update)
@@ -243,28 +256,34 @@ case "${1:-help}" in
         post /api/follow "$(form name "$name" contact "$contact")"
         ;;
     requests)
-        out=$(call /studio/api/records) || exit 1
+        out=$(records requests) || exit 1
         if [ -n "$json" ]; then
-            printf '%s\n' "$out" | "$runner" jq '.Requests // []'
+            printf '%s\n' "$out" | "$runner" jq .
         else
-            printf '%s\n' "$out" | "$runner" jq -r '(.Requests // [])[] |
-                [.Receipt.id, .Receipt.status, .Name, .Contact,
-                 ([.Lines[] | "\(.Quantity)x \(.Name)"] | join("; ")),
-                 ("$\(.Total / 100 | floor).\(.Total % 100 + 100 | tostring | .[1:])"), (.Brief // "")] | @tsv'
+            printf '%s\n' "$out" | "$runner" jq -r '.[] |
+                [.id, .status, .name, .contact,
+                 ([.lines[] | "\(.quantity)x \(.name)"] | join("; ")),
+                 ("$\(.total_cents / 100 | floor).\(.total_cents % 100 + 100 | tostring | .[1:])"), .brief] | @tsv'
         fi
         ;;
     followers)
-        out=$(call /studio/api/records) || exit 1
+        out=$(records followers) || exit 1
         if [ -n "$json" ]; then
-            printf '%s\n' "$out" | "$runner" jq '.Followers // []'
+            printf '%s\n' "$out" | "$runner" jq .
         else
-            printf '%s\n' "$out" | "$runner" jq -r '(.Followers // [])[] | [.Since, .Name, .Contact] | @tsv'
+            printf '%s\n' "$out" | "$runner" jq -r '.[] | [.since, .name, .contact, .id] | @tsv'
         fi
         ;;
     close)
         [[ ${2:-} =~ ^[a-f0-9]{64}$ ]] || fail 'Give the request ID from bashy artisan requests, as in bashy artisan close ID.'
-        call /studio/api/requests/close -X POST -H 'Content-Type: application/json' -d "{\"id\":\"$2\"}" >/dev/null || exit 1
-        printf '%s\n' "Closed request $2."
+        out=$(call /studio/api/requests/close -X POST -H 'Content-Type: application/json' -d "{\"id\":\"$2\"}") || exit 1
+        if [ -n "$json" ]; then printf '%s\n' "$out"; else printf '%s\n' "Closed request $2."; fi
+        ;;
+    remove)
+        [[ ${2:-} =~ ^(requests|followers)$ ]] && [[ ${3:-} =~ ^[a-f0-9]{12}([a-f0-9]{52})?$ ]] ||
+            fail 'Name a kind and an id, as in bashy artisan remove followers ID or bashy artisan remove requests ID. Run bashy artisan list KIND for the ids.'
+        out=$(call "/api/$2/$3" -X DELETE) || exit 1
+        if [ -n "$json" ]; then printf '%s\n' "$out"; else printf '%s\n' "$out" | "$runner" jq -r '.message'; fi
         ;;
     *)
         fail "Unknown verb $1. Run bashy artisan --help for the verbs."
