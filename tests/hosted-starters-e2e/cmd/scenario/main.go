@@ -191,6 +191,15 @@ func setup() {
 		"OUTPOST_ADMIN_ADDR": "127.0.0.1:18882", "OUTPOST_INGRESS_TRUST_LOOPBACK": "1"} {
 		os.Setenv(k, v)
 	}
+	// A bashy install keeps its Go toolchain in the managed cache, which the
+	// shape verifier hands to a candidate's checks; the base image ships
+	// none and the run is offline, so the mounted toolchain (the gate's
+	// go1.27.4, gotoolchain.DefaultVersion) takes that place.
+	gocache := filepath.Join(os.Getenv("BASHY_BIN_CACHE"), "go", "1.27.4")
+	check(os.Getenv("BASHY_BIN_CACHE") != "" && os.MkdirAll(gocache, 0o755) == nil &&
+		os.Symlink("/go", filepath.Join(gocache, "go")) == nil &&
+		os.WriteFile(filepath.Join(gocache, ".binmgr-tree-complete"), []byte("ok\n"), 0o644) == nil,
+		"the Go toolchain is in bashy's managed cache")
 	// The delegate adapter is prebuilt at the default cache path, and the
 	// Codex recipe runs the stub found on PATH.
 	cache := filepath.Join(home, ".cache/bashy/adapters/yoke")
