@@ -371,6 +371,8 @@ func main() {
 	if approved == nil {
 		v, _ := mcp(member, "club", "shape_verify", map[string]any{"id": id})
 		fmt.Printf("shape verify (diagnostic): %v\n", v)
+		ev, _ := exec.Command("sh", "-c", `f=$(ls -t $(find "$HOME" -path '*evidence*' -name '*.json' 2>/dev/null) 2>/dev/null | head -1); echo "$f"; cat "$f"`).CombinedOutput()
+		fmt.Printf("verifier evidence (diagnostic): %s\n", ev)
 	}
 	check(approved["status"] == "approved" || approved["status"] == "active", "the owner approved the member's candidate: %v", res)
 	renamed := false
