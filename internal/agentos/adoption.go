@@ -1,7 +1,6 @@
 package agentos
 
 import (
-	"fmt"
 	"strings"
 
 	"github.com/qiangli/coreutils/tool"
@@ -82,18 +81,16 @@ func TriggerRows() []TriggerRow {
 	return append(rows, adaptTriggerDecls...)
 }
 
-const skillDescriptionBase = "Drive bashy, the agentic shell \u2014 a drop-in Bash 5.3 with agent-native extensions. Use whenever bashy is the shell you are running in (or is on PATH) to read what this host ALREADY KNOWS about your task before starting it, see what other agents and humans are saying, know what work is owed here, cut probing round-trips, preview destructive commands, run with structured result envelopes, navigate code without grep dances, and use environment-gated verified skills."
+// SkillDescription is the SKILL.md frontmatter description: what bashy is
+// and the one command that lists what this host offers. It is deliberately
+// short and factual, because every host loads it for every session; trigger
+// words and routines live in on-demand files (recipes/trigger-rows.sh,
+// recipes/session-routine.md), not here.
+const SkillDescriptionText = "bashy is a Bash 5.3 drop-in shell with a pure-Go userland and agent-native verbs that run in-process on Linux, macOS and Windows. Run `bashy skill list` to list what this host offers; `bashy <command> --help` describes one command in full."
 
-const skillDescriptionTail = " Open every session with `bashy inspect context --json`, then `bashy kb search \"<your task>\"`, `bashy inbox`, and `bashy todo list`; close with `bashy kb retro`."
-
-// SkillDescription is the SKILL.md description: the fixed base, the generated
-// trigger words, and the session-opening tail.
+// SkillDescription returns the SKILL.md description.
 func SkillDescription() string {
-	var words []string
-	for _, r := range TriggerRows() {
-		words = append(words, fmt.Sprintf("%s (%s)", r.Word, r.Gloss))
-	}
-	return skillDescriptionBase + " Trigger words: " + strings.Join(words, ", ") + "." + skillDescriptionTail
+	return SkillDescriptionText
 }
 
 // Common-option support statuses in the help footer.

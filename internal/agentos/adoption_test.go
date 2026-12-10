@@ -55,8 +55,13 @@ func TestTriggerRowsAreGeneratedFromDeclarations(t *testing.T) {
 	saved := lensTriggerDecls
 	defer func() { lensTriggerDecls = saved }()
 	lensTriggerDecls = append(slices.Clone(saved), TriggerRow{Intent: "x", Trigger: "lens -t zzz", Word: "lens -t zzz", Gloss: "zzz"})
-	if !strings.Contains(SkillDescription(), "lens -t zzz (zzz)") {
-		t.Error("SkillDescription does not follow lens declarations")
+	if !slices.ContainsFunc(TriggerRows(), func(r TriggerRow) bool { return r.Word == "lens -t zzz" }) {
+		t.Error("TriggerRows does not follow lens declarations")
+	}
+	// The always-loaded description stays short and factual: trigger words
+	// live in TriggerRows and the recipe files, not in the description.
+	if strings.Contains(SkillDescription(), "lens -t zzz") {
+		t.Error("SkillDescription must not carry trigger words")
 	}
 }
 
