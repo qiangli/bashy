@@ -141,8 +141,8 @@ certification placeholder):
 ## [1.0.0-rc.49] — 2026-12-10
 
 Full notes: [docs/releases/v1.0.0-rc.49.md](docs/releases/v1.0.0-rc.49.md).
-Gated candidate `51841af0` (frozen `56d0d089` plus the source pin record fix);
-the tagged commit adds only these notes. Build coordinate: Go 1.27, toolchain
+Frozen candidate `56d0d089` plus two pin-only commits (the source pin record
+fix and the ycode pin cascade) and these notes. Build coordinate: Go 1.27, toolchain
 go1.27.4; Bash compatibility 5.3. Supersedes rc.48, which was published as a
 pre-release and not promoted.
 
