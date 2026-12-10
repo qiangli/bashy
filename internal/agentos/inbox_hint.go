@@ -2,29 +2,17 @@
 // See LICENSE for licensing information
 
 // One proactive hint rule, riding the same bashy-hint-v1 engine as the nudger
-// (nudge.go): when an agent reads the board the long way — `mb --history`, a
+// (nudge.go): when a board-reading command fails — `mb --history`, a
 // `bus` read, a bare `ping`, or the chat `timeline` — point it at `bashy inbox`,
 // the cursor-safe view over every actionable unread source. Stderr-only (the
 // command's stdout, including --json, is never touched), rate-limited once per
 // (command, session), and gated exactly like every other hint.
 package agentos
 
-import (
-	"encoding/json"
-	"fmt"
-	"io"
-	"os"
-	"strings"
+import "strings"
 
-	"github.com/qiangli/bash/interp"
-
-	"github.com/qiangli/coreutils/pkg/weavecli"
-)
-
-// inboxReaderHint is the one line every reader surface names, kept byte-identical
-// with yoke pkg/bus's InboxReaderLine (copied, not imported, so the pinned-module
-// build stays green before that sibling lands).
-const inboxReaderHint = "Messages to you: bashy inbox (peek by default; --from/--search/--since; reply with bashy mb send)"
+// inboxReaderHint is the short redirect for board readers.
+const inboxReaderHint = "Messages to you: `bashy inbox` (peek by default; --from/--search/--since; reply with `bashy mb send`)"
 
 // inboxReadSuggest returns the reader hint when args is one of the board-reading
 // commands `bashy inbox` supersedes, or "" otherwise. Pure so it is unit-testable
@@ -80,53 +68,4 @@ func firstOperand(args []string) string {
 		return a
 	}
 	return ""
-}
-
-// inboxHinter emits the inbox reader hint, rate-limited through the shared
-// session memory so it teaches once rather than every turn.
-type inboxHinter struct {
-	agent bool
-	mem   *memory
-	w     io.Writer
-	live  *adoptionLive // notes emitted hints for the execution record; nil-safe
-}
-
-func newInboxHinter(mem *memory) *inboxHinter {
-	return &inboxHinter{agent: weavecli.IsAgentDriven(), mem: mem, w: os.Stderr, live: processAdoption()}
-}
-
-// onAudit is an [interp.WithAuditHandler] callback. It fires once per simple
-// command and acts only on the watched board-reading shapes, once per session.
-func (h *inboxHinter) onAudit(ev interp.AuditEvent) {
-	if len(ev.Args) == 0 {
-		return
-	}
-	suggest := inboxReadSuggest(ev.Args)
-	if suggest == "" {
-		return
-	}
-	name := baseName(ev.Args[0])
-	if h.mem != nil && !h.mem.firstHint("inbox-reader:"+name) {
-		return
-	}
-	h.emit(name, suggest)
-	h.live.hintShown(ev.Args, ev.IsBuiltin, name, suggest)
-}
-
-func (h *inboxHinter) emit(tool, suggest string) {
-	if h.w == nil {
-		return
-	}
-	if h.agent {
-		b, _ := json.Marshal(nudgeLine{
-			Schema:  nudgeSchemaVersion,
-			Kind:    "hint",
-			Tool:    tool,
-			Suggest: suggest,
-			Off:     "BASHY_HINTS=off",
-		})
-		fmt.Fprintf(h.w, "%s\n", b)
-		return
-	}
-	fmt.Fprintf(h.w, "─── bashy hint ─── %s (silence: BASHY_HINTS=off)\n", suggest)
 }

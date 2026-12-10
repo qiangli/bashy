@@ -8,12 +8,12 @@
 // elsewhere without leaking the shell's cwd).
 //
 // Prime invariant: help, don't obstruct. Nudges are stderr-only (stdout stays
-// pure data), rate-limited to once per (tool, session) so they teach without
-// becoming noise, and fully silenceable. They are observers — they never block
-// or alter the command.
+// pure data), rate-limited to once per (tool, session), and fully silenceable. They do
+// not alter the command or its exit status.
 package agentos
 
 import (
+	"context"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -45,31 +45,44 @@ func newNudger(mem *memory) *nudger {
 	return &nudger{agent: weavecli.IsAgentDriven(), mem: mem, w: os.Stderr, live: processAdoption()}
 }
 
-// onAudit is the [interp.WithAuditHandler] callback. It fires once per simple
-// command (post-expansion); we act only on watched tools, once per session.
-// Builtins (cd/pushd/popd) get the awd nudge; external search tools (grep/find)
-// get an argv-conditioned routing hint toward --agentic / the code-intel verbs.
+// Builtin navigation has an argv-only teaching hint. The interpreter's
+// audit event arrives before the builtin runs and carries no exit status.
 func (n *nudger) onAudit(ev interp.AuditEvent) {
-	if len(ev.Args) == 0 {
+	if ev.IsBuiltin {
+		n.show(ev.Args, true, nudge.Suggest(ev.Args, true))
+	}
+}
+
+// afterExec observes external command results inside the execution recorder,
+// so a hint can be written onto the same record as the command it describes.
+func (n *nudger) afterExec(next interp.ExecHandlerFunc) interp.ExecHandlerFunc {
+	return func(ctx context.Context, args []string) error {
+		err := next(ctx, args)
+		status, observed := observedExitOf(err)
+		if observed && status > 0 && len(args) > 0 && !isBenignExit(args, status) && !safeDryRun(ctx) {
+			suggest := nudge.Suggest(args, false)
+			if suggest == "" {
+				suggest = inboxReadSuggest(verbArgv(args))
+			}
+			if suggest == "" {
+				suggest = SuggestDeclared(args, false)
+			}
+			n.show(args, false, suggest)
+		}
+		return err
+	}
+}
+
+func (n *nudger) show(args []string, builtin bool, suggest string) {
+	if len(args) == 0 || suggest == "" || n.w == nil {
 		return
 	}
-	name := ev.Args[0]
-	// Rules live in coreutils/pkg/nudge — the single source of truth shared with
-	// ycode and any other consumer of the in-process userland, plus declared
-	// adoption rows generated from the vocabulary (failure/improvisation paths).
-	// bashy keeps its own session-memory rate-limiting + emit below.
-	suggest := nudge.Suggest(ev.Args, ev.IsBuiltin)
-	if suggest == "" {
-		suggest = SuggestDeclared(ev.Args, ev.IsBuiltin)
-	}
-	if suggest == "" {
-		return
-	}
+	name := args[0]
 	if n.mem != nil && !n.mem.firstHint("nudge:"+name) {
-		return // already nudged for this tool this session
+		return
 	}
 	n.emit(name, suggest)
-	n.live.hintShown(ev.Args, ev.IsBuiltin, name, suggest)
+	n.live.hintShown(args, builtin, name, suggest)
 }
 
 // nudgeLine is the agent-mode JSON shape (one line on stderr).
@@ -130,9 +143,7 @@ func hintsEnabled() bool {
 // line; human mode: one prose line), so structured stdout/NDJSON stays clean.
 // The unread view is the managed-turn-delivery snapshot (snapshotUnifiedInbox)
 // read strictly read-only — its ack closures are never invoked — so a hint
-// never consumes mail. Arrival scoping comes from the persisted fingerprint
-// state (inboxHintArrivals): a hint fires once per store fingerprint, which
-// suppresses duplicates within a turn and re-hints when new mail arrives.
+// never consumes mail. A command and a hook share the same session claim.
 
 // unreadHintSkipVerbs are front-door verbs that never trigger the ambient
 // unread probe. Mail readers (inbox/mb/notify) are about to see the mail
@@ -143,6 +154,7 @@ func hintsEnabled() bool {
 var unreadHintSkipVerbs = map[string]bool{
 	"inbox": true, "mb": true, "messages": true, "notify": true,
 	"serve": true, "mcp": true, "inbox-hook": true,
+	"today": true, "context": true,
 }
 
 // unreadSummary is the attributable shape behind one hint: how many, from
@@ -258,8 +270,9 @@ func checkUnreadArrivals(reader string, fp uint64, fpOK bool, st inboxHintArriva
 		pre, preOK = post, postOK
 	}
 	next := inboxHintArrivals{
-		Probed: maps.Clone(st.Probed),
-		Hinted: maps.Clone(st.Hinted),
+		Probed:   maps.Clone(st.Probed),
+		Hinted:   maps.Clone(st.Hinted),
+		Sessions: st.Sessions,
 	}
 	if next.Probed == nil {
 		next.Probed = map[string]uint64{}
@@ -329,23 +342,62 @@ func emitUnreadHint(argv []string, w io.Writer, agent bool) {
 	if verb == "" || verb[0] == '-' || verb[0] == '+' || strings.ContainsRune(verb, '/') {
 		return
 	}
-	if unreadHintSkipVerbs[verb] {
+	if unreadHintSkipVerbs[verb] ||
+		(verb == "inspect" && len(argv) > 1 && argv[1] == "context") {
 		return
 	}
 	reader, retired, err := resolveHintReader("")
 	if err != nil || retired || reader == "" {
 		return
 	}
-	fp, fpOK := inboxSourcesFingerprint(reader)
-	st := loadInboxHintArrivals()
-	hint, next, ran := checkUnreadArrivals(reader, fp, fpOK, st, localUnreadSnapshot, inboxSourcesFingerprint)
-	if ran {
-		next.save()
-	}
+	hint := sessionUnreadHint(reader, hintSession())
 	if hint == "" {
 		return
 	}
 	(&nudger{agent: agent, w: w}).emit("inbox", hint)
+}
+
+// sessionUnreadHint caches quiet probes until the local stores change and
+// claims a notice only when a snapshot has something to report.
+func sessionUnreadHint(reader, session string) string {
+	hint := ""
+	key := "unread:" + reader
+	// Most calls after the first notice need neither a lock nor an inbox probe.
+	if session != "" && loadInboxHintArrivals().Sessions[session][key] {
+		return ""
+	}
+	updateHints(func(st *inboxHintArrivals) bool {
+		if session != "" && st.Sessions[session][key] {
+			return false
+		}
+		fp, ok := inboxSourcesFingerprint(reader)
+		if session == "" {
+			var next inboxHintArrivals
+			var ran bool
+			hint, next, ran = checkUnreadArrivals(reader, fp, ok, *st, localUnreadSnapshot, inboxSourcesFingerprint)
+			*st = next
+			return ran
+		}
+		probeKey := session + "\x00" + reader
+		if ok && fp != 0 && st.Probed[probeKey] == fp {
+			return false
+		}
+		batch, err := localUnreadSnapshot(reader)
+		if err != nil {
+			return false
+		}
+		if summary, hasMail := summarizeUnreadHint(batch); hasMail {
+			hint = formatUnreadHint(summary)
+			delete(st.Probed, probeKey)
+			return st.markHint(session, key)
+		}
+		if ok && fp != 0 && st.Probed != nil {
+			st.Probed[probeKey] = fp
+			return true
+		}
+		return false
+	})
+	return hint
 }
 
 // chatInboxOff reports a session launched by `bashy chat` with
@@ -440,7 +492,11 @@ func injectStepsHookEnvelope(hint string) string {
 // the event); stdout is the model-visible channel here, so diagnostics stay on
 // stderr and errors that would pollute context exit quietly.
 func dispatchInboxHook(args []string) int {
-	return dispatchInboxHookTo(args, os.Stdin, os.Stdout, os.Stderr)
+	var stdin io.Reader = os.Stdin
+	if info, err := os.Stdin.Stat(); err == nil && info.Mode()&os.ModeCharDevice != 0 {
+		stdin = nil
+	}
+	return dispatchInboxHookTo(args, stdin, os.Stdout, os.Stderr)
 }
 
 func dispatchInboxHookTo(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
@@ -470,9 +526,12 @@ func dispatchInboxHookTo(args []string, stdin io.Reader, stdout, stderr io.Write
 		return quiet()
 	}
 	event := strings.TrimSpace(*forName)
+	session := hintSession()
 	var payload []byte
-	if event == "" && stdin != nil {
+	if (event == "" || session == "") && stdin != nil {
 		payload, _ = io.ReadAll(stdin)
+	}
+	if event == "" {
 		event = sniffHookEvent(payload)
 	}
 	if event == "" {
@@ -487,17 +546,22 @@ func dispatchInboxHookTo(args []string, stdin io.Reader, stdout, stderr io.Write
 		}
 		return quiet()
 	}
-	fp, fpOK := inboxSourcesFingerprint(reader)
-	st := loadInboxHintArrivals()
-	// Local stores only, like the per-command hint: the hook must finish in
-	// well under the harness timeout, so it never waits on the relay delivery
-	// pass (up to 20 s on the network) and never files relay mail as a side
-	// effect. Cross-host mail still surfaces via managed turn delivery and
-	// `bashy inbox`, which keep the delivery pass.
-	hint, next, ran := checkUnreadArrivals(reader, fp, fpOK, st, localUnreadSnapshot, inboxSourcesFingerprint)
-	if ran {
-		next.save()
+	if session == "" && len(payload) > 0 {
+		var input struct {
+			SessionID      string `json:"session_id"`
+			CamelSessionID string `json:"sessionId"`
+		}
+		if json.Unmarshal(payload, &input) == nil {
+			id := strings.TrimSpace(input.SessionID)
+			if id == "" {
+				id = strings.TrimSpace(input.CamelSessionID)
+			}
+			if id != "" {
+				session = "native:" + id
+			}
+		}
 	}
+	hint := sessionUnreadHint(reader, session)
 	if hint == "" {
 		return quiet()
 	}

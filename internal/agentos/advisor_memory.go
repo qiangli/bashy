@@ -29,6 +29,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"maps"
 	"net"
 	"os"
@@ -37,6 +38,9 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/qiangli/coreutils/pkg/lockfile"
+	"github.com/qiangli/yoke/pkg/policy/coord"
 )
 
 const (
@@ -103,7 +107,7 @@ func (m *memory) firstHint(key string) bool {
 		return false
 	}
 	m.hinted[key] = true
-	return true
+	return sessionFirstHint(hintSession(), key)
 }
 
 // defaultMemoryPath returns the persisted-ledger path, or "" to disable
@@ -265,25 +269,12 @@ func loopKey(args []string) string {
 	return strings.Join(args, "\x00")
 }
 
-// inboxHintArrivals is the cross-process half of unread-hint suppression. Each
-// `bashy` CLI invocation is a new process, so in-memory session state cannot
-// deduplicate hints across commands: the arrival fingerprint (see
-// inboxSourcesFingerprint) is persisted per reader instead. A hint fires only
-// when the fingerprint differs from the last announced one, so duplicate
-// notices within a turn are suppressed while newly arrived mail re-hints.
-// Probed records the last fingerprint fully snapshotted (re-sampled after the
-// read, so first-read cursor materialization never re-triggers), so a quiet
-// store is never re-read; Hinted records the last fingerprint announced, so
-// an arrival already surfaced on one channel (a command hint, a hook) is not
-// repeated on another. Best-effort throughout: IO errors leave an empty state,
-// which fails open toward at most one extra hint, never toward silence.
-//
-// The reader name is the instance key (legacy compatibility). When the
-// UUID-instance foundation (#1268) lands, its principal record plugs in here;
-// nothing here fabricates an identity.
+// inboxHintArrivals stores session claims and the last probed fingerprint.
+// The legacy fingerprints also support callers without a stable session ID.
 type inboxHintArrivals struct {
-	Probed map[string]uint64 `json:"probed,omitempty"`
-	Hinted map[string]uint64 `json:"hinted,omitempty"`
+	Probed   map[string]uint64          `json:"probed,omitempty"`
+	Hinted   map[string]uint64          `json:"hinted,omitempty"`
+	Sessions map[string]map[string]bool `json:"sessions,omitempty"`
 }
 
 // inboxHintsStatePath returns the persisted-arrivals path, or "" to disable
@@ -329,6 +320,7 @@ func loadInboxHintArrivals() inboxHintArrivals {
 	if f.State.Hinted != nil {
 		st.Hinted = f.State.Hinted
 	}
+	st.Sessions = f.State.Sessions
 	return st
 }
 
@@ -368,7 +360,76 @@ func (st inboxHintArrivals) save() {
 		os.Remove(tmpName)
 		return
 	}
+	defer os.Remove(tmpName)
 	_ = os.Rename(tmpName, path)
+}
+
+// hintSession uses IDs that survive a harness starting a new process for
+// every call. A tool marker by itself is shared by unrelated sessions.
+func hintSession() string {
+	for _, entry := range []struct{ env, prefix string }{
+		{"CLAUDE_CODE_SESSION_ID", "native:"},
+		{"CODEX_THREAD_ID", "native:"},
+		{coord.EpisodeEnv, "episode:"},
+	} {
+		if id := strings.TrimSpace(os.Getenv(entry.env)); id != "" {
+			return entry.prefix + id
+		}
+	}
+	return ""
+}
+
+// updateHints serializes the read-modify-write across all hint writers.
+// A short lock timeout keeps optional advice from holding up the shell.
+var hintsStateMu sync.Mutex
+
+func updateHints(update func(*inboxHintArrivals) bool) {
+	hintsStateMu.Lock()
+	defer hintsStateMu.Unlock()
+	if path := inboxHintsStatePath(); path != "" {
+		if os.MkdirAll(filepath.Dir(path), 0o700) == nil {
+			lock, err := lockfile.AcquireWithin(path+".lock", 150*time.Millisecond, lockfile.Holder{Intent: "update hint state"})
+			if errors.Is(err, lockfile.ErrHeld) {
+				return // a contending optional hint can wait for the next call
+			}
+			if err == nil {
+				defer lock.Release()
+				st := loadInboxHintArrivals()
+				if update(&st) {
+					st.save()
+				}
+				return
+			}
+		}
+	}
+	// Keep best-effort hints when the cache is disabled or unavailable.
+	update(&inboxHintArrivals{})
+}
+
+func (st *inboxHintArrivals) markHint(session, key string) bool {
+	if st.Sessions[session][key] {
+		return false
+	}
+	if st.Sessions == nil {
+		st.Sessions = make(map[string]map[string]bool)
+	}
+	if st.Sessions[session] == nil {
+		st.Sessions[session] = make(map[string]bool)
+	}
+	st.Sessions[session][key] = true
+	return true
+}
+
+func sessionFirstHint(session, key string) bool {
+	if session == "" {
+		return true
+	}
+	first := false
+	updateHints(func(st *inboxHintArrivals) bool {
+		first = st.markHint(session, key)
+		return first
+	})
+	return first
 }
 
 // benignExitStatus maps a command to the exit status it uses for an ordinary

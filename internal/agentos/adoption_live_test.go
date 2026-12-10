@@ -6,6 +6,7 @@ package agentos
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"slices"
@@ -87,13 +88,19 @@ type call struct {
 
 func newCall(t *testing.T, rec *recorder, agent, pending string, pid int) *call {
 	t.Helper()
+	isolateHintState(t)
 	live := newAdoptionLive(agent, pending)
 	live.pid, live.ppid = pid, 1
 	r := *rec
 	r.adopt = live
 	nd := &nudger{agent: true, mem: newTestMemory(t), w: &bytes.Buffer{}, live: live}
-	inner := func(context.Context, []string) error { return nil }
-	return &call{live: live, nd: nd, h: execHistHandler(&r)(inner)}
+	inner := func(_ context.Context, args []string) error {
+		if args[0] == "grep" && !slices.Contains(args, "--agentic") {
+			return interp.ExitStatus(2)
+		}
+		return nil
+	}
+	return &call{live: live, nd: nd, h: execHistHandler(&r)(nd.afterExec(inner))}
 }
 
 // run is what the shell does for one simple command: audit (tally, then the
@@ -101,7 +108,6 @@ func newCall(t *testing.T, rec *recorder, agent, pending string, pid int) *call 
 func (c *call) run(argv ...string) {
 	ev := interp.AuditEvent{Args: argv}
 	c.live.observe(ev.Args, false)
-	c.nd.onAudit(ev)
 	_ = c.h(context.Background(), argv)
 }
 
@@ -244,7 +250,12 @@ func TestBuiltinHintCarriedToNextRecord(t *testing.T) {
 func TestRecorderUsesWithoutTallyKeepAtlasEffects(t *testing.T) {
 	rec, logDir, _ := testRecorder(t)
 	before := slices.Clone(effectsFor("ls"))
-	inner := func(context.Context, []string) error { return nil }
+	inner := func(_ context.Context, args []string) error {
+		if args[0] == "grep" && !slices.Contains(args, "--agentic") {
+			return interp.ExitStatus(2)
+		}
+		return nil
+	}
 	_ = execHistHandler(rec)(inner)(context.Background(), []string{"ls", "--json"})
 	_ = execHistHandler(rec)(inner)(context.Background(), []string{"ls"})
 	got := readEffects(t, logDir)
@@ -294,7 +305,7 @@ func TestAdoptionThroughWireExecHonorsHintsOff(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			shTree := "'" + filepath.ToSlash(tree) + "'"
+			shTree := "'" + filepath.ToSlash(filepath.Join(tree, "missing")) + "'"
 			script := "grep -r zzz_no_match " + shTree + "; grep -r --json zzz_no_match " + shTree + "; true\n"
 			prog, perr := syntax.NewParser().Parse(strings.NewReader(script), "")
 			if perr != nil {
@@ -322,5 +333,30 @@ func TestAdoptionThroughWireExecHonorsHintsOff(t *testing.T) {
 				t.Errorf("uses must be recorded regardless of hints: %q", all)
 			}
 		})
+	}
+}
+
+func TestInspectHintsReportsExecutionCounters(t *testing.T) {
+	rec, dir, _ := testRecorder(t)
+	pending := filepath.Join(t.TempDir(), "ep.json")
+	newCall(t, rec, "claude", pending, 801).run("grep", "-r", "x", ".")
+	next := newCall(t, rec, "claude", pending, 802)
+	next.run("grep", "-r", "--agentic", "x", ".")
+	next.builtin("cd", "/tmp")
+	next.run("ls")
+	t.Setenv("BASHY_EXECHIST", dir)
+	out := skillHelpProcess(t, "", "inspect", "hints", "--json")
+	var result struct {
+		Aspect string `json:"aspect"`
+		Rows   struct {
+			Hints []hintAdoptionCount `json:"hints"`
+		} `json:"rows"`
+	}
+	if err := json.Unmarshal(out, &result); err != nil {
+		t.Fatalf("report: %v: %q", err, out)
+	}
+	want := []hintAdoptionCount{{Tool: "cd", Shown: 1}, {Tool: "grep", Shown: 1, Followed: 1}}
+	if result.Aspect != "hints" || !slices.Equal(result.Rows.Hints, want) {
+		t.Fatalf("report: %s, want %v (fixture effects: %v)", out, want, readEffects(t, dir))
 	}
 }

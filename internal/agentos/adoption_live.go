@@ -30,6 +30,8 @@ package agentos
 
 import (
 	"encoding/json"
+	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -37,6 +39,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/qiangli/yoke/pkg/execlog"
 	"github.com/qiangli/yoke/pkg/fleet"
 	"github.com/qiangli/yoke/pkg/policy/audit"
 )
@@ -373,4 +376,62 @@ func adoptionAtoms(a *adoptionLive, argv []string) []string {
 		agent = a.agent
 	}
 	return append([]string{adoptPrefix + "agent=" + agent}, atoms...)
+}
+
+// The existing atoms identify a hint by the command it was about.
+type hintAdoptionCount struct {
+	Tool     string `json:"tool"`
+	Shown    int    `json:"shown"`
+	Followed int    `json:"followed"`
+}
+
+func countHintAdoption(records []execlog.Record) []hintAdoptionCount {
+	counts := make(map[string]hintAdoptionCount)
+	for _, rec := range records {
+		for _, effect := range rec.Effects {
+			kind, tool, ok := strings.Cut(effect, "=")
+			if !ok || tool == "" {
+				continue
+			}
+			row := counts[tool]
+			switch kind {
+			case adoptPrefix + "hint-shown":
+				row.Shown++
+			case adoptPrefix + "hint-followed":
+				row.Followed++
+			default:
+				continue
+			}
+			row.Tool = tool
+			counts[tool] = row
+		}
+	}
+	rows := make([]hintAdoptionCount, 0, len(counts))
+	for _, tool := range slices.Sorted(maps.Keys(counts)) {
+		rows = append(rows, counts[tool])
+	}
+	return rows
+}
+
+func inspectHintAdoption(asJSON bool) int {
+	records, coverage, err := execlog.Read(execHistDir(), execlog.Query{})
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "bashy inspect hints:", err)
+		return 1
+	}
+	coverage.Recording = execHistEnabled()
+	rows := countHintAdoption(records)
+	if asJSON {
+		return inspectEmitJSON("hints", struct {
+			Hints    []hintAdoptionCount `json:"hints"`
+			Coverage execlog.Coverage    `json:"coverage"`
+		}{rows, coverage})
+	}
+	fmt.Printf("%-10s %-10s %s\n", "SHOWN", "FOLLOWED", "TOOL")
+	for _, row := range rows {
+		fmt.Printf("%-10d %-10d %q\n", row.Shown, row.Followed, row.Tool)
+	}
+	fmt.Printf("Coverage: %d records over %d days, %d malformed, %d lost, %d pruned; recording %s\n",
+		coverage.Records, coverage.Days, coverage.Malformed, coverage.Lost, coverage.Pruned, onOff(coverage.Recording))
+	return 0
 }

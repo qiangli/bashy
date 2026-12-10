@@ -4,7 +4,7 @@
 package agentos
 
 import (
-	"bytes"
+	"context"
 	"encoding/json"
 	"strings"
 	"testing"
@@ -12,10 +12,9 @@ import (
 	"github.com/qiangli/bash/interp"
 )
 
-func newTestInboxHinter(agent bool) (*inboxHinter, *bytes.Buffer) {
-	var buf bytes.Buffer
-	m := &memory{hosts: map[string]hostRecord{}, fails: map[string]failMark{}, hinted: map[string]bool{}}
-	return &inboxHinter{agent: agent, mem: m, w: &buf}, &buf
+func failInboxRead(n *nudger, args ...string) {
+	handler := n.afterExec(func(context.Context, []string) error { return interp.ExitStatus(2) })
+	_ = handler(context.Background(), args)
 }
 
 // The one rule: reading the board through mb --history, a bus read, a bare
@@ -54,8 +53,8 @@ func TestInboxReadSuggestMatches(t *testing.T) {
 // --json must not change that — the hint is its own JSON line and the command's
 // stdout is never touched by the hinter.
 func TestInboxHintAgentJSONParseable(t *testing.T) {
-	h, buf := newTestInboxHinter(true)
-	h.onAudit(interp.AuditEvent{Args: []string{"mb", "--history", "--json"}})
+	h, buf := newTestNudger(t, true)
+	failInboxRead(h, "mb", "--history", "--json")
 	line := strings.TrimSpace(buf.String())
 	if line == "" {
 		t.Fatal("expected an inbox hint for mb --history")
@@ -76,9 +75,9 @@ func TestInboxHintAgentJSONParseable(t *testing.T) {
 }
 
 func TestInboxHintRateLimitedOncePerSession(t *testing.T) {
-	h, buf := newTestInboxHinter(true)
+	h, buf := newTestNudger(t, true)
 	for range 4 {
-		h.onAudit(interp.AuditEvent{Args: []string{"bus", "watch"}})
+		failInboxRead(h, "bus", "watch")
 	}
 	if n := strings.Count(buf.String(), "\n"); n != 1 {
 		t.Errorf("inbox hint fired %d times, want exactly 1 per session", n)
@@ -86,8 +85,8 @@ func TestInboxHintRateLimitedOncePerSession(t *testing.T) {
 }
 
 func TestInboxHintHumanProse(t *testing.T) {
-	h, buf := newTestInboxHinter(false)
-	h.onAudit(interp.AuditEvent{Args: []string{"chat", "timeline"}})
+	h, buf := newTestNudger(t, false)
+	failInboxRead(h, "chat", "timeline")
 	out := buf.String()
 	if !strings.Contains(out, "bashy inbox") || strings.HasPrefix(strings.TrimSpace(out), "{") {
 		t.Errorf("human-mode inbox hint malformed: %q", out)

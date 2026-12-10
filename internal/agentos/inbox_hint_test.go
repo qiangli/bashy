@@ -30,6 +30,9 @@ func isolateHintState(t *testing.T) {
 	t.Setenv("BASHY_HINTS", "on")
 	t.Setenv("BASHY_AGENTIC", "")
 	t.Setenv("BASHY_ADVISOR_NOMEM", "")
+	t.Setenv("CLAUDE_CODE_SESSION_ID", "")
+	t.Setenv("CODEX_THREAD_ID", "")
+	t.Setenv("BASHY_EPISODE", "")
 }
 
 func seedHintMail(t *testing.T, reader string) {
@@ -314,7 +317,7 @@ func TestUnreadHintSkipsReadersAndSwitches(t *testing.T) {
 	t.Setenv("BASHY_PRINCIPAL", "dhnt:agent/"+reader)
 	seedHintMail(t, reader)
 	var buf bytes.Buffer
-	for _, argv := range [][]string{{"inbox"}, {"mb"}, {"notify"}, {"serve"}, {"mcp"}, {"inbox-hook"}, {"-c"}, {"./script.sh"}} {
+	for _, argv := range [][]string{{"inbox"}, {"mb"}, {"notify"}, {"serve"}, {"mcp"}, {"inbox-hook"}, {"inspect", "context"}, {"today"}, {"-c"}, {"./script.sh"}} {
 		buf.Reset()
 		emitUnreadHint(argv, &buf, true)
 		if buf.String() != "" {
@@ -356,6 +359,7 @@ func TestSniffHookEventBothCasings(t *testing.T) {
 func TestInboxHookSeededDeliveryEnvelope(t *testing.T) {
 	isolateUnifiedInbox(t)
 	isolateHintState(t)
+	t.Setenv("CLAUDE_CODE_SESSION_ID", "s1")
 	reader := inboxTestReader
 	seedHintMail(t, reader)
 
@@ -382,29 +386,22 @@ func TestInboxHookSeededDeliveryEnvelope(t *testing.T) {
 			t.Errorf("envelope context missing %q: %q", want, env.HookSpecificOutput.AdditionalContext)
 		}
 	}
-	firstFP, _ := inboxSourcesFingerprint(reader)
-	firstState := loadInboxHintArrivals()
-
-	// Same turn, same arrival: the hook stays silent (duplicate suppression).
-	stdout.Reset()
-	if rc := dispatchInboxHookTo([]string{"--as", reader}, strings.NewReader(`{"hookEventName":"SessionStart"}`), &stdout, &stderr); rc != 0 {
-		t.Fatalf("second hook exit=%d", rc)
-	}
-	if stdout.String() != "" {
-		fp, ok := inboxSourcesFingerprint(reader)
-		t.Fatalf("duplicate notice within the turn: %q (first fingerprint=%d state=%+v; second fingerprint=%d valid=%v state=%+v)", stdout.String(), firstFP, firstState, fp, ok, loadInboxHintArrivals())
-	}
-
-	// Newly arrived mail re-hints on the next turn boundary.
+	// A new arrival must not repeat the hook's notice via the command path.
 	if err := bus.PostMessage(bus.Post{From: "conductor", To: reader, Body: "late mail"}); err != nil {
 		t.Fatal(err)
 	}
 	stdout.Reset()
-	if rc := dispatchInboxHookTo([]string{"--as", reader, "--for", "UserPromptSubmit"}, nil, &stdout, &stderr); rc != 0 {
-		t.Fatalf("third hook exit=%d", rc)
+	emitUnreadHint([]string{"commands", "--json"}, &stdout, true)
+	if stdout.Len() != 0 {
+		t.Fatalf("command repeated the notice after new mail: %q", stdout.String())
 	}
-	if !strings.Contains(stdout.String(), `"hookEventName":"UserPromptSubmit"`) || !strings.Contains(stdout.String(), "bashy inbox") {
-		t.Fatalf("new arrival did not re-hint: %q", stdout.String())
+	if rc := dispatchInboxHookTo([]string{"--as", reader, "--for", "UserPromptSubmit"}, nil, &stdout, &stderr); rc != 0 || stdout.Len() != 0 {
+		t.Fatalf("same session: exit=%d notice=%q", rc, stdout.String())
+	}
+	t.Setenv("CLAUDE_CODE_SESSION_ID", "")
+	nextHook := strings.NewReader(`{"session_id":"s2"}`)
+	if rc := dispatchInboxHookTo([]string{"--as", reader, "--for", "SessionStart"}, nextHook, &stdout, &stderr); rc != 0 || !strings.Contains(stdout.String(), "3 unread") {
+		t.Fatalf("new session: exit=%d notice=%q", rc, stdout.String())
 	}
 }
 

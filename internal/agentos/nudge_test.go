@@ -5,7 +5,10 @@ package agentos
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"os"
+	"os/exec"
 	"strings"
 	"testing"
 
@@ -14,6 +17,7 @@ import (
 
 func newTestNudger(t *testing.T, agent bool) (*nudger, *bytes.Buffer) {
 	t.Helper()
+	isolateHintState(t)
 	var buf bytes.Buffer
 	m := &memory{hosts: map[string]hostRecord{}, fails: map[string]failMark{}, hinted: map[string]bool{}}
 	return &nudger{agent: agent, mem: m, w: &buf}, &buf
@@ -73,20 +77,72 @@ func TestNudgeHumanModeProse(t *testing.T) {
 	}
 }
 
-// The routing-rule cases (grep -r → hint, --agentic/--json suppress, find → ast
-// symbols) now live in coreutils/pkg/nudge's TestSuggestBuiltinAndRouting, the
-// single source of truth. This file keeps the bashy-side audit→emit integration.
-
-func TestRoutingHintEmittedViaAudit(t *testing.T) {
+func TestRoutingHintAfterFailedExec(t *testing.T) {
 	n, buf := newTestNudger(t, true)
-	n.onAudit(interp.AuditEvent{IsBuiltin: false, Args: []string{"grep", "-r", "x", "."}})
-	if !strings.Contains(buf.String(), "ast refs") {
-		t.Errorf("expected a grep routing hint mentioning `ast refs`, got %q", buf.String())
+	args := []string{"grep", "-r", "x", "."}
+	status := interp.ExitStatus(0)
+	handler := n.afterExec(func(context.Context, []string) error {
+		if status == 0 {
+			return nil
+		}
+		return status
+	})
+	if err := handler(context.Background(), args); err != nil || buf.Len() != 0 {
+		t.Fatalf("successful grep: exit=%v hint=%q", err, buf.String())
 	}
-	// rate-limited once per session
-	n.onAudit(interp.AuditEvent{IsBuiltin: false, Args: []string{"grep", "-r", "y", "."}})
-	if strings.Count(buf.String(), "\n") != 1 {
-		t.Error("grep routing hint should fire once per session")
+	status = 2
+	if err := handler(context.Background(), args); err != status || !strings.Contains(buf.String(), "ast refs") {
+		t.Fatalf("failed grep: exit=%v hint=%q", err, buf.String())
+	}
+}
+
+func TestCommonOptionHintRequiresFailedForeignCommand(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		args   []string
+		status int
+		want   string
+	}{
+		{"successful skill script", []string{"my-skill", "--json"}, 0, ""},
+		{"successful dry run", []string{"git", "clean", "--dry-run"}, 0, ""},
+		{"failed JSON", []string{"my-skill", "--json"}, 2, "--json"},
+		{"failed dry run", []string{"git", "clean", "--dry-run"}, 2, "bashy adapt --dry-run"},
+		{"bashy commands", []string{"bashy", "commands", "--json"}, 2, ""},
+		{"bare commands", []string{"commands", "--json"}, 2, ""},
+		{"bare mcp", []string{"mcp", "tools", "--json"}, 2, ""},
+		{"bashy mcp tools", []string{"/some/bin/bashy", "mcp", "tools", "--json"}, 2, ""},
+		{"removed mutation hint", []string{"mkdir", "/opt/data"}, 2, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			n, buf := newTestNudger(t, true)
+			handler := n.afterExec(func(context.Context, []string) error {
+				if tc.status != 0 {
+					return interp.ExitStatus(tc.status)
+				}
+				return nil
+			})
+			_ = handler(context.Background(), tc.args)
+			if tc.want == "" && buf.Len() != 0 || tc.want != "" && !strings.Contains(buf.String(), tc.want) {
+				t.Fatalf("hint=%q, want %q", buf.String(), tc.want)
+			}
+		})
+	}
+}
+
+func TestNudgeCdOnceAcrossProcesses(t *testing.T) {
+	if os.Getenv("BASHY_TEST_CD_HINT") == "1" {
+		n := &nudger{mem: newMemory(), w: os.Stdout}
+		n.onAudit(interp.AuditEvent{IsBuiltin: true, Args: []string{"cd", "."}})
+		return
+	}
+	isolateHintState(t)
+	for i, session := range []string{"first", "first", "second"} {
+		cmd := exec.Command(os.Args[0], "-test.run=^TestNudgeCdOnceAcrossProcesses$")
+		cmd.Env = append(os.Environ(), "BASHY_TEST_CD_HINT=1", "CLAUDE_CODE_SESSION_ID="+session)
+		out, err := cmd.CombinedOutput()
+		if err != nil || strings.Contains(string(out), "bashy hint") != (i != 1) {
+			t.Fatalf("call %d: %v, %s", i, err, out)
+		}
 	}
 }
 

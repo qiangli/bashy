@@ -753,7 +753,7 @@ func dispatchWithContext(ctx context.Context) {
 			dispatchExit(code)
 		}
 		// Unread-mail hint (Sprint 321): every ordinary command surfaces the same
-		// stderr-only hint when unread mail waits — read-only, arrival-scoped.
+		// stderr-only hint when unread mail waits — read-only, session-scoped.
 		maybeHintUnreadMail(os.Args[1:])
 	}
 	// L2.5 (orchestrator channel): freshly created weave workspaces are
@@ -2070,19 +2070,14 @@ func wireExec(opts []interp.RunnerOption, posix bool, env []string, stdin io.Rea
 	if advisorEnabled() || hintsEnabled() {
 		a := newAdvisor()
 		if hintsEnabled() {
-			// One audit handler is installed (the option is last-wins), so the
-			// two proactive hinters that share the session memory are composed
-			// here: the nudger (legacy-tool → agentic counterpart) and the inbox
-			// reader hint (board-reading commands → `bashy inbox`).
-			// The live adoption tally observes first, so a command is checked
-			// against the previous call's hints before it can show its own.
+			// Observe the previous call's hints before this command can emit
+			// its own. Only builtin navigation uses the pre-execution event.
 			nd := newNudger(a.mem)
-			ih := newInboxHinter(a.mem)
+			mws = append(mws, nd.afterExec)
 			live := processAdoption()
 			opts = append(opts, interp.WithAuditHandler(func(ev interp.AuditEvent) {
 				live.observe(ev.Args, ev.IsBuiltin)
 				nd.onAudit(ev)
-				ih.onAudit(ev)
 			}))
 		}
 		if advisorEnabled() {

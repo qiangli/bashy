@@ -224,7 +224,7 @@ func TestDeclaredNudgeRows(t *testing.T) {
 		{[]string{"git", "status", "--json"}, "bashy adapter list"},
 		{[]string{"git", "clean", "--dry-run"}, "bashy adapt --dry-run"},
 		{[]string{"rm", "-r", "/tmp/foo"}, ""},
-		{[]string{"rm", "-r", "/opt/data"}, "--dry-run"},
+		{[]string{"rm", "-r", "/opt/data"}, ""},
 	}
 	for _, tc := range cases {
 		got := SuggestDeclared(tc.args, false)

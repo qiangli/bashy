@@ -5,6 +5,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/qiangli/yoke/pkg/atlas"
 	"github.com/qiangli/yoke/pkg/fleet"
 )
 
@@ -19,36 +20,36 @@ type DeclaredNudgeRow struct {
 }
 
 // declaredNudgeRows is generated from the vocabulary. Failure-path rows fire
-// only after a foreign command rejects a common option; improvisation-path rows
-// fire on argv shape alone. Budget: one hint per tool per session.
+// describe common-option alternatives. The caller checks the exit status
+// before using any row. Budget: one hint per tool per session.
 var declaredNudgeRows = []DeclaredNudgeRow{
 	{
 		When: "failure: foreign command rejects --json, an adapter covers it",
 		Match: func(args []string, _ bool) bool {
 			return containsArg(args, "--json") && isForeignCommand(args[0]) && adaptCovers(args, "--json")
 		},
-		Suggest: "that command does not support --json directly — an adapter covers it: try `bashy adapt --json -- CMD`.",
+		Suggest: "if the command rejected --json, an adapter covers it: try `bashy adapt --json -- CMD`.",
 	},
 	{
 		When: "failure: foreign command rejects --json, no adapter covers it",
 		Match: func(args []string, _ bool) bool {
 			return containsArg(args, "--json") && isForeignCommand(args[0])
 		},
-		Suggest: "that command does not support --json directly, and no adapter covers it — `bashy adapter list` shows covered commands (add one with `bashy adapter add`); otherwise run it without --json.",
+		Suggest: "if the command rejected --json and needs an adapter, `bashy adapter list` shows covered commands (add one with `bashy adapter add`); otherwise run it without --json.",
 	},
 	{
 		When: "failure: foreign command rejects --dry-run, an adapter covers it",
 		Match: func(args []string, _ bool) bool {
 			return containsArg(args, "--dry-run") && isForeignCommand(args[0]) && adaptCovers(args, "--dry-run")
 		},
-		Suggest: "that command does not support --dry-run — an adapter covers a preview for it: try `bashy adapt --dry-run -- CMD`.",
+		Suggest: "if the command rejected --dry-run, an adapter covers a preview for it: try `bashy adapt --dry-run -- CMD`.",
 	},
 	{
 		When: "failure: foreign command rejects --dry-run, no adapter covers it",
 		Match: func(args []string, _ bool) bool {
 			return containsArg(args, "--dry-run") && isForeignCommand(args[0])
 		},
-		Suggest: "that command does not support --dry-run, and no adapter covers a preview for it — `bashy adapter list` shows covered commands, or check `bashy help common-options`; otherwise run it without --dry-run.",
+		Suggest: "if the command rejected --dry-run and needs a preview, `bashy adapter list` shows covered commands, or check `bashy help common-options`; otherwise run it without --dry-run.",
 	},
 	{
 		When: "improvisation: python yaml / yq / pdftotext",
@@ -79,22 +80,6 @@ var declaredNudgeRows = []DeclaredNudgeRow{
 		},
 		Suggest: "to list any archive/container uniformly, use `lens -t listing FILE` instead of tar -t / unzip -l.",
 	},
-	{
-		When: "improvisation: mutating coreutils outside workspace",
-		Match: func(args []string, _ bool) bool {
-			if !isMutatingCoreutils(args[0]) {
-				return false
-			}
-			// Heuristic: path outside workspace (contains "/" and not relative-only)
-			for _, a := range args[1:] {
-				if strings.HasPrefix(a, "/") && !strings.HasPrefix(a, "/tmp") {
-					return true
-				}
-			}
-			return false
-		},
-		Suggest: "mutating outside the workspace — preview first with `--dry-run` (e.g. `rm -r build --dry-run`).",
-	},
 }
 
 func containsArg(args []string, want string) bool {
@@ -116,25 +101,16 @@ func containsSubstring(args []string, sub string) bool {
 }
 
 func isForeignCommand(name string) bool {
-	// Foreign = not a bashy-owned cobra verb and not a coreutils applet.
-	// Approximate by checking atlas/cobra verb list; unknown => foreign.
-	verbs, _, _ := commandsCatalog()
-	for _, v := range verbs {
-		if v == name {
-			return false
-		}
+	if isBashyExecutable(name) || name == bashySelfPath() {
+		return false
 	}
-	// Also treat git, docker, kubectl, tar, unzip, rsync, make, apt as foreign curated.
-	foreignCurated := map[string]bool{"git": true, "docker": true, "kubectl": true, "tar": true, "unzip": true, "rsync": true, "make": true, "apt": true, "ps": true, "df": true}
-	if foreignCurated[name] {
-		return true
+	// Bare native verbs and applets own their interfaces. Managed
+	// passthroughs and an explicit path to an external tool remain eligible.
+	if entry, ok := atlas.Lookup(name); ok {
+		return entry.Origin == atlas.OriginExternal
 	}
-	return true // default: hint for unknown foreign, no harm if later filtered
-}
-
-func isMutatingCoreutils(name string) bool {
-	mutators := map[string]bool{"rm": true, "mv": true, "cp": true, "ln": true, "chmod": true, "chown": true, "touch": true, "mkdir": true, "rmdir": true, "truncate": true, "install": true}
-	return mutators[name]
+	_, registered := registeredLookup(name)
+	return !registered
 }
 
 // hintAdapters caches the adapter catalog for hint matching: adapt only
