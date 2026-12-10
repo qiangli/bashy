@@ -55,7 +55,6 @@ import (
 	"github.com/qiangli/yoke/pkg/pair"
 	"github.com/qiangli/yoke/pkg/policy/coord"
 	"github.com/qiangli/yoke/pkg/principal"
-	"github.com/qiangli/yoke/pkg/resources"
 	"github.com/qiangli/yoke/pkg/sdlc"
 	"github.com/qiangli/yoke/pkg/search"
 	"github.com/qiangli/yoke/pkg/secrets"
@@ -131,7 +130,7 @@ func cobraVerb(name string) *cobra.Command {
 	case "paired-host":
 		return newPairedHostCmd()
 	case "resource", "resources":
-		return resources.NewCommand()
+		return newBashyResourcesCmd()
 	case "lexicon":
 		return newLexiconCmd()
 	case "define":

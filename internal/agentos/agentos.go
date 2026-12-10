@@ -79,7 +79,6 @@ import (
 	"github.com/qiangli/yoke/pkg/policy/coord"
 	"github.com/qiangli/yoke/pkg/principal"
 	"github.com/qiangli/yoke/pkg/recommend"
-	"github.com/qiangli/yoke/pkg/resources"
 	"github.com/qiangli/yoke/pkg/role/meetroom"
 	"github.com/qiangli/yoke/pkg/room"
 	coreskills "github.com/qiangli/yoke/pkg/skills"
@@ -912,9 +911,11 @@ Go source also accepts --go-file, --go-test-file, --go-xtest-file,
 		folder, entry, _ := lookupAdaptedVerb(os.Args[1])
 		dispatchExit(runCommandAdapter(folder, entry, os.Args[1], os.Args[2:]))
 	case "resource", "resources":
-		if shouldRunOfflineOrInproc(os.Args[2:]) {
+		// `temp` is bashy's own subcommand (the steward temp-prune report);
+		// the yoke adapter does not carry it.
+		if shouldRunOfflineOrInproc(os.Args[2:]) || (len(os.Args) > 2 && os.Args[2] == "temp") {
 			clearAdapterTrampolineEnv()
-			rcmd := resources.NewCommand()
+			rcmd := newBashyResourcesCmd()
 			setCobraArgs(rcmd, os.Args[2:])
 			if err := rcmd.Execute(); err != nil {
 				fmt.Fprintln(os.Stderr, "bashy resource:", err)

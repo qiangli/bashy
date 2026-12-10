@@ -36,6 +36,9 @@ var (
 	stewardDuties = []stewardDuty{
 		{Name: "wakeup", Interval: time.Minute, Timeout: 2 * time.Minute, Effects: []string{atlas.EffRead}},
 		{Name: "health", Interval: 24 * time.Hour, Timeout: 2 * time.Minute, Effects: []string{atlas.EffRead, atlas.EffNet}},
+		// Removes go-build*/test-home trees idle for a day from the system
+		// temp folder (temp_prune.go); report: `bashy resource temp`.
+		{Name: "temp-prune", Interval: time.Hour, Timeout: 10 * time.Minute, Effects: []string{atlas.EffRead, atlas.EffWrite}},
 	}
 	executeStewardDuty = runStewardDuty
 )
@@ -110,6 +113,8 @@ func watchStewardDuties(ctx context.Context, errW io.Writer, duties []stewardDut
 		switch duty.Name {
 		case "wakeup", "health":
 			return stewardMaintenance(ctx, dir, errW, duty.Name)
+		case "temp-prune":
+			return stewardTempPrune(ctx, errW)
 		default:
 			return executeStewardDuty(ctx, duty)
 		}
