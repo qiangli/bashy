@@ -229,15 +229,6 @@ func main() {
 	// outpost signs for it, so each caller reaches an app as its facet. Each
 	// app's site MCP is its own mount.
 	run("outpost", "apps", "add", "apps", "--url", "http://"+console, "--require-login", "--trust-cloud-identity")
-	// The console reads the secret outpost signs its mount with from
-	// service_sso, as when the console is installed as the outpost service.
-	secret := strings.TrimSpace(lastLine(run("outpost", "apps", "secret", "apps")))
-	var conf map[string]any
-	raw, _ = os.ReadFile(cfg)
-	check(json.Unmarshal(raw, &conf) == nil && secret != "", "outpost config and the console mount's secret read")
-	conf["service_sso"] = map[string]string{"apps": secret}
-	raw, _ = json.Marshal(conf)
-	check(os.WriteFile(cfg, raw, 0o600) == nil, "the console's mount secret recorded as service_sso")
 	start("bashy", "app", "serve", "--port", "22749")
 	ready(console)
 	for app, port := range mcpPorts {
@@ -247,6 +238,17 @@ func main() {
 			"--site-app", app, "--listen", "127.0.0.1:"+port)
 		ready("127.0.0.1:" + port)
 	}
+	// The console reads the secret outpost signs its mount with from
+	// service_sso, as when the console is installed as the outpost service.
+	secret := strings.TrimSpace(lastLine(run("outpost", "apps", "secret", "apps")))
+	var conf map[string]any
+	raw, _ = os.ReadFile(cfg)
+	check(json.Unmarshal(raw, &conf) == nil && secret != "", "outpost config and the console mount's secret read")
+	conf["service_sso"] = map[string]string{"apps": secret}
+	raw, _ = json.Marshal(conf)
+	check(os.WriteFile(cfg, raw, 0o600) == nil, "the console's mount secret recorded as service_sso")
+	after, _ := os.ReadFile(cfg)
+	check(strings.Contains(string(after), "service_sso"), "service_sso survives in the outpost config")
 
 	// Diagnostics: who the console thinks each caller is.
 	for _, u := range []string{owner, member} {
