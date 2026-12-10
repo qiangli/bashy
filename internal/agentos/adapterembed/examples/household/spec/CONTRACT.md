@@ -30,7 +30,7 @@ private app:
 ## Verbs
 
 The verb set is exactly:
-- `install`, `source`;
+- `install`, `source`, and `report TEXT [--kind bug|feature]`;
 - `show`, `list KIND`, `today`;
 - `shop`, `chores`, `events` and `notes`, each with `list`, `add`, `update`,
   `done` (shop and chores), `remove` and `clear` (shop).
@@ -224,6 +224,14 @@ An unknown verb is refused.
 $ bashy household bogus --url http://127.0.0.1:18193
 ```
 exit: 1
+
+### H-26
+Any caller reports a problem or a wish with `report`: it is filed in the owner's issue list for the app (on the owner's machine directly; from another host through the app's site MCP).
+```console
+$ BASHY_HOME=./.contract-home bashy household report "The household page is slow" --url http://127.0.0.1:18193 >/dev/null && BASHY_HOME=./.contract-home bashy todo list --app household --all --json | bashy jq -c 'select(.t == "node") | .attrs | {kind, title}'
+{"kind":"bug","title":"The household page is slow"}
+```
+exit: 0
 
 ### H-25
 Stop the server.

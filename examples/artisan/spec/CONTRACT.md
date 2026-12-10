@@ -31,7 +31,7 @@ starter bar of the kb runbook `create-a-shapeable-app-from-a-brief`:
 ## Verbs
 
 The verb set is exactly:
-- `install`, `source`;
+- `install`, `source`, and `report TEXT [--kind bug|feature]`;
 - `profile`, `options [set|clear]`, `list KIND`, `today`;
 - `request`, `follow`;
 - `requests`, `followers`, `close`, `update`, `remove KIND ID`.
@@ -231,6 +231,14 @@ An unknown verb is refused.
 $ bashy artisan bogus --url http://127.0.0.1:18191
 ```
 exit: 1
+
+### A-27
+Any caller reports a problem or a wish with `report`: it is filed in the owner's issue list for the app (on the owner's machine directly; from another host through the app's site MCP).
+```console
+$ BASHY_HOME=./.contract-home bashy artisan report "The artisan page is slow" --url http://127.0.0.1:18191 >/dev/null && BASHY_HOME=./.contract-home bashy todo list --app artisan --all --json | bashy jq -c 'select(.t == "node") | .attrs | {kind, title}'
+{"kind":"bug","title":"The artisan page is slow"}
+```
+exit: 0
 
 ### A-26
 Stop the server.

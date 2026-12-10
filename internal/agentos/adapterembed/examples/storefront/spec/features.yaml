@@ -54,3 +54,9 @@
   intent: An unknown verb or kind is refused with exit 1.
   acceptance:
     - S-22 refuses an unknown kind and S-23 an unknown verb.
+- id: report-intake
+  effort: 1
+  status: verified
+  intent: Any caller files a problem or wish into the owner's issue list for the app; the feedback loop picks it up.
+  acceptance:
+    - S-25 files a report and lists it in the app's issue list.

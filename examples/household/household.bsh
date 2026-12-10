@@ -52,7 +52,7 @@ files=(README.md household.bsh go.mod shaped.json site.json starter.yaml spec/da
 url=
 app=${HOUSEHOLD_APP:-household}
 as=${HOUSEHOLD_MEMBER:-}
-json= id= qty= who= every= due= date= time= note=
+json= report_kind= id= qty= who= every= due= date= time= note=
 args=()
 value() { [ "$#" -ge 2 ] || fail "Give $1 a value. Run bashy household --help for the verbs."; }
 while [ "$#" -gt 0 ]; do
@@ -261,15 +261,31 @@ case "${1:-help}" in
         ;;
     report)
         # Feedback from any caller, producer or consumer, goes to the owner's
-        # issue list for this app (deduplicated by text; triage picks it up).
-        # bashy feedback off turns it off for this host.
+        # issue list for this app, deduplicated by its text. On the owner's
+        # machine (a loopback URL) it is filed directly; from another host it
+        # goes through the owner's site MCP (site_request), which files it
+        # with the caller's tier and keeps a reply reference.
         [ -n "${2:-}" ] || fail "Say what went wrong or what you wish for, as in bashy household report \"The booking page is slow\" [--kind bug|feature]."
         rkind=${report_kind:-bug}
         [[ $rkind =~ ^(bug|feature)$ ]] || fail "Use --kind bug or --kind feature."
-        facet=$( (get /today.json) 2>/dev/null | "$runner" jq -r '.facet // empty' 2>/dev/null)
-        case "$facet" in owner|member|visitor) ;; "") facet=visitor ;; *) facet=member ;; esac
-        "$runner" feedback request "${*:2}" --app "$app" --kind "$rkind" --tier "$facet" --source "household" ||
-            fail "The report was not filed. Check bashy feedback status, then retry."
+        text="${*:2}"
+        if [[ $url =~ ^https?://(127\.0\.0\.1|localhost|\[::1\])(:[0-9]+)?(/|$) ]]; then
+            facet=$( (get /today.json) 2>/dev/null | "$runner" jq -r '.facet // empty' 2>/dev/null)
+            case "$facet" in owner|member|visitor) ;; "") facet=visitor ;; *) facet=member ;; esac
+            out=$("$runner" feedback request --app "$app" --kind "$rkind" --tier "$facet" --source "household" -- "$text" 2>&1)
+            rstatus=$?
+            id=$(printf '%s\n' "$out" | grep -oE 'fb-[0-9a-f]{12}' | head -1)
+            [ -n "$id" ] || fail "The report was not filed: ${out:-no answer}. Check bashy feedback status, then retry."
+            printf '%s\n' "$id"
+            [ "$rstatus" -eq 0 ] || printf 'household: filed as %s, but triage routing failed: %s\n' "$id" "$out" >&2
+        else
+            body=$("$runner" jq -cn --arg q "$text" --arg k "$rkind" '{jsonrpc: "2.0", id: 1, method: "tools/call", params: {name: "site_request", arguments: {question: $q, kind: $k, page: "/"}}}')
+            out=$("$runner" fetch --json=false -f -X POST -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' -H 'MCP-Protocol-Version: 2025-06-18' -d "$body" "$url/mcp" 2>/dev/null) ||
+                fail "The owner's app at $url did not take the report (no site MCP at $url/mcp). Ask the owner through bashy chat, or report on the owner's machine with bashy household report."
+            ref=$(printf '%s\n' "$out" | sed -n 's/^data: //p; /^{/p' | "$runner" jq -r '.result.structuredContent.request_ref // empty' 2>/dev/null | head -1)
+            [ -n "$ref" ] || fail "The owner's app at $url refused the report: $out"
+            printf '%s\n' "$ref"
+        fi
         ;;
     *)
         fail "Unknown verb $1. Run bashy household --help for the verbs."

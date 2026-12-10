@@ -31,6 +31,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 )
@@ -46,12 +47,17 @@ func Payload(title, text string) (string, error) {
 }
 
 // Post sends the payload to the webhook and returns the HTTP status.
-func Post(url, payload string) (int, error) {
-	if !strings.HasPrefix(url, "https://") && !strings.HasPrefix(url, "http://127.0.0.1") && !strings.HasPrefix(url, "http://localhost") {
-		return 0, fmt.Errorf("the webhook must be https (or loopback for a test fake), got %q", url)
+func Post(hook, payload string) (int, error) {
+	u, err := url.Parse(hook)
+	if err != nil || u.User != nil {
+		return 0, fmt.Errorf("the webhook is not a plain URL: %q", hook)
+	}
+	loopback := u.Hostname() == "127.0.0.1" || u.Hostname() == "::1" || u.Hostname() == "localhost"
+	if u.Scheme != "https" && !(u.Scheme == "http" && loopback) {
+		return 0, fmt.Errorf("the webhook must be https (or http on loopback for a test fake), got %q", hook)
 	}
 	c := &http.Client{Timeout: 10 * time.Second}
-	resp, err := c.Post(url, "application/json", bytes.NewBufferString(payload))
+	resp, err := c.Post(hook, "application/json", bytes.NewBufferString(payload))
 	if err != nil {
 		return 0, err
 	}
@@ -77,10 +83,13 @@ while [ "$#" -gt 0 ]; do
 done
 [ -n "$text" ] || fail 'Give --text, as in bashy club-notify --title "Riverside Runners" --text "Route changed".' 2
 payload := go.Payload(title, text)
+[ "$?" -eq 0 ] && [ -n "$payload" ] || fail "Could not build the message." 1
 if [ -n "$dry" ]; then
     printf '{"schema":"bashy-club-notify-v1","status":"dry-run","payload":%s}\n' "$payload"
     exit 0
 fi
 [ -n "$webhook" ] || fail 'Set CLUB_NOTIFY_WEBHOOK (or pass --webhook) to your team chat incoming-webhook URL; preview without one with --dry-run.' 2
 code := go.Post(webhook, payload)
+[ "$?" -eq 0 ] || fail "The webhook did not take the message (unreachable, refused or not https). Check CLUB_NOTIFY_WEBHOOK, or preview with --dry-run." 1
+[ -n "$code" ] || fail "The webhook did not answer. Check CLUB_NOTIFY_WEBHOOK, or preview with --dry-run." 1
 printf '{"schema":"bashy-club-notify-v1","status":"sent","http_status":%s}\n' "$code"

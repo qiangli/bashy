@@ -35,7 +35,7 @@ DIR`). It checks the starter bar of the kb runbook
 ## Verbs
 
 The verb set is exactly:
-- `install`, `source`;
+- `install`, `source`, and `report TEXT [--kind bug|feature]`;
 - `profile`, `slots`, `options [set|clear]`, `list KIND`, `today`;
 - `book`, `inquire`;
 - `requests`, `confirm`, `decline`, `done`, `update KIND ID`,
@@ -221,6 +221,14 @@ An unknown verb is refused.
 $ bashy professional bogus --url http://127.0.0.1:18192
 ```
 exit: 1
+
+### P-25
+Any caller reports a problem or a wish with `report`: it is filed in the owner's issue list for the app (on the owner's machine directly; from another host through the app's site MCP).
+```console
+$ BASHY_HOME=./.contract-home bashy professional report "The professional page is slow" --url http://127.0.0.1:18192 >/dev/null && BASHY_HOME=./.contract-home bashy todo list --app professional --all --json | bashy jq -c 'select(.t == "node") | .attrs | {kind, title}'
+{"kind":"bug","title":"The professional page is slow"}
+```
+exit: 0
 
 ### P-24
 Stop the server.

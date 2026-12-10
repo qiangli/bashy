@@ -33,7 +33,7 @@ starter bar of the kb runbook `create-a-shapeable-app-from-a-brief`:
 ## Verbs
 
 The verb set is exactly:
-- `install`, `source`;
+- `install`, `source`, and `report TEXT [--kind bug|feature]`;
 - `catalog`, `options [set|clear]`, `list KIND`, `today`;
 - `order`, `book`;
 - `orders`, `bookings`, `close`, `remove KIND ID`.
@@ -218,6 +218,14 @@ An unknown verb is refused.
 $ bashy storefront bogus --url http://127.0.0.1:18190
 ```
 exit: 1
+
+### S-25
+Any caller reports a problem or a wish with `report`: it is filed in the owner's issue list for the app (on the owner's machine directly; from another host through the app's site MCP).
+```console
+$ BASHY_HOME=./.contract-home bashy storefront report "The storefront page is slow" --url http://127.0.0.1:18190 >/dev/null && BASHY_HOME=./.contract-home bashy todo list --app storefront --all --json | bashy jq -c 'select(.t == "node") | .attrs | {kind, title}'
+{"kind":"bug","title":"The storefront page is slow"}
+```
+exit: 0
 
 ### S-24
 Stop the server.

@@ -32,7 +32,7 @@ bar of the kb runbook `create-a-shapeable-app-from-a-brief`:
 ## Verbs
 
 The verb set is exactly:
-- `install`, `source`;
+- `install`, `source`, and `report TEXT [--kind bug|feature]`;
 - `show`, `events`, `options [set|clear]`, `list KIND`, `today`;
 - `join`, `rsvp`;
 - `organizer`;
@@ -245,20 +245,23 @@ exit: 0
 ### C-33
 A third party through a registered command: `announcement add --notify` hands the text to `club-notify`, whose Bash# Go fence posts it to the team-chat webhook (a local fake here).
 ```console
-$ (go run spec/fakes/webhook.go -addr 127.0.0.1:18195 -out .contract-webhook.json >/dev/null 2>&1 & echo $! >.contract-webhook.pid); for i in $(seq 1 100); do curl -s -o /dev/null http://127.0.0.1:18195/ && break; sleep 0.2; done; CLUB_PASSCODE=pass1 CLUB_NOTIFY_WEBHOOK=http://127.0.0.1:18195/hook bashy club announcement add "Track night moved" --id a2 --notify --url http://127.0.0.1:18194 >/dev/null 2>&1; cat .contract-webhook.json; kill $(cat .contract-webhook.pid) 2>/dev/null; pkill -f "webhook -addr 127.0.0.1:18195" 2>/dev/null; rm -f .contract-webhook.pid
+$ GOWORK=off go build -o .contract-webhook spec/fakes/webhook.go && (./.contract-webhook -addr 127.0.0.1:18195 -out .contract-webhook.json >/dev/null 2>&1 & echo $! >.contract-webhook.pid); for i in $(seq 1 100); do curl -s -o /dev/null http://127.0.0.1:18195/ && break; sleep 0.2; done; CLUB_PASSCODE=pass1 CLUB_NOTIFY_WEBHOOK=http://127.0.0.1:18195/hook bashy club announcement add "Track night moved" --id a2 --notify --url http://127.0.0.1:18194 >/dev/null 2>&1; cat .contract-webhook.json; kill $(cat .contract-webhook.pid) 2>/dev/null; rm -f .contract-webhook.pid .contract-webhook
 {"text":"*Riverside Morning Runners*: Track night moved"}
 ```
 exit: 0
 
 ### C-34
-Without a webhook the announcement is still made, and the notify failure is loud: exit 1 with how to fix it.
+Without a webhook the announcement is still made, and the notify failure is loud: the add exits 1 naming the fix, and the announcement is there.
 ```console
-$ CLUB_PASSCODE=pass1 bashy club announcement add "Spare shoes at the boathouse" --id a3 --notify --url http://127.0.0.1:18194
+$ CLUB_PASSCODE=pass1 env -u CLUB_NOTIFY_WEBHOOK bashy club announcement add "Spare shoes at the boathouse" --id a3 --notify --url http://127.0.0.1:18194 >/dev/null 2>.contract-notify.err; echo "exit $?"; grep -c "did not deliver it" .contract-notify.err; bashy club show --url http://127.0.0.1:18194 --json | bashy jq -r '[.announcements[].id] | index("a3") != null'; rm -f .contract-notify.err
+exit 1
+1
+true
 ```
-exit: 1
+exit: 0
 
 ### C-35
-Any caller reports a problem or a wish with `report`: it is filed in the owner's issue list for the app, deduplicated by its text, with the caller's tier (the feedback loop's intake, on by default; `bashy feedback off` turns it off on a host).
+Any caller reports a problem or a wish with `report`: it is filed in the owner's issue list for the app, deduplicated by its text, with the caller's tier (the feedback loop's intake; from another host the same verb reaches the owner through the app's site MCP).
 ```console
 $ BASHY_HOME=./.contract-home bashy club report "RSVP page is slow" --url http://127.0.0.1:18194 && BASHY_HOME=./.contract-home bashy todo list --app club --all --json | bashy jq -c 'select(.t == "node") | .attrs | {id, kind, title}'
 fb-42c83f74b3c5

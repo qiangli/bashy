@@ -55,3 +55,9 @@
   intent: An unknown verb or kind is refused with exit 1.
   acceptance:
     - A-24 refuses an unknown kind and A-25 an unknown verb.
+- id: report-intake
+  effort: 1
+  status: verified
+  intent: Any caller files a problem or wish into the owner's issue list for the app; the feedback loop picks it up.
+  acceptance:
+    - A-27 files a report and lists it in the app's issue list.
