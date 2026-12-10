@@ -4,7 +4,7 @@ go 1.27.0
 
 toolchain go1.27.4
 
-require github.com/qiangli/yoke v0.0.0-20261210010823-131464e79c15
+require github.com/qiangli/yoke v0.0.0-20261210081730-0cd6d2207de8
 
 require (
 	contrib.go.opencensus.io/exporter/prometheus v0.4.2 // indirect
