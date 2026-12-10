@@ -395,6 +395,10 @@ func main() {
 		renamed = doc(body)["name"] == "Riverside Runners"
 		time.Sleep(300 * time.Millisecond)
 	}
+	if !renamed {
+		_, ob := as(owner, "GET", "/app/apps/club/club.json", "", nil)
+		fmt.Printf("names (diagnostic): member=%v owner=%v\n", doc(body)["name"], doc(ob)["name"])
+	}
 	check(renamed, "the shaped club serves the new name to the member")
 	fmt.Println(pass)
 }
