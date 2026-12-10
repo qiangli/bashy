@@ -11,7 +11,9 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"os/exec"
 	"os/signal"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -242,6 +244,11 @@ func dispatchMCP(args []string) int {
 		fmt.Fprintln(os.Stderr, "bashy mcp: --site-outpost-app names a site identity; retry with --tools site --transport http --outpost --site-app APP")
 		return 2
 	}
+	// Agents register the server by absolute path (mcpServerCommand), so the
+	// server can run in a session whose PATH never contained the install dir.
+	// Children inherit this process's environment, so make bashy resolvable by
+	// name here, once, for every exec surface the server offers.
+	mcpEnsureSelfOnPath()
 	if profile == "site" {
 		if outpost && siteApp == "" {
 			fmt.Fprintln(os.Stderr, "bashy mcp: --outpost with --tools site needs --site-app APP (the app whose stamp is verified)")
@@ -332,6 +339,51 @@ func dispatchMCP(args []string) int {
 		return 1
 	}
 	return 0
+}
+
+// mcpSelfBinDir is the directory of the running binary when it holds a bashy
+// executable, else "". The path is NOT resolved through symlinks: the dir as
+// invoked is what the agent registered, and when bashy lives there under a
+// link name (or as the siglaunch `bashy` launcher next to `bashy.real`) that
+// dir is exactly what makes `bashy` resolvable. An embedder that linked this
+// package into another program has no bashy beside it and gets "".
+func mcpSelfBinDir() string {
+	exe, err := mcpSelfExecutable()
+	if err != nil || exe == "" {
+		return ""
+	}
+	dir := filepath.Dir(exe)
+	if dir == "" || dir == "." {
+		return ""
+	}
+	for _, name := range []string{"bashy", "bashy.exe"} {
+		if info, err := os.Stat(filepath.Join(dir, name)); err == nil && info.Mode().IsRegular() {
+			return dir
+		}
+	}
+	return ""
+}
+
+// mcpEnsureSelfOnPath makes the running bashy resolvable by name to every
+// child `bashy mcp serve` starts — a shell_open session (which copies
+// os.Environ()), run_tool, a direct tool, the bashy script tool — so a script
+// that runs `bashy inspect context --json` does not exit 127 when the server
+// was registered by absolute path (the normal registration: mcpServerCommand)
+// and bashy is absent from the client's PATH. The install dir is prepended
+// only when PATH cannot already resolve bashy, so a PATH that works keeps its
+// exact search order.
+func mcpEnsureSelfOnPath() {
+	if _, err := exec.LookPath("bashy"); err == nil {
+		return
+	}
+	dir := mcpSelfBinDir()
+	if dir == "" {
+		return
+	}
+	if path := os.Getenv("PATH"); path != "" {
+		dir += string(os.PathListSeparator) + path
+	}
+	_ = os.Setenv("PATH", dir)
 }
 
 // dispatchMCPTools answers `bashy mcp tools [--tools PROFILE] [--json]`:
