@@ -1071,6 +1071,8 @@ github.com/qiangli/bonsai v0.0.0-20261123172747-32d78887eb27 h1:4UJW3ptFwsnBqdW3
 github.com/qiangli/bonsai v0.0.0-20261123172747-32d78887eb27/go.mod h1:2j+PlaUVQ2sMH7s+RrtS3M/0Sq1nnV0qLk6QuEPgoFg=
 github.com/qiangli/coreutils v0.0.0-20261209074320-7b202670f63a h1:r4m+t5ziAglprYMNKPAmYuLBa0XmDPYBPwwzDv+KeZw=
 github.com/qiangli/coreutils v0.0.0-20261209074320-7b202670f63a/go.mod h1:mwOuoyoyP3p2M+svfM4m2P8uSZGWBh8YI8rVL4Y0xM4=
+github.com/qiangli/coreutils v0.0.0-20261210014501-2daaaa06d4f5 h1:MSmDiRgzkLxLclgGPp0+GQsCP/gCg/S+6KPUSwjl3Mk=
+github.com/qiangli/coreutils v0.0.0-20261210014501-2daaaa06d4f5/go.mod h1:mwOuoyoyP3p2M+svfM4m2P8uSZGWBh8YI8rVL4Y0xM4=
 github.com/qiangli/coreutils/third_party/goawk v0.0.0-20261209074320-7b202670f63a h1:mMMuRJJodTb4hYrvq+imuRuZkbfFE+cDWUT04ugKPDs=
 github.com/qiangli/coreutils/third_party/goawk v0.0.0-20261209074320-7b202670f63a/go.mod h1:Le6Thtg9hV79moxaF31tDROc0yQkfq2btRlA/a1l9ys=
 github.com/qiangli/filebrowser-quantum/backend v0.0.0-20261115042727-40f3c84d55a9 h1:r3yAoKYW6qO97U7/lS/z1Q5WSGU8EcdvGsUV7qT8oaA=

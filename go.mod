@@ -102,7 +102,7 @@ require (
 	github.com/pkg/sftp v1.13.10
 	github.com/qiangli/bash v0.0.0-20261204231255-9b47c19eda73
 	github.com/qiangli/bashy/yoke v0.0.0
-	github.com/qiangli/coreutils v0.0.0-20261209074320-7b202670f63a
+	github.com/qiangli/coreutils v0.0.0-20261210014501-2daaaa06d4f5
 	github.com/qiangli/ycode v0.3.1-dev.0.20261209095847-4d26ff429722
 	github.com/qiangli/ycode/examples/genie v0.0.0
 	github.com/qiangli/yoke v0.0.0-20261210010823-131464e79c15
