@@ -14,6 +14,7 @@ import (
 	"io"
 	"net/url"
 	"os"
+	"os/exec"
 	"strconv"
 	"strings"
 
@@ -98,9 +99,28 @@ func RunCobraArgs(cmd *cobra.Command, args []string, errPrefix string, exitCode 
 		}
 		cmd.SetArgs(out)
 	}
+	// Cobra would print a diagnostic before returning the child's wait result.
+	// Silence only a direct exit from the tool, keeping startup and setup errors.
+	if run := cmd.RunE; run != nil {
+		silenceErrors, silenceUsage := cmd.SilenceErrors, cmd.SilenceUsage
+		defer func() {
+			cmd.RunE = run
+			cmd.SilenceErrors, cmd.SilenceUsage = silenceErrors, silenceUsage
+		}()
+		cmd.RunE = func(c *cobra.Command, args []string) error {
+			err := run(c, args)
+			if _, ok := err.(*exec.ExitError); ok {
+				c.SilenceErrors, c.SilenceUsage = true, true
+			}
+			return err
+		}
+	}
 	err := cmd.Execute()
 	if err == nil {
 		return 0
+	}
+	if _, ok := err.(*exec.ExitError); ok {
+		return ChildExitStatus(err)
 	}
 	if errPrefix != "" {
 		fmt.Fprintln(os.Stderr, errPrefix, err)

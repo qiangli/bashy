@@ -1407,12 +1407,7 @@ Go source also accepts --go-file, --go-test-file, --go-xtest-file,
 			if !artifact.IsSealed("") {
 				applyAllProxyFallback()
 			}
-			cmd := gotoolchain.NewGoCmd()
-			setCobraArgs(cmd, os.Args[2:])
-			if err := cmd.Execute(); err != nil {
-				dispatchExit(1)
-			}
-			dispatchExit(0)
+			dispatchExit(runExternalCobra(gotoolchain.NewGoCmd(), os.Args[2:]))
 		}
 		dispatchExit(runCommandAdapter("toolchain", "go", os.Args[1], os.Args[2:]))
 	case "cmake", "clang", "zig", "node", "npm", "npx", "pnpm", "yarn", "python", "pip", "uv", "mise", "cargo", "rustc", "rustup", "rust", "pwsh", "curl":
@@ -1501,12 +1496,7 @@ Go source also accepts --go-file, --go-test-file, --go-xtest-file,
 	// Declarative managed-external registry (tier-5/6 client CLIs). A registry
 	// verb self-provisions (download → verify → cache → exec) and passes through.
 	if e, ok := registry.Lookup(os.Args[1]); ok {
-		cmd := e.NewCmd()
-		setCobraArgs(cmd, os.Args[2:])
-		if err := cmd.Execute(); err != nil {
-			dispatchExit(1)
-		}
-		dispatchExit(0)
+		dispatchExit(runExternalCobra(e.NewCmd(), os.Args[2:]))
 	}
 	// The registered-command ring (`bashy commands add`): the operator's own
 	// front-door verbs, consulted after everything bashy ships and before the

@@ -4,6 +4,9 @@ go 1.27.0
 
 toolchain go1.27.4
 
+// Adapter wrappers watch this file for rebuilds. Invalidate cached binaries
+// built before the shared runner preserved child exit statuses.
+
 require (
 	dario.cat/mergo v1.0.2 // indirect
 	github.com/BurntSushi/toml v1.6.0 // indirect
