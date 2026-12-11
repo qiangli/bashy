@@ -18,6 +18,8 @@ import (
 	"testing"
 	"time"
 
+	gogit "github.com/go-git/go-git/v5"
+	"github.com/go-git/go-git/v5/plumbing/object"
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
 	yokemcp "github.com/qiangli/yoke/mcp"
 	"github.com/qiangli/yoke/pkg/atlas"
@@ -394,6 +396,22 @@ func TestGatewayMemberApproveFilesOwnerRequest(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(source, "shaped.json"), []byte(`{"scopes":{"approve":{"circles":["contractor"],"groups":["approvers"]},"shape":{"circles":["contractor"],"groups":["support"]}}}`), 0600); err != nil {
 		t.Fatal(err)
 	}
+	// The source is a real repository, as an app's source always is, so the
+	// service can report the live version before and after.
+	repo, err := gogit.PlainInit(source, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wt, err := repo.Worktree()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := wt.Add("shaped.json"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := wt.Commit("base", &gogit.CommitOptions{Author: &object.Signature{Name: "Example", Email: "example@example.invalid", When: time.Now()}}); err != nil {
+		t.Fatal(err)
+	}
 	oldLookup, oldOptions, oldActor := shapeAppLookup, shapeServiceOptions, shapeAuthoredActor
 	t.Cleanup(func() {
 		shapeAppLookup, shapeServiceOptions, shapeAuthoredActor = oldLookup, oldOptions, oldActor
@@ -414,6 +432,10 @@ func TestGatewayMemberApproveFilesOwnerRequest(t *testing.T) {
 	want := shape.Candidate{ID: id, App: "notes", Principal: "member@example.com", ActivationPrincipal: owner, Status: shape.Ready, Request: "Change title"}
 	if err := shape.SaveCandidate(dir, want); err != nil {
 		t.Fatal(err)
+	}
+	before, err := svc.Status(context.Background(), shape.Caller{Principal: owner})
+	if err != nil {
+		t.Fatalf("live version before the requests: %v", err)
 	}
 	ctx, connect := gatewayTypedServer(t)
 	for _, name := range []string{"duet", "dots", "minis"} {
@@ -456,7 +478,7 @@ func TestGatewayMemberApproveFilesOwnerRequest(t *testing.T) {
 		t.Fatalf("original candidate changed: %+v %v", original, err)
 	}
 	status, err := svc.Status(ctx, shape.Caller{Principal: owner})
-	if err != nil || status.Active != "" {
-		t.Fatalf("live version changed: %+v %v", status, err)
+	if err != nil || status.Active != before.Active {
+		t.Fatalf("live version changed: before %q, after %+v %v", before.Active, status, err)
 	}
 }
