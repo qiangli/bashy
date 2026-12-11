@@ -4,7 +4,7 @@ go 1.27.0
 
 toolchain go1.27.4
 
-require github.com/qiangli/yoke v0.0.0-20261211190322-1870a6836840
+require github.com/qiangli/yoke v0.0.0-20261211192635-973e5fbd1208
 
 require (
 	dario.cat/mergo v1.0.2 // indirect
