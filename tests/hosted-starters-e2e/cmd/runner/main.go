@@ -105,6 +105,9 @@ func main() {
 		record("%s sha256=%s", tool, sum(p))
 		mounts["/tools/"+tool] = p
 	}
+	// One binary, three invocation names, all included in the codex hash.
+	mounts["/tools/claude"] = filepath.Join(bin, "codex")
+	mounts["/tools/agy"] = filepath.Join(bin, "codex")
 	// Adapters an owner's bashy has already built (the starters' CLIs call
 	// jq, fetch and sha256sum); the scenario puts them in the adapter cache.
 	for _, a := range []string{"jq", "fetch", "sha256sum"} {

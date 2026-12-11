@@ -1,57 +1,126 @@
-// Copyright (c) 2026 qiangli
-// See LICENSE for licensing information
-
-// Command codex is the member's vendor agent in the hosted-starters gate: a
-// stand-in for the Codex CLI with one fixed edit. `codex login status` says it
-// is signed in; `codex exec ... PROMPT` renames the club when the brief's
-// request asks for it, in the candidate clone it runs in, and prints the
-// brief's closing block.
+// Command codex is one offline fixture invoked as codex, claude or agy.
 package main
 
 import (
+	"encoding/json"
 	"fmt"
+	"github.com/qiangli/bashy/tests/hosted-starters-e2e/internal/fixtures"
+	"io"
+	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
+	"time"
 )
 
+func fail(v any) { fmt.Fprintln(os.Stderr, v); os.Exit(1) }
 func main() {
-	args := " " + strings.Join(os.Args[1:], " ") + " "
-	if strings.Contains(args, " login status ") {
-		fmt.Fprintln(os.Stderr, "Logged in using ChatGPT")
+	vendor := filepath.Base(os.Args[0])
+	if vendor != "codex" && vendor != "claude" && vendor != "agy" {
+		fail("unknown vendor stub")
+	}
+	args := strings.Join(os.Args[1:], " ")
+	if vendor == "agy" && args == "models" {
+		fmt.Println("gemini3.1\tFixture model")
 		return
 	}
-	if !strings.Contains(args, " exec ") {
-		fmt.Fprintln(os.Stderr, "unexpected stub invocation:", args)
-		os.Exit(2)
+	if strings.Contains(args, "auth status") {
+		fmt.Println(`{"loggedIn":true,"authMethod":"oauth_token","subscriptionType":"fixture"}`)
+		return
 	}
-	_, request, _ := strings.Cut(args, "<<<REQUEST\n")
-	request, _, _ = strings.Cut(request, "\nREQUEST>>>")
-	if !strings.Contains(request, "Rename the club to Riverside Runners") {
-		fmt.Fprintln(os.Stderr, "stub has no edit for this request")
-		os.Exit(2)
+	if strings.Contains(args, "login status") {
+		fmt.Fprintln(os.Stderr, "Logged in using fixture account")
+		return
 	}
-	// The data and the module's own tests that pin the name; spec/ stays the
-	// owner's (a candidate changing it is held).
-	edited := 0
-	for _, path := range []string{"cmd/server/club.json", "cmd/server/main_test.go", "cmd/server/cli_test.go"} {
-		raw, err := os.ReadFile(path)
+	if len(os.Args) == 4 && os.Args[1] == "--read" {
+		req, err := http.NewRequest("GET", os.Args[2], nil)
 		if err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			os.Exit(1)
+			fail(err)
 		}
-		out := strings.ReplaceAll(string(raw), "Riverside Morning Runners", "Riverside Runners")
-		if out != string(raw) {
-			if os.WriteFile(path, []byte(out), 0o644) != nil {
-				fmt.Fprintln(os.Stderr, "could not write", path)
-				os.Exit(1)
+		req.Header.Set("X-Periscope-User", os.Args[3])
+		req.Header.Set("X-Forwarded-Prefix", "/app/apps")
+		resp, err := (&http.Client{Timeout: 50 * time.Second}).Do(req)
+		if err != nil {
+			fail(err)
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode != 200 {
+			fail(fmt.Sprintf("%s read HTTP %d", vendor, resp.StatusCode))
+		}
+		if _, err := io.Copy(os.Stdout, resp.Body); err != nil {
+			fail(err)
+		}
+		return
+	}
+	if !strings.Contains(args, "HSE_EDIT ") {
+		if st, _ := os.Stdin.Stat(); st != nil && st.Mode()&os.ModeCharDevice == 0 {
+			raw, err := io.ReadAll(io.LimitReader(os.Stdin, 2<<20))
+			if err != nil {
+				fail(err)
 			}
-			edited++
+			args += "\n" + string(raw)
 		}
 	}
-	if edited == 0 {
-		fmt.Fprintln(os.Stderr, "could not rename the club")
-		os.Exit(1)
+	for _, s := range fixtures.Starters {
+		for _, role := range []string{"owner", "member"} {
+			if !strings.Contains(args, "HSE_EDIT "+s.Name+" "+role+" "+vendor) {
+				continue
+			}
+			path := filepath.Join("cmd", "server", s.File)
+			raw, err := os.ReadFile(path)
+			if err != nil {
+				fail(err)
+			}
+			changed := s.Changed(role)
+			replace := func(in string) string {
+				if s.Original == "" {
+					return in
+				}
+				for _, from := range []string{s.Original, s.Changed("owner"), s.Changed("member")} {
+					in = strings.ReplaceAll(in, from, changed)
+				}
+				return in
+			}
+			if s.Name == "today" {
+				var view map[string]any
+				if err := json.Unmarshal(raw, &view); err != nil {
+					fail(err)
+				}
+				view["heading"] = changed
+				raw, err = json.MarshalIndent(view, "", "  ")
+				if err != nil {
+					fail(err)
+				}
+			} else {
+				out := replace(string(raw))
+				if out == string(raw) {
+					fail("fixed edit did not change data")
+				}
+				raw = []byte(out)
+			}
+			if err := os.WriteFile(path, raw, 0644); err != nil {
+				fail(err)
+			}
+			// Only module tests that pin the literal, never the owner's spec/.
+			tests, err := filepath.Glob("cmd/server/*_test.go")
+			if err != nil {
+				fail(err)
+			}
+			for _, test := range tests {
+				raw, err := os.ReadFile(test)
+				if err != nil {
+					fail(err)
+				}
+				out := replace(string(raw))
+				if out != string(raw) {
+					if err := os.WriteFile(test, []byte(out), 0644); err != nil {
+						fail(err)
+					}
+				}
+			}
+			fmt.Printf("COVERED:\n- %s renamed data via %s\nNOT COVERED:\n- (none)\nWHY:\n- fixed offline wish\nEXPECT:\n- %s contains %s\nNEXT:\n- (none)\n", s.Name, vendor, s.Endpoint, changed)
+			return
+		}
 	}
-	fmt.Println("Renamed the club.")
-	fmt.Print("COVERED:\n- renamed the club\nNOT COVERED:\n- (none)\nWHY:\n- the member asked for the new name\nEXPECT:\n- /club.json names Riverside Runners\nNEXT:\n- (none)\n")
+	fail("stub has no fixed edit for this brief")
 }
