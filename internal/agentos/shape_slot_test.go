@@ -328,3 +328,45 @@ func TestShapeSlotReleaseSourceRequiresCleanEmbeddedProvenance(t *testing.T) {
 		t.Fatal("missing build metadata claimed exact source")
 	}
 }
+
+// d3e96886: a verifier pins its checker bashy (BASHY_SHAPE_ENTRY) in an
+// isolated home with no retained release. `bashy go build` runs in that image;
+// the go front door's own adapter re-entry must continue there, not exit 126.
+// Any other released-control entry from the pinned image still refuses.
+func TestShapeSlotPinnedEntryAdapterReentryWithoutRetainedRelease(t *testing.T) {
+	withShapeSlotSeams(t)
+	dir := t.TempDir()
+	exe := filepath.Join(dir, "bashy")
+	if err := os.WriteFile(exe, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	script := filepath.Join(dir, "go.bsh")
+	shapeSlotExecutable = func() (string, error) { return exe, nil }
+	shapeSlotRelease = func(string) (slot.Version, bool, error) { return slot.Version{}, false, nil }
+	shapeSlotLaunch = func(string, []string, []string) int { t.Fatal("launched another image"); return 0 }
+	t.Setenv(slot.EntryEnvironmentKey, exe)
+	t.Setenv(adapterExecEnv, "1")
+	t.Setenv("BASHY_SELF", exe)
+	t.Setenv("BASHY_SCRIPT_PATH", script)
+	if code, handled := maybeRunShapedBashy([]string{"bashy", "--bashsharp", script, "build", "-o", "out", "."}); handled {
+		t.Fatalf("adapter re-entry refused in the pinned image: code=%d", code)
+	}
+	for _, args := range [][]string{
+		{"bashy", "--bashsharp", filepath.Join(dir, "other.bsh")},
+		{"bashy", "shape", "approve", "hello-world", "candidate"},
+		{"bashy", "-c", "true"},
+	} {
+		if code, handled := maybeRunShapedBashy(args); !handled || code != 126 {
+			t.Fatalf("released control ran in pinned image without retained release: %v code=%d handled=%v", args, code, handled)
+		}
+	}
+	t.Setenv(adapterExecEnv, "")
+	if code, handled := maybeRunShapedBashy([]string{"bashy", "--bashsharp", script}); !handled || code != 126 {
+		t.Fatalf("unmarked --bashsharp ran in pinned image: code=%d", code)
+	}
+	t.Setenv(adapterExecEnv, "1")
+	t.Setenv("BASHY_SELF", filepath.Join(dir, "elsewhere"))
+	if code, handled := maybeRunShapedBashy([]string{"bashy", "--bashsharp", script}); !handled || code != 126 {
+		t.Fatalf("adapter from another executable ran in pinned image: code=%d", code)
+	}
+}

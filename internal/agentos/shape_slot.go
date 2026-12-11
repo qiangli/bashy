@@ -125,6 +125,12 @@ func maybeRunShapedBashy(args []string) (int, bool) {
 			return 0, false
 		}
 		release, found, err := shapeSlotRelease("bashy")
+		if err == nil && !found && shapeAdapterReentry(exe, args) {
+			// The front door that started this adapter already ran in this
+			// image; its own adapter body continues here (a verifier's isolated
+			// home holds no retained release).
+			return 0, false
+		}
 		if err != nil || !found {
 			fmt.Fprintln(os.Stderr, "bashy: retained released control plane unavailable for this selected image")
 			return 126, true
@@ -155,6 +161,19 @@ func maybeRunShapedBashy(args []string) (int, bool) {
 	}
 	return shapeSlotLaunch(active.Path, args, env), true
 }
+
+// shapeAdapterReentry reports whether args is the adapter body that
+// runCommandAdapter starts for a front door: "--bashsharp SCRIPT" from this
+// same executable, with the markers runCommandAdapter sets on the child.
+func shapeAdapterReentry(exe string, args []string) bool {
+	if len(args) < 3 || args[1] != "--bashsharp" || os.Getenv(adapterExecEnv) != "1" {
+		return false
+	}
+	script := os.Getenv("BASHY_SCRIPT_PATH")
+	self := os.Getenv("BASHY_SELF")
+	return script != "" && script == args[2] && self != "" && sameShapeExecutable(exe, self)
+}
+
 func sameShapeExecutable(a, b string) bool {
 	first, e1 := os.Stat(a)
 	second, e2 := os.Stat(b)
