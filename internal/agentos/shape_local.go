@@ -349,23 +349,51 @@ func executeShapeCLI(ctx context.Context, r shapeCLIRequest) (any, error) {
 		}
 		return webconsole.LocalShapeReportIncident(ctx, app, caller, opts, webconsole.LocalIncidentReport{Kind: webconsole.IncidentKind(r.IncidentKind), Path: r.IncidentPath, Message: r.Request})
 	case "preview":
-		c, err := svc.Show(ctx, caller, r.ID)
+		showCaller := caller
+		if r.PreviewAppRoute {
+			// The site gate already admitted the real caller; read the
+			// owner's candidate on the owner's line so an admitted member
+			// can preview it. r.User stays the result's principal and the
+			// site layer still applies the member redaction.
+			if ownerLine := svc.Owner(); ownerLine != "" {
+				showCaller.Principal = ownerLine
+			}
+		}
+		c, err := svc.Show(ctx, showCaller, r.ID)
 		if err != nil {
 			return nil, err
 		}
 		if c.Rev == "" || (c.Status != shape.Ready && c.Status != shape.Verified) {
 			return nil, fmt.Errorf("shape: candidate %s has no previewable revision", r.ID)
 		}
+		if r.PreviewAppRoute {
+			return shapePreviewResult(nil, r.App, r.User, c, true, r.PreviewBase), nil
+		}
 		u, err := shapeConsoleURL(r.Console)
 		if err != nil {
 			return nil, err
 		}
-		return shapePreviewResult(u, r.App, r.User, c), nil
+		return shapePreviewResult(u, r.App, r.User, c, false, nil), nil
 	}
 	return nil, fmt.Errorf("shape: %s needs shared-service support that is not available in this candidate", r.Verb)
 }
 
-func shapePreviewResult(console *url.URL, app, principal string, candidate shape.Candidate) map[string]any {
+func shapePreviewResult(console *url.URL, app, principal string, candidate shape.Candidate, previewAppRoute bool, previewBase *url.URL) map[string]any {
+	if previewAppRoute {
+		result := map[string]any{"app": app, "principal": principal, "candidate": candidate}
+		if previewBase == nil {
+			result["url"] = ".shape/preview/" + candidate.ID + "/"
+			result["note"] = "The outpost app base could not be determined. Open this path relative to the app's outpost route."
+			return result
+		}
+		u := *previewBase
+		u.Path = strings.TrimRight(u.Path, "/") + "/.shape/preview/" + candidate.ID + "/"
+		u.RawPath = ""
+		u.RawQuery = ""
+		u.Fragment = ""
+		result["url"] = u.String()
+		return result
+	}
 	u := *console
 	u.Path = strings.TrimRight(u.Path, "/") + "/shape/" + app + "/preview/" + candidate.ID + "/"
 	u.RawPath = ""

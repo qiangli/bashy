@@ -188,7 +188,12 @@ func (s *siteMCP) allowShape(c siteCaller, tool string) error {
 	requiredScope := appserver.ScopeShape
 	if c.Tier == siteTierMember {
 		switch tool {
-		case "shape_wish", "shape_pull", "shape_push", "shape_verify", "shape_preview", "shape_show", "shape_list":
+		case "shape_preview":
+			// Preview serves the owner's candidate under the app mount;
+			// the console admits the owner and members with edit scope
+			// or above (edit includes shape and approve).
+			requiredScope = appserver.ScopeEdit
+		case "shape_wish", "shape_pull", "shape_push", "shape_verify", "shape_show", "shape_list":
 		case "shape_approve", "shape_undo":
 			// The gateway's gated pull route executes as the host owner.
 			if s.stamp == mcpGatewayApp && tool == "shape_undo" {
@@ -215,6 +220,9 @@ func (s *siteMCP) allowShape(c siteCaller, tool string) error {
 			if requiredScope == appserver.ScopeApprove {
 				return siteRefusal(c, tool, fmt.Sprintf("approve scope required; the owner can grant it with `bashy shape scope set approve --app %s --circle C --group G`", s.app))
 			}
+			if requiredScope == appserver.ScopeEdit {
+				return siteRefusal(c, tool, fmt.Sprintf("edit scope required; the owner can grant it with `bashy shape scope set edit --app %s --circle C --group G`", s.app))
+			}
 			return siteRefusal(c, tool, "shape scope required")
 		}
 		// Out-of-scope wishes go through R5a, which files an owner request.
@@ -227,6 +235,107 @@ func requestHeader(req *mcpsdk.CallToolRequest) http.Header {
 		return nil
 	}
 	return req.Extra.Header
+}
+
+// stampRoute is the outpost app route the caller's stamp was verified
+// against: the gateway app for typed calls, else this MCP's own mount.
+func (s *siteMCP) stampRoute() string {
+	if s.stamp != "" {
+		return s.stamp
+	}
+	return s.outpostAppName()
+}
+
+// singleHeader returns the header's only value, or "" when it is absent
+// or repeated (a repeated forwarding header has no single meaning).
+func singleHeader(h http.Header, name string) string {
+	values := h.Values(name)
+	if len(values) != 1 {
+		return ""
+	}
+	return strings.TrimSpace(values[0])
+}
+
+// validForwardedHost reports whether authority is a usable public host:
+// a host or host:port with no userinfo, path or loopback address.
+func validForwardedHost(authority string) bool {
+	if authority == "" || strings.ContainsAny(authority, "/@ \t\r\n") {
+		return false
+	}
+	u, err := url.Parse("https://" + authority)
+	if err != nil || u.Host != authority || u.User != nil {
+		return false
+	}
+	hostname := u.Hostname()
+	if hostname == "" || strings.EqualFold(hostname, "localhost") {
+		return false
+	}
+	if ip := net.ParseIP(hostname); ip != nil && (ip.IsLoopback() || ip.IsUnspecified()) {
+		return false
+	}
+	return true
+}
+
+// previewAppBase builds the public base of the shaped app's outpost route
+// (scheme://host + preserved prefix + /app/<app>) from the forwarded
+// headers of the same request the caller was verified from. A nil base
+// with no error means the public base could not be determined; the
+// preview then answers with the app-relative path and its note. A known
+// unsupported publication or app kind is refused with its cause and the
+// owner command that inspects it. The upstream request Host and the
+// loopback console address are never used as fallbacks.
+func (s *siteMCP) previewAppBase(c siteCaller, req *mcpsdk.CallToolRequest) (*url.URL, error) {
+	inspect := fmt.Sprintf("the owner can inspect the publication with `outpost apps list` or `bashy shape status %s`", s.app)
+	if app, err := shapeAppLookup(s.app); err == nil {
+		if svc := (shape.Service{App: app}); svc.Kind() != "web" || svc.ProfilePage() != nil {
+			return nil, siteRefusal(c, "shape_preview", fmt.Sprintf("app %s has no mounted web preview (kind %q); %s", s.app, svc.Kind(), inspect))
+		}
+	}
+	if config, haveConfig := readMCPOutpostConfig(); haveConfig {
+		unsupported := fmt.Sprintf("app %s is not published as the console mount /%s with trusted identity, so its preview cannot be reached through the outpost; %s", s.app, s.app, inspect)
+		if s.stamp != "" {
+			if _, published := config.app(s.app); !published {
+				return nil, siteRefusal(c, "shape_preview", fmt.Sprintf("app %s is not published through the outpost, so no app route can be built; %s", s.app, inspect))
+			}
+			if !siteConsoleServed(config, s.app, s.app) {
+				return nil, siteRefusal(c, "shape_preview", unsupported)
+			}
+		} else if _, published := config.app(s.app); published {
+			if !siteConsoleServed(config, s.app, s.app) {
+				return nil, siteRefusal(c, "shape_preview", unsupported)
+			}
+		} else if mount := s.outpostAppName(); mount != s.app {
+			if _, published := config.app(mount); published && !siteConsoleServed(config, mount, s.app) {
+				return nil, siteRefusal(c, "shape_preview", unsupported)
+			}
+		}
+	}
+	header := requestHeader(req)
+	if header == nil {
+		return nil, nil
+	}
+	proto := strings.ToLower(singleHeader(header, coopauth.HdrForwardedProto))
+	if proto != "http" && proto != "https" {
+		return nil, nil
+	}
+	host := singleHeader(header, coopauth.HdrForwardedHost)
+	if !validForwardedHost(host) {
+		return nil, nil
+	}
+	stamp := s.stampRoute()
+	if stamp == "" || s.app == "" {
+		return nil, nil
+	}
+	prefix := strings.TrimRight(singleHeader(header, coopauth.HdrForwardedPrefix), "/")
+	suffix := "/app/" + stamp
+	if !strings.HasPrefix(prefix, "/") || !strings.HasSuffix(prefix, suffix) {
+		return nil, nil
+	}
+	preserved := strings.TrimSuffix(prefix, suffix)
+	if preserved != "" && !strings.HasPrefix(preserved, "/") {
+		return nil, nil
+	}
+	return &url.URL{Scheme: proto, Host: host, Path: preserved + "/app/" + s.app}, nil
 }
 
 // siteBase is the loopback base URL of the site's renderer: the upstream the
@@ -911,6 +1020,16 @@ func (s *siteMCP) shape(ctx context.Context, req *mcpsdk.CallToolRequest, tool s
 		}
 		r.Owner = c.Principal
 	}
+	if s.outpost && tool == "shape_preview" {
+		// A remote caller is never handed the loopback console address:
+		// the preview lives under the app's own outpost mount.
+		r.PreviewAppRoute = true
+		base, err := s.previewAppBase(c, req)
+		if err != nil {
+			return nil, out, err
+		}
+		r.PreviewBase = base
+	}
 	// The local console the CLI's --console defaults to: preview names the
 	// candidate's isolated preview there.
 	r.Console = fmt.Sprintf("http://127.0.0.1:%d", webconsole.DefaultPort)
@@ -1000,7 +1119,7 @@ func newSiteMCPServer(s *siteMCP, version string, audit func(yokemcp.Record)) *m
 		})
 	for _, verb := range []struct{ tool, verb, doc string }{
 		{"shape_verify", "verify", "Owner or member with shape scope: run the trusted verifier on a candidate."},
-		{"shape_preview", "preview", "Owner or member with shape scope: return the isolated preview URL of a candidate."},
+		{"shape_preview", "preview", "Owner or member with edit scope: return the preview URL of a candidate under the app's outpost route."},
 		{"shape_approve", "approve", "Owner or member with approve scope: verify again and activate a candidate."},
 	} {
 		verb := verb

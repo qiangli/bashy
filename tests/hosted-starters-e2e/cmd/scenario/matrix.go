@@ -452,11 +452,47 @@ func previewCandidate(s fixtures.Starter, id string) {
 		return ""
 	}
 	failure := probe("preview-owner", localOwnerGet, address, endpoint.String())
-	// Informational only: preserve the mount's status and body even on 404.
-	probe("preview-through-mount", func(path string) (int, []byte) {
-		return as(owner, "GET", path, "", nil)
-	}, "/app/apps"+u.RequestURI(), "/app/apps"+endpoint.RequestURI())
+	// Through the mount: a member's shape_preview answers with the app's
+	// outpost route, never the loopback console address; that route serves
+	// the candidate to the member and refuses the outsider with cause and fix.
+	mountStarted := time.Now()
+	mountFailure := attempt(func() {
+		run("bashy", "shape", "scope", "set", "edit", "--app", s.Name, "--circle", "company", "--group", "support")
+		memberPreview := shapeResult(member, s.Name, "shape_preview", map[string]any{"id": id})
+		memberRaw, _ := json.Marshal(memberPreview)
+		fmt.Printf("PREVIEW member %s/%s: %s\n", s.Name, id, memberRaw)
+		appRoute, _ := memberPreview["url"].(string)
+		check(appRoute != "" && strings.Contains(appRoute, ".shape/preview/"+id+"/"), "member preview returns an app-route URL: %s", memberRaw)
+		check(!strings.Contains(appRoute, console+"/shape/") && !strings.Contains(appRoute, "/shape/"+s.Name+"/preview/"), "member preview is not the loopback console URL: %s", appRoute)
+		mountPath := appRoute
+		if parsed, err := url.Parse(appRoute); err == nil && parsed.Host != "" {
+			mountPath = parsed.Path
+		}
+		if !strings.HasPrefix(mountPath, "/") {
+			mountPath = "/app/" + s.Name + "/" + strings.TrimPrefix(mountPath, "./")
+		}
+		if strings.HasPrefix(mountPath, "/shape/") {
+			mountPath = "/app/" + s.Name + "/.shape/preview/" + id + "/"
+		}
+		check(strings.Contains(mountPath, "/app/"+s.Name+"/.shape/preview/"+id+"/"), "member preview route is the app mount: %s", mountPath)
+		if !strings.HasSuffix(mountPath, "/") {
+			mountPath += "/"
+		}
+		code, body := as(member, "GET", mountPath, "", nil)
+		check(code == 200 && strings.Contains(strings.ToLower(string(body)), "<html"), "member preview page through the mount: HTTP %d body=%q", code, firstLine(body))
+		code, body = as(member, "GET", mountPath+s.Endpoint, "", nil)
+		check(code == 200 && doc(body) != nil && strings.Contains(string(body), s.Changed("owner")), "member preview JSON through the mount: HTTP %d body=%q", code, firstLine(body))
+		code, body = as(outsider, "GET", mountPath, "", nil)
+		check((code == 401 || code == 403) && strings.Contains(string(body), "candidate preview") &&
+			strings.Contains(string(body), "bashy shape scope set edit"), "outsider preview refused with cause and fix: HTTP %d body=%q", code, firstLine(body))
+	})
+	mountResult := "PASS"
+	if mountFailure != "" {
+		mountResult = "FAIL"
+	}
+	fmt.Printf("SUBSTEP %s/shape %s result=%s dur=%.3fs detail=%s\n", s.Name, "preview-through-mount", mountResult, time.Since(mountStarted).Seconds(), mountFailure)
 	check(failure == "", "candidate preview at returned URL; shape_preview=%s; %s", raw, failure)
+	check(mountFailure == "", "candidate preview through the app mount; %s", mountFailure)
 }
 
 // Only attribute a downstream failure when it names an unregistered command

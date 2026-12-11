@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"strings"
 
@@ -38,6 +39,12 @@ type shapeCLIRequest struct {
 	// Level and ForUser are the `shape autonomy` operand and the one
 	// represented user it applies to (empty: the whole app).
 	Level, ForUser string
+	// PreviewAppRoute marks a preview for a remote caller reached through
+	// the outpost app route; PreviewBase is that route's public base, or
+	// nil when the base could not be determined. Never infer local versus
+	// remote from an empty base: PreviewAppRoute carries that fact.
+	PreviewAppRoute bool
+	PreviewBase     *url.URL
 }
 
 type shapeCLIOptions struct {

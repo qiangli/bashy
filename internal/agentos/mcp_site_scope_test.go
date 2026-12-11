@@ -30,13 +30,13 @@ func TestSiteMCPScopeMatrix(t *testing.T) {
 	writeSiteOutpostConfig(t, "http://127.0.0.1:1", false)
 	connect := serveSiteHTTP(t, newSiteMCP(context.Background(), "site", "", true))
 	for _, tc := range []struct {
-		name, tier, circle, groups   string
-		wish, shape, approve, tamper bool
+		name, tier, circle, groups            string
+		wish, shape, approve, preview, tamper bool
 	}{
-		{name: "owner", tier: "owner", wish: true, shape: true, approve: true},
-		{name: "member approve", tier: "member", circle: "contractor", groups: "approvers", wish: true, shape: true, approve: true},
-		{name: "member shape", tier: "member", circle: "contractor", groups: "support,extra", wish: true, shape: true},
-		{name: "member edit", tier: "member", circle: "company", groups: "support", wish: true},
+		{name: "owner", tier: "owner", wish: true, shape: true, approve: true, preview: true},
+		{name: "member approve", tier: "member", circle: "contractor", groups: "approvers", wish: true, shape: true, approve: true, preview: true},
+		{name: "member shape", tier: "member", circle: "contractor", groups: "support,extra", wish: true, shape: true, preview: true},
+		{name: "member edit", tier: "member", circle: "company", groups: "support", wish: true, preview: true},
 		{name: "member no scope", tier: "member", circle: "contractor", groups: "other", wish: true},
 		{name: "account with matching audience", tier: "account", circle: "contractor", groups: "support"},
 		{name: "anonymous"},
@@ -68,6 +68,9 @@ func TestSiteMCPScopeMatrix(t *testing.T) {
 				if tool == "shape_approve" || tool == "shape_undo" {
 					want = tc.approve
 				}
+				if tool == "shape_preview" {
+					want = tc.preview
+				}
 				if tool == "shape_push" {
 					args = map[string]any{"base_revision": "base", "patch": "diff"}
 				}
@@ -82,6 +85,10 @@ func TestSiteMCPScopeMatrix(t *testing.T) {
 				if !want {
 					if tc.name == "member shape" && (tool == "shape_approve" || tool == "shape_undo") &&
 						(!strings.Contains(refusal, "approve scope required") || !strings.Contains(refusal, "bashy shape scope set approve --app site --circle C --group G")) {
+						t.Fatalf("%s refusal lacks the cause or fix: %q", tool, refusal)
+					}
+					if tc.name == "member no scope" && tool == "shape_preview" &&
+						(!strings.Contains(refusal, "edit scope required") || !strings.Contains(refusal, "bashy shape scope set edit --app site --circle C --group G")) {
 						t.Fatalf("%s refusal lacks the cause or fix: %q", tool, refusal)
 					}
 					if len(*calls) != before {

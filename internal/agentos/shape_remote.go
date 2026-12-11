@@ -105,7 +105,7 @@ func executeShapeRemote(ctx context.Context, r shapeCLIRequest) (any, error) {
 			candidate.Rev == "" || (candidate.Status != shape.Ready && candidate.Status != shape.Verified) {
 			return nil, fmt.Errorf("shape: candidate has no previewable revision")
 		}
-		return shapePreviewResult(u, r.App, candidate.Principal, candidate), nil
+		return shapePreviewResult(u, r.App, candidate.Principal, candidate, false, nil), nil
 	}
 	var result any
 	if err := json.Unmarshal(b, &result); err != nil {
