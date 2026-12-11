@@ -1,11 +1,16 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
+	"time"
 )
 
 type receiptLine struct {
@@ -43,51 +48,91 @@ func writeJSON(w http.ResponseWriter, status int, data any) {
 // is ever published.
 func (c *club) publicClub(w http.ResponseWriter, r *http.Request) {
 	res := c.blueprint.resolve(c.callerOf(r))
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	events, err := c.applyOptions(c.upcoming(), chosenOptions(r))
+	view, ok := c.store.readPublic(w, r)
+	if !ok {
+		return
+	}
+	events, err := c.applyOptions(view.Events, chosenOptions(r))
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"schema": "dhnt.club/v1", "name": c.data.Name, "about": c.data.About, "contact": c.data.Contact,
-		"dues_note": c.data.DuesNote, "members": len(c.records.Members), "events": events,
-		"announcements": c.announcements(), "join_url": "/api/join", "rsvp_url": "/api/rsvp",
+		"dues_note": c.data.DuesNote, "members": view.Members, "events": events,
+		"announcements": view.Announcements, "join_url": "/api/join", "rsvp_url": "/api/rsvp",
 		"records_url": "/api/{kind}", "options": c.blueprint.Options,
 		"you":   map[string]any{"facet": res.Name, "can": res.Can, "perspective": c.blueprint.perspective(res.Name)},
 		"terms": "Join with a name and contact, then RSVP to events with the same contact. Dues, if any, are paid in person.",
 	})
 }
 
-func (c *club) joinAPI(w http.ResponseWriter, r *http.Request) {
-	r.Body = http.MaxBytesReader(w, r.Body, 16<<10)
-	_ = r.ParseForm()
-	if _, ok := c.allow(w, r, "members", 'c'); !ok {
-		return
+func (c *club) joinRequest(page bool) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		body, ok := c.parseMemberForm(w, r)
+		if !ok {
+			return
+		}
+		if _, ok := c.allow(w, r, "members", 'c'); !ok {
+			return
+		}
+		if upstream, ok := c.store.(*upstreamRecords); ok {
+			if response, ok := upstream.request(w, r, "/api/join", r.Header.Get("Content-Type"), bytes.NewReader(body)); ok {
+				if page {
+					var result struct{ Message string }
+					if decodeUpstream(w, response, &result) {
+						render(w, "confirmation", result.Message)
+					}
+				} else {
+					response.write(w)
+				}
+			}
+			return
+		}
+		status, m, msg := c.join(r.PostForm.Get("name"), r.PostForm.Get("contact"))
+		if status >= 400 {
+			http.Error(w, msg, status)
+		} else if page {
+			render(w, "confirmation", msg)
+		} else {
+			writeJSON(w, status, map[string]string{"id": m.ID, "name": m.Name, "joined": m.Joined, "message": msg})
+		}
 	}
-	status, m, msg := c.join(r.PostForm.Get("name"), r.PostForm.Get("contact"))
-	if status >= 400 {
-		http.Error(w, msg, status)
-		return
-	}
-	writeJSON(w, status, map[string]string{"id": m.ID, "name": m.Name, "joined": m.Joined, "message": msg})
 }
 
-// rsvpAPI takes form fields event, contact (the member's) and status
-// (going or cancelled) and returns the RSVP's receipt.
-func (c *club) rsvpAPI(w http.ResponseWriter, r *http.Request) {
-	r.Body = http.MaxBytesReader(w, r.Body, 16<<10)
-	_ = r.ParseForm()
-	if _, ok := c.allow(w, r, "rsvps", rsvpOp(r.PostForm.Get("status"))); !ok {
-		return
+// rsvpRequest takes form fields event, contact (the member's) and status.
+func (c *club) rsvpRequest(page bool) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		body, ok := c.parseMemberForm(w, r)
+		if !ok {
+			return
+		}
+		answer := r.PostForm.Get("status")
+		if _, ok := c.allow(w, r, "rsvps", rsvpOp(answer)); !ok {
+			return
+		}
+		if upstream, ok := c.store.(*upstreamRecords); ok {
+			if response, ok := upstream.request(w, r, "/api/rsvp", r.Header.Get("Content-Type"), bytes.NewReader(body)); ok {
+				if page {
+					var rec receipt
+					if decodeUpstream(w, response, &rec) {
+						render(w, "confirmation", "RSVP: "+rec.Status+".")
+					}
+				} else {
+					response.write(w)
+				}
+			}
+			return
+		}
+		status, rec, msg := c.respond(r.PostForm.Get("event"), r.PostForm.Get("contact"), answer)
+		if status >= 400 {
+			http.Error(w, msg, status)
+		} else if page {
+			render(w, "confirmation", msg)
+		} else {
+			writeJSON(w, status, rec)
+		}
 	}
-	status, rec, msg := c.respond(r.PostForm.Get("event"), r.PostForm.Get("contact"), r.PostForm.Get("status"))
-	if status >= 400 {
-		http.Error(w, msg, status)
-		return
-	}
-	writeJSON(w, status, rec)
 }
 
 type organizerOp struct {
@@ -282,6 +327,9 @@ func (c *club) organizerAPI(w http.ResponseWriter, r *http.Request) {
 	if _, ok := c.allow(w, r, r.PathValue("kind"), actionOp(r.PathValue("action"))); !ok {
 		return
 	}
+	if c.forwardRecords(w, r) {
+		return
+	}
 	var o organizerOp
 	r.Body = http.MaxBytesReader(w, r.Body, 16<<10)
 	if r.Header.Get("Content-Type") != "application/json" || json.NewDecoder(r.Body).Decode(&o) != nil {
@@ -343,6 +391,10 @@ func (c *club) listAPI(w http.ResponseWriter, r *http.Request) {
 	if _, ok := c.allow(w, r, kind, 'r'); !ok {
 		return
 	}
+	if upstream, ok := c.store.(*upstreamRecords); ok {
+		upstream.list(w, r, c)
+		return
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	switch kind {
@@ -370,6 +422,9 @@ func (c *club) createAPI(w http.ResponseWriter, r *http.Request) {
 	if _, ok := c.allow(w, r, kind, 'c'); !ok {
 		return
 	}
+	if c.forwardRecords(w, r) {
+		return
+	}
 	o, ok := readOp(w, r)
 	if !ok {
 		return
@@ -393,6 +448,9 @@ func (c *club) updateAPI(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if _, ok := c.allow(w, r, kind, 'u'); !ok {
+		return
+	}
+	if c.forwardRecords(w, r) {
 		return
 	}
 	o, ok := readOp(w, r)
@@ -421,6 +479,9 @@ func (c *club) deleteAPI(w http.ResponseWriter, r *http.Request) {
 	if _, ok := c.allow(w, r, kind, 'd'); !ok {
 		return
 	}
+	if c.forwardRecords(w, r) {
+		return
+	}
 	if kind == "rsvps" {
 		status, rec, msg := c.respond(r.PathValue("id"), r.URL.Query().Get("contact"), "cancelled")
 		if status >= 400 {
@@ -447,9 +508,11 @@ type todayRow struct {
 // facet. A dormant facet gets its fallback's rows, never its own.
 func (c *club) today(w http.ResponseWriter, r *http.Request) {
 	res := c.blueprint.resolve(c.callerOf(r))
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	events := c.upcoming()
+	view, ok := c.store.readPublic(w, r)
+	if !ok {
+		return
+	}
+	events := view.Events
 	going := 0
 	for _, e := range events {
 		going += e.Going
@@ -464,7 +527,7 @@ func (c *club) today(w http.ResponseWriter, r *http.Request) {
 		rows = append(rows, row)
 	}
 	if res.can("members", 'r') {
-		rows = append(rows, todayRow{ID: "members", Title: plural(len(c.records.Members), "member", "members"), Count: len(c.records.Members), Next: "bashy club list members"})
+		rows = append(rows, todayRow{ID: "members", Title: plural(view.Members, "member", "members"), Count: view.Members, Next: "bashy club list members"})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"schema": "dhnt.today.app/v1", "app": c.data.Name, "facet": res.Name, "rows": rows})
 }
@@ -474,4 +537,169 @@ func plural(n int, one, many string) string {
 		return "1 " + one
 	}
 	return fmt.Sprintf("%d %s", n, many)
+}
+
+type upstreamRecords struct {
+	root   string
+	err    error
+	client http.Client
+}
+
+func newUpstreamRecords(root string) *upstreamRecords {
+	u := &upstreamRecords{root: strings.TrimRight(root, "/"), client: http.Client{
+		Timeout: 10 * time.Second,
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}}
+	base, err := url.Parse(root)
+	switch {
+	case err != nil:
+		u.err = err
+	case base.Scheme != "http" || base.Host == "" || base.User != nil || base.RawQuery != "" || base.Fragment != "":
+		u.err = errors.New("BASHY_APP_UPSTREAM must be an HTTP app root")
+	}
+	return u
+}
+
+func upstreamError(w http.ResponseWriter, err error) {
+	w.Header().Set("Cache-Control", "no-store")
+	http.Error(w, "the owner's app is not reachable through the member route: "+err.Error()+"; retry, or check with bashy app show APP", http.StatusBadGateway)
+}
+
+type upstreamResponse struct {
+	status int
+	header http.Header
+	body   []byte
+}
+
+func (res upstreamResponse) write(w http.ResponseWriter) {
+	for _, name := range []string{"Content-Type", "Cache-Control", "WWW-Authenticate", "Retry-After"} {
+		for _, value := range res.header.Values(name) {
+			w.Header().Add(name, value)
+		}
+	}
+	w.WriteHeader(res.status)
+	_, _ = w.Write(res.body)
+}
+
+func (u *upstreamRecords) request(w http.ResponseWriter, r *http.Request, path, contentType string, body io.Reader) (upstreamResponse, bool) {
+	if u.err != nil {
+		upstreamError(w, u.err)
+		return upstreamResponse{}, false
+	}
+	method := r.Method
+	if method == http.MethodHead {
+		// GET handlers also serve HEAD, and the rendered views need the JSON body.
+		method = http.MethodGet
+	}
+	req, err := http.NewRequestWithContext(r.Context(), method, u.root+path, body)
+	if err != nil {
+		upstreamError(w, err)
+		return upstreamResponse{}, false
+	}
+	// The relay supplies the member credential. Copy only the body format.
+	if contentType != "" {
+		req.Header.Set("Content-Type", contentType)
+	}
+	res, err := u.client.Do(req)
+	if err != nil {
+		upstreamError(w, err)
+		return upstreamResponse{}, false
+	}
+	defer res.Body.Close()
+	raw, err := io.ReadAll(res.Body)
+	if err != nil {
+		upstreamError(w, err)
+		return upstreamResponse{}, false
+	}
+	response := upstreamResponse{status: res.StatusCode, header: res.Header, body: raw}
+	if res.StatusCode >= 300 {
+		response.write(w)
+		return upstreamResponse{}, false
+	}
+	return response, true
+}
+
+func decodeUpstream(w http.ResponseWriter, response upstreamResponse, result any) bool {
+	if err := json.Unmarshal(response.body, result); err != nil {
+		upstreamError(w, err)
+		return false
+	}
+	return true
+}
+
+func (u *upstreamRecords) readPublic(w http.ResponseWriter, r *http.Request) (publicRecords, bool) {
+	var view publicRecords
+	res, ok := u.request(w, r, "/club.json", "", nil)
+	ok = ok && decodeUpstream(w, res, &view)
+	return view, ok
+}
+
+func (u *upstreamRecords) readOrganizer(w http.ResponseWriter, r *http.Request) (organizerState, bool) {
+	var view organizerState
+	res, ok := u.request(w, r, "/organizer/api/records", "", nil)
+	ok = ok && decodeUpstream(w, res, &view)
+	return view, ok
+}
+
+func (u *upstreamRecords) list(w http.ResponseWriter, r *http.Request, c *club) {
+	path := r.URL.RequestURI()
+	chosen := chosenOptions(r)
+	if r.PathValue("kind") != "events" || len(chosen) == 0 {
+		if res, ok := u.request(w, r, path, "", nil); ok {
+			res.write(w)
+		}
+		return
+	}
+	query := r.URL.Query()
+	query.Del("options")
+	path = r.URL.EscapedPath()
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	res, ok := u.request(w, r, path, "", nil)
+	var events []eventView
+	if !ok || !decodeUpstream(w, res, &events) {
+		return
+	}
+	events, err := c.applyOptions(events, chosen)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	writeJSON(w, http.StatusOK, events)
+}
+
+func (c *club) forwardRecords(w http.ResponseWriter, r *http.Request) bool {
+	u, ok := c.store.(*upstreamRecords)
+	if !ok {
+		return false
+	}
+	body := http.MaxBytesReader(w, r.Body, 16<<10)
+	raw, err := io.ReadAll(body)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return true
+	}
+	if res, ok := u.request(w, r, r.URL.RequestURI(), r.Header.Get("Content-Type"), bytes.NewReader(raw)); ok {
+		res.write(w)
+	}
+	return true
+}
+
+func (c *club) parseMemberForm(w http.ResponseWriter, r *http.Request) ([]byte, bool) {
+	r.Body = http.MaxBytesReader(w, r.Body, 16<<10)
+	var raw []byte
+	if _, upstream := c.store.(*upstreamRecords); upstream {
+		var err error
+		raw, err = io.ReadAll(r.Body)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return nil, false
+		}
+		r.Body = io.NopCloser(bytes.NewReader(raw))
+	}
+	_ = r.ParseForm()
+	return raw, true
 }
