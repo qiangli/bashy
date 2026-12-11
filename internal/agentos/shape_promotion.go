@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/bashsharp/bashsharp/cli"
+	"github.com/qiangli/yoke/pkg/fleet"
 	"github.com/qiangli/yoke/pkg/shape"
 	"github.com/qiangli/yoke/pkg/src"
 	"github.com/spf13/cobra"
@@ -211,6 +212,50 @@ func shapeExpandIncomingRef(ref string) string {
 	return "refs/heads/shape-submit/" + ref
 }
 
+func shapePullCopy(c *cobra.Command, app string, o *shapeCLIOptions) error {
+	if app == "." || app == ".." || strings.ContainsAny(app, "/\\") {
+		return errors.New("shape: pull REF requires --from; APP must be one path segment")
+	}
+	svc, err := shapePromotionService(app)
+	if err != nil {
+		return fmt.Errorf("%w; pull REF requires --from", err)
+	}
+	if svc.App.Upstream == "" {
+		return errors.New("shape: app has no upstream copy source; pull REF requires --from")
+	}
+	actor, err := shapeAuthoredActor(o.Actor)
+	if err != nil {
+		return err
+	}
+	owner, email := siteHostOwnerLine(), fleet.PairedOwnerEmail()
+	principal := strings.TrimSpace(o.User)
+	if principal == "" || shapeLocalOnHostLine(app, principal, owner) ||
+		(email != "" && strings.EqualFold(strings.TrimPrefix(principal, "cloud:"), email)) {
+		principal = owner
+	}
+	svc.App.Owner = owner
+	result, pullErr := svc.PullUpstream(c.Context(), shape.Caller{
+		Principal: principal, RepresentedUser: principal, Actor: actor, Email: email,
+	})
+	if o.JSON {
+		if err := writeShapeResult(c.OutOrStdout(), result, true); err != nil {
+			return err
+		}
+	} else {
+		summary := app + ": " + result.Status
+		if result.Revision != "" {
+			summary += " (" + result.Revision + ")"
+		}
+		if result.DataModeChange != "" {
+			summary += "\ndata mode: " + result.DataModeChange
+		}
+		if _, err := fmt.Fprintln(c.OutOrStdout(), summary); err != nil {
+			return err
+		}
+	}
+	return pullErr
+}
+
 func addShapePromotionCmds(cmd *cobra.Command, o *shapeCLIOptions) {
 	var app string
 	cmd.PersistentFlags().StringVar(&app, "app", "bashy", "app whose promotion tiers are used (remote/outgoing/push)")
@@ -359,9 +404,12 @@ func addShapePromotionCmds(cmd *cobra.Command, o *shapeCLIOptions) {
 	incoming.Flags().StringVar(&inFrom, "from", "org", "source tier: org or upstream")
 
 	var pullFrom string
-	pull := &cobra.Command{Use: "pull REF|ID", Short: "Fetch an incoming change into a gated wish, or name a release (never installs)", Args: cobra.ExactArgs(1), RunE: func(c *cobra.Command, args []string) error {
+	pull := &cobra.Command{Use: "pull APP | pull REF|ID --from TIER", Short: "Update a member copy or fetch an incoming change or release", Args: cobra.ExactArgs(1), RunE: func(c *cobra.Command, args []string) error {
 		if err := local(c); err != nil {
 			return err
+		}
+		if !c.Flags().Changed("from") {
+			return shapePullCopy(c, args[0], o)
 		}
 		if err := shapeTierCheck(pullFrom); err != nil {
 			return err
@@ -404,8 +452,7 @@ func addShapePromotionCmds(cmd *cobra.Command, o *shapeCLIOptions) {
 		}
 		return shapeWriteEnvelope(c.OutOrStdout(), env, o.JSON)
 	}}
-	pull.Flags().StringVar(&pullFrom, "from", "", "source tier: org or upstream (required)")
-	_ = pull.MarkFlagRequired("from")
+	pull.Flags().StringVar(&pullFrom, "from", "", "source tier for REF|ID: org or upstream")
 
 	cmd.AddCommand(remote, outgoing, push, incoming, pull)
 }

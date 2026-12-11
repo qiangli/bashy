@@ -209,3 +209,32 @@ func TestPromotionIncomingPullRelease(t *testing.T) {
 		t.Fatalf("pull without --from exit %d, want 1", code)
 	}
 }
+
+func TestPromotionPullCopyDispatch(t *testing.T) {
+	promotionFixture(t)
+	oldActor := shapeAuthoredActor
+	t.Cleanup(func() { shapeAuthoredActor = oldActor })
+	shapeAuthoredActor = func(string) (string, error) { return "fixture", nil }
+	var lookups []string
+	shapeAppLookup = func(name string) (shape.App, error) {
+		lookups = append(lookups, name)
+		return shape.App{Name: name, Upstream: "http://127.0.0.1/app/owner"}, nil
+	}
+
+	code, out, errs := runPromotion(t, "pull", "member-copy", "--user", "visitor:fixture", "--json")
+	var result shape.UpstreamPullResult
+	if err := json.Unmarshal([]byte(out), &result); err != nil || code != 1 ||
+		result.Status != "refused" || result.Cause == "" || result.Fix == "" ||
+		!strings.Contains(errs, result.Cause) || !strings.Contains(errs, result.Fix) {
+		t.Fatalf("copy pull exit=%d, output=%s, error=%s", code, out, errs)
+	}
+	if len(lookups) != 1 || lookups[0] != "member-copy" {
+		t.Fatalf("copy lookup = %v", lookups)
+	}
+
+	lookups = nil
+	code, _, errs = runPromotion(t, "pull", "member-copy", "--from", "org", "--app", "legacy")
+	if code != 1 || !strings.Contains(errs, "not configured") || len(lookups) != 1 || lookups[0] != "legacy" {
+		t.Fatalf("ref pull exit=%d, error=%s, lookups=%v", code, errs, lookups)
+	}
+}
