@@ -1,16 +1,12 @@
 # Hosted starters across vendors
 
-Sprint 824 S11. An owner hosts two starters (club and professional) on their
-outpost. The owner's browser-based assistant reads them as data. A member's
-assistant, from another vendor, uses and shapes them. Everything runs
-offline in one disposable container, with fake accounts:
+Sprint 837, story 4057. All six shipped starters run against the real bashy
+console and outpost in one disposable, network-disabled container. A fake
+satellite supplies an owner, a member in the `support` group, and an outsider.
+One deterministic Go program stands in for codex, claude and agy. No model or
+external service is contacted.
 
-- a fake satellite grants an owner and two members (one in the `support`
-  group, one not);
-- the real `outpost` fronts the bashy console and each app's site MCP;
-- a Codex stub is the member's vendor agent.
-
-On the claimed Linux gate host, with the candidate binaries in `HSE_BIN`:
+On the claimed Linux gate host, with candidate binaries in `HSE_BIN`:
 
 ```sh
 cd tests/hosted-starters-e2e
@@ -19,55 +15,92 @@ HSE_GATE=1 HSE_BIN=DIR go run ./cmd/runner -evidence /fresh/evidence.log
 
 `HSE_BIN` holds Linux builds of:
 
-- `bashy` (`./cmd/bashy`);
-- `outpost`;
-- `delegate` (`yoke ./delegate`);
+- `bashy` (`./cmd/bashy`), `outpost`, and `delegate` (`yoke ./delegate`);
 - `scenario` and `codex` (this module's `cmd/scenario` and `cmd/codex`);
-- the adapters `adapter-jq` and `adapter-sha256sum` (`optional/`) and
-  `adapter-fetch` (`yoke/fetch`).
+- `adapter-jq`, `adapter-sha256sum` (`optional/`), and `adapter-fetch` (`yoke/fetch`).
 
-Before it runs anything, the runner checks the base image against
-`tools/bashy-build/image.lock`. It then mounts the binaries, the bashy
-source and the gate's Go toolchain read-only, and runs the scenario with
-networking off. The evidence file records the image identity, each binary's
-hash and the raw scenario log. The run passes only on the
-`PASS hosted starters across vendors` line. Never run it on a dev box.
+The runner mounts the same `codex` binary under all three vendor names; no
+extra builds are needed. It checks the cached base image against
+`tools/bashy-build/image.lock`, mounts binaries, source and the Go toolchain
+read-only, and records their hashes, image identity and the raw scenario log.
+It requires both a successful scenario exit and the exact line
+`PASS hosted starters across vendors`.
+
+Never run the scenario, containers or tests on a dev box. Permitted local
+checks, from this module, are `GOWORK=off go vet ./...` and
+`GOWORK=off go build ./...`. The conductor runs the end-to-end gate on the test
+host; local build/vet success is not end-to-end evidence.
 
 ## What it checks
 
-1. **Facets.** The owner reads `club.json` as owner (producer) and the
-   member as member (consumer). A non-member and an anonymous caller are
-   refused at the mount.
-2. **Booking.** The member books a professional slot and keeps an open
-   receipt. The booking reaches the owner's approval queue as a decision
-   keyed `app:professional/...`. The owner allows it, and the booking is
-   confirmed.
-3. **Report.** The member's report (`site_request`) passes the club's
-   visitor-questions opt-in and reaches delivery. Delivery to an admin needs
-   the owner's paired hub profile and circle store, which this sandbox does
-   not emulate. Delivery and filing are covered in
-   `internal/agentos/mcp_site_test.go`.
-4. **Shaping.** A member outside the shape scope is refused. The owner gives
-   the `support` group shape scope, and the member's wish ("Rename the club
-   to Riverside Runners") becomes a candidate. The owner approves it
-   through the site MCP. The verifier runs the starter's `checks/go.bsh`
-   under its effect cap, the candidate is activated on the line the console
-   serves, and the member then reads the new name.
+Each starter runs these named steps in order. An applicable cell means the
+check is attempted, not that it has already passed.
+
+| Starter | start | create | shape | share | today | Owner / member stub |
+| --- | --- | --- | --- | --- | --- | --- |
+| today | applicable | NOT_APPLICABLE: no source verb | applicable | NOT_APPLICABLE: personal page has no member facet | applicable | codex / — |
+| artisan | applicable | applicable | applicable | applicable | applicable | claude / agy |
+| professional | applicable | applicable | applicable | applicable | applicable | agy / codex |
+| storefront | applicable | applicable | applicable | applicable | applicable | codex / claude |
+| household | applicable | applicable | applicable | applicable | applicable | claude / agy |
+| club | applicable | applicable | applicable | applicable | applicable | agy / codex |
+
+| Step | Evidence required for PASS |
+| --- | --- |
+| start | `bashy STARTER install` from the shipped binary; registry type `shaped`, web shaping and the declared server; HTML served by the console; vendor stub reads owner data. Today also serves its personal `/data.json`. |
+| create | `bashy STARTER source DIR`, then `bashy app add created-STARTER --type shaped --source DIR`; the newly named app serves HTML and its starter data to the owner. |
+| shape | Owner wish through its vendor's real delegate recipe; candidate ID; explicit trusted verify with passing verdict; isolated preview serves the edited data; owner approval makes it live; undo restores the previous name/view. |
+| share | Fake satellite admits the support-group member; a different vendor reads the member facet; owner grants shape scope through `bashy shape scope set`; member's vendor wish becomes a candidate; owner approves; member's vendor reads the live change. Outsider and anonymous reads and wishes must be refused. |
+| today | Owner and member read the app's `/today.json` schema, app identity, facet and rows. Personal Today runs `bashy today --json` and checks `dhnt.today/v1`. |
+
+Today's shipped `today.bsh` delegates to `runner/engine.bsh`. It installs a
+personal shaped server but exposes no `source DIR` verb. A group Today is a
+separately installed audience, not a member facet of the personal page; the
+personal create/share rows therefore report the reasons above. Its shape row
+is attempted normally, including verification: unsupported shaping fails.
+
+The stubs change only the following data and any `cmd/server/*_test.go` files
+that pin the old literal. They never edit `spec/`, verifier policy, or product
+source. Owner and member edits use distinct names (`Hosted STARTER owner` and
+`Hosted STARTER member`), so a stale owner edit cannot pass the member check.
+
+| Starter | Data file under `cmd/server` | Fixed edit |
+| --- | --- | --- |
+| today | `view.json` | Set `heading` (undo compares the complete original view). |
+| artisan | `studio.json` | Rename Sam Rivera. |
+| professional | `practice.json` | Rename Alex Moreno. |
+| storefront | `catalog.json` | Rename Ceramic planter. |
+| household | `household.json` | Rename The Lane Street home. |
+| club | `club.json` | Rename Riverside Morning Runners. |
+
+Each of the 30 rows emits exactly one record:
+
+```text
+ROW starter=NAME step=STEP result=PASS|FAIL|NOT_APPLICABLE detail=ONE LINE
+```
+
+A failed assertion ends its row, not the matrix. Later rows still run; shared
+infrastructure failure produces FAIL for every applicable row. A summary
+table follows. Only zero failed rows produces the original pass line;
+otherwise the final line is
+`FAIL hosted starters across vendors: N row(s) failed`, with nonzero exit.
+Raw command, HTTP and MCP responses remain in the evidence for diagnosis.
+Product gaps remain failures; the harness does not patch starters or substitute
+CLI shaping for the installed web server.
 
 ## Setup that stands in for an installed host
 
-These are venue facts, not product workarounds:
+- The mounted Go toolchain occupies the managed cache at
+  `BASHY_BIN_CACHE/go/1.27.4`, with its completeness marker, so trusted checks
+  can build offline.
+- Prebuilt jq, fetch, sha256sum and delegate adapters occupy the adapter cache.
+- Vendor tool records point at the three fixture executable names; ordinary
+  delegate recipes and model bindings still resolve through bashy.
+- The console's mount secret is recorded in outpost `service_sso.apps`, as
+  when the console is installed as an outpost service.
 
-- **Go toolchain.** The mounted Go toolchain is linked into bashy's managed
-  cache (`BASHY_BIN_CACHE/go/1.27.4`, with the completeness marker), which
-  the verifier hands to a check. The base image ships none, and the run is
-  offline.
-- **Adapters.** The `jq`, `fetch`, `sha256sum` and `delegate` adapters are
-  placed in the adapter cache, as on a host whose agent has already used
-  them.
-- **Console secret.** The console's mount secret is written to
-  `service_sso.apps` in the outpost config, as when the console is
-  installed as the outpost service.
-
-The Codex stub edits only `cmd/server/club.json` and the module's own tests
-that pin the name. A candidate that changes `spec/` is held for the owner.
+Outpost and the console start once. Each installed starter gets one site MCP
+server, reused by its rows; app servers are managed by the console. Readiness
+and activation poll with deadlines; commands and HTTP calls have timeouts.
+A five-minute scenario budget bounds those calls. If exhausted, remaining
+applicable rows explicitly fail with that reason and the summary still prints.
