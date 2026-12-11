@@ -388,6 +388,9 @@ func TestGatewayMemberShapeListView(t *testing.T) {
 
 func TestGatewayMemberApproveFilesOwnerRequest(t *testing.T) {
 	home, source := t.TempDir(), t.TempDir()
+	oldLine := siteHostOwnerLine
+	siteHostOwnerLine = func() string { return siteTestHostOwner }
+	t.Cleanup(func() { siteHostOwnerLine = oldLine })
 	if err := os.WriteFile(filepath.Join(source, "shaped.json"), []byte(`{"scopes":{"approve":{"circles":["contractor"],"groups":["approvers"]},"shape":{"circles":["contractor"],"groups":["support"]}}}`), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -398,7 +401,7 @@ func TestGatewayMemberApproveFilesOwnerRequest(t *testing.T) {
 	shapeAppLookup = func(string) (shape.App, error) { return shape.App{Name: "notes", SourceDir: source}, nil }
 	shapeServiceOptions = func(string) shape.Options { return shape.Options{Home: home} }
 	shapeAuthoredActor = func(string) (string, error) { return "owner-agent", nil }
-	owner := "owner@example.com"
+	owner := siteTestHostOwner
 	svc := shape.Service{App: shape.App{Name: "notes", SourceDir: source, Owner: owner}, Options: shape.Options{Home: home}}
 	id := "1111111111111111"
 	dir, err := svc.CandidateDir(owner, id)
@@ -408,7 +411,8 @@ func TestGatewayMemberApproveFilesOwnerRequest(t *testing.T) {
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		t.Fatal(err)
 	}
-	if err := shape.SaveCandidate(dir, shape.Candidate{ID: id, App: "notes", Principal: "member@example.com", ActivationPrincipal: owner, Status: shape.Ready, Request: "Change title"}); err != nil {
+	want := shape.Candidate{ID: id, App: "notes", Principal: "member@example.com", ActivationPrincipal: owner, Status: shape.Ready, Request: "Change title"}
+	if err := shape.SaveCandidate(dir, want); err != nil {
 		t.Fatal(err)
 	}
 	ctx, connect := gatewayTypedServer(t)
@@ -418,6 +422,9 @@ func TestGatewayMemberApproveFilesOwnerRequest(t *testing.T) {
 		res, err := connect(member).CallTool(callCtx, &mcpsdk.CallToolParams{Name: "shape_approve", Arguments: map[string]any{"app": "notes", "id": id}})
 		cancel()
 		if err != nil || res.IsError {
+			if res != nil && len(res.Content) > 0 {
+				t.Fatalf("%s approve request: %v: %s", name, err, res.Content[0].(*mcpsdk.TextContent).Text)
+			}
 			t.Fatalf("%s approve request: %v %+v", name, err, res)
 		}
 		data, _ := json.Marshal(res.StructuredContent)
@@ -442,7 +449,11 @@ func TestGatewayMemberApproveFilesOwnerRequest(t *testing.T) {
 		}
 	}
 	original, err := svc.Show(ctx, shape.Caller{Principal: owner}, id)
-	if err != nil || original.Status != shape.Ready {
+	if err != nil || !reflect.DeepEqual(original, want) {
 		t.Fatalf("original candidate changed: %+v %v", original, err)
+	}
+	status, err := svc.Status(ctx, shape.Caller{Principal: owner})
+	if err != nil || status.Active != "" {
+		t.Fatalf("live version changed: %+v %v", status, err)
 	}
 }
