@@ -124,6 +124,11 @@ func (g *gate) visitorSiteSetup(t *testing.T) {
 	// verifier runs one.
 	harness := filepath.Join(g.bin, executable("bashy"))
 	buildScript := `set -e; BASHY="$0"; export BASHY; "$BASHY" --bashsharp ./` + g.starter.Binary + `.bsh build; cp "bin/` + g.starter.Binary + `" "$1"`
+	// A CLI app that is shaped is an installed command: register the base
+	// build under the app's name, so first activation has a release
+	// executable to retain for undo (the slot store requires one).
+	g.cli(t, "c", "commands", "add", "starter",
+		"--set", "exec.0="+filepath.Join(g.appDir, "bin", g.starter.Binary), "--set", "effects.0=read", "--set", "effects.1=write", "--set", "effects.2=net")
 	g.cli(t, "c", "app", "add", "starter", "--set", "type=shaped", "--set", "source="+g.appDir,
 		"--set", "shaping.kind=cli", "--set", "shaping.build.0="+harness, "--set", "shaping.build.1=-c",
 		"--set", "shaping.build.2="+buildScript, "--set", "shaping.build.3="+harness, "--set", "shaping.build.4={output}",
