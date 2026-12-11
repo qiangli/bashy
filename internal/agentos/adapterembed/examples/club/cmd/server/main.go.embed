@@ -7,6 +7,7 @@
 package main
 
 import (
+	"bytes"
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
@@ -20,6 +21,7 @@ import (
 	"io/fs"
 	"log"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -88,6 +90,7 @@ type records struct {
 }
 
 type club struct {
+	store     recordsStore
 	data      clubData
 	blueprint blueprint
 	formKey   []byte
@@ -96,6 +99,41 @@ type club struct {
 	mu        sync.Mutex
 	records   records
 	now       func() time.Time
+}
+
+type publicRecords struct {
+	Members       int            `json:"members"`
+	Events        []eventView    `json:"events"`
+	Announcements []announcement `json:"announcements"`
+}
+
+// recordsStore supplies the snapshots the copy renders. The file-backed club
+// builds them under its lock. The HTTP store reads them through the relay.
+type recordsStore interface {
+	readPublic(http.ResponseWriter, *http.Request) (publicRecords, bool)
+	readOrganizer(http.ResponseWriter, *http.Request) (organizerState, bool)
+}
+
+func (c *club) readOrganizer(w http.ResponseWriter, r *http.Request) (organizerState, bool) {
+	view, ok := c.store.readOrganizer(w, r)
+	view.Name = c.data.Name
+	view.Token = c.formToken()
+	return view, ok
+}
+
+type fileRecords struct{ club *club }
+
+func (f fileRecords) readPublic(http.ResponseWriter, *http.Request) (publicRecords, bool) {
+	c := f.club
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return publicRecords{Members: len(c.records.Members), Events: c.upcoming(), Announcements: c.announcements()}, true
+}
+
+func (f fileRecords) readOrganizer(http.ResponseWriter, *http.Request) (organizerState, bool) {
+	f.club.mu.Lock()
+	defer f.club.mu.Unlock()
+	return f.club.organizerView(), true
 }
 
 var (
@@ -115,7 +153,7 @@ var pages = template.Must(template.New("pages.html").Funcs(template.FuncMap{
 }).ParseFS(assets, "pages.html"))
 
 func openClub(source fs.FS, data, passcode string, now func() time.Time) (*club, error) {
-	c := &club{file: filepath.Join(data, "club-data.json"), passcode: passcode, now: now}
+	c := &club{passcode: passcode, now: now}
 	raw, err := fs.ReadFile(source, "club.json")
 	if err != nil {
 		return nil, err
@@ -133,6 +171,12 @@ func openClub(source fs.FS, data, passcode string, now func() time.Time) (*club,
 			return nil, err
 		}
 	}
+	if os.Getenv("BASHY_APP_DATA_MODE") == "upstream" {
+		c.store = newUpstreamRecords(os.Getenv("BASHY_APP_UPSTREAM"))
+		return c, nil
+	}
+	c.store = fileRecords{club: c}
+	c.file = filepath.Join(data, "club-data.json")
 	raw, err = os.ReadFile(c.file)
 	if errors.Is(err, os.ErrNotExist) {
 		next := records{}
@@ -345,10 +389,12 @@ func render(w http.ResponseWriter, name string, data any) {
 func (c *club) handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
-		c.mu.Lock()
-		defer c.mu.Unlock()
+		view, ok := c.store.readPublic(w, r)
+		if !ok {
+			return
+		}
 		chosen := chosenOptions(r)
-		events, err := c.applyOptions(c.upcoming(), chosen)
+		events, err := c.applyOptions(view.Events, chosen)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
@@ -367,45 +413,21 @@ func (c *club) handler() http.Handler {
 			Announcements []announcement
 			Members       int
 			Options       []option
-		}{c.data, events, c.announcements(), len(c.records.Members), options})
+		}{c.data, events, view.Announcements, view.Members, options})
 	})
-	mux.HandleFunc("POST /join", func(w http.ResponseWriter, r *http.Request) {
-		r.Body = http.MaxBytesReader(w, r.Body, 16<<10)
-		_ = r.ParseForm()
-		if _, ok := c.allow(w, r, "members", 'c'); !ok {
-			return
-		}
-		status, _, msg := c.join(r.PostForm.Get("name"), r.PostForm.Get("contact"))
-		if status >= 400 {
-			http.Error(w, msg, status)
-			return
-		}
-		render(w, "confirmation", msg)
-	})
-	mux.HandleFunc("POST /rsvp", func(w http.ResponseWriter, r *http.Request) {
-		r.Body = http.MaxBytesReader(w, r.Body, 16<<10)
-		_ = r.ParseForm()
-		if _, ok := c.allow(w, r, "rsvps", rsvpOp(r.PostForm.Get("status"))); !ok {
-			return
-		}
-		status, _, msg := c.respond(r.PostForm.Get("event"), r.PostForm.Get("contact"), r.PostForm.Get("status"))
-		if status >= 400 {
-			http.Error(w, msg, status)
-			return
-		}
-		render(w, "confirmation", msg)
-	})
+	mux.HandleFunc("POST /join", c.joinRequest(true))
+	mux.HandleFunc("POST /rsvp", c.rsvpRequest(true))
 	mux.HandleFunc("GET /club.json", c.publicClub)
 	mux.HandleFunc("GET /today.json", c.today)
-	mux.HandleFunc("POST /api/join", c.joinAPI)
-	mux.HandleFunc("POST /api/rsvp", c.rsvpAPI)
+	mux.HandleFunc("POST /api/join", c.joinRequest(false))
+	mux.HandleFunc("POST /api/rsvp", c.rsvpRequest(false))
 	mux.HandleFunc("GET /organizer", func(w http.ResponseWriter, r *http.Request) {
 		if !c.organizerAllowed(w, r) {
 			return
 		}
-		c.mu.Lock()
-		defer c.mu.Unlock()
-		render(w, "organizer", c.organizerView())
+		if view, ok := c.readOrganizer(w, r); ok {
+			render(w, "organizer", view)
+		}
 	})
 	mux.HandleFunc("POST /organizer/form", func(w http.ResponseWriter, r *http.Request) {
 		r.Body = http.MaxBytesReader(w, r.Body, 16<<10)
@@ -420,7 +442,17 @@ func (c *club) handler() http.Handler {
 		o := organizerOp{ID: f.Get("id"), Title: f.Get("title"), Date: f.Get("date"), Time: f.Get("time"),
 			Place: f.Get("place"), Note: f.Get("note"), Text: f.Get("text")}
 		fmt.Sscan(f.Get("capacity"), &o.Capacity)
-		if status, _, msg := c.organize(f.Get("kind"), f.Get("action"), o); status >= 400 {
+		if upstream, ok := c.store.(*upstreamRecords); ok {
+			body, err := json.Marshal(o)
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+				return
+			}
+			path := "/organizer/api/" + url.PathEscape(f.Get("kind")) + "/" + url.PathEscape(f.Get("action"))
+			if _, ok := upstream.request(w, r, path, "application/json", bytes.NewReader(body)); !ok {
+				return
+			}
+		} else if status, _, msg := c.organize(f.Get("kind"), f.Get("action"), o); status >= 400 {
 			http.Error(w, msg, status)
 			return
 		}
@@ -430,9 +462,9 @@ func (c *club) handler() http.Handler {
 		if !c.organizerAllowed(w, r) {
 			return
 		}
-		c.mu.Lock()
-		defer c.mu.Unlock()
-		writeJSON(w, http.StatusOK, c.organizerView())
+		if view, ok := c.readOrganizer(w, r); ok {
+			writeJSON(w, http.StatusOK, view)
+		}
 	})
 	mux.HandleFunc("POST /organizer/api/{kind}/{action}", c.organizerAPI)
 	mux.HandleFunc("GET /api/{kind}", c.listAPI)
