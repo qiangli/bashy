@@ -72,7 +72,7 @@ var siteMCPCommands = map[string]*exec.Cmd{}
 
 func main() {
 	var cancelScenario context.CancelFunc
-	scenarioContext, cancelScenario = context.WithTimeout(context.Background(), 12*time.Minute)
+	scenarioContext, cancelScenario = context.WithTimeout(context.Background(), 24*time.Minute) // under the runner's 25-minute cap
 	defer cancelScenario()
 	mcpPorts[teamApp] = "18890"
 	http.DefaultClient.Timeout = 80 * time.Second
