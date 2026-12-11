@@ -41,6 +41,8 @@ var (
 	scenarioContext         context.Context
 )
 
+const teamMember = "m3@example.invalid"
+
 func check(ok bool, format string, args ...any) {
 	msg := fmt.Sprintf(format, args...)
 	if !ok {
@@ -50,9 +52,13 @@ func check(ok bool, format string, args ...any) {
 }
 
 func run(args ...string) string {
+	return runContext(scenarioContext, args...)
+}
+
+func runContext(parent context.Context, args ...string) string {
 	defer logDuration("command " + strings.Join(args, " "))()
 	fmt.Println("+", strings.Join(args, " "))
-	ctx, cancel := context.WithTimeout(scenarioContext, 80*time.Second)
+	ctx, cancel := context.WithTimeout(parent, 80*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, args[0], args[1:]...)
 	cmd.WaitDelay = time.Second
@@ -133,8 +139,8 @@ func satellite() {
 			apps[app] = []map[string]any{{"groups": []string{"support"}}}
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"host": "test-host", "owner": owner, "revision": 1,
-			"members": []map[string]string{{"email": member, "circle": "company"}, {"email": outsider, "circle": "company"}},
-			"groups":  map[string][]string{"support": {member}}, "apps": apps})
+			"members": []map[string]string{{"email": member, "circle": "company"}, {"email": outsider, "circle": "company"}, {"email": teamMember, "circle": "company"}},
+			"groups":  map[string][]string{"support": {member, teamMember}}, "apps": apps})
 	})
 	go func() { _ = http.ListenAndServe(origin, mux) }()
 }
@@ -402,11 +408,15 @@ func defaults() {
 }
 
 func starterCommand(name string, args ...string) string {
-	argv := []string{"bashy", name}
+	return run(append([]string{"bashy"}, starterArgs(name, args...)...)...)
+}
+
+func starterArgs(name string, args ...string) []string {
+	argv := []string{name}
 	if defaultsFailure != "" {
-		argv = []string{"bashy", "--bashsharp", "/bashy-src/examples/" + name + "/" + name + ".bsh"}
+		argv = []string{"--bashsharp", "/bashy-src/examples/" + name + "/" + name + ".bsh"}
 	}
-	return run(append(argv, args...)...)
+	return append(argv, args...)
 }
 
 // Timings are deferred so failures retain their elapsed time too.

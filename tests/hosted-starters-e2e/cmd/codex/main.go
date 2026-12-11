@@ -2,6 +2,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -78,6 +79,46 @@ func main() {
 		fmt.Fprintln(os.Stderr, "Logged in using ChatGPT")
 		return
 	}
+	if len(os.Args) >= 3 && os.Args[1] == "--cli" {
+		cmd := exec.Command("bashy", os.Args[2:]...)
+		cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+		if err := cmd.Run(); err != nil {
+			fail(err)
+		}
+		return
+	}
+	if len(os.Args) == 6 && os.Args[1] == "--http" {
+		method, address, user, payload := os.Args[2], os.Args[3], os.Args[4], os.Args[5]
+		req, err := http.NewRequest(method, address, bytes.NewBufferString(payload))
+		if err != nil {
+			fail(err)
+		}
+		req.Header.Set("X-Periscope-User", user)
+		mount := strings.SplitN(strings.TrimPrefix(req.URL.Path, "/app/"), "/", 2)[0]
+		req.Header.Set("X-Forwarded-Prefix", "/app/"+mount)
+		req.Header.Set("Accept", "application/json")
+		if method == http.MethodPost {
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("Accept", "application/json, text/event-stream")
+			req.Header.Set("MCP-Protocol-Version", "2025-06-18")
+		}
+		client := http.Client{Timeout: 78 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		}}
+		resp, err := client.Do(req)
+		if err != nil {
+			fail(err)
+		}
+		defer resp.Body.Close()
+		raw, err := io.ReadAll(resp.Body)
+		if err != nil {
+			fail(err)
+		}
+		if err := json.NewEncoder(os.Stdout).Encode(fixtures.HTTPReply{Status: resp.StatusCode, Body: string(raw)}); err != nil {
+			fail(err)
+		}
+		return
+	}
 	if len(os.Args) == 4 && os.Args[1] == "--read" {
 		req, err := http.NewRequest("GET", os.Args[2], nil)
 		if err != nil {
@@ -151,6 +192,31 @@ func main() {
 	diagnostic("stub %s: received prompt; request=%q", vendor, request)
 	if request == "HSE_PROBE "+vendor {
 		fmt.Println("HSE_READY " + vendor)
+		return
+	}
+	_, teamEdit, _ := strings.Cut(request, " HSE_TEAM ")
+	if edit, ok := fixtures.TeamEdits[teamEdit]; ok && edit.Vendor == vendor {
+		path := filepath.Join("cmd", "server", "club.json")
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			fail(err)
+		}
+		var data map[string]json.RawMessage
+		if err := json.Unmarshal(raw, &data); err != nil {
+			fail(err)
+		}
+		if data[edit.Field] == nil {
+			fail("missing club field " + edit.Field)
+		}
+		data[edit.Field], _ = json.Marshal(edit.Value)
+		raw, err = json.MarshalIndent(data, "", "  ")
+		if err != nil {
+			fail(err)
+		}
+		if err := os.WriteFile(path, append(raw, '\n'), 0644); err != nil {
+			fail(err)
+		}
+		fmt.Printf("COVERED:\n- Changed club %s\nNOT COVERED:\n- (none)\nWHY:\n- offline team wish\nEXPECT:\n- club.json %s equals %s\nNEXT:\n- (none)\n", edit.Field, edit.Field, edit.Value)
 		return
 	}
 	args = request
