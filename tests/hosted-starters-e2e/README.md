@@ -35,7 +35,7 @@ The five shared starter scripts call jq, fetch, sha256sum, app and feedback.
 App and feedback are native commands. Today's `runner/engine.bsh` additionally
 calls schedule, profile, chat, meet, inbox, todo, sprint, share and paired-host,
 whose adapters are preinstalled here. Approve and feed are native; `apps` is a
-registered script supplied by defaults (its absence remains the defaults gap).
+registered script supplied by defaults.
 These caches represent an installed host; no product error handling is changed.
 
 The runner mounts the same `codex` binary under all three vendor names; no
@@ -111,19 +111,26 @@ CLI shaping for the installed web server.
 
 ## First-install defaults
 
-Before installing starters, `ROW starter=all step=defaults result=...` records
-one named bootstrap step matching `selfInstallDefaults`: `bashy src fetch bashy`,
-then `bashy --bashsharp BASHY_HOME/src/bashy/examples/defaults/bashy-defaults.bsh apply`.
-The fresh home is not seeded from the mounted checkout. Although adapterembed
-carries example scripts, the current installer uses a fetched source pin;
-it does not materialize embedded defaults for this first-install step.
-A failed offline fetch/apply remains a product FAIL with command output and
-exit cause. All subsequent starter commands use the original
+Before installing starters, `ROW starter=all step=defaults result=...` runs
+`bashy bashy-defaults apply` in the fresh home, offline, using the binary's
+embedded defaults. No source fetch is seeded and no mounted-source shortcut
+runs the defaults script. PASS requires exit 0 and successful
+`bashy commands show NAME` for all six starters: today, artisan, professional,
+storefront, household and club. The detail includes the defaults output line
+`N registered, M skipped (missing scripts or registration failures)`.
+
+When defaults passes, all later starter calls use the registered commands:
+`bashy STARTER install`, `bashy STARTER source DIR` and `bashy today --json`,
+including Today diagnostics. These rows do not say "ran from source".
+A failed apply or missing registration remains a FAIL with command output and
+exit cause. Subsequent starter commands use the original
 `bashy --bashsharp /bashy-src/examples/STARTER/STARTER.bsh` fallback, including
 personal Today JSON, and applicable rows say
-`ran from source: defaults step unavailable`. A successful defaults step uses
-`bashy STARTER install` and `bashy STARTER source DIR` normally. The fallback
-cannot turn the final result into PASS while defaults failed.
+`ran from source: defaults step unavailable`. The fallback cannot turn the
+final result into PASS while defaults failed.
+
+The `/bashy-src` mount remains available to the verifier and the starters'
+checks; it is not used to run starter scripts when defaults passed.
 
 JSON requests retain the original console mount address
 `/app/apps/STARTER/ENDPOINT` and identity/prefix headers, with explicit
