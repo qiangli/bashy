@@ -237,7 +237,21 @@ runtime_bin() {
 }
 
 src_dir() {
+    if [ -n "${BASHY_DEFAULTS_EMBEDDED_DIR:-}" ]; then
+        printf '%s\n' "$BASHY_DEFAULTS_EMBEDDED_DIR"
+        return
+    fi
     printf '%s/src/bashy\n' "${BASHY_HOME:-$HOME/.bashy}"
+}
+
+embedded_dir() {
+    local script=${BASHY_SCRIPT_PATH:-$0}
+    case "$script" in
+        */examples/defaults/bashy-defaults.bsh)
+            script=${script%/examples/defaults/bashy-defaults.bsh}
+            [ -f "$script/examples/club/club.bsh" ] && printf '%s\n' "$script"
+            ;;
+    esac
 }
 
 # Go fences on Windows resolve their module beside a native script path.
@@ -271,8 +285,14 @@ cmd_apply() {
     upgrade=$1; force=$2
     src=$(src_dir)
     if [ ! -d "$src/examples" ]; then
-        "$(bashy_bin)" src fetch bashy >/dev/null || fail "cannot fetch the bashy source pin" 1
-        echo "$PROG: fetched the bashy source pin into $src"
+        if "$(bashy_bin)" src fetch bashy >/dev/null; then
+            echo "$PROG: fetched the bashy source pin into $src"
+        else
+            src=$(embedded_dir)
+            [ -n "$src" ] || fail "cannot fetch the source pin and no embedded defaults are available; run bashy src fetch bashy && bashy-defaults apply" 1
+            BASHY_DEFAULTS_EMBEDDED_DIR=$src
+            echo "$PROG: using the defaults embedded in this bashy binary"
+        fi
     elif [ "$upgrade" = 1 ]; then
         commit=$("$(bashy_bin)" src show self | sed -n 's/^commit: //p')
         case $commit in
@@ -281,7 +301,7 @@ cmd_apply() {
         "$(bashy_bin)" src upgrade bashy "$commit" >/dev/null || fail "cannot upgrade the bashy source pin to $commit; resolve the error above and run bashy src upgrade bashy $commit" 1
         echo "$PROG: upgraded the bashy source pin"
     fi
-    [ -d "$src/examples" ] || fail "no source pin at $src" 1
+    [ -d "$src/examples" ] || fail "no defaults at $src; run bashy src fetch bashy && bashy-defaults apply" 1
     # A here-string, not a pipe: on Windows a pipe-fed loop whose body starts a
     # process hangs once the list outgrows the 4 KiB pipe buffer.
     while IFS='|' read -r name rel effects role provides route requires accepts synopsis; do

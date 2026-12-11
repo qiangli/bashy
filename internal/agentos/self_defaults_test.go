@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -50,7 +51,7 @@ func TestSelfInstallDefaults(t *testing.T) {
 	}
 
 	out, calls = setup(t, errors.New("offline"), nil, true)
-	if len(calls) != 1 || !strings.Contains(out, "could not fetch the source pin (offline)") || !strings.Contains(out, "later: bashy src fetch bashy") {
+	if len(calls) != 2 || !strings.Contains(calls[1], "--bashsharp ") || !strings.HasSuffix(calls[1], "bashy-defaults.bsh apply") || out != "" {
 		t.Fatalf("fetch failure: calls=%q out=%q", calls, out)
 	}
 
@@ -62,6 +63,34 @@ func TestSelfInstallDefaults(t *testing.T) {
 	out, calls = setup(t, nil, errors.New("exit status 1"), true)
 	if len(calls) != 2 || !strings.Contains(out, "not applied (exit status 1)") {
 		t.Fatalf("apply failure: calls=%q out=%q", calls, out)
+	}
+}
+
+func TestSelfInstallDefaultsOfflineRegistersEmbeddedClub(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("BASHY_HOME", home)
+	t.Setenv("BASHY_FLEET_DIR", filepath.Join(home, "fleet"))
+	bin := filepath.Join(t.TempDir(), "bashy")
+	build := exec.Command("go", "build", "-o", bin, "./cmd/bashy")
+	build.Dir = filepath.Join("..", "..")
+	if output, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("build bashy: %v: %s", err, output)
+	}
+	var out bytes.Buffer
+	selfInstallDefaults(bin, &out, func(name string, args ...string) error {
+		if len(args) > 0 && args[0] == "src" {
+			return errors.New("offline")
+		}
+		cmd := exec.Command(name, args...)
+		cmd.Env = selfDefaultsEnv(os.Environ(), bin)
+		output, err := cmd.CombinedOutput()
+		out.Write(output)
+		return err
+	})
+	show := exec.Command(bin, "commands", "show", "club", "--json")
+	js, err := show.CombinedOutput()
+	if err != nil || !bytes.Contains(js, []byte("club.bsh")) {
+		t.Fatalf("offline defaults: %v; show club: %v %s", out.String(), err, js)
 	}
 }
 

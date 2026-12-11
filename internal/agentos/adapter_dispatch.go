@@ -543,6 +543,9 @@ func adapterScriptPathForOS(p, goos string) string {
 }
 
 func materializeEmbeddedAdapter(relSlash string) string {
+	if relSlash == defaultsScriptRel {
+		return materializeEmbeddedDefaults()
+	}
 	data, err := fs.ReadFile(adapterembed.FS, relSlash)
 	if err != nil {
 		return ""
