@@ -2,7 +2,7 @@
 
 Check these before you start — they may save you a failed approach:
 
-- [repo/page] Mock up a video before final production: animatic plus one proof slice — How to make a cheap, fast video draft (a mockup or animatic) that lets the owner approve the plan before paid or slow final production: full-length draft soundtrack, one small still per distinct shot with beat-locked cuts, subtitles and sh  (kb:mock-up-a-video-before-final-production-animatic-and-proof-slice)
+- [repo/page] Enable an app for consumer shaping — Make any app (static public/ or its own loopback server) shapeable by its consumers: shaped.json with server + genie.examples, bashy app add --type shaped, CLI following the console runtime address, Genie injection check, member wish to undo, and the failures found doing it — WHEN an app owner wants me  (kb:enable-an-app-for-consumer-shaping)
 
 More: `bashy kb search <query>` (or `bashy kb show <slug>`).
 
