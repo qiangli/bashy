@@ -367,6 +367,9 @@ func executeShapeCLI(ctx context.Context, r shapeCLIRequest) (any, error) {
 			return nil, fmt.Errorf("shape: candidate %s has no previewable revision", r.ID)
 		}
 		if r.PreviewAppRoute {
+			if r.PreviewUnreachable != "" {
+				return shapePreviewUnreachableResult(r.App, r.User, c, r.PreviewUnreachable), nil
+			}
 			return shapePreviewResult(nil, r.App, r.User, c, true, r.PreviewBase), nil
 		}
 		u, err := shapeConsoleURL(r.Console)
@@ -376,6 +379,12 @@ func executeShapeCLI(ctx context.Context, r shapeCLIRequest) (any, error) {
 		return shapePreviewResult(u, r.App, r.User, c, false, nil), nil
 	}
 	return nil, fmt.Errorf("shape: %s needs shared-service support that is not available in this candidate", r.Verb)
+}
+
+// shapePreviewUnreachableResult is an app-route preview with no address the
+// caller could open: the candidate, no url, and a note with the cause and fix.
+func shapePreviewUnreachableResult(app, principal string, candidate shape.Candidate, reason string) map[string]any {
+	return map[string]any{"app": app, "principal": principal, "candidate": candidate, "note": "No preview address: " + reason}
 }
 
 func shapePreviewResult(console *url.URL, app, principal string, candidate shape.Candidate, previewAppRoute bool, previewBase *url.URL) map[string]any {

@@ -157,3 +157,17 @@ func TestShapePreviewLocalCLIURLUnchanged(t *testing.T) {
 		t.Fatalf("app-route preview url = %v", remote["url"])
 	}
 }
+
+// An app not published through the outpost has no preview address for a
+// remote caller: the result carries the candidate and the note, never a url.
+func TestShapePreviewUnreachableHasNoURL(t *testing.T) {
+	candidate := shape.Candidate{ID: "c1", App: "site"}
+	result := shapePreviewUnreachableResult("site", "member@example.com", candidate, "app site is not published through the outpost, so no app route can be built; the owner can inspect the publication with `outpost apps list`")
+	if _, ok := result["url"]; ok {
+		t.Fatalf("unreachable preview carries a url: %v", result)
+	}
+	note, _ := result["note"].(string)
+	if !strings.Contains(note, "not published through the outpost") || !strings.Contains(note, "outpost apps list") || result["candidate"] == nil {
+		t.Fatalf("unreachable preview = %v, want the candidate and a note with cause and fix", result)
+	}
+}

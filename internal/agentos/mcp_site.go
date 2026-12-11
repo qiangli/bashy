@@ -276,6 +276,14 @@ func validForwardedHost(authority string) bool {
 	return true
 }
 
+// previewUnreachable is a preview with no address a remote caller can
+// open: the app is not published through the outpost as a console mount.
+// The tool still answers with the candidate, without a url, and the
+// reason names the cause and the owner's fix.
+type previewUnreachable struct{ reason string }
+
+func (e *previewUnreachable) Error() string { return e.reason }
+
 // previewAppBase builds the public base of the shaped app's outpost route
 // (scheme://host + preserved prefix + /app/<app>) from the forwarded
 // headers of the same request the caller was verified from. A nil base
@@ -295,18 +303,18 @@ func (s *siteMCP) previewAppBase(c siteCaller, req *mcpsdk.CallToolRequest) (*ur
 		unsupported := fmt.Sprintf("app %s is not published as the console mount /%s with trusted identity, so its preview cannot be reached through the outpost; %s", s.app, s.app, inspect)
 		if s.stamp != "" {
 			if _, published := config.app(s.app); !published {
-				return nil, siteRefusal(c, "shape_preview", fmt.Sprintf("app %s is not published through the outpost, so no app route can be built; %s", s.app, inspect))
+				return nil, &previewUnreachable{fmt.Sprintf("app %s is not published through the outpost, so no app route can be built; %s", s.app, inspect)}
 			}
 			if !siteConsoleServed(config, s.app, s.app) {
-				return nil, siteRefusal(c, "shape_preview", unsupported)
+				return nil, &previewUnreachable{unsupported}
 			}
 		} else if _, published := config.app(s.app); published {
 			if !siteConsoleServed(config, s.app, s.app) {
-				return nil, siteRefusal(c, "shape_preview", unsupported)
+				return nil, &previewUnreachable{unsupported}
 			}
 		} else if mount := s.outpostAppName(); mount != s.app {
 			if _, published := config.app(mount); published && !siteConsoleServed(config, mount, s.app) {
-				return nil, siteRefusal(c, "shape_preview", unsupported)
+				return nil, &previewUnreachable{unsupported}
 			}
 		}
 	}
@@ -1025,6 +1033,12 @@ func (s *siteMCP) shape(ctx context.Context, req *mcpsdk.CallToolRequest, tool s
 		// the preview lives under the app's own outpost mount.
 		r.PreviewAppRoute = true
 		base, err := s.previewAppBase(c, req)
+		var unreachable *previewUnreachable
+		if errors.As(err, &unreachable) {
+			// The candidate is still shown; it just has no address the
+			// caller could open, and the note says why and how to fix it.
+			r.PreviewUnreachable, err = unreachable.reason, nil
+		}
 		if err != nil {
 			return nil, out, err
 		}

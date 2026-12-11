@@ -45,6 +45,10 @@ type shapeCLIRequest struct {
 	// remote from an empty base: PreviewAppRoute carries that fact.
 	PreviewAppRoute bool
 	PreviewBase     *url.URL
+	// PreviewUnreachable, when set on an app-route preview, is why the
+	// caller has no preview address; the result carries it as the note
+	// and has no url (Sprint 840: never an address the caller cannot open).
+	PreviewUnreachable string
 }
 
 type shapeCLIOptions struct {
