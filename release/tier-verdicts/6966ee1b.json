@@ -1,0 +1,174 @@
+{
+ "candidate_note": "The leaves' 'candidate' blocks record the driving checkout's source state; the bytes under test are the published v1.0.0-rc.51-dev assets installed on the QA host, whose 'bashy --version' names 6966ee1b.",
+ "commit": "6966ee1b0cc5858dbe56b3ea02a00bfe313d7bb0",
+ "evidence": "tier-smoke kit runs 20261210 ~23:30 PST (darwin, cloudbox docs/tier-smoke.dag.md, HOST=the macOS QA host); QA logs held by the release manager (Sprint 832)",
+ "known_preexisting": [
+  "Windows install: defaults step cannot register the Today app ('Go source fence requires a nearest go.mod'): identical on rc.49 and rc.50, todo d089335de82e"
+ ],
+ "leaves": {
+  "tier1": {
+   "candidate": {
+    "bashy": {
+     "checkout": "ce721f6fcfb9bdd3f5cbe38316a367418e2339f0",
+     "drift": true,
+     "pinned": "706ea021f385137908d962b806edff755a689ba6"
+    },
+    "outpost": {
+     "checkout": "6dbbe587067f07aa2865ad8b46a1f0a4218ca18e",
+     "drift": false,
+     "pinned": "6dbbe587067f07aa2865ad8b46a1f0a4218ca18e"
+    },
+    "umbrella": "9836247781a0575433528b38a044a8c8936ee782",
+    "yoke": {
+     "checkout": "6cba972152305d07323b384367b8305febcdcc81",
+     "drift": true,
+     "pinned": "218f93fce500700f118401c6501a7a2fa0e2c1ee"
+    }
+   },
+   "checks": {
+    "tier1": {
+     "check": "tier1",
+     "details": {
+      "budget_s": 300,
+      "host": "noviadmin@novidesign.local",
+      "os": "darwin",
+      "probes": {
+       "arith": {
+        "reason": "arithmetic 6*7=42",
+        "verdict": "PASS"
+       },
+       "commands": {
+        "reason": "commands --agentic exit 0, 29 bashy lines recorded",
+        "verdict": "PASS"
+       },
+       "coreutil": {
+        "reason": "seq 1 3 exact",
+        "verdict": "PASS"
+       },
+       "inspect": {
+        "reason": "inspect context schema bashy-context-v1",
+        "verdict": "PASS"
+       },
+       "pipeline": {
+        "reason": "pipeline counted 2 lines",
+        "verdict": "PASS"
+       },
+       "winpath": {
+        "reason": "n/a (OS=darwin)",
+        "verdict": "PASS"
+       }
+      },
+      "remote_rc": 0
+     },
+     "evidence": [
+      ".gfy-out/tier-smoke/runs/20261211t065236z-tier1-darwin/tier1/commands.log",
+      ".gfy-out/tier-smoke/runs/20261211t065236z-tier1-darwin/tier1/darwin.err",
+      ".gfy-out/tier-smoke/runs/20261211t065236z-tier1-darwin/tier1/darwin.out",
+      ".gfy-out/tier-smoke/runs/20261211t065236z-tier1-darwin/tier1/probe.sh"
+     ],
+     "reason": "arith=PASS pipeline=PASS coreutil=PASS commands=PASS inspect=PASS winpath=PASS",
+     "recorded_at": "2026-12-11T06:52:41Z",
+     "verdict": "PASS"
+    }
+   },
+   "dry_run": false,
+   "evidence_dir": ".gfy-out/tier-smoke/runs/20261211t065236z-tier1-darwin",
+   "finished_at": "2026-12-11T06:52:43Z",
+   "host": "noviadmin@novidesign.local",
+   "os": "darwin",
+   "overall": "PASS",
+   "schema": "dhnt.tier-smoke/v1",
+   "started_at": "2026-12-11T06:52:36Z",
+   "target": "tier1"
+  },
+  "tier2": {
+   "candidate": {
+    "bashy": {
+     "checkout": "ce721f6fcfb9bdd3f5cbe38316a367418e2339f0",
+     "drift": true,
+     "pinned": "706ea021f385137908d962b806edff755a689ba6"
+    },
+    "outpost": {
+     "checkout": "6dbbe587067f07aa2865ad8b46a1f0a4218ca18e",
+     "drift": false,
+     "pinned": "6dbbe587067f07aa2865ad8b46a1f0a4218ca18e"
+    },
+    "umbrella": "9836247781a0575433528b38a044a8c8936ee782",
+    "yoke": {
+     "checkout": "6cba972152305d07323b384367b8305febcdcc81",
+     "drift": true,
+     "pinned": "218f93fce500700f118401c6501a7a2fa0e2c1ee"
+    }
+   },
+   "checks": {
+    "tier2": {
+     "check": "tier2",
+     "details": {
+      "budget_s": 480,
+      "host": "noviadmin@novidesign.local",
+      "os": "darwin",
+      "probes": {
+       "dag": {
+        "reason": "node-a before node-b",
+        "verdict": "PASS"
+       },
+       "presence": {
+        "reason": "loom/sdlc --help print usage",
+        "verdict": "PASS"
+       },
+       "residue": {
+        "reason": "workdir removed",
+        "verdict": "PASS"
+       },
+       "sprint": {
+        "reason": "sprint add/show on the isolated board",
+        "verdict": "PASS"
+       },
+       "weave": {
+        "reason": "weave add/list/abandon/prune round-trip, list clean",
+        "verdict": "PASS"
+       }
+      },
+      "remote_rc": 0
+     },
+     "evidence": [
+      ".gfy-out/tier-smoke/runs/20261211t065243z-tier2-darwin/tier2/commands.log",
+      ".gfy-out/tier-smoke/runs/20261211t065243z-tier2-darwin/tier2/darwin.err",
+      ".gfy-out/tier-smoke/runs/20261211t065243z-tier2-darwin/tier2/darwin.out",
+      ".gfy-out/tier-smoke/runs/20261211t065243z-tier2-darwin/tier2/probe.sh"
+     ],
+     "reason": "weave=PASS dag=PASS sprint=PASS presence=PASS residue=PASS",
+     "recorded_at": "2026-12-11T06:52:59Z",
+     "verdict": "PASS"
+    }
+   },
+   "dry_run": false,
+   "evidence_dir": ".gfy-out/tier-smoke/runs/20261211t065243z-tier2-darwin",
+   "finished_at": "2026-12-11T06:53:01Z",
+   "host": "noviadmin@novidesign.local",
+   "os": "darwin",
+   "overall": "PASS",
+   "schema": "dhnt.tier-smoke/v1",
+   "started_at": "2026-12-11T06:52:44Z",
+   "target": "tier2"
+  }
+ },
+ "not_run": [
+  "tier3 (rc.50 result stands; no sandbox/oci change)",
+  "tier-all-native-linux",
+  "tier-all-native-windows",
+  "tier-all-fleet",
+  "tier4-sphere3",
+  "tier5-cluster3:cloudbox",
+  "tier5-cluster3:local"
+ ],
+ "qa_substitution": {
+  "darwin": "documented install.sh one-liner on the published rc.51-dev bytes: clean-PATH fresh install and older-bashy-first install PASS (version names 6966ee1b)",
+  "linux": "clean ubuntu:24.04 containers, non-root: fresh install PASS (version names 6966ee1b); upgrade rc.50 -> rc.51-dev PASS",
+  "windows": "scratch profile on the Windows host, install.ps1 one-liner: install exit 0, version names 6966ee1b (defaults step: pre-existing, see known_preexisting)"
+ },
+ "reason": "darwin tier1 PASS and tier2 PASS on the published rc.51-dev bytes (bashy --version names 6966ee1b on the QA host); tier3 not rerun: rc.51 does not change the sandbox/oci path, and the owner directed no redundant runs (2026-12-10); its rc.50 result stands (release/tier-verdicts/dda01aeb.json)",
+ "schema": "dhnt.tier-smoke/v1",
+ "scope": "native",
+ "verdict": "PASS"
+}
