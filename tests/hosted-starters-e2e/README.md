@@ -279,3 +279,27 @@ A named missing `apps` source command, or missing server `today` registration,
 is marked “consequence of the defaults row”. Other failures are not attributed
 merely because defaults failed. The summary counts marked FAIL rows once each,
 within the total FAIL count; source fallback alone is not a consequence.
+
+## Member's copy
+
+After the team block, B's Codex stub takes a copy of A's `created-club`
+through A's outpost front. B uses a separate Bashy home, a local console
+and a fake pairing. The club declares upstream data, so B's server reads
+and writes A's records with B's member credential. The transcript records
+CLI exit codes, stdout and stderr as JSON. App registration is checked
+through `app show --json` and the console's JSON app list. HTTP probes use
+`fetch --json`, and shape commands emit their own JSON results.
+
+| Row | Required evidence |
+| --- | --- |
+| `copy/1-take` | One `app add` from B's Codex stub registers a shaped copy with A's upstream route. B's console lists it. The outsider's separate take exits nonzero with an access cause and a fix. |
+| `copy/2-run-owner-data` | A creates an event. B reads it in the HTML and `club.json`. An RSVP through B returns a `dhnt.order/v1` receipt whose ID appears in A's RSVP records. B's app data directory has no record files. |
+| `copy/3-shape-local` | B wishes, verifies and approves an about-text change. B sees it in HTML and JSON. A and C retain their views, A retains its records, and A's candidate queue remains identical. The same outcome is emitted as `TEAM team/8-own-view`. |
+| `copy/4-pull-unchanged` | This runs before row 3. After A approves a new version, B's `shape pull --json` reports `moved` from B's previous revision to an update from A's approved revision. B serves the new view. |
+| `copy/5-pull-reapplied` | A approves a new page heading. B's pull reports `reapplied` against A's approved revision, the candidate has a passing trusted verdict, and B serves both the local about text and A's heading. |
+| `copy/6-pull-refused` | A changes the same about field. B's pull reports `refused` and exits nonzero with the conflict cause and a fix. B's active revision and working page remain intact. |
+| `copy/7-automatic` | B's console polls every three seconds. After A approves a new heading and restores the base about text, B serves the new heading and its local about text from a new active revision, or the console records a cause and fix for that owner revision and keeps B's working page. B issues only read probes during the update. |
+
+Each row emits `COPY copy/ROW PASS|REFUSED|RED DETAIL`. An expected conflict
+with cause, fix and a working copy is `REFUSED`. A missing observation or
+unexpected result is `RED` and counts toward the gate failure.

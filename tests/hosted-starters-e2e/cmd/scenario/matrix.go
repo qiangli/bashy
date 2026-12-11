@@ -241,6 +241,7 @@ func main() {
 		fmt.Printf("SUMMARY defaults consequences: %d FAIL row(s) are consequences of the defaults row (included in %d total FAIL rows)\n", consequences, failed)
 	}
 	failed += typicalTeam(club, setupFailure, clubCreationFailure)
+	failed += typicalCopy(club)
 	if failed > 0 {
 		fmt.Printf("FAIL hosted starters across vendors: %d row(s) failed\n", failed)
 		os.Exit(1)

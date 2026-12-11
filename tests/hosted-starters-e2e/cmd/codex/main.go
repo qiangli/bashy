@@ -196,6 +196,31 @@ func main() {
 	}
 	_, teamEdit, _ := strings.Cut(request, " HSE_TEAM ")
 	if edit, ok := fixtures.TeamEdits[teamEdit]; ok && edit.Vendor == vendor {
+		if edit.Field == "heading" {
+			path := filepath.Join("cmd", "server", "pages.html")
+			raw, err := os.ReadFile(path)
+			if err != nil {
+				fail(err)
+			}
+			original := "Upcoming"
+			if teamEdit == "copy-automatic" {
+				original = fixtures.TeamEdits["copy-reapply"].Value
+			}
+			oldHeading := []byte("<h2>" + original + "</h2>")
+			if bytes.Count(raw, oldHeading) != 1 {
+				fail("missing unique club heading " + original)
+			}
+			updated := bytes.Replace(raw, oldHeading, []byte("<h2>"+edit.Value+"</h2>"), 1)
+			if err := os.WriteFile(path, updated, 0644); err != nil {
+				fail(err)
+			}
+			if teamEdit != "copy-automatic" {
+				fmt.Printf("COVERED:\n- Changed club heading\nNOT COVERED:\n- (none)\nWHY:\n- offline copy wish\nEXPECT:\n- club page heading is %s\nNEXT:\n- (none)\n", edit.Value)
+				return
+			}
+			edit.Field = "about"
+			edit.Value = fixtures.TeamEdits["copy-move"].Value
+		}
 		path := filepath.Join("cmd", "server", "club.json")
 		raw, err := os.ReadFile(path)
 		if err != nil {

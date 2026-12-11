@@ -80,7 +80,7 @@ var shapeAppLookup = func(name string) (shape.App, error) {
 	if !a.IsShaped() {
 		return shape.App{}, fmt.Errorf("shape: app %q is not a shaped app", name)
 	}
-	app := shape.App{Name: a.Name, SourceDir: a.Source, Shaping: a.Shaping}
+	app := shape.App{Name: a.Name, SourceDir: a.Source, Shaping: a.Shaping, Upstream: a.Upstream}
 	if a.Shaping != nil && a.Shaping.Kind == "cli" {
 		path, revision, err := shapeCLIRelease(a.Name)
 		if err != nil {
