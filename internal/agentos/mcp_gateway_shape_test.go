@@ -449,7 +449,10 @@ func TestGatewayMemberApproveFilesOwnerRequest(t *testing.T) {
 		}
 	}
 	original, err := svc.Show(ctx, shape.Caller{Principal: owner}, id)
-	if err != nil || !reflect.DeepEqual(original, want) {
+	// Show fills defaults (actor, empty lists), so compare what approval
+	// would have changed, not the whole record.
+	if err != nil || original.ID != want.ID || original.Status != want.Status || original.Request != want.Request ||
+		original.Principal != want.Principal || original.Rev != want.Rev || original.BaseRev != want.BaseRev || original.Verdict != nil {
 		t.Fatalf("original candidate changed: %+v %v", original, err)
 	}
 	status, err := svc.Status(ctx, shape.Caller{Principal: owner})
