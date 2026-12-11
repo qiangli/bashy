@@ -150,6 +150,21 @@ func TestResolveSprintAsShippedUsesEmbeddedWithoutFetch(t *testing.T) {
 	}
 }
 
+func TestMissingGoAdapterSourceRefusesBeforeBuild(t *testing.T) {
+	roots, fetch := adapterCandidateRoots, adapterSourceFetch
+	adapterCandidateRoots = func() []string { return nil }
+	adapterSourceFetch = func(string) error { return errors.New("offline fixture") }
+	t.Cleanup(func() { adapterCandidateRoots, adapterSourceFetch = roots, fetch })
+	t.Setenv("BASHY_HOME", t.TempDir())
+	t.Setenv("BASHY_ADAPTER_CACHE", filepath.Join(t.TempDir(), "adapters"))
+	t.Setenv(adaptersRootEnv, "")
+	out, errText, code := captureCommandAdapterRun(t, "yoke", "schedule", "schedule", []string{"list", "--json"})
+	if code != 127 || out != "" || !strings.Contains(errText, "adapter yoke/schedule cannot be built") ||
+		!strings.Contains(errText, "bashy src fetch bashy") || strings.Contains(errText, "go.mod file not found") {
+		t.Fatalf("missing source: code=%d stdout=%q stderr=%q", code, out, errText)
+	}
+}
+
 func captureCommandAdapterRun(t *testing.T, folder, entry, invokedAs string, args []string) (string, string, int) {
 	t.Helper()
 	origOut, origErr := os.Stdout, os.Stderr
