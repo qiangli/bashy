@@ -231,6 +231,16 @@ func TestGoAdapterBuildFailureMessages(t *testing.T) {
 			t.Fatalf("missing toolchain %q: code=%d output=%q", stderr, code, out.String())
 		}
 	}
+	// Another missing tool is not a missing Go toolchain.
+	for _, stderr := range []string{
+		"exec: \"gcc\": executable file not found in $PATH\n",
+		"cargo not found\n",
+	} {
+		out.Reset()
+		if code := reportAdapterBuildFailure(&out, "schedule", "yoke", "schedule", buildDir, stderr, 1); code != 1 || strings.Contains(out.String(), "bashy go version") {
+			t.Fatalf("other missing tool %q must not blame the toolchain: code=%d output=%q", stderr, code, out.String())
+		}
+	}
 	out.Reset()
 	if code := reportAdapterBuildFailure(&out, "schedule", "yoke", "schedule", buildDir, "main.go:3:1: undefined: frobnicate\n", 1); code != 1 || strings.Contains(out.String(), "bashy go version") {
 		t.Fatalf("ordinary build error must not blame the toolchain: code=%d output=%q", code, out.String())

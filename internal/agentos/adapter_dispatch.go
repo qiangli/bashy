@@ -426,14 +426,15 @@ func adapterStderrNamesMissingGoToolchain(stderr string) bool {
 	for _, phrase := range []string{
 		"go: command not found",
 		"go: no such file or directory",
-		"cannot find go",
-		"go not found",
+		"cannot find go:",
+		"go toolchain not found",
+		"exec: \"go\": executable file not found",
 	} {
 		if strings.Contains(lower, phrase) {
 			return true
 		}
 	}
-	return strings.Contains(lower, "executable file not found") && strings.Contains(lower, "go")
+	return false
 }
 
 func adapterHasGoModule(buildDir string) bool {
