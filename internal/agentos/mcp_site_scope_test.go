@@ -525,3 +525,55 @@ func TestSiteShapeHostOwnerRule(t *testing.T) {
 		t.Errorf("registered owner: user=%q owner=%q, want no host mapping", r.User, r.Owner)
 	}
 }
+
+// TestSiteShapeSelfServedKeepsOwnerLine (Sprint 832, 9b3d9d30): an app that
+// serves itself behind its outpost entry (the shapeable website, which serves
+// its --principal line) keeps the owner's own line; only a console-served app
+// moves to the host owner line.
+func TestSiteShapeSelfServedKeepsOwnerLine(t *testing.T) {
+	calls := stubSiteShape(t)
+	writeSiteOutpostConfig(t, "http://127.0.0.1:1", false)
+	siteSelfServed(t)
+	connect := serveSiteHTTP(t, newSiteMCP(context.Background(), "site", "", true))
+	for _, tc := range []struct{ tier, user string }{
+		{"owner", "owner@example.com"},
+		{"member", "c@example.invalid"},
+	} {
+		cs := connect(func(h http.Header) { stampAudience(h, siteTestKey, tc.tier, tc.user, "", "company", "support") })
+		*calls = nil
+		if _, refusal := callSite(t, cs, "shape_wish", map[string]any{"request": "Change the heading"}); refusal != "" || len(*calls) != 1 {
+			t.Fatalf("%s: %q, %d calls", tc.user, refusal, len(*calls))
+		}
+		if r := (*calls)[0]; r.Owner != "owner@example.com" || r.User != tc.user || r.Caller.Principal != tc.user {
+			t.Errorf("%s %s: owner=%q user=%q caller=%q; want the owner's own line", tc.tier, tc.user, r.Owner, r.User, r.Caller.Principal)
+		}
+	}
+}
+
+// TestOutpostConsoleServed: the console-served signal is how outpost routes
+// the app, as the hosted starters and the website example register it.
+func TestOutpostConsoleServed(t *testing.T) {
+	var c mcpOutpostConfig
+	if err := json.Unmarshal([]byte(`{"apps":[
+		{"name":"apps","host":"127.0.0.1","port":24000},
+		{"name":"club","host":"127.0.0.1","port":22749,"base_path":"/club"},
+		{"name":"shop","host":"127.0.0.1","port":24000,"base_path":"/shop"},
+		{"name":"site-shaping","host":"127.0.0.1","port":18080},
+		{"name":"other","host":"127.0.0.1","port":22749,"base_path":"/elsewhere"}]}`), &c); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name string
+		want bool
+	}{
+		{"club", true},          // outpost apps add club --url http://127.0.0.1:22749/club
+		{"shop", true},          // the console on a non-default port, as its own "apps" entry
+		{"site-shaping", false}, // outpost apps add site-shaping --port 18080 (its own server)
+		{"other", false},        // the console's port, but not the app's mount
+		{"unpublished", true},   // not published: only the console shows it
+	} {
+		if got := c.consoleServed(tc.name, tc.name); got != tc.want {
+			t.Errorf("consoleServed(%s) = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}

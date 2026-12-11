@@ -10,6 +10,7 @@ import (
 
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/qiangli/yoke/pkg/coopauth"
+	"github.com/qiangli/yoke/pkg/webconsole"
 )
 
 // mcpOutpostApp is the part of one outpost app registration the MCP fronts
@@ -113,6 +114,37 @@ func (c mcpOutpostConfig) signingKeys(app string) []string {
 	}
 	return keys
 }
+
+// consoleServed reports whether the bashy console serves app, published in
+// outpost as name (usually the same): outpost does not publish it (only the console can show it), or its entry
+// targets the console's port (webconsole.DefaultPort, or the port of the
+// console's own "apps" entry) on the app's mount, /<app>, which is how
+// console-hosted apps are published (`outpost apps add APP --url
+// http://127.0.0.1:22749/APP`). A self-served app (`outpost apps add APP
+// --port PORT` to its own server, as the shapeable website) is not.
+func (c mcpOutpostConfig) consoleServed(name, app string) bool {
+	entry, ok := c.app(name)
+	if !ok {
+		return true
+	}
+	if strings.Trim(entry.BasePath, "/") != app {
+		return false
+	}
+	if entry.Port == webconsole.DefaultPort {
+		return true
+	}
+	console, ok := c.app(siteConsoleMount)
+	return ok && name != siteConsoleMount && strings.Trim(console.BasePath, "/") == "" &&
+		console.Port == entry.Port && strings.EqualFold(console.Host, entry.Host)
+}
+
+// siteConsoleServed is consoleServed; a var so site tests model a
+// console-hosted app without a console on their upstream.
+var siteConsoleServed = func(c mcpOutpostConfig, name, app string) bool { return c.consoleServed(name, app) }
+
+// siteConsoleMount is the console's own outpost app name (the console's
+// default cloud app).
+const siteConsoleMount = "apps"
 
 func (c mcpOutpostConfig) app(name string) (mcpOutpostApp, bool) {
 	for _, entry := range c.Apps {

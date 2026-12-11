@@ -835,20 +835,25 @@ var siteAppOwner = func(app string) string {
 	return strings.TrimSpace(a.Shaping.ProfilePage.Owner)
 }
 
-// shapeLocalIsHostOwner reports whether a local CLI principal is the host
-// owner, by the same rule the site MCP applies: the host owner line itself,
-// the local OS user, or the identity the outpost config names as owner
-// (admin_users, else the paired owner).
-func shapeLocalIsHostOwner(user, line string) bool {
+// shapeLocalOnHostLine reports whether a local CLI call by user on app reads
+// and writes the host owner line, by the rule the site MCP applies: only for
+// an app the console serves (siteConsoleServed), and only for
+// the host owner: the line itself, the local OS user, or the identity the
+// outpost config names (admin_users, else the paired owner).
+func shapeLocalOnHostLine(app, user, line string) bool {
 	user = strings.TrimSpace(user)
 	if user == "" {
 		return false
 	}
-	if user == line || strings.EqualFold(user, coopauth.SystemUser()) {
-		return true
-	}
+	local := user == line || strings.EqualFold(user, coopauth.SystemUser())
 	config, ok := readMCPOutpostConfig()
-	return ok && config.hasHostOwner() && config.isHostOwner(strings.TrimPrefix(user, "cloud:"))
+	if !ok {
+		return local
+	}
+	if !siteConsoleServed(config, app, app) {
+		return false
+	}
+	return local || config.hasHostOwner() && config.isHostOwner(strings.TrimPrefix(user, "cloud:"))
 }
 
 var siteShapeExecute = func(ctx context.Context, r shapeCLIRequest) (any, error) { return shapeCLIExecute(ctx, r) }
@@ -881,7 +886,11 @@ func (s *siteMCP) shape(ctx context.Context, req *mcpsdk.CallToolRequest, tool s
 	// names: admin_users, else the paired owner; or the local OS user on a
 	// loopback-only site). Otherwise an approved change activated on a line
 	// the console never serves.
-	if line := siteHostOwnerLine(); line != "" && siteAppOwner(s.app) == "" {
+	// Only an app the console serves: a self-served app (its own server behind
+	// its outpost entry, e.g. the shapeable website, which serves its
+	// --principal line) keeps the owner's own line.
+	consoleServed := !haveConfig || siteConsoleServed(config, s.outpostAppName(), s.app)
+	if line := siteHostOwnerLine(); line != "" && siteAppOwner(s.app) == "" && consoleServed {
 		hostOwner := false
 		if s.outpost {
 			hostOwner = haveConfig && config.hasHostOwner()

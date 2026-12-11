@@ -155,13 +155,14 @@ func executeShapeCLI(ctx context.Context, r shapeCLIRequest) (any, error) {
 	if r.Agent != "" {
 		opts.Delegate = newShapingDelegate(r.Agent)
 	}
-	// A local owner call on an owner-hosted web app (no bound owner) uses the
-	// line the site MCP and the console use: the host owner line
+	// A local owner call on a console-served web app (no bound owner) uses the
+	// line the site MCP files on and the console serves: the host owner line
 	// (webconsole.HostOwnerPrincipal). Otherwise the owner's CLI reads the
-	// email- or USER-keyed queue while the site files member candidates under
-	// the host owner line, and `shape status` comes back empty.
+	// email-keyed queue while the site files member candidates under the host
+	// owner line, and `shape status` comes back empty. A self-served app keeps
+	// the owner's own line on both sides.
 	if r.Owner == "" && r.Caller == nil && !hostKind && !profilePage {
-		if line := siteHostOwnerLine(); line != "" && shapeLocalIsHostOwner(r.User, line) {
+		if line := siteHostOwnerLine(); line != "" && shapeLocalOnHostLine(r.App, r.User, line) {
 			app.Owner, r.User = line, line
 		}
 	}

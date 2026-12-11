@@ -79,6 +79,11 @@ func writeSiteAppOutpostConfig(t *testing.T, app, upstream string, requireLogin 
 	oldLine := siteHostOwnerLine
 	siteHostOwnerLine = func() string { return siteTestHostOwner }
 	t.Cleanup(func() { siteHostOwnerLine = oldLine })
+	// Site tests model a console-hosted app (the S11 hosted-starters shape)
+	// on a plain upstream; siteSelfServed applies the real routing rule.
+	oldServed := siteConsoleServed
+	siteConsoleServed = func(mcpOutpostConfig, string, string) bool { return true }
+	t.Cleanup(func() { siteConsoleServed = oldServed })
 	dir := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", dir)
 	host, port, _ := net.SplitHostPort(strings.TrimPrefix(upstream, "http://"))
@@ -91,6 +96,14 @@ func writeSiteAppOutpostConfig(t *testing.T, app, upstream string, requireLogin 
 	if err := os.WriteFile(filepath.Join(dir, "matrix", "agent.json"), data, 0o600); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// siteSelfServed drops the console-hosted model: the app is served as its
+// outpost entry routes it, which for the fixtures' plain upstream is its own
+// server (the shapeable website's shape).
+func siteSelfServed(t *testing.T) {
+	t.Helper()
+	siteConsoleServed = func(c mcpOutpostConfig, name, app string) bool { return c.consoleServed(name, app) }
 }
 
 // stamp signs the headers exactly as outpost's app proxy does (apps.go).

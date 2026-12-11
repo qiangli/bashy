@@ -379,3 +379,61 @@ func TestShapeLocalOwnerReadsTheHostOwnerLine(t *testing.T) {
 		}
 	}
 }
+
+// TestShapeLocalSelfServedOwnerLine mirrors group-shaping sandbox.py:161 and
+// :358 (Sprint 832, 9b3d9d30): on a self-served app the site files a member's
+// candidate on the owner's own line, and the owner's local `shape status`
+// (BASHY_PRINCIPAL = the owner's email) lists it, activating on that line.
+func TestShapeLocalSelfServedOwnerLine(t *testing.T) {
+	writeSiteAppOutpostConfig(t, "hello-world", "http://127.0.0.1:1", false)
+	siteSelfServed(t)
+	home := t.TempDir()
+	source := filepath.Join(home, "src", "hello-world")
+	if err := os.MkdirAll(filepath.Join(source, "public"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.WriteFile(filepath.Join(source, "public", "index.html"), []byte("Hello, World!"), 0600)
+	repo, err := gogit.PlainInit(source, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wt, _ := repo.Worktree()
+	_, _ = wt.Add("public/index.html")
+	if _, err := wt.Commit("base", &gogit.CommitOptions{Author: &object.Signature{Name: "Example", Email: "example@example.invalid", When: time.Now()}}); err != nil {
+		t.Fatal(err)
+	}
+	oldLookup, oldOptions, oldRoot := shapeAppLookup, shapeServiceOptions, shapeTrackingRoot
+	defer func() { shapeAppLookup = oldLookup; shapeServiceOptions = oldOptions; shapeTrackingRoot = oldRoot }()
+	shapeAppLookup = func(string) (shape.App, error) { return shape.App{Name: "hello-world", SourceDir: source}, nil }
+	shapeServiceOptions = func(string) shape.Options {
+		opts := shape.ProductionOptions(home)
+		opts.Delegate = shapeCLITestDelegate{}
+		return opts
+	}
+	shapeTrackingRoot = func(string) (string, error) { return filepath.Join(home, "tracking"), nil }
+	const owner, member = "owner@example.com", "c@example.invalid"
+	result, err := executeShapeCLI(context.Background(), shapeCLIRequest{Verb: "wish", App: "hello-world", User: member, Actor: "actor", Owner: owner,
+		Request: "Change the greeting",
+		Caller:  &shape.Caller{Principal: member, Actor: "actor", RepresentedUser: member, Tier: siteTierMember, Email: member}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cid := result.(shape.Candidate).ID
+	status, err := executeShapeCLI(context.Background(), shapeCLIRequest{Verb: "status", App: "hello-world", User: owner, Actor: "actor"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var found *shape.Candidate
+	for _, c := range status.(shape.Status).Candidates {
+		if c.ID == cid {
+			c := c
+			found = &c
+		}
+	}
+	if found == nil {
+		t.Fatalf("owner status misses the member's candidate %s", cid)
+	}
+	if found.Principal != member || found.ActivationPrincipal != owner {
+		t.Fatalf("candidate principal=%q activation=%q; want %s on %s's line", found.Principal, found.ActivationPrincipal, member, owner)
+	}
+}
