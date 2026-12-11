@@ -440,6 +440,51 @@ spark:
       install: L1. Use the custom Gemini connected app in a Gemini task (formerly Spark) from the same account.
       verified: docs 2026-12-06
       sources: ["https://support.google.com/gemini/answer/17209137?hl=en", "https://support.google.com/gemini/answer/17094507?hl=en"]
+minis:
+  title: Gemini minis
+  level: L1
+  kind: assistant
+  level_note: 'docs-claim: Google announced the Gemini agent and its minis (personal and team, preview, web and mobile) on 2026-12-09; minis reuse the Gemini connector in the same account, so they inherit the Gemini L1 connector route. Level stays docs-claim until a fake-gateway client named minis passes the chat, room and room card tools on the seat minis@<profile-id>; the live re-check is post go-live. Unverified, third-party only: external connectors work on personal minis and not on team minis; MCP connectors on some plans.'
+  reuse: gemini
+  note: Gemini minis reuse the Gemini account connector; connect Gemini once and use minis in the same account. Connector support on team minis is unverified.
+  free_tier:
+    custom: unknown
+    conditions: Google's own pages say minis are in preview and name no plan for custom connectors; third-party write-ups say MCP connectors need a Team or Enterprise plan and that team minis are off by default for enterprise organizations until an admin enables them, so the plan question stays unresolved
+    verified: docs 2026-12-10
+    sources: ["https://blog.google/company-news/inside-google/message-ceo/gemini-agent-expansion/"]
+  surfaces:
+    - id: terminal
+      door: remote
+      elicitation: unverified
+      cards: unverified
+      push: "no"
+      install: L0. Designed only. No documented minis client for this surface. A future hosted client can use the hub connector as product@<profile-id>.
+      verified: docs 2026-12-10
+      sources: ["https://blog.google/company-news/inside-google/message-ceo/gemini-agent-expansion/", "https://support.google.com/gemini/answer/17209137?hl=en"]
+    - id: desktop-chat
+      door: remote
+      elicitation: unverified
+      cards: unverified
+      push: "no"
+      install: L0. Designed only. Google's pages name web and mobile for minis, not a desktop app. A future client can use the hub connector as product@<profile-id>.
+      verified: docs 2026-12-10
+      sources: ["https://blog.google/company-news/inside-google/message-ceo/gemini-agent-expansion/", "https://support.google.com/gemini/answer/17209137?hl=en"]
+    - id: web
+      door: remote
+      elicitation: unverified
+      cards: unverified
+      push: "no"
+      install: L1. Docs claim only. Google says the Gemini agent and its minis are in preview on web and mobile; minis reuse the Gemini connector in the same account, and the hub serves the account seat product@<profile-id>. Whether external connectors work on personal minis and not on team minis is unverified (third-party write-ups only).
+      verified: docs 2026-12-10
+      sources: ["https://blog.google/company-news/inside-google/message-ceo/gemini-agent-expansion/", "https://support.google.com/gemini/answer/17209137?hl=en"]
+    - id: mobile
+      door: remote
+      elicitation: unverified
+      cards: unverified
+      push: "no"
+      install: L1. Docs claim only. Google says the Gemini agent and its minis are in preview on web and mobile; minis reuse the Gemini connector in the same account, and the hub serves the account seat product@<profile-id>. Whether external connectors work on personal minis and not on team minis is unverified (third-party write-ups only).
+      verified: docs 2026-12-10
+      sources: ["https://blog.google/company-news/inside-google/message-ceo/gemini-agent-expansion/", "https://support.google.com/gemini/answer/17209137?hl=en"]
 meta-ai:
   title: Meta AI
   level: L0

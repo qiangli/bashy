@@ -755,6 +755,7 @@ func TestGatewayConnectCatalogSurfaceSchema(t *testing.T) {
 		"duet":    "terminal desktop-chat web mobile",
 		"gemini":  "terminal desktop-chat web mobile",
 		"meta-ai": "terminal desktop-chat web mobile",
+		"minis":   "terminal desktop-chat web mobile",
 		"muse":    "terminal headless desktop-agent web mobile",
 		"spark":   "terminal desktop-chat web mobile",
 	} {
@@ -889,7 +890,7 @@ func TestGatewayConnectFreeTier(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, id := range []string{"chatgpt", "claude", "duet", "gemini", "spark", "meta-ai"} {
+	for _, id := range []string{"chatgpt", "claude", "duet", "gemini", "minis", "spark", "meta-ai"} {
 		if recipes[id].FreeTier == nil {
 			t.Errorf("%s: vendor assistant entry has no free_tier", id)
 		}
@@ -926,7 +927,7 @@ func TestGatewayConnectDesktop(t *testing.T) {
 		}
 	}
 	// reuse entries are separate products: nothing is claimed for them.
-	for _, id := range []string{"dots", "duet", "spark"} {
+	for _, id := range []string{"dots", "duet", "minis", "spark"} {
 		if recipes[id].Desktop != nil {
 			t.Errorf("%s: reuse entry carries a desktop claim", id)
 		}

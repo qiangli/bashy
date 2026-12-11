@@ -48,7 +48,7 @@ and the vendor's own consent screens; you do the rest.
 | Claude (web, desktop, mobile) and Duet | connector, person adds it once | inline view | yes |
 | Claude Code | agent adds it (one yes) | text | yes |
 | Codex CLI and the Codex part of the ChatGPT desktop app | agent adds it (one yes) | text | yes |
-| Gemini and Gemini Spark | connector, person adds it once | text | yes |
+| Gemini, Gemini Spark and Gemini minis | connector, person adds it once | text | yes |
 | Antigravity | local bashy server; remote sign-in not yet verified | text | yes, through local bashy |
 | Meta AI | hosted custom connector access is on a waitlist | none | none |
 | Muse CLI | local Bashy MCP server | see the terminal setup below | local Bashy tools |
@@ -114,7 +114,7 @@ text there; for the interactive today, use ChatGPT or Claude.
 - Call `today` and print the returned text unchanged. Use bashy commands for
   everything else (below).
 
-## Gemini, Gemini Spark and Antigravity
+## Gemini, Gemini Spark, Gemini minis and Antigravity
 
 **For you.** Gemini can connect to dhnt as a custom app, and everything works
 through your agent, but today appears as text, not as an interactive view.
@@ -124,6 +124,13 @@ can show apps inline and is planned once checked.
 **For the agent.**
 - Gemini and Spark: the person adds the custom app (steps on
   `https://ai.dhnt.io/connect`). Then call `today` and print its text.
+- Gemini minis: Google announced them on 2026-12-09 as a preview on web and
+  mobile (personal and team minis, each with its own identity). They reuse the
+  Gemini connector in the same account (`bashy connect --gateway minis`).
+  This is a docs claim, not yet checked live. Whether external connectors work
+  on team minis is unverified: only third-party write-ups say they work on
+  personal minis and not on team minis.
+  Source: `https://blog.google/company-news/inside-google/message-ceo/gemini-agent-expansion/`.
 - Antigravity: with bashy installed, `bashy install-agent agy --mcp`
   configures the local bashy server. Signing in to the dhnt server from
   Antigravity is not verified yet; use the local server.

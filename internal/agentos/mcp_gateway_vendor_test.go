@@ -27,7 +27,7 @@ import (
 // vendorGatewayProducts are the fake gateway clients named for each product
 // in Sprint 813 S2. The OAuth client name is the product; the gateway seat
 // is product@<profile-id>.
-var vendorGatewayProducts = []string{"chatgpt", "dots", "claude", "duet"}
+var vendorGatewayProducts = []string{"chatgpt", "dots", "claude", "duet", "minis"}
 
 func vendorOAuth(product string) string {
 	return base64.RawURLEncoding.EncodeToString([]byte(fmt.Sprintf(`{"name":%q,"id":"oauth-%s"}`, product, product)))
