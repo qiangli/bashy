@@ -164,8 +164,8 @@ Driving the setup from another machine is what path 3's agent is for.
 
 3. **Pair** with the code from "Before you start":
    ```sh
-   bashy login --code <code>                                   # Tessaro portal
-   bashy login --server https://<your-satellite> --code <code> --as-owner-node # a satellite
+   outpost register --code <code>                                   # Tessaro portal
+   outpost register --server https://<your-satellite> --code <code> --as-owner-node # a satellite
    ```
    For a satellite code, `--as-owner-node` accepts that the account that minted
    the code owns this host. See [pair first](../kb/defaults/pages/pair-first-then-connect-your-assistant.md)
@@ -217,7 +217,7 @@ on the new machine is starting a temporary SSH server.
    - mints a pairing code on your laptop (`bashy satellite invite …` or the
      portal) and passes it to the new machine as a short-lived file that the
      install step reads and deletes;
-   - runs `bashy login --server … --code … --as-owner-node` there and verifies the host is online.
+   - runs `outpost register --server … --code … --as-owner-node` there and verifies the host is online.
 4. Close the bootstrap `outpost sshd` window.
 
 Agent notes: run Windows PowerShell with `-NonInteractive -InputFormat None` and

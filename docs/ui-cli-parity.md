@@ -32,7 +32,7 @@ owner and member flows alike.
 
 | Console action | bashy verb |
 |---|---|
-| Sign in / sign out, account status, open the portal | `bashy tessaro` (status, sign in/out, open portal); `bashy login` pairs the machine |
+| Sign in / sign out, account status, open the portal | `bashy tessaro` (status, sign in/out, open portal); `bashy login` is an equivalent pairing front door |
 | Hosts page: list hosts | `bashy paired-host ls --json` |
 | Hosts page: generate a host pairing code (own account) | `bashy paired-host invite [--dry-run] --json` — pair-once, single use, 15 minutes; the host becomes owned by the minting account |
 | Members page: list members | `bashy member ls [--circle C] --json` |
@@ -81,7 +81,7 @@ and the fix (pair an outpost).
 
 | Console action | bashy verb |
 |---|---|
-| Sign in as a member | human browser step; the agent path is pair once (`bashy paired-host invite` + `bashy login --code`), accept (`bashy member accept`), attach (`bashy outpost satellite attach`), then open the app URL. Not verb-shaped, not a gap |
+| Sign in as a member | human browser step; the agent path is pair once (`bashy paired-host invite` + `outpost register --code`), accept (`bashy member accept`), attach (`bashy outpost satellite attach`), then open the app URL. Not verb-shaped, not a gap |
 | View attached hosts and members | master view: `bashy paired-host ls --json`; this daemon's attachments: `bashy outpost satellite list --json` |
 | Satellite-scoped host list (which hosts are attached to satellite X, from any machine) | `bashy paired-host ls --satellite ID --json` (Bearer `GET /api/v1/satellites/assignment`, S606 S5) |
 | Reach a shared app | `https://<satellite>/matrix/h/<host>/app/<app>/` after attach + member sign-in; 200 for a shared member, 403 for an unshared member, 401 without a credential |
@@ -95,7 +95,7 @@ portal (identity only, no tunnel) and takes satellites as attachments.
 
 | Console/admin action | bashy verb |
 |---|---|
-| Pair this host (register with a code) | `bashy login --code CODE [--name HOST]` |
+| Pair this host (register with a code) | `outpost register --code CODE [--name HOST]` |
 | Unpair this host | `bashy outpost unpair` |
 | List satellite attachments | `bashy outpost satellite list --json` |
 | Attach to a satellite | `bashy outpost satellite attach SAT [--json]` |
@@ -417,7 +417,7 @@ Parity is **one-way**: every web, page, and HTTP action of a catalog app must ha
 | **table** | Export / download full document | **GAP (A4 `c49679cb`)** | `examples/table/table.bsh:17-22` |
 | **table** | Import CSV to table (`POST /table/api/docs/{docId}/tables/{tableId}/data`) | **GAP (A4 `c49679cb`)** | `examples/table/table.bsh:17-22` |
 | **files** | Reach built-in File Browser | `bashy outpost connect`, `bashy outpost ssh\|scp` | `bashy/docs/ui-cli-parity.md:87`, `outpost/cmd/outpost/capability_files.go:16-105` |
-| **files** | Authenticate / login (`POST /api/login`) | `bashy login` / pair credential / local tunnel auth | `outpost/cmd/outpost/capability_files.go:34-45` |
+| **files** | Authenticate / login (`POST /api/login`) | `outpost register` / pair credential / local tunnel auth | `outpost/cmd/outpost/capability_files.go:34-45` |
 | **files** | Browse directory (`GET /api/resources/{path}`) | `bashy outpost ssh "ls -la {path}"` / `bashy outpost connect` | `bashy/docs/ui-cli-parity.md:87` |
 | **files** | Read / download file (`GET /api/raw/{path}`) | `bashy outpost scp HOST:{path} LOCAL` or `bashy outpost ssh "cat {path}"` | `bashy/docs/ui-cli-parity.md:87` |
 | **files** | Upload file (`POST /api/resources/{path}`) | `bashy outpost scp LOCAL HOST:{path}` (requires `allow_write`) | `outpost/cmd/outpost/capability_files.go:27-30` |

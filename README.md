@@ -128,7 +128,7 @@ report on the first non-zero exit.
 > (launchd / systemd / Task Scheduler), unpaired: it serves only its local
 > admin UI and joins no satellite. The OS starts the supervisor after a reboot
 > without a login. Registration requires administrator privileges. Pair later
-> with `bashy login`.
+> with `outpost register`.
 >
 > Reply **a**, **a+b**, or **no**.
 

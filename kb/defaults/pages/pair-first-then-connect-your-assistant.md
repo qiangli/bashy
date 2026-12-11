@@ -15,7 +15,7 @@ evidence: 'Sprint 785 R2 (story 98fefbcfba07): install one-liners and the pair f
 source:
     tool: claude
 created: "2026-12-04T09:05:45Z"
-updated: "2026-12-11T00:23:57Z"
+updated: "2026-12-11T00:39:29Z"
 ---
 
 # Pair first, then connect your assistant
@@ -43,7 +43,7 @@ Get a one-time code from your OWN account (ai.dhnt.io, Hosts, Generate invite
 code; or `bashy paired-host invite`), then pair:
 
 ```sh
-bashy login --code <code>
+outpost register --code <code>
 ```
 
 Pair with your own account only: the account whose code pairs the machine

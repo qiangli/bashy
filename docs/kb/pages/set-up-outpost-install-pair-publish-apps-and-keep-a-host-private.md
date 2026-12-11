@@ -18,7 +18,7 @@ evidence: '2026-11-07: every command and flag checked against outpost <cmd> --he
 source:
     tool: claude
 created: "2026-11-07T22:03:05Z"
-updated: "2026-12-11T00:24:16Z"
+updated: "2026-12-11T00:39:29Z"
 ---
 
 ## Install
@@ -36,10 +36,10 @@ irm https://dhnt.io/install.ps1 | iex               # Windows PowerShell
 Get a one-time code (short-lived, single use) from the satellite owner console: Hosts, Generate invite code. Pair with your OWN account (see the satellite sharing page):
 
 ```sh
-bashy login --code "$PAIRING_CODE" --server "$SATELLITE_URL" --name "$(hostname)" --as-owner-node
+outpost register --code "$PAIRING_CODE" --server "$SATELLITE_URL" --name "$(hostname)" --as-owner-node
 ```
 
-`outpost register` is the equivalent direct command. For a non-interactive satellite code, `--as-owner-node` accepts that the code issuer owns this host. `--server` defaults to the official portal and `--name` to this machine's hostname. Pairing into the default config dir installs the per-user OS service and starts the daemon. Save the printed recovery code (also stored under `${XDG_CONFIG_HOME:-$HOME/.config}/matrix/`); it is the only way to re-pair if both the access token and the tunnel are lost. For start-at-boot without login, run `outpost service install` (admin).
+`bashy login` is an equivalent front door. For a non-interactive satellite code, `--as-owner-node` accepts that the code issuer owns this host. `--server` defaults to the official portal and `--name` to this machine's hostname. Pairing into the default config dir installs the per-user OS service and starts the daemon. Save the printed recovery code (also stored under `${XDG_CONFIG_HOME:-$HOME/.config}/matrix/`); it is the only way to re-pair if both the access token and the tunnel are lost. For start-at-boot without login, run `outpost service install` (admin).
 
 ## Check
 
@@ -94,7 +94,7 @@ outpost apps shares                                 # every grant on this host, 
 - Built-in routes are ON by default for the owner after elevation. A member reaches a built-in only when that built-in is shared with them; a grant on `board` opens neither `shell` nor `ssh`. The console's host share dialog lists the enabled built-ins beside the published apps, same checkbox.
 - Nothing is shared with other members until the owner shares an app. "A host shared with me" in listings means "a host with at least one app shared with me", not a grant of its own.
 - Service units ship disabled, except the LAN sshd on port 2222 (mDNS-advertised). Cluster join is opt-in.
-- To keep a host private: share no app on it; turn off routes you do not use (`builtins set --shell off --desktop off --clipboard off --ssh off --sftp off`); `--service sshd=off` closes the LAN listener; publish apps only with `--require-login` (and `--elevation-required` where it matters). A machine that should only ssh out can pair with `bashy login --client-only` (it can never be a share target).
+- To keep a host private: share no app on it; turn off routes you do not use (`builtins set --shell off --desktop off --clipboard off --ssh off --sftp off`); `--service sshd=off` closes the LAN listener; publish apps only with `--require-login` (and `--elevation-required` where it matters). A machine that should only ssh out can pair with `outpost register --client-only` (it can never be a share target).
 
 ## More
 
