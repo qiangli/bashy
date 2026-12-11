@@ -87,7 +87,12 @@ func TestSelfInstallDefaultsOfflineRegistersEmbeddedClub(t *testing.T) {
 			return errors.New("offline")
 		}
 		cmd := exec.Command(name, args...)
-		cmd.Env = selfDefaultsEnv(os.Environ(), bin)
+		// The script fetches the source pin itself; on a host with network
+		// that would succeed and hide the embedded path, so the child's
+		// network is pointed at a closed port.
+		cmd.Env = append(selfDefaultsEnv(os.Environ(), bin),
+			"https_proxy=http://127.0.0.1:9", "http_proxy=http://127.0.0.1:9",
+			"HTTPS_PROXY=http://127.0.0.1:9", "HTTP_PROXY=http://127.0.0.1:9", "GIT_CONFIG_GLOBAL="+os.DevNull)
 		output, err := cmd.CombinedOutput()
 		out.Write(output)
 		return err
