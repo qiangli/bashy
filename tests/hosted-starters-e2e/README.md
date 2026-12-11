@@ -2,7 +2,7 @@
 
 Sprint 837, story 4057. All six shipped starters run against the real bashy
 console and outpost in one disposable, network-disabled container. A fake
-satellite supplies an owner, a member in the `support` group, and an outsider.
+satellite supplies an owner, two members in the `support` group, and an outsider.
 One deterministic Go program stands in for codex, claude and agy. No model or
 external service is contacted.
 
@@ -139,6 +139,30 @@ the starter tests require the caller's facet in that response. A missing app
 falls through to the console SPA and can return HTTP 200 HTML at this address.
 Vendor reads reject non-200 or non-JSON responses with status, content type and
 the first 300 bytes. Today failures also include status and bounded body bytes.
+
+## Typical team
+
+Sprint 840, story 4058, part 1. After the six-starter table, the scenario runs
+one team block on the app A creates in `club/create`. It uses the existing
+console, outpost, fake satellite and `support` group. A uses the Claude stub,
+B uses Codex and C uses agy. D is the existing outsider and sends both probes
+through the Codex stub. Each participant's stub issues their CLI or HTTP calls.
+The site MCP delegates candidate edits to the named vendor binding.
+
+Each row emits one `TEAM <row-id> PASS|REFUSED|RED <detail>` line. A designed
+refusal recorded as `REFUSED` includes the product's cause and recovery
+instructions. `RED` includes the failed assertion and the observed output
+when available, and fails the scenario.
+
+| Row | Required evidence |
+| --- | --- |
+| `team/1-setup` | A exports the club source and registers the app in the existing creation step. A grants B and C shape scope through `support`, selects owner approval and all three read the original club data. The row cites `form-a-team-space`. |
+| `team/2a-wish-B` | B's Codex wish produces a candidate. A lists and approves its ID via Claude. A, B and C each read the updated club about field. |
+| `team/2b-wish-C` | C's agy wish produces a candidate. A lists and approves its ID via Claude. A, B and C each read the updated club contact field. |
+| `team/2c-owner-shapes` | A creates and approves the owner candidate via Claude. A, B and C each read the updated dues note. |
+| `team/3-parallel` | Both wish IDs share a base before A approves either. The first edit goes live. PASS requires a verified redo of C's wish on B's live revision and all three readers seeing both edits after activation. REFUSED requires the product's stale-base cause and fix and a read confirming B's edit is still live. A lost edit is RED. |
+| `team/5a-outsider` | Both D's JSON read and site MCP wish return HTTP 401 or 403. Both response bodies are retained as evidence for the authorization check. |
+| `team/5b-edit-scope` | A retains B's shape scope and lowers C to edit. C's agy wish returns a request ID with kind `request`. |
 
 ## Setup that stands in for an installed host
 

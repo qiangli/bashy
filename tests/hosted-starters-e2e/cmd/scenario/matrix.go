@@ -65,10 +65,13 @@ func na(s, step string) string {
 	return ""
 }
 
+const teamApp = "created-club"
+
 func main() {
 	var cancelScenario context.CancelFunc
 	scenarioContext, cancelScenario = context.WithTimeout(context.Background(), 12*time.Minute)
 	defer cancelScenario()
+	mcpPorts[teamApp] = "18890"
 	http.DefaultClient.Timeout = 80 * time.Second
 	for i, s := range fixtures.Starters {
 		mcpPorts[s.Name] = fmt.Sprint(18884 + i)
@@ -78,7 +81,12 @@ func main() {
 	if !defaultsAttempted {
 		record("all", "defaults", "FAIL", "defaults not reached: "+setupFailure)
 	}
+	var club fixtures.Starter
+	var clubCreationFailure string
 	for i, s := range fixtures.Starters {
+		if s.Name == "club" {
+			club = s
+		}
 		ownerVendor := fixtures.Vendors[i%len(fixtures.Vendors)]
 		memberVendor := fixtures.Vendors[(i+1)%len(fixtures.Vendors)]
 		for _, step := range []string{"start", "create", "shape", "share", "today"} {
@@ -114,11 +122,25 @@ func main() {
 					detail = "shipped install; shaped server; console and owner data via " + ownerVendor
 				case "create":
 					dir := filepath.Join(os.TempDir(), "created-"+s.Name)
-					starterCommand(s.Name, "source", dir)
 					name := "created-" + s.Name
-					run("bashy", "app", "add", name, "--type", "shaped", "--source", dir)
+					if name == teamApp {
+						clubCreationFailure = attempt(func() {
+							teamA.cli(starterArgs("club", "source", dir)...)
+							teamA.cli("app", "add", name, "--type", "shaped", "--source", dir)
+						})
+						if clubCreationFailure != "" {
+							panic(clubCreationFailure)
+						}
+					} else {
+						starterCommand(s.Name, "source", dir)
+						run("bashy", "app", "add", name, "--type", "shaped", "--source", dir)
+					}
 					registration(name)
-					raw := readStarter(s, name, owner, ownerVendor)
+					readVendor := ownerVendor
+					if name == teamApp {
+						readVendor = teamA.vendor
+					}
+					raw := readStarter(s, name, owner, readVendor)
 					check(strings.Contains(string(raw), s.Original), "new app retains starter data")
 					detail = "shipped source; new shaped app " + name + " serves starter data"
 				case "shape":
@@ -215,6 +237,7 @@ func main() {
 	if defaultsFailure != "" {
 		fmt.Printf("SUMMARY defaults consequences: %d FAIL row(s) are consequences of the defaults row (included in %d total FAIL rows)\n", consequences, failed)
 	}
+	failed += typicalTeam(club, setupFailure, clubCreationFailure)
 	if failed > 0 {
 		fmt.Printf("FAIL hosted starters across vendors: %d row(s) failed\n", failed)
 		os.Exit(1)
@@ -269,15 +292,20 @@ func readStarter(s fixtures.Starter, name, user, vendor string) []byte {
 	}
 	return raw
 }
-func shapeResult(user, app, tool string, args map[string]any) map[string]any {
-	before, _ := os.ReadFile(fixtures.Diagnostics)
-	res, code := mcp(user, app, tool, args)
+func delegateDiagnostics(app, tool string, before []byte) string {
 	after, _ := os.ReadFile(fixtures.Diagnostics)
 	diagnostics := "(no delegate/stub output)"
 	if len(after) > len(before) {
 		diagnostics = string(after[len(before):])
 		fmt.Printf("DELEGATE %s/%s\n%s\n", app, tool, diagnostics)
 	}
+	return diagnostics
+}
+
+func shapeResult(user, app, tool string, args map[string]any) map[string]any {
+	before, _ := os.ReadFile(fixtures.Diagnostics)
+	res, code := mcp(user, app, tool, args)
+	diagnostics := delegateDiagnostics(app, tool, before)
 	result, _ := structured(res)["result"].(map[string]any)
 	if code != 200 || res["isError"] == true || result == nil {
 		panic(fmt.Sprintf("expected %s HTTP 200, isError=false and structured result; received HTTP %d result=%v; delegate/stub diagnostics: %s", tool, code, res, diagnostics))
