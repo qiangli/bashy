@@ -150,6 +150,61 @@ func TestResolveSprintAsShippedUsesEmbeddedWithoutFetch(t *testing.T) {
 	}
 }
 
+func TestMissingGoAdapterSourceReportsFailureWithoutGoModText(t *testing.T) {
+	roots, fetch := adapterCandidateRoots, adapterSourceFetch
+	adapterCandidateRoots = func() []string { return nil }
+	adapterSourceFetch = func(string) error { return errors.New("offline fixture") }
+	t.Cleanup(func() { adapterCandidateRoots, adapterSourceFetch = roots, fetch })
+	t.Setenv("BASHY_HOME", t.TempDir())
+	t.Setenv("BASHY_ADAPTER_CACHE", filepath.Join(t.TempDir(), "adapters"))
+	t.Setenv(adaptersRootEnv, "")
+	out, errText, code := captureCommandAdapterRun(t, "yoke", "schedule", "schedule", []string{"list", "--json"})
+	if code != 127 || out != "" || !strings.Contains(errText, "adapter yoke/schedule cannot be built") ||
+		!strings.Contains(errText, "bashy src fetch bashy") || strings.Contains(errText, "go.mod file not found") {
+		t.Fatalf("missing source: code=%d stdout=%q stderr=%q", code, out, errText)
+	}
+}
+
+func TestCachedGoAdapterRunsWithoutSource(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("fixture uses a POSIX executable")
+	}
+	roots, fetch := adapterCandidateRoots, adapterSourceFetch
+	adapterCandidateRoots = func() []string { return nil }
+	adapterSourceFetch = func(string) error { return errors.New("offline fixture") }
+	t.Cleanup(func() { adapterCandidateRoots, adapterSourceFetch = roots, fetch })
+	t.Setenv(adaptersRootEnv, "")
+	for _, layout := range []string{"default", "explicit"} {
+		t.Run(layout, func(t *testing.T) {
+			home := t.TempDir()
+			t.Setenv("HOME", home)
+			t.Setenv("BASHY_HOME", home)
+			t.Setenv("XDG_CACHE_HOME", "")
+			cache := filepath.Join(home, ".cache", "bashy", "adapters")
+			if layout == "explicit" {
+				cache = filepath.Join(t.TempDir(), "adapters")
+				t.Setenv("BASHY_ADAPTER_CACHE", cache)
+			} else {
+				t.Setenv("BASHY_ADAPTER_CACHE", "")
+			}
+			for _, adapter := range [][2]string{{"yoke", "delegate"}, {"toolchain", "npm"}} {
+				folder, entry := adapter[0], adapter[1]
+				bin := filepath.Join(cache, folder, entry)
+				if err := os.MkdirAll(filepath.Dir(bin), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(bin, []byte("#!/bin/sh\nprintf 'cached-adapter\\n'\n"), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				out, errText, code := captureCommandAdapterRun(t, folder, entry, entry, nil)
+				if code != 0 || out != "cached-adapter\n" || errText != "" {
+					t.Fatalf("cached %s/%s: code=%d stdout=%q stderr=%q", folder, entry, code, out, errText)
+				}
+			}
+		})
+	}
+}
+
 func captureCommandAdapterRun(t *testing.T, folder, entry, invokedAs string, args []string) (string, string, int) {
 	t.Helper()
 	origOut, origErr := os.Stdout, os.Stderr

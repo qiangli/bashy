@@ -343,6 +343,8 @@ func runCommandAdapter(folder, entry, invokedAs string, args []string) (code int
 		fmt.Fprintf(os.Stderr, "bashy %s: adapter %s/%s/%s.bsh not found\n", invokedAs, folder, entry, entry)
 		return 127
 	}
+	buildDir := filepath.Dir(scriptPath)
+	buildsGo := embeddedAdapterBuildsGo(path.Join(folder, entry, path.Base(entry)+".bsh"))
 
 	self := bashySelfPath()
 	cmdArgs := make([]string, 0, 2+len(args))
@@ -352,7 +354,12 @@ func runCommandAdapter(folder, entry, invokedAs string, args []string) (code int
 	cmd := exec.Command(self, cmdArgs...)
 	cmd.Stdin = os.Stdin
 	cmd.Stdout = os.Stdout
-	cmd.Stderr = os.Stderr
+	var buildStderr bytes.Buffer
+	if buildsGo {
+		cmd.Stderr = &buildStderr
+	} else {
+		cmd.Stderr = os.Stderr
+	}
 	cmd.Env = append(appendAdapterEnv(os.Environ(), invokedAs, true), "BASHY_SCRIPT_PATH="+scriptPath)
 	if folder == "examples" && entry == "self-heal" && (len(args) == 0 || args[0] == "check" || args[0] == "--json") {
 		cmd.Env = append(stripEnvKey(cmd.Env, stewardCheckEnv), stewardCheckEnv+"=1")
@@ -362,11 +369,29 @@ func runCommandAdapter(folder, entry, invokedAs string, args []string) (code int
 	}
 
 	if err := cmd.Run(); err != nil {
+		if buildsGo {
+			stderr := buildStderr.String()
+			// The wrapper has already checked its own cache and attempted Go.
+			// Only that failed build can establish that no usable binary exists.
+			if strings.Contains(stderr, "go.mod file not found") && !isRegularFile(filepath.Join(buildDir, "main.go")) &&
+				!isRegularFile(filepath.Join(buildDir, "go.mod")) && !isRegularFile(filepath.Join(filepath.Dir(buildDir), "go.mod")) {
+				fmt.Fprintf(os.Stderr, "bashy %s: adapter %s/%s cannot be built: no cached binary or Go source beside the embedded wrapper; the source pin and build-tree candidates were unavailable. Run bashy src fetch bashy, then bashy %s again.\n", invokedAs, folder, entry, invokedAs)
+				return 127
+			}
+			if strings.Contains(stderr, "go: ") || strings.HasPrefix(stderr, "# ") {
+				fmt.Fprintf(os.Stderr, "bashy %s: adapter %s/%s build in %s failed: %s", invokedAs, folder, entry, buildDir, stderr)
+			} else {
+				_, _ = os.Stderr.Write(buildStderr.Bytes())
+			}
+		}
 		if exitErr, ok := err.(*exec.ExitError); ok {
 			return childExitStatus(exitErr)
 		}
 		fmt.Fprintf(os.Stderr, "bashy %s: %v\n", invokedAs, err)
 		return 126
+	}
+	if buildsGo {
+		_, _ = os.Stderr.Write(buildStderr.Bytes())
 	}
 	return 0
 }
