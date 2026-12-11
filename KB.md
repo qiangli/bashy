@@ -2,7 +2,7 @@
 
 Check these before you start — they may save you a failed approach:
 
-- [repo/page] Windows POSIX locale packages do not service Big5-HKSCS end to end — When provisioning the Bash 5.3 corpus locale set on Windows under a no-bundled-data contract: validate locale selection, all six POSIX categories, and the requested charmap. Git Bash/MSYS and current Cygwin provide LC_MESSAGES and the other co  (kb:windows-posix-locale-packages-do-not-service-big5-hkscs-end-to-e)
+- [repo/page] Mock up a video before final production: animatic plus one proof slice — How to make a cheap, fast video draft (a mockup or animatic) that lets the owner approve the plan before paid or slow final production: full-length draft soundtrack, one small still per distinct shot with beat-locked cuts, subtitles and sh  (kb:mock-up-a-video-before-final-production-animatic-and-proof-slice)
 
 More: `bashy kb search <query>` (or `bashy kb show <slug>`).
 
