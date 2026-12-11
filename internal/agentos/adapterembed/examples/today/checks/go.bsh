@@ -1,0 +1,15 @@
+# Required check: the module builds and its own tests pass.
+set -eu
+# The verifier sets HOME and TMPDIR to the clone root. Go ignores a go.mod in
+# the temp root, so both move to a dot directory the go tool skips. The
+# trusted interpreter goes on PATH as bashy: the CLI tests shell out to it.
+scratch="$(mktemp -d "$PWD/.check.XXXXXX")"
+mkdir "$scratch/bin"
+ln -s "$BASH" "$scratch/bin/bashy"
+export HOME="$scratch" TMPDIR="$scratch" PATH="$scratch/bin:$PATH"
+# The module is stdlib-only: run bashy's in-process go front door on the
+# managed toolchain the verifier hands over (BASHY_BIN_CACHE), rather than
+# building the go adapter inside the clone.
+export BASHY_ADAPTER_INPROC=1
+bashy go build -o "$scratch/out/" ./...
+bashy go test ./...

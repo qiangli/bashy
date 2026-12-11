@@ -142,7 +142,7 @@ func Companions(scriptPath string, data []byte) []Companion {
 		files = append(files,
 			Companion{Embedded: "runner/engine.bsh", Runtime: "runner/engine.bsh"},
 			Companion{Embedded: "runner/go.mod.embed", Runtime: "runner/go.mod"})
-		for _, name := range []string{"shaped.json", "site.json", "app.mod", "card.html", "page.html", "cmd/server/index.html", "cmd/server/view.json"} {
+		for _, name := range []string{"contract.bsh", "checks/go.bsh", "shaped.json", "site.json", "app.mod", "card.html", "page.html", "cmd/server/index.html", "cmd/server/view.json"} {
 			files = append(files, Companion{Embedded: name, Runtime: name})
 		}
 		files = append(files, Companion{Embedded: "cmd/server/main.go.embed", Runtime: "cmd/server/main.go"})

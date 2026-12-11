@@ -1,0 +1,5 @@
+# Shaping contract: the base effect cap a shaping candidate's checks/ run
+# under. A check builds and tests the module inside the isolated clone
+# (read, write, exec) and may provision the Go toolchain into its scratch
+# HOME (net). The behaviour contract is spec/CONTRACT.md.
+@effects("read,write,exec,net")

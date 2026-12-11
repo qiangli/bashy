@@ -1331,7 +1331,7 @@ func seedApp(dir, path, home, userHome, group, host string) error {
 	if templateDir == "" {
 		templateDir = filepath.Join("examples", "today")
 	}
-	for _, name := range []string{"site.json", "app.mod", "cmd/server/main.go", "cmd/server/index.html", "cmd/server/view.json"} {
+	for _, name := range []string{"site.json", "app.mod", "contract.bsh", "checks/go.bsh", "cmd/server/main.go", "cmd/server/index.html", "cmd/server/view.json"} {
 		data, err := os.ReadFile(filepath.Join(templateDir, name))
 		if err != nil {
 			return err
