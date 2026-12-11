@@ -292,6 +292,17 @@ func executeShapeCLI(ctx context.Context, r shapeCLIRequest) (any, error) {
 		return shapeSubmit(ctx, svc, caller, r.ID, submitOpts)
 	case "status":
 		return svc.Status(ctx, caller)
+	case "request-approve":
+		if _, err := svc.Show(ctx, caller, r.ID); err != nil {
+			return nil, err
+		}
+		request, err := svc.FileRequest(ctx, caller, shape.Wish{Source: shape.Source{Kind: "suggestion", Ref: r.ID}, Request: "Approve candidate " + r.ID})
+		if err != nil {
+			return nil, err
+		}
+		return map[string]string{"id": request.ID, "candidate_id": r.ID, "status": request.Status,
+			"message": "requested: the owner has been asked to approve candidate " + r.ID,
+			"check":   "Call shape_list for this app to check the request state."}, nil
 	case "wish":
 		if r.From != "" {
 			return svc.Import(ctx, caller, wish, r.From)

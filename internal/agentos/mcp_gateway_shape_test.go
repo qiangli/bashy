@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -17,6 +18,8 @@ import (
 	"testing"
 	"time"
 
+	gogit "github.com/go-git/go-git/v5"
+	"github.com/go-git/go-git/v5/plumbing/object"
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
 	yokemcp "github.com/qiangli/yoke/mcp"
 	"github.com/qiangli/yoke/pkg/atlas"
@@ -204,7 +207,7 @@ func TestGatewayShapeTierAndGate(t *testing.T) {
 	}{
 		{"owner", gatewayShapeCaller{tier: "owner", user: "owner@example.com"}, owner},
 		{"member with shape scope", gatewayShapeCaller{tier: "member", user: "member@example.com", circle: "contractor", groups: "support"},
-			[]string{"shape_show", "shape_preview", "shape_verify", "shape_wish"}},
+			[]string{"shape_list", "shape_show", "shape_preview", "shape_verify", "shape_wish"}},
 		// A wish outside the scope is filed on the owner's queue by the service.
 		{"member without shape scope", gatewayShapeCaller{tier: "member", user: "member@example.com", circle: "contractor", groups: "other"}, []string{"shape_wish"}},
 		{"account", gatewayShapeCaller{tier: "account", user: "someone@example.com", circle: "contractor", groups: "support"}, nil},
@@ -258,6 +261,9 @@ func TestGatewayShapeTierAndGate(t *testing.T) {
 				default:
 					if !res.IsError || !strings.HasPrefix(text, "refused: ") || !strings.Contains(text, tool.Name) {
 						t.Fatalf("%s = %q, want a refusal naming the tool", tool.Name, text)
+					}
+					if tc.name == "member with shape scope" && tool.Name == "shape_approve" && (!strings.Contains(text, "approve scope required") || !strings.Contains(text, "bashy shape scope set approve")) {
+						t.Fatalf("approve refusal lacks cause and fix: %s", text)
 					}
 					if len(*calls) != before || claimErr == nil {
 						t.Fatalf("%s refused call executed (%d) or claimed its key (%v)", tool.Name, len(*calls)-before, claimErr)
@@ -345,5 +351,134 @@ func TestGatewayShapeLedgerNamesClient(t *testing.T) {
 	}
 	if text := ledger.Text(); !strings.Contains(text, "client    Claude Desktop") {
 		t.Fatalf("ledger text has no client line:\n%s", text)
+	}
+}
+
+func TestGatewayMemberShapeListView(t *testing.T) {
+	stubSiteShape(t)
+	dir := gatewayShapeScopes(t)
+	shapeAppLookup = func(string) (shape.App, error) { return shape.App{Name: "notes", SourceDir: dir}, nil }
+	old := siteShapeExecute
+	siteShapeExecute = func(_ context.Context, r shapeCLIRequest) (any, error) {
+		// shape_list maps to the "status" verb (atlas typed tool Sub). This
+		// runs on the server's goroutine: t.Fatalf here would Goexit it and
+		// leave the client waiting for a reply that never comes, so a wrong
+		// verb is returned as a tool error instead.
+		if r.Verb != "status" {
+			return nil, fmt.Errorf("test stub: verb = %q, want status", r.Verb)
+		}
+		return shape.Status{App: "notes", Principal: r.User, Host: &shape.HostStatus{}, Candidates: []shape.Candidate{
+			{ID: "1111111111111111", App: "notes", Principal: r.User, Status: "ready", Workspace: "/private/host/work", ActivationPrincipal: "owner"},
+		}}, nil
+	}
+	t.Cleanup(func() { siteShapeExecute = old })
+	ctx, connect := gatewayTypedServer(t)
+	for _, name := range []string{"duet", "dots", "minis"} {
+		member := gatewayShapeCaller{tier: "member", user: "member@example.com", circle: "contractor", groups: "support", client: name, task: name + "-list", key: name + "-list-key"}
+		callCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
+		res, err := connect(member).CallTool(callCtx, &mcpsdk.CallToolParams{Name: "shape_list", Arguments: map[string]any{"app": "notes"}})
+		cancel()
+		if err != nil || res.IsError {
+			t.Fatalf("%s list: %v %+v", name, err, res)
+		}
+		data, _ := json.Marshal(res.StructuredContent)
+		if !strings.Contains(string(data), "1111111111111111") || strings.Contains(string(data), "/private/host") || strings.Contains(string(data), "\"host\"") || strings.Contains(string(data), "activation_principal") {
+			t.Fatalf("%s leaked list: %s", name, data)
+		}
+	}
+}
+
+func TestGatewayMemberApproveFilesOwnerRequest(t *testing.T) {
+	home, source := t.TempDir(), t.TempDir()
+	oldLine := siteHostOwnerLine
+	siteHostOwnerLine = func() string { return siteTestHostOwner }
+	t.Cleanup(func() { siteHostOwnerLine = oldLine })
+	if err := os.WriteFile(filepath.Join(source, "shaped.json"), []byte(`{"scopes":{"approve":{"circles":["contractor"],"groups":["approvers"]},"shape":{"circles":["contractor"],"groups":["support"]}}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	// The source is a real repository, as an app's source always is, so the
+	// service can report the live version before and after.
+	repo, err := gogit.PlainInit(source, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wt, err := repo.Worktree()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := wt.Add("shaped.json"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := wt.Commit("base", &gogit.CommitOptions{Author: &object.Signature{Name: "Example", Email: "example@example.invalid", When: time.Now()}}); err != nil {
+		t.Fatal(err)
+	}
+	oldLookup, oldOptions, oldActor := shapeAppLookup, shapeServiceOptions, shapeAuthoredActor
+	t.Cleanup(func() {
+		shapeAppLookup, shapeServiceOptions, shapeAuthoredActor = oldLookup, oldOptions, oldActor
+	})
+	shapeAppLookup = func(string) (shape.App, error) { return shape.App{Name: "notes", SourceDir: source}, nil }
+	shapeServiceOptions = func(string) shape.Options { return shape.Options{Home: home} }
+	shapeAuthoredActor = func(string) (string, error) { return "owner-agent", nil }
+	owner := siteTestHostOwner
+	svc := shape.Service{App: shape.App{Name: "notes", SourceDir: source, Owner: owner}, Options: shape.Options{Home: home}}
+	id := "1111111111111111"
+	dir, err := svc.CandidateDir(owner, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	want := shape.Candidate{ID: id, App: "notes", Principal: "member@example.com", ActivationPrincipal: owner, Status: shape.Ready, Request: "Change title"}
+	if err := shape.SaveCandidate(dir, want); err != nil {
+		t.Fatal(err)
+	}
+	before, err := svc.Status(context.Background(), shape.Caller{Principal: owner})
+	if err != nil {
+		t.Fatalf("live version before the requests: %v", err)
+	}
+	ctx, connect := gatewayTypedServer(t)
+	for _, name := range []string{"duet", "dots", "minis"} {
+		member := gatewayShapeCaller{tier: "member", user: "member@example.com", circle: "contractor", groups: "approvers", client: name, task: name + "-approve", key: name + "-approve-key"}
+		callCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
+		res, err := connect(member).CallTool(callCtx, &mcpsdk.CallToolParams{Name: "shape_approve", Arguments: map[string]any{"app": "notes", "id": id}})
+		cancel()
+		if err != nil || res.IsError {
+			if res != nil && len(res.Content) > 0 {
+				t.Fatalf("%s approve request: %v: %s", name, err, res.Content[0].(*mcpsdk.TextContent).Text)
+			}
+			t.Fatalf("%s approve request: %v %+v", name, err, res)
+		}
+		data, _ := json.Marshal(res.StructuredContent)
+		if !strings.Contains(string(data), "requested: the owner has been asked to approve candidate "+id) || !strings.Contains(string(data), "shape_list") {
+			t.Fatalf("%s result: %s", name, data)
+		}
+	}
+	entries, err := os.ReadDir(filepath.Dir(dir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 4 {
+		t.Fatalf("owner queue has %d candidates, want original and three requests", len(entries))
+	}
+	for _, entry := range entries {
+		c, err := svc.Show(ctx, shape.Caller{Principal: owner}, entry.Name())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if c.ID != id && (c.Kind != shape.KindRequest || c.Source.Ref != id || c.Status != shape.Requested) {
+			t.Fatalf("owner queue item: %+v", c)
+		}
+	}
+	original, err := svc.Show(ctx, shape.Caller{Principal: owner}, id)
+	// Show fills defaults (actor, empty lists), so compare what approval
+	// would have changed, not the whole record.
+	if err != nil || original.ID != want.ID || original.Status != want.Status || original.Request != want.Request ||
+		original.Principal != want.Principal || original.Rev != want.Rev || original.BaseRev != want.BaseRev || original.Verdict != nil {
+		t.Fatalf("original candidate changed: %+v %v", original, err)
+	}
+	status, err := svc.Status(ctx, shape.Caller{Principal: owner})
+	if err != nil || status.Active != before.Active {
+		t.Fatalf("live version changed: before %q, after %+v %v", before.Active, status, err)
 	}
 }

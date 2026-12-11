@@ -2,7 +2,7 @@
 
 Check these before you start — they may save you a failed approach:
 
-- [repo/page] Gmail with Bashy: set up, send, and verify — Connect Gmail through the Google Workspace example command and verify a test message — WHEN any agentic tool needs Gmail OAuth setup, gws discovery, gmail-send, or delivery checks. Any agentic tool with shell access can use Bashy for Gmail. `google` is a custom Bash# command wrapping the managed `gws`  (kb:gmail-setup-send-and-verify)
+- [repo/page] bashy is for agents: every capability is operable by the user's agent; people approve, they do not operate — The design rule for every bashy feature — WHEN designing, planning, reviewing or accepting any feature, web page, hosted route or test that a person might otherwise do by hand **bashy is for agents.**  (kb:bashy-is-for-agents-every-capability-is-operable-by-the-user-s-a)
 
 More: `bashy kb search <query>` (or `bashy kb show <slug>`).
 

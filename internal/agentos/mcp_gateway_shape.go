@@ -100,8 +100,12 @@ func mcpGatewayShapeGate(ctx context.Context, call *mcpsdk.CallToolRequest, tool
 		return mcpGatewayRefusal(tool.Name + ": " + err.Error())
 	}
 	s := gatewayShapeSite(ctx, app)
-	if err := s.allowShape(s.caller(requestHeader(call)), tool.Name); err != nil {
+	caller := s.caller(requestHeader(call))
+	if err := s.allowShape(caller, tool.Name); err != nil {
 		return mcpGatewayRefusal(err.Error())
+	}
+	if caller.Tier == siteTierMember && tool.Name == "shape_approve" {
+		return nil // The handler files a request; it never runs approval.
 	}
 	if len(tool.Gated) > 0 {
 		return yokemcp.GatedResult(tool.Gated)
@@ -118,6 +122,13 @@ func registerGatewayShapeTools(ctx context.Context, srv *mcpsdk.Server) {
 		app, err := gatewayShapeApp(app)
 		if err != nil {
 			return nil, siteShapeOutput{}, fmt.Errorf("%s: %w", tool.Name, err)
+		}
+		// A member's approve on this route only ever files a request on the
+		// owner's queue. Decided before the gated check, so it holds even if
+		// the tool's effect list changes.
+		if tool.Name == "shape_approve" && gatewayShapeSite(ctx, app).caller(requestHeader(req)).Tier == siteTierMember {
+			r.Verb = "request-approve"
+			return gatewayShapeSite(ctx, app).shape(callCtx, req, tool.Name, r)
 		}
 		if len(tool.Gated) > 0 {
 			return nil, siteShapeOutput{}, fmt.Errorf("gated: effects %s need pull-route approval; not executed", strings.Join(tool.Gated, ","))
