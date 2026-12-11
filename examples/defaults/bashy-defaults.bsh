@@ -211,6 +211,10 @@ installed_bashy() {
         printf '%s\n' "$BASHY_DEFAULTS_BASHY_BIN"
         return
     fi
+    if [ -n "${BASHY_SELF:-}" ]; then
+        registry_path "$BASHY_SELF"
+        return
+    fi
     local self=${BASH:-}
     case ${self##*[/\\]} in
         bashy|bashy.exe) registry_path "$self" ;;
@@ -226,14 +230,10 @@ bashy_bin() {
     installed_bashy
 }
 
-# The exec.0 each registered command records. Unix records the bare name,
-# resolved on PATH when the command runs. Windows records a path, so it must
-# be the installed bashy, never empty and never an older copy on PATH.
+# Record the running binary so commands work even if it has another name or
+# its directory is not on PATH.
 runtime_bin() {
-    case $(uname -s) in
-        MINGW*|MSYS*|CYGWIN*|Windows*) installed_bashy ;;
-        *) printf 'bashy\n' ;;
-    esac
+    installed_bashy
 }
 
 src_dir() {
@@ -283,6 +283,7 @@ kb_pages() {
 
 cmd_apply() {
     upgrade=$1; force=$2
+    registered=0; skipped=0
     src=$(src_dir)
     if [ ! -d "$src/examples" ]; then
         if "$(bashy_bin)" src fetch bashy >/dev/null; then
@@ -309,6 +310,7 @@ cmd_apply() {
         path="$src/$rel"
         if [ ! -f "$path" ]; then
             echo "$PROG: $name: not in this release's source ($rel), skipped"
+            skipped=$((skipped + 1))
             continue
         fi
         current=$(registered_path "$name")
@@ -343,14 +345,22 @@ cmd_apply() {
         done
         if [ "$name" = today ] && [ -f "$src/examples/today/card.html" ]; then
             command_dir=${BASHY_COMMANDS_DIR:-${BASHY_FLEET_DIR:-$HOME/.config/bashy}/commands}
-            mkdir -p -- "$command_dir" && cp -- "$src/examples/today/card.html" "$command_dir/card.html" ||
-                fail "cannot install the Today view in $command_dir. Check permissions and run bashy-defaults apply" 1
+            if ! mkdir -p -- "$command_dir" || ! cp -- "$src/examples/today/card.html" "$command_dir/card.html"; then
+                echo "$PROG: today: cannot install its view, skipped" >&2
+                skipped=$((skipped + 1))
+                continue
+            fi
             set -- "$@" --set ui=card.html
         fi
-        "$(bashy_bin)" commands add "$name" "$@" >/dev/null || fail "cannot register $name" 1
+        if ! "$(bashy_bin)" commands add "$name" "$@" >/dev/null; then
+            echo "$PROG: $name: registration failed, skipped" >&2
+            skipped=$((skipped + 1))
+            continue
+        fi
+        registered=$((registered + 1))
         echo "$PROG: $name: registered from the source pin"
         if [ "$name" = today ] && ! "$(bashy_bin)" app show today >/dev/null 2>&1; then
-            "$(bashy_bin)" --bashsharp "$registry" install || fail "cannot register the Today app. Run bashy today install" 1
+            "$(bashy_bin)" --bashsharp "$registry" install || echo "$PROG: today: app setup failed; run bashy today install" >&2
         fi
     done <<< "$DEFAULT_COMMANDS"
     tool_path="$src/examples/api-rods/replicate.yaml"
@@ -359,17 +369,26 @@ cmd_apply() {
         tool_path=$(registry_path "$tool_path")
         if "$(bashy_bin)" tool show replicate-media --json >/dev/null 2>&1; then
             if [ "$force" = 1 ]; then
-                "$(bashy_bin)" tool add --force "$tool_path" >/dev/null || fail "cannot replace replicate-media tool" 1
-                echo "$PROG: replicate-media: replaced from the source pin"
+                if "$(bashy_bin)" tool add --force "$tool_path" >/dev/null; then
+                    echo "$PROG: replicate-media: replaced from the source pin"
+                else
+                    echo "$PROG: replicate-media: tool replacement failed, skipped" >&2
+                    skipped=$((skipped + 1))
+                fi
             else
                 echo "$PROG: replicate-media: kept your own tool registration"
             fi
         else
-            "$(bashy_bin)" tool add "$tool_path" >/dev/null || fail "cannot register replicate-media tool" 1
-            echo "$PROG: replicate-media: registered from the source pin"
+            if "$(bashy_bin)" tool add "$tool_path" >/dev/null; then
+                echo "$PROG: replicate-media: registered from the source pin"
+            else
+                echo "$PROG: replicate-media: tool registration failed, skipped" >&2
+                skipped=$((skipped + 1))
+            fi
         fi
     fi
     echo "$PROG: kb defaults: $(kb_pages) page(s) in $src/kb/defaults (read automatically)"
+    echo "$PROG: $registered registered, $skipped skipped (missing scripts or registration failures)"
 }
 
 # Pages of the host kb that shadow a default page with different content.

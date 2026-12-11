@@ -70,12 +70,17 @@ func TestSelfInstallDefaultsOfflineRegistersEmbeddedClub(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("BASHY_HOME", home)
 	t.Setenv("BASHY_FLEET_DIR", filepath.Join(home, "fleet"))
+	t.Setenv("BASHY_COMMANDS_DIR", filepath.Join(home, "commands"))
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, "config"))
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(home, "cache"))
+	t.Setenv("BASHY_ADAPTER_CACHE", filepath.Join(home, "adapter-cache"))
 	bin := filepath.Join(t.TempDir(), "bashy")
 	build := exec.Command("go", "build", "-o", bin, "./cmd/bashy")
 	build.Dir = filepath.Join("..", "..")
 	if output, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("build bashy: %v: %s", err, output)
 	}
+	t.Setenv("HOME", home)
 	var out bytes.Buffer
 	selfInstallDefaults(bin, &out, func(name string, args ...string) error {
 		if len(args) > 0 && args[0] == "src" {
@@ -104,12 +109,17 @@ func TestEmbeddedDefaultsFrontDoorOffline(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("BASHY_HOME", home)
 	t.Setenv("BASHY_FLEET_DIR", filepath.Join(home, "fleet"))
-	bin := filepath.Join(t.TempDir(), "bashy")
+	t.Setenv("BASHY_COMMANDS_DIR", filepath.Join(home, "commands"))
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, "config"))
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(home, "cache"))
+	t.Setenv("BASHY_ADAPTER_CACHE", filepath.Join(home, "adapter-cache"))
+	bin := filepath.Join(t.TempDir(), "renamed-binary")
 	build := exec.Command("go", "build", "-o", bin, "./cmd/bashy")
 	build.Dir = filepath.Join("..", "..")
 	if output, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("build bashy: %v: %s", err, output)
 	}
+	t.Setenv("HOME", home)
 	// Only the fetch is stubbed. The initial dispatch and all registry calls
 	// execute the built binary, with no checkout or registered defaults.
 	stub := filepath.Join(t.TempDir(), "offline-bashy")
@@ -118,10 +128,17 @@ func TestEmbeddedDefaultsFrontDoorOffline(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("BASHY_DEFAULTS_BASHY_BIN", stub)
+	t.Setenv("PATH", "/usr/bin:/bin")
 	apply := exec.Command(bin, "bashy-defaults", "apply")
+	apply.Dir = t.TempDir()
 	out, err := apply.CombinedOutput()
 	if err != nil || !bytes.Contains(out, []byte("using the defaults embedded")) {
 		t.Fatalf("embedded apply: %v %s", err, out)
+	}
+	defaults := exec.Command(bin, "commands", "show", "bashy-defaults", "--json")
+	defaultsJSON, err := defaults.CombinedOutput()
+	if err != nil || !bytes.Contains(defaultsJSON, []byte(filepath.Join(home, "cache", "embedded-adapters"))) {
+		t.Fatalf("defaults script was not registered from embedded cache: %v %s", err, defaultsJSON)
 	}
 	show := exec.Command(bin, "commands", "show", "club", "--json")
 	js, err := show.CombinedOutput()

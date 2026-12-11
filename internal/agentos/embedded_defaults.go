@@ -42,6 +42,26 @@ func materializeEmbeddedDefaults() (string, error) {
 				cacheErr = fmt.Errorf("read embedded %s: %w", rel, readErr)
 				break
 			}
+			missingCompanion := false
+			for _, companion := range layout.Companions(rel, data) {
+				if companion.Optional {
+					continue
+				}
+				if _, err := fs.ReadFile(adapterembed.FS, path.Join(path.Dir(rel), companion.Embedded)); err != nil {
+					if errors.Is(err, fs.ErrNotExist) {
+						missingCompanion = true
+						break
+					}
+					cacheErr = err
+					break
+				}
+			}
+			if cacheErr != nil {
+				break
+			}
+			if missingCompanion {
+				continue
+			}
 			if _, writeErr := writeEmbeddedCacheFile(filepath.Join(root, filepath.FromSlash(rel)), data, 0o755); writeErr != nil {
 				cacheErr = fmt.Errorf("write %s: %w", filepath.Join(root, filepath.FromSlash(rel)), writeErr)
 				break

@@ -478,6 +478,11 @@ func resolveAdapterScript(folder, entry string) string {
 		}
 		return ""
 	}
+	// The defaults front door must execute the bundle shipped in this binary.
+	// Developer checkout candidates can be stale or absent on release hosts.
+	if relSlash == defaultsScriptRel {
+		return materializeEmbeddedAdapter(relSlash)
+	}
 
 	if !certProfile() {
 		if home := strings.TrimSpace(src.Home()); home != "" {
