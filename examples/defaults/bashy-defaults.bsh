@@ -283,7 +283,7 @@ kb_pages() {
 
 cmd_apply() {
     upgrade=$1; force=$2
-    registered=0; skipped=0
+    registered=0; skipped=0; skipped_names=
     src=$(src_dir)
     if [ ! -d "$src/examples" ]; then
         if "$(bashy_bin)" src fetch bashy >/dev/null; then
@@ -310,7 +310,7 @@ cmd_apply() {
         path="$src/$rel"
         if [ ! -f "$path" ]; then
             echo "$PROG: $name: not in this release's source ($rel), skipped"
-            skipped=$((skipped + 1))
+            skipped=$((skipped + 1)); skipped_names=${skipped_names:+$skipped_names, }$name
             continue
         fi
         current=$(registered_path "$name")
@@ -347,14 +347,14 @@ cmd_apply() {
             command_dir=${BASHY_COMMANDS_DIR:-${BASHY_FLEET_DIR:-$HOME/.config/bashy}/commands}
             if ! mkdir -p -- "$command_dir" || ! cp -- "$src/examples/today/card.html" "$command_dir/card.html"; then
                 echo "$PROG: today: cannot install its view, skipped" >&2
-                skipped=$((skipped + 1))
+                skipped=$((skipped + 1)); skipped_names=${skipped_names:+$skipped_names, }today
                 continue
             fi
             set -- "$@" --set ui=card.html
         fi
         if ! "$(bashy_bin)" commands add "$name" "$@" >/dev/null; then
             echo "$PROG: $name: registration failed, skipped" >&2
-            skipped=$((skipped + 1))
+            skipped=$((skipped + 1)); skipped_names=${skipped_names:+$skipped_names, }$name
             continue
         fi
         registered=$((registered + 1))
@@ -373,7 +373,7 @@ cmd_apply() {
                     echo "$PROG: replicate-media: replaced from the source pin"
                 else
                     echo "$PROG: replicate-media: tool replacement failed, skipped" >&2
-                    skipped=$((skipped + 1))
+                    skipped=$((skipped + 1)); skipped_names=${skipped_names:+$skipped_names, }replicate-media
                 fi
             else
                 echo "$PROG: replicate-media: kept your own tool registration"
@@ -383,12 +383,16 @@ cmd_apply() {
                 echo "$PROG: replicate-media: registered from the source pin"
             else
                 echo "$PROG: replicate-media: tool registration failed, skipped" >&2
-                skipped=$((skipped + 1))
+                skipped=$((skipped + 1)); skipped_names=${skipped_names:+$skipped_names, }replicate-media
             fi
         fi
+    else
+        echo "$PROG: replicate-media: tool manifest (examples/api-rods/replicate.yaml) is not in this source, skipped"
+        skipped=$((skipped + 1)); skipped_names=${skipped_names:+$skipped_names, }replicate-media
     fi
     echo "$PROG: kb defaults: $(kb_pages) page(s) in $src/kb/defaults (read automatically)"
     echo "$PROG: $registered registered, $skipped skipped (missing scripts or registration failures)"
+    [ -z "$skipped_names" ] || echo "$PROG: skipped commands: $skipped_names"
 }
 
 # Pages of the host kb that shadow a default page with different content.
