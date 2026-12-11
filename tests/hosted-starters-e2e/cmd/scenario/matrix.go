@@ -489,8 +489,14 @@ func previewCandidate(s fixtures.Starter, id string) {
 		code, body = as(member, "GET", mountPath+s.Endpoint, "", nil)
 		check(code == 200 && doc(body) != nil && strings.Contains(string(body), s.Changed("owner")), "member preview JSON through the mount: HTTP %d body=%q", code, firstLine(body))
 		code, body = as(outsider, "GET", mountPath, "", nil)
-		check((code == 401 || code == 403) && strings.Contains(string(body), "candidate preview") &&
-			strings.Contains(string(body), "bashy shape scope set edit"), "outsider preview refused with cause and fix: HTTP %d body=%q", code, firstLine(body))
+		// An outsider is refused by the outpost before the console's preview
+		// gate (not admitted to the app; invitation fix), a member without
+		// edit scope by the console (preview needs edit scope). Either way
+		// the body names the cause and the fix.
+		refusal := string(body)
+		check((code == 401 || code == 403) && strings.Contains(refusal, "Fix:") &&
+			(strings.Contains(refusal, "not admitted to app") || strings.Contains(refusal, "candidate preview")),
+			"outsider preview refused with cause and fix: HTTP %d body=%q", code, firstLine(body))
 	})
 	mountResult := "PASS"
 	if mountFailure != "" {
