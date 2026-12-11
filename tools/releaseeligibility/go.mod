@@ -4,7 +4,7 @@ go 1.27.0
 
 toolchain go1.27.4
 
-require github.com/qiangli/yoke v0.0.0-20261211192635-973e5fbd1208
+require github.com/qiangli/yoke v0.0.0-20261211215922-9b40b75185bd
 
 require (
 	dario.cat/mergo v1.0.2 // indirect
@@ -34,11 +34,11 @@ require (
 	github.com/opencontainers/image-spec v1.1.1 // indirect
 	github.com/pjbgf/sha1cd v0.7.0 // indirect
 	github.com/power-devops/perfstat v0.0.0-20240221224432-82ca36839d55 // indirect
-	github.com/qiangli/bash v0.0.0-20261204231255-9b47c19eda73 // indirect
-	github.com/qiangli/coreutils v0.0.0-20261210191857-d00c23efdab6 // indirect
-	github.com/qiangli/yoke/pkg/core v0.0.0-20261209094937-98923a68a3ec // indirect
-	github.com/qiangli/yoke/pkg/llmgw v0.0.0-20261209094937-98923a68a3ec // indirect
-	github.com/qiangli/yoke/pkg/provider v0.0.0-20261209094937-98923a68a3ec // indirect
+	github.com/qiangli/bash v0.0.0-20261210225215-4c21dd2585a0 // indirect
+	github.com/qiangli/coreutils v0.0.0-20261211212703-e019dbe0186b // indirect
+	github.com/qiangli/yoke/pkg/core v0.0.0-20261211215922-9b40b75185bd // indirect
+	github.com/qiangli/yoke/pkg/llmgw v0.0.0-20261211215922-9b40b75185bd // indirect
+	github.com/qiangli/yoke/pkg/provider v0.0.0-20261211215922-9b40b75185bd // indirect
 	github.com/sergi/go-diff v1.4.0 // indirect
 	github.com/shirou/gopsutil/v4 v4.26.6 // indirect
 	github.com/skeema/knownhosts v1.3.2 // indirect
@@ -85,11 +85,11 @@ replace github.com/go-git/go-billy/v5 => github.com/qiangli/yoke/external/go-bil
 
 replace github.com/ollama/ollama => github.com/qiangli/ollama v0.0.0-20261016181410-b0d0bbba93ab
 
-replace github.com/qiangli/yoke/pkg/llmgw => github.com/qiangli/yoke/pkg/llmgw v0.0.0-20261209094937-98923a68a3ec
+replace github.com/qiangli/yoke/pkg/llmgw => github.com/qiangli/yoke/pkg/llmgw v0.0.0-20261211215922-9b40b75185bd
 
-replace github.com/qiangli/yoke/pkg/oci => github.com/qiangli/yoke/pkg/oci v0.0.0-20261209094937-98923a68a3ec
+replace github.com/qiangli/yoke/pkg/oci => github.com/qiangli/yoke/pkg/oci v0.0.0-20261211215922-9b40b75185bd
 
-replace github.com/qiangli/yoke/pkg/provider => github.com/qiangli/yoke/pkg/provider v0.0.0-20261209094937-98923a68a3ec
+replace github.com/qiangli/yoke/pkg/provider => github.com/qiangli/yoke/pkg/provider v0.0.0-20261211215922-9b40b75185bd
 
 // yoke's files panel uses the maintained File Browser (module
 // github.com/gtsteffaniak/filebrowser/backend) via the qiangli/filebrowser-quantum
