@@ -117,11 +117,18 @@ func (g *gate) visitorSiteSetup(t *testing.T) {
 	g.visitorProcess(t, "website-layer", layerCmd, address)
 	g.siteURL = "http://" + address
 	// Use the harness binary so the verifier has a fixed checker outside the candidate.
+	// The build is the one the starter declares (spec/dag.md build ->
+	// riverside.bsh build: npm/tsc emit the gitignored assets the server
+	// embeds, then go build into bin/), copied to {output}; bin/ stays for
+	// the dag test. The sh wrapper works around todo 8b5d3b6c's follow-up gap
+	// to d3e96886: the verifier pins argv[0] in a home without a retained
+	// release, so a build whose argv[0] is bashy running a script exits 126.
+	harness := filepath.Join(g.bin, executable("bashy"))
+	buildScript := `set -e; BASHY="$0"; export BASHY; "$BASHY" --bashsharp ./` + g.starter.Binary + `.bsh build; cp "bin/` + g.starter.Binary + `" "$1"`
 	g.cli(t, "c", "app", "add", "starter", "--set", "type=shaped", "--set", "source="+g.appDir,
-		"--set", "shaping.kind=cli", "--set", "shaping.build.0=bashy", "--set", "shaping.build.1=go",
-		"--set", "shaping.build.2=build", "--set", "shaping.build.3=-o", "--set", "shaping.build.4={output}",
-		"--set", "shaping.build.5=./cmd/"+g.starter.Binary,
-		"--set", "shaping.test.0="+filepath.Join(g.bin, executable("bashy")), "--set", "shaping.test.1=dag",
+		"--set", "shaping.kind=cli", "--set", "shaping.build.0=sh", "--set", "shaping.build.1=-c",
+		"--set", "shaping.build.2="+buildScript, "--set", "shaping.build.3="+harness, "--set", "shaping.build.4={output}",
+		"--set", "shaping.test.0="+harness, "--set", "shaping.test.1=dag",
 		"--set", "shaping.test.2=-f", "--set", "shaping.test.3="+filepath.Join(g.starter.SpecDir, "dag.md"), "--set", "shaping.test.4=test")
 	g.cli(t, "c", "shape", "autonomy", "starter", "approve")
 	g.cli(t, "c", "shape", "scope", "set", "edit", "--app", "starter", "--email", g.owners["a"].Email)
