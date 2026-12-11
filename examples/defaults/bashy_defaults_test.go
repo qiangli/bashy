@@ -107,6 +107,7 @@ case "$1 $2" in
   "src upgrade") [ "$#" = 4 ] && [ "$4" = 1234567890abcdef1234567890abcdef12345678 ] || exit 1
     mkdir -p "$src/examples" ;;
   "src fetch")
+    [ -z "${FAKE_FETCH_FAIL:-}" ] || exit 1
     mkdir -p "$src/examples/outpost-profile" "$src/examples/share-docs" "$src/examples/share-route-satellite" "$src/examples/backup-pull" "$src/examples/workflow" "$src/examples/triage" "$src/examples/inventory" "$src/examples/vendor-recheck" "$src/examples/satellite-member" "$src/examples/onboard" "$src/examples/satellite-provision" "$src/examples/media" "$src/examples/film" "$src/examples/record" "$src/examples/cast" "$src/examples/chrome" "$src/examples/service-door" "$src/examples/defaults" "$src/examples/oss-rods" "$src/examples/api-rods" "$src/examples/shape-feed" "$src/examples/ask-route" "$src/examples/apps" "$src/examples/toolbox" "$src/kb/defaults/pages"
     : > "$src/examples/outpost-profile/outpost-profile.bsh"
     : > "$src/examples/inventory/inventory.bsh"
@@ -458,6 +459,54 @@ func TestApplyNamesEverySkippedCommand(t *testing.T) {
 		if !strings.Contains(out, name+": ") {
 			t.Errorf("skipped command %q has no per-command reason line:\n%s", name, out)
 		}
+	}
+}
+
+// When the pin cannot be fetched, apply registers from the copy embedded
+// in the binary and says so, never claiming the source pin.
+func TestApplyFromEmbeddedCopyNamesEmbeddedSource(t *testing.T) {
+	f := newFixture(t)
+	embedded := filepath.Join(filepath.Dir(f.home), "embedded")
+	script := filepath.Join(embedded, "examples", "defaults", "bashy-defaults.bsh")
+	for _, rel := range []string{"examples/defaults", "examples/club", "examples/outpost-profile", "kb/defaults/pages"} {
+		if err := os.MkdirAll(filepath.Join(embedded, filepath.FromSlash(rel)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	real, err := os.ReadFile(f.script)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(script, real, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, rel := range []string{"examples/club/club.bsh", "examples/outpost-profile/outpost-profile.bsh"} {
+		if err := os.WriteFile(filepath.Join(embedded, filepath.FromSlash(rel)), []byte("#!/bin/sh\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.script = script
+	f.extraEnv = []string{"FAKE_FETCH_FAIL=1"}
+	out, code := f.run("apply")
+	if code != 0 {
+		t.Fatalf("embedded apply: exit %d\n%s", code, out)
+	}
+	for _, want := range []string{
+		"using the defaults embedded in this bashy binary",
+		"outpost-profile: registered from the copy embedded in this bashy binary",
+		"club: registered from the copy embedded in this bashy binary",
+		"media: not in the copy embedded in this bashy binary (examples/media/media.bsh), skipped",
+		"skipped commands: ",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("embedded apply output missing %q:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "registered from the source pin") {
+		t.Errorf("embedded apply claimed the source pin:\n%s", out)
+	}
+	if got, want := f.registered("outpost-profile"), filepath.Join(embedded, "examples", "outpost-profile", "outpost-profile.bsh"); got != want {
+		t.Errorf("outpost-profile exec = %q, want %q", got, want)
 	}
 }
 

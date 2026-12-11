@@ -284,6 +284,8 @@ kb_pages() {
 cmd_apply() {
     upgrade=$1; force=$2
     registered=0; skipped=0; skipped_names=
+    source_from="from the source pin"
+    [ -n "${BASHY_DEFAULTS_EMBEDDED_DIR:-}" ] && source_from="from the copy embedded in this bashy binary"
     src=$(src_dir)
     if [ ! -d "$src/examples" ]; then
         if "$(bashy_bin)" src fetch bashy >/dev/null; then
@@ -292,6 +294,7 @@ cmd_apply() {
             src=$(embedded_dir)
             [ -n "$src" ] || fail "cannot fetch the source pin and no embedded defaults are available; run bashy src fetch bashy && bashy-defaults apply" 1
             BASHY_DEFAULTS_EMBEDDED_DIR=$src
+            source_from="from the copy embedded in this bashy binary"
             echo "$PROG: using the defaults embedded in this bashy binary"
         fi
     elif [ "$upgrade" = 1 ]; then
@@ -309,7 +312,11 @@ cmd_apply() {
         [ -n "$name" ] || continue
         path="$src/$rel"
         if [ ! -f "$path" ]; then
-            echo "$PROG: $name: not in this release's source ($rel), skipped"
+            if [ "$source_from" = "from the source pin" ]; then
+                echo "$PROG: $name: not in this release's source ($rel), skipped"
+            else
+                echo "$PROG: $name: not in the copy embedded in this bashy binary ($rel), skipped"
+            fi
             skipped=$((skipped + 1)); skipped_names=${skipped_names:+$skipped_names, }$name
             continue
         fi
@@ -323,7 +330,7 @@ cmd_apply() {
                 echo "$PROG: $name: kept your own registration ($current); --force replaces it"
                 continue
             fi
-            echo "$PROG: $name: its script is gone ($current); repairing from the source pin"
+            echo "$PROG: $name: its script is gone ($current); repairing $source_from"
         fi
         set -- --set "exec.0=$(runtime_bin)" --set exec.1=--bashsharp --set "exec.2=$registry"
         [ -z "$role" ] || set -- "$@" --set "exec.3=$role"
@@ -358,7 +365,7 @@ cmd_apply() {
             continue
         fi
         registered=$((registered + 1))
-        echo "$PROG: $name: registered from the source pin"
+        echo "$PROG: $name: registered $source_from"
         if [ "$name" = today ] && ! "$(bashy_bin)" app show today >/dev/null 2>&1; then
             "$(bashy_bin)" --bashsharp "$registry" install || echo "$PROG: today: app setup failed; run bashy today install" >&2
         fi
@@ -370,7 +377,7 @@ cmd_apply() {
         if "$(bashy_bin)" tool show replicate-media --json >/dev/null 2>&1; then
             if [ "$force" = 1 ]; then
                 if "$(bashy_bin)" tool add --force "$tool_path" >/dev/null; then
-                    echo "$PROG: replicate-media: replaced from the source pin"
+                    echo "$PROG: replicate-media: replaced $source_from"
                 else
                     echo "$PROG: replicate-media: tool replacement failed, skipped" >&2
                     skipped=$((skipped + 1)); skipped_names=${skipped_names:+$skipped_names, }replicate-media
@@ -380,7 +387,7 @@ cmd_apply() {
             fi
         else
             if "$(bashy_bin)" tool add "$tool_path" >/dev/null; then
-                echo "$PROG: replicate-media: registered from the source pin"
+                echo "$PROG: replicate-media: registered $source_from"
             else
                 echo "$PROG: replicate-media: tool registration failed, skipped" >&2
                 skipped=$((skipped + 1)); skipped_names=${skipped_names:+$skipped_names, }replicate-media
