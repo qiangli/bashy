@@ -2,8 +2,9 @@ package fixtures
 
 // HTTPReply preserves denial bodies as well as successful vendor replies.
 type HTTPReply struct {
-	Status int
-	Body   string
+	Status      int
+	ContentType string
+	Body        string
 }
 
 type TeamEdit struct {

@@ -39,6 +39,7 @@ var (
 	home                    = os.Getenv("HOME")
 	mcpPorts                = map[string]string{}
 	scenarioContext         context.Context
+	ownerConsole            *exec.Cmd
 )
 
 const teamMember = "m3@example.invalid"
@@ -56,6 +57,10 @@ func run(args ...string) string {
 }
 
 func runContext(parent context.Context, args ...string) string {
+	return runObserved(parent, nil, args...)
+}
+
+func runObserved(parent context.Context, observe func(output string, exitCode int), args ...string) string {
 	defer logDuration("command " + strings.Join(args, " "))()
 	fmt.Println("+", strings.Join(args, " "))
 	ctx, cancel := context.WithTimeout(parent, 80*time.Second)
@@ -63,6 +68,9 @@ func runContext(parent context.Context, args ...string) string {
 	cmd := exec.CommandContext(ctx, args[0], args[1:]...)
 	cmd.WaitDelay = time.Second
 	out, err := cmd.CombinedOutput()
+	if observe != nil {
+		observe(string(out), cmd.ProcessState.ExitCode())
+	}
 	fmt.Print(string(out))
 	if err != nil {
 		panic(fmt.Sprintf("%s failed: %v (context: %v); output: %s", strings.Join(args, " "), err, ctx.Err(), strings.TrimSpace(string(out))))
@@ -355,8 +363,7 @@ func infrastructure() {
 	// The console is one outpost app, "apps": the console trusts the stamps
 	// outpost signs for it, so each caller reaches an app as its facet. Each
 	// app's site MCP is its own mount.
-	start("bashy", "app", "serve", "--port", "22749")
-	ready(console)
+	startOwnerConsole()
 	// Register after console startup, then read the persisted mount immediately.
 	// A listening console alone is not proof that outpost knows the apps mount.
 	run("outpost", "apps", "add", "apps", "--url", "http://"+console, "--require-login", "--trust-cloud-identity")
@@ -372,6 +379,11 @@ func infrastructure() {
 	after, _ := os.ReadFile(cfg)
 	check(strings.Contains(string(after), "service_sso"), "service_sso survives in the outpost config")
 
+}
+
+func startOwnerConsole() {
+	ownerConsole = start("bashy", "app", "serve", "--port", "22749")
+	ready(console)
 }
 
 func lastLine(s string) string {
