@@ -2,7 +2,7 @@
 
 Check these before you start — they may save you a failed approach:
 
-- [repo/page] Set up any agentic tool with the cloudbox/bashy MCP server (general steps; dots, Duet, Spark, Muse specifics) — WHEN an agent (CLI, IDE, chat UI or always-on assistant) needs to connect itself or its person's tool to cloudbox/bashy: which door (remote gateway https://ai.dhnt.io/mcp, local bashy mcp serve, shapeware site /mcp), discovery, adding the s  (kb:connect-vendor-agent-uis)
+- [repo/page] Windows POSIX locale packages do not service Big5-HKSCS end to end — When provisioning the Bash 5.3 corpus locale set on Windows under a no-bundled-data contract: validate locale selection, all six POSIX categories, and the requested charmap. Git Bash/MSYS and current Cygwin provide LC_MESSAGES and the other co  (kb:windows-posix-locale-packages-do-not-service-big5-hkscs-end-to-e)
 
 More: `bashy kb search <query>` (or `bashy kb show <slug>`).
 
