@@ -150,6 +150,141 @@ func TestResolveSprintAsShippedUsesEmbeddedWithoutFetch(t *testing.T) {
 	}
 }
 
+func TestMissingGoAdapterSourceReportsFailureWithUnderlyingText(t *testing.T) {
+	roots, fetch := adapterCandidateRoots, adapterSourceFetch
+	adapterCandidateRoots = func() []string { return nil }
+	adapterSourceFetch = func(string) error { return errors.New("offline fixture") }
+	t.Cleanup(func() { adapterCandidateRoots, adapterSourceFetch = roots, fetch })
+	t.Setenv("BASHY_HOME", t.TempDir())
+	t.Setenv("BASHY_ADAPTER_CACHE", filepath.Join(t.TempDir(), "adapters"))
+	t.Setenv(adaptersRootEnv, "")
+	out, errText, code := captureCommandAdapterRun(t, "yoke", "schedule", "schedule", []string{"list", "--json"})
+	if code != 127 || out != "" || !strings.Contains(errText, "adapter yoke/schedule cannot be built") ||
+		!strings.Contains(errText, "bashy src fetch bashy") || !strings.Contains(errText, "underlying error:") {
+		t.Fatalf("missing source: code=%d stdout=%q stderr=%q", code, out, errText)
+	}
+}
+
+func TestGoAdapterFailureClassification(t *testing.T) {
+	root := t.TempDir()
+	buildDir := filepath.Join(root, "yoke", "schedule")
+	if err := os.MkdirAll(buildDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if adapterHasGoModule(buildDir) {
+		t.Fatal("unexpected source")
+	}
+	if err := os.WriteFile(filepath.Join(root, "yoke", "go.mod"), []byte("module example.com/test\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if !adapterHasGoModule(buildDir) {
+		t.Fatal("parent module not found")
+	}
+	cache := filepath.Join(root, "adapters")
+	bin := adapterCachedBinary([]string{adapterCacheEnvKey + "=" + cache}, "yoke", "schedule")
+	if bin != filepath.Join(cache, "yoke", "schedule") {
+		t.Fatalf("cache binary = %q", bin)
+	}
+	if isExecutableFile(bin) {
+		t.Fatal("unexpected cached adapter")
+	}
+	if err := os.MkdirAll(filepath.Dir(bin), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\nexit 7\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if !isExecutableFile(bin) {
+		t.Fatal("cached executable not found")
+	}
+}
+
+func TestGoAdapterBuildFailureMessages(t *testing.T) {
+	root := t.TempDir()
+	buildDir := filepath.Join(root, "yoke", "schedule")
+	if err := os.MkdirAll(buildDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	underlying := "gotoolchain: fetch release index: offline\n"
+	var out bytes.Buffer
+	if code := reportAdapterBuildFailure(&out, "schedule", "yoke", "schedule", buildDir, underlying, 1); code != 127 || !strings.Contains(out.String(), "bashy src fetch bashy") || !strings.Contains(out.String(), underlying) {
+		t.Fatalf("missing source: code=%d output=%q", code, out.String())
+	}
+	if err := os.WriteFile(filepath.Join(root, "yoke", "go.mod"), []byte("module example.com/test\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	if code := reportAdapterBuildFailure(&out, "schedule", "yoke", "schedule", buildDir, underlying, 1); code != 1 || !strings.Contains(out.String(), "adapter yoke/schedule build in "+buildDir) || !strings.Contains(out.String(), "bashy go version") || !strings.Contains(out.String(), underlying) {
+		t.Fatalf("source present: code=%d output=%q", code, out.String())
+	}
+}
+
+func TestCachedGoAdapterFailurePassesThrough(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX executable fixture")
+	}
+	roots, fetch := adapterCandidateRoots, adapterSourceFetch
+	adapterCandidateRoots = func() []string { return nil }
+	adapterSourceFetch = func(string) error { return errors.New("offline fixture") }
+	t.Cleanup(func() { adapterCandidateRoots, adapterSourceFetch = roots, fetch })
+	home := t.TempDir()
+	t.Setenv("BASHY_HOME", home)
+	t.Setenv(adaptersRootEnv, "")
+	cache := filepath.Join(home, "adapters")
+	t.Setenv(adapterCacheEnvKey, cache)
+	bin := filepath.Join(cache, "yoke", "schedule")
+	if err := os.MkdirAll(filepath.Dir(bin), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\necho adapter-failed >&2\nexit 7\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	out, errText, code := captureCommandAdapterRun(t, "yoke", "schedule", "schedule", nil)
+	if code != 7 || out != "" || errText != "adapter-failed\n" {
+		t.Fatalf("code=%d stdout=%q stderr=%q", code, out, errText)
+	}
+}
+
+func TestCachedGoAdapterRunsWithoutSource(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("fixture uses a POSIX executable")
+	}
+	roots, fetch := adapterCandidateRoots, adapterSourceFetch
+	adapterCandidateRoots = func() []string { return nil }
+	adapterSourceFetch = func(string) error { return errors.New("offline fixture") }
+	t.Cleanup(func() { adapterCandidateRoots, adapterSourceFetch = roots, fetch })
+	t.Setenv(adaptersRootEnv, "")
+	for _, layout := range []string{"default", "explicit"} {
+		t.Run(layout, func(t *testing.T) {
+			home := t.TempDir()
+			t.Setenv("HOME", home)
+			t.Setenv("BASHY_HOME", home)
+			t.Setenv("XDG_CACHE_HOME", "")
+			cache := filepath.Join(home, ".cache", "bashy", "adapters")
+			if layout == "explicit" {
+				cache = filepath.Join(t.TempDir(), "adapters")
+				t.Setenv("BASHY_ADAPTER_CACHE", cache)
+			} else {
+				t.Setenv("BASHY_ADAPTER_CACHE", "")
+			}
+			for _, adapter := range [][2]string{{"yoke", "delegate"}, {"toolchain", "npm"}} {
+				folder, entry := adapter[0], adapter[1]
+				bin := filepath.Join(cache, folder, entry)
+				if err := os.MkdirAll(filepath.Dir(bin), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(bin, []byte("#!/bin/sh\nprintf 'cached-adapter\\n'\n"), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				out, errText, code := captureCommandAdapterRun(t, folder, entry, entry, nil)
+				if code != 0 || out != "cached-adapter\n" || errText != "" {
+					t.Fatalf("cached %s/%s: code=%d stdout=%q stderr=%q", folder, entry, code, out, errText)
+				}
+			}
+		})
+	}
+}
+
 func captureCommandAdapterRun(t *testing.T, folder, entry, invokedAs string, args []string) (string, string, int) {
 	t.Helper()
 	origOut, origErr := os.Stdout, os.Stderr

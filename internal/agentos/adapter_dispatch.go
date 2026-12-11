@@ -10,6 +10,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -343,6 +344,8 @@ func runCommandAdapter(folder, entry, invokedAs string, args []string) (code int
 		fmt.Fprintf(os.Stderr, "bashy %s: adapter %s/%s/%s.bsh not found\n", invokedAs, folder, entry, entry)
 		return 127
 	}
+	buildDir := filepath.Dir(scriptPath)
+	buildsGo := embeddedAdapterBuildsGo(path.Join(folder, entry, path.Base(entry)+".bsh"))
 
 	self := bashySelfPath()
 	cmdArgs := make([]string, 0, 2+len(args))
@@ -352,8 +355,14 @@ func runCommandAdapter(folder, entry, invokedAs string, args []string) (code int
 	cmd := exec.Command(self, cmdArgs...)
 	cmd.Stdin = os.Stdin
 	cmd.Stdout = os.Stdout
-	cmd.Stderr = os.Stderr
+	var buildStderr bytes.Buffer
+	if buildsGo {
+		cmd.Stderr = &buildStderr
+	} else {
+		cmd.Stderr = os.Stderr
+	}
 	cmd.Env = append(appendAdapterEnv(os.Environ(), invokedAs, true), "BASHY_SCRIPT_PATH="+scriptPath)
+	cacheBin := adapterCachedBinary(cmd.Env, folder, entry)
 	if folder == "examples" && entry == "self-heal" && (len(args) == 0 || args[0] == "check" || args[0] == "--json") {
 		cmd.Env = append(stripEnvKey(cmd.Env, stewardCheckEnv), stewardCheckEnv+"=1")
 	}
@@ -362,13 +371,80 @@ func runCommandAdapter(folder, entry, invokedAs string, args []string) (code int
 	}
 
 	if err := cmd.Run(); err != nil {
+		if buildsGo {
+			stderr := buildStderr.String()
+			if !isExecutableFile(cacheBin) {
+				return reportAdapterBuildFailure(os.Stderr, invokedAs, folder, entry, buildDir, stderr, childErrorStatus(err))
+			}
+			// A binary left by the wrapper also covers adapter-owned nonzero exits.
+			_, _ = os.Stderr.Write(buildStderr.Bytes())
+		}
 		if exitErr, ok := err.(*exec.ExitError); ok {
 			return childExitStatus(exitErr)
 		}
 		fmt.Fprintf(os.Stderr, "bashy %s: %v\n", invokedAs, err)
 		return 126
 	}
+	if buildsGo {
+		_, _ = os.Stderr.Write(buildStderr.Bytes())
+	}
 	return 0
+}
+
+func childErrorStatus(err error) int {
+	if exitErr, ok := err.(*exec.ExitError); ok {
+		return childExitStatus(exitErr)
+	}
+	return 126
+}
+
+func reportAdapterBuildFailure(w io.Writer, invokedAs, folder, entry, buildDir, stderr string, status int) int {
+	if !adapterHasGoModule(buildDir) {
+		fmt.Fprintf(w, "bashy %s: adapter %s/%s cannot be built: no cached binary or Go source beside the embedded wrapper; the source pin and build-tree candidates were unavailable. Run bashy src fetch bashy, then bashy %s again.\n", invokedAs, folder, entry, invokedAs)
+		fmt.Fprintf(w, "underlying error: %s\n", strings.TrimSpace(stderr))
+		return 127
+	}
+	fmt.Fprintf(w, "bashy %s: adapter %s/%s build in %s failed: %s", invokedAs, folder, entry, buildDir, stderr)
+	if !strings.HasSuffix(stderr, "\n") {
+		fmt.Fprintln(w)
+	}
+	if strings.Contains(stderr, "gotoolchain:") || strings.Contains(stderr, "toolchain unavailable") {
+		fmt.Fprintln(w, "Go toolchain unavailable; run bashy go version with network access to provision it, then retry.")
+	}
+	return status
+}
+
+func adapterHasGoModule(buildDir string) bool {
+	return isRegularFile(filepath.Join(buildDir, "go.mod")) || isRegularFile(filepath.Join(filepath.Dir(buildDir), "go.mod"))
+}
+
+func adapterCachedBinary(env []string, folder, entry string) string {
+	get := func(key string) string {
+		for i := len(env) - 1; i >= 0; i-- {
+			if v, ok := strings.CutPrefix(env[i], key+"="); ok {
+				return v
+			}
+		}
+		return ""
+	}
+	root := get(adapterCacheEnvKey)
+	if root == "" {
+		root = get("XDG_CACHE_HOME")
+		if root == "" {
+			root = filepath.Join(get("HOME"), ".cache")
+		}
+		root = filepath.Join(root, "bashy", "adapters")
+	}
+	name := entry
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+	}
+	return filepath.Join(root, folder, name)
+}
+
+func isExecutableFile(p string) bool {
+	fi, err := os.Stat(p)
+	return err == nil && fi.Mode().IsRegular() && (runtime.GOOS == "windows" || fi.Mode()&0o111 != 0)
 }
 
 func uniqueStrings(a, b string) []string {
