@@ -39,15 +39,24 @@ func main() {
 		}
 		req.Header.Set("X-Periscope-User", os.Args[3])
 		req.Header.Set("X-Forwarded-Prefix", "/app/apps")
+		req.Header.Set("Accept", "application/json")
 		resp, err := (&http.Client{Timeout: 50 * time.Second}).Do(req)
 		if err != nil {
 			fail(err)
 		}
 		defer resp.Body.Close()
-		if resp.StatusCode != 200 {
-			fail(fmt.Sprintf("%s read HTTP %d", vendor, resp.StatusCode))
+		body, err := io.ReadAll(resp.Body)
+		if err != nil {
+			fail(fmt.Sprintf("%s read HTTP %d: %v", vendor, resp.StatusCode, err))
 		}
-		if _, err := io.Copy(os.Stdout, resp.Body); err != nil {
+		if resp.StatusCode != 200 || !json.Valid(body) {
+			prefix := body
+			if len(prefix) > 300 {
+				prefix = prefix[:300]
+			}
+			fail(fmt.Sprintf("%s read %s: HTTP %d content-type=%q body=%q (expected JSON)", vendor, os.Args[2], resp.StatusCode, resp.Header.Get("Content-Type"), prefix))
+		}
+		if _, err := os.Stdout.Write(body); err != nil {
 			fail(err)
 		}
 		return

@@ -18,6 +18,8 @@ import (
 type row struct{ starter, step, result, detail string }
 
 var rows []row
+var defaultsAttempted bool
+var defaultsFailure string
 var installFailures = map[string]string{}
 var mounted = map[string]bool{}
 
@@ -30,7 +32,7 @@ func appNames() []string {
 }
 
 // Assertions unwind only the current row. Infrastructure failures are copied
-// into every applicable row, so the evidence denominator is always thirty.
+// into every applicable row, so the lifecycle denominator is always thirty, plus the defaults setup row.
 func attempt(f func()) (failure string) {
 	defer func() {
 		if v := recover(); v != nil {
@@ -41,6 +43,9 @@ func attempt(f func()) (failure string) {
 	return ""
 }
 func record(s, step, result, detail string) {
+	if s != "all" && result != "NOT_APPLICABLE" && defaultsFailure != "" {
+		detail += "; ran from source: defaults step unavailable"
+	}
 	detail = strings.Join(strings.Fields(detail), " ")
 	rows = append(rows, row{s, step, result, detail})
 	fmt.Printf("ROW starter=%s step=%s result=%s detail=%s\n", s, step, result, detail)
@@ -66,6 +71,9 @@ func main() {
 		mcpPorts[s.Name] = fmt.Sprint(18884 + i)
 	}
 	setupFailure := attempt(infrastructure)
+	if !defaultsAttempted {
+		record("all", "defaults", "FAIL", "defaults not reached: "+setupFailure)
+	}
 	for i, s := range fixtures.Starters {
 		ownerVendor := fixtures.Vendors[i%len(fixtures.Vendors)]
 		memberVendor := fixtures.Vendors[(i+1)%len(fixtures.Vendors)]
@@ -98,7 +106,7 @@ func main() {
 					detail = "shipped install; shaped server; console and owner data via " + ownerVendor
 				case "create":
 					dir := filepath.Join(os.TempDir(), "created-"+s.Name)
-					run("bashy", s.Name, "source", dir)
+					starterCommand(s.Name, "source", dir)
 					name := "created-" + s.Name
 					run("bashy", "app", "add", name, "--type", "shaped", "--source", dir)
 					registration(name)
@@ -142,7 +150,7 @@ func main() {
 					detail = "support group admitted; owner=" + ownerVendor + " member=" + memberVendor + "; candidate approved; changed member read; outsiders refused"
 				case "today":
 					if s.Name == "today" {
-						raw := run("bashy", "today", "--json")
+						raw := starterCommand("today", "--json")
 						check(doc([]byte(raw))["schema"] == "dhnt.today/v1", "personal Today JSON contract")
 					} else {
 						for _, person := range []struct{ user, facet string }{{owner, "owner"}, {member, "member"}} {
@@ -150,7 +158,7 @@ func main() {
 							d := doc(raw)
 							list, ok := d["rows"].([]any)
 							app, _ := d["app"].(string)
-							check(code == 200 && d["schema"] == "dhnt.today.app/v1" && d["facet"] == person.facet && app != "" && ok && len(list) > 0, "Today contract for %s: %s", person.facet, raw)
+							check(code == 200 && d["schema"] == "dhnt.today.app/v1" && d["facet"] == person.facet && app != "" && ok && len(list) > 0, "Today contract for %s at /app/apps/%s/today.json: HTTP %d body=%q", person.facet, s.Name, code, firstLine(raw))
 						}
 					}
 					detail = "Today contract shows the person's side"
@@ -205,10 +213,10 @@ func serve(name string) {
 }
 func readStarter(s fixtures.Starter, name, user, vendor string) []byte {
 	code, body := as(user, "GET", "/app/apps/"+name+"/", "", nil)
-	check(code == 200 && strings.Contains(strings.ToLower(string(body)), "<html"), "console serves %s HTML", name)
+	check(code == 200 && strings.Contains(strings.ToLower(string(body)), "<html"), "console serves %s HTML: HTTP %d body=%q", name, code, firstLine(body))
 	raw := []byte(run("/tools/"+vendor, "--read", front+"/app/apps/"+name+"/"+s.Endpoint, user))
 	d := doc(raw)
-	check(d != nil, "%s vendor reads JSON", vendor)
+	check(d != nil, "%s vendor reads JSON: HTTP 200 body=%q", vendor, firstLine(raw))
 	if s.Name != "today" {
 		facet, side := you(d)
 		expected := "owner"

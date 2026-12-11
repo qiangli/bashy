@@ -73,7 +73,7 @@ source. Owner and member edits use distinct names (`Hosted STARTER owner` and
 | household | `household.json` | Rename The Lane Street home. |
 | club | `club.json` | Rename Riverside Morning Runners. |
 
-Each of the 30 rows emits exactly one record:
+The defaults setup row and each of the 30 lifecycle rows emit exactly one record:
 
 ```text
 ROW starter=NAME step=STEP result=PASS|FAIL|NOT_APPLICABLE detail=ONE LINE
@@ -87,6 +87,30 @@ otherwise the final line is
 Raw command, HTTP and MCP responses remain in the evidence for diagnosis.
 Product gaps remain failures; the harness does not patch starters or substitute
 CLI shaping for the installed web server.
+
+## First-install defaults
+
+Before installing starters, `ROW starter=all step=defaults result=...` records
+one named bootstrap step matching `selfInstallDefaults`: `bashy src fetch bashy`,
+then `bashy --bashsharp BASHY_HOME/src/bashy/examples/defaults/bashy-defaults.bsh apply`.
+The fresh home is not seeded from the mounted checkout. Although adapterembed
+carries example scripts, the current installer uses a fetched source pin;
+it does not materialize embedded defaults for this first-install step.
+A failed offline fetch/apply remains a product FAIL with command output and
+exit cause. All subsequent starter commands use the original
+`bashy --bashsharp /bashy-src/examples/STARTER/STARTER.bsh` fallback, including
+personal Today JSON, and applicable rows say
+`ran from source: defaults step unavailable`. A successful defaults step uses
+`bashy STARTER install` and `bashy STARTER source DIR` normally. The fallback
+cannot turn the final result into PASS while defaults failed.
+
+JSON requests retain the original console mount address
+`/app/apps/STARTER/ENDPOINT` and identity/prefix headers, with explicit
+`Accept: application/json`. This includes each hosted app's `/today.json`;
+the starter tests require the caller's facet in that response. A missing app
+falls through to the console SPA and can return HTTP 200 HTML at this address.
+Vendor reads reject non-200 or non-JSON responses with status, content type and
+the first 300 bytes. Today failures also include status and bounded body bytes.
 
 ## Setup that stands in for an installed host
 

@@ -142,6 +142,9 @@ func asContext(ctx context.Context, user, method, path, ctype string, body []byt
 	if user != "" {
 		req.Header.Set("X-Periscope-User", user)
 	}
+	if strings.HasSuffix(strings.SplitN(path, "?", 2)[0], ".json") {
+		req.Header.Set("Accept", "application/json")
+	}
 	if ctype != "" {
 		req.Header.Set("Content-Type", ctype)
 	}
@@ -253,6 +256,7 @@ func setup() {
 
 func infrastructure() {
 	setup()
+	defaults()
 	cfg := filepath.Join(home, ".config/matrix/agent.json")
 	check(os.MkdirAll(filepath.Dir(cfg), 0o700) == nil, "config dir")
 	raw, _ := json.Marshal(map[string]any{"agent_name": "test-host", "oauth2_email": owner, "portal_url": "http://" + origin,
@@ -279,7 +283,7 @@ func infrastructure() {
 	// Match the original setup order: install before starting the console.
 	// Keep each install's failure on its own start row, not on every starter.
 	for _, s := range fixtures.Starters {
-		installFailures[s.Name] = attempt(func() { run("bashy", s.Name, "install") })
+		installFailures[s.Name] = attempt(func() { starterCommand(s.Name, "install") })
 	}
 
 	// The console is one outpost app, "apps": the console trusts the stamps
@@ -307,4 +311,33 @@ func infrastructure() {
 func lastLine(s string) string {
 	lines := strings.Split(strings.TrimSpace(s), "\n")
 	return lines[len(lines)-1]
+}
+
+// Mirror selfInstallDefaults: fetch the release pin, then apply its defaults.
+// adapterembed contains scripts, but the installer does not expose an offline
+// embedded-defaults bootstrap. Do not seed the pin from /bashy-src: doing so
+// would hide that binary-only first-install product gap.
+func defaults() {
+	defaultsAttempted = true
+	defaultsFailure = attempt(func() {
+		run("bashy", "src", "fetch", "bashy")
+		script := filepath.Join(os.Getenv("BASHY_HOME"), "src", "bashy", "examples", "defaults", "bashy-defaults.bsh")
+		run("bashy", "--bashsharp", script, "apply")
+		for _, s := range fixtures.Starters {
+			run("bashy", "commands", "show", s.Name, "--json")
+		}
+	})
+	if defaultsFailure != "" {
+		record("all", "defaults", "FAIL", "binary-only first-install defaults unavailable offline: "+defaultsFailure)
+	} else {
+		record("all", "defaults", "PASS", "first-install source pin fetched and defaults applied; six commands registered")
+	}
+}
+
+func starterCommand(name string, args ...string) string {
+	argv := []string{"bashy", name}
+	if defaultsFailure != "" {
+		argv = []string{"bashy", "--bashsharp", "/bashy-src/examples/" + name + "/" + name + ".bsh"}
+	}
+	return run(append(argv, args...)...)
 }
