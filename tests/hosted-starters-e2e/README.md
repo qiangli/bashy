@@ -142,9 +142,12 @@ the first 300 bytes. Today failures also include status and bounded body bytes.
 
 ## Setup that stands in for an installed host
 
-- The mounted Go toolchain occupies the managed cache at
-  `BASHY_BIN_CACHE/go/1.27.4`, with its completeness marker, so trusted checks
-  can build offline.
+- The mounted Go toolchain occupies the managed cache at both the installed
+  default (`$HOME/.cache/bashy/bin/go/1.27.4`) and `BASHY_BIN_CACHE/go/1.27.4`,
+  with its completeness marker, so trusted checks can build offline. The
+  console starts shaped servers with a scrubbed environment (no
+  `BASHY_BIN_CACHE`), so the today server finds the toolchain only at the
+  default, as on a real install.
 - Prebuilt adapters from the inventory above occupy their normal cache namespaces.
 - Vendor tool records point at the three fixture executable names; ordinary
   delegate recipes and model bindings still resolve through bashy.

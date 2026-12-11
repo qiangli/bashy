@@ -56,19 +56,6 @@ func (cfg config) readToday(ctx context.Context) ([]byte, error) {
 	return out, nil
 }
 
-// liveView serves the active version's view.json. The embedded copy is only
-// the fallback: it is frozen at build time, so a shaped edit to the file would
-// otherwise never reach a running server that was not rebuilt.
-func liveView() []byte {
-	exe, _ := os.Executable()
-	for _, p := range []string{filepath.Join("cmd", "server", "view.json"), "view.json", filepath.Join(filepath.Dir(exe), "view.json")} {
-		if data, err := os.ReadFile(p); err == nil && json.Valid(data) {
-			return data
-		}
-	}
-	return view
-}
-
 var groupName = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
 
 func (cfg config) defaultsGroup() string {
@@ -92,7 +79,7 @@ func viewHandler(cfg config, read func(context.Context) ([]byte, error)) http.Ha
 	})
 	mux.HandleFunc("GET /view.json", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write(liveView())
+		_, _ = w.Write(view)
 	})
 	mux.HandleFunc("GET /data.json", func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
