@@ -312,3 +312,70 @@ func (shapeCLITestDelegate) Delegate(ctx context.Context, req shape.DelegateRequ
 	err := os.WriteFile(filepath.Join(req.Dir, "public", "index.html"), []byte("Hello, Shaping!"), 0600)
 	return shape.DelegateResult{Agent: "synthetic-agent", Output: "COVERED:\n- Changed greeting"}, err
 }
+
+// TestShapeLocalOwnerReadsTheHostOwnerLine mirrors the group-shaping sandbox
+// (Sprint 832, 9b3d9d30): on an owner-hosted web app (no bound owner) the site
+// files a member's candidate on the host owner line (5ec8b72f/e64320d1); the
+// owner's local `bashy shape status`, run as the configured owner email, must
+// read that same line and list the candidate.
+func TestShapeLocalOwnerReadsTheHostOwnerLine(t *testing.T) {
+	writeSiteOutpostConfig(t, "http://127.0.0.1:1", false) // owner@example.com; line siteTestHostOwner
+	home := t.TempDir()
+	source := filepath.Join(home, "src", "hello-world")
+	if err := os.MkdirAll(filepath.Join(source, "public"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.WriteFile(filepath.Join(source, "public", "index.html"), []byte("Hello, World!"), 0600)
+	repo, err := gogit.PlainInit(source, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wt, _ := repo.Worktree()
+	_, _ = wt.Add("public/index.html")
+	if _, err := wt.Commit("base", &gogit.CommitOptions{Author: &object.Signature{Name: "Example", Email: "example@example.invalid", When: time.Now()}}); err != nil {
+		t.Fatal(err)
+	}
+	oldLookup, oldOptions, oldRoot := shapeAppLookup, shapeServiceOptions, shapeTrackingRoot
+	defer func() { shapeAppLookup = oldLookup; shapeServiceOptions = oldOptions; shapeTrackingRoot = oldRoot }()
+	shapeAppLookup = func(string) (shape.App, error) { return shape.App{Name: "hello-world", SourceDir: source}, nil }
+	shapeServiceOptions = func(string) shape.Options {
+		opts := shape.ProductionOptions(home)
+		opts.Delegate = shapeCLITestDelegate{}
+		return opts
+	}
+	shapeTrackingRoot = func(string) (string, error) { return filepath.Join(home, "tracking"), nil }
+
+	// The member's wish, filed as the site files it: owner = host owner line.
+	member := "c@example.invalid"
+	wish := shapeCLIRequest{Verb: "wish", App: "hello-world", User: member, Actor: "actor", Owner: siteTestHostOwner,
+		Request: "Change the greeting",
+		Caller:  &shape.Caller{Principal: member, Actor: "actor", RepresentedUser: member, Tier: siteTierMember, Email: member}}
+	result, err := executeShapeCLI(context.Background(), wish)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cid := result.(shape.Candidate).ID
+
+	// The owner's CLI, as the configured owner email.
+	status, err := executeShapeCLI(context.Background(), shapeCLIRequest{Verb: "status", App: "hello-world", User: "owner@example.com", Actor: "actor"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, c := range status.(shape.Status).Candidates {
+		found = found || c.ID == cid
+	}
+	if !found {
+		t.Fatalf("owner status lists %d candidates, missing the member's %s filed on %s", len(status.(shape.Status).Candidates), cid, siteTestHostOwner)
+	}
+	// Someone the config does not name keeps their own line.
+	other, err := executeShapeCLI(context.Background(), shapeCLIRequest{Verb: "status", App: "hello-world", User: "stranger@example.net", Actor: "actor"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range other.(shape.Status).Candidates {
+		if c.ID == cid {
+			t.Fatal("a non-owner principal read the host owner line")
+		}
+	}
+}

@@ -835,6 +835,22 @@ var siteAppOwner = func(app string) string {
 	return strings.TrimSpace(a.Shaping.ProfilePage.Owner)
 }
 
+// shapeLocalIsHostOwner reports whether a local CLI principal is the host
+// owner, by the same rule the site MCP applies: the host owner line itself,
+// the local OS user, or the identity the outpost config names as owner
+// (admin_users, else the paired owner).
+func shapeLocalIsHostOwner(user, line string) bool {
+	user = strings.TrimSpace(user)
+	if user == "" {
+		return false
+	}
+	if user == line || strings.EqualFold(user, coopauth.SystemUser()) {
+		return true
+	}
+	config, ok := readMCPOutpostConfig()
+	return ok && config.hasHostOwner() && config.isHostOwner(strings.TrimPrefix(user, "cloud:"))
+}
+
 var siteShapeExecute = func(ctx context.Context, r shapeCLIRequest) (any, error) { return shapeCLIExecute(ctx, r) }
 
 func (s *siteMCP) shape(ctx context.Context, req *mcpsdk.CallToolRequest, tool string, r shapeCLIRequest) (*mcpsdk.CallToolResult, siteShapeOutput, error) {
