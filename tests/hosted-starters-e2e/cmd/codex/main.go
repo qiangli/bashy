@@ -114,7 +114,7 @@ func main() {
 		if err != nil {
 			fail(err)
 		}
-		if err := json.NewEncoder(os.Stdout).Encode(fixtures.HTTPReply{Status: resp.StatusCode, Body: string(raw)}); err != nil {
+		if err := json.NewEncoder(os.Stdout).Encode(fixtures.HTTPReply{Status: resp.StatusCode, ContentType: resp.Header.Get("Content-Type"), Body: string(raw)}); err != nil {
 			fail(err)
 		}
 		return

@@ -125,8 +125,8 @@ func main() {
 					name := "created-" + s.Name
 					if name == teamApp {
 						clubCreationFailure = attempt(func() {
-							teamA.cli(starterArgs("club", "source", dir)...)
-							teamA.cli("app", "add", name, "--type", "shaped", "--source", dir)
+							run(append([]string{"/tools/" + teamOwnerVendor, "--cli"}, starterArgs("club", "source", dir)...)...)
+							run("/tools/"+teamOwnerVendor, "--cli", "app", "add", name, "--type", "shaped", "--source", dir)
 						})
 						if clubCreationFailure != "" {
 							panic(clubCreationFailure)
@@ -138,7 +138,7 @@ func main() {
 					registration(name)
 					readVendor := ownerVendor
 					if name == teamApp {
-						readVendor = teamA.vendor
+						readVendor = teamOwnerVendor
 					}
 					raw := readStarter(s, name, owner, readVendor)
 					check(strings.Contains(string(raw), s.Original), "new app retains starter data")

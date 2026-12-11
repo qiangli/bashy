@@ -142,14 +142,14 @@ the first 300 bytes. Today failures also include status and bounded body bytes.
 
 ## Typical team
 
-Sprint 840, story 4058, part 1. After the six-starter table, the scenario runs
+Sprint 840, story 4058. After the six-starter table, the scenario runs
 one team block on the app A creates in `club/create`. It uses the existing
 console, outpost, fake satellite and `support` group. A uses the Claude stub,
 B uses Codex and C uses agy. D is the existing outsider and sends both probes
 through the Codex stub. Each participant's stub issues their CLI or HTTP calls.
 The site MCP delegates candidate edits to the named vendor binding.
 
-Each row emits one `TEAM <row-id> PASS|REFUSED|RED <detail>` line. A designed
+Each row emits one `TEAM team/<row> PASS|REFUSED|RED A=claude B=codex C=agy D=codex <detail>` line. A designed
 refusal recorded as `REFUSED` includes the product's cause and recovery
 instructions. `RED` includes the failed assertion and the observed output
 when available, and fails the scenario.
@@ -163,6 +163,9 @@ when available, and fails the scenario.
 | `team/3-parallel` | Both wish IDs share a base before A approves either. The first edit goes live. PASS requires a verified redo of C's wish on B's live revision and all three readers seeing both edits after activation. REFUSED requires the product's stale-base cause and fix and a read confirming B's edit is still live. A lost edit is RED. |
 | `team/5a-outsider` | Both D's JSON read and site MCP wish return HTTP 401 or 403. Both response bodies are retained as evidence for the authorization check. |
 | `team/5b-edit-scope` | A retains B's shape scope and lowers C to edit. C's agy wish returns a request ID with kind `request`. |
+| `team/6-owner-offline` | Stop A's console and keep the front and site MCP running. B and C each read club data and file a wish. All four probes must return a stated cause. After the console restarts, the club data for A, B and C and the owner's candidate list must match the pre-outage snapshots. |
+| `team/7-data-without-view` | Summarize captured CLI and HTTP replies from rows 1–6 for A, B and C. PASS requires JSON or an MCP structured result for every reply. The row reports per-person counts and lists any non-JSON replies with their observed status, media type and body. |
+| `team/9-nothing-rendered` | Count tool results, candidates, requests and club data returned to B, C and D from the same record. Any rendered HTML reply is RED and appears in the detail. |
 
 ## Setup that stands in for an installed host
 
