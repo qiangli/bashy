@@ -81,8 +81,11 @@ func TestServiceMonitorReapsOrphansAsSubreaper(t *testing.T) {
 		t.Fatal(err)
 	}
 	gc, _ := strconv.Atoi(strings.TrimSpace(string(b)))
+	// The subreaper flag is process-wide, so in a full package run the reaper
+	// may also collect orphans left by other tests: wait for this grandchild
+	// itself to be gone, not merely for the reaped-orphan count to move.
 	deadline := time.Now().Add(20 * time.Second)
-	for time.Now().Before(deadline) && r.orphansReaped() < 1 {
+	for time.Now().Before(deadline) && (r.orphansReaped() < 1 || syscall.Kill(gc, 0) != syscall.ESRCH) {
 		time.Sleep(5 * time.Millisecond)
 	}
 	if r.orphansReaped() < 1 {
