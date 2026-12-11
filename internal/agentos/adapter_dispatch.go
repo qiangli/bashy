@@ -408,10 +408,33 @@ func reportAdapterBuildFailure(w io.Writer, invokedAs, folder, entry, buildDir, 
 	if !strings.HasSuffix(stderr, "\n") {
 		fmt.Fprintln(w)
 	}
-	if strings.Contains(stderr, "gotoolchain:") || strings.Contains(stderr, "toolchain unavailable") {
-		fmt.Fprintln(w, "Go toolchain unavailable; run bashy go version with network access to provision it, then retry.")
+	if adapterStderrNamesMissingGoToolchain(stderr) {
+		fmt.Fprintf(w, "Go toolchain unavailable; run bashy go version with network access to provision it, then bashy %s again.\n", invokedAs)
 	}
 	return status
+}
+
+// adapterStderrNamesMissingGoToolchain reports whether a failed adapter
+// build's output names a missing Go toolchain, however the stack phrased
+// it: the provisioner's own gotoolchain errors, a sealed host's toolchain
+// that is not in its local store, or a shell that could not find go at all.
+func adapterStderrNamesMissingGoToolchain(stderr string) bool {
+	lower := strings.ToLower(stderr)
+	if strings.Contains(lower, "toolchain") || strings.Contains(lower, "gotoolchain:") {
+		return true
+	}
+	for _, phrase := range []string{
+		"go: command not found",
+		"go: no such file or directory",
+		"cannot find go:",
+		"go toolchain not found",
+		"exec: \"go\": executable file not found",
+	} {
+		if strings.Contains(lower, phrase) {
+			return true
+		}
+	}
+	return false
 }
 
 func adapterHasGoModule(buildDir string) bool {

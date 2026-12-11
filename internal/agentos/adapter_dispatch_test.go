@@ -217,6 +217,34 @@ func TestGoAdapterBuildFailureMessages(t *testing.T) {
 	if code := reportAdapterBuildFailure(&out, "schedule", "yoke", "schedule", buildDir, underlying, 1); code != 1 || !strings.Contains(out.String(), "adapter yoke/schedule build in "+buildDir) || !strings.Contains(out.String(), "bashy go version") || !strings.Contains(out.String(), underlying) {
 		t.Fatalf("source present: code=%d output=%q", code, out.String())
 	}
+	// A missing toolchain is named with the provisioning command, however
+	// the stack phrased the absence; an ordinary build error is not.
+	for _, stderr := range []string{
+		"gotoolchain: fetch release index: offline\n",
+		"network access is sealed: go1.27.4 toolchain not in local artifact store\n",
+		"go toolchain not found on PATH\n",
+		"bashy: go: command not found\n",
+		"exec: \"go\": executable file not found in $PATH\n",
+	} {
+		out.Reset()
+		if code := reportAdapterBuildFailure(&out, "schedule", "yoke", "schedule", buildDir, stderr, 1); code != 1 || !strings.Contains(out.String(), "Go toolchain unavailable; run bashy go version with network access to provision it, then bashy schedule again.") || !strings.Contains(out.String(), strings.TrimSpace(stderr)) {
+			t.Fatalf("missing toolchain %q: code=%d output=%q", stderr, code, out.String())
+		}
+	}
+	// Another missing tool is not a missing Go toolchain.
+	for _, stderr := range []string{
+		"exec: \"gcc\": executable file not found in $PATH\n",
+		"cargo not found\n",
+	} {
+		out.Reset()
+		if code := reportAdapterBuildFailure(&out, "schedule", "yoke", "schedule", buildDir, stderr, 1); code != 1 || strings.Contains(out.String(), "bashy go version") {
+			t.Fatalf("other missing tool %q must not blame the toolchain: code=%d output=%q", stderr, code, out.String())
+		}
+	}
+	out.Reset()
+	if code := reportAdapterBuildFailure(&out, "schedule", "yoke", "schedule", buildDir, "main.go:3:1: undefined: frobnicate\n", 1); code != 1 || strings.Contains(out.String(), "bashy go version") {
+		t.Fatalf("ordinary build error must not blame the toolchain: code=%d output=%q", code, out.String())
+	}
 }
 
 func TestCachedGoAdapterFailurePassesThrough(t *testing.T) {
