@@ -100,8 +100,12 @@ func mcpGatewayShapeGate(ctx context.Context, call *mcpsdk.CallToolRequest, tool
 		return mcpGatewayRefusal(tool.Name + ": " + err.Error())
 	}
 	s := gatewayShapeSite(ctx, app)
-	if err := s.allowShape(s.caller(requestHeader(call)), tool.Name); err != nil {
+	caller := s.caller(requestHeader(call))
+	if err := s.allowShape(caller, tool.Name); err != nil {
 		return mcpGatewayRefusal(err.Error())
+	}
+	if caller.Tier == siteTierMember && tool.Name == "shape_approve" {
+		return nil // The handler files a request; it never runs approval.
 	}
 	if len(tool.Gated) > 0 {
 		return yokemcp.GatedResult(tool.Gated)
@@ -120,7 +124,11 @@ func registerGatewayShapeTools(ctx context.Context, srv *mcpsdk.Server) {
 			return nil, siteShapeOutput{}, fmt.Errorf("%s: %w", tool.Name, err)
 		}
 		if len(tool.Gated) > 0 {
-			return nil, siteShapeOutput{}, fmt.Errorf("gated: effects %s need pull-route approval; not executed", strings.Join(tool.Gated, ","))
+			if tool.Name != "shape_approve" || gatewayShapeSite(ctx, app).caller(requestHeader(req)).Tier != siteTierMember {
+				return nil, siteShapeOutput{}, fmt.Errorf("gated: effects %s need pull-route approval; not executed", strings.Join(tool.Gated, ","))
+			}
+			r.Verb = "request-approve"
+			return gatewayShapeSite(ctx, app).shape(callCtx, req, tool.Name, r)
 		}
 		r.Verb = tool.Sub
 		return gatewayShapeSite(ctx, app).shape(callCtx, req, tool.Name, r)

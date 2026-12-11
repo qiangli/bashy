@@ -188,10 +188,10 @@ func (s *siteMCP) allowShape(c siteCaller, tool string) error {
 	requiredScope := appserver.ScopeShape
 	if c.Tier == siteTierMember {
 		switch tool {
-		case "shape_wish", "shape_pull", "shape_push", "shape_verify", "shape_preview", "shape_show":
+		case "shape_wish", "shape_pull", "shape_push", "shape_verify", "shape_preview", "shape_show", "shape_list":
 		case "shape_approve", "shape_undo":
 			// The gateway's gated pull route executes as the host owner.
-			if s.stamp == mcpGatewayApp {
+			if s.stamp == mcpGatewayApp && tool == "shape_undo" {
 				return siteRefusal(c, tool, "owner tier required")
 			}
 			requiredScope = appserver.ScopeApprove
@@ -944,6 +944,12 @@ func siteMemberResult(result any) any {
 	switch v := result.(type) {
 	case shape.Candidate:
 		return shape.MemberView(v)
+	case shape.Status:
+		view := shape.Status{App: v.App, Principal: v.Principal, Active: v.Active, Candidates: make([]shape.Candidate, 0, len(v.Candidates))}
+		for _, c := range v.Candidates {
+			view.Candidates = append(view.Candidates, shape.MemberView(c))
+		}
+		return view
 	case map[string]any:
 		if c, ok := v["candidate"].(shape.Candidate); ok {
 			v["candidate"] = shape.MemberView(c)
