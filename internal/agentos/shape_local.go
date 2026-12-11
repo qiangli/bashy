@@ -292,8 +292,6 @@ func executeShapeCLI(ctx context.Context, r shapeCLIRequest) (any, error) {
 		return shapeSubmit(ctx, svc, caller, r.ID, submitOpts)
 	case "status":
 		return svc.Status(ctx, caller)
-	case "list":
-		return svc.Status(ctx, caller)
 	case "request-approve":
 		if _, err := svc.Show(ctx, caller, r.ID); err != nil {
 			return nil, err

@@ -944,6 +944,10 @@ func siteMemberResult(result any) any {
 	switch v := result.(type) {
 	case shape.Candidate:
 		return shape.MemberView(v)
+	case shapeHostStatusView:
+		// A host-kind app's status carries the host artifact's identity;
+		// a member sees only the candidate list.
+		return siteMemberResult(v.Status)
 	case shape.Status:
 		view := shape.Status{App: v.App, Principal: v.Principal, Active: v.Active, Candidates: make([]shape.Candidate, 0, len(v.Candidates))}
 		for _, c := range v.Candidates {

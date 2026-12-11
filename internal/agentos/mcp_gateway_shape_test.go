@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -357,8 +358,12 @@ func TestGatewayMemberShapeListView(t *testing.T) {
 	shapeAppLookup = func(string) (shape.App, error) { return shape.App{Name: "notes", SourceDir: dir}, nil }
 	old := siteShapeExecute
 	siteShapeExecute = func(_ context.Context, r shapeCLIRequest) (any, error) {
-		if r.Verb != "list" {
-			t.Fatalf("verb = %q", r.Verb)
+		// shape_list maps to the "status" verb (atlas typed tool Sub). This
+		// runs on the server's goroutine: t.Fatalf here would Goexit it and
+		// leave the client waiting for a reply that never comes, so a wrong
+		// verb is returned as a tool error instead.
+		if r.Verb != "status" {
+			return nil, fmt.Errorf("test stub: verb = %q, want status", r.Verb)
 		}
 		return shape.Status{App: "notes", Principal: r.User, Host: &shape.HostStatus{}, Candidates: []shape.Candidate{
 			{ID: "1111111111111111", App: "notes", Principal: r.User, Status: "ready", Workspace: "/private/host/work", ActivationPrincipal: "owner"},
@@ -368,7 +373,9 @@ func TestGatewayMemberShapeListView(t *testing.T) {
 	ctx, connect := gatewayTypedServer(t)
 	for _, name := range []string{"duet", "dots", "minis"} {
 		member := gatewayShapeCaller{tier: "member", user: "member@example.com", circle: "contractor", groups: "support", client: name, task: name + "-list", key: name + "-list-key"}
-		res, err := connect(member).CallTool(ctx, &mcpsdk.CallToolParams{Name: "shape_list", Arguments: map[string]any{"app": "notes"}})
+		callCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
+		res, err := connect(member).CallTool(callCtx, &mcpsdk.CallToolParams{Name: "shape_list", Arguments: map[string]any{"app": "notes"}})
+		cancel()
 		if err != nil || res.IsError {
 			t.Fatalf("%s list: %v %+v", name, err, res)
 		}
@@ -407,7 +414,9 @@ func TestGatewayMemberApproveFilesOwnerRequest(t *testing.T) {
 	ctx, connect := gatewayTypedServer(t)
 	for _, name := range []string{"duet", "dots", "minis"} {
 		member := gatewayShapeCaller{tier: "member", user: "member@example.com", circle: "contractor", groups: "approvers", client: name, task: name + "-approve", key: name + "-approve-key"}
-		res, err := connect(member).CallTool(ctx, &mcpsdk.CallToolParams{Name: "shape_approve", Arguments: map[string]any{"app": "notes", "id": id}})
+		callCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
+		res, err := connect(member).CallTool(callCtx, &mcpsdk.CallToolParams{Name: "shape_approve", Arguments: map[string]any{"app": "notes", "id": id}})
+		cancel()
 		if err != nil || res.IsError {
 			t.Fatalf("%s approve request: %v %+v", name, err, res)
 		}
