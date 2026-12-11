@@ -116,12 +116,12 @@ func (g *gate) visitorSiteSetup(t *testing.T) {
 	layerCmd.Dir, layerCmd.Env = layer, g.command(g.ctx, "c", nil).Env
 	g.visitorProcess(t, "website-layer", layerCmd, address)
 	g.siteURL = "http://" + address
-	// The fleet refuses a cli shaped app without build and test argv; register
-	// it with the same argv the solo row uses (shapeWish).
+	// Use the harness binary so the verifier has a fixed checker outside the candidate.
 	g.cli(t, "c", "app", "add", "starter", "--set", "type=shaped", "--set", "source="+g.appDir,
 		"--set", "shaping.kind=cli", "--set", "shaping.build.0=bashy", "--set", "shaping.build.1=go",
 		"--set", "shaping.build.2=build", "--set", "shaping.build.3=-o", "--set", "shaping.build.4={output}",
-		"--set", "shaping.build.5=./cmd/"+g.starter.Binary, "--set", "shaping.test.0=bashy", "--set", "shaping.test.1=dag",
+		"--set", "shaping.build.5=./cmd/"+g.starter.Binary,
+		"--set", "shaping.test.0="+filepath.Join(g.bin, executable("bashy")), "--set", "shaping.test.1=dag",
 		"--set", "shaping.test.2=-f", "--set", "shaping.test.3="+filepath.Join(g.starter.SpecDir, "dag.md"), "--set", "shaping.test.4=test")
 	g.cli(t, "c", "shape", "autonomy", "starter", "approve")
 	g.cli(t, "c", "shape", "scope", "set", "edit", "--app", "starter", "--email", g.owners["a"].Email)
