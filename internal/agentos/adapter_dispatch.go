@@ -466,6 +466,9 @@ func resolveAdapterScript(folder, entry string) string {
 		return ""
 	}
 	relSlash := path.Join(folder, entry, base+".bsh")
+	if folder == "examples" && entry == "defaults" {
+		relSlash = defaultsScriptRel
+	}
 	rel := filepath.FromSlash(relSlash)
 
 	if override := strings.TrimSpace(os.Getenv(adaptersRootEnv)); override != "" {
@@ -474,6 +477,11 @@ func resolveAdapterScript(folder, entry string) string {
 			return adapterScriptPath(p)
 		}
 		return ""
+	}
+	// The defaults front door must execute the bundle shipped in this binary.
+	// Developer checkout candidates can be stale or absent on release hosts.
+	if relSlash == defaultsScriptRel {
+		return materializeEmbeddedAdapter(relSlash)
 	}
 
 	if !certProfile() {
@@ -543,6 +551,13 @@ func adapterScriptPathForOS(p, goos string) string {
 }
 
 func materializeEmbeddedAdapter(relSlash string) string {
+	if relSlash == defaultsScriptRel {
+		p, err := materializeEmbeddedDefaults()
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "bashy-defaults: %v\n", err)
+		}
+		return p
+	}
 	data, err := fs.ReadFile(adapterembed.FS, relSlash)
 	if err != nil {
 		return ""
