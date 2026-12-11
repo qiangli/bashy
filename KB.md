@@ -2,7 +2,7 @@
 
 Check these before you start — they may save you a failed approach:
 
-- [repo/page] bashy is for agents: every capability is operable by the user's agent; people approve, they do not operate — The design rule for every bashy feature — WHEN designing, planning, reviewing or accepting any feature, web page, hosted route or test that a person might otherwise do by hand **bashy is for agents.**  (kb:bashy-is-for-agents-every-capability-is-operable-by-the-user-s-a)
+- [repo/page] Set up any agentic tool with the cloudbox/bashy MCP server (general steps; dots, Duet, Spark, Muse specifics) — WHEN an agent (CLI, IDE, chat UI or always-on assistant) needs to connect itself or its person's tool to cloudbox/bashy: which door (remote gateway https://ai.dhnt.io/mcp, local bashy mcp serve, shapeware site /mcp), discovery, adding the s  (kb:connect-vendor-agent-uis)
 
 More: `bashy kb search <query>` (or `bashy kb show <slug>`).
 
