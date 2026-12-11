@@ -1281,7 +1281,7 @@ func install(home, userHome, group, host string, calls func(...string) ([]byte, 
 func registerPushSchedule(calls func(...string) ([]byte, error)) error {
 	data, err := calls("schedule", "list", "--json")
 	if err != nil {
-		return fmt.Errorf("cannot list scheduled jobs: %w. Run bashy schedule list --json to see the cause, then retry bashy today install after the suggested fix", err)
+		return fmt.Errorf("cannot list scheduled jobs: %w. Run bashy schedule list --json, repair the scheduler, then retry bashy today install", err)
 	}
 	var list struct {
 		Jobs []struct {
