@@ -220,7 +220,7 @@ func you(m map[string]any) (facet, side string) {
 // Bindings use real delegate recipes with only their executable replaced.
 var bindingFailures = map[string]string{}
 
-var bindings = map[string]string{"codex": "codex:gpt6-sol", "claude": "claude:opus5", "agy": "agy:gemini3.1"}
+var bindings = map[string]string{"codex": "codex:gpt6-sol", "claude": "claude:opus5", "agy": "agy:gemini3.8-flash"}
 
 func setup() {
 	for k, v := range map[string]string{"PATH": "/tools:/go/bin:/usr/bin:/bin", "BASHY_HOME": filepath.Join(home, ".bashy"),

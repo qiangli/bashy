@@ -98,7 +98,9 @@ The defaults setup row and each of the 30 lifecycle rows emit exactly one record
 ROW starter=NAME step=STEP result=PASS|FAIL|NOT_APPLICABLE detail=ONE LINE
 ```
 
-A failed assertion ends its row, not the matrix. Later rows still run; shared
+A failed assertion ends its row, not the matrix, except that a verified shape
+candidate continues through preview, approve, live read, undo and restoration
+as separately recorded sub-results. Any failed sub-result keeps the row FAIL. Later rows still run; shared
 infrastructure failure produces FAIL for every applicable row. A summary
 table follows. Only zero failed rows produces the original pass line;
 otherwise the final line is
@@ -181,7 +183,7 @@ Owner and member still use different vendor identities in every share row.
 | --- | --- | --- |
 | `codex:gpt6-sol` | `login status` plus subscription lane `-c` args; exact `Logged in using ChatGPT` on stderr | `exec --skip-git-repo-check ... --model MODEL PROMPT`; process cwd is candidate; fixture also accepts `-C`/`--cd` |
 | `claude:opus5` | `auth status --json` with settings lane args; JSON `loggedIn:true`, `authMethod:oauth_token` | `--dangerously-skip-permissions --model MODEL -p ... PROMPT`; process cwd is candidate |
-| `agy:gemini3.1` | `models`; tab-separated model ID/name | `--dangerously-skip-permissions --print-timeout 40m --model MODEL -p PROMPT`; allocated workspace recipe can add `--new-project --add-dir DIR`; fixture accepts its plan-mode PWD probe |
+| `agy:gemini3.8-flash` | `models`; tab-separated model ID/name | `--dangerously-skip-permissions --print-timeout 40m --model MODEL -p PROMPT`; allocated workspace recipe can add `--new-project --add-dir DIR`; fixture accepts its plan-mode PWD probe |
 
 The data-driven stub had changed Codex's exact login response to a fixture
 label, which fails the recipe's anchored matcher before editing. The response
@@ -189,10 +191,10 @@ is restored, and the final prompt operand's `<<<REQUEST` block is parsed as in
 the original stub. Claude also requires a subscription token before its login
 probe: the test delegate recorder supplies a fixed, non-secret offline token
 for the fake executable. No real credential or vendor service is used.
-All three recipes support the executable override; no alternate binding is
-needed. AGY's previously reported exit 2 alone does not establish a usage
-error: the old stub never emitted 2. Its precise cause requires the next host
-run's newly captured delegate result; it is not claimed fixed by local builds.
+All three recipes support the executable override. The fourth host run identified
+AGY's exit 2 as the retired `agy-gemini3.1` binding. Every AGY probe and wish
+now uses its named replacement, `agy:gemini3.8-flash`; the stub's `models`
+answer advertises the catalog model ID `gemini-3.8-flash-high`.
 
 The fixture executable also acts as a delegate stream recorder at the normal
 adapter cache path. It invokes the mounted, unmodified `/tools/delegate`,
@@ -204,3 +206,38 @@ This is necessary because `shape.BashyDelegate` currently reports only the
 agent and exit code when a valid result envelope describes failure. Assertions
 now state the expected response and received response instead of claiming a
 failed wish succeeded.
+
+## Preview and Today failure evidence
+
+The preview result is printed in full and its returned console URL supplies
+the path and query. Only the known console origin is translated to the
+authenticated `/app/apps` mount. The harness reads that exact preview root
+before resolving the starter's JSON endpoint below it; it does not invent a
+candidate path or substitute a live read for a preview.
+
+Source inspection at the pinned yoke revision shows
+`pkg/webconsole/shaped_candidate.go:handleShapePreview` loads the candidate
+revision, seeds private preview data and strips the preview prefix.
+`shaped.go:serveTree` recognizes `shaped.json.server` and calls
+`shaped_server.go:serveServer`, which builds and proxies the candidate server.
+Thus server JSON endpoints are intended to work at the returned preview base;
+this is not a static-public-only preview contract. The fourth-run 404 remains
+an unresolved product-path failure, not a reason to change the expected JSON
+endpoint or bypass preview. On failure the row includes the full preview
+result, exact root and JSON requests, statuses and bounded response bodies
+(showing what the preview actually serves). Approval, live read, undo and
+restoration still run and report individually. This dev-box change does not
+claim that the 404 is fixed.
+
+After any failed `shape_verify`, `shape_show` is fetched and printed in full,
+including the candidate verdict's failing check and output. A failed show is
+also retained alongside the original verify error.
+
+A failing Today `/data.json` response is retained with its status and body.
+The scenario then runs `bashy today --json` from the shipped source script
+and retains its output or error. The Today server itself invokes registered
+`bashy today`, so when defaults failed its registration is inspected too.
+A named missing `apps` source command, or missing server `today` registration,
+is marked “consequence of the defaults row”. Other failures are not attributed
+merely because defaults failed. The summary counts marked FAIL rows once each,
+within the total FAIL count; source fallback alone is not a consequence.

@@ -65,7 +65,7 @@ func main() {
 	args := strings.Join(os.Args[1:], " ")
 	if vendor == "agy" && args == "models" {
 		diagnostic("stub agy: models probe")
-		fmt.Println("gemini-3.1-pro-high\tFixture model")
+		fmt.Println("gemini-3.8-flash-high\tFixture model")
 		return
 	}
 	if strings.Contains(args, "auth status") {

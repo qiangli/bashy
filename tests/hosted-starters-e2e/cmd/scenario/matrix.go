@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"strings"
 	"time"
 
@@ -101,7 +102,10 @@ func main() {
 					readStarter(s, s.Name, owner, ownerVendor)
 					if s.Name == "today" {
 						code, raw := as(owner, "GET", "/app/apps/today/data.json", "", nil)
-						check(code == 200 && doc(raw)["schema"] == "dhnt.today/v1", "owner reads personal Today data")
+						if code != 200 || doc(raw)["schema"] != "dhnt.today/v1" {
+							diagnostic := todayDiagnostic()
+							panic(fmt.Sprintf("GET /app/apps/today/data.json -> HTTP %d body=%q; %s", code, raw, diagnostic))
+						}
 					}
 					detail = "shipped install; shaped server; console and owner data via " + ownerVendor
 				case "create":
@@ -117,21 +121,27 @@ func main() {
 					serve(s.Name)
 					before := readStarter(s, s.Name, owner, ownerVendor)
 					id := wish(s, "owner", owner, ownerVendor)
-					verified := shapeResult(owner, s.Name, "shape_verify", map[string]any{"id": id})
-					verdict, _ := verified["verdict"].(map[string]any)
-					check(verdict["pass"] == true, "trusted verifier passed: %v", verified)
-					preview := shapeResult(owner, s.Name, "shape_preview", map[string]any{"id": id})
-					previewURL, _ := preview["url"].(string)
-					u, err := url.Parse(previewURL)
-					check(err == nil && u.Path != "" && strings.Contains(u.Path, "/preview/"+id+"/"), "candidate preview URL: %v", preview)
-					u.Path = strings.TrimRight(u.Path, "/") + "/" + s.Endpoint
-					code, raw := as(owner, "GET", "/app/apps"+u.RequestURI(), "", nil)
-					check(code == 200 && strings.Contains(string(raw), s.Changed("owner")), "isolated preview serves changed data")
-					approve(s.Name, id)
-					awaitData(s, owner, s.Changed("owner"))
-					shapeResult(owner, s.Name, "shape_undo", map[string]any{})
-					awaitRestore(s, before)
-					detail = "wish via " + ownerVendor + "; verify; preview data; approve live; undo restored"
+					verifyCandidate(s.Name, id)
+					var results []string
+					failed := false
+					sub := func(name string, f func()) {
+						failure := attempt(f)
+						result := "PASS"
+						if failure != "" {
+							result = "FAIL"
+							failed = true
+						}
+						results = append(results, name+"="+result+" "+failure)
+					}
+					sub("preview", func() { previewCandidate(s, id) })
+					sub("approve", func() { approve(s.Name, id) })
+					sub("live read", func() { awaitData(s, owner, s.Changed("owner")) })
+					sub("undo", func() { shapeResult(owner, s.Name, "shape_undo", map[string]any{}) })
+					sub("undo read", func() { awaitRestore(s, before) })
+					detail = "wish via " + ownerVendor + "; verify=PASS; " + strings.Join(results, "; ")
+					if failed {
+						panic(detail)
+					}
 				case "share":
 					serve(s.Name)
 					readStarter(s, s.Name, member, memberVendor)
@@ -150,7 +160,11 @@ func main() {
 					detail = "support group admitted; owner=" + ownerVendor + " member=" + memberVendor + "; candidate approved; changed member read; outsiders refused"
 				case "today":
 					if s.Name == "today" {
-						raw := starterCommand("today", "--json")
+						var raw string
+						failure := attempt(func() { raw = starterCommand("today", "--json") })
+						if failure != "" {
+							panic(defaultsConsequence(failure))
+						}
 						check(doc([]byte(raw))["schema"] == "dhnt.today/v1", "personal Today JSON contract")
 					} else {
 						for _, person := range []struct{ user, facet string }{{owner, "owner"}, {member, "member"}} {
@@ -172,12 +186,18 @@ func main() {
 		}
 	}
 	fmt.Println("SUMMARY starter step result detail")
-	failed := 0
+	failed, consequences := 0, 0
 	for _, r := range rows {
 		fmt.Printf("%-12s %-7s %-14s %s\n", r.starter, r.step, r.result, r.detail)
 		if r.result == "FAIL" {
 			failed++
+			if strings.Contains(r.detail, "consequence of the defaults row") {
+				consequences++
+			}
 		}
+	}
+	if defaultsFailure != "" {
+		fmt.Printf("SUMMARY defaults consequences: %d FAIL row(s) are consequences of the defaults row (included in %d total FAIL rows)\n", consequences, failed)
 	}
 	if failed > 0 {
 		fmt.Printf("FAIL hosted starters across vendors: %d row(s) failed\n", failed)
@@ -290,4 +310,102 @@ func awaitRestore(s fixtures.Starter, before []byte) {
 	if err != nil {
 		panic(err)
 	}
+}
+
+// Verification errors can discard the structured candidate at the MCP layer.
+// Fetch it again so the verdict includes the check name and captured output.
+func verifyCandidate(app, id string) {
+	failure := attempt(func() {
+		verified := shapeResult(owner, app, "shape_verify", map[string]any{"id": id})
+		verdict, _ := verified["verdict"].(map[string]any)
+		check(verdict["pass"] == true, "trusted verifier passed: %v", verified)
+	})
+	if failure == "" {
+		return
+	}
+	var candidate map[string]any
+	showFailure := attempt(func() { candidate = shapeResult(owner, app, "shape_show", map[string]any{"id": id}) })
+	raw, _ := json.Marshal(candidate)
+	fmt.Printf("CANDIDATE after failed verify %s/%s: %s; show error=%s\n", app, id, raw, showFailure)
+	panic(defaultsConsequence(fmt.Sprintf("%s; shape_show=%s; show error=%s", failure, raw, showFailure)))
+}
+
+func previewCandidate(s fixtures.Starter, id string) {
+	preview := shapeResult(owner, s.Name, "shape_preview", map[string]any{"id": id})
+	raw, _ := json.Marshal(preview)
+	fmt.Printf("PREVIEW %s/%s: %s\n", s.Name, id, raw)
+	address, _ := preview["url"].(string)
+	u, err := url.Parse(address)
+	check(err == nil && u.Path != "" && strings.HasSuffix(u.Path, "/"), "preview returns a directory URL: %s", raw)
+	// shapePreviewResult returns the console address. Preserve its path and
+	// query; translate only the known console origin to its authenticated mount.
+	check(u.Scheme == "http" && u.Host == console, "preview uses configured console: %s", raw)
+	root := "/app/apps" + u.RequestURI()
+	var served string
+	rootFailure := attempt(func() {
+		code, body := as(owner, "GET", root, "", nil)
+		served = fmt.Sprintf("GET %s -> HTTP %d body=%q", root, code, previewBody(body))
+	})
+	endpoint := *u
+	endpoint.Path += s.Endpoint
+	endpoint.RawPath = ""
+	request := "/app/apps" + endpoint.RequestURI()
+	var code int
+	var body []byte
+	requestFailure := attempt(func() { code, body = as(owner, "GET", request, "", nil) })
+	check(rootFailure == "" && requestFailure == "" && code == 200 && doc(body) != nil && strings.Contains(string(body), s.Changed("owner")),
+		"candidate server preview serves edited JSON; shape_preview=%s; root serves: %s error=%s; GET %s -> HTTP %d body=%q error=%s; server preview must proxy candidate server endpoints (handleShapePreview -> serveTree -> serveServer)",
+		raw, served, rootFailure, request, code, previewBody(body), requestFailure)
+}
+
+// Only attribute a downstream failure when it names an unregistered command
+// that the defaults script supplies. A failed defaults row alone is not proof.
+func defaultsConsequence(detail string) string {
+	if defaultsFailure == "" {
+		return detail
+	}
+	if missingCommand(detail, "apps") {
+		return detail + "; consequence of the defaults row: apps is registered by defaults"
+	}
+	return detail
+}
+
+func todayDiagnostic() string {
+	var output string
+	failure := attempt(func() {
+		output = run("bashy", "--bashsharp", "/bashy-src/examples/today/today.bsh", "--json")
+	})
+	detail := defaultsConsequence("source bashy today --json succeeded: " + output)
+	if failure != "" {
+		detail = defaultsConsequence("source bashy today --json: " + failure)
+	}
+	// The server invokes the registered command, even when the harness installs
+	// from source. Distinguish that missing entry point from a failing source.
+	if defaultsFailure != "" {
+		registrationFailure := attempt(func() { run("bashy", "commands", "show", "today", "--json") })
+		if registrationFailure != "" {
+			detail += "; Today server entry point: " + registrationFailure
+			if missingCommand(registrationFailure, "today") {
+				detail += "; consequence of the defaults row: server calls bashy today, which defaults registers"
+			}
+		}
+	}
+	return detail
+}
+
+func missingCommand(detail, command string) bool {
+	// Keep the command adjacent to the refusal: unrelated command errors and
+	// app paths in a candidate dump do not establish defaults causality.
+	name := regexp.QuoteMeta(command)
+	pattern := `(?i)(unknown command[ :'"]+` + name + `\b|\b` + name +
+		`['": ]+(command not found|not found|not registered)|exec: ['"]` + name +
+		`['"]: executable file not found)`
+	return regexp.MustCompile(pattern).MatchString(detail)
+}
+
+func previewBody(body []byte) string {
+	if len(body) > 1000 {
+		return string(body[:1000]) + "…"
+	}
+	return string(body)
 }
