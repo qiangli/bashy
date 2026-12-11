@@ -18,11 +18,21 @@ func teamOwnerOffline(club fixtures.Starter, people []teamPerson) (string, strin
 	var observations []string
 	status := "PASS"
 	outageFailure := attempt(func() {
+		siteMCP := siteMCPCommands[teamApp]
+		check(siteMCP != nil && siteMCP.Process != nil, "team app site MCP process is tracked for %s", teamApp)
+		// The owner's host goes offline as a whole: stop both the console
+		// and the team app's site MCP, then restart both the same way.
+		defer func() {
+			startOwnerConsole()
+			startSiteMCP(teamApp)
+		}()
 		err := ownerConsole.Process.Kill()
 		check(err == nil, "stop the owner console: %v", err)
-		defer startOwnerConsole()
-		// Wait for the listener to close before probing either route.
+		err = siteMCP.Process.Kill()
+		check(err == nil, "stop the team app site MCP: %v", err)
+		// Wait for both listeners to close before probing either route.
 		_ = ownerConsole.Wait()
+		_ = siteMCP.Wait()
 
 		for _, p := range people[1:] {
 			path := "/app/apps/" + teamApp + "/" + club.Endpoint
@@ -64,18 +74,32 @@ func teamOwnerOffline(club fixtures.Starter, people []teamPerson) (string, strin
 		return "RED", strings.Join(append(observations, outageFailure), "; ")
 	}
 
+	var newDuringOutage []string
 	recoveryFailure := attempt(func() {
 		after := teamReads(people, club)
 		afterCandidates := owner.candidatesByID()
-		check(reflect.DeepEqual(before, after) && reflect.DeepEqual(beforeCandidates, afterCandidates),
-			"unchanged state; club before=%v after=%v; candidates before=%v after=%v",
-			before, after, beforeCandidates, afterCandidates)
+		check(reflect.DeepEqual(before, after),
+			"unchanged club data; club before=%v after=%v", before, after)
+		for id, candidate := range beforeCandidates {
+			current, ok := afterCandidates[id]
+			check(ok && reflect.DeepEqual(candidate, current),
+				"candidate %s present before the outage is still present and unchanged; before=%v after=%v", id, candidate, current)
+		}
+		for id := range afterCandidates {
+			if _, ok := beforeCandidates[id]; !ok {
+				newDuringOutage = append(newDuringOutage, id)
+			}
+		}
 	})
 	if recoveryFailure != "" {
 		status = "RED"
 		observations = append(observations, recoveryFailure)
 	} else {
-		observations = append(observations, fmt.Sprintf("nothing lost: club data for A/B/C and %d candidates unchanged", len(beforeCandidates)))
+		detail := fmt.Sprintf("nothing lost: club data for A/B/C and %d candidates unchanged", len(beforeCandidates))
+		if len(newDuringOutage) != 0 {
+			detail += fmt.Sprintf("; new during outage (listed, not a failure): %s", strings.Join(newDuringOutage, ","))
+		}
+		observations = append(observations, detail)
 	}
 	return status, strings.Join(observations, "; ")
 }

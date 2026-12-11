@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"regexp"
@@ -66,6 +67,8 @@ func na(s, step string) string {
 }
 
 const teamApp = "created-club"
+
+var siteMCPCommands = map[string]*exec.Cmd{}
 
 func main() {
 	var cancelScenario context.CancelFunc
@@ -268,9 +271,14 @@ func serve(name string) {
 	}
 	port := mcpPorts[name]
 	run("outpost", "apps", "add", name, "--url", "http://"+console+"/"+name, "--require-login", "--trust-cloud-identity", "--mcp-port", port)
-	start("bashy", "mcp", "serve", "--transport", "http", "--tools", "site", "--outpost", "--site-app", name, "--listen", "127.0.0.1:"+port)
-	ready("127.0.0.1:" + port)
+	startSiteMCP(name)
 	mounted[name] = true
+}
+
+func startSiteMCP(name string) {
+	port := mcpPorts[name]
+	siteMCPCommands[name] = start("bashy", "mcp", "serve", "--transport", "http", "--tools", "site", "--outpost", "--site-app", name, "--listen", "127.0.0.1:"+port)
+	ready("127.0.0.1:" + port)
 }
 func readStarter(s fixtures.Starter, name, user, vendor string) []byte {
 	defer logDuration("read " + name + " via " + vendor)()

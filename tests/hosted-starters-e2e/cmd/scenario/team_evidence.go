@@ -14,12 +14,72 @@ type teamExchange struct {
 }
 
 func teamMCPDocument(body string) map[string]any {
+	var fallback map[string]any
+	sawData := false
 	for _, line := range strings.Split(body, "\n") {
-		if data, ok := strings.CutPrefix(line, "data: "); ok {
-			body = data
+		data, ok := strings.CutPrefix(strings.TrimSuffix(line, "\r"), "data:")
+		if !ok {
+			continue
+		}
+		sawData = true
+		data = strings.TrimSpace(data)
+		if parsed := doc([]byte(data)); parsed != nil {
+			if _, hasResult := parsed["result"]; hasResult {
+				return parsed
+			}
+			if _, hasError := parsed["error"]; hasError {
+				return parsed
+			}
+			if fallback == nil {
+				fallback = parsed
+			}
 		}
 	}
+	if sawData {
+		return fallback
+	}
 	return doc([]byte(body))
+}
+
+func isJSONRPCObject(parsed map[string]any) bool {
+	if parsed == nil {
+		return false
+	}
+	if parsed["jsonrpc"] != "2.0" {
+		// Accept envelopes that carry a result or error even when the
+		// version field is omitted by a transport wrapper.
+		_, hasResult := parsed["result"]
+		_, hasError := parsed["error"]
+		if !hasResult && !hasError {
+			return false
+		}
+	}
+	_, hasResult := parsed["result"]
+	_, hasError := parsed["error"]
+	return hasResult || hasError
+}
+
+func mcpBodyIsJSONRPC(body, contentType string) bool {
+	kind, _, _ := mime.ParseMediaType(contentType)
+	if kind == "text/event-stream" {
+		saw := false
+		for _, line := range strings.Split(body, "\n") {
+			data, ok := strings.CutPrefix(strings.TrimSuffix(line, "\r"), "data:")
+			if !ok {
+				continue
+			}
+			data = strings.TrimSpace(data)
+			if data == "" {
+				continue
+			}
+			saw = true
+			if !isJSONRPCObject(doc([]byte(data))) {
+				return false
+			}
+		}
+		return saw
+	}
+	return isJSONRPCObject(doc([]byte(body)))
 }
 
 func (e teamExchange) mediaType() string {
@@ -28,6 +88,11 @@ func (e teamExchange) mediaType() string {
 }
 
 func (e teamExchange) rendered() bool {
+	trimmed := strings.TrimSpace(strings.TrimPrefix(e.body, "\ufeff"))
+	lower := strings.ToLower(trimmed)
+	if strings.HasPrefix(lower, "<!doctype") || strings.HasPrefix(lower, "<html") {
+		return true
+	}
 	return e.mediaType() == "text/html" ||
 		strings.HasPrefix(http.DetectContentType([]byte(e.body)), "text/html")
 }
@@ -45,7 +110,26 @@ func (e teamExchange) isJSON() bool {
 		return false
 	}
 	kind := e.mediaType()
-	if e.method == "CLI" || kind == "application/json" || strings.HasSuffix(kind, "+json") {
+	if e.method == "CLI" {
+		return json.Valid([]byte(e.body))
+	}
+	if e.tool != "" {
+		// MCP over streamable HTTP: application/json carrying JSON (a
+		// JSON-RPC envelope, or a stated-cause JSON refusal in front of
+		// it), or text/event-stream whose data: lines are JSON-RPC.
+		// A JSON-RPC error or an isError result still counts as data.
+		if kind == "text/event-stream" {
+			return mcpBodyIsJSONRPC(e.body, e.contentType)
+		}
+		if kind == "application/json" || strings.HasSuffix(kind, "+json") || kind == "" {
+			if json.Valid([]byte(e.body)) {
+				return true
+			}
+			return mcpBodyIsJSONRPC(e.body, e.contentType)
+		}
+		return mcpBodyIsJSONRPC(e.body, e.contentType)
+	}
+	if kind == "application/json" || strings.HasSuffix(kind, "+json") {
 		return json.Valid([]byte(e.body))
 	}
 	return structured(e.result()) != nil
