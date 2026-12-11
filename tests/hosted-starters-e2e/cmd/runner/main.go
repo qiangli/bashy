@@ -11,7 +11,7 @@
 //
 // HSE_BIN holds linux builds of bashy, outpost, delegate (yoke ./delegate),
 // scenario and codex (this module's cmd/scenario and cmd/codex), and the
-// adapter-jq, adapter-sha256sum (optional/) and adapter-fetch (yoke/fetch).
+// adapters listed by -h (shared with scenario setup in fixtures.Adapters).
 package main
 
 import (
@@ -26,9 +26,22 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"sort"
 	"strings"
 	"time"
+
+	"github.com/qiangli/bashy/tests/hosted-starters-e2e/internal/fixtures"
 )
+
+func requirements() string {
+	lines := []string{"HSE_BIN must hold executable Linux binaries:", "  bashy: module bashy, ./cmd/bashy", "  outpost: module outpost, ./cmd/outpost", "  delegate: module bashy/yoke, ./delegate", "  scenario, codex: module bashy/tests/hosted-starters-e2e, ./cmd/scenario and ./cmd/codex"}
+	var adapters []string
+	for name, module := range fixtures.Adapters {
+		adapters = append(adapters, fmt.Sprintf("  adapter-%s: module bashy/%s, ./%s", name, module, name))
+	}
+	sort.Strings(adapters)
+	return strings.Join(append(lines, adapters...), "\n")
+}
 
 const pass = "PASS hosted starters across vendors"
 
@@ -50,7 +63,34 @@ func sum(path string) string {
 
 func main() {
 	evidence := flag.String("evidence", "", "a new raw log file")
+	flag.Usage = func() {
+		fmt.Fprintln(flag.CommandLine.Output(), "HSE_GATE=1 HSE_BIN=DIR go run ./cmd/runner -evidence FILE\n"+requirements())
+		flag.PrintDefaults()
+	}
 	flag.Parse()
+	binInput := os.Getenv("HSE_BIN")
+	if binInput == "" {
+		fail("%s", requirements())
+	}
+	bin, err := filepath.Abs(binInput)
+	if err != nil {
+		fail("HSE_BIN: %v\n%s", err, requirements())
+	}
+	required := []string{"bashy", "outpost", "delegate", "scenario", "codex"}
+	for name := range fixtures.Adapters {
+		required = append(required, "adapter-"+name)
+	}
+	var missing []string
+	for _, name := range required {
+		st, err := os.Stat(filepath.Join(bin, name))
+		if err != nil || !st.Mode().IsRegular() || st.Mode().Perm()&0111 == 0 {
+			missing = append(missing, name)
+		}
+	}
+	if len(missing) != 0 {
+		sort.Strings(missing)
+		fail("missing/non-executable: %s\n%s", strings.Join(missing, ", "), requirements())
+	}
 	if runtime.GOOS != "linux" || os.Getenv("HSE_GATE") != "1" || *evidence == "" {
 		fail("run on a claimed Linux gate lane: HSE_GATE=1 HSE_BIN=DIR go run ./cmd/runner -evidence FILE")
 	}
@@ -87,10 +127,6 @@ func main() {
 		fail("the cached base image %s differs from image.lock (%v %q)", image, err, out)
 	}
 	record("image %s %s", image, strings.Join(info, " "))
-	bin, err := filepath.Abs(os.Getenv("HSE_BIN"))
-	if err != nil || bin == "" {
-		fail("set HSE_BIN to the folder of candidate binaries")
-	}
 	goroot, err := exec.Command("go", "env", "GOROOT").Output()
 	if err != nil {
 		fail("go env GOROOT: %v", err)
@@ -109,8 +145,8 @@ func main() {
 	mounts["/tools/claude"] = filepath.Join(bin, "codex")
 	mounts["/tools/agy"] = filepath.Join(bin, "codex")
 	// Adapters an owner's bashy has already built (the starters' CLIs call
-	// jq, fetch and sha256sum); the scenario puts them in the adapter cache.
-	for _, a := range []string{"jq", "fetch", "sha256sum"} {
+	// the adapter-backed verbs); the scenario puts them in the adapter cache.
+	for a := range fixtures.Adapters {
 		p := filepath.Join(bin, "adapter-"+a)
 		record("adapter %s sha256=%s", a, sum(p))
 		mounts["/adapters/"+a] = p

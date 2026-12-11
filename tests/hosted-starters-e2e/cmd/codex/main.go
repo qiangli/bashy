@@ -4,32 +4,78 @@ package main
 import (
 	"encoding/json"
 	"fmt"
-	"github.com/qiangli/bashy/tests/hosted-starters-e2e/internal/fixtures"
 	"io"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/qiangli/bashy/tests/hosted-starters-e2e/internal/fixtures"
 )
 
-func fail(v any) { fmt.Fprintln(os.Stderr, v); os.Exit(1) }
+func diagnostic(format string, args ...any) {
+	f, err := os.OpenFile(fixtures.Diagnostics, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	defer f.Close()
+	fmt.Fprintf(f, format+"\n", args...)
+}
+func fail(v any) {
+	diagnostic("stub %s stderr: %v", filepath.Base(os.Args[0]), v)
+	fmt.Fprintln(os.Stderr, v)
+	os.Exit(1)
+}
+
+// Observe the unmodified adapter's streams without changing its argv, cwd,
+// stdout envelope or exit status. Shape otherwise discards envelope output
+// and stderr when the delegate returns a nonzero exit code.
+func delegate() {
+	f, err := os.OpenFile(fixtures.Diagnostics, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
+	if err != nil {
+		fail(err)
+	}
+	defer f.Close()
+	cmd := exec.Command("/tools/delegate", os.Args[1:]...)
+	cmd.Stdin = os.Stdin
+	cmd.Stdout = io.MultiWriter(os.Stdout, f)
+	cmd.Stderr = io.MultiWriter(os.Stderr, f)
+	// Synthetic subscription credential for the offline Claude stub only.
+	// Shape's environment allow-list intentionally drops parent credentials.
+	cmd.Env = append(os.Environ(), "CLAUDE_CODE_OAUTH_TOKEN=hse-offline-fixture")
+	if err := cmd.Run(); err != nil {
+		if e, ok := err.(*exec.ExitError); ok {
+			os.Exit(e.ExitCode())
+		}
+		fail(err)
+	}
+}
 func main() {
 	vendor := filepath.Base(os.Args[0])
+	if vendor == "delegate" {
+		delegate()
+		return
+	}
 	if vendor != "codex" && vendor != "claude" && vendor != "agy" {
 		fail("unknown vendor stub")
 	}
 	args := strings.Join(os.Args[1:], " ")
 	if vendor == "agy" && args == "models" {
-		fmt.Println("gemini3.1\tFixture model")
+		diagnostic("stub agy: models probe")
+		fmt.Println("gemini-3.1-pro-high\tFixture model")
 		return
 	}
 	if strings.Contains(args, "auth status") {
+		diagnostic("stub claude: auth status probe")
 		fmt.Println(`{"loggedIn":true,"authMethod":"oauth_token","subscriptionType":"fixture"}`)
 		return
 	}
 	if strings.Contains(args, "login status") {
-		fmt.Fprintln(os.Stderr, "Logged in using fixture account")
+		diagnostic("stub codex stderr: Logged in using ChatGPT")
+		fmt.Fprintln(os.Stderr, "Logged in using ChatGPT")
 		return
 	}
 	if len(os.Args) == 4 && os.Args[1] == "--read" {
@@ -61,15 +107,53 @@ func main() {
 		}
 		return
 	}
-	if !strings.Contains(args, "HSE_EDIT ") {
-		if st, _ := os.Stdin.Stat(); st != nil && st.Mode()&os.ModeCharDevice == 0 {
-			raw, err := io.ReadAll(io.LimitReader(os.Stdin, 2<<20))
-			if err != nil {
+	// The recipes put the prompt last: codex exec ... PROMPT, claude
+	// ... -p PROMPT, agy ... --new-project --add-dir DIR ... -p PROMPT.
+	argv := os.Args[1:]
+	prompt := ""
+	for i, arg := range argv {
+		if (arg == "--cd" || arg == "-C" || (vendor == "agy" && arg == "--add-dir")) && i+1 < len(argv) {
+			if err := os.Chdir(argv[i+1]); err != nil {
 				fail(err)
 			}
-			args += "\n" + string(raw)
 		}
 	}
+	if len(argv) > 0 {
+		prompt = argv[len(argv)-1]
+	}
+	if vendor == "codex" && !strings.Contains(" "+args+" ", " exec ") {
+		fail("expected codex exec ... PROMPT; received " + args)
+	}
+	if vendor != "codex" && !strings.Contains(" "+args+" ", " -p ") {
+		fail("expected -p PROMPT; received " + args)
+	}
+	if prompt == "-" {
+		raw, err := io.ReadAll(io.LimitReader(os.Stdin, 2<<20))
+		if err != nil {
+			fail(err)
+		}
+		prompt = string(raw)
+	}
+	if strings.Contains(prompt, "Print exactly PWD=<absolute-path>") {
+		cwd, err := os.Getwd()
+		if err != nil {
+			fail(err)
+		}
+		fmt.Println("PWD=" + cwd)
+		return
+	}
+	_, request, found := strings.Cut(prompt, "<<<REQUEST\n")
+	if found {
+		request, _, _ = strings.Cut(request, "\nREQUEST>>>")
+	} else {
+		request = prompt
+	}
+	diagnostic("stub %s: received prompt; request=%q", vendor, request)
+	if request == "HSE_PROBE "+vendor {
+		fmt.Println("HSE_READY " + vendor)
+		return
+	}
+	args = request
 	for _, s := range fixtures.Starters {
 		for _, role := range []string{"owner", "member"} {
 			if !strings.Contains(args, "HSE_EDIT "+s.Name+" "+role+" "+vendor) {

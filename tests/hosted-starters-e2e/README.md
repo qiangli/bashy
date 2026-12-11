@@ -17,7 +17,26 @@ HSE_GATE=1 HSE_BIN=DIR go run ./cmd/runner -evidence /fresh/evidence.log
 
 - `bashy` (`./cmd/bashy`), `outpost`, and `delegate` (`yoke ./delegate`);
 - `scenario` and `codex` (this module's `cmd/scenario` and `cmd/codex`);
-- `adapter-jq`, `adapter-sha256sum` (`optional/`), and `adapter-fetch` (`yoke/fetch`).
+- `adapter-jq`, `adapter-sha256sum`: module directory `bashy/optional`, packages `./jq`, `./sha256sum`;
+- `adapter-fetch`, `adapter-schedule`, `adapter-profile`, `adapter-chat`,
+  `adapter-meet`, `adapter-inbox`, `adapter-todo`, `adapter-sprint`,
+  `adapter-share`, `adapter-paired-host`: module directory `bashy/yoke`,
+  packages `./fetch`, `./schedule`, `./profile`, `./chat`, `./meet`, `./inbox`,
+  `./todo`, `./sprint`, `./share`, `./paired-host`, respectively.
+
+Build adapters with `GOWORK=off CGO_ENABLED=0 go build -o "$HSE_BIN/adapter-NAME" ./NAME`
+from the indicated module directory on the gate host. Build `bashy` from module
+`bashy`, package `./cmd/bashy`; `outpost` from module `outpost`, package
+`./cmd/outpost`; `delegate` from module `bashy/yoke`, package `./delegate`.
+The runner's `-h` prints the same complete inventory. An unset `HSE_BIN` or any
+missing/non-executable file fails before image inspection, with the full list.
+
+The five shared starter scripts call jq, fetch, sha256sum, app and feedback.
+App and feedback are native commands. Today's `runner/engine.bsh` additionally
+calls schedule, profile, chat, meet, inbox, todo, sprint, share and paired-host,
+whose adapters are preinstalled here. Approve and feed are native; `apps` is a
+registered script supplied by defaults (its absence remains the defaults gap).
+These caches represent an installed host; no product error handling is changed.
 
 The runner mounts the same `codex` binary under all three vendor names; no
 extra builds are needed. It checks the cached base image against
@@ -117,7 +136,7 @@ the first 300 bytes. Today failures also include status and bounded body bytes.
 - The mounted Go toolchain occupies the managed cache at
   `BASHY_BIN_CACHE/go/1.27.4`, with its completeness marker, so trusted checks
   can build offline.
-- Prebuilt jq, fetch, sha256sum and delegate adapters occupy the adapter cache.
+- Prebuilt adapters from the inventory above occupy their normal cache namespaces.
 - Vendor tool records point at the three fixture executable names; ordinary
   delegate recipes and model bindings still resolve through bashy.
 - The console's mount secret is recorded in outpost `service_sso.apps`, as
@@ -148,3 +167,40 @@ missing mount or converts a product failure into a passing row.
 retained probe errors and readiness after retry. Run these tests on the test
 host; dev-box validation is limited to `GOWORK=off go vet ./...` and
 `GOWORK=off go build ./...` in this module.
+
+## Delegate recipe contracts and diagnostics
+
+The fixture changes only `cli.binary` in each vendor tool record. The built-in
+recipes resolve to `/tools/codex`, `/tools/claude` and `/tools/agy` and retain
+their model and subscription checks. Before rows, both dry-run resolution and
+a real, non-editing `HSE_PROBE VENDOR` must pass for each binding. A failed
+probe is retained in that vendor's shape/share row detail, not silently skipped.
+Owner and member still use different vendor identities in every share row.
+
+| Binding | Login probe | Task form / working directory |
+| --- | --- | --- |
+| `codex:gpt6-sol` | `login status` plus subscription lane `-c` args; exact `Logged in using ChatGPT` on stderr | `exec --skip-git-repo-check ... --model MODEL PROMPT`; process cwd is candidate; fixture also accepts `-C`/`--cd` |
+| `claude:opus5` | `auth status --json` with settings lane args; JSON `loggedIn:true`, `authMethod:oauth_token` | `--dangerously-skip-permissions --model MODEL -p ... PROMPT`; process cwd is candidate |
+| `agy:gemini3.1` | `models`; tab-separated model ID/name | `--dangerously-skip-permissions --print-timeout 40m --model MODEL -p PROMPT`; allocated workspace recipe can add `--new-project --add-dir DIR`; fixture accepts its plan-mode PWD probe |
+
+The data-driven stub had changed Codex's exact login response to a fixture
+label, which fails the recipe's anchored matcher before editing. The response
+is restored, and the final prompt operand's `<<<REQUEST` block is parsed as in
+the original stub. Claude also requires a subscription token before its login
+probe: the test delegate recorder supplies a fixed, non-secret offline token
+for the fake executable. No real credential or vendor service is used.
+All three recipes support the executable override; no alternate binding is
+needed. AGY's previously reported exit 2 alone does not establish a usage
+error: the old stub never emitted 2. Its precise cause requires the next host
+run's newly captured delegate result; it is not claimed fixed by local builds.
+
+The fixture executable also acts as a delegate stream recorder at the normal
+adapter cache path. It invokes the mounted, unmodified `/tools/delegate`,
+preserving arguments, cwd, stdout and exit status. It tees the full JSON
+result and stderr into `/tmp/hse-delegate.log`; stub errors are also appended
+there, including errors swallowed by an auth probe. Each shaping call prints
+its new diagnostics into the evidence and includes them in failing row detail.
+This is necessary because `shape.BashyDelegate` currently reports only the
+agent and exit code when a valid result envelope describes failure. Assertions
+now state the expected response and received response instead of claiming a
+failed wish succeeded.

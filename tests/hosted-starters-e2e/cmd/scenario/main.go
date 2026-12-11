@@ -43,7 +43,7 @@ var (
 func check(ok bool, format string, args ...any) {
 	msg := fmt.Sprintf(format, args...)
 	if !ok {
-		panic(msg)
+		panic("expected " + msg + "; received assertion=false")
 	}
 	fmt.Println("ok -", msg)
 }
@@ -218,6 +218,8 @@ func you(m map[string]any) (facet, side string) {
 }
 
 // Bindings use real delegate recipes with only their executable replaced.
+var bindingFailures = map[string]string{}
+
 var bindings = map[string]string{"codex": "codex:gpt6-sol", "claude": "claude:opus5", "agy": "agy:gemini3.1"}
 
 func setup() {
@@ -236,20 +238,48 @@ func setup() {
 		os.Symlink("/go", filepath.Join(gocache, "go")) == nil &&
 		os.WriteFile(filepath.Join(gocache, ".binmgr-tree-complete"), []byte("ok\n"), 0o644) == nil,
 		"the Go toolchain is in bashy's managed cache")
-	// The delegate adapter is prebuilt at the default cache path, and the
-	// Codex recipe runs the stub found on PATH.
+	// A stream recorder at the delegate cache path executes /tools/delegate
+	// unchanged. The vendor recipes point to the mounted fixture binaries.
 	cache := filepath.Join(home, ".cache/bashy/adapters/yoke")
 	check(os.MkdirAll(cache, 0o755) == nil, "adapter cache")
-	raw, err := os.ReadFile("/tools/delegate")
+	raw, err := os.ReadFile("/tools/codex")
 	check(err == nil && os.WriteFile(filepath.Join(cache, "delegate"), raw, 0o755) == nil, "delegate adapter in place")
-	for dest, src := range map[string]string{"optional/jq": "/adapters/jq", "optional/sha256sum": "/adapters/sha256sum", "yoke/fetch": "/adapters/fetch"} {
-		raw, err := os.ReadFile(src)
-		p := filepath.Join(home, ".cache/bashy/adapters", dest)
-		check(err == nil && os.MkdirAll(filepath.Dir(p), 0o755) == nil && os.WriteFile(p, raw, 0o755) == nil, "%s adapter in place", dest)
+	for name, namespace := range fixtures.Adapters {
+		raw, err := os.ReadFile("/adapters/" + name)
+		p := filepath.Join(home, ".cache/bashy/adapters", namespace, name)
+		check(err == nil && os.MkdirAll(filepath.Dir(p), 0755) == nil && os.WriteFile(p, raw, 0755) == nil, "%s adapter in place", name)
 	}
 
 	for _, vendor := range fixtures.Vendors {
 		run("bashy", "tools", "set", vendor, "--set", "cli.binary=/tools/"+vendor)
+		bindingFailures[vendor] = attempt(func() {
+			for _, dry := range []bool{true, false} {
+				args := []string{"delegate", "--json", "--agent", bindings[vendor], "--timeout", "10s"}
+				if dry {
+					args = append(args, "--dry-run")
+				}
+				args = append(args, "HSE_PROBE "+vendor)
+				ctx, cancel := context.WithTimeout(scenarioContext, 15*time.Second)
+				defer cancel()
+				cmd := exec.CommandContext(ctx, "bashy", args...)
+				cmd.WaitDelay = time.Second
+				cmd.Env = append(os.Environ(), "BASHY_DELEGATE_CALLER=genie", "BASHY_DELEGATE_ALLOW="+bindings[vendor])
+				before, _ := os.ReadFile(fixtures.Diagnostics)
+				out, err := cmd.CombinedOutput()
+				after, _ := os.ReadFile(fixtures.Diagnostics)
+				if len(after) > len(before) {
+					out = append(out, after[len(before):]...)
+				}
+				fmt.Printf("BINDING %s dry=%t: %s\n", bindings[vendor], dry, out)
+				expected := "HSE_READY " + vendor
+				if dry {
+					expected = "/tools/" + vendor
+				}
+				if err != nil || !strings.Contains(string(out), expected) {
+					panic(fmt.Sprintf("expected %s delegate probe %q; received %v: %s", bindings[vendor], expected, err, out))
+				}
+			}
+		})
 	}
 
 }

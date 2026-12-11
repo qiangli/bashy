@@ -231,12 +231,24 @@ func readStarter(s fixtures.Starter, name, user, vendor string) []byte {
 	return raw
 }
 func shapeResult(user, app, tool string, args map[string]any) map[string]any {
+	before, _ := os.ReadFile(fixtures.Diagnostics)
 	res, code := mcp(user, app, tool, args)
+	after, _ := os.ReadFile(fixtures.Diagnostics)
+	diagnostics := "(no delegate/stub output)"
+	if len(after) > len(before) {
+		diagnostics = string(after[len(before):])
+		fmt.Printf("DELEGATE %s/%s\n%s\n", app, tool, diagnostics)
+	}
 	result, _ := structured(res)["result"].(map[string]any)
-	check(code == 200 && res["isError"] != true && result != nil, "%s succeeded: %v", tool, res)
+	if code != 200 || res["isError"] == true || result == nil {
+		panic(fmt.Sprintf("expected %s HTTP 200, isError=false and structured result; received HTTP %d result=%v; delegate/stub diagnostics: %s", tool, code, res, diagnostics))
+	}
 	return result
 }
 func wish(s fixtures.Starter, role, user, vendor string) string {
+	if failure := bindingFailures[vendor]; failure != "" {
+		panic(failure)
+	}
 	result := shapeResult(user, s.Name, "shape_wish", map[string]any{"request": "Rename the title or name to " + s.Changed(role) + ". HSE_EDIT " + s.Name + " " + role + " " + vendor, "agent": bindings[vendor]})
 	id, _ := result["id"].(string)
 	check(id != "" && result["kind"] != "request", "%s wish is a candidate: %v", role, result)
