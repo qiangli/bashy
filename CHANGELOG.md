@@ -31,6 +31,43 @@ frozen release candidate before the tag.
 
 ## [Unreleased]
 
+## [1.0.0-rc.51] — 2026-12-10
+
+Notes: [docs/releases/v1.0.0-rc.51.md](docs/releases/v1.0.0-rc.51.md).
+
+### Fixed
+
+- Chat and meet posts reach the other owner again: a read right after
+  another owner's post no longer misses it (the 50 s store shortcut applies
+  only after a recent clean hub-buffer read; a regression since rc.49).
+- Members' shaping requests show up for self-served apps again: the host
+  owner line applies only to console-served apps (a regression in rc.50).
+- `bashy tool install` replaces a changed tool binary atomically, so a
+  running binary no longer fails with "text file busy"; identical bytes are
+  left alone.
+- `bashy shape verify` of a site candidate verified as the host runs the go
+  front door's own adapter instead of exiting 126.
+- `bashy member` and `bashy journey` read with the paired credentials (no
+  more 403 "insufficient scope").
+- External tool front doors return the tool's own exit status; `bashy serve
+  --help` prints help.
+- The `create-a-shapeable-app-from-a-brief` kb page parses as strict YAML.
+
+### Changed
+
+- The default MCP tool profile is lean, with catalog-wide `list_tools` and
+  `run_tool`; `install-agent` writes the lean profile.
+- Fewer repeated agent hints; the always-loaded skill description is shorter
+  and its long sections load on demand.
+- Default kb pages lead with the approved pitch; pairing docs recommend
+  `outpost register`.
+
+### Added
+
+- The Freehand example's `bench` verb: a paired benchmark of GNU bash and
+  bashy over the same tasks.
+
+
 ## [1.0.0-rc.50] — 2026-12-10
 
 Notes: [docs/releases/v1.0.0-rc.50.md](docs/releases/v1.0.0-rc.50.md).
