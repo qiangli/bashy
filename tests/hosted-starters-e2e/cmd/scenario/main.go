@@ -242,15 +242,31 @@ func setup() {
 		"OUTPOST_ADMIN_ADDR": "127.0.0.1:18882", "OUTPOST_INGRESS_TRUST_LOOPBACK": "1"} {
 		os.Setenv(k, v)
 	}
-	// A bashy install keeps its Go toolchain in the managed cache, which the
-	// shape verifier hands to a candidate's checks; the base image ships
-	// none and the run is offline, so the mounted toolchain (the gate's
-	// go1.27.4, gotoolchain.DefaultVersion) takes that place.
-	gocache := filepath.Join(os.Getenv("BASHY_BIN_CACHE"), "go", "1.27.4")
-	check(os.Getenv("BASHY_BIN_CACHE") != "" && os.MkdirAll(gocache, 0o755) == nil &&
-		os.Symlink("/go", filepath.Join(gocache, "go")) == nil &&
-		os.WriteFile(filepath.Join(gocache, ".binmgr-tree-complete"), []byte("ok\n"), 0o644) == nil,
-		"the Go toolchain is in bashy's managed cache")
+	// A bashy install keeps its Go toolchain in the managed cache; the base
+	// image ships none and the run is offline, so the mounted toolchain (the
+	// gate's go1.27.4, gotoolchain.DefaultVersion) takes that place. The cache
+	// is where an installed host has it by default (<home>/.cache/bashy/bin)
+	// AND at $BASHY_BIN_CACHE when the image names one: the console starts
+	// shaped servers with a scrubbed environment that carries neither
+	// BASHY_BIN_CACHE nor the image's XDG settings, so those servers (the
+	// today server runs `bashy today --json`, whose engine has a Go fence)
+	// find the toolchain only at the default location, as on a real install.
+	caches := []string{filepath.Join(home, ".cache", "bashy", "bin")}
+	if custom := os.Getenv("BASHY_BIN_CACHE"); custom != "" {
+		caches = append(caches, custom)
+	}
+	for _, cache := range caches {
+		gocache := filepath.Join(cache, "go", "1.27.4")
+		linkErr := os.MkdirAll(gocache, 0o755)
+		if linkErr == nil {
+			if linkErr = os.Symlink("/go", filepath.Join(gocache, "go")); os.IsExist(linkErr) {
+				linkErr = nil
+			}
+		}
+		check(linkErr == nil &&
+			os.WriteFile(filepath.Join(gocache, ".binmgr-tree-complete"), []byte("ok\n"), 0o644) == nil,
+			"the Go toolchain is in bashy's managed cache %s", cache)
+	}
 	// A stream recorder at the delegate cache path executes /tools/delegate
 	// unchanged. The vendor recipes point to the mounted fixture binaries.
 	cache := filepath.Join(home, ".cache/bashy/adapters/yoke")
