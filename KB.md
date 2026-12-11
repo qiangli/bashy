@@ -2,7 +2,7 @@
 
 Check these before you start — they may save you a failed approach:
 
-- [repo/page] Set up any agentic tool with the cloudbox/bashy MCP server (general steps; dots, Duet, Spark, Muse specifics) — WHEN an agent (CLI, IDE, chat UI or always-on assistant) needs to connect itself or its person's tool to cloudbox/bashy: which door (remote gateway https://ai.dhnt.io/mcp, local bashy mcp serve, shapeware site /mcp), discovery, adding the s  (kb:connect-vendor-agent-uis)
+- [repo/page] Gmail with Bashy: set up, send, and verify — Connect Gmail through the Google Workspace example command and verify a test message — WHEN any agentic tool needs Gmail OAuth setup, gws discovery, gmail-send, or delivery checks. Any agentic tool with shell access can use Bashy for Gmail. `google` is a custom Bash# command wrapping the managed `gws`  (kb:gmail-setup-send-and-verify)
 
 More: `bashy kb search <query>` (or `bashy kb show <slug>`).
 
