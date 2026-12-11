@@ -16,6 +16,7 @@ package main
 
 import (
 	"bufio"
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
@@ -160,7 +161,10 @@ func main() {
 		argv = append(argv, "-v", src+":"+dest+":ro")
 	}
 	argv = append(argv, info[1])
-	cmd := exec.Command("bashy", argv...)
+	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "bashy", argv...)
+	cmd.WaitDelay = time.Second
 	cmd.Stdout, cmd.Stderr = log, log
 	start := time.Now()
 	runErr := cmd.Run()

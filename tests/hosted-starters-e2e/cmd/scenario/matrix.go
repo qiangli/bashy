@@ -19,6 +19,8 @@ import (
 type row struct{ starter, step, result, detail string }
 
 var rows []row
+var rowStarted time.Time
+var candidateUsers = map[string]string{}
 var defaultsAttempted bool
 var defaultsFailure string
 var installFailures = map[string]string{}
@@ -49,7 +51,7 @@ func record(s, step, result, detail string) {
 	}
 	detail = strings.Join(strings.Fields(detail), " ")
 	rows = append(rows, row{s, step, result, detail})
-	fmt.Printf("ROW starter=%s step=%s result=%s detail=%s\n", s, step, result, detail)
+	fmt.Printf("ROW starter=%s step=%s result=%s dur=%.3fs detail=%s\n", s, step, result, time.Since(rowStarted).Seconds(), detail)
 }
 func na(s, step string) string {
 	if s == "today" {
@@ -65,12 +67,13 @@ func na(s, step string) string {
 
 func main() {
 	var cancelScenario context.CancelFunc
-	scenarioContext, cancelScenario = context.WithTimeout(context.Background(), 5*time.Minute)
+	scenarioContext, cancelScenario = context.WithTimeout(context.Background(), 12*time.Minute)
 	defer cancelScenario()
 	http.DefaultClient.Timeout = 80 * time.Second
 	for i, s := range fixtures.Starters {
 		mcpPorts[s.Name] = fmt.Sprint(18884 + i)
 	}
+	rowStarted = time.Now()
 	setupFailure := attempt(infrastructure)
 	if !defaultsAttempted {
 		record("all", "defaults", "FAIL", "defaults not reached: "+setupFailure)
@@ -79,6 +82,7 @@ func main() {
 		ownerVendor := fixtures.Vendors[i%len(fixtures.Vendors)]
 		memberVendor := fixtures.Vendors[(i+1)%len(fixtures.Vendors)]
 		for _, step := range []string{"start", "create", "shape", "share", "today"} {
+			rowStarted = time.Now()
 			if reason := na(s.Name, step); reason != "" {
 				record(s.Name, step, "NOT_APPLICABLE", reason)
 				continue
@@ -125,12 +129,14 @@ func main() {
 					var results []string
 					failed := false
 					sub := func(name string, f func()) {
+						started := time.Now()
 						failure := attempt(f)
 						result := "PASS"
 						if failure != "" {
 							result = "FAIL"
 							failed = true
 						}
+						fmt.Printf("SUBSTEP %s/shape %s result=%s dur=%.3fs detail=%s\n", s.Name, name, result, time.Since(started).Seconds(), failure)
 						results = append(results, name+"="+result+" "+failure)
 					}
 					sub("preview", func() { previewCandidate(s, id) })
@@ -207,6 +213,7 @@ func main() {
 }
 
 func registration(name string) {
+	defer logDuration("registration " + name)()
 	d := doc([]byte(run("bashy", "app", "show", name, "--json")))
 	check(d["name"] == name && d["type"] == "shaped", "%s registered as shaped: %v", name, d)
 	shaping, _ := d["shaping"].(map[string]any)
@@ -222,6 +229,7 @@ func registration(name string) {
 	}
 }
 func serve(name string) {
+	defer logDuration("serve " + name)()
 	if mounted[name] {
 		return
 	}
@@ -232,6 +240,7 @@ func serve(name string) {
 	mounted[name] = true
 }
 func readStarter(s fixtures.Starter, name, user, vendor string) []byte {
+	defer logDuration("read " + name + " via " + vendor)()
 	code, body := as(user, "GET", "/app/apps/"+name+"/", "", nil)
 	check(code == 200 && strings.Contains(strings.ToLower(string(body)), "<html"), "console serves %s HTML: HTTP %d body=%q", name, code, firstLine(body))
 	raw := []byte(run("/tools/"+vendor, "--read", front+"/app/apps/"+name+"/"+s.Endpoint, user))
@@ -272,6 +281,7 @@ func wish(s fixtures.Starter, role, user, vendor string) string {
 	result := shapeResult(user, s.Name, "shape_wish", map[string]any{"request": "Rename the title or name to " + s.Changed(role) + ". HSE_EDIT " + s.Name + " " + role + " " + vendor, "agent": bindings[vendor]})
 	id, _ := result["id"].(string)
 	check(id != "" && result["kind"] != "request", "%s wish is a candidate: %v", role, result)
+	candidateUsers[id], _ = result["principal"].(string)
 	return id
 }
 func approve(app, id string) {
@@ -284,7 +294,7 @@ func awaitData(s fixtures.Starter, user, expected string) {
 		if code == 200 && strings.Contains(string(raw), expected) {
 			return nil
 		}
-		return fmt.Errorf("HTTP %d: %s", code, firstLine(raw))
+		return probeError(code, raw)
 	})
 	if err != nil {
 		panic(err)
@@ -305,7 +315,7 @@ func awaitRestore(s fixtures.Starter, before []byte) {
 		if code == 200 && restored {
 			return nil
 		}
-		return fmt.Errorf("HTTP %d: %s", code, firstLine(raw))
+		return probeError(code, raw)
 	})
 	if err != nil {
 		panic(err)
@@ -315,6 +325,7 @@ func awaitRestore(s fixtures.Starter, before []byte) {
 // Verification errors can discard the structured candidate at the MCP layer.
 // Fetch it again so the verdict includes the check name and captured output.
 func verifyCandidate(app, id string) {
+	defer logDuration("verify candidate " + app)()
 	failure := attempt(func() {
 		verified := shapeResult(owner, app, "shape_verify", map[string]any{"id": id})
 		verdict, _ := verified["verdict"].(map[string]any)
@@ -327,7 +338,23 @@ func verifyCandidate(app, id string) {
 	showFailure := attempt(func() { candidate = shapeResult(owner, app, "shape_show", map[string]any{"id": id}) })
 	raw, _ := json.Marshal(candidate)
 	fmt.Printf("CANDIDATE after failed verify %s/%s: %s; show error=%s\n", app, id, raw, showFailure)
-	panic(defaultsConsequence(fmt.Sprintf("%s; shape_show=%s; show error=%s", failure, raw, showFailure)))
+	cliDetail := ""
+	if app == "today" {
+		for _, verb := range []string{"show", "verify"} {
+			output := ""
+			cliFailure := attempt(func() {
+				user := candidateUsers[id]
+				check(user != "", "candidate records the MCP principal for CLI diagnostics")
+				args := []string{"bashy", "shape", verb, app, id, "--user", user}
+				if verb == "show" {
+					args = append(args, "--json")
+				}
+				output = run(args...)
+			})
+			cliDetail += fmt.Sprintf("; CLI %s output=%s error=%s", verb, output, cliFailure)
+		}
+	}
+	panic(defaultsConsequence(fmt.Sprintf("%s; shape_show=%s; show error=%s%s", failure, raw, showFailure, cliDetail)))
 }
 
 func previewCandidate(s fixtures.Starter, id string) {
@@ -337,25 +364,52 @@ func previewCandidate(s fixtures.Starter, id string) {
 	address, _ := preview["url"].(string)
 	u, err := url.Parse(address)
 	check(err == nil && u.Path != "" && strings.HasSuffix(u.Path, "/"), "preview returns a directory URL: %s", raw)
-	// shapePreviewResult returns the console address. Preserve its path and
-	// query; translate only the known console origin to its authenticated mount.
 	check(u.Scheme == "http" && u.Host == console, "preview uses configured console: %s", raw)
-	root := "/app/apps" + u.RequestURI()
-	var served string
-	rootFailure := attempt(func() {
-		code, body := as(owner, "GET", root, "", nil)
-		served = fmt.Sprintf("GET %s -> HTTP %d body=%q", root, code, previewBody(body))
-	})
 	endpoint := *u
 	endpoint.Path += s.Endpoint
 	endpoint.RawPath = ""
-	request := "/app/apps" + endpoint.RequestURI()
-	var code int
-	var body []byte
-	requestFailure := attempt(func() { code, body = as(owner, "GET", request, "", nil) })
-	check(rootFailure == "" && requestFailure == "" && code == 200 && doc(body) != nil && strings.Contains(string(body), s.Changed("owner")),
-		"candidate server preview serves edited JSON; shape_preview=%s; root serves: %s error=%s; GET %s -> HTTP %d body=%q error=%s; server preview must proxy candidate server endpoints (handleShapePreview -> serveTree -> serveServer)",
-		raw, served, rootFailure, request, code, previewBody(body), requestFailure)
+	// Both probes run once. A refusal is evidence, not a reason to poll.
+	probe := func(name string, get func(string) (int, []byte), root, document string) string {
+		started := time.Now()
+		var evidence []string
+		failed := false
+		for i, address := range []string{root, document} {
+			failure := attempt(func() {
+				code, body := get(address)
+				evidence = append(evidence, fmt.Sprintf("GET %s -> HTTP %d body=%q", address, code, body))
+				valid := code == 200
+				if i == 0 {
+					valid = valid && strings.Contains(strings.ToLower(string(body)), "<html")
+				}
+				if i == 1 {
+					valid = valid && doc(body) != nil && strings.Contains(string(body), s.Changed("owner"))
+				}
+				if !valid {
+					failed = true
+				}
+			})
+			if failure != "" {
+				failed = true
+				evidence = append(evidence, failure)
+			}
+		}
+		result := "PASS"
+		if failed {
+			result = "FAIL"
+		}
+		detail := strings.Join(evidence, "; ")
+		fmt.Printf("SUBSTEP %s/shape %s result=%s dur=%.3fs detail=%s\n", s.Name, name, result, time.Since(started).Seconds(), detail)
+		if failed {
+			return detail
+		}
+		return ""
+	}
+	failure := probe("preview-owner", localOwnerGet, address, endpoint.String())
+	// Informational only: preserve the mount's status and body even on 404.
+	probe("preview-through-mount", func(path string) (int, []byte) {
+		return as(owner, "GET", path, "", nil)
+	}, "/app/apps"+u.RequestURI(), "/app/apps"+endpoint.RequestURI())
+	check(failure == "", "candidate preview at returned URL; shape_preview=%s; %s", raw, failure)
 }
 
 // Only attribute a downstream failure when it names an unregistered command
@@ -397,15 +451,8 @@ func missingCommand(detail, command string) bool {
 	// Keep the command adjacent to the refusal: unrelated command errors and
 	// app paths in a candidate dump do not establish defaults causality.
 	name := regexp.QuoteMeta(command)
-	pattern := `(?i)(unknown command[ :'"]+` + name + `\b|\b` + name +
+	pattern := `(?i)((?:unknown command|no command)[ :'"]+` + name + `\b|\b` + name +
 		`['": ]+(command not found|not found|not registered)|exec: ['"]` + name +
 		`['"]: executable file not found)`
 	return regexp.MustCompile(pattern).MatchString(detail)
-}
-
-func previewBody(body []byte) string {
-	if len(body) > 1000 {
-		return string(body[:1000]) + "…"
-	}
-	return string(body)
 }

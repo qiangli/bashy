@@ -10,6 +10,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -49,6 +50,7 @@ func check(ok bool, format string, args ...any) {
 }
 
 func run(args ...string) string {
+	defer logDuration("command " + strings.Join(args, " "))()
 	fmt.Println("+", strings.Join(args, " "))
 	ctx, cancel := context.WithTimeout(scenarioContext, 80*time.Second)
 	defer cancel()
@@ -64,6 +66,7 @@ func run(args ...string) string {
 }
 
 func start(args ...string) *exec.Cmd {
+	defer logDuration("start " + strings.Join(args, " "))()
 	fmt.Println("+ (background)", strings.Join(args, " "))
 	cmd := exec.Command(args[0], args[1:]...)
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
@@ -76,6 +79,7 @@ func start(args ...string) *exec.Cmd {
 // The probe receives the local deadline too, so a slow HTTP call cannot turn
 // a fifteen-second poll into an eighty-second wait.
 func waitFor(parent context.Context, timeout time.Duration, what string, probe func(context.Context) error) error {
+	defer logDuration("wait " + what)()
 	ctx, cancel := context.WithTimeout(parent, timeout)
 	defer cancel()
 	var last error
@@ -89,6 +93,10 @@ func waitFor(parent context.Context, timeout time.Duration, what string, probe f
 		if last == nil && ctx.Err() == nil {
 			fmt.Println("ok -", what)
 			return nil
+		}
+		var refusal *httpRefusal
+		if errors.As(last, &refusal) {
+			return fmt.Errorf("waiting for %s: %w", what, last)
 		}
 		select {
 		case <-ctx.Done():
@@ -138,6 +146,7 @@ func as(user, method, path, ctype string, body []byte) (int, []byte) {
 }
 
 func asContext(ctx context.Context, user, method, path, ctype string, body []byte) (int, []byte) {
+	defer logDuration(method + " " + path)()
 	req, _ := http.NewRequestWithContext(ctx, method, front+path, bytes.NewReader(body))
 	if user != "" {
 		req.Header.Set("X-Periscope-User", user)
@@ -169,6 +178,7 @@ func firstLine(b []byte) string {
 
 // mcp calls a site MCP tool on app as user and returns the result.
 func mcp(user, app, tool string, args map[string]any) (map[string]any, int) {
+	defer logDuration("MCP " + app + "/" + tool)()
 	body, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/call",
 		"params": map[string]any{"name": tool, "arguments": args}})
 	req, _ := http.NewRequestWithContext(scenarioContext, "POST", front+"/app/"+app+"/mcp", bytes.NewReader(body))
@@ -185,6 +195,9 @@ func mcp(user, app, tool string, args map[string]any) (map[string]any, int) {
 	raw, err := io.ReadAll(resp.Body)
 	check(err == nil, "read MCP response: %v", err)
 	fmt.Printf("%s mcp %s %s -> %d %s\n", user, app, tool, resp.StatusCode, firstLine(raw))
+	if tool == "shape_verify" || tool == "shape_show" {
+		fmt.Printf("RAW MCP %s/%s HTTP %d: %s\n", app, tool, resp.StatusCode, raw)
+	}
 	if resp.StatusCode != http.StatusOK {
 		return nil, resp.StatusCode
 	}
@@ -253,6 +266,7 @@ func setup() {
 	for _, vendor := range fixtures.Vendors {
 		run("bashy", "tools", "set", vendor, "--set", "cli.binary=/tools/"+vendor)
 		bindingFailures[vendor] = attempt(func() {
+			defer logDuration("binding probes " + vendor)()
 			for _, dry := range []bool{true, false} {
 				args := []string{"delegate", "--json", "--agent", bindings[vendor], "--timeout", "10s"}
 				if dry {
@@ -348,6 +362,7 @@ func lastLine(s string) string {
 // embedded-defaults bootstrap. Do not seed the pin from /bashy-src: doing so
 // would hide that binary-only first-install product gap.
 func defaults() {
+	rowStarted = time.Now()
 	defaultsAttempted = true
 	defaultsFailure = attempt(func() {
 		run("bashy", "src", "fetch", "bashy")
@@ -370,4 +385,40 @@ func starterCommand(name string, args ...string) string {
 		argv = []string{"bashy", "--bashsharp", "/bashy-src/examples/" + name + "/" + name + ".bsh"}
 	}
 	return run(append(argv, args...)...)
+}
+
+// Timings are deferred so failures retain their elapsed time too.
+func logDuration(step string) func() {
+	started := time.Now()
+	return func() { fmt.Printf("TIMING dur=%.3fs step=%s\n", time.Since(started).Seconds(), step) }
+}
+
+// Direct loopback without cloud/forwarding headers is the console's local
+// operator session, selecting the same OS-owner line as owner site MCP.
+func localOwnerGet(address string) (int, []byte) {
+	defer logDuration("GET " + address)()
+	req, err := http.NewRequestWithContext(scenarioContext, "GET", address, nil)
+	check(err == nil, "local preview request: %v", err)
+	req.Header.Set("Origin", "http://"+console)
+	client := *http.DefaultClient
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	resp, err := client.Do(req)
+	check(err == nil, "local preview GET %s: %v", address, err)
+	defer resp.Body.Close()
+	body, err := io.ReadAll(resp.Body)
+	check(err == nil, "local preview response: %v", err)
+	return resp.StatusCode, body
+}
+
+type httpRefusal struct {
+	code int
+	body string
+}
+
+func (e *httpRefusal) Error() string { return fmt.Sprintf("HTTP %d: %s", e.code, e.body) }
+func probeError(code int, body []byte) error {
+	if code >= 400 && code < 500 {
+		return &httpRefusal{code, firstLine(body)}
+	}
+	return fmt.Errorf("HTTP %d: %s", code, firstLine(body))
 }

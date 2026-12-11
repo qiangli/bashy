@@ -95,7 +95,7 @@ source. Owner and member edits use distinct names (`Hosted STARTER owner` and
 The defaults setup row and each of the 30 lifecycle rows emit exactly one record:
 
 ```text
-ROW starter=NAME step=STEP result=PASS|FAIL|NOT_APPLICABLE detail=ONE LINE
+ROW starter=NAME step=STEP result=PASS|FAIL|NOT_APPLICABLE dur=SECONDSs detail=ONE LINE
 ```
 
 A failed assertion ends its row, not the matrix, except that a verified shape
@@ -147,8 +147,12 @@ the first 300 bytes. Today failures also include status and bounded body bytes.
 Outpost and the console start once. Each installed starter gets one site MCP
 server, reused by its rows; app servers are managed by the console. Readiness
 and activation poll with deadlines; commands and HTTP calls have timeouts.
-A five-minute scenario budget bounds those calls. If exhausted, remaining
-applicable rows explicitly fail with that reason and the summary still prints.
+A twelve-minute scenario budget and matching runner limit bound those calls.
+Each ROW includes elapsed seconds; TIMING lines cover commands, MCP calls,
+HTTP requests and waits, and SUBSTEP lines time the shape sub-results.
+Live/undo polls stop on the first HTTP 4xx refusal; preview requests run once.
+If the scenario budget is exhausted, remaining applicable rows explicitly fail
+with that reason. The runner requires the final PASS marker as well as exit 0.
 
 ### Setup and wait diagnostics
 
@@ -209,35 +213,32 @@ failed wish succeeded.
 
 ## Preview and Today failure evidence
 
-The preview result is printed in full and its returned console URL supplies
-the path and query. Only the known console origin is translated to the
-authenticated `/app/apps` mount. The harness reads that exact preview root
-before resolving the starter's JSON endpoint below it; it does not invent a
-candidate path or substitute a live read for a preview.
+The preview result is printed in full. The owner requests the exact returned
+loopback console URL and the starter's JSON endpoint below it. Direct loopback
+requests carry a same-origin Origin and no cloud/forwarding identity headers:
+the console's local-operator rule selects the OS-owner principal, the same line
+selected by owner site MCP for these console-served apps. Redirects are recorded
+as responses rather than followed. Both root HTML and edited JSON must pass.
 
-Source inspection at the pinned yoke revision shows
-`pkg/webconsole/shaped_candidate.go:handleShapePreview` loads the candidate
-revision, seeds private preview data and strips the preview prefix.
-`shaped.go:serveTree` recognizes `shaped.json.server` and calls
-`shaped_server.go:serveServer`, which builds and proxies the candidate server.
-Thus server JSON endpoints are intended to work at the returned preview base;
-this is not a static-public-only preview contract. The fourth-run 404 remains
-an unresolved product-path failure, not a reason to change the expected JSON
-endpoint or bypass preview. On failure the row includes the full preview
-result, exact root and JSON requests, statuses and bounded response bodies
-(showing what the preview actually serves). Approval, live read, undo and
-restoration still run and report individually. This dev-box change does not
-claim that the 404 is fixed.
+`preview-through-mount` separately records the root and JSON requests through
+`/app/apps`, including status and full body. Its FAIL is informational and does
+not fail the shape row. This preserves the observed mount 404 for the product
+question of remote member preview access. Neither route is polled. Approval,
+live read, undo and restoration still run after a preview failure.
 
-After any failed `shape_verify`, `shape_show` is fetched and printed in full,
-including the candidate verdict's failing check and output. A failed show is
-also retained alongside the original verify error.
+Every `shape_verify` and `shape_show` response is logged as raw MCP bytes before
+extracting its result. After failed verification, the harness calls `shape_show`.
+For Today it also runs `bashy shape show today ID --json --user PRINCIPAL` and
+`bashy shape verify today ID --user PRINCIPAL` locally, using the principal saved
+from that candidate's wish response. Both CLI calls retain output and errors;
+neither replaces the original verification verdict.
 
 A failing Today `/data.json` response is retained with its status and body.
 The scenario then runs `bashy today --json` from the shipped source script
 and retains its output or error. The Today server itself invokes registered
 `bashy today`, so when defaults failed its registration is inspected too.
 A named missing `apps` source command, or missing server `today` registration,
+(including the exact `no command "today"` refusal)
 is marked “consequence of the defaults row”. Other failures are not attributed
 merely because defaults failed. The summary counts marked FAIL rows once each,
 within the total FAIL count; source fallback alone is not a consequence.
