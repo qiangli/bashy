@@ -1,7 +1,9 @@
 package agentos
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -89,5 +91,22 @@ func TestShapeAutonomyRemoteWideningNeedsOwnerConfirmation(t *testing.T) {
 	// verb is the cobra command, which sets the owner tier itself).
 	if _, err = executeShapeCLI(ctx, shapeCLIRequest{Verb: "autonomy", App: "notes", User: "x", Level: "auto"}); err == nil {
 		t.Fatal("an unauthenticated caller set the level")
+	}
+}
+
+func TestWriteShapeAutonomyJSONForReadAndSet(t *testing.T) {
+	for _, set := range []bool{false, true} {
+		var out bytes.Buffer
+		if err := writeShapeAutonomy(&out, true, "club", "", "approve", set); err != nil {
+			t.Fatal(err)
+		}
+		var v map[string]any
+		if err := json.Unmarshal(out.Bytes(), &v); err != nil || v["app"] != "club" || v["level"] != "approve" || (v["set"] == true) != set {
+			t.Fatalf("set=%v: --json output %q is not the expected JSON (%v)", set, out.String(), err)
+		}
+	}
+	var out bytes.Buffer
+	if err := writeShapeAutonomy(&out, false, "club", "", "approve", true); err != nil || out.String() != "club: autonomy approve\n" {
+		t.Fatalf("text output = %q, %v", out.String(), err)
 	}
 }
