@@ -405,7 +405,13 @@ func verifyCandidate(app, id string) {
 }
 
 func previewCandidate(s fixtures.Starter, id string) {
-	preview := shapeResult(owner, s.Name, "shape_preview", map[string]any{"id": id})
+	// The owner on the host previews with the CLI and gets the console's
+	// loopback URL. Through the outpost (site MCP) every caller, the owner
+	// included, gets the app-route address instead (Sprint 840, 87336fb2);
+	// the member probe below covers that path.
+	user := candidateUsers[id]
+	check(user != "", "candidate records the wisher's principal for the on-host preview")
+	preview := doc([]byte(run("bashy", "shape", "preview", s.Name, id, "--user", user, "--json")))
 	raw, _ := json.Marshal(preview)
 	fmt.Printf("PREVIEW %s/%s: %s\n", s.Name, id, raw)
 	address, _ := preview["url"].(string)

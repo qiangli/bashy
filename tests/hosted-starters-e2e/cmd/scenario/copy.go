@@ -252,7 +252,9 @@ func typicalCopy(club fixtures.Starter) int {
 		denied := d.cli(scenarioContext, "app", "add", "denied-club", "--type", "shaped", "--source", snapshotRoute)
 		cause, fix, hasFix := strings.Cut(denied.Error, "Fix:")
 		check(denied.Exit > 0 && hasFix && strings.TrimSpace(fix) != "" &&
-			(strings.Contains(cause, "403") || strings.Contains(strings.ToLower(cause), "forbidden") || strings.Contains(strings.ToLower(cause), "denied")),
+			(strings.Contains(cause, "401") || strings.Contains(cause, "403") || strings.Contains(strings.ToLower(cause), "forbidden") ||
+				strings.Contains(strings.ToLower(cause), "denied") || strings.Contains(strings.ToLower(cause), "does not admit")) &&
+			strings.Contains(fix, "bashy member accept"),
 			"outsider take refused with an access cause and fix: %+v", denied)
 		return "PASS", "one Codex app add registered the copy on B's console; outsider refused: " + denied.Error
 	})
