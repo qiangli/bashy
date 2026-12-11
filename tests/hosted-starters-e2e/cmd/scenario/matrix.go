@@ -141,7 +141,17 @@ func main() {
 					}
 					sub("preview", func() { previewCandidate(s, id) })
 					sub("approve", func() { approve(s.Name, id) })
-					sub("live read", func() { awaitData(s, owner, s.Changed("owner")) })
+					sub("live read", func() {
+						failure := attempt(func() { awaitData(s, owner, s.Changed("owner")) })
+						if failure != "" && s.Name == "today" {
+							code, last := as(owner, "GET", "/app/apps/today/"+s.Endpoint, "", nil)
+							failure += fmt.Sprintf("; live before the wish=%q, live now HTTP %d %q; the preview serves the edit, so the live server did not pick up the activated version's view.json", firstLine(before), code, firstLine(last))
+							panic(failure)
+						}
+						if failure != "" {
+							panic(failure)
+						}
+					})
 					sub("undo", func() { shapeResult(owner, s.Name, "shape_undo", map[string]any{}) })
 					sub("undo read", func() { awaitRestore(s, before) })
 					detail = "wish via " + ownerVendor + "; verify=PASS; " + strings.Join(results, "; ")

@@ -4,7 +4,9 @@ import (
 	"context"
 	_ "embed"
 	"encoding/json"
+	"errors"
 	"flag"
+	"fmt"
 	"html/template"
 	"log"
 	"net/http"
@@ -42,7 +44,29 @@ func (cfg config) readToday(ctx context.Context) ([]byte, error) {
 	if cfg.host != "" {
 		cmd.Env = append(cmd.Env, "BASHY_TODAY_HOST="+cfg.host)
 	}
-	return cmd.Output()
+	out, err := cmd.Output()
+	if err != nil {
+		detail := ""
+		var exit *exec.ExitError
+		if errors.As(err, &exit) {
+			detail = ": " + strings.TrimSpace(string(exit.Stderr))
+		}
+		return out, fmt.Errorf("ran %s %s (HOME=%s BASHY_HOME=%s): %w%s", cfg.bashy, strings.Join(args, " "), cfg.userHome, cfg.home, err, detail)
+	}
+	return out, nil
+}
+
+// liveView serves the active version's view.json. The embedded copy is only
+// the fallback: it is frozen at build time, so a shaped edit to the file would
+// otherwise never reach a running server that was not rebuilt.
+func liveView() []byte {
+	exe, _ := os.Executable()
+	for _, p := range []string{filepath.Join("cmd", "server", "view.json"), "view.json", filepath.Join(filepath.Dir(exe), "view.json")} {
+		if data, err := os.ReadFile(p); err == nil && json.Valid(data) {
+			return data
+		}
+	}
+	return view
 }
 
 var groupName = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
@@ -68,7 +92,7 @@ func viewHandler(cfg config, read func(context.Context) ([]byte, error)) http.Ha
 	})
 	mux.HandleFunc("GET /view.json", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write(view)
+		_, _ = w.Write(liveView())
 	})
 	mux.HandleFunc("GET /data.json", func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
@@ -79,7 +103,7 @@ func viewHandler(cfg config, read func(context.Context) ([]byte, error)) http.Ha
 			message := "Today returned invalid JSON."
 			if err != nil {
 				log.Printf("today: %v", err)
-				message = "Today could not read its sources."
+				message = "Today could not read its sources (" + err.Error() + ")."
 			}
 			next := "bashy today --json"
 			if cfg.group != "" {
