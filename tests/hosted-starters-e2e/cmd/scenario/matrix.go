@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -17,6 +18,7 @@ import (
 type row struct{ starter, step, result, detail string }
 
 var rows []row
+var installFailures = map[string]string{}
 var mounted = map[string]bool{}
 
 func appNames() []string {
@@ -56,6 +58,8 @@ func na(s, step string) string {
 }
 
 func main() {
+	var cancelScenario context.CancelFunc
+	scenarioContext, cancelScenario = context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancelScenario()
 	http.DefaultClient.Timeout = 80 * time.Second
 	for i, s := range fixtures.Starters {
@@ -76,10 +80,14 @@ func main() {
 			}
 			detail := "completed"
 			failure := attempt(func() {
-				check(scenarioContext.Err() == nil, "five-minute scenario deadline exhausted before %s", step)
+				if err := scenarioContext.Err(); err != nil {
+					panic(fmt.Sprintf("before %s/%s: %v", s.Name, step, err))
+				}
 				switch step {
 				case "start":
-					run("bashy", s.Name, "install")
+					if failure := installFailures[s.Name]; failure != "" {
+						panic(failure)
+					}
 					registration(s.Name)
 					serve(s.Name)
 					readStarter(s, s.Name, owner, ownerVendor)
@@ -231,29 +239,35 @@ func approve(app, id string) {
 	check(r["status"] == "approved" || r["status"] == "active", "owner activated candidate: %v", r)
 }
 func awaitData(s fixtures.Starter, user, expected string) {
-	for deadline := time.Now().Add(15 * time.Second); time.Now().Before(deadline); time.Sleep(150 * time.Millisecond) {
-		code, raw := as(user, "GET", "/app/apps/"+s.Name+"/"+s.Endpoint, "", nil)
+	err := waitFor(scenarioContext, 15*time.Second, fmt.Sprintf("live %s to show %q", s.Name, expected), func(ctx context.Context) error {
+		code, raw := asContext(ctx, user, "GET", "/app/apps/"+s.Name+"/"+s.Endpoint, "", nil)
 		if code == 200 && strings.Contains(string(raw), expected) {
-			return
+			return nil
 		}
+		return fmt.Errorf("HTTP %d: %s", code, firstLine(raw))
+	})
+	if err != nil {
+		panic(err)
 	}
-	check(false, "live %s did not show %q", s.Name, expected)
 }
 func awaitRestore(s fixtures.Starter, before []byte) {
 	// The shared apps also expose volatile records/timestamps. Pin the name
 	// edited by this fixture; Today has only its static view configuration.
-	for deadline := time.Now().Add(15 * time.Second); time.Now().Before(deadline); time.Sleep(150 * time.Millisecond) {
-		code, raw := as(owner, "GET", "/app/apps/"+s.Name+"/"+s.Endpoint, "", nil)
+	err := waitFor(scenarioContext, 15*time.Second, "undo to restore "+s.Name, func(ctx context.Context) error {
+		code, raw := asContext(ctx, owner, "GET", "/app/apps/"+s.Name+"/"+s.Endpoint, "", nil)
 		restored := strings.Contains(string(raw), s.Original) && !strings.Contains(string(raw), s.Changed("owner"))
 		if s.Name == "today" {
 			var a, b any
-			_ = json.Unmarshal(before, &a)
-			_ = json.Unmarshal(raw, &b)
-			restored = reflect.DeepEqual(a, b)
+			errA := json.Unmarshal(before, &a)
+			errB := json.Unmarshal(raw, &b)
+			restored = errA == nil && errB == nil && a != nil && reflect.DeepEqual(a, b)
 		}
 		if code == 200 && restored {
-			return
+			return nil
 		}
+		return fmt.Errorf("HTTP %d: %s", code, firstLine(raw))
+	})
+	if err != nil {
+		panic(err)
 	}
-	check(false, "undo did not restore %s", s.Name)
 }

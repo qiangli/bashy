@@ -32,12 +32,12 @@ const (
 )
 
 var (
-	owner, member, outsider         = "o@example.invalid", "m1@example.invalid", "m2@example.invalid"
-	token                           = "fixture-" + fmt.Sprint(time.Now().UnixNano())
-	granted                         atomic.Bool
-	home                            = os.Getenv("HOME")
-	mcpPorts                        = map[string]string{}
-	scenarioContext, cancelScenario = context.WithTimeout(context.Background(), 5*time.Minute)
+	owner, member, outsider = "o@example.invalid", "m1@example.invalid", "m2@example.invalid"
+	token                   = "fixture-" + fmt.Sprint(time.Now().UnixNano())
+	granted                 atomic.Bool
+	home                    = os.Getenv("HOME")
+	mcpPorts                = map[string]string{}
+	scenarioContext         context.Context
 )
 
 func check(ok bool, format string, args ...any) {
@@ -53,9 +53,13 @@ func run(args ...string) string {
 	ctx, cancel := context.WithTimeout(scenarioContext, 80*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, args[0], args[1:]...)
+	cmd.WaitDelay = time.Second
 	out, err := cmd.CombinedOutput()
 	fmt.Print(string(out))
-	check(err == nil, "%s succeeded", strings.Join(args, " "))
+	if err != nil {
+		panic(fmt.Sprintf("%s failed: %v (context: %v); output: %s", strings.Join(args, " "), err, ctx.Err(), strings.TrimSpace(string(out))))
+	}
+	fmt.Println("ok -", strings.Join(args, " "), "succeeded")
 	return string(out)
 }
 
@@ -63,19 +67,48 @@ func start(args ...string) *exec.Cmd {
 	fmt.Println("+ (background)", strings.Join(args, " "))
 	cmd := exec.Command(args[0], args[1:]...)
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
-	check(cmd.Start() == nil, "started %s", args[0])
+	err := cmd.Start()
+	check(err == nil, "start %s: %v", strings.Join(args, " "), err)
 	return cmd
 }
 
-func ready(addr string) {
-	for deadline := time.Now().Add(60 * time.Second); time.Now().Before(deadline); time.Sleep(200 * time.Millisecond) {
-		check(scenarioContext.Err() == nil, "scenario deadline while waiting for %s", addr)
-		if c, err := net.DialTimeout("tcp", addr, 500*time.Millisecond); err == nil {
-			c.Close()
-			return
+// waitFor reports success only after a probe succeeds within both deadlines.
+// The probe receives the local deadline too, so a slow HTTP call cannot turn
+// a fifteen-second poll into an eighty-second wait.
+func waitFor(parent context.Context, timeout time.Duration, what string, probe func(context.Context) error) error {
+	ctx, cancel := context.WithTimeout(parent, timeout)
+	defer cancel()
+	var last error
+	for {
+		if err := ctx.Err(); err != nil {
+			return fmt.Errorf("waiting for %s: %w; last probe: %v", what, err, last)
+		}
+		if failure := attempt(func() { last = probe(ctx) }); failure != "" {
+			last = fmt.Errorf("%s", failure)
+		}
+		if last == nil && ctx.Err() == nil {
+			fmt.Println("ok -", what)
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("waiting for %s: %w; last probe: %v", what, ctx.Err(), last)
+		case <-time.After(150 * time.Millisecond):
 		}
 	}
-	check(false, "listener %s ready", addr)
+}
+
+func ready(addr string) {
+	err := waitFor(scenarioContext, 60*time.Second, "listener "+addr+" ready", func(ctx context.Context) error {
+		c, err := (&net.Dialer{Timeout: 500 * time.Millisecond}).DialContext(ctx, "tcp", addr)
+		if err == nil {
+			c.Close()
+		}
+		return err
+	})
+	if err != nil {
+		panic(err)
+	}
 }
 
 // satellite is the fake hosted plane: the host's grant copy only.
@@ -101,7 +134,11 @@ func satellite() {
 // as sends a request through the outpost front as user (empty: anonymous),
 // the synthetic identity a vendor assistant's connector carries.
 func as(user, method, path, ctype string, body []byte) (int, []byte) {
-	req, _ := http.NewRequestWithContext(scenarioContext, method, front+path, bytes.NewReader(body))
+	return asContext(scenarioContext, user, method, path, ctype, body)
+}
+
+func asContext(ctx context.Context, user, method, path, ctype string, body []byte) (int, []byte) {
+	req, _ := http.NewRequestWithContext(ctx, method, front+path, bytes.NewReader(body))
 	if user != "" {
 		req.Header.Set("X-Periscope-User", user)
 	}
@@ -111,7 +148,7 @@ func as(user, method, path, ctype string, body []byte) (int, []byte) {
 	parts := strings.SplitN(strings.TrimPrefix(path, "/app/"), "/", 2)
 	req.Header.Set("X-Forwarded-Prefix", "/app/"+parts[0])
 	resp, err := http.DefaultClient.Do(req)
-	check(err == nil, "%s %s %s reached the front", user, method, path)
+	check(err == nil, "%s %s %s front request: %v", user, method, path, err)
 	defer resp.Body.Close()
 	raw, err := io.ReadAll(resp.Body)
 	check(err == nil, "read front response: %v", err)
@@ -140,7 +177,7 @@ func mcp(user, app, tool string, args map[string]any) (map[string]any, int) {
 	req.Header.Set("Accept", "application/json, text/event-stream")
 	req.Header.Set("MCP-Protocol-Version", "2025-06-18")
 	resp, err := http.DefaultClient.Do(req)
-	check(err == nil, "%s %s reached the site MCP", user, tool)
+	check(err == nil, "%s %s site MCP request: %v", user, tool, err)
 	defer resp.Body.Close()
 	raw, err := io.ReadAll(resp.Body)
 	check(err == nil, "read MCP response: %v", err)
@@ -226,19 +263,33 @@ func infrastructure() {
 	run("git", "config", "--global", "user.email", owner)
 
 	satellite()
+	ready(origin)
 	start("outpost", "start")
 	ready("127.0.0.1:18880")
-	for i := 0; i < 150 && !granted.Load(); i++ {
-		time.Sleep(100 * time.Millisecond)
+	ready("127.0.0.1:18882")
+	if err := waitFor(scenarioContext, 15*time.Second, "outpost fetched the fake grant copy", func(context.Context) error {
+		if !granted.Load() {
+			return fmt.Errorf("fake satellite has not received a grant request")
+		}
+		return nil
+	}); err != nil {
+		panic(err)
 	}
-	check(granted.Load(), "the real outpost fetched the fake grant copy")
+
+	// Match the original setup order: install before starting the console.
+	// Keep each install's failure on its own start row, not on every starter.
+	for _, s := range fixtures.Starters {
+		installFailures[s.Name] = attempt(func() { run("bashy", s.Name, "install") })
+	}
 
 	// The console is one outpost app, "apps": the console trusts the stamps
 	// outpost signs for it, so each caller reaches an app as its facet. Each
 	// app's site MCP is its own mount.
-	run("outpost", "apps", "add", "apps", "--url", "http://"+console, "--require-login", "--trust-cloud-identity")
 	start("bashy", "app", "serve", "--port", "22749")
 	ready(console)
+	// Register after console startup, then read the persisted mount immediately.
+	// A listening console alone is not proof that outpost knows the apps mount.
+	run("outpost", "apps", "add", "apps", "--url", "http://"+console, "--require-login", "--trust-cloud-identity")
 	// The console reads the secret outpost signs its mount with from
 	// service_sso, as when the console is installed as the outpost service.
 	secret := strings.TrimSpace(lastLine(run("outpost", "apps", "secret", "apps")))

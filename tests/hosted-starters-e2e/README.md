@@ -104,3 +104,23 @@ server, reused by its rows; app servers are managed by the console. Readiness
 and activation poll with deadlines; commands and HTTP calls have timeouts.
 A five-minute scenario budget bounds those calls. If exhausted, remaining
 applicable rows explicitly fail with that reason and the summary still prints.
+
+### Setup and wait diagnostics
+
+Install all six starters before console startup, retaining each install error
+for that starter's `start` row. Wait for the fake satellite, outpost front and
+admin listeners, grant fetch and console listener. Register the console mount
+after console startup, then read its secret before exercising the rows.
+A listening console does not establish that outpost has the mount registered.
+
+Every readiness, activation and undo poll uses the scenario deadline and its
+own shorter deadline. Only a successful probe logs `ok`; expiration names the
+wait target and last probe error. Activation and undo HTTP requests inherit
+the poll deadline. Command failures carry their exit error and captured output
+into the row, including an `unknown app` response. No retry re-registers a
+missing mount or converts a product failure into a passing row.
+
+`cmd/scenario/wait_test.go` covers expired contexts, late probe success,
+retained probe errors and readiness after retry. Run these tests on the test
+host; dev-box validation is limited to `GOWORK=off go vet ./...` and
+`GOWORK=off go build ./...` in this module.
