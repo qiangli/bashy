@@ -16,14 +16,14 @@ evidence: '2026-11-07: observed live on a cloud satellite (accepted invitation a
 source:
     tool: claude
 created: "2026-11-07T22:03:05Z"
-updated: "2026-11-10T16:00:00Z"
+updated: "2026-12-11T00:23:58Z"
 ---
 
 ## The model
 
 - **One owner per satellite.** The owner runs the console (Hosts, invite codes, members).
 - **Membership is mutual.** An accepted invitation adds both sides: the member joins the satellite and the satellite appears in the member's account.
-- **Pairing decides host ownership.** A host paired with a code minted by the satellite OWNER becomes the satellite owner's host, not the person's who ran `outpost register`.
+- **Pairing decides host ownership.** A host paired with a code minted by the satellite OWNER becomes the satellite owner's host, not the person's who ran `bashy login`.
 - So every member should: pair their machine with their OWN account (their own code), and join the satellite as a MEMBER. The host stays theirs; they share what they choose.
 - Sharing is a trusted relationship: a sharee of a host gets elevation from the share grant without the OS password (`outpost connect` skips the prompt), and a sharee of a `--require-login` app is let through. Share only with people you would hand those rights to.
 

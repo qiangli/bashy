@@ -16,7 +16,7 @@ evidence: '2026-12-03: every linked slug exists in kb/defaults (step 5 now also 
 source:
     tool: claude
 created: "2026-12-01T17:27:43Z"
-updated: "2026-12-10T23:48:00Z"
+updated: "2026-12-11T00:23:57Z"
 ---
 
 **Bashy: your tools, apps and team, the same in every AI assistant.**
@@ -72,7 +72,7 @@ agent fill online forms in your own signed-in browser while you review and submi
 ## 4. Pair this computer (outpost) with your account
 
 Pair once, with a code from YOUR OWN account (ai.dhnt.io, Hosts, Generate invite code; or
-`bashy paired-host invite`), then `outpost register --code <code>`. The pairing journey and its
+`bashy paired-host invite`), then `bashy login --code <code>`. The pairing journey and its
 three account states: `pair-first-then-connect-your-assistant`. Details, publishing apps and
 keeping a host private: `set-up-outpost-install-pair-publish-apps-and-keep-a-host-private`.
 Why your own account: `satellite-sharing-model-one-owner-mutual-membership-pair-with-your-own-account`.

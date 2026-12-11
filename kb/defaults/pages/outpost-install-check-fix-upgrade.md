@@ -4,7 +4,7 @@ seq: 52
 form: page
 type: runbook
 title: 'outpost: install, check, fix, upgrade'
-description: 'Install or upgrade Bashy and Outpost together. Check the release, daemon, boot service, pairing, and satellite or master reachability with one command.'
+description: Install or upgrade Bashy and Outpost together. Check the release, daemon, boot service, pairing, and satellite or master reachability with one command.
 tags:
     - outpost
     - install
@@ -12,9 +12,9 @@ tags:
     - pairing
     - troubleshooting
 status: candidate
-evidence: "Sprint 770 story #3445. The public Linux installer upgraded rc.35 to rc.41 in a fresh Ubuntu container with a systemd service and a fixture satellite."
+evidence: 'Sprint 770 story #3445. The public Linux installer upgraded rc.35 to rc.41 in a fresh Ubuntu container with a systemd service and a fixture satellite.'
 created: "2026-12-02T08:00:00Z"
-updated: "2026-12-02T12:00:00Z"
+updated: "2026-12-11T00:23:57Z"
 ---
 
 Run `bashy outpost check` on the computer that runs Outpost. Follow the one
@@ -43,7 +43,7 @@ shown below.
 | The daemon is stopped and the boot service is registered | `outpost enable` |
 | The boot service is missing or runs only at login | Run the service install command printed by the check. On Windows, use an elevated PowerShell. |
 | The boot service belongs to another OS user, or its registration answers access denied | Run `outpost service install` as that user. The check prints the exact command and names the user. |
-| The host is unpaired | `outpost register` using a one-time invite from your own account. |
+| The host is unpaired | `bashy login` using a one-time invite from your own account. |
 | Paired with the master but no satellite tunnel is configured | `outpost satellite list` to find the satellite to attach. |
 | Offline on the master for a satellite-paired host | Run `bashy outpost check` and read the reach row. The master tracks the pairing and the satellite carries the live tunnel. |
 | Neither relay shows the host online | Run the `outpost reach` command printed by the check to inspect the route. |

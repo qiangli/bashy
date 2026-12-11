@@ -3,7 +3,7 @@ id: 34dbadaf-2b6d-405b-9e14-aa958c5d4b01
 seq: 55
 form: page
 type: runbook
-title: 'Pair first, then connect your assistant'
+title: Pair first, then connect your assistant
 description: 'Install bashy, pair this computer (outpost) with your own account, then connect your assistant — and what to do in the three account states (paired and online, no host paired, paired but offline). WHEN a person or an assistant starts the connector setup, or next_steps or hosts shows no reachable host (keywords: pair first, pairing, outpost, register, install bashy, no paired host, host offline, next_steps, hosts, connector)'
 tags:
     - pairing
@@ -15,7 +15,7 @@ evidence: 'Sprint 785 R2 (story 98fefbcfba07): install one-liners and the pair f
 source:
     tool: claude
 created: "2026-12-04T09:05:45Z"
-updated: "2026-12-04T09:05:45Z"
+updated: "2026-12-11T00:23:57Z"
 ---
 
 # Pair first, then connect your assistant
@@ -43,7 +43,7 @@ Get a one-time code from your OWN account (ai.dhnt.io, Hosts, Generate invite
 code; or `bashy paired-host invite`), then pair:
 
 ```sh
-outpost register --code <code>
+bashy login --code <code>
 ```
 
 Pair with your own account only: the account whose code pairs the machine
