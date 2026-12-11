@@ -427,11 +427,15 @@ func defaultsConsequence(detail string) string {
 func todayDiagnostic() string {
 	var output string
 	failure := attempt(func() {
-		output = run("bashy", "--bashsharp", "/bashy-src/examples/today/today.bsh", "--json")
+		output = starterCommand("today", "--json")
 	})
-	detail := defaultsConsequence("source bashy today --json succeeded: " + output)
+	command := "bashy today --json"
+	if defaultsFailure != "" {
+		command = "source " + command
+	}
+	detail := defaultsConsequence(command + " succeeded: " + output)
 	if failure != "" {
-		detail = defaultsConsequence("source bashy today --json: " + failure)
+		detail = defaultsConsequence(command + ": " + failure)
 	}
 	// The server invokes the registered command, even when the harness installs
 	// from source. Distinguish that missing entry point from a failing source.

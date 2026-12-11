@@ -357,25 +357,31 @@ func lastLine(s string) string {
 	return lines[len(lines)-1]
 }
 
-// Mirror selfInstallDefaults: fetch the release pin, then apply its defaults.
-// adapterembed contains scripts, but the installer does not expose an offline
-// embedded-defaults bootstrap. Do not seed the pin from /bashy-src: doing so
-// would hide that binary-only first-install product gap.
+// Exercise the binary's offline defaults bootstrap in the fresh home. Neither
+// seed a source fetch nor use /bashy-src to run the defaults script.
 func defaults() {
 	rowStarted = time.Now()
 	defaultsAttempted = true
+	var summary string
 	defaultsFailure = attempt(func() {
-		run("bashy", "src", "fetch", "bashy")
-		script := filepath.Join(os.Getenv("BASHY_HOME"), "src", "bashy", "examples", "defaults", "bashy-defaults.bsh")
-		run("bashy", "--bashsharp", script, "apply")
+		output := run("bashy", "bashy-defaults", "apply")
+		for _, line := range strings.Split(output, "\n") {
+			if strings.Contains(line, " registered, ") && strings.Contains(line, " skipped") {
+				summary = strings.TrimSpace(line)
+			}
+		}
 		for _, s := range fixtures.Starters {
-			run("bashy", "commands", "show", s.Name, "--json")
+			run("bashy", "commands", "show", s.Name)
 		}
 	})
 	if defaultsFailure != "" {
-		record("all", "defaults", "FAIL", "binary-only first-install defaults unavailable offline: "+defaultsFailure)
+		detail := "binary-only first-install defaults unavailable offline: " + defaultsFailure
+		if summary != "" {
+			detail += "; " + summary
+		}
+		record("all", "defaults", "FAIL", detail)
 	} else {
-		record("all", "defaults", "PASS", "first-install source pin fetched and defaults applied; six commands registered")
+		record("all", "defaults", "PASS", "binary-only offline defaults applied; six commands registered; "+summary)
 	}
 }
 
