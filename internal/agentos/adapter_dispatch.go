@@ -466,6 +466,9 @@ func resolveAdapterScript(folder, entry string) string {
 		return ""
 	}
 	relSlash := path.Join(folder, entry, base+".bsh")
+	if folder == "examples" && entry == "defaults" {
+		relSlash = defaultsScriptRel
+	}
 	rel := filepath.FromSlash(relSlash)
 
 	if override := strings.TrimSpace(os.Getenv(adaptersRootEnv)); override != "" {
@@ -544,7 +547,11 @@ func adapterScriptPathForOS(p, goos string) string {
 
 func materializeEmbeddedAdapter(relSlash string) string {
 	if relSlash == defaultsScriptRel {
-		return materializeEmbeddedDefaults()
+		p, err := materializeEmbeddedDefaults()
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "bashy-defaults: %v\n", err)
+		}
+		return p
 	}
 	data, err := fs.ReadFile(adapterembed.FS, relSlash)
 	if err != nil {

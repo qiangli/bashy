@@ -1504,6 +1504,9 @@ Go source also accepts --go-file, --go-test-file, --go-xtest-file,
 	if rec, ok := registeredLookup(os.Args[1]); ok {
 		dispatchExit(runRegisteredFrontDoor(rec, os.Args[2:]))
 	}
+	if os.Args[1] == "bashy-defaults" {
+		dispatchExit(runCommandAdapter("examples", "defaults", "bashy-defaults", os.Args[2:]))
+	}
 	if isSkillDocName(os.Args[1]) {
 		cmd := coreskills.NewSkillsCmd(skillsOptions()...)
 		disableCobraCompletion(cmd)

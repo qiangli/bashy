@@ -89,8 +89,49 @@ func TestSelfInstallDefaultsOfflineRegistersEmbeddedClub(t *testing.T) {
 	})
 	show := exec.Command(bin, "commands", "show", "club", "--json")
 	js, err := show.CombinedOutput()
-	if err != nil || !bytes.Contains(js, []byte("club.bsh")) {
+	if err != nil || !bytes.Contains(js, []byte("club.bsh")) || !bytes.Contains(js, []byte(filepath.Join(home, "cache", "embedded-adapters"))) {
 		t.Fatalf("offline defaults: %v; show club: %v %s", out.String(), err, js)
+	}
+	guide := exec.Command(bin, "club", "--help")
+	guide.Env = selfDefaultsEnv(os.Environ(), bin)
+	help, err := guide.CombinedOutput()
+	if err != nil || !bytes.Contains(help, []byte("club")) {
+		t.Fatalf("club after installer exit: %v %s", err, help)
+	}
+}
+
+func TestEmbeddedDefaultsFrontDoorOffline(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("BASHY_HOME", home)
+	t.Setenv("BASHY_FLEET_DIR", filepath.Join(home, "fleet"))
+	bin := filepath.Join(t.TempDir(), "bashy")
+	build := exec.Command("go", "build", "-o", bin, "./cmd/bashy")
+	build.Dir = filepath.Join("..", "..")
+	if output, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("build bashy: %v: %s", err, output)
+	}
+	// Only the fetch is stubbed. The initial dispatch and all registry calls
+	// execute the built binary, with no checkout or registered defaults.
+	stub := filepath.Join(t.TempDir(), "offline-bashy")
+	body := "#!/bin/sh\nif [ \"$1 $2 $3\" = 'src fetch bashy' ]; then exit 1; fi\nexec '" + bin + "' \"$@\"\n"
+	if err := os.WriteFile(stub, []byte(body), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("BASHY_DEFAULTS_BASHY_BIN", stub)
+	apply := exec.Command(bin, "bashy-defaults", "apply")
+	out, err := apply.CombinedOutput()
+	if err != nil || !bytes.Contains(out, []byte("using the defaults embedded")) {
+		t.Fatalf("embedded apply: %v %s", err, out)
+	}
+	show := exec.Command(bin, "commands", "show", "club", "--json")
+	js, err := show.CombinedOutput()
+	if err != nil || !bytes.Contains(js, []byte("club.bsh")) || !bytes.Contains(js, []byte(filepath.Join(home, "cache", "embedded-adapters"))) {
+		t.Fatalf("show club: %v %s", err, js)
+	}
+	help := exec.Command(bin, "club", "--help")
+	guide, err := help.CombinedOutput()
+	if err != nil || !bytes.Contains(guide, []byte("club")) {
+		t.Fatalf("club help: %v %s", err, guide)
 	}
 }
 

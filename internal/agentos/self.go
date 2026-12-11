@@ -328,10 +328,10 @@ func selfInstallDefaults(bashy string, out io.Writer, run func(name string, arg 
 		return nil
 	}
 	if err := run(bashy, "src", "fetch", "bashy"); err != nil {
-		embedded := materializeEmbeddedDefaults()
-		if embedded == "" {
-			fmt.Fprintf(out, "defaults: source fetch failed (%v) and embedded defaults could not be materialized; run %s\n", err, later)
-			return fmt.Errorf("defaults: source fetch failed: %w; embedded defaults unavailable; run %s", err, later)
+		embedded, embeddedErr := materializeEmbeddedDefaults()
+		if embeddedErr != nil {
+			fmt.Fprintf(out, "defaults: source fetch failed (%v) and embedded defaults could not be materialized (%v); run %s\n", err, embeddedErr, later)
+			return fmt.Errorf("defaults: source fetch failed: %w; embedded defaults unavailable: %v; run %s", err, embeddedErr, later)
 		}
 		if applyErr := run(bashy, "--bashsharp", embedded, "apply"); applyErr != nil {
 			fmt.Fprintf(out, "defaults: source fetch failed (%v); embedded defaults apply failed (%v); run %s\n", err, applyErr, later)
