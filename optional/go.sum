@@ -273,8 +273,8 @@ github.com/qiangli/gotreesitter v0.0.0-20261121101804-5522e72a297d h1:J+o7c0QM7x
 github.com/qiangli/gotreesitter v0.0.0-20261121101804-5522e72a297d/go.mod h1:lHua6RLf+ZxT1WN6UqODeefMxRPCeaVlzPXjSrZJM74=
 github.com/qiangli/sqlite v1.50.2-0.20261018085128-5fb52bf328cb h1:LLfdQXY/uXHpJm9eYP0sdcFg4IHQHzIOUwslX9TpqxI=
 github.com/qiangli/sqlite v1.50.2-0.20261018085128-5fb52bf328cb/go.mod h1:tcNzv5p84E0skkmJn038y+hWJbLQXQqEnQfeh5r2JLM=
-github.com/qiangli/yoke v0.0.0-20261211072350-9ee8734e6662 h1:RbOsb6N+41RyOoZbZMQK09+DxPZ6v0FuJRUb170FQUY=
-github.com/qiangli/yoke v0.0.0-20261211072350-9ee8734e6662/go.mod h1:KJ29dKekfC5oqrZ3RlyB4mkTs33ZtBpQ0nIlFGxdSuQ=
+github.com/qiangli/yoke v0.0.0-20261211182839-c7d72d962229 h1:ZtTboP+CoTMiMwEOaaLqPalRKdQokM4vrry+bVPtwC0=
+github.com/qiangli/yoke v0.0.0-20261211182839-c7d72d962229/go.mod h1:KJ29dKekfC5oqrZ3RlyB4mkTs33ZtBpQ0nIlFGxdSuQ=
 github.com/qiangli/yoke/external/go-billy v0.0.0-20261207232920-f5bfbb007ca5 h1:FmRuXgb9+95aS/FgzbbiFYP2SOBvsJSHSTSGwvmOuN0=
 github.com/qiangli/yoke/external/go-billy v0.0.0-20261207232920-f5bfbb007ca5/go.mod h1:Q0Q5T6VFoIzC2QCjcH2DnKhvD6lvneoJKxG0TYasq8E=
 github.com/qiangli/yoke/external/runewidth v0.0.0-20261207232920-f5bfbb007ca5 h1:Pu+b/B0IJe4cpL2UNpEywS8/i0PrnjnqdYc8+O+2pcg=
