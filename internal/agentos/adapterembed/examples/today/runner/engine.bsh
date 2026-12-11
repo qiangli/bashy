@@ -1355,6 +1355,7 @@ func seedApp(dir, path, home, userHome, group, host string) error {
 		Server struct {
 			Main string   `json:"main"`
 			Args []string `json:"args"`
+			Data string   `json:"data,omitempty"`
 		} `json:"server"`
 	}
 	if err := json.Unmarshal(raw, &manifest); err != nil {
