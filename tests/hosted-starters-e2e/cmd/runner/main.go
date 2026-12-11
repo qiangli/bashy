@@ -156,12 +156,15 @@ func main() {
 	_, _ = rand.Read(nonce)
 	name := "hosted-starters-" + hex.EncodeToString(nonce)
 	argv := []string{"oci", "run", "--rm", "--name", name, "--pull=never", "--network=none", "--cap-drop=all",
-		"--security-opt=no-new-privileges", "--cpus=4", "--entrypoint=/tools/scenario", "-w", "/tmp"}
+		"--security-opt=no-new-privileges", "--cpus=12", "--entrypoint=/tools/scenario", "-w", "/tmp"}
 	for dest, src := range mounts {
 		argv = append(argv, "-v", src+":"+dest+":ro")
 	}
 	argv = append(argv, info[1])
-	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Minute)
+	// The team and member-copy blocks (Sprint 840) add about a dozen
+	// verifications; each runs the candidate's build-and-test check with a
+	// fresh Go cache by design (~25 s at 4 CPUs), so the cap and CPUs grew.
+	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Minute)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "bashy", argv...)
 	cmd.WaitDelay = time.Second
