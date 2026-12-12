@@ -42,3 +42,27 @@ func TestPodmanPinsAndDeps(t *testing.T) {
 		}
 	}
 }
+
+// On Linux bashy runs the engine it pins, even when the host has a podman on
+// PATH; only BASHY_PODMAN_SYSTEM selects the host's (Sprint 227 MVP).
+func TestPodmanSourcePinnedOnLinux(t *testing.T) {
+	for _, tc := range []struct{ goos, system, want string }{
+		{"linux", "", sourcePinned},
+		{"linux", "0", sourcePinned},
+		{"linux", "1", sourceSystem},
+		{"linux", " Yes ", sourceSystem},
+		{"darwin", "", sourceAny},
+		{"windows", "", sourceAny},
+		{"windows", "true", sourceSystem},
+	} {
+		if got := podmanSource(tc.goos, tc.system); got != tc.want {
+			t.Errorf("podmanSource(%q, %q) = %q, want %q", tc.goos, tc.system, got, tc.want)
+		}
+	}
+	msg := pinnedPodmanMessage()
+	for _, want := range []string{podmanUpstreamVersion, "BASHY_PODMAN_SYSTEM=1 bashy podman"} {
+		if !strings.Contains(msg, want) {
+			t.Errorf("pinned-engine error %q does not name %q", msg, want)
+		}
+	}
+}
