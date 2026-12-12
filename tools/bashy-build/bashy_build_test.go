@@ -195,6 +195,10 @@ func makeFakeGoTarball(t *testing.T, version string) ([]byte, string) {
 
 func TestBuildShRollStagesGoToolchainAcrossVersionBump(t *testing.T) {
 	tmp := t.TempDir()
+	preflight := filepath.Join(tmp, "preflight")
+	if err := os.WriteFile(preflight, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	dlDir := filepath.Join(tmp, "dl")
 	if err := os.MkdirAll(dlDir, 0o755); err != nil {
 		t.Fatal(err)
@@ -336,6 +340,7 @@ esac
 	writeLock(badLock, strings.Repeat("f", 64), strings.Repeat("f", 64))
 	badCmd := exec.Command("/bin/sh", "build.sh", "roll", "v1.0.0-rc.40", sources)
 	badCmd.Env = append(os.Environ(),
+		"BASHY_BUILD_PREFLIGHT="+preflight,
 		"BASHY_BUILD_LOCK="+badLock,
 		"BASHY_OCI="+stubOCI,
 		"BASHY_GO_DL_BASE=file://"+dlDir,
@@ -352,6 +357,7 @@ esac
 	writeLock(goodLock, sumHex, sumHex)
 	goodCmd := exec.Command("/bin/sh", "build.sh", "roll", "v1.0.0-rc.40", sources)
 	goodCmd.Env = append(os.Environ(),
+		"BASHY_BUILD_PREFLIGHT="+preflight,
 		"BASHY_BUILD_LOCK="+goodLock,
 		"BASHY_OCI="+stubOCI,
 		"BASHY_GO_DL_BASE=file://"+dlDir,
@@ -375,5 +381,45 @@ esac
 	}
 	if kv["source_bashy_commit"] != "1111111111111111111111111111111111111111" {
 		t.Fatalf("source_bashy_commit = %q", kv["source_bashy_commit"])
+	}
+}
+
+func TestReleaseDriversBlockOnPreflightFailure(t *testing.T) {
+	tmp := t.TempDir()
+	preflight := filepath.Join(tmp, "fake-preflight")
+	engine := filepath.Join(tmp, "fake-oci")
+	engineLog := filepath.Join(tmp, "engine.log")
+	for path, body := range map[string]string{
+		preflight: "#!/bin/sh\nprintf 'preflight %s\\n' \"$*\" >&2\nexit 1\n",
+		engine:    "#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"$FAKE_OCI_LOG\"\nexit 0\n",
+	} {
+		if err := os.WriteFile(path, []byte(body), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, tc := range []struct {
+		mode string
+		args []string
+	}{
+		{"roll", []string{"build.sh", "roll", "v1.0.0-test", tmp}},
+		{"dist", []string{"run.sh", tmp, "--", "echo release started"}},
+		{"gate", []string{"run.sh", tmp, "--", "echo gate started"}},
+	} {
+		t.Run(tc.mode, func(t *testing.T) {
+			cmd := exec.Command("/bin/sh", tc.args...)
+			cmd.Env = append(os.Environ(),
+				"BASHY_BUILD_PREFLIGHT="+preflight,
+				"BASHY_BUILD_PREFLIGHT_MODE="+tc.mode,
+				"BASHY_OCI="+engine,
+				"FAKE_OCI_LOG="+engineLog,
+			)
+			out, err := cmd.CombinedOutput()
+			if err == nil || !strings.Contains(string(out), "preflight -mode "+tc.mode+" ") {
+				t.Fatalf("driver did not propagate the preflight failure: %v\n%s", err, out)
+			}
+			if _, err := os.Stat(engineLog); !os.IsNotExist(err) {
+				t.Fatalf("full operation reached the engine after preflight failed: %v", err)
+			}
+		})
 	}
 }

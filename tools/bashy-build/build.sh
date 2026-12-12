@@ -19,15 +19,7 @@ get() { sed -n "s/^$1=//p" "$lock" | head -n 1; }
 oci=${BASHY_OCI:-bashy oci}
 digest_of() { $oci image inspect --format '{{.Digest}}' "$1"; }
 sha256_file() {
-  # bashy's own sha256sum first (Sprint 227: with PATH holding only bashy,
-  # it is a bashy command, not a program command -v can find).
-  if command -v "${BASHY:-bashy}" >/dev/null 2>&1; then
-    "${BASHY:-bashy}" sha256sum "$1" | cut -d' ' -f1
-  elif command -v sha256sum >/dev/null 2>&1; then
-    sha256sum "$1" | cut -d' ' -f1
-  else
-    shasum -a 256 "$1" | cut -d' ' -f1
-  fi
+  "${BASHY:-bashy}" sha256sum "$1" | cut -d' ' -f1
 }
 
 mode=${1:-}
@@ -50,9 +42,9 @@ case "$mode" in
     [ $# -eq 3 ] || fail "usage: build.sh roll NEW_VERSION SOURCES_DIR"
     version=$2
     sources=$(CDPATH= cd -P "$3" && pwd) || fail "no sources: $3"
-    for d in bashy coreutils sh readline; do
-      [ -f "$sources/$d/go.mod" ] || fail "$sources/$d is not a source tree"
-    done
+    preflight=${BASHY_BUILD_PREFLIGHT:-$here/../../bin/bashy-build-preflight}
+    [ -x "$preflight" ] || fail "missing preflight executable: $preflight (see tools/bashy-build/README.md)"
+    "$preflight" -mode roll -repo "$here/../.." -lock "$lock" -source "$sources" >&2
     ;;
   *) fail "usage: build.sh seed VERSION BINARY | roll NEW_VERSION SOURCES_DIR" ;;
 esac
@@ -87,6 +79,13 @@ else
   # one Go file stamped with version and commit.
   build_id=
   [ -f "$sources/commits.txt" ] && build_id=$(sed -n 's/^bashy_commit=//p' "$sources/commits.txt" | cut -c1-7)
+  if [ -z "${BASHY_GO_TARBALL:-}" ]; then
+    case ${BASHY_GO_DL_BASE:-} in
+      file://*) BASHY_GO_TARBALL=${BASHY_IMAGE_GO_TARBALL:-${BASHY_GO_DL_BASE#file://}/go$go_version.linux-amd64.tar.gz} ;;
+      *) BASHY_GO_TARBALL=${BASHY_IMAGE_GO_TARBALL:-} ;;
+    esac
+    export BASHY_GO_TARBALL
+  fi
   if [ -n "${BASHY_GO_TARBALL:-}" ]; then
     [ -f "$BASHY_GO_TARBALL" ] || fail "missing BASHY_GO_TARBALL: $BASHY_GO_TARBALL"
     case "${BASHY_GO_ARCH:-$(uname -m)}" in
@@ -103,7 +102,7 @@ else
   # the older Go SDK; stage the checksum-locked go_version SDK into binmgr's
   # tree cache so `bashy go` inside the builder uses the locked target SDK.
   go_dl_base=${BASHY_GO_DL_BASE:-https://go.dev/dl}
-  "${BASHY:-bashy}" "$here/run.sh" "$sources" -- "set -eu
+  BASHY_BUILD_CACHE_REQUIRED=1 "${BASHY:-bashy}" "$here/run.sh" "$sources" -- "set -eu
 mkdir -p /tmp/no-make
 printf '#!/bin/sh\necho bashy self-build must not call make >&2\nexit 127\n' > /tmp/no-make/make
 chmod +x /tmp/no-make/make
@@ -133,7 +132,7 @@ if [ ! -x \"\$go_cache/go/bin/go\" ] || [ ! -f \"\$go_cache/.binmgr-tree-complet
     echo \"bashy-build build: BASHY_OFFLINE=1 refuses network download from '$go_dl_base'; pre-seed \$go_cache or set BASHY_GO_TARBALL\" >&2
     exit 1
   else
-    curl -fsSL -o /tmp/go-roll.tgz '$go_dl_base/go$go_version.linux-'\"\$arch\"'.tar.gz'
+    bashy fetch -f -o /tmp/go-roll.tgz '$go_dl_base/go$go_version.linux-'\"\$arch\"'.tar.gz'
     echo \"\$sum  /tmp/go-roll.tgz\" | sha256sum -c - >/dev/null
     rm -rf \"\$go_cache\"
     mkdir -p \"\$go_cache\"

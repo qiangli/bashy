@@ -18,20 +18,30 @@ get() { sed -n "s/^$1=//p" "$lock" | head -n 1; }
 src=$(CDPATH= cd -P "$1" && pwd) || fail "no source directory: $1"
 shift 2
 
+preflight_mode=${BASHY_BUILD_PREFLIGHT_MODE:-}
+if [ -n "$preflight_mode" ]; then
+  preflight=${BASHY_BUILD_PREFLIGHT:-$here/../../bin/bashy-build-preflight}
+  [ -x "$preflight" ] || fail "missing preflight executable: $preflight (see tools/bashy-build/README.md)"
+  "$preflight" -mode "$preflight_mode" -repo "$here/../.." -lock "$lock" -source "$src" >&2
+fi
+
 image=$(get image)
 digest=$(get image_digest)
 [ -n "$image" ] || fail "image.lock names no image"
+[ -n "$digest" ] || fail "image.lock names no image_digest"
 oci=${BASHY_OCI:-bashy oci}
 # Run by the lock's unique tag and verify its digest: a local image is not
 # reliably found by name@digest, and a mismatch must never fall back to a pull.
 ref=$image
-if [ -n "$digest" ]; then
-  have=$($oci image inspect --format '{{.Digest}}' "$image" 2>/dev/null) ||
-    fail "the locked image $image is not on this runner; build it with build.sh"
-  [ "$have" = "$digest" ] || fail "$image is $have, but the lock says $digest"
-fi
+have=$($oci image inspect --format '{{.Digest}}' "$image" 2>/dev/null) ||
+  fail "the locked image $image is not on this runner; build it with build.sh"
+[ "$have" = "$digest" ] || fail "$image is $have, but the lock says $digest"
 volume=${BASHY_BUILD_CACHE_VOLUME:-bashy-build-cache}
-$oci volume exists "$volume" 2>/dev/null || $oci volume create "$volume" >/dev/null
+if ! $oci volume exists "$volume" 2>/dev/null; then
+  [ -z "$preflight_mode" ] && [ "${BASHY_BUILD_CACHE_REQUIRED:-0}" != 1 ] ||
+    fail "preloaded cache volume disappeared: $volume"
+  $oci volume create "$volume" >/dev/null
+fi
 
 # --init: PID 1 is a real init that reaps orphans. Without it PID 1 is
 # bashy, killed grandchildren linger as zombies and look alive, and every
@@ -50,12 +60,15 @@ $oci volume exists "$volume" 2>/dev/null || $oci volume create "$volume" >/dev/n
 # built before Sprint 227, bashy itself in the bashy-based image): an exec keeps the blocked mask. Its exit
 # status is bashy's. Both go away when bashy reaps as PID 1 (Sprint 653 R9).
 user_cmd="$*"
-set -- --rm --init \
+set -- --rm --init --pull=never \
   -v "$volume:/var/cache/bashy-build:U" \
   -v "$src:/work:U" \
   -w /work \
   -e BASHY_BUILD_RUN=1
-if [ "${BASHY_BUILD_OFFLINE:-0}" = "1" ]; then
+if [ -n "$preflight_mode" ]; then
+  set -- "$@" -e "BASHY_BUILD_PREFLIGHT_MODE=$preflight_mode"
+fi
+if [ "${BASHY_BUILD_OFFLINE:-0}" = "1" ] || [ "${BASHY_OFFLINE:-0}" = "1" ]; then
   # Sealed: no network, and Go must find every module in the preloaded cache
   # (GOPROXY=off names a missing one instead of trying the network).
   set -- "$@" --network=none -e BASHY_OFFLINE=1 -e GOTOOLCHAIN=local -e GOPROXY=off

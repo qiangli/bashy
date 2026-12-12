@@ -6,19 +6,52 @@ in the same image, a failure is either in the code (the same everywhere) or in
 the setup or platform (only one place differs). Builds never depend on what a
 host shell happens to have installed.
 
-- `Containerfile.base`: `bashy-base`, the bashy shell and Go userland on a
-  pinned Ubuntu runtime, packaging a bashy that was compiled inside the
-  previous build image.
-- `Containerfile`: the build image on top of that base: Go from the official
-  tarball (checksum-locked), `build-essential`, `make`, `git` and the cgo
-  libraries the build lanes need, all from the pinned apt snapshot.
-- `image.lock`: the image's identity (bashy version and commits, Go version
-  and checksums, apt snapshot, base and image digests, and the image it was
-  built with).
+- `Containerfile.base` packages the bashy shell and applets in a scratch image.
+  The previous build image compiles that Bashy binary.
+- `Containerfile` adds checksum-locked Go, standalone Python and Zig
+  toolchains from the prepared build context.
+- `image.lock` records the toolchain pins, source commits, Bashy payload
+  checksum and the digests of the image, its base and its previous builder.
 - `run.sh SRC_DIR -- COMMAND`: the single entry point. It runs the command
   through `bashy oci` in the locked image, with Go caches in a named volume on
   the runner, so nothing is downloaded twice.
 - `build.sh`: builds the chain (on a gate runner, never the dev box).
+
+## Preflight
+
+Build the repository's preflight tool while preparing the runner:
+
+```sh
+go build -o bin/bashy-build-preflight ./tools/bashy-build/preflight
+```
+
+`build.sh roll`, `scripts/dist.sh`, and `fixedpoint-offline.sh --container`
+require a passing preflight. The wrapper scripts use the binary above by
+default. Set `BASHY_BUILD_PREFLIGHT` to its absolute path if it is staged
+elsewhere. For a staged dist run through `run.sh`, set
+`BASHY_BUILD_PREFLIGHT_MODE=dist`.
+
+Use the runner's scrubbed PATH with only Bashy and its pinned OCI engine.
+Prepare the locked image and `BASHY_BUILD_CACHE_VOLUME` before running. The
+cache needs the Go modules for the selected lane, including nested tools and
+adapters. Dist also needs the pinned nFPM in the volume's `dist-tools` directory.
+For a roll, provide `commits.txt` with full `<role>_commit` values for
+`bashy`, `coreutils`, `sh` and `readline`. Provide the Go, Python and Zig
+archives through `BASHY_IMAGE_GO_TARBALL`, `BASHY_PYTHON_TARBALL` and
+`BASHY_ZIG_TARBALL` or the corresponding `file://` download mirrors.
+
+Run the preflight independently with
+`bin/bashy-build-preflight -mode roll -source /path/to/prepared/sources`.
+It inventories command arguments with source locations and collects
+prerequisite, applet and smoke failures before returning a single status.
+The smoke uses the locked local image with networking disabled and
+read-only source and module mounts. It queries tool help and runs small
+fixtures for operations such as xz extraction, Git metadata and C linking.
+The minimum free space defaults to 10 GiB per checked filesystem. For an
+inventory-only report, add `-inventory`.
+
+The local tests use fake engines and run with
+`go test ./tools/bashy-build ./tools/bashy-build/preflight`.
 
 ## Rolling chain
 
