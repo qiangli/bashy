@@ -31,6 +31,53 @@ frozen release candidate before the tag.
 
 ## [Unreleased]
 
+## [1.0.0-rc.52] — 2026-12-12
+
+Notes: [docs/releases/v1.0.0-rc.52.md](docs/releases/v1.0.0-rc.52.md).
+
+### Security
+
+- Go 1.27.5, and a new official build image: bashy-based, FROM scratch,
+  pinned Go, Python and Zig, no package manager, built by itself with a
+  byte-identical fixed point and no network; go-jose v4.1.6,
+  golang.org/x/net v0.64.0, pkg/sftp v1.13.13, pion/dtls v3.1.14 (outpost).
+- `vuln-ignore` is empty and the release scan scope is restored (removes
+  the rc.51 waivers).
+
+### Fixed
+
+- `bashy podman` on Linux runs the pinned engine by default
+  (`BASHY_PODMAN_SYSTEM=1` for the host's); its default network avoids a
+  range another engine routes.
+- `bashy fetch -o` is byte-exact; `bashy git submodule update --init` runs
+  natively; `bashy git rev-parse REV:PATH` resolves the path; `bashy tar`
+  supports `-J`/`--xz`.
+- Adapter-built tool shortcuts (`bashy agy`, ...) show their session at once.
+- Bash#: integer division in compiled programs gives an integer, as in the
+  interpreter.
+- `bashy self install` inside another bashy script registers the embedded
+  defaults when the source is offline.
+- `bashy shape verify` runs a declared build that is a bashy script;
+  `bashy shape approve` activates the first candidate of a CLI app
+  registered from source (both rc.51 known limits).
+- An adapter build failure caused by a missing Go names the toolchain and
+  its provisioning command.
+- `bashy shape preview` gives remote callers the app's route address.
+
+### Added
+
+- `bashy shape push --to fork`: propose a reviewed local change upstream.
+- `bashy shape pull` and the member copy lifecycle; members list shared
+  candidates and their approvals reach the owner as requests.
+- The Today starter's shaping contract and build-and-test check.
+- A connect entry for Gemini minis.
+
+### Changed
+
+- `bashy-defaults` says whether registrations came from the source pin or
+  the embedded copy, and names every command skipped offline.
+- `bashy shape autonomy --json` also applies when setting a level.
+
 ## [1.0.0-rc.51] — 2026-12-10
 
 Notes: [docs/releases/v1.0.0-rc.51.md](docs/releases/v1.0.0-rc.51.md).
