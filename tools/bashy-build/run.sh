@@ -20,9 +20,14 @@ shift 2
 
 preflight_mode=${BASHY_BUILD_PREFLIGHT_MODE:-}
 if [ -n "$preflight_mode" ]; then
-  preflight=${BASHY_BUILD_PREFLIGHT:-$here/../../bin/bashy-build-preflight}
-  [ -x "$preflight" ] || fail "missing preflight executable: $preflight (see tools/bashy-build/README.md)"
-  "$preflight" -mode "$preflight_mode" -repo "$here/../.." -lock "$lock" -source "$src" >&2
+  if [ "${BASHY_BUILD_PREFLIGHT:-}" = off ]; then
+    echo "bashy-build run: WARNING: preflight disabled for $preflight_mode by BASHY_BUILD_PREFLIGHT=off" >&2
+    preflight_mode=
+  else
+    preflight=${BASHY_BUILD_PREFLIGHT:-$here/../../bin/bashy-build-preflight}
+    [ -x "$preflight" ] || fail "missing preflight executable: $preflight (see tools/bashy-build/README.md)"
+    "$preflight" -mode "$preflight_mode" -repo "$here/../.." -lock "$lock" -source "$src" >&2
+  fi
 fi
 
 image=$(get image)

@@ -160,7 +160,10 @@ test -d "$BASHY_ADAPTER_CACHE"`)
 					// modules are loaded through their build entry points below.
 					add("dist preload "+mod, prefix+`"$go" mod download`)
 				}
-				verify = "/opt/python/bin/python3 -c " + quote(distVerify) + ` "$go" ` + quote(c.distSourceDir(sources, "bashy"))
+				verifySource := "/tmp/bashy-dist-verify.go"
+				verify = "printf '%s' " + quote(distVerifySource) + " >" + quote(verifySource) + "\n" +
+					`cd ` + quote(c.distSourceDir(sources, "bashy")) + "\n" + moduleEnv +
+					`"$go" run -mod=readonly ` + quote(verifySource) + ` "$go" ` + quote(c.distSourceDir(sources, "bashy")) + ` ` + quote(mod)
 			} else {
 				add("module dependencies "+mod, prefix+`"$go" list -mod=readonly -deps ./... >/dev/null`)
 			}
@@ -214,8 +217,11 @@ test -d "$BASHY_ADAPTER_CACHE"`)
 	}
 }
 
-//go:embed dist_verify.py
-var distVerify string
+// distverify is compiled inside the target image because the host preflight
+// binary may be for a different OS or architecture.
+//
+//go:embed distverify/main.go
+var distVerifySource string
 
 func (c config) distSourceDir(sources []sourcePin, role string) string {
 	for _, source := range sources {

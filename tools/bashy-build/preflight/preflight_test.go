@@ -348,9 +348,15 @@ func TestDiskFloorOnWarmReleaseRunner(t *testing.T) {
 }
 
 func TestDistCacheVerificationExemptsOnlyStagedRunnerFiles(t *testing.T) {
-	python, err := exec.LookPath("python3")
+	goBinary, err := exec.LookPath("go")
 	if err != nil {
-		t.Skip("Python is needed to test the image checksum verifier")
+		t.Skip("Go is needed to test the image checksum verifier")
+	}
+	verifier := filepath.Join(t.TempDir(), "distverify")
+	build := exec.Command(goBinary, "build", "-mod=readonly", "-o", verifier, "./distverify")
+	build.Env = append(os.Environ(), "GOWORK=off")
+	if output, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("build dist verifier: %v\n%s", err, output)
 	}
 	cache := t.TempDir()
 	const module = "github.com/qiangli/yoke"
@@ -390,9 +396,9 @@ printf '%s\n%s\n' "$TEST_VERSION" "$TEST_MOD_DIR"
 			if tc.altered {
 				writeFixture(t, source, "module tampered\n", 0644)
 			}
-			cmd := exec.Command(python, "-c", distVerify, fakeGo, "/work/bashy")
+			cmd := exec.Command(verifier, fakeGo, "/work/bashy", dir)
 			cmd.Env = append(os.Environ(), "GOMODCACHE="+cache, "TEST_MODULE="+module,
-				"TEST_VERSION="+version, "TEST_MOD_DIR="+dir, "TEST_EXTRA_ERROR="+tc.extra)
+				"GOWORK=off", "TEST_VERSION="+version, "TEST_MOD_DIR="+dir, "TEST_EXTRA_ERROR="+tc.extra)
 			output, err := cmd.CombinedOutput()
 			if (err == nil) != tc.success || !strings.Contains(string(output), tc.want) {
 				t.Fatalf("verification status %v, output %s", err, output)

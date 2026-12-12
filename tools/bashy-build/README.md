@@ -25,11 +25,17 @@ Build the repository's preflight tool while preparing the runner:
 go build -o bin/bashy-build-preflight ./tools/bashy-build/preflight
 ```
 
-Preflight is opt-in during gate-host qualification. Set
-`BASHY_BUILD_PREFLIGHT_MODE=roll` for `build.sh roll`, `dist` for
-`scripts/dist.sh` or a staged dist run through `run.sh`, and `gate` for
-`fixedpoint-offline.sh --container`. The wrappers use the binary above by
-default. Set `BASHY_BUILD_PREFLIGHT` if it is staged elsewhere.
+`build.sh roll` and the outer `scripts/dist.sh` run preflight before starting
+the release operation. They set `BASHY_BUILD_PREFLIGHT_MODE=roll` and `dist`
+respectively and fail closed if the preflight executable is missing or reports
+any failure. Set `BASHY_BUILD_PREFLIGHT` when the executable is staged
+elsewhere. Other contained lanes can opt in by setting
+`BASHY_BUILD_PREFLIGHT_MODE` (for example, `gate` for
+`fixedpoint-offline.sh --container`).
+
+For an emergency only, `BASHY_BUILD_PREFLIGHT=off` bypasses the mandatory
+check. The driver prints a warning naming the skipped lane so the exception is
+visible in the release log; an empty value does not disable preflight.
 
 Use the runner's scrubbed PATH with only Bashy and its pinned OCI engine.
 Prepare the locked image and `BASHY_BUILD_CACHE_VOLUME` before running. The
@@ -47,9 +53,11 @@ prerequisite, applet and smoke failures before returning a single status.
 The smoke uses the locked local image with networking disabled and
 read-only source and module mounts. The command atlas checks presence, and
 the applet parsers validate the recorded options. Small fixtures exercise
-tar, install, mktemp, Git and C linking. Zig writes to disposable scratch space. Dist checks its
-release tools and the nested Bash command module. It allows only the two
-generated yoke runner files to differ from the Go cache checksum.
+tar, install, mktemp, Git and C linking. Zig writes to disposable scratch
+space. Dist checks its release tools and the nested Bash command module. Its
+in-image Go verifier uses `golang.org/x/mod/sumdb/dirhash.Hash1` and allows
+only the two generated yoke runner files removed by `isolated_modcache` to
+differ from the Go cache checksum.
 
 The default free-space floor is 7 GiB per checked filesystem for a warm dist
 runner and 10 GiB for roll and gate. Set `BASHY_BUILD_MIN_KIB` or pass
@@ -58,7 +66,7 @@ used about 15 GiB of workspace, so size cold runners accordingly. For an
 inventory-only report, add `-inventory`.
 
 The local tests use fake engines and run with
-`go test ./tools/bashy-build ./tools/bashy-build/preflight`.
+`go test ./tools/bashy-build ./tools/bashy-build/preflight/...`.
 
 ## Rolling chain
 

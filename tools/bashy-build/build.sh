@@ -42,7 +42,10 @@ case "$mode" in
     [ $# -eq 3 ] || fail "usage: build.sh roll NEW_VERSION SOURCES_DIR"
     version=$2
     sources=$(CDPATH= cd -P "$3" && pwd) || fail "no sources: $3"
-    if [ -n "${BASHY_BUILD_PREFLIGHT_MODE:-}" ]; then
+    export BASHY_BUILD_PREFLIGHT_MODE=roll
+    if [ "${BASHY_BUILD_PREFLIGHT:-}" = off ]; then
+      echo "bashy-build build: WARNING: preflight disabled for roll by BASHY_BUILD_PREFLIGHT=off" >&2
+    else
       preflight=${BASHY_BUILD_PREFLIGHT:-$here/../../bin/bashy-build-preflight}
       [ -x "$preflight" ] || fail "missing preflight executable: $preflight (see tools/bashy-build/README.md)"
       "$preflight" -mode roll -repo "$here/../.." -lock "$lock" -source "$sources" >&2

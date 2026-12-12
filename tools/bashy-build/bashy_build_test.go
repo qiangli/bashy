@@ -403,15 +403,18 @@ func TestReleaseDriversBlockOnPreflightFailure(t *testing.T) {
 		args []string
 	}{
 		{"roll", []string{"build.sh", "roll", "v1.0.0-test", tmp}},
-		{"dist", []string{"run.sh", tmp, "--", "echo release started"}},
+		{"dist", []string{"../../scripts/dist.sh"}},
 		{"gate", []string{"run.sh", tmp, "--", "echo gate started"}},
 	} {
 		t.Run(tc.mode, func(t *testing.T) {
 			cmd := exec.Command("/bin/sh", tc.args...)
 			cmd.Env = append(os.Environ(),
+				"BASHY=/bin/sh",
 				"BASHY_BUILD_PREFLIGHT="+preflight,
 				"BASHY_BUILD_PREFLIGHT_MODE="+tc.mode,
 				"BASHY_OCI="+engine,
+				"DIST_SOURCE_ROOT="+tmp,
+				"DIST_STAGE=all",
 				"FAKE_OCI_LOG="+engineLog,
 			)
 			out, err := cmd.CombinedOutput()
@@ -425,33 +428,72 @@ func TestReleaseDriversBlockOnPreflightFailure(t *testing.T) {
 	}
 }
 
-func TestReleaseDriversPreflightIsOptIn(t *testing.T) {
+func TestReleaseDriversRequirePreflightByDefault(t *testing.T) {
+	dir := t.TempDir()
+	engine := filepath.Join(dir, "engine")
+	if err := os.WriteFile(engine, []byte("#!/bin/sh\nprintf 'runtime %s\\n' \"$*\" >&2\nexit 17\n"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name string
+		args []string
+	}{
+		{"dist", []string{"../../scripts/dist.sh"}},
+		{"roll", []string{"build.sh", "roll", "v1.0.0-test", dir}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cmd := exec.Command("/bin/sh", tc.args...)
+			cmd.Env = append(os.Environ(), "BASHY=/bin/sh", "BASHY_OCI="+engine, "DIST_SOURCE_ROOT="+dir, "DIST_STAGE=all", "BASHY_BUILD_RUN=0",
+				"BASHY_BUILD_PREFLIGHT_MODE=", "BASHY_BUILD_PREFLIGHT="+filepath.Join(dir, "missing"),
+				"BASHY_GO_TARBALL=", "BASHY_IMAGE_GO_TARBALL=", "BASHY_GO_DL_BASE=")
+			output, err := cmd.CombinedOutput()
+			if err == nil || !strings.Contains(string(output), "missing preflight executable") || strings.Contains(string(output), "runtime ") {
+				t.Fatalf("mandatory preflight did not fail closed: %v\n%s", err, output)
+			}
+		})
+	}
+}
+
+func TestReleaseDriversLogEmergencyPreflightBypass(t *testing.T) {
+	dir := t.TempDir()
+	engine := filepath.Join(dir, "engine")
+	if err := os.WriteFile(engine, []byte("#!/bin/sh\nprintf 'runtime %s\\n' \"$*\" >&2\nexit 17\n"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name, warning string
+		args          []string
+	}{
+		{"dist", "preflight disabled for dist", []string{"../../scripts/dist.sh"}},
+		{"roll", "preflight disabled for roll", []string{"build.sh", "roll", "v1.0.0-test", dir}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cmd := exec.Command("/bin/sh", tc.args...)
+			cmd.Env = append(os.Environ(), "BASHY=/bin/sh", "BASHY_OCI="+engine, "DIST_SOURCE_ROOT="+dir, "DIST_STAGE=all", "BASHY_BUILD_RUN=0",
+				"BASHY_BUILD_PREFLIGHT_MODE=", "BASHY_BUILD_PREFLIGHT=off",
+				"BASHY_GO_TARBALL=", "BASHY_IMAGE_GO_TARBALL=", "BASHY_GO_DL_BASE=")
+			output, err := cmd.CombinedOutput()
+			if err == nil || !strings.Contains(string(output), "WARNING: "+tc.warning) ||
+				!strings.Contains(string(output), "locked image") || strings.Contains(string(output), "missing preflight executable") {
+				t.Fatalf("emergency bypass was not logged and honored: %v\n%s", err, output)
+			}
+		})
+	}
+}
+
+func TestFixedPointPreflightRemainsCallerSelected(t *testing.T) {
 	dir := t.TempDir()
 	bashy := filepath.Join(dir, "bashy")
 	if err := os.WriteFile(bashy, []byte("#!/bin/sh\nprintf 'runtime %s\\n' \"$*\" >&2\nexit 17\n"), 0755); err != nil {
 		t.Fatal(err)
 	}
-	// Reaching the fake runtime with a missing preflight binary proves the
-	// outer wrappers did not silently enable preflight.
-	for _, tc := range []struct {
-		file, want string
-		args       []string
-	}{
-		{"../../scripts/dist.sh", "run.sh", nil},
-		{"fixedpoint-offline.sh", "run.sh", []string{"--container", "--source", "../.."}},
-		{"build.sh", "run.sh", []string{"roll", "v1.0.0-test", dir}},
-	} {
-		t.Run(tc.file, func(t *testing.T) {
-			cmd := exec.Command("/bin/sh", append([]string{tc.file}, tc.args...)...)
-			cmd.Env = append(os.Environ(), "BASHY="+bashy, "DIST_SOURCE_ROOT="+dir, "DIST_STAGE=all", "BASHY_BUILD_RUN=0",
-				"BASHY_BUILD_PREFLIGHT_MODE=", "BASHY_BUILD_PREFLIGHT="+filepath.Join(dir, "missing"),
-				"BASHY_GO_TARBALL=", "BASHY_IMAGE_GO_TARBALL=", "BASHY_GO_DL_BASE=")
-			output, err := cmd.CombinedOutput()
-			var exit *exec.ExitError
-			if !errors.As(err, &exit) || exit.ExitCode() != 17 ||
-				!strings.Contains(string(output), "runtime ") || !strings.Contains(string(output), tc.want) {
-				t.Fatalf("expected the runtime with preflight disabled: %v\n%s", err, output)
-			}
-		})
+	cmd := exec.Command("/bin/sh", "fixedpoint-offline.sh", "--container", "--source", "../..")
+	cmd.Env = append(os.Environ(), "BASHY="+bashy, "BASHY_BUILD_PREFLIGHT_MODE=",
+		"BASHY_BUILD_PREFLIGHT="+filepath.Join(dir, "missing"))
+	output, err := cmd.CombinedOutput()
+	var exit *exec.ExitError
+	if !errors.As(err, &exit) || exit.ExitCode() != 17 ||
+		!strings.Contains(string(output), "runtime ") || !strings.Contains(string(output), "run.sh") {
+		t.Fatalf("fixed-point lane unexpectedly enabled preflight: %v\n%s", err, output)
 	}
 }
