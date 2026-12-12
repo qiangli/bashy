@@ -29,10 +29,10 @@ judged, never trusted.
 
 Deciding whether to use it, or which part of it is for you: [docs/why-bashy.md](why-bashy.md).
 
-The shell and userland are Go. Release builds use `CGO_ENABLED=0` on Linux,
-macOS and Windows; inherited ignored signals are preserved by bashy's product
-runtime build, not by C. The Linux `bashy` still loads glibc dynamically for its
-locale gate. See [build evidence](public-claims-evidence.md).
+The `bashy` release binary builds with `CGO_ENABLED=0` on Linux, macOS and
+Windows. Its Go runtime overlay preserves inherited ignored signals. The Linux
+binary loads glibc dynamically for its locale gate. See the
+[build evidence](public-claims-evidence.md#build-linkage-and-versions).
 
 ## Software Shaping: make your tools fit you
 

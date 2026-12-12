@@ -67,6 +67,11 @@ curl -fsSL https://dhnt.io/install.sh | sh -s -- --no-service                   
 
 Tarballs, packages, from source, offline image: **[docs/install.md](docs/install.md)**.
 
+The macOS (Darwin) `bashy` release build uses `CGO_ENABLED=0` and a Go runtime
+overlay that preserves inherited ignored signals. The native Darwin archive
+also includes separate C launchers for `bash` and `sh`. See the
+[build evidence](docs/public-claims-evidence.md#build-linkage-and-versions).
+
 **Three ways in**, by who you are:
 
 - **Only a browser or a phone?** Someone with bashy runs `bashy share qr URL`; you scan it and open the app page ([kb](docs/kb/pages/share-an-app-page-with-a-phone-or-browser-user-share-qr.md)).

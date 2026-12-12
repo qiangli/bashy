@@ -92,11 +92,13 @@ RC checkout so a pin change cannot silently preserve a stale published count.
 
 ## Build linkage and versions
 
-The shell and userland are Go. [`.goreleaser.yaml`](../.goreleaser.yaml) uses
-`CGO_ENABLED=0` for Linux/Windows builds. The native Darwin job in
-[release.yml](../.github/workflows/release.yml) invokes
-[`build-native-darwin-release.sh`](../scripts/build-native-darwin-release.sh),
-which also builds **`cmd/bashy` with `CGO_ENABLED=0`**. No release links C.
+The local [release builder](../scripts/dist.py) sets `CGO_ENABLED=0` and
+builds `cmd/bashy` through [`build-bashy-artifact.sh`](../scripts/build-bashy-artifact.sh).
+The [native Darwin builder](../scripts/build-native-darwin-release.sh) also
+builds **`cmd/bashy` with `CGO_ENABLED=0`**. It compiles separate C launchers
+for the standalone `bash` and `sh` products and packages them alongside their
+Go executables. The [publish workflow](../.github/workflows/release.yml)
+verifies and publishes the reviewed artifacts.
 
 A POSIX shell must remember signals its parent ignored, but the Go runtime
 replaces most inherited `SIG_IGN` dispositions before `main`. Its `initsig`
@@ -112,9 +114,9 @@ has no `/proc/self/mem`, so the Linux ELF symbol reader cannot work there.
 
 [`tools/elfaudit/main.go`](../tools/elfaudit/main.go) rejects a Darwin `bashy`
 built without the product runtime snapshot, and a Linux `bashy` without the
-`runtime.fwdSig` ELF symbol that non-product builds fall back to. Neither path
-uses the optional local `native/siglaunch.c.in` launcher or Bash's test-fixture
-C helpers. FIPS selects the Go cryptographic module and does not change linkage.
+`runtime.fwdSig` ELF symbol that non-product builds fall back to. Both paths
+read the snapshot from the Go runtime. FIPS selects the Go cryptographic
+module and does not change linkage.
 
 The Linux `bashy` is not fully static even with `CGO_ENABLED=0`: the locale
 gate loads glibc dynamically through purego. The `bashy self image` artifact is
