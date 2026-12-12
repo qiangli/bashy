@@ -52,15 +52,18 @@ class LinuxPackageContractTest(unittest.TestCase):
 
 
 class PublicReleaseClaimsTest(unittest.TestCase):
-    def test_readme_distinguishes_darwin_release_from_cgo_free_builds(self):
+    def test_readme_describes_cgo_free_darwin_bashy_release(self):
         readme = (ROOT / "README.md").read_text()
         darwin = (ROOT / "scripts/build-native-darwin-release.sh").read_text()
-        self.assertIn("CGO_ENABLED=0", darwin)
+        self.assertRegex(
+            darwin,
+            r"(?m)^CGO_ENABLED=0 GOOS=darwin [^\n]*scripts/go-product\.sh build [^\n]* \./cmd/bashy$",
+        )
         self.assertNotIn("one static binary — no CGo", readme)
-        # The current builder uses the pinned Go signal overlay; the former
-        # CGO/pre-Go constructor requirement predates this source profile.
-        self.assertIn("scripts/go-product.sh", darwin)
-        self.assertIn("Darwin", readme)
+        self.assertRegex(
+            readme,
+            r"macOS \(Darwin\) `bashy` release build uses\s+`CGO_ENABLED=0`",
+        )
 
     def test_current_yash_claims_link_evidence_instead_of_a_percentage(self):
         for name in ("README.md", "docs/TODO.md", "docs/conformance-statement.md",

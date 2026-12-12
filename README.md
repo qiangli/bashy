@@ -67,6 +67,11 @@ curl -fsSL https://dhnt.io/install.sh | sh -s -- --no-service                   
 
 Tarballs, packages, from source, offline image: **[docs/install.md](docs/install.md)**.
 
+The macOS (Darwin) `bashy` release build uses `CGO_ENABLED=0` and a Go runtime
+overlay that preserves inherited ignored signals. The native Darwin archive
+also includes separate C launchers for `bash` and `sh`. See the
+[build evidence](docs/public-claims-evidence.md#build-linkage-and-versions).
+
 **Three ways in**, by who you are:
 
 - **Only a browser or a phone?** Someone with bashy runs `bashy share qr URL`; you scan it and open the app page ([kb](docs/kb/pages/share-an-app-page-with-a-phone-or-browser-user-share-qr.md)).
@@ -86,6 +91,15 @@ manages for you, and a **tier** is where the work runs.
 | **bash** | Pure-Go GNU Bash 5.3 + coreutils, one binary per platform; `sh` / `--posix` targets POSIX.1-2016 (IEEE 1003.1) | Bash 5.3 suite 86/86 · [POSIX status](docs/vsc-pcts-run-status.md) · [qiangli/bash](https://github.com/qiangli/bash) |
 | **Bash#** | Go with bash: typed Go, fenced Python/TS/Rust/C/C++/C#/Go/Bash/PowerShell islands, contracts, `agentic`. One file is a script *and* a skill, like this page | [bashsharp](https://github.com/bashsharp/bashsharp) · [tour](https://github.com/bashsharp/tour) |
 | **Yoke** | The agentic harness: `--json` everywhere, `dag`, `weave`, `sprint`, `inbox`, `genie`, and **software shaping** | [shaping](examples/shaping/hello-world/README.md) · [qiangli/yoke](https://github.com/qiangli/yoke) |
+
+The [Yash POSIX results](yash-chunks.json) record which shell-only fixtures
+completed. The [measurement notes](docs/public-claims-evidence.md) explain what
+a release candidate needs to measure to establish an assertion pass rate.
+
+Interactive job control uses process groups and controlling-terminal handoff on
+Unix. On Windows, background jobs get real process IDs. The live signal proxy
+requires passing a private descriptor through `os/exec.ExtraFiles`, which
+Windows does not support. See [job carriers](docs/job-carrier.md).
 
 **Pillars (O3): otel · ollama · oci.** **otel** traces and measures every run (`bashy otel`), **ollama** serves local models (`bashy ollama`), and **oci** runs sandboxes (`bashy oci`). bashy manages all three for you. It downloads and checksum-verifies podman and ollama on first use and never bundles them.
 
