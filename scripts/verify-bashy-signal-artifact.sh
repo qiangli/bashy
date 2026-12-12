@@ -18,7 +18,7 @@ case "$artifact" in
 esac
 if (
 	cd "$root"
-	unset GOOS GOARCH CGO_ENABLED
+	unset GOOS GOARCH; export CGO_ENABLED=0
 	go run ./tools/elfaudit --bashy-signal "$artifact" &&
 		scripts/go-tool.sh releaseeligibility "$artifact"
 ); then
