@@ -26,6 +26,14 @@ if [ ! -x "$artifact" ] && [ -x "$binary.real" ]; then
 	artifact=$binary.real
 fi
 
+# A static build of the same version may stand in for a binary this machine
+# cannot load (the Linux release binary needs glibc; the bashy-based build
+# image has none). Say so: it is the same version and the same meet adapter.
+if [ -n "${BASHY_SPA_SMOKE_BINARY:-}" ]; then
+	[ -x "$BASHY_SPA_SMOKE_BINARY" ] || { echo "meet SPA release gate: BASHY_SPA_SMOKE_BINARY=$BASHY_SPA_SMOKE_BINARY is not executable" >&2; exit 1; }
+	echo "meet SPA release gate: $target smoke runs $BASHY_SPA_SMOKE_BINARY (static build of this release) in place of $binary"
+	artifact=$BASHY_SPA_SMOKE_BINARY
+fi
 # Only the native target can be executed on this machine.
 case "$target" in
 *"$(go env GOOS)"*"$(go env GOARCH)"*) ;;

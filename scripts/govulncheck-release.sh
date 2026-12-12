@@ -48,11 +48,14 @@ for dir in "$@"; do
   for tags in "${tags_sets[@]}"; do
   name=$(basename "$mod")${tags:+.$tags}
   report=$out/$name.govulncheck.json
-  tag_args=()
-  [[ -z $tags ]] || tag_args=(-tags "$tags")
+  # Scan what ships: release binaries are pure Go (CGO_ENABLED=0), and with
+  # cgo off podman's image library needs its pure-Go OpenPGP mechanism
+  # (containers_image_openpgp) instead of gpgme's C headers, which the
+  # bashy-based build image does not carry (no package manager, Sprint 227).
+  tag_args=(-tags "containers_image_openpgp${tags:+,$tags}")
   # govulncheck exits 3 when it finds anything; the verdict is rendered below.
   scan_status=0
-  (cd "$dir" && "$bin/govulncheck" -format json ${tag_args[@]+"${tag_args[@]}"} "$target") >"$report" || scan_status=$?
+  (cd "$dir" && CGO_ENABLED=0 "$bin/govulncheck" -format json ${tag_args[@]+"${tag_args[@]}"} "$target") >"$report" || scan_status=$?
   # Exit 3 carries findings; every other nonzero exit is a scanner failure,
   # even when it emitted a config header before failing to load packages.
   if ((scan_status != 0 && scan_status != 3)); then

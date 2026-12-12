@@ -217,7 +217,6 @@ class Dist:
         # bashy-based build image has no node or pnpm, by design (no package
         # manager in the self-build, Sprint 227). The release checks only that
         # each binary embeds the tracked bundle (-spa below).
-        self.run(target + "-spa", [BASHY_EXE, "scripts/verify-meet-spa-release.sh", str(stage / ("bashy" + suffix)), goos + "_" + arch], sources["bashy"], host_env)
         shell_sha = self.inputs["sources"]["bash"]["commit"]
         shell_time = subprocess.check_output([*GIT, "show", "-s", "--format=%cI", shell_sha], cwd=sources["bash"], text=True).strip()
         shell_flags = "-s " + flags.replace(source_sha, shell_sha).replace(runtime_sha, shell_sha).replace(runtime_time, shell_time)
@@ -233,6 +232,14 @@ class Dist:
         self.run(target + "-outpost", ["go", "build", "-mod=readonly", "-trimpath", "-tags", "fb_archives", "-ldflags", outpost_flags, "-o", str(stage / ("outpost" + suffix)), "./cmd/outpost"], sources["outpost"], env)
         if goos == "linux":
             self.run(target + "-scratch", [BASHY_EXE, "scripts/build-bashy-artifact.sh", str(stage / "bashy-scratch"), flags, "bashy_scratch"], sources["bashy"], dict(env, BASHY_EXE="/bashy"))
+        # The SPA runtime smoke runs the native target. The Linux release binary
+        # loads glibc (purego) and the bashy-based build image has none, so on
+        # Linux the smoke runs this release's static scratch build of the same
+        # version: the room is served by the same meet adapter either way.
+        spa_env = dict(host_env)
+        if goos == "linux":
+            spa_env["BASHY_SPA_SMOKE_BINARY"] = str(stage / "bashy-scratch")
+        self.run(target + "-spa", [BASHY_EXE, "scripts/verify-meet-spa-release.sh", str(stage / ("bashy" + suffix)), goos + "_" + arch], sources["bashy"], spa_env)
         if target in self.platforms["otel_platforms"]:
             self.run(target + "-otel", ["go", "build", "-trimpath", "-ldflags=-s -w", "-o", str(stage / ("otel" + suffix)), "./cmd/otel"], sources["yoke"] / "external/otel", env)
         sbom = self.destination / "metadata/sbom"
