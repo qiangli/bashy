@@ -11,7 +11,7 @@ toolchain go1.27.4
 
 // Dependency replaces are not transitive: keep the embedded awk on the same
 // immutable POSIX formatter and ERE-backend fork pinned by coreutils.
-replace github.com/benhoyt/goawk => github.com/qiangli/coreutils/third_party/goawk v0.0.0-20261211212703-e019dbe0186b
+replace github.com/benhoyt/goawk => github.com/qiangli/coreutils/third_party/goawk v0.0.0-20261212010143-50f6f3bc4418
 
 replace github.com/jaegertracing/jaeger => github.com/qiangli/jaeger v0.0.0-20260426223533-5aaa7eb1f040
 
@@ -45,7 +45,7 @@ replace github.com/odvcencio/gotreesitter => github.com/qiangli/gotreesitter v0.
 
 replace modernc.org/sqlite => github.com/qiangli/sqlite v1.50.2-0.20261018085128-5fb52bf328cb
 
-replace github.com/qiangli/ycode/examples/genie v0.0.0 => github.com/qiangli/ycode/examples/genie v0.0.0-20261211224050-9d7fb85e4a68
+replace github.com/qiangli/ycode/examples/genie v0.0.0 => github.com/qiangli/ycode/examples/genie v0.0.0-20261212010516-83f5c7080824
 
 tool (
 	github.com/qiangli/bash/cmd/bash
@@ -80,7 +80,7 @@ replace github.com/mattn/go-runewidth => github.com/qiangli/yoke/external/runewi
 require (
 	github.com/a2aproject/a2a-go/v2 v2.3.1
 	github.com/aymanbagabas/go-pty v0.2.3
-	github.com/bashsharp/bashsharp v0.0.0-20261211220111-468e7995fa1e
+	github.com/bashsharp/bashsharp v0.0.0-20261212010443-9c1365e1b74f
 	github.com/benhoyt/goawk v1.31.0
 	github.com/chromedp/chromedp v0.15.1
 	github.com/creack/pty/v2 v2.0.1
@@ -102,12 +102,12 @@ require (
 	github.com/pkg/sftp v1.13.10
 	github.com/qiangli/bash v0.0.0-20261210225215-4c21dd2585a0
 	github.com/qiangli/bashy/yoke v0.0.0
-	github.com/qiangli/coreutils v0.0.0-20261211212703-e019dbe0186b
-	github.com/qiangli/ycode v0.3.1-dev.0.20261211224050-9d7fb85e4a68
+	github.com/qiangli/coreutils v0.0.0-20261212010143-50f6f3bc4418
+	github.com/qiangli/ycode v0.3.1-dev.0.20261212010516-83f5c7080824
 	github.com/qiangli/ycode/examples/genie v0.0.0
-	github.com/qiangli/yoke v0.0.0-20261211223912-56c406eee2b0
-	github.com/qiangli/yoke/external/otel v0.0.0-20261211223912-56c406eee2b0
-	github.com/qiangli/yoke/pkg/core v0.0.0-20261211223912-56c406eee2b0
+	github.com/qiangli/yoke v0.0.0-20261212010323-d72148dbed8f
+	github.com/qiangli/yoke/external/otel v0.0.0-20261212010323-d72148dbed8f
+	github.com/qiangli/yoke/pkg/core v0.0.0-20261212010323-d72148dbed8f
 	github.com/rjeczalik/notify v0.9.3
 	github.com/spf13/cobra v1.10.2
 	github.com/spf13/pflag v1.0.10
@@ -459,14 +459,14 @@ require (
 	github.com/prometheus/common v0.67.5 // indirect
 	github.com/prometheus/procfs v0.20.1 // indirect
 	github.com/prometheus/statsd_exporter v0.29.0 // indirect
-	github.com/qiangli/bash/cmd v0.0.0-20261121101805-42efe30317c4 // indirect
+	github.com/qiangli/bash/cmd v0.0.0-20261210225215-4c21dd2585a0 // indirect
 	github.com/qiangli/bonsai v0.0.0-20261123172747-32d78887eb27 // indirect
 	github.com/qiangli/gfy v0.0.0-20261121101804-aab4f6fad5be // indirect
-	github.com/qiangli/outpost v0.14.38-0.20261211224047-e7b641d20eba // indirect
+	github.com/qiangli/outpost v0.14.38-0.20261212010448-9f170774f012 // indirect
 	github.com/qiangli/yamux v0.2.0 // indirect
-	github.com/qiangli/yoke/pkg/llmgw v0.0.0-20261211223912-56c406eee2b0 // indirect
-	github.com/qiangli/yoke/pkg/oci v0.0.0-20261211223912-56c406eee2b0 // indirect
-	github.com/qiangli/yoke/pkg/provider v0.0.0-20261211223912-56c406eee2b0 // indirect
+	github.com/qiangli/yoke/pkg/llmgw v0.0.0-20261212010323-d72148dbed8f // indirect
+	github.com/qiangli/yoke/pkg/oci v0.0.0-20261212010323-d72148dbed8f // indirect
+	github.com/qiangli/yoke/pkg/provider v0.0.0-20261212010323-d72148dbed8f // indirect
 	github.com/quic-go/qpack v0.6.0 // indirect
 	github.com/quic-go/quic-go v0.60.0 // indirect
 	github.com/quic-go/webtransport-go v0.11.1 // indirect

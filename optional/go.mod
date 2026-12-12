@@ -52,8 +52,8 @@ require (
 	github.com/pjbgf/sha1cd v0.7.0 // indirect
 	github.com/power-devops/perfstat v0.0.0-20240221224432-82ca36839d55 // indirect
 	github.com/qiangli/gfy v0.0.0-20261121101804-aab4f6fad5be // indirect
-	github.com/qiangli/yoke/pkg/core v0.0.0-20261211223912-56c406eee2b0 // indirect
-	github.com/qiangli/yoke/pkg/provider v0.0.0-20261211223912-56c406eee2b0 // indirect
+	github.com/qiangli/yoke/pkg/core v0.0.0-20261212010323-d72148dbed8f // indirect
+	github.com/qiangli/yoke/pkg/provider v0.0.0-20261212010323-d72148dbed8f // indirect
 	github.com/richardlehane/mscfb v1.0.8 // indirect
 	github.com/richardlehane/msoleps v1.0.6 // indirect
 	github.com/robfig/cron/v3 v3.0.1 // indirect
@@ -114,7 +114,7 @@ require (
 
 // Dependency replaces are not transitive: keep the embedded awk on the same
 // immutable POSIX formatter and ERE-backend fork pinned by coreutils.
-replace github.com/benhoyt/goawk => github.com/qiangli/coreutils/third_party/goawk v0.0.0-20261211212703-e019dbe0186b
+replace github.com/benhoyt/goawk => github.com/qiangli/coreutils/third_party/goawk v0.0.0-20261212010143-50f6f3bc4418
 
 replace github.com/jaegertracing/jaeger => github.com/qiangli/jaeger v0.0.0-20260426223533-5aaa7eb1f040
 
@@ -178,8 +178,8 @@ replace github.com/mattn/go-runewidth => github.com/qiangli/yoke/external/runewi
 require (
 	github.com/qiangli/bash v0.0.0-20261210225215-4c21dd2585a0
 	github.com/qiangli/bashy/custom v0.0.0-00010101000000-000000000000
-	github.com/qiangli/coreutils v0.0.0-20261211212703-e019dbe0186b
-	github.com/qiangli/yoke v0.0.0-20261211223912-56c406eee2b0
+	github.com/qiangli/coreutils v0.0.0-20261212010143-50f6f3bc4418
+	github.com/qiangli/yoke v0.0.0-20261212010323-d72148dbed8f
 	github.com/spf13/cobra v1.10.2
 	github.com/spf13/pflag v1.0.10
 )
@@ -194,4 +194,4 @@ replace github.com/qiangli/bashy/custom => ../custom
 
 // yoke requires yoke/pkg/oci at the zero version through a local replace,
 // which does not reach consumers; pin it like the other yoke modules.
-replace github.com/qiangli/yoke/pkg/oci => github.com/qiangli/yoke/pkg/oci v0.0.0-20261211223912-56c406eee2b0
+replace github.com/qiangli/yoke/pkg/oci => github.com/qiangli/yoke/pkg/oci v0.0.0-20261212010323-d72148dbed8f
