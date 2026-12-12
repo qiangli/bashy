@@ -4,7 +4,7 @@ go 1.27
 
 toolchain go1.27.5
 
-require github.com/qiangli/bashy/examples/desk/kit v0.5.1
+require github.com/qiangli/bashy/examples/desk/kit v0.5.2
 
 require (
 	github.com/alecthomas/chroma/v2 v2.27.0 // indirect

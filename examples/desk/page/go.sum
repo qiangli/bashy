@@ -16,6 +16,8 @@ github.com/microcosm-cc/bluemonday v1.0.27 h1:MpEUotklkwCSLeH+Qdx1VJgNqLlpY2KXwX
 github.com/microcosm-cc/bluemonday v1.0.27/go.mod h1:jFi9vgW+H7c3V0lb6nR74Ib/DIB5OBs92Dimizgw2cA=
 github.com/qiangli/bashy/examples/desk/kit v0.5.1 h1:yQpYl/h/0G73a94SybjfYBNHpxNUfBE7J0wHKV4ydx0=
 github.com/qiangli/bashy/examples/desk/kit v0.5.1/go.mod h1:su+lTUIe8p0MNo8cmSOXRC5r9TLtqJHpnLB5+RgSWpE=
+github.com/qiangli/bashy/examples/desk/kit v0.5.2 h1:iEQkTOR9E/A984BJjrwUs27gd3uvpd5uRkFbOGaAvWc=
+github.com/qiangli/bashy/examples/desk/kit v0.5.2/go.mod h1:PAzbpXjDUqPQP2BK61xQH5IZuRBwBiqY/kMJ5phcF7A=
 github.com/skip2/go-qrcode v0.0.0-20200617195104-da1b6568686e h1:MRM5ITcdelLK2j1vwZ3Je0FKVCfqOLp5zO6trqMLYs0=
 github.com/skip2/go-qrcode v0.0.0-20200617195104-da1b6568686e/go.mod h1:XV66xRDqSt+GTGFMVlhk3ULuV0y9ZmzeVGR4mloJI3M=
 github.com/yuin/goldmark v1.8.2 h1:kEGpgqJXdgbkhcOgBxkC0X0PmoPG1ZyoZ117rDVp4zE=

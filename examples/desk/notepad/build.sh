@@ -1,6 +1,6 @@
 #!/bin/sh
 # Build the notepad reference: compile the Go server/CLI to ./notepad-bin,
-# which the ./notepad launcher runs. Needs Go 1.27.4 on the PATH, writes
+# which the ./notepad launcher runs. Needs Go 1.27.5 on the PATH, writes
 # only inside this folder, needs no network beyond the module cache, and
 # can be run again safely.
 set -eu

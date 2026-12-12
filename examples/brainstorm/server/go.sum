@@ -16,8 +16,12 @@ github.com/microcosm-cc/bluemonday v1.0.27 h1:MpEUotklkwCSLeH+Qdx1VJgNqLlpY2KXwX
 github.com/microcosm-cc/bluemonday v1.0.27/go.mod h1:jFi9vgW+H7c3V0lb6nR74Ib/DIB5OBs92Dimizgw2cA=
 github.com/qiangli/bashy/examples/desk/chart v0.1.6 h1:aKnG4nhbagZzfTEa33ybt/n10jBDPM6FP8Ob04Yt8T4=
 github.com/qiangli/bashy/examples/desk/chart v0.1.6/go.mod h1:ZsuKtiv+IzDpCZf5XNu1/NyyeBlO6R5LRRiV5Omlzmc=
+github.com/qiangli/bashy/examples/desk/chart v0.1.7 h1:kQ1DNpeV1VNtsMQpEct26XI4QtyhF7Sq1C9Xs3QVllE=
+github.com/qiangli/bashy/examples/desk/chart v0.1.7/go.mod h1:FyFGj082TboVRHjrMMubFnjO8N5K4rpKcTJ/GKxO9Tc=
 github.com/qiangli/bashy/examples/desk/kit v0.5.1 h1:yQpYl/h/0G73a94SybjfYBNHpxNUfBE7J0wHKV4ydx0=
 github.com/qiangli/bashy/examples/desk/kit v0.5.1/go.mod h1:su+lTUIe8p0MNo8cmSOXRC5r9TLtqJHpnLB5+RgSWpE=
+github.com/qiangli/bashy/examples/desk/kit v0.5.2 h1:iEQkTOR9E/A984BJjrwUs27gd3uvpd5uRkFbOGaAvWc=
+github.com/qiangli/bashy/examples/desk/kit v0.5.2/go.mod h1:PAzbpXjDUqPQP2BK61xQH5IZuRBwBiqY/kMJ5phcF7A=
 github.com/yuin/goldmark v1.8.2 h1:kEGpgqJXdgbkhcOgBxkC0X0PmoPG1ZyoZ117rDVp4zE=
 github.com/yuin/goldmark v1.8.2/go.mod h1:ip/1k0VRfGynBgxOz0yCqHrbZXhcjxyuS66Brc7iBKg=
 golang.org/x/net v0.64.0 h1:53ifrhEzp+ONK30skBCpjs0ucZyn/eIpWUhqQQjrFNM=
