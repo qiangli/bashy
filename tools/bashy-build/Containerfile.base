@@ -16,7 +16,7 @@ LABEL org.opencontainers.image.title="Bashy OCI base" \
 
 ENV LANG=C.UTF-8 \
     LC_ALL=C.UTF-8 \
-    HOME=/home/builder \
+    HOME=/root \
     BASHY_BIN_CACHE=/var/cache/bashy/bin \
     OTEL_TRACES_EXPORTER=none \
     PATH=/opt/bashy/bin:/usr/local/bin:/usr/bin:/bin
@@ -32,11 +32,12 @@ SHELL ["/bashy", "-c"]
 RUN set -eu; \
     chmod 0755 /bashy; \
     chmod 1777 /tmp; \
-    mkdir -p /var/cache/bashy/bin /home/builder/.cache /work; \
+    mkdir -p /root /var/cache/bashy/bin /home/builder/.cache /work; \
     chown -R 10001:10001 /var/cache/bashy /home/builder /work; \
     /bashy --version >/dev/null; \
     /opt/bashy/bin/chmod --version >/dev/null
 
+ENV HOME=/home/builder
 USER 10001:10001
 WORKDIR /work
 ENTRYPOINT ["/bashy"]

@@ -20,7 +20,11 @@ ARG ZIG_SHA256_AMD64=70e49664a74374b48b51e6f3fdfbf437f6395d42509050588bd49abe52b
 ARG TARGETARCH
 ARG IMAGE_ID=unset
 
+# Root steps run bashy with root's own home, so they never create files in
+# the builder's home (a root-owned ~/.bashy left the builder unable to read
+# its locale and state).
 USER 0:0
+ENV HOME=/root
 SHELL ["/bashy", "-c"]
 
 COPY go.tar.gz python.tar.gz zig.tar.xz /tmp/toolchains/
@@ -69,6 +73,7 @@ RUN set -eu; \
     printf 'ok\n' > /var/cache/bashy/bin/go/"${GO_VERSION}"/.binmgr-tree-complete; \
     chown 10001:10001 /var/cache/bashy/bin/go/"${GO_VERSION}"/.binmgr-tree-complete
 
+ENV HOME=/home/builder
 USER 10001:10001
 WORKDIR /work
 ENTRYPOINT ["/bashy"]
