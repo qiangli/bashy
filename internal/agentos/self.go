@@ -356,13 +356,27 @@ func selfInstallDefaults(bashy string, out io.Writer, run func(name string, arg 
 // fresh machine (the install directory is not on PATH yet), or an older copy on
 // a host that already has one. Point it at the bashy just installed, unless
 // the caller chose one on purpose.
+//
+// An inherited BASHY_SCRIPT_PATH names the caller's own script (set for an
+// adapter, or by `bashy dag`), not bashy-defaults; the script prefers it over
+// $0 to find the embedded defaults, so offline installs from inside a bashy
+// script failed with "no embedded defaults are available". It is dropped.
 func selfDefaultsEnv(env []string, bashy string) []string {
+	out := make([]string, 0, len(env)+1)
+	chosen := false
 	for _, kv := range env {
-		if v, ok := strings.CutPrefix(kv, "BASHY_DEFAULTS_BASHY_BIN="); ok && v != "" {
-			return env
+		if strings.HasPrefix(kv, "BASHY_SCRIPT_PATH=") {
+			continue
 		}
+		if v, ok := strings.CutPrefix(kv, "BASHY_DEFAULTS_BASHY_BIN="); ok && v != "" {
+			chosen = true
+		}
+		out = append(out, kv)
 	}
-	return append(append([]string(nil), env...), "BASHY_DEFAULTS_BASHY_BIN="+bashy)
+	if chosen {
+		return out
+	}
+	return append(out, "BASHY_DEFAULTS_BASHY_BIN="+bashy)
 }
 
 func selfInstallSummary(target string, service bool) string {

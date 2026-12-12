@@ -205,4 +205,8 @@ func TestSelfDefaultsEnv(t *testing.T) {
 	if got := selfDefaultsEnv([]string{"BASHY_DEFAULTS_BASHY_BIN="}, "/b/bashy"); got[len(got)-1] != "BASHY_DEFAULTS_BASHY_BIN=/b/bashy" {
 		t.Fatalf("an empty BASHY_DEFAULTS_BASHY_BIN must not block the installed path: %v", got)
 	}
+	// A caller's script path (an adapter, `bashy dag`) is not bashy-defaults.
+	if got := selfDefaultsEnv([]string{"BASHY_SCRIPT_PATH=/x/dag.bsh", "PATH=/usr/bin"}, "/b/bashy"); len(got) != 2 || got[0] != "PATH=/usr/bin" {
+		t.Fatalf("an inherited BASHY_SCRIPT_PATH must be dropped: %v", got)
+	}
 }
