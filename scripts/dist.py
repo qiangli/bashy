@@ -25,6 +25,35 @@ BASHY_EXE = os.environ.get("BASHY", "bashy")
 # The release scripts run under bashy itself (its coreutils in-process), never
 # a host or strict-POSIX /bin/sh; git is bashy's own too (Sprint 227).
 GIT = [BASHY_EXE, "git"]
+# Roles whose main module Go stamps with vcs.revision (see members()).
+VCS_STAMPED = ("bashy", "bash", "outpost")
+# Go's VCS stamping runs `git status --porcelain` and
+# `git -c log.showsignature=false log -1 --format=%H:%ct`. The build image has
+# no git: bashy git serves both. It refuses the global -c and %ct natively
+# (yoke stories in Sprint 847), so this shim drops that one -c (bashy git never
+# verifies signatures) and composes %ct from %cI.
+GIT_SHIM = """#!{exe}
+PATH=${{BASHY_GIT_SHIM_PATH:?}}
+[ "$1" = -c ] && [ "$2" = log.showsignature=false ] && shift 2
+if [ "$*" = "log -1 --format=%H:%ct" ]; then
+  h=$({exe} git log -1 --format=%H) && t=$({exe} git log -1 --format=%cI) && s=$({exe} date -d "$t" +%s) || exit 1
+  echo "$h:$s"; exit 0
+fi
+exec {exe} git "$@"
+"""
+
+
+def install_git_shim(directory, env):
+    """Put a bashy-served `git` first on env's PATH for Go's VCS stamping."""
+    directory.mkdir(parents=True, exist_ok=True)
+    exe = shutil.which(env.get("BASHY", BASHY_EXE), path=env.get("PATH")) or env.get("BASHY", BASHY_EXE)
+    shim = directory / "git"
+    shim.write_text(GIT_SHIM.format(exe=exe))
+    shim.chmod(0o755)
+    env["BASHY_GIT_SHIM_PATH"] = env["PATH"]
+    env["PATH"] = str(directory) + os.pathsep + env["PATH"]
+    env["PYTHONDONTWRITEBYTECODE"] = "1"
+    return shim
 NFPM_VERSION = "v2.47.0"  # qiangli/goreleaser 7af3788/go.mod, same packaging library.
 SOURCES = {"bashy": "github.com/qiangli/bashy", "bash": "github.com/qiangli/bash",
            "outpost": "github.com/qiangli/outpost", "yoke": "github.com/qiangli/yoke"}
@@ -98,6 +127,8 @@ class Dist:
         self.env = os.environ.copy()
         self.env.update(GOWORK="off", GOTOOLCHAIN="local", CGO_ENABLED="0", GOFLAGS="-p=1",
                         GOMAXPROCS=str(max(1, 8 // jobs)), GOMEMLIMIT="2GiB", BASHY="/bashy")
+        self.work = Path(tempfile.mkdtemp(prefix="dist-", dir=os.environ["GOTMPDIR"]))
+        install_git_shim(self.work / "git-shim", self.env)
         self.tools = ROOT.parent / "build-tools"
         if (self.tools / "bin").is_dir():
             self.env["PATH"] = str(self.tools / "bin") + os.pathsep + self.env["PATH"]
@@ -107,7 +138,6 @@ class Dist:
                 if digest(self.tools / name) != expected:
                     raise ValueError("qualified build-tool hash differs: " + name)
         self.cache = Path(os.environ["GOMODCACHE"])
-        self.work = Path(tempfile.mkdtemp(prefix="dist-", dir=os.environ["GOTMPDIR"]))
         self.logs = destination / "logs"
         self.logs.mkdir(parents=True, exist_ok=True)
 
@@ -173,12 +203,15 @@ class Dist:
         sources = {}
         for role, original in self.sources.items():
             copy = workspace / role
-            # Each target builds in its own copy of the pinned, clean checkout.
-            # The working tree is copied without .git: a git clone per target
-            # (bashy git has no --shared) cost ~30 s each and blew the budget;
-            # git questions go to the original checkout at the same commit.
+            # Each target builds in its own copy of the pinned, clean checkout
+            # (a git clone per target cost ~30 s each: bashy git has no
+            # --shared). The repositories whose binaries ship keep .git so Go
+            # stamps vcs.revision (bashy src fetch reads it); yoke's large
+            # .git stays behind. __pycache__ is never copied: an untracked
+            # file would stamp vcs.modified=true.
             start = time.monotonic()
-            shutil.copytree(original, copy, symlinks=True, ignore=shutil.ignore_patterns(".git"))
+            skip = ("__pycache__",) if role in VCS_STAMPED else (".git", "__pycache__")
+            shutil.copytree(original, copy, symlinks=True, ignore=shutil.ignore_patterns(*skip))
             with self.guard:
                 self.timings.append({"stage": target + "-source-" + role, "elapsed_seconds": round(time.monotonic() - start, 3), "exit_code": 0})
             # Command adapters judge their cached binary stale by file mtime; pin

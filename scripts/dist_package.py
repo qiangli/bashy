@@ -60,16 +60,11 @@ def members(stage, goos, inspect=build_info, expected=None, arch=None):
                     settings[key] = value.strip('"')
             if settings.get("GOOS") != goos or settings.get("GOARCH") != arch:
                 raise ValueError(f"product source/platform differs: {name}")
-            if "vcs.revision" in settings:
-                # Go stamped the checkout's VCS state (a build with git and .git).
-                pinned = settings.get("vcs.revision") == expected[role] and settings.get("vcs.modified") == "false"
-            else:
-                # The bashy-based image has no git binary, so Go records no VCS
-                # stamp, and with -trimpath it does not record -ldflags either.
-                # Every product's linker flags set its full pinned source commit
-                # (cli.buildID / agent.ldCommit), which lands in the binary's
-                # data: require that exact 40-hex string in the executable.
-                pinned = len(expected[role]) == 40 and expected[role].encode() in executable.read_bytes()
+            # Go's VCS stamp is required: bashy src fetch, adapter builds and
+            # every other reader of the release commit take it from
+            # vcs.revision. rc.52-dev shipped without it (no .git in the
+            # build copies) and first-use adapter builds failed on Linux.
+            pinned = settings.get("vcs.revision") == expected[role] and settings.get("vcs.modified") == "false"
             if not pinned:
                 raise ValueError(f"product source/platform differs: {name}")
         result.append(name)

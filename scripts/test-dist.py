@@ -2,6 +2,9 @@
 """Offline release fixtures: independent roles, native pairs and asset envelope."""
 import importlib.util
 import json
+import os
+import shutil
+import subprocess
 from pathlib import Path
 import tarfile
 import tempfile
@@ -158,6 +161,37 @@ class DistFixtures(unittest.TestCase):
         expected["bash"] = "b" * 40
         with self.assertRaisesRegex(ValueError, "source/platform"):
             packaging.members(stage, "linux", info, expected, "amd64")
+
+    def test_requires_go_vcs_stamp(self):
+        expected = {role: "a" * 40 for role in packaging.ROLES}
+        stage = self.stage/"linux/amd64"
+        def unstamped(path):
+            return self.inspect(path) + "\tbuild\tGOOS=linux\n\tbuild\tGOARCH=amd64\n"
+        with self.assertRaisesRegex(ValueError, "source/platform"):
+            packaging.members(stage, "linux", unstamped, expected, "amd64")
+        def modified(path):
+            return self.inspect(path) + "\tbuild\tvcs.revision=" + "a" * 40 + "\n\tbuild\tvcs.modified=true\n\tbuild\tGOOS=linux\n\tbuild\tGOARCH=amd64\n"
+        with self.assertRaisesRegex(ValueError, "source/platform"):
+            packaging.members(stage, "linux", modified, expected, "amd64")
+
+    @unittest.skipUnless(shutil.which("bashy"), "needs bashy on PATH")
+    def test_git_shim_answers_go_vcs_queries(self):
+        repo = self.root / "vcs"
+        repo.mkdir()
+        run = lambda *a: subprocess.run(["bashy", "git", *a], cwd=repo, check=True, capture_output=True, text=True).stdout.strip()
+        run("init", "-q", ".")
+        (repo / "f").write_text("x\n")
+        run("add", "f")
+        run("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "c")
+        head = run("log", "-1", "--format=%H")
+        env = {"PATH": os.environ["PATH"], "BASHY": "bashy", "HOME": str(self.root)}
+        driver.install_git_shim(self.root / "shim", env)
+        git = lambda *a: subprocess.run(["git", *a], cwd=repo, env=env, check=True, capture_output=True, text=True).stdout.strip()
+        stamp = git("-c", "log.showsignature=false", "log", "-1", "--format=%H:%ct")
+        self.assertRegex(stamp, "^" + head + r":\d{10}$")
+        self.assertEqual(git("status", "--porcelain"), "")
+        (repo / "g").write_text("y\n")
+        self.assertIn("g", git("status", "--porcelain"))
 
     def test_runner_profile_excludes_only_unavailable_arm64(self):
         self.assertEqual(set(PLATFORMS)-driver.SIGNED_RUNNERS, {'windows/arm64'})
