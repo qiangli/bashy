@@ -9,12 +9,12 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export GOWORK=off
+# bashy alone: fetch, jq and git are bashy's own (Sprint 227: no curl, no python3).
+bashy_bin=${BASHY:-bashy}
+command -v "$bashy_bin" >/dev/null || { echo "resolve-pinned-siblings: bashy is required (set BASHY to the bashy executable)" >&2; exit 1; }
 info() { GOPROXY=direct GOFLAGS=-mod=mod go mod download -json "$1"; }
-field() { python3 -c 'import json,sys
-v=json.load(sys.stdin)
-for k in sys.argv[1:]:
-    v=v.get(k) if isinstance(v,dict) else None
-print(v or "")' "$@"; }
+# field KEY...: the nested JSON string at KEY.KEY..., or empty.
+field() { local path="" k; for k in "$@"; do path="$path.$k"; done; "$bashy_bin" jq -r "$path // \"\""; }
 outpost=$(info github.com/qiangli/outpost)
 yoke=$(info github.com/qiangli/yoke)
 # commit INFO REPO: the full commit a module version names. A cache hit carries
@@ -25,7 +25,7 @@ commit() {
   if [[ -z $c ]]; then
     rev=$(printf '%s' "$1" | field Version | sed -n 's/.*-\([0-9a-f]\{12\}\)$/\1/p')
     [[ -n ${GITHUB_TOKEN:-} ]] && auth=(-H "Authorization: Bearer $GITHUB_TOKEN")
-    c=$(curl -fsSL "${auth[@]}" "https://api.github.com/repos/$2/commits/$rev" | field sha)
+    c=$("$bashy_bin" fetch -f "${auth[@]}" "https://api.github.com/repos/$2/commits/$rev" </dev/null | field sha)
   fi
   printf '%s' "$c"
 }
@@ -44,11 +44,11 @@ fi
 if [[ -e ../yoke ]]; then
   echo "resolve-pinned-siblings: ../yoke exists; leaving it" >&2
 else
-  git clone --quiet --filter=blob:none https://github.com/qiangli/yoke.git ../yoke
-  git -C ../yoke checkout --quiet "$yoke_commit"
+  "$bashy_bin" git clone --quiet https://github.com/qiangli/yoke.git ../yoke </dev/null
+  "$bashy_bin" git -C ../yoke checkout --quiet "$yoke_commit" </dev/null
 fi
 if [[ -f ../yoke/.gitmodules && ( ! -f ../yoke/external/ollama/src/go.mod || ! -f ../yoke/external/podman/src/go.mod ) ]]; then
-  git -C ../yoke submodule update --init external/ollama/src external/podman/src
+  "$bashy_bin" git -C ../yoke submodule update --init external/ollama/src external/podman/src </dev/null
 fi
 if [[ -n ${GITHUB_ENV:-} ]]; then
   { echo "OUTPOST_COMMIT=$outpost_commit"; echo "SHELL_RUNTIME_COMMIT=$shell_runtime"; echo "SHELL_RUNTIME_COMMIT_TIME="; } >> "$GITHUB_ENV"

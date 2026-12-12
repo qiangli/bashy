@@ -27,8 +27,8 @@ check_contents() {
   done
 }
 
-# rpm file lists come from bashy's own header reader (tools/pkglist): no rpm
-# binary and no package manager in the release build (Sprint 227).
+# deb and rpm file lists come from bashy's own reader (tools/pkglist): no
+# dpkg-deb, no rpm and no package manager in the release build (Sprint 227).
 pkglist=$(mktemp -d)/pkglist
 trap 'rm -rf "$(dirname "$pkglist")"' EXIT
 go build -o "$pkglist" ./tools/pkglist
@@ -37,7 +37,7 @@ found=0
 for package in "$dist"/*.deb; do
   [ -f "$package" ] || continue
   found=$((found + 1))
-  check_contents "$package" "$(dpkg-deb --contents "$package")"
+  check_contents "$package" "$("$pkglist" "$package")"
 done
 for package in "$dist"/*.rpm; do
   [ -f "$package" ] || continue

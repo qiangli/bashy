@@ -14,10 +14,10 @@ if [ "${BASHY_BUILD_RUN:-}" = 1 ]; then
   package) set -- --package-only "$@" ;;
   *) echo "DIST_STAGE must be all, build, or package" >&2; exit 2 ;;
  esac
- /usr/bin/python3 "$root/scripts/dist.py" --inputs "$source_root/dist-inputs.json" "$@"
+ python3 "$root/scripts/dist.py" --inputs "$source_root/dist-inputs.json" "$@"
 else
  [ "${DIST_STAGE:-all}" = all ] || { echo "staged signing handoff must run inside the locked image" >&2; exit 2; }
  [ "$#" = 0 ] || { echo "run staged build/package options inside the locked image" >&2; exit 2; }
  export BASHY_BUILD_CPUS=8
- "${BASHY:-bashy}" "$root/tools/bashy-build/run.sh" "$source_root" -- 'cd /work/bashy && DIST_SOURCE_ROOT=/work /usr/bin/dash scripts/dist.sh'
+ "${BASHY:-bashy}" "$root/tools/bashy-build/run.sh" "$source_root" -- 'cd /work/bashy && DIST_SOURCE_ROOT=/work /bin/sh scripts/dist.sh'
 fi

@@ -1,8 +1,11 @@
 package main
 
 import (
+	"archive/tar"
 	"bytes"
+	"compress/gzip"
 	"encoding/binary"
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -75,5 +78,54 @@ func TestListReadsTheFileListFromTheHeader(t *testing.T) {
 func TestListRefusesWhatIsNotAnRPM(t *testing.T) {
 	if _, err := List(strings.NewReader(strings.Repeat("x", 200))); err == nil || !strings.Contains(err.Error(), "not an rpm") {
 		t.Fatalf("err = %v, want a not-an-rpm refusal", err)
+	}
+}
+
+func arMember(name string, body []byte) []byte {
+	var b bytes.Buffer
+	fmt.Fprintf(&b, "%-16s%-12s%-6s%-6s%-8s%-10d`\n", name, "0", "0", "0", "100644", len(body))
+	b.Write(body)
+	if len(body)%2 == 1 {
+		b.WriteByte('\n')
+	}
+	return b.Bytes()
+}
+
+func TestListReadsADebDataTar(t *testing.T) {
+	var tarBuf bytes.Buffer
+	zw := gzip.NewWriter(&tarBuf)
+	tw := tar.NewWriter(zw)
+	for _, name := range []string{"./", "./usr/bin/bashy", "./usr/lib/bashy/bin/sh"} {
+		typ := byte(tar.TypeReg)
+		if strings.HasSuffix(name, "/") {
+			typ = tar.TypeDir
+		}
+		if err := tw.WriteHeader(&tar.Header{Name: name, Typeflag: typ, Mode: 0o755}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tw.Close()
+	zw.Close()
+	var deb bytes.Buffer
+	deb.WriteString("!<arch>\n")
+	deb.Write(arMember("debian-binary", []byte("2.0\n")))
+	deb.Write(arMember("control.tar.gz", []byte("x"))) // odd length: padded
+	deb.Write(arMember("data.tar.gz", tarBuf.Bytes()))
+	got, err := List(&deb)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"./", "./usr/bin/bashy", "./usr/lib/bashy/bin/sh"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("List = %q, want %q", got, want)
+	}
+}
+
+func TestListRefusesAnUnknownDebCompression(t *testing.T) {
+	var deb bytes.Buffer
+	deb.WriteString("!<arch>\n")
+	deb.Write(arMember("data.tar.lz4", []byte("zz")))
+	if _, err := List(&deb); err == nil || !strings.Contains(err.Error(), "unsupported compression") {
+		t.Fatalf("err = %v, want an unsupported-compression refusal", err)
 	}
 }

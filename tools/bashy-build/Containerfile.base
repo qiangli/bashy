@@ -1,13 +1,13 @@
 # syntax=docker/dockerfile:1
-# A rolling bashy-base: the same runtime as tools/bashy-oci/Containerfile, but
-# it takes a bashy binary that was already compiled inside the previous
-# official build image (tools/bashy-build/build.sh roll). That keeps every
-# version strictly built upon the one before it.
-ARG RUNTIME_IMAGE=docker.io/library/ubuntu@sha256:33ceb71981b602c1a7443a53469e4dba065f7503eab3078a2d7a57a2ab987517
-FROM ${RUNTIME_IMAGE}
+# bashy-base: FROM scratch with nothing but bashy (Sprint 227). The root tree
+# is staged by tools/bashy-build/build.sh with bashy itself: /bashy (compiled
+# inside the previous official build image, so every version is built upon
+# the one before it), /bin/sh linked to it, and the builder user's passwd and
+# group entries. No distribution image and no package manager: CA roots, time
+# zones and the userland are built into bashy.
+FROM scratch
 
 ARG VERSION=dev
-ARG APT_SNAPSHOT=20260821T190000Z
 ARG BUILT_WITH=unset
 LABEL org.opencontainers.image.title="Bashy OCI base" \
       org.opencontainers.image.version="${VERSION}" \
@@ -19,27 +19,14 @@ ENV LANG=C.UTF-8 \
     HOME=/home/builder \
     BASHY_BIN_CACHE=/var/cache/bashy/bin \
     OTEL_TRACES_EXPORTER=none \
-    PATH=/opt/bashy/bin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+    PATH=/opt/bashy/bin:/usr/local/bin:/usr/bin:/bin
 
-RUN set -eux; \
-    apt-get update --snapshot "${APT_SNAPSHOT}"; \
-    DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-      ca-certificates locales ncurses-base tzdata; \
-    rm -rf /var/lib/apt/lists/*; \
-    printf '%s\n' 'en_US.UTF-8 UTF-8' > /etc/locale.gen; \
-    locale-gen; \
-    groupadd --gid 10001 builder; \
-    useradd --uid 10001 --gid 10001 --create-home --shell /bin/sh builder; \
-    install -d -o 10001 -g 10001 /var/cache/bashy/bin /home/builder/.cache
+COPY rootfs/ /
 
-COPY --chown=0:0 bashy /bashy
-
-RUN set -eux; \
+RUN set -eu; \
     chmod 0755 /bashy; \
-    install -d /opt/bashy/bin; \
-    ln -s /bashy /usr/local/bin/bashy; \
-    ln -s /bashy /opt/bashy/bin/sh; \
-    test ! /bin/sh -ef /bashy; \
+    chmod 1777 /tmp; \
+    install -d -o 10001 -g 10001 /var/cache/bashy/bin /home/builder /home/builder/.cache /work; \
     /bashy --version >/dev/null
 
 USER 10001:10001

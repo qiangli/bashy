@@ -21,7 +21,9 @@ want=$(sed -n 's/^toolchain \(go[0-9][0-9.]*\)[[:space:]]*$/\1/p' go.mod | head 
 export GOTOOLCHAIN=$want GOWORK=off
 have=$(go env GOVERSION)
 [[ $have == "$want" ]] || { echo "govulncheck-release: toolchain $have, release needs $want" >&2; exit 1; }
-command -v python3 >/dev/null || { echo "govulncheck-release: python3 is required" >&2; exit 1; }
+# bashy alone parses the reports (Sprint 227: no python3).
+bashy_bin=${BASHY:-bashy}
+command -v "$bashy_bin" >/dev/null || { echo "govulncheck-release: bashy is required (set BASHY to the bashy executable)" >&2; exit 1; }
 
 mkdir -p "$out"
 bin=$(mktemp -d)
@@ -34,7 +36,7 @@ status=0
 blocked=0
 for dir in "$@"; do
   if [[ -f $dir/.gitmodules && ( ! -f $dir/external/ollama/src/go.mod || ! -f $dir/external/podman/src/go.mod ) ]]; then
-    git -C "$dir" submodule update --init external/ollama/src external/podman/src
+    "$bashy_bin" git -C "$dir" submodule update --init external/ollama/src external/podman/src </dev/null
   fi
   mod=$(cd "$dir" && go list -m)
   tags_sets=('')
@@ -60,28 +62,14 @@ for dir in "$@"; do
   fi
   # One line per OSV at its most precise level: REACHABLE (a called symbol),
   # package (imported, vulnerable code not called) or module (required only).
-  # Exit 2 means the stream carries no govulncheck config, i.e. no report.
-  python3 - "$report" >"$bin/found" <<'PY' ||
-import json, sys
-dec, text, pos, best, config = json.JSONDecoder(), open(sys.argv[1]).read(), 0, {}, False
-while True:
-    while pos < len(text) and text[pos].isspace():
-        pos += 1
-    if pos == len(text):
-        break
-    msg, pos = dec.raw_decode(text, pos)
-    config = config or "config" in msg
-    f = msg.get("finding")
-    if f:
-        top = (f.get("trace") or [{}])[0]
-        level = 3 if top.get("package") and top.get("function") else 3 if top.get("function") else 2 if top.get("package") else 1
-        if level > best.get(f["osv"], (0, ""))[0]:
-            best[f["osv"]] = (level, top.get("module", ""))
-if not config:
-    sys.exit(2)
-for osv, (level, mod) in sorted(best.items()):
-    print(f"{['', 'module', 'package', 'REACHABLE'][level]}\t{osv}\t{mod}")
-PY
+  # A stream without a govulncheck config object is no report: jq fails.
+  "$bashy_bin" jq -rs '(map(select(has("config"))) | length) as $c
+    | if $c == 0 then error("no govulncheck config in the report") else
+      [ .[] | select(.finding) | .finding | ((.trace // [{}])[0]) as $t
+        | {osv: .osv, level: (if $t.function then 3 elif $t.package then 2 else 1 end), mod: ($t.module // "")} ]
+      | group_by(.osv) | map(sort_by(-.level) | .[0]) | .[]
+      | "\(["", "module", "package", "REACHABLE"][.level])\t\(.osv)\t\(.mod)"
+      end' "$report" </dev/null >"$bin/found" ||
     { echo "$mod: govulncheck produced no report ($report)" >&2; status=1; continue; }
   sort -o "$bin/found" "$bin/found"
   reachable=$(grep -c '^REACHABLE' "$bin/found" || true)

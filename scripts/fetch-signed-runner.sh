@@ -134,8 +134,7 @@ resolve_cosign() {
   bin=$cache_dir/cosign-${host_os}-${host_arch}
   if [ "$host_os" = "windows" ]; then bin="${bin}.exe"; fi
   if [ -f "$bin" ]; then
-    got=$(python3 -c 'import hashlib,sys; print(hashlib.sha256(open(sys.argv[1],"rb").read()).hexdigest())' "$bin") \
-      || die "cannot hash cached cosign"
+    got=$(sha256_of "$bin") || die "cannot hash cached cosign"
     [ "$got" = "$want" ] || rm -f "$bin"
   fi
   if [ ! -f "$bin" ]; then
@@ -144,14 +143,38 @@ resolve_cosign() {
     gh_release_get sigstore/cosign "$ver" "$name" "$bin" \
       || die "cosign download failed"
     chmod +x "$bin" || die "cannot chmod cosign"
-    got=$(python3 -c 'import hashlib,sys; print(hashlib.sha256(open(sys.argv[1],"rb").read()).hexdigest())' "$bin") \
-      || die "cannot hash downloaded cosign"
+    got=$(sha256_of "$bin") || die "cannot hash downloaded cosign"
     [ "$got" = "$want" ] || { rm -f "$bin"; die "downloaded cosign does not match committed pin"; }
   fi
   printf '%s' "$bin"
 }
 
-command -v curl >/dev/null 2>&1 || die "curl is required"
+# Everything below runs on bashy alone (Sprint 227: no curl, no python3).
+bashy_bin=${BASHY:-bashy}
+command -v "$bashy_bin" >/dev/null 2>&1 || die "bashy is required (set BASHY to the bashy executable)"
+
+# sha256_of FILE - hex digest with bashy's sha256sum.
+sha256_of() { "$bashy_bin" sha256sum "$1" </dev/null | cut -d' ' -f1; }
+
+# http_get URL OUT [HEADER [HEADER]] - byte-exact download that fails on
+# HTTP >= 400, tried three times (what curl -fsSL --retry 3 -o OUT did);
+# a file:// URL is copied.
+http_get() {
+  _url=$1; _out=$2; shift 2
+  case $_url in
+    file://*) cp "${_url#file://}" "$_out"; return ;;
+  esac
+  _n=0
+  while [ "$_n" -lt 3 ]; do
+    _n=$((_n + 1))
+    case $# in
+      0) "$bashy_bin" fetch -f --timeout 600s -o "$_out" "$_url" </dev/null 2>/dev/null && return 0 ;;
+      1) "$bashy_bin" fetch -f --timeout 600s -o "$_out" -H "$1" "$_url" </dev/null 2>/dev/null && return 0 ;;
+      *) "$bashy_bin" fetch -f --timeout 600s -o "$_out" -H "$1" -H "$2" "$_url" </dev/null 2>/dev/null && return 0 ;;
+    esac
+  done
+  return 1
+}
 
 # gh_release_get REPO TAG NAME OUT - download one GitHub release asset. The
 # browser download URL is tried first; when GitHub answers it with errors
@@ -159,16 +182,23 @@ command -v curl >/dev/null 2>&1 || die "curl is required"
 # fall back to the release-asset API. Every caller still verifies the bytes
 # against a committed pin or signature, so the route never changes trust.
 gh_release_get() {
-  curl -fsSL --retry 3 -o "$4" "https://github.com/$1/releases/download/$2/$3" && return 0
+  http_get "https://github.com/$1/releases/download/$2/$3" "$4" && return 0
   echo "fetch-signed-runner: download URL failed for $3; trying the release-asset API" >&2
-  _id=$(curl -fsSL --retry 3 ${GITHUB_TOKEN:+-H "Authorization: Bearer $GITHUB_TOKEN"} \
-      "https://api.github.com/repos/$1/releases/tags/$2" |
-    python3 -c 'import json,sys; n=sys.argv[1]; print(next((str(a["id"]) for a in json.load(sys.stdin).get("assets",[]) if a.get("name")==n),""))' "$3") || return 1
+  _rel=$(mktemp "${TMPDIR:-/tmp}/release.XXXXXX") || return 1
+  if [ -n "${GITHUB_TOKEN:-}" ]; then
+    http_get "https://api.github.com/repos/$1/releases/tags/$2" "$_rel" "Authorization: Bearer $GITHUB_TOKEN" || { rm -f "$_rel"; return 1; }
+  else
+    http_get "https://api.github.com/repos/$1/releases/tags/$2" "$_rel" || { rm -f "$_rel"; return 1; }
+  fi
+  _id=$("$bashy_bin" jq -r --arg n "$3" '.assets[]? | select(.name == $n) | .id' "$_rel" </dev/null | head -n 1)
+  rm -f "$_rel"
   [ -n "$_id" ] || return 1
-  curl -fsSL --retry 3 -H 'Accept: application/octet-stream' ${GITHUB_TOKEN:+-H "Authorization: Bearer $GITHUB_TOKEN"} \
-    -o "$4" "https://api.github.com/repos/$1/releases/assets/$_id"
+  if [ -n "${GITHUB_TOKEN:-}" ]; then
+    http_get "https://api.github.com/repos/$1/releases/assets/$_id" "$4" 'Accept: application/octet-stream' "Authorization: Bearer $GITHUB_TOKEN"
+  else
+    http_get "https://api.github.com/repos/$1/releases/assets/$_id" "$4" 'Accept: application/octet-stream'
+  fi
 }
-command -v python3 >/dev/null 2>&1 || die "python3 is required"
 
 cosign=$(resolve_cosign)
 
@@ -177,8 +207,7 @@ root_json=$yoke_dir/pkg/binmgr/sigstore/trusted_root.json
 [ -f "$root_json" ] || die "trusted root missing: $root_json"
 want_root=$(sed -n 's/^.*trustedRootSHA256[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' "$yoke_dir/pkg/binmgr/sigstore.go" | head -n 1)
 [ "${#want_root}" = 64 ] || die "cannot parse trustedRootSHA256"
-got_root=$(python3 -c 'import hashlib,sys; print(hashlib.sha256(open(sys.argv[1],"rb").read()).hexdigest())' "$root_json") \
-  || die "cannot hash trusted root"
+got_root=$(sha256_of "$root_json") || die "cannot hash trusted root"
 [ "$got_root" = "$want_root" ] || die "trusted root does not match committed pin"
 
 stage=$(mktemp -d "${TMPDIR:-/tmp}/signed-runner.XXXXXX") || die "cannot create stage dir"
@@ -189,7 +218,7 @@ fetch() { # $1 = filename
     cp "$cache_dir/${RUNNER_TAG}-$1" "$stage/$1" || die "cannot stage cached $1"
   else
     if [ -n "${RUNNER_BASE_URL:-}" ]; then
-      curl -fsSL --retry 3 -o "$stage/$1" "${base_url}/$1" || die "download failed: $1"
+      http_get "${base_url}/$1" "$stage/$1" || die "download failed: $1 (check RUNNER_BASE_URL and network access)"
     else
       gh_release_get "$RUNNER_REPO" "$RUNNER_TAG" "$1" "$stage/$1" || die "download failed: $1"
     fi
@@ -215,19 +244,8 @@ verify_blob() { # $1 = artifact path, $2 = bundle path
 verify_blob "$stage/$gz" "$stage/${gz}.sigstore.json"
 
 # Hash the FINAL executable bytes and require the yoke pin.
-exe_sha=$(python3 - "$stage/$gz" "$stage/exe" <<'EOF'
-import gzip, hashlib, sys
-with gzip.open(sys.argv[1], 'rb') as f, open(sys.argv[2], 'wb') as out:
-    h = hashlib.sha256()
-    while True:
-        chunk = f.read(1 << 20)
-        if not chunk:
-            break
-        h.update(chunk)
-        out.write(chunk)
-print(h.hexdigest())
-EOF
-) || die "cannot decompress $gz"
+"$bashy_bin" gzip -dc "$stage/$gz" </dev/null > "$stage/exe" || die "cannot decompress $gz"
+exe_sha=$(sha256_of "$stage/exe") || die "cannot hash the decompressed executable"
 [ -s "$stage/exe" ] || die "decompressed executable is empty"
 [ "$exe_sha" = "$pin" ] || die "executable sha256 $exe_sha != pinned $pin"
 

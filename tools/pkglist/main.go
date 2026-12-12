@@ -1,15 +1,23 @@
-// Command pkglist lists the files an .rpm package installs, one absolute path
-// per line, like `rpm -qlp FILE`. It reads only the package headers, so the
-// release check needs no rpm binary and no package manager (Sprint 227).
+// Command pkglist lists the files a Linux package installs, one path per
+// line: an .rpm like `rpm -qlp FILE` (read from the package headers only), a
+// .deb like `dpkg-deb --contents FILE` (the data.tar member names). The
+// release check needs no rpm, dpkg or other package manager (Sprint 227).
 package main
 
 import (
+	"archive/tar"
 	"bufio"
+	"compress/gzip"
 	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
 	"os"
+	"strconv"
+	"strings"
+
+	"github.com/klauspost/compress/zstd"
+	"github.com/ulikunitz/xz"
 )
 
 const (
@@ -110,8 +118,88 @@ func (h header) int32s(tag uint32) ([]uint32, error) {
 	return out, nil
 }
 
-// List returns the installed paths of the rpm read from r.
+// List returns the installed paths of the .rpm or .deb read from r.
 func List(r io.Reader) ([]string, error) {
+	br := bufio.NewReader(r)
+	magic, _ := br.Peek(8)
+	if string(magic) == "!<arch>\n" {
+		return listDeb(br)
+	}
+	return listRPM(br)
+}
+
+// listDeb reads the ar archive and lists the data.tar member's entries.
+func listDeb(r io.Reader) ([]string, error) {
+	var global [8]byte
+	if _, err := io.ReadFull(r, global[:]); err != nil {
+		return nil, fmt.Errorf("read ar magic: %w", err)
+	}
+	for {
+		var hdr [60]byte
+		if _, err := io.ReadFull(r, hdr[:]); err != nil {
+			if errors.Is(err, io.EOF) {
+				return nil, errors.New("deb has no data.tar member")
+			}
+			return nil, fmt.Errorf("read ar member header: %w", err)
+		}
+		name := strings.TrimSuffix(strings.TrimSpace(string(hdr[0:16])), "/")
+		size, err := strconv.ParseInt(strings.TrimSpace(string(hdr[48:58])), 10, 64)
+		if err != nil || size < 0 {
+			return nil, fmt.Errorf("ar member %q: bad size", name)
+		}
+		if strings.HasPrefix(name, "data.tar") {
+			return listTar(name, io.LimitReader(r, size))
+		}
+		if _, err := io.CopyN(io.Discard, r, size+size%2); err != nil {
+			return nil, fmt.Errorf("skip ar member %q: %w", name, err)
+		}
+	}
+}
+
+func listTar(member string, r io.Reader) ([]string, error) {
+	var payload io.Reader
+	switch {
+	case member == "data.tar":
+		payload = r
+	case strings.HasSuffix(member, ".gz"):
+		z, err := gzip.NewReader(r)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", member, err)
+		}
+		defer z.Close()
+		payload = z
+	case strings.HasSuffix(member, ".zst"):
+		z, err := zstd.NewReader(r)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", member, err)
+		}
+		defer z.Close()
+		payload = z
+	case strings.HasSuffix(member, ".xz"):
+		z, err := xz.NewReader(r)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", member, err)
+		}
+		payload = z
+	default:
+		return nil, fmt.Errorf("deb data member %q: unsupported compression (gzip, zstd and xz are read)", member)
+	}
+	var out []string
+	tr := tar.NewReader(payload)
+	for {
+		h, err := tr.Next()
+		if errors.Is(err, io.EOF) {
+			return out, nil
+		}
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", member, err)
+		}
+		out = append(out, h.Name)
+	}
+}
+
+// listRPM returns the installed paths of the rpm read from r.
+func listRPM(r io.Reader) ([]string, error) {
 	var lead [96]byte
 	if _, err := io.ReadFull(r, lead[:]); err != nil {
 		return nil, fmt.Errorf("read rpm lead: %w", err)
@@ -163,7 +251,7 @@ func List(r io.Reader) ([]string, error) {
 
 func main() {
 	if len(os.Args) != 2 {
-		fmt.Fprintln(os.Stderr, "usage: pkglist FILE.rpm   (lists installed paths, like rpm -qlp)")
+		fmt.Fprintln(os.Stderr, "usage: pkglist FILE.rpm|FILE.deb   (lists installed paths, like rpm -qlp / dpkg-deb --contents)")
 		os.Exit(2)
 	}
 	f, err := os.Open(os.Args[1])

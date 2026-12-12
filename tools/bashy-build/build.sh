@@ -48,7 +48,9 @@ esac
 go_version=$(get go_version)
 go_sha256_amd64=$(get go_sha256_amd64)
 go_sha256_arm64=$(get go_sha256_arm64)
-apt_snapshot=$(get apt_snapshot)
+python_version=$(get python_version)
+python_release=$(get python_release)
+python_sha256_amd64=$(get python_sha256_amd64)
 base_image=localhost/bashy-base:$version
 image=localhost/bashy-build:$version-go$go_version
 
@@ -56,7 +58,8 @@ ctx=$(mktemp -d)
 trap 'rm -rf "$ctx"' EXIT
 if [ "$mode" = seed ]; then
   # The start of the chain: a released binary, packaged as it shipped.
-  cp "$binary" "$ctx/bashy"
+  mkdir -p "$ctx/rootfs"
+  cp "$binary" "$ctx/rootfs/bashy"
   built_with=released-binary:sha256:$(sha256_file "$binary")
   previous=
 else
@@ -125,10 +128,54 @@ export PATH=\"\$go_cache/go/bin:/tmp/no-make:\$PATH\"
 cd bashy
 GOWORK=off CGO_ENABLED=0 VERSION='$version' BUILD_ID='$build_id' bashy dag build
 test ! -e bin/bashy.real"
-  cp "$sources/bashy/bin/bashy" "$ctx/bashy"
+  mkdir -p "$ctx/rootfs"
+  cp "$sources/bashy/bin/bashy" "$ctx/rootfs/bashy"
   built_with=$previous_image@$previous_digest
 fi
+# bashy-base is FROM scratch: a root tree holding bashy, /bin/sh linked to it
+# and the builder user (Sprint 227: no distribution image, no package manager).
+mkdir -p "$ctx/rootfs/bin" "$ctx/rootfs/etc" "$ctx/rootfs/tmp" "$ctx/rootfs/opt/bashy/bin" "$ctx/rootfs/usr/bin" "$ctx/rootfs/usr/local/bin"
+ln -s /bashy "$ctx/rootfs/bin/sh"
+ln -s /bashy "$ctx/rootfs/opt/bashy/bin/sh"
+ln -s /bashy "$ctx/rootfs/usr/local/bin/bashy"
+ln -s /bashy "$ctx/rootfs/usr/bin/env"
+# Applets that build scripts call as programs (dist checks for tar on PATH).
+for applet in tar; do ln -s /bashy "$ctx/rootfs/opt/bashy/bin/$applet"; done
+printf 'root:x:0:0:root:/root:/bin/sh\nbuilder:x:10001:10001:builder:/home/builder:/bin/sh\n' > "$ctx/rootfs/etc/passwd"
+printf 'root:x:0:\nbuilder:x:10001:\n' > "$ctx/rootfs/etc/group"
 cp "$here/Containerfile.base" "$ctx/Containerfile"
+
+# The build image's toolchains: pinned in image.lock, downloaded once and
+# verified here, so the image build itself fetches nothing. Pre-seeded
+# tarballs (BASHY_IMAGE_GO_TARBALL, BASHY_PYTHON_TARBALL) or file:// mirrors
+# (BASHY_GO_DL_BASE, BASHY_PYTHON_DL_BASE) serve an offline run.
+tctx=$ctx/toolchains
+mkdir -p "$tctx"
+cp "$here/Containerfile" "$tctx/Containerfile"
+fetch_pinned() { # URL SHA256 OUT [PRESEEDED]
+  if [ -n "${4:-}" ]; then
+    [ -f "$4" ] || fail "missing pre-seeded tarball: $4"
+    cp "$4" "$3"
+  else
+    case $1 in
+      file://*) cp "${1#file://}" "$3" || fail "missing mirrored file: $1" ;;
+      *)
+        [ "${BASHY_OFFLINE:-0}" != 1 ] || fail "BASHY_OFFLINE=1 refuses to download $1; pre-seed it (BASHY_IMAGE_GO_TARBALL / BASHY_PYTHON_TARBALL) or point BASHY_GO_DL_BASE / BASHY_PYTHON_DL_BASE at a file:// mirror"
+        "${BASHY:-bashy}" fetch --fail --timeout 15m --output "$3" "$1" || fail "download failed: $1 (check network access, or pre-seed the tarball)" ;;
+    esac
+  fi
+  got=$(sha256_file "$3")
+  [ "$got" = "$2" ] || fail "$1: sha256 $got, but image.lock pins $2"
+}
+case "${BASHY_GO_ARCH:-$(uname -m)}" in
+  x86_64|amd64) target_arch=amd64; go_sum=$go_sha256_amd64; py_sum=$python_sha256_amd64; py_arch=x86_64 ;;
+  *) fail "the official build image is amd64: no pinned standalone Python for $(uname -m)" ;;
+esac
+image_go_base=${BASHY_GO_DL_BASE:-https://go.dev/dl}
+image_python_base=${BASHY_PYTHON_DL_BASE:-https://github.com/astral-sh/python-build-standalone/releases/download}
+fetch_pinned "$image_go_base/go$go_version.linux-$target_arch.tar.gz" "$go_sum" "$tctx/go.tar.gz" "${BASHY_IMAGE_GO_TARBALL:-}"
+fetch_pinned "$image_python_base/$python_release/cpython-$python_version%2B$python_release-$py_arch-unknown-linux-musl-install_only.tar.gz" "$py_sum" "$tctx/python.tar.gz" "${BASHY_PYTHON_TARBALL:-}"
+
 oci_build_flags=
 oci_run_flags=
 if [ "${BASHY_OFFLINE:-0}" = "1" ]; then
@@ -138,20 +185,21 @@ fi
 # shellcheck disable=SC2086
 $oci build $oci_build_flags -t "$base_image" \
   --build-arg VERSION="$version" \
-  --build-arg APT_SNAPSHOT="$apt_snapshot" \
   --build-arg BUILT_WITH="$built_with" \
   "$ctx"
 
 base_digest=$(digest_of "$base_image")
 # shellcheck disable=SC2086
-$oci build $oci_build_flags -t "$image" -f "$here/Containerfile" \
+$oci build $oci_build_flags -t "$image" -f "$tctx/Containerfile" \
   --build-arg BASE_IMAGE="$base_image@$base_digest" \
-  --build-arg APT_SNAPSHOT="$apt_snapshot" \
   --build-arg GO_VERSION="$go_version" \
-  --build-arg GO_SHA256_AMD64="$(get go_sha256_amd64)" \
-  --build-arg GO_SHA256_ARM64="$(get go_sha256_arm64)" \
+  --build-arg GO_SHA256_AMD64="$go_sha256_amd64" \
+  --build-arg GO_SHA256_ARM64="$go_sha256_arm64" \
+  --build-arg PYTHON_VERSION="$python_version" \
+  --build-arg PYTHON_SHA256_AMD64="$python_sha256_amd64" \
+  --build-arg TARGETARCH="$target_arch" \
   --build-arg IMAGE_ID="$image" \
-  "$here"
+  "$tctx"
 image_digest=$(digest_of "$image")
 # A unique tag per build: a later build reuses $image, and an untagged image
 # cannot be found locally by name@digest, so the lock names this tag.
@@ -160,12 +208,12 @@ $oci tag "$image" "$unique"
 
 # Smoke: the image runs bashy as its shell and has the toolchain.
 # shellcheck disable=SC2086
-$oci run --rm $oci_run_flags "$image@$image_digest" -c 'bashy --version | head -1; go version; cc --version | head -1; test -n "$BASHY_BUILD_IMAGE"'
+$oci run --rm $oci_run_flags "$image@$image_digest" -c 'bashy --version | head -1; go version; python3 --version; test -n "$BASHY_BUILD_IMAGE"'
 
 cat <<EOF
 # image.lock values for $version (commit these):
 bashy_version=$version
-bashy_sha256=$(sha256_file "$ctx/bashy")
+bashy_sha256=$(sha256_file "$ctx/rootfs/bashy")
 previous_version=$previous
 built_with_digest=$built_with
 base_image=$base_image

@@ -45,7 +45,7 @@ replace github.com/odvcencio/gotreesitter => github.com/qiangli/gotreesitter v0.
 
 replace modernc.org/sqlite => github.com/qiangli/sqlite v1.50.2-0.20261018085128-5fb52bf328cb
 
-replace github.com/qiangli/ycode/examples/genie v0.0.0 => github.com/qiangli/ycode/examples/genie v0.0.0-20261212111011-83f23a2d3c46
+replace github.com/qiangli/ycode/examples/genie v0.0.0 => github.com/qiangli/ycode/examples/genie v0.0.0-20261212124632-405d7882f5b8
 
 tool (
 	github.com/qiangli/bash/cmd/bash
@@ -92,6 +92,7 @@ require (
 	github.com/google/jsonschema-go v0.4.3
 	github.com/google/uuid v1.6.0
 	github.com/itchyny/gojq v0.12.19
+	github.com/klauspost/compress v1.20.2
 	github.com/libp2p/go-libp2p v0.48.0
 	github.com/libp2p/go-msgio v0.3.0
 	github.com/modelcontextprotocol/go-sdk v1.8.0
@@ -103,14 +104,15 @@ require (
 	github.com/qiangli/bash v0.0.0-20261212090226-c5a33980dc88
 	github.com/qiangli/bashy/yoke v0.0.0
 	github.com/qiangli/coreutils v0.0.0-20261212090426-53adb2592544
-	github.com/qiangli/ycode v0.3.1-dev.0.20261212111011-83f23a2d3c46
+	github.com/qiangli/ycode v0.3.1-dev.0.20261212124632-405d7882f5b8
 	github.com/qiangli/ycode/examples/genie v0.0.0
-	github.com/qiangli/yoke v0.0.0-20261212105044-ec001597e8bf
-	github.com/qiangli/yoke/external/otel v0.0.0-20261212105044-ec001597e8bf
-	github.com/qiangli/yoke/pkg/core v0.0.0-20261212105044-ec001597e8bf
+	github.com/qiangli/yoke v0.0.0-20261212124518-3cbc477a5eb0
+	github.com/qiangli/yoke/external/otel v0.0.0-20261212124518-3cbc477a5eb0
+	github.com/qiangli/yoke/pkg/core v0.0.0-20261212124518-3cbc477a5eb0
 	github.com/rjeczalik/notify v0.9.3
 	github.com/spf13/cobra v1.10.2
 	github.com/spf13/pflag v1.0.10
+	github.com/ulikunitz/xz v0.5.16
 	go.opentelemetry.io/otel v1.47.0
 	go.opentelemetry.io/otel/sdk v1.47.0
 	go.opentelemetry.io/otel/trace v1.47.0
@@ -347,7 +349,6 @@ require (
 	github.com/jinzhu/copier v0.4.0 // indirect
 	github.com/json-iterator/go v1.1.12 // indirect
 	github.com/kevinburke/ssh_config v1.6.0 // indirect
-	github.com/klauspost/compress v1.20.2 // indirect
 	github.com/klauspost/cpuid/v2 v2.4.0 // indirect
 	github.com/klauspost/pgzip v1.2.6 // indirect
 	github.com/klauspost/reedsolomon v1.12.0 // indirect
@@ -463,11 +464,11 @@ require (
 	github.com/qiangli/bash/cmd v0.0.0-20261210225215-4c21dd2585a0 // indirect
 	github.com/qiangli/bonsai v0.0.0-20261123172747-32d78887eb27 // indirect
 	github.com/qiangli/gfy v0.0.0-20261121101804-aab4f6fad5be // indirect
-	github.com/qiangli/outpost v0.14.38-0.20261212110958-dc3b84031407 // indirect
+	github.com/qiangli/outpost v0.14.38-0.20261212124626-1b988feffddc // indirect
 	github.com/qiangli/yamux v0.2.0 // indirect
-	github.com/qiangli/yoke/pkg/llmgw v0.0.0-20261212105044-ec001597e8bf // indirect
-	github.com/qiangli/yoke/pkg/oci v0.0.0-20261212105044-ec001597e8bf // indirect
-	github.com/qiangli/yoke/pkg/provider v0.0.0-20261212105044-ec001597e8bf // indirect
+	github.com/qiangli/yoke/pkg/llmgw v0.0.0-20261212124518-3cbc477a5eb0 // indirect
+	github.com/qiangli/yoke/pkg/oci v0.0.0-20261212124518-3cbc477a5eb0 // indirect
+	github.com/qiangli/yoke/pkg/provider v0.0.0-20261212124518-3cbc477a5eb0 // indirect
 	github.com/quic-go/qpack v0.6.0 // indirect
 	github.com/quic-go/quic-go v0.60.0 // indirect
 	github.com/quic-go/webtransport-go v0.11.1 // indirect
@@ -521,7 +522,6 @@ require (
 	github.com/twpayne/go-geom v1.6.1 // indirect
 	github.com/u-root/u-root v0.16.0 // indirect
 	github.com/ugorji/go/codec v1.3.2 // indirect
-	github.com/ulikunitz/xz v0.5.16 // indirect
 	github.com/vbatts/tar-split v0.12.3 // indirect
 	github.com/vbauerster/cupwriter v0.0.4 // indirect
 	github.com/vbauerster/mpb/v8 v8.14.0 // indirect

@@ -46,7 +46,8 @@ $oci volume exists "$volume" 2>/dev/null || $oci volume create "$volume" >/dev/n
 # every test process got it (a background terminal read then fails with EIO
 # instead of stopping; bashy internal/cli job-control tests failed). dash
 # starts the commands it forks with an empty mask (measured), so it forks
-# bashy rather than exec-ing it: an exec keeps the blocked mask. Its exit
+# bashy rather than exec-ing it (the entrypoint is /bin/sh: dash in images
+# built before Sprint 227, bashy itself in the bashy-based image): an exec keeps the blocked mask. Its exit
 # status is bashy's. Both go away when bashy reaps as PID 1 (Sprint 653 R9).
 user_cmd="$*"
 set -- --rm --init \
@@ -73,7 +74,7 @@ if [ -n "${BASHY_BUILD_CPUS:-}" ]; then
   set -- "$@" --cpus "$BASHY_BUILD_CPUS" -e "GOFLAGS=-p=$BASHY_BUILD_CPUS"
 fi
 set -- "$@" \
-  --entrypoint /usr/bin/dash \
+  --entrypoint /bin/sh \
   "$ref" -c '/bashy -c "$1"' dash \
   'mkdir -p "$GOMODCACHE" "$GOCACHE" "$GOTMPDIR" ${BASHY_ADAPTER_CACHE:+"$BASHY_ADAPTER_CACHE"} && '"$user_cmd"
 exec $oci run "$@"

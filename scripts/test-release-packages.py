@@ -36,7 +36,7 @@ class LinuxPackageContractTest(unittest.TestCase):
         workflow = (ROOT / ".github/workflows/release.yml").read_text()
         self.assertIn("scripts/verify-linux-packages.sh", (ROOT / "scripts/dist.py").read_text())
         verifier = (ROOT / "scripts/verify-linux-packages.sh").read_text()
-        for command in ("dpkg-deb --contents", "./tools/pkglist", "tar -tzf"):
+        for command in ("./tools/pkglist", '"$pkglist" "$package"', "tar -tzf"):
             self.assertIn(command, verifier)
         for binary in ("bashy", "bash", "sh", "outpost"):
             self.assertIn(f"usr/lib/bashy/bin/{binary}", verifier)

@@ -59,7 +59,8 @@ body=$state_dir/index.html
 ready=false
 i=0
 while [ "$i" -lt 150 ]; do
-	if curl -fsS "http://127.0.0.1:$port/" >"$body" 2>/dev/null; then
+	# bashy's own fetch (Sprint 227: no curl in the build image).
+	if "${BASHY:-bashy}" fetch -f --timeout 2s -o "$body" "http://127.0.0.1:$port/" </dev/null >/dev/null 2>&1; then
 		ready=true
 		break
 	fi
