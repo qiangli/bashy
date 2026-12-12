@@ -31,6 +31,14 @@ sha256_file() {
 }
 
 mode=${1:-}
+# Sealed build: no network in any container (BASHY_BUILD_OFFLINE=1; the older
+# BASHY_OFFLINE=1 spelling still selects it). The host's own bashy is not
+# sealed by this switch: it stages the pre-seeded inputs.
+sealed=0
+if [ "${BASHY_BUILD_OFFLINE:-0}" = 1 ] || [ "${BASHY_OFFLINE:-0}" = 1 ]; then
+  sealed=1
+  export BASHY_BUILD_OFFLINE=1
+fi
 case "$mode" in
   seed)
     [ $# -eq 3 ] || fail "usage: build.sh seed VERSION BINARY"
@@ -94,15 +102,19 @@ else
   # the older Go SDK; stage the checksum-locked go_version SDK into binmgr's
   # tree cache so `bashy go` inside the builder uses the locked target SDK.
   go_dl_base=${BASHY_GO_DL_BASE:-https://go.dev/dl}
-  if [ "${BASHY_OFFLINE:-0}" = "1" ]; then
-    export BASHY_BUILD_OFFLINE=1
-  fi
   "${BASHY:-bashy}" "$here/run.sh" "$sources" -- "set -eu
 mkdir -p /tmp/no-make
 printf '#!/bin/sh\necho bashy self-build must not call make >&2\nexit 127\n' > /tmp/no-make/make
 chmod +x /tmp/no-make/make
 cp /tmp/no-make/make /tmp/no-make/gmake
-go_cache=\${BASHY_BIN_CACHE:-/var/cache/bashy/bin}/go/$go_version
+# The image's own bin cache is root-owned; stage the target SDK in the
+# writable cache volume and point bashy's managed Go at it.
+bin_cache=\${BASHY_BIN_CACHE:-/var/cache/bashy/bin}
+if ! mkdir -p \"\$bin_cache/go\" 2>/dev/null || [ ! -w \"\$bin_cache/go\" ]; then
+  bin_cache=/var/cache/bashy-build/bin
+fi
+export BASHY_BIN_CACHE=\$bin_cache
+go_cache=\$BASHY_BIN_CACHE/go/$go_version
 if [ ! -x \"\$go_cache/go/bin/go\" ] || [ ! -f \"\$go_cache/.binmgr-tree-complete\" ]; then
   case \"\$(uname -m)\" in
     x86_64|amd64) arch=amd64; sum='$go_sha256_amd64' ;;
@@ -166,7 +178,7 @@ fetch_pinned() { # URL SHA256 OUT [PRESEEDED]
     case $1 in
       file://*) cp "${1#file://}" "$3" || fail "missing mirrored file: $1" ;;
       *)
-        [ "${BASHY_OFFLINE:-0}" != 1 ] || fail "BASHY_OFFLINE=1 refuses to download $1; pre-seed it (BASHY_IMAGE_GO_TARBALL / BASHY_PYTHON_TARBALL / BASHY_ZIG_TARBALL) or point BASHY_GO_DL_BASE / BASHY_PYTHON_DL_BASE at a file:// mirror"
+        [ "$sealed" != 1 ] || fail "a sealed build refuses to download $1; pre-seed it (BASHY_IMAGE_GO_TARBALL / BASHY_PYTHON_TARBALL / BASHY_ZIG_TARBALL) or point BASHY_GO_DL_BASE / BASHY_PYTHON_DL_BASE at a file:// mirror"
         "${BASHY:-bashy}" fetch --fail --timeout 15m --output "$3" "$1" || fail "download failed: $1 (check network access, or pre-seed the tarball)" ;;
     esac
   fi
@@ -186,7 +198,7 @@ fetch_pinned "$image_zig_base/$zig_version/zig-$py_arch-linux-$zig_version.tar.x
 
 oci_build_flags=
 oci_run_flags=
-if [ "${BASHY_OFFLINE:-0}" = "1" ]; then
+if [ "$sealed" = 1 ]; then
   oci_build_flags="--pull=never --network=none"
   oci_run_flags="--network=none"
 fi
