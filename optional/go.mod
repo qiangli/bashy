@@ -52,8 +52,8 @@ require (
 	github.com/pjbgf/sha1cd v0.7.0 // indirect
 	github.com/power-devops/perfstat v0.0.0-20240221224432-82ca36839d55 // indirect
 	github.com/qiangli/gfy v0.0.0-20261121101804-aab4f6fad5be // indirect
-	github.com/qiangli/yoke/pkg/core v0.0.0-20261212070720-3816f30f2a10 // indirect
-	github.com/qiangli/yoke/pkg/provider v0.0.0-20261212070720-3816f30f2a10 // indirect
+	github.com/qiangli/yoke/pkg/core v0.0.0-20261212084534-6d2210ae3474 // indirect
+	github.com/qiangli/yoke/pkg/provider v0.0.0-20261212084534-6d2210ae3474 // indirect
 	github.com/richardlehane/mscfb v1.0.8 // indirect
 	github.com/richardlehane/msoleps v1.0.6 // indirect
 	github.com/robfig/cron/v3 v3.0.1 // indirect
@@ -179,7 +179,7 @@ require (
 	github.com/qiangli/bash v0.0.0-20261212070055-2c5cfdd56ce2
 	github.com/qiangli/bashy/custom v0.0.0-00010101000000-000000000000
 	github.com/qiangli/coreutils v0.0.0-20261212070601-82cebc5bab0d
-	github.com/qiangli/yoke v0.0.0-20261212070720-3816f30f2a10
+	github.com/qiangli/yoke v0.0.0-20261212084534-6d2210ae3474
 	github.com/spf13/cobra v1.10.2
 	github.com/spf13/pflag v1.0.10
 )
@@ -194,4 +194,4 @@ replace github.com/qiangli/bashy/custom => ../custom
 
 // yoke requires yoke/pkg/oci at the zero version through a local replace,
 // which does not reach consumers; pin it like the other yoke modules.
-replace github.com/qiangli/yoke/pkg/oci => github.com/qiangli/yoke/pkg/oci v0.0.0-20261212070720-3816f30f2a10
+replace github.com/qiangli/yoke/pkg/oci => github.com/qiangli/yoke/pkg/oci v0.0.0-20261212084534-6d2210ae3474
