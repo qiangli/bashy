@@ -158,15 +158,17 @@ ln -s /bashy "$ctx/rootfs/bin/sh"
 ln -s /bashy "$ctx/rootfs/opt/bashy/bin/sh"
 ln -s /bashy "$ctx/rootfs/usr/local/bin/bashy"
 ln -s /bashy "$ctx/rootfs/usr/bin/env"
-# Every coreutils applet bashy ships for Linux, linked as a program (bashy
-# invoked as sh is the plain shell; scripts it runs find these on PATH). The
-# list is bashy's own command atlas, read here on the host.
+# Every command bashy ships for Linux, linked as a program: bashy invoked as
+# sh is the strict POSIX shell, which runs a regular built-in (echo, pwd, ...)
+# only when the name is also found on PATH, and has no coreutils of its own.
+# The list is bashy's own command atlas (coreutils applets and the shell's
+# built-ins), read here on the host.
 "${BASHY:-bashy}" commands --view shipped --os linux --json </dev/null \
-  | "${BASHY:-bashy}" jq -r '.commands[] | select(.dispatch_class == "coreutils") | .name' \
+  | "${BASHY:-bashy}" jq -r '.commands[] | select(.dispatch_class == "coreutils" or .dispatch_class == "builtin") | .name' \
   | while read -r applet; do
       [ -e "$ctx/rootfs/opt/bashy/bin/$applet" ] || ln -s /bashy "$ctx/rootfs/opt/bashy/bin/$applet"
     done
-[ -L "$ctx/rootfs/opt/bashy/bin/chmod" ] || fail "applet links were not staged (bashy commands --view shipped --os linux)"
+[ -L "$ctx/rootfs/opt/bashy/bin/chmod" ] && [ -L "$ctx/rootfs/opt/bashy/bin/pwd" ] || fail "applet links were not staged (bashy commands --view shipped --os linux)"
 printf 'root:x:0:0:root:/root:/bin/sh\nbuilder:x:10001:10001:builder:/home/builder:/bin/sh\n' > "$ctx/rootfs/etc/passwd"
 printf 'root:x:0:\nbuilder:x:10001:\n' > "$ctx/rootfs/etc/group"
 cp "$here/Containerfile.base" "$ctx/Containerfile"
