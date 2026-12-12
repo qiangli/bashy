@@ -38,8 +38,7 @@ import (
 // paid once; `bashy check --prepare` pays it ahead of a run.
 var islandToolchains = map[string]func(ctx context.Context) (argv []string, why string, err error){
 	"go": func(ctx context.Context) ([]string, string, error) {
-		bin, _, err := gotoolchain.Ensure(ctx, "")
-		return single(bin, "selected provisioned go "+gotoolchain.DefaultVersion, err)
+		return provisionedGo(ctx, gotoolchain.Ensure)
 	},
 	"cc": provisionedCC,
 	// rustc's -C linker= takes one program: a wrapper over zig cc.
@@ -71,6 +70,24 @@ var islandToolchains = map[string]func(ctx context.Context) (argv []string, why 
 		return single(bin, "selected provisioned rustc ("+rust.DefaultToolchain+")", err)
 	},
 	"pwsh": provisionedPwsh,
+}
+
+// provisionedGo answers the "go" row and pins GOROOT to the managed
+// toolchain's root. The resolver protocol carries argv but not environment,
+// and the go command consults an inherited GOROOT before its own location:
+// a caller's GOROOT naming another release (`go test` exports its own) made
+// the managed driver run that release's compiler ("compile: version go1.27.5
+// does not match go tool version go1.27.4"). As with the pwsh row, the pin is
+// set on the process before the island snapshots its child environment.
+func provisionedGo(ctx context.Context, ensure func(context.Context, string) (string, string, error)) ([]string, string, error) {
+	bin, goroot, err := ensure(ctx, "")
+	if err != nil {
+		return nil, "", err
+	}
+	if goroot != "" {
+		_ = os.Setenv("GOROOT", goroot)
+	}
+	return single(bin, "selected provisioned go "+gotoolchain.DefaultVersion, nil)
 }
 
 func provisionedCC(ctx context.Context) ([]string, string, error) {

@@ -121,3 +121,23 @@ func TestCheckPrepareDeduplicatesSharedPwshRuntime(t *testing.T) {
 		t.Fatalf("prepare output = %q", got)
 	}
 }
+
+// The go row pins GOROOT to the managed root it provisions: an inherited
+// GOROOT naming another release (`go test` exports its own) otherwise reaches
+// the whole-program route's `go build`, which then runs a foreign compiler
+// under the managed driver (Sprint 838 gate: "compile: version go1.27.5 does
+// not match go tool version go1.27.4").
+func TestIslandGoRowPinsManagedGOROOT(t *testing.T) {
+	t.Setenv("GOROOT", filepath.Join(t.TempDir(), "foreign-go"))
+	managed := filepath.Join(t.TempDir(), "go")
+	bin := filepath.Join(managed, "bin", "go")
+	argv, _, err := provisionedGo(context.Background(), func(context.Context, string) (string, string, error) {
+		return bin, managed, nil
+	})
+	if err != nil || len(argv) != 1 || argv[0] != bin {
+		t.Fatalf("argv = %q, err = %v; want [%s]", argv, err, bin)
+	}
+	if got := os.Getenv("GOROOT"); got != managed {
+		t.Fatalf("GOROOT = %q after resolving go; want the managed root %q", got, managed)
+	}
+}
