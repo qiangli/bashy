@@ -87,6 +87,10 @@ manages for you, and a **tier** is where the work runs.
 | **Bash#** | Go with bash: typed Go, fenced Python/TS/Rust/C/C++/C#/Go/Bash/PowerShell islands, contracts, `agentic`. One file is a script *and* a skill, like this page | [bashsharp](https://github.com/bashsharp/bashsharp) · [tour](https://github.com/bashsharp/tour) |
 | **Yoke** | The agentic harness: `--json` everywhere, `dag`, `weave`, `sprint`, `inbox`, `genie`, and **software shaping** | [shaping](examples/shaping/hello-world/README.md) · [qiangli/yoke](https://github.com/qiangli/yoke) |
 
+The [Yash POSIX results](yash-chunks.json) record which shell-only fixtures
+completed. The [measurement notes](docs/public-claims-evidence.md) explain what
+a release candidate needs to measure to establish an assertion pass rate.
+
 Interactive job control uses process groups and controlling-terminal handoff on
 Unix. On Windows, background jobs get real process IDs. The live signal proxy
 requires passing a private descriptor through `os/exec.ExtraFiles`, which
