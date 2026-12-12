@@ -314,6 +314,7 @@ func runCommandAdapter(folder, entry, invokedAs string, args []string) (code int
 	carrier := propagation.MapCarrier{}
 	otel.GetTextMapPropagator().Inject(ctx, carrier)
 	stageParent := carrier.Get("traceparent")
+	delegate, guardErr := nextDelegation(invokedAs)
 	activeSlot := false
 	if !certProfile() {
 		for _, slotName := range uniqueStrings(invokedAs, entry) {
@@ -324,7 +325,11 @@ func runCommandAdapter(folder, entry, invokedAs string, args []string) (code int
 					if stageParent != "" {
 						env = append(env, "BASHY_STAGE_TRACEPARENT="+stageParent)
 					}
-					return shapeSlotLaunch(active.Path, append([]string{invokedAs}, args...), env)
+					if guardErr != nil {
+						fmt.Fprintln(os.Stderr, guardErr)
+						return 126
+					}
+					return shapeSlotLaunch(active.Path, append([]string{invokedAs}, args...), delegate.env(env))
 				}
 			}
 		}
@@ -334,6 +339,10 @@ func runCommandAdapter(folder, entry, invokedAs string, args []string) (code int
 		return runStarterAdapter(entry, args)
 	}
 
+	if guardErr != nil {
+		fmt.Fprintln(os.Stderr, guardErr)
+		return 126
+	}
 	scriptPath := resolveAdapterScript(folder, entry)
 	if scriptPath == "" {
 		if root := strings.TrimSpace(os.Getenv(adaptersRootEnv)); root != "" {
@@ -358,6 +367,7 @@ func runCommandAdapter(folder, entry, invokedAs string, args []string) (code int
 	cmd.Stdin = os.Stdin
 	cmd.Stdout = os.Stdout
 	cmd.Env = append(appendAdapterEnv(os.Environ(), invokedAs, true), "BASHY_SCRIPT_PATH="+scriptPath)
+	cmd.Env = delegate.env(cmd.Env)
 	cacheBin := adapterCachedBinary(cmd.Env, folder, entry)
 	cmd.Stderr = os.Stderr
 	var build *adapterBuildStderr

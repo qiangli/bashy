@@ -38,6 +38,24 @@ func init() {
 	outgit.CLIName = "bashy git"
 }
 
+// Yoke's engine decides which forms require PATH git. It inherits the process
+// environment for those children. At the limit, still serve native commands.
+func gitExecOrExternal(ctx context.Context, dir string, args []string, external bool) (*outgit.ExecResult, error) {
+	delegate, guardErr := nextDelegation("git")
+	if guardErr != nil {
+		res, err := outgit.Exec(ctx, dir, args)
+		if err == outgit.ErrUnsupported && !external {
+			return nil, outgit.ErrNeedsExternal(args)
+		}
+		if errors.Is(err, outgit.ErrUnsupported) {
+			return &outgit.ExecResult{Stderr: guardErr.Error() + "\n", ExitCode: 128}, nil
+		}
+		return res, err
+	}
+	defer delegate.enter()()
+	return outgit.ExecOrExternal(ctx, dir, args, external)
+}
+
 func gitCmd() *cobra.Command {
 	var external bool
 	cmd := &cobra.Command{
@@ -119,7 +137,7 @@ basic-auth password (with user "oauth2", which GitHub accepts).`,
 		if len(args) == 0 || len(args) == 1 && (args[0] == "--help" || args[0] == "-h") {
 			return cmd.Help()
 		}
-		res, err := outgit.ExecOrExternal(cmd.Context(), ".", args, external)
+		res, err := gitExecOrExternal(cmd.Context(), ".", args, external)
 		if err == nil {
 			return renderGitResult(cmd, res)
 		}
@@ -292,7 +310,7 @@ func gitInitCmd() *cobra.Command {
 				}
 			}
 			if len(args) > 1 || len(args) == 1 && strings.HasPrefix(args[0], "-") {
-				res, err := outgit.ExecOrExternal(cmd.Context(), ".", append([]string{"init"}, args...), false)
+				res, err := gitExecOrExternal(cmd.Context(), ".", append([]string{"init"}, args...), false)
 				if err != nil {
 					return err
 				}
@@ -452,7 +470,7 @@ func gitStatusCmd(external *bool) *cobra.Command {
 				}
 			}
 			if len(args) > 1 || (len(args) == 1 && strings.HasPrefix(args[0], "-")) {
-				res, err := outgit.ExecOrExternal(cmd.Context(), ".", append([]string{"status"}, args...), *external)
+				res, err := gitExecOrExternal(cmd.Context(), ".", append([]string{"status"}, args...), *external)
 				if err != nil {
 					return err
 				}
@@ -534,7 +552,7 @@ func gitLogCmd(external *bool) *cobra.Command {
 				// Every git-shaped form (including bare log, -n N and
 				// pathspecs) is the engine's: host-git identical or a
 				// loud decline.
-				res, err := outgit.ExecOrExternal(cmd.Context(), ".", append([]string{"log"}, args...), *external)
+				res, err := gitExecOrExternal(cmd.Context(), ".", append([]string{"log"}, args...), *external)
 				if err != nil {
 					return err
 				}
@@ -791,7 +809,7 @@ func gitDiffCmd(external *bool) *cobra.Command {
 					return cmd.Help()
 				}
 				if strings.HasPrefix(arg, "-") {
-					res, err := outgit.ExecOrExternal(cmd.Context(), ".", append([]string{"diff"}, args...), *external)
+					res, err := gitExecOrExternal(cmd.Context(), ".", append([]string{"diff"}, args...), *external)
 					if err != nil {
 						return err
 					}
@@ -915,6 +933,13 @@ func dispatchGit(args []string) {
 	}
 	var cmd *cobra.Command
 	if external {
+		delegate, err := nextDelegation("git")
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			dispatchExit(128)
+			return
+		}
+		defer delegate.enter()()
 		cmd = gitscm.NewGitSCMCmd()
 		setCobraArgs(cmd, rest)
 	} else {
@@ -980,7 +1005,7 @@ func hasGitConfigOverride(args []string) bool {
 // gitRunEngineArgv hands argv (leading -c overrides included) to the native
 // engine verbatim and returns the exit status.
 func gitRunEngineArgv(argv []string) int {
-	res, err := outgit.ExecOrExternal(context.Background(), ".", argv, false)
+	res, err := gitExecOrExternal(context.Background(), ".", argv, false)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 128
@@ -1022,7 +1047,7 @@ func gitEngineCmd(verb, short, example string, external *bool, local func(*cobra
 					return err
 				}
 			}
-			res, err := outgit.ExecOrExternal(cmd.Context(), ".", append([]string{verb}, rest...), *external)
+			res, err := gitExecOrExternal(cmd.Context(), ".", append([]string{verb}, rest...), *external)
 			if err != nil {
 				return err
 			}

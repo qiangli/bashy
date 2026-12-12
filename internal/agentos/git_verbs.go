@@ -267,7 +267,7 @@ func gitLsFilesCmd(external *bool) *cobra.Command {
 					return cmd.Help()
 				}
 			}
-			res, err := outgit.ExecOrExternal(cmd.Context(), ".", append([]string{"ls-files"}, rest...), *external)
+			res, err := gitExecOrExternal(cmd.Context(), ".", append([]string{"ls-files"}, rest...), *external)
 			if err != nil {
 				return err
 			}

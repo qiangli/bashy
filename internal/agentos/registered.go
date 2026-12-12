@@ -255,13 +255,18 @@ func runRegisteredFrontDoor(rec fleet.Command, args []string) (code int) {
 	}
 	args = bound[1:]
 	rec = healRegisteredScript(rec, os.Stderr)
+	delegate, err := nextDelegation(rec.Name)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 126
+	}
 	argv, err := registeredRuntime().Argv(context.Background(), rec, args)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "bashy: %s: %v\n", rec.Name, err)
 		return 126
 	}
 	cmd := exec.Command(argv[0], argv[1:]...)
-	cmd.Env = append(os.Environ(), rec.Env...)
+	cmd.Env = delegate.env(append(os.Environ(), rec.Env...))
 	carrier := propagation.MapCarrier{}
 	otel.GetTextMapPropagator().Inject(ctx, carrier)
 	if parent := carrier.Get("traceparent"); parent != "" {

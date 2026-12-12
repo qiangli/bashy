@@ -82,6 +82,10 @@ func TestMain(m *testing.M) {
 	// Carrier helpers re-exec this binary; intercept them before the generic
 	// foreign-re-exec guard and before package test isolation.
 	cli.MaybeRunJobCarrierHelper()
+	if name := os.Getenv("BASHY_TEST_DELEGATION_DOOR"); name != "" && len(os.Args) > 1 && os.Args[1] == name {
+		Dispatch()
+		os.Exit(127)
+	}
 	if os.Getenv("BASHY_GATEWAY_CHAT_TEST_CHILD") == "1" && len(os.Args) > 1 && os.Args[1] == "chat" {
 		os.Exit(gatewayChatFixtureCLI())
 	}
