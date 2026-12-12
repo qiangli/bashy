@@ -47,6 +47,11 @@ var fixtureNumber atomic.Uint64
 func isolate(t *testing.T) string {
 	t.Helper()
 	root := t.TempDir()
+	// Keep Go on the caller's module cache: under the temp HOME, Go would
+	// write a read-only cache that TempDir cleanup cannot remove.
+	if out, err := exec.Command("go", "env", "GOMODCACHE").Output(); err == nil && len(bytes.TrimSpace(out)) > 0 {
+		t.Setenv("GOMODCACHE", string(bytes.TrimSpace(out)))
+	}
 	for _, key := range []string{"HOME", "BASHY_HOME", "BASHY_ROOM_DIR", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "BASHY_TOOLS_DIR", "BASHY_AGENTS_DIR", "BASHY_MODELS_DIR"} {
 		t.Setenv(key, filepath.Join(root, key))
 	}

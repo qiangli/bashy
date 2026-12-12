@@ -51,11 +51,12 @@ func TestYAMLAgentFenceCompilerRunner(t *testing.T) {
 	os.Args = []string{"bashy"}
 	agentos.Dispatch()
 	os.Args = args
+	// Keep the fence build on the caller's module cache: under the temp HOME
+	// below, Go would write a read-only cache that TempDir cleanup cannot
+	// remove ("permission denied"). The fence's pinned go env replaces
+	// GOFLAGS, so -modcacherw cannot reach it; GOMODCACHE does.
+	t.Setenv("GOMODCACHE", goEnv(t, "GOMODCACHE"))
 	t.Setenv("HOME", t.TempDir())
-	// HOME is a temp dir, so the fence build's module cache lands inside it;
-	// Go writes the cache read-only, which made TempDir cleanup fail with
-	// "permission denied". Keep it writable so the test cleans up.
-	t.Setenv("GOFLAGS", strings.TrimSpace(os.Getenv("GOFLAGS")+" -modcacherw"))
 	t.Setenv("BASHY_HOME", t.TempDir())
 	t.Setenv("BASHY_AUDIT", "0")
 	t.Setenv("BASHY_OUTPUT_REDUCE", "off")
@@ -127,4 +128,14 @@ func TestYAMLAgentFenceCompilerRunner(t *testing.T) {
 			}
 		}
 	}
+}
+
+// goEnv resolves one go env value with the caller's environment.
+func goEnv(t *testing.T, key string) string {
+	t.Helper()
+	out, err := exec.Command("go", "env", key).Output()
+	if err != nil || len(bytes.TrimSpace(out)) == 0 {
+		t.Fatalf("go env %s: %v", key, err)
+	}
+	return string(bytes.TrimSpace(out))
 }
