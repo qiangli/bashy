@@ -7,9 +7,9 @@ cd "$(dirname "$0")/.."
 export GOWORK=off
 out=${LOCAL_RELEASE_GATE_OUT:-bin/local-release-gate}
 mkdir -p "$out"
-./scripts/resolve-pinned-siblings.sh
-LICENSE_GATE_REPORT_ONLY=0 LICENSE_GATE_OUT="$out/license" ./scripts/verify-license-gate.sh
-GOVULNCHECK_OUT="$out/govulncheck" ./scripts/govulncheck-release.sh . ../outpost ../yoke
+"${BASHY:-bashy}" scripts/resolve-pinned-siblings.sh
+LICENSE_GATE_REPORT_ONLY=0 LICENSE_GATE_OUT="$out/license" "${BASHY:-bashy}" scripts/verify-license-gate.sh
+GOVULNCHECK_OUT="$out/govulncheck" "${BASHY:-bashy}" scripts/govulncheck-release.sh . ../outpost ../yoke
 dist_args=()
 [[ ! -f ${LOCAL_DIST_MANIFEST:-dist/release-assets.json} ]] || dist_args=(--dist-manifest "${LOCAL_DIST_MANIFEST:-dist/release-assets.json}")
 python3 scripts/local-release-evidence.py collect "$out/evidence.json" --reports "$out" --scope . --scope ../outpost --scope ../yoke "${dist_args[@]}"

@@ -19,5 +19,5 @@ else
  [ "${DIST_STAGE:-all}" = all ] || { echo "staged signing handoff must run inside the locked image" >&2; exit 2; }
  [ "$#" = 0 ] || { echo "run staged build/package options inside the locked image" >&2; exit 2; }
  export BASHY_BUILD_CPUS=8
- "${BASHY:-bashy}" "$root/tools/bashy-build/run.sh" "$source_root" -- 'cd /work/bashy && DIST_SOURCE_ROOT=/work /bin/sh scripts/dist.sh'
+ "${BASHY:-bashy}" "$root/tools/bashy-build/run.sh" "$source_root" -- 'cd /work/bashy && DIST_SOURCE_ROOT=/work /bashy scripts/dist.sh'
 fi

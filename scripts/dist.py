@@ -21,7 +21,10 @@ from dist_package import package, digest, PACKAGE_WORKERS
 
 ROOT = Path(__file__).resolve().parents[1]
 # git is bashy's own (Sprint 227): no host git binary in the build image.
-GIT = [os.environ.get("BASHY", "bashy"), "git"]
+BASHY_EXE = os.environ.get("BASHY", "bashy")
+# The release scripts run under bashy itself (its coreutils in-process), never
+# a host or strict-POSIX /bin/sh; git is bashy's own too (Sprint 227).
+GIT = [BASHY_EXE, "git"]
 NFPM_VERSION = "v2.47.0"  # qiangli/goreleaser 7af3788/go.mod, same packaging library.
 SOURCES = {"bashy": "github.com/qiangli/bashy", "bash": "github.com/qiangli/bash",
            "outpost": "github.com/qiangli/outpost", "yoke": "github.com/qiangli/yoke"}
@@ -160,7 +163,7 @@ class Dist:
         if "github.com/goreleaser/nfpm/v2\t" + NFPM_VERSION not in info:
             raise ValueError("cached nFPM does not match its pinned version")
         # Initialize the shared verifier/cache once; target builds have private slots.
-        self.run("signed-runner-cache", ["/bin/sh", "scripts/fetch-signed-runner.sh", "linux", "amd64"],
+        self.run("signed-runner-cache", [BASHY_EXE, "scripts/fetch-signed-runner.sh", "linux", "amd64"],
                  self.sources["bashy"], dict(self.env, SIGNED_RUNNER_CACHE=str(self.work.parent / "signed-runner")))
 
     def target(self, target):
@@ -199,18 +202,18 @@ class Dist:
                  f"-X github.com/bashsharp/bashsharp/transpile.ShellRuntimeCommitTime={runtime_time}")
         tags = "embed_runner" if target in SIGNED_RUNNERS else ""
         if tags:
-            self.run(target + "-runner", ["/bin/sh", "scripts/fetch-signed-runner.sh", goos, arch], sources["bashy"], env)
+            self.run(target + "-runner", [BASHY_EXE, "scripts/fetch-signed-runner.sh", goos, arch], sources["bashy"], env)
         elif target != "windows/arm64":
             raise ValueError("unsupported runner profile: " + target)
-        self.run(target + "-bashy", ["/bin/sh", "scripts/build-bashy-artifact.sh", str(stage / ("bashy" + suffix)), flags, tags], sources["bashy"], dict(env, BASHY_EXE="/bashy"))
+        self.run(target + "-bashy", [BASHY_EXE, "scripts/build-bashy-artifact.sh", str(stage / ("bashy" + suffix)), flags, tags], sources["bashy"], dict(env, BASHY_EXE="/bashy"))
         host_env = {key: value for key, value in env.items() if key not in ("GOOS", "GOARCH")}
         if [goos, arch] == subprocess.check_output(["go", "env", "GOHOSTOS", "GOHOSTARCH"], env=env, text=True).split():
             # The tracked SPA must be fresh against its source. Probe pnpm through the
             # CANDIDATE just built: the builder image's own bashy predates the toolchain
             # adapters and cannot provision pnpm (Sprint 692 release story).
-            self.run(target + "-spa-fresh", ["/bin/sh", "scripts/build-meet-spa.sh", "check"], sources["bashy"],
+            self.run(target + "-spa-fresh", [BASHY_EXE, "scripts/build-meet-spa.sh", "check"], sources["bashy"],
                      dict(host_env, BASHY_BIN=str(stage / ("bashy" + suffix))))
-        self.run(target + "-spa", ["/bin/sh", "scripts/verify-meet-spa-release.sh", str(stage / ("bashy" + suffix)), goos + "_" + arch], sources["bashy"], host_env)
+        self.run(target + "-spa", [BASHY_EXE, "scripts/verify-meet-spa-release.sh", str(stage / ("bashy" + suffix)), goos + "_" + arch], sources["bashy"], host_env)
         shell_sha = self.inputs["sources"]["bash"]["commit"]
         shell_time = subprocess.check_output([*GIT, "show", "-s", "--format=%cI", shell_sha], cwd=sources["bash"], text=True).strip()
         shell_flags = "-s " + flags.replace(source_sha, shell_sha).replace(runtime_sha, shell_sha).replace(runtime_time, shell_time)
@@ -218,14 +221,14 @@ class Dist:
         native = [goos, arch] == host and goos in ("linux", "darwin") and shutil.which("cc")
         for shell in ("bash", "sh"):
             destination = stage / (shell + (".real" if native else suffix))
-            self.run(target + "-" + shell, ["/bin/sh", "../scripts/go-product.sh", "build", "-mod=readonly", "-trimpath", "-ldflags", shell_flags, "-o", str(destination), "./" + shell], sources["bash"] / "cmd", dict(env, BASHY_EXE=""))
+            self.run(target + "-" + shell, [BASHY_EXE, "../scripts/go-product.sh", "build", "-mod=readonly", "-trimpath", "-ldflags", shell_flags, "-o", str(destination), "./" + shell], sources["bash"] / "cmd", dict(env, BASHY_EXE=""))
             if native:
                 self.run(target + "-" + shell + "-launcher", ["cc", "-x", "c", "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", "-o", str(stage / shell), str(sources["bash"] / "native/siglaunch.c.in")], env=env)
         outpost_sha = self.inputs["sources"]["outpost"]["commit"]
         outpost_flags = f"-s -w -X github.com/qiangli/outpost/internal/agent.releaseTag={base} -X github.com/qiangli/outpost/internal/agent.ldCommit={outpost_sha} -X github.com/qiangli/outpost/internal/agent.ldDirty=false"
         self.run(target + "-outpost", ["go", "build", "-mod=readonly", "-trimpath", "-tags", "fb_archives", "-ldflags", outpost_flags, "-o", str(stage / ("outpost" + suffix)), "./cmd/outpost"], sources["outpost"], env)
         if goos == "linux":
-            self.run(target + "-scratch", ["/bin/sh", "scripts/build-bashy-artifact.sh", str(stage / "bashy-scratch"), flags, "bashy_scratch"], sources["bashy"], dict(env, BASHY_EXE="/bashy"))
+            self.run(target + "-scratch", [BASHY_EXE, "scripts/build-bashy-artifact.sh", str(stage / "bashy-scratch"), flags, "bashy_scratch"], sources["bashy"], dict(env, BASHY_EXE="/bashy"))
         if target in self.platforms["otel_platforms"]:
             self.run(target + "-otel", ["go", "build", "-trimpath", "-ldflags=-s -w", "-o", str(stage / ("otel" + suffix)), "./cmd/otel"], sources["yoke"] / "external/otel", env)
         sbom = self.destination / "metadata/sbom"
@@ -268,7 +271,7 @@ class Dist:
         layouts, assets = package(self.sources["bashy"], self.sources["outpost"], self.destination / "products",
                                   self.destination, self.inputs["tag"], self.platforms["platforms"], self.platforms["otel_platforms"], self.nfpm, run=self.run,
                                   expected={role: self.inputs["sources"]["bash" if role in ("bash", "sh") else role]["commit"] for role in ("bashy", "outpost", "bash", "sh")})
-        self.run("linux-package-contents", ["/bin/sh", "scripts/verify-linux-packages.sh", str(self.destination / "assets")], self.sources["bashy"])
+        self.run("linux-package-contents", [BASHY_EXE, "scripts/verify-linux-packages.sh", str(self.destination / "assets")], self.sources["bashy"])
         self.timings.append({"stage": "package-checksum", "elapsed_seconds": round(time.monotonic() - start, 3), "exit_code": 0})
         elapsed = round(time.monotonic() - self.started, 3)
         report = {"schema": "bashy-dist-v1", "source_sha": self.inputs["sources"]["bashy"]["commit"],

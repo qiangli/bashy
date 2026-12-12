@@ -17,22 +17,30 @@ tags=${3-}
 artifact_pending=$(mktemp "$out.pending.XXXXXX")
 trap 'rm -f "$artifact_pending"' EXIT HUP INT TERM
 
+# Run helper scripts through bashy itself (its coreutils in-process), never
+# as programs: an exec'd #! script sees the interpreter's anchored path as $0
+# (Sprint 227). Plain sh only when no bashy exists (a plain-Go build).
+run_script() {
+	if [ -n "${BASHY_EXE:-}" ]; then "$BASHY_EXE" "$@"
+	elif command -v "${BASHY:-bashy}" >/dev/null 2>&1; then "${BASHY:-bashy}" "$@"
+	else sh "$@"; fi
+}
 if [ -n "${BASHY_EXE:-}" ]; then
 	if [ -n "$tags" ]; then
-		scripts/go-product.sh build -trimpath -tags "$tags" -ldflags "$ldflags" -o "$artifact_pending" ./cmd/bashy
+		run_script scripts/go-product.sh build -trimpath -tags "$tags" -ldflags "$ldflags" -o "$artifact_pending" ./cmd/bashy
 	else
-		scripts/go-product.sh build -trimpath -ldflags "$ldflags" -o "$artifact_pending" ./cmd/bashy
+		run_script scripts/go-product.sh build -trimpath -ldflags "$ldflags" -o "$artifact_pending" ./cmd/bashy
 	fi
 	(unset GOOS GOARCH CGO_ENABLED; export GOFLAGS="${GOFLAGS:+$GOFLAGS }-trimpath"; "$BASHY_EXE" go run ./tools/elfaudit --bashy-signal "$artifact_pending")
-	(unset GOOS GOARCH CGO_ENABLED; export GOFLAGS="${GOFLAGS:+$GOFLAGS }-trimpath"; scripts/go-tool.sh releaseeligibility "$artifact_pending")
+	(unset GOOS GOARCH CGO_ENABLED; export GOFLAGS="${GOFLAGS:+$GOFLAGS }-trimpath"; run_script scripts/go-tool.sh releaseeligibility "$artifact_pending")
 else
 	if [ -n "$tags" ]; then
-		scripts/go-product.sh build -trimpath -tags "$tags" -ldflags "$ldflags" -o "$artifact_pending" ./cmd/bashy
+		run_script scripts/go-product.sh build -trimpath -tags "$tags" -ldflags "$ldflags" -o "$artifact_pending" ./cmd/bashy
 	else
-		scripts/go-product.sh build -trimpath -ldflags "$ldflags" -o "$artifact_pending" ./cmd/bashy
+		run_script scripts/go-product.sh build -trimpath -ldflags "$ldflags" -o "$artifact_pending" ./cmd/bashy
 	fi
 	(unset GOOS GOARCH CGO_ENABLED; export GOFLAGS="${GOFLAGS:+$GOFLAGS }-trimpath"; go run ./tools/elfaudit --bashy-signal "$artifact_pending")
-	(unset GOOS GOARCH CGO_ENABLED; export GOFLAGS="${GOFLAGS:+$GOFLAGS }-trimpath"; scripts/go-tool.sh releaseeligibility "$artifact_pending")
+	(unset GOOS GOARCH CGO_ENABLED; export GOFLAGS="${GOFLAGS:+$GOFLAGS }-trimpath"; run_script scripts/go-tool.sh releaseeligibility "$artifact_pending")
 fi
 
 mv -f "$artifact_pending" "$out"
