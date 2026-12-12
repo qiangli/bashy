@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/qiangli/bash/interp"
+	"github.com/qiangli/coreutils/pkg/weavecli"
 	"github.com/qiangli/yoke/pkg/atlas"
 	"github.com/qiangli/yoke/pkg/fleet"
 	"github.com/qiangli/yoke/pkg/reduce"
@@ -70,7 +71,7 @@ func outputReductionEnabled(env []string) bool {
 	}
 	reduceEnv := strings.ToLower(strings.TrimSpace(outputEnv(env, "BASHY_OUTPUT_REDUCE")))
 	switch reduceEnv {
-	case "off", "0", "false", "no":
+	case "off", "0", "false", "no", "raw":
 		return false
 	}
 	if reduceFlag.set {
@@ -86,6 +87,29 @@ func outputReductionEnabled(env []string) bool {
 	}
 	return false
 }
+
+// outputRewriteOff is the explicit switch that turns EVERY output transform
+// off: with BASHY_OUTPUT_REDUCE=raw the bytes a command wrote are the bytes its
+// reader gets — no HOME canonicalization, no masking, no capture. It is how a
+// program started under an agent asks a nested bashy for data.
+//
+// It is deliberately not the `off` value. `off` stands Stage 1 elision down
+// and is what a reduced marker tells a MODEL to set for complete output ("keep:
+// BASHY_OUTPUT_REDUCE=off", `bashy full`); complete output a model reads is
+// still masked. VSC_PROFILE=cert is the same promise as raw for the
+// certification harness, which is a program comparing bytes.
+func outputRewriteOff(env []string) bool {
+	if strings.EqualFold(strings.TrimSpace(outputEnv(env, "VSC_PROFILE")), "cert") {
+		return true
+	}
+	return strings.EqualFold(strings.TrimSpace(outputEnv(env, "BASHY_OUTPUT_REDUCE")), "raw")
+}
+
+// outputAgentDriven reports the process-level evidence that a model reads this
+// shell: an agent CLI's marker variables (CLAUDECODE, CODEX_SANDBOX, …) or
+// BASHY_AGENTIC. A variable so a test can state the evidence instead of
+// inheriting whatever harness happens to run it.
+var outputAgentDriven = weavecli.IsAgentDriven
 
 func outputEnv(env []string, key string) string {
 	for i := len(env) - 1; i >= 0; i-- {
@@ -134,11 +158,18 @@ func shellOutputRedactor(env []string) *secrets.Redactor {
 type shellOutputReducer struct {
 	store    *reduce.Store
 	redactor *secrets.Redactor
-	home     string
-	stage1   bool
-	budget   int
-	outDst   io.Writer
-	errDst   io.Writer
+	// values masks registered secret values only, never credential shapes; it
+	// tells redact whether a known value shares a buffer with a mid-word shape.
+	values *secrets.Redactor
+	home   string
+	// agent: a model reads this shell's pipes. data: nobody may rewrite them
+	// (explicit raw, certification, or a parent bashy that owns the sink).
+	agent  bool
+	data   bool
+	stage1 bool
+	budget int
+	outDst io.Writer
+	errDst io.Writer
 
 	mu      sync.Mutex
 	flushMu sync.Mutex
@@ -192,9 +223,13 @@ func newShellOutputReducer(out, errOut io.Writer, env []string) (*shellOutputRed
 	if outputParentIsBashy {
 		home = "" // data for the parent bashy's program, not for a model
 	}
+	values := shellOutputRedactor(env)
+	_ = values.SetShapeMode(secrets.ShapeReportOnly)
 	return &shellOutputReducer{
-		store: store, redactor: shellOutputRedactor(env),
+		store: store, redactor: shellOutputRedactor(env), values: values,
 		home: home, stage1: outputReductionEnabled(env), budget: budget,
+		agent:  agentModeForEnv(env) || outputAgentDriven(),
+		data:   outputRewriteOff(env) || outputParentIsBashy,
 		outDst: out, errDst: errOut,
 	}, nil
 }
@@ -271,22 +306,9 @@ func displayHome(home, goos string) string {
 func (r *shellOutputReducer) stdout() io.Writer { return shellCaptureWriter{r: r} }
 func (r *shellOutputReducer) stderr() io.Writer { return shellCaptureWriter{r: r, err: true} }
 
-// terminalSink reports whether w is the process's own terminal — an *os.File
-// on a tty (a pty on unix, the console handle on Windows).
-//
-// Stage 0 exists for MODEL-visible output: a harness reads bashy through a pipe.
-// A terminal sink is a human (or the bashy app's own xterm), and the bytes a
-// foreground child writes there must go to the terminal itself: wrapping the
-// sink in shellCaptureWriter turns it into a plain io.Writer, os/exec then hands
-// every external command an os.Pipe, and any TUI (codex, claude, vim, less,
-// ssh) starts without a terminal — "stdout is not a terminal" (story
-// 05c51640). So a tty sink is passed through unwrapped and the child inherits
-// the file; capture applies only to a sink that is not a terminal, or to any
-// sink when Stage 1 reduction was requested explicitly (outputReductionEnabled),
-// which is the operator asking for exactly that capture.
-func terminalFile(w io.Writer) *os.File {
-	// A copying wrapper over the terminal (bashy dag's run-journal tee) still
-	// ends at the terminal: look through it.
+// sinkFile returns the *os.File a sink ends at, or nil for an in-process
+// writer. A copying wrapper (bashy dag's run-journal tee) is looked through.
+func sinkFile(w io.Writer) *os.File {
 	for {
 		wrapped, ok := w.(interface{ Unwrap() io.Writer })
 		if !ok {
@@ -294,8 +316,14 @@ func terminalFile(w io.Writer) *os.File {
 		}
 		w = wrapped.Unwrap()
 	}
-	f, ok := w.(*os.File)
-	if ok && term.IsTerminal(int(f.Fd())) {
+	f, _ := w.(*os.File)
+	return f
+}
+
+// terminalFile returns the process's own terminal when w ends at one — an
+// *os.File on a tty (a pty on unix, the console handle on Windows).
+func terminalFile(w io.Writer) *os.File {
+	if f := sinkFile(w); f != nil && term.IsTerminal(int(f.Fd())) {
 		return f
 	}
 	return nil
@@ -305,22 +333,61 @@ func terminalSink(w io.Writer) bool {
 	return terminalFile(w) != nil
 }
 
-// wrapSinks composes the reducer's writers over the configured sinks, leaving a
-// terminal sink untouched unless Stage 1 was requested. It reports whether any
-// sink is captured, so the caller can skip the middleware entirely when none is.
+// modelVisible decides, from evidence, whether a model reads sink w. Stage 0
+// (HOME canonicalization, secret masking) is a display transform for a model;
+// applied to bytes a PROGRAM reads it is corruption: `bashy git ls-files -z`
+// read by a Python subprocess returned file names with `[redacted:…]` spliced
+// in, and the next os.utime failed (story a12e6629a03a). So:
+//
+//   - Stage 1 requested explicitly: the operator asked for capture. Visible.
+//   - BASHY_OUTPUT_REDUCE=raw, certification, or a bashy parent
+//     (outputParentEnv): the bytes are data. Never visible, whatever else is
+//     true.
+//   - A terminal is a human (or the bashy app's own xterm), and a foreground
+//     child must inherit the tty itself: wrapping it in shellCaptureWriter
+//     hands every external command an os.Pipe and any TUI starts without a
+//     terminal (story 05c51640). Not visible.
+//   - An in-process writer is a capture sink: an embedding harness (the MCP
+//     shell session) collects the output to show a model. Visible.
+//   - A pipe, file or socket is read by a program — unless there is evidence
+//     an agent drives this shell (BASHY_AGENTIC or a harness marker), in
+//     which case the harness reads its tool output through exactly that pipe.
+//
+// A program started BY an agent's shell inherits the agent evidence; when it
+// needs exact bytes from a nested bashy it says so with BASHY_OUTPUT_REDUCE=raw.
+func (r *shellOutputReducer) modelVisible(w io.Writer) bool {
+	if r.stage1 {
+		return true
+	}
+	if r.data {
+		return false
+	}
+	f := sinkFile(w)
+	if f == nil {
+		return true
+	}
+	if term.IsTerminal(int(f.Fd())) {
+		return false
+	}
+	return r.agent
+}
+
+// wrapSinks composes the reducer's writers over the sinks a model reads and
+// leaves every other sink untouched. It reports whether any sink is captured,
+// so the caller can skip the middleware entirely when none is.
 func (r *shellOutputReducer) wrapSinks(out, errOut io.Writer) (io.Writer, io.Writer, bool) {
 	captured := false
-	if r.stage1 || !terminalSink(out) {
+	if r.modelVisible(out) {
 		out, captured = r.stdout(), true
-	} else {
+	} else if tty := terminalFile(out); tty != nil {
 		// Give os/exec the terminal file itself. A journal tee remains a
 		// writer to the terminal, but would make child stdout a pipe.
-		out = terminalFile(out)
+		out = tty
 	}
-	if r.stage1 || !terminalSink(errOut) {
+	if r.modelVisible(errOut) {
 		errOut, captured = r.stderr(), true
-	} else {
-		errOut = terminalFile(errOut)
+	} else if tty := terminalFile(errOut); tty != nil {
+		errOut = tty
 	}
 	return out, errOut, captured
 }
@@ -490,7 +557,80 @@ func (r *shellOutputReducer) emit(dst io.Writer, argv []string, full []byte, ver
 // deduper remain active without enabling arbitrary head elision.
 func (r *shellOutputReducer) prepare(full []byte) []byte {
 	body := reduce.CanonicalizeHome(full, r.home)
-	return r.redactor.Redact(body)
+	return r.redact(body)
+}
+
+// redact masks registered secret values and credential-shaped text, except a
+// "shape" that begins in the middle of a word. yoke's detector matches its
+// prefixes (sk-, ghp_, AKIA) anywhere, so `docs/plan-desk-0123456789abcdef.md`
+// came back as `docs/plan-de[redacted:openai-key].md`: desk-, task- and disk-
+// are words, not keys. A credential starts at a token boundary.
+//
+// The common path — no mid-word match — is yoke's own output, unchanged. With
+// one present and no registered value in the buffer, the shapes are detected
+// again with the false prefixes shielded and masked here. With both present
+// yoke's merged (over-masking) result stands: it alone knows where registered
+// values lie, and splicing around them could leak the tail of one.
+func (r *shellOutputReducer) redact(body []byte) []byte {
+	masked := r.redactor.Redact(body)
+	shapes := secrets.DetectCredentialShapes(body)
+	if !hasMidWordShape(body, shapes) {
+		return masked
+	}
+	if r.values == nil || !bytes.Equal(r.values.Redact(body), body) {
+		return masked
+	}
+	shielded := append([]byte(nil), body...)
+	for hasMidWordShape(shielded, shapes) {
+		for _, m := range shapes {
+			if midWordShape(shielded, m) {
+				// Same length, same character class, no longer a prefix.
+				if shielded[m.Offset] == 'A' {
+					shielded[m.Offset] = 'Z'
+				} else {
+					shielded[m.Offset] = 'z'
+				}
+			}
+		}
+		shapes = secrets.DetectCredentialShapes(shielded)
+	}
+	sort.Slice(shapes, func(i, j int) bool { return shapes[i].Offset < shapes[j].Offset })
+	out := make([]byte, 0, len(body))
+	pos := 0
+	for _, m := range shapes {
+		if m.Offset < pos {
+			continue
+		}
+		out = append(out, body[pos:m.Offset]...)
+		out = append(out, "[redacted:"+m.Kind+"]"...)
+		pos = m.Offset + m.Length
+	}
+	return append(out, body[pos:]...)
+}
+
+// midWordShape reports a prefix-anchored credential shape whose prefix follows
+// a letter or digit. `_` and `-` still count as boundaries (KEY_sk-…, x-sk-…):
+// when in doubt the text is masked.
+func midWordShape(b []byte, m secrets.ShapeMatch) bool {
+	switch m.Kind {
+	case "openai-key", "github-token", "aws-access-key":
+	default:
+		return false
+	}
+	if m.Offset <= 0 || m.Offset > len(b) {
+		return false
+	}
+	c := b[m.Offset-1]
+	return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9'
+}
+
+func hasMidWordShape(b []byte, shapes []secrets.ShapeMatch) bool {
+	for _, m := range shapes {
+		if midWordShape(b, m) {
+			return true
+		}
+	}
+	return false
 }
 
 func verdictMarker(argv []string, body []byte, digest, handle string) string {

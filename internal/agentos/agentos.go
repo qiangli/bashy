@@ -1968,11 +1968,12 @@ func wireExec(opts []interp.RunnerOption, posix bool, env []string, stdin io.Rea
 	}
 	var output *shellOutputReducer
 	var err error
-	// Stage 0 owns the model-visible terminal streams for every bashy run. It
-	// canonicalizes HOME before any Stage 1 redaction/spill work, while leaving
-	// Stage 1's reduction policy explicit opt-in inside the reducer.
-	// A terminal sink is not model-visible and is passed through unwrapped so a
-	// foreground child inherits the tty (terminalSink); see story 05c51640.
+	// Stage 0 owns the MODEL-visible streams of a bashy run and nothing else.
+	// It canonicalizes HOME before any Stage 1 redaction/spill work, while
+	// leaving Stage 1's reduction policy explicit opt-in inside the reducer.
+	// A sink no model reads — a terminal, a plain pipe to a program, anything
+	// under BASHY_OUTPUT_REDUCE=raw — is passed through byte-exact
+	// (modelVisible); see stories 05c51640 and a12e6629a03a.
 	output, err = newShellOutputReducer(configuredStdout, stderr, env)
 	if err == nil {
 		var captured bool

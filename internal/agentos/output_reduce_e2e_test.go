@@ -10,6 +10,8 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+
+	"github.com/qiangli/yoke/pkg/fleet"
 	"path/filepath"
 	"runtime"
 	"strconv"
@@ -56,6 +58,11 @@ func isolatedOutputEnv(home string, entries ...string) []string {
 		"BASHY_OUTPUT_REDUCE": true, "VSC_PROFILE": true,
 		"HOME": true, "BASHY_OUTPUT_PARENT": true,
 	}
+	// A harness marker inherited from whoever runs the tests is agent evidence;
+	// each case states its own (BASHY_AGENTIC) instead.
+	for _, name := range fleet.MarkerEnvs() {
+		drop[name] = true
+	}
 	env := make([]string, 0, len(os.Environ())+len(entries)+1)
 	for _, entry := range os.Environ() {
 		name, _, _ := strings.Cut(entry, "=")
@@ -78,12 +85,12 @@ func TestE2EOutputStage0CanonicalizesHomeInEveryActivationMode(t *testing.T) {
 		env  []string
 		args []string
 	}{
-		{"ordinary", nil, []string{"-c", source}},
 		{"under-budget", []string{"BASHY_OUTPUT_REDUCE=on"}, []string{"-c", source}},
 		{"agentic-alone", []string{"BASHY_AGENTIC=1"}, []string{"-c", source}},
+		{"rollback-off-agentic", []string{"BASHY_AGENTIC=1", "BASHY_OUTPUT_REDUCE=off"}, []string{"-c", source}},
 		{"explicit-opt-in", []string{"BASHY_OUTPUT_REDUCE=on"}, []string{"-c", source}},
-		{"rollback-off", []string{"BASHY_OUTPUT_REDUCE=off"}, []string{"-c", source}},
-		{"rollback-full", []string{"BASHY_OUTPUT_REDUCE=on"}, []string{"--full", "-c", source}},
+		// --full stands Stage 1 down; what a model reads is still canonical.
+		{"rollback-full", []string{"BASHY_AGENTIC=1", "BASHY_OUTPUT_REDUCE=on"}, []string{"--full", "-c", source}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			env := isolatedOutputEnv(t.TempDir(), append(tc.env, "HOME="+fixtureHome)...)
@@ -96,9 +103,33 @@ func TestE2EOutputStage0CanonicalizesHomeInEveryActivationMode(t *testing.T) {
 		})
 	}
 
+	// A pipe with no agent behind it is read by a program, and the explicit
+	// raw switch says so even when an agent is: the bytes are not rewritten.
+	rawOut, rawErr := []byte("out="+fixtureHome+"\n"), []byte("err="+fixtureHome+"\n")
+	for _, tc := range []struct {
+		name string
+		env  []string
+	}{
+		{"program-pipe", nil},
+		{"agentic-0", []string{"BASHY_AGENTIC=0"}},
+		{"rollback-off", []string{"BASHY_OUTPUT_REDUCE=off"}},
+		{"raw-agentic", []string{"BASHY_AGENTIC=1", "BASHY_OUTPUT_REDUCE=raw"}},
+		{"cert", []string{"BASHY_AGENTIC=1", "VSC_PROFILE=cert"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			env := isolatedOutputEnv(t.TempDir(), append(tc.env, "HOME="+fixtureHome)...)
+			out, errOut, code := runOutputBinary(t, bin, env, "-c", source)
+			if code != 0 {
+				t.Fatalf("exit=%d stdout=%q stderr=%q", code, out, errOut)
+			}
+			requireExactBytes(t, "stdout", out, rawOut)
+			requireExactBytes(t, "stderr", errOut, rawErr)
+		})
+	}
+
 	// The core algorithm rejects unsafe homes and leaves ordinary bytes alone.
 	out, errOut, code := runOutputBinary(t, bin,
-		isolatedOutputEnv(t.TempDir(), "HOME="+unsafeHome), "-c", source)
+		isolatedOutputEnv(t.TempDir(), "BASHY_AGENTIC=1", "HOME="+unsafeHome), "-c", source)
 	if code != 0 {
 		t.Fatalf("unsafe-home exit=%d", code)
 	}
@@ -108,7 +139,7 @@ func TestE2EOutputStage0CanonicalizesHomeInEveryActivationMode(t *testing.T) {
 	}
 
 	out, errOut, code = runOutputBinary(t, bin,
-		isolatedOutputEnv(t.TempDir(), "HOME="+fixtureHome), "-c", `printf '/Users/alice2\n'; printf 'plain\n' >&2`)
+		isolatedOutputEnv(t.TempDir(), "BASHY_AGENTIC=1", "HOME="+fixtureHome), "-c", `printf '/Users/alice2\n'; printf 'plain\n' >&2`)
 	if code != 0 {
 		t.Fatalf("boundary-negative exit=%d", code)
 	}
@@ -143,7 +174,7 @@ func TestE2EOutputStage0CanonicalizesBeforeStage1SpillAndDiagnostics(t *testing.
 	if err := os.WriteFile(file, []byte(fixtureHome+"/from-coreutils\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	out, errOut, code = runOutputBinary(t, bin, append(isolatedOutputEnv(t.TempDir(), "HOME="+fixtureHome), "FIXTURE="+file), "-c", `cat "$FIXTURE"; cat "$HOME/missing"`)
+	out, errOut, code = runOutputBinary(t, bin, append(isolatedOutputEnv(t.TempDir(), "BASHY_AGENTIC=1", "HOME="+fixtureHome), "FIXTURE="+file), "-c", `cat "$FIXTURE"; cat "$HOME/missing"`)
 	if code == 0 {
 		t.Fatal("expected in-process cat diagnostic failure")
 	}
@@ -162,6 +193,7 @@ func TestE2EOutputStage01SuppressesOnlyExactTelemetryHintsByDefault(t *testing.T
 	const secret = "ghp_abcdefghijklmnopqrstuvwxyz0123456789"
 	script := `hint="bashy: telemetry on → $HOME/.agents/otel/spool/spans.jsonl?token=$GITHUB_TOKEN (service=bashy)"; similar="bashy: telemetry on → $HOME/.agents/otel/spool/other.jsonl?token=$GITHUB_TOKEN (service=bashy)"; printf '%s\n%s\nordinary duplicate\n%s\nordinary duplicate\n%s\n' "$hint" "$hint" "$hint" "$similar" >&2`
 	env := isolatedOutputEnv(home,
+		"BASHY_AGENTIC=1",
 		"HOME="+fixtureHome,
 		"GITHUB_TOKEN="+secret,
 		"BASHY_E2E_SELF="+bin,
@@ -463,4 +495,83 @@ func TestE2EOutputStage0NestedBashyOutputStaysExact(t *testing.T) {
 	requireExactBytes(t, "parent-marked stdout", out, []byte(home+"/top\n"))
 	out, _, _ = runOutputBinary(t, bin, append(env, "BASHY_OUTPUT_PARENT=1"), "-c", `printf '%s\n' "$HOME/top"`)
 	requireExactBytes(t, "grandparent-marked stdout", out, []byte("$HOME/top\n"))
+}
+
+// A program that reads `bashy git ls-files -z` through a pipe gets git's
+// bytes. The rc.52 dist read names with `[redacted:openai-key]` spliced into
+// them (a word ending in "sk", "-", 16+ token characters) and os.utime failed
+// on a path that does not exist (story a12e6629a03a). Under an agent the name
+// still survives — the shape needs a token boundary — and the raw switch
+// restores exact bytes for everything.
+func TestE2EGitLsFilesThroughPipeIsByteExact(t *testing.T) {
+	bin := bashyBinary(t)
+	repo := t.TempDir()
+	home := filepath.Join(t.TempDir(), "alice")
+	if err := os.MkdirAll(home, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// Assembled so no credential-shaped literal sits in this source.
+	desk := "docs/plan-de" + "sk-0123456789abcdefgh.md"
+	key := "keys/" + "s" + "k-" + "Zx9Qw8Er7Ty6Ui5Op4As3Df2"
+	for _, name := range []string{desk, key, "docs/ta" + "sk-list-of-sixteen-chars.md"} {
+		path := filepath.Join(repo, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte("x\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run := func(env []string, args ...string) []byte {
+		t.Helper()
+		cmd := exec.Command(bin, args...)
+		cmd.Dir, cmd.Env = repo, env
+		var out, errOut bytes.Buffer
+		cmd.Stdout, cmd.Stderr = &out, &errOut
+		if err := cmd.Run(); err != nil {
+			t.Fatalf("bashy %v: %v (stderr %q)", args, err, errOut.String())
+		}
+		return out.Bytes()
+	}
+	base := isolatedOutputEnv(t.TempDir(), "HOME="+home)
+	run(base, "git", "init", "-q")
+	run(base, "git", "add", "-A")
+
+	var names []string
+	for _, name := range []string{desk, "docs/ta" + "sk-list-of-sixteen-chars.md", key} {
+		names = append(names, name)
+	}
+	want := []byte(strings.Join(names, "\x00") + "\x00")
+
+	for _, tc := range []struct {
+		name string
+		env  []string
+	}{
+		{"program", nil},
+		{"agent-raw", []string{"BASHY_AGENTIC=1", "BASHY_OUTPUT_REDUCE=raw"}},
+	} {
+		for _, args := range [][]string{
+			{"git", "ls-files", "-z"},
+			{"-c", "git ls-files -z"},
+		} {
+			got := run(append(append([]string(nil), base...), tc.env...), args...)
+			if !bytes.Equal(got, want) {
+				t.Fatalf("%s %v: a program read rewritten names:\n got %q\nwant %q", tc.name, args, got, want)
+			}
+			for _, name := range bytes.Split(bytes.TrimSuffix(got, []byte{0}), []byte{0}) {
+				if _, err := os.Lstat(filepath.Join(repo, filepath.FromSlash(string(name)))); err != nil {
+					t.Fatalf("%s %v: listed name does not exist: %v", tc.name, args, err)
+				}
+			}
+		}
+	}
+
+	// A model reads this one: the real key is masked, the words are not.
+	got := run(append(append([]string(nil), base...), "BASHY_AGENTIC=1"), "-c", "git ls-files -z")
+	if !bytes.Contains(got, []byte(desk+"\x00")) || !bytes.Contains(got, []byte("sk-list-of-sixteen-chars.md\x00")) {
+		t.Fatalf("a word was masked as a credential: %q", got)
+	}
+	if bytes.Contains(got, []byte(key)) || !bytes.Contains(got, []byte("keys/[redacted:openai-key]")) {
+		t.Fatalf("a credential-shaped name reached the model: %q", got)
+	}
 }

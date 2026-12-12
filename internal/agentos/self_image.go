@@ -158,8 +158,9 @@ func buildSelfImage(ctx context.Context, stdout, stderr io.Writer, version, arch
 // scratchContainerfile is the whole image: one static binary, a writable /tmp,
 // a two-line account database in /etc, /work for the user's mount. HOME is a dir OF its own under /tmp, not /tmp
 // itself: Stage 0 output canonicalization rewrites the home prefix to `$HOME`
-// on non-tty sinks (output_reduce.go), and a container's stdout is never a tty
-// — with HOME=/tmp every /tmp path a script printed would come out as $HOME.
+// on model-visible sinks (output_reduce.go), and an agent reads a container's
+// stdout through a pipe — with HOME=/tmp every /tmp path a script printed
+// would come out as $HOME.
 // Telemetry off — there is nowhere to send it from --network=none.
 func scratchContainerfile(version string) string {
 	return "FROM scratch\n" +

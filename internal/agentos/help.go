@@ -36,6 +36,7 @@ Bashy AgentOS extensions:
 	--no-elide, --full	keep complete command output
 	BASHY_AGENTIC=1		emit agent-readable JSON-lines for supported features
 	BASHY_OUTPUT_REDUCE=on	enable output reduction (also true, 1, yes)
+	BASHY_OUTPUT_REDUCE=raw	never rewrite output: exact bytes for a program reading bashy
 
 Bashy front-door help:
 	bashy help dryrun		show dry-run examples and JSON manifest fields
@@ -184,6 +185,17 @@ Rollback precedence:
   --no-elide, --full, BASHY_OUTPUT_REDUCE=off, and "bashy full -- ..." keep
   complete output. The off value wins even when --reduce is also present.
   POSIX certification runs declared with VSC_PROFILE=cert are always unreduced.
+
+Who reads the output:
+  Output a model reads is canonicalized ($HOME) and has secret values and
+  credential-shaped text masked: an in-process capture, or a pipe when an
+  agent drives the shell (BASHY_AGENTIC or a harness marker). Output a
+  program reads is never rewritten: a plain pipe or file with no agent, and
+  anything a nested bashy writes for its parent. A terminal is left alone.
+  BASHY_OUTPUT_REDUCE=off keeps complete output but still masks what a model
+  reads. BASHY_OUTPUT_REDUCE=raw turns every transform off, so a program
+  started by an agent gets exact bytes:
+    BASHY_OUTPUT_REDUCE=raw bashy git ls-files -z
 `)
 }
 
