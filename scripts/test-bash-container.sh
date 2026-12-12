@@ -51,6 +51,9 @@ case "$ARCH" in
     ;;
 esac
 
+. "$REPO/scripts/conformance-podman-preflight.sh"
+conformance_podman_preflight /usr/sbin /sbin
+
 echo ">> building self-contained Bash 5.3 conformance image $IMAGE (linux/$ARCH)" >&2
 $OCI info >/dev/null
 OCI="$OCI" GO="$GO_CMD" SUITE=bash53 ARCH="$ARCH" IMAGE="$IMAGE" BASE_IMAGE="$BASE_IMAGE" SELFCHECK=inventory \

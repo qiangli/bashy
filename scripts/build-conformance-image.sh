@@ -12,6 +12,9 @@
 set -euo pipefail
 
 REPO="$(cd "$(dirname "$0")/.." && pwd)"; cd "$REPO"
+. "$REPO/scripts/conformance-podman-preflight.sh"
+conformance_podman_preflight /usr/sbin /sbin
+
 SUITE="${SUITE:-bash53}"
 ARCH="${ARCH:-amd64}"                                  # cluster node arch
 OCI="${OCI:-$REPO/bin/bashy podman}"

@@ -9,7 +9,8 @@ trap 'rm -rf "$scratch"' EXIT HUP INT TERM
 mkdir -p "$scratch/repo/scripts" "$scratch/fakebin"
 cp "$root/dag.md" "$scratch/repo/dag.md"
 printf '%s\n' 'require github.com/qiangli/bash v0.0.0-test' >"$scratch/repo/go.mod"
-cp "$root/scripts/test-bash-container.sh" "$root/scripts/test-lane-id.sh" "$scratch/repo/scripts/"
+cp "$root/scripts/test-bash-container.sh" "$root/scripts/test-lane-id.sh" \
+  "$root/scripts/conformance-podman-preflight.sh" "$scratch/repo/scripts/"
 
 cat >"$scratch/fakebin/bash" <<'EOF'
 #!/bin/sh
@@ -50,6 +51,33 @@ bashy_bin=${BASHY:-$(command -v bashy 2>/dev/null || echo "$root/bin/bashy")}
 export PATH=$scratch/fakebin:/usr/bin:/bin BASHY_TEST_LANE=mode-regression
 export GO=go BASH53_OCI=oci CONTAINER_HOST=unused
 fail() { echo "test-bash-container-mode: $*" >&2; exit 1; }
+
+mkdir -p "$scratch/preflight-bin" "$scratch/sbin"
+cat >"$scratch/preflight-bin/uname" <<'EOF'
+#!/bin/sh
+printf '%s\n' "$PREFLIGHT_OS"
+EOF
+chmod +x "$scratch/preflight-bin/uname"
+preflight() {
+  PREFLIGHT_OS="$1" PATH="$2" /bin/bash -c '
+    set -eu
+    . "$1"
+    conformance_podman_preflight "$2"
+  ' preflight "$root/scripts/conformance-podman-preflight.sh" "$scratch/sbin"
+}
+preflight Linux "$scratch/preflight-bin" || fail 'Linux without firewall tools was refused'
+printf '#!/bin/sh\nexit 99\n' >"$scratch/sbin/iptables"
+chmod +x "$scratch/sbin/iptables"
+status=0
+preflight Linux "$scratch/preflight-bin" 2>"$scratch/err" || status=$?
+[ "$status" = 2 ] || fail "missing firewall PATH entry exited $status, want 2"
+grep -qF "Podman network setup needs iptables or nft. iptables is in $scratch/sbin but is missing from PATH." \
+  "$scratch/err" || fail 'missing firewall PATH diagnosis'
+grep -qxF '  export PATH="$PATH:/usr/sbin:/sbin"' "$scratch/err" || fail 'missing PATH fix'
+preflight Darwin "$scratch/preflight-bin" || fail 'macOS was refused'
+preflight Linux "$scratch/preflight-bin:$scratch/sbin" || fail 'Linux with iptables on PATH was refused'
+# Keep the mode wiring checks independent of the host's firewall installation.
+export PATH="$PATH:$scratch/sbin"
 
 for mode in 0 1; do
   target=test-bash-container
