@@ -335,7 +335,7 @@ def main():
             signature = dist.destination / "metadata/signature-status/darwin-arm64.json"
             if not signature.exists() and not args.package_only:
                 signature.parent.mkdir(parents=True, exist_ok=True)
-                dist.run("darwin-signing-finish", ["/bin/bash", "scripts/sign-darwin-release.sh",
+                dist.run("darwin-signing-finish", [BASHY_EXE, "scripts/sign-darwin-release.sh",
                          str(dist.destination / "products/darwin/arm64"), str(signature)], dist.sources["bashy"])
             dist.seal()
     except Exception as exc:
