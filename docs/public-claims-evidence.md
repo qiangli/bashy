@@ -122,8 +122,8 @@ The Linux `bashy` is not fully static even with `CGO_ENABLED=0`: the locale
 gate loads glibc dynamically through purego. The `bashy self image` artifact is
 built without it.
 
-The module declares **`go 1.27` / `toolchain go1.27.1`**. Release CI selects
-Go 1.27.1. Bash compatibility remains **5.3**, with the
+The module declares **`go 1.27.0` / `toolchain go1.27.5`** in
+[`go.mod`](../go.mod). Bash compatibility remains **5.3**, with the
 `5.3.0(1)-bashy-<tag>` release stamp specified by the release scripts.
 [`internal/cli/version.go`](../internal/cli/version.go) uses
 `5.3.0(1)-bashy` for an unstamped development build. Do not hard-code a latest

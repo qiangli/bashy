@@ -4,11 +4,11 @@
 
 ## Compiler Build Toolchain
 
-The Bashy module declares `go 1.27` and `toolchain go1.27.5` in
-[`go.mod`](../go.mod), following the Sprint 398 toolchain update. Build Bashy and the
-generated artifacts with the reviewed Go 1.27 toolchain for the complete source
-profile. An older explicit `GOTOOLCHAIN=local` build cannot check independent
-method type parameters and reports `LOWER-ETOOLCHAIN` before emitting output.
+The Bashy module declares `go 1.27.0` and `toolchain go1.27.5` in
+[`go.mod`](../go.mod). Build Bashy and the generated artifacts with the reviewed
+Go 1.27.5 toolchain for the complete source profile. An older explicit
+`GOTOOLCHAIN=local` build cannot check independent method type parameters and
+reports `LOWER-ETOOLCHAIN` before emitting output.
 Changing the toolchain environment when running an existing Bashy binary does
 not change its compiled-in Go checker.
 
@@ -74,7 +74,7 @@ For pure standard-library emitted scripts, `go mod tidy` prunes unused `require`
 ```go
 module app
 
-go 1.27
+go 1.27.0
 
 replace mvdan.cc/sh/v3 => ../deps/sh
 ```
