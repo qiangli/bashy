@@ -205,13 +205,13 @@ class Dist:
             copy = workspace / role
             # Each target builds in its own copy of the pinned, clean checkout
             # (a git clone per target cost ~30 s each: bashy git has no
-            # --shared). The repositories whose binaries ship keep .git so Go
-            # stamps vcs.revision (bashy src fetch reads it); yoke's large
-            # .git stays behind. __pycache__ is never copied: an untracked
-            # file would stamp vcs.modified=true.
+            # --shared). The repositories whose binaries ship are copied whole,
+            # .git included, so Go stamps vcs.revision (bashy src fetch reads
+            # it) and the copy's git status is exactly the clean original's;
+            # yoke's large .git stays behind.
             start = time.monotonic()
-            skip = ("__pycache__",) if role in VCS_STAMPED else (".git", "__pycache__")
-            shutil.copytree(original, copy, symlinks=True, ignore=shutil.ignore_patterns(*skip))
+            ignore = None if role in VCS_STAMPED else shutil.ignore_patterns(".git")
+            shutil.copytree(original, copy, symlinks=True, ignore=ignore)
             with self.guard:
                 self.timings.append({"stage": target + "-source-" + role, "elapsed_seconds": round(time.monotonic() - start, 3), "exit_code": 0})
             # Command adapters judge their cached binary stale by file mtime; pin
