@@ -258,7 +258,7 @@ func setup() {
 	}
 	// A bashy install keeps its Go toolchain in the managed cache; the base
 	// image ships none and the run is offline, so the mounted toolchain (the
-	// gate's go1.27.4, gotoolchain.DefaultVersion) takes that place. The cache
+	// gate's go1.27.5, gotoolchain.DefaultVersion) takes that place. The cache
 	// is where an installed host has it by default (<home>/.cache/bashy/bin)
 	// AND at $BASHY_BIN_CACHE when the image names one: the console starts
 	// shaped servers with a scrubbed environment that carries neither
@@ -270,7 +270,7 @@ func setup() {
 		caches = append(caches, custom)
 	}
 	for _, cache := range caches {
-		gocache := filepath.Join(cache, "go", "1.27.4")
+		gocache := filepath.Join(cache, "go", "1.27.5")
 		linkErr := os.MkdirAll(gocache, 0o755)
 		if linkErr == nil {
 			if linkErr = os.Symlink("/go", filepath.Join(gocache, "go")); os.IsExist(linkErr) {

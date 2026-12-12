@@ -170,7 +170,7 @@ when available, and fails the scenario.
 ## Setup that stands in for an installed host
 
 - The mounted Go toolchain occupies the managed cache at both the installed
-  default (`$HOME/.cache/bashy/bin/go/1.27.4`) and `BASHY_BIN_CACHE/go/1.27.4`,
+  default (`$HOME/.cache/bashy/bin/go/1.27.5`) and `BASHY_BIN_CACHE/go/1.27.5`,
   with its completeness marker, so trusted checks can build offline. The
   console starts shaped servers with a scrubbed environment (no
   `BASHY_BIN_CACHE`), so the today server finds the toolchain only at the
