@@ -446,10 +446,8 @@ checkouts plus `dist-inputs.json`: `{"tag":"vX.Y.Z-rc.N-dev","sources":{...}}`,
 where each source name maps to `{"path":"relative-checkout","commit":"full-sha"}`.
 The default is two build target jobs and four independent packaging target
 workers sharing the same eight-CPU container and 300-second wall budget.
-Before entering the immutable image, run `scripts/prepare-dist-rpm.sh
-"$DIST_SOURCE_ROOT/build-tools"` on the Ubuntu 24.04 amd64 build host. The
-pinned RPM reader and runtime libraries stay outside the image; its receipt
-records versions and hashes. Reader availability is checked before compiling.
+RPM file lists are read by bashy's own `tools/pkglist`; nothing is staged on
+the host and no package manager runs (Sprint 227).
 Windows ARM64 retains the existing no-runner profile; other targets embed their
 own verified signed runner. Optional signing keeps the existing explicit unsigned
 status when credentials are absent. For native signing with credentials, run

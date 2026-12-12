@@ -137,10 +137,10 @@ class Dist:
     def prepare(self):
         if os.environ.get("BASHY_BUILD_RUN") != "1" or digest(Path("/bashy")) != self.lock["bashy_sha256"]:
             raise ValueError("the locked previous-release builder is required")
-        for name in ("rpm", "dpkg-deb", "tar"):
+        # rpm file lists are read by tools/pkglist (Go); no rpm binary is staged.
+        for name in ("dpkg-deb", "tar"):
             if not shutil.which(name, path=self.env["PATH"]):
-                raise ValueError("missing package reader " + name + "; stage scripts/prepare-dist-rpm.sh outside the builder image")
-        self.run("rpm-reader-version", ["rpm", "--version"])
+                raise ValueError("missing package reader " + name + " in the locked build image")
         for role, source in self.sources.items():
             clean_source(source, self.inputs["sources"][role]["commit"])
             module = source / "external/otel" if role == "yoke" else source
