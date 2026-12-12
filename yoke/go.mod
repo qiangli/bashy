@@ -166,9 +166,9 @@ require (
 	github.com/prometheus/statsd_exporter v0.29.0 // indirect
 	github.com/qiangli/bash v0.0.0-20261210225215-4c21dd2585a0 // indirect
 	github.com/qiangli/bonsai v0.0.0-20261123172747-32d78887eb27 // indirect
-	github.com/qiangli/yoke/pkg/core v0.0.0-20261212040503-fd46788f1aeb // indirect
-	github.com/qiangli/yoke/pkg/llmgw v0.0.0-20261212040503-fd46788f1aeb // indirect
-	github.com/qiangli/yoke/pkg/provider v0.0.0-20261212040503-fd46788f1aeb // indirect
+	github.com/qiangli/yoke/pkg/core v0.0.0-20261212041849-646cb0e33c7e // indirect
+	github.com/qiangli/yoke/pkg/llmgw v0.0.0-20261212041849-646cb0e33c7e // indirect
+	github.com/qiangli/yoke/pkg/provider v0.0.0-20261212041849-646cb0e33c7e // indirect
 	github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec // indirect
 	github.com/richardlehane/mscfb v1.0.8 // indirect
 	github.com/richardlehane/msoleps v1.0.6 // indirect
@@ -259,7 +259,7 @@ require (
 
 // Dependency replaces are not transitive: keep the embedded awk on the same
 // immutable POSIX formatter and ERE-backend fork pinned by coreutils.
-replace github.com/benhoyt/goawk => github.com/qiangli/coreutils/third_party/goawk v0.0.0-20261212040329-32f5d72d0f98
+replace github.com/benhoyt/goawk => github.com/qiangli/coreutils/third_party/goawk v0.0.0-20261212041739-f4fb238def5b
 
 replace github.com/jaegertracing/jaeger => github.com/qiangli/jaeger v0.0.0-20260426223533-5aaa7eb1f040
 
@@ -321,11 +321,11 @@ replace github.com/cyphar/filepath-securejoin => github.com/qiangli/yoke/externa
 replace github.com/mattn/go-runewidth => github.com/qiangli/yoke/external/runewidth v0.0.0-20261207232920-f5bfbb007ca5
 
 require (
-	github.com/bashsharp/bashsharp v0.0.0-20261212040516-b13e2e2944f3
+	github.com/bashsharp/bashsharp v0.0.0-20261212041854-a956a056a065
 	github.com/itchyny/gojq v0.12.19
-	github.com/qiangli/coreutils v0.0.0-20261212040329-32f5d72d0f98
+	github.com/qiangli/coreutils v0.0.0-20261212041739-f4fb238def5b
 	github.com/qiangli/gfy v0.0.0-20261121101804-aab4f6fad5be
-	github.com/qiangli/yoke v0.0.0-20261212040503-fd46788f1aeb
+	github.com/qiangli/yoke v0.0.0-20261212041849-646cb0e33c7e
 	github.com/rjeczalik/notify v0.9.3
 	github.com/spf13/cobra v1.10.2
 	github.com/spf13/pflag v1.0.10
