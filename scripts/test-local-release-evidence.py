@@ -18,6 +18,49 @@ spec = importlib.util.spec_from_file_location('evidence', ROOT / 'scripts/local-
 evidence = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(evidence)
 
+# The release preflight (scripts/verify-local-release-gate.sh) is documented to
+# run on GitHub's Linux runner (release.yml preflight, shell: bash) with the
+# host tools: there `git fetch` writes .git/FETCH_HEAD and `git notes show`
+# works. A macOS dev box that installed bashy's agent-shell shims
+# (`bashy install-agent`) prepends ~/.bashy/shims to every agent session's
+# PATH, where `bash` execs bashy in AgentOS mode and the script's `git` calls
+# are then served by bashy's in-process pure-Go git engine instead of the host
+# git: `git fetch` answers "Already up to date." without writing
+# .git/FETCH_HEAD, so `git rev-parse FETCH_HEAD` fails and the gate exits 1
+# with "local gate notes differ from manager-approved commit" even for a
+# correct, approved candidate. The preflight tests therefore pin the host bash
+# and host git of the release runner instead of trusting the caller's PATH.
+RELEASE_HOST_PATH = '/bin:/usr/bin'
+
+# Stands in for bashy's in-process pure-Go git engine: `rev-parse HEAD` and
+# `status` are served, `fetch` answers without writing .git/FETCH_HEAD, and
+# everything else is refused. If the preflight ever inherits the caller's PATH
+# again, this fake makes it fail exactly as it failed on the macOS dev box.
+FAKE_INPROCESS_GIT = '''#!/bin/sh
+case "$1" in
+    rev-parse)
+        if [ "$2" = HEAD ]; then
+            echo "$COMMIT"
+            exit 0
+        fi
+        echo "fatal: ambiguous argument '$2': unknown revision or path not in the working tree." >&2
+        exit 128
+        ;;
+    status) exit 0 ;;
+    fetch) echo 'Already up to date.'; exit 0 ;;
+    *) echo "git $1: not served by the native git engine" >&2; exit 1 ;;
+esac
+'''
+
+def release_runner_path():
+    return RELEASE_HOST_PATH + os.pathsep + os.path.dirname(sys.executable)
+
+def release_runner_bash():
+    return shutil.which('bash', path=release_runner_path())
+
+def host_git():
+    return shutil.which('git', path=release_runner_path())
+
 class ReceiptTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -237,29 +280,70 @@ for entry in entries:
         self.record['distribution']['source_sha'] = 'b' * 40
         with self.assertRaises(ValueError): evidence.verify_distribution(self.record, directory)
 
-    def test_preflight_offline_approved_note_and_tampering(self):
-        env = dict(os.environ, GIT_AUTHOR_NAME='Fixture', GIT_AUTHOR_EMAIL='fixture@example.invalid',
+    def make_candidate_with_approved_note(self):
+        """A clean candidate checkout carrying the approved local-gate note,
+        with origin pointing at itself: the state release.yml verifies."""
+        git = host_git()
+        if git is None:
+            self.skipTest('no host git for the preflight fixture')
+        env = dict(os.environ, PATH=release_runner_path(),
+                   GIT_AUTHOR_NAME='Fixture', GIT_AUTHOR_EMAIL='fixture@example.invalid',
                    GIT_COMMITTER_NAME='Fixture', GIT_COMMITTER_EMAIL='fixture@example.invalid')
-        def git(*args, cwd=self.root):
-            return subprocess.check_output(['git', *args], cwd=cwd, env=env, text=True, stderr=subprocess.DEVNULL).strip()
-        git('init', '-q', '-b', 'main')
+        def run(*args):
+            result = subprocess.run([git, *args], cwd=self.root, env=env, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, 'git ' + args[0] + ' failed: ' + result.stderr)
+            return result.stdout.strip()
+        run('init', '-q', '-b', 'main')
         (self.root / 'scripts').mkdir()
         for name in ('verify-local-release-gate.sh', 'local-release-evidence.py'):
             shutil.copy(ROOT / 'scripts' / name, self.root / 'scripts' / name)
-        git('add', '.')
-        git('commit', '-qm', 'fixture candidate')
-        self.commit = git('rev-parse', 'HEAD')
+        run('add', '.')
+        run('commit', '-qm', 'fixture candidate')
+        self.commit = run('rev-parse', 'HEAD')
         self.record['commit'] = self.commit
         note = self.root / 'receipt.json'
         note.write_text(json.dumps(self.record))
-        git('notes', '--ref=refs/notes/bashy-local-gates', 'add', '-F', str(note), self.commit)
-        notes_commit = git('rev-parse', 'refs/notes/bashy-local-gates')
+        run('notes', '--ref=refs/notes/bashy-local-gates', 'add', '-F', str(note), self.commit)
+        notes_commit = run('rev-parse', 'refs/notes/bashy-local-gates')
         note.unlink()
-        git('remote', 'add', 'origin', str(self.root))
-        runenv = dict(env, COMMIT=self.commit, LOCAL_GATE_EVIDENCE_COMMIT=notes_commit)
-        command = ['bash', 'scripts/verify-local-release-gate.sh']
-        subprocess.run(command, cwd=self.root, env=runenv, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        runenv['LOCAL_GATE_EVIDENCE_COMMIT'] = 'f' * 40
-        self.assertNotEqual(subprocess.run(command, cwd=self.root, env=runenv, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode, 0)
+        run('remote', 'add', 'origin', str(self.root))
+        return notes_commit
+
+    def run_release_gate(self, ambient, evidence_commit):
+        """Run the preflight the way release.yml does: the release runner's
+        host bash, and a PATH holding that runner's host tools — never the
+        caller's PATH, which may carry bashy's agent-shell shims."""
+        bash = release_runner_bash()
+        if bash is None:
+            self.skipTest('no host bash for the preflight')
+        runenv = dict(ambient, PATH=release_runner_path(), COMMIT=self.commit,
+                      LOCAL_GATE_EVIDENCE_COMMIT=evidence_commit)
+        return subprocess.run([bash, 'scripts/verify-local-release-gate.sh'], cwd=self.root,
+                              env=runenv, capture_output=True, text=True)
+
+    def test_preflight_offline_approved_note_and_tampering(self):
+        notes_commit = self.make_candidate_with_approved_note()
+        approved = self.run_release_gate(os.environ, notes_commit)
+        self.assertEqual(approved.returncode, 0, 'preflight failed:\n' + approved.stderr)
+        tampered = self.run_release_gate(os.environ, 'f' * 40)
+        self.assertNotEqual(tampered.returncode, 0, 'preflight accepted an unapproved notes commit')
+        self.assertIn('local gate notes differ from manager-approved commit', tampered.stderr)
+
+    def test_preflight_uses_host_tools_despite_agent_shell_shims(self):
+        # The macOS dev box runs agent sessions with ~/.bashy/shims first on
+        # PATH: `bash` there execs bashy in AgentOS mode and `git` inside the
+        # script is served by the in-process pure-Go engine, which does not
+        # write FETCH_HEAD. The preflight must still run under the release
+        # runner's host bash and host git.
+        notes_commit = self.make_candidate_with_approved_note()
+        shim_dir = pathlib.Path(tempfile.mkdtemp(prefix='fake-agent-shims-'))
+        self.addCleanup(shutil.rmtree, shim_dir)
+        (shim_dir / 'bash').write_text('#!/bin/sh\nexit 127\n')
+        (shim_dir / 'git').write_text(FAKE_INPROCESS_GIT)
+        for name in ('bash', 'git'):
+            os.chmod(shim_dir / name, 0o755)
+        ambient = dict(os.environ, PATH=str(shim_dir) + os.pathsep + os.environ.get('PATH', ''))
+        shimmed = self.run_release_gate(ambient, notes_commit)
+        self.assertEqual(shimmed.returncode, 0, 'preflight inherited the caller\'s PATH shims:\n' + shimmed.stderr)
 
 if __name__ == '__main__': unittest.main()
