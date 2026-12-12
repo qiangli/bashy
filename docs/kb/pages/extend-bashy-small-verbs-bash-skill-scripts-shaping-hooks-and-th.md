@@ -4,7 +4,7 @@ seq: 18
 form: page
 type: decision
 title: 'Extend bashy: small verbs, Bash# skill-scripts, shaping hooks, and the example → optional → core levels'
-description: 'How every agent adds or changes bashy features, runbooks and shaped apps: compose small JSON verbs in Bash# skill-scripts, design a shaping hook, start new helpers as examples and graduate them to optional then core, keep shared services provider-agnostic — WHEN adding a command, writing a runbook/kb page, planning a feature, or shaping an app (keywords: rod not fish, kiss, mvp, scope, overengineering, unix, compose, skill-script, bsh, shaping, extension point, example, optional, core, alpha, beta, graduate, maturity, experimental, preview, supported, provider-agnostic)'
+description: 'How every agent adds or changes bashy features, runbooks and shaped apps: compose small JSON verbs in Bash# skill-scripts, design a shaping hook, start new helpers as examples and graduate them to optional then core, keep shared services provider-agnostic — WHEN adding a command, writing a runbook/kb page, planning a feature, or shaping an app (keywords: rod not fish, KISS, MVP, SOTA, budget, tokens, cost, one-way UI to CLI parity, MCP, scope, overengineering, unix, compose, skill-script, bsh, shaping, extension point, example, optional, core, alpha, beta, graduate, maturity, experimental, preview, supported, provider-agnostic)'
 tags:
     - extending
     - shaping
@@ -16,6 +16,7 @@ evidence: Operator guideline 2026-11-09 (lern-psic sprint planning); tiers from 
 source:
     tool: claude
 created: "2026-11-09T20:17:35Z"
+updated: "2026-12-12T13:07:22Z"
 ---
 
 ## Rules
@@ -40,6 +41,10 @@ New user-facing helpers start as examples. A feature graduates in a release on e
 
 7. **Smallest slice for a named use case (KISS/MVP).** Build for one real use case you can name, for example "an owner shares one app with two support members who shape it, and the owner approves". Deliver the smallest change that serves it, merge it, then iterate. No speculative options, roles, schema fields or abstractions. A gap a review finds is recorded as future input, not added as work. A feature an owner could shape later is future input until someone needs it: that is what shaping is for. A fix closes the defect and nothing more.
 
+8. **Research broadly, ship in small steps.** Apply KISS when planning, implementing, reviewing and deciding how to shape software. Check existing verbs, the KB and current state of the art (SOTA) for the decision at hand. Record the larger direction separately. Deliver and verify the smallest usable version (MVP) that fulfills the original wish. Use feedback to shape the next iteration.
+
+9. **Budget the whole wish.** Estimate time, tokens and dollar cost before starting. Count retries and delegated work against the same remaining budget. Reuse passing evidence for unchanged inputs. When the next step would exceed an authorized limit, save progress and route the budget decision through the existing approval path.
+
 ## Check before you build
 
 - Search first: `bashy commands --agentic`, `bashy kb search "<task>"`, `bashy skill list`.
@@ -48,6 +53,8 @@ New user-facing helpers start as examples. A feature graduates in a release on e
 - Name the shaping hook (which file or verb a user can shape).
 
 ## Agent-first CLI parity
+
+Parity runs one way. Every operation needs a CLI verb, including every action in a human UI. MCP follows from the CLI definition. Check that agents can discover and invoke it under the same permissions. A CLI operation can stand alone without a screen.
 
 Bashy is built for agentic tools to easily discover, use and manage every feature through its CLI. Humans can run the same CLI normally; it is not agent-exclusive. Human-oriented terminal ergonomics and TUI polish are not requirements.
 

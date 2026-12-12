@@ -5,6 +5,12 @@ description: Change an application's behavior for a selected principal through i
 
 # Shape an app
 
+Before planning or changing an app, read the standing shaping rules with
+`bashy kb show extend-bashy-small-verbs-bash-skill-scripts-shaping-hooks-and-th`.
+Check current practice, budget time, tokens and cost, and compose small verbs
+to deliver the simplest verifiable wish. Iterate from feedback. Every UI
+action needs a CLI verb with MCP support. CLI-only operations are fine.
+
 `bashy shape` is the command-line front door to the same shaping lifecycle as
 the app console. Local operations call the shared service directly. App source
 comes from the managed checkout imported by `bashy app add --type shaped`.
