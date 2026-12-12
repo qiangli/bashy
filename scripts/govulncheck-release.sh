@@ -89,16 +89,16 @@ PY
   modonly=$(grep -c '^module' "$bin/found" || true)
   echo "$mod${tags:+ [$tags]}: $reachable reachable, $pkg package-level, $modonly module-only (report: $report)"
   sed 's/^/  /' "$bin/found"
-  # rc.51 (owner decision 2026-12-10): the exact OSV ids in vuln-ignore are
-  # waived for every scanned module and tag set, not only bashy_engines, so
-  # the advisories published after rc.50 can be waived in outpost and yoke as
-  # well. Any other reachable id still blocks. rc.52 empties vuln-ignore.
-  awk '$1 == "REACHABLE" { print $2 }' "$bin/found" | sort -u >"$bin/reachable"
-  awk '!/^([[:space:]]*#|[[:space:]]*$)/ { print $1 }' "$root/vuln-ignore" | sort -u >"$bin/waived"
-  unwaived=$(comm -23 "$bin/reachable" "$bin/waived" | tee "$bin/unwaived" | wc -l | tr -d ' ')
-  echo "  $unwaived unwaived reachable"
-  sed 's/^/    /' "$bin/unwaived"
-  ((unwaived == 0)) || blocked=1
+  if [[ $mod == github.com/qiangli/bashy && $tags == bashy_engines ]]; then
+    awk '$1 == "REACHABLE" { print $2 }' "$bin/found" >"$bin/reachable"
+    awk '!/^([[:space:]]*#|[[:space:]]*$)/ { print $1 }' vuln-ignore | sort -u >"$bin/waived"
+    unwaived=$(comm -23 "$bin/reachable" "$bin/waived" | tee "$bin/unwaived" | wc -l | tr -d ' ')
+    echo "  $unwaived unwaived reachable"
+    sed 's/^/    /' "$bin/unwaived"
+    ((unwaived == 0)) || blocked=1
+  else
+    ((reachable == 0)) || blocked=1
+  fi
   done
 done
 if ((blocked)); then

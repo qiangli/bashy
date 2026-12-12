@@ -1,22 +1,6 @@
 # OSV waivers for the bashy executable, one exact GO-YYYY-NNNN id per line.
 #
-# Owner decision 2026-12-10 (Sprint 832, rc.51): ship rc.51 with these
-# advisories waived. They were published after the rc.50 receipt (rc.50, the
-# promoted release, carries the same exposure) and are fixed by the rc.52
-# security release: Go 1.27.5 toolchain and build image, go-jose v4.1.6,
-# golang.org/x/net v0.64.0, pkg/sftp v1.13.13, pion/dtls v3.1.14 (outpost).
-# rc.52 removes every line below.
-GO-2026-6810  # github.com/go-jose/go-jose/v4 v4.1.5, fixed v4.1.6
-GO-2026-7037  # stdlib go1.27.4, fixed go1.27.5
-GO-2026-7038  # stdlib go1.27.4, fixed go1.27.5
-GO-2026-7039  # stdlib go1.27.4, fixed go1.27.5
-GO-2026-7049  # stdlib go1.27.4, fixed go1.27.5
-GO-2026-7051  # stdlib go1.27.4 + golang.org/x/net v0.62.0, fixed go1.27.5 / v0.64.0
-GO-2026-7052  # stdlib go1.27.4, fixed go1.27.5
-GO-2026-7077  # github.com/pkg/sftp v1.13.10, fixed v1.13.13
-GO-2026-7040  # github.com/pion/dtls/v3 v3.1.4 (outpost), fixed v3.1.13
-GO-2026-7056  # github.com/pion/dtls/v3 v3.1.4 (outpost), fixed v3.1.13
-GO-2026-7057  # github.com/pion/dtls/v3 v3.1.4 (outpost), fixed v3.1.13
-GO-2026-7066  # github.com/pion/dtls/v3 v3.1.4 (outpost), fixed v3.1.13
-GO-2026-7068  # github.com/pion/dtls/v3 v3.1.4 (outpost), fixed v3.1.14
-GO-2026-7069  # github.com/pion/dtls/v3 v3.1.4 (outpost), fixed v3.1.14
+# Empty since rc.52 (Sprint 838, 2026-12-11): the rc.51 waivers were removed
+# by the Go 1.27.5 / patched-module security release. A new waiver needs an
+# owner decision, the advisory id, the fixed version and the release that
+# removes it.
