@@ -19,7 +19,11 @@ get() { sed -n "s/^$1=//p" "$lock" | head -n 1; }
 oci=${BASHY_OCI:-bashy oci}
 digest_of() { $oci image inspect --format '{{.Digest}}' "$1"; }
 sha256_file() {
-  if command -v sha256sum >/dev/null 2>&1; then
+  # bashy's own sha256sum first (Sprint 227: with PATH holding only bashy,
+  # it is a bashy command, not a program command -v can find).
+  if command -v "${BASHY:-bashy}" >/dev/null 2>&1; then
+    "${BASHY:-bashy}" sha256sum "$1" | cut -d' ' -f1
+  elif command -v sha256sum >/dev/null 2>&1; then
     sha256sum "$1" | cut -d' ' -f1
   else
     shasum -a 256 "$1" | cut -d' ' -f1
