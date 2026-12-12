@@ -1026,3 +1026,37 @@ func TestNoAdapterEnvLeaksIntoGoTestBinary(t *testing.T) {
 		t.Fatalf("expected child test execution in stdout, got:\n%s", out)
 	}
 }
+
+// A cold Go adapter's stderr is held only while its binary does not exist
+// (the build), then streams: an interactive adapter's session banner must
+// reach the terminal while the session runs, not when it exits (Sprint 847,
+// TestToolShortcutE2E). What was held is released before the first live write.
+func TestAdapterBuildStderrStreamsOnceBinaryExists(t *testing.T) {
+	bin := filepath.Join(t.TempDir(), "adapters", "custom", "agent-cli")
+	var out bytes.Buffer
+	w := &adapterBuildStderr{bin: bin, out: &out}
+	if _, err := w.Write([]byte("build warning\n")); err != nil {
+		t.Fatal(err)
+	}
+	if out.Len() != 0 {
+		t.Fatalf("build output streamed before the binary existed: %q", out.String())
+	}
+	if held, live := w.held(); live || string(held) != "build warning\n" {
+		t.Fatalf("held = %q live = %v", held, live)
+	}
+	if err := os.MkdirAll(filepath.Dir(bin), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.Write([]byte("chat: banner\n")); err != nil {
+		t.Fatal(err)
+	}
+	if got := out.String(); got != "build warning\nchat: banner\n" {
+		t.Fatalf("after the binary exists, stderr = %q; want the held build output then the live write", got)
+	}
+	if held, live := w.held(); !live || len(held) != 0 {
+		t.Fatalf("held = %q live = %v after going live", held, live)
+	}
+}
