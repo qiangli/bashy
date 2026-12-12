@@ -15,26 +15,35 @@ ARG GO_SHA256_AMD64=174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88f
 ARG GO_SHA256_ARM64=6646f0fca41f88090aef3ebbfc2b93a80b33c329f16f8a140302809eea0ebbdb
 ARG PYTHON_VERSION=3.12.8
 ARG PYTHON_SHA256_AMD64=d8cad4cb8bcfea3273e0b75a38a8d57502eba68f18b4227bf7dd1c9e3df430f5
+ARG ZIG_VERSION=0.16.0
+ARG ZIG_SHA256_AMD64=70e49664a74374b48b51e6f3fdfbf437f6395d42509050588bd49abe52ba3d00
 ARG TARGETARCH
 ARG IMAGE_ID=unset
 
 USER 0:0
 
-COPY go.tar.gz python.tar.gz /tmp/toolchains/
+COPY go.tar.gz python.tar.gz zig.tar.xz /tmp/toolchains/
 
 RUN set -eu; \
     case "${TARGETARCH:-amd64}" in \
-      amd64) go_sum="${GO_SHA256_AMD64}"; py_sum="${PYTHON_SHA256_AMD64}" ;; \
+      amd64) go_sum="${GO_SHA256_AMD64}"; py_sum="${PYTHON_SHA256_AMD64}"; zig_sum="${ZIG_SHA256_AMD64}" ;; \
       *) echo "bashy-build: no pinned standalone Python for ${TARGETARCH}; the official image is amd64" >&2; exit 1 ;; \
     esac; \
     echo "${go_sum}  /tmp/toolchains/go.tar.gz" | sha256sum -c -; \
     echo "${py_sum}  /tmp/toolchains/python.tar.gz" | sha256sum -c -; \
+    echo "${zig_sum}  /tmp/toolchains/zig.tar.xz" | sha256sum -c -; \
     install -d /usr/local /opt; \
     tar -C /usr/local -xzf /tmp/toolchains/go.tar.gz; \
     tar -C /opt -xzf /tmp/toolchains/python.tar.gz; \
+    tar -C /opt -xJf /tmp/toolchains/zig.tar.xz; \
+    mv /opt/zig-x86_64-linux-"${ZIG_VERSION}" /opt/zig; \
+    printf '#!/bin/sh\nexec /opt/zig/zig cc -target x86_64-linux-musl "$@"\n' > /usr/local/bin/cc; \
+    printf '#!/bin/sh\nexec /opt/zig/zig c++ -target x86_64-linux-musl "$@"\n' > /usr/local/bin/c++; \
+    chmod 0755 /usr/local/bin/cc /usr/local/bin/c++; \
     rm -rf /tmp/toolchains; \
     /usr/local/go/bin/go version; \
-    /opt/python/bin/python3 -c 'import json, hashlib, gzip, tarfile, zipfile, subprocess, concurrent.futures'
+    /opt/python/bin/python3 -c 'import json, hashlib, gzip, tarfile, zipfile, subprocess, concurrent.futures'; \
+    /opt/zig/zig version
 
 # Caches live on the runner and are mounted here (run.sh), never re-downloaded.
 # bashy's Go selector and binmgr tree cache point at the locked /usr/local/go,
@@ -47,6 +56,7 @@ ENV PATH=/usr/local/go/bin:/opt/python/bin:/opt/bashy/bin:/usr/local/bin:/usr/bi
     GOMODCACHE=/var/cache/bashy-build/go/pkg/mod \
     GOCACHE=/var/cache/bashy-build/go-build \
     GOTMPDIR=/var/cache/bashy-build/tmp \
+    ZIG_GLOBAL_CACHE_DIR=/var/cache/bashy-build/zig \
     BASHY_BUILD_IMAGE=${IMAGE_ID}
 
 RUN set -eu; \

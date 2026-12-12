@@ -43,7 +43,7 @@ func TestImageLockAndContainerfileConsistency(t *testing.T) {
 		t.Fatalf("image.lock go_version = %q, want 1.27.5", got)
 	}
 	hex64 := regexp.MustCompile(`^[0-9a-f]{64}$`)
-	for _, k := range []string{"go_sha256_amd64", "go_sha256_arm64", "python_sha256_amd64", "bashy_sha256"} {
+	for _, k := range []string{"go_sha256_amd64", "go_sha256_arm64", "python_sha256_amd64", "zig_sha256_amd64", "bashy_sha256"} {
 		if !hex64.MatchString(kv[k]) {
 			t.Fatalf("image.lock %s = %q, want 64-char lowercase hex", k, kv[k])
 		}
@@ -82,6 +82,8 @@ func TestImageLockAndContainerfileConsistency(t *testing.T) {
 		"ARG GO_SHA256_ARM64=" + kv["go_sha256_arm64"],
 		"ARG PYTHON_VERSION=" + kv["python_version"],
 		"ARG PYTHON_SHA256_AMD64=" + kv["python_sha256_amd64"],
+		"ARG ZIG_VERSION=" + kv["zig_version"],
+		"ARG ZIG_SHA256_AMD64=" + kv["zig_sha256_amd64"],
 		"BASHY_GO_VERSION=${GO_VERSION}",
 		"BASHY_ADAPTER_CACHE=/var/cache/bashy-build/adapters",
 		".binmgr-tree-complete",
@@ -212,6 +214,14 @@ func TestBuildShRollStagesGoToolchainAcrossVersionBump(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(pyDir, "cpython-3.12.8%2B20250106-x86_64-unknown-linux-musl-install_only.tar.gz"), pyTgz, 0o644); err != nil {
 		t.Fatal(err)
 	}
+	zigDir := filepath.Join(dlDir, "0.16.0")
+	if err := os.MkdirAll(zigDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	zigTgz, zigSum := makeFakeGoTarball(t, "zig")
+	if err := os.WriteFile(filepath.Join(zigDir, "zig-x86_64-linux-0.16.0.tar.xz"), zigTgz, 0o644); err != nil {
+		t.Fatal(err)
+	}
 
 	sources := filepath.Join(tmp, "sources")
 	for _, repo := range []string{"bashy", "coreutils", "sh", "readline"} {
@@ -234,8 +244,8 @@ func TestBuildShRollStagesGoToolchainAcrossVersionBump(t *testing.T) {
 
 	writeLock := func(path, amdSum, armSum string) {
 		lock := fmt.Sprintf(
-			"bashy_version=v1.0.0-rc.37\nprevious_version=v1.0.0-rc.37\ngo_version=1.27.4\ngo_sha256_amd64=%s\ngo_sha256_arm64=%s\npython_version=3.12.8\npython_release=20250106\npython_sha256_amd64=%s\nimage=localhost/bashy-build:v1.0.0-rc.37-go1.27.2-111111111111\nimage_digest=%s\n",
-			amdSum, armSum, pySum, prevDigest,
+			"bashy_version=v1.0.0-rc.37\nprevious_version=v1.0.0-rc.37\ngo_version=1.27.4\ngo_sha256_amd64=%s\ngo_sha256_arm64=%s\npython_version=3.12.8\npython_release=20250106\npython_sha256_amd64=%s\nzig_version=0.16.0\nzig_sha256_amd64=%s\nimage=localhost/bashy-build:v1.0.0-rc.37-go1.27.2-111111111111\nimage_digest=%s\n",
+			amdSum, armSum, pySum, zigSum, prevDigest,
 		)
 		if err := os.WriteFile(path, []byte(lock), 0o644); err != nil {
 			t.Fatal(err)
@@ -330,6 +340,7 @@ esac
 		"BASHY_OCI="+stubOCI,
 		"BASHY_GO_DL_BASE=file://"+dlDir,
 		"BASHY_PYTHON_DL_BASE=file://"+dlDir,
+		"BASHY_ZIG_DL_BASE=file://"+dlDir,
 		"BASHY_GO_ARCH=amd64",
 	)
 	if out, err := badCmd.CombinedOutput(); err == nil {
@@ -345,6 +356,7 @@ esac
 		"BASHY_OCI="+stubOCI,
 		"BASHY_GO_DL_BASE=file://"+dlDir,
 		"BASHY_PYTHON_DL_BASE=file://"+dlDir,
+		"BASHY_ZIG_DL_BASE=file://"+dlDir,
 		"BASHY_GO_ARCH=amd64",
 	)
 	out, err := goodCmd.CombinedOutput()

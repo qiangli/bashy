@@ -55,6 +55,8 @@ go_sha256_arm64=$(get go_sha256_arm64)
 python_version=$(get python_version)
 python_release=$(get python_release)
 python_sha256_amd64=$(get python_sha256_amd64)
+zig_version=$(get zig_version)
+zig_sha256_amd64=$(get zig_sha256_amd64)
 base_image=localhost/bashy-base:$version
 image=localhost/bashy-build:$version-go$go_version
 
@@ -164,7 +166,7 @@ fetch_pinned() { # URL SHA256 OUT [PRESEEDED]
     case $1 in
       file://*) cp "${1#file://}" "$3" || fail "missing mirrored file: $1" ;;
       *)
-        [ "${BASHY_OFFLINE:-0}" != 1 ] || fail "BASHY_OFFLINE=1 refuses to download $1; pre-seed it (BASHY_IMAGE_GO_TARBALL / BASHY_PYTHON_TARBALL) or point BASHY_GO_DL_BASE / BASHY_PYTHON_DL_BASE at a file:// mirror"
+        [ "${BASHY_OFFLINE:-0}" != 1 ] || fail "BASHY_OFFLINE=1 refuses to download $1; pre-seed it (BASHY_IMAGE_GO_TARBALL / BASHY_PYTHON_TARBALL / BASHY_ZIG_TARBALL) or point BASHY_GO_DL_BASE / BASHY_PYTHON_DL_BASE at a file:// mirror"
         "${BASHY:-bashy}" fetch --fail --timeout 15m --output "$3" "$1" || fail "download failed: $1 (check network access, or pre-seed the tarball)" ;;
     esac
   fi
@@ -172,13 +174,15 @@ fetch_pinned() { # URL SHA256 OUT [PRESEEDED]
   [ "$got" = "$2" ] || fail "$1: sha256 $got, but image.lock pins $2"
 }
 case "${BASHY_GO_ARCH:-$(uname -m)}" in
-  x86_64|amd64) target_arch=amd64; go_sum=$go_sha256_amd64; py_sum=$python_sha256_amd64; py_arch=x86_64 ;;
+  x86_64|amd64) target_arch=amd64; go_sum=$go_sha256_amd64; py_sum=$python_sha256_amd64; zig_sum=$zig_sha256_amd64; py_arch=x86_64 ;;
   *) fail "the official build image is amd64: no pinned standalone Python for $(uname -m)" ;;
 esac
 image_go_base=${BASHY_GO_DL_BASE:-https://go.dev/dl}
 image_python_base=${BASHY_PYTHON_DL_BASE:-https://github.com/astral-sh/python-build-standalone/releases/download}
+image_zig_base=${BASHY_ZIG_DL_BASE:-https://ziglang.org/download}
 fetch_pinned "$image_go_base/go$go_version.linux-$target_arch.tar.gz" "$go_sum" "$tctx/go.tar.gz" "${BASHY_IMAGE_GO_TARBALL:-}"
 fetch_pinned "$image_python_base/$python_release/cpython-$python_version%2B$python_release-$py_arch-unknown-linux-musl-install_only.tar.gz" "$py_sum" "$tctx/python.tar.gz" "${BASHY_PYTHON_TARBALL:-}"
+fetch_pinned "$image_zig_base/$zig_version/zig-$py_arch-linux-$zig_version.tar.xz" "$zig_sum" "$tctx/zig.tar.xz" "${BASHY_ZIG_TARBALL:-}"
 
 oci_build_flags=
 oci_run_flags=
@@ -201,6 +205,8 @@ $oci build $oci_build_flags -t "$image" -f "$tctx/Containerfile" \
   --build-arg GO_SHA256_ARM64="$go_sha256_arm64" \
   --build-arg PYTHON_VERSION="$python_version" \
   --build-arg PYTHON_SHA256_AMD64="$python_sha256_amd64" \
+  --build-arg ZIG_VERSION="$zig_version" \
+  --build-arg ZIG_SHA256_AMD64="$zig_sha256_amd64" \
   --build-arg TARGETARCH="$target_arch" \
   --build-arg IMAGE_ID="$image" \
   "$tctx"
@@ -212,7 +218,7 @@ $oci tag "$image" "$unique"
 
 # Smoke: the image runs bashy as its shell and has the toolchain.
 # shellcheck disable=SC2086
-$oci run --rm $oci_run_flags "$image@$image_digest" -c 'bashy --version | head -1; go version; python3 --version; test -n "$BASHY_BUILD_IMAGE"'
+$oci run --rm $oci_run_flags "$image@$image_digest" -c 'bashy --version | head -1; go version; python3 --version; cc --version | head -1; test -n "$BASHY_BUILD_IMAGE"'
 
 cat <<EOF
 # image.lock values for $version (commit these):
