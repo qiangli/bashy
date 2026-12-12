@@ -117,7 +117,23 @@ func TestPodmanDefaultSubnetAvoidsHostRoutes(t *testing.T) {
 	if conf := podmanConfOverrideLinux("/c", "10.88.0.0/16"); strings.Contains(conf, "default_subnet") {
 		t.Fatalf("podman's own default must not be written:\n%s", conf)
 	}
-	if conf := podmanConfOverrideLinux("/c", "10.87.0.0/16"); !strings.HasSuffix(conf, "[network]\nnetwork_backend = \"netavark\"\ndefault_subnet = \"10.87.0.0/16\"\n") {
+	if conf := podmanConfOverrideLinux("/c", "10.87.0.0/16"); !strings.HasSuffix(conf, "[network]\nnetwork_backend = \"netavark\"\nfirewall_driver = \"nftables\"\ndefault_subnet = \"10.87.0.0/16\"\n") {
 		t.Fatalf("moved subnet not in [network]:\n%s", conf)
+	}
+}
+
+// A host's containers.conf may set firewall_driver = "iptables" for its distro
+// podman; the pinned netavark has no iptables driver, so bashy's override must
+// always pin the driver it supports (rc.52 regression, story c6089350).
+func TestPodmanConfOverrideLinuxPinsNftablesFirewall(t *testing.T) {
+	for _, subnet := range []string{"10.88.0.0/16", "10.87.0.0/16"} {
+		conf := podmanConfOverrideLinux("/c", subnet)
+		i := strings.Index(conf, "[network]\n")
+		if i < 0 || !strings.Contains(conf[i:], "\nfirewall_driver = \"nftables\"\n") {
+			t.Fatalf("firewall_driver not pinned to nftables in [network]:\n%s", conf)
+		}
+		if strings.Contains(conf, "iptables") {
+			t.Fatalf("override must never select iptables:\n%s", conf)
+		}
 	}
 }

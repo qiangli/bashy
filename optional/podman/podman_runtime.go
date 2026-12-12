@@ -389,6 +389,14 @@ func podmanConfOverrideLinux(root, defaultSubnet string) string {
 		"runc = [" + q("usr", "local", "bin", "runc") + "]\n" +
 		"[network]\n" +
 		"network_backend = \"netavark\"\n" +
+		// The pinned netavark (2.x) has no iptables driver. This override
+		// layers over the host's containers.conf files, and a distro podman
+		// 4.x host may set firewall_driver = "iptables" there (GitHub's
+		// Ubuntu runner did): netavark then refuses every bridge network
+		// ("Must provide a valid firewall backend, got iptables"). Pin the
+		// driver this netavark supports; nft is served by bashy's helper on
+		// helper_binaries_dir.
+		"firewall_driver = \"nftables\"\n" +
 		subnetLine
 }
 
