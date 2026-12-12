@@ -2,8 +2,10 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -11,6 +13,13 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	_ "github.com/qiangli/coreutils/cmds/cut"
+	_ "github.com/qiangli/coreutils/cmds/install"
+	_ "github.com/qiangli/coreutils/cmds/mktemp"
+	"github.com/qiangli/coreutils/tool"
+	_ "github.com/qiangli/yoke/cmds/tar"
+	"golang.org/x/mod/sumdb/dirhash"
 )
 
 func TestInventoryReadsBuildSources(t *testing.T) {
@@ -39,41 +48,61 @@ func TestInventoryReadsBuildSources(t *testing.T) {
 	}
 }
 
-func TestCapabilityGapsAreReportedTogether(t *testing.T) {
-	var inv inventory
-	inv.shell("build.sh", "image", `install -d -o 10001 -g 10001 target
-tar -C target -xJf archive.tar.xz
-bashy git checkout -B branch HEAD
-printf '%s' "fake-command --fake-flag"
-cut -f1 file | cut -c1-12
-`, 1)
-	inv.python("dist.py", []byte(`import subprocess
-GIT = ["bashy", "git"]
-subprocess.run([*GIT, "submodule", "update", "--init"], check=True)
-`))
+func TestReleaseArgumentsUseActualParsersInTheirVenue(t *testing.T) {
+	inv := readInventory("../../..", "../../..")
 	if len(inv.errors) != 0 {
 		t.Fatal(inv.errors)
 	}
-	help := map[string]string{
-		"install":       "  -d, --directory\n  -o, --owner string (not supported)\n  -g, --group string (not supported)",
-		"tar":           "  -C, --directory string\n  -x, --extract\n  -f, --file string",
-		"git checkout":  "Usage:\n  git checkout <branch> [flags]\n  -b, --branch",
-		"git submodule": "Usage:\n  git [command]\n",
-		"cut":           "  -f, --fields string\n  -c, --characters string",
-	}
-	raw := `{"commands":[{"name":"install","dispatch_class":"coreutils"},{"name":"tar","dispatch_class":"coreutils"},{"name":"git","dispatch_class":"verb"},{"name":"printf","dispatch_class":"builtin"},{"name":"cut","dispatch_class":"coreutils"}]}`
-	var out bytes.Buffer
-	r := report{out: &out}
-	evaluateCapabilities(&r, raw, capabilityRequests(inv.calls, "image"), func(c *capability) (string, error) {
-		return help[c.route], nil
-	})
-	for _, want := range []string{"install does not support -o", "install does not support -g", "tar does not support -J", "git checkout does not support -B", "git submodule is not a supported command"} {
-		if !strings.Contains(out.String(), want) {
-			t.Errorf("missing %q in output:\n%s", want, out.String())
+	image := argumentProbes(activeCalls(inv.calls, "dist"), "image")
+	for _, want := range []string{
+		"'tar' '-C' 'unpack' '-xzf' 'fixture.tar'",
+		"'tar' '-C' 'unpack' '-xJf' 'fixture.tar'",
+		"'tar' '-tzf' 'fixture.tar'",
+		"install '-d' fixture-dir",
+		"'mktemp' '-d' fixture.XXXXXX",
+		"'cc' '-x' 'c' '-std=c11' '-O2' '-Wall' '-Wextra' '-Werror' '-o' 'launcher'",
+	} {
+		if !slices.ContainsFunc(image, func(p probe) bool { return strings.Contains(p.body, want) }) {
+			t.Errorf("no fixture uses %s", want)
 		}
 	}
-	if r.failures != 5 {
-		t.Fatalf("got %d failures, want 5:\n%s", r.failures, out.String())
+	host := argumentProbes(activeCalls(inv.calls, "dist"), "host")
+	for _, p := range host {
+		if strings.Contains(p.body, "'tar'") || strings.Contains(p.body, "'cc'") {
+			t.Errorf("image command scheduled on host: %s", p.body)
+		}
+	}
+	var updates inventory
+	updates.shell("Containerfile", "image", `install -o 10001 -g 10001 target
+bashy git checkout -B branch HEAD
+bashy git submodule update --init
+`, 1)
+	gaps := argumentProbes(updates.calls, "image")
+	for _, want := range []string{"install '-o'", "install '-g'", "git checkout '-B'", "git 'submodule' 'update' '--init'"} {
+		if !slices.ContainsFunc(gaps, func(p probe) bool { return strings.Contains(p.body, want) }) {
+			t.Errorf("no fixture executes %s", want)
+		}
+	}
+}
+
+func TestLauncherFixtureProvidesWritableZigCache(t *testing.T) {
+	cc := filepath.Join(t.TempDir(), "cc")
+	writeFixture(t, cc, `#!/bin/sh
+set -eu
+test "$ZIG_GLOBAL_CACHE_DIR" != /var/cache/bashy-build/zig
+mkdir "$ZIG_GLOBAL_CACHE_DIR" "$ZIG_LOCAL_CACHE_DIR"
+touch "$ZIG_GLOBAL_CACHE_DIR/written" "$ZIG_LOCAL_CACHE_DIR/written"
+test "$*" = '-x c -std=c11 -O2 -Wall -Wextra -Werror -o launcher main.c'
+printf '#!/bin/sh\nexit 0\n' > launcher
+chmod +x launcher
+`, 0755)
+	calls := []invocation{{"scripts/dist.py:263", "image",
+		[]string{"cc", "-x", "c", "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", "-o", "release", "siglaunch.c.in"}}}
+	p := argumentProbes(calls, "image")[0]
+	cmd := exec.Command("/bin/sh", "-ec", p.body)
+	cmd.Env = append(os.Environ(), "PATH="+filepath.Dir(cc)+":/bin:/usr/bin", "ZIG_GLOBAL_CACHE_DIR=/var/cache/bashy-build/zig")
+	if output, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("compiler fixture failed: %v\n%s", err, output)
 	}
 }
 
@@ -175,6 +204,11 @@ func TestImageSmokeReportsFailureInEachStep(t *testing.T) {
 	var out bytes.Buffer
 	r := report{out: &out}
 	sources := c.sources(&r, lock)
+	var inv inventory
+	inv.shell("Containerfile", "image", `tar -C /opt -xJf zig.tar.xz
+/opt/zig/zig version
+cc -x c -Wall -Wextra -o launcher main.c
+`, 1)
 	c.checkImage(&r, func(argv []string) (string, error) {
 		if !slices.Equal(argv[1:7], []string{"oci", "run", "--rm", "--init", "--pull=never", "--network=none"}) {
 			t.Fatalf("unexpected engine argv: %q", argv[:7])
@@ -184,7 +218,7 @@ func TestImageSmokeReportsFailureInEachStep(t *testing.T) {
 			t.Fatalf("expected read-only source and cache mounts: %q", argv[:len(argv)-1])
 		}
 		program := argv[len(argv)-1]
-		for _, want := range []string{"/work/tools/releaseeligibility", "/work/optional/adapter", `"$go" mod verify`, `"$go" list -mod=readonly -deps`} {
+		for _, want := range []string{"/work/tools/releaseeligibility", "/work/optional/adapter", `"$go" mod verify`, `"$go" list -mod=readonly -deps`, "/opt/zig/zig version"} {
 			if !strings.Contains(program, want) {
 				t.Errorf("smoke did not visit %s", want)
 			}
@@ -202,10 +236,10 @@ func TestImageSmokeReportsFailureInEachStep(t *testing.T) {
 			stdout, status := "", 0
 			switch {
 			case index == 0:
-				stdout = `{"commands":[{"name":"printf","dispatch_class":"builtin"}]}`
+				stdout = `{"commands":[{"name":"tar","dispatch_class":"coreutils"}]}`
 			case strings.Contains(body, "tar -cJf"):
 				stdout, status = "unknown flag -J", 2
-			case strings.Contains(body, "cc -x c"):
+			case strings.Contains(body, "ZIG_GLOBAL_CACHE_DIR"):
 				stdout, status = "compiler can't link", 1
 			case strings.Contains(body, `"$go" mod verify`) && strings.Contains(body, "releaseeligibility"):
 				stdout, status = "checksum mismatch", 1
@@ -225,7 +259,7 @@ func TestImageSmokeReportsFailureInEachStep(t *testing.T) {
 			fmt.Fprintf(&response, "%s begin %s\n%s\n%s end %s %d\n", marker, n, stdout, marker, n, status)
 		}
 		return response.String(), nil
-	}, lock, nil, sources, true, "")
+	}, lock, inv.calls, sources, true, "")
 	for _, want := range []string{"unknown flag -J", "compiler can't link", "checksum mismatch", "module lookup disabled by GOPROXY=off"} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("missing %q in output:\n%s", want, out.String())
@@ -252,5 +286,167 @@ func TestSmokeScriptKeepsGoingAndRecordsMissingResults(t *testing.T) {
 	results := parseResults(string(output)+marker+" begin 2\ntruncated", marker)
 	if len(results) != 2 || results[0] != (probeResult{"", 7}) || results[1] != (probeResult{"ok", 0}) {
 		t.Fatalf("unexpected records: %+v", results)
+	}
+}
+
+func TestDistUsesReleaseModules(t *testing.T) {
+	c := fakeConfig(t)
+	c.mode = "dist"
+	pin := strings.Repeat("c", 40)
+	inputs := fmt.Sprintf(`{"tag":"v1.0.0-rc.52-dev","sources":{
+		"bashy":{"path":"bashy","commit":%q},"bash":{"path":"bash","commit":%q},
+		"outpost":{"path":"outpost","commit":%q},"yoke":{"path":"yoke","commit":%q}}}`, pin, pin, pin, pin)
+	writeFixture(t, filepath.Join(c.source, "dist-inputs.json"), inputs, 0644)
+	for _, dir := range []string{"bashy", "bashy/tools/releaseeligibility", "bashy/tools/verifyhost",
+		"bashy/optional", "bashy/yoke", "bash", "bash/cmd", "outpost", "yoke/external/otel"} {
+		writeFixture(t, filepath.Join(c.source, dir, "go.mod"), "module example.com/module\n", 0644)
+	}
+	writeFixture(t, filepath.Join(c.source, "bashy", "release", "platforms.json"),
+		`{"platforms":["linux/amd64","linux/arm64","darwin/arm64","windows/amd64","windows/arm64"],"otel_platforms":["linux/amd64"]}`, 0644)
+	writeFixture(t, filepath.Join(c.source, "bashy", "scripts", "dist.py"), "NFPM_VERSION = \"v2.47.0\"\n", 0644)
+	var out bytes.Buffer
+	r := report{out: &out}
+	sources := c.sources(&r, nil)
+	modules := c.modules(&r, sources)
+	want := []string{"/work/bash", "/work/bash/cmd", "/work/bashy", "/work/bashy/tools/releaseeligibility", "/work/bashy/yoke", "/work/outpost", "/work/yoke/external/otel"}
+	if r.failures != 0 || !slices.Equal(modules, want) {
+		t.Fatalf("dist module inventory %q, want %q\n%s", modules, want, out.String())
+	}
+	dist := c.distProbes(&r, sources)
+	if r.failures != 0 {
+		t.Fatal(out.String())
+	}
+	shells := 0
+	for _, p := range dist {
+		if strings.HasPrefix(p.label, "dist dependencies bash ") {
+			shells++
+			if !strings.HasPrefix(p.body, "cd '/work/bash/cmd'\n") ||
+				!strings.Contains(p.body, "'./bash' './sh'") {
+				t.Errorf("Bash release packages use the wrong module: %s", p.body)
+			}
+		}
+	}
+	if shells != 5 {
+		t.Fatalf("want 5 Bash platform checks, got %d", shells)
+	}
+}
+
+func TestDiskFloorOnWarmReleaseRunner(t *testing.T) {
+	for _, free := range []int{7524268, 7519496, 7519484} {
+		var out bytes.Buffer
+		r := report{out: &out}
+		df := fmt.Sprintf("Filesystem 1024-blocks Used Available Capacity Mounted on\nfixture 30000000 23000000 %d 77%% /cache", free)
+		r.disk("rc.52 workspace", df, diskFloor("dist"))
+		if r.failures != 0 {
+			t.Fatalf("warm dist workspace should qualify: %s", out.String())
+		}
+		r.disk("cold dist workspace", df, 15*1024*1024)
+		if r.failures != 1 || !strings.Contains(out.String(), "FAIL disk cold dist workspace") {
+			t.Fatalf("runner override must enforce its floor: %s", out.String())
+		}
+	}
+}
+
+func TestDistCacheVerificationExemptsOnlyStagedRunnerFiles(t *testing.T) {
+	python, err := exec.LookPath("python3")
+	if err != nil {
+		t.Skip("Python is needed to test the image checksum verifier")
+	}
+	cache := t.TempDir()
+	const module = "github.com/qiangli/yoke"
+	const version = "v0.0.0-20261212140831-d52c6a6b1e4e"
+	dir := filepath.Join(cache, module+"@"+version)
+	source := filepath.Join(dir, "go.mod")
+	writeFixture(t, source, "module github.com/qiangli/yoke\n", 0644)
+	writeFixture(t, filepath.Join(dir, "external/ollama/runner_embed/ycode-runner.gz"), "generated runner", 0644)
+	writeFixture(t, filepath.Join(dir, "external/ollama/runner_embed/ycode-runner.sigstore.json"), "generated bundle", 0644)
+	h, err := dirhash.Hash1([]string{module + "@" + version + "/go.mod"}, func(string) (io.ReadCloser, error) {
+		return io.NopCloser(strings.NewReader("module github.com/qiangli/yoke\n")), nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFixture(t, filepath.Join(cache, "cache/download", module, "@v", version+".ziphash"), h, 0644)
+	fakeGo := filepath.Join(cache, "go")
+	writeFixture(t, fakeGo, `#!/bin/sh
+if [ "$1" = mod ]; then
+  printf '%s %s: dir has been modified (%s)\n' "$TEST_MODULE" "$TEST_VERSION" "$TEST_MOD_DIR"
+  if [ -n "${TEST_EXTRA_ERROR:-}" ]; then printf '%s\n' "$TEST_EXTRA_ERROR"; fi
+  exit 1
+fi
+test "$1" = -C && test "$2" = /work/bashy
+printf '%s\n%s\n' "$TEST_VERSION" "$TEST_MOD_DIR"
+`, 0755)
+	for _, tc := range []struct {
+		name, extra, want string
+		altered, success  bool
+	}{
+		{name: "rc52 generated runner only", want: "all modules verified", success: true},
+		{name: "another module corrupted", extra: "example.com/other v1.0.0: dir has been modified (/cache/other)", want: "example.com/other"},
+		{name: "yoke zip corrupted", extra: "github.com/qiangli/yoke: zip has been modified", want: "zip has been modified"},
+		{name: "yoke source corrupted", altered: true, want: "dir has been modified"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if tc.altered {
+				writeFixture(t, source, "module tampered\n", 0644)
+			}
+			cmd := exec.Command(python, "-c", distVerify, fakeGo, "/work/bashy")
+			cmd.Env = append(os.Environ(), "GOMODCACHE="+cache, "TEST_MODULE="+module,
+				"TEST_VERSION="+version, "TEST_MOD_DIR="+dir, "TEST_EXTRA_ERROR="+tc.extra)
+			output, err := cmd.CombinedOutput()
+			if (err == nil) != tc.success || !strings.Contains(string(output), tc.want) {
+				t.Fatalf("verification status %v, output %s", err, output)
+			}
+		})
+	}
+}
+
+func TestPinnedAppletsAcceptReleaseFlags(t *testing.T) {
+	dir := t.TempDir()
+	writeFixture(t, filepath.Join(dir, "member"), "fixture\n", 0644)
+	run := func(name string, args ...string) string {
+		t.Helper()
+		var out, stderr bytes.Buffer
+		ctx := &tool.RunContext{Ctx: context.Background(), Dir: dir, Env: os.Environ(),
+			Stdio: tool.Stdio{In: strings.NewReader(""), Out: &out, Err: &stderr}}
+		if status := tool.Lookup(name).Run(ctx, args); status != 0 {
+			t.Fatalf("%s %q exited %d: %s", name, args, status, &stderr)
+		}
+		return strings.TrimSpace(out.String())
+	}
+	tmp := run("mktemp", "-d", "fixture.XXXXXX")
+	if info, err := os.Stat(filepath.Join(dir, tmp)); err != nil || !info.IsDir() {
+		t.Fatalf("mktemp -d did not create a directory: %q (%v)", tmp, err)
+	}
+	for _, archive := range []struct{ extension, create, extract string }{
+		{"gz", "-czf", "-xzf"}, {"xz", "-cJf", "-xJf"},
+	} {
+		run("install", "-d", archive.extension)
+		name := "fixture.tar." + archive.extension
+		run("tar", archive.create, name, "member")
+		run("tar", "-C", archive.extension, archive.extract, name)
+		content, err := os.ReadFile(filepath.Join(dir, archive.extension, "member"))
+		if err != nil || string(content) != "fixture\n" {
+			t.Fatalf("tar %s did not extract the member: %q (%v)", archive.extract, content, err)
+		}
+	}
+	if got := run("tar", "-tzf", "fixture.tar.gz"); got != "member" {
+		t.Fatalf("tar -tzf listing = %q", got)
+	}
+}
+
+func TestCoreutilsParserValidatesArgumentsBeforeHelp(t *testing.T) {
+	for _, tc := range []struct {
+		args []string
+		want int
+	}{
+		{[]string{"--help", "-d", " ", "-f1", "input"}, 0},
+		{[]string{"--help", "-d", " ", "-f1", "--unknown-preflight-option"}, 2},
+	} {
+		ctx := &tool.RunContext{Ctx: context.Background(), Dir: t.TempDir(),
+			Stdio: tool.Stdio{In: strings.NewReader(""), Out: io.Discard, Err: io.Discard}}
+		if got := tool.Lookup("cut").Run(ctx, tc.args); got != tc.want {
+			t.Errorf("cut %q exited %d, want %d", tc.args, got, tc.want)
+		}
 	}
 }

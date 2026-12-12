@@ -76,7 +76,7 @@ func main() {
 	flag.StringVar(&c.source, "source", ".", "prepared source tree mounted at /work")
 	flag.StringVar(&c.lockPath, "lock", "", "image lock path")
 	flag.StringVar(&c.mode, "mode", "roll", "operation: roll, dist, or gate")
-	flag.Uint64Var(&c.minKiB, "min-kib", 10*1024*1024, "minimum free KiB on source, temporary and cache filesystems")
+	flag.Uint64Var(&c.minKiB, "min-kib", 0, "minimum free KiB on source, temporary and cache filesystems (default depends on lane; BASHY_BUILD_MIN_KIB overrides the default)")
 	inventoryOnly := flag.Bool("inventory", false, "print the static inventory without calling the engine")
 	flag.Parse()
 	if !slices.Contains([]string{"roll", "dist", "gate"}, c.mode) {
@@ -84,6 +84,19 @@ func main() {
 		os.Exit(2)
 	}
 	c.env = os.Getenv
+	minKiBExplicit := false
+	flag.Visit(func(f *flag.Flag) { minKiBExplicit = minKiBExplicit || f.Name == "min-kib" })
+	if !minKiBExplicit {
+		c.minKiB = diskFloor(c.mode)
+		if value := c.env("BASHY_BUILD_MIN_KIB"); value != "" {
+			var err error
+			c.minKiB, err = strconv.ParseUint(value, 10, 64)
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "preflight: invalid BASHY_BUILD_MIN_KIB %q\n", value)
+				os.Exit(2)
+			}
+		}
+	}
 	c.root, _ = filepath.Abs(c.root)
 	c.source, _ = filepath.Abs(c.source)
 	c.lockPath = valueOr(c.lockPath, valueOr(c.env("BASHY_BUILD_LOCK"), filepath.Join(c.root, "tools/bashy-build/image.lock")))
@@ -179,12 +192,7 @@ func (c config) verify(r *report, run runner, calls []invocation) {
 	}
 	if !pathOK {
 		r.fail("image, cache and smoke checks blocked by the runner configuration")
-		checkCapabilities(r, func(argv []string) (string, error) {
-			if argv[0] == "oci" {
-				return "", fmt.Errorf("pinned engine unavailable")
-			}
-			return host(argv)
-		}, calls, "host", runtime.GOOS)
+		checkHostCapabilities(r, host, calls, runtime.GOOS)
 		return
 	}
 	oci := func(argv ...string) []string { return append([]string{c.bashy, "oci"}, argv...) }
@@ -218,10 +226,9 @@ func (c config) verify(r *report, run runner, calls []invocation) {
 		}
 	}
 	_, volumeOK := r.check(run, "preloaded cache volume "+c.volume, oci("volume", "exists", c.volume)...)
-	checkCapabilities(r, host, calls, "host", runtime.GOOS)
+	checkHostCapabilities(r, host, calls, runtime.GOOS)
 	if !imageOK || !engineOK {
 		r.fail("target image checks blocked until the locked image and pinned engine both verify")
-		checkCapabilities(r, host, calls, "image", "linux")
 		return
 	}
 	c.checkImage(r, run, lock, calls, sources, volumeOK, goArchive)
@@ -293,6 +300,16 @@ func (c config) checkRunner(r *report) bool {
 		r.fail("runner PATH does not resolve the selected Bashy executable")
 	}
 	return engineSafe && bashyFile != nil
+}
+
+func diskFloor(mode string) uint64 {
+	const gib = 1024 * 1024
+	if mode == "dist" {
+		// Reserve headroom for the warm-cache dist lane. The runner can
+		// require its measured peak when provisioning a cold build.
+		return 7 * gib
+	}
+	return 10 * gib
 }
 
 func (r *report) disk(where, output string, minimum uint64) {
@@ -516,6 +533,13 @@ func (c config) distInputs() (distInputs, error) {
 func activeCalls(calls []invocation, mode string) []invocation {
 	var active []invocation
 	for _, call := range calls {
+		if mode != "roll" && (strings.HasPrefix(call.where, "tools/bashy-build/build.sh:") ||
+			strings.HasPrefix(call.where, "dag.md#build-bashy-scratch:")) {
+			continue
+		}
+		if mode != "gate" && strings.HasPrefix(call.where, "tools/bashy-build/fixedpoint-offline.sh:") {
+			continue
+		}
 		if strings.Contains(call.where, "dag.md#test-bash-gate:") || call.venue == "darwin signing" {
 			// These use separate runtimes and images.
 			continue

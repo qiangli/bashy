@@ -25,11 +25,11 @@ Build the repository's preflight tool while preparing the runner:
 go build -o bin/bashy-build-preflight ./tools/bashy-build/preflight
 ```
 
-`build.sh roll`, `scripts/dist.sh`, and `fixedpoint-offline.sh --container`
-require a passing preflight. The wrapper scripts use the binary above by
-default. Set `BASHY_BUILD_PREFLIGHT` to its absolute path if it is staged
-elsewhere. For a staged dist run through `run.sh`, set
-`BASHY_BUILD_PREFLIGHT_MODE=dist`.
+Preflight is opt-in during gate-host qualification. Set
+`BASHY_BUILD_PREFLIGHT_MODE=roll` for `build.sh roll`, `dist` for
+`scripts/dist.sh` or a staged dist run through `run.sh`, and `gate` for
+`fixedpoint-offline.sh --container`. The wrappers use the binary above by
+default. Set `BASHY_BUILD_PREFLIGHT` if it is staged elsewhere.
 
 Use the runner's scrubbed PATH with only Bashy and its pinned OCI engine.
 Prepare the locked image and `BASHY_BUILD_CACHE_VOLUME` before running. The
@@ -45,9 +45,16 @@ Run the preflight independently with
 It inventories command arguments with source locations and collects
 prerequisite, applet and smoke failures before returning a single status.
 The smoke uses the locked local image with networking disabled and
-read-only source and module mounts. It queries tool help and runs small
-fixtures for operations such as xz extraction, Git metadata and C linking.
-The minimum free space defaults to 10 GiB per checked filesystem. For an
+read-only source and module mounts. The command atlas checks presence, and
+the applet parsers validate the recorded options. Small fixtures exercise
+tar, install, mktemp, Git and C linking. Zig writes to disposable scratch space. Dist checks its
+release tools and the nested Bash command module. It allows only the two
+generated yoke runner files to differ from the Go cache checksum.
+
+The default free-space floor is 7 GiB per checked filesystem for a warm dist
+runner and 10 GiB for roll and gate. Set `BASHY_BUILD_MIN_KIB` or pass
+`-min-kib` to enforce the runner's measured requirement. A fresh dist has
+used about 15 GiB of workspace, so size cold runners accordingly. For an
 inventory-only report, add `-inventory`.
 
 The local tests use fake engines and run with

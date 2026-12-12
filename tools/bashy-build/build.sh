@@ -42,9 +42,11 @@ case "$mode" in
     [ $# -eq 3 ] || fail "usage: build.sh roll NEW_VERSION SOURCES_DIR"
     version=$2
     sources=$(CDPATH= cd -P "$3" && pwd) || fail "no sources: $3"
-    preflight=${BASHY_BUILD_PREFLIGHT:-$here/../../bin/bashy-build-preflight}
-    [ -x "$preflight" ] || fail "missing preflight executable: $preflight (see tools/bashy-build/README.md)"
-    "$preflight" -mode roll -repo "$here/../.." -lock "$lock" -source "$sources" >&2
+    if [ -n "${BASHY_BUILD_PREFLIGHT_MODE:-}" ]; then
+      preflight=${BASHY_BUILD_PREFLIGHT:-$here/../../bin/bashy-build-preflight}
+      [ -x "$preflight" ] || fail "missing preflight executable: $preflight (see tools/bashy-build/README.md)"
+      "$preflight" -mode roll -repo "$here/../.." -lock "$lock" -source "$sources" >&2
+    fi
     ;;
   *) fail "usage: build.sh seed VERSION BINARY | roll NEW_VERSION SOURCES_DIR" ;;
 esac
@@ -102,7 +104,7 @@ else
   # the older Go SDK; stage the checksum-locked go_version SDK into binmgr's
   # tree cache so `bashy go` inside the builder uses the locked target SDK.
   go_dl_base=${BASHY_GO_DL_BASE:-https://go.dev/dl}
-  BASHY_BUILD_CACHE_REQUIRED=1 "${BASHY:-bashy}" "$here/run.sh" "$sources" -- "set -eu
+  BASHY_BUILD_PREFLIGHT_MODE= BASHY_BUILD_CACHE_REQUIRED=1 "${BASHY:-bashy}" "$here/run.sh" "$sources" -- "set -eu
 mkdir -p /tmp/no-make
 printf '#!/bin/sh\necho bashy self-build must not call make >&2\nexit 127\n' > /tmp/no-make/make
 chmod +x /tmp/no-make/make

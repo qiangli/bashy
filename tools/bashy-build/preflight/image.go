@@ -2,6 +2,7 @@ package main
 
 import (
 	"crypto/sha256"
+	_ "embed"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -81,35 +82,6 @@ func (c config) checkImage(r *report, run runner, lock map[string]string, calls 
 	}
 	atlasIndex := len(probes)
 	add("", "/bashy "+shellArgs(atlasArgs("linux")...))
-	requests := capabilityRequests(calls, "image")
-	helpIndices := map[string]int{}
-	for _, route := range sortedKeys(requests) {
-		req := requests[route]
-		help := req.help
-		exe := "/bashy "
-		if help[0] == "@tool" {
-			exe = ""
-			help = append([]string(nil), help[1:]...)
-			switch req.name {
-			case "nfpm":
-				exe = `"${GOCACHE%/*}/dist-tools/nfpm" `
-				help = help[1:]
-			case "cosign":
-				// Dist can fetch its verifier for an online run. In sealed
-				// mode it must already be available in Dist's shared cache.
-				if !c.offline {
-					continue
-				}
-				exe = `"$GOTMPDIR/signed-runner/cosign-linux-amd64" `
-				help = help[1:]
-			}
-		}
-		if req.name == "oci" {
-			continue // OCI flags are checked on the build runner, not in the image.
-		}
-		helpIndices[route] = len(probes)
-		add("", exe+shellArgs(help...))
-	}
 	add("network and Go isolation", `test "$BASHY_OFFLINE" = 1
 test "$GOPROXY" = off
 test "$GOTOOLCHAIN" = local
@@ -153,7 +125,7 @@ esac
 			}
 		}})
 	}
-	for _, smoke := range fixtureProbes(calls) {
+	for _, smoke := range append(fixtureProbes(), argumentProbes(calls, "image")...) {
 		probes = append(probes, smoke)
 	}
 	for _, src := range sources {
@@ -181,8 +153,18 @@ test -n "$BASHY_ADAPTER_CACHE"
 test -d "$BASHY_ADAPTER_CACHE"`)
 		for _, mod := range c.modules(r, sources) {
 			prefix := "cd " + quote(mod) + "\n" + moduleEnv
-			add("module checksums "+mod, prefix+`"$go" mod verify`)
-			add("module dependencies "+mod, prefix+`"$go" list -mod=readonly -deps ./... >/dev/null`)
+			verify := `"$go" mod verify`
+			if c.mode == "dist" {
+				if !strings.HasPrefix(mod, c.distSourceDir(sources, "bashy")+"/") && mod != c.distSourceDir(sources, "bash")+"/cmd" {
+					// Dist.prepare downloads the four source roots. The nested
+					// modules are loaded through their build entry points below.
+					add("dist preload "+mod, prefix+`"$go" mod download`)
+				}
+				verify = "/opt/python/bin/python3 -c " + quote(distVerify) + ` "$go" ` + quote(c.distSourceDir(sources, "bashy"))
+			} else {
+				add("module dependencies "+mod, prefix+`"$go" list -mod=readonly -deps ./... >/dev/null`)
+			}
+			add("module checksums "+mod, prefix+verify)
 		}
 		if c.mode == "dist" {
 			probes = append(probes, c.distProbes(r, sources)...)
@@ -226,27 +208,25 @@ test -d "$BASHY_ADAPTER_CACHE"`)
 		}
 	}
 	if commands, ok := results[atlasIndex]; ok && commands.status == 0 {
-		evaluateCapabilities(r, commands.out, requests, func(req *capability) (string, error) {
-			if req.name == "oci" {
-				return run(append([]string{c.bashy}, req.help...))
-			}
-			// nFPM lives on the cache volume rather than through PATH.
-			index, scheduled := helpIndices[req.route]
-			if !scheduled && req.name == "cosign" && !c.offline {
-				return "", nil
-			}
-			result, ok := results[index]
-			if !scheduled || !ok {
-				return "", fmt.Errorf("no help result from image")
-			}
-			if result.status != 0 {
-				return result.out, fmt.Errorf("help exit %d", result.status)
-			}
-			return result.out, nil
-		})
+		checkCapabilities(r, commands.out, calls, "image")
 	} else {
 		r.fail("target image commands atlas unavailable: %s", commands.out)
 	}
+}
+
+//go:embed dist_verify.py
+var distVerify string
+
+func (c config) distSourceDir(sources []sourcePin, role string) string {
+	for _, source := range sources {
+		if source.role == role {
+			rel, err := filepath.Rel(c.source, source.path)
+			if err == nil && filepath.IsLocal(rel) {
+				return filepath.ToSlash(filepath.Join("/work", rel))
+			}
+		}
+	}
+	return "/work"
 }
 
 func (c config) modules(r *report, sources []sourcePin) []string {
@@ -257,6 +237,18 @@ func (c config) modules(r *report, sources []sourcePin) []string {
 			root = filepath.Join(root, "external", "otel")
 		}
 		dirs[root] = true
+		if c.mode == "dist" {
+			switch src.role {
+			case "bashy":
+				// build-bashy-artifact.sh runs this separate module. elfaudit
+				// and pkglist are packages in the main module.
+				dirs[filepath.Join(root, "tools", "releaseeligibility")] = true
+				dirs[filepath.Join(root, "yoke")] = true // native meet SPA smoke
+			case "bash":
+				dirs[filepath.Join(root, "cmd")] = true
+			}
+			continue
+		}
 		if src.role != "bashy" {
 			continue
 		}
@@ -330,8 +322,18 @@ func (c config) distProbes(r *report, sources []sourcePin) []probe {
 		switch pin.role {
 		case "bashy":
 			args = []string{"./cmd/bashy"}
+			for _, tool := range []struct{ dir, args string }{
+				{dir, "./tools/elfaudit ./tools/pkglist"},
+				{dir + "/tools/releaseeligibility", "."},
+				{dir + "/yoke", "./meet"},
+			} {
+				body := "cd " + quote(tool.dir) + "\n" + moduleEnv +
+					`"$go" list -mod=readonly -deps ` + tool.args + " >/dev/null"
+				result = append(result, probe{label: "dist tools " + tool.dir + " " + tool.args, body: body})
+			}
 		case "bash":
-			args = []string{"./cmd/bash", "./cmd/sh"}
+			dir += "/cmd"
+			args = []string{"./bash", "./sh"}
 		case "outpost":
 			args = []string{"-tags=fb_archives", "./cmd/outpost"}
 		case "yoke":

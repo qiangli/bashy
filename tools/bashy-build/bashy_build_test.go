@@ -6,6 +6,7 @@ import (
 	"compress/gzip"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -419,6 +420,37 @@ func TestReleaseDriversBlockOnPreflightFailure(t *testing.T) {
 			}
 			if _, err := os.Stat(engineLog); !os.IsNotExist(err) {
 				t.Fatalf("full operation reached the engine after preflight failed: %v", err)
+			}
+		})
+	}
+}
+
+func TestReleaseDriversPreflightIsOptIn(t *testing.T) {
+	dir := t.TempDir()
+	bashy := filepath.Join(dir, "bashy")
+	if err := os.WriteFile(bashy, []byte("#!/bin/sh\nprintf 'runtime %s\\n' \"$*\" >&2\nexit 17\n"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	// Reaching the fake runtime with a missing preflight binary proves the
+	// outer wrappers did not silently enable preflight.
+	for _, tc := range []struct {
+		file, want string
+		args       []string
+	}{
+		{"../../scripts/dist.sh", "run.sh", nil},
+		{"fixedpoint-offline.sh", "run.sh", []string{"--container", "--source", "../.."}},
+		{"build.sh", "run.sh", []string{"roll", "v1.0.0-test", dir}},
+	} {
+		t.Run(tc.file, func(t *testing.T) {
+			cmd := exec.Command("/bin/sh", append([]string{tc.file}, tc.args...)...)
+			cmd.Env = append(os.Environ(), "BASHY="+bashy, "DIST_SOURCE_ROOT="+dir, "DIST_STAGE=all", "BASHY_BUILD_RUN=0",
+				"BASHY_BUILD_PREFLIGHT_MODE=", "BASHY_BUILD_PREFLIGHT="+filepath.Join(dir, "missing"),
+				"BASHY_GO_TARBALL=", "BASHY_IMAGE_GO_TARBALL=", "BASHY_GO_DL_BASE=")
+			output, err := cmd.CombinedOutput()
+			var exit *exec.ExitError
+			if !errors.As(err, &exit) || exit.ExitCode() != 17 ||
+				!strings.Contains(string(output), "runtime ") || !strings.Contains(string(output), tc.want) {
+				t.Fatalf("expected the runtime with preflight disabled: %v\n%s", err, output)
 			}
 		})
 	}

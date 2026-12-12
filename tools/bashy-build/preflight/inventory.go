@@ -6,7 +6,6 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"regexp"
 	"strings"
 
 	"github.com/odvcencio/gotreesitter"
@@ -360,8 +359,6 @@ func (i *inventory) python(name string, src []byte) {
 		}
 	})
 }
-
-var option = regexp.MustCompile(`^--?[a-zA-Z0-9][a-zA-Z0-9_-]*`)
 
 func (c invocation) command() (name string, routes []string, args []string) {
 	name, args = c.argv[0], c.argv[1:]
