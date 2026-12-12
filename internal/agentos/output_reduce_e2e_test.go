@@ -575,3 +575,135 @@ func TestE2EGitLsFilesThroughPipeIsByteExact(t *testing.T) {
 		t.Fatalf("a credential-shaped name reached the model: %q", got)
 	}
 }
+
+// copyProgram places an executable under another name: the process the
+// kernel then reports is that name.
+func copyProgram(t *testing.T, src, name string) string {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+	}
+	b, err := os.ReadFile(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dst := filepath.Join(t.TempDir(), name)
+	if err := os.WriteFile(dst, b, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return dst
+}
+
+// An agent's shell starts a program, and the program reads a nested bashy:
+// agent shell (bashy) → script interpreter → `bashy git ls-files -z`. The
+// nested bashy's parent is the interpreter, so the direct-parent exemption
+// did not apply and the interpreter read `[redacted:…]` and `$HOME` in place
+// of git's bytes (story 4207). The agent shell is an ancestor with no harness
+// in between: the bytes are data.
+//
+// The same tree with an agent CLI in the middle — a harness launched from a
+// bashy terminal, whose tool shell is the nested bashy — must still mask.
+// The intermediate program is the standalone cmd/bash (no AgentOS, sets no
+// record), under its own name for a program and under a CLI's name for a
+// harness.
+func TestE2ENestedBashyUnderAgentShellProgramIsByteExact(t *testing.T) {
+	bin := bashyBinary(t)
+	program := copyProgram(t, standaloneBashBinary(t), "buildscript")
+	harness := copyProgram(t, standaloneBashBinary(t), "claude")
+
+	home := filepath.Join(t.TempDir(), "alice")
+	repo := filepath.Join(home, "repo")
+	// Assembled so no credential-shaped literal sits in this source.
+	key := "keys/" + "s" + "k-" + "Zx9Qw8Er7Ty6Ui5Op4As3Df2"
+	path := filepath.Join(repo, filepath.FromSlash(key))
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("x\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	run := func(env []string, args ...string) []byte {
+		t.Helper()
+		cmd := exec.Command(bin, args...)
+		cmd.Dir, cmd.Env = repo, env
+		var out, errOut bytes.Buffer
+		cmd.Stdout, cmd.Stderr = &out, &errOut
+		if err := cmd.Run(); err != nil {
+			t.Fatalf("bashy %v: %v (stderr %q)", args, err, errOut.String())
+		}
+		return out.Bytes()
+	}
+	base := isolatedOutputEnv(t.TempDir(), "HOME="+home, "INNER="+bin)
+	run(base, "git", "init", "-q")
+	run(base, "git", "add", "-A")
+
+	// What the intermediate process runs: the nested bashy writes into a pipe
+	// that the intermediate reads (a command substitution), then into a file.
+	// The `-c` form is the one that passes through the shell's reducer (the
+	// front-door `bashy git` writes git's bytes itself and is covered above).
+	const inner = `names=$("$INNER" -c 'git ls-files'); printf '%s\n' "$names"; "$INNER" -c 'git ls-files -z' > "$LISTING"; "$INNER" -c 'printf "%s\n" "$HOME/top"'`
+	want := key + "\n" + filepath.ToSlash(home) + "/top\n"
+	masked := "keys/[redacted:openai-key]\n$HOME/top\n"
+	if runtime.GOOS == "windows" {
+		// displayHome: HOME is never canonicalized on Windows.
+		want = key + "\n" + home + "/top\n"
+		masked = "keys/[redacted:openai-key]\n" + home + "/top\n"
+	}
+
+	for _, tc := range []struct {
+		name    string
+		between string
+		// outer is the top bashy's evidence; hop is what the intermediate
+		// process adds for the nested bashy.
+		outer, hop []string
+		exact      bool
+	}{
+		// The reported case: under a harness, the agent's shell runs a program.
+		{"agent shell, program, bashy", program, []string{"CLAUDECODE=1"}, nil, true},
+		{"BASHY_AGENTIC shell, program, bashy", program, []string{"BASHY_AGENTIC=1"}, nil, true},
+		// A human's bashy terminal runs an agent CLI: recognized by the marker
+		// it sets for its tool shell, whatever the CLI is called.
+		{"terminal, unnamed harness, tool shell", program, nil, []string{"CLAUDECODE=1"}, false},
+		// An agent's shell runs another agent CLI: every marker is inherited
+		// unchanged, so only the process on the path says so.
+		{"agent shell, harness, tool shell", harness, []string{"CLAUDECODE=1"}, nil, false},
+		{"terminal, harness, tool shell", harness, nil, []string{"CLAUDECODE=1"}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			listing := filepath.Join(t.TempDir(), "listing.bin")
+			env := append(append([]string(nil), base...), tc.outer...)
+			env = append(env, "BETWEEN="+tc.between, "INNER_SCRIPT="+inner, "LISTING="+listing)
+			hop := strings.Join(tc.hop, " ")
+			// The top bashy's own stdout is the test's pipe; what it prints is
+			// what the intermediate program read and re-emitted, so compare it
+			// through a file the program writes instead.
+			seen := filepath.Join(t.TempDir(), "seen.txt")
+			env = append(env, "SEEN="+seen)
+			run(env, "-c", hop+` "$BETWEEN" -c "$INNER_SCRIPT" > "$SEEN"`)
+			got, err := os.ReadFile(seen)
+			if err != nil {
+				t.Fatal(err)
+			}
+			z, err := os.ReadFile(listing)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.exact {
+				if string(got) != want {
+					t.Fatalf("the program read rewritten bytes:\n got %q\nwant %q", got, want)
+				}
+				requireExactBytes(t, "ls-files -z", z, []byte(key+"\x00"))
+				if _, err := os.Lstat(filepath.Join(repo, filepath.FromSlash(strings.TrimSuffix(string(z), "\x00")))); err != nil {
+					t.Fatalf("listed name does not exist: %v", err)
+				}
+				return
+			}
+			if string(got) != masked {
+				t.Fatalf("a harness's tool shell was taken for a nested data bashy:\n got %q\nwant %q", got, masked)
+			}
+			if bytes.Contains(z, []byte(key)) {
+				t.Fatalf("a credential-shaped name reached the model: %q", z)
+			}
+		})
+	}
+}

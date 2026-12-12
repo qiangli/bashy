@@ -163,7 +163,7 @@ type shellOutputReducer struct {
 	values *secrets.Redactor
 	home   string
 	// agent: a model reads this shell's pipes. data: nobody may rewrite them
-	// (explicit raw, certification, or a parent bashy that owns the sink).
+	// (explicit raw, certification, or a bashy ancestor that owns the sink).
 	agent  bool
 	data   bool
 	stage1 bool
@@ -220,16 +220,18 @@ func newShellOutputReducer(out, errOut io.Writer, env []string) (*shellOutputRed
 		return nil, err
 	}
 	home := displayHome(outputEnv(env, "HOME"), runtime.GOOS)
-	if outputParentIsBashy {
-		home = "" // data for the parent bashy's program, not for a model
+	agent := agentModeForEnv(env) || outputAgentDriven()
+	owned := outputOwnedByBashy(agent)
+	if owned {
+		home = "" // data for a program under the owning bashy, not for a model
 	}
 	values := shellOutputRedactor(env)
 	_ = values.SetShapeMode(secrets.ShapeReportOnly)
 	return &shellOutputReducer{
 		store: store, redactor: shellOutputRedactor(env), values: values,
 		home: home, stage1: outputReductionEnabled(env), budget: budget,
-		agent:  agentModeForEnv(env) || outputAgentDriven(),
-		data:   outputRewriteOff(env) || outputParentIsBashy,
+		agent:  agent,
+		data:   outputRewriteOff(env) || owned,
 		outDst: out, errDst: errOut,
 	}, nil
 }
@@ -258,30 +260,43 @@ func readerBudgetForEnv(env []string) (int, error) {
 	return int(prefs.BudgetBytes), nil
 }
 
-// outputParentEnv carries the pid of the bashy that started a process.
-// Stage 0 canonicalization is a display transform for a MODEL reading bashy's
-// output; a bashy whose direct parent is a bashy writes data for a program — a
-// `$("$BASHY" ...)` capture, a pipeline, a dag body's command — and rewriting
-// HOME there corrupts every captured path. The parent canonicalizes whatever
-// of it reaches a model. Matching the parent pid (not mere presence) keeps
-// Stage 0 on for the harness's shell in bashy → agent CLI → bashy: the
-// variable is inherited through the agent, but the agent is the parent.
+// outputParentEnv carries the pid of the nearest AgentOS bashy above a
+// process, with a digest of the harness evidence that bashy started under
+// ("pid:digest"). Stage 0 canonicalization is a display transform for a MODEL
+// reading bashy's output; a bashy below a bashy that owns that stream writes
+// data for a program — a `$("$BASHY" ...)` capture, a pipeline, a dag body's
+// command, a script the agent's shell started — and rewriting HOME or masking
+// a token there corrupts what the program reads. The owner canonicalizes
+// whatever of it reaches a model. Matching the process tree (not mere
+// presence) keeps Stage 0 on for the harness's shell in bashy → agent CLI →
+// bashy: the variable is inherited through the agent, but the agent sits
+// between. See output_ancestry.go for the ancestor proof.
 const outputParentEnv = "BASHY_OUTPUT_PARENT"
 
-// outputParentIsBashy is decided from the inherited value before the AgentOS
-// shell exports its own pid. Utility and plain shell aliases also import
-// agentos, but must leave their environment alone.
+// outputParentIsBashy is the direct-parent case, decided from the inherited
+// value before the AgentOS shell exports its own pid. Utility and plain shell
+// aliases also import agentos, but must leave their environment alone.
 var outputParentIsBashy bool
 
 func init() {
-	outputParentIsBashy = os.Getenv(outputParentEnv) == strconv.Itoa(os.Getppid())
+	outputInheritedParent = os.Getenv(outputParentEnv)
+	pid, _ := outputParentRecord(outputInheritedParent)
+	outputParentIsBashy = pid > 0 && pid == os.Getppid()
 }
 
-// MarkOutputParent identifies an AgentOS shell process to its child bashy
-// processes. Call it only after selecting the AgentOS route, never from package
+// outputOwnedByBashy reports that a bashy above this process owns the
+// model-visible stream: the direct parent, or — asked only with agent
+// evidence, which is the only case where a pipe would otherwise be masked —
+// a proved ancestor with no harness in between.
+func outputOwnedByBashy(agent bool) bool {
+	return outputParentIsBashy || (agent && outputAncestorIsBashy())
+}
+
+// MarkOutputParent identifies an AgentOS shell process to the bashy processes
+// below it. Call it only after selecting the AgentOS route, never from package
 // init: the same executable serves plain shell and coreutils applet aliases.
 func MarkOutputParent() {
-	_ = os.Setenv(outputParentEnv, strconv.Itoa(os.Getpid()))
+	_ = os.Setenv(outputParentEnv, strconv.Itoa(os.Getpid())+":"+outputEvidenceDigest(os.Getenv))
 }
 
 // displayHome is the directory Stage 0 canonicalizes to the `$HOME` token.
@@ -340,9 +355,10 @@ func terminalSink(w io.Writer) bool {
 // in, and the next os.utime failed (story a12e6629a03a). So:
 //
 //   - Stage 1 requested explicitly: the operator asked for capture. Visible.
-//   - BASHY_OUTPUT_REDUCE=raw, certification, or a bashy parent
-//     (outputParentEnv): the bytes are data. Never visible, whatever else is
-//     true.
+//   - BASHY_OUTPUT_REDUCE=raw, certification, or a bashy above this one that
+//     owns the stream (outputParentEnv: the parent, or an ancestor with no
+//     harness in between): the bytes are data. Never visible, whatever else
+//     is true.
 //   - A terminal is a human (or the bashy app's own xterm), and a foreground
 //     child must inherit the tty itself: wrapping it in shellCaptureWriter
 //     hands every external command an os.Pipe and any TUI starts without a
@@ -353,8 +369,9 @@ func terminalSink(w io.Writer) bool {
 //     an agent drives this shell (BASHY_AGENTIC or a harness marker), in
 //     which case the harness reads its tool output through exactly that pipe.
 //
-// A program started BY an agent's shell inherits the agent evidence; when it
-// needs exact bytes from a nested bashy it says so with BASHY_OUTPUT_REDUCE=raw.
+// A program started BY an agent's shell inherits the agent evidence; a bashy it
+// runs proves the agent's shell is its ancestor and writes exact bytes. Where
+// that proof is unavailable, BASHY_OUTPUT_REDUCE=raw says so explicitly.
 func (r *shellOutputReducer) modelVisible(w io.Writer) bool {
 	if r.stage1 {
 		return true

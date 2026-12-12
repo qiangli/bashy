@@ -34,6 +34,9 @@ func isolateOutputReduction(t *testing.T) {
 	oldParent := outputParentIsBashy
 	t.Cleanup(func() { outputParentIsBashy = oldParent })
 	outputParentIsBashy = false // a test binary run from a bashy shell
+	oldAncestor := outputAncestorIsBashy
+	t.Cleanup(func() { outputAncestorIsBashy = oldAncestor })
+	outputAncestorIsBashy = func() bool { return false }
 	noElideFlag = false
 	reduceFlag = optionalBool{}
 	*dryRunFlag = false
