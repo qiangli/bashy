@@ -51,10 +51,26 @@ def members(stage, goos, inspect=build_info, expected=None, arch=None):
                               if len(line.split()) == 2 and line.split()[0] == "path"]:
             raise ValueError(f"wrong independent product role: {name}")
         if expected is not None:
-            settings = dict(line.split()[1].split("=", 1) for line in info.splitlines()
-                            if len(line.split()) == 2 and line.split()[0] == "build" and "=" in line.split()[1])
-            if any(settings.get(key) != value for key, value in {"vcs.revision": expected[role],
-                    "vcs.modified": "false", "GOOS": goos, "GOARCH": arch}.items()):
+            settings = {}
+            for line in info.splitlines():
+                fields = line.split("\t") if "\t" in line else line.split(None, 1)
+                fields = [f.strip() for f in fields if f.strip()]
+                if len(fields) == 2 and fields[0] == "build" and "=" in fields[1]:
+                    key, value = fields[1].split("=", 1)
+                    settings[key] = value.strip('"')
+            if settings.get("GOOS") != goos or settings.get("GOARCH") != arch:
+                raise ValueError(f"product source/platform differs: {name}")
+            if "vcs.revision" in settings:
+                # Go stamped the checkout's VCS state (a build with git and .git).
+                pinned = settings.get("vcs.revision") == expected[role] and settings.get("vcs.modified") == "false"
+            else:
+                # The bashy-based image has no git binary, so Go records no VCS
+                # stamp, and with -trimpath it does not record -ldflags either.
+                # Every product's linker flags set its full pinned source commit
+                # (cli.buildID / agent.ldCommit), which lands in the binary's
+                # data: require that exact 40-hex string in the executable.
+                pinned = len(expected[role]) == 40 and expected[role].encode() in executable.read_bytes()
+            if not pinned:
                 raise ValueError(f"product source/platform differs: {name}")
         result.append(name)
     return sorted(result)
