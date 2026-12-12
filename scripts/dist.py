@@ -179,9 +179,14 @@ class Dist:
             # clone would make every warm adapter rebuild inside a timed smoke. Pin
             # the copy's mtimes to its commit time so the shared adapter cache stays warm.
             commit_time = int(datetime.fromisoformat(subprocess.check_output([*GIT, "-C", str(copy), "show", "-s", "--format=%cI", "HEAD"], text=True).strip()).timestamp())
-            for name in subprocess.check_output([*GIT, "-C", str(copy), "ls-files", "-z"], text=True).split("\0"):
-                if name:
-                    os.utime(copy / name, (commit_time, commit_time), follow_symlinks=False)
+            # A fresh clone holds only tracked files, so walk it rather than
+            # read `git ls-files` through bashy's output (its credential-shape
+            # redaction rewrote names like plan-desk-...md; Sprint 847 story).
+            for dirpath, dirnames, filenames in os.walk(copy):
+                if ".git" in dirnames:
+                    dirnames.remove(".git")
+                for name in filenames:
+                    os.utime(os.path.join(dirpath, name), (commit_time, commit_time), follow_symlinks=False)
             sources[role] = copy
         module_cache = workspace / "modules"
         isolated_modcache(self.cache, module_cache, self.mutable_yoke)
