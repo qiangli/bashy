@@ -158,8 +158,15 @@ ln -s /bashy "$ctx/rootfs/bin/sh"
 ln -s /bashy "$ctx/rootfs/opt/bashy/bin/sh"
 ln -s /bashy "$ctx/rootfs/usr/local/bin/bashy"
 ln -s /bashy "$ctx/rootfs/usr/bin/env"
-# Applets that build scripts call as programs (dist checks for tar on PATH).
-for applet in tar; do ln -s /bashy "$ctx/rootfs/opt/bashy/bin/$applet"; done
+# Every coreutils applet bashy ships for Linux, linked as a program (bashy
+# invoked as sh is the plain shell; scripts it runs find these on PATH). The
+# list is bashy's own command atlas, read here on the host.
+"${BASHY:-bashy}" commands --view shipped --os linux --json </dev/null \
+  | "${BASHY:-bashy}" jq -r '.commands[] | select(.dispatch_class == "coreutils") | .name' \
+  | while read -r applet; do
+      [ -e "$ctx/rootfs/opt/bashy/bin/$applet" ] || ln -s /bashy "$ctx/rootfs/opt/bashy/bin/$applet"
+    done
+[ -L "$ctx/rootfs/opt/bashy/bin/chmod" ] || fail "applet links were not staged (bashy commands --view shipped --os linux)"
 printf 'root:x:0:0:root:/root:/bin/sh\nbuilder:x:10001:10001:builder:/home/builder:/bin/sh\n' > "$ctx/rootfs/etc/passwd"
 printf 'root:x:0:\nbuilder:x:10001:\n' > "$ctx/rootfs/etc/group"
 cp "$here/Containerfile.base" "$ctx/Containerfile"
