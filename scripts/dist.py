@@ -173,18 +173,19 @@ class Dist:
         sources = {}
         for role, original in self.sources.items():
             copy = workspace / role
-            self.run(target + "-source-" + role, [*GIT, "clone", "--quiet", str(original), str(copy)])
-            self.run(target + "-pin-" + role, [*GIT, "checkout", "--quiet", "--detach", self.inputs["sources"][role]["commit"]], copy)
-            # Command adapters judge their cached binary stale by file mtime; a fresh
-            # clone would make every warm adapter rebuild inside a timed smoke. Pin
-            # the copy's mtimes to its commit time so the shared adapter cache stays warm.
-            commit_time = int(datetime.fromisoformat(subprocess.check_output([*GIT, "-C", str(copy), "show", "-s", "--format=%cI", "HEAD"], text=True).strip()).timestamp())
-            # A fresh clone holds only tracked files, so walk it rather than
-            # read `git ls-files` through bashy's output (its credential-shape
-            # redaction rewrote names like plan-desk-...md; Sprint 847 story).
+            # Each target builds in its own copy of the pinned, clean checkout.
+            # The working tree is copied without .git: a git clone per target
+            # (bashy git has no --shared) cost ~30 s each and blew the budget;
+            # git questions go to the original checkout at the same commit.
+            start = time.monotonic()
+            shutil.copytree(original, copy, symlinks=True, ignore=shutil.ignore_patterns(".git"))
+            with self.guard:
+                self.timings.append({"stage": target + "-source-" + role, "elapsed_seconds": round(time.monotonic() - start, 3), "exit_code": 0})
+            # Command adapters judge their cached binary stale by file mtime; pin
+            # the copy's mtimes to its commit time so the shared adapter cache
+            # stays warm.
+            commit_time = int(datetime.fromisoformat(subprocess.check_output([*GIT, "-C", str(original), "show", "-s", "--format=%cI", "HEAD"], text=True).strip()).timestamp())
             for dirpath, dirnames, filenames in os.walk(copy):
-                if ".git" in dirnames:
-                    dirnames.remove(".git")
                 for name in filenames:
                     os.utime(os.path.join(dirpath, name), (commit_time, commit_time), follow_symlinks=False)
             sources[role] = copy
@@ -199,8 +200,8 @@ class Dist:
         source_sha = self.inputs["sources"]["bashy"]["commit"]
         runtime_pin = subprocess.check_output(["go", "list", "-m", "-f", "{{.Version}}", "github.com/qiangli/bash"],
                                                cwd=sources["bashy"], env=env, text=True).strip()
-        runtime_sha = subprocess.check_output([*GIT, "rev-parse", runtime_pin.rsplit("-", 1)[-1]], cwd=sources["bash"], text=True).strip()
-        runtime_time = subprocess.check_output([*GIT, "show", "-s", "--format=%cI", runtime_sha], cwd=sources["bash"], text=True).strip()
+        runtime_sha = subprocess.check_output([*GIT, "rev-parse", runtime_pin.rsplit("-", 1)[-1]], cwd=self.sources["bash"], text=True).strip()
+        runtime_time = subprocess.check_output([*GIT, "show", "-s", "--format=%cI", runtime_sha], cwd=self.sources["bash"], text=True).strip()
         flags = (f"-w -X github.com/bashsharp/bashsharp/cli.bashVersion=5.3.0(1)-bashy-{base} "
                  f"-X github.com/bashsharp/bashsharp/cli.buildID={source_sha} "
                  f"-X github.com/bashsharp/bashsharp/transpile.ShellRuntimeCommit={runtime_sha} "
@@ -218,7 +219,7 @@ class Dist:
         # manager in the self-build, Sprint 227). The release checks only that
         # each binary embeds the tracked bundle (-spa below).
         shell_sha = self.inputs["sources"]["bash"]["commit"]
-        shell_time = subprocess.check_output([*GIT, "show", "-s", "--format=%cI", shell_sha], cwd=sources["bash"], text=True).strip()
+        shell_time = subprocess.check_output([*GIT, "show", "-s", "--format=%cI", shell_sha], cwd=self.sources["bash"], text=True).strip()
         shell_flags = "-s " + flags.replace(source_sha, shell_sha).replace(runtime_sha, shell_sha).replace(runtime_time, shell_time)
         host = subprocess.check_output(["go", "env", "GOHOSTOS", "GOHOSTARCH"], env=env, text=True).split()
         native = [goos, arch] == host and goos in ("linux", "darwin") and shutil.which("cc")
