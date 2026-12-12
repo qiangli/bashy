@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -56,7 +57,19 @@ func TestYAMLAgentFenceCompilerRunner(t *testing.T) {
 	// remove ("permission denied"). The fence's pinned go env replaces
 	// GOFLAGS, so -modcacherw cannot reach it; GOMODCACHE does.
 	t.Setenv("GOMODCACHE", goEnv(t, "GOMODCACHE"))
-	t.Setenv("HOME", t.TempDir())
+	// A Go child that still derives its module cache from this HOME leaves
+	// read-only directories; make them removable before TempDir cleanup
+	// (cleanups run last-registered first).
+	home := t.TempDir()
+	t.Cleanup(func() {
+		_ = filepath.WalkDir(home, func(path string, d fs.DirEntry, err error) error {
+			if err == nil && d.IsDir() {
+				_ = os.Chmod(path, 0o755)
+			}
+			return nil
+		})
+	})
+	t.Setenv("HOME", home)
 	t.Setenv("BASHY_HOME", t.TempDir())
 	t.Setenv("BASHY_AUDIT", "0")
 	t.Setenv("BASHY_OUTPUT_REDUCE", "off")
