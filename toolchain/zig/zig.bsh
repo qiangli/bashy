@@ -9,6 +9,15 @@ bin="${BASHY_ADAPTER_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/bashy/adapters}/tool
 if [[ ! -x "$bin" || "$here/main.go" -nt "$bin" || "$gomod" -nt "$bin" ]]; then
   mkdir -p "${bin%/*}"
   run_go() { if command -v go >/dev/null 2>&1; then go "$@"; else BASHY_HINTS=off BASHY_ADAPTER_INPROC=1 "${_bashy_self:-bashy}" go "$@"; fi; }
-  (cd "$here" && GOWORK=off CGO_ENABLED=0 run_go build -buildvcs=false -trimpath -o "$bin.tmp.$$" . && { mv -f "$bin.tmp.$$" "$bin" || { rm -f "$bin.tmp.$$"; [[ -x "$bin" ]]; }; })
+  # Keep bootstrap output separate from the adapter's own output.
+  build_log="$bin.build.$$.log"
+  if (cd "$here" && GOWORK=off CGO_ENABLED=0 run_go build -buildvcs=false -trimpath -o "$bin.tmp.$$" . && { mv -f "$bin.tmp.$$" "$bin" || { rm -f "$bin.tmp.$$"; [[ -x "$bin" ]]; }; }) >"$build_log" 2>&1; then
+    rm -f "$build_log"
+  else
+    status=$?
+    cat "$build_log" >&2
+    rm -f "$build_log" "$bin.tmp.$$"
+    exit "$status"
+  fi
 fi
 exec "$bin" "$@"

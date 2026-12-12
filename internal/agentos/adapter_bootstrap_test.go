@@ -44,7 +44,7 @@ func runColdAdapterBootstrap(t *testing.T, folder, entry string, prepare func(st
 	for name, body := range map[string]string{
 		entry + ".bsh": string(raw),
 		"go.mod":       "module example.com/bootstrap\n\ngo 1.21\n",
-		"main.go":      "package main\nimport \"fmt\"\nfunc main() { fmt.Println(\"adapter ready\") }\n",
+		"main.go":      "package main\nimport (\"fmt\"; \"os\")\nfunc main() { fmt.Println(\"adapter ready\"); fmt.Fprintln(os.Stderr, \"adapter diagnostic\") }\n",
 	} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0600); err != nil {
 			t.Fatal(err)
@@ -65,15 +65,18 @@ func runColdAdapterBootstrap(t *testing.T, folder, entry string, prepare func(st
 		t.Fatal(err)
 	}
 	var launches atomic.Int32
-	var out bytes.Buffer
+	var out, stderr bytes.Buffer
 	handler := interp.DefaultExecHandler(2 * time.Second)
-	r, err := interp.New(interp.Env(expand.ListEnviron(os.Environ()...)), interp.StdIO(nil, &out, &out),
+	r, err := interp.New(interp.Env(expand.ListEnviron(os.Environ()...)), interp.StdIO(nil, &out, &stderr),
 		interp.ExecHandler(func(ctx context.Context, args []string) error {
 			if launches.Add(1) > 8 {
 				return fmt.Errorf("bootstrap exceeded 8 process launches")
 			}
-			if entry == "dag" && filepath.Base(args[0]) == "go" {
+			if (entry == "dag" || entry == "zig") && args[0] == "go" && len(args) > 1 && args[1] == "build" {
 				fmt.Fprintln(interp.HandlerCtx(ctx).Stderr, "go: downloading fixture")
+				if entry == "zig" {
+					fmt.Fprintln(interp.HandlerCtx(ctx).Stdout, "compiler output")
+				}
 			}
 			if args[0] == filepath.Join(dir, "bashy") {
 				// Stand in for the in-process Go provisioner, never another adapter.
@@ -90,10 +93,13 @@ func runColdAdapterBootstrap(t *testing.T, folder, entry string, prepare func(st
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	if err := r.Run(ctx, prog); err != nil {
-		t.Fatalf("cold %s/%s: %v\n%s", folder, entry, err, &out)
+		t.Fatalf("cold %s/%s: %v\nstdout: %s\nstderr: %s", folder, entry, err, &out, &stderr)
 	}
 	if strings.TrimSpace(out.String()) != "adapter ready" {
 		t.Fatalf("payload did not execute: %s", &out)
+	}
+	if stderr.String() != "adapter diagnostic\n" {
+		t.Fatalf("stderr = %q, want only the adapter diagnostic", &stderr)
 	}
 	if entry == "dag" {
 		name := "dag"
@@ -109,7 +115,7 @@ func runColdAdapterBootstrap(t *testing.T, folder, entry string, prepare func(st
 }
 
 func TestAgentModeColdAdapterBuildBounded(t *testing.T) {
-	for _, adapter := range [][2]string{{"yoke", "judge"}, {"toolchain", "go"}, {"yoke", "dag"}} {
+	for _, adapter := range [][2]string{{"yoke", "judge"}, {"toolchain", "go"}, {"yoke", "dag"}, {"toolchain", "zig"}} {
 		t.Run(adapter[1], func(t *testing.T) {
 			n := runColdAdapterBootstrap(t, adapter[0], adapter[1], nil)
 			if n < 2 || n > 8 {
