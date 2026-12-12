@@ -10,6 +10,9 @@ import re
 import subprocess
 import sys
 
+# git is bashy's own (Sprint 227): the bashy-based build image has no git binary.
+GIT = [os.environ.get('BASHY', 'bashy'), 'git']
+
 SCHEMA = 'bashy-local-gate-v1'
 
 def digest(path):
@@ -114,8 +117,8 @@ def verify(record, root, commit, now=None):
     return record
 
 def collect(root, report_dir, scopes):
-    commit = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=root, text=True).strip()
-    if subprocess.check_output(['git', 'status', '--porcelain', '--untracked-files=all'], cwd=root, text=True).strip():
+    commit = subprocess.check_output([*GIT, 'rev-parse', 'HEAD'], cwd=root, text=True).strip()
+    if subprocess.check_output([*GIT, 'status', '--porcelain', '--untracked-files=all'], cwd=root, text=True).strip():
         raise ValueError('candidate has uncommitted tracked source changes')
     graphs = []
     go_env = dict(os.environ, GOWORK='off')
