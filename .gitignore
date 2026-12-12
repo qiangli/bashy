@@ -78,3 +78,7 @@ docs/kb/.workflow.lock
 # The embedded toolbox mirror carries its launcher (layout companion).
 !internal/agentos/adapterembed/examples/toolbox/bin/
 !internal/agentos/adapterembed/examples/toolbox/bin/toolbox
+
+# Python bytecode is never source (a tracked .pyc marked the rc.52 dist build modified)
+__pycache__/
+*.pyc
