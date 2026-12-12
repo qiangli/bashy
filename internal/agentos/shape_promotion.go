@@ -51,6 +51,13 @@ func shapeTierCheck(tier string) error {
 	return nil
 }
 
+func shapePushService(app, tier string) (shape.Service, error) {
+	if tier == "fork" {
+		return shape.Service{App: shape.App{Name: app}, Options: shapeServiceOptions(src.Home())}, nil
+	}
+	return shapePromotionService(app)
+}
+
 func shapePromotionService(app string) (shape.Service, error) {
 	a, err := shapeAppLookup(app)
 	if err != nil {
@@ -126,6 +133,9 @@ func shapeWriteEnvelope(w io.Writer, env shapePromotionEnvelope, asJSON bool) er
 				fmt.Fprintf(&b, "\tcompare %s", p.CompareURL)
 			}
 			b.WriteString("\n")
+			if p.Scrub != "" {
+				fmt.Fprintf(&b, "  scrub %s\n", p.Scrub)
+			}
 		}
 	}
 	_, err := io.WriteString(w, b.String())
@@ -138,7 +148,7 @@ func shapeOutgoing(ctx context.Context, app, tier string, diff bool) ([]shapePro
 	if shapeOutgoingHook != nil {
 		return shapeOutgoingHook(app, tier, diff)
 	}
-	svc, err := shapePromotionService(app)
+	svc, err := shapePushService(app, tier)
 	if err != nil {
 		return nil, err
 	}
@@ -150,6 +160,14 @@ func shapeOutgoing(ctx context.Context, app, tier string, diff bool) ([]shapePro
 	for _, c := range list {
 		pc := shapePromotionChange{OutgoingChange: c}
 		if diff && c.Warning == "" {
+			if tier == "fork" {
+				pc.Diff, err = src.ExportPatch(src.Home(), c.ID)
+				if err != nil {
+					pc.DiffError = err.Error()
+				}
+				out = append(out, pc)
+				continue
+			}
 			caller := shape.Caller{Principal: shape.HostPrincipal, Actor: shape.HostPrincipal, RepresentedUser: shape.HostPrincipal}
 			if d, e := svc.Diff(ctx, caller, c.ID); e != nil {
 				pc.DiffError = e.Error()
@@ -300,12 +318,14 @@ func addShapePromotionCmds(cmd *cobra.Command, o *shapeCLIOptions) {
 
 	var outTo string
 	var outDiff bool
-	outgoing := &cobra.Command{Use: "outgoing", Short: "List approved shapes not yet in org/upstream (exit 3 when pending)", Args: cobra.NoArgs, RunE: func(c *cobra.Command, _ []string) error {
+	outgoing := &cobra.Command{Use: "outgoing", Short: "List approved shapes for org/upstream or reviewed local PRs for a fork (exit 3 when pending)", Args: cobra.NoArgs, RunE: func(c *cobra.Command, _ []string) error {
 		if err := local(c); err != nil {
 			return err
 		}
-		if err := shapeTierCheck(outTo); err != nil {
-			return err
+		if outTo != "fork" {
+			if err := shapeTierCheck(outTo); err != nil {
+				return err
+			}
 		}
 		changes, err := shapeOutgoing(c.Context(), app, outTo, outDiff)
 		if err != nil {
@@ -325,19 +345,23 @@ func addShapePromotionCmds(cmd *cobra.Command, o *shapeCLIOptions) {
 		}
 		return nil
 	}}
-	outgoing.Flags().StringVar(&outTo, "to", "org", "destination tier: org or upstream")
+	outgoing.Flags().StringVar(&outTo, "to", "org", "destination tier: org, upstream or fork")
 	outgoing.Flags().BoolVar(&outDiff, "diff", false, "include each change's patch")
 
 	var pushTo string
 	var pushPR bool
-	push := &cobra.Command{Use: "push [ID...]", Short: "Push approved shapes to org or upstream (local -> org -> upstream)", RunE: func(c *cobra.Command, ids []string) error {
+	push := &cobra.Command{Use: "push [ID...]", Short: "Push approved shapes or propose a reviewed local PR from a fork", RunE: func(c *cobra.Command, ids []string) error {
 		if err := local(c); err != nil {
 			return err
 		}
-		if err := shapeTierCheck(pushTo); err != nil {
+		if pushTo == "fork" {
+			if len(ids) == 0 {
+				return errors.New("shape: select a reviewed local PR ID from bashy shape outgoing --to fork")
+			}
+		} else if err := shapeTierCheck(pushTo); err != nil {
 			return err
 		}
-		svc, err := shapePromotionService(app)
+		svc, err := shapePushService(app, pushTo)
 		if err != nil {
 			return err
 		}
@@ -367,8 +391,8 @@ func addShapePromotionCmds(cmd *cobra.Command, o *shapeCLIOptions) {
 		}
 		return errors.Join(errs...)
 	}}
-	push.Flags().StringVar(&pushTo, "to", "", "destination tier: org or upstream (required)")
-	push.Flags().BoolVar(&pushPR, "pr", false, "open a pull request (upstream; prints compare URL without gh)")
+	push.Flags().StringVar(&pushTo, "to", "", "destination tier: org, upstream or fork (required)")
+	push.Flags().BoolVar(&pushPR, "pr", false, "open a pull request (optional for upstream, automatic for fork)")
 	_ = push.MarkFlagRequired("to")
 
 	var inFrom string
