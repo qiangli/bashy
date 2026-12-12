@@ -21,10 +21,10 @@ import (
 type srcModulePin struct{ module, commit, replaces, subdir string }
 
 var srcModulePins = map[string]srcModulePin{
-	"yoke":      {"github.com/qiangli/yoke", "6d2210ae347418de2f06e87bb78f860d82032827", "", ""},
-	"coreutils": {"github.com/qiangli/coreutils", "82cebc5bab0df28a3e7abe1f4e3f2dff2583748e", "", ""},
+	"yoke":      {"github.com/qiangli/yoke", "c0ebc0a06a5c189979762dbf5ab7266ba6b7c8d5", "", ""},
+	"coreutils": {"github.com/qiangli/coreutils", "53adb2592544c1aaa3a6ab71483a518dbb3259ae", "", ""},
 	// The existing src protocol names the shell repository "sh".
-	"sh":          {"github.com/qiangli/bash", "2c5cfdd56ce23cf0ade15092c8143b75d2806db9", "", ""},
+	"sh":          {"github.com/qiangli/bash", "c5a33980dc887b84522565521d888491da13707b", "", ""},
 	"filebrowser": {"github.com/qiangli/filebrowser-quantum/backend", "40f3c84d55a9bfac36a126246e794b8aec676f0f", "github.com/gtsteffaniak/filebrowser/backend", "backend"},
 }
 

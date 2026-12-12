@@ -164,11 +164,11 @@ require (
 	github.com/prometheus/common v0.67.5 // indirect
 	github.com/prometheus/procfs v0.20.1 // indirect
 	github.com/prometheus/statsd_exporter v0.29.0 // indirect
-	github.com/qiangli/bash v0.0.0-20261212070055-2c5cfdd56ce2 // indirect
+	github.com/qiangli/bash v0.0.0-20261212090226-c5a33980dc88 // indirect
 	github.com/qiangli/bonsai v0.0.0-20261123172747-32d78887eb27 // indirect
-	github.com/qiangli/yoke/pkg/core v0.0.0-20261212084534-6d2210ae3474 // indirect
-	github.com/qiangli/yoke/pkg/llmgw v0.0.0-20261212084534-6d2210ae3474 // indirect
-	github.com/qiangli/yoke/pkg/provider v0.0.0-20261212084534-6d2210ae3474 // indirect
+	github.com/qiangli/yoke/pkg/core v0.0.0-20261212090524-c0ebc0a06a5c // indirect
+	github.com/qiangli/yoke/pkg/llmgw v0.0.0-20261212090524-c0ebc0a06a5c // indirect
+	github.com/qiangli/yoke/pkg/provider v0.0.0-20261212090524-c0ebc0a06a5c // indirect
 	github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec // indirect
 	github.com/richardlehane/mscfb v1.0.8 // indirect
 	github.com/richardlehane/msoleps v1.0.6 // indirect
@@ -259,7 +259,7 @@ require (
 
 // Dependency replaces are not transitive: keep the embedded awk on the same
 // immutable POSIX formatter and ERE-backend fork pinned by coreutils.
-replace github.com/benhoyt/goawk => github.com/qiangli/coreutils/third_party/goawk v0.0.0-20261212070601-82cebc5bab0d
+replace github.com/benhoyt/goawk => github.com/qiangli/coreutils/third_party/goawk v0.0.0-20261212090426-53adb2592544
 
 replace github.com/jaegertracing/jaeger => github.com/qiangli/jaeger v0.0.0-20260426223533-5aaa7eb1f040
 
@@ -321,11 +321,11 @@ replace github.com/cyphar/filepath-securejoin => github.com/qiangli/yoke/externa
 replace github.com/mattn/go-runewidth => github.com/qiangli/yoke/external/runewidth v0.0.0-20261207232920-f5bfbb007ca5
 
 require (
-	github.com/bashsharp/bashsharp v0.0.0-20261212084625-5679de288648
+	github.com/bashsharp/bashsharp v0.0.0-20261212090537-01e6c49e0ab1
 	github.com/itchyny/gojq v0.12.19
-	github.com/qiangli/coreutils v0.0.0-20261212070601-82cebc5bab0d
+	github.com/qiangli/coreutils v0.0.0-20261212090426-53adb2592544
 	github.com/qiangli/gfy v0.0.0-20261121101804-aab4f6fad5be
-	github.com/qiangli/yoke v0.0.0-20261212084534-6d2210ae3474
+	github.com/qiangli/yoke v0.0.0-20261212090524-c0ebc0a06a5c
 	github.com/rjeczalik/notify v0.9.3
 	github.com/spf13/cobra v1.10.2
 	github.com/spf13/pflag v1.0.10
