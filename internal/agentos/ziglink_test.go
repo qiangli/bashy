@@ -129,6 +129,15 @@ func TestWindowsGnuLinkArgvRenamesSynchronization(t *testing.T) {
 		t.Fatalf("windowsGnuLinkArgv(%q) = %q, want %q", in, got, want)
 	}
 
+	// The tour's exact error named strategy 'no_fallback': rustc puts
+	// -Wl,-Bdynamic ahead of its system libraries. zig 0.16.0 resolves the
+	// API set's .def under that strategy too, so the mode flag is kept as is.
+	in = []string{"-Wl,-Bdynamic", "-lsynchronization", "-lkernel32"}
+	want = []string{"-Wl,-Bdynamic", "-lapi-ms-win-core-synch-l1-2-0", "-lkernel32"}
+	if got := windowsGnuLinkArgv(in); !reflect.DeepEqual(got, want) {
+		t.Fatalf("windowsGnuLinkArgv(%q) = %q, want %q", in, got, want)
+	}
+
 	// The overflow @file carries the same line, one argument per row.
 	rsp := "symbols.o\r\n-lsynchronization\r\n-luser32\r\n"
 	wantRsp := "symbols.o\r\n-lapi-ms-win-core-synch-l1-2-0\r\n-luser32\r\n"
