@@ -261,7 +261,7 @@ if [ "${1-}" = "-c" ]; then
   cmd=$1
   exec /bin/sh -c "$cmd"
 fi
-if [ "${1-}" = "dag" ] && [ "${2-}" = "build" ]; then
+if [ "${1-}" = "dag" ] && [ "${2-}" = "build-bashy-scratch" ]; then
   # Verify make is shadowed, GOWORK=off, BASHY_GO_VERSION=1.27.4, and staged go1.27.4 is on PATH.
   if make >/dev/null 2>&1; then
     echo "make was not shadowed" >&2
@@ -275,9 +275,9 @@ if [ "${1-}" = "dag" ] && [ "${2-}" = "build" ]; then
     *) echo "unexpected go on PATH: $ver" >&2; exit 1 ;;
   esac
   [ -f "$BASHY_BIN_CACHE/go/1.27.4/.binmgr-tree-complete" ] || { echo "missing .binmgr-tree-complete" >&2; exit 1; }
-  mkdir -p bin
-  printf '#!/bin/sh\necho built-bashy-%s-%s\n' "${VERSION-}" "${BUILD_ID-}" > bin/bashy
-  chmod +x bin/bashy
+  mkdir -p bin/scratch
+  printf '#!/bin/sh\necho built-bashy-%s-%s\n' "${VERSION-}" "${BUILD_ID-}" > bin/scratch/bashy-linux-image
+  chmod +x bin/scratch/bashy-linux-image
   exit 0
 fi
 exit 1

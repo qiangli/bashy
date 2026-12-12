@@ -82,8 +82,9 @@ else
   previous_digest=$(get image_digest)
   [ -n "$previous_digest" ] || fail "the lock has no image_digest for $previous; seed or roll it first"
   # Strictly upon the previous version: the previous bashy (the image's shell)
-  # builds the new one with bashy's own dag build target (Bash#, no make), in
-  # the release shape: one static Go file, stamped with version and commit.
+  # builds the new one with bashy's own dag target (Bash#, no make): the
+  # static, purego-free scratch profile (the bashy-based image has no libc),
+  # one Go file stamped with version and commit.
   build_id=
   [ -f "$sources/commits.txt" ] && build_id=$(sed -n 's/^bashy_commit=//p' "$sources/commits.txt" | cut -c1-7)
   if [ -n "${BASHY_GO_TARBALL:-}" ]; then
@@ -144,10 +145,10 @@ fi
 export BASHY_GO_VERSION='$go_version'
 export PATH=\"\$go_cache/go/bin:/tmp/no-make:\$PATH\"
 cd bashy
-GOWORK=off CGO_ENABLED=0 VERSION='$version' BUILD_ID='$build_id' bashy dag build
-test ! -e bin/bashy.real"
+GOWORK=off CGO_ENABLED=0 VERSION='$version' BUILD_ID='$build_id' BASHY_SCRATCH_ARTIFACT=bin/scratch/bashy-linux-image bashy dag build-bashy-scratch
+test -x bin/scratch/bashy-linux-image"
   mkdir -p "$ctx/rootfs"
-  cp "$sources/bashy/bin/bashy" "$ctx/rootfs/bashy"
+  cp "$sources/bashy/bin/scratch/bashy-linux-image" "$ctx/rootfs/bashy"
   built_with=$previous_image@$previous_digest
 fi
 # bashy-base is FROM scratch: a root tree holding bashy, /bin/sh linked to it
