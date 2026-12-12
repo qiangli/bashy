@@ -23,11 +23,21 @@ ENV LANG=C.UTF-8 \
 
 COPY rootfs/ /
 
+# RUN steps run under bashy itself: invoked as sh it is the plain POSIX shell
+# without the userland, so the image links every coreutils applet bashy ships
+# for Linux into /opt/bashy/bin (a link named for an applet starts it), from
+# bashy's own command list. Scripts run by /bin/sh then find sed, chmod, tar,
+# sha256sum and the rest as programs.
+SHELL ["/bashy", "-c"]
 RUN set -eu; \
     chmod 0755 /bashy; \
     chmod 1777 /tmp; \
+    bashy commands --view shipped --os linux --json \
+      | bashy jq -r '.commands[] | select(.dispatch_class == "coreutils") | .name' \
+      | while read -r name; do [ -e "/opt/bashy/bin/$name" ] || ln -s /bashy "/opt/bashy/bin/$name"; done; \
     install -d -o 10001 -g 10001 /var/cache/bashy/bin /home/builder /home/builder/.cache /work; \
-    /bashy --version >/dev/null
+    /bashy --version >/dev/null; \
+    /opt/bashy/bin/chmod --version >/dev/null
 
 USER 10001:10001
 WORKDIR /work

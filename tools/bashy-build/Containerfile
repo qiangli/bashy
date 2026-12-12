@@ -21,6 +21,7 @@ ARG TARGETARCH
 ARG IMAGE_ID=unset
 
 USER 0:0
+SHELL ["/bashy", "-c"]
 
 COPY go.tar.gz python.tar.gz zig.tar.xz /tmp/toolchains/
 
