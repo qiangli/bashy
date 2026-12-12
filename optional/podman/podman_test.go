@@ -38,6 +38,11 @@ func TestPodmanPinsAndDeps(t *testing.T) {
 			t.Fatal(err)
 		}
 		t.Setenv("PATH", dir)
+		// On Linux a host podman runs only when asked for (Sprint 227: the
+		// pinned engine is the default); elsewhere a host podman goes first.
+		if runtime.GOOS == "linux" {
+			t.Setenv("BASHY_PODMAN_SYSTEM", "1")
+		}
 		if code := run([]string{"--version"}); code != 7 {
 			t.Fatalf("run(fake podman) = %d, want 7", code)
 		}
