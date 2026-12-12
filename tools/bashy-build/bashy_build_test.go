@@ -39,8 +39,8 @@ func TestImageLockAndContainerfileConsistency(t *testing.T) {
 	}
 	kv := parseKeyValues(t, string(lockBytes))
 
-	if got := kv["go_version"]; got != "1.27.4" {
-		t.Fatalf("image.lock go_version = %q, want 1.27.4", got)
+	if got := kv["go_version"]; got != "1.27.5" {
+		t.Fatalf("image.lock go_version = %q, want 1.27.5", got)
 	}
 	hex64 := regexp.MustCompile(`^[0-9a-f]{64}$`)
 	for _, k := range []string{"go_sha256_amd64", "go_sha256_arm64", "bashy_sha256"} {
