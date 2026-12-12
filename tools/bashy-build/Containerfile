@@ -61,9 +61,10 @@ ENV PATH=/usr/local/go/bin:/opt/python/bin:/opt/bashy/bin:/usr/local/bin:/usr/bi
     BASHY_BUILD_IMAGE=${IMAGE_ID}
 
 RUN set -eu; \
-    install -d -o 10001 -g 10001 /var/cache/bashy-build /var/cache/bashy-build/go \
-      /var/cache/bashy-build/go-build /var/cache/bashy-build/tmp \
-      /var/cache/bashy-build/adapters /var/cache/bashy/bin/go/"${GO_VERSION}" /work; \
+    mkdir -p /var/cache/bashy-build/go /var/cache/bashy-build/go-build \
+      /var/cache/bashy-build/tmp /var/cache/bashy-build/adapters \
+      /var/cache/bashy/bin/go/"${GO_VERSION}" /work; \
+    chown -R 10001:10001 /var/cache/bashy-build /var/cache/bashy/bin/go /work; \
     ln -s /usr/local/go /var/cache/bashy/bin/go/"${GO_VERSION}"/go; \
     printf 'ok\n' > /var/cache/bashy/bin/go/"${GO_VERSION}"/.binmgr-tree-complete; \
     chown 10001:10001 /var/cache/bashy/bin/go/"${GO_VERSION}"/.binmgr-tree-complete
