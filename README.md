@@ -87,6 +87,11 @@ manages for you, and a **tier** is where the work runs.
 | **Bash#** | Go with bash: typed Go, fenced Python/TS/Rust/C/C++/C#/Go/Bash/PowerShell islands, contracts, `agentic`. One file is a script *and* a skill, like this page | [bashsharp](https://github.com/bashsharp/bashsharp) · [tour](https://github.com/bashsharp/tour) |
 | **Yoke** | The agentic harness: `--json` everywhere, `dag`, `weave`, `sprint`, `inbox`, `genie`, and **software shaping** | [shaping](examples/shaping/hello-world/README.md) · [qiangli/yoke](https://github.com/qiangli/yoke) |
 
+Interactive job control uses process groups and controlling-terminal handoff on
+Unix. On Windows, background jobs get real process IDs. The live signal proxy
+requires passing a private descriptor through `os/exec.ExtraFiles`, which
+Windows does not support. See [job carriers](docs/job-carrier.md).
+
 **Pillars (O3): otel · ollama · oci.** **otel** traces and measures every run (`bashy otel`), **ollama** serves local models (`bashy ollama`), and **oci** runs sandboxes (`bashy oci`). bashy manages all three for you. It downloads and checksum-verifies podman and ollama on first use and never bundles them.
 
 **Tiers: userland → workplace → sandbox → sphere → cluster → cloud.**
