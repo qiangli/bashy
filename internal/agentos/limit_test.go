@@ -13,9 +13,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/qiangli/yoke/pkg/resources"
 	"github.com/qiangli/bash/interp"
 	"github.com/qiangli/bash/syntax"
+	"github.com/qiangli/yoke/pkg/resources"
 )
 
 // Every test here keeps bashySelfPath() away from the test binary: a limit

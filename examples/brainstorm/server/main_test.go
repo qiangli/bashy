@@ -797,12 +797,12 @@ func TestMultiRoundIdeationVotingFilteringAndHistory(t *testing.T) {
 		t.Fatalf("state leaked owner or facilitator key: %s", wState.Body.String())
 	}
 	var r2State struct {
-		Round      int             `json:"round"`
-		Phase      string          `json:"phase"`
-		VotesLeft  int             `json:"votesLeft"`
-		Total      int             `json:"total"`
-		Cards      []map[string]any `json:"cards"`
-		Rounds     []RoundSnapshot `json:"rounds"`
+		Round     int              `json:"round"`
+		Phase     string           `json:"phase"`
+		VotesLeft int              `json:"votesLeft"`
+		Total     int              `json:"total"`
+		Cards     []map[string]any `json:"cards"`
+		Rounds    []RoundSnapshot  `json:"rounds"`
 	}
 	json.Unmarshal(wState.Body.Bytes(), &r2State)
 	if r2State.Round != 2 || r2State.Phase != "write" || r2State.Total != 2 || len(r2State.Cards) != 2 || r2State.VotesLeft != 2 {
@@ -854,7 +854,7 @@ func TestMultiRoundIdeationVotingFilteringAndHistory(t *testing.T) {
 		"topN":       1,
 	}))
 	st3 := getState(t, a, alice, "", "iter")
-	if st3. Phase != "vote" || len(st3.Cards) != 1 || st3.Cards[0].Text != "Community heat pump" {
+	if st3.Phase != "vote" || len(st3.Cards) != 1 || st3.Cards[0].Text != "Community heat pump" {
 		t.Fatalf("expected round 3 in vote phase with top-1 card 'Community heat pump', got phase=%s cards=%+v", st3.Phase, st3.Cards)
 	}
 

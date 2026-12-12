@@ -291,13 +291,13 @@ func runReal(t *testing.T, home string, args ...string) (string, error) {
 // --- B23 real-door helpers: cold scratch home, own caller identity ---
 
 type realAction struct {
-	Status           string `json:"status"`
-	Reason           string `json:"reason"`
-	ApprovalID       string `json:"approval_id"`
-	Route            string `json:"route"`
-	NextAction       string `json:"next_action"`
+	Status           string                  `json:"status"`
+	Reason           string                  `json:"reason"`
+	ApprovalID       string                  `json:"approval_id"`
+	Route            string                  `json:"route"`
+	NextAction       string                  `json:"next_action"`
 	Connected        []struct{ Name string } `json:"connected"`
-	TestAllowPrivate bool   `json:"test_allow_private"`
+	TestAllowPrivate bool                    `json:"test_allow_private"`
 	Checks           []struct {
 		Name, Status, Reason string
 	} `json:"checks"`
@@ -529,13 +529,23 @@ func TestRealShapedAppRegistrationDoor(t *testing.T) {
 	bashy := realBashy(t)
 	home := t.TempDir()
 	src := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(src, "public"), 0700); err != nil { t.Fatal(err) }
-	if err := os.MkdirAll(filepath.Join(src, "checks"), 0700); err != nil { t.Fatal(err) }
-	if err := os.WriteFile(filepath.Join(src, "public", "index.html"), []byte("<!doctype html><h1 id=\"greeting\">Hello, World!</h1>\n"), 0600); err != nil { t.Fatal(err) }
-	if err := os.WriteFile(filepath.Join(src, "checks", "smoke.bsh"), []byte("test -f public/index.html\n"), 0600); err != nil { t.Fatal(err) }
+	if err := os.MkdirAll(filepath.Join(src, "public"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(src, "checks"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(src, "public", "index.html"), []byte("<!doctype html><h1 id=\"greeting\">Hello, World!</h1>\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(src, "checks", "smoke.bsh"), []byte("test -f public/index.html\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
 	for _, args := range [][]string{{"init", "-q"}, {"add", "."}, {"-c", "user.name=T", "-c", "user.email=t@example.invalid", "commit", "-qm", "init"}} {
 		cmd := exec.Command("git", append([]string{"-C", src}, args...)...)
-		if out, err := cmd.CombinedOutput(); err != nil { t.Fatalf("git %v: %v %s", args, err, out) }
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v %s", args, err, out)
+		}
 	}
 	if out, err := runReal(t, home, bashy, "app", "add", "fixture-app", "--type", "shaped", "--source", src); err != nil {
 		t.Fatalf("real app add shaped: %v: %s", err, out)
@@ -861,18 +871,32 @@ func TestRealAppsShapeWithPreferredFakeWorker(t *testing.T) {
 		})
 	})
 	binDir := t.TempDir()
-	if err := os.Symlink(bashy, filepath.Join(binDir, "bashy")); err != nil { t.Fatal(err) }
+	if err := os.Symlink(bashy, filepath.Join(binDir, "bashy")); err != nil {
+		t.Fatal(err)
+	}
 	fake := "#!/bin/sh\ncase \"$*\" in\n  *--message*) if [ -f public/index.html ]; then printf '<!doctype html><h1 id=\"app\">Shaped by fake</h1>\\n' > public/index.html; fi; echo done ;;\n  *) echo logged-in ;;\nesac\nexit 0\n"
-	if err := os.WriteFile(filepath.Join(binDir, "fakeagent"), []byte(fake), 0700); err != nil { t.Fatal(err) }
-	if err := os.WriteFile(filepath.Join(binDir, "fixture-cli"), []byte("#!/bin/sh\nexit 0\n"), 0700); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(filepath.Join(binDir, "fakeagent"), []byte(fake), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(binDir, "fixture-cli"), []byte("#!/bin/sh\nexit 0\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
 	fleetDir := filepath.Join(home, ".config", "bashy")
 	for _, d := range []string{"rosters", "tools", "models"} {
-		if err := os.MkdirAll(filepath.Join(fleetDir, d), 0700); err != nil { t.Fatal(err) }
+		if err := os.MkdirAll(filepath.Join(fleetDir, d), 0700); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if err := os.WriteFile(filepath.Join(fleetDir, "rosters", "roles.yaml"), []byte("name: roles\nroles:\n  worker: fakeagent:fake-model\n"), 0600); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(filepath.Join(fleetDir, "rosters", "roles.yaml"), []byte("name: roles\nroles:\n  worker: fakeagent:fake-model\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
 	toolYAML := "name: fakeagent\nkind: cli\ndisplay: Fake Agent\ncli:\n  binary: fakeagent\n  launch:\n    exec: fakeagent --model {model} --message {prompt}\n    prompt_position: last\n    auth:\n      check_exec: version\n      ok_match: ['logged-in']\n"
-	if err := os.WriteFile(filepath.Join(fleetDir, "tools", "fakeagent.yaml"), []byte(toolYAML), 0600); err != nil { t.Fatal(err) }
-	if err := os.WriteFile(filepath.Join(fleetDir, "models", "fake-model.yaml"), []byte("name: fake-model\nkind: local\nprovider: fake\nmodel: fake-model\nband: 1\nband_source: operator\n"), 0600); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(filepath.Join(fleetDir, "tools", "fakeagent.yaml"), []byte(toolYAML), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(fleetDir, "models", "fake-model.yaml"), []byte("name: fake-model\nkind: local\nprovider: fake\nmodel: fake-model\nband: 1\nband_source: operator\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
 	seedCatalog(t, home, "FixtureCLI", "https://aspen.example/", "aspen.example", []map[string]any{
 		factJSON("publisher", "aspen.example", "https://aspen.example/"),
 		factJSON("route", map[string]any{"kind": "cli", "address": "https://aspen.example/cli", "requires": "fixture-cli", "access": "open"}, "https://aspen.example/"),
@@ -899,15 +923,23 @@ func TestRealAppsShapeWithPreferredFakeWorker(t *testing.T) {
 	}
 	// Find the shaped app name from the connected record.
 	entries, _ := os.ReadDir(filepath.Join(home, "apps", "connected"))
-	if len(entries) != 1 { t.Fatalf("connected entries: %v", entries) }
+	if len(entries) != 1 {
+		t.Fatalf("connected entries: %v", entries)
+	}
 	raw, _ := os.ReadFile(filepath.Join(home, "apps", "connected", entries[0].Name()))
-	var conn struct{ ShapeApp string `json:"shape_app"` }
-	if err := json.Unmarshal(raw, &conn); err != nil || conn.ShapeApp == "" { t.Fatalf("connected record: %s %v", raw, err) }
+	var conn struct {
+		ShapeApp string `json:"shape_app"`
+	}
+	if err := json.Unmarshal(raw, &conn); err != nil || conn.ShapeApp == "" {
+		t.Fatalf("connected record: %s %v", raw, err)
+	}
 	statusOut, err := runReal(t, home, bashy, "shape", "status", conn.ShapeApp, "--json")
-	if err != nil { t.Fatalf("shape status: %v: %s", err, statusOut) }
+	if err != nil {
+		t.Fatalf("shape status: %v: %s", err, statusOut)
+	}
 	var status struct {
 		Candidates []struct{ ID, Status string } `json:"candidates"`
-		Active string `json:"active"`
+		Active     string                        `json:"active"`
 	}
 	// shape status JSON may be the Status view; candidates carry the wish.
 	if err := json.Unmarshal([]byte(strings.TrimSpace(statusOut)), &status); err != nil || len(status.Candidates) == 0 {
@@ -921,7 +953,9 @@ func TestRealAppsShapeWithPreferredFakeWorker(t *testing.T) {
 		t.Fatalf("shape approve: %v: %s", err, out)
 	}
 	liveOut, err := runReal(t, home, bashy, "shape", "status", conn.ShapeApp, "--json")
-	var live struct{ Active string `json:"active"` }
+	var live struct {
+		Active string `json:"active"`
+	}
 	if err != nil || json.Unmarshal([]byte(strings.TrimSpace(liveOut)), &live) != nil || live.Active == "" || live.Active == status.Active {
 		t.Fatalf("shape live (active must move from %q): %v: %s", status.Active, err, liveOut)
 	}
@@ -940,8 +974,12 @@ func TestRealChannelAddPreflightBeforeApproval(t *testing.T) {
 		factJSON("publisher", "slack.com", "https://slack.com/"),
 		factJSON("route", map[string]any{"kind": "channel", "address": "https://api.slack.com/bot-users", "adapter": "slack", "access": "account"}, "https://api.slack.com/bot-users"),
 	})
-	if err := os.MkdirAll(filepath.Join(home, "apps"), 0700); err != nil { t.Fatal(err) }
-	if err := os.WriteFile(filepath.Join(home, "apps", "profile.yaml"), []byte("channel_targets:\n  slack: C123fixture\n"), 0600); err != nil { t.Fatal(err) }
+	if err := os.MkdirAll(filepath.Join(home, "apps"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(home, "apps", "profile.yaml"), []byte("channel_targets:\n  slack: C123fixture\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
 	pathEnv := filepath.Dir(bashy) + string(os.PathListSeparator) + os.Getenv("PATH")
 	// Local secret through the real secret door, backed by a fixture vault.
 	vaultData := map[string]string{}
@@ -986,9 +1024,13 @@ func TestRealChannelAddPreflightBeforeApproval(t *testing.T) {
 	}
 	// Register a fixture transport (openclaw tool with a send command).
 	toolsDir := filepath.Join(home, ".config", "bashy", "tools")
-	if err := os.MkdirAll(toolsDir, 0700); err != nil { t.Fatal(err) }
+	if err := os.MkdirAll(toolsDir, 0700); err != nil {
+		t.Fatal(err)
+	}
 	toolYAML := "name: openclaw\nkind: cli\ndisplay: OpenClaw fixture\ncli:\n  binary: openclaw\n  launch:\n    exec: openclaw message send --json {args}\ncommands:\n  - name: send\n    slash: send {args}\n    mode: print\n    effects: [net, write]\n    exec: openclaw message send --json {args}\n"
-	if err := os.WriteFile(filepath.Join(toolsDir, "openclaw.yaml"), []byte(toolYAML), 0600); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(filepath.Join(toolsDir, "openclaw.yaml"), []byte(toolYAML), 0600); err != nil {
+		t.Fatal(err)
+	}
 	added := addWithApproval(t, bashy, home, pathEnv, secretEnv, "FixtureChannel")
 	if added.Status != "connected" {
 		t.Fatalf("channel add with transport: %+v", added)
@@ -1007,8 +1049,12 @@ func TestRealColdRemoveLeavesNothing(t *testing.T) {
 	bashy := builtBashy(t)
 	home := t.TempDir()
 	binDir := t.TempDir()
-	if err := os.Symlink(bashy, filepath.Join(binDir, "bashy")); err != nil { t.Fatal(err) }
-	if err := os.WriteFile(filepath.Join(binDir, "fixture-cli"), []byte("#!/bin/sh\nexit 0\n"), 0700); err != nil { t.Fatal(err) }
+	if err := os.Symlink(bashy, filepath.Join(binDir, "bashy")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(binDir, "fixture-cli"), []byte("#!/bin/sh\nexit 0\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
 	seedCatalog(t, home, "FixtureCLI", "https://aspen.example/", "aspen.example", []map[string]any{
 		factJSON("publisher", "aspen.example", "https://aspen.example/"),
 		factJSON("route", map[string]any{"kind": "cli", "address": "https://aspen.example/cli", "requires": "fixture-cli", "access": "open"}, "https://aspen.example/"),

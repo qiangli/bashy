@@ -15,9 +15,9 @@ import (
 	awkinterp "github.com/benhoyt/goawk/interp"
 	"github.com/benhoyt/goawk/lexer"
 	"github.com/benhoyt/goawk/parser"
-	"github.com/qiangli/yoke/pkg/shape/boundary"
 	"github.com/qiangli/bash/expand"
 	"github.com/qiangli/bash/interp"
+	"github.com/qiangli/yoke/pkg/shape/boundary"
 )
 
 // boundedAwk serves `awk` under an app boundary. awk is in-process in bashy

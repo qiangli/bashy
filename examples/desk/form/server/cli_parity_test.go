@@ -9,7 +9,9 @@ import (
 
 func TestCLIRespondentAnswer(t *testing.T) {
 	var preview bytes.Buffer
-	if code := runCLI([]string{"answer", "answer-cli", "--dry-run", "--json"}, &preview); code != 0 || !strings.Contains(preview.String(), `"dry_run":true`) { t.Fatalf("answer preview: %d %s", code, preview.String()) }
+	if code := runCLI([]string{"answer", "answer-cli", "--dry-run", "--json"}, &preview); code != 0 || !strings.Contains(preview.String(), `"dry_run":true`) {
+		t.Fatalf("answer preview: %d %s", code, preview.String())
+	}
 	base := startServer(t)
 	addr := strings.TrimPrefix(base, "http://")
 	id, key := newForm(t, base, `{"action":"add","id":"answer-cli","title":"Question","definition":[{"id":"name","kind":"text","label":"Name"}]}`)

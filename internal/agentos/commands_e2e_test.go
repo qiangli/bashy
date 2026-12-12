@@ -1038,8 +1038,9 @@ func TestE2EToolSetPathRoundTrip(t *testing.T) {
 // 2. Satellite discovery and show (satellite list/show --json)
 // 3. Paired-host inspection (paired-host ls --json; verify host-to-satellite gap refusal)
 // 4. Explicit operations:
-//    - satellite invite --json contains pairing code even when written to file
-//    - satellite transfer with explicit confirmation (--yes)
+//   - satellite invite --json contains pairing code even when written to file
+//   - satellite transfer with explicit confirmation (--yes)
+//
 // Verifies reads issue zero mutations, mutations occur only on explicit operations,
 // and all identities and endpoints are synthetic without mutating the host.
 func TestE2EComposedSatelliteOperationsWorkflow(t *testing.T) {

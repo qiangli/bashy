@@ -26,13 +26,13 @@ import (
 	"testing"
 	"time"
 
-	"go.opentelemetry.io/otel"
-	sdktrace "go.opentelemetry.io/otel/sdk/trace"
-	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 	"github.com/qiangli/bash/interp"
 	"github.com/qiangli/bash/lower/shellrt"
 	"github.com/qiangli/bash/lower/shellrt/shellexec"
 	"github.com/qiangli/bash/syntax"
+	"go.opentelemetry.io/otel"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
 	"github.com/qiangli/yoke/pkg/policy/audit"
 )

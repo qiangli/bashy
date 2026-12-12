@@ -40,12 +40,12 @@ import (
 	"sync"
 	"time"
 
+	"github.com/qiangli/bash/interp"
+	"github.com/qiangli/bash/lower/shellrt"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/trace"
-	"github.com/qiangli/bash/interp"
-	"github.com/qiangli/bash/lower/shellrt"
 
 	"github.com/qiangli/yoke/pkg/autoretry"
 	"github.com/qiangli/yoke/pkg/policy/advice"

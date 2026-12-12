@@ -172,7 +172,9 @@ func TestFixturePredictionsProduceTypedArtifacts(t *testing.T) {
 			f.env = append(f.env, "FAKE_MEDIA="+fixture)
 			if tc.kind == "animate" || tc.role == "image.edit" {
 				paths := []string{"face.png"}
-				if tc.kind == "animate" { paths = append(paths, "take.wav") }
+				if tc.kind == "animate" {
+					paths = append(paths, "take.wav")
+				}
 				for _, p := range paths {
 					if e := os.WriteFile(filepath.Join(f.dir, p), []byte("media fixture"), 0600); e != nil {
 						t.Fatal(e)

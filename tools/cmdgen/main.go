@@ -90,16 +90,16 @@ func run(args []string) error {
 	}
 
 	type row struct {
-		Name      string `json:"name"`
-		Package   string `json:"package"`
-		Module    string `json:"module"`
-		Version   string `json:"version,omitempty"`
-		Dir       string `json:"dir,omitempty"`
-		SpecHash  string `json:"spec_hash,omitempty"`
-		TreeHash  string `json:"tree_hash,omitempty"`
-		SlotPath  string `json:"slot_path,omitempty"`
-		CacheHit  bool   `json:"cache_hit,omitempty"`
-		BuildMS   int64  `json:"build_ms,omitempty"`
+		Name     string `json:"name"`
+		Package  string `json:"package"`
+		Module   string `json:"module"`
+		Version  string `json:"version,omitempty"`
+		Dir      string `json:"dir,omitempty"`
+		SpecHash string `json:"spec_hash,omitempty"`
+		TreeHash string `json:"tree_hash,omitempty"`
+		SlotPath string `json:"slot_path,omitempty"`
+		CacheHit bool   `json:"cache_hit,omitempty"`
+		BuildMS  int64  `json:"build_ms,omitempty"`
 	}
 
 	var rows []row

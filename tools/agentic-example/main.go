@@ -7,11 +7,11 @@ import (
 	"io"
 	"strings"
 
-	"github.com/qiangli/bashy/internal/agentos"
 	"github.com/bashsharp/bashsharp/cli"
+	"github.com/qiangli/bash/interp"
+	"github.com/qiangli/bashy/internal/agentos"
 	"github.com/qiangli/coreutils/tool"
 	"github.com/qiangli/yoke/pkg/chat"
-	"github.com/qiangli/bash/interp"
 )
 
 func main() {

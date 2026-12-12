@@ -8,10 +8,10 @@ import (
 	"reflect"
 	"strings"
 
+	"github.com/qiangli/bash/polyglot"
 	"github.com/qiangli/yoke/pkg/chat"
 	"github.com/qiangli/yoke/pkg/fleet"
 	"gopkg.in/yaml.v3"
-	"github.com/qiangli/bash/polyglot"
 )
 
 // A model fence names a fleet model and uses one existing registered agent

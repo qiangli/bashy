@@ -6,10 +6,10 @@ import (
 	"os"
 	"strings"
 
+	"github.com/qiangli/bash/interp"
 	"github.com/qiangli/yoke/external/registry"
 	"github.com/qiangli/yoke/pkg/atlas"
 	"github.com/qiangli/yoke/pkg/policy/advice"
-	"github.com/qiangli/bash/interp"
 )
 
 // text_fences.go — bashy's side of the Bash# text fences (B30,

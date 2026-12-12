@@ -11,8 +11,8 @@ import (
 	"time"
 
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
-	yokemcp "github.com/qiangli/yoke/mcp"
 	"github.com/qiangli/bash/interp"
+	yokemcp "github.com/qiangli/yoke/mcp"
 )
 
 func mcpSessionClient(t *testing.T, limit int) (context.Context, *mcpsdk.ClientSession, *mcpShells, context.CancelFunc) {

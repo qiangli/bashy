@@ -26,9 +26,15 @@ func TestE2EFleetMVP(t *testing.T) {
 	connect := serveSiteHTTP(t, newSiteMCP(context.Background(), "site", "", true))
 
 	clients := map[string]*mcpsdk.ClientSession{
-		"duet": connect(func(h http.Header) { stampAudience(h, siteTestKey, "owner", "owner@example.com", "", "circle-a", "shape") }),
-		"dots": connect(func(h http.Header) { stampAudience(h, siteTestKey, "member", "dots@example.com", "", "circle-a", "shape") }),
-		"muse": connect(func(h http.Header) { stampAudience(h, siteTestKey, "member", "muse@example.com", "", "circle-a", "shape") }),
+		"duet": connect(func(h http.Header) {
+			stampAudience(h, siteTestKey, "owner", "owner@example.com", "", "circle-a", "shape")
+		}),
+		"dots": connect(func(h http.Header) {
+			stampAudience(h, siteTestKey, "member", "dots@example.com", "", "circle-a", "shape")
+		}),
+		"muse": connect(func(h http.Header) {
+			stampAudience(h, siteTestKey, "member", "muse@example.com", "", "circle-a", "shape")
+		}),
 	}
 	// ListTools: shape tools present; room/share tools BLOCKED (V6/V17 not merged).
 	tools, err := clients["duet"].ListTools(context.Background(), &mcpsdk.ListToolsParams{})
@@ -140,7 +146,9 @@ func TestE2EFleetMVP(t *testing.T) {
 	if _, refusal := callSite(t, clients["dots"], "shape_approve", map[string]any{"id": candidateID}); !strings.HasPrefix(refusal, "refused:") {
 		t.Fatalf("dots shape_approve should be refused, got %q", refusal)
 	}
-	outsider := connect(func(h http.Header) { stampAudience(h, siteTestKey, "account", "stranger@example.com", "", "circle-b", "") })
+	outsider := connect(func(h http.Header) {
+		stampAudience(h, siteTestKey, "account", "stranger@example.com", "", "circle-b", "")
+	})
 	for tool, args := range map[string]map[string]any{"shape_wish": {"request": "x"}, "shape_approve": {"id": candidateID}, "shape_undo": nil} {
 		if _, refusal := callSite(t, outsider, tool, args); !strings.HasPrefix(refusal, "refused:") {
 			t.Fatalf("outsider %s should be refused, got %q", tool, refusal)

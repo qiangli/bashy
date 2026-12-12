@@ -8,6 +8,8 @@ import (
 	"runtime"
 	"strings"
 
+	"github.com/qiangli/bash/pathconv"
+	"github.com/qiangli/bash/polyglot"
 	"github.com/qiangli/yoke/external/bun"
 	"github.com/qiangli/yoke/external/gotoolchain"
 	"github.com/qiangli/yoke/external/node"
@@ -16,8 +18,6 @@ import (
 	"github.com/qiangli/yoke/external/rust"
 	"github.com/qiangli/yoke/external/zigcc"
 	"github.com/qiangli/yoke/pkg/binmgr"
-	"github.com/qiangli/bash/pathconv"
-	"github.com/qiangli/bash/polyglot"
 )
 
 // islandToolchains is the table behind the fence rule — "a fence never

@@ -91,7 +91,9 @@ func TestAgentChannels(t *testing.T) {
 	for _, want := range []string{`"@type":"WebSite"`, "SoftwareSourceCode", "codeRepository", "https://github.com/fixture/site", "bashy fetch https://fixture.example/agents.txt", "bashy fetch https://fixture.example/about.md", "# Next: bashy site attach https://fixture.example"} {
 		// JSON-LD is marshaled with spaces after colons; normalize for type check
 		if want == `"@type":"WebSite"` {
-			if !strings.Contains(html, "WebSite") { t.Errorf("html missing %s", want) }
+			if !strings.Contains(html, "WebSite") {
+				t.Errorf("html missing %s", want)
+			}
 			continue
 		}
 		if !strings.Contains(html, want) {
@@ -127,16 +129,16 @@ func TestAgentChannels(t *testing.T) {
 	// Root + well-known
 	for path, want := range map[string]string{
 		"/AGENTS.md": "## For agents", "/skill.md": "fixture-site", "/llms.txt": "## For agents",
-		"/.well-known/agent-skills/index.json": `"version": "0.2.0"`,
-		"/.well-known/mcp/server-card.json":    `"schema_version": "mcp-server-card-v1"`,
+		"/.well-known/agent-skills/index.json":  `"version": "0.2.0"`,
+		"/.well-known/mcp/server-card.json":     `"schema_version": "mcp-server-card-v1"`,
 		"/.well-known/oauth-protected-resource": `"resource": "https://fixture.example/mcp"`,
-		"/.well-known/agent-card.json":         "fixture-site",
-		"/.well-known/api-catalog":             "linkset",
-		"/.well-known/security.txt":            "Policy:",
-		"/robots.txt":                          "Sitemap:",
-		"/sitemap.xml":                         "/about.md",
-		"/feed.xml":                            "For agents",
-		"/humans.txt":                          "Agents",
+		"/.well-known/agent-card.json":          "fixture-site",
+		"/.well-known/api-catalog":              "linkset",
+		"/.well-known/security.txt":             "Policy:",
+		"/robots.txt":                           "Sitemap:",
+		"/sitemap.xml":                          "/about.md",
+		"/feed.xml":                             "For agents",
+		"/humans.txt":                           "Agents",
 	} {
 		r := req("GET", path, "", "")
 		if r.Code != 200 || !strings.Contains(r.Body.String(), want) {

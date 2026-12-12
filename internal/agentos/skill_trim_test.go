@@ -45,9 +45,9 @@ func TestTrimmedSkillKeepsFactsReachable(t *testing.T) {
 	}
 	// Moved sections keep their facts in the reference files.
 	for file, want := range map[string]string{
-		"skills/bashy/reference/agent-sites.md": "For agents",
-		"skills/bashy/reference/apps.md":        "bashy apps discover",
-		"skills/bashy/reference/browser.md":     "bashy browser hub status",
+		"skills/bashy/reference/agent-sites.md":   "For agents",
+		"skills/bashy/reference/apps.md":          "bashy apps discover",
+		"skills/bashy/reference/browser.md":       "bashy browser hub status",
 		"skills/bashy/recipes/session-routine.md": "bashy kb retro",
 	} {
 		if body := readRepoFile(t, file); !strings.Contains(body, want) {

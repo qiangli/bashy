@@ -10,13 +10,13 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/qiangli/yoke/pkg/fleet"
-	"github.com/qiangli/yoke/pkg/llmbudget"
-	"github.com/qiangli/yoke/pkg/toolcmd"
 	"github.com/qiangli/bash/interp"
 	"github.com/qiangli/bash/lower"
 	"github.com/qiangli/bash/polyglot"
 	"github.com/qiangli/bash/syntax"
+	"github.com/qiangli/yoke/pkg/fleet"
+	"github.com/qiangli/yoke/pkg/llmbudget"
+	"github.com/qiangli/yoke/pkg/toolcmd"
 )
 
 // toolFenceEchoBinary is a portable echo: this test binary re-executed in the

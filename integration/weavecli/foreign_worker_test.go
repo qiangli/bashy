@@ -13,8 +13,8 @@ import (
 	"testing"
 	"time"
 
-	. "github.com/qiangli/coreutils/pkg/weavecli"
 	"github.com/qiangli/bash/polyglot"
+	. "github.com/qiangli/coreutils/pkg/weavecli"
 )
 
 // Sprint 221 B4 review correction (Story-ID af2e56930f08): a foreign-worker

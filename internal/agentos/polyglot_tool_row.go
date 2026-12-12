@@ -9,10 +9,10 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/qiangli/bash/polyglot"
 	"github.com/qiangli/yoke/pkg/fleet"
 	"github.com/qiangli/yoke/pkg/toolcmd"
 	"gopkg.in/yaml.v3"
-	"github.com/qiangli/bash/polyglot"
 )
 
 // A tool fence exposes the vendor commands already declared on a fleet tool.

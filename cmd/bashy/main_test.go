@@ -7,8 +7,8 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/qiangli/bashy/internal/agentos"
 	"github.com/bashsharp/bashsharp/cli"
+	"github.com/qiangli/bashy/internal/agentos"
 )
 
 func TestDefaultBuildWiresCompleteAgentOS(t *testing.T) {

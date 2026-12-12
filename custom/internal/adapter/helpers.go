@@ -128,8 +128,8 @@ func ForwardSignals(p *os.Process) func() {
 func AssertStandaloneDeps(t *testing.T, selfEntry string, allowedExtPkgs ...string) {
 	t.Helper()
 	allow := map[string]bool{
-		"github.com/qiangli/bashy/custom/" + selfEntry:         true,
-		"github.com/qiangli/bashy/optional/" + selfEntry:       true,
+		"github.com/qiangli/bashy/custom/" + selfEntry:          true,
+		"github.com/qiangli/bashy/optional/" + selfEntry:        true,
 		"github.com/qiangli/bashy/custom/internal/adapter":      true,
 		"github.com/qiangli/bashy/custom/adapter":               true,
 		"github.com/qiangli/bashy/custom/internal/toolshortcut": true,

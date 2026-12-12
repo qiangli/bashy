@@ -14,11 +14,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/qiangli/bashy/internal/agentos"
-	"github.com/qiangli/coreutils/tool"
 	"github.com/qiangli/bash/expand"
 	"github.com/qiangli/bash/interp"
 	"github.com/qiangli/bash/syntax"
+	"github.com/qiangli/bashy/internal/agentos"
+	"github.com/qiangli/coreutils/tool"
 )
 
 type fixtureRunner struct {

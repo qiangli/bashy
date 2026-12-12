@@ -21,10 +21,10 @@ import (
 	"github.com/qiangli/coreutils/multicall"
 	"github.com/qiangli/coreutils/tool"
 
-	"github.com/qiangli/bashy/internal/agentos"
 	"github.com/bashsharp/bashsharp/cli"
-	"github.com/qiangli/ycode/pkg/ycodecli"
 	"github.com/qiangli/bash/interp/ownedexec"
+	"github.com/qiangli/bashy/internal/agentos"
+	"github.com/qiangli/ycode/pkg/ycodecli"
 
 	// Embedded CA roots, used only when the system has none: the offline
 	// image is FROM scratch (no /etc/ssl), and bashy provisions its own

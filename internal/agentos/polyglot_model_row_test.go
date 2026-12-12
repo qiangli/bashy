@@ -9,13 +9,13 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/qiangli/yoke/pkg/chat"
-	"github.com/qiangli/yoke/pkg/fleet"
-	"github.com/qiangli/yoke/pkg/llmbudget"
 	"github.com/qiangli/bash/interp"
 	"github.com/qiangli/bash/lower"
 	"github.com/qiangli/bash/polyglot"
 	"github.com/qiangli/bash/syntax"
+	"github.com/qiangli/yoke/pkg/chat"
+	"github.com/qiangli/yoke/pkg/fleet"
+	"github.com/qiangli/yoke/pkg/llmbudget"
 )
 
 func modelFenceFixture(t *testing.T) *fleet.Catalog {

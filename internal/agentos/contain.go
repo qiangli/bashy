@@ -9,8 +9,8 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/qiangli/yoke/pkg/atlas"
 	"github.com/qiangli/bash/interp"
+	"github.com/qiangli/yoke/pkg/atlas"
 )
 
 // contain runs child programs with OS-enforced network isolation.

@@ -38,24 +38,24 @@ func TestSprintHelpCarriesOwnerAccountability(t *testing.T) {
 	// essential owner obligations, so an agent reading `--help` sees them.
 	essentials := []string{
 		"not a passive lease holder",
-		"VERIFIED",        // accountable through verified completion
-		"REACHABLE",       // reachable identity + inbox/host monitoring
-		"inbox",           // monitor inbox
-		"SUPERVISE",       // proactive worker supervision
-		"reassign",        // steer / interrupt / salvage / reassign
-		"salvage",         //
-		"workers run gates",          // delegate gates; verify from bashy evidence
+		"VERIFIED",                    // accountable through verified completion
+		"REACHABLE",                   // reachable identity + inbox/host monitoring
+		"inbox",                       // monitor inbox
+		"SUPERVISE",                   // proactive worker supervision
+		"reassign",                    // steer / interrupt / salvage / reassign
+		"salvage",                     //
+		"workers run gates",           // delegate gates; verify from bashy evidence
 		"frozen-candidate final gate", // the one gate the manager runs personally
 		"TURN-END CONTRACT",           // dispatched action or blocking sprint await
 		"sprint reject",               // recorded rejection path
 		"sprint directive",            // standing rules recorded once
-		"exit status",     // never trust worker prose or exit status
-		"sequentially",    // serialize reviews and merges
-		"pins",            // push subproject commits + parent pins
-		"PRESERVE",        // preserve unrelated work
-		"clean",           // cleanup of integrated workspaces/branches/temp
-		"CONTINUITY",      // checkpoint continuity
-		"safety policy",   // cleanup/deletion authority bounded by assignment + safety
+		"exit status",                 // never trust worker prose or exit status
+		"sequentially",                // serialize reviews and merges
+		"pins",                        // push subproject commits + parent pins
+		"PRESERVE",                    // preserve unrelated work
+		"clean",                       // cleanup of integrated workspaces/branches/temp
+		"CONTINUITY",                  // checkpoint continuity
+		"safety policy",               // cleanup/deletion authority bounded by assignment + safety
 		"Do not wait passively while actionable work remains",
 	}
 	for _, want := range essentials {

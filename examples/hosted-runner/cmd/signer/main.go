@@ -496,13 +496,13 @@ type loadOutcome struct {
 }
 
 type toolLoadSummary struct {
-	Total       int          `json:"total"`
-	OK          int          `json:"ok"`
-	Errors      int          `json:"errors"`
-	Timeouts    int          `json:"timeouts"`
-	FirstE2EMs  float64      `json:"first_e2e_ms"`
-	E2E         latencyStats `json:"e2e"`
-	ToolsCall   latencyStats `json:"tools_call"`
+	Total      int          `json:"total"`
+	OK         int          `json:"ok"`
+	Errors     int          `json:"errors"`
+	Timeouts   int          `json:"timeouts"`
+	FirstE2EMs float64      `json:"first_e2e_ms"`
+	E2E        latencyStats `json:"e2e"`
+	ToolsCall  latencyStats `json:"tools_call"`
 }
 
 type loadSummary struct {

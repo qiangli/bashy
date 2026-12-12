@@ -13,6 +13,8 @@ func TestRuntimeSourceRequiresPrivatePrincipalData(t *testing.T) {
 		t.Fatalf("runtimeSource(%q) = %q, %v", good, got, err)
 	}
 	for _, bad := range []string{filepath.Join(home, "table", "data"), filepath.Join(home, "shape", "notes", "requester", "data"), home} {
-		if _, err := runtimeSource(bad); err == nil { t.Errorf("accepted %q", bad) }
+		if _, err := runtimeSource(bad); err == nil {
+			t.Errorf("accepted %q", bad)
+		}
 	}
 }

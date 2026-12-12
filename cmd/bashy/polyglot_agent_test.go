@@ -10,12 +10,12 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/qiangli/bash/interp"
+	"github.com/qiangli/bash/syntax"
 	"github.com/qiangli/bashy/internal/agentos"
 	"github.com/qiangli/ycode/pkg/ycode"
 	"github.com/qiangli/ycode/pkg/ycodecli"
 	"github.com/qiangli/yoke/pkg/llmbudget"
-	"github.com/qiangli/bash/interp"
-	"github.com/qiangli/bash/syntax"
 )
 
 type yamlAgentFixtureProvider struct{ calls int }

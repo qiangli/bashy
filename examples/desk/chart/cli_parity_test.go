@@ -2,15 +2,17 @@ package main
 
 import (
 	"bytes"
-	kit "github.com/qiangli/bashy/examples/desk/kit"
 	"encoding/json"
+	kit "github.com/qiangli/bashy/examples/desk/kit"
 	"strings"
 	"testing"
 )
 
 func TestCLIJoinPageAction(t *testing.T) {
 	var preview bytes.Buffer
-	if code := cli([]string{"join", "join-cli", "--dry-run", "--json"}, strings.NewReader(""), &preview); code != 0 || !strings.Contains(preview.String(), `"dry_run":true`) { t.Fatalf("join preview: %d %s", code, preview.String()) }
+	if code := cli([]string{"join", "join-cli", "--dry-run", "--json"}, strings.NewReader(""), &preview); code != 0 || !strings.Contains(preview.String(), `"dry_run":true`) {
+		t.Fatalf("join preview: %d %s", code, preview.String())
+	}
 	_, srv := startServer(t)
 	addr := strings.TrimPrefix(srv.URL, "http://")
 	run := func(args ...string) (int, map[string]any) {

@@ -9,8 +9,8 @@ import (
 	"os"
 	"time"
 
-	"github.com/qiangli/bashy/internal/agentos"
 	"github.com/bashsharp/bashsharp/cli"
+	"github.com/qiangli/bashy/internal/agentos"
 )
 
 // SchemaVersion identifies the stable result envelope returned by this

@@ -26,12 +26,12 @@ func TestCustomHoldsNoTool(t *testing.T) {
 		t.Fatalf("read custom dir: %v", err)
 	}
 	allowed := map[string]bool{
-		"internal":      true,
-		"adapter":       true,
-		"toolshortcut":  true,
-		"README.md":     true,
-		"go.mod":        true,
-		"go.sum":        true,
+		"internal":     true,
+		"adapter":      true,
+		"toolshortcut": true,
+		"README.md":    true,
+		"go.mod":       true,
+		"go.sum":       true,
 	}
 	for _, e := range entries {
 		name := e.Name()
