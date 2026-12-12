@@ -88,7 +88,7 @@ else
   if [ "${BASHY_OFFLINE:-0}" = "1" ]; then
     export BASHY_BUILD_OFFLINE=1
   fi
-  "$here/run.sh" "$sources" -- "set -eu
+  "${BASHY:-bashy}" "$here/run.sh" "$sources" -- "set -eu
 mkdir -p /tmp/no-make
 printf '#!/bin/sh\necho bashy self-build must not call make >&2\nexit 127\n' > /tmp/no-make/make
 chmod +x /tmp/no-make/make

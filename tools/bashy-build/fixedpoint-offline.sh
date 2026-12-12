@@ -92,7 +92,7 @@ case "$mode" in
     if [ -f "$source_abs/tools/bashy-build/image.lock" ]; then
       cmd_str="$cmd_str --lock /work/tools/bashy-build/image.lock"
     fi
-    exec "$here/run.sh" "$source_abs" -- "$cmd_str"
+    exec "${BASHY:-bashy}" "$here/run.sh" "$source_abs" -- "$cmd_str"
     ;;
   native)
     runner_bin=${BASHY_EXE:-${prev_bashy:-bashy}}

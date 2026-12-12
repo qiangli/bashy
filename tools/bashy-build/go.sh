@@ -26,4 +26,4 @@ while [ $# -gt 0 ]; do
   cmd="$cmd $(q "$1")"
   shift
 done
-BASHY_BUILD_OUT=$out exec "$here/run.sh" "$(pwd)" -- "$cmd"
+BASHY_BUILD_OUT=$out exec "${BASHY:-bashy}" "$here/run.sh" "$(pwd)" -- "$cmd"
