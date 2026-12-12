@@ -1,6 +1,7 @@
 package main
 
 import (
+	"net/netip"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -64,5 +65,54 @@ func TestPodmanSourcePinnedOnLinux(t *testing.T) {
 		if !strings.Contains(msg, want) {
 			t.Errorf("pinned-engine error %q does not name %q", msg, want)
 		}
+	}
+}
+
+// Story 5e9269548e4a: on a host whose distro podman left a CNI bridge on
+// 10.88.0.0/16, the pinned engine's default network took the same range and
+// replies to its containers were routed out of cni-podman0.
+func TestPodmanDefaultSubnetAvoidsHostRoutes(t *testing.T) {
+	proc := "Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\t\tMTU\tWindow\tIRTT\n" +
+		"eth0\t00000000\t01D01BAC\t0003\t0\t0\t0\t00000000\t0\t0\t0\n" +
+		"cni-podman0\t0000580A\t00000000\t0001\t0\t0\t0\t0000FFFF\t0\t0\t0\n" +
+		"eth0\t00D01BAC\t00000000\t0001\t0\t0\t0\t00F0FFFF\t0\t0\t0\n"
+	f := filepath.Join(t.TempDir(), "route")
+	if err := os.WriteFile(f, []byte(proc), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	routes := readHostRoutes(f)
+	if len(routes) != 3 || routes[1].iface != "cni-podman0" || routes[1].prefix.String() != "10.88.0.0/16" || routes[2].prefix.String() != "172.27.208.0/20" {
+		t.Fatalf("readHostRoutes = %+v", routes)
+	}
+	if got := podmanDefaultSubnet(routes); got != "10.87.0.0/16" {
+		t.Fatalf("with cni-podman0 on 10.88/16: %q, want 10.87.0.0/16", got)
+	}
+	r := func(iface, p string) hostRoute { return hostRoute{iface, netip.MustParsePrefix(p)} }
+	for _, tc := range []struct {
+		name   string
+		routes []hostRoute
+		want   string
+	}{
+		{"free host", []hostRoute{r("eth0", "0.0.0.0/0"), r("eth0", "192.168.1.0/24")}, "10.88.0.0/16"},
+		{"own bridge on default", []hostRoute{r("podman0", "10.88.0.0/16")}, "10.88.0.0/16"},
+		{"own bridge keeps moved range", []hostRoute{r("podman0", "10.87.0.0/16")}, "10.87.0.0/16"},
+		{"overlap by a /24", []hostRoute{r("br-x", "10.88.5.0/24")}, "10.87.0.0/16"},
+		{"covering /8 loses to podman0", []hostRoute{r("vpn0", "10.0.0.0/8")}, "10.88.0.0/16"},
+		{"all taken: podman decides", func() (rs []hostRoute) {
+			for _, c := range podmanSubnetCandidates {
+				rs = append(rs, r("br-y", c))
+			}
+			return
+		}(), "10.88.0.0/16"},
+	} {
+		if got := podmanDefaultSubnet(tc.routes); got != tc.want {
+			t.Errorf("%s: %q, want %q", tc.name, got, tc.want)
+		}
+	}
+	if conf := podmanConfOverrideLinux("/c", "10.88.0.0/16"); strings.Contains(conf, "default_subnet") {
+		t.Fatalf("podman's own default must not be written:\n%s", conf)
+	}
+	if conf := podmanConfOverrideLinux("/c", "10.87.0.0/16"); !strings.HasSuffix(conf, "[network]\nnetwork_backend = \"netavark\"\ndefault_subnet = \"10.87.0.0/16\"\n") {
+		t.Fatalf("moved subnet not in [network]:\n%s", conf)
 	}
 }
