@@ -2,9 +2,9 @@ module github.com/qiangli/bashy/tools/releaseeligibility
 
 go 1.27.0
 
-toolchain go1.27.4
+toolchain go1.27.5
 
-require github.com/qiangli/yoke v0.0.0-20261212030618-301f3d29b9e4
+require github.com/qiangli/yoke v0.0.0-20261212040503-fd46788f1aeb
 
 require (
 	dario.cat/mergo v1.0.2 // indirect
@@ -35,10 +35,10 @@ require (
 	github.com/pjbgf/sha1cd v0.7.0 // indirect
 	github.com/power-devops/perfstat v0.0.0-20240221224432-82ca36839d55 // indirect
 	github.com/qiangli/bash v0.0.0-20261210225215-4c21dd2585a0 // indirect
-	github.com/qiangli/coreutils v0.0.0-20261212030542-ae1451ac2c55 // indirect
-	github.com/qiangli/yoke/pkg/core v0.0.0-20261212030618-301f3d29b9e4 // indirect
-	github.com/qiangli/yoke/pkg/llmgw v0.0.0-20261212030618-301f3d29b9e4 // indirect
-	github.com/qiangli/yoke/pkg/provider v0.0.0-20261212030618-301f3d29b9e4 // indirect
+	github.com/qiangli/coreutils v0.0.0-20261212040329-32f5d72d0f98 // indirect
+	github.com/qiangli/yoke/pkg/core v0.0.0-20261212040503-fd46788f1aeb // indirect
+	github.com/qiangli/yoke/pkg/llmgw v0.0.0-20261212040503-fd46788f1aeb // indirect
+	github.com/qiangli/yoke/pkg/provider v0.0.0-20261212040503-fd46788f1aeb // indirect
 	github.com/sergi/go-diff v1.4.0 // indirect
 	github.com/shirou/gopsutil/v4 v4.26.6 // indirect
 	github.com/skeema/knownhosts v1.3.2 // indirect
@@ -63,9 +63,9 @@ require (
 	go.opentelemetry.io/otel/sdk/metric v1.47.0 // indirect
 	go.opentelemetry.io/otel/trace v1.47.0 // indirect
 	go.opentelemetry.io/proto/otlp v1.11.0 // indirect
-	golang.org/x/crypto v0.59.0 // indirect
+	golang.org/x/crypto v0.60.0 // indirect
 	golang.org/x/mod v0.42.0 // indirect
-	golang.org/x/net v0.62.0 // indirect
+	golang.org/x/net v0.64.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect
 	golang.org/x/sys v0.50.0 // indirect
 	golang.org/x/term v0.48.0 // indirect
@@ -85,11 +85,11 @@ replace github.com/go-git/go-billy/v5 => github.com/qiangli/yoke/external/go-bil
 
 replace github.com/ollama/ollama => github.com/qiangli/ollama v0.0.0-20261016181410-b0d0bbba93ab
 
-replace github.com/qiangli/yoke/pkg/llmgw => github.com/qiangli/yoke/pkg/llmgw v0.0.0-20261212030618-301f3d29b9e4
+replace github.com/qiangli/yoke/pkg/llmgw => github.com/qiangli/yoke/pkg/llmgw v0.0.0-20261212040503-fd46788f1aeb
 
-replace github.com/qiangli/yoke/pkg/oci => github.com/qiangli/yoke/pkg/oci v0.0.0-20261212030618-301f3d29b9e4
+replace github.com/qiangli/yoke/pkg/oci => github.com/qiangli/yoke/pkg/oci v0.0.0-20261212040503-fd46788f1aeb
 
-replace github.com/qiangli/yoke/pkg/provider => github.com/qiangli/yoke/pkg/provider v0.0.0-20261212030618-301f3d29b9e4
+replace github.com/qiangli/yoke/pkg/provider => github.com/qiangli/yoke/pkg/provider v0.0.0-20261212040503-fd46788f1aeb
 
 // yoke's files panel uses the maintained File Browser (module
 // github.com/gtsteffaniak/filebrowser/backend) via the qiangli/filebrowser-quantum

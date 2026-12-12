@@ -2,7 +2,7 @@ module github.com/qiangli/bashy/yoke
 
 go 1.27.0
 
-toolchain go1.27.4
+toolchain go1.27.5
 
 require (
 	contrib.go.opencensus.io/exporter/prometheus v0.4.2 // indirect
@@ -85,7 +85,7 @@ require (
 	github.com/go-git/gcfg v1.5.1-0.20230307220236-3a3c6141e376 // indirect
 	github.com/go-git/go-billy/v5 v5.9.2 // indirect
 	github.com/go-git/go-git/v5 v5.19.3 // indirect
-	github.com/go-jose/go-jose/v4 v4.1.5 // indirect
+	github.com/go-jose/go-jose/v4 v4.1.6 // indirect
 	github.com/go-json-experiment/json v0.0.0-20260214004413-d219187c3433 // indirect
 	github.com/go-ldap/ldap/v3 v3.4.14 // indirect
 	github.com/go-logr/logr v1.4.4 // indirect
@@ -166,9 +166,9 @@ require (
 	github.com/prometheus/statsd_exporter v0.29.0 // indirect
 	github.com/qiangli/bash v0.0.0-20261210225215-4c21dd2585a0 // indirect
 	github.com/qiangli/bonsai v0.0.0-20261123172747-32d78887eb27 // indirect
-	github.com/qiangli/yoke/pkg/core v0.0.0-20261212030618-301f3d29b9e4 // indirect
-	github.com/qiangli/yoke/pkg/llmgw v0.0.0-20261212030618-301f3d29b9e4 // indirect
-	github.com/qiangli/yoke/pkg/provider v0.0.0-20261212030618-301f3d29b9e4 // indirect
+	github.com/qiangli/yoke/pkg/core v0.0.0-20261212040503-fd46788f1aeb // indirect
+	github.com/qiangli/yoke/pkg/llmgw v0.0.0-20261212040503-fd46788f1aeb // indirect
+	github.com/qiangli/yoke/pkg/provider v0.0.0-20261212040503-fd46788f1aeb // indirect
 	github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec // indirect
 	github.com/richardlehane/mscfb v1.0.8 // indirect
 	github.com/richardlehane/msoleps v1.0.6 // indirect
@@ -228,7 +228,7 @@ require (
 	go.uber.org/zap v1.28.0 // indirect
 	go.yaml.in/yaml/v2 v2.4.4 // indirect
 	go.yaml.in/yaml/v3 v3.0.5 // indirect
-	golang.org/x/crypto v0.59.0 // indirect
+	golang.org/x/crypto v0.60.0 // indirect
 	golang.org/x/exp v0.0.0-20260611194520-c48552f49976 // indirect
 	golang.org/x/image v0.46.0 // indirect
 	golang.org/x/mod v0.42.0 // indirect
@@ -259,7 +259,7 @@ require (
 
 // Dependency replaces are not transitive: keep the embedded awk on the same
 // immutable POSIX formatter and ERE-backend fork pinned by coreutils.
-replace github.com/benhoyt/goawk => github.com/qiangli/coreutils/third_party/goawk v0.0.0-20261212030542-ae1451ac2c55
+replace github.com/benhoyt/goawk => github.com/qiangli/coreutils/third_party/goawk v0.0.0-20261212040329-32f5d72d0f98
 
 replace github.com/jaegertracing/jaeger => github.com/qiangli/jaeger v0.0.0-20260426223533-5aaa7eb1f040
 
@@ -321,15 +321,15 @@ replace github.com/cyphar/filepath-securejoin => github.com/qiangli/yoke/externa
 replace github.com/mattn/go-runewidth => github.com/qiangli/yoke/external/runewidth v0.0.0-20261207232920-f5bfbb007ca5
 
 require (
-	github.com/bashsharp/bashsharp v0.0.0-20261212030643-e832660697ed
+	github.com/bashsharp/bashsharp v0.0.0-20261212040516-b13e2e2944f3
 	github.com/itchyny/gojq v0.12.19
-	github.com/qiangli/coreutils v0.0.0-20261212030542-ae1451ac2c55
+	github.com/qiangli/coreutils v0.0.0-20261212040329-32f5d72d0f98
 	github.com/qiangli/gfy v0.0.0-20261121101804-aab4f6fad5be
-	github.com/qiangli/yoke v0.0.0-20261212030618-301f3d29b9e4
+	github.com/qiangli/yoke v0.0.0-20261212040503-fd46788f1aeb
 	github.com/rjeczalik/notify v0.9.3
 	github.com/spf13/cobra v1.10.2
 	github.com/spf13/pflag v1.0.10
-	golang.org/x/net v0.62.0
+	golang.org/x/net v0.64.0
 	golang.org/x/sys v0.50.0
 	golang.org/x/term v0.48.0
 )

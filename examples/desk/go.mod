@@ -2,7 +2,7 @@ module github.com/qiangli/bashy/examples/desk
 
 go 1.27.0
 
-toolchain go1.27.4
+toolchain go1.27.5
 
 require github.com/qiangli/yoke v0.0.0-20261210113246-24f9696793e1
 

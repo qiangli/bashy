@@ -2,7 +2,7 @@ module github.com/qiangli/bashy/toolchain
 
 go 1.27.0
 
-toolchain go1.27.4
+toolchain go1.27.5
 
 // Adapter wrappers watch this file for rebuilds. Invalidate cached binaries
 // built before the shared runner preserved child exit statuses.
@@ -41,11 +41,11 @@ require (
 	github.com/pjbgf/sha1cd v0.7.0 // indirect
 	github.com/power-devops/perfstat v0.0.0-20240221224432-82ca36839d55 // indirect
 	github.com/qiangli/bash v0.0.0-20261210225215-4c21dd2585a0 // indirect
-	github.com/qiangli/coreutils v0.0.0-20261212030542-ae1451ac2c55 // indirect
+	github.com/qiangli/coreutils v0.0.0-20261212040329-32f5d72d0f98 // indirect
 	github.com/qiangli/gfy v0.0.0-20261121101804-aab4f6fad5be // indirect
-	github.com/qiangli/yoke/pkg/core v0.0.0-20261212030618-301f3d29b9e4 // indirect
-	github.com/qiangli/yoke/pkg/llmgw v0.0.0-20261212030618-301f3d29b9e4 // indirect
-	github.com/qiangli/yoke/pkg/provider v0.0.0-20261212030618-301f3d29b9e4 // indirect
+	github.com/qiangli/yoke/pkg/core v0.0.0-20261212040503-fd46788f1aeb // indirect
+	github.com/qiangli/yoke/pkg/llmgw v0.0.0-20261212040503-fd46788f1aeb // indirect
+	github.com/qiangli/yoke/pkg/provider v0.0.0-20261212040503-fd46788f1aeb // indirect
 	github.com/richardlehane/mscfb v1.0.8 // indirect
 	github.com/richardlehane/msoleps v1.0.6 // indirect
 	github.com/rogpeppe/go-internal v1.16.0 // indirect
@@ -77,7 +77,7 @@ require (
 	go.opentelemetry.io/otel/sdk/metric v1.47.0 // indirect
 	go.opentelemetry.io/otel/trace v1.47.0 // indirect
 	go.opentelemetry.io/proto/otlp v1.11.0 // indirect
-	golang.org/x/crypto v0.59.0 // indirect
+	golang.org/x/crypto v0.60.0 // indirect
 	golang.org/x/mod v0.42.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect
 	golang.org/x/sys v0.50.0 // indirect
@@ -99,7 +99,7 @@ require (
 
 // Dependency replaces are not transitive: keep the embedded awk on the same
 // immutable POSIX formatter and ERE-backend fork pinned by coreutils.
-replace github.com/benhoyt/goawk => github.com/qiangli/coreutils/third_party/goawk v0.0.0-20261212030542-ae1451ac2c55
+replace github.com/benhoyt/goawk => github.com/qiangli/coreutils/third_party/goawk v0.0.0-20261212040329-32f5d72d0f98
 
 replace github.com/jaegertracing/jaeger => github.com/qiangli/jaeger v0.0.0-20260426223533-5aaa7eb1f040
 
@@ -161,12 +161,12 @@ replace github.com/cyphar/filepath-securejoin => github.com/qiangli/yoke/externa
 replace github.com/mattn/go-runewidth => github.com/qiangli/yoke/external/runewidth v0.0.0-20261207232920-f5bfbb007ca5
 
 require (
-	github.com/qiangli/yoke v0.0.0-20261212030618-301f3d29b9e4
+	github.com/qiangli/yoke v0.0.0-20261212040503-fd46788f1aeb
 	github.com/spf13/cobra v1.10.2
 	github.com/spf13/pflag v1.0.10
-	golang.org/x/net v0.62.0
+	golang.org/x/net v0.64.0
 )
 
 // yoke requires yoke/pkg/oci at the zero version through a local replace,
 // which does not reach consumers; pin it like the other yoke modules.
-replace github.com/qiangli/yoke/pkg/oci => github.com/qiangli/yoke/pkg/oci v0.0.0-20261212030618-301f3d29b9e4
+replace github.com/qiangli/yoke/pkg/oci => github.com/qiangli/yoke/pkg/oci v0.0.0-20261212040503-fd46788f1aeb

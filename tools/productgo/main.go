@@ -15,7 +15,7 @@ import (
 	"strings"
 )
 
-const toolchainVersion = "go1.27.4"
+const toolchainVersion = "go1.27.5"
 const sourceHash = "a9dd82ee8b8089ec69dc90cc8a2d3553839db41b3f01807311507c7fc117a3e0"
 const insertion = `
 	// Bashy's product entry preserves inherited ignores for ordinary async
