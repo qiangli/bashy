@@ -3,7 +3,7 @@
 **Historical checklist:** the dated measurements and tasks below are retained
 as history, not the current execution queue. The 2026-11-04 full run is complete;
 see [current campaign results](vsc-pcts-run-status.md) and
-[S571 resolution plan](https://github.com/dhnt/umbrella/blob/main/docs/plan-s571-posix-certification-readiness.md). S561 engineering closure does not resolve the
+[S571 resolution plan](https://github.com/dhnt/bashy/blob/main/docs/plan-s571-posix-certification-readiness.md). S561 engineering closure does not resolve the
 67 remaining authority/manual results or authorize certification/release.
 
 Status: **historical GO pre-flight snapshot, superseded by the 2026-08-08 shell

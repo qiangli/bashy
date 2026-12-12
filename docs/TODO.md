@@ -7,7 +7,7 @@
 regression. Profile B: 493/493; full Profile D: 117 sets, 9,337 test purposes,
 9,270 PASS group, 4 FAIL, 54 UNRESOLVED and 9 INSPECT (67 non-passes).
 [Licensed results](s561/a4-licensed-results.md) identify the frozen candidate.
-[S571](https://github.com/dhnt/umbrella/blob/main/docs/plan-s571-posix-certification-readiness.md) owns authority rulings, current-journal manual decisions,
+[S571](https://github.com/dhnt/bashy/blob/main/docs/plan-s571-posix-certification-readiness.md) owns authority rulings, current-journal manual decisions,
 any resulting repairs and certification readiness. Profile B isolates the
 shell with GNU/system providers; Profile D measures the declared pure-Go base.
 No certification award or clean full-profile pass is claimed.

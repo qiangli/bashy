@@ -2,7 +2,7 @@
 
 **Current campaign:** [S561 results](../s561/a4-licensed-results.md) record
 Profile B 493/493 and full Profile D 9,270/9,337 PASS-group with 67 non-passes.
-[S571](https://github.com/dhnt/umbrella/blob/main/docs/plan-s571-posix-certification-readiness.md) owns remaining decisions and readiness; S561's freeze is lifted.
+[S571](https://github.com/dhnt/bashy/blob/main/docs/plan-s571-posix-certification-readiness.md) owns remaining decisions and readiness; S561's freeze is lifted.
 
 Moved out of the README front page on 2026-09-18 (Sprint 212): these are the
 conformance-campaign and product-sequence notes that a contributor needs and a

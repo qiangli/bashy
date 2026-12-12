@@ -2,7 +2,7 @@
 
 **Historical A1 inventory:** blocked/pending labels below describe the baseline
 planning stage. The final [A4 report](a4-licensed-results.md) records both
-completed licensed arms; [S571](https://github.com/dhnt/umbrella/blob/main/docs/plan-s571-posix-certification-readiness.md) owns the remaining dispositions.
+completed licensed arms; [S571](https://github.com/dhnt/bashy/blob/main/docs/plan-s571-posix-certification-readiness.md) owns the remaining dispositions.
 
 Source commit and artifact identities are in [baseline-manifest.json](baseline-manifest.json). Recreate it with `GOWORK=off sh scripts/s561-baseline-manifest.sh c3dd9e3822edf3692ad64d46176e48e1dab7be08`. The manifest source `c3dd9e38` is tree-identical to migration-validated `5a4bd03f` outside `docs/` (`git diff --exit-code 5a4bd03f c3dd9e38 -- . ':!docs'`). Reuse the S557 story `bf7624a5c2f2` frozen-tree evidence for unchanged inputs; this is an A1 inventory, not a claim that the later A2/A4 suites passed. `GOWORK=off` is mandatory for all evidence; the umbrella `go.work` is only for local development.
 

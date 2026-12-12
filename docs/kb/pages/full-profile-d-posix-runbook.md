@@ -164,7 +164,7 @@ The helper requires genuine completed retrieval, checks retained journal/public/
 
 S575 completed these retention and cleanup steps. Its sealed archive SHA256 is `63cd77b944361e999652210f30c39d5f74e5785921b6df2384b6d7c721405fe1`; independent review verified 117 journals, 23 public files, 12 stage files and all 196 archived regular files. The source marker preserves this measurement without claiming official certification or triggering an RC38 product release.
 
-The [planned Sprint 675 follow-up](https://github.com/dhnt/umbrella/blob/main/docs/plan-posix-certification-after-separation.md) owns investigation and preparation for the retained 67 non-pass/manual outcomes. Do not silently waive them or treat a historical manual disposition as current approval.
+The [planned Sprint 675 follow-up](https://github.com/dhnt/bashy/blob/main/docs/plan-posix-certification-after-separation.md) owns investigation and preparation for the retained 67 non-pass/manual outcomes. Do not silently waive them or treat a historical manual disposition as current approval.
 
 ## Next year's repeat or recertification
 

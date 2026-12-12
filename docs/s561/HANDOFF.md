@@ -18,7 +18,7 @@ pin `601546e1` adds documentation only relative to the frozen source tree.
 Both certification build closures checked SAME; exact certification artifact
 hashes remain a separate requirement under the [identity rule](evidence-identity.md).
 
-[Sprint 571](https://github.com/dhnt/umbrella/blob/main/docs/plan-s571-posix-certification-readiness.md) owns the 53 symlink setup results, `man:4`, four `more`
+[Sprint 571](https://github.com/dhnt/bashy/blob/main/docs/plan-s571-posix-certification-readiness.md) owns the 53 symlink setup results, `man:4`, four `more`
 failures and nine current-journal manual inspections. S355 authority packets
 remain prepared but unsent; S377 decisions need applicable evidence on this
 journal. Engineering closure is not full certification readiness or approval.

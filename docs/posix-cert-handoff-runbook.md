@@ -4,7 +4,7 @@
 
 S561's licensed run is complete; its hosts are retired and freeze lifted.
 Use [S561 results](s561/a4-licensed-results.md) for the exact candidate and
-67 non-passes. [S571](https://github.com/dhnt/umbrella/blob/main/docs/plan-s571-posix-certification-readiness.md) now owns authority/manual resolution, any
+67 non-passes. [S571](https://github.com/dhnt/bashy/blob/main/docs/plan-s571-posix-certification-readiness.md) now owns authority/manual resolution, any
 required repairs and the submission dossier. Its required base is 102 targets
 (92 Go + 10 shell), zero external utility providers, plus Go `gencat`.
 Profile B isolates the shell; its pass does not close the Profile D utility claim.
