@@ -56,7 +56,9 @@ set -- --rm --init \
   -w /work \
   -e BASHY_BUILD_RUN=1
 if [ "${BASHY_BUILD_OFFLINE:-0}" = "1" ]; then
-  set -- "$@" --network=none -e BASHY_OFFLINE=1 -e GOTOOLCHAIN=local
+  # Sealed: no network, and Go must find every module in the preloaded cache
+  # (GOPROXY=off names a missing one instead of trying the network).
+  set -- "$@" --network=none -e BASHY_OFFLINE=1 -e GOTOOLCHAIN=local -e GOPROXY=off
 fi
 if [ -n "${BASHY_ARTIFACTS_MOUNT:-}" ]; then
   artifacts_abs=$(CDPATH= cd -P "$BASHY_ARTIFACTS_MOUNT" && pwd) || fail "no artifacts directory: $BASHY_ARTIFACTS_MOUNT"
