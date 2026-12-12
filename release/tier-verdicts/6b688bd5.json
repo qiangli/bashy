@@ -1,0 +1,174 @@
+{
+ "candidate_note": "The leaves' 'candidate' blocks record the driving checkout's source state; the bytes under test are the published v1.0.0-rc.52-dev assets installed on the QA hosts, whose 'bashy --version' names 6b688bd5.",
+ "commit": "6b688bd5ed69b7b70d96d373de174a034bf7ff63",
+ "evidence": "tier-smoke kit runs 20261212 ~13:25 PST (cloudbox docs/tier-smoke.dag.md, HOST=the macOS QA host); QA logs held by the release manager (Sprint 838)",
+ "known_preexisting": [
+  "Windows: bashy src fetch refuses an existing source checkout from an older release ('remove it to re-fetch'); same on rc.51 (designed never-clobber rule); upgrade path tracked separately"
+ ],
+ "leaves": {
+  "tier1": {
+   "candidate": {
+    "bashy": {
+     "checkout": "d9624383ad59a663339dd112e5326681412bfc0d",
+     "drift": true,
+     "pinned": "7ce28f2dda0c554d7c1245668c60ab34818cd014"
+    },
+    "outpost": {
+     "checkout": "1a6d880189f2e9a0d79c34cff5230aab193a2710",
+     "drift": false,
+     "pinned": "1a6d880189f2e9a0d79c34cff5230aab193a2710"
+    },
+    "umbrella": "bb24d6621d6a1a6a27abe610d17f057c6c14ac81",
+    "yoke": {
+     "checkout": "58b8a1de079a43cde715f0116a96b9e5ac863555",
+     "drift": true,
+     "pinned": "8a21e561c4836d2751a87ceaf3c96857a0b18969"
+    }
+   },
+   "checks": {
+    "tier1": {
+     "check": "tier1",
+     "details": {
+      "budget_s": 300,
+      "host": "the macOS QA host",
+      "os": "darwin",
+      "probes": {
+       "arith": {
+        "reason": "arithmetic 6*7=42",
+        "verdict": "PASS"
+       },
+       "commands": {
+        "reason": "commands --agentic exit 0, 29 bashy lines recorded",
+        "verdict": "PASS"
+       },
+       "coreutil": {
+        "reason": "seq 1 3 exact",
+        "verdict": "PASS"
+       },
+       "inspect": {
+        "reason": "inspect context schema bashy-context-v1",
+        "verdict": "PASS"
+       },
+       "pipeline": {
+        "reason": "pipeline counted 2 lines",
+        "verdict": "PASS"
+       },
+       "winpath": {
+        "reason": "n/a (OS=darwin)",
+        "verdict": "PASS"
+       }
+      },
+      "remote_rc": 0
+     },
+     "evidence": [
+      ".gfy-out/tier-smoke/runs/20261212t212502z-tier1-darwin/tier1/commands.log",
+      ".gfy-out/tier-smoke/runs/20261212t212502z-tier1-darwin/tier1/darwin.err",
+      ".gfy-out/tier-smoke/runs/20261212t212502z-tier1-darwin/tier1/darwin.out",
+      ".gfy-out/tier-smoke/runs/20261212t212502z-tier1-darwin/tier1/probe.sh"
+     ],
+     "reason": "arith=PASS pipeline=PASS coreutil=PASS commands=PASS inspect=PASS winpath=PASS",
+     "recorded_at": "2026-12-12T21:25:21Z",
+     "verdict": "PASS"
+    }
+   },
+   "dry_run": false,
+   "evidence_dir": ".gfy-out/tier-smoke/runs/20261212t212502z-tier1-darwin",
+   "finished_at": "2026-12-12T21:25:22Z",
+   "host": "the macOS QA host",
+   "os": "darwin",
+   "overall": "PASS",
+   "schema": "dhnt.tier-smoke/v1",
+   "started_at": "2026-12-12T21:25:02Z",
+   "target": "tier1"
+  },
+  "tier2": {
+   "candidate": {
+    "bashy": {
+     "checkout": "d9624383ad59a663339dd112e5326681412bfc0d",
+     "drift": true,
+     "pinned": "7ce28f2dda0c554d7c1245668c60ab34818cd014"
+    },
+    "outpost": {
+     "checkout": "1a6d880189f2e9a0d79c34cff5230aab193a2710",
+     "drift": false,
+     "pinned": "1a6d880189f2e9a0d79c34cff5230aab193a2710"
+    },
+    "umbrella": "bb24d6621d6a1a6a27abe610d17f057c6c14ac81",
+    "yoke": {
+     "checkout": "58b8a1de079a43cde715f0116a96b9e5ac863555",
+     "drift": true,
+     "pinned": "8a21e561c4836d2751a87ceaf3c96857a0b18969"
+    }
+   },
+   "checks": {
+    "tier2": {
+     "check": "tier2",
+     "details": {
+      "budget_s": 480,
+      "host": "the macOS QA host",
+      "os": "darwin",
+      "probes": {
+       "dag": {
+        "reason": "node-a before node-b",
+        "verdict": "PASS"
+       },
+       "presence": {
+        "reason": "loom/sdlc --help print usage",
+        "verdict": "PASS"
+       },
+       "residue": {
+        "reason": "workdir removed",
+        "verdict": "PASS"
+       },
+       "sprint": {
+        "reason": "sprint add/show on the isolated board",
+        "verdict": "PASS"
+       },
+       "weave": {
+        "reason": "weave add/list/abandon/prune round-trip, list clean",
+        "verdict": "PASS"
+       }
+      },
+      "remote_rc": 0
+     },
+     "evidence": [
+      ".gfy-out/tier-smoke/runs/20261212t212522z-tier2-darwin/tier2/commands.log",
+      ".gfy-out/tier-smoke/runs/20261212t212522z-tier2-darwin/tier2/darwin.err",
+      ".gfy-out/tier-smoke/runs/20261212t212522z-tier2-darwin/tier2/darwin.out",
+      ".gfy-out/tier-smoke/runs/20261212t212522z-tier2-darwin/tier2/probe.sh"
+     ],
+     "reason": "weave=PASS dag=PASS sprint=PASS presence=PASS residue=PASS",
+     "recorded_at": "2026-12-12T21:25:43Z",
+     "verdict": "PASS"
+    }
+   },
+   "dry_run": false,
+   "evidence_dir": ".gfy-out/tier-smoke/runs/20261212t212522z-tier2-darwin",
+   "finished_at": "2026-12-12T21:25:44Z",
+   "host": "the macOS QA host",
+   "os": "darwin",
+   "overall": "PASS",
+   "schema": "dhnt.tier-smoke/v1",
+   "started_at": "2026-12-12T21:25:23Z",
+   "target": "tier2"
+  }
+ },
+ "not_run": [
+  "tier3 native (QA substitution above)",
+  "tier-all-native-linux",
+  "tier-all-native-windows",
+  "tier-all-fleet",
+  "tier4-sphere3",
+  "tier5-cluster3:cloudbox",
+  "tier5-cluster3:local"
+ ],
+ "qa_substitution": {
+  "darwin": "documented install.sh one-liner into a clean HOME and PATH: install exit 0, version names 6b688bd5, src fetch at 6b688bd5",
+  "linux": "gate host Linux layer, fresh non-root user, documented install.sh one-liner on the published rc.52-dev bytes: install exit 0, version names 6b688bd5; bashy src fetch bashy at 6b688bd5 (the rc.52-dev blocker fixed); bashy podman version = pinned 6.1.2 (host has 4.9.3); bashy oci run --rm --network=none busybox echo -> sealed-ok",
+  "windows": "install.ps1 one-liner into a scratch dir: install ok, version names 6b688bd5, arithmetic and coreutils pipeline correct"
+ },
+ "reason": "darwin tier1 PASS and tier2 PASS on the published rc.52-dev bytes (bashy --version names 6b688bd5 on the QA host). tier3 by QA substitution on Linux (below): rc.52 changes bashy podman on Linux (pinned engine), and the published bytes ran it sealed.",
+ "schema": "dhnt.tier-smoke/v1",
+ "scope": "native",
+ "verdict": "PASS"
+}
