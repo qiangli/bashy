@@ -52,6 +52,10 @@ func TestYAMLAgentFenceCompilerRunner(t *testing.T) {
 	agentos.Dispatch()
 	os.Args = args
 	t.Setenv("HOME", t.TempDir())
+	// HOME is a temp dir, so the fence build's module cache lands inside it;
+	// Go writes the cache read-only, which made TempDir cleanup fail with
+	// "permission denied". Keep it writable so the test cleans up.
+	t.Setenv("GOFLAGS", strings.TrimSpace(os.Getenv("GOFLAGS")+" -modcacherw"))
 	t.Setenv("BASHY_HOME", t.TempDir())
 	t.Setenv("BASHY_AUDIT", "0")
 	t.Setenv("BASHY_OUTPUT_REDUCE", "off")
