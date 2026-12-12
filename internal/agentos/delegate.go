@@ -7,8 +7,8 @@ import (
 )
 
 const (
-	delegateDepthEnv = "BASHY_DELEGATE_DEPTH"
-	delegateChainEnv = "BASHY_DELEGATE_CHAIN"
+	delegateDepthEnv = "BASHY_PATH_DELEGATION_DEPTH"
+	delegateChainEnv = "BASHY_PATH_DELEGATION_CHAIN"
 	maxDelegateDepth = 8
 )
 

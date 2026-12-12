@@ -54,7 +54,7 @@ func TestDelegationPATHLoop(t *testing.T) {
 			t.Setenv(delegateDepthEnv, "")
 			t.Setenv(delegateChainEnv, "")
 			shim := `#!/bin/sh
-echo "$BASHY_DELEGATE_DEPTH" >> "$TEST_CALLS"
+echo "$BASHY_PATH_DELEGATION_DEPTH" >> "$TEST_CALLS"
 export TEST_HOPS=$((TEST_HOPS + 1))
 [ "$TEST_HOPS" -le 8 ] || exit 99
 if [ "$BASHY_TEST_DELEGATION_DOOR" = git ]; then set -- --external "$@"; fi
@@ -88,5 +88,26 @@ exec "$TEST_REENTER" "$BASHY_TEST_DELEGATION_DOOR" "$@"
 				t.Fatalf("shim depths: %q", calls)
 			}
 		})
+	}
+}
+
+// BASHY_DELEGATE_DEPTH belongs to `bashy delegate` (yoke pkg/chat), which
+// refuses any nested delegation when it is >= 1. A PATH-fallback hop must
+// never set it, or every agent delegation under a front-door hop is refused.
+func TestPathDelegationLeavesAgentDelegationDepthAlone(t *testing.T) {
+	t.Setenv("BASHY_DELEGATE_DEPTH", "")
+	d, err := nextDelegation("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, kv := range d.env([]string{"PATH=/bin"}) {
+		if strings.HasPrefix(kv, "BASHY_DELEGATE_DEPTH=") {
+			t.Fatalf("PATH delegation set the agent delegation depth: %s", kv)
+		}
+	}
+	restore := d.enter()
+	defer restore()
+	if v := os.Getenv("BASHY_DELEGATE_DEPTH"); v != "" {
+		t.Fatalf("enter() set BASHY_DELEGATE_DEPTH=%q", v)
 	}
 }
