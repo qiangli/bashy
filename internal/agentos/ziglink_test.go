@@ -117,3 +117,23 @@ func TestNormalizeWindowsGnuResponseArgs(t *testing.T) {
 		t.Fatalf("rewritten response = %q, want %q", rewritten, want)
 	}
 }
+
+// Tour run 48930552695 (rc.51, zig 0.16.0): the link of a build script
+// failed with "unable to find dynamic system library 'synchronization'".
+// Rust std names mingw-w64's libsynchronization.a, the import library of
+// api-ms-win-core-synch-l1-2-0.dll; zig bundles only the API set's .def.
+func TestWindowsGnuLinkArgvRenamesSynchronization(t *testing.T) {
+	in := []string{"symbols.o", "-lkernel32", "-lsynchronization", "-lgcc_eh", "-lmsvcrt", "-luser32"}
+	want := []string{"symbols.o", "-lkernel32", "-lapi-ms-win-core-synch-l1-2-0", "-luser32", "-lunwind"}
+	if got := windowsGnuLinkArgv(in); !reflect.DeepEqual(got, want) {
+		t.Fatalf("windowsGnuLinkArgv(%q) = %q, want %q", in, got, want)
+	}
+
+	// The overflow @file carries the same line, one argument per row.
+	rsp := "symbols.o\r\n-lsynchronization\r\n-luser32\r\n"
+	wantRsp := "symbols.o\r\n-lapi-ms-win-core-synch-l1-2-0\r\n-luser32\r\n"
+	got, changed := normalizeWindowsGnuResponse([]byte(rsp))
+	if !changed || string(got) != wantRsp {
+		t.Fatalf("normalize response = %q, %v; want %q, true", got, changed, wantRsp)
+	}
+}

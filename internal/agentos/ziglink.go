@@ -24,6 +24,16 @@ var windowsGnuLinkDrop = map[string]bool{
 	"-Wl,--dynamicbase":      true, "-Wl,--disable-auto-image-base": true,
 }
 
+// windowsGnuLinkRename maps a library rustc names to the one zig ships.
+// Rust std links mingw-w64's libsynchronization.a for WaitOnAddress and
+// WakeByAddress*; that archive is only the import library of the API set
+// api-ms-win-core-synch-l1-2-0.dll. zig 0.16.0 bundles no synchronization.def
+// but does bundle the API set's .def, so the same imports resolve under the
+// API set's own name. Dropping the flag instead leaves the symbols undefined.
+var windowsGnuLinkRename = map[string]string{
+	"-lsynchronization": "-lapi-ms-win-core-synch-l1-2-0",
+}
+
 // provisionedLinker is the "cc-linker" row: one program rustc's -C linker=
 // can name. Off Windows it is yoke's shell wrapper over `zig cc`; on
 // Windows a .cmd that re-enters bashy's `zig-link` verb, which filters the
@@ -61,21 +71,7 @@ func dispatchZigLink(args []string) int {
 		return 1
 	}
 	defer cleanup()
-	argv := []string{"cc"}
-	unwind := false
-	for _, a := range normalizeWindowsGnuDefArgs(linkArgs) {
-		a = strings.TrimSpace(a)
-		if windowsGnuLinkDrop[a] {
-			// The panic unwinder's _Unwind_* symbols come from libgcc_eh on
-			// mingw; zig bundles libunwind instead.
-			unwind = unwind || strings.Contains(a, "gcc_eh") || strings.Contains(a, "unwind")
-			continue
-		}
-		argv = append(argv, a)
-	}
-	if unwind {
-		argv = append(argv, "-lunwind")
-	}
+	argv := append([]string{"cc"}, windowsGnuLinkArgv(linkArgs)...)
 	cmd := exec.Command(zig, argv...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 	if err := cmd.Run(); err != nil {
@@ -93,6 +89,31 @@ func dispatchZigLink(args []string) int {
 		return 1
 	}
 	return 0
+}
+
+// windowsGnuLinkArgv is rustc's windows-gnu link line as zig cc takes it:
+// the export list as an input file, the libraries zig supplies itself
+// dropped, and the ones zig ships under another name renamed.
+func windowsGnuLinkArgv(linkArgs []string) []string {
+	argv := make([]string, 0, len(linkArgs)+1)
+	unwind := false
+	for _, a := range normalizeWindowsGnuDefArgs(linkArgs) {
+		a = strings.TrimSpace(a)
+		if windowsGnuLinkDrop[a] {
+			// The panic unwinder's _Unwind_* symbols come from libgcc_eh on
+			// mingw; zig bundles libunwind instead.
+			unwind = unwind || strings.Contains(a, "gcc_eh") || strings.Contains(a, "unwind")
+			continue
+		}
+		if to, ok := windowsGnuLinkRename[a]; ok {
+			a = to
+		}
+		argv = append(argv, a)
+	}
+	if unwind {
+		argv = append(argv, "-lunwind")
+	}
+	return argv
 }
 
 // normalizeWindowsGnuResponseArgs adapts rustc's overflow @file without
@@ -155,6 +176,11 @@ func normalizeWindowsGnuResponse(data []byte) ([]byte, bool) {
 		candidate := strings.Trim(strings.TrimSpace(body), `"`)
 		if windowsGnuLinkDrop[candidate] {
 			unwind = unwind || strings.Contains(candidate, "gcc_eh") || strings.Contains(candidate, "unwind")
+			changed = true
+			continue
+		}
+		if to, ok := windowsGnuLinkRename[candidate]; ok {
+			out = append(out, to+cr)
 			changed = true
 			continue
 		}
