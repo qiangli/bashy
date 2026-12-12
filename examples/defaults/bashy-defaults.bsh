@@ -230,10 +230,16 @@ bashy_bin() {
     installed_bashy
 }
 
-# Record the running binary so commands work even if it has another name or
-# its directory is not on PATH.
+# The exec.0 each registered command records. Unix records the bare name:
+# dispatch re-enters the running bashy for it (renamed binary, install
+# directory not on PATH), and the record survives an upgrade or move. Windows
+# records a path, so it must be the installed bashy, never empty and never an
+# older copy on PATH.
 runtime_bin() {
-    installed_bashy
+    case $(uname -s) in
+        MINGW*|MSYS*|CYGWIN*|Windows*) installed_bashy ;;
+        *) printf 'bashy\n' ;;
+    esac
 }
 
 src_dir() {

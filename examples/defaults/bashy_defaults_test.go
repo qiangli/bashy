@@ -917,7 +917,8 @@ func TestAppsThroughRegisteredCommand(t *testing.T) {
 	for example, files := range map[string][]string{
 		"apps":    {"apps.bsh", "sources.yaml", "starters.yaml", "go.mod", "go.sum"},
 		"toolbox": {"toolbox.bsh", "go.mod", "go.sum"},
-		"today":   {"today.bsh", "runner/engine.bsh", "runner/go.mod", "shaped.json", "site.json", "app.mod", "cmd/server/main.go", "cmd/server/index.html", "cmd/server/view.json"},
+		// The Today install template (seedApp in runner/engine.bsh) plus its runner.
+		"today": {"today.bsh", "runner/engine.bsh", "runner/go.mod", "shaped.json", "site.json", "app.mod", "contract.bsh", "checks/go.bsh", "cmd/server/main.go", "cmd/server/index.html", "cmd/server/view.json"},
 	} {
 		pin := filepath.Join(home, "src", "bashy", "examples", example)
 		if err := os.MkdirAll(pin, 0o755); err != nil {
@@ -960,6 +961,10 @@ func TestAppsThroughRegisteredCommand(t *testing.T) {
 	apply := run("--bashsharp", filepath.Join(root, "examples", "defaults", "bashy-defaults.bsh"), "apply")
 	if !strings.Contains(apply, "apps: registered") || !strings.Contains(apply, "toolbox: registered") {
 		t.Fatalf("apply did not register apps and toolbox:\n%s", apply)
+	}
+	// apply reports a failed Today setup without failing; name its cause here.
+	if strings.Contains(apply, "today: app setup failed") {
+		t.Fatalf("apply could not set up the Today app (does the fixture carry every file seedApp copies?):\n%s", apply)
 	}
 	if out := run("app", "show", "today", "--json"); !strings.Contains(out, `"type": "shaped"`) {
 		t.Fatalf("defaults did not install the Today app:\n%s", out)
