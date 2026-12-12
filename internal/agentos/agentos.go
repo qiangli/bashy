@@ -1926,6 +1926,13 @@ func wireExec(opts []interp.RunnerOption, posix bool, env []string, stdin io.Rea
 	if session != nil {
 		opts = append(opts, interp.OpenHandler(session.openHandler()))
 	}
+	if os.Getenv(adapterExecEnv) == "1" {
+		if token := os.Getenv(adapterBuildTokenEnv); token != "" {
+			os.Unsetenv(adapterBuildTokenEnv)
+			env = stripEnvKey(env, adapterBuildTokenEnv)
+			opts = append(opts, interp.ExecHandlers(adapterExecBoundary(token)))
+		}
+	}
 	if os.Getenv(adapterExecEnv) == "1" && session == nil {
 		_ = os.Unsetenv(adapterExecEnv)
 		cleanEnv := env

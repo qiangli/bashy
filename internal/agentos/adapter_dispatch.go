@@ -6,6 +6,7 @@ package agentos
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -18,8 +19,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
-	"sync"
 
+	"github.com/qiangli/bash/interp"
 	"github.com/qiangli/bashy/internal/agentos/adapterembed"
 	"github.com/qiangli/bashy/internal/agentos/adapterembed/layout"
 	"github.com/qiangli/yoke/pkg/artifact"
@@ -358,18 +359,15 @@ func runCommandAdapter(folder, entry, invokedAs string, args []string) (code int
 	cmd.Stdout = os.Stdout
 	cmd.Env = append(appendAdapterEnv(os.Environ(), invokedAs, true), "BASHY_SCRIPT_PATH="+scriptPath)
 	cacheBin := adapterCachedBinary(cmd.Env, folder, entry)
-	// A Go adapter with no cached binary builds first, and only that build's
-	// output is held back, so a failed build can be reported with its cause.
-	// The adapter's own stderr is live once its binary exists: an interactive
-	// adapter (`bashy agy`, `bashy codex`) prints its session banner and
-	// dialogs there while it runs, and holding them until exit hid them from
-	// the terminal for the whole session. A warm cache streams from the start.
-	var buildStderr *adapterBuildStderr
+	cmd.Stderr = os.Stderr
+	var build *adapterBuildStderr
 	if buildsGo && !isExecutableFile(cacheBin) {
-		buildStderr = &adapterBuildStderr{bin: cacheBin, out: os.Stderr}
-		cmd.Stderr = buildStderr
-	} else {
-		cmd.Stderr = os.Stderr
+		// The child writes this per-invocation delimiter before launching the
+		// cached payload. The build and payload may arrive in one pipe read.
+		token := rand.Text()
+		build = &adapterBuildStderr{marker: adapterExecMarker(token), out: os.Stderr}
+		cmd.Stderr = build
+		cmd.Env = append(cmd.Env, adapterBuildTokenEnv+"="+token)
 	}
 	if folder == "examples" && entry == "self-heal" && (len(args) == 0 || args[0] == "check" || args[0] == "--json") {
 		cmd.Env = append(stripEnvKey(cmd.Env, stewardCheckEnv), stewardCheckEnv+"=1")
@@ -379,12 +377,8 @@ func runCommandAdapter(folder, entry, invokedAs string, args []string) (code int
 	}
 
 	if err := cmd.Run(); err != nil {
-		if buildStderr != nil {
-			if held, live := buildStderr.held(); !live && !isExecutableFile(cacheBin) {
-				return reportAdapterBuildFailure(os.Stderr, invokedAs, folder, entry, buildDir, string(held), childErrorStatus(err))
-			}
-			// A binary left by the wrapper also covers adapter-owned nonzero exits.
-			buildStderr.flush()
+		if build != nil && !build.live {
+			return reportAdapterBuildFailure(os.Stderr, invokedAs, folder, entry, buildDir, build.buf.String(), childErrorStatus(err))
 		}
 		if exitErr, ok := err.(*exec.ExitError); ok {
 			return childExitStatus(exitErr)
@@ -392,59 +386,54 @@ func runCommandAdapter(folder, entry, invokedAs string, args []string) (code int
 		fmt.Fprintf(os.Stderr, "bashy %s: %v\n", invokedAs, err)
 		return 126
 	}
-	if buildStderr != nil {
-		buildStderr.flush()
+	// An override may finish without launching a cached binary.
+	if build != nil && !build.live {
+		_, _ = build.buf.WriteTo(os.Stderr)
 	}
 	return 0
 }
 
-// adapterBuildStderr holds a cold Go adapter's stderr while its build runs
-// and streams it once the adapter binary exists: the first write after that
-// releases what was held (build warnings) and every later write goes
-// straight through.
+const adapterBuildTokenEnv = "BASHY_ADAPTER_BUILD_TOKEN"
+
+func adapterExecMarker(token string) []byte {
+	return []byte("\x00bashy-adapter-exec:" + token + "\x00")
+}
+
+func adapterExecBoundary(token string) func(interp.ExecHandlerFunc) interp.ExecHandlerFunc {
+	return func(next interp.ExecHandlerFunc) interp.ExecHandlerFunc {
+		return func(ctx context.Context, args []string) error {
+			if interp.HandlerCtx(ctx).ExecReplace {
+				// Use the dispatch pipe even if the wrapper redirected payload stderr.
+				if _, err := os.Stderr.Write(adapterExecMarker(token)); err != nil {
+					return err
+				}
+			}
+			return next(ctx, args)
+		}
+	}
+}
+
+// os/exec copies one stderr pipe into this writer and joins it before Run returns.
 type adapterBuildStderr struct {
-	mu   sync.Mutex
-	bin  string
-	out  io.Writer
-	buf  bytes.Buffer
-	live bool
+	marker []byte
+	out    io.Writer
+	buf    bytes.Buffer
+	live   bool
 }
 
 func (w *adapterBuildStderr) Write(p []byte) (int, error) {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	if !w.live && isExecutableFile(w.bin) {
-		w.live = true
-		w.releaseLocked()
-	}
 	if w.live {
-		if _, err := w.out.Write(p); err != nil {
-			return 0, err
-		}
-		return len(p), nil
+		return w.out.Write(p)
 	}
-	return w.buf.Write(p)
-}
-
-// held returns what is still held back and whether the writer went live.
-func (w *adapterBuildStderr) held() ([]byte, bool) {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	return append([]byte(nil), w.buf.Bytes()...), w.live
-}
-
-// flush releases whatever is still held.
-func (w *adapterBuildStderr) flush() {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	w.releaseLocked()
-}
-
-func (w *adapterBuildStderr) releaseLocked() {
-	if w.buf.Len() > 0 {
-		_, _ = w.out.Write(w.buf.Bytes())
-		w.buf.Reset()
+	start := max(0, w.buf.Len()-len(w.marker)+1)
+	w.buf.Write(p)
+	if i := bytes.Index(w.buf.Bytes()[start:], w.marker); i >= 0 {
+		w.live = true
+		_, err := w.out.Write(w.buf.Bytes()[start+i+len(w.marker):])
+		w.buf = bytes.Buffer{}
+		return len(p), err
 	}
+	return len(p), nil
 }
 
 func childErrorStatus(err error) int {
@@ -542,7 +531,7 @@ func appendAdapterEnv(base []string, invokedAs string, markAdapterExec bool) []s
 	for _, kv := range base {
 		k, _, _ := strings.Cut(kv, "=")
 		switch k {
-		case adapterExecEnv, adapterInprocEnv, adapterSelfEnv, invokedAsEnv, "BASHY_SELF":
+		case adapterBuildTokenEnv, adapterExecEnv, adapterInprocEnv, adapterSelfEnv, invokedAsEnv, "BASHY_SELF":
 			continue
 		}
 		out = append(out, kv)

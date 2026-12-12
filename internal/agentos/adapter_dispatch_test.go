@@ -13,6 +13,7 @@ import (
 	"path"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -1027,36 +1028,68 @@ func TestNoAdapterEnvLeaksIntoGoTestBinary(t *testing.T) {
 	}
 }
 
-// A cold Go adapter's stderr is held only while its binary does not exist
-// (the build), then streams: an interactive adapter's session banner must
-// reach the terminal while the session runs, not when it exits (Sprint 847,
-// TestToolShortcutE2E). What was held is released before the first live write.
-func TestAdapterBuildStderrStreamsOnceBinaryExists(t *testing.T) {
-	bin := filepath.Join(t.TempDir(), "adapters", "custom", "agent-cli")
-	var out bytes.Buffer
-	w := &adapterBuildStderr{bin: bin, out: &out}
-	if _, err := w.Write([]byte("build warning\n")); err != nil {
+func TestAdapterBuildStderrStreamsAtExec(t *testing.T) {
+	marker := adapterExecMarker("test")
+	for split := 0; split <= len(marker); split++ {
+		var out bytes.Buffer
+		w := &adapterBuildStderr{marker: marker, out: &out}
+		w.Write(append([]byte("go: downloading fixture\n"), marker[:split]...))
+		if out.Len() != 0 {
+			t.Fatalf("split %d: premature output %q", split, &out)
+		}
+		w.Write(append(bytes.Clone(marker[split:]), []byte("session banner")...))
+		if got := out.String(); got != "session banner" {
+			t.Fatalf("split %d: live stderr = %q", split, got)
+		}
+	}
+}
+
+func TestColdGoAdapterBuildStderr(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "yoke", "schedule")
+	if err := os.MkdirAll(dir, 0755); err != nil {
 		t.Fatal(err)
 	}
-	if out.Len() != 0 {
-		t.Fatalf("build output streamed before the binary existed: %q", out.String())
+	for name, body := range map[string]string{
+		"go.mod": "module example.com/adapter\n\ngo 1.21\n",
+		"main.go": `package main
+import ("os"; "strconv")
+func main() {
+	os.Stderr.WriteString("go: downloading payload diagnostic\r\nunterminated")
+	code, _ := strconv.Atoi(os.Args[1])
+	os.Exit(code)
+}`,
+		"schedule.bsh": `set -eu
+bin="$BASHY_ADAPTER_CACHE/yoke/schedule"
+[[ ${OS:-} != Windows_NT ]] || bin="$bin.exe"
+mkdir -p "${bin%/*}"
+echo 'go: downloading fixture v1.0.0' >&2
+if [[ $1 == build-failure ]]; then
+  echo 'go: command not found' >&2
+  exit 17
+fi
+(cd "${BASH_SOURCE[0]%/*}" && go build -o "$bin" .)
+exec "$bin" "$1"
+`,
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0644); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if held, live := w.held(); live || string(held) != "build warning\n" {
-		t.Fatalf("held = %q live = %v", held, live)
-	}
-	if err := os.MkdirAll(filepath.Dir(bin), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(bin, []byte("#!/bin/sh\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := w.Write([]byte("chat: banner\n")); err != nil {
-		t.Fatal(err)
-	}
-	if got := out.String(); got != "build warning\nchat: banner\n" {
-		t.Fatalf("after the binary exists, stderr = %q; want the held build output then the live write", got)
-	}
-	if held, live := w.held(); !live || len(held) != 0 {
-		t.Fatalf("held = %q live = %v after going live", held, live)
+	t.Setenv("GOWORK", "off")
+	t.Setenv("GOTOOLCHAIN", "local")
+	t.Setenv(adaptersRootEnv, root)
+	for _, arg := range []string{"0", "7", "build-failure"} {
+		t.Run(arg, func(t *testing.T) {
+			t.Setenv(adapterCacheEnvKey, filepath.ToSlash(t.TempDir()))
+			_, stderr, code := captureCommandAdapterRun(t, "yoke", "schedule", "schedule", []string{arg})
+			if arg == "build-failure" {
+				if code != 17 || !strings.Contains(stderr, "go: downloading fixture v1.0.0\ngo: command not found") || !strings.Contains(stderr, "bashy go version") {
+					t.Fatalf("build failure: code=%d stderr=%q", code, stderr)
+				}
+			} else if strconv.Itoa(code) != arg || stderr != "go: downloading payload diagnostic\r\nunterminated" {
+				t.Fatalf("payload: code=%d stderr=%q", code, stderr)
+			}
+		})
 	}
 }
