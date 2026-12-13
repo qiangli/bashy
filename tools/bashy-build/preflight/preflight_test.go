@@ -121,7 +121,13 @@ ${BASHY:+"$BASHY"} chmod +x launcher
 	calls := []invocation{{"tools/release/dist.go:917", "image",
 		[]string{"cc", "-x", "c", "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", "-o", "release", "siglaunch.c.in"}}}
 	p := argumentProbes(calls, "image")[0]
+	// The preflight runs probe bodies as `/bashy -ec BODY` in the image
+	// (image.go); /bin/sh there is bashy in strict sh mode with no coreutils.
+	// Run the body the same way when the test has a bashy.
 	cmd := exec.Command("/bin/sh", "-ec", p.body)
+	if b := os.Getenv("BASHY"); b != "" {
+		cmd = exec.Command(b, "-ec", p.body)
+	}
 	cmd.Env = append(os.Environ(), "PATH="+filepath.Dir(cc)+":/bin:/usr/bin", "ZIG_GLOBAL_CACHE_DIR=/var/cache/bashy-build/zig")
 	if output, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("compiler fixture failed: %v\n%s", err, output)
