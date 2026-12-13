@@ -52,7 +52,7 @@ func TestGatewayShapeSourceProposal(t *testing.T) {
 	ctx, connect := gatewayTypedServer(t)
 	home := src.Home()
 	t.Setenv("BASHY_GATE", "")
-	t.Setenv("BASHY_PRINCIPAL", "owner@example.com")
+	t.Setenv("BASHY_PRINCIPAL", "") // the CLI-resolved user is the principal (742a032c)
 	t.Setenv("BASHY_SHAPE_RUNNER", "/bin/sh")
 	t.Setenv("GOPROXY", "off")
 	oldActor := shapeAuthoredActor

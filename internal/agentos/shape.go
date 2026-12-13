@@ -200,7 +200,12 @@ func bashyShapeCmd() *cobra.Command {
 					r.User = strings.TrimSpace(os.Getenv("BASHY_PRINCIPAL"))
 				}
 				if r.User == "" && strings.HasPrefix(r.App, shapeSrcPrefix) {
-					r.User = coopauth.SystemUser()
+					// The host owner line, as the gateway's owner tier records it,
+					// so a proposal verified from Duet/Dots is approved by the
+					// approval conductor's CLI line under the same principal.
+					if r.User = siteHostOwnerLine(); r.User == "" {
+						r.User = coopauth.SystemUser()
+					}
 				}
 				if r.User == "" {
 					return errors.New("shape: needs --user or BASHY_PRINCIPAL")

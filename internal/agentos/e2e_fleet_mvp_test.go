@@ -371,7 +371,7 @@ func TestShapingMVPE2E(t *testing.T) {
 		ctx, connect := gatewayTypedServer(t)
 		seedShapeYoke(t, src.Home())
 		t.Setenv("BASHY_GATE", "")
-		t.Setenv("BASHY_PRINCIPAL", "owner@example.com")
+		t.Setenv("BASHY_PRINCIPAL", "") // no env principal: the CLI-resolved user binds verify and approve (742a032c)
 		oldActor := shapeAuthoredActor
 		shapeAuthoredActor = func(string) (string, error) { return "fixture-agent", nil }
 		t.Cleanup(func() { shapeAuthoredActor = oldActor })

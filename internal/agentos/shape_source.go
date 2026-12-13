@@ -84,13 +84,13 @@ func executeShapeSource(ctx context.Context, r shapeCLIRequest, selector string)
 			if pr.TestResult == "fail" {
 				return pr, fmt.Errorf("shape: PR %s failed its recorded repository gate. Inspect the test output with shape show", pr.ID)
 			}
-			proof, err := src.VerifyPR(ctx, home, pr.ID, nil)
+			proof, err := src.VerifyPRForPrincipal(ctx, home, pr.ID, r.User, nil)
 			if err == nil && proof.Verdict != evidence.VerdictPass {
 				err = fmt.Errorf("shape: PR %s verification failed: %s", pr.ID, proof.Reason)
 			}
 			return proof, err
 		case "approve":
-			return src.MergePR(home, pr.ID)
+			return src.MergePRForPrincipal(home, pr.ID, r.User)
 		default:
 			return pr, nil
 		}

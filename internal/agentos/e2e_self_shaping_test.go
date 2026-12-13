@@ -335,7 +335,7 @@ func TestSelfShapingE2E(t *testing.T) {
 	ctx, connect := gatewayTypedServer(t)
 	home := src.Home()
 	t.Setenv("BASHY_GATE", "")
-	t.Setenv("BASHY_PRINCIPAL", "owner@example.com")
+	t.Setenv("BASHY_PRINCIPAL", "") // src targets: the host owner (CLI-resolved user) is the principal on every leg (742a032c)
 	t.Setenv("BASHY_SHAPE_RUNNER", "/bin/sh")
 	t.Setenv("GOPROXY", "off")
 	t.Setenv("GH_TOKEN", "fixture-token")
