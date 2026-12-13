@@ -2600,6 +2600,42 @@ set -e
 scripts/dks-release-gate.sh
 ```
 
+### release-dist
+Build the frozen candidate on BASHY_RELEASE_GATE_HOST. See docs/release-runbook.md for inputs.
+Effects: cred, exec, net, read, write
+
+```bash
+echo 'release-dist: pinned sources, preload, preflight, verify, dist, verify, receipt' >&2
+bash scripts/release-manager.sh dist
+```
+
+### release-publish
+Publish the reviewed local assets and receipt as a development candidate. See docs/release-runbook.md for inputs.
+Effects: cred, exec, net, read, write
+
+```bash
+echo 'release-publish: verify receipt and assets, push note and dev tag, create draft, dispatch release.yml' >&2
+bash scripts/release-manager.sh publish
+```
+
+### release-qa
+Smoke the published candidate on BASHY_QA_LINUX, BASHY_QA_MACOS and BASHY_QA_WINDOWS. See docs/release-runbook.md for inputs.
+Effects: cred, exec, net, read, write
+
+```bash
+echo 'release-qa: public installers, version, runtime, src fetch, dag qa, Linux bridge, record QA refs' >&2
+bash scripts/release-manager.sh qa
+```
+
+### release-promote
+Promote the candidate after its tier verdict and native QA pass. See docs/release-runbook.md for inputs.
+Effects: cred, exec, net, read, write
+
+```bash
+echo 'release-promote: validate pinned tier verdict and QA refs, push QA refs and bare tag, promote.yml' >&2
+bash scripts/release-manager.sh promote
+```
+
 ### qa
 Per-OS release smoke (the release gate): download the released
 `$BASHY_TEST_VERSION` asset for the host OS/arch, verify its sha256 against the
@@ -2619,7 +2655,8 @@ set -e
 base=${BASHY_TEST_VERSION#v}; base=${base%-dev}
 os=$("$BASHY" uname -s | tr A-Z a-z)
 arch=$("$BASHY" uname -m); case "$arch" in x86_64) arch=amd64;; aarch64|arm64) arch=arm64;; esac
-ext=tar.gz; [ "$os" = windows ] && ext=zip
+ext=tar.gz
+case "$os" in windows|windows_nt) os=windows; ext=zip;; esac
 asset="bashy-${os}-${arch}.${ext}"
 base_url="https://github.com/qiangli/bashy/releases/download/$BASHY_TEST_VERSION"
 tmp="$PWD/bin/qa-$$"; trap 'rm -rf "$tmp"' EXIT; mkdir -p "$tmp"; cd "$tmp"
@@ -2629,9 +2666,14 @@ exp=$(awk -v a="$asset" '$2==a{print $1}' checksums.txt)
 [ -n "$exp" ] || { echo "qa: $asset missing from checksums.txt" >&2; exit 1; }
 act=$("$BASHY" sha256sum "$asset" | awk '{print $1}')
 [ "$exp" = "$act" ] || { echo "qa: sha256 mismatch (expected $exp got $act)" >&2; exit 1; }
-[ "$ext" = zip ] && { echo "qa: zip extraction not yet supported in pure bashy" >&2; exit 1; }
-"$BASHY" tar -xzf "$asset"
-bin="$PWD/bashy"; [ -x "$bin" ] || { echo "qa: extracted binary not found" >&2; exit 1; }
+bin="$PWD/bashy"
+if [ "$ext" = zip ]; then
+  powershell.exe -NoProfile -NonInteractive -Command "Expand-Archive -ErrorAction Stop -LiteralPath '$asset' -DestinationPath ."
+  bin="$PWD/bashy.exe"
+else
+  "$BASHY" tar -xzf "$asset"
+fi
+[ -f "$bin" ] || { echo "qa: extracted binary not found" >&2; exit 1; }
 ver=$("$bin" --version 2>&1)
 case "$ver" in *"$base"*) ;; *) echo "qa: version '$ver' missing '$base'" >&2; exit 1;; esac
 [ "$("$bin" -c 'echo runtime-ok' 2>&1)" = "runtime-ok" ] || { echo "qa: runtime smoke failed" >&2; exit 1; }

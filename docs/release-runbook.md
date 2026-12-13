@@ -7,6 +7,40 @@ run the `release-pins-consistent` checks. Follow the
 [lockstep core and sibling release rule](release-roadmap-and-versioning.md#lockstep-core--sibling-release-rule).
 Sprint 749 closes the pin gap ahead of the release train.
 
+## Running the release targets
+
+Run these targets from the Unix manager's candidate checkout with `origin` and
+`gh` pointing to its release repository. Set `TAG=vX.Y.Z-rc.N-dev` and
+`COMMIT` to the full reviewed source SHA. Preview any stage with
+`bashy dag --dry-run release-qa` (substitute the target name).
+
+1. **Build** with `bashy dag release-dist`. Set `BASHY_RELEASE_GATE_HOST` to
+   the SSH destination. For a WSL gate set `BASHY_RELEASE_GATE_PREFIX` to
+   `wsl -d <distro> -u root --`. The remote shell needs `bashy` on PATH and
+   the locked image. The target prints its fresh source root, derives sibling
+   commits from the candidate's go.mod, preloads the image, verifies modules
+   before and after dist, and collects the receipt. Retain that root for review.
+2. **Publish** with `bashy dag release-publish`. Copy the reviewed `dist`
+   directory and `receipt/evidence.json` to the manager and set `DIST` and
+   `RECEIPT` to their paths. Set `NOTES` to the reviewed notes with the signing
+   status line described below. Start with the current local-gates notes ref
+   fetched from origin. The target verifies the bytes, pushes the note and
+   development tag atomically, uploads a draft, and dispatches release.yml.
+   Wait for that workflow to publish successfully before QA.
+3. **Test** with `bashy dag release-qa`. Set `BASHY_QA_LINUX`, `BASHY_QA_MACOS`
+   and `BASHY_QA_WINDOWS` to the native SSH destinations. Use a Linux account
+   set up for OCI and with noninteractive privilege to plant and clean up a
+   missing containers.conf. Windows needs Windows PowerShell. All three lanes
+   install the published candidate, fetch its source, check its commit and run
+   its `qa` target. Only a complete pass records the three local QA refs.
+4. **Promote** from that same manager checkout with `bashy dag release-promote`.
+   Set `TIER_VERDICT` to the HTTPS URL of the reviewed verdict at an immutable
+   commit. The target validates the verdict and the local QA refs against the
+   candidate, then pushes the refs and promotion tag atomically. For an RC it
+   dispatches promote.yml with the version, three required OSes and verdict.
+   For a stable tag, first set the repository variable `TIER_VERDICT` to the
+   reviewed URL. The tag push triggers promote.yml directly.
+
 ## Frozen local security evidence
 
 Release security checks run once on the committed frozen candidate in the

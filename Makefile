@@ -386,6 +386,22 @@ dks-native-result: FORCE
 dks-release-gate: FORCE
 	@command -v bashy >/dev/null || { echo "requires bashy: https://github.com/qiangli/bashy"; exit 127; }; bashy dag dks-release-gate
 
+# Build the frozen candidate on BASHY_RELEASE_GATE_HOST.
+release-dist: FORCE
+	@command -v bashy >/dev/null || { echo "requires bashy: https://github.com/qiangli/bashy"; exit 127; }; bashy dag release-dist
+
+# Publish the reviewed local assets and receipt as a development candidate.
+release-publish: FORCE
+	@command -v bashy >/dev/null || { echo "requires bashy: https://github.com/qiangli/bashy"; exit 127; }; bashy dag release-publish
+
+# Smoke the published candidate on BASHY_QA_LINUX, BASHY_QA_MACOS and BASHY_QA_WINDOWS.
+release-qa: FORCE
+	@command -v bashy >/dev/null || { echo "requires bashy: https://github.com/qiangli/bashy"; exit 127; }; bashy dag release-qa
+
+# Promote the candidate after its tier verdict and native QA pass.
+release-promote: FORCE
+	@command -v bashy >/dev/null || { echo "requires bashy: https://github.com/qiangli/bashy"; exit 127; }; bashy dag release-promote
+
 # Per-OS release smoke (the release gate): download the released `$BASHY_TEST_VERSION` asset for the host OS/arch, verify its sha256 against the published `check…
 qa: FORCE
 	@command -v bashy >/dev/null || { echo "requires bashy: https://github.com/qiangli/bashy"; exit 127; }; bashy dag qa
