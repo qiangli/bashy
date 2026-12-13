@@ -43,9 +43,10 @@ require (
 	github.com/qiangli/bash v0.0.0-20261212225403-5f1d513140a3 // indirect
 	github.com/qiangli/coreutils v0.0.0-20261212145851-3fa704f4af45 // indirect
 	github.com/qiangli/gfy v0.0.0-20261121101804-aab4f6fad5be // indirect
-	github.com/qiangli/yoke/pkg/core v0.0.0-20261213024641-fecc2e242ac4 // indirect
-	github.com/qiangli/yoke/pkg/llmgw v0.0.0-20261213024641-fecc2e242ac4 // indirect
-	github.com/qiangli/yoke/pkg/provider v0.0.0-20261213024641-fecc2e242ac4 // indirect
+	github.com/qiangli/yoke/pkg/core v0.0.0-20261213134753-57d6d7f4a970 // indirect
+	github.com/qiangli/yoke/pkg/llmgw v0.0.0-20261213134753-57d6d7f4a970 // indirect
+	github.com/qiangli/yoke/pkg/oci v0.0.0-20261213134753-57d6d7f4a970 // indirect
+	github.com/qiangli/yoke/pkg/provider v0.0.0-20261213134753-57d6d7f4a970 // indirect
 	github.com/richardlehane/mscfb v1.0.8 // indirect
 	github.com/richardlehane/msoleps v1.0.6 // indirect
 	github.com/rogpeppe/go-internal v1.16.0 // indirect
@@ -169,4 +170,4 @@ require (
 
 // yoke requires yoke/pkg/oci at the zero version through a local replace,
 // which does not reach consumers; pin it like the other yoke modules.
-replace github.com/qiangli/yoke/pkg/oci => github.com/qiangli/yoke/pkg/oci v0.0.0-20261213024641-fecc2e242ac4
+replace github.com/qiangli/yoke/pkg/oci => github.com/qiangli/yoke/pkg/oci v0.0.0-20261213134753-57d6d7f4a970
