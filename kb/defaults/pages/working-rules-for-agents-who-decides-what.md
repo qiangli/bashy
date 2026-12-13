@@ -106,6 +106,11 @@ Work with other agents through the chain, in both directions:
 
 ## 5. Three strikes: the third time, write it for reuse
 
+Three is the number in dhnt/bashy. Whatever repeats (a script, a manual
+step, a failure, a fix that does not hold, a story added to a sprint), the
+third time is the signal: pause, and redo it properly instead of repeating
+it. Rules 5 and 6 are the two common cases.
+
 The owner's rule for repeated work, in any project, for any user:
 
 - **Once:** an ad hoc script or command sequence is fine.
