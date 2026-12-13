@@ -1,0 +1,29 @@
+# PR lane for qiangli/bashy: `bashy sdlc tick --intake-kind pull_request`
+# evaluates one open PR (DCO, this class's gate in the sandbox image named by
+# BASHY_SANDBOX_IMAGE on the lane host, then the merge). The gate is the same
+# fast check a shaped change passes (checks/build.bsh); the full suites run in
+# the merge gate on main after the merge.
+conductor:
+  agent: codex
+# The lane merges; it deploys nothing (the release train ships).
+deployment:
+  staging:
+    name: staging
+  production:
+    name: production
+intake:
+  provider: github
+  repository: qiangli/bashy
+  kind: pull_request
+pull_requests:
+  base: main
+  merge_method: merge
+  default_class: product
+  classes:
+    - name: product
+      paths: ["**"]
+      gates:
+        - name: build
+          network: true
+          timeout: 30m
+          run: export HOME="$PWD/.lane" GOWORK=off && mkdir -p "$HOME" && go build -o "$HOME/bashy" ./cmd/bashy && go vet ./internal/agentos/...
