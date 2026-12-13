@@ -22,6 +22,8 @@ const uiUsage = `Render a bashy tool for a person.
 
 Usage:
   bashy ui TOOL [ARGS...] [--surface=terminal|web|mobile|desktop] [--json] [-o FILE]
+  bashy ui push TOOL [ARGS...] [--key KEY] [--dry-run] [--json]
+  bashy ui push --default [--dry-run] [--json]
 
 Terminal is the default. --json emits the view document.
 Desktop uses bashy-tray if installed, or writes an HTML file and prints its path.
@@ -82,12 +84,31 @@ func dispatchUI(ctx context.Context, args []string, stdout, stderr io.Writer) in
 		fmt.Fprint(stdout, uiUsage)
 		return 0
 	}
+	if len(args) > 0 && args[0] == "push" {
+		return dispatchUIPush(ctx, args[1:], registeredLookup, uiToolRunner(ctx), stdout, stderr)
+	}
+	return dispatchUIRender(ctx, args, registeredLookup, uiToolRunner(ctx), stdout, stderr)
+}
+
+func dispatchUIRender(ctx context.Context, args []string, lookup func(string) (fleet.Command, bool), run func([]string) (string, error), stdout, stderr io.Writer) int {
 	req, err := parseUI(args)
 	if err != nil {
 		fmt.Fprintf(stderr, "bashy ui: %v. Run bashy ui --help\n", err)
 		return 2
 	}
-	run := func(argv []string) (string, error) {
+	page, err := renderUI(req, lookup, run)
+	if err == nil {
+		err = writeUI(ctx, req, appendUIViewLink(req, page), stdout)
+	}
+	if err != nil {
+		fmt.Fprintln(stderr, "bashy ui:", err)
+		return 2
+	}
+	return 0
+}
+
+func uiToolRunner(ctx context.Context) func([]string) (string, error) {
+	return func(argv []string) (string, error) {
 		cmd := exec.CommandContext(ctx, bashySelfPath(), argv...)
 		cmd.Stdin = os.Stdin
 		out, err := cmd.Output()
@@ -103,15 +124,6 @@ func dispatchUI(ctx context.Context, args []string, stdout, stderr io.Writer) in
 		}
 		return string(out), err
 	}
-	page, err := renderUI(req, registeredLookup, run)
-	if err == nil {
-		err = writeUI(ctx, req, page, stdout)
-	}
-	if err != nil {
-		fmt.Fprintln(stderr, "bashy ui:", err)
-		return 2
-	}
-	return 0
 }
 
 // lookupShapedView is reserved for per-person overrides (S856-5).

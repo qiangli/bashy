@@ -64,6 +64,9 @@
         add(row, 'strong', item.title);
         if (view.show_summaries && item.summary) add(row, 'p', item.summary);
         add(row, 'code', item.next);
+        if (/^https?:\/\//.test(item.link || '')) {
+          add(row, 'a', 'Open ' + item.title).href = item.link;
+        }
         for (const answer of item.answers ?? []) {
           const choice = add(row, 'p', answer.label);
           add(choice, 'code', answer.command);

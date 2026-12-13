@@ -26,6 +26,7 @@ code{font:12.5px ui-monospace,monospace;background:#f1f3f5;border-radius:4px;pad
 <div class="title">{{.Title}}</div>
 {{if .Summary}}<div class="summary">{{.Summary}}</div>{{end}}
 <div><code>{{.Next}}</code></div>
+{{if .Link}}<div><a href="{{.Link}}">Open {{.Title}}</a></div>{{end}}
 {{range .Answers}}<div><code>{{.Command}}</code></div>{{end}}
 </div>{{end}}
 </section>{{end}}

@@ -41,6 +41,12 @@ function render(doc) {
       addText(row, 'h3', item.title);
       addText(row, 'p', item.summary);
       addText(row, 'p', item.next);
+      if (/^https?:\/\//.test(item.link || '')) {
+        const link = document.createElement('a');
+        link.href = item.link;
+        link.textContent = 'Open ' + item.title;
+        row.append(link);
+      }
       for (const answer of item.answers || []) {
         const local = /^bashy approve (allow|deny) /.exec(answer.command);
         const cross = /^bashy today answer \S+ (allow|deny)$/.exec(answer.command);

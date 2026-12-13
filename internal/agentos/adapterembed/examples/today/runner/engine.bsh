@@ -38,6 +38,7 @@ type item struct {
 	Summary string   `json:"summary"`
 	Next    string   `json:"next"`
 	Answers []answer `json:"answers,omitempty"`
+	Link    string   `json:"link,omitempty"`
 }
 
 type section struct {
@@ -79,6 +80,7 @@ type composer struct {
 	exec  func(...string) ([]byte, error)
 	since time.Time
 	self  string
+	hub   string
 	mu    sync.Mutex
 	errs  []string
 
@@ -433,7 +435,7 @@ func (c *composer) approvals(group string) []item {
 			"bashy approve show " + quote(id), []answer{
 				{"Yes", "bashy approve allow " + quote(id)},
 				{"No", "bashy approve deny " + quote(id)},
-			}})
+			}, ""})
 	}
 	if group != "" {
 		return items
@@ -461,7 +463,7 @@ func (c *composer) approvals(group string) []item {
 			"bashy today answer " + quote(w.ID) + " allow", []answer{
 				{"Yes", "bashy today answer " + quote(w.ID) + " allow"},
 				{"No", "bashy today answer " + quote(w.ID) + " deny"},
-			}})
+			}, ""})
 	}
 	return items
 }
@@ -506,7 +508,7 @@ func (c *composer) conversation(source, id, name, next string, events []record) 
 	}
 	return []item{{prefix + ":" + id, source, newest.Format(time.RFC3339Nano),
 		fmt.Sprintf("%s: %s", name, plural(count, "new post")),
-		plural(onBehalf, "on-behalf reply|on-behalf replies") + ". Open the conversation for the full record.", next, nil}}
+		plural(onBehalf, "on-behalf reply|on-behalf replies") + ". Open the conversation for the full record.", next, nil, ""}}
 }
 
 func (c *composer) people(reader string) []item {
@@ -576,7 +578,7 @@ func (c *composer) inbox() []item {
 	if len(order) > 3 {
 		summary += fmt.Sprintf(" and %d more", len(order)-3)
 	}
-	return []item{{"inbox:new", "inbox", newest, plural(count, "new inbox message"), summary + ".", "bashy inbox", nil}}
+	return []item{{"inbox:new", "inbox", newest, plural(count, "new inbox message"), summary + ".", "bashy inbox", nil, ""}}
 }
 
 func (c *composer) todos(group string) []item {
@@ -614,11 +616,21 @@ func (c *composer) todos(group string) []item {
 	if count == 0 {
 		return nil
 	}
-	return []item{{"todo:new", "todo", newest, plural(count, "new todo"), fmt.Sprintf("%d blocked.", blocked), next, nil}}
+	return []item{{"todo:new", "todo", newest, plural(count, "new todo"), fmt.Sprintf("%d blocked.", blocked), next, nil, ""}}
 }
 
-// sprints reports the board's counts; the board itself is one command away.
+const hubViewRoute = "/view/"
+
+func (c *composer) hubView(key string) string {
+	if c.hub == "" {
+		return ""
+	}
+	return c.hub + hubViewRoute + key
+}
+
+// sprints reports the board's counts and links to the board.
 func (c *composer) sprints() []item {
+	row := item{ID: "sprint:status", Source: "sprint", Title: "Sprints", Next: "bashy sprint board", Link: c.hubView("sprint")}
 	var status struct {
 		Result struct {
 			Now     string
@@ -627,17 +639,49 @@ func (c *composer) sprints() []item {
 			Idle    []record
 		}
 	}
-	// A host with no sprint board has nothing to report: no error, no line.
-	if data, err := c.run("sprint", "status", "--json"); err != nil || json.Unmarshal(data, &status) != nil {
+	if data, err := c.run("sprint", "status", "--json"); err == nil && json.Unmarshal(data, &status) == nil {
+		r := status.Result
+		if len(r.OnClock)+len(r.Overdue)+len(r.Idle) > 0 || row.Link != "" {
+			row.Time = r.Now
+			row.Summary = fmt.Sprintf("%d on the clock, %d overdue, %d idle.", len(r.OnClock), len(r.Overdue), len(r.Idle))
+		}
+	}
+	if row.Summary == "" && row.Link == "" {
 		return nil
 	}
-	r := status.Result
-	if len(r.OnClock)+len(r.Overdue)+len(r.Idle) == 0 {
-		return nil
+	return []item{row}
+}
+
+func (c *composer) roomsSummary() []item {
+	var rooms []record
+	c.read(&rooms, "meet", "list", "--json")
+	row := item{ID: "meet:status", Source: "meet", Title: "Rooms", Next: "bashy meet list", Link: c.hubView("meet")}
+	if rooms != nil {
+		count := 0
+		for _, room := range rooms {
+			if room.text("type") == "meet/room" {
+				count++
+			}
+		}
+		row.Summary = plural(count, "open room") + "."
 	}
-	return []item{{"sprint:status", "sprint", r.Now, "Sprints",
-		fmt.Sprintf("%d on the clock, %d overdue, %d idle.", len(r.OnClock), len(r.Overdue), len(r.Idle)),
-		"bashy sprint board", nil}}
+	return []item{row}
+}
+
+func (c *composer) shapingSummary() []item {
+	var status struct {
+		Apps []struct{ Candidates []record } `json:"apps"`
+	}
+	c.read(&status, "shape", "status", "--all", "--json")
+	row := item{ID: "shape:status", Source: "shape", Title: "Shaping", Next: "bashy shape status --all", Link: c.hubView("shape")}
+	if status.Apps != nil {
+		count := 0
+		for _, app := range status.Apps {
+			count += len(app.Candidates)
+		}
+		row.Summary = plural(count, "active candidate") + "."
+	}
+	return []item{row}
 }
 
 // summarize folds a part's items into one line: the count, the first three
@@ -657,7 +701,7 @@ func summarize(id, noun, link string, items []item) item {
 	if len(items) > 3 {
 		hint += fmt.Sprintf("; and %d more", len(items)-3)
 	}
-	return item{id + ":summary", items[0].Source, newest, plural(len(items), noun), hint + ".", link, nil}
+	return item{id + ":summary", items[0].Source, newest, plural(len(items), noun), hint + ".", link, nil, ""}
 }
 
 // plural spells a count; noun is "one|many" when the plural is not noun+s.
@@ -679,7 +723,7 @@ func (c *composer) following() []item {
 	for _, r := range posts {
 		id, at := r.text("id"), r.text("time")
 		if c.newTime(at) && id != "" {
-			items = append(items, item{"feed:" + id, "feed", at, r.text("title"), r.text("summary"), r.text("command"), nil})
+			items = append(items, item{"feed:" + id, "feed", at, r.text("title"), r.text("summary"), r.text("command"), nil, ""})
 		}
 	}
 	return items
@@ -701,7 +745,7 @@ func (c *composer) shoppingCount(id, noun, link string, args ...string) []item {
 			}
 		}
 	}
-	return []item{{id, "apps", "", plural(len(rows), noun), "", link, nil}}
+	return []item{{id, "apps", "", plural(len(rows), noun), "", link, nil, ""}}
 }
 
 func (c *composer) orders(group string) []item {
@@ -729,7 +773,7 @@ func (c *composer) apps() []item {
 			at = date.Format(time.RFC3339)
 		}
 		if c.newTime(at) && name != "" {
-			items = append(items, item{"app:" + name, "apps", at, name, r.text("level"), "bashy apps check " + quote(name), nil})
+			items = append(items, item{"app:" + name, "apps", at, name, r.text("level"), "bashy apps check " + quote(name), nil, ""})
 		}
 	}
 	return items
@@ -794,7 +838,7 @@ func (c *composer) appRows() []item {
 			var rows []item
 			for _, r := range doc.Rows {
 				if r.ID != "" && r.Title != "" {
-					rows = append(rows, item{"app:" + name + ":" + r.ID, "apps", "", r.Title, name, r.Next, nil})
+					rows = append(rows, item{"app:" + name + ":" + r.ID, "apps", "", r.Title, name, r.Next, nil, ""})
 				}
 			}
 			mu.Lock()
@@ -863,7 +907,7 @@ func (c *composer) sharedApps(group string) []item {
 				continue
 			}
 			seen[id] = true
-			items = append(items, item{id, "apps", at, name, "Shared with " + group, "bashy share ls " + quote(host), nil})
+			items = append(items, item{id, "apps", at, name, "Shared with " + group, "bashy share ls " + quote(host), nil, ""})
 		}
 	}
 	return items
@@ -883,11 +927,19 @@ func (c *composer) compose(now time.Time, owner, reader, group string) document 
 	}
 	parts := []part{{"needs_you", "Needs you", func() []item { return c.approvals(group) }, "approval waiting|approvals waiting", "bashy approve list"}}
 	if group == "" {
+		if c.hub != "" {
+			parts = append(parts, part{"people", "People", c.roomsSummary, "", ""})
+		}
 		parts = append(parts,
 			part{"people", "People", func() []item { return c.people(reader) }, "", ""},
 			part{"work", "Work", c.inbox, "", ""},
 			part{"work", "Work", func() []item { return c.todos("") }, "", ""},
 			part{"work", "Work", c.sprints, "", ""},
+		)
+		if c.hub != "" {
+			parts = append(parts, part{"work", "Work", c.shapingSummary, "", ""})
+		}
+		parts = append(parts,
 			part{"work", "Work", func() []item { return c.orders("") }, "", ""},
 			part{"following", "Following", c.following, "new post", "bashy feed read"},
 			part{"following", "Following", c.wishes, "", ""},
@@ -1032,6 +1084,9 @@ func terminal(w io.Writer, doc document) {
 		for _, item := range section.Items {
 			index++
 			fmt.Fprintf(w, "%d. %s\n   %s\n   %s\n", index, item.Title, item.Summary, item.Next)
+			if item.Link != "" {
+				fmt.Fprintln(w, "   "+item.Link)
+			}
 			if len(item.Answers) != 0 {
 				fmt.Fprint(w, "   ")
 				for i, answer := range item.Answers {
@@ -1317,7 +1372,7 @@ func registerPushSchedule(calls func(...string) ([]byte, error)) error {
 		return fmt.Errorf("the scheduler returned invalid JSON: %w. Run bashy schedule list --json, repair it, then retry bashy today install", err)
 	}
 	for _, job := range list.Jobs {
-		if job.Name != "today-push" && job.Name != "today-heartbeat" {
+		if job.Name != "today-push" && job.Name != "today-heartbeat" && job.Name != "today-views" {
 			continue
 		}
 		if _, err := calls("schedule", "rm", job.ID); err != nil {
@@ -1327,6 +1382,9 @@ func registerPushSchedule(calls func(...string) ([]byte, error)) error {
 	bin := bashyBinary()
 	if _, err := calls("schedule", "add", "--every", "1m", "--name", "today-push", "--", bin, "today", "push"); err != nil {
 		return fmt.Errorf("cannot schedule the one-minute today push: %w. Run bashy schedule add --every 1m --name today-push -- bashy today push", err)
+	}
+	if _, err := calls("schedule", "add", "--every", "1m", "--name", "today-views", "--", bin, "ui", "push", "--default", "--scheduled"); err != nil {
+		return fmt.Errorf("cannot schedule the one-minute hub views push: %w. Run bashy schedule add --every 1m --name today-views -- bashy ui push --default --scheduled", err)
 	}
 	if _, err := calls("schedule", "add", "--every", "15m", "--name", "today-heartbeat", "--", bin, "today", "push", "--heartbeat"); err != nil {
 		return fmt.Errorf("cannot schedule the today heartbeat: %w. Run bashy schedule add --every 15m --name today-heartbeat -- bashy today push --heartbeat", err)
@@ -1524,6 +1582,9 @@ func run(args []string, w io.Writer, calls func(...string) ([]byte, error), now 
 		reads.deadline = time.Now().Add(budget)
 	}
 	c := composer{run: reads.call, exec: calls, since: since}
+	if *group == "" {
+		c.hub, _, _ = pairedHub(userHome)
+	}
 	reads.start("profile", "show", "--json") // in parallel with the sections
 	reader := os.Getenv("BASHY_AGENT")
 	if reader == "" {
