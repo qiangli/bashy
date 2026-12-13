@@ -738,6 +738,10 @@ github.com/qiangli/yoke v0.0.0-20261213133135-37724619ab7b h1:ViFfRfn3P2xByBFfFq
 github.com/qiangli/yoke v0.0.0-20261213133135-37724619ab7b/go.mod h1:UzQYbNaLDMVJFiiRlpMWnluIc6Rpl+W1X7t29+yGV7Y=
 github.com/qiangli/yoke v0.0.0-20261213134753-57d6d7f4a970 h1:eyLOiI//4FDLwmd+ZnyJDagzd09YxOi2sIAOuwW8k28=
 github.com/qiangli/yoke v0.0.0-20261213134753-57d6d7f4a970/go.mod h1:UzQYbNaLDMVJFiiRlpMWnluIc6Rpl+W1X7t29+yGV7Y=
+github.com/qiangli/yoke v0.0.0-20261213153103-bcb2396032b5 h1:cnTP1DoZkTn4EvpcVEgZ0FtAEObqBIKd+TITt1cKB64=
+github.com/qiangli/yoke v0.0.0-20261213153103-bcb2396032b5/go.mod h1:UzQYbNaLDMVJFiiRlpMWnluIc6Rpl+W1X7t29+yGV7Y=
+github.com/qiangli/yoke v0.0.0-20261213154707-b6ce9b2d54c3 h1:it2ODXsOXN5SA+r+urdBDSPWX9IdA0yzPoZKKEC8QwM=
+github.com/qiangli/yoke v0.0.0-20261213154707-b6ce9b2d54c3/go.mod h1:UzQYbNaLDMVJFiiRlpMWnluIc6Rpl+W1X7t29+yGV7Y=
 github.com/qiangli/yoke/external/errwrap v0.0.0-20261207232920-f5bfbb007ca5 h1:GMLJEkQP7iEpRUETAjlzfyP4t5YX9+CC0SmBQb1YpKk=
 github.com/qiangli/yoke/external/errwrap v0.0.0-20261207232920-f5bfbb007ca5/go.mod h1:gYHFHaXNrwYaykQh1zKVDcB0r8dwtwpW8qN7YvfwQmE=
 github.com/qiangli/yoke/external/go-billy v0.0.0-20261207232920-f5bfbb007ca5 h1:FmRuXgb9+95aS/FgzbbiFYP2SOBvsJSHSTSGwvmOuN0=
@@ -752,6 +756,10 @@ github.com/qiangli/yoke/pkg/core v0.0.0-20261213024641-fecc2e242ac4 h1:rEDiwd/co
 github.com/qiangli/yoke/pkg/core v0.0.0-20261213024641-fecc2e242ac4/go.mod h1:9i0dlz11700IQyVCAtMlwLgUVUsEkJBZuGQRUsYSmrg=
 github.com/qiangli/yoke/pkg/core v0.0.0-20261213134753-57d6d7f4a970 h1:WnonnMaJudfwr/hNhSUejcz2MxX0NBz6cfNYsiU/N1g=
 github.com/qiangli/yoke/pkg/core v0.0.0-20261213134753-57d6d7f4a970/go.mod h1:9i0dlz11700IQyVCAtMlwLgUVUsEkJBZuGQRUsYSmrg=
+github.com/qiangli/yoke/pkg/core v0.0.0-20261213153103-bcb2396032b5 h1:OMriTjXS8smTsuwWj7yQeJ+s4OZGh70BVbbAlWGSvtk=
+github.com/qiangli/yoke/pkg/core v0.0.0-20261213153103-bcb2396032b5/go.mod h1:9i0dlz11700IQyVCAtMlwLgUVUsEkJBZuGQRUsYSmrg=
+github.com/qiangli/yoke/pkg/core v0.0.0-20261213154707-b6ce9b2d54c3 h1:ACkaI6VA9WP3JonAJWV+ItYjVl+IgX9CDh42F+5WHEM=
+github.com/qiangli/yoke/pkg/core v0.0.0-20261213154707-b6ce9b2d54c3/go.mod h1:9i0dlz11700IQyVCAtMlwLgUVUsEkJBZuGQRUsYSmrg=
 github.com/qiangli/yoke/pkg/llmgw v0.0.0-20261213024641-fecc2e242ac4 h1:VPDPuSrX1A1UtAxJNXvLKc/pliDzgK54yOB9jiKmU2M=
 github.com/qiangli/yoke/pkg/llmgw v0.0.0-20261213024641-fecc2e242ac4/go.mod h1:a543r0O2N6o7ePYf+c3qfVxxHU/A9mAuMkPYv6rDxII=
 github.com/qiangli/yoke/pkg/llmgw v0.0.0-20261213134753-57d6d7f4a970 h1:UC9F6EWBziRTmIO2d//kVln/sugiLmeuvdnW3ze0ot8=
@@ -760,10 +768,15 @@ github.com/qiangli/yoke/pkg/oci v0.0.0-20261213024641-fecc2e242ac4 h1:jGVMyrIMeJ
 github.com/qiangli/yoke/pkg/oci v0.0.0-20261213024641-fecc2e242ac4/go.mod h1:2ezZuelZwDFxSaB270vx4NO9pLoxLQeMsAsONV3yaEI=
 github.com/qiangli/yoke/pkg/oci v0.0.0-20261213134753-57d6d7f4a970 h1:zMW4ZptSLucwPi8s645hc1YRfJRg/NZ/t5gg2bFx1xg=
 github.com/qiangli/yoke/pkg/oci v0.0.0-20261213134753-57d6d7f4a970/go.mod h1:2ezZuelZwDFxSaB270vx4NO9pLoxLQeMsAsONV3yaEI=
+github.com/qiangli/yoke/pkg/oci v0.0.0-20261213153103-bcb2396032b5/go.mod h1:2ezZuelZwDFxSaB270vx4NO9pLoxLQeMsAsONV3yaEI=
 github.com/qiangli/yoke/pkg/provider v0.0.0-20261213024641-fecc2e242ac4 h1:I8lRIxDopRDD6y5z+NWNcvSaf0zUS6GbNn69MnDELJg=
 github.com/qiangli/yoke/pkg/provider v0.0.0-20261213024641-fecc2e242ac4/go.mod h1:bF/nmRlAjAEAC93waUJgTm7VM6M8dX7Db0UxDvHCSFc=
 github.com/qiangli/yoke/pkg/provider v0.0.0-20261213134753-57d6d7f4a970 h1:Q+oEGOT+YetB3EI4ee17SpE4rHP52GZ9mLElrvGibeU=
 github.com/qiangli/yoke/pkg/provider v0.0.0-20261213134753-57d6d7f4a970/go.mod h1:bF/nmRlAjAEAC93waUJgTm7VM6M8dX7Db0UxDvHCSFc=
+github.com/qiangli/yoke/pkg/provider v0.0.0-20261213153103-bcb2396032b5 h1:txCv99iE2pl10UgwCXEabpC6LY9bd/qT0Tidhw8jj6Q=
+github.com/qiangli/yoke/pkg/provider v0.0.0-20261213153103-bcb2396032b5/go.mod h1:bF/nmRlAjAEAC93waUJgTm7VM6M8dX7Db0UxDvHCSFc=
+github.com/qiangli/yoke/pkg/provider v0.0.0-20261213154707-b6ce9b2d54c3 h1:Pq/DI5Yn/GvnBHr+VmtiHHPYBykXu8yLEDTX7KZ5au0=
+github.com/qiangli/yoke/pkg/provider v0.0.0-20261213154707-b6ce9b2d54c3/go.mod h1:bF/nmRlAjAEAC93waUJgTm7VM6M8dX7Db0UxDvHCSFc=
 github.com/quic-go/qpack v0.6.0 h1:g7W+BMYynC1LbYLSqRt8PBg5Tgwxn214ZZR34VIOjz8=
 github.com/quic-go/qpack v0.6.0/go.mod h1:lUpLKChi8njB4ty2bFLX2x4gzDqXwUpaO1DP9qMDZII=
 github.com/quic-go/quic-go v0.59.1 h1:0Gmua0HW1Tv7ANR7hUYwRyD0MG5OJfgvYSZasGZzBic=
