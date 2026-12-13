@@ -1,5 +1,7 @@
 # CLAUDE.md
 
+For app or example discovery, start with [examples/AGENTS.md](examples/AGENTS.md) and the local [catalog](examples/catalog.yaml).
+
 This repo has shapeware: run `bashy --bashsharp shapeware/index.bsh`
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.

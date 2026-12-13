@@ -10,6 +10,8 @@ default: help
 **Bashy: your tools, apps and team, the same in every AI assistant.**
 Bashy is in public beta. Local installation and local MCP use need no account.
 
+[Browse examples and recommended apps](examples/README.md) or search this checkout offline with `python3 examples/find.py "website monitoring"`.
+
 > **AI agent setting this up for a user?** Read the raw file —
 > https://raw.githubusercontent.com/qiangli/bashy/main/README.md — and follow
 > [*For agents*](#for-agents-set-up-and-stay). It starts with one question to your user.
