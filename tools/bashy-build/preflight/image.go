@@ -245,7 +245,7 @@ func (c config) modules(r *report, sources []sourcePin) []string {
 		if c.mode == "dist" {
 			switch src.role {
 			case "bashy":
-				// build-bashy-artifact.sh runs releaseeligibility and dist.sh
+				// build-bashy-artifact.sh runs releaseeligibility and dist-image
 				// runs the release driver, each a separate module. elfaudit
 				// and pkglist are packages in the main module.
 				dirs[filepath.Join(root, "tools", "releaseeligibility")] = true

@@ -13,10 +13,50 @@ host shell happens to have installed.
   (`tools/release`, run through `scripts/go-tool.sh`).
 - `image.lock` records the toolchain pins, source commits, Bashy payload
   checksum and the digests of the image, its base and its previous builder.
-- `run.sh SRC_DIR -- COMMAND`: the single entry point. It runs the command
-  through `bashy oci` in the locked image, with Go caches in a named volume on
-  the runner, so nothing is downloaded twice.
-- `build.sh`: builds the chain (on a gate runner, never the dev box).
+- `bashy dag image-run RUN_SRC=DIR RUN_CMD='COMMAND'`: the single entry point.
+  It runs the command through `bashy oci` in the locked image, with Go caches
+  in a named volume on the runner, so nothing is downloaded twice.
+- `bashy dag roll VERSION=… SOURCES=…` (and `roll-seed`): builds the chain (on
+  a gate runner, never the dev box).
+
+## The drivers are dag.md targets
+
+The self-build path is Bash# (` ```bsh `) targets in the repo's `dag.md`, run
+by `bashy dag` from the checkout root. There is no script chain and no
+`/bin/sh` in it:
+
+| Target | What it does |
+|---|---|
+| `image-run` | run `RUN_CMD` in the locked image with `RUN_SRC` at /work |
+| `roll` | the previous release builds `VERSION` from `SOURCES`; prints the lock values |
+| `roll-seed` | package a released `BINARY` as the start of the chain |
+| `dist` / `dist-image` | host side / in-image side of the release candidate build (`tools/release dist`) |
+| `dist-plan` | print the dist plan; builds nothing |
+| `receipt` | the local security receipt (`tools/release evidence collect`), in the image |
+
+`roll` is a chain of steps, each its own target: `roll-args`,
+`roll-preflight`, `roll-payload`, `roll-rootfs`, `roll-toolchains`,
+`roll-images`, `roll-smoke`, `roll-lock`. `receipt` is `receipt-frozen`,
+`receipt-siblings`, `receipt-license`, `receipt-govulncheck`, then the
+collector. A dry run prints the planned steps and starts nothing:
+
+```sh
+bashy dag --list                                        # every target
+bashy dag --dry-run roll VERSION=v1.2.3 SOURCES=/src    # the 9 steps, in order
+bashy dag --quiet roll VERSION=v1.2.3 SOURCES=/src > lock-values
+```
+
+The steps of one roll share a build context directory (`BASHY_BUILD_CTX`,
+default `$TMPDIR/bashy-build-roll-VERSION`); `roll-args` recreates it and the
+last step removes it, so a failed roll leaves it behind for diagnosis.
+
+`run.sh SRC_DIR -- COMMAND` and `build.sh seed|roll …` remain as thin callers
+of `image-run` and `roll-seed`/`roll` for the scripts that take a runner path
+(`go.sh`, `fixedpoint-offline.sh`, the conformance lanes). `bashy dag` reports
+every failure as status 1, so `image-run` writes the container's exit status
+to `BASHY_BUILD_STATUS_FILE` and `run.sh` returns it. `scripts/dist.sh` and
+`scripts/local-release-gate.sh` are gone: use `bashy dag dist` and
+`bashy dag receipt`.
 
 ## Preflight
 
@@ -26,9 +66,9 @@ Build the repository's preflight tool while preparing the runner:
 go build -o bin/bashy-build-preflight ./tools/bashy-build/preflight
 ```
 
-`build.sh roll` and the outer `scripts/dist.sh` run preflight before starting
-the release operation. They set `BASHY_BUILD_PREFLIGHT_MODE=roll` and `dist`
-respectively and fail closed if the preflight executable is missing or reports
+`bashy dag roll` (its `roll-preflight` step) and the host side of
+`bashy dag dist` run preflight before starting the release operation, in mode
+`roll` and `dist` respectively, and fail closed if the preflight executable is missing or reports
 any failure. Set `BASHY_BUILD_PREFLIGHT` when the executable is staged
 elsewhere. Other contained lanes can opt in by setting
 `BASHY_BUILD_PREFLIGHT_MODE` (for example, `gate` for
@@ -49,7 +89,9 @@ archives through `BASHY_IMAGE_GO_TARBALL` and
 
 Run the preflight independently with
 `bin/bashy-build-preflight -mode roll -source /path/to/prepared/sources`.
-It inventories command arguments with source locations and collects
+It inventories command arguments with source locations (the Bash# bodies of
+the dag.md targets above: the driving checkout's for the host, the
+candidate's for the image) and collects
 prerequisite, applet and smoke failures before returning a single status.
 The smoke uses the locked local image with networking disabled and
 read-only source and module mounts. The command atlas checks presence, and
@@ -71,7 +113,7 @@ The local tests use fake engines and run with
 
 ## Rolling chain
 
-The previous release builds the next one. `build.sh roll vN SOURCES`
+The previous release builds the next one. `bashy dag roll VERSION=vN SOURCES=DIR`
 compiles vN's bashy inside the locked vN-1 image (one static file, the release
 shape), packages it as `bashy-base:vN`, builds `bashy-build:vN` on top, smoke
 tests it and prints the lock values to commit. It refuses to roll unless the
@@ -101,7 +143,7 @@ must be able to rebuild vN with it.
    difference is a reproducibility bug and blocks the release.
 
 The chain starts at the released v1.0.0-rc.35 binary, packaged as it shipped
-with `build.sh seed v1.0.0-rc.35 BINARY` (its SHA-256 is in the lock). Earlier
+with `bashy dag roll-seed VERSION=v1.0.0-rc.35 BINARY=FILE` (its SHA-256 is in the lock). Earlier
 releases are not rebuilt.
 
 ## Rules

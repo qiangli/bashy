@@ -32,9 +32,21 @@ func TestInventoryReadsBuildSources(t *testing.T) {
 		venue string
 		args  []string
 	}{
-		{"build.sh", "host", []string{"$oci", "build", "--pull=never", "--network=none"}},
-		{"build.sh", "image", []string{"tar", "-C", "$go_cache", "-xzf"}},
-		{"run.sh", "host", []string{"$oci", "run", "--network=none"}},
+		{"dag.md#roll-images", "host", []string{"$oci", "build", "--pull=never", "--network=none", "-t", "$base_image"}},
+		{"dag.md#roll-images", "host", []string{"$oci", "tag", "$image", "$unique"}},
+		{"dag.md#roll-smoke", "host", []string{"$oci", "run", "--rm", "--network=none"}},
+		{"dag.md#roll-payload", "host", []string{"$BASHY", "dag", "--quiet", "--no-journal", "-f", "$here/../../dag.md", "image-run"}},
+		{"dag.md#roll-payload", "image", []string{"tar", "-C", "$go_cache", "-xzf"}},
+		{"dag.md#roll-payload", "image", []string{"bashy", "dag", "build-bashy-scratch"}},
+		{"dag.md#roll-toolchains", "host", []string{"$BASHY", "fetch", "--fail", "--timeout", "15m", "--output"}},
+		{"dag.md#roll-preflight", "host", []string{"$preflight", "-mode", "roll"}},
+		{"dag.md#image-run", "host", []string{"$oci", "run", "--rm", "--init", "--pull=never"}},
+		{"dag.md#image-run", "host", []string{"$oci", "run", "--network=none", "-e", "BASHY_OFFLINE=1", "-e", "GOTOOLCHAIN=local", "-e", "GOPROXY=off"}},
+		{"dag.md#image-run", "host", []string{"$oci", "run", "$run_args", "--entrypoint", "/bin/sh", "$ref"}},
+		{"dag.md#image-run", "image", []string{"mkdir", "-p", "$GOMODCACHE", "$GOCACHE", "$GOTMPDIR"}},
+		{"dag.md#image-run", "image", []string{"$RUN_CMD"}},
+		{"dag.md#dist", "host", []string{"$BASHY", "dag", "--quiet", "--no-journal", "-f", "$here/../../dag.md", "image-run"}},
+		{"dag.md#dist", "image", []string{"/bashy", "dag", "dist-image"}},
 		{"Containerfile", "image", []string{"tar", "-C", "/opt", "-xJf"}},
 		{"tools/release/dist.go", "image", []string{"bashy", "git", "show", "-s", "--format=%cI"}},
 		{"tools/release/dist.go", "image", []string{"bashy", "git", "-C", "$value", "show", "-s", "--format=%cI", "HEAD"}},
@@ -42,7 +54,8 @@ func TestInventoryReadsBuildSources(t *testing.T) {
 		{"tools/release/dist.go", "image", []string{"go", "version", "-m"}},
 		{"tools/release/dist.go", "image", []string{"bashy", "git", "log", "-1", "--format=%cI"}},
 		{"tools/release/dist.go", "image", []string{"bashy", "date", "-d"}},
-		{"scripts/dist.sh", "image", []string{"bashy", "$root/scripts/go-tool.sh", "release", "dist"}},
+		{"dag.md#dist-image", "image", []string{"$BASHY", "scripts/go-tool.sh", "release", "dist", "--repo"}},
+		{"dag.md#dist-plan", "image", []string{"$BASHY", "scripts/go-tool.sh", "release", "dist", "--plan"}},
 		{"tools/release/distpkg.go", "image", []string{"nfpm", "package", "--config"}},
 		{"tools/release/distpkg.go", "image", []string{"go", "version", "-m"}},
 		{"dag.md#build-bashy-scratch", "image", []string{"sed", "-n", "-E"}},
@@ -534,5 +547,61 @@ func TestNfpmPinIsReadFromTheGoDriver(t *testing.T) {
 	}
 	if nfpmPin.Match([]byte("// NfpmVersion = \"v2.47.0\"\n")) {
 		t.Fatal("a comment is not a pin")
+	}
+}
+
+// The release drivers are dag.md targets; every command their Bash# bodies
+// start, on the host and in the image, is one bashy ships for Linux (or a
+// toolchain the probes exercise). A body that reaches for something else
+// would pass here on a developer host and fail on the scrubbed runner.
+func TestDagReleaseTargetsUseOnlyShippedCommands(t *testing.T) {
+	bashy, err := exec.LookPath("bashy")
+	if err != nil {
+		t.Skip("bashy is not on PATH: no commands atlas to check against")
+	}
+	raw, err := exec.Command(bashy, atlasArgs("linux")...).Output()
+	if err != nil {
+		t.Fatalf("bashy commands atlas: %v", err)
+	}
+	inv := readInventory("../../..", "../../..")
+	if len(inv.errors) != 0 {
+		t.Fatal(inv.errors)
+	}
+	for _, mode := range []string{"roll", "dist", "gate"} {
+		calls := activeCalls(inv.calls, mode)
+		for _, venue := range []string{"host", "image"} {
+			var out bytes.Buffer
+			r := report{out: &out}
+			checkCapabilities(&r, string(raw), calls, venue)
+			if r.failures != 0 {
+				t.Errorf("%s %s:\n%s", mode, venue, out.String())
+			}
+		}
+		// Each lane sees the image runner; only its own lane's targets beyond that.
+		for target, want := range map[string]bool{"image-run": true, "roll-images": mode == "roll", "dist": mode == "dist", "dist-image": mode == "dist"} {
+			got := slices.ContainsFunc(calls, func(c invocation) bool { return strings.HasPrefix(c.where, "dag.md#"+target+":") })
+			if got != want {
+				t.Errorf("mode %s: target %s active = %v, want %v", mode, target, got, want)
+			}
+		}
+	}
+}
+
+// A release target that disappears from dag.md, or stops being a shell body
+// the inventory can read, is reported instead of silently going unchecked.
+func TestInventoryReportsMissingReleaseTarget(t *testing.T) {
+	var inv inventory
+	inv.dag("dag.md", "### image-run\n\n```bsh\nrun_args=(--rm --init)\nbuild_flags=(--pull=never)\n\"${oci[@]}\" build \"${build_flags[@]}\" -t x\n```\n\n### dist\n\n```python\nprint()\n```\n", "host", []string{"image-run", "dist", "roll"})
+	var messages []string
+	for _, err := range inv.errors {
+		messages = append(messages, err.Error())
+	}
+	if want := []string{"dag.md: no host target dist to inventory", "dag.md: no host target roll to inventory"}; !slices.Equal(messages, want) {
+		t.Fatalf("errors = %q, want %q", messages, want)
+	}
+	for _, want := range [][]string{{"$oci", "run", "--rm", "--init"}, {"$oci", "build", "--pull=never", "-t", "x"}} {
+		if !slices.ContainsFunc(inv.calls, func(c invocation) bool { return c.venue == "host" && slices.Equal(c.argv, want) }) {
+			t.Errorf("inventory did not read %q from the Bash# body: %v", want, inv.calls)
+		}
 	}
 }

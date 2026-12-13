@@ -233,6 +233,9 @@ bashy dag test-zsh           # zsh-own-suite Tier-0 scoreboard (tools/ztst runne
 bashy dag test-uutils        # REFUSES native host execution: use only the contained runner (OOM/root-walk landmines)
 bashy dag test-uutils-safety # the only bounded uutils harness validation that may run natively
 bashy dag dist               # cross-compile static binaries for all 6 platforms (pure Go, no siglaunch — see below)
+bashy dag roll VERSION=… SOURCES=…  # gate host: the previous release builds the next build image (dry run: --dry-run)
+bashy dag image-run RUN_SRC=… RUN_CMD=…  # run a command in the locked build image (tools/bashy-build/run.sh forwards here)
+bashy dag receipt            # in the image: the local security receipt (tools/release evidence collect)
 bashy dag smoke-chat AGENT=… # governed-launcher contract smoke (INFO, SKIPs without an agent or pty)
 bashy dag hooks              # install scripts/hooks/pre-push (gofmt + standalone module graph)
 bashy dag tidy               # go mod tidy + gofmt -s -w . + go vet ./...
@@ -249,6 +252,15 @@ fmtcheck` fails when it drifts from `dag.md`, and `bashy dag --makefile`
 regenerates it. `make <target>` still works everywhere (under GNU make and
 under bashy's own POSIX make), and `VAR=value` operands pass through to the
 dag target either way.
+
+**The self-build path is dag.md targets** (Sprint 227): the image runner
+(`image-run`), the rolling chain (`roll`, `roll-seed` and their `roll-*`
+steps), `dist`/`dist-image` and `receipt` are Bash# (` ```bsh `) bodies, not
+script chains; `tools/bashy-build/{run,build}.sh` only forward to them. A
+change to what those bodies run must keep the preflight inventory
+(`tools/bashy-build/preflight`, which parses them) and
+`go test ./tools/bashy-build/...` green. Design:
+`docs/plan-self-build-dag-targets.md`.
 
 ### Product runtime startup contract
 

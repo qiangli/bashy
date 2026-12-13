@@ -532,7 +532,7 @@ func (c config) distInputs() (distInputs, error) {
 func activeCalls(calls []invocation, mode string) []invocation {
 	var active []invocation
 	for _, call := range calls {
-		if mode != "roll" && (strings.HasPrefix(call.where, "tools/bashy-build/build.sh:") ||
+		if mode != "roll" && (strings.HasPrefix(call.where, "dag.md#roll") ||
 			strings.HasPrefix(call.where, "dag.md#build-bashy-scratch:")) {
 			continue
 		}
@@ -543,8 +543,7 @@ func activeCalls(calls []invocation, mode string) []invocation {
 			// These use separate runtimes and images.
 			continue
 		}
-		if mode != "dist" && (strings.HasPrefix(call.where, "scripts/dist") ||
-			strings.HasPrefix(call.where, releaseTool+"/") ||
+		if mode != "dist" && (strings.HasPrefix(call.where, releaseTool+"/") ||
 			strings.HasPrefix(call.where, "dag.md#dist") ||
 			strings.HasPrefix(call.where, "scripts/fetch-signed-runner.sh") ||
 			strings.HasPrefix(call.where, "scripts/verify-linux-packages.sh") ||

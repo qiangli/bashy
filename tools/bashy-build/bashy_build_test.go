@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -119,7 +120,7 @@ case "$1 ${2-}" in
     exit 0
     ;;
   "run --rm")
-    exit 0
+    exit "${FAKE_OCI_RUN_STATUS:-0}"
     ;;
 esac
 `
@@ -162,6 +163,106 @@ esac
 			t.Fatalf("oci log missing %q:\n%s", want, logged)
 		}
 	}
+	if strings.Contains(string(logged), "--network=none") {
+		t.Fatalf("an unsealed run disabled the network:\n%s", logged)
+	}
+
+	// 3. The runner is the dag.md target: the same run through bashy dag,
+	// sealed, from the checkout root. The container's exit status is not
+	// bashy dag's (always 1 on failure); it is written to the status file,
+	// and run.sh returns it.
+	_ = os.Remove(ociLog)
+	statusFile := filepath.Join(tmp, "status")
+	dagCmd := exec.Command(bashyBin(t), "dag", "--quiet", "--no-journal", "image-run", "RUN_SRC="+srcDir, "RUN_CMD=exit 23")
+	dagCmd.Dir = repoRoot(t)
+	dagCmd.Env = append(os.Environ(),
+		"BASHY_BUILD_LOCK="+lockFile,
+		"BASHY_OCI="+stubOCI,
+		"FAKE_OCI_LOG="+ociLog,
+		"FAKE_OCI_DIGEST="+wantDigest,
+		"FAKE_OCI_RUN_STATUS=23",
+		"BASHY_BUILD_OFFLINE=1",
+		"BASHY_BUILD_CPUS=3",
+		"BASHY_BUILD_STATUS_FILE="+statusFile,
+	)
+	if out, err := dagCmd.CombinedOutput(); err == nil {
+		t.Fatalf("bashy dag image-run hid the container's failure:\n%s", out)
+	}
+	if got, err := os.ReadFile(statusFile); err != nil || strings.TrimSpace(string(got)) != "23" {
+		t.Fatalf("status file = %q, %v; want 23", got, err)
+	}
+	logged, err = os.ReadFile(ociLog)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"run --rm --init --pull=never",
+		"/src:/work:U -w /work -e BASHY_BUILD_RUN=1",
+		"--network=none -e BASHY_OFFLINE=1 -e GOTOOLCHAIN=local -e GOPROXY=off",
+		"--cpus 3 -e GOFLAGS=-p=3",
+		"--entrypoint /bin/sh localhost/bashy-build:v1.0.0-test-go1.27.4-aaaaaaaaaaaa -c",
+		"&& exit 23",
+	} {
+		if !strings.Contains(string(logged), want) {
+			t.Fatalf("oci log missing %q:\n%s", want, logged)
+		}
+	}
+	shCmd := exec.Command("/bin/sh", "run.sh", srcDir, "--", "exit 23")
+	shCmd.Env = append(os.Environ(),
+		"BASHY_BUILD_LOCK="+lockFile,
+		"BASHY_OCI="+stubOCI,
+		"FAKE_OCI_LOG="+ociLog,
+		"FAKE_OCI_DIGEST="+wantDigest,
+		"FAKE_OCI_RUN_STATUS=23",
+	)
+	var exit *exec.ExitError
+	if out, err := shCmd.CombinedOutput(); !errors.As(err, &exit) || exit.ExitCode() != 23 {
+		t.Fatalf("run.sh returned %v, want the container's exit status 23:\n%s", err, out)
+	}
+
+	// 4. Usage: both operands are required.
+	usageCmd := exec.Command(bashyBin(t), "dag", "--quiet", "--no-journal", "image-run", "RUN_SRC="+srcDir)
+	usageCmd.Dir = repoRoot(t)
+	usageCmd.Env = append(os.Environ(), "BASHY_BUILD_LOCK="+lockFile, "BASHY_OCI="+stubOCI, "FAKE_OCI_LOG="+ociLog, "RUN_CMD=")
+	if out, err := usageCmd.CombinedOutput(); err == nil || !strings.Contains(string(out), "usage: bashy dag image-run") {
+		t.Fatalf("image-run without RUN_CMD: %v\n%s", err, out)
+	}
+}
+
+// bashyBin is the bashy that runs the dag targets under test: the release
+// drivers are dag.md targets, so the tests need the product on PATH (as the
+// script drivers they replace did).
+func bashyBin(t *testing.T) string {
+	t.Helper()
+	path, err := exec.LookPath("bashy")
+	if err != nil {
+		t.Fatalf("bashy is required on PATH to run the dag.md release targets: %v", err)
+	}
+	return path
+}
+
+func repoRoot(t *testing.T) string {
+	t.Helper()
+	root, err := filepath.Abs("../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return root
+}
+
+// dagTarget returns the text of one dag.md target, heading to next heading.
+func dagTarget(t *testing.T, name string) string {
+	t.Helper()
+	data, err := os.ReadFile("../../dag.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, rest, ok := strings.Cut(string(data), "\n### "+name+"\n")
+	if !ok {
+		t.Fatalf("dag.md has no target %s", name)
+	}
+	body, _, _ := strings.Cut(rest, "\n### ")
+	return body
 }
 
 func makeFakeGoTarball(t *testing.T, version string) ([]byte, string) {
@@ -325,11 +426,28 @@ esac
 		t.Fatal(err)
 	}
 
+	// The stand-in container runs the roll's in-image script with the host
+	// shell; where the host has no sha256sum (macOS), bashy's own serves, as
+	// it does in the image.
+	rollEnv := os.Environ()
+	if _, err := exec.LookPath("sha256sum"); err != nil {
+		shim := filepath.Join(tmp, "shim")
+		if err := os.MkdirAll(shim, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(shim, "sha256sum"), []byte("#!/bin/sh\nexec "+bashyBin(t)+" sha256sum \"$@\"\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		rollEnv = append(rollEnv, "PATH="+shim+string(os.PathListSeparator)+os.Getenv("PATH"))
+	}
+	rollCtx := filepath.Join(tmp, "roll-ctx")
+	rollEnv = append(rollEnv, "BASHY_BUILD_CTX="+rollCtx)
+
 	// 1. Tampered checksum in image.lock must fail closed during R1 toolchain staging.
 	badLock := filepath.Join(tmp, "bad.lock")
 	writeLock(badLock, strings.Repeat("f", 64), strings.Repeat("f", 64))
 	badCmd := exec.Command("/bin/sh", "build.sh", "roll", "v1.0.0-rc.40", sources)
-	badCmd.Env = append(os.Environ(),
+	badCmd.Env = append(rollEnv,
 		"BASHY_BUILD_PREFLIGHT="+preflight,
 		"BASHY_BUILD_LOCK="+badLock,
 		"BASHY_OCI="+stubOCI,
@@ -337,15 +455,15 @@ esac
 		"BASHY_ZIG_DL_BASE=file://"+dlDir,
 		"BASHY_GO_ARCH=amd64",
 	)
-	if out, err := badCmd.CombinedOutput(); err == nil {
-		t.Fatalf("expected checksum mismatch to fail roll, got success:\n%s", out)
+	if out, err := badCmd.CombinedOutput(); err == nil || !strings.Contains(string(out), "sha256") {
+		t.Fatalf("expected checksum mismatch to fail roll, got: %v\n%s", err, out)
 	}
 
 	// 2. Valid checksum stages go1.27.4, runs self-build with GOWORK=off, and prints new lock values.
 	goodLock := filepath.Join(tmp, "good.lock")
 	writeLock(goodLock, sumHex, sumHex)
 	goodCmd := exec.Command("/bin/sh", "build.sh", "roll", "v1.0.0-rc.40", sources)
-	goodCmd.Env = append(os.Environ(),
+	goodCmd.Env = append(rollEnv,
 		"BASHY_BUILD_PREFLIGHT="+preflight,
 		"BASHY_BUILD_LOCK="+goodLock,
 		"BASHY_OCI="+stubOCI,
@@ -353,9 +471,33 @@ esac
 		"BASHY_ZIG_DL_BASE=file://"+dlDir,
 		"BASHY_GO_ARCH=amd64",
 	)
-	out, err := goodCmd.CombinedOutput()
+	var stderr bytes.Buffer
+	goodCmd.Stderr = &stderr
+	out, err := goodCmd.Output()
 	if err != nil {
-		t.Fatalf("build.sh roll failed: %v\n%s", err, out)
+		t.Fatalf("build.sh roll failed: %v\n%s\n%s", err, out, stderr.String())
+	}
+	// stdout is the lock values and nothing else: every line is a comment
+	// or key=value, so the output can be committed as it is.
+	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+		if !strings.HasPrefix(line, "#") && !strings.Contains(line, "=") {
+			t.Fatalf("roll printed %q on stdout; only lock values belong there:\n%s", line, out)
+		}
+	}
+	// The steps announce themselves in order.
+	last := -1
+	for _, step := range rollSteps {
+		at := strings.Index(stderr.String(), "\n"+step+": ")
+		if step == rollSteps[0] {
+			at = strings.Index(stderr.String(), step+": ")
+		}
+		if at <= last {
+			t.Fatalf("step %s did not run in order:\n%s", step, stderr.String())
+		}
+		last = at
+	}
+	if _, err := os.Stat(rollCtx); !os.IsNotExist(err) {
+		t.Fatalf("a finished roll left its build context behind: %v", err)
 	}
 	kv := parseKeyValues(t, string(out))
 	if kv["bashy_version"] != "v1.0.0-rc.40" {
@@ -369,6 +511,186 @@ esac
 	}
 	if kv["source_bashy_commit"] != "1111111111111111111111111111111111111111" {
 		t.Fatalf("source_bashy_commit = %q", kv["source_bashy_commit"])
+	}
+	if want := "localhost/bashy-build:v1.0.0-rc.37-go1.27.2-111111111111@" + prevDigest; kv["built_with_digest"] != want {
+		t.Fatalf("built_with_digest = %q, want %q", kv["built_with_digest"], want)
+	}
+	if kv["base_digest"] != baseDigest || kv["image_digest"] != newDigest {
+		t.Fatalf("digests = %q, %q", kv["base_digest"], kv["image_digest"])
+	}
+	// The previous image compiled the payload the lock names, stamped with
+	// the version and the short commit from commits.txt.
+	payload := sha256.Sum256([]byte("#!/bin/sh\necho built-bashy-v1.0.0-rc.40-1111111\n"))
+	if kv["bashy_sha256"] != hex.EncodeToString(payload[:]) {
+		t.Fatalf("bashy_sha256 = %q is not the binary the previous image built", kv["bashy_sha256"])
+	}
+}
+
+// rollSteps is the rolling chain in the order `bashy dag roll` runs it.
+var rollSteps = []string{"roll-args", "roll-preflight", "roll-payload", "roll-rootfs", "roll-toolchains", "roll-images", "roll-smoke", "roll-lock", "roll"}
+
+// A dry run prints the planned steps in order and starts nothing: no
+// preflight, no engine, no build context.
+func TestRollDryRunPrintsThePlannedSteps(t *testing.T) {
+	tmp := t.TempDir()
+	marker := filepath.Join(tmp, "ran")
+	tool := filepath.Join(tmp, "tool")
+	if err := os.WriteFile(tool, []byte("#!/bin/sh\n: > \""+marker+"\"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	ctx := filepath.Join(tmp, "ctx")
+	for _, tc := range []struct {
+		goal  string
+		args  []string
+		steps []string
+	}{
+		{"roll", []string{"VERSION=v1.0.0-test", "SOURCES=" + tmp}, rollSteps},
+		{"roll-seed", []string{"VERSION=v1.0.0-test", "BINARY=" + tool}, append(slices.Clone(rollSteps[:len(rollSteps)-1]), "roll-seed")},
+		{"dist", nil, []string{"dist"}},
+		{"receipt", nil, []string{"receipt-frozen", "receipt-siblings", "receipt-license", "receipt-govulncheck", "receipt"}},
+	} {
+		t.Run(tc.goal, func(t *testing.T) {
+			cmd := exec.Command(bashyBin(t), append([]string{"dag", "--dry-run", tc.goal}, tc.args...)...)
+			cmd.Dir = repoRoot(t)
+			cmd.Env = append(os.Environ(), "BASHY_OCI="+tool, "BASHY_BUILD_PREFLIGHT="+tool, "BASHY_BUILD_CTX="+ctx, "DIST_SOURCE_ROOT="+tmp)
+			out, err := cmd.CombinedOutput()
+			if err != nil {
+				t.Fatalf("dry run failed: %v\n%s", err, out)
+			}
+			plan := string(out)
+			last := -1
+			for number, step := range tc.steps {
+				// " 3. run        roll-payload   …" then "$ echo 'roll-payload: …"
+				at := strings.Index(plan, fmt.Sprintf("%2d. run        %s ", number+1, step))
+				if at <= last || !strings.Contains(plan[at:], "$ echo '"+step+": ") {
+					t.Fatalf("plan does not list step %d %s with what it does:\n%s", number+1, step, plan)
+				}
+				last = at
+			}
+			if !strings.Contains(plan, fmt.Sprintf("%d target(s), running nothing", len(tc.steps))) {
+				t.Fatalf("plan is not exactly the %d steps:\n%s", len(tc.steps), plan)
+			}
+			for _, path := range []string{marker, ctx} {
+				if _, err := os.Stat(path); !os.IsNotExist(err) {
+					t.Fatalf("the dry run touched %s: %v", path, err)
+				}
+			}
+		})
+	}
+}
+
+// `bashy dag --list` shows every release target.
+func TestDagListsReleaseTargets(t *testing.T) {
+	cmd := exec.Command(bashyBin(t), "dag", "--list")
+	cmd.Dir = repoRoot(t)
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("bashy dag --list: %v", err)
+	}
+	listed := map[string]bool{}
+	for _, line := range strings.Split(string(out), "\n") {
+		if fields := strings.Fields(line); len(fields) > 0 && !strings.HasPrefix(line, " ") {
+			listed[fields[0]] = true
+		}
+	}
+	for _, target := range append([]string{"image-run", "roll-seed", "dist", "dist-image", "dist-plan",
+		"receipt-frozen", "receipt-siblings", "receipt-license", "receipt-govulncheck", "receipt"}, rollSteps...) {
+		if !listed[target] {
+			t.Errorf("bashy dag --list does not show %s", target)
+		}
+	}
+}
+
+// The rolling chain refuses a goal that does not match its operands, and a
+// seed never runs the preflight or the in-image compile.
+func TestRollSeedPackagesReleasedBinary(t *testing.T) {
+	tmp := t.TempDir()
+	binary := filepath.Join(tmp, "released-bashy")
+	if err := os.WriteFile(binary, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	payload := []byte("pinned-archive")
+	sum := sha256.Sum256(payload)
+	archive := filepath.Join(tmp, "archive")
+	if err := os.WriteFile(archive, payload, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	lock := filepath.Join(tmp, "image.lock")
+	lockBody := fmt.Sprintf("bashy_version=v1.0.0-old\ngo_version=1.27.4\ngo_sha256_amd64=%[1]x\ngo_sha256_arm64=%[1]x\nzig_version=0.16.0\nzig_sha256_amd64=%[1]x\nimage=localhost/bashy-build:old\nimage_digest=sha256:old\n", sum)
+	if err := os.WriteFile(lock, []byte(lockBody), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	log := filepath.Join(tmp, "oci.log")
+	engine := filepath.Join(tmp, "engine")
+	if err := os.WriteFile(engine, []byte("#!/bin/sh\nprintf '%s\\n' \"$*\" >> \""+log+"\"\ncase \"$1 ${2-}\" in 'image inspect') echo sha256:feedfacecafe0000 ;; esac\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	ctx := filepath.Join(tmp, "ctx")
+	env := append(os.Environ(), "BASHY_BUILD_LOCK="+lock, "BASHY_OCI="+engine, "BASHY_BUILD_CTX="+ctx, "BASHY_GO_ARCH=amd64",
+		"BASHY_IMAGE_GO_TARBALL="+archive, "BASHY_ZIG_TARBALL="+archive, "BASHY_OFFLINE=1", "BASHY_BUILD_OFFLINE=",
+		"BASHY_BUILD_PREFLIGHT="+filepath.Join(tmp, "missing"), "BASHY_GO_TARBALL=", "BASHY_GO_DL_BASE=", "BASHY_ZIG_DL_BASE=")
+
+	cmd := exec.Command("/bin/sh", "build.sh", "seed", "v1.0.0-seed", binary)
+	cmd.Env = env
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("seed failed: %v\n%s\n%s", err, out, stderr.String())
+	}
+	kv := parseKeyValues(t, string(out))
+	released := sha256.Sum256([]byte("#!/bin/sh\nexit 0\n"))
+	want := map[string]string{
+		"bashy_version":     "v1.0.0-seed",
+		"bashy_sha256":      hex.EncodeToString(released[:]),
+		"previous_version":  "",
+		"built_with_digest": "released-binary:sha256:" + hex.EncodeToString(released[:]),
+		"base_image":        "localhost/bashy-base:v1.0.0-seed",
+		"image":             "localhost/bashy-build:v1.0.0-seed-go1.27.4-feedfacecafe",
+		"image_digest":      "sha256:feedfacecafe0000",
+	}
+	for key, value := range want {
+		if kv[key] != value {
+			t.Errorf("%s = %q, want %q", key, kv[key], value)
+		}
+	}
+	logged, err := os.ReadFile(log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Sealed: both image builds and the smoke run have no network, and the
+	// previous image is never started (a seed compiles nothing).
+	for _, wantLine := range []string{
+		"build --pull=never --network=none -t localhost/bashy-base:v1.0.0-seed --build-arg VERSION=v1.0.0-seed",
+		"build --pull=never --network=none -t localhost/bashy-build:v1.0.0-seed-go1.27.4 -f ",
+		"--build-arg BASE_IMAGE=localhost/bashy-base:v1.0.0-seed@sha256:feedfacecafe0000",
+		"tag localhost/bashy-build:v1.0.0-seed-go1.27.4 localhost/bashy-build:v1.0.0-seed-go1.27.4-feedfacecafe",
+		"run --rm --network=none localhost/bashy-build:v1.0.0-seed-go1.27.4@sha256:feedfacecafe0000 -c",
+	} {
+		if !strings.Contains(string(logged), wantLine) {
+			t.Errorf("engine log missing %q:\n%s", wantLine, logged)
+		}
+	}
+	if strings.Contains(string(logged), "--entrypoint") || strings.Contains(string(logged), "localhost/bashy-build:old") {
+		t.Errorf("a seed started the previous image:\n%s", logged)
+	}
+
+	// A goal that does not match its operands fails, and says which to use.
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"roll", "VERSION=v1.0.0-seed", "BINARY=" + binary}, "roll needs SOURCES=DIR"},
+		{[]string{"roll", "VERSION=v1.0.0-seed", "BINARY=" + binary, "SOURCES=" + tmp}, "usage: bashy dag roll VERSION="},
+		{[]string{"roll", "SOURCES=" + tmp}, "usage: bashy dag roll VERSION="},
+		{[]string{"roll-seed", "VERSION=v1.0.0-seed", "BINARY=" + filepath.Join(tmp, "absent")}, "no executable"},
+	} {
+		cmd := exec.Command(bashyBin(t), append([]string{"dag", "--quiet", "--no-journal"}, tc.args...)...)
+		cmd.Dir = repoRoot(t)
+		cmd.Env = append(env, "VERSION=", "SOURCES=", "BINARY=")
+		if out, err := cmd.CombinedOutput(); err == nil || !strings.Contains(string(out), tc.want) {
+			t.Errorf("bashy dag %v: %v, want %q in:\n%s", tc.args, err, tc.want, out)
+		}
 	}
 }
 
@@ -389,14 +711,15 @@ func TestReleaseDriversBlockOnPreflightFailure(t *testing.T) {
 		mode string
 		args []string
 	}{
-		{"roll", []string{"build.sh", "roll", "v1.0.0-test", tmp}},
-		{"dist", []string{"../../scripts/dist.sh"}},
-		{"gate", []string{"run.sh", tmp, "--", "echo gate started"}},
+		{"roll", []string{"dag", "--quiet", "--no-journal", "roll", "VERSION=v1.0.0-test", "SOURCES=" + tmp}},
+		{"dist", []string{"dag", "--quiet", "--no-journal", "dist"}},
+		{"gate", []string{"dag", "--quiet", "--no-journal", "image-run", "RUN_SRC=" + tmp, "RUN_CMD=echo gate started"}},
 	} {
 		t.Run(tc.mode, func(t *testing.T) {
-			cmd := exec.Command("/bin/sh", tc.args...)
+			cmd := exec.Command(bashyBin(t), tc.args...)
+			cmd.Dir = repoRoot(t)
 			cmd.Env = append(os.Environ(),
-				"BASHY=/bin/sh",
+				"BASHY_BUILD_CTX="+filepath.Join(tmp, "ctx"),
 				"BASHY_BUILD_PREFLIGHT="+preflight,
 				"BASHY_BUILD_PREFLIGHT_MODE="+tc.mode,
 				"BASHY_OCI="+engine,
@@ -425,12 +748,13 @@ func TestReleaseDriversRequirePreflightByDefault(t *testing.T) {
 		name string
 		args []string
 	}{
-		{"dist", []string{"../../scripts/dist.sh"}},
-		{"roll", []string{"build.sh", "roll", "v1.0.0-test", dir}},
+		{"dist", []string{"dag", "--quiet", "--no-journal", "dist"}},
+		{"roll", []string{"dag", "--quiet", "--no-journal", "roll", "VERSION=v1.0.0-test", "SOURCES=" + dir}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			cmd := exec.Command("/bin/sh", tc.args...)
-			cmd.Env = append(os.Environ(), "BASHY=/bin/sh", "BASHY_OCI="+engine, "DIST_SOURCE_ROOT="+dir, "DIST_STAGE=all", "BASHY_BUILD_RUN=0",
+			cmd := exec.Command(bashyBin(t), tc.args...)
+			cmd.Dir = repoRoot(t)
+			cmd.Env = append(os.Environ(), "BASHY_BUILD_CTX="+filepath.Join(dir, "ctx"), "BASHY_OCI="+engine, "DIST_SOURCE_ROOT="+dir, "DIST_STAGE=all", "BASHY_BUILD_RUN=0",
 				"BASHY_BUILD_PREFLIGHT_MODE=", "BASHY_BUILD_PREFLIGHT="+filepath.Join(dir, "missing"),
 				"BASHY_GO_TARBALL=", "BASHY_IMAGE_GO_TARBALL=", "BASHY_GO_DL_BASE=")
 			output, err := cmd.CombinedOutput()
@@ -451,12 +775,13 @@ func TestReleaseDriversLogEmergencyPreflightBypass(t *testing.T) {
 		name, warning string
 		args          []string
 	}{
-		{"dist", "preflight disabled for dist", []string{"../../scripts/dist.sh"}},
-		{"roll", "preflight disabled for roll", []string{"build.sh", "roll", "v1.0.0-test", dir}},
+		{"dist", "preflight disabled for dist", []string{"dag", "--quiet", "--no-journal", "dist"}},
+		{"roll", "preflight disabled for roll", []string{"dag", "--quiet", "--no-journal", "roll", "VERSION=v1.0.0-test", "SOURCES=" + dir}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			cmd := exec.Command("/bin/sh", tc.args...)
-			cmd.Env = append(os.Environ(), "BASHY=/bin/sh", "BASHY_OCI="+engine, "DIST_SOURCE_ROOT="+dir, "DIST_STAGE=all", "BASHY_BUILD_RUN=0",
+			cmd := exec.Command(bashyBin(t), tc.args...)
+			cmd.Dir = repoRoot(t)
+			cmd.Env = append(os.Environ(), "BASHY_BUILD_CTX="+filepath.Join(dir, "ctx"), "BASHY_OCI="+engine, "DIST_SOURCE_ROOT="+dir, "DIST_STAGE=all", "BASHY_BUILD_RUN=0",
 				"BASHY_BUILD_PREFLIGHT_MODE=", "BASHY_BUILD_PREFLIGHT=off",
 				"BASHY_GO_TARBALL=", "BASHY_IMAGE_GO_TARBALL=", "BASHY_GO_DL_BASE=")
 			output, err := cmd.CombinedOutput()
@@ -488,22 +813,235 @@ func TestFixedPointPreflightRemainsCallerSelected(t *testing.T) {
 // The release glue is Go (tools/release), so the image carries no Python:
 // nothing pins, fetches, unpacks or probes one (Sprint 850, ID.3).
 func TestBuildImageCarriesNoPython(t *testing.T) {
+	sources := map[string]string{}
 	for _, name := range []string{"image.lock", "Containerfile", "Containerfile.base", "build.sh", "run.sh"} {
 		data, err := os.ReadFile(name)
 		if err != nil {
 			t.Fatalf("read %s: %v", name, err)
 		}
-		for number, line := range strings.Split(string(data), "\n") {
+		sources[name] = string(data)
+	}
+	for _, target := range releaseTargets {
+		sources["dag.md#"+target] = dagTarget(t, target)
+	}
+	for name, text := range sources {
+		for number, line := range strings.Split(text, "\n") {
 			if strings.Contains(strings.ToLower(line), "python") {
 				t.Errorf("%s:%d still names Python: %s", name, number+1, strings.TrimSpace(line))
 			}
 		}
 	}
-	dist, err := os.ReadFile("../../scripts/dist.sh")
+	if !strings.Contains(dagTarget(t, "dist-image"), `scripts/go-tool.sh release dist `) {
+		t.Fatal("dag.md dist-image does not run the Go dist driver")
+	}
+}
+
+// releaseTargets are the dag.md targets of the self-build path.
+var releaseTargets = append([]string{"image-run", "roll-seed", "dist", "dist-image", "dist-plan",
+	"receipt-frozen", "receipt-siblings", "receipt-license", "receipt-govulncheck", "receipt"}, rollSteps...)
+
+// The self-build path is dag.md targets in Bash#, run by bashy dag: no
+// script chain. The two remaining scripts only forward to their target, and
+// the scripts the targets replaced are gone.
+func TestSelfBuildPathIsBashSharpDagTargets(t *testing.T) {
+	for _, target := range releaseTargets {
+		text := dagTarget(t, target)
+		if !strings.Contains(text, "\n```bsh\n") {
+			t.Errorf("dag.md target %s is not a Bash# (```bsh) body", target)
+		}
+		for _, script := range []string{"run.sh", "build.sh", "dist.sh", "local-release-gate.sh"} {
+			_, body, _ := strings.Cut(text, "\n```bsh\n")
+			if strings.Contains(body, "/"+script) {
+				t.Errorf("dag.md target %s still calls %s", target, script)
+			}
+		}
+	}
+	for _, removed := range []string{"../../scripts/dist.sh", "../../scripts/local-release-gate.sh"} {
+		if _, err := os.Stat(removed); !os.IsNotExist(err) {
+			t.Errorf("%s is replaced by a dag.md target and must not come back: %v", removed, err)
+		}
+	}
+	for name, target := range map[string]string{"run.sh": "image-run", "build.sh": "roll"} {
+		data, err := os.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var code int
+		for _, line := range strings.Split(string(data), "\n") {
+			if line = strings.TrimSpace(line); line != "" && !strings.HasPrefix(line, "#") {
+				code++
+			}
+		}
+		if code > 14 || !strings.Contains(string(data), "dag --quiet --no-journal -f") || !strings.Contains(string(data), target) {
+			t.Errorf("%s is not a thin caller of bashy dag %s (%d lines of code)", name, target, code)
+		}
+	}
+}
+
+// fakeCheckout is a directory holding stand-ins for the scripts a target
+// calls, and the repo's dag.md; each script appends its name, arguments and
+// the named environment to a log.
+func fakeCheckout(t *testing.T, log string, env []string, scripts ...string) string {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "scripts"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// The checkout's own task file, as a target that re-enters bashy dag finds it.
+	if err := os.Symlink(filepath.Join(repoRoot(t), "dag.md"), filepath.Join(dir, "dag.md")); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range scripts {
+		body := "printf '%s' \"" + name + " $*\" >> \"" + log + "\"\n"
+		for _, key := range env {
+			body += "printf ' %s' \"" + key + "=${" + key + "-}\" >> \"" + log + "\"\n"
+		}
+		body += "echo >> \"" + log + "\"\n"
+		if err := os.WriteFile(filepath.Join(dir, "scripts", name), []byte(body), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return dir
+}
+
+func dagIn(t *testing.T, dir string, env []string, args ...string) (string, error) {
+	t.Helper()
+	cmd := exec.Command(bashyBin(t), append([]string{"dag", "--quiet", "--no-journal", "-f", filepath.Join(repoRoot(t), "dag.md")}, args...)...)
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), env...)
+	out, err := cmd.CombinedOutput()
+	return string(out), err
+}
+
+// dist-image is the in-image half of dist: it hands DIST_SOURCE_ROOT's
+// inputs to the Go release driver, one side of the signing handoff per
+// DIST_STAGE, and refuses to run anywhere but the build-image runner.
+func TestDistImageRunsTheGoDriver(t *testing.T) {
+	log := filepath.Join(t.TempDir(), "log")
+	checkout := fakeCheckout(t, log, nil, "go-tool.sh")
+	root := t.TempDir()
+	clear := []string{"DIST_SOURCE_ROOT=" + root, "DIST_STAGE=", "DIST_ARGS=", "BASHY_BUILD_RUN=1"}
+
+	if out, err := dagIn(t, checkout, clear, "dist-image"); err == nil || !strings.Contains(out, "dist-inputs.json missing") {
+		t.Fatalf("missing inputs: %v\n%s", err, out)
+	}
+	if err := os.WriteFile(filepath.Join(root, "dist-inputs.json"), []byte("{}"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := dagIn(t, checkout, append(clear, "BASHY_BUILD_RUN="), "dist-image"); err == nil || !strings.Contains(out, "inside the locked image") {
+		t.Fatalf("dist-image ran outside the image runner: %v\n%s", err, out)
+	}
+	if out, err := dagIn(t, checkout, append(clear, "DIST_STAGE=sign"), "dist-image"); err == nil || !strings.Contains(out, "DIST_STAGE must be all, build, or package") {
+		t.Fatalf("bad stage: %v\n%s", err, out)
+	}
+	if _, err := os.Stat(log); !os.IsNotExist(err) {
+		t.Fatalf("a refused dist-image reached the driver: %v", err)
+	}
+	here, err := filepath.EvalSymlinks(checkout)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(dist), `scripts/go-tool.sh" release dist `) {
-		t.Fatal("scripts/dist.sh does not run the Go dist driver")
+	common := "go-tool.sh release dist --repo " + here + " --inputs " + root + "/dist-inputs.json"
+	for _, tc := range []struct {
+		env  []string
+		goal string
+		want string
+	}{
+		{nil, "dist-image", common},
+		{[]string{"DIST_STAGE=build"}, "dist-image", common + " --build-only"},
+		{[]string{"DIST_STAGE=package", "DIST_ARGS=--jobs 1 --budget-seconds 600"}, "dist-image", common + " --package-only --jobs 1 --budget-seconds 600"},
+		// Inside the image, `dist` is the same thing.
+		{[]string{"DIST_STAGE=build"}, "dist", common + " --build-only"},
+		{nil, "dist-plan", "go-tool.sh release dist --plan --inputs " + root + "/dist-inputs.json"},
+	} {
+		_ = os.Remove(log)
+		if out, err := dagIn(t, checkout, append(slices.Clone(clear), tc.env...), tc.goal); err != nil {
+			t.Fatalf("%s %v: %v\n%s", tc.goal, tc.env, err, out)
+		}
+		got, _ := os.ReadFile(log)
+		if strings.TrimSpace(string(got)) != tc.want {
+			t.Errorf("%s %v ran\n  %s\nwant\n  %s", tc.goal, tc.env, got, tc.want)
+		}
+	}
+
+	// On the host, a staged run is refused before anything starts.
+	for _, env := range [][]string{{"DIST_STAGE=build"}, {"DIST_ARGS=--build-only"}} {
+		out, err := dagIn(t, checkout, append(append(slices.Clone(clear), "BASHY_BUILD_RUN="), env...), "dist")
+		if err == nil || !strings.Contains(out, "inside the locked image") {
+			t.Errorf("host dist with %v: %v\n%s", env, err, out)
+		}
+	}
+}
+
+// receipt collects the local security receipt on a frozen tree inside the
+// image runner: siblings, the blocking license gate, govulncheck, then the
+// Go collector, each reporting under the receipt directory.
+func TestReceiptRunsTheGateStepsOnAFrozenTree(t *testing.T) {
+	git, err := exec.LookPath("git")
+	if err != nil {
+		t.Skip("git is not on PATH")
+	}
+	log := filepath.Join(t.TempDir(), "log")
+	checkout := fakeCheckout(t, log, []string{"GOWORK", "LICENSE_GATE_REPORT_ONLY", "LICENSE_GATE_OUT", "GOVULNCHECK_OUT"},
+		"resolve-pinned-siblings.sh", "verify-license-gate.sh", "govulncheck-release.sh", "go-tool.sh")
+	out := filepath.Join(t.TempDir(), "gate")
+	env := []string{"BASHY_BUILD_RUN=1", "BASHY_BUILD_IMAGE=localhost/bashy-build:test", "LOCAL_RELEASE_GATE_OUT=" + out,
+		"LOCAL_DIST_MANIFEST=" + filepath.Join(out, "absent.json")}
+
+	// Not a git checkout: the tree cannot be shown to be frozen.
+	if text, err := dagIn(t, checkout, env, "receipt"); err == nil || !strings.Contains(text, "cannot read the git status") {
+		t.Fatalf("receipt outside a git checkout: %v\n%s", err, text)
+	}
+	run := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command(git, append([]string{"-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false"}, args...)...)
+		cmd.Dir = checkout
+		if text, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, text)
+		}
+	}
+	run("init", "-q")
+	if text, err := dagIn(t, checkout, env, "receipt"); err == nil || !strings.Contains(text, "freeze and commit the source") {
+		t.Fatalf("receipt on an uncommitted tree: %v\n%s", err, text)
+	}
+	run("add", "-A")
+	run("commit", "-q", "-m", "frozen")
+	if text, err := dagIn(t, checkout, append(slices.Clone(env), "BASHY_BUILD_IMAGE="), "receipt"); err == nil || !strings.Contains(text, "requires the official build-image runner") {
+		t.Fatalf("receipt outside the image runner: %v\n%s", err, text)
+	}
+	if _, err := os.Stat(log); !os.IsNotExist(err) {
+		t.Fatalf("a refused receipt ran a gate step: %v", err)
+	}
+
+	collect := "go-tool.sh release evidence collect " + out + "/evidence.json --reports " + out + " --scope . --scope ../outpost --scope ../yoke"
+	steps := func(collect string) string {
+		return strings.Join([]string{
+			"resolve-pinned-siblings.sh  GOWORK=off LICENSE_GATE_REPORT_ONLY= LICENSE_GATE_OUT= GOVULNCHECK_OUT=",
+			"verify-license-gate.sh  GOWORK=off LICENSE_GATE_REPORT_ONLY=0 LICENSE_GATE_OUT=" + out + "/license GOVULNCHECK_OUT=",
+			"govulncheck-release.sh . ../outpost ../yoke GOWORK=off LICENSE_GATE_REPORT_ONLY= LICENSE_GATE_OUT= GOVULNCHECK_OUT=" + out + "/govulncheck",
+			collect + " GOWORK=off LICENSE_GATE_REPORT_ONLY= LICENSE_GATE_OUT= GOVULNCHECK_OUT=",
+		}, "\n")
+	}
+	clear := append(slices.Clone(env), "GOWORK=", "LICENSE_GATE_REPORT_ONLY=", "LICENSE_GATE_OUT=", "GOVULNCHECK_OUT=")
+	if text, err := dagIn(t, checkout, clear, "receipt"); err != nil {
+		t.Fatalf("receipt: %v\n%s", err, text)
+	}
+	got, _ := os.ReadFile(log)
+	if strings.TrimSpace(string(got)) != steps(collect) {
+		t.Fatalf("receipt ran\n%s\nwant\n%s", got, steps(collect))
+	}
+
+	// With a dist manifest, the receipt binds the distribution too.
+	manifest := filepath.Join(out, "release-assets.json")
+	if err := os.WriteFile(manifest, []byte("{}"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.Remove(log)
+	if text, err := dagIn(t, checkout, append(clear, "LOCAL_DIST_MANIFEST="+manifest), "receipt"); err != nil {
+		t.Fatalf("receipt with a dist manifest: %v\n%s", err, text)
+	}
+	got, _ = os.ReadFile(log)
+	if want := steps(collect + " --dist-manifest " + manifest); strings.TrimSpace(string(got)) != want {
+		t.Fatalf("receipt ran\n%s\nwant\n%s", got, want)
 	}
 }

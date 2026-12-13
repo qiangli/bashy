@@ -451,16 +451,57 @@ the host and no package manager runs (Sprint 227).
 Windows ARM64 retains the existing no-runner profile; other targets embed their
 own verified signed runner. Optional signing keeps the existing explicit unsigned
 status when credentials are absent. For native signing with credentials, run
-`DIST_STAGE=build`, sign the staged Darwin files using
-`scripts/sign-darwin-release.sh`, then `DIST_STAGE=package` inside the locked
-image; the original wall clock continues across this handoff. The signer writes
-`dist/metadata/signature-status/darwin-arm64.json`. Stage times and failure logs
-are retained. A five-minute result is established only by an actual candidate
-run and the separately measured upload handoff.
+`DIST_STAGE=build bashy dag dist-image`, sign the staged Darwin files using
+`scripts/sign-darwin-release.sh`, then `DIST_STAGE=package bashy dag dist-image`
+inside the locked image; the original wall clock continues across this handoff.
+The signer writes `dist/metadata/signature-status/darwin-arm64.json`. Stage times
+and failure logs are retained. A five-minute result is established only by an
+actual candidate run and the separately measured upload handoff.
+This is the host side: it runs the mandatory preflight (mode `dist`, through
+`image-run`) and then `dist-image` in the locked image. Inside the image it
+hands over to `dist-image`. Dry run: `bashy dag --dry-run dist`.
 Effects: exec, net, read, write
 
-```bash
-"${BASHY:-bashy}" scripts/dist.sh
+```bsh
+echo 'dist: preflight (dist), then dist-image in the locked image; inside the image, dist-image directly' >&2
+set -eu
+source_root=${DIST_SOURCE_ROOT:?set DIST_SOURCE_ROOT to the prepared immutable source root}
+if [[ ${BASHY_BUILD_RUN:-} == 1 ]]; then
+  "$BASHY" dag dist-image
+  exit
+fi
+[[ ${DIST_STAGE:-all} == all ]] || { echo "staged signing handoff must run inside the locked image" >&2; exit 2; }
+[[ -z ${DIST_ARGS:-} ]] || { echo "run staged build/package options inside the locked image" >&2; exit 2; }
+here=${BASHY_BUILD_HOME:-$PWD/tools/bashy-build}
+export BASHY_BUILD_CPUS=8
+export BASHY_BUILD_PREFLIGHT_MODE=dist
+BASHY_BUILD_HOME="$here" "$BASHY" dag --quiet --no-journal -f "$here/../../dag.md" image-run RUN_SRC="$source_root" RUN_CMD='cd /work/bashy && DIST_SOURCE_ROOT=/work /bashy dag dist-image'
+```
+
+### dist-image
+The in-image half of `dist`: the Go release driver (`tools/release`, built once
+and cached by `scripts/go-tool.sh`) builds and packages the candidate from
+`DIST_SOURCE_ROOT/dist-inputs.json`. `DIST_STAGE=build|package` selects one side
+of the signing handoff; `DIST_ARGS` passes extra driver options. Refuses to run
+outside the official build-image runner.
+Effects: exec, net, read, write
+
+```bsh
+# in image: tools/release dist builds and packages DIST_SOURCE_ROOT/dist-inputs.json
+set -eu
+source_root=${DIST_SOURCE_ROOT:?set DIST_SOURCE_ROOT to the prepared immutable source root}
+[[ ${BASHY_BUILD_RUN:-} == 1 ]] || { echo "dist-image runs inside the locked image; on the host run: bashy dag dist" >&2; exit 2; }
+[[ -f $source_root/dist-inputs.json ]] || { echo 'dist-inputs.json missing' >&2; exit 2; }
+stage_args=()
+case ${DIST_STAGE:-all} in
+  all) ;;
+  build) stage_args=(--build-only) ;;
+  package) stage_args=(--package-only) ;;
+  *) echo "DIST_STAGE must be all, build, or package" >&2; exit 2 ;;
+esac
+extra_args=()
+[[ -z ${DIST_ARGS:-} ]] || read -r -a extra_args <<< "$DIST_ARGS"
+"$BASHY" scripts/go-tool.sh release dist --repo "$PWD" --inputs "$source_root/dist-inputs.json" "${stage_args[@]}" "${extra_args[@]}"
 ```
 
 ### dist-plan
@@ -468,8 +509,611 @@ Inspect the immutable-source/platform/budget inputs without building or publishi
 (Builds and caches the Go release tool in bin/.tools on first use.)
 Effects: exec, read, write
 
-```bash
-"${BASHY:-bashy}" scripts/go-tool.sh release dist --plan --inputs "${DIST_SOURCE_ROOT:?}/dist-inputs.json"
+```bsh
+echo 'dist-plan: print the dist plan from DIST_SOURCE_ROOT/dist-inputs.json; builds nothing' >&2
+set -eu
+"$BASHY" scripts/go-tool.sh release dist --plan --inputs "${DIST_SOURCE_ROOT:?set DIST_SOURCE_ROOT to the prepared immutable source root}/dist-inputs.json"
+```
+
+### image-run
+The one entry point for builds and tests: run `RUN_CMD` in the official build
+image named by `tools/bashy-build/image.lock`, through `bashy oci`, with
+`RUN_SRC` mounted at /work (chowned to the image's unprivileged user).
+
+    bashy dag image-run RUN_SRC=DIR RUN_CMD='go test ./...'
+
+Go module and build caches live in a named volume on this runner and are reused
+by every run, so nothing is downloaded twice; the volume hides the image's cache
+directories, so each run creates them inside it first. The image is run by the
+lock's unique tag after its digest is verified: a mismatch never falls back to a
+pull. `BASHY_BUILD_PREFLIGHT_MODE=roll|dist|gate` makes the preflight mandatory
+(`BASHY_BUILD_PREFLIGHT` names the executable; `=off` is the logged emergency
+bypass). `BASHY_BUILD_OFFLINE=1` (or `BASHY_OFFLINE=1`) seals the run: no
+network, and Go resolves modules only from the preloaded cache.
+`BASHY_BUILD_CPUS=N` caps CPUs and parallel go packages. `bashy dag` reports any
+failure as status 1, so the container's own exit status is written to
+`BASHY_BUILD_STATUS_FILE` when that is set (`tools/bashy-build/run.sh` returns it).
+Effects: exec, net, read, write
+
+```bsh
+# verify the locked image digest, then: oci run … RUN_SRC:/work … RUN_CMD
+set -eu
+fail() { echo "bashy-build run: $*" >&2; exit 1; }
+here=${BASHY_BUILD_HOME:-$PWD/tools/bashy-build}
+lock=${BASHY_BUILD_LOCK:-$here/image.lock}
+[[ -f $lock ]] || fail "no image lock: $lock (run from the bashy checkout or set BASHY_BUILD_HOME)"
+lock_get() {
+  local key value
+  while IFS='=' read -r key value; do
+    if [[ $key == "$1" ]]; then printf '%s\n' "$value"; return 0; fi
+  done < "$lock"
+  return 0
+}
+[[ -n ${RUN_SRC:-} && -n ${RUN_CMD:-} ]] || fail "usage: bashy dag image-run RUN_SRC=DIR RUN_CMD='COMMAND...'"
+src=$(CDPATH= cd -P "$RUN_SRC" && pwd) || fail "no source directory: $RUN_SRC"
+
+preflight_mode=${BASHY_BUILD_PREFLIGHT_MODE:-}
+if [[ -n $preflight_mode ]]; then
+  if [[ ${BASHY_BUILD_PREFLIGHT:-} == off ]]; then
+    echo "bashy-build run: WARNING: preflight disabled for $preflight_mode by BASHY_BUILD_PREFLIGHT=off" >&2
+    preflight_mode=
+  else
+    preflight=${BASHY_BUILD_PREFLIGHT:-$here/../../bin/bashy-build-preflight}
+    [[ -x $preflight ]] || fail "missing preflight executable: $preflight (see tools/bashy-build/README.md)"
+    "$preflight" -mode "$preflight_mode" -repo "$here/../.." -lock "$lock" -source "$src" >&2
+  fi
+fi
+
+image=$(lock_get image)
+digest=$(lock_get image_digest)
+[[ -n $image ]] || fail "image.lock names no image"
+[[ -n $digest ]] || fail "image.lock names no image_digest"
+if [[ -n ${BASHY_OCI:-} ]]; then read -r -a oci <<< "$BASHY_OCI"; else oci=("$BASHY" oci); fi
+# Run by the lock's unique tag and verify its digest: a local image is not
+# reliably found by name@digest, and a mismatch must never fall back to a pull.
+ref=$image
+have=$("${oci[@]}" image inspect --format '{{.Digest}}' "$image" 2>/dev/null) ||
+  fail "the locked image $image is not on this runner; build it with: bashy dag roll"
+[[ $have == "$digest" ]] || fail "$image is $have, but the lock says $digest"
+volume=${BASHY_BUILD_CACHE_VOLUME:-bashy-build-cache}
+if ! "${oci[@]}" volume exists "$volume" 2>/dev/null; then
+  [[ -z $preflight_mode && ${BASHY_BUILD_CACHE_REQUIRED:-0} != 1 ]] ||
+    fail "preloaded cache volume disappeared: $volume"
+  "${oci[@]}" volume create "$volume" >/dev/null
+fi
+
+# --init: PID 1 is a real init that reaps orphans. Without it PID 1 is
+# bashy, killed grandchildren linger as zombies and look alive, and every
+# process-group kill test fails in the image (yoke agentpty, chat, cligw,
+# dag signal; passes with --init).
+#
+# podman-init starts its child with SIGTSTP, SIGTTIN and SIGTTOU blocked, and
+# a blocked mask is inherited across exec: bashy, like bash, keeps it and
+# every test process got it (a background terminal read then fails with EIO
+# instead of stopping; bashy internal/cli job-control tests failed). The
+# entrypoint shell (/bin/sh: bashy itself in the bashy-based image) forks
+# bashy rather than exec-ing it, because an exec keeps the blocked mask. Its
+# exit status is bashy's. Both go away when bashy reaps as PID 1 (Sprint 653 R9).
+run_args=(--rm --init --pull=never -v "$volume:/var/cache/bashy-build:U" -v "$src:/work:U" -w /work -e BASHY_BUILD_RUN=1)
+if [[ -n $preflight_mode ]]; then
+  run_args+=(-e "BASHY_BUILD_PREFLIGHT_MODE=$preflight_mode")
+fi
+if [[ ${BASHY_BUILD_OFFLINE:-0} == 1 || ${BASHY_OFFLINE:-0} == 1 ]]; then
+  # Sealed: no network, and Go must find every module in the preloaded cache
+  # (GOPROXY=off names a missing one instead of trying the network).
+  run_args+=(--network=none -e BASHY_OFFLINE=1 -e GOTOOLCHAIN=local -e GOPROXY=off)
+fi
+if [[ -n ${BASHY_ARTIFACTS_MOUNT:-} ]]; then
+  artifacts_abs=$(CDPATH= cd -P "$BASHY_ARTIFACTS_MOUNT" && pwd) || fail "no artifacts directory: $BASHY_ARTIFACTS_MOUNT"
+  run_args+=(-v "$artifacts_abs:/var/lib/bashy/artifacts:ro" -e BASHY_ARTIFACTS_DIR=/var/lib/bashy/artifacts)
+fi
+if [[ -n ${BASHY_GO_TARBALL:-} && -f ${BASHY_GO_TARBALL:-} ]]; then
+  tar_dir=$(CDPATH= cd -P "$(dirname "$BASHY_GO_TARBALL")" && pwd) || fail "no tarball directory: $BASHY_GO_TARBALL"
+  tar_abs="$tar_dir/$(basename "$BASHY_GO_TARBALL")"
+  run_args+=(-v "$tar_abs:/var/cache/bashy-go-tarball.tgz:ro" -e BASHY_GO_TARBALL=/var/cache/bashy-go-tarball.tgz)
+fi
+if [[ -n ${BASHY_BUILD_OUT:-} ]]; then
+  run_args+=(-v "$BASHY_BUILD_OUT:/out:U")
+fi
+if [[ -n ${BASHY_BUILD_CPUS:-} ]]; then
+  # One run is capped at N CPUs and N parallel go packages, so several runs
+  # can share a runner without starving each other.
+  run_args+=(--cpus "$BASHY_BUILD_CPUS" -e "GOFLAGS=-p=$BASHY_BUILD_CPUS")
+fi
+status=0
+"${oci[@]}" run "${run_args[@]}" --entrypoint /bin/sh "$ref" -c '/bashy -c "$1"' dash \
+  'mkdir -p "$GOMODCACHE" "$GOCACHE" "$GOTMPDIR" ${BASHY_ADAPTER_CACHE:+"$BASHY_ADAPTER_CACHE"} && '"$RUN_CMD" || status=$?
+[[ -z ${BASHY_BUILD_STATUS_FILE:-} ]] || printf '%s\n' "$status" > "$BASHY_BUILD_STATUS_FILE"
+exit "$status"
+```
+
+### roll-args
+First step of the rolling chain (`roll`, `roll-seed`): validate `VERSION` and
+`SOURCES` (a roll) or `BINARY` (a seed), read the pins from
+`tools/bashy-build/image.lock`, and stage them in a fresh build context
+(`BASHY_BUILD_CTX`, default `$TMPDIR/bashy-build-roll-VERSION`) that the later
+steps read. Starts no engine and downloads nothing.
+Effects: read, write
+
+```bsh
+echo 'roll-args: validate VERSION and SOURCES|BINARY, read image.lock, stage the build context' >&2
+set -eu
+fail() { echo "bashy-build build: $*" >&2; exit 1; }
+usage="usage: bashy dag roll VERSION=NEW_VERSION SOURCES=DIR | bashy dag roll-seed VERSION=VERSION BINARY=FILE"
+version=${VERSION:-}
+[[ -n $version ]] || fail "$usage"
+here=${BASHY_BUILD_HOME:-$PWD/tools/bashy-build}
+lock=${BASHY_BUILD_LOCK:-$here/image.lock}
+sources=
+binary=
+if [[ -n ${SOURCES:-} && -z ${BINARY:-} ]]; then
+  mode=roll
+  sources=$(CDPATH= cd -P "$SOURCES" && pwd) || fail "no sources: $SOURCES"
+elif [[ -n ${BINARY:-} && -z ${SOURCES:-} ]]; then
+  mode=seed
+  [[ -x $BINARY ]] || fail "no executable: $BINARY"
+  binary=$(CDPATH= cd -P "$(dirname "$BINARY")" && pwd)/$(basename "$BINARY")
+else
+  fail "$usage"
+fi
+[[ -f $lock ]] || fail "no image lock: $lock (run from the bashy checkout or set BASHY_BUILD_HOME)"
+lock_get() {
+  local key value
+  while IFS='=' read -r key value; do
+    if [[ $key == "$1" ]]; then printf '%s\n' "$value"; return 0; fi
+  done < "$lock"
+  return 0
+}
+# Sealed build: no network in any container (BASHY_BUILD_OFFLINE=1; the older
+# BASHY_OFFLINE=1 spelling still selects it). The host's own bashy is not
+# sealed by this switch: it stages the pre-seeded inputs.
+sealed=0
+if [[ ${BASHY_BUILD_OFFLINE:-0} == 1 || ${BASHY_OFFLINE:-0} == 1 ]]; then sealed=1; fi
+go_version=$(lock_get go_version)
+go_sha256_amd64=$(lock_get go_sha256_amd64)
+go_sha256_arm64=$(lock_get go_sha256_arm64)
+zig_version=$(lock_get zig_version)
+zig_sha256_amd64=$(lock_get zig_sha256_amd64)
+base_image=localhost/bashy-base:$version
+image=localhost/bashy-build:$version-go$go_version
+previous=
+previous_image=
+previous_digest=
+if [[ $mode == roll ]]; then
+  previous=$(lock_get bashy_version)
+  previous_image=$(lock_get image)
+  previous_digest=$(lock_get image_digest)
+fi
+tmp=${TMPDIR:-/tmp}
+ctx=${BASHY_BUILD_CTX:-${tmp%/}/bashy-build-roll-$version}
+rm -rf "$ctx"
+mkdir -p "$ctx"
+for name in mode version sources binary here lock sealed go_version go_sha256_amd64 go_sha256_arm64 \
+  zig_version zig_sha256_amd64 base_image image previous previous_image previous_digest; do
+  printf '%s=%q\n' "$name" "${!name}"
+done > "$ctx/env"
+echo "bashy-build build: $mode $version (context $ctx)" >&2
+```
+
+### roll-preflight
+A roll runs the release preflight (`bin/bashy-build-preflight -mode roll`) before
+any engine starts, and fails closed when the executable is missing or reports a
+failure. `BASHY_BUILD_PREFLIGHT` names an executable staged elsewhere;
+`BASHY_BUILD_PREFLIGHT=off` is the emergency bypass and prints a warning naming
+the skipped lane. A seed packages an already released binary: nothing to check.
+Requires: roll-args
+Effects: exec, read
+
+```bsh
+echo 'roll-preflight: roll: bin/bashy-build-preflight -mode roll (mandatory; BASHY_BUILD_PREFLIGHT=off warns and skips)' >&2
+set -eu
+fail() { echo "bashy-build build: $*" >&2; exit 1; }
+tmp=${TMPDIR:-/tmp}
+ctx=${BASHY_BUILD_CTX:-${tmp%/}/bashy-build-roll-${VERSION:?}}
+. "$ctx/env"
+if [[ $mode != roll ]]; then exit 0; fi
+if [[ ${BASHY_BUILD_PREFLIGHT:-} == off ]]; then
+  echo "bashy-build build: WARNING: preflight disabled for roll by BASHY_BUILD_PREFLIGHT=off" >&2
+else
+  preflight=${BASHY_BUILD_PREFLIGHT:-$here/../../bin/bashy-build-preflight}
+  [[ -x $preflight ]] || fail "missing preflight executable: $preflight (see tools/bashy-build/README.md)"
+  BASHY_BUILD_PREFLIGHT_MODE=roll "$preflight" -mode roll -repo "$here/../.." -lock "$lock" -source "$sources" >&2
+fi
+```
+
+### roll-payload
+The image's bashy. A seed copies the released `BINARY` as it shipped. A roll
+compiles the new version strictly upon the previous one: the previous release
+(the locked image's shell, through `image-run`) builds it with bashy's own
+`build-bashy-scratch` target (no make: `make` is shadowed by a stub that fails),
+the static scratch profile stamped with version and commit. Across a
+`go_version` bump the checksum-locked Go SDK is staged into the builder's tree
+cache first (`BASHY_GO_TARBALL`, a `file://` `BASHY_GO_DL_BASE`, or a download
+that a sealed build refuses).
+Requires: roll-preflight
+Effects: exec, net, read, write
+
+```bsh
+echo 'roll-payload: roll: the previous image runs `bashy dag build-bashy-scratch` on SOURCES/bashy; seed: copy BINARY' >&2
+set -eu
+fail() { echo "bashy-build build: $*" >&2; exit 1; }
+tmp=${TMPDIR:-/tmp}
+ctx=${BASHY_BUILD_CTX:-${tmp%/}/bashy-build-roll-${VERSION:?}}
+. "$ctx/env"
+sha256_file() { local out; out=$("$BASHY" sha256sum "$1"); printf '%s\n' "${out%% *}"; }
+mkdir -p "$ctx/rootfs"
+if [[ $mode == seed ]]; then
+  # The start of the chain: a released binary, packaged as it shipped.
+  cp "$binary" "$ctx/rootfs/bashy"
+  printf 'built_with=%q\n' "released-binary:sha256:$(sha256_file "$binary")" >> "$ctx/env"
+  exit 0
+fi
+[[ -n $previous_digest ]] || fail "the lock has no image_digest for $previous; seed or roll it first"
+build_id=
+if [[ -f $sources/commits.txt ]]; then
+  while IFS='=' read -r key value; do
+    if [[ $key == bashy_commit ]]; then build_id=${value:0:7}; break; fi
+  done < "$sources/commits.txt"
+fi
+if [[ -z ${BASHY_GO_TARBALL:-} ]]; then
+  case ${BASHY_GO_DL_BASE:-} in
+    file://*) BASHY_GO_TARBALL=${BASHY_IMAGE_GO_TARBALL:-${BASHY_GO_DL_BASE#file://}/go$go_version.linux-amd64.tar.gz} ;;
+    *) BASHY_GO_TARBALL=${BASHY_IMAGE_GO_TARBALL:-} ;;
+  esac
+  export BASHY_GO_TARBALL
+fi
+if [[ -n ${BASHY_GO_TARBALL:-} ]]; then
+  [[ -f $BASHY_GO_TARBALL ]] || fail "missing BASHY_GO_TARBALL: $BASHY_GO_TARBALL"
+  case "${BASHY_GO_ARCH:-$(uname -m)}" in
+    x86_64|amd64) want_go_sum=$go_sha256_amd64 ;;
+    aarch64|arm64) want_go_sum=$go_sha256_arm64 ;;
+    *) fail "unsupported arch ${BASHY_GO_ARCH:-$(uname -m)}" ;;
+  esac
+  got_go_sum=$(sha256_file "$BASHY_GO_TARBALL")
+  [[ $got_go_sum == "$want_go_sum" ]] || fail "BASHY_GO_TARBALL sha256 $got_go_sum != locked $want_go_sum"
+fi
+if [[ $sealed == 1 ]]; then export BASHY_BUILD_OFFLINE=1; fi
+# Released bashy never assumes GNU make to build itself: make is shadowed
+# by a stub that fails, so any make call in the self-build breaks loudly.
+# When rolling across a go_version bump, the previous release's image carries
+# the older Go SDK; stage the checksum-locked go_version SDK into binmgr's
+# tree cache so `bashy go` inside the builder uses the locked target SDK.
+go_dl_base=${BASHY_GO_DL_BASE:-https://go.dev/dl}
+BASHY_BUILD_HOME="$here" BASHY_BUILD_PREFLIGHT_MODE= BASHY_BUILD_CACHE_REQUIRED=1 "$BASHY" dag --quiet --no-journal -f "$here/../../dag.md" image-run RUN_SRC="$sources" RUN_CMD="set -eu
+mkdir -p /tmp/no-make
+printf '#!/bin/sh\necho bashy self-build must not call make >&2\nexit 127\n' > /tmp/no-make/make
+chmod +x /tmp/no-make/make
+cp /tmp/no-make/make /tmp/no-make/gmake
+# The image's own bin cache is root-owned; stage the target SDK in the
+# writable cache volume and point bashy's managed Go at it.
+bin_cache=\${BASHY_BIN_CACHE:-/var/cache/bashy/bin}
+if ! mkdir -p \"\$bin_cache/go\" 2>/dev/null || [ ! -w \"\$bin_cache/go\" ]; then
+  bin_cache=/var/cache/bashy-build/bin
+fi
+export BASHY_BIN_CACHE=\$bin_cache
+go_cache=\$BASHY_BIN_CACHE/go/$go_version
+if [ ! -x \"\$go_cache/go/bin/go\" ] || [ ! -f \"\$go_cache/.binmgr-tree-complete\" ]; then
+  case \"\$(uname -m)\" in
+    x86_64|amd64) arch=amd64; sum='$go_sha256_amd64' ;;
+    aarch64|arm64) arch=arm64; sum='$go_sha256_arm64' ;;
+    *) echo \"unsupported arch \$(uname -m)\" >&2; exit 1 ;;
+  esac
+  if [ -n \"\${BASHY_GO_TARBALL:-}\" ]; then
+    [ -f \"\$BASHY_GO_TARBALL\" ] || { echo \"missing BASHY_GO_TARBALL: \$BASHY_GO_TARBALL\" >&2; exit 1; }
+    echo \"\$sum  \$BASHY_GO_TARBALL\" | sha256sum -c - >/dev/null
+    rm -rf \"\$go_cache\"
+    mkdir -p \"\$go_cache\"
+    tar -C \"\$go_cache\" -xzf \"\$BASHY_GO_TARBALL\"
+    printf 'ok\n' > \"\$go_cache/.binmgr-tree-complete\"
+  elif [ \"\${BASHY_OFFLINE:-0}\" = \"1\" ]; then
+    echo \"bashy-build build: BASHY_OFFLINE=1 refuses network download from '$go_dl_base'; pre-seed \$go_cache or set BASHY_GO_TARBALL\" >&2
+    exit 1
+  else
+    bashy fetch -f -o /tmp/go-roll.tgz '$go_dl_base/go$go_version.linux-'\"\$arch\"'.tar.gz'
+    echo \"\$sum  /tmp/go-roll.tgz\" | sha256sum -c - >/dev/null
+    rm -rf \"\$go_cache\"
+    mkdir -p \"\$go_cache\"
+    tar -C \"\$go_cache\" -xzf /tmp/go-roll.tgz
+    rm -f /tmp/go-roll.tgz
+    printf 'ok\n' > \"\$go_cache/.binmgr-tree-complete\"
+  fi
+fi
+export BASHY_GO_VERSION='$go_version'
+export PATH=\"\$go_cache/go/bin:/tmp/no-make:\$PATH\"
+cd bashy
+GOWORK=off CGO_ENABLED=0 VERSION='$version' BUILD_ID='$build_id' BASHY_SCRATCH_ARTIFACT=bin/scratch/bashy-linux-image bashy dag build-bashy-scratch
+test -x bin/scratch/bashy-linux-image"
+cp "$sources/bashy/bin/scratch/bashy-linux-image" "$ctx/rootfs/bashy"
+printf 'built_with=%q\n' "$previous_image@$previous_digest" >> "$ctx/env"
+```
+
+### roll-rootfs
+Stage the `FROM scratch` root tree of `bashy-base`: bashy, `/bin/sh` linked to
+it, the builder user, and every command bashy ships for Linux linked as a
+program (bashy invoked as sh is the strict POSIX shell, which runs a regular
+built-in only when the name is also found on PATH). The list is bashy's own
+command atlas, read here on the host. No distribution image, no package manager
+(Sprint 227).
+Requires: roll-payload
+Effects: exec, read, write
+
+```bsh
+echo 'roll-rootfs: stage the FROM-scratch root tree: /bashy, /bin/sh, applet links, passwd, group' >&2
+set -eu
+fail() { echo "bashy-build build: $*" >&2; exit 1; }
+tmp=${TMPDIR:-/tmp}
+ctx=${BASHY_BUILD_CTX:-${tmp%/}/bashy-build-roll-${VERSION:?}}
+. "$ctx/env"
+mkdir -p "$ctx/rootfs/bin" "$ctx/rootfs/etc" "$ctx/rootfs/tmp" "$ctx/rootfs/opt/bashy/bin" "$ctx/rootfs/usr/bin" "$ctx/rootfs/usr/local/bin"
+ln -s /bashy "$ctx/rootfs/bin/sh"
+ln -s /bashy "$ctx/rootfs/opt/bashy/bin/sh"
+ln -s /bashy "$ctx/rootfs/usr/local/bin/bashy"
+ln -s /bashy "$ctx/rootfs/usr/bin/env"
+"$BASHY" commands --view shipped --os linux --json </dev/null \
+  | "$BASHY" jq -r '.commands[] | select(.dispatch_class == "coreutils" or .dispatch_class == "builtin") | .name' \
+  | while read -r applet; do
+      [[ -e $ctx/rootfs/opt/bashy/bin/$applet ]] || ln -s /bashy "$ctx/rootfs/opt/bashy/bin/$applet"
+    done
+[[ -L $ctx/rootfs/opt/bashy/bin/chmod && -L $ctx/rootfs/opt/bashy/bin/pwd ]] || fail "applet links were not staged (bashy commands --view shipped --os linux)"
+printf 'root:x:0:0:root:/root:/bin/sh\nbuilder:x:10001:10001:builder:/home/builder:/bin/sh\n' > "$ctx/rootfs/etc/passwd"
+printf 'root:x:0:\nbuilder:x:10001:\n' > "$ctx/rootfs/etc/group"
+cp "$here/Containerfile.base" "$ctx/Containerfile"
+```
+
+### roll-toolchains
+The build image's toolchains: Go and Zig, pinned in `image.lock`, downloaded
+once and verified here, so the image build itself fetches nothing. Pre-seeded
+tarballs (`BASHY_IMAGE_GO_TARBALL`, `BASHY_ZIG_TARBALL`) or `file://` mirrors
+(`BASHY_GO_DL_BASE`, `BASHY_ZIG_DL_BASE`) serve an offline run; a sealed build
+refuses to download.
+Requires: roll-rootfs
+Effects: exec, net, read, write
+
+```bsh
+echo 'roll-toolchains: fetch or copy the pinned Go and Zig archives and verify their SHA-256' >&2
+set -eu
+fail() { echo "bashy-build build: $*" >&2; exit 1; }
+tmp=${TMPDIR:-/tmp}
+ctx=${BASHY_BUILD_CTX:-${tmp%/}/bashy-build-roll-${VERSION:?}}
+. "$ctx/env"
+sha256_file() { local out; out=$("$BASHY" sha256sum "$1"); printf '%s\n' "${out%% *}"; }
+tctx=$ctx/toolchains
+mkdir -p "$tctx"
+cp "$here/Containerfile" "$tctx/Containerfile"
+fetch_pinned() { # URL SHA256 OUT [PRESEEDED]
+  local got
+  if [[ -n ${4:-} ]]; then
+    [[ -f $4 ]] || fail "missing pre-seeded tarball: $4"
+    cp "$4" "$3"
+  else
+    case $1 in
+      file://*) cp "${1#file://}" "$3" || fail "missing mirrored file: $1" ;;
+      *)
+        [[ $sealed != 1 ]] || fail "a sealed build refuses to download $1; pre-seed it (BASHY_IMAGE_GO_TARBALL / BASHY_ZIG_TARBALL) or point BASHY_GO_DL_BASE / BASHY_ZIG_DL_BASE at a file:// mirror"
+        "$BASHY" fetch --fail --timeout 15m --output "$3" "$1" || fail "download failed: $1 (check network access, or pre-seed the tarball)" ;;
+    esac
+  fi
+  got=$(sha256_file "$3")
+  [[ $got == "$2" ]] || fail "$1: sha256 $got, but image.lock pins $2"
+}
+case "${BASHY_GO_ARCH:-$(uname -m)}" in
+  x86_64|amd64) target_arch=amd64; go_sum=$go_sha256_amd64; zig_sum=$zig_sha256_amd64; zig_arch=x86_64 ;;
+  *) fail "the official build image is amd64: no pinned Zig for $(uname -m)" ;;
+esac
+image_go_base=${BASHY_GO_DL_BASE:-https://go.dev/dl}
+image_zig_base=${BASHY_ZIG_DL_BASE:-https://ziglang.org/download}
+fetch_pinned "$image_go_base/go$go_version.linux-$target_arch.tar.gz" "$go_sum" "$tctx/go.tar.gz" "${BASHY_IMAGE_GO_TARBALL:-}"
+fetch_pinned "$image_zig_base/$zig_version/zig-$zig_arch-linux-$zig_version.tar.xz" "$zig_sum" "$tctx/zig.tar.xz" "${BASHY_ZIG_TARBALL:-}"
+printf 'target_arch=%q\n' "$target_arch" >> "$ctx/env"
+```
+
+### roll-images
+Build `bashy-base:VERSION` from the staged root tree, then `bashy-build` on top
+of it by digest with the verified toolchains, and give the result a unique tag
+(a later build reuses the plain tag, and an untagged image cannot be found
+locally by name@digest, so the lock names the unique one). A sealed build passes
+`--pull=never --network=none`.
+Requires: roll-toolchains
+Effects: exec, read, write
+
+```bsh
+echo 'roll-images: oci build bashy-base:VERSION, then bashy-build on its digest; tag it uniquely' >&2
+set -eu
+fail() { echo "bashy-build build: $*" >&2; exit 1; }
+tmp=${TMPDIR:-/tmp}
+ctx=${BASHY_BUILD_CTX:-${tmp%/}/bashy-build-roll-${VERSION:?}}
+. "$ctx/env"
+if [[ -n ${BASHY_OCI:-} ]]; then read -r -a oci <<< "$BASHY_OCI"; else oci=("$BASHY" oci); fi
+build_flags=()
+if [[ $sealed == 1 ]]; then build_flags=(--pull=never --network=none); fi
+"${oci[@]}" build "${build_flags[@]}" -t "$base_image" \
+  --build-arg VERSION="$version" \
+  --build-arg BUILT_WITH="$built_with" \
+  "$ctx"
+base_digest=$("${oci[@]}" image inspect --format '{{.Digest}}' "$base_image")
+"${oci[@]}" build "${build_flags[@]}" -t "$image" -f "$ctx/toolchains/Containerfile" \
+  --build-arg BASE_IMAGE="$base_image@$base_digest" \
+  --build-arg GO_VERSION="$go_version" \
+  --build-arg GO_SHA256_AMD64="$go_sha256_amd64" \
+  --build-arg GO_SHA256_ARM64="$go_sha256_arm64" \
+  --build-arg ZIG_VERSION="$zig_version" \
+  --build-arg ZIG_SHA256_AMD64="$zig_sha256_amd64" \
+  --build-arg TARGETARCH="$target_arch" \
+  --build-arg IMAGE_ID="$image" \
+  "$ctx/toolchains"
+image_digest=$("${oci[@]}" image inspect --format '{{.Digest}}' "$image")
+short=${image_digest#sha256:}
+unique=$image-${short:0:12}
+"${oci[@]}" tag "$image" "$unique"
+printf '%s=%q\n' base_digest "$base_digest" image_digest "$image_digest" unique "$unique" >> "$ctx/env"
+```
+
+### roll-smoke
+Smoke the new build image by digest: it runs bashy as its shell and has the
+toolchain (Go, a C compiler) and the image identity.
+Requires: roll-images
+Effects: exec, read
+
+```bsh
+echo 'roll-smoke: oci run the new image by digest: bashy --version, go version, cc --version' >&2
+set -eu
+tmp=${TMPDIR:-/tmp}
+ctx=${BASHY_BUILD_CTX:-${tmp%/}/bashy-build-roll-${VERSION:?}}
+. "$ctx/env"
+if [[ -n ${BASHY_OCI:-} ]]; then read -r -a oci <<< "$BASHY_OCI"; else oci=("$BASHY" oci); fi
+run_flags=()
+if [[ $sealed == 1 ]]; then run_flags=(--network=none); fi
+"${oci[@]}" run --rm "${run_flags[@]}" "$image@$image_digest" -c 'bashy --version | head -1; go version; cc --version | head -1; test -n "$BASHY_BUILD_IMAGE"'
+```
+
+### roll-lock
+Print the `image.lock` values of the image just built, on stdout, to commit. The
+lock file itself is never edited here. A roll also prints the source commits
+from `SOURCES/commits.txt`.
+Requires: roll-smoke
+Effects: exec, read
+
+```bsh
+echo 'roll-lock: print the image.lock values to commit (stdout)' >&2
+set -eu
+tmp=${TMPDIR:-/tmp}
+ctx=${BASHY_BUILD_CTX:-${tmp%/}/bashy-build-roll-${VERSION:?}}
+. "$ctx/env"
+sha256_file() { local out; out=$("$BASHY" sha256sum "$1"); printf '%s\n' "${out%% *}"; }
+printf '%s\n' \
+  "# image.lock values for $version (commit these):" \
+  "bashy_version=$version" \
+  "bashy_sha256=$(sha256_file "$ctx/rootfs/bashy")" \
+  "previous_version=$previous" \
+  "built_with_digest=$built_with" \
+  "base_image=$base_image" \
+  "base_digest=$base_digest" \
+  "image=$unique" \
+  "image_digest=$image_digest"
+if [[ $mode == roll && -f $sources/commits.txt ]]; then
+  while IFS= read -r line || [[ -n $line ]]; do printf 'source_%s\n' "$line"; done < "$sources/commits.txt"
+fi
+```
+
+### roll
+Build the official build image for `VERSION` as the next link of the rolling
+chain: the previous release (the image `tools/bashy-build/image.lock` names)
+builds the new one from `SOURCES`, flat sibling trees (bashy, coreutils, sh,
+readline), optionally with `commits.txt` (name=commit lines) naming them.
+
+    bashy dag roll VERSION=v1.0.0-rc.53 SOURCES=/path/to/prepared/sources
+    bashy dag --dry-run roll VERSION=… SOURCES=…     # the planned steps, running nothing
+
+The rule: if the previous release cannot build the next, fix the bug in the new
+version's sources (never patch the old release), then roll the new version again
+inside itself to prove it self-hosts. Run it on a gate runner, never on the dev
+box. It prints the lock values to commit (stdout; add `--quiet` to print nothing
+else); it never edits the lock itself. Steps: `roll-args`, `roll-preflight`
+(mandatory), `roll-payload`, `roll-rootfs`, `roll-toolchains`, `roll-images`,
+`roll-smoke`, `roll-lock`. `BASHY_BUILD_OFFLINE=1` seals every container.
+Requires: roll-lock
+Effects: exec, net, read, write
+
+```bsh
+echo 'roll: check this was a roll and remove the build context' >&2
+set -eu
+tmp=${TMPDIR:-/tmp}
+ctx=${BASHY_BUILD_CTX:-${tmp%/}/bashy-build-roll-${VERSION:?}}
+. "$ctx/env"
+[[ $mode == roll ]] || { echo "bashy-build build: roll needs SOURCES=DIR (a released BINARY is packaged with: bashy dag roll-seed)" >&2; exit 1; }
+rm -rf "$ctx"
+```
+
+### roll-seed
+The start of the rolling chain: package a released bashy `BINARY` as it shipped
+into `bashy-base:VERSION` and build `bashy-build` on it. Same steps as `roll`,
+without the preflight and the in-image compile; prints the lock values to commit.
+
+    bashy dag roll-seed VERSION=v1.0.0-rc.35 BINARY=/path/to/released/bashy
+
+Requires: roll-lock
+Effects: exec, net, read, write
+
+```bsh
+echo 'roll-seed: check this was a seed and remove the build context' >&2
+set -eu
+tmp=${TMPDIR:-/tmp}
+ctx=${BASHY_BUILD_CTX:-${tmp%/}/bashy-build-roll-${VERSION:?}}
+. "$ctx/env"
+[[ $mode == seed ]] || { echo "bashy-build build: roll-seed needs BINARY=FILE (sources are rolled with: bashy dag roll)" >&2; exit 1; }
+rm -rf "$ctx"
+```
+
+### receipt-frozen
+First step of the local release receipt: it is collected once, on the frozen
+source, inside the official build-image runner (never on Actions).
+Effects: exec, read
+
+```bsh
+echo 'receipt-frozen: require the build-image runner and a clean, committed tree' >&2
+set -euo pipefail
+[[ ${BASHY_BUILD_RUN:-} == 1 && -n ${BASHY_BUILD_IMAGE:-} ]] || { echo 'local release gate requires the official build-image runner' >&2; exit 1; }
+dirty=$(git status --porcelain --untracked-files=all) || { echo 'local release gate: cannot read the git status of this checkout' >&2; exit 1; }
+[[ -z $dirty ]] || { echo 'freeze and commit the source before collecting release evidence' >&2; exit 1; }
+mkdir -p "${LOCAL_RELEASE_GATE_OUT:-bin/local-release-gate}"
+```
+
+### receipt-siblings
+Resolve the sibling checkouts at the versions go.mod pins, as a release build does.
+Requires: receipt-frozen
+Effects: exec, net, read, write
+
+```bsh
+echo 'receipt-siblings: scripts/resolve-pinned-siblings.sh' >&2
+set -euo pipefail
+GOWORK=off "$BASHY" scripts/resolve-pinned-siblings.sh
+```
+
+### receipt-license
+The blocking license gate, with its report under the receipt directory.
+Requires: receipt-siblings
+Effects: exec, net, read, write
+
+```bsh
+echo 'receipt-license: scripts/verify-license-gate.sh (blocking), report under the receipt directory' >&2
+set -euo pipefail
+out=${LOCAL_RELEASE_GATE_OUT:-bin/local-release-gate}
+GOWORK=off LICENSE_GATE_REPORT_ONLY=0 LICENSE_GATE_OUT="$out/license" "$BASHY" scripts/verify-license-gate.sh
+```
+
+### receipt-govulncheck
+Pinned govulncheck over bashy, ../outpost and ../yoke, with its reports under
+the receipt directory.
+Requires: receipt-license
+Effects: exec, net, read, write
+
+```bsh
+echo 'receipt-govulncheck: scripts/govulncheck-release.sh . ../outpost ../yoke' >&2
+set -euo pipefail
+out=${LOCAL_RELEASE_GATE_OUT:-bin/local-release-gate}
+GOWORK=off GOVULNCHECK_OUT="$out/govulncheck" "$BASHY" scripts/govulncheck-release.sh . ../outpost ../yoke
+```
+
+### receipt
+The local security receipt (`LOCAL_RELEASE_GATE_OUT`, default
+`bin/local-release-gate`, `evidence.json`): the Go release tool collects the
+license and vulnerability reports of this frozen commit, and the dist manifest
+(`LOCAL_DIST_MANIFEST`, default `dist/release-assets.json`) when one exists.
+Run it inside the locked image: `bashy dag image-run RUN_SRC=… RUN_CMD='cd bashy && bashy dag receipt'`.
+No notes/branch/tag mutation here. The manager reviews and commits this receipt
+to refs/notes/bashy-local-gates, then approves that notes commit in repository
+dispatch input evidence_commit before publication.
+Requires: receipt-govulncheck
+Effects: exec, net, read, write
+
+```bsh
+echo 'receipt: tools/release evidence collect → evidence.json' >&2
+set -euo pipefail
+out=${LOCAL_RELEASE_GATE_OUT:-bin/local-release-gate}
+manifest=${LOCAL_DIST_MANIFEST:-dist/release-assets.json}
+dist_args=()
+[[ ! -f $manifest ]] || dist_args=(--dist-manifest "$manifest")
+GOWORK=off "$BASHY" scripts/go-tool.sh release evidence collect "$out/evidence.json" --reports "$out" --scope . --scope ../outpost --scope ../yoke "${dist_args[@]}"
 ```
 
 ### test-bash-data

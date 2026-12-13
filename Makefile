@@ -110,9 +110,77 @@ test-podman: FORCE
 dist: FORCE
 	@command -v bashy >/dev/null || { echo "requires bashy: https://github.com/qiangli/bashy"; exit 127; }; bashy dag dist
 
+# The in-image half of `dist`: the Go release driver (`tools/release`, built once and cached by `scripts/go-tool.sh`) builds and packages the candidate from `DIS…
+dist-image: FORCE
+	@command -v bashy >/dev/null || { echo "requires bashy: https://github.com/qiangli/bashy"; exit 127; }; bashy dag dist-image
+
 # Inspect the immutable-source/platform/budget inputs without building or publishing.
 dist-plan: FORCE
 	@command -v bashy >/dev/null || { echo "requires bashy: https://github.com/qiangli/bashy"; exit 127; }; bashy dag dist-plan
+
+# The one entry point for builds and tests: run `RUN_CMD` in the official build image named by `tools/bashy-build/image.lock`, through `bashy oci`, with `RUN_SRC…
+image-run: FORCE
+	@command -v bashy >/dev/null || { echo "requires bashy: https://github.com/qiangli/bashy"; exit 127; }; bashy dag image-run
+
+# First step of the rolling chain (`roll`, `roll-seed`): validate `VERSION` and `SOURCES` (a roll) or `BINARY` (a seed), read the pins from `tools/bashy-build/im…
+roll-args: FORCE
+	@command -v bashy >/dev/null || { echo "requires bashy: https://github.com/qiangli/bashy"; exit 127; }; bashy dag roll-args
+
+# A roll runs the release preflight (`bin/bashy-build-preflight -mode roll`) before any engine starts, and fails closed when the executable is missing or reports…
+roll-preflight: FORCE
+	@command -v bashy >/dev/null || { echo "requires bashy: https://github.com/qiangli/bashy"; exit 127; }; bashy dag roll-preflight
+
+# The image's bashy.
+roll-payload: FORCE
+	@command -v bashy >/dev/null || { echo "requires bashy: https://github.com/qiangli/bashy"; exit 127; }; bashy dag roll-payload
+
+# Stage the `FROM scratch` root tree of `bashy-base`: bashy, `/bin/sh` linked to it, the builder user, and every command bashy ships for Linux linked as a progra…
+roll-rootfs: FORCE
+	@command -v bashy >/dev/null || { echo "requires bashy: https://github.com/qiangli/bashy"; exit 127; }; bashy dag roll-rootfs
+
+# The build image's toolchains: Go and Zig, pinned in `image.lock`, downloaded once and verified here, so the image build itself fetches nothing.
+roll-toolchains: FORCE
+	@command -v bashy >/dev/null || { echo "requires bashy: https://github.com/qiangli/bashy"; exit 127; }; bashy dag roll-toolchains
+
+# Build `bashy-base:VERSION` from the staged root tree, then `bashy-build` on top of it by digest with the verified toolchains, and give the result a unique tag…
+roll-images: FORCE
+	@command -v bashy >/dev/null || { echo "requires bashy: https://github.com/qiangli/bashy"; exit 127; }; bashy dag roll-images
+
+# Smoke the new build image by digest: it runs bashy as its shell and has the toolchain (Go, a C compiler) and the image identity.
+roll-smoke: FORCE
+	@command -v bashy >/dev/null || { echo "requires bashy: https://github.com/qiangli/bashy"; exit 127; }; bashy dag roll-smoke
+
+# Print the `image.lock` values of the image just built, on stdout, to commit.
+roll-lock: FORCE
+	@command -v bashy >/dev/null || { echo "requires bashy: https://github.com/qiangli/bashy"; exit 127; }; bashy dag roll-lock
+
+# Build the official build image for `VERSION` as the next link of the rolling chain: the previous release (the image `tools/bashy-build/image.lock` names) build…
+roll: FORCE
+	@command -v bashy >/dev/null || { echo "requires bashy: https://github.com/qiangli/bashy"; exit 127; }; bashy dag roll
+
+# The start of the rolling chain: package a released bashy `BINARY` as it shipped into `bashy-base:VERSION` and build `bashy-build` on it.
+roll-seed: FORCE
+	@command -v bashy >/dev/null || { echo "requires bashy: https://github.com/qiangli/bashy"; exit 127; }; bashy dag roll-seed
+
+# First step of the local release receipt: it is collected once, on the frozen source, inside the official build-image runner (never on Actions).
+receipt-frozen: FORCE
+	@command -v bashy >/dev/null || { echo "requires bashy: https://github.com/qiangli/bashy"; exit 127; }; bashy dag receipt-frozen
+
+# Resolve the sibling checkouts at the versions go.mod pins, as a release build does.
+receipt-siblings: FORCE
+	@command -v bashy >/dev/null || { echo "requires bashy: https://github.com/qiangli/bashy"; exit 127; }; bashy dag receipt-siblings
+
+# The blocking license gate, with its report under the receipt directory.
+receipt-license: FORCE
+	@command -v bashy >/dev/null || { echo "requires bashy: https://github.com/qiangli/bashy"; exit 127; }; bashy dag receipt-license
+
+# Pinned govulncheck over bashy, ../outpost and ../yoke, with its reports under the receipt directory.
+receipt-govulncheck: FORCE
+	@command -v bashy >/dev/null || { echo "requires bashy: https://github.com/qiangli/bashy"; exit 127; }; bashy dag receipt-govulncheck
+
+# The local security receipt (`LOCAL_RELEASE_GATE_OUT`, default `bin/local-release-gate`, `evidence.json`): the Go release tool collects the license and vulnerab…
+receipt: FORCE
+	@command -v bashy >/dev/null || { echo "requires bashy: https://github.com/qiangli/bashy"; exit 127; }; bashy dag receipt
 
 # Ensure the optional GNU Bash 5.3 fixture data is present.
 test-bash-data: FORCE

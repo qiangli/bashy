@@ -11,7 +11,7 @@ the local security receipt, and several heredocs. This ports them to
 
 | Was | Now |
 |---|---|
-| `scripts/dist.py` | `scripts/go-tool.sh release dist` (called by `scripts/dist.sh`) |
+| `scripts/dist.py` | `scripts/go-tool.sh release dist` (called by the dag.md target `dist-image`; was `scripts/dist.sh`) |
 | `scripts/dist_package.py` | `tools/release/distpkg.go` (the `Package` step of `dist`) |
 | `scripts/local-release-evidence.py collect\|verify` | `scripts/go-tool.sh release evidence collect\|verify` |
 | `verify-release-asset-set.sh` `PY_ARCHIVES` heredoc | `scripts/go-tool.sh release verify-archives DIR` |
@@ -90,7 +90,7 @@ the git shim as shell; the nFPM pin is read from `NfpmVersion`; dist mode
 also checks that `tools/release` resolves and verifies from the preloaded
 module cache. The `image`/`image_digest` lines still name the image built
 before this change (it contains Python; nothing uses it); the next
-`build.sh roll` produces the first image without it.
+`bashy dag roll` produces the first image without it.
 
 Out of scope (separate scripts, not glue snippets): `release-signing-status.py`,
 `verify-release-remote-assets.py`, `generate-install-channels.py`.

@@ -46,11 +46,10 @@ func readInventory(root, candidate string) inventory {
 		}
 		return string(data)
 	}
-	for _, name := range []string{"build.sh", "run.sh", "fixedpoint-offline.sh"} {
-		file := "tools/bashy-build/" + name
-		inv.shell(file, "host", read(root, file), 1)
-	}
-	inv.shell("scripts/dist.sh", "host", read(root, "scripts/dist.sh"), 1)
+	// The release drivers are dag.md targets (Bash#, run by bashy dag): the
+	// driving checkout's targets run on the host, the candidate's in the image.
+	inv.dag("dag.md", read(root, "dag.md"), "host", hostTargets)
+	inv.shell("tools/bashy-build/fixedpoint-offline.sh", "host", read(root, "tools/bashy-build/fixedpoint-offline.sh"), 1)
 	for _, name := range []string{"build-bashy-artifact.sh", "go-product.sh", "go-tool.sh", "fetch-signed-runner.sh", "verify-linux-packages.sh", "verify-meet-spa-release.sh"} {
 		file := "scripts/" + name
 		inv.shell(file, "image", read(candidate, file), 1)
@@ -76,9 +75,17 @@ func readInventory(root, candidate string) inventory {
 		inv.errors = append(inv.errors, fmt.Errorf("no %s/dist*.go to inventory", releaseTool))
 	}
 	inv.shell("scripts/sign-darwin-release.sh", "darwin signing", read(candidate, "scripts/sign-darwin-release.sh"), 1)
-	inv.dag("dag.md", read(candidate, "dag.md"))
+	inv.dag("dag.md", read(candidate, "dag.md"), "image", imageTargets)
 	return inv
 }
+
+// hostTargets drive the engine from the runner: the image runner, the
+// rolling chain and the host half of dist.
+var hostTargets = []string{"image-run", "roll-args", "roll-preflight", "roll-payload", "roll-rootfs",
+	"roll-toolchains", "roll-images", "roll-smoke", "roll-lock", "roll", "roll-seed", "dist"}
+
+// imageTargets run inside the locked image, from the candidate's checkout.
+var imageTargets = []string{"build-bashy-scratch", "dist-image", "dist-plan", "test-bash-gate"}
 
 func (i *inventory) containerfile(name, body string) {
 	lines := strings.Split(body, "\n")
@@ -105,8 +112,9 @@ func (i *inventory) containerfile(name, body string) {
 	}
 }
 
-func (i *inventory) dag(name, body string) {
+func (i *inventory) dag(name, body, venue string, targets []string) {
 	var target string
+	found := map[string]bool{}
 	lines := strings.Split(body, "\n")
 	for line := 0; line < len(lines); line++ {
 		switch {
@@ -117,15 +125,24 @@ func (i *inventory) dag(name, body string) {
 			start := line + 1
 			for line++; line < len(lines) && lines[line] != "```"; line++ {
 			}
-			switch target {
-			case "build-bashy-scratch", "dist", "dist-plan", "test-bash-gate":
-				switch lang {
-				case "bash", "sh":
-					i.shell(name+"#"+target, "image", strings.Join(lines[start:line], "\n"), start+1)
-				case "bashsharp", "bsh":
-					i.shell(name+"#"+target, "image", strings.Join(lines[start:line], "\n"), start+1, syntax.Variant(syntax.LangBashPP))
-				}
+			if !slices.Contains(targets, target) {
+				continue
 			}
+			switch lang {
+			case "bash", "sh":
+				found[target] = true
+				i.shell(name+"#"+target, venue, strings.Join(lines[start:line], "\n"), start+1)
+			case "bashsharp", "bsh":
+				found[target] = true
+				i.shell(name+"#"+target, venue, strings.Join(lines[start:line], "\n"), start+1, syntax.Variant(syntax.LangBashPP))
+			}
+		}
+	}
+	// A release target that is missing or has no shell body would leave its
+	// commands unchecked; test-bash-gate is a separate runtime and optional.
+	for _, target := range targets {
+		if !found[target] && target != "test-bash-gate" {
+			i.errors = append(i.errors, fmt.Errorf("%s: no %s target %s to inventory", name, venue, target))
 		}
 	}
 }
@@ -141,6 +158,25 @@ func (i *inventory) shell(name, venue, body string, firstLine int, options ...sy
 	syntax.Walk(f, func(node syntax.Node) bool {
 		if fn, ok := node.(*syntax.FuncDecl); ok {
 			functions[fn.Name.Value] = true
+		}
+		if assignment, ok := node.(*syntax.Assign); ok && assignment.Name != nil && assignment.Array != nil {
+			// Bash# bodies keep option lists in arrays: NAME_flags=(--a --b)
+			// is spliced where "${NAME_flags[@]}" is used, and run_args is
+			// the engine argv image-run builds for `oci run`.
+			var words []string
+			for _, elem := range assignment.Array.Elems {
+				if elem.Value != nil {
+					words = append(words, shellWord(elem.Value.Parts))
+				}
+			}
+			if len(words) > 0 && strings.HasPrefix(words[0], "-") {
+				switch {
+				case strings.HasSuffix(assignment.Name.Value, "_flags"):
+					optionLists["$"+assignment.Name.Value] = words
+				case assignment.Name.Value == "run_args":
+					i.add(fmt.Sprintf("%s:%d", name, firstLine+int(assignment.Pos().Line())-1), "host", append([]string{"$oci", "run"}, words...))
+				}
+			}
 		}
 		if assignment, ok := node.(*syntax.Assign); ok && assignment.Name != nil && assignment.Value != nil {
 			value := shellWord(assignment.Value.Parts)
@@ -190,21 +226,6 @@ func (i *inventory) shellCalls(f *syntax.File, name, venue string, firstLine int
 			}
 			return true
 		}
-		if name == "tools/bashy-build/run.sh" && argv[0] == "set" && len(argv) > 3 && argv[1] == "--" {
-			// run.sh builds the engine argv in positional parameters.
-			args := argv[2:]
-			if args[0] == "$@" {
-				args = args[1:]
-			}
-			if strings.HasPrefix(args[0], "-") {
-				i.add(where, "host", append([]string{"$oci", "run"}, args...))
-			}
-			for _, arg := range args {
-				if strings.HasPrefix(arg, "mkdir -p ") {
-					i.shell(name, "image", arg, firstLine+int(call.Pos().Line())-1)
-				}
-			}
-		}
 		if name == "tools/bashy-build/fixedpoint-offline.sh" && len(argv) > 3 && argv[0] == "set" && argv[1] == "--" {
 			if argv[2] == "self" {
 				i.add(where, "host", append([]string{"bashy"}, argv[2:]...))
@@ -212,15 +233,18 @@ func (i *inventory) shellCalls(f *syntax.File, name, venue string, firstLine int
 				i.add(where, "host", append([]string{"bashy", "self", "fixed-point"}, argv[3:]...))
 			}
 		}
-		callVenue := venue
-		if name == "scripts/dist.sh" && slices.ContainsFunc(argv, func(arg string) bool { return strings.HasSuffix(arg, "/go-tool.sh") }) {
-			// The locked image runs the Go dist driver; the host branch only
-			// re-enters this script through run.sh.
-			callVenue = "image"
-		}
-		i.add(where, callVenue, argv)
+		i.add(where, venue, argv)
 		// A shell program passed to bashy or the OCI runner is source, too.
+		imageRun := slices.Contains(argv, "image-run")
 		for j, arg := range argv {
+			if command, ok := strings.CutPrefix(arg, "RUN_CMD="); ok && imageRun {
+				// bashy dag image-run RUN_SRC=… RUN_CMD='…' runs it in the image.
+				i.shell(name, "image", command, firstLine+int(call.Pos().Line())-1)
+			}
+			if argv[0] == "$oci" && strings.HasPrefix(arg, "mkdir -p ") {
+				// image-run's in-image prelude, ahead of the caller's command.
+				i.shell(name, "image", arg, firstLine+int(call.Pos().Line())-1)
+			}
 			if j+1 == len(argv) {
 				break
 			}
@@ -459,7 +483,7 @@ func (c invocation) command() (name string, routes []string, args []string) {
 		name = "cosign"
 	case "$bin":
 		name = "go-tool-output"
-	case "$cmd_str", "$user_cmd", "$@":
+	case "$cmd_str", "$RUN_CMD", "$@":
 		name = "shell-argv"
 	case "$preflight":
 		name = "bashy-build-preflight"

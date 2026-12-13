@@ -10,7 +10,7 @@ Sprint 749 closes the pin gap ahead of the release train.
 ## Frozen local security evidence
 
 Release security checks run once on the committed frozen candidate in the
-locked official build image through `scripts/local-release-gate.sh`, with
+locked official build image through `bashy dag receipt`, with
 `GOWORK=off`. License and reachable-vulnerability failures block the receipt;
 report-only mode is disabled. The receipt includes the exact source commit,
 root module locks and builder lock, resolved transitive module graphs and
