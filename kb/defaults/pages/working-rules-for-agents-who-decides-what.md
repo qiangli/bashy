@@ -4,7 +4,7 @@ seq: 57
 form: page
 type: decision
 title: 'Working rules for agents: who decides what'
-description: 'The seven standing rules for any agent working in the bashy ecosystem: agents do all the work an agent can do, and never hand a person a command to type, a click or other menial step; specs and acceptance are written for autonomous agents and close on automated evidence; the person only answers go or no-go, credential, policy and resource-budget questions; technical questions are researched and decided by the agent; coordination with other agents follows the chain of command (agent, manager, steward, person); repeated work follows three strikes (once ad hoc, twice a candidate, the third time a reusable dag.md target or Bash# skill-script); a failure or story added for the third time means stop and replan to KISS/MVP. WHEN starting any work, writing a spec or acceptance, about to ask the person a question, or needing something from another agent or sprint (keywords: rules, menial work, terminal, run this command, manual step, go no-go, human in the loop, acceptance, unattended, autonomous, best practice, research, chain of command, conductor, steward, escalate, ask the owner, three strikes, repeated script, reuse, dag target, skill-script, replan, infinite loop, rc after rc, sprint never closes, story spree)'
+description: 'The seven standing rules for any agent working in the bashy ecosystem: agents do all the work an agent can do, and never hand a person a command to type, a click or other menial step; specs and acceptance are written for autonomous agents and close on automated evidence; the person only answers go or no-go, credential, policy and resource-budget questions; technical questions are researched and decided by the agent; coordination with other agents follows the chain of command (agent, manager, steward, person); repeated work follows three strikes (once ad hoc, twice a candidate, the third time a reusable dag.md target or Bash# skill-script); a failure or story added for the third time means pause and re-evaluate the options (continue if the route still wins), within the time/token/cost budget, which is the hard stop. WHEN starting any work, writing a spec or acceptance, about to ask the person a question, or needing something from another agent or sprint (keywords: rules, menial work, terminal, run this command, manual step, go no-go, human in the loop, acceptance, unattended, autonomous, best practice, research, chain of command, conductor, steward, escalate, ask the owner, three strikes, repeated script, reuse, dag target, skill-script, replan, infinite loop, rc after rc, sprint never closes, story spree)'
 tags:
     - rules
     - chain-of-command
@@ -108,8 +108,10 @@ Work with other agents through the chain, in both directions:
 
 Three is the number in dhnt/bashy. Whatever repeats (a script, a manual
 step, a failure, a fix that does not hold, a story added to a sprint), the
-third time is the signal: pause, and redo it properly instead of repeating
-it. Rules 5 and 6 are the two common cases.
+third time is the signal to pause and re-evaluate, not to stop: weigh the
+options again, and if the current route is still the best one, take it, now
+knowing why. The hard stop is the budget (time, tokens, cost), never the
+count. Rules 5 and 6 are the two common cases.
 
 The owner's rule for repeated work, in any project, for any user:
 
@@ -130,7 +132,10 @@ private values out of the reusable version: read them from configuration.
 
 The same count applies to plans, for workers and managers alike. When the
 same failure, or the same kind of failure, comes back three times, the plan
-is the problem, not the latest attempt. Stop, and replan before a fourth try.
+may be the problem, not the latest attempt. Pause before a fourth try:
+re-evaluate the options (including the current route) and write down which
+one wins and why. If the current route still wins, continue on it. Stay
+within the budget (time, tokens, cost); exceeding it is the hard stop.
 
 - **Releases:** if rc.N, rc.N+1 and rc.N+2 each fail on something new, do
   not cut another. Find what lets defects reach a release (a missing check,
@@ -154,5 +159,5 @@ if it changes an approved goal, scope or budget.
 - Is it technical? Research and decide.
 - Does it belong to another agent or sprint? Use the chain.
 - Have you written this same script twice before? Write the reusable one.
-- Is this the third failed attempt or the third added story? Stop and replan.
+- Is this the third failed attempt or the third added story? Pause and re-evaluate the options; still within budget?
 - Is your acceptance something an agent can run? If not, rewrite it.
