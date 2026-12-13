@@ -67,9 +67,16 @@ func TestDagMdFleetTargetsDescribeRolesAndHaveNoHostDefaults(t *testing.T) {
 		{desc: "mDNS .local machine name", re: regexp.MustCompile(`[A-Za-z0-9_-]+\.local([^/A-Za-z0-9_-]|$)`)},
 		{desc: "hardcoded multi-host default in HOSTS", re: regexp.MustCompile(`\$\{HOSTS:-local[ \t]+[^}]+\}`)},
 	}
+	// The build image's own unprivileged account, written into the image's
+	// /etc/passwd by the roll (tools/bashy-build/Containerfile): the same on
+	// every runner, not anyone's machine.
+	allowed := map[string]bool{"/home/builder": true}
 	for _, pat := range forbiddenPatterns {
-		if loc := pat.re.FindString(doc); loc != "" {
-			t.Errorf("dag.md contains %s (%q); public repo must use role names and unset variables", pat.desc, loc)
+		for _, loc := range pat.re.FindAllString(doc, -1) {
+			if !allowed[loc] {
+				t.Errorf("dag.md contains %s (%q); public repo must use role names and unset variables", pat.desc, loc)
+				break
+			}
 		}
 	}
 
