@@ -118,6 +118,18 @@ dist-image: FORCE
 dist-plan: FORCE
 	@command -v bashy >/dev/null || { echo "requires bashy: https://github.com/qiangli/bashy"; exit 127; }; bashy dag dist-plan
 
+# The per-merge contained gate, gate-host side: the bashy-only build environment exercised on every merge to main, so a gap shows the day it lands.
+contained-gate: FORCE
+	@command -v bashy >/dev/null || { echo "requires bashy: https://github.com/qiangli/bashy"; exit 127; }; bashy dag contained-gate
+
+# The in-image half of `contained-gate`, one stage per run, from the candidate checkout at `/work/<checkout>`; artifacts go to `gate-out` beside it.
+contained-gate-image: FORCE
+	@command -v bashy >/dev/null || { echo "requires bashy: https://github.com/qiangli/bashy"; exit 127; }; bashy dag contained-gate-image
+
+# The merge-gate poller (`tools/mergegate`): every five minutes it fetches origin main through bashy's native git and runs `bashy dag contained-gate` on each new…
+merge-gate: FORCE
+	@command -v bashy >/dev/null || { echo "requires bashy: https://github.com/qiangli/bashy"; exit 127; }; bashy dag merge-gate
+
 # The one entry point for builds and tests: run `RUN_CMD` in the official build image named by `tools/bashy-build/image.lock`, through `bashy oci`, with `RUN_SRC…
 image-run: FORCE
 	@command -v bashy >/dev/null || { echo "requires bashy: https://github.com/qiangli/bashy"; exit 127; }; bashy dag image-run

@@ -80,12 +80,12 @@ func readInventory(root, candidate string) inventory {
 }
 
 // hostTargets drive the engine from the runner: the image runner, the
-// rolling chain and the host half of dist.
+// rolling chain, the host half of dist and the per-merge contained gate.
 var hostTargets = []string{"image-run", "roll-args", "roll-preflight", "roll-payload", "roll-rootfs",
-	"roll-toolchains", "roll-images", "roll-smoke", "roll-lock", "roll", "roll-seed", "dist"}
+	"roll-toolchains", "roll-images", "roll-smoke", "roll-lock", "roll", "roll-seed", "dist", "contained-gate"}
 
 // imageTargets run inside the locked image, from the candidate's checkout.
-var imageTargets = []string{"build-bashy-scratch", "dist-image", "dist-plan", "test-bash-gate"}
+var imageTargets = []string{"build-bashy-scratch", "dist-image", "dist-plan", "contained-gate-image", "test-bash-gate"}
 
 func (i *inventory) containerfile(name, body string) {
 	lines := strings.Split(body, "\n")

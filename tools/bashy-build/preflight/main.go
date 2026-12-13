@@ -545,6 +545,8 @@ func activeCalls(calls []invocation, mode string) []invocation {
 		}
 		if mode != "dist" && (strings.HasPrefix(call.where, releaseTool+"/") ||
 			strings.HasPrefix(call.where, "dag.md#dist") ||
+			// The per-merge contained gate runs its preflight in mode dist.
+			strings.HasPrefix(call.where, "dag.md#contained-gate") ||
 			strings.HasPrefix(call.where, "scripts/fetch-signed-runner.sh") ||
 			strings.HasPrefix(call.where, "scripts/verify-linux-packages.sh") ||
 			strings.HasPrefix(call.where, "scripts/verify-meet-spa-release.sh")) {

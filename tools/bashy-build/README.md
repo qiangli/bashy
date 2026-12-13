@@ -33,6 +33,8 @@ by `bashy dag` from the checkout root. There is no script chain and no
 | `dist` / `dist-image` | host side / in-image side of the release candidate build (`tools/release dist`) |
 | `dist-plan` | print the dist plan; builds nothing |
 | `receipt` | the local security receipt (`tools/release evidence collect`), in the image |
+| `contained-gate` / `contained-gate-image` | host side / in-image side of the per-merge gate (see "Merge gate") |
+| `merge-gate` | the poller that runs `contained-gate` on every merge to main |
 
 `roll` is a chain of steps, each its own target: `roll-args`,
 `roll-preflight`, `roll-payload`, `roll-rootfs`, `roll-toolchains`,
@@ -110,6 +112,103 @@ inventory-only report, add `-inventory`.
 
 The local tests use fake engines and run with
 `go test ./tools/bashy-build ./tools/bashy-build/preflight/...`.
+
+## Merge gate
+
+The bashy-only environment is exercised on every merge to main, on the gate
+host, so a gap in it shows the day it lands and not at the next release
+candidate. Two parts:
+
+**`bashy dag contained-gate`** is the gate, run from the checkout under test.
+Its exit status is the verdict. Steps, each announced as
+`contained-gate: step NAME`:
+
+| Step | Where | What |
+|---|---|---|
+| `warm` | image, network | `go mod download` for the candidate, its tool modules and the sibling sources; the pinned nFPM. `GATE_WARM=0` skips it |
+| `preflight-build` | image, sealed | the candidate's own `tools/bashy-build/preflight`, for the host |
+| `preflight` | host + image | the preflight in mode `dist`; a failure stops the gate here |
+| `build`, `vet`, `test` | image, sealed | the static linux/amd64 bashy (`build-bashy-scratch`), `go vet` and the cheap tests |
+| `image`, `airgap` | host | `bashy self image` on that binary, then every row of `docs/airgap-image.md` through `bashy podman` |
+
+The engine is the podman bashy pins, with no PATH scrub for it: on Linux
+`bashy podman` runs the pinned engine even when the host has its own, and the
+preflight refuses `BASHY_OCI`, `BASHY_PODMAN_SYSTEM` or `CONTAINER_HOST`
+naming another. The gate needs the dist source root: clean checkouts `bashy`,
+`bash`, `outpost` and `yoke` side by side and `dist-inputs.json`.
+
+**`bashy dag merge-gate`** is the poller (`tools/mergegate`). Every five
+minutes it fetches `origin main` with bashy's native git. For each new
+first-parent commit it lays out a fresh source root under its work root (the
+commit, and the three siblings at the commits its `go.mod` pins), runs
+`bashy dag contained-gate` there, and records the result. Gates never
+overlap: one at a time in the process, and a lock file stops a second process
+on the same work root. A new work root starts at the tip of main; after an
+outage at most `-backlog` (10) commits are gated, newest kept.
+
+Run it as a service (`tools/mergegate/merge-gate.service.yaml`), from a driver
+checkout on the gate host:
+
+```sh
+bashy service add -f tools/mergegate/merge-gate.service.yaml
+bashy service set merge-gate --set workdir=/srv/bashy-gate/driver
+bashy service enable merge-gate
+bashy dag merge-gate MERGE_GATE_ARGS=once             # one poll now
+bashy dag merge-gate MERGE_GATE_ARGS='run -sha SHA'   # gate one commit again
+```
+
+The poller is the driver checkout's version: update that checkout to update
+it. `BASHY_MERGE_GATE_STATUS_TOKEN_FILE` names a file holding a GitHub token
+with commit-status write access; with it the verdict is posted on the commit
+as the status `bashy/contained-gate` (`success`, `failure` with the step, or
+`error`). Without it the poller logs that statuses are off and only the
+ledger records the verdict.
+
+### Reading the ledger
+
+The work root (`BASHY_MERGE_GATE_ROOT`, default `~/.bashy/merge-gate`) holds:
+
+| Path | Content |
+|---|---|
+| `ledger/<sha>.json` | one entry per gated commit, never removed |
+| `logs/<sha>.log` | the gate's full output; the last `BASHY_MERGE_GATE_KEEP` (50) are kept |
+| `runs/<sha>/src` | the source root of the last gate, kept only when it did not pass |
+| `repos/` | the poller's clones of bashy and its siblings |
+
+```sh
+bashy dag --quiet merge-gate MERGE_GATE_ARGS=ledger   # one line per commit, oldest first
+```
+
+```json
+{
+  "sha": "8138480a…",
+  "subject": "build: receipt reads the tree status through bashy git",
+  "started": "2026-12-13T10:03:00Z",
+  "finished": "2026-12-13T10:11:42Z",
+  "verdict": "fail",
+  "failing_step": "preflight",
+  "detail": "exit status 1",
+  "log": "/srv/bashy-gate/work/logs/8138480a….log",
+  "status": "failure"
+}
+```
+
+- `verdict` is `pass`, `fail` (the gate ran and said no), `error` (it could
+  not run: a fetch, a pin that is not pushed, disk) or `running`. An entry
+  left at `running` is an interrupted gate; the next poll gates that commit
+  again. A commit with any other verdict is not gated again by itself: use
+  `run -sha SHA` after fixing the host.
+- `failing_step` is the last step the log announced: one of the gate's steps
+  above, or the poller's own `checkout` (source root) and `gate` (the gate
+  ended before its first step). Open `log` and search for
+  `contained-gate: step <failing_step>`; the cause follows it. A preflight
+  failure lists every `FAIL` line before `preflight: N failure(s)`.
+- `status` is the commit status that was posted, `off`, or `not posted: …`
+  with the reason. A post that fails never changes the verdict.
+
+The tests use fake remotes, a fake engine and an HTTP test server:
+`GOWORK=off go -C tools/mergegate test ./...` and
+`go test ./tools/bashy-build/...`.
 
 ## Rolling chain
 

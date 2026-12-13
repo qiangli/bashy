@@ -20,9 +20,10 @@
 #
 # Contract:
 #   - No usable engine  -> SKIP, exit 0.
-#   - Engine present    -> no FAIL row and the doc must match, or exit 1. The
-#                          Linux CI job (airgap-image.yml, amd64 + arm64) is
-#                          the release gate.
+#   - Engine present    -> no FAIL row and the doc must match, or exit 1.
+#   - The gate           -> `bashy dag contained-gate` (gate host, every merge
+#                          to main) requires the PASS line: a SKIP fails it.
+#                          airgap-image.yml (amd64 + arm64) is the manual CI run.
 #
 # Usage:
 #   scripts/airgap-container-smoke.sh                        # build + probe + diff doc
@@ -44,7 +45,7 @@ oci=${BASHY_OCI:-"$bashy podman"}
 # `version` (client + server), not `info`: a cold rootless `info` on Ubuntu 24.04
 # (apparmor_restrict_unprivileged_userns=1) fails its reexec although build/run work
 if ! $oci version >/dev/null 2>&1; then
-  say "SKIP engine '$oci' is not usable here (no machine/daemon) — the Linux CI job is the gate"
+  say "SKIP engine '$oci' is not usable here (no machine/daemon) — bashy dag contained-gate on the gate host is the gate"
   exit 0
 fi
 say "engine=$oci"

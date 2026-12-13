@@ -49,6 +49,7 @@ tooling ./tools/bashysignalprobe
 tooling ./tools/installbashy
 tooling ./tools/interactive-depth
 tooling ./tools/licensegate
+tooling ./tools/mergegate
 tooling ./tools/posix-pty-windows
 tooling ./tools/releaseeligibility
 tooling ./tools/repairprofile

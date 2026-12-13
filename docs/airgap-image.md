@@ -16,8 +16,11 @@ external tools. Every row of the table below was **measured** by
 `scripts/airgap-container-smoke.sh` (`make smoke-airgap-container`,
 `bashy dag smoke-airgap`) running that exact probe under
 `--network=none --read-only --cap-drop=ALL`; the table is generated from the
-script's output and CI (`.github/workflows/airgap-image.yml`, linux amd64 +
-arm64) fails when the doc and the measurement disagree. Sprint 227.
+script's output, and the gate fails when the doc and the measurement
+disagree: on the gate host for every merge to main (`bashy dag
+contained-gate`, linux amd64 — `tools/bashy-build/README.md`, "Merge gate"),
+and on demand in CI (`.github/workflows/airgap-image.yml`, linux amd64 +
+arm64, `workflow_dispatch` only). Sprint 227.
 
 ## How it is built, and by what
 

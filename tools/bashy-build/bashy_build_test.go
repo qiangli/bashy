@@ -1081,3 +1081,197 @@ func TestReceiptRunsTheGateStepsOnAFrozenTree(t *testing.T) {
 		t.Fatalf("receipt ran\n%s\nwant\n%s", got, want)
 	}
 }
+
+// gateCheckout is a source root as the merge gate prepares it — a committed
+// candidate checkout `bashy` beside dist-inputs.json — with a stand-in airgap
+// smoke, and an engine that plays the image: its `run` leaves the artifacts
+// the named stage builds. Everything they are called with goes to the log.
+func gateCheckout(t *testing.T, smoke string) (checkout, engine, log string) {
+	t.Helper()
+	root := t.TempDir()
+	log = filepath.Join(root, "log")
+	checkout = filepath.Join(root, "src", "bashy")
+	lock, err := os.ReadFile("image.lock")
+	if err != nil {
+		t.Fatal(err)
+	}
+	digest := parseKeyValues(t, string(lock))["image_digest"]
+	engine = filepath.Join(root, "engine")
+	files := map[string]string{
+		filepath.Join(checkout, "tools/bashy-build/image.lock"): string(lock),
+		filepath.Join(checkout, "scripts/airgap-container-smoke.sh"): `echo "smoke AIRGAP_IMAGE=$AIRGAP_IMAGE BASHY_OCI=$BASHY_OCI" >> "` + log + `"
+` + smoke + "\n",
+		filepath.Join(root, "src", "dist-inputs.json"): "{}\n",
+		engine: `#!/bin/sh
+echo "engine $*" >> "` + log + `"
+case "$1" in
+  --version) echo "podman version 5.6.2"; exit 0 ;;
+  image) echo "` + digest + `"; exit 0 ;;
+  run) ;;
+  *) exit 0 ;;
+esac
+for arg in "$@"; do
+  case "$arg" in *:/work:U) out=${arg%:/work:U}/gate-out ;; esac
+done
+case "$*" in
+  *GATE_STAGE=preflight-build*)
+    printf '#!/bin/sh\necho "preflight $*" >> "` + log + `"\nexit ${FAKE_PREFLIGHT_STATUS:-0}\n' > "$out/bashy-build-preflight"
+    chmod +x "$out/bashy-build-preflight" ;;
+  *GATE_STAGE=check*)
+    echo binary > "$out/bashy-linux-amd64"
+    chmod +x "$out/bashy-linux-amd64" ;;
+esac
+exit 0
+`,
+	}
+	for path, body := range files {
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(body), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink(filepath.Join(repoRoot(t), "dag.md"), filepath.Join(checkout, "dag.md")); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"init", "-q"}, {"add", "-A"}, {"commit", "-q", "-m", "candidate"}} {
+		cmd := exec.Command(bashyBin(t), append([]string{"git", "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false"}, args...)...)
+		cmd.Dir = checkout
+		if text, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, text)
+		}
+	}
+	return checkout, engine, log
+}
+
+func gateEnv(engine string, extra ...string) []string {
+	return append([]string{"BASHY_OCI=" + engine, "BASHY_BUILD_RUN=", "BASHY_BUILD_PREFLIGHT=", "BASHY_BUILD_PREFLIGHT_MODE=",
+		"BASHY_BUILD_OFFLINE=", "BASHY_OFFLINE=", "GATE_SOURCE_ROOT=", "DIST_SOURCE_ROOT=", "GATE_WARM=", "GATE_ARCH=", "GATE_IMAGE_ARGS="}, extra...)
+}
+
+// The contained gate warms the cache with network, builds the candidate's
+// preflight sealed, runs it in mode dist before the sealed build, and only
+// then wraps the built binary and runs the airgap smoke on it. Each step is
+// announced, in order, so a ledger can name the one that failed.
+func TestContainedGateRunsItsStepsInOrder(t *testing.T) {
+	checkout, engine, log := gateCheckout(t, "echo 'airgap: PASS'")
+	text, err := dagIn(t, checkout, gateEnv(engine), "contained-gate")
+	if err != nil {
+		t.Fatalf("contained-gate: %v\n%s", err, text)
+	}
+	position := -1
+	for _, step := range []string{"warm", "preflight-build", "preflight", "image", "airgap"} {
+		at := strings.Index(text, "contained-gate: step "+step+"\n")
+		if at <= position {
+			t.Fatalf("step %s is missing or out of order:\n%s", step, text)
+		}
+		position = at
+	}
+	if !strings.Contains(text, "contained-gate: PASS ") {
+		t.Fatalf("no verdict line:\n%s", text)
+	}
+	raw, _ := os.ReadFile(log)
+	var runs, others []string
+	for _, line := range strings.Split(string(raw), "\n") {
+		if strings.HasPrefix(line, "engine run ") {
+			runs = append(runs, line)
+		} else if line != "" {
+			others = append(others, line)
+		}
+	}
+	root := filepath.Dir(checkout)
+	if resolved, err := filepath.EvalSymlinks(root); err == nil {
+		root = resolved
+	}
+	if len(runs) != 3 {
+		t.Fatalf("%d image runs, want warm, preflight-build and check:\n%s", len(runs), raw)
+	}
+	for index, want := range []struct {
+		stage  string
+		sealed bool
+	}{{"warm", false}, {"preflight-build", true}, {"check", true}} {
+		run := runs[index]
+		if !strings.Contains(run, "contained-gate-image GATE_STAGE="+want.stage+" GATE_ARCH=amd64") ||
+			!strings.Contains(run, "-v "+root+":/work:U") || !strings.Contains(run, "cd /work/bashy && ") {
+			t.Errorf("image run %d is not stage %s on the source root: %s", index, want.stage, run)
+		}
+		if sealed := strings.Contains(run, "--network=none") && strings.Contains(run, "GOPROXY=off"); sealed != want.sealed {
+			t.Errorf("stage %s sealed = %v, want %v: %s", want.stage, sealed, want.sealed, run)
+		}
+		if dist := strings.Contains(run, "BASHY_BUILD_PREFLIGHT_MODE=dist"); dist != (want.stage == "check") {
+			t.Errorf("stage %s runs under the dist preflight = %v: %s", want.stage, dist, run)
+		}
+	}
+	rest := strings.Join(others, "\n")
+	preflight := strings.Index(rest, "preflight -mode dist ")
+	smoke := strings.Index(rest, "smoke AIRGAP_IMAGE=localhost/bashy:gate-")
+	if preflight < 0 || smoke < preflight || !strings.Contains(rest, "-source "+root) {
+		t.Fatalf("the dist preflight on the source root must come before the smoke:\n%s", raw)
+	}
+	// The preflight ran before the sealed check, not after it.
+	if strings.Index(string(raw), "preflight -mode dist ") > strings.Index(string(raw), "GATE_STAGE=check") {
+		t.Fatalf("the sealed check started before the preflight:\n%s", raw)
+	}
+	// The smoke probes the image built from the candidate, through the gate's engine.
+	if !strings.Contains(rest, "-linux-amd64 BASHY_OCI="+engine) {
+		t.Fatalf("the smoke did not get the gate's image and engine:\n%s", rest)
+	}
+}
+
+// A failed preflight stops the gate before the sealed build and the smoke.
+func TestContainedGateStopsAtAFailedPreflight(t *testing.T) {
+	checkout, engine, log := gateCheckout(t, "echo 'airgap: PASS'")
+	text, err := dagIn(t, checkout, gateEnv(engine, "FAKE_PREFLIGHT_STATUS=1"), "contained-gate")
+	if err == nil || !strings.Contains(text, "contained-gate: step preflight\n") || strings.Contains(text, "contained-gate: step image") {
+		t.Fatalf("gate after a failed preflight: %v\n%s", err, text)
+	}
+	raw, _ := os.ReadFile(log)
+	if strings.Contains(string(raw), "GATE_STAGE=check") || strings.Contains(string(raw), "smoke ") {
+		t.Fatalf("the gate went on after the preflight failed:\n%s", raw)
+	}
+}
+
+// The developer smoke SKIPs without an engine; in the gate an unproven image
+// is a failure. A smoke that fails is a failure too.
+func TestContainedGateNeedsTheAirgapRowsToPass(t *testing.T) {
+	for name, tc := range map[string]struct{ smoke, want string }{
+		"skip": {"echo 'airgap: SKIP engine is not usable here'", "did not run its rows"},
+		"fail": {"echo 'airgap: FAIL see rows above' >&2; exit 1", "the airgap smoke failed (status 1)"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			checkout, engine, _ := gateCheckout(t, tc.smoke)
+			text, err := dagIn(t, checkout, gateEnv(engine, "GATE_WARM=0"), "contained-gate")
+			if err == nil || !strings.Contains(text, tc.want) || strings.Contains(text, "contained-gate: PASS") {
+				t.Fatalf("gate with a smoke that did not pass: %v\n%s", err, text)
+			}
+			if strings.Contains(text, "contained-gate: step warm") {
+				t.Fatalf("GATE_WARM=0 did not skip the warm-up:\n%s", text)
+			}
+		})
+	}
+}
+
+// Without a prepared source root the gate says what is missing and how to
+// get one; the in-image half refuses to run on a host.
+func TestContainedGateRefusalsNameTheFix(t *testing.T) {
+	checkout, engine, log := gateCheckout(t, "echo 'airgap: PASS'")
+	if err := os.Remove(filepath.Join(filepath.Dir(checkout), "dist-inputs.json")); err != nil {
+		t.Fatal(err)
+	}
+	text, err := dagIn(t, checkout, gateEnv(engine), "contained-gate")
+	if err == nil || !strings.Contains(text, "no dist-inputs.json in ") || !strings.Contains(text, "bashy dag merge-gate MERGE_GATE_ARGS='run -sha COMMIT'") {
+		t.Fatalf("gate without a source root: %v\n%s", err, text)
+	}
+	text, err = dagIn(t, checkout, gateEnv(engine), "contained-gate-image", "GATE_STAGE=check")
+	if err == nil || !strings.Contains(text, "on the gate host run: bashy dag contained-gate") {
+		t.Fatalf("in-image half on a host: %v\n%s", err, text)
+	}
+	text, err = dagIn(t, checkout, gateEnv(engine, "BASHY_BUILD_RUN=1"), "contained-gate")
+	if err == nil || !strings.Contains(text, "this is the gate-host side") {
+		t.Fatalf("host half inside the image: %v\n%s", err, text)
+	}
+	if _, err := os.Stat(log); !os.IsNotExist(err) {
+		t.Fatalf("a refused gate reached the engine: %v", err)
+	}
+}

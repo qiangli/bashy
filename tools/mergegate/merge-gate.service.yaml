@@ -1,0 +1,46 @@
+# The merge-gate poller as a bashy service unit (bashy supervisord keeps it up).
+# Install on the gate host, from the driver checkout this unit's workdir names:
+#
+#   bashy service add -f tools/mergegate/merge-gate.service.yaml
+#   bashy service set merge-gate --set workdir=/srv/bashy-gate/driver   # your paths
+#   bashy service enable merge-gate
+#   bashy service logs merge-gate
+#
+# workdir is a bashy checkout: its dag.md `merge-gate` target builds and runs
+# tools/mergegate. Update that checkout to update the poller; each gate itself
+# runs from a fresh checkout of the commit under test.
+#
+# PATH holds bashy and nothing else: the contained preflight refuses a runner
+# whose PATH carries other executables. Commit statuses are off until
+# BASHY_MERGE_GATE_STATUS_TOKEN_FILE names a file holding a GitHub token:
+#
+#   bashy service set merge-gate --set env.BASHY_MERGE_GATE_STATUS_TOKEN_FILE=/srv/bashy-gate/status-token
+name: merge-gate
+kind: service
+description: per-merge contained gate - polls bashy main every 5 minutes and runs bashy dag contained-gate on each new first-parent commit
+exec:
+  - bashy
+  - dag
+  - --quiet
+  - --no-journal
+  - merge-gate
+workdir: /srv/bashy-gate/driver
+env:
+  PATH: /srv/bashy-gate/bin
+  BASHY_MERGE_GATE_ROOT: /srv/bashy-gate/work
+  BASHY_MERGE_GATE_REMOTE: https://github.com/qiangli/bashy
+  BASHY_MERGE_GATE_BRANCH: main
+  BASHY_MERGE_GATE_KEEP: "50"
+restart:
+  policy: always
+  backoff:
+    min: 10s
+    max: 10m
+    healthy_after: 10m
+  start_limit:
+    burst: 5
+    interval: 1h
+stop:
+  signal: TERM
+  timeout: 60s
+enabled: false

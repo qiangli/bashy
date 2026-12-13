@@ -515,6 +515,201 @@ set -eu
 "$BASHY" scripts/go-tool.sh release dist --plan --inputs "${DIST_SOURCE_ROOT:?set DIST_SOURCE_ROOT to the prepared immutable source root}/dist-inputs.json"
 ```
 
+### contained-gate
+The per-merge contained gate, gate-host side: the bashy-only build environment
+exercised on every merge to main, so a gap shows the day it lands. Run from
+the root of the checkout under test; the exit status is the verdict.
+
+1. `warm` — in the locked image, with network: download the Go modules the
+   candidate pins into the cache volume (and the pinned nFPM), so a pin bump
+   does not fail the sealed steps. `GATE_WARM=0` skips it on a preloaded runner.
+2. `preflight-build` — sealed: build the candidate's own preflight tool for
+   this host. `BASHY_BUILD_PREFLIGHT=FILE` uses a staged one instead.
+3. `preflight` — mode `dist`, mandatory, then sealed (`--network=none`) in the
+   locked image: `build` the static linux bashy from the checkout, `vet`, `test`.
+4. `image` and `airgap` — on the host: wrap that binary `FROM scratch` and
+   prove every row of `docs/airgap-image.md` through `bashy podman`.
+
+The engine is the podman bashy pins. PATH is not scrubbed: on Linux
+`bashy podman` runs its pinned engine whatever else is installed, and the
+preflight refuses `BASHY_OCI`, `BASHY_PODMAN_SYSTEM` or `CONTAINER_HOST`
+pointing elsewhere. No usable engine is a failure here, never a skip.
+
+The source root (`GATE_SOURCE_ROOT`, else `DIST_SOURCE_ROOT`, else the parent
+directory) is the layout the dist preflight reads: clean checkouts `bashy`
+(this one), `bash`, `outpost` and `yoke` beside it, and `dist-inputs.json`.
+`bashy dag merge-gate` prepares it for each commit. `GATE_ARCH` (default
+amd64) names the image architecture; `GATE_IMAGE_ARGS` passes extra
+`VAR=value` operands to `contained-gate-image`. Each step announces itself as
+`contained-gate: step NAME`, which is how the ledger names a failing step.
+Dry run: `bashy dag --dry-run contained-gate`.
+Effects: cred, exec, net, persist, read, write
+
+```bsh
+echo 'contained-gate: warm, preflight-build, preflight (dist) + sealed build/vet/test in the locked image, then image + airgap through bashy podman' >&2
+set -eu
+fail() { echo "contained-gate: $*" >&2; exit 1; }
+step() { echo "contained-gate: step $1" >&2; }
+[[ ${BASHY_BUILD_RUN:-} != 1 ]] || fail "this is the gate-host side; inside the image run: bashy dag contained-gate-image GATE_STAGE=check"
+repo=$(pwd -P)
+[[ -f $repo/dag.md && -f $repo/tools/bashy-build/image.lock ]] ||
+  fail "run from the root of the bashy checkout under test ($repo has no dag.md and tools/bashy-build/image.lock)"
+source_root=${GATE_SOURCE_ROOT:-${DIST_SOURCE_ROOT:-$repo/..}}
+source_root=$(CDPATH= cd -P "$source_root" && pwd) || fail "no source root $source_root: set GATE_SOURCE_ROOT to the prepared source root"
+[[ -f $source_root/dist-inputs.json ]] ||
+  fail "no dist-inputs.json in $source_root: the dist preflight needs the bashy, bash, outpost and yoke checkouts and their commits; prepare one with: bashy dag merge-gate MERGE_GATE_ARGS='run -sha COMMIT'"
+[[ $repo == "$source_root"/* ]] || fail "the checkout $repo is not inside the source root $source_root"
+rel=${repo#"$source_root"/}
+arch=${GATE_ARCH:-amd64}
+case $(uname -s) in
+  Linux) host_os=linux ;;
+  Darwin) host_os=darwin ;;
+  *) fail "unsupported gate host $(uname -s): the contained gate runs on Linux" ;;
+esac
+case $(uname -m) in
+  x86_64|amd64) host_arch=amd64 ;;
+  aarch64|arm64) host_arch=arm64 ;;
+  *) fail "unsupported gate host architecture $(uname -m)" ;;
+esac
+out=$source_root/gate-out
+mkdir -p "$out"
+export BASHY_BUILD_HOME=$repo/tools/bashy-build
+image_run() {
+  "$BASHY" dag --quiet --no-journal -f "$repo/dag.md" image-run RUN_SRC="$source_root" RUN_CMD="cd /work/$rel && /bashy dag --quiet --no-journal contained-gate-image GATE_STAGE=$1 GATE_ARCH=$arch GATE_HOST_OS=$host_os GATE_HOST_ARCH=$host_arch ${GATE_IMAGE_ARGS:-}"
+}
+
+if [[ ${GATE_WARM:-1} != 0 ]]; then
+  step warm
+  ( export BASHY_BUILD_PREFLIGHT_MODE= BASHY_BUILD_OFFLINE=0 BASHY_OFFLINE=0; image_run warm ) ||
+    fail "the cache warm-up failed: the runner needs network for it, or run with GATE_WARM=0 on a runner whose cache volume is preloaded"
+fi
+
+preflight=${BASHY_BUILD_PREFLIGHT:-}
+if [[ -z $preflight ]]; then
+  step preflight-build
+  ( export BASHY_BUILD_PREFLIGHT_MODE= BASHY_BUILD_OFFLINE=1; image_run preflight-build ) ||
+    fail "the candidate's preflight tool did not build in the sealed image"
+  preflight=$out/bashy-build-preflight
+  [[ -x $preflight ]] || fail "the sealed build left no $preflight"
+fi
+
+step preflight
+( export BASHY_BUILD_PREFLIGHT_MODE=dist BASHY_BUILD_PREFLIGHT="$preflight" BASHY_BUILD_OFFLINE=1 BASHY_BUILD_CPUS="${GATE_CPUS:-8}"; image_run check ) ||
+  fail "the preflight or a sealed step failed; the last 'contained-gate: step' line above names it"
+
+bin=$out/bashy-linux-$arch
+[[ -x $bin ]] || fail "the sealed build left no $bin"
+step image
+head=$("$BASHY" git -C "$repo" rev-parse HEAD)
+tag=localhost/bashy:gate-${head:0:12}-linux-$arch
+if [[ -n ${BASHY_OCI:-} ]]; then read -r -a oci <<< "$BASHY_OCI"; else oci=("$BASHY" podman); fi
+"${oci[@]}" --version >&2 || fail "the engine does not start: ${oci[*]} --version"
+BASHY_SCRATCH_BIN="$bin" BASHY_OCI="${oci[*]}" "$BASHY" self image --arch "$arch" --version "gate-${head:0:12}" --tag "$tag" >&2 ||
+  fail "bashy self image could not wrap $bin"
+
+step airgap
+log=$out/airgap.log
+status=0
+AIRGAP_IMAGE="$tag" BASHY="$BASHY" BASHY_OCI="${oci[*]}" LC_ALL=C "$BASHY" "$repo/scripts/airgap-container-smoke.sh" > "$log" 2>&1 || status=$?
+cat "$log" >&2
+"${oci[@]}" rmi "$tag" >/dev/null 2>&1 || :
+[[ $status == 0 ]] || fail "the airgap smoke failed (status $status): its FAIL rows are above and in $log"
+passed=0
+while IFS= read -r line; do
+  if [[ $line == 'airgap: PASS' ]]; then passed=1; fi
+done < "$log"
+[[ $passed == 1 ]] || fail "the airgap smoke did not run its rows (a SKIP for want of an engine is a failure of this gate); see $log"
+echo "contained-gate: PASS ${head:0:12}" >&2
+```
+
+### contained-gate-image
+The in-image half of `contained-gate`, one stage per run, from the candidate
+checkout at `/work/<checkout>`; artifacts go to `gate-out` beside it.
+`GATE_STAGE=warm` downloads the modules of the candidate, its nested tool
+modules and the sibling sources, and installs the nFPM the dist driver pins
+(the only stage with network). `GATE_STAGE=preflight-build` compiles
+`tools/bashy-build/preflight` for the gate host. `GATE_STAGE=check` builds the
+static linux bashy (`build-bashy-scratch`), then runs `go vet` on
+`GATE_VET_PKGS` and `go test` on `GATE_TEST_PKGS` — defaults chosen to stay
+cheap: the two shell entry points and the build tooling, plus the merge-gate
+poller's own module. Refuses to run outside the build-image runner.
+Effects: cred, exec, net, read, write
+
+```bsh
+# in image: GATE_STAGE=warm | preflight-build | check, from the candidate checkout
+set -eu
+fail() { echo "contained-gate-image: $*" >&2; exit 1; }
+step() { echo "contained-gate: step $1" >&2; }
+[[ ${BASHY_BUILD_RUN:-} == 1 ]] || { echo "contained-gate-image runs inside the locked image; on the gate host run: bashy dag contained-gate" >&2; exit 2; }
+[[ -f go.mod && -f dag.md ]] || fail "run from the candidate checkout (no go.mod and dag.md in $PWD)"
+arch=${GATE_ARCH:-amd64}
+out=$(CDPATH= cd -P .. && pwd)/gate-out
+mkdir -p "$out"
+export GOWORK=off CGO_ENABLED=0
+case ${GATE_STAGE:-} in
+  warm)
+    step warm
+    [[ ${BASHY_OFFLINE:-0} != 1 ]] || fail "the warm stage downloads modules and cannot run sealed"
+    for dir in . tools/release tools/releaseeligibility tools/mergegate yoke ../bash ../bash/cmd ../outpost ../yoke/external/otel; do
+      [[ -f $dir/go.mod ]] || continue
+      echo "contained-gate: go mod download in $dir" >&2
+      go -C "$dir" mod download
+    done
+    pin=
+    pin_line='NfpmVersion[[:space:]]*=[[:space:]]*"(v[0-9]+\.[0-9]+\.[0-9]+)"'
+    while IFS= read -r line; do
+      if [[ $line =~ $pin_line ]]; then pin=${BASH_REMATCH[1]}; fi
+    done < tools/release/dist.go
+    [[ -n $pin ]] || fail "tools/release/dist.go pins no NfpmVersion"
+    tools=${GOCACHE%/*}/dist-tools
+    have=
+    if [[ -x $tools/nfpm ]]; then have=$(go version -m "$tools/nfpm"); fi
+    if [[ $have != *"github.com/goreleaser/nfpm/v2"*"$pin"* ]]; then
+      mkdir -p "$tools"
+      GOBIN="$tools" go install "github.com/goreleaser/nfpm/v2/cmd/nfpm@$pin"
+    fi
+    ;;
+  preflight-build)
+    step preflight-build
+    GOOS="${GATE_HOST_OS:-linux}" GOARCH="${GATE_HOST_ARCH:-amd64}" go build -trimpath -o "$out/bashy-build-preflight" ./tools/bashy-build/preflight
+    ;;
+  check)
+    step build
+    head=$("$BASHY" git rev-parse HEAD)
+    "$BASHY" dag --quiet --no-journal build-bashy-scratch BASHY_SCRATCH_GOARCH="$arch" BASHY_SCRATCH_ARTIFACT="$out/bashy-linux-$arch" BUILD_ID="${head:0:7}"
+    step vet
+    read -r -a vet_pkgs <<< "${GATE_VET_PKGS:-./cmd/bashy ./cmd/bash ./tools/bashy-build/...}"
+    go vet "${vet_pkgs[@]}"
+    go -C tools/mergegate vet ./...
+    step test
+    read -r -a test_pkgs <<< "${GATE_TEST_PKGS:-./tools/bashy-build/preflight/...}"
+    go test -count=1 "${test_pkgs[@]}"
+    go -C tools/mergegate test -count=1 ./...
+    ;;
+  *) fail "GATE_STAGE must be warm, preflight-build or check, got '${GATE_STAGE:-}'" ;;
+esac
+```
+
+### merge-gate
+The merge-gate poller (`tools/mergegate`): every five minutes it fetches
+origin main through bashy's native git and runs `bashy dag contained-gate` on
+each new first-parent commit, in a fresh checkout under its work root, one
+gate at a time. One JSON ledger entry and one log per commit; with
+`BASHY_MERGE_GATE_STATUS_TOKEN_FILE` set it posts the commit status
+`bashy/contained-gate`. `MERGE_GATE_ARGS` is the poller's command line
+(default `serve`): `once`, `run -sha COMMIT`, `ledger`, `-h`. The service
+unit is `tools/mergegate/merge-gate.service.yaml`; how to read the ledger is
+in `tools/bashy-build/README.md`.
+(Builds and caches the poller in bin/.tools on first use.)
+Effects: exec, net, read, write
+
+```bsh
+echo 'merge-gate: run the merge-gate poller (tools/mergegate) with MERGE_GATE_ARGS, default serve' >&2
+set -eu
+read -r -a gate_args <<< "${MERGE_GATE_ARGS:-serve}"
+"$BASHY" scripts/go-tool.sh mergegate "${gate_args[@]}"
+```
+
 ### image-run
 The one entry point for builds and tests: run `RUN_CMD` in the official build
 image named by `tools/bashy-build/image.lock`, through `bashy oci`, with
@@ -1974,8 +2169,9 @@ prove every row of `docs/airgap-image.md` — shell modes, every builtin,
 every coreutil, every yoke verb — under `--network=none --read-only
 --cap-drop=ALL`, through `bashy podman`. SKIPs without a usable engine; with
 one, any failing row or a doc table that differs from the measurement fails.
-`AIRGAP_WRITE_DOC=1` regenerates the table. The Linux CI job
-(`airgap-image.yml`, amd64 + arm64) is the release gate.
+`AIRGAP_WRITE_DOC=1` regenerates the table. The gate that fails without an
+engine is `contained-gate`, on the gate host for every merge to main; the
+Linux CI job (`airgap-image.yml`, amd64 + arm64) is manual.
 
 ```bash
 set -e
@@ -2942,8 +3138,9 @@ scripts/quickstart-container-smoke.sh
 The airgap gate (Sprint 227): build the offline bashy image (build-image) and prove
 every row of docs/airgap-image.md under --network=none --read-only --cap-drop=ALL,
 through bashy podman. SKIPs (exit 0) without a usable engine; the doc's table must match
-what was measured (AIRGAP_WRITE_DOC=1 regenerates it). The Linux CI job
-(.github/workflows/airgap-image.yml, amd64 + arm64) is the release gate.
+what was measured (AIRGAP_WRITE_DOC=1 regenerates it). The gate that fails without
+an engine is contained-gate, on the gate host for every merge to main; the Linux CI
+job (.github/workflows/airgap-image.yml, amd64 + arm64) is manual.
 Ported from the Makefile in Sprint 660 R3; the body is the old recipe's commands.
 Effects: exec, net, write
 

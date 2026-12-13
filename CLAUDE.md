@@ -190,7 +190,7 @@ The shell runtime stamp (`transpile.ShellRuntimeCommit`) is the sh fork
 version on the go.mod replace line.
 
 Release tooling and example apps that nothing shipped imports are their own
-modules, so the root `go test ./...` covers only the product: `tools/{bash53aggregate,bashysignalprobe,licensegate,release,releaseeligibility,verifyhost,windowswslocale,yashsuite,ztst}`
+modules, so the root `go test ./...` covers only the product: `tools/{bash53aggregate,bashysignalprobe,licensegate,mergegate,release,releaseeligibility,verifyhost,windowswslocale,yashsuite,ztst}`
 and `examples/{backup-pull,defaults,desk,film,local-knowledge/kb-ui,onboard,outpost-profile,satellite-member,satellite-provision,service-door,shaping/website,shaping/website/template,share-docs,vlog,team-space,wakeup,workflow}`
 each have a `go.mod` (module path = import path, so no code moved). The
 script-only `examples/showcase` embeds its Python renderer in Bash# and
@@ -236,6 +236,8 @@ bashy dag dist               # cross-compile static binaries for all 6 platforms
 bashy dag roll VERSION=… SOURCES=…  # gate host: the previous release builds the next build image (dry run: --dry-run)
 bashy dag image-run RUN_SRC=… RUN_CMD=…  # run a command in the locked build image (tools/bashy-build/run.sh forwards here)
 bashy dag receipt            # in the image: the local security receipt (tools/release evidence collect)
+bashy dag contained-gate     # gate host: the per-merge gate (dist preflight, sealed build/vet/test, airgap smoke); exit status is the verdict
+bashy dag merge-gate         # gate host: the poller that runs contained-gate on each merge to main (tools/mergegate; ledger in tools/bashy-build/README.md)
 bashy dag smoke-chat AGENT=… # governed-launcher contract smoke (INFO, SKIPs without an agent or pty)
 bashy dag hooks              # install scripts/hooks/pre-push (gofmt + standalone module graph)
 bashy dag tidy               # go mod tidy + gofmt -s -w . + go vet ./...

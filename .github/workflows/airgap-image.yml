@@ -1,21 +1,17 @@
 name: airgap-image
-# Sprint 227 — "Bashy is all you need": the offline image gate, a release gate
-# (kb:release-bashy). Builds the candidate's FROM-scratch image through
-# `bashy podman` — the engine bashy provisions for itself (rootless, from the
-# pinned upstream podman-static; a host podman on PATH would win, so PATH is
-# scrubbed of podman/docker here) — and proves every row of docs/airgap-image.md
-# under --network=none --read-only --cap-drop=ALL on linux amd64 AND arm64.
-# The doc's table must match the measurement or the job fails.
+# Sprint 227 — "Bashy is all you need": the offline image gate. Builds the
+# candidate's FROM-scratch image through `bashy podman` and proves every row of
+# docs/airgap-image.md under --network=none --read-only --cap-drop=ALL on linux
+# amd64 AND arm64. The doc's table must match the measurement or the job fails.
+#
+# PATH is not scrubbed: on Linux `bashy podman` runs the engine bashy pins
+# (podman-static, checksum in the source) whatever the runner has installed,
+# and the provisioning step fails the job if another podman answered instead.
+#
+# Manual only (workflow_dispatch): hosted runs on tags and pull requests are
+# billed. The per-merge gate runs on the gate host — `bashy dag contained-gate`
+# under the merge-gate poller (tools/bashy-build/README.md, "Merge gate").
 on:
-  push:
-    tags: ['v*']
-  pull_request:
-    paths:
-      - 'scripts/airgap-container-smoke.sh'
-      - 'docs/airgap-image.md'
-      - 'internal/agentos/self_image.go'
-      - 'internal/agentos/engines_podman.go'
-      - '.github/workflows/airgap-image.yml'
   workflow_dispatch:
 
 permissions:
@@ -40,22 +36,6 @@ jobs:
       - name: Build bashy
         shell: bash
         run: ./bashy dag build
-      - name: Scrub the host engines off PATH (bashy must provision its own podman)
-        shell: bash
-        run: |
-          set -euo pipefail
-          scrub=$RUNNER_TEMP/scrub-path
-          mkdir -p "$scrub"
-          # setup-go's dir FIRST: /usr/bin carries the distro go, which is older than go.mod's floor
-          for d in "$(dirname "$(command -v go)")" /usr/local/sbin /usr/local/bin /usr/sbin /usr/bin /sbin /bin; do
-            for f in "$d"/*; do
-              b=$(basename "$f")
-              case "$b" in podman|docker|podman-remote|buildah|skopeo|nerdctl) continue ;; esac
-              [ -e "$scrub/$b" ] || ln -s "$f" "$scrub/$b"
-            done
-          done
-          echo "$scrub" > "$RUNNER_TEMP/scrub-path.txt"
-          ! PATH=$scrub command -v podman
       - name: The one Linux host fact (docs/airgap-image.md "What the host needs")
         shell: bash
         run: |
@@ -65,11 +45,10 @@ jobs:
           # "failed to reexec: Permission denied" (audit-log proven on this runner).
           # The distro podman escapes via its packaged profile; ours has none.
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-      - name: bashy podman provisions itself (cold cache, no engine on PATH)
+      - name: bashy podman provisions its pinned engine (cold cache, host podman still on PATH)
         shell: bash
         run: |
           set -euo pipefail
-          export PATH=$(cat "$RUNNER_TEMP/scrub-path.txt")
           export BASHY_BIN_CACHE=$HOME/.cache/bashy-227 BASHY_TELEMETRY_QUIET=1
           # a FRESH runtime dir: the runner image's own podman leaves rootless
           # state under /run/user/<uid>/libpod; bashy's podman would join that
@@ -78,12 +57,15 @@ jobs:
           export XDG_RUNTIME_DIR=$RUNNER_TEMP/xdg && mkdir -p "$XDG_RUNTIME_DIR" && chmod 700 "$XDG_RUNTIME_DIR"
           bin/bashy podman --version
           bin/bashy podman version
+          # The engine that answered is the pin, not the runner's podman.
+          pin=$(sed -n 's/^[[:space:]]*podmanUpstreamVersion[[:space:]]*=[[:space:]]*"v\([^"]*\)".*/\1/p' optional/podman/podman_runtime.go)
+          test -n "$pin"
+          bin/bashy podman --version | grep -F "version $pin"
       - name: Build the image and run the airgap gate
         shell: bash
         timeout-minutes: 30
         run: |
           set -euo pipefail
-          export PATH=$(cat "$RUNNER_TEMP/scrub-path.txt")
           export BASHY_BIN_CACHE=$HOME/.cache/bashy-227 BASHY_TELEMETRY_QUIET=1 XDG_RUNTIME_DIR=$RUNNER_TEMP/xdg
           BASHY_IMAGE_ARCH=${{ matrix.arch }} scripts/airgap-container-smoke.sh 2>&1 | tee "$RUNNER_TEMP/airgap.log"
           grep -q '^airgap: PASS' "$RUNNER_TEMP/airgap.log"
@@ -91,7 +73,6 @@ jobs:
         if: always()
         shell: bash
         run: |
-          export PATH=$(cat "$RUNNER_TEMP/scrub-path.txt" 2>/dev/null || echo "$PATH")
           export BASHY_BIN_CACHE=$HOME/.cache/bashy-227 BASHY_TELEMETRY_QUIET=1 XDG_RUNTIME_DIR=$RUNNER_TEMP/xdg
           img=$(grep -o 'localhost/bashy:[^ ]*' "$RUNNER_TEMP/airgap.log" | head -1 || true)
           {
