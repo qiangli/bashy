@@ -4,7 +4,7 @@ seq: 57
 form: page
 type: decision
 title: 'Working rules for agents: who decides what'
-description: 'The six standing rules for any agent working in the bashy ecosystem: agents do all the work an agent can do, and never hand a person a command to type, a click or other menial step; specs and acceptance are written for autonomous agents and close on automated evidence; the person only answers go or no-go, credential, policy and resource-budget questions; technical questions are researched and decided by the agent; coordination with other agents follows the chain of command (agent, manager, steward, person); repeated work follows three strikes (once ad hoc, twice a candidate, the third time a reusable dag.md target or Bash# skill-script). WHEN starting any work, writing a spec or acceptance, about to ask the person a question, or needing something from another agent or sprint (keywords: rules, menial work, terminal, run this command, manual step, go no-go, human in the loop, acceptance, unattended, autonomous, best practice, research, chain of command, conductor, steward, escalate, ask the owner, three strikes, repeated script, reuse, dag target, skill-script)'
+description: 'The seven standing rules for any agent working in the bashy ecosystem: agents do all the work an agent can do, and never hand a person a command to type, a click or other menial step; specs and acceptance are written for autonomous agents and close on automated evidence; the person only answers go or no-go, credential, policy and resource-budget questions; technical questions are researched and decided by the agent; coordination with other agents follows the chain of command (agent, manager, steward, person); repeated work follows three strikes (once ad hoc, twice a candidate, the third time a reusable dag.md target or Bash# skill-script); a failure or story added for the third time means stop and replan to KISS/MVP. WHEN starting any work, writing a spec or acceptance, about to ask the person a question, or needing something from another agent or sprint (keywords: rules, menial work, terminal, run this command, manual step, go no-go, human in the loop, acceptance, unattended, autonomous, best practice, research, chain of command, conductor, steward, escalate, ask the owner, three strikes, repeated script, reuse, dag target, skill-script, replan, infinite loop, rc after rc, sprint never closes, story spree)'
 tags:
     - rules
     - chain-of-command
@@ -121,6 +121,25 @@ session scratch folder does not count as reuse; it is lost when the session
 ends and no other agent can find it. Keep machine names, logins and other
 private values out of the reusable version: read them from configuration.
 
+## 6. Three strikes for plans: the third repeat, stop and replan
+
+The same count applies to plans, for workers and managers alike. When the
+same failure, or the same kind of failure, comes back three times, the plan
+is the problem, not the latest attempt. Stop, and replan before a fourth try.
+
+- **Releases:** if rc.N, rc.N+1 and rc.N+2 each fail on something new, do
+  not cut another. Find what lets defects reach a release (a missing check,
+  a test that runs only at release, too much in one release), fix that, and
+  cut the smallest release that does the job.
+- **Sprints:** if three stories have been added to a sprint and it still
+  cannot close, stop adding. Replan it to its KISS/MVP: what is the least
+  that meets the goal, what moves to a later sprint, and what check proves
+  it is done.
+
+A replan is written down where the work lives (the sprint card, the story),
+says what failed and why the new plan avoids it, and goes to the person only
+if it changes an approved goal, scope or budget.
+
 ## Before you stop and ask, check
 
 - Is it go/no-go, credentials, policy or budget? If not, it is not the
@@ -130,4 +149,5 @@ private values out of the reusable version: read them from configuration.
 - Is it technical? Research and decide.
 - Does it belong to another agent or sprint? Use the chain.
 - Have you written this same script twice before? Write the reusable one.
+- Is this the third failed attempt or the third added story? Stop and replan.
 - Is your acceptance something an agent can run? If not, rewrite it.
