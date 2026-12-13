@@ -343,12 +343,67 @@ func TestBashyBuildOfflineShellScriptsAndMockOCIPlumbing(t *testing.T) {
 	if err := os.WriteFile(seedBin, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	seedBuildCmd := exec.Command(buildSh, "seed", "v1.0.0-offline-test", seedBin)
-	seedBuildCmd.Env = append(os.Environ(),
+	// The build image's toolchains (Go, and Zig as its C/C++ compiler) are
+	// pinned in image.lock by SHA-256 and staged on the host. A sealed build
+	// never downloads them: against the real lock, with nothing pre-seeded,
+	// it fails closed before any OCI call.
+	unseededSeedCmd := exec.Command(buildSh, "seed", "v1.0.0-offline-test", seedBin)
+	unseededSeedCmd.Env = append(os.Environ(),
 		"BASHY_OCI="+mockOCI,
 		"BASHY_BUILD_LOCK="+realLock,
 		"BASHY_OFFLINE=1",
+		"BASHY_GO_ARCH=amd64",
+		"BASHY_GO_DL_BASE=", "BASHY_ZIG_DL_BASE=", "BASHY_IMAGE_GO_TARBALL=", "BASHY_ZIG_TARBALL=",
 	)
+	if out, err := unseededSeedCmd.CombinedOutput(); err == nil || !strings.Contains(string(out), "a sealed build refuses to download") {
+		t.Fatalf("sealed seed without pre-seeded toolchains: err=%v, want a refusal to download\n%s", err, out)
+	}
+	if logged, _ := os.ReadFile(ociLog); len(logged) != 0 {
+		t.Fatalf("sealed seed reached the OCI engine before its toolchains were staged:\n%s", logged)
+	}
+
+	// Pre-seeded tarballs that match a lock's pins serve the sealed build.
+	// The official image is amd64 only (the pinned Zig has no arm64 entry), so
+	// the target is named rather than taken from the test host's uname.
+	goodTarball := filepath.Join(tmp, "good-go.tar.gz")
+	goodPayload := []byte("verified-local-go-archive")
+	_ = os.WriteFile(goodTarball, goodPayload, 0o644)
+	sum := sha256.Sum256(goodPayload)
+	sumHex := hex.EncodeToString(sum[:])
+	zigTarball := filepath.Join(tmp, "good-zig.tar.xz")
+	zigPayload := []byte("verified-local-zig-archive")
+	_ = os.WriteFile(zigTarball, zigPayload, 0o644)
+	zigSum := sha256.Sum256(zigPayload)
+	customLock := filepath.Join(tmp, "custom-image.lock")
+	customLockBody := strings.Join([]string{
+		"bashy_version=v1.0.0-rc.40",
+		"go_version=1.27.4",
+		"go_sha256_amd64=" + sumHex,
+		"go_sha256_arm64=" + sumHex,
+		"zig_version=0.16.0",
+		"zig_sha256_amd64=" + hex.EncodeToString(zigSum[:]),
+		"base_image=localhost/bashy-base:v1.0.0-rc.40",
+		"base_digest=" + lock.BaseDigest,
+		"image=" + lock.Image,
+		"image_digest=" + lock.ImageDigest,
+		"",
+	}, "\n")
+	_ = os.WriteFile(customLock, []byte(customLockBody), 0o644)
+	if _, err := artifact.ParseBuildImageLock(customLock); err != nil {
+		t.Fatalf("custom lock (the real lock's shape, no apt_snapshot): %v", err)
+	}
+	pinnedToolchains := []string{
+		"BASHY_GO_ARCH=amd64",
+		"BASHY_IMAGE_GO_TARBALL=" + goodTarball,
+		"BASHY_ZIG_TARBALL=" + zigTarball,
+	}
+
+	seedBuildCmd := exec.Command(buildSh, "seed", "v1.0.0-offline-test", seedBin)
+	seedBuildCmd.Env = append(append(os.Environ(),
+		"BASHY_OCI="+mockOCI,
+		"BASHY_BUILD_LOCK="+customLock,
+		"BASHY_OFFLINE=1",
+	), pinnedToolchains...)
 	if out, err := seedBuildCmd.CombinedOutput(); err != nil {
 		t.Fatalf("build.sh seed offline failed: %v\n%s", err, string(out))
 	}
@@ -371,6 +426,17 @@ func TestBashyBuildOfflineShellScriptsAndMockOCIPlumbing(t *testing.T) {
 		_ = os.WriteFile(filepath.Join(rdir, "go.mod"), []byte("module example.com/"+repo+"\n\ngo 1.22\n"), 0o644)
 	}
 	_ = os.WriteFile(filepath.Join(sourcesDir, "bashy", "bin", "bashy"), []byte("built-binary"), 0o755)
+	// A roll packages the scratch-profile binary the previous image built.
+	if err := os.MkdirAll(filepath.Join(sourcesDir, "bashy", "bin", "scratch"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.WriteFile(filepath.Join(sourcesDir, "bashy", "bin", "scratch", "bashy-linux-image"), []byte("built-binary"), 0o755)
+	// A roll runs the release preflight first (mandatory since 1330cf6f); the
+	// preflight itself is covered by tools/bashy-build's own tests.
+	preflight := filepath.Join(tmp, "preflight")
+	if err := os.WriteFile(preflight, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
 
 	badTarball := filepath.Join(tmp, "bad-go.tar.gz")
 	_ = os.WriteFile(badTarball, []byte("corrupted-tarball"), 0o644)
@@ -378,6 +444,7 @@ func TestBashyBuildOfflineShellScriptsAndMockOCIPlumbing(t *testing.T) {
 	badRollCmd.Env = append(os.Environ(),
 		"BASHY_OCI="+mockOCI,
 		"BASHY_BUILD_LOCK="+realLock,
+		"BASHY_BUILD_PREFLIGHT="+preflight,
 		"BASHY_OFFLINE=1",
 		"BASHY_GO_TARBALL="+badTarball,
 	)
@@ -386,39 +453,20 @@ func TestBashyBuildOfflineShellScriptsAndMockOCIPlumbing(t *testing.T) {
 	}
 
 	// Verify valid BASHY_GO_TARBALL against custom lock passes SHA-256 verification without calling curl!
-	goodTarball := filepath.Join(tmp, "good-go.tar.gz")
-	goodPayload := []byte("verified-local-go-archive")
-	_ = os.WriteFile(goodTarball, goodPayload, 0o644)
-	sum := sha256.Sum256(goodPayload)
-	sumHex := hex.EncodeToString(sum[:])
-	customLock := filepath.Join(tmp, "custom-image.lock")
-	customLockBody := strings.Join([]string{
-		"bashy_version=v1.0.0-rc.40",
-		"apt_snapshot=20260821T190000Z",
-		"go_version=1.27.4",
-		"go_sha256_amd64=" + sumHex,
-		"go_sha256_arm64=" + sumHex,
-		"base_image=localhost/bashy-base:v1.0.0-rc.40",
-		"base_digest=" + lock.BaseDigest,
-		"image=" + lock.Image,
-		"image_digest=" + lock.ImageDigest,
-		"",
-	}, "\n")
-	_ = os.WriteFile(customLock, []byte(customLockBody), 0o644)
-
 	// Shadow curl with an unconditionally failing stub to prove curl is never called.
 	noCurlDir := filepath.Join(tmp, "no-curl")
 	_ = os.MkdirAll(noCurlDir, 0o755)
 	_ = os.WriteFile(filepath.Join(noCurlDir, "curl"), []byte("#!/bin/sh\necho 'curl forbidden in offline mode' >&2\nexit 99\n"), 0o755)
 
 	goodRollCmd := exec.Command(buildSh, "roll", "v1.0.0-offline-roll", sourcesDir)
-	goodRollCmd.Env = append(os.Environ(),
+	goodRollCmd.Env = append(append(os.Environ(),
 		"PATH="+noCurlDir+string(os.PathListSeparator)+os.Getenv("PATH"),
 		"BASHY_OCI="+mockOCI,
 		"BASHY_BUILD_LOCK="+customLock,
+		"BASHY_BUILD_PREFLIGHT="+preflight,
 		"BASHY_OFFLINE=1",
 		"BASHY_GO_TARBALL="+goodTarball,
-	)
+	), pinnedToolchains...)
 	if out, err := goodRollCmd.CombinedOutput(); err != nil {
 		t.Fatalf("build.sh roll with valid BASHY_GO_TARBALL failed: %v\n%s", err, string(out))
 	}

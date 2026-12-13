@@ -1062,6 +1062,7 @@ tail	-z	--zero-terminated
 talk	-V	--version
 talk	-h	--help
 tar	-C	--directory
+tar	-J	--xz
 tar	-O	--to-stdout
 tar	-V	--version
 tar	-c	--create

@@ -94,9 +94,14 @@ var realExecutableSequenceCases = []realExecutableSequenceCase{
 				},
 				wantUninstalled: []string{"No MCP servers configured"},
 			},
-			wiredFiles: func(home, workspace string) []string {
+			// --project keeps every write inside the workspace, the PATH
+			// shims included (<workspace>/.bashy/shims since acdbee04); the
+			// user-level shim dir must stay untouched.
+			wiredFiles: func(_, workspace string) []string {
 				return []string{
-					filepath.Join(home, ".bashy", "shims", "bash"),
+					filepath.Join(workspace, ".bashy", "shims", "bash"),
+					filepath.Join(workspace, ".bashy", "shims", "sh"),
+					filepath.Join(workspace, ".bashy", "shims", "zsh"),
 					filepath.Join(workspace, ".agents", "mcp_config.json"),
 					filepath.Join(workspace, ".agents", "hooks.json"),
 					filepath.Join(workspace, ".agents", "skills", "bashy", "SKILL.md"),
@@ -105,6 +110,7 @@ var realExecutableSequenceCases = []realExecutableSequenceCase{
 			},
 			absentFiles: func(home, _ string) []string {
 				return []string{
+					filepath.Join(home, ".bashy", "shims"),
 					filepath.Join(home, ".gemini", "config", "mcp_config.json"),
 					filepath.Join(home, ".gemini", "config", "hooks.json"),
 					filepath.Join(home, ".gemini", "config", "skills"),
@@ -112,7 +118,9 @@ var realExecutableSequenceCases = []realExecutableSequenceCase{
 			},
 			removedAfterUninstall: func(home, workspace string) []string {
 				return []string{
-					filepath.Join(home, ".bashy", "shims", "bash"),
+					filepath.Join(workspace, ".bashy", "shims", "bash"),
+					filepath.Join(workspace, ".bashy", "shims", "sh"),
+					filepath.Join(workspace, ".bashy", "shims", "zsh"),
 					filepath.Join(workspace, ".agents", "skills", "bashy"),
 					filepath.Join(home, ".bashy", "install-agent", "agy-project.json"),
 				}
