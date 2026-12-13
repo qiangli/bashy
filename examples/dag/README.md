@@ -1,6 +1,30 @@
 # `bashy dag` as a project's front door
 
-Eighteen real repositories, each driven by ONE `dag.md` at its root instead of
+## Pinned starters
+
+From this directory, choose a starter and a new destination outside this repo.
+Use Git with `clone --revision` support and the upstream project's toolchain.
+
+```sh
+sh starter.sh uptime-kuma "$HOME/kuma-demo"
+cd "$HOME/kuma-demo"
+bashy dag run
+```
+
+The helper checks out the linked revision and copies one `dag.md`.
+Use `bashy dag build` for the build alone. Each build has a five-minute
+timeout. Run starts the indicated component, prints CLI help, imports a
+library, or lists skill files. Some packages need additional runtime
+dependencies or services. A successful build only covers the indicated target.
+
+Try [Uptime Kuma](uptime-kuma/dag.md) for a local SQLite dashboard,
+[changedetection.io](changedetection.io/dag.md) for a file-backed watch list,
+or [Docling](docling/dag.md) for a document CLI. Uptime Kuma creates a
+private random password on first start. See its DAG for the local path.
+
+## Other task graphs
+
+Real repositories, each driven by ONE `dag.md` at its root instead of
 a `Makefile`, a `justfile`, a `cargo`/`npm run`/`pnpm`/`uv run` alias list, a
 `cmake -B …` walkthrough, or a README full of incantations:
 
