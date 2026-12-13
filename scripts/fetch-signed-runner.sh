@@ -37,6 +37,7 @@
 #   YOKE_DIR          yoke checkout (default: <repo-root>/../yoke)
 #   SIGNED_RUNNER_CACHE  verified-download cache dir
 #                        (default: ${TMPDIR:-/tmp}/bashy-signed-runner)
+#   SIGNED_RUNNER_CACHE_ONLY=1  verify and cache the assets without staging them
 # Test seams (never set in CI/release):
 #   COSIGN_BIN + ALLOW_UNPINNED_COSIGN=1
 #                       use this cosign instead of the pinned download
@@ -251,6 +252,11 @@ exe_sha=$(sha256_of "$stage/exe") || die "cannot hash the decompressed executabl
 
 # The embedded bundle must verify over those exact executable bytes.
 verify_blob "$stage/exe" "$stage/${exe}.sigstore.json"
+
+if [ "${SIGNED_RUNNER_CACHE_ONLY:-0}" = "1" ]; then
+  echo "fetch-signed-runner: ${os}/${arch} verified and cached"
+  exit 0
+fi
 
 [ -d "$embed_dir" ] || die "embed dir missing: $embed_dir"
 # CI checks out yoke for pin verification, but product builds load that same

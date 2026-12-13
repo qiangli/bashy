@@ -6,6 +6,7 @@ package main
 // wrote; the builds it drives are the same commands with the same env.)
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -366,75 +367,146 @@ func cleanSource(path, expected string) error {
 	return nil
 }
 
-// IsolatedModcache shares immutable downloaded modules and copies only the
-// runner's writable module.
-func IsolatedModcache(shared, destination, mutable string) error {
+const runnerEmbed = "external/ollama/runner_embed"
+
+// IsolatedModcache shares extracted modules for reading and returns the private
+// copy of mutable, when requested. Go writes download metadata in the overlay.
+func IsolatedModcache(shared, destination, mutable string) (string, error) {
+	shared, err := filepath.Abs(shared)
+	if err != nil {
+		return "", err
+	}
 	if err := os.MkdirAll(filepath.Dir(destination), 0o777); err != nil {
-		return err
+		return "", err
 	}
 	if err := os.Mkdir(destination, 0o777); err != nil {
-		return err
+		return "", err
 	}
-	if err := os.Symlink(filepath.Join(shared, "cache"), filepath.Join(destination, "cache")); err != nil {
-		return err
+	if err := seedModuleDownloads(shared, destination); err != nil {
+		return "", err
 	}
-	mutable = filepath.Clean(mutable)
+	var private string
 	var walk func(current string) error
 	walk = func(current string) error {
 		entries, err := os.ReadDir(current)
 		if err != nil {
-			return nil // os.walk ignores unreadable directories
+			return err
 		}
-		var directories []string
 		for _, e := range entries {
-			if e.Name() == "cache" {
+			if current == shared && e.Name() == "cache" {
 				continue
 			}
-			full := filepath.Join(current, e.Name())
-			if fi, err := os.Stat(full); err == nil && fi.IsDir() {
-				directories = append(directories, e.Name())
-			}
-		}
-		var descend []string
-		for _, name := range directories {
-			if !strings.Contains(name, "@") {
-				descend = append(descend, name)
+			source := filepath.Join(current, e.Name())
+			name, version, versioned := strings.Cut(e.Name(), "@")
+			if !versioned {
+				if e.IsDir() {
+					if err := walk(source); err != nil {
+						return err
+					}
+				}
 				continue
 			}
-			source := filepath.Join(current, name)
+			if fi, err := os.Stat(source); err != nil || !fi.IsDir() {
+				continue
+			}
 			relative, err := filepath.Rel(shared, source)
 			if err != nil {
 				return err
+			}
+			// A download interrupted during extraction must be unpacked by Go
+			// in the overlay, even if the shared cache still holds the zip.
+			partial := filepath.Join(shared, "cache", "download", filepath.Dir(relative), name, "@v", version+".partial")
+			if _, err := os.Stat(partial); !errors.Is(err, fs.ErrNotExist) {
+				if err != nil {
+					return err
+				}
+				continue
 			}
 			target := filepath.Join(destination, relative)
 			if err := os.MkdirAll(filepath.Dir(target), 0o777); err != nil {
 				return err
 			}
-			if filepath.Clean(source) == mutable {
-				if err := copyTree(source, target); err != nil {
+			if source == filepath.Clean(mutable) {
+				if err := copyRunnerModule(source, target); err != nil {
 					return err
 				}
-				for _, blob := range []string{"ycode-runner.gz", "ycode-runner.sigstore.json"} {
-					if err := os.Remove(filepath.Join(target, "external/ollama/runner_embed", blob)); err != nil && !errors.Is(err, fs.ErrNotExist) {
-						return err
-					}
-				}
+				private = target
 			} else if err := os.Symlink(source, target); err != nil {
-				return err
-			}
-		}
-		for _, name := range descend {
-			next := filepath.Join(current, name)
-			if isSymlink(next) {
-				continue // followlinks=False
-			}
-			if err := walk(next); err != nil {
 				return err
 			}
 		}
 		return nil
 	}
-	return walk(shared)
+	if err := walk(shared); err != nil {
+		return "", err
+	}
+	if mutable != "" && private == "" {
+		return "", fmt.Errorf("pinned yoke module %q was not copied from module cache %s", mutable, shared)
+	}
+	return private, nil
+}
+
+func copyRunnerModule(source, target string) error {
+	if err := copyTree(source, target); err != nil {
+		return err
+	}
+	embed := target
+	for _, component := range strings.Split(runnerEmbed, "/") {
+		embed = filepath.Join(embed, component)
+		info, err := os.Lstat(embed)
+		if err != nil {
+			return err
+		}
+		if !info.IsDir() {
+			return fmt.Errorf("runner embed path is not a private directory: %s", embed)
+		}
+	}
+	if err := os.Chmod(embed, 0o755); err != nil {
+		return err
+	}
+	for _, blob := range []string{"ycode-runner.gz", "ycode-runner.sigstore.json"} {
+		if err := os.Remove(filepath.Join(embed, blob)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+	}
+	return nil
+}
+
+// Go publishes zip archives by rename. The overlay can read them through
+// links while keeping locks, checksums and other writable files private.
+func seedModuleDownloads(shared, destination string) error {
+	downloads := filepath.Join("cache", "download")
+	source := filepath.Join(shared, downloads)
+	return filepath.WalkDir(source, func(path string, entry fs.DirEntry, err error) error {
+		if path == source && errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(source, path)
+		if err != nil {
+			return err
+		}
+		target := filepath.Join(destination, downloads, rel)
+		if entry.IsDir() {
+			return os.MkdirAll(target, 0o755)
+		}
+		if filepath.Base(filepath.Dir(path)) == "@v" {
+			switch filepath.Ext(path) {
+			case ".zip":
+				return os.Symlink(path, target)
+			case ".mod", ".info", ".ziphash":
+				return CopyFile2(path, target)
+			}
+			if entry.Name() == "list" {
+				return CopyFile2(path, target)
+			}
+		} else if strings.HasPrefix(rel, "sumdb"+string(filepath.Separator)) && entry.Type().IsRegular() {
+			return CopyFile2(path, target)
+		}
+		return nil
+	})
 }
 
 // copyTree is shutil.copytree(src, dst, symlinks=True).
@@ -517,6 +589,7 @@ type Dist struct {
 	tools       string
 	toolReceipt any
 	cache       string
+	moduleCache string
 	work        string
 	logs        string
 	nfpm        string
@@ -715,6 +788,9 @@ func (d *Dist) Prepare() error {
 			return errors.New("missing package reader " + name + " in the locked build image")
 		}
 	}
+	if err := d.prepareModuleCache(); err != nil {
+		return err
+	}
 	for _, role := range SourceRoles {
 		source := d.sources[role]
 		if err := cleanSource(source, inputCommit(d.inputs, role)); err != nil {
@@ -733,6 +809,20 @@ func (d *Dist) Prepare() error {
 		return err
 	}
 	d.mutableYoke = strings.TrimSpace(dir)
+	if d.mutableYoke == "" {
+		return errors.New("pinned yoke module directory is missing")
+	}
+	checkoutPins, err := os.ReadFile(filepath.Join(d.sources["yoke"], runnerEmbed, "extract.go"))
+	if err != nil {
+		return err
+	}
+	modulePins, err := os.ReadFile(filepath.Join(d.mutableYoke, runnerEmbed, "extract.go"))
+	if err != nil {
+		return err
+	}
+	if !bytes.Equal(checkoutPins, modulePins) {
+		return errors.New("checkout and build module have different runner pins")
+	}
 	gocache, err := needEnv("GOCACHE")
 	if err != nil {
 		return err
@@ -754,9 +844,38 @@ func (d *Dist) Prepare() error {
 	if !strings.Contains(info, "github.com/goreleaser/nfpm/v2\t"+NfpmVersion) {
 		return errors.New("cached nFPM does not match its pinned version")
 	}
-	// Initialize the shared verifier/cache once; target builds have private slots.
+	return d.warmRunnerCache()
+}
+
+func (d *Dist) prepareModuleCache() error {
+	d.moduleCache = filepath.Join(d.work, "modules")
+	if _, err := IsolatedModcache(d.cache, d.moduleCache, ""); err != nil {
+		return err
+	}
+	d.env = d.env.with("GOMODCACHE", d.moduleCache)
+	return nil
+}
+
+// Warm the verifier and asset cache without staging into any source tree.
+func (d *Dist) warmRunnerCache() error {
 	return d.Run("signed-runner-cache", []string{bashyExe(), "scripts/fetch-signed-runner.sh", "linux", "amd64"},
-		d.sources["bashy"], d.env.with("SIGNED_RUNNER_CACHE", filepath.Join(filepath.Dir(d.work), "signed-runner")))
+		d.sources["bashy"], d.env.with("SIGNED_RUNNER_CACHE", filepath.Join(filepath.Dir(d.work), "signed-runner"),
+			"YOKE_DIR", d.sources["yoke"], "SIGNED_RUNNER_CACHE_ONLY", "1"))
+}
+
+func (d *Dist) targetModuleEnv(workspace, goos, arch string) (environ, error) {
+	moduleCache := filepath.Join(workspace, "modules")
+	privateYoke, err := IsolatedModcache(d.moduleCache, moduleCache, d.mutableYoke)
+	if err != nil {
+		return nil, err
+	}
+	return d.env.with("GOOS", goos, "GOARCH", arch, "GOMODCACHE", moduleCache,
+		"SIGNED_RUNNER_CACHE", filepath.Join(filepath.Dir(d.work), "signed-runner"),
+		"YOKE_DIR", privateYoke, "SIGNED_RUNNER_CACHE_ONLY", "0"), nil
+}
+
+func (d *Dist) stageRunner(goos, arch, source string, env environ) error {
+	return d.Run(goos+"/"+arch+"-runner", []string{bashyExe(), "scripts/fetch-signed-runner.sh", goos, arch}, source, env)
 }
 
 // pinMtimes sets every non-directory under root (symlinks themselves, not
@@ -826,12 +945,10 @@ func (d *Dist) Target(target string) error {
 		}
 		sources[role] = cp
 	}
-	moduleCache := filepath.Join(workspace, "modules")
-	if err := IsolatedModcache(d.cache, moduleCache, d.mutableYoke); err != nil {
+	env, err := d.targetModuleEnv(workspace, goos, arch)
+	if err != nil {
 		return err
 	}
-	signedRunnerCache := filepath.Join(filepath.Dir(d.work), "signed-runner")
-	env := d.env.with("GOOS", goos, "GOARCH", arch, "GOMODCACHE", moduleCache, "SIGNED_RUNNER_CACHE", signedRunnerCache)
 	stage := filepath.Join(d.destination, "products", goos, arch)
 	if err := os.MkdirAll(filepath.Dir(stage), 0o777); err != nil {
 		return err
@@ -873,7 +990,7 @@ func (d *Dist) Target(target string) error {
 		tags = "embed_runner"
 	}
 	if tags != "" {
-		if err := d.Run(target+"-runner", []string{bashyExe(), "scripts/fetch-signed-runner.sh", goos, arch}, sources["bashy"], env); err != nil {
+		if err := d.stageRunner(goos, arch, sources["bashy"], env); err != nil {
 			return err
 		}
 	} else if target != "windows/arm64" {
