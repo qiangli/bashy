@@ -878,6 +878,30 @@ func TestSelfBuildPathIsBashSharpDagTargets(t *testing.T) {
 	}
 }
 
+// bareGit matches git run as a command by name, which resolves through PATH.
+var bareGit = regexp.MustCompile(`(?m)(^|[;&|(!]|\b(then|else|do|if|while))[ \t]*git[ \t]`)
+
+// The locked build image has no git on PATH, so a self-build target reads a
+// checkout through bashy's own git ("$BASHY" git …), never a bare `git`.
+func TestSelfBuildTargetsCallGitThroughBashy(t *testing.T) {
+	for _, body := range []string{"dirty=$(git status)", "git status", "if ! git diff --quiet; then", "a && git b"} {
+		if !bareGit.MatchString(body) {
+			t.Errorf("bareGit misses %q", body)
+		}
+	}
+	for _, body := range []string{`dirty=$("$BASHY" git status)`, "echo 'cannot read the git status'", `"$BASHY_EXE" git -C d x`} {
+		if bareGit.MatchString(body) {
+			t.Errorf("bareGit matches %q", body)
+		}
+	}
+	for _, target := range releaseTargets {
+		_, body, _ := strings.Cut(dagTarget(t, target), "\n```bsh\n")
+		if found := bareGit.FindString(body); found != "" {
+			t.Errorf("dag.md target %s runs a bare git (%q): the build image has none, use \"$BASHY\" git", target, found)
+		}
+	}
+}
+
 // fakeCheckout is a directory holding stand-ins for the scripts a target
 // calls, and the repo's dag.md; each script appends its name, arguments and
 // the named environment to a log.
@@ -976,17 +1000,23 @@ func TestDistImageRunsTheGoDriver(t *testing.T) {
 // receipt collects the local security receipt on a frozen tree inside the
 // image runner: siblings, the blocking license gate, govulncheck, then the
 // Go collector, each reporting under the receipt directory.
+//
+// The build image carries no git: the tree's status is read through bashy's
+// native git. So every run here has a PATH holding bashy and nothing else,
+// which is what the image gives the target — with a host git on PATH this
+// passed on a dev box and failed in the image (2026-12-12 gate-host trial).
 func TestReceiptRunsTheGateStepsOnAFrozenTree(t *testing.T) {
-	git, err := exec.LookPath("git")
-	if err != nil {
-		t.Skip("git is not on PATH")
+	bin := t.TempDir()
+	bashy := filepath.Join(bin, "bashy")
+	if err := os.Symlink(bashyBin(t), bashy); err != nil {
+		t.Fatal(err)
 	}
 	log := filepath.Join(t.TempDir(), "log")
 	checkout := fakeCheckout(t, log, []string{"GOWORK", "LICENSE_GATE_REPORT_ONLY", "LICENSE_GATE_OUT", "GOVULNCHECK_OUT"},
 		"resolve-pinned-siblings.sh", "verify-license-gate.sh", "govulncheck-release.sh", "go-tool.sh")
 	out := filepath.Join(t.TempDir(), "gate")
 	env := []string{"BASHY_BUILD_RUN=1", "BASHY_BUILD_IMAGE=localhost/bashy-build:test", "LOCAL_RELEASE_GATE_OUT=" + out,
-		"LOCAL_DIST_MANIFEST=" + filepath.Join(out, "absent.json")}
+		"LOCAL_DIST_MANIFEST=" + filepath.Join(out, "absent.json"), "PATH=" + bin}
 
 	// Not a git checkout: the tree cannot be shown to be frozen.
 	if text, err := dagIn(t, checkout, env, "receipt"); err == nil || !strings.Contains(text, "cannot read the git status") {
@@ -994,8 +1024,9 @@ func TestReceiptRunsTheGateStepsOnAFrozenTree(t *testing.T) {
 	}
 	run := func(args ...string) {
 		t.Helper()
-		cmd := exec.Command(git, append([]string{"-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false"}, args...)...)
+		cmd := exec.Command(bashy, append([]string{"git", "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false"}, args...)...)
 		cmd.Dir = checkout
+		cmd.Env = append(os.Environ(), "PATH="+bin)
 		if text, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("git %v: %v\n%s", args, err, text)
 		}
@@ -1006,6 +1037,11 @@ func TestReceiptRunsTheGateStepsOnAFrozenTree(t *testing.T) {
 	}
 	run("add", "-A")
 	run("commit", "-q", "-m", "frozen")
+	// A frozen tree passes the first step without a host git, and inside the
+	// Effects the target declares: bashy dag reports an excess on stderr.
+	if text, err := dagIn(t, checkout, env, "receipt-frozen"); err != nil || strings.Contains(text, "effect cap") || strings.Contains(text, "not found") {
+		t.Fatalf("receipt-frozen on a frozen tree, PATH holding only bashy: %v\n%s", err, text)
+	}
 	if text, err := dagIn(t, checkout, append(slices.Clone(env), "BASHY_BUILD_IMAGE="), "receipt"); err == nil || !strings.Contains(text, "requires the official build-image runner") {
 		t.Fatalf("receipt outside the image runner: %v\n%s", err, text)
 	}

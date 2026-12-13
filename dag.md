@@ -77,10 +77,10 @@ goos="${GOOS:-$("$BASHY_EXE" go env GOOS)}"
 ext=""
 [ "$goos" = windows ] && ext=.exe
 BUILD_ID=""
-if [ -e .git ] && git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-  BUILD_ID=$(git describe --tags --exact-match HEAD 2>/dev/null || git rev-parse --short=7 HEAD 2>/dev/null || true)
+if [ -e .git ] && "$BASHY_EXE" git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+  BUILD_ID=$("$BASHY_EXE" git --external=true describe --tags --exact-match HEAD 2>/dev/null || "$BASHY_EXE" git rev-parse --short=7 HEAD 2>/dev/null || true)
   if [ -n "$BUILD_ID" ]; then
-    if ! git diff --quiet --ignore-submodules -- 2>/dev/null || ! git diff --cached --quiet --ignore-submodules -- 2>/dev/null; then
+    if ! "$BASHY_EXE" git --external=true diff --quiet --ignore-submodules -- 2>/dev/null || ! "$BASHY_EXE" git --external=true diff --cached --quiet --ignore-submodules -- 2>/dev/null; then
       BUILD_ID="${BUILD_ID}-dirty"
     fi
   fi
@@ -413,7 +413,7 @@ tags="bashy_engines"
 [ "$goos" = windows ] && tags="bashy_engines remote containers_image_openpgp"
 
 if [ -d ../yoke/.git ]; then
-  git -C ../yoke submodule update --init external/ollama/src external/podman/src || true
+  "$BASHY_EXE" git -C ../yoke submodule update --init external/ollama/src external/podman/src || true
 fi
 
 mkdir -p bin
@@ -1046,14 +1046,15 @@ rm -rf "$ctx"
 
 ### receipt-frozen
 First step of the local release receipt: it is collected once, on the frozen
-source, inside the official build-image runner (never on Actions).
-Effects: exec, read
+source, inside the official build-image runner (never on Actions). The status
+is read through `bashy git` (native): the build image carries no host git.
+Effects: cred, exec, net, read, write
 
 ```bsh
 echo 'receipt-frozen: require the build-image runner and a clean, committed tree' >&2
 set -euo pipefail
 [[ ${BASHY_BUILD_RUN:-} == 1 && -n ${BASHY_BUILD_IMAGE:-} ]] || { echo 'local release gate requires the official build-image runner' >&2; exit 1; }
-dirty=$(git status --porcelain --untracked-files=all) || { echo 'local release gate: cannot read the git status of this checkout' >&2; exit 1; }
+dirty=$("$BASHY" git status --porcelain --untracked-files=all) || { echo 'local release gate: cannot read the git status of this checkout' >&2; exit 1; }
 [[ -z $dirty ]] || { echo 'freeze and commit the source before collecting release evidence' >&2; exit 1; }
 mkdir -p "${LOCAL_RELEASE_GATE_OUT:-bin/local-release-gate}"
 ```
@@ -1655,7 +1656,7 @@ if [ "$#" -eq 0 ]; then
 fi
 BASHY_EXE="${BASHY:-bashy}"
 repo="$("$BASHY_EXE" pwd)"
-fleet_ref="${FLEET_REF:-$(git rev-parse HEAD 2>/dev/null || echo HEAD)}"
+fleet_ref="${FLEET_REF:-$("$BASHY_EXE" git rev-parse HEAD 2>/dev/null || echo HEAD)}"
 for host in "$@"; do
   remote_dir="$repo"
   case "$host" in
@@ -2505,7 +2506,7 @@ Install the git pre-push hook (pin-drift guard). Bypass with `git push --no-veri
 Effects: write
 
 ```bash
-git config core.hooksPath scripts/hooks
+"${BASHY:-bashy}" git config core.hooksPath scripts/hooks
 echo "hooks: core.hooksPath -> scripts/hooks (bypass with 'git push --no-verify')"
 ```
 
