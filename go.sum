@@ -1120,6 +1120,7 @@ github.com/qiangli/yoke/external/otel v0.0.0-20261213024641-fecc2e242ac4/go.mod 
 github.com/qiangli/yoke/external/otel v0.0.0-20261213134753-57d6d7f4a970 h1:jcHcze398mDWKnT0HXKPv0qXxwgtw/jhwHy13M3OUps=
 github.com/qiangli/yoke/external/otel v0.0.0-20261213134753-57d6d7f4a970/go.mod h1:pIMHr4sSRmaPkTNzT1S5YpsgT5B75J4U+AX9YJO8Aq4=
 github.com/qiangli/yoke/external/otel v0.0.0-20261213153103-bcb2396032b5/go.mod h1:pIMHr4sSRmaPkTNzT1S5YpsgT5B75J4U+AX9YJO8Aq4=
+github.com/qiangli/yoke/external/otel v0.0.0-20261213154707-b6ce9b2d54c3 h1:QDxgnnGVofli+tftb7SOs7efASJ+QZ6pMVYViMYodxI=
 github.com/qiangli/yoke/external/otel v0.0.0-20261213154707-b6ce9b2d54c3/go.mod h1:pIMHr4sSRmaPkTNzT1S5YpsgT5B75J4U+AX9YJO8Aq4=
 github.com/qiangli/yoke/external/runewidth v0.0.0-20261207232920-f5bfbb007ca5 h1:Pu+b/B0IJe4cpL2UNpEywS8/i0PrnjnqdYc8+O+2pcg=
 github.com/qiangli/yoke/external/runewidth v0.0.0-20261207232920-f5bfbb007ca5/go.mod h1:tARgoBZEIZ6C6/dzI4z9VZDCJgeKklZbjfHXG9bGt5o=
@@ -1146,6 +1147,7 @@ github.com/qiangli/yoke/pkg/oci v0.0.0-20261213024641-fecc2e242ac4/go.mod h1:2ez
 github.com/qiangli/yoke/pkg/oci v0.0.0-20261213134753-57d6d7f4a970 h1:zMW4ZptSLucwPi8s645hc1YRfJRg/NZ/t5gg2bFx1xg=
 github.com/qiangli/yoke/pkg/oci v0.0.0-20261213134753-57d6d7f4a970/go.mod h1:2ezZuelZwDFxSaB270vx4NO9pLoxLQeMsAsONV3yaEI=
 github.com/qiangli/yoke/pkg/oci v0.0.0-20261213153103-bcb2396032b5/go.mod h1:2ezZuelZwDFxSaB270vx4NO9pLoxLQeMsAsONV3yaEI=
+github.com/qiangli/yoke/pkg/oci v0.0.0-20261213154707-b6ce9b2d54c3 h1:KbemalA60jcXyJB50J/F3+mIhWLQXV5Ro3R0iU/dwZg=
 github.com/qiangli/yoke/pkg/oci v0.0.0-20261213154707-b6ce9b2d54c3/go.mod h1:2ezZuelZwDFxSaB270vx4NO9pLoxLQeMsAsONV3yaEI=
 github.com/qiangli/yoke/pkg/provider v0.0.0-20261213024641-fecc2e242ac4 h1:I8lRIxDopRDD6y5z+NWNcvSaf0zUS6GbNn69MnDELJg=
 github.com/qiangli/yoke/pkg/provider v0.0.0-20261213024641-fecc2e242ac4/go.mod h1:bF/nmRlAjAEAC93waUJgTm7VM6M8dX7Db0UxDvHCSFc=
