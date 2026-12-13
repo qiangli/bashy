@@ -3,7 +3,7 @@ set -eu
 # Go ignores a go.mod at TMPDIR, which the verifier sets to the clone root.
 # Move HOME and TMPDIR into a dot directory and reuse the trusted interpreter.
 scratch="$(mktemp -d "$PWD/.check.XXXXXX")"
-trap 'rm -rf "$scratch"' EXIT
+trap 'chmod -R u+w "$scratch" 2>/dev/null; rm -rf "$scratch"' EXIT  # module cache files are read-only
 mkdir "$scratch/bin"
 ln -s "$BASH" "$scratch/bin/bashy"
 export HOME="$scratch" TMPDIR="$scratch" PATH="$scratch/bin:$PATH" GOWORK=off
