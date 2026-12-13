@@ -1,0 +1,8 @@
+todo list
+scope: repo
+folder: docs/todo
+count: 2
+items:
+  id            seq  title               state  priority  labels     scope  created               age
+  4c00a82e8873  31   Review intake form  doing  p1        [2 items]  repo   2026-01-01T08:30:00Z  2d
+  55fc8dea617c  32   Document shortcuts  todo   p2                   repo   2026-01-02T09:00:00Z  1d

@@ -1,0 +1,5 @@
+{"t":"header","schema_version":"bashy-graph-v1","source":"meet:*","rev":"sha256:abc123"}
+{"t":"node","schema_version":"bashy-node-v1","ref":"meet:*","path":"","name":"meetings","kind":"roster","type":"meet/list","attrs":{}}
+{"t":"node","schema_version":"bashy-node-v1","ref":"meet:intake-review","path":"","name":"Triage requests","kind":"meeting","type":"meet/room","attrs":{"id":"intake-review","name":"Intake review","participants":["reviewer","facilitator"],"permanent":false,"room":12,"shared":true,"status":"active","topic":"Triage requests"}}
+{"t":"edge","schema_version":"bashy-edge-v1","src":"meet:*","dst":"meet:intake-review","rel":"contains","attrs":{}}
+{"t":"cursor","cursor":{"schema_version":"bashy-cursor-v1","kind":"pagination","token":"abc123","binding":{"provider":"meet","target":"meet:*","query":"op=list","revision":"sha256:abc123"}}}

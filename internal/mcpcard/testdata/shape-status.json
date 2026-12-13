@@ -1,0 +1,23 @@
+{
+  "app": "notes",
+  "principal": "role:editor",
+  "active": "b302",
+  "candidates": [
+    {
+      "id": "b302",
+      "app": "notes",
+      "principal": "role:editor",
+      "request": "Show the newest note first",
+      "status": "active",
+      "created": "2026-01-02T09:00:00Z"
+    },
+    {
+      "id": "c403",
+      "app": "notes",
+      "principal": "role:editor",
+      "request": "Group pinned notes",
+      "status": "pending",
+      "created": "2026-01-03T09:00:00Z"
+    }
+  ]
+}

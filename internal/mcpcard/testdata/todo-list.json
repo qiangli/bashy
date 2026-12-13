@@ -1,0 +1,33 @@
+{
+  "schema_version": "loom-v2",
+  "command": "todo list",
+  "status": "ok",
+  "result": {
+    "scope": "repo",
+    "folder": "docs/todo",
+    "count": 2,
+    "items": [
+      {
+        "id": "4c00a82e8873",
+        "seq": 31,
+        "title": "Review intake form",
+        "state": "doing",
+        "priority": "p1",
+        "labels": ["intake", "review"],
+        "scope": "repo",
+        "created": "2026-01-01T08:30:00Z",
+        "age": "2d"
+      },
+      {
+        "id": "55fc8dea617c",
+        "seq": 32,
+        "title": "Document shortcuts",
+        "state": "todo",
+        "priority": "p2",
+        "scope": "repo",
+        "created": "2026-01-02T09:00:00Z",
+        "age": "1d"
+      }
+    ]
+  }
+}

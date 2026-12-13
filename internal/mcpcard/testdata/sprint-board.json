@@ -1,0 +1,23 @@
+{
+  "schema_version": "loom-v2",
+  "command": "sprint board",
+  "status": "ok",
+  "result": {
+    "stories": [
+      {
+        "id": 17,
+        "uuid": "79a2a319-41cc-4efb-b2af-d43ca4510b87",
+        "title": "Improve intake",
+        "primary_goal": "Reduce duplicate requests",
+        "column": "doing"
+      },
+      {
+        "id": 18,
+        "uuid": "77f03a41-be41-4986-865d-24debca87bd5",
+        "title": "Update docs",
+        "primary_goal": "Make setup easier",
+        "column": "backlog"
+      }
+    ]
+  }
+}

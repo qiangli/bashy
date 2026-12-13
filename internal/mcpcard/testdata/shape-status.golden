@@ -1,0 +1,8 @@
+shape status notes
+app: notes
+principal: role:editor
+active: b302
+candidates:
+  id    app    principal    request                     status   created
+  b302  notes  role:editor  Show the newest note first  active   2026-01-02T09:00:00Z
+  c403  notes  role:editor  Group pinned notes          pending  2026-01-03T09:00:00Z

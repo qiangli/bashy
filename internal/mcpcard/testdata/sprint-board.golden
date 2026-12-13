@@ -1,0 +1,5 @@
+sprint board
+stories:
+  id  uuid                                  title           primary_goal               column
+  17  79a2a319-41cc-4efb-b2af-d43ca4510b87  Improve intake  Reduce duplicate requests  doing
+  18  77f03a41-be41-4986-865d-24debca87bd5  Update docs     Make setup easier          backlog
