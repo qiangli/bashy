@@ -2924,17 +2924,24 @@ cleanup() {
     if [[ $conf -ef $plant ]]; then "$self" rm -f "$conf"; fi
     "$self" rm -f "$plant"
   fi
+  # A scratch Go module cache holds read-only files.
+  chmod -R u+w "$scratch" 2>/dev/null || :
   rm -rf "$scratch"
 }
 trap cleanup EXIT
 trap 'exit 1' HUP INT TERM
-export HOME="$scratch" BASHY_HOME="$scratch/.bashy"
+# Download the installer with the bootstrap bashy's own home: its curl is an
+# adapter built from the source tree there, which a fresh scratch home lacks.
 if [[ $os == windows ]]; then
   "$self" curl -fsSL https://dhnt.io/install.ps1 -o "$scratch/install.ps1"
+else
+  "$self" curl -fsSL https://dhnt.io/install.sh -o "$scratch/install.sh"
+fi
+export HOME="$scratch" BASHY_HOME="$scratch/.bashy"
+if [[ $os == windows ]]; then
   powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$scratch/install.ps1" -Version "$tag" -Dir "$scratch/bin" -NoService
   bin=$scratch/bin/bashy.exe
 else
-  "$self" curl -fsSL https://dhnt.io/install.sh -o "$scratch/install.sh"
   "$self" "$scratch/install.sh" --no-service --version "$tag" --dir "$scratch/bin"
   bin=$scratch/bin/bashy
 fi

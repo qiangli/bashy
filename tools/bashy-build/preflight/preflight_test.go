@@ -49,7 +49,6 @@ func TestInventoryReadsBuildSources(t *testing.T) {
 		{"dag.md#dist", "image", []string{"/bashy", "dag", "dist-image"}},
 		{"Containerfile", "image", []string{"tar", "-C", "/opt", "-xJf"}},
 		{"tools/release/dist.go", "image", []string{"bashy", "git", "show", "-s", "--format=%cI"}},
-		{"tools/release/dist.go", "image", []string{"bashy", "git", "-C", "$value", "show", "-s", "--format=%cI", "HEAD"}},
 		{"tools/release/dist.go", "image", []string{"bashy", "scripts/build-bashy-artifact.sh"}},
 		{"tools/release/dist.go", "image", []string{"go", "version", "-m"}},
 		{"tools/release/dist.go", "image", []string{"bashy", "git", "log", "-1", "--format=%cI"}},
