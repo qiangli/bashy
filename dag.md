@@ -678,7 +678,7 @@ case ${GATE_STAGE:-} in
     head=$("$BASHY" git rev-parse HEAD)
     "$BASHY" dag --quiet --no-journal build-bashy-scratch BASHY_SCRATCH_GOARCH="$arch" BASHY_SCRATCH_ARTIFACT="$out/bashy-linux-$arch" BUILD_ID="${head:0:7}"
     step vet
-    read -r -a vet_pkgs <<< "${GATE_VET_PKGS:-./cmd/bashy ./cmd/bash ./tools/bashy-build/...}"
+    read -r -a vet_pkgs <<< "${GATE_VET_PKGS:-./cmd/bashy ./cmd/sh ./tools/bashy-build/...}"
     go vet "${vet_pkgs[@]}"
     go -C tools/mergegate vet ./...
     step test
