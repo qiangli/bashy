@@ -1,6 +1,7 @@
 package bashydefaults
 
 import (
+	"bytes"
 	"encoding/json"
 	"io"
 	"os"
@@ -155,7 +156,7 @@ func (f *checkFixture) write(name, body string) string {
 	return path
 }
 
-func (f *checkFixture) run() (checkResult, string) {
+func (f *checkFixture) run() (checkResult, string, string) {
 	f.t.Helper()
 	cmd := exec.Command(f.bin, "outpost", "check", "--json")
 	cmd.Env = append(os.Environ(), "PATH="+f.path, "BASHY_HOME="+f.dir, "HOME="+f.dir,
@@ -164,18 +165,21 @@ func (f *checkFixture) run() (checkResult, string) {
 	for name, value := range f.env {
 		cmd.Env = append(cmd.Env, name+"="+value)
 	}
-	raw, err := cmd.CombinedOutput()
+	// The agent session banner is a diagnostic. Decode only the JSON on stdout.
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	raw, err := cmd.Output()
 	if err != nil {
-		f.t.Fatalf("%v: %s", err, raw)
+		f.t.Fatalf("%v\nstdout: %s\nstderr: %s", err, raw, &stderr)
 	}
 	var result checkResult
 	if err := json.Unmarshal(raw, &result); err != nil {
-		f.t.Fatalf("bad output: %v: %s", err, raw)
+		f.t.Fatalf("bad JSON: %v\nstdout: %s\nstderr: %s", err, raw, &stderr)
 	}
 	if result.Schema != "bashy-outpost-check-v1" || len(result.Rows) != 9 || strings.Contains(string(raw), "fixture-secret") {
 		f.t.Fatalf("unexpected result: %s", raw)
 	}
-	return result, string(raw)
+	return result, string(raw), stderr.String()
 }
 
 func currentUser(t *testing.T) string {
@@ -219,7 +223,7 @@ func TestOutpostCheck(t *testing.T) {
 				f.write("matrix/agent.json", tc.config)
 			}
 			f.env["FIXTURE_BUILD"], f.env["FIXTURE_DOCTOR"], f.env["FIXTURE_REACH"] = tc.build, tc.doctor, tc.reach
-			result, raw := f.run()
+			result, raw, _ := f.run()
 			if status, _ := result.row(t, "release"); status != tc.wantRelease {
 				t.Errorf("release status should be %q: %s", tc.wantRelease, raw)
 			}
@@ -234,6 +238,31 @@ func TestOutpostCheck(t *testing.T) {
 				t.Fatalf("expected next step %q: %s", tc.wantNext, raw)
 			}
 		})
+	}
+}
+
+func TestOutpostCheckAgentSessionJSON(t *testing.T) {
+	f := newCheckFixture(t)
+	// Reproduce an agent started by its vendor CLI with no Bashy identity.
+	for _, name := range []string{
+		"BASHY_PRINCIPAL", "BASHY_INSTANCE", "BASHY_INSTANCE_UUID", "BASHY_AGENT",
+		"BASHY_AGENT_ID", "WEAVE_AGENT", "WEAVE_CONDUCTOR", "BASHY_ADHOC_IDENTITY",
+		"BASHY_SESSION_CLAIM",
+	} {
+		f.env[name] = ""
+	}
+	f.env["CLAUDECODE"] = "1"
+	f.env["CLAUDE_CODE_SESSION_ID"] = "session-one"
+
+	// The agent identity contract names this session on stderr once. Both
+	// invocations must return a complete Outpost check JSON document on stdout.
+	const banner = `bashy: this claude session is claude-8e84f3ea — others reach it with ` +
+		"`bashy mb send claude-8e84f3ea \"...\"`; read with `bashy inbox`\n"
+	if _, _, stderr := f.run(); !strings.Contains(stderr, banner) {
+		t.Fatalf("expected identity banner on stderr, got %q", stderr)
+	}
+	if _, _, stderr := f.run(); strings.Contains(stderr, banner) {
+		t.Fatalf("identity banner repeated on stderr: %q", stderr)
 	}
 }
 
@@ -262,7 +291,7 @@ func TestOutpostCheckTwoUsers(t *testing.T) {
 				f.env["FIXTURE_NETSTAT"] = "  TCP    0.0.0.0:445      0.0.0.0:0    LISTENING    4\r\n  TCP    127.0.0.1:17777  0.0.0.0:0    LISTENING    100\r"
 				want = "Stop-Process -Id 200 -Force; Remove-Item -LiteralPath '" + strings.ReplaceAll(other, "/", `\`) + "' -Force"
 			}
-			result, raw := f.run()
+			result, raw, _ := f.run()
 			if len(result.Processes) != 2 {
 				t.Fatalf("expected both outpost processes: %s", raw)
 			}
@@ -311,7 +340,7 @@ func TestOutpostCheckShadowingCopy(t *testing.T) {
 				f.path = f.dir + ":" + filepath.Join(f.dir, "stale") + ":" + pair + ":/usr/bin:/bin"
 				want = "sudo rm -f -- '" + shadow + "'"
 			}
-			result, raw := f.run()
+			result, raw, _ := f.run()
 			if status, detail := result.row(t, "path"); status != "add" || !strings.Contains(detail, "runs before the installed copy") {
 				t.Errorf("path row: %s", raw)
 			}
@@ -322,7 +351,7 @@ func TestOutpostCheckShadowingCopy(t *testing.T) {
 			if err := os.Remove(shadow); err != nil {
 				t.Fatal(err)
 			}
-			if result, raw = f.run(); result.Next != nil || result.Have != result.Total {
+			if result, raw, _ = f.run(); result.Next != nil || result.Have != result.Total {
 				t.Fatalf("expected all checks green: %s", raw)
 			}
 		})
@@ -359,7 +388,7 @@ func TestOutpostCheckOldBuildRejectsJSON(t *testing.T) {
 			f := newCheckFixture(t)
 			f.write("outpost", fakeOutpost)
 			f.env["FIXTURE_UNAME"], f.env["FIXTURE_BUILD"] = target.uname, "rc15"
-			result, raw := f.run()
+			result, raw, _ := f.run()
 			want := checkInstall
 			if target.name == "windows" {
 				want = checkInstallWindows
@@ -406,7 +435,7 @@ func TestOutpostCheckStaleHostRecord(t *testing.T) {
 				{"host":"recent-box","owned":true,"online":false,"last_seen":"` + recent + `"},
 				{"host":"shared-box","owned":false,"shared":true,"online":false,"last_seen":"2026-01-02T08:00:00Z"},
 				{"host":"old-laptop","owned":true,"online":false,"last_seen":"2026-01-05T08:00:00.5Z"}]}`
-			result, raw := f.run()
+			result, raw, _ := f.run()
 			if status, detail := result.row(t, "hosts"); status != "check" || detail != "old-laptop not seen since 2026-01-05, probably uninstalled" {
 				t.Errorf("hosts row: %s", raw)
 			}
@@ -442,7 +471,7 @@ func TestOutpostCheckServiceOfAnotherUser(t *testing.T) {
 				f.env["FIXTURE_"+tc.tool+"_RC"] = tc.exit
 				f.env["FIXTURE_POWERSHELL"] = "bob|200|" + keep + "\r"
 			}
-			result, raw := f.run()
+			result, raw, _ := f.run()
 			status, detail := result.row(t, "boot service")
 			if status != "add" || !strings.Contains(detail, "run `outpost service install` as bob") {
 				t.Errorf("boot service row: %s", raw)
