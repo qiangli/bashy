@@ -650,7 +650,7 @@ are two modes:
   to ignore the saved plan and write a fresh one from current durations.
 
 Set `TARGET=<dag-target>`, `CHUNKS=N`, and optionally
-`HOSTS="local puppy=C:/Users/liqiang/poc/dhnt/bashy lj2ivy=/path/to/bashy"` to
+`HOSTS="local linux-host=/path/to/bashy windows-host=C:/path/to/bashy"` to
 spread chunks round-robin across hosts. A host named `local` runs in this
 checkout; any other host is invoked through ssh. `host=/path` entries set the
 remote checkout path, otherwise the local checkout path is reused. Remote hosts
@@ -939,9 +939,9 @@ the test. For heterogeneous fleet capacity, prefer `test-bash-chunks-container`.
 Chunk membership and chunk count come from committed `chunks.json`; `HOSTS`
 controls only how many manifest chunks run concurrently and where they are
 placed. `BASH53_TIMEOUT=55s` can be used for exploratory runs; the canonical
-single-process gate keeps its default 60s timeout. Set `HOSTS="local puppy"`
-only when the remote host can run the target noninteractively and the host OS
-variance is intentional.
+single-process gate keeps its default 60s timeout. Add a remote host such as
+the Windows host (`HOSTS="local windows-host=C:/path/to/bashy"`) only when it
+can run the target noninteractively and the host OS variance is intentional.
 Requires: build, test-bash-data
 
 ```bash
@@ -960,21 +960,22 @@ CHUNKS="$pinned_chunks" \
 ```
 
 ### test-bash-fleet-check
-Check that the standard distributed Bash 5.3 test fleet is reachable and that
-each remote checkout exposes a usable bashy binary. Override remote paths with
-`NOVICORTEX_DIR=...`, `PUPPY_DIR=...`, or `LJ2IVY_DIR=...`; override the full
-fleet with `HOSTS=...`.
+Check that the configured distributed Bash 5.3 test fleet is reachable and that
+each remote checkout exposes a usable bashy binary. Set `BASHY_FLEET_HOSTS` (or
+per-run `HOSTS`) to space-separated `local` or `host=/path/to/bashy` entries in
+private operator configuration; there is no built-in host list.
 Requires: test-bash-fleet-prepare
 
 ```bash
 set -e
+hosts="${HOSTS:-${BASHY_FLEET_HOSTS:-}}"
+set -- $hosts
+if [ "$#" -eq 0 ]; then
+  echo 'test-bash-fleet-check: BASHY_FLEET_HOSTS is unset; set BASHY_FLEET_HOSTS="local linux-host=/path/to/bashy windows-host=C:/path/to/bashy" (or pass HOSTS=...)' >&2
+  exit 2
+fi
 BASHY_EXE="${BASHY:-bashy}"
 repo="$("$BASHY_EXE" pwd)"
-novicortex_dir="${NOVICORTEX_DIR:-$HOME/projects/poc/dhnt/bashy}"
-puppy_dir="${PUPPY_DIR:-C:/Users/liqiang/tests/bashy-self/bashy}"
-lj2ivy_dir="${LJ2IVY_DIR:-C:/Users/Lern/tests/bashy-self/bashy}"
-hosts="${HOSTS:-local novicortex.local=$novicortex_dir puppy=$puppy_dir lj2ivy=$lj2ivy_dir}"
-set -- $hosts
 for host in "$@"; do
   remote_dir="$repo"
   case "$host" in
@@ -990,26 +991,27 @@ done
 ```
 
 ### test-bash-fleet-prepare
-Prepare the standard distributed Bash 5.3 test fleet. `FLEET_REF=latest` or a
+Prepare the configured distributed Bash 5.3 test fleet. `FLEET_REF=latest` or a
 version tag like `v0.4.1` installs a released bashy seed where possible.
 `FLEET_REF=HEAD`, a branch, or a commit hash builds `bin/bashy` and `bin/bash`
 from the remote checkout; source refs are checked out without force-resetting
 the worktree. By default, `FLEET_REF` is the local commit hash, so remotes do
-not silently test stale checkouts. Override remote paths with
-`NOVICORTEX_DIR=...`, `PUPPY_DIR=...`, or `LJ2IVY_DIR=...`; override the full
-fleet with `HOSTS=...`.
+not silently test stale checkouts. Set `BASHY_FLEET_HOSTS` (or per-run `HOSTS`)
+to space-separated `local` or `host=/path/to/bashy` entries in private operator
+configuration; there is no built-in host list.
 Requires: build
 
 ```bash
 set -e
+hosts="${HOSTS:-${BASHY_FLEET_HOSTS:-}}"
+set -- $hosts
+if [ "$#" -eq 0 ]; then
+  echo 'test-bash-fleet-prepare: BASHY_FLEET_HOSTS is unset; set BASHY_FLEET_HOSTS="local linux-host=/path/to/bashy windows-host=C:/path/to/bashy" (or pass HOSTS=...)' >&2
+  exit 2
+fi
 BASHY_EXE="${BASHY:-bashy}"
 repo="$("$BASHY_EXE" pwd)"
 fleet_ref="${FLEET_REF:-$(git rev-parse HEAD 2>/dev/null || echo HEAD)}"
-novicortex_dir="${NOVICORTEX_DIR:-$HOME/projects/poc/dhnt/bashy}"
-puppy_dir="${PUPPY_DIR:-C:/Users/liqiang/tests/bashy-self/bashy}"
-lj2ivy_dir="${LJ2IVY_DIR:-C:/Users/Lern/tests/bashy-self/bashy}"
-hosts="${HOSTS:-local novicortex.local=$novicortex_dir puppy=$puppy_dir lj2ivy=$lj2ivy_dir}"
-set -- $hosts
 for host in "$@"; do
   remote_dir="$repo"
   case "$host" in
@@ -1156,32 +1158,35 @@ done
 ```
 
 ### test-bash-chunks-fleet
-Run the GNU Bash 5.3 chunked suite through the standard development fleet using
-the container-normalized lane. The committed `chunks.json` manifest defines the
-8 chunks; the fleet only decides how many of those chunks can run concurrently.
+Run the GNU Bash 5.3 chunked suite through the configured development fleet
+using the container-normalized lane. The committed `chunks.json` manifest
+defines the 8 chunks; the fleet only decides how many of those chunks can run
+concurrently. Typical host roles include:
 
-- local dev-host checkout
-- `novicortex.local`
-- `puppy`
-- `lj2ivy`
+- `local` (this dev-host checkout)
+- the Linux or macOS peer host (`linux-host=/path/to/bashy`)
+- the Windows host (`windows-host=C:/path/to/bashy`)
 
 Each remote entry points at that host's bashy checkout. `test-bash-fleet-prepare`
 ensures a usable bashy exists first; the remote checkouts must still contain the
 source, sibling repos, external Bash 5.3 test data, and a working container
-substrate. Override any path with `NOVICORTEX_DIR=...`, `PUPPY_DIR=...`, or
-`LJ2IVY_DIR=...`; override the whole fleet with `HOSTS=...`. Use
-`TARGET=test-bash` with `dag-fanout` directly when native baremetal behavior is
-the coverage goal.
+substrate. Set `BASHY_FLEET_HOSTS` (or per-run `HOSTS`) to space-separated
+`local` or `host=/path/to/bashy` entries in private operator configuration;
+there is no built-in host list. Use `TARGET=test-bash` with `dag-fanout`
+directly when native baremetal behavior is the coverage goal.
 Requires: build, test-bash-data, test-bash-fleet-check
 
 ```bash
 set -e
+hosts="${HOSTS:-${BASHY_FLEET_HOSTS:-}}"
+set -- $hosts
+if [ "$#" -eq 0 ]; then
+  echo 'test-bash-chunks-fleet: BASHY_FLEET_HOSTS is unset; set BASHY_FLEET_HOSTS="local linux-host=/path/to/bashy windows-host=C:/path/to/bashy" (or pass HOSTS=...)' >&2
+  exit 2
+fi
 BASHY_EXE="${BASHY:-bashy}"
-novicortex_dir="${NOVICORTEX_DIR:-$HOME/projects/poc/dhnt/bashy}"
-puppy_dir="${PUPPY_DIR:-C:/Users/liqiang/tests/bashy-self/bashy}"
-lj2ivy_dir="${LJ2IVY_DIR:-C:/Users/Lern/tests/bashy-self/bashy}"
 BASH53_TESTDATA_REPO="${BASH53_TESTDATA_REPO:-https://github.com/qiangli/bash53-testdata}" \
-HOSTS="${HOSTS:-local novicortex.local=$novicortex_dir puppy=$puppy_dir lj2ivy=$lj2ivy_dir}" \
+HOSTS="$hosts" \
 "$BASHY_EXE" dag test-bash-chunks-container
 ```
 
@@ -1255,7 +1260,7 @@ unique arm and new private/public evidence roots outside Git, then run:
 
     cd /absolute/path/to/bashy
     export VSC_PCTS_HARNESS_DIR=/absolute/path/to/private/harness
-    export VSC_DO_STATE_DIR=/absolute/path/to/do2-state-root
+    export VSC_DO_STATE_DIR=/absolute/path/to/test-host-state-root
     export VSC_DO_STATE="$VSC_DO_STATE_DIR/state"
     export VSC_SHELL_ARM=shell-only-unique-arm-name
     export VSC_PRIVATE_EVIDENCE_DIR=/absolute/path/to/new-private-evidence
@@ -1264,7 +1269,7 @@ unique arm and new private/public evidence roots outside Git, then run:
 
 The DAG passes its absolute source root as `BASHY_SOURCE_DIR`. The private
 wrapper checks its clean HEAD and sibling pins against the approval before
-transfer, builds `cmd/sh` on DO2, wires it as the pure SUT, runs preflight and
+transfer, builds `cmd/sh` on the leased Linux test host, wires it as the pure SUT, runs preflight and
 phase gate, then dispatches **one shell set/493 TPs** under the original
 envelope with external GNU/system providers and no utility sets. It retrieves
 sealed evidence into the configured roots and must return success only for
@@ -1273,7 +1278,7 @@ Record the arm, exact approved commits, public ledger/runner hashes, and
 retrieval verdict in the release evidence. Missing harness/approval, source
 drift, incomplete receipt, or any red TP exits nonzero and blocks the Bashy
 POSIX release gate. The local strict `bin/sh{,.real}` build checks the same
-source/target recipe; DO2 rebuilds its own Linux SUT bytes. The GNU-compatible
+source/target recipe; the leased Linux test host rebuilds its own Linux SUT bytes. The GNU-compatible
 `bin/bash` 86-fixture gate remains separate.
 Effects: cred, exec, net, read, write
 
@@ -1281,8 +1286,8 @@ Effects: cred, exec, net, read, write
 set -eu
 BASHY_EXE="${BASHY:-bashy}"
 : "${VSC_PCTS_HARNESS_DIR:?set VSC_PCTS_HARNESS_DIR to the licensed harness checkout}"
-: "${VSC_DO_STATE_DIR:?set VSC_DO_STATE_DIR to approved DO2 state}"
-: "${VSC_DO_STATE:?set VSC_DO_STATE to approved DO2 state name}"
+: "${VSC_DO_STATE_DIR:?set VSC_DO_STATE_DIR to the approved leased test-host state directory}"
+: "${VSC_DO_STATE:?set VSC_DO_STATE to the approved leased test-host state file (e.g. \$VSC_DO_STATE_DIR/state)}"
 : "${VSC_SHELL_ARM:?set VSC_SHELL_ARM to a new shell-only arm name}"
 : "${VSC_PRIVATE_EVIDENCE_DIR:?set VSC_PRIVATE_EVIDENCE_DIR outside Git}"
 : "${VSC_PUBLIC_EVIDENCE_DIR:?set VSC_PUBLIC_EVIDENCE_DIR outside Git}"

@@ -150,15 +150,15 @@ dag-fanout-tune: FORCE
 test-bash-chunks: FORCE
 	@command -v bashy >/dev/null || { echo "requires bashy: https://github.com/qiangli/bashy"; exit 127; }; bashy dag test-bash-chunks
 
-# Check that the standard distributed Bash 5.3 test fleet is reachable and that each remote checkout exposes a usable bashy binary.
+# Check that the configured distributed Bash 5.3 test fleet is reachable and that each remote checkout exposes a usable bashy binary.
 test-bash-fleet-check: FORCE
 	@command -v bashy >/dev/null || { echo "requires bashy: https://github.com/qiangli/bashy"; exit 127; }; bashy dag test-bash-fleet-check
 
-# Prepare the standard distributed Bash 5.3 test fleet.
+# Prepare the configured distributed Bash 5.3 test fleet.
 test-bash-fleet-prepare: FORCE
 	@command -v bashy >/dev/null || { echo "requires bashy: https://github.com/qiangli/bashy"; exit 127; }; bashy dag test-bash-fleet-prepare
 
-# Run the GNU Bash 5.3 chunked suite through the standard development fleet using the container-normalized lane.
+# Run the GNU Bash 5.3 chunked suite through the configured development fleet using the container-normalized lane.
 test-bash-chunks-fleet: FORCE
 	@command -v bashy >/dev/null || { echo "requires bashy: https://github.com/qiangli/bashy"; exit 127; }; bashy dag test-bash-chunks-fleet
 
