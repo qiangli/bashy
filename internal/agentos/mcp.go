@@ -501,6 +501,7 @@ func mcpOptions(allow, profile string) (yokemcp.Options, error) {
 }
 
 func mcpOptionsWithRegistry(allow, profile string, loadRegistry func() ([]yokemcp.RegisteredCommand, error)) (yokemcp.Options, error) {
+	configureMCPCommandView()
 	grants, err := yokemcp.ParseAllow(allow)
 	if err != nil {
 		return yokemcp.Options{}, err

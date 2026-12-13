@@ -47,7 +47,7 @@ pre, code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospac
 <section>
 <h2>apps</h2>
 <section>
-<h2>1</h2>
+<h2>today</h2>
 <dl>
 <dt>app</dt><dd>today</dd>
 <dt>active</dt><dd>original</dd>
@@ -70,7 +70,7 @@ pre, code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospac
 </section>
 
 <section>
-<h2>2</h2>
+<h2>notes</h2>
 <dl>
 <dt>app</dt><dd>notes</dd>
 <dt>active</dt><dd>b302</dd>

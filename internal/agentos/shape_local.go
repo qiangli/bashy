@@ -109,6 +109,9 @@ var shapeTrackingRoot = func(actor string) (string, error) {
 }
 
 func executeShapeCLI(ctx context.Context, r shapeCLIRequest) (any, error) {
+	if r.Verb == "status" && r.All {
+		return executeShapeStatusAll(ctx, r)
+	}
 	if selector, source := strings.CutPrefix(r.App, shapeSrcPrefix); source {
 		return executeShapeSource(ctx, r, selector)
 	}

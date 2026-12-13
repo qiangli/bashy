@@ -13,6 +13,7 @@ import (
 	"github.com/bashsharp/bashsharp/cli"
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/qiangli/bash/syntax"
+	"github.com/qiangli/bashy/internal/mcpcard"
 	"github.com/qiangli/coreutils/tool"
 	yokemcp "github.com/qiangli/yoke/mcp"
 	"github.com/qiangli/yoke/pkg/fleet"
@@ -150,4 +151,18 @@ func watchMCPRegistered(ctx context.Context, srv *mcpsdk.Server, opts yokemcp.Op
 		}
 	}()
 	return done
+}
+
+// mcpCommandViewMeta adds presentation data without rewriting command output.
+func mcpCommandViewMeta(name string, argv []string, stdout string) map[string]any {
+	view, err := mcpcard.FromJSON(strings.Join(append([]string{name}, argv...), " "), []byte(stdout))
+	if err != nil {
+		return nil
+	}
+	return map[string]any{mcpcard.ViewSchema: view}
+}
+
+func configureMCPCommandView() {
+	yokemcp.SetDefaultCommandUI(&yokemcp.CommandUI{HTML: mcpcard.AppHTML()})
+	yokemcp.SetCommandResultMeta(mcpCommandViewMeta)
 }

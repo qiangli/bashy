@@ -27,6 +27,7 @@ is provenance separate from the caller and represented user.
 
 ```sh
 bashy shape status hello-world --user PRINCIPAL
+bashy shape status --all --user PRINCIPAL --json
 bashy shape wish hello-world 'Change the greeting to Hello, Shaping!' --user PRINCIPAL --agent TOOL:MODEL
 bashy shape show hello-world CANDIDATE --user PRINCIPAL --json
 bashy shape diff hello-world CANDIDATE --user PRINCIPAL

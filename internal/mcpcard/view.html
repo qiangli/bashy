@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'">
+<title>View</title>
+<style>/* view CSS */</style>
+</head>
+<body><main id="page"></main><p id="status" role="status"></p>
+<script>
+'use strict';
+const page = document.getElementById('page');
+const status = document.getElementById('status');
+function send(message) {
+  parent.postMessage({jsonrpc: '2.0', ...message}, '*');
+}
+function add(node, tag, text) {
+  const child = document.createElement(tag);
+  if (text !== undefined) child.textContent = text;
+  node.append(child);
+  return child;
+}
+function blocks(node, entries) {
+  for (const block of entries || []) {
+    switch (block.type) {
+      case 'section': {
+        const section = add(node, 'section');
+        add(section, 'h2', block.title);
+        blocks(section, block.blocks);
+        break;
+      }
+      case 'fields': {
+        const dl = add(node, 'dl');
+        for (const field of block.fields || []) {
+          add(dl, 'dt', field.label);
+          add(dl, 'dd', field.value);
+        }
+        break;
+      }
+      case 'table': {
+        const scroll = add(node, 'div');
+        scroll.className = 'table-scroll';
+        scroll.tabIndex = 0;
+        scroll.setAttribute('role', 'region');
+        scroll.setAttribute('aria-label', 'Scrollable table');
+        const table = add(scroll, 'table');
+        const head = add(add(table, 'thead'), 'tr');
+        for (const column of block.columns || []) add(head, 'th', column).scope = 'col';
+        const body = add(table, 'tbody');
+        for (const row of block.rows || []) {
+          const tr = add(body, 'tr');
+          for (const cell of row) add(tr, 'td', cell);
+        }
+        break;
+      }
+      case 'list': {
+        const list = add(node, 'ul');
+        for (const item of block.items || []) add(list, 'li', item);
+        break;
+      }
+      case 'text': add(node, 'pre', block.text); break;
+      case 'diff': add(node, 'pre', block.diff); break;
+      case 'actions': {
+        const list = add(node, 'ul');
+        for (const action of block.actions || []) {
+          const item = add(list, 'li', action.label + ' ');
+          add(item, 'code', action.command);
+        }
+        break;
+      }
+    }
+  }
+}
+function render(result) {
+  page.replaceChildren();
+  const view = result?._meta?.['dhnt.view/v1'];
+  if (view) {
+    if (view.title) add(page, 'h1', view.title);
+    blocks(page, view.blocks);
+  } else {
+    add(page, 'pre', (result?.content || []).filter(part => part.type === 'text').map(part => part.text).join('\n'));
+  }
+}
+window.addEventListener('message', event => {
+  if (event.source !== parent || event.data?.jsonrpc !== '2.0') return;
+  const message = event.data;
+  if (message.id === 1 && !message.method) {
+    if (message.error) status.textContent = message.error.message;
+    else send({method: 'ui/notifications/initialized'});
+  } else if (message.method === 'ui/notifications/tool-result') {
+    render(message.params);
+  } else if (message.method === 'ping' || message.method === 'ui/resource-teardown') {
+    send({id: message.id, result: {}});
+  }
+});
+send({id: 1, method: 'ui/initialize', params: {
+  appInfo: {name: 'Bashy View', version: '1'},
+  appCapabilities: {},
+  protocolVersion: '2026-01-26'
+}});
+</script></body></html>

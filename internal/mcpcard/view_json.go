@@ -274,6 +274,12 @@ func recordSections(items []any) []Block {
 	for i, item := range items {
 		record := item.(object)
 		title := strconv.Itoa(i + 1)
+		for _, entry := range record {
+			if value, ok := entry.value.(string); ok && value != "" {
+				title = scalar(value)
+				break
+			}
+		}
 	titleField:
 		for _, key := range []string{"title", "name", "id"} {
 			switch value := record.get(key).(type) {

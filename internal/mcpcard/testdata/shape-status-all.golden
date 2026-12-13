@@ -1,13 +1,13 @@
 shape status
 apps:
-  1:
+  today:
     app: today
     active: original
     candidates:
       id   wish                    state    updated
       c01  Group tasks by project  running  2026-01-05T09:00:00Z
       c02  Show due dates          ready    2026-01-05T10:00:00Z
-  2:
+  notes:
     app: notes
     active: b302
     candidates:

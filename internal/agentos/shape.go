@@ -75,7 +75,7 @@ func bashyShapeCmd() *cobra.Command {
 		verb, use, short string
 		min, max         int
 	}{
-		{"status", "status APP", "Inspect the active version and candidates", 1, 1},
+		{"status", "status [APP | --all]", "Inspect the active version and candidates", 1, 1},
 		{"wish", "wish TARGET [REQUEST]", "Shape an app (or import with --from), or open a local PR for src/SELECTOR such as src/yoke", 1, 2},
 		{"show", "show APP ID", "Inspect a candidate", 2, 2},
 		{"diff", "diff APP ID", "Show the candidate patch", 2, 2},
@@ -107,6 +107,15 @@ func bashyShapeCmd() *cobra.Command {
 			checkArgs = cobra.MinimumNArgs(spec.min)
 		}
 		sub := &cobra.Command{Use: spec.use, Short: spec.short, Args: checkArgs}
+		if spec.verb == "status" {
+			sub.Flags().BoolVar(&all, "all", false, "inspect shaping across all registered apps")
+			sub.Args = func(cmd *cobra.Command, args []string) error {
+				if (all && len(args) == 0) || (!all && len(args) == 1) {
+					return nil
+				}
+				return errors.New("shape: status needs APP or --all, not both; run bashy shape status --help")
+			}
+		}
 		if spec.verb == "wish" {
 			sub.Flags().StringVar(&from, "from", "", "import a hand-made workspace into an isolated candidate")
 			sub.Flags().StringVar(&story, "story", "", "link an existing story")
@@ -145,7 +154,11 @@ func bashyShapeCmd() *cobra.Command {
 			sub.Flags().StringSliceVar(&contract, "contract", nil, "explicitly approved contract removals")
 		}
 		sub.RunE = func(c *cobra.Command, args []string) error {
-			r := shapeCLIRequest{Verb: spec.verb, App: args[0], From: from, Agent: o.Agent, Story: story, Todo: todo, Page: page, Element: element, Reproduction: reproduction, Expected: expected, Evidence: evidence, Remote: o.Remote, CookieFile: o.CookieFile, Console: o.Console, To: to, All: all, Preview: preview, Repair: repair, Contract: contract}
+			app := ""
+			if len(args) > 0 {
+				app = args[0]
+			}
+			r := shapeCLIRequest{Verb: spec.verb, App: app, From: from, Agent: o.Agent, Story: story, Todo: todo, Page: page, Element: element, Reproduction: reproduction, Expected: expected, Evidence: evidence, Remote: o.Remote, CookieFile: o.CookieFile, Console: o.Console, To: to, All: all, Preview: preview, Repair: repair, Contract: contract}
 			r.IncidentKind, r.IncidentPath = incidentKind, incidentPath
 			if spec.verb == "preview" && len(args) > 2 {
 				r.PreviewArgs = append([]string(nil), args[2:]...)
@@ -156,11 +169,13 @@ func bashyShapeCmd() *cobra.Command {
 			if spec.verb == "ledger" {
 				r.ID, r.MaxBytes = base, maxBytes
 			}
-			target, err := gatewayShapeApp(r.App)
-			if err != nil {
-				return fmt.Errorf("shape: %w", err)
+			if !all || spec.verb != "status" {
+				target, err := gatewayShapeApp(r.App)
+				if err != nil {
+					return fmt.Errorf("shape: %w", err)
+				}
+				r.App = target
 			}
-			r.App = target
 			if len(args) > 1 {
 				if r.Verb == "wish" || r.Verb == "incident" {
 					r.Request = args[1]
@@ -222,7 +237,7 @@ func bashyShapeCmd() *cobra.Command {
 					return outErr
 				}
 			}
-			if err == nil && spec.verb == "status" && !o.JSON && o.Remote == "" && !strings.HasPrefix(r.App, shapeSrcPrefix) {
+			if err == nil && spec.verb == "status" && !all && !o.JSON && o.Remote == "" && !strings.HasPrefix(r.App, shapeSrcPrefix) {
 				fmt.Fprintln(c.OutOrStdout(), shapePromotionStatusLine(c.Context(), r.App))
 			}
 			return err
@@ -238,6 +253,19 @@ func bashyShapeCmd() *cobra.Command {
 }
 
 func writeShapeResult(w io.Writer, result any, asJSON bool) error {
+	if status, ok := result.(shape.AllStatus); ok && !asJSON {
+		var text strings.Builder
+		if len(status.Apps) == 0 {
+			text.WriteString("no shaping in flight")
+		}
+		for _, app := range status.Apps {
+			fmt.Fprintf(&text, "%s: active %s\n", app.App, app.Active)
+			for _, candidate := range app.Candidates {
+				fmt.Fprintf(&text, "  %s %s: %s\n", candidate.ID, candidate.State, strings.Join(strings.Fields(candidate.Wish), " "))
+			}
+		}
+		result = strings.TrimSuffix(text.String(), "\n")
+	}
 	if l, ok := result.(shape.Ledger); ok && !asJSON {
 		result = l.Text()
 	}
