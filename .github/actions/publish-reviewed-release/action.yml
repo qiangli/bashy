@@ -1,0 +1,30 @@
+name: Publish reviewed development release
+description: Recheck draft metadata and asset digests, publish the draft, and register it.
+runs:
+  using: composite
+  steps:
+    - name: Publish the reviewed draft
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        set -euo pipefail
+        [[ "$DRAFT_ID" =~ ^[0-9]+$ ]]
+        release="repos/$REPO/releases/$DRAFT_ID"
+        gh api "$release" > "$RUNNER_TEMP/reviewed-draft.json"
+        jq -e --arg tag "$TAG" --arg commit "$COMMIT" \
+          '.draft and .prerelease and .tag_name == $tag and .target_commitish == $commit' \
+          "$RUNNER_TEMP/reviewed-draft.json" >/dev/null
+        notes_sha256=$(jq -j '.body' "$RUNNER_TEMP/reviewed-draft.json" | sha256sum)
+        [[ "${notes_sha256%% *}" == "$NOTES_SHA256" ]]
+        gh api --paginate --slurp "$release/assets?per_page=100" |
+          jq 'add' > "$RUNNER_TEMP/remote-assets.json"
+        python3 scripts/verify-release-remote-assets.py verify "$RUNNER_TEMP/remote-assets.json"
+        gh api --method PATCH "$release" -F draft=false -F prerelease=true --silent
+    - name: register development product release
+      env:
+        PRERELEASE: "true"
+        # Authenticates the outpost commit lookup.
+        GITHUB_TOKEN: ${{ github.token }}
+      shell: bash
+      run: ./scripts/register-product-release.sh

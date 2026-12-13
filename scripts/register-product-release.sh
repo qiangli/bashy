@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Keep the existing outpost webhook contract while bashy owns the release.
 set -euo pipefail
-: "${REPO:?}" "${TAG:?}" "${PRERELEASE:?}" "${DIST:?}"
+: "${REPO:?}" "${TAG:?}" "${PRERELEASE:?}"
+if [[ -z ${REVIEWED_ASSETS:-} ]]; then : "${DIST:?}"; fi
 [[ $PRERELEASE == true || $PRERELEASE == false ]] || exit 2
 # The outpost commit this tag ships: OUTPOST_COMMIT from the release job, or
 # the revision bashy's go.mod pins (tool github.com/qiangli/outpost/cmd/outpost),
@@ -21,8 +22,13 @@ for os in darwin linux windows; do
   # darwin/amd64 is not built (since rc.40); keep in step with verify-release-asset-set.sh.
   [[ $os != darwin || $arch != amd64 ]] || continue
   name="outpost-$base-$os-$arch"; [[ $os != windows ]] || name+=.exe
-  [[ -s "$DIST/$name" ]] || { echo "missing $name" >&2; exit 1; }
-  sha=$(shasum -a 256 "$DIST/$name" | awk '{print $1}')
+  if [[ -n ${REVIEWED_ASSETS:-} ]]; then
+   digest=$(jq -er --arg name "$name" '.[$name] | select(.size > 0) | .digest | select(test("^sha256:[a-f0-9]{64}$"))' <<< "$REVIEWED_ASSETS")
+   sha=${digest#sha256:}
+  else
+   [[ -s "$DIST/$name" ]] || { echo "missing $name" >&2; exit 1; }
+   sha=$(shasum -a 256 "$DIST/$name" | awk '{print $1}')
+  fi
   artifacts=$(jq -n --argjson cur "$artifacts" --arg key "${os}_${arch}" --arg url "https://github.com/$REPO/releases/download/$TAG/$name" --arg sha "$sha" '$cur + {($key): {url: $url, sha256: $sha}}')
  done
 done

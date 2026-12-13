@@ -18,6 +18,21 @@ class ScratchImageReleaseContractTest(unittest.TestCase):
         self.assertIn("bashy-scratch-linux-amd64", assets)
         self.assertIn("bashy-scratch-linux-arm64", assets)
 
+    def test_publish_workflow_keeps_asset_bytes_with_their_verifiers(self):
+        workflow = (ROOT / ".github/workflows/release.yml").read_text()
+        preflight, native = workflow.split("\n  signature-qa:\n")
+        native, signed = native.split("\n  publish-signed:\n")
+        self.assertNotRegex(workflow, r"actions/(upload|download)-artifact")
+        self.assertIn("subject-checksums: ${{ runner.temp }}/subjects.sha256", preflight)
+        self.assertLess(preflight.index("release evidence verify"), preflight.index("uses: actions/attest@"))
+        self.assertLess(preflight.index("verify-release-provenance.sh"), preflight.index("uses: ./.github/actions/publish-reviewed-release"))
+        self.assertIn("if: steps.draft.outputs.signing_matrix == '[]'", preflight)
+        self.assertIn("if: needs.preflight.outputs.signing_matrix != '[]'", native)
+        self.assertIn('gh release download "$TAG" -D release-dist "${patterns[@]}"', native)
+        self.assertLess(native.index("verify-files"), native.index("verify-signatures.sh"))
+        self.assertIn("needs: [preflight, signature-qa]", signed)
+        self.assertNotIn("release download", signed)
+
     def test_stable_promotion_does_not_republish_registry_images(self):
         workflow = (ROOT / ".github/workflows/promote.yml").read_text()
         self.assertNotIn("docker buildx imagetools", workflow)

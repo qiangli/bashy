@@ -10,7 +10,8 @@ cat > "$fixture/bin/gh" <<'MOCK'
 set -euo pipefail
 if [[ $1 == attestation && $2 == verify ]]; then
  printf '%s\n' "$*" >> "$LOG"
- [[ ${ATTEST_OK:-1} == 1 ]]
+ [[ ${ATTEST_OK:-1} == 1 ]] || exit 1
+ if [[ ${*: -2} == '--format json' ]]; then cat "$VERIFIED_ATTESTATIONS"; fi
  exit
 fi
 if [[ $1 == api ]]; then
@@ -42,6 +43,22 @@ printf 'archive' > "$fixture/archive"
 "$root/scripts/verify-release-provenance.sh" "$fixture/archive"
 grep -F -- '--source-ref refs/tags/v1.2.3-dev --source-digest abc --deny-self-hosted-runners' "$LOG" >/dev/null
 grep -F -- '--signer-workflow qiangli/bashy/.github/workflows/release.yml' "$LOG" >/dev/null
+printf '%064d  archive\n%064d  checksums.txt\n' 1 2 > "$fixture/subjects"
+export VERIFIED_ATTESTATIONS="$fixture/attestations.json"
+# gh attestation verify --format json exposes the verified statement's subjects
+# in verificationResult. Reversed order is valid. A partial statement isn't.
+jq -n --arg a "$(printf '%064d' 1)" --arg b "$(printf '%064d' 2)" '
+  [{verificationResult: {statement: {subject: [
+    {name: "checksums.txt", digest: {sha256: $b}},
+    {name: "archive", digest: {sha256: $a}}
+  ]}}}]
+' > "$VERIFIED_ATTESTATIONS"
+"$root/scripts/verify-release-provenance.sh" "$fixture/archive" "$fixture/subjects"
+jq 'del(.[0].verificationResult.statement.subject[1])' "$VERIFIED_ATTESTATIONS" > "$fixture/partial.json"
+mv "$fixture/partial.json" "$VERIFIED_ATTESTATIONS"
+if "$root/scripts/verify-release-provenance.sh" "$fixture/archive" "$fixture/subjects"; then
+ echo 'accepted a verified statement with a missing release asset' >&2; exit 1
+fi
 export ATTEST_OK=0
 if "$root/scripts/verify-release-provenance.sh" "$fixture/archive"; then echo 'accepted unsigned archive' >&2; exit 1; fi
 export ATTEST_OK=1 DRAFT=true CREATED=2026-10-02T21:20:00Z STARTED=2026-10-02T21:00:00Z REF_SHA=abc MARKER='<!-- bashy-release-run: 42 -->'

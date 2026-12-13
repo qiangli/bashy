@@ -16,20 +16,26 @@ concurrency:
   group: release-${{ github.repository }}-${{ github.ref }}
   cancel-in-progress: false
 
+env:
+  REPO: ${{ github.repository }}
+  TAG: ${{ github.ref_name }}
+  COMMIT: ${{ github.sha }}
+
 jobs:
   preflight:
     outputs:
       draft_id: ${{ steps.draft.outputs.id }}
+      notes_sha256: ${{ steps.draft.outputs.notes_sha256 }}
+      assets: ${{ steps.draft.outputs.assets }}
+      signing_matrix: ${{ steps.draft.outputs.signing_matrix }}
     runs-on: ubuntu-latest
-    # Draft releases are visible only to tokens with write access: with the
-    # workflow default (contents: read) `gh release view TAG` answers "release
-    # not found" for the reviewed draft (first observed on the rc.40 candidate).
-    # The job performs no writes.
     permissions:
+      # GitHub requires write access to view and download a draft.
       contents: write
+      id-token: write
+      attestations: write
     steps:
       - uses: actions/checkout@v7
-      # scripts/go-tool.sh builds tools/release (receipt, draft and asset checks).
       - uses: actions/setup-go@v6
         with:
           go-version: 1.27.5
@@ -38,8 +44,6 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          COMMIT: ${{ github.sha }}
-          TAG: ${{ github.ref_name }}
           REF_TYPE: ${{ github.ref_type }}
           LOCAL_GATE_EVIDENCE_COMMIT: ${{ inputs.evidence_commit }}
           LOCAL_GATE_EVIDENCE_OUT: ${{ runner.temp }}/local-security-evidence.json
@@ -55,109 +59,93 @@ jobs:
           gh release download "$TAG" -D release-dist
           ./scripts/verify-release-asset-set.sh release-dist
           scripts/go-tool.sh release evidence verify "$RUNNER_TEMP/local-security-evidence.json" --commit "$COMMIT" --dist release-dist
-          # Read the notes under a non-UTF-8 platform default (as on Windows,
-          # cp1252): a codec regression in release-signing-status.py must fail
-          # here at preflight, not later in signature-qa (rc.48/rc.49).
-          PYTHONUTF8=0 LC_ALL=C PYTHONCOERCECLOCALE=0 python3 scripts/release-signing-status.py read-note candidate-notes.md darwin
-          PYTHONUTF8=0 LC_ALL=C PYTHONCOERCECLOCALE=0 python3 scripts/release-signing-status.py read-note candidate-notes.md windows
-          cp "$RUNNER_TEMP/local-security-evidence.json" local-security-evidence.json
-      - uses: actions/upload-artifact@v4
-        with:
-          name: reviewed-local-release
-          path: |
-            release-dist/
-            candidate-notes.md
-            local-security-evidence.json
-          if-no-files-found: error
-          retention-days: 3
 
-  # Verify the already-built/signed bytes on their native OS. These jobs do not
-  # compile, link, fetch source dependencies, or alter the reviewed assets.
+          # Exercise the notes parser under a non-UTF-8 platform default.
+          export PYTHONUTF8=0 LC_ALL=C PYTHONCOERCECLOCALE=0
+          darwin=$(python3 scripts/release-signing-status.py read-note candidate-notes.md darwin)
+          windows=$(python3 scripts/release-signing-status.py read-note candidate-notes.md windows)
+          echo "Declared signing status: darwin=$darwin windows=$windows"
+          signing_matrix=$(jq -cn --argjson darwin "$darwin" --argjson windows "$windows" '[
+            {platform: "darwin", runner: "macos-15", signed: $darwin},
+            {platform: "windows", runner: "windows-2025", signed: $windows}
+          ] | map(select(.signed) | del(.signed))')
+
+          # Include the checksum file itself in the attestation.
+          cp release-dist/checksums.txt "$RUNNER_TEMP/subjects.sha256"
+          (cd release-dist && sha256sum checksums.txt) >> "$RUNNER_TEMP/subjects.sha256"
+          assets=$(python3 scripts/verify-release-remote-assets.py seal release-dist "$RUNNER_TEMP/subjects.sha256")
+          notes_sha256=$(sha256sum candidate-notes.md)
+          {
+            echo "assets=$assets"
+            echo "notes_sha256=${notes_sha256%% *}"
+            echo "signing_matrix=$signing_matrix"
+          } >> "$GITHUB_OUTPUT"
+      - uses: actions/attest@v4
+        with:
+          subject-checksums: ${{ runner.temp }}/subjects.sha256
+      - name: Verify release provenance for all assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ./scripts/verify-release-provenance.sh release-dist/checksums.txt "$RUNNER_TEMP/subjects.sha256"
+      - uses: ./.github/actions/publish-reviewed-release
+        if: steps.draft.outputs.signing_matrix == '[]'
+        env:
+          DRAFT_ID: ${{ steps.draft.outputs.id }}
+          NOTES_SHA256: ${{ steps.draft.outputs.notes_sha256 }}
+          REVIEWED_ASSETS: ${{ steps.draft.outputs.assets }}
+          URL: ${{ secrets.CLOUDBOX_RELEASE_WEBHOOK_URL }}
+          SECRET: ${{ secrets.CLOUDBOX_RELEASE_WEBHOOK_SECRET }}
+
   signature-qa:
     needs: preflight
+    if: needs.preflight.outputs.signing_matrix != '[]'
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - platform: darwin
-            runner: macos-15
-          - platform: windows
-            runner: windows-2025
+        include: ${{ fromJSON(needs.preflight.outputs.signing_matrix) }}
     runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v4
-        with:
-          name: reviewed-local-release
-      - name: Verify declared native signing status
+      - name: Verify reviewed native signatures
         shell: bash
         env:
+          GH_TOKEN: ${{ github.token }}
           PLATFORM: ${{ matrix.platform }}
+          REVIEWED_ASSETS: ${{ needs.preflight.outputs.assets }}
         run: |
-          signed=$(python3 scripts/release-signing-status.py read-note candidate-notes.md "$PLATFORM")
-          ./scripts/verify-signatures.sh release-dist "$PLATFORM" "$signed"
+          set -euo pipefail
+          base=${TAG%-dev}
+          case "$PLATFORM" in
+            darwin)
+              assets=(bash-darwin-arm64.tar.gz bashy-darwin-arm64.tar.gz "outpost-$base-darwin-arm64")
+              ;;
+            windows)
+              assets=(bash-windows-amd64.zip bashy-windows-amd64.zip "outpost-$base-windows-amd64.exe"
+                      bash-windows-arm64.zip bashy-windows-arm64.zip "outpost-$base-windows-arm64.exe")
+              ;;
+            *) exit 1 ;;
+          esac
+          patterns=()
+          for asset in "${assets[@]}"; do patterns+=(--pattern "$asset"); done
+          gh release download "$TAG" -D release-dist "${patterns[@]}"
+          python3 scripts/verify-release-remote-assets.py verify-files release-dist "${assets[@]}"
+          ./scripts/verify-signatures.sh release-dist "$PLATFORM" true
 
-  provenance:
-    needs: preflight
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      id-token: write
-      attestations: write
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v4
-        with:
-          name: reviewed-local-release
-      - uses: actions/attest@v4
-        with:
-          subject-path: |
-            release-dist/checksums.txt
-            release-dist/bashy-darwin-arm64.tar.gz
-
-  publish:
-    name: publish the reviewed local candidate without rebuilding
-    needs: [preflight, signature-qa, provenance]
+  # GitHub skips this job when there are no signed platforms. Otherwise all
+  # native verifiers must succeed before the reviewed draft can be published.
+  publish-signed:
+    needs: [preflight, signature-qa]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v7
-      # verify-release-asset-set.sh runs tools/release verify-archives.
-      - uses: actions/setup-go@v6
-        with:
-          go-version: 1.27.5
-      - uses: actions/download-artifact@v4
-        with:
-          name: reviewed-local-release
-      - name: Verify provenance and publish the existing draft
-        shell: bash
+      - uses: ./.github/actions/publish-reviewed-release
         env:
-          GH_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
-          TAG: ${{ github.ref_name }}
-          COMMIT: ${{ github.sha }}
           DRAFT_ID: ${{ needs.preflight.outputs.draft_id }}
-        run: |
-          set -euo pipefail
-          ./scripts/verify-release-asset-set.sh release-dist
-          ./scripts/verify-release-provenance.sh release-dist/checksums.txt
-          ./scripts/verify-release-provenance.sh release-dist/bashy-darwin-arm64.tar.gz
-          # One server-side digest listing replaces downloading every draft
-          # asset again immediately before publication.
-          gh api "repos/$REPO/releases/$DRAFT_ID/assets?per_page=100" > "$RUNNER_TEMP/remote-assets.json"
-          python3 scripts/verify-release-remote-assets.py "$RUNNER_TEMP/remote-assets.json" release-dist
-          # The draft's bytes were uploaded once by the local release manager.
-          # This workflow changes only visibility, never tags or artifact bytes.
-          gh release edit "$TAG" --draft=false --prerelease
-      - name: register development product release
-        env:
-          REPO: ${{ github.repository }}
-          TAG: ${{ github.ref_name }}
-          PRERELEASE: "true"
-          DIST: release-dist
+          NOTES_SHA256: ${{ needs.preflight.outputs.notes_sha256 }}
+          REVIEWED_ASSETS: ${{ needs.preflight.outputs.assets }}
           URL: ${{ secrets.CLOUDBOX_RELEASE_WEBHOOK_URL }}
           SECRET: ${{ secrets.CLOUDBOX_RELEASE_WEBHOOK_SECRET }}
-          # Authenticates the outpost commit lookup (unauthenticated calls hit the shared rate limit: 403).
-          GITHUB_TOKEN: ${{ github.token }}
-        run: ./scripts/register-product-release.sh

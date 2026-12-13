@@ -1,7 +1,9 @@
 package scripts_test
 
 import (
+	"crypto/sha256"
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -23,6 +25,11 @@ func TestRegisterProductReleaseRegistersBuiltPlatforms(t *testing.T) {
 	root := repoRoot(t)
 	built := []string{"darwin_arm64", "linux_amd64", "linux_arm64", "windows_amd64", "windows_arm64"}
 	dist := t.TempDir()
+	type asset struct {
+		Size   int    `json:"size"`
+		Digest string `json:"digest"`
+	}
+	reviewed := map[string]asset{}
 	for _, p := range built {
 		name := "outpost-v9.9.9-" + strings.ReplaceAll(p, "_", "-")
 		if strings.HasPrefix(p, "windows") {
@@ -31,15 +38,24 @@ func TestRegisterProductReleaseRegistersBuiltPlatforms(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(dist, name), []byte(p), 0o644); err != nil {
 			t.Fatal(err)
 		}
+		reviewed[name] = asset{Size: len(p), Digest: fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(p)))}
 	}
-	run := func() ([]byte, error) {
+	run := func(assets map[string]asset) ([]byte, error) {
+		seal := ""
+		if assets != nil {
+			encoded, err := json.Marshal(assets)
+			if err != nil {
+				t.Fatal(err)
+			}
+			seal = string(encoded)
+		}
 		cmd := exec.Command("bash", filepath.Join(root, "scripts/register-product-release.sh"))
 		cmd.Dir = root
 		cmd.Env = append(os.Environ(), "VALIDATE_ONLY=1", "REPO=example/bashy", "TAG=v9.9.9-dev",
-			"PRERELEASE=true", "DIST="+dist, "OUTPOST_COMMIT="+strings.Repeat("a", 40))
+			"PRERELEASE=true", "DIST="+dist, "REVIEWED_ASSETS="+seal, "OUTPOST_COMMIT="+strings.Repeat("a", 40))
 		return cmd.Output()
 	}
-	out, err := run()
+	out, err := run(nil)
 	if err != nil {
 		t.Fatalf("register-product-release.sh: %v", err)
 	}
@@ -62,15 +78,27 @@ func TestRegisterProductReleaseRegistersBuiltPlatforms(t *testing.T) {
 	if err := os.Remove(filepath.Join(dist, "outpost-v9.9.9-linux-arm64")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := run(); err == nil {
+	if _, err := run(nil); err == nil {
 		t.Fatal("missing linux/arm64 outpost accepted")
 	}
+	// Registration from verified digests works without the release bytes.
+	fromSeal, err := run(reviewed)
+	if err != nil || string(fromSeal) != string(out) {
+		t.Fatalf("registration from seal differs: %v\n%s", err, fromSeal)
+	}
+	delete(reviewed, "outpost-v9.9.9-linux-arm64")
+	if _, err := run(reviewed); err == nil {
+		t.Fatal("missing reviewed linux/arm64 digest accepted")
+	}
+}
 
+func TestReleaseRegistrationPassesGitHubToken(t *testing.T) {
+	root := repoRoot(t)
 	// Every workflow step that runs the script passes a token for the commit
 	// lookup. promote.yml has two: the promotion itself, and the register_only
 	// retry, which runs this ref's script (a fix made after promotion applies).
 	step := regexp.MustCompile(`(?s)- name: register (stable|development) product release\n(.*?)run: (\.\.?)/scripts/register-product-release\.sh`)
-	for wf, want := range map[string]int{".github/workflows/release.yml": 1, ".github/workflows/promote.yml": 2} {
+	for wf, want := range map[string]int{".github/actions/publish-reviewed-release/action.yml": 1, ".github/workflows/promote.yml": 2} {
 		data, err := os.ReadFile(filepath.Join(root, wf))
 		if err != nil {
 			t.Fatal(err)
