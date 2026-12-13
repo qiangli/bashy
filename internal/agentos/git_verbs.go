@@ -101,6 +101,7 @@ func gitTagCmd() *cobra.Command {
 		message  string
 		del      bool
 		list     string
+		sortKeys []string
 	)
 	cmd := &cobra.Command{
 		Use:   "tag [name] [commit]",
@@ -114,7 +115,7 @@ func gitTagCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			out := cmd.OutOrStdout()
 			if len(args) == 0 || cmd.Flags().Changed("list") {
-				tags, err := outgit.TagList("", list)
+				tags, err := listGitTags(list, sortKeys)
 				if err != nil {
 					return err
 				}
@@ -152,6 +153,7 @@ func gitTagCmd() *cobra.Command {
 	cmd.Flags().BoolVarP(&del, "delete", "d", false, "Delete the named tag")
 	cmd.Flags().StringVarP(&list, "list", "l", "", "List tags matching a glob pattern")
 	cmd.Flags().Lookup("list").NoOptDefVal = "*"
+	cmd.Flags().StringArrayVar(&sortKeys, "sort", nil, "Sort listed tags by refname, version:refname (v:refname), creatordate, taggerdate, or committerdate (repeatable, last key primary, prefix - for descending)")
 	return cmd
 }
 
