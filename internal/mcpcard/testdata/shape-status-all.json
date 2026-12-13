@@ -1,0 +1,19 @@
+{
+  "apps": [
+    {
+      "app": "today",
+      "active": "original",
+      "candidates": [
+        {"id": "c01", "wish": "Group tasks by project", "state": "running", "updated": "2026-01-05T09:00:00Z"},
+        {"id": "c02", "wish": "Show due dates", "state": "ready", "updated": "2026-01-05T10:00:00Z"}
+      ]
+    },
+    {
+      "app": "notes",
+      "active": "b302",
+      "candidates": [
+        {"id": "b303", "wish": "Group pinned notes", "state": "running", "updated": "2026-01-05T11:00:00Z"}
+      ]
+    }
+  ]
+}

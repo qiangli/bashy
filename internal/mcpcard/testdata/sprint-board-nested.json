@@ -1,0 +1,15 @@
+{
+  "stories": [
+    {
+      "id": 856,
+      "title": "Views for people",
+      "column": "doing",
+      "primary_goal": "Give every tool a readable view",
+      "todos": [
+        {"id": "f21a", "seq": 1, "title": "Render the board", "state": "todo", "priority": "p1", "brief": "Show each sprint with its stories."},
+        {"id": "f21b", "seq": 2, "title": "Check mobile layouts", "state": "doing", "priority": "p2", "brief": ""}
+      ]
+    },
+    {"id": 857, "title": "Polish help", "column": "backlog", "primary_goal": "", "todos": []}
+  ]
+}
