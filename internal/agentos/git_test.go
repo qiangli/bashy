@@ -908,15 +908,15 @@ func TestGitCachedDiffAndExternalFallback(t *testing.T) {
 		t.Fatalf("applied patch missing from index: err=%v, patch=%s", err, out)
 	}
 
-	// --stat is supported by host git, while the native engine returns
+	// --numstat is supported by host git, while the native engine returns
 	// ErrUnsupported. The fallback must preserve that argv and its output.
-	if _, err := run("diff", "--cached", "--stat"); err == nil || !strings.Contains(err.Error(), "--external=true") || strings.Contains(err.Error(), "unknown flag") {
+	if _, err := run("diff", "--cached", "--numstat"); err == nil || !strings.Contains(err.Error(), "--external=true") || strings.Contains(err.Error(), "unknown flag") {
 		t.Fatalf("native unsupported flag: %v", err)
 	}
-	if out, err := run("diff", "--external=true", "--cached", "--stat"); err != nil || !strings.Contains(out, "a.txt") || strings.Contains(out, "unknown flag") {
+	if out, err := run("diff", "--external=true", "--cached", "--numstat"); err != nil || !strings.Contains(out, "a.txt") || strings.Contains(out, "unknown flag") {
 		t.Fatalf("host fallback: err=%v, output=%q", err, out)
 	}
-	if out, err := run("--external=true", "diff", "--cached", "--stat"); err != nil || !strings.Contains(out, "a.txt") {
+	if out, err := run("--external=true", "diff", "--cached", "--numstat"); err != nil || !strings.Contains(out, "a.txt") {
 		t.Fatalf("host fallback with door flag first: err=%v, output=%q", err, out)
 	}
 }
