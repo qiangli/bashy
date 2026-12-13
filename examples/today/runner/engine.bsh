@@ -81,7 +81,9 @@ type composer struct {
 	since time.Time
 	self  string
 	hub   string
-	mu    sync.Mutex
+	// home is BASHY_HOME: where the last today push is recorded.
+	home string
+	mu   sync.Mutex
 	errs  []string
 
 	chats   []record
@@ -928,6 +930,7 @@ func (c *composer) compose(now time.Time, owner, reader, group string) document 
 	parts := []part{{"needs_you", "Needs you", func() []item { return c.approvals(group) }, "approval waiting|approvals waiting", "bashy approve list"}}
 	if group == "" {
 		if c.hub != "" {
+			parts = append(parts, part{"needs_you", "Needs you", func() []item { return pushHealth(c.home, now) }, "", ""})
 			parts = append(parts, part{"people", "People", c.roomsSummary, "", ""})
 		}
 		parts = append(parts,
@@ -1216,6 +1219,37 @@ func pairedHub(userHome string) (string, string, error) {
 	return "", "", errors.New("this machine has no outpost pairing. Run bashy outpost check, then retry bashy today push")
 }
 
+// pushStaleAfter is how old the last successful today push may be before
+// today says so: the heartbeat pushes every 15 minutes even when nothing
+// changed, so a healthy paired machine never passes it.
+const pushStaleAfter = 20 * time.Minute
+
+// pushHealth is a Needs-you item when the person's assistants (Duet, Dots,
+// any reader of the hub copy) are looking at an old today: the last
+// successful push is older than pushStaleAfter, or there has been none.
+func pushHealth(home string, now time.Time) []item {
+	if home == "" {
+		return nil
+	}
+	st, err := os.Stat(filepath.Join(home, "apps", "today", "last_pushed_digest"))
+	when := "has never reached the hub"
+	at := ""
+	if err == nil {
+		age := now.Sub(st.ModTime())
+		if age < pushStaleAfter {
+			return nil
+		}
+		when = fmt.Sprintf("last reached the hub %s ago", age.Round(time.Minute))
+		at = st.ModTime().UTC().Format(time.RFC3339)
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	return []item{{ID: "today-push-stale", Source: "today", Time: at,
+		Title:   "Your assistants see an old today",
+		Summary: "This today " + when + ", so Duet, Dots and other assistants show that copy. bashy today push shows why; bashy today install re-registers the scheduled push.",
+		Next:    "bashy today push"}}
+}
+
 func pushToday(home, userHome string, html, heartbeat bool, calls func(...string) ([]byte, error)) (string, error) {
 	format, contentType := "--json", "application/json"
 	if html {
@@ -1355,6 +1389,43 @@ func install(home, userHome, group, host string, baseOnly bool, calls func(...st
 	}
 	_, err := calls("app", "add", name, "--type", "shaped", "--source", path, "--label", "Today")
 	return err
+}
+
+// isolateSchedule keeps a sandbox install from writing the person's real
+// jobs. The scheduler's store follows HOME (the OS config dir), while every
+// other bashy store follows BASHY_HOME: an install whose BASHY_HOME is not
+// the person's default home (a test or sandbox run) registers its jobs in
+// that home instead (BASHY_SCHEDULE_STATE), unless the caller chose a store.
+// Sprint 849: a sandbox run re-registered the real today push to a scratch
+// binary; when the scratch was deleted the push stopped and assistants saw
+// a stale today.
+func isolateSchedule(home, userHome string) error {
+	if os.Getenv("BASHY_SCHEDULE_STATE") != "" {
+		return nil
+	}
+	if filepath.Clean(home) == filepath.Join(userHome, ".bashy") {
+		if bin := bashyBinary(); filepath.IsAbs(bin) && underTemp(bin) {
+			return fmt.Errorf("today install would schedule the push with %s, a binary in a temporary directory: the person's real push stops when it is deleted. Run bashy today install with the installed bashy, or set BASHY_HOME to the sandbox home for a test", bin)
+		}
+		return nil
+	}
+	return os.Setenv("BASHY_SCHEDULE_STATE", filepath.Join(home, "schedule.json"))
+}
+
+// underTemp reports whether path lies in the system temporary directory.
+func underTemp(path string) bool {
+	for _, root := range []string{os.TempDir(), "/tmp", "/private/tmp", "/var/folders"} {
+		root = filepath.Clean(root)
+		if resolved, err := filepath.EvalSymlinks(root); err == nil {
+			if rel, err := filepath.Rel(resolved, path); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+				return true
+			}
+		}
+		if rel, err := filepath.Rel(root, path); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			return true
+		}
+	}
+	return false
 }
 
 func registerPushSchedule(calls func(...string) ([]byte, error)) error {
@@ -1523,6 +1594,9 @@ func run(args []string, w io.Writer, calls func(...string) ([]byte, error), now 
 			}
 		}
 		if *group == "" && *defaults == "" {
+			if err := isolateSchedule(home, userHome); err != nil {
+				return err
+			}
 			if err := registerPushSchedule(calls); err != nil {
 				return err
 			}
@@ -1581,7 +1655,7 @@ func run(args []string, w io.Writer, calls func(...string) ([]byte, error), now 
 		}
 		reads.deadline = time.Now().Add(budget)
 	}
-	c := composer{run: reads.call, exec: calls, since: since}
+	c := composer{run: reads.call, exec: calls, since: since, home: home}
 	if *group == "" {
 		c.hub, _, _ = pairedHub(userHome)
 	}

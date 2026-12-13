@@ -789,3 +789,59 @@ func TestAppRowsOnToday(t *testing.T) {
 	}
 	t.Fatalf("club row missing: %+v", doc)
 }
+
+// Sprint 849: a sandbox run re-registered the person's real today push to a
+// scratch binary; when it was deleted the push stopped silently and
+// assistants read a stale today. today now says so.
+func TestPushHealthNamesAStaleToday(t *testing.T) {
+	home := t.TempDir()
+	now := time.Date(2026, 12, 13, 12, 0, 0, 0, time.UTC)
+	if got := pushHealth(home, now); len(got) != 1 || !strings.Contains(got[0].Summary, "never reached the hub") || got[0].Next != "bashy today push" {
+		t.Fatalf("no push yet = %+v", got)
+	}
+	state := filepath.Join(home, "apps", "today", "last_pushed_digest")
+	if err := os.MkdirAll(filepath.Dir(state), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(state, []byte("d"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(state, now.Add(-5*time.Minute), now.Add(-5*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if got := pushHealth(home, now); len(got) != 0 {
+		t.Fatalf("fresh push flagged: %+v", got)
+	}
+	if err := os.Chtimes(state, now.Add(-150*time.Minute), now.Add(-150*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	got := pushHealth(home, now)
+	if len(got) != 1 || !strings.Contains(got[0].Summary, "2h30m0s ago") || !strings.Contains(got[0].Summary, "bashy today install") {
+		t.Fatalf("stale push = %+v", got)
+	}
+}
+
+func TestInstallKeepsSandboxJobsOutOfTheRealSchedule(t *testing.T) {
+	user := t.TempDir()
+	t.Setenv("BASHY_SCHEDULE_STATE", "")
+	sandbox := filepath.Join(t.TempDir(), "sandbox")
+	if err := isolateSchedule(sandbox, user); err != nil {
+		t.Fatal(err)
+	}
+	if got := os.Getenv("BASHY_SCHEDULE_STATE"); got != filepath.Join(sandbox, "schedule.json") {
+		t.Fatalf("sandbox install store = %q", got)
+	}
+	t.Setenv("BASHY_SCHEDULE_STATE", "")
+	t.Setenv("BASHY_SELF", filepath.Join(os.TempDir(), "scratch", "bin", "bashy"))
+	err := isolateSchedule(filepath.Join(user, ".bashy"), user)
+	if err == nil || !strings.Contains(err.Error(), "temporary directory") || !strings.Contains(err.Error(), "installed bashy") {
+		t.Fatalf("scratch binary into the real schedule = %v", err)
+	}
+	if os.Getenv("BASHY_SCHEDULE_STATE") != "" {
+		t.Fatal("the default home must keep the person's own schedule store")
+	}
+	t.Setenv("BASHY_SELF", "/usr/local/bin/bashy") // an installed binary, outside any temp dir
+	if err := isolateSchedule(filepath.Join(user, ".bashy"), user); err != nil {
+		t.Fatalf("installed binary refused: %v", err)
+	}
+}
