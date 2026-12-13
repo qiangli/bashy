@@ -4,7 +4,7 @@ go 1.27.0
 
 toolchain go1.27.5
 
-require github.com/qiangli/yoke v0.0.0-20261213175324-6a3c68f1b35e
+require github.com/qiangli/yoke v0.0.0-20261213182058-06bd022b3181
 
 require (
 	dario.cat/mergo v1.0.2 // indirect
@@ -36,10 +36,10 @@ require (
 	github.com/power-devops/perfstat v0.0.0-20240221224432-82ca36839d55 // indirect
 	github.com/qiangli/bash v0.0.0-20261212225403-5f1d513140a3 // indirect
 	github.com/qiangli/coreutils v0.0.0-20261212145851-3fa704f4af45 // indirect
-	github.com/qiangli/yoke/pkg/core v0.0.0-20261213175324-6a3c68f1b35e // indirect
-	github.com/qiangli/yoke/pkg/llmgw v0.0.0-20261213175324-6a3c68f1b35e // indirect
-	github.com/qiangli/yoke/pkg/oci v0.0.0-20261213175324-6a3c68f1b35e // indirect
-	github.com/qiangli/yoke/pkg/provider v0.0.0-20261213175324-6a3c68f1b35e // indirect
+	github.com/qiangli/yoke/pkg/core v0.0.0-20261213182058-06bd022b3181 // indirect
+	github.com/qiangli/yoke/pkg/llmgw v0.0.0-20261213182058-06bd022b3181 // indirect
+	github.com/qiangli/yoke/pkg/oci v0.0.0-20261213182058-06bd022b3181 // indirect
+	github.com/qiangli/yoke/pkg/provider v0.0.0-20261213182058-06bd022b3181 // indirect
 	github.com/sergi/go-diff v1.4.0 // indirect
 	github.com/shirou/gopsutil/v4 v4.26.6 // indirect
 	github.com/skeema/knownhosts v1.3.2 // indirect
@@ -86,11 +86,11 @@ replace github.com/go-git/go-billy/v5 => github.com/qiangli/yoke/external/go-bil
 
 replace github.com/ollama/ollama => github.com/qiangli/ollama v0.0.0-20261016181410-b0d0bbba93ab
 
-replace github.com/qiangli/yoke/pkg/llmgw => github.com/qiangli/yoke/pkg/llmgw v0.0.0-20261213175324-6a3c68f1b35e
+replace github.com/qiangli/yoke/pkg/llmgw => github.com/qiangli/yoke/pkg/llmgw v0.0.0-20261213182058-06bd022b3181
 
-replace github.com/qiangli/yoke/pkg/oci => github.com/qiangli/yoke/pkg/oci v0.0.0-20261213175324-6a3c68f1b35e
+replace github.com/qiangli/yoke/pkg/oci => github.com/qiangli/yoke/pkg/oci v0.0.0-20261213182058-06bd022b3181
 
-replace github.com/qiangli/yoke/pkg/provider => github.com/qiangli/yoke/pkg/provider v0.0.0-20261213175324-6a3c68f1b35e
+replace github.com/qiangli/yoke/pkg/provider => github.com/qiangli/yoke/pkg/provider v0.0.0-20261213182058-06bd022b3181
 
 // yoke's files panel uses the maintained File Browser (module
 // github.com/gtsteffaniak/filebrowser/backend) via the qiangli/filebrowser-quantum
