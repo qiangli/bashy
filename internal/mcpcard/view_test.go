@@ -20,7 +20,7 @@ func TestFromJSON(t *testing.T) {
 			name: "fields preserve key order and scalar values",
 			raw:  `{"z":9007199254740993,"b":false,"nil":null,"a":"<literal>","":""}`,
 			want: []Block{{Type: BlockFields, Fields: []Field{
-				{"z", "9007199254740993"}, {"b", "false"}, {"nil", "null"}, {"a", "<literal>"}, {"", ""},
+				{"z", "9007199254740993"}, {"b", "false"}, {"a", "<literal>"},
 			}}},
 		},
 		{
@@ -28,7 +28,7 @@ func TestFromJSON(t *testing.T) {
 			raw:  `[{"z":"one","b":[1,2]},{"a":{"x":1},"z":"two","b":null}]`,
 			want: []Block{{
 				Type: BlockTable, Columns: []string{"z", "b", "a"},
-				Rows: [][]string{{"one", "[2 items]", ""}, {"two", "null", "{1 fields}"}},
+				Rows: [][]string{{"one", "[2 items]", ""}, {"two", "", "{1 fields}"}},
 			}},
 		},
 		{
@@ -94,7 +94,7 @@ func TestViewEnvelope(t *testing.T) {
 		{"kind and data", `{"schema_version":"tool-v1","kind":"report","data":{"ready":true},"meta":7}`, "", "report\nready: true\n"},
 		{"explicit title", `{"schema_version":"tool-v1","kind":"report","data":null}`, "Override", "Override\nnull\n"},
 		{"command and result", `{"schema_version":"loom-v2","command":"todo list","status":"ok","result":{"count":0}}`, "", "todo list\ncount: 0\n"},
-		{"ordinary object", `{"kind":"report","data":null}`, "", "kind: report\ndata: null\n"},
+		{"ordinary object", `{"kind":"report","data":null}`, "", "kind: report\n"},
 		{"envelope without payload", `{"schema_version":"loom-v2","command":"report","status":"error","error":{"message":"unavailable"}}`, "", "schema_version: loom-v2\ncommand: report\nstatus: error\nerror:\n  message: unavailable\n"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -147,6 +147,8 @@ func TestViewGoldens(t *testing.T) {
 		{"meet-list", ".jsonl", "meet list"},
 		{"shape-status", ".json", "shape status notes"},
 		{"todo-list", ".json", ""},
+		{"sprint-board-nested", ".json", "sprint board"},
+		{"shape-status-all", ".json", "shape status"},
 	} {
 		t.Run(fixture.name, func(t *testing.T) {
 			base := filepath.Join("testdata", fixture.name)
@@ -154,13 +156,23 @@ func TestViewGoldens(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			got := mustView(t, fixture.title, raw).Text()
-			want, err := os.ReadFile(base + ".golden")
-			if err != nil {
-				t.Fatalf("%v\nRendered output:\n%s", err, got)
-			}
-			if got != string(want) {
-				t.Errorf("Text() =\n%s\nwant:\n%s", got, want)
+			view := mustView(t, fixture.title, raw)
+			for _, result := range []struct{ ext, got string }{
+				{".golden", view.Text()},
+				{".html.golden", view.HTML()},
+			} {
+				if os.Getenv("BASHY_UPDATE_GOLDEN") == "1" {
+					if err := os.WriteFile(base+result.ext, []byte(result.got), 0o644); err != nil {
+						t.Fatal(err)
+					}
+				}
+				want, err := os.ReadFile(base + result.ext)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if result.got != string(want) {
+					t.Errorf("%s differs:\n%s\nwant:\n%s", result.ext, result.got, want)
+				}
 			}
 		})
 	}
@@ -173,4 +185,87 @@ func mustView(t *testing.T, title string, raw []byte) View {
 		t.Fatal(err)
 	}
 	return view
+}
+
+func TestViewGraphTables(t *testing.T) {
+	raw := `{"t":"header","schema_version":"bashy-graph-v1"}
+{"t":"node","type":"roster"}
+{"t":"node","type":"room","attrs":{"members":["A","B"],"name":"Intake","blank":[]}}
+{"t":"node","type":"person","attrs":{"name":"A"}}
+{"t":"edge","type":"room","attrs":{"ignored":true}}
+{"t":"node","type":"room","attrs":{"name":"Review","open":false}}
+`
+	view := mustView(t, "List", []byte(raw))
+	want := []Block{
+		{Type: BlockSection, Title: "room", Blocks: []Block{{
+			Type: BlockTable, Columns: []string{"members", "name", "open"},
+			Rows: [][]string{{"A, B", "Intake", ""}, {"", "Review", "false"}},
+		}}},
+		{Type: BlockSection, Title: "person", Blocks: []Block{{
+			Type: BlockTable, Columns: []string{"name"}, Rows: [][]string{{"A"}},
+		}}},
+	}
+	if !reflect.DeepEqual(view.Blocks, want) {
+		t.Errorf("graph view = %#v, want %#v", view.Blocks, want)
+	}
+}
+
+func TestViewRecordSections(t *testing.T) {
+	raw := `[
+{"title":"1","name":"ignored","id":10,"items":[]},
+{"name":"Second","id":20,"items":[{"v":0}]},
+{"title":"","id":30,"items":[{"v":false}]},
+{"ready":true}
+]`
+	view := mustView(t, "", []byte(raw))
+	for i, title := range []string{"1", "Second", "30", "4"} {
+		block := view.Blocks[i]
+		if block.Type != BlockSection || block.Title != title || block.Blocks[0].Type != BlockFields {
+			t.Fatalf("record %d = %#v, want section %q with fields", i, block, title)
+		}
+	}
+	empty := view.Blocks[0].Blocks[1].Blocks[0]
+	if empty.Type != BlockTable || len(empty.Rows) != 0 {
+		t.Errorf("empty nested list = %#v, want empty table", empty)
+	}
+	table := mustView(t, "", []byte(`[{"title":"A","items":[]},{"title":"B","items":[]}]`)).Blocks[0]
+	if table.Type != BlockTable || len(table.Rows) != 2 {
+		t.Errorf("empty lists only = %#v, want a single table", table)
+	}
+}
+
+func TestViewDropsEmptyColumns(t *testing.T) {
+	raw := `[{"blank":"","nil":null,"kind":"a","kept":""},{"kind":"b","kept":false,"n":0}]`
+	table := mustView(t, "", []byte(raw)).Blocks[0]
+	wantColumns := []string{"kind", "kept", "n"}
+	wantRows := [][]string{{"a", "", ""}, {"b", "false", "0"}}
+	if !reflect.DeepEqual(table.Columns, wantColumns) || !reflect.DeepEqual(table.Rows, wantRows) {
+		t.Errorf("table = %#v, want %v and %v", table, wantColumns, wantRows)
+	}
+}
+
+func TestViewHTMLEscapesValues(t *testing.T) {
+	const unsafe = "<script>alert(1)</script>"
+	view := mustView(t, unsafe, []byte(`{
+		"<script>alert(1)</script>":"<script>alert(1)</script>",
+		"list":["<script>alert(1)</script>"],
+		"table":[{"<script>alert(1)</script>":"<script>alert(1)</script>"}]
+	}`))
+	view.Blocks = append(view.Blocks,
+		Block{Type: BlockSection, Title: unsafe, Blocks: []Block{{Type: BlockText, Text: unsafe}}},
+		Block{Type: BlockDiff, Diff: unsafe},
+		Block{Type: BlockActions, Actions: []ViewAction{{Label: unsafe, Command: unsafe}}},
+	)
+	page := view.HTML()
+	if strings.Contains(page, unsafe) || strings.Count(page, "&lt;script&gt;alert(1)&lt;/script&gt;") != 12 {
+		t.Errorf("HTML did not escape all values:\n%s", page)
+	}
+	for _, marker := range []string{
+		`<meta http-equiv="refresh" content="60">`, "width=device-width",
+		"prefers-color-scheme: dark", "overflow-x: auto",
+	} {
+		if !strings.Contains(page, marker) {
+			t.Errorf("HTML missing %q", marker)
+		}
+	}
 }

@@ -139,7 +139,7 @@ var (
 	// the one thing an ACP host puts in its `command:` slot. A bare shim would
 	// put a JSON-RPC server behind a three-letter word in every interactive
 	// shell, which no script should ever reach by accident.
-	directFrontDoorVerbs = []string{"autopilot", "ycode", "install-agent", "mb", "ping", "out", "full", "awd", "supervisord", "service", "llm", "limit", "proxy", "outpost", "connect", "linux", "mod", "explain", "approve", "team", "tmpl", "acp", "share"}
+	directFrontDoorVerbs = []string{"autopilot", "ycode", "install-agent", "mb", "ping", "out", "full", "awd", "supervisord", "service", "llm", "limit", "proxy", "outpost", "connect", "linux", "mod", "explain", "approve", "team", "tmpl", "acp", "share", "ui"}
 	agentModeShimVerbs   = []string{"go", "cmake", "clang", "zig", "node", "npm", "npx", "pnpm", "yarn", "python", "pip", "uv", "mise", "cargo", "rustc", "rustup", "rust", "pwsh", "git-scm", "curl"}
 	// doctor/context/audit folded into `inspect` on 2026-09-12: same bodies,
 	// reachable as `bashy <name>` for existing callers, listed under --all.
@@ -839,6 +839,8 @@ func dispatchWithContext(ctx context.Context) {
 		dispatchExit(dispatchMCP(os.Args[2:]))
 	case "out":
 		dispatchExit(dispatchOut(os.Args[2:]))
+	case "ui":
+		dispatchExit(dispatchUI(ctx, os.Args[2:], os.Stdout, os.Stderr))
 	case "zig-link":
 		// rustc's linker on Windows (ziglink.go): never a user-facing verb.
 		dispatchExit(dispatchZigLink(os.Args[2:]))

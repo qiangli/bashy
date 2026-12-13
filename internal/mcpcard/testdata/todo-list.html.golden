@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="refresh" content="60">
+<link rel="icon" href="data:,">
+<title>todo list</title>
+<style>
+:root {
+  --bg: #f2f2f5; --ink: #18181b; --panel: #fff; --subtle: #f4f4f5;
+  --line: #e4e4e7; --primary: #2563eb;
+  color-scheme: light;
+  font: 15px/1.5 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  background: var(--bg);
+  color: var(--ink);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #09090b; --ink: #fafafa; --panel: #18181b; --subtle: #27272a;
+    --line: #3f3f46; --primary: #60a5fa;
+    color-scheme: dark;
+  }
+}
+body { margin: 0; }
+main { max-width: 1160px; margin: auto; padding: clamp(12px, 3vw, 24px); overflow-wrap: anywhere; }
+h1 { font-size: 1.5rem; margin: 0 0 16px; }
+h2 { font-size: 1.125rem; margin: 0 0 8px; }
+section { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px; margin: 8px 0; }
+section section { border-width: 0 0 0 2px; border-radius: 0; padding: 0 0 0 8px; }
+dl { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 3fr); gap: 4px 12px; }
+dt, th { font-weight: 650; }
+dd { margin: 0; white-space: pre-wrap; }
+.table-scroll { max-width: 100%; overflow-x: auto; }
+.table-scroll:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+table { border-collapse: collapse; width: 100%; background: var(--panel); }
+th, td { border-bottom: 1px solid var(--line); padding: 8px; text-align: left; vertical-align: top; }
+th { background: var(--subtle); white-space: nowrap; }
+td { min-width: 5rem; white-space: pre-wrap; }
+pre, code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+</style>
+</head>
+<body>
+<main>
+<h1>todo list</h1>
+
+<dl>
+<dt>scope</dt><dd>repo</dd>
+<dt>folder</dt><dd>docs/todo</dd>
+<dt>count</dt><dd>2</dd>
+</dl>
+
+<section>
+<h2>items</h2>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Scrollable table">
+<table>
+<thead><tr><th scope="col">id</th><th scope="col">seq</th><th scope="col">title</th><th scope="col">state</th><th scope="col">priority</th><th scope="col">labels</th><th scope="col">scope</th><th scope="col">created</th><th scope="col">age</th></tr></thead>
+<tbody>
+<tr><td>4c00a82e8873</td><td>31</td><td>Review intake form</td><td>doing</td><td>p1</td><td>[2 items]</td><td>repo</td><td>2026-01-01T08:30:00Z</td><td>2d</td></tr>
+<tr><td>55fc8dea617c</td><td>32</td><td>Document shortcuts</td><td>todo</td><td>p2</td><td></td><td>repo</td><td>2026-01-02T09:00:00Z</td><td>1d</td></tr>
+</tbody>
+</table>
+</div>
+
+</section>
+
+</main>
+</body>
+</html>

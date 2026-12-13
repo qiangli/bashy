@@ -1,0 +1,15 @@
+shape status
+apps:
+  1:
+    app: today
+    active: original
+    candidates:
+      id   wish                    state    updated
+      c01  Group tasks by project  running  2026-01-05T09:00:00Z
+      c02  Show due dates          ready    2026-01-05T10:00:00Z
+  2:
+    app: notes
+    active: b302
+    candidates:
+      id    wish                state    updated
+      b303  Group pinned notes  running  2026-01-05T11:00:00Z

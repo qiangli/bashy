@@ -1,0 +1,16 @@
+sprint board
+stories:
+  Views for people:
+    id: 856
+    title: Views for people
+    column: doing
+    primary_goal: Give every tool a readable view
+    todos:
+      id    seq  title                 state  priority  brief
+      f21a  1    Render the board      todo   p1        Show each sprint with its stories.
+      f21b  2    Check mobile layouts  doing  p2
+  Polish help:
+    id: 857
+    title: Polish help
+    column: backlog
+    todos:

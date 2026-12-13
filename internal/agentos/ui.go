@@ -1,0 +1,265 @@
+package agentos
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"os"
+	"os/exec"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/qiangli/bashy/internal/mcpcard"
+	"github.com/qiangli/yoke/pkg/fleet"
+)
+
+const uiUsage = `Render a bashy tool for a person.
+
+Usage:
+  bashy ui TOOL [ARGS...] [--surface=terminal|web|mobile|desktop] [--json] [-o FILE]
+
+Terminal is the default. --json emits the view document.
+Desktop uses bashy-tray if installed, or writes an HTML file and prints its path.
+Arguments after --, including the separator, go to TOOL unchanged.
+`
+
+type uiRequest struct {
+	tool, surface, output string
+	args                  []string
+	json                  bool
+}
+
+func parseUI(args []string) (uiRequest, error) {
+	req := uiRequest{surface: "terminal"}
+	if len(args) == 0 || args[0] == "" || strings.ContainsAny(args[0], "/\\") || strings.HasPrefix(args[0], "-") || strings.HasPrefix(args[0], "+") {
+		return req, fmt.Errorf("expected a bashy tool name")
+	}
+	req.tool = args[0]
+	for i := 1; i < len(args); i++ {
+		arg := args[i]
+		name, value, assigned := strings.Cut(arg, "=")
+		switch name {
+		case "--surface", "-o":
+			if !assigned && i+1 < len(args) {
+				i++
+				value = args[i]
+			}
+			if value == "" {
+				return req, fmt.Errorf("%s needs a value", name)
+			}
+			if name == "-o" {
+				req.output = value
+			} else {
+				req.surface = value
+			}
+		default:
+			switch arg {
+			case "--":
+				req.args = append(req.args, args[i:]...)
+				i = len(args)
+			case "--json":
+				req.json = true
+			default:
+				req.args = append(req.args, arg)
+			}
+		}
+	}
+	switch req.surface {
+	case "terminal", "web", "mobile", "desktop":
+		return req, nil
+	default:
+		return req, fmt.Errorf("unknown surface %q", req.surface)
+	}
+}
+
+func dispatchUI(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+	if len(args) == 1 && (args[0] == "--help" || args[0] == "-h") {
+		fmt.Fprint(stdout, uiUsage)
+		return 0
+	}
+	req, err := parseUI(args)
+	if err != nil {
+		fmt.Fprintf(stderr, "bashy ui: %v. Run bashy ui --help\n", err)
+		return 2
+	}
+	run := func(argv []string) (string, error) {
+		cmd := exec.CommandContext(ctx, bashySelfPath(), argv...)
+		cmd.Stdin = os.Stdin
+		out, err := cmd.Output()
+		if exit, ok := err.(*exec.ExitError); ok {
+			// Some tools report their failure as a JSON envelope on stdout.
+			detail := strings.TrimSpace(string(exit.Stderr))
+			if detail == "" {
+				detail = strings.TrimSpace(string(out))
+			}
+			if detail != "" {
+				err = fmt.Errorf("%w: %s", err, detail)
+			}
+		}
+		return string(out), err
+	}
+	page, err := renderUI(req, registeredLookup, run)
+	if err == nil {
+		err = writeUI(ctx, req, page, stdout)
+	}
+	if err != nil {
+		fmt.Fprintln(stderr, "bashy ui:", err)
+		return 2
+	}
+	return 0
+}
+
+// lookupShapedView is reserved for per-person overrides (S856-5).
+func lookupShapedView(_ uiRequest) (mcpcard.View, bool) {
+	return mcpcard.View{}, false
+}
+
+func renderUI(req uiRequest, lookup func(string) (fleet.Command, bool), run func([]string) (string, error)) (string, error) {
+	if view, ok := lookupShapedView(req); ok {
+		return renderUIView(req, view)
+	}
+
+	title := strings.Join(append([]string{req.tool}, req.args...), " ")
+	invoke := func(args []string, flag string) (string, error) {
+		end := slices.Index(args, "--")
+		if end < 0 {
+			end = len(args)
+		}
+		if flag != "" && !slices.Contains(args[:end], flag) {
+			args = slices.Insert(slices.Clone(args), end, flag)
+		}
+		out, err := run(append([]string{req.tool}, args...))
+		if err != nil {
+			return "", fmt.Errorf("%s failed (%w). Run bashy %s --help to check the arguments and output options", title, err, shellQuote(req.tool))
+		}
+		return out, nil
+	}
+	if !req.json {
+		if req.tool == "today" {
+			flag := ""
+			if req.surface != "terminal" {
+				flag = "--html"
+			}
+			return invoke(req.args, flag)
+		}
+		if req.surface != "terminal" {
+			if rec, ok := lookup(req.tool); ok && rec.UI != "" {
+				page, err := rec.ReadUI()
+				if err != nil {
+					return "", fmt.Errorf("read UI for %s: %w. Run bashy commands show %s to check its UI file", req.tool, err, shellQuote(req.tool))
+				}
+				return page, nil
+			}
+		}
+	}
+
+	raw, err := invoke(req.args, "--json")
+	if err != nil {
+		return "", err
+	}
+	view, err := mcpcard.FromJSON(title, []byte(raw))
+	if err != nil {
+		return "", fmt.Errorf("%s: %w. Run bashy %s --help to check that it supports --json", title, err, shellQuote(req.tool))
+	}
+	return renderUIView(req, view)
+}
+
+func renderUIView(req uiRequest, view mcpcard.View) (string, error) {
+	switch {
+	case req.json:
+		wire, err := json.MarshalIndent(view, "", "  ")
+		if err != nil {
+			return "", fmt.Errorf("encode the view: %w. Run bashy ui %s for text output", err, shellQuote(req.tool))
+		}
+		return string(wire) + "\n", nil
+	case req.surface == "terminal":
+		return view.Text(), nil
+	default:
+		return view.HTML(), nil
+	}
+}
+
+func writeUI(ctx context.Context, req uiRequest, page string, stdout io.Writer) error {
+	path := req.output
+	desktop := req.surface == "desktop" && !req.json
+	tray := ""
+	if desktop {
+		tray, _ = exec.LookPath("bashy-tray")
+	}
+	if path != "" {
+		if err := os.WriteFile(path, []byte(page), 0o600); err != nil {
+			return fmt.Errorf("write %q: %w. Run bashy ui %s -o FILE with a writable path", path, err, shellQuote(req.tool))
+		}
+	}
+	if desktop && tray != "" {
+		return openUIWindow(ctx, tray, req, page)
+	}
+	if desktop && path == "" {
+		file, err := os.CreateTemp("", "bashy-ui-*.html")
+		if err != nil {
+			return fmt.Errorf("create temporary page: %w. Run bashy ui %s --surface=desktop -o FILE with a writable path", err, shellQuote(req.tool))
+		}
+		path = file.Name()
+		_, err = file.WriteString(page)
+		if err := errors.Join(err, file.Close()); err != nil {
+			_ = os.Remove(path)
+			return fmt.Errorf("save temporary page: %w. Run bashy ui %s --surface=desktop -o FILE with a writable path", err, shellQuote(req.tool))
+		}
+	}
+	var err error
+	switch {
+	case desktop:
+		_, err = fmt.Fprintln(stdout, path)
+	case path == "":
+		_, err = io.WriteString(stdout, page)
+	}
+	if err != nil {
+		return fmt.Errorf("write output: %w. Run bashy ui %s -o FILE with a writable path", err, shellQuote(req.tool))
+	}
+	return nil
+}
+
+// The existing tray window accepts HTTP URLs. Serve just this page on a
+// loopback port for the lifetime of the window.
+func openUIWindow(ctx context.Context, tray string, req uiRequest, page string) error {
+	listener, err := net.ListenTCP("tcp6", &net.TCPAddr{IP: net.IPv6loopback})
+	if err != nil {
+		return fmt.Errorf("listen for the desktop window: %w. Run bashy ui %s --surface=web -o FILE to save the page", err, shellQuote(req.tool))
+	}
+	address := listener.Addr().String()
+	server := &http.Server{
+		ReadHeaderTimeout: 5 * time.Second,
+		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Host != address || r.URL.Path != "/" {
+				http.NotFound(w, r)
+				return
+			}
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			io.WriteString(w, page)
+		}),
+	}
+	// Close the listener explicitly even if the child exits before Serve starts.
+	defer listener.Close()
+	defer server.Close()
+	go server.Serve(listener)
+
+	cmd := exec.CommandContext(ctx, tray, "window", "http://"+address+"/", strings.Join(append([]string{req.tool}, req.args...), " "))
+	// The tray keeps the window open while its control pipe stays open.
+	control, err := cmd.StdinPipe()
+	if err != nil {
+		return fmt.Errorf("connect to bashy-tray: %w. Run bashy ui %s --surface=web -o FILE to save the page", err, shellQuote(req.tool))
+	}
+	defer control.Close()
+	if _, err := cmd.Output(); err != nil {
+		if exit, ok := err.(*exec.ExitError); ok && len(exit.Stderr) > 0 {
+			err = fmt.Errorf("%w: %s", err, strings.TrimSpace(string(exit.Stderr)))
+		}
+		return fmt.Errorf("open bashy-tray window: %w. Run bashy ui %s --surface=web -o FILE to save the page", err, shellQuote(req.tool))
+	}
+	return nil
+}

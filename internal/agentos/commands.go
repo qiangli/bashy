@@ -675,6 +675,7 @@ var verbSynopsis = map[string]string{
 	"commands":           "the 1.0.0 command surface: core first, then every command by origin, tier, POSIX, or bin-managed status; add|set|rm|… registers your own",
 	"command":            "hidden front-door spelling of `commands` (in-shell `command` stays the POSIX builtin)",
 	"inspect":            "self-inspection: resource map, gate decisions, and the index of what answers what",
+	"ui":                 "render a bashy tool's view in the terminal, on the web, or on mobile or desktop",
 	"adapt":              "apply declared native options to a foreign command",
 	"adapter":            "manage declarative invocation adapter rows",
 	"infra":              "register provider access packages (registration only, never provisions)",

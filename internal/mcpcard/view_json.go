@@ -19,12 +19,16 @@ func FromJSON(title string, raw []byte) (View, error) {
 		return View{}, invalidViewJSON(err)
 	}
 	value := decodeViewValue(message)
-	view := View{Schema: ViewSchema, Title: title}
+	view := View{Schema: ViewSchema, Title: title, Blocks: []Block{}}
 	if header, ok := value.(object); ok && header.get("t") == "header" && header.get("schema_version") == "bashy-graph-v1" {
-		view.Blocks = blocksFor(value)
+		var types []string
+		groups := make(map[string][]any)
 		for index := 1; ; index++ {
 			err := input.Decode(&message)
 			if err == io.EOF {
+				for _, kind := range types {
+					view.Blocks = append(view.Blocks, Block{Type: BlockSection, Title: kind, Blocks: []Block{tableFor(groups[kind])}})
+				}
 				return view, nil
 			}
 			if err != nil {
@@ -34,7 +38,24 @@ func FromJSON(title string, raw []byte) (View, error) {
 			if !ok {
 				return View{}, invalidViewJSON(fmt.Errorf("graph record %d is not an object", index))
 			}
-			view.Blocks = append(view.Blocks, section("Record "+strconv.Itoa(index), record))
+			kind, _ := record.get("type").(string)
+			attrs, _ := record.get("attrs").(object)
+			if record.get("t") != "node" || kind == "" || len(attrs) == 0 {
+				continue
+			}
+			for i, attr := range attrs {
+				if items, ok := attr.value.([]any); ok && !hasContainers(items) {
+					var values []string
+					for _, item := range items {
+						values = append(values, scalar(item))
+					}
+					attrs[i].value = strings.Join(values, ", ")
+				}
+			}
+			if _, exists := groups[kind]; !exists {
+				types = append(types, kind)
+			}
+			groups[kind] = append(groups[kind], attrs)
 		}
 	}
 
@@ -162,12 +183,17 @@ func objectBlocks(entries object) []Block {
 			blocks = append(blocks, section(entry.key, value))
 		case string:
 			const maxFieldRunes = 120
+			if value == "" {
+				continue
+			}
 			if strings.ContainsRune(value, '\n') || utf8.RuneCountInString(value) > maxFieldRunes {
 				flushFields()
 				blocks = append(blocks, section(entry.key, value))
 			} else {
 				fields = append(fields, Field{Label: entry.key, Value: value})
 			}
+		case nil:
+			continue
 		default:
 			fields = append(fields, Field{Label: entry.key, Value: scalar(value)})
 		}
@@ -194,6 +220,9 @@ func arrayBlocks(items []any) []Block {
 	}
 	switch {
 	case allObjects:
+		if blocks := recordSections(items); blocks != nil {
+			return blocks
+		}
 		return []Block{tableFor(items)}
 	case allScalars:
 		list := Block{Type: BlockList}
@@ -208,6 +237,78 @@ func arrayBlocks(items []any) []Block {
 		}
 		return blocks
 	}
+}
+
+func hasContainers(items []any) bool {
+	for _, item := range items {
+		switch item.(type) {
+		case object, []any:
+			return true
+		}
+	}
+	return false
+}
+
+func records(items []any) bool {
+	for _, item := range items {
+		if _, ok := item.(object); !ok {
+			return false
+		}
+	}
+	return true
+}
+
+func recordSections(items []any) []Block {
+	recordLists := make(map[string]bool)
+	for _, item := range items {
+		for _, entry := range item.(object) {
+			if list, ok := entry.value.([]any); ok && len(list) > 0 && records(list) {
+				recordLists[entry.key] = true
+			}
+		}
+	}
+	if len(recordLists) == 0 {
+		return nil
+	}
+	sections := make([]Block, 0, len(items))
+	for i, item := range items {
+		record := item.(object)
+		title := strconv.Itoa(i + 1)
+	titleField:
+		for _, key := range []string{"title", "name", "id"} {
+			switch value := record.get(key).(type) {
+			case string, bool, json.Number:
+				if text := scalar(value); text != "" {
+					title = text
+					break titleField
+				}
+			}
+		}
+		var fields []Field
+		var children []Block
+		for _, entry := range record {
+			switch value := entry.value.(type) {
+			case []any:
+				if recordLists[entry.key] && records(value) {
+					children = append(children, Block{Type: BlockSection, Title: entry.key, Blocks: []Block{tableFor(value)}})
+				} else {
+					children = append(children, section(entry.key, value))
+				}
+			case object:
+				children = append(children, section(entry.key, value))
+			case nil:
+			default:
+				if text := scalar(value); text != "" {
+					fields = append(fields, Field{Label: entry.key, Value: text})
+				}
+			}
+		}
+		if len(fields) > 0 {
+			children = append([]Block{{Type: BlockFields, Fields: fields}}, children...)
+		}
+		sections = append(sections, Block{Type: BlockSection, Title: title, Blocks: children})
+	}
+	return sections
 }
 
 func tableFor(items []any) Block {
@@ -228,11 +329,35 @@ func tableFor(items []any) Block {
 		}
 		table.Rows = append(table.Rows, row)
 	}
+	// Compact the columns and rows together, retaining first-seen order.
+	kept := 0
+	for i, column := range table.Columns {
+		empty := true
+		for _, row := range table.Rows {
+			if row[i] != "" {
+				empty = false
+				break
+			}
+		}
+		if !empty {
+			table.Columns[kept] = column
+			for _, row := range table.Rows {
+				row[kept] = row[i]
+			}
+			kept++
+		}
+	}
+	table.Columns = table.Columns[:kept]
+	for i, row := range table.Rows {
+		table.Rows[i] = row[:kept]
+	}
 	return table
 }
 
 func cellText(value any) string {
 	switch value := value.(type) {
+	case nil:
+		return ""
 	case object:
 		return fmt.Sprintf("{%d fields}", len(value))
 	case []any:

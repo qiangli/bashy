@@ -58,6 +58,9 @@ func mcpVerbCommands() []yokemcp.RegisteredCommand {
 			continue
 		}
 		entry, ok := atlas.Lookup(name)
+		if !ok && name == "ui" {
+			entry, ok = gatewayEntry(name)
+		}
 		if !ok {
 			if _, logged := mcpMissingVerbAtlas.LoadOrStore(name, true); !logged {
 				slog.Debug("MCP verb skipped: no atlas entry", "name", name)
