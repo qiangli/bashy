@@ -841,6 +841,52 @@ func TestGitStatusShortPassthrough(t *testing.T) {
 	}
 }
 
+func TestGitStatusPlainPathspecs(t *testing.T) {
+	git, err := exec.LookPath("git")
+	if err != nil {
+		t.Skip("git not on PATH")
+	}
+	t.Chdir(t.TempDir())
+	hostGit := func(args ...string) string {
+		t.Helper()
+		out, err := exec.Command(git, args...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %q: %v\n%s", args, err, out)
+		}
+		return string(out)
+	}
+	hostGit("init", "-q")
+	for _, name := range []string{"docs/guide.md", "docs/with space.md", "docs-other/guide.md", "a", "b"} {
+		if err := os.MkdirAll(filepath.Dir(name), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(name, []byte("content\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	hostGit("add", ".")
+
+	for _, args := range [][]string{
+		{"--short", "docs"},
+		{"--porcelain", "--", "a", "b"},
+		{"-s", "--", "./docs/with space.md"},
+		{"--porcelain=v1", "missing"},
+	} {
+		argv := append([]string{"status"}, args...)
+		want := hostGit(argv...)
+		var out bytes.Buffer
+		root := gitCmd()
+		root.SetOut(&out)
+		root.SetArgs(argv)
+		if err := root.Execute(); err != nil {
+			t.Fatalf("bashy git %q: %v", argv, err)
+		}
+		if got := out.String(); got != want {
+			t.Errorf("status %q = %q, want %q", args, got, want)
+		}
+	}
+}
+
 func TestGitCachedDiffAndExternalFallback(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git not on PATH (needed to check patch application and host fallback)")

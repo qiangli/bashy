@@ -7,6 +7,8 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -444,10 +446,8 @@ func gitCommitCmd() *cobra.Command {
 	return cmd
 }
 
-// gitStatusCmd: any flagged form (--short, --porcelain, -u…, -b, …) is
-// git's machine contract and goes to the engine verbatim — byte-identical
-// to host git, or a loud decline (--external hands it to host git). Only
-// the bare form renders bashy's own human summary.
+// gitStatusCmd sends flagged forms to the engine and filters short-format
+// output for plain pathspecs. The bare form renders bashy's human summary.
 func gitStatusCmd(external *bool) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "status [path]",
@@ -470,9 +470,18 @@ func gitStatusCmd(external *bool) *cobra.Command {
 				}
 			}
 			if len(args) > 1 || (len(args) == 1 && strings.HasPrefix(args[0], "-")) {
+				var paths []string
+				if !*external {
+					if flags, specs := gitStatusPathspecs(args); len(specs) > 0 {
+						args, paths = flags, specs
+					}
+				}
 				res, err := gitExecOrExternal(cmd.Context(), ".", append([]string{"status"}, args...), *external)
 				if err != nil {
 					return err
+				}
+				if len(paths) > 0 && res.ExitCode == 0 {
+					res.Stdout = filterGitStatus(res.Stdout, paths)
 				}
 				return renderGitResult(cmd, res)
 			}
@@ -520,6 +529,70 @@ func gitStatusCmd(external *bool) *cobra.Command {
 		},
 	}
 	return cmd
+}
+
+func gitStatusPathspecs(args []string) (flags, paths []string) {
+	n := 0
+	for n < len(args) {
+		switch args[n] {
+		case "--short", "-s", "--porcelain", "--porcelain=v1":
+			n++
+			continue
+		}
+		break
+	}
+	if n == 0 || n == len(args) {
+		return nil, nil
+	}
+	flags, specs := args[:n], args[n:]
+	separated := specs[0] == "--"
+	if separated {
+		specs = specs[1:]
+	}
+	for _, spec := range specs {
+		if spec == "" || strings.ContainsAny(spec, ":*?[") || (!separated && strings.HasPrefix(spec, "-")) {
+			return nil, nil
+		}
+		paths = append(paths, path.Clean(spec))
+	}
+	return flags, paths
+}
+
+func filterGitStatus(stdout string, paths []string) string {
+	var filtered strings.Builder
+	for line := range strings.SplitAfterSeq(stdout, "\n") {
+		if len(line) < 4 {
+			continue
+		}
+		name := strings.TrimSuffix(line[3:], "\n")
+		names := []string{name}
+		if strings.ContainsAny(line[:2], "RC") {
+			// A quoted source can itself contain the rename separator.
+			source, rest := "", name
+			if strings.HasPrefix(name, "\"") {
+				if quoted, err := strconv.QuotedPrefix(name); err == nil {
+					source, rest = quoted, name[len(quoted):]
+				}
+			}
+			if before, after, ok := strings.Cut(rest, " -> "); ok {
+				names = []string{source + before, after}
+			}
+		}
+		if slices.ContainsFunc(names, func(name string) bool {
+			if strings.HasPrefix(name, "\"") {
+				if unquoted, err := strconv.Unquote(name); err == nil {
+					name = unquoted
+				}
+			}
+			name = strings.TrimSuffix(name, "/")
+			return slices.ContainsFunc(paths, func(spec string) bool {
+				return spec == "." || name == spec || strings.HasPrefix(name, spec+"/")
+			})
+		}) {
+			filtered.WriteString(line)
+		}
+	}
+	return filtered.String()
 }
 
 func gitLogCmd(external *bool) *cobra.Command {
