@@ -25,10 +25,15 @@ if [ "${1:-}" = --group ]; then
 fi
 case "${1:-list}" in
     --help|-h)
-        printf '%s\n' 'Usage: bashy tasks [--group GROUP] [install | list | add | show | start | status | done | edit | rm] [TODO OPTIONS]'
+        printf '%s\n' 'Usage: bashy tasks [--group GROUP] [install [--base] | list | add | show | start | status | done | edit | rm] [TODO OPTIONS]'
         exit 0 ;;
     install)
-        [ "$#" -eq 1 ] || fail 'Run bashy tasks [--group GROUP] install without extra arguments.' ;;
+        base_only=0
+        if [ "$#" -eq 2 ] && [ "$2" = --base ]; then
+            base_only=1
+        elif [ "$#" -ne 1 ]; then
+            fail 'Run bashy tasks [--group GROUP] install, or add --base to refresh only a registered board from the shipped starter.'
+        fi ;;
     *)
         [ "$#" -gt 0 ] || set -- list
         if [ "$1" = add ]; then
@@ -49,5 +54,21 @@ cp -- "$here/main.go" "$here/index.html" "$here/site.json" "$stage/" &&
 jq -n --arg bashy "$binary" --arg home "${BASHY_HOME:-$HOME/.bashy}" --arg user "$HOME" --arg group "${group:-}" \
     '{server:{main:".",args:["-addr","$ADDR","-bashy",$bashy,"-home",$home,"-user-home",$user,"-group",$group]}}' \
     > "$stage/shaped.json" || fail 'Check temporary directory permissions and retry bashy tasks install.'
+# A registration from an earlier release keeps the base it was imported
+# with: app add never rewrites one. Move it to the shipped tree instead.
+if registered=$("$runner" app show "$app" --json 2>/dev/null); then
+    source=$(printf '%s\n' "$registered" | jq -r '.source // .Source // empty') || source=
+    checkout=
+    [ -z "$source" ] || checkout=$("$runner" src path "$app" --source "$source" 2>/dev/null) || checkout=
+    module=
+    [ ! -f "$checkout/go.mod" ] || IFS= read -r module < "$checkout/go.mod" || :
+    IFS= read -r shipped < "$here/app.mod" || :
+    [ -n "$module" ] && [ "$module" = "$shipped" ] ||
+        fail "App $app already has another source. Run bashy app show $app to inspect it."
+    "$runner" app refresh-base "$app" --source "$stage" >/dev/null ||
+        fail "Run bashy app show $app to check the registration, then retry bashy tasks install --base."
+    exit 0
+fi
+[ "$base_only" = 0 ] || fail "App $app is not registered, so it has no base to refresh. Run bashy tasks install first."
 "$runner" app add "$app" --type shaped --source "$stage" --label 'Tasks' ||
     fail "Run bashy app show $app to check the existing registration, then retry bashy tasks install."

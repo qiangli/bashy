@@ -1114,7 +1114,7 @@ func saveState(path, value string) error {
 
 var groupName = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
 
-const usage = "Usage: bashy today [--group GROUP] [--json | --html] | bashy today push [--html] | bashy today answer ID allow|deny [--json] | bashy today seen | bashy today install [--group GROUP [--host HOST] | --defaults-from GROUP]"
+const usage = "Usage: bashy today [--group GROUP] [--json | --html] | bashy today push [--html] | bashy today answer ID allow|deny [--json] | bashy today seen | bashy today install [--group GROUP [--host HOST] | --defaults-from GROUP] [--base]"
 
 type pairing struct {
 	Cloudbox struct {
@@ -1249,7 +1249,7 @@ func pushToday(home, userHome string, html, heartbeat bool, calls func(...string
 	return "", errors.New("the hub kept rate limiting today. Wait for Retry-After, then retry bashy today push")
 }
 
-func install(home, userHome, group, host string, calls func(...string) ([]byte, error)) error {
+func install(home, userHome, group, host string, baseOnly bool, calls func(...string) ([]byte, error)) error {
 	name := "today"
 	dir := filepath.Join(home, "apps", "today", "personal")
 	if group != "" {
@@ -1266,13 +1266,33 @@ func install(home, userHome, group, host string, calls func(...string) ([]byte, 
 			}
 			manifest, _ := os.ReadFile(filepath.Join(strings.TrimSpace(string(resolved)), "go.mod"))
 			if bytes.HasPrefix(manifest, []byte("module github.com/qiangli/bashy/examples/today/app\n")) {
+				// A registration from an earlier release keeps the base it
+				// was imported with: app add never rewrites one. Move it to
+				// the shipped tree, or a base without contract.bsh and
+				// checks/ fails every verification.
+				staged, err := stageApp(dir, home, userHome, group, host)
+				if err != nil {
+					return err
+				}
+				defer os.RemoveAll(staged)
+				if _, err := calls("app", "refresh-base", name, "--source", staged); err != nil {
+					return fmt.Errorf("cannot refresh app %q's base: %w. Run bashy app show %s to inspect it", name, err, quote(name))
+				}
 				return nil
 			}
 		}
 		return fmt.Errorf("app %q already has another source. Run bashy app show %s to inspect it", name, quote(name))
 	}
+	if baseOnly {
+		return fmt.Errorf("app %q is not registered, so it has no base to refresh. Run bashy today install first", name)
+	}
 	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
-		if err := seedApp(dir, path, home, userHome, group, host); err != nil {
+		staged, err := stageApp(dir, home, userHome, group, host)
+		if err != nil {
+			return err
+		}
+		if err := os.Rename(staged, path); err != nil {
+			os.RemoveAll(staged)
 			return err
 		}
 	} else if err != nil {
@@ -1314,23 +1334,29 @@ func registerPushSchedule(calls func(...string) ([]byte, error)) error {
 	return nil
 }
 
-func seedApp(dir, path, home, userHome, group, host string) error {
+// stageApp writes the shipped Today app tree to a new directory under dir
+// and returns it; the caller installs or removes it.
+func stageApp(dir, home, userHome, group, host string) (staged string, err error) {
 	bashy, err := exec.LookPath(bashyBinary())
 	if err != nil {
-		return err
+		return "", err
 	}
 	bashy, err = filepath.Abs(bashy)
 	if err != nil {
-		return err
+		return "", err
 	}
 	if err := os.MkdirAll(dir, 0700); err != nil {
-		return err
+		return "", err
 	}
-	staged, err := os.MkdirTemp(dir, ".app-*")
+	staged, err = os.MkdirTemp(dir, ".app-*")
 	if err != nil {
-		return err
+		return "", err
 	}
-	defer os.RemoveAll(staged)
+	defer func() {
+		if err != nil {
+			os.RemoveAll(staged)
+		}
+	}()
 	templateDir := os.Getenv("BASHY_TODAY_TEMPLATE_DIR")
 	if templateDir == "" {
 		templateDir = filepath.Join("examples", "today")
@@ -1338,22 +1364,22 @@ func seedApp(dir, path, home, userHome, group, host string) error {
 	for _, name := range []string{"site.json", "app.mod", "contract.bsh", "checks/go.bsh", "cmd/server/main.go", "cmd/server/index.html", "cmd/server/view.json"} {
 		data, err := os.ReadFile(filepath.Join(templateDir, name))
 		if err != nil {
-			return err
+			return "", err
 		}
 		dest := filepath.Join(staged, name)
 		if name == "app.mod" {
 			dest = filepath.Join(staged, "go.mod")
 		}
 		if err := os.MkdirAll(filepath.Dir(dest), 0700); err != nil {
-			return err
+			return "", err
 		}
 		if err := os.WriteFile(dest, data, 0600); err != nil {
-			return err
+			return "", err
 		}
 	}
 	raw, err := os.ReadFile(filepath.Join(templateDir, "shaped.json"))
 	if err != nil {
-		return err
+		return "", err
 	}
 	var manifest struct {
 		Server struct {
@@ -1363,7 +1389,7 @@ func seedApp(dir, path, home, userHome, group, host string) error {
 		} `json:"server"`
 	}
 	if err := json.Unmarshal(raw, &manifest); err != nil {
-		return err
+		return "", err
 	}
 	manifest.Server.Args = append(manifest.Server.Args, "-bashy", bashy, "-home", home, "-user-home", userHome)
 	if group != "" {
@@ -1371,12 +1397,12 @@ func seedApp(dir, path, home, userHome, group, host string) error {
 	}
 	raw, err = json.MarshalIndent(manifest, "", "  ")
 	if err != nil {
-		return err
+		return "", err
 	}
 	if err := os.WriteFile(filepath.Join(staged, "shaped.json"), raw, 0600); err != nil {
-		return err
+		return "", err
 	}
-	return os.Rename(staged, path)
+	return staged, nil
 }
 
 func run(args []string, w io.Writer, calls func(...string) ([]byte, error), now time.Time) error {
@@ -1396,6 +1422,7 @@ func run(args []string, w io.Writer, calls func(...string) ([]byte, error), now 
 	asJSON := flags.Bool("json", false, "emit JSON")
 	asHTML := flags.Bool("html", false, "render the app's page.html")
 	heartbeat := flags.Bool("heartbeat", false, "send an unchanged digest (scheduler use)")
+	baseOnly := flags.Bool("base", false, "with install: only refresh a registered app's base from the shipped starter")
 	group := flags.String("group", "", "team audience")
 	host := flags.String("host", "", "team host")
 	defaults := flags.String("defaults-from", "", "team app providing personal defaults")
@@ -1426,8 +1453,11 @@ func run(args []string, w io.Writer, calls func(...string) ([]byte, error), now 
 		return fmt.Errorf("%w. Set BASHY_HOME to an absolute path and run bashy today", err)
 	}
 	if mode == "install" {
-		if err := install(home, userHome, *group, *host, calls); err != nil {
+		if err := install(home, userHome, *group, *host, *baseOnly, calls); err != nil {
 			return fmt.Errorf("%w. Check the registration with bashy app list or retry bashy today install", err)
+		}
+		if *baseOnly {
+			return nil
 		}
 		if *defaults != "" {
 			if err := saveState(filepath.Join(home, "apps", "today", "defaults-from"), *defaults); err != nil {

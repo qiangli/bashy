@@ -10,6 +10,7 @@
 package bashydefaults
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"os"
@@ -914,22 +915,18 @@ func TestNoPipeFedLoops(t *testing.T) {
 	}
 }
 
-// Sprint 781 B10: with the hidden `apps` alias retired, defaults register
-// examples/apps as `apps` on a fresh BASHY_HOME, and the registered command
-// answers discover --dry-run and --help (naming `bashy app` for bashy's own
-// web apps). Uses the real binary as its own defaults bashy, with the pin
-// pre-seeded from this tree so no fetch happens.
-func TestAppsThroughRegisteredCommand(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("registered-command fixture is POSIX here")
-	}
+// defaultsHome is a fresh BASHY_HOME whose source pin holds this tree's
+// apps, toolbox, today and tasks examples, so apply needs no fetch. run
+// drives the real binary in it and fails the test on a non-zero exit.
+func defaultsHome(t *testing.T) (root, home string, run func(args ...string) string) {
+	t.Helper()
 	bin := bashyBin(t)
-	root := moduleRoot(t)
-	home := filepath.Join(t.TempDir(), "bhome")
+	root = moduleRoot(t)
+	home = filepath.Join(t.TempDir(), "bhome")
 	for example, files := range map[string][]string{
 		"apps":    {"apps.bsh", "sources.yaml", "starters.yaml", "go.mod", "go.sum"},
 		"toolbox": {"toolbox.bsh", "go.mod", "go.sum"},
-		// The Today install template (seedApp in runner/engine.bsh) plus its runner.
+		// The Today install template (stageApp in runner/engine.bsh) plus its runner.
 		"today":       {"today.bsh", "runner/engine.bsh", "runner/go.mod", "shaped.json", "site.json", "app.mod", "contract.bsh", "checks/go.bsh", "cmd/server/main.go", "cmd/server/index.html", "cmd/server/view.json"},
 		"board/tasks": {"tasks.bsh", "site.json", "app.mod", "main.go", "index.html"},
 	} {
@@ -971,7 +968,7 @@ func TestAppsThroughRegisteredCommand(t *testing.T) {
 		"BASHY_TOOLS_DIR=" + filepath.Join(home, "fleet", "tools"),
 		"BASHY_TOOLS_PATH=", "BASHY_FLEET_SEEDS=off",
 	}
-	run := func(args ...string) string {
+	run = func(args ...string) string {
 		t.Helper()
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 		defer cancel()
@@ -983,6 +980,19 @@ func TestAppsThroughRegisteredCommand(t *testing.T) {
 		}
 		return string(out)
 	}
+	return root, home, run
+}
+
+// Sprint 781 B10: with the hidden `apps` alias retired, defaults register
+// examples/apps as `apps` on a fresh BASHY_HOME, and the registered command
+// answers discover --dry-run and --help (naming `bashy app` for bashy's own
+// web apps). Uses the real binary as its own defaults bashy, with the pin
+// pre-seeded from this tree so no fetch happens.
+func TestAppsThroughRegisteredCommand(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("registered-command fixture is POSIX here")
+	}
+	root, home, run := defaultsHome(t)
 	apply := run("--bashsharp", filepath.Join(root, "examples", "defaults", "bashy-defaults.bsh"), "apply")
 	if !strings.Contains(apply, "apps: registered") || !strings.Contains(apply, "toolbox: registered") {
 		t.Fatalf("apply did not register apps and toolbox:\n%s", apply)
@@ -1011,5 +1021,97 @@ func TestAppsThroughRegisteredCommand(t *testing.T) {
 	}
 	if out := run("apps", "--help"); !strings.Contains(out, "bashy's own web apps are bashy app") {
 		t.Fatalf("apps --help must point at bashy app in one line:\n%s", out)
+	}
+}
+
+// A Today registered by an earlier release has no contract.bsh or checks/
+// in its base, and app add never rewrites a registered checkout, so every
+// bashy shape verify today failed with "the base contract declares no
+// effect cap". apply moves that base to the shipped starter and leaves a
+// principal's revision where it was.
+func TestApplyRefreshesAnOldTodayBase(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("registered-command fixture is POSIX here")
+	}
+	root, home, run := defaultsHome(t)
+	old := t.TempDir()
+	for from, to := range map[string]string{
+		"shaped.json": "shaped.json", "site.json": "site.json", "app.mod": "go.mod",
+		"cmd/server/main.go": "cmd/server/main.go", "cmd/server/index.html": "cmd/server/index.html", "cmd/server/view.json": "cmd/server/view.json",
+	} {
+		b, err := os.ReadFile(filepath.Join(root, "examples", "today", from))
+		if err != nil {
+			t.Fatal(err)
+		}
+		path := filepath.Join(old, to)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, b, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run("app", "add", "today", "--type", "shaped", "--source", old, "--label", "Today")
+	checkout := filepath.Join(home, "src", "local", "today")
+	if fileExists(filepath.Join(checkout, "contract.bsh")) {
+		t.Fatal("the old-shape fixture already carries a contract")
+	}
+
+	// One principal's shaped revision on the old base, when a host git can
+	// write it: a commit on a line of its own.
+	var revision string
+	git := func(args ...string) string {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"-C", checkout, "-c", "user.name=alice", "-c", "user.email=alice@example.invalid"}, args...)...)
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	_, gitErr := exec.LookPath("git")
+	if gitErr == nil {
+		revision = git("commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", "alice: my morning")
+		git("update-ref", "refs/heads/alice-line", revision)
+	}
+
+	apply := run("--bashsharp", filepath.Join(root, "examples", "defaults", "bashy-defaults.bsh"), "apply")
+	if strings.Contains(apply, "today: cannot refresh its base") {
+		t.Fatalf("apply could not refresh the Today base:\n%s", apply)
+	}
+	for _, name := range []string{"contract.bsh", "checks/go.bsh"} {
+		want, err := os.ReadFile(filepath.Join(root, "examples", "today", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := os.ReadFile(filepath.Join(checkout, name))
+		if err != nil || !bytes.Equal(got, want) {
+			t.Fatalf("refreshed base %s differs from the shipped file: %v\napply:\n%s", name, err, apply)
+		}
+	}
+	if gitErr == nil {
+		if got := git("rev-parse", "pristine"); got != git("rev-parse", "HEAD") {
+			t.Fatalf("pristine %s is not the refreshed base", got)
+		}
+		if got := git("show", "pristine:contract.bsh"); !strings.Contains(got, "@effects(") {
+			t.Fatalf("the base contract declares no effect cap:\n%s", got)
+		}
+		if got := git("rev-parse", "alice-line"); got != revision {
+			t.Fatalf("the principal's line moved from %s to %s", revision, got)
+		}
+		if out, err := exec.Command("git", "-C", checkout, "cat-file", "-e", revision+":contract.bsh").CombinedOutput(); err == nil {
+			t.Fatalf("the principal's revision was rewritten onto the new base: %s", out)
+		}
+	}
+	// A second apply finds the base current and records nothing.
+	before := ""
+	if gitErr == nil {
+		before = git("rev-parse", "pristine")
+	}
+	if again := run("--bashsharp", filepath.Join(root, "examples", "defaults", "bashy-defaults.bsh"), "apply"); strings.Contains(again, "cannot refresh its base") {
+		t.Fatalf("second apply:\n%s", again)
+	}
+	if gitErr == nil && git("rev-parse", "pristine") != before {
+		t.Fatal("a second apply moved the base again")
 	}
 }

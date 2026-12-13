@@ -379,6 +379,13 @@ cmd_apply() {
                 if ! "$(bashy_bin)" app show "$name" >/dev/null 2>&1; then
                     "$(bashy_bin)" --bashsharp "$registry" install ||
                         echo "$PROG: $name: app setup failed; run bashy $name install" >&2
+                else
+                    # An app registered by an earlier release keeps the base
+                    # it was imported with. Move it to the shipped tree: a
+                    # base without contract.bsh and checks/ fails every
+                    # bashy shape verify. Shaped revisions are not touched.
+                    "$(bashy_bin)" --bashsharp "$registry" install --base ||
+                        echo "$PROG: $name: cannot refresh its base; run bashy $name install --base" >&2
                 fi ;;
         esac
     done <<< "$DEFAULT_COMMANDS"

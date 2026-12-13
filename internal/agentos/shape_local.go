@@ -2,6 +2,7 @@ package agentos
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/url"
 	"sort"
@@ -332,8 +333,12 @@ func executeShapeCLI(ctx context.Context, r shapeCLIRequest) (any, error) {
 		return svc.Diff(ctx, caller, r.ID)
 	case "verify":
 		c, err := svc.Verify(ctx, caller, r.ID)
-		if err == nil && c.Verdict != nil && !c.Verdict.Pass {
-			err = fmt.Errorf("shape: verification failed: %s", c.Verdict.Detail)
+		if c.Verdict != nil && !c.Verdict.Pass {
+			if fix := shapeVerifyFix(c.Verdict.Detail); fix != "" && (err == nil || errors.Is(err, shape.ErrVerification)) {
+				err = fmt.Errorf("%w: %s%s", shape.ErrVerification, c.Verdict.Detail, fix)
+			} else if err == nil {
+				err = fmt.Errorf("shape: verification failed: %s", c.Verdict.Detail)
+			}
 		}
 		return c, err
 	case "spec-review":
@@ -431,4 +436,17 @@ func shapeConsoleURL(raw string) (*url.URL, error) {
 type shapeHostStatusView struct {
 	shape.Status
 	Host shape.HostStatus `json:"host"`
+}
+
+// shapeVerifyFix names the next command for a verification failure the
+// operator can repair. A base without an effect cap is a starter registered
+// before it shipped a contract.bsh: `app add` never rewrites a registered
+// base, so the candidate cannot fix it and neither can a retry.
+func shapeVerifyFix(detail string) string {
+	if !strings.Contains(detail, "the base contract declares no effect cap") {
+		return ""
+	}
+	return ". Fix: run bashy-defaults apply to refresh the base of a default app (today, tasks) from its shipped starter, " +
+		"or bashy app refresh-base APP --source DIR for your own app once DIR holds a contract.bsh declaring @effects(...); " +
+		"then make the wish again"
 }

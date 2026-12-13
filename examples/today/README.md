@@ -10,6 +10,12 @@ candidate can set `heading` and `show_summaries` in
 `cmd/server/view.json`, or change the HTML. The app console keeps the
 candidate and active revision in its normal shaping store.
 
+A Today registered by an earlier release keeps the base it was imported
+with. `bashy-defaults apply` (or `bashy today install --base`) moves that
+base to the shipped starter, including its `contract.bsh` and `checks/`,
+without touching shaped revisions. Run it when `bashy shape verify today ID`
+reports that the base contract declares no effect cap.
+
 To share an approved revision with another principal on the same host,
 publish it with `bashy src release today REV --shared`, then run
 `bashy src offer today REV --to PRINCIPAL`. The recipient can preview with
