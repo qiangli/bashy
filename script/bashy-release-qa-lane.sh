@@ -41,10 +41,9 @@
 #                    when `bashy --version` does not name the installed
 #                    release, or when the probe fails after either install.
 #                    Linux/macOS (install.sh); Windows runs the same steps
-#                    with install.ps1.
-#   --installer SRC  installer for --upgrade: an http(s) URL (piped to sh, as
-#                    the documented one-liner) or a local file. Default:
-#                    QA_INSTALLER, else https://dhnt.io/install.sh.
+#                    with install.ps1 and repeats from a detached FROM checkout.
+#   --installer SRC  installer for --upgrade: an http(s) URL or a local file. Default: QA_INSTALLER,
+#                    else the public installer for the OS.
 #   --probe CMD      bashy command for --upgrade (default: `podman --version`,
 #                    an adapter built from the release source: the path an
 #                    upgrade broke in rc.42).
@@ -71,7 +70,7 @@ SH_ROOT_EXPLICIT=0
 TODO_DIRS=""
 CHECK_ONLY=0
 UPGRADE=""
-INSTALLER=${QA_INSTALLER:-https://dhnt.io/install.sh}
+INSTALLER=${QA_INSTALLER:-}
 PROBE="podman --version"
 
 while [ $# -gt 0 ]; do
@@ -91,47 +90,77 @@ while [ $# -gt 0 ]; do
 done
 
 # --- upgrade step (N-1 -> N, the documented installer, a scratch HOME) -----
-upgrade_qa() { # FROM TO
-    from=$1; to=$2
+upgrade_qa() ( # FROM TO [detached]
+    from=$1; to=$2; mode=${3:-attached}
     home=$(mktemp -d) || fail "upgrade: mktemp failed"
+    trap 'rm -rf "$home"' EXIT
+    export HOME="$home" BASHY_HOME="$home/.bashy"
     bindir=$home/.local/bin
+    bin=$bindir/bashy
+    if [ "$QA_OS" = windows ]; then
+        export USERPROFILE="$home" LOCALAPPDATA="$home/AppData/Local" APPDATA="$home/AppData/Roaming"
+        bin=$bin.exe
+    fi
+    export PATH="$bindir:$PATH"
     for rel in "$from" "$to"; do
-        log=$home/upgrade-$rel.log
-        note "upgrade: install $rel with $INSTALLER (scratch HOME)"
-        case "$INSTALLER" in
-        http://*|https://*) curl -fsSL "$INSTALLER" | HOME=$home sh -s -- --no-service --version "$rel" ;;
-        *) HOME=$home sh "$INSTALLER" --no-service --version "$rel" ;;
-        esac >"$log" 2>&1 || { tail -n 5 "$log" >&2; fail "upgrade: installer failed for $rel"; }
-        banner=$(HOME=$home PATH="$bindir:$PATH" "$bindir/bashy" --version 2>/dev/null | head -n 1)
-        case "$banner" in *"bashy-${rel%-dev} "*|*"bashy-${rel%-dev}") ;;
+        log=$home/install.log
+        note "upgrade ($mode): install $rel with $INSTALLER (scratch HOME)"
+        if [ "$QA_OS" = windows ]; then
+            case "$INSTALLER" in
+                http://*|https://*) curl -fsSL "$INSTALLER" -o "$home/install.ps1" || fail "download installer"; installer=$home/install.ps1 ;;
+                *) installer=$INSTALLER ;;
+            esac
+            powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$installer" -Version "$rel" -Dir "$bindir" -NoService
+        else
+            case "$INSTALLER" in
+                http://*|https://*) curl -fsSL "$INSTALLER" -o "$home/install.sh" || fail "download installer"; installer=$home/install.sh ;;
+                *) installer=$INSTALLER ;;
+            esac
+            sh "$installer" --no-service --version "$rel" --dir "$bindir"
+        fi >"$log" 2>&1 || { tail -n 5 "$log" >&2; fail "upgrade: installer failed for $rel"; }
+        banner=$("$bin" --version | head -n 1)
+        case "$banner " in *"bashy-$rel "*|*"bashy-${rel%-dev} "*) ;;
             *) fail "upgrade: after installing $rel, bashy --version is '$banner'" ;; esac
-        # shellcheck disable=SC2086 # PROBE is a command line, split on purpose
-        HOME=$home PATH="$bindir:$PATH" "$bindir/bashy" $PROBE >"$log.probe" 2>&1 ||
-            { tail -n 5 "$log.probe" >&2; fail "upgrade: 'bashy $PROBE' failed after installing $rel"; }
-        note "upgrade: $rel: 'bashy $PROBE' ok"
+        want=$(printf '%s\n' "$banner" | sed -n 's/.*(\([0-9a-f]\{40\}\)).*/\1/p')
+        [ -n "$want" ] || fail "upgrade: missing release commit in '$banner'"
         if [ "$rel" = "$to" ]; then
-            # The source checkout a moved adapter rebuilds from must follow the
-            # installed release (rc.42 kept the N-1 checkout: story a06182ca17d9).
-            want=$(printf '%s\n' "$banner" | sed -n 's/.*(\([0-9a-f]\{40\}\)).*/\1/p')
-            if HOME=$home BASHY_HOME="$home/.bashy" "$bindir/bashy" src path --help >/dev/null 2>&1; then
-                checkout=$(HOME=$home BASHY_HOME="$home/.bashy" "$bindir/bashy" src path bashy) ||
-                    fail "upgrade: cannot resolve the installed source checkout"
-            else
-                checkout=$home/.bashy/src/bashy
-            fi
-            got=$(cat "$checkout/.git/refs/heads/pristine" 2>/dev/null || true)
-            [ -n "$want" ] || fail "upgrade: cannot read the installed release commit from '$banner'"
-            [ "$got" = "$want" ] ||
-                fail "upgrade: source checkout at ${got:-unknown}, installed release at $want"
-            note "upgrade: source checkout at the installed release ($want)"
+            [ "$want" = "${QA_COMMIT:-$want}" ] || fail "upgrade: unexpected candidate commit $want"
+            "$bin" self refresh-src || fail "upgrade: self refresh-src failed"
+        fi
+        "$bin" src fetch bashy || fail "upgrade: src fetch bashy failed at $rel"
+        if ! checkout=$("$bin" src path bashy 2>/dev/null) || [ ! -d "$checkout" ]; then
+            checkout=$BASHY_HOME/src/github.com/qiangli/bashy
+            [ -d "$checkout" ] || checkout=$BASHY_HOME/src/bashy
+            [ -d "$checkout" ] || fail "no checkout at $BASHY_HOME/src/github.com/qiangli/bashy or $BASHY_HOME/src/bashy"
+        fi
+        got=$("$bin" git -C "$checkout" rev-parse HEAD) || fail "upgrade: cannot resolve HEAD"
+        [ "$got" = "$want" ] || fail "upgrade: source checkout at $got, installed release at $want"
+        if [ "$rel" = "$to" ]; then
+            status=$("$bin" src status bashy) || fail "upgrade: src status failed"
+            printf '%s\n' "$status" | awk -v sha="$want" '
+                $0 == "state: pristine" {clean=1}
+                $0 == "pristine: " sha {pin=1}
+                END {exit !(clean && pin)}' || fail "upgrade: unexpected source status: $status"
+        fi
+        "$bin" $PROBE >"$log.probe" 2>&1 ||
+            { tail -n 5 "$log.probe" >&2; fail "upgrade: 'bashy $PROBE' failed after installing $rel"; }
+        if [ "$rel" = "$from" ] && [ "$mode" = detached ]; then
+            "$bin" git -C "$checkout" checkout --detach "$want" || fail "upgrade: cannot detach FROM checkout"
+            detached_checkout=$checkout
+        elif [ "$mode" = detached ]; then
+            got=$("$bin" git -C "$detached_checkout" rev-parse HEAD) || fail "upgrade: cannot read original checkout"
+            [ "$got" = "$want" ] || fail "upgrade: original detached checkout still at $got"
         fi
     done
-    rm -rf "$home"
     note "upgrade QA passed ($from -> $to)"
-}
+)
 if [ -n "$UPGRADE" ]; then
     case "$UPGRADE" in ?*:?*) ;; *) fail "--upgrade wants FROM:TO, got '$UPGRADE'" ;; esac
-    upgrade_qa "${UPGRADE%%:*}" "${UPGRADE#*:}"
+    QA_OS=${QA_OS:-$(uname -s)}
+    case "$QA_OS" in [Ww]indows*|MINGW*|MSYS*) QA_OS=windows; INSTALLER=${INSTALLER:-https://dhnt.io/install.ps1} ;;
+        *) INSTALLER=${INSTALLER:-https://dhnt.io/install.sh} ;; esac
+    upgrade_qa "${UPGRADE%%:*}" "${UPGRADE#*:}" || exit 1
+    if [ "$QA_OS" = windows ]; then upgrade_qa "${UPGRADE%%:*}" "${UPGRADE#*:}" detached || exit 1; fi
     exit 0
 fi
 

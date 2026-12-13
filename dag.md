@@ -2816,7 +2816,8 @@ set -euo pipefail
 # The remote prefix is trusted operator configuration (for example a WSL launcher).
 module=$(LC_ALL=C awk '$1=="module" {print $2;exit}' go.mod)
 [[ $module =~ ^github\.com/[a-zA-Z0-9._-]+/bashy$ ]]
-"$BASHY" outpost ssh "$BASHY_RELEASE_GATE_HOST" -- "${BASHY_RELEASE_GATE_PREFIX:-} bashy --bashsharp -s -- $TAG $COMMIT $module" <<'GATE'
+. scripts/release-ssh.sh
+release_ssh dist "$BASHY_RELEASE_GATE_HOST" "${BASHY_RELEASE_GATE_PREFIX:-} bashy --bashsharp -s -- $TAG $COMMIT $module" <<'GATE'
 set -euo pipefail
 self=$(type -P bashy)
 tag=$1 commit=$2 module=$3
@@ -2893,7 +2894,7 @@ Smoke the published candidate on BASHY_QA_LINUX, BASHY_QA_MACOS and BASHY_QA_WIN
 Effects: cred, exec, net, read, write
 
 ```bsh
-echo 'release-qa: public installers, version, runtime, src fetch, dag qa, Linux bridge, record QA refs' >&2
+echo 'release-qa: public installers, version, runtime, src fetch, dag qa, in-place upgrade, Linux bridge, record QA refs' >&2
 set -euo pipefail
 : "${TAG:?set TAG to the candidate vX.Y.Z[-rc.N]-dev}"
 [[ $TAG =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?-dev$ ]] || { echo "invalid candidate TAG" >&2; exit 2; }
@@ -2902,11 +2903,14 @@ base=${TAG%-dev}
 "$BASHY" git fetch --no-tags origin "refs/tags/$TAG:refs/tags/$TAG"
 commit=$("$BASHY" git rev-parse --verify "refs/tags/$TAG^{commit}")
 [[ $commit =~ ^[0-9a-f]{40}$ ]]
+from=${BASHY_RELEASE_FROM:-$("$BASHY" gh release view --json tagName --jq .tagName)}
+[[ $from =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?(-dev)?$ && $from != "$TAG" ]] || { echo 'invalid upgrade FROM release' >&2; exit 2; }
+. scripts/release-ssh.sh
 qa_lane() {
-  "$BASHY" outpost ssh "$1" -- "bashy --bashsharp -s -- $2 $TAG $commit" <<'QA_LANE'
+  release_ssh "$2" "$1" "bashy --bashsharp -s -- $2 $TAG $commit $from" <<'QA_LANE'
 set -euo pipefail
 self=$(type -P bashy)
-os=$1 tag=$2 commit=$3
+os=$1 tag=$2 commit=$3 from=$4
 host_os=$("$self" uname -s)
 case "$host_os" in Windows_NT|windows_nt|Windows) host_os=windows;; esac
 [[ ${host_os,,} == "$os" ]]
@@ -2935,15 +2939,23 @@ else
   bin=$scratch/bin/bashy
 fi
 version=$("$bin" --version)
-[[ $version == *"bashy-${tag%-dev} "* || $version == *"bashy-${tag%-dev}" ]]
+[[ "${version} " == *"bashy-$tag "* || "${version} " == *"bashy-${tag%-dev} "* ]]
 [[ $("$bin" -c 'echo $((6*7))') == 42 ]]
 "$bin" src fetch bashy
-checkout=$("$bin" src path bashy)
+if ! checkout=$("$bin" src path bashy 2>/dev/null) || [[ ! -d $checkout ]]; then
+  checkout=$BASHY_HOME/src/github.com/qiangli/bashy
+  if [[ ! -d $checkout ]]; then checkout=$BASHY_HOME/src/bashy; fi
+  [[ -d $checkout ]] || { echo "no checkout at $BASHY_HOME/src/github.com/qiangli/bashy or $BASHY_HOME/src/bashy" >&2; exit 1; }
+fi
 cd "$checkout"
 [[ $("$bin" git rev-parse HEAD) == "$commit" ]]
 "$bin" dag qa "BASHY_TEST_VERSION=$tag"
+installer=$scratch/install.sh
+if [[ $os == windows ]]; then installer=$scratch/install.ps1; fi
+QA_OS=$os QA_COMMIT=$commit "$bin" script/bashy-release-qa-lane.sh --upgrade "$from:$tag" --installer "$installer"
 if [[ $os == linux ]]; then
-  "$bin" oci run --rm --network=none docker.io/library/busybox:1.37 true
+  image=$(BASHY_SCRATCH_BIN="$bin" "$bin" self image --version "$tag")
+  "$bin" oci run --rm --pull=never --network=none "$image" -c true
   if [[ ! -e $conf && ! -L $conf ]]; then
     "$self" mkdir -p /etc/containers
     plant=$("$self" mktemp "$conf.XXXXXX")
@@ -2951,7 +2963,8 @@ if [[ $os == linux ]]; then
     "$self" chmod 644 "$plant"
     "$self" ln "$plant" "$conf"
   fi
-  "$bin" oci run --rm --network=bridge docker.io/library/busybox:1.37 sh -ec 'ip route | grep -q "^default "'
+  # The image entrypoint is bashy. Its awk reads the kernel IPv4 route table.
+  "$bin" oci run --rm --pull=never --network=bridge "$image" awk '$2 == "00000000" && $8 == "00000000" {found=1} END {exit !found}' /proc/net/route
 fi
 QA_LANE
 }

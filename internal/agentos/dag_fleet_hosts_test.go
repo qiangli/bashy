@@ -50,6 +50,7 @@ func TestDagMdFleetTargetsDescribeRolesAndHaveNoHostDefaults(t *testing.T) {
 		"test-bash-fleet-prepare",
 		"test-bash-chunks-fleet",
 		"test-posix-shell",
+		"release-dist", "release-publish", "release-qa", "release-promote",
 	} {
 		if !strings.Contains(listing, target) {
 			t.Errorf("dag --list missing target %q:\n%s", target, listing)
@@ -60,6 +61,7 @@ func TestDagMdFleetTargetsDescribeRolesAndHaveNoHostDefaults(t *testing.T) {
 		desc string
 		re   *regexp.Regexp
 	}{
+		{desc: "release host default", re: regexp.MustCompile(`\$\{BASHY_(QA_(LINUX|MACOS|WINDOWS)|RELEASE_GATE_HOST):?-[^}]+\}`)},
 		{desc: "Windows user home path", re: regexp.MustCompile(`(?i)[A-Z]:[/\\]Users[/\\]`)},
 		{desc: "macOS user home path", re: regexp.MustCompile(`/Users/[A-Za-z0-9._-]+`)},
 		{desc: "Unix user home path", re: regexp.MustCompile(`/home/[A-Za-z0-9._-]+`)},

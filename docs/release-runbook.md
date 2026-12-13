@@ -16,8 +16,15 @@ Authenticate `bashy gh` to that repository. For a custom GitHub hostname, set
 `COMMIT` to the full reviewed source SHA. Preview any stage with
 `bashy dag --dry-run release-qa` (substitute the target name).
 
+The gate and QA roles use plain `ssh -o BatchMode=yes` by default. Configure
+their LAN aliases, ports and keys in the manager's SSH config. Set
+`BASHY_RELEASE_SSH="bashy outpost ssh"` only when that route is permitted for
+release data. Outpost can use a hosted relay. Each remote lane has a wall-clock
+limit of `BASHY_RELEASE_LANE_TIMEOUT` (default `20m`). A timeout names the
+failed lane and blocks the stage.
+
 1. **Build** with `bashy dag release-dist`. Set `BASHY_RELEASE_GATE_HOST` to
-   the direct `bashy outpost ssh` destination (`[user@]host[:port]`). For a WSL gate set `BASHY_RELEASE_GATE_PREFIX` to
+   the gate SSH destination. For a WSL gate set `BASHY_RELEASE_GATE_PREFIX` to
    `wsl -d <distro> -u root --`. The remote shell needs `bashy` on PATH and
    the locked image. The target prints its fresh source root, derives sibling
    commits from the candidate's go.mod, preloads the image, verifies modules
@@ -30,13 +37,17 @@ Authenticate `bashy gh` to that repository. For a custom GitHub hostname, set
    development tag atomically, uploads a draft, and dispatches release.yml.
    Wait for that workflow to publish successfully before QA.
 3. **Test** with `bashy dag release-qa`. Set `BASHY_QA_LINUX`, `BASHY_QA_MACOS`
-   and `BASHY_QA_WINDOWS` to direct Outpost SSH destinations with a bootstrap
+   and `BASHY_QA_WINDOWS` to the QA SSH destinations with a bootstrap
    `bashy` on PATH. The Linux role runs OCI and needs write access to plant and
    remove a missing containers.conf. Windows runs the same Bash# QA body.
    PowerShell executes the public Windows installer (`install.ps1`). The Go
    release tool reads the executable from the verified Windows ZIP. All three lanes
    install the published candidate, fetch its source, check its commit and run
-   its `qa` target. Only a complete pass records the three local QA refs.
+   its `qa` target. Each also upgrades a scratch installation from Latest
+   (override with `BASHY_RELEASE_FROM`) and checks that source refresh and fetch
+   leave a pristine checkout at the candidate commit. Windows repeats the upgrade
+   from a detached checkout. Linux probes the bridge using the candidate's
+   locally built image. Only a complete pass records the three local QA refs.
 4. **Promote** from that same manager checkout with `bashy dag release-promote`.
    Set `TIER_VERDICT` to the HTTPS URL of the reviewed verdict at an immutable
    commit. The target validates the verdict and the local QA refs against the

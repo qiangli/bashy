@@ -100,16 +100,23 @@ cat >"$tmp/installer.sh" <<'EOF'
 #!/bin/sh
 while [ $# -gt 0 ]; do case "$1" in --version) v=$2; shift 2 ;; *) shift ;; esac; done
 case "$v" in *rc.41*) c=4141414141414141414141414141414141414141 ;; *) c=4242424242424242424242424242424242424242 ;; esac
-src=$HOME/.bashy/src/github.com/qiangli/bashy/.git/refs/heads
+src=$BASHY_HOME/src/${STUB_LAYOUT:-github.com/qiangli/bashy}/.git/refs/heads
 mkdir -p "$src"
 [ -n "${STUB_STALE_SRC:-}" ] && [ -s "$src/pristine" ] || echo "$c" >"$src/pristine"
 d=$HOME/.local/bin
 mkdir -p "$d"
 cat >"$d/bashy" <<IN
 #!/bin/sh
-case "\$1" in
-src) echo "\$HOME/.bashy/src/github.com/qiangli/bashy" ;;
---version) echo "bashy, GNU Bash 5.3 compatible, version 5.3.0(1)-bashy-${v%-dev} ($c)" ;;
+case "\$1:\$2" in
+git:-C) case "\$4" in
+    checkout) test "\$5:\$6" = "--detach:$c" && touch "\$3/.git/detached" ;;
+    rev-parse) if [ -f "\$3/.git/detached" ] && [ -n "\${STUB_STALE_DETACHED:-}" ]; then echo stale; else cat "\$3/.git/refs/heads/pristine"; fi ;;
+    *) exit 1 ;;
+    esac ;;
+src:status) echo "state: pristine"; echo "pristine: $c" ;;
+src:path) [ -z "\${STUB_LAYOUT:-}" ] || exit 1; echo "\$HOME/.bashy/src/github.com/qiangli/bashy" ;;
+src:fetch|self:refresh-src) exit 0 ;;
+--version:) echo "bashy, GNU Bash 5.3 compatible, version 5.3.0(1)-bashy-${v%-dev} ($c)" ;;
 *) [ "\${STUB_BREAK:-}" = "$v" ] && { echo "go: go.mod file not found" >&2; exit 1; }; echo "probe ok" ;;
 esac
 IN
@@ -125,5 +132,17 @@ out=$(STUB_STALE_SRC=1 expect_fail sh "$lane" --upgrade v1.0.0-rc.41:v1.0.0-rc.4
 printf '%s\n' "$out" | grep -q "source checkout at 4141414141414141414141414141414141414141, installed release at 4242424242424242424242424242424242424242" ||
     { echo "upgrade step must fail when the source checkout stays at the previous release"; printf '%s\n' "$out"; exit 1; }
 expect_fail sh "$lane" --upgrade v1.0.0-rc.41 --installer "$tmp/installer.sh" >/dev/null
+
+# Native Windows installer interface, with a legacy checkout and no src path.
+cat >"$tmp/powershell.exe" <<'EOF'
+#!/bin/sh
+test "$5" = -File && test "$7" = -Version && test "$9" = -Dir || exit 1
+sh "$6" --version "$8" && cp "${10}/bashy" "${10}/bashy.exe"
+EOF
+chmod +x "$tmp/powershell.exe"
+out=$(PATH="$tmp:$PATH" QA_OS=windows STUB_LAYOUT=bashy expect_ok sh "$lane" --upgrade v1.0.0-rc.41:v1.0.0-rc.42-dev --installer "$tmp/installer.sh")
+printf '%s\n' "$out" | grep -q 'upgrade (detached): install v1.0.0-rc.42-dev' || exit 1
+out=$(PATH="$tmp:$PATH" QA_OS=windows STUB_LAYOUT=bashy STUB_STALE_DETACHED=1 expect_fail sh "$lane" --upgrade v1.0.0-rc.41:v1.0.0-rc.42-dev --installer "$tmp/installer.sh")
+printf '%s\n' "$out" | grep -q 'source checkout at stale' || exit 1
 
 echo 'test-release-qa-lane: PASS'

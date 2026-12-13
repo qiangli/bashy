@@ -31,6 +31,20 @@ func TestDagMdReleaseTargets(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	helper, err := os.ReadFile("../../scripts/release-ssh.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	write("scripts/release-ssh.sh", string(helper))
+	timeoutBin, err := exec.LookPath("bashy")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("TIMEOUT_BINARY", timeoutBin)
+	t.Setenv("BASHY_RELEASE_SSH", "")
+	t.Setenv("BASHY_RELEASE_FROM", "")
+	t.Setenv("BASHY_RELEASE_LANE_TIMEOUT", "")
+	write("fakebin/ssh", "#!/bin/sh\nexec \"$FIXTURE/fakebin/bashy\" ssh \"$@\"\n")
 	write("go.mod", `module github.com/example/bashy
 require (
 	github.com/example/bash v0.0.0-20000101000000-111111111111
@@ -55,11 +69,16 @@ case "$verb:$1" in
   dag:*) printf '%s\n' "dag $*" >> "$FIXTURE/stages"
     case "$*" in *"go mod verify"*) [ -z "${FAIL_VERIFY:-}" ];; esac;;
   scripts/go-tool.sh:release) if [ "$2" = evidence-note ]; then echo "$COMMIT"; fi;;
-  outpost:ssh) if [ "$2" = role-g ]; then
+  timeout:*) exec "$TIMEOUT_BINARY" timeout "$@";;
+  gh:release) if [ "$2" = view ]; then echo v2.3.3; fi;;
+  ssh:-o|outpost:ssh)
+    if [ "$verb" = ssh ]; then host=$4; else host=$2; fi
+    if [ "$host" = "${HANG_HOST:-}" ]; then exec sleep 30; fi
+    if [ "$host" = role-g ]; then
       exec "$TEST_BINARY" -test.run '^TestReleaseRemoteInterpreter$' -- "$TAG" "$COMMIT" github.com/example/bashy
     else
       cat >> "$log"
-      [ "$2" != "${FAIL_HOST:-}" ]
+      [ "$host" != "${FAIL_HOST:-}" ]
     fi;;
 esac
 `
@@ -132,7 +151,7 @@ esac
 		want         []string
 	}{
 		{"release-dist", "preload", []string{
-			"outpost|ssh|role-g|--|wsl -d test-distro -u root -- bashy --bashsharp -s -- " + tag + " " + sha,
+			"ssh|-o|BatchMode=yes|--|role-g|wsl -d test-distro -u root -- bashy --bashsharp -s -- " + tag + " " + sha,
 			"git|-C|bash|checkout|--detach|111111111111",
 			"git|-C|outpost|checkout|--detach|v0.1.0",
 			"git|-C|yoke|checkout|--detach|333333333333",
@@ -147,9 +166,9 @@ esac
 			"gh|workflow|run|release.yml|--ref|" + tag + "|-f|evidence_commit=" + sha,
 		}},
 		{"release-qa", "Linux bridge", []string{
-			"outpost|ssh|role-l|--|bashy --bashsharp -s -- linux " + tag,
-			"outpost|ssh|role-m|--|bashy --bashsharp -s -- darwin " + tag,
-			"outpost|ssh|role-w|--|bashy --bashsharp -s -- windows " + tag,
+			"ssh|-o|BatchMode=yes|--|role-l|bashy --bashsharp -s -- linux " + tag,
+			"ssh|-o|BatchMode=yes|--|role-m|bashy --bashsharp -s -- darwin " + tag,
+			"ssh|-o|BatchMode=yes|--|role-w|bashy --bashsharp -s -- windows " + tag,
 			"git|update-ref|refs/qa/v2.3.4-rc.7/windows|" + sha,
 		}},
 		{"release-promote", "tier verdict", []string{
@@ -204,6 +223,19 @@ esac
 	if strings.Contains(calls(), "update-ref") {
 		t.Fatal("failed QA authored refs")
 	}
+	t.Run("opt-in outpost and timeout", func(t *testing.T) {
+		t.Setenv("BASHY_RELEASE_SSH", "bashy outpost ssh")
+		t.Setenv("BASHY_RELEASE_FROM", "v2.3.2")
+		t.Setenv("BASHY_RELEASE_LANE_TIMEOUT", "1s")
+		t.Setenv("HANG_HOST", "role-w")
+		if out := run("release-qa", false, false); !strings.Contains(out, "windows timed out after 1s") {
+			t.Fatal(out)
+		}
+		got := calls()
+		if !strings.Contains(got, "outpost|ssh|role-w|--|") || !strings.Contains(got, sha+" v2.3.2") || strings.Contains(got, "gh|release|view") || strings.Contains(got, "update-ref") {
+			t.Fatal(got)
+		}
+	})
 	for _, key := range []string{"BASHY_QA_LINUX", "BASHY_QA_MACOS", "BASHY_QA_WINDOWS", "BASHY_RELEASE_GATE_HOST"} {
 		t.Run(key, func(t *testing.T) {
 			t.Setenv(key, "")
@@ -215,6 +247,16 @@ esac
 				t.Fatal(out)
 			}
 		})
+	}
+}
+
+func TestDagMdReleaseUpgradeFixture(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX fixture installers")
+	}
+	cmd := exec.Command("sh", "../../scripts/test-release-qa-lane.sh")
+	if out, err := cmd.CombinedOutput(); err != nil || !strings.Contains(string(out), "test-release-qa-lane: PASS") {
+		t.Fatalf("upgrade fixtures: %v\n%s", err, out)
 	}
 }
 
@@ -314,12 +356,14 @@ cp "$FIXTURE/candidate" "$HOME/bin/bashy"
 case "$1:$2" in
 --version:) echo bashy-v2.3.4;;
 -c:*) echo 42;;
-src:fetch) mkdir "$HOME/checkout";;
-src:path) echo "$HOME/checkout";;
+src:fetch) if [ -n "${QA_LEGACY_PATH:-}" ]; then mkdir -p "$BASHY_HOME/src/$QA_LEGACY_PATH"; else mkdir "$HOME/checkout"; fi;;
+src:path) [ -z "${QA_LEGACY_PATH:-}" ] || exit 1; echo "$HOME/checkout";;
 git:rev-parse) echo "$COMMIT";;
-  git:remote) echo git@github.com:example/bashy.git;;
+self:image) test "$BASHY_SCRATCH_BIN" = "$0" && test "$3 $4" = "--version v2.3.4-dev" && echo localhost/bashy:fixture;;
+script/bashy-release-qa-lane.sh:--upgrade) test "$3" = "v2.3.3:v2.3.4-dev" && test "$QA_COMMIT" = "$COMMIT" && test -f "$5";;
 dag:qa) test "$3" = BASHY_TEST_VERSION=v2.3.4-dev;;
-oci:run) case "$*" in
+oci:run) test "$4" = --pull=never && test "$6" = localhost/bashy:fixture || exit 1
+  case "$*" in
   *network=bridge*) cat "$FIXTURE/etc/containers.conf" > "$FIXTURE/observed"; exit "$BRIDGE_STATUS";;
   *network=none*) exit 0;;
   *) exit 1;; esac;;
@@ -334,7 +378,12 @@ esac
 	for osName, kernel := range map[string]string{"windows": "Windows_NT", "darwin": "Darwin"} {
 		t.Run(osName, func(t *testing.T) {
 			t.Setenv("QA_KERNEL", kernel)
-			cmd := exec.Command(testBinary, "-test.run", "^TestReleaseRemoteInterpreter$", "--", osName, "v2.3.4-dev", commit)
+			if osName == "windows" {
+				t.Setenv("QA_LEGACY_PATH", "bashy")
+			} else {
+				t.Setenv("QA_LEGACY_PATH", "github.com/qiangli/bashy")
+			}
+			cmd := exec.Command(testBinary, "-test.run", "^TestReleaseRemoteInterpreter$", "--", osName, "v2.3.4-dev", commit, "v2.3.3")
 			cmd.Stdin = strings.NewReader(body)
 			if out, err := cmd.CombinedOutput(); err != nil {
 				t.Fatalf("%v: %s", err, out)
@@ -359,7 +408,7 @@ esac
 				}
 				write("etc/containers.conf", want)
 			}
-			cmd := exec.Command(testBinary, "-test.run", "^TestReleaseRemoteInterpreter$", "--", "linux", "v2.3.4-dev", commit)
+			cmd := exec.Command(testBinary, "-test.run", "^TestReleaseRemoteInterpreter$", "--", "linux", "v2.3.4-dev", commit, "v2.3.3")
 			cmd.Stdin = strings.NewReader(body)
 			if out, err := cmd.CombinedOutput(); (err == nil) != (test.status == "0") {
 				t.Fatalf("%v: %s", err, out)
