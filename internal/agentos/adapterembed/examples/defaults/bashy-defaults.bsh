@@ -30,7 +30,8 @@ bashy --bashsharp "$(bashy src path bashy)/examples/defaults/bashy-defaults.bsh"
 - `apply` fetches the source pin when it is missing (`--upgrade` moves it
   to the installed release), registers each
   default command from the pin with `bashy commands add`, and reports the
-  default kb pages. A command you registered yourself under the same name
+  default kb pages. It also installs the personal Today and Tasks shaped apps
+  when their app registrations are missing. A command you registered yourself under the same name
   (pointing elsewhere) is kept; `--force` replaces it. A registration whose
   script no longer exists is repaired from the pin. Running `apply` again is
   safe.
@@ -373,9 +374,13 @@ cmd_apply() {
         fi
         registered=$((registered + 1))
         echo "$PROG: $name: registered $source_from"
-        if [ "$name" = today ] && ! "$(bashy_bin)" app show today >/dev/null 2>&1; then
-            "$(bashy_bin)" --bashsharp "$registry" install || echo "$PROG: today: app setup failed; run bashy today install" >&2
-        fi
+        case "$name" in
+            today|tasks)
+                if ! "$(bashy_bin)" app show "$name" >/dev/null 2>&1; then
+                    "$(bashy_bin)" --bashsharp "$registry" install ||
+                        echo "$PROG: $name: app setup failed; run bashy $name install" >&2
+                fi ;;
+        esac
     done <<< "$DEFAULT_COMMANDS"
     tool_path="$src/examples/api-rods/replicate.yaml"
     if [ -f "$tool_path" ]; then

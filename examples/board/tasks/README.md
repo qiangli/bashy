@@ -1,8 +1,8 @@
 # Tasks
 
-Run `bashy-defaults apply` to register the Tasks command and `bashy tasks
-install` to add the task board to `bashy app`. The board shows open tasks
-by status. It reads the same personal host list as `bashy todo --user`.
+The defaults installer registers the personal task board as a shaped app.
+Open Tasks with `bashy app`. The board shows open tasks by status and reads
+the same personal host list as `bashy todo --user`.
 
 ```sh
 bashy tasks add "Book the room"

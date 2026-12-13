@@ -1,7 +1,7 @@
 # Today
 
-The defaults installer registers the `today` command and its personal
-shaped app. Open the Today tile with `bashy app` or run `bashy today` in a
+The defaults installer registers Today and its companion Tasks board as
+personal shaped apps. Open the Today tile with `bashy app` or run `bashy today` in a
 terminal. Run `bashy today seen` after looking to advance the local mark.
 The page and terminal use the same `dhnt.today/v1` document.
 
@@ -9,6 +9,12 @@ Run `bashy shape wish today "WISH"` to make a personal candidate. The
 candidate can set `heading` and `show_summaries` in
 `cmd/server/view.json`, or change the HTML. The app console keeps the
 candidate and active revision in its normal shaping store.
+
+To share an approved revision with another principal on the same host,
+publish it with `bashy src release today REV --shared`, then run
+`bashy src offer today REV --to PRINCIPAL`. The recipient can preview with
+`bashy src adopt today OFFER --preview` and apply it with
+`bashy src adopt today OFFER`.
 
 The team-space setup installs a separate shaped app named for its group.
 Run `bashy today --group GROUP --json` on the owner's host to read it.

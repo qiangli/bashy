@@ -182,8 +182,9 @@ case "$1 $2" in
       case "$a" in exec.2=*) printf '%s' "${a#exec.2=}" > "$FAKE_REG/$name" ;; exec.3=*) printf '%s' "${a#exec.3=}" > "$FAKE_REG/$name.role" ;; esac
     done
     ;;
-  "app show") [ -f "$FAKE_REG/shaped-today" ] || exit 1 ;;
+  "app show") [ -f "$FAKE_REG/shaped-$3" ] || exit 1 ;;
   "--bashsharp $src/examples/today/today.bsh") [ "$3" = install ] && : > "$FAKE_REG/shaped-today" ;;
+  "--bashsharp $src/examples/board/tasks/tasks.bsh") [ "$3" = install ] && : > "$FAKE_REG/shaped-tasks" ;;
   "tool show") [ -f "$FAKE_REG/tool-replicate-media" ] || exit 1 ;;
   "tool add") : > "$FAKE_REG/tool-replicate-media" ;;
   *) echo "fake bashy: unexpected $*" >&2; exit 1 ;;
@@ -327,6 +328,11 @@ func TestApplyFetchesRegistersAndReports(t *testing.T) {
 	if err != nil || string(card) != "<main>Today</main>" {
 		t.Fatalf("installed Today view = %q, err = %v", card, err)
 	}
+	for _, name := range []string{"today", "tasks"} {
+		if _, err := os.Stat(filepath.Join(f.reg, "shaped-"+name)); err != nil {
+			t.Errorf("default shaped app %s: %v", name, err)
+		}
+	}
 	// Service verbs pass their open role as the door's first fixed argument.
 	for name, role := range map[string]string{"chrome-open": "open", "plan": "plan", "image": "image.generate", "narrate": "narrate", "song": "song", "animate": "animate", "translate": "translate"} {
 		if got := f.registered(name + ".role"); got != role {
@@ -412,6 +418,11 @@ func TestApplyFetchesRegistersAndReports(t *testing.T) {
 	}
 	if after := strings.Count(f.calls(), "src fetch"); after != before {
 		t.Errorf("second apply fetched again (%d -> %d)", before, after)
+	}
+	for _, rel := range []string{"examples/today/today.bsh", "examples/board/tasks/tasks.bsh"} {
+		if got := strings.Count(f.calls(), "--bashsharp "+f.pin(rel)+" install\n"); got != 1 {
+			t.Errorf("%s installed %d times, want 1", rel, got)
+		}
 	}
 	if _, code := f.run("merge", "--upgrade"); code != 0 || !strings.Contains(f.calls(), "src upgrade bashy 1234567890abcdef1234567890abcdef12345678\n") {
 		t.Errorf("--upgrade did not run src upgrade:\n%s", f.calls())
@@ -919,7 +930,8 @@ func TestAppsThroughRegisteredCommand(t *testing.T) {
 		"apps":    {"apps.bsh", "sources.yaml", "starters.yaml", "go.mod", "go.sum"},
 		"toolbox": {"toolbox.bsh", "go.mod", "go.sum"},
 		// The Today install template (seedApp in runner/engine.bsh) plus its runner.
-		"today": {"today.bsh", "runner/engine.bsh", "runner/go.mod", "shaped.json", "site.json", "app.mod", "contract.bsh", "checks/go.bsh", "cmd/server/main.go", "cmd/server/index.html", "cmd/server/view.json"},
+		"today":       {"today.bsh", "runner/engine.bsh", "runner/go.mod", "shaped.json", "site.json", "app.mod", "contract.bsh", "checks/go.bsh", "cmd/server/main.go", "cmd/server/index.html", "cmd/server/view.json"},
+		"board/tasks": {"tasks.bsh", "site.json", "app.mod", "main.go", "index.html"},
 	} {
 		pin := filepath.Join(home, "src", "github.com", "qiangli", "bashy", "examples", example)
 		if err := os.MkdirAll(pin, 0o755); err != nil {
@@ -939,14 +951,26 @@ func TestAppsThroughRegisteredCommand(t *testing.T) {
 			}
 		}
 	}
-	env := append(os.Environ(),
-		"BASHY_HOME="+home, "BASHY_HINTS=off",
-		"PATH="+filepath.Dir(bin)+string(os.PathListSeparator)+os.Getenv("PATH"),
-		"BASHY_DEFAULTS_BASHY_BIN="+bin,
-		"BASHY_COMMANDS_DIR="+filepath.Join(home, "commands"),
-		"BASHY_FLEET_DIR="+filepath.Join(home, "fleet"),
-		"BASHY_TOOLS_DIR="+filepath.Join(home, "fleet", "tools"),
-		"BASHY_TOOLS_PATH=", "BASHY_FLEET_SEEDS=off")
+	rawGoEnv, err := exec.Command("go", "env", "-json", "GOROOT", "GOMODCACHE", "GOCACHE").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var goEnv struct{ GOROOT, GOMODCACHE, GOCACHE string }
+	if err := json.Unmarshal(rawGoEnv, &goEnv); err != nil {
+		t.Fatal(err)
+	}
+	env := []string{
+		"HOME=" + filepath.Dir(home), "BASHY_HOME=" + home, "BASHY_HINTS=off", "BASHY_OFFLINE=1",
+		"PATH=" + strings.Join([]string{filepath.Dir(bin), filepath.Join(goEnv.GOROOT, "bin"), "/usr/bin", "/bin"}, string(os.PathListSeparator)),
+		"BASHPP_GO=" + filepath.Join(goEnv.GOROOT, "bin", "go"),
+		"GOMODCACHE=" + goEnv.GOMODCACHE, "GOCACHE=" + goEnv.GOCACHE,
+		"GOPROXY=off", "GOTOOLCHAIN=local", "GOWORK=off",
+		"BASHY_DEFAULTS_BASHY_BIN=" + bin,
+		"BASHY_COMMANDS_DIR=" + filepath.Join(home, "commands"),
+		"BASHY_FLEET_DIR=" + filepath.Join(home, "fleet"),
+		"BASHY_TOOLS_DIR=" + filepath.Join(home, "fleet", "tools"),
+		"BASHY_TOOLS_PATH=", "BASHY_FLEET_SEEDS=off",
+	}
 	run := func(args ...string) string {
 		t.Helper()
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
@@ -963,12 +987,18 @@ func TestAppsThroughRegisteredCommand(t *testing.T) {
 	if !strings.Contains(apply, "apps: registered") || !strings.Contains(apply, "toolbox: registered") {
 		t.Fatalf("apply did not register apps and toolbox:\n%s", apply)
 	}
-	// apply reports a failed Today setup without failing; name its cause here.
-	if strings.Contains(apply, "today: app setup failed") {
-		t.Fatalf("apply could not set up the Today app (does the fixture carry every file seedApp copies?):\n%s", apply)
-	}
-	if out := run("app", "show", "today", "--json"); !strings.Contains(out, `"type": "shaped"`) {
-		t.Fatalf("defaults did not install the Today app:\n%s", out)
+	for _, name := range []string{"today", "tasks"} {
+		if strings.Contains(apply, name+": app setup failed") {
+			t.Fatalf("apply could not set up %s:\n%s", name, apply)
+		}
+		var app struct{ Type, Source string }
+		out := run("app", "show", name, "--json")
+		if err := json.Unmarshal([]byte(out), &app); err != nil {
+			t.Fatalf("invalid %s registration: %v\n%s", name, err, out)
+		}
+		if want := filepath.Join(home, "src", "local", name); app.Type != "shaped" || app.Source != want {
+			t.Fatalf("defaults registered %s as %+v, want shaped at %s", name, app, want)
+		}
 	}
 	if out := run("today", "seen"); !strings.Contains(out, "T") {
 		t.Fatalf("registered today did not print the seen mark:\n%s", out)
