@@ -27,11 +27,12 @@ if [[ ! $app =~ ^[a-z][a-z0-9-]{0,62}$ || ! $circle =~ ^[a-z0-9-]{1,32}$ || $own
 fi
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-source_dir=${BASHY_HOME:-$HOME/.bashy}/src/$app
+source_dir=$(bashy src path "$app") || exit
 if [[ -e $source_dir ]] || bashy app show "$app" >/dev/null 2>&1; then
   printf '%s\n' 'The app or its source already exists.' >&2
   exit 2
 fi
+source_dir=$(bashy src path "local/$app") || exit
 
 profile_id=$(
   bashy profile --json show | bashy jq -er '

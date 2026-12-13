@@ -46,7 +46,7 @@ func TestTodoInprocWritesOnlyTheTodoStore(t *testing.T) {
 
 // An installed (-trimpath, -buildvcs=false) bashy on a fresh HOME, outside any
 // checkout, with a poison `go` first on PATH: todo and sprint store operations
-// must neither clone ~/.bashy/src/bashy nor invoke go, online or offline.
+// must neither fetch a checkout under ~/.bashy/src nor invoke go, online or offline.
 func TestTodoSprintFreshHomeTrimmedBinaryRunsWithoutGo(t *testing.T) {
 	root, ok := findBashySourceRoot(".")
 	if !ok {
@@ -107,8 +107,8 @@ func TestTodoSprintFreshHomeTrimmedBinaryRunsWithoutGo(t *testing.T) {
 			if out := run("sprint", "show", "1"); !strings.Contains(out, "fresh-home-sprint") {
 				t.Fatalf("sprint show did not show the new card:\n%s", out)
 			}
-			if _, err := os.Stat(filepath.Join(freshHome, ".bashy", "src", "bashy")); err == nil {
-				t.Fatal("todo/sprint cloned bashy source into ~/.bashy/src/bashy on a fresh HOME")
+			if _, err := os.Stat(filepath.Join(freshHome, ".bashy", "src")); err == nil {
+				t.Fatal("todo/sprint created ~/.bashy/src on a fresh HOME")
 			}
 		})
 	}

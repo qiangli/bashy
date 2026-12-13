@@ -90,14 +90,13 @@ func TestResolveGoAdapterFetchesPinnedSourceBeforeEmbeddedFallback(t *testing.T)
 			t.Fatalf("fetch home = %q, want %q", gotHome, home)
 		}
 		fetches++
-		dir := filepath.Join(src.SrcDir(home), "bashy", "yoke", "sprint")
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			return err
-		}
-		return os.WriteFile(filepath.Join(dir, "sprint.bsh"), []byte("#!/usr/bin/env bashy\n"), 0o755)
+		seedSrcRepo(t, home, "github.com/qiangli/bashy", map[string]string{
+			"yoke/sprint/sprint.bsh": "#!/usr/bin/env bashy\n",
+		})
+		return nil
 	}
 
-	want := filepath.Join(src.SrcDir(home), "bashy", "yoke", "sprint", "sprint.bsh")
+	want := filepath.Join(src.SrcDir(home), "github.com", "qiangli", "bashy", "yoke", "sprint", "sprint.bsh")
 	if got := resolveAdapterScript("yoke", "sprint"); got != adapterScriptPath(want) {
 		t.Fatalf("resolveAdapterScript after source fetch = %q, want %q", got, adapterScriptPath(want))
 	}
@@ -512,7 +511,7 @@ func TestResolveAndRunEmbeddedAdapterEmptyHomeAndCwd(t *testing.T) {
 		t.Setenv("PWD", emptyCwd)
 
 		// Verify no source pin exists under HOME.
-		if _, err := os.Stat(filepath.Join(emptyHome, ".bashy", "src", "bashy")); !os.IsNotExist(err) {
+		if _, err := os.Stat(filepath.Join(emptyHome, ".bashy", "src")); !os.IsNotExist(err) {
 			t.Fatalf("expected no source pin under empty HOME, stat err = %v", err)
 		}
 
@@ -712,11 +711,16 @@ func TestResolveAdapterScriptPrecedence(t *testing.T) {
 		t.Fatalf("step 2 fallback for optional/jq: got %q, want embedded-adapters path", got)
 	}
 
-	// 3. Source pin (~/.bashy/src/bashy) beats on-disk root and embedded.
-	pinRoot := filepath.Join(bashyHome, "src", "bashy")
-	pinScript := writeMarkerAdapter(pinRoot, "source-pin")
+	// 3. A clean legacy checkout migrates before taking precedence.
+	legacy, _ := seedSrcRepo(t, bashyHome, "bashy", map[string]string{
+		"yoke/dag/dag.bsh": "#!/usr/bin/env bashy\necho winner=source-pin:$*\n",
+	})
+	pinScript := filepath.Join(bashyHome, "src", "local", "bashy", "yoke", "dag", "dag.bsh")
 	if got := resolveAdapterScript("yoke", "dag"); got != pinScript {
 		t.Fatalf("step 3 (source pin > on-disk > embedded): got %q, want %q", got, pinScript)
+	}
+	if _, err := os.Stat(legacy); !os.IsNotExist(err) {
+		t.Fatalf("adapter lookup left the clean flat checkout at %s: %v", legacy, err)
 	}
 	out, errStr, code = captureCommandAdapterRun(t, "yoke", "dag", "dag", []string{"arg2"})
 	if code != 0 || strings.TrimSpace(out) != "winner=source-pin:arg2" {

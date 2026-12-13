@@ -43,7 +43,7 @@ release, so register the command from that pin (no repo checkout needed):
 bashy src fetch bashy
 bashy commands add outpost-profile \
   --set exec.0=bashy --set exec.1=--bashsharp \
-  --set "exec.2=${BASHY_HOME:-$HOME/.bashy}/src/bashy/examples/outpost-profile/outpost-profile.bsh" \
+  --set "exec.2=$(bashy src path bashy)/examples/outpost-profile/outpost-profile.bsh" \
   --set effects.0=read --set effects.1=write --set effects.2=exec
 ```
 

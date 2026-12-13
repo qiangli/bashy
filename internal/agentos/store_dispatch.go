@@ -17,7 +17,7 @@ import (
 // pay for a self-clone and a Go toolchain download (Story 47152899bfdf).
 //
 // Before this, the first `bashy todo|sprint` in a fresh HOME found no checkout,
-// cloned the release source into ~/.bashy/src/bashy and let the wrapper run
+// cloned the managed Bashy release source and let the wrapper run
 // `go build`, which fetched the toolchain and modules (~58 s, ~1.7 GB, network;
 // offline it failed). Both commands are already linked into this binary, so:
 //

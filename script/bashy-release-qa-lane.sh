@@ -113,7 +113,13 @@ upgrade_qa() { # FROM TO
             # The source checkout a moved adapter rebuilds from must follow the
             # installed release (rc.42 kept the N-1 checkout: story a06182ca17d9).
             want=$(printf '%s\n' "$banner" | sed -n 's/.*(\([0-9a-f]\{40\}\)).*/\1/p')
-            got=$(cat "$home/.bashy/src/bashy/.git/refs/heads/pristine" 2>/dev/null || true)
+            if HOME=$home BASHY_HOME="$home/.bashy" "$bindir/bashy" src path --help >/dev/null 2>&1; then
+                checkout=$(HOME=$home BASHY_HOME="$home/.bashy" "$bindir/bashy" src path bashy) ||
+                    fail "upgrade: cannot resolve the installed source checkout"
+            else
+                checkout=$home/.bashy/src/bashy
+            fi
+            got=$(cat "$checkout/.git/refs/heads/pristine" 2>/dev/null || true)
             [ -n "$want" ] || fail "upgrade: cannot read the installed release commit from '$banner'"
             [ "$got" = "$want" ] ||
                 fail "upgrade: source checkout at ${got:-unknown}, installed release at $want"

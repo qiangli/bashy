@@ -91,6 +91,9 @@ chmod +x "$out"
 // fakeBashy simulates the site MCP's readiness line and stays alive until stop.
 const fakeBashy = `#!/bin/sh
 echo "$*" >> "$FAKE_BASHY_LOG"
+if [ "$1 $2" = "src path" ]; then
+  exec "$WEBSITE_TEST_BASHY" "$@"
+fi
 if [ "$1 $2" = "mcp serve" ]; then
   if [ "$FAKE_MCP_FAIL" = 1 ]; then
     echo 'fixture listener failed' >&2
@@ -145,6 +148,7 @@ func newFixture(t *testing.T) *fixture {
 		"WEBSITE_OUTPOST_BIN=" + filepath.Join(fakes, "outpost"),
 		"SHAPING_OUTPOST_BIN=" + filepath.Join(fakes, "outpost"),
 		"WEBSITE_BASHY_BIN=" + filepath.Join(fakes, "bashy"),
+		"WEBSITE_TEST_BASHY=" + f.bin,
 		"WEBSITE_GO_BIN=" + filepath.Join(fakes, "go"),
 		"WEBSITE_STATE=" + f.state,
 	}

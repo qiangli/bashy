@@ -74,10 +74,9 @@ KB_PAGE=bashy-as-a-tool-install-update-use-diagnose-go-further
 ISSUES=https://github.com/qiangli/bashy/issues
 
 bashy_bin() { printf '%s\n' "${SELF_HEAL_BASHY_BIN:-${BASHY_SELF:-bashy}}"; }
-home_dir() { printf '%s\n' "${BASHY_HOME:-$HOME/.bashy}"; }
-src_dir() { printf '%s\n' "$(home_dir)/src/bashy"; }
+src_dir() { "$(bashy_bin)" src path bashy; }
 commands_dir() { printf '%s\n' "${BASHY_COMMANDS_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/bashy/commands}"; }
-defaults_script() { printf '%s\n' "$(src_dir)/examples/defaults/bashy-defaults.bsh"; }
+defaults_script() { printf '%s/examples/defaults/bashy-defaults.bsh\n' "$1"; }
 
 ROWS=""
 row() {  # item status detail next
@@ -109,10 +108,12 @@ check_binary() {
 }
 
 check_source() {
-    if [ -d "$(src_dir)/examples" ]; then
-        row "release source" ok "$(src_dir)" ""
+    if ! source_root=$(src_dir); then
+        row "release source" repair "could not resolve the source checkout; see the reason above" "bashy self refresh-src"
+    elif [ -d "$source_root/examples" ]; then
+        row "release source" ok "$source_root" ""
     else
-        row "release source" repair "missing at $(src_dir): default commands and kb pages come from it" "$PROG fix"
+        row "release source" repair "missing at $source_root: default commands and kb pages come from it" "$PROG fix"
     fi
 }
 
@@ -142,10 +143,13 @@ broken_commands() {
 
 # is_default NAME: the release source lists NAME as a default command.
 is_default() {
-    [ -f "$(defaults_script)" ] || return 1
+    [ -n "$source_root" ] || return 1
+    local defaults
+    defaults=$(defaults_script "$source_root")
+    [ -f "$defaults" ] || return 1
     while IFS= read -r line; do
         case "$line" in "$1|"*|"DEFAULT_COMMANDS=\"$1|"*) return 0 ;; esac
-    done < "$(defaults_script)"
+    done < "$defaults"
     return 1
 }
 
@@ -253,14 +257,18 @@ cmd_fix() {
             *) fail "unknown option $a; use: $PROG fix [--binary] [--outpost]" 2 ;;
         esac
     done
-    if [ ! -d "$(src_dir)/examples" ]; then
+    source_root=$(src_dir) || return
+    if [ ! -d "$source_root/examples" ]; then
         echo "$PROG: fetching the release source"
         "$(bashy_bin)" src fetch bashy >/dev/null ||
             fail "cannot fetch the release source; check the network, then run: $PROG fix" 1
+        source_root=$(src_dir) || return
     fi
-    if [ -f "$(defaults_script)" ]; then
+    local defaults
+    defaults=$(defaults_script "$source_root")
+    if [ -f "$defaults" ]; then
         echo "$PROG: repairing default commands"
-        "$(bashy_bin)" --bashsharp "$(defaults_script)" merge ||
+        "$(bashy_bin)" --bashsharp "$defaults" merge ||
             fail "default commands were not repaired; see the lines above, then run: $PROG check" 1
     fi
     left=$(broken_commands)

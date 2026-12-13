@@ -8,12 +8,12 @@ import (
 	ygit "github.com/qiangli/yoke/git"
 )
 
-// seedSrcRepo creates $BASHY_HOME/src/<repo> with the given files committed,
+// seedSrcRepo creates a checkout at the given path relative to $BASHY_HOME/src with the given files committed,
 // plus `pristine` and `local` branches pinned at that commit (the shape
 // src.Fetch leaves behind). It returns the checkout dir and base SHA.
 func seedSrcRepo(t *testing.T, home, repo string, files map[string]string) (dir, base string) {
 	t.Helper()
-	dir = filepath.Join(home, "src", repo)
+	dir = filepath.Join(home, "src", filepath.FromSlash(repo))
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -78,16 +78,24 @@ func commitOnLocal(t *testing.T, dir string, files map[string]string, msg string
 
 func TestFetchedSrcReposSkipsBookkeeping(t *testing.T) {
 	home := t.TempDir()
-	seedSrcRepo(t, home, "yoke", map[string]string{"f": "x"})
+	for _, repo := range []string{"github.com/dhnt/bashy", "github.com/qiangli/bashy", "local/today"} {
+		seedSrcRepo(t, home, repo, map[string]string{"f": "x"})
+	}
 	if err := os.MkdirAll(filepath.Join(home, "src", ".prs"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(home, "src", "note.txt"), []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	got := fetchedSrcRepos(home)
-	if len(got) != 1 || got[0] != "yoke" {
-		t.Fatalf("repos = %v", got)
+	rows := srcProvenance(home)
+	want := []string{"github.com/dhnt/bashy", "github.com/qiangli/bashy", "local/today"}
+	if len(rows) != len(want) {
+		t.Fatalf("rows = %+v", rows)
+	}
+	for i, repo := range want {
+		if rows[i].Repo != repo || rows[i].State != "pristine" {
+			t.Errorf("row = %+v, want pristine %s", rows[i], repo)
+		}
 	}
 }
 

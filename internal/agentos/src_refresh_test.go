@@ -81,7 +81,7 @@ func upgradedSrcFixture(t *testing.T) (home, dir, oldSHA, newSHA string) {
 	if _, err := src.Fetch(home, "bashy"); err != nil {
 		t.Fatalf("fetch at N-1: %v", err)
 	}
-	dir = filepath.Join(home, "src", "bashy")
+	dir = filepath.Join(home, "src", "github.com", "qiangli", "bashy")
 	if !isRegularFile(filepath.Join(dir, "custom", "podman", "podman.bsh")) {
 		t.Fatal("fixture: N-1 checkout has no custom/podman adapter")
 	}
@@ -284,9 +284,7 @@ func TestRefreshSrcPinReportsFailedUpgrade(t *testing.T) {
 func TestSelfInstallDefaultsRefreshesExistingSourcePin(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("BASHY_HOME", home)
-	if err := os.MkdirAll(filepath.Join(home, "src", "bashy"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	seedSrcRepo(t, home, "github.com/qiangli/bashy", map[string]string{"README.md": "release"})
 	var out bytes.Buffer
 	var calls []string
 	selfInstallDefaults("/opt/bin/bashy", &out, func(name string, arg ...string) error {
@@ -304,5 +302,42 @@ func TestSelfInstallDefaultsRefreshesExistingSourcePin(t *testing.T) {
 	selfInstallDefaults("/opt/bin/bashy", &out, func(string, ...string) error { return errors.New("exit status 1") })
 	if !strings.Contains(out.String(), "source pin: not refreshed (exit status 1)") || !strings.Contains(out.String(), "bashy self refresh-src") {
 		t.Fatalf("a failed refresh was not reported: %q", out.String())
+	}
+}
+
+func TestSelfRefreshSrcMigratesOnlyCleanLegacyCheckout(t *testing.T) {
+	for _, name := range []string{"clean", "dirty"} {
+		t.Run(name, func(t *testing.T) {
+			home, managed, _, release := upgradedSrcFixture(t)
+			legacy := filepath.Join(home, "src", "bashy")
+			if err := os.Rename(managed, legacy); err != nil {
+				t.Fatal(err)
+			}
+			if name == "dirty" {
+				writeSrcFiles(t, legacy, map[string]string{"work.txt": "uncommitted"})
+			}
+			cmd := selfRefreshSrcCmd()
+			cmd.SetArgs([]string{})
+			var out bytes.Buffer
+			cmd.SetOut(&out)
+			cmd.SetErr(&out)
+			err := cmd.Execute()
+			if name == "dirty" {
+				if err == nil || !strings.Contains(out.String(), legacy) ||
+					!strings.Contains(out.String(), "work.txt") || !strings.Contains(out.String(), "stays") {
+					t.Fatalf("self refresh-src = %v, output %q", err, out.String())
+				}
+				if !isRegularFile(filepath.Join(legacy, "work.txt")) || isDirPath(managed) {
+					t.Fatal("dirty checkout was moved or changed")
+				}
+				return
+			}
+			if err != nil || !strings.Contains(out.String(), "source checkout refreshed to "+shortSHA12(release)) {
+				t.Fatalf("self refresh-src = %v, output %q", err, out.String())
+			}
+			if got, err := ygit.ResolveCommit(managed, "pristine"); err != nil || got != release || isDirPath(legacy) {
+				t.Fatalf("managed pristine = %s, %v; want %s with legacy path gone", got, err, release)
+			}
+		})
 	}
 }

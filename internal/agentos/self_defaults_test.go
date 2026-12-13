@@ -18,20 +18,19 @@ func TestSelfInstallDefaults(t *testing.T) {
 		t.Helper()
 		home := t.TempDir()
 		t.Setenv("BASHY_HOME", home)
-		script := filepath.Join(home, "src", "bashy", filepath.FromSlash(selfDefaultsScript))
+
 		var calls []string
 		var out bytes.Buffer
 		selfInstallDefaults("/opt/bin/bashy", &out, func(name string, arg ...string) error {
 			calls = append(calls, name+" "+strings.Join(arg, " "))
 			switch arg[0] {
 			case "src":
-				if fetchErr == nil && layScript {
-					if err := os.MkdirAll(filepath.Dir(script), 0o755); err != nil {
-						t.Fatal(err)
+				if fetchErr == nil {
+					files := map[string]string{"README.md": "release"}
+					if layScript {
+						files[selfDefaultsScript] = ""
 					}
-					if err := os.WriteFile(script, nil, 0o644); err != nil {
-						t.Fatal(err)
-					}
+					seedSrcRepo(t, home, "github.com/qiangli/bashy", files)
 				}
 				return fetchErr
 			default:
@@ -162,9 +161,7 @@ func TestEmbeddedDefaultsFrontDoorOffline(t *testing.T) {
 func TestSelfInstallDefaultsSkipsWhenAlreadySetUp(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("BASHY_HOME", home)
-	if err := os.MkdirAll(filepath.Join(home, "src", "bashy"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	seedSrcRepo(t, home, "github.com/qiangli/bashy", map[string]string{"README.md": "release"})
 	var out bytes.Buffer
 	called := false
 	selfInstallDefaults("/opt/bin/bashy", &out, func(_ string, arg ...string) error {

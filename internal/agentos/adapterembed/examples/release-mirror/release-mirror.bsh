@@ -145,8 +145,8 @@ cmd_build() {
 		-h|--help) usage; exit 0 ;; *) die "build: unknown argument $1" ;; esac; done
 	[ -n "$tag" ] || die "build: --tag TAG required (one pairing stamp for bashy and outpost, e.g. 1.0.0-rc.40-lan.1)"
 	need_tag "$tag"; tag=${tag#v}
-	[ -n "$bsrc" ] || for bsrc in "$here/../.." "${BASHY_HOME:-$HOME/.bashy}/src/bashy"; do [ -f "$bsrc/dag.md" ] && break; done
-	[ -n "$osrc" ] || for osrc in "$bsrc/../outpost" "${BASHY_HOME:-$HOME/.bashy}/src/outpost"; do [ -f "$osrc/scripts/build.sh" ] && break; done
+	[ -n "$bsrc" ] || for bsrc in "$here/../.." "$(bashy src path bashy)"; do [ -f "$bsrc/dag.md" ] && break; done
+	[ -n "$osrc" ] || for osrc in "$bsrc/../outpost" "$(bashy src path outpost)"; do [ -f "$osrc/scripts/build.sh" ] && break; done
 	[ -f "$bsrc/dag.md" ] || die "build: no bashy checkout (--bashy-src)"
 	[ -f "$osrc/scripts/build.sh" ] || die "build: no outpost checkout (--outpost-src)"
 	echo "release-mirror: building bashy $(git -C "$bsrc" rev-parse --short HEAD 2>/dev/null || echo ?) and outpost $(git -C "$osrc" rev-parse --short HEAD 2>/dev/null || echo ?) as $tag"

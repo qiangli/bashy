@@ -24,7 +24,7 @@ this command turns it into working defaults.
 
 ```sh
 bashy src fetch bashy
-bashy --bashsharp "${BASHY_HOME:-$HOME/.bashy}/src/bashy/examples/defaults/bashy-defaults.bsh" apply
+bashy --bashsharp "$(bashy src path bashy)/examples/defaults/bashy-defaults.bsh" apply
 ```
 
 - `apply` fetches the source pin when it is missing (`--upgrade` moves it
@@ -247,7 +247,7 @@ src_dir() {
         printf '%s\n' "$BASHY_DEFAULTS_EMBEDDED_DIR"
         return
     fi
-    printf '%s/src/bashy\n' "${BASHY_HOME:-$HOME/.bashy}"
+    BASHY_HOME=$(registry_path "${BASHY_HOME:-$HOME/.bashy}") "$(bashy_bin)" src path bashy
 }
 
 embedded_dir() {
@@ -281,7 +281,7 @@ registered_path() {
 
 kb_pages() {
     n=0
-    for f in "$(src_dir)"/kb/defaults/pages/*.md; do
+    for f in "$1"/kb/defaults/pages/*.md; do
         [ -f "$f" ] && n=$((n + 1))
     done
     printf '%s\n' "$n"
@@ -292,9 +292,10 @@ cmd_apply() {
     registered=0; skipped=0; skipped_names=
     source_from="from the source pin"
     [ -n "${BASHY_DEFAULTS_EMBEDDED_DIR:-}" ] && source_from="from the copy embedded in this bashy binary"
-    src=$(src_dir)
+    src=$(src_dir) || return
     if [ ! -d "$src/examples" ]; then
         if "$(bashy_bin)" src fetch bashy >/dev/null; then
+            src=$(src_dir) || return
             echo "$PROG: fetched the bashy source pin into $src"
         else
             src=$(embedded_dir)
@@ -403,15 +404,15 @@ cmd_apply() {
         echo "$PROG: replicate-media: tool manifest (examples/api-rods/replicate.yaml) is not in this source, skipped"
         skipped=$((skipped + 1)); skipped_names=${skipped_names:+$skipped_names, }replicate-media
     fi
-    echo "$PROG: kb defaults: $(kb_pages) page(s) in $src/kb/defaults (read automatically)"
+    echo "$PROG: kb defaults: $(kb_pages "$src") page(s) in $src/kb/defaults (read automatically)"
     echo "$PROG: $registered registered, $skipped skipped (missing scripts or registration failures)"
     [ -z "$skipped_names" ] || echo "$PROG: skipped commands: $skipped_names"
 }
 
 # Pages of the host kb that shadow a default page with different content.
 cmd_merge() {
-    cmd_apply "$1" 0
-    defs="$(src_dir)/kb/defaults/pages"
+    cmd_apply "$1" 0 || return
+    defs="$src/kb/defaults/pages"
     host="${BASHY_KB_DIR:-$HOME/.bashy/kb}/pages"
     n=0
     for d in "$defs"/*.md; do
@@ -434,7 +435,7 @@ cmd_merge() {
 }
 
 cmd_status() {
-    src=$(src_dir)
+    src=$(src_dir) || return
     if [ -d "$src/examples" ]; then
         echo "source pin: $src"
     else
@@ -454,7 +455,7 @@ cmd_status() {
         fi
         printf '%-16s %s\n' "$name" "$state"
     done <<< "$DEFAULT_COMMANDS"
-    echo "kb defaults: $(kb_pages) page(s)"
+    echo "kb defaults: $(kb_pages "$src") page(s)"
 }
 
 if [ $# -lt 1 ]; then

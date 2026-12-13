@@ -21,7 +21,7 @@ func TestShapeHostAdapterUsesOneHostHistoryAndArtifact(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("BASHY_HOME", home)
 	t.Chdir(home)
-	source := filepath.Join(home, "src", "example")
+	source := filepath.Join(home, "src", "local", "example")
 	if err := os.MkdirAll(source, 0700); err != nil {
 		t.Fatal(err)
 	}

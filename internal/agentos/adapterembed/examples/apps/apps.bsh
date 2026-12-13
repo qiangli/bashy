@@ -774,13 +774,20 @@ func dataBase() string {
 		script = "examples/apps/apps.bsh"
 	}
 	candidates := []string{filepath.Dir(script), ".", "examples/apps"}
-	if home := os.Getenv("BASHY_HOME"); home != "" {
-		candidates = append(candidates, filepath.Join(home, "src", "bashy", "examples", "apps"))
-	} else if h, e := os.UserHomeDir(); e == nil {
-		candidates = append(candidates, filepath.Join(h, ".bashy", "src", "bashy", "examples", "apps"))
-	}
 	for _, base := range candidates {
 		if _, e := os.Stat(filepath.Join(base, "sources.yaml")); e == nil {
+			return base
+		}
+	}
+	bashy := os.Getenv("BASHY_SELF")
+	if bashy == "" {
+		bashy = "bashy"
+	}
+	cmd := exec.Command(bashy, "src", "path", "bashy")
+	cmd.Stderr = os.Stderr
+	if out, err := cmd.Output(); err == nil {
+		base := filepath.Join(strings.TrimSpace(string(out)), "examples", "apps")
+		if _, err := os.Stat(filepath.Join(base, "sources.yaml")); err == nil {
 			return base
 		}
 	}

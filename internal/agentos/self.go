@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"golang.org/x/mod/modfile"
 	"io"
 	"os"
 	"os/exec"
@@ -18,10 +17,12 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
+	"golang.org/x/mod/modfile"
 
 	outgit "github.com/qiangli/yoke/git"
 	"github.com/qiangli/yoke/pkg/artifact"
 	"github.com/qiangli/yoke/pkg/binmgr"
+	"github.com/qiangli/yoke/pkg/src"
 )
 
 const bashyReleaseRepo = "qiangli/bashy"
@@ -311,9 +312,13 @@ func selfInstallDefaults(bashy string, out io.Writer, run func(name string, arg 
 		}
 		home = filepath.Join(h, ".bashy")
 	}
-	pin := filepath.Join(home, "src", "bashy")
+	pin, err := src.CheckoutDestination(home, "bashy")
+	if err != nil {
+		fmt.Fprintf(out, "source pin: not refreshed (%v); later: bashy self refresh-src\n", err)
+		return nil
+	}
 	script := filepath.Join(pin, filepath.FromSlash(selfDefaultsScript))
-	later := fmt.Sprintf("bashy src fetch bashy && bashy --bashsharp %q apply", script)
+	const later = "bashy src fetch bashy && bashy bashy-defaults apply"
 	// Only a first install sets defaults up. When the source pin is already
 	// there (an upgrade, a reinstall), leave the host's setup alone; refreshing
 	// is a deliberate `bashy-defaults merge --upgrade`. The checkout itself is
@@ -339,6 +344,11 @@ func selfInstallDefaults(bashy string, out io.Writer, run func(name string, arg 
 		}
 		return nil
 	}
+	pin, err = src.ResolveCheckout(home, "bashy")
+	if err != nil {
+		return err
+	}
+	script = filepath.Join(pin, filepath.FromSlash(selfDefaultsScript))
 	if _, err := os.Stat(script); err != nil {
 		fmt.Fprintln(out, "defaults: this release's source has no defaults command; nothing to set up")
 		return fmt.Errorf("defaults: source has no defaults command; run bashy-defaults apply")

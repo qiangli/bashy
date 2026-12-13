@@ -23,7 +23,7 @@ import (
 
 // src_refresh.go — keep the bashy source checkout on the running release.
 //
-// $BASHY_HOME/src/bashy is created by `bashy src fetch bashy` at the release
+// The managed Bashy checkout is created by `bashy src fetch bashy` at the release
 // commit of the binary that fetched it. Adapters, default commands and kb
 // pages are read from it. After the binary is upgraded the checkout is still
 // at the previous release: adapters that moved are no longer found there,
@@ -47,7 +47,7 @@ const (
 
 // srcPinFacts is what the refresh decision is taken from.
 type srcPinFacts struct {
-	Present  bool   // $BASHY_HOME/src/bashy is a git checkout
+	Present  bool   // the managed Bashy checkout exists
 	Release  string // target commit from the binary or BASHY_SRC_COMMIT
 	Pristine string // tip of the `pristine` branch src fetch creates ("" when absent)
 	Dirty    bool   // the worktree has uncommitted changes
@@ -113,18 +113,21 @@ func loosePristineRef(dir string) string {
 }
 
 // srcPinInspect gathers the facts for the checkout under home.
-func srcPinInspect(home string) (srcPinFacts, string) {
-	dir := filepath.Join(src.SrcDir(home), "bashy")
+func srcPinInspect(home string) (srcPinFacts, string, error) {
+	dir, err := src.CheckoutDestination(home, "bashy")
 	f := srcPinFacts{Release: srcPinReleaseCommit()}
+	if err != nil {
+		return f, "", err
+	}
 	if !isDirPath(filepath.Join(dir, ".git")) {
-		return f, dir
+		return f, dir, nil
 	}
 	f.Present = true
 	if f.Release == "" {
-		return f, dir
+		return f, dir, nil
 	}
 	if f.Pristine = loosePristineRef(dir); f.Pristine == f.Release {
-		return f, dir
+		return f, dir, nil
 	}
 	if sha, err := ygit.ResolveCommit(dir, "pristine"); err == nil {
 		f.Pristine = sha
@@ -132,7 +135,7 @@ func srcPinInspect(home string) (srcPinFacts, string) {
 		f.Pristine = ""
 	}
 	if f.Pristine == "" || f.Pristine == f.Release {
-		return f, dir
+		return f, dir, nil
 	}
 	if _, entries, err := ygit.Status(dir); err != nil || len(entries) > 0 {
 		f.Dirty = true
@@ -141,7 +144,7 @@ func srcPinInspect(home string) (srcPinFacts, string) {
 		f.Allowed = srcPinBashyVersion() != "" || strings.TrimSpace(os.Getenv("BASHY_SRC_COMMIT")) != "" ||
 			srcPinOnOriginDefault(dir, f.Release)
 	}
-	return f, dir
+	return f, dir, nil
 }
 
 // refreshSrcPin brings the bashy source checkout under home to the running
@@ -152,7 +155,10 @@ func refreshSrcPin(home string, w io.Writer) (string, error) {
 	if strings.TrimSpace(home) == "" {
 		home = src.Home()
 	}
-	f, dir := srcPinInspect(home)
+	f, dir, err := srcPinInspect(home)
+	if err != nil {
+		return srcPinRefuse, err
+	}
 	action, reason := decideSrcPinRefresh(f)
 	if action == srcPinSkip || action == srcPinCurrent {
 		return action, nil
@@ -184,7 +190,10 @@ func refreshSrcPin(home string, w io.Writer) (string, error) {
 		return refused(err.Error())
 	}
 	defer lock.Release()
-	f, _ = srcPinInspect(home)
+	f, dir, err = srcPinInspect(home)
+	if err != nil {
+		return srcPinRefuse, err
+	}
 	switch action, reason := decideSrcPinRefresh(f); action {
 	case srcPinSkip, srcPinCurrent:
 		return action, nil
@@ -208,7 +217,7 @@ var (
 
 // refreshSrcPinForAdapters is the first-use refresh adapter resolution runs
 // before it reads the checkout. A refusal is printed once, never hidden: the
-// caller continues with the checkout as it is.
+// caller can still try other adapter sources.
 func refreshSrcPinForAdapters(home string) error {
 	adapterSrcPinOnce.Do(func() {
 		if _, err := refreshSrcPin(home, os.Stderr); err != nil {

@@ -639,7 +639,7 @@ var verbSynopsis = map[string]string{
 	"web":                "web inspection helpers for SDLC verification",
 	"dag":                "agent-first markdown DAG task runner",
 	"shape":              "shape app versions through requests, verification, preview, scoped activation and undo",
-	"src":                "pinned source checkouts with local branches, PRs, patches and upgrades (show/fetch/check/branch/status/diff/log/pr/patch/upgrade), plus `src run` to execute the local state",
+	"src":                "pinned source checkouts with local branches, PRs, patches and upgrades (show/fetch/path/check/branch/status/diff/log/pr/patch/upgrade), plus `src run` to execute the local state",
 	"transpile":          "compile Bash++ source to ordinary Go with source maps",
 	"explain":            "explain go: the table of Go constructs that differ in Bash#; resolve a refusal to its row and workaround",
 	"tmpl":               "render a Go text/template file against JSON data with a pure function set (no exec, env, file or network funcs)",

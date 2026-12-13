@@ -1,9 +1,10 @@
 package agentos
 
 import (
+	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 
 	"github.com/qiangli/yoke/pkg/src"
@@ -20,25 +21,33 @@ type srcRepoProvenance struct {
 	Local string `json:"local"`
 }
 
-// fetchedSrcRepos lists the repos actually checked out under
-// $BASHY_HOME/src: directories with a .git entry, skipping the dot-dirs
-// (.prs, .approvals, .builds, .run) that hold src bookkeeping rather than
-// repos. Sorted for deterministic output.
+// fetchedSrcRepos discovers checkout roots without walking their contents or
+// the bookkeeping trees. Keep the relative path so forks with the same
+// basename are reported independently.
 func fetchedSrcRepos(home string) []string {
-	entries, err := os.ReadDir(src.SrcDir(home))
-	if err != nil {
-		return nil
-	}
+	root := src.SrcDir(home)
 	var out []string
-	for _, e := range entries {
-		if !e.IsDir() || strings.HasPrefix(e.Name(), ".") {
-			continue
+	_ = filepath.WalkDir(root, func(dir string, entry fs.DirEntry, err error) error {
+		if err != nil || dir == root || !entry.IsDir() {
+			return nil
 		}
-		if st, err := os.Stat(filepath.Join(src.SrcDir(home), e.Name(), ".git")); err == nil && st.IsDir() {
-			out = append(out, e.Name())
+		rel, err := filepath.Rel(root, dir)
+		if err != nil || strings.HasPrefix(entry.Name(), ".") {
+			return filepath.SkipDir
 		}
-	}
-	sort.Strings(out)
+		rel = filepath.ToSlash(rel)
+		depth := strings.Count(rel, "/")
+		if depth == 0 || depth == 2 || strings.HasPrefix(rel, "local/") {
+			if isDirPath(filepath.Join(dir, ".git")) {
+				out = append(out, rel)
+				return filepath.SkipDir
+			}
+			if depth != 0 {
+				return filepath.SkipDir
+			}
+		}
+		return nil
+	})
 	return out
 }
 
@@ -47,7 +56,18 @@ func fetchedSrcRepos(home string) []string {
 // cannot be determined is reported as unknown, never as pristine.
 func srcProvenance(home string) []srcRepoProvenance {
 	var out []srcRepoProvenance
+	seen := map[string]bool{}
 	for _, repo := range fetchedSrcRepos(home) {
+		dir, err := src.CheckoutDestination(home, repo)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			out = append(out, srcRepoProvenance{Repo: repo, State: "unknown"})
+			continue
+		}
+		if seen[dir] {
+			continue
+		}
+		seen[dir] = true
 		st, err := src.State(home, repo)
 		if err != nil {
 			out = append(out, srcRepoProvenance{Repo: repo, State: "unknown"})

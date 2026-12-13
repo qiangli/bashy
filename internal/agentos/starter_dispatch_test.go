@@ -181,7 +181,7 @@ func TestColdStarterBudget(t *testing.T) {
 			if _, err := os.Stat(updateStatePath()); !os.IsNotExist(err) {
 				t.Error("the cold invocation started release-update work")
 			}
-			if _, err := os.Stat(filepath.Join(home, ".bashy", "src", "bashy")); !os.IsNotExist(err) {
+			if _, err := os.Stat(filepath.Join(home, ".bashy", "src")); !os.IsNotExist(err) {
 				t.Error("the cold invocation materialized the source checkout")
 			}
 		})

@@ -57,8 +57,8 @@ type localRunResolution struct {
 }
 
 // resolveLocalRun maps command to what should run: the edited Bash# unit,
-// a cached local build, or the release binary. Resolution is read-only —
-// it never fetches, builds, or mutates a checkout.
+// a cached local build, or the release binary. It can relocate an existing
+// checkout and never fetches or builds.
 func resolveLocalRun(home, command string) (localRunResolution, error) {
 	release := func(notice string) (localRunResolution, error) {
 		return localRunResolution{Kind: localRunRelease, Notice: notice}, nil
@@ -70,8 +70,11 @@ func resolveLocalRun(home, command string) (localRunResolution, error) {
 	if home == "" {
 		home = src.Home()
 	}
-	dir := filepath.Join(src.SrcDir(home), repo)
-	if st, err := os.Stat(filepath.Join(dir, ".git")); err != nil || !st.IsDir() {
+	dir, err := src.CheckoutDestination(home, repo)
+	if err != nil {
+		return release(fmt.Sprintf("%v: running the release binary", err))
+	}
+	if !isDirPath(filepath.Join(dir, ".git")) {
 		return release("repo " + repo + " is not fetched: running the release binary")
 	}
 	st, err := src.State(home, repo)
@@ -411,7 +414,10 @@ func execPassthrough(path string, args []string) error {
 // localBuildCorePaths returns the pristine..local diff paths that are core
 // tier in repo: any entry refuses the build.
 func localBuildCorePaths(home, repo string, st src.RepoState) ([]string, error) {
-	dir := filepath.Join(src.SrcDir(home), repo)
+	dir, err := src.ResolveCheckout(home, repo)
+	if err != nil {
+		return nil, err
+	}
 	files, err := localChangedFiles(dir, st.Base, st.Local)
 	if err != nil {
 		return nil, err

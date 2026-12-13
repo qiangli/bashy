@@ -7,7 +7,7 @@
 #
 # Usage: bashy update [--ref REF] [--src DIR] [--reset] [--dry-run]
 #   --ref REF    git ref to build (default: origin/main)
-#   --src DIR    build checkout (default: $BASHY_HOME or ~/.bashy, then src/bashy-update)
+#   --src DIR    build checkout (default: $BASHY_HOME or ~/.bashy, then update/build)
 #   --reset      discard local changes in a --src checkout (the default checkout
 #                is update's own and is always reset, listing what it drops)
 #   --dry-run    print the plan and the versions, change nothing
@@ -46,8 +46,7 @@ fi
 home=${BASHY_HOME:-$HOME/.bashy}
 owned=0
 [ -n "$src" ] || owned=1
-src=${src:-$home/src/bashy-update}
-host_src=$home/src/bashy
+src=${src:-$home/update/build}
 repo=${BASHY_UPDATE_REPO:-https://github.com/qiangli/bashy.git}
 git=/usr/bin/git
 [ -x "$git" ] || git=git
@@ -58,18 +57,21 @@ old=$("${current:-bashy}" --version 2>/dev/null | head -1 || true)
 echo "update: build checkout $src  ref $ref"
 echo "update: installed now: ${old:-none} (${current:-not on PATH})"
 if [ "$dry" = 1 ]; then
-	if [ -d "$host_src/.git" ]; then
-		echo "update: would fetch and refresh $host_src to the commit built from $ref after installation"
-	else
-		echo "update: no host source checkout at $host_src (would skip refresh)"
-	fi
+	echo "update: would refresh the managed Bashy checkout, if present, to the commit built from $ref after installation"
 	echo "update: dry run; nothing changed"
 	exit 0
 fi
 
-if [ "$src" -ef "$host_src" ]; then
-	echo "update: $src is the host source checkout. Omit --src or pass a separate build checkout." >&2
-	exit 4
+if [ "$owned" = 0 ]; then
+	build_source=$src
+	if [ -d "$src" ]; then
+		build_source=$(cd "$src" && pwd -P) || exit 4
+	fi
+	"${current:-bashy}" src path bashy >/dev/null || exit 4
+	if "${current:-bashy}" src path bashy --source "$build_source" >/dev/null 2>&1; then
+		echo "update: $src is the host source checkout. Omit --src or pass a separate build checkout." >&2
+		exit 4
+	fi
 fi
 
 if [ ! -d "$src/.git" ]; then
@@ -123,7 +125,9 @@ installed=$install_dir/bashy
 GOWORK=off "${current:-bashy}" go run ./tools/installbashy -bash bin/bash -bashy bin/bashy -dir "$install_dir"
 cd "$start_dir"
 
-if [ ! -d "$host_src/.git" ]; then
+if ! host_src=$("$installed" src path bashy); then
+	echo "update: the binary was installed, but resolving the host checkout failed. Resolve the cause above and run 'bashy src upgrade bashy $commit'." >&2
+elif [ ! -d "$host_src/.git" ]; then
 	echo "update: no host source checkout at $host_src (skipping refresh)"
 elif ! "$installed" src upgrade bashy "$commit"; then
 	echo "update: the binary was installed, but refreshing $host_src failed. Resolve the cause above and run 'bashy src upgrade bashy $commit'." >&2

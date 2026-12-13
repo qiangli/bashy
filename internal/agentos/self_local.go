@@ -105,9 +105,9 @@ func buildRepoLocal(home, repo string) (string, error) {
 	if !ok {
 		return "", fmt.Errorf("self build --local: unknown repo %q (one of: bashy, yoke, coreutils, sh, filebrowser)", repo)
 	}
-	dir := filepath.Join(src.SrcDir(home), repo)
-	if st, err := os.Stat(filepath.Join(dir, ".git")); err != nil || !st.IsDir() {
-		return "", fmt.Errorf("self build --local: repo %q is not fetched (no checkout at %s)", repo, dir)
+	dir, err := src.ResolveCheckout(home, repo)
+	if err != nil {
+		return "", fmt.Errorf("self build --local: %w", err)
 	}
 	st, err := src.State(home, repo)
 	if err != nil {

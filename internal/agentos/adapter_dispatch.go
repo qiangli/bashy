@@ -583,7 +583,10 @@ var adapterSourceFetch = func(home string) error {
 		home = src.Home()
 	}
 	if artifact.IsSealed("") {
-		dest := filepath.Join(src.SrcDir(home), "bashy")
+		dest, err := src.CheckoutDestination(home, "bashy")
+		if err != nil {
+			return err
+		}
 		seed := filepath.Join(src.SeedDir(home), "bashy")
 		seedGit := filepath.Join(src.SeedDir(home), "bashy.git")
 		if !isDirPath(dest) && !isDirPath(seed) && !isDirPath(seedGit) {
@@ -605,7 +608,7 @@ func isDirPath(p string) bool {
 const embeddedOutpostHelper = "examples/desk/kit/outpost.bsh"
 
 // resolveAdapterScript locates <folder>/<entry>/<base>.bsh across explicit
-// overrides, the fetched source pin (~/.bashy/src/bashy), the executable tree,
+// overrides, the managed release checkout, the executable tree,
 // the working directory, GOWORK, compile-time source location (tests), and
 // finally the embedded adapter scripts materialized into a content-addressed
 // cache file.
@@ -643,8 +646,8 @@ func resolveAdapterScript(folder, entry string) string {
 			// A checkout left at the previous release by an upgrade is moved
 			// to this one before it is read; a refusal is printed there.
 			_ = refreshSrcPinForAdapters(home)
-			if p := filepath.Join(home, "src", "bashy", rel); isRegularFile(p) {
-				return adapterScriptPath(p)
+			if p := installedAdapterScript(home, rel); p != "" {
+				return p
 			}
 		}
 	}
@@ -664,11 +667,11 @@ func resolveAdapterScript(folder, entry string) string {
 		home := strings.TrimSpace(src.Home())
 		if home != "" {
 			if err := adapterSourceFetch(home); err == nil {
-				if p := filepath.Join(src.SrcDir(home), "bashy", rel); isRegularFile(p) {
-					return adapterScriptPath(p)
+				if p := installedAdapterScript(home, rel); p != "" {
+					return p
 				}
 			} else if refreshSrcPinForAdapters(home) == nil &&
-				(isDirPath(filepath.Join(src.SrcDir(home), "bashy")) || strings.TrimSpace(os.Getenv("BASHY_ADAPTER_DEBUG")) != "") {
+				(hasAdapterSource(home) || strings.TrimSpace(os.Getenv("BASHY_ADAPTER_DEBUG")) != "") {
 				// A checkout that is present and still refused is the cause
 				// of the wrapper's later "go.mod file not found": say so. (A
 				// refresh refusal was already printed; a plain download
@@ -680,6 +683,21 @@ func resolveAdapterScript(folder, entry string) string {
 	}
 
 	return materializeEmbeddedAdapter(relSlash)
+}
+
+func installedAdapterScript(home, rel string) string {
+	dir, err := src.ResolveCheckout(home, "bashy")
+	if err == nil {
+		if p := filepath.Join(dir, rel); isRegularFile(p) {
+			return adapterScriptPath(p)
+		}
+	}
+	return ""
+}
+
+func hasAdapterSource(home string) bool {
+	_, err := src.ResolveCheckout(home, "bashy")
+	return err == nil
 }
 
 // embeddedAdapterBuildsGo reports whether the embedded wrapper for

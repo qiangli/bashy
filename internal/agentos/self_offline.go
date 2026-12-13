@@ -130,7 +130,11 @@ func resolveBootstrapSourceDir(explicit string) (string, error) {
 		return root, nil
 	}
 	home := src.Home()
-	if pin := filepath.Join(src.SrcDir(home), "bashy"); isRegularFile(filepath.Join(pin, "go.mod")) {
+	pin, err := src.CheckoutDestination(home, "bashy")
+	if err != nil {
+		return "", fmt.Errorf("self bootstrap: %w", err)
+	}
+	if isRegularFile(filepath.Join(pin, "go.mod")) {
 		return pin, nil
 	}
 	return "", errors.New("self bootstrap: no source checkout found (pass --source <dir> or run inside a checkout)")

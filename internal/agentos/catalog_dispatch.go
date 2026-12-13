@@ -101,12 +101,14 @@ func catalogBuildOptions(entry cmdgen.Entry) cmdgen.BuildOptions {
 	} else {
 		opts.GoWork = findNearbyGoWork()
 	}
-	// If a local source checkout exists under BASHY_HOME/src/<repo> and no
+	// If a managed source checkout exists and no
 	// workspace already supplies entry.Module, mount it as a local module.
 	if opts.GoWork == "" {
 		if repoName := repoNameForModule(entry.Module); repoName != "" {
-			cand := filepath.Join(home, "src", repoName)
-			if _, err := os.Stat(filepath.Join(cand, "go.mod")); err == nil {
+			cand, err := src.CheckoutDestination(home, repoName)
+			if err != nil {
+				fmt.Fprintln(os.Stderr, err)
+			} else if isRegularFile(filepath.Join(cand, "go.mod")) {
 				opts.LocalModules = map[string]string{entry.Module: cand}
 			}
 		}

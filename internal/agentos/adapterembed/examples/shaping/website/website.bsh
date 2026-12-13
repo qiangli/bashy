@@ -321,7 +321,8 @@ find_active_revision() {
     IFS=,
     for app in $apps_csv; do
         [ -n "$app" ] || continue
-        [ -d "$shome/src/$app" ] || continue
+        app_source=$(BASHY_HOME="$shome" "$(bashy_bin)" src path "$app") || continue
+        [ -d "$app_source/.git" ] || continue
         if [ -n "$principal" ]; then
             enc=$(encode_state_component "$principal")
             if [ -f "$shome/shape/$app/$enc/state.json" ]; then
@@ -371,7 +372,8 @@ cmd_serve() {
             tmp_src="$st/.build-$NAME-$$"
             rm -rf "$tmp_src"
             mkdir -p "$tmp_src"
-            if env git -c "safe.directory=*" -C "$shape_home/src/$active_app" archive "$active_rev" | tar -x -f - -C "$tmp_src"; then
+            if app_source=$(BASHY_HOME="$shape_home" "$(bashy_bin)" src path "$active_app") &&
+                env git -c "safe.directory=*" -C "$app_source" archive "$active_rev" | tar -x -f - -C "$tmp_src"; then
                 env GOWORK=off CGO_ENABLED=0 "$(go_bin)" -C "$tmp_src" build -trimpath -o "$abs_out" . || { rm -rf "$tmp_src"; fail "failed to build active revision $active_rev"; }
                 rm -rf "$tmp_src"
                 site_version="$active_rev"

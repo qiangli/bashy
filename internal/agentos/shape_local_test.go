@@ -19,7 +19,7 @@ import (
 
 func TestShapeLocalImportCannotChangeProtectedParts(t *testing.T) {
 	home := t.TempDir()
-	source := filepath.Join(home, "src", "example")
+	source := filepath.Join(home, "src", "local", "example")
 	if err := os.MkdirAll(filepath.Join(source, "public"), 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -140,7 +140,7 @@ func TestShapeCommandSchemaIncludesLifecycle(t *testing.T) {
 
 func TestShapeLocalCandidateSurvivesSeparateAdapterCalls(t *testing.T) {
 	home := t.TempDir()
-	source := filepath.Join(home, "src", "hello-world")
+	source := filepath.Join(home, "src", "local", "hello-world")
 	if err := os.MkdirAll(filepath.Join(source, "public"), 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -227,7 +227,7 @@ func TestShapeLocalCandidateSurvivesSeparateAdapterCalls(t *testing.T) {
 
 func TestShapeRemoteDiffUsesRealConsoleHandler(t *testing.T) {
 	home := t.TempDir()
-	source := filepath.Join(home, "src", "hello-world")
+	source := filepath.Join(home, "src", "local", "hello-world")
 	if err := os.MkdirAll(filepath.Join(source, "public"), 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -321,7 +321,7 @@ func (shapeCLITestDelegate) Delegate(ctx context.Context, req shape.DelegateRequ
 func TestShapeLocalOwnerReadsTheHostOwnerLine(t *testing.T) {
 	writeSiteOutpostConfig(t, "http://127.0.0.1:1", false) // owner@example.com; line siteTestHostOwner
 	home := t.TempDir()
-	source := filepath.Join(home, "src", "hello-world")
+	source := filepath.Join(home, "src", "local", "hello-world")
 	if err := os.MkdirAll(filepath.Join(source, "public"), 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -388,7 +388,7 @@ func TestShapeLocalSelfServedOwnerLine(t *testing.T) {
 	writeSiteAppOutpostConfig(t, "hello-world", "http://127.0.0.1:1", false)
 	siteSelfServed(t)
 	home := t.TempDir()
-	source := filepath.Join(home, "src", "hello-world")
+	source := filepath.Join(home, "src", "local", "hello-world")
 	if err := os.MkdirAll(filepath.Join(source, "public"), 0700); err != nil {
 		t.Fatal(err)
 	}

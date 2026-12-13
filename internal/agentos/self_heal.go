@@ -91,16 +91,20 @@ func healRegisteredScript(rec fleet.Command, w io.Writer) fleet.Command {
 		return rec
 	}
 	home := strings.TrimSpace(src.Home())
-	want := filepath.Join(src.SrcDir(home), "bashy", filepath.FromSlash(rel))
-	if !isRegularFile(want) {
-		if err := healSourceFetch(home); err != nil || !isRegularFile(want) {
-			if err == nil {
-				err = fmt.Errorf("%s is not in the fetched source", rel)
-			}
-			fmt.Fprintf(w, "bashy: %s: its script is gone (%s), and the release source could not be fetched: %v\n"+
-				"  when the network is back: bashy self heal fix\n", rec.Name, old, err)
-			return rec
+	dir, err := src.CheckoutDestination(home, "bashy")
+	if err == nil && !isRegularFile(filepath.Join(dir, filepath.FromSlash(rel))) {
+		if err = healSourceFetch(home); err == nil {
+			dir, err = src.ResolveCheckout(home, "bashy")
 		}
+	}
+	want := filepath.Join(dir, filepath.FromSlash(rel))
+	if err == nil && !isRegularFile(want) {
+		err = fmt.Errorf("%s is not in the fetched source", rel)
+	}
+	if err != nil {
+		fmt.Fprintf(w, "bashy: %s: its script is gone (%s), and the release source is unavailable: %v\n"+
+			"  to repair: bashy self heal fix\n", rec.Name, old, err)
+		return rec
 	}
 	healed := rec
 	healed.Exec = append([]string(nil), rec.Exec...)
@@ -122,7 +126,11 @@ func spawnDefaultsRepair(home string) error {
 	if st, err := os.Stat(stamp); err == nil && time.Since(st.ModTime()) < healRepairInterval {
 		return nil
 	}
-	script := filepath.Join(src.SrcDir(home), "bashy", filepath.FromSlash(defaultsScriptRel))
+	checkout, err := src.ResolveCheckout(home, "bashy")
+	if err != nil {
+		return err
+	}
+	script := filepath.Join(checkout, filepath.FromSlash(defaultsScriptRel))
 	if !isRegularFile(script) {
 		return fmt.Errorf("no defaults script at %s", script)
 	}

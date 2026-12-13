@@ -47,7 +47,7 @@ func coldStarterAdapter(entry string) bool {
 	if strings.TrimSpace(os.Getenv(adaptersRootEnv)) != "" {
 		return false
 	}
-	if home := src.Home(); home != "" && isDirPath(filepath.Join(src.SrcDir(home), "bashy")) {
+	if home := src.Home(); home != "" && hasAdapterSource(home) {
 		return false
 	}
 	if len(adapterCandidateRoots()) > 0 {

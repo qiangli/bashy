@@ -101,8 +101,9 @@ func (e *buildError) Error() string { return e.err.Error() + "\n" + e.out }
 // when unregistered); commands add NAME ... records exec.2.
 const fakeBashy = `#!/bin/sh
 echo "$*" >> "$FAKE_LOG"
-src="$BASHY_HOME/src/bashy"
+src="$BASHY_HOME/src/github.com/qiangli/bashy"
 case "$1 $2" in
+  "src path") printf "%s\n" "$src" ;;
   "src show") printf "command: self\nrepo: bashy\ncommit: 1234567890abcdef1234567890abcdef12345678\n" ;;
   "src upgrade") [ "$#" = 4 ] && [ "$4" = 1234567890abcdef1234567890abcdef12345678 ] || exit 1
     mkdir -p "$src/examples" ;;
@@ -267,7 +268,7 @@ func (f *fixture) calls() string {
 }
 
 func (f *fixture) pin(rel string) string {
-	return filepath.Join(f.home, "src", "bashy", filepath.FromSlash(rel))
+	return filepath.Join(f.home, "src", "github.com", "qiangli", "bashy", filepath.FromSlash(rel))
 }
 
 // apply on a fresh install fetches the pin, registers every default command
@@ -486,7 +487,7 @@ func TestApplyFromEmbeddedCopyNamesEmbeddedSource(t *testing.T) {
 		}
 	}
 	f.script = script
-	f.extraEnv = []string{"FAKE_FETCH_FAIL=1"}
+	f.extraEnv = []string{"FAKE_FETCH_FAIL=1", "BASHY_SCRIPT_PATH=" + script}
 	out, code := f.run("apply")
 	if code != 0 {
 		t.Fatalf("embedded apply: exit %d\n%s", code, out)
@@ -572,7 +573,7 @@ func TestStatus(t *testing.T) {
 	}
 	out, _ := f.run("status")
 	// Paths under the home directory print as $HOME/..., so match the tail.
-	for _, want := range []string{"bhome/src/bashy\n", "outpost-profile  own (", "elsewhere.bsh)",
+	for _, want := range []string{"bhome/src/github.com/qiangli/bashy\n", "outpost-profile  own (", "elsewhere.bsh)",
 		"onboard          broken (/gone/tmp.abc/src/bashy/examples/onboard/onboard.bsh is gone; repair: bashy-defaults merge)", "bashy-defaults   default", "kb defaults: 2 page(s)"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("status missing %q:\n%s", want, out)
@@ -649,7 +650,7 @@ func TestApplyReplicateMediaWindows(t *testing.T) {
 		t.Fatalf("expected a drive-letter temporary directory, got %q", home)
 	}
 	shellHome := "/" + strings.ToLower(volume[:1]) + filepath.ToSlash(home[len(volume):])
-	pin := filepath.Join(home, "src", "bashy")
+	pin := filepath.Join(home, "src", "github.com", "qiangli", "bashy")
 	for _, rel := range []string{"examples/api-rods/replicate.yaml", "kb/defaults/pages/probe.md"} {
 		if err := os.MkdirAll(filepath.Dir(filepath.Join(pin, rel)), 0o755); err != nil {
 			t.Fatal(err)
@@ -722,7 +723,7 @@ func TestApplyUsesRunningBashyNotPath(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			root := t.TempDir()
 			home := filepath.Join(root, "home")
-			pin := filepath.Join(home, "src", "bashy")
+			pin := filepath.Join(home, "src", "github.com", "qiangli", "bashy")
 			for _, rel := range []string{"examples", filepath.Join("kb", "defaults")} {
 				if err := os.CopyFS(filepath.Join(pin, rel), os.DirFS(filepath.Join(src, rel))); err != nil {
 					t.Fatal(err)
@@ -823,7 +824,7 @@ func TestApplyLargeListDoesNotHang(t *testing.T) {
 	src := moduleRoot(t)
 	root := t.TempDir()
 	home := filepath.Join(root, "home")
-	pin := filepath.Join(home, "src", "bashy")
+	pin := filepath.Join(home, "src", "github.com", "qiangli", "bashy")
 	for _, rel := range []string{"examples", filepath.Join("kb", "defaults")} {
 		if err := os.CopyFS(filepath.Join(pin, rel), os.DirFS(filepath.Join(src, rel))); err != nil {
 			t.Fatal(err)
@@ -920,7 +921,7 @@ func TestAppsThroughRegisteredCommand(t *testing.T) {
 		// The Today install template (seedApp in runner/engine.bsh) plus its runner.
 		"today": {"today.bsh", "runner/engine.bsh", "runner/go.mod", "shaped.json", "site.json", "app.mod", "contract.bsh", "checks/go.bsh", "cmd/server/main.go", "cmd/server/index.html", "cmd/server/view.json"},
 	} {
-		pin := filepath.Join(home, "src", "bashy", "examples", example)
+		pin := filepath.Join(home, "src", "github.com", "qiangli", "bashy", "examples", example)
 		if err := os.MkdirAll(pin, 0o755); err != nil {
 			t.Fatal(err)
 		}

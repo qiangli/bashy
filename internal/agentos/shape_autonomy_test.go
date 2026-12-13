@@ -22,7 +22,7 @@ func TestShapeAutonomyRemoteWideningNeedsOwnerConfirmation(t *testing.T) {
 	t.Setenv(ask.DirEnv, t.TempDir())
 	t.Setenv("BASHY_HOME", t.TempDir())
 	t.Setenv("BASHY_ROOM_DIR", t.TempDir())
-	source := filepath.Join(home, "src", "notes")
+	source := filepath.Join(home, "src", "local", "notes")
 	if err := os.MkdirAll(source, 0o700); err != nil {
 		t.Fatal(err)
 	}

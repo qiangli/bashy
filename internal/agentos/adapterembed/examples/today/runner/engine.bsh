@@ -1259,8 +1259,12 @@ func install(home, userHome, group, host string, calls func(...string) ([]byte, 
 	path := filepath.Join(dir, "source")
 	if data, err := calls("app", "show", name, "--json"); err == nil {
 		var app struct{ Source string }
-		if json.Unmarshal(data, &app) == nil && filepath.Clean(app.Source) == filepath.Join(home, "src", name) {
-			manifest, _ := os.ReadFile(filepath.Join(app.Source, "go.mod"))
+		if json.Unmarshal(data, &app) == nil && app.Source != "" {
+			resolved, err := calls("src", "path", name, "--source", app.Source)
+			if err != nil {
+				return fmt.Errorf("cannot resolve app %q's managed checkout: %w", name, err)
+			}
+			manifest, _ := os.ReadFile(filepath.Join(strings.TrimSpace(string(resolved)), "go.mod"))
 			if bytes.HasPrefix(manifest, []byte("module github.com/qiangli/bashy/examples/today/app\n")) {
 				return nil
 			}

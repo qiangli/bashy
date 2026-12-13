@@ -47,7 +47,7 @@ Sprint 760 N3 fills), an agent or the sprint manager, then the person.
 bashy src fetch bashy
 bashy commands add ask-route \
   --set exec.0=bashy --set exec.1=--bashsharp \
-  --set "exec.2=${BASHY_HOME:-$HOME/.bashy}/src/bashy/examples/ask-route/ask-route.bsh" \
+  --set "exec.2=$(bashy src path bashy)/examples/ask-route/ask-route.bsh" \
   --set effects.0=read --set effects.1=write --set effects.2=exec
 ```
 

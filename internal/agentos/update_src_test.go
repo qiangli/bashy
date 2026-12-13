@@ -20,7 +20,7 @@ func TestUpdateSrcUpgradeChild(t *testing.T) {
 		return
 	}
 	i := slices.Index(os.Args, "--")
-	if i < 0 || len(os.Args[i+1:]) != 4 || os.Args[i+1] != "src" || os.Args[i+2] != "upgrade" || os.Args[i+3] != "bashy" {
+	if i < 0 || len(os.Args[i+1:]) < 3 || os.Args[i+1] != "src" || os.Args[i+3] != "bashy" {
 		t.Fatalf("unexpected update child arguments: %q", os.Args)
 	}
 	os.Exit(runSrc(os.Args[i+2:]))
@@ -42,14 +42,15 @@ func TestUpdateRefreshesHostSource(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"clean", "dirty", "dry-run", "missing"} {
+	for _, name := range []string{"clean", "dirty", "dry-run", "missing", "managed-build-source"} {
 		t.Run(name, func(t *testing.T) {
 			home := t.TempDir()
 			bin := filepath.Join(home, "bin")
 			installDir := filepath.Join(home, "installed bin")
 			seed := filepath.Join(home, "seed", "bashy")
 			host := filepath.Join(home, "src", "bashy")
-			build := filepath.Join(home, "src", "bashy-update")
+			managed := filepath.Join(home, "src", "github.com", "qiangli", "bashy")
+			build := filepath.Join(home, "update", "build")
 			t.Setenv("HOME", home)
 			t.Setenv("BASHY_HOME", home)
 			t.Setenv("BASHY_OFFLINE", "1")
@@ -101,6 +102,7 @@ func TestUpdateRefreshesHostSource(t *testing.T) {
 set -eu
 case "$1" in
 --version) echo old-fixture ;;
+src) export BASHY_UPDATE_TEST_CHILD=1; exec "$BASHY_UPDATE_TEST_BIN" -test.run='^TestUpdateSrcUpgradeChild$' -- "$@" ;;
 dag) test "$2" = build; mkdir -p bin; cp "$HOME/new-bashy" bin/bashy ;;
 go)
 	test "$2 $3 $4 $5 $6 $7 $8" = "run ./tools/installbashy -bash bin/bash -bashy bin/bashy -dir"
@@ -125,10 +127,26 @@ exec "$BASHY_UPDATE_TEST_BIN" -test.run='^TestUpdateSrcUpgradeChild$' -- "$@"
 			if name == "dry-run" {
 				args = append(args, "--dry-run")
 			}
+			if name == "managed-build-source" {
+				args = append(args, "--src", host)
+			}
 			cmd := exec.Command(testBin, args...)
 			cmd.Dir = home
 			cmd.Env = append(os.Environ(), adapterExecEnv+"=1")
 			out, err := cmd.CombinedOutput()
+			if name == "managed-build-source" {
+				if exit, ok := err.(*exec.ExitError); !ok || exit.ExitCode() != 4 ||
+					!strings.Contains(string(out), "is the host source checkout") {
+					t.Fatalf("update: %v\n%s", err, out)
+				}
+				if isDirPath(host) || isDirPath(build) || isDirPath(installDir) {
+					t.Fatal("update built or installed from the managed source")
+				}
+				if got := git("-C", managed, "rev-parse", "HEAD"); got != old {
+					t.Fatalf("managed HEAD = %s, want %s", got, old)
+				}
+				return
+			}
 			if err != nil {
 				t.Fatalf("update: %v\n%s", err, out)
 			}
@@ -145,7 +163,8 @@ exec "$BASHY_UPDATE_TEST_BIN" -test.run='^TestUpdateSrcUpgradeChild$' -- "$@"
 				}
 			}
 			if name == "dry-run" {
-				requireOutput("would fetch and refresh " + host)
+				requireOutput("would refresh the managed Bashy checkout")
+				absent(managed)
 				requireOutput(target)
 				absent(installDir)
 				absent(build)
@@ -161,7 +180,7 @@ exec "$BASHY_UPDATE_TEST_BIN" -test.run='^TestUpdateSrcUpgradeChild$' -- "$@"
 				}
 			}
 			if name == "missing" {
-				requireOutput("no host source checkout at " + host)
+				requireOutput("no host source checkout at " + managed)
 				absent(host)
 				return
 			}
@@ -170,10 +189,13 @@ exec "$BASHY_UPDATE_TEST_BIN" -test.run='^TestUpdateSrcUpgradeChild$' -- "$@"
 			switch name {
 			case "clean":
 				wantSHA, wantBody = target, "installed source"
+				absent(host)
+				host = managed
 				requireOutput("upgraded bashy")
 			case "dirty":
 				wantBody = "local work"
-				requireOutput("working tree is not clean (README.md)")
+				absent(managed)
+				requireOutput("working tree is not clean (uncommitted changes: README.md)")
 				requireOutput("bashy src upgrade bashy " + target)
 			}
 			for _, ref := range []string{"HEAD", "pristine"} {

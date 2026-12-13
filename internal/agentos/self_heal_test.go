@@ -43,7 +43,7 @@ func newHealFixture(t *testing.T) *healFixture {
 }
 
 func (f *healFixture) pin(rel string) string {
-	return filepath.Join(src.SrcDir(f.home), "bashy", filepath.FromSlash(rel))
+	return filepath.Join(src.SrcDir(f.home), "github.com", "qiangli", "bashy", filepath.FromSlash(rel))
 }
 
 func writeScript(t *testing.T, p string) {
@@ -93,7 +93,7 @@ func TestHealLeavesAWorkingCommandAlone(t *testing.T) {
 // was later deleted.
 func TestHealRunsADefaultFromTheReleaseSource(t *testing.T) {
 	f := newHealFixture(t)
-	writeScript(t, f.pin("examples/onboard/onboard.bsh"))
+	seedSrcRepo(t, f.home, "github.com/qiangli/bashy", map[string]string{"examples/onboard/onboard.bsh": "#!/bin/sh\n"})
 	gone := "/gone/tmp.abc/src/bashy/examples/onboard/onboard.bsh"
 	rec := registeredTo("onboard", gone)
 	var buf bytes.Buffer
@@ -119,7 +119,10 @@ func TestHealRunsADefaultFromTheReleaseSource(t *testing.T) {
 func TestHealFetchesAClearedReleaseSource(t *testing.T) {
 	f := newHealFixture(t)
 	want := f.pin("examples/onboard/onboard.bsh")
-	f.fetchFn = func(string) error { writeScript(t, want); return nil }
+	f.fetchFn = func(string) error {
+		seedSrcRepo(t, f.home, "github.com/qiangli/bashy", map[string]string{"examples/onboard/onboard.bsh": "#!/bin/sh\n"})
+		return nil
+	}
 	var buf bytes.Buffer
 	got := healRegisteredScript(registeredTo("onboard", want), &buf)
 	if got.Exec[2] != want || f.fetches != 1 || f.spawns != 0 {
@@ -143,7 +146,7 @@ func TestHealSaysWhatToRunWhenItCannotRepair(t *testing.T) {
 		if got.Exec[2] != gone {
 			t.Fatalf("exec changed without a script to run: %v", got.Exec)
 		}
-		for _, want := range []string{"could not be fetched", "no route", "bashy self heal fix"} {
+		for _, want := range []string{"release source is unavailable", "no route", "bashy self heal fix"} {
 			if !strings.Contains(buf.String(), want) {
 				t.Errorf("message lacks %q: %s", want, buf.String())
 			}

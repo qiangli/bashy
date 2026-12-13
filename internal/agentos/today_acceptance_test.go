@@ -137,7 +137,7 @@ func TestTodayAcceptance(t *testing.T) {
 			if err != nil {
 				t.Fatalf("read Apps defaults: %v. Check examples/apps/%s", err, file)
 			}
-			write(filepath.Join(bashyHome, "src", "bashy", "examples", "apps", file), data)
+			write(filepath.Join(bashyHome, "src", "github.com", "qiangli", "bashy", "examples", "apps", file), data)
 		}
 		run("commands", "add", "today",
 			"--set", "exec.0="+bin, "--set", "exec.1=--bashsharp",

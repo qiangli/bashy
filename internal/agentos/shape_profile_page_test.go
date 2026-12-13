@@ -31,7 +31,7 @@ func TestShapeProfilePageCLI(t *testing.T) {
 	ctx := context.Background()
 	home := t.TempDir()
 	t.Setenv("BASHY_HOME", home)
-	source := filepath.Join(home, "src", "profile-retail")
+	source := filepath.Join(home, "src", "local", "profile-retail")
 	repo, err := gogit.PlainInitWithOptions(source, &gogit.PlainInitOptions{InitOptions: gogit.InitOptions{
 		DefaultBranch: plumbing.NewBranchReferenceName("pristine"),
 	}})

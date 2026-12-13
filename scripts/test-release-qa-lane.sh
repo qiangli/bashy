@@ -100,7 +100,7 @@ cat >"$tmp/installer.sh" <<'EOF'
 #!/bin/sh
 while [ $# -gt 0 ]; do case "$1" in --version) v=$2; shift 2 ;; *) shift ;; esac; done
 case "$v" in *rc.41*) c=4141414141414141414141414141414141414141 ;; *) c=4242424242424242424242424242424242424242 ;; esac
-src=$HOME/.bashy/src/bashy/.git/refs/heads
+src=$HOME/.bashy/src/github.com/qiangli/bashy/.git/refs/heads
 mkdir -p "$src"
 [ -n "${STUB_STALE_SRC:-}" ] && [ -s "$src/pristine" ] || echo "$c" >"$src/pristine"
 d=$HOME/.local/bin
@@ -108,6 +108,7 @@ mkdir -p "$d"
 cat >"$d/bashy" <<IN
 #!/bin/sh
 case "\$1" in
+src) echo "\$HOME/.bashy/src/github.com/qiangli/bashy" ;;
 --version) echo "bashy, GNU Bash 5.3 compatible, version 5.3.0(1)-bashy-${v%-dev} ($c)" ;;
 *) [ "\${STUB_BREAK:-}" = "$v" ] && { echo "go: go.mod file not found" >&2; exit 1; }; echo "probe ok" ;;
 esac
