@@ -13,13 +13,18 @@ import (
 // stubShapingDelegate is a fake shaping worker: it makes one file change in
 // the candidate workspace and reports it, so tests exercise the wish path
 // without a shaping agent configured on the host.
-type stubShapingDelegate struct{ agent string }
+type stubShapingDelegate struct{ agent, view string }
 
 func (d stubShapingDelegate) Delegate(_ context.Context, req shape.DelegateRequest) (shape.DelegateResult, error) {
-	if err := os.MkdirAll(filepath.Join(req.Dir, "public"), 0o700); err != nil {
+	path := d.view
+	if path == "" {
+		path = "public/index.html"
+	}
+	path = filepath.Join(req.Dir, path)
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return shape.DelegateResult{}, err
 	}
-	err := os.WriteFile(filepath.Join(req.Dir, "public", "index.html"), []byte("Hello, Shaping!"), 0o600)
+	err := os.WriteFile(path, []byte("Hello, Shaping!"), 0o600)
 	return shape.DelegateResult{Agent: d.agent, Output: "COVERED:\n- Changed greeting"}, err
 }
 

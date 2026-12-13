@@ -1,14 +1,25 @@
 package agentos
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
+	"fmt"
 	"net/http"
 	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
+	gogit "github.com/go-git/go-git/v5"
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/qiangli/yoke/pkg/ask"
 	"github.com/qiangli/yoke/pkg/meet"
+	"github.com/qiangli/yoke/pkg/shape"
+	"github.com/qiangli/yoke/pkg/shape/state"
+	"github.com/qiangli/yoke/pkg/todo"
 )
 
 // TestE2EFleetMVP is Sprint 767 V8 (#3397) MVP leg: three fake vendor clients
@@ -154,4 +165,252 @@ func TestE2EFleetMVP(t *testing.T) {
 			t.Fatalf("outsider %s should be refused, got %q", tool, refusal)
 		}
 	}
+}
+
+func todayReplay(agent string) shape.Delegator {
+	return stubShapingDelegate{agent: agent, view: "cmd/server/index.html"}
+}
+
+func TestShapingMVPE2E(t *testing.T) {
+	t.Setenv("GOPROXY", "off")
+	t.Setenv(state.ClientEnv, "")
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Minute)
+	defer cancel()
+	f := newTodaySandbox(t, ctx)
+	a := f.newOwner("owner-a", "")
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Use the shipped Today source with a cheap offline smoke check in its sandbox copy.
+	source := t.TempDir()
+	if err := os.CopyFS(source, os.DirFS(filepath.Join(f.root, "examples", "today"))); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(filepath.Join(source, "app.mod"), filepath.Join(source, "go.mod")); err != nil {
+		t.Fatal(err)
+	}
+	f.write(filepath.Join(source, "checks", "go.bsh"), []byte("test -s cmd/server/index.html\n"))
+	a.run("app", "add", "today", "--type", "shaped", "--source", source)
+	a.run("agent", "add", "fixture-agent", "--tool", "codex", "--model", "gpt5.6-sol")
+
+	// shape-feed files into the invoking repository's todo store.
+	work := t.TempDir()
+	if _, err := gogit.PlainInit(work, false); err != nil {
+		t.Fatal(err)
+	}
+	run := func(t *testing.T, args ...string) []byte {
+		t.Helper()
+		cmd := a.command(args...)
+		cmd.Dir = work
+		if args[0] == "shape" && args[1] == "wish" {
+			cmd.Path = exe
+		}
+		cmd.Env = append(cmd.Env, "BASHY_AGENT=fixture-agent", "BASHY_TEST_SHAPING_CLI=1", "SHAPE_FEED_BASHY_BIN="+exe, state.ClientEnv+"="+os.Getenv(state.ClientEnv))
+		var stderr bytes.Buffer
+		cmd.Stderr = &stderr
+		out, err := cmd.Output()
+		if err != nil {
+			t.Fatalf("%v: %v\n%s%s", args, err, out, &stderr)
+		}
+		if args[0] == "shape-feed" {
+			out = append(out, stderr.Bytes()...)
+		}
+		return out
+	}
+	status := func(t *testing.T, principal string) shape.Status {
+		t.Helper()
+		return todayAcceptanceJSON[shape.Status](t, run(t, "shape", "status", "today", "--user", principal, "--json"))
+	}
+	const owner = "owner-a"
+	upstream := status(t, owner).Active
+	if upstream == "" {
+		t.Fatal("Today has no upstream revision")
+	}
+
+	cycle := func(t *testing.T, frontEnd string, call func(string, string) []byte) {
+		t.Helper()
+		c := todayAcceptanceJSON[shape.Candidate](t, call("wish", "Give Today a greeting from "+frontEnd))
+		if c.App != "today" || c.ID == "" || c.Status != shape.Ready || c.Rev == "" || c.BaseRev != upstream || c.Rev == upstream {
+			t.Fatalf("wish: %+v", c)
+		}
+		ledger := todayAcceptanceJSON[shape.Ledger](t, run(t, "shape", "ledger", "today", "--json", "--max-bytes=-1"))
+		attributed := false
+		for _, problem := range ledger.Problems {
+			for _, attempt := range problem.Attempts {
+				if attempt.Candidate == c.ID && slices.Contains(attempt.Clients, frontEnd) {
+					attributed = true
+				}
+			}
+		}
+		if !attributed {
+			t.Fatalf("wish %s missing client %s in ledger: %+v", c.ID, frontEnd, ledger)
+		}
+		p := todayAcceptanceJSON[struct{ Candidate shape.Candidate }](t, call("preview", c.ID))
+		if p.Candidate.Rev != c.Rev {
+			t.Fatalf("preview: %+v", p)
+		}
+		v := todayAcceptanceJSON[shape.Candidate](t, call("verify", c.ID))
+		if v.Status != shape.Verified || v.Verdict == nil || !v.Verdict.Pass {
+			t.Fatalf("verify: %+v", v)
+		}
+		call("approve", c.ID)
+		if got := status(t, owner).Active; got != c.Rev {
+			t.Fatalf("approved revision %q, want %q", got, c.Rev)
+		}
+		if frontEnd == "codex-cli" {
+			t.Run("per_user", func(t *testing.T) {
+				if got := status(t, "owner-b").Active; got != upstream {
+					t.Fatalf("second principal during activation: %q, want %q", got, upstream)
+				}
+			})
+		}
+		call("undo", "")
+		if got := status(t, owner).Active; got != upstream {
+			t.Fatalf("undo restored %q, want %q", got, upstream)
+		}
+	}
+	cli := func(t *testing.T, verb, operand string) []byte {
+		t.Helper()
+		args := []string{"shape", verb, "today", "--json"}
+		if operand != "" {
+			args = append(args, operand)
+		}
+		return run(t, args...)
+	}
+	for _, name := range []string{"codex-cli", "claude-cli"} {
+		t.Run("cli/front_end="+name+"/today", func(t *testing.T) {
+			t.Setenv(state.ClientEnv, name)
+			cycle(t, name, func(verb, operand string) []byte { return cli(t, verb, operand) })
+		})
+	}
+	t.Run("cli/yoke_src", func(t *testing.T) { t.Skip("G6 src target pending") })
+	for _, name := range []string{"duet", "dots"} {
+		t.Run("vendor/"+name+"/today", func(t *testing.T) {
+			ctx, connect := gatewayTypedServer(t)
+			t.Setenv("BASHY_HOME", a.bashyHome)
+			t.Setenv("BASHY_OFFLINE", "1")
+			t.Setenv("BASHY_SELF", f.bin)
+			t.Setenv("PATH", filepath.Dir(f.bin)+string(os.PathListSeparator)+os.Getenv("PATH"))
+			t.Chdir(work)
+			t.Setenv("BASHY_CLOUDBOX_URL", f.hub.URL())
+			t.Setenv("BASHY_FLEET_DIR", filepath.Join(a.home, "fleet"))
+			t.Setenv("BASHY_APPS_DIR", filepath.Join(a.home, "fleet", "apps"))
+			oldActor, oldLine := shapeAuthoredActor, siteHostOwnerLine
+			shapeAuthoredActor = func(string) (string, error) { return "fixture-agent", nil }
+			siteHostOwnerLine = func() string { return owner }
+			t.Cleanup(func() { shapeAuthoredActor, siteHostOwnerLine = oldActor, oldLine })
+			stubShapingAgent(t)
+			newShapingDelegate = todayReplay
+			cycle(t, name, func(verb, operand string) []byte {
+				t.Helper()
+				key := name + "-" + verb
+				client := connect(gatewayShapeCaller{tier: "owner", user: "owner@example.com", client: name, task: key, key: key})
+				args := map[string]any{"app": "today"}
+				if verb == "wish" {
+					args["request"] = operand
+				} else if operand != "" {
+					args["id"] = operand
+				}
+				res, err := client.CallTool(ctx, &mcpsdk.CallToolParams{Name: "shape_" + verb, Arguments: args})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if verb == "approve" || verb == "undo" {
+					if gate := mcpGatedDecode(t, res); gate.State != "gated" || !slices.Equal(gate.Effects, []string{"destroy"}) {
+						t.Fatalf("%s gate = %+v", verb, gate)
+					}
+					// The fake owner settles the gated operation on the host.
+					return cli(t, verb, operand)
+				}
+				if res.IsError {
+					t.Fatalf("%s: %s", verb, res.Content[0].(*mcpsdk.TextContent).Text)
+				}
+				raw, err := json.Marshal(res.StructuredContent)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return todayAcceptanceJSON[struct{ Result json.RawMessage }](t, raw).Result
+			})
+		})
+	}
+	t.Run("vendor/yoke_src_including_member_refusal", func(t *testing.T) { t.Skip("G6 src target pending") })
+	t.Run("intake/feedback", func(t *testing.T) {
+		const title = "Sort Today's requests"
+		file := func() string {
+			return strings.TrimSpace(string(run(t, "feedback", "request", title, "--app", "today")))
+		}
+		id := file()
+		if repeat := file(); id == "" || repeat != id {
+			t.Fatalf("feedback IDs %q and %q", id, repeat)
+		}
+		items, err := todo.AppStore(a.bashyHome, "today").List()
+		if err != nil || len(items) != 1 || items[0].ID != id || !strings.HasPrefix(items[0].Body, "seen 2 times,") {
+			t.Fatalf("feedback items: %+v (%v)", items, err)
+		}
+		cards := todayAcceptanceJSON[struct{ Approvals []struct{ Need *ask.Need } }](t, run(t, "approve", "list", "--json"))
+		for _, card := range cards.Approvals {
+			if n := card.Need; n != nil && n.Kind == ask.NeedTriage && n.App == "today" && slices.Contains(n.Refs, "todo:"+id) {
+				return
+			}
+		}
+		t.Fatalf("missing Today triage card for %s", id)
+	})
+	t.Run("intake/shape_feed", func(t *testing.T) {
+		path := filepath.Join(a.home, "feed.json")
+		f.write(path, []byte(`[{"number":17,"title":"Give the feed a greeting","author":"fixture"}]`))
+		run(t, "shape", "auto", "on")
+		run(t, "commands", "add", "shape-feed", "--set", "exec.0="+f.bin, "--set", "exec.1=--bashsharp", "--set", "exec.2="+filepath.Join(f.root, "examples", "shape-feed", "shape-feed.bsh"), "--set", "effects.0=read", "--set", "effects.1=write", "--set", "effects.2=exec", "--set", "effects.3=net")
+		out := run(t, "shape-feed", "today", "--source", "file:"+path, "--apply")
+		// Approval archives the candidate. Its feed todo retains the ID and revision.
+		items, err := todo.RepoStore(work).List()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, item := range items {
+			if item.Origin != "feed" || item.Title != "Give the feed a greeting" {
+				continue
+			}
+			if len(item.Shape) != 1 {
+				t.Fatalf("feed todo %s has changes %+v: %s", item.ID, item.Shape, out)
+			}
+			change := item.Shape[0]
+			if change.App != "today" || change.Candidate == "" || change.Version == upstream || change.Version != status(t, owner).Active {
+				t.Fatalf("feed todo %s linked to %+v: %s", item.ID, change, out)
+			}
+			return
+		}
+		t.Fatalf("missing todo for feed issue 17: %s", out)
+	})
+	t.Run("intake/watch", func(t *testing.T) {
+		data := filepath.Join(a.home, "watch.json")
+		rules := filepath.Join(a.home, "rules.json")
+		f.write(data, []byte(`[{"id":"a","body":"Watch morning"},{"id":"b","body":"Watch evening"}]`))
+		command, err := json.Marshal([]string{f.bin, "cat", data})
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.write(rules, []byte(fmt.Sprintf(`{"sources":[{"type":"poll","command":%s}],"rules":[{"type":"match"}],"sinks":[{"type":"intake","source":"watch-fixture","kind":"feature","signature":"{{.id}}","text":"{{.body}}","app":"today"}]}`, command)))
+		for pass := 1; pass <= 2; pass++ {
+			run(t, "watch", "-x", "--rules", rules, "--apply", "--until", "--timeout", "5s")
+			items, err := todo.AppStore(a.bashyHome, "today").List()
+			if err != nil {
+				t.Fatal(err)
+			}
+			var titles []string
+			for _, i := range items {
+				if i.Origin == "feedback:watch-fixture" {
+					titles = append(titles, i.Title)
+					if !strings.HasPrefix(i.Body, "seen 1 times,") {
+						t.Fatalf("pass %d: %s", pass, i.Body)
+					}
+				}
+			}
+			slices.Sort(titles)
+			if !slices.Equal(titles, []string{"Watch evening", "Watch morning"}) {
+				t.Fatalf("pass %d watch items: %v", pass, titles)
+			}
+		}
+	})
 }

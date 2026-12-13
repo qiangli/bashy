@@ -29,9 +29,23 @@ func todayAcceptanceJSON[T any](t *testing.T, raw []byte) T {
 	return value
 }
 
-func TestTodayAcceptance(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute)
-	defer cancel()
+type todayOwner struct {
+	home, bashyHome string
+	command         func(...string) *exec.Cmd
+	run             func(...string) []byte
+	runFor          func(*testing.T, ...string) []byte
+}
+
+type todaySandbox struct {
+	root, bin string
+	card      []byte
+	hub       *cloudboxfake.Fake
+	write     func(string, []byte)
+	newOwner  func(string, string) todayOwner
+}
+
+func newTodaySandbox(t *testing.T, ctx context.Context) todaySandbox {
+	t.Helper()
 	root, err := filepath.Abs(filepath.Join("..", ".."))
 	if err != nil {
 		t.Fatalf("resolve the Bashy checkout: %v. Rerun TestTodayAcceptance from the checkout", err)
@@ -69,13 +83,7 @@ func TestTodayAcceptance(t *testing.T) {
 			t.Fatalf("write the fixture: %v. Check the test temp directory", err)
 		}
 	}
-	type owner struct {
-		home, bashyHome string
-		command         func(...string) *exec.Cmd
-		run             func(...string) []byte
-		runFor          func(*testing.T, ...string) []byte
-	}
-	newOwner := func(principal, agent string) owner {
+	newOwner := func(principal, agent string) todayOwner {
 		t.Helper()
 		home := t.TempDir()
 		bashyHome := filepath.Join(home, ".bashy")
@@ -150,9 +158,17 @@ func TestTodayAcceptance(t *testing.T) {
 			"--set", "exec.0="+bin, "--set", "exec.1=--bashsharp",
 			"--set", "exec.2="+filepath.Join(root, "examples", "apps", "apps.bsh"),
 		)
-		return owner{home, bashyHome, command, run, runFor}
+		return todayOwner{home, bashyHome, command, run, runFor}
 	}
-	connect := func(t *testing.T, o owner, name string) *mcp.ClientSession {
+	return todaySandbox{root, bin, card, hub, write, newOwner}
+}
+
+func TestTodayAcceptance(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute)
+	defer cancel()
+	fixture := newTodaySandbox(t, ctx)
+
+	connect := func(t *testing.T, o todayOwner, name string) *mcp.ClientSession {
 		t.Helper()
 		var stderr bytes.Buffer
 		cmd := o.command("mcp", "serve", "--tools", "today")
@@ -201,8 +217,8 @@ func TestTodayAcceptance(t *testing.T) {
 		}
 		return ids
 	}
-	a := newOwner("owner-a", "duet")
-	b := newOwner("owner-b", "dots")
+	a := fixture.newOwner("owner-a", "duet")
+	b := fixture.newOwner("owner-b", "dots")
 
 	a.run("agent", "add", "duet", "--tool", "codex", "--model", "gpt5.6-sol")
 	a.run("agent", "add", "dots", "--tool", "codex", "--model", "gpt5.6-sol")
@@ -240,7 +256,7 @@ func TestTodayAcceptance(t *testing.T) {
 	}
 	git("init", "--bare", "--initial-branch=main", sink)
 	post := filepath.Join(a.home, "post.md")
-	write(post, []byte("Acceptance post body\n"))
+	fixture.write(post, []byte("Acceptance post body\n"))
 	a.run("feed", "sink", "add", "github", "fixture", sink)
 	a.run("feed", "post", post, "--headline", "Acceptance feed post", "--dek", "Acceptance feed summary", "--no-index")
 	git("clone", sink, copy)
@@ -254,7 +270,7 @@ func TestTodayAcceptance(t *testing.T) {
 			{"field":"publisher","value":"fixture.example.invalid","source":"https://fixture.example.invalid/","date":%[1]q},
 			{"field":"route","value":{"kind":"cli","address":"https://fixture.example.invalid/cli","requires":"bashy","access":"open"},"source":"https://fixture.example.invalid/","date":%[1]q}
 		]}]}`, today.Format(time.DateOnly), today.AddDate(0, 0, 30).Format(time.DateOnly))
-	write(filepath.Join(a.bashyHome, "apps", "catalog", "fixture.json"), []byte(catalog))
+	fixture.write(filepath.Join(a.bashyHome, "apps", "catalog", "fixture.json"), []byte(catalog))
 	type appAdd struct {
 		Status     string
 		ApprovalID string `json:"approval_id"`
@@ -291,7 +307,7 @@ func TestTodayAcceptance(t *testing.T) {
 				t.Fatal("the Today tool has no _meta.ui.resourceUri. Check bashy commands show today")
 			}
 			view, err := session.ReadResource(ctx, &mcp.ReadResourceParams{URI: uri})
-			if err != nil || len(view.Contents) != 1 || view.Contents[0].Text != string(card) {
+			if err != nil || len(view.Contents) != 1 || view.Contents[0].Text != string(fixture.card) {
 				t.Fatalf("Today did not serve its declared view: %v. Check bashy commands show today", err)
 			}
 			if got, _ := call(t, session); got != string(a.run("today")) {
@@ -329,7 +345,7 @@ func TestTodayAcceptance(t *testing.T) {
 		for _, profile := range []struct{ email, id, name string }{
 			{aEmail, aID, "Owner A"}, {bEmail, bID, "Owner B"},
 		} {
-			hub.SeedProfile(profile.email, social.Profile{
+			fixture.hub.SeedProfile(profile.email, social.Profile{
 				ID: profile.id, Visibility: social.VisibilityPublic,
 				Cards: map[string]social.Card{
 					"public": {DisplayName: profile.name, Emails: []string{profile.email}},
@@ -352,7 +368,7 @@ func TestTodayAcceptance(t *testing.T) {
 		a.runFor(t, "profile", "storage", "verify", "team", "--write", "--json")
 		b.runFor(t, "contacts", "sync")
 
-		assertMessage := func(o owner, raw []byte, want string) string {
+		assertMessage := func(o todayOwner, raw []byte, want string) string {
 			t.Helper()
 			p := todayAcceptanceJSON[page](t, raw)
 			for _, section := range p.Sections {
@@ -425,8 +441,8 @@ func TestTodayAcceptance(t *testing.T) {
 			t.Fatalf("B's Today feedback %q is missing from the app todo list: %s. Run bashy todo --app today list", id, list)
 		}
 		for _, name := range []string{"triage", "team-triage"} {
-			b.runFor(t, "commands", "add", name, "--set", "exec.0="+bin,
-				"--set", "exec.1=--bashsharp", "--set", "exec.2="+filepath.Join(root, "examples", name, name+".bsh"))
+			b.runFor(t, "commands", "add", name, "--set", "exec.0="+fixture.bin,
+				"--set", "exec.1=--bashsharp", "--set", "exec.2="+filepath.Join(fixture.root, "examples", name, name+".bsh"))
 		}
 		b.runFor(t, "approve", "rules", "init", "today")
 		decision := b.runFor(t, "triage", "--from", "feedback:today", "--dry-run")
