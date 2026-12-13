@@ -561,15 +561,15 @@ source_root=$(CDPATH= cd -P "$source_root" && pwd) || fail "no source root $sour
 [[ $repo == "$source_root"/* ]] || fail "the checkout $repo is not inside the source root $source_root"
 rel=${repo#"$source_root"/}
 arch=${GATE_ARCH:-amd64}
-case $(uname -s) in
+case $("$BASHY" uname -s) in
   Linux) host_os=linux ;;
   Darwin) host_os=darwin ;;
-  *) fail "unsupported gate host $(uname -s): the contained gate runs on Linux" ;;
+  *) fail "unsupported gate host $("$BASHY" uname -s): the contained gate runs on Linux" ;;
 esac
-case $(uname -m) in
+case $("$BASHY" uname -m) in
   x86_64|amd64) host_arch=amd64 ;;
   aarch64|arm64) host_arch=arm64 ;;
-  *) fail "unsupported gate host architecture $(uname -m)" ;;
+  *) fail "unsupported gate host architecture $("$BASHY" uname -m)" ;;
 esac
 out=$source_root/gate-out
 mkdir -p "$out"
