@@ -31,18 +31,18 @@ const mcpGatewayApp = "bashy-mcp"
 
 type gatewayShapeAppInput struct {
 	Host string `json:"host,omitempty" jsonschema:"the host the app runs on; the gateway routes on it"`
-	App  string `json:"app" jsonschema:"shaped app name"`
+	App  string `json:"app" jsonschema:"shaped app name or owner-only src/ checkout selector"`
 }
 
 type gatewayShapeIDInput struct {
 	Host string `json:"host,omitempty" jsonschema:"the host the app runs on; the gateway routes on it"`
-	App  string `json:"app" jsonschema:"shaped app name"`
-	ID   string `json:"id" jsonschema:"candidate id"`
+	App  string `json:"app" jsonschema:"shaped app name or owner-only src/ checkout selector"`
+	ID   string `json:"id" jsonschema:"candidate or local source PR id"`
 }
 
 type gatewayShapeWishInput struct {
 	Host    string `json:"host,omitempty" jsonschema:"the host the app runs on; the gateway routes on it"`
-	App     string `json:"app" jsonschema:"shaped app name"`
+	App     string `json:"app" jsonschema:"shaped app name or owner-only src/ checkout selector"`
 	Request string `json:"request" jsonschema:"what to change, in words"`
 	Page    string `json:"page,omitempty" jsonschema:"page path the wish is about"`
 	Element string `json:"element,omitempty" jsonschema:"element context, e.g. 'section=ID revision=REV'"`
@@ -70,6 +70,12 @@ func gatewayShapeApp(app string) (string, error) {
 	app = strings.TrimSpace(app)
 	if app == "" {
 		return "", errors.New("app is required")
+	}
+	if selector, source := strings.CutPrefix(app, shapeSrcPrefix); source {
+		if selector == "" {
+			return "", errors.New("src/ requires a checkout selector, for example src/yoke")
+		}
+		return app, nil
 	}
 	if app == "." || app == ".." || strings.ContainsAny(app, "/\\") {
 		return "", errors.New("app must be one path segment")
@@ -123,22 +129,40 @@ func registerGatewayShapeTools(ctx context.Context, srv *mcpsdk.Server) {
 		if err != nil {
 			return nil, siteShapeOutput{}, fmt.Errorf("%s: %w", tool.Name, err)
 		}
+		s := gatewayShapeSite(ctx, app)
+		source := strings.HasPrefix(app, shapeSrcPrefix)
 		// A member's approve on this route only ever files a request on the
 		// owner's queue. Decided before the gated check, so it holds even if
 		// the tool's effect list changes.
-		if tool.Name == "shape_approve" && gatewayShapeSite(ctx, app).caller(requestHeader(req)).Tier == siteTierMember {
+		if tool.Name == "shape_approve" && !source && s.caller(requestHeader(req)).Tier == siteTierMember {
 			r.Verb = "request-approve"
-			return gatewayShapeSite(ctx, app).shape(callCtx, req, tool.Name, r)
+			return s.shape(callCtx, req, tool.Name, r)
 		}
 		if len(tool.Gated) > 0 {
+			if source {
+				if err := s.allowShape(s.caller(requestHeader(req)), tool.Name); err != nil {
+					return nil, siteShapeOutput{}, err
+				}
+			}
 			return nil, siteShapeOutput{}, fmt.Errorf("gated: effects %s need pull-route approval; not executed", strings.Join(tool.Gated, ","))
 		}
 		r.Verb = tool.Sub
-		return gatewayShapeSite(ctx, app).shape(callCtx, req, tool.Name, r)
+		return s.shape(callCtx, req, tool.Name, r)
 	}
 	for _, tool := range atlas.TypedTools() {
 		tool := tool
 		def := &mcpsdk.Tool{Name: tool.Name, Description: tool.Doc}
+		if tool.Sub != "autonomy" {
+			def.Description += " For managed source checkouts (owner only), use src/yoke, src/github.com/qiangli/yoke or src/local/NAME as app. Use the local PR ID where an id is required."
+			switch tool.Sub {
+			case "wish":
+				def.Description += " A source wish opens a local PR and records the repository gate result."
+			case "approve":
+				def.Description += " Source approval merges the PR through the src merge gates."
+			case "undo":
+				def.Description += " For source, undo closes the latest open shape proposal for the checkout."
+			}
+		}
 		if !slicesContainAny(tool.Effects, atlas.EffWrite, atlas.EffDestroy, atlas.EffSpend, atlas.EffPersist) {
 			def.Annotations = &mcpsdk.ToolAnnotations{ReadOnlyHint: true}
 		}

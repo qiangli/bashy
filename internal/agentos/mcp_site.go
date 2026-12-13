@@ -182,6 +182,15 @@ func (s *siteMCP) allowRead(c siteCaller, tool string) error {
 }
 
 func (s *siteMCP) allowShape(c siteCaller, tool string) error {
+	if strings.HasPrefix(s.app, shapeSrcPrefix) {
+		if c.Tier != siteTierOwner {
+			return siteRefusal(c, tool, "managed source checkouts require the host owner tier. Ask the host owner to run this operation")
+		}
+		if s.stamp != mcpGatewayApp {
+			return fmt.Errorf("%s: use the typed host gateway or local CLI for managed source checkouts", tool)
+		}
+		return nil
+	}
 	if c.Tier != siteTierOwner && c.Tier != siteTierMember {
 		return siteRefusal(c, tool, "owner tier required")
 	}
@@ -1028,7 +1037,7 @@ func (s *siteMCP) shape(ctx context.Context, req *mcpsdk.CallToolRequest, tool s
 		}
 		r.Owner = c.Principal
 	}
-	if s.outpost && tool == "shape_preview" {
+	if s.outpost && tool == "shape_preview" && !strings.HasPrefix(s.app, shapeSrcPrefix) {
 		// A remote caller is never handed the loopback console address:
 		// the preview lives under the app's own outpost mount.
 		r.PreviewAppRoute = true

@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/qiangli/yoke/pkg/bus"
+	"github.com/qiangli/yoke/pkg/coopauth"
 	"github.com/qiangli/yoke/pkg/shape"
 	"github.com/qiangli/yoke/pkg/webconsole"
 	"github.com/spf13/cobra"
@@ -75,7 +76,7 @@ func bashyShapeCmd() *cobra.Command {
 		min, max         int
 	}{
 		{"status", "status APP", "Inspect the active version and candidates", 1, 1},
-		{"wish", "wish APP [REQUEST]", "Generate a candidate or import with --from", 1, 2},
+		{"wish", "wish TARGET [REQUEST]", "Shape an app (or import with --from), or open a local PR for src/SELECTOR such as src/yoke", 1, 2},
 		{"show", "show APP ID", "Inspect a candidate", 2, 2},
 		{"diff", "diff APP ID", "Show the candidate patch", 2, 2},
 		{"verify", "verify APP ID", "Run the trusted verifier", 2, 2},
@@ -155,9 +156,11 @@ func bashyShapeCmd() *cobra.Command {
 			if spec.verb == "ledger" {
 				r.ID, r.MaxBytes = base, maxBytes
 			}
-			if r.App == "." || r.App == ".." || strings.ContainsAny(r.App, "/\\") {
-				return errors.New("shape: app must be one path segment")
+			target, err := gatewayShapeApp(r.App)
+			if err != nil {
+				return fmt.Errorf("shape: %w", err)
 			}
+			r.App = target
 			if len(args) > 1 {
 				if r.Verb == "wish" || r.Verb == "incident" {
 					r.Request = args[1]
@@ -196,6 +199,9 @@ func bashyShapeCmd() *cobra.Command {
 				if r.User == "" {
 					r.User = strings.TrimSpace(os.Getenv("BASHY_PRINCIPAL"))
 				}
+				if r.User == "" && strings.HasPrefix(r.App, shapeSrcPrefix) {
+					r.User = coopauth.SystemUser()
+				}
 				if r.User == "" {
 					return errors.New("shape: needs --user or BASHY_PRINCIPAL")
 				}
@@ -211,7 +217,7 @@ func bashyShapeCmd() *cobra.Command {
 					return outErr
 				}
 			}
-			if err == nil && spec.verb == "status" && !o.JSON && o.Remote == "" {
+			if err == nil && spec.verb == "status" && !o.JSON && o.Remote == "" && !strings.HasPrefix(r.App, shapeSrcPrefix) {
 				fmt.Fprintln(c.OutOrStdout(), shapePromotionStatusLine(c.Context(), r.App))
 			}
 			return err
