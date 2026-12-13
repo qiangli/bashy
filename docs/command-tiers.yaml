@@ -1,31 +1,30 @@
-# Command tiers: which bashy commands are the core every install must run,
-# offline included, and which are optional (built or fetched on demand).
-# Owner, 2026-12-13: "the minimum bashy core/foundation: bash, bash#, required
-# posix coreutils, minimum builtin yoke required commands e.g model, tool,
-# agent, command/resource CRUD. then every thing else could 'optional', i.e.:
-# commands in toolchain/ optional/ examples/ etc."
+# Command tiers: the core every bashy install runs, offline included, and the
+# optional commands around it.
 #
-# scripts/airgap-container-smoke.sh reads core.verbs: a core verb that cannot
-# run in the offline image fails the gate; an optional verb whose adapter
-# cannot be built offline is reported as optional, not as a failure.
+# Owner, 2026-12-13: the core stays lean and stable, not affected by the
+# changing features of the Yoke module. Core is the shell, its builtins and the
+# required POSIX coreutils. Every other command is OPTIONAL, at a level, and
+# could be replaced in future by a different set of tools. Nothing optional is
+# moved back into the binary.
+#
+# Levels are data only. scripts/airgap-container-smoke.sh reads them: a core
+# row must work in the offline image; an optional command whose adapter cannot
+# be built offline (the image has no source and no Go) is reported as
+# 'optional (Ln)', not as a failure.
 # Inventory: bashy commands --all --json (user-registered commands excluded).
-# Decision record for on-demand commands: docs/decision-thin-core-command-delivery.md.
+# On-demand delivery: docs/decision-thin-core-command-delivery.md.
 core:
   shell: [bash, posix, bashsharp]   # bash 5.3, --posix, Bash#
   builtins: all                     # every bash builtin
-  coreutils: posix-mandatory        # the 102 mandatory POSIX utilities (docs/posix-command-coverage.md); all in-process coreutils run offline
-  # Run and manage bashy itself: inference backends, agentic tools, agents,
-  # the command registry and its mappings, the binary's own lifecycle, and the
-  # agent entry point (CLI base, MCP free).
-  verbs: [adapter, agent, agents, commands, doctor, install-agent, mcp, model, models, self, tool, tools, upgrade]
+  coreutils: posix-mandatory        # the 102 mandatory POSIX utilities (docs/posix-command-coverage.md)
 optional:
-  # Unsure, kept optional until the owner confirms: resource(s) reports host
-  # utilization (not resource CRUD); secret(s) needs the vault over the
-  # network; the rest are workplace verbs beyond running bashy itself.
-  unsure: [capability, claim, kb, resource, resources, secret, secrets, shape, skill, skills, src, todo, token, tokens]
-  yoke: [account, acp, adapt, ask, chat, coach, contacts, dag, delegate, desktop, files, fleet, foreman, gate, group, handoff, herald, inbox, infra, journey, judge, llm, login, mb, meet, member, mirror, mod, offer, outpost, pair, paired-host, peer, profile, reproduce, resume, satellite, schedule, sdlc, share, sota, sprint, stats, suite, superadmin, supervise, tessaro, weave, web]              # workplace verbs, Go adapters built from source on first use
-  compiled: [activity, app, approve, audit, autopilot, awd, bootstrap, bus, check, command, conform, connect, context, craft, define, dhnt, director, docker, explain, feed, feedback, force-agent-shell, full, genie, git, inspect, instance, invoke, issue, knowledge-transfer, lexicon, limit, linux, memory, messages, notify, oci, ollama, osvscanner, out, people, person, ping, posix-gate, providers, proxy, release, run, sandbox, search, selftest, service, sphere, supervisor, supervisord, team, tmpl, transpile, verify, vuln, whois, ycode]         # compiled into the binary but beyond the core; run offline where they need no network
-  toolchain: [cargo, clang, cmake, curl, git-scm, go, mise, node, npm, npx, pip, pnpm, pwsh, python, rust, rustc, rustup, uv, yarn, zig]         # language toolchains, provisioned on demand
-  optional: [act, act-runner, aws, az, doctl, gam, gcloud, gh, gitea, glab, govulncheck, grype, gws, helm, karmadactl, kcat, kopia, kubectl, loom, m365, mongosh, mosquitto, osv-scanner, otel, podman, psql, rabbitmqadmin, rclone, rg, seaweedfs, sf, slack, snow, stripe, tofu, twilio, valkey-cli, zot]          # third-party CLIs, provisioned on demand
-  examples: [agentic, dks, transcribe]         # example apps and commands
-  custom: []                     # the person's own commands
+  # Level 1, foundation: running and managing bashy itself (inference
+  # backends, agentic tools, agents, the command registry and its mappings,
+  # the binary's own lifecycle, the agent entry point).
+  level1: [adapter, agent, agents, commands, doctor, install-agent, mcp, model, models, self, tool, tools, upgrade]
+  # Level 2, workplace: agent work and collaboration.
+  level2: [account, acp, adapt, approve, ask, audit, autopilot, bus, capability, chat, claim, coach, contacts, context, dag, delegate, desktop, director, feed, feedback, files, fleet, foreman, gate, genie, group, handoff, herald, inbox, infra, issue, journey, judge, kb, knowledge-transfer, llm, login, mb, meet, member, memory, messages, mirror, mod, notify, offer, outpost, pair, paired-host, peer, people, person, profile, reproduce, resource, resume, run, satellite, schedule, sdlc, search, secret, secrets, shape, share, skill, skills, sota, sprint, src, stats, suite, superadmin, supervise, supervisor, team, tessaro, tmpl, todo, token, tokens, verify, weave, web]
+  # Level 3: everything else (a verb listed nowhere is level 3), including language toolchains (toolchain/),
+  # third-party CLIs (optional/), examples (examples/) and the person's own
+  # commands (custom/).
+  level3: [act, act-runner, activity, agentic, app, awd, aws, az, bootstrap, cargo, check, clang, cmake, command, conform, connect, craft, curl, define, dhnt, dks, docker, doctl, explain, force-agent-shell, full, gam, gcloud, gh, git, git-scm, gitea, glab, go, govulncheck, grype, gws, helm, inspect, instance, invoke, karmadactl, kcat, kopia, kubectl, lexicon, limit, linux, loom, m365, mise, mongosh, mosquitto, node, npm, npx, oci, ollama, osv-scanner, osvscanner, otel, out, ping, pip, pnpm, podman, posix-gate, providers, proxy, psql, pwsh, python, rabbitmqadmin, rclone, release, resources, rg, rust, rustc, rustup, sandbox, seaweedfs, selftest, service, sf, slack, snow, sphere, stripe, supervisord, tofu, transcribe, transpile, twilio, uv, valkey-cli, vuln, whois, yarn, ycode, zig, zot]
