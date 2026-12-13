@@ -12,6 +12,7 @@ import (
 	"github.com/qiangli/bashy/internal/tmpl"
 	_ "github.com/qiangli/coreutils/cmds/all"
 	"github.com/qiangli/yoke/pkg/fleet"
+	"github.com/qiangli/yoke/pkg/shape"
 	"github.com/qiangli/yoke/pkg/testenv"
 )
 
@@ -85,6 +86,11 @@ func TestMain(m *testing.M) {
 	if os.Getenv("BASHY_TEST_SHAPING_CLI") == "1" && len(os.Args) > 1 && (os.Args[1] == "shape" || os.Args[1] == "todo") {
 		preferredShapingAgent = func() string { return "fixture:replay" }
 		newShapingDelegate = todayReplay
+		if len(os.Args) > 3 && strings.HasPrefix(os.Args[3], shapeSrcPrefix) {
+			newShapingDelegate = func(agent string) shape.Delegator {
+				return stubShapingDelegate{agent: agent, includeTask: true}
+			}
+		}
 		Dispatch()
 		os.Exit(127)
 	}

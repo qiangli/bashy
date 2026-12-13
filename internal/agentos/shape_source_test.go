@@ -17,6 +17,34 @@ import (
 	"github.com/qiangli/yoke/pkg/weave"
 )
 
+func seedShapeYoke(t *testing.T, home string) (string, string) {
+	t.Helper()
+	return seedSrcRepo(t, home, "github.com/qiangli/yoke", map[string]string{
+		"README.md":        "seeded source checkout\n",
+		".bashy/gate":      "grep -q 'Hello, Shaping!' public/index.html\necho fixture-gate-ran\n",
+		"contract.bsh":     "@effects(\"read\")\n",
+		"checks/smoke.bsh": "test -f README.md\ngrep -q 'Hello, Shaping!' public/index.html\n",
+	})
+}
+
+func decodeSourceResult(t *testing.T, res *mcpsdk.CallToolResult, dst any) {
+	t.Helper()
+	if res.IsError {
+		t.Fatalf("source tool refused: %v", res.Content[0].(*mcpsdk.TextContent).Text)
+	}
+	data, err := json.Marshal(res.StructuredContent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out struct{ Result json.RawMessage }
+	if err := json.Unmarshal(data, &out); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(out.Result, dst); err != nil {
+		t.Fatalf("result %s: %v", data, err)
+	}
+}
+
 func TestGatewayShapeSourceProposal(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("fixture uses POSIX shell gates")
@@ -34,12 +62,7 @@ func TestGatewayShapeSourceProposal(t *testing.T) {
 
 	const selector = "github.com/qiangli/yoke"
 	const target = "src/" + selector
-	dir, base := seedSrcRepo(t, home, selector, map[string]string{
-		"README.md":        "seeded source checkout\n",
-		".bashy/gate":      "grep -q 'Hello, Shaping!' public/index.html\necho fixture-gate-ran\n",
-		"contract.bsh":     "@effects(\"read\")\n",
-		"checks/smoke.bsh": "test -f README.md\ngrep -q 'Hello, Shaping!' public/index.html\n",
-	})
+	dir, base := seedShapeYoke(t, home)
 	localDir, localBase := seedSrcRepo(t, home, "local/yoke", map[string]string{
 		"README.md": "another checkout\n",
 		"Makefile":  "test:\n\tgrep -q 'Hello, Shaping!' public/index.html\n\t@echo fixture-make-gate-ran\n",
@@ -54,23 +77,6 @@ func TestGatewayShapeSourceProposal(t *testing.T) {
 			t.Fatal(err)
 		}
 		return res
-	}
-	result := func(res *mcpsdk.CallToolResult, dst any) {
-		t.Helper()
-		if res.IsError {
-			t.Fatalf("source tool refused: %v", res.Content[0].(*mcpsdk.TextContent).Text)
-		}
-		data, err := json.Marshal(res.StructuredContent)
-		if err != nil {
-			t.Fatal(err)
-		}
-		var out struct{ Result json.RawMessage }
-		if err := json.Unmarshal(data, &out); err != nil {
-			t.Fatal(err)
-		}
-		if err := json.Unmarshal(out.Result, dst); err != nil {
-			t.Fatalf("result %s: %v", data, err)
-		}
 	}
 	cli := func(dst any, args ...string) {
 		t.Helper()
@@ -117,11 +123,11 @@ func TestGatewayShapeSourceProposal(t *testing.T) {
 	}
 
 	var proposal, preview src.PR
-	result(call("owner", "shape_wish", wish), &proposal)
+	decodeSourceResult(t, call("owner", "shape_wish", wish), &proposal)
 	checkProposal(proposal, selector)
 	// Use the short name against the PR filed under the full selector.
 	idArgs := map[string]any{"app": "src/yoke", "id": proposal.ID}
-	result(call("owner", "shape_preview", idArgs), &preview)
+	decodeSourceResult(t, call("owner", "shape_preview", idArgs), &preview)
 	if preview.ID != proposal.ID || preview.HeadSHA != proposal.HeadSHA || preview.TestResult != "pass" {
 		t.Fatalf("preview = %+v", preview)
 	}
@@ -131,12 +137,12 @@ func TestGatewayShapeSourceProposal(t *testing.T) {
 		t.Fatalf("preview on the wrong checkout: %+v, %v", wrong, err)
 	}
 	var diff string
-	result(call("owner", "shape_diff", idArgs), &diff)
+	decodeSourceResult(t, call("owner", "shape_diff", idArgs), &diff)
 	if !strings.Contains(diff, "+Hello, Shaping!") {
 		t.Fatalf("diff = %q", diff)
 	}
 	var proof struct{ Verdict string }
-	result(call("owner", "shape_verify", idArgs), &proof)
+	decodeSourceResult(t, call("owner", "shape_verify", idArgs), &proof)
 	if proof.Verdict != "pass" {
 		t.Fatalf("verify = %+v", proof)
 	}

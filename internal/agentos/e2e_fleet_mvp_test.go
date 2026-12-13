@@ -15,10 +15,12 @@ import (
 
 	gogit "github.com/go-git/go-git/v5"
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
+	ygit "github.com/qiangli/yoke/git"
 	"github.com/qiangli/yoke/pkg/ask"
 	"github.com/qiangli/yoke/pkg/meet"
 	"github.com/qiangli/yoke/pkg/shape"
 	"github.com/qiangli/yoke/pkg/shape/state"
+	"github.com/qiangli/yoke/pkg/src"
 	"github.com/qiangli/yoke/pkg/todo"
 )
 
@@ -285,7 +287,37 @@ func TestShapingMVPE2E(t *testing.T) {
 			cycle(t, name, func(verb, operand string) []byte { return cli(t, verb, operand) })
 		})
 	}
-	t.Run("cli/yoke_src", func(t *testing.T) { t.Skip("G6 src target pending") })
+	const target = "src/yoke"
+	t.Run("cli/yoke_src", func(t *testing.T) {
+		t.Setenv(state.ClientEnv, "codex-cli")
+		dir, base := seedShapeYoke(t, a.bashyHome)
+		call := func(verb string, args ...string) []byte {
+			t.Helper()
+			return run(t, append([]string{"shape", verb, target, "--json"}, args...)...)
+		}
+		pr := todayAcceptanceJSON[src.PR](t, call("wish", "Add a greeting"))
+		if pr.ID == "" || pr.State != src.PRStateOpen || pr.TestResult != "pass" || !strings.Contains(pr.TestOutput, "fixture-gate-ran") {
+			t.Fatalf("wish = %+v", pr)
+		}
+		if open := todayAcceptanceJSON[[]src.PR](t, call("status")); len(open) != 1 || open[0].ID != pr.ID {
+			t.Fatalf("open proposals = %+v", open)
+		}
+		if proof := todayAcceptanceJSON[struct{ Verdict string }](t, call("verify", pr.ID)); proof.Verdict != "pass" {
+			t.Fatalf("verify = %+v", proof)
+		}
+		merged := todayAcceptanceJSON[src.PR](t, call("approve", pr.ID))
+		if head, err := ygit.ResolveCommit(dir, "local"); err != nil || head == base || head != pr.HeadSHA || merged.State != src.PRStateMerged || merged.MergedSHA != head {
+			t.Fatalf("approve = %+v, local = %s (%v)", merged, head, err)
+		}
+		fresh := todayAcceptanceJSON[src.PR](t, call("wish", "Extend the greeting"))
+		closed := todayAcceptanceJSON[src.PR](t, call("undo"))
+		if fresh.ID == pr.ID || fresh.State != src.PRStateOpen || closed.ID != fresh.ID || closed.State != src.PRStateClosed {
+			t.Fatalf("undo = %+v for fresh proposal %+v", closed, fresh)
+		}
+		if open := todayAcceptanceJSON[[]src.PR](t, call("status")); len(open) != 0 {
+			t.Fatalf("open after undo = %+v", open)
+		}
+	})
 	for _, name := range []string{"duet", "dots"} {
 		t.Run("vendor/"+name+"/today", func(t *testing.T) {
 			ctx, connect := gatewayTypedServer(t)
@@ -335,7 +367,39 @@ func TestShapingMVPE2E(t *testing.T) {
 			})
 		})
 	}
-	t.Run("vendor/yoke_src_including_member_refusal", func(t *testing.T) { t.Skip("G6 src target pending") })
+	t.Run("vendor/yoke_src_including_member_refusal", func(t *testing.T) {
+		ctx, connect := gatewayTypedServer(t)
+		seedShapeYoke(t, src.Home())
+		t.Setenv("BASHY_GATE", "")
+		t.Setenv("BASHY_PRINCIPAL", "owner@example.com")
+		oldActor := shapeAuthoredActor
+		shapeAuthoredActor = func(string) (string, error) { return "fixture-agent", nil }
+		t.Cleanup(func() { shapeAuthoredActor = oldActor })
+		stubShapingAgent(t)
+		call := func(name, tier, tool string, args map[string]any) *mcpsdk.CallToolResult {
+			t.Helper()
+			key := name + "-" + tier + "-" + tool
+			client := connect(gatewayShapeCaller{tier: tier, user: tier + "@example.com", client: name, task: key, key: key})
+			res, err := client.CallTool(ctx, &mcpsdk.CallToolParams{Name: tool, Arguments: args})
+			if err != nil {
+				t.Fatal(err)
+			}
+			return res
+		}
+		wish := map[string]any{"app": target, "request": "Add a greeting"}
+		for _, name := range []string{"Duet", "Dots"} {
+			var pr, preview src.PR
+			decodeSourceResult(t, call(name, "owner", "shape_wish", wish), &pr)
+			decodeSourceResult(t, call(name, "owner", "shape_preview", map[string]any{"app": target, "id": pr.ID}), &preview)
+			if pr.ID == "" || pr.State != src.PRStateOpen || preview.ID != pr.ID || preview.HeadSHA != pr.HeadSHA || preview.TestResult != "pass" {
+				t.Fatalf("%s wish = %+v, preview = %+v", name, pr, preview)
+			}
+		}
+		res := call("Dots", "member", "shape_wish", wish)
+		if msg := res.Content[0].(*mcpsdk.TextContent).Text; !res.IsError || !strings.Contains(msg, "require the host owner tier") || !strings.Contains(msg, "Ask the host owner") {
+			t.Fatalf("member wish = %s", msg)
+		}
+	})
 	t.Run("intake/feedback", func(t *testing.T) {
 		const title = "Sort Today's requests"
 		file := func() string {
