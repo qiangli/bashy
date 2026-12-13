@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -26,6 +27,7 @@ import (
 	"github.com/qiangli/yoke/pkg/atlas"
 	"github.com/qiangli/yoke/pkg/sdlc"
 	"github.com/qiangli/yoke/pkg/shape"
+	"github.com/qiangli/yoke/pkg/shape/evidence"
 	"github.com/qiangli/yoke/pkg/src"
 )
 
@@ -260,7 +262,7 @@ func mustTree(t *testing.T, c *object.Commit) *object.Tree {
 }
 
 // selfShapeUpstream makes the bare upstream (the seed a src fetch clones)
-// with one commit carrying the repository's own gate.
+// with one commit carrying bashy's shipped shaping checks and a fixture gate.
 func selfShapeUpstream(t *testing.T, bare string) string {
 	t.Helper()
 	work := t.TempDir()
@@ -268,12 +270,21 @@ func selfShapeUpstream(t *testing.T, bare string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	writeSrcFiles(t, work, map[string]string{
-		"README.md":        "bashy, standing in\n",
-		".bashy/gate":      "grep -q 'Hello, Shaping!' public/index.html\necho fixture-gate-ran\n",
-		"contract.bsh":     "@effects(\"read\")\n",
-		"checks/smoke.bsh": "test -f README.md\ngrep -q 'Hello, Shaping!' public/index.html\n",
-	})
+	files := map[string]string{
+		"README.md":                 "bashy, standing in\n",
+		".bashy/gate":               "grep -q 'Hello, Shaping!' public/index.html\necho fixture-gate-ran\n",
+		"go.mod":                    "module example.com/bashy\n\ngo 1.23.0\n",
+		"cmd/bashy/main.go":         "package main\nfunc main() {}\n",
+		"internal/agentos/agent.go": "package agentos\n",
+	}
+	for _, name := range []string{"contract.bsh", "checks/build.bsh"} {
+		body, err := os.ReadFile(filepath.Join("..", "..", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		files[name] = string(body)
+	}
+	writeSrcFiles(t, work, files)
 	wt, err := repo.Worktree()
 	if err != nil {
 		t.Fatal(err)
@@ -336,7 +347,20 @@ func TestSelfShapingE2E(t *testing.T) {
 	home := src.Home()
 	t.Setenv("BASHY_GATE", "")
 	t.Setenv("BASHY_PRINCIPAL", "") // src targets: the host owner (CLI-resolved user) is the principal on every leg (742a032c)
-	t.Setenv("BASHY_SHAPE_RUNNER", "/bin/sh")
+	// Use the test toolchain for the fixture module through the same
+	// interpreter entry points the shipped check uses.
+	runner := filepath.Join(t.TempDir(), "bashy")
+	script := `#!/bin/sh
+if [ "$1" = go ]; then
+	shift
+	exec ` + shellQuote(filepath.Join(runtime.GOROOT(), "bin", "go")) + ` "$@"
+fi
+exec /bin/sh -c 'BASH=$0; . "$1"' "$0" "$1"
+`
+	if err := os.WriteFile(runner, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("BASHY_SHAPE_RUNNER", runner)
 	t.Setenv("GOPROXY", "off")
 	t.Setenv("GH_TOKEN", "fixture-token")
 	t.Setenv("GITHUB_TOKEN", "")
@@ -438,10 +462,22 @@ func TestSelfShapingE2E(t *testing.T) {
 	if preview.HeadSHA != proposal.HeadSHA || !strings.Contains(diff, "+Hello, Shaping!") {
 		t.Fatalf("preview = %+v, diff = %q", preview, diff)
 	}
-	var proof struct{ Verdict string }
-	decodeSourceResult(t, call("owner", "shape_verify", idArgs), &proof)
-	if proof.Verdict != "pass" {
+	var proof evidence.Record
+	verified := call("owner", "shape_verify", idArgs)
+	if verified.IsError {
+		record, err := evidence.Read(home, proposal.HeadSHA)
+		t.Logf("verification evidence: %+v, %v", record, err)
+	}
+	decodeSourceResult(t, verified, &proof)
+	if proof.Verdict != evidence.VerdictPass {
 		t.Fatalf("verify = %+v", proof)
+	}
+	var cliProof evidence.Record
+	mustCLI(&cliProof, "verify", target, proposal.ID)
+	if !slices.ContainsFunc(cliProof.Checks, func(check evidence.CheckResult) bool {
+		return check.Name == "checks/build.bsh" && check.Status == evidence.StatusPass
+	}) {
+		t.Fatalf("shipped build check did not pass: %+v", cliProof)
 	}
 	// Approval from the chat is consent-gated: the gateway records it and
 	// the approval conductor runs the exact CLI line.

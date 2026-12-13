@@ -1,0 +1,12 @@
+# Required check for each candidate. Full test suites run at the merge gate.
+set -eu
+# Go ignores a go.mod at TMPDIR, which the verifier sets to the clone root.
+# Move HOME and TMPDIR into a dot directory and reuse the trusted interpreter.
+scratch="$(mktemp -d "$PWD/.check.XXXXXX")"
+trap 'rm -rf "$scratch"' EXIT
+mkdir "$scratch/bin"
+ln -s "$BASH" "$scratch/bin/bashy"
+export HOME="$scratch" TMPDIR="$scratch" PATH="$scratch/bin:$PATH" GOWORK=off
+export BASHY_ADAPTER_INPROC=1
+bashy go build -o "$scratch/" ./cmd/bashy
+bashy go vet ./internal/agentos/...

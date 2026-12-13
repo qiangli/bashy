@@ -1,0 +1,4 @@
+# Shaping contract for the bashy source checkout.
+# The required check builds and vets Go code in the isolated clone.
+# Network access allows Go module downloads into the scratch HOME.
+@effects("read,write,exec,net")
