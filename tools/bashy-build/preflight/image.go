@@ -111,7 +111,6 @@ esac
 	}
 	for _, item := range []struct{ label, body, version string }{
 		{"Go", "/usr/local/go/bin/go version", "go" + lock["go_version"]},
-		{"Python", `/opt/python/bin/python3 -c 'import json, hashlib, gzip, tarfile, zipfile, subprocess, concurrent.futures, platform; print(platform.python_version())'`, lock["python_version"]},
 		{"Zig", "/opt/zig/zig version", lock["zig_version"]},
 	} {
 		item := item
@@ -246,9 +245,11 @@ func (c config) modules(r *report, sources []sourcePin) []string {
 		if c.mode == "dist" {
 			switch src.role {
 			case "bashy":
-				// build-bashy-artifact.sh runs this separate module. elfaudit
+				// build-bashy-artifact.sh runs releaseeligibility and dist.sh
+				// runs the release driver, each a separate module. elfaudit
 				// and pkglist are packages in the main module.
 				dirs[filepath.Join(root, "tools", "releaseeligibility")] = true
+				dirs[filepath.Join(root, filepath.FromSlash(releaseTool))] = true
 				dirs[filepath.Join(root, "yoke")] = true // native meet SPA smoke
 			case "bash":
 				dirs[filepath.Join(root, "cmd")] = true
@@ -301,7 +302,8 @@ go=/usr/local/go/bin/go
 if [ -x /tmp/bashy-preflight-go/go/bin/go ]; then go=/tmp/bashy-preflight-go/go/bin/go; fi
 `
 
-var nfpmPin = regexp.MustCompile(`(?m)^NFPM_VERSION\s*=\s*"(v[0-9]+\.[0-9]+\.[0-9]+)"`)
+// The dist driver's pin: `const NfpmVersion = "v2.47.0"` (alone or in a block).
+var nfpmPin = regexp.MustCompile(`(?m)^(?:const\s+|var\s+|\s+)NfpmVersion\s*=\s*"(v[0-9]+\.[0-9]+\.[0-9]+)"`)
 
 func (c config) distProbes(r *report, sources []sourcePin) []probe {
 	var platforms struct {
@@ -331,6 +333,7 @@ func (c config) distProbes(r *report, sources []sourcePin) []probe {
 			for _, tool := range []struct{ dir, args string }{
 				{dir, "./tools/elfaudit ./tools/pkglist"},
 				{dir + "/tools/releaseeligibility", "."},
+				{dir + "/" + releaseTool, "."}, // the dist driver itself (go-tool.sh)
 				{dir + "/yoke", "./meet"},
 			} {
 				body := "cd " + quote(tool.dir) + "\n" + moduleEnv +
@@ -360,10 +363,10 @@ func (c config) distProbes(r *report, sources []sourcePin) []probe {
 			result = append(result, probe{label: "dist dependencies " + pin.role + " " + platform, body: body})
 		}
 	}
-	driver, err := os.ReadFile(filepath.Join(root, "scripts/dist.py"))
+	driver, err := os.ReadFile(filepath.Join(root, releaseTool, "dist.go"))
 	pin := nfpmPin.FindSubmatch(driver)
 	if err != nil || len(pin) == 0 {
-		r.fail("dist nFPM pin missing from scripts/dist.py")
+		r.fail("dist nFPM pin missing from %s/dist.go", releaseTool)
 	} else {
 		result = append(result, probe{label: "cached nFPM", body: `nfpm="${GOCACHE%/*}/dist-tools/nfpm"
 test -x "$nfpm"

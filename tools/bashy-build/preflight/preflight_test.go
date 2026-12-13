@@ -36,8 +36,15 @@ func TestInventoryReadsBuildSources(t *testing.T) {
 		{"build.sh", "image", []string{"tar", "-C", "$go_cache", "-xzf"}},
 		{"run.sh", "host", []string{"$oci", "run", "--network=none"}},
 		{"Containerfile", "image", []string{"tar", "-C", "/opt", "-xJf"}},
-		{"dist.py", "image", []string{"bashy", "git", "show", "-s", "--format=%cI"}},
-		{"dist_package.py", "image", []string{"nfpm", "package", "--config"}},
+		{"tools/release/dist.go", "image", []string{"bashy", "git", "show", "-s", "--format=%cI"}},
+		{"tools/release/dist.go", "image", []string{"bashy", "git", "-C", "$value", "show", "-s", "--format=%cI", "HEAD"}},
+		{"tools/release/dist.go", "image", []string{"bashy", "scripts/build-bashy-artifact.sh"}},
+		{"tools/release/dist.go", "image", []string{"go", "version", "-m"}},
+		{"tools/release/dist.go", "image", []string{"bashy", "git", "log", "-1", "--format=%cI"}},
+		{"tools/release/dist.go", "image", []string{"bashy", "date", "-d"}},
+		{"scripts/dist.sh", "image", []string{"bashy", "$root/scripts/go-tool.sh", "release", "dist"}},
+		{"tools/release/distpkg.go", "image", []string{"nfpm", "package", "--config"}},
+		{"tools/release/distpkg.go", "image", []string{"go", "version", "-m"}},
 		{"dag.md#build-bashy-scratch", "image", []string{"sed", "-n", "-E"}},
 	} {
 		if !slices.ContainsFunc(got.calls, func(c invocation) bool {
@@ -96,7 +103,7 @@ test "$*" = '-x c -std=c11 -O2 -Wall -Wextra -Werror -o launcher main.c'
 printf '#!/bin/sh\nexit 0\n' > launcher
 chmod +x launcher
 `, 0755)
-	calls := []invocation{{"scripts/dist.py:263", "image",
+	calls := []invocation{{"tools/release/dist.go:917", "image",
 		[]string{"cc", "-x", "c", "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", "-o", "release", "siglaunch.c.in"}}}
 	p := argumentProbes(calls, "image")[0]
 	cmd := exec.Command("/bin/sh", "-ec", p.body)
@@ -128,8 +135,6 @@ image_digest=sha256:`+strings.Repeat("a", 64)+`
 bashy_sha256=`+strings.Repeat("b", 64)+`
 source_bashy_commit=`+strings.Repeat("c", 40)+`
 go_version=1.27.5
-python_version=3.12.8
-python_release=20250106
 zig_version=0.16.0
 `, 0644)
 	writeFixture(t, filepath.Join(source, "go.mod"), "module example.org/bashy\n", 0644)
@@ -152,11 +157,11 @@ func TestFailedPrerequisitesDoNotLaunchImage(t *testing.T) {
 	c.mode = "roll"
 	writeFixture(t, filepath.Join(c.source, "commits.txt"), "bashy_commit="+strings.Repeat("c", 40)+"\n", 0644)
 	writeFixture(t, filepath.Join(c.source, "bashy", "go.mod"), "module example.org/bashy\n", 0644)
-	writeFixture(t, filepath.Join(c.source, "wrong-python.tar.gz"), "wrong python", 0644)
+	writeFixture(t, filepath.Join(c.source, "wrong-zig.tar.xz"), "wrong zig", 0644)
 	originalEnv := c.env
 	c.env = func(key string) string {
-		if key == "BASHY_PYTHON_TARBALL" {
-			return filepath.Join(c.source, "wrong-python.tar.gz")
+		if key == "BASHY_ZIG_TARBALL" {
+			return filepath.Join(c.source, "wrong-zig.tar.xz")
 		}
 		return originalEnv(key)
 	}
@@ -188,7 +193,7 @@ func TestFailedPrerequisitesDoNotLaunchImage(t *testing.T) {
 		t.Fatalf("unexpected command %q", argv)
 		return "", nil
 	}, nil)
-	for _, want := range []string{"BASHY_IMAGE_GO_TARBALL", "wrong-python.tar.gz: sha256", "BASHY_ZIG_TARBALL", "disk ", "source bashy: HEAD", "dirty checkout", "differs from lock", "preloaded cache volume"} {
+	for _, want := range []string{"BASHY_IMAGE_GO_TARBALL", "wrong-zig.tar.xz: sha256", "disk ", "source bashy: HEAD", "dirty checkout", "differs from lock", "preloaded cache volume"} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("missing %q in output:\n%s", want, out.String())
 		}
@@ -247,8 +252,6 @@ cc -x c -Wall -Wextra -o launcher main.c
 				stdout, status = "module lookup disabled by GOPROXY=off", 1
 			case strings.Contains(body, "go version"):
 				stdout = "go version go1.27.5 linux/amd64"
-			case strings.Contains(body, "python_version()"):
-				stdout = "3.12.8"
 			case strings.Contains(body, "zig version"):
 				stdout = "0.16.0"
 			case strings.Contains(body, "rev-parse"):
@@ -297,18 +300,18 @@ func TestDistUsesReleaseModules(t *testing.T) {
 		"bashy":{"path":"bashy","commit":%q},"bash":{"path":"bash","commit":%q},
 		"outpost":{"path":"outpost","commit":%q},"yoke":{"path":"yoke","commit":%q}}}`, pin, pin, pin, pin)
 	writeFixture(t, filepath.Join(c.source, "dist-inputs.json"), inputs, 0644)
-	for _, dir := range []string{"bashy", "bashy/tools/releaseeligibility", "bashy/tools/verifyhost",
+	for _, dir := range []string{"bashy", "bashy/tools/releaseeligibility", "bashy/tools/release", "bashy/tools/verifyhost",
 		"bashy/optional", "bashy/yoke", "bash", "bash/cmd", "outpost", "yoke/external/otel"} {
 		writeFixture(t, filepath.Join(c.source, dir, "go.mod"), "module example.com/module\n", 0644)
 	}
 	writeFixture(t, filepath.Join(c.source, "bashy", "release", "platforms.json"),
 		`{"platforms":["linux/amd64","linux/arm64","darwin/arm64","windows/amd64","windows/arm64"],"otel_platforms":["linux/amd64"]}`, 0644)
-	writeFixture(t, filepath.Join(c.source, "bashy", "scripts", "dist.py"), "NFPM_VERSION = \"v2.47.0\"\n", 0644)
+	writeFixture(t, filepath.Join(c.source, "bashy", "tools", "release", "dist.go"), "package main\n\nconst NfpmVersion = \"v2.47.0\"\n", 0644)
 	var out bytes.Buffer
 	r := report{out: &out}
 	sources := c.sources(&r, nil)
 	modules := c.modules(&r, sources)
-	want := []string{"/work/bash", "/work/bash/cmd", "/work/bashy", "/work/bashy/tools/releaseeligibility", "/work/bashy/yoke", "/work/outpost", "/work/yoke/external/otel"}
+	want := []string{"/work/bash", "/work/bash/cmd", "/work/bashy", "/work/bashy/tools/release", "/work/bashy/tools/releaseeligibility", "/work/bashy/yoke", "/work/outpost", "/work/yoke/external/otel"}
 	if r.failures != 0 || !slices.Equal(modules, want) {
 		t.Fatalf("dist module inventory %q, want %q\n%s", modules, want, out.String())
 	}
@@ -454,5 +457,82 @@ func TestCoreutilsParserValidatesArgumentsBeforeHelp(t *testing.T) {
 		if got := tool.Lookup("cut").Run(ctx, tc.args); got != tc.want {
 			t.Errorf("cut %q exited %d, want %d", tc.args, got, tc.want)
 		}
+	}
+}
+
+// The dist driver is Go: its command vectors are read from the source, so a
+// command the image cannot run is found before the build starts.
+func TestGoSourceInventoryResolvesCommandVectors(t *testing.T) {
+	var inv inventory
+	inv.goSource("tools/release/dist.go", []byte(`package main
+
+const gitShim = `+"`"+`#!{exe}
+exec {exe} git "$@"
+`+"`"+`
+
+func output(argv []string, cwd string) (string, error) { return checkOutput(command(argv, cwd, nil)) }
+
+func (d *Dist) Target() {
+	git := gitCommand()
+	output(append(append([]string{}, git...), "show", "-s", ref), "")
+	command := []string{nfpm, "package", "--config", config}
+	opt.Run("package", command)
+	d.Run("build", []string{bashyExe(), "scripts/build.sh", "./" + shell}, "", nil)
+	exec.Command("go", "version", "-m", path)
+	extra := []string{"-xzf", archive}
+	exec.Command(extra[0], extra[1:]...)
+	d.Run("tar", append([]string{"tar"}, extra...), "", nil)
+	cmd.Run()
+	forward := func(name string, argv []string) error { return d.Run(name, argv, "", nil) }
+}
+`))
+	if len(inv.errors) != 0 {
+		t.Fatal(inv.errors)
+	}
+	var got []string
+	for _, call := range inv.calls {
+		if call.venue != "image" || !strings.HasPrefix(call.where, "tools/release/dist.go:") {
+			t.Errorf("call %v is not an image call of the driver", call)
+		}
+		got = append(got, strings.Join(call.argv, " "))
+	}
+	want := []string{
+		"exec", // the shim's text is shell source
+		"bashy git $@",
+		"bashy git show -s $value",
+		"nfpm package --config $value",
+		"bashy scripts/build.sh $value",
+		"go version -m $value",
+		"-xzf $value",
+		"tar -xzf $value",
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("inventory:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+func TestGoSourceInventoryRefusesWhatItCannotRead(t *testing.T) {
+	for name, source := range map[string]string{
+		"unresolved argv": "package main\nfunc f() { d.Run(\"stage\", build(), \"\", nil) }\n",
+		"syntax error":    "package main\nfunc f( {\n",
+	} {
+		var inv inventory
+		inv.goSource("tools/release/dist.go", []byte(source))
+		if len(inv.errors) == 0 {
+			t.Errorf("%s: accepted without an error (calls %v)", name, inv.calls)
+		}
+	}
+}
+
+func TestNfpmPinIsReadFromTheGoDriver(t *testing.T) {
+	driver, err := os.ReadFile("../../release/dist.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pin := nfpmPin.FindSubmatch(driver); len(pin) != 2 {
+		t.Fatal("tools/release/dist.go carries no NfpmVersion pin the preflight can read")
+	}
+	if nfpmPin.Match([]byte("// NfpmVersion = \"v2.47.0\"\n")) {
+		t.Fatal("a comment is not a pin")
 	}
 }

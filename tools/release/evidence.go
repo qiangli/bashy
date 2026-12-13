@@ -14,7 +14,6 @@ import (
 	"io/fs"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -338,10 +337,10 @@ func verifyModule(module Object) error {
 	return nil
 }
 
+// gitOutput runs bashy's own git (Sprint 227): the bashy-based build image
+// has no git binary.
 func gitOutput(root string, args ...string) (string, error) {
-	cmd := exec.Command("git", args...)
-	cmd.Dir = root
-	return checkOutput(cmd)
+	return output(append(gitCommand(), args...), root, nil)
 }
 
 // CollectReceipt gathers the receipt for the frozen source at root.

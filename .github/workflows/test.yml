@@ -46,6 +46,11 @@ jobs:
       - name: Release scratch-image policy regressions
         if: runner.os == 'Linux'
         run: python3 scripts/test-bashy-scratch-release.py
+      # tools/release is its own module, so the root go test ./... misses it.
+      - name: Release dist/receipt tool (tools/release)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: GOWORK=off go -C tools/release test -count=1 ./...
       - name: Make build failures stop before launcher and install
         if: runner.os == 'Linux'
         shell: bash

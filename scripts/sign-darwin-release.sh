@@ -34,10 +34,5 @@ done
 # Bare Mach-O files cannot be stapled. The notarization ticket remains online.
 (cd "$stage" && zip -q "$work/notarize.zip" "${binaries[@]}")
 xcrun notarytool submit "$work/notarize.zip" --key "$work/notary.p8" --key-id "$APPLE_NOTARY_KEY_ID" --issuer "$APPLE_NOTARY_ISSUER_ID" --wait --output-format json > "$work/notary-result.json"
-python3 - "$work/notary-result.json" <<'PY_NOTARY'
-import json, sys
-status = json.load(open(sys.argv[1]))['status']
-if status != 'Accepted':
-    raise SystemExit(f'notarization status: {status}')
-PY_NOTARY
+"$(dirname "$0")/go-tool.sh" release notary-status "$work/notary-result.json"
 printf '{"signed":true}\n' > "$status"

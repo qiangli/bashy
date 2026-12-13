@@ -8,8 +8,9 @@ host shell happens to have installed.
 
 - `Containerfile.base` packages the bashy shell and applets in a scratch image.
   The previous build image compiles that Bashy binary.
-- `Containerfile` adds checksum-locked Go, standalone Python and Zig
-  toolchains from the prepared build context.
+- `Containerfile` adds checksum-locked Go and Zig toolchains from the
+  prepared build context. There is no Python: the release glue is Go
+  (`tools/release`, run through `scripts/go-tool.sh`).
 - `image.lock` records the toolchain pins, source commits, Bashy payload
   checksum and the digests of the image, its base and its previous builder.
 - `run.sh SRC_DIR -- COMMAND`: the single entry point. It runs the command
@@ -42,8 +43,8 @@ Prepare the locked image and `BASHY_BUILD_CACHE_VOLUME` before running. The
 cache needs the Go modules for the selected lane, including nested tools and
 adapters. Dist also needs the pinned nFPM in the volume's `dist-tools` directory.
 For a roll, provide `commits.txt` with full `<role>_commit` values for
-`bashy`, `coreutils`, `sh` and `readline`. Provide the Go, Python and Zig
-archives through `BASHY_IMAGE_GO_TARBALL`, `BASHY_PYTHON_TARBALL` and
+`bashy`, `coreutils`, `sh` and `readline`. Provide the Go and Zig
+archives through `BASHY_IMAGE_GO_TARBALL` and
 `BASHY_ZIG_TARBALL` or the corresponding `file://` download mirrors.
 
 Run the preflight independently with

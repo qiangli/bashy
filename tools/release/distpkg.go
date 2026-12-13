@@ -20,6 +20,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 )
 
 // PackageWorkers bounds the packaging pool (recorded as package_workers).
@@ -100,6 +101,46 @@ func buildFields(info, kind string) []string {
 	return out
 }
 
+// buildSettings reads the `build KEY=VALUE` lines of `go version -m`. A line
+// is tab-separated when it has a tab (a value may then hold spaces, as
+// -ldflags does), otherwise split once on whitespace; a quoted value loses
+// its quotes.
+func buildSettings(info string) map[string]string {
+	settings := map[string]string{}
+	for _, line := range splitLines(info) {
+		var raw []string
+		if strings.Contains(line, "\t") {
+			raw = strings.Split(line, "\t")
+		} else if head, rest, ok := cutSpace(strings.TrimSpace(line)); ok {
+			raw = []string{head, rest}
+		} else {
+			raw = []string{line}
+		}
+		var fields []string
+		for _, f := range raw {
+			if f = strings.TrimSpace(f); f != "" {
+				fields = append(fields, f)
+			}
+		}
+		if len(fields) != 2 || fields[0] != "build" {
+			continue
+		}
+		if key, value, ok := strings.Cut(fields[1], "="); ok {
+			settings[key] = strings.Trim(value, `"`)
+		}
+	}
+	return settings
+}
+
+// cutSpace is str.split(None, 1) on an already-trimmed line.
+func cutSpace(line string) (head, rest string, ok bool) {
+	i := strings.IndexFunc(line, unicode.IsSpace)
+	if i < 0 {
+		return line, "", false
+	}
+	return line[:i], strings.TrimLeftFunc(line[i:], unicode.IsSpace), true
+}
+
 // Members checks the role products in one platform stage and returns the
 // sorted archive member names.
 func Members(stage, goos string, inspect Inspector, expected map[string]string, arch string) ([]string, error) {
@@ -137,17 +178,17 @@ func Members(stage, goos string, inspect Inspector, expected map[string]string, 
 			return nil, fmt.Errorf("wrong independent product role: %s", name)
 		}
 		if expected != nil {
-			settings := map[string]string{}
-			for _, kv := range buildFields(info, "build") {
-				if k, v, ok := strings.Cut(kv, "="); ok {
-					settings[k] = v
-				}
+			settings := buildSettings(info)
+			if settings["GOOS"] != goos || settings["GOARCH"] != arch {
+				return nil, fmt.Errorf("product source/platform differs: %s", name)
 			}
-			want := [][2]string{{"vcs.revision", expected[role]}, {"vcs.modified", "false"}, {"GOOS", goos}, {"GOARCH", arch}}
-			for _, kv := range want {
-				if v, ok := settings[kv[0]]; !ok || v != kv[1] {
-					return nil, fmt.Errorf("product source/platform differs: %s", name)
-				}
+			// Go's VCS stamp is required: bashy src fetch, adapter builds and
+			// every other reader of the release commit take it from
+			// vcs.revision. rc.52-dev shipped without it (no .git in the
+			// build copies) and first-use adapter builds failed on Linux.
+			revision, stamped := settings["vcs.revision"]
+			if !stamped || revision != expected[role] || settings["vcs.modified"] != "false" {
+				return nil, fmt.Errorf("product source/platform differs: %s", name)
 			}
 		}
 		result = append(result, name)

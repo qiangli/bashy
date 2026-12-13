@@ -33,10 +33,10 @@ func checkCapabilities(r *report, raw string, calls []invocation, venue string) 
 		}
 		switch name {
 		case "bashy", "sh", "bashy-build-preflight", "go-tool-output", "pkglist", "shell-argv", "$@",
-			"cc", "c++", "zig", "python3", "nfpm", "cosign":
+			"cc", "c++", "zig", "nfpm", "cosign":
 			continue // shell entry points, repo tools and toolchains exercised by probes
 		}
-		if strings.HasSuffix(name, ".sh") || strings.HasSuffix(name, ".py") {
+		if strings.HasSuffix(name, ".sh") {
 			continue
 		}
 		r.fail("%s: %s is absent from the %s commands atlas", call.where, name, venue)

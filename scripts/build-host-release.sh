@@ -27,16 +27,6 @@ scripts/verify-bashy-signal-artifact.sh "$binary"
 scripts/generate-release-sbom.sh "$binary" linux "$arch" "$outdir"
 sha=$(sha256sum "$binary")
 sha=${sha%% *}
-python3 - "$outdir/host-asset-manifest-linux-$arch.json" "$source_sha" "$arch" "$sha" <<'PY'
-import json, sys
-path, source, arch, digest = sys.argv[1:]
-with open(path, "w") as f:
-    json.dump({"schema": "bashy-host-asset-v1", "source_sha": source,
-               "profile": "BASHY_ENGINES=1", "cgo_enabled": True,
-               "goos": "linux", "goarch": arch,
-               "go_tags": ["bashy_engines", "embed_runner", "bashy_host"],
-               "asset": f"bashy-host-linux-{arch}", "sha256": digest},
-              f, indent=2, sort_keys=True)
-    f.write("\n")
-PY
+# The manifest writer is a host tool: no cgo, whatever the asset build uses.
+CGO_ENABLED=0 scripts/go-tool.sh release host-manifest "$outdir/host-asset-manifest-linux-$arch.json" "$source_sha" "$arch" "$sha"
 printf 'HOST-ASSET-BUILT %s %s\n' "$arch" "$sha"

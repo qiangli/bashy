@@ -329,7 +329,7 @@ func (c config) toolchains(r *report, lock map[string]string) string {
 	if c.mode == "roll" && c.arch != "amd64" && c.arch != "x86_64" {
 		r.fail("official image requires amd64, got %s (BASHY_GO_ARCH)", c.arch)
 	}
-	for _, key := range []string{"go_version", "python_release", "python_version", "zig_version"} {
+	for _, key := range []string{"go_version", "zig_version"} {
 		if !artifactVersion.MatchString(lock[key]) {
 			r.fail("image.lock has invalid %s %q", key, lock[key])
 		}
@@ -337,7 +337,6 @@ func (c config) toolchains(r *report, lock map[string]string) string {
 	type input struct{ key, pathVar, mirrorVar, filename string }
 	inputs := []input{
 		{"go_sha256_amd64", "BASHY_IMAGE_GO_TARBALL", "BASHY_GO_DL_BASE", "go" + lock["go_version"] + ".linux-amd64.tar.gz"},
-		{"python_sha256_amd64", "BASHY_PYTHON_TARBALL", "BASHY_PYTHON_DL_BASE", lock["python_release"] + "/cpython-" + lock["python_version"] + "%2B" + lock["python_release"] + "-x86_64-unknown-linux-musl-install_only.tar.gz"},
 		{"zig_sha256_amd64", "BASHY_ZIG_TARBALL", "BASHY_ZIG_DL_BASE", lock["zig_version"] + "/zig-x86_64-linux-" + lock["zig_version"] + ".tar.xz"},
 	}
 	if c.env("BASHY_GO_TARBALL") != "" {
@@ -545,6 +544,7 @@ func activeCalls(calls []invocation, mode string) []invocation {
 			continue
 		}
 		if mode != "dist" && (strings.HasPrefix(call.where, "scripts/dist") ||
+			strings.HasPrefix(call.where, releaseTool+"/") ||
 			strings.HasPrefix(call.where, "dag.md#dist") ||
 			strings.HasPrefix(call.where, "scripts/fetch-signed-runner.sh") ||
 			strings.HasPrefix(call.where, "scripts/verify-linux-packages.sh") ||

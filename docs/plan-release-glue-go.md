@@ -53,7 +53,44 @@ between any two Python runs too, and only their names and digests are bound.
    (rc.52 runs it).
 2. Switch the callers, delete the Python and its tests, and point the
    remaining text-contract tests at the Go sources. The release workflow's
-   preflight and publish jobs gain `actions/setup-go`.
+   preflight and publish jobs gain `actions/setup-go`; push CI (`test.yml`,
+   Linux leg) now runs `GOWORK=off go -C tools/release test ./...` — the
+   Python dist/receipt tests were never in CI.
+
+Follow-ups owned elsewhere: the release runbook, and the `dist-*`
+work-directory leak (todo fd1384e7e94e), now in `tools/release/dist.go`.
+
+## Redo on main 1330cf6f (2026-12-12)
+
+The first port was cut before main changed the Python it replaced. The redo
+carries the current behaviour:
+
+- **VCS stamp.** `VCSStamped` (bashy, bash, outpost): a target's build copy is
+  a tree copy of the pinned checkout, `.git` included for those three (yoke's
+  stays behind), every file's mtime pinned to the commit time. `Members`
+  requires `vcs.revision == expected` and `vcs.modified == false`
+  (`TestRequiresGoVCSStamp`); `buildSettings` reads the tab-separated
+  `go version -m` listing.
+- **Git shim.** `InstallGitShim` puts a bashy-served `git` first on the build
+  PATH (`BASHY_GIT_SHIM_PATH` holds the PATH the shim itself runs with) and
+  answers Go's two VCS queries (`TestGitShimAnswersGoVCSQueries`).
+- **SPA.** No `-spa-fresh` step; on Linux the SPA smoke runs the scratch
+  build (`BASHY_SPA_SMOKE_BINARY`). Darwin signing runs under bashy.
+- **Receipt.** `collect` uses `bashy git`; the preflight tests pin the release
+  runner's host bash and git (`TestPreflightUsesHostToolsDespiteAgentShellShims`).
+
+## The build image has no Python
+
+`tools/bashy-build` no longer pins, fetches, unpacks or probes a standalone
+Python (`Containerfile`, `build.sh`, `image.lock`, the preflight's toolchain
+check). The contained preflight inventories the Go driver instead of
+`scripts/dist*.py`: `inventory.goSource` resolves the argv of `d.Run`,
+`opt.Run`, `output` and `exec.Command` in `tools/release/dist*.go` and parses
+the git shim as shell; the nFPM pin is read from `NfpmVersion`; dist mode
+also checks that `tools/release` resolves and verifies from the preloaded
+module cache. The `image`/`image_digest` lines still name the image built
+before this change (it contains Python; nothing uses it); the next
+`build.sh roll` produces the first image without it.
 
 Out of scope (separate scripts, not glue snippets): `release-signing-status.py`,
 `verify-release-remote-assets.py`, `generate-install-channels.py`.

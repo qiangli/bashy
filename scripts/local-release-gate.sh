@@ -12,7 +12,7 @@ LICENSE_GATE_REPORT_ONLY=0 LICENSE_GATE_OUT="$out/license" "${BASHY:-bashy}" scr
 GOVULNCHECK_OUT="$out/govulncheck" "${BASHY:-bashy}" scripts/govulncheck-release.sh . ../outpost ../yoke
 dist_args=()
 [[ ! -f ${LOCAL_DIST_MANIFEST:-dist/release-assets.json} ]] || dist_args=(--dist-manifest "${LOCAL_DIST_MANIFEST:-dist/release-assets.json}")
-python3 scripts/local-release-evidence.py collect "$out/evidence.json" --reports "$out" --scope . --scope ../outpost --scope ../yoke "${dist_args[@]}"
+"${BASHY:-bashy}" scripts/go-tool.sh release evidence collect "$out/evidence.json" --reports "$out" --scope . --scope ../outpost --scope ../yoke "${dist_args[@]}"
 # No notes/branch/tag mutation here. The manager reviews and commits this receipt
 # to refs/notes/bashy-local-gates, then approves that notes commit in repository
 # dispatch input evidence_commit before publication.

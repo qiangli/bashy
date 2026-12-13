@@ -92,7 +92,7 @@ RC checkout so a pin change cannot silently preserve a stale published count.
 
 ## Build linkage and versions
 
-The local [release builder](../scripts/dist.py) sets `CGO_ENABLED=0` and
+The local [release builder](../tools/release/dist.go) sets `CGO_ENABLED=0` and
 builds `cmd/bashy` through [`build-bashy-artifact.sh`](../scripts/build-bashy-artifact.sh).
 The [native Darwin builder](../scripts/build-native-darwin-release.sh) also
 builds **`cmd/bashy` with `CGO_ENABLED=0`**. It compiles separate C launchers

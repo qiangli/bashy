@@ -27,3 +27,7 @@ Fix (separate C-style commit after rc.43, not in the release): dist.py removes
 its temp directory on every exit path (success, budget TimeoutError, error,
 signal), e.g. TemporaryDirectory/try-finally plus a signal-safe cleanup; a test
 that a failed dist (forced budget exhaustion) leaves no tmp/dist-* behind.
+
+Sprint 850 (ID.3) ported dist.py to Go without changing behaviour, so the leak
+now lives in `NewDist`/`drive` in `tools/release/dist.go` (`os.MkdirTemp(GOTMPDIR,
+"dist-")`); the fix and its test belong there.

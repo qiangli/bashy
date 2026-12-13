@@ -465,10 +465,11 @@ Effects: exec, net, read, write
 
 ### dist-plan
 Inspect the immutable-source/platform/budget inputs without building or publishing.
-Effects: read
+(Builds and caches the Go release tool in bin/.tools on first use.)
+Effects: exec, read, write
 
 ```bash
-python3 scripts/dist.py --plan --inputs "${DIST_SOURCE_ROOT:?}/dist-inputs.json"
+"${BASHY:-bashy}" scripts/go-tool.sh release dist --plan --inputs "${DIST_SOURCE_ROOT:?}/dist-inputs.json"
 ```
 
 ### test-bash-data

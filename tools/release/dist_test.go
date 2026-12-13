@@ -9,8 +9,10 @@ import (
 	"compress/gzip"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -377,6 +379,135 @@ func TestRejectsOtherSourceOrPlatform(t *testing.T) {
 	expected["bash"] = strings.Repeat("b", 40)
 	_, err = Members(stage, "linux", info, expected, "amd64")
 	wantErr(t, err, "source/platform")
+}
+
+func TestRequiresGoVCSStamp(t *testing.T) {
+	f := newDistFixture(t)
+	expected := map[string]string{}
+	for _, role := range Roles {
+		expected[role] = strings.Repeat("a", 40)
+	}
+	stage := filepath.Join(f.stage, "linux/amd64")
+	unstamped := func(path string) (string, error) {
+		base, err := fixtureInspect(path)
+		return base + "\tbuild\tGOOS=linux\n\tbuild\tGOARCH=amd64\n", err
+	}
+	_, err := Members(stage, "linux", unstamped, expected, "amd64")
+	wantErr(t, err, "source/platform")
+	modified := func(path string) (string, error) {
+		base, err := fixtureInspect(path)
+		return base + "\tbuild\tvcs.revision=" + strings.Repeat("a", 40) + "\n\tbuild\tvcs.modified=true\n\tbuild\tGOOS=linux\n\tbuild\tGOARCH=amd64\n", err
+	}
+	_, err = Members(stage, "linux", modified, expected, "amd64")
+	wantErr(t, err, "source/platform")
+}
+
+// `go version -m` separates fields with tabs, so a setting's value may hold
+// spaces and quotes; a hand-written listing may use spaces instead.
+func TestBuildSettingsReadsGoVersionListing(t *testing.T) {
+	got := buildSettings("bin/bashy: go1.27.2\n\tpath\tgithub.com/qiangli/bashy/cmd/bashy\n" +
+		"\tbuild\t-ldflags=\"-w -X a.b=c\"\n\tbuild\tvcs.modified=false\n  build GOOS=linux\n\tdep\tx=y\n\tbuild\tnovalue\n")
+	want := map[string]string{"-ldflags": "-w -X a.b=c", "vcs.modified": "false", "GOOS": "linux"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("settings = %v, want %v", got, want)
+	}
+}
+
+func TestGitShimAnswersGoVCSQueries(t *testing.T) {
+	bashy, err := exec.LookPath("bashy")
+	if err != nil {
+		t.Skip("needs bashy on PATH")
+	}
+	root := t.TempDir()
+	repo := filepath.Join(root, "vcs")
+	if err := os.Mkdir(repo, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	run := func(env environ, argv ...string) string {
+		t.Helper()
+		out, err := output(argv, repo, env)
+		if err != nil {
+			t.Fatalf("%v: %v", argv, err)
+		}
+		return strings.TrimSpace(out)
+	}
+	run(nil, bashy, "git", "init", "-q", ".")
+	write(t, filepath.Join(repo, "f"), "x\n")
+	run(nil, bashy, "git", "add", "f")
+	run(nil, bashy, "git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "c")
+	head := run(nil, bashy, "git", "log", "-1", "--format=%H")
+	path := os.Getenv("PATH")
+	env := environ{"PATH": path, "BASHY": "bashy", "HOME": root}
+	shimDir := filepath.Join(root, "shim")
+	shim, err := InstallGitShim(shimDir, env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if shim != filepath.Join(shimDir, "git") || !isExecutable(shim) {
+		t.Fatalf("shim %s is not an executable git in %s", shim, shimDir)
+	}
+	if env["BASHY_GIT_SHIM_PATH"] != path || env["PATH"] != shimDir+string(os.PathListSeparator)+path || env["PYTHONDONTWRITEBYTECODE"] != "1" {
+		t.Fatalf("shim environment = %v", env)
+	}
+	stamp := run(env, "git", "-c", "log.showsignature=false", "log", "-1", "--format=%H:%ct")
+	if !regexp.MustCompile("^" + head + `:\d{10}$`).MatchString(stamp) {
+		t.Fatalf("VCS stamp %q does not name %s and a commit time", stamp, head)
+	}
+	if status := run(env, "git", "status", "--porcelain"); status != "" {
+		t.Fatalf("clean checkout reports %q", status)
+	}
+	write(t, filepath.Join(repo, "g"), "y\n")
+	if status := run(env, "git", "status", "--porcelain"); !strings.Contains(status, "g") {
+		t.Fatalf("untracked file missing from %q", status)
+	}
+}
+
+// The shipped repositories are copied whole so Go can stamp them; yoke's .git
+// stays behind, and every copied file carries the commit time.
+func TestBuildCopyKeepsGitOnlyWhereGoStampsIt(t *testing.T) {
+	if !VCSStamped["bashy"] || !VCSStamped["bash"] || !VCSStamped["outpost"] || VCSStamped["yoke"] || len(VCSStamped) != 3 {
+		t.Fatalf("VCS-stamped roles = %v", VCSStamped)
+	}
+	root := t.TempDir()
+	src := filepath.Join(root, "src")
+	write(t, filepath.Join(src, ".git/HEAD"), "ref\n")
+	write(t, filepath.Join(src, "sub/.git"), "gitdir: elsewhere\n")
+	write(t, filepath.Join(src, "sub/file"), "x\n")
+	if err := os.Symlink("sub", filepath.Join(src, "dirlink")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("sub/file", filepath.Join(src, "filelink")); err != nil {
+		t.Fatal(err)
+	}
+	whole, bare := filepath.Join(root, "whole"), filepath.Join(root, "bare")
+	if err := copyTreeIgnore(src, whole, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := copyTreeIgnore(src, bare, func(name string) bool { return name == ".git" }); err != nil {
+		t.Fatal(err)
+	}
+	if !exists(filepath.Join(whole, ".git/HEAD")) || !exists(filepath.Join(whole, "sub/.git")) {
+		t.Fatal("whole copy lost .git")
+	}
+	if exists(filepath.Join(bare, ".git")) || exists(filepath.Join(bare, "sub/.git")) || !exists(filepath.Join(bare, "sub/file")) {
+		t.Fatal("ignored copy must drop every .git and nothing else")
+	}
+	stamp := time.Unix(1700000000, 0)
+	if err := pinMtimes(whole, stamp); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{".git/HEAD", "sub/.git", "sub/file", "filelink"} {
+		fi, err := os.Lstat(filepath.Join(whole, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !fi.ModTime().Equal(stamp) {
+			t.Errorf("%s mtime = %v, want %v", name, fi.ModTime(), stamp)
+		}
+	}
+	if fi, err := os.Lstat(filepath.Join(whole, "dirlink")); err != nil || fi.ModTime().Equal(stamp) {
+		t.Errorf("a link to a directory is not a file to pin (%v)", err)
+	}
 }
 
 func TestRunnerProfileExcludesOnlyUnavailableArm64(t *testing.T) {

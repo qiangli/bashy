@@ -190,7 +190,7 @@ The shell runtime stamp (`transpile.ShellRuntimeCommit`) is the sh fork
 version on the go.mod replace line.
 
 Release tooling and example apps that nothing shipped imports are their own
-modules, so the root `go test ./...` covers only the product: `tools/{bash53aggregate,bashysignalprobe,licensegate,releaseeligibility,verifyhost,windowswslocale,yashsuite,ztst}`
+modules, so the root `go test ./...` covers only the product: `tools/{bash53aggregate,bashysignalprobe,licensegate,release,releaseeligibility,verifyhost,windowswslocale,yashsuite,ztst}`
 and `examples/{backup-pull,defaults,desk,film,local-knowledge/kb-ui,onboard,outpost-profile,satellite-member,satellite-provision,service-door,shaping/website,shaping/website/template,share-docs,vlog,team-space,wakeup,workflow}`
 each have a `go.mod` (module path = import path, so no code moved). The
 script-only `examples/showcase` embeds its Python renderer in Bash# and

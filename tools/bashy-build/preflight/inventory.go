@@ -3,15 +3,21 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 
-	"github.com/odvcencio/gotreesitter"
-	"github.com/odvcencio/gotreesitter/grammars"
 	"github.com/qiangli/bash/syntax"
 )
+
+// releaseTool is the Go module that builds and packages the local release.
+const releaseTool = "tools/release"
 
 type invocation struct {
 	where string
@@ -53,13 +59,21 @@ func readInventory(root, candidate string) inventory {
 		file := "tools/bashy-build/" + name
 		inv.containerfile(file, read(root, file))
 	}
-	files, err := filepath.Glob(filepath.Join(candidate, "scripts", "dist*.py"))
-	if err != nil || len(files) == 0 {
-		inv.errors = append(inv.errors, fmt.Errorf("no scripts/dist*.py to inventory"))
-	}
+	// The dist driver and packager are Go (tools/release, run through
+	// scripts/go-tool.sh); their tests and the host-side receipt are not
+	// part of the image's dist run.
+	files, err := filepath.Glob(filepath.Join(candidate, releaseTool, "dist*.go"))
+	var drivers int
 	for _, file := range files {
-		name := "scripts/" + filepath.Base(file)
-		inv.python(name, []byte(read(candidate, name)))
+		if strings.HasSuffix(file, "_test.go") {
+			continue
+		}
+		drivers++
+		name := releaseTool + "/" + filepath.Base(file)
+		inv.goSource(name, []byte(read(candidate, name)))
+	}
+	if err != nil || drivers == 0 {
+		inv.errors = append(inv.errors, fmt.Errorf("no %s/dist*.go to inventory", releaseTool))
 	}
 	inv.shell("scripts/sign-darwin-release.sh", "darwin signing", read(candidate, "scripts/sign-darwin-release.sh"), 1)
 	inv.dag("dag.md", read(candidate, "dag.md"))
@@ -199,7 +213,9 @@ func (i *inventory) shellCalls(f *syntax.File, name, venue string, firstLine int
 			}
 		}
 		callVenue := venue
-		if name == "scripts/dist.sh" && argv[0] == "python3" {
+		if name == "scripts/dist.sh" && slices.ContainsFunc(argv, func(arg string) bool { return strings.HasSuffix(arg, "/go-tool.sh") }) {
+			// The locked image runs the Go dist driver; the host branch only
+			// re-enters this script through run.sh.
 			callVenue = "image"
 		}
 		i.add(where, callVenue, argv)
@@ -246,118 +262,188 @@ func shellWord(parts []syntax.WordPart) string {
 	return s.String()
 }
 
-func (i *inventory) python(name string, src []byte) {
-	lang := grammars.PythonLanguage()
-	parser := gotreesitter.NewParser(lang)
-	tree, err := parser.Parse(src)
+// goSource inventories the commands a Go release driver starts: the argv
+// passed to a stage runner (d.Run, opt.Run), to output, and to exec.Command,
+// plus the shell text of the git shim it installs.
+func (i *inventory) goSource(name string, src []byte) {
+	fset := token.NewFileSet()
+	file, err := parser.ParseFile(fset, name, src, parser.SkipObjectResolution)
 	if err != nil {
 		i.errors = append(i.errors, fmt.Errorf("%s: %w", name, err))
 		return
 	}
-	defer tree.Release()
-	root := tree.RootNode()
-	if root.HasError() {
-		i.errors = append(i.errors, fmt.Errorf("%s: Python syntax error", name))
-		return
+	line := func(n ast.Node) int { return fset.Position(n.Pos()).Line }
+	literal := func(e ast.Expr) (string, bool) {
+		lit, ok := e.(*ast.BasicLit)
+		if !ok || lit.Kind != token.STRING {
+			return "", false
+		}
+		value, err := strconv.Unquote(lit.Value)
+		return value, err == nil
 	}
-	walk := func(node *gotreesitter.Node, visit func(*gotreesitter.Node)) {
-		var descend func(*gotreesitter.Node)
-		descend = func(n *gotreesitter.Node) {
-			visit(n)
-			for index := 0; index < n.NamedChildCount(); index++ {
-				descend(n.NamedChild(index))
+	calls := func(e ast.Expr, fn string) bool {
+		call, ok := e.(*ast.CallExpr)
+		if !ok {
+			return false
+		}
+		id, ok := call.Fun.(*ast.Ident)
+		return ok && id.Name == fn
+	}
+	for _, decl := range file.Decls {
+		gen, ok := decl.(*ast.GenDecl)
+		if !ok {
+			continue
+		}
+		for _, spec := range gen.Specs {
+			value, ok := spec.(*ast.ValueSpec)
+			if !ok || len(value.Names) != 1 || len(value.Values) != 1 || value.Names[0].Name != "gitShim" {
+				continue
+			}
+			if script, ok := literal(value.Values[0]); ok {
+				// InstallGitShim replaces {exe} with the resolved bashy.
+				i.shell(name, "image", strings.ReplaceAll(script, "{exe}", "bashy"), line(value.Values[0]))
 			}
 		}
-		descend(node)
 	}
-	content := func(n *gotreesitter.Node) string {
-		return string(src[n.StartByte():n.EndByte()])
-	}
-	vectors := map[string]*gotreesitter.Node{}
-	walk(root, func(n *gotreesitter.Node) {
-		if n.Type(lang) != "assignment" {
-			return
+	for _, decl := range file.Decls {
+		fn, ok := decl.(*ast.FuncDecl)
+		if !ok || fn.Body == nil {
+			continue
 		}
-		left, right := n.ChildByFieldName("left", lang), n.ChildByFieldName("right", lang)
-		if left != nil && right != nil && right.Type(lang) == "list" {
-			vectors[content(left)] = right
-		}
-		if left != nil && right != nil && content(left) == "GIT_SHIM" && right.Type(lang) == "string" {
-			// This literal is formatted with str.format before being written.
-			script := strings.TrimSuffix(strings.TrimPrefix(content(right), "\"\"\""), "\"\"\"")
-			script = strings.NewReplacer("{{", "{", "}}", "}", "{exe}", "bashy").Replace(script)
-			i.shell(name, "image", script, int(right.StartPoint().Row)+1)
-		}
-	})
-	var vector func(*gotreesitter.Node, int) []string
-	vector = func(n *gotreesitter.Node, depth int) []string {
-		if n == nil || depth > 8 {
-			return nil
-		}
-		if n.Type(lang) != "list" {
-			return vector(vectors[content(n)], depth+1)
-		}
-		var argv []string
-		for index := 0; index < n.NamedChildCount(); index++ {
-			elem := n.NamedChild(index)
-			raw := content(elem)
-			switch {
-			case elem.Type(lang) == "list_splat":
-				argv = append(argv, vector(vectors[strings.TrimPrefix(raw, "*")], depth+1)...)
-			case raw == "BASHY_EXE":
-				argv = append(argv, "bashy")
-			case raw == "str(nfpm)":
-				argv = append(argv, "nfpm")
-			case elem.Type(lang) == "string":
-				argv = append(argv, strings.Trim(raw, "\"'"))
-			default:
-				argv = append(argv, "$value")
-			}
-		}
-		return argv
-	}
-	walk(root, func(n *gotreesitter.Node) {
-		if n.Type(lang) != "call" {
-			return
-		}
-		fn, args := n.ChildByFieldName("function", lang), n.ChildByFieldName("arguments", lang)
-		if fn == nil || args == nil {
-			return
-		}
-		index := 0
-		switch content(fn) {
-		case "subprocess.run", "subprocess.Popen", "subprocess.call", "subprocess.check_call", "subprocess.check_output",
-			"subprocess.getoutput", "subprocess.getstatusoutput", "os.system", "os.popen":
-		case "self.run", "dist.run", "run":
-			index = 1 // stage label precedes argv
-		default:
-			return
-		}
-		if index >= args.NamedChildCount() {
-			return
-		}
-		arg := args.NamedChild(index)
-		if arg.Type(lang) == "keyword_argument" {
-			arg = arg.ChildByFieldName("value", lang)
-			if arg == nil {
+		// Per function: the argument vectors it assigns, and the names that
+		// only forward a caller's argv (parameters, here and in closures).
+		vectors := map[string]ast.Expr{}
+		forwarded := map[string]bool{}
+		params := func(list *ast.FieldList) {
+			if list == nil {
 				return
 			}
-		}
-		if arg.Type(lang) == "string" && !strings.HasPrefix(content(arg), "f") {
-			i.shell(name, "image", strings.Trim(content(arg), "\"'"), int(arg.StartPoint().Row)+1)
-			return
-		}
-		where := fmt.Sprintf("%s:%d", name, int(arg.StartPoint().Row)+1)
-		argv := vector(arg, 0)
-		if len(argv) == 0 {
-			// Popen in Dist.run receives the lists gathered at its callers.
-			if content(fn) != "subprocess.Popen" || content(arg) != "command" {
-				i.errors = append(i.errors, fmt.Errorf("%s: cannot resolve subprocess argv %s", where, content(arg)))
+			for _, field := range list.List {
+				for _, id := range field.Names {
+					forwarded[id.Name] = true
+				}
 			}
-		} else {
-			i.add(where, "image", argv)
 		}
-	})
+		params(fn.Type.Params)
+		ast.Inspect(fn.Body, func(n ast.Node) bool {
+			switch node := n.(type) {
+			case *ast.FuncLit:
+				params(node.Type.Params)
+			case *ast.AssignStmt:
+				if len(node.Lhs) == len(node.Rhs) {
+					for index, left := range node.Lhs {
+						if id, ok := left.(*ast.Ident); ok {
+							vectors[id.Name] = node.Rhs[index]
+						}
+					}
+				}
+			}
+			return true
+		})
+		var word func(ast.Expr) string
+		var vector func(ast.Expr, int) []string
+		word = func(e ast.Expr) string {
+			if value, ok := literal(e); ok {
+				return value
+			}
+			if calls(e, "bashyExe") {
+				return "bashy"
+			}
+			if id, ok := e.(*ast.Ident); ok && id.Name == "nfpm" {
+				return "nfpm"
+			}
+			return "$value"
+		}
+		vector = func(e ast.Expr, depth int) []string {
+			if e == nil || depth > 8 {
+				return nil
+			}
+			switch node := e.(type) {
+			case *ast.Ident:
+				return vector(vectors[node.Name], depth+1)
+			case *ast.CompositeLit:
+				var argv []string
+				for _, elem := range node.Elts {
+					argv = append(argv, word(elem))
+				}
+				return argv
+			case *ast.CallExpr:
+				switch {
+				case calls(node, "gitCommand"):
+					return []string{"bashy", "git"}
+				case calls(node, "append") && len(node.Args) > 0:
+					argv := vector(node.Args[0], depth+1)
+					rest := node.Args[1:]
+					if node.Ellipsis.IsValid() && len(rest) > 0 {
+						// append(base, more...) splices another vector.
+						argv = append(argv, vector(rest[len(rest)-1], depth+1)...)
+						rest = rest[:len(rest)-1]
+					}
+					for _, elem := range rest {
+						argv = append(argv, word(elem))
+					}
+					return argv
+				}
+			}
+			return nil
+		}
+		ast.Inspect(fn.Body, func(n ast.Node) bool {
+			call, ok := n.(*ast.CallExpr)
+			if !ok {
+				return true
+			}
+			index, direct := 0, false
+			switch target := call.Fun.(type) {
+			case *ast.Ident:
+				if target.Name != "output" && target.Name != "command" {
+					return true
+				}
+			case *ast.SelectorExpr:
+				pkg, _ := target.X.(*ast.Ident)
+				switch {
+				case target.Sel.Name == "Run":
+					index = 1 // stage label precedes argv
+				case pkg != nil && pkg.Name == "exec" && (target.Sel.Name == "Command" || target.Sel.Name == "CommandContext"):
+					direct = true
+					if target.Sel.Name == "CommandContext" {
+						index = 1
+					}
+				default:
+					return true
+				}
+			default:
+				return true
+			}
+			if index >= len(call.Args) {
+				return true // cmd.Run() and friends start nothing new
+			}
+			arg := call.Args[index]
+			where := fmt.Sprintf("%s:%d", name, line(arg))
+			var argv []string
+			if direct {
+				if indexed, ok := arg.(*ast.IndexExpr); ok {
+					// exec.Command(argv[0], argv[1:]...)
+					arg = indexed.X
+					argv = vector(arg, 0)
+				} else {
+					for _, elem := range call.Args[index:] {
+						argv = append(argv, word(elem))
+					}
+				}
+			} else {
+				argv = vector(arg, 0)
+			}
+			if len(argv) == 0 {
+				// A wrapper's own parameter is the list gathered at its callers.
+				if id, ok := arg.(*ast.Ident); !ok || !forwarded[id.Name] || vectors[id.Name] != nil {
+					i.errors = append(i.errors, fmt.Errorf("%s: cannot resolve command argv", where))
+				}
+				return true
+			}
+			i.add(where, "image", argv)
+			return true
+		})
+	}
 }
 
 func (c invocation) command() (name string, routes []string, args []string) {

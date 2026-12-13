@@ -13,6 +13,6 @@ trap 'rm -rf "$work"' EXIT
 git fetch --no-tags origin refs/notes/bashy-local-gates:refs/notes/bashy-local-gates
 [[ $(git rev-parse FETCH_HEAD) == "$LOCAL_GATE_EVIDENCE_COMMIT" ]] || { echo 'local gate notes differ from manager-approved commit' >&2; exit 1; }
 git notes --ref=refs/notes/bashy-local-gates show "$COMMIT" > "$work/evidence.json"
-python3 scripts/local-release-evidence.py verify "$work/evidence.json" --commit "$COMMIT"
+scripts/go-tool.sh release evidence verify "$work/evidence.json" --commit "$COMMIT"
 
 [[ -z ${LOCAL_GATE_EVIDENCE_OUT:-} ]] || cp "$work/evidence.json" "$LOCAL_GATE_EVIDENCE_OUT"

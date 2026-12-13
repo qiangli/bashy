@@ -53,6 +53,58 @@ func bashyExe() string {
 
 func gitCommand() []string { return []string{bashyExe(), "git"} }
 
+// VCSStamped are the roles whose main module Go stamps with vcs.revision
+// (see Members): their build copies keep .git.
+var VCSStamped = map[string]bool{"bashy": true, "bash": true, "outpost": true}
+
+// gitShim answers Go's VCS stamping, which runs `git status --porcelain` and
+// `git -c log.showsignature=false log -1 --format=%H:%ct`. The build image has
+// no git: bashy git serves both. It refuses the global -c and %ct natively
+// (yoke stories in Sprint 847), so this shim drops that one -c (bashy git never
+// verifies signatures) and composes %ct from %cI. {exe} is the resolved bashy.
+const gitShim = `#!{exe}
+PATH=${BASHY_GIT_SHIM_PATH:?}
+[ "$1" = -c ] && [ "$2" = log.showsignature=false ] && shift 2
+if [ "$*" = "log -1 --format=%H:%ct" ]; then
+  h=$({exe} git log -1 --format=%H) && t=$({exe} git log -1 --format=%cI) && s=$({exe} date -d "$t" +%s) || exit 1
+  echo "$h:$s"; exit 0
+fi
+exec {exe} git "$@"
+`
+
+// InstallGitShim puts a bashy-served `git` first on env's PATH for Go's VCS
+// stamping and returns the shim's path. The shim itself runs with the PATH
+// env had before (BASHY_GIT_SHIM_PATH), so it never finds itself.
+func InstallGitShim(directory string, env environ) (string, error) {
+	if err := os.MkdirAll(directory, 0o777); err != nil {
+		return "", err
+	}
+	path, ok := env["PATH"]
+	if !ok {
+		return "", keyError{"PATH"}
+	}
+	name, ok := env["BASHY"]
+	if !ok {
+		name = bashyExe()
+	}
+	exe := which(name, path)
+	if exe == "" {
+		exe = name
+	}
+	shim := filepath.Join(directory, "git")
+	if err := os.WriteFile(shim, []byte(strings.ReplaceAll(gitShim, "{exe}", exe)), 0o755); err != nil {
+		return "", err
+	}
+	if err := os.Chmod(shim, 0o755); err != nil {
+		return "", err
+	}
+	env["BASHY_GIT_SHIM_PATH"] = path
+	env["PATH"] = directory + string(os.PathListSeparator) + path
+	// A stray __pycache__ in a build copy would read as vcs.modified=true.
+	env["PYTHONDONTWRITEBYTECODE"] = "1"
+	return shim, nil
+}
+
 // ReadLock parses tools/bashy-build/image.lock.
 func ReadLock(path string) (map[string]string, error) {
 	data, err := os.ReadFile(path)
@@ -386,7 +438,11 @@ func IsolatedModcache(shared, destination, mutable string) error {
 }
 
 // copyTree is shutil.copytree(src, dst, symlinks=True).
-func copyTree(src, dst string) error {
+func copyTree(src, dst string) error { return copyTreeIgnore(src, dst, nil) }
+
+// copyTreeIgnore is copytree with ignore=: entries whose name ignore accepts
+// are left behind at every depth (shutil.ignore_patterns).
+func copyTreeIgnore(src, dst string, ignore func(name string) bool) error {
 	fi, err := os.Stat(src)
 	if err != nil {
 		return err
@@ -403,6 +459,9 @@ func copyTree(src, dst string) error {
 	}
 	var errs []error
 	for _, e := range entries {
+		if ignore != nil && ignore(e.Name()) {
+			continue
+		}
 		s, d := filepath.Join(src, e.Name()), filepath.Join(dst, e.Name())
 		li, err := os.Lstat(s)
 		if err != nil {
@@ -422,7 +481,7 @@ func copyTree(src, dst string) error {
 				errs = append(errs, err)
 			}
 		case li.IsDir():
-			if err := copyTree(s, d); err != nil {
+			if err := copyTreeIgnore(s, d, ignore); err != nil {
 				errs = append(errs, err)
 			}
 		default:
@@ -524,6 +583,16 @@ func NewDist(root string, inputs Object, sources map[string]string, destination 
 	}
 	d.env = currentEnviron().with("GOWORK", "off", "GOTOOLCHAIN", "local", "CGO_ENABLED", "0", "GOFLAGS", "-p=1",
 		"GOMAXPROCS", strconv.Itoa(max(1, 8/jobs)), "GOMEMLIMIT", "2GiB", "BASHY", "/bashy")
+	tmp, err := needEnv("GOTMPDIR")
+	if err != nil {
+		return nil, err
+	}
+	if d.work, err = os.MkdirTemp(tmp, "dist-"); err != nil {
+		return nil, err
+	}
+	if _, err := InstallGitShim(filepath.Join(d.work, "git-shim"), d.env); err != nil {
+		return nil, err
+	}
 	d.tools = filepath.Join(filepath.Dir(root), "build-tools")
 	if fi, err := os.Stat(filepath.Join(d.tools, "bin")); err == nil && fi.IsDir() {
 		path, ok := d.env["PATH"]
@@ -559,13 +628,6 @@ func NewDist(root string, inputs Object, sources map[string]string, destination 
 		d.toolReceipt = nil
 	}
 	if d.cache, err = needEnv("GOMODCACHE"); err != nil {
-		return nil, err
-	}
-	tmp, err := needEnv("GOTMPDIR")
-	if err != nil {
-		return nil, err
-	}
-	if d.work, err = os.MkdirTemp(tmp, "dist-"); err != nil {
 		return nil, err
 	}
 	d.logs = filepath.Join(destination, "logs")
@@ -697,6 +759,25 @@ func (d *Dist) Prepare() error {
 		d.sources["bashy"], d.env.with("SIGNED_RUNNER_CACHE", filepath.Join(filepath.Dir(d.work), "signed-runner")))
 }
 
+// pinMtimes sets every non-directory under root (symlinks themselves, not
+// their targets) to stamp: os.walk + os.utime(follow_symlinks=False).
+func pinMtimes(root string, stamp time.Time) error {
+	return filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return nil // os.walk ignores unreadable directories
+		}
+		if entry.IsDir() {
+			return nil
+		}
+		if entry.Type()&fs.ModeSymlink != 0 {
+			if fi, err := os.Stat(path); err == nil && fi.IsDir() {
+				return nil // a link to a directory is a dirname to os.walk
+			}
+		}
+		return lutimes(path, stamp, stamp)
+	})
+}
+
 // Target builds every product of one GOOS/GOARCH into products/GOOS/GOARCH.
 func (d *Dist) Target(target string) error {
 	goos, arch, _ := strings.Cut(target, "/")
@@ -712,16 +793,27 @@ func (d *Dist) Target(target string) error {
 	for _, role := range SourceRoles {
 		original := d.sources[role]
 		cp := filepath.Join(workspace, role)
-		if err := d.Run(target+"-source-"+role, append(append([]string{}, git...), "clone", "--quiet", original, cp), "", nil); err != nil {
+		// Each target builds in its own copy of the pinned, clean checkout
+		// (a git clone per target cost ~30 s each: bashy git has no
+		// --shared). The repositories whose binaries ship are copied whole,
+		// .git included, so Go stamps vcs.revision (bashy src fetch reads
+		// it) and the copy's git status is exactly the clean original's;
+		// yoke's large .git stays behind.
+		start := time.Now()
+		var ignore func(string) bool
+		if !VCSStamped[role] {
+			ignore = func(name string) bool { return name == ".git" }
+		}
+		if err := copyTreeIgnore(original, cp, ignore); err != nil {
 			return err
 		}
-		if err := d.Run(target+"-pin-"+role, append(append([]string{}, git...), "checkout", "--quiet", "--detach", inputCommit(d.inputs, role)), cp, nil); err != nil {
-			return err
-		}
-		// Command adapters judge their cached binary stale by file mtime; a fresh
-		// clone would make every warm adapter rebuild inside a timed smoke. Pin
-		// the copy's mtimes to its commit time so the shared adapter cache stays warm.
-		when, err := output(append(append([]string{}, git...), "-C", cp, "show", "-s", "--format=%cI", "HEAD"), "", nil)
+		d.guard.Lock()
+		d.timings = append(d.timings, Object{{"stage", target + "-source-" + role}, {"elapsed_seconds", roundSeconds(time.Since(start))}, {"exit_code", 0}})
+		d.guard.Unlock()
+		// Command adapters judge their cached binary stale by file mtime; pin
+		// the copy's mtimes to its commit time so the shared adapter cache
+		// stays warm.
+		when, err := output(append(append([]string{}, git...), "-C", original, "show", "-s", "--format=%cI", "HEAD"), "", nil)
 		if err != nil {
 			return err
 		}
@@ -729,17 +821,8 @@ func (d *Dist) Target(target string) error {
 		if err != nil {
 			return err
 		}
-		stamp := time.Unix(commitTime.Unix(), 0)
-		files, err := output(append(append([]string{}, git...), "-C", cp, "ls-files", "-z"), "", nil)
-		if err != nil {
+		if err := pinMtimes(cp, time.Unix(commitTime.Unix(), 0)); err != nil {
 			return err
-		}
-		for _, name := range strings.Split(files, "\x00") {
-			if name != "" {
-				if err := lutimes(filepath.Join(cp, name), stamp, stamp); err != nil {
-					return err
-				}
-			}
 		}
 		sources[role] = cp
 	}
@@ -771,12 +854,12 @@ func (d *Dist) Target(target string) error {
 	if i := strings.LastIndex(pin, "-"); i >= 0 {
 		rev = pin[i+1:]
 	}
-	runtimeSHA, err := output(append(append([]string{}, git...), "rev-parse", rev), sources["bash"], nil)
+	runtimeSHA, err := output(append(append([]string{}, git...), "rev-parse", rev), d.sources["bash"], nil)
 	if err != nil {
 		return err
 	}
 	runtimeSHA = strings.TrimSpace(runtimeSHA)
-	runtimeTime, err := output(append(append([]string{}, git...), "show", "-s", "--format=%cI", runtimeSHA), sources["bash"], nil)
+	runtimeTime, err := output(append(append([]string{}, git...), "show", "-s", "--format=%cI", runtimeSHA), d.sources["bash"], nil)
 	if err != nil {
 		return err
 	}
@@ -803,35 +886,23 @@ func (d *Dist) Target(target string) error {
 	hostEnv := env.with()
 	delete(hostEnv, "GOOS")
 	delete(hostEnv, "GOARCH")
-	hostOut, err := output([]string{"go", "env", "GOHOSTOS", "GOHOSTARCH"}, "", env)
-	if err != nil {
-		return err
-	}
-	host := strings.Fields(hostOut)
-	isHost := len(host) == 2 && host[0] == goos && host[1] == arch
-	if isHost {
-		// The tracked SPA must be fresh against its source. Probe pnpm through the
-		// CANDIDATE just built: the builder image's own bashy predates the toolchain
-		// adapters and cannot provision pnpm (Sprint 692 release story).
-		if err := d.Run(target+"-spa-fresh", []string{bashyExe(), "scripts/build-meet-spa.sh", "check"}, sources["bashy"], hostEnv.with("BASHY_BIN", bashyBin)); err != nil {
-			return err
-		}
-	}
-	if err := d.Run(target+"-spa", []string{bashyExe(), "scripts/verify-meet-spa-release.sh", bashyBin, goos + "_" + arch}, sources["bashy"], hostEnv); err != nil {
-		return err
-	}
+	// The tracked SPA's freshness against its source is a source gate
+	// (bashy dag test requires test-meet-spa-fresh), not a release step: the
+	// bashy-based build image has no node or pnpm, by design (no package
+	// manager in the self-build, Sprint 227). The release checks only that
+	// each binary embeds the tracked bundle (-spa below).
 	shellSHA := inputCommit(d.inputs, "bash")
-	shellTime, err := output(append(append([]string{}, git...), "show", "-s", "--format=%cI", shellSHA), sources["bash"], nil)
+	shellTime, err := output(append(append([]string{}, git...), "show", "-s", "--format=%cI", shellSHA), d.sources["bash"], nil)
 	if err != nil {
 		return err
 	}
 	shellTime = strings.TrimSpace(shellTime)
 	shellFlags := "-s " + strings.ReplaceAll(strings.ReplaceAll(strings.ReplaceAll(flags, sourceSHA, shellSHA), runtimeSHA, shellSHA), runtimeTime, shellTime)
-	hostOut, err = output([]string{"go", "env", "GOHOSTOS", "GOHOSTARCH"}, "", env)
+	hostOut, err := output([]string{"go", "env", "GOHOSTOS", "GOHOSTARCH"}, "", env)
 	if err != nil {
 		return err
 	}
-	host = strings.Fields(hostOut)
+	host := strings.Fields(hostOut)
 	native := len(host) == 2 && host[0] == goos && host[1] == arch && (goos == "linux" || goos == "darwin") && which("cc", os.Getenv("PATH")) != ""
 	for _, shell := range []string{"bash", "sh"} {
 		name := shell + suffix
@@ -857,6 +928,17 @@ func (d *Dist) Target(target string) error {
 		if err := d.Run(target+"-scratch", []string{bashyExe(), "scripts/build-bashy-artifact.sh", filepath.Join(stage, "bashy-scratch"), flags, "bashy_scratch"}, sources["bashy"], env.with("BASHY_EXE", "/bashy")); err != nil {
 			return err
 		}
+	}
+	// The SPA runtime smoke runs the native target. The Linux release binary
+	// loads glibc (purego) and the bashy-based build image has none, so on
+	// Linux the smoke runs this release's static scratch build of the same
+	// version: the room is served by the same meet adapter either way.
+	spaEnv := hostEnv
+	if goos == "linux" {
+		spaEnv = hostEnv.with("BASHY_SPA_SMOKE_BINARY", filepath.Join(stage, "bashy-scratch"))
+	}
+	if err := d.Run(target+"-spa", []string{bashyExe(), "scripts/verify-meet-spa-release.sh", bashyBin, goos + "_" + arch}, sources["bashy"], spaEnv); err != nil {
+		return err
 	}
 	if contains(stringList(d.platforms, "otel_platforms"), target) {
 		if err := d.Run(target+"-otel", []string{"go", "build", "-trimpath", "-ldflags=-s -w", "-o", filepath.Join(stage, "otel"+suffix), "./cmd/otel"}, filepath.Join(sources["yoke"], "external/otel"), env); err != nil {
@@ -1134,7 +1216,7 @@ func (d *Dist) drive(buildOnly, packageOnly bool) error {
 		if err := os.MkdirAll(filepath.Dir(signature), 0o777); err != nil {
 			return err
 		}
-		if err := d.Run("darwin-signing-finish", []string{"/bin/bash", "scripts/sign-darwin-release.sh",
+		if err := d.Run("darwin-signing-finish", []string{bashyExe(), "scripts/sign-darwin-release.sh",
 			filepath.Join(d.destination, "products/darwin/arm64"), signature}, d.sources["bashy"], nil); err != nil {
 			return err
 		}

@@ -55,39 +55,8 @@ expected_checksums=$(printf '%s\n' "$expected" | sed '/^checksums.txt$/d')
 for sidecar in "$dir"/outpost-*.sha256; do
  (cd "$dir" && sha256sum -c "${sidecar##*/}" --status)
 done
-# Check the product payload in-place without extracting files onto the runner.
-python3 - "$dir" <<'PY_ARCHIVES'
-import pathlib, sys, tarfile, zipfile
-root = pathlib.Path(sys.argv[1])
-for os_name in ('linux', 'darwin', 'windows'):
-    for arch in ('amd64', 'arm64'):
-        if os_name == 'darwin' and arch == 'amd64':
-            continue
-        suffix = '.exe' if os_name == 'windows' else ''
-        for family, members in [('bashy', ('bashy', 'outpost', 'bash', 'sh')), ('bash', ('bash', 'sh'))]:
-            extension = 'zip' if os_name == 'windows' else 'tar.gz'
-            path = root / f'{family}-{os_name}-{arch}.{extension}'
-            if os_name == 'windows':
-                with zipfile.ZipFile(path) as archive:
-                    names = archive.namelist()
-                    data = {name.removeprefix('./'): archive.read(name) for name in names if not name.endswith('/')}
-            else:
-                with tarfile.open(path) as archive:
-                    names = archive.getnames()
-                    data = {m.name.removeprefix('./'): archive.extractfile(m).read() for m in archive.getmembers() if m.isfile() or m.issym()}
-            normalized = [name.removeprefix('./') for name in names]
-            for name in members:
-                if normalized.count(name + suffix) != 1:
-                    raise SystemExit(f'{family} {os_name}/{arch}: missing or duplicate product member {name + suffix}')
-            # The canonical native C launcher loads a sibling .real payload.
-            # Cross-target canonical builds remain plain Go executables; do
-            # not invent a uniform native-pair layout for those artifacts.
-            for name in ('bash', 'sh'):
-                body = data[name + suffix]
-                native = body.startswith((b'\x7fELF', b'\xcf\xfa\xed\xfe', b'\xfe\xed\xfa\xcf'))
-                if native and b'\xff Go buildinf:' not in body:
-                    if normalized.count(name + '.real') != 1:
-                        raise SystemExit(f'{family} {os_name}/{arch}: native launcher is missing {name}.real')
-
-PY_ARCHIVES
+# Check the product payload in-place without extracting files onto the runner:
+# every bashy/bash archive holds each product exactly once, and a native C
+# launcher ships with its sibling .real payload (tools/release verify-archives).
+"$(dirname "$0")/go-tool.sh" release verify-archives "$dir"
 echo "release asset set: PASS $expected_count files and $((expected_count - 1)) checksums"

@@ -110,7 +110,7 @@ and `bashsharp`.
 - **Pure Go (`CGO_ENABLED=0`), Linux dynamic locale loading:** Linux, macOS,
   and Windows release binaries build with `CGO_ENABLED=0`; no release links C
   ([`docs/public-claims-evidence.md`](public-claims-evidence.md),
-  [`scripts/dist.py`](../scripts/dist.py),
+  [`tools/release/dist.go`](../tools/release/dist.go),
   [`scripts/build-native-darwin-release.sh`](../scripts/build-native-darwin-release.sh)).
   The product runtime build snapshots inherited ignored signals before the Go
   runtime installs handlers (`tools/productgo/main.go`,

@@ -10,7 +10,7 @@ pin=${OUTPOST_COMMIT:-}
 if [[ -z $pin ]]; then
  rev=$(sed -n 's|^[[:space:]]*github.com/qiangli/outpost v[^ ]*-\([0-9a-f]\{12\}\)\( // indirect\)\{0,1\}$|\1|p' go.mod)
  auth=(); [[ -n ${GITHUB_TOKEN:-} ]] && auth=(-H "Authorization: Bearer $GITHUB_TOKEN")
- pin=$(curl -fsSL "${auth[@]}" "https://api.github.com/repos/qiangli/outpost/commits/$rev" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("sha",""))')
+ pin=$(curl -fsSL "${auth[@]}" "https://api.github.com/repos/qiangli/outpost/commits/$rev" | jq -r '.sha // ""')
 fi
 [[ $pin =~ ^[0-9a-f]{40}$ ]] || { echo 'invalid outpost source pin' >&2; exit 1; }
 [[ $TAG =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?(-dev)?$ ]] || { echo "invalid release tag: $TAG" >&2; exit 2; }
