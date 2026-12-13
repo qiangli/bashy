@@ -24,6 +24,7 @@ Usage:
   bashy ui TOOL [ARGS...] [--surface=terminal|web|mobile|desktop] [--json] [-o FILE]
   bashy ui push TOOL [ARGS...] [--key KEY] [--dry-run] [--json]
   bashy ui push --default [--dry-run] [--json]
+  bashy ui shape TOOL [ARGS...] (--set KEY=VALUE... | --show | --undo | --reset) [--json]
 
 Terminal is the default. --json emits the view document.
 Desktop uses bashy-tray if installed, or writes an HTML file and prints its path.
@@ -32,6 +33,7 @@ Arguments after --, including the separator, go to TOOL unchanged.
 
 type uiRequest struct {
 	tool, surface, output string
+	shapeKey              string // original call when push narrows the tool arguments
 	args                  []string
 	json                  bool
 }
@@ -84,8 +86,15 @@ func dispatchUI(ctx context.Context, args []string, stdout, stderr io.Writer) in
 		fmt.Fprint(stdout, uiUsage)
 		return 0
 	}
-	if len(args) > 0 && args[0] == "push" {
-		return dispatchUIPush(ctx, args[1:], registeredLookup, uiToolRunner(ctx), stdout, stderr)
+	if len(args) > 0 {
+		switch args[0] {
+		case "push":
+			return dispatchUIPush(ctx, args[1:], registeredLookup, uiToolRunner(ctx), stdout, stderr)
+		case "shape":
+			if isUIShapeCommand(args[1:]) {
+				return dispatchUIShape(args[1:], registeredLookup, stdout, stderr)
+			}
+		}
 	}
 	return dispatchUIRender(ctx, args, registeredLookup, uiToolRunner(ctx), stdout, stderr)
 }
@@ -126,14 +135,18 @@ func uiToolRunner(ctx context.Context) func([]string) (string, error) {
 	}
 }
 
-// lookupShapedView is reserved for per-person overrides (S856-5).
-func lookupShapedView(_ uiRequest) (mcpcard.View, bool) {
-	return mcpcard.View{}, false
-}
-
 func renderUI(req uiRequest, lookup func(string) (fleet.Command, bool), run func([]string) (string, error)) (string, error) {
-	if view, ok := lookupShapedView(req); ok {
-		return renderUIView(req, view)
+	var rec fleet.Command
+	if lookup != nil {
+		rec, _ = lookup(req.tool)
+	}
+	var shape *mcpcard.ViewShape
+	if req.tool != "today" && rec.UI == "" {
+		var err error
+		shape, err = lookupShapedView(req)
+		if err != nil {
+			return "", err
+		}
 	}
 
 	title := strings.Join(append([]string{req.tool}, req.args...), " ")
@@ -160,7 +173,7 @@ func renderUI(req uiRequest, lookup func(string) (fleet.Command, bool), run func
 			return invoke(req.args, flag)
 		}
 		if req.surface != "terminal" {
-			if rec, ok := lookup(req.tool); ok && rec.UI != "" {
+			if rec.UI != "" {
 				page, err := rec.ReadUI()
 				if err != nil {
 					return "", fmt.Errorf("read UI for %s: %w. Run bashy commands show %s to check its UI file", req.tool, err, shellQuote(req.tool))
@@ -177,6 +190,9 @@ func renderUI(req uiRequest, lookup func(string) (fleet.Command, bool), run func
 	view, err := mcpcard.FromJSON(title, []byte(raw))
 	if err != nil {
 		return "", fmt.Errorf("%s: %w. Run bashy %s --help to check that it supports --json", title, err, shellQuote(req.tool))
+	}
+	if shape != nil {
+		view = shape.Apply(view)
 	}
 	return renderUIView(req, view)
 }

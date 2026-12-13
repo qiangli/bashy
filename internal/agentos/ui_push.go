@@ -269,6 +269,7 @@ func pushUIView(ctx context.Context, hub uiHubPairing, view uiPushView, dryRun b
 			return arg == "--all" || strings.HasPrefix(arg, "--all=")
 		})
 		if len(args) < end && len(args) > 0 && args[0] == "board" {
+			req.shapeKey = uiViewKey(req)
 			req.args = append(args, req.args[end:]...)
 			page, err = render(req)
 			if err != nil {
