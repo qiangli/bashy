@@ -15,10 +15,12 @@ import (
 	"os"
 
 	"github.com/qiangli/bashy/yoke/internal/adapter"
+	"github.com/qiangli/yoke/pkg/agentlaunch"
 	"github.com/qiangli/yoke/pkg/weave"
 )
 
 func main() {
+	agentlaunch.SetupShell = adapter.SetupShell
 	os.Exit(runSprint(os.Args[1:], os.Stdout, os.Stderr))
 }
 

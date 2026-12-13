@@ -9,6 +9,7 @@ import (
 	"github.com/qiangli/bashy/yoke/internal/adapter"
 	"github.com/qiangli/bashy/yoke/internal/commswire"
 	"github.com/qiangli/bashy/yoke/pkg/chatmark"
+	"github.com/qiangli/yoke/pkg/agentlaunch"
 	"github.com/qiangli/yoke/pkg/meet"
 	// Registers the app-pair store used by external-sender meet dm.
 	_ "github.com/qiangli/yoke/pkg/webconsole"
@@ -33,6 +34,7 @@ func wireMeet() {
 }
 
 func main() {
+	agentlaunch.SetupShell = adapter.SetupShell
 	// Multi-participant deliberation session: agentic CLIs + a human take
 	// turns; a dedicated notes-only secretary keeps and files the minutes.
 	wireMeet()

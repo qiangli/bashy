@@ -81,8 +81,9 @@ func RunTool(name string, args []string, stdio tool.Stdio) int {
 func AssertStandaloneDeps(t *testing.T, selfEntry string, allowedCmdPkgs ...string) {
 	t.Helper()
 	allow := map[string]bool{
-		"github.com/qiangli/bashy/yoke/" + selfEntry:     true,
-		"github.com/qiangli/bashy/yoke/internal/adapter": true,
+		"github.com/qiangli/bashy/yoke/" + selfEntry:          true,
+		"github.com/qiangli/bashy/yoke/internal/adapter":      true,
+		"github.com/qiangli/bashy/yoke/internal/commandcobra": true,
 	}
 	for _, p := range allowedCmdPkgs {
 		allow[p] = true

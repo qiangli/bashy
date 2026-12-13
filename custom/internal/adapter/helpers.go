@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"runtime"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -144,7 +145,12 @@ func AssertStandaloneDeps(t *testing.T, selfEntry string, allowedExtPkgs ...stri
 	if err != nil {
 		t.Fatalf("GOWORK=off go list -deps .: %v\n%s", err, out)
 	}
-	for _, pkg := range strings.Fields(string(out)) {
+	deps := strings.Fields(string(out))
+	// The shared launcher provisions Node only for ZCode's pinned source build.
+	if slices.Contains(deps, "github.com/qiangli/yoke/pkg/agentlaunch") {
+		allow["github.com/qiangli/yoke/external/node"] = true
+	}
+	for _, pkg := range deps {
 		if allow[pkg] {
 			continue
 		}

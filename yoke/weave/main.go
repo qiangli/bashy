@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/qiangli/bashy/yoke/internal/adapter"
+	"github.com/qiangli/yoke/pkg/agentlaunch"
 	"github.com/qiangli/yoke/pkg/resources"
 	"github.com/qiangli/yoke/pkg/weave"
 	"github.com/spf13/cobra"
@@ -137,6 +138,7 @@ func checkHostAdmission(p hostAdmissionPolicy, obs *resources.HostObservation, d
 }
 
 func main() {
+	agentlaunch.SetupShell = adapter.SetupShell
 	cmd := weave.NewWeaveCmd()
 	configureWeaveResourceAdmission(cmd)
 	os.Exit(adapter.RunCobra(cmd, "bashy weave:", func(err error) int {

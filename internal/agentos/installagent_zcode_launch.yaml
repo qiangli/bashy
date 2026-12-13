@@ -1,0 +1,39 @@
+name: zcode
+overlay: true
+cli:
+  launch:
+    setup: |
+      if [ -n {model} ] && [ -n {base_url} ]; then
+        (
+          set -u
+          : "${ZCODE_API_KEY:?no stored API key for the selected ZCode model}"
+          umask 077
+          state={state_dir}
+          mkdir -p "$state" || exit
+          tmp=$(mktemp "$state/provider_config.XXXXXX") || exit
+          trap 'rm -f "$tmp"' EXIT
+          "$BASH" jq -n --arg model {model} --arg baseURL {base_url} '
+            {
+              schemaVersion: 1,
+              config: {
+                providerConfigRules: {providerRules: [{
+                  providerId: "bashy",
+                  providerName: "Bashy",
+                  config: {
+                    group: "standard-personal",
+                    access: {type: "api-key", apiKey: env.ZCODE_API_KEY},
+                    api: {type: "openai-chat-completions", baseUrl: $baseURL},
+                    personalModelIds: [$model]
+                  }
+                }]},
+                modelConfigRules: {providerModelRules: [], manualProviderModelRules: []},
+                defaultModelSelection: {providerId: "bashy", modelId: $model}
+              }
+            }
+          ' > "$tmp" || exit
+          mv -f "$tmp" "$ZCODE_PERSONAL_PROVIDER_CONFIG_FILE"
+        ) || exit $?
+        unset ZCODE_API_KEY
+      else
+        unset ZCODE_DATA_BASE_DIR ZCODE_PERSONAL_PROVIDER_CONFIG_FILE
+      fi

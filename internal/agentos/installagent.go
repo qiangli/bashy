@@ -81,10 +81,10 @@ func dispatchInstallAgent(args []string) int {
        bashy install-agent --all [--yes] [--dry-run] [--check] [--project] [--as NAME]
        bashy install-agent [--json] [--sign-in]
 
-Wire a coding agent to use bashy as its shell.
+Connect a coding agent to Bashy.
 
 With no agent: the status of every known agent tool, part by part (shell,
-mcp, hooks, skill), and the command that connects what is missing.
+mcp, hooks, skill, instructions, launch), and the command that connects what is missing.
 --sign-in also runs the subscription worker checks (may take seconds).
 OpenCode uses provider-specific credentials and has no single subscription check.
 --all with no agent connects every installed tool after ONE confirmation
@@ -97,6 +97,9 @@ agents:
   agy        Antigravity   PATH shim dir (~/.bashy/shims), AGENT=agy marker
   muse       Muse          PATH shim dir (~/.bashy/shims), AGENT=muse marker
   codex      Codex CLI     login shell via chsh (reads /etc/passwd; invasive)
+  zcode      Z.ai Code     defaults to --all: skill ~/.zcode/skills/bashy, bashy block in ~/.zcode/AGENTS.md,
+                           MCP mcp.servers.bashy in ~/.zcode/cli/config.json (its Bash
+                           tool runs $SHELL, which bashy launchers set: no shell setting)
 
 --hooks installs the native turn/invocation-boundary inbox hook where the tool
 offers a command hook (claude: SessionStart + UserPromptSubmit in settings.json;
@@ -117,7 +120,10 @@ they first run; approve them there (or run that session with
 --mcp registers "bashy mcp serve" as an MCP server with the agent (claude: via
 the claude CLI "mcp add" command; codex: ~/.codex/config.toml mcp_servers;
 opencode: opencode.json "mcp"; agy: ~/.gemini/config/mcp_config.json
-mcpServers; muse: muse/settings.json under the config home, mcpServers).
+mcpServers; muse: muse/settings.json under the config home, mcpServers;
+zcode: ~/.zcode/cli/config.json mcp.servers).
+For zcode, user-level --all also updates the legacy provider setup in Bashy's
+tool catalog so the selected model and its stored key reach the pinned CLI.
 --all wires every part the agent supports (shell, local MCP server, inbox
 hook, and the bashy skill through the existing skill export) after ONE
 confirmation listing the changes; --yes skips the prompt, --dry-run prints
@@ -171,6 +177,9 @@ With no agent, prints the wiring status of every known agent; --json emits it
 	}
 	if err := fs.Parse(rest); err != nil {
 		return 2
+	}
+	if agentAllSpecs[name].AllByDefault && !*mcpMode && !*hooksMode && !*probe {
+		*allMode = true
 	}
 	if (*skipShell || *missingOnly) && (!*allMode || name == "" || *uninstall) {
 		fmt.Fprintln(os.Stderr, "install-agent: --skip-shell and --missing-only require a named --all installation or check")
@@ -246,8 +255,8 @@ With no agent, prints the wiring status of every known agent; --json emits it
 		return 0
 	}
 	ins, ok := installers[name]
-	if !ok {
-		fmt.Fprintf(os.Stderr, "install-agent: unknown agent %q (try: claude opencode codex agy muse)\n", name)
+	if !ok && !agentAllSpecs[name].AllByDefault {
+		fmt.Fprintf(os.Stderr, "install-agent: unknown agent %q (try: %s)\n", name, knownAgentsHint)
 		return 2
 	}
 
@@ -267,6 +276,20 @@ With no agent, prints the wiring status of every known agent; --json emits it
 		if *check && *uninstall {
 			fmt.Fprint(os.Stderr, "install-agent: --check cannot be combined with --uninstall\n")
 			return 2
+		}
+		if *check && *asJSON && agentAllSpecs[name].AllByDefault {
+			parts, _ := agentPartStatuses(name, shell, *project)
+			var missing []string
+			for _, part := range agentAllSpecs[name].forScope(*project).Parts {
+				if parts[string(part)] == partStatusMissing {
+					missing = append(missing, string(part))
+				}
+			}
+			var err error
+			if len(missing) != 0 {
+				err = fmt.Errorf("missing %s", strings.Join(missing, ", "))
+			}
+			return writeAgentCheckJSON(os.Stdout, name, shell, *project, err)
 		}
 		return dispatchInstallAgentAll(name, shell, strings.TrimSpace(*asName), *reviewUser, *project, *dryRun, *uninstall, *check, *yes, allInstallSelection{skipShell: *skipShell, missingOnly: *missingOnly})
 	}
@@ -341,6 +364,9 @@ func agentInstallers(yes bool) map[string]agentInstaller {
 		"codex":       codexInstaller(yes),
 	}
 }
+
+// knownAgentsHint names the agents install-agent wires, for error hints.
+const knownAgentsHint = "claude opencode codex agy muse zcode"
 
 // --- claude ---------------------------------------------------------------
 
@@ -990,13 +1016,18 @@ func localFromStdioEntry(entry map[string]any) bool {
 }
 
 // checkJSONServers parses a JSON config's server map exactly: local is the
-// bashy stdio entry, remote is any gateway entry.
+// bashy stdio entry, remote is any gateway entry. mapKey is a dotted path
+// ("mcpServers", or zcode's "mcp.servers").
 func checkJSONServers(path, mapKey, arrayCmdKey string) (bool, bool) {
 	m, err := readJSONFile(path)
 	if err != nil {
 		return false, false
 	}
-	servers, _ := m[mapKey].(map[string]any)
+	features, _ := m["features"].(map[string]any)
+	servers := m
+	for _, key := range strings.Split(mapKey, ".") {
+		servers, _ = servers[key].(map[string]any)
+	}
 	local, remote := false, false
 	for name, raw := range servers {
 		entry, _ := raw.(map[string]any)
@@ -1017,6 +1048,9 @@ func checkJSONServers(path, mapKey, arrayCmdKey string) (bool, bool) {
 			}
 			continue
 		}
+		if mapKey == zcodeMCPKey && (features["mcp"] == false || entry["type"] != "stdio" || entry["enabled"] == false) {
+			continue
+		}
 		if localFromStdioEntry(entry) {
 			local = true
 		}
@@ -1032,6 +1066,7 @@ func mcpWriters() map[string]mcpWriter {
 		"agy":         agyMCPWriter(),
 		"antigravity": agyMCPWriter(),
 		"muse":        museMCPWriter(),
+		"zcode":       zcodeMCPWriter(),
 	}
 }
 
@@ -2187,13 +2222,15 @@ func codexHookWriter() hookWriter {
 type installAgentPart string
 
 const (
-	partShell installAgentPart = "shell"
-	partMCP   installAgentPart = "mcp"
-	partHooks installAgentPart = "hooks"
-	partSkill installAgentPart = "skill"
+	partShell        installAgentPart = "shell"
+	partMCP          installAgentPart = "mcp"
+	partHooks        installAgentPart = "hooks"
+	partSkill        installAgentPart = "skill"
+	partInstructions installAgentPart = "instructions"
+	partLaunch       installAgentPart = "launch"
 )
 
-var allInstallParts = []installAgentPart{partShell, partMCP, partHooks, partSkill}
+var allInstallParts = []installAgentPart{partShell, partMCP, partHooks, partSkill, partInstructions, partLaunch}
 
 // installAgentGOOS is the host platform, injectable for install-agent tests.
 var installAgentGOOS = runtime.GOOS
@@ -2205,9 +2242,14 @@ var installAgentGOOS = runtime.GOOS
 // selects parts or fallback prose; install/check/uninstall dispatch through
 // the existing shell/MCP/hook writers by part.
 type agentAllSpec struct {
-	Parts     []installAgentPart
-	SkillTool string // fleet tool name for the skill export ("" = same as agent)
-	SkillRoot func(project bool) string
+	Parts        []installAgentPart
+	SkillTool    string // fleet tool name for the skill export ("" = same as agent)
+	SkillRoot    func(project bool) string
+	Instructions func(project bool) string
+	// AllByDefault selects the full wiring for tools without a shell setting.
+	AllByDefault bool
+	// Detect checks for an installed managed executable without provisioning it.
+	Detect func() bool
 	// ShellLogin marks agents whose shell part changes the login shell.
 	ShellLogin bool
 	// ShellUnsupportedOS lists systems where the shell part does not apply.
@@ -2282,6 +2324,27 @@ var agentAllSpecs = map[string]agentAllSpec{
 		HookKind:           "SessionStart + UserPromptSubmit command hook (muse/settings.json; --project: .muse/hooks.json)",
 		SkillRoot:          func(bool) string { return filepath.Join(filepath.Dir(museMCPConfigPath(false)), "skills") },
 	},
+	"zcode": {
+		// No shell part: zcode's Bash tool runs $SHELL (bash/zsh-named), which
+		// bashy launchers set; it has no shell setting to write.
+		Parts:        []installAgentPart{partMCP, partSkill, partInstructions, partLaunch},
+		AllByDefault: true,
+		HookFallback: "stderr unread hint on the next bashy command; the message is read at the tool's next bashy inbox",
+		HookLimit:    "bashy writes no zcode hook (its hook contract is not verified here), so mail waits until the session runs a bashy command or bashy inbox",
+		SkillRoot:    zcodeSkillRoot,
+		Instructions: zcodeInstructionsPath,
+		Detect:       zcodeInstalled,
+	},
+}
+
+// agentToolInstalled checks the managed launch when declared, or PATH for
+// tools installed outside Bashy.
+func agentToolInstalled(name string) bool {
+	if detect := agentAllSpecs[name].Detect; detect != nil {
+		return detect()
+	}
+	_, err := installAgentLookPath(name)
+	return err == nil
 }
 
 func formatPartCheckStatus(spec agentAllSpec, p installAgentPart, status string) string {
@@ -2295,6 +2358,13 @@ func formatPartCheckStatus(spec agentAllSpec, p installAgentPart, status string)
 		return status + " — fallback: " + spec.HookFallback + " (limit: " + spec.HookLimit + ")"
 	}
 	return status
+}
+
+func (s agentAllSpec) forScope(project bool) agentAllSpec {
+	if project && s.supports(partLaunch) {
+		s.Parts = slices.DeleteFunc(slices.Clone(s.Parts), func(p installAgentPart) bool { return p == partLaunch })
+	}
+	return s
 }
 
 func (s agentAllSpec) forOS(goos string) agentAllSpec {
@@ -2376,6 +2446,12 @@ func allPartChanges(name string, spec agentAllSpec, shell, as string, project bo
 			if spec.SkillRoot != nil {
 				out = append(out, fmt.Sprintf("skill: export the bashy skill to %s", filepath.Join(spec.SkillRoot(project), "bashy")))
 			}
+		case partInstructions:
+			out = append(out, fmt.Sprintf("instructions: write the bashy block in %s", spec.Instructions(project)))
+		case partLaunch:
+			if zcodeLaunchNeedsFix() {
+				out = append(out, "launch: configure the ZCode personal provider in "+zcodeLaunchPath())
+			}
 		}
 	}
 	return out
@@ -2414,6 +2490,10 @@ func allPartWired(name string, spec agentAllSpec, p installAgentPart, shell stri
 		return ok && w.check(shell, "", project) == nil
 	case partSkill:
 		return spec.SkillRoot != nil && skillWired(spec.SkillRoot(project))
+	case partInstructions:
+		return instructionWired(spec.Instructions(project))
+	case partLaunch:
+		return !zcodeLaunchNeedsFix()
 	}
 	return false
 }
@@ -2474,16 +2554,19 @@ type allInstallSelection struct {
 func dispatchInstallAgentAll(name, shell, as, reviewUser string, project, dryRun, uninstall, check, yes bool, selection ...allInstallSelection) int {
 	spec, ok := agentAllSpecs[name]
 	if !ok {
-		fmt.Fprintf(os.Stderr, "install-agent: --all: unknown agent %q (try: claude opencode codex agy muse)\n", name)
+		fmt.Fprintf(os.Stderr, "install-agent: --all: unknown agent %q (try: %s)\n", name, knownAgentsHint)
 		return 2
 	}
-	spec = spec.forOS(installAgentGOOS)
+	spec = spec.forOS(installAgentGOOS).forScope(project)
 	if len(selection) > 0 && selection[0].skipShell {
 		spec.Parts = slices.DeleteFunc(slices.Clone(spec.Parts), func(p installAgentPart) bool { return p == partShell })
 	}
 	if check {
 		failed := false
 		for _, p := range allInstallParts {
+			if (p == partInstructions || p == partLaunch) && !spec.supports(p) {
+				continue
+			}
 			status := partStatusNotSupported
 			if spec.supports(p) {
 				if allPartWired(name, spec, p, shell, project) {
@@ -2520,6 +2603,10 @@ func dispatchInstallAgentAll(name, shell, as, reviewUser string, project, dryRun
 			switch p {
 			case partSkill:
 				msg, err = installAgentSkillRemove(spec.SkillRoot(project))
+			case partInstructions:
+				msg, err = removeInstructionBlock(spec.Instructions(project))
+			case partLaunch:
+				msg, err = uninstallZcodeLaunch()
 			case partHooks:
 				msg, err = hookWriters()[name].uninstall(shell, as, project)
 			case partMCP:
@@ -2601,6 +2688,10 @@ func dispatchInstallAgentAll(name, shell, as, reviewUser string, project, dryRun
 			if err == nil {
 				msg = "skill: exported bashy skill to " + msg
 			}
+		case partInstructions:
+			msg, err = installAgentInstructionWrite(spec.Instructions(project))
+		case partLaunch:
+			msg, err = installZcodeLaunch()
 		}
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "install-agent: %s %s: %v\n", name, p, err)
@@ -2629,7 +2720,7 @@ const installAgentSchemaVersion = "bashy-install-agent-v1"
 
 // installAgentOrder is the status view's row order: the E2E-verified
 // writers first, then the shim-based agents, then the invasive one.
-var installAgentOrder = []string{"claude", "opencode", "agy", "muse", "codex"}
+var installAgentOrder = []string{"claude", "opencode", "agy", "muse", "codex", "zcode"}
 
 // installAgentRow is one tool in the status view. Wired keeps its first
 // meaning, the shell part only; Parts and Connected say the rest, because a
@@ -2791,10 +2882,13 @@ func agentPartStatuses(name, shell string, project bool) (map[string]string, boo
 	if !ok {
 		return nil, false
 	}
-	spec = spec.forOS(installAgentGOOS)
+	spec = spec.forOS(installAgentGOOS).forScope(project)
 	parts := map[string]string{}
 	complete := true
 	for _, p := range allInstallParts {
+		if (p == partInstructions || p == partLaunch) && !spec.supports(p) {
+			continue
+		}
 		switch {
 		case !spec.supports(p):
 			parts[string(p)] = partStatusNotSupported
@@ -2831,9 +2925,7 @@ func agentStatusRows(installers map[string]agentInstaller, shell string) []insta
 	rows := make([]installAgentRow, 0, len(installAgentOrder))
 	for _, name := range installAgentOrder {
 		row := installAgentRow{Name: name}
-		if _, err := installAgentLookPath(name); err == nil {
-			row.Installed = true
-		}
+		row.Installed = agentToolInstalled(name)
 		if agentAllSpecs[name].forOS(installAgentGOOS).supports(partShell) {
 			if os.Getenv(stewardCheckEnv) == "1" {
 				row.Wired = stewardShellPresent(name, false)
@@ -2872,8 +2964,11 @@ func addWorkerSignIn(rows []installAgentRow, reports []fleet.WorkerReport) {
 		state := states[rows[i].Name]
 		if state == "" {
 			state = "unavailable"
-			if rows[i].Name == "opencode" {
+			switch rows[i].Name {
+			case "opencode":
 				state = "not probed (provider-specific sign-in)"
+			case "zcode":
+				state = "not probed (key-based: ZCODE_API_KEY comes from the stored GLM key)"
 			}
 		}
 		rows[i].SignIn = state
@@ -2964,15 +3059,18 @@ func dispatchInstallAgentAllTools(w io.Writer, installers map[string]agentInstal
 	var todo []pending
 	installed := 0
 	for _, name := range installAgentOrder {
-		if _, err := installAgentLookPath(name); err != nil {
+		if !agentToolInstalled(name) {
 			fmt.Fprintf(w, "install-agent: %s: not installed; skipped\n", name)
 			continue
 		}
 		installed++
-		spec := agentAllSpecs[name].forOS(installAgentGOOS)
+		spec := agentAllSpecs[name].forOS(installAgentGOOS).forScope(project)
 		parts, complete := agentPartStatuses(name, shell, project)
 		if check {
 			for _, p := range allInstallParts {
+				if parts[string(p)] == "" {
+					continue
+				}
 				fmt.Fprintf(w, "install-agent: %s %s: %s\n", name, p, formatPartCheckStatus(spec, p, parts[string(p)]))
 			}
 		}
@@ -2995,7 +3093,7 @@ func dispatchInstallAgentAllTools(w io.Writer, installers map[string]agentInstal
 		todo = append(todo, pending{name, changes})
 	}
 	if installed == 0 {
-		fmt.Fprintln(os.Stderr, "install-agent: none of the known agent tools is installed (claude opencode agy muse codex), so there is nothing to connect; install one, then run: bashy install-agent --all")
+		fmt.Fprintln(os.Stderr, "install-agent: none of the known agent tools is installed (claude opencode agy muse codex zcode), so there is nothing to connect; install one, then run: bashy install-agent --all")
 		return 1
 	}
 	if check {
