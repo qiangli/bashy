@@ -200,3 +200,23 @@ func evidenceNote(repo *gogit.Repository, sha string, body []byte) (plumbing.Has
 }
 
 var errMatchingNote = errors.New("matching evidence note")
+
+// headCommitTime reads the committer time of dir's HEAD from the object
+// store. The build image runs the previous release's bashy as git, whose
+// native engine refuses `show` on a merge commit; a candidate that is a
+// merge (a merged pull request) must still pin its copies' mtimes.
+func headCommitTime(dir string) (time.Time, error) {
+	repo, err := gogit.PlainOpenWithOptions(dir, &gogit.PlainOpenOptions{DetectDotGit: true})
+	if err != nil {
+		return time.Time{}, fmt.Errorf("release: open %s: %w", dir, err)
+	}
+	head, err := repo.Head()
+	if err != nil {
+		return time.Time{}, fmt.Errorf("release: resolve HEAD in %s: %w", dir, err)
+	}
+	commit, err := repo.CommitObject(head.Hash())
+	if err != nil {
+		return time.Time{}, fmt.Errorf("release: read commit %s in %s: %w", head.Hash(), dir, err)
+	}
+	return commit.Committer.When, nil
+}

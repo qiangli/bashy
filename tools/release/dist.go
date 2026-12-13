@@ -932,11 +932,7 @@ func (d *Dist) Target(target string) error {
 		// Command adapters judge their cached binary stale by file mtime; pin
 		// the copy's mtimes to its commit time so the shared adapter cache
 		// stays warm.
-		when, err := output(append(append([]string{}, git...), "-C", original, "show", "-s", "--format=%cI", "HEAD"), "", nil)
-		if err != nil {
-			return err
-		}
-		commitTime, err := time.Parse(time.RFC3339, strings.TrimSpace(when))
+		commitTime, err := headCommitTime(original)
 		if err != nil {
 			return err
 		}
