@@ -12,6 +12,7 @@ import (
 	"github.com/qiangli/yoke/pkg/bus"
 	"github.com/qiangli/yoke/pkg/coopauth"
 	"github.com/qiangli/yoke/pkg/shape"
+	"github.com/qiangli/yoke/pkg/social"
 	"github.com/qiangli/yoke/pkg/webconsole"
 	"github.com/spf13/cobra"
 )
@@ -214,7 +215,13 @@ func bashyShapeCmd() *cobra.Command {
 				if r.User == "" {
 					r.User = strings.TrimSpace(os.Getenv("BASHY_PRINCIPAL"))
 				}
-				if r.User == "" && strings.HasPrefix(r.App, shapeSrcPrefix) {
+				allStatus := spec.verb == "status" && all
+				if r.User == "" && allStatus {
+					// Today reads this same owner profile with profile show --json.
+					profile, _ := social.CircleStorageProfile(c.Context())
+					r.User = strings.TrimSpace(profile.ID)
+				}
+				if r.User == "" && (allStatus || strings.HasPrefix(r.App, shapeSrcPrefix)) {
 					// The host owner line, as the gateway's owner tier records it,
 					// so a proposal verified from Duet/Dots is approved by the
 					// approval conductor's CLI line under the same principal.
@@ -223,6 +230,9 @@ func bashyShapeCmd() *cobra.Command {
 					}
 				}
 				if r.User == "" {
+					if allStatus {
+						return errors.New("shape: needs --user or BASHY_PRINCIPAL. Run bashy shape status --all --user PRINCIPAL or set BASHY_PRINCIPAL before bashy ui push --default")
+					}
 					return errors.New("shape: needs --user or BASHY_PRINCIPAL")
 				}
 				var err error
@@ -259,6 +269,10 @@ func writeShapeResult(w io.Writer, result any, asJSON bool) error {
 			text.WriteString("no shaping in flight")
 		}
 		for _, app := range status.Apps {
+			if app.Error != "" {
+				fmt.Fprintf(&text, "%s: %s\n", app.App, app.Error)
+				continue
+			}
 			fmt.Fprintf(&text, "%s: active %s\n", app.App, app.Active)
 			for _, candidate := range app.Candidates {
 				fmt.Fprintf(&text, "  %s %s: %s\n", candidate.ID, candidate.State, strings.Join(strings.Fields(candidate.Wish), " "))

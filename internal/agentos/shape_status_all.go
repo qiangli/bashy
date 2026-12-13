@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
 
 	"github.com/qiangli/yoke/pkg/fleet"
 	"github.com/qiangli/yoke/pkg/shape"
@@ -21,13 +23,16 @@ func executeShapeStatusAll(ctx context.Context, r shapeCLIRequest) (any, error) 
 		return nil, fmt.Errorf("shape: cannot enumerate apps: %w; run bashy app list", errors.Join(errs...))
 	}
 	var apps []shape.App
+	var unresolved []shape.AppStatus
 	for _, record := range records {
 		if !record.IsShaped() {
 			continue
 		}
 		app, err := shapeAppLookup(record.Name)
 		if err != nil {
-			return nil, fmt.Errorf("shape: cannot resolve app %q: %w; run bashy shape status %s", record.Name, err, record.Name)
+			unresolved = append(unresolved, shape.AppStatus{App: record.Name, Candidates: []shape.CandidateSummary{},
+				Error: fmt.Sprintf("cannot resolve app: %v. Run bashy shape status %s", err, shellQuote(record.Name))})
+			continue
 		}
 		hostKind := app.Shaping != nil && app.Shaping.Kind != "" && app.Shaping.Kind != "web"
 		profilePage := app.Shaping != nil && app.Shaping.ProfilePage != nil
@@ -42,6 +47,10 @@ func executeShapeStatusAll(ctx context.Context, r shapeCLIRequest) (any, error) 
 	status, err := shape.StatusAllApps(ctx, shapeServiceOptions(src.Home()), caller, apps)
 	if err != nil {
 		return nil, err
+	}
+	if len(unresolved) > 0 {
+		status.Apps = append(status.Apps, unresolved...)
+		slices.SortFunc(status.Apps, func(a, b shape.AppStatus) int { return strings.Compare(a.App, b.App) })
 	}
 	return status, nil
 }

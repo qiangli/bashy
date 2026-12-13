@@ -39,10 +39,7 @@ type uiShapeUndo struct {
 }
 
 func uiShapePath(req uiRequest) string {
-	key := req.shapeKey
-	if key == "" {
-		key = uiViewKey(req)
-	}
+	key := uiCallKey(req)
 	// Long tool arguments can exceed the filesystem's filename limit.
 	if len(key) > 200 {
 		key = fmt.Sprintf("%s.%x", key[:100], sha256.Sum256([]byte(key)))
@@ -82,6 +79,11 @@ func readUIShape(req uiRequest) (uiShapeState, error) {
 
 func lookupShapedView(req uiRequest) (*mcpcard.ViewShape, error) {
 	state, err := readUIShape(req)
+	if err == nil && state.Shape == nil {
+		if view, ok := defaultUIView(req); ok {
+			return view.shape, nil
+		}
+	}
 	return state.Shape, err
 }
 
@@ -282,6 +284,11 @@ func changeUIShape(req uiRequest, op string, settings []string) (*mcpcard.ViewSh
 		}
 		if err := writeFileAtomic(path, append(raw, '\n')); err != nil {
 			return fail(err)
+		}
+	}
+	if next.Shape == nil {
+		if view, ok := defaultUIView(req); ok {
+			return view.shape, nil
 		}
 	}
 	return next.Shape, nil

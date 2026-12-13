@@ -72,6 +72,20 @@ func TestShapeStatusAll(t *testing.T) {
 	if err != nil || !strings.Contains(raw, `"apps": []`) {
 		t.Fatalf("%q %v", raw, err)
 	}
+	shapeAppLookup = func(name string) (shape.App, error) {
+		if name == "busy" {
+			return shape.App{}, errors.New("invalid app source")
+		}
+		return shape.App{Name: name, Shaping: &fleet.AppShaping{Kind: "cli"}}, nil
+	}
+	raw, err = run("--all", "--json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal([]byte(raw), &got); err != nil || len(got.Apps) != 1 ||
+		got.Apps[0].App != "busy" || !strings.Contains(got.Apps[0].Error, "bashy shape status "+shellQuote("busy")) {
+		t.Fatalf("app lookup failure: %q %v", raw, err)
+	}
 	for _, args := range [][]string{nil, {"busy", "--all"}, {"--all", "--remote", "remote"}} {
 		if _, err = run(args...); err == nil {
 			t.Fatalf("accepted %v", args)

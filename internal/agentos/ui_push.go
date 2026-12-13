@@ -18,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/qiangli/bashy/internal/mcpcard"
 	"github.com/qiangli/coreutils/pkg/lockfile"
 	"github.com/qiangli/yoke/pkg/fleet"
 	"github.com/qiangli/yoke/pkg/outpostagent"
@@ -32,18 +33,41 @@ const (
 type uiPushView struct {
 	key string
 	uiRequest
+	shape *mcpcard.ViewShape
 }
 
 var defaultUIPushViews = []uiPushView{
-	{"sprint", uiRequest{tool: "sprint", args: []string{"board"}, surface: "web"}},
-	{"meet", uiRequest{tool: "meet", args: []string{"list"}, surface: "web"}},
-	{"shape", uiRequest{tool: "shape", args: []string{"status", "--all"}, surface: "web"}},
+	// Publish the done page before rendering the sprint page that links to it.
+	{"sprint-done", uiRequest{tool: "sprint", args: []string{"board", "--brief", "--column", "done"}, surface: "web"},
+		&mcpcard.ViewShape{Title: new("Done sprints"), Hide: []string{"id", "uuid", "epic", "owner", "primary_goal", "column"}}},
+	{"sprint", uiRequest{tool: "sprint", args: []string{"board", "--brief", "--column", "doing,backlog"}, surface: "web"},
+		&mcpcard.ViewShape{Title: new("Sprints"), Hide: []string{"uuid"}}},
+	{"meet", uiRequest{tool: "meet", args: []string{"list", "--status", "open"}, surface: "web"},
+		&mcpcard.ViewShape{Title: new("Open rooms")}},
+	{"shape", uiRequest{tool: "shape", args: []string{"status", "--all"}, surface: "web"},
+		&mcpcard.ViewShape{Title: new("Shaping in flight")}},
+}
+
+func defaultUIView(req uiRequest) (uiPushView, bool) {
+	for _, view := range defaultUIPushViews {
+		if view.tool == req.tool && slices.Equal(view.args, req.args) {
+			return view, true
+		}
+	}
+	return uiPushView{}, false
 }
 
 var uiKeySeparators = regexp.MustCompile("[^a-z0-9]+")
 var uiExplicitKey = regexp.MustCompile("^[a-zA-Z0-9_-]+$")
 
 func uiViewKey(req uiRequest) string {
+	if view, ok := defaultUIView(req); ok {
+		return view.key
+	}
+	return uiCallKey(req)
+}
+
+func uiCallKey(req uiRequest) string {
 	name := strings.Join(append([]string{req.tool}, req.args...), " ")
 	return uiKeySeparators.ReplaceAllString(strings.ToLower(name), "-")
 }
@@ -109,7 +133,7 @@ func parseUIPush(args []string) (uiPushOptions, error) {
 	if !hasKey {
 		key = uiViewKey(req)
 	}
-	opts.views = []uiPushView{{key, req}}
+	opts.views = []uiPushView{{key: key, uiRequest: req}}
 	return opts, nil
 }
 
@@ -154,6 +178,24 @@ func (hub uiHubPairing) digestPath(key string) string {
 	return filepath.Join(effectiveBashyHome(os.Getenv("BASHY_HOME")), "ui", "views", fmt.Sprintf("%x", scope), fmt.Sprintf("%x.digest", name))
 }
 
+func (hub uiHubPairing) publishedViewURL(key string) string {
+	if info, err := os.Stat(hub.digestPath(key)); err == nil && info.Mode().IsRegular() {
+		return hub.base + uiPageRoute + key
+	}
+	return ""
+}
+
+func appendUIDoneLink(req uiRequest, view *mcpcard.View) {
+	if uiViewKey(req) != "sprint" {
+		return
+	}
+	if hub, err := pairedUIHub(); err == nil {
+		if url := hub.publishedViewURL("sprint-done"); url != "" {
+			view.Blocks = append(view.Blocks, mcpcard.Block{Type: mcpcard.BlockText, Text: "Done sprints: " + url})
+		}
+	}
+}
+
 func appendUIViewLink(req uiRequest, page string) string {
 	if req.json || req.surface != "terminal" {
 		return page
@@ -162,19 +204,22 @@ func appendUIViewLink(req uiRequest, page string) string {
 	if err != nil {
 		return page
 	}
-	keys := []string{uiViewKey(req)}
-	for _, view := range defaultUIPushViews {
-		if view.tool == req.tool && (len(req.args) == 0 || slices.Equal(view.args, req.args)) {
-			keys = append(keys, view.key)
-			break
-		}
+	keys := []string{uiViewKey(req), uiCallKey(req)}
+	if req.tool == "sprint" && slices.Equal(req.args, []string{"board"}) {
+		keys = append(keys, "sprint")
+	}
+	if req.tool == "meet" && slices.Equal(req.args, []string{"list"}) {
+		keys = append(keys, "meet")
+	}
+	if len(req.args) == 0 {
+		keys = append(keys, req.tool)
 	}
 	for _, key := range keys {
-		if info, err := os.Stat(hub.digestPath(key)); err == nil && info.Mode().IsRegular() {
+		if url := hub.publishedViewURL(key); url != "" {
 			if page != "" && !strings.HasSuffix(page, "\n") {
 				page += "\n"
 			}
-			return page + "view: " + hub.base + uiPageRoute + key + "\n"
+			return page + "view: " + url + "\n"
 		}
 	}
 	return page
@@ -257,25 +302,6 @@ func pushUIView(ctx context.Context, hub uiHubPairing, view uiPushView, dryRun b
 	page, err := render(view.uiRequest)
 	if err != nil {
 		return err
-	}
-	if len(page) > uiMaxBody && view.tool == "sprint" {
-		// The default board already omits stories for done sprints.
-		req := view.uiRequest
-		end := slices.Index(req.args, "--")
-		if end < 0 {
-			end = len(req.args)
-		}
-		args := slices.DeleteFunc(slices.Clone(req.args[:end]), func(arg string) bool {
-			return arg == "--all" || strings.HasPrefix(arg, "--all=")
-		})
-		if len(args) < end && len(args) > 0 && args[0] == "board" {
-			req.shapeKey = uiViewKey(req)
-			req.args = append(args, req.args[end:]...)
-			page, err = render(req)
-			if err != nil {
-				return err
-			}
-		}
 	}
 	result.Size = len(page)
 	if page == "" {

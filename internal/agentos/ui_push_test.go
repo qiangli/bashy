@@ -17,6 +17,7 @@ import (
 	"testing"
 
 	"github.com/qiangli/yoke/pkg/fleet"
+	"github.com/qiangli/yoke/pkg/lens/stream"
 )
 
 func uiPushTestHome(t *testing.T) string {
@@ -99,7 +100,7 @@ func TestUIPushWireAndTerminalLink(t *testing.T) {
 	}{
 		{[]string{"sprint", "board"}, "sprint-board"},
 		{[]string{"meet", "list", "--key", "rooms"}, "rooms"},
-		{[]string{"shape", "status", "--all"}, "shape-status-all"},
+		{[]string{"shape", "status", "--all"}, "shape"},
 		{[]string{"example", "Show/_@ VALUE"}, "example-show-value"},
 		{[]string{"sprint", "board"}, "sprint-board"},
 	} {
@@ -122,7 +123,7 @@ func TestUIPushWireAndTerminalLink(t *testing.T) {
 	}
 	mu.Lock()
 	defer mu.Unlock()
-	if want := []string{"/api/v1/content/view/sprint-board", "/api/v1/content/view/rooms", "/api/v1/content/view/shape-status-all", "/api/v1/content/view/example-show-value"}; !slices.Equal(paths, want) {
+	if want := []string{"/api/v1/content/view/sprint-board", "/api/v1/content/view/rooms", "/api/v1/content/view/shape", "/api/v1/content/view/example-show-value"}; !slices.Equal(paths, want) {
 		t.Fatalf("paths = %q, want %q", paths, want)
 	}
 }
@@ -140,7 +141,7 @@ func TestUIPushDefaultContinuesAndRetries(t *testing.T) {
 			w.WriteHeader(http.StatusForbidden)
 			io.WriteString(w, `{"code":"insufficient_scope","required_scope":"content","granted_scopes":["host"]}`)
 		case "/api/v1/content/view/meet":
-			if len(paths) == 2 {
+			if len(paths) == 3 {
 				w.Header().Set("Retry-After", "0")
 				w.WriteHeader(http.StatusTooManyRequests)
 			}
@@ -159,11 +160,12 @@ func TestUIPushDefaultContinuesAndRetries(t *testing.T) {
 		Status string
 		Result []uiPushResult
 	}
-	if err := json.Unmarshal([]byte(out), &env); err != nil || env.Status != "error" || len(env.Result) != 3 ||
-		env.Result[0].Status != "error" || env.Result[1].Status != "pushed" || env.Result[2].Status != "pushed" {
+	if err := json.Unmarshal([]byte(out), &env); err != nil || env.Status != "error" || len(env.Result) != 4 ||
+		env.Result[0].Key != "sprint-done" || env.Result[1].Key != "sprint" || env.Result[2].Key != "meet" || env.Result[3].Key != "shape" ||
+		env.Result[0].Status != "pushed" || env.Result[1].Status != "error" || env.Result[2].Status != "pushed" || env.Result[3].Status != "pushed" {
 		t.Fatalf("got envelope %q (%v)", out, err)
 	}
-	if want := []string{"sprint board --json", "meet list --json", "shape status --all --json"}; !slices.Equal(invocations, want) {
+	if want := []string{"sprint board --brief --column done --json", "sprint board --brief --column doing,backlog --json", "meet list --status open --json", "shape status --all --json"}; !slices.Equal(invocations, want) {
 		t.Fatalf("invocations = %q, want %q", invocations, want)
 	}
 	if got := appendUIViewLink(uiRequest{tool: "meet", surface: "terminal"}, "Meetings"); got != "Meetings\nview: "+hub.URL+"/view/meet\n" {
@@ -171,7 +173,7 @@ func TestUIPushDefaultContinuesAndRetries(t *testing.T) {
 	}
 	mu.Lock()
 	defer mu.Unlock()
-	if want := []string{"/api/v1/content/view/sprint", "/api/v1/content/view/meet", "/api/v1/content/view/meet", "/api/v1/content/view/shape"}; !slices.Equal(paths, want) {
+	if want := []string{"/api/v1/content/view/sprint-done", "/api/v1/content/view/sprint", "/api/v1/content/view/meet", "/api/v1/content/view/meet", "/api/v1/content/view/shape"}; !slices.Equal(paths, want) {
 		t.Fatalf("paths = %q, want %q", paths, want)
 	}
 }
@@ -200,19 +202,113 @@ func TestUIPushDryRunAndOversize(t *testing.T) {
 	}
 }
 
-func TestUIPushSprintDropsCompletedStoriesOnlyWhenNeeded(t *testing.T) {
+func TestUIDefaultViewShape(t *testing.T) {
+	uiPushTestHome(t)
+	args := []string{"sprint", "board", "--brief", "--column", "doing,backlog"}
+	render := func(surface string) string {
+		t.Helper()
+		req, err := parseUI(append(slices.Clone(args), "--surface="+surface))
+		if err != nil {
+			t.Fatal(err)
+		}
+		page, err := renderUI(req, uiPushTestLookup, func([]string) (string, error) {
+			return `{"stories":[{"id":1,"uuid":"test-card-uuid","title":"Open work"}]}`, nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return page
+	}
+	shape := func(flags ...string) {
+		t.Helper()
+		var out bytes.Buffer
+		if code := dispatchUIShape(append(slices.Clone(args), flags...), uiPushTestLookup, io.Discard, &out); code != 0 {
+			t.Fatal(out.String())
+		}
+	}
+	for _, surface := range []string{"terminal", "web"} {
+		builtIn := render(surface)
+		if !strings.Contains(builtIn, "Sprints") || strings.Contains(builtIn, "test-card-uuid") {
+			t.Fatal(builtIn)
+		}
+		for _, restore := range []string{"--reset", "--undo"} {
+			shape("--set", "title=My board")
+			if got := render(surface); !strings.Contains(got, "My board") || !strings.Contains(got, "test-card-uuid") {
+				t.Fatal(got)
+			}
+			shape(restore)
+			if got := render(surface); got != builtIn {
+				t.Fatalf("%s did not restore the built-in view: %s", restore, got)
+			}
+		}
+	}
+}
+
+func TestUIPushSprintLinkAndWireFormats(t *testing.T) {
+	config := uiPushTestHome(t)
+	hub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == uiContentRoute+"sprint-done" {
+			w.WriteHeader(http.StatusOK)
+			return
+		}
+		t.Errorf("unexpected PUT %s", r.URL.Path)
+	}))
+	defer hub.Close()
+	pairUITestHub(t, config, hub.URL)
+	const raw = `{"schema_version":"loom-v2","command":"sprint board","status":"ok","result":{"stories":[{"id":1,"uuid":"uid","title":"Open work","owner":"manager","primary_goal":"Ship","todos":[{"title":"First story"}]}]}}`
+	g, err := projectSprintBoard([]byte(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var graph bytes.Buffer
+	if err := stream.Encode(&graph, g, "sprint", ""); err != nil {
+		t.Fatal(err)
+	}
+	args := []string{"sprint", "board", "--brief", "--column", "doing,backlog"}
+	req, err := parseUI(append(slices.Clone(args), "--surface=web"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	render := func(wire string) string {
+		t.Helper()
+		page, err := renderUI(req, uiPushTestLookup, func([]string) (string, error) { return wire, nil })
+		if err != nil {
+			t.Fatal(err)
+		}
+		return page
+	}
+	link := "Done sprints: " + hub.URL + "/view/sprint-done"
+	if page := render(raw); strings.Contains(page, link) || page != render(graph.String()) {
+		t.Fatalf("unexpected link or differently rendered wire formats: %s", page)
+	}
+	done := []string{"sprint", "board", "--brief", "--column", "done"}
+	if _, stderr, code := runUIPushTest(done, uiPushTestRun); code != 0 {
+		t.Fatal(stderr)
+	}
+	page := render(raw)
+	for _, want := range []string{"Open work", "First story", "manager", "Ship", "<pre>" + link + "</pre>"} {
+		if !strings.Contains(page, want) {
+			t.Fatalf("missing %q in %s", want, page)
+		}
+	}
+	if strings.Count(page, link) != 1 || page != render(graph.String()) {
+		t.Fatalf("duplicate link or differently rendered wire formats: %s", page)
+	}
+}
+
+func TestUIPushDefaultRefusesOversizeAndContinues(t *testing.T) {
 	uiPushTestHome(t)
 	var invocations []string
-	out, stderr, code := runUIPushTest([]string{"sprint", "board", "--all", "--dry-run", "--json"}, func(args []string) (string, error) {
+	out, stderr, code := runUIPushTest([]string{"--default", "--dry-run", "--json"}, func(args []string) (string, error) {
 		invocations = append(invocations, strings.Join(args, " "))
-		if slices.Contains(args, "--all") {
+		if slices.Contains(args, "doing,backlog") {
 			return fmt.Sprintf(`{"value":%q}`, strings.Repeat("x", uiMaxBody)), nil
 		}
 		return uiPushTestRun(args)
 	})
-	if code != 0 || stderr != "" || !strings.Contains(out, `"key":"sprint-board-all"`) ||
-		!slices.Equal(invocations, []string{"sprint board --all --json", "sprint board --json"}) {
-		t.Fatalf("sprint fallback: (%d) %q %q, invocations %q", code, out, stderr, invocations)
+	if code == 0 || !strings.Contains(stderr, "Narrow the tool's arguments") || !strings.Contains(out, `"key":"sprint","path":"/api/v1/content/view/sprint","size":`) ||
+		strings.Count(out, `"status":"dry-run"`) != 3 || len(invocations) != 4 {
+		t.Fatalf("oversized default: (%d) %q %q, invocations %q", code, out, stderr, invocations)
 	}
 }
 

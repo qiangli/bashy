@@ -1,6 +1,7 @@
 package agentos
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -16,6 +17,7 @@ import (
 
 	"github.com/qiangli/bashy/internal/mcpcard"
 	"github.com/qiangli/yoke/pkg/fleet"
+	"github.com/qiangli/yoke/pkg/lens/stream"
 )
 
 const uiUsage = `Render a bashy tool for a person.
@@ -33,7 +35,6 @@ Arguments after --, including the separator, go to TOOL unchanged.
 
 type uiRequest struct {
 	tool, surface, output string
-	shapeKey              string // original call when push narrows the tool arguments
 	args                  []string
 	json                  bool
 }
@@ -187,6 +188,19 @@ func renderUI(req uiRequest, lookup func(string) (fleet.Command, bool), run func
 	if err != nil {
 		return "", err
 	}
+	if req.tool == "sprint" && len(req.args) > 0 && req.args[0] == "board" && slices.Contains(req.args, "--brief") {
+		// Render native sprint summaries through the same graph projection
+		// used by the CLI, so both wire formats produce the same view.
+		graph, err := projectSprintBoard([]byte(raw))
+		if err == nil {
+			var projected bytes.Buffer
+			err = stream.Encode(&projected, graph, "sprint", "")
+			raw = projected.String()
+		}
+		if err != nil && !errors.Is(err, errNotProjectable) {
+			return "", fmt.Errorf("project sprint board: %w. Run bashy sprint board --json --brief to check its output", err)
+		}
+	}
 	view, err := mcpcard.FromJSON(title, []byte(raw))
 	if err != nil {
 		return "", fmt.Errorf("%s: %w. Run bashy %s --help to check that it supports --json", title, err, shellQuote(req.tool))
@@ -194,6 +208,7 @@ func renderUI(req uiRequest, lookup func(string) (fleet.Command, bool), run func
 	if shape != nil {
 		view = shape.Apply(view)
 	}
+	appendUIDoneLink(req, &view)
 	return renderUIView(req, view)
 }
 

@@ -91,7 +91,7 @@ func TestFacesE2E(t *testing.T) {
 		cmd.Stderr = &stderr
 		out, err := cmd.Output()
 		if err != nil {
-			t.Errorf("bashy %s failed: %v\n%s%s\n%s", strings.Join(args, " "), err, out, &stderr, rerun)
+			t.Fatalf("bashy %s failed: %v\n%s%s\n%s", strings.Join(args, " "), err, out, &stderr, rerun)
 		}
 		return string(out)
 	}
@@ -197,10 +197,66 @@ func TestFacesE2E(t *testing.T) {
 		}
 	})
 
-	t.Run("push", func(t *testing.T) {
+	t.Run("realistic default push", func(t *testing.T) {
+		started := time.Now()
+		openSprints := []string{sprintTitle}
+		doneSprints := make([]string, 0, 250)
+		for i := 1; i <= 299; i++ {
+			column := "done"
+			if i > 250 {
+				column = "backlog"
+				if i%2 == 0 {
+					column = "doing"
+				}
+			}
+			title := fmt.Sprintf("Fixture sprint %03d %s", i, column)
+			run(t, "sprint", "add", title, "--column", column, "--epic", "Fixture epic", "--primary-goal", "Fixture goal")
+			if column == "done" {
+				doneSprints = append(doneSprints, title)
+			} else {
+				openSprints = append(openSprints, title)
+			}
+		}
+		const threadMarker = "Long sprint history entry"
+		comment := strings.Repeat(threadMarker+" ", 4200)
+		for _, offset := range []int{0, 1, 2, 251} {
+			for i := 0; i < 6; i++ {
+				run(t, "sprint", "comment", strconv.Itoa(sprint.Result.Number+offset), comment)
+			}
+		}
+
+		// The certification profile exposes the native JSON envelope before
+		// the front door projects it into a graph (which omits the threads).
+		cmd := command("sprint", "board", "--json")
+		cmd.Env = append(cmd.Env, "VSC_PROFILE=cert")
+		full, err := cmd.Output()
+		if err != nil || len(full) <= 2<<20 || !bytes.Contains(full, []byte(threadMarker)) {
+			t.Fatalf("full sprint board has %d bytes, want over 2 MiB with the thread: %v. %s", len(full), err, rerun)
+		}
+
+		openRooms := []string{room}
+		abandonedRooms := make([]string, 0, 50)
+		for i := 1; i < 60; i++ {
+			topic := fmt.Sprintf("Fixture room %03d", i)
+			run(t, "meet", "open", "--board", "--topic", topic, "--participant", alice, "--participant", bob)
+			if i > 50 {
+				openRooms = append(openRooms, topic)
+			} else {
+				// Abandon archives a room without spawning a secretary.
+				run(t, "meet", "abandon", strconv.Itoa(len(openRooms)+1))
+				abandonedRooms = append(abandonedRooms, topic)
+			}
+		}
+		t.Logf("seeded 300 sprints and 60 rooms in %s (full sprint board: %d bytes)", time.Since(started).Round(time.Second), len(full))
+
 		var mu sync.Mutex
 		var paths []string
+		bodies := make(map[string]string)
 		hub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Method == http.MethodGet && r.URL.Path == "/api/v1/profile" {
+				fmt.Fprint(w, `{"id":"faces-person"}`)
+				return
+			}
 			mu.Lock()
 			defer mu.Unlock()
 			paths = append(paths, r.URL.Path)
@@ -215,35 +271,81 @@ func TestFacesE2E(t *testing.T) {
 			}
 			key := strings.TrimPrefix(r.URL.Path, "/api/v1/content/view/")
 			if err := json.NewDecoder(r.Body).Decode(&payload); err != nil || payload.ContentType != "text/html" ||
-				payload.Body == "" || payload.Body != pages[key] {
-				t.Errorf("invalid %s push payload: decode=%v, content type=%q, body matched=%t. %s",
-					key, err, payload.ContentType, payload.Body == pages[key], rerun)
+				payload.Body == "" || len(payload.Body) > 262144 {
+				t.Errorf("invalid %s push payload: decode=%v, content type=%q, body=%d bytes. %s",
+					key, err, payload.ContentType, len(payload.Body), rerun)
 			}
-			w.WriteHeader(http.StatusOK)
+			bodies[key] = payload.Body
 		}))
 		defer hub.Close()
-		if !strings.HasPrefix(hub.URL, "http://127.0.0.1:") {
-			t.Fatalf("fake hub could not listen on 127.0.0.1. %s", rerun)
-		}
 		writeFixture(t, filepath.Join(config, "outpost", "agent.json"),
 			fmt.Sprintf(`{"cloudbox":{"portal_url":%q,"token":"faces-token"}}`, hub.URL+"/"))
 
-		want := []string{"/api/v1/content/view/sprint", "/api/v1/content/view/meet", "/api/v1/content/view/shape"}
-		checkPaths := func(stage string) {
-			t.Helper()
-			mu.Lock()
-			defer mu.Unlock()
-			if !slices.Equal(paths, want) {
-				t.Errorf("%s hub requests = %q, want %q. %s", stage, paths, want, rerun)
+		// The scheduled push has no explicit user or stamped principal.
+		seedEnv := env
+		defer func() { env = seedEnv }()
+		env = slices.DeleteFunc(slices.Clone(env), func(entry string) bool { return strings.HasPrefix(entry, "BASHY_PRINCIPAL=") })
+		want := []string{"sprint-done", "sprint", "meet", "shape"}
+		var dry struct {
+			Result []struct {
+				Key, Status string
+				Size        int
 			}
 		}
+		raw := run(t, "ui", "push", "--default", "--dry-run", "--json")
+		if err := json.Unmarshal([]byte(raw), &dry); err != nil || len(dry.Result) != len(want) {
+			t.Fatalf("invalid default dry run: %v\n%s\n%s", err, raw, rerun)
+		}
+		for i, page := range dry.Result {
+			if page.Key != want[i] || page.Status != "dry-run" || page.Size <= 0 || page.Size >= 262144 {
+				t.Errorf("unexpected dry-run page %+v (want %s under 262144 bytes). %s", page, want[i], rerun)
+			}
+			t.Logf("%s dry run: %d bytes", page.Key, page.Size)
+		}
 		run(t, "ui", "push", "--default")
-		checkPaths("first push")
 		run(t, "ui", "push", "--default")
-		checkPaths("after digest skip")
+		sprintWeb := ui(t, []string{"sprint", "board", "--brief", "--column", "doing,backlog"}, "--surface=web")
 		if suffix := "view: " + hub.URL + "/view/sprint\n"; !strings.HasSuffix(ui(t, []string{"sprint", "board"}), suffix) {
 			t.Errorf("sprint terminal output lacks its final published view link %q. %s", suffix, rerun)
 		}
+		mu.Lock()
+		defer mu.Unlock()
+		for i := range want {
+			want[i] = "/api/v1/content/view/" + want[i]
+		}
+		if !slices.Equal(paths, want) {
+			t.Errorf("hub requests across dry run, push and digest skip = %q, want %q. %s", paths, want, rerun)
+		}
+		doneLink := "Done sprints: " + hub.URL + "/view/sprint-done"
+		for key, page := range bodies {
+			if key == "sprint" {
+				// The expected done URL is literal text, with no fetch or script.
+				page = strings.Replace(page, "<pre>"+doneLink+"</pre>", "", 1)
+			}
+			checkHTML(t, key, page)
+		}
+		if sprintWeb != bodies["sprint"] {
+			t.Errorf("published sprint page differs from the web surface. %s", rerun)
+		}
+		if page := bodies["sprint-done"]; strings.Count(page, `<th scope="col">`) != 1 || !strings.Contains(page, `<th scope="col">title</th>`) {
+			t.Errorf("done page must have one title column. %s", rerun)
+		}
+		checkValues := func(key string, present bool, values ...string) {
+			t.Helper()
+			for _, value := range values {
+				if strings.Contains(bodies[key], html.EscapeString(value)) != present {
+					t.Errorf("%s page: want presence of %q to be %t. %s", key, value, present, rerun)
+				}
+			}
+		}
+		checkValues("sprint", true, openSprints...)
+		checkValues("sprint", true, storyOne, storyTwo, doneLink)
+		checkValues("sprint", false, threadMarker, doneSprints[0])
+		checkValues("sprint-done", true, doneSprints...)
+		checkValues("sprint-done", false, sprintTitle, storyOne, threadMarker, "Fixture epic", "Fixture goal")
+		checkValues("meet", true, openRooms...)
+		checkValues("meet", false, abandonedRooms...)
+		checkValues("shape", true, wish, candidate.ID)
 	})
 
 	t.Run("MCP stdio", func(t *testing.T) {
