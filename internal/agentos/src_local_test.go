@@ -17,7 +17,7 @@ const localTestUnit = "package main\nfunc main() { println(\"edited\") }\n"
 // involved), so the dispatcher attributes weave-local edits to it.
 func seedWeaveRepo(t *testing.T, home string) (dir, base string) {
 	t.Helper()
-	return seedSrcRepo(t, home, "yoke", map[string]string{
+	return seedSrcRepo(t, home, "local/yoke", map[string]string{
 		"pkg/weave/engine.go": "package weave\n",
 	})
 }
@@ -42,6 +42,23 @@ func TestResolveLocalRunPicksEditedBashUnit(t *testing.T) {
 	}
 	if !strings.Contains(string(body), "edited") {
 		t.Fatalf("unit does not carry the edit: %q", body)
+	}
+}
+
+func TestResolveLocalRunMigratesCleanFlatCheckout(t *testing.T) {
+	home := t.TempDir()
+	legacy, _ := seedSrcRepo(t, home, "yoke", map[string]string{"pkg/weave/engine.go": "package weave\n"})
+	const unit = "pkg/weave/fix.bsh"
+	tip := commitOnLocal(t, legacy, map[string]string{unit: localTestUnit}, "skill unit fix")
+	want := filepath.Join(home, "src", "local", "yoke", filepath.FromSlash(unit))
+	for i := 0; i < 2; i++ {
+		res, err := resolveLocalRun(home, "sprint")
+		if err != nil || res.Kind != localRunSource || res.Local != tip || res.Unit != want {
+			t.Fatalf("run %d = %+v, %v; want edited unit %s at %s", i+1, res, err, want, tip)
+		}
+	}
+	if _, err := os.Stat(legacy); !os.IsNotExist(err) {
+		t.Fatalf("stat legacy checkout after migration: %v", err)
 	}
 }
 

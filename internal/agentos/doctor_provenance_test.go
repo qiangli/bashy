@@ -17,7 +17,7 @@ import (
 func TestDoctorShowsModifiedAfterMergeAndPristineAfterRevert(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("BASHY_HOME", home)
-	dir, _ := seedSrcRepo(t, home, "yoke", map[string]string{"pkg/weave/engine.go": "package weave\n"})
+	dir, _ := seedSrcRepo(t, home, "local/yoke", map[string]string{"pkg/weave/engine.go": "package weave\n"})
 
 	rowNamed := func(checks []doctorCheck, name string) (doctorCheck, bool) {
 		for _, c := range checks {
@@ -28,13 +28,13 @@ func TestDoctorShowsModifiedAfterMergeAndPristineAfterRevert(t *testing.T) {
 		return doctorCheck{}, false
 	}
 
-	if row, ok := rowNamed(collectDoctorChecks(), "src: yoke"); !ok || row.Status != "ok" || row.SrcState != "pristine" {
+	if row, ok := rowNamed(collectDoctorChecks(), "src: local/yoke"); !ok || row.Status != "ok" || row.SrcState != "pristine" {
 		t.Fatalf("fresh row = %+v, %v (want pristine)", row, ok)
 	}
 
 	// The fixture PR merge: a local-branch commit past pristine.
 	commitOnLocal(t, dir, map[string]string{"pkg/weave/engine.go": "package weave\n// fix\n"}, "skill fix")
-	merged, ok := rowNamed(collectDoctorChecks(), "src: yoke")
+	merged, ok := rowNamed(collectDoctorChecks(), "src: local/yoke")
 	if !ok || merged.SrcState != "modified" {
 		t.Fatalf("merged row = %+v, %v (want modified)", merged, ok)
 	}
@@ -53,7 +53,7 @@ func TestDoctorShowsModifiedAfterMergeAndPristineAfterRevert(t *testing.T) {
 	if _, err := ygit.Reset(ygit.ResetOpts{RepoPath: dir, Mode: ygit.ResetHard, Commit: pristine}); err != nil {
 		t.Fatalf("reset: %v", err)
 	}
-	if row, ok := rowNamed(collectDoctorChecks(), "src: yoke"); !ok || row.SrcState != "pristine" {
+	if row, ok := rowNamed(collectDoctorChecks(), "src: local/yoke"); !ok || row.SrcState != "pristine" {
 		t.Fatalf("reverted row = %+v, %v (want pristine)", row, ok)
 	}
 }
@@ -62,7 +62,7 @@ func TestBashyToolRecordCarriesProvenanceFields(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("BASHY_HOME", home)
 	t.Setenv("BASHY_FLEET_DIR", t.TempDir())
-	dir, _ := seedSrcRepo(t, home, "yoke", map[string]string{"pkg/weave/engine.go": "package weave\n"})
+	dir, _ := seedSrcRepo(t, home, "local/yoke", map[string]string{"pkg/weave/engine.go": "package weave\n"})
 	commitOnLocal(t, dir, map[string]string{"pkg/weave/engine.go": "package weave\n// fix\n"}, "skill fix")
 
 	if err := ensureBashyToolRecord(); err != nil {
@@ -95,7 +95,7 @@ func TestBashyToolRecordCarriesProvenanceFields(t *testing.T) {
 	if doc.Name != "bashy" || doc.SrcState != "modified" {
 		t.Fatalf("record = %+v", doc)
 	}
-	if len(doc.SrcRepos) != 1 || doc.SrcRepos[0].Repo != "yoke" || doc.SrcRepos[0].State != "modified" {
+	if len(doc.SrcRepos) != 1 || doc.SrcRepos[0].Repo != "local/yoke" || doc.SrcRepos[0].State != "modified" {
 		t.Fatalf("repos = %+v", doc.SrcRepos)
 	}
 	if doc.SrcRepos[0].Base == "" || doc.SrcRepos[0].Local == "" {

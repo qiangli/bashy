@@ -101,7 +101,7 @@ func TestFetchedSrcReposSkipsBookkeeping(t *testing.T) {
 
 func TestSrcProvenanceFreshIsPristine(t *testing.T) {
 	home := t.TempDir()
-	_, base := seedSrcRepo(t, home, "yoke", map[string]string{"pkg/weave/engine.go": "package weave\n"})
+	_, base := seedSrcRepo(t, home, "local/yoke", map[string]string{"pkg/weave/engine.go": "package weave\n"})
 	rows := srcProvenance(home)
 	if len(rows) != 1 {
 		t.Fatalf("rows = %+v", rows)
@@ -113,7 +113,7 @@ func TestSrcProvenanceFreshIsPristine(t *testing.T) {
 
 func TestSrcProvenanceSkillEditIsModified(t *testing.T) {
 	home := t.TempDir()
-	dir, base := seedSrcRepo(t, home, "yoke", map[string]string{"pkg/weave/engine.go": "package weave\n"})
+	dir, base := seedSrcRepo(t, home, "local/yoke", map[string]string{"pkg/weave/engine.go": "package weave\n"})
 	local := commitOnLocal(t, dir, map[string]string{"pkg/weave/engine.go": "package weave\n// fix\n"}, "skill fix")
 	rows := srcProvenance(home)
 	if len(rows) != 1 || rows[0].State != "modified" {
@@ -126,7 +126,7 @@ func TestSrcProvenanceSkillEditIsModified(t *testing.T) {
 
 func TestSrcProvenanceProtectedEditIsModifiedProtected(t *testing.T) {
 	home := t.TempDir()
-	dir, _ := seedSrcRepo(t, home, "yoke", map[string]string{"pkg/ask/store.go": "package ask\n"})
+	dir, _ := seedSrcRepo(t, home, "local/yoke", map[string]string{"pkg/ask/store.go": "package ask\n"})
 	commitOnLocal(t, dir, map[string]string{"pkg/ask/store.go": "package ask\n// guard-rail edit\n"}, "protected edit")
 	rows := srcProvenance(home)
 	if len(rows) != 1 || rows[0].State != "modified-protected" {
@@ -136,7 +136,7 @@ func TestSrcProvenanceProtectedEditIsModifiedProtected(t *testing.T) {
 
 func TestSrcProvenanceUncheckableIsUnknown(t *testing.T) {
 	home := t.TempDir()
-	dir := filepath.Join(home, "src", "yoke")
+	dir := filepath.Join(home, "src", "local", "yoke")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
