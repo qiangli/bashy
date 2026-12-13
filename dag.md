@@ -684,7 +684,12 @@ case ${GATE_STAGE:-} in
     step test
     read -r -a test_pkgs <<< "${GATE_TEST_PKGS:-./tools/bashy-build/preflight/...}"
     BASHY="$BASHY" go test -count=1 "${test_pkgs[@]}"
-    go -C tools/mergegate test -count=1 ./...
+    # The poller's tests drive bashy git. Run them with the candidate just
+    # built when the image can execute it: the image's own bashy is the
+    # previous release and lacks what the candidate's poller relies on.
+    poller_bashy=$BASHY
+    [[ $(go env GOHOSTARCH) != "$arch" ]] || poller_bashy=$out/bashy-linux-$arch
+    BASHY="$poller_bashy" go -C tools/mergegate test -count=1 ./...
     ;;
   *) fail "GATE_STAGE must be warm, preflight-build or check, got '${GATE_STAGE:-}'" ;;
 esac
