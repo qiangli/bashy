@@ -298,6 +298,15 @@ set -eu
 python3 tests/group-shaping-e2e/run.py --evidence "${GROUP_SHAPING_EVIDENCE:?set a fresh raw log path}"
 ```
 
+### test-faces-e2e
+Exercise the generated faces, view shaping, hub push and MCP on a built Bashy binary.
+Set BASHY_BIN to the binary to test using a disposable home and a loopback hub.
+Effects: exec, net, read, write
+
+```bash
+go test -tags e2e -count=1 ./tests/faces-e2e/
+```
+
 ### test-field-loop-e2e
 Exercise the field loop (incident heal, owner feed, scheduled feed with the
 off switch) with fakes inside a throwaway HOME. Run on a claimed gate lane

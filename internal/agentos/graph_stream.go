@@ -296,7 +296,9 @@ func projectSprintBoard(raw []byte) (*stream.Graph, error) {
 	}
 	b := newGraphBuilder(collectionSource(ref.Sprint, "*"))
 	for _, s := range objs(cards) {
-		sprintCard(b, s)
+		// The goal and the card's stories ride along so a view of the
+		// board can list each sprint's stories under it.
+		sprintCard(b, s, "primary_goal", "todos")
 	}
 	return b.graph()
 }

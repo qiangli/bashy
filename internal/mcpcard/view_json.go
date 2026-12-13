@@ -27,7 +27,7 @@ func FromJSON(title string, raw []byte) (View, error) {
 			err := input.Decode(&message)
 			if err == io.EOF {
 				for _, kind := range types {
-					view.Blocks = append(view.Blocks, Block{Type: BlockSection, Title: kind, Blocks: []Block{tableFor(groups[kind])}})
+					view.Blocks = append(view.Blocks, Block{Type: BlockSection, Title: kind, Blocks: arrayBlocks(groups[kind])})
 				}
 				return view, nil
 			}
