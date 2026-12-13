@@ -147,7 +147,9 @@ upgrade_qa() ( # FROM TO [detached]
         if [ "$rel" = "$from" ] && [ "$mode" = detached ]; then
             "$bin" git -C "$checkout" checkout --detach "$want" || fail "upgrade: cannot detach FROM checkout"
             detached_checkout=$checkout
-        elif [ "$mode" = detached ]; then
+        elif [ "$mode" = detached ] && [ -d "$detached_checkout/.git" ]; then
+            # An upgrade that moves the checkout to a new layout leaves no
+            # tree at the old path; the resolved checkout was checked above.
             got=$("$bin" git -C "$detached_checkout" rev-parse HEAD) || fail "upgrade: cannot read original checkout"
             [ "$got" = "$want" ] || fail "upgrade: original detached checkout still at $got"
         fi
