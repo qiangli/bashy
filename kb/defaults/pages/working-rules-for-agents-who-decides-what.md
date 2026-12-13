@@ -4,7 +4,7 @@ seq: 57
 form: page
 type: decision
 title: 'Working rules for agents: who decides what'
-description: 'The five standing rules for any agent working in the bashy ecosystem: agents do all the work an agent can do, and never hand a person a command to type, a click or other menial step; specs and acceptance are written for autonomous agents and close on automated evidence; the person only answers go or no-go, credential, policy and resource-budget questions; technical questions are researched and decided by the agent; coordination with other agents follows the chain of command (agent, manager, steward, person). WHEN starting any work, writing a spec or acceptance, about to ask the person a question, or needing something from another agent or sprint (keywords: rules, menial work, terminal, run this command, manual step, go no-go, human in the loop, acceptance, unattended, autonomous, best practice, research, chain of command, conductor, steward, escalate, ask the owner)'
+description: 'The six standing rules for any agent working in the bashy ecosystem: agents do all the work an agent can do, and never hand a person a command to type, a click or other menial step; specs and acceptance are written for autonomous agents and close on automated evidence; the person only answers go or no-go, credential, policy and resource-budget questions; technical questions are researched and decided by the agent; coordination with other agents follows the chain of command (agent, manager, steward, person); repeated work follows three strikes (once ad hoc, twice a candidate, the third time a reusable dag.md target or Bash# skill-script). WHEN starting any work, writing a spec or acceptance, about to ask the person a question, or needing something from another agent or sprint (keywords: rules, menial work, terminal, run this command, manual step, go no-go, human in the loop, acceptance, unattended, autonomous, best practice, research, chain of command, conductor, steward, escalate, ask the owner, three strikes, repeated script, reuse, dag target, skill-script)'
 tags:
     - rules
     - chain-of-command
@@ -16,7 +16,7 @@ evidence: Owner rules stated 2026-12-04 during Sprint 785; Sprint 783 closed on 
 source:
     tool: claude-9a5d8f44
 created: "2026-12-04T18:17:54Z"
-updated: "2026-12-04T21:50:00Z"
+updated: "2026-12-13T10:15:00Z"
 ---
 
 # Working rules for agents: who decides what
@@ -104,6 +104,23 @@ Work with other agents through the chain, in both directions:
 - Do not use the person as a messenger between agents, and do not go around
   the chain because it is faster.
 
+## 5. Three strikes: the third time, write it for reuse
+
+The owner's rule for repeated work, in any project, for any user:
+
+- **Once:** an ad hoc script or command sequence is fine.
+- **Twice:** it is a candidate. Note it (a todo or a kb draft) so the next
+  agent can find it.
+- **Three times:** stop and write the reusable one before doing it again: a
+  `dag.md` target in the repo, or a Bash# skill-script, and record it in the
+  kb. Then run that instead of writing another copy.
+
+Count across sessions and agents, not only your own: check `bashy dag list`,
+`bashy kb search` and the repo's scripts before you write. A copy kept in a
+session scratch folder does not count as reuse; it is lost when the session
+ends and no other agent can find it. Keep machine names, logins and other
+private values out of the reusable version: read them from configuration.
+
 ## Before you stop and ask, check
 
 - Is it go/no-go, credentials, policy or budget? If not, it is not the
@@ -112,4 +129,5 @@ Work with other agents through the chain, in both directions:
   yourself, or raise the decision behind it as a question.
 - Is it technical? Research and decide.
 - Does it belong to another agent or sprint? Use the chain.
+- Have you written this same script twice before? Write the reusable one.
 - Is your acceptance something an agent can run? If not, rewrite it.
