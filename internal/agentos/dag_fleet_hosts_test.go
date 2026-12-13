@@ -71,6 +71,7 @@ func TestDagMdFleetTargetsDescribeRolesAndHaveNoHostDefaults(t *testing.T) {
 	// /etc/passwd by the roll (tools/bashy-build/Containerfile): the same on
 	// every runner, not anyone's machine.
 	allowed := map[string]bool{"/home/builder": true}
+
 	for _, pat := range forbiddenPatterns {
 		for _, loc := range pat.re.FindAllString(doc, -1) {
 			if !allowed[loc] {

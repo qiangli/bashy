@@ -2,9 +2,11 @@ package main
 
 import (
 	"archive/tar"
+	"bytes"
 	"compress/gzip"
 	"math"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -22,9 +24,40 @@ func packagedFixture(t *testing.T) (string, *distFixture) {
 }
 
 func TestVerifyArchivesAcceptsPackagedCandidate(t *testing.T) {
-	assets, _ := packagedFixture(t)
+	assets, fixture := packagedFixture(t)
+	var binary bytes.Buffer
+	if err := windowsQABinary(filepath.Join(assets, "bashy-windows-amd64.zip"), &binary); err != nil {
+		t.Fatal(err)
+	}
+	expected, err := os.ReadFile(filepath.Join(fixture.stage, "windows", "amd64", "bashy.exe"))
+	if err != nil || !bytes.Equal(expected, binary.Bytes()) {
+		t.Fatalf("Windows QA executable differs from staged binary: %v", err)
+	}
 	if err := VerifyArchives(assets); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// Exercise the publication verifier through the same interpreter as the DAG.
+// Include its exact-set check, since a valid archive is only one release asset.
+func TestPublishAssetSetWithBashy(t *testing.T) {
+	bashy, err := exec.LookPath("bashy")
+	if err != nil {
+		t.Skip("bashy executable unavailable")
+	}
+	assets, _ := packagedFixture(t)
+	verify := func() ([]byte, error) {
+		cmd := exec.Command(bashy, "scripts/verify-release-asset-set.sh", assets)
+		cmd.Dir = "../.."
+		cmd.Env = append(os.Environ(), "TAG=v1.0.0-rc.38-dev", "LC_ALL=C", "BASHY_EXE="+bashy)
+		return cmd.CombinedOutput()
+	}
+	if out, err := verify(); err != nil || !bytes.Contains(out, []byte("PASS 34 files and 33 checksums")) {
+		t.Fatalf("valid asset set: %v\n%s", err, out)
+	}
+	write(t, filepath.Join(assets, ".extra"), "unexpected")
+	if out, err := verify(); err == nil || !bytes.Contains(out, []byte("release asset set differs")) {
+		t.Fatalf("unexpected asset: %v\n%s", err, out)
 	}
 }
 

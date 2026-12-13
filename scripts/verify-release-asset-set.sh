@@ -38,7 +38,7 @@ expected=$(
  printf '%s\n' otel-blob-NOTICE.txt
 )
 expected=$(printf '%s\n' "$expected" | LC_ALL=C sort)
-actual=$(find "$dir" -maxdepth 1 -type f -exec basename {} \; | LC_ALL=C sort)
+actual=$(find "$dir" -maxdepth 1 -type f -print0 | while IFS= read -r -d '' f; do printf '%s\n' "${f##*/}"; done | LC_ALL=C sort)
 if [[ $actual != "$expected" ]]; then
  echo "release asset set differs from required files" >&2
  diff -u <(printf '%s\n' "$expected") <(printf '%s\n' "$actual") >&2 || true
@@ -58,5 +58,5 @@ done
 # Check the product payload in-place without extracting files onto the runner:
 # every bashy/bash archive holds each product exactly once, and a native C
 # launcher ships with its sibling .real payload (tools/release verify-archives).
-"$(dirname "$0")/go-tool.sh" release verify-archives "$dir"
+${BASHY_EXE:+"$BASHY_EXE"} "$(dirname "$0")/go-tool.sh" release verify-archives "$dir"
 echo "release asset set: PASS $expected_count files and $((expected_count - 1)) checksums"

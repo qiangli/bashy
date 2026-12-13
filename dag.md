@@ -2801,6 +2801,218 @@ set -e
 scripts/dks-release-gate.sh
 ```
 
+### release-dist
+Build the frozen candidate on BASHY_RELEASE_GATE_HOST. See docs/release-runbook.md for inputs.
+Effects: cred, exec, net, read, write
+
+```bsh
+echo 'release-dist: pinned sources, preload, preflight, verify, dist, verify, receipt' >&2
+set -euo pipefail
+: "${TAG:?set TAG to the candidate vX.Y.Z[-rc.N]-dev}"
+[[ $TAG =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?-dev$ ]] || { echo "invalid candidate TAG" >&2; exit 2; }
+: "${BASHY_RELEASE_GATE_HOST:?set BASHY_RELEASE_GATE_HOST to the gate SSH target}"
+: "${COMMIT:?set COMMIT to the full candidate SHA}"
+[[ $COMMIT =~ ^[0-9a-f]{40}$ ]] || { echo 'COMMIT must be a full SHA' >&2; exit 2; }
+# The remote prefix is trusted operator configuration (for example a WSL launcher).
+module=$(LC_ALL=C awk '$1=="module" {print $2;exit}' go.mod)
+[[ $module =~ ^github\.com/[a-zA-Z0-9._-]+/bashy$ ]]
+"$BASHY" outpost ssh "$BASHY_RELEASE_GATE_HOST" -- "${BASHY_RELEASE_GATE_PREFIX:-} bashy --bashsharp -s -- $TAG $COMMIT $module" <<'GATE'
+set -euo pipefail
+self=$(type -P bashy)
+tag=$1 commit=$2 module=$3
+root=$(mktemp -d "${TMPDIR:-/tmp}/bashy-dist.XXXXXXXX")
+echo "release source and evidence root: $root"
+cd "$root"
+"$self" git clone "https://$module.git" bashy
+"$self" git -C bashy checkout --detach "$commit"
+printf '{"tag":"%s","sources":{"bashy":{"path":"bashy","commit":"%s"}' "$tag" "$commit" > dist-inputs.json
+for name in bash outpost yoke; do
+  sibling=${module%/*}/$name
+  version=$(LC_ALL=C awk -v m="$sibling" '$1==m {print $2} $1=="require" && $2==m {print $3}' bashy/go.mod)
+  [[ -n $version ]] || { echo "missing $sibling pin" >&2; exit 1; }
+  rev=$version
+  [[ $version =~ -([0-9a-f]{12})$ ]] && rev=${BASH_REMATCH[1]}
+  "$self" git clone "https://$sibling.git" "$name"
+  "$self" git -C "$name" checkout --detach "$rev"
+  sha=$("$self" git -C "$name" rev-parse HEAD)
+  printf ',"%s":{"path":"%s","commit":"%s"}' "$name" "$name" "$sha" >> dist-inputs.json
+done
+printf '}}\n' >> dist-inputs.json
+"$self" git -C yoke submodule update --init external/ollama/src external/podman/src
+cd bashy
+image() { "$self" dag image-run "RUN_SRC=$root" "RUN_CMD=$1"; }
+image 'set -e; for m in bashy bashy/tools/release bash outpost yoke; do (cd /work/$m && GOWORK=off go mod download); done'
+image 'cd /work/bashy && mkdir -p bin && CGO_ENABLED=0 go build -buildvcs=false -o bin/bashy-build-preflight ./tools/bashy-build/preflight'
+verify='set -e; for m in bashy bashy/tools/release bash outpost yoke; do (cd /work/$m && GOWORK=off go mod verify); done'
+image "$verify"
+"$self" dag dist "DIST_SOURCE_ROOT=$root"
+image "$verify"
+image 'cd /work/bashy && test -s /work/dist/release-assets.json && LOCAL_DIST_MANIFEST=/work/dist/release-assets.json LOCAL_RELEASE_GATE_OUT=/work/receipt /bashy dag receipt'
+echo "Review $root/dist and $root/receipt/evidence.json"
+GATE
+```
+
+### release-publish
+Publish the reviewed local assets and receipt as a development candidate. See docs/release-runbook.md for inputs.
+Effects: cred, exec, net, read, write
+
+```bsh
+echo 'release-publish: verify receipt and assets, push note and dev tag, create draft, dispatch release.yml' >&2
+set -euo pipefail
+: "${TAG:?set TAG to the candidate vX.Y.Z[-rc.N]-dev}"
+[[ $TAG =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?-dev$ ]] || { echo "invalid candidate TAG" >&2; exit 2; }
+: "${COMMIT:?set COMMIT to the reviewed full SHA}" "${DIST:?set DIST to the reviewed dist directory}" "${RECEIPT:?set RECEIPT to the reviewed evidence.json}"
+[[ $COMMIT =~ ^[0-9a-f]{40}$ ]]
+LC_ALL=C "$BASHY" scripts/verify-release-asset-set.sh "$DIST/assets"
+"$BASHY" scripts/go-tool.sh release evidence verify "$RECEIPT" --commit "$COMMIT" --dist "$DIST/assets"
+: "${NOTES:?set NOTES to the reviewed candidate notes including the signing status line}"
+signing='^Signing: darwin[.]signed=(true|false) windows[.]signed=(true|false)$'
+count=0
+while IFS= read -r line || [[ -n $line ]]; do
+  [[ ${line%$'\r'} =~ $signing ]] && count=$((count+1))
+done < "$NOTES"
+[[ $count == 1 ]] || { echo 'release notes need exactly one signing manifest line' >&2; exit 1; }
+if [[ -z ${GH_REPO:-} ]]; then
+  origin=$("$BASHY" git remote get-url origin)
+  case "$origin" in
+    https://github.com/*|ssh://git@github.com/*) slug=${origin#*github.com/};;
+    git@github.com:*) slug=${origin#*:};;
+    *) echo 'set GH_REPO to the release repository' >&2; exit 2;;
+  esac
+  export GH_REPO=${slug%.git}
+fi
+notes=refs/notes/bashy-local-gates
+evidence=$("$BASHY" scripts/go-tool.sh release evidence-note "$COMMIT" "$RECEIPT")
+"$BASHY" scripts/go-tool.sh release push-atomic "$evidence:$notes" "$COMMIT:refs/tags/$TAG"
+"$BASHY" gh release create "$TAG" --verify-tag --draft --prerelease --target "$COMMIT" --title "$TAG" --notes-file "$NOTES" "$DIST"/assets/*
+"$BASHY" gh workflow run release.yml --ref "$TAG" -f "evidence_commit=$evidence"
+```
+
+### release-qa
+Smoke the published candidate on BASHY_QA_LINUX, BASHY_QA_MACOS and BASHY_QA_WINDOWS. See docs/release-runbook.md for inputs.
+Effects: cred, exec, net, read, write
+
+```bsh
+echo 'release-qa: public installers, version, runtime, src fetch, dag qa, Linux bridge, record QA refs' >&2
+set -euo pipefail
+: "${TAG:?set TAG to the candidate vX.Y.Z[-rc.N]-dev}"
+[[ $TAG =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?-dev$ ]] || { echo "invalid candidate TAG" >&2; exit 2; }
+base=${TAG%-dev}
+: "${BASHY_QA_LINUX:?set BASHY_QA_LINUX to the Linux SSH target}" "${BASHY_QA_MACOS:?set BASHY_QA_MACOS to the macOS SSH target}" "${BASHY_QA_WINDOWS:?set BASHY_QA_WINDOWS to the Windows SSH target}"
+"$BASHY" git fetch --no-tags origin "refs/tags/$TAG:refs/tags/$TAG"
+commit=$("$BASHY" git rev-parse --verify "refs/tags/$TAG^{commit}")
+[[ $commit =~ ^[0-9a-f]{40}$ ]]
+qa_lane() {
+  "$BASHY" outpost ssh "$1" -- "bashy --bashsharp -s -- $2 $TAG $commit" <<'QA_LANE'
+set -euo pipefail
+self=$(type -P bashy)
+os=$1 tag=$2 commit=$3
+host_os=$("$self" uname -s)
+case "$host_os" in Windows_NT|windows_nt|Windows) host_os=windows;; esac
+[[ ${host_os,,} == "$os" ]]
+scratch=$(mktemp -d)
+conf=/etc/containers/containers.conf
+plant=
+start_dir=$PWD
+cleanup() {
+  cd "$start_dir"
+  if [[ -n ${plant:-} ]]; then
+    if [[ $conf -ef $plant ]]; then "$self" rm -f "$conf"; fi
+    "$self" rm -f "$plant"
+  fi
+  rm -rf "$scratch"
+}
+trap cleanup EXIT
+trap 'exit 1' HUP INT TERM
+export HOME="$scratch" BASHY_HOME="$scratch/.bashy"
+if [[ $os == windows ]]; then
+  "$self" curl -fsSL https://dhnt.io/install.ps1 -o "$scratch/install.ps1"
+  powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$scratch/install.ps1" -Version "$tag" -Dir "$scratch/bin" -NoService
+  bin=$scratch/bin/bashy.exe
+else
+  "$self" curl -fsSL https://dhnt.io/install.sh -o "$scratch/install.sh"
+  "$self" "$scratch/install.sh" --no-service --version "$tag" --dir "$scratch/bin"
+  bin=$scratch/bin/bashy
+fi
+version=$("$bin" --version)
+[[ $version == *"bashy-${tag%-dev} "* || $version == *"bashy-${tag%-dev}" ]]
+[[ $("$bin" -c 'echo $((6*7))') == 42 ]]
+"$bin" src fetch bashy
+checkout=$("$bin" src path bashy)
+cd "$checkout"
+[[ $("$bin" git rev-parse HEAD) == "$commit" ]]
+"$bin" dag qa "BASHY_TEST_VERSION=$tag"
+if [[ $os == linux ]]; then
+  "$bin" oci run --rm --network=none docker.io/library/busybox:1.37 true
+  if [[ ! -e $conf && ! -L $conf ]]; then
+    "$self" mkdir -p /etc/containers
+    plant=$("$self" mktemp "$conf.XXXXXX")
+    printf '[network]\nfirewall_driver = "iptables"\n' | "$self" tee "$plant" >/dev/null
+    "$self" chmod 644 "$plant"
+    "$self" ln "$plant" "$conf"
+  fi
+  "$bin" oci run --rm --network=bridge docker.io/library/busybox:1.37 sh -ec 'ip route | grep -q "^default "'
+fi
+QA_LANE
+}
+qa_lane "$BASHY_QA_LINUX" linux &
+linux=$!
+qa_lane "$BASHY_QA_MACOS" darwin &
+mac=$!
+status=0
+qa_lane "$BASHY_QA_WINDOWS" windows || status=1
+wait "$linux" || status=1
+wait "$mac" || status=1
+(( status == 0 )) || exit 1
+for os in linux darwin windows; do
+  "$BASHY" git update-ref "refs/qa/$base/$os" "$commit"
+done
+```
+
+### release-promote
+Promote the candidate after its tier verdict and native QA pass. See docs/release-runbook.md for inputs.
+Effects: cred, exec, net, read, write
+
+```bsh
+echo 'release-promote: validate pinned tier verdict and QA refs, push QA refs and bare tag, promote.yml' >&2
+set -euo pipefail
+: "${TAG:?set TAG to the candidate vX.Y.Z[-rc.N]-dev}"
+[[ $TAG =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?-dev$ ]] || { echo "invalid candidate TAG" >&2; exit 2; }
+base=${TAG%-dev}
+: "${TIER_VERDICT:?set TIER_VERDICT to a commit-pinned HTTPS verdict URL}"
+[[ $TIER_VERDICT =~ ^https://[^?#[:space:]]+/[0-9a-f]{40}/[^?#[:space:]]+$ ]] || { echo 'TIER_VERDICT requires a full commit in the URL path' >&2; exit 2; }
+"$BASHY" git fetch --no-tags origin "refs/tags/$TAG:refs/tags/$TAG"
+commit=$("$BASHY" git rev-parse --verify "refs/tags/$TAG^{commit}")
+[[ $commit =~ ^[0-9a-f]{40}$ ]]
+verdict=$(mktemp)
+trap 'rm -f "$verdict"' EXIT
+"$BASHY" curl -fsSL "$TIER_VERDICT" -o "$verdict"
+"$BASHY" scripts/go-tool.sh releaseeligibility --tier-verdict "$verdict" --commit "$commit"
+refs=()
+for os in linux darwin windows; do
+  ref=refs/qa/$base/$os
+  [[ $("$BASHY" git rev-parse --verify "$ref") == "$commit" ]] || { echo "run release-qa: missing or stale $ref" >&2; exit 1; }
+  refs+=("$commit:$ref")
+done
+if [[ -z ${GH_REPO:-} ]]; then
+  origin=$("$BASHY" git remote get-url origin)
+  case "$origin" in
+    https://github.com/*|ssh://git@github.com/*) slug=${origin#*github.com/};;
+    git@github.com:*) slug=${origin#*:};;
+    *) echo 'set GH_REPO to the release repository' >&2; exit 2;;
+  esac
+  export GH_REPO=${slug%.git}
+fi
+# A stable tag push itself triggers promote.yml and consumes the repo variable.
+if [[ $base != *-rc.* ]]; then
+  [[ $("$BASHY" gh variable get TIER_VERDICT) == "$TIER_VERDICT" ]] || { echo 'set repository variable TIER_VERDICT to the reviewed URL' >&2; exit 1; }
+fi
+"$BASHY" scripts/go-tool.sh release push-atomic "${refs[@]}" "$commit:refs/tags/$base"
+if [[ $base == *-rc.* ]]; then
+  "$BASHY" gh workflow run promote.yml --ref "$base" -f "version=$base" -f 'required_os=linux darwin windows' -f "tier_verdict=$TIER_VERDICT"
+fi
+```
+
 ### qa
 Per-OS release smoke (the release gate): download the released
 `$BASHY_TEST_VERSION` asset for the host OS/arch, verify its sha256 against the
@@ -2814,15 +3026,17 @@ standalone `version`/`shell` subcommand, so the smokes exercise those real front
 doors instead. Set `BASHY_TEST_VERSION` (e.g. `v0.18.0`).
 Effects: exec, net, read, write
 
-```bash
+```bsh
 set -e
 [ -n "$BASHY_TEST_VERSION" ] || { echo "qa: set BASHY_TEST_VERSION (e.g. v0.18.0)" >&2; exit 2; }
 base=${BASHY_TEST_VERSION#v}; base=${base%-dev}
 os=$("$BASHY" uname -s | tr A-Z a-z)
 arch=$("$BASHY" uname -m); case "$arch" in x86_64) arch=amd64;; aarch64|arm64) arch=arm64;; esac
-ext=tar.gz; [ "$os" = windows ] && ext=zip
+ext=tar.gz
+case "$os" in windows|windows_nt) os=windows; ext=zip;; esac
 asset="bashy-${os}-${arch}.${ext}"
 base_url="https://github.com/qiangli/bashy/releases/download/$BASHY_TEST_VERSION"
+go_tool="$PWD/scripts/go-tool.sh"
 tmp="$PWD/bin/qa-$$"; trap 'rm -rf "$tmp"' EXIT; mkdir -p "$tmp"; cd "$tmp"
 "$BASHY" curl -fsSL -o "$asset" "$base_url/$asset"
 "$BASHY" curl -fsSL -o checksums.txt "$base_url/checksums.txt"
@@ -2830,9 +3044,15 @@ exp=$(awk -v a="$asset" '$2==a{print $1}' checksums.txt)
 [ -n "$exp" ] || { echo "qa: $asset missing from checksums.txt" >&2; exit 1; }
 act=$("$BASHY" sha256sum "$asset" | awk '{print $1}')
 [ "$exp" = "$act" ] || { echo "qa: sha256 mismatch (expected $exp got $act)" >&2; exit 1; }
-[ "$ext" = zip ] && { echo "qa: zip extraction not yet supported in pure bashy" >&2; exit 1; }
-"$BASHY" tar -xzf "$asset"
-bin="$PWD/bashy"; [ -x "$bin" ] || { echo "qa: extracted binary not found" >&2; exit 1; }
+bin="$PWD/bashy"
+if [ "$ext" = zip ]; then
+  bin="$PWD/bashy.exe"
+  "$BASHY" "$go_tool" release windows-qa-binary "$asset" > "$bin"
+  chmod +x "$bin"
+else
+  "$BASHY" tar -xzf "$asset"
+fi
+[ -f "$bin" ] || { echo "qa: extracted binary not found" >&2; exit 1; }
 ver=$("$bin" --version 2>&1)
 case "$ver" in *"$base"*) ;; *) echo "qa: version '$ver' missing '$base'" >&2; exit 1;; esac
 [ "$("$bin" -c 'echo runtime-ok' 2>&1)" = "runtime-ok" ] || { echo "qa: runtime smoke failed" >&2; exit 1; }
