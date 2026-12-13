@@ -110,25 +110,26 @@ func TestLauncherFixtureProvidesWritableZigCache(t *testing.T) {
 	writeFixture(t, cc, `#!/bin/sh
 set -eu
 test "$ZIG_GLOBAL_CACHE_DIR" != /var/cache/bashy-build/zig
-# In the bashy-only build image /bin/sh is bashy, which supplies no
-# coreutils as sh; run them through the bashy that runs this test.
-${BASHY:+"$BASHY"} mkdir "$ZIG_GLOBAL_CACHE_DIR" "$ZIG_LOCAL_CACHE_DIR"
-${BASHY:+"$BASHY"} touch "$ZIG_GLOBAL_CACHE_DIR/written" "$ZIG_LOCAL_CACHE_DIR/written"
+mkdir "$ZIG_GLOBAL_CACHE_DIR" "$ZIG_LOCAL_CACHE_DIR"
+touch "$ZIG_GLOBAL_CACHE_DIR/written" "$ZIG_LOCAL_CACHE_DIR/written"
 test "$*" = '-x c -std=c11 -O2 -Wall -Wextra -Werror -o launcher main.c'
 printf '#!/bin/sh\nexit 0\n' > launcher
-${BASHY:+"$BASHY"} chmod +x launcher
+chmod +x launcher
 `, 0755)
 	calls := []invocation{{"tools/release/dist.go:917", "image",
 		[]string{"cc", "-x", "c", "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", "-o", "release", "siglaunch.c.in"}}}
 	p := argumentProbes(calls, "image")[0]
 	// The preflight runs probe bodies as `/bashy -ec BODY` in the image
-	// (image.go); /bin/sh there is bashy in strict sh mode with no coreutils.
-	// Run the body the same way when the test has a bashy.
+	// (image.go). Run the body the same way when the test has a bashy.
 	cmd := exec.Command("/bin/sh", "-ec", p.body)
 	if b := os.Getenv("BASHY"); b != "" {
 		cmd = exec.Command(b, "-ec", p.body)
 	}
-	cmd.Env = append(os.Environ(), "PATH="+filepath.Dir(cc)+":/bin:/usr/bin", "ZIG_GLOBAL_CACHE_DIR=/var/cache/bashy-build/zig")
+	// Keep the inherited PATH behind the fixture: in the build image /bin/sh
+	// is bashy in strict POSIX mode, where a regular builtin (test, printf)
+	// runs only when PATH has an entry of that name, and those entries live
+	// in the image's applet directory, not in /bin or /usr/bin.
+	cmd.Env = append(os.Environ(), "PATH="+filepath.Dir(cc)+string(os.PathListSeparator)+os.Getenv("PATH"), "ZIG_GLOBAL_CACHE_DIR=/var/cache/bashy-build/zig")
 	if output, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("compiler fixture failed: %v\n%s", err, output)
 	}
