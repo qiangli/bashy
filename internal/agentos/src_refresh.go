@@ -242,6 +242,12 @@ func selfRefreshSrcCmd() *cobra.Command {
 			}
 			switch action {
 			case srcPinUpgrade:
+				// A checkout in use (Windows: a running outpost holds files in
+				// it) is kept at its commit with a pending move; say so.
+				if dir, derr := src.ResolveCheckout(src.Home(), "bashy"); derr == nil && src.PendingRelease(dir) != "" {
+					fmt.Fprintf(cmd.OutOrStdout(), "source checkout kept at its commit while in use; it moves to %s once free (stop what runs from it, then run bashy src fetch bashy)\n", shortSHA12(src.ReleaseCommit()))
+					break
+				}
 				fmt.Fprintf(cmd.OutOrStdout(), "source checkout refreshed to %s\n", shortSHA12(src.ReleaseCommit()))
 			case srcPinCurrent:
 				fmt.Fprintf(cmd.OutOrStdout(), "source checkout already at %s\n", shortSHA12(src.ReleaseCommit()))
