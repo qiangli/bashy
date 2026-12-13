@@ -1,0 +1,21 @@
+{
+ "schema": "dhnt.tier-smoke/v1",
+ "commit": "5f51fb487dc77bdc963d77562d15ea146aea34bd",
+ "verdict": "PASS",
+ "scope": "native",
+ "reason": "Published v1.0.0-rc.56-dev bytes (bashy --version names 5f51fb48) pass the documented installer QA and the candidate's own `dag qa` on Linux, macOS and Windows, and the in-place upgrade from Latest v1.0.0-rc.54 (cut off main) on Linux and macOS. The per-merge contained gate and the managed-checkout gate (G3) on 5f51fb48 match the baseline (airgap 442/309/73/59/0; the only red is the docs/airgap-image.md table, tracked as db829904).",
+ "qa_substitution": {
+  "linux": "gate host Linux layer (WSL, root), reached through an ssh shim because it has no sshd of its own; the candidate's release-qa lane body ran unchanged: install.sh into a scratch HOME, version names 5f51fb48, runtime ok, src fetch at 5f51fb48, dag qa PASS, upgrade v1.0.0-rc.54 -> v1.0.0-rc.56-dev PASS",
+  "darwin": "macOS QA host, the candidate's release-qa lane body unchanged: install.sh into a scratch HOME, version names 5f51fb48, dag qa PASS, src fetch at 5f51fb48, upgrade v1.0.0-rc.54 -> v1.0.0-rc.56-dev PASS",
+  "windows": "Windows QA host, the candidate's release-qa lane body with one QA-venue line: the scratch directory from the bootstrap bashy's mktemp (/c/... form) is turned into drive form (c:/...), because powershell.exe -File cannot open a /c/ path (lane harness defect). install.ps1 into the scratch dir: install ok, version names 5f51fb48, runtime ok, src fetch at 5f51fb48, dag qa PASS. The lane's upgrade case failed in the harness, not the candidate: script/bashy-release-qa-lane.sh makes its own /c/ scratch and rc.54's install there could not apply its defaults (exit 127)."
+ },
+ "known_preexisting": [
+  "Windows host with outpost running (G1a, story 619c3f25): installing rc.56-dev with the real home keeps outpost running and keeps the legacy src/bashy checkout that outpost holds open (the in-use message names the fix), but the checkout is not refreshed (outpost holds optional/otel/otel.bsh open) and `bashy src fetch bashy` / `bashy self refresh-src` exit 1 ('checkout at 92fb232fbf65, want release commit 5f51fb487dc7'); same as rc.54"
+ ],
+ "not_run": [
+  "Linux OCI bridge-network step of the release-qa lane: the lane builds the FROM-scratch image from the installed main binary, which is dynamically linked on every release (rc.52, rc.54, rc.56-dev); only bashy-scratch-linux-amd64 is static. Pre-existing lane defect; rc.56 carries rc.54's nftables pin (27a58551) unchanged",
+  "Windows in-place upgrade lane (harness path form, see qa_substitution.windows)",
+  "tier-smoke kit tier1/tier2, tier-all-native-*, tier4-sphere3, tier5-cluster3"
+ ],
+ "evidence": "QA runs 2026-12-13 PST on the published v1.0.0-rc.56-dev; release.yml run 49149119410; logs held by the release manager (Sprint 849)"
+}
