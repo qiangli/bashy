@@ -572,7 +572,7 @@ case $("$BASHY" uname -m) in
   *) fail "unsupported gate host architecture $("$BASHY" uname -m)" ;;
 esac
 out=$source_root/gate-out
-mkdir -p "$out"
+"$BASHY" mkdir -p "$out"
 export BASHY_BUILD_HOME=$repo/tools/bashy-build
 image_run() {
   "$BASHY" dag --quiet --no-journal -f "$repo/dag.md" image-run RUN_SRC="$source_root" RUN_CMD="cd /work/$rel && /bashy dag --quiet --no-journal contained-gate-image GATE_STAGE=$1 GATE_ARCH=$arch GATE_HOST_OS=$host_os GATE_HOST_ARCH=$host_arch ${GATE_IMAGE_ARGS:-}"
@@ -611,7 +611,7 @@ step airgap
 log=$out/airgap.log
 status=0
 AIRGAP_IMAGE="$tag" BASHY="$BASHY" BASHY_OCI="${oci[*]}" LC_ALL=C "$BASHY" "$repo/scripts/airgap-container-smoke.sh" > "$log" 2>&1 || status=$?
-cat "$log" >&2
+"$BASHY" cat "$log" >&2
 "${oci[@]}" rmi "$tag" >/dev/null 2>&1 || :
 [[ $status == 0 ]] || fail "the airgap smoke failed (status $status): its FAIL rows are above and in $log"
 passed=0
@@ -644,7 +644,7 @@ step() { echo "contained-gate: step $1" >&2; }
 [[ -f go.mod && -f dag.md ]] || fail "run from the candidate checkout (no go.mod and dag.md in $PWD)"
 arch=${GATE_ARCH:-amd64}
 out=$(CDPATH= cd -P .. && pwd)/gate-out
-mkdir -p "$out"
+"$BASHY" mkdir -p "$out"
 export GOWORK=off CGO_ENABLED=0
 case ${GATE_STAGE:-} in
   warm)
@@ -665,7 +665,7 @@ case ${GATE_STAGE:-} in
     have=
     if [[ -x $tools/nfpm ]]; then have=$(go version -m "$tools/nfpm"); fi
     if [[ $have != *"github.com/goreleaser/nfpm/v2"*"$pin"* ]]; then
-      mkdir -p "$tools"
+      "$BASHY" mkdir -p "$tools"
       GOBIN="$tools" go install "github.com/goreleaser/nfpm/v2/cmd/nfpm@$pin"
     fi
     ;;
