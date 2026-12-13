@@ -1,0 +1,22 @@
+{
+ "schema": "dhnt.tier-smoke/v1",
+ "commit": "7a99c9fc355b74199a3f0103933b3e83ab3bdf3f",
+ "verdict": "PASS",
+ "scope": "native",
+ "reason": "Published v1.0.0-rc.54-dev bytes (bashy --version names 7a99c9fc) pass the documented installer QA on Linux, macOS and Windows. rc.54 is rc.52 (6b688bd5, tier verdict 6b688bd5.json) plus one change: bashy podman on Linux pins firewall_driver=nftables (27a58551); the Linux bridge-network check proves it.",
+ "qa_substitution": {
+  "linux": "gate host Linux layer, fresh non-root user, install.sh one-liner: install ok, version names 7a99c9fc; bashy src fetch bashy at 7a99c9fc; bashy podman version = pinned 6.1.2; oci run --network=none busybox -> sealed-ok; with firewall_driver=iptables planted in the host containers.conf, oci run --network=bridge busybox -> default route via the bridge, bridge-ok (rc.52 fails this with the netavark iptables error)",
+  "darwin": "macOS QA host, install.sh one-liner into a clean HOME and PATH: install ok, version names 7a99c9fc, arithmetic and coreutils pipeline correct, src fetch at 7a99c9fc",
+  "windows": "Windows QA host, install.ps1 one-liner into a scratch dir: install ok, version names 7a99c9fc, arithmetic and coreutils pipeline correct; src fetch bashy with a fresh BASHY_HOME: fetched at 7a99c9fc"
+ },
+ "known_preexisting": [
+  "Windows: bashy src fetch in a long-lived home refuses an existing source checkout from an older release that outpost holds open ('checkout at 92fb232f, want release commit ...; remove it to re-fetch'); same on rc.52; tracked as story 619c3f25"
+ ],
+ "not_run": [
+  "tier-smoke kit tier1/tier2 (rc.54 changes only the Linux podman engine config; tier1/tier2 PASS on rc.52 6b688bd5 is reused as unchanged-input evidence)",
+  "tier-all-native-*",
+  "tier4-sphere3",
+  "tier5-cluster3"
+ ],
+ "evidence": "QA runs 2026-12-13 ~02:55-03:10 PST; logs held by the release manager (Sprint 847)"
+}
