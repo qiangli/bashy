@@ -636,6 +636,8 @@ github.com/qiangli/yoke v0.0.0-20261213153103-bcb2396032b5 h1:cnTP1DoZkTn4EvpcVE
 github.com/qiangli/yoke v0.0.0-20261213153103-bcb2396032b5/go.mod h1:UzQYbNaLDMVJFiiRlpMWnluIc6Rpl+W1X7t29+yGV7Y=
 github.com/qiangli/yoke v0.0.0-20261213154707-b6ce9b2d54c3 h1:it2ODXsOXN5SA+r+urdBDSPWX9IdA0yzPoZKKEC8QwM=
 github.com/qiangli/yoke v0.0.0-20261213154707-b6ce9b2d54c3/go.mod h1:UzQYbNaLDMVJFiiRlpMWnluIc6Rpl+W1X7t29+yGV7Y=
+github.com/qiangli/yoke v0.0.0-20261213175324-6a3c68f1b35e h1:D03oYqfG0zipiEtPPUaZ6BZrJzrdeulaSeanByYOYvQ=
+github.com/qiangli/yoke v0.0.0-20261213175324-6a3c68f1b35e/go.mod h1:UzQYbNaLDMVJFiiRlpMWnluIc6Rpl+W1X7t29+yGV7Y=
 github.com/qiangli/yoke/pkg/core v0.0.0-20261213024641-fecc2e242ac4 h1:rEDiwd/coW/cfiocC26OIBVhVGT22YbSHxjDOWpySGc=
 github.com/qiangli/yoke/pkg/core v0.0.0-20261213024641-fecc2e242ac4/go.mod h1:9i0dlz11700IQyVCAtMlwLgUVUsEkJBZuGQRUsYSmrg=
 github.com/qiangli/yoke/pkg/core v0.0.0-20261213134753-57d6d7f4a970 h1:WnonnMaJudfwr/hNhSUejcz2MxX0NBz6cfNYsiU/N1g=
