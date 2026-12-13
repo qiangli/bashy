@@ -683,7 +683,7 @@ case ${GATE_STAGE:-} in
     go -C tools/mergegate vet ./...
     step test
     read -r -a test_pkgs <<< "${GATE_TEST_PKGS:-./tools/bashy-build/preflight/...}"
-    go test -count=1 "${test_pkgs[@]}"
+    BASHY="$BASHY" go test -count=1 "${test_pkgs[@]}"
     go -C tools/mergegate test -count=1 ./...
     ;;
   *) fail "GATE_STAGE must be warm, preflight-build or check, got '${GATE_STAGE:-}'" ;;

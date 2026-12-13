@@ -110,11 +110,13 @@ func TestLauncherFixtureProvidesWritableZigCache(t *testing.T) {
 	writeFixture(t, cc, `#!/bin/sh
 set -eu
 test "$ZIG_GLOBAL_CACHE_DIR" != /var/cache/bashy-build/zig
-mkdir "$ZIG_GLOBAL_CACHE_DIR" "$ZIG_LOCAL_CACHE_DIR"
-touch "$ZIG_GLOBAL_CACHE_DIR/written" "$ZIG_LOCAL_CACHE_DIR/written"
+# In the bashy-only build image /bin/sh is bashy, which supplies no
+# coreutils as sh; run them through the bashy that runs this test.
+${BASHY:+"$BASHY"} mkdir "$ZIG_GLOBAL_CACHE_DIR" "$ZIG_LOCAL_CACHE_DIR"
+${BASHY:+"$BASHY"} touch "$ZIG_GLOBAL_CACHE_DIR/written" "$ZIG_LOCAL_CACHE_DIR/written"
 test "$*" = '-x c -std=c11 -O2 -Wall -Wextra -Werror -o launcher main.c'
 printf '#!/bin/sh\nexit 0\n' > launcher
-chmod +x launcher
+${BASHY:+"$BASHY"} chmod +x launcher
 `, 0755)
 	calls := []invocation{{"tools/release/dist.go:917", "image",
 		[]string{"cc", "-x", "c", "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", "-o", "release", "siglaunch.c.in"}}}
