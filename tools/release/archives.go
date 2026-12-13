@@ -103,6 +103,35 @@ func tarData(members []archiveMember) (map[string][]byte, error) {
 	return data, nil
 }
 
+// Stream just the executable the native Windows archive smoke invokes.
+func windowsQABinary(archive string, out io.Writer) error {
+	z, err := zip.OpenReader(archive)
+	if err != nil {
+		return err
+	}
+	defer z.Close()
+	var exe *zip.File
+	for _, f := range z.File {
+		if strings.TrimPrefix(f.Name, "./") != "bashy.exe" {
+			continue
+		}
+		if exe != nil || !f.Mode().IsRegular() {
+			return fmt.Errorf("%s: invalid or duplicate bashy.exe", archive)
+		}
+		exe = f
+	}
+	if exe == nil {
+		return fmt.Errorf("%s: missing bashy.exe", archive)
+	}
+	r, err := exe.Open()
+	if err != nil {
+		return err
+	}
+	defer r.Close()
+	_, err = io.Copy(out, r)
+	return err
+}
+
 func readZipMembers(file string) ([]string, map[string][]byte, error) {
 	zr, err := zip.OpenReader(file)
 	if err != nil {

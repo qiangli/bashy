@@ -2,12 +2,16 @@ package agentos
 
 import (
 	"bytes"
+	"context"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/qiangli/yoke/pkg/dag"
 )
 
 func TestDagMdReleaseTargets(t *testing.T) {
@@ -15,10 +19,6 @@ func TestDagMdReleaseTargets(t *testing.T) {
 		t.Skip("manager uses Unix test transports")
 	}
 	_, doc := readRepoDagMd(t)
-	root, err := filepath.Abs("../..")
-	if err != nil {
-		t.Fatal(err)
-	}
 	dir := t.TempDir()
 	write := func(path, body string) {
 		t.Helper()
@@ -31,13 +31,6 @@ func TestDagMdReleaseTargets(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for _, name := range []string{"release-manager.sh", "release-dist-remote.sh", "release-qa-unix.sh", "release-qa-windows.ps1", "release-signing-status.py"} {
-		data, err := os.ReadFile(filepath.Join(root, "scripts", name))
-		if err != nil {
-			t.Fatal(err)
-		}
-		write("scripts/"+name, string(data))
-	}
 	write("go.mod", `module github.com/example/bashy
 require (
 	github.com/example/bash v0.0.0-20000101000000-111111111111
@@ -48,30 +41,35 @@ require (
 	write("notes", "Signing: darwin.signed=false windows.signed=false\n")
 	write("dist/assets/checksums.txt", "")
 	shim := `#!/bin/sh
-printf '%s' "${0##*/}" >> "$CALLS.${0##*/}.$$"
-for arg do printf '|%s' "$arg" >> "$CALLS.${0##*/}.$$"; done
-printf '\n' >> "$CALLS.${0##*/}.$$"
-case "${0##*/}:$1" in
+verb=$1
+shift
+log="$CALLS.${verb##*/}.$$"
+printf '%s' "$verb" >> "$log"
+for arg do printf '|%s' "$arg" >> "$log"; done
+printf '\n' >> "$log"
+case "$verb:$1" in
   git:clone) mkdir "$3"; if [ "$3" = bashy ]; then cp "$FIXTURE/go.mod" bashy/go.mod; fi;;
   git:-C) if [ "$3" = rev-parse ]; then echo "$COMMIT"; fi;;
   git:rev-parse) echo "$COMMIT";;
-  bashy:dag) printf '%s\n' "$*" >> "$FIXTURE/stages"
+  git:remote) echo git@github.com:example/bashy.git;;
+  dag:*) printf '%s\n' "dag $*" >> "$FIXTURE/stages"
     case "$*" in *"go mod verify"*) [ -z "${FAIL_VERIFY:-}" ];; esac;;
-  git:notes) [ "$3" != show ];;
-  git:update-ref) cat >> "$CALLS.${0##*/}.$$";;
-  ssh:*) if [ "$2" = role-g ]; then
-      /bin/bash -s -- "$TAG" "$COMMIT" github.com/example/bashy
+  scripts/go-tool.sh:release) if [ "$2" = evidence-note ]; then echo "$COMMIT"; fi;;
+  outpost:ssh) if [ "$2" = role-g ]; then
+      exec "$TEST_BINARY" -test.run '^TestReleaseRemoteInterpreter$' -- "$TAG" "$COMMIT" github.com/example/bashy
     else
-      cat >> "$CALLS.${0##*/}.$$"
+      cat >> "$log"
       [ "$2" != "${FAIL_HOST:-}" ]
     fi;;
 esac
 `
-	for _, name := range []string{"fakebin/bashy", "fakebin/ssh", "fakebin/git", "fakebin/gh", "fakebin/curl", "scripts/go-tool.sh", "scripts/verify-release-asset-set.sh"} {
-		write(name, shim)
-	}
+	fakeBashy := filepath.Join(dir, "fakebin", "bashy")
+	write("fakebin/bashy", shim)
+	setReleaseTestBinary(t, fakeBashy)
+
 	t.Chdir(dir)
 	t.Setenv("PATH", filepath.Join(dir, "fakebin")+":"+os.Getenv("PATH"))
+	t.Setenv("GH_REPO", "")
 	t.Setenv("CALLS", filepath.Join(dir, "call"))
 	t.Setenv("TMPDIR", dir)
 	t.Setenv("FIXTURE", dir)
@@ -95,7 +93,11 @@ esac
 	}
 	run := func(target string, dry, success bool) string {
 		t.Helper()
-		write("dag.md", "## Tasks\n\n"+extractDagTargetSection(t, doc, target))
+		section := extractDagTargetSection(t, doc, target)
+		if !strings.Contains(section, "\n```bsh\n") {
+			t.Fatalf("%s must run as Bash#", target)
+		}
+		write("dag.md", "## Tasks\n\n"+section)
 		args := []string{"--force", "--no-journal"}
 		if dry {
 			args = append(args, "--dry-run")
@@ -130,7 +132,7 @@ esac
 		want         []string
 	}{
 		{"release-dist", "preload", []string{
-			"ssh|--|role-g|wsl -d test-distro -u root -- bashy -s -- " + tag + " " + sha,
+			"outpost|ssh|role-g|--|wsl -d test-distro -u root -- bashy --bashsharp -s -- " + tag + " " + sha,
 			"git|-C|bash|checkout|--detach|111111111111",
 			"git|-C|outpost|checkout|--detach|v0.1.0",
 			"git|-C|yoke|checkout|--detach|333333333333",
@@ -138,22 +140,21 @@ esac
 			"dag receipt",
 		}},
 		{"release-publish", "draft", []string{
-			"git|notes|--ref=refs/notes/bashy-local-gates|add|-F|receipt|" + sha,
-			"git|push|--atomic|origin|" + sha + ":refs/notes/bashy-local-gates|" + sha + ":refs/tags/" + tag,
+			"release|evidence-note|" + sha + "|receipt",
+			"release|push-atomic|" + sha + ":refs/notes/bashy-local-gates|" + sha + ":refs/tags/" + tag,
 			"gh|release|create|" + tag + "|--verify-tag|--draft|--prerelease",
 			"dist/assets/checksums.txt",
 			"gh|workflow|run|release.yml|--ref|" + tag + "|-f|evidence_commit=" + sha,
 		}},
 		{"release-qa", "Linux bridge", []string{
-			"ssh|--|role-l|bash -s -- linux " + tag,
-			"ssh|--|role-m|bash -s -- darwin " + tag,
-			"ssh|--|role-w|powershell.exe|-NoProfile|-NonInteractive|-EncodedCommand",
-			"git|update-ref|--stdin",
-			"update refs/qa/v2.3.4-rc.7/windows " + sha,
+			"outpost|ssh|role-l|--|bashy --bashsharp -s -- linux " + tag,
+			"outpost|ssh|role-m|--|bashy --bashsharp -s -- darwin " + tag,
+			"outpost|ssh|role-w|--|bashy --bashsharp -s -- windows " + tag,
+			"git|update-ref|refs/qa/v2.3.4-rc.7/windows|" + sha,
 		}},
 		{"release-promote", "tier verdict", []string{
 			"releaseeligibility|--tier-verdict",
-			"git|push|--atomic|origin|" + sha + ":refs/qa/v2.3.4-rc.7/linux",
+			"release|push-atomic|" + sha + ":refs/qa/v2.3.4-rc.7/linux",
 			sha + ":refs/tags/v2.3.4-rc.7",
 			"gh|workflow|run|promote.yml|--ref|v2.3.4-rc.7|-f|version=v2.3.4-rc.7|-f|required_os=linux darwin windows|-f|tier_verdict=" + url,
 		}},
@@ -182,6 +183,11 @@ esac
 		if !strings.Contains(lines[i], step) {
 			t.Fatalf("stage %d: want %s, got %s", i, step, lines[i])
 		}
+	}
+	write("notes", "Signing: darwin.signed=true windows.signed=false\nSigning: darwin.signed=false windows.signed=false\n")
+	run("release-publish", false, false)
+	if got := calls(); strings.Contains(got, "evidence-note") || strings.Contains(got, "gh|") {
+		t.Fatalf("ambiguous notes caused publication: %s", got)
 	}
 	t.Setenv("FAIL_VERIFY", "1")
 	run("release-dist", false, false)
@@ -239,12 +245,9 @@ curl:-fsSL)
     *) exit 1;;
   esac;;
 sha256sum:*) echo "fixture-hash  $2";;
-*) exit 1;;
-esac
-`)
-	write("powershell.exe", `#!/bin/sh
-case "$*" in *"Expand-Archive -ErrorAction Stop -LiteralPath 'bashy-windows-amd64.zip' -DestinationPath ."*) ;; *) exit 1;; esac
-cat > bashy.exe <<'BIN'
+*/scripts/go-tool.sh:release)
+test "$3 $4" = "windows-qa-binary bashy-windows-amd64.zip" || exit 1
+cat <<'BIN'
 #!/bin/sh
 case "$1" in
 --version) echo 'bashy-v2.3.4';;
@@ -253,7 +256,9 @@ curl) echo 'curl fixture';;
 *) exit 1;;
 esac
 BIN
-chmod +x bashy.exe
+;;
+*) exit 1;;
+esac
 `)
 	original := os.Args[0]
 	os.Args[0] = filepath.Join(dir, "bashy")
@@ -272,9 +277,11 @@ func TestDagMdReleaseQABridgeCleanup(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("Unix lane")
 	}
-	body, err := os.ReadFile("../../scripts/release-qa-unix.sh")
-	if err != nil {
-		t.Fatal(err)
+	_, doc := readRepoDagMd(t)
+	_, body, ok := strings.Cut(extractDagTargetSection(t, doc, "release-qa"), "<<'QA_LANE'\n")
+	body, _, end := strings.Cut(body, "\nQA_LANE\n")
+	if !ok || !end {
+		t.Fatal("missing remote QA body")
 	}
 	dir := t.TempDir()
 	write := func(name, body string) {
@@ -283,9 +290,19 @@ func TestDagMdReleaseQABridgeCleanup(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	write("lane", strings.ReplaceAll(string(body), "/etc/containers", `"$FIXTURE/etc"`))
-	write("uname", "#!/bin/sh\necho Linux\n")
-	write("sudo", "#!/bin/sh\nshift\nexec \"$@\"\n")
+	body = strings.ReplaceAll(body, "/etc/containers", `"$FIXTURE/etc"`)
+	write("bashy", "#!/bin/sh\nexec \"$@\"\n")
+	testBinary, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("QA_KERNEL", "Linux")
+	write("uname", "#!/bin/sh\necho \"$QA_KERNEL\"\n")
+	write("powershell.exe", `#!/bin/sh
+test "$1 $2 $3 $4 $5 $6" = "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File $HOME/install.ps1" || exit 1
+test "$7 $8 $9" = "-Version v2.3.4-dev -Dir" && test "${11}" = "-NoService" || exit 1
+mkdir -p "${10}" && cp "$FIXTURE/candidate" "${10}/bashy.exe"
+`)
 	write("curl", `#!/bin/sh
 cp "$FIXTURE/installer" "$4"
 `)
@@ -300,6 +317,7 @@ case "$1:$2" in
 src:fetch) mkdir "$HOME/checkout";;
 src:path) echo "$HOME/checkout";;
 git:rev-parse) echo "$COMMIT";;
+  git:remote) echo git@github.com:example/bashy.git;;
 dag:qa) test "$3" = BASHY_TEST_VERSION=v2.3.4-dev;;
 oci:run) case "$*" in
   *network=bridge*) cat "$FIXTURE/etc/containers.conf" > "$FIXTURE/observed"; exit "$BRIDGE_STATUS";;
@@ -313,6 +331,16 @@ esac
 	t.Setenv("FIXTURE", dir)
 	commit := strings.Repeat("d", 40)
 	t.Setenv("COMMIT", commit)
+	for osName, kernel := range map[string]string{"windows": "Windows_NT", "darwin": "Darwin"} {
+		t.Run(osName, func(t *testing.T) {
+			t.Setenv("QA_KERNEL", kernel)
+			cmd := exec.Command(testBinary, "-test.run", "^TestReleaseRemoteInterpreter$", "--", osName, "v2.3.4-dev", commit)
+			cmd.Stdin = strings.NewReader(body)
+			if out, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("%v: %s", err, out)
+			}
+		})
+	}
 	for _, test := range []struct {
 		name   string
 		exists bool
@@ -331,7 +359,9 @@ esac
 				}
 				write("etc/containers.conf", want)
 			}
-			if out, err := exec.Command("bash", filepath.Join(dir, "lane"), "linux", "v2.3.4-dev", commit).CombinedOutput(); (err == nil) != (test.status == "0") {
+			cmd := exec.Command(testBinary, "-test.run", "^TestReleaseRemoteInterpreter$", "--", "linux", "v2.3.4-dev", commit)
+			cmd.Stdin = strings.NewReader(body)
+			if out, err := cmd.CombinedOutput(); (err == nil) != (test.status == "0") {
 				t.Fatalf("%v: %s", err, out)
 			}
 			if got, err := os.ReadFile(filepath.Join(dir, "observed")); err != nil || string(got) != want {
@@ -345,5 +375,45 @@ esac
 				t.Fatal(err)
 			}
 		})
+	}
+}
+
+func setReleaseTestBinary(t *testing.T, fake string) {
+	t.Helper()
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("TEST_BINARY", exe)
+	original := os.Args[0]
+	os.Args[0] = fake
+	t.Cleanup(func() { os.Args[0] = original })
+}
+
+// Run the bytes delivered over the fixture SSH connection in the same Bash#
+// interpreter as the manager. The remote gets its own argv and filesystem cwd.
+func TestReleaseRemoteInterpreter(t *testing.T) {
+	i := 0
+	for i < len(os.Args) && os.Args[i] != "--" {
+		i++
+	}
+	if i == len(os.Args) {
+		t.Skip("remote fixture subprocess")
+	}
+	body, err := io.ReadAll(os.Stdin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var argv []string
+	for _, arg := range os.Args[i+1:] {
+		argv = append(argv, shellQuote(arg))
+	}
+	dir, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	res := (dagBashPPInterp{}).Run(context.Background(), &dag.Task{Name: "remote", Body: "set -- " + strings.Join(argv, " ") + "\n" + string(body)}, dag.TaskIO{Dir: dir, Env: os.Environ(), Stdout: os.Stdout, Stderr: os.Stderr, Stdin: os.Stdin})
+	if res.ExitCode != 0 {
+		t.Fatalf("remote rc=%d: %v", res.ExitCode, res.Err)
 	}
 }

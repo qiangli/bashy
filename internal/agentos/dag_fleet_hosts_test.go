@@ -73,14 +73,6 @@ func TestDagMdFleetTargetsDescribeRolesAndHaveNoHostDefaults(t *testing.T) {
 	// /etc/passwd by the roll (tools/bashy-build/Containerfile): the same on
 	// every runner, not anyone's machine.
 	allowed := map[string]bool{"/home/builder": true}
-	// Apply the privacy guard to the executable parts of the release targets too.
-	for _, name := range []string{"release-manager.sh", "release-dist-remote.sh", "release-qa-unix.sh", "release-qa-windows.ps1"} {
-		body, err := os.ReadFile(filepath.Join("..", "..", "scripts", name))
-		if err != nil {
-			t.Fatal(err)
-		}
-		doc += "\n" + string(body)
-	}
 
 	for _, pat := range forbiddenPatterns {
 		for _, loc := range pat.re.FindAllString(doc, -1) {
