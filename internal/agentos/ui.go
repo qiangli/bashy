@@ -20,20 +20,24 @@ import (
 	"github.com/qiangli/yoke/pkg/lens/stream"
 )
 
-const uiUsage = `Render a bashy tool for a person.
+const uiUsage = `Render a bashy tool or script for a person.
 
 Usage:
+  bashy ui (-c SCRIPT | FILE | -) [--surface=terminal|web|mobile|desktop] [--json] [-o FILE]
   bashy ui TOOL [ARGS...] [--surface=terminal|web|mobile|desktop] [--json] [-o FILE]
   bashy ui push TOOL [ARGS...] [--key KEY] [--dry-run] [--json]
   bashy ui push --default [--dry-run] [--json]
   bashy ui shape TOOL [ARGS...] (--set KEY=VALUE... | --show | --undo | --reset) [--json]
 
+Use ./FILE or a .bsh or .sh file for a script, or - to read standard input.
+Each JSON value becomes a section. Plain output appears as text.
 Terminal is the default. --json emits the view document.
 Desktop uses bashy-tray if installed, or writes an HTML file and prints its path.
 Arguments after --, including the separator, go to TOOL unchanged.
 `
 
 type uiRequest struct {
+	script                *uiScript
 	tool, surface, output string
 	args                  []string
 	json                  bool
@@ -41,11 +45,7 @@ type uiRequest struct {
 
 func parseUI(args []string) (uiRequest, error) {
 	req := uiRequest{surface: "terminal"}
-	if len(args) == 0 || args[0] == "" || strings.ContainsAny(args[0], "/\\") || strings.HasPrefix(args[0], "-") || strings.HasPrefix(args[0], "+") {
-		return req, fmt.Errorf("expected a bashy tool name")
-	}
-	req.tool = args[0]
-	for i := 1; i < len(args); i++ {
+	for i := 0; i < len(args); i++ {
 		arg := args[i]
 		name, value, assigned := strings.Cut(arg, "=")
 		switch name {
@@ -64,15 +64,38 @@ func parseUI(args []string) (uiRequest, error) {
 			}
 		default:
 			switch arg {
-			case "--":
-				req.args = append(req.args, args[i:]...)
-				i = len(args)
 			case "--json":
 				req.json = true
+			case "--":
+				if req.tool == "" || req.script != nil {
+					return req, errors.New("expected a tool before --")
+				}
+				req.args = append(req.args, args[i:]...)
+				i = len(args)
 			default:
-				req.args = append(req.args, arg)
+				switch {
+				case req.script != nil:
+					return req, errors.New("unexpected script argument")
+				case req.tool != "":
+					req.args = append(req.args, arg)
+				case arg == "-c":
+					i++
+					if i >= len(args) || strings.TrimSpace(args[i]) == "" {
+						return req, errors.New("-c needs a script")
+					}
+					req.tool, req.script = "Script", &uiScript{code: args[i]}
+				case arg == "" || arg != "-" && strings.HasPrefix(arg, "-") || strings.HasPrefix(arg, "+"):
+					return req, errors.New("expected a bashy tool, -c SCRIPT, FILE or -")
+				case arg == "-" || strings.ContainsAny(arg, "/\\") || strings.HasSuffix(arg, ".bsh") || strings.HasSuffix(arg, ".sh"):
+					req.tool, req.script = "Script", &uiScript{file: arg}
+				default:
+					req.tool = arg
+				}
 			}
 		}
+	}
+	if req.tool == "" {
+		return req, errors.New("expected a bashy tool, -c SCRIPT, FILE or -")
 	}
 	switch req.surface {
 	case "terminal", "web", "mobile", "desktop":
@@ -137,6 +160,13 @@ func uiToolRunner(ctx context.Context) func([]string) (string, error) {
 }
 
 func renderUI(req uiRequest, lookup func(string) (fleet.Command, bool), run func([]string) (string, error)) (string, error) {
+	if req.script != nil {
+		view, err := runUIScript(req.tool, *req.script, os.Stdin, run)
+		if err != nil {
+			return "", err
+		}
+		return renderUIView(req, view)
+	}
 	var rec fleet.Command
 	if lookup != nil {
 		rec, _ = lookup(req.tool)

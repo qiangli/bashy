@@ -147,6 +147,9 @@ func parseUIShape(args []string) (uiRequest, string, []string, error) {
 	if err != nil {
 		return req, "", nil, err
 	}
+	if req.script != nil {
+		return req, "", nil, errors.New("expected a named tool")
+	}
 	var op string
 	var settings []string
 	for i := 1; i < len(args); i++ {
