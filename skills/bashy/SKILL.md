@@ -28,6 +28,7 @@ This host keeps notes, messages and work items between sessions, so an agent tha
 
 ## Running commands, code and skills
 
+- To show a person something, write a script and call `bashy ui --surface=web -c 'SCRIPT'`. Never hand-write HTML. For repeat requests, use `bashy ui save NAME -c 'SCRIPT'` and reopen with `bashy ui NAME --surface=web`.
 - `bashy --dry-run SCRIPT`, `bashy check --agent --script SCRIPT` and `bashy run --check --capture -- SCRIPT` preview, preflight and capture a structured result. They exist because a preview shows what would change before anything mutates.
 - `bashy inspect actions` lists every action this bashy can run with its kind, contract and effects, and `bashy define NAME` shows one. An exact deterministic action is listed as such, so an agent can prefer it when it fits and use a judge or agentic action only when latitude is needed.
 - `bashy ast symbols PATH`, `bashy ast search PATTERN`, `bashy ast refs SYMBOL` and `bashy ast map` inspect code with treesitter, and `bashy graph impact SYMBOL`, `bashy graph recall QUERY` and `bashy graph pitfalls` read the shared repo memory. These exist because structured code facts are more reliable than text search alone.
