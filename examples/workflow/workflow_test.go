@@ -22,7 +22,7 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-var starters = []string{"group-shaping", "meeting", "hand-off", "share-and-shape", "auto-issue-resolution", "video-production"}
+var starters = []string{"group-shaping", "meeting", "hand-off", "share-and-shape", "auto-issue-resolution", "build-release-install", "video-production"}
 
 var (
 	buildOnce sync.Once

@@ -199,7 +199,7 @@ exit: 1
 set -eu
 export BASHY_HINTS=off
 PROG=workflow
-STARTERS="default group-shaping meeting hand-off share-and-shape auto-issue-resolution video-production"
+STARTERS="default group-shaping meeting hand-off share-and-shape auto-issue-resolution build-release-install video-production"
 
 usage() {
     echo "Usage: bashy $PROG list | show NAME | init [NAME] [--force] | check NAME [--candidate ID] | wish NAME TEXT | candidates NAME | approve NAME ID | undo NAME | link NAME ROLE WHO | unlink NAME ROLE WHO | chain NAME | start NAME [--id RUN] | run NAME [--id RUN] | charge RUN UNIT=AMOUNT... | finish RUN [ok|failed] | overdue [--escalate] [--json] | costs [init|show|check] | meeting NAME PERSON ROOM EVENT TEXT | meeting-send NAME PERSON ROOM EVENT | --skill" >&2
@@ -332,6 +332,26 @@ steps:
   - {id: research, actor: research, via: search door + git repo search, does: find the best solution and write a sketch on the story, expect: a sketch with sources}
   - {id: resolve, actor: research, via: workflow group-shaping, does: hand the sketch to group-shaping as the wish, expect: a candidate}
   - {id: decide, actor: owner-policy, via: shape_autonomy, does: auto puts a passing in-scope candidate live, expect: owner notified; otherwise one go/no-go to the owner, escalate: non-delegable atoms, failed checks, out-of-scope changes}
+YAML
+    build-release-install) cat <<'YAML' ;;
+name: build-release-install
+summary: An app or tool is built, released and installed through the chain of command - the release seat decides upgrade, install and build requests under the owner's rules, and the owner is told what changed and how to undo it.
+minimum: one person holding every role, one assistant
+budget: {time: 1d, tokens: 1000000, dollars: 10}
+overdue: when any budget dimension is exhausted, escalate to the next link, then any owner
+proven_by: ["Sprint 865: the release seat approves a checksum-verified upgrade under the shipped default rule (yoke pkg/ask upgrade tests); its own e2e is the sprint's closing test"]
+roles: {owner: sets the rules in approve-rules.yaml and decides what the rules do not grant, release: the release seat (bashy team apply release --scope host) - decides upgrade, install and build, builder: the agent or person that builds or upgrades the app}
+links:
+  - {role: builder, agent: any agent or the steward duty that noticed a newer version}
+  - {role: release, agent: the holder of the release seat (bashy team set release:host --holder NAME)}
+  - {role: owner, agent: the owner's assistant}
+steps:
+  - {id: build, actor: builder, via: the app's own build or bashy tool upgrade NAME --check, does: build the candidate or find the vendor's newer release, expect: one candidate with its version}
+  - {id: verify, actor: builder, via: the vendor's published checksums, does: check the download against the vendor's own checksum, expect: a verified sha256; no checksum means no request}
+  - {id: request, actor: builder, via: "bashy approve request --kind upgrade --label checksum-verified --at release:host", does: raise one request naming the tool, both versions, the digest and the undo command, expect: the release seat holds it}
+  - {id: decide, actor: release, via: bashy approve, does: approve what an owner rule grants, expect: approved at once under the default rule and the owner told with the undo command; otherwise one go/no-go to the owner, escalate: a rule with allow owner, no matching rule, or any non-delegable tag (deploy, security, credentials, money, delete, access)}
+  - {id: install, actor: builder, via: bashy tool upgrade NAME, does: install the approved version and run its live check, expect: the new version answers; a failed check restores the previous version}
+  - {id: record, actor: builder, via: bashy feedback, does: file what changed so the shipped baseline follows, expect: one record with the tool and both versions}
 YAML
     video-production) cat <<'YAML' ;;
 name: video-production
