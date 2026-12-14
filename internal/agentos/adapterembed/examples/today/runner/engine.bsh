@@ -23,6 +23,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 )
 
 type answer struct {
@@ -47,15 +48,22 @@ type section struct {
 	Items []item `json:"items"`
 }
 
+type footerLink struct {
+	Label string `json:"label"`
+	URL   string `json:"url"`
+}
+
 type document struct {
-	Schema        string    `json:"schema"`
-	Owner         string    `json:"owner"`
-	GeneratedAt   time.Time `json:"generated_at"`
-	LastSeen      time.Time `json:"last_seen"`
-	Sections      []section `json:"sections"`
-	CaughtUp      string    `json:"caught_up"`
-	Limited       bool      `json:"limited"`
-	LimitedReason string    `json:"limited_reason"`
+	Links         []footerLink `json:"links,omitempty"`
+	Stats         string       `json:"stats,omitempty"`
+	Schema        string       `json:"schema"`
+	Owner         string       `json:"owner"`
+	GeneratedAt   time.Time    `json:"generated_at"`
+	LastSeen      time.Time    `json:"last_seen"`
+	Sections      []section    `json:"sections"`
+	CaughtUp      string       `json:"caught_up"`
+	Limited       bool         `json:"limited"`
+	LimitedReason string       `json:"limited_reason"`
 	// Updating names the reads that did not answer within the read budget:
 	// their items come from the last cached answer (or are not shown yet)
 	// while a background refresh brings them up to date.
@@ -917,6 +925,68 @@ func (c *composer) sharedApps(group string) []item {
 	return items
 }
 
+// Only personal views include machine information. Each optional read can
+// contribute independently, including when its sibling has no cached answer.
+func machineStats(reads *fastReads) string {
+	var parts []string
+	// Reuse the section decoder for both the peer graph stream and older
+	// arrays. An unavailable optional source must not mark sections limited.
+	optional := composer{run: reads.call}
+	var peers []record
+	optional.read(&peers, "peer", "status", "--json")
+	total, online := 0, 0
+	for _, peer := range peers {
+		if peer.text("type") == "outpost/peer" {
+			peer = readField[record](peer, "attrs")
+		}
+		if readField[bool](peer, "owned") && peer.text("host") != "" {
+			total++
+			if readField[bool](peer, "online") {
+				online++
+			}
+		}
+	}
+	if total > 0 {
+		noun := "machines"
+		if total == 1 {
+			noun = "machine"
+		}
+		parts = append(parts, fmt.Sprintf("%d of %d %s online", online, total, noun))
+	}
+	var system struct {
+		CPU struct {
+			Usage *float64 `json:"usage_percent"`
+		}
+		Memory struct {
+			Used *float64 `json:"used_percent"`
+		}
+		Disks []struct {
+			Mount string
+			Used  *float64 `json:"used_percent"`
+		}
+	}
+	if data, err := reads.call("resource", "system", "--json"); err == nil && json.Unmarshal(data, &system) == nil {
+		add := func(label string, percent *float64) {
+			if percent != nil {
+				parts = append(parts, fmt.Sprintf("%s %.0f%%", label, *percent))
+			}
+		}
+		add("cpu", system.CPU.Usage)
+		add("mem", system.Memory.Used)
+		if len(system.Disks) > 0 {
+			disk := system.Disks[0]
+			for _, d := range system.Disks {
+				if d.Mount == "/" {
+					disk = d
+					break
+				}
+			}
+			add("disk", disk.Used)
+		}
+	}
+	return strings.Join(parts, " · ")
+}
+
 func (c *composer) compose(now time.Time, owner, reader, group string) document {
 	// Every part is filled in parallel; parts sharing a section id are joined
 	// in order (Work = inbox, then todos).
@@ -1082,7 +1152,56 @@ func (c *composer) applyAnswer(w io.Writer, id, decision string, asJSON bool) er
 	return fmt.Errorf("answer %s for approval %q is not on the current page. Run bashy today to see available answers", decision, id)
 }
 
+// Read only the activated revision. The checkout itself stays on the base
+// even after approval. Never put candidate details in today's read cache.
+func activeView(home, app string, calls func(...string) ([]byte, error)) []byte {
+	dir := filepath.Join(home, "src", "local", app)
+	if _, err := os.Stat(filepath.Join(dir, ".git")); err != nil {
+		return nil
+	}
+	var principal string
+	for _, key := range []string{"BASHY_PRINCIPAL", "USER", "LOGNAME", "USERNAME"} {
+		if principal = strings.TrimSpace(os.Getenv(key)); principal != "" {
+			break
+		}
+	}
+	raw, err := calls("shape", "status", app, "--user", principal, "--json")
+	var status struct{ Active string }
+	if err != nil || json.Unmarshal(raw, &status) != nil || len(status.Active) != 40 {
+		return nil
+	}
+	if _, err := hex.DecodeString(status.Active); err != nil {
+		return nil
+	}
+	data, err := calls("git", "-C", dir, "cat-file", "-p", status.Active+":cmd/server/view.json")
+	if err != nil {
+		return nil
+	}
+	return data
+}
+
+func viewLinks(raw []byte) []footerLink {
+	var view struct{ Links []footerLink }
+	if json.Unmarshal(raw, &view) != nil || view.Links == nil {
+		return nil
+	}
+	links := make([]footerLink, 0, len(view.Links))
+	for _, link := range view.Links {
+		u, err := url.Parse(link.URL)
+		link.Label = strings.TrimSpace(link.Label)
+		if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Hostname() == "" || u.User != nil ||
+			link.Label == "" || strings.ContainsFunc(link.Label, unicode.IsControl) {
+			continue
+		}
+		links = append(links, link)
+	}
+	return links
+}
+
 func terminal(w io.Writer, doc document) {
+	if doc.Stats != "" {
+		fmt.Fprintln(w, doc.Stats)
+	}
 	index, choice := 0, 0
 	for _, section := range doc.Sections {
 		fmt.Fprintln(w, section.Title)
@@ -1115,6 +1234,13 @@ func terminal(w io.Writer, doc document) {
 		fmt.Fprintf(w, "Still updating (shown from the last look): %s. Run bashy today again in a few seconds.\n", strings.Join(doc.Updating, ", "))
 	}
 	fmt.Fprintln(w, doc.CaughtUp)
+	if len(doc.Links) != 0 {
+		labels := make([]string, 0, len(doc.Links))
+		for _, link := range doc.Links {
+			labels = append(labels, link.Label)
+		}
+		fmt.Fprintln(w, strings.Join(labels, " · "))
+	}
 }
 
 func bashyBinary() string {
@@ -1736,6 +1862,23 @@ func run(args []string, w io.Writer, calls func(...string) ([]byte, error), now 
 	c := composer{run: reads.call, exec: calls, since: since, home: home}
 	if *group == "" {
 		c.hub, _, _ = pairedHub(userHome)
+		reads.start("peer", "status", "--json")
+		reads.start("resource", "system", "--json")
+	}
+	// The console supplies its own embedded revision, including in preview.
+	// CLI, MCP and pushes resolve the active revision alongside other reads.
+	var view chan []byte
+	if mode != "refresh" {
+		view = make(chan []byte, 1)
+		app := *group
+		if app == "" {
+			app = "today"
+		}
+		if raw, ok := os.LookupEnv("BASHY_TODAY_VIEW"); ok {
+			view <- []byte(raw)
+		} else {
+			go func() { view <- activeView(home, app, calls) }()
+		}
 	}
 	reads.start("profile", "show", "--json") // in parallel with the sections
 	reader := os.Getenv("BASHY_AGENT")
@@ -1749,11 +1892,28 @@ func run(args []string, w io.Writer, calls func(...string) ([]byte, error), now 
 		}
 	}
 	doc := c.compose(now, "owner", reader, *group)
+	if *group == "" {
+		doc.Stats = machineStats(reads)
+	}
 	if c.self != "" {
 		doc.Owner = c.self
 	}
 	if mode == "refresh" {
 		return nil
+	}
+	select {
+	case raw := <-view:
+		doc.Links = viewLinks(raw)
+	default:
+		select {
+		case raw := <-view:
+			doc.Links = viewLinks(raw)
+		case <-time.After(time.Until(reads.deadline)):
+		}
+	}
+	if dir := os.Getenv("BASHY_TODAY_TEMPLATE_DIR"); doc.Links == nil && dir != "" {
+		raw, _ := os.ReadFile(filepath.Join(dir, "cmd/server/view.json"))
+		doc.Links = viewLinks(raw)
 	}
 	if late := reads.late(); len(late) > 0 {
 		doc.Updating = late

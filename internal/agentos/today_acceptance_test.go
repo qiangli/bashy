@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"runtime"
 	"slices"
 	"strings"
@@ -208,11 +209,12 @@ func TestTodayAcceptance(t *testing.T) {
 		Items     []item
 	}
 	type page struct {
-		Schema, Owner string
-		LastSeen      time.Time `json:"last_seen"`
-		Sections      []section
-		Limited       bool
-		LimitedReason string `json:"limited_reason"`
+		Schema, Owner, Stats string
+		Links                []struct{ Label, URL string }
+		LastSeen             time.Time `json:"last_seen"`
+		Sections             []section
+		Limited              bool
+		LimitedReason        string `json:"limited_reason"`
 	}
 	sectionOrder := func(p page) []string {
 		var ids []string
@@ -294,6 +296,13 @@ func TestTodayAcceptance(t *testing.T) {
 	a.run("approve", "request", "--kind", "approval", "--title", "Acceptance local approval", "--json")
 	wantItem := []string{"Acceptance local approval", "1 on-behalf reply. Open the conversation for the full record.", "1 new todo", "Acceptance feed post", "Fixture CLI"}
 
+	// Two live resource samples can differ. Compare every other byte,
+	// including the order and labels of the metrics in the header.
+	percent := regexp.MustCompile(`(cpu|mem|disk) [0-9]+%`)
+	stable := func(text string) string {
+		header, body, _ := strings.Cut(text, "\n")
+		return percent.ReplaceAllString(header, "$1 %") + "\n" + body
+	}
 	for _, name := range []string{"duet", "dots", "claude", "chatgpt"} {
 		t.Run(name, func(t *testing.T) {
 			session := connect(t, a, name)
@@ -314,11 +323,16 @@ func TestTodayAcceptance(t *testing.T) {
 			if err != nil || len(view.Contents) != 1 || view.Contents[0].Text != string(fixture.card) {
 				t.Fatalf("Today did not serve its declared view: %v. Check bashy commands show today", err)
 			}
-			if got, _ := call(t, session); got != string(a.run("today")) {
+			got, _ := call(t, session)
+			if stable(got) != stable(string(a.run("today"))) {
 				t.Errorf("Today MCP text differs from bashy today: %q. Run bashy today", got)
 			}
 			raw, structured := call(t, session, "--json")
 			p := todayAcceptanceJSON[page](t, structured)
+			if !percent.MatchString(p.Stats) || !strings.HasPrefix(stable(got), stable(p.Stats)) ||
+				len(p.Links) != 4 || !strings.HasSuffix(strings.TrimSpace(got), "All apps · dhnt.io · tessaro.sh · niwota.info") {
+				t.Fatalf("Today header or footer differs: %q, %+v, %q", p.Stats, p.Links, got)
+			}
 			if p.Schema != "dhnt.today/v1" || p.Limited || !slices.Equal(sectionOrder(p), []string{"needs_you", "people", "work", "following", "apps"}) {
 				t.Fatalf("Today MCP structured content did not contain the five populated sections in order: %s. Run bashy today --json", structured)
 			}

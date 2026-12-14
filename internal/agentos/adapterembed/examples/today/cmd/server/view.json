@@ -1,1 +1,8 @@
-{}
+{
+  "links": [
+    {"label": "All apps", "url": "https://dhnt.io/periscope/"},
+    {"label": "dhnt.io", "url": "https://dhnt.io/"},
+    {"label": "tessaro.sh", "url": "https://tessaro.sh/"},
+    {"label": "niwota.info", "url": "https://niwota.info/"}
+  ]
+}

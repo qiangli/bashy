@@ -35,7 +35,7 @@ func (cfg config) readToday(ctx context.Context) ([]byte, error) {
 	}
 	cmd := exec.CommandContext(ctx, cfg.bashy, args...)
 	cmd.Dir = cfg.userHome
-	cmd.Env = append(os.Environ(), "HOME="+cfg.userHome, "USERPROFILE="+cfg.userHome, "BASHY_HOME="+cfg.home)
+	cmd.Env = append(os.Environ(), "HOME="+cfg.userHome, "USERPROFILE="+cfg.userHome, "BASHY_HOME="+cfg.home, "BASHY_TODAY_VIEW="+string(view))
 	// The console starts shaped servers with a minimal PATH. The registered
 	// Today command and the adapters it calls can resolve bashy by name.
 	if filepath.IsAbs(cfg.bashy) {

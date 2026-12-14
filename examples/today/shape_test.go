@@ -22,7 +22,7 @@ import (
 type todayWishAgent struct{ heading string }
 
 func (a todayWishAgent) Delegate(_ context.Context, req shape.DelegateRequest) (shape.DelegateResult, error) {
-	data, err := json.Marshal(map[string]string{"heading": a.heading})
+	data, err := json.Marshal(map[string]any{"heading": a.heading, "links": []map[string]string{{"label": a.heading, "url": "https://example.invalid/morning"}}})
 	if err != nil {
 		return shape.DelegateResult{}, err
 	}
@@ -106,7 +106,8 @@ func TestTodayWishKeepsTeamCopy(t *testing.T) {
 		t.Fatalf("team revision changed: before=%+v after=%+v error=%v", before, after, err)
 	}
 	data, err := os.ReadFile(filepath.Join(team.App.SourceDir, "cmd", "server", "view.json"))
-	if err != nil || strings.TrimSpace(string(data)) != "{}" {
+	base, readErr := os.ReadFile(todayView)
+	if err != nil || readErr != nil || string(data) != string(base) {
 		t.Fatalf("team view changed: %s, %v", data, err)
 	}
 }
@@ -170,6 +171,21 @@ func TestTodayShapeAcrossHomes(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		raw, err := os.ReadFile(filepath.Join(dir, todayView))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var settings struct{ Links []struct{ Label, URL string } }
+		if err := json.Unmarshal(raw, &settings); err != nil {
+			t.Fatal(err)
+		}
+		if heading == "" {
+			if len(settings.Links) != 4 || settings.Links[0].Label != "All apps" {
+				t.Fatalf("expected original links, got %+v", settings.Links)
+			}
+		} else if len(settings.Links) != 1 || settings.Links[0].Label != heading || settings.Links[0].URL != "https://example.invalid/morning" {
+			t.Fatalf("expected shaped link for %q, got %+v", heading, settings.Links)
+		}
 		if got, err := todayHeading(dir); err != nil || got != heading {
 			t.Fatalf("%s heading = %q, want %q: %v", who.Principal, got, heading, err)
 		}
@@ -177,7 +193,7 @@ func TestTodayShapeAcrossHomes(t *testing.T) {
 	cycle := func(app shape.Service, who shape.Caller, upstream, heading string, unchanged func()) string {
 		t.Helper()
 		t.Setenv("BASHY_HOME", app.Options.Home)
-		candidate, err := webconsole.LocalShapeWish(ctx, app.App, who, app.Options, shape.Wish{Request: "Change my Today heading"})
+		candidate, err := webconsole.LocalShapeWish(ctx, app.App, who, app.Options, shape.Wish{Request: "Change my Today heading and replace the footer links with my morning link"})
 		if err != nil || candidate.Status != shape.Ready {
 			t.Fatalf("%s wish: %+v, %v", who.Principal, candidate, err)
 		}

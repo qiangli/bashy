@@ -35,6 +35,15 @@ func fake(args ...string) ([]byte, error) {
 		}
 	}
 	switch strings.Join(args, " ") {
+	case "peer status --json":
+		out = `{"t":"header"}
+{"t":"node","type":"outpost/peer","attrs":{"host":"a","owned":true,"online":true}}
+{"t":"node","type":"outpost/peer","attrs":{"host":"b","owned":true,"online":true}}
+{"t":"node","type":"outpost/peer","attrs":{"host":"c","owned":true,"online":true}}
+{"t":"node","type":"outpost/peer","attrs":{"host":"d","owned":true,"online":false}}
+{"t":"node","type":"outpost/peer","attrs":{"host":"shared","owned":false,"online":true}}`
+	case "resource system --json":
+		out = `{"cpu":{"usage_percent":12.2},"memory":{"used_percent":60.9},"disks":[{"mount":"/other","used_percent":95},{"mount":"/","used_percent":70}]}`
 	case "app list --json":
 		out = `{"apps":[{"name":"files","path":"/files/","source":"builtin"},{"name":"club","path":"/club/","source":"registered"},{"name":"viewer","path":"/viewer/","source":"registered"}]}`
 	case "apps orders --json":
@@ -354,7 +363,8 @@ func TestContract(t *testing.T) {
 			text = after
 		}
 	}
-	if !strings.HasSuffix(out.String(), doc.CaughtUp+"\n") ||
+	if !strings.HasPrefix(out.String(), "3 of 4 machines online · cpu 12% · mem 61% · disk 70%\n") ||
+		!strings.HasSuffix(out.String(), doc.CaughtUp+"\nAll apps · dhnt.io · tessaro.sh · niwota.info\n") ||
 		!strings.Contains(out.String(), "[1] Yes  [2] No") ||
 		!strings.Contains(out.String(), "[2] bashy approve deny req-1") {
 		t.Fatalf("missing answers or closing line: %s", &out)
@@ -515,16 +525,16 @@ func TestTodayAnswer(t *testing.T) {
 // starts one background refresh, and shows the cached answer once there is one.
 func TestSlowReadAnswersWithinBudget(t *testing.T) {
 	t.Setenv("BASHY_HOME", t.TempDir())
-	budget := readBudget
-	readBudget = 300 * time.Millisecond
-	defer func() { readBudget = budget }()
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("BASHY_TODAY_READ_BUDGET", "")
 	refreshes := 0
 	spawn := spawnRefresh
 	spawnRefresh = func(string) { refreshes++ }
 	defer func() { spawnRefresh = spawn }()
 	slow := func(args ...string) ([]byte, error) {
-		if strings.Join(args, " ") == "inbox --json" {
-			time.Sleep(2 * time.Second)
+		switch strings.Join(args, " ") {
+		case "inbox --json", "resource system --json":
+			time.Sleep(4 * time.Second)
 		}
 		return fake(args...)
 	}
@@ -536,7 +546,9 @@ func TestSlowReadAnswersWithinBudget(t *testing.T) {
 		if err := run([]string{"--json"}, &out, calls, now); err != nil {
 			t.Fatal(err)
 		}
-		if took := time.Since(started); took > time.Second {
+		took := time.Since(started)
+		t.Logf("today answered in %s", took)
+		if took > 3*time.Second {
 			t.Fatalf("today took %s with a slow read", took)
 		}
 		var doc document
@@ -562,6 +574,9 @@ func TestSlowReadAnswersWithinBudget(t *testing.T) {
 	for _, u := range first.Updating {
 		late[u] = true
 	}
+	if !late["resource system --json"] || first.Stats != "3 of 4 machines online" {
+		t.Fatalf("cold stats: %q, updating %v", first.Stats, first.Updating)
+	}
 	if !late["inbox --json"] || len(late) != len(first.Updating) || first.Limited || has(first, "1 new inbox message") || !has(first, "Order a tube") || refreshes != 1 {
 		t.Fatalf("first look = %+v (refreshes %d)", first, refreshes)
 	}
@@ -570,6 +585,9 @@ func TestSlowReadAnswersWithinBudget(t *testing.T) {
 		t.Fatalf("refresh: %v %q", err, out.String())
 	}
 	second := look(slow)
+	if second.Stats != "3 of 4 machines online · cpu 12% · mem 61% · disk 70%" {
+		t.Fatalf("cached stats: %q", second.Stats)
+	}
 	if len(second.Updating) == 0 || !has(second, "1 new inbox message") {
 		t.Fatalf("cached look = %+v", second)
 	}
@@ -1014,7 +1032,7 @@ func TestScheduledPushSkipsWhenWaiterFresh(t *testing.T) {
 
 func TestScheduledPushNoSkipCases(t *testing.T) {
 	for _, tc := range []struct {
-		name string
+		name        string
 		alive, last *time.Duration
 	}{
 		{"alive stale", dur(2 * time.Minute), dur(time.Minute)},
@@ -1123,3 +1141,41 @@ func TestInstallRegistersScheduledPushOnce(t *testing.T) {
 	}
 }
 
+func TestLinksFollowActiveView(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("BASHY_HOME", home)
+	t.Setenv("BASHY_PRINCIPAL", "alice")
+	dir := filepath.Join(home, "src", "local", "today")
+	if err := os.MkdirAll(filepath.Join(dir, ".git"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	base, approved := strings.Repeat("a", 40), strings.Repeat("b", 40)
+	for _, active := range []string{base, approved, base} {
+		calls := func(args ...string) ([]byte, error) {
+			switch strings.Join(args, " ") {
+			case "shape status today --user alice --json":
+				return []byte(fmt.Sprintf(`{"active":%q,"candidates":[{"rev":%q}]}`, active, approved)), nil
+			case "git -C " + dir + " cat-file -p " + approved + ":cmd/server/view.json":
+				return []byte(`{"links":[{"label":"Reading","url":"https://example.invalid/"},{"label":"unsafe","url":"javascript:alert(1)"},{"label":"bad\nlabel","url":"https://example.invalid/"}]}`), nil
+			case "git -C " + dir + " cat-file -p " + base + ":cmd/server/view.json":
+				return []byte(`{}`), nil
+			}
+			return fake(args...)
+		}
+		var out bytes.Buffer
+		if err := run([]string{"--json"}, &out, calls, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		var got document
+		if err := json.Unmarshal(out.Bytes(), &got); err != nil {
+			t.Fatal(err)
+		}
+		if active == approved {
+			if !reflect.DeepEqual(got.Links, []footerLink{{"Reading", "https://example.invalid/"}}) {
+				t.Fatalf("approved links = %+v", got.Links)
+			}
+		} else if len(got.Links) != 4 || got.Links[0].Label != "All apps" {
+			t.Fatalf("base links = %+v", got.Links)
+		}
+	}
+}

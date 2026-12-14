@@ -3,6 +3,13 @@
   "owner": "p-fixture-owner",
   "generated_at": "2026-12-08T16:00:00Z",
   "last_seen": "2026-12-08T08:00:00Z",
+  "stats": "3 of 4 machines online · cpu 12% · mem 61% · disk 70%",
+  "links": [
+    {"label": "All apps", "url": "https://dhnt.io/periscope/"},
+    {"label": "dhnt.io", "url": "https://dhnt.io/"},
+    {"label": "tessaro.sh", "url": "https://tessaro.sh/"},
+    {"label": "niwota.info", "url": "https://niwota.info/"}
+  ],
   "sections": [
     {
       "id": "needs_you",

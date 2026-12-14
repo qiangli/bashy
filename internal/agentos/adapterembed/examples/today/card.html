@@ -33,6 +33,7 @@ function addText(parentNode, tag, value) {
 function render(doc) {
   const page = document.getElementById('page');
   page.replaceChildren();
+  if (doc.stats) addText(page, 'p', doc.stats);
   for (const section of doc.sections) {
     const node = document.createElement('section');
     addText(node, 'h2', section.title);
@@ -76,6 +77,20 @@ function render(doc) {
   }
   if (doc.limited) addText(page, 'p', doc.limited_reason);
   addText(page, 'p', doc.caught_up);
+  if (doc.links?.length) {
+    const footer = document.createElement('footer');
+    for (const link of doc.links) {
+      if (!/^https?:\/\//.test(link.url)) continue;
+      if (footer.childNodes.length) footer.append(' · ');
+      const a = document.createElement('a');
+      a.href = link.url;
+      a.textContent = link.label;
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+      footer.append(a);
+    }
+    page.append(footer);
+  }
 }
 
 window.addEventListener('message', event => {

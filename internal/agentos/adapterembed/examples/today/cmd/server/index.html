@@ -22,6 +22,7 @@
 <main data-defaults="{{.}}">
   <h1>Today</h1>
   <p id="status" role="status">Loading today…</p>
+  <p id="stats"></p>
   <div id="sections"></div>
   <p id="closing"></p>
 </main>
@@ -52,6 +53,7 @@
     document.querySelector('h1').textContent = view.heading;
     document.title = view.heading;
     status.textContent = data.limited ? data.limited_reason : '';
+    document.querySelector('#stats').textContent = data.stats || '';
     let index = 1;
     for (const section of data.sections) {
       const block = add(sections, 'section');
@@ -84,6 +86,20 @@
       }
     }
     document.querySelector('#closing').textContent = data.caught_up;
+    if (data.links?.length) {
+      const footer = document.createElement('footer');
+      for (const link of data.links) {
+        if (!/^https?:\/\//.test(link.url)) continue;
+        if (footer.childNodes.length) footer.append(' · ');
+        const a = document.createElement('a');
+        a.href = link.url;
+        a.textContent = link.label;
+        a.target = '_blank';
+        a.rel = 'noopener noreferrer';
+        footer.append(a);
+      }
+      document.querySelector('main').append(footer);
+    }
   }
   show().catch(error => { status.textContent = error.message; });
 </script>

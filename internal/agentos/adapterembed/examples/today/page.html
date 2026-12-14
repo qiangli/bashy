@@ -18,6 +18,7 @@ code{font:12.5px ui-monospace,monospace;background:#f1f3f5;border-radius:4px;pad
 </head>
 <body>
 <h1>Today</h1>
+{{if .Stats}}<p>{{.Stats}}</p>{{end}}
 {{if .Limited}}<p class="note">{{.LimitedReason}}</p>{{end}}
 <div class="grid">
 {{range .Sections}}<section>
@@ -33,5 +34,6 @@ code{font:12.5px ui-monospace,monospace;background:#f1f3f5;border-radius:4px;pad
 </div>
 {{if .Updating}}<p class="note">Still updating, shown from your last look: {{range $i, $r := .Updating}}{{if $i}}, {{end}}{{$r}}{{end}}. Reload in a few seconds.</p>{{end}}
 <p class="note">{{.CaughtUp}} This page is your today app's page.html: change it with <code>bashy shape wish today "..."</code>.</p>
+{{if .Links}}<footer>{{range $i, $link := .Links}}{{if $i}} · {{end}}<a href="{{$link.URL}}" target="_blank" rel="noopener noreferrer">{{$link.Label}}</a>{{end}}</footer>{{end}}
 </body>
 </html>
