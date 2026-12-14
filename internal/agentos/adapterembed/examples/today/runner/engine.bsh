@@ -639,6 +639,34 @@ func (c *composer) hubView(key string) string {
 }
 
 // sprints reports the board's counts and links to the board.
+// Only the personal Work section reads the local steward journal. Mail
+// receipts and repeated renders do not produce additional reports.
+func (c *composer) supervisorReports() []item {
+	if c.home == "" {
+		return nil
+	}
+	data, err := os.ReadFile(filepath.Join(c.home, "shape", "auto-decisions.jsonl"))
+	if err != nil {
+		return nil
+	}
+	var out []item
+	seen := map[string]bool{}
+	for line := range bytes.Lines(data) {
+		var row struct {
+			Source, Result, Ref, Detail string
+			Time time.Time
+		}
+		if json.Unmarshal(line, &row) != nil || row.Source != "supervise" || row.Result != "report" ||
+			!row.Time.After(c.since) || seen[row.Ref] {
+			continue
+		}
+		seen[row.Ref] = true
+		out = append(out, item{ID: "supervise:" + row.Ref, Source: "sprint", Time: row.Time.Format(time.RFC3339Nano),
+			Title: "Supervisor report", Summary: row.Detail, Next: "bashy shape auto log"})
+	}
+	return out
+}
+
 func (c *composer) sprints() []item {
 	row := item{ID: "sprint:status", Source: "sprint", Title: "Sprints", Next: "bashy sprint board", Link: c.hubView("sprint")}
 	var status struct {
@@ -1010,6 +1038,7 @@ func (c *composer) compose(now time.Time, owner, reader, group string) document 
 			part{"work", "Work", c.inbox, "", ""},
 			part{"work", "Work", func() []item { return c.todos("") }, "", ""},
 			part{"work", "Work", c.sprints, "", ""},
+			part{"work", "Work", c.supervisorReports, "", ""},
 		)
 		if c.hub != "" {
 			parts = append(parts, part{"work", "Work", c.shapingSummary, "", ""})

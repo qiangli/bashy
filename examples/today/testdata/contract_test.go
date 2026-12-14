@@ -1179,3 +1179,29 @@ func TestLinksFollowActiveView(t *testing.T) {
 		}
 	}
 }
+
+func TestSupervisorReport(t *testing.T) {
+	home := t.TempDir()
+	dir := filepath.Join(home, "shape")
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	row := `{"time":"` + at + `","event":"verdict","source":"supervise","ref":"sprint:fake","result":"report","detail":"Delivered fixture in 3m, estimate 5m"}`
+	if err := os.WriteFile(filepath.Join(dir, "auto-decisions.jsonl"), []byte(row+"\n"+row+"\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	c := composer{home: home, run: fake}
+	now, _ := time.Parse(time.RFC3339, at)
+	count := func() int {
+		doc := c.compose(now, "owner", "owner", "")
+		b, _ := json.Marshal(doc)
+		return bytes.Count(b, []byte("Delivered fixture"))
+	}
+	if got := count(); got != 1 {
+		t.Fatalf("got %d reports", got)
+	}
+	c.since = now
+	if got := count(); got != 0 {
+		t.Fatal("replayed seen report")
+	}
+}

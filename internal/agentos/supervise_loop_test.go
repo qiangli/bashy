@@ -8,6 +8,7 @@ import (
 	"github.com/qiangli/yoke/pkg/ask"
 	"github.com/qiangli/yoke/pkg/fleet"
 	"github.com/qiangli/yoke/pkg/room"
+	"github.com/qiangli/yoke/pkg/shape/state"
 	"github.com/qiangli/yoke/pkg/todo"
 	"github.com/qiangli/yoke/pkg/weave"
 	"os"
@@ -15,6 +16,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // Both seats run the real sprint verbs. Only the judgments and delivery
@@ -110,6 +112,20 @@ func TestSuperviseSandbox(t *testing.T) {
 	}
 	var prompts []string
 	d := superviseDeps{board: supervisionBoard, policy: ask.SupervisionPolicy, pool: open, steer: func(id, text string) error { prompts = append(prompts, text); return nil }}
+	var mailbox []string
+	d.owner = "owner@example.invalid"
+	attempts := 0
+	d.mail = func(_ context.Context, to, k, body string) error {
+		if to != d.owner || k != key {
+			t.Fatal("misdirected mail")
+		}
+		attempts++
+		if attempts == 1 {
+			return fmt.Errorf("offline")
+		}
+		mailbox = append(mailbox, body)
+		return nil
+	}
 	tick := func() {
 		t.Helper()
 		if err := superviseTick(t.Context(), home, d); err != nil {
@@ -119,6 +135,24 @@ func TestSuperviseSandbox(t *testing.T) {
 	tick()
 	if len(prompts) != 1 || !strings.Contains(prompts[0], key) {
 		t.Fatalf("dispatch %q", prompts)
+	}
+	question := []string{"supervise", "1", "--question", "Allow the scope exception?", "--recommend", "no", "--timeout", "1ms"}
+	if out := run(question...); !strings.Contains(out, "deadline exceeded") {
+		t.Fatalf("expected owner wait: %.350s", out)
+	}
+	pending, err := ask.PendingNeeds()
+	if err != nil || len(pending) != 1 || !ask.NeedsHuman(pending[0], time.Now()) {
+		t.Fatalf("owner needs: %v %v", pending, err)
+	}
+	tick()
+	if len(prompts) != 1 {
+		t.Fatal("restarted pending seat")
+	}
+	if _, err = ask.Decide(pending[0].ID, ask.Decision{Verdict: ask.VerdictAllow}, ask.DecideOpts{Caller: ask.Caller{Human: "owner"}, Via: ask.ViaBoard}); err != nil {
+		t.Fatal(err)
+	}
+	if result := must(question...); !strings.Contains(result, "allow") {
+		t.Fatalf("no answer: %s", result)
 	}
 	out := run("supervise", "1", "--trims", "removed duplicate", "--estimate", "5m from comparable run", "--brief", "deliver fixture", "--timeout", "1ms")
 	if !strings.Contains(out, "timeout") {
@@ -136,6 +170,10 @@ func TestSuperviseSandbox(t *testing.T) {
 	git("add", "docs/todo")
 	git("commit", "-qm", "record review")
 	must("end", "1", "--no-scorecard")
+	tick()
+	if attempts != 0 {
+		t.Fatal("reported before cleanup")
+	}
 	for range 2 {
 		must("supervise", "1", "--cleanup", "Cleanup complete. Delivered fixture. Gaps and decisions none.", "--follow-up", "add another example")
 	}
@@ -146,6 +184,33 @@ func TestSuperviseSandbox(t *testing.T) {
 	if rows, err := personal.List(); err != nil || len(rows) != 1 {
 		t.Fatalf("follow-ups %d %v", len(rows), err)
 	}
+	if err := superviseTick(t.Context(), home, d); err == nil || !strings.Contains(err.Error(), "offline") {
+		t.Fatalf("mail failure: %v", err)
+	}
+	seats, err := p.Sessions()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, seat := range seats {
+		if seat.Lease != "" {
+			t.Fatal("lease retained after cleanup")
+		}
+	}
+	tick()
+	tick()
+	rows, err := state.ReadAutoLog(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var today []string
+	for _, r := range rows {
+		if r.Source == "supervise" && r.Result == "report" {
+			today = append(today, r.Detail)
+		}
+	}
+	if len(today) != 1 || len(mailbox) != 1 || today[0] != mailbox[0] || !strings.Contains(today[0], "5m from comparable") || !strings.Contains(today[0], "Delivered fixture") {
+		t.Fatalf("Today %v mail %v", today, mailbox)
+	}
 	card := must("show", "1", "--json")
 	for _, want := range []string{"removed duplicate", "5m from comparable", "seat-2", "low risk", "accepted", "Cleanup complete", "done"} {
 		if !strings.Contains(card, want) {
@@ -154,5 +219,37 @@ func TestSuperviseSandbox(t *testing.T) {
 	}
 	if !strings.Contains(must("show", "2", "--json"), `"column": "backlog"`) {
 		t.Fatal("touched unapproved sprint")
+	}
+}
+
+func TestSuperviseMailReplay(t *testing.T) {
+	sent := 0
+	run := func(args ...string) ([]byte, error) {
+		if args[0] != "google" || args[2] != "account=owner@example.invalid" {
+			t.Fatal(args)
+		}
+		switch args[1] {
+		case "gmail-list":
+			if sent > 0 {
+				return []byte(`{"messages":[{"id":"delivered"}]}`), nil
+			}
+			return []byte("{}"), nil
+		case "gmail-send":
+			if args[3] != "to=owner@example.invalid" || args[5] != "body=fixture" {
+				t.Fatal(args)
+			}
+			sent++
+			return []byte(`{"id":"delivered"}`), nil
+		}
+		t.Fatal(args)
+		return nil, nil
+	}
+	for range 2 {
+		if err := sendSupervisorNotice("owner@example.invalid", "sprint:fixture", "fixture", run); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if sent != 1 {
+		t.Fatal(sent)
 	}
 }
