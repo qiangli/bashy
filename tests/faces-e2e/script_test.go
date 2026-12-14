@@ -34,6 +34,7 @@ func scriptSandbox(t *testing.T) (string, func(...string) *exec.Cmd, func(...str
 		cmd.Env = []string{
 			"HOME=" + home, "USERPROFILE=" + home, "TMPDIR=" + home, "TEMP=" + home,
 			"BASHY_HOME=" + filepath.Join(home, "state"),
+			"XDG_CONFIG_HOME=" + filepath.Join(home, "config"),
 			"BASHY_COMMANDS_DIR=" + filepath.Join(home, "commands"),
 			"BASHY_HINTS=off", "BASHY_ADAPTER_INPROC=1", "BASHY_OFFLINE=1", "BASHY_SPRINT_ANNOUNCE=0",
 			"PATH=" + strings.Join([]string{filepath.Dir(bin), "/usr/bin", "/bin"}, string(os.PathListSeparator)),

@@ -119,12 +119,17 @@ func gatewayGroupGate(policy *yokemcp.Policy) mcpsdk.Middleware {
 	return func(next mcpsdk.MethodHandler) mcpsdk.MethodHandler {
 		return func(ctx context.Context, method string, req mcpsdk.Request) (mcpsdk.Result, error) {
 			call, ok := req.(*mcpsdk.CallToolRequest)
-			if method != "tools/call" || !ok || call.Params.Name != "run_tool" {
+			if method != "tools/call" || !ok || call.Params == nil || (call.Params.Name != "run_tool" && call.Params.Name != "ui") {
 				return next(ctx, method, req)
 			}
 			var in yokemcp.RunToolInput
 			if err := json.Unmarshal(call.Params.Arguments, &in); err != nil {
 				return nil, err
+			}
+			// The inline app calls the existing ui verb directly. Classify
+			// exactly the same argv as run_tool, including the script body.
+			if call.Params.Name == "ui" {
+				in.Name = "ui"
 			}
 			p, err := loadGatewayPlan()
 			if err != nil {
@@ -183,7 +188,7 @@ func gatewayGroupGate(policy *yokemcp.Policy) mcpsdk.Middleware {
 			// gates, or a registration newer than its inventory. Forward these
 			// through the established bashy front door after group admission.
 			// All other middleware, schema checks and the host claim still run.
-			if in.Name != "bashy" {
+			if call.Params.Name == "run_tool" && in.Name != "bashy" {
 				var base []string
 				if entry, ok := gatewayEntry(in.Name); ok {
 					base = atlas.NarrowEffects(argv, entry.Effects)

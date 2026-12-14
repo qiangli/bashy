@@ -87,6 +87,7 @@ func oneLine(s string) string {
 // catalog-wide versions. registry is the FULL registered ring (not the
 // profile-filtered one): the lean profile advertises almost none of it.
 func registerMCPCatalog(srv *mcpsdk.Server, opts yokemcp.Options, registry func() []yokemcp.RegisteredCommand) {
+	srv.AddReceivingMiddleware(mcpInlineView)
 	// Tell yoke's policy middleware about a non-registry command before it
 	// judges the call; it only knows names it was told of.
 	srv.AddReceivingMiddleware(func(next mcpsdk.MethodHandler) mcpsdk.MethodHandler {

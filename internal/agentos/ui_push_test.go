@@ -379,3 +379,16 @@ func TestUIPushUnpaired(t *testing.T) {
 		t.Fatalf("dry run without pairing: (%d) %q %q", code, out, stderr)
 	}
 }
+
+func TestUIPushScriptCapAndLiteralSource(t *testing.T) {
+	uiPushTestHome(t)
+	_, stderr, code := runUIPushTest([]string{"-c", "--json", "--dry-run"}, func(argv []string) (string, error) {
+		if len(argv) != 2 || !strings.HasSuffix(argv[1], "--json") {
+			t.Fatalf("script argv = %q", argv)
+		}
+		return strings.Repeat("x", uiMaxBody), nil
+	})
+	if code == 0 || !strings.Contains(stderr, "262144") || !strings.Contains(stderr, "Filter the script") {
+		t.Fatalf("%d: %s", code, stderr)
+	}
+}

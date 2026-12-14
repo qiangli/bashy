@@ -669,3 +669,22 @@ func TestGatewaySyncCopyApproval(t *testing.T) {
 		}
 	}
 }
+
+func TestGatewayInlineUIRequiresCommandApproval(t *testing.T) {
+	ctx, connect := mcpOutpostGatewayServer(t, "")
+	verb := fakeMCPVerb(t)
+	for _, tool := range []string{"ui", "run_tool"} {
+		args := map[string]any{"args": []string{"-c", "echo inline", "--json"}}
+		if tool == "run_tool" {
+			args["name"] = "ui"
+		}
+		key := "inline-" + tool
+		res := mcpSessionCall(t, ctx, connect(mcpGatewayTransport{key, key}), tool, args)
+		if g := mcpGatedDecode(t, res); g.State != yokemcp.GatedState || !slices.Contains(g.Effects, "exec") {
+			t.Fatalf("expected approval for %s: %+v", tool, res)
+		}
+		if _, err := weave.GatewayTaskOnHost(key); err == nil || verb.Calls != 0 {
+			t.Fatalf("%s executed or claimed the approval key", tool)
+		}
+	}
+}

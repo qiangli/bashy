@@ -72,11 +72,27 @@ function blocks(node, entries) {
     }
   }
 }
+let refreshID = 1;
+let pending;
 function render(result) {
+  pending = undefined;
+  status.textContent = '';
   page.replaceChildren();
   const view = result?._meta?.['dhnt.view/v1'];
   if (view) {
     if (view.title) add(page, 'h1', view.title);
+    const invocation = result._meta['bashy/ui-refresh'];
+    if (Array.isArray(invocation?.args)) {
+      const refresh = add(page, 'button', 'Refresh');
+      refresh.type = 'button';
+      refresh.addEventListener('click', () => {
+        if (pending) return;
+        refresh.disabled = true;
+        pending = refresh;
+        status.textContent = 'Refreshing…';
+        send({id: ++refreshID, method: 'tools/call', params: {name: 'ui', arguments: invocation}});
+      });
+    }
     blocks(page, view.blocks);
   } else {
     add(page, 'pre', (result?.content || []).filter(part => part.type === 'text').map(part => part.text).join('\n'));
@@ -88,6 +104,12 @@ window.addEventListener('message', event => {
   if (message.id === 1 && !message.method) {
     if (message.error) status.textContent = message.error.message;
     else send({method: 'ui/notifications/initialized'});
+  } else if (pending && message.id === refreshID && !message.method) {
+    if (message.error || message.result?.isError || !message.result?._meta?.['dhnt.view/v1']) {
+      pending.disabled = false;
+      pending = undefined;
+      status.textContent = message.error?.message || message.result?.content?.[0]?.text || 'Refresh failed. Retry the ui command.';
+    } else render(message.result);
   } else if (message.method === 'ui/notifications/tool-result') {
     render(message.params);
   } else if (message.method === 'ping' || message.method === 'ui/resource-teardown') {

@@ -84,6 +84,13 @@ func mcpVerbCommand(name string, entry atlas.Entry) yokemcp.RegisteredCommand {
 		Usage: cobraSchemaSummary(name, cobraSchemas(name)),
 		Name:  name, Synopsis: synopsisOf(name), Effects: slices.Clone(entry.Effects), OS: slices.Clone(entry.OS), Static: true,
 		Run: func(ctx context.Context, args []string, stdin, dir string) (string, string, int) {
+			if plan, ok := ctx.Value(gatewayPlanKey{}).(*gatewayPlan); ok && name == "ui" {
+				out, err := plan.run(ctx, yokemcp.RunToolInput{Name: name, Args: args, Stdin: stdin, Dir: dir})
+				if err != nil {
+					return "", err.Error(), 1
+				}
+				return out.Stdout, out.Stderr, out.ExitCode
+			}
 			if name == "peer" && len(args) > 0 && args[0] == "chat" {
 				return "", "use the typed sphere_chat tools for direct messages\n", 2
 			}

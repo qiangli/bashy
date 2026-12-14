@@ -86,6 +86,13 @@ func parseUIPush(args []string) (uiPushOptions, error) {
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
 		switch name, value, assigned := strings.Cut(arg, "="); name {
+		case "-c":
+			// A script is opaque even when its first character is a dash.
+			toolArgs = append(toolArgs, arg)
+			if i+1 < len(args) {
+				i++
+				toolArgs = append(toolArgs, args[i])
+			}
 		case "--key":
 			if !assigned && i+1 < len(args) {
 				i++
@@ -309,10 +316,25 @@ func dispatchUIPush(ctx context.Context, args []string, lookup func(string) (fle
 			return 0
 		}
 	}
-	render := func(req uiRequest) (string, error) { return renderUI(req, lookup, run) }
+
 	results := make([]uiPushResult, 0, len(opts.views))
 	code := 0
 	for _, view := range opts.views {
+		view.uiRequest = resolveSavedUI(view.uiRequest, lookup)
+		var snapshot mcpcard.View
+		render := func(req uiRequest) (string, error) {
+			if req.script == nil {
+				return renderUI(req, lookup, run)
+			}
+			// Hub frames only receive a static snapshot. No script source,
+			// callback or refresh capability crosses the relay.
+			var err error
+			snapshot, err = uiScriptView(req, run)
+			if err != nil {
+				return "", err
+			}
+			return snapshot.HTML(), nil
+		}
 		result := uiPushResult{Key: view.key, Path: uiContentRoute + view.key}
 		err := pairingErr
 		if err == nil {
@@ -325,6 +347,8 @@ func dispatchUIPush(ctx context.Context, args []string, lookup func(string) (fle
 		} else if !opts.json {
 			if opts.dryRun {
 				fmt.Fprintf(stdout, "%s key=%s size=%d digest=%s\n", result.Path, result.Key, result.Size, result.Digest)
+			} else if view.script != nil {
+				fmt.Fprint(stdout, uiReceipt(result.URL, snapshot))
 			} else {
 				fmt.Fprintln(stdout, result.URL)
 			}
@@ -364,6 +388,9 @@ func pushUIView(ctx context.Context, hub uiHubPairing, view uiPushView, dryRun b
 		return fmt.Errorf("the web surface is empty. Run bashy ui %s --surface=web to inspect it", shellQuote(view.tool))
 	}
 	if result.Size > uiMaxBody {
+		if view.script != nil {
+			return fmt.Errorf("HTML body is %d bytes (limit %d bytes). Filter the script to fewer rows or columns and retry bashy ui push", result.Size, uiMaxBody)
+		}
 		return fmt.Errorf("HTML body is %d bytes (limit %d bytes). Narrow the tool's arguments and retry bashy ui push %s", result.Size, uiMaxBody, shellQuote(view.tool))
 	}
 	result.Digest = fmt.Sprintf("%x", sha256.Sum256([]byte(page)))

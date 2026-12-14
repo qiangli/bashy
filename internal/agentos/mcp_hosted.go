@@ -336,6 +336,7 @@ func (h *mcpHosted) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "unavailable", http.StatusServiceUnavailable)
 		return
 	}
+	srv.AddReceivingMiddleware(mcpInlineView)
 	registerRoomCard(srv, roomCardForMode(false, true))
 	srv.AddReceivingMiddleware(call.gate(&policy))
 	// The signed v1 identity names the caller, not their relationship.

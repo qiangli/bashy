@@ -3,6 +3,7 @@ package agentos
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -155,6 +156,14 @@ func watchMCPRegistered(ctx context.Context, srv *mcpsdk.Server, opts yokemcp.Op
 
 // mcpCommandViewMeta adds presentation data without rewriting command output.
 func mcpCommandViewMeta(name string, argv []string, stdout string) map[string]any {
+	if name == "ui" {
+		var view mcpcard.View
+		if json.Unmarshal([]byte(stdout), &view) == nil && view.Schema == mcpcard.ViewSchema {
+			return map[string]any{mcpcard.ViewSchema: view}
+		}
+		// Do not use script source as a title for other ui envelopes.
+		argv = nil
+	}
 	view, err := mcpcard.FromJSON(strings.Join(append([]string{name}, argv...), " "), []byte(stdout))
 	if err != nil {
 		return nil
@@ -165,4 +174,40 @@ func mcpCommandViewMeta(name string, argv []string, stdout string) map[string]an
 func configureMCPCommandView() {
 	yokemcp.SetDefaultCommandUI(&yokemcp.CommandUI{HTML: mcpcard.AppHTML()})
 	yokemcp.SetCommandResultMeta(mcpCommandViewMeta)
+}
+
+// mcpInlineView only changes successful responses after the normal policy,
+// approval and command handler have all run. The generic MCP app sees the
+// document and original invocation in _meta. The model gets a receipt.
+func mcpInlineView(next mcpsdk.MethodHandler) mcpsdk.MethodHandler {
+	return func(ctx context.Context, method string, req mcpsdk.Request) (mcpsdk.Result, error) {
+		result, err := next(ctx, method, req)
+		call, ok := req.(*mcpsdk.CallToolRequest)
+		if err != nil || !ok || call.Params == nil || call.Params.Name != "ui" {
+			return result, err
+		}
+		answer, ok := result.(*mcpsdk.CallToolResult)
+		if !ok || answer == nil || answer.IsError {
+			return result, err
+		}
+		view, ok := answer.Meta[mcpcard.ViewSchema].(mcpcard.View)
+		if !ok {
+			return result, err
+		}
+		var in struct {
+			Args []string `json:"args"`
+		}
+		if json.Unmarshal(call.Params.Arguments, &in) != nil {
+			return result, err
+		}
+		request, parseErr := parseUI(in.Args)
+		if parseErr != nil || !request.json || request.output != "" || resolveSavedUI(request, registeredLookup).script == nil {
+			return result, err
+		}
+		receipt := uiReceipt("Inline view", view)
+		answer.Meta["bashy/ui-refresh"] = call.Params.Arguments
+		answer.Content = []mcpsdk.Content{&mcpsdk.TextContent{Text: receipt}}
+		answer.StructuredContent = yokemcp.RunToolOutput{Stdout: receipt}
+		return answer, nil
+	}
 }
