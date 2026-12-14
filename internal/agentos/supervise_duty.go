@@ -55,7 +55,7 @@ func supervisionItems(b *board.Board) []supervision {
 		if len(t.Store) == 2 && t.Store[0] == "--base-dir" {
 			repo = t.Store[1]
 		}
-		items = append(items, supervision{Request: agentpool.Request{Role: "supervisor", Band: 4, Repo: repo, Item: "todo:" + t.ID}, ready: t.Status == "todo" && t.Assignee == "" && t.SprintID == 0, done: t.Status == "done" || t.Status == "wontfix"})
+		items = append(items, supervision{Request: agentpool.Request{Role: "supervisor", Band: 4, Repo: repo, Item: "todo:" + t.ID}, ready: !strings.HasPrefix(t.Title, "Supervisor follow-up for sprint ") && t.Status == "todo" && t.Assignee == "" && t.SprintID == 0, done: t.Status == "done" || t.Status == "wontfix"})
 	}
 	return items
 }
@@ -115,13 +115,20 @@ func superviseTick(ctx context.Context, home string, d superviseDeps) error {
 			failures = append(failures, err)
 			break
 		}
-		ref := fmt.Sprintf("sprint %d", item.Sprint)
-		if item.Sprint == 0 {
-			ref = "todo " + strings.TrimPrefix(item.Item, "todo:")
-		}
-		if err = d.steer(seat.ID, fmt.Sprintf("Load bashy skill show supervisor. Supervise %s (%s), repository %q.", ref, item.Item, item.Repo)); err != nil {
+		if err = d.steer(seat.ID, supervisorBrief(item, seat.ID)); err != nil {
 			failures = append(failures, err, p.Release(ctx, seat.Lease))
 		}
 	}
 	return errors.Join(failures...)
+}
+
+func supervisorBrief(item supervision, seat string) string {
+	ref := fmt.Sprintf("Use sprint %d. Check its UUID against the item before acting.", item.Sprint)
+	if item.Sprint == 0 {
+		ref = "Read the standalone todo in the named store (--user for personal). Create its own sprint with --spec " + item.Item + " and a goal. Link the repo todo or create a delivery story for a personal todo. Close the original after verification."
+	}
+	return fmt.Sprintf(`You are leased supervisor %s for %s in %q. Run bashy skill show supervisor and conduct the work unattended. %s
+Read the plan and decisions, trim at source, link goals and tests, and use measured comparable handoff times for your estimate. Record any missing measurements explicitly. Replace N and placeholders with actual values.
+Run bashy sprint supervise N --trims TRIMS --estimate BASIS --brief BRIEF --band L4. Include dependencies, test venues and cleanup. This takes the lease, hands off to a manager with you as reviewer and waits for its return. On timeout inspect progress and run bashy sprint supervise N --resume. Never launch agents yourself.
+Independently check evidence and rerun tests. Record risk and findings with bashy sprint comment N --kind review -m NOTES. Trace shared state, authority and irreversible effects fully. Reject blockers with reproduction and repeat dispatch. Otherwise bashy sprint accept N STORY -m EVIDENCE for each story, commit reviewed files, then bashy sprint end N. Verify cleanup per skill, release claims and run bashy sprint supervise N --cleanup SUMMARY --follow-up FINDINGS once with delivery, gaps, decisions and cleanup evidence. The steward handles owner reporting.`, seat, item.Item, item.Repo, ref)
 }

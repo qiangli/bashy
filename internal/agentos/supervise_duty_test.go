@@ -35,7 +35,7 @@ func (*sandboxSeats) Probe(context.Context, agentpool.Session) error { return ni
 func (*sandboxSeats) Stop(context.Context, agentpool.Session) error  { return nil }
 func sandboxPool(t *testing.T) *agentpool.Pool {
 	p := &agentpool.Pool{Dir: t.TempDir(), Backend: &sandboxSeats{}, Host: agentpool.Host{Measured: true, CPU: 4, DiskBytes: 8 << 30, MemoryBytes: 8 << 30}, Agents: []fleetdispatch.Agent{{Name: "fake", Tool: "fake", Band: 4}}}
-	if err := os.WriteFile(filepath.Join(p.Dir, "settings.json"), []byte(`{"bindings":["fake"]}`), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(p.Dir, "settings.json"), []byte(`{"bindings":["fake"],"vendors":{"fake":{"max":3}}}`), 0600); err != nil {
 		t.Fatal(err)
 	}
 	return p

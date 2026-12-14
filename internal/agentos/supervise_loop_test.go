@@ -1,0 +1,158 @@
+package agentos
+
+import (
+	"bytes"
+	"context"
+	"fmt"
+	"github.com/qiangli/yoke/pkg/agentpool"
+	"github.com/qiangli/yoke/pkg/ask"
+	"github.com/qiangli/yoke/pkg/fleet"
+	"github.com/qiangli/yoke/pkg/room"
+	"github.com/qiangli/yoke/pkg/todo"
+	"github.com/qiangli/yoke/pkg/weave"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// Both seats run the real sprint verbs. Only the judgments and delivery
+// transport are scripted. No host readings or vendor executables are used.
+func TestSuperviseSandbox(t *testing.T) {
+	home := t.TempDir()
+	for _, key := range []string{"BASHY_AGENT", "BASHY_AGENT_ID", "BASHY_PRINCIPAL", "WEAVE_AGENT", "BASHY_INSTANCE", "BASHY_AGENTIC"} {
+		t.Setenv(key, "")
+	}
+	for _, key := range []string{"HOME", "USERPROFILE", "BASHY_HOME"} {
+		t.Setenv(key, home)
+	}
+	for _, key := range []string{"BASHY_SPRINT_DIR", "BASHY_COORD_DIR", "BASHY_ROOM_DIR", "BASHY_TODO_DIR", ask.DirEnv} {
+		t.Setenv(key, filepath.Join(home, key))
+	}
+	t.Setenv("USER", "owner")
+	t.Setenv("BASHY_SPRINT_ANNOUNCE", "0")
+	root := t.TempDir()
+	t.Chdir(root)
+	git := func(args ...string) {
+		t.Helper()
+		if out, err := exec.Command("git", args...).CombinedOutput(); err != nil {
+			t.Fatalf("%v %v %s", args, err, out)
+		}
+	}
+	git("init", "-q", "-b", "main")
+	git("config", "user.name", "Sandbox")
+	git("config", "user.email", "fake@example.invalid")
+	p := sandboxPool(t)
+	open := func(context.Context) (*agentpool.Pool, error) { return p, nil }
+	for i := 1; i <= 2; i++ {
+		id := fmt.Sprintf("seat-%d", i)
+		if err := fleet.New().SaveAgent(fleet.Agent{Name: id, Tool: "fake", Model: "fake"}); err != nil {
+			t.Fatal(err)
+		}
+		if err := room.Join(room.Card{ID: id, Nick: id, PID: os.Getpid(), Mode: "interactive", Caps: []string{"steer-inbox:inbox-" + id}}); err != nil {
+			t.Fatal(err)
+		}
+		defer room.Leave(id)
+	}
+	run := func(args ...string) string {
+		t.Helper()
+		c := weave.NewSprintCmd(weave.WithSprintPool(open))
+		var out bytes.Buffer
+		c.SetArgs(args)
+		c.SetOut(&out)
+		c.SetErr(&out)
+		if err := c.Execute(); err != nil {
+			return "ERROR " + err.Error() + " " + out.String()
+		}
+		return out.String()
+	}
+	must := func(args ...string) string {
+		t.Helper()
+		out := run(args...)
+		if strings.HasPrefix(out, "ERROR") {
+			t.Fatalf("%v: %.600s", args, out)
+		}
+		return out
+	}
+	t.Setenv("WEAVE_CONDUCTOR", "seat-1")
+	must("add", "sandbox", "--primary-goal", "exercise pool", "--spec", "fixture.md")
+	must("add", "untouched")
+	store := todo.RepoStore(root)
+	it, err := todo.Add(store, "work", "", "p0", nil, "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	it.Sprint = 1
+	if _, err = store.Save(it); err != nil {
+		t.Fatal(err)
+	}
+	must("track", "1")
+	items, err := supervisionBoard(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var key string
+	for _, s := range items {
+		if s.Sprint == 1 {
+			key = s.Item
+		}
+	}
+	if key == "" {
+		t.Fatalf("missing card: %+v", items)
+	}
+	r, err := ask.RaiseNeed(ask.NeedSpec{Kind: ask.NeedApproval, Key: "supervise:" + key, Title: "Supervise " + key + "?"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = ask.Decide(r.ID, ask.Decision{Verdict: ask.VerdictAllow}, ask.DecideOpts{Caller: ask.Caller{Human: "owner"}, Via: ask.ViaBoard}); err != nil {
+		t.Fatal(err)
+	}
+	var prompts []string
+	d := superviseDeps{board: supervisionBoard, policy: ask.SupervisionPolicy, pool: open, steer: func(id, text string) error { prompts = append(prompts, text); return nil }}
+	tick := func() {
+		t.Helper()
+		if err := superviseTick(t.Context(), home, d); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tick()
+	if len(prompts) != 1 || !strings.Contains(prompts[0], key) {
+		t.Fatalf("dispatch %q", prompts)
+	}
+	out := run("supervise", "1", "--trims", "removed duplicate", "--estimate", "5m from comparable run", "--brief", "deliver fixture", "--timeout", "1ms")
+	if !strings.Contains(out, "timeout") {
+		t.Fatalf("expected handback wait: %.500s", out)
+	}
+	t.Setenv("WEAVE_CONDUCTOR", "seat-2")
+	must("take", "1", "--owner", "seat-2")
+	must("claim", "1", it.ID, "--owner", "seat-2")
+	must("submit", "1", it.ID, "--as", "seat-2", "-m", "targeted test passes")
+	must("handoff", "1", "--to", "seat-1", "-m", "ready for review")
+	t.Setenv("WEAVE_CONDUCTOR", "seat-1")
+	must("supervise", "1", "--resume", "--timeout", "100ms")
+	must("comment", "1", "--kind", "review", "-m", "low risk, checked targeted assertions")
+	must("accept", "1", it.ID, "--no-rating", "-m", "checked assertions")
+	git("add", "docs/todo")
+	git("commit", "-qm", "record review")
+	must("end", "1", "--no-scorecard")
+	for range 2 {
+		must("supervise", "1", "--cleanup", "Cleanup complete. Delivered fixture. Gaps and decisions none.", "--follow-up", "add another example")
+	}
+	personal, err := todo.UserStore(todo.DefaultOwner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rows, err := personal.List(); err != nil || len(rows) != 1 {
+		t.Fatalf("follow-ups %d %v", len(rows), err)
+	}
+	card := must("show", "1", "--json")
+	for _, want := range []string{"removed duplicate", "5m from comparable", "seat-2", "low risk", "accepted", "Cleanup complete", "done"} {
+		if !strings.Contains(card, want) {
+			t.Errorf("missing %s", want)
+		}
+	}
+	if !strings.Contains(must("show", "2", "--json"), `"column": "backlog"`) {
+		t.Fatal("touched unapproved sprint")
+	}
+}
