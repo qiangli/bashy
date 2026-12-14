@@ -688,6 +688,8 @@ github.com/qiangli/yoke v0.0.0-20261214185228-960604e8be2c h1:avVLqlze2+iaMf2hAN
 github.com/qiangli/yoke v0.0.0-20261214185228-960604e8be2c/go.mod h1:WXbusiJ2MXcyXJ+5jaigwtnybBIpPH2gg4E7bvASpqo=
 github.com/qiangli/yoke v0.0.0-20261214190934-d6a8d67b1cb2 h1:a7PJlZ/r/X4bAyOxPXZIiabbf1PrtDWz5gEIRGQaZ3w=
 github.com/qiangli/yoke v0.0.0-20261214190934-d6a8d67b1cb2/go.mod h1:WXbusiJ2MXcyXJ+5jaigwtnybBIpPH2gg4E7bvASpqo=
+github.com/qiangli/yoke v0.0.0-20261214191325-55bba245fc9a h1:h0j/lrzPywG7+JMB4GQzevba7871T+/h1N2Sz3XKwwI=
+github.com/qiangli/yoke v0.0.0-20261214191325-55bba245fc9a/go.mod h1:WXbusiJ2MXcyXJ+5jaigwtnybBIpPH2gg4E7bvASpqo=
 github.com/qiangli/yoke/external/go-billy v0.0.0-20261207232920-f5bfbb007ca5 h1:FmRuXgb9+95aS/FgzbbiFYP2SOBvsJSHSTSGwvmOuN0=
 github.com/qiangli/yoke/external/go-billy v0.0.0-20261207232920-f5bfbb007ca5/go.mod h1:Q0Q5T6VFoIzC2QCjcH2DnKhvD6lvneoJKxG0TYasq8E=
 github.com/qiangli/yoke/external/go-billy v0.0.0-20261214040935-85425741ce31 h1:yjCxcAP/tstfh6SgDu39OHfkT9HMupuz4wITT/tqlvM=
@@ -718,6 +720,8 @@ github.com/qiangli/yoke/external/go-billy v0.0.0-20261214185228-960604e8be2c h1:
 github.com/qiangli/yoke/external/go-billy v0.0.0-20261214185228-960604e8be2c/go.mod h1:Q0Q5T6VFoIzC2QCjcH2DnKhvD6lvneoJKxG0TYasq8E=
 github.com/qiangli/yoke/external/go-billy v0.0.0-20261214190934-d6a8d67b1cb2 h1:k0Y7IyiHOZnuFvCxdspNgm0XHtrbPN59Nzzbc5i6mBA=
 github.com/qiangli/yoke/external/go-billy v0.0.0-20261214190934-d6a8d67b1cb2/go.mod h1:Q0Q5T6VFoIzC2QCjcH2DnKhvD6lvneoJKxG0TYasq8E=
+github.com/qiangli/yoke/external/go-billy v0.0.0-20261214191325-55bba245fc9a h1:92J7StN72AQNTWSPvFwSY1IWvA31UauRBx6LffolLd4=
+github.com/qiangli/yoke/external/go-billy v0.0.0-20261214191325-55bba245fc9a/go.mod h1:Q0Q5T6VFoIzC2QCjcH2DnKhvD6lvneoJKxG0TYasq8E=
 github.com/qiangli/yoke/external/runewidth v0.0.0-20261207232920-f5bfbb007ca5 h1:Pu+b/B0IJe4cpL2UNpEywS8/i0PrnjnqdYc8+O+2pcg=
 github.com/qiangli/yoke/external/runewidth v0.0.0-20261207232920-f5bfbb007ca5/go.mod h1:tARgoBZEIZ6C6/dzI4z9VZDCJgeKklZbjfHXG9bGt5o=
 github.com/qiangli/yoke/pkg/core v0.0.0-20261213024641-fecc2e242ac4 h1:rEDiwd/coW/cfiocC26OIBVhVGT22YbSHxjDOWpySGc=
@@ -776,6 +780,8 @@ github.com/qiangli/yoke/pkg/core v0.0.0-20261214185228-960604e8be2c h1:xcdDrYW15
 github.com/qiangli/yoke/pkg/core v0.0.0-20261214185228-960604e8be2c/go.mod h1:SsCTvIqwpQHOFog6D4prayf5qhxv/Jh31Si/GmUYPGo=
 github.com/qiangli/yoke/pkg/core v0.0.0-20261214190934-d6a8d67b1cb2 h1:8ftZlSNR53pDCIq+zPykrgcBqYJUJw/AEJk7k7jjvbw=
 github.com/qiangli/yoke/pkg/core v0.0.0-20261214190934-d6a8d67b1cb2/go.mod h1:SsCTvIqwpQHOFog6D4prayf5qhxv/Jh31Si/GmUYPGo=
+github.com/qiangli/yoke/pkg/core v0.0.0-20261214191325-55bba245fc9a h1:HUuf+n8ScdYadxPmWdMiRTeReqc3R4ojqRE3nJW7dKg=
+github.com/qiangli/yoke/pkg/core v0.0.0-20261214191325-55bba245fc9a/go.mod h1:SsCTvIqwpQHOFog6D4prayf5qhxv/Jh31Si/GmUYPGo=
 github.com/qiangli/yoke/pkg/llmgw v0.0.0-20261213024641-fecc2e242ac4 h1:VPDPuSrX1A1UtAxJNXvLKc/pliDzgK54yOB9jiKmU2M=
 github.com/qiangli/yoke/pkg/llmgw v0.0.0-20261213024641-fecc2e242ac4/go.mod h1:a543r0O2N6o7ePYf+c3qfVxxHU/A9mAuMkPYv6rDxII=
 github.com/qiangli/yoke/pkg/llmgw v0.0.0-20261213134753-57d6d7f4a970 h1:UC9F6EWBziRTmIO2d//kVln/sugiLmeuvdnW3ze0ot8=
@@ -832,6 +838,8 @@ github.com/qiangli/yoke/pkg/llmgw v0.0.0-20261214185228-960604e8be2c h1:2zh+PwKQ
 github.com/qiangli/yoke/pkg/llmgw v0.0.0-20261214185228-960604e8be2c/go.mod h1:a543r0O2N6o7ePYf+c3qfVxxHU/A9mAuMkPYv6rDxII=
 github.com/qiangli/yoke/pkg/llmgw v0.0.0-20261214190934-d6a8d67b1cb2 h1:z4KsCEXuaCfvmfLa6oGN/bHTUqGc0j9le/w7zgMTruY=
 github.com/qiangli/yoke/pkg/llmgw v0.0.0-20261214190934-d6a8d67b1cb2/go.mod h1:a543r0O2N6o7ePYf+c3qfVxxHU/A9mAuMkPYv6rDxII=
+github.com/qiangli/yoke/pkg/llmgw v0.0.0-20261214191325-55bba245fc9a h1:EzyCLU+BQf2a/X5IhzLUJHZNRzXS0smTign1yZNJ7zQ=
+github.com/qiangli/yoke/pkg/llmgw v0.0.0-20261214191325-55bba245fc9a/go.mod h1:a543r0O2N6o7ePYf+c3qfVxxHU/A9mAuMkPYv6rDxII=
 github.com/qiangli/yoke/pkg/provider v0.0.0-20261213024641-fecc2e242ac4 h1:I8lRIxDopRDD6y5z+NWNcvSaf0zUS6GbNn69MnDELJg=
 github.com/qiangli/yoke/pkg/provider v0.0.0-20261213024641-fecc2e242ac4/go.mod h1:bF/nmRlAjAEAC93waUJgTm7VM6M8dX7Db0UxDvHCSFc=
 github.com/qiangli/yoke/pkg/provider v0.0.0-20261213134753-57d6d7f4a970 h1:Q+oEGOT+YetB3EI4ee17SpE4rHP52GZ9mLElrvGibeU=
@@ -888,6 +896,8 @@ github.com/qiangli/yoke/pkg/provider v0.0.0-20261214185228-960604e8be2c h1:GxAJN
 github.com/qiangli/yoke/pkg/provider v0.0.0-20261214185228-960604e8be2c/go.mod h1:bF/nmRlAjAEAC93waUJgTm7VM6M8dX7Db0UxDvHCSFc=
 github.com/qiangli/yoke/pkg/provider v0.0.0-20261214190934-d6a8d67b1cb2 h1:5gxjjcR5bzeGSzrjb6O3DVNOuKpfh3E6/IlnIkBdXRQ=
 github.com/qiangli/yoke/pkg/provider v0.0.0-20261214190934-d6a8d67b1cb2/go.mod h1:bF/nmRlAjAEAC93waUJgTm7VM6M8dX7Db0UxDvHCSFc=
+github.com/qiangli/yoke/pkg/provider v0.0.0-20261214191325-55bba245fc9a h1:s/Eg/hozbP/z/el3cMskgzx+J4YfBMc6CLUEJesp+5M=
+github.com/qiangli/yoke/pkg/provider v0.0.0-20261214191325-55bba245fc9a/go.mod h1:bF/nmRlAjAEAC93waUJgTm7VM6M8dX7Db0UxDvHCSFc=
 github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec h1:W09IVJc94icq4NjY3clb7Lk8O1qJ8BdBEF8z0ibU0rE=
 github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec/go.mod h1:qqbHyh8v60DhA7CoWK5oRCqLrMHRGoxYCSS9EjAz6Eo=
 github.com/richardlehane/mscfb v1.0.8 h1:UXdg61fxF69/X9yMYuRHAWSrGXIul/UAPivAsUXMme8=

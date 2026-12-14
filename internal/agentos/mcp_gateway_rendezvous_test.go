@@ -64,6 +64,7 @@ func runGatewayRendezvous(t *testing.T, local, remote string) {
 		ctx                                  context.Context
 		connect                              func(gatewayShapeCaller) *mcpsdk.ClientSession
 	}
+	var admittedMember string
 	pair := func(id string) *outpost {
 		ctx, connect := gatewayTypedServer(t)
 		owner := id + "@" + "example.invalid"
@@ -77,7 +78,12 @@ func runGatewayRendezvous(t *testing.T, local, remote string) {
 			case "/api/v1/peers":
 				json.NewEncoder(w).Encode(map[string]any{"peers": []map[string]any{{"host": host, "owned": true, "online": true}}})
 			case "/api/v1/hosts/self/grants":
-				json.NewEncoder(w).Encode(map[string]any{"owner": owner, "apps": map[string]any{"meet": []map[string]any{{}}}})
+				grants := map[string]any{"owner": owner, "apps": map[string]any{"meet": []map[string]any{{}}, "bashy-mcp": []map[string]any{{}}}}
+				if id == "bravo" && admittedMember != "" {
+					grants["members"] = []map[string]string{{"email": admittedMember, "circle": "team"}}
+					grants["groups"] = map[string][]string{"writers": {admittedMember}}
+				}
+				json.NewEncoder(w).Encode(grants)
 			default:
 				box.Master.Config.Handler.ServeHTTP(w, r)
 			}
@@ -158,6 +164,11 @@ func runGatewayRendezvous(t *testing.T, local, remote string) {
 	check(json.Unmarshal(invite, &inv))
 	_, err = members(a).Do(a.ctx, "POST", boundary.InvitationPath(inv.Invitation.ID), map[string]string{"circle": "team"})
 	check(err)
+	admittedMember = a.owner
+	use(peer)
+	if !meet.GatewayCircleAdmitted(b.ctx, a.owner, "team") || !meet.GatewayCircleAdmitted(b.ctx, a.owner, "group:writers") || meet.GatewayCircleAdmitted(b.ctx, a.owner, "writers") || meet.GatewayCircleAdmitted(b.ctx, "outside@"+"example.invalid", "team") {
+		t.Fatal("pool admission must match both membership and the requested audience")
+	}
 	use(worker)
 	cmd := contacts.NewContactsCmd()
 	cmd.SetOut(io.Discard)
