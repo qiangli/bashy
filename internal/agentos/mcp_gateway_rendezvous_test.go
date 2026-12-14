@@ -32,6 +32,12 @@ import (
 // board. Switch process-local config only between synchronous client calls.
 // Neither the hosted service nor an interactive owner is needed.
 func TestGatewayAgentRendezvous(t *testing.T) {
+	for _, pair := range [][2]string{{"chatgpt", "minis"}, {"copilot", "grok"}} {
+		t.Run(pair[0]+"-"+pair[1], func(t *testing.T) { runGatewayRendezvous(t, pair[0], pair[1]) })
+	}
+}
+
+func runGatewayRendezvous(t *testing.T, local, remote string) {
 	t.Chdir(t.TempDir())
 	for _, key := range []string{"BASHY_SELF", "BASHY_API_KEY", "BASHY_INSTANCE", "WEAVE_STORY", "BASHY_PRINCIPAL"} {
 		t.Setenv(key, "")
@@ -93,9 +99,9 @@ func TestGatewayAgentRendezvous(t *testing.T) {
 		*outpost
 		product, name string
 	}
-	worker := seat{a, "chatgpt", "chatgpt@alpha"}
+	worker := seat{a, local, local + "@alpha"}
 	reviewer := seat{a, "claude", "claude@alpha"}
-	peer := seat{b, "minis", "minis@bravo"}
+	peer := seat{b, remote, remote + "@bravo"}
 	use := func(s seat) {
 		t.Setenv("XDG_CONFIG_HOME", s.config)
 		t.Setenv("BASHY_HOME", s.home)

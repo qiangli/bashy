@@ -679,7 +679,7 @@ copilot:
   title: GitHub Copilot CLI
   level: L2
   kind: cli
-  level_note: 'CLI configuration verified with copilot mcp add --transport http in an isolated home. OAuth unverified. Docs 2026-12-14.'
+  level_note: 'HTTP configuration and the Copilot-Grok sandbox rendezvous verified. Gateway OAuth unverified (Copilot CLI 1.0.125 seat signed out, 2026-12-14).'
   reference: https://docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/add-mcp-servers
   cli:
     argv: [copilot, mcp, add, --transport, http, bashy-shapeware, "{endpoint}"]
