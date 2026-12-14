@@ -1019,7 +1019,7 @@ func TestScheduledPushNoSkipCases(t *testing.T) {
 	}{
 		{"alive stale", dur(2 * time.Minute), dur(time.Minute)},
 		{"alive missing", nil, dur(time.Minute)},
-		{"last push old", dur(10 * time.Second), dur(16 * time.Minute)},
+		{"last push old", dur(10 * time.Second), dur(21 * time.Minute)},
 		{"last push missing", dur(10 * time.Second), nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

@@ -1274,7 +1274,11 @@ func stableTodayDigest(body []byte, html bool) string {
 
 const (
 	requestWaitAliveMaxAge = 90 * time.Second
-	scheduledPushMaxAge    = 15 * time.Minute
+	// Longer than the 15 m heartbeat, which is the push that refreshes
+	// last_pushed_digest while nothing changes (an unchanged scheduled run
+	// does not rewrite it), so the two never race at the boundary. Matches
+	// pushStaleAfter.
+	scheduledPushMaxAge = pushStaleAfter
 )
 
 // requestWaitAlivePaths lists requestwait.alive candidates next to the
