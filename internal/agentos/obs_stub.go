@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"slices"
 
 	"github.com/spf13/cobra"
 
@@ -36,7 +37,7 @@ func dispatchObs(arg string) {
 	if arg != "otel" {
 		return
 	}
-	if len(os.Args) > 2 && (os.Args[2] == "stage" || os.Args[2] == "stages" || os.Args[2] == "query" && len(os.Args) > 3 && os.Args[3] == "history") {
+	if len(os.Args) > 2 && (os.Args[2] == "stage" || os.Args[2] == "stages" || os.Args[2] == "query" && len(os.Args) > 3 && slices.Contains([]string{"history", "durations", "holds"}, os.Args[3])) {
 		cmd := newOtelCmd()
 		cmd.SetArgs(os.Args[2:])
 		if err := cmd.Execute(); err != nil {
