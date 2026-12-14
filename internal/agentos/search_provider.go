@@ -26,17 +26,11 @@ type searchSelection struct {
 	Max      int
 }
 
-// selectedSearch runs the same catalog selection used by the service door.
-// API adapters retain the established cited search result schema; vendor
-// commands must return cited results in that schema too.
-func selectedSearch(ctx context.Context, query string, opt searchSelection) ([]search.Result, providerselector.Candidate, error) {
-	chosen, err := chooseSearchProvider(query, opt)
-	if err != nil {
-		return nil, providerselector.Candidate{}, err
-	}
+// Vendor commands and API adapters must both return cited search results.
+func selectedSearch(ctx context.Context, query string, opt searchSelection, chosen providerselector.Candidate) ([]search.Result, error) {
 	self, err := os.Executable()
 	if err != nil {
-		return nil, providerselector.Candidate{}, err
+		return nil, err
 	}
 	args := []string{}
 	if chosen.Kind == "tool-command" {
@@ -50,24 +44,24 @@ func selectedSearch(ctx context.Context, query string, opt searchSelection) ([]s
 	command.Stderr = &stderr
 	raw, err := command.Output()
 	if err != nil {
-		return nil, providerselector.Candidate{}, fmt.Errorf("search provider %s: %w: %s", chosen.Name, err, strings.TrimSpace(stderr.String()))
+		return nil, fmt.Errorf("search provider %s: %w: %s", chosen.Name, err, strings.TrimSpace(stderr.String()))
 	}
 	results, err := decodeSearchResults(raw, chosen)
 	if err != nil {
-		return nil, providerselector.Candidate{}, err
+		return nil, err
 	}
 	if opt.Max > 0 && len(results) > opt.Max {
 		results = results[:opt.Max]
 	}
 	for _, result := range results {
 		if !strings.HasPrefix(result.URL, "https://") && !strings.HasPrefix(result.URL, "http://") {
-			return nil, providerselector.Candidate{}, fmt.Errorf("search provider %s returned a result without an HTTP citation", chosen.Name)
+			return nil, fmt.Errorf("search provider %s returned a result without an HTTP citation", chosen.Name)
 		}
 		if result.RetrievedAt.IsZero() {
-			return nil, providerselector.Candidate{}, fmt.Errorf("search provider %s returned a result without retrieval time", chosen.Name)
+			return nil, fmt.Errorf("search provider %s returned a result without retrieval time", chosen.Name)
 		}
 	}
-	return results, chosen, nil
+	return results, nil
 }
 
 func chooseSearchProvider(query string, opt searchSelection) (providerselector.Candidate, error) {
@@ -116,21 +110,25 @@ func newProviderSearchCmd() *cobra.Command {
 		if len(args) == 0 {
 			return base(c, args)
 		}
-		// A bare query keeps the key ladder it always had; vendor providers
-		// tie on route, so auto-selection among them would refuse it.
-		if !c.Flags().Changed("provider") && route == "" && !dryRun {
-			return base(c, args)
-		}
 		provider, _ := c.Flags().GetString("provider")
 		max, _ := c.Flags().GetInt("max")
 		jsonOut, _ := c.Flags().GetBool("json")
 		query := strings.Join(args, " ")
 		selection := searchSelection{Provider: provider, Route: route, Yes: yes, Max: max}
+		// Keep the bare key ladder outside an agent session and when no
+		// eligible vendor can be selected. Never retry a dispatched query.
+		bare := !c.Flags().Changed("provider") && route == "" && !dryRun
+		if _, inside := fleet.DetectTool(); bare && !inside {
+			return base(c, args)
+		}
+		chosen, err := chooseSearchProvider(query, selection)
+		if bare && (err != nil || chosen.Route != "vendor") {
+			return base(c, args)
+		}
+		if err != nil {
+			return err
+		}
 		if dryRun {
-			chosen, err := chooseSearchProvider(query, selection)
-			if err != nil {
-				return err
-			}
 			if jsonOut {
 				return json.NewEncoder(c.OutOrStdout()).Encode(map[string]any{"schema_version": "bashy-svc-v1", "role": "search", "provider": chosen.Name, "route": chosen.Route, "outcome": "dry-run", "outputs": []any{}, "text": "", "cost_class": chosen.Route, "elapsed": 0})
 			}
@@ -138,11 +136,11 @@ func newProviderSearchCmd() *cobra.Command {
 			return nil
 		}
 		start := time.Now()
-		results, used, err := selectedSearch(c.Context(), query, selection)
+		results, err := selectedSearch(c.Context(), query, selection, chosen)
 		if err != nil {
 			return err
 		}
-		telemetry.Provenance(c.Context(), "search.results", int64(len(results)), used.Name)
+		telemetry.Provenance(c.Context(), "search.results", int64(len(results)), chosen.Name)
 		if jsonOut {
 			return json.NewEncoder(c.OutOrStdout()).Encode(struct {
 				SchemaVersion string          `json:"schema_version"`
@@ -158,7 +156,7 @@ func newProviderSearchCmd() *cobra.Command {
 				Backend       string          `json:"backend"`
 				Count         int             `json:"count"`
 				Results       []search.Result `json:"results"`
-			}{"bashy-svc-v1", "search", used.Name, used.Route, "success", []any{}, "", used.Route, time.Since(start).Seconds(), query, used.Name, len(results), results})
+			}{"bashy-svc-v1", "search", chosen.Name, chosen.Route, "success", []any{}, "", chosen.Route, time.Since(start).Seconds(), query, chosen.Name, len(results), results})
 		}
 		for i, result := range results {
 			fmt.Fprintf(c.OutOrStdout(), "%d. %s\n   %s\n", i+1, result.Title, result.URL)
@@ -166,7 +164,7 @@ func newProviderSearchCmd() *cobra.Command {
 				fmt.Fprintf(c.OutOrStdout(), "   %s\n", result.Snippet)
 			}
 		}
-		fmt.Fprintf(c.ErrOrStderr(), "(%d results via %s)\n", len(results), used.Name)
+		fmt.Fprintf(c.ErrOrStderr(), "(%d results via %s)\n", len(results), chosen.Name)
 		return nil
 	}
 	return cmd

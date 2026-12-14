@@ -57,6 +57,11 @@ cli:
 func TestToolShortcutBaselineResolution(t *testing.T) {
 	resetToolShortcutCache()
 	t.Cleanup(resetToolShortcutCache)
+	for _, name := range []string{"copilot", "grok"} {
+		if tool, ok := lookupSteerTool(name); !ok || tool.Name != name || !tool.IsManaged() {
+			t.Errorf("%s must resolve to its own managed interactive launcher", name)
+		}
+	}
 	tool, ok := lookupSteerTool("codex")
 	if !ok {
 		t.Fatal("lookupSteerTool(codex) = false, want the registered steerable tool")

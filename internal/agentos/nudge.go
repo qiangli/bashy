@@ -452,6 +452,7 @@ func sniffHookEvent(data []byte) string {
 const (
 	inboxHookFormatAdditionalContext = "additional-context"
 	inboxHookFormatInjectSteps       = "inject-steps"
+	inboxHookFormatCopilot           = "copilot"
 )
 
 // hookEnvelope renders the hookSpecificOutput.additionalContext JSON output
@@ -504,16 +505,16 @@ func dispatchInboxHookTo(args []string, stdin io.Reader, stdout, stderr io.Write
 	fs.SetOutput(stderr)
 	as := fs.String("as", "", "read as this identity (same as `bashy inbox --as`)")
 	forName := fs.String("for", "", "hook event name (default: sniffed from hook JSON on stdin, else SessionStart)")
-	format := fs.String("format", "", "output envelope format: additional-context (default) or inject-steps")
+	format := fs.String("format", "", "output envelope format: additional-context (default), inject-steps or copilot")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
 	fmtName := strings.TrimSpace(*format)
 	switch fmtName {
-	case "", inboxHookFormatAdditionalContext, inboxHookFormatInjectSteps:
+	case "", inboxHookFormatAdditionalContext, inboxHookFormatInjectSteps, inboxHookFormatCopilot:
 	default:
-		fmt.Fprintf(stderr, "inbox-hook: unknown --format %q (cause: only %q and %q are supported; fix: pass --format %s or --format %s, or omit --format)\n",
-			fmtName, inboxHookFormatAdditionalContext, inboxHookFormatInjectSteps, inboxHookFormatAdditionalContext, inboxHookFormatInjectSteps)
+		fmt.Fprintf(stderr, "inbox-hook: unknown --format %q (cause: supported formats: %q, %q, %q; fix: use a listed format or omit --format)\n",
+			fmtName, inboxHookFormatAdditionalContext, inboxHookFormatInjectSteps, inboxHookFormatCopilot)
 		return 2
 	}
 	quiet := func() int {
@@ -567,6 +568,11 @@ func dispatchInboxHookTo(args []string, stdin io.Reader, stdout, stderr io.Write
 	}
 	if fmtName == inboxHookFormatInjectSteps {
 		fmt.Fprintln(stdout, injectStepsHookEnvelope(hint))
+		return 0
+	}
+	if fmtName == inboxHookFormatCopilot {
+		envelope, _ := json.Marshal(map[string]string{"additionalContext": hint})
+		fmt.Fprintln(stdout, string(envelope))
 		return 0
 	}
 	fmt.Fprintln(stdout, hookEnvelope(event, hint))

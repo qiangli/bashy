@@ -192,6 +192,45 @@ func TestGatewayConnectCLIChild(t *testing.T) {
 	}
 }
 
+func TestGatewayConnectCopilotAndGrok(t *testing.T) {
+	recipes, err := readConnectRecipes(connectRecipes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"copilot", "grok"} {
+		t.Run(name, func(t *testing.T) {
+			cli := recipes[name].CLI
+			if cli == nil || strings.Join(cli.Argv, " ") != name+" mcp add --transport http bashy-shapeware {endpoint}" {
+				t.Fatalf("unexpected vendor MCP arguments: %+v", cli)
+			}
+			// Substitute only the executable. Keep the recipe's arguments and
+			// the real confirmation and endpoint substitution paths.
+			cli.Argv = append([]string{exe, "-test.run=^TestGatewayConnectCLIChild$", "--"}, cli.Argv[1:]...)
+			path := filepath.Join(t.TempDir(), "config")
+			t.Setenv("BASHY_FAKE_CONNECT_CONFIG", path)
+			cmd := newConnectCmd(recipes, func(context.Context, int) (connectBrowser, func(), error) {
+				t.Fatal("CLI setup must leave sign-in to the vendor")
+				return nil, nil, nil
+			})
+			cmd.SetArgs([]string{name, "--cli", "--origin", "https://example.org"})
+			cmd.SetIn(strings.NewReader("yes\n"))
+			if err := cmd.Execute(); err != nil {
+				t.Fatal(err)
+			}
+			if data, err := os.ReadFile(path); err != nil || string(data) != "https://example.org/mcp" {
+				t.Fatalf("gateway endpoint = %q, err = %v", data, err)
+			}
+		})
+	}
+	// Grok web remains a separate, human-guided connection on the same ID.
+	out, _ := runFixtureConnectCatalog(t, nil, connectRecipes, "grok", "--guide", "--no-open")
+	checkConnectSheet(t, out, "publicly reachable", "New Connector")
+}
+
 func TestGatewayConnectEmbeddedRecipes(t *testing.T) {
 	if recipes, err := readConnectRecipes(connectRecipes); err != nil || len(recipes) < 7 {
 		t.Fatalf("embedded recipes: %d, %v", len(recipes), err)
@@ -751,6 +790,8 @@ func TestGatewayConnectCatalogSurfaceSchema(t *testing.T) {
 		"chatgpt": "terminal desktop-chat web mobile",
 		"claude":  "terminal desktop-chat desktop-agent web mobile",
 		"codex":   "terminal desktop-agent web mobile",
+		"copilot": "terminal",
+		"grok":    "terminal web",
 		"dots":    "terminal desktop-chat web mobile",
 		"duet":    "terminal desktop-chat web mobile",
 		"gemini":  "terminal desktop-chat web mobile",

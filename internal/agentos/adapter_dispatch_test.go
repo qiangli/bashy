@@ -901,7 +901,7 @@ func TestStage0StatsAdapterEndToEndParity(t *testing.T) {
 	}
 
 	// optional/ Group 4: steerable agent CLIs
-	for _, tool := range []string{"claude", "codex", "agy"} {
+	for _, tool := range []string{"claude", "codex", "agy", "copilot", "grok"} {
 		out, errStr, code := run("", tool, "--help")
 		if code != 0 || errStr != "" || !strings.Contains(out, "session:  "+tool) {
 			t.Fatalf("%s --help: code=%d stderr=%q stdout=%q", tool, code, errStr, out)

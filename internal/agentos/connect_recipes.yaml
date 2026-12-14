@@ -675,14 +675,50 @@ opencode:
     conditions: The console lists twelve $0 models, but free-tier chat models require an OpenCode account; several are time-limited and one is region-restricted
     verified: docs 2026-12-01
     sources: [https://opencode.ai/docs/zen]
+copilot:
+  title: GitHub Copilot CLI
+  level: L2
+  kind: cli
+  level_note: 'CLI configuration verified with copilot mcp add --transport http in an isolated home. OAuth unverified. Docs 2026-12-14.'
+  reference: https://docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/add-mcp-servers
+  cli:
+    argv: [copilot, mcp, add, --transport, http, bashy-shapeware, "{endpoint}"]
+  surfaces:
+    - id: terminal
+      door: both
+      elicitation: unverified
+      cards: unverified
+      push: "no"
+      install: L2. Use bashy install-agent copilot --mcp locally or bashy connect --gateway copilot --cli for the hosted server.
+      verified: docs 2026-12-14
+      sources: [https://docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/add-mcp-servers]
 grok:
-  title: Grok
-  level: L0
-  kind: assistant
-  level_note: 'Catalog facts recorded from vendor pages; no live connect claimed. Docs 2026-12-01.'
+  title: Grok Build CLI and Grok web
+  level: L2
+  kind: cli
+  level_note: 'CLI configuration verified with grok mcp add --transport http in an isolated home. OAuth unverified. Docs 2026-12-14.'
+  reference: https://docs.grok.com/build/features/mcp-servers
+  cli:
+    argv: [grok, mcp, add, --transport, http, bashy-shapeware, "{endpoint}"]
+  surfaces:
+    - id: terminal
+      door: both
+      elicitation: unverified
+      cards: unverified
+      push: "no"
+      install: L2. Use bashy install-agent grok --mcp locally or bashy connect --gateway grok --cli for the hosted server.
+      verified: docs 2026-12-14
+      sources: [https://docs.grok.com/build/features/mcp-servers]
+    - id: web
+      door: remote
+      elicitation: unverified
+      cards: unverified
+      push: "no"
+      install: L0. Use the guided custom connector setup on Grok web with a public gateway URL.
+      verified: docs 2026-12-14
+      sources: [https://docs.grok.com/grok/connectors]
   settings: https://grok.com/connectors
-  reference: https://docs.grok.com/grok/connectors
-  note: The MCP server must be reachable on the public internet; xAI rejects localhost and private ranges.
+  note: Grok web requires a publicly reachable MCP endpoint. Use the hosted gateway instead of localhost. Grok Build can also run Bashy locally with bashy install-agent grok --mcp.
   steps:
     - {instruction: Open the Grok connectors page and choose “New Connector”.}
     - {instruction: Select “Custom” and paste the MCP server URL.}

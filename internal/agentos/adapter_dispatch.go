@@ -282,6 +282,8 @@ func lookupAdaptedVerb(name string) (folder, entry string, ok bool) {
 var customAgentCLIEntries = map[string]bool{
 	"claude":   true,
 	"codex":    true,
+	"copilot":  true,
+	"grok":     true,
 	"agy":      true,
 	"aider":    true,
 	"dsh":      true,

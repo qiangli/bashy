@@ -1,6 +1,6 @@
 # dhnt and bashy with vendor agent tools: what is tested
 
-9 December 2026. Companion to
+14 December 2026. Companion to
 [vendor-agent-tools-by-surface.md](vendor-agent-tools-by-surface.md), which
 lists the products. This page tracks whether **dhnt and bashy actually work**
 in each one, and how we know.
@@ -33,6 +33,9 @@ bashy commands in a shell.
 | Google: Gemini Spark | – | ✗ (not built) | ? Mr | ? Mr |
 | **Meta**: Muse (terminal agent) | ✓ M, ✓ C; ? Mr | ✗ (no route) | ✗ (no route) | ✗ (no route) |
 | Meta: Meta AI and the Muse consumer apps | – | ✗ waitlist | ✗ waitlist | ✗ waitlist |
+| **GitHub Copilot CLI** | ? M, ? Mr | – | – | – |
+| **Grok Build CLI** | ? M, ? Mr | – | – | – |
+| Grok web | – | – | ? Mr | – |
 | **OpenCode** | ? M (L2 route recorded) | ? M | ? M | ✗ (not built) |
 | **Z.ai / GLM**: ZCode | ? M (generic MCP setup) | ? M | ? M | – |
 | Z.ai: AutoGLM | – | – | – | ✗ (no MCP route known) |
@@ -56,6 +59,9 @@ bashy commands in a shell.
 | Gemini and Spark, web and mobile | ? Mr | Google documents custom Connected Apps (re-checked 2026-12-03); the live check is owed after this release |
 | Muse (terminal agent) | ✓ M, ✓ C; ? Mr | Local stdio and loopback HTTP verified 2026-12-06 (story 676c08bd0974); the muse workers run bashy commands; remote sign-in passes against the fake gateway only |
 | Meta AI | ✗ | No custom connector by URL on any plan; Meta AI Connectors early access applied for (live 2026-12-01) |
+| GitHub Copilot CLI | ? M, ? Mr | [GitHub MCP setup](https://docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/add-mcp-servers). Copilot 1.0.125 wrote a test HTTP endpoint in an isolated home on 2026-12-14. Use `bashy connect --gateway copilot --cli` for hosted access. Sign-in and calls pending. |
+| Grok Build CLI | ? M, ? Mr | [Grok Build MCP setup](https://docs.grok.com/build/features/mcp-servers). Grok 2.0.21 wrote a test HTTP endpoint in an isolated home on 2026-12-14. Use `bashy connect --gateway grok --cli` for hosted access. Sign-in and calls pending. |
+| Grok web | ? Mr | [Custom connectors](https://docs.grok.com/grok/connectors) require a public endpoint. `bashy connect --gateway grok --guide` provides the steps. Documentation checked 2026-12-14. |
 | OpenCode | ? M | `bashy install-agent opencode --mcp` recorded (L2, docs 2026-12-01); not yet run live |
 | ZCode | ? M | Takes standard MCP server configuration; no bashy recipe or live test yet |
 

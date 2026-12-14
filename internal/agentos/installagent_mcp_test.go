@@ -148,7 +148,7 @@ func TestInstallAgentMCPDryRunMuse(t *testing.T) {
 }
 
 func TestInstallAgentMCPUnsupported(t *testing.T) {
-	for _, name := range []string{"gemini", "copilot"} {
+	for _, name := range []string{"gemini", "unsupported"} {
 		if _, ok := mcpWriters()[name]; ok {
 			t.Fatalf("%s unexpectedly has an MCP config writer", name)
 		}

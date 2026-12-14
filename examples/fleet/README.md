@@ -70,6 +70,8 @@ nothing about a specific CLI lives in bashy's code:
   pointer block to the instruction files. `--user` does the same for every
   tool it detects.
 
+Copilot CLI and Grok Build ship in the fleet catalog. Launch them with `bashy copilot` and `bashy grok`.
+
 ## Tool status (2026-10-09)
 
 **How verified:** live runs with `bashy delegate` on macOS arm64 against
@@ -84,8 +86,8 @@ must pass). Per-tool results are in each file's header.
 | qwen-code, goose, crush, forge | verified; only `calc` via the door's qwen3:8b fails |
 | hermes | verified on cloud and Ollama; it needs a 64K context window, more than the door's qwen3:8b offers |
 | openclaw, aider | verified for `pong`; partial `calc` (see the file headers) |
-| droid, copilot | unverified: they need a vendor account |
-| junie, grok, gemini | unverified: they need a vendor account or a protocol shim |
+| droid | unverified: they need a vendor account |
+| junie, gemini | unverified: they need a vendor account or a protocol shim |
 
 Definitions here must be safe to publish. Never put real hostnames, tokens,
 vault values or private endpoints in them; use `127.0.0.1` or the vendor's

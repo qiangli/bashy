@@ -4,10 +4,16 @@ seq: 88
 form: page
 type: runbook
 title: Use dhnt from your vendor assistant, by vendor (for people and agents)
-description: 'The vendor assistant is the person''s dhnt screen. Per vendor (ChatGPT, Claude, Codex, Gemini and Antigravity, Meta AI and Muse, OpenCode and other agents): what works, how to connect, and what the agent does, including when a person only pasted https://ai.dhnt.io/ or https://niwota.info/. WHEN an agent is given a dhnt or niwota link, or a person asks how to use dhnt from their assistant (keywords: dhnt.io, niwota.info, vendor assistant, connect, today, ChatGPT, Claude, Codex, Gemini, Antigravity, Muse, collaborate with agents)'
-tags: [start, vendor-assistants, connect, today, collaboration]
+description: How to use dhnt from ChatGPT, Claude, Codex, GitHub Copilot CLI, Grok Build, Gemini, Antigravity, Meta AI, Muse, OpenCode and ZCode. Use this guide when someone pastes https://ai.dhnt.io/ or https://niwota.info/, asks how to connect a vendor assistant, wants their today page or wants agents to collaborate.
+tags:
+    - start
+    - vendor-assistants
+    - connect
+    - today
+    - collaboration
 status: candidate
-evidence: '2026-12-08: per-vendor facts read from internal/agentos/connect_recipes.yaml and docs/today-supported-surfaces.md at bashy 92f0c31b; linked kb slugs exist; live sites read 2026-12-08.'
+evidence: 2026-12-08 vendor setup review at 92f0c31b. Added Copilot CLI and Grok Build, verified HTTP MCP configuration in isolated homes on 2026-12-14. Hosted sign-in remains unverified.
+created: "2026-12-14T12:08:32Z"
 ---
 
 # Use dhnt from your vendor assistant
@@ -53,6 +59,7 @@ and the vendor's own consent screens; you do the rest.
 | Meta AI | hosted custom connector access is on a waitlist | none | none |
 | Muse CLI | local Bashy MCP server | see the terminal setup below | local Bashy tools |
 | OpenCode (free), VS Code Copilot and other agents | agent adds it (one yes) | text | yes |
+| GitHub Copilot CLI and Grok Build | local Bashy MCP or hosted gateway | sign-in unverified | see the terminal setup below |
 | ZCode CLI | local Bashy MCP server | see the terminal setup below | local Bashy tools |
 
 "Inline view" means today appears in the conversation as one interactive
@@ -144,6 +151,24 @@ can connect to a local Bashy MCP server.
 [terminal setup](https://github.com/qiangli/bashy#for-agents-set-up-and-stay)
 with `NAME=muse`. Open a fresh session for the first MCP call.
 
+## GitHub Copilot CLI and Grok Build
+
+**For you.** Open GitHub Copilot CLI with `bashy copilot` or Grok Build
+with `bashy grok`. Ask the assistant to connect to Bashy on this computer
+or to the hosted dhnt gateway. Choose one route and approve the setup.
+
+**For the agent.** For local access, run `bashy install-agent copilot --mcp`
+or `bashy install-agent grok --mcp` with the person's permission. Open a
+fresh session and check that `kb_search` is available.
+
+For hosted access with the vendor CLI on PATH, run
+`bashy connect --gateway copilot --cli` or `bashy connect --gateway grok --cli`.
+Let the person confirm the endpoint and complete the vendor's sign-in.
+Verify the connection with a read-only call before reporting success.
+
+Grok web uses a separate connector. Use `bashy connect --gateway grok --guide`
+for the browser steps. A server on localhost is unreachable from Grok web.
+
 ## ZCode CLI
 
 **For the agent.** Follow the
@@ -153,8 +178,8 @@ with `NAME=zcode`. Open a fresh session for the first MCP call.
 ## OpenCode (free) and other agents
 
 **For you.** No assistant or subscription? Install bashy and run
-`bashy opencode --model big-pickle`: a free agent, no sign-in. VS Code Copilot,
-Cursor and other agents that take an MCP server work the same way.
+`bashy opencode --model big-pickle`: a free agent, no sign-in. VS Code Copilot
+and other agents that take an MCP server work the same way.
 
 **For the agent.** In OpenCode, follow the
 [terminal setup](https://github.com/qiangli/bashy#for-agents-set-up-and-stay)

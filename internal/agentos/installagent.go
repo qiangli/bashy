@@ -97,6 +97,8 @@ agents:
   agy        Antigravity   PATH shim dir (~/.bashy/shims), AGENT=agy marker
   muse       Muse          PATH shim dir (~/.bashy/shims), AGENT=muse marker
   codex      Codex CLI     login shell via chsh (reads /etc/passwd; invasive)
+  copilot    GitHub Copilot CLI   defaults to --all (MCP, inbox hooks and skill)
+  grok       Grok Build           defaults to --all (MCP, inbox hook and skill)
   zcode      Z.ai Code     defaults to --all: skill ~/.zcode/skills/bashy, bashy block in ~/.zcode/AGENTS.md,
                            MCP mcp.servers.bashy in ~/.zcode/cli/config.json (its Bash
                            tool runs $SHELL, which bashy launchers set: no shell setting)
@@ -106,7 +108,8 @@ offers a command hook (claude: SessionStart + UserPromptSubmit in settings.json;
 codex: SessionStart + UserPromptSubmit inline hooks in config.toml; agy:
 SessionStart + PreInvocation in hooks.json using --format inject-steps; muse:
 SessionStart + UserPromptSubmit in muse/settings.json, or .muse/hooks.json with
---project). opencode has no turn-boundary command hook in opencode.json
+--project; copilot: sessionStart + userPromptSubmitted in hooks/bashy-inbox.json;
+grok: PreToolUse in hooks/bashy-inbox.json). opencode has no turn-boundary command hook in opencode.json
 (AGENTS.md loads once at session start; plugins run in the shared background
 server), so its fallback is the stderr unread hint on the next bashy command and
 reading the message at the tool's next bashy inbox. The hook runs bashy
@@ -121,7 +124,8 @@ they first run; approve them there (or run that session with
 the claude CLI "mcp add" command; codex: ~/.codex/config.toml mcp_servers;
 opencode: opencode.json "mcp"; agy: ~/.gemini/config/mcp_config.json
 mcpServers; muse: muse/settings.json under the config home, mcpServers;
-zcode: ~/.zcode/cli/config.json mcp.servers).
+zcode: ~/.zcode/cli/config.json mcp.servers; copilot: ~/.copilot/mcp-config.json;
+grok: ~/.grok/config.toml mcp_servers).
 For zcode, user-level --all also updates the legacy provider setup in Bashy's
 tool catalog so the selected model and its stored key reach the pinned CLI.
 --all wires every part the agent supports (shell, local MCP server, inbox
@@ -366,7 +370,7 @@ func agentInstallers(yes bool) map[string]agentInstaller {
 }
 
 // knownAgentsHint names the agents install-agent wires, for error hints.
-const knownAgentsHint = "claude opencode codex agy muse zcode"
+const knownAgentsHint = "claude opencode codex agy muse zcode copilot grok"
 
 // --- claude ---------------------------------------------------------------
 
@@ -1067,6 +1071,8 @@ func mcpWriters() map[string]mcpWriter {
 		"antigravity": agyMCPWriter(),
 		"muse":        museMCPWriter(),
 		"zcode":       zcodeMCPWriter(),
+		"copilot":     copilotMCPWriter(),
+		"grok":        tomlMCPWriter("grok", grokMCPConfigPath, "", false),
 	}
 }
 
@@ -1281,8 +1287,8 @@ func unquoteTOMLString(v string) string {
 	return strings.Trim(v, `"'`)
 }
 
-func codexMCPCheck(_ bool) (bool, bool) {
-	data, err := os.ReadFile(codexMCPConfigPath())
+func tomlMCPCheck(path string) (bool, bool) {
+	data, err := os.ReadFile(path)
 	if err != nil {
 		return false, false
 	}
@@ -1295,7 +1301,7 @@ func codexMCPCheck(_ bool) (bool, bool) {
 		if isBashyGatewayEntry(name, entry) {
 			remote = true
 		}
-		if name != mcpServerName {
+		if name != mcpServerName || kv["enabled"] == "false" {
 			continue
 		}
 		cmd := unquoteTOMLString(kv["command"])
@@ -1319,9 +1325,10 @@ func codexMCPCheck(_ bool) (bool, bool) {
 }
 
 func codexMCPWriter() mcpWriter {
-	w := codexMCPWriterWithReview("", true)
+	path := func(bool) string { return codexMCPConfigPath() }
+	w := tomlMCPWriter("codex", path, "", true)
 	w.approvalUser = func(user string, allowUpgrade bool) (mcpWriter, func() error) {
-		review := codexMCPWriterWithReview(user, allowUpgrade)
+		review := tomlMCPWriter("codex", path, user, allowUpgrade)
 		return review, func() error {
 			return preflightCodexMCPReview(review.entry(false), user, allowUpgrade)
 		}
@@ -1329,15 +1336,15 @@ func codexMCPWriter() mcpWriter {
 	return w
 }
 
-func codexMCPWriterWithReview(reviewUser string, allowUpgrade bool) mcpWriter {
+func tomlMCPWriter(name string, pathFn func(bool) string, reviewUser string, allowUpgrade bool) mcpWriter {
 	entry := func() string {
 		return strings.Replace(codexMCPEntry(), codexMCPArgsLine(""), codexMCPArgsLine(reviewUser), 1)
 	}
 	return mcpWriter{
-		check: codexMCPCheck,
+		check: func(project bool) (bool, bool) { return tomlMCPCheck(pathFn(project)) },
 		entry: func(_ bool) string { return entry() },
-		install: func(_ bool) (string, error) {
-			path := codexMCPConfigPath()
+		install: func(project bool) (string, error) {
+			path := pathFn(project)
 			data, err := os.ReadFile(path)
 			if err != nil && !os.IsNotExist(err) {
 				return "", err
@@ -1351,11 +1358,11 @@ func codexMCPWriterWithReview(reviewUser string, allowUpgrade bool) mcpWriter {
 					return "", err
 				}
 				if out == string(data) {
-					return fmt.Sprintf("codex: app approval review already configured in %s", path), nil
+					return fmt.Sprintf("%s: app approval review already configured in %s", name, path), nil
 				}
 				report = "configured trusted app approval review in"
 			case hasTOMLSection(data, "mcp_servers.bashy"):
-				return fmt.Sprintf("codex: [mcp_servers.bashy] already present in %s", path), nil
+				return fmt.Sprintf("%s: [mcp_servers.bashy] already present in %s", name, path), nil
 			case strings.TrimSpace(string(data)) == "":
 				out = entry()
 			default:
@@ -1364,19 +1371,19 @@ func codexMCPWriterWithReview(reviewUser string, allowUpgrade bool) mcpWriter {
 			if err := writeFileAtomic(path, []byte(out)); err != nil {
 				return "", err
 			}
-			return fmt.Sprintf("codex: %s %s", report, path), nil
+			return fmt.Sprintf("%s: %s %s", name, report, path), nil
 		},
-		uninstall: func(_ bool) (string, error) {
-			path := codexMCPConfigPath()
+		uninstall: func(project bool) (string, error) {
+			path := pathFn(project)
 			data, err := os.ReadFile(path)
 			if err != nil {
 				if os.IsNotExist(err) {
-					return fmt.Sprintf("codex: no [mcp_servers.bashy] entry in %s (nothing to remove)", path), nil
+					return fmt.Sprintf("%s: no [mcp_servers.bashy] entry in %s (nothing to remove)", name, path), nil
 				}
 				return "", err
 			}
 			if !hasTOMLSection(data, "mcp_servers.bashy") {
-				return fmt.Sprintf("codex: no [mcp_servers.bashy] entry in %s (nothing to remove)", path), nil
+				return fmt.Sprintf("%s: no [mcp_servers.bashy] entry in %s (nothing to remove)", name, path), nil
 			}
 			lines := strings.Split(string(data), "\n")
 			header := -1
@@ -1408,7 +1415,7 @@ func codexMCPWriterWithReview(reviewUser string, allowUpgrade bool) mcpWriter {
 			if err := writeFileAtomic(path, []byte(out)); err != nil {
 				return "", err
 			}
-			return fmt.Sprintf("codex: removed [mcp_servers.bashy] from %s", path), nil
+			return fmt.Sprintf("%s: removed [mcp_servers.bashy] from %s", name, path), nil
 		},
 	}
 }
@@ -1677,6 +1684,8 @@ func hookWriters() map[string]hookWriter {
 		"agy":         agyHookWriter("agy"),
 		"antigravity": agyHookWriter("antigravity"),
 		"muse":        museHookWriter(),
+		"copilot":     vendorInboxHookWriter("copilot"),
+		"grok":        vendorInboxHookWriter("grok"),
 	}
 }
 
@@ -2275,6 +2284,18 @@ func agySkillRoot(project bool) string {
 }
 
 var agentAllSpecs = map[string]agentAllSpec{
+	"copilot": {
+		Parts: []installAgentPart{partMCP, partHooks, partSkill}, AllByDefault: true,
+		HookKind:  "sessionStart + userPromptSubmitted command hooks (hooks/bashy-inbox.json)",
+		SkillRoot: func(project bool) string { return filepath.Join(copilotDir(project), "skills") },
+		Detect:    func() bool { return vendorCLIInstalled("copilot") },
+	},
+	"grok": {
+		Parts: []installAgentPart{partMCP, partHooks, partSkill}, AllByDefault: true,
+		HookKind:  "PreToolUse command hook (hooks/bashy-inbox.json)",
+		SkillRoot: func(project bool) string { return filepath.Join(grokDir(project), "skills") },
+		Detect:    func() bool { return vendorCLIInstalled("grok") },
+	},
 	"claude": {
 		Parts:    []installAgentPart{partShell, partMCP, partHooks, partSkill},
 		HookKind: "SessionStart + UserPromptSubmit command hook (settings.json)",
@@ -2720,7 +2741,7 @@ const installAgentSchemaVersion = "bashy-install-agent-v1"
 
 // installAgentOrder is the status view's row order: the E2E-verified
 // writers first, then the shim-based agents, then the invasive one.
-var installAgentOrder = []string{"claude", "opencode", "agy", "muse", "codex", "zcode"}
+var installAgentOrder = []string{"claude", "opencode", "agy", "muse", "codex", "zcode", "copilot", "grok"}
 
 // installAgentRow is one tool in the status view. Wired keeps its first
 // meaning, the shell part only; Parts and Connected say the rest, because a
