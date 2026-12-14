@@ -44,7 +44,7 @@ var (
 		{Name: "tool-upgrade", Interval: 24 * time.Hour, Timeout: 30 * time.Minute, Effects: []string{atlas.EffRead, atlas.EffWrite, atlas.EffNet}},
 		// Samples the watched resources; a critical alarm the reclamation
 		// pass does not clear goes to `bashy fix` (steward_resource_alarm.go).
-		{Name: "resource-alarm", Interval: resourceAlarmInterval, Timeout: 30 * time.Minute, Effects: []string{atlas.EffRead, atlas.EffWrite}},
+		{Name: "resource-alarm", Interval: resourceAlarmInterval, Timeout: 30 * time.Minute, Effects: []string{atlas.EffRead, atlas.EffWrite, atlas.EffNet}},
 	}
 	executeStewardDuty = runStewardDuty
 )

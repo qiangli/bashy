@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/qiangli/yoke/pkg/chat"
 	"github.com/qiangli/yoke/pkg/resources"
 )
 
@@ -127,12 +128,12 @@ func stewardResourceAlarm(ctx context.Context, errW io.Writer, d resourceAlarmDe
 		d.observe(ctx, "resources", "usage", "--json"),
 		resourceAlarmInterval, d.observe(ctx, "otel", "failed", "--since", resourceAlarmInterval.String()))
 	if strings.EqualFold(os.Getenv("BASHY_FIX"), "off") {
-		fmt.Fprintf(errW, "steward: resource-alarm: BASHY_FIX=off, no repair started. Hand it off with bashy fix --file - and this evidence:\n%s\n", evidence)
+		fmt.Fprintf(errW, "steward: resource-alarm: BASHY_FIX=off, no repair started. Hand it off with bashy fix --file - and this evidence:\n%s\n", chat.SanitizeFixEvidence(evidence))
 		return 0
 	}
 	fmt.Fprintln(errW, "steward: resource-alarm: requesting a repair with bashy fix --file -")
 	if err := d.fix(ctx, evidence); err != nil {
-		fmt.Fprintf(errW, "steward: resource-alarm: repair failed: %v; retry with bashy fix --file - and this evidence:\n%s\n", err, evidence)
+		fmt.Fprintf(errW, "steward: resource-alarm: repair failed: %v; retry with bashy fix --file - and this evidence:\n%s\n", err, chat.SanitizeFixEvidence(evidence))
 		return 1
 	}
 	return 0
