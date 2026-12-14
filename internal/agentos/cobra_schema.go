@@ -145,6 +145,8 @@ func cobraVerb(name string) *cobra.Command {
 		return judge.NewJudgeCmd()
 	case "gate":
 		return gate.NewGateCmd()
+	case "fix":
+		return newFixCmd()
 	case "chat":
 		return newBashyChatCmd()
 	case "coach":

@@ -576,6 +576,7 @@ func containsString(items []string, want string) bool {
 // verbSynopsis describes the front-door verb shims (the coreutils tools carry
 // their own Synopsis; builtins are standard). Brand-neutral, one line each.
 var verbSynopsis = map[string]string{
+	"fix":           "delegate diagnosis and repair of a failed session or recorded incident",
 	"transcribe":    "transcribe one media file or URL through a registered Bash# pipeline unit",
 	"providers":     "list or select service providers for a role (oss, vendor, browser, api)",
 	"install-agent": "configure a coding agent to use bashy as its shell or MCP server",
