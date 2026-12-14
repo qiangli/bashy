@@ -41,7 +41,8 @@ var defaultUIPushViews = []uiPushView{
 	{"sprint-done", uiRequest{tool: "sprint", args: []string{"board", "--brief", "--column", "done"}, surface: "web"},
 		&mcpcard.ViewShape{Title: new("Done sprints"), Hide: []string{"id", "uuid", "epic", "owner", "primary_goal", "column"}}},
 	{"sprint", uiRequest{tool: "sprint", args: []string{"board", "--brief", "--column", "doing,backlog"}, surface: "web"},
-		&mcpcard.ViewShape{Title: new("Sprints"), Hide: []string{"uuid"}}},
+		// Title first, then state and the brief: a board reads as titles.
+		&mcpcard.ViewShape{Title: new("Sprints"), Hide: []string{"uuid", "seq"}, Order: []string{"title", "column", "state", "priority", "brief"}}},
 	{"meet", uiRequest{tool: "meet", args: []string{"list", "--status", "open"}, surface: "web"},
 		&mcpcard.ViewShape{Title: new("Open rooms")}},
 	{"shape", uiRequest{tool: "shape", args: []string{"status", "--all"}, surface: "web"},
