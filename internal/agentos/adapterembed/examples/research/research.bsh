@@ -81,6 +81,9 @@ the workflow example. Verification:
 
 set -eu
 runtime=${BASHY_SELF:-$BASH}
+# A registered command runs this file directly (no BASHY_SCRIPT_PATH):
+# tell the program where it lives so it finds interests.yaml beside it.
+export RESEARCH_SCRIPT_PATH="${BASH_SOURCE[0]:-$0}"
 exec python3 - "${RESEARCH_BASHY_BIN:-$runtime}" "$@" <<'PYTHON'
 import argparse
 import hashlib
@@ -125,10 +128,18 @@ def load_interests(target):
     env_file = os.environ.get("RESEARCH_INTERESTS_FILE")
     if env_file:
         cands.append(env_file)
-    script = os.environ.get("BASHY_SCRIPT_PATH", "")
-    if script:
-        cands.append(os.path.join(os.path.dirname(script), "interests.yaml"))
+    for script in (os.environ.get("BASHY_SCRIPT_PATH", ""), os.environ.get("RESEARCH_SCRIPT_PATH", "")):
+        if script:
+            cands.append(os.path.join(os.path.dirname(script), "interests.yaml"))
     cands += ["examples/research/interests.yaml", "interests.yaml"]
+    # Run as an embedded adapter from any directory: fall back to the bashy
+    # source checkout, as examples/apps does for its data files.
+    try:
+        root = call([bashy, "src", "path", "bashy"]).strip()
+        if root:
+            cands.append(os.path.join(root, "examples", "research", "interests.yaml"))
+    except (ValueError, OSError, subprocess.TimeoutExpired):
+        pass
     text = None
     for path in cands:
         try:
@@ -138,7 +149,8 @@ def load_interests(target):
         except OSError:
             continue
     if text is None:
-        raise ValueError("interests file not found (set RESEARCH_INTERESTS_FILE)")
+        raise ValueError("interests file not found; tried " + ", ".join(cands) +
+                         ". Fix: set RESEARCH_INTERESTS_FILE to a target interests YAML, or run `bashy src fetch bashy`")
     targets, cur_target, cur_key = {}, None, None
     for raw in text.splitlines():
         line = raw.split("#", 1)[0].rstrip()

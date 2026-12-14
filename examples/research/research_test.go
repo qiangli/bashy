@@ -330,6 +330,10 @@ print('<?xml version="1.0" encoding="UTF-8"?><feed xmlns="http://www.w3.org/2005
 	return dir
 }
 
+// ideasExplicitInterests passes the interests file by env; a registered
+// command passes nothing, so the script must find the file beside itself.
+var ideasExplicitInterests = true
+
 func ideasRun(t *testing.T, dir, mode string, args ...string) (string, error) {
 	t.Helper()
 	bin := os.Getenv("RESEARCH_TEST_BASHY")
@@ -352,11 +356,19 @@ func ideasRun(t *testing.T, dir, mode string, args ...string) (string, error) {
 	defer cancel()
 	cmd := exec.CommandContext(ctx, bin, append([]string{"--bashsharp", script}, args...)...)
 	cmd.Dir = dir
-	cmd.Env = append(os.Environ(),
+	var env []string
+	for _, kv := range os.Environ() {
+		if !strings.HasPrefix(kv, "BASHY_SCRIPT_PATH=") && !strings.HasPrefix(kv, "RESEARCH_INTERESTS_FILE=") {
+			env = append(env, kv)
+		}
+	}
+	if ideasExplicitInterests {
+		env = append(env, "RESEARCH_INTERESTS_FILE="+interests)
+	}
+	cmd.Env = append(env,
 		"RESEARCH_BASHY_BIN="+filepath.Join(dir, "fake-bashy"),
 		"RESEARCH_GH_BIN="+filepath.Join(dir, "fake-gh"),
 		"RESEARCH_CURL_BIN="+filepath.Join(dir, "fake-curl"),
-		"RESEARCH_INTERESTS_FILE="+interests,
 		"RESEARCH_ARXIV_MIN_INTERVAL_S=0",
 		"BASHY_HINTS=off",
 		"FIXTURE="+dir, "MODE="+mode)
@@ -556,5 +568,21 @@ func TestIdeasDryRunFilesNothing(t *testing.T) {
 		if td.Kind == "idea" {
 			t.Fatalf("dry-run stored an idea: %+v", td)
 		}
+	}
+}
+
+// TestIdeasFindsInterestsBesideScript runs the script the way a registered
+// `bashy research` command does: from another directory, with neither
+// BASHY_SCRIPT_PATH nor RESEARCH_INTERESTS_FILE set.
+func TestIdeasFindsInterestsBesideScript(t *testing.T) {
+	ideasExplicitInterests = false
+	t.Cleanup(func() { ideasExplicitInterests = true })
+	dir := ideasSetup(t)
+	out, err := ideasRun(t, dir, "ideas", "ideas", "--max", "5", "--dry-run", "--json")
+	if err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	if strings.Contains(out, "interests file not found") {
+		t.Fatalf("script did not find interests.yaml beside itself: %s", out)
 	}
 }
