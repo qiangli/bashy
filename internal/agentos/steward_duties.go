@@ -42,6 +42,9 @@ var (
 		// temp folder (temp_prune.go); report: `bashy resource temp`.
 		{Name: "temp-prune", Interval: time.Hour, Timeout: 10 * time.Minute, Effects: []string{atlas.EffRead, atlas.EffWrite}},
 		{Name: "tool-upgrade", Interval: 24 * time.Hour, Timeout: 30 * time.Minute, Effects: []string{atlas.EffRead, atlas.EffWrite, atlas.EffNet}},
+		// Samples the watched resources; a critical alarm the reclamation
+		// pass does not clear goes to `bashy fix` (steward_resource_alarm.go).
+		{Name: "resource-alarm", Interval: resourceAlarmInterval, Timeout: 30 * time.Minute, Effects: []string{atlas.EffRead, atlas.EffWrite}},
 	}
 	executeStewardDuty = runStewardDuty
 )
@@ -120,6 +123,8 @@ func watchStewardDuties(ctx context.Context, errW io.Writer, duties []stewardDut
 			return stewardTempPrune(ctx, errW)
 		case "tool-upgrade":
 			return stewardToolUpgrade(ctx, errW)
+		case "resource-alarm":
+			return stewardResourceAlarm(ctx, errW, liveResourceAlarmDeps(errW))
 		default:
 			return executeStewardDuty(ctx, duty)
 		}
