@@ -199,7 +199,7 @@ exit: 1
 set -eu
 export BASHY_HINTS=off
 PROG=workflow
-STARTERS="default group-shaping meeting hand-off share-and-shape auto-issue-resolution build-release-install video-production"
+STARTERS="default group-shaping meeting hand-off share-and-shape auto-issue-resolution build-release-install plan-work-review video-production"
 
 usage() {
     echo "Usage: bashy $PROG list | show NAME | init [NAME] [--force] | check NAME [--candidate ID] | wish NAME TEXT | candidates NAME | approve NAME ID | undo NAME | link NAME ROLE WHO | unlink NAME ROLE WHO | chain NAME | start NAME [--id RUN] | run NAME [--id RUN] | charge RUN UNIT=AMOUNT... | finish RUN [ok|failed] | overdue [--escalate] [--json] | costs [init|show|check] | meeting NAME PERSON ROOM EVENT TEXT | meeting-send NAME PERSON ROOM EVENT | --skill" >&2
@@ -352,6 +352,25 @@ steps:
   - {id: decide, actor: release, via: bashy approve, does: approve what an owner rule grants, expect: approved at once under the default rule and the owner told with the undo command; otherwise one go/no-go to the owner, escalate: a rule with allow owner, no matching rule, or any non-delegable tag (deploy, security, credentials, money, delete, access)}
   - {id: install, actor: builder, via: bashy tool upgrade NAME, does: install the approved version and run its live check, expect: the new version answers; a failed check restores the previous version}
   - {id: record, actor: builder, via: bashy feedback, does: file what changed so the shipped baseline follows, expect: one record with the tool and both versions}
+YAML
+    plan-work-review) cat <<'YAML' ;;
+name: plan-work-review
+summary: A reviewer trims the plan and checks the result while a worker conducts the sprint in a group or circle.
+minimum: one person and one assistant linked to both roles as distinct seats
+budget: {time: 1h}
+overdue: escalate to O only for a go/no-go decision
+proven_by: [TestPlanWorkReviewOneTool, TestSprintReviewLoop]
+roles: {owner: O decides go/no-go, reviewer: A plans and reviews, worker: C conducts}
+links:
+  - {role: worker, agent: worker}
+  - {role: reviewer, agent: reviewer}
+  - {role: owner, agent: owner, holders: [owner]}
+steps:
+  - {id: plan-review, actor: reviewer, via: bashy sprint show N, does: trim the plan and estimate the work and review, expect: scoped plan and go/no-go from O when needed}
+  - {id: handoff, actor: reviewer, via: bashy sprint handoff N --to WORKER --reviewer REVIEWER -m BRIEF, does: send the plan and check the turn receipt, expect: worker starts or reviewer resolves the delivery}
+  - {id: work, actor: worker, via: bashy sprint submit N STORY -m EVIDENCE, does: take the lease and claim the story then implement and verify it and hand the lease back after submission, expect: reviewer receives the evidence}
+  - {id: result-review, actor: reviewer, via: bashy sprint accept N STORY, does: take the lease and spend minutes checking evidence in proportion to risk then accept and end or request changes, expect: independent result decision}
+  - {id: follow-up, actor: reviewer, via: bashy todo add --no-sprint, does: file remaining work if any, expect: follow-ups recorded and only go/no-go decisions sent to O}
 YAML
     video-production) cat <<'YAML' ;;
 name: video-production

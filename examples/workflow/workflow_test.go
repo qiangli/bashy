@@ -22,7 +22,7 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-var starters = []string{"group-shaping", "meeting", "hand-off", "share-and-shape", "auto-issue-resolution", "build-release-install", "video-production"}
+var starters = []string{"group-shaping", "meeting", "hand-off", "share-and-shape", "auto-issue-resolution", "build-release-install", "plan-work-review", "video-production"}
 
 var (
 	buildOnce sync.Once
@@ -936,5 +936,34 @@ func TestWorkflowAutoActivationFromActiveCopy(t *testing.T) {
 	}
 	if restored, _ := os.ReadFile(active); string(restored) != edited {
 		t.Fatal("undo did not restore the auto active copy")
+	}
+}
+
+func TestPlanWorkReviewOneTool(t *testing.T) {
+	home := t.TempDir()
+	fake := filepath.Join(home, "fake")
+	if err := os.WriteFile(fake, []byte(`#!/bin/sh
+case "$1 $2" in
+"agent show") test "$3" = helper ;;
+"delegate helper") echo "$3" >> "$BASHY_HOME/log"; echo '{}' ;;
+*) exit 2 ;;
+esac
+`), 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"init", "plan-work-review"}, {"link", "plan-work-review", "reviewer", "helper"}, {"link", "plan-work-review", "worker", "helper"}, {"run", "plan-work-review", "--id", "loop"}} {
+		if out, code := runWithEnv(t, home, []string{"WORKFLOW_BASHY_BIN=" + fake}, args...); code != 0 {
+			t.Fatalf("%v: %s", args, out)
+		}
+	}
+	log, err := os.ReadFile(filepath.Join(home, "log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(log)), "\n")
+	for i, want := range []string{"plan-review (actor reviewer)", "handoff (actor reviewer)", "work (actor worker)", "result-review (actor reviewer)", "follow-up (actor reviewer)"} {
+		if len(lines) != 5 || !strings.Contains(lines[i], want) {
+			t.Fatalf("want %s in %s", want, log)
+		}
 	}
 }
