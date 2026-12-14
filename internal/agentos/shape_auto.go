@@ -45,7 +45,17 @@ func addShapeAutoCmd(parent *cobra.Command, o *shapeCLIOptions) {
 					return err
 				}
 				enc := json.NewEncoder(out)
+				counts := map[string]int64{"kept": 0, "retired": 0, "reverted": 0, "revert_ns": 0}
 				for _, d := range log {
+					if d.Source == "genie" {
+						switch d.Result {
+						case "kept", "retired", "reverted":
+							counts[d.Result]++
+						}
+					}
+					if d.RevertNS > 0 {
+						counts["revert_ns"] = d.RevertNS
+					}
 					if o.JSON {
 						if err := enc.Encode(d); err != nil {
 							return err
@@ -54,6 +64,13 @@ func addShapeAutoCmd(parent *cobra.Command, o *shapeCLIOptions) {
 					}
 					fmt.Fprintf(out, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", d.Time.Format("2006-01-02T15:04:05Z07:00"), d.Event, d.Result, d.App, d.Source, d.Ref, d.Detail)
 				}
+				if counts["kept"]+counts["retired"]+counts["reverted"]+counts["revert_ns"] == 0 {
+					return nil
+				}
+				if o.JSON {
+					return enc.Encode(map[string]any{"genie": counts})
+				}
+				fmt.Fprintf(out, "genie kept=%d reverted=%d retired=%d last_revert_ns=%d\n", counts["kept"], counts["reverted"], counts["retired"], counts["revert_ns"])
 				return nil
 			case "off":
 				if err := shapestate.SetAuto(home, false); err != nil {

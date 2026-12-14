@@ -205,6 +205,9 @@ func TestShapeWishSourceFlag(t *testing.T) {
 	if got == nil || got.Source.Kind != "feed" || got.Source.Ref != "abc" {
 		t.Fatalf("mapped request=%+v", got)
 	}
+	if err := run("wish", "today", "hide summaries", "--user", "person", "--source", "genie"); err != nil || got == nil || got.Source.Kind != "genie" {
+		t.Fatalf("genie source %v %+v", err, got)
+	}
 	if err := run("wish", "form", "fix it", "--user", "person"); err != nil || got.Source.Kind != "" {
 		t.Fatalf("no --source: %v %+v", err, got)
 	}

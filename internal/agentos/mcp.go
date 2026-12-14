@@ -336,6 +336,7 @@ func dispatchMCP(args []string) int {
 		return 2
 	}
 	registerMCPCatalog(srv, opts, mcpRing(registry))
+	srv.AddReceivingMiddleware(genieCommandNotice)
 	if appApprovalUser != "" {
 		registerMCPAppReview(srv, appApprovalUser)
 	}

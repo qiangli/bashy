@@ -45,6 +45,7 @@ var (
 		// Samples the watched resources; a critical alarm the reclamation
 		// pass does not clear goes to `bashy fix` (steward_resource_alarm.go).
 		{Name: "resource-alarm", Interval: resourceAlarmInterval, Timeout: 30 * time.Minute, Effects: []string{atlas.EffRead, atlas.EffWrite, atlas.EffNet}},
+		genieDuty,
 	}
 	executeStewardDuty = runStewardDuty
 )
@@ -125,6 +126,8 @@ func watchStewardDuties(ctx context.Context, errW io.Writer, duties []stewardDut
 			return stewardToolUpgrade(ctx, errW)
 		case "resource-alarm":
 			return stewardResourceAlarm(ctx, errW, liveResourceAlarmDeps(errW))
+		case "genie":
+			return stewardGenie(ctx, errW)
 		default:
 			return executeStewardDuty(ctx, duty)
 		}

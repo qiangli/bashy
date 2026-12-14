@@ -116,6 +116,20 @@ Windows does not support. See [job carriers](docs/job-carrier.md).
 | **cluster** | Kubernetes on those same machines | `bashy kubectl`, `helm` |
 | **cloud** | hosted providers | `bashy aws`, `gcloud`, `doctl` |
 
+**Local shaping and visits.** By default, bashy records the address, title
+and time of pages opened through its browser tools or the connected live
+extension. This visit history stays on this machine. Genie uses repeated
+local activity to adjust an app or create a reading tracker. On first open,
+choose **Keep** or **Put it back**. `bashy shape auto off` stops automatic
+shaping and visit recording. Existing records stay local.
+
+An unused feature retires after five opens. A new app retires after 30 days
+if never opened. Set `BASHY_GENIE_OPENS` or `BASHY_GENIE_DAYS` on the
+steward to change those windows. `bashy shape auto log` reports decisions
+and undo times. Restore can select the last known good version or one of the
+three newest release checkpoints. `BASHY_SHAPE_CHECKPOINTS` can lower that
+limit to one or two.
+
 **What makes shaping safe** ([the eight rules](docs/software-shaping.md#guidelines)), and what agents get along the way:
 
 - **Script = skill.** One file an agent *reads* as instructions and *runs* as automation, so the two never drift apart. This README is one.

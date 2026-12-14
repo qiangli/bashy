@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/qiangli/bashy/internal/agentos/adapterembed"
 	"github.com/qiangli/yoke/pkg/capability"
 	"github.com/qiangli/yoke/pkg/fleet"
 	"github.com/qiangli/yoke/pkg/issue"
@@ -112,6 +113,9 @@ func executeShapeCLI(ctx context.Context, r shapeCLIRequest) (any, error) {
 	if r.Verb == "status" && r.All {
 		return executeShapeStatusAll(ctx, r)
 	}
+	if r.Source.Kind == "genie" && (r.Remote != "" || strings.HasPrefix(r.App, shapeSrcPrefix) || shape.IsBashyTarget(r.App)) {
+		return nil, fmt.Errorf("shape: genie requires a local shaped app; list apps with bashy app list")
+	}
 	if selector, source := strings.CutPrefix(r.App, shapeSrcPrefix); source {
 		return executeShapeSource(ctx, r, selector)
 	}
@@ -164,10 +168,11 @@ func executeShapeCLI(ctx context.Context, r shapeCLIRequest) (any, error) {
 		return nil, lookupErr
 	}
 	opts := shapeServiceOptions(src.Home())
+	opts.GenieTemplates = adapterembed.FS
 	opts.Track = shape.NewTracking(src.Home())
 	opts.Client = r.Client
 	opts.Notify = shapeNotify(app.Name)
-	if r.Verb == "wish" && r.From == "" && strings.TrimSpace(r.Agent) == "" && opts.Delegate == nil {
+	if r.Source.Kind != "genie" && r.Verb == "wish" && r.From == "" && strings.TrimSpace(r.Agent) == "" && opts.Delegate == nil {
 		if pref := preferredShapingAgent(); pref != "" {
 			r.Agent = pref
 		} else {
@@ -269,6 +274,15 @@ func executeShapeCLI(ctx context.Context, r shapeCLIRequest) (any, error) {
 		}
 	}
 	wish := shape.Wish{Source: r.Source, Request: r.Request, Page: r.Page, Element: r.Element, Story: r.Story, Todo: r.Todo, Reproduction: r.Reproduction, Expected: r.Expected, Evidence: r.Evidence}
+	if r.Source.Kind == "genie" {
+		if r.From != "" {
+			if strings.TrimSpace(wish.Request) == "" {
+				wish.Request = "Updated summary settings from a local wish"
+			}
+			return svc.Import(ctx, caller, wish, r.From)
+		}
+		return svc.Wish(ctx, caller, wish)
+	}
 	if r.Verb == "wish" {
 		root, err := shapeTrackingRoot(r.Actor)
 		if err != nil {

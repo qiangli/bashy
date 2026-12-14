@@ -614,11 +614,12 @@ type siteReadPageInput struct {
 	Format    string `json:"format,omitempty" jsonschema:"md (default), html or json"`
 }
 type siteReadPageOutput struct {
-	Path        string `json:"path"`
-	Title       string `json:"title"`
-	Revision    string `json:"revision"`
-	ContentType string `json:"content_type"`
-	Content     string `json:"content"`
+	Notice      *state.Notice `json:"notice,omitempty"`
+	Path        string        `json:"path"`
+	Title       string        `json:"title"`
+	Revision    string        `json:"revision"`
+	ContentType string        `json:"content_type"`
+	Content     string        `json:"content"`
 }
 
 func (s *siteMCP) readPage(_ context.Context, req *mcpsdk.CallToolRequest, in siteReadPageInput) (*mcpsdk.CallToolResult, siteReadPageOutput, error) {
@@ -650,7 +651,17 @@ func (s *siteMCP) readPage(_ context.Context, req *mcpsdk.CallToolRequest, in si
 	if err != nil {
 		return nil, out, err
 	}
-	return nil, siteReadPageOutput{Path: page.Path, Title: page.Title, Revision: page.Revision,
+	var notice *state.Notice
+	if c := s.caller(requestHeader(req)); !s.outpost && s.stamp == "" && s.app != "" && c.Tier == siteTierOwner {
+		if home, e := state.Home(); e == nil {
+			line := c.Principal
+			if strings.EqualFold(line, coopauth.SystemUser()) && siteAppOwner(s.app) == "" && siteHostOwnerLine() != "" {
+				line = siteHostOwnerLine()
+			}
+			notice, _ = state.GenieAccess(home, s.app, line, "open", "")
+		}
+	}
+	return nil, siteReadPageOutput{Notice: notice, Path: page.Path, Title: page.Title, Revision: page.Revision,
 		ContentType: contentType, Content: string(body)}, nil
 }
 

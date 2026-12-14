@@ -13,6 +13,11 @@ made from one with `bashy <starter> source DIR`) against the starter bar of
 the kb runbook `create-a-shapeable-app-from-a-brief`, without starting
 anything. Run it before `bashy conform run`, and after every approved wish.
 
+For a read-only view of existing data, `--data-view` checks the smaller
+contract shared by Today and static reading views. The same data must be
+available via the CLI with JSON output and hence the generic MCP command.
+A full starter with a spec always goes through the normal checks.
+
 It checks:
 - `spec/`: `bashy conform spec check` (CONTRACT.md, features.yaml, dag.md);
 - `starter.yaml` names a `base_contract` that exists;
@@ -32,11 +37,12 @@ with warnings only, 1 with any error, 2 on usage errors. `--json` prints
 ~~~
 set -uo pipefail
 runner=${BASH:-${BASHY_SELF:-bashy}}
-json= dir=
+json= dir= data_view=
 for a in "$@"; do
     case "$a" in
         --json) json=1 ;;
-        -h|--help) printf '%s\n' 'Usage: bashy shape-lint DIR [--json]. Run bashy skill show shape-lint for the checks.'; exit 0 ;;
+        --data-view) data_view=1 ;;
+        -h|--help) printf '%s\n' 'Usage: bashy shape-lint DIR [--json] [--data-view]. Run bashy skill show shape-lint for the checks.'; exit 0 ;;
         -*) printf 'shape-lint: unknown flag %s. Run bashy shape-lint --help.\n' "$a" >&2; exit 2 ;;
         *) [ -z "$dir" ] || { printf 'shape-lint: give one folder. Run bashy shape-lint --help.\n' >&2; exit 2; }; dir=$a ;;
     esac
@@ -45,10 +51,34 @@ done
 dir=${dir%/}
 findings=()
 add() { # severity rule subject message fix
+    if [ -n "$data_view" ] && [ -z "$json" ] && [ "$1" = error ]; then
+        printf '%s: %s. %s\n' "$3" "$4" "$5" >&2
+        exit 1
+    fi
     findings+=("$("$runner" jq -cn --arg s "$1" --arg r "$2" --arg sub "$3" --arg m "$4" --arg f "$5" \
         '{rule: $r, severity: $s, subject: $sub, message: $m, fix: $f}')")
 }
 
+if [ -n "$data_view" ] && [ ! -d "$dir/spec" ]; then
+    [ -s "$dir/contract.bsh" ] && [ -d "$dir/checks" ] &&
+        [ -s "$dir/shaped.json" ] && grep -q '{' "$dir/shaped.json" ||
+        add error spec contract.bsh "missing check contract or invalid manifest" "Restore the app's checked data view and shaped.json."
+    if [ -s "$dir/cmd/server/view.json" ]; then
+        main=$dir/cmd/server/main.go
+        [ -s "$dir/go.mod" ] && [ -s "$dir/checks/go.bsh" ] &&
+            grep -qE '"show_summaries"[[:space:]]*:[[:space:]]*(true|false)' "$dir/cmd/server/view.json" &&
+            grep -qF '"GET /data.json"' "$main" && grep -qF '"today", "--json"' "$main" &&
+            grep -qF 'show_summaries' "$dir/cmd/server/index.html" ||
+            add error verbs cmd/server "missing checked view or Today data command" "Serve the data from bashy today --json and provide the view preference."
+    else
+        cli=
+        for file in "$dir"/*.bsh; do
+            [ -s "$file" ] && grep -qE 'Usage:.*--json' "$file" && cli=1
+        done
+        [ -n "$cli" ] && [ -s "$dir/public/index.html" ] ||
+            add error verbs public/index.html "missing reading view or CLI" "Provide an app skill-script with a Usage line and --json data output."
+    fi
+else
 # spec folder
 if [ -d "$dir/spec" ]; then
     if out=$("$runner" conform spec check "$dir/spec" 2>&1); then
@@ -132,6 +162,8 @@ if [ -f "$dir/go.mod" ]; then
     fi
 else
     add error pins go.mod "no go.mod" "Add go.mod (GOWORK=off go mod init example.com/APP in $dir); every package the app uses is pinned there."
+fi
+
 fi
 
 errors=0

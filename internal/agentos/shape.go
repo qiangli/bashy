@@ -121,7 +121,7 @@ func bashyShapeCmd() *cobra.Command {
 			sub.Flags().StringVar(&from, "from", "", "import a hand-made workspace into an isolated candidate")
 			sub.Flags().StringVar(&story, "story", "", "link an existing story")
 			sub.Flags().StringVar(&todo, "todo", "", "link an existing todo")
-			sub.Flags().StringVar(&source, "source", "", "what triggered the wish, as KIND:REF (human, incident, feed, schedule); feed and schedule obey `shape auto` (local only)")
+			sub.Flags().StringVar(&source, "source", "", "what triggered the wish, as KIND:REF (human, incident, feed, schedule, genie); unattended sources obey `shape auto` (local only)")
 			sub.Flags().StringVar(&page, "page", "", "request's app page context")
 			sub.Flags().StringVar(&element, "element", "", "request's element context")
 			sub.Flags().StringVar(&reproduction, "reproduction", "", "defect report: how to reproduce")
@@ -256,6 +256,7 @@ func bashyShapeCmd() *cobra.Command {
 	}
 	addShapePromotionCmds(cmd, &o)
 	addShapeScopeCmd(cmd, &o)
+	cmd.AddCommand(readingCommand(&o))
 	addShapeAutoCmd(cmd, &o)
 	addShapeAutonomyCmd(cmd, &o)
 	addShapePageCmds(cmd, &o)
