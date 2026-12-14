@@ -1712,6 +1712,8 @@ github.com/qiangli/ycode v0.3.1-dev.0.20261214150414-a8ebc1385c38 h1:nQmXHC+mlZZ
 github.com/qiangli/ycode v0.3.1-dev.0.20261214150414-a8ebc1385c38/go.mod h1:OYt4ltXR0APiLthvu4aJSRvhGsL63wIvXvlBsHHD6/4=
 github.com/qiangli/ycode v0.3.1-dev.0.20261214172259-fe2a4ca9da5a h1:iGD8eAaq5cK7kP3HemfgG0Fh6jyiopJPG6tHHtI7WlQ=
 github.com/qiangli/ycode v0.3.1-dev.0.20261214172259-fe2a4ca9da5a/go.mod h1:HL9rLNlQXI9Mm9Wo+wTXrQ+KbxZxHaR/ihPbonupAok=
+github.com/qiangli/ycode v0.3.1-dev.0.20261214182947-15dd016e3ad7 h1:cTr5vuB7l1bH9GQmoFsEiqbPzOFsEP9ynLDqrzgO/ZA=
+github.com/qiangli/ycode v0.3.1-dev.0.20261214182947-15dd016e3ad7/go.mod h1:0rYz0z4EBI0h9q1p7irV+litogmUNFPIXlC0H62TSQ8=
 github.com/qiangli/ycode/examples/genie v0.0.0-20261214010808-e3227bb2a09e h1:tdILcdAfzM8rgWuK5yfRuv28M1lymdzqNMlU2bz3nPA=
 github.com/qiangli/ycode/examples/genie v0.0.0-20261214010808-e3227bb2a09e/go.mod h1:FpFV+ZVJLqSDML2lc9+FRikt+/nNGn5zWviQ1/rZNKA=
 github.com/qiangli/ycode/examples/genie v0.0.0-20261214043403-ee329c66c71e h1:KlEESikakn8cRpdXnfTJR12dtyxHZEO1S5jaK/Tx62E=
@@ -1730,6 +1732,8 @@ github.com/qiangli/ycode/examples/genie v0.0.0-20261214150414-a8ebc1385c38 h1:6T
 github.com/qiangli/ycode/examples/genie v0.0.0-20261214150414-a8ebc1385c38/go.mod h1:FpFV+ZVJLqSDML2lc9+FRikt+/nNGn5zWviQ1/rZNKA=
 github.com/qiangli/ycode/examples/genie v0.0.0-20261214172259-fe2a4ca9da5a h1:UaUfHgkhNlXH6E9OWyCPLOdF1brwiADlQMlMFXHLuW0=
 github.com/qiangli/ycode/examples/genie v0.0.0-20261214172259-fe2a4ca9da5a/go.mod h1:FpFV+ZVJLqSDML2lc9+FRikt+/nNGn5zWviQ1/rZNKA=
+github.com/qiangli/ycode/examples/genie v0.0.0-20261214182947-15dd016e3ad7 h1:/c6493beWtQozI+HY7beWM7KfdzJCNShzvac93vMUyA=
+github.com/qiangli/ycode/examples/genie v0.0.0-20261214182947-15dd016e3ad7/go.mod h1:FpFV+ZVJLqSDML2lc9+FRikt+/nNGn5zWviQ1/rZNKA=
 github.com/qiangli/yoke v0.0.0-20261213115725-4832b2efa790 h1:Ac9xZ/xxFV8thezKQJIlUnUkmgoyJeHTHievadvZiKY=
 github.com/qiangli/yoke v0.0.0-20261213115725-4832b2efa790/go.mod h1:UzQYbNaLDMVJFiiRlpMWnluIc6Rpl+W1X7t29+yGV7Y=
 github.com/qiangli/yoke v0.0.0-20261213133135-37724619ab7b h1:ViFfRfn3P2xByBFfFq7Mva3aJ1HIIzvKuuudnvp3VdM=
