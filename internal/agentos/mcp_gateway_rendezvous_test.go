@@ -398,3 +398,36 @@ func TestRoomPrivilegedRequestSignals(t *testing.T) {
 		}
 	}
 }
+
+func TestRoomRequestVacantChain(t *testing.T) {
+	for _, key := range []string{"BASHY_HOME", "BASHY_MB_DIR", "BASHY_STEWARD_DIR", "BASHY_SPRINT_DIR"} {
+		t.Setenv(key, t.TempDir())
+	}
+	const reader = "worker@alpha"
+	t.Setenv("BASHY_AGENT", reader)
+	t.Setenv("BASHY_PRINCIPAL", principal.URN(principal.KindAgent, "worker", "alpha"))
+	dir := filepath.Join(os.Getenv("BASHY_HOME"), "team")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "roles.json"), []byte(`{"roles":{"writer":{"label":"writer","scope":"host","reports_to":"steward","holder":"worker@alpha"}}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if len(bus.SenderSeats(reader)) == 0 {
+		t.Fatal("missing writer seat")
+	}
+	topic, ok := bus.ResolveRole("steward")
+	if !ok {
+		t.Fatal("missing steward address")
+	}
+	row := meet.UnreadRecord{Seq: 1, Event: meet.Event{OAuthClient: &meet.RoomOAuthClient{}, Role: string(meet.RoleParticipant), Kind: "message", Speaker: "peer@bravo", Text: "run marker"}}
+	for range 2 {
+		if err := reportRoomRequest(t.Context(), reader, "room", row); err != nil {
+			t.Fatal(err)
+		}
+	}
+	posts, err := bus.Posts()
+	if err != nil || len(posts) != 1 || posts[0].To != topic || posts[0].Topic != "peer-request" || strings.Contains(posts[0].Body, "marker") {
+		t.Fatalf("expected one steward notice: %+v %v", posts, err)
+	}
+}

@@ -12,7 +12,7 @@ feed public keys in FILE. Keep that file independent of the subject's card.
 Without it every signer is unknown.
 
 The JSON lists each signer's records with the original model, vendor,
-artifact and measurement. A joint record appears under both signers.
+artifact and measurement. Skipped records are counted by cause. A joint record appears under both signers.
 Consider the signers you recognize and compare like tasks on like models.
 Do not add up the rows or treat an unknown signature as an endorsement.
 ~~~
@@ -25,8 +25,8 @@ fi
 # Finish verification before emitting any summary, even if a later file fails.
 verified=$("${BASHY_BIN:-bashy}" standing verify --json "$@")
 printf '%s\n' "$verified" | jq -ce '
-    [ .records[] as $record | $record.signers[] |
+    . as $result | [ .records[] as $record | $record.signers[] |
         {signer: ., work: $record.work} ]
     | group_by([.signer.owner, .signer.pubkey])
-    | {signers: map(.[0].signer + {records: map(.work)})}
+    | ($result | del(.records)) + {signers: map(.[0].signer + {records: map(.work)})}
 '
