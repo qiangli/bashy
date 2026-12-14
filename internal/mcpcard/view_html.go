@@ -59,7 +59,7 @@ var viewPage = template.Must(template.New("view").Parse(`<!doctype html>
 </table>
 </div>{{end}}
 {{else if eq .Type "list"}}<ul>{{range .Items}}<li>{{.}}</li>{{end}}</ul>
-{{else if eq .Type "text"}}<pre>{{.Text}}</pre>
+{{else if eq .Type "text" "gauge"}}<pre>{{.Text}}</pre>
 {{else if eq .Type "diff"}}<pre>{{.Diff}}</pre>
 {{else if eq .Type "actions"}}<ul>{{range .Actions}}<li>{{.Label}} <code>{{.Command}}</code></li>{{end}}</ul>
 {{end}}{{end}}{{end}}`))

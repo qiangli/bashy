@@ -59,6 +59,7 @@ function blocks(node, entries) {
         for (const item of block.items || []) add(list, 'li', item);
         break;
       }
+      case 'gauge':
       case 'text': add(node, 'pre', block.text); break;
       case 'diff': add(node, 'pre', block.diff); break;
       case 'actions': {

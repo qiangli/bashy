@@ -26,6 +26,7 @@ const (
 	BlockTable   BlockType = "table"
 	BlockList    BlockType = "list"
 	BlockText    BlockType = "text"
+	BlockGauge   BlockType = "gauge"
 	BlockDiff    BlockType = "diff"
 	BlockActions BlockType = "actions"
 	BlockSection BlockType = "section"
@@ -33,16 +34,17 @@ const (
 
 // Block carries the payload selected by Type. Sections contain child blocks.
 type Block struct {
-	Type    BlockType    `json:"type"`
-	Fields  []Field      `json:"fields,omitempty"`
-	Columns []string     `json:"columns,omitempty"`
-	Rows    [][]string   `json:"rows,omitempty"`
-	Items   []string     `json:"items,omitempty"`
-	Text    string       `json:"text,omitempty"`
-	Diff    string       `json:"diff,omitempty"`
-	Actions []ViewAction `json:"actions,omitempty"`
-	Title   string       `json:"title,omitempty"`
-	Blocks  []Block      `json:"blocks,omitempty"`
+	Type    BlockType      `json:"type"`
+	Fields  []Field        `json:"fields,omitempty"`
+	Columns []string       `json:"columns,omitempty"`
+	Rows    [][]string     `json:"rows,omitempty"`
+	Items   []string       `json:"items,omitempty"`
+	Text    string         `json:"text,omitempty"`
+	Gauge   map[string]any `json:"gauge,omitempty"` // Original reading; Text is its plain fallback.
+	Diff    string         `json:"diff,omitempty"`
+	Actions []ViewAction   `json:"actions,omitempty"`
+	Title   string         `json:"title,omitempty"`
+	Blocks  []Block        `json:"blocks,omitempty"`
 }
 
 // ViewAction describes a CLI invocation for a renderer to offer.
@@ -88,7 +90,7 @@ func writeBlocks(out *strings.Builder, blocks []Block, indent string) {
 			if len(block.Items) == 0 {
 				fmt.Fprintln(out, indent+"[]")
 			}
-		case BlockText:
+		case BlockText, BlockGauge:
 			writeLines(out, block.Text, indent)
 		case BlockDiff:
 			fmt.Fprintln(out, indent+"Diff:")

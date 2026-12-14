@@ -38,6 +38,7 @@ type stewardDuty struct {
 // effects are separate additions.
 var (
 	stewardDuties = []stewardDuty{
+		{Name: "gauges", Interval: time.Minute, Timeout: 45 * time.Second, Effects: []string{atlas.EffRead, atlas.EffWrite}},
 		{Name: "wakeup", Interval: time.Minute, Timeout: 2 * time.Minute, Effects: []string{atlas.EffRead}},
 		{Name: "health", Interval: 24 * time.Hour, Timeout: 2 * time.Minute, Effects: []string{atlas.EffRead, atlas.EffNet}},
 		// Removes go-build*/test-home trees idle for a day from the system
@@ -140,6 +141,8 @@ func watchStewardDuties(ctx context.Context, errW io.Writer, duties []stewardDut
 	journal := json.NewEncoder(file)
 	schedule := newStewardDutySchedule(duties, time.Now, func(ctx context.Context, duty stewardDuty) int {
 		switch duty.Name {
+		case "gauges":
+			return runStewardCommand(ctx, nil, append(os.Environ(), "BASHY_STEWARD_DIR="+dir), "steward", "gauges", "--json")
 		case "wakeup", "health":
 			return stewardMaintenance(ctx, dir, errW, duty.Name)
 		case "temp-prune":

@@ -178,3 +178,12 @@ func TestStewardDutyCommand(t *testing.T) {
 		t.Fatalf("hung subprocess returned status %d with context error %v", status, ctx.Err())
 	}
 }
+
+func TestStewardGaugeRefreshDuty(t *testing.T) {
+	for _, d := range stewardDuties {
+		if d.Name == "gauges" && d.Interval > 0 && d.Timeout > 0 {
+			return
+		}
+	}
+	t.Fatal("no periodic gauge refresh")
+}

@@ -143,3 +143,20 @@ func TestUIUsesGenericMCPDispatch(t *testing.T) {
 	}
 	t.Fatal("ui is missing from the generic MCP verb adapters")
 }
+
+func TestUIGauge(t *testing.T) {
+	ringDir(t)
+	req, err := parseUI([]string{"steward", "gauges"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := renderUI(req, nil, func(argv []string) (string, error) {
+		if !slices.Equal(argv, []string{"steward", "gauges", "--json"}) {
+			t.Fatalf("tool argv = %q", argv)
+		}
+		return `{"schema":"bashy-gauges-v1","gauges":[{"id":"cpu","cue":"revs","label":"CPU","value":42.5,"unit":"%","level":"ok","text":"Normal","detail":"resources","command":"bashy resources system"}]}`, nil
+	})
+	if err != nil || got != "steward gauges\nCPU: 42.5% [ok] Normal · bashy resources system\n" {
+		t.Fatalf("terminal output = %q, err = %v", got, err)
+	}
+}

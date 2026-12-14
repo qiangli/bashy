@@ -168,6 +168,14 @@ func section(title string, value any) Block {
 }
 
 func objectBlocks(entries object) []Block {
+	if entries.get("schema") == "bashy-gauges-v1" {
+		if gauges, ok := entries.get("gauges").([]any); ok {
+			return arrayBlocks(gauges)
+		}
+	}
+	if block, ok := gaugeBlock(entries); ok {
+		return []Block{block}
+	}
 	var blocks []Block
 	var fields []Field
 	flushFields := func() {
@@ -205,6 +213,37 @@ func objectBlocks(entries object) []Block {
 	return blocks
 }
 
+// Keep the record for graphical surfaces. Only use the gauge projection
+// when the tool supplies a reading, including an explicitly unknown value.
+func gaugeBlock(record object) (Block, bool) {
+	for _, key := range []string{"cue", "id", "label", "level", "detail", "command"} {
+		if s, _ := record.get(key).(string); s == "" {
+			return Block{}, false
+		}
+	}
+	g := make(map[string]any, len(record))
+	for _, entry := range record {
+		g[entry.key] = entry.value
+	}
+	value, ok := g["value"]
+	if !ok {
+		return Block{}, false
+	}
+	reading := "—"
+	if value != nil {
+		unit, _ := g["unit"].(string)
+		if unit != "" && unit != "%" {
+			unit = " " + unit
+		}
+		reading = scalar(value) + unit
+	}
+	text := fmt.Sprintf("%s: %s [%s]", g["label"], reading, g["level"])
+	if note, _ := g["text"].(string); note != "" {
+		text += " " + note
+	}
+	return Block{Type: BlockGauge, Gauge: g, Text: inline(text + " · " + scalar(g["command"]))}, true
+}
+
 func arrayBlocks(items []any) []Block {
 	allObjects := len(items) > 0
 	allScalars := true
@@ -220,6 +259,17 @@ func arrayBlocks(items []any) []Block {
 	}
 	switch {
 	case allObjects:
+		var gauges []Block
+		for _, item := range items {
+			block, ok := gaugeBlock(item.(object))
+			if !ok {
+				break
+			}
+			gauges = append(gauges, block)
+		}
+		if len(gauges) == len(items) {
+			return gauges
+		}
 		if blocks := recordSections(items); blocks != nil {
 			return blocks
 		}

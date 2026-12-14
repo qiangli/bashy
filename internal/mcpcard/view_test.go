@@ -269,3 +269,17 @@ func TestViewHTMLEscapesValues(t *testing.T) {
 		}
 	}
 }
+
+func TestGaugeBlock(t *testing.T) {
+	const gauge = `{"id":"sample","cue":"speed","label":"Sample","level":"warning","value":0,"unit":"%","text":"Waiting","detail":"resources","command":"bashy resources system"}`
+	for _, raw := range []string{gauge, "[" + gauge + "]", `{"schema":"bashy-gauges-v1","gauges":[` + gauge + `]}`} {
+		v := mustView(t, "", []byte(raw))
+		if len(v.Blocks) != 1 || v.Blocks[0].Type != "gauge" || v.Text() != "Sample: 0% [warning] Waiting · bashy resources system\n" {
+			t.Errorf("gauge view = %#v, text = %q", v, v.Text())
+		}
+	}
+	missing := strings.Replace(gauge, `"value":0`, `"value":null`, 1)
+	if got := mustView(t, "", []byte(missing)).Text(); !strings.Contains(got, "Sample: — [warning]") {
+		t.Errorf("missing reading = %q", got)
+	}
+}
