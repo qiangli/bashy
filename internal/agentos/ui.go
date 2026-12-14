@@ -33,6 +33,8 @@ Usage:
 Use ./FILE or a .bsh or .sh file for a script, or - to read standard input.
 Each JSON value becomes a section. Plain output appears as text.
 Terminal is the default. --json emits the view document.
+On web, mobile or desktop, scripts print a short receipt with the page location
+and row counts. Use -o FILE to choose where to save the page.
 Desktop uses bashy-tray if installed, or writes an HTML file and prints its path.
 Arguments after --, including the separator, go to TOOL unchanged.
 `
@@ -132,9 +134,19 @@ func dispatchUIRender(ctx context.Context, args []string, lookup func(string) (f
 		fmt.Fprintf(stderr, "bashy ui: %v. Run bashy ui --help\n", err)
 		return 2
 	}
-	page, err := renderUI(req, lookup, run)
-	if err == nil {
-		err = writeUI(ctx, req, appendUIViewLink(req, page), stdout)
+	req = resolveSavedUI(req, lookup)
+	if req.script != nil && req.surface != "terminal" && !req.json {
+		var view mcpcard.View
+		view, err = uiScriptView(req, run)
+		if err == nil {
+			err = writeUIPage(ctx, req, view.HTML(), &view, stdout)
+		}
+	} else {
+		var page string
+		page, err = renderUI(req, lookup, run)
+		if err == nil {
+			err = writeUI(ctx, req, appendUIViewLink(req, page), stdout)
+		}
 	}
 	if err != nil {
 		fmt.Fprintln(stderr, "bashy ui:", err)
@@ -262,6 +274,10 @@ func renderUIView(req uiRequest, view mcpcard.View) (string, error) {
 }
 
 func writeUI(ctx context.Context, req uiRequest, page string, stdout io.Writer) error {
+	return writeUIPage(ctx, req, page, nil, stdout)
+}
+
+func writeUIPage(ctx context.Context, req uiRequest, page string, receipt *mcpcard.View, stdout io.Writer) error {
 	path := req.output
 	desktop := req.surface == "desktop" && !req.json
 	tray := ""
@@ -274,9 +290,13 @@ func writeUI(ctx context.Context, req uiRequest, page string, stdout io.Writer) 
 		}
 	}
 	if desktop && tray != "" {
-		return openUIWindow(ctx, tray, req, page)
-	}
-	if desktop && path == "" {
+		if err := openUIWindow(ctx, tray, req, page); err != nil || receipt == nil {
+			return err
+		}
+		if path == "" {
+			path = "Desktop window opened"
+		}
+	} else if (desktop || receipt != nil) && path == "" {
 		file, err := os.CreateTemp("", "bashy-ui-*.html")
 		if err != nil {
 			return fmt.Errorf("create temporary page: %w. Run bashy ui %s --surface=desktop -o FILE with a writable path", err, shellQuote(req.tool))
@@ -290,6 +310,8 @@ func writeUI(ctx context.Context, req uiRequest, page string, stdout io.Writer) 
 	}
 	var err error
 	switch {
+	case receipt != nil:
+		_, err = io.WriteString(stdout, uiReceipt(path, *receipt))
 	case desktop:
 		_, err = fmt.Fprintln(stdout, path)
 	case path == "":
