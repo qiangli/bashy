@@ -1174,7 +1174,7 @@ func saveState(path, value string) error {
 
 var groupName = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
 
-const usage = "Usage: bashy today [--group GROUP] [--json | --html] | bashy today push [--html] | bashy today answer ID allow|deny [--json] | bashy today seen | bashy today install [--group GROUP [--host HOST] | --defaults-from GROUP] [--base]"
+const usage = "Usage: bashy today [--group GROUP] [--json | --html] | bashy today push [--html] [--scheduled | --heartbeat] | bashy today answer ID allow|deny [--json] | bashy today seen | bashy today install [--group GROUP [--host HOST] | --defaults-from GROUP] [--base]"
 
 type pairing struct {
 	Cloudbox struct {
@@ -1263,12 +1263,59 @@ func stableTodayDigest(body []byte, html bool) string {
 		var page map[string]json.RawMessage
 		if json.Unmarshal(body, &page) == nil {
 			delete(page, "generated_at")
+			delete(page, "updating")
 			if stable, err := json.Marshal(page); err == nil {
 				sum = sha256.Sum256(stable)
 			}
 		}
 	}
 	return hex.EncodeToString(sum[:])
+}
+
+const (
+	requestWaitAliveMaxAge = 90 * time.Second
+	scheduledPushMaxAge    = 15 * time.Minute
+)
+
+// requestWaitAlivePaths lists requestwait.alive candidates next to the
+// agent.json files pairedHub reads.
+func requestWaitAlivePaths(userHome string) []string {
+	roots := []string{}
+	if root := strings.TrimSpace(os.Getenv("XDG_CONFIG_HOME")); root != "" {
+		roots = append(roots, root)
+	}
+	root := filepath.Join(userHome, ".config")
+	if len(roots) == 0 || filepath.Clean(roots[0]) != root {
+		roots = append(roots, root)
+	}
+	var out []string
+	for _, name := range []string{"outpost", "matrix"} {
+		for _, r := range roots {
+			out = append(out, filepath.Join(r, name, "requestwait.alive"))
+		}
+	}
+	return out
+}
+
+func fileYoungerThan(path string, now time.Time, max time.Duration) bool {
+	st, err := os.Stat(path)
+	return err == nil && st.Mode().IsRegular() && now.Sub(st.ModTime()) < max
+}
+
+// scheduledShouldSkip reports whether the request waiter is healthy and a
+// push landed recently enough that a scheduled render would be waste.
+func scheduledShouldSkip(home, userHome string, now time.Time) bool {
+	alive := false
+	for _, p := range requestWaitAlivePaths(userHome) {
+		if fileYoungerThan(p, now, requestWaitAliveMaxAge) {
+			alive = true
+			break
+		}
+	}
+	if !alive {
+		return false
+	}
+	return fileYoungerThan(filepath.Join(home, "apps", "today", "last_pushed_digest"), now, scheduledPushMaxAge)
 }
 
 func pushToday(home, userHome string, html, heartbeat bool, calls func(...string) ([]byte, error)) (string, error) {
@@ -1473,8 +1520,8 @@ func registerPushSchedule(calls func(...string) ([]byte, error)) error {
 		}
 	}
 	bin := bashyBinary()
-	if _, err := calls("schedule", "add", "--every", "1m", "--name", "today-push", "--", bin, "today", "push"); err != nil {
-		return fmt.Errorf("cannot schedule the one-minute today push: %w. Run bashy schedule add --every 1m --name today-push -- bashy today push", err)
+	if _, err := calls("schedule", "add", "--every", "1m", "--name", "today-push", "--", bin, "today", "push", "--scheduled"); err != nil {
+		return fmt.Errorf("cannot schedule the one-minute today push: %w. Run bashy schedule add --every 1m --name today-push -- bashy today push --scheduled", err)
 	}
 	if _, err := calls("schedule", "add", "--every", "1m", "--name", "today-views", "--", bin, "ui", "push", "--default", "--scheduled"); err != nil {
 		return fmt.Errorf("cannot schedule the one-minute hub views push: %w. Run bashy schedule add --every 1m --name today-views -- bashy ui push --default --scheduled", err)
@@ -1573,6 +1620,7 @@ func run(args []string, w io.Writer, calls func(...string) ([]byte, error), now 
 	asJSON := flags.Bool("json", false, "emit JSON")
 	asHTML := flags.Bool("html", false, "render the app's page.html")
 	heartbeat := flags.Bool("heartbeat", false, "send an unchanged digest (scheduler use)")
+	scheduled := flags.Bool("scheduled", false, "skip when the request waiter keeps today current (scheduler use)")
 	baseOnly := flags.Bool("base", false, "with install: only refresh a registered app's base from the shipped starter")
 	group := flags.String("group", "", "team audience")
 	host := flags.String("host", "", "team host")
@@ -1588,7 +1636,7 @@ func run(args []string, w io.Writer, calls func(...string) ([]byte, error), now 
 		(*host != "" && (mode != "install" || *group == "")) ||
 		(*defaults != "" && mode != "install") || (*asJSON && mode != "show" && mode != "answer") ||
 		(mode == "refresh" && *host != "") || (*asHTML && (*asJSON || (mode != "show" && mode != "push"))) ||
-		(mode == "answer" && *group != "") || (*heartbeat && mode != "push") || (mode == "push" && (*group != "" || *asJSON)) {
+		(mode == "answer" && *group != "") || (*heartbeat && mode != "push") || (*scheduled && mode != "push") || (mode == "push" && (*group != "" || *asJSON)) {
 		return errors.New("invalid arguments. Run bashy today --help")
 	}
 	userHome, err := os.UserHomeDir()
@@ -1627,6 +1675,10 @@ func run(args []string, w io.Writer, calls func(...string) ([]byte, error), now 
 		return nil
 	}
 	if mode == "push" {
+		if *scheduled && !*heartbeat && scheduledShouldSkip(home, userHome, now) {
+			_, err := fmt.Fprintln(w, "skipped: the request waiter keeps today current")
+			return err
+		}
 		result, err := pushToday(home, userHome, *asHTML, *heartbeat, calls)
 		if err != nil {
 			return err

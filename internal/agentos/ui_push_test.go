@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/qiangli/yoke/pkg/fleet"
 	"github.com/qiangli/yoke/pkg/lens/stream"
@@ -309,6 +310,56 @@ func TestUIPushDefaultRefusesOversizeAndContinues(t *testing.T) {
 	if code == 0 || !strings.Contains(stderr, "Narrow the tool's arguments") || !strings.Contains(out, `"key":"sprint","path":"/api/v1/content/view/sprint","size":`) ||
 		strings.Count(out, `"status":"dry-run"`) != 3 || len(invocations) != 4 {
 		t.Fatalf("oversized default: (%d) %q %q, invocations %q", code, out, stderr, invocations)
+	}
+}
+
+func TestUIPushScheduledSkipsWhenWaiterFresh(t *testing.T) {
+	config := uiPushTestHome(t)
+	hub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	defer hub.Close()
+	pairUITestHub(t, config, hub.URL)
+	// Alive fresh.
+	alive := filepath.Join(config, "outpost", "requestwait.alive")
+	if err := os.WriteFile(alive, []byte("ok"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// Last views push fresh: marker written by a prior successful push.
+	if err := os.MkdirAll(filepath.Dir(uiViewsLastPushPath()), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(uiViewsLastPushPath(), []byte("now\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	called := false
+	run := func([]string) (string, error) { called = true; return `{"count":2}`, nil }
+	if out, stderr, code := runUIPushTest([]string{"--default", "--scheduled"}, run); code != 0 || called {
+		t.Fatalf("scheduled skip: code=%d called=%v out=%q stderr=%q", code, called, out, stderr)
+	}
+	// Stale alive: must run the view commands.
+	stale := time.Now().Add(-2 * time.Minute)
+	if err := os.Chtimes(alive, stale, stale); err != nil {
+		t.Fatal(err)
+	}
+	called = false
+	if _, _, code := runUIPushTest([]string{"--default", "--scheduled"}, run); code != 0 || !called {
+		t.Fatalf("stale alive should push: code=%d called=%v", code, called)
+	}
+	// Fresh alive but old last push: must run.
+	if err := os.Chtimes(alive, time.Now(), time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	old := time.Now().Add(-16 * time.Minute)
+	if err := os.Chtimes(uiViewsLastPushPath(), old, old); err != nil {
+		t.Fatal(err)
+	}
+	// Also age digest files if any from the push above.
+	matches, _ := filepath.Glob(filepath.Join(os.Getenv("BASHY_HOME"), "ui", "views", "*", "*.digest"))
+	for _, m := range matches {
+		_ = os.Chtimes(m, old, old)
+	}
+	called = false
+	if _, _, code := runUIPushTest([]string{"--default", "--scheduled"}, run); code != 0 || !called {
+		t.Fatalf("old last push should push: code=%d called=%v", code, called)
 	}
 }
 

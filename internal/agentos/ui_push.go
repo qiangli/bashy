@@ -138,6 +138,58 @@ func parseUIPush(args []string) (uiPushOptions, error) {
 	return opts, nil
 }
 
+const (
+	uiRequestWaitAliveMaxAge = 90 * time.Second
+	uiScheduledPushMaxAge    = 15 * time.Minute
+)
+
+func uiViewsLastPushPath() string {
+	return filepath.Join(effectiveBashyHome(os.Getenv("BASHY_HOME")), "ui", "views", "last_pushed")
+}
+
+func uiFileYoungerThan(path string, now time.Time, max time.Duration) bool {
+	st, err := os.Stat(path)
+	return err == nil && st.Mode().IsRegular() && now.Sub(st.ModTime()) < max
+}
+
+func uiRequestWaitAliveFresh(now time.Time) bool {
+	for _, agentFile := range fleet.OutpostAgentFiles() {
+		if uiFileYoungerThan(filepath.Join(filepath.Dir(agentFile), "requestwait.alive"), now, uiRequestWaitAliveMaxAge) {
+			return true
+		}
+	}
+	return false
+}
+
+func uiViewsPushFresh(now time.Time) bool {
+	if uiFileYoungerThan(uiViewsLastPushPath(), now, uiScheduledPushMaxAge) {
+		return true
+	}
+	// Views pushed before the marker existed recorded only their digests.
+	matches, _ := filepath.Glob(filepath.Join(effectiveBashyHome(os.Getenv("BASHY_HOME")), "ui", "views", "*", "*.digest"))
+	for _, p := range matches {
+		if uiFileYoungerThan(p, now, uiScheduledPushMaxAge) {
+			return true
+		}
+	}
+	return false
+}
+
+func uiScheduledShouldSkip(now time.Time) bool {
+	return uiRequestWaitAliveFresh(now) && uiViewsPushFresh(now)
+}
+
+func touchUILastPush() {
+	p := uiViewsLastPushPath()
+	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+		return
+	}
+	now := time.Now()
+	if err := os.WriteFile(p, []byte(now.Format(time.RFC3339Nano)+"\n"), 0o600); err == nil {
+		_ = os.Chtimes(p, now, now)
+	}
+}
+
 var errUINotPaired = errors.New("this machine has no outpost pairing. Run outpost pair, then retry bashy ui push")
 
 type uiHubPairing struct {
@@ -246,6 +298,9 @@ func dispatchUIPush(ctx context.Context, args []string, lookup func(string) (fle
 		fmt.Fprintf(stderr, "bashy ui push: %v. Run bashy ui push --help\n", err)
 		return 2
 	}
+	if opts.scheduled && !opts.dryRun && uiScheduledShouldSkip(time.Now()) {
+		return 0
+	}
 	var hub uiHubPairing
 	var pairingErr error
 	if !opts.dryRun {
@@ -333,6 +388,7 @@ func pushUIView(ctx context.Context, hub uiHubPairing, view uiPushView, dryRun b
 	result.URL = hub.base + uiPageRoute + view.key
 	if strings.TrimSpace(string(old)) == result.Digest {
 		result.Status = "unchanged"
+		touchUILastPush()
 		return nil
 	}
 	if err := putUIView(ctx, hub, result.Path, page, result.Digest); err != nil {
@@ -342,6 +398,7 @@ func pushUIView(ctx context.Context, hub uiHubPairing, view uiPushView, dryRun b
 		return fmt.Errorf("the hub accepted the view but its digest could not be saved: %w. Check BASHY_HOME permissions and retry bashy ui push", err)
 	}
 	result.Status = "pushed"
+	touchUILastPush()
 	return nil
 }
 

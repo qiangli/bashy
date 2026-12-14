@@ -938,3 +938,188 @@ func TestInstallKeepsSandboxJobsOutOfTheRealSchedule(t *testing.T) {
 		t.Fatalf("installed binary refused: %v", err)
 	}
 }
+
+func setupScheduledPush(t *testing.T, aliveAge, lastAge *time.Duration) (home string, rendered *bool, requests *int, hubURL string) {
+	t.Helper()
+	home = t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("BASHY_HOME", filepath.Join(home, ".bashy"))
+	t.Setenv("XDG_CONFIG_HOME", "")
+	var reqs int
+	hub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		reqs++
+		fmt.Fprint(w, `{"changed":true}`)
+	}))
+	t.Cleanup(hub.Close)
+	config := filepath.Join(home, ".config", "outpost")
+	if err := os.MkdirAll(config, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(config, "agent.json"), []byte(fmt.Sprintf(`{"cloudbox":{"portal_url":%q,"token":"paired-token"}}`, hub.URL)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	if aliveAge != nil {
+		p := filepath.Join(config, "requestwait.alive")
+		if err := os.WriteFile(p, []byte("ok"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		at := now.Add(-*aliveAge)
+		if err := os.Chtimes(p, at, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if lastAge != nil {
+		p := filepath.Join(home, ".bashy", "apps", "today", "last_pushed_digest")
+		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte("previous-digest"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		at := now.Add(-*lastAge)
+		if err := os.Chtimes(p, at, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	oldClient := pushHTTPClient
+	pushHTTPClient = hub.Client()
+	t.Cleanup(func() { pushHTTPClient = oldClient })
+	r := false
+	return home, &r, &reqs, hub.URL
+}
+
+func scheduledRender(rendered *bool) func(...string) ([]byte, error) {
+	return func(args ...string) ([]byte, error) {
+		*rendered = true
+		if strings.Join(args, " ") == "today --json" {
+			return []byte(`{"schema":"dhnt.today/v1","generated_at":"2026-12-13T10:00:00Z","items":[]}`), nil
+		}
+		return nil, fmt.Errorf("unexpected call: %v", args)
+	}
+}
+
+func dur(v time.Duration) *time.Duration { return &v }
+
+func TestScheduledPushSkipsWhenWaiterFresh(t *testing.T) {
+	_, rendered, requests, _ := setupScheduledPush(t, dur(10*time.Second), dur(time.Minute))
+	var out bytes.Buffer
+	if err := run([]string{"push", "--scheduled"}, &out, scheduledRender(rendered), time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if out.String() != "skipped: the request waiter keeps today current\n" || *rendered || *requests != 0 {
+		t.Fatalf("skip: out=%q rendered=%v requests=%d", out.String(), *rendered, *requests)
+	}
+}
+
+func TestScheduledPushNoSkipCases(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		alive, last *time.Duration
+	}{
+		{"alive stale", dur(2 * time.Minute), dur(time.Minute)},
+		{"alive missing", nil, dur(time.Minute)},
+		{"last push old", dur(10 * time.Second), dur(16 * time.Minute)},
+		{"last push missing", dur(10 * time.Second), nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, rendered, requests, _ := setupScheduledPush(t, tc.alive, tc.last)
+			var out bytes.Buffer
+			if err := run([]string{"push", "--scheduled"}, &out, scheduledRender(rendered), time.Now()); err != nil {
+				t.Fatal(err)
+			}
+			if !*rendered || *requests != 1 || !strings.HasPrefix(out.String(), "pushed ") {
+				t.Fatalf("no-skip: out=%q rendered=%v requests=%d", out.String(), *rendered, *requests)
+			}
+		})
+	}
+}
+
+func TestPlainAndHeartbeatNeverSkip(t *testing.T) {
+	for _, args := range [][]string{{"push"}, {"push", "--heartbeat"}} {
+		_, rendered, requests, _ := setupScheduledPush(t, dur(10*time.Second), dur(time.Minute))
+		var out bytes.Buffer
+		if err := run(args, &out, scheduledRender(rendered), time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		if !*rendered || *requests != 1 || strings.Contains(out.String(), "skipped") {
+			t.Fatalf("%v: out=%q rendered=%v requests=%d", args, out.String(), *rendered, *requests)
+		}
+	}
+}
+
+func TestStableDigestIgnoresUpdatingOrder(t *testing.T) {
+	a := stableTodayDigest([]byte(`{"schema":"dhnt.today/v1","generated_at":"2026-12-13T10:00:00Z","updating":["a","b"],"items":[]}`), false)
+	b := stableTodayDigest([]byte(`{"schema":"dhnt.today/v1","generated_at":"2026-12-13T10:01:00Z","updating":["b","a"],"items":[]}`), false)
+	if a != b {
+		t.Fatalf("updating order changed stable digest: %s != %s", a, b)
+	}
+	c := stableTodayDigest([]byte(`{"schema":"dhnt.today/v1","updating":["b","a"],"items":[{"id":"x"}]}`), false)
+	if a == c {
+		t.Fatal("real change did not change stable digest")
+	}
+	// Wire digest stays exact-body SHA-256 (checked in push tests via hub).
+}
+
+func TestInstallRegistersScheduledPushOnce(t *testing.T) {
+	type job struct{ ID, Name, Cmd string }
+	var jobs []job
+	next := 0
+	calls := func(args ...string) ([]byte, error) {
+		joined := strings.Join(args, " ")
+		switch {
+		case joined == "schedule list --json":
+			var b strings.Builder
+			b.WriteString(`{"jobs":[`)
+			for i, j := range jobs {
+				if i > 0 {
+					b.WriteString(",")
+				}
+				fmt.Fprintf(&b, `{"id":%q,"name":%q}`, j.ID, j.Name)
+			}
+			b.WriteString(`]}`)
+			return []byte(b.String()), nil
+		case strings.HasPrefix(joined, "schedule rm "):
+			id := args[len(args)-1]
+			kept := jobs[:0]
+			for _, j := range jobs {
+				if j.ID != id {
+					kept = append(kept, j)
+				}
+			}
+			jobs = kept
+			return []byte("ok"), nil
+		case strings.HasPrefix(joined, "schedule add "):
+			next++
+			// name is after --name
+			name := ""
+			for i, a := range args {
+				if a == "--name" && i+1 < len(args) {
+					name = args[i+1]
+				}
+			}
+			jobs = append(jobs, job{ID: fmt.Sprint(next), Name: name, Cmd: joined})
+			return []byte("ok"), nil
+		}
+		return nil, fmt.Errorf("unexpected %v", args)
+	}
+	if err := registerPushSchedule(calls); err != nil {
+		t.Fatal(err)
+	}
+	if err := registerPushSchedule(calls); err != nil {
+		t.Fatal(err)
+	}
+	count := 0
+	for _, j := range jobs {
+		if j.Name == "today-push" {
+			count++
+			if !strings.Contains(j.Cmd, "today push --scheduled") {
+				t.Fatalf("today-push cmd = %q", j.Cmd)
+			}
+		}
+	}
+	if count != 1 || len(jobs) != 3 {
+		t.Fatalf("jobs after repeated install = %+v", jobs)
+	}
+}
+
