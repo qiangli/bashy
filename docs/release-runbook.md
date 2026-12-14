@@ -303,7 +303,7 @@ script/bashy-release-qa-lane.sh --upgrade vX.Y.Z-rc.(N-1):vX.Y.Z-rc.N-dev
 In a scratch HOME it installs N-1 with the documented one-liner, runs the
 probe (`--probe`, default `podman --version`, an adapter that moved in rc.42),
 upgrades to N the same way, and requires the probe to run again with the
-source checkout (`~/.bashy/src/bashy`) at the installed release. Why: rc.42
+source checkout (`~/.bashy/src/github.com/qiangli/bashy`) at the installed release. Why: rc.42
 moved 47 adapters while an upgraded host kept the rc.41 checkout, and `bashy
 podman` failed with `go.mod file not found` (story `a06182ca17d9`). bashy now
 moves a checkout it created to the running release at install and on first
