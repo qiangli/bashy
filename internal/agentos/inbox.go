@@ -1167,6 +1167,9 @@ func snapshotInboxWithOptions(reader string, limit int, includeBus, deliver, hin
 		for _, record := range events {
 			e := record.Event
 			item := unifiedInboxEvent{Schema: unifiedInboxSchema, Source: "meet", Seq: record.Seq, At: e.TS.Format(time.RFC3339Nano), From: e.Speaker, To: e.To, Topic: e.Kind, Room: room.ID, Body: e.Text}
+			if e.OAuthClient != nil {
+				item.Topic = peerDataTopic
+			}
 			if e.Origin != nil {
 				item.Origin = &unifiedInboxOrigin{Source: e.Origin.Source, Seq: e.Origin.Seq}
 			}

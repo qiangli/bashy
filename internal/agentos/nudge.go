@@ -160,6 +160,7 @@ var unreadHintSkipVerbs = map[string]bool{
 // unreadSummary is the attributable shape behind one hint: how many, from
 // which sources, from whom — never bodies.
 type unreadSummary struct {
+	peerData   bool
 	count      int
 	incomplete bool
 	bySource   []string // "mb:2", "meet/room:1", ... in first-seen order
@@ -175,6 +176,9 @@ func summarizeUnreadHint(batch inboxBatch) (unreadSummary, bool) {
 	seenSender := map[string]bool{}
 	for _, e := range batch.events {
 		s.count++
+		if e.Source == "meet" && e.Topic == peerDataTopic {
+			s.peerData = true
+		}
 		src := e.Source
 		if e.Room != "" {
 			src += "/" + e.Room
@@ -217,6 +221,9 @@ func formatUnreadHint(s unreadSummary) string {
 	}
 	if len(s.senders) > 0 {
 		fmt.Fprintf(&b, " from %s", strings.Join(s.senders, ", "))
+	}
+	if s.peerData {
+		b.WriteString(". " + roomDataWarning)
 	}
 	b.WriteString(" — run `bashy inbox`")
 	return b.String()

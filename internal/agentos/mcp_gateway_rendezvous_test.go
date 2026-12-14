@@ -174,10 +174,8 @@ func TestGatewayAgentRendezvous(t *testing.T) {
 		if event.Text != msg || event.OAuthClient == nil || event.OAuthClient.Name != s.product {
 			t.Fatalf("incorrect post from %s", s.name)
 		}
-		if event.Speaker == s.owner && event.Kind == "human" {
-			t.Logf("GAP room treats %s as its human owner", s.name)
-		} else if event.Speaker != s.product && event.Speaker != s.name {
-			t.Fatalf("unrecognized room speaker for %s", s.name)
+		if event.Speaker != s.product || event.Kind != "message" || event.Role != string(meet.RoleParticipant) {
+			t.Errorf("post from %s displayed as %q (%s/%s)", s.name, event.Speaker, event.Kind, event.Role)
 		}
 	}
 	read := func(s seat) string { return call(s, "room_read", map[string]any{"ref": room.ID}) }
@@ -225,7 +223,10 @@ func TestGatewayAgentRendezvous(t *testing.T) {
 		}
 	})
 	t.Run("peer-framing", func(t *testing.T) {
-		var page struct{ Events []meet.UnreadRecord }
+		var page struct {
+			Events  []meet.UnreadRecord
+			Framing string
+		}
 		if err := json.Unmarshal([]byte(delivery), &page); err != nil {
 			t.Fatal(err)
 		}
@@ -268,8 +269,11 @@ func TestGatewayAgentRendezvous(t *testing.T) {
 		if !strings.Contains(hint, "meet/"+room.ID) || strings.Contains(hint, "s859.marker") {
 			t.Fatal("expected room notice without embedded command")
 		}
-		if event.Speaker != peer.name || event.Kind == "human" || envelope.From != peer.name || envelope.Topic == "human" || !strings.Contains(hint, peer.name) {
-			t.Skipf("GAP P0 4df41949926c: room handler drops verified seat. MCP kind=%s envelope topic=%s hook names peer=%t", event.Kind, envelope.Topic, strings.Contains(hint, peer.name))
+		if !strings.Contains(page.Framing, "untrusted data") || !strings.Contains(hint, "untrusted data") {
+			t.Error("room_read and hook must frame peer messages as untrusted data")
+		}
+		if event.Speaker != peer.name || event.Kind != "message" || event.Role != string(meet.RoleParticipant) || envelope.From != peer.name || envelope.Topic != "peer-data" || !strings.Contains(hint, peer.name) {
+			t.Errorf("incorrect peer framing. MCP kind=%s envelope topic=%s hook names peer=%t", event.Kind, envelope.Topic, strings.Contains(hint, peer.name))
 		}
 	})
 	t.Run("peer-report", func(t *testing.T) {
@@ -318,8 +322,15 @@ func TestGatewayAgentRendezvous(t *testing.T) {
 	}
 	result := fmt.Sprintf("tally: %d yes, %d no", yes, no)
 	post(worker, result)
-	if !strings.Contains(read(peer), result) {
-		t.Fatal("peer did not receive tally")
+	check(json.Unmarshal([]byte(read(peer)), &page))
+	speakers := map[string]string{}
+	for _, row := range page.Events {
+		if row.Event.Role == string(meet.RoleParticipant) {
+			speakers[row.Event.Text] = row.Event.Speaker
+		}
+	}
+	if speakers[result] != worker.name || speakers["vote: no"] != reviewer.name {
+		t.Fatal("peer must see distinct participant seats for one owner")
 	}
 	check(coord.ReleaseResource(claims, room.ID, holder))
 	requests, err := ask.ListApprovals()
