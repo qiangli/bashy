@@ -1,0 +1,23 @@
+{
+ "schema": "dhnt.tier-smoke/v1",
+ "commit": "ec3819e184b70d173b1fbf760e116cd782fdc7eb",
+ "verdict": "PASS",
+ "scope": "native",
+ "reason": "Published v1.0.0-rc.57-dev bytes (bashy --version names ec3819e1) pass the documented installer QA and the candidate's own `dag qa` on Linux, macOS and Windows, and the in-place upgrade from Latest v1.0.0-rc.56 on Linux and macOS. The per-merge contained gate on ec3819e1 is fully green (airgap 443/310/7/59/optional 66/fail 0; the docs/airgap-image.md table matches). On the Windows QA host with outpost running, an upgrade keeps the in-use legacy checkout, says the move is pending and exits 0 (G1a, first half).",
+ "qa_substitution": {
+  "linux": "gate host Linux layer (WSL, root), reached through an ssh shim because it has no sshd of its own; the candidate's release-qa lane body ran unchanged: install.sh into a scratch HOME, version names ec3819e1, runtime ok, src fetch at ec3819e1, dag qa PASS, upgrade v1.0.0-rc.56 -> v1.0.0-rc.57-dev PASS",
+  "darwin": "macOS QA host, the candidate's release-qa lane body unchanged: install.sh into a scratch HOME, version names ec3819e1, dag qa PASS, upgrade v1.0.0-rc.56 -> v1.0.0-rc.57-dev PASS",
+  "windows": "Windows QA host, the candidate's release-qa lane body with one QA-venue line turning the bootstrap's /c/... scratch path into drive form (todo b0da2164): install.ps1 into the scratch dir, version names ec3819e1, runtime ok, src fetch at ec3819e1, dag qa PASS. G1a check on the host's real home with outpost running: install exit 0, `bashy src fetch bashy` exit 0 and `bashy self refresh-src` exit 0, each saying the legacy checkout is kept while in use and moves once free."
+ },
+ "known_preexisting": [
+  "Windows G1a second half (todo 80eb1f4c): `bashy outpost stop` and ending the outpost task leave a bashy supervisord tree (otel serve) running from the legacy checkout, so the pending move does not complete; ending that tree too, then `bashy src fetch bashy`, moved the checkout to the new layout",
+  "Linux release-qa lane OCI bridge step builds the FROM-scratch image from the dynamically linked main binary and cannot exec it (todo b354db2c; harness defect, every release)",
+  "Windows release-qa lane passes /c/... paths to Windows programs, so its in-place upgrade case cannot install the previous release (todo b0da2164; harness defect)"
+ ],
+ "not_run": [
+  "Linux OCI bridge-network step (b354db2c)",
+  "Windows in-place upgrade lane (b0da2164)",
+  "tier-smoke kit tier1/tier2, tier-all-native-*, tier4-sphere3, tier5-cluster3"
+ ],
+ "evidence": "QA runs 2026-12-13/14 PST on the published v1.0.0-rc.57-dev; release.yml run 49190451612; merge gate on ec3819e1 green; logs held by the release manager (Sprint 849)"
+}
