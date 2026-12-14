@@ -4,7 +4,7 @@ seq: 57
 form: page
 type: decision
 title: 'Working rules for agents: who decides what'
-description: 'The seven standing rules for any agent working in the bashy ecosystem: agents do all the work an agent can do, and never hand a person a command to type, a click or other menial step; specs and acceptance are written for autonomous agents and close on automated evidence; the person only answers go or no-go, credential, policy and resource-budget questions; technical questions are researched and decided by the agent; coordination with other agents follows the chain of command (agent, manager, steward, person); repeated work follows three strikes (once ad hoc, twice a candidate, the third time a reusable dag.md target or Bash# skill-script); a failure or story added for the third time means pause and re-evaluate the options (continue if the route still wins), within the time/token/cost budget, which is the hard stop. WHEN starting any work, writing a spec or acceptance, about to ask the person a question, or needing something from another agent or sprint (keywords: rules, menial work, terminal, run this command, manual step, go no-go, human in the loop, acceptance, unattended, autonomous, best practice, research, chain of command, conductor, steward, escalate, ask the owner, three strikes, repeated script, reuse, dag target, skill-script, replan, infinite loop, rc after rc, sprint never closes, story spree)'
+description: 'The eight standing rules for any agent working in the bashy ecosystem: agents do all the work an agent can do, and never hand a person a command to type, a click or other menial step; specs and acceptance are written for autonomous agents and close on automated evidence; the person only answers go or no-go, credential, policy and resource-budget questions; technical questions are researched and decided by the agent; coordination with other agents follows the chain of command (agent, manager, steward, person); repeated work follows three strikes (once ad hoc, twice a candidate, the third time a reusable dag.md target or Bash# skill-script); a failure or story added for the third time means pause and re-evaluate the options (continue if the route still wins), within the time/token/cost budget, which is the hard stop; just enough, no spree: every plan and change is the smallest that closes its item, and larger ideas become backlog todos. WHEN starting any work, writing a spec or acceptance, about to ask the person a question, or needing something from another agent or sprint (keywords: rules, menial work, terminal, run this command, manual step, go no-go, human in the loop, acceptance, unattended, autonomous, best practice, research, chain of command, conductor, steward, escalate, ask the owner, three strikes, repeated script, reuse, dag target, skill-script, replan, infinite loop, rc after rc, sprint never closes, story spree, just enough, no spree, KISS, MVP, over-engineering, scope creep)'
 tags:
     - rules
     - chain-of-command
@@ -16,7 +16,7 @@ evidence: Owner rules stated 2026-12-04 during Sprint 785; Sprint 783 closed on 
 source:
     tool: claude-9a5d8f44
 created: "2026-12-04T18:17:54Z"
-updated: "2026-12-13T10:15:00Z"
+updated: "2026-12-13T23:00:00Z"
 ---
 
 # Working rules for agents: who decides what
@@ -150,6 +150,27 @@ A replan is written down where the work lives (the sprint card, the story),
 says what failed and why the new plan avoids it, and goes to the person only
 if it changes an approved goal, scope or budget.
 
+## 7. Just enough, no spree
+
+Every plan and every change is the smallest one that closes its item. That
+holds for workers and managers alike, and for the autonomous loops (heal,
+learn, improve): a defect, an alert or a new idea never widens the change.
+A spree is doing more than the item needs: a coding spree (refactors, new
+features, extra files nobody asked for), a planning spree (more stories,
+sprints or design than the goal needs) or a spending spree (time, tokens or
+dollars beyond the budget). Anything larger that you notice goes in as a
+backlog todo, not into the change.
+
+Judge your own diff before you hand it in, in everyday words:
+
+- **just enough**: it closes the item and nothing else;
+- **a bit much**: it reaches a little further; write one line on why;
+- **spree**: it adds a dependency, a verb or a feature the item did not ask
+  for, or is several times the size the item needed. Redo it smaller, or
+  split the extra into a backlog todo.
+
+Review rejects a spree with the reason, and the change is redone smaller.
+
 ## Before you stop and ask, check
 
 - Is it go/no-go, credentials, policy or budget? If not, it is not the
@@ -161,3 +182,4 @@ if it changes an approved goal, scope or budget.
 - Have you written this same script twice before? Write the reusable one.
 - Is this the third failed attempt or the third added story? Pause and re-evaluate the options; still within budget?
 - Is your acceptance something an agent can run? If not, rewrite it.
+- Is your change just enough? Anything extra goes in a backlog todo.
