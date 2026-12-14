@@ -9,7 +9,9 @@ package agentos
 import (
 	"github.com/spf13/cobra"
 
+	"github.com/qiangli/yoke/pkg/agentpool"
 	"github.com/qiangli/yoke/pkg/fleet"
+	"github.com/qiangli/yoke/pkg/resources"
 	"github.com/qiangli/yoke/pkg/share"
 )
 
@@ -19,9 +21,10 @@ import (
 func newFleetCmd() *cobra.Command {
 	root := &cobra.Command{
 		Use:   "fleet",
-		Short: "Coordination credentials for satellite migrations (master-token save/mint)",
+		Short: "Manage the local agent pool and satellite credentials",
 	}
-	root.AddCommand(fleet.NewMasterTokenCmd())
+	root.AddCommand(fleet.NewMasterTokenCmd(), agentpool.NewCommand(resources.OpenAgentPool))
+	configureWeaveResourceAdmission(root)
 	return root
 }
 

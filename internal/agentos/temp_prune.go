@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/qiangli/yoke/pkg/board"
 	"github.com/qiangli/yoke/pkg/resources"
 	"github.com/spf13/cobra"
 )
@@ -215,7 +216,8 @@ func newResourceTempCmd() *cobra.Command {
 
 // newBashyResourcesCmd is yoke's resource command plus bashy's temp report.
 func newBashyResourcesCmd() *cobra.Command {
-	cmd := resources.NewCommand()
+	cmd := resources.NewCommandWithPending(board.PendingWork)
+	configureWeaveResourceAdmission(cmd)
 	cmd.AddCommand(newResourceTempCmd())
 	return cmd
 }

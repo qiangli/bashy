@@ -9,6 +9,8 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/qiangli/bashy/yoke/internal/adapter"
+	"github.com/qiangli/yoke/pkg/resources"
 	"github.com/qiangli/yoke/pkg/weave"
 	"github.com/spf13/cobra"
 )
@@ -25,7 +27,7 @@ import (
 // command's own help makes it durable — every agent that reads `sprint --help`
 // sees the accountability contract next to the mechanics it is the point of.
 func newSprintCmd() *cobra.Command {
-	cmd := weave.NewSprintCmd(weave.WithSprintResources(sprintMonitorSummary), withSprintAgentMemory())
+	cmd := weave.NewSprintCmd(weave.WithSprintPool(resources.AgentPoolOpener(adapter.SetupShell)), weave.WithSprintResources(sprintMonitorSummary), withSprintAgentMemory())
 	cmd.Short = "Plan/handoff board AND the ACTIVE owner-accountability contract for a sprint"
 	if !strings.Contains(cmd.Long, ownerAccountabilityHelp) {
 		cmd.Long = strings.TrimRight(cmd.Long, "\n") + "\n\n" + ownerAccountabilityHelp
