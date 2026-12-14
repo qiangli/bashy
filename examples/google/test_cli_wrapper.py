@@ -2,6 +2,7 @@
 """Hermetic offline unit tests for bashy/examples/google/google.bsh."""
 
 import base64
+import email.policy
 import hashlib
 from http.server import BaseHTTPRequestHandler, HTTPServer
 import json
@@ -617,6 +618,92 @@ class GoogleWrapperTest(unittest.TestCase):
         self.assertIn("To: bob@example.com", decoded)
         self.assertIn("Subject: Hello Bob", decoded)
         self.assertIn("Test body text", decoded)
+
+    def test_agent_mail_round_trip(self):
+        # A two-seat Gmail spool. Only messages.send puts mail into the
+        # recipient's inbox. Preserve the wrapper's actual RFC 2822 bytes.
+        with open(self.fake_gws, "w", encoding="utf-8") as fh:
+            fh.write(textwrap.dedent("""\
+                #!/usr/bin/env python3
+                import base64, email, json, os, sys
+                from pathlib import Path
+                args = sys.argv[1:]
+                assert args[:2] == ["gmail", "users"]
+                params = json.loads(args[args.index("--params") + 1])
+                assert params["userId"] == "me"
+                spool = Path(__file__).parent
+                inbox = spool / os.environ["GWS_ACCOUNT"]
+                if args[2:4] == ["drafts", "create"]:
+                    assert "raw" in json.loads(args[args.index("--json") + 1])["message"]
+                    print(json.dumps({"id": "draft"}))
+                elif args[2:4] == ["messages", "send"]:
+                    raw = json.loads(args[args.index("--json") + 1])["raw"]
+                    msg = email.message_from_bytes(base64.urlsafe_b64decode(raw + "==="))
+                    recipient = spool / msg["To"]
+                    recipient.mkdir(exist_ok=True)
+                    mid = str(len(list(recipient.iterdir())))
+                    (recipient / mid).write_text(raw)
+                    print(json.dumps({"id": mid}))
+                elif args[2:4] == ["messages", "list"]:
+                    print(json.dumps({"messages": [{"id": p.name} for p in sorted(inbox.glob("*"))]}))
+                else:
+                    assert args[2:4] == ["messages", "get"] and params["format"] == "raw"
+                    print(json.dumps({"raw": (inbox / params["id"]).read_text()}))
+                """))
+
+        def gmail(account, *args):
+            result = self.run_wrapper(args, self.auth_env(account))
+            self.assertEqual(result.returncode, 0, result.stderr)
+            return json.loads(result.stdout)
+
+        def local(*args, assistant=False):
+            env = dict(PATH=os.environ["PATH"], HOME=self.root, BASHY_HINTS="off",
+                       BASHY_HOME=os.path.join(self.root, "state"), BASHY_ADVISOR="off",
+                       BASHY_PRINCIPAL="dhnt:human/fixture-owner")
+            if assistant:
+                env["BASHY_AGENT"] = "reader-genie"
+            return subprocess.check_output([BASHY_BIN, *args], env=env, cwd=self.root, text=True)
+
+        writer, reader = "writer@example.invalid", "reader@example.invalid"
+        gateway = "https://ai.dhnt.io"
+        request = json.loads(local("approve", "request", "--json", "--", "shape", "approve", "starter", "c1"))
+        messages = {"Invite": gateway, "Introduction": "Meet the editor.\n" + gateway,
+                    "Notice": request["id"] + "\n" + gateway}
+        for subject, body in messages.items():
+            fields = ["to=" + reader, "subject=" + subject, "body=" + body]
+            self.assertEqual(gmail(writer, "gmail-draft", *fields)["id"], "draft")
+            self.assertEqual(len(gmail(reader, "gmail-list")["messages"]), list(messages).index(subject))
+            # Simulated owner's go for these exact fields.
+            gmail(writer, "gmail-send", *fields)
+
+        def receive(account):
+            received = {}
+            for item in gmail(account, "gmail-list")["messages"]:
+                raw = gmail(account, "gmail-get", item["id"], "format=raw")["raw"]
+                message = email.message_from_bytes(base64.urlsafe_b64decode(raw + "==="), policy=email.policy.default)
+                received[message["Subject"]] = message.get_content().strip().replace("\r\n", "\n")
+            return received
+
+        received = receive(reader)
+        self.assertEqual(received, messages)
+        guide = local("connect", "--gateway", "chatgpt", "--guide", "--no-open", assistant=True)
+        with open(guide.strip(), encoding="utf-8") as sheet:
+            self.assertIn(received["Invite"] + "/mcp", sheet.read())
+
+        # Mail is a notification only. Resolve the ID in the reader's local
+        # queue and take the token from there, never from the email.
+        rid = received["Notice"].splitlines()[0]
+        gmail(reader, "gmail-send", "to=" + writer, "subject=Re: Notice", "body=approve " + rid)
+        self.assertEqual(receive(writer)["Re: Notice"], "approve " + rid)
+        pending = json.loads(local("approve", "show", rid, "--json", assistant=True))
+        self.assertEqual(pending["state"], "pending")
+        self.assertEqual(pending["argv"], ["shape", "approve", "starter", "c1"])
+        local("approve", "delegate", "--to", "reader-genie", "--kind", "approval")
+        local("approve", "allow", rid, "--token", pending["token"], "--json", assistant=True)
+        decided = json.loads(local("approve", "show", rid, "--json"))
+        self.assertEqual(decided["state"], "allow")
+        self.assertEqual(decided["decision"]["by"], "reader-genie")
+        self.assertEqual(decided["decision"]["via"], "delegate")
 
     def test_calendar_create_shapes_times_and_attendees(self):
         res = self.run_wrapper(
