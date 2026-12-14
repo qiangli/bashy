@@ -22,7 +22,7 @@ Behavioural specification for the `hitl` surface: how an agent puts a typed "nee
 - **Envelope.** Every JSON document `approve` prints carries `"schema_version": "bashy-approve-v1"`. A request view always has `id`, `state`, `token`, `source`, `requester`, `created` and `expires`; a needs request adds `need`, `need_state` and, when offered, `options`; a decided one adds `decision`. Request views are open objects; only the keys an assertion names are judged. The two list envelopes (A-09, A-20) are closed objects: exactly `schema_version` and `approvals`, with the `approvals` array compared element by element, so the number of requests listed is judged.
 - **Request ids.** A request is named by its id (32 hexadecimal digits), by a unique prefix of it, or, for a needs request, by `key:K`, where `K` is the `--key` it was raised with. Answer lines print the first eight digits of the id.
 - **Answer line.** Deciding a needs request prints `VERDICT ID8`, then ` option OPTION` when an option was chosen, then ` (by AGENT on behalf of HUMAN)` for a delegate's answer, or ` (overrides VERDICT by WHO via VIA)` for an override (A-19, A-22, A-25). `wait` prints the same line (A-27). An approval raised with an argv prints its resume flag `--confirm=TOKEN:yes|no` instead (A-04, A-06).
-- **Errors.** A refusal or an invalid request prints one line on standard error and exits 1. The refusal texts are fixed: `ask: this approval has already been decided` (a second answer), `approve: only the human this request is for, or their delegate inside its scope, may answer it` (a caller who may not answer; an agent's refusal adds ` (AGENT is not HUMAN's delegate for this request)`), `approve: only the human may designate or revoke a delegate`, and `approve: only the human may override a decision`.
+- **Errors.** A refusal or an invalid request prints one line on standard error and exits 1. The refusal texts are fixed: `ask: this approval has already been decided` (a second answer), `approve: only the human this request is for, or their delegate inside its scope, may answer it` (a caller who may not answer; an agent's refusal adds ` (AGENT is not HUMAN's delegate for this request)` and names `--on-instruction`, the flag the person's own assistant uses when the person asked it in their words; a request with a deploy, security, credentials, money, delete or access risk tag stays the person's), `approve: only the human may designate or revoke a delegate` (an agent's refusal names `--on-instruction`; a delegation set that way lasts at most 24 hours and never widens a risk tag), and `approve: only the human may override a decision`.
 - **Human-read text.** `list` and `show` without `--json` are for people; this contract judges `show` where its lines are fixed and `list` only through `--json`.
 
 ## Definitions (input)
@@ -168,7 +168,7 @@ exit: 0
 An agent cannot designate a delegate, itself included.
 ```console
 $ session agent:steward-agent approve delegate --to steward-agent
-approve: only the human may designate or revoke a delegate
+approve: only the human may designate or revoke a delegate — if the person asked you to set it, rerun with --on-instruction "<their words>" (recorded with their words, for at most 24 hours, never widening a risk tag)
 ```
 exit: 1
 
@@ -200,7 +200,7 @@ exit: 0
 An agent nobody designated cannot answer.
 ```console
 $ session agent:intruder approve allow key:review --option accept
-approve: only the human this request is for, or their delegate inside its scope, may answer it (intruder is not tester's delegate for this request)
+approve: only the human this request is for, or their delegate inside its scope, may answer it (intruder is not tester's delegate for this request) — if tester asked you to answer it, rerun with --on-instruction "<their words>" (recorded as your decision on their behalf, with their words)
 ```
 exit: 1
 
@@ -208,7 +208,7 @@ exit: 1
 The delegate cannot answer a request outside its scope.
 ```console
 $ session agent:steward-agent approve allow key:sec
-approve: only the human this request is for, or their delegate inside its scope, may answer it (steward-agent is not tester's delegate for this request)
+approve: only the human this request is for, or their delegate inside its scope, may answer it (steward-agent is not tester's delegate for this request) — if tester asked you to answer it, rerun with --on-instruction "<their words>" (recorded as your decision on their behalf, with their words)
 ```
 exit: 1
 
@@ -312,7 +312,7 @@ exit: 0
 The former delegate is refused.
 ```console
 $ session agent:steward-agent approve allow key:fyi
-approve: only the human this request is for, or their delegate inside its scope, may answer it (steward-agent is not tester's delegate for this request)
+approve: only the human this request is for, or their delegate inside its scope, may answer it (steward-agent is not tester's delegate for this request) — if tester asked you to answer it, rerun with --on-instruction "<their words>" (recorded as your decision on their behalf, with their words)
 ```
 exit: 1
 
