@@ -1742,6 +1742,8 @@ github.com/qiangli/yoke v0.0.0-20261214120829-a10be4c483e8 h1:LS8srfk+3S4zsuusCd
 github.com/qiangli/yoke v0.0.0-20261214120829-a10be4c483e8/go.mod h1:WXbusiJ2MXcyXJ+5jaigwtnybBIpPH2gg4E7bvASpqo=
 github.com/qiangli/yoke v0.0.0-20261214121345-58eae45cb351 h1:IREuCj5OlcfCdEd1Thc74DmY0CjVYLy0Fq+2pqfhtPI=
 github.com/qiangli/yoke v0.0.0-20261214121345-58eae45cb351/go.mod h1:WXbusiJ2MXcyXJ+5jaigwtnybBIpPH2gg4E7bvASpqo=
+github.com/qiangli/yoke v0.0.0-20261214131600-5c05aadf036b h1:6yJ0bdtePcFrSsKINDZ3aIkbof3JNkwER5eMfL3K+NU=
+github.com/qiangli/yoke v0.0.0-20261214131600-5c05aadf036b/go.mod h1:WXbusiJ2MXcyXJ+5jaigwtnybBIpPH2gg4E7bvASpqo=
 github.com/qiangli/yoke/external/errwrap v0.0.0-20261207232920-f5bfbb007ca5 h1:GMLJEkQP7iEpRUETAjlzfyP4t5YX9+CC0SmBQb1YpKk=
 github.com/qiangli/yoke/external/errwrap v0.0.0-20261207232920-f5bfbb007ca5/go.mod h1:gYHFHaXNrwYaykQh1zKVDcB0r8dwtwpW8qN7YvfwQmE=
 github.com/qiangli/yoke/external/errwrap v0.0.0-20261214040935-85425741ce31 h1:4Gnurxv2SGxz8QOb64Ix0hqDwsMVZ7G5vVTWxuZu3zA=
