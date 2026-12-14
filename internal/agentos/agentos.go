@@ -596,7 +596,11 @@ func Dispatch() {
 					}
 					return
 				}
-				captureFrontDoorPanic(args[0], v)
+				verb := ""
+				if len(args) > 0 {
+					verb = args[0]
+				}
+				captureFrontDoorPanic(verb, v)
 				panic(v)
 			}
 		}()
