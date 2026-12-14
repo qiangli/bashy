@@ -25,6 +25,16 @@ func (d preferredDelegate) Delegate(_ context.Context, req shape.DelegateRequest
 // Item 1: shape wish with no --agent uses the machine's preferred worker;
 // with none configured it answers with the exact command that sets one.
 func TestShapeWishPreferredWorker(t *testing.T) {
+	testPreferredWish(t, "principal")
+}
+
+func TestShapeConsoleOwnerUndo(t *testing.T) {
+	writeSiteOutpostConfig(t, "http://127.0.0.1:1", false)
+	testPreferredWish(t, "owner@example.com")
+}
+
+func testPreferredWish(t *testing.T, user string) {
+	t.Helper()
 	home := t.TempDir()
 	t.Setenv("BASHY_HOME", home)
 	t.Setenv("HOME", home)
@@ -73,7 +83,7 @@ func TestShapeWishPreferredWorker(t *testing.T) {
 	shapeTrackingRoot = func(string) (string, error) { return filepath.Join(home, "tracking"), nil }
 
 	preferredShapingAgent = func() string { return "" }
-	if _, err := executeShapeCLI(context.Background(), shapeCLIRequest{Verb: "wish", App: "example", Request: "Change the greeting", User: "principal", Actor: "actor"}); !errors.Is(err, errShapePending) || err == nil || !containsAll(err.Error(), "no shaping agent configured", "bashy shape --agent TOOL:MODEL wish example") {
+	if _, err := executeShapeCLI(context.Background(), shapeCLIRequest{Verb: "wish", App: "example", Request: "Change the greeting", User: user, Actor: "actor"}); !errors.Is(err, errShapePending) || err == nil || !containsAll(err.Error(), "no shaping agent configured", "bashy shape --agent TOOL:MODEL wish example") {
 		t.Fatalf("no-worker wish = %v, want next-step with the exact set command", err)
 	}
 
@@ -83,7 +93,7 @@ func TestShapeWishPreferredWorker(t *testing.T) {
 		gotAgent = agent
 		return preferredDelegate{agent: agent}
 	}
-	result, err := executeShapeCLI(context.Background(), shapeCLIRequest{Verb: "wish", App: "example", Request: "Change the greeting", User: "principal", Actor: "actor"})
+	result, err := executeShapeCLI(context.Background(), shapeCLIRequest{Verb: "wish", App: "example", Request: "Change the greeting", User: user, Actor: "actor"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -94,23 +104,23 @@ func TestShapeWishPreferredWorker(t *testing.T) {
 	if candidate.ID == "" {
 		t.Fatalf("no candidate: %+v", candidate)
 	}
-	if _, err := executeShapeCLI(context.Background(), shapeCLIRequest{Verb: "verify", App: "example", ID: candidate.ID, User: "principal", Actor: "actor"}); err != nil {
+	if _, err := executeShapeCLI(context.Background(), shapeCLIRequest{Verb: "verify", App: "example", ID: candidate.ID, User: user, Actor: "actor"}); err != nil {
 		t.Fatalf("verify: %v", err)
 	}
-	if _, err := executeShapeCLI(context.Background(), shapeCLIRequest{Verb: "approve", App: "example", ID: candidate.ID, User: "principal", Actor: "actor"}); err != nil {
+	if _, err := executeShapeCLI(context.Background(), shapeCLIRequest{Verb: "approve", App: "example", ID: candidate.ID, User: user, Actor: "actor"}); err != nil {
 		t.Fatalf("approve: %v", err)
 	}
-	status, err := executeShapeCLI(context.Background(), shapeCLIRequest{Verb: "status", App: "example", User: "principal", Actor: "actor"})
+	status, err := executeShapeCLI(context.Background(), shapeCLIRequest{Verb: "status", App: "example", User: user, Actor: "actor"})
 	if err != nil {
 		t.Fatalf("status: %v", err)
 	}
 	if st := status.(shape.Status); st.Active != candidate.Rev {
 		t.Fatalf("approved candidate not live: active=%q candidate rev=%q", st.Active, candidate.Rev)
 	}
-	if _, err := executeShapeCLI(context.Background(), shapeCLIRequest{Verb: "undo", App: "example", User: "principal", Actor: "actor"}); err != nil {
+	if _, err := executeShapeCLI(context.Background(), shapeCLIRequest{Verb: "undo", App: "example", User: user, Actor: "actor"}); err != nil {
 		t.Fatalf("undo: %v", err)
 	}
-	status, err = executeShapeCLI(context.Background(), shapeCLIRequest{Verb: "status", App: "example", User: "principal", Actor: "actor"})
+	status, err = executeShapeCLI(context.Background(), shapeCLIRequest{Verb: "status", App: "example", User: user, Actor: "actor"})
 	if err != nil {
 		t.Fatalf("status after undo: %v", err)
 	}

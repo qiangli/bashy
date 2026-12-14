@@ -131,16 +131,13 @@ func executeShapeCLI(ctx context.Context, r shapeCLIRequest) (any, error) {
 	hostKind := lookupErr == nil && app.Shaping != nil && app.Shaping.Kind != "" && app.Shaping.Kind != "web"
 	profilePage := lookupErr == nil && app.Shaping != nil && app.Shaping.ProfilePage != nil
 	if !hostKind && !profilePage {
-		// Existing web version operations retain their original principal semantics.
+		// Keep explicit version operations on the requested principal. Undo
+		// must instead use the same owner line as wish, approve and status.
 		switch r.Verb {
 		case "history":
 			return src.History("", r.App, r.User)
 		case "restore":
 			return src.RestoreSealed(ctx, "", r.App, r.ID, r.User, src.RestoreSealedOptions{})
-		case "undo":
-			if r.Caller == nil {
-				return src.UndoSealed(ctx, "", r.App, r.User, src.RestoreSealedOptions{})
-			}
 		case "release":
 			return src.Release("", r.App, r.ID, r.User, src.ReleaseOptions{Repair: r.Repair, Contract: r.Contract})
 		case "offer":
@@ -148,6 +145,20 @@ func executeShapeCLI(ctx context.Context, r shapeCLIRequest) (any, error) {
 		case "adopt":
 			return src.Adopt("", r.App, r.ID, r.User, src.AdoptOptions{Preview: r.Preview})
 		}
+	}
+	// A local owner call on a console-served web app (no bound owner) uses the
+	// line the site MCP files on and the console serves: the host owner line
+	// (webconsole.HostOwnerPrincipal). Otherwise the owner's CLI reads the
+	// email-keyed queue while the site files member candidates under the host
+	// owner line, and `shape status` comes back empty. A self-served app keeps
+	// the owner's own line on both sides.
+	if lookupErr == nil && r.Owner == "" && r.Caller == nil && !hostKind && !profilePage {
+		if line := siteHostOwnerLine(); line != "" && shapeLocalOnHostLine(r.App, r.User, line) {
+			app.Owner, r.User = line, line
+		}
+	}
+	if r.Verb == "undo" && r.Caller == nil && !hostKind && !profilePage {
+		return src.UndoSealed(ctx, "", r.App, r.User, src.RestoreSealedOptions{})
 	}
 	if lookupErr != nil {
 		return nil, lookupErr
@@ -165,17 +176,6 @@ func executeShapeCLI(ctx context.Context, r shapeCLIRequest) (any, error) {
 	}
 	if r.Agent != "" {
 		opts.Delegate = newShapingDelegate(r.Agent)
-	}
-	// A local owner call on a console-served web app (no bound owner) uses the
-	// line the site MCP files on and the console serves: the host owner line
-	// (webconsole.HostOwnerPrincipal). Otherwise the owner's CLI reads the
-	// email-keyed queue while the site files member candidates under the host
-	// owner line, and `shape status` comes back empty. A self-served app keeps
-	// the owner's own line on both sides.
-	if r.Owner == "" && r.Caller == nil && !hostKind && !profilePage {
-		if line := siteHostOwnerLine(); line != "" && shapeLocalOnHostLine(r.App, r.User, line) {
-			app.Owner, r.User = line, line
-		}
 	}
 	svc := shape.Service{App: app, Options: opts}
 	caller := shape.Caller{Principal: r.User, Actor: r.Actor, RepresentedUser: r.User}
