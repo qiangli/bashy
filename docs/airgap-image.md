@@ -312,6 +312,7 @@ externals variant is a separate story.
 | coreutils | `find` | works | find (qiangli/coreutils) <ver> |
 | coreutils | `fmt` | works | fmt (qiangli/coreutils) <ver> |
 | coreutils | `fold` | works | fold (qiangli/coreutils) <ver> |
+| coreutils | `foreman` | works | foreman <ver> |
 | coreutils | `gencat` | present | runs in-process; --version/--help rc=2: gencat: usage: gencat catfile  |
 | coreutils | `getconf` | works | getconf (qiangli/coreutils) <ver> |
 | coreutils | `graph` | works | Usage: graph <subcommand> [args] |
@@ -441,19 +442,19 @@ externals variant is a separate story.
 | shell | `-c (arithmetic, printf)` | works | 42 |
 | shell | `echo $HOME (non-tty stdout)` | stated | prints /tmp/bashy |
 | shell | `network (curl)` | absent | no network tools in the image; --network=none besides |
-| verbs | `account` | optional (L2) | built on demand; not in the offline core (command-tiers.yaml) |
-| verbs | `acp` | optional (L2) | built on demand; not in the offline core (command-tiers.yaml) |
+| verbs | `account` | works | Inspect and manage the host-local account inventory |
+| verbs | `acp` | works | Serve this machine as an ACP agent over stdin/stdout |
 | verbs | `act` | not usable offline | engine / remote-by-design (by design): bashy act: adapter optional/act |
 | verbs | `act-runner` | not usable offline | engine / remote-by-design (by design): bashy act-runner: adapter optio |
 | verbs | `activity` | works | usage: bashy activity {status\|subscribe\|unsubscribe\|interests\|tail |
-| verbs | `adapt` | optional (L2) | built on demand; not in the offline core (command-tiers.yaml) |
-| verbs | `adapter` | optional (L1) | built on demand; not in the offline core (command-tiers.yaml) |
+| verbs | `adapt` | works | adapt [COMMON-OPTIONS] -- CMD [ARGS...] |
+| verbs | `adapter` | works | Declarative foreign-command mappings |
 | verbs | `agent` | works | bashy, GNU Bash <ver> compatible, version <ver>(1)-bashy-<ver> (<sha>) |
 | verbs | `agentic` | works | usage: bashy agentic [--] ACTION [ARG...] |
 | verbs | `agents` | works | bashy, GNU Bash <ver> compatible, version <ver>(1)-bashy-<ver> (<sha>) |
 | verbs | `app` | works | app serves bashy's Apps  its surfaces in a browser at one address. |
 | verbs | `approve` | works | approve is the one queue of decisions waiting for a human. |
-| verbs | `ask` | not usable offline | engine / remote-by-design (by design): bashy ask: adapter yoke/ask can |
+| verbs | `ask` | works | ask requests a value from the person at the keyboard, over a channel t |
 | verbs | `audit` | works | usage: bashy inspect audit {status\|tail [N]\|verify\|export\|path} |
 | verbs | `autopilot` | works | Usage: bashy autopilot run --level L [--cap ATOMS] [--tree DIR] --unti |
 | verbs | `awd` | works | bash builtin |
@@ -461,28 +462,28 @@ externals variant is a separate story.
 | verbs | `az` | not usable offline | engine / remote-by-design (by design): bashy az: adapter optional/az c |
 | verbs | `bootstrap` | works | bashy self fetches and caches a released bashy binary using the same |
 | verbs | `bus` | works | Messages to you: bashy inbox (peek by default; --from/--search/--since |
-| verbs | `capability` | optional (L2) | built on demand; not in the offline core (command-tiers.yaml) |
+| verbs | `capability` | works | The routing table behind capability-routed delegation: which agent |
 | verbs | `cargo` | not usable offline | engine / remote-by-design (by design): bashy cargo: adapter toolchain/ |
-| verbs | `chat` | not usable offline | engine / remote-by-design (by design): bashy chat: adapter yoke/chat c |
+| verbs | `chat` | works | talk to an agent  a live governed session (no instruction) or a one-sh |
 | verbs | `check` | works | usage: bashy check [--bashsharp] [--mode bash53\|posix\|bashy] [--json |
 | verbs | `claim` | works | claim stops two agents from writing the same project at the same time. |
 | verbs | `clang` | not usable offline | engine / remote-by-design (by design): bashy clang: adapter toolchain/ |
 | verbs | `cmake` | not usable offline | engine / remote-by-design (by design): bashy cmake: adapter toolchain/ |
-| verbs | `coach` | not usable offline | engine / remote-by-design (by design): bashy coach: adapter yoke/coach |
+| verbs | `coach` | works | Coach starts a steerable session, watches for a doomed loop, and when  |
 | verbs | `command` | works | bash builtin |
 | verbs | `commands` | works | bashy, GNU Bash <ver> compatible, version <ver>(1)-bashy-<ver> (<sha>) |
 | verbs | `conform` | works | usage: conform <command> [args] |
 | verbs | `connect` | works | Usage: bashy connect [user@]host[:port] [--native] [-- <cmd> [args...] |
-| verbs | `contacts` | optional (L2) | built on demand; not in the offline core (command-tiers.yaml) |
+| verbs | `contacts` | works | Keep a local contact book from shared profile cards |
 | verbs | `context` | works | usage: bashy inspect context [--json\|--plain] |
 | verbs | `craft` | works | craft is the accumulated body of practical skill on this host. |
 | verbs | `curl` | not usable offline | engine / remote-by-design (by design): bashy curl: adapter toolchain/c |
 | verbs | `dag` | works | dag runs targets defined as headings in a markdown file (dag.md) as a |
 | verbs | `define` | works | define answers "what is this word, here?" for any token. |
-| verbs | `delegate` | not usable offline | engine / remote-by-design (by design): bashy delegate: adapter yoke/de |
-| verbs | `desktop` | optional (L2) | built on demand; not in the offline core (command-tiers.yaml) |
+| verbs | `delegate` | works | delegate hands a task to an agent and returns its result. |
+| verbs | `desktop` | works | Inspect and shape your Cloudbox desktop |
 | verbs | `dhnt` | works | usage: bashy dhnt COMMAND |
-| verbs | `director` | optional (L2) | built on demand; not in the offline core (command-tiers.yaml) |
+| verbs | `director` | works | The seat director holds the live steward seat as the configured --iden |
 | verbs | `dks` | works | bashy dks  DKS cluster client (stock build; the VM provisioner is not  |
 | verbs | `docker` | not usable offline | engine / remote-by-design (by design): bashy docker: adapter optional/ |
 | verbs | `doctl` | not usable offline | engine / remote-by-design (by design): bashy doctl: adapter optional/d |
@@ -490,13 +491,14 @@ externals variant is a separate story.
 | verbs | `explain` | works | usage: bashy explain go [--json\|--tsv\|--md] [ROW-ID \| REFUSAL TEXT. |
 | verbs | `feed` | works | feed publishes signed markdown posts to sinks you own (git/GitHub, rcl |
 | verbs | `feedback` | works | File requests and manage local defect feedback |
-| verbs | `files` | optional (L2) | built on demand; not in the offline core (command-tiers.yaml) |
-| verbs | `fleet` | optional (L2) | built on demand; not in the offline core (command-tiers.yaml) |
+| verbs | `files` | works | Share and read designated folders |
+| verbs | `fix` | works | Delegate diagnosis and verified repair using captured evidence |
+| verbs | `fleet` | works | Manage the local agent pool and satellite credentials |
 | verbs | `force-agent-shell` | works | --- |
-| verbs | `foreman` | not usable offline | engine / remote-by-design (by design): bashy foreman: adapter yoke/for |
+| verbs | `foreman` | works | foreman <ver> |
 | verbs | `full` | present | runs in-process; --version/--help rc=2: bashy full: line 1: command: - |
 | verbs | `gam` | optional (L3) | built on demand; not in the offline core (command-tiers.yaml) |
-| verbs | `gate` | optional (L2) | built on demand; not in the offline core (command-tiers.yaml) |
+| verbs | `gate` | works | gate runs the project's gate  the command that decides pass/fail  and |
 | verbs | `gcloud` | not usable offline | engine / remote-by-design (by design): bashy gcloud: adapter optional/ |
 | verbs | `genie` | works | usage: bashy genie [-m MODEL] [--effort LEVEL] [--yolo] [--pull] "MESS |
 | verbs | `gh` | not usable offline | engine / remote-by-design (by design): bashy gh: adapter optional/gh c |
@@ -506,21 +508,21 @@ externals variant is a separate story.
 | verbs | `glab` | optional (L3) | built on demand; not in the offline core (command-tiers.yaml) |
 | verbs | `go` | not usable offline | engine / remote-by-design (by design): bashy go: adapter toolchain/go  |
 | verbs | `govulncheck` | optional (L3) | built on demand; not in the offline core (command-tiers.yaml) |
-| verbs | `group` | optional (L2) | built on demand; not in the offline core (command-tiers.yaml) |
+| verbs | `group` | works | Cloudbox groups |
 | verbs | `grype` | optional (L3) | built on demand; not in the offline core (command-tiers.yaml) |
 | verbs | `gws` | optional (L3) | built on demand; not in the offline core (command-tiers.yaml) |
-| verbs | `handoff` | optional (L2) | built on demand; not in the offline core (command-tiers.yaml) |
+| verbs | `handoff` | works | handoff captures everything a successor needs and passes the work on. |
 | verbs | `helm` | not usable offline | engine / remote-by-design (by design): bashy helm: adapter optional/he |
-| verbs | `herald` | optional (L2) | built on demand; not in the offline core (command-tiers.yaml) |
+| verbs | `herald` | works | herald reaches agents that are not on this host. |
 | verbs | `inbox` | works | inbox is one read-through view over the existing message board, Meet |
-| verbs | `infra` | optional (L2) | built on demand; not in the offline core (command-tiers.yaml) |
+| verbs | `infra` | works | Provider packages (declarative manifests and executable plugins) |
 | verbs | `inspect` | works | usage: bashy inspect [ASPECT] [--json\|--plain] |
 | verbs | `install-agent` | works | usage: bashy install-agent <agent> [--shell PATH] [--project] [--check |
 | verbs | `instance` | works | conversations (instances) on a family: list, open, retire |
-| verbs | `invoke` | optional (L3) | built on demand; not in the offline core (command-tiers.yaml) |
+| verbs | `invoke` | works | talk to an agent  a live governed session (no instruction) or a one-sh |
 | verbs | `issue` | works | todo tracks work as simple items (todo -> doing -> done, or blocked).  |
-| verbs | `journey` | optional (L2) | built on demand; not in the offline core (command-tiers.yaml) |
-| verbs | `judge` | optional (L2) | built on demand; not in the offline core (command-tiers.yaml) |
+| verbs | `journey` | works | Read your journey: what you have used and the one invitation earned ne |
+| verbs | `judge` | works | judge reads a piece of work and renders an opinion on it. |
 | verbs | `karmadactl` | optional (L3) | built on demand; not in the offline core (command-tiers.yaml) |
 | verbs | `kb` | works | kb is agent memory as a wiki of small markdown pages (YAML frontmatter |
 | verbs | `kcat` | optional (L3) | built on demand; not in the offline core (command-tiers.yaml) |
@@ -530,19 +532,19 @@ externals variant is a separate story.
 | verbs | `lexicon` | works | lexicon is the project's jargon, projected from the registries that al |
 | verbs | `limit` | works | usage: bashy limit [--memory Q] [--pids N] [--disk Q] -- command [args |
 | verbs | `linux` | works | Usage: bashy linux [--host [user@]HOST[:PORT]] <command> |
-| verbs | `llm` | optional (L2) | built on demand; not in the offline core (command-tiers.yaml) |
+| verbs | `llm` | works | llm is the host's one door to its model capacity (port 24556, "AILLM"  |
 | verbs | `login` | not usable offline | engine / remote-by-design (by design): bashy login: adapter yoke/login |
 | verbs | `loom` | not usable offline | engine / remote-by-design (by design): bashy loom: adapter optional/lo |
 | verbs | `m365` | optional (L3) | built on demand; not in the offline core (command-tiers.yaml) |
 | verbs | `mb` | works | Messages to you: bashy inbox (peek by default; --from/--search/--since |
 | verbs | `mcp` | present | runs in-process; --version/--help rc=2: usage: bashy mcp serve [--tran |
-| verbs | `meet` | not usable offline | engine / remote-by-design (by design): bashy meet: adapter yoke/meet c |
-| verbs | `member` | optional (L2) | built on demand; not in the offline core (command-tiers.yaml) |
+| verbs | `meet` | works | Run a turn-taking planning meeting across agentic CLIs and a human. |
+| verbs | `member` | works | Cloudbox members |
 | verbs | `memory` | works | usage: bashy memory {show\|note\|edit} ... |
 | verbs | `messages` | works | Messages to you: bashy inbox (peek by default; --from/--search/--since |
-| verbs | `mirror` | not usable offline | engine / remote-by-design (by design): bashy mirror: adapter yoke/mirr |
+| verbs | `mirror` | works | mirror keeps a destination in sync with a source directory: an initial |
 | verbs | `mise` | not usable offline | engine / remote-by-design (by design): bashy mise: adapter toolchain/m |
-| verbs | `mod` | optional (L2) | built on demand; not in the offline core (command-tiers.yaml) |
+| verbs | `mod` | works | mod treats every Bash# project as a Go module. A multi-repo workspace  |
 | verbs | `model` | works | bashy, GNU Bash <ver> compatible, version <ver>(1)-bashy-<ver> (<sha>) |
 | verbs | `models` | works | bashy, GNU Bash <ver> compatible, version <ver>(1)-bashy-<ver> (<sha>) |
 | verbs | `mongosh` | optional (L3) | built on demand; not in the offline core (command-tiers.yaml) |
@@ -552,17 +554,17 @@ externals variant is a separate story.
 | verbs | `npm` | not usable offline | engine / remote-by-design (by design): bashy npm: adapter toolchain/np |
 | verbs | `npx` | not usable offline | engine / remote-by-design (by design): bashy npx: adapter toolchain/np |
 | verbs | `oci` | not usable offline | engine / remote-by-design (by design): bashy oci: adapter optional/pod |
-| verbs | `offer` | optional (L2) | built on demand; not in the offline core (command-tiers.yaml) |
+| verbs | `offer` | works | share a typed model, tool or agent call through a gated app |
 | verbs | `ollama` | works | usage: bashy ollama <command> [flags] |
 | verbs | `ollama` | works | usage: bashy ollama <command> [flags] |
 | verbs | `osv-scanner` | optional (L3) | built on demand; not in the offline core (command-tiers.yaml) |
 | verbs | `osvscanner` | optional (L3) | built on demand; not in the offline core (command-tiers.yaml) |
-| verbs | `otel` | not usable offline | engine / remote-by-design (by design): bashy otel: adapter optional/ot |
+| verbs | `otel` | works | Query OTEL telemetry with bounded agent-readable summaries |
 | verbs | `out` | works | out reprints the full, un-reduced bytes that an elision marker spilled |
 | verbs | `outpost` | optional (L2) | built on demand; not in the offline core (command-tiers.yaml) |
-| verbs | `pair` | optional (L2) | built on demand; not in the offline core (command-tiers.yaml) |
-| verbs | `paired-host` | optional (L2) | built on demand; not in the offline core (command-tiers.yaml) |
-| verbs | `peer` | not usable offline | engine / remote-by-design (by design): bashy peer: adapter yoke/peer c |
+| verbs | `pair` | works | Run work through two agents in different roles, optionally followed by |
+| verbs | `paired-host` | works | Paired hosts from the master, and pairing codes for your own account. |
+| verbs | `peer` | works | peer is dhnt execution tier 4: multi-node, PEER-DIRECT pooled inferenc |
 | verbs | `people` | works | Human principals  who the names in prose refer to |
 | verbs | `person` | works | Human principals  who the names in prose refer to |
 | verbs | `ping` | works | Messages to you: bashy inbox (peek by default; --from/--search/--since |
@@ -570,7 +572,7 @@ externals variant is a separate story.
 | verbs | `pnpm` | not usable offline | engine / remote-by-design (by design): bashy pnpm: adapter toolchain/p |
 | verbs | `podman` | not usable offline | engine / remote-by-design (by design): bashy podman: adapter optional/ |
 | verbs | `posix-gate` | works | posix-gate <subcommand> |
-| verbs | `profile` | optional (L2) | built on demand; not in the offline core (command-tiers.yaml) |
+| verbs | `profile` | works | Your contact card, visibility and write grants |
 | verbs | `providers` | works | Usage: bashy providers [ROLE] [--json] \| providers select ROLE [--pro |
 | verbs | `proxy` | works | Run a local network proxy |
 | verbs | `psql` | optional (L3) | built on demand; not in the offline core (command-tiers.yaml) |
@@ -579,64 +581,65 @@ externals variant is a separate story.
 | verbs | `rabbitmqadmin` | optional (L3) | built on demand; not in the offline core (command-tiers.yaml) |
 | verbs | `rclone` | not usable offline | engine / remote-by-design (by design): bashy rclone: adapter optional/ |
 | verbs | `release` | works | bashy release turns a .goreleaser.yaml into named, checksummed artifac |
-| verbs | `reproduce` | optional (L2) | built on demand; not in the offline core (command-tiers.yaml) |
-| verbs | `resource` | optional (L2) | built on demand; not in the offline core (command-tiers.yaml) |
-| verbs | `resources` | optional (L3) | built on demand; not in the offline core (command-tiers.yaml) |
-| verbs | `resume` | optional (L2) | built on demand; not in the offline core (command-tiers.yaml) |
+| verbs | `reproduce` | works | Dry-run what master metadata can recreate (read-only). |
+| verbs | `resource` | works | Report host resource utilization |
+| verbs | `resources` | works | Report host resource utilization |
+| verbs | `resume` | works | resume reads a handoff record and continues the work. |
 | verbs | `rg` | not usable offline | engine / remote-by-design (by design): bashy rg: adapter optional/rg c |
 | verbs | `run` | works | usage: bashy run [--capture] [--check] [--target NAME] -- command [arg |
 | verbs | `rust` | not usable offline | engine / remote-by-design (by design): bashy rust: adapter toolchain/r |
 | verbs | `rustc` | not usable offline | engine / remote-by-design (by design): bashy rustc: adapter toolchain/ |
 | verbs | `rustup` | not usable offline | engine / remote-by-design (by design): bashy rustup: adapter toolchain |
 | verbs | `sandbox` | not usable offline | engine / remote-by-design (by design): bashy sandbox: adapter optional |
-| verbs | `satellite` | optional (L2) | built on demand; not in the offline core (command-tiers.yaml) |
-| verbs | `schedule` | optional (L2) | built on demand; not in the offline core (command-tiers.yaml) |
-| verbs | `sdlc` | optional (L2) | built on demand; not in the offline core (command-tiers.yaml) |
+| verbs | `satellite` | works | Manage satellite operations |
+| verbs | `schedule` | works | Modern cron: run commands on a cron/interval/at schedule, with an agen |
+| verbs | `sdlc` | works | bashy sdlc is a local-first SDLC coordinator. It accepts an issue/requ |
 | verbs | `search` | works | Search local and indexed content, or search the web through registered |
 | verbs | `seaweedfs` | not usable offline | engine / remote-by-design (by design): bashy seaweedfs: adapter option |
-| verbs | `secret` | optional (L2) | built on demand; not in the offline core (command-tiers.yaml) |
-| verbs | `secrets` | optional (L2) | built on demand; not in the offline core (command-tiers.yaml) |
+| verbs | `secret` | works | secrets fetches your API keys/tokens from cloudbox's encrypted vault |
+| verbs | `secrets` | works | secrets fetches your API keys/tokens from cloudbox's encrypted vault |
 | verbs | `self` | works | bashy self fetches and caches a released bashy binary using the same |
 | verbs | `selftest` | works | selftest runs bashy's formal test batteries. The four suites are a pre |
 | verbs | `service` | works | Service units: one YAML declaration per daemon, built-in or third part |
 | verbs | `sf` | optional (L3) | built on demand; not in the offline core (command-tiers.yaml) |
 | verbs | `shape` | works | Shape an app: request, verify, preview, activate and undo; promote loc |
-| verbs | `share` | optional (L2) | built on demand; not in the offline core (command-tiers.yaml) |
+| verbs | `share` | works | share hands a link to someone on another device. |
 | verbs | `skill` | works | skills lists, inspects, and probes the workplace (tier 2: agent work a |
 | verbs | `skills` | works | skills lists, inspects, and probes the workplace (tier 2: agent work a |
 | verbs | `slack` | optional (L3) | built on demand; not in the offline core (command-tiers.yaml) |
 | verbs | `snow` | optional (L3) | built on demand; not in the offline core (command-tiers.yaml) |
-| verbs | `sota` | optional (L2) | built on demand; not in the offline core (command-tiers.yaml) |
-| verbs | `sphere` | not usable offline | engine / remote-by-design (by design): bashy sphere: adapter yoke/peer |
+| verbs | `sota` | works | sota grounds a synthesis agent in REAL web-search results (`bashy sear |
+| verbs | `sphere` | works | peer is dhnt execution tier 4: multi-node, PEER-DIRECT pooled inferenc |
 | verbs | `sprint` | works | sprint is the conductor's PLAN/HANDOFF layer  the cross-repo kanban |
 | verbs | `src` | works | src maps every command to its source and guards the trees it fetches. |
-| verbs | `stats` | present | runs in-process; --version/--help rc=1: Error: gotoolchain: fetch rele |
+| verbs | `standing` | works | Sign and verify measured work for an owner's seat |
+| verbs | `stats` | works | stats is a unix filter over results JSONL: one record per attempt, fie |
 | verbs | `stripe` | optional (L3) | built on demand; not in the offline core (command-tiers.yaml) |
-| verbs | `suite` | optional (L2) | built on demand; not in the offline core (command-tiers.yaml) |
-| verbs | `superadmin` | optional (L2) | built on demand; not in the offline core (command-tiers.yaml) |
-| verbs | `supervise` | not usable offline | engine / remote-by-design (by design): bashy supervise: adapter yoke/s |
+| verbs | `suite` | works | Cloudbox app suites |
+| verbs | `superadmin` | works | Cloudbox operator repair: list and remove any owner's hosts (step-up s |
+| verbs | `supervise` | works | Drive worker agents against a goal decomposed into tasks, IN the curre |
 | verbs | `supervisor` | works | --- |
 | verbs | `supervisord` | works | usage: bashy supervisord [--pid1] [--until-done] [--only NAME] [--sock |
 | verbs | `team` | works | Read and manage the host's chain of command |
-| verbs | `tessaro` | not usable offline | engine / remote-by-design (by design): bashy tessaro: adapter yoke/tes |
+| verbs | `tessaro` | works | Tessaro is the front door to your dhnt mesh  pooled LLMs + durable age |
 | verbs | `tmpl` | works | usage: bashy tmpl render [--engine ENGINE] FILE [--data JSON\|-] [--da |
 | verbs | `todo` | works | todo tracks work as simple items (todo -> doing -> done, or blocked).  |
 | verbs | `tofu` | optional (L3) | built on demand; not in the offline core (command-tiers.yaml) |
-| verbs | `token` | optional (L2) | built on demand; not in the offline core (command-tiers.yaml) |
-| verbs | `tokens` | optional (L2) | built on demand; not in the offline core (command-tiers.yaml) |
+| verbs | `token` | works | Mint and manage scoped coordination tokens (attenuated Bearer [REDACTE |
+| verbs | `tokens` | works | tokens (qiangli/coreutils) <ver> |
 | verbs | `tool` | works | bashy, GNU Bash <ver> compatible, version <ver>(1)-bashy-<ver> (<sha>) |
 | verbs | `tools` | works | bashy, GNU Bash <ver> compatible, version <ver>(1)-bashy-<ver> (<sha>) |
 | verbs | `transcribe` | works | Usage: bashy transcribe [options] <file-or-url> |
 | verbs | `transpile` | works | Transpile Bash# or Go source into Go. |
 | verbs | `twilio` | optional (L3) | built on demand; not in the offline core (command-tiers.yaml) |
-| verbs | `ui` | works | Render a bashy tool for a person. |
+| verbs | `ui` | works | Render a bashy tool or script for a person. |
 | verbs | `upgrade` | works | bashy self fetches and caches a released bashy binary using the same |
 | verbs | `uv` | not usable offline | engine / remote-by-design (by design): bashy uv: adapter toolchain/uv  |
 | verbs | `valkey-cli` | optional (L3) | built on demand; not in the offline core (command-tiers.yaml) |
 | verbs | `verify` | works | selftest runs bashy's formal test batteries. The four suites are a pre |
 | verbs | `vuln` | works | usage: vuln [--self] [--json] [PATH...] |
-| verbs | `weave` | optional (L2) | built on demand; not in the offline core (command-tiers.yaml) |
-| verbs | `web` | not usable offline | engine / remote-by-design (by design): bashy web: adapter yoke/web can |
+| verbs | `weave` | works | weave is the per-repo EXECUTION engine: a local, filesystem-based |
+| verbs | `web` | works | web inspection helpers |
 | verbs | `whois` | works | Resolve a name to a principal and say how to reach it. |
 | verbs | `yarn` | not usable offline | engine / remote-by-design (by design): bashy yarn: adapter toolchain/y |
 | verbs | `ycode` | works | bashy ycode [-m MODEL] [--effort LEVEL] [--yolo] [--pull] [--session I |

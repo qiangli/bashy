@@ -15,6 +15,9 @@ func main() {
 	// in-process bashy route sets the same seam (internal/agentos/door.go).
 	// Without it `bashy llm up` always failed "no self command".
 	broker.SelfArgv = func() []string {
+		if self := adapter.BashySelf(); self != "" {
+			return []string{self, "llm", "serve"}
+		}
 		exe, err := os.Executable()
 		if err != nil {
 			exe = os.Args[0]

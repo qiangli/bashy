@@ -18,10 +18,6 @@ var (
 	RunCobraArgs      = commandcobra.RunCobraArgs
 )
 
-func init() {
-	StripAdapterEnv()
-}
-
 // SetupShell lets Yoke run a tool's launch setup in the Bashy process that
 // invoked this adapter. A directly invoked adapter can still use Bashy on PATH.
 func SetupShell() (string, error) {

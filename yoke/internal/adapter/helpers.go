@@ -14,7 +14,9 @@ import (
 	"golang.org/x/net/http/httpproxy"
 )
 
-func init() {
+// Start applies standalone process settings only in the adapter child.
+func Start() {
+	StripAdapterEnv()
 	if transport, ok := http.DefaultTransport.(*http.Transport); ok {
 		transport.Proxy = proxyFromEnvironment
 	}

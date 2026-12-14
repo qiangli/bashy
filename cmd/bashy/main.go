@@ -39,6 +39,7 @@ func init() {
 	if shellInvocation(os.Args[0]) {
 		return
 	}
+	agentos.RunScratchAdapter()
 	if utilityInvocation(os.Args[0]) {
 		return
 	}

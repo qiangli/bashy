@@ -254,3 +254,40 @@ func TestProductOverlayCacheDeterministicAndFailClosed(t *testing.T) {
 		t.Fatal("tampered cached SDK was accepted")
 	}
 }
+
+func TestScratchOverlay(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir("../..")
+	base := filepath.Join(dir, "base.json")
+	if err := os.WriteFile(base, []byte(`{"Replace":{"signal_unix.go":"patched.go"}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	file, err := scratchOverlay(dir, base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var overlay struct{ Replace map[string]string }
+	if err := json.Unmarshal(b, &overlay); err != nil {
+		t.Fatal(err)
+	}
+	if overlay.Replace["signal_unix.go"] != "patched.go" {
+		t.Fatal("lost signal overlay")
+	}
+	for _, name := range []string{"weave", "paired-host", "otel"} {
+		path, err := filepath.Abs("yoke/scratch/" + name + "/main.go")
+		if err != nil {
+			t.Fatal(err)
+		}
+		data, err := os.ReadFile(overlay.Replace[path])
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(data), "func Main()") || strings.Contains(string(data), "package main") {
+			t.Errorf("invalid scratch entry for %s", name)
+		}
+	}
+}

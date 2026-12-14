@@ -187,6 +187,16 @@ for list in builtins coreutils verbs; do
   done <"$work/$list.out"
 done
 
+# Remote operations may need a network. Their local command interfaces
+# must still work, including aliases. Check missing rows as well as failures.
+required='account acp adapt adapter capability fleet gate handoff herald infra invoke judge llm mod pair paired-host reproduce resource resources resume satellite schedule sdlc secret secrets sota stats token tokens weave ask chat coach delegate foreman meet mirror otel peer sphere supervise tessaro web contacts desktop director files group journey member offer profile share suite superadmin'
+for name in $required; do
+  if ! grep -q "^verbs${T}${name}${T}works${T}" "$out"; then
+    say "FAIL required offline verb $name did not measure as works" >&2
+    status=1
+  fi
+done
+
 # ── the table (doc = one source) ─────────────────────────────────────────────
 table=$work/table.md
 {

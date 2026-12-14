@@ -168,6 +168,17 @@ func run() error {
 		if strings.Contains(ldflags, "runtime.bashyInheritedIgnore") {
 			return fmt.Errorf("caller cannot override the product startup contract")
 		}
+		if strings.Contains(","+tags+",", ",bashy_scratch,") {
+			dir, err := os.MkdirTemp("", "scratch-adapters-")
+			if err != nil {
+				return err
+			}
+			defer os.RemoveAll(dir)
+			overlayPath, err = scratchOverlay(dir, overlayPath)
+			if err != nil {
+				return err
+			}
+		}
 		ldflags += " -X runtime.bashyInheritedIgnore=1"
 		args = append([]string{args[0], "-overlay=" + overlayPath, "-ldflags=" + ldflags, "-tags=" + tags}, remaining...)
 	}
@@ -417,4 +428,79 @@ func patchRuntimeSource(original []byte) (string, error) {
 		return "", fmt.Errorf("runtime patch anchor not unique")
 	}
 	return strings.Replace(string(original), anchor, "\tt := &sigtable[sig]\n"+insertion+"\tif t.flags&_SigSetStack != 0 {", 1) + helpers, nil
+}
+
+// Reuse the standalone adapter mains as isolated packages in the static
+// image. Go's overlay keeps the generated sources out of the checkout.
+func scratchOverlay(dir, base string) (string, error) {
+	var overlay struct{ Replace map[string]string }
+	data, err := os.ReadFile(base)
+	if err != nil {
+		return "", err
+	}
+	if err := json.Unmarshal(data, &overlay); err != nil {
+		return "", err
+	}
+	add := func(name string, data []byte) error {
+		abs, err := filepath.Abs(name)
+		if err != nil {
+			return err
+		}
+		file := filepath.Join(dir, fmt.Sprintf("%d.go", len(overlay.Replace)))
+		overlay.Replace[abs] = file
+		return os.WriteFile(file, data, 0600)
+	}
+	const entries = `account acp adapt adapter ask capability chat coach contacts delegate desktop
+        files fleet foreman gate group handoff herald infra journey judge llm meet member mirror mod
+        offer pair paired-host peer profile reproduce resource resume satellite schedule sdlc secret
+        share sota stats suite superadmin supervise tessaro token tokens weave web otel`
+	var imports, registry strings.Builder
+	for i, name := range strings.Fields(entries) {
+		folder := "yoke"
+		if name == "otel" {
+			folder = "optional"
+		}
+		key := folder + "/" + name
+		pkg := "yoke/scratch/" + name
+		files, err := filepath.Glob(key + "/*.go")
+		if err != nil {
+			return "", err
+		}
+		for _, file := range files {
+			if strings.HasSuffix(file, "_test.go") {
+				continue
+			}
+			src, err := os.ReadFile(file)
+			if err != nil {
+				return "", err
+			}
+			// otel only needs DisableCompletion, shared by both adapter bridges.
+			src = bytes.Replace(src, []byte("github.com/qiangli/bashy/custom/adapter"), []byte("github.com/qiangli/bashy/yoke/internal/adapter"), 1)
+			src = bytes.Replace(src, []byte("package main"), []byte("package command"), 1)
+			src = bytes.Replace(src, []byte("func main()"), []byte("func Main()"), 1)
+			if err := add(pkg+"/"+filepath.Base(file), src); err != nil {
+				return "", err
+			}
+		}
+		fmt.Fprintf(&imports, "import a%d %q\n", i, "github.com/qiangli/bashy/"+pkg)
+		fmt.Fprintf(&registry, "%q: func(){adapter.Start(); a%d.Main()},\n", key, i)
+	}
+	code := `package scratch
+import "github.com/qiangli/bashy/yoke/internal/adapter"
+` + imports.String() + "var Entries = map[string]func(){\n" + registry.String() + "}\n"
+	if err := add("yoke/scratch/entries.go", []byte(code)); err != nil {
+		return "", err
+	}
+	if err := add("internal/agentos/scratch_generated.go", []byte(`package agentos
+import "github.com/qiangli/bashy/yoke/scratch"
+func init(){ scratchAdapters = scratch.Entries }
+`)); err != nil {
+		return "", err
+	}
+	data, err = json.Marshal(overlay)
+	if err != nil {
+		return "", err
+	}
+	path := filepath.Join(dir, "overlay.json")
+	return path, os.WriteFile(path, data, 0600)
 }

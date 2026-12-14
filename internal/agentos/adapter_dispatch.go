@@ -299,6 +299,21 @@ func customAgentCLIEntry(toolName string) string {
 	return "agent-cli"
 }
 
+// The product build supplies this registry only for the scratch image.
+// Keep os.Exit and global command state confined to a child, as with the
+// normal standalone executables.
+var scratchAdapters map[string]func()
+
+func RunScratchAdapter() {
+	if len(os.Args) >= 3 && os.Args[1] == "--bashy-scratch-adapter" {
+		if run := scratchAdapters[os.Args[2]]; run != nil {
+			os.Args = os.Args[2:]
+			run()
+			os.Exit(0)
+		}
+	}
+}
+
 // runCommandAdapter routes a front-door command through its folder-organized
 // Bash# adapter (<folder>/<entry>/<entry>.bsh), passing argv, stdio, env, and
 // exit status through unchanged. If an active shaped CLI slot exists for the
@@ -344,6 +359,22 @@ func runCommandAdapter(folder, entry, invokedAs string, args []string) (code int
 	if guardErr != nil {
 		fmt.Fprintln(os.Stderr, guardErr)
 		return 126
+	}
+	key := folder + "/" + entry
+	if scratchAdapters[key] != nil && os.Getenv(adaptersRootEnv) == "" {
+		self := bashySelfPath()
+		cmd := exec.Command(self, append([]string{"--bashy-scratch-adapter", key}, args...)...)
+		cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+		env := appendAdapterEnv(os.Environ(), invokedAs, false)
+		env = append(stripEnvKey(env, "BASHY_EXE"), "BASHY_EXE="+self, adapterSelfEnv+"="+self)
+		if stageParent != "" {
+			env = append(env, "BASHY_STAGE_TRACEPARENT="+stageParent)
+		}
+		cmd.Env = delegate.env(env)
+		if err := cmd.Run(); err != nil {
+			return childErrorStatus(err)
+		}
+		return 0
 	}
 	scriptPath := resolveAdapterScript(folder, entry)
 	if scriptPath == "" {
