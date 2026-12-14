@@ -164,7 +164,7 @@ require (
 	github.com/prometheus/common v0.67.5 // indirect
 	github.com/prometheus/procfs v0.20.1 // indirect
 	github.com/prometheus/statsd_exporter v0.29.0 // indirect
-	github.com/qiangli/bash v0.0.0-20261212225403-5f1d513140a3 // indirect
+	github.com/qiangli/bash v0.0.0-20261214201957-891ac1150d22 // indirect
 	github.com/qiangli/bonsai v0.0.0-20261123172747-32d78887eb27 // indirect
 	github.com/qiangli/yoke/pkg/core v0.0.0-20261214194517-78ce6da9423c // indirect
 	github.com/qiangli/yoke/pkg/llmgw v0.0.0-20261214194517-78ce6da9423c // indirect
@@ -321,7 +321,7 @@ replace github.com/cyphar/filepath-securejoin => github.com/qiangli/yoke/externa
 replace github.com/mattn/go-runewidth => github.com/qiangli/yoke/external/runewidth v0.0.0-20261214194517-78ce6da9423c
 
 require (
-	github.com/bashsharp/bashsharp v0.0.0-20261214043335-607b13dd2f20
+	github.com/bashsharp/bashsharp v0.0.0-20261214201959-2635deebf1b1
 	github.com/itchyny/gojq v0.12.19
 	github.com/qiangli/coreutils v0.0.0-20261212145851-3fa704f4af45
 	github.com/qiangli/gfy v0.0.0-20261121101804-aab4f6fad5be

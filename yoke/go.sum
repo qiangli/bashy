@@ -94,6 +94,8 @@ github.com/bashsharp/bashsharp v0.0.0-20261212110827-bd34ece712c0 h1:HDCZNY17ZKf
 github.com/bashsharp/bashsharp v0.0.0-20261212110827-bd34ece712c0/go.mod h1:bofdZAnfFLCY2w9AZxUFNGiyXSphqaD9owsgyRVdEEE=
 github.com/bashsharp/bashsharp v0.0.0-20261214043335-607b13dd2f20 h1:BNobsF9EOqsh8ooDFPH8Cdt8aIGWRuHbX3fu2m69Xw8=
 github.com/bashsharp/bashsharp v0.0.0-20261214043335-607b13dd2f20/go.mod h1:qxaf6jAG4x3Ug1nK1Ncm5/gCU9QCtxIhWKwN3H7g7eU=
+github.com/bashsharp/bashsharp v0.0.0-20261214201959-2635deebf1b1 h1:2BRTmHidzhCiQeWWlDyhGermzWrEKQlgNKyIkSLv7/k=
+github.com/bashsharp/bashsharp v0.0.0-20261214201959-2635deebf1b1/go.mod h1:qxaf6jAG4x3Ug1nK1Ncm5/gCU9QCtxIhWKwN3H7g7eU=
 github.com/beorn7/perks v0.0.0-20180321164747-3a771d992973/go.mod h1:Dwedo/Wpr24TaqPxmxbtue+5NUziq4I4S80YR8gNf3Q=
 github.com/beorn7/perks v1.0.0/go.mod h1:KWe93zE9D1o94FZ5RNwFwVgaQK1VOXiVxmqh+CedLV8=
 github.com/beorn7/perks v1.0.1 h1:VlbKKnNfV8bJzeqoa4cOKqO6bYr3WgKZxO8Z16+hsOM=
@@ -614,6 +616,8 @@ github.com/prometheus/statsd_exporter v0.29.0 h1:2iaiBLpAg/WcdW4nF0UTQfjCE2DXD+1
 github.com/prometheus/statsd_exporter v0.29.0/go.mod h1:3t+fT5ESGc0KBUfadCp43KOnVPFmbAF4c58Osotz3Zk=
 github.com/qiangli/bash v0.0.0-20261212225403-5f1d513140a3 h1:cQ8VXyQu6XOOgmIuN3r50RvEtT4EOjSVhWKxlFY9Chw=
 github.com/qiangli/bash v0.0.0-20261212225403-5f1d513140a3/go.mod h1:wUD3xASzFyV1W23eTu18dZgQv+P8neWbii4zmCvI0hI=
+github.com/qiangli/bash v0.0.0-20261214201957-891ac1150d22 h1:Wlj4ikS6lm944gsWBqqyzdVCWrdYUZVmayh8hEyyLbo=
+github.com/qiangli/bash v0.0.0-20261214201957-891ac1150d22/go.mod h1:wUD3xASzFyV1W23eTu18dZgQv+P8neWbii4zmCvI0hI=
 github.com/qiangli/bonsai v0.0.0-20261123172747-32d78887eb27 h1:4UJW3ptFwsnBqdW3HMLPwlAoufVUeAQafb326olDXt4=
 github.com/qiangli/bonsai v0.0.0-20261123172747-32d78887eb27/go.mod h1:2j+PlaUVQ2sMH7s+RrtS3M/0Sq1nnV0qLk6QuEPgoFg=
 github.com/qiangli/coreutils v0.0.0-20261212145851-3fa704f4af45 h1:XrKmgDV5ztVUuEJQKvhha6DOuj2zEZY1QRPYRT9RvLs=
