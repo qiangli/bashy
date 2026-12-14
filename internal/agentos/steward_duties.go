@@ -17,6 +17,8 @@ import (
 
 	"github.com/qiangli/yoke/pkg/ask"
 	"github.com/qiangli/yoke/pkg/atlas"
+	"github.com/qiangli/yoke/pkg/feedback"
+	"github.com/qiangli/yoke/pkg/fleet"
 	"github.com/qiangli/yoke/pkg/meet"
 )
 
@@ -39,6 +41,7 @@ var (
 		// Removes go-build*/test-home trees idle for a day from the system
 		// temp folder (temp_prune.go); report: `bashy resource temp`.
 		{Name: "temp-prune", Interval: time.Hour, Timeout: 10 * time.Minute, Effects: []string{atlas.EffRead, atlas.EffWrite}},
+		{Name: "tool-upgrade", Interval: 24 * time.Hour, Timeout: 30 * time.Minute, Effects: []string{atlas.EffRead, atlas.EffWrite, atlas.EffNet}},
 	}
 	executeStewardDuty = runStewardDuty
 )
@@ -115,6 +118,8 @@ func watchStewardDuties(ctx context.Context, errW io.Writer, duties []stewardDut
 			return stewardMaintenance(ctx, dir, errW, duty.Name)
 		case "temp-prune":
 			return stewardTempPrune(ctx, errW)
+		case "tool-upgrade":
+			return stewardToolUpgrade(ctx, errW)
 		default:
 			return executeStewardDuty(ctx, duty)
 		}
@@ -145,6 +150,23 @@ func watchStewardDuties(ctx context.Context, errW io.Writer, duties []stewardDut
 			}
 		}
 	}
+}
+
+func stewardToolUpgrade(ctx context.Context, errW io.Writer) int {
+	errs := fleet.UpgradeManagedToolsInUse(ctx,
+		fleet.WithLiveProbe(liveProbeAgent),
+		fleet.WithUpgradeApproval(ask.RequestUpgrade),
+		fleet.WithUpgradeFeedback(func(verb string, argv []string, code int, class, cause string) {
+			feedback.Capture(nil, verb, argv, code, class, cause)
+		}),
+	)
+	for _, err := range errs {
+		fmt.Fprintf(errW, "steward: tool-upgrade: %v\n", err)
+	}
+	if len(errs) != 0 {
+		return 1
+	}
+	return 0
 }
 
 func runStewardDuty(ctx context.Context, duty stewardDuty) int {

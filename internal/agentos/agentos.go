@@ -1848,7 +1848,13 @@ func runFleet(noun string, args []string) {
 		if ok, code := tryBashyToolShow(args); ok {
 			dispatchExit(code)
 		}
-		cmd = fleet.NewToolsCmd()
+		cmd = fleet.NewToolsCmd(
+			fleet.WithLiveProbe(liveProbeAgent),
+			fleet.WithUpgradeApproval(ask.RequestUpgrade),
+			fleet.WithUpgradeFeedback(func(verb string, argv []string, code int, class, cause string) {
+				feedback.Capture(nil, verb, argv, code, class, cause)
+			}),
+		)
 		// `tool cmd`: run a tool's declared vendor commands (slash commands,
 		// skills, subcommands) — Sprint #324, yoke/pkg/toolcmd. It needs
 		// pkg/chat, which the registry cannot import, so it is mounted here.
