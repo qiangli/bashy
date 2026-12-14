@@ -106,9 +106,9 @@ require (
 	github.com/qiangli/coreutils v0.0.0-20261212145851-3fa704f4af45
 	github.com/qiangli/ycode v0.3.1-dev.0.20261214010808-e3227bb2a09e
 	github.com/qiangli/ycode/examples/genie v0.0.0
-	github.com/qiangli/yoke v0.0.0-20261214032317-1f0a88e6a28b
-	github.com/qiangli/yoke/external/otel v0.0.0-20261214032317-1f0a88e6a28b
-	github.com/qiangli/yoke/pkg/core v0.0.0-20261214032317-1f0a88e6a28b
+	github.com/qiangli/yoke v0.0.0-20261214040445-1ba42cf1e04f
+	github.com/qiangli/yoke/external/otel v0.0.0-20261214040445-1ba42cf1e04f
+	github.com/qiangli/yoke/pkg/core v0.0.0-20261214040445-1ba42cf1e04f
 	github.com/rjeczalik/notify v0.9.3
 	github.com/spf13/cobra v1.10.2
 	github.com/spf13/pflag v1.0.10
@@ -466,9 +466,9 @@ require (
 	github.com/qiangli/gfy v0.0.0-20261121101804-aab4f6fad5be // indirect
 	github.com/qiangli/outpost v0.14.38-0.20261214020901-a8171a1377a8 // indirect
 	github.com/qiangli/yamux v0.2.0 // indirect
-	github.com/qiangli/yoke/pkg/llmgw v0.0.0-20261214032317-1f0a88e6a28b // indirect
-	github.com/qiangli/yoke/pkg/oci v0.0.0-20261214032317-1f0a88e6a28b // indirect
-	github.com/qiangli/yoke/pkg/provider v0.0.0-20261214032317-1f0a88e6a28b // indirect
+	github.com/qiangli/yoke/pkg/llmgw v0.0.0-20261214040445-1ba42cf1e04f // indirect
+	github.com/qiangli/yoke/pkg/oci v0.0.0-20261214040445-1ba42cf1e04f // indirect
+	github.com/qiangli/yoke/pkg/provider v0.0.0-20261214040445-1ba42cf1e04f // indirect
 	github.com/quic-go/qpack v0.6.0 // indirect
 	github.com/quic-go/quic-go v0.60.0 // indirect
 	github.com/quic-go/webtransport-go v0.11.1 // indirect
