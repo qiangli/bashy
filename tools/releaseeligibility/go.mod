@@ -80,9 +80,9 @@ require (
 )
 
 // Restated from the root go.mod: replace directives are not transitive.
-replace mvdan.cc/sh/v3 => github.com/qiangli/sh/v3 v3.0.0-20261106222844-d2913001421b
+replace mvdan.cc/sh/v3 => github.com/qiangli/sh/v3 v3.0.0-20261121101804-7a7a1b0f39fc
 
-replace github.com/go-git/go-billy/v5 => github.com/qiangli/yoke/external/go-billy v0.0.0-20261207232920-f5bfbb007ca5
+replace github.com/go-git/go-billy/v5 => github.com/qiangli/yoke/external/go-billy v0.0.0-20261214040935-85425741ce31
 
 replace github.com/ollama/ollama => github.com/qiangli/ollama v0.0.0-20261016181410-b0d0bbba93ab
 

@@ -92,6 +92,8 @@ github.com/aymanbagabas/go-pty v0.2.3 h1:hsqcTIUV8I4iTSh3HQl61CR2wh0YPS6gHOYLhAf
 github.com/aymanbagabas/go-pty v0.2.3/go.mod h1:GLkgQovzqN5A1xMB79yHWiG1rhcquZCjkwKQGKFPdPg=
 github.com/bashsharp/bashsharp v0.0.0-20261212110827-bd34ece712c0 h1:HDCZNY17ZKfh+DIzUqadbh/LDhtwhmYONc9ZofWm+gI=
 github.com/bashsharp/bashsharp v0.0.0-20261212110827-bd34ece712c0/go.mod h1:bofdZAnfFLCY2w9AZxUFNGiyXSphqaD9owsgyRVdEEE=
+github.com/bashsharp/bashsharp v0.0.0-20261214043335-607b13dd2f20 h1:BNobsF9EOqsh8ooDFPH8Cdt8aIGWRuHbX3fu2m69Xw8=
+github.com/bashsharp/bashsharp v0.0.0-20261214043335-607b13dd2f20/go.mod h1:qxaf6jAG4x3Ug1nK1Ncm5/gCU9QCtxIhWKwN3H7g7eU=
 github.com/beorn7/perks v0.0.0-20180321164747-3a771d992973/go.mod h1:Dwedo/Wpr24TaqPxmxbtue+5NUziq4I4S80YR8gNf3Q=
 github.com/beorn7/perks v1.0.0/go.mod h1:KWe93zE9D1o94FZ5RNwFwVgaQK1VOXiVxmqh+CedLV8=
 github.com/beorn7/perks v1.0.1 h1:VlbKKnNfV8bJzeqoa4cOKqO6bYr3WgKZxO8Z16+hsOM=
@@ -656,6 +658,8 @@ github.com/qiangli/yoke v0.0.0-20261214040935-85425741ce31 h1:g1LQ0d+2lcHJyocfKB
 github.com/qiangli/yoke v0.0.0-20261214040935-85425741ce31/go.mod h1:WXbusiJ2MXcyXJ+5jaigwtnybBIpPH2gg4E7bvASpqo=
 github.com/qiangli/yoke/external/go-billy v0.0.0-20261207232920-f5bfbb007ca5 h1:FmRuXgb9+95aS/FgzbbiFYP2SOBvsJSHSTSGwvmOuN0=
 github.com/qiangli/yoke/external/go-billy v0.0.0-20261207232920-f5bfbb007ca5/go.mod h1:Q0Q5T6VFoIzC2QCjcH2DnKhvD6lvneoJKxG0TYasq8E=
+github.com/qiangli/yoke/external/go-billy v0.0.0-20261214040935-85425741ce31 h1:yjCxcAP/tstfh6SgDu39OHfkT9HMupuz4wITT/tqlvM=
+github.com/qiangli/yoke/external/go-billy v0.0.0-20261214040935-85425741ce31/go.mod h1:Q0Q5T6VFoIzC2QCjcH2DnKhvD6lvneoJKxG0TYasq8E=
 github.com/qiangli/yoke/external/runewidth v0.0.0-20261207232920-f5bfbb007ca5 h1:Pu+b/B0IJe4cpL2UNpEywS8/i0PrnjnqdYc8+O+2pcg=
 github.com/qiangli/yoke/external/runewidth v0.0.0-20261207232920-f5bfbb007ca5/go.mod h1:tARgoBZEIZ6C6/dzI4z9VZDCJgeKklZbjfHXG9bGt5o=
 github.com/qiangli/yoke/pkg/core v0.0.0-20261213024641-fecc2e242ac4 h1:rEDiwd/coW/cfiocC26OIBVhVGT22YbSHxjDOWpySGc=
