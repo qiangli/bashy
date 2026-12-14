@@ -16,6 +16,17 @@
   button { font: inherit; cursor: pointer; }
   p { margin: .25rem 0; }
   #status { white-space: pre-line; }
+  bashy-stats:not(:defined) { display: none; }
+  bashy-stats {
+    margin-top: 1rem;
+    --foreground: light-dark(#18181b, #fafafa);
+    --background: light-dark(#f2f2f5, #09090b);
+    --card: light-dark(#fff, #18181b);
+    --border: light-dark(#e4e4e7, #27272a);
+    --muted-foreground: light-dark(#71717a, #a1a1aa);
+    --primary: light-dark(#2563eb, #60a5fa);
+    --warn: light-dark(#b45309, #fbbf24);
+  }
 </style>
 </head>
 <body>
@@ -23,6 +34,7 @@
   <h1>Today</h1>
   <p id="status" role="status">Loading today…</p>
   <p id="stats"></p>
+  <bashy-stats compact></bashy-stats>
   <div id="sections"></div>
   <p id="closing"></p>
 </main>
@@ -102,6 +114,20 @@
     }
   }
   show().catch(error => { status.textContent = error.message; });
+
+  // Only the personal Today mount shares the launcher’s board. Standalone
+  // and team views keep their own summary even without the console assets.
+  if (location.pathname.endsWith('/today/')) {
+    const dashboard = document.createElement('script');
+    dashboard.src = '../dashboard.js';
+    dashboard.onload = () => {
+      if (!window.bashyBoard) return;
+      const stats = document.createElement('script');
+      stats.src = '../stats.js';
+      document.head.append(stats);
+    };
+    document.head.append(dashboard);
+  }
 </script>
 </body>
 </html>
