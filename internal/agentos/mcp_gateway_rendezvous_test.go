@@ -1,0 +1,255 @@
+package agentos
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/google/uuid"
+	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/qiangli/yoke/pkg/ask"
+	"github.com/qiangli/yoke/pkg/boundary"
+	"github.com/qiangli/yoke/pkg/bus"
+	"github.com/qiangli/yoke/pkg/contacts"
+	"github.com/qiangli/yoke/pkg/fleet/cloudboxfake"
+	"github.com/qiangli/yoke/pkg/meet"
+	"github.com/qiangli/yoke/pkg/policy/coord"
+	"github.com/qiangli/yoke/pkg/principal"
+	"github.com/qiangli/yoke/pkg/social"
+	"github.com/qiangli/yoke/pkg/team"
+)
+
+// TestGatewayAgentRendezvous models two paired outposts sharing a Meet
+// board. Switch process-local config only between synchronous client calls.
+// Neither the hosted service nor an interactive owner is needed.
+func TestGatewayAgentRendezvous(t *testing.T) {
+	t.Chdir(t.TempDir())
+	for _, key := range []string{"BASHY_SELF", "BASHY_API_KEY", "BASHY_INSTANCE", "WEAVE_STORY", "BASHY_PRINCIPAL"} {
+		t.Setenv(key, "")
+	}
+	for _, key := range []string{"HOME", "BASHY_MB_DIR", "BASHY_ROOM_DIR", "BASHY_MEET_DIR", "BASHY_FLEET_DIR", "BASHY_ASK_DIR", "BASHY_SPRINT_DIR", "BASHY_STEWARD_DIR"} {
+		t.Setenv(key, t.TempDir())
+	}
+	t.Setenv("BASHY_GATEWAY_CHAT_TEST_CHILD", "1")
+	check := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	write := func(path string, data []byte) {
+		t.Helper()
+		check(os.MkdirAll(filepath.Dir(path), 0700))
+		check(os.WriteFile(path, data, 0600))
+	}
+	box := cloudboxfake.New(t)
+	t.Setenv("BASHY_CLOUDBOX_URL", box.URL())
+	type outpost struct {
+		owner, id, token, config, home, base string
+		ctx                                  context.Context
+		connect                              func(gatewayShapeCaller) *mcpsdk.ClientSession
+	}
+	pair := func(id string) *outpost {
+		ctx, connect := gatewayTypedServer(t)
+		owner := id + "@" + "example.invalid"
+		token := box.AddOwner(owner)
+		host := "fixture-" + id
+		paired := box.PairHost(t, token, host)
+		box.SeedProfile(owner, social.Profile{ID: id, Visibility: social.VisibilityMembers})
+		// cloudboxfake lacks outpost discovery and app grants.
+		hub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch r.URL.Path {
+			case "/api/v1/peers":
+				json.NewEncoder(w).Encode(map[string]any{"peers": []map[string]any{{"host": host, "owned": true, "online": true}}})
+			case "/api/v1/hosts/self/grants":
+				json.NewEncoder(w).Encode(map[string]any{"owner": owner, "apps": map[string]any{"meet": []map[string]any{{}}}})
+			default:
+				box.Master.Config.Handler.ServeHTTP(w, r)
+			}
+		}))
+		t.Cleanup(hub.Close)
+		config := os.Getenv("XDG_CONFIG_HOME")
+		data, err := json.Marshal(map[string]any{
+			"cloudbox":    map[string]string{"host": host, "owner_email": owner, "portal_url": hub.URL, "token": paired},
+			"service_sso": map[string]string{mcpGatewayApp: mcpFixtureKey},
+		})
+		check(err)
+		for _, dir := range []string{"matrix", "outpost"} {
+			write(filepath.Join(config, dir, "agent.json"), data)
+		}
+		return &outpost{owner, id, token, config, os.Getenv("BASHY_HOME"), hub.URL, ctx, connect}
+	}
+	a, b := pair("alpha"), pair("bravo")
+	type seat struct {
+		*outpost
+		product, name string
+	}
+	worker := seat{a, "chatgpt", "chatgpt@alpha"}
+	reviewer := seat{a, "claude", "claude@alpha"}
+	peer := seat{b, "minis", "minis@bravo"}
+	use := func(s seat) {
+		t.Setenv("XDG_CONFIG_HOME", s.config)
+		t.Setenv("BASHY_HOME", s.home)
+		t.Setenv("BASHY_CLOUDBOX_URL", s.base)
+		t.Setenv("BASHY_FLEET_TOKEN", s.token)
+		t.Setenv("BASHY_AGENT", s.name)
+		t.Setenv("BASHY_PRINCIPAL", principal.URN(principal.KindAgent, s.product, s.id))
+	}
+	call := func(s seat, verb string, args map[string]any) string {
+		t.Helper()
+		use(s)
+		key := uuid.NewString()
+		task := uuid.NewSHA1(uuid.NameSpaceURL, []byte("cloudbox:mcp:task:"+s.owner+":"+key)).String()
+		cs := s.connect(gatewayShapeCaller{user: s.owner, tier: "owner", key: key, task: task, oauth: vendorOAuth(s.product)})
+		res, err := cs.CallTool(s.ctx, &mcpsdk.CallToolParams{Name: verb, Arguments: args})
+		check(err)
+		raw := res.Content[0].(*mcpsdk.TextContent).Text
+		if res.IsError {
+			t.Fatalf("%s %s: %s", s.name, verb, raw)
+		}
+		return raw
+	}
+	// Each seat contributes a role to its owner's members-only card.
+	for _, s := range []seat{worker, reviewer, peer} {
+		use(s)
+		call(s, "chat_send", map[string]any{"name": "fixture-recipient", "text": "ready"})
+		posts, err := bus.Posts()
+		check(err)
+		if len(posts) == 0 || posts[len(posts)-1].From != s.name {
+			t.Fatalf("missing verified sender %s", s.name)
+		}
+		cl := social.Client{BaseURL: box.URL(), Token: s.token}
+		p, etag, err := cl.GetSelfWithETag(s.ctx)
+		check(err)
+		if p.Cards == nil {
+			p.Cards = map[string]social.Card{}
+		}
+		card := p.Cards["team"]
+		card.DisplayName = s.id
+		card.Agents = append(card.Agents, social.AgentEntry{Name: "agent:" + s.name, SphereChat: true})
+		p.Cards["team"] = card
+		saved, _, err := cl.PutSelf(s.ctx, p, etag)
+		check(err)
+		if saved.ID != s.id || len(saved.Cards["team"].Agents) != len(card.Agents) {
+			t.Fatalf("publication: %+v", saved)
+		}
+	}
+	members := func(o *outpost) *boundary.Client {
+		return &boundary.Client{BaseURL: box.URL(), Token: o.token, HTTP: box.Master.Client()}
+	}
+	invite, err := members(b).Do(b.ctx, "POST", "/api/v1/members", map[string]any{"email": a.owner, "circle": "team", "notify": false})
+	check(err)
+	var inv struct{ Invitation struct{ ID string } }
+	check(json.Unmarshal(invite, &inv))
+	_, err = members(a).Do(a.ctx, "POST", boundary.InvitationPath(inv.Invitation.ID), map[string]string{"circle": "team"})
+	check(err)
+	use(worker)
+	cmd := contacts.NewContactsCmd()
+	cmd.SetOut(io.Discard)
+	cmd.SetArgs([]string{"sync"})
+	check(cmd.ExecuteContext(a.ctx))
+	if got := call(worker, gatewayContactsList, map[string]any{}); !strings.Contains(got, "agent:"+peer.name) {
+		t.Fatalf("missing circle role: %s", got)
+	}
+	room, err := meet.ShapeRoom("rendezvous", a.owner, b.owner)
+	check(err)
+	for _, s := range []seat{worker, reviewer, peer} {
+		_, err := meet.ShapeRoom("rendezvous", a.owner, s.name)
+		check(err)
+	}
+	post := func(s seat, msg string) {
+		t.Helper()
+		raw := call(s, "room_post", map[string]any{"ref": room.ID, "text": msg})
+		var event meet.Event
+		check(json.Unmarshal([]byte(raw), &event))
+		if event.Text != msg || event.OAuthClient == nil || event.OAuthClient.Name != s.product {
+			t.Fatalf("incorrect post from %s", s.name)
+		}
+		if event.Speaker == s.owner && event.Kind == "human" {
+			t.Logf("GAP room treats %s as its human owner", s.name)
+		} else if event.Speaker != s.product && event.Speaker != s.name {
+			t.Fatalf("unrecognized room speaker for %s", s.name)
+		}
+	}
+	read := func(s seat) string { return call(s, "room_read", map[string]any{"ref": room.ID}) }
+	const task = "summarize two votes"
+	post(peer, task)
+	post(peer, "vote: yes")
+	if got := read(worker); !strings.Contains(got, task) {
+		t.Fatalf("missing task: %s", got)
+	}
+	claims := t.TempDir()
+	holder := principal.Ref{Kind: principal.KindAgent, Name: worker.name}
+	lease, err := coord.AcquireResource(claims, room.ID, holder, task, false)
+	check(err)
+	if lease.Holder.Name != worker.name || lease.Epoch == 0 {
+		t.Fatalf("lease: %+v", lease)
+	}
+	roles := map[string]team.Role{
+		"writer": {Label: "writer", Scope: "host", ReportsTo: "review", Holder: worker.name},
+		"review": {Label: "review", Scope: "host", ReportsTo: "owner", Holder: reviewer.name, Decides: &team.Decisions{Kinds: []string{ask.NeedApproval}}},
+	}
+	roster, err := json.Marshal(map[string]any{"roles": roles, "owner": a.id})
+	check(err)
+	write(filepath.Join(a.home, "team", "roles.json"), roster)
+	write(filepath.Join(a.home, "approve-rules.yaml"), []byte("rules:\n  - id: room-summary\n    match: {kind: approval, labels: [summary]}\n    allow: approve\n"))
+	req, err := ask.RaiseNeed(ask.NeedSpec{Kind: ask.NeedApproval, Title: "Share vote tally in room?", Labels: []string{"summary"}, Refs: []string{room.ID}, App: "meet", FromRole: "writer"})
+	check(err)
+	need := req.Approval.Need
+	if need.From != worker.name || need.Holder != reviewer.name {
+		t.Fatalf("route: %+v %+v", need, need.RequestRoute)
+	}
+	post(reviewer, "vote: no")
+	_, err = ask.Decide(req.ID, ask.Decision{Verdict: ask.VerdictAllow}, ask.DecideOpts{})
+	check(err)
+	use(worker)
+	d, ok := ask.LoadDecision(req.ID)
+	if !ok || !d.Allowed() || d.By != reviewer.name || d.Via != ask.ViaAgent || d.RuleID != "room-summary" || d.OnBehalfOf != a.id {
+		t.Fatalf("audit: %+v", d)
+	}
+	var page struct{ Events []meet.UnreadRecord }
+	check(json.Unmarshal([]byte(read(worker)), &page))
+	yes, no := 0, 0
+	for _, row := range page.Events {
+		switch row.Event.Text {
+		case "vote: yes":
+			yes++
+		case "vote: no":
+			no++
+		}
+	}
+	if yes != 1 || no != 1 {
+		t.Fatalf("votes: yes=%d no=%d", yes, no)
+	}
+	result := fmt.Sprintf("tally: %d yes, %d no", yes, no)
+	post(worker, result)
+	if !strings.Contains(read(peer), result) {
+		t.Fatal("peer did not receive tally")
+	}
+	check(coord.ReleaseResource(claims, room.ID, holder))
+	requests, err := ask.ListApprovals()
+	check(err)
+	people, chain := 0, 0
+	for _, r := range requests {
+		for _, hop := range r.Approval.Need.Hops {
+			if hop.Link == "owner" {
+				people++
+				break
+			}
+		}
+		if decision, ok := ask.LoadDecision(r.ID); ok && decision.Via == ask.ViaAgent {
+			chain++
+		}
+	}
+	t.Logf("identity=pass (chat), discovery=pass, room=pass (exchange), claim=pass, approval=pass, audit=pass; people=%d chain=%d; %s allowed %q via %s; %s", people, chain, d.By, need.Title, d.RuleID, result)
+	if len(requests) != 1 || people != 0 || chain != 1 {
+		t.Fatal("expected one chain answer and no owner handoff")
+	}
+}
