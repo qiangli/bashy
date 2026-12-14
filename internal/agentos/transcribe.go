@@ -1,12 +1,15 @@
 package agentos
 
 import (
+	"context"
 	"encoding/json"
 	"flag"
 	"fmt"
 	"io"
 	"os"
 	"strings"
+
+	"github.com/qiangli/yoke/pkg/webconsole"
 )
 
 // transcribe delegates to the operator's registered Bash# unit. The unit and
@@ -35,6 +38,25 @@ func runTranscribe(args []string, stdout, stderr io.Writer, run transcribeRunner
 	}
 	if len(args) > 0 && args[0] == "select" {
 		return runTranscribeSelect(args[1:], stdout, stderr)
+	}
+	// A single local file uses the same offline provider as the Steward mic.
+	// Keep URL acquisition and explicit pipeline options on the staged path.
+	asJSON := len(args) == 2 && args[1] == "--json"
+	if (len(args) == 1 || asJSON) && !strings.HasPrefix(args[0], "-") && !strings.Contains(args[0], "://") {
+		text, err := webconsole.LocalTranscribe(context.Background(), args[0])
+		if err != nil {
+			fmt.Fprintln(stderr, "bashy transcribe:", err)
+			return 1
+		}
+		if asJSON {
+			if err := json.NewEncoder(stdout).Encode(map[string]string{"text": text}); err != nil {
+				fmt.Fprintln(stderr, err)
+				return 1
+			}
+		} else {
+			fmt.Fprintln(stdout, text)
+		}
+		return 0
 	}
 	fs := flag.NewFlagSet("transcribe", flag.ContinueOnError)
 	fs.SetOutput(stderr)
@@ -134,7 +156,8 @@ func transcribeFormat(s string) bool {
 }
 
 func printTranscribeHelp(w io.Writer) {
-	fmt.Fprintln(w, `Usage: bashy transcribe [options] <file-or-url>
+	fmt.Fprintln(w, `Usage: bashy transcribe FILE [--json]   (local voice provider)
+       bashy transcribe [options] <file-or-url>
 
 Examples:
   bashy transcribe --output talk.txt ./talk.wav

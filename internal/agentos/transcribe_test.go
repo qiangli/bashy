@@ -8,6 +8,9 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/qiangli/yoke/pkg/fleet"
+	"github.com/qiangli/yoke/pkg/fleet/fleettest"
 )
 
 func TestTranscribePublicCommandPreservesInputAndDefaults(t *testing.T) {
@@ -124,5 +127,41 @@ func TestTranscribeStageRejectsMismatchedRequest(t *testing.T) {
 		func(string, []string) int { runs++; return 0 })
 	if code != 2 || runs != 0 || !strings.Contains(errb.String(), "does not match") {
 		t.Fatalf("code=%d runs=%d stderr=%s", code, runs, errb.String())
+	}
+}
+
+func TestTranscribeLocalFile(t *testing.T) {
+	if os.Getenv("BASHY_TEST_LOCAL_TRANSCRIBE") == "1" {
+		if err := os.WriteFile(filepath.Join(os.Getenv("BASHY_SVC_OUT"), "draft.txt"), []byte("a draft"), 0600); err != nil {
+			os.Exit(1)
+		}
+		os.Stdout.WriteString(`{"outputs":[{"path":"draft.txt","media_type":"text/plain"}]}`)
+		os.Exit(0)
+	}
+	fleettest.Ring(t)
+	t.Setenv("BASHY_TEST_LOCAL_TRANSCRIBE", "1")
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := fleet.New().SaveCommand(fleet.Command{Name: "local-speech", Provides: []string{"transcribe"}, Route: "oss", Effects: []string{"read", "write"}, Exec: []string{exe, "-test.run=^TestTranscribeLocalFile$"}}); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(t.TempDir(), "sample recording.wav")
+	if err := os.WriteFile(file, []byte("clip"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{file}, "a draft"},
+		{[]string{file, "--json"}, `{"text":"a draft"}`},
+	} {
+		var out, fail bytes.Buffer
+		code := runTranscribe(tc.args, &out, &fail, func(string, []string) int { t.Fatal("unexpected pipeline"); return 1 })
+		if code != 0 || strings.TrimSpace(out.String()) != tc.want {
+			t.Fatalf("exit %d, got %q: %s", code, out.String(), fail.String())
+		}
 	}
 }

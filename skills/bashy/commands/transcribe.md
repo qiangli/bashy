@@ -9,7 +9,12 @@ metadata:
 
 # Transcribe one local media input or URL
 
-This skill's executable step calls `bashy transcribe`. That front door invokes
+Run `bashy transcribe FILE` to print a transcript or `bashy transcribe FILE --json`
+to return its `text` field. Both use the Steward microphone’s registered local
+`transcribe` provider on the `oss` route. Check the default provider with
+`bashy transcribe-whisperx --doctor --json`.
+
+For URLs and explicit pipeline options, this skill’s executable step invokes
 the registered `transcribe-pipeline` command, whose only implementation is
 [`pipeline.bsh`](../../../examples/transcribe/pipeline.bsh). Run the script
 directly with `bashy --bashsharp` to use the code-outer orientation. This
