@@ -36,6 +36,7 @@ var (
 
 var socialMCPBindings = map[string]socialMCPBinding{
 	"profile":                {},
+	"profile sign-in":        {effects: socialWriteNet, operands: []tool.ArgFlag{{Name: "provider", Type: "string", Required: true}}},
 	"profile show":           {effects: socialReadNet, operands: []tool.ArgFlag{{Name: "who", Type: "string"}}},
 	"profile set":            {effects: socialWriteNet, operands: []tool.ArgFlag{socialFields}},
 	"profile visibility":     {effects: socialReadNet},
