@@ -1,0 +1,68 @@
+package agentos
+
+import (
+	"context"
+	"fmt"
+	"github.com/qiangli/yoke/pkg/agentpool"
+	"github.com/qiangli/yoke/pkg/board"
+	fleetdispatch "github.com/qiangli/yoke/pkg/dispatch"
+	"github.com/qiangli/yoke/pkg/shape/state"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestSuperviseDuty(t *testing.T) {
+	found := false
+	for _, d := range stewardDuties {
+		if d.Name == "supervise" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("no supervise duty")
+	}
+}
+
+type sandboxSeats struct{ n int }
+
+func (b *sandboxSeats) Start(_ context.Context, a fleetdispatch.Agent) (agentpool.Session, error) {
+	b.n++
+	return agentpool.Session{ID: fmt.Sprintf("seat-%d", b.n), Agent: a, PID: os.Getpid()}, nil
+}
+func (*sandboxSeats) Probe(context.Context, agentpool.Session) error { return nil }
+func (*sandboxSeats) Stop(context.Context, agentpool.Session) error  { return nil }
+func sandboxPool(t *testing.T) *agentpool.Pool {
+	p := &agentpool.Pool{Dir: t.TempDir(), Backend: &sandboxSeats{}, Host: agentpool.Host{Measured: true, CPU: 4, DiskBytes: 8 << 30, MemoryBytes: 8 << 30}, Agents: []fleetdispatch.Agent{{Name: "fake", Tool: "fake", Band: 4}}}
+	if err := os.WriteFile(filepath.Join(p.Dir, "settings.json"), []byte(`{"bindings":["fake"]}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+func TestSuperviseTick(t *testing.T) {
+	home := t.TempDir()
+	if err := state.SetAuto(home, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := superviseTick(t.Context(), home, superviseDeps{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := state.SetAuto(home, true); err != nil {
+		t.Fatal(err)
+	}
+	b := &board.Board{Sprints: []board.Sprint{{ID: 1, UUID: "yes", Column: "backlog"}, {ID: 2, UUID: "no", Column: "backlog"}, {ID: 3, UUID: "busy", Column: "doing"}}, Todos: []board.Todo{{ID: "one", Status: "todo"}, {ID: "story", Status: "todo", SprintID: 2}}}
+	p := sandboxPool(t)
+	var prompts []string
+	d := superviseDeps{board: func(context.Context) ([]supervision, error) { return supervisionItems(b), nil }, policy: func() (func(string) (bool, error), error) {
+		return func(k string) (bool, error) { return k != "sprint:no", nil }, nil
+	}, pool: func(context.Context) (*agentpool.Pool, error) { return p, nil }, steer: func(id, msg string) error { prompts = append(prompts, msg); return nil }}
+	for range 2 {
+		if err := superviseTick(t.Context(), home, d); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(prompts) != 2 || !strings.Contains(prompts[0], "sprint:yes") || !strings.Contains(prompts[1], "todo:one") {
+		t.Fatal(prompts)
+	}
+}
