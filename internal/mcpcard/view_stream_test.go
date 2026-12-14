@@ -26,3 +26,24 @@ func TestFromStream(t *testing.T) {
 		}
 	}
 }
+
+func TestFromStreamGraphAndFollowingCommands(t *testing.T) {
+	const graph = `{"t":"header","schema_version":"bashy-graph-v1","source":"sprint:*"}
+{"t":"node","type":"sprint-card","attrs":{"title":"Sample"}}
+{"t":"edge","src":"a","dst":"b"}
+`
+	const rest = `{
+  "apps": []
+}
+{
+  "gpus": [{"name":"Sample GPU"}]
+}`
+	for _, cursor := range []string{"", "{\"t\":\"cursor\",\"cursor\":{}}\n"} {
+		v := FromStream("Script", []byte(graph+cursor+rest), []string{"sprint board", "shape status", "resource system"})
+		if len(v.Blocks) != 3 || v.Blocks[0].Title != "sprint board" || v.Blocks[0].Blocks[0].Title != "sprint-card" ||
+			v.Blocks[1].Title != "shape status" || v.Blocks[1].Blocks[0].Title != "apps" ||
+			v.Blocks[2].Title != "resource system" || v.Blocks[2].Blocks[0].Title != "gpus" {
+			t.Fatalf("graph consumed neighboring data: %+v", v)
+		}
+	}
+}

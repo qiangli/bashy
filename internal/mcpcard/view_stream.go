@@ -9,9 +9,6 @@ import (
 // FromStream renders successive JSON values and ordinary output in order.
 // Recover at the next line after malformed JSON, keeping adjacent text together.
 func FromStream(title string, raw []byte, commands []string) View {
-	if view, err := FromJSON(title, raw); err == nil {
-		return view
-	}
 	view := View{Schema: ViewSchema, Title: title}
 	var plain []byte
 	flush := func() {
@@ -24,14 +21,21 @@ func FromStream(title string, raw []byte, commands []string) View {
 		input := json.NewDecoder(bytes.NewReader(raw))
 		var value json.RawMessage
 		if err := input.Decode(&value); err == nil {
-			rest := raw[input.InputOffset():]
+			end := input.InputOffset()
+			var obj object
+			if value[0] == '{' {
+				obj, _ = decodeViewValue(value).(object)
+				if obj.get("t") == "header" && obj.get("schema_version") == "bashy-graph-v1" {
+					end = graphStreamEnd(input)
+					value = raw[:end]
+				}
+			}
+			rest := raw[end:]
 			if len(rest) == 0 || bytes.IndexByte([]byte(" \t\n\r{["), rest[0]) >= 0 {
 				flush()
 				part, _ := FromJSON("", value)
-				if part.Title == "" {
-					if obj, ok := decodeViewValue(value).(object); ok && len(obj) > 0 {
-						part.Title = obj[0].key
-					}
+				if part.Title == "" && len(obj) > 0 {
+					part.Title = obj[0].key
 				}
 				view.Blocks = append(view.Blocks, Block{Type: BlockSection, Title: part.Title, Blocks: part.Blocks})
 				raw = bytes.TrimLeft(rest, " \t\r\n")
@@ -63,4 +67,26 @@ func FromStream(title string, raw []byte, commands []string) View {
 		}
 	}
 	return view
+}
+
+// FromJSON reads graph records to EOF. Bound its input to this graph so
+// subsequent commands' JSON is not silently treated as graph metadata.
+func graphStreamEnd(input *json.Decoder) int64 {
+	end := input.InputOffset()
+	for {
+		var record struct {
+			Type string `json:"t"`
+		}
+		if input.Decode(&record) != nil {
+			return end
+		}
+		switch record.Type {
+		case "node", "edge":
+			end = input.InputOffset()
+		case "cursor":
+			return input.InputOffset()
+		default:
+			return end
+		}
+	}
 }
