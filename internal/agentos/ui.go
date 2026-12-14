@@ -25,6 +25,7 @@ const uiUsage = `Render a bashy tool or script for a person.
 Usage:
   bashy ui (-c SCRIPT | FILE | -) [--surface=terminal|web|mobile|desktop] [--json] [-o FILE]
   bashy ui TOOL [ARGS...] [--surface=terminal|web|mobile|desktop] [--json] [-o FILE]
+  bashy ui save NAME -c SCRIPT
   bashy ui push TOOL [ARGS...] [--key KEY] [--dry-run] [--json]
   bashy ui push --default [--dry-run] [--json]
   bashy ui shape TOOL [ARGS...] (--set KEY=VALUE... | --show | --undo | --reset) [--json]
@@ -112,6 +113,8 @@ func dispatchUI(ctx context.Context, args []string, stdout, stderr io.Writer) in
 	}
 	if len(args) > 0 {
 		switch args[0] {
+		case "save":
+			return dispatchUISave(args[1:], stdout, stderr)
 		case "push":
 			return dispatchUIPush(ctx, args[1:], registeredLookup, uiToolRunner(ctx), stdout, stderr)
 		case "shape":
@@ -160,16 +163,17 @@ func uiToolRunner(ctx context.Context) func([]string) (string, error) {
 }
 
 func renderUI(req uiRequest, lookup func(string) (fleet.Command, bool), run func([]string) (string, error)) (string, error) {
+	var rec fleet.Command
+	if req.script == nil && lookup != nil {
+		rec, _ = lookup(req.tool)
+		req.script = savedUIScript(rec)
+	}
 	if req.script != nil {
-		view, err := runUIScript(req.tool, *req.script, os.Stdin, run)
+		view, err := uiScriptView(req, run)
 		if err != nil {
 			return "", err
 		}
 		return renderUIView(req, view)
-	}
-	var rec fleet.Command
-	if lookup != nil {
-		rec, _ = lookup(req.tool)
 	}
 	var shape *mcpcard.ViewShape
 	if req.tool != "today" && rec.UI == "" {

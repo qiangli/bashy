@@ -12,7 +12,13 @@ import (
 
 type uiScript struct {
 	code, file string
+	saved      bool
 }
+
+// Report the failing command without echoing its arguments or data.
+const uiScriptPrelude = `set -e
+trap 'printf "step %s failed. Run bashy %s --help to check the arguments\n" "${BASH_COMMAND%% *}" "${BASH_COMMAND%% *}" >&2' ERR
+`
 
 // Keep the whole program in one normal bashy invocation. Splitting at
 // semicolons would lose variables, pipelines, functions and shell quoting.
@@ -30,11 +36,7 @@ func runUIScript(title string, script uiScript, stdin io.Reader, run func([]stri
 		}
 		script.code = string(data)
 	}
-	// Report the failing command without echoing its arguments or data.
-	const prelude = `set -e
-trap 'printf "step %s failed. Run bashy %s --help to check the arguments\n" "${BASH_COMMAND%% *}" "${BASH_COMMAND%% *}" >&2' ERR
-`
-	raw, err := run([]string{"-c", prelude + script.code})
+	raw, err := run([]string{"-c", uiScriptPrelude + script.code})
 	if err != nil {
 		return mcpcard.View{}, fmt.Errorf("%s failed: %w. Run bashy ui --help to check the script invocation", title, err)
 	}
