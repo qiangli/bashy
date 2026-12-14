@@ -209,6 +209,36 @@ func TestPushSkipsTimestampOnlyChange(t *testing.T) {
 	}
 }
 
+// Sprint 863 N1: the sprint status row carries no check-time stamp, so two
+// idle renders compare equal and the push stays "unchanged".
+func TestSprintStatusRowHasNoCheckTime(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("BASHY_HOME", filepath.Join(home, ".bashy"))
+	var out bytes.Buffer
+	if err := run([]string{"--json"}, &out, fake, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	var doc document
+	if err := json.Unmarshal(out.Bytes(), &doc); err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, section := range doc.Sections {
+		for _, row := range section.Items {
+			if row.ID == "sprint:status" {
+				found = true
+				if row.Time != "" {
+					t.Fatalf("sprint:status carries the check time %q", row.Time)
+				}
+			}
+		}
+	}
+	if !found {
+		t.Fatal("sprint:status row missing")
+	}
+}
+
 // A token issued before content:write existed is refused with the hub's
 // insufficient_scope body; the error names that cause and the owner's fix
 // (dev box, 2026-12-09), not a check that reports everything ok.

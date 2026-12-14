@@ -644,7 +644,9 @@ func (c *composer) sprints() []item {
 	if data, err := c.run("sprint", "status", "--json"); err == nil && json.Unmarshal(data, &status) == nil {
 		r := status.Result
 		if len(r.OnClock)+len(r.Overdue)+len(r.Idle) > 0 || row.Link != "" {
-			row.Time = r.Now
+			// No Time: the check's own clock is not an event, and stamping it
+			// changed every render, so an idle push never saw "unchanged"
+			// (Sprint 863 N1). meet:status and shape:status carry none either.
 			row.Summary = fmt.Sprintf("%d on the clock, %d overdue, %d idle.", len(r.OnClock), len(r.Overdue), len(r.Idle))
 		}
 	}
