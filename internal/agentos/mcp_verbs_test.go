@@ -361,3 +361,18 @@ func TestMCPVerbSummaryTruncation(t *testing.T) {
 		t.Fatalf("bad bounded summary: %s", got)
 	}
 }
+
+func TestStandingMCPDiscovery(t *testing.T) {
+	ringDir(t)
+	for _, cmd := range mcpVerbCommands() {
+		if cmd.Name == "standing" {
+			for _, effect := range []string{atlas.EffPriv, atlas.EffExec, atlas.EffWrite} {
+				if !slices.Contains(cmd.Effects, effect) {
+					t.Fatalf("missing %s gate: %v", effect, cmd.Effects)
+				}
+			}
+			return
+		}
+	}
+	t.Fatal("standing missing from local MCP verbs")
+}

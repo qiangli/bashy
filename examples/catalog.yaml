@@ -134,6 +134,7 @@
   {"name": "Site Check", "path": "site-check/README.md", "category": "web", "aliases": ["HTTPS check"], "description": "Review a site's public HTTP and TLS configuration."},
   {"name": "Site discovery matrix", "path": "shaping/discover/README.md", "category": "discovery", "aliases": ["client matrix"], "description": "Compare how clients discover a site from its URL."},
   {"name": "Software inventory", "path": "inventory/inventory.bsh", "category": "setup", "aliases": ["installed tools", "computer inventory"], "description": "Check installed software and Bashy prerequisites on this computer."},
+  {"name": "Standing Summary", "path": "standing-summary/standing-summary.bsh", "category": "agents", "aliases": ["signer", "review history"], "description": "Group verified review and benchmark records for an owner's seat by signing key."},
   {"name": "Storefront", "path": "storefront/README.md", "category": "commerce", "aliases": ["ecommerce", "store"], "description": "Start a customizable online shop."},
   {"name": "Synergy", "path": "dag/synergy/dag.md", "category": "automation", "aliases": ["messenger fixture"], "description": "Exercise message routing in a bounded fixture."},
   {"name": "Table", "path": "table/README.md", "category": "productivity", "aliases": ["spreadsheet", "database"], "description": "Edit structured records in a Linux web grid."},
