@@ -1250,6 +1250,25 @@ func pushHealth(home string, now time.Time) []item {
 		Next:    "bashy today push"}}
 }
 
+// stableTodayDigest is what the push compares with the last successful one:
+// the JSON page without generated_at, which changes on every render, so an
+// idle minute does not upload the same page again (Sprint 863 N4a). The wire
+// digest stays the SHA-256 of the exact body, which the hub checks. HTML has
+// no separate field to drop and keeps the exact digest.
+func stableTodayDigest(body []byte, html bool) string {
+	sum := sha256.Sum256(body)
+	if !html {
+		var page map[string]json.RawMessage
+		if json.Unmarshal(body, &page) == nil {
+			delete(page, "generated_at")
+			if stable, err := json.Marshal(page); err == nil {
+				sum = sha256.Sum256(stable)
+			}
+		}
+	}
+	return hex.EncodeToString(sum[:])
+}
+
 func pushToday(home, userHome string, html, heartbeat bool, calls func(...string) ([]byte, error)) (string, error) {
 	format, contentType := "--json", "application/json"
 	if html {
@@ -1271,8 +1290,9 @@ func pushToday(home, userHome string, html, heartbeat bool, calls func(...string
 	}
 	sum := sha256.Sum256(body)
 	digest := hex.EncodeToString(sum[:])
+	stable := stableTodayDigest(body, html)
 	state := filepath.Join(home, "apps", "today", "last_pushed_digest")
-	if previous, err := os.ReadFile(state); err == nil && strings.TrimSpace(string(previous)) == digest && !heartbeat {
+	if previous, err := os.ReadFile(state); err == nil && strings.TrimSpace(string(previous)) == stable && !heartbeat {
 		return "unchanged " + digest, nil
 	} else if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return "", fmt.Errorf("cannot read the last pushed digest: %w. Check %s permissions and retry", err, state)
@@ -1330,7 +1350,7 @@ func pushToday(home, userHome string, html, heartbeat bool, calls func(...string
 		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 			return "", fmt.Errorf("hub push failed (%s): %s. Run bashy outpost check, then retry bashy today push", resp.Status, strings.TrimSpace(string(response)))
 		}
-		if err := saveState(state, digest); err != nil {
+		if err := saveState(state, stable); err != nil {
 			return "", fmt.Errorf("the hub accepted today but its digest could not be saved: %w. Check %s permissions before retrying", err, state)
 		}
 		return "pushed " + digest, nil

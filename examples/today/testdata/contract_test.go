@@ -146,6 +146,69 @@ func TestPushUsesPairedHubDigestAndRetryAfter(t *testing.T) {
 	}
 }
 
+// Sprint 863 N4a: a render that differs only in generated_at is not uploaded
+// again; a real change is, and the wire digest still covers the exact body.
+func TestPushSkipsTimestampOnlyChange(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("BASHY_HOME", filepath.Join(home, ".bashy"))
+	var requests int
+	hub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests++
+		var in struct {
+			Body   json.RawMessage `json:"body"`
+			Digest string          `json:"digest"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+			t.Fatal(err)
+		}
+		sum := sha256.Sum256(in.Body)
+		if in.Digest != hex.EncodeToString(sum[:]) {
+			t.Fatalf("wire digest %q does not cover the body %s", in.Digest, in.Body)
+		}
+		fmt.Fprint(w, `{"changed":true}`)
+	}))
+	defer hub.Close()
+	config := filepath.Join(home, ".config", "outpost")
+	if err := os.MkdirAll(config, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(config, "agent.json"), []byte(fmt.Sprintf(`{"cloudbox":{"portal_url":%q,"token":"paired-token"}}`, hub.URL)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	oldClient := pushHTTPClient
+	pushHTTPClient = hub.Client()
+	defer func() { pushHTTPClient = oldClient }()
+	page := `{"schema":"dhnt.today/v1","generated_at":"2026-12-13T10:00:00Z","items":[]}`
+	render := func(args ...string) ([]byte, error) {
+		if strings.Join(args, " ") == "today --json" {
+			return []byte(page), nil
+		}
+		return nil, fmt.Errorf("unexpected call: %v", args)
+	}
+	push := func(args ...string) string {
+		var out bytes.Buffer
+		if err := run(append([]string{"push"}, args...), &out, render, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		return out.String()
+	}
+	if out := push(); requests != 1 || !strings.HasPrefix(out, "pushed ") {
+		t.Fatalf("first push: requests=%d out=%q", requests, out)
+	}
+	page = `{"schema":"dhnt.today/v1","generated_at":"2026-12-13T10:01:00Z","items":[]}`
+	if out := push(); requests != 1 || !strings.HasPrefix(out, "unchanged ") {
+		t.Fatalf("timestamp-only change uploaded: requests=%d out=%q", requests, out)
+	}
+	page = `{"schema":"dhnt.today/v1","generated_at":"2026-12-13T10:02:00Z","items":[{"id":"new"}]}`
+	if out := push(); requests != 2 || !strings.HasPrefix(out, "pushed ") {
+		t.Fatalf("real change not uploaded: requests=%d out=%q", requests, out)
+	}
+	if out := push("--heartbeat"); requests != 3 || !strings.HasPrefix(out, "pushed ") {
+		t.Fatalf("heartbeat not forced: requests=%d out=%q", requests, out)
+	}
+}
+
 // A token issued before content:write existed is refused with the hub's
 // insufficient_scope body; the error names that cause and the owner's fix
 // (dev box, 2026-12-09), not a check that reports everything ok.
