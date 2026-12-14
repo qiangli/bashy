@@ -179,6 +179,8 @@ func Companions(scriptPath string, data []byte) []Companion {
 			name = "cmd/server/" + name
 			files = append(files, Companion{Embedded: name + ".embed", Runtime: name})
 		}
+	case "examples/research/research.bsh":
+		files = append(files, Companion{Embedded: "interests.yaml", Runtime: "interests.yaml"})
 	case "examples/apps/apps.bsh":
 		files = append(files, Companion{Embedded: "sources.yaml", Runtime: "sources.yaml"},
 			Companion{Embedded: "starters.yaml", Runtime: "starters.yaml"})

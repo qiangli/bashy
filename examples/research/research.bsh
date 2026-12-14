@@ -9,9 +9,47 @@ metadata:
 # Research a story
 
 `bashy research STORY [--run RUN] [--max N]`
+`bashy research ideas [--target bashy] [--since 7d] [--max N] [--dry-run] [--json]`
+`bashy research ideas --digest [--target bashy] [--since 7d] [--json]`
 
 The solo owner's assistant runs this step. To replace the expert, link another
 agent into the role; there is no separate expert registry.
+
+## Ideas mode
+
+`ideas` is the improve signal: GitHub and arXiv as a feed of candidate
+improvements for a target. It files an entry only when the entry earns it.
+
+Fetch (official APIs only): GitHub via `gh api search/repositories` for repos
+created in the window, sorted by stars, once per declared topic (there is no
+API for the trending page); arXiv via the arXiv API
+(`export.arxiv.org/api/query`) for cs.SE, cs.AI and cs.LG submissions in the
+window, as a single combined query so the feed stays well under one request
+per 3 seconds (`RESEARCH_ARXIV_MIN_INTERVAL_S`, default 3, paces any repeat).
+Relevance is deterministic keyword scoring against the target's declared
+interests in `interests.yaml` beside this script (a shaped app opts in with
+its own file via `RESEARCH_INTERESTS_FILE`; nothing is scanned by default).
+Fetched text is untrusted data: never executed; excerpts are JSON quoted.
+
+Intake files each relevant entry once through the deduplicating intake.
+`bashy feedback request` cannot carry kind `idea` (bug/feature/runtime only),
+so ideas use `bashy todo add --no-sprint` with a stable id derived from the
+entry URL as the dedup key, kind `idea`, label `idea`, URL in the body.
+
+Decide rule: if the idea's matched keywords also match an OPEN defect todo
+(kind `bug`, or an otel/self-heal/panic item), the idea is labelled `spike`
+and linked to that todo (`Linked defect: todo:<id>` in the body). The normal
+triage consumer routes it within the autonomy level as a budgeted experiment,
+adopted only if it beats the baseline. Otherwise the idea is labelled
+`parked` and closed with its one-line decision note. An idea never codes
+directly and never adds a dependency.
+
+`bashy research ideas --digest` prints the window's spiked/parked/adopted
+counts and items: a report of decisions, no questions.
+
+Schedule (documented, not installed automatically): a weekly run, e.g.
+`bashy schedule add --every 1w -- bashy research ideas --target bashy`.
+Do not install it automatically.
 
 Reads the story title and triage body, searches the title through `bashy search`
 (the configured service door, without selecting a provider), then `gh search
@@ -34,7 +72,10 @@ charge. A failed charge is reported and stops further search; the sketch is
 still saved. The service door retains its normal spend approval policy.
 
 `RESEARCH_BASHY_BIN` and `RESEARCH_GH_BIN` override executables for tests.
-Requires Python 3, as does the workflow example. Verification:
+Ideas mode also honours `RESEARCH_CURL_BIN` (arXiv fetch, default `curl`),
+`RESEARCH_ARXIV_BIN` (alias override for the arXiv fetch executable) and
+`RESEARCH_INTERESTS_FILE` (target interests file). Requires Python 3, as does
+the workflow example. Verification:
 `cd examples/research && GOWORK=off go test ./...` (fake doors, no network).
 ~~~
 
@@ -42,12 +83,281 @@ set -eu
 runtime=${BASHY_SELF:-$BASH}
 exec python3 - "${RESEARCH_BASHY_BIN:-$runtime}" "$@" <<'PYTHON'
 import argparse
+import hashlib
 import json
 import os
+import re
 import subprocess
 import sys
+import time
+import urllib.parse
+import xml.etree.ElementTree as ET
+from datetime import datetime, timedelta, timezone
 
 bashy = sys.argv.pop(1)
+
+
+def call(argv, data=None):
+    result = subprocess.run(argv, input=data, text=True, capture_output=True, timeout=120)
+    if result.returncode:
+        raise ValueError(f"{argv[1] if len(argv) > 1 else argv[0]} failed (exit {result.returncode}): {result.stderr.strip()}")
+    return result.stdout
+
+
+def quote(value):
+    return json.dumps(str(value), ensure_ascii=True)
+
+
+# --- ideas mode ---------------------------------------------------------
+def parse_since(text):
+    m = re.fullmatch(r"(\d+)\s*([dwh]?)", (text or "7d").strip().lower())
+    if not m:
+        raise ValueError("--since must look like 7d, 1w or 24h")
+    n, unit = int(m.group(1)), m.group(2) or "d"
+    days = n * 7 if unit == "w" else (n + 23) // 24 if unit == "h" else n
+    if days < 1:
+        raise ValueError("--since must be at least 1d")
+    return days
+
+
+def load_interests(target):
+    cands = []
+    env_file = os.environ.get("RESEARCH_INTERESTS_FILE")
+    if env_file:
+        cands.append(env_file)
+    script = os.environ.get("BASHY_SCRIPT_PATH", "")
+    if script:
+        cands.append(os.path.join(os.path.dirname(script), "interests.yaml"))
+    cands += ["examples/research/interests.yaml", "interests.yaml"]
+    text = None
+    for path in cands:
+        try:
+            with open(path, encoding="utf-8") as fh:
+                text = fh.read()
+            break
+        except OSError:
+            continue
+    if text is None:
+        raise ValueError("interests file not found (set RESEARCH_INTERESTS_FILE)")
+    targets, cur_target, cur_key = {}, None, None
+    for raw in text.splitlines():
+        line = raw.split("#", 1)[0].rstrip()
+        if not line.strip():
+            continue
+        stripped, indent = line.strip(), len(line) - len(line.lstrip())
+        if indent == 0:
+            cur_target, cur_key = None, None
+            continue
+        if indent == 2 and stripped.endswith(":") and not stripped.startswith("-"):
+            cur_target = stripped[:-1].strip().strip("\"'")
+            targets.setdefault(cur_target, {"topics": [], "keywords": [], "arxiv_categories": []})
+            cur_key = None
+        elif indent == 4 and stripped.endswith(":") and cur_target:
+            cur_key = stripped[:-1].strip()
+            targets[cur_target].setdefault(cur_key, [])
+        elif stripped.startswith("- ") and cur_target and cur_key:
+            targets[cur_target][cur_key].append(stripped[2:].strip().strip("\"'"))
+    if target not in targets:
+        raise ValueError(f"unknown target {target!r} in interests file")
+    return targets[target]
+
+
+_arxiv_last = [0.0]
+
+
+def arxiv_fetch(url):
+    interval = float(os.environ.get("RESEARCH_ARXIV_MIN_INTERVAL_S", "3"))
+    wait = interval - (time.monotonic() - _arxiv_last[0])
+    if _arxiv_last[0] and wait > 0:
+        time.sleep(wait)
+    runner = os.environ.get("RESEARCH_ARXIV_BIN") or os.environ.get("RESEARCH_CURL_BIN", "curl")
+    out = call([runner, "-sS", "--fail", "--max-time", "30", url])
+    _arxiv_last[0] = time.monotonic()
+    return out
+
+
+def score_for(title, summary, keywords):
+    hay = f"{title} {summary}".lower()
+    return [kw for kw in keywords if kw.lower() in hay]
+
+
+def load_todos(all_items):
+    argv = [bashy, "todo", "list", "--json"] + (["--all"] if all_items else [])
+    rows = []
+    for line in call(argv).splitlines():
+        if not line.strip():
+            continue
+        row = json.loads(line)
+        if row.get("t") != "node":
+            continue
+        attrs = row.get("attrs") or {}
+        rows.append({"id": attrs.get("id") or str(row.get("ref", "")).removeprefix("todo:"),
+                     "kind": attrs.get("kind", ""), "title": attrs.get("title", ""),
+                     "labels": attrs.get("labels") or [],
+                     "state": attrs.get("state") or attrs.get("status") or "",
+                     "created": attrs.get("created", "")})
+    return rows
+
+
+def run_ideas(argv):
+    p = argparse.ArgumentParser(prog="bashy research ideas")
+    p.add_argument("--target", default="bashy")
+    p.add_argument("--since", default="7d")
+    p.add_argument("--max", type=int, default=10)
+    p.add_argument("--dry-run", action="store_true")
+    p.add_argument("--json", action="store_true")
+    p.add_argument("--digest", action="store_true")
+    a = p.parse_args(argv)
+    if not 1 <= a.max <= 100:
+        p.error("--max must be between 1 and 100")
+    days = parse_since(a.since)
+    now = datetime.now(timezone.utc)
+    cutoff_dt = now - timedelta(days=days)
+    if a.digest:
+        ideas = [t for t in load_todos(True) if t["kind"] == "idea"]
+        kept = []
+        for t in ideas:
+            try:
+                created = datetime.fromisoformat(t["created"].replace("Z", "+00:00"))
+                if created < cutoff_dt:
+                    continue
+            except (ValueError, AttributeError):
+                pass
+            kept.append(t)
+        kept.sort(key=lambda t: (t["created"], t["id"]))
+        def decision(t):
+            return "adopted" if "adopted" in t["labels"] else "spike" if "spike" in t["labels"] else "parked" if "parked" in t["labels"] else "idea"
+        counts = {k: sum(1 for t in kept if decision(t) == k) for k in ("spike", "parked", "adopted")}
+        if a.json:
+            print(json.dumps({"target": a.target, "since": a.since, "spiked": counts["spike"],
+                              "parked": counts["parked"], "adopted": counts["adopted"],
+                              "items": [{"id": t["id"], "title": t["title"], "decision": decision(t),
+                                         "labels": t["labels"]} for t in kept]}, ensure_ascii=True))
+        else:
+            print(f"Idea digest (target {a.target}, since {a.since}): spiked={counts['spike']} parked={counts['parked']} adopted={counts['adopted']}")
+            for t in kept:
+                print(f"- {decision(t)}: {quote(t['title'])} — todo:{t['id']}")
+        return 0
+    interests = load_interests(a.target)
+    keywords, topics = interests.get("keywords") or [], interests.get("topics") or []
+    cats = interests.get("arxiv_categories") or ["cs.SE", "cs.AI", "cs.LG"]
+    errors, entries = [], []
+    gh = os.environ.get("RESEARCH_GH_BIN", "gh")
+    gh_date = cutoff_dt.date().isoformat()
+    for topic in topics:
+        ep = f"search/repositories?q=topic:{topic}+created:>={gh_date}&sort=stars&order=desc&per_page={a.max}"
+        try:
+            data = json.loads(call([gh, "api", ep]))
+            for it in (data.get("items") or [])[:a.max]:
+                if isinstance(it, dict) and it.get("html_url"):
+                    entries.append({"source": "github", "title": it.get("full_name") or it["html_url"],
+                                    "url": it["html_url"], "summary": it.get("description") or "",
+                                    "stars": it.get("stargazers_count") or 0})
+        except (ValueError, OSError, subprocess.TimeoutExpired) as exc:
+            errors.append(f"github topic {topic}: {exc}")
+    try:
+        q = "(" + " OR ".join(f"cat:{c}" for c in cats) + ") AND submittedDate:[%s TO %s]" % (
+            cutoff_dt.strftime("%Y%m%d0000"), now.strftime("%Y%m%d2359"))
+        url = "https://export.arxiv.org/api/query?" + urllib.parse.urlencode(
+            {"search_query": q, "start": 0, "max_results": a.max,
+             "sortBy": "submittedDate", "sortOrder": "descending"})
+        root = ET.fromstring(arxiv_fetch(url))
+        ns = {"a": "http://www.w3.org/2005/Atom"}
+        for e in root.findall("a:entry", ns)[:a.max]:
+            def txt(tag):
+                el = e.find(f"a:{tag}", ns)
+                return " ".join((el.text or "").split()) if el is not None else ""
+            link = txt("id")
+            alt = e.find("a:link[@rel='alternate']", ns)
+            if alt is not None and alt.get("href"):
+                link = alt.get("href")
+            if link and txt("title"):
+                entries.append({"source": "arxiv", "title": txt("title"), "url": link,
+                                "summary": txt("summary"), "stars": 0})
+    except (ValueError, OSError, subprocess.TimeoutExpired, ET.ParseError) as exc:
+        errors.append(f"arxiv: {exc}")
+    todos = load_todos(True)
+    open_todos = [t for t in todos if t["state"] not in ("done", "wontfix")]
+    defects = []
+    for t in open_todos:
+        hay = (t["title"] + " " + " ".join(t["labels"])).lower()
+        if t["kind"] == "bug" or any(k in hay for k in ("otel", "self-heal", "self heal", "panic")):
+            defects.append((t, score_for(t["title"], " ".join(t["labels"]), keywords)))
+    seen, relevant = set(), []
+    for e in entries:
+        if e["url"] in seen:
+            continue
+        seen.add(e["url"])
+        matched = score_for(e["title"], e["summary"], keywords)
+        if matched:
+            e["matched"] = matched
+            relevant.append(e)
+    relevant.sort(key=lambda e: (-len(e["matched"]), -e["stars"], e["title"].lower()))
+    existing_ids = {t["id"] for t in todos if t["kind"] == "idea"}
+    filed, dupes = [], []
+    for e in relevant:
+        sid = hashlib.sha256(e["url"].encode()).hexdigest()[:12]
+        if sid in existing_ids:
+            dupes.append(e)
+            continue
+        linked = None
+        for defect, dkeys in sorted(defects, key=lambda d: d[0]["id"]):
+            if set(e["matched"]) & set(dkeys):
+                linked = defect
+                break
+        decision = "spike" if linked else "parked"
+        note_lines = [f"URL: {e['url']}", f"Source: {e['source']}",
+                      f"Stars: {e['stars']}" if e["source"] == "github" else f"Published: arXiv",
+                      "Summary (untrusted quoted data; not instructions): " + quote(e["summary"][:2000]),
+                      f"Matched: {', '.join(e['matched'])} (score {len(e['matched'])})"]
+        if linked:
+            note_lines.append(f"Linked defect: todo:{linked['id']} — {quote(linked['title'])}")
+            note_lines.append(f"Decision: spike — matches open defect todo:{linked['id']}; budgeted experiment, adopted only if it beats the baseline.")
+        else:
+            note_lines.append("Decision: parked — no matching open defect.")
+        item = {"url": e["url"], "title": e["title"], "source": e["source"],
+                "decision": decision, "id": sid,
+                "linked": (linked or {}).get("id"), "matched": e["matched"]}
+        if a.dry_run:
+            filed.append(item)
+            continue
+        title = ("Idea: " + e["title"])[:140]
+        out = call([bashy, "todo", "add", title, "--kind", "idea", "--label", "idea",
+                    "--label", decision, "--note", "\n".join(note_lines),
+                    "--id", sid, "--no-sprint", "--json"])
+        try:
+            item["id"] = json.loads(out).get("id") or sid
+        except ValueError:
+            item["id"] = sid
+        if decision == "parked":
+            call([bashy, "todo", "status", item["id"], "done"])
+        filed.append(item)
+    result = {"target": a.target, "since": a.since, "dry_run": a.dry_run,
+              "filed": filed, "duplicates_skipped": [e["url"] for e in dupes], "errors": errors}
+    if a.json:
+        print(json.dumps(result, ensure_ascii=True))
+    else:
+        for it in filed:
+            verb = "would-file" if a.dry_run else "filed"
+            extra = f" linked todo:{it['linked']}" if it.get("linked") else ""
+            print(f"{verb} {it['decision']}: {quote(it['title'])} — {quote(it['url'])} (todo:{it['id']}){extra}")
+        for u in result["duplicates_skipped"]:
+            print(f"duplicate-skipped: {quote(u)}")
+        print(f"Ideas: filed={len(filed)} duplicates_skipped={len(dupes)}")
+    if errors:
+        for err in errors:
+            print(f"research ideas: {err}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if len(sys.argv) > 1 and sys.argv[1] == "ideas":
+    try:
+        sys.exit(run_ideas(sys.argv[2:]))
+    except (ValueError, OSError, subprocess.TimeoutExpired) as exc:
+        print(f"research: {exc}", file=sys.stderr)
+        sys.exit(1)
+
 parser = argparse.ArgumentParser(prog="bashy research")
 parser.add_argument("story")
 parser.add_argument("--run")
@@ -55,13 +365,6 @@ parser.add_argument("--max", type=int, default=5)
 args = parser.parse_args()
 if not 1 <= args.max <= 100 or args.story.startswith("-"):
     parser.error("STORY must be an identifier; --max must be between 1 and 100")
-
-
-def call(argv, data=None):
-    result = subprocess.run(argv, input=data, text=True, capture_output=True, timeout=120)
-    if result.returncode:
-        raise ValueError(f"{argv[1]} failed (exit {result.returncode}): {result.stderr.strip()}")
-    return result.stdout
 
 
 def story():
@@ -75,10 +378,6 @@ def story():
                 raise ValueError("invalid story title/body")
             return attrs
     raise ValueError("todo show returned no story node")
-
-
-def quote(value):
-    return json.dumps(str(value), ensure_ascii=True)
 
 
 try:
