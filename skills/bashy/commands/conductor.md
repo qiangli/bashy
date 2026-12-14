@@ -26,14 +26,31 @@ metadata:
 
 # conductor — drive a fleet of agent CLIs to a verified goal
 
-Only the **designated sprint manager launched by bashy** is the conductor.
-Other sessions are **supervisors**: read `bashy skill show supervisor` and use
-watch/tick/instruct/ping/abort only; do not take over because this skill is open.
-Assigned workers implement their bounded stories without manager authority.
-The remaining checklist applies to the designated manager. You never write the
-fix. You read the goal, set the contract, decompose, file stories, build the isolation + gates, launch and
-monitor the fleet, salvage killed runs, gate every merge, and iterate. The agents
-do all analysis and code; you own the *loop* and the *truth*.
+Follow `docs/model-plan-work-review-session.md` in the umbrella. The supervisor
+trims the plan, estimates from measured runs and names distinct manager and
+reviewer seats with `bashy sprint handoff N --to MANAGER --reviewer SUPERVISOR
+-m "BRIEF"`. See `bashy skill show supervisor` for review and closeout.
+
+As the designated manager, take the lease and read the goals, acceptance
+criteria and latest owner decisions. Conduct the sprint with your fleet.
+Sequence overlapping files, isolate independent work, verify merges and
+submit each story with the actual worker's evidence. Workers keep their own
+identities. When a reviewer is set, never accept your own sprint's stories
+or run `bashy sprint end`. Return the lease to the named reviewer.
+
+```sh
+bashy sprint take N --owner MANAGER
+bashy sprint show N
+# For each claimed story, submit the commit, failing test and passing rerun.
+bashy sprint submit N STORY -m "COMMIT and verification evidence"
+bashy sprint handoff N --to SUPERVISOR -m "Delivered stories, gates, risks and cleanup"
+```
+
+Before handback, rebase shared work, push only your paths, serialize the pin
+bump with the umbrella claim, run `bashy update` and verify the installed
+command. Confirm gate-host cleanup in one line and release remaining claims.
+The reviewer takes the lease, checks the evidence, accepts or rejects each
+story and ends the sprint after acceptance.
 
 **One principle governs everything: the queue and the measured numbers are the
 only truth.** A worker's prose or commit message is a lead until the gate
@@ -71,7 +88,8 @@ interactive session into the manager. Bashy binds the lease to the agent identit
 and supplies `BASHY_SPRINT_LEASE_TOKEN` only to the launched manager. Never copy,
 print, or borrow that token. All sprint state changes — including assignment,
 story status, acceptance, checkpoint, edit, move and `end` — require that lease.
-The manager ends its own sprint; `end` runs scoring.
+On a reviewed sprint, the reviewer holds that lease for acceptance and end.
+On an unreviewed sprint the manager retains the usual closeout duties.
 
 `BASHY_SPRINT_ENFORCE=should` is the guidance rollout; `must` enforces the
 managed path. Sprints already running when enforcement flips are grandfathered.
@@ -83,8 +101,8 @@ an invisible exception or permission to waive review dominance.
 Keep bashy's injected worker identity; never attribute worker commits to the
 manager. Include the required `Sprint:`, `Story:` and `Story-ID:` trailers.
 Commit hooks check story assignment; pre-push checks and CI re-verify attribution.
-Missing `BASHY_AGENT` is a detected bypass and an automatic fail (0) of the
-sprint's **manage** score, with a penalty for the bypassing agent. Do not skip hooks.
+Include the actual committer in the `Agent:` trailer. A detected bypass costs
+points in proportion to the share of commits flagged. Keep hooks enabled.
 
 Use the ladder verbs for managed work (consult each verb's `--help` for arguments):
 
@@ -95,7 +113,7 @@ Use the ladder verbs for managed work (consult each verb's `--help` for argument
 | `bashy sprint arena` / `bashy sprint heat` | Prepare pinned arenas and blind, isolated comparable attempts; mismatched fairness digests void a heat. |
 | `bashy sprint grade` | Run gates outside the booth; test tampering is a hard failure. |
 | `bashy sprint merge` | Manager-only merge of verified work, preserving author attribution. |
-| `bashy sprint accept N STORY --agent TOOL:MODEL --points 2 --rework 0` | Record accepted delivery with its actual agent, points and rework count. |
+| `bashy sprint accept N STORY --agent TOOL:MODEL --points 2 --rework 0` | The designated reviewer records delivery with the actual agent, points and rework count. |
 | `bashy sprint fail N STORY --blame agent --evidence gate:REF` | Record failure with evidence; classify blame as `agent`, `environment` or `spec` before rating. |
 | `bashy leaderboard --duty code` | Inspect per-duty ratings, derived bands and gates (`code`, `manage`, `judge`, or `all`). |
 | `bashy leaderboard record` | Record evidence-backed seats, certificates, seeds or corrections; use `list` to inspect events. |
@@ -105,11 +123,12 @@ conservative `manage` must meet the manager's rating. Escalate instead of waivin
 these checks. Only agent-class failures rate the implementer; environment and
 spec failures need their own remediation. Unclassified failures remain unrated.
 
-The manager's delivery value is **actual minus expected**, given the assigned
-team and stories, not raw shipped totals. Supervisor instructions are counted
-as outside steering and shown beside the score. False completion, red merges,
-dominance violations and detected managed-path bypasses automatically fail the
-sprint's manage score. Run gates yourself and read their verdicts.
+The delivery manager remains accountable for actual results against the
+estimate and review findings after handback. Work instructions count as
+outside help beside the score. The supervisor records logistics with
+`bashy sprint instruct N --coordination --instruction "Release the claim"`.
+Coordination stays on the thread and leaves the outside-help count unchanged.
+False completion, red merges and dominance violations still fail the scorecard.
 
 ## Sprint manager ownership
 
@@ -386,9 +405,9 @@ after it, which is why it is an order and not a checklist.
 6. **CHECKPOINT.** `bashy sprint checkpoint <id> -m '<where it stands>'`. Your
    context does not survive; the brief is the only thing that reaches the next
    manager, and it may be a different tool entirely.
-7. **REPEAT** until the sprint's own acceptance gate passes — then
-   `sprint stop --gate '<cmd>'` and `handoff` (or `end`). "All stories closed"
-   is not delivery; the gate is.
+7. **REPEAT** until the sprint's acceptance gate passes. Submit the evidence
+   and hand the lease back for independent review. Only a manager running
+   without a designated reviewer may close its own sprint.
 
 Steps 2–5 are where the sprint actually moves. If a tick spends all its budget
 in 1 and 6, you are administering the sprint rather than delivering it.

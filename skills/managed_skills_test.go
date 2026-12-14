@@ -320,3 +320,26 @@ func validateDeskDocFlags(doc string) []string {
 	}
 	return errors
 }
+
+func TestPlanWorkReviewSkills(t *testing.T) {
+	for _, name := range []string{"supervisor", "conductor"} {
+		doc, ok := CommandDoc(name)
+		if !ok {
+			t.Fatal(name)
+		}
+		want := []string{"docs/model-plan-work-review-session.md", "--coordination", "--reviewer", "sprint handoff", "sprint take", "sprint submit", "sprint end", "flagged"}
+		if name == "supervisor" {
+			want = append(want, "sprint accept", "sprint wait", "measured", "follow-up todo", "cleanup")
+		}
+		for _, part := range want {
+			if !strings.Contains(doc, part) {
+				t.Errorf("%s missing %q", name, part)
+			}
+		}
+		for _, obsolete := range []string{"watch/tick/instruct/ping/abort only", "The manager ends its own sprint", "Every instruction is recorded and counted", "automatically fails (0)", "automatic fail (0)"} {
+			if strings.Contains(doc, obsolete) {
+				t.Errorf("%s retains %q", name, obsolete)
+			}
+		}
+	}
+}
