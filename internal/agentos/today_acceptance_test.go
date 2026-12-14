@@ -114,6 +114,10 @@ func newTodaySandbox(t *testing.T, ctx context.Context) todaySandbox {
 			"GIT_AUTHOR_NAME=Today fixture", "GIT_COMMITTER_NAME=Today fixture",
 			"GIT_AUTHOR_EMAIL=fixture@example.invalid", "GIT_COMMITTER_EMAIL=fixture@example.invalid",
 			"BASHY_OFFLINE=1", "BASHY_SELF=" + bin, "BASHY_EXE=" + bin,
+			// The fixture's own commands fail on purpose; with spans recorded,
+			// the feedback loop's telemetry sweep (Sprint 851) would rightly
+			// file them as a todo and change the counts this test pins.
+			"OTEL_TRACES_EXPORTER=none",
 			"BASHPP_GO=" + goBin, "GOPROXY=off", "GOTOOLCHAIN=local",
 			"GOMODCACHE=" + strings.TrimSpace(modCache), "GOCACHE=" + strings.TrimSpace(buildCache),
 		}
