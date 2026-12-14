@@ -357,7 +357,7 @@ func schemaStewardCmd() *cobra.Command {
 	for _, sub := range steward.NewStewardCmd().Commands() {
 		cmd.AddCommand(sub)
 	}
-	cmd.AddCommand(newStewardStartCmd(), newStewardStopCmd())
+	cmd.AddCommand(newStewardDutiesCmd(), newStewardStartCmd(), newStewardStopCmd())
 	return cmd
 }
 

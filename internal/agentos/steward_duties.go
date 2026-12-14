@@ -20,6 +20,8 @@ import (
 	"github.com/qiangli/yoke/pkg/feedback"
 	"github.com/qiangli/yoke/pkg/fleet"
 	"github.com/qiangli/yoke/pkg/meet"
+	"github.com/qiangli/yoke/pkg/steward"
+	"github.com/spf13/cobra"
 )
 
 var stewardDutyPoll = 5 * time.Second
@@ -51,13 +53,32 @@ var (
 	executeStewardDuty = runStewardDuty
 )
 
-type stewardDutyRun struct {
-	Name       string    `json:"name"`
-	StartedAt  time.Time `json:"started_at"`
-	FinishedAt time.Time `json:"finished_at"`
-	Effects    []string  `json:"effects"`
-	ExitStatus int       `json:"exit_status"`
-	TimedOut   bool      `json:"timed_out"`
+type stewardDutyRun = steward.DutyRun
+
+func newStewardDutiesCmd() *cobra.Command {
+	cmd := &cobra.Command{Use: "duties", Short: "Show the last run of each steward duty", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
+		dir, err := cmd.Flags().GetString("dir")
+		if err != nil || dir == "" {
+			dir, err = stewardStateDir()
+			if err != nil {
+				return err
+			}
+		}
+		runs, err := steward.LastDuties(dir)
+		if err != nil {
+			return err
+		}
+		out := cmd.OutOrStdout()
+		if asJSON, _ := cmd.Flags().GetBool("json"); asJSON {
+			return json.NewEncoder(out).Encode(runs)
+		}
+		for _, r := range runs {
+			fmt.Fprintf(out, "%s  %s  exit=%d  timed_out=%t\n", r.Name, r.FinishedAt.Format(time.RFC3339), r.ExitStatus, r.TimedOut)
+		}
+		return nil
+	}}
+	cmd.Flags().Bool("json", false, "emit the latest duty runs as JSON")
+	return cmd
 }
 
 type stewardDutySchedule struct {
