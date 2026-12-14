@@ -14,6 +14,7 @@ import (
 	"github.com/qiangli/bashy/yoke/internal/adapter"
 	"github.com/qiangli/yoke/pkg/agentlaunch"
 	"github.com/qiangli/yoke/pkg/resources"
+	"github.com/qiangli/yoke/pkg/telemetry"
 	"github.com/qiangli/yoke/pkg/weave"
 	"github.com/spf13/cobra"
 )
@@ -141,7 +142,10 @@ func main() {
 	agentlaunch.SetupShell = adapter.SetupShell
 	cmd := weave.NewWeaveCmd()
 	configureWeaveResourceAdmission(cmd)
-	os.Exit(adapter.RunCobra(cmd, "bashy weave:", func(err error) int {
+	// The adapter runs in its own process. Flush the completed weave.run
+	// span before os.Exit, which skips deferred functions.
+	shutdown := telemetry.Init(context.Background())
+	code := adapter.RunCobra(cmd, "bashy weave:", func(err error) int {
 		if err == nil {
 			return 0
 		}
@@ -149,5 +153,7 @@ func main() {
 			fmt.Fprintf(os.Stderr, "bashy weave: %v\n", err)
 		}
 		return weave.ExitCode(err)
-	}))
+	})
+	_ = shutdown(context.Background())
+	os.Exit(code)
 }
