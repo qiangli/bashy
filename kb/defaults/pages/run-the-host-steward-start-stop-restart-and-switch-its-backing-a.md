@@ -38,9 +38,9 @@ The tray's **Steward** item opens the Steward app. It has its own bell logo and 
 
 - **The steward is meant to be on.** If it is off when the app opens, the app starts it in the background on the agent you last chose. No typing is needed. The journal records this as channel `steward-app-autostart`.
 - **Unless you stopped it on purpose.** After Stop (in the app, or `bashy steward stop`), it stays off and shows "Stopped by you" until you press Start. A crash, a reboot or an agent that exited does not count as a deliberate stop.
-- **Start.** Type the epoch shown, then press Start. The seat is taken and the steward starts inside bashy: no terminal opens, and you stay in the app. The journal records this as channel `steward-app`.
+- **Start.** Press Start once to reuse a kept seat. Otherwise type the epoch shown first. The seat is taken and the steward starts inside bashy: no terminal opens, and you stay in the app. The journal records this as channel `steward-app`.
 - **Switch** hands over to the agent picked from the list (one entry per tool and model). This is the same as typing `switch to AGENT` in the chat.
-- **Stop** asks for the handoff note, stops the steward and releases the seat. The outcome arrives as a chat message.
+- **Stop** asks for the handoff note, stops the steward and keeps the seat. The outcome arrives as a chat message.
 - **Closing the app or quitting the tray leaves the steward as it is.**
 
 The controls answer only to this host's own user, at this machine. Requests that arrive through the cloud relay are refused, as is the hidden `bashy steward window start` verb when run from an agent session. The typed epoch and the auto-start are audit-grade records of a deliberate local act, the same as the terminal's typed epoch. They do not prove that a person was present.
@@ -54,10 +54,10 @@ bashy agent list            # agents this host can run
 
 ## Start
 
-1. **Take the seat**, if `status` says VACANT or LAPSED. A person must do this at a terminal:
+1. **Take the seat**, if there is no kept seat and `status` says VACANT or LAPSED. A person must do this at a terminal:
    ```sh
-   bashy steward authorize     # mints a single-use, expiring grant
-   bashy steward claim         # asks the person to type the epoch number shown
+   grant=$(bashy steward authorize --action claim --actor "$USER" --reason "running a steward" --json | jq -r .id)
+   eval "$(bashy steward claim --grant "$grant" --intent "background steward" --export)"
    ```
 2. **Put an agent on it:**
    ```sh
@@ -77,7 +77,8 @@ bashy service status steward
 ## Stop
 
 ```sh
-bashy steward stop          # asks the agent for a handoff note, then closes the room and releases the seat
+bashy steward stop          # asks the agent for a handoff note, then closes the room and keeps the seat
+bashy steward stop --release  # also vacate the seat
 bashy steward stop --force  # agent stuck: stop without asking (a mechanical note is still written)
 ```
 - The stop waits up to `--timeout` (6 minutes by default) for the note. If no note arrives after the first ask, it asks once more in a single line.
@@ -87,9 +88,9 @@ bashy steward stop --force  # agent stuck: stop without asking (a mechanical not
 
 ## Restart
 
-A stop releases the seat, so a restart is: take the seat again, then start.
+Stop, then start. A kept seat can restart unattended with the same epoch, even after the heartbeat lapses. If someone took over, follow the attended instructions from Start. Use `bashy steward release` to vacate a kept seat.
 ```sh
-bashy steward authorize && bashy steward claim      # a person types the epoch
+bashy steward stop
 bashy steward start --agent-from-config             # resumes from the handoff note
 ```
 The new agent's brief includes the latest handoff note. A note older than `--stale-after` (24 hours by default) is treated as a lead to check, not as a briefing.

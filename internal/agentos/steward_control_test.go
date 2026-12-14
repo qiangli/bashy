@@ -196,8 +196,8 @@ func TestStewardSwitchInPlaceKeepsTheSeat(t *testing.T) {
 	if !asked(h.chats["new-agent"]) {
 		t.Fatal("the stop did not ask the successor for its note")
 	}
-	if h.released != 42 {
-		t.Fatalf("stop released epoch %d, want 42", h.released)
+	if h.released != 0 {
+		t.Fatalf("stop released epoch %d, want 0", h.released)
 	}
 }
 
@@ -254,8 +254,8 @@ func TestStewardStopThroughControlAsksTheLiveAgent(t *testing.T) {
 	if !asked(h.chats["old-agent"]) {
 		t.Fatal("the agent was not asked for a note")
 	}
-	if h.released != 42 {
-		t.Fatalf("released epoch %d, want 42", h.released)
+	if h.released != 0 {
+		t.Fatalf("released epoch %d, want 0", h.released)
 	}
 }
 

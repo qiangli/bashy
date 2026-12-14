@@ -735,7 +735,7 @@ func (f *fakeStewardChatSession) Live() bool                                    
 func (f *fakeStewardChatSession) Quit() error                                   { f.quit = true; f.live = false; return nil }
 func (f *fakeStewardChatSession) Close()                                        { f.closed = true }
 
-func TestStewardStartForegroundRunsInProcessWithoutSpawningAndReleasesCleanly(t *testing.T) {
+func TestStewardStartForegroundRunsInProcessWithoutSpawningAndKeepsSeat(t *testing.T) {
 	meetDir := hermeticStewardEnv(t)
 	writeTestRoomsJSON(t, meetDir, []meet.PermanentRoomConfig{
 		{Name: "steward", Topic: "Steward", Agent: "foreground-steward"},
@@ -824,8 +824,8 @@ func TestStewardStartForegroundRunsInProcessWithoutSpawningAndReleasesCleanly(t 
 	if openedHolder != "foreground-steward" || closedHolder != "foreground-steward" {
 		t.Fatalf("room lifecycle opened=%q closed=%q, want foreground-steward", openedHolder, closedHolder)
 	}
-	if releasedEpoch != 42 || !strings.Contains(releaseReason, "stop requested") {
-		t.Fatalf("seat release = epoch %d (%q), want 42 (stop requested)", releasedEpoch, releaseReason)
+	if releasedEpoch != 0 {
+		t.Fatalf("seat release = epoch %d (%q), want no release", releasedEpoch, releaseReason)
 	}
 	// The fake writes no note, so the wrap-up asks twice: the full instruction,
 	// then the one-line retry (todo 7609d730).
@@ -843,7 +843,7 @@ func TestStewardStartForegroundRunsInProcessWithoutSpawningAndReleasesCleanly(t 
 	if err != nil || outcome == nil {
 		t.Fatalf("stop outcome missing: %+v, %v", outcome, err)
 	}
-	if !outcome.SeatReleased || !outcome.RoomClosed || !outcome.NoteWritten {
+	if outcome.SeatReleased || !outcome.RoomClosed || !outcome.NoteWritten {
 		t.Fatalf("unexpected stop outcome: %+v", outcome)
 	}
 }

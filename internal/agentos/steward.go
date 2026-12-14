@@ -53,6 +53,7 @@ type stewardStartOptions struct {
 	Force      bool
 	NoSeat     bool
 	KeepSeat   bool
+	appClaim   func(string) error
 	NoNote     bool
 
 	AllowPremium bool
@@ -79,7 +80,10 @@ type stewardStartOptions struct {
 
 // newStewardStartCmd builds `bashy steward start`.
 func newStewardStartCmd() *cobra.Command {
-	var opt stewardStartOptions
+	return stewardStartCommand(nil)
+}
+func stewardStartCommand(claim func(string) error) *cobra.Command {
+	opt := stewardStartOptions{appClaim: claim}
 	var supervise bool
 
 	cmd := &cobra.Command{
@@ -130,7 +134,11 @@ incumbent (asking it for a note first) before taking over.`,
 			if supervise {
 				return runStewardSupervisor(cmd.Context(), cmd.ErrOrStderr(), opt)
 			}
-			return startStewardSession(cmd.Context(), cmd.OutOrStdout(), cmd.ErrOrStderr(), opt)
+			err := startStewardSession(cmd.Context(), cmd.OutOrStdout(), cmd.ErrOrStderr(), opt)
+			if err != nil {
+				recordStewardStart(opt.AgentName, err, cmd.ErrOrStderr())
+			}
+			return err
 		},
 	}
 
@@ -307,6 +315,11 @@ func startStewardSession(ctx context.Context, out, errW io.Writer, opt stewardSt
 
 	// ─── the seat ──────────────────────────────────────────────────────────
 	if !opt.NoSeat {
+		if opt.appClaim != nil {
+			if err := opt.appClaim(sel.Chosen.Name); err != nil {
+				return err
+			}
+		}
 		epoch, err := acquireHostStewardSeat(errW, sel.Chosen.Name)
 		if err != nil {
 			return err
@@ -341,6 +354,9 @@ func startStewardSession(ctx context.Context, out, errW io.Writer, opt stewardSt
 		return err
 	}
 	sess.LogPath = logPath
+	if p, err := stewardControlPath(); err == nil {
+		_ = os.Remove(p)
+	}
 	if opt.Foreground {
 		sess.SupervisorPID = os.Getpid()
 		if err := saveStewardSession(sess); err != nil {
@@ -358,6 +374,8 @@ func startStewardSession(ctx context.Context, out, errW io.Writer, opt stewardSt
 			}
 			return err
 		}
+		clearStewardStoppedByUser()
+		recordStewardStart(sess.Agent, nil, errW)
 		return runStewardSupervisor(ctx, errW, opt)
 	}
 	if err := saveStewardSession(sess); err != nil {
@@ -386,6 +404,7 @@ func startStewardSession(ctx context.Context, out, errW io.Writer, opt stewardSt
 		sess = live
 	}
 	clearStewardStoppedByUser()
+	recordStewardStart(sess.Agent, nil, errW)
 	return reportStewardSession(out, sess, opt.AsJSON, "started")
 }
 
@@ -491,11 +510,11 @@ func spawnStewardSupervisor(opt stewardStartOptions, logPath string) (int, error
 
 func newStewardStopCmd() *cobra.Command {
 	var timeout time.Duration
-	var asJSON, force bool
+	var asJSON, force, release bool
 
 	cmd := &cobra.Command{
 		Use:   "stop",
-		Short: "stand the steward down: ask for a handoff note, close the room, release the seat",
+		Short: "stand the steward down: ask for a handoff note, close the room, keep the seat",
 		Long: `stop ends the background steward, in the order that makes the ending USEFUL.
 
   1. ASK      the agent to record a handoff note (` + "`bashy handoff --as role:steward`" + `).
@@ -506,7 +525,7 @@ func newStewardStopCmd() *cobra.Command {
               ended untidily, never a briefing pretending to be one.
   3. CLOSE    the seat's room, before the seat is released, so the host never
               advertises a channel to a seat nobody holds.
-  4. RELEASE  the seat, fenced with the epoch it was held under.
+  4. KEEP     the seat for restart, or vacate it with --release.
 
 --force skips step 1 and kills the supervisor. The mechanical note is still
 written: a steward that was killed is exactly the case a successor must not
@@ -538,12 +557,22 @@ mistake for an idle host.`,
 			if err != nil {
 				return err
 			}
+			if release && live.SeatHeld && !outcome.SeatReleased {
+				if err := releaseHostStewardSeat(live.Epoch, "steward stop --release"); err != nil {
+					return err
+				}
+				outcome.SeatReleased = true
+				if err := saveStewardOutcome(outcome); err != nil {
+					return err
+				}
+			}
 			if asJSON {
 				return emitStewardJSON(out, outcome)
 			}
 			return writeStewardOutcome(out, live, outcome)
 		},
 	}
+	cmd.Flags().BoolVar(&release, "release", false, "vacate the seat after stopping")
 	cmd.Flags().DurationVar(&timeout, "timeout", 6*time.Minute, "how long to wait for the wrap-up (the note is an LLM turn)")
 	cmd.Flags().BoolVar(&force, "force", false, "kill the supervisor without asking for a note (one is still written mechanically)")
 	cmd.Flags().BoolVar(&asJSON, "json", false, "emit the stop outcome as JSON")
@@ -630,8 +659,8 @@ func stopStewardSession(errW io.Writer, sess *stewardSession, timeout time.Durat
 			o.NoteDetail = "written by `steward stop` — a pointer at the journal, not a briefing"
 		}
 		if sess.SeatHeld && sess.Epoch > 0 {
-			if err := releaseHostStewardSeat(sess.Epoch, "steward stop (supervisor gone)"); err == nil {
-				o.SeatReleased = true
+			if err := keepStewardSeat(sess); err != nil {
+				return nil, err
 			}
 		}
 		_ = saveStewardOutcome(o)
@@ -661,6 +690,9 @@ func acquireStewardSeat(errW io.Writer, agent string) (uint64, error) {
 		return 0, err
 	}
 
+	if steward.SeatKept(st.Dir(), view) {
+		return view.Authority.Epoch, steward.ExportEpoch(view.Authority.Epoch)
+	}
 	// Already ours and alive? Reuse the tenure. A restart of the agent is not a
 	// change of authority, and re-acquiring would burn an epoch for nothing.
 	self := steward.Self()
@@ -809,7 +841,7 @@ func writeStewardOutcome(out io.Writer, s *stewardSession, o *stewardStopOutcome
 	}
 	fmt.Fprintf(out, "  room:      %s\n", yesNoLabel(o.RoomClosed, "closed", "still open"))
 	if s.SeatHeld {
-		fmt.Fprintf(out, "  seat:      %s\n", yesNoLabel(o.SeatReleased, "released", "still held (it will lapse on its own)"))
+		fmt.Fprintf(out, "  seat:      %s\n", yesNoLabel(o.SeatReleased, "released", "kept for restart"))
 	}
 	fmt.Fprintln(out, "\n  resume:    bashy resume        # read the note")
 	fmt.Fprintln(out, "             bashy steward start # put an agent back on the seat")

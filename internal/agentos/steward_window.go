@@ -37,11 +37,17 @@ func stewardWindowStatus() meet.StewardStatus {
 				out.Seat = "vacant"
 			}
 			out.Epoch = view.Authority.Epoch
+			out.SeatKept = steward.SeatKept(st.Dir(), view)
 			if !view.Heartbeat.IsZero() {
 				out.Heartbeat = view.Heartbeat.UTC().Format(time.RFC3339)
 			}
 		} else {
 			out.Detail = "seat: " + err.Error()
+		}
+	}
+	if dir, err := stewardStateDir(); err == nil {
+		if b, err := os.ReadFile(filepath.Join(dir, "start-outcome.json")); err == nil {
+			_ = json.Unmarshal(b, &out.StartOutcome)
 		}
 	}
 	out.StoppedByUser = stewardStoppedByUser()
@@ -188,7 +194,7 @@ func stewardAppStartCheck(agent, confirm string, auto bool) (string, string, err
 	if err != nil {
 		return "", "", err
 	}
-	if !auto && strings.TrimSpace(confirm) != fmt.Sprint(view.Authority.Epoch) {
+	if !auto && !steward.SeatKept(st.Dir(), view) && strings.TrimSpace(confirm) != fmt.Sprint(view.Authority.Epoch) {
 		return "", "", fmt.Errorf("type the seat's epoch (%d) to confirm taking the seat", view.Authority.Epoch)
 	}
 	return sel.Chosen.Name, "", nil
@@ -201,47 +207,53 @@ func stewardAppStart(agent, confirm string, auto bool, out io.Writer) (string, e
 	if err != nil || already != "" {
 		return already, err
 	}
-	var verifier steward.Verifier = stewardAppVerifier{typed: confirm}
-	reason := "start from the Steward app"
-	if auto {
-		verifier, reason = stewardAutoStartVerifier{}, "auto-start from the Steward app"
-	}
-	st, err := openHostStewardStore(steward.WithVerifier(verifier))
-	if err != nil {
-		return "", err
-	}
-	view, err := st.Status(time.Now())
-	if err != nil {
-		return "", err
-	}
-	action := steward.ActionClaim
-	if !view.Authority.Vacant && !view.Claimable {
-		action = steward.ActionTakeover
-	}
-	actor := os.Getenv("USER")
-	if actor == "" {
-		actor = os.Getenv("USERNAME")
-	}
-	ctx := context.Background()
-	now := time.Now()
-	g, err := st.Authorize(ctx, steward.GrantRequest{Action: action, Grantee: steward.Self(), Actor: actor,
-		Reason: reason, Attended: true}, now)
-	if err != nil {
-		return "", err
-	}
-	req := steward.SeatRequest{GrantID: g.ID, Attended: true, Intent: "background steward: " + name}
-	if action == steward.ActionTakeover {
-		view, err = st.Takeover(ctx, steward.Self(), req, time.Now())
-	} else {
-		view, err = st.Claim(ctx, steward.Self(), req, time.Now())
-	}
-	if err != nil {
-		return "", err
-	}
-	if err := steward.ExportEpoch(view.Authority.Epoch); err != nil {
-		return "", err
-	}
-	cmd := newStewardStartCmd()
+	cmd := stewardStartCommand(func(name string) error {
+		var verifier steward.Verifier = stewardAppVerifier{typed: confirm}
+		reason := "start from the Steward app"
+		if auto {
+			verifier, reason = stewardAutoStartVerifier{}, "auto-start from the Steward app"
+		}
+		st, err := openHostStewardStore(steward.WithVerifier(verifier))
+		if err != nil {
+			return err
+		}
+		view, err := st.Status(time.Now())
+		if err != nil {
+			return err
+		}
+		if steward.SeatKept(st.Dir(), view) {
+			return nil
+		}
+		action := steward.ActionClaim
+		if !view.Authority.Vacant && !view.Claimable {
+			action = steward.ActionTakeover
+		}
+		actor := os.Getenv("USER")
+		if actor == "" {
+			actor = os.Getenv("USERNAME")
+		}
+		ctx := context.Background()
+		now := time.Now()
+		g, err := st.Authorize(ctx, steward.GrantRequest{Action: action, Grantee: steward.Self(), Actor: actor,
+			Reason: reason, Attended: true}, now)
+		if err != nil {
+			return err
+		}
+		req := steward.SeatRequest{GrantID: g.ID, Attended: true, Intent: "background steward: " + name}
+		if action == steward.ActionTakeover {
+			view, err = st.Takeover(ctx, steward.Self(), req, time.Now())
+		} else {
+			view, err = st.Claim(ctx, steward.Self(), req, time.Now())
+		}
+		if err != nil {
+			return err
+		}
+		if err := steward.ExportEpoch(view.Authority.Epoch); err != nil {
+			return err
+		}
+		return nil
+	})
+
 	cmd.SetOut(out)
 	cmd.SetErr(out)
 	cmd.SetArgs([]string{"--agent", name})
@@ -249,7 +261,7 @@ func stewardAppStart(agent, confirm string, auto bool, out io.Writer) (string, e
 		return "", err
 	}
 	clearStewardStoppedByUser()
-	return fmt.Sprintf("the steward is running on %s (seat epoch %d).", name, view.Authority.Epoch), nil
+	return fmt.Sprintf("the steward is running on %s (seat epoch %d).", name, steward.EpochFromEnv()), nil
 }
 
 // runStewardWindowStop stops the steward and posts the outcome to replyRoom.
@@ -477,4 +489,33 @@ func newExecStewardHost() meet.StewardHostControl {
 		return nil
 	}
 	return execStewardHost{exe: exe}
+}
+
+type keptStewardSeat struct {
+	Epoch uint64    `json:"epoch"`
+	Agent string    `json:"agent"`
+	At    time.Time `json:"at"`
+}
+
+func keepStewardSeat(sess *stewardSession) error {
+	dir, err := stewardStateDir()
+	if err != nil {
+		return err
+	}
+	return writeStewardJSONAtomic(filepath.Join(dir, "kept-seat.json"), keptStewardSeat{sess.Epoch, sess.Agent, time.Now().UTC()})
+}
+
+func recordStewardStart(agent string, failure error, errW io.Writer) {
+	result := meet.StewardStartOutcome{SchemaVersion: stewardSessionSchema, Agent: agent, StartedAt: time.Now().UTC(), OK: failure == nil}
+	if failure != nil {
+		result.Detail = failure.Error()
+		result.Fix = "bashy steward start --agent-from-config"
+	}
+	dir, err := stewardStateDir()
+	if err == nil {
+		err = writeStewardJSONAtomic(filepath.Join(dir, "start-outcome.json"), result)
+	}
+	if err != nil {
+		fmt.Fprintf(errW, "steward: cannot record start outcome (%v), check bashy steward status\n", err)
+	}
 }

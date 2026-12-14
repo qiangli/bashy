@@ -248,3 +248,107 @@ func TestStewardRefusalLineDropsLogNoise(t *testing.T) {
 		t.Fatalf("refusal line = %q", got)
 	}
 }
+
+func TestStewardRestartAfterStop(t *testing.T) {
+	for _, path := range []string{"window", "cli"} {
+		t.Run(path, func(t *testing.T) {
+			isolatedStewardFleet(t)
+			hermeticStewardEnv(t)
+			privateStewardRegistry(t)
+			t.Setenv(steward.EpochEnv, "")
+			spawned := stubStewardLaunch(t, "codex-app")
+			if _, err := stewardAppStart("codex", "0", false, io.Discard); err != nil {
+				t.Fatal(err)
+			}
+			sess, err := loadStewardSession()
+			if err != nil || sess == nil {
+				t.Fatalf("session %v: %v", sess, err)
+			}
+			markStewardStoppedByUser()
+			if err := stewardStandDown(io.Discard, sess, stewardStartOptions{}, "stop requested", &stewardStopOutcome{}); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv(steward.EpochEnv, "")
+			st, _ := openHostStewardStore()
+			v, _ := st.Status(time.Now())
+			t.Setenv("BASHY_EPISODE", "second-episode")
+			t.Setenv("BASHY_AGENT", "another-session")
+			t.Logf("after stop: vacant=%v epoch=%d", v.Authority.Vacant, v.Authority.Epoch)
+			if path == "window" {
+				_, err = stewardAppStart("codex", "", false, io.Discard)
+			} else {
+				cmd := newStewardStartCmd()
+				cmd.SetOut(io.Discard)
+				cmd.SetErr(io.Discard)
+				cmd.SetArgs([]string{"--agent", "codex"})
+				err = cmd.Execute()
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := stewardHeartbeat(sess.Epoch); err != nil {
+				t.Fatal(err)
+			}
+			next, err := loadStewardSession()
+			if err != nil || next == nil || next.Epoch != sess.Epoch || *spawned != 2 {
+				t.Fatalf("restart: %+v %v launches=%d", next, err, *spawned)
+			}
+		})
+	}
+}
+
+func TestStewardKeptSeatFencedByTakeover(t *testing.T) {
+	isolatedStewardFleet(t)
+	hermeticStewardEnv(t)
+	privateStewardRegistry(t)
+	t.Setenv(steward.EpochEnv, "")
+	stubStewardLaunch(t, "codex-app")
+	if _, err := stewardAppStart("codex", "0", false, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	sess, _ := loadStewardSession()
+	if err := stewardStandDown(io.Discard, sess, stewardStartOptions{}, "stop requested", &stewardStopOutcome{}); err != nil {
+		t.Fatal(err)
+	}
+	if !stewardWindowStatus().SeatKept {
+		t.Fatal("missing kept seat")
+	}
+	st, err := openHostStewardStore(steward.WithVerifier(stewardAppVerifier{typed: "1"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	other := steward.Self()
+	other.Episode = "successor-episode"
+	other.Name = "successor"
+	g, err := st.Authorize(t.Context(), steward.GrantRequest{Action: steward.ActionTakeover, Grantee: other, Actor: "operator", Reason: "take over", Attended: true}, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = st.Takeover(t.Context(), other, steward.SeatRequest{GrantID: g.ID, Attended: true, Intent: "take over"}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if stewardWindowStatus().SeatKept {
+		t.Fatal("kept seat survived takeover")
+	}
+	if _, err = acquireStewardSeat(io.Discard, "codex"); err == nil {
+		t.Fatal("CLI bypassed takeover")
+	}
+	if _, err = stewardAppStart("codex", "", false, io.Discard); err == nil {
+		t.Fatal("window bypassed takeover")
+	}
+}
+
+func TestStewardAppPreflightBeforeClaim(t *testing.T) {
+	isolatedStewardFleet(t)
+	hermeticStewardEnv(t)
+	privateStewardRegistry(t)
+	stubStewardLaunch(t, "codex-app")
+	preflightStewardAgent = func(string, *stewardSession, stewardStartOptions) error { return io.ErrClosedPipe }
+	if _, err := stewardAppStart("codex", "0", false, io.Discard); err == nil {
+		t.Fatal("expected refusal")
+	}
+	s := stewardWindowStatus()
+	if s.Epoch != 0 || s.StartOutcome == nil || s.StartOutcome.OK || s.StartOutcome.Fix == "" || !strings.Contains(s.StartOutcome.Detail, io.ErrClosedPipe.Error()) {
+		t.Fatalf("status: %+v outcome: %+v", s, s.StartOutcome)
+	}
+}

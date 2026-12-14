@@ -600,7 +600,11 @@ func stewardStandDown(errW io.Writer, sess *stewardSession, opt stewardStartOpti
 		fmt.Fprint(errW, line)
 	}
 
-	if sess.SeatHeld && sess.Epoch > 0 && !opt.KeepSeat {
+	if sess.SeatHeld && sess.Epoch > 0 && strings.HasPrefix(reason, "stop requested") {
+		if err := keepStewardSeat(sess); err != nil {
+			return err
+		}
+	} else if sess.SeatHeld && sess.Epoch > 0 && !opt.KeepSeat {
 		if err := releaseHostStewardSeat(sess.Epoch, "steward stop: "+reason); err != nil {
 			fmt.Fprintf(errW, "steward: the seat could not be released (%v) — it will lapse on its own\n", err)
 		} else {
@@ -843,7 +847,7 @@ func stewardHeartbeat(epoch uint64) error {
 	if err != nil {
 		return err
 	}
-	return st.Heartbeat(steward.Self(), epoch, time.Now())
+	return st.Heartbeat(st.SupervisorHolder(epoch), epoch, time.Now())
 }
 
 func stewardRelease(epoch uint64, note string) error {
@@ -851,7 +855,7 @@ func stewardRelease(epoch uint64, note string) error {
 	if err != nil {
 		return err
 	}
-	return st.Release(steward.Self(), epoch, note, time.Now())
+	return st.Release(st.SupervisorHolder(epoch), epoch, note, time.Now())
 }
 
 // ─── the fallback note ────────────────────────────────────────────────────────
