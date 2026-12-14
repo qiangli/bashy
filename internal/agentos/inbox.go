@@ -1169,6 +1169,9 @@ func snapshotInboxWithOptions(reader string, limit int, includeBus, deliver, hin
 			item := unifiedInboxEvent{Schema: unifiedInboxSchema, Source: "meet", Seq: record.Seq, At: e.TS.Format(time.RFC3339Nano), From: e.Speaker, To: e.To, Topic: e.Kind, Room: room.ID, Body: e.Text}
 			if e.OAuthClient != nil {
 				item.Topic = peerDataTopic
+				if err := reportRoomRequest(context.Background(), reader, room.ID, record); err != nil {
+					return batch, fmt.Errorf("report peer request in room %s: %w", room.ID, err)
+				}
 			}
 			if e.Origin != nil {
 				item.Origin = &unifiedInboxOrigin{Source: e.Origin.Source, Seq: e.Origin.Seq}

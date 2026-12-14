@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strings"
 	"unicode/utf8"
@@ -94,7 +95,7 @@ func registerGatewayRoomTools(srv *mcpsdk.Server) {
 			}
 			result, err := meet.GatewayRoom(member, client.Name, client.ID, verb, in.Ref, in.Text, in.After, seat)
 			if err == nil && verb == "room_read" {
-				result, err = frameRoomPage(result)
+				result, err = frameRoomPage(ctx, seat, in.Ref, result)
 			}
 			if err != nil {
 				return mcpGatewayRefusal(err.Error()), nil, nil
@@ -106,7 +107,7 @@ func registerGatewayRoomTools(srv *mcpsdk.Server) {
 
 // Keep the transcript intact, including pagination. The trust label belongs
 // to the gateway, outside the text a participant can supply.
-func frameRoomPage(raw []byte) ([]byte, error) {
+func frameRoomPage(ctx context.Context, reader, room string, raw []byte) ([]byte, error) {
 	var page struct {
 		Framing string              `json:"framing"`
 		Events  []meet.UnreadRecord `json:"events"`
@@ -115,6 +116,11 @@ func frameRoomPage(raw []byte) ([]byte, error) {
 	}
 	if err := json.Unmarshal(raw, &page); err != nil {
 		return nil, err
+	}
+	for _, row := range page.Events {
+		if err := reportRoomRequest(ctx, reader, room, row); err != nil {
+			return nil, fmt.Errorf("room incident report failed; retry room_read")
+		}
 	}
 	page.Framing = roomDataWarning
 	return json.Marshal(page)
