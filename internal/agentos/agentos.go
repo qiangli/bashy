@@ -22,6 +22,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -585,7 +587,7 @@ func Dispatch() {
 	// Front-door verbs only: the plain shell paths above never reach this.
 	maybeUpdateReminder(os.Args, os.Stderr, time.Now())
 
-	h := interp.ExecHandlerFunc(func(ctx context.Context, _ []string) (err error) {
+	h := interp.ExecHandlerFunc(func(ctx context.Context, args []string) (err error) {
 		defer func() {
 			if v := recover(); v != nil {
 				if code, ok := v.(frontDoorExit); ok {
@@ -594,6 +596,7 @@ func Dispatch() {
 					}
 					return
 				}
+				captureFrontDoorPanic(args[0], v)
 				panic(v)
 			}
 		}()
@@ -622,6 +625,55 @@ func Dispatch() {
 	status, _ := exitStatusOf(err)
 	cli.AgentOSShutdown()
 	os.Exit(status)
+}
+
+func captureFrontDoorPanic(verb string, value any) {
+	var pcs [4]uintptr
+	// Skip Callers, this function, the recovery defer, and runtime.gopanic.
+	n := runtime.Callers(4, pcs[:])
+	cause := panicStackSignature(value, pcs[:n])
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		defer func() { _ = recover() }()
+		// Suppress the first-record notice and leave stderr to the runtime.
+		feedback.Capture(nil, verb, nil, 2, "panic", cause)
+	}()
+	// Capture already skips a busy outbox lock. Bound the wait for local I/O too.
+	timer := time.NewTimer(100 * time.Millisecond)
+	defer timer.Stop()
+	select {
+	case <-done:
+	case <-timer.C:
+	}
+}
+
+func panicStackSignature(value any, pcs []uintptr) string {
+	typ := reflect.TypeOf(value)
+	var signature strings.Builder
+	for typ.Name() == "" && typ.Kind() == reflect.Pointer {
+		signature.WriteByte('*')
+		typ = typ.Elem()
+	}
+	if typ.Name() != "" {
+		name, _, _ := strings.Cut(typ.String(), "[")
+		signature.WriteString(name)
+	} else {
+		// Unnamed types can include arbitrary struct tags in their spelling.
+		signature.WriteString(typ.Kind().String())
+	}
+	frames := runtime.CallersFrames(pcs)
+	for {
+		frame, more := frames.Next()
+		if frame.Function != "" {
+			signature.WriteByte(' ')
+			signature.WriteString(frame.Function[strings.LastIndexByte(frame.Function, '/')+1:])
+		}
+		if !more {
+			break
+		}
+	}
+	return signature.String()
 }
 
 func dispatchExit(code int) {
