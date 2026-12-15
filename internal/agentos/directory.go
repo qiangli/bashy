@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"strings"
 
 	"github.com/qiangli/yoke/pkg/feed"
 	"github.com/qiangli/yoke/pkg/fleet"
@@ -55,6 +56,23 @@ func newDirectoryCmd() *cobra.Command {
 	}}
 	publish.Flags().BoolVar(&public, "public", false, "opt in to public discovery")
 	publish.Flags().StringVar(&app, "app", "", "registered shaped app")
-	root.AddCommand(publish)
+	var master string
+	search := &cobra.Command{Use: "search NEED --master URL", Short: "Find public member and app listings by need without signing in", Args: cobra.MinimumNArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
+		matches, err := social.SearchDirectory(cmd.Context(), master, strings.Join(args, " "))
+		if err != nil {
+			return err
+		}
+		if asJSON {
+			return json.NewEncoder(cmd.OutOrStdout()).Encode(matches)
+		}
+		for _, m := range matches {
+			if _, err := fmt.Fprintf(cmd.OutOrStdout(), "%s (%s) %s\n%s %s\n", m.Name, m.Person, m.ProfileURL, m.App, m.Source); err != nil {
+				return err
+			}
+		}
+		return nil
+	}}
+	search.Flags().StringVar(&master, "master", "", "satellite URL")
+	root.AddCommand(publish, search)
 	return root
 }
