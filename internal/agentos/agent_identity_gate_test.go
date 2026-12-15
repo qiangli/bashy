@@ -110,3 +110,16 @@ func TestAgentIdentityGateLeavesNamedAndHumanCallersAlone(t *testing.T) {
 		t.Fatalf("a human: refused=%v BASHY_AGENT=%q", refused, os.Getenv("BASHY_AGENT"))
 	}
 }
+
+func TestAgentIdentityGateDefersTeamTake(t *testing.T) {
+	named := nativeSession(t, "claude", "native-session-1")
+	var stderr bytes.Buffer
+	for _, args := range [][]string{{"team", "take", "assistant"}, {"team", "--json", "take", "assistant"}} {
+		if _, refused := agentIdentityGate(args, &stderr); refused || named.Len() != 0 || os.Getenv("BASHY_INSTANCE") != "" {
+			t.Fatalf("%v must leave identity to the attended check: %s %s", args, named, &stderr)
+		}
+	}
+	if _, refused := agentIdentityGate([]string{"team", "chain"}, &stderr); refused || os.Getenv("BASHY_INSTANCE") == "" {
+		t.Fatalf("team chain lost normal session identity: %s", &stderr)
+	}
+}

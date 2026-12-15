@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strings"
 
 	"github.com/qiangli/yoke/pkg/bus"
 	"github.com/qiangli/yoke/pkg/fleet"
@@ -61,6 +62,19 @@ func agentIdentityGate(argv []string, stderr io.Writer) (code int, refused bool)
 	}
 	if bus.CurrentSessionClaim == nil {
 		bus.CurrentSessionClaim = currentAgentSession
+	}
+	// team take must check attendance before opening an instance. An early
+	// stamp would also make a native vendor session look launcher-owned.
+	if argv[0] == "team" {
+		for _, arg := range argv[1:] {
+			if arg == "--json" || strings.HasPrefix(arg, "--json=") {
+				continue
+			}
+			if arg == "take" {
+				return 0, false
+			}
+			break
+		}
 	}
 	_, _, err := bus.StampAdHocIdentity()
 	if err == nil || !errors.Is(err, bus.ErrAgentIDRequired) {
