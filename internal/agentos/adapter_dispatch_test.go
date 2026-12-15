@@ -1097,3 +1097,34 @@ exec "$bin" "$1"
 		})
 	}
 }
+
+func TestSprintReadyAdapterUsesInstalledCommit(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX executable fixture")
+	}
+	old := srcPinReleaseCommit
+	t.Cleanup(func() { srcPinReleaseCommit = old })
+	srcPinReleaseCommit = func() string { return strings.Repeat("a", 40) }
+	home := t.TempDir()
+	t.Setenv("BASHY_HOME", home)
+	t.Setenv("BASHY_SRC_COMMIT", "")
+	t.Setenv(adapterCacheEnvKey, home)
+	t.Setenv(adaptersRootEnv, "")
+	bin := filepath.Join(home, "yoke", "sprint")
+	if err := os.MkdirAll(filepath.Dir(bin), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\nprintf '%s' \"$BASHY_SRC_COMMIT\"\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, verb := range []string{"ready", "board"} {
+		out, stderr, code := captureCommandAdapterRun(t, "yoke", "sprint", "sprint", []string{verb, "--json"})
+		want := ""
+		if verb == "ready" {
+			want = srcPinReleaseCommit()
+		}
+		if code != 0 || out != want {
+			t.Errorf("%s revision %q, want %q, exit %d: %s", verb, out, want, code, stderr)
+		}
+	}
+}

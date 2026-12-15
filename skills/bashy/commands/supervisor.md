@@ -12,6 +12,9 @@ is the independent reviewer. The manager conducts the work with its fleet.
 Keep those seats distinct even when both use the same tool. Leave implementation
 to the manager and workers. Ask the owner only for decisions such as go/no-go,
 waivers, policy, spending authority and credentials.
+Ask the owner through `bashy approve request` with `--option` and `--recommend`, never as prose in chat.
+Never ask the owner to start a session. Hand off to a band with `bashy sprint handoff N --to band:L4 --reviewer SUPERVISOR`.
+Report a sprint ready for the owner's test only when `bashy sprint ready --json` shows `contained: true`.
 
 ## Before handoff
 

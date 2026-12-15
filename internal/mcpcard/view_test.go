@@ -278,6 +278,10 @@ func TestGaugeBlock(t *testing.T) {
 			t.Errorf("gauge view = %#v, text = %q", v, v.Text())
 		}
 	}
+	fraction := strings.Replace(gauge, `"value":0`, `"value":9.299999999999997`, 1)
+	if got := mustView(t, "", []byte(fraction)).Text(); !strings.Contains(got, "Sample: 9.3%") {
+		t.Errorf("fractional reading = %q", got)
+	}
 	missing := strings.Replace(gauge, `"value":0`, `"value":null`, 1)
 	if got := mustView(t, "", []byte(missing)).Text(); !strings.Contains(got, "Sample: — [warning]") {
 		t.Errorf("missing reading = %q", got)

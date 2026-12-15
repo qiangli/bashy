@@ -236,6 +236,11 @@ func gaugeBlock(record object) (Block, bool) {
 			unit = " " + unit
 		}
 		reading = scalar(value) + unit
+		if unit == "%" {
+			if n, err := strconv.ParseFloat(scalar(value), 64); err == nil {
+				reading = strings.TrimSuffix(strconv.FormatFloat(n, 'f', 1, 64), ".0") + unit
+			}
+		}
 	}
 	text := fmt.Sprintf("%s: %s [%s]", g["label"], reading, g["level"])
 	if note, _ := g["text"].(string); note != "" {

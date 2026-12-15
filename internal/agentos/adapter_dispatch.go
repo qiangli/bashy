@@ -412,6 +412,11 @@ func runCommandAdapter(folder, entry, invokedAs string, args []string) (code int
 		cmd.Stderr = build
 		cmd.Env = append(cmd.Env, adapterBuildTokenEnv+"="+token)
 	}
+	// The sprint adapter is built with -buildvcs=false. Check containment
+	// against the installed parent, just as the in-process board does.
+	if folder == "yoke" && entry == "sprint" && verb == "ready" {
+		cmd.Env = append(stripEnvKey(cmd.Env, "BASHY_SRC_COMMIT"), "BASHY_SRC_COMMIT="+srcPinReleaseCommit())
+	}
 	if folder == "examples" && entry == "self-heal" && (len(args) == 0 || args[0] == "check" || args[0] == "--json") {
 		cmd.Env = append(stripEnvKey(cmd.Env, stewardCheckEnv), stewardCheckEnv+"=1")
 	}
