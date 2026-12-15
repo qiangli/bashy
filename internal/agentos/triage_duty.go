@@ -87,6 +87,13 @@ func triageQueue() ([]triageItem, error) {
 		if it == nil || it.ID != id || !it.NeedsTriage() {
 			continue
 		}
+		ok, err := upkeepChildAllowed(context.Background(), st, it)
+		if err != nil {
+			return nil, err
+		}
+		if !ok {
+			continue
+		}
 		tool := r.Requester.Tool
 		if it.Reporter != "" {
 			if a, ok := fleet.New().Agent(it.Reporter); ok {

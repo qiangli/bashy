@@ -20,6 +20,7 @@ import (
 	"github.com/qiangli/yoke/pkg/resources"
 	"github.com/qiangli/yoke/pkg/shape/state"
 	"github.com/qiangli/yoke/pkg/src"
+	"github.com/qiangli/yoke/pkg/todo"
 )
 
 var superviseDuty = stewardDuty{Name: "supervise", Interval: 5 * time.Minute, Timeout: 3 * time.Minute, Effects: []string{atlas.EffRead, atlas.EffWrite, atlas.EffExec, atlas.EffNet}}
@@ -136,6 +137,25 @@ func superviseTick(ctx context.Context, home string, d superviseDeps) error {
 	for _, item := range items {
 		if !item.ready || item.finding() && !item.canFix(limits) {
 			continue
+		}
+		if item.Repo == "personal" && item.todo != nil && item.finding() {
+			st, err := todo.UserStoreAt(home, "steward")
+			if err != nil {
+				return err
+			}
+			it, err := st.Finding(item.todo.ID)
+			if err != nil {
+				return err
+			}
+			if it != nil {
+				ok, err := upkeepChildAllowed(ctx, st, it)
+				if err != nil {
+					return err
+				}
+				if !ok {
+					continue
+				}
+			}
 		}
 		ok, err := allowed(item.Item, item.finding())
 		if err != nil {

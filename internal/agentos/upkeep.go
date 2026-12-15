@@ -9,11 +9,12 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/qiangli/coreutils/pkg/lockfile"
-	"github.com/qiangli/yoke/pkg/issue"
+	"github.com/qiangli/yoke/pkg/ask"
 	"github.com/qiangli/yoke/pkg/src"
 	"github.com/qiangli/yoke/pkg/todo"
 	"github.com/spf13/cobra"
@@ -22,6 +23,7 @@ import (
 
 type upkeepTarget struct {
 	name, priority string
+	stage          func(context.Context, *upkeepRun) error
 	current, skip  func() string
 	latest         func(context.Context) (string, error)
 }
@@ -32,9 +34,13 @@ func upkeepTargets() []upkeepTarget {
 
 type upkeepOptions struct {
 	target, mode, channel, interval string
+	limits                          map[string]string
 	dry, scheduled, status          bool
 }
-type upkeepBlock struct{ Mode, Channel, Interval, Priority string }
+type upkeepBlock struct {
+	Mode, Channel, Interval, Priority string
+	Budget                            map[string]string
+}
 type upkeepConfig struct {
 	Default upkeepBlock
 	Targets map[string]upkeepBlock
@@ -44,10 +50,11 @@ type upkeepValue struct {
 	Source string `json:"source"`
 }
 type upkeepSettings struct {
-	Mode     upkeepValue `json:"mode"`
-	Channel  upkeepValue `json:"channel"`
-	Interval upkeepValue `json:"interval"`
-	Priority upkeepValue `json:"priority"`
+	Limits   map[string]upkeepValue `json:"budget"`
+	Mode     upkeepValue            `json:"mode"`
+	Channel  upkeepValue            `json:"channel"`
+	Interval upkeepValue            `json:"interval"`
+	Priority upkeepValue            `json:"priority"`
 }
 
 func upkeepPath(name string) string { return filepath.Join(src.Home(), "upkeep", name) }
@@ -100,11 +107,33 @@ func (c upkeepConfig) resolve(t upkeepTarget, o upkeepOptions) (upkeepSettings, 
 	if err != nil || interval <= 0 || !slices.Contains([]string{"off", "notify", "fetch", "apply"}, mode.Value) || !slices.Contains([]string{"major", "minor", "patch"}, s.Channel.Value) || !slices.Contains([]string{"p0", "p1", "p2", "p3"}, s.Priority.Value) {
 		return s, fmt.Errorf("invalid upkeep setting for %s: check mode, channel, positive interval and p0-p3 priority in bashy upkeep status flags, environment and settings.json", t.name)
 	}
+	s.Limits = map[string]upkeepValue{}
+	for _, m := range []map[string]string{o.limits, b.Budget, d.Budget} {
+		for k := range m {
+			if _, ok := upkeepDefaults[k]; !ok {
+				return s, fmt.Errorf("unknown budget %q; use attempts, depth, children, cooldown or wall", k)
+			}
+		}
+	}
+	for k, v := range upkeepDefaults {
+		suffix := "_" + strings.ToUpper(k)
+		x := pick(o.limits[k], prefix+suffix, "BASHY_UPKEEP"+suffix, "", b.Budget[k], d.Budget[k], "", v)
+		s.Limits[k] = x
+		if k == "wall" || k == "cooldown" {
+			if dur, err := time.ParseDuration(x.Value); err != nil || dur < 0 {
+				return s, fmt.Errorf("set %s to a non-negative duration", k)
+			}
+		} else if n, err := strconv.Atoi(x.Value); err != nil || n < 0 {
+			return s, fmt.Errorf("set %s to a non-negative count", k)
+		}
+	}
 	return s, nil
 }
 
 type upkeepRun struct {
-	Target string `json:"target"`
+	Budgets        map[string]*upkeepBudget `json:"budgets,omitempty"`
+	DetectFailures int                      `json:"detect_failures,omitempty"`
+	Target         string                   `json:"target"`
 	upkeepSettings
 	Place   int       `json:"place"`
 	At      time.Time `json:"at"`
@@ -183,6 +212,7 @@ func upkeepPass(ctx context.Context, w io.Writer, o upkeepOptions, targets []upk
 		return todo.PriorityRank(settings[a.name].Priority.Value) - todo.PriorityRank(settings[b.name].Priority.Value)
 	})
 	var errs []error
+	spent := false
 	for i, t := range targets {
 		s, ok := settings[t.name]
 		if !ok {
@@ -196,8 +226,19 @@ func upkeepPass(ctx context.Context, w io.Writer, o upkeepOptions, targets []upk
 			}
 			interval, _ := time.ParseDuration(s.Interval.Value)
 			r.Next = time.Now().UTC().Add(interval)
-			if err := r.run(ctx, t); err != nil {
-				errs = append(errs, err)
+			if spent || ctx.Err() != nil {
+				r.Next = time.Time{}
+				if err := r.record("deferred", "tick budget spent"); err != nil {
+					return err
+				}
+			} else {
+				runCtx, cancel := context.WithTimeout(ctx, s.duration("wall"))
+				err := r.run(runCtx, t)
+				cancel()
+				spent = r.Step == "stop"
+				if err != nil {
+					errs = append(errs, err)
+				}
 			}
 		}
 		if err := json.NewEncoder(w).Encode(r); err != nil {
@@ -207,22 +248,36 @@ func upkeepPass(ctx context.Context, w io.Writer, o upkeepOptions, targets []upk
 	return errors.Join(errs...)
 }
 func (r *upkeepRun) run(ctx context.Context, t upkeepTarget) error {
-	if ctx.Err() != nil {
-		return r.record("deferred", ctx.Err().Error())
-	}
+
 	if r.Mode.Value == "off" {
 		return r.record("skip", "off")
 	}
 	if reason := t.skip(); reason != "" {
 		return r.record("skip", reason)
 	}
+	if b := r.Budgets["detect"]; r.DetectFailures >= 3 && b != nil && (b.Stopped != "" || time.Now().Before(b.Until)) {
+		return r.record("skip", "detection cooling down")
+	}
+	if err := upkeepCapacity(ctx); err != nil {
+		r.Latest, r.Root = "detect", ""
+		return r.stop(err.Error())
+	}
 	if err := r.record("gate", "ready"); err != nil {
 		return err
 	}
 	tag, err := t.latest(ctx)
 	if err != nil {
-		return errors.Join(err, r.record("detect", err.Error()))
+		r.DetectFailures++
+		if r.DetectFailures < 3 {
+			return errors.Join(err, r.record("detect", err.Error()))
+		}
+		r.Latest, r.Root = "detect", ""
+		if b := r.budget(); b.Stopped != "" || time.Now().Before(b.Until) {
+			return r.record("skip", "detection cooling down")
+		}
+		return errors.Join(err, r.failure(ctx, "detect", err))
 	}
+	r.DetectFailures = 0
 	if tag != r.Latest {
 		r.Root = ""
 	}
@@ -237,19 +292,31 @@ func (r *upkeepRun) run(ctx context.Context, t upkeepTarget) error {
 	if err != nil {
 		return err
 	}
-	key := "upkeep:" + t.name + ":" + tag
-	f, err := issue.File(ctx, st, issue.Issue{Source: "upkeep", Kind: issue.KindUpgrade, Reporter: "steward", Priority: r.Priority.Value, Signature: key, Snapshot: key, Text: "Upgrade " + t.name + " to " + tag})
-	r.Root = f.ID
-	if err != nil {
-		return errors.Join(err, r.record("stop", err.Error()))
+	if err := upkeepCapacity(ctx); err != nil {
+		return r.stop(err.Error())
 	}
-	if err := r.record("intake", f.ID); err != nil {
+	f, err := r.intake(ctx, st)
+	if err != nil {
 		return err
 	}
-	if r.Mode.Value == "notify" && f.Created {
-		return r.record("notify", tag)
+	if r.Mode.Value == "notify" {
+		if f.Created {
+			return r.record("notify", tag)
+		}
+		return r.record("skip", "already notified")
 	}
-	return r.record("settle", "detected")
+	rules, _, err := ask.LoadRules("")
+	if err != nil {
+		return err
+	}
+	l := ask.DefaultSupervisionLimits()
+	if rules != nil {
+		l = rules.Supervise
+	}
+	b := r.budget()
+	b.Depth = min(b.Depth, l.MaxDepth, r.count("depth"))
+	b.Attempts = min(b.Attempts, l.Failures, r.count("attempts"))
+	return r.work(ctx, t, st)
 }
 
 func upkeepCmd() *cobra.Command {
@@ -265,6 +332,7 @@ func upkeepCmd() *cobra.Command {
 		}}
 		sub.Flags().Bool("json", false, "emit JSON lines (default)")
 		if name != "log" {
+			sub.Flags().StringToStringVar(&o.limits, "budget", nil, "limits, e.g. wall=30m,attempts=3")
 			sub.Flags().StringVar(&o.target, "target", "", "target name")
 			sub.Flags().StringVar(&o.mode, "mode", "", "off, notify, fetch or apply")
 			sub.Flags().StringVar(&o.channel, "channel", "", "patch, minor or major")

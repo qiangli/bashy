@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"github.com/qiangli/yoke/pkg/issue"
+	"github.com/qiangli/yoke/pkg/todo"
 	"io"
 	"os"
 	"slices"
@@ -17,6 +19,10 @@ func upkeepFixture(t *testing.T) *updateFixture {
 	for _, k := range []string{"BASHY_UPKEEP", "BASHY_UPKEEP_BASHY", "BASHY_TODO_DIR", "BASHY_UPKEEP_CHANNEL", "BASHY_UPKEEP_INTERVAL", "BASHY_UPKEEP_BASHY_INTERVAL", "BASHY_UPKEEP_BASHY_CHANNEL"} {
 		t.Setenv(k, "")
 	}
+	capacity, summary := upkeepCapacity, upkeepSummary
+	upkeepCapacity = func(ctx context.Context) error { return ctx.Err() }
+	upkeepSummary = func(string, string) error { return nil }
+	t.Cleanup(func() { upkeepCapacity, upkeepSummary = capacity, summary })
 	old := issue.Route
 	issue.Route = nil
 	t.Cleanup(func() { issue.Route = old })
@@ -108,5 +114,158 @@ func TestUpkeepDuty(t *testing.T) {
 	}
 	if !strings.Contains(upkeepCLI(t, "run", "--channel", "patch"), "no newer") {
 		t.Fatal("patch channel")
+	}
+}
+
+func TestUpkeepFailure(t *testing.T) {
+	for _, mode := range []string{"repeat", "cooldown", "hold", "depth", "children", "wall", "capacity"} {
+		t.Run(mode, func(t *testing.T) {
+			f := upkeepFixture(t)
+			calls, summaries := 0, 0
+			upkeepSummary = func(string, string) error { summaries++; return nil }
+			targets := upkeepTargets()
+			targets[0].stage = func(context.Context, *upkeepRun) error {
+				calls++
+				if mode == "hold" {
+					return errNeedsChange
+				}
+				return errors.New("bad checksum")
+			}
+			limits := map[string]string{"cooldown": "0s"}
+			switch mode {
+			case "cooldown":
+				delete(limits, "cooldown")
+			case "depth", "children":
+				limits[mode] = "0"
+			case "wall":
+				limits["wall"] = "0s"
+			case "capacity":
+				upkeepCapacity = func(context.Context) error { return errors.New("spent") }
+			}
+			run := func() upkeepRun {
+				var out bytes.Buffer
+				err := upkeepPass(t.Context(), &out, upkeepOptions{limits: limits}, targets)
+				var r upkeepRun
+				if e := json.Unmarshal(out.Bytes(), &r); e != nil {
+					t.Fatal(e, err)
+				}
+				return r
+			}
+			r := run()
+			st, err := todo.UserStore("steward")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if mode == "wall" || mode == "capacity" || mode == "children" || mode == "depth" {
+				run()
+				if summaries != 1 || r.Step != "stop" || mode != "depth" && calls > 0 {
+					t.Fatal(calls, summaries, r)
+				}
+				return
+			}
+			b := r.Budgets[f.latest]
+			if b == nil || b.Children != 4 || b.Attempts != 2 {
+				t.Fatal(r)
+			}
+			var child *issue.Issue
+			for _, id := range b.Findings {
+				child, err = st.Finding(id)
+			}
+			if err != nil || child == nil || child.Parent != r.Root || child.Depth != 1 || child.Kind != "bug" {
+				t.Fatal(child, err)
+			}
+			if ok, err := upkeepChildAllowed(t.Context(), st, child); err != nil || !ok {
+				t.Fatal(ok, err)
+			}
+			run()
+			if mode == "repeat" {
+				run()
+				run()
+				if calls != 3 || summaries != 1 {
+					t.Fatal(calls, summaries)
+				}
+				rows, err := st.List()
+				if err != nil || len(rows) != 2 {
+					t.Fatal(rows, err)
+				}
+				if ok, err := upkeepChildAllowed(t.Context(), st, child); err != nil || ok {
+					t.Fatal(ok, err)
+				}
+			} else if calls != 1 {
+				t.Fatal(calls)
+			}
+			if mode == "hold" {
+				if b.Held != child.ID || b.Quarantined {
+					t.Fatal(b)
+				}
+				if _, err := todo.SetStatus(st, child.ID, "done"); err != nil {
+					t.Fatal(err)
+				}
+				run()
+				if calls != 2 {
+					t.Fatal(calls)
+				}
+			}
+		})
+	}
+}
+func TestUpkeepDetectionFailures(t *testing.T) {
+	f := upkeepFixture(t)
+	f.lookErr = errors.New("offline")
+	st, _ := todo.UserStore("steward")
+	for i := 1; i <= 3; i++ {
+		if err := upkeepPass(t.Context(), io.Discard, upkeepOptions{}, upkeepTargets()); err == nil {
+			t.Fatal("silent detection failure")
+		}
+		rows, err := st.List()
+		if err != nil || i < 3 && len(rows) != 0 || i == 3 && len(rows) != 2 {
+			t.Fatal(i, rows, err)
+		}
+	}
+}
+func TestUpkeepDeferred(t *testing.T) {
+	upkeepFixture(t)
+	targets := upkeepTargets()
+	other := targets[0]
+	other.name = "later"
+	other.priority = "p2"
+	var out bytes.Buffer
+	if err := upkeepPass(t.Context(), &out, upkeepOptions{limits: map[string]string{"wall": "0s"}}, []upkeepTarget{other, targets[0]}); err != nil {
+		t.Fatal(err)
+	}
+	last, err := upkeepHistory(nil)
+	if err != nil || last["later"].Step != "deferred" || last["later"].Place != 2 || last["bashy"].Step != "stop" {
+		t.Fatal(last, err)
+	}
+}
+
+func TestUpkeepDescendantLimits(t *testing.T) {
+	upkeepFixture(t)
+	targets := upkeepTargets()
+	targets[0].stage = func(context.Context, *upkeepRun) error { return errors.New("failure") }
+	if err := upkeepPass(t.Context(), io.Discard, upkeepOptions{limits: map[string]string{"children": "2"}}, targets); err == nil {
+		t.Fatal("expected failure")
+	}
+	st, _ := todo.UserStore("steward")
+	rows, err := st.List()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var parent string
+	for _, it := range rows {
+		if it.Depth == 1 {
+			parent = it.ID
+		}
+	}
+	f, err := issue.File(t.Context(), st, issue.Issue{Kind: "bug", Ref: "todo:" + parent, Text: "repair failed"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	it, err := st.Finding(f.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := upkeepChildAllowed(t.Context(), st, it); err != nil || ok {
+		t.Fatal("grandchild spent root allowance", ok, err)
 	}
 }
