@@ -2,7 +2,10 @@ package agentos
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -20,14 +23,7 @@ func TestUpkeepBashyStart(t *testing.T) {
 			t.Setenv(stewardCheckEnv, "")
 			oldApprove, oldProbe := approveBashy, probeBashy
 			t.Cleanup(func() { approveBashy, probeBashy = oldApprove, oldProbe })
-			read := func(path string) string {
-				t.Helper()
-				b, err := os.ReadFile(path)
-				if err != nil {
-					t.Fatal(err)
-				}
-				return string(b)
-			}
+			read := upkeepReader(t)
 			write := func(path, data string) {
 				t.Helper()
 				if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
@@ -160,6 +156,140 @@ func TestUpkeepBashyProbe(t *testing.T) {
 		})
 		if (err == nil) != tc.pass || tc.pass && calls != 2 {
 			t.Fatal(tc, err, calls)
+		}
+	}
+}
+
+func upkeepReader(t *testing.T) func(string) string {
+	return func(path string) string {
+		t.Helper()
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(data)
+	}
+}
+
+func TestUpkeepBashyLoop(t *testing.T) {
+	f := upkeepFixture(t)
+	t.Setenv("HOME", f.dir)
+	t.Setenv("USERPROFILE", f.dir)
+	t.Setenv(stewardCheckEnv, "")
+	for k := range upkeepDefaults {
+		t.Setenv("BASHY_UPKEEP_"+strings.ToUpper(k), "")
+		t.Setenv("BASHY_UPKEEP_BASHY_"+strings.ToUpper(k), "")
+	}
+	t.Setenv("BASHY_UPKEEP_ATTEMPTS", "1")
+	t.Setenv("BASHY_UPKEEP_COOLDOWN", "0s")
+	read := upkeepReader(t)
+	run := func(cmd string) upkeepRun {
+		t.Helper()
+		var r upkeepRun
+		if err := json.Unmarshal([]byte(upkeepCLI(t, cmd, "--json")), &r); err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	oldApprove, oldProbe := approveBashy, probeBashy
+	t.Cleanup(func() { approveBashy, probeBashy = oldApprove, oldProbe })
+	approvals, probes, summaries := 0, 0, 0
+	const bad = "v1.3.0"
+	candidate := func(tag string) string { return releaseBinaryName() + " " + tag }
+	approveBashy = func(_ context.Context, tool, from, to, sum, _ string, _ *string) error {
+		approvals++
+		if tool != "bashy" || from != updateCurrentVersion() || to != f.latest || sum != fmt.Sprintf("%x", sha256.Sum256([]byte(candidate(to)))) {
+			t.Fatal("unexpected approval", tool, from, to, sum)
+		}
+		return nil
+	}
+	probeBashy = func(_ context.Context, exe, tag string) error {
+		probes++
+		if exe != f.exe() || tag != f.latest || read(exe) != candidate(tag) {
+			t.Fatal("wrong probe target", exe, tag)
+		}
+		return checkBashyProbe(tag, func(args ...string) (string, error) {
+			if args[0] == "--version" {
+				return "shell-bashy-" + tag, nil
+			}
+			if tag == bad {
+				return "41", nil
+			}
+			return "42", nil
+		})
+	}
+	upkeepSummary = func(key, reason string) error {
+		summaries++
+		if key != "bashy:"+bad || reason != "attempts spent" {
+			t.Fatal(key, reason)
+		}
+		return nil
+	}
+	stage := func() string {
+		t.Helper()
+		before, priorProbes := read(f.exe()), probes
+		r := run("run")
+		if r.Latest != f.latest || r.Root == "" || r.Step != "stage" {
+			t.Fatal("expected pending upgrade", r)
+		}
+		if read(f.exe()) != before || read(f.exe()+".next") != candidate(f.latest) || probes != priorProbes {
+			t.Fatal("expected only the staged binary to change", f.latest)
+		}
+		return r.Root
+	}
+	good := f.latest
+	first := stage()
+	if err := activateBashy(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if read(f.exe()) != candidate(good) || probes != 1 {
+		t.Fatal("first swap or probe failed")
+	}
+	// The next process reports the version that just passed its probe.
+	updateCurrentVersion = func() string { return good }
+	if r := run("status"); r.Root != first || r.Current != good || r.Result != "applied" {
+		t.Fatal(r)
+	}
+
+	f.latest = bad
+	root := stage()
+	if err := activateBashy(t.Context()); err == nil || !strings.Contains(err.Error(), "shell probe failed") {
+		t.Fatal("expected shell probe failure", err)
+	}
+	r := run("status")
+	b := r.Budgets[bad]
+	if read(f.exe()) != candidate(good) || b == nil || b.Staged || !b.Quarantined {
+		t.Fatal("expected rollback and quarantine", r)
+	}
+	for _, suffix := range []string{".next", ".next.json"} {
+		if _, err := os.Stat(f.exe() + suffix); !os.IsNotExist(err) {
+			t.Fatal("pending upgrade after rollback", suffix, err)
+		}
+	}
+	if r.Step != "stop" || b.Attempts != 0 || b.Stopped != "attempts spent" {
+		t.Fatal("expected exhausted budget", r)
+	}
+	if root == first || r.Root != root || b.Root != root || len(b.Findings) != 1 {
+		t.Fatal("expected one finding for the failed upgrade", r)
+	}
+	if next := run("run"); next.Result != "quarantined" || len(f.fetches) != 2 || approvals != 2 || probes != 2 || summaries != 1 {
+		t.Fatal("unexpected retry or summary", next, f.fetches, approvals, probes, summaries)
+	}
+	st, err := todo.UserStore("steward")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows, err := st.List()
+	if err != nil || len(rows) != 3 {
+		t.Fatal("expected two runs and one finding", rows, err)
+	}
+	for _, id := range b.Findings {
+		child, err := st.Finding(id)
+		if err != nil || child == nil || child.Parent != root || child.Kind != "bug" {
+			t.Fatal(child, err)
+		}
+		if ok, err := upkeepChildAllowed(t.Context(), st, child); err != nil || ok {
+			t.Fatal("spent budget allowed follow-up", ok, err)
 		}
 	}
 }
