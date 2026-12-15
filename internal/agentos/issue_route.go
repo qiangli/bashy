@@ -10,9 +10,9 @@ import (
 )
 
 func routeFiledIssue(ctx context.Context, filed issue.Filed, report issue.Issue) error {
-	// A new item, or one reopened because it recurred after a fix (L1), is
+	// A new item, a promoted park or a recurrence after a fix (L1) is
 	// news for triage; a plain repeat only raised the count.
-	if !filed.Created && !filed.Reopened {
+	if !filed.Created && !filed.Reopened && !filed.Promoted {
 		return nil
 	}
 	app, _ := ctx.Value(issueAppKey{}).(string)
@@ -29,7 +29,11 @@ func routeFiledIssue(ctx context.Context, filed issue.Filed, report issue.Issue)
 	if runes := []rune(title); len(runes) > 100 {
 		title = string(runes[:100]) + "…"
 	}
-	if filed.Reopened {
+	// A second sighting asks a new question. Reusing the original title
+	// would replay the park decision as a precedent.
+	if filed.Promoted {
+		title = "second sighting: " + title
+	} else if filed.Reopened {
 		title = "recurred after fix: " + title
 	}
 	if app == "" {
