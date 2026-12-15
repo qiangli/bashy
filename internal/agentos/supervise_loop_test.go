@@ -111,7 +111,7 @@ func TestSuperviseSandbox(t *testing.T) {
 		t.Fatal(err)
 	}
 	var prompts []string
-	d := superviseDeps{board: supervisionBoard, policy: ask.SupervisionPolicy, pool: open, steer: func(id, text string) error { prompts = append(prompts, text); return nil }}
+	d := superviseDeps{board: supervisionBoard, policy: ask.SupervisionGate, pool: open, steer: func(id, text string) error { prompts = append(prompts, text); return nil }}
 	var mailbox []string
 	d.owner = "owner@example.invalid"
 	attempts := 0

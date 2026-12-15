@@ -54,8 +54,8 @@ func TestSuperviseTick(t *testing.T) {
 	b := &board.Board{Sprints: []board.Sprint{{ID: 1, UUID: "yes", Column: "backlog"}, {ID: 2, UUID: "no", Column: "backlog"}, {ID: 3, UUID: "busy", Column: "doing"}}, Todos: []board.Todo{{ID: "one", Status: "todo"}, {ID: "story", Status: "todo", SprintID: 2}}}
 	p := sandboxPool(t)
 	var prompts []string
-	d := superviseDeps{board: func(context.Context) ([]supervision, error) { return supervisionItems(b), nil }, policy: func() (func(string) (bool, error), error) {
-		return func(k string) (bool, error) { return k != "sprint:no", nil }, nil
+	d := superviseDeps{board: func(context.Context) ([]supervision, error) { return supervisionItems(b), nil }, policy: func() (func(string, bool) (bool, error), error) {
+		return func(k string, _ bool) (bool, error) { return k != "sprint:no", nil }, nil
 	}, pool: func(context.Context) (*agentpool.Pool, error) { return p, nil }, steer: func(id, msg string) error { prompts = append(prompts, msg); return nil }}
 	for range 2 {
 		if err := superviseTick(t.Context(), home, d); err != nil {

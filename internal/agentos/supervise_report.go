@@ -9,10 +9,7 @@ import (
 	"fmt"
 	"net/mail"
 	"os"
-	"path/filepath"
-	"time"
 
-	"github.com/qiangli/coreutils/pkg/lockfile"
 	"github.com/qiangli/yoke/pkg/agentpool"
 	"github.com/qiangli/yoke/pkg/shape/state"
 	"github.com/qiangli/yoke/pkg/weave"
@@ -61,14 +58,6 @@ func sendSupervisorNotice(owner, key, body string, run func(...string) ([]byte, 
 // The existing auto journal feeds Today and records mail receipts. Drain
 // retries independently of pool capacity, including after a steward restart.
 func supervisorReports(ctx context.Context, home string, p *agentpool.Pool, items []supervision, d superviseDeps) error {
-	if err := os.MkdirAll(p.Dir, 0700); err != nil {
-		return err
-	}
-	lock, err := lockfile.AcquireWithin(filepath.Join(p.Dir, "supervise.lock"), time.Second, lockfile.Holder{Intent: "supervisor notices"})
-	if err != nil {
-		return err
-	}
-	defer lock.Release()
 	log, err := state.ReadAutoLog(home)
 	if err != nil {
 		return err

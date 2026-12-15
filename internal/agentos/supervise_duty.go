@@ -5,9 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
+	"github.com/qiangli/coreutils/pkg/lockfile"
 	"github.com/qiangli/yoke/pkg/agentpool"
 	"github.com/qiangli/yoke/pkg/ask"
 	"github.com/qiangli/yoke/pkg/atlas"
@@ -24,6 +27,9 @@ var superviseDuty = stewardDuty{Name: "supervise", Interval: 5 * time.Minute, Ti
 type supervision struct {
 	agentpool.Request
 	ready, done bool
+	todo        *board.Todo
+	budget      *rootBudget
+	linked      bool
 }
 
 func supervisionBoard(ctx context.Context) ([]supervision, error) {
@@ -48,7 +54,8 @@ func supervisionItems(b *board.Board) []supervision {
 		}
 		items = append(items, supervision{Request: agentpool.Request{Role: "supervisor", Band: 4, Repo: repo, Sprint: s.ID, Item: "sprint:" + s.UUID}, ready: s.Column == "backlog" && s.LeaseHolder == "" && s.Conductor == "", done: s.Column == "done"})
 	}
-	for _, t := range b.Todos {
+	for i := range b.Todos {
+		t := &b.Todos[i]
 		if t.ID == "" {
 			continue
 		}
@@ -56,8 +63,9 @@ func supervisionItems(b *board.Board) []supervision {
 		if len(t.Store) == 2 && t.Store[0] == "--base-dir" {
 			repo = t.Store[1]
 		}
-		items = append(items, supervision{Request: agentpool.Request{Role: "supervisor", Band: 4, Repo: repo, Item: "todo:" + t.ID}, ready: !strings.HasPrefix(t.Title, "Supervisor follow-up for sprint ") && t.Status == "todo" && t.Assignee == "" && t.SprintID == 0, done: t.Status == "done" || t.Status == "wontfix"})
+		items = append(items, supervision{todo: t, Request: agentpool.Request{Role: "supervisor", Band: 4, Repo: repo, Item: "todo:" + t.ID}, ready: !strings.HasPrefix(t.Title, "Supervisor follow-up for sprint ") && t.Status == "todo" && t.Assignee == "" && t.SprintID == 0 && t.SprintUUID == "", done: t.Status == "done" || t.Status == "wontfix"})
 	}
+	indexFixes(items, b.Sprints)
 	return items
 }
 
@@ -65,13 +73,13 @@ type superviseDeps struct {
 	owner  string
 	mail   func(context.Context, string, string, string) error
 	board  func(context.Context) ([]supervision, error)
-	policy func() (func(string) (bool, error), error)
+	policy func() (func(string, bool) (bool, error), error)
 	pool   func(context.Context) (*agentpool.Pool, error)
 	steer  func(string, string) error
 }
 
 func stewardSupervise(ctx context.Context, w io.Writer) int {
-	err := superviseTick(ctx, src.Home(), superviseDeps{owner: fleet.PairedOwnerEmail(), mail: mailSupervisorReport, board: supervisionBoard, policy: ask.SupervisionPolicy, pool: resources.OpenAgentPool, steer: func(id, text string) error { _, err := chat.Steer(id, "steward", text); return err }})
+	err := superviseTick(ctx, src.Home(), superviseDeps{owner: fleet.PairedOwnerEmail(), mail: mailSupervisorReport, board: supervisionBoard, policy: ask.SupervisionGate, pool: resources.OpenAgentPool, steer: func(id, text string) error { _, err := chat.Steer(id, "steward", text); return err }})
 	if err != nil {
 		fmt.Fprintln(w, "steward supervise:", err)
 		return 1
@@ -83,6 +91,24 @@ func superviseTick(ctx context.Context, home string, d superviseDeps) error {
 	if !state.AutoEnabled(home) {
 		return nil
 	}
+	p, err := d.pool(ctx)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(p.Dir, 0700); err != nil {
+		return err
+	}
+	lock, err := lockfile.AcquireWithin(filepath.Join(p.Dir, "supervise.lock"), time.Second, lockfile.Holder{Intent: "supervisor dispatch and notices"})
+	if err != nil {
+		return err
+	}
+	defer lock.Release()
+	limits := ask.DefaultSupervisionLimits()
+	if rules, _, err := ask.LoadRules(""); err != nil {
+		return err
+	} else if rules != nil {
+		limits = rules.Supervise
+	}
 	items, err := d.board(ctx)
 	if err != nil {
 		return err
@@ -91,19 +117,27 @@ func superviseTick(ctx context.Context, home string, d superviseDeps) error {
 	if err != nil {
 		return err
 	}
-	p, err := d.pool(ctx)
-	if err != nil {
-		return err
-	}
 	var failures []error
 	if err := supervisorReports(ctx, home, p, items, d); err != nil {
 		failures = append(failures, err)
 	}
+	sessions, err := p.Sessions()
+	if err != nil {
+		return err
+	}
+	reserveSupervisors(items, sessions)
 	for _, item := range items {
-		if !item.ready {
+		if item.finding() && !item.done && item.todo.FixFailures >= limits.Failures {
+			if err := askFixRetry(item.Item, item.todo.FixFailures); err != nil {
+				failures = append(failures, err)
+			}
+		}
+	}
+	for _, item := range items {
+		if !item.ready || item.finding() && !item.canFix(limits) {
 			continue
 		}
-		ok, err := allowed(item.Item)
+		ok, err := allowed(item.Item, item.finding())
 		if err != nil {
 			return err
 		}
@@ -118,20 +152,26 @@ func superviseTick(ctx context.Context, home string, d superviseDeps) error {
 			failures = append(failures, err)
 			break
 		}
-		if err = d.steer(seat.ID, supervisorBrief(item, seat.ID)); err != nil {
+		if err = d.steer(seat.ID, supervisorBrief(item, seat.ID, limits.Failures)); err != nil {
 			failures = append(failures, err, p.Release(ctx, seat.Lease))
+		} else if item.budget != nil {
+			item.budget.reserved++
 		}
 	}
 	return errors.Join(failures...)
 }
 
-func supervisorBrief(item supervision, seat string) string {
+func supervisorBrief(item supervision, seat string, failureLimit int) string {
 	ref := fmt.Sprintf("Use sprint %d. Check its UUID against the item before acting.", item.Sprint)
 	if item.Sprint == 0 {
 		ref = "Read the standalone todo in the named store (--user for personal). Create its own sprint with --spec " + item.Item + " and a goal. Link the repo todo or create a delivery story for a personal todo. Close the original after verification."
 	}
+	retry := "repeat dispatch"
+	if item.finding() {
+		retry = fmt.Sprintf("repeat dispatch only below %d failed fixes. At the limit stop and wait for the steward’s Needs-you retry decision for %s", failureLimit, item.Item)
+	}
 	return fmt.Sprintf(`You are leased supervisor %s for %s in %q. Run bashy skill show supervisor and conduct the work unattended. %s
 Read the plan and decisions, trim at source, link goals and tests, and run bashy sprint supervise N --history. Use measured handoff times and adjust for dependencies and available lanes. Record any missing measurements explicitly. Replace N and placeholders with actual values.
 Run bashy sprint supervise N --trims TRIMS --estimate BASIS --brief BRIEF --band L4. Include dependencies, test venues and cleanup. This takes the lease, hands off to a manager with you as reviewer and waits for its return. On timeout inspect progress and run bashy sprint supervise N --resume. Never launch agents yourself.
-Independently check evidence and rerun tests. Record risk and findings with bashy sprint comment N --kind review -m NOTES. Trace shared state, authority and irreversible effects fully. Reject blockers with reproduction and repeat dispatch. Otherwise bashy sprint accept N STORY -m EVIDENCE for each story, commit reviewed files, then bashy sprint end N. Verify cleanup per skill, release claims and run bashy sprint supervise N --cleanup SUMMARY --follow-up FINDINGS once with delivery, gaps, decisions and cleanup evidence. The steward handles owner reporting. For owner-only decisions use bashy sprint supervise N --question QUESTION --recommend yes|no and wait for Needs-you. Repeat the same question after timeout. Use bashy ask for secrets. Resolve everything else within the team.`, seat, item.Item, item.Repo, ref)
+Independently check evidence and rerun tests. Record risk and findings with bashy sprint comment N --kind review -m NOTES. Trace shared state, authority and irreversible effects fully. Reject blockers with reproduction and %s. Otherwise bashy sprint accept N STORY -m EVIDENCE for each story, commit reviewed files, then bashy sprint end N. Verify cleanup per skill, release claims and run bashy sprint supervise N --cleanup SUMMARY --follow-up FINDINGS once with delivery, gaps, decisions and cleanup evidence. The steward handles owner reporting. For owner-only decisions use bashy sprint supervise N --question QUESTION --recommend yes|no and wait for Needs-you. Repeat the same question after timeout. Use bashy ask for secrets. Resolve everything else within the team.`, seat, item.Item, item.Repo, ref, retry)
 }
