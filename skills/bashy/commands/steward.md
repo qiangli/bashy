@@ -373,21 +373,22 @@ recording an explicit transfer before the new owner acts.
 You assigned it, so it is yours until it is done (owner, 2026-12-15). The
 same duty runs at every level: the assistant watches you, you watch the
 managers you dispatched, each manager watches its workers. A leased seat,
-a claim or a passing duty is not progress; a claim, a changed file, a
-commit, a report or processor time is. Check each dispatch five minutes
+a held claim or a passing duty is not progress; a new claim, a changed
+file, a commit, a report or growing processor time is. Check each dispatch five minutes
 after you make it. No progress for the set time (default 10 minutes for a
 dispatch that never claimed, 30 minutes for claimed work with no output;
-`BASHY_STALL_FRESH`, `BASHY_STALL_CLAIMED`) means stalled. Walk the ladder,
+`BASHY_STALL_FRESH`, `BASHY_STALL_CLAIMED`, or `stall_fresh`/`stall_claimed`
+under `supervise:` in the approve rules file) means stalled. Walk the ladder,
 in order, one journal entry per rung:
 
 1. **Nudge** the seat on the bus: report status or claim the work.
 2. **Step in**: look at the seat (approval prompt waiting, quota, error,
    process gone), find the cause and remove it.
 3. **Reassign**: release the lease and dispatch fresh, bounded by the stop
-   rules; at the limit report to the person's assistant.
+   rules; at the limit report upward through the owner's Needs-you mail.
 
-Leave a healthy slow seat alone. Never dispatch unattended without `--yolo`:
-a seat that waits at an approval prompt needs a person. On 2026-12-15 a
+Leave a healthy slow seat alone. Never dispatch unattended without
+approvals (`--yolo`, or `"yolo": true` in the pool settings): a seat that waits at an approval prompt needs a person. On 2026-12-15 a
 Sprint 886 manager sat at its first prompt for 41 minutes while every duty
 passed; that is what this rule prevents. The full rule:
 `bashy kb show working-rules-for-agents-who-decides-what` (rule 4).

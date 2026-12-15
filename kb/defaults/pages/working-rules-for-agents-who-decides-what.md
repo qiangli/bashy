@@ -124,11 +124,12 @@ Work with other agents through the chain, in both directions:
 The person's assistant watches the stewards, a steward watches the sprint
 managers it dispatched, and a manager watches the workers it assigned. A
 lease, a claim or a heartbeat only says a seat exists; watch progress: a
-claim, a changed file, a commit, a report, processor time. Look at a
+new claim, a changed file, a commit, a report, growing processor time. Look at a
 dispatch five minutes after you make it. Work with no progress for the set
 time (default 10 minutes for a dispatch that never claimed, 30 minutes for
 claimed work with no output; settings `BASHY_STALL_FRESH` and
-`BASHY_STALL_CLAIMED`) is stalled, and every level walks the same ladder in
+`BASHY_STALL_CLAIMED`, or `stall_fresh`/`stall_claimed` under `supervise:` in
+the approve rules file) is stalled, and every level walks the same ladder in
 order:
 
 1. **Nudge**: message the assignee and ask for its status.
@@ -140,7 +141,8 @@ order:
 Record each rung where your level keeps its record (the steward journal,
 the sprint card). A healthy slow task, one still using processor time or
 writing, is left alone. Never dispatch an unattended seat that needs a
-person at its terminal: pass `--yolo` or take the refusal's fix. Only a
+person at its terminal: pass `--yolo` or set `"yolo": true` in the pool settings, as
+the refusal says. Only a
 go, a credential, a policy or a budget question reaches the person.
 
 ## 5. Three strikes: the third time, write it for reuse
