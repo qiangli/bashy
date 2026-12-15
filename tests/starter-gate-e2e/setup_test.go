@@ -58,18 +58,23 @@ func seedOwners(t *testing.T) (*cloudboxfake.Fake, map[string]*owner) {
 	fake := cloudboxfake.New(t)
 	owners := make(map[string]*owner)
 	for _, side := range []string{"a", "b", "c"} {
-		email := side + "@example.invalid"
-		id := "p-" + side
-		owners[side] = &owner{Email: email, ID: id, Token: fake.AddOwner(email)}
-		label := "Fixture " + strings.ToUpper(side)
-		fake.SeedProfile(email, social.Profile{
-			ID: id, Visibility: social.VisibilityPublic, Cards: map[string]social.Card{
-				"public": {DisplayName: label, Emails: []string{email}},
-				circle:   {DisplayName: label, Emails: []string{email}},
-			},
-		})
+		owners[side] = seedOwner(fake, side)
 	}
 	return fake, owners
+}
+
+func seedOwner(fake *cloudboxfake.Fake, side string) *owner {
+	email := side + "@example.invalid"
+	id := "p-" + side
+	o := &owner{Email: email, ID: id, Token: fake.AddOwner(email)}
+	label := "Fixture " + strings.ToUpper(side)
+	fake.SeedProfile(email, social.Profile{
+		ID: id, Visibility: social.VisibilityPublic, Cards: map[string]social.Card{
+			"public": {DisplayName: label, Emails: []string{email}},
+			circle:   {DisplayName: label, Emails: []string{email}},
+		},
+	})
+	return o
 }
 
 func copyFile(t *testing.T, g *gate, src, dest string, mode os.FileMode) {

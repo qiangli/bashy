@@ -220,6 +220,10 @@ func TestGate(t *testing.T) {
 	g.evidence.Decisions = map[string]string{}
 	g.evidence.DirectorSettings = map[string]string{}
 	path := os.Getenv("STARTER_GATE_EVIDENCE")
+	members := os.Getenv("STARTER_GATE_MEMBERS") == "1"
+	if members && path == "" && mode == "native" {
+		path = filepath.Join(g.scratch, "evidence.json")
+	}
 	if !filepath.IsAbs(path) {
 		t.Fatal("set STARTER_GATE_EVIDENCE to a fresh absolute file path")
 	}
@@ -231,7 +235,11 @@ func TestGate(t *testing.T) {
 		if !t.Failed() {
 			g.evidence.Result = "PASS"
 		}
-		t.Logf("starter gate %s (%s): product ships with director answering off; answering-on is contractor-seat opt-in coverage", g.evidence.Result, mode)
+		if members {
+			t.Logf("member journey %s (%s)", g.evidence.Result, mode)
+		} else {
+			t.Logf("starter gate %s (%s): product ships with director answering off; answering-on is contractor-seat opt-in coverage", g.evidence.Result, mode)
+		}
 		g.evidence.ModelCalls["total"] = g.modelCalls()
 		e := json.NewEncoder(f)
 		e.SetIndent("", "  ")
@@ -246,6 +254,10 @@ func TestGate(t *testing.T) {
 	g.evidence.Platform = runtime.GOOS + "/" + runtime.GOARCH
 	g.model = httptest.NewServer(http.HandlerFunc(g.serveModel))
 	t.Cleanup(g.model.Close)
+	if members {
+		g.memberJourney(t)
+		return
+	}
 	type stage struct {
 		name string
 		fn   func(*testing.T)

@@ -22,6 +22,15 @@ func (g *gate) workspaceEnv(t *testing.T) []string {
 	if path == "" || path == "off" {
 		t.Fatal("run with the umbrella go.work active")
 	}
+	// The build subprocess changes directory. Keep the module roots and
+	// the private workspace on the same physical path through checkout aliases.
+	if os.Getenv("STARTER_GATE_MEMBERS") == "1" {
+		var err error
+		path, err = filepath.EvalSymlinks(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
 	data, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
@@ -59,7 +68,8 @@ func (g *gate) workspaceEnv(t *testing.T) []string {
 		}
 	}
 	w.Cleanup()
-	dest := filepath.Join(g.scratch, "go.work")
+	// Keep the build workspace out of the ancestor chain of standalone app clones.
+	dest := filepath.Join(t.TempDir(), "go.work")
 	if err = os.WriteFile(dest, modfile.Format(w.Syntax), 0600); err != nil {
 		t.Fatal(err)
 	}

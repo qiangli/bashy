@@ -6,6 +6,28 @@ From the bashy checkout, with the umbrella workspace active:
 STARTER_GATE_EVIDENCE=/absolute/fresh/evidence.json bashy dag -f tests/starter-gate-e2e/dag.md native
 ```
 
+Run the single member journey from the same checkout with warm build caches.
+
+```sh
+bashy dag -f tests/starter-gate-e2e/dag.md native-members
+```
+
+`members.json` supplies both parties, the required git host, the starter,
+the need, the request, a hosted vendor edit and the expected result.
+The existing gate also runs this row once on the gate host as `members`.
+Each named subtest reports PASS or FAIL. A failed prerequisite leaves its
+dependent check red. Independent checks still run. Set `STARTER_GATE_EVIDENCE`
+to a fresh absolute path to keep JSON evidence after native cleanup.
+
+The fake satellite creates the second account only at sign-up. The anonymous
+home never receives a pairing. Both assistants use the hosted vendor program.
+The git API listens on loopback and starts with two accounts and no repo.
+Only product calls can create the team. No person can supply a missing step.
+The directory publish/search and team setup probes are provisional until
+those interfaces ship. Update the calls and response fields to the shipped
+contracts when available. Local card creation, a local starter install and
+a chat refusal without sign-up instructions cannot satisfy these checks.
+
 The native DAG builds the workspace bashy/yoke pair and required adapters with
 `$BASHY go`. It runs starter preparation, circle setup, the base and before-change
 contracts, director configuration, chat delivery, vacant-seat refusal, and

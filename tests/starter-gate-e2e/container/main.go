@@ -144,6 +144,10 @@ func run() error {
 			return fmt.Errorf("workflow evidence already exists or is inaccessible: %s", path)
 		}
 		runArgs := append([]string(nil), args...)
+		if workflow == "members" {
+			mutation = ""
+			runArgs = append(runArgs, "-e", "STARTER_GATE_MEMBERS=1")
+		}
 		if isRecipe {
 			runArgs = append(runArgs, "-e", "STARTER_GATE_RECIPE="+row)
 		}
@@ -161,7 +165,7 @@ func run() error {
 			}
 			return validateRecipeNegative(path, row)
 		}
-		if isRecipe {
+		if isRecipe || workflow == "members" {
 			return errors.Join(err, validatePositive(path, workflow, lock, strings.TrimSpace(string(gitVersion))))
 		}
 		if mutation == "" || mutation == "answering-on" {
@@ -274,6 +278,9 @@ func validatePositive(evidence, mutation string, lock map[string]string, gitVers
 	} else {
 		required = append(required, "approval_by_genie", "after_change")
 	}
+	if mutation == "members" {
+		required = recipe.MemberSteps[:]
+	}
 	if strings.HasPrefix(mutation, "recipe-") {
 		required = recipe.RequiredStages(strings.TrimPrefix(mutation, "recipe-"))
 		var detail struct {
@@ -327,6 +334,11 @@ func runAllWorkflows(run func(string) error) error {
 		}
 	}
 	errs = append(errs, runWorkflows(run))
+	err := run("members")
+	fmt.Printf("members: %s err=%v\n", verdictNonNil(err), err)
+	if err != nil {
+		errs = append(errs, fmt.Errorf("members: %w", err))
+	}
 	return errors.Join(errs...)
 }
 func verdictNonNil(err error) string {

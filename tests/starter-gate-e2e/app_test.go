@@ -30,6 +30,10 @@ func provisionedBashy(t *testing.T) string {
 var stagedYokeAdapters = []string{"ask", "chat", "contacts", "inbox", "meet", "member", "profile", "dag", "todo"}
 
 func (g *gate) build(t *testing.T) {
+	g.buildTools(t, stagedYokeAdapters, true)
+}
+
+func (g *gate) buildTools(t *testing.T, adapters []string, full bool) {
 	buildEnv := g.workspaceEnv(t)
 	if os.Getenv("GOWORK") == "off" {
 		t.Fatal("build the gate with the workspace go.work")
@@ -46,19 +50,22 @@ func (g *gate) build(t *testing.T) {
 		g.evidence.Commits[name] = strings.TrimSpace(g.git(t, "-C", dir, "rev-parse", "HEAD"))
 	}
 	for _, p := range []struct{ dir, name, pkg string }{{g.root, "bashy", "./cmd/bashy"}, {filepath.Join(g.root, "..", "outpost"), "outpost", "./cmd/outpost"}, {filepath.Join(g.root, "tests", "starter-gate-e2e"), "harness", "./harness"}} {
+		if !full && p.name != "bashy" {
+			continue
+		}
 		cmd := exec.CommandContext(g.ctx, provisionedBashy(t), "go", "build", "-o", filepath.Join(g.bin, executable(p.name)), p.pkg)
 		cmd.Dir = p.dir
 		cmd.Env = buildEnv
 		g.must(t, "build "+p.name, capture(cmd, nil))
 	}
-	if g.mode == "seated" {
+	if full && g.mode == "seated" {
 		cmd := exec.CommandContext(g.ctx, provisionedBashy(t), "go", "build", "-o", filepath.Join(g.bin, executable("seat-host")), "./tests/starter-gate-e2e/seat-host")
 		cmd.Dir, cmd.Env = g.root, buildEnv
 		g.must(t, "build isolated seat host", capture(cmd, nil))
 		copyFile(t, g, filepath.Join(g.bin, executable("seat-host")), filepath.Join(g.bin, executable("steward-idle")), 0755)
 	}
 	args := []string{"go", "build", "-o", filepath.Join(g.bin, "cache", "yoke") + string(os.PathSeparator)}
-	for _, verb := range stagedYokeAdapters {
+	for _, verb := range adapters {
 		dir := filepath.Join(g.bin, "yoke", verb)
 		if err := os.MkdirAll(dir, 0755); err != nil {
 			t.Fatal(err)
@@ -91,7 +98,11 @@ func (g *gate) build(t *testing.T) {
 	// toolchain adapters above. In-process verbs (cat, grep, mkdir, mv, rm) and
 	// the yoke adapters (dag, conform) need nothing here.
 	args = []string{"go", "build", "-o", filepath.Join(g.bin, "cache", "optional") + string(os.PathSeparator)}
-	for _, verb := range []string{"jq", "mktemp"} {
+	optional := []string{"jq", "mktemp"}
+	if !full {
+		optional = append(optional, "sha256sum")
+	}
+	for _, verb := range optional {
 		dir := filepath.Join(g.bin, "optional", verb)
 		if err := os.MkdirAll(dir, 0755); err != nil {
 			t.Fatal(err)

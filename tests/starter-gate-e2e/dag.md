@@ -16,6 +16,15 @@ Band: none
 STARTER_GATE_MODE=native "$BASHY" go test ./tests/starter-gate-e2e -run '^Test(Gate|StarterNamesStayInData)$' -count=1 -v -timeout=40m
 ```
 
+### native-members
+Run the member journey in private native homes with local stand-ins. Optional STARTER_GATE_EVIDENCE retains the eight verdicts.
+Effects: read, write, exec, net
+Band: none
+
+```bash
+STARTER_GATE_MEMBERS=1 STARTER_GATE_MODE=native BASHY_OFFLINE=1 GOPROXY=off "$BASHY" go test ./tests/starter-gate-e2e -run '^TestGate$' -count=1 -v -timeout=15m
+```
+
 ### seated
 Run one full workflow in an isolated OS scope. The container launcher runs this target in a fresh container for each of the seven established workflows and each recipe row/negative, then validates their evidence. This lane requires live steward setup and the production steward identity handoff; it must not be replaced by native preflight evidence.
 Effects: read, write, exec, net

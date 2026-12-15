@@ -1,5 +1,10 @@
 package fixtures
 
+import (
+	"os"
+	"path/filepath"
+)
+
 // Adapter names and their module/cache namespace. Keep runner and setup identical.
 var Adapters = map[string]string{
 	"jq": "optional", "sha256sum": "optional",
@@ -8,4 +13,4 @@ var Adapters = map[string]string{
 	"todo": "yoke", "sprint": "yoke", "share": "yoke", "paired-host": "yoke",
 }
 
-const Diagnostics = "/tmp/hse-delegate.log"
+var Diagnostics = filepath.Join(os.TempDir(), "hse-delegate.log")

@@ -1,0 +1,12 @@
+{
+  "lister": {"name": "CS student", "seat": "a", "login": "maker", "vendor": "codex"},
+  "searcher": {"name": "Startup", "seat": "b", "login": "organizer", "vendor": "claude"},
+  "host": "github",
+  "starter": "club",
+  "endpoint": "club.json",
+  "need": "Organize events and collect RSVPs",
+  "request": "Set the club description to The support group welcomes runners of every pace.",
+  "edit": "wish-B",
+  "expected": "The support group welcomes runners of every pace.",
+  "model": "gpt6-sol"
+}
