@@ -54,13 +54,17 @@ func defaultSprintMonitorRuntime() sprintMonitorRuntime {
 func newSprintMonitorCmd() *cobra.Command { return sprintMonitorCommand(defaultSprintMonitorRuntime()) }
 func sprintMonitorCommand(rt sprintMonitorRuntime) *cobra.Command {
 	var opt sprintMonitorOptions
-	var watch, jsonOut bool
+	var watch, jsonOut, act bool
+	var stallFresh, stallClaimed time.Duration
 	var interval, duration time.Duration
 	cmd := &cobra.Command{Use: "monitor [sprint-id]", Short: "Observe shared host and account resources, including competing work", Args: cobra.MaximumNArgs(1)}
-	cmd.Flags().BoolVar(&watch, "watch", false, "follow compact resource changes; never launch or pause work")
+	cmd.Flags().BoolVar(&watch, "watch", false, "follow compact resource changes")
 	cmd.Flags().BoolVar(&jsonOut, "json", false, "emit a versioned snapshot or bounded NDJSON changes")
 	cmd.Flags().DurationVar(&interval, "interval", 5*time.Second, "watch cadence (minimum 5s; shared source caches still apply)")
 	cmd.Flags().DurationVar(&duration, "duration", 0, "stop watching after this duration (zero means until cancelled)")
+	cmd.Flags().BoolVar(&act, "act", false, "check linked sprint workers and advance one stall rung per sample")
+	cmd.Flags().DurationVar(&stallFresh, "stall-fresh", 0, "stall threshold for workers without output (zero uses settings)")
+	cmd.Flags().DurationVar(&stallClaimed, "stall-claimed", 0, "stall threshold after worker output (zero uses settings)")
 	bindMonitorFilters(cmd, &opt)
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
 		if len(args) > 0 {
@@ -81,7 +85,37 @@ func sprintMonitorCommand(rt sprintMonitorRuntime) *cobra.Command {
 		}
 		ctx, stop := sprintMonitorContext(cmd.Context(), duration)
 		defer stop()
-		return runSprintMonitor(ctx, cmd.OutOrStdout(), opt, watch, jsonOut, monitorTTY(cmd.OutOrStdout()), interval, rt)
+		runtime := rt
+		if act {
+			if opt.Sprint <= 0 {
+				return fmt.Errorf("--act requires a sprint number")
+			}
+			hostname, _ := os.Hostname()
+			if opt.Host != "" && opt.Host != "local" && opt.Host != hostname {
+				return fmt.Errorf("--act requires a local sprint")
+			}
+			if stallFresh < 0 || stallClaimed < 0 {
+				return fmt.Errorf("stall thresholds must be positive")
+			}
+			action := &cobra.Command{}
+			action.SetContext(ctx)
+			action.SetOut(cmd.ErrOrStderr())
+			action.SetErr(cmd.ErrOrStderr())
+			runtime.collect = func(ctx context.Context, opt sprintMonitorOptions) (*sprintMonitorSnapshot, error) {
+				snapshot, err := rt.collect(ctx, opt)
+				if err != nil {
+					return nil, err
+				}
+				if err := weave.CheckSprintWorkerStalls(action, opt.Sprint, rt.now(), stallFresh, stallClaimed); err != nil {
+					if !watch {
+						return nil, err
+					}
+					snapshot.Warnings = append(snapshot.Warnings, "worker monitor: "+err.Error())
+				}
+				return snapshot, nil
+			}
+		}
+		return runSprintMonitor(ctx, cmd.OutOrStdout(), opt, watch, jsonOut, monitorTTY(cmd.OutOrStdout()), interval, runtime)
 	}
 	return cmd
 }
