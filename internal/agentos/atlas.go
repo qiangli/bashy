@@ -222,6 +222,12 @@ var bashyOwnedVerbAtlas = map[string]atlas.Entry{
 		Effects:   []string{atlas.EffNet, atlas.EffRead, atlas.EffWrite, atlas.EffSend, atlas.EffDestroy, atlas.EffPriv},
 		Stability: atlas.StabilityExperimental,
 	},
+	"directory": {
+		Stage: atlas.StageCross, Group: atlas.GroupPlatform, Tier: atlas.TierWorkplace,
+		Caps:      []string{atlas.CapJSON, atlas.CapNeedsNetwork},
+		Effects:   []string{atlas.EffNet, atlas.EffRead, atlas.EffWrite},
+		Stability: atlas.StabilityExperimental,
+	},
 	"profile": {
 		Stage: atlas.StageCross, Group: atlas.GroupPlatform, Tier: atlas.TierWorkplace,
 		Caps:      []string{atlas.CapJSON, atlas.CapNeedsNetwork, atlas.CapNeedsPairing},

@@ -107,6 +107,8 @@ func cobraVerb(name string) *cobra.Command {
 		return fleet.NewSatelliteCmd()
 	case "member":
 		return schemaMemberCmd()
+	case "directory":
+		return newDirectoryCmd()
 	case "profile":
 		return social.NewProfileCmd()
 	case "contacts":
