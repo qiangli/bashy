@@ -1,0 +1,279 @@
+package agentos
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/qiangli/coreutils/pkg/lockfile"
+	"github.com/qiangli/yoke/pkg/issue"
+	"github.com/qiangli/yoke/pkg/src"
+	"github.com/qiangli/yoke/pkg/todo"
+	"github.com/spf13/cobra"
+	"golang.org/x/mod/semver"
+)
+
+type upkeepTarget struct {
+	name, priority string
+	current, skip  func() string
+	latest         func(context.Context) (string, error)
+}
+
+func upkeepTargets() []upkeepTarget {
+	return []upkeepTarget{{name: "bashy", priority: "p0", current: updateCurrentVersion, skip: updateCheckSkipReason, latest: updateLatestTag}}
+}
+
+type upkeepOptions struct {
+	target, mode, channel, interval string
+	dry, scheduled, status          bool
+}
+type upkeepBlock struct{ Mode, Channel, Interval, Priority string }
+type upkeepConfig struct {
+	Default upkeepBlock
+	Targets map[string]upkeepBlock
+}
+type upkeepValue struct {
+	Value  string `json:"value"`
+	Source string `json:"source"`
+}
+type upkeepSettings struct {
+	Mode     upkeepValue `json:"mode"`
+	Channel  upkeepValue `json:"channel"`
+	Interval upkeepValue `json:"interval"`
+	Priority upkeepValue `json:"priority"`
+}
+
+func upkeepPath(name string) string { return filepath.Join(src.Home(), "upkeep", name) }
+func readUpkeepConfig() (c upkeepConfig, err error) {
+	b, err := os.ReadFile(upkeepPath("settings.json"))
+	if os.IsNotExist(err) {
+		return c, nil
+	}
+	if err != nil {
+		return c, err
+	}
+	d := json.NewDecoder(strings.NewReader(string(b)))
+	d.DisallowUnknownFields()
+	if err = d.Decode(&c); err == nil && d.Decode(new(any)) != io.EOF {
+		err = errors.New("expected one upkeep settings object")
+	}
+	return
+}
+func (c upkeepConfig) resolve(t upkeepTarget, o upkeepOptions) (upkeepSettings, error) {
+	d, b := c.Default, c.Targets[t.name]
+	prefix := "BASHY_UPKEEP_" + strings.ToUpper(t.name)
+	var legacy, stored string
+	if t.name == "bashy" {
+		legacy = strings.ToLower(strings.TrimSpace(os.Getenv(updateCheckEnv)))
+		stored = loadUpdateState().Mode
+		if !validUpdateMode(legacy) {
+			legacy = ""
+		}
+		if !validUpdateMode(stored) {
+			stored = ""
+		}
+	}
+	pick := func(flag, env, global, old, local, def, saved, shipped string) upkeepValue {
+		for _, v := range []upkeepValue{{flag, "flag"}, {os.Getenv(env), env}, {os.Getenv(global), global}, {old, updateCheckEnv}, {local, "file.target"}, {def, "file.default"}, {saved, "update.mode"}, {shipped, "shipped"}} {
+			if v.Value != "" {
+				return v
+			}
+		}
+		panic("missing shipped setting")
+	}
+	mode := pick(o.mode, prefix, "BASHY_UPKEEP", legacy, b.Mode, d.Mode, stored, "apply")
+	if o.mode == "" && os.Getenv("BASHY_UPKEEP") == "off" {
+		mode = upkeepValue{"off", "BASHY_UPKEEP"}
+	}
+	s := upkeepSettings{Mode: mode,
+		Channel:  pick(o.channel, prefix+"_CHANNEL", "BASHY_UPKEEP_CHANNEL", "", b.Channel, d.Channel, "", "minor"),
+		Interval: pick(o.interval, prefix+"_INTERVAL", "BASHY_UPKEEP_INTERVAL", "", b.Interval, d.Interval, "", "24h"),
+		Priority: pick("", "", "", "", b.Priority, d.Priority, "", t.priority)}
+	interval, err := time.ParseDuration(s.Interval.Value)
+	if err != nil || interval <= 0 || !slices.Contains([]string{"off", "notify", "fetch", "apply"}, mode.Value) || !slices.Contains([]string{"major", "minor", "patch"}, s.Channel.Value) || !slices.Contains([]string{"p0", "p1", "p2", "p3"}, s.Priority.Value) {
+		return s, fmt.Errorf("invalid upkeep setting for %s: check mode, channel, positive interval and p0-p3 priority in bashy upkeep status flags, environment and settings.json", t.name)
+	}
+	return s, nil
+}
+
+type upkeepRun struct {
+	Target string `json:"target"`
+	upkeepSettings
+	Place   int       `json:"place"`
+	At      time.Time `json:"at"`
+	Next    time.Time `json:"next"`
+	Current string    `json:"current"`
+	Latest  string    `json:"latest"`
+	Root    string    `json:"root,omitempty"`
+	Step    string    `json:"step"`
+	Result  string    `json:"result"`
+}
+
+func (r *upkeepRun) record(step, result string) error {
+	r.At, r.Step, r.Result = time.Now().UTC(), step, result
+	f, err := os.OpenFile(upkeepPath("runs.jsonl"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0600)
+	if err != nil {
+		return err
+	}
+	return errors.Join(json.NewEncoder(f).Encode(r), f.Close())
+}
+func upkeepHistory(w io.Writer) (map[string]upkeepRun, error) {
+	last := map[string]upkeepRun{}
+	f, err := os.Open(upkeepPath("runs.jsonl"))
+	if os.IsNotExist(err) {
+		return last, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	if w != nil {
+		_, err = io.Copy(w, f)
+		return last, err
+	}
+	d := json.NewDecoder(f)
+	for {
+		var r upkeepRun
+		if err = d.Decode(&r); err == io.EOF {
+			return last, nil
+		} else if err != nil {
+			return nil, err
+		}
+		last[r.Target] = r
+	}
+}
+func upkeepPass(ctx context.Context, w io.Writer, o upkeepOptions, targets []upkeepTarget) error {
+	c, err := readUpkeepConfig()
+	if err != nil {
+		return err
+	}
+	if !o.status && !o.dry {
+		l, err := lockfile.TryAcquire(upkeepPath("run.lock"), lockfile.Holder{Intent: "upkeep"})
+		if err != nil {
+			return err
+		}
+		defer l.Release()
+	}
+	last, err := upkeepHistory(nil)
+	if err != nil {
+		return err
+	}
+	settings := map[string]upkeepSettings{}
+	for _, t := range targets {
+		if o.target != "" && o.target != t.name {
+			continue
+		}
+		s, err := c.resolve(t, o)
+		if err != nil {
+			return err
+		}
+		settings[t.name] = s
+	}
+	if len(settings) == 0 {
+		return fmt.Errorf("unknown target %q; list with bashy upkeep status", o.target)
+	}
+	slices.SortStableFunc(targets, func(a, b upkeepTarget) int {
+		return todo.PriorityRank(settings[a.name].Priority.Value) - todo.PriorityRank(settings[b.name].Priority.Value)
+	})
+	var errs []error
+	for i, t := range targets {
+		s, ok := settings[t.name]
+		if !ok {
+			continue
+		}
+		r := last[t.name]
+		r.Target, r.Current, r.upkeepSettings, r.Place = t.name, t.current(), s, i+1
+		if !o.status && !o.dry {
+			if o.scheduled && time.Now().Before(r.Next) {
+				continue
+			}
+			interval, _ := time.ParseDuration(s.Interval.Value)
+			r.Next = time.Now().UTC().Add(interval)
+			if err := r.run(ctx, t); err != nil {
+				errs = append(errs, err)
+			}
+		}
+		if err := json.NewEncoder(w).Encode(r); err != nil {
+			return err
+		}
+	}
+	return errors.Join(errs...)
+}
+func (r *upkeepRun) run(ctx context.Context, t upkeepTarget) error {
+	if ctx.Err() != nil {
+		return r.record("deferred", ctx.Err().Error())
+	}
+	if r.Mode.Value == "off" {
+		return r.record("skip", "off")
+	}
+	if reason := t.skip(); reason != "" {
+		return r.record("skip", reason)
+	}
+	if err := r.record("gate", "ready"); err != nil {
+		return err
+	}
+	tag, err := t.latest(ctx)
+	if err != nil {
+		return errors.Join(err, r.record("detect", err.Error()))
+	}
+	if tag != r.Latest {
+		r.Root = ""
+	}
+	r.Latest = tag
+	if err := r.record("detect", "ok"); err != nil {
+		return err
+	}
+	if !newerRelease(r.Current, tag) || r.Channel.Value == "minor" && semver.Major(r.Current) != semver.Major(tag) || r.Channel.Value == "patch" && semver.MajorMinor(r.Current) != semver.MajorMinor(tag) {
+		return r.record("skip", "no newer release in channel")
+	}
+	st, err := todo.UserStoreAt(src.Home(), "steward")
+	if err != nil {
+		return err
+	}
+	key := "upkeep:" + t.name + ":" + tag
+	f, err := issue.File(ctx, st, issue.Issue{Source: "upkeep", Kind: issue.KindUpgrade, Reporter: "steward", Priority: r.Priority.Value, Signature: key, Snapshot: key, Text: "Upgrade " + t.name + " to " + tag})
+	r.Root = f.ID
+	if err != nil {
+		return errors.Join(err, r.record("stop", err.Error()))
+	}
+	if err := r.record("intake", f.ID); err != nil {
+		return err
+	}
+	if r.Mode.Value == "notify" && f.Created {
+		return r.record("notify", tag)
+	}
+	return r.record("settle", "detected")
+}
+
+func upkeepCmd() *cobra.Command {
+	cmd := &cobra.Command{Use: "upkeep", Short: "Inspect and run managed upgrades"}
+	for _, name := range []string{"status", "run", "log"} {
+		o := upkeepOptions{status: name == "status"}
+		sub := &cobra.Command{Use: name, Args: cobra.NoArgs, RunE: func(c *cobra.Command, _ []string) error {
+			if name == "log" {
+				_, err := upkeepHistory(c.OutOrStdout())
+				return err
+			}
+			return upkeepPass(c.Context(), c.OutOrStdout(), o, upkeepTargets())
+		}}
+		sub.Flags().Bool("json", false, "emit JSON lines (default)")
+		if name != "log" {
+			sub.Flags().StringVar(&o.target, "target", "", "target name")
+			sub.Flags().StringVar(&o.mode, "mode", "", "off, notify, fetch or apply")
+			sub.Flags().StringVar(&o.channel, "channel", "", "patch, minor or major")
+			sub.Flags().StringVar(&o.interval, "interval", "", "positive check interval")
+		}
+		if name == "run" {
+			sub.Flags().BoolVar(&o.dry, "dry-run", false, "preview order and settings without I/O to targets")
+		}
+		cmd.AddCommand(sub)
+	}
+	return cmd
+}

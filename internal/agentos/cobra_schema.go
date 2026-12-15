@@ -201,6 +201,8 @@ func cobraVerb(name string) *cobra.Command {
 		return schedule.NewScheduleCmd()
 	case "selftest", "verify":
 		return selftestCmd()
+	case "upkeep":
+		return upkeepCmd()
 	case "self":
 		return selfCmd()
 	case "site":

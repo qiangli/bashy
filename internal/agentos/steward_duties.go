@@ -49,6 +49,7 @@ var (
 		// pass does not clear goes to `bashy fix` (steward_resource_alarm.go).
 		{Name: "resource-alarm", Interval: resourceAlarmInterval, Timeout: 30 * time.Minute, Effects: []string{atlas.EffRead, atlas.EffWrite, atlas.EffNet}},
 		genieDuty,
+		{Name: "upkeep", Interval: time.Minute, Timeout: 30 * time.Minute, Effects: []string{atlas.EffRead, atlas.EffWrite, atlas.EffNet}},
 		triageDuty,
 		superviseDuty,
 	}
@@ -152,6 +153,12 @@ func watchStewardDuties(ctx context.Context, errW io.Writer, duties []stewardDut
 			return stewardToolUpgrade(ctx, errW)
 		case "resource-alarm":
 			return stewardResourceAlarm(ctx, errW, liveResourceAlarmDeps(errW))
+		case "upkeep":
+			if err := upkeepPass(ctx, io.Discard, upkeepOptions{scheduled: true}, upkeepTargets()); err != nil {
+				fmt.Fprintln(errW, err)
+				return 1
+			}
+			return 0
 		case "triage":
 			return stewardTriage(ctx, errW)
 		case "supervise":
