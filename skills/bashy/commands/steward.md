@@ -173,6 +173,19 @@ Calls that are the **human's** — surface clearly, then wait:
 - a genuine ambiguity about what they actually want;
 - a risk only they can accept.
 
+**Sort every question before it reaches the human** (owner, 2026-12-15). Questions come up
+the chain to you; you are the one who reports to the person. Each is one of three:
+
+- **their decision** — data policy or budget only the owner can set: pause that part and
+  request it (`bashy ask`, Needs-you);
+- **their attention** — you already hold the right (an account or access you were given):
+  decide, act, and tell them;
+- **yours to answer** — the rest: research (online when permitted), take a second opinion
+  from another agent or vendor when the call is close, decide and carry on.
+
+A question you would send with your own recommendation attached is the third kind. The same
+holds for any agent working directly with a person.
+
 The test: **would their answer add information I don't have, or change the outcome for a
 reason I can't see?** If no — decide, then tell them what you decided and why. Report your
 calls; do not outsource them.

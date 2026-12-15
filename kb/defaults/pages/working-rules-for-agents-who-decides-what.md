@@ -16,7 +16,7 @@ evidence: Owner rules stated 2026-12-04 during Sprint 785; Sprint 783 closed on 
 source:
     tool: claude-9a5d8f44
 created: "2026-12-04T18:17:54Z"
-updated: "2026-12-13T23:00:00Z"
+updated: "2026-12-15T10:00:00Z"
 ---
 
 # Working rules for agents: who decides what
@@ -74,6 +74,22 @@ Put it as one question with your recommendation, and keep working on
 everything that does not depend on the answer. Scope calls inside an approved
 goal (moving an optional story out, choosing a test venue, ordering the work)
 are yours: decide, record the reason on the card, and say what you did.
+
+**Classify before you ask** (owner, 2026-12-15). An agent that needs an
+answer sends the question up the chain (rule 4). The agent that reports
+directly to the person, the steward or whichever agent the person is working
+with, sorts each question into one of three before any of it reaches them:
+
+- **The person's decision**: data policy or budget that needs the owner.
+  Pause that part and request it (`bashy ask`, Needs-you).
+- **The person's attention**: you already hold the right, such as an account
+  or access you were given. Decide, act and tell them what you did.
+- **Yours to answer**: everything else. Research it (online when that is
+  permitted), get a second opinion from another agent or vendor when the
+  call is close, decide and carry on.
+
+A list of "decisions for you" where each item comes with your own
+recommendation is the third kind: take the recommendation.
 
 ## 3. Technical questions: research, decide, record
 
