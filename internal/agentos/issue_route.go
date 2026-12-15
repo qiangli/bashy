@@ -15,6 +15,11 @@ func routeFiledIssue(ctx context.Context, filed issue.Filed, report issue.Issue)
 	if !filed.Created && !filed.Reopened && !filed.Promoted {
 		return nil
 	}
+	// The release seat handles the mechanical root. Only child bugs need
+	// an agent triage request, otherwise the root leaves a second open ask.
+	if report.Source == "upkeep" && report.Kind == issue.KindUpgrade {
+		return nil
+	}
 	app, _ := ctx.Value(issueAppKey{}).(string)
 	if app == "" {
 		// feedback request --app files into the app's own list and names it.

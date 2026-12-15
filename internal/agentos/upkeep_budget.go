@@ -18,6 +18,7 @@ import (
 // Each version has one upgrade todo. Keep its counters across ticks, including
 // when a different release temporarily becomes latest.
 type upkeepBudget struct {
+	Approval    string            `json:"approval,omitempty"`
 	Staged      bool              `json:"staged,omitempty"`
 	Root        string            `json:"root,omitempty"`
 	Attempts    int               `json:"attempts_left"`
@@ -176,9 +177,7 @@ func (r *upkeepRun) work(ctx context.Context, t upkeepTarget, st *issue.Store) e
 	if err := r.check(ctx); err != nil {
 		return r.stop(err.Error())
 	}
-	if r.Mode.Value == "fetch" && b.Staged {
-		return r.record("skip", "already staged")
-	}
+
 	if t.stage == nil {
 		return r.record("settle", "detected")
 	}
@@ -186,6 +185,9 @@ func (r *upkeepRun) work(ctx context.Context, t upkeepTarget, st *issue.Store) e
 		return err
 	}
 	if err := t.stage(ctx, r); err != nil {
+		if errors.Is(err, errUpkeepWait) {
+			return r.record("skip", err.Error())
+		}
 		return errors.Join(err, r.failure(ctx, "stage", err))
 	}
 	b.Staged = true

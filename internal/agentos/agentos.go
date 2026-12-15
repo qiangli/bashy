@@ -575,6 +575,11 @@ func Dispatch() {
 	if len(os.Args) > 1 && os.Args[1] == "runner" {
 		dispatchExit(dispatchEmbeddedOllamaRunner(os.Args[2:]))
 	}
+	if len(os.Args) < 2 || os.Args[1] != "upkeep" && os.Args[1] != "self" {
+		if err := activateBashy(context.Background()); err != nil {
+			fmt.Fprintln(os.Stderr, "bashy upkeep:", err)
+		}
+	}
 	if code, handled := maybeRunShapedBashy(os.Args); handled {
 		dispatchExit(code)
 	}

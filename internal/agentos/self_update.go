@@ -36,7 +36,7 @@ import (
 )
 
 const (
-	updateCheckEnv      = "BASHY_UPDATE_CHECK"       // off|notify|fetch, for one process
+	updateCheckEnv      = "BASHY_UPDATE_CHECK"       // off|notify|fetch|apply, for one process
 	updateCheckChildEnv = "BASHY_UPDATE_CHECK_CHILD" // set on the detached check
 	updateInterval      = 24 * time.Hour
 	updateLookupTimeout = 20 * time.Second
@@ -107,7 +107,7 @@ func saveUpdateState(st updateState) error {
 }
 
 func validUpdateMode(m string) bool {
-	return m == updateModeOff || m == updateModeNotify || m == updateModeFetch
+	return m == updateModeOff || m == updateModeNotify || m == updateModeFetch || m == "apply"
 }
 
 // updateMode is the environment override, else the stored setting, else
@@ -198,6 +198,9 @@ func fetchShellMembers(ctx context.Context, tag string) (map[string]string, erro
 	if err != nil {
 		return nil, err
 	}
+	if _, pinned := binmgr.PinnedSHA256(tool.Name, tool.Version, binmgr.Platform()); !pinned && tool.Assets[binmgr.Platform()].SHA256 == "" {
+		return nil, fmt.Errorf("missing release SHA256 for %s; retry after publication with bashy self update --check --refresh", tag)
+	}
 	return binmgr.EnsureMembers(ctx, tool, shellMemberNames())
 }
 
@@ -233,7 +236,7 @@ func spawnUpdateCheck() error {
 	if err != nil {
 		return err
 	}
-	cmd := exec.Command(exe, "self", "update", "--check", "--refresh", "--quiet")
+	cmd := exec.Command(exe, "upkeep", "run", "--target", "bashy")
 	cmd.Env = append(os.Environ(), updateCheckChildEnv+"=1", "BASHY_HINTS=off")
 	stewardDetach(cmd)
 	if err := cmd.Start(); err != nil {
@@ -273,7 +276,7 @@ func maybeUpdateReminder(args []string, w io.Writer, now time.Time) {
 		return
 	}
 	switch args[1] {
-	case "self", "update", "runner":
+	case "upkeep", "self", "update", "runner":
 		// The person is already managing the binary, or this is a helper.
 		return
 	}
@@ -281,10 +284,16 @@ func maybeUpdateReminder(args []string, w io.Writer, now time.Time) {
 		return
 	}
 	st := loadUpdateState()
-	if updateMode(st) == updateModeOff {
+	config, err := readUpkeepConfig()
+	if err != nil {
 		return
 	}
-	if now.Sub(st.CheckedAt) >= updateInterval {
+	settings, err := config.resolve(bashyUpkeepTarget(), upkeepOptions{})
+	if err != nil || settings.Mode.Value == updateModeOff {
+		return
+	}
+	interval, _ := time.ParseDuration(settings.Interval.Value)
+	if now.Sub(st.CheckedAt) >= interval {
 		// Stamp first: many commands in the same minute start one check.
 		st.CheckedAt = now
 		if saveUpdateState(st) == nil {
@@ -349,13 +358,13 @@ the hosted plane. To install the pair on a new machine use bashy self install.
   bashy self update --check [--json]   current, latest, and the command to run
   bashy self update                    install the latest release
   bashy self update --version TAG      install that release
-  bashy self update --mode MODE        off | notify | fetch
+  bashy self update --mode MODE        off | notify | fetch | apply
 
 Once a day, on the first bashy command, a background check asks GitHub for
 the latest release. When one is newer, bashy prints one reminder a day on
-stderr. Modes: fetch (default) also downloads and verifies the archive ahead
+stderr. Modes: apply stages for the next start with rollback. Fetch downloads and verifies the archive ahead
 of time, so the update is a local copy; notify only reminds; off does neither.
-BASHY_UPDATE_CHECK=off|notify|fetch overrides the stored mode for one
+BASHY_UPDATE_CHECK=off|notify|fetch|apply overrides the stored mode for one
 process. The check does not run for sh or bash, in CI, on a sealed or
 offline install, on a development build, or when a package manager or a
 release mirror owns the install.`,
@@ -369,7 +378,7 @@ release mirror owns the install.`,
 			if mode != "" {
 				mode = strings.ToLower(strings.TrimSpace(mode))
 				if !validUpdateMode(mode) {
-					return fmt.Errorf("unknown mode %q; use one of: bashy self update --mode off | --mode notify | --mode fetch", mode)
+					return fmt.Errorf("unknown mode %q; use one of: bashy self update --mode off | --mode notify | --mode fetch | --mode apply", mode)
 				}
 				st := loadUpdateState()
 				st.Mode = mode
@@ -390,7 +399,7 @@ release mirror owns the install.`,
 	cmd.Flags().BoolVar(&refresh, "refresh", false, "With --check: ask the network now instead of using the last daily answer")
 	cmd.Flags().BoolVar(&quiet, "quiet", false, "Print nothing on success")
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Print what would be installed and where; change nothing")
-	cmd.Flags().StringVar(&mode, "mode", "", "Store the daily check mode: off, notify or fetch")
+	cmd.Flags().StringVar(&mode, "mode", "", "Store the daily check mode: off, notify, fetch or apply")
 	cmd.Flags().StringVar(&version, "version", "", "Release tag to install (default: the latest release)")
 	_ = cmd.Flags().MarkHidden("quiet")
 	return cmd

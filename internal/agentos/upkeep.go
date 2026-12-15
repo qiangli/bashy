@@ -22,14 +22,16 @@ import (
 )
 
 type upkeepTarget struct {
-	name, priority string
-	stage          func(context.Context, *upkeepRun) error
-	current, skip  func() string
-	latest         func(context.Context) (string, error)
+	name, priority  string
+	apply, rollback func(string) error
+	verify          func(context.Context, string, string) error
+	stage           func(context.Context, *upkeepRun) error
+	current, skip   func() string
+	latest          func(context.Context) (string, error)
 }
 
 func upkeepTargets() []upkeepTarget {
-	return []upkeepTarget{{name: "bashy", priority: "p0", current: updateCurrentVersion, skip: updateCheckSkipReason, latest: updateLatestTag}}
+	return []upkeepTarget{bashyUpkeepTarget()}
 }
 
 type upkeepOptions struct {
@@ -39,8 +41,30 @@ type upkeepOptions struct {
 }
 type upkeepBlock struct {
 	Mode, Channel, Interval, Priority string
-	Budget                            map[string]string
+	Budget                            upkeepBudgetConfig
 }
+
+// Counts may be JSON numbers. Durations use the same strings as the CLI.
+type upkeepBudgetConfig map[string]string
+
+func (m *upkeepBudgetConfig) UnmarshalJSON(data []byte) error {
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return err
+	}
+	*m = upkeepBudgetConfig{}
+	for k, b := range raw {
+		v := string(b)
+		if b[0] == '"' {
+			if err := json.Unmarshal(b, &v); err != nil {
+				return err
+			}
+		}
+		(*m)[k] = v
+	}
+	return nil
+}
+
 type upkeepConfig struct {
 	Default upkeepBlock
 	Targets map[string]upkeepBlock
@@ -248,7 +272,6 @@ func upkeepPass(ctx context.Context, w io.Writer, o upkeepOptions, targets []upk
 	return errors.Join(errs...)
 }
 func (r *upkeepRun) run(ctx context.Context, t upkeepTarget) error {
-
 	if r.Mode.Value == "off" {
 		return r.record("skip", "off")
 	}
@@ -285,7 +308,7 @@ func (r *upkeepRun) run(ctx context.Context, t upkeepTarget) error {
 	if err := r.record("detect", "ok"); err != nil {
 		return err
 	}
-	if !newerRelease(r.Current, tag) || r.Channel.Value == "minor" && semver.Major(r.Current) != semver.Major(tag) || r.Channel.Value == "patch" && semver.MajorMinor(r.Current) != semver.MajorMinor(tag) {
+	if !inUpkeepChannel(r.Current, tag, r.Channel.Value) {
 		return r.record("skip", "no newer release in channel")
 	}
 	st, err := todo.UserStoreAt(src.Home(), "steward")
@@ -319,10 +342,14 @@ func (r *upkeepRun) run(ctx context.Context, t upkeepTarget) error {
 	return r.work(ctx, t, st)
 }
 
+func inUpkeepChannel(current, tag, channel string) bool {
+	return newerRelease(current, tag) && (channel == "major" || channel == "minor" && semver.Major(current) == semver.Major(tag) || channel == "patch" && semver.MajorMinor(current) == semver.MajorMinor(tag))
+}
+
 func upkeepCmd() *cobra.Command {
 	cmd := &cobra.Command{Use: "upkeep", Short: "Inspect and run managed upgrades"}
 	for _, name := range []string{"status", "run", "log"} {
-		o := upkeepOptions{status: name == "status"}
+		o := upkeepOptions{status: name == "status", scheduled: os.Getenv(updateCheckChildEnv) == "1"}
 		sub := &cobra.Command{Use: name, Args: cobra.NoArgs, RunE: func(c *cobra.Command, _ []string) error {
 			if name == "log" {
 				_, err := upkeepHistory(c.OutOrStdout())

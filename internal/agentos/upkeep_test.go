@@ -5,13 +5,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/qiangli/yoke/pkg/issue"
-	"github.com/qiangli/yoke/pkg/todo"
 	"io"
 	"os"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/qiangli/yoke/pkg/issue"
+	"github.com/qiangli/yoke/pkg/todo"
 )
 
 func upkeepFixture(t *testing.T) *updateFixture {
@@ -267,5 +268,31 @@ func TestUpkeepDescendantLimits(t *testing.T) {
 	}
 	if ok, err := upkeepChildAllowed(t.Context(), st, it); err != nil || ok {
 		t.Fatal("grandchild spent root allowance", ok, err)
+	}
+}
+
+func TestUpkeepFrontDoor(t *testing.T) {
+	upkeepFixture(t)
+	if !isFrontDoorInvocation("upkeep") || cobraVerb("upkeep") == nil {
+		t.Fatal("unregistered command")
+	}
+	// A mechanical root must not try to raise a second agent need.
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := routeFiledIssue(ctx, issue.Filed{Created: true}, issue.Issue{Source: "upkeep", Kind: issue.KindUpgrade}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(upkeepPath("settings.json"), []byte(`{"default":{"budget":{"attempts":2,"wall":"1h"}},"targets":{"bashy":{"interval":"2h","channel":"major"}}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("BASHY_UPKEEP_BASHY_WALL", "10m")
+	t.Setenv("BASHY_UPKEEP_INTERVAL", "1h")
+	t.Setenv("BASHY_UPKEEP_CHANNEL", "minor")
+	var r upkeepRun
+	if err := json.Unmarshal([]byte(upkeepCLI(t, "status", "--budget", "wall=5m", "--channel", "patch")), &r); err != nil {
+		t.Fatal(err)
+	}
+	if r.Channel != (upkeepValue{"patch", "flag"}) || r.Interval != (upkeepValue{"1h", "BASHY_UPKEEP_INTERVAL"}) || r.Limits["wall"] != (upkeepValue{"5m", "flag"}) || r.Limits["attempts"] != (upkeepValue{"2", "file.default"}) {
+		t.Fatal(r)
 	}
 }
