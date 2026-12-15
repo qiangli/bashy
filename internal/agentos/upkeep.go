@@ -347,10 +347,38 @@ func inUpkeepChannel(current, tag, channel string) bool {
 }
 
 func upkeepCmd() *cobra.Command {
-	cmd := &cobra.Command{Use: "upkeep", Short: "Inspect and run managed upgrades"}
-	for _, name := range []string{"status", "run", "log"} {
+	cmd := &cobra.Command{
+		Use:   "upkeep",
+		Short: "Inspect and run managed upgrades",
+		Long: `Inspect and run managed upgrades.
+
+Configure $BASHY_HOME/upkeep/settings.json (default ~/.bashy/upkeep/settings.json).
+Set mode, channel, interval, priority (p0–p3) and budget in the "default"
+object or override them per target under "targets" (for example, "targets.bashy").
+
+Precedence from highest to lowest is command-line flag, environment variable,
+settings file, then shipped default. Target values override global values
+within each source. Priority comes only from the file or the shipped default.
+
+Set mode with BASHY_UPKEEP or BASHY_UPKEEP_<TARGET> (e.g. BASHY_UPKEEP_BASHY).
+BASHY_UPKEEP=off overrides target modes unless you pass --mode. Append
+_CHANNEL, _INTERVAL or a budget key such as _ATTEMPTS to either variable
+name to override that setting. For bashy, BASHY_UPDATE_CHECK is a fallback
+after the upkeep variables, and the saved update mode follows the file.
+
+The run ledger is $BASHY_HOME/upkeep/runs.jsonl (default ~/.bashy/upkeep/runs.jsonl).`,
+		Example: `  bashy upkeep status
+  bashy upkeep run --dry-run
+  bashy upkeep log`,
+	}
+	for _, subcmd := range []struct{ name, short string }{
+		{"status", "Show each target's settings and their sources"},
+		{"run", "Check targets and stage upgrades according to their settings"},
+		{"log", "Print the run ledger as JSON lines"},
+	} {
+		name := subcmd.name
 		o := upkeepOptions{status: name == "status", scheduled: os.Getenv(updateCheckChildEnv) == "1"}
-		sub := &cobra.Command{Use: name, Args: cobra.NoArgs, RunE: func(c *cobra.Command, _ []string) error {
+		sub := &cobra.Command{Use: name, Short: subcmd.short, Args: cobra.NoArgs, RunE: func(c *cobra.Command, _ []string) error {
 			if name == "log" {
 				_, err := upkeepHistory(c.OutOrStdout())
 				return err

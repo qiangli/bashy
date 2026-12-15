@@ -149,6 +149,12 @@ func atlasCatalog(builtins, core, verbs, hidden []string) []atlasRecord {
 // offers) is priv and credentials are cred, so those changes never run from
 // a gateway call.
 var bashyOwnedVerbAtlas = map[string]atlas.Entry{
+	"upkeep": {
+		Stage: atlas.StageCross, Group: atlas.GroupPlatform, Tier: atlas.TierWorkplace,
+		Caps:      []string{atlas.CapJSON, atlas.CapNeedsNetwork, atlas.CapSpawnsProcesses},
+		Effects:   []string{atlas.EffRead, atlas.EffWrite, atlas.EffNet, atlas.EffExec, atlas.EffPersist},
+		Stability: atlas.StabilityExperimental,
+	},
 	"ui": {
 		Stage: atlas.StageCross, Group: atlas.GroupShellutils, Tier: atlas.TierUserland,
 		Caps:    []string{atlas.CapJSON, atlas.CapSpawnsProcesses},

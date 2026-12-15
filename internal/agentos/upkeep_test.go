@@ -296,3 +296,14 @@ func TestUpkeepFrontDoor(t *testing.T) {
 		t.Fatal(r)
 	}
 }
+
+func TestUpkeepHelp(t *testing.T) {
+	for _, flag := range []string{"--help", "-h"} {
+		out := skillHelpProcess(t, "skill", "upkeep", flag)
+		for _, want := range []string{"~/.bashy/upkeep/settings.json", "BASHY_UPKEEP"} {
+			if !bytes.Contains(out, []byte(want)) {
+				t.Errorf("upkeep %s missing %q in %s", flag, want, out)
+			}
+		}
+	}
+}
