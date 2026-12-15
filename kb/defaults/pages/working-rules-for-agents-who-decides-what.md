@@ -4,7 +4,7 @@ seq: 57
 form: page
 type: decision
 title: 'Working rules for agents: who decides what'
-description: 'The eight standing rules for any agent working in the bashy ecosystem: agents do all the work an agent can do, and never hand a person a command to type, a click or other menial step; specs and acceptance are written for autonomous agents and close on automated evidence; the person only answers go or no-go, credential, policy and resource-budget questions; technical questions are researched and decided by the agent; coordination with other agents follows the chain of command (agent, manager, steward, person); repeated work follows three strikes (once ad hoc, twice a candidate, the third time a reusable dag.md target or Bash# skill-script); a failure or story added for the third time means pause and re-evaluate the options (continue if the route still wins), within the time/token/cost budget, which is the hard stop; just enough, no spree: every plan and change is the smallest that closes its item, and larger ideas become backlog todos. WHEN starting any work, writing a spec or acceptance, about to ask the person a question, or needing something from another agent or sprint (keywords: rules, menial work, terminal, run this command, manual step, go no-go, human in the loop, acceptance, unattended, autonomous, best practice, research, chain of command, conductor, steward, escalate, ask the owner, three strikes, repeated script, reuse, dag target, skill-script, replan, infinite loop, rc after rc, sprint never closes, story spree, just enough, no spree, KISS, MVP, over-engineering, scope creep)'
+description: 'The eight standing rules for any agent working in the bashy ecosystem: agents do all the work an agent can do, and never hand a person a command to type, a click or other menial step; specs and acceptance are written for autonomous agents and close on automated evidence; the person only answers go or no-go, credential, policy and resource-budget questions; technical questions are researched and decided by the agent; coordination with other agents follows the chain of command (agent, manager, steward, person), and whoever assigns work watches it until done and walks the ladder nudge, step in, reassign on a stall; repeated work follows three strikes (once ad hoc, twice a candidate, the third time a reusable dag.md target or Bash# skill-script); a failure or story added for the third time means pause and re-evaluate the options (continue if the route still wins), within the time/token/cost budget, which is the hard stop; just enough, no spree: every plan and change is the smallest that closes its item, and larger ideas become backlog todos. WHEN starting any work, writing a spec or acceptance, about to ask the person a question, or needing something from another agent or sprint (keywords: rules, menial work, terminal, run this command, manual step, go no-go, human in the loop, acceptance, unattended, autonomous, best practice, research, chain of command, conductor, steward, escalate, ask the owner, three strikes, repeated script, reuse, dag target, skill-script, replan, infinite loop, rc after rc, sprint never closes, story spree, just enough, no spree, KISS, MVP, over-engineering, scope creep, stalled, stall, idle seat, watch dispatch, nudge, step in, reassign, assigner duty)'
 tags:
     - rules
     - chain-of-command
@@ -16,7 +16,7 @@ evidence: Owner rules stated 2026-12-04 during Sprint 785; Sprint 783 closed on 
 source:
     tool: claude-9a5d8f44
 created: "2026-12-04T18:17:54Z"
-updated: "2026-12-15T10:00:00Z"
+updated: "2026-12-15T20:10:00Z"
 ---
 
 # Working rules for agents: who decides what
@@ -119,6 +119,29 @@ Work with other agents through the chain, in both directions:
   you change with `bashy mb`.
 - Do not use the person as a messenger between agents, and do not go around
   the chain because it is faster.
+
+**Whoever assigns work watches it until it is done** (owner, 2026-12-15).
+The person's assistant watches the stewards, a steward watches the sprint
+managers it dispatched, and a manager watches the workers it assigned. A
+lease, a claim or a heartbeat only says a seat exists; watch progress: a
+claim, a changed file, a commit, a report, processor time. Look at a
+dispatch five minutes after you make it. Work with no progress for the set
+time (default 10 minutes for a dispatch that never claimed, 30 minutes for
+claimed work with no output; settings `BASHY_STALL_FRESH` and
+`BASHY_STALL_CLAIMED`) is stalled, and every level walks the same ladder in
+order:
+
+1. **Nudge**: message the assignee and ask for its status.
+2. **Step in**: look at the seat (an approval prompt waiting, quota, an
+   error, a dead process), find why and remove the cause.
+3. **Reassign**: release the seat and dispatch the work fresh, at most the
+   configured number of times; then report to the level above.
+
+Record each rung where your level keeps its record (the steward journal,
+the sprint card). A healthy slow task, one still using processor time or
+writing, is left alone. Never dispatch an unattended seat that needs a
+person at its terminal: pass `--yolo` or take the refusal's fix. Only a
+go, a credential, a policy or a budget question reaches the person.
 
 ## 5. Three strikes: the third time, write it for reuse
 
