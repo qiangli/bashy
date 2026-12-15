@@ -35,10 +35,37 @@ func (*sandboxSeats) Probe(context.Context, agentpool.Session) error { return ni
 func (*sandboxSeats) Stop(context.Context, agentpool.Session) error  { return nil }
 func sandboxPool(t *testing.T) *agentpool.Pool {
 	p := &agentpool.Pool{Dir: t.TempDir(), Backend: &sandboxSeats{}, Host: agentpool.Host{Measured: true, CPU: 4, DiskBytes: 8 << 30, MemoryBytes: 8 << 30}, Agents: []fleetdispatch.Agent{{Name: "fake", Tool: "fake", Band: 4}}}
-	if err := os.WriteFile(filepath.Join(p.Dir, "settings.json"), []byte(`{"bindings":["fake"],"vendors":{"fake":{"max":3}}}`), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(p.Dir, "settings.json"), []byte(`{"yolo":true,"bindings":["fake"],"vendors":{"fake":{"max":3}}}`), 0600); err != nil {
 		t.Fatal(err)
 	}
 	return p
+}
+
+// S895.4: the steward is an unattended caller, so a pool whose settings leave
+// approvals off refuses the supervisor seat and the duty fails loudly, naming
+// --yolo, instead of leaving a seat at an approval prompt.
+func TestSuperviseTickRefusesUnattendedSeatWithoutYolo(t *testing.T) {
+	t.Setenv("BASHY_UNATTENDED_AGENT", "1")
+	home := t.TempDir()
+	if err := state.SetAuto(home, true); err != nil {
+		t.Fatal(err)
+	}
+	p := sandboxPool(t)
+	if err := os.WriteFile(filepath.Join(p.Dir, "settings.json"), []byte(`{"bindings":["fake"],"vendors":{"fake":{"max":3}}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	b := &board.Board{Sprints: []board.Sprint{{ID: 1, UUID: "yes", Column: "backlog"}}}
+	steered := 0
+	d := superviseDeps{board: func(context.Context) ([]supervision, error) { return supervisionItems(b), nil }, policy: func() (func(string, bool) (bool, error), error) {
+		return func(string, bool) (bool, error) { return true, nil }, nil
+	}, pool: func(context.Context) (*agentpool.Pool, error) { return p, nil }, steer: func(string, string) error { steered++; return nil }}
+	err := superviseTick(t.Context(), home, d)
+	if err == nil || !strings.Contains(err.Error(), "--yolo") || steered != 0 {
+		t.Fatalf("want a refusal naming --yolo and no seat steered, got err=%v steered=%d", err, steered)
+	}
+	if seats, _ := p.Sessions(); len(seats) != 0 {
+		t.Fatalf("refusal must start no seat: %+v", seats)
+	}
 }
 func TestSuperviseTick(t *testing.T) {
 	home := t.TempDir()
