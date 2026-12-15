@@ -66,6 +66,48 @@ func TestStewardDutySchedule(t *testing.T) {
 	}
 }
 
+// S885.1 (2): a failed duty keeps its error text in the journal, where
+// `steward duties` shows it; a successful one records none.
+func TestStewardDutyJournalKeepsFailureText(t *testing.T) {
+	now := time.Date(2026, 12, 7, 0, 0, 0, 0, time.UTC)
+	duties := []stewardDuty{
+		{Name: "bad", Interval: time.Minute, Timeout: time.Second},
+		{Name: "good", Interval: time.Minute, Timeout: time.Second},
+	}
+	out := &dutyOutputTail{w: io.Discard}
+	io.WriteString(out, "stale text from before the run\n")
+	schedule := newStewardDutySchedule(duties, func() time.Time { return now }, func(_ context.Context, duty stewardDuty) int {
+		if duty.Name == "bad" {
+			io.WriteString(out, "steward supervise: 3 of 123 store(s) not read\n")
+			return 1
+		}
+		io.WriteString(out, "noise\n")
+		return 0
+	})
+	schedule.output = out.take
+	var journal bytes.Buffer
+	now = now.Add(time.Minute)
+	if err := schedule.check(t.Context(), json.NewEncoder(&journal)); err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "duty-runs.jsonl"), journal.Bytes(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cmd := newStewardDutiesCmd()
+	cmd.Flags().String("dir", dir, "")
+	var shown bytes.Buffer
+	cmd.SetOut(&shown)
+	cmd.SetArgs(nil)
+	if err := cmd.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	want := "bad  2026-12-07T00:01:00Z  exit=1  timed_out=false\n  error: steward supervise: 3 of 123 store(s) not read\ngood  2026-12-07T00:01:00Z  exit=0  timed_out=false\n"
+	if shown.String() != want {
+		t.Fatalf("steward duties =\n%s\nwant\n%s", shown.String(), want)
+	}
+}
+
 func TestStewardDutyTimeoutKeepsHeartbeatRunning(t *testing.T) {
 	hermeticStewardEnv(t)
 	oldDuties, oldRunner, oldPoll := stewardDuties, executeStewardDuty, stewardDutyPoll

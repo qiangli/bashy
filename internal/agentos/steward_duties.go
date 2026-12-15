@@ -13,6 +13,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strings"
+	"sync"
 	"time"
 
 	"github.com/qiangli/yoke/pkg/ask"
@@ -56,7 +58,12 @@ var (
 	executeStewardDuty = runStewardDuty
 )
 
-type stewardDutyRun = steward.DutyRun
+// stewardDutyRun is one duty-runs.jsonl record. Error keeps the tail of a
+// failed run's diagnostics, so `steward duties` shows why it failed.
+type stewardDutyRun struct {
+	steward.DutyRun
+	Error string `json:"error,omitempty"`
+}
 
 func newStewardDutiesCmd() *cobra.Command {
 	cmd := &cobra.Command{Use: "duties", Short: "Show the last run of each steward duty", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
@@ -67,16 +74,20 @@ func newStewardDutiesCmd() *cobra.Command {
 				return err
 			}
 		}
-		runs, err := steward.LastDuties(dir)
+		last, err := steward.LastDuties(dir)
 		if err != nil {
 			return err
 		}
+		runs := withDutyErrors(dir, last)
 		out := cmd.OutOrStdout()
 		if asJSON, _ := cmd.Flags().GetBool("json"); asJSON {
 			return json.NewEncoder(out).Encode(runs)
 		}
 		for _, r := range runs {
 			fmt.Fprintf(out, "%s  %s  exit=%d  timed_out=%t\n", r.Name, r.FinishedAt.Format(time.RFC3339), r.ExitStatus, r.TimedOut)
+			if r.Error != "" {
+				fmt.Fprintf(out, "  error: %s\n", r.Error)
+			}
 		}
 		return nil
 	}}
@@ -89,6 +100,9 @@ type stewardDutySchedule struct {
 	due    []time.Time
 	now    func() time.Time
 	run    func(context.Context, stewardDuty) int
+	// output, when set, returns and clears what the duty last wrote, so a
+	// failed run keeps its error text in the journal.
+	output func() string
 }
 
 func newStewardDutySchedule(duties []stewardDuty, now func() time.Time, run func(context.Context, stewardDuty) int) *stewardDutySchedule {
@@ -114,11 +128,19 @@ func (s *stewardDutySchedule) check(ctx context.Context, journal *json.Encoder) 
 		if now.Before(s.due[i]) {
 			continue
 		}
-		run := stewardDutyRun{Name: duty.Name, StartedAt: s.now().UTC(), Effects: duty.Effects}
+		run := stewardDutyRun{DutyRun: steward.DutyRun{Name: duty.Name, StartedAt: s.now().UTC(), Effects: duty.Effects}}
 		dutyCtx, cancel := context.WithTimeout(ctx, duty.Timeout)
+		if s.output != nil {
+			s.output()
+		}
 		run.ExitStatus = s.run(dutyCtx, duty)
 		run.TimedOut = errors.Is(dutyCtx.Err(), context.DeadlineExceeded)
 		cancel()
+		if s.output != nil {
+			if text := s.output(); run.ExitStatus != 0 || run.TimedOut {
+				run.Error = text
+			}
+		}
 		run.FinishedAt = s.now().UTC()
 		s.due[i] = run.FinishedAt.Add(duty.Interval)
 		if err := journal.Encode(run); err != nil {
@@ -141,34 +163,36 @@ func watchStewardDuties(ctx context.Context, errW io.Writer, duties []stewardDut
 	}
 	defer file.Close()
 	journal := json.NewEncoder(file)
+	dutyOut := &dutyOutputTail{w: errW}
 	schedule := newStewardDutySchedule(duties, time.Now, func(ctx context.Context, duty stewardDuty) int {
 		switch duty.Name {
 		case "gauges":
 			return runStewardCommand(ctx, nil, append(os.Environ(), "BASHY_STEWARD_DIR="+dir), "steward", "gauges", "--json")
 		case "wakeup", "health":
-			return stewardMaintenance(ctx, dir, errW, duty.Name)
+			return stewardMaintenance(ctx, dir, dutyOut, duty.Name)
 		case "temp-prune":
-			return stewardTempPrune(ctx, errW)
+			return stewardTempPrune(ctx, dutyOut)
 		case "tool-upgrade":
-			return stewardToolUpgrade(ctx, errW)
+			return stewardToolUpgrade(ctx, dutyOut)
 		case "resource-alarm":
-			return stewardResourceAlarm(ctx, errW, liveResourceAlarmDeps(errW))
+			return stewardResourceAlarm(ctx, dutyOut, liveResourceAlarmDeps(dutyOut))
 		case "upkeep":
 			if err := upkeepPass(ctx, io.Discard, upkeepOptions{scheduled: true}, upkeepTargets()); err != nil {
-				fmt.Fprintln(errW, err)
+				fmt.Fprintln(dutyOut, err)
 				return 1
 			}
 			return 0
 		case "triage":
-			return stewardTriage(ctx, errW)
+			return stewardTriage(ctx, dutyOut)
 		case "supervise":
-			return stewardSupervise(ctx, errW)
+			return stewardSupervise(ctx, dutyOut)
 		case "genie":
-			return stewardGenie(ctx, errW)
+			return stewardGenie(ctx, dutyOut)
 		default:
 			return executeStewardDuty(ctx, duty)
 		}
 	})
+	schedule.output = dutyOut.take
 	owner := meet.HostHuman()
 	var lastDigestError string
 	tick := time.NewTicker(stewardDutyPoll)
@@ -248,4 +272,50 @@ func runStewardCommand(ctx context.Context, output io.Writer, env []string, args
 	defer contain.finish()
 	_ = cmd.Wait()
 	return cmd.ProcessState.ExitCode()
+}
+
+// dutyOutputTail passes a duty's diagnostics through to the session log and
+// keeps the last dutyOutputLimit bytes for the duty journal.
+type dutyOutputTail struct {
+	w   io.Writer
+	mu  sync.Mutex
+	buf []byte
+}
+
+const dutyOutputLimit = 2048
+
+func (t *dutyOutputTail) Write(p []byte) (int, error) {
+	t.mu.Lock()
+	t.buf = append(t.buf, p...)
+	if over := len(t.buf) - dutyOutputLimit; over > 0 {
+		t.buf = append(t.buf[:0], t.buf[over:]...)
+	}
+	t.mu.Unlock()
+	return t.w.Write(p)
+}
+
+func (t *dutyOutputTail) take() string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	text := strings.TrimSpace(string(t.buf))
+	t.buf = t.buf[:0]
+	return text
+}
+
+// withDutyErrors adds each latest run's journaled error text.
+func withDutyErrors(dir string, last []steward.DutyRun) []stewardDutyRun {
+	errText := map[string]string{}
+	if data, err := os.ReadFile(filepath.Join(dir, "duty-runs.jsonl")); err == nil {
+		for _, line := range strings.Split(string(data), "\n") {
+			var r stewardDutyRun
+			if json.Unmarshal([]byte(line), &r) == nil {
+				errText[r.Name+"\x00"+r.FinishedAt.String()] = r.Error
+			}
+		}
+	}
+	runs := make([]stewardDutyRun, len(last))
+	for i, r := range last {
+		runs[i] = stewardDutyRun{DutyRun: r, Error: errText[r.Name+"\x00"+r.FinishedAt.String()]}
+	}
+	return runs
 }

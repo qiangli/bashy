@@ -352,3 +352,39 @@ func TestStewardAppPreflightBeforeClaim(t *testing.T) {
 		t.Fatalf("status: %+v outcome: %+v", s, s.StartOutcome)
 	}
 }
+
+// S885.1 (5), todo 718b23daca4d: a live seat held under the caller's episode
+// but by another agent is not reused for --agent, and the printed commands
+// seat the named agent rather than whoever runs them.
+func TestStewardStartRefusesSeatHeldByAnotherAgent(t *testing.T) {
+	isolatedStewardFleet(t)
+	hermeticStewardEnv(t)
+	privateStewardRegistry(t)
+	t.Setenv(steward.EpochEnv, "")
+	st, err := openHostStewardStore(steward.WithVerifier(stewardAppVerifier{typed: "0"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	caller := steward.Self()
+	caller.Name = "caller-agent"
+	g, err := st.Authorize(t.Context(), steward.GrantRequest{Action: steward.ActionClaim, Grantee: caller, Actor: "operator", Reason: "seat", Attended: true}, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = st.Claim(t.Context(), caller, steward.SeatRequest{GrantID: g.ID, Attended: true, Intent: "seat"}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	var msg bytes.Buffer
+	_, err = acquireStewardSeat(&msg, "codex")
+	if err == nil {
+		t.Fatal("start reused a seat held by caller-agent for codex")
+	}
+	if !strings.Contains(msg.String(), "held by caller-agent, not by codex") ||
+		!strings.Contains(err.Error(), "BASHY_AGENT='codex' bashy steward authorize --action takeover") ||
+		!strings.Contains(err.Error(), "BASHY_AGENT='codex' bashy steward takeover") {
+		t.Fatalf("message %q, error %v", msg.String(), err)
+	}
+	if epoch, err := acquireStewardSeat(io.Discard, "caller-agent"); err != nil || epoch == 0 {
+		t.Fatalf("holder's own start: epoch %d, %v", epoch, err)
+	}
+}

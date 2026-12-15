@@ -180,6 +180,11 @@ var (
 	selectHostStewardAgent   = selectStewardAgent
 	spawnStewardChild        = spawnStewardSupervisor
 	acquireHostStewardSeat   = acquireStewardSeat
+	// The Steward app claims as its own process before start runs; it keeps
+	// the earlier reuse rule (see the S885.1 follow-up).
+	acquireAppStewardSeat = func(errW io.Writer, agent string) (uint64, error) {
+		return acquireStewardSeatFor(errW, agent, false)
+	}
 	heartbeatHostStewardSeat = stewardHeartbeat
 	releaseHostStewardSeat   = stewardRelease
 )
@@ -320,7 +325,11 @@ func startStewardSession(ctx context.Context, out, errW io.Writer, opt stewardSt
 				return err
 			}
 		}
-		epoch, err := acquireHostStewardSeat(errW, sel.Chosen.Name)
+		acquire := acquireHostStewardSeat
+		if opt.appClaim != nil {
+			acquire = acquireAppStewardSeat
+		}
+		epoch, err := acquire(errW, sel.Chosen.Name)
 		if err != nil {
 			return err
 		}
@@ -681,6 +690,13 @@ func stopStewardSession(errW io.Writer, sess *stewardSession, timeout time.Durat
 // to withhold. What it does add is picking the RIGHT one of claim/takeover from
 // the seat state, so nobody has to know which situation they are in.
 func acquireStewardSeat(errW io.Writer, agent string) (uint64, error) {
+	return acquireStewardSeatFor(errW, agent, true)
+}
+
+// acquireStewardSeatFor with holderIsAgent reuses a tenure only when its
+// holder is the agent being started. A supervisor run under another holder's
+// tenure has every director pass refused (S885.1, todo 718b23daca4d).
+func acquireStewardSeatFor(errW io.Writer, agent string, holderIsAgent bool) (uint64, error) {
 	st, err := openHostStewardStore()
 	if err != nil {
 		return 0, err
@@ -690,13 +706,21 @@ func acquireStewardSeat(errW io.Writer, agent string) (uint64, error) {
 		return 0, err
 	}
 
-	if steward.SeatKept(st.Dir(), view) {
+	holder := view.Authority.Holder
+	mismatch := holderIsAgent && !view.Authority.Vacant && stewardHolderInstance(holder) == "" &&
+		!strings.EqualFold(strings.TrimSpace(holder.Name), strings.TrimSpace(agent))
+	// A seat kept for restart is reused by the agent it was kept for.
+	if steward.SeatKept(st.Dir(), view) && (!holderIsAgent || keptStewardSeatAgent(st.Dir(), agent)) {
 		return view.Authority.Epoch, steward.ExportEpoch(view.Authority.Epoch)
+	}
+	if mismatch {
+		fmt.Fprintf(errW, "steward: epoch %d is held by %s, not by %s; a supervisor for %s cannot run under that tenure.\n",
+			view.Authority.Epoch, strings.TrimSpace(holder.Name), agent, agent)
 	}
 	// Already ours and alive? Reuse the tenure. A restart of the agent is not a
 	// change of authority, and re-acquiring would burn an epoch for nothing.
 	self := steward.Self()
-	if !view.Authority.Vacant && view.Authority.Holder.Episode == self.Episode && view.Liveness == steward.LivenessLive {
+	if !mismatch && !view.Authority.Vacant && view.Authority.Holder.Episode == self.Episode && view.Liveness == steward.LivenessLive {
 		fmt.Fprintf(errW, "steward: reusing the seat you already hold (epoch %d)\n", view.Authority.Epoch)
 		if err := steward.ExportEpoch(view.Authority.Epoch); err != nil {
 			return 0, err
@@ -707,7 +731,7 @@ func acquireStewardSeat(errW io.Writer, agent string) (uint64, error) {
 	// A tenure exported into this shell by an earlier `claim --export` is the
 	// operator saying "I already did this". Trust it, but VERIFY it against the
 	// journal rather than believing the environment.
-	if e := steward.EpochFromEnv(); e != 0 && e == view.Authority.Epoch && !view.Authority.Vacant {
+	if e := steward.EpochFromEnv(); !mismatch && e != 0 && e == view.Authority.Epoch && !view.Authority.Vacant {
 		fmt.Fprintf(errW, "steward: using the tenure already exported in this shell (epoch %d)\n", e)
 		return e, nil
 	}
@@ -721,11 +745,20 @@ func acquireStewardSeat(errW io.Writer, agent string) (uint64, error) {
 	if view.Authority.Vacant || view.Claimable {
 		action = steward.ActionClaim
 	}
+	// BASHY_AGENT makes the grant and the seat name the agent being started,
+	// not whoever runs these lines.
 	return 0, fmt.Errorf("run these two, then `steward start` again:\n"+
-		"  grant=$(bashy steward authorize --action %s --actor \"$USER\" --reason \"running a steward\" --json | jq -r .id)\n"+
-		"  eval \"$(bashy steward %s --grant \"$grant\" --intent \"background steward: %s\" --export)\"\n\n"+
+		"  grant=$(BASHY_AGENT=%s bashy steward authorize --action %s --actor \"$USER\" --reason \"running a steward\" --json | jq -r .id)\n"+
+		"  eval \"$(BASHY_AGENT=%s bashy steward %s --grant \"$grant\" --intent \"background steward: %s\" --export)\"\n\n"+
 		"Or start without accountability (a scratch session; nothing it claims is recorded): `steward start --no-seat`",
-		action, action, agent)
+		shellQuote(agent), action, shellQuote(agent), action, agent)
+}
+
+// keptStewardSeatAgent reports whether kept-seat.json was kept for agent.
+func keptStewardSeatAgent(dir, agent string) bool {
+	var k keptStewardSeat
+	data, err := os.ReadFile(filepath.Join(dir, "kept-seat.json"))
+	return err == nil && json.Unmarshal(data, &k) == nil && strings.EqualFold(strings.TrimSpace(k.Agent), strings.TrimSpace(agent))
 }
 
 func printSeatLine(out io.Writer) error {

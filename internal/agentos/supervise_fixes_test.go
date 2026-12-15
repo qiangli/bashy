@@ -2,6 +2,7 @@ package agentos
 
 import (
 	"context"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -122,7 +123,7 @@ func TestSuperviseFindingSandbox(t *testing.T) {
 	p := sandboxPool(t)
 	open := func(context.Context) (*agentpool.Pool, error) { return p, nil }
 	starts := 0
-	d := superviseDeps{board: supervisionBoard, policy: ask.SupervisionGate, pool: open, steer: func(seat, msg string) error {
+	d := superviseDeps{board: func(ctx context.Context) ([]supervision, error) { return supervisionBoard(ctx, io.Discard) }, policy: ask.SupervisionGate, pool: open, steer: func(seat, msg string) error {
 		if !strings.Contains(msg, "todo:"+good) {
 			t.Fatalf("unexpected start %s", msg)
 		}

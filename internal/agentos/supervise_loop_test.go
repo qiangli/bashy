@@ -11,6 +11,7 @@ import (
 	"github.com/qiangli/yoke/pkg/shape/state"
 	"github.com/qiangli/yoke/pkg/todo"
 	"github.com/qiangli/yoke/pkg/weave"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -90,7 +91,7 @@ func TestSuperviseSandbox(t *testing.T) {
 		t.Fatal(err)
 	}
 	must("track", "1")
-	items, err := supervisionBoard(t.Context())
+	items, err := supervisionBoard(t.Context(), io.Discard)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -111,7 +112,7 @@ func TestSuperviseSandbox(t *testing.T) {
 		t.Fatal(err)
 	}
 	var prompts []string
-	d := superviseDeps{board: supervisionBoard, policy: ask.SupervisionGate, pool: open, steer: func(id, text string) error { prompts = append(prompts, text); return nil }}
+	d := superviseDeps{board: func(ctx context.Context) ([]supervision, error) { return supervisionBoard(ctx, io.Discard) }, policy: ask.SupervisionGate, pool: open, steer: func(id, text string) error { prompts = append(prompts, text); return nil }}
 	var mailbox []string
 	d.owner = "owner@example.invalid"
 	attempts := 0

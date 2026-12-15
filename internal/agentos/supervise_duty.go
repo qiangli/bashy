@@ -33,15 +33,21 @@ type supervision struct {
 	linked      bool
 }
 
-func supervisionBoard(ctx context.Context) ([]supervision, error) {
+func supervisionBoard(ctx context.Context, w io.Writer) ([]supervision, error) {
 	var b board.Board
-	for _, source := range []board.Source{board.NewSprintSource(), board.NewTodoSource()} {
-		if err := source.Load(ctx, &b, board.Options{All: true}); err != nil {
-			return nil, err
-		}
+	if err := board.NewSprintSource().Load(ctx, &b, board.Options{All: true}); err != nil {
+		return nil, err
+	}
+	// The todo source reads every store it can reach and then names the rest,
+	// such as other owners' personal lists that `todo --user` cannot address.
+	// Supervise the rows it read; a partial read is a warning, not a failure.
+	if err := supervisionTodoSource().Load(ctx, &b, board.Options{All: true}); err != nil {
+		fmt.Fprintln(w, "steward supervise: warning:", err)
 	}
 	return supervisionItems(&b), nil
 }
+
+var supervisionTodoSource = board.NewTodoSource
 
 func supervisionItems(b *board.Board) []supervision {
 	var items []supervision
@@ -80,7 +86,8 @@ type superviseDeps struct {
 }
 
 func stewardSupervise(ctx context.Context, w io.Writer) int {
-	err := superviseTick(ctx, src.Home(), superviseDeps{owner: fleet.PairedOwnerEmail(), mail: mailSupervisorReport, board: supervisionBoard, policy: ask.SupervisionGate, pool: resources.OpenAgentPool, steer: func(id, text string) error { _, err := chat.Steer(id, "steward", text); return err }})
+	boardFn := func(ctx context.Context) ([]supervision, error) { return supervisionBoard(ctx, w) }
+	err := superviseTick(ctx, src.Home(), superviseDeps{owner: fleet.PairedOwnerEmail(), mail: mailSupervisorReport, board: boardFn, policy: ask.SupervisionGate, pool: resources.OpenAgentPool, steer: func(id, text string) error { _, err := chat.Steer(id, "steward", text); return err }})
 	if err != nil {
 		fmt.Fprintln(w, "steward supervise:", err)
 		return 1
