@@ -1,0 +1,236 @@
+#!/usr/bin/env -S bashy --bashsharp
+
+~~~skill as guide
+---
+name: gpu-box
+description: "Rent one NVIDIA GPU machine for a job and give it back: start it with a spend cap, run a job script detached, wait for it, fetch the results, delete the machine. For work a local machine cannot do, such as open-source video, voice and music models. Uses the registered `brev` tool; nothing of it is bundled."
+metadata:
+  requires: "has=bashy"
+---
+# gpu-box — a rented GPU for one job
+
+Local machines without a 24 GB NVIDIA card cannot run the open video models.
+gpu-box rents one machine by the hour, runs a job and deletes the machine.
+Every verb is one command and prints what to run next.
+
+- `gpu-box doctor [--json]` checks the `brev` tool is registered and signed
+  in, and lists machines that are still running.
+- `gpu-box up NAME --max-hours N [--min-vram 24] [--types A,B]` starts the
+  cheapest machine type that fits. `--max-hours` is required: it is the
+  lifetime after which `status` and `doctor` report the machine overdue.
+- `gpu-box run [--force] NAME JOB [ARG...]` copies `jobs/JOB.sh` (or a path to
+  a script) to the machine and starts it detached. It returns at once, and
+  refuses while an earlier run of the same job has not ended.
+- `gpu-box wait NAME JOB [--timeout SECONDS]` waits for the job to end and
+  prints the end of its log. Exit 0 done, 1 the job failed, 3 still running.
+- `gpu-box put NAME LOCAL REMOTE` and `gpu-box fetch NAME REMOTE LOCAL` copy
+  one file. A REMOTE that starts with `~/` is under the machine's home.
+- `gpu-box down NAME` deletes the machine and checks that it is gone.
+- `gpu-box status [--json]` lists machines started here with their age and
+  limit. Exit 3 when one is past its limit.
+
+Jobs shipped here (each header says what it needs and where the output is):
+`wan-chain` (three chained clips from a still), `mova-talk` (a talking clip
+with voice and scene sound), `music-bed` (an instrumental track).
+
+One-time setup, by the person: `bashy commands add brev …` from the README,
+then `bashy brev login` (password and authenticator code).
+Exit codes: 0 ok, 1 failed, 2 usage, 3 still running or overdue, 4 the tool
+is missing or signed out.
+~~~
+
+set -u
+export BASHY_HINTS=off
+PROG=gpu-box
+BREV=${GPU_BOX_BREV:-bashy brev}
+HERE=$(cd "$(dirname "$0")" && pwd)
+STATE=${GPU_BOX_STATE:-${BASHY_HOME:-$HOME/.bashy}/gpu-box}
+
+usage() {
+    cat >&2 <<EOF
+Usage: bashy $PROG doctor|status [--json]
+       bashy $PROG up NAME --max-hours N [--min-vram 24] [--types A,B]
+       bashy $PROG run [--force] NAME JOB [ARG...]
+       bashy $PROG wait NAME JOB [--timeout SECONDS]
+       bashy $PROG put NAME LOCAL REMOTE | fetch NAME REMOTE LOCAL
+       bashy $PROG down NAME
+EOF
+    exit 2
+}
+die() { echo "$PROG: $1" >&2; exit "${2:-1}"; }
+brev() { $BREV "$@" </dev/null; }
+
+need_tool() {
+    brev --version >/dev/null 2>&1 || die "the brev tool is not registered; fix: register it with the 'bashy commands add brev' line in $HERE/README.md" 4
+    brev org ls >/dev/null 2>&1 || die "brev is signed out; fix: bashy brev login (the person enters the password and the authenticator code)" 4
+}
+
+# Run a command on the machine; print only its output lines.
+remote() { # NAME COMMAND
+    brev exec "$1" "$2" 2>&1 | grep -v -e 'waiting for SSH' -e '^Connection failed' -e "^$1\$" -e '^[[:space:]]*$'
+}
+remote_home() { remote "$1" 'echo "HOME=$HOME"' | sed -n 's/^HOME=//p' | tail -n 1; }
+expand_remote() { # NAME PATH : ~/x -> /home/user/x (the user differs by provider)
+    case $2 in '~/'*) printf '%s/%s\n' "$(remote_home "$1")" "${2#\~/}" ;; *) printf '%s\n' "$2" ;; esac
+}
+# Machines as "NAME STATUS" lines: only the rows under the listing's header.
+machines() { brev ls 2>/dev/null | awk '$1 == "NAME" {h=1; next} h && NF >= 2 {print $1 " " $2}'; }
+running() { machines | cut -d' ' -f1 | grep -qx "$1"; }
+job_name() { local b; b=$(basename "$1"); printf '%s\n' "${b%.sh}"; }
+
+cmd_doctor() {
+    local json=0; [ "${1:-}" = --json ] && json=1
+    need_tool
+    local list; list=$(machines)
+    if [ "$json" = 1 ]; then
+        printf '{"tool":"ok","signed_in":true,"machines":['
+        local first=1 n s
+        while read -r n s; do [ -n "$n" ] || continue; [ $first = 1 ] || printf ','; first=0; printf '{"name":"%s","status":"%s"}' "$n" "$s"; done <<<"$list"
+        printf ']}\n'
+    else
+        echo "$PROG: brev is registered and signed in"
+        if [ -n "$list" ]; then echo "$PROG: machines running (each costs by the hour):"; echo "$list" | sed 's/^/  /'; echo "  give one back with: bashy $PROG down NAME"
+        else echo "$PROG: no machines running"; fi
+    fi
+    cmd_status --quiet
+}
+
+cmd_up() {
+    local name=${1:-}; [ -n "$name" ] || usage; shift
+    local hours= vram=24 types=
+    while [ $# -gt 0 ]; do
+        case $1 in
+            --max-hours) hours=${2:-}; shift 2 ;;
+            --min-vram) vram=${2:-}; shift 2 ;;
+            --types) types=${2:-}; shift 2 ;;
+            *) usage ;;
+        esac
+    done
+    case $hours in '' | *[!0-9]*) die "up needs a lifetime; fix: bashy $PROG up $name --max-hours 2" 2 ;; esac
+    need_tool
+    running "$name" && die "a machine named $name is already running; fix: bashy $PROG down $name, or pick another name" 1
+    mkdir -p "$STATE"
+    if [ -z "$types" ]; then
+        # the three cheapest types that fit, as a fallback chain
+        types=$(brev search gpu --min-vram "$vram" --sort price 2>/dev/null | awk 'NR>1 && $1 != "" {print $1}' | head -n 3 | paste -sd, -)
+        [ -n "$types" ] || die "no machine type with $vram GB of GPU memory is on offer; fix: bashy brev search gpu --min-vram $vram" 1
+    fi
+    echo "$PROG: starting $name (types $types, limit ${hours}h)" >&2
+    brev create "$name" --type "$types" --jupyter=false --timeout 900 >&2 || die "could not start $name; fix: bashy brev search gpu --min-vram $vram, then pass --types" 1
+    printf '%s %s %s\n' "$(date +%s)" "$hours" "$types" >"$STATE/$name"
+    # create can return while the machine is still deploying: it is up only
+    # when it answers a command.
+    local n=0
+    until [ -n "$(remote_home "$name")" ]; do
+        n=$((n + 1))
+        [ $n -lt 20 ] || die "$name was created but does not answer after $n tries (status: $(machines | awk -v n="$name" '$1 == n {print $2}')); it is being charged; fix: bashy $PROG down $name, then bashy $PROG up $name --max-hours $hours --types ANOTHER_TYPE" 1
+    done
+    echo "$PROG: $name is up; next: bashy $PROG run $name JOB, and when done: bashy $PROG down $name"
+}
+
+cmd_run() {
+    local force=0; [ "${1:-}" = --force ] && { force=1; shift; }
+    local name=${1:-} job=${2:-}; [ -n "$name" ] && [ -n "$job" ] || usage; shift 2
+    local script=$job; [ -f "$script" ] || script=$HERE/jobs/$job.sh
+    [ -f "$script" ] || die "no job $job; fix: pass a script path or one of: $(ls "$HERE/jobs" | sed 's/\.sh$//' | paste -sd' ' -)" 2
+    need_tool
+    local j home tmp; j=$(job_name "$script"); home=$(remote_home "$name")
+    [ -n "$home" ] || die "cannot reach $name; fix: bashy $PROG doctor" 1
+    # One run of a job at a time: a second start would share its work files
+    # and the GPU with the first.
+    if [ "$force" = 0 ] && [ "$(remote "$name" "[ -f $home/gpu-box/$j.launch.sh ] && [ ! -f $home/gpu-box/$j.exit ] && echo BUSY")" = BUSY ]; then
+        die "$j is still running on $name; fix: bashy $PROG wait $name $j; if that run is dead: bashy $PROG run --force $name $j ..." 3
+    fi
+    # The arguments travel in a small launcher file, quoted once here, so no
+    # quoting is lost on the way through the remote shell.
+    tmp=$(mktemp -d) || die "mktemp failed"
+    {
+        printf '#!/usr/bin/env bash\n'
+        printf 'bash %q' "$home/gpu-box/$j.sh"; local a; for a in "$@"; do printf ' %q' "$a"; done
+        printf ' > %q 2>&1\n' "$home/gpu-box/$j.log"
+        printf 'echo "$?" > %q\n' "$home/gpu-box/$j.exit"
+    } >"$tmp/$j.launch.sh"
+    remote "$name" "mkdir -p $home/gpu-box && rm -f $home/gpu-box/$j.exit" >/dev/null
+    brev copy "$script" "$name:$home/gpu-box/$j.sh" >/dev/null 2>&1 || die "could not copy the job to $name" 1
+    brev copy "$tmp/$j.launch.sh" "$name:$home/gpu-box/$j.launch.sh" >/dev/null 2>&1 || die "could not copy the launcher to $name" 1
+    rm -rf "$tmp"
+    remote "$name" "nohup bash $home/gpu-box/$j.launch.sh >/dev/null 2>&1 &" >/dev/null
+    echo "$PROG: $j started on $name; next: bashy $PROG wait $name $j"
+}
+
+cmd_wait() {
+    local name=${1:-} job=${2:-}; [ -n "$name" ] && [ -n "$job" ] || usage; shift 2
+    local timeout=540
+    [ "${1:-}" = --timeout ] && timeout=${2:-540}
+    need_tool
+    local j home out code; j=$(job_name "$job"); home=$(remote_home "$name")
+    [ -n "$home" ] || die "cannot reach $name; fix: bashy $PROG doctor" 1
+    # The loop runs on the machine and tests a file, never a process name: a
+    # process pattern would match this command's own shell.
+    out=$(remote "$name" "n=0; while [ ! -f $home/gpu-box/$j.exit ] && [ \$n -lt $((timeout / 5)) ]; do sleep 5; n=\$((n+1)); done; tail -n 12 $home/gpu-box/$j.log 2>/dev/null | cut -c1-240; if [ -f $home/gpu-box/$j.exit ]; then echo GPUBOX_EXIT=\$(cat $home/gpu-box/$j.exit); else echo GPUBOX_EXIT=running; fi")
+    code=$(printf '%s\n' "$out" | sed -n 's/^GPUBOX_EXIT=//p' | tail -n 1)
+    printf '%s\n' "$out" | grep -v '^GPUBOX_EXIT=' | tr '\r' '\n' | tail -n 12
+    case $code in
+        0) echo "$PROG: $j finished; next: bashy $PROG fetch $name REMOTE LOCAL, then bashy $PROG down $name" ;;
+        running | '') echo "$PROG: $j is still running; next: bashy $PROG wait $name $j" >&2; exit 3 ;;
+        *) echo "$PROG: $j failed with exit $code; the log is $home/gpu-box/$j.log on $name; the machine is still running: bashy $PROG down $name" >&2; exit 1 ;;
+    esac
+}
+
+cmd_copy() { # put|fetch NAME A B
+    local dir=$1 name=${2:-} a=${3:-} b=${4:-}; [ -n "$name" ] && [ -n "$a" ] && [ -n "$b" ] || usage
+    need_tool
+    if [ "$dir" = put ]; then
+        [ -f "$a" ] || die "no such file: $a" 2
+        brev copy "$a" "$name:$(expand_remote "$name" "$b")" >/dev/null 2>&1 || die "could not copy $a to $name:$b" 1
+    else
+        brev copy "$name:$(expand_remote "$name" "$a")" "$b" >/dev/null 2>&1 || die "could not copy $name:$a; fix: check the path with bashy brev exec $name 'ls -la $a'" 1
+        [ -s "$b" ] || die "$b arrived empty" 1
+    fi
+    echo "$PROG: copied $a -> $b"
+}
+
+cmd_down() {
+    local name=${1:-}; [ -n "$name" ] || usage
+    need_tool
+    brev delete "$name" >/dev/null 2>&1
+    local n=0
+    while running "$name"; do
+        # each listing takes a few seconds; that is the wait between checks
+        n=$((n + 1)); [ $n -lt 40 ] || die "$name is still listed after $n checks; fix: bashy brev ls, then bashy brev delete $name" 1
+    done
+    rm -f "$STATE/$name"
+    echo "$PROG: $name is deleted"
+}
+
+cmd_status() {
+    local json=0 quiet=0 overdue=0 now f name start hours types age
+    case ${1:-} in --json) json=1 ;; --quiet) quiet=1 ;; esac
+    now=$(date +%s); [ "$json" = 1 ] && printf '['
+    local first=1
+    for f in "$STATE"/*; do
+        [ -f "$f" ] || continue
+        name=$(basename "$f"); read -r start hours types <"$f"
+        age=$(((now - start) / 60))
+        local late=false; [ "$age" -ge $((hours * 60)) ] && { late=true; overdue=1; }
+        if [ "$json" = 1 ]; then
+            [ $first = 1 ] || printf ','; first=0
+            printf '{"name":"%s","age_min":%s,"limit_hours":%s,"overdue":%s}' "$name" "$age" "$hours" "$late"
+        elif [ "$quiet" = 0 ] || [ "$late" = true ]; then
+            echo "$PROG: $name up ${age} min of ${hours}h$([ "$late" = true ] && echo ' — OVERDUE; fix: bashy '"$PROG"' down '"$name")"
+        fi
+    done
+    [ "$json" = 1 ] && printf ']\n'
+    [ "$overdue" = 0 ] || exit 3
+}
+
+case ${1:-} in
+    doctor) shift; cmd_doctor "$@" ;;
+    up) shift; cmd_up "$@" ;;
+    run) shift; cmd_run "$@" ;;
+    wait) shift; cmd_wait "$@" ;;
+    put | fetch) cmd_copy "$@" ;;
+    down) shift; cmd_down "$@" ;;
+    status) shift; cmd_status "$@" ;;
+    *) usage ;;
+esac

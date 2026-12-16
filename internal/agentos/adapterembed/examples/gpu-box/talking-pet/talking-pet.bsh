@@ -1,0 +1,151 @@
+#!/usr/bin/env -S bashy --bashsharp
+
+~~~skill as guide
+---
+name: talking-pet
+description: "A short video from a few photos of a pet (or anything): the subject is cut out onto generated backgrounds, says one line in the speaker's own cloned voice, then sings a generated song. Runs the gpu-box jobs in order on one rented machine, then assembles the video locally. Open models only."
+metadata:
+  requires: "has=bashy has=jq has=ffmpeg has=ffprobe"
+---
+# talking-pet — photos in, a talking and singing video out
+
+    bashy examples/gpu-box/talking-pet/talking-pet.bsh make DIR
+    bashy examples/gpu-box/talking-pet/talking-pet.bsh assemble DIR
+
+DIR holds `recipe.yaml` (copy the one beside this script and change the
+words), the photos it names and a short voice sample (`bashy record audio`).
+`make` rents one machine with `gpu-box`, runs every step, fetches the parts
+into DIR/out, deletes the machine and assembles DIR/out/video.mp4.
+`assemble` rebuilds the video from the parts already in DIR/out: changing
+the cut, the zoom or the fade costs nothing.
+
+The recipe must have, in order: one `speak` shot, one `sing` shot, then any
+number of `still` shots. See README.md for the models, the measured times
+and what each step costs.
+~~~
+
+set -u
+export BASHY_HINTS=off
+PROG=talking-pet
+HERE=$(cd "$(dirname "$0")" && pwd)
+GPUBOX=${TALKING_PET_GPUBOX:-bashy $HERE/../gpu-box.bsh}
+NAME=${TALKING_PET_MACHINE:-talking-pet}
+die() { echo "$PROG: $1" >&2; exit "${2:-1}"; }
+
+recipe() { # JQ-FILTER : read the recipe (data in YAML, read as JSON)
+    bashy lens -f yaml -t json "$DIR/recipe.yaml" 2>/dev/null | jq -r "$1"
+}
+box() { $GPUBOX "$@"; }
+job() { # JOB ARG... : start a job and wait until it ends
+    local j=$1 rc
+    box run "$NAME" "$@" || die "could not start $j" 1
+    while :; do
+        box wait "$NAME" "$j" >/dev/null 2>"$DIR/out/$j.err"; rc=$?
+        [ $rc -eq 3 ] && continue
+        [ $rc -eq 0 ] || { cat "$DIR/out/$j.err" >&2; die "$j failed; the machine is still running: $GPUBOX down $NAME" 1; }
+        return 0
+    done
+}
+
+cmd_make() {
+    [ -f "$DIR/recipe.yaml" ] || die "no recipe; fix: cp $HERE/recipe.yaml $DIR/ and edit it" 2
+    mkdir -p "$DIR/out"
+    local n; n=$(recipe '.shots | length')
+    [ "$(recipe '.shots[0].kind')" = speak ] && [ "$(recipe '.shots[1].kind')" = sing ] || die "the recipe needs a speak shot, then a sing shot, then stills" 2
+    local sample; sample=$(recipe '.voice.sample')
+    [ -f "$DIR/$sample" ] || die "no voice sample $DIR/$sample; fix: bashy record audio --out $DIR/$sample --max-seconds 20" 2
+    local size w h; size=$(recipe '.size'); w=${size%x*}; h=${size#*x}
+
+    box up "$NAME" --max-hours "$(recipe '.machine.max_hours')" --min-vram "$(recipe '.machine.min_vram')" || die "could not start a machine" 1
+    local home; home=$(bashy brev exec "$NAME" 'echo HOME=$HOME' 2>/dev/null </dev/null | sed -n 's/^HOME=//p' | tail -n 1)
+    [ -n "$home" ] || die "cannot reach $NAME; fix: $GPUBOX doctor" 1
+    local r=$home/tp i
+
+    # 1. backgrounds, in the order the recipe lists them
+    local -a bgnames bgprompts
+    while IFS=$'\t' read -r k v; do bgnames+=("$k"); bgprompts+=("$v"); done < <(recipe '.backgrounds | to_entries[] | [.key, .value] | @tsv')
+    job make-background "$r/bg" "$w" "$h" "${bgprompts[@]}"
+
+    # 2. each photo's subject onto its background, 3. then what it sits or stands on
+    local -a pairs edits
+    local keep; keep=$(recipe '.keep // ""')
+    for ((i = 0; i < n; i++)); do
+        local photo bg b idx=0
+        photo=$(recipe ".shots[$i].photo"); bg=$(recipe ".shots[$i].background")
+        [ -f "$DIR/$photo" ] || die "no photo $DIR/$photo" 2
+        for b in "${!bgnames[@]}"; do [ "${bgnames[$b]}" = "$bg" ] && idx=$((b + 1)); done
+        [ $idx -gt 0 ] || die "shot $((i + 1)) names background '$bg', which the recipe does not define" 2
+        box put "$NAME" "$DIR/$photo" "$r/in-$((i + 1)).jpg" >/dev/null || die "could not upload $photo" 1
+        pairs+=("$r/in-$((i + 1)).jpg" "$r/bg/bg-$idx.png")
+        edits+=("$r/stills/still-$((i + 1)).png" "$(recipe ".shots[$i].support") $keep")
+    done
+    job still-on-background "$r/stills" "${pairs[@]}"
+    job edit-still "$r/edits" "${edits[@]}"
+
+    # 4. the spoken line in the speaker's voice, 5. the song
+    box put "$NAME" "$DIR/$sample" "$r/voice-sample" >/dev/null || die "could not upload the voice sample" 1
+    job clone-voice "$r/voice-sample" "$r/say.wav" "$(recipe '.voice.line')"
+    job music-bed "$(recipe '.song.seconds')" "$(recipe '.song.style')" "$(recipe '.song.lyrics')"
+    box fetch "$NAME" "$r/say.wav" "$DIR/out/say.wav" >/dev/null && box fetch "$NAME" '~/music/bed.wav' "$DIR/out/song.wav" >/dev/null || die "could not fetch the audio" 1
+    # The sung part is cut here, so the singing clip matches the words.
+    bashy ffmpeg -v error -y -ss "$(recipe '.song.sing_from')" -t "$(recipe '.song.sing_seconds')" -i "$DIR/out/song.wav" "$DIR/out/song-sing.wav" || die "could not cut the sung part" 1
+    box put "$NAME" "$DIR/out/song-sing.wav" "$r/song-sing.wav" >/dev/null || die "could not upload the sung part" 1
+
+    # 6. the two clips that follow the audio (one at a time: they share the GPU)
+    local steps; steps=$(recipe '.steps // 40')
+    job wan-talk "$r/edits/edit-1.png" "$r/say.wav" "$r/shot-1.mp4" "$(recipe '.shots[0].prompt')" "$steps"
+    box fetch "$NAME" "$r/shot-1.mp4" "$DIR/out/shot-1.mp4" >/dev/null || die "could not fetch the speaking clip" 1
+    job wan-talk "$r/edits/edit-2.png" "$r/song-sing.wav" "$r/shot-2.mp4" "$(recipe '.shots[1].prompt')" "$steps"
+    box fetch "$NAME" "$r/shot-2.mp4" "$DIR/out/shot-2.mp4" >/dev/null || die "could not fetch the singing clip" 1
+    for ((i = 2; i < n; i++)); do
+        box fetch "$NAME" "$r/edits/edit-$((i + 1)).png" "$DIR/out/still-$((i + 1)).png" >/dev/null || die "could not fetch still $((i + 1))" 1
+    done
+    box down "$NAME" || die "the machine is still running; fix: $GPUBOX down $NAME" 1
+    cmd_assemble
+}
+
+# Clips are scaled and cropped to one size and rate, stills get a slow zoom,
+# and one audio track carries the spoken line and then the song from where
+# the singing starts, faded out at the end.
+cmd_assemble() {
+    local size w h n i; size=$(recipe '.size'); w=${size%x*}; h=${size#*x}
+    n=$(recipe '.shots | length')
+    local -a in=() ; local filter="" labels="" k=0 stills=0
+    for ((i = 0; i < n; i++)); do
+        local kind; kind=$(recipe ".shots[$i].kind")
+        if [ "$kind" = still ]; then
+            local secs frames; secs=$(recipe ".shots[$i].seconds // 6"); frames=$(awk -v s="$secs" 'BEGIN{printf "%d", s*24}')
+            [ -f "$DIR/out/still-$((i + 1)).png" ] || die "missing $DIR/out/still-$((i + 1)).png; fix: $PROG make $DIR" 1
+            in+=(-loop 1 -t "$secs" -i "$DIR/out/still-$((i + 1)).png")
+            # alternate a push in and a pull back
+            local z="1+0.10*on/$frames"; [ $((stills % 2)) -eq 1 ] && z="1.10-0.10*on/$frames"
+            filter+="[$k:v]scale=$((w * 2)):$((h * 2)),zoompan=z='$z':x='iw/2-(iw/zoom/2)':y='ih*0.55-(ih/zoom*0.55)':d=$frames:s=${w}x$h:fps=24,trim=end_frame=$frames,format=yuv420p,setsar=1[v$k];"
+            stills=$((stills + 1))
+        else
+            [ -f "$DIR/out/shot-$((i + 1)).mp4" ] || die "missing $DIR/out/shot-$((i + 1)).mp4; fix: $PROG make $DIR" 1
+            in+=(-i "$DIR/out/shot-$((i + 1)).mp4")
+            filter+="[$k:v]scale=$w:-2,crop=$w:$h,fps=24,format=yuv420p,setsar=1[v$k];"
+        fi
+        labels+="[v$k]"; k=$((k + 1))
+    done
+    local say song total from tail_len
+    say=$(bashy ffprobe -v error -select_streams v:0 -show_entries stream=duration -of csv=p=0 "$DIR/out/shot-1.mp4")
+    total=$(for ((i = 1; i < n; i++)); do
+        if [ "$(recipe ".shots[$i].kind")" = still ]; then recipe ".shots[$i].seconds // 6"
+        else bashy ffprobe -v error -select_streams v:0 -show_entries stream=duration -of csv=p=0 "$DIR/out/shot-$((i + 1)).mp4"; fi
+    done | awk '{t+=$1} END{printf "%.3f", t}')
+    from=$(recipe '.song.sing_from'); tail_len=$total
+    in+=(-i "$DIR/out/say.wav" -i "$DIR/out/song.wav")
+    filter+="${labels}concat=n=$n:v=1:a=0[v];"
+    filter+="[$k:a]aresample=48000,apad=whole_dur=$say,atrim=0:$say[a1];"
+    filter+="[$((k + 1)):a]aresample=48000,atrim=$from:$(awk -v a="$from" -v b="$tail_len" 'BEGIN{printf "%.3f", a+b}'),asetpts=PTS-STARTPTS,afade=t=out:st=$(awk -v b="$tail_len" 'BEGIN{printf "%.3f", b-1.2}'):d=1.2[a2];"
+    filter+="[a1][a2]concat=n=2:v=0:a=1[a]"
+    bashy ffmpeg -v error -y "${in[@]}" -filter_complex "$filter" -map "[v]" -map "[a]" -c:v libx264 -crf 18 -c:a aac -b:a 192k -shortest "$DIR/out/video.mp4" || die "assembly failed" 1
+    echo "$PROG: $DIR/out/video.mp4 ($(bashy ffprobe -v error -show_entries format=duration -of csv=p=0 "$DIR/out/video.mp4") s)"
+}
+
+DIR=${2:-}
+case ${1:-} in
+    make | assemble) [ -n "$DIR" ] && [ -d "$DIR" ] || die "give the project directory; fix: $PROG $1 DIR" 2; DIR=$(cd "$DIR" && pwd); "cmd_$1" ;;
+    *) echo "Usage: bashy $PROG make DIR | assemble DIR" >&2; exit 2 ;;
+esac

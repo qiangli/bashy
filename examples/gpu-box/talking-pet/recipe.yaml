@@ -1,0 +1,55 @@
+# The recipe that made talking-pet.mp4 on 2026-12-16: four phone photos of a
+# dog, two generated backgrounds, one spoken line in the owner's cloned
+# voice and one sung country song. Change the words; keep the shape.
+title: talking pet
+size: 704x1280            # the picture; the clips are generated smaller and scaled
+machine:
+  min_vram: 80            # wan-talk needs it; every other step fits in 24
+  max_hours: 3
+
+backgrounds:              # generated once, reused by the stills
+  bamboo: "a quiet green bamboo forest, tall bamboo stalks, morning mist"
+  ocean: "a sunny beach with blue ocean waves and a clear sky"
+
+voice:
+  sample: voice-sample.m4a   # 10 to 20 s of the speaker's own voice (bashy record audio)
+  line: "Hello! I am the boss of this couch. I watch the window all day long. Now, let me sing you a song."
+
+song:
+  seconds: 40             # shorter takes stay instrumental
+  style: "classic country song with a clear male lead vocal singing the lyrics from the first second, acoustic guitar, fiddle, steady drums, warm and funny, 110 bpm"
+  lyrics: |
+    [Verse 1]
+    I guard this old sofa from morning till night
+    I bark at the mailman, he gives me a fright
+
+    [Chorus]
+    From the bamboo forest to the ocean foam
+    A bone and my family, that is my sweet home
+  sing_from: 8            # where the singing starts in the take; listen, then set it
+  sing_seconds: 10
+
+steps: 30                 # wan-talk steps per 5 s of audio; 40 is the model's default
+keep: "Keep the dog, its pose, its fur and the background exactly the same."
+
+shots:
+  - photo: photo-1.jpg
+    background: bamboo
+    support: "Add a sturdy bamboo armchair under the dog so the German shepherd is sitting in the armchair on the forest floor."
+    kind: speak           # a clip driven by the spoken line
+    prompt: "A German shepherd dog sits in a bamboo armchair in a green bamboo forest and talks to the camera, its mouth opening and closing with the words, ears twitching, bamboo leaves swaying gently, steady camera."
+  - photo: photo-2.jpg
+    background: ocean
+    support: "Add a red and white striped canvas beach chair under the dog so the German shepherd is sitting in the beach chair on the sand."
+    kind: sing            # a clip driven by the sung part of the song
+    prompt: "A German shepherd dog sits in a striped beach chair on a sunny beach and sings a happy country song to the camera, its mouth opening and closing with every word, head swaying to the music, ocean waves rolling behind, steady camera."
+  - photo: photo-3.jpg
+    background: bamboo
+    support: "Add a large mossy rock under the dog's front paws so the German shepherd stands with its front paws on the rock and its back paws on the ground."
+    kind: still           # the edited still with a slow zoom; costs nothing to generate
+    seconds: 7.5
+  - photo: photo-4.jpg
+    background: ocean
+    support: "Add a big weathered driftwood log on the sand under the dog so the German shepherd stands with its front paws on the log and its back paws on the sand."
+    kind: still
+    seconds: 7.5
