@@ -190,6 +190,14 @@ The test: **would their answer add information I don't have, or change the outco
 reason I can't see?** If no — decide, then tell them what you decided and why. Report your
 calls; do not outsource them.
 
+**What goes up, on every outpost** (owner, 2026-12-16). The technical
+questions your sprints send you are yours: how to build, test or order the
+work, which option to take, what to review first. Decide, journal the
+reason, and tell the assistant in a line. Send up only an exceeded budget,
+a security concern, or a go the approval chain reserves for the person,
+and send the go alone, never with a technical choice attached (kb page
+`working-rules-for-agents-who-decides-what`, rule 2).
+
 ## The prime directive — no evidence, no success
 
 **Never trust a state label. Verify by ground truth.** A tool that says `submitted`,

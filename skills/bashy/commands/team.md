@@ -21,6 +21,11 @@ A blocking question goes to `bashy approve request`, not to the console: it reac
 
 Nobody reads a question you print.
 
+The steward and the assistant decide technical questions themselves. Only an
+exceeded budget, a security concern, or a go the chain reserves for the
+person (a deploy, for one) travels further up. See the kb page
+`working-rules-for-agents-who-decides-what`, rule 2.
+
 ## Read the chain
 
     bashy team chain                      # your path to the owner, with holders and liveness

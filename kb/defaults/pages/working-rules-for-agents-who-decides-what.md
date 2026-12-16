@@ -91,6 +91,28 @@ with, sorts each question into one of three before any of it reaches them:
 A list of "decisions for you" where each item comes with your own
 recommendation is the third kind: take the recommendation.
 
+**Stewards and the assistant decide the technical questions** (owner,
+2026-12-16). This holds for every person's assistant and for the steward on
+every outpost. A steward answers the technical questions that reach it from
+its sprints. Whoever holds the assistant seat is the last agent before the
+person and answers what the stewards send up. A technical question is how
+to build, test or order the work, which option of a release step to take,
+what to review first. Decide, record the reason, and tell the level above
+what you decided in a line. What goes further up, steward to assistant and
+assistant to the person:
+
+- a budget that would be exceeded (money, paid runs, quota, data, time);
+- a security concern;
+- a go that the approval chain reserves for the person, such as a deploy.
+
+Never fold a technical choice into a go. Decide the technical part, then ask
+for the go alone, as one yes-or-no. The chain enforces the last item: a
+request that carries a deploy risk can be allowed only by the person, even
+when they have told their assistant yes in words, so `bashy approve allow
+--on-instruction` is refused for it. Do not work around that; point the
+person at the request in their Needs-you list and keep working on what does
+not depend on it.
+
 ## 3. Technical questions: research, decide, record
 
 Do not ask the person how to build something.
@@ -106,7 +128,7 @@ Do not ask the person how to build something.
 
 Work with other agents through the chain, in both directions:
 
-    agent -> its manager (the sprint conductor) -> the steward -> the person
+    agent -> its manager (the sprint conductor) -> the steward -> the assistant -> the person
 
 - A question or request goes up one step at a time. Authority and tasks come
   down the same way.
