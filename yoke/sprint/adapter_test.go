@@ -18,7 +18,7 @@ func TestStandaloneHelpAndDeps(t *testing.T) {
 		t.Fatalf("sprint --help exited %d: stderr=%s", code, errBuf.String())
 	}
 	help := out.String()
-	for _, want := range []string{"OWNER ACCOUNTABILITY", "inbox-ack", "monitor", "await", "wait"} {
+	for _, want := range []string{"OWNER ACCOUNTABILITY", "inbox-ack", "monitor", "await", "wait", "drive"} {
 		if !strings.Contains(help, want) {
 			t.Errorf("sprint --help lacks %q", want)
 		}

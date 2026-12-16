@@ -264,10 +264,18 @@ of unattended agents defaults to optimism. You are the evidence discipline the t
    handover, while unrelated readers cannot drain its cursor. `steward status`
    still reports the seat count.
 
-   Then reconcile: read the journal/board and conductor checkpoints, and check
+   Then reconcile: read the journal/board and conductor checkpoints, check
+   flow throughput with `bashy sprint drive status` (`stories closed per hour`
+   and `oldest unreviewed submission` lead every status report; zero closed
+   stories past the stall threshold while work is open is `STALLED`), and check
    disk, memory, CPU/load and active containers before authorizing new work.
 3. **Partition authority** — decide which projects/workstreams need conductors, which
    bounded issues you will own directly, and ensure those scopes do not overlap.
+   Size each sprint to at most 3–5 small stories (`--max-sprint-stories 5`,
+   `--max-story-points 8`); keep waiting sprints in `backlog` with no conductor
+   seat parked, and drive the active sprint queue within the host's lane limit
+   (`bashy sprint drive queue --lanes N` or `bashy sprint drive <sprint>` per
+   conductor lane).
 4. **Appoint conductors** — qualify the candidate yourself, then give each a goal, authority
    boundary, acceptance criteria, and escalation path. Do not prescribe its worker count or
    select its workers, and do not appoint yourself.
@@ -410,7 +418,9 @@ passed; that is what this rule prevents. The full rule:
 
 `bashy steward` (host seat/journal — `status` · **`claim`** · `reconcile` · `workstream` ·
 `decide` · `record` · `verify` · `checkpoint` · `ping` · `release`; `authorize` +
-`takeover` to fence a live incumbent) · `bashy sprint` (conductor continuity) · `bashy issue`
+`takeover` to fence a live incumbent) · `bashy sprint` (conductor continuity and the
+built-in driver `bashy sprint drive <id>|queue|status`, printing `stories closed per hour`
+and `oldest unreviewed submission`) · `bashy issue`
 (the register) · `bashy weave` (conductor execution, or isolated steward-owned direct work:
 add/split/link/start/status/log/attach/say/gate/judge/pull/salvage/reverify/kill/abandon/prune) · `bashy gate`
 (does it pass) · `bashy judge` (is it good) · `bashy agent` / `bashy whois` (which agent
