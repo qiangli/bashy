@@ -79,6 +79,13 @@ func TestAgentIdentityGateRefusesAnUnnamedSessionOnCoordinationVerbs(t *testing.
 	if _, refused := agentIdentityGate([]string{"claim", "host:x"}, &stderr); !refused {
 		t.Fatal("environment disabled process attribution")
 	}
+	stderr.Reset()
+	if _, refused := agentIdentityGate([]string{"claim", "list"}, &stderr); refused || stderr.Len() != 0 {
+		t.Fatal("off switch blocked anonymous inspection", &stderr)
+	}
+	if _, refused := agentIdentityGate([]string{"mb", "post", "x"}, &stderr); !refused {
+		t.Fatal("off switch allowed anonymous authorship")
+	}
 }
 
 // A self-declared agent name cannot override missing ancestry.

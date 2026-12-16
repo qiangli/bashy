@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"strings"
 
 	"github.com/qiangli/yoke/pkg/bus"
@@ -61,6 +62,12 @@ func agentIdentityGate(argv []string, stderr io.Writer) (code int, refused bool)
 		return 0, false
 	}
 	if !agentIDRequiredVerbs[argv[0]] || asksForHelp(argv[1:]) {
+		return 0, false
+	}
+	// The legacy opt-out permits anonymous inspection. Still resolve the
+	// caller above, and never let the switch authorize a claim or a post.
+	if len(argv) == 2 && argv[0] == "claim" && argv[1] == "list" &&
+		strings.EqualFold(strings.TrimSpace(os.Getenv(bus.AdHocIdentityEnv)), "off") {
 		return 0, false
 	}
 	fmt.Fprintf(stderr, "bashy %s: %v\n%s\n", argv[0], err, bus.AgentIDGuidance())
