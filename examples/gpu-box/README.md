@@ -155,6 +155,21 @@ started together fail on the package manager's lock.
 ## Not done here
 
 - No fixture tests yet (a fake `brev` on PATH per verb).
+- Two jobs are committed in a form that has not run. `wan-chain` is a
+  rewrite of the script that ran (one entry point, a still as argument, a
+  fixed contact sheet and seam check); `mova-talk` folds in steps that were
+  done by hand (the large-disk download, two package fixes). Run each once
+  on a rented machine before relying on it.
+- `swap-background`'s last fix (no `-shortest`) was applied by hand to the
+  finished frames; the job was not re-run with it.
+- There is no assembly job. The finished videos were joined by hand with
+  ffmpeg: scale and crop each clip to one size and rate, a slow zoom on
+  stills (`zoompan`), speech then song on one audio track, a fade at the end.
+- Not exercised in `gpu-box.bsh`: the overdue exit of `status`, `run
+  --force`, and clean-up after a start that fails at the provider.
+- Everything ran at the slowest settings (40 or 50 steps). Faster settings
+  are unmeasured. Motion and lip sync were judged from still frames and
+  transcripts, not by watching.
 - A machine can stay in `DEPLOYING` for half an hour or fail to provision
   (three of eight starts on 2026-12-16). A failed machine stays listed:
   `bashy brev delete NAME`, then `up` under another name with other types.
