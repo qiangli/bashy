@@ -1,7 +1,7 @@
 #!/usr/bin/env -S bashy --bashsharp
 # sprint-drive: drive a sprint from backlog to done over the existing sprint
-# verbs (start/take, next, directive, assign, await, monitor, grade, review,
-# judge, review-result, reject, merge, accept, mod sync, end).
+# verbs (start/take, next, prepare, directive, assign, await, monitor, grade,
+# review, reject, merge, accept, mod sync, end).
 #
 #   bashy sprint drive <sprint> [flags]
 #   bashy sprint drive status [<sprint>] [--stall-after DUR] [--json]
@@ -10,7 +10,7 @@
 ~~~skill as guide
 ---
 name: sprint-drive
-description: Drive a sprint from backlog to done over existing bashy sprint, weave, judge and mod verbs with no question between steps — templated worker brief, 5-minute claim and changed-file check with nudge/step-in/replace ladder, touched-package tests, cross-vendor time-limited review, merge + pin sync + push, rework once then worker replacement, resumable state from the sprint card, and sprint acceptance at close. Also drives a steward's sprint queue within flow settings F1-F6 and prints stories closed per hour and oldest unreviewed submission.
+description: Drive a sprint from backlog to done over existing bashy sprint, weave and mod verbs with no question between steps — per-story prepare gate, templated worker brief, 5-minute claim and changed-file check with nudge/step-in/replace ladder, touched-package tests, cross-vendor time-limited review where the driver waits for the reviewer's own recorded verdict, merge + pin sync + push, rework once then worker replacement, resumable state from the sprint card, and sprint acceptance at close. Also drives a steward's sprint queue within flow settings F1-F6 and prints stories closed per hour and oldest unreviewed submission.
 metadata:
   requires: "has=bashy"
 ---
@@ -30,11 +30,16 @@ bashy sprint drive queue [--owner AGENT] [--lanes N] [--repo DIR]
    or resumes an active card (`bashy sprint take` / `checkpoint`), reading all
    prior progress from the card and repository — no extra store is created.
 2. **Dispatch one worker**: picks the highest-priority runnable story
-   (`bashy sprint next`), renders a templated brief (goal, acceptance, what
+   (`bashy sprint next`); for a fresh dispatch (no active run to resume) runs
+   the prepare verb when the story is still unprepared (`todo`, `blocked`,
+   or stale/current `ready`) exactly as the ready gate's refusal renders it
+   (`bashy todo --base-dir <repo> prepare <id>`, acting as the driver owner),
+   and reports + skips stories that cannot be prepared (or are past
+   preparation with no run to resume); then renders a templated brief (goal, acceptance, what
    exists, what not to touch, decisions for foreseeable outcomes — shapeable via
    `--brief-template` or `BASHY_SPRINT_BRIEF_TEMPLATE`), attaches it via
    `bashy sprint directive`, and launches one worker in its own isolated weave
-   workspace and branch (`bashy sprint assign`).
+   workspace and branch (`bashy sprint assign`, never with `--unprepared`).
 3. **5-minute progress check**: waits with `bashy sprint await` up to
    `--check-after` (default `5m`) and checks that the story is claimed and at
    least one file changed in the workspace. Otherwise walks the stall ladder:
@@ -43,19 +48,24 @@ bashy sprint drive queue [--owner AGENT] [--lanes N] [--repo DIR]
    `sprint assign --exclude-agent`).
 4. **Test and cross-vendor review on submit**: computes touched packages from
    the branch diff, runs their tests on an allowed machine (`bashy sprint grade`,
-   honoring `BASHY_FLOW_ALLOW_TESTS`, `--test-host`, and `--lane`), selects the
-   first ready reviewer from a vendor other than the author's
-   (`bashy sprint review --exclude-tool`), and runs a time-limited review
-   (`bashy judge --timeout`).
+   honoring `BASHY_FLOW_ALLOW_TESTS`, `--test-host`, and `--lane`), dispatches
+   the first ready reviewer from a vendor other than the author's
+   (`bashy sprint review --exclude-tool`), then waits in `bashy sprint await`
+   slices bounded by `--review-timeout` for the reviewer's OWN recorded verdict
+   (a `Kind=review` thread entry with that StoryID and a set Review.Verdict —
+   the driver never records a verdict itself). The review invocation text tells
+   the reviewer to record it with
+   `bashy sprint review-result <sprint> --story <id> --verdict ...`.
 5. **Merge or rework**:
-   - **Approve**: records `sprint review-result --verdict approve`, merges the
-     graded branch (`bashy sprint merge`), closes the story and reclaims its
-     workspace (`bashy sprint accept`), syncs named consumer pins
-     (`bashy mod sync`), and pushes.
-   - **Changes requested** (or red touched-package tests): records
-     `review-result` + `bashy sprint reject`, sends back **once** to the same
-     worker on its preserved workspace (`weave say` + `weave start --resume`),
-     and on a second rejection replaces with a **different** worker.
+   - **Approve**: merges the graded branch (`bashy sprint merge`), closes the
+     story and reclaims its workspace (`bashy sprint accept`), syncs named
+     consumer pins (`bashy mod sync`), and pushes.
+   - **Changes requested** (or red touched-package tests): `bashy sprint reject`
+     with the reviewer, verdict, and run in the reason, sends back **once** to
+     the same worker on its preserved workspace (`weave say` +
+     `weave start --resume`), and on a second rejection replaces with a
+     **different** worker. The review entry body carries only Run/Reviewer/
+     Verdict, so there are no reviewer findings to quote.
 6. **Close**: when all stories are done, runs the sprint's automated acceptance
    once and closes the sprint (`bashy sprint end --gate`). Prints
    `stories closed per hour` and `oldest unreviewed submission`.
@@ -431,6 +441,51 @@ report_upward() {
     fail "sprint #$sprint_num stopped ($kind): $message" 1
 }
 
+# Run the prepare verb exactly as the ready gate's refusal renders it, acting
+# as the driver owner. Sets PREPARE_FAIL_TEXT and returns nonzero when the
+# story cannot be prepared; the caller reports upward naming the refusal.
+PREPARE_FAIL_TEXT=""
+prepare_one_story() {
+    local sprint_num=$1 story_repo=$2 short_id=$3
+    PREPARE_FAIL_TEXT=""
+    local prep_out prep_rc=0
+    prep_out=$("$BIN" todo --base-dir "$story_repo" prepare "$short_id" --as "$eff_owner" 2>&1) || prep_rc=$?
+    if [ "$prep_rc" -ne 0 ]; then
+        PREPARE_FAIL_TEXT=${prep_out:-prepare refused}
+        return 1
+    fi
+    return 0
+}
+
+# Prepare every open story that is not yet past preparation, across the
+# sprint's story roots plus the default repo. The ready gate refuses start,
+# take, claim and assign while any open story is unprepared, and the driver
+# never passes --unprepared — so this sweep runs before start/take, and the
+# per-story attempt after `sprint next` covers stories added or edited
+# mid-drive. A story that cannot be prepared stops the drive here, undispatched.
+prepare_open_stories() {
+    local sprint_num=$1 sprint_uuid=$2 roots_list=$3
+    local root
+    while IFS= read -r root; do
+        [ -n "$root" ] || continue
+        [ -d "$root" ] || continue
+        root=$(cd "$root" && pwd 2>/dev/null || printf '%s' "$root")
+        local ids
+        ids=$("$BIN" todo list --base-dir "$root" --json 2>/dev/null | "$BIN" jq -rs --argjson sp "$sprint_num" --arg su "$sprint_uuid" '
+            [.[] | select(.t? == "node") | .attrs
+             | select((.sprint // 0) == $sp or ((.sprint_id // "") != "" and .sprint_id == $su))
+             | select((.status // "todo") == "todo" or .status == "blocked" or .status == "ready" or .status == "open")
+             | .id] | .[]' 2>/dev/null || true)
+        local sid
+        while IFS= read -r sid; do
+            [ -n "$sid" ] || continue
+            if ! prepare_one_story "$sprint_num" "$root" "${sid:0:8}"; then
+                report_upward "$sprint_num" "not-ready" "story ${sid:0:8} cannot be prepared and the sprint cannot start: $PREPARE_FAIL_TEXT" "$REPORT_TO"
+            fi
+        done <<< "$ids"
+    done <<< "$roots_list"
+}
+
 summarize_repo_exists() {
     local repo_dir=$1
     local items=""
@@ -796,22 +851,6 @@ check_log_for_escalation() {
     esac
 }
 
-record_review_result() {
-    local sprint_num=$1 run_ref=$2 reviewer=$3 verdict=$4
-    local rr_out rr_rc=0
-    rr_out=$("$BIN" sprint review-result "$sprint_num" --run "$run_ref" --reviewer "$reviewer" --verdict "$verdict" 2>&1) || rr_rc=$?
-    if [ "$rr_rc" -ne 0 ]; then
-        case "$rr_out" in
-            *"review already recorded"*)
-                "$BIN" sprint comment "$sprint_num" "re-review $run_ref by $reviewer: $verdict" >/dev/null
-                return 0
-                ;;
-        esac
-        printf '%s\n' "$rr_out" >&2
-        return "$rr_rc"
-    fi
-}
-
 extract_story_pin_consumers() {
     local story_body=$1
     local line
@@ -1116,6 +1155,23 @@ drive_one_sprint() {
         fail "story points $POINTS exceeds F2 limit $MAX_STORY_POINTS (~30m); fix: split oversized stories with bashy weave split or pass --points <= $MAX_STORY_POINTS" 2
     fi
 
+    # Prepare sweep before start/take: the ready gate refuses both while any
+    # open story is unprepared. Covers the default repo plus every tracked
+    # story root; dedupe while preserving order.
+    sweep_roots=""
+    [ -n "${DEFAULT_REPO:-}" ] && sweep_roots="${DEFAULT_REPO}"
+    while IFS= read -r _sr; do
+        [ -n "$_sr" ] || continue
+        if [ -z "$sweep_roots" ]; then
+            sweep_roots="$_sr"
+        elif ! printf '%s\n' "$sweep_roots" | grep -Fxq "$_sr"; then
+            sweep_roots="$sweep_roots
+$_sr"
+        fi
+    done <<< "$(printf '%s' "$card_json" | "$BIN" jq -r '(.result.sprint.story_roots // [])[]?' 2>/dev/null || true)"
+    [ -n "$sweep_roots" ] || sweep_roots=${DEFAULT_REPO:-$(pwd)}
+    prepare_open_stories "$sprint_num" "$sprint_uuid" "$sweep_roots"
+
     # Start or resume the sprint lease.
     local start_out
     if [ "$box_running" != "true" ]; then
@@ -1209,6 +1265,28 @@ drive_one_sprint() {
             fi
         fi
 
+        # Ready gate for a fresh dispatch (no active run to resume): a story
+        # that is not yet prepared (todo/blocked/ready) gets exactly one
+        # prepare attempt, as the driver owner, using the command text the
+        # gate's refusal renders. Stories already past preparation skip the
+        # prepare verb itself; with no run to resume they cannot be
+        # dispatched by this driver either, so they are reported and skipped.
+        # A story that cannot be prepared is reported and skipped, never
+        # dispatched with --unprepared.
+        if [ "$run_id" -eq 0 ]; then
+            case "$story_status" in
+                todo|blocked|ready|open|"")
+                    if ! prepare_one_story "$sprint_num" "$story_repo" "$short_id"; then
+                        report_upward "$sprint_num" "not-ready" "story $short_id cannot be prepared and is skipped: $PREPARE_FAIL_TEXT" "$REPORT_TO"
+                    fi
+                    story_status="ready"
+                    ;;
+                assigned|doing|submitted)
+                    report_upward "$sprint_num" "not-ready" "story $short_id is $story_status (past preparation) with no active run to resume and is skipped: only a ready story is dispatched — prepare it first, or return it with \`bashy sprint yield $sprint_num $short_id\`" "$REPORT_TO"
+                    ;;
+            esac
+        fi
+
         # Story execution loop across stall replacement or rework rounds.
         local story_closed=0
         while [ "$story_closed" -eq 0 ]; do
@@ -1216,6 +1294,19 @@ drive_one_sprint() {
             local worker_agent=""
 
             if [ "$run_id" -eq 0 ]; then
+                # Ready-gate re-check on every dispatch attempt: rework and
+                # worker replacement re-enter here with the story back in
+                # todo, bypassing the outer selection-time prepare. Prepare
+                # when still unprepared; report and stop when it cannot be
+                # prepared. Never --unprepared.
+                local _rstatus
+                _rstatus=$("$BIN" todo show "$story_id" --base-dir "$story_repo" --json 2>/dev/null | jqr 'select(.t? == "node") | .attrs.status // "todo"' | head -n 1)
+                case "${_rstatus:-todo}" in
+                    todo|blocked|ready|open)
+                        prepare_one_story "$sprint_num" "$story_repo" "$short_id" || report_upward "$sprint_num" "not-ready" "story $short_id cannot be (re-)prepared and is skipped: $PREPARE_FAIL_TEXT" "$REPORT_TO"
+                        ;;
+                esac
+
                 # Ensure sprint story cards in docs/todo/ are committed cleanly before cloning workspace.
                 ensure_sprint_stories_committed "$story_repo" "$sprint_num" "$sprint_uuid" "$eff_owner"
 
@@ -1484,8 +1575,38 @@ drive_one_sprint() {
                 esac
 
                 local review_out="" rev_excl=(--exclude-agent "$eff_owner")
-                local judge_json="" judge_verdict=""
+                local review_verdict="" review_run_ref="" review_attempt=0
                 while :; do
+                    review_attempt=$(( review_attempt + 1 ))
+                    # Snapshot BEFORE dispatching: only verdicts already on
+                    # the card are old. A verdict recorded during or after
+                    # the dispatching call itself (however fast the reviewer
+                    # run starts) is fresh by construction, so a fast
+                    # record can never hide below the index.
+                    local pre_reviews="" pre_ok=1 pre_err_file="$TMP_WORK/pre-snap-${story_id}.err" pre_try=0
+                    : > "$pre_err_file"
+                    while [ "$pre_try" -lt 3 ]; do
+                        pre_try=$(( pre_try + 1 ))
+                        # Single-line program: this jq rejects a program
+                        # whose opening bracket sits on a deeply indented
+                        # continuation line (gojq "unexpected token ]").
+                        if pre_reviews=$(printf '%s' "$card_json" | "$BIN" jq --arg sid "$story_id" '[ (.result.sprint.thread // [])[] | select(.kind == "review" and .story_id == $sid and ((.review.verdict // "") == "approve" or ((.review.verdict // "") == "request-changes")))] | length' 2>"$pre_err_file"); then
+                            case "$pre_reviews" in
+                                ''|*[!0-9]*) pre_ok=0; pre_reviews=0 ;;
+                                *) pre_ok=1 ;;
+                            esac
+                        else
+                            pre_ok=0; pre_reviews=0
+                        fi
+                        [ "$pre_ok" -eq 1 ] && break
+                        sleep 1
+                        card_json=$("$BIN" sprint show "$sprint_num" --json 2>/dev/null || true)
+                    done
+                    if [ "$pre_ok" -ne 1 ]; then
+                        local pre_err
+                        pre_err=$(tail -c 400 "$pre_err_file" 2>/dev/null || true)
+                        report_upward "$sprint_num" "review-snapshot" "could not snapshot typed review verdicts for story $short_id before waiting (card $(printf '%s' "$card_json" | wc -c) bytes, jq said: ${pre_err:-no output}); refusing to guess which verdicts are fresh (fail closed); story stays submitted" "$REPORT_TO"
+                    fi
                     if ! review_out=$("$BIN" sprint review "$sprint_num" "$story_id" \
                         --repo "$story_repo" \
                         --author "${author_tool}:${author_model}" \
@@ -1508,36 +1629,67 @@ drive_one_sprint() {
                         report_upward "$sprint_num" "review-capacity" "no ready reviewer from a vendor other than '$author_tool' for story $short_id ($review_out); fix: register and probe another vendor agent with bashy weave fleet --agents --probe" "$REPORT_TO"
                     fi
 
-                    local packet_file="$TMP_WORK/review-${story_id}-${run_id}.md"
-                    local diff_text commit_log
-                    commit_log=$(git_in "$term_ws" log --format=medium "${term_base}..HEAD" 2>/dev/null || true)
-                    diff_text=$(git_in "$term_ws" diff "${term_base}..HEAD" 2>/dev/null || true)
-                    cat > "$packet_file" <<EOF
-# Story $story_id — $story_title
-
-$story_body
-
-## Touched-Package Verification
-Gate: \`$raw_story_gate\` — PASSED at commit \`$term_head\`.
-
-## Commits
-$commit_log
-
-## Diff ($term_base..$term_head)
-\`\`\`diff
-$diff_text
-\`\`\`
-EOF
-                    local jrc=0 judge_err_file="$TMP_WORK/judge-${story_id}-${run_id}.err"
-                    judge_json=$("$BIN" judge --file "$packet_file" --agent "$chosen_reviewer" --timeout "$REVIEW_TIMEOUT" --json 2>"$judge_err_file") || jrc=$?
-                    judge_verdict=$(printf '%s\n' "$judge_json" | jqr '.verdict // "error"' 2>/dev/null | tail -n 1 || printf 'error')
-                    if [ "$jrc" -eq 0 ] && [ "$judge_verdict" != "error" ] && [ -n "$judge_verdict" ]; then
+                    # Wait for the REVIEWER'S OWN recorded verdict. A manager
+                    # may never supply a reviewer's verdict, so the driver
+                    # records nothing itself: it slices the review timeout
+                    # into sprint await wakes (await surfaces submissions,
+                    # runs and mail, not verdicts) and after each wake reads
+                    # the card thread for a Kind=review entry with this
+                    # StoryID, a set Review.Verdict, and the dispatched
+                    # reviewer's name, in that order: first keep only typed
+                    # verdicts (overturned rows carry no .review and must
+                    # not shift the index), then drop everything at or
+                    # below the pre-dispatch count (only fresh rows
+                    # decide), then keep only the dispatched reviewer's
+                    # own rows. A row is accepted only when the card
+                    # parses; anything else keeps waiting (fail closed),
+                    # never guessing.
+                    local review_deadline=$(( $(now_ms) + REVIEW_TIMEOUT_MS ))
+                    review_verdict=""; review_run_ref=""
+                    if [ -n "${SPRINT_DRIVE_DEBUG:-}" ]; then
+                        printf 'wait start story=%s reviewer=%s pre=%s\n' "$story_id" "$chosen_reviewer" "$pre_reviews" >> "$TMP_WORK/review-debug.log"
+                    fi
+                    while [ -z "$review_verdict" ]; do
+                        local verdict_json=""
+                        if card_json=$("$BIN" sprint show "$sprint_num" --json 2>/dev/null) && [ -n "$card_json" ]; then
+                            if [ -n "${SPRINT_DRIVE_DEBUG:-}" ]; then
+                                printf 'poll reviewer=%s pre=%s thread=%s\n' "$chosen_reviewer" "$pre_reviews" "$(printf '%s' "$card_json" | "$BIN" jq -c --arg sid "$story_id" '[ (.result.sprint.thread // [])[] | select(.kind == "review" and .story_id == $sid) | "\(.author // "?"):\(.review.verdict // "untyped")" ] | join(",")' 2>/dev/null || printf UNSERIALIZABLE)" >> "$TMP_WORK/review-debug.log"
+                            fi
+                            verdict_json=$(printf '%s' "$card_json" | "$BIN" jq -c --arg sid "$story_id" --arg reviewer "$chosen_reviewer" --argjson pre "$pre_reviews" '[ (.result.sprint.thread // [])[] | select(.kind == "review" and .story_id == $sid and ((.review.verdict // "") == "approve" or ((.review.verdict // "") == "request-changes")))] | .[$pre:] | map(select((.author // "") == $reviewer)) | last | select(. != null) | {verdict: .review.verdict, reviewer: (.author // ""), run: (.review.run // "")}' 2>/dev/null || true)
+                        fi
+                        if [ -n "$verdict_json" ]; then
+                            review_verdict=$(printf '%s' "$verdict_json" | jqr '.verdict' 2>/dev/null || true)
+                            chosen_reviewer=$(printf '%s' "$verdict_json" | jqr '.reviewer' 2>/dev/null || true)
+                            review_run_ref=$(printf '%s' "$verdict_json" | jqr '.run' 2>/dev/null || true)
+                            [ -n "$review_verdict" ] && [ "$review_verdict" != "null" ] && [ -n "$chosen_reviewer" ] && [ "$chosen_reviewer" != "null" ] || review_verdict=""
+                        fi
+                        if [ -n "$review_verdict" ]; then
+                            break
+                        fi
+                        [ "$(now_ms)" -ge "$review_deadline" ] && break
+                        local remain_ms=$(( review_deadline - $(now_ms) ))
+                        local slice_ms=5000
+                        [ "$remain_ms" -lt "$slice_ms" ] && slice_ms=$remain_ms
+                        [ "$slice_ms" -lt 500 ] && slice_ms=500
+                        "$BIN" sprint await "$sprint_num" --timeout "${slice_ms}ms" >/dev/null 2>&1 || true
+                    done
+                    if [ -n "$review_verdict" ] && [ "$review_verdict" != "null" ] && [ -n "$chosen_reviewer" ] && [ "$chosen_reviewer" != "null" ]; then
                         break
                     fi
-                    local judge_err_msg
-                    judge_err_msg=$(cat "$judge_err_file" 2>/dev/null || true)
-                    # Reviewer timed out or errored: try next ready cross-vendor reviewer if one exists.
+                    review_verdict=""
+                    # Slice budget exhausted with no verdict from this
+                    # reviewer: exclude and re-dispatch once if another
+                    # vendor reviewer is ready, else report upward. The
+                    # story stays submitted either way. Name what the card
+                    # actually holds so a timeout stays diagnosable.
+                    local seen_verdicts=""
+                    seen_verdicts=$(printf '%s' "$card_json" | "$BIN" jq -r --arg sid "$story_id" '[ (.result.sprint.thread // [])[] | select(.kind == "review" and .story_id == $sid) | "\(.author // "?"):\(.review.verdict // "untyped")" ] | join(", ")' 2>/dev/null || true)
                     rev_excl+=(--exclude-agent "$chosen_reviewer")
+                    if [ "$review_attempt" -ge 2 ]; then
+                        local candidates
+                        candidates=$(printf '%s' "$card_json" | "$BIN" jq -c --arg sid "$story_id" '[ (.result.sprint.thread // [])[] | select(.kind == "review" and .story_id == $sid) | {author: .author, verdict: (.review.verdict // "untyped")} ] | tojson' 2>/dev/null || printf UNREADABLE)
+                        report_upward "$sprint_num" "review-timeout" "no verdict by $chosen_reviewer (pre=$pre_reviews) for story $short_id within $REVIEW_TIMEOUT after re-dispatch (card holds: ${seen_verdicts:-none}; raw: $candidates); story stays submitted" "$REPORT_TO"
+                    fi
                     local dry_next
                     dry_next=$("$BIN" sprint review "$sprint_num" "$story_id" \
                         --repo "$story_repo" \
@@ -1549,30 +1701,18 @@ EOF
                     case "$dry_next" in
                         *"reviewer="*) continue ;;
                         *)
-                            report_upward "$sprint_num" "review-error" "reviewer $chosen_reviewer failed or timed out ($REVIEW_TIMEOUT) and no fallback vendor reviewer is ready: ${judge_err_msg:-$judge_json}" "$REPORT_TO"
+                            report_upward "$sprint_num" "review-timeout" "reviewer $chosen_reviewer (pre=$pre_reviews) recorded no verdict within $REVIEW_TIMEOUT and no fallback vendor reviewer is ready (card holds: ${seen_verdicts:-none}); story stays submitted" "$REPORT_TO"
                             ;;
                     esac
                 done
 
-                # Stop immediately if reviewer reports a security blocker.
-                local sec_hit
-                sec_hit=$(printf '%s\n' "$judge_json" | jqr '
-                    [(.findings // [])[] | select((.severity // "") == "blocker") | select((.summary // "") | ascii_downcase | test("security|vulnerability|credential|secret|injection"))] | first | .summary // ""' 2>/dev/null || true)
-                if [ -n "$sec_hit" ]; then
-                    record_review_result "$sprint_num" "${repo_name}#${run_id}" "$chosen_reviewer" request-changes
-                    report_upward "$sprint_num" "security" "reviewer $chosen_reviewer flagged security blocker on story $short_id: $sec_hit" "$REPORT_TO"
-                fi
-
-                if [ "$judge_verdict" = "approve" ]; then
-                    record_review_result "$sprint_num" "${repo_name}#${run_id}" "$chosen_reviewer" approve
+                # The review entry body carries only Run/Reviewer/Verdict, no
+                # findings text, so the rework reason names all three.
+                if [ "$review_verdict" = "approve" ]; then
+                    :
                 else
-                    record_review_result "$sprint_num" "${repo_name}#${run_id}" "$chosen_reviewer" request-changes
-                    local findings_summary
-                    findings_summary=$(printf '%s\n' "$judge_json" | jqr '
-                        ([(.findings // [])[] | "[\(.severity // "minor")] \(.file // "") \(.summary // "")"] + [(.panel // [])[] | select((.notes // "") != "") | .notes]) | join("; ")' 2>/dev/null || true)
-                    [ -n "$findings_summary" ] || findings_summary="reviewer requested changes ($judge_verdict)"
                     need_rework=1
-                    reject_reason="review by $chosen_reviewer ($judge_verdict): $findings_summary"
+                    reject_reason="review by $chosen_reviewer ($review_verdict, run ${review_run_ref:-unknown}): changes requested"
                 fi
             fi
 

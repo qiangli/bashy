@@ -16,6 +16,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/qiangli/yoke/pkg/room"
 )
 
 var (
@@ -136,6 +138,11 @@ func newSprintDriveSandbox(t *testing.T) *sprintDriveSandbox {
 			continue
 		}
 		finalEnv = append(finalEnv, kv)
+	}
+	// SPRINT_DRIVE_DEBUG=1 traces the driver's review wait loop to
+	// $TMPDIR/sprint-drive-*/review-debug.log (off by default).
+	if os.Getenv("SPRINT_DRIVE_DEBUG") != "" {
+		finalEnv = append(finalEnv, "SPRINT_DRIVE_DEBUG=1")
 	}
 	finalEnv = append(finalEnv,
 		"PATH="+pathVal,
@@ -383,37 +390,66 @@ case "$PROMPT" in
     ;;
 esac
 
-# 2. Cross-vendor review invocation from bashy judge --file
-if [[ "$PROMPT" == *"## Touched-Package Verification"* ]] || [[ "$PROMPT" == *'"verdict"'* && "$PROMPT" == *"findings"* ]]; then
+# 2. Review-run invocation from bashy sprint review: this process IS the launched
+# review run (child of the weave start wrapper that joined the run's weave card
+# and stamped the run instance env), so record your OWN verdict with sprint
+# review-result --story — the allowed path, verified honestly through the live
+# review session. Never invent another reviewer's verdict, and never pass
+# --reviewer (a manager-supplied verdict is refused).
+if [[ "$PROMPT" == *"sprint review-result"* && "$PROMPT" == *"--story"* ]]; then
   STORY_ID=""
-  if [[ "$PROMPT" =~ Story[[:space:]]+([0-9a-f]{8,12}) ]]; then
+  if [[ "$PROMPT" =~ [Ss]tory[[:space:]]+([0-9a-f]{12}) ]]; then
     STORY_ID="${BASH_REMATCH[1]}"
+  fi
+  SPRINT_NUM=""
+  if [[ "$PROMPT" =~ sprint[[:space:]]+show[[:space:]]+([0-9]+) ]]; then
+    SPRINT_NUM="${BASH_REMATCH[1]}"
   fi
   printf '%%s|%%s\n' "$TOOL" "$STORY_ID" >> "$STANDIN_DIR/reviews.log"
 
+  # S905.4: signal that the review run started, then hold this reviewer's own
+  # record while the test lands a foreign verdict mid-wait. Escape after
+  # ~60s so a lost release cannot hang the suite.
+  if [ -n "$STORY_ID" ]; then
+    printf 'started\n' > "$STANDIN_DIR/state/review-started-$STORY_ID"
+  fi
+  if [ -n "$STORY_ID" ] && [ -f "$STANDIN_DIR/rules/hold-review-$STORY_ID" ]; then
+    for _w in $(seq 1 120); do
+      [ -f "$STANDIN_DIR/state/go-$STORY_ID" ] && break
+      sleep 0.5
+    done
+  fi
+
+  VERDICT="approve"
   if [ -n "$STORY_ID" ] && [ -f "$STANDIN_DIR/rules/reject-once-$STORY_ID" ]; then
     CNT_FILE="$STANDIN_DIR/state/rejected-$STORY_ID"
     CNT=0
     [ -f "$CNT_FILE" ] && CNT=$(cat "$CNT_FILE")
     if [ "$CNT" -lt 1 ]; then
       printf '%%s\n' "$((CNT + 1))" > "$CNT_FILE"
-      printf '{"verdict":"revise","findings":[{"severity":"major","file":"pkg/beta/beta.go","line":3,"summary":"include rework-ok token in returned string"}],"notes":"needs one rework pass"}\n'
-      exit 0
+      VERDICT="request-changes"
     fi
   fi
 
-  if [ -n "$STORY_ID" ] && [ -f "$STANDIN_DIR/rules/reject-twice-$STORY_ID" ]; then
+  if [ "$VERDICT" = "approve" ] && [ -n "$STORY_ID" ] && [ -f "$STANDIN_DIR/rules/reject-twice-$STORY_ID" ]; then
     CNT_FILE="$STANDIN_DIR/state/rejected2-$STORY_ID"
     CNT=0
     [ -f "$CNT_FILE" ] && CNT=$(cat "$CNT_FILE")
     if [ "$CNT" -lt 2 ]; then
       printf '%%s\n' "$((CNT + 1))" > "$CNT_FILE"
-      printf '{"verdict":"revise","findings":[{"severity":"major","file":"pkg/alpha/alpha.go","line":3,"summary":"rejection round %%s requires replacement after first rework"}],"notes":"still needs changes"}\n' "$((CNT + 1))"
-      exit 0
+      VERDICT="request-changes"
     fi
   fi
 
-  printf '{"verdict":"approve","findings":[],"notes":"verified by stand-in reviewer %%s"}\n' "$TOOL"
+  if [ -z "$SPRINT_NUM" ] || [ -z "$STORY_ID" ]; then
+    printf 'reviewer stand-in: could not parse sprint/story from review prompt\n' >&2
+    exit 1
+  fi
+  if ! "$BASHY_BIN" sprint review-result "$SPRINT_NUM" --story "$STORY_ID" --verdict "$VERDICT" >"$STANDIN_DIR/state/review-out-${STORY_ID}.log" 2>"$STANDIN_DIR/state/review-err-${STORY_ID}.log"; then
+    cat "$STANDIN_DIR/state/review-err-${STORY_ID}.log" >&2
+    exit 1
+  fi
+  printf 'reviewed %%s as %%s\n' "$STORY_ID" "$VERDICT"
   exit 0
 fi
 
@@ -889,14 +925,260 @@ func TestSprintDriveSecondRejectionReplacesWorker(t *testing.T) {
 	}
 }
 
+func TestSprintDrivePrepareGateAndUnpreparable(t *testing.T) {
+	sb := newSprintDriveSandbox(t)
+
+	// 1. A story that starts unprepared (todo) is prepared by the driver:
+	// start, claim and assign all refuse unprepared stories, so reaching
+	// done proves the prepare verb ran, with no --unprepared override.
+	prepSprint := sb.createSprint(
+		"S905 Prepare Gate",
+		"Driver prepares its stories before dispatch",
+		"Story merges cleanly",
+	)
+	prepStory := sb.addSprintStory(prepSprint, "Deliver alpha via prepare gate", "p0", "Update pkg/alpha (TARGET_PKG=alpha).")
+	beforeShow := sb.mustBashy(sb.repoDir, "conductor-1", "todo", "show", prepStory, "--base-dir", sb.repoDir)
+	if strings.Contains(beforeShow, "prepared") {
+		t.Fatalf("story starts with a preparer record, want unprepared:\n%s", beforeShow)
+	}
+
+	sb.mustBashy(sb.repoDir, "conductor-1",
+		"sprint", "drive", fmt.Sprintf("%d", prepSprint),
+		"--owner", "conductor-1",
+		"--repo", sb.repoDir,
+		"--check-after", "100ms",
+		"--ladder-step", "80ms",
+		"--work-timeout", "20s",
+		"--review-timeout", "15s",
+		"--acceptance-cmd", "true",
+	)
+	showDone := sb.mustBashy(sb.repoDir, "conductor-1", "sprint", "show", fmt.Sprintf("%d", prepSprint), "--json")
+	if !strings.Contains(showDone, `"column":"done"`) && !strings.Contains(showDone, `"column": "done"`) {
+		t.Fatalf("prepared sprint did not reach done:\n%s", showDone)
+	}
+	if strings.Contains(showDone, "unprepared override") {
+		t.Fatalf("driver passed --unprepared instead of preparing:\n%s", showDone)
+	}
+	after := sb.mustBashy(sb.repoDir, "conductor-1", "todo", "show", prepStory, "--base-dir", sb.repoDir, "--json")
+	for _, line := range strings.Split(strings.TrimSpace(after), "\n") {
+		var rec struct {
+			T     string `json:"t"`
+			Attrs struct {
+				Status string `json:"status"`
+			} `json:"attrs"`
+		}
+		if json.Unmarshal([]byte(line), &rec) == nil && rec.T == "node" {
+			if rec.Attrs.Status != "done" {
+				t.Fatalf("prepared story status = %q, want done", rec.Attrs.Status)
+			}
+		}
+	}
+	// The graph node projection does not carry the Sprint 908 prepare
+	// record; the text card does ("prepared <ts> by <who>"). The driver
+	// prepares as its owner, so the record names conductor-1.
+	afterShow := sb.mustBashy(sb.repoDir, "conductor-1", "todo", "show", prepStory, "--base-dir", sb.repoDir)
+	if !strings.Contains(afterShow, "prepared") || !strings.Contains(afterShow, "by conductor-1") {
+		t.Fatalf("prepared story carries no preparer record:\n%s", afterShow)
+	}
+
+	// 2. A story past preparation with no active run to resume cannot be
+	// prepared: the driver reports upward (not-ready, naming the refusal)
+	// and skips it undispatched — never with --unprepared.
+	stuckSprint := sb.createSprint(
+		"S905 Unpreparable Story",
+		"Driver reports a story it cannot prepare",
+		"Never reached",
+	)
+	stuckStory := sb.addSprintStory(stuckSprint, "Story held by someone else", "p0", "Update pkg/alpha (TARGET_PKG=alpha).")
+	// Claim requires a ready story on an active sprint: prepare, start, then claim.
+	sb.mustBashy(sb.repoDir, "conductor-1", "todo", "--base-dir", sb.repoDir, "prepare", stuckStory[:8])
+	sb.mustBashy(sb.repoDir, "conductor-1", "sprint", "start", fmt.Sprintf("%d", stuckSprint), "--owner", "conductor-1")
+	sb.mustBashy(sb.repoDir, "worker-a", "sprint", "claim", fmt.Sprintf("%d", stuckSprint), stuckStory, "--owner", "worker-a", "--repo", sb.repoDir)
+
+	_, errOut, code := sb.runBashy(sb.repoDir, "conductor-1",
+		"sprint", "drive", fmt.Sprintf("%d", stuckSprint),
+		"--owner", "conductor-1",
+		"--repo", sb.repoDir,
+		"--check-after", "100ms",
+		"--ladder-step", "80ms",
+		"--work-timeout", "20s",
+		"--review-timeout", "15s",
+		"--acceptance-cmd", "true",
+	)
+	if code == 0 {
+		t.Fatalf("drive over an unpreparable story succeeded, want a not-ready report")
+	}
+	combined := errOut
+	if !strings.Contains(combined, "not-ready") {
+		t.Fatalf("missing not-ready report for unpreparable story (code=%d):\n%s", code, combined)
+	}
+	stuckShow := sb.mustBashy(sb.repoDir, "conductor-1", "sprint", "show", fmt.Sprintf("%d", stuckSprint), "--json")
+	if !strings.Contains(stuckShow, "STOP [not-ready]") {
+		t.Fatalf("card missing STOP [not-ready] comment:\n%s", stuckShow)
+	}
+	if strings.Contains(stuckShow, "unprepared override") {
+		t.Fatalf("driver passed --unprepared instead of reporting:\n%s", stuckShow)
+	}
+	var stuckCard struct {
+		Result struct {
+			Sprint struct {
+				Thread []struct {
+					Kind string `json:"kind"`
+					Body string `json:"body"`
+				} `json:"thread"`
+			} `json:"sprint"`
+		} `json:"result"`
+	}
+	if err := json.Unmarshal([]byte(stuckShow), &stuckCard); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range stuckCard.Result.Sprint.Thread {
+		if c.Kind == "assign" && strings.Contains(c.Body, stuckStory) {
+			t.Fatalf("driver dispatched the unpreparable story: %s", c.Body)
+		}
+	}
+}
+
+func TestSprintDriveIgnoresForeignVerdict(t *testing.T) {
+	sb := newSprintDriveSandbox(t)
+	// The test joins a live reviewer seat in the sandbox room so it can
+	// record a foreign verdict through the same verified path the
+	// stand-in reviewers use (a reviewer's own record, never --reviewer).
+	// BASHY_ROOM_DIR outranks BASHY_HOME, so an ambient override (e.g. on
+	// a shared lane) would divert the join away from the room the sandbox
+	// children see: clear it in this process and in the sandbox env.
+	t.Setenv("BASHY_HOME", filepath.Join(sb.root, "bashy-home"))
+	t.Setenv("BASHY_ROOM_DIR", "")
+	t.Setenv("BASHY_FLEET_DIR", filepath.Join(sb.root, "fleet"))
+	sb.baseEnv = append(sb.baseEnv, "BASHY_ROOM_DIR=")
+
+	sprintID := sb.createSprint(
+		"S905 Foreign Verdict",
+		"Only the dispatched reviewer's own fresh verdict decides",
+		"A foreign verdict mid-wait is ignored; the story merges",
+	)
+	story := sb.addSprintStory(sprintID, "Deliver alpha despite a foreign verdict", "p0", "Update pkg/alpha (TARGET_PKG=alpha).")
+	if err := os.WriteFile(filepath.Join(sb.standinDir, "rules", "hold-review-"+story), []byte("1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	sb.mustBashy(sb.repoDir, "conductor-1", "todo", "--base-dir", sb.repoDir, "prepare", story[:8])
+	sb.mustBashy(sb.repoDir, "conductor-1", "sprint", "start", fmt.Sprintf("%d", sprintID), "--owner", "conductor-1")
+
+	// Run the drive alongside: it dispatches a reviewer whose own record
+	// the stand-in holds until the foreign verdict below is in.
+	type driveResult struct {
+		out, errOut string
+		code        int
+	}
+	driveDone := make(chan driveResult, 1)
+	go func() {
+		out, errOut, code := sb.runBashy(sb.repoDir, "conductor-1",
+			"sprint", "drive", fmt.Sprintf("%d", sprintID),
+			"--owner", "conductor-1",
+			"--repo", sb.repoDir,
+			"--check-after", "100ms",
+			"--ladder-step", "80ms",
+			"--work-timeout", "20s",
+			"--review-timeout", "30s",
+			"--acceptance-cmd", "true",
+		)
+		driveDone <- driveResult{out, errOut, code}
+	}()
+
+	// Wait for the dispatched review run to start (the driver's
+	// pre-wait snapshot lands just after), give it a beat so the foreign
+	// verdict is fresh rather than historical, record request-changes as
+	// worker-b — never the dispatched reviewer — and release the hold.
+	started := filepath.Join(sb.standinDir, "state", "review-started-"+story)
+	deadline := time.Now().Add(90 * time.Second)
+	for {
+		if _, err := os.Stat(started); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("review run never started")
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+	time.Sleep(3 * time.Second)
+	foreignID := room.AgentClaimID("worker-b")
+	if err := room.Join(room.Card{ID: foreignID, Nick: "worker-b", Tool: "vendor-b", Model: "model-b1", PID: os.Getpid(), Mode: "interactive", Caps: []string{room.CapInboxDelivery}}); err != nil {
+		t.Fatal(err)
+	}
+	// Fail fast here (not on the CLI's refusal) if the seat is not visible
+	// in the sandbox room the children read.
+	seenForeign := false
+	if cards, err := room.PeekMembers(); err == nil {
+		for _, c := range cards {
+			if c.ID == foreignID && c.Nick == "worker-b" {
+				seenForeign = true
+			}
+		}
+	}
+	if !seenForeign {
+		t.Fatalf("joined seat %s not visible in sandbox room %s", foreignID, room.Dir())
+	}
+	sb.mustBashy(sb.repoDir, "worker-b", "sprint", "review-result", fmt.Sprintf("%d", sprintID), "--story", story, "--verdict", "request-changes")
+	room.Leave(foreignID)
+	if err := os.WriteFile(filepath.Join(sb.standinDir, "state", "go-"+story), []byte("1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	res := <-driveDone
+	if res.code != 0 {
+		t.Fatalf("drive exited %d:\nstdout:\n%s\nstderr:\n%s", res.code, res.out, res.errOut)
+	}
+
+	// The story merged on the dispatched reviewer's approve: exactly one
+	// worker invocation (no rework over the foreign verdict).
+	runsBytes, err := os.ReadFile(filepath.Join(sb.standinDir, "runs.log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	invocations := 0
+	for _, line := range strings.Split(strings.TrimSpace(string(runsBytes)), "\n") {
+		parts := strings.Split(line, "|")
+		if len(parts) == 3 && parts[2] == story {
+			invocations++
+		}
+	}
+	if invocations != 1 {
+		t.Fatalf("worker invocations = %d, want 1 (foreign verdict must not cause rework)", invocations)
+	}
+	// reviews.log records only stand-in runs (the dispatched reviewer);
+	// the foreign verdict went through the CLI directly, so it is visible
+	// on the card thread instead. Exactly one stand-in review ran, and the
+	// card carries worker-b's request-changes alongside the merge: the
+	// foreign verdict was present mid-wait and ignored.
+	revBytes, err := os.ReadFile(filepath.Join(sb.standinDir, "reviews.log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	revLines := strings.Split(strings.TrimSpace(string(revBytes)), "\n")
+	if len(revLines) != 1 {
+		t.Fatalf("expected exactly 1 stand-in review (the dispatched reviewer), got %d:\n%s", len(revLines), revBytes)
+	}
+	showDone := sb.mustBashy(sb.repoDir, "conductor-1", "sprint", "show", fmt.Sprintf("%d", sprintID), "--json")
+	if !strings.Contains(showDone, `"column":"done"`) && !strings.Contains(showDone, `"column": "done"`) {
+		t.Fatalf("story did not merge on the dispatched reviewer's verdict:\n%s", showDone)
+	}
+	if !strings.Contains(showDone, "request-changes") {
+		t.Fatalf("foreign worker-b verdict missing from the card:\n%s", showDone)
+	}
+}
+
 func TestSprintDriveFlowSettingsAndStallStatus(t *testing.T) {
 	sb := newSprintDriveSandbox(t)
 
 	// 1. F2: Sprint exceeding --max-sprint-stories refuses with actionable fix command.
 	bigSprint := sb.createSprint("Oversized Sprint", "Test F2 cap", "Refuse >2 stories")
-	sb.addSprintStory(bigSprint, "Story A", "p0", "TARGET_PKG=alpha")
-	sb.addSprintStory(bigSprint, "Story B", "p1", "TARGET_PKG=beta")
+	sA := sb.addSprintStory(bigSprint, "Story A", "p0", "TARGET_PKG=alpha")
+	sB := sb.addSprintStory(bigSprint, "Story B", "p1", "TARGET_PKG=beta")
 	sExtra := sb.addSprintStory(bigSprint, "Story C", "p2", "TARGET_PKG=gamma")
+	// Sprint 908: start, claim and assign take only ready stories.
+	for _, sid := range []string{sA, sB, sExtra} {
+		sb.mustBashy(sb.repoDir, "conductor-1", "todo", "--base-dir", sb.repoDir, "prepare", sid[:8])
+	}
 
 	_, errOut, code := sb.runBashy(sb.repoDir, "conductor-1",
 		"sprint", "drive", fmt.Sprintf("%d", bigSprint),
