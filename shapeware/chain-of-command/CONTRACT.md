@@ -1,0 +1,409 @@
+# Chain of command Contract (`CONTRACT.md`)
+
+## Rule
+
+Each outpost has one steward. Every local reporting role has exactly one
+path up to that steward. The fixed path continues through the owner's
+assistant seat to the owner. These seats exist even while vacant. The hub
+carries requests. It holds no seat in this chain.
+
+Use agent verbs for members and team verbs for reporting roles.
+`team assign` joins them. The person may manage the tree through an
+attended tool. A member may manage only its own subtree. Every change
+must preserve a path to the steward, at most six edges for a custom role.
+Removal moves children to the removed role's parent. Reject an invalid
+change without saving it and give a working repair.
+
+A person's session can take the assistant seat. It cannot approve a
+decision reserved to the person. The sprint manager accepts after review
+by a different vendor, even with no assistant session.
+
+Whoever assigns work watches it. The steward acts on measured stalls,
+including an expired sprint box without an extension. Use the configured
+response interval. Preserve work before stopping anyone. The last seven
+assertions are the first iteration of the steward duty (Sprint 914 W2,
+from Sprint 902 story 74c3aa3d3254). Each is mandatory.
+
+## How assertions are judged
+
+Use one isolated work directory and fresh home per run, in order.
+`session human` invokes the built bashy without vendor markers.
+`session attended` uses the agent-identity terminal fixture, checking
+each role mutation's recorded account and channel. `session unnamed`
+has a vendor marker without the harness. `session gotest PKG NAME`
+requires an exact passing test in the pinned module and fails on a
+missing or skipped test. Use stand-ins only, with no live seats.
+
+## Output rules
+
+Compare plain stdout then stderr with the indicated exit status.
+The initial empty outpost has no assigned holders or sprint roles.
+The host template round trip precedes custom roles so it saves one role.
+
+## Not yet asserted
+
+Cross-session and cross-vendor mailbox and memory, reports arriving with
+no session, simultaneous channels, a time-limited stand-in, other owners'
+chains, and extra delivery, standing duty and room templates are deferred.
+Later steward work includes token, money and per-story budgets, automatic
+extensions, repeated-recovery limits, re-triage and automatic redispatch.
+
+### A-01
+Exactly one vacant steward reports through the assistant to the owner.
+```console
+$ session human team show
+assistant (vacant)  [host] -> owner
+owner (vacant)  [host]
+steward (vacant)  [host] -> assistant
+```
+exit: 0
+
+### A-02
+The owner seat is fixed.
+```console
+$ session human team rm owner
+team: role "owner" is a fixed seat
+  fix: bashy team show
+```
+exit: 1
+
+### A-03
+The assistant seat is fixed.
+```console
+$ session human team rm assistant
+team: role "assistant" is a fixed seat
+  fix: bashy team show
+```
+exit: 1
+
+### A-04
+The steward seat is fixed.
+```console
+$ session human team rm steward
+team: role "steward" is a fixed seat
+  fix: bashy team show
+```
+exit: 1
+
+### A-05
+A second steward cannot be grafted.
+```console
+$ session human team add steward:two --reports-to steward
+team: role label "steward:two" is invalid or reserved
+  fix: bashy team add custom-role --reports-to steward
+```
+exit: 1
+
+### A-06
+Apply the shipped release role.
+```console
+$ session human team apply release --scope host
+apply: release:host -> steward [host]
+```
+exit: 0
+
+### A-07
+Save the host roles as a template.
+```console
+$ session human team save saved --scope host
+save: saved (1 roles)
+```
+exit: 0
+
+### A-08
+Remove the original role.
+```console
+$ session human team rm release:host
+rm: release:host
+```
+exit: 0
+
+### A-09
+Recreate it from the saved template.
+```console
+$ session human team apply saved --scope host
+apply: release:host -> steward [host]
+```
+exit: 0
+
+### A-10
+Clear the fixture.
+```console
+$ session human team rm release:host
+rm: release:host
+```
+exit: 0
+
+### A-11
+No write without attribution.
+```console
+$ session unnamed team add release-check --reports-to steward
+team: no attached speaker for a team change
+  fix: reopen the assistant in your terminal or launch a registered member through the dispatcher
+```
+exit: 1
+
+### A-12
+The terminal remedy succeeds.
+```console
+$ session attended team add release-check --reports-to steward
+add: release-check
+```
+exit: 0
+
+### A-13
+Edit the role.
+```console
+$ session attended team set release-check --budget 3
+set: release-check
+```
+exit: 0
+
+### A-14
+Seat a member.
+```console
+$ session attended team assign release-check --to robin
+assign: release-check
+```
+exit: 0
+
+### A-15
+Release the seat.
+```console
+$ session attended team vacate release-check
+vacate: release-check
+```
+exit: 0
+
+### A-16
+Remove the role.
+```console
+$ session attended team rm release-check
+rm: release-check
+```
+exit: 0
+
+### A-17
+Refuse a disconnected role and give a valid parent.
+```console
+$ session human team add desk
+team: a new role requires --reports-to
+  fix: bashy team add desk --reports-to=steward
+```
+exit: 1
+
+### A-18
+Refuse a disconnected role and give a valid parent.
+```console
+$ session human team add desk --reports-to missing
+team: parent role "missing" does not exist
+  fix: bashy team add desk --reports-to=steward
+```
+exit: 1
+
+### A-19
+Refuse a disconnected role and give a valid parent.
+```console
+$ session human team add desk --reports-to assistant
+team: desk: no path to steward
+  fix: bashy team add desk --reports-to=steward
+```
+exit: 1
+
+### A-20
+The suggested parent works.
+```console
+$ session human team add desk --reports-to=steward
+add: desk
+```
+exit: 0
+
+### A-21
+Attach a child.
+```console
+$ session human team add branch --reports-to desk
+add: branch
+```
+exit: 0
+
+### A-22
+A cycle is refused.
+```console
+$ session human team set desk --reports-to branch
+team: branch: cycle at "branch"
+  fix: bashy team set desk --reports-to=steward
+```
+exit: 1
+
+### A-23
+The proposed repair succeeds.
+```console
+$ session human team set desk --reports-to=steward
+set: desk
+```
+exit: 0
+
+### A-24
+Removing the parent preserves its child.
+```console
+$ session human team rm desk
+rm: desk
+```
+exit: 0
+
+### A-25
+The child now reports directly to the steward.
+```console
+$ session human team chain --from branch
+branch (vacant)
+steward (vacant)
+assistant (vacant)
+owner (vacant)
+A blocking question goes to `bashy approve request`, not to the console: it reaches the first link of your chain that can answer.
+```
+exit: 0
+
+### A-26
+Depth 2 is valid.
+```console
+$ session human team add r2 --reports-to branch
+add: r2
+```
+exit: 0
+
+### A-27
+Depth 3 is valid.
+```console
+$ session human team add r3 --reports-to r2
+add: r3
+```
+exit: 0
+
+### A-28
+Depth 4 is valid.
+```console
+$ session human team add r4 --reports-to r3
+add: r4
+```
+exit: 0
+
+### A-29
+Depth 5 is valid.
+```console
+$ session human team add r5 --reports-to r4
+add: r5
+```
+exit: 0
+
+### A-30
+Depth 6 is valid.
+```console
+$ session human team add r6 --reports-to r5
+add: r6
+```
+exit: 0
+
+### A-31
+Seven reporting edges exceed the limit.
+```console
+$ session human team add r7 --reports-to r6
+team: r7: depth 7 exceeds maximum 6
+  fix: bashy team add r7 --reports-to=steward
+```
+exit: 1
+
+### A-32
+The shallower retry works.
+```console
+$ session human team add r7 --reports-to=steward
+add: r7
+```
+exit: 0
+
+### A-33
+A member cannot move outside its reporting subtree.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/team TestAgentCanOnlyChangeItsReportingSubtree
+PASS TestAgentCanOnlyChangeItsReportingSubtree
+```
+exit: 0
+
+### A-34
+The owner’s instructed vendor session holds the assistant seat while the harness lives.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/team TestAssistantTakeoverFromOwnVendorSession
+PASS TestAssistantTakeoverFromOwnVendorSession
+```
+exit: 0
+
+### A-35
+The assistant cannot take a request reserved to the person, even with a later delegation.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/ask TestChainReservedTagRequiresPersonAllowance
+PASS TestChainReservedTagRequiresPersonAllowance
+```
+exit: 0
+
+### A-36
+A manager accepts with independent approval without needing an assistant.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/weave TestSprintIndependentApproval
+PASS TestSprintIndependentApproval
+```
+exit: 0
+
+### A-37
+Notify the manager of a worker with no output on the card and by message. Inaction through the interval triggers recovery.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/weave TestStewardReportsWorkerStall
+PASS TestStewardReportsWorkerStall
+```
+exit: 0
+
+### A-38
+Nudge a stalled manager exactly once before recovery.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/weave TestStewardNudgesManagerOnce
+PASS TestStewardNudgesManagerOnce
+```
+exit: 0
+
+### A-39
+After no response, save every branch or patch before stopping processes, release seats and claims, park in backlog, record done, submitted and saved work, and report up once.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/weave TestStewardReapsAndParks
+PASS TestStewardReapsAndParks
+```
+exit: 0
+
+### A-40
+Wait for an in-flight merge, push or gate before reaping.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/weave TestStewardWaitsForCriticalSection
+PASS TestStewardWaitsForCriticalSection
+```
+exit: 0
+
+### A-41
+Treat an expired box without extension as stalled, then reap after an unanswered nudge. Honor a recorded extension.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/weave TestStewardHonorsSprintExtension
+PASS TestStewardHonorsSprintExtension
+```
+exit: 0
+
+### A-42
+Leave a producing seat inside its budget alone.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/weave TestStewardLeavesProducingSeat
+PASS TestStewardLeavesProducingSeat
+```
+exit: 0
+
+### A-43
+The hourly line counts stalls found, acted on and reaped.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/weave TestStewardHourlyStallCounts
+PASS TestStewardHourlyStallCounts
+```
+exit: 0
