@@ -90,8 +90,8 @@ github.com/atotto/clipboard v0.1.4 h1:EH0zSVneZPSuFR11BlR9YppQTVDbh5+16AmcJi4g1z
 github.com/atotto/clipboard v0.1.4/go.mod h1:ZY9tmq7sm5xIbd9bOK4onWV4S6X0u6GY7Vn0Yu86PYI=
 github.com/aymanbagabas/go-pty v0.2.3 h1:hsqcTIUV8I4iTSh3HQl61CR2wh0YPS6gHOYLhAfWu/E=
 github.com/aymanbagabas/go-pty v0.2.3/go.mod h1:GLkgQovzqN5A1xMB79yHWiG1rhcquZCjkwKQGKFPdPg=
-github.com/bashsharp/bashsharp v0.0.0-20261214201959-2635deebf1b1 h1:2BRTmHidzhCiQeWWlDyhGermzWrEKQlgNKyIkSLv7/k=
-github.com/bashsharp/bashsharp v0.0.0-20261214201959-2635deebf1b1/go.mod h1:qxaf6jAG4x3Ug1nK1Ncm5/gCU9QCtxIhWKwN3H7g7eU=
+github.com/bashsharp/bashsharp v0.0.0-20261216231820-394cbcbdd5f9 h1:umIlQWhDaSw2TJTU5B8JnWdWydQSteuS+EktDZ8wi4g=
+github.com/bashsharp/bashsharp v0.0.0-20261216231820-394cbcbdd5f9/go.mod h1:3/wF3KAftGiFooKOxaSQM3zCd3aXuEX3zEV4eVtKCcY=
 github.com/beorn7/perks v0.0.0-20180321164747-3a771d992973/go.mod h1:Dwedo/Wpr24TaqPxmxbtue+5NUziq4I4S80YR8gNf3Q=
 github.com/beorn7/perks v1.0.0/go.mod h1:KWe93zE9D1o94FZ5RNwFwVgaQK1VOXiVxmqh+CedLV8=
 github.com/beorn7/perks v1.0.1 h1:VlbKKnNfV8bJzeqoa4cOKqO6bYr3WgKZxO8Z16+hsOM=
