@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# gpu-box job: music-bed SECONDS "PROMPT"
-# One instrumental track from ACE-Step 1.5 (MIT, pinned commit) through its
+# gpu-box job: music-bed SECONDS "PROMPT" ["LYRICS"]
+# One track, instrumental or, with LYRICS, sung by the model's own voice, from ACE-Step 1.5 (MIT, pinned commit) through its
 # local REST API, the same recipe as examples/oss-rods/song-acestep.bsh.
 # Proven 2026-12-15: a 22 s track in under a minute. Output: ~/music/bed.wav.
 set -euo pipefail
-SECS=${1:?seconds}; PROMPT=${2:?prompt}
+SECS=${1:?seconds}; PROMPT=${2:?prompt}; LYRICS=${3:-}
 PIN=ca1e85fe9430179831e6bc6be790c332190a3866
 export PATH="$HOME/.local/bin:$PATH"
 mkdir -p ~/music && cd ~/music
@@ -13,10 +13,10 @@ command -v uv >/dev/null || { curl -LsSf https://astral.sh/uv/install.sh | sh; }
 [ -d ACE-Step-1.5 ] || git clone -q https://github.com/ACE-Step/ACE-Step-1.5.git
 cd ACE-Step-1.5 && git checkout -q "$PIN" && uv sync -q
 export ACESTEP_INIT_LLM=false
-nohup uv run acestep-api --port 18001 > ../api.log 2>&1 &
+curl -fsS --max-time 5 http://localhost:18001/v1/models >/dev/null 2>&1 || nohup uv run acestep-api --port 18001 > ../api.log 2>&1 &
 for i in $(seq 1 120); do curl -fsS --max-time 5 http://localhost:18001/v1/models >/dev/null 2>&1 && break; sleep 5; done
 curl -fsS --max-time 5 http://localhost:18001/v1/models >/dev/null || { echo "API_NOT_UP"; tail -15 ../api.log; exit 1; }
-SECS=$SECS PROMPT=$PROMPT python3 - <<'PY'
+SECS=$SECS PROMPT=$PROMPT LYRICS=$LYRICS python3 - <<'PY'
 import json, os, time, urllib.request
 base = "http://localhost:18001"
 def post(path, payload):
@@ -24,7 +24,7 @@ def post(path, payload):
     with urllib.request.urlopen(req, timeout=600) as r: body = json.load(r)
     if body.get("code") != 200: raise RuntimeError(f"{path}: {body}")
     return body["data"]
-task = post("/release_task", {"prompt": os.environ["PROMPT"], "lyrics": "", "audio_format": "wav", "audio_duration": float(os.environ["SECS"]), "seed": 436})
+task = post("/release_task", {"prompt": os.environ["PROMPT"], "lyrics": os.environ.get("LYRICS", ""), "audio_format": "wav", "audio_duration": float(os.environ["SECS"]), "seed": 436})
 tid = task.get("task_id", task.get("id"))
 for _ in range(300):
     time.sleep(6)

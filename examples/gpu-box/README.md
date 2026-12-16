@@ -56,15 +56,19 @@ bashy $G down box
 ## Jobs
 
 Each job is one script that installs what it needs, runs, and prints its
-result. All four ran on rented machines on 2026-12-15 and 16; the numbers
-are from those runs.
+result. All of them ran on rented machines on 2026-12-15 and 16; the
+numbers are from those runs.
 
 | job | model, licence (read at source 2026-12-15) | needs | measured |
 |---|---|---|---|
 | `wan-chain [STILL]` | Wan 2.2 TI2V-5B, code and weights Apache-2.0, source commit `1ea34ff4` | 24 GB GPU, 60 GB disk | three chained 5 s clips, 800×1088, about 19 min each at 50 steps on a 48 GB card |
 | `mova-talk IMAGE W H PROMPT` | MOVA-360p (OpenMOSS), code and weights Apache-2.0, source commit `b8cf0252` | 48 GB GPU, 67 GB host memory, 80 GB disk | one 8 s clip, 352×640 with sound, in 27 min (1630 s) on an 80 GB card |
 | `swap-background VIDEO PROMPT...` | cut-out BiRefNet (MIT), backgrounds FLUX.2 klein-4B (Apache-2.0) | 16 GB GPU | an 8 s clip onto two new backgrounds in 259 s on a fresh machine, installs and downloads included |
-| `music-bed SECONDS PROMPT` | ACE-Step 1.5, MIT, commit `ca1e85fe` (the `song-acestep` recipe) | 12 GB GPU | a 22 s track in under a minute |
+| `music-bed SECONDS PROMPT [LYRICS]` | ACE-Step 1.5, MIT, commit `ca1e85fe` (the `song-acestep` recipe) | 12 GB GPU | a 24 s song with sung lyrics in under a minute |
+| `still-on-background OUTDIR IMAGE BG...` | BiRefNet (MIT) | 8 GB GPU | four phone photos onto two backgrounds in about a minute |
+| `edit-still OUTDIR IMAGE INSTRUCTION...` | FLUX.2 klein-4B (Apache-2.0) | 16 GB GPU | four edits in about two minutes, a few seconds each after the download |
+| `clone-voice REFERENCE OUT TEXT` | Chatterbox (MIT) | 8 GB GPU | a 6 s line from a 13 s voice sample in about two minutes on a fresh machine |
+| `wan-talk IMAGE AUDIO OUT PROMPT [STEPS]` | Wan 2.2 S2V-14B, code and weights Apache-2.0, source commit `1ea34ff4` | 80 GB GPU, 60 GB disk | about 20 s a step; 6 s of speech at 30 steps in about 21 min, 10 s of song in 24 min (448×832) |
 
 ### wan-chain: what the run showed
 
@@ -102,6 +106,27 @@ Changing what is behind a person does not need the clip generated again:
   looks better.
 - The background is a still with a slow push-in, not moving video.
 
+### A subject that speaks in a chosen voice and sings
+
+The order that worked for a 27 s video from four phone photos of a dog:
+
+1. `still-on-background`: cut the subject out and stand it on the new
+   background.
+2. `edit-still`: a cut-out subject floats. Add what it sits or stands on by
+   instruction ("add a bamboo armchair under the dog ... keep the dog, its
+   pose and the background exactly the same"). The subject was kept.
+3. `clone-voice` for the spoken line, from a short sample of the person's
+   own voice (`bashy record audio` gives one); `music-bed` with lyrics for
+   the song. The song is sung by the model's voice, not the cloned one.
+4. `wan-talk` once per clip: the picture follows the audio, for an animal
+   as well as a person. Fix the still first: a change to the still means
+   generating the clip again.
+5. Assemble on the local machine with ffmpeg: clips, stills with a slow
+   zoom, speech then song.
+
+Run one job at a time when they install system packages: two first runs
+started together fail on the package manager's lock.
+
 ### Traps the jobs already handle
 
 - The PyTorch wheel must match the machine's driver (CUDA 12.8 on the
@@ -114,6 +139,9 @@ Changing what is behind a person does not need the clip generated again:
 - `diffusers` 0.43 needs `transformers` 5; a `<5` cap makes the install
   unsatisfiable. With an image sequence, ffmpeg's `-shortest` dropped the
   last quarter of the frames.
+- Chatterbox's watermark package needs `pkg_resources`; without an older
+  `setuptools` the model fails at load with "NoneType is not callable".
+- Phone photos carry their rotation in EXIF; the cut-out applies it.
 - A rented machine's root disk can be 100 GB with a large second disk; the
   78 GB of MOVA weights go to the larger one.
 - The machine's user and home differ by provider. gpu-box asks the machine.

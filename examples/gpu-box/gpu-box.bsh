@@ -18,8 +18,9 @@ Every verb is one command and prints what to run next.
 - `gpu-box up NAME --max-hours N [--min-vram 24] [--types A,B]` starts the
   cheapest machine type that fits. `--max-hours` is required: it is the
   lifetime after which `status` and `doctor` report the machine overdue.
-- `gpu-box run NAME JOB [ARG...]` copies `jobs/JOB.sh` (or a path to a script)
-  to the machine and starts it detached. It returns at once.
+- `gpu-box run [--force] NAME JOB [ARG...]` copies `jobs/JOB.sh` (or a path to
+  a script) to the machine and starts it detached. It returns at once, and
+  refuses while an earlier run of the same job has not ended.
 - `gpu-box wait NAME JOB [--timeout SECONDS]` waits for the job to end and
   prints the end of its log. Exit 0 done, 1 the job failed, 3 still running.
 - `gpu-box put NAME LOCAL REMOTE` and `gpu-box fetch NAME REMOTE LOCAL` copy
@@ -49,7 +50,7 @@ usage() {
     cat >&2 <<EOF
 Usage: bashy $PROG doctor|status [--json]
        bashy $PROG up NAME --max-hours N [--min-vram 24] [--types A,B]
-       bashy $PROG run NAME JOB [ARG...]
+       bashy $PROG run [--force] NAME JOB [ARG...]
        bashy $PROG wait NAME JOB [--timeout SECONDS]
        bashy $PROG put NAME LOCAL REMOTE | fetch NAME REMOTE LOCAL
        bashy $PROG down NAME
@@ -128,12 +129,18 @@ cmd_up() {
 }
 
 cmd_run() {
+    local force=0; [ "${1:-}" = --force ] && { force=1; shift; }
     local name=${1:-} job=${2:-}; [ -n "$name" ] && [ -n "$job" ] || usage; shift 2
     local script=$job; [ -f "$script" ] || script=$HERE/jobs/$job.sh
     [ -f "$script" ] || die "no job $job; fix: pass a script path or one of: $(ls "$HERE/jobs" | sed 's/\.sh$//' | paste -sd' ' -)" 2
     need_tool
     local j home tmp; j=$(job_name "$script"); home=$(remote_home "$name")
     [ -n "$home" ] || die "cannot reach $name; fix: bashy $PROG doctor" 1
+    # One run of a job at a time: a second start would share its work files
+    # and the GPU with the first.
+    if [ "$force" = 0 ] && [ "$(remote "$name" "[ -f $home/gpu-box/$j.launch.sh ] && [ ! -f $home/gpu-box/$j.exit ] && echo BUSY")" = BUSY ]; then
+        die "$j is still running on $name; fix: bashy $PROG wait $name $j; if that run is dead: bashy $PROG run --force $name $j ..." 3
+    fi
     # The arguments travel in a small launcher file, quoted once here, so no
     # quoting is lost on the way through the remote shell.
     tmp=$(mktemp -d) || die "mktemp failed"
