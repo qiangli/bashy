@@ -54,6 +54,7 @@ var (
 		{Name: "upkeep", Interval: time.Minute, Timeout: 30 * time.Minute, Effects: []string{atlas.EffRead, atlas.EffWrite, atlas.EffNet}},
 		triageDuty,
 		superviseDuty,
+		stallsDuty,
 	}
 	executeStewardDuty = runStewardDuty
 )
@@ -186,6 +187,8 @@ func watchStewardDuties(ctx context.Context, errW io.Writer, duties []stewardDut
 			return stewardTriage(ctx, dutyOut)
 		case "supervise":
 			return stewardSupervise(ctx, dutyOut)
+		case "stalls":
+			return stewardStalls(ctx, dutyOut)
 		case "genie":
 			return stewardGenie(ctx, dutyOut)
 		default:
