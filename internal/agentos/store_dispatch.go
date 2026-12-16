@@ -44,6 +44,9 @@ func dispatchTodo(invokedAs string, args []string) int {
 }
 
 func dispatchSprint(invokedAs string, args []string) int {
+	if len(args) > 0 && args[0] == "drive" {
+		return dispatchSprintDrive(args[1:])
+	}
 	return dispatchStoreVerb("sprint", invokedAs, args, func(args []string) int {
 		clearAdapterTrampolineEnv()
 		return runSprintDispatch(args, os.Stdout, os.Stderr)
