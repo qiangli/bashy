@@ -55,6 +55,7 @@ var (
 		triageDuty,
 		superviseDuty,
 		stallsDuty,
+		hygieneDuty,
 	}
 	executeStewardDuty = runStewardDuty
 )
@@ -189,6 +190,8 @@ func watchStewardDuties(ctx context.Context, errW io.Writer, duties []stewardDut
 			return stewardSupervise(ctx, dutyOut)
 		case "stalls":
 			return stewardStalls(ctx, dutyOut)
+		case "hygiene":
+			return stewardHygiene(ctx, dutyOut)
 		case "genie":
 			return stewardGenie(ctx, dutyOut)
 		default:

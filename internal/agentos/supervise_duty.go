@@ -21,6 +21,7 @@ import (
 	"github.com/qiangli/yoke/pkg/shape/state"
 	"github.com/qiangli/yoke/pkg/src"
 	"github.com/qiangli/yoke/pkg/todo"
+	"github.com/qiangli/yoke/pkg/weave"
 )
 
 var superviseDuty = stewardDuty{Name: "supervise", Interval: 5 * time.Minute, Timeout: 3 * time.Minute, Effects: []string{atlas.EffRead, atlas.EffWrite, atlas.EffExec, atlas.EffNet}}
@@ -83,11 +84,15 @@ type superviseDeps struct {
 	policy func() (func(string, bool) (bool, error), error)
 	pool   func(context.Context) (*agentpool.Pool, error)
 	steer  func(string, string) error
+	// held reports whether the steward holds new sprint starts (the water
+	// mark, S914 W3); nil holds nothing.
+	held func() (bool, string, error)
 }
 
 func stewardSupervise(ctx context.Context, w io.Writer) int {
 	boardFn := func(ctx context.Context) ([]supervision, error) { return supervisionBoard(ctx, w) }
-	err := superviseTick(ctx, src.Home(), superviseDeps{owner: fleet.PairedOwnerEmail(), mail: mailSupervisorReport, board: boardFn, policy: ask.SupervisionGate, pool: resources.OpenAgentPool, steer: func(id, text string) error { _, err := chat.Steer(id, "steward", text); return err }})
+	err := superviseTick(ctx, src.Home(), superviseDeps{owner: fleet.PairedOwnerEmail(), mail: mailSupervisorReport, board: boardFn, policy: ask.SupervisionGate, pool: resources.OpenAgentPool, steer: func(id, text string) error { _, err := chat.Steer(id, "steward", text); return err },
+		held: func() (bool, string, error) { return weave.NewStartsHeld(time.Now().UTC()) }})
 	if err != nil {
 		fmt.Fprintln(w, "steward supervise:", err)
 		return 1
@@ -134,6 +139,15 @@ func superviseTick(ctx context.Context, home string, d superviseDeps) error {
 		return err
 	}
 	reserveSupervisors(items, sessions)
+	startsHeld := false
+	if d.held != nil {
+		held, _, err := d.held()
+		if err != nil {
+			failures = append(failures, fmt.Errorf("water mark unreadable, new sprint starts held: %w", err))
+			held = true
+		}
+		startsHeld = held
+	}
 	for _, item := range items {
 		if item.finding() && !item.done && item.todo.FixFailures >= limits.Failures {
 			if err := askFixRetry(item.Item, item.todo.FixFailures); err != nil {
@@ -143,6 +157,10 @@ func superviseTick(ctx context.Context, home string, d superviseDeps) error {
 	}
 	for _, item := range items {
 		if !item.ready || item.finding() && !item.canFix(limits) {
+			continue
+		}
+		// The steward starts no new sprint while the water mark is raised.
+		if startsHeld && strings.HasPrefix(item.Item, "sprint:") {
 			continue
 		}
 		if item.Repo == "personal" && item.todo != nil && item.finding() {
