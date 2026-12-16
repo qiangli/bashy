@@ -1,7 +1,7 @@
 # Agent identity Contract (`CONTRACT.md`)
 
 Behavioural specification for the `agent-identity` surface, based on bashy
-`27a49e32db08207de0accb40993f080de266dd30`. Decision of 2026-12-16.
+`cd10192a17723783975d7f8bf6863d4df2a85c1d`. Decision of 2026-12-16.
 
 ## Service rules
 
@@ -19,8 +19,9 @@ or replace the speaker. Attribution gives no authority to confirm a
 person-only action. An ordinary shell without a harness stays usable.
 Refuse a detached assistant on coordination verbs before recording anything.
 Reopening it in a terminal must work. Help remains available. The existing
-`BASHY_ADHOC_IDENTITY=off` switch suppresses the front-door refusal and
-automatic naming. It supplies no speaker or approval.
+`BASHY_ADHOC_IDENTITY=off` switch keeps anonymous `claim list` available
+without automatic naming. It supplies no speaker or approval and cannot
+authorize taking a claim or posting a message.
 
 A-02 through A-09, A-12, A-13 and A-24 are retired. They required synthetic
 names, instances, claims or mailboxes derived from a vendor session or PID.

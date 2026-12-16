@@ -8,6 +8,14 @@ description: Start or direct a Bashy sprint while requiring an explicit canonica
 Translate the user's request into Bashy sprint commands. This skill is the
 agent-facing `/sprint` adapter; do not build or invoke a second prompt parser.
 
+For every story touching yoke `pkg/bus`, `pkg/principal` or the bashy
+front door (including adapters), include the agent-identity judge in
+the story checks. On a claimed gate lane, from the bashy checkout run
+`cd shapeware/agent-identity`, then `bashy dag -f dag.md source`,
+`bashy dag -f dag.md build` and `bashy dag -f dag.md test` against the
+candidate pins. Record the revisions and all assertion results with
+the submission. A failed or inconclusive assertion blocks acceptance.
+
 ## Select a sprint
 
 Every sprint follows the same lifecycle, authorization and acceptance rules.

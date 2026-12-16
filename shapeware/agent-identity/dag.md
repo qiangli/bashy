@@ -25,7 +25,7 @@ if [ -n "$top" ] && [ "$top" != "$(pwd -P)" ] && [ -f "$top/shapeware/index.bsh"
 else
     impl=$(pwd -P)/.shapeware/src
     [ -d "$impl/.git" ] || git clone -q https://github.com/qiangli/bashy.git "$impl"
-    git -C "$impl" checkout -q --detach a5b5a943502db5795e3c699b23ad64d185f76a63
+    git -C "$impl" checkout -q --detach cd10192a17723783975d7f8bf6863d4df2a85c1d
 fi
 printf '%s\n' "$impl" > .shapeware/impl
 echo "implementation: $impl"
@@ -52,10 +52,43 @@ bashy=$(dirname "$0")/bashy
 case $kind in
     gotest)           exec env LAUNCHER_IMPL="$(cat "$(dirname "$0")/impl")" sh "$(dirname "$0")/launcher.sh" gotest "$@" ;;
     human)            exec "$bashy" "$@" ;;
-    claude:?*)        exec env CLAUDECODE=1 CLAUDE_CODE_SESSION_ID="${kind#claude:}" "$bashy" "$@" ;;
-    codex:?*)         exec env CODEX_THREAD_ID="${kind#codex:}" "$bashy" "$@" ;;
     unnamed)          exec env GEMINI_CLI=1 "$bashy" "$@" ;;
-    unnamed+name)     exec env GEMINI_CLI=1 BASHY_AGENT=my-own-name "$bashy" "$@" ;;
+    unnamed+exec)     exec env GEMINI_CLI=1 BASHY_ADAPTER_EXEC=1 "$bashy" "$@" ;;
+    unnamed+inproc)   exec env GEMINI_CLI=1 BASHY_ADAPTER_INPROC=1 "$bashy" "$@" ;;
+    attended|background|attended+name)
+        # Keep the harness alive as the foreground process group leader.
+        dir=$(mktemp -d)
+        ln -s /bin/bash "$dir/gemini"
+        export SHELL="$dir/gemini" GEMINI_CLI=1
+        if [ "$kind" = attended+name ]; then
+            export BASHY_AGENT=robin
+        fi
+        # Pass argv literally. Redirect outside the tty to preserve line endings.
+        printf '%s\0' "$bashy" "$@" > "$dir/args"
+        export probe="$dir" kind
+        script -qec '
+            mapfile -d "" -t argv < "$probe/args"
+            if [[ $kind == background ]]; then
+                "${argv[@]}" >"$probe/result" 2>&1 &
+                wait $!
+            else
+                "${argv[@]}" >"$probe/result" 2>&1
+                exit $?
+            fi
+        ' /dev/null </dev/null || { rc=$?; cat "$dir/result"; exit "$rc"; }
+        if [ "$kind" = attended+name ]; then
+            jq -ers --arg person "$(id -un)" '
+              if length == 1 and .[0].from == $person then "PERSON: " + .[0].body
+              else error("unexpected board author or post count") end
+            ' "$HOME/.bashy/mb/posts.jsonl"
+        else
+            cat "$dir/result"
+        fi ;;
+    service)
+        dir=$(mktemp -d)
+        printf 'name: probe\nkind: service\nexec: [%s, %s, %s]\nrestart: {policy: no}\n' "$bashy" "$1" "$2" > "$dir/probe.yaml"
+        "$bashy" service add -f "$dir/probe.yaml" >/dev/null
+        timeout 30 "$bashy" service run probe 2>"$dir/monitor" || { cat "$dir/monitor" >&2; exit 1; } ;;
     unnamed+off)      exec env GEMINI_CLI=1 BASHY_ADHOC_IDENTITY=off "$bashy" "$@" ;;
     *)                echo "session: unknown kind: $kind" >&2; exit 2 ;;
 esac
@@ -88,13 +121,13 @@ echo "installed: agent-identity skill from $(pwd -P)"
 ```
 
 ### run
-Run one bashy verb as a named kind of caller with `ARGS`, split with shell quoting and never evaluated. Example: `ARGS='claude:session-one claim list'`.
+Run one bashy verb as a named kind of caller with `ARGS`, split with shell quoting and never evaluated. Example: `ARGS='attended claim list'`.
 Effects: read, write, exec, net
 Band: unmeasured
 
 ```bash
 set -eu
-: "${ARGS:?set ARGS, for example ARGS='claude:session-one claim list'}"
+: "${ARGS:?set ARGS, for example ARGS='attended claim list'}"
 printf '%s' "$ARGS" | xargs "$(pwd -P)/.shapeware/bin/session"
 ```
 
@@ -123,7 +156,7 @@ sh ./judge.sh cert "$(pwd -P)/.shapeware/bin" "${CANDIDATE:-}"
 ```
 
 ### mutate
-Mutation-test the built launcher on the gate host. Budget the default CLI mutants times one 23-assertion contract run (about a minute with warm caches; three assertions are cited go tests).
+Mutation-test the built launcher on the gate host. Budget the default CLI mutants times one contract run, including pinned Go tests.
 Effects: read, write, exec
 Band: none
 

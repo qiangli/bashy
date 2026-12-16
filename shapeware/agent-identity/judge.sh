@@ -17,7 +17,7 @@ cp -R examples "$scratch/"
 gobin=$(dirname "$(command -v go)")
 run_bashy() {
     env -i PATH="$bin:$gobin:$PATH" HOME="$scratch" TMPDIR="$scratch" \
-        USER=tester LOGNAME=tester BASHY_HINTS=off \
+        BASHY_ADAPTERS_ROOT="$(cat "$bin/impl")" USER=tester LOGNAME=tester BASHY_HINTS=off \
         GOMODCACHE="$(go env GOMODCACHE)" GOCACHE="$(go env GOCACHE)" \
         GOTOOLCHAIN=local \
         "$bin/bashy" "$@"
@@ -25,7 +25,7 @@ run_bashy() {
 
 case "$mode" in
     test)
-        run_bashy conform run "$contract" --path "$bin" --dir "$scratch" --fresh-home
+        run_bashy conform run "$contract" --timeout 3m --path "$bin" --dir "$scratch" --fresh-home
         ;;
     cert)
         reference="\"$bin/session\""
