@@ -14,13 +14,19 @@ import (
 // commit, a submission or a note. A lease or room heartbeat only proves the
 // seat is alive; on its own it reads "alive, not producing".
 //
-// First iteration limits (second iteration is backlog 5fb03ac38bfc): seats
-// sharing one checkout share its file evidence, and the workspace walk is
-// bounded, so a very large tree may hide an edit past the bound.
+// Output is credited only to the agent that made it. A checkout several
+// agents sit in is credited to none of them (W7, f1ec9802a1bc: one commit
+// there made every seat read as producing); what an agent put on a sprint
+// card under its own name is its own. A terminal log is not evidence: it
+// moves while an agent sits idle. The workspace walk is bounded, so a very
+// large tree may hide an edit past the bound.
 
 const (
 	outputProducing    = "producing"
 	outputNotProducing = "alive, not producing"
+	// outputUnattributed: the agent shares its checkout and left nothing
+	// under its own name, so the view cannot say either way.
+	outputUnattributed = "alive, output not attributable (shared checkout)"
 	outputWalkCap      = 20000
 )
 
@@ -75,6 +81,22 @@ func (w workspaceOutputs) of(dir string) seatOutput {
 		})
 	}
 	w[dir] = o
+	return o
+}
+
+// authoredOutput is what an agent itself put on any sprint card: a
+// submission, a decision or a note under one of its names.
+func authoredOutput(sprints []agentsSprint, names ...string) seatOutput {
+	o := seatOutput{}
+	for _, name := range names {
+		if name = strings.TrimSpace(name); name == "" {
+			continue
+		}
+		for _, s := range sprints {
+			c := conductorOutput(s, name)
+			o = o.newer(c.At, c.Kind)
+		}
+	}
 	return o
 }
 

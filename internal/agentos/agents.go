@@ -482,8 +482,8 @@ func renderAgentRosterView(w io.Writer, asJSON, showAll bool) error {
 		if !a.LastProgress.IsZero() {
 			last = assignmentAgeAt(a.LastProgress, time.Now()) + " ago (" + dash(a.ProgressKind) + ")"
 		}
-		if a.Output == outputNotProducing {
-			last += ", " + outputNotProducing
+		if a.Output == outputNotProducing || a.Output == outputUnattributed {
+			last += ", " + a.Output
 		}
 		title := a.Title
 		if title == "" {
@@ -670,18 +670,23 @@ func reconciledAgentRoster() ([]agentAssignment, error) {
 					a.Deadline = item.StartedAt.Add(item.LaunchSpec.MaxRuntime)
 				}
 				a.Age = assignmentAgeAt(itemLastProgress(item), now)
+				since := item.StartedAt
+				if since.IsZero() {
+					since = item.Created
+				}
 				{
 					o := workerNoteOutput(item)
 					ws := workspaces.of(item.Workspace)
 					o = o.newer(ws.At, ws.Kind)
-					since := item.StartedAt
-					if since.IsZero() {
-						since = item.Created
-					}
 					applyOutput(&a, o, since, now, window)
 				}
 				cards := roomByRunPID[roomRunPIDKey(item.ID, item.WrapperPID)]
 				a.Health, a.HealthReason = workerHealth(item, cards)
+				// A wrapper joins the room a moment after it is allocated; inside
+				// the start grace that gap is a start, not a fault.
+				if a.Health == "inconsistent" && len(cards) == 0 && !since.IsZero() && now.Sub(since) < startGrace {
+					a.Health, a.HealthReason = "healthy", "starting"
+				}
 				for _, card := range cards {
 					consumedRoomCards[card.ID] = true
 					if a.Binding == "" {
@@ -703,11 +708,63 @@ func reconciledAgentRoster() ([]agentAssignment, error) {
 	// ad-hoc tool:model launches are visible through the same `bashy agent`
 	// surface. A live process with no durable sprint/run is still consuming an
 	// agent identity and provider capacity; hiding it defeats workload routing.
+	// One agent may publish several cards (a pool seat and its instance) and
+	// also hold a sprint lease. It is one agent: one row. A checkout that
+	// several agents sit in says nothing about which of them wrote to it, so
+	// its files and commits are credited to nobody; each agent's own session
+	// log is what it alone produced.
+	leaseRow := make(map[string]int)
+	for i := range out {
+		if out[i].Source == "sprint" {
+			if _, dup := leaseRow[out[i].Agent]; !dup {
+				leaseRow[out[i].Agent] = i
+			}
+		}
+	}
+	cwdAgents := make(map[string]map[string]bool)
+	bestCard := make(map[string]string)
+	for _, card := range roomMembers {
+		if consumedRoomCards[card.ID] || card.Mode == shellSessionMode {
+			continue
+		}
+		key := roomAgentKey(card)
+		if cwd := strings.TrimSpace(card.Cwd); cwd != "" {
+			if cwdAgents[cwd] == nil {
+				cwdAgents[cwd] = make(map[string]bool)
+			}
+			cwdAgents[cwd][key] = true
+		}
+		if _, ok := bestCard[key]; !ok || strings.TrimSpace(card.Task) != "" && !bestCardHasTask(roomMembers, bestCard[key]) {
+			bestCard[key] = card.ID
+		}
+	}
 	for _, card := range roomMembers {
 		if consumedRoomCards[card.ID] {
 			continue
 		}
+		if card.Mode != shellSessionMode && bestCard[roomAgentKey(card)] != card.ID {
+			continue
+		}
 		joined := parseRoomJoined(card.Joined)
+		own := authoredOutput(sprints, roomAgentName(card), card.ID)
+		shared := len(cwdAgents[strings.TrimSpace(card.Cwd)]) > 1
+		if !shared {
+			ws := workspaces.of(card.Cwd)
+			own = own.newer(ws.At, ws.Kind)
+		}
+		// Fold into the lease row only while that lease is live: a lapsed
+		// lease is hidden, and a live agent must never be hidden with it.
+		if i, held := leaseRow[roomAgentName(card)]; held && card.Mode != shellSessionMode && assignmentLive(out[i]) {
+			row := &out[i]
+			row.Binding, row.Mode, row.PID, row.Cwd = card.Binding, card.Mode, card.PID, card.Cwd
+			if row.InvocationRole == "" {
+				row.InvocationRole = card.Role
+			}
+			if !own.At.IsZero() && own.At.After(joined) && own.At.After(row.LastProgress) {
+				applyOutput(row, own, joined, now, window)
+			}
+			continue
+		}
 		source := "room"
 		if card.Mode == externalAssignmentMode {
 			source = externalAssignmentMode
@@ -732,9 +789,18 @@ func reconciledAgentRoster() ([]agentAssignment, error) {
 		if a.Title == "" {
 			a.Title = "unlabeled live " + dash(card.Mode)
 		}
-		// The card's update stamp is a heartbeat; only the workspace says
-		// whether this seat produced anything since it joined.
-		applyOutput(&a, workspaces.of(card.Cwd), joined, now, window)
+		if strings.EqualFold(card.Mode, "steward") {
+			a.Role = "steward"
+		}
+		// The card's update stamp is a heartbeat; only what this agent itself
+		// wrote says whether it produced anything since it joined.
+		applyOutput(&a, own, joined, now, window)
+		// In a shared checkout with nothing of its own on record, silence is
+		// not evidence: say the output cannot be attributed, never that the
+		// agent is idle, so nothing acts on a guess.
+		if shared && a.LastProgress.IsZero() {
+			a.Output = outputUnattributed
+		}
 		// A raw tool process is presence/capacity, not evidence of assigned
 		// work. Keep it inspectable with --all, but never count it as LIVE.
 		if card.Mode == shellSessionMode {
@@ -782,6 +848,25 @@ func reconciledAgentRoster() ([]agentAssignment, error) {
 		return out[i].Agent < out[j].Agent
 	})
 	return out, nil
+}
+
+// startGrace is how long a run may exist before its wrapper is expected in
+// the room.
+const startGrace = 2 * time.Minute
+
+// roomAgentKey names one agent across the cards it publishes: the same name
+// on the same process.
+func roomAgentKey(card room.Card) string {
+	return roomAgentName(card) + "|" + strconv.Itoa(card.PID)
+}
+
+func bestCardHasTask(cards []room.Card, id string) bool {
+	for _, c := range cards {
+		if c.ID == id {
+			return strings.TrimSpace(c.Task) != ""
+		}
+	}
+	return false
 }
 
 func parseRoomJoined(joined string) time.Time {

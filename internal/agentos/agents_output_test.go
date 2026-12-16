@@ -63,3 +63,65 @@ func TestAgentRosterProgressIsOutputNotHeartbeat(t *testing.T) {
 		t.Fatalf("summary = %#v, want the two silent seats counted", s)
 	}
 }
+
+// W7 (S914 f1ec9802a1bc): three agents sit in one shared checkout and a
+// file lands there. Nobody is credited for it. The agent that put a note on
+// a sprint card reads producing; a silent one reads "not attributable",
+// never idle. An agent with two cards and a sprint lease is one row.
+func TestAgentRosterSharedCheckoutCreditsOnlyOwnOutput(t *testing.T) {
+	home, sprintDir, roomDir := t.TempDir(), t.TempDir(), t.TempDir()
+	t.Setenv("BASHY_HOME", home)
+	t.Setenv("BASHY_SPRINT_DIR", sprintDir)
+	t.Setenv("BASHY_ROOM_DIR", roomDir)
+	useAgentsHome(t, home)
+	shared := t.TempDir()
+	joined := time.Now().UTC().Add(-time.Hour).Truncate(time.Second)
+	beat := time.Now().UTC().Format(time.RFC3339)
+	card := func(id, nick, task string) room.Card {
+		return room.Card{ID: id, Nick: nick, Tool: "codex", Binding: "codex:a", Mode: "interactive", Task: task,
+			PID: os.Getpid(), Cwd: shared, Joined: joined.Format(time.RFC3339), Updated: beat}
+	}
+	for _, c := range []room.Card{
+		card("idle", "idle", "review"),
+		card("busy", "busy", "story"),
+		card("lead", "lead", "interactive session lead"),
+		card("instance:lead", "lead", ""),
+	} {
+		if err := room.Join(c); err != nil {
+			t.Fatal(err)
+		}
+		id := c.ID
+		t.Cleanup(func() { room.Leave(id) })
+	}
+	if err := os.WriteFile(filepath.Join(shared, "story.md"), []byte("new\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	writeJSONFile(t, filepath.Join(sprintDir, "queue.json"), agentsSprintBoard{Stories: []agentsSprint{
+		{ID: 7, Title: "led", Column: "doing", Lease: &agentsSprintLease{Holder: "lead", At: time.Now()},
+			Thread: []agentsThreadNote{{At: time.Now().Add(-time.Minute), Author: "busy", Kind: "note", Body: "busy: tests pass on the lane"}}},
+	}})
+
+	assignments, err := reconciledAgentRoster()
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows := map[string][]agentAssignment{}
+	for _, a := range assignments {
+		rows[a.Agent] = append(rows[a.Agent], a)
+	}
+	if len(assignments) != 3 || len(rows["lead"]) != 1 {
+		t.Fatalf("rows = %d (lead %d), want one row per agent, three in all: %#v", len(assignments), len(rows["lead"]), assignments)
+	}
+	if a := rows["lead"][0]; a.Role != "conductor" || a.Sprint != 7 || a.PID != os.Getpid() || a.Output != outputNotProducing {
+		t.Fatalf("lead = %#v, want the one conductor row carrying its session, not producing", a)
+	}
+	if a := rows["idle"][0]; a.Output != outputUnattributed || !a.LastProgress.IsZero() {
+		t.Fatalf("idle = %#v, want not attributable: the shared checkout's file is not its output", a)
+	}
+	if a := rows["busy"][0]; a.Output != outputProducing || a.ProgressKind != "note" {
+		t.Fatalf("busy = %#v, want producing from its own note", a)
+	}
+	if s := summarizeAgentRoster(assignments); s.Live != 3 || s.NotProducing != 1 {
+		t.Fatalf("summary = %#v, want 3 live and only the silent lease holder not producing", s)
+	}
+}
