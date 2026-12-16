@@ -64,7 +64,7 @@ numbers are from those runs.
 | `wan-chain [STILL]` | Wan 2.2 TI2V-5B, code and weights Apache-2.0, source commit `1ea34ff4` | 24 GB GPU, 60 GB disk | three chained 5 s clips, 800×1088, about 19 min each at 50 steps on a 48 GB card |
 | `mova-talk IMAGE W H PROMPT` | MOVA-360p (OpenMOSS), code and weights Apache-2.0, source commit `b8cf0252` | 48 GB GPU, 67 GB host memory, 80 GB disk | one 8 s clip, 352×640 with sound, in 27 min (1630 s) on an 80 GB card |
 | `swap-background VIDEO PROMPT...` | cut-out BiRefNet (MIT), backgrounds FLUX.2 klein-4B (Apache-2.0) | 16 GB GPU | an 8 s clip onto two new backgrounds in 259 s on a fresh machine, installs and downloads included |
-| `music-bed SECONDS PROMPT [LYRICS]` | ACE-Step 1.5, MIT, commit `ca1e85fe` (the `song-acestep` recipe) | 12 GB GPU | a 24 s song with sung lyrics in under a minute |
+| `music-bed SECONDS PROMPT [LYRICS]` | ACE-Step 1.5, MIT, commit `ca1e85fe` (the `song-acestep` recipe) | 12 GB GPU | a 40 s song with sung lyrics in under a minute; a 24 s take with the same lyrics came out instrumental |
 | `still-on-background OUTDIR IMAGE BG...` | BiRefNet (MIT) | 8 GB GPU | four phone photos onto two backgrounds in about a minute |
 | `edit-still OUTDIR IMAGE INSTRUCTION...` | FLUX.2 klein-4B (Apache-2.0) | 16 GB GPU | four edits in about two minutes, a few seconds each after the download |
 | `clone-voice REFERENCE OUT TEXT` | Chatterbox (MIT) | 8 GB GPU | a 6 s line from a 13 s voice sample in about two minutes on a fresh machine |
@@ -118,6 +118,10 @@ The order that worked for a 27 s video from four phone photos of a dog:
 3. `clone-voice` for the spoken line, from a short sample of the person's
    own voice (`bashy record audio` gives one); `music-bed` with lyrics for
    the song. The song is sung by the model's voice, not the cloned one.
+   Ask for 40 s or more: a 24 s take never left its intro and had no voice,
+   and in the 40 s take the singing started at about 9 s and most of the
+   first line was lost. Listen to the track, or have it transcribed, before
+   building on it; the job only reports that the lyrics were sent.
 4. `wan-talk` once per clip: the picture follows the audio, for an animal
    as well as a person. Fix the still first: a change to the still means
    generating the clip again.
@@ -151,7 +155,9 @@ started together fail on the package manager's lock.
 ## Not done here
 
 - No fixture tests yet (a fake `brev` on PATH per verb).
-- A machine can stay in `DEPLOYING` for half an hour or fail to provision.
+- A machine can stay in `DEPLOYING` for half an hour or fail to provision
+  (three of eight starts on 2026-12-16). A failed machine stays listed:
+  `bashy brev delete NAME`, then `up` under another name with other types.
   `up` reports that and names the fix, but a deploying machine cannot be
   deleted until the provider lets go: check `doctor` again later.
 - The jobs are plain shell for the rented machine's stock shell, which has
