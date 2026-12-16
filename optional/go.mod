@@ -53,7 +53,6 @@ require (
 	github.com/power-devops/perfstat v0.0.0-20240221224432-82ca36839d55 // indirect
 	github.com/qiangli/gfy v0.0.0-20261121101804-aab4f6fad5be // indirect
 	github.com/qiangli/yoke/pkg/core v0.0.0-20261215200151-7902bfe53919 // indirect
-	github.com/qiangli/yoke/pkg/oci v0.0.0-20261215200151-7902bfe53919 // indirect
 	github.com/qiangli/yoke/pkg/provider v0.0.0-20261215200151-7902bfe53919 // indirect
 	github.com/richardlehane/mscfb v1.0.8 // indirect
 	github.com/richardlehane/msoleps v1.0.6 // indirect
@@ -177,7 +176,7 @@ replace github.com/cyphar/filepath-securejoin => github.com/qiangli/yoke/externa
 replace github.com/mattn/go-runewidth => github.com/qiangli/yoke/external/runewidth v0.0.0-20261215200151-7902bfe53919
 
 require (
-	github.com/qiangli/bash v0.0.0-20261212225403-5f1d513140a3
+	github.com/qiangli/bash v0.0.0-20261214201957-891ac1150d22
 	github.com/qiangli/bashy/custom v0.0.0-00010101000000-000000000000
 	github.com/qiangli/coreutils v0.0.0-20261212145851-3fa704f4af45
 	github.com/qiangli/yoke v0.0.0-20261215200151-7902bfe53919
