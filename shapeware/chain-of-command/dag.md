@@ -25,7 +25,7 @@ if [ -n "$top" ] && [ "$top" != "$(pwd -P)" ] && [ -f "$top/shapeware/index.bsh"
 else
     impl=$(pwd -P)/.shapeware/src
     [ -d "$impl/.git" ] || git clone -q https://github.com/qiangli/bashy.git "$impl"
-    git -C "$impl" checkout -q --detach 4487d8fdbd5d2edfaae2464b053cdc4b2ad85bc5
+    git -C "$impl" checkout -q --detach e226b293b0e653eeef894a359d97be8695f76bae
 fi
 printf '%s\n' "$impl" > .shapeware/impl
 echo "implementation: $impl"
