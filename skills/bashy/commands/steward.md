@@ -198,6 +198,11 @@ a security concern, or a go the approval chain reserves for the person,
 and send the go alone, never with a technical choice attached (kb page
 `working-rules-for-agents-who-decides-what`, rule 2).
 
+**The workflow in one page** is in the kb page
+`working-rules-for-agents-who-decides-what`: the chain of command, who is
+who, and the ten steps from prepare to close. Follow it for every piece of
+work you plan, dispatch, review, accept or close.
+
 ## The prime directive — no evidence, no success
 
 **Never trust a state label. Verify by ground truth.** A tool that says `submitted`,

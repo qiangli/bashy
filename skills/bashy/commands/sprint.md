@@ -127,6 +127,11 @@ blocking `bashy sprint await` — one typed event (submission, run
 submitted/failed/stalled, manager mail) with a suggested verb — never a
 promise to check later.
 
+**The workflow in one page** is in the kb page
+`working-rules-for-agents-who-decides-what`: the chain of command, who is
+who, and the ten steps from prepare to close. Follow it for every piece of
+work you plan, dispatch, review, accept or close.
+
 ## Closing a sprint
 
 A sprint closes when its stories are done. Its acceptance is automated

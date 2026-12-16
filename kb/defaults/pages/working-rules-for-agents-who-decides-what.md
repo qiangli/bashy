@@ -271,6 +271,51 @@ Judge your own diff before you hand it in, in everyday words:
 
 Review rejects a spree with the reason, and the change is redone smaller.
 
+## The workflow in one page (owner, 2026-12-16)
+
+**The chain.** owner <- personal assistant <- steward (one per outpost)
+<- sprint manager <- worker. The assistant is a seat of the owner, held by
+whichever of the owner's sessions is active on any tool or device; it
+directs and decides technical questions, never gives a person-only
+approval, and is not in the delivery path. Every chain on an outpost
+(delivery, standing duties, release, rooms, deputies, requests from other
+owners) ends at that outpost's steward. Chains of different owners never
+merge; they meet as requests.
+
+**Who is who.** Started by the person: the person, with the tool as a
+note. Started by the dispatcher: a named roster member. Started by the
+outpost's service manager: the outpost. Anything else is refused.
+
+**How a piece of work flows.**
+
+1. Prepare: read it, check what exists, triage, prioritize (blockers
+   first; a bug is weighed with features), cut it to about half an hour of
+   agent work, write the brief with its decisions. A story is dispatched
+   only when it is `ready` (`bashy todo prepare ID`).
+2. Spec first: a change to a surface that has a contract changes the
+   contract and its assertions before the code.
+3. Dispatch: one worker for a small sprint, only when there is a place to
+   verify it, never unattended without approvals.
+4. Watch: a claim within five minutes or a replacement; whoever assigned
+   the work watches it (nudge, step in, reassign).
+5. Verify: the story's own automated tests; the full gate once per sprint.
+6. Review: short (spec, design, security, tests present and passing), by
+   another vendor, about ten minutes, one round.
+7. Accept: by the sprint's manager on that review; the story is
+   `submitted` until then.
+8. Merge: accept, push and pin in one pass; unreviewed work never sits on
+   a shared main line.
+9. Close: a sprint closes when its stories are done; checks that need a
+   person are rows in the one UAT sprint, after deploy.
+10. Fix forward: a defect is fixed on top, not taken back.
+
+**In balance.** Open work stays under a water mark sized to measured
+capacity; at the mark, or when work grows with nothing delivered,
+re-evaluate the goals, then merge, supersede and drop. The numbers come
+from `bashy otel`, not from a script.
+
+When you could not follow a step, say so on the card and why.
+
 ## Before you stop and ask, check
 
 - Is it go/no-go, credentials, policy or budget? If not, it is not the
