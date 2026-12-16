@@ -50,7 +50,7 @@ func TestSuperviseSandbox(t *testing.T) {
 	open := func(context.Context) (*agentpool.Pool, error) { return p, nil }
 	for i := 1; i <= 2; i++ {
 		id := fmt.Sprintf("seat-%d", i)
-		if err := fleet.New().SaveAgent(fleet.Agent{Name: id, Tool: "fake", Model: "fake"}); err != nil {
+		if err := fleet.New().SaveAgent(fleet.Agent{Name: id, Tool: "claude", Model: "opus5"}); err != nil {
 			t.Fatal(err)
 		}
 		if err := room.Join(room.Card{ID: id, Nick: id, PID: os.Getpid(), Mode: "interactive", Caps: []string{"steer-inbox:inbox-" + id}}); err != nil {
@@ -88,6 +88,9 @@ func TestSuperviseSandbox(t *testing.T) {
 	}
 	it.Sprint = 1
 	if _, err = store.Save(it); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = todo.Prepare(store, it.ID, "seat-1"); err != nil {
 		t.Fatal(err)
 	}
 	must("track", "1")
@@ -167,6 +170,17 @@ func TestSuperviseSandbox(t *testing.T) {
 	t.Setenv("WEAVE_CONDUCTOR", "seat-1")
 	must("supervise", "1", "--resume", "--timeout", "100ms")
 	must("comment", "1", "--kind", "review", "-m", "low risk, checked targeted assertions")
+	if err := fleet.New().SaveAgent(fleet.Agent{Name: "review-b", Tool: "codex", Model: "gpt-5.5"}); err != nil {
+		t.Fatal(err)
+	}
+	reviewSeatID := room.AgentClaimID("review-b")
+	if err := room.Join(room.Card{ID: reviewSeatID, Nick: "review-b", Tool: "codex", Model: "gpt-5.5", PID: os.Getpid(), Mode: "interactive", Caps: []string{room.CapInboxDelivery}}); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("WEAVE_CONDUCTOR", "review-b")
+	must("review-result", "1", "--story", it.ID, "--verdict", "approve")
+	room.Leave(reviewSeatID)
+	t.Setenv("WEAVE_CONDUCTOR", "seat-1")
 	must("accept", "1", it.ID, "--no-rating", "-m", "checked assertions")
 	git("add", "docs/todo")
 	git("commit", "-qm", "record review")
