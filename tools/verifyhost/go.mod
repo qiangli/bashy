@@ -34,11 +34,10 @@ require (
 	github.com/opencontainers/image-spec v1.1.1 // indirect
 	github.com/pjbgf/sha1cd v0.7.0 // indirect
 	github.com/power-devops/perfstat v0.0.0-20240221224432-82ca36839d55 // indirect
-	github.com/qiangli/bash v0.0.0-20261212225403-5f1d513140a3 // indirect
-	github.com/qiangli/coreutils v0.0.0-20261212145851-3fa704f4af45 // indirect
+	github.com/qiangli/bash v0.0.0-20261214201957-891ac1150d22 // indirect
+	github.com/qiangli/coreutils v0.0.0-20261216230756-c0650daf47cd // indirect
 	github.com/qiangli/yoke/pkg/core v0.0.0-20261214070943-c74e50dcc7ce // indirect
 	github.com/qiangli/yoke/pkg/llmgw v0.0.0-20261214070943-c74e50dcc7ce // indirect
-	github.com/qiangli/yoke/pkg/oci v0.0.0-20261214070943-c74e50dcc7ce // indirect
 	github.com/qiangli/yoke/pkg/provider v0.0.0-20261214070943-c74e50dcc7ce // indirect
 	github.com/sergi/go-diff v1.4.0 // indirect
 	github.com/shirou/gopsutil/v4 v4.26.6 // indirect

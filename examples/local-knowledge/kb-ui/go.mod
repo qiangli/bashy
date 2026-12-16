@@ -106,13 +106,12 @@ require (
 	github.com/prometheus/common v0.67.5 // indirect
 	github.com/prometheus/procfs v0.20.1 // indirect
 	github.com/prometheus/statsd_exporter v0.29.0 // indirect
-	github.com/qiangli/bash v0.0.0-20261212225403-5f1d513140a3 // indirect
+	github.com/qiangli/bash v0.0.0-20261214201957-891ac1150d22 // indirect
 	github.com/qiangli/bonsai v0.0.0-20261123172747-32d78887eb27 // indirect
-	github.com/qiangli/coreutils v0.0.0-20261212145851-3fa704f4af45 // indirect
+	github.com/qiangli/coreutils v0.0.0-20261216230756-c0650daf47cd // indirect
 	github.com/qiangli/gfy v0.0.0-20261121101804-aab4f6fad5be // indirect
 	github.com/qiangli/yoke/pkg/core v0.0.0-20261214070943-c74e50dcc7ce // indirect
 	github.com/qiangli/yoke/pkg/llmgw v0.0.0-20261214070943-c74e50dcc7ce // indirect
-	github.com/qiangli/yoke/pkg/oci v0.0.0-20261214070943-c74e50dcc7ce // indirect
 	github.com/qiangli/yoke/pkg/provider v0.0.0-20261214070943-c74e50dcc7ce // indirect
 	github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec // indirect
 	github.com/richardlehane/mscfb v1.0.8 // indirect
@@ -192,7 +191,7 @@ require (
 // Restated from the root go.mod: replace directives are not transitive.
 replace mvdan.cc/sh/v3 => github.com/qiangli/sh/v3 v3.0.0-20261121101804-7a7a1b0f39fc
 
-replace github.com/benhoyt/goawk => github.com/qiangli/coreutils/third_party/goawk v0.0.0-20261212145851-3fa704f4af45
+replace github.com/benhoyt/goawk => github.com/qiangli/coreutils/third_party/goawk v0.0.0-20261216230756-c0650daf47cd
 
 replace github.com/odvcencio/gotreesitter => github.com/qiangli/gotreesitter v0.0.0-20261121101804-5522e72a297d
 
