@@ -56,13 +56,14 @@ bashy $G down box
 ## Jobs
 
 Each job is one script that installs what it needs, runs, and prints its
-result. All three ran on rented machines on 2026-12-15; the numbers are from
-those runs.
+result. All four ran on rented machines on 2026-12-15 and 16; the numbers
+are from those runs.
 
 | job | model, licence (read at source 2026-12-15) | needs | measured |
 |---|---|---|---|
 | `wan-chain [STILL]` | Wan 2.2 TI2V-5B, code and weights Apache-2.0, source commit `1ea34ff4` | 24 GB GPU, 60 GB disk | three chained 5 s clips, 800×1088, about 19 min each at 50 steps on a 48 GB card |
 | `mova-talk IMAGE W H PROMPT` | MOVA-360p (OpenMOSS), code and weights Apache-2.0, source commit `b8cf0252` | 48 GB GPU, 67 GB host memory, 80 GB disk | one 8 s clip, 352×640 with sound, in 27 min (1630 s) on an 80 GB card |
+| `swap-background VIDEO PROMPT...` | cut-out BiRefNet (MIT), backgrounds FLUX.2 klein-4B (Apache-2.0) | 16 GB GPU | an 8 s clip onto two new backgrounds in 259 s on a fresh machine, installs and downloads included |
 | `music-bed SECONDS PROMPT` | ACE-Step 1.5, MIT, commit `ca1e85fe` (the `song-acestep` recipe) | 12 GB GPU | a 22 s track in under a minute |
 
 ### wan-chain: what the run showed
@@ -89,6 +90,18 @@ runs longer than one clip.
 - The picture is 360p and softer than Wan's. When the head turned, the
   model invented a headband: a small first-frame crop of a face drifts.
 
+### swap-background: what the run showed
+
+Changing what is behind a person does not need the clip generated again:
+4 minutes against 27, and the sound track is untouched.
+
+- The cut-out held on hair, hands and a held object across 193 frames.
+- Thin things can go missing: hoop earrings disappeared in some frames.
+- The person keeps the light of the original room, so against a bright
+  beach she reads as pasted in. A background close to the original light
+  looks better.
+- The background is a still with a slow push-in, not moving video.
+
 ### Traps the jobs already handle
 
 - The PyTorch wheel must match the machine's driver (CUDA 12.8 on the
@@ -98,6 +111,9 @@ runs longer than one clip.
   PyTorch fallback in the local copy.
 - MOVA's dependency list resolves to a 2021 `transformers` without a floor,
   and imports `bitsandbytes` at start.
+- `diffusers` 0.43 needs `transformers` 5; a `<5` cap makes the install
+  unsatisfiable. With an image sequence, ffmpeg's `-shortest` dropped the
+  last quarter of the frames.
 - A rented machine's root disk can be 100 GB with a large second disk; the
   78 GB of MOVA weights go to the larger one.
 - The machine's user and home differ by provider. gpu-box asks the machine.
@@ -107,8 +123,9 @@ runs longer than one clip.
 ## Not done here
 
 - No fixture tests yet (a fake `brev` on PATH per verb).
-- `up` was not run through this script; the machines for the 2026-12-15 runs
-  were started with the same `brev create` line by hand.
+- A machine can stay in `DEPLOYING` for half an hour or fail to provision.
+  `up` reports that and names the fix, but a deploying machine cannot be
+  deleted until the provider lets go: check `doctor` again later.
 - The jobs are plain shell for the rented machine's stock shell, which has
   no bashy. Turning them into registered providers is Sprint 900 story
   s900-3; this example is story s900-4.

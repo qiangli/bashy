@@ -117,6 +117,13 @@ cmd_up() {
     echo "$PROG: starting $name (types $types, limit ${hours}h)" >&2
     brev create "$name" --type "$types" --jupyter=false --timeout 900 >&2 || die "could not start $name; fix: bashy brev search gpu --min-vram $vram, then pass --types" 1
     printf '%s %s %s\n' "$(date +%s)" "$hours" "$types" >"$STATE/$name"
+    # create can return while the machine is still deploying: it is up only
+    # when it answers a command.
+    local n=0
+    until [ -n "$(remote_home "$name")" ]; do
+        n=$((n + 1))
+        [ $n -lt 20 ] || die "$name was created but does not answer after $n tries (status: $(machines | awk -v n="$name" '$1 == n {print $2}')); it is being charged; fix: bashy $PROG down $name, then bashy $PROG up $name --max-hours $hours --types ANOTHER_TYPE" 1
+    done
     echo "$PROG: $name is up; next: bashy $PROG run $name JOB, and when done: bashy $PROG down $name"
 }
 
