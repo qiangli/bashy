@@ -45,12 +45,9 @@ func TestGatewayVendorProductChatAndRoom(t *testing.T) {
 		switch r.URL.Path {
 		case "/api/v1/profile":
 			json.NewEncoder(w).Encode(social.Profile{ID: "fixture-account"})
-		case "/api/v1/peers":
-			json.NewEncoder(w).Encode(map[string]any{"peers": []map[string]any{
-				{"host": local, "owned": true, "online": true},
-			}})
 		case "/api/v1/hosts/self/grants":
 			json.NewEncoder(w).Encode(map[string]any{
+				"host":  local,
 				"owner": owner,
 				"apps":  map[string]any{"meet": []map[string]any{{}}},
 			})
@@ -138,8 +135,8 @@ func TestGatewayVendorProductRoomCardSeats(t *testing.T) {
 			var posts atomic.Int32
 			hub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				switch r.URL.Path {
-				case "/api/v1/peers":
-					w.Write([]byte(`{"peers":[{"host":"fixture-desk","owned":true}]}`))
+				case "/api/v1/hosts/self/grants":
+					w.Write([]byte(`{"host":"fixture-desk","owner":"` + owner + `"}`))
 				case "/api/v1/profile":
 					w.Write([]byte(`{"id":"fixture"}`))
 				case "/api/v1/chat/circles/circle/posts":
@@ -307,10 +304,9 @@ func TestGatewayNoOutpostRefusalNamesCauseAndFix(t *testing.T) {
 		switch r.URL.Path {
 		case "/api/v1/profile":
 			json.NewEncoder(w).Encode(social.Profile{ID: "fixture-account"})
-		case "/api/v1/peers":
-			json.NewEncoder(w).Encode(map[string]any{"peers": []map[string]any{}})
 		case "/api/v1/hosts/self/grants":
-			json.NewEncoder(w).Encode(map[string]any{"owner": owner, "apps": map[string]any{"meet": []map[string]any{{}}}})
+			// The master knows no host for this pairing: no owned outpost.
+			http.NotFound(w, r)
 		default:
 			http.NotFound(w, r)
 		}

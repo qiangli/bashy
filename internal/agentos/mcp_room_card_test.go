@@ -320,8 +320,8 @@ func TestRoomCardConnectorPostUsesOAuthSeatAndCredential(t *testing.T) {
 	var posts atomic.Int32
 	hub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
-		case "/api/v1/peers":
-			w.Write([]byte(`{"peers":[{"host":"fixture-desk","owned":true}]}`))
+		case "/api/v1/hosts/self/grants":
+			w.Write([]byte(`{"host":"fixture-desk","owner":"` + owner + `"}`))
 		case "/api/v1/profile":
 			w.Write([]byte(`{"id":"fixture"}`))
 		case "/api/v1/chat/circles/circle/posts":

@@ -27,20 +27,37 @@ func TestGatewayAssistantChat(t *testing.T) {
 	const local = "serving-outpost"
 	var peers atomic.Value
 	peers.Store([]string{"offline-outpost", local})
+	// grantCopy overrides the self/grants answer: a JSON body, or "" for
+	// the registered-host default; status 500 when it is "fail".
+	var grantCopy atomic.Value
+	grantCopy.Store("")
 	hub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/api/v1/profile" {
 			json.NewEncoder(w).Encode(social.Profile{ID: "fixture-account"})
 			return
 		}
-		if r.URL.Path != "/api/v1/peers" {
+		// A master serves no peer list: the paired outpost proves itself
+		// with its own grant copy, and an unregistered outpost is 404.
+		if r.URL.Path != "/api/v1/hosts/self/grants" {
 			http.NotFound(w, r)
 			return
 		}
-		var rows []map[string]any
-		for _, host := range peers.Load().([]string) {
-			rows = append(rows, map[string]any{"host": host, "owned": true, "online": host == local})
+		switch body := grantCopy.Load().(string); body {
+		case "":
+		case "fail":
+			http.Error(w, "unavailable", http.StatusInternalServerError)
+			return
+		default:
+			w.Write([]byte(body))
+			return
 		}
-		json.NewEncoder(w).Encode(map[string]any{"peers": rows})
+		for _, host := range peers.Load().([]string) {
+			if host == local {
+				json.NewEncoder(w).Encode(map[string]any{"host": local, "owner": owner})
+				return
+			}
+		}
+		http.NotFound(w, r)
 	}))
 	defer hub.Close()
 	t.Setenv("BASHY_CLOUDBOX_URL", hub.URL)
@@ -126,6 +143,22 @@ func TestGatewayAssistantChat(t *testing.T) {
 		posts, err := bus.Posts()
 		if err != nil || len(posts) != 0 {
 			t.Fatalf("unexpected post %v, %v", posts, err)
+		}
+	})
+	t.Run("paired outpost ownership is verified, never assumed", func(t *testing.T) {
+		defer grantCopy.Store("")
+		for _, tc := range []struct{ body, want string }{
+			{`{"host":"` + local + `","owner":"someone-else@example.com"}`, "paired outpost belongs to another account"},
+			{`{"host":"` + local + `"}`, "paired outpost grant copy names no owner"},
+			{`{"host":"another-outpost","owner":"` + owner + `"}`, "paired outpost credential names a different host"},
+			{`not json`, "account outpost list unavailable"},
+			{"fail", "account outpost list unavailable"},
+		} {
+			grantCopy.Store(tc.body)
+			raw := call(t, "owner", "first", "chat_list", map[string]any{}, tc.want)
+			if strings.Contains(raw, "delivery buffer") {
+				t.Fatalf("%s: refused into the delivery buffer: %s", tc.want, raw)
+			}
 		}
 	})
 	t.Run("no outpost delivery buffer", func(t *testing.T) {

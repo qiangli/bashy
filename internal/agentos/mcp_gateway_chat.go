@@ -2,7 +2,10 @@ package agentos
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"regexp"
 	"strings"
@@ -52,22 +55,67 @@ func gatewayAccountSeat(ctx context.Context, header http.Header) (string, error)
 	if !gatewaySeatPart.MatchString(product) {
 		return "", fmt.Errorf("missing or invalid gateway product identity; reconnect with a seat-compatible OAuth client name and call hosts()")
 	}
-	c := fleet.PairedHostsClient{BaseURL: base, Token: token, HTTP: social.AccountHTTPClient()}
-	peers, _, err := c.ListPeers()
-	if err != nil {
+	httpClient := social.AccountHTTPClient()
+	// The paired host's own credential proves this outpost to the master
+	// (GET /api/v1/hosts/self/grants, served by master and standalone hubs;
+	// a master serves no peer list). The copy names the host's current owner.
+	owned, err := gatewayPairedHostOwner(ctx, httpClient, base, token)
+	switch {
+	case errors.Is(err, errGatewayHostNotRegistered):
+		return hostedDeliveryBufferSeat(ctx, member, product)
+	case err != nil:
 		return "", fmt.Errorf("account outpost list unavailable; check outpost peers status and retry")
 	}
-	for _, peer := range peers {
-		if peer.Owned {
-			profiles := social.Client{BaseURL: base, Token: token, HTTP: c.HTTP}
-			profile, err := profiles.GetSelf(ctx)
-			if err != nil || !gatewaySeatPart.MatchString(profile.ID) {
-				return "", fmt.Errorf("paired account profile ID unavailable; check bashy profile show --json")
-			}
-			return product + "@" + profile.ID, nil
-		}
+	if owned.Owner == "" {
+		return "", fmt.Errorf("paired outpost grant copy names no owner; check outpost peers status and retry")
 	}
-	return hostedDeliveryBufferSeat(ctx, member, product)
+	if !strings.EqualFold(owned.Owner, member) {
+		return "", fmt.Errorf("paired outpost belongs to another account; reconnect as its owner and call hosts()")
+	}
+	if host, _, _ := fleet.PairedOutpost(); host != "" && owned.Host != "" && owned.Host != host {
+		return "", fmt.Errorf("paired outpost credential names a different host; check outpost peers status")
+	}
+	profiles := social.Client{BaseURL: base, Token: token, HTTP: httpClient}
+	profile, err := profiles.GetSelf(ctx)
+	if err != nil || !gatewaySeatPart.MatchString(profile.ID) {
+		return "", fmt.Errorf("paired account profile ID unavailable; check bashy profile show --json")
+	}
+	return product + "@" + profile.ID, nil
+}
+
+var errGatewayHostNotRegistered = errors.New("paired outpost is not registered with the account")
+
+type gatewayHostGrantOwner struct {
+	Host  string `json:"host"`
+	Owner string `json:"owner"`
+}
+
+// gatewayPairedHostOwner reads the host and owner from the paired host's
+// own grant copy. 404 means the master knows no such host for this
+// credential; any other failure is returned as an error, never as empty.
+func gatewayPairedHostOwner(ctx context.Context, httpClient *http.Client, base, token string) (gatewayHostGrantOwner, error) {
+	var out gatewayHostGrantOwner
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(base, "/")+"/api/v1/hosts/self/grants", nil)
+	if err != nil {
+		return out, err
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	resp, err := httpClient.Do(req)
+	if err != nil {
+		return out, err
+	}
+	defer resp.Body.Close()
+	switch {
+	case resp.StatusCode == http.StatusNotFound:
+		return out, errGatewayHostNotRegistered
+	case resp.StatusCode != http.StatusOK:
+		return out, fmt.Errorf("host grant copy: status %d", resp.StatusCode)
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&out); err != nil {
+		return out, fmt.Errorf("host grant copy: %w", err)
+	}
+	out.Host, out.Owner = strings.TrimSpace(out.Host), strings.TrimSpace(out.Owner)
+	return out, nil
 }
 
 // hostedDeliveryBufferSeat is the handoff for an account without an outpost.

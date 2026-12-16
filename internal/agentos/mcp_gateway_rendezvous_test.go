@@ -75,10 +75,8 @@ func runGatewayRendezvous(t *testing.T, local, remote string) {
 		// cloudboxfake lacks outpost discovery and app grants.
 		hub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			switch r.URL.Path {
-			case "/api/v1/peers":
-				json.NewEncoder(w).Encode(map[string]any{"peers": []map[string]any{{"host": host, "owned": true, "online": true}}})
 			case "/api/v1/hosts/self/grants":
-				grants := map[string]any{"owner": owner, "apps": map[string]any{"meet": []map[string]any{{}}, "bashy-mcp": []map[string]any{{}}}}
+				grants := map[string]any{"host": host, "owner": owner, "apps": map[string]any{"meet": []map[string]any{{}}, "bashy-mcp": []map[string]any{{}}}}
 				if id == "bravo" && admittedMember != "" {
 					grants["members"] = []map[string]string{{"email": admittedMember, "circle": "team"}}
 					grants["groups"] = map[string][]string{"writers": {admittedMember}}
