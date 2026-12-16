@@ -1,7 +1,7 @@
 # Agent identity Contract (`CONTRACT.md`)
 
 Behavioural specification for the `agent-identity` surface, based on bashy
-`cd10192a17723783975d7f8bf6863d4df2a85c1d`. Decision of 2026-12-16.
+`5a3db95e99e4f086d4c2869642b8399e869c150e`. Decision of 2026-12-16.
 
 ## Service rules
 

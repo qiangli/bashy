@@ -25,7 +25,7 @@ if [ -n "$top" ] && [ "$top" != "$(pwd -P)" ] && [ -f "$top/shapeware/index.bsh"
 else
     impl=$(pwd -P)/.shapeware/src
     [ -d "$impl/.git" ] || git clone -q https://github.com/qiangli/bashy.git "$impl"
-    git -C "$impl" checkout -q --detach cd10192a17723783975d7f8bf6863d4df2a85c1d
+    git -C "$impl" checkout -q --detach 5a3db95e99e4f086d4c2869642b8399e869c150e
 fi
 printf '%s\n' "$impl" > .shapeware/impl
 echo "implementation: $impl"
@@ -76,6 +76,14 @@ case $kind in
                 exit $?
             fi
         ' /dev/null </dev/null || { rc=$?; cat "$dir/result"; exit "$rc"; }
+        if [ "$1" = team ] && [ "$#" -ge 3 ]; then
+            case "$2" in
+                add|set|assign|vacate|rm)
+                    jq -e --arg person "$(id -un)" --arg verb "$2" --arg role "$3" '
+                        .last_change == {author: $person, channel: "gemini", verb: $verb, role: $role}
+                    ' "$HOME/.bashy/team/roles.json" >/dev/null ;;
+            esac
+        fi
         if [ "$kind" = attended+name ]; then
             jq -ers --arg person "$(id -un)" '
               if length == 1 and .[0].from == $person then "PERSON: " + .[0].body

@@ -30,3 +30,11 @@
     - A-31 and A-32 enforce the same rule with adapter flags.
     - A-16, A-17 and A-22 preserve non-coordination verbs, help and the shell.
     - A-19 preserves anonymous claim listing with the switch off.
+- id: attended-team-writes
+  effort: 3
+  status: verified
+  intent: Manage reporting roles through a terminal while preserving person-only decisions.
+  acceptance:
+    - A-35 refuses a detached change and A-36 exercises the suggested recovery.
+    - A-36 through A-40 verify the account and channel on each change.
+    - A-41 checks that team authorship grants no owner transfer.
