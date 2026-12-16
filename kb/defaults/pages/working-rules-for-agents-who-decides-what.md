@@ -75,6 +75,14 @@ live in one UAT sprint** (owner, 2026-12-16).
   end-to-end test, deploy, then use and redo. A person's use comes after
   the deploy and is never a gate before it; what they find is redone by
   shaping.
+- Roll forward, not back (owner, 2026-12-16). When something delivered
+  turns out wrong, in review, in test or in use, fix it and move on: a
+  small fix on top, its own story, the same day. Do not revert the work,
+  withdraw a feature or restore an old version because a defect was
+  found. Taking a change back is for one case only: it is doing harm
+  right now (data being lost, a secret exposed, the service down) and
+  taking it back stops the harm faster than a fix can. Then the forward
+  fix still follows at once, and the reason is recorded.
 - So checks that need a person are kept to the minimum: add one only when
   no automated test can stand in. Each is a row in the one standing UAT
   sprint: what to try, on what, and the build it needs. Only that sprint

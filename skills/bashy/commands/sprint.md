@@ -139,6 +139,10 @@ comes after deploy and is redone by shaping, never a gate before it. A whole-use
 and each failing step is a story on the sprint that owns it (kb page
 `working-rules-for-agents-who-decides-what`, rule 1).
 
+A defect found after delivery is fixed forward: a small fix on top as its
+own story. Work is not reverted or withdrawn for a defect, unless it is
+doing harm right now and taking it back is the faster way to stop that.
+
 ## Operator quick map
 
 | Operator intent | Command |
