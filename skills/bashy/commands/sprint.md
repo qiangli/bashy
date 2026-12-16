@@ -134,7 +134,8 @@ end-to-end tests of what its own stories deliver; when they pass, the
 manager ends the sprint. A check that needs a person (a real account, a
 real phone, the person trying it) is never sprint acceptance: add it as a
 row to the standing UAT sprint, the only sprint that stays open for
-people. A whole-use-case test is an automated row in the shared harness,
+people, and only when no automated test can stand in: a person's use
+comes after deploy and is redone by shaping, never a gate before it. A whole-use-case test is an automated row in the shared harness,
 and each failing step is a story on the sprint that owns it (kb page
 `working-rules-for-agents-who-decides-what`, rule 1).
 

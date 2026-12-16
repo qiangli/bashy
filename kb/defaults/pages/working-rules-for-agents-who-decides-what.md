@@ -70,10 +70,16 @@ live in one UAT sprint** (owner, 2026-12-16).
   belong on an ordinary sprint: a check that needs a person (a real
   account, a real phone, the person trying it), and a result that depends
   on other sprints (a whole use case passing from start to finish).
-- A check that needs a person goes into the one standing UAT sprint as a
-  row: what to try, on what, and the build it needs. Only that sprint
-  stays open for people. A person's finding there is filed as a story on
-  the sprint that owns the fix.
+- Software shaping changes the order. The old way was design, build, test,
+  acceptance by people, deploy. Here it is design, build, automated
+  end-to-end test, deploy, then use and redo. A person's use comes after
+  the deploy and is never a gate before it; what they find is redone by
+  shaping.
+- So checks that need a person are kept to the minimum: add one only when
+  no automated test can stand in. Each is a row in the one standing UAT
+  sprint: what to try, on what, and the build it needs. Only that sprint
+  stays open for people. A finding there is filed as a story on the
+  sprint that owns the fix.
 - A whole-use-case test is one automated row in the shared harness. It
   runs with the suites; each failing step is a story on the sprint that
   owns that step. No sprint stays open to wait for it.
