@@ -34,33 +34,18 @@ func nativeSession(t *testing.T, tool, sessionID string) *bytes.Buffer {
 	return named
 }
 
-// A native session bashy can identify is corrected, not refused: any
-// front-door verb stamps it with its ad hoc name, which is then what a verb
-// that records an actor sees.
-func TestAgentIdentityGateNamesANativeSession(t *testing.T) {
+// A vendor session id alone cannot establish who launched it.
+func TestAgentIdentityGateRefusesDetachedVendorSession(t *testing.T) {
 	named := nativeSession(t, "claude", "native-session-1")
 	var stderr bytes.Buffer
-	if code, refused := agentIdentityGate([]string{"claim", "list"}, &stderr); refused {
-		t.Fatalf("an identifiable session was refused (%d): %s", code, stderr.String())
+	if code, refused := agentIdentityGate([]string{"claim", "list"}, &stderr); !refused || code == 0 {
+		t.Fatal("vendor session id accepted without a harness ancestor")
 	}
-	label := os.Getenv("BASHY_AGENT")
-	if !strings.HasPrefix(label, "claude-") || len(label) != len("claude-")+8 {
-		t.Fatalf("BASHY_AGENT = %q, want claude-<8 hex>", label)
-	}
-	if os.Getenv("BASHY_INSTANCE") == "" || os.Getenv("BASHY_INSTANCE_LABEL") != label {
-		t.Fatalf("instance stamp incomplete: BASHY_INSTANCE=%q BASHY_INSTANCE_LABEL=%q", os.Getenv("BASHY_INSTANCE"), os.Getenv("BASHY_INSTANCE_LABEL"))
-	}
-	if !strings.Contains(named.String(), label) {
-		t.Fatalf("the session was not told its name: %q", named.String())
-	}
-	if stderr.Len() != 0 {
-		t.Fatalf("the gate itself wrote: %q", stderr.String())
+	if os.Getenv("BASHY_AGENT") != "" || os.Getenv("BASHY_INSTANCE") != "" || named.Len() != 0 {
+		t.Fatal("a detached caller received a new identity")
 	}
 }
 
-// A native session bashy cannot identify is refused on a verb whose record
-// names an actor, and the refusal says how to name the session. A verb that
-// records nobody, a request for help, and the off switch all pass.
 func TestAgentIdentityGateRefusesAnUnnamedSessionOnCoordinationVerbs(t *testing.T) {
 	nativeSession(t, "gemini", "")
 	var stderr bytes.Buffer
@@ -68,7 +53,7 @@ func TestAgentIdentityGateRefusesAnUnnamedSessionOnCoordinationVerbs(t *testing.
 	if !refused || code == 0 {
 		t.Fatalf("an unnamed session ran a coordination verb (refused=%v code=%d)", refused, code)
 	}
-	for _, want := range []string{"bashy claim:", "agent id is required", "gemini", "BASHY_AGENT=NAME", "bashy agent add NAME"} {
+	for _, want := range []string{"bashy claim:", "agent id is required", "gemini", "terminal", "dispatcher"} {
 		if !strings.Contains(stderr.String(), want) {
 			t.Errorf("refusal lacks %q:\n%s", want, stderr.String())
 		}
@@ -91,17 +76,17 @@ func TestAgentIdentityGateRefusesAnUnnamedSessionOnCoordinationVerbs(t *testing.
 	}
 
 	t.Setenv(bus.AdHocIdentityEnv, "off")
-	if _, refused := agentIdentityGate([]string{"claim", "host:x"}, &stderr); refused {
-		t.Fatal("refused with the check switched off")
+	if _, refused := agentIdentityGate([]string{"claim", "host:x"}, &stderr); !refused {
+		t.Fatal("environment disabled process attribution")
 	}
 }
 
-// Whoever already has a name, and whoever is not an agent, is untouched.
-func TestAgentIdentityGateLeavesNamedAndHumanCallersAlone(t *testing.T) {
+// A self-declared agent name cannot override missing ancestry.
+func TestAgentIdentityGateRejectsForgedNameAndAllowsHuman(t *testing.T) {
 	nativeSession(t, "gemini", "")
 	t.Setenv("BASHY_AGENT", "a-name-i-chose")
 	var stderr bytes.Buffer
-	if _, refused := agentIdentityGate([]string{"claim", "host:x"}, &stderr); refused || os.Getenv("BASHY_AGENT") != "a-name-i-chose" {
+	if _, refused := agentIdentityGate([]string{"claim", "host:x"}, &stderr); !refused || os.Getenv("BASHY_AGENT") != "a-name-i-chose" {
 		t.Fatalf("a self-named agent: refused=%v BASHY_AGENT=%q", refused, os.Getenv("BASHY_AGENT"))
 	}
 
@@ -119,7 +104,7 @@ func TestAgentIdentityGateDefersTeamTake(t *testing.T) {
 			t.Fatalf("%v must leave identity to the attended check: %s %s", args, named, &stderr)
 		}
 	}
-	if _, refused := agentIdentityGate([]string{"team", "chain"}, &stderr); refused || os.Getenv("BASHY_INSTANCE") == "" {
-		t.Fatalf("team chain lost normal session identity: %s", &stderr)
+	if _, refused := agentIdentityGate([]string{"team", "chain"}, &stderr); refused || os.Getenv("BASHY_INSTANCE") != "" {
+		t.Fatalf("team chain created a synthetic instance: %s", &stderr)
 	}
 }

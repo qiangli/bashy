@@ -13,29 +13,9 @@ import (
 	"github.com/qiangli/yoke/pkg/fleet"
 )
 
-// THE FRONT-DOOR IDENTITY STEP.
-//
-// An agent started with its vendor CLI, not through `bashy <tool>`, reaches
-// bashy with no name. Left alone, each verb settled that for itself: the
-// board refused it, and everything else recorded the bare tool, so two
-// sessions of one tool were one indistinguishable `claude` in a claim, a todo
-// or a handoff.
-//
-// This step runs once, before any front-door verb, and does one of two
-// things:
-//
-//   - CORRECT: when the session can be identified (its vendor session id, or
-//     the harness process above this command), it is given its ad hoc name
-//     and the process is stamped as a launcher would stamp it. The verb, and
-//     every child it starts, then runs as that agent. The session is told its
-//     name once.
-//   - REFUSE: when it cannot be identified, a verb whose record names an actor
-//     is refused, with the way to name the session. Recording the bare tool
-//     there is the silent failure this replaces.
-//
-// It is in the front-door dispatch, so the bash and Bash# interpreter,
-// scripts and the utilities never reach it; a human, a script and an agent
-// that already has a name are not touched (bus.StampAdHocIdentity).
+// The front door records a message speaker from a dispatcher launch or
+// attended harness. This cannot confirm a person-only decision. A detached
+// assistant receives guidance before a coordination verb records a name.
 
 // agentIDRequiredVerbs are the coordination verbs: what they write names who
 // did it, so an agent session nobody can name may not run them. Everything
