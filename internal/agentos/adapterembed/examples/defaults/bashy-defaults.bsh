@@ -55,6 +55,7 @@ secret details into a page that may be shared.
 
 Default commands: `outpost-check` (run as `bashy outpost check`),
 `outpost-profile` (examples/outpost-profile),
+`sprint-drive` (run as `bashy sprint drive`: drive a sprint from backlog to done over the sprint verbs),
 `satellite-member` (examples/satellite-member), `onboard`
 (examples/onboard: the member journey as one resumable sequence),
 `satellite-provision` (examples/satellite-provision; an owner's cloud
@@ -121,6 +122,7 @@ PROG=bashy-defaults
 # name|path inside the source tree|effects[|door role|provides|route|requires|accepts PTR=RE2|synopsis]
 DEFAULT_COMMANDS="outpost-profile|examples/outpost-profile/outpost-profile.bsh|read,write,exec
 outpost-check|examples/outpost-check/outpost-check.bsh|read,exec,net
+sprint-drive|examples/sprint-drive/sprint-drive.bsh|read,write,exec
 inventory|examples/inventory/inventory.bsh|read,exec
 fix-hub-storage|examples/circle-storage/fix-hub-storage.bsh|read,write,exec,net,priv
 fix-recipient-membership|examples/circle-storage/fix-recipient-membership.bsh|read,write,exec,net,priv,send

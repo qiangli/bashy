@@ -1,0 +1,1949 @@
+#!/usr/bin/env -S bashy --bashsharp
+# sprint-drive: drive a sprint from backlog to done over the existing sprint
+# verbs (start/take, next, prepare, directive, assign, await, monitor, grade,
+# review, reject, merge, accept, mod sync, end).
+#
+#   bashy sprint drive <sprint> [flags]
+#   bashy sprint drive status [<sprint>] [--stall-after DUR] [--json]
+#   bashy sprint drive queue [flags]
+
+~~~skill as guide
+---
+name: sprint-drive
+description: Drive a sprint from backlog to done over existing bashy sprint, weave and mod verbs with no question between steps — per-story prepare gate, templated worker brief, 5-minute claim and changed-file check with nudge/step-in/replace ladder, touched-package tests, cross-vendor time-limited review where the driver waits for the reviewer's own recorded verdict, merge + pin sync + push, rework once then worker replacement, resumable state from the sprint card, and sprint acceptance at close. Also drives a steward's sprint queue within flow settings F1-F6 and prints stories closed per hour and oldest unreviewed submission.
+metadata:
+  requires: "has=bashy"
+---
+# sprint-drive — the conductor and steward loop, built in
+
+Run as `bashy sprint drive` (or `bashy sprint-drive`):
+
+```sh
+bashy sprint drive <sprint> [--owner AGENT] [--repo DIR]
+bashy sprint drive status [<sprint>] [--stall-after 30m] [--json]
+bashy sprint drive queue [--owner AGENT] [--lanes N] [--repo DIR]
+```
+
+## Per-story loop (no question between steps)
+
+1. **Start or resume**: moves a `backlog` card to `doing` (`bashy sprint start`)
+   or resumes an active card (`bashy sprint take` / `checkpoint`), reading all
+   prior progress from the card and repository — no extra store is created.
+2. **Dispatch one worker**: picks the highest-priority runnable story
+   (`bashy sprint next`); for a fresh dispatch (no active run to resume) runs
+   the prepare verb when the story is still unprepared (`todo`, `blocked`,
+   or stale/current `ready`) exactly as the ready gate's refusal renders it
+   (`bashy todo --base-dir <repo> prepare <id>`, acting as the driver owner),
+   and reports + skips stories that cannot be prepared (or are past
+   preparation with no run to resume); then renders a templated brief (goal, acceptance, what
+   exists, what not to touch, decisions for foreseeable outcomes — shapeable via
+   `--brief-template` or `BASHY_SPRINT_BRIEF_TEMPLATE`), attaches it via
+   `bashy sprint directive`, and launches one worker in its own isolated weave
+   workspace and branch (`bashy sprint assign`, never with `--unprepared`).
+3. **5-minute progress check**: waits with `bashy sprint await` up to
+   `--check-after` (default `5m`) and checks that the story is claimed and at
+   least one file changed in the workspace. Otherwise walks the stall ladder:
+   `nudge` (`weave say` + `mb send`) -> `step in` (inspect run health/logs) ->
+   `replace` (`weave abandon --disposition superseded` + `sprint yield` +
+   `sprint assign --exclude-agent`).
+4. **Test and cross-vendor review on submit**: computes touched packages from
+   the branch diff, runs their tests on an allowed machine (`bashy sprint grade`,
+   honoring `BASHY_FLOW_ALLOW_TESTS`, `--test-host`, and `--lane`), dispatches
+   the first ready reviewer from a vendor other than the author's
+   (`bashy sprint review --exclude-tool`), then waits in `bashy sprint await`
+   slices bounded by `--review-timeout` for the reviewer's OWN recorded verdict
+   (a `Kind=review` thread entry with that StoryID and a set Review.Verdict —
+   the driver never records a verdict itself). The review invocation text tells
+   the reviewer to record it with
+   `bashy sprint review-result <sprint> --story <id> --verdict ...`.
+5. **Merge or rework**:
+   - **Approve**: merges the graded branch (`bashy sprint merge`), closes the
+     story and reclaims its workspace (`bashy sprint accept`), syncs named
+     consumer pins (`bashy mod sync`), and pushes.
+   - **Changes requested** (or red touched-package tests): `bashy sprint reject`
+     with the reviewer, verdict, and run in the reason, sends back **once** to
+     the same worker on its preserved workspace (`weave say` +
+     `weave start --resume`), and on a second rejection replaces with a
+     **different** worker. The review entry body carries only Run/Reviewer/
+     Verdict, so there are no reviewer findings to quote.
+6. **Close**: when all stories are done, runs the sprint's automated acceptance
+   once and closes the sprint (`bashy sprint end --gate`). Prints
+   `stories closed per hour` and `oldest unreviewed submission`.
+
+## Stops and reports upward only on
+
+- Stall ladder exhausted after worker replacement;
+- Security concern or budget/quota refusal;
+- A decision reserved for a higher link in the chain (e.g. a designated card
+  reviewer distinct from the driver's `--owner`);
+- Sprint acceptance failure at close that cannot be attributed to an open story.
+~~~
+
+set -euo pipefail
+
+PROG="sprint-drive"
+
+resolve_bashy_bin() {
+    if [ -n "${SPRINT_DRIVE_BASHY_BIN:-}" ]; then
+        printf '%s\n' "$SPRINT_DRIVE_BASHY_BIN"
+        return
+    fi
+    if [ -n "${BASHY_SELF:-}" ]; then
+        printf '%s\n' "$BASHY_SELF"
+        return
+    fi
+    local self=${BASH:-}
+    case "${self##*[/\\]}" in
+        bashy|bashy.exe) printf '%s\n' "$self" ;;
+        *) printf 'bashy\n' ;;
+    esac
+}
+
+BIN=$(resolve_bashy_bin)
+
+fail() {
+    local msg=$1
+    local code=${2:-1}
+    printf '%s: %s\n' "$PROG" "$msg" >&2
+    exit "$code"
+}
+
+usage_text() {
+    cat <<EOF
+Usage:
+  bashy sprint drive <sprint> [flags]
+  bashy sprint drive status [<sprint>] [--stall-after DUR] [--json]
+  bashy sprint drive queue [flags]
+  bashy sprint drive --skill
+
+Flags:
+  --owner AGENT              Sprint manager identity (default: \$BASHY_SPRINT_DRIVE_OWNER or \$BASHY_AGENT)
+  --repo DIR                 Target repository checkout (default: story repo, tracked root, or pwd)
+  --band 3|4|5               Worker target band for sprint assign (default: 3)
+  --points 1|2|3|5|8         Default story points for sprint assign (default: 3)
+  --brief-template FILE      Custom worker brief template file (shaping hook)
+  --check-after DUR          Claim + changed-file check window (default: 5m)
+  --ladder-step DUR          Wait window per nudge/step-in rung (default: 2m)
+  --work-timeout DUR         Per-attempt submission time limit (default: 30m)
+  --review-timeout DUR       Per-review time limit (default: 10m)
+  --story-test-cmd CMD       Override per-story touched-package test command
+  --acceptance-cmd CMD       Override sprint-close automated acceptance gate command
+  --allow-local-tests        Allow running tests on this machine (default: BASHY_FLOW_ALLOW_TESTS=1)
+  --no-local-tests           Forbid local tests; require --test-host or --test-runner (F3)
+  --test-host OUTPOST        Route tests to a remote outpost via bashy outpost ssh
+  --test-runner CMD          Custom command wrapper executing a gate string on an allowed host
+  --lane RESOURCE            Shared verification lane to claim via bashy claim during test runs (F1/F3)
+  --lanes N                  Max concurrent active sprints in queue mode (default: 1, F1)
+  --max-sprint-stories N     Max stories per sprint at dispatch check (default: 5, F2)
+  --max-story-points N       Max points per story at dispatch check (default: 8, F2)
+  --pin-consumer DIR         Consumer module/superproject to sync and push after merge (repeatable)
+  --report-to AGENT          Recipient on bashy mb when stopping for an upward escalation
+  --no-push                  Do not push commits to origin
+  --max-stories N            Stop cleanly after closing N stories (checkpointed, resumable)
+  --json                     Emit machine-readable JSON summary
+EOF
+}
+
+usage() {
+    usage_text >&2
+    exit 2
+}
+
+jqr() { "$BIN" jq -r "$@"; }
+jqc() { "$BIN" jq -c "$@"; }
+
+scrub_lease_token() {
+    local text=${1:-}
+    local out="" line
+    while IFS= read -r line; do
+        case "$line" in
+            *"lease token (save privately"*) continue ;;
+        esac
+        out="${out}${out:+$'\n'}${line}"
+    done <<< "$text"
+    printf '%s' "$out"
+}
+
+git_in() {
+    local dir=$1
+    shift
+    local out rc=0
+    out=$(cd "$dir" && "$BIN" git --external=true "$@" 2>&1) || rc=$?
+    if [ "$rc" -ne 0 ]; then
+        printf '%s\n' "$out" >&2
+        return "$rc"
+    fi
+    [ -z "$out" ] || printf '%s\n' "$out"
+}
+
+ensure_git_identity() {
+    local dir=$1 actor=${2:-conductor}
+    if ! git_in "$dir" config user.email >/dev/null 2>&1; then
+        git_in "$dir" config user.name "$actor" >/dev/null 2>&1 || true
+        git_in "$dir" config user.email "${actor}@bashy.local" >/dev/null 2>&1 || true
+    fi
+}
+
+has_origin_remote() {
+    local dir=$1
+    local remotes
+    remotes=$(git_in "$dir" remote 2>/dev/null || true)
+    local r
+    while IFS= read -r r; do
+        [ "$r" = "origin" ] && return 0
+    done <<< "$remotes"
+    return 1
+}
+
+now_sec() {
+    if [ -n "${EPOCHSECONDS:-}" ]; then
+        printf '%s\n' "$EPOCHSECONDS"
+    else
+        date +%s
+    fi
+}
+
+now_ms() {
+    local rt=${EPOCHREALTIME:-}
+    if [[ $rt == *.* ]]; then
+        local sec=${rt%.*}
+        local frac="${rt#*.}000"
+        printf '%s\n' "$(( sec * 1000 + 10#${frac:0:3} ))"
+    else
+        printf '%s\n' "$(( $(now_sec) * 1000 ))"
+    fi
+}
+
+dur_to_ms() {
+    local raw=$1
+    local rem=$raw
+    local total=0
+    if [[ $rem =~ ^[0-9]+$ ]]; then
+        printf '%s\n' "$(( rem * 1000 ))"
+        return 0
+    fi
+    while [ -n "$rem" ]; do
+        if [[ $rem =~ ^([0-9]+)(ms|h|m|s)(.*)$ ]]; then
+            local val=${BASH_REMATCH[1]}
+            local unit=${BASH_REMATCH[2]}
+            rem=${BASH_REMATCH[3]}
+            case "$unit" in
+                ms) total=$(( total + 10#$val )) ;;
+                s)  total=$(( total + 10#$val * 1000 )) ;;
+                m)  total=$(( total + 10#$val * 60000 )) ;;
+                h)  total=$(( total + 10#$val * 3600000 )) ;;
+            esac
+        else
+            fail "invalid duration '$raw'; fix: pass a Go duration such as 5m, 30s, or 200ms" 2
+        fi
+    done
+    if [ "$total" -le 0 ]; then
+        total=1
+    fi
+    printf '%s\n' "$total"
+}
+
+ms_to_go_dur() {
+    local ms=$1
+    if [ "$ms" -le 0 ]; then
+        printf '1ms\n'
+    elif [ $(( ms % 1000 )) -eq 0 ]; then
+        printf '%ss\n' "$(( ms / 1000 ))"
+    else
+        printf '%sms\n' "$ms"
+    fi
+}
+
+# Compute flow numbers from sprint show --json or sprint --all --json (no extra store).
+compute_sprint_metrics_json() {
+    local sprint_arg=${1:-}
+    local stall_ms=${2:-1800000}
+    local now_s
+    now_s=$(now_sec)
+    local stall_s=$(( (stall_ms + 999) / 1000 ))
+    if [ -n "$sprint_arg" ]; then
+        local show_json
+        show_json=$("$BIN" sprint show "$sprint_arg" --json) || fail "cannot read sprint '$sprint_arg'; fix: run bashy sprint list or bashy sprint show $sprint_arg"
+        printf '%s\n' "$show_json" | "$BIN" jq -c --argjson now "$now_s" --argjson stall "$stall_s" '
+            def parse_ts:
+                if type != "string" or . == "" or startswith("0001-") then 0
+                else (sub("\\.[0-9]+Z$"; "Z") | sub("\\.[0-9]+\\+00:00$"; "Z") | fromdateiso8601? // 0)
+                end;
+            .result.sprint as $s
+            | (($s.boxes // []) | if length > 0 then .[0].started_at else $s.created end | parse_ts) as $start_raw
+            | (if $start_raw > 0 then $start_raw else $now end) as $start
+            | (if ($s.column == "done") and (($s.boxes // []) | length > 0) and (($s.boxes[-1].ended_at // "") != "")
+               then ($s.boxes[-1].ended_at | parse_ts)
+               else $now end) as $end_raw
+            | (if $end_raw >= $start then $end_raw else $now end) as $end
+            | ([($end - $start), 1] | max) as $elapsed
+            | (reduce ($s.thread // [])[] as $c (
+                {accepted: {}, pending: {}, run_story: {}};
+                ($c.at | parse_ts) as $ts
+                | ($c.body // "") as $body
+                | ($c.kind // "") as $kind
+                | if $kind == "assign" then
+                    ($body | fromjson? // {}) as $aj
+                    | if (($aj.run // 0) != 0) and (($aj.story // "") != "") then
+                        .run_story[($aj.run | tostring)] = (($aj.story)[0:8])
+                      else . end
+                  elif $kind == "submit" and (($c.story_id // "") != "") then
+                    (($c.story_id)[0:8]) as $sh
+                    | .pending[$sh] = (if (.pending[$sh] // 0) > 0 then .pending[$sh] else (if $ts > 0 then $ts else $now end) end)
+                  elif ($body | test(" submitted story [0-9a-f]{8,12}")) then
+                    ($body | capture(" submitted story (?<id>[0-9a-f]{8,12})").id[0:8]) as $sh
+                    | .pending[$sh] = (if (.pending[$sh] // 0) > 0 then .pending[$sh] else (if $ts > 0 then $ts else $now end) end)
+                  elif ($body | test(" accepted story [0-9a-f]{8,12}")) then
+                    ($body | capture(" accepted story (?<id>[0-9a-f]{8,12})").id[0:8]) as $sh
+                    | .accepted[$sh] = true
+                    | del(.pending[$sh])
+                  elif ($body | test(" (claimed|TOOK|yielded|rejected) story [0-9a-f]{8,12}")) then
+                    ($body | capture(" (claimed|TOOK|yielded|rejected) story (?<id>[0-9a-f]{8,12})").id[0:8]) as $sh
+                    | del(.pending[$sh])
+                  elif $kind == "review" then
+                    ($body | fromjson? // {}) as $rj
+                    | (($rj.Run // $rj.run // "") | tostring | split("#") | last) as $rn
+                    | (.run_story[$rn] // "") as $rsh
+                    | if $rsh != "" then del(.pending[$rsh])
+                      elif (.pending | length) == 1 then .pending = {}
+                      else . end
+                  else . end
+              )) as $st
+            | ([($st.accepted | keys | length), ([(.result.goal_progress // [])[] | select(.checked == true)] | length)] | max) as $closed
+            | (if $closed == 0 then 0 else (($closed * 3600.0 / $elapsed) * 10 | round / 10) end) as $rate
+            | ($st.pending | to_entries | sort_by(.value)) as $pend
+            | (if ($pend | length) == 0 then 0 else ([($now - $pend[0].value), 0] | max) end) as $oldest_sec
+            | (if ($pend | length) == 0 then "" else $pend[0].key end) as $oldest_story
+            | (($s.column != "done") and ((.result.next_story // null) != null)) as $has_open
+            | ($closed == 0 and $elapsed >= $stall and ($s.column == "doing" or $has_open)) as $stalled
+            | {
+                schema_version: "bashy-sprint-drive-metrics-v1",
+                scope: ("sprint:" + ($s.id | tostring)),
+                sprint: $s.id,
+                column: $s.column,
+                evidence: "progress",
+                closed_stories: $closed,
+                elapsed_seconds: $elapsed,
+                stories_closed_per_hour: $rate,
+                unreviewed_submissions: ($pend | length),
+                oldest_unreviewed_submission_seconds: $oldest_sec,
+                oldest_unreviewed_story: $oldest_story,
+                stalled: $stalled
+              }'
+    else
+        local board_json
+        board_json=$("$BIN" sprint --all --json) || fail "cannot read sprint board; fix: run bashy sprint status"
+        printf '%s\n' "$board_json" | "$BIN" jq -c --argjson now "$now_s" --argjson stall "$stall_s" '
+            def parse_ts:
+                if type != "string" or . == "" or startswith("0001-") then 0
+                else (sub("\\.[0-9]+Z$"; "Z") | sub("\\.[0-9]+\\+00:00$"; "Z") | fromdateiso8601? // 0)
+                end;
+            (.result.stories // []) as $sprints
+            | ($now - 3600) as $win_start
+            | (reduce $sprints[] as $s (
+                {closed_1h: 0, earliest: $now, active: 0, pending: []};
+                .active += (if $s.column == "doing" or $s.column == "backlog" then 1 else 0 end)
+                | (($s.created | parse_ts) as $ct | if $ct > 0 and $ct < .earliest then .earliest = $ct else . end)
+                | (reduce ($s.thread // [])[] as $c (
+                    {acc: {}, pend: {}, run_story: {}};
+                    ($c.at | parse_ts) as $ts
+                    | ($c.body // "") as $body
+                    | ($c.kind // "") as $kind
+                    | if $kind == "assign" then
+                        ($body | fromjson? // {}) as $aj
+                        | if (($aj.run // 0) != 0) and (($aj.story // "") != "") then
+                            .run_story[($aj.run | tostring)] = (($aj.story)[0:8])
+                          else . end
+                      elif $kind == "submit" and (($c.story_id // "") != "") then
+                        (($c.story_id)[0:8]) as $sh
+                        | .pend[$sh] = (if $ts > 0 then $ts else $now end)
+                      elif ($body | test(" submitted story [0-9a-f]{8,12}")) then
+                        ($body | capture(" submitted story (?<id>[0-9a-f]{8,12})").id[0:8]) as $sh
+                        | .pend[$sh] = (if $ts > 0 then $ts else $now end)
+                      elif ($body | test(" accepted story [0-9a-f]{8,12}")) then
+                        ($body | capture(" accepted story (?<id>[0-9a-f]{8,12})").id[0:8]) as $sh
+                        | (if $ts >= $win_start then .acc[$sh] = $ts else . end)
+                        | del(.pend[$sh])
+                      elif ($body | test(" (claimed|TOOK|yielded|rejected) story [0-9a-f]{8,12}")) then
+                        ($body | capture(" (claimed|TOOK|yielded|rejected) story (?<id>[0-9a-f]{8,12})").id[0:8]) as $sh
+                        | del(.pend[$sh])
+                      elif $kind == "review" then
+                        ($body | fromjson? // {}) as $rj
+                        | (($rj.Run // $rj.run // "") | tostring | split("#") | last) as $rn
+                        | (.run_story[$rn] // "") as $rsh
+                        | if $rsh != "" then del(.pend[$rsh])
+                          elif (.pend | length) == 1 then .pend = {}
+                          else . end
+                      else . end
+                  )) as $per
+                | .closed_1h += ($per.acc | keys | length)
+                | (if $s.column != "done" then
+                     .pending += ($per.pend | to_entries | map({story: (("s" + ($s.id|tostring) + "/") + .key), ts: .value}))
+                   else . end)
+              )) as $agg
+            | ([([($now - $agg.earliest), 1] | max), 3600] | min) as $elapsed
+            | (if $agg.closed_1h == 0 then 0 else (($agg.closed_1h * 3600.0 / $elapsed) * 10 | round / 10) end) as $rate
+            | ($agg.pending | sort_by(.ts)) as $pend
+            | (if ($pend | length) == 0 then 0 else ([($now - $pend[0].ts), 0] | max) end) as $oldest_sec
+            | (if ($pend | length) == 0 then "" else $pend[0].story end) as $oldest_story
+            | ($agg.closed_1h == 0 and $agg.active > 0 and ($now - $agg.earliest) >= $stall) as $stalled
+            | {
+                schema_version: "bashy-sprint-drive-metrics-v1",
+                scope: "host",
+                active_sprints: $agg.active,
+                evidence: "progress",
+                closed_stories: $agg.closed_1h,
+                elapsed_seconds: $elapsed,
+                stories_closed_per_hour: $rate,
+                unreviewed_submissions: ($pend | length),
+                oldest_unreviewed_submission_seconds: $oldest_sec,
+                oldest_unreviewed_story: $oldest_story,
+                stalled: $stalled
+              }'
+    fi
+}
+
+print_flow_metrics() {
+    local metrics_json=$1
+    local rate closed elapsed oldest_sec oldest_story stalled
+    rate=$(printf '%s' "$metrics_json" | jqr '.stories_closed_per_hour')
+    closed=$(printf '%s' "$metrics_json" | jqr '.closed_stories')
+    elapsed=$(printf '%s' "$metrics_json" | jqr '.elapsed_seconds')
+    oldest_sec=$(printf '%s' "$metrics_json" | jqr '.oldest_unreviewed_submission_seconds')
+    oldest_story=$(printf '%s' "$metrics_json" | jqr '.oldest_unreviewed_story // ""')
+    stalled=$(printf '%s' "$metrics_json" | jqr '.stalled')
+
+    printf 'stories closed per hour: %s (%s closed in %ss; evidence: progress)\n' "$rate" "$closed" "$elapsed"
+    if [ -n "$oldest_story" ] && [ "$oldest_story" != "null" ]; then
+        printf 'oldest unreviewed submission: %ss (%s; evidence: progress)\n' "$oldest_sec" "$oldest_story"
+    else
+        printf 'oldest unreviewed submission: none (0s; evidence: progress)\n'
+    fi
+    if [ "$stalled" = "true" ]; then
+        printf 'flow status: STALLED (0 stories closed past threshold; evidence: progress)\n'
+    fi
+}
+
+report_upward() {
+    local sprint_num=$1
+    local kind=$2
+    local message=$3
+    local report_to=${4:-}
+    "$BIN" sprint comment "$sprint_num" "STOP [$kind]: $message" >/dev/null 2>&1 || true
+    "$BIN" sprint checkpoint "$sprint_num" -m "stopped ($kind): $message" >/dev/null 2>&1 || true
+    if [ -n "$report_to" ]; then
+        "$BIN" mb send "$report_to" "sprint #$sprint_num stopped ($kind): $message" >/dev/null 2>&1 || true
+    fi
+    local mjson
+    if mjson=$(compute_sprint_metrics_json "$sprint_num" "$WORK_TIMEOUT_MS" 2>/dev/null); then
+        print_flow_metrics "$mjson"
+    fi
+    fail "sprint #$sprint_num stopped ($kind): $message" 1
+}
+
+# Run the prepare verb exactly as the ready gate's refusal renders it, acting
+# as the driver owner. Sets PREPARE_FAIL_TEXT and returns nonzero when the
+# story cannot be prepared; the caller reports upward naming the refusal.
+PREPARE_FAIL_TEXT=""
+prepare_one_story() {
+    local sprint_num=$1 story_repo=$2 short_id=$3
+    PREPARE_FAIL_TEXT=""
+    local prep_out prep_rc=0
+    prep_out=$("$BIN" todo --base-dir "$story_repo" prepare "$short_id" --as "$eff_owner" 2>&1) || prep_rc=$?
+    if [ "$prep_rc" -ne 0 ]; then
+        PREPARE_FAIL_TEXT=${prep_out:-prepare refused}
+        return 1
+    fi
+    return 0
+}
+
+# Prepare every open story that is not yet past preparation, across the
+# sprint's story roots plus the default repo. The ready gate refuses start,
+# take, claim and assign while any open story is unprepared, and the driver
+# never passes --unprepared — so this sweep runs before start/take, and the
+# per-story attempt after `sprint next` covers stories added or edited
+# mid-drive. A story that cannot be prepared stops the drive here, undispatched.
+prepare_open_stories() {
+    local sprint_num=$1 sprint_uuid=$2 roots_list=$3
+    local root
+    while IFS= read -r root; do
+        [ -n "$root" ] || continue
+        [ -d "$root" ] || continue
+        root=$(cd "$root" && pwd 2>/dev/null || printf '%s' "$root")
+        local ids
+        ids=$("$BIN" todo list --base-dir "$root" --json 2>/dev/null | "$BIN" jq -rs --argjson sp "$sprint_num" --arg su "$sprint_uuid" '
+            [.[] | select(.t? == "node") | .attrs
+             | select((.sprint // 0) == $sp or ((.sprint_id // "") != "" and .sprint_id == $su))
+             | select((.status // "todo") == "todo" or .status == "blocked" or .status == "ready" or .status == "open")
+             | .id] | .[]' 2>/dev/null || true)
+        local sid
+        while IFS= read -r sid; do
+            [ -n "$sid" ] || continue
+            if ! prepare_one_story "$sprint_num" "$root" "${sid:0:8}"; then
+                report_upward "$sprint_num" "not-ready" "story ${sid:0:8} cannot be prepared and the sprint cannot start: $PREPARE_FAIL_TEXT" "$REPORT_TO"
+            fi
+        done <<< "$ids"
+    done <<< "$roots_list"
+}
+
+summarize_repo_exists() {
+    local repo_dir=$1
+    local items=""
+    local entry base count=0
+    for entry in "$repo_dir"/*; do
+        [ -e "$entry" ] || continue
+        base=${entry##*/}
+        case "$base" in
+            .git|.agents|.claude|.bashy) continue ;;
+        esac
+        items="${items}${items:+, }${base}"
+        count=$(( count + 1 ))
+        [ "$count" -lt 12 ] || break
+    done
+    [ -n "$items" ] || items="(empty repository root)"
+    printf '%s' "$items"
+}
+
+render_worker_brief() {
+    local template_file=$1
+    local sprint_num=$2
+    local sprint_goal=$3
+    local sprint_accept=$4
+    local story_id=$5
+    local story_title=$6
+    local story_body=$7
+    local repo_dir=$8
+
+    local exists_summary
+    exists_summary=$(summarize_repo_exists "$repo_dir")
+    local do_not_touch="Do not touch the shared main checkout, unrelated stories or packages, foreign claims or uncommitted files, protected baseline tests unless required by this story, or real hostnames/logins/credentials."
+    local decisions="Decisions made up front so you do not stop to ask: (1) choose the smallest idiomatic change matching existing code and reuse existing verbs without adding a new store; (2) if an unrelated pre-existing test fails at base HEAD, do not mask or skip it—keep your diff scoped and note it in the commit message; (3) claim this story immediately, make your edits in this isolated workspace branch, run the touched package tests, commit with Sprint/Story/Story-ID trailers, and submit; (4) stop only on a security concern (write STOP_ESCALATE: security: <detail>) or budget/reserved-approval gate."
+
+    if [ -n "$template_file" ]; then
+        [ -f "$template_file" ] || fail "brief template '$template_file' does not exist; fix: pass a readable --brief-template FILE or unset BASHY_SPRINT_BRIEF_TEMPLATE" 2
+        local tpl
+        tpl=$(cat "$template_file")
+        tpl=${tpl//\{\{SPRINT_ID\}\}/$sprint_num}
+        tpl=${tpl//\{\{GOAL\}\}/$sprint_goal — $story_title}
+        tpl=${tpl//\{\{ACCEPTANCE\}\}/$sprint_accept}
+        tpl=${tpl//\{\{EXISTS\}\}/$exists_summary}
+        tpl=${tpl//\{\{DO_NOT_TOUCH\}\}/$do_not_touch}
+        tpl=${tpl//\{\{DECISIONS\}\}/$decisions}
+        tpl=${tpl//\{\{STORY_ID\}\}/$story_id}
+        tpl=${tpl//\{\{STORY_TITLE\}\}/$story_title}
+        tpl=${tpl//\{\{STORY_BODY\}\}/$story_body}
+        printf '%s\n' "$tpl"
+        return 0
+    fi
+
+    cat <<EOF
+Worker execution brief for story $story_id ($story_title):
+- Goal: ${sprint_goal:-Deliver story $story_id} — $story_title
+- Acceptance: ${sprint_accept:-Pass touched-package verification and independent review with clean provenance trailers.}
+- What exists: $exists_summary
+- What not to touch: $do_not_touch
+- Decisions for foreseeable outcomes: $decisions
+EOF
+}
+
+# Commit only this sprint's own docs/todo/*.md cards when untracked/dirty before worker clone.
+ensure_sprint_stories_committed() {
+    local repo_dir=$1
+    local sprint_num=$2
+    local sprint_uuid=$3
+    local owner=$4
+    [ -d "$repo_dir/docs/todo" ] || return 0
+    ensure_git_identity "$repo_dir" "$owner"
+
+    local to_add=()
+    local first_id="" first_seq=""
+    local f
+    for f in "$repo_dir"/docs/todo/*.md; do
+        [ -f "$f" ] || continue
+        local rel="docs/todo/${f##*/}"
+        local st
+        st=$(git_in "$repo_dir" status --porcelain -- "$rel" 2>/dev/null || true)
+        [ -n "$st" ] || continue
+        local content
+        content=$(cat "$f")
+        local belongs=0
+        case "$content" in
+            *"sprint: $sprint_num"$'\n'*|*"sprint: ${sprint_num}"$'\r'*|*"sprint_id: $sprint_uuid"*|*"sprint_id: \"$sprint_uuid\""*)
+                belongs=1
+                ;;
+        esac
+        [ "$belongs" -eq 1 ] || continue
+        to_add+=("$rel")
+        if [ -z "$first_id" ]; then
+            local base=${f##*/}
+            first_id=${base%%-*}
+            first_seq=$("$BIN" todo show "$first_id" --base-dir "$repo_dir" --json 2>/dev/null | jqr 'select(.t? == "node") | .attrs.seq // empty' | head -n 1 || true)
+        fi
+    done
+
+    [ "${#to_add[@]}" -gt 0 ] || return 0
+    if [ -z "$first_seq" ] || [ "$first_seq" = "null" ]; then
+        first_seq=1
+    fi
+    git_in "$repo_dir" add -- "${to_add[@]}"
+    local msg
+    msg=$(printf 'chore(sprint): record sprint #%s story state\n\nSprint: #%s\nStory: #%s\nStory-ID: %s\nAgent: %s\n' \
+        "$sprint_num" "$sprint_num" "$first_seq" "$first_id" "$owner")
+    git_in "$repo_dir" commit -m "$msg" >/dev/null
+}
+
+find_story_file() {
+    local repo_dir=$1
+    local story_id=$2
+    local short=${story_id:0:8}
+    local f
+    for f in "$repo_dir"/docs/todo/"${story_id}"*.md "$repo_dir"/docs/todo/"${short}"*.md; do
+        if [ -f "$f" ]; then
+            printf '%s\n' "$f"
+            return 0
+        fi
+    done
+    return 1
+}
+
+# Reconstruct prior attempts, rejection count, and stall replacement count from sprint.thread (no extra store).
+story_thread_history_json() {
+    local card_json=$1
+    local story_id=$2
+    local short=${story_id:0:8}
+    printf '%s\n' "$card_json" | "$BIN" jq -c --arg sid "$story_id" --arg sh "$short" '
+        (.result.sprint.thread // []) as $th
+        | {
+            rejections: ([$th[] | select((.body // "") | contains(" rejected story " + $sh))] | length),
+            stall_replaces: ([$th[] | select((.body // "") | contains("stall-ladder replace") and contains($sh))] | length),
+            assigned_agents: ([$th[] | select(.kind == "assign") | (.body | fromjson? // {}) | select((.story // "") == $sid or ((.story // "") | startswith($sh))) | .agent // empty] | map(select(. != "")) | unique),
+            merged_runs: ([$th[] | select(.kind == "merge") | (.body | fromjson? // {}) | select((.merge_commit // "") != "") | {run: .run, commit: .commit, merge_commit: .merge_commit, reviewer: (.reviewer // "")}])
+          }'
+}
+
+# Locate active weave run ID in STORY_REPO for STORY_ID (0 if none active/submitted).
+find_active_story_run() {
+    local story_repo=$1
+    local story_id=$2
+    local sprint_num=${3:-}
+    local short=${story_id:0:8}
+    local rid=0
+
+    # 1. Story record carries story.weave directly when linked.
+    local todo_rid
+    todo_rid=$("$BIN" todo show "$story_id" --base-dir "$story_repo" --json 2>/dev/null | jqr 'select(.t? == "node") | .attrs.weave // 0' 2>/dev/null | head -n 1 || printf '0')
+    if [ -n "$todo_rid" ] && [ "$todo_rid" != "null" ] && [ "$todo_rid" -gt 0 ] 2>/dev/null; then
+        rid=$todo_rid
+    fi
+
+    # 2. Fallback: weave list --history matching either .register or .worker_stories[].id.
+    if [ "$rid" -eq 0 ]; then
+        local list_json
+        list_json=$(cd "$story_repo" && "$BIN" weave list --history --json 2>/dev/null || true)
+        if [ -n "$list_json" ]; then
+            rid=$(printf '%s\n' "$list_json" | "$BIN" jq -r --arg sid "$story_id" --arg sh "$short" '
+                [(.result.items // .items // [])[]
+                 | select(
+                     ((.register // "") == $sid)
+                     or ((.register // "") != "" and ($sid | startswith(.register)))
+                     or ((.register // "") | startswith($sh))
+                     or (any((.worker_stories // [])[]; ((.id // "") == $sid) or ((.id // "") | startswith($sh))))
+                   )
+                 | select((.state // "") != "abandoned" and (.state // "") != "done")]
+                | sort_by(.id) | last | .id // 0' 2>/dev/null || printf '0')
+            [ -n "$rid" ] && [ "$rid" != "null" ] || rid=0
+        fi
+    fi
+
+    # 3. Fallback: latest assign event on sprint card.
+    if [ "$rid" -eq 0 ] && [ -n "$sprint_num" ]; then
+        local sjson
+        sjson=$("$BIN" sprint show "$sprint_num" --json 2>/dev/null || true)
+        if [ -n "$sjson" ]; then
+            rid=$(printf '%s\n' "$sjson" | "$BIN" jq -r --arg sid "$story_id" --arg sh "$short" '
+                [(.result.sprint.thread // [])[]
+                 | select(.kind == "assign")
+                 | (.body | fromjson? // {})
+                 | select(((.story // "") == $sid) or ((.story // "") | startswith($sh)))
+                 | .run // 0] | last // 0' 2>/dev/null || printf '0')
+            [ -n "$rid" ] && [ "$rid" != "null" ] || rid=0
+        fi
+    fi
+
+    if [ "$rid" -gt 0 ] 2>/dev/null; then
+        local st_json rstate
+        st_json=$(cd "$story_repo" && "$BIN" weave status "$rid" --json 2>/dev/null || true)
+        if [ -z "$st_json" ]; then
+            printf '0\n'
+            return 0
+        fi
+        rstate=$(printf '%s\n' "$st_json" | jqr '.result.recorded_state // .result.state // ""' 2>/dev/null || true)
+        if [ "$rstate" = "abandoned" ] || [ "$rstate" = "done" ]; then
+            printf '0\n'
+            return 0
+        fi
+    fi
+    printf '%s\n' "$rid"
+}
+
+workspace_has_changed_file() {
+    local ws=$1
+    local base_sha=$2
+    [ -n "$ws" ] && [ -d "$ws" ] || return 1
+    local dirty
+    dirty=$(git_in "$ws" status --porcelain 2>/dev/null || true)
+    if [ -n "$dirty" ]; then
+        return 0
+    fi
+    if [ -n "$base_sha" ] && [ "$base_sha" != "null" ]; then
+        local changed
+        changed=$(git_in "$ws" diff --name-only "${base_sha}..HEAD" 2>/dev/null || true)
+        if [ -n "$changed" ]; then
+            return 0
+        fi
+    fi
+    return 1
+}
+
+story_is_claimed() {
+    local story_repo=$1
+    local story_id=$2
+    local sprint_num=$3
+    local assignee
+    assignee=$("$BIN" todo show "$story_id" --base-dir "$story_repo" --json 2>/dev/null | jqr 'select(.t? == "node") | .attrs.assignee // ""' | head -n 1 || true)
+    if [ -n "$assignee" ] && [ "$assignee" != "null" ]; then
+        return 0
+    fi
+    local claims
+    claims=$("$BIN" claim list --json 2>/dev/null || true)
+    if [ -n "$claims" ]; then
+        local hit
+        hit=$(printf '%s\n' "$claims" | jqr --arg k "story:${sprint_num}/${story_id}" '
+            (.. | objects | select((.name? // .key? // "") == $k) | .holder? // "hit")' 2>/dev/null | head -n 1 || true)
+        [ -n "$hit" ] && return 0
+    fi
+    return 1
+}
+
+# Build touched-package test command from branch diff when --story-test-cmd is not explicitly set.
+compute_touched_test_cmd() {
+    local ws=$1
+    local base_sha=$2
+    if [ -n "$STORY_TEST_CMD" ]; then
+        printf '%s\n' "$STORY_TEST_CMD"
+        return 0
+    fi
+    local files
+    files=$(git_in "$ws" diff --name-only "${base_sha}..HEAD" 2>/dev/null || true)
+    local go_pkgs=()
+    local bsh_files=()
+    local seen_pkgs=" "
+    local f
+    while IFS= read -r f; do
+        [ -n "$f" ] || continue
+        case "$f" in
+            docs/todo/*|*.md) continue ;;
+            *.go)
+                local d
+                if [[ $f == */* ]]; then
+                    d="./${f%/*}"
+                else
+                    d="."
+                fi
+                case "$seen_pkgs" in
+                    *" $d "*) ;;
+                    *) seen_pkgs="${seen_pkgs}${d} "; go_pkgs+=("$d") ;;
+                esac
+                ;;
+            *.bsh)
+                bsh_files+=("$f")
+                if [[ $f == */* ]]; then
+                    local bd="${f%/*}"
+                    if compgen -G "$ws/$bd/*_test.go" >/dev/null 2>&1; then
+                        local gd="./$bd"
+                        case "$seen_pkgs" in
+                            *" $gd "*) ;;
+                            *) seen_pkgs="${seen_pkgs}${gd} "; go_pkgs+=("$gd") ;;
+                        esac
+                    fi
+                fi
+                ;;
+        esac
+    done <<< "$files"
+
+    local cmds=()
+    if [ "${#go_pkgs[@]}" -gt 0 ] && [ -f "$ws/go.mod" ]; then
+        local joined="" p
+        for p in "${go_pkgs[@]}"; do
+            joined="${joined}${joined:+ }$(printf '%q' "$p")"
+        done
+        cmds+=("go test -count=1 $joined")
+    fi
+    if [ "${#bsh_files[@]}" -gt 0 ]; then
+        local bf
+        for bf in "${bsh_files[@]}"; do
+            cmds+=("$(printf '%q' "$BIN") check --bashsharp --agent --script $(printf '%q' "$bf") >/dev/null")
+        done
+    fi
+    if [ "${#cmds[@]}" -eq 0 ]; then
+        if [ -f "$ws/go.mod" ]; then
+            printf 'go test -count=1 ./...\n'
+        else
+            printf 'true\n'
+        fi
+        return 0
+    fi
+    local full="" c
+    for c in "${cmds[@]}"; do
+        full="${full}${full:+ && }${c}"
+    done
+    printf '%s\n' "$full"
+}
+
+# Wrap a verification gate command for machine allowance (F3) and lane claiming (F1/F3).
+route_gate_cmd() {
+    local raw_cmd=$1
+    if [ "$raw_cmd" = "true" ] || [ -z "$raw_cmd" ]; then
+        printf 'true\n'
+        return 0
+    fi
+    local inner=$raw_cmd
+    if [ "$ALLOW_LOCAL_TESTS" -eq 0 ]; then
+        if [ -n "$TEST_RUNNER" ]; then
+            inner="$TEST_RUNNER $(printf '%q' "$raw_cmd")"
+        elif [ -n "$TEST_HOST" ]; then
+            inner="tar -czf - . | $(printf '%q' "$BIN") outpost ssh $(printf '%q' "$TEST_HOST") -- 'd=\$(mktemp -d /var/tmp/bashy-flow-XXXXXX); trap \"rm -rf \\\"\$d\\\"\" EXIT; tar -C \"\$d\" -xzf - && cd \"\$d\" && $(printf '%s' "$raw_cmd")'"
+        else
+            fail "local test execution is disabled on this outpost (F3: BASHY_FLOW_ALLOW_TESTS=0); fix: set --test-host <outpost> (or BASHY_FLOW_TEST_HOST) or --test-runner <cmd> to route verification to a machine that allows tests" 2
+        fi
+    elif [ -n "$TEST_RUNNER" ]; then
+        inner="$TEST_RUNNER $(printf '%q' "$raw_cmd")"
+    elif [ -n "$TEST_HOST" ]; then
+        inner="tar -czf - . | $(printf '%q' "$BIN") outpost ssh $(printf '%q' "$TEST_HOST") -- 'd=\$(mktemp -d /var/tmp/bashy-flow-XXXXXX); trap \"rm -rf \\\"\$d\\\"\" EXIT; tar -C \"\$d\" -xzf - && cd \"\$d\" && $(printf '%s' "$raw_cmd")'"
+    fi
+    if [ -n "$TEST_LANE" ]; then
+        printf '%q claim %q --intent %q -- %q -c %q\n' "$BIN" "$TEST_LANE" "sprint-drive verification" "$BIN" "$inner"
+    else
+        printf '%s\n' "$inner"
+    fi
+}
+
+check_log_for_escalation() {
+    local sprint_num=$1
+    local text=$2
+    case "$text" in
+        *"STOP_ESCALATE: security:"*|*"SECURITY_CONCERN:"*)
+            local detail=${text#*STOP_ESCALATE: security:}
+            detail=${detail#*SECURITY_CONCERN:}
+            detail=${detail%%$'\n'*}
+            report_upward "$sprint_num" "security" "worker flagged security concern:${detail:- see run log}" "$REPORT_TO"
+            ;;
+        *"STOP_ESCALATE: budget:"*|*"LLM budget blocked"*|*"account/spending policy refused"*)
+            local bdetail=${text#*STOP_ESCALATE: budget:}
+            bdetail=${bdetail%%$'\n'*}
+            report_upward "$sprint_num" "budget" "budget or quota gate blocked work:${bdetail:- see run log}" "$REPORT_TO"
+            ;;
+        *"STOP_ESCALATE: approval:"*)
+            local adetail=${text#*STOP_ESCALATE: approval:}
+            adetail=${adetail%%$'\n'*}
+            report_upward "$sprint_num" "reserved-go" "chain-reserved approval required:${adetail:- see run log}" "$REPORT_TO"
+            ;;
+    esac
+}
+
+extract_story_pin_consumers() {
+    local story_body=$1
+    local line
+    while IFS= read -r line; do
+        case "$line" in
+            Pin-Consumer:*|pin-consumer:*|Consumer-Repo:*|consumer-repo:*)
+                local val=${line#*:}
+                val=${val#"${val%%[![:space:]]*}"}
+                val=${val%"${val##*[![:space:]]}"}
+                [ -z "$val" ] || printf '%s\n' "$val"
+                ;;
+        esac
+    done <<< "$story_body"
+}
+
+sync_pin_consumers() {
+    local sprint_num=$1
+    local story_id=$2
+    local story_seq=$3
+    local story_body=$4
+    local producer_repo=$5
+    local owner=$6
+
+    local consumers=()
+    local c
+    for c in "${PIN_CONSUMERS[@]+"${PIN_CONSUMERS[@]}"}"; do
+        [ -z "$c" ] || consumers+=("$c")
+    done
+    while IFS= read -r c; do
+        [ -z "$c" ] || consumers+=("$c")
+    done < <(extract_story_pin_consumers "$story_body")
+
+    [ "${#consumers[@]}" -gt 0 ] || return 0
+    local short=${story_id:0:8}
+    local producer_abs
+    producer_abs=$(cd "$producer_repo" && pwd)
+    local producer_base=${producer_abs##*/}
+
+    local seen=" "
+    for c in "${consumers[@]}"; do
+        [ -d "$c" ] || fail "pin consumer '$c' is not a directory; fix: pass an existing consumer repository path to --pin-consumer" 1
+        local cabs
+        cabs=$(cd "$c" && pwd)
+        case "$seen" in
+            *" $cabs "*) continue ;;
+        esac
+        seen="${seen}${cabs} "
+        ensure_git_identity "$cabs" "$owner"
+
+        if [ -f "$cabs/go.mod" ]; then
+            (cd "$cabs" && "$BIN" mod sync .) || fail "pin sync failed in '$cabs'; fix: ensure producer '$producer_base' is committed/pushed and rerun: bashy mod sync $cabs" 1
+        fi
+        if [ -d "$cabs/$producer_base" ] && [ -f "$cabs/.gitmodules" ]; then
+            local sub_abs producer_head
+            sub_abs=$(cd "$cabs/$producer_base" && pwd)
+            if [ "$sub_abs" != "$producer_abs" ]; then
+                producer_head=$(git_in "$producer_abs" rev-parse HEAD)
+                git_in "$sub_abs" -c protocol.file.allow=always fetch "$producer_abs" "$producer_head" >/dev/null 2>&1 || git_in "$sub_abs" fetch origin >/dev/null 2>&1 || true
+                git_in "$sub_abs" checkout "$producer_head" >/dev/null
+            fi
+            git_in "$cabs" add -- "$producer_base" || true
+        fi
+        if [ -f "$cabs/go.mod" ]; then
+            git_in "$cabs" add -- go.mod || true
+            [ ! -f "$cabs/go.sum" ] || git_in "$cabs" add -- go.sum || true
+        fi
+        local dirty
+        dirty=$(git_in "$cabs" status --porcelain 2>/dev/null || true)
+        if [ -n "$dirty" ]; then
+            local msg
+            msg=$(printf 'sync: bump %s pin for story %s\n\nSprint: #%s\nStory: #%s\nStory-ID: %s\nAgent: %s\n' \
+                "$producer_base" "$short" "$sprint_num" "$story_seq" "$story_id" "$owner")
+            git_in "$cabs" commit -m "$msg" >/dev/null
+            if [ "$NO_PUSH" -eq 0 ] && has_origin_remote "$cabs"; then
+                git_in "$cabs" push origin HEAD >/dev/null
+            fi
+        fi
+    done
+}
+
+# Defaults for settings (flags > env > shipped defaults per docs/plan-flow-settings.md)
+OWNER="${BASHY_SPRINT_DRIVE_OWNER:-${BASHY_AGENT:-}}"
+DEFAULT_REPO="${BASHY_SPRINT_DRIVE_REPO:-}"
+BAND="${BASHY_SPRINT_DRIVE_BAND:-3}"
+POINTS="${BASHY_SPRINT_DRIVE_POINTS:-3}"
+BRIEF_TEMPLATE="${BASHY_SPRINT_BRIEF_TEMPLATE:-}"
+CHECK_AFTER="${BASHY_SPRINT_CHECK_AFTER:-5m}"
+LADDER_STEP="${BASHY_SPRINT_LADDER_STEP:-2m}"
+WORK_TIMEOUT="${BASHY_SPRINT_WORK_TIMEOUT:-30m}"
+REVIEW_TIMEOUT="${BASHY_SPRINT_REVIEW_TIMEOUT:-10m}"
+STORY_TEST_CMD="${BASHY_SPRINT_STORY_TEST_CMD:-}"
+ACCEPTANCE_CMD="${BASHY_SPRINT_ACCEPTANCE_CMD:-}"
+ALLOW_LOCAL_TESTS=1
+if [ "${BASHY_FLOW_ALLOW_TESTS:-1}" = "0" ] || [ "${BASHY_FLOW_ALLOW_TESTS:-1}" = "false" ]; then
+    ALLOW_LOCAL_TESTS=0
+fi
+TEST_HOST="${BASHY_FLOW_TEST_HOST:-}"
+TEST_RUNNER="${BASHY_FLOW_TEST_RUNNER:-}"
+TEST_LANE="${BASHY_FLOW_TEST_LANE:-}"
+LANES="${BASHY_FLOW_LANES:-1}"
+MAX_SPRINT_STORIES="${BASHY_FLOW_MAX_SPRINT_STORIES:-5}"
+MAX_STORY_POINTS="${BASHY_FLOW_MAX_STORY_POINTS:-8}"
+REPORT_TO="${BASHY_SPRINT_REPORT_TO:-}"
+NO_PUSH=0
+[ "${BASHY_SPRINT_NO_PUSH:-0}" = "1" ] && NO_PUSH=1
+MAX_STORIES=0
+JSON_OUT=0
+STALL_AFTER="${BASHY_STALL_CLAIMED:-30m}"
+PIN_CONSUMERS=()
+if [ -n "${BASHY_SPRINT_PIN_CONSUMER:-}" ]; then
+    OLD_IFS=$IFS; IFS=','
+    for _pc in $BASHY_SPRINT_PIN_CONSUMER; do
+        [ -z "$_pc" ] || PIN_CONSUMERS+=("$_pc")
+    done
+    IFS=$OLD_IFS
+fi
+
+if [ $# -eq 0 ]; then
+    usage
+fi
+
+case "$1" in
+    --skill)
+        LC_ALL=C sed -n '/^~~~skill as guide/,/^~~~$/p' "$0" | LC_ALL=C sed '1d;$d'
+        exit 0
+        ;;
+    -h|--help|help)
+        usage_text
+        exit 0
+        ;;
+esac
+
+MODE="run"
+SPRINT_TARGET=""
+case "$1" in
+    status)
+        MODE="status"
+        shift
+        if [ $# -gt 0 ] && [[ $1 != -* ]]; then
+            SPRINT_TARGET=$1
+            shift
+        fi
+        ;;
+    queue)
+        MODE="queue"
+        shift
+        ;;
+    run)
+        MODE="run"
+        shift
+        if [ $# -gt 0 ] && [[ $1 != -* ]]; then
+            SPRINT_TARGET=$1
+            shift
+        fi
+        ;;
+    -*)
+        ;;
+    *)
+        SPRINT_TARGET=$1
+        shift
+        ;;
+esac
+
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --sprint) [ $# -ge 2 ] || usage; SPRINT_TARGET=$2; shift 2 ;;
+        --owner) [ $# -ge 2 ] || usage; OWNER=$2; shift 2 ;;
+        --repo) [ $# -ge 2 ] || usage; DEFAULT_REPO=$2; shift 2 ;;
+        --band) [ $# -ge 2 ] || usage; BAND=$2; shift 2 ;;
+        --points) [ $# -ge 2 ] || usage; POINTS=$2; shift 2 ;;
+        --brief-template) [ $# -ge 2 ] || usage; BRIEF_TEMPLATE=$2; shift 2 ;;
+        --check-after) [ $# -ge 2 ] || usage; CHECK_AFTER=$2; shift 2 ;;
+        --ladder-step) [ $# -ge 2 ] || usage; LADDER_STEP=$2; shift 2 ;;
+        --work-timeout) [ $# -ge 2 ] || usage; WORK_TIMEOUT=$2; shift 2 ;;
+        --review-timeout) [ $# -ge 2 ] || usage; REVIEW_TIMEOUT=$2; shift 2 ;;
+        --story-test-cmd) [ $# -ge 2 ] || usage; STORY_TEST_CMD=$2; shift 2 ;;
+        --acceptance-cmd) [ $# -ge 2 ] || usage; ACCEPTANCE_CMD=$2; shift 2 ;;
+        --allow-local-tests) ALLOW_LOCAL_TESTS=1; shift ;;
+        --no-local-tests) ALLOW_LOCAL_TESTS=0; shift ;;
+        --test-host) [ $# -ge 2 ] || usage; TEST_HOST=$2; shift 2 ;;
+        --test-runner) [ $# -ge 2 ] || usage; TEST_RUNNER=$2; shift 2 ;;
+        --lane) [ $# -ge 2 ] || usage; TEST_LANE=$2; shift 2 ;;
+        --lanes) [ $# -ge 2 ] || usage; LANES=$2; shift 2 ;;
+        --max-sprint-stories) [ $# -ge 2 ] || usage; MAX_SPRINT_STORIES=$2; shift 2 ;;
+        --max-story-points) [ $# -ge 2 ] || usage; MAX_STORY_POINTS=$2; shift 2 ;;
+        --pin-consumer) [ $# -ge 2 ] || usage; PIN_CONSUMERS+=("$2"); shift 2 ;;
+        --report-to) [ $# -ge 2 ] || usage; REPORT_TO=$2; shift 2 ;;
+        --stall-after) [ $# -ge 2 ] || usage; STALL_AFTER=$2; shift 2 ;;
+        --no-push) NO_PUSH=1; shift ;;
+        --max-stories) [ $# -ge 2 ] || usage; MAX_STORIES=$2; shift 2 ;;
+        --json) JSON_OUT=1; shift ;;
+        --skill)
+            LC_ALL=C sed -n '/^~~~skill as guide/,/^~~~$/p' "$0" | LC_ALL=C sed '1d;$d'
+            exit 0
+            ;;
+        -h|--help)
+            usage_text
+            exit 0
+            ;;
+        *)
+            if [ -z "$SPRINT_TARGET" ] && [[ $1 != -* ]]; then
+                SPRINT_TARGET=$1
+                shift
+            else
+                fail "unknown argument '$1'; fix: run bashy sprint drive --help for supported options" 2
+            fi
+            ;;
+    esac
+done
+
+CHECK_AFTER_MS=$(dur_to_ms "$CHECK_AFTER")
+LADDER_STEP_MS=$(dur_to_ms "$LADDER_STEP")
+WORK_TIMEOUT_MS=$(dur_to_ms "$WORK_TIMEOUT")
+REVIEW_TIMEOUT_MS=$(dur_to_ms "$REVIEW_TIMEOUT")
+STALL_AFTER_MS=$(dur_to_ms "$STALL_AFTER")
+
+if [ "$MODE" != "status" ] && [ "$ALLOW_LOCAL_TESTS" -eq 0 ] && [ -z "$TEST_RUNNER" ] && [ -z "$TEST_HOST" ]; then
+    fail "local test execution is disabled on this outpost (F3: BASHY_FLOW_ALLOW_TESTS=0); fix: set --test-host <outpost> (or BASHY_FLOW_TEST_HOST) or --test-runner <cmd> to route verification to a machine that allows tests" 2
+fi
+
+if [ "$MODE" = "status" ]; then
+    MJSON=$(compute_sprint_metrics_json "$SPRINT_TARGET" "$STALL_AFTER_MS")
+    if [ "$JSON_OUT" -eq 1 ]; then
+        printf '%s\n' "$MJSON"
+    else
+        print_flow_metrics "$MJSON"
+    fi
+    exit 0
+fi
+
+TMP_WORK=$(mktemp -d "${TMPDIR:-/tmp}/sprint-drive-XXXXXX")
+ACTIVE_SPRINT_FOR_TRAP=""
+cleanup_tmp() {
+    rm -rf "$TMP_WORK" >/dev/null 2>&1 || true
+}
+on_interrupt() {
+    if [ -n "$ACTIVE_SPRINT_FOR_TRAP" ]; then
+        "$BIN" sprint checkpoint "$ACTIVE_SPRINT_FOR_TRAP" -m "sprint-drive: interrupted; ready to resume" >/dev/null 2>&1 || true
+    fi
+    cleanup_tmp
+    exit 130
+}
+trap cleanup_tmp EXIT
+trap on_interrupt INT TERM
+
+# Drive a single sprint from backlog/doing to done.
+drive_one_sprint() {
+    local target=${1:-last}
+    local card_json
+    card_json=$("$BIN" sprint show "$target" --json) || fail "cannot resolve sprint '$target'; fix: create one with bashy sprint add \"Title\" or check bashy sprint list" 1
+
+    local sprint_num sprint_uuid column card_owner lease_holder primary_goal spec_ref acceptance_text card_reviewer box_running
+    sprint_num=$(printf '%s' "$card_json" | jqr '.result.sprint.id')
+    sprint_uuid=$(printf '%s' "$card_json" | jqr '.result.sprint.uuid // ""')
+    column=$(printf '%s' "$card_json" | jqr '.result.sprint.column')
+    card_owner=$(printf '%s' "$card_json" | jqr '.result.sprint.owner // ""')
+    lease_holder=$(printf '%s' "$card_json" | jqr '.result.sprint.lease.holder // ""')
+    primary_goal=$(printf '%s' "$card_json" | jqr '.result.sprint.primary_goal // ""')
+    spec_ref=$(printf '%s' "$card_json" | jqr '.result.sprint.spec_ref // ""')
+    acceptance_text=$(printf '%s' "$card_json" | jqr '.result.sprint.acceptance // ""')
+    card_reviewer=$(printf '%s' "$card_json" | jqr '.result.sprint.reviewer // ""')
+    box_running=$(printf '%s' "$card_json" | jqr '((.result.sprint.boxes // []) | length > 0) and (((.result.sprint.boxes[-1].ended_at // "") == "") or (.result.sprint.boxes[-1].ended_at == null))')
+
+    ACTIVE_SPRINT_FOR_TRAP="$sprint_num"
+
+    if [ -n "$DEFAULT_REPO" ]; then
+        [ -d "$DEFAULT_REPO" ] || fail "repository '$DEFAULT_REPO' does not exist; fix: pass a valid git repository directory to --repo" 2
+    fi
+
+    if [ "$column" = "done" ]; then
+        local done_metrics
+        done_metrics=$(compute_sprint_metrics_json "$sprint_num" "$STALL_AFTER_MS")
+        if [ "$JSON_OUT" -eq 1 ]; then
+            printf '%s\n' "$done_metrics" | "$BIN" jq -c '. + {status:"done",merged_this_run:0}'
+        else
+            printf 'sprint #%s: already done\n' "$sprint_num"
+            print_flow_metrics "$done_metrics"
+        fi
+        return 0
+    fi
+
+    local eff_owner=${OWNER:-$card_owner}
+    if [ -z "$eff_owner" ]; then
+        fail "no manager identity for sprint #$sprint_num; fix: pass --owner <agent> or export BASHY_AGENT=<agent> (see: bashy agent list)" 2
+    fi
+    export BASHY_AGENT="$eff_owner"
+
+    # F2 size check before starting a backlog sprint.
+    if [ "$column" = "backlog" ]; then
+        local check_repo=${DEFAULT_REPO:-$(printf '%s' "$card_json" | jqr '(.result.sprint.story_roots // [])[0] // ""')}
+        [ -n "$check_repo" ] || check_repo=$(pwd)
+        if [ -d "$check_repo" ]; then
+            local story_count
+            story_count=$("$BIN" todo list --base-dir "$check_repo" --json 2>/dev/null | "$BIN" jq -s --argjson sp "$sprint_num" --arg su "$sprint_uuid" '
+                [.[] | select(.t? == "node") | .attrs | select((.sprint // 0) == $sp or ((.sprint_id // "") != "" and .sprint_id == $su)) | select((.status // "") != "done" and (.status // "") != "wontfix")] | length' 2>/dev/null || printf '0')
+            if [ "$MAX_SPRINT_STORIES" -gt 0 ] && [ "$story_count" -gt "$MAX_SPRINT_STORIES" ]; then
+                fail "sprint #$sprint_num has $story_count open stories (limit $MAX_SPRINT_STORIES, F2); fix: move extra stories to backlog with: bashy todo edit <story-id> --sprint 0" 2
+            fi
+        fi
+    fi
+    if [ "$MAX_STORY_POINTS" -gt 0 ] && [ "$POINTS" -gt "$MAX_STORY_POINTS" ]; then
+        fail "story points $POINTS exceeds F2 limit $MAX_STORY_POINTS (~30m); fix: split oversized stories with bashy weave split or pass --points <= $MAX_STORY_POINTS" 2
+    fi
+
+    # Prepare sweep before start/take: the ready gate refuses both while any
+    # open story is unprepared. Covers the default repo plus every tracked
+    # story root; dedupe while preserving order.
+    sweep_roots=""
+    [ -n "${DEFAULT_REPO:-}" ] && sweep_roots="${DEFAULT_REPO}"
+    while IFS= read -r _sr; do
+        [ -n "$_sr" ] || continue
+        if [ -z "$sweep_roots" ]; then
+            sweep_roots="$_sr"
+        elif ! printf '%s\n' "$sweep_roots" | grep -Fxq "$_sr"; then
+            sweep_roots="$sweep_roots
+$_sr"
+        fi
+    done <<< "$(printf '%s' "$card_json" | "$BIN" jq -r '(.result.sprint.story_roots // [])[]?' 2>/dev/null || true)"
+    [ -n "$sweep_roots" ] || sweep_roots=${DEFAULT_REPO:-$(pwd)}
+    prepare_open_stories "$sprint_num" "$sprint_uuid" "$sweep_roots"
+
+    # Start or resume the sprint lease.
+    local start_out
+    if [ "$box_running" != "true" ]; then
+        if ! start_out=$("$BIN" sprint start "$sprint_num" --owner "$eff_owner" 2>&1); then
+            start_out=$(scrub_lease_token "$start_out")
+            fail "could not start sprint #$sprint_num as $eff_owner: $start_out; fix: ensure orientation is set (bashy sprint edit $sprint_num --primary-goal \"...\" --spec <ref>) and $eff_owner is registered (bashy agent list)" 1
+        fi
+    elif [ "$lease_holder" != "$eff_owner" ]; then
+        if ! start_out=$("$BIN" sprint take "$sprint_num" --owner "$eff_owner" 2>&1); then
+            start_out=$(scrub_lease_token "$start_out")
+            fail "could not take lease on sprint #$sprint_num as $eff_owner: $start_out; fix: inspect current holder with bashy sprint show $sprint_num" 1
+        fi
+    else
+        "$BIN" sprint checkpoint "$sprint_num" -m "sprint-drive: resumed active loop" >/dev/null
+    fi
+
+    if [ -n "$DEFAULT_REPO" ]; then
+        "$BIN" sprint track "$sprint_num" --repo "$DEFAULT_REPO" >/dev/null 2>&1 || true
+    fi
+
+    local closed_this_run=0
+    local touched_repos=()
+
+    while :; do
+        card_json=$("$BIN" sprint show "$sprint_num" --json)
+        primary_goal=$(printf '%s' "$card_json" | jqr '.result.sprint.primary_goal // ""')
+        acceptance_text=$(printf '%s' "$card_json" | jqr '.result.sprint.acceptance // ""')
+        card_reviewer=$(printf '%s' "$card_json" | jqr '.result.sprint.reviewer // ""')
+
+        local next_json story_id story_repo story_title story_seq story_status story_body
+        next_json=$("$BIN" sprint next "$sprint_num" --json)
+        story_id=$(printf '%s' "$next_json" | jqr '.result.story.ref.id // ""')
+        if [ -z "$story_id" ] || [ "$story_id" = "null" ]; then
+            break
+        fi
+        story_repo=$(printf '%s' "$next_json" | jqr '.result.story.ref.repo // ""')
+        [ -n "$story_repo" ] && [ "$story_repo" != "null" ] || story_repo=${DEFAULT_REPO:-$(pwd)}
+        story_repo=$(cd "$story_repo" && pwd)
+        local repo_name=${story_repo##*/}
+        local seen_repo=0 _r
+        for _r in "${touched_repos[@]+"${touched_repos[@]}"}"; do
+            [ "$_r" = "$story_repo" ] && seen_repo=1
+        done
+        [ "$seen_repo" -eq 1 ] || touched_repos+=("$story_repo")
+
+        local todo_json
+        todo_json=$("$BIN" todo show "$story_id" --base-dir "$story_repo" --json)
+        story_title=$(printf '%s' "$todo_json" | jqr 'select(.t? == "node") | .attrs.title // ""' | head -n 1)
+        story_body=$(printf '%s\n' "$todo_json" | "$BIN" jq -rs '[.[] | select(.t? == "node") | .attrs.body // ""] | first // ""')
+        story_seq=$(printf '%s' "$todo_json" | jqr 'select(.t? == "node") | .attrs.seq // 1' | head -n 1)
+        story_status=$(printf '%s' "$todo_json" | jqr 'select(.t? == "node") | .attrs.status // "todo"' | head -n 1)
+        local short_id=${story_id:0:8}
+
+        # Reconstruct thread history for stateless resume (add no store).
+        local hist_json rework_count stall_replaced
+        hist_json=$(story_thread_history_json "$card_json" "$story_id")
+        rework_count=$(printf '%s' "$hist_json" | jqr '.rejections')
+        stall_replaced=$(printf '%s' "$hist_json" | jqr '.stall_replaces')
+        local excluded_agents=("$eff_owner")
+        while IFS= read -r _ag; do
+            [ -z "$_ag" ] || excluded_agents+=("$_ag")
+        done < <(printf '%s' "$hist_json" | jqr '.assigned_agents[]?')
+
+        # If interrupted after sprint merge but before sprint accept, finish accept + push without re-merging!
+        local run_id
+        run_id=$(find_active_story_run "$story_repo" "$story_id" "$sprint_num")
+        if [ "$run_id" -gt 0 ]; then
+            local pre_ws_json pre_merged pre_merge_sha
+            pre_ws_json=$(cd "$story_repo" && "$BIN" weave status "$run_id" --json 2>/dev/null || true)
+            pre_merged=$(printf '%s' "$pre_ws_json" | jqr '.result.merged // false' 2>/dev/null || printf 'false')
+            pre_merge_sha=$(printf '%s' "$hist_json" | jqr --arg r "${repo_name}#${run_id}" '(.merged_runs | map(select(.run == $r)) | last | .merge_commit) // ""')
+            if [ "$pre_merged" = "true" ] || [ -n "$pre_merge_sha" ]; then
+                local pre_acc_out
+                if ! pre_acc_out=$("$BIN" sprint accept "$sprint_num" "$story_id" --repo "$story_repo" --rework "$rework_count" -m "resumed after merge ${pre_merge_sha:-HEAD}; closing story" 2>&1); then
+                    if [ -n "$card_reviewer" ] && [ "$card_reviewer" != "$eff_owner" ]; then
+                        report_upward "$sprint_num" "reserved-go" "story $short_id is merged (${pre_merge_sha:-HEAD}) and awaits acceptance by designated sprint reviewer $card_reviewer ($pre_acc_out); run bashy sprint handoff $sprint_num --to $card_reviewer -m 'review delivery'" "$card_reviewer"
+                    fi
+                    report_upward "$sprint_num" "accept-failed" "sprint accept failed for story $short_id after merge: $pre_acc_out" "$REPORT_TO"
+                fi
+                ensure_sprint_stories_committed "$story_repo" "$sprint_num" "$sprint_uuid" "$eff_owner"
+                if [ "$NO_PUSH" -eq 0 ] && has_origin_remote "$story_repo"; then
+                    git_in "$story_repo" push origin HEAD >/dev/null
+                fi
+                sync_pin_consumers "$sprint_num" "$story_id" "$story_seq" "$story_body" "$story_repo" "$eff_owner"
+                closed_this_run=$(( closed_this_run + 1 ))
+                if [ "$MAX_STORIES" -gt 0 ] && [ "$closed_this_run" -ge "$MAX_STORIES" ]; then
+                    "$BIN" sprint checkpoint "$sprint_num" -m "sprint-drive: reached --max-stories $MAX_STORIES" >/dev/null
+                    break
+                fi
+                continue
+            fi
+        fi
+
+        # Ready gate for a fresh dispatch (no active run to resume): a story
+        # that is not yet prepared (todo/blocked/ready) gets exactly one
+        # prepare attempt, as the driver owner, using the command text the
+        # gate's refusal renders. Stories already past preparation skip the
+        # prepare verb itself; with no run to resume they cannot be
+        # dispatched by this driver either, so they are reported and skipped.
+        # A story that cannot be prepared is reported and skipped, never
+        # dispatched with --unprepared.
+        if [ "$run_id" -eq 0 ]; then
+            case "$story_status" in
+                todo|blocked|ready|open|"")
+                    if ! prepare_one_story "$sprint_num" "$story_repo" "$short_id"; then
+                        report_upward "$sprint_num" "not-ready" "story $short_id cannot be prepared and is skipped: $PREPARE_FAIL_TEXT" "$REPORT_TO"
+                    fi
+                    story_status="ready"
+                    ;;
+                assigned|doing|submitted)
+                    report_upward "$sprint_num" "not-ready" "story $short_id is $story_status (past preparation) with no active run to resume and is skipped: only a ready story is dispatched — prepare it first, or return it with \`bashy sprint yield $sprint_num $short_id\`" "$REPORT_TO"
+                    ;;
+            esac
+        fi
+
+        # Story execution loop across stall replacement or rework rounds.
+        local story_closed=0
+        while [ "$story_closed" -eq 0 ]; do
+            run_id=$(find_active_story_run "$story_repo" "$story_id" "$sprint_num")
+            local worker_agent=""
+
+            if [ "$run_id" -eq 0 ]; then
+                # Ready-gate re-check on every dispatch attempt: rework and
+                # worker replacement re-enter here with the story back in
+                # todo, bypassing the outer selection-time prepare. Prepare
+                # when still unprepared; report and stop when it cannot be
+                # prepared. Never --unprepared.
+                local _rstatus
+                _rstatus=$("$BIN" todo show "$story_id" --base-dir "$story_repo" --json 2>/dev/null | jqr 'select(.t? == "node") | .attrs.status // "todo"' | head -n 1)
+                case "${_rstatus:-todo}" in
+                    todo|blocked|ready|open)
+                        prepare_one_story "$sprint_num" "$story_repo" "$short_id" || report_upward "$sprint_num" "not-ready" "story $short_id cannot be (re-)prepared and is skipped: $PREPARE_FAIL_TEXT" "$REPORT_TO"
+                        ;;
+                esac
+
+                # Ensure sprint story cards in docs/todo/ are committed cleanly before cloning workspace.
+                ensure_sprint_stories_committed "$story_repo" "$sprint_num" "$sprint_uuid" "$eff_owner"
+
+                # Render templated brief and attach via sprint directive (no dirtying of docs/todo/).
+                local brief_text
+                brief_text=$(render_worker_brief "$BRIEF_TEMPLATE" "$sprint_num" "$primary_goal" "$acceptance_text" "$story_id" "$story_title" "$story_body" "$story_repo")
+                "$BIN" sprint directive rm "$sprint_num" driver-brief >/dev/null 2>&1 || true
+                "$BIN" sprint directive add "$sprint_num" --id driver-brief "$brief_text" >/dev/null
+
+                local excl_args=() _ex
+                for _ex in "${excluded_agents[@]+"${excluded_agents[@]}"}"; do
+                    [ -z "$_ex" ] || excl_args+=(--exclude-agent "$_ex")
+                done
+
+                local assign_log="$TMP_WORK/assign-${story_id}-${RANDOM}.log"
+                : > "$assign_log"
+                (
+                    export BASHY_AGENT="$eff_owner"
+                    "$BIN" sprint assign "$sprint_num" "$story_id" \
+                        --repo "$story_repo" \
+                        --band "$BAND" \
+                        --points "$POINTS" \
+                        --verify "true" \
+                        "${excl_args[@]+"${excl_args[@]}"}"
+                ) </dev/null >"$assign_log" 2>&1 &
+                local assign_pid=$!
+
+                # Wait until sprint assign either records and starts the weave run or fails preflight.
+                local wait_deadline=$(( $(now_ms) + 15000 ))
+                while :; do
+                    run_id=$(find_active_story_run "$story_repo" "$story_id" "$sprint_num")
+                    if [ "$run_id" -gt 0 ]; then
+                        local w_st
+                        w_st=$(cd "$story_repo" && "$BIN" weave status "$run_id" --json 2>/dev/null || true)
+                        local w_ws w_rec
+                        w_ws=$(printf '%s' "$w_st" | jqr '.result.workspace // ""' 2>/dev/null || true)
+                        w_rec=$(printf '%s' "$w_st" | jqr '.result.recorded_state // ""' 2>/dev/null || true)
+                        if [ -n "$w_ws" ] || [ "$w_rec" = "submitted" ] || [ "$w_rec" = "failed" ] || [ "$w_rec" = "no-op" ] || [ "$w_rec" = "killed" ]; then
+                            break
+                        fi
+                    fi
+                    if ! kill -0 "$assign_pid" 2>/dev/null; then
+                        wait "$assign_pid" 2>/dev/null || true
+                        run_id=$(find_active_story_run "$story_repo" "$story_id" "$sprint_num")
+                        if [ "$run_id" -eq 0 ]; then
+                            local assign_err
+                            assign_err=$(cat "$assign_log" 2>/dev/null || true)
+                            check_log_for_escalation "$sprint_num" "$assign_err"
+                            report_upward "$sprint_num" "dispatch" "sprint assign failed for story $short_id: ${assign_err:-no eligible probed worker}; fix: probe available agents in $story_repo with: bashy weave fleet --agents --probe" "$REPORT_TO"
+                        fi
+                        break
+                    fi
+                    if [ "$(now_ms)" -ge "$wait_deadline" ]; then
+                        break
+                    fi
+                    sleep 0.05
+                done
+            fi
+
+            # Resolve assigned worker identity.
+            card_json=$("$BIN" sprint show "$sprint_num" --json)
+            worker_agent=$("$BIN" todo show "$story_id" --base-dir "$story_repo" --json 2>/dev/null | jqr 'select(.t? == "node") | .attrs.assignee // ""' | head -n 1 || true)
+            if [ -z "$worker_agent" ] || [ "$worker_agent" = "null" ]; then
+                worker_agent=$(printf '%s' "$card_json" | "$BIN" jq -r --arg sid "$story_id" '
+                    [(.result.sprint.thread // [])[] | select(.kind == "assign") | (.body | fromjson? // {}) | select((.story // "") == $sid) | .agent // empty] | last // ""')
+            fi
+            local _already=0
+            for _ex in "${excluded_agents[@]+"${excluded_agents[@]}"}"; do
+                [ "$_ex" = "$worker_agent" ] && _already=1
+            done
+            [ "$_already" -eq 1 ] || [ -z "$worker_agent" ] || excluded_agents+=("$worker_agent")
+
+            # Monitor worker via sprint await: 5-minute check (claim + changed file) and work timeout.
+            local attempt_start_ms
+            attempt_start_ms=$(now_ms)
+            local five_min_checked=0
+            local ladder_rung=0
+            local next_check_ms=$(( attempt_start_ms + CHECK_AFTER_MS ))
+            local deadline_ms=$(( attempt_start_ms + CHECK_AFTER_MS + WORK_TIMEOUT_MS ))
+            local replaced_worker=0
+
+            while :; do
+                local ws_json rec_state ws_path base_sha commits_ahead log_path
+                ws_json=$(cd "$story_repo" && "$BIN" weave status "$run_id" --json)
+                rec_state=$(printf '%s' "$ws_json" | jqr '.result.recorded_state // .result.state // ""')
+                ws_path=$(printf '%s' "$ws_json" | jqr '.result.workspace // ""')
+                base_sha=$(printf '%s' "$ws_json" | jqr '.result.base_sha // ""')
+                commits_ahead=$(printf '%s' "$ws_json" | jqr '.result.commits_ahead // 0')
+                log_path=$(printf '%s' "$ws_json" | jqr '.result.log_path // ""')
+
+                if [ -n "$log_path" ] && [ -f "$log_path" ]; then
+                    local log_tail
+                    log_tail=$(tail -n 40 "$log_path" 2>/dev/null || true)
+                    check_log_for_escalation "$sprint_num" "$log_tail"
+                fi
+
+                case "$rec_state" in
+                    submitted|failed|killed|no-op)
+                        break
+                        ;;
+                    paused)
+                        (
+                            cd "$story_repo"
+                            "$BIN" weave resume --run "$run_id" --quiet
+                        ) </dev/null >/dev/null 2>&1 &
+                        sleep 0.05
+                        ;;
+                esac
+
+                local cur_ms
+                cur_ms=$(now_ms)
+
+                if [ "$five_min_checked" -eq 0 ] && [ "$cur_ms" -ge "$next_check_ms" ]; then
+                    if story_is_claimed "$story_repo" "$story_id" "$sprint_num" && workspace_has_changed_file "$ws_path" "$base_sha"; then
+                        five_min_checked=1
+                        "$BIN" sprint comment "$sprint_num" "progress-check pass ${repo_name}#${run_id} ($worker_agent) story $short_id: claimed and file changed" >/dev/null
+                    else
+                        if [ "$ladder_rung" -eq 0 ]; then
+                            ladder_rung=1
+                            (cd "$story_repo" && "$BIN" weave say "$run_id" "Nudge: verify claim on story $story_id and edit the target files, or report the blocker.") >/dev/null 2>&1 || true
+                            [ -z "$worker_agent" ] || "$BIN" mb send "$worker_agent" "Nudge on sprint #$sprint_num story $short_id (${repo_name}#${run_id}): claim the story and make your first file change." >/dev/null 2>&1 || true
+                            "$BIN" sprint comment "$sprint_num" "stall-ladder nudge ${repo_name}#${run_id} ($worker_agent) story $short_id: missing claim or changed file" >/dev/null
+                            next_check_ms=$(( $(now_ms) + LADDER_STEP_MS ))
+                            continue
+                        elif [ "$ladder_rung" -eq 1 ]; then
+                            ladder_rung=2
+                            local health_reason
+                            health_reason=$(printf '%s' "$ws_json" | jqr '.result.health_reason // "no workspace file change"')
+                            if [ -n "$log_path" ] && [ -f "$log_path" ]; then
+                                local ltail
+                                ltail=$(tail -n 30 "$log_path" 2>/dev/null || true)
+                                check_log_for_escalation "$sprint_num" "$ltail"
+                            fi
+                            (cd "$story_repo" && "$BIN" weave say "$run_id" "Step-in: no file changed yet ($health_reason); apply the templated decisions and edit the target file now.") >/dev/null 2>&1 || true
+                            "$BIN" sprint comment "$sprint_num" "stall-ladder step-in ${repo_name}#${run_id} ($worker_agent) story $short_id: $health_reason" >/dev/null
+                            next_check_ms=$(( $(now_ms) + LADDER_STEP_MS ))
+                            continue
+                        else
+                            if [ "$stall_replaced" -ge 1 ]; then
+                                (cd "$story_repo" && "$BIN" weave kill "$run_id") >/dev/null 2>&1 || true
+                                report_upward "$sprint_num" "stall-ladder-exhausted" "story $short_id stalled again on replacement worker $worker_agent (${repo_name}#${run_id}); fix: inspect logs with bashy weave log $run_id or split the story" "$REPORT_TO"
+                            fi
+                            stall_replaced=$(( stall_replaced + 1 ))
+                            "$BIN" sprint comment "$sprint_num" "stall-ladder replace ${repo_name}#${run_id} ($worker_agent) story $short_id: replacing stalled worker" >/dev/null
+                            (cd "$story_repo" && "$BIN" weave kill "$run_id") >/dev/null 2>&1 || true
+                            (cd "$story_repo" && "$BIN" weave abandon "$run_id" --disposition superseded --reason "stalled: missing claim or changed file after nudge and step-in" --yes) >/dev/null
+                            if [ -n "$worker_agent" ]; then
+                                "$BIN" sprint yield "$sprint_num" "$story_id" --as "$worker_agent" --repo "$story_repo" >/dev/null 2>&1 || true
+                            fi
+                            replaced_worker=1
+                            break
+                        fi
+                    fi
+                fi
+
+                if [ "$cur_ms" -ge "$deadline_ms" ]; then
+                    if [ "$stall_replaced" -ge 1 ]; then
+                        (cd "$story_repo" && "$BIN" weave kill "$run_id") >/dev/null 2>&1 || true
+                        report_upward "$sprint_num" "stall-ladder-exhausted" "story $short_id exceeded work timeout ($WORK_TIMEOUT) after replacement (${repo_name}#${run_id})" "$REPORT_TO"
+                    fi
+                    stall_replaced=$(( stall_replaced + 1 ))
+                    "$BIN" sprint comment "$sprint_num" "stall-ladder replace ${repo_name}#${run_id} ($worker_agent) story $short_id: work timeout ($WORK_TIMEOUT) reached" >/dev/null
+                    (cd "$story_repo" && "$BIN" weave kill "$run_id") >/dev/null 2>&1 || true
+                    (cd "$story_repo" && "$BIN" weave abandon "$run_id" --disposition superseded --reason "exceeded work timeout $WORK_TIMEOUT" --yes) >/dev/null
+                    if [ -n "$worker_agent" ]; then
+                        "$BIN" sprint yield "$sprint_num" "$story_id" --as "$worker_agent" --repo "$story_repo" >/dev/null 2>&1 || true
+                    fi
+                    replaced_worker=1
+                    break
+                fi
+
+                # Block bounded via bashy sprint await until next check boundary or sprint event.
+                local target_ms=$deadline_ms
+                if [ "$five_min_checked" -eq 0 ] && [ "$next_check_ms" -lt "$target_ms" ]; then
+                    target_ms=$next_check_ms
+                fi
+                local rem_ms=$(( target_ms - cur_ms ))
+                [ "$rem_ms" -gt 0 ] || rem_ms=50
+                # Cap individual await slices at 2s so fast local transitions before await's baseline snapshot never wait long.
+                local slice_ms=$rem_ms
+                [ "$slice_ms" -le 2000 ] || slice_ms=2000
+                local slice_dur
+                slice_dur=$(ms_to_go_dur "$slice_ms")
+                "$BIN" sprint await "$sprint_num" --timeout "$slice_dur" --json >/dev/null 2>&1 || true
+            done
+
+            if [ "$replaced_worker" -eq 1 ]; then
+                continue
+            fi
+
+            # Re-read terminal state of the weave run.
+            local term_json term_state term_ws term_base term_head term_commits term_log
+            term_json=$(cd "$story_repo" && "$BIN" weave status "$run_id" --json)
+            term_state=$(printf '%s' "$term_json" | jqr '.result.recorded_state // .result.state // ""')
+            term_ws=$(printf '%s' "$term_json" | jqr '.result.workspace // ""')
+            term_base=$(printf '%s' "$term_json" | jqr '.result.base_sha // ""')
+            term_head=$(printf '%s' "$term_json" | jqr '.result.head // ""')
+            term_commits=$(printf '%s' "$term_json" | jqr '.result.commits_ahead // 0')
+            term_log=$(printf '%s' "$term_json" | jqr '.result.log_path // ""')
+
+            if [ -n "$term_log" ] && [ -f "$term_log" ]; then
+                check_log_for_escalation "$sprint_num" "$(tail -n 50 "$term_log" 2>/dev/null || true)"
+            fi
+
+            # Zero-commit or failed terminal run: replace once, else stop upward.
+            if [ "$term_state" != "submitted" ] || [ "$term_commits" -le 0 ]; then
+                if [ "$stall_replaced" -ge 1 ]; then
+                    report_upward "$sprint_num" "stall-ladder-exhausted" "story $short_id ended in state '$term_state' with $term_commits commit(s) on replacement worker $worker_agent" "$REPORT_TO"
+                fi
+                stall_replaced=$(( stall_replaced + 1 ))
+                "$BIN" sprint comment "$sprint_num" "stall-ladder replace ${repo_name}#${run_id} ($worker_agent) story $short_id: run ended '$term_state' ($term_commits commits)" >/dev/null
+                (cd "$story_repo" && "$BIN" weave abandon "$run_id" --disposition superseded --reason "run ended $term_state with $term_commits commits" --yes) >/dev/null
+                if [ -n "$worker_agent" ]; then
+                    "$BIN" sprint yield "$sprint_num" "$story_id" --as "$worker_agent" --repo "$story_repo" >/dev/null 2>&1 || true
+                fi
+                continue
+            fi
+
+            # Ensure claim + submission evidence are recorded on the sprint card for this round.
+            if ! story_is_claimed "$story_repo" "$story_id" "$sprint_num" && [ -n "$worker_agent" ]; then
+                "$BIN" sprint claim "$sprint_num" "$story_id" --owner "$worker_agent" --repo "$story_repo" >/dev/null
+            fi
+            card_json=$("$BIN" sprint show "$sprint_num" --json)
+            local has_sub
+            has_sub=$(printf '%s' "$card_json" | "$BIN" jq -r --arg sid "$story_id" --arg sh "$short_id" '
+                reduce (.result.sprint.thread // [])[] as $c (
+                    false;
+                    if ($c.kind == "submit" and ($c.story_id // "") == $sid) or (($c.body // "") | contains(" submitted story " + $sh)) then true
+                    elif (($c.body // "") | test(" (claimed|TOOK|yielded|rejected) story " + $sh)) then false
+                    else . end
+                )')
+            if [ "$has_sub" != "true" ]; then
+                "$BIN" sprint submit "$sprint_num" "$story_id" --as "$worker_agent" --repo "$story_repo" -m "commits: $term_head (${repo_name}#${run_id})" >/dev/null
+            fi
+
+            # Step 3a: Run touched packages' tests on a machine that allows it (sprint grade).
+            local raw_story_gate routed_story_gate grade_out grade_err_file="$TMP_WORK/grade-${story_id}-${run_id}.err" grade_rc=0
+            raw_story_gate=$(compute_touched_test_cmd "$term_ws" "$term_base")
+            routed_story_gate=$(route_gate_cmd "$raw_story_gate")
+            grade_out=$("$BIN" sprint grade "$sprint_num" --run "${repo_name}#${run_id}" --gate "$routed_story_gate" --allow-test-change "**" --timeout "$WORK_TIMEOUT" --json 2>"$grade_err_file") || grade_rc=$?
+
+            local need_rework=0
+            local reject_reason=""
+            local chosen_reviewer=""
+
+            if [ "$grade_rc" -ne 0 ]; then
+                local grade_tail
+                grade_tail=$(cat "$grade_err_file" <(printf '%s\n' "$grade_out") 2>/dev/null | tail -n 12 | tr '\n' ' ')
+                need_rework=1
+                reject_reason="touched-package tests failed ($raw_story_gate): $grade_tail"
+            else
+                # Step 3b: Select first ready reviewer from a vendor other than the author's, time-limited.
+                local agent_json author_tool author_model author_band
+                agent_json=$("$BIN" agent show "$worker_agent" --json)
+                author_tool=$(printf '%s\n' "$agent_json" | jqr 'select(.t? == "node") | .attrs.tool // ""' | head -n 1)
+                author_model=$(printf '%s\n' "$agent_json" | jqr 'select(.t? == "node") | .attrs.model // ""' | head -n 1)
+                author_band=$(printf '%s\n' "$agent_json" | jqr 'select(.t? == "node") | .attrs.band // empty' | head -n 1 || true)
+                if [ -z "$author_band" ] || [ "$author_band" = "null" ]; then
+                    author_band=$("$BIN" model show "$author_model" --json 2>/dev/null | jqr 'select(.t? == "node") | .attrs.band // 3' | head -n 1 || printf '3')
+                fi
+                case "$author_band" in
+                    3|4|5) ;;
+                    *)
+                        if [ "${author_band:-3}" -lt 3 ] 2>/dev/null; then author_band=3; else author_band=5; fi
+                        ;;
+                esac
+
+                local review_out="" rev_excl=(--exclude-agent "$eff_owner")
+                local review_verdict="" review_run_ref="" review_attempt=0
+                while :; do
+                    review_attempt=$(( review_attempt + 1 ))
+                    # Snapshot BEFORE dispatching: only verdicts already on
+                    # the card are old. A verdict recorded during or after
+                    # the dispatching call itself (however fast the reviewer
+                    # run starts) is fresh by construction, so a fast
+                    # record can never hide below the index.
+                    local pre_reviews="" pre_ok=1 pre_err_file="$TMP_WORK/pre-snap-${story_id}.err" pre_try=0
+                    : > "$pre_err_file"
+                    while [ "$pre_try" -lt 3 ]; do
+                        pre_try=$(( pre_try + 1 ))
+                        # Single-line program: this jq rejects a program
+                        # whose opening bracket sits on a deeply indented
+                        # continuation line (gojq "unexpected token ]").
+                        if pre_reviews=$(printf '%s' "$card_json" | "$BIN" jq --arg sid "$story_id" '[ (.result.sprint.thread // [])[] | select(.kind == "review" and .story_id == $sid and ((.review.verdict // "") == "approve" or ((.review.verdict // "") == "request-changes")))] | length' 2>"$pre_err_file"); then
+                            case "$pre_reviews" in
+                                ''|*[!0-9]*) pre_ok=0; pre_reviews=0 ;;
+                                *) pre_ok=1 ;;
+                            esac
+                        else
+                            pre_ok=0; pre_reviews=0
+                        fi
+                        [ "$pre_ok" -eq 1 ] && break
+                        sleep 1
+                        card_json=$("$BIN" sprint show "$sprint_num" --json 2>/dev/null || true)
+                    done
+                    if [ "$pre_ok" -ne 1 ]; then
+                        local pre_err
+                        pre_err=$(tail -c 400 "$pre_err_file" 2>/dev/null || true)
+                        report_upward "$sprint_num" "review-snapshot" "could not snapshot typed review verdicts for story $short_id before waiting (card $(printf '%s' "$card_json" | wc -c) bytes, jq said: ${pre_err:-no output}); refusing to guess which verdicts are fresh (fail closed); story stays submitted" "$REPORT_TO"
+                    fi
+                    if ! review_out=$("$BIN" sprint review "$sprint_num" "$story_id" \
+                        --repo "$story_repo" \
+                        --author "${author_tool}:${author_model}" \
+                        --author-band "$author_band" \
+                        --exclude-tool "$author_tool" \
+                        "${rev_excl[@]+"${rev_excl[@]}"}" 2>&1); then
+                        report_upward "$sprint_num" "review-dispatch" "could not schedule cross-vendor reviewer for story $short_id (author vendor $author_tool): $review_out; fix: probe a reviewer of another vendor with bashy weave fleet --agents --probe" "$REPORT_TO"
+                    fi
+                    chosen_reviewer=""
+                    local rline
+                    while IFS= read -r rline; do
+                        case "$rline" in
+                            reviewer=*)
+                                chosen_reviewer=${rline#reviewer=}
+                                chosen_reviewer=${chosen_reviewer%% *}
+                                ;;
+                        esac
+                    done <<< "$review_out"
+                    if [ -z "$chosen_reviewer" ]; then
+                        report_upward "$sprint_num" "review-capacity" "no ready reviewer from a vendor other than '$author_tool' for story $short_id ($review_out); fix: register and probe another vendor agent with bashy weave fleet --agents --probe" "$REPORT_TO"
+                    fi
+
+                    # Wait for the REVIEWER'S OWN recorded verdict. A manager
+                    # may never supply a reviewer's verdict, so the driver
+                    # records nothing itself: it slices the review timeout
+                    # into sprint await wakes (await surfaces submissions,
+                    # runs and mail, not verdicts) and after each wake reads
+                    # the card thread for a Kind=review entry with this
+                    # StoryID, a set Review.Verdict, and the dispatched
+                    # reviewer's name, in that order: first keep only typed
+                    # verdicts (overturned rows carry no .review and must
+                    # not shift the index), then drop everything at or
+                    # below the pre-dispatch count (only fresh rows
+                    # decide), then keep only the dispatched reviewer's
+                    # own rows. A row is accepted only when the card
+                    # parses; anything else keeps waiting (fail closed),
+                    # never guessing.
+                    local review_deadline=$(( $(now_ms) + REVIEW_TIMEOUT_MS ))
+                    review_verdict=""; review_run_ref=""
+                    if [ -n "${SPRINT_DRIVE_DEBUG:-}" ]; then
+                        printf 'wait start story=%s reviewer=%s pre=%s\n' "$story_id" "$chosen_reviewer" "$pre_reviews" >> "$TMP_WORK/review-debug.log"
+                    fi
+                    while [ -z "$review_verdict" ]; do
+                        local verdict_json=""
+                        if card_json=$("$BIN" sprint show "$sprint_num" --json 2>/dev/null) && [ -n "$card_json" ]; then
+                            if [ -n "${SPRINT_DRIVE_DEBUG:-}" ]; then
+                                printf 'poll reviewer=%s pre=%s thread=%s\n' "$chosen_reviewer" "$pre_reviews" "$(printf '%s' "$card_json" | "$BIN" jq -c --arg sid "$story_id" '[ (.result.sprint.thread // [])[] | select(.kind == "review" and .story_id == $sid) | "\(.author // "?"):\(.review.verdict // "untyped")" ] | join(",")' 2>/dev/null || printf UNSERIALIZABLE)" >> "$TMP_WORK/review-debug.log"
+                            fi
+                            verdict_json=$(printf '%s' "$card_json" | "$BIN" jq -c --arg sid "$story_id" --arg reviewer "$chosen_reviewer" --argjson pre "$pre_reviews" '[ (.result.sprint.thread // [])[] | select(.kind == "review" and .story_id == $sid and ((.review.verdict // "") == "approve" or ((.review.verdict // "") == "request-changes")))] | .[$pre:] | map(select((.author // "") == $reviewer)) | last | select(. != null) | {verdict: .review.verdict, reviewer: (.author // ""), run: (.review.run // "")}' 2>/dev/null || true)
+                        fi
+                        if [ -n "$verdict_json" ]; then
+                            review_verdict=$(printf '%s' "$verdict_json" | jqr '.verdict' 2>/dev/null || true)
+                            chosen_reviewer=$(printf '%s' "$verdict_json" | jqr '.reviewer' 2>/dev/null || true)
+                            review_run_ref=$(printf '%s' "$verdict_json" | jqr '.run' 2>/dev/null || true)
+                            [ -n "$review_verdict" ] && [ "$review_verdict" != "null" ] && [ -n "$chosen_reviewer" ] && [ "$chosen_reviewer" != "null" ] || review_verdict=""
+                        fi
+                        if [ -n "$review_verdict" ]; then
+                            break
+                        fi
+                        [ "$(now_ms)" -ge "$review_deadline" ] && break
+                        local remain_ms=$(( review_deadline - $(now_ms) ))
+                        local slice_ms=5000
+                        [ "$remain_ms" -lt "$slice_ms" ] && slice_ms=$remain_ms
+                        [ "$slice_ms" -lt 500 ] && slice_ms=500
+                        "$BIN" sprint await "$sprint_num" --timeout "${slice_ms}ms" >/dev/null 2>&1 || true
+                    done
+                    if [ -n "$review_verdict" ] && [ "$review_verdict" != "null" ] && [ -n "$chosen_reviewer" ] && [ "$chosen_reviewer" != "null" ]; then
+                        break
+                    fi
+                    review_verdict=""
+                    # Slice budget exhausted with no verdict from this
+                    # reviewer: exclude and re-dispatch once if another
+                    # vendor reviewer is ready, else report upward. The
+                    # story stays submitted either way. Name what the card
+                    # actually holds so a timeout stays diagnosable.
+                    local seen_verdicts=""
+                    seen_verdicts=$(printf '%s' "$card_json" | "$BIN" jq -r --arg sid "$story_id" '[ (.result.sprint.thread // [])[] | select(.kind == "review" and .story_id == $sid) | "\(.author // "?"):\(.review.verdict // "untyped")" ] | join(", ")' 2>/dev/null || true)
+                    rev_excl+=(--exclude-agent "$chosen_reviewer")
+                    if [ "$review_attempt" -ge 2 ]; then
+                        local candidates
+                        candidates=$(printf '%s' "$card_json" | "$BIN" jq -c --arg sid "$story_id" '[ (.result.sprint.thread // [])[] | select(.kind == "review" and .story_id == $sid) | {author: .author, verdict: (.review.verdict // "untyped")} ] | tojson' 2>/dev/null || printf UNREADABLE)
+                        report_upward "$sprint_num" "review-timeout" "no verdict by $chosen_reviewer (pre=$pre_reviews) for story $short_id within $REVIEW_TIMEOUT after re-dispatch (card holds: ${seen_verdicts:-none}; raw: $candidates); story stays submitted" "$REPORT_TO"
+                    fi
+                    local dry_next
+                    dry_next=$("$BIN" sprint review "$sprint_num" "$story_id" \
+                        --repo "$story_repo" \
+                        --author "${author_tool}:${author_model}" \
+                        --author-band "$author_band" \
+                        --exclude-tool "$author_tool" \
+                        --dry-run \
+                        "${rev_excl[@]}" 2>/dev/null || true)
+                    case "$dry_next" in
+                        *"reviewer="*) continue ;;
+                        *)
+                            report_upward "$sprint_num" "review-timeout" "reviewer $chosen_reviewer (pre=$pre_reviews) recorded no verdict within $REVIEW_TIMEOUT and no fallback vendor reviewer is ready (card holds: ${seen_verdicts:-none}); story stays submitted" "$REPORT_TO"
+                            ;;
+                    esac
+                done
+
+                # The review entry body carries only Run/Reviewer/Verdict, no
+                # findings text, so the rework reason names all three.
+                if [ "$review_verdict" = "approve" ]; then
+                    :
+                else
+                    need_rework=1
+                    reject_reason="review by $chosen_reviewer ($review_verdict, run ${review_run_ref:-unknown}): changes requested"
+                fi
+            fi
+
+            if [ "$need_rework" -eq 1 ]; then
+                "$BIN" sprint reject "$sprint_num" "$story_id" --repo "$story_repo" -m "$reject_reason" >/dev/null
+                if [ "$rework_count" -eq 0 ]; then
+                    # First changes-requested: send back ONCE to the same worker on its workspace and branch.
+                    rework_count=1
+                    (cd "$story_repo" && "$BIN" weave say "$run_id" "Changes requested: $reject_reason. Fix the findings on this branch, commit with Sprint: #$sprint_num / Story: #$story_seq / Story-ID: $story_id trailers, and exit 0.") >/dev/null
+                    local resume_log="$TMP_WORK/resume-${story_id}-${run_id}.log"
+                    : > "$resume_log"
+                    (
+                        cd "$story_repo"
+                        export BASHY_AGENT="$worker_agent"
+                        "$BIN" weave start --run "$run_id" --resume --pty never -- "$worker_agent"
+                    ) </dev/null >"$resume_log" 2>&1 &
+                    local resume_pid=$!
+
+                    # Wait until run transitions out of prior commit/state or resume wrapper finishes.
+                    local r_deadline=$(( $(now_ms) + 15000 ))
+                    while :; do
+                        local rw_json rw_state rw_head
+                        rw_json=$(cd "$story_repo" && "$BIN" weave status "$run_id" --json 2>/dev/null || true)
+                        rw_state=$(printf '%s' "$rw_json" | jqr '.result.recorded_state // ""' 2>/dev/null || true)
+                        rw_head=$(printf '%s' "$rw_json" | jqr '.result.head // ""' 2>/dev/null || true)
+                        if [ "$rw_state" = "working" ] || { [ -n "$rw_head" ] && [ "$rw_head" != "$term_head" ]; }; then
+                            break
+                        fi
+                        if ! kill -0 "$resume_pid" 2>/dev/null; then
+                            wait "$resume_pid" 2>/dev/null || true
+                            break
+                        fi
+                        [ "$(now_ms)" -lt "$r_deadline" ] || break
+                        sleep 0.05
+                    done
+                    continue
+                elif [ "$rework_count" -eq 1 ]; then
+                    # Second changes-requested: replace with a DIFFERENT worker.
+                    rework_count=2
+                    (cd "$story_repo" && "$BIN" weave abandon "$run_id" --disposition rejected --reason "changes requested after rework; reassigning to a different worker" --yes) >/dev/null
+                    if [ -n "$worker_agent" ]; then
+                        "$BIN" sprint yield "$sprint_num" "$story_id" --as "$worker_agent" --repo "$story_repo" >/dev/null 2>&1 || true
+                    fi
+                    story_body=$("$BIN" todo show "$story_id" --base-dir "$story_repo" --json | "$BIN" jq -rs '[.[] | select(.t? == "node") | .attrs.body // ""] | first // ""')
+                    ensure_sprint_stories_committed "$story_repo" "$sprint_num" "$sprint_uuid" "$eff_owner"
+                    continue
+                else
+                    report_upward "$sprint_num" "rework-exhausted" "story $short_id still failed review/tests after send-back and worker replacement: $reject_reason" "$REPORT_TO"
+                fi
+            fi
+
+            # Step 4: Approved -> merge branch, accept story, bump consumer pin, push.
+            local story_file=""
+            local backup_file="$TMP_WORK/story-backup-${story_id}.md"
+            if story_file=$(find_story_file "$story_repo" "$story_id"); then
+                cp "$story_file" "$backup_file"
+                local rel_sf="docs/todo/${story_file##*/}"
+                git_in "$story_repo" checkout -- "$rel_sf" >/dev/null 2>&1 || true
+            fi
+
+            local dirty_other
+            dirty_other=$(git_in "$story_repo" status --porcelain 2>/dev/null | LC_ALL=C grep -v '^?? ' || true)
+            if [ -n "$dirty_other" ]; then
+                [ -z "$story_file" ] || cp "$backup_file" "$story_file"
+                report_upward "$sprint_num" "dirty-target" "merge target $story_repo has uncommitted tracked files ($dirty_other); fix: inspect ownership with bashy claim who $story_repo" "$REPORT_TO"
+            fi
+
+            local merge_json merge_commit merge_err_file="$TMP_WORK/merge-${story_id}-${run_id}.err"
+            if ! merge_json=$("$BIN" sprint merge "$sprint_num" --run "${repo_name}#${run_id}" --into "$story_repo" --reviewer "$chosen_reviewer" --json 2>"$merge_err_file"); then
+                [ -z "$story_file" ] || cp "$backup_file" "$story_file"
+                local merge_err_msg
+                merge_err_msg=$(cat "$merge_err_file" 2>/dev/null || true)
+                report_upward "$sprint_num" "merge-failed" "sprint merge failed for ${repo_name}#${run_id}: ${merge_err_msg:-$merge_json}" "$REPORT_TO"
+            fi
+            merge_commit=$(printf '%s\n' "$merge_json" | jqr '.merge_commit // ""' 2>/dev/null | tail -n 1 || true)
+
+            if [ -n "$story_file" ] && [ -f "$backup_file" ]; then
+                cp "$backup_file" "$story_file"
+            fi
+
+            local accept_out
+            if ! accept_out=$("$BIN" sprint accept "$sprint_num" "$story_id" --repo "$story_repo" --rework "$rework_count" -m "merged $merge_commit; touched-package tests passed; approved by $chosen_reviewer" 2>&1); then
+                ensure_sprint_stories_committed "$story_repo" "$sprint_num" "$sprint_uuid" "$eff_owner"
+                if [ -n "$card_reviewer" ] && [ "$card_reviewer" != "$eff_owner" ]; then
+                    report_upward "$sprint_num" "reserved-go" "story $short_id merged ($merge_commit) after approval by $chosen_reviewer; final story acceptance on sprint #$sprint_num is reserved for card reviewer $card_reviewer ($accept_out; run: bashy sprint handoff $sprint_num --to $card_reviewer -m 'review delivery')" "$card_reviewer"
+                fi
+                report_upward "$sprint_num" "accept-failed" "sprint accept failed for story $short_id after merge $merge_commit: $accept_out" "$REPORT_TO"
+            fi
+
+            ensure_sprint_stories_committed "$story_repo" "$sprint_num" "$sprint_uuid" "$eff_owner"
+
+            if [ "$NO_PUSH" -eq 0 ] && has_origin_remote "$story_repo"; then
+                git_in "$story_repo" push origin HEAD >/dev/null
+            fi
+
+            sync_pin_consumers "$sprint_num" "$story_id" "$story_seq" "$story_body" "$story_repo" "$eff_owner"
+
+            "$BIN" sprint checkpoint "$sprint_num" -m "sprint-drive: merged and closed story $short_id ($merge_commit)" >/dev/null
+            story_closed=1
+            closed_this_run=$(( closed_this_run + 1 ))
+        done
+
+        if [ "$MAX_STORIES" -gt 0 ] && [ "$closed_this_run" -ge "$MAX_STORIES" ]; then
+            "$BIN" sprint directive rm "$sprint_num" driver-brief >/dev/null 2>&1 || true
+            local mid_metrics
+            mid_metrics=$(compute_sprint_metrics_json "$sprint_num" "$STALL_AFTER_MS")
+            if [ "$JSON_OUT" -eq 1 ]; then
+                printf '%s\n' "$mid_metrics" | "$BIN" jq -c --argjson n "$closed_this_run" '. + {status:"paused",merged_this_run:$n}'
+            else
+                print_flow_metrics "$mid_metrics"
+            fi
+            return 0
+        fi
+    done
+
+    "$BIN" sprint directive rm "$sprint_num" driver-brief >/dev/null 2>&1 || true
+
+    # Step 5: Run sprint's automated acceptance once and end the sprint.
+    local close_repo=${DEFAULT_REPO:-}
+    if [ -z "$close_repo" ] && [ "${#touched_repos[@]}" -gt 0 ]; then
+        close_repo=${touched_repos[0]}
+    fi
+    if [ -z "$close_repo" ]; then
+        close_repo=$(printf '%s' "$card_json" | jqr '(.result.sprint.story_roots // [])[0] // ""')
+    fi
+    [ -n "$close_repo" ] || close_repo=$(pwd)
+
+    # Verify no blocked stories remain open on this sprint before ending.
+    local blocked_ids
+    blocked_ids=$("$BIN" todo list --base-dir "$close_repo" --json 2>/dev/null | "$BIN" jq -rs --argjson sp "$sprint_num" --arg su "$sprint_uuid" '
+        [.[] | select(.t? == "node") | .attrs | select((.sprint // 0) == $sp or ((.sprint_id // "") != "" and .sprint_id == $su)) | select((.status // "") != "done" and (.status // "") != "wontfix") | .id] | join(", ")' 2>/dev/null || true)
+    if [ -n "$blocked_ids" ]; then
+        report_upward "$sprint_num" "blocked-stories" "cannot end sprint #$sprint_num while story($blocked_ids) is not closed; fix: unblock or move off sprint with bashy todo edit <id> --sprint 0" "$REPORT_TO"
+    fi
+
+    if [ "$NO_PUSH" -eq 0 ] && has_origin_remote "$close_repo"; then
+        git_in "$close_repo" push origin HEAD >/dev/null
+    fi
+
+    local raw_accept_gate=$ACCEPTANCE_CMD
+    if [ -z "$raw_accept_gate" ]; then
+        if [ -f "$close_repo/dag.md" ]; then
+            raw_accept_gate="$BIN dag test"
+        elif [ -f "$close_repo/go.mod" ]; then
+            raw_accept_gate="go test -count=1 ./..."
+        fi
+    fi
+
+    local end_out end_rc=0
+    if [ -n "$raw_accept_gate" ]; then
+        local routed_accept_gate
+        routed_accept_gate=$(route_gate_cmd "$raw_accept_gate")
+        end_out=$(cd "$close_repo" && "$BIN" sprint end "$sprint_num" --gate "$routed_accept_gate" --gate-dir "$close_repo" --note "sprint-drive: acceptance passed and all stories merged" 2>&1) || end_rc=$?
+    else
+        end_out=$(cd "$close_repo" && "$BIN" sprint end "$sprint_num" --note "sprint-drive: all stories merged (no automated repo gate)" 2>&1) || end_rc=$?
+    fi
+
+    if [ "$end_rc" -ne 0 ]; then
+        if [ -n "$card_reviewer" ] && [ "$card_reviewer" != "$eff_owner" ]; then
+            case "$end_out" in
+                *reviewer*)
+                    report_upward "$sprint_num" "reserved-go" "all stories delivered; ending sprint #$sprint_num is reserved for card reviewer $card_reviewer ($end_out; run: bashy sprint handoff $sprint_num --to $card_reviewer -m 'ready to end')" "$card_reviewer"
+                    ;;
+            esac
+        fi
+        report_upward "$sprint_num" "acceptance-failed" "sprint #$sprint_num automated acceptance failed at close: $end_out" "$REPORT_TO"
+    fi
+
+    ACTIVE_SPRINT_FOR_TRAP=""
+    local final_metrics
+    final_metrics=$(compute_sprint_metrics_json "$sprint_num" "$STALL_AFTER_MS")
+    if [ "$JSON_OUT" -eq 1 ]; then
+        printf '%s\n' "$final_metrics" | "$BIN" jq -c --argjson n "$closed_this_run" '. + {status:"done",merged_this_run:$n}'
+    else
+        print_flow_metrics "$final_metrics"
+    fi
+}
+
+if [ "$MODE" = "queue" ]; then
+    # Steward queue loop: drive sprints up to F1 lanes; waiting sprints stay in backlog with no seat.
+    board_json=$("$BIN" sprint --all --json) || fail "cannot read sprint board; fix: run bashy sprint board" 1
+    sprint_ids=$(printf '%s\n' "$board_json" | "$BIN" jq -r --arg ow "$OWNER" '
+        [(.result.stories // [])[]
+         | select(.column == "doing" or .column == "backlog")
+         | select((.column == "backlog") or ($ow == "") or ((.owner // "") == "") or ((.owner // "") == $ow))
+         | {id: .id, rank: (if .column == "doing" then 0 else 1 end)}]
+        | sort_by(.rank, .id) | .[].id')
+    driven=0
+    if [ "${LANES:-1}" -le 1 ]; then
+        while IFS= read -r sid; do
+            [ -n "$sid" ] || continue
+            JSON_SAVE=$JSON_OUT
+            JSON_OUT=0
+            drive_one_sprint "$sid"
+            JSON_OUT=$JSON_SAVE
+            driven=$(( driven + 1 ))
+        done <<< "$sprint_ids"
+    else
+        active_pids=()
+        while IFS= read -r sid; do
+            [ -n "$sid" ] || continue
+            while [ "${#active_pids[@]}" -ge "$LANES" ]; do
+                still=()
+                for _p in "${active_pids[@]}"; do
+                    if kill -0 "$_p" 2>/dev/null; then
+                        still+=("$_p")
+                    else
+                        wait "$_p"
+                    fi
+                done
+                active_pids=("${still[@]+"${still[@]}"}")
+                [ "${#active_pids[@]}" -lt "$LANES" ] || sleep 0.1
+            done
+            (
+                JSON_OUT=0
+                drive_one_sprint "$sid"
+            ) &
+            active_pids+=("$!")
+            driven=$(( driven + 1 ))
+        done <<< "$sprint_ids"
+        for _p in "${active_pids[@]+"${active_pids[@]}"}"; do
+            wait "$_p"
+        done
+    fi
+    q_metrics=$(compute_sprint_metrics_json "" "$STALL_AFTER_MS")
+    if [ "$JSON_OUT" -eq 1 ]; then
+        printf '%s\n' "$q_metrics" | "$BIN" jq -c --argjson d "$driven" --argjson l "$LANES" '. + {sprints_driven:$d,lanes:$l}'
+    else
+        print_flow_metrics "$q_metrics"
+    fi
+    exit 0
+fi
+
+drive_one_sprint "${SPRINT_TARGET:-last}"

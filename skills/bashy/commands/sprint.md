@@ -140,6 +140,31 @@ promise to check later.
 who, and the ten steps from prepare to close. Follow it for every piece of
 work you plan, dispatch, review, accept or close.
 
+## Built-in driver (`bashy sprint drive`)
+
+`bashy sprint drive` runs the conductor loop over the existing sprint, weave
+and mod verbs with no question between steps:
+
+```text
+bashy sprint drive ID --owner NAME [--repo DIR]
+bashy sprint drive status [ID] [--stall-after 30m] [--json]
+bashy sprint drive queue --owner NAME [--lanes 1]
+```
+
+Per story in priority order, it prepares the story, renders a templated brief
+(`--brief-template` or `BASHY_SPRINT_BRIEF_TEMPLATE`), dispatches one worker in its own isolated
+workspace and branch (`sprint assign`), checks claim and a changed file at 5
+minutes (`--check-after 5m`, else walks `nudge` -> `step in` -> `replace`), runs
+touched-package tests (`sprint grade`, honoring `BASHY_FLOW_ALLOW_TESTS`,
+`--test-host`, and `--lane`), starts a time-limited cross-vendor review
+(`sprint review --exclude-tool`) and waits for the reviewer's own verdict,
+then merges + accepts + syncs
+consumer pins + pushes on approve, or sends back once on changes requested and
+replaces the worker on a second rejection. At close it runs the sprint's
+automated acceptance once (`sprint end --gate`) and prints `stories closed per hour`
+and `oldest unreviewed submission`. Resuming an interrupted run reconstructs all
+state from the sprint card without repeating a merged story.
+
 ## Closing a sprint
 
 A sprint closes when its stories are done. Its acceptance is automated
@@ -162,7 +187,8 @@ critical, when taking the change back is the faster way to stop it.
 
 | Operator intent | Command |
 |---|---|
-| Status | `bashy sprint show ID` |
+| Status | `bashy sprint show ID` (flow numbers: `bashy sprint drive status [ID]`) |
+| Drive backlog to done | `bashy sprint drive ID --owner NAME` (queue: `bashy sprint drive queue --lanes N`) |
 | Nudge / redirect | `bashy sprint instruct ID --instruction TEXT` |
 | Standing rule or pre-approval | `bashy sprint directive add ID "RULE" [--preapprove RULE]` |
 | Change scope | `bashy sprint edit ID …` plus `bashy todo add/edit --sprint ID` (unlink with `--sprint 0`); `sprint retriage` is deferred and does not exist yet |

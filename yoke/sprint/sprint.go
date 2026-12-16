@@ -39,7 +39,7 @@ func newSprintCmd() *cobra.Command {
 	}
 	cmd.AddCommand(newSprintInboxAckCmd())
 	cmd.AddCommand(newSprintMonitorCmd(), newWorkerStatusCmd())
-	cmd.AddCommand(newSprintWaitCmd(), newSprintAwaitCmd())
+	cmd.AddCommand(newSprintWaitCmd(), newSprintAwaitCmd(), newSprintDriveCmd())
 	// LAST, after every edit above. yoke installed its own three reporters
 	// while it built this tree; attachSprintWatch replaced two RunEs and the
 	// added commands arrived afterwards, so those paths have no reporter at
