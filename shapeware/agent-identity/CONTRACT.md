@@ -249,3 +249,67 @@ $ session gotest github.com/qiangli/yoke/pkg/bus TestDetachedHarnessCannotClaimS
 PASS TestDetachedHarnessCannotClaimService
 ```
 exit: 0
+
+## Team changes from a terminal
+
+The person's attended session can manage the reporting tree anywhere the
+person can graft a role. Record the account and tool on the write. This
+does not authorize an owner-seat transfer or a person-only approval.
+A detached session must be given a usable way back. Run these in order.
+
+### A-35
+No write without attribution.
+```console
+$ session unnamed team add release-check --reports-to steward
+team: no attached speaker for a team change
+  fix: reopen the assistant in your terminal or launch a registered member through the dispatcher
+```
+exit: 1
+
+### A-36
+The terminal remedy succeeds.
+```console
+$ session attended team add release-check --reports-to steward
+add: release-check
+```
+exit: 0
+
+### A-37
+Edit the role.
+```console
+$ session attended team set release-check --budget 3
+set: release-check
+```
+exit: 0
+
+### A-38
+Seat a member.
+```console
+$ session attended team assign release-check --to robin
+assign: release-check
+```
+exit: 0
+
+### A-39
+Release the seat.
+```console
+$ session attended team vacate release-check
+vacate: release-check
+```
+exit: 0
+
+### A-40
+Remove the role.
+```console
+$ session attended team rm release-check
+rm: release-check
+```
+exit: 0
+
+### A-41
+Verify the recorded author and channel, and preserve owner-only authority.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/team TestAttendedTeamWrite
+PASS TestAttendedTeamWrite
+```
+exit: 0
