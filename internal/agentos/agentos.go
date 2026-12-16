@@ -807,17 +807,13 @@ func dispatchWithContext(ctx context.Context) {
 	if code, handled := dispatchFormattedHelp(os.Args[1:]); handled {
 		dispatchExit(code)
 	}
+	// Adapter flags suppress repeated hints. They cannot establish a speaker
+	// or exempt a coordination command from attribution.
+	if code, refused := agentIdentityGate(os.Args[1:], os.Stderr); refused {
+		dispatchExit(code)
+	}
 	if os.Getenv(adapterExecEnv) != "1" && os.Getenv(adapterInprocEnv) != "1" {
-		// L1 of the skills advertisement ladder: agent driving + agent-naive
-		// repo + not hinted here before → one stderr pointer. Zero repo writes.
 		maybeAdvertiseSkillHint()
-		// Identity first (Sprint 744): a native agent session is given its ad
-		// hoc name here, or a coordination verb is refused with how to name it.
-		if code, refused := agentIdentityGate(os.Args[1:], os.Stderr); refused {
-			dispatchExit(code)
-		}
-		// Unread-mail hint (Sprint 321): every ordinary command surfaces the same
-		// stderr-only hint when unread mail waits — read-only, session-scoped.
 		maybeHintUnreadMail(os.Args[1:])
 	}
 	// L2.5 (orchestrator channel): freshly created weave workspaces are
