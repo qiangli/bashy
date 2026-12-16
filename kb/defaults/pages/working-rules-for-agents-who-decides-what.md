@@ -60,6 +60,25 @@ carry out and check without a person present.
 - If a check seems to need a person, turn it into a headless run with a fake
   user that is just as strict.
 
+**A sprint closes on its acceptance, not on its story count** (owner,
+2026-12-16). Stories are how the work was cut; acceptance is what was asked
+for. Before closing a sprint, whoever closes it runs the acceptance as
+written and records the evidence on the card.
+
+- All stories closed and the acceptance holds: close.
+- All stories closed and the acceptance does not hold yet: do not close.
+  File what is missing as stories, on this sprint or the sprint that owns
+  the missing part, and say on the card which.
+- The rest is owned by other sprints (a sprint that checks a whole use
+  case end to end is the usual case): park it in backlog with no agent
+  holding it, name the sprints it waits on, and re-run its acceptance when
+  one of them lands. It closes when the acceptance passes.
+- The acceptance turns out wrong or no longer wanted: change or drop it
+  with a recorded reason through the chain, then close. Never close by
+  counting.
+
+"1 of 1 stories closed" on a card is a count, not a verdict.
+
 ## 2. The person answers only go/no-go, credential, policy and budget questions
 
 Bring the person a decision only when it is one of these:

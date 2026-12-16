@@ -127,6 +127,17 @@ blocking `bashy sprint await` — one typed event (submission, run
 submitted/failed/stalled, manager mail) with a suggested verb — never a
 promise to check later.
 
+## Closing a sprint
+
+A sprint closes on its acceptance, not on its story count. The manager
+runs the acceptance on the card as written and records the evidence, then
+ends the sprint. If every story is closed and the acceptance does not hold,
+the sprint stays open: file what is missing, or, when other sprints own the
+rest, park it in backlog (`bashy sprint move N backlog`) with a note naming
+them, and re-run the acceptance when one lands. The story count on the card
+is not the verdict (kb page `working-rules-for-agents-who-decides-what`,
+rule 1).
+
 ## Operator quick map
 
 | Operator intent | Command |
