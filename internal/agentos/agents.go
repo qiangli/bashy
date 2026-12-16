@@ -55,6 +55,7 @@ type agentsQueueItem struct {
 	LaunchPhase string            `json:"launch_phase,omitempty"`
 	LaunchSpec  *agentsLaunchSpec `json:"launch_spec,omitempty"`
 	Comments    []agentsComment   `json:"comments,omitempty"`
+	Workspace   string            `json:"workspace,omitempty"`
 }
 
 type agentsLaunchSpec struct {
@@ -87,6 +88,14 @@ type agentsSprint struct {
 	Runs    []agentsSprintRun  `json:"runs,omitempty"`
 	Boxes   []agentsSprintBox  `json:"boxes,omitempty"`
 	Updated time.Time          `json:"updated_at,omitempty"`
+	Thread  []agentsThreadNote `json:"thread,omitempty"`
+}
+
+type agentsThreadNote struct {
+	At     time.Time `json:"at"`
+	Author string    `json:"author,omitempty"`
+	Kind   string    `json:"kind,omitempty"`
+	Body   string    `json:"body"`
 }
 
 type agentsSprintLease struct {
@@ -133,11 +142,15 @@ type agentAssignment struct {
 	Points       int       `json:"points,omitempty"`
 	Deadline     time.Time `json:"deadline,omitempty"`
 	LastProgress time.Time `json:"last_progress,omitempty"`
-	State        string    `json:"state"`
-	Health       string    `json:"health"`
-	HealthReason string    `json:"health_reason,omitempty"`
-	Age          string    `json:"age,omitempty"`
-	Title        string    `json:"title"`
+	// ProgressKind names the last output (file, commit, submission, note);
+	// Output is "producing" or "alive, not producing".
+	ProgressKind string `json:"progress_kind,omitempty"`
+	Output       string `json:"output,omitempty"`
+	State        string `json:"state"`
+	Health       string `json:"health"`
+	HealthReason string `json:"health_reason,omitempty"`
+	Age          string `json:"age,omitempty"`
+	Title        string `json:"title"`
 }
 
 type agentsRoster struct {
@@ -154,9 +167,11 @@ type agentRosterSummary struct {
 	// blocked/inconsistent as a flag ON a live row rather than a state instead
 	// of one — the work may well still be going, and the operator needs to see
 	// that it is going past the clock it set.
-	Overrun  int `json:"overrun"`
-	Stale    int `json:"stale"`
-	Orphaned int `json:"orphaned"`
+	Overrun int `json:"overrun"`
+	// NotProducing counts LIVE rows with no output inside the stall window.
+	NotProducing int `json:"not_producing"`
+	Stale        int `json:"stale"`
+	Orphaned     int `json:"orphaned"`
 }
 
 // encoding/json does not omit a zero time.Time with `omitempty` because it is
@@ -179,6 +194,8 @@ func (a agentAssignment) MarshalJSON() ([]byte, error) {
 		Points         int        `json:"points,omitempty"`
 		Deadline       *time.Time `json:"deadline,omitempty"`
 		LastProgress   *time.Time `json:"last_progress,omitempty"`
+		ProgressKind   string     `json:"progress_kind,omitempty"`
+		Output         string     `json:"output,omitempty"`
 		State          string     `json:"state"`
 		Health         string     `json:"health"`
 		HealthReason   string     `json:"health_reason,omitempty"`
@@ -198,6 +215,7 @@ func (a agentAssignment) MarshalJSON() ([]byte, error) {
 		Agent: a.Agent, Binding: a.Binding, Role: a.Role, InvocationRole: a.InvocationRole, Mode: a.Mode, Source: a.Source,
 		Owner: a.Owner, PID: a.PID, Repo: a.Repo, Cwd: a.Cwd, Run: a.Run,
 		Sprint: a.Sprint, Points: a.Points, Deadline: deadline, LastProgress: progress,
+		ProgressKind: a.ProgressKind, Output: a.Output,
 		State: a.State, Health: a.Health, HealthReason: a.HealthReason, Age: a.Age, Title: a.Title,
 	})
 }
@@ -431,8 +449,8 @@ func renderAgentRosterView(w io.Writer, asJSON, showAll bool) error {
 	if asJSON {
 		return json.NewEncoder(w).Encode(agentsRoster{SchemaVersion: agentsRosterSchema, Summary: summary, Assignments: visible})
 	}
-	fmt.Fprintf(w, "LIVE %d (blocked %d, inconsistent %d, overrun %d) | STALE %d | ORPHANED %d\n",
-		summary.Live, summary.Blocked, summary.Inconsistent, summary.Overrun, summary.Stale, summary.Orphaned)
+	fmt.Fprintf(w, "LIVE %d (blocked %d, inconsistent %d, overrun %d, not producing %d) | STALE %d | ORPHANED %d\n",
+		summary.Live, summary.Blocked, summary.Inconsistent, summary.Overrun, summary.NotProducing, summary.Stale, summary.Orphaned)
 	if !showAll && len(visible) == 0 && (summary.Stale > 0 || summary.Orphaned > 0) {
 		fmt.Fprintln(w, "No live assignments. Inspect stale records with: bashy agent --all")
 	}
@@ -462,7 +480,10 @@ func renderAgentRosterView(w io.Writer, asJSON, showAll bool) error {
 		}
 		last := "-"
 		if !a.LastProgress.IsZero() {
-			last = assignmentAgeAt(a.LastProgress, time.Now()) + " ago"
+			last = assignmentAgeAt(a.LastProgress, time.Now()) + " ago (" + dash(a.ProgressKind) + ")"
+		}
+		if a.Output == outputNotProducing {
+			last += ", " + outputNotProducing
 		}
 		title := a.Title
 		if title == "" {
@@ -488,6 +509,9 @@ func summarizeAgentRoster(assignments []agentAssignment) agentRosterSummary {
 	for _, assignment := range assignments {
 		if assignmentLive(assignment) {
 			summary.Live++
+			if assignment.Output == outputNotProducing {
+				summary.NotProducing++
+			}
 		}
 		switch assignment.Health {
 		case "blocked":
@@ -557,6 +581,8 @@ func reconciledAgentRoster() ([]agentAssignment, error) {
 	var links []weave.SprintRunLink
 	var out []agentAssignment
 	now := time.Now()
+	window := producingWindow()
+	workspaces := workspaceOutputs{}
 	for _, sprint := range sprints {
 		bySprint[sprint.ID] = sprint
 		for _, run := range sprint.Runs {
@@ -568,7 +594,7 @@ func reconciledAgentRoster() ([]agentAssignment, error) {
 		a := agentAssignment{
 			Agent: sprint.Lease.Holder, Role: "conductor", Owner: sprint.Lease.Holder,
 			Sprint: sprint.ID, State: sprint.Column, Title: sprint.Title,
-			LastProgress: sprint.Lease.At, Source: "sprint",
+			Source: "sprint",
 		}
 		if a.State == "" {
 			a.State = "assigned"
@@ -577,6 +603,7 @@ func reconciledAgentRoster() ([]agentAssignment, error) {
 			a.Deadline = deadline
 		}
 		a.Health, a.HealthReason = sprintConductorHealth(*sprint.Lease, a.Deadline, now)
+		applyOutput(&a, conductorOutput(sprint, sprint.Lease.Holder), time.Time{}, now, window)
 		a.Age = assignmentAgeAt(sprint.Lease.At, now)
 		out = append(out, a)
 	}
@@ -632,7 +659,7 @@ func reconciledAgentRoster() ([]agentAssignment, error) {
 				a := agentAssignment{
 					Agent: agentItemName(item), Role: "worker", Owner: item.Owner,
 					Repo: repo, Run: item.ID, State: item.State, Title: item.Title,
-					Points: item.Points, LastProgress: itemLastProgress(item), Source: "weave",
+					Points: item.Points, Source: "weave",
 				}
 				if hasSprint {
 					a.Sprint = sprint.ID
@@ -642,7 +669,17 @@ func reconciledAgentRoster() ([]agentAssignment, error) {
 				if !item.StartedAt.IsZero() && item.LaunchSpec != nil && item.LaunchSpec.MaxRuntime > 0 {
 					a.Deadline = item.StartedAt.Add(item.LaunchSpec.MaxRuntime)
 				}
-				a.Age = assignmentAgeAt(a.LastProgress, now)
+				a.Age = assignmentAgeAt(itemLastProgress(item), now)
+				{
+					o := workerNoteOutput(item)
+					ws := workspaces.of(item.Workspace)
+					o = o.newer(ws.At, ws.Kind)
+					since := item.StartedAt
+					if since.IsZero() {
+						since = item.Created
+					}
+					applyOutput(&a, o, since, now, window)
+				}
 				cards := roomByRunPID[roomRunPIDKey(item.ID, item.WrapperPID)]
 				a.Health, a.HealthReason = workerHealth(item, cards)
 				for _, card := range cards {
@@ -671,10 +708,6 @@ func reconciledAgentRoster() ([]agentAssignment, error) {
 			continue
 		}
 		joined := parseRoomJoined(card.Joined)
-		lastProgress := parseRoomJoined(card.Updated)
-		if lastProgress.IsZero() {
-			lastProgress = joined
-		}
 		source := "room"
 		if card.Mode == externalAssignmentMode {
 			source = externalAssignmentMode
@@ -691,7 +724,6 @@ func reconciledAgentRoster() ([]agentAssignment, error) {
 			Repo:           roomRepo(card.Cwd),
 			Cwd:            card.Cwd,
 			State:          "working",
-			LastProgress:   lastProgress,
 			Health:         "healthy",
 			HealthReason:   "live room member",
 			Age:            assignmentAgeAt(joined, now),
@@ -700,6 +732,9 @@ func reconciledAgentRoster() ([]agentAssignment, error) {
 		if a.Title == "" {
 			a.Title = "unlabeled live " + dash(card.Mode)
 		}
+		// The card's update stamp is a heartbeat; only the workspace says
+		// whether this seat produced anything since it joined.
+		applyOutput(&a, workspaces.of(card.Cwd), joined, now, window)
 		// A raw tool process is presence/capacity, not evidence of assigned
 		// work. Keep it inspectable with --all, but never count it as LIVE.
 		if card.Mode == shellSessionMode {

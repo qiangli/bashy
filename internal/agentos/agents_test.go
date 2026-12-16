@@ -120,7 +120,7 @@ func TestAgentRosterIncludesStandaloneRoomAssignments(t *testing.T) {
 	if named.Agent != "Beatrix" || named.Mode != "oneshot" || named.InvocationRole != "reviewer" || named.Source != "room" || named.Title != "review assignment visibility" {
 		t.Fatalf("named invocation = %#v", named)
 	}
-	if named.Owner != "conductor" || named.PID != os.Getpid() || named.Repo != "bashy" || named.LastProgress.Before(joined) {
+	if named.Owner != "conductor" || named.PID != os.Getpid() || named.Repo != "bashy" || !named.LastProgress.IsZero() || named.Output != outputNotProducing {
 		t.Fatalf("named invocation evidence = %#v", named)
 	}
 	adhoc := byBinding["codex:gpt-5.5"]
