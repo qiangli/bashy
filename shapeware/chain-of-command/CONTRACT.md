@@ -21,7 +21,7 @@ by a different vendor, even with no assistant session.
 
 Whoever assigns work watches it. The steward acts on measured stalls,
 including an expired sprint box without an extension. Use the configured
-response interval. Preserve work before stopping anyone. The last seven
+response interval. Preserve work before stopping anyone. The last eight
 assertions are the first iteration of the steward duty (Sprint 914 W2,
 from Sprint 902 story 74c3aa3d3254). Each is mandatory.
 
@@ -406,5 +406,13 @@ The hourly line counts stalls found, acted on and reaped.
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/weave TestStewardHourlyStallCounts
 PASS TestStewardHourlyStallCounts
+```
+exit: 0
+
+### A-44
+The steward registers the stalls duty and feeds it the manager and workers of the selected sprint with their measured output.
+```console
+$ session gotest ./internal/agentos TestStallSeatsFromRoster
+PASS TestStallSeatsFromRoster
 ```
 exit: 0

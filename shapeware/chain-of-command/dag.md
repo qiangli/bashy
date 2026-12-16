@@ -44,7 +44,7 @@ mkdir -p .shapeware
 cp "$IMPL/shapeware/agent-identity/dag.md" .shapeware/launcher.md
 (cd .shapeware && "${BASHY:-bashy}" dag -f launcher.md build)
 mkdir -p .shapeware/bin
-cp .shapeware/.shapeware/bin/* .shapeware/bin/
+mv .shapeware/.shapeware/bin/* .shapeware/bin/
 ```
 
 ### test

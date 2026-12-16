@@ -19,7 +19,7 @@
     - A-36 accepts after independent review with no assistant.
 - id: steward-recovery
   effort: 8
-  status: tbd
+  status: verified
   critical: true
   intent: Escalate stalls, save work before parking a sprint and honor extensions.
   acceptance:
@@ -27,3 +27,4 @@
     - A-39 and A-40 preserve work and wait for critical operations.
     - A-41 and A-42 respect extensions and productive work.
     - A-43 checks hourly counts.
+    - A-44 checks duty registration and the source of progress measurements.
