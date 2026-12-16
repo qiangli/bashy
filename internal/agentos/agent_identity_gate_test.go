@@ -108,3 +108,23 @@ func TestAgentIdentityGateDefersTeamTake(t *testing.T) {
 		t.Fatalf("team chain created a synthetic instance: %s", &stderr)
 	}
 }
+
+func TestAgentIdentityGateAppliesDuringAdapterDispatch(t *testing.T) {
+	for _, mode := range []string{adapterExecEnv, adapterInprocEnv} {
+		t.Run(mode, func(t *testing.T) {
+			nativeSession(t, "claude", "detached")
+			t.Setenv(mode, "1")
+			oldArgs := os.Args
+			os.Args = []string{"bashy", "meet", "list"}
+			oldObserve := frontDoorObserving.Swap(true)
+			defer func() {
+				os.Args = oldArgs
+				frontDoorObserving.Store(oldObserve)
+				if v := recover(); v != frontDoorExit(2) {
+					t.Fatalf("expected identity refusal, got %v", v)
+				}
+			}()
+			dispatch()
+		})
+	}
+}
