@@ -79,10 +79,13 @@ live in one UAT sprint** (owner, 2026-12-16).
   turns out wrong, in review, in test or in use, fix it and move on: a
   small fix on top, its own story, the same day. Do not revert the work,
   withdraw a feature or restore an old version because a defect was
-  found. Taking a change back is for one case only: it is doing harm
-  right now (data being lost, a secret exposed, the service down) and
-  taking it back stops the harm faster than a fix can. Then the forward
-  fix still follows at once, and the reason is recorded.
+  found. A short downtime of a regular app or an internal tool is
+  acceptable: fix forward through it. Taking a change back is for two
+  cases only, when it stops the harm faster than a fix can: harm that
+  cannot be undone (data being lost, a secret exposed), and an outage of
+  a system its owner has marked critical. Nothing is critical unless its
+  owner says so. Then the forward fix still follows at once, and the
+  reason is recorded.
 - So checks that need a person are kept to the minimum: add one only when
   no automated test can stand in. Each is a row in the one standing UAT
   sprint: what to try, on what, and the build it needs. Only that sprint

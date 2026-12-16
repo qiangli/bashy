@@ -140,8 +140,10 @@ and each failing step is a story on the sprint that owns it (kb page
 `working-rules-for-agents-who-decides-what`, rule 1).
 
 A defect found after delivery is fixed forward: a small fix on top as its
-own story. Work is not reverted or withdrawn for a defect, unless it is
-doing harm right now and taking it back is the faster way to stop that.
+own story. Work is not reverted or withdrawn for a defect; a short
+downtime of a regular app or internal tool is acceptable. The exceptions
+are harm that cannot be undone and an outage of a system its owner marked
+critical, when taking the change back is the faster way to stop it.
 
 ## Operator quick map
 
