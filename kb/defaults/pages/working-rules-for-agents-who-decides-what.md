@@ -163,6 +163,10 @@ Do not ask the person how to build something.
 
 ## 4. Coordination follows the chain of command
 
+See the [chain of command contract](../../../shapeware/chain-of-command/CONTRACT.md)
+for reporting roles, assistant authority, independent acceptance and
+the steward's response to stalled work. Run its `dag.md` checks on a gate host.
+
 Work with other agents through the chain, in both directions:
 
     agent -> its manager (the sprint conductor) -> the steward -> the assistant -> the person

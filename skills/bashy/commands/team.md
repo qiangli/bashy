@@ -7,6 +7,10 @@ metadata:
 
 # team — who you report to, up to the owner
 
+See the [chain of command contract](../../../shapeware/chain-of-command/CONTRACT.md)
+for reporting roles, assistant authority, independent acceptance and
+the steward's response to stalled work. Run its `dag.md` checks on a gate host.
+
 Every agent on this host sits in one chain of command:
 
     your role → conductor:N (your sprint) → deputy:<scope> (if one covers it)

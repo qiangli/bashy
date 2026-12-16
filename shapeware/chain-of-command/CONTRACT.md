@@ -8,6 +8,7 @@ assistant seat to the owner. These seats exist even while vacant. The hub
 carries requests. It holds no seat in this chain.
 
 Use agent verbs for members and team verbs for reporting roles.
+The `--reports-to` flag names the immediate parent of a role.
 `team assign` joins them. The person may manage the tree through an
 attended tool. A member may manage only its own subtree. Every change
 must preserve a path to the steward, at most six edges for a custom role.
@@ -213,7 +214,7 @@ exit: 1
 ### A-20
 The suggested parent works.
 ```console
-$ session human team add desk --reports-to=steward
+$ session human team add "$(cat examples/roles.txt)" --reports-to=steward
 add: desk
 ```
 exit: 0

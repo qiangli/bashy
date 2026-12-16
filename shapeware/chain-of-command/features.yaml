@@ -1,0 +1,29 @@
+- id: reporting-tree
+  effort: 5
+  status: verified
+  critical: true
+  intent: One fixed path reaches the owner and every custom reporting line reaches the steward.
+  acceptance:
+    - A-01 through A-05 check the fixed seats and one steward.
+    - A-06 through A-10 apply and round-trip the release template.
+    - A-11 through A-16 check team mutations and terminal recovery.
+    - A-17 through A-33 cover grafts, repairs, depth, reparenting and member scope.
+- id: assistant-seat
+  effort: 3
+  status: verified
+  critical: true
+  intent: Keep terminal direction, owner decisions and sprint acceptance distinct.
+  acceptance:
+    - A-34 checks takeover by a vendor session.
+    - A-35 refuses an assistant decision for a person-only request.
+    - A-36 accepts after independent review with no assistant.
+- id: steward-recovery
+  effort: 8
+  status: tbd
+  critical: true
+  intent: Escalate stalls, save work before parking a sprint and honor extensions.
+  acceptance:
+    - A-37 and A-38 report a stalled worker and nudge the manager.
+    - A-39 and A-40 preserve work and wait for critical operations.
+    - A-41 and A-42 respect extensions and productive work.
+    - A-43 checks hourly counts.
