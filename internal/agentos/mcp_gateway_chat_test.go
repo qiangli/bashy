@@ -31,8 +31,10 @@ func TestGatewayAssistantChat(t *testing.T) {
 	// the registered-host default; status 500 when it is "fail".
 	var grantCopy atomic.Value
 	grantCopy.Store("")
+	var profileReads atomic.Int32
 	hub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/api/v1/profile" {
+			profileReads.Add(1)
 			json.NewEncoder(w).Encode(social.Profile{ID: "fixture-account"})
 			return
 		}
@@ -47,6 +49,9 @@ func TestGatewayAssistantChat(t *testing.T) {
 		case "fail":
 			http.Error(w, "unavailable", http.StatusInternalServerError)
 			return
+		case "bare404":
+			http.NotFound(w, r) // a hub without the route
+			return
 		default:
 			w.Write([]byte(body))
 			return
@@ -57,7 +62,8 @@ func TestGatewayAssistantChat(t *testing.T) {
 				return
 			}
 		}
-		http.NotFound(w, r)
+		w.WriteHeader(http.StatusNotFound)
+		json.NewEncoder(w).Encode(map[string]string{"code": "not_found", "error": "host not registered: " + local})
 	}))
 	defer hub.Close()
 	t.Setenv("BASHY_CLOUDBOX_URL", hub.URL)
@@ -150,14 +156,21 @@ func TestGatewayAssistantChat(t *testing.T) {
 		for _, tc := range []struct{ body, want string }{
 			{`{"host":"` + local + `","owner":"someone-else@example.com"}`, "paired outpost belongs to another account"},
 			{`{"host":"` + local + `"}`, "paired outpost grant copy names no owner"},
+			{`{"owner":"` + owner + `"}`, "paired outpost grant copy names no host"},
+			{`{"host":"","owner":"` + owner + `"}`, "paired outpost grant copy names no host"},
 			{`{"host":"another-outpost","owner":"` + owner + `"}`, "paired outpost credential names a different host"},
 			{`not json`, "account outpost list unavailable"},
 			{"fail", "account outpost list unavailable"},
+			{"bare404", "account outpost list unavailable"},
 		} {
 			grantCopy.Store(tc.body)
+			before := profileReads.Load()
 			raw := call(t, "owner", "first", "chat_list", map[string]any{}, tc.want)
 			if strings.Contains(raw, "delivery buffer") {
 				t.Fatalf("%s: refused into the delivery buffer: %s", tc.want, raw)
+			}
+			if profileReads.Load() != before {
+				t.Fatalf("%s: profile read before the ownership check refused", tc.want)
 			}
 		}
 	})

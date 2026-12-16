@@ -69,10 +69,13 @@ func gatewayAccountSeat(ctx context.Context, header http.Header) (string, error)
 	if owned.Owner == "" {
 		return "", fmt.Errorf("paired outpost grant copy names no owner; check outpost peers status and retry")
 	}
+	if owned.Host == "" {
+		return "", fmt.Errorf("paired outpost grant copy names no host; check outpost peers status and retry")
+	}
 	if !strings.EqualFold(owned.Owner, member) {
 		return "", fmt.Errorf("paired outpost belongs to another account; reconnect as its owner and call hosts()")
 	}
-	if host, _, _ := fleet.PairedOutpost(); host != "" && owned.Host != "" && owned.Host != host {
+	if host, _, _ := fleet.PairedOutpost(); host != "" && owned.Host != host {
 		return "", fmt.Errorf("paired outpost credential names a different host; check outpost peers status")
 	}
 	profiles := social.Client{BaseURL: base, Token: token, HTTP: httpClient}
@@ -91,8 +94,9 @@ type gatewayHostGrantOwner struct {
 }
 
 // gatewayPairedHostOwner reads the host and owner from the paired host's
-// own grant copy. 404 means the master knows no such host for this
-// credential; any other failure is returned as an error, never as empty.
+// own grant copy. A 404 whose code is not_found means the master knows no
+// such host for this credential; any other failure, a bare 404 included, is
+// returned as an error, never as empty.
 func gatewayPairedHostOwner(ctx context.Context, httpClient *http.Client, base, token string) (gatewayHostGrantOwner, error) {
 	var out gatewayHostGrantOwner
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(base, "/")+"/api/v1/hosts/self/grants", nil)
@@ -107,7 +111,15 @@ func gatewayPairedHostOwner(ctx context.Context, httpClient *http.Client, base, 
 	defer resp.Body.Close()
 	switch {
 	case resp.StatusCode == http.StatusNotFound:
-		return out, errGatewayHostNotRegistered
+		// Only the handler's own answer means no host is registered for this
+		// credential; a bare 404 (a hub without the route) is a failure.
+		var refusal struct {
+			Code string `json:"code"`
+		}
+		if json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&refusal) == nil && refusal.Code == "not_found" {
+			return out, errGatewayHostNotRegistered
+		}
+		return out, fmt.Errorf("host grant copy: status %d without a host refusal", resp.StatusCode)
 	case resp.StatusCode != http.StatusOK:
 		return out, fmt.Errorf("host grant copy: status %d", resp.StatusCode)
 	}

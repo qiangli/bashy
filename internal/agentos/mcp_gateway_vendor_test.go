@@ -306,7 +306,8 @@ func TestGatewayNoOutpostRefusalNamesCauseAndFix(t *testing.T) {
 			json.NewEncoder(w).Encode(social.Profile{ID: "fixture-account"})
 		case "/api/v1/hosts/self/grants":
 			// The master knows no host for this pairing: no owned outpost.
-			http.NotFound(w, r)
+			w.WriteHeader(http.StatusNotFound)
+			json.NewEncoder(w).Encode(map[string]string{"code": "not_found", "error": "host not registered: serving-outpost"})
 		default:
 			http.NotFound(w, r)
 		}
