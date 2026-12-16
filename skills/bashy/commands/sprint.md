@@ -129,14 +129,14 @@ promise to check later.
 
 ## Closing a sprint
 
-A sprint closes on its acceptance, not on its story count. The manager
-runs the acceptance on the card as written and records the evidence, then
-ends the sprint. If every story is closed and the acceptance does not hold,
-the sprint stays open: file what is missing, or, when other sprints own the
-rest, park it in backlog (`bashy sprint move N backlog`) with a note naming
-them, and re-run the acceptance when one lands. The story count on the card
-is not the verdict (kb page `working-rules-for-agents-who-decides-what`,
-rule 1).
+A sprint closes when its stories are done. Its acceptance is automated
+end-to-end tests of what its own stories deliver; when they pass, the
+manager ends the sprint. A check that needs a person (a real account, a
+real phone, the person trying it) is never sprint acceptance: add it as a
+row to the standing UAT sprint, the only sprint that stays open for
+people. A whole-use-case test is an automated row in the shared harness,
+and each failing step is a story on the sprint that owns it (kb page
+`working-rules-for-agents-who-decides-what`, rule 1).
 
 ## Operator quick map
 

@@ -60,24 +60,25 @@ carry out and check without a person present.
 - If a check seems to need a person, turn it into a headless run with a fake
   user that is just as strict.
 
-**A sprint closes on its acceptance, not on its story count** (owner,
-2026-12-16). Stories are how the work was cut; acceptance is what was asked
-for. Before closing a sprint, whoever closes it runs the acceptance as
-written and records the evidence on the card.
+**A sprint closes when its stories are done; checks that need a person
+live in one UAT sprint** (owner, 2026-12-16).
 
-- All stories closed and the acceptance holds: close.
-- All stories closed and the acceptance does not hold yet: do not close.
-  File what is missing as stories, on this sprint or the sprint that owns
-  the missing part, and say on the card which.
-- The rest is owned by other sprints (a sprint that checks a whole use
-  case end to end is the usual case): park it in backlog with no agent
-  holding it, name the sprints it waits on, and re-run its acceptance when
-  one of them lands. It closes when the acceptance passes.
-- The acceptance turns out wrong or no longer wanted: change or drop it
-  with a recorded reason through the chain, then close. Never close by
-  counting.
-
-"1 of 1 stories closed" on a card is a count, not a verdict.
+- A sprint's acceptance is automated end-to-end tests of what its own
+  stories deliver, and nothing else. When the stories are complete and
+  their tests pass, the manager closes the sprint. No sprint waits open.
+- Do not write acceptance a sprint cannot meet by itself. Two kinds do not
+  belong on an ordinary sprint: a check that needs a person (a real
+  account, a real phone, the person trying it), and a result that depends
+  on other sprints (a whole use case passing from start to finish).
+- A check that needs a person goes into the one standing UAT sprint as a
+  row: what to try, on what, and the build it needs. Only that sprint
+  stays open for people. A person's finding there is filed as a story on
+  the sprint that owns the fix.
+- A whole-use-case test is one automated row in the shared harness. It
+  runs with the suites; each failing step is a story on the sprint that
+  owns that step. No sprint stays open to wait for it.
+- If a sprint already carries such acceptance: move that part to the UAT
+  sprint or to the owning sprints, say so on the card, and close.
 
 ## 2. The person answers only go/no-go, credential, policy and budget questions
 
