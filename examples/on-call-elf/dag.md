@@ -150,7 +150,14 @@ fi
 mkdir -p "$ELF_HOME/bin" || { echo "FAIL: cannot create $ELF_HOME/bin; fix: check the directory is writable: ls -ld \"$ELF_HOME\"" >&2; exit 1; }
 "$BASHY" awd "$src" -- "$BASHY" dag build || { echo "FAIL: the OpenShell build failed in $src; fix: read the build log above, then re-run: bashy dag -f examples/on-call-elf/dag.md openshell" >&2; exit 1; }
 for bin in openshell openshell-gateway openshell-driver-podman openshell-sandbox openshell-supervisor; do
-  cp "$src/target/release/$bin" "$ELF_HOME/bin/$bin" || { echo "FAIL: $src/target/release/$bin is missing after the build; fix: rebuild with: bashy dag -f examples/on-call-elf/dag.md openshell" >&2; exit 1; }
+  built="$src/target/release/$bin"
+  [ -f "$built" ] || { echo "FAIL: $built is missing after the build; fix: rebuild with: bashy dag -f examples/on-call-elf/dag.md openshell" >&2; exit 1; }
+  # A running gateway holds its own file open, so never write over it: skip an
+  # identical copy, and put a new one in place with a rename.
+  if [ -f "$ELF_HOME/bin/$bin" ] && cmp -s "$built" "$ELF_HOME/bin/$bin"; then
+    continue
+  fi
+  cp "$built" "$ELF_HOME/bin/$bin.new" && mv -f "$ELF_HOME/bin/$bin.new" "$ELF_HOME/bin/$bin" || { echo "FAIL: cannot install $bin into $ELF_HOME/bin; fix: check the directory is writable: ls -ld \"$ELF_HOME/bin\"" >&2; exit 1; }
 done
 echo "openshell: copied openshell, openshell-gateway, openshell-driver-podman, openshell-sandbox and openshell-supervisor into $ELF_HOME/bin"
 ```
