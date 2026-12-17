@@ -9,6 +9,12 @@ runner=${BASHY_BIN:-bashy}
 retry='bash examples/on-call-elf/register.sh'
 fail() { printf 'register.sh: %s\n' "$*" >&2; exit 2; }
 
+sandbox=false
+case ${1:-} in
+  --sandbox-script) sandbox=true; retry+=' --sandbox-script'; shift ;;
+esac
+[[ $# -eq 0 ]] || fail "Unknown argument $1. Run $retry."
+
 actions=$(read_actions "$here/actions.yaml" false 2>/dev/null) ||
   fail "Cannot read actions.yaml. Restore its action list and run $retry."
 sites=$(read_watch "$here/watch.yaml" 2>/dev/null) ||
@@ -17,7 +23,16 @@ IFS=$'\t' read -r site host port <<< "$sites"
 [[ -n $site ]] || fail "watch.yaml has no sites. Add a site and run $retry."
 
 # The commands target the first watched site.
-script=$(cat <<'SCRIPT'
+if [[ $sandbox == true ]]; then
+  quote_args() {
+    local arg
+    for arg; do
+      printf " '%s'" "${arg//\'/\'\\\'\'}"
+    done
+  }
+  printf '#!/bin/sh\nset -e\n'
+else
+  script=$(cat <<'SCRIPT'
 method=$1
 url=$2
 args=(--globoff --noproxy '*' --fail-with-body --silent --show-error --request "$method" -- "$url")
@@ -37,7 +52,8 @@ esac || {
   exit "$status"
 }
 SCRIPT
-)
+  )
+fi
 
 while IFS=$'\t' read -r name method path synopsis effects; do
   [[ -n $name ]] || continue
@@ -46,6 +62,15 @@ while IFS=$'\t' read -r name method path synopsis effects; do
   for i in "${!tags[@]}"; do
     effect_args+=(--set "effects.$i=${tags[i]}")
   done
+  if [[ $sandbox == true ]]; then
+    printf 'bashy commands add'
+    quote_args "$name" --set exec.0=curl --set exec.1=--silent --set exec.2=--show-error \
+      --set exec.3=--max-time --set exec.4=20 --set exec.5=--request \
+      --set "exec.6=$method" --set "exec.7=http://$host:$port$path" \
+      --set "synopsis=$synopsis" --set group=platform "${effect_args[@]}"
+    printf '\n'
+    continue
+  fi
   "$runner" commands add "$name" \
     --set "exec.0=$runner" --set exec.1=-c --set "exec.2=$script" \
     --set "exec.3=$name" --set "exec.4=$method" --set "exec.5=http://$host:$port$path" \

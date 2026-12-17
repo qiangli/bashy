@@ -6,7 +6,7 @@ description: Write an OpenShell policy from the elf's actions and watched sites.
 ---
 Run from the checkout:
 
-    bashy --bashsharp examples/on-call-elf/policy.bsh [--actions FILE] [--watch FILE] [--binary PATH] [--approved NAME ...] [--from-bashy] > policy.yaml
+    bashy --bashsharp examples/on-call-elf/policy.bsh [--actions FILE] [--watch FILE] [--binary PATH] [--read-only PATH]... [--approved NAME ...] [--from-bashy] > policy.yaml
 
 Use --from-bashy to read effects from the registered commands.
 ~~~
@@ -26,18 +26,23 @@ watch="$here/watch.yaml"
 binary=/usr/local/bin/bashy
 from_bashy=false
 approved=()
+read_only='/bin, /usr, /lib, /lib64, /proc, /dev/urandom, /etc, /var/log'
 while (($#)); do
   case $1 in
     --help|-h)
-      printf '%s\n' "Usage: $run [--actions FILE] [--watch FILE] [--binary PATH] [--approved NAME ...] [--from-bashy]"
+      printf '%s\n' "Usage: $run [--actions FILE] [--watch FILE] [--binary PATH] [--read-only PATH]... [--approved NAME ...] [--from-bashy]"
       exit 0 ;;
-    --actions|--watch|--binary|--approved)
+    --actions|--watch|--binary|--read-only|--approved)
       flag=$1
       [[ -n ${2:-} && $2 != --* ]] || fail "$flag needs a value. Run $run --help."
       case $flag in
         --actions) actions=$2 ;;
         --watch) watch=$2 ;;
         --binary) binary=$2 ;;
+        --read-only)
+          path_yaml=$("$runner" jq -cn --arg value "$2" '$value' 2>/dev/null) ||
+            fail "Cannot quote the read-only path. Run bashy commands jq --features."
+          read_only+=", $path_yaml" ;;
         --approved)
           while (($# > 1)) && [[ $2 != --* ]]; do
             approved+=("$2")
@@ -114,11 +119,11 @@ for approval in "${approved[@]}"; do
   [[ $found == true ]] || fail "Unknown action $approval. Run $run --help."
 done
 
-cat <<'YAML'
+cat <<YAML
 version: 1
 filesystem_policy:
   include_workdir: true
-  read_only: [/bin, /usr, /lib, /lib64, /proc, /dev/urandom, /etc, /var/log]
+  read_only: [$read_only]
   read_write: [/sandbox, /tmp, /dev/null]
 landlock:
   compatibility: best_effort

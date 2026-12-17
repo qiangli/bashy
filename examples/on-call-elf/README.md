@@ -202,6 +202,44 @@ bashy dag -f examples/on-call-elf/dag.md check-approval
 Use a fresh mock site for this check so the log starts with zero restarts.
 Before repeating the check, run `bashy dag -f examples/on-call-elf/dag.md down`.
 
+## The steward
+
+OpenClaw v2026.10.2 runs inside OpenShell and answers one question at a time.
+It reads the shop through bashy actions. If the shop is reported degraded and
+the person asks for a restart, OpenShell blocks the restart under the default
+policy. The steward tells the person that it needs the owner's approval.
+
+Put the model key in `$ELF_HOME/model.key` with mode 600. The default state
+directory is `$HOME/.cache/bashy/on-call-elf`. Set `ELF_MODEL_KEY_FILE` to use
+another file. The gateway holds the real key outside the sandbox and attaches
+it to model requests. OpenClaw receives an OpenShell placeholder.
+
+```sh
+bashy dag -f examples/on-call-elf/dag.md up-steward
+bashy dag -f examples/on-call-elf/dag.md ask
+Q='What is the shop status?' bashy dag -f examples/on-call-elf/dag.md ask
+bashy dag -f examples/on-call-elf/dag.md check-steward
+```
+
+`ask` prints the answer and the audit verification result. `check-steward`
+uses one sandbox for the health and restart questions, checks the action
+audit and credential placeholder, and verifies that the site got no POST
+requests and its data is intact. Use a fresh site if you previously ran
+`check-approval`. Run `bashy dag -f examples/on-call-elf/dag.md down` first.
+
+To use another OpenAI-compatible service, set `base_url`, `model`, `host`
+and `port` in `model.yaml`, then run the `model` target again. For a model
+server on the same machine, use `host.openshell.internal` for the host in
+both `base_url` and `host`. Use the new service's key in the key file.
+If `glm` is already registered, delete it before rebuilding the model
+configuration so OpenShell picks up the new key.
+
+```sh
+elf_state="${ELF_HOME:-$HOME/.cache/bashy/on-call-elf}"
+OPENSHELL_GATEWAY_ENDPOINT=http://127.0.0.1:17670 "$elf_state/bin/openshell" provider delete glm
+bashy dag -f examples/on-call-elf/dag.md model
+```
+
 ## Prior work
 
 bashy and its OpenClaw wiring (`examples/fleet/tools/openclaw.yaml`,

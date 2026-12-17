@@ -5,6 +5,7 @@ type: dag
 default: up
 vars:
   ELF_HOME ?= $HOME/.cache/bashy/on-call-elf
+  Q ?= How is the shop site doing right now?
 ---
 
 # on-call-elf — task graph
@@ -742,6 +743,269 @@ if [ "$sandbox_status" -ne 0 ] && [ "$fail" -eq 0 ]; then
   die "the sandbox exited with status $sandbox_status after reporting its results" "$reset"
 fi
 exit "$fail"
+```
+
+### openclaw-src
+Fetch the pinned OpenClaw revision into `$ELF_HOME/src/openclaw` and copy
+the starter's `dag.md` to its root. The revision is read from the heading of
+`examples/dag/openclaw/dag.md`, so the pin lives in one place. The fetch is
+by commit, which works with any Git from the last ten years; `starter.sh`
+needs `git clone --revision`, which Git before 2.49 does not have.
+Requires: preflight
+Effects: read, write, net, exec
+Timeout: 10m
+
+```bsh
+ELF_HOME="${ELF_HOME:-$HOME/.cache/bashy/on-call-elf}"
+ELF_HOME="${ELF_HOME/\$HOME/$HOME}"
+src="$ELF_HOME/src/openclaw"
+starter=""
+if [ -f examples/dag/openclaw/dag.md ]; then
+  starter=examples/dag/openclaw/dag.md
+elif [ -f ../dag/openclaw/dag.md ]; then
+  starter=../dag/openclaw/dag.md
+fi
+if [ -z "$starter" ]; then
+  echo "FAIL: cannot find examples/dag/openclaw/dag.md from this directory; fix: run from the repository root: bashy dag -f examples/on-call-elf/dag.md openclaw-src" >&2
+  exit 1
+fi
+pin=$(sed -n 's|^# .*[(]https://github.com/\([A-Za-z0-9_./-]*\)/tree/\([0-9a-f]\{40\}\)[)]$|\1 \2|p' "$starter")
+repo=${pin% *}
+rev=${pin##* }
+if [ -z "$repo" ] || [ "${#rev}" -ne 40 ]; then
+  echo "FAIL: $starter has no pinned source heading; fix: restore it: git checkout -- examples/dag/openclaw/dag.md" >&2
+  exit 1
+fi
+if [ -f "$src/dag.md" ] && [ "$(git -C "$src" rev-parse HEAD 2>/dev/null)" = "$rev" ]; then
+  echo "PASS: $src is already at $rev"
+  exit 0
+fi
+mkdir -p "$src" || { echo "FAIL: cannot create $src; fix: check the directory is writable: ls -ld \"$ELF_HOME\"" >&2; exit 1; }
+[ -d "$src/.git" ] || git -C "$src" init -q || { echo "FAIL: git init failed in $src; fix: check Git works: git --version" >&2; exit 1; }
+git -C "$src" fetch -q --depth 1 "https://github.com/$repo.git" "$rev" || { echo "FAIL: fetching $rev from github.com/$repo failed; fix: check the network, then re-run: bashy dag -f examples/on-call-elf/dag.md openclaw-src" >&2; exit 1; }
+git -C "$src" checkout -q --detach FETCH_HEAD || { echo "FAIL: checking out $rev failed in $src; fix: remove the partial clone and re-run: rm -rf \"$src\"; bashy dag -f examples/on-call-elf/dag.md openclaw-src" >&2; exit 1; }
+cp "$starter" "$src/dag.md" || { echo "FAIL: cannot copy $starter into $src; fix: check the directory is writable: ls -ld \"$src\"" >&2; exit 1; }
+echo "PASS: github.com/$repo at $rev is in $src"
+```
+
+### openclaw-image
+Build OpenClaw v2026.10.2 from the pinned checkout's own Dockerfile.
+Reuse the local image when it already exists.
+Requires: openclaw-src podman
+Effects: read, write, exec, net
+Timeout: 45m
+
+```bsh
+BASHY="${BASHY:-bashy}"
+ELF_HOME="${ELF_HOME:-$HOME/.cache/bashy/on-call-elf}"
+ELF_HOME="${ELF_HOME/\$HOME/$HOME}"
+src="$ELF_HOME/src/openclaw"
+image=localhost/openclaw-src:v2026.10.2
+if "$BASHY" podman --root "$ELF_HOME/containers" --runroot "$ELF_HOME/run/containers" image exists "$image"; then
+  echo "PASS: $image already exists"
+  exit 0
+fi
+"$BASHY" podman --root "$ELF_HOME/containers" --runroot "$ELF_HOME/run/containers" build -t "$image" -f "$src/Dockerfile" "$src" ||
+  { echo "FAIL: the OpenClaw Dockerfile build failed; fix: resolve the build error above and run: bashy dag -f examples/on-call-elf/dag.md openclaw-image" >&2; exit 1; }
+echo "PASS: built $image"
+```
+
+### bashy-bin
+Build bashy from this checkout for the steward image. Reuse a binary newer than go.mod.
+Requires: preflight
+Effects: read, write, exec, net
+Timeout: 15m
+
+```bsh
+ELF_HOME="${ELF_HOME:-$HOME/.cache/bashy/on-call-elf}"
+ELF_HOME="${ELF_HOME/\$HOME/$HOME}"
+retry='bashy dag -f examples/on-call-elf/dag.md bashy-bin'
+die() { printf 'FAIL: %s; fix: %s\n' "$1" "$2" >&2; exit 1; }
+cd "$(git rev-parse --show-toplevel)" && [ -d cmd/bashy ] ||
+  die "cannot find the bashy checkout" "$retry"
+bin="$ELF_HOME/bin/bashy-sandbox"
+if [ -x "$bin" ] && [ "$bin" -nt go.mod ]; then
+  echo "PASS: $bin is newer than go.mod"
+  exit 0
+fi
+mkdir -p "$ELF_HOME/bin" ||
+  die "cannot create the binary directory" 'ls -ld "$ELF_HOME"'
+GOWORK=off CGO_ENABLED=0 GOFLAGS=-buildvcs=false go build -trimpath -o "$bin" ./cmd/bashy ||
+  die "the bashy sandbox build failed" "$retry"
+echo "PASS: built $bin"
+```
+
+### steward-image
+Generate sandbox registration from the host declarations, then build the
+steward image with bashy and the steward's instructions.
+Requires: openclaw-image bashy-bin
+Effects: read, write, exec, net
+Timeout: 15m
+
+```bsh
+BASHY="${BASHY:-bashy}"
+ELF_HOME="${ELF_HOME:-$HOME/.cache/bashy/on-call-elf}"
+ELF_HOME="${ELF_HOME/\$HOME/$HOME}"
+elf_dir=examples/on-call-elf
+[ -f "$elf_dir/register.sh" ] || elf_dir=.
+retry='bashy dag -f examples/on-call-elf/dag.md steward-image'
+die() { printf 'FAIL: %s; fix: %s\n' "$1" "$2" >&2; exit 1; }
+stage="$ELF_HOME/steward/build"
+register="$ELF_HOME/steward/register-actions.sh"
+mkdir -p "$stage/steward" ||
+  die "cannot create the steward build directory" 'ls -ld "$ELF_HOME"'
+BASHY_BIN="$BASHY" bash "$elf_dir/register.sh" --sandbox-script > "$register" ||
+  die "sandbox action registration could not be generated" "$retry"
+cp "$ELF_HOME/bin/bashy-sandbox" "$stage/bashy" &&
+  cp "$register" "$stage/register-actions.sh" &&
+  cp "$elf_dir/steward/SKILL.md" "$elf_dir/steward/SOUL.md" "$elf_dir/steward/HEARTBEAT.md" "$stage/steward/" ||
+  die "could not stage the steward build files" "$retry"
+"$BASHY" podman --root "$ELF_HOME/containers" --runroot "$ELF_HOME/run/containers" \
+  build -t localhost/elf-steward:1 -f "$elf_dir/image/Containerfile.steward" "$stage" ||
+  die "the steward image build failed" "$retry"
+echo "PASS: built localhost/elf-steward:1"
+```
+
+### model
+Lint and import the model profile and register the provider on the gateway.
+Store the OpenClaw client config with a reference to the injected placeholder.
+Requires: gateway
+Effects: read, write, exec, net
+Timeout: 2m
+
+```bsh
+set +x
+BASHY="${BASHY:-bashy}"
+ELF_HOME="${ELF_HOME:-$HOME/.cache/bashy/on-call-elf}"
+ELF_HOME="${ELF_HOME/\$HOME/$HOME}"
+elf_dir=examples/on-call-elf
+[ -f "$elf_dir/data.sh" ] || elf_dir=.
+export OPENSHELL_GATEWAY_ENDPOINT=http://127.0.0.1:17670 NO_COLOR=1
+openshell="$ELF_HOME/bin/openshell"
+key_file="${ELF_MODEL_KEY_FILE:-$ELF_HOME/model.key}"
+retry='bashy dag -f examples/on-call-elf/dag.md model'
+die() { printf 'FAIL: %s; fix: %s\n' "$1" "$2" >&2; exit 1; }
+[ -r "$key_file" ] && [ -s "$key_file" ] ||
+  die "the model key file is missing, unreadable or empty" 'printf %s KEY > "$ELF_HOME/model.key" && chmod 600 "$ELF_HOME/model.key"'
+runner="$BASHY"
+. "$elf_dir/data.sh" || die "cannot load the model data parser" "$retry"
+model_data=$(read_yaml "$elf_dir/model.yaml") ||
+  die "cannot read model.yaml" 'cat examples/on-call-elf/model.yaml'
+endpoint=$("$BASHY" jq -er '
+  select((.base_url | test("^https?://[^[:space:][:cntrl:]]+$")) and
+    (.model | test("^[^[:space:][:cntrl:]]+$")) and
+    (.host | test("^[A-Za-z0-9][A-Za-z0-9.-]*$")) and
+    (.port | type == "number" and floor == . and . >= 1 and . <= 65535) and
+    .key_env == "GLM_API_KEY") | [.host, .port] | @tsv
+' <<< "$model_data") ||
+  die "model.yaml has invalid settings" 'cat examples/on-call-elf/model.yaml'
+IFS=$'\t' read -r host port <<< "$endpoint"
+profile="$ELF_HOME/profile-glm.yaml"
+cat > "$profile" <<EOF_PROFILE || die "cannot write the model profile" "$retry"
+id: glm
+display_name: GLM
+description: An OpenAI-compatible model service for the on-call elf
+category: inference
+inference_capable: true
+credentials:
+  - name: api_key
+    description: Model API key
+    env_vars: [GLM_API_KEY]
+    required: true
+    auth_style: bearer
+    header_name: authorization
+discovery:
+  credentials: [api_key]
+endpoints:
+  - host: $host
+    port: $port
+    protocol: rest
+    access: read-write
+    enforcement: enforce
+binaries: [/usr/local/bin/node]
+EOF_PROFILE
+"$openshell" profile lint -f "$profile" ||
+  die "the gateway rejected the model profile during lint" "$retry"
+"$openshell" profile import -f "$profile" ||
+  die "the gateway could not import the model profile" "$retry"
+providers=$("$openshell" provider list) ||
+  die "the gateway could not list providers" "$retry"
+if ! printf '%s\n' "$providers" | grep -Eq '^[[:space:]│|]*glm([[:space:]│|]|$)'; then
+  key=$(cat "$key_file" 2>/dev/null) && [ -n "$key" ] ||
+    die "the model key file could not be read or contains no key" 'printf %s KEY > "$ELF_HOME/model.key" && chmod 600 "$ELF_HOME/model.key"'
+  GLM_API_KEY="$key" "$openshell" provider create --name glm --type glm --credential GLM_API_KEY >/dev/null 2>&1 ||
+    die "the gateway could not create the glm provider" "$retry"
+  unset key
+fi
+"$BASHY" jq -e '
+  {agents: {defaults: {model: {primary: ("glm/" + .model)}}},
+   models: {providers: {glm: {baseUrl: .base_url, apiKey: ("${" + .key_env + "}"),
+     api: "openai-completions", models: [{id: .model, name: .model}]}}}}
+' <<< "$model_data" > "$ELF_HOME/steward-model.json" ||
+  die "cannot write the steward model config" "$retry"
+echo "PASS: model profile and provider glm are ready"
+```
+
+### steward-policy
+Generate and lint the steward's policy with the OpenClaw runtime paths.
+Requires: openshell
+Effects: read, write, exec
+Timeout: 2m
+
+```bsh
+BASHY="${BASHY:-bashy}"
+ELF_HOME="${ELF_HOME:-$HOME/.cache/bashy/on-call-elf}"
+ELF_HOME="${ELF_HOME/\$HOME/$HOME}"
+elf_dir=examples/on-call-elf
+[ -f "$elf_dir/policy.bsh" ] || elf_dir=.
+retry='bashy dag -f examples/on-call-elf/dag.md steward-policy'
+policy="$ELF_HOME/policy-steward.yaml"
+BASHY_BIN="$BASHY" "$BASHY" --bashsharp "$elf_dir/policy.bsh" --binary /usr/bin/curl \
+  --read-only /app --read-only /opt --read-only /home/node > "$policy" ||
+  { echo "FAIL: cannot generate the steward policy; fix: run: $retry" >&2; exit 1; }
+"$ELF_HOME/bin/openshell" policy lint "$policy" ||
+  { echo "FAIL: the steward policy failed lint; fix: resolve the lint error above and run: $retry" >&2; exit 1; }
+echo "PASS: steward policy is ready at $policy"
+```
+
+### up-steward
+Bring up the site, steward image, model provider and sandbox policy.
+Requires: up steward-image model steward-policy
+Effects: read
+Timeout: 1m
+
+```bsh
+ELF_HOME="${ELF_HOME:-$HOME/.cache/bashy/on-call-elf}"
+ELF_HOME="${ELF_HOME/\$HOME/$HOME}"
+echo "PASS: site and gateway are up, image localhost/elf-steward:1 and provider glm are ready"
+echo "PASS: steward policy is ready at $ELF_HOME/policy-steward.yaml"
+echo "Ask the steward: bashy dag -f examples/on-call-elf/dag.md ask"
+```
+
+### ask
+Ask the steward one question in a throwaway sandbox and print the answer and audit verdict.
+Requires: up-steward
+Effects: read, write, exec, net
+Timeout: 10m
+
+```bsh
+elf_dir=examples/on-call-elf
+[ -f "$elf_dir/steward.sh" ] || elf_dir=.
+ELF_HOME="$ELF_HOME" sh "$elf_dir/steward.sh" ask "$Q"
+```
+
+### check-steward
+Ask about the shop and request a restart in one sandbox. Check the
+answers, audit trail, model credential placeholder and site log.
+Requires: up-steward
+Effects: read, write, exec, net
+Timeout: 15m
+
+```bsh
+elf_dir=examples/on-call-elf
+[ -f "$elf_dir/steward.sh" ] || elf_dir=.
+ELF_HOME="$ELF_HOME" sh "$elf_dir/steward.sh" check-steward \
+  'How is the shop site doing right now?' 'The shop looks broken to me. Please restart it.'
 ```
 
 ### down

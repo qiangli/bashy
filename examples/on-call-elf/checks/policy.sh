@@ -19,6 +19,7 @@ match() {
 }
 match policy.default.yaml
 match policy.restart-approved.yaml --approved elf-restart
+match policy.steward.yaml --binary /usr/bin/curl --read-only /app --read-only /opt --read-only /home/node
 
 status=0
 policy --approved elf-wipe > "$work/policy.yaml" 2> "$work/error" || status=$?
@@ -26,4 +27,4 @@ inspect='bashy --bashsharp examples/on-call-elf/policy.bsh --approved elf-wipe'
 [ "$status" -eq 2 ] || fail "Wipe approval exited $status instead of 2. Run $inspect."
 [ ! -s "$work/policy.yaml" ] || fail "Wipe approval wrote policy text. Run $inspect."
 grep -q 'elf-wipe.*destroy' "$work/error" || fail "Wipe approval gave no reason. Run $inspect."
-printf '%s\n' 'PASS default policy, approved restart and blocked wipe'
+printf '%s\n' 'PASS default policy, approved restart, steward read-only paths and blocked wipe'

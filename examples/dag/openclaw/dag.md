@@ -7,7 +7,9 @@ vars:
   TEST_FILE ?= src/utils/chunk-items.test.ts
 ---
 
-# OpenClaw — task graph
+# [openclaw/openclaw](https://github.com/openclaw/openclaw/tree/b8952d477f0c932d8ddc6da5c89cab5a169b6ff1)
+
+Copy this file to the pinned checkout root. This pin is v2026.10.2.
 
 The repo's own commands (`pnpm install`, `tsgo`, `oxfmt`, `vitest`, the
 `openclaw` wrapper), wired as a dependency graph so one front door replaces
@@ -18,6 +20,18 @@ range) and `pnpm` (`packageManager: pnpm@…`, `pnpm-lock.yaml`; `corepack`
 provides it) on PATH.
 
 ## Tasks
+
+### image
+Build the pinned checkout from its upstream Dockerfile with Podman.
+Effects: read, write, exec, net
+Timeout: 45m
+
+```bsh
+BASHY="${BASHY:-bashy}"
+"$BASHY" podman build -t localhost/openclaw-src:v2026.10.2 -f Dockerfile . ||
+  { echo "FAIL: the OpenClaw Dockerfile build failed; fix: resolve the build error above and run: bashy dag image" >&2; exit 1; }
+echo "PASS: built localhost/openclaw-src:v2026.10.2"
+```
 
 ### install
 Install the workspace from the committed `pnpm-lock.yaml` —
