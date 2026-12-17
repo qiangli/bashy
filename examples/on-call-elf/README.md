@@ -46,6 +46,96 @@ what reached the site and what did not.
 GOWORK=off go test ./...
 ```
 
+## The runtime, as proven
+
+Measured on Linux 6.18 (Landlock and seccomp user notification available)
+with OpenShell v0.1.12 and the podman 6.1.2 that `bashy podman` supplies.
+OpenShell documents Podman 5; 6.1.2 worked. Later OpenShell releases moved
+the podman driver out of the core repository, so the pin is v0.1.12
+(`examples/dag/openshell/dag.md` builds it from source).
+
+```sh
+# 1. A podman API socket from bashy, with its own storage.
+bashy podman --root "$ELF/containers" --runroot "$ELF/run/containers" \
+    system service --time=0 "unix://$ELF/run/podman.sock" &
+
+# 2. The key the gateway signs sandbox launches with.
+openshell-gateway generate-certs --output-dir "$ELF/tls" \
+    --server-san 127.0.0.1 --server-san localhost --server-san host.openshell.internal
+
+# 3. The gateway, as an ordinary process. The podman driver binary sits beside it.
+openshell-gateway --config "$ELF/gateway.toml" --db-url "sqlite:$ELF/gateway.db?mode=rwc" &
+
+# 4. A sandbox from a local image, under a policy.
+export OPENSHELL_GATEWAY_ENDPOINT=http://127.0.0.1:17670
+openshell policy lint policy.yaml
+openshell sandbox create --name elf --from localhost/elf:1 --policy policy.yaml --no-tty -- COMMAND
+```
+
+`gateway.toml`:
+
+```toml
+[openshell]
+version = 2
+
+[openshell.gateway]
+compute_driver = "podman"
+disable_tls = true
+
+[openshell.gateway.auth]
+allow_unauthenticated_users = true   # loopback only, one trusted person
+
+[openshell.gateway.gateway_jwt]
+signing_key_path = "ELF/tls/jwt/signing.pem"
+public_key_path  = "ELF/tls/jwt/public.pem"
+kid_path         = "ELF/tls/jwt/kid"
+gateway_id       = "openshell"
+
+[openshell.drivers.podman]
+socket_path = "ELF/run/podman.sock"
+```
+
+The policy shape that was tested. The site runs on the host and the sandbox
+reaches it as `host.openshell.internal`:
+
+```yaml
+version: 1
+filesystem_policy:
+  include_workdir: true
+  read_only: [/bin, /usr, /lib, /lib64, /proc, /dev/urandom, /etc, /var/log]
+  read_write: [/sandbox, /tmp, /dev/null]
+landlock:
+  compatibility: best_effort
+network_policies:
+  watched_site:
+    name: watched-site-checks
+    endpoints:
+      - host: host.openshell.internal
+        port: 8930
+        protocol: rest
+        enforcement: enforce
+        rules:
+          - allow:
+              method: GET
+              path: "/**"
+    binaries:
+      - { path: /usr/bin/curl }
+```
+
+What happened inside the sandbox:
+
+| Attempt | Result |
+|---|---|
+| `GET /healthz` | 200 |
+| `POST /admin/restart` | 403 `{"error":"policy_denied","policy":"watched_site","rule":"POST /admin/restart","layer":"l7",…}` |
+| `DELETE /admin/data` | 403 `policy_denied` |
+| `https://example.com/` | no connection |
+| `touch /etc/probe` | `Permission denied` |
+| `ls /srv` (host data) | `Permission denied` |
+
+The site's own log showed only the `GET` requests, zero restarts, nothing
+wiped.
+
 ## Prior work
 
 bashy and its OpenClaw wiring (`examples/fleet/tools/openclaw.yaml`,
