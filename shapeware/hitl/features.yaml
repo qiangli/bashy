@@ -55,7 +55,7 @@
     - Deferred by the owner 2026-11-28 (the board alert is enough for now); see todo 8baccf0ce8be. No assertion until a channel is specified.
 - id: one-box-and-planning-session
   effort: 5
-  status: tbd
+  status: verified
   intent: The human is told with one box (count, worst severity, one line) and works through the requests and the backlog in a planning session opened from it; a message there never decides anything.
   acceptance:
     - A-40 carries the summary on the board overview; A-43 gives the same record from the command line.
