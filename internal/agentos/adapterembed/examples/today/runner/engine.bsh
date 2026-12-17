@@ -478,6 +478,19 @@ func (c *composer) approvals(group string) []item {
 	return items
 }
 
+func (c *composer) needsBox() []item {
+	_ = c.approvals("") // keep cross-owner request delivery on each look
+	var agenda struct { Result struct { Needs struct {
+		Count int `json:"count"`
+		Severity string `json:"severity"`
+		Line string `json:"line"`
+	} `json:"needs"` } `json:"result"` }
+	c.read(&agenda, "sprint", "agenda", "--json")
+	needs := agenda.Result.Needs
+	if needs.Count == 0 { return nil }
+	return []item{{ID: "needs_you:summary", Source: "sprint", Title: fmt.Sprintf("Needs you: %d, %s", needs.Count, strings.ToUpper(needs.Severity)), Summary: needs.Line + `. Say "plan with me" to go through them.`, Next: "bashy plan agenda"}}
+}
+
 func (c *composer) brief(id, name, reader string, shared bool) []item {
 	if name == "" {
 		name = id
@@ -1027,7 +1040,7 @@ func (c *composer) compose(now time.Time, owner, reader, group string) document 
 		noun      string
 		link      string
 	}
-	parts := []part{{"needs_you", "Needs you", func() []item { return c.approvals(group) }, "approval waiting|approvals waiting", "bashy approve list"}}
+	parts := []part{{"needs_you", "Needs you", func() []item { if group != "" { return c.approvals(group) }; return c.needsBox() }, "", ""}}
 	if group == "" {
 		if c.hub != "" {
 			parts = append(parts, part{"needs_you", "Needs you", func() []item { return pushHealth(c.home, now) }, "", ""})
