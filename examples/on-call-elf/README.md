@@ -227,6 +227,26 @@ audit and credential placeholder, and verifies that the site got no POST
 requests from the sandbox and its data is intact. It counts the POST
 requests before and after its own run, so it can follow `check-approval`.
 
+### Shaping: also watch another site
+
+The list of sites is `watch.yaml`, and the policy is generated from it. So a
+person's wish in plain words, such as "also watch the blog", is one small
+change to that list. `watch` makes the change and regenerates both policies;
+the sandbox can reach the new site and nothing else new.
+
+```sh
+SITE=blog PORT=8931 bashy dag -f examples/on-call-elf/dag.md watch
+UNDO=1 bashy dag -f examples/on-call-elf/dag.md watch
+bashy dag -f examples/on-call-elf/dag.md check-shaping
+```
+
+`check-shaping` proves it on a running sandbox. It starts a second mock site,
+shows that the sandbox cannot reach it, adds it to a copy of the list, loads
+the regenerated policy into the same sandbox and shows that the site now
+answers. A restart of the new site is still denied, and a site that is not
+on the list stays out of reach. Then it undoes the change and shows that the
+site is out of reach again.
+
 ### The steward as a fleet agent
 
 The steward is an ordinary bashy fleet agent, like any other agentic tool.

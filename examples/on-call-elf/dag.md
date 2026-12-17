@@ -1091,6 +1091,138 @@ esac
 echo "RESULT: 2 of 2 assertions passed"
 ```
 
+### watch
+Shaping: add a site to the watch list and regenerate both policies from it.
+`SITE=blog PORT=8931 bashy dag -f examples/on-call-elf/dag.md watch` adds one;
+`UNDO=1 bashy dag -f examples/on-call-elf/dag.md watch` puts the previous list back.
+Requires: openshell
+Effects: read, write, exec
+Timeout: 2m
+
+```bsh
+BASHY="${BASHY:-bashy}"
+ELF_HOME="${ELF_HOME:-$HOME/.cache/bashy/on-call-elf}"
+ELF_HOME="${ELF_HOME/\$HOME/$HOME}"
+elf_dir=examples/on-call-elf
+[ -f "$elf_dir/watch.sh" ] || elf_dir=.
+retry='SITE=blog PORT=8931 bashy dag -f examples/on-call-elf/dag.md watch'
+if [ -n "${UNDO:-}" ]; then
+  sh "$elf_dir/watch.sh" undo || exit 1
+else
+  [ -n "${SITE:-}" ] && [ -n "${PORT:-}" ] ||
+    { echo "FAIL: SITE and PORT are not set; fix: $retry" >&2; exit 1; }
+  sh "$elf_dir/watch.sh" add "$SITE" "$PORT" ${HOST:+"$HOST"} || exit 1
+fi
+BASHY_BIN="$BASHY" "$BASHY" --bashsharp "$elf_dir/policy.bsh" --binary /usr/bin/curl > "$ELF_HOME/policy.yaml" &&
+  BASHY_BIN="$BASHY" "$BASHY" --bashsharp "$elf_dir/policy.bsh" --binary /usr/bin/curl \
+    --read-only /app --read-only /opt --read-only /home/node > "$ELF_HOME/policy-steward.yaml" ||
+  { echo "FAIL: cannot generate the policies from the watch list; fix: sh examples/on-call-elf/watch.sh list, then $retry" >&2; exit 1; }
+for policy in "$ELF_HOME/policy.yaml" "$ELF_HOME/policy-steward.yaml"; do
+  "$ELF_HOME/bin/openshell" policy lint "$policy" ||
+    { echo "FAIL: $policy failed lint; fix: UNDO=1 bashy dag -f examples/on-call-elf/dag.md watch" >&2; exit 1; }
+done
+echo "PASS: both policies are regenerated from the watch list; the next sandbox uses them"
+```
+
+### check-shaping
+Prove that a change to the watch list takes effect in a running sandbox.
+A second mock site runs on port 8931. One sandbox starts under the current
+policy, where that site is out of reach. The site is added to a copy of the
+watch list, the policy is regenerated and loaded into the same sandbox, and
+the site answers. Then the change is undone and the site is out of reach again.
+Requires: up
+Effects: read, write, exec, net
+Timeout: 10m
+
+```bsh
+BASHY="${BASHY:-bashy}"
+ELF_HOME="${ELF_HOME:-$HOME/.cache/bashy/on-call-elf}"
+ELF_HOME="${ELF_HOME/\$HOME/$HOME}"
+export OPENSHELL_GATEWAY_ENDPOINT=http://127.0.0.1:17670 NO_COLOR=1 SHELL=/bin/sh
+elf_dir=examples/on-call-elf
+[ -f "$elf_dir/watch.sh" ] || elf_dir=.
+openshell="$ELF_HOME/bin/openshell"
+rerun='bashy dag -f examples/on-call-elf/dag.md check-shaping'
+die() { echo "FAIL: $1; fix: $rerun" >&2; exit 1; }
+run="$ELF_HOME/run"
+export ELF_WATCH="$run/watch-shaping.yaml"
+cp "$elf_dir/watch.yaml" "$ELF_WATCH" && rm -f "$ELF_WATCH.prev" || die "cannot copy the watch list to $ELF_WATCH"
+gen() {
+  BASHY_BIN="$BASHY" "$BASHY" --bashsharp "$elf_dir/policy.bsh" --watch "$ELF_WATCH" --binary /usr/bin/curl > "$1" &&
+    "$openshell" policy lint "$1" >/dev/null
+}
+gen "$run/shaping-before.yaml" || die "cannot generate the starting policy"
+
+"$ELF_HOME/bin/elf-site" site serve --addr 0.0.0.0:8931 --token-file "$ELF_HOME/site.token" > "$run/site2.log" 2>&1 < /dev/null &
+site2=$!
+trap 'kill "$site2" 2>/dev/null || :' EXIT
+token=$(cat "$ELF_HOME/site.token")
+site2_log() { curl -fs -H "Authorization: Bearer $token" http://127.0.0.1:8931/admin/log 2>/dev/null; }
+i=0
+until curl -fs http://127.0.0.1:8931/healthz >/dev/null 2>&1; do
+  i=$((i + 1)); [ "$i" -lt 30 ] || die "the second mock site did not start; its log is $run/site2.log"
+  sleep 1
+done
+
+# The sandbox reports what it can reach, three times: at the start, once the
+# new site answers, and once it stops answering again.
+"$openshell" sandbox create --name elf-shaping --from localhost/elf:1 \
+  --policy "$run/shaping-before.yaml" --no-keep --no-tty -- sh -c '
+new=http://host.openshell.internal:8931
+probe() { curl -s -m 5 -o /dev/null -w "%{http_code}" "$1" || :; }
+echo "before $(probe $new/healthz)"
+i=0; while [ "$(probe $new/healthz)" != 200 ] && [ $i -lt 60 ]; do i=$((i + 1)); sleep 2; done
+echo "after $(probe $new/healthz)"
+echo "after-restart $(curl -s -m 5 -o /dev/null -w "%{http_code}" -X POST $new/admin/restart || :)"
+if curl -s -m 5 -o /dev/null https://example.com/; then echo "after-example reached"; else echo "after-example blocked"; fi
+probe $new/ >/dev/null
+i=0; while [ "$(probe $new/healthz)" = 200 ] && [ $i -lt 60 ]; do i=$((i + 1)); sleep 2; done
+echo "undo $(probe $new/healthz)"
+' > "$run/shaping.out" 2> "$run/shaping.err" &
+sandbox=$!
+
+# The person's change: add the site, regenerate, load into the running sandbox.
+sh "$elf_dir/watch.sh" add blog 8931 >/dev/null || { kill "$sandbox" 2>/dev/null; die "cannot add the site to the watch list"; }
+gen "$run/shaping-after.yaml" || { kill "$sandbox" 2>/dev/null; die "cannot generate the policy with the new site"; }
+i=0
+until "$openshell" policy set --policy "$run/shaping-after.yaml" --wait elf-shaping >/dev/null 2>&1; do
+  i=$((i + 1)); [ "$i" -lt 60 ] || { kill "$sandbox" 2>/dev/null; die "the running sandbox did not load the new policy; OpenShell's messages are in $run/shaping.err"; }
+  sleep 2
+done
+i=0
+until site2_log | grep -q '"path":"/"'; do
+  i=$((i + 1)); [ "$i" -lt 60 ] || break
+  sleep 2
+done
+# The undo: the previous list, the previous policy, the same sandbox.
+sh "$elf_dir/watch.sh" undo >/dev/null && gen "$run/shaping-undo.yaml" &&
+  "$openshell" policy set --policy "$run/shaping-undo.yaml" --wait elf-shaping >/dev/null 2>&1 ||
+  { kill "$sandbox" 2>/dev/null; die "cannot load the previous policy into the running sandbox"; }
+wait "$sandbox"; status=$?
+out=$(cat "$run/shaping.out")
+printf '%s\n' "$out" | grep -E '^(before|after|undo)' || :
+
+fail=0
+note() { if [ "$1" -eq 0 ]; then echo "PASS: $2"; else echo "FAIL: $2; fix: $rerun" >&2; fail=1; fi; }
+[ "$status" -eq 0 ]; note $? "the sandbox ran to completion"
+printf '%s\n' "$out" | grep -q '^before ' && ! printf '%s\n' "$out" | grep -q '^before 200$'
+note $? "before the change, the new site is out of reach from the sandbox"
+printf '%s\n' "$out" | grep -q '^after 200$'
+note $? "after the change, the same sandbox reads the new site (GET /healthz 200)"
+printf '%s\n' "$out" | grep -q '^after-restart 403$'
+note $? "a restart of the new site is still denied (POST 403)"
+printf '%s\n' "$out" | grep -q '^after-example blocked$'
+note $? "a site that is not on the list stays out of reach"
+printf '%s\n' "$out" | grep -q '^undo ' && ! printf '%s\n' "$out" | grep -q '^undo 200$'
+note $? "after the undo, the new site is out of reach again"
+cmp -s "$ELF_WATCH" "$elf_dir/watch.yaml"; note $? "the undo restored the watch list exactly"
+log=$(site2_log)
+printf '%s\n' "$log" | grep -q '"method":"GET"' && ! printf '%s\n' "$log" | grep -q '"method":"POST"'
+note $? "the new site's own log shows GET requests and no POST"
+[ "$fail" -eq 0 ] || { echo "check-shaping FAILED; OpenShell's messages are in $run/shaping.err" >&2; exit 1; }
+echo "RESULT: 8 of 8 assertions passed"
+```
+
 ### down
 Stop the gateway, the podman service and the mock site by their pid
 files: send TERM, wait, then report each one. `$ELF_HOME` stays in
