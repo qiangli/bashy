@@ -11,7 +11,7 @@ toolchain go1.27.5
 
 // Dependency replaces are not transitive: keep the embedded awk on the same
 // immutable POSIX formatter and ERE-backend fork pinned by coreutils.
-replace github.com/benhoyt/goawk => github.com/qiangli/coreutils/third_party/goawk v0.0.0-20261217005754-12c8c3a26a22
+replace github.com/benhoyt/goawk => github.com/qiangli/coreutils/third_party/goawk v0.0.0-20261217055618-ca2f559766cf
 
 replace github.com/jaegertracing/jaeger => github.com/qiangli/jaeger v0.0.0-20260426223533-5aaa7eb1f040
 
@@ -103,7 +103,7 @@ require (
 	github.com/pkg/sftp v1.13.13
 	github.com/qiangli/bash v0.0.0-20261214201957-891ac1150d22
 	github.com/qiangli/bashy/yoke v0.0.0
-	github.com/qiangli/coreutils v0.0.0-20261217005754-12c8c3a26a22
+	github.com/qiangli/coreutils v0.0.0-20261217055618-ca2f559766cf
 	github.com/qiangli/ycode v0.3.1-dev.0.20261217011121-35d869d5be54
 	github.com/qiangli/ycode/examples/genie v0.0.0
 	github.com/qiangli/yoke v0.0.0-20261217011040-22ee96da6e79

@@ -114,7 +114,7 @@ require (
 
 // Dependency replaces are not transitive: keep the embedded awk on the same
 // immutable POSIX formatter and ERE-backend fork pinned by coreutils.
-replace github.com/benhoyt/goawk => github.com/qiangli/coreutils/third_party/goawk v0.0.0-20261217005754-12c8c3a26a22
+replace github.com/benhoyt/goawk => github.com/qiangli/coreutils/third_party/goawk v0.0.0-20261217055618-ca2f559766cf
 
 replace github.com/jaegertracing/jaeger => github.com/qiangli/jaeger v0.0.0-20260426223533-5aaa7eb1f040
 
@@ -178,7 +178,7 @@ replace github.com/mattn/go-runewidth => github.com/qiangli/yoke/external/runewi
 require (
 	github.com/qiangli/bash v0.0.0-20261214201957-891ac1150d22
 	github.com/qiangli/bashy/custom v0.0.0-00010101000000-000000000000
-	github.com/qiangli/coreutils v0.0.0-20261217005754-12c8c3a26a22
+	github.com/qiangli/coreutils v0.0.0-20261217055618-ca2f559766cf
 	github.com/qiangli/yoke v0.0.0-20261217011040-22ee96da6e79
 	github.com/spf13/cobra v1.10.2
 	github.com/spf13/pflag v1.0.10

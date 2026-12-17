@@ -41,7 +41,7 @@ require (
 	github.com/pjbgf/sha1cd v0.7.0 // indirect
 	github.com/power-devops/perfstat v0.0.0-20240221224432-82ca36839d55 // indirect
 	github.com/qiangli/bash v0.0.0-20261214201957-891ac1150d22 // indirect
-	github.com/qiangli/coreutils v0.0.0-20261217005754-12c8c3a26a22 // indirect
+	github.com/qiangli/coreutils v0.0.0-20261217055618-ca2f559766cf // indirect
 	github.com/qiangli/gfy v0.0.0-20261121101804-aab4f6fad5be // indirect
 	github.com/qiangli/yoke/pkg/core v0.0.0-20261215200151-7902bfe53919 // indirect
 	github.com/qiangli/yoke/pkg/llmgw v0.0.0-20261215200151-7902bfe53919 // indirect
@@ -99,7 +99,7 @@ require (
 
 // Dependency replaces are not transitive: keep the embedded awk on the same
 // immutable POSIX formatter and ERE-backend fork pinned by coreutils.
-replace github.com/benhoyt/goawk => github.com/qiangli/coreutils/third_party/goawk v0.0.0-20261217005754-12c8c3a26a22
+replace github.com/benhoyt/goawk => github.com/qiangli/coreutils/third_party/goawk v0.0.0-20261217055618-ca2f559766cf
 
 replace github.com/jaegertracing/jaeger => github.com/qiangli/jaeger v0.0.0-20260426223533-5aaa7eb1f040
 
