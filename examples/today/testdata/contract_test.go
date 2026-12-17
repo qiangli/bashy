@@ -636,7 +636,7 @@ func TestTodayIsASummary(t *testing.T) {
 		byID[s.ID] = s.Items
 	}
 	needs := byID["needs_you"]
-	if len(needs) != 1 || needs[0].Title != "Needs you: 4, RED" || needs[0].Next != "bashy plan agenda" || needs[0].Summary != `One and 3 more. Say "plan with me" to go through them.` || len(needs[0].Answers) != 0 {
+	if len(needs) != 1 || needs[0].Title != "Needs you: 4, RED" || needs[0].Next != "bashy planning agenda" || needs[0].Summary != `One and 3 more. Say "plan with me" to go through them.` || len(needs[0].Answers) != 0 {
 		t.Fatalf("needs you = %+v", needs)
 	}
 	if details := (&composer{run: many, since: time.Unix(0, 0)}).approvals(""); len(details) != 4 {

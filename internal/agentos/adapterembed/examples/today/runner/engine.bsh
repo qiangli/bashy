@@ -488,7 +488,7 @@ func (c *composer) needsBox() []item {
 	c.read(&agenda, "sprint", "agenda", "--json")
 	needs := agenda.Result.Needs
 	if needs.Count == 0 { return nil }
-	return []item{{ID: "needs_you:summary", Source: "sprint", Title: fmt.Sprintf("Needs you: %d, %s", needs.Count, strings.ToUpper(needs.Severity)), Summary: needs.Line + `. Say "plan with me" to go through them.`, Next: "bashy plan agenda"}}
+	return []item{{ID: "needs_you:summary", Source: "sprint", Title: fmt.Sprintf("Needs you: %d, %s", needs.Count, strings.ToUpper(needs.Severity)), Summary: needs.Line + `. Say "plan with me" to go through them.`, Next: "bashy planning agenda"}}
 }
 
 func (c *composer) brief(id, name, reader string, shared bool) []item {

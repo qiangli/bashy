@@ -33,7 +33,7 @@
           "time": "",
           "title": "Needs you: 1, AMBER",
           "summary": "Order a tube. Say \"plan with me\" to go through them.",
-          "next": "bashy plan agenda"
+          "next": "bashy planning agenda"
         }
       ]
     },

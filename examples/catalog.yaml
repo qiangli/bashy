@@ -105,7 +105,7 @@
   {"name": "Page", "path": "desk/page/README.md", "category": "collaboration", "aliases": ["shared page"], "description": "Maintain one live page for a group."},
   {"name": "Pickup shopping", "path": "apps/buyer.bsh", "category": "commerce", "aliases": ["groceries"], "description": "Compare products and prepare pickup orders."},
   {"name": "Pipecat", "path": "dag/pipecat/dag.md", "category": "audio", "aliases": ["AI receptionist", "voice bot", "conversational AI"], "description": "Build real-time voice agents. Telephony and model services need separate configuration.", "license": "BSD-2-Clause", "verified": "CLI help", "starter": "pipecat"},
-  {"name": "Plan", "path": "plan/plan.bsh", "category": "productivity", "aliases": ["plan with me", "sprint planning"], "description": "Review the sprint agenda with a person in a conversation."},
+  {"name": "Planning", "path": "planning/planning.bsh", "category": "productivity", "aliases": ["plan with me", "sprint planning"], "description": "Review the sprint agenda with a person in a conversation."},
   {"name": "PowerShell", "path": "dag/powershell/dag.md", "category": "developer", "aliases": ["pwsh"], "description": "Explore PowerShell tasks in a DAG."},
   {"name": "Presenton", "path": "dag/presenton/dag.md", "category": "documents", "aliases": ["presentation generator", "slides", "PowerPoint", "proposal generator"], "description": "Build the backend for slide decks and proposals. The frontend and model setup are separate.", "license": "Apache-2.0", "verified": "backend build", "starter": "presenton"},
   {"name": "Professional", "path": "professional/README.md", "category": "business", "aliases": ["freelancer"], "description": "Present consulting, tutoring and coaching services."},

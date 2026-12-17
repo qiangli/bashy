@@ -1,16 +1,16 @@
 #!/usr/bin/env -S bashy --bashsharp
 ~~~skill as guide
 ---
-name: plan
+name: planning
 description: Review the sprint agenda with a person in the current assistant conversation.
 ---
-Run `bashy plan agenda` to see the conversation agenda, or `bashy plan agenda --json` for the unchanged `bashy-sprint-agenda-v1` record. Run `bashy plan guide` for the human session procedure.
+Run `bashy planning agenda` to see the conversation agenda, or `bashy planning agenda --json` for the unchanged `bashy-sprint-agenda-v1` record. Run `bashy planning guide` for the human session procedure.
 ~~~
 set -eu
 export BASHY_HINTS=off
 
 usage() {
-    echo 'Usage: bashy plan agenda [--json] | bashy plan guide' >&2
+    echo 'Usage: bashy planning agenda [--json] | bashy planning guide' >&2
 }
 
 case "${1:-}" in
@@ -18,7 +18,7 @@ case "${1:-}" in
     guide)
         [ $# -eq 1 ] || { usage; exit 2; }
         cat <<'GUIDE'
-1. Run bashy plan agenda. Show the one Needs you box line.
+1. Run bashy planning agenda. Show the one Needs you box line.
 2. Take waiting items worst first, one at a time. Use bashy approve show ID, bashy sprint show NUMBER, or bashy todo show ID as named in the agenda. Say what is asked and what happens by default. Propose one action and wait for the person's answer. For an approval, use bashy approve allow ID or bashy approve deny ID only after that answer. Record the decision on the item with bashy sprint comment NUMBER or bashy todo edit ID when applicable.
 3. Review each open sprint with bashy sprint show NUMBER. Ask whether to keep, end, or supersede it. Record the decision with bashy sprint comment NUMBER; use bashy sprint end NUMBER or bashy sprint supersede NUMBER only when the person chooses it.
 4. Review the backlog groups. For duplicates, inspect each with bashy todo show ID and merge only as the person directs. For stale items, ask before bashy todo done ID. Group what remains into the next small sprints with bashy sprint new and bashy sprint add only after the person chooses them. Record each decision with bashy sprint comment NUMBER or bashy todo edit ID.
@@ -29,7 +29,7 @@ GUIDE
         [ $# -eq 1 ] || { [ $# -eq 2 ] && [ "$2" = --json ]; } || { usage; exit 2; }
         bin=${PLAN_BASHY_BIN:-${BASHY_SELF:-bashy}}
         if ! data=$("$bin" sprint agenda --json); then
-            echo 'plan: cannot read the sprint agenda. Run bashy sprint agenda --json and fix its reported error.' >&2
+            echo 'planning: cannot read the sprint agenda. Run bashy sprint agenda --json and fix its reported error.' >&2
             exit 1
         fi
         if [ "${2:-}" = --json ]; then printf '%s\n' "$data"; exit 0; fi
@@ -57,7 +57,7 @@ GUIDE
               (($b.grooming.duplicates // [])[] | "Duplicate: \(.title) [\(.ids | join(", "))]"),
               "Stale: \($b.grooming.stale.count // 0)"
         '; then
-            echo 'plan: the sprint agenda is not in the expected form. Run bashy sprint agenda --json and fix its reported error.' >&2
+            echo 'planning: the sprint agenda is not in the expected form. Run bashy sprint agenda --json and fix its reported error.' >&2
             exit 1
         fi
         ;;

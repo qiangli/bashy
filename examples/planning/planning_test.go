@@ -1,4 +1,4 @@
-package plan
+package planning
 
 import (
 	"encoding/json"
@@ -26,7 +26,7 @@ func fixture(t *testing.T, count int) (string, []string) {
 	if err := os.WriteFile(filepath.Join(dir,"agenda.json"), data, 0600); err != nil { t.Fatal(err) }
 	fake := filepath.Join(dir,"fake")
 	if err := os.WriteFile(fake, []byte("#!/bin/sh\n[ \"$*\" = 'sprint agenda --json' ] || exit 2\ncat \"$PLAN_FIXTURE\"\n"), 0700); err != nil { t.Fatal(err) }
-	script, err := filepath.Abs("plan.bsh")
+	script, err := filepath.Abs("planning.bsh")
 	if err != nil { t.Fatal(err) }
 	return script, append(os.Environ(), "PLAN_BASHY_BIN="+fake,"PLAN_FIXTURE="+filepath.Join(dir,"agenda.json"))
 }
@@ -64,7 +64,7 @@ func TestAgendaJSONPassesSchema(t *testing.T) {
 func TestGuideUsesVerifiedCommandsAndRequiresPerson(t *testing.T) {
 	script, env := fixture(t,3)
 	out := run(t,script,env,"guide")
-	allowed := map[string]bool{"plan agenda":true,"approve show":true,"approve allow":true,"approve deny":true,"sprint show":true,"sprint comment":true,"sprint end":true,"sprint supersede":true,"sprint new":true,"sprint add":true,"todo show":true,"todo edit":true,"todo done":true}
+	allowed := map[string]bool{"planning agenda":true,"approve show":true,"approve allow":true,"approve deny":true,"sprint show":true,"sprint comment":true,"sprint end":true,"sprint supersede":true,"sprint new":true,"sprint add":true,"todo show":true,"todo edit":true,"todo done":true}
 	for _, pair := range regexp.MustCompile(`bashy ([a-z]+ [a-z]+)`).FindAllStringSubmatch(out,-1) { if !allowed[pair[1]] { t.Fatalf("unverified command %s",pair[1]) } }
 	for _, phrase := range []string{"Never dispatch a worker", "start a sprint", "answer an approval unless the person said so in this session for that item"} { if !strings.Contains(out,phrase) { t.Fatalf("missing rule %q",phrase) } }
 }
