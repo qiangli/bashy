@@ -27,7 +27,7 @@ Behavioural specification for the `hitl` surface: how an agent puts a typed "nee
 
 ## Definitions (input)
 
-- A **needs request** is raised with `approve request --kind KIND --title TITLE` and no argv. `KIND` is exactly one of `decision`, `approval`, `action`, `info`; any other word is refused (A-11). It may carry options `--option ID[:LABEL]` (repeatable), `--recommend ID` (must be one of the options), refs `--ref REF` (repeatable), `--deadline` (an RFC 3339 time or a duration from now), `--urgency` (exactly one of `low`, `normal`, `urgent`; default `normal`), risk tags `--risk TAG` (repeatable), `--sprint N` and `--key K`. The input is the command line alone; A-07 raises a request with every field.
+- A **needs request** is raised with `approve request --kind KIND --title TITLE` and no argv. `KIND` is exactly one of `decision`, `approval`, `action`, `info`, `triage`, `upgrade`, `install`, `build`; any other word is refused (A-11). It may carry options `--option ID[:LABEL]` (repeatable), `--recommend ID` (must be one of the options), refs `--ref REF` (repeatable), `--deadline` (an RFC 3339 time or a duration from now), `--urgency` (exactly one of `low`, `normal`, `urgent`; default `normal`), risk tags `--risk TAG` (repeatable), `--sprint N` and `--key K`. The input is the command line alone; A-07 raises a request with every field.
 - The **human** of a request is the principal of the process that raised it (here `tester`). The **requester** is the agent that raised it (`need.from`), when an agent did.
 - The **non-delegable set** is exactly {`deploy`, `security`, `credentials`, `money`, `delete`, `access`}. Tags are compared after trimming and lower-casing, and are stored that way. A tag is non-delegable when it is in this set and the delegation does not list it under `--allow-risk`; any other tag is delegable. Boundary pair: `Security` (stored `security`) keeps A-16 with the human, while a request with no risk tag in the delegation's kinds and sprint goes to the delegate (A-15).
 - A **delegation** is one record per human: `approve delegate --to NAME [--kind K]... [--sprint N]... [--allow-risk TAG]... [--ttl D]`. Empty kinds or sprints mean all. It is **active** until revoked or past its ttl.
@@ -150,10 +150,10 @@ prompt:    Ship the check-in hotfix?
 exit: 0
 
 ### A-11
-A kind outside the four is refused.
+A kind outside the closed set is refused.
 ```console
 $ session agent:mgr-741 approve request --kind vote --title x
-approve: --kind must be one of decision, approval, action, info, got "vote"
+approve: --kind must be one of decision, approval, action, info, triage, upgrade, install, build, got "vote"
 ```
 exit: 1
 
