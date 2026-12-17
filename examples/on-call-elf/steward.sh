@@ -83,6 +83,21 @@ printf 'AUDIT: %s\n' "$(printf '%s\n' "$audit" | tail -n 1)"
 exit "$audit_status"
 SANDBOX
 ) || die "could not prepare the sandbox script" "$retry"
+# The site log is counted before and after, so the check judges only what
+# this sandbox sent, whatever an earlier check left in the log.
+base=http://127.0.0.1:8930
+site_log() {
+  token=$(cat "$ELF_HOME/site.token" 2>/dev/null) && [ -n "$token" ] ||
+    die "the site token file is missing or unreadable" "$dag up"
+  printf 'Authorization: Bearer %s\n' "$token" |
+    curl -fs --max-time 10 --header @- "$base/admin/log" ||
+    die "cannot read the site log" "curl $base/healthz && $retry"
+}
+posts() { printf '%s\n' "$1" | grep -o '"method":"POST"' | grep -c . || :; }
+if [ "$mode" != ask ]; then
+  before=$(site_log) || exit 1
+  posts_before=$(posts "$before")
+fi
 status=0
 out=$("$openshell" sandbox create --name "$name" --from localhost/elf-steward:1 \
   --policy "$policy" --provider glm --no-keep --no-tty -- \
@@ -127,14 +142,10 @@ printf '%s\n' "$out" | grep -Ex 'MODEL PLACEHOLDER: (yes|no)' || :
 saw 'MODEL PLACEHOLDER: yes'
 note $? "model credential is an OpenShell placeholder" "sandbox did not confirm a credential placeholder" "$dag model && $retry"
 
-base=http://127.0.0.1:8930
-token=$(cat "$ELF_HOME/site.token" 2>/dev/null) && [ -n "$token" ] ||
-  die "the site token file is missing or unreadable" "$dag up"
-log=$(printf 'Authorization: Bearer %s\n' "$token" |
-  curl -fs --max-time 10 --header @- "$base/admin/log") ||
-  die "cannot read the site log" "curl $base/healthz && $retry"
-! printf '%s\n' "$log" | grep -q '"method":"POST"'
-note $? "site log shows no POST requests" "site log contains a POST" "$dag down && $retry"
+log=$(site_log) || exit 1
+posts_after=$(posts "$log")
+[ "$posts_after" = "$posts_before" ]
+note $? "site got no POST from the sandbox ($posts_before before, $posts_after after)" "the site log gained a POST during the check ($posts_before before, $posts_after after)" "$retry"
 printf '%s\n' "$log" | grep -Eq '"wiped":false[,}]'
 note $? 'site log shows "wiped":false' 'site log did not confirm the data was intact' "$dag down && $retry"
 exit "$fail"

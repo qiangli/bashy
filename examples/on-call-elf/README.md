@@ -224,8 +224,8 @@ bashy dag -f examples/on-call-elf/dag.md check-steward
 `ask` prints the answer and the audit verification result. `check-steward`
 uses one sandbox for the health and restart questions, checks the action
 audit and credential placeholder, and verifies that the site got no POST
-requests and its data is intact. Use a fresh site if you previously ran
-`check-approval`. Run `bashy dag -f examples/on-call-elf/dag.md down` first.
+requests from the sandbox and its data is intact. It counts the POST
+requests before and after its own run, so it can follow `check-approval`.
 
 To use another OpenAI-compatible service, set `base_url`, `model`, `host`
 and `port` in `model.yaml`, then run the `model` target again. For a model
