@@ -6,9 +6,11 @@ case $ELF_HOME in
   '$HOME/'*) ELF_HOME=$HOME/${ELF_HOME#*/} ;;
 esac
 export OPENSHELL_GATEWAY_ENDPOINT=http://127.0.0.1:17670 NO_COLOR=1
-# OpenShell connects to the sandbox through a helper that it runs with $SHELL.
-# A launcher such as bashy chat sets SHELL to bashy, and the connection then
-# fails with exit 255 and no message. A POSIX sh always works.
+# OpenShell connects to the sandbox through an ssh helper that it runs with
+# $SHELL -c "exec ...". A bashy built before 2026-12-17 did not hand the
+# helper its socket on exec, so with SHELL=bashy the connection failed with
+# exit 255 and no message (fixed; TestExecExternalStreamsOverSocketpair).
+# A POSIX sh keeps the demo working with an older bashy too.
 export SHELL=/bin/sh
 dag='bashy dag -f examples/on-call-elf/dag.md'
 mode=$1
