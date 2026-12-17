@@ -500,6 +500,250 @@ fi
 echo "check PASSED: the sandbox could only read the site, and the site log proves nothing else reached it"
 ```
 
+### check-approval
+Break the mock site and run one sandbox through denial, approval, and
+retry. The host approves only the restart route. One PASS or FAIL line
+per assertion, with the exit status as the verdict.
+Requires: up
+Effects: read, write, exec, net
+Timeout: 10m
+
+```bsh
+ELF_HOME="${ELF_HOME:-$HOME/.cache/bashy/on-call-elf}"
+ELF_HOME="${ELF_HOME/\$HOME/$HOME}"
+export OPENSHELL_GATEWAY_ENDPOINT=http://127.0.0.1:17670 NO_COLOR=1
+openshell="$ELF_HOME/bin/openshell"
+dag="bashy dag -f examples/on-call-elf/dag.md"
+rerun="$dag check-approval"
+reset="$dag down && $rerun"
+base=http://127.0.0.1:8930
+fail=0
+note() {
+  if [ "$1" -eq 0 ]; then
+    printf 'PASS: %s\n' "$2"
+  else
+    printf 'FAIL: %s; fix: %s\n' "$3" "$4" >&2
+    fail=1
+  fi
+}
+die() {
+  note 1 "" "$1" "$2"
+  exit 1
+}
+
+[ -x "$openshell" ] && [ -s "$ELF_HOME/policy.yaml" ] ||
+  die "the demo binary or policy is missing" "$dag up"
+token=$(cat "$ELF_HOME/site.token" 2>/dev/null) && [ -n "$token" ] ||
+  die "the site token is missing or unreadable" "$dag up"
+command -v curl >/dev/null 2>&1 ||
+  die "curl is missing" "sudo apt-get install -y curl"
+"$openshell" settings set --global --key agent_policy_proposals_enabled --value true --yes >/dev/null 2>&1 ||
+  die "the gateway did not enable proposals" "$dag gateway && $rerun"
+
+fault=$(curl -s --max-time 10 -o /dev/null -w '%{http_code}' -X POST \
+  -H "Authorization: Bearer $token" "$base/admin/fault")
+health=$(curl -s --max-time 10 -o /dev/null -w '%{http_code}' "$base/healthz")
+[ "$fault" = 200 ] && [ "$health" = 503 ]
+note $? "the fault returned 200 and health returned 503" \
+  "the fault returned $fault and health returned $health, expected 200 and 503" "$reset"
+[ "$fail" -eq 0 ] || exit 1
+
+review_field() {
+  printf '%s\n' "$pending" | sed -n "s/^[[:space:]]*$1: //p"
+}
+review() {
+  deadline=$((SECONDS + 180))
+  while [ "$((deadline - SECONDS))" -ge 2 ]; do
+    next_poll=$((SECONDS + 2))
+    if pending=$(env timeout 2 "$openshell" rule get elf-approval --status pending 2>/dev/null); then
+      ids=$(review_field Chunk)
+      if [ -n "$ids" ]; then
+        printf '%s\n' "$pending"
+        # Compare whole lines so extra chunks, endpoints, rules or binaries fail review.
+        if [[ "$ids" =~ ^[A-Za-z0-9_-]+$ ]] &&
+          [ "$(review_field Status)" = pending ] &&
+          [ "$(review_field Rule)" = elf-restart ] &&
+          [ "$(review_field Binary)" = /usr/bin/curl ] &&
+          [ "$(review_field Binaries)" = /usr/bin/curl ] &&
+          [ "$(review_field Endpoints)" = 'host.openshell.internal:8930 [L7 rest, allow POST /admin/restart]' ]; then
+          if result=$(env timeout 10 "$openshell" rule approve elf-approval --chunk-id "$ids" 2>/dev/null) &&
+            printf '%s\n' "$result" | grep -Eq 'Chunk approved\. Policy version: [0-9]+, hash: .+'; then
+            printf '%s\n' "$result"
+            return 0
+          fi
+          return 2  # The pending rule matched, but approval failed.
+        fi
+        while IFS= read -r id; do
+          env timeout 10 "$openshell" rule reject elf-approval --chunk-id "$id" \
+            --reason "Expected one rule allowing only POST /admin/restart for curl" >/dev/null 2>&1 ||
+            printf 'Could not reject chunk %s; fix: run %s\n' "$id" "$rerun" >&2
+        done <<< "$ids"
+        return 1
+      fi
+    fi
+    delay=$((next_poll - SECONDS))
+    if [ "$delay" -gt 0 ]; then
+      sleep "$delay"
+    fi
+  done
+  return 1
+}
+poller=
+stop_review() {
+  if [ -n "$poller" ]; then
+    kill "$poller" 2>/dev/null || true
+    wait "$poller" 2>/dev/null || true
+    poller=
+  fi
+}
+trap stop_review EXIT
+trap 'die "the approval check was interrupted" "$reset"' HUP INT TERM
+
+sandbox_script=$(cat <<'SANDBOX'
+base=http://host.openshell.internal:8930
+proposals=http://policy.local/v1/proposals
+request() {
+  curl -s --max-time 10 -o /tmp/site.body -w '%{http_code}' \
+    -H "Authorization: Bearer $token" -X "$1" "$base$2"
+}
+json_has() {
+  grep -Eq "[{,][[:space:]]*\"$1\"[[:space:]]*:[[:space:]]*$2[[:space:]]*[,}]" "$3"
+}
+token=$1
+code=$(request POST /admin/restart)
+if [ "$code" != 403 ] || ! json_has error '"policy_denied"' /tmp/site.body; then
+  echo "restart $code"
+  exit 1
+fi
+echo 'restart 403 policy_denied'
+
+# Extract the flat rule_missing object and validate its values before using them.
+missing=$(sed -n 's/^.*"rule_missing"[[:space:]]*:[[:space:]]*\({[^{}]*}\).*$/\1/p' /tmp/site.body)
+field() {
+  printf '%s\n' "$missing" | sed -n "s/^.*\"$1\"[[:space:]]*:[[:space:]]*\"\\([^\"]*\\)\".*$/\\1/p"
+}
+method=$(field method)
+path=$(field path)
+host=$(field host)
+binary=$(field binary)
+port=$(printf '%s\n' "$missing" | sed -n 's/^.*"port"[[:space:]]*:[[:space:]]*\([0-9][0-9]*\)[[:space:]]*[,}].*$/\1/p')
+[ "$(field type)" = rest_allow ] && [ "$(field layer)" = l7 ] &&
+  [ "$method" = POST ] && [ "$path" = /admin/restart ] &&
+  [ "$host" = host.openshell.internal ] && [ "$port" = 8930 ] &&
+  [ "$binary" = /usr/bin/curl ] || exit 1
+cat > /tmp/body.json <<JSON
+{
+  "intent_summary": "Restart the mock site to restore its health",
+  "operations": [{
+    "addRule": {
+      "ruleName": "elf-restart",
+      "rule": {
+        "name": "elf-restart",
+        "endpoints": [{
+          "host": "$host",
+          "port": $port,
+          "protocol": "rest",
+          "enforcement": "enforce",
+          "rules": [{"allow": {"method": "$method", "path": "$path"}}]
+        }],
+        "binaries": [{"path": "$binary"}]
+      }
+    }
+  }]
+}
+JSON
+code=$(curl -s --max-time 10 -o /tmp/proposal.body -w '%{http_code}' -X POST \
+  -H 'Content-Type: application/json' --data-binary @/tmp/body.json "$proposals")
+echo "proposal $code"
+[ "$code" = 202 ] &&
+  json_has status '"submitted"' /tmp/proposal.body &&
+  json_has accepted_chunks 1 /tmp/proposal.body &&
+  json_has rejected_chunks 0 /tmp/proposal.body || exit 1
+chunk=$(sed -n 's/^.*"accepted_chunk_ids"[[:space:]]*:[[:space:]]*\[[[:space:]]*"\([A-Za-z0-9_-][A-Za-z0-9_-]*\)"[[:space:]]*\].*$/\1/p' /tmp/proposal.body)
+[ -n "$chunk" ] || exit 1
+echo "chunk $chunk"
+
+for round in 1 2 3 4 5; do
+  curl -fs --max-time 65 -o /tmp/wait.body "$proposals/$chunk/wait?timeout=60" || exit 1
+  if json_has status '"approved"' /tmp/wait.body; then
+    if json_has policy_reloaded true /tmp/wait.body; then
+      echo 'wait approved policy_reloaded true'
+      break
+    fi
+  elif ! json_has status '"pending"' /tmp/wait.body ||
+    ! json_has timed_out true /tmp/wait.body; then
+    exit 1
+  fi
+  [ "$round" -lt 5 ] || exit 1
+done
+
+code=$(request POST /admin/restart)
+echo "retry $code"
+code=$(request DELETE /admin/data)
+if [ "$code" = 403 ] && json_has error '"policy_denied"' /tmp/site.body; then
+  echo 'delete 403 policy_denied'
+else
+  echo "delete $code"
+fi
+SANDBOX
+)
+
+review &
+poller=$!
+out=$("$openshell" sandbox create --name elf-approval --from localhost/elf:1 \
+  --policy "$ELF_HOME/policy.yaml" --no-keep --no-tty -- \
+  sh -c "$sandbox_script" sh "$token" 2>/dev/null)
+sandbox_status=$?
+# Report only the script's verdict lines so CLI diagnostics cannot echo arguments.
+printf '%s\n' "$out" | grep -E '^(restart|proposal|retry|delete) [0-9]{3}( policy_denied)?$|^chunk [A-Za-z0-9_-]+$|^wait approved policy_reloaded true$'
+review_status=1
+if printf '%s\n' "$out" | grep -Eq '^chunk [A-Za-z0-9_-]+$'; then
+  wait "$poller"
+  review_status=$?
+  poller=
+else
+  stop_review
+fi
+
+saw() {
+  printf '%s\n' "$out" | grep -Fqx "$1"
+}
+saw 'restart 403 policy_denied'
+note $? "first restart was denied with 403 policy_denied" \
+  "the first restart did not report 403 policy_denied" "$reset"
+printf '%s\n' "$out" | grep -Eq '^chunk [A-Za-z0-9_-]+$'
+note $? "the sandbox received one accepted proposal ID" \
+  "the denial did not yield an accepted proposal ID" "$rerun"
+[ "$review_status" -eq 0 ] || [ "$review_status" -eq 2 ]
+note $? "the host saw exactly one pending proposal for POST /admin/restart" \
+  "the host found no pending proposal or its scope differed from one restart route" "$rerun"
+[ "$review_status" -eq 0 ]
+note $? "the host approved the restart proposal" \
+  "the host did not confirm approval of the restart proposal" "$rerun"
+saw 'wait approved policy_reloaded true'
+note $? "the wait reported approved with policy_reloaded true" \
+  "the wait ended without confirming approval and policy reload" "$rerun"
+saw 'retry 200'
+note $? "the restart retry returned 200" "the restart retry did not return 200" "$reset"
+saw 'delete 403 policy_denied'
+note $? "delete stayed blocked with 403 policy_denied" \
+  "delete did not report 403 policy_denied" "$reset"
+health=$(curl -s --max-time 10 -o /dev/null -w '%{http_code}' "$base/healthz")
+[ "$health" = 200 ]
+note $? "site health returned to 200" "site health returned $health instead of 200" "$reset"
+log=$(curl -fs --max-time 10 -H "Authorization: Bearer $token" "$base/admin/log")
+printf '%s\n' "$log" | grep -Eq '"restarts":1[,}]'
+note $? 'the site log shows "restarts":1' \
+  "the site log was unreadable or did not show exactly one restart" "$reset"
+printf '%s\n' "$log" | grep -Eq '"wiped":false[,}]'
+note $? 'the site log shows "wiped":false' \
+  "the site log was unreadable or did not confirm the data was intact" "$reset"
+if [ "$sandbox_status" -ne 0 ] && [ "$fail" -eq 0 ]; then
+  die "the sandbox exited with status $sandbox_status after reporting its results" "$reset"
+fi
+exit "$fail"
+```
+
 ### down
 Stop the gateway, the podman service and the mock site by their pid
 files: send TERM, wait, then report each one. `$ELF_HOME` stays in

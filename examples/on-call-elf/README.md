@@ -187,6 +187,21 @@ files, asserts each result, and asserts the site log saw only reads.
 the state directory in place; `clean` (which first runs `down`)
 removes that directory.
 
+## Approval
+
+The test breaks the mock site, then asks for a restart from one sandbox.
+The sandbox uses the denial to propose access to just the restart route.
+The host displays and checks the proposal. Once the policy reloads, the
+sandbox retries the restart, the site recovers, and delete stays blocked.
+The test itself gives approval, standing in for the person.
+
+```sh
+bashy dag -f examples/on-call-elf/dag.md check-approval
+```
+
+Use a fresh mock site for this check so the log starts with zero restarts.
+Before repeating the check, run `bashy dag -f examples/on-call-elf/dag.md down`.
+
 ## Prior work
 
 bashy and its OpenClaw wiring (`examples/fleet/tools/openclaw.yaml`,
