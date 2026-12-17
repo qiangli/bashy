@@ -19,10 +19,24 @@ func runShapeAuto(t *testing.T, args ...string) (string, error) {
 	return out.String(), err
 }
 
+func TestShapeAutoStatusDefaultOff(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("BASHY_HOME", home)
+	out, err := runShapeAuto(t, "status")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"unattended shaping: off", "shipped default is off", "does not dispatch, reap, close or supersede", "bashy shape auto on"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("status = %q, want %q", out, want)
+		}
+	}
+}
+
 func TestShapeAutoSwitchOverrideAndLog(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("BASHY_HOME", home)
-	if out, err := runShapeAuto(t, "status"); err != nil || !strings.Contains(out, "unattended shaping: on") {
+	if out, err := runShapeAuto(t, "status"); err != nil || !strings.Contains(out, "unattended shaping: off") {
 		t.Fatalf("default status = %q, %v", out, err)
 	}
 	if out, err := runShapeAuto(t, "off"); err != nil || !strings.Contains(out, "unattended shaping: off") || shapestate.AutoEnabled(home) {

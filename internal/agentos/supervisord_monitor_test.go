@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/qiangli/yoke/pkg/fleet"
+	"github.com/qiangli/yoke/pkg/issue"
 	"github.com/qiangli/yoke/pkg/service"
 )
 
@@ -306,6 +307,112 @@ func TestMonitorStartLimitMovesCrashLoopToFailed(t *testing.T) {
 	waitState(t, m, "crasher", service.Failed)
 	if n := prov.count(prov.acts, "crasher"); n != 6 {
 		t.Fatalf("after start: activations = %d, want 6", n)
+	}
+}
+
+func backlogItems(t *testing.T, store *issue.Store) []*issue.Issue {
+	t.Helper()
+	items, err := store.List()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return items
+}
+
+func waitBacklog(t *testing.T, store *issue.Store, want int) []*issue.Issue {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		if items := backlogItems(t, store); len(items) >= want {
+			return items
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatalf("backlog never reached %d items", want)
+	return nil
+}
+
+func findBacklog(items []*issue.Issue, unit string) *issue.Issue {
+	for _, it := range items {
+		if strings.Contains(it.Body, "service "+unit+" ") {
+			return it
+		}
+	}
+	return nil
+}
+
+func TestSupervisordStartLimitFilesOneBacklogItem(t *testing.T) {
+	store := &issue.Store{Root: t.TempDir(), Sub: "."}
+	u := testUnit("crasher", true)
+	u.Restart.StartLimit = fleet.ServiceStartLim{Burst: 3, Interval: "1m"}
+	set := &unitSet{units: map[string]fleet.Service{u.Name: u}}
+	prov := newFakeProvider(fleet.ServiceProviderProcess)
+	prov.crash["crasher"] = 2
+	m := newMonitor()
+	m.checkPorts = nil
+	m.backlog = func(ev service.Event) error { return fileServiceFailure(store, ev) }
+	runMonitor(t, m, set, prov)
+	waitState(t, m, "crasher", service.Failed)
+	items := waitBacklog(t, store, 1)
+	if len(items) != 1 {
+		t.Fatalf("backlog items = %d, want 1", len(items))
+	}
+	it := items[0]
+	if it.Origin != "feedback:service" || !strings.Contains(it.Body, "crasher") || !strings.Contains(it.Body, "start limit hit: 3 starts within 1m0s") {
+		t.Fatalf("backlog item = origin %q body %q", it.Origin, it.Body)
+	}
+}
+
+func TestSupervisordFailingAgainAddsNoSecondBacklogItem(t *testing.T) {
+	store := &issue.Store{Root: t.TempDir(), Sub: "."}
+	u := testUnit("crasher", true)
+	u.Restart.StartLimit = fleet.ServiceStartLim{Burst: 3, Interval: "1m"}
+	set := &unitSet{units: map[string]fleet.Service{u.Name: u}}
+	prov := newFakeProvider(fleet.ServiceProviderProcess)
+	prov.crash["crasher"] = 2
+	m := newMonitor()
+	m.checkPorts = nil
+	m.backlog = func(ev service.Event) error { return fileServiceFailure(store, ev) }
+	runMonitor(t, m, set, prov)
+	waitState(t, m, "crasher", service.Failed)
+	waitBacklog(t, store, 1)
+	ctl(t, m, ctlRequest{Op: "start", Unit: "crasher"})
+	waitState(t, m, "crasher", service.Failed)
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		if items := backlogItems(t, store); len(items) == 1 && issue.Seen(store, items[0]) >= 2 {
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	items := backlogItems(t, store)
+	t.Fatalf("after second failure: items=%d seen=%v", len(items), items)
+}
+
+func TestSupervisordDependentBacklogItemNamesDependency(t *testing.T) {
+	store := &issue.Store{Root: t.TempDir(), Sub: "."}
+	db := testUnit("db", true)
+	db.Restart.StartLimit = fleet.ServiceStartLim{Burst: 3, Interval: "1m"}
+	app := testUnit("app", true)
+	app.Requires = []string{"db"}
+	set := &unitSet{units: map[string]fleet.Service{"db": db, "app": app}}
+	prov := newFakeProvider(fleet.ServiceProviderProcess)
+	prov.crash["db"] = 2
+	m := newMonitor()
+	m.checkPorts = nil
+	m.backlog = func(ev service.Event) error { return fileServiceFailure(store, ev) }
+	runMonitor(t, m, set, prov)
+	waitState(t, m, "app", service.Failed)
+	deadline := time.Now().Add(10 * time.Second)
+	var it *issue.Issue
+	for time.Now().Before(deadline) {
+		if it = findBacklog(backlogItems(t, store), "app"); it != nil {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if it == nil || !strings.Contains(it.Body, "dependency db failed") {
+		t.Fatalf("dependent backlog item = %+v", it)
 	}
 }
 

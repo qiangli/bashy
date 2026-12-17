@@ -137,6 +137,9 @@ type monitor struct {
 	// reaches notify (the sinks, S7). Both are called off the loop.
 	events func(service.Event)
 	notify func(service.Event)
+	// backlog files a failed unit into the host backlog; a filing error is
+	// logged and never stops the supervisor. Nil files nothing.
+	backlog func(service.Event) error
 
 	now       func() time.Time
 	log       io.Writer
@@ -517,6 +520,11 @@ func (m *monitor) publish() {
 		}
 		if ev.To == service.Failed && m.notify != nil {
 			m.notify(ev)
+		}
+		if ev.To == service.Failed && m.backlog != nil {
+			if err := m.backlog(ev); err != nil {
+				m.logf("%s: %v", ev.Unit, err)
+			}
 		}
 	}
 }

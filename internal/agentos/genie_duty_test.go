@@ -32,6 +32,9 @@ func TestGenieIdeaTick(t *testing.T) {
 	const owner = "owner"
 	home := t.TempDir()
 	t.Setenv("BASHY_HOME", home)
+	if err := state.SetAuto(home, true); err != nil {
+		t.Fatal(err)
+	}
 	t.Setenv("BASHY_EXECHIST", "")
 	writer := execlog.Open(execlog.DefaultRoot())
 	defer writer.Close()
