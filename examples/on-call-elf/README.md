@@ -136,6 +136,29 @@ What happened inside the sandbox:
 The site's own log showed only the `GET` requests, zero restarts, nothing
 wiped.
 
+## The policy generator
+
+Run these commands from the checkout root to write a policy and check its output.
+The generator reads the routes in `actions.yaml` and writes one network policy
+for each site in `watch.yaml`.
+
+```sh
+bashy --bashsharp examples/on-call-elf/policy.bsh > policy.yaml
+sh examples/on-call-elf/checks/policy.sh
+```
+
+- Actions tagged only `pure`, `read` or `net` are allowed by default.
+- Actions tagged `exec` or `remote` require approval. Use
+  `--approved elf-restart` to add the restart route.
+- Actions tagged `destroy`, `spend`, `cred` or `priv` are always blocked.
+  Trying to approve one exits with status 2 and leaves the output empty.
+
+`bash examples/on-call-elf/register.sh` registers the actions for the first
+watched site using the same declarations. Set `ELF_SITE_TOKEN_FILE` to the token
+file for admin calls. Use `--from-bashy` to read the registered effect tags.
+The policy lists bashy by default. To use the curl binary from the runtime
+example above, pass `--binary /usr/bin/curl`.
+
 ## Prior work
 
 bashy and its OpenClaw wiring (`examples/fleet/tools/openclaw.yaml`,

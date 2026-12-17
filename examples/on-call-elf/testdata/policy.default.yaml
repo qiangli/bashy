@@ -1,0 +1,24 @@
+version: 1
+filesystem_policy:
+  include_workdir: true
+  read_only: [/bin, /usr, /lib, /lib64, /proc, /dev/urandom, /etc, /var/log]
+  read_write: [/sandbox, /tmp, /dev/null]
+landlock:
+  compatibility: best_effort
+network_policies:
+  "shop":
+    name: "shop"
+    endpoints:
+      - host: "host.openshell.internal"
+        port: 8930
+        protocol: rest
+        enforcement: enforce
+        rules:
+          - allow:
+              method: GET
+              path: "/healthz"
+          - allow:
+              method: GET
+              path: "/status"
+    binaries:
+      - { path: "/usr/local/bin/bashy" }
