@@ -179,6 +179,7 @@ share-route-satellite|examples/share-route-satellite/share-route-satellite.bsh|r
 workflow|examples/workflow/workflow.bsh|read,write
 triage|examples/triage/triage.bsh|read,write,exec,net
 team-triage|examples/team-triage/team-triage.bsh|read,write,exec
+planning|examples/planning/planning.bsh|read,exec||||||Go through what needs you, the open sprints and the backlog with a person.
 backup-pull|examples/backup-pull/backup-pull.bsh|read,write,exec,net
 apps|examples/apps/apps.bsh|read,write,exec,net||||||Discover candidates, register permitted routes, and list shapeable apps.
 today|examples/today/today.bsh|read,write,exec,net,persist||||||Catch up across approvals, people, work, following, and apps.
