@@ -99,6 +99,7 @@
   {"name": "OpenCode", "path": "dag/opencode/dag.md", "category": "agents", "aliases": ["coding agent"], "description": "Build a terminal coding assistant."},
   {"name": "OpenEnv", "path": "dag/openenv/dag.md", "category": "agents", "aliases": ["reinforcement learning"], "description": "Test a learning environment with an echo task."},
   {"name": "OpenSEO", "path": "dag/open-seo/dag.md", "category": "web", "aliases": ["SEO scorecard", "search engine optimization"], "description": "Explore a search optimization dashboard.", "license": "MIT", "verified": "build only", "starter": "open-seo"},
+  {"name": "OpenShell", "path": "dag/openshell/dag.md", "category": "infrastructure", "aliases": ["agent sandbox"], "description": "Build the OpenShell gateway, CLI, and sandbox images from source.", "license": "Apache-2.0", "starter": "openshell"},
   {"name": "Outpost Check", "path": "outpost-check/outpost-check.bsh", "category": "setup", "aliases": ["diagnostics"], "description": "Inspect pairing, relay and boot service status."},
   {"name": "Outpost Profile", "path": "outpost-profile/outpost-profile.bsh", "category": "setup", "aliases": ["profiles"], "description": "Switch named satellite pairings."},
   {"name": "Page", "path": "desk/page/README.md", "category": "collaboration", "aliases": ["shared page"], "description": "Maintain one live page for a group."},
