@@ -17,12 +17,17 @@ change without saving it and give a working repair.
 
 A person's session can take the assistant seat. It cannot approve a
 decision reserved to the person. The sprint manager accepts after review
-by a different vendor, even with no assistant session.
+by a different vendor, even with no assistant session. The owner may waive
+that review for a story whose outcome is a fact (a test result, a ruling):
+an operator directive on the sprint card with the rule `no-review:STORY`
+(or `no-review:*`) lets the manager accept, and the acceptance names the
+directive. A blanket pre-approval waives no review. A refused acceptance
+names both commands: the review request and the waiver.
 
 Whoever assigns work watches it. The steward acts on measured stalls,
 including an expired sprint box without an extension. Use the configured
-response interval. Preserve work before stopping anyone. The last eight
-assertions are the first iteration of the steward duty (Sprint 914 W2,
+response interval. Preserve work before stopping anyone. Assertions
+A-37 to A-44 are the first iteration of the steward duty (Sprint 914 W2,
 from Sprint 902 story 74c3aa3d3254). Each is mandatory.
 
 ## How assertions are judged
@@ -414,5 +419,13 @@ The steward registers the stalls duty and feeds it the manager and workers of th
 ```console
 $ session gotest ./internal/agentos TestStallSeatsFromRoster
 PASS TestStallSeatsFromRoster
+```
+exit: 0
+
+### A-45
+The owner's directive waives the review for the story it names, and nothing else does.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/weave TestSprintOwnerWaivesReview
+PASS TestSprintOwnerWaivesReview
 ```
 exit: 0
