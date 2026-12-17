@@ -16,13 +16,17 @@ Removal moves children to the removed role's parent. Reject an invalid
 change without saving it and give a working repair.
 
 A person's session can take the assistant seat. It cannot approve a
-decision reserved to the person. The sprint manager accepts after review
-by a different vendor, even with no assistant session. The owner may waive
-that review for a story whose outcome is a fact (a test result, a ruling):
-an operator directive on the sprint card with the rule `no-review:STORY`
-(or `no-review:*`) lets the manager accept, and the acceptance names the
-directive. A blanket pre-approval waives no review. A refused acceptance
-names both commands: the review request and the waiver.
+decision reserved to the person. The sprint manager accepts a story on its
+evidence, even with no assistant session. bashy provides the review as a
+tool and imposes it on nobody: a review by a different vendor is required
+only on a sprint that turns it on, with an operator directive carrying the
+rule `require:review` or with a named reviewer, and removing that directive
+turns it off. Where it is on, the owner may still waive it for a story
+whose outcome is a fact (a test result, a ruling): a directive with the
+rule `no-review:STORY` (or `no-review:*`) lets the manager accept, and the
+acceptance names the directive. A blanket pre-approval waives no review. A
+refused acceptance names the commands that resolve it: the review request,
+the waiver, and the directive to remove.
 
 Whoever assigns work watches it. The steward acts on measured stalls,
 including an expired sprint box without an extension. Use the configured
@@ -351,7 +355,7 @@ PASS TestChainReservedTagRequiresPersonAllowance
 exit: 0
 
 ### A-36
-A manager accepts with independent approval without needing an assistant.
+On a sprint that requires review, a manager accepts with independent approval without needing an assistant.
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/weave TestSprintIndependentApproval
 PASS TestSprintIndependentApproval
@@ -423,9 +427,25 @@ PASS TestStallSeatsFromRoster
 exit: 0
 
 ### A-45
-The owner's directive waives the review for the story it names, and nothing else does.
+On a sprint that requires review, the owner's directive waives it for the story it names, and nothing else does.
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/weave TestSprintOwnerWaivesReview
 PASS TestSprintOwnerWaivesReview
+```
+exit: 0
+
+### A-46
+With no review required on the sprint, a manager accepts a story on its evidence and no review is asked for.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/weave TestSprintAcceptReviewIsOptIn
+PASS TestSprintAcceptReviewIsOptIn
+```
+exit: 0
+
+### A-47
+With no prepared-story requirement on the sprint, an unprepared story is claimed without a refusal.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/weave TestSprintClaimTakesUnpreparedStoryByDefault
+PASS TestSprintClaimTakesUnpreparedStoryByDefault
 ```
 exit: 0
