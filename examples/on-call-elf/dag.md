@@ -88,9 +88,11 @@ fi
 ```
 
 ### openshell-src
-Clone the pinned OpenShell starter into `$ELF_HOME/src/openshell` when
-that directory is absent. The starter refuses an existing directory, so
-an existing clone is left alone.
+Fetch the pinned OpenShell revision into `$ELF_HOME/src/openshell` and copy
+the starter's `dag.md` to its root. The revision is read from the heading of
+`examples/dag/openshell/dag.md`, so the pin lives in one place. The fetch is
+by commit, which works with any Git from the last ten years; `starter.sh`
+needs `git clone --revision`, which Git before 2.49 does not have.
 Requires: preflight
 Effects: read, write, net, exec
 Timeout: 10m
@@ -98,23 +100,34 @@ Timeout: 10m
 ```bsh
 ELF_HOME="${ELF_HOME:-$HOME/.cache/bashy/on-call-elf}"
 ELF_HOME="${ELF_HOME/\$HOME/$HOME}"
-if [ -d "$ELF_HOME/src/openshell" ]; then
-  echo "openshell-src: $ELF_HOME/src/openshell already exists, leaving it alone"
-  exit 0
-fi
+src="$ELF_HOME/src/openshell"
 starter=""
-if [ -f examples/dag/starter.sh ]; then
-  starter=examples/dag/starter.sh
-elif [ -f ../dag/starter.sh ]; then
-  starter=../dag/starter.sh
+if [ -f examples/dag/openshell/dag.md ]; then
+  starter=examples/dag/openshell/dag.md
+elif [ -f ../dag/openshell/dag.md ]; then
+  starter=../dag/openshell/dag.md
 fi
 if [ -z "$starter" ]; then
-  echo "FAIL: cannot find examples/dag/starter.sh from this directory; fix: run from the repository root: bashy dag -f examples/on-call-elf/dag.md openshell-src" >&2
+  echo "FAIL: cannot find examples/dag/openshell/dag.md from this directory; fix: run from the repository root: bashy dag -f examples/on-call-elf/dag.md openshell-src" >&2
   exit 1
 fi
-mkdir -p "$ELF_HOME/src" || { echo "FAIL: cannot create $ELF_HOME/src; fix: check the directory is writable: ls -ld \"$ELF_HOME\"" >&2; exit 1; }
-sh "$starter" openshell "$ELF_HOME/src/openshell" || { echo "FAIL: the pinned OpenShell clone failed; fix: check network and Git, then re-run: sh examples/dag/starter.sh openshell \"$ELF_HOME/src/openshell\"" >&2; exit 1; }
-echo "openshell-src: cloned the pinned OpenShell into $ELF_HOME/src/openshell"
+pin=$(sed -n 's|^# .*[(]https://github.com/\([A-Za-z0-9_./-]*\)/tree/\([0-9a-f]\{40\}\)[)]$|\1 \2|p' "$starter")
+repo=${pin% *}
+rev=${pin##* }
+if [ -z "$repo" ] || [ "${#rev}" -ne 40 ]; then
+  echo "FAIL: $starter has no pinned source heading; fix: restore it: git checkout -- examples/dag/openshell/dag.md" >&2
+  exit 1
+fi
+if [ -f "$src/dag.md" ] && [ "$(git -C "$src" rev-parse HEAD 2>/dev/null)" = "$rev" ]; then
+  echo "openshell-src: $src is already at $rev"
+  exit 0
+fi
+mkdir -p "$src" || { echo "FAIL: cannot create $src; fix: check the directory is writable: ls -ld \"$ELF_HOME\"" >&2; exit 1; }
+[ -d "$src/.git" ] || git -C "$src" init -q || { echo "FAIL: git init failed in $src; fix: check Git works: git --version" >&2; exit 1; }
+git -C "$src" fetch -q --depth 1 "https://github.com/$repo.git" "$rev" || { echo "FAIL: fetching $rev from github.com/$repo failed; fix: check the network, then re-run: bashy dag -f examples/on-call-elf/dag.md openshell-src" >&2; exit 1; }
+git -C "$src" checkout -q --detach FETCH_HEAD || { echo "FAIL: checking out $rev failed in $src; fix: remove the partial clone and re-run: rm -rf \"$src\"; bashy dag -f examples/on-call-elf/dag.md openshell-src" >&2; exit 1; }
+cp "$starter" "$src/dag.md" || { echo "FAIL: cannot copy $starter into $src; fix: check the directory is writable: ls -ld \"$src\"" >&2; exit 1; }
+echo "openshell-src: github.com/$repo at $rev is in $src"
 ```
 
 ### openshell
