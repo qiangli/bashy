@@ -201,8 +201,10 @@ if [ -f "$ELF_HOME/run/site.pid" ]; then
   fi
   rm -f "$ELF_HOME/run/site.pid"
 fi
-setsid nohup "$ELF_HOME/bin/elf-site" site serve --addr 0.0.0.0:8930 --token-file "$ELF_HOME/site.token" > "$ELF_HOME/run/site.log" 2>&1 < /dev/null &
-echo $! > "$ELF_HOME/run/site.pid"
+# setsid may fork, so $! is not the service. The service records its own
+# process id and then replaces the recording shell.
+setsid nohup sh -c 'echo $$ > "$0"; exec "$@"' "$ELF_HOME/run/site.pid" "$ELF_HOME/bin/elf-site" site serve --addr 0.0.0.0:8930 --token-file "$ELF_HOME/site.token" > "$ELF_HOME/run/site.log" 2>&1 < /dev/null &
+i=0; until [ -s "$ELF_HOME/run/site.pid" ] || [ $i -ge 50 ]; do i=$((i + 1)); sleep 0.1; done
 echo "site: started pid $(cat "$ELF_HOME/run/site.pid"), log is $ELF_HOME/run/site.log"
 i=0
 while [ $i -lt 30 ]; do
@@ -246,8 +248,10 @@ if [ -f "$ELF_HOME/run/podman.pid" ]; then
   rm -f "$ELF_HOME/run/podman.pid"
 fi
 rm -f "$ELF_HOME/run/podman.sock"
-setsid nohup "$BASHY" podman --root "$ELF_HOME/containers" --runroot "$ELF_HOME/run/containers" system service --time=0 "unix://$ELF_HOME/run/podman.sock" > "$ELF_HOME/run/podman.log" 2>&1 < /dev/null &
-echo $! > "$ELF_HOME/run/podman.pid"
+# setsid may fork, so $! is not the service. The service records its own
+# process id and then replaces the recording shell.
+setsid nohup sh -c 'echo $$ > "$0"; exec "$@"' "$ELF_HOME/run/podman.pid" "$BASHY" podman --root "$ELF_HOME/containers" --runroot "$ELF_HOME/run/containers" system service --time=0 "unix://$ELF_HOME/run/podman.sock" > "$ELF_HOME/run/podman.log" 2>&1 < /dev/null &
+i=0; until [ -s "$ELF_HOME/run/podman.pid" ] || [ $i -ge 50 ]; do i=$((i + 1)); sleep 0.1; done
 echo "podman: started service pid $(cat "$ELF_HOME/run/podman.pid"), log is $ELF_HOME/run/podman.log"
 i=0
 while [ $i -lt 30 ]; do
@@ -311,8 +315,10 @@ if [ -f "$ELF_HOME/run/gateway.pid" ]; then
   fi
   rm -f "$ELF_HOME/run/gateway.pid"
 fi
-setsid nohup "$ELF_HOME/bin/openshell-gateway" --config "$ELF_HOME/gateway.toml" --db-url "sqlite:$ELF_HOME/gateway.db?mode=rwc" > "$ELF_HOME/run/gateway.log" 2>&1 < /dev/null &
-echo $! > "$ELF_HOME/run/gateway.pid"
+# setsid may fork, so $! is not the service. The service records its own
+# process id and then replaces the recording shell.
+setsid nohup sh -c 'echo $$ > "$0"; exec "$@"' "$ELF_HOME/run/gateway.pid" "$ELF_HOME/bin/openshell-gateway" --config "$ELF_HOME/gateway.toml" --db-url "sqlite:$ELF_HOME/gateway.db?mode=rwc" > "$ELF_HOME/run/gateway.log" 2>&1 < /dev/null &
+i=0; until [ -s "$ELF_HOME/run/gateway.pid" ] || [ $i -ge 50 ]; do i=$((i + 1)); sleep 0.1; done
 echo "gateway: started pid $(cat "$ELF_HOME/run/gateway.pid"), log is $ELF_HOME/run/gateway.log"
 i=0
 while [ $i -lt 30 ]; do
@@ -1210,7 +1216,11 @@ seen '^after-example '
 # The undo: the previous list, the previous policy, the same sandbox.
 sh "$elf_dir/watch.sh" undo >/dev/null || stop "cannot put the previous watch list back"
 gen "$run/shaping-undo.yaml" || stop "cannot generate the policy from the previous list"
-load "$run/shaping-undo.yaml"
+# Submit without --wait: once the block is back the sandbox reports it and
+# ends, and a wait on a sandbox that has ended fails. Its report is the proof.
+"$openshell" policy set --policy "$run/shaping-undo.yaml" elf-shaping > "$run/shaping-set.err" 2>&1 ||
+  stop "the gateway did not accept $run/shaping-undo.yaml: $(tail -n 3 "$run/shaping-set.err" | tr '\n' ' ')"
+seen '^undo '
 wait "$sandbox"; status=$?
 out=$(cat "$run/shaping.out")
 printf '%s\n' "$out" | grep -E '^(before|after|undo)' || :
