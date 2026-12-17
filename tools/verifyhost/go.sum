@@ -250,12 +250,12 @@ github.com/prometheus/procfs v0.20.1 h1:XwbrGOIplXW/AU3YhIhLODXMJYyC1isLFfYCsTEy
 github.com/prometheus/procfs v0.20.1/go.mod h1:o9EMBZGRyvDrSPH1RqdxhojkuXstoe4UlK79eF5TGGo=
 github.com/prometheus/statsd_exporter v0.29.0 h1:2iaiBLpAg/WcdW4nF0UTQfjCE2DXD+1NVnCM1ulPKd8=
 github.com/prometheus/statsd_exporter v0.29.0/go.mod h1:3t+fT5ESGc0KBUfadCp43KOnVPFmbAF4c58Osotz3Zk=
-github.com/qiangli/bash v0.0.0-20261214201957-891ac1150d22 h1:Wlj4ikS6lm944gsWBqqyzdVCWrdYUZVmayh8hEyyLbo=
-github.com/qiangli/bash v0.0.0-20261214201957-891ac1150d22/go.mod h1:wUD3xASzFyV1W23eTu18dZgQv+P8neWbii4zmCvI0hI=
+github.com/qiangli/bash v0.0.0-20261217075339-b686ced08e3e h1:qOsJpvr/9eKLJRSzhOEeXS+6MhZqWLrCq/iKmpFPk5g=
+github.com/qiangli/bash v0.0.0-20261217075339-b686ced08e3e/go.mod h1:wUD3xASzFyV1W23eTu18dZgQv+P8neWbii4zmCvI0hI=
 github.com/qiangli/bonsai v0.0.0-20261123172747-32d78887eb27 h1:4UJW3ptFwsnBqdW3HMLPwlAoufVUeAQafb326olDXt4=
 github.com/qiangli/bonsai v0.0.0-20261123172747-32d78887eb27/go.mod h1:2j+PlaUVQ2sMH7s+RrtS3M/0Sq1nnV0qLk6QuEPgoFg=
-github.com/qiangli/coreutils v0.0.0-20261217055618-ca2f559766cf h1:B8w0BsSfGoHBlNamIUMFOAmmYU4jaZluckEozeONdsQ=
-github.com/qiangli/coreutils v0.0.0-20261217055618-ca2f559766cf/go.mod h1:gXxRtCYEdVM/KCvMi7joPzaKO3A+kLhGc7mn8TnHc80=
+github.com/qiangli/coreutils v0.0.0-20261217083259-697871a54b90 h1:CJIKx2CnzULWker/eQEdJgmTsqrpWNN2Mz6fKd+S/AU=
+github.com/qiangli/coreutils v0.0.0-20261217083259-697871a54b90/go.mod h1:zClzVe1fDdVhvZl9od7ivhMKiCFI9lVLIJwYTx9GqKY=
 github.com/qiangli/gfy v0.0.0-20261121101804-aab4f6fad5be h1:Xv6MbE4Ru3aN638bTQVkrSyp1/g5M7wozvA0rPTmoC8=
 github.com/qiangli/gfy v0.0.0-20261121101804-aab4f6fad5be/go.mod h1:bvO9bEum6k8qJAZBqp8PVO4p3fqcvaK+54PUSMlz2yg=
 github.com/qiangli/yoke v0.0.0-20261214070943-c74e50dcc7ce h1:tn2B1gjg8WPURcG3MCU+VJn1CrQrzukrcXwfmMc8aP0=

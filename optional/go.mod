@@ -52,8 +52,8 @@ require (
 	github.com/pjbgf/sha1cd v0.7.0 // indirect
 	github.com/power-devops/perfstat v0.0.0-20240221224432-82ca36839d55 // indirect
 	github.com/qiangli/gfy v0.0.0-20261121101804-aab4f6fad5be // indirect
-	github.com/qiangli/yoke/pkg/core v0.0.0-20261217081630-bdb9cb20c75a // indirect
-	github.com/qiangli/yoke/pkg/provider v0.0.0-20261217081630-bdb9cb20c75a // indirect
+	github.com/qiangli/yoke/pkg/core v0.0.0-20261217083345-a64c42687982 // indirect
+	github.com/qiangli/yoke/pkg/provider v0.0.0-20261217083345-a64c42687982 // indirect
 	github.com/richardlehane/mscfb v1.0.8 // indirect
 	github.com/richardlehane/msoleps v1.0.6 // indirect
 	github.com/robfig/cron/v3 v3.0.1 // indirect
@@ -114,7 +114,7 @@ require (
 
 // Dependency replaces are not transitive: keep the embedded awk on the same
 // immutable POSIX formatter and ERE-backend fork pinned by coreutils.
-replace github.com/benhoyt/goawk => github.com/qiangli/coreutils/third_party/goawk v0.0.0-20261217055618-ca2f559766cf
+replace github.com/benhoyt/goawk => github.com/qiangli/coreutils/third_party/goawk v0.0.0-20261217083259-697871a54b90
 
 replace github.com/jaegertracing/jaeger => github.com/qiangli/jaeger v0.0.0-20260426223533-5aaa7eb1f040
 
@@ -159,27 +159,27 @@ replace github.com/ugorji/go v1.1.4 => github.com/ugorji/go v1.2.14
 
 // S488: cross-module replacements are not inherited from yoke or Outpost.
 // Keep the shipped engine, file manager, and mesh on their permissive forks.
-replace github.com/go-git/go-billy/v5 => github.com/qiangli/yoke/external/go-billy v0.0.0-20261217081630-bdb9cb20c75a
+replace github.com/go-git/go-billy/v5 => github.com/qiangli/yoke/external/go-billy v0.0.0-20261217083345-a64c42687982
 
-replace github.com/hashicorp/go-multierror => github.com/qiangli/yoke/external/multierror v0.0.0-20261217081630-bdb9cb20c75a
+replace github.com/hashicorp/go-multierror => github.com/qiangli/yoke/external/multierror v0.0.0-20261217083345-a64c42687982
 
-replace github.com/hashicorp/errwrap => github.com/qiangli/yoke/external/errwrap v0.0.0-20261217081630-bdb9cb20c75a
+replace github.com/hashicorp/errwrap => github.com/qiangli/yoke/external/errwrap v0.0.0-20261217083345-a64c42687982
 
 replace github.com/hashicorp/yamux => github.com/qiangli/yamux v0.1.0
 
 replace github.com/libp2p/go-yamux/v5 => github.com/qiangli/yamux/v5 v5.0.1-0.20261121101804-2fc3d8a5d2f2
 
-replace github.com/cyphar/filepath-securejoin => github.com/qiangli/yoke/external/securejoin v0.0.0-20261217081630-bdb9cb20c75a
+replace github.com/cyphar/filepath-securejoin => github.com/qiangli/yoke/external/securejoin v0.0.0-20261217083345-a64c42687982
 
 // S407.6: all shell, utility, and background-job routes link the lazy MIT
 // fork so TUI-only width tables are built only when a width is queried.
-replace github.com/mattn/go-runewidth => github.com/qiangli/yoke/external/runewidth v0.0.0-20261217081630-bdb9cb20c75a
+replace github.com/mattn/go-runewidth => github.com/qiangli/yoke/external/runewidth v0.0.0-20261217083345-a64c42687982
 
 require (
-	github.com/qiangli/bash v0.0.0-20261214201957-891ac1150d22
+	github.com/qiangli/bash v0.0.0-20261217075339-b686ced08e3e
 	github.com/qiangli/bashy/custom v0.0.0-00010101000000-000000000000
-	github.com/qiangli/coreutils v0.0.0-20261217055618-ca2f559766cf
-	github.com/qiangli/yoke v0.0.0-20261217081630-bdb9cb20c75a
+	github.com/qiangli/coreutils v0.0.0-20261217083259-697871a54b90
+	github.com/qiangli/yoke v0.0.0-20261217083345-a64c42687982
 	github.com/spf13/cobra v1.10.2
 	github.com/spf13/pflag v1.0.10
 )
@@ -194,4 +194,4 @@ replace github.com/qiangli/bashy/custom => ../custom
 
 // yoke requires yoke/pkg/oci at the zero version through a local replace,
 // which does not reach consumers; pin it like the other yoke modules.
-replace github.com/qiangli/yoke/pkg/oci => github.com/qiangli/yoke/pkg/oci v0.0.0-20261217081630-bdb9cb20c75a
+replace github.com/qiangli/yoke/pkg/oci => github.com/qiangli/yoke/pkg/oci v0.0.0-20261217083345-a64c42687982

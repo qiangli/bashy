@@ -34,8 +34,8 @@ require (
 	github.com/opencontainers/image-spec v1.1.1 // indirect
 	github.com/pjbgf/sha1cd v0.7.0 // indirect
 	github.com/power-devops/perfstat v0.0.0-20240221224432-82ca36839d55 // indirect
-	github.com/qiangli/bash v0.0.0-20261214201957-891ac1150d22 // indirect
-	github.com/qiangli/coreutils v0.0.0-20261217055618-ca2f559766cf // indirect
+	github.com/qiangli/bash v0.0.0-20261217075339-b686ced08e3e // indirect
+	github.com/qiangli/coreutils v0.0.0-20261217083259-697871a54b90 // indirect
 	github.com/qiangli/yoke/pkg/core v0.0.0-20261214070943-c74e50dcc7ce // indirect
 	github.com/qiangli/yoke/pkg/llmgw v0.0.0-20261214070943-c74e50dcc7ce // indirect
 	github.com/qiangli/yoke/pkg/provider v0.0.0-20261214070943-c74e50dcc7ce // indirect
