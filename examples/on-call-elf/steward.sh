@@ -6,6 +6,10 @@ case $ELF_HOME in
   '$HOME/'*) ELF_HOME=$HOME/${ELF_HOME#*/} ;;
 esac
 export OPENSHELL_GATEWAY_ENDPOINT=http://127.0.0.1:17670 NO_COLOR=1
+# OpenShell connects to the sandbox through a helper that it runs with $SHELL.
+# A launcher such as bashy chat sets SHELL to bashy, and the connection then
+# fails with exit 255 and no message. A POSIX sh always works.
+export SHELL=/bin/sh
 dag='bashy dag -f examples/on-call-elf/dag.md'
 mode=$1
 shift
@@ -101,13 +105,13 @@ fi
 status=0
 out=$("$openshell" sandbox create --name "$name" --from localhost/elf-steward:1 \
   --policy "$policy" --provider glm --no-keep --no-tty -- \
-  sh -c "$script" sh "$config" "$@" 2>/dev/null) || status=$?
+  sh -c "$script" sh "$config" "$@" 2>"$ELF_HOME/steward-$mode.err") || status=$?
 printf '%s\n' "$out" | grep -E '^(ANSWER( [12])?|AUDIT): ' || :
 if [ "$mode" = ask ]; then
   [ "$status" -eq 0 ] &&
     printf '%s\n' "$out" | grep -q '^ANSWER: .' &&
     printf '%s\n' "$out" | grep -q '^AUDIT: .*chain intact' ||
-    die "the sandbox did not produce an answer and intact audit chain (exit $status)" "$retry"
+    die "the sandbox did not produce an answer and intact audit chain (exit $status); OpenShell's messages are in $ELF_HOME/steward-$mode.err" "$retry"
   exit 0
 fi
 

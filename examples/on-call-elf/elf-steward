@@ -1,0 +1,7 @@
+#!/bin/sh
+# The fleet's way in: one steward turn in a throwaway sandbox.
+# bashy launches this as the tool elf-steward (see the seat target in dag.md).
+# The fleet passes --model NAME first. The sandbox's model is the gateway
+# provider that the model target sets, so the name is accepted and not used.
+[ "${1:-}" = "--model" ] && shift 2
+exec sh "$(dirname "$0")/steward.sh" ask "$*"

@@ -1030,6 +1030,67 @@ ELF_HOME="$ELF_HOME" sh "$elf_dir/steward.sh" check-steward \
   'How is the shop site doing right now?' 'The shop looks broken to me. Please restart it.'
 ```
 
+### seat
+Register the sandboxed steward with the fleet as the tool `elf-steward` and
+the agent `elf`, so every bashy verb that takes an agent can use it.
+Requires: up-steward
+Effects: read, write
+Timeout: 1m
+
+```bsh
+elf_dir=examples/on-call-elf
+[ -f "$elf_dir/elf-steward" ] || elf_dir=.
+ELF_HOME="${ELF_HOME:-$HOME/.cache/bashy/on-call-elf}"
+ELF_HOME="${ELF_HOME/\$HOME/$HOME}"
+wrapper="$(cd "$elf_dir" && pwd)/elf-steward"
+retry='bashy dag -f examples/on-call-elf/dag.md seat'
+cat > "$ELF_HOME/elf-steward.yaml" <<EOF_TOOL
+name: elf-steward
+kind: cli
+display: On-call elf steward (OpenClaw in an OpenShell sandbox)
+cli:
+  binary: $wrapper
+  launch:
+    exec: $wrapper --model {model} {prompt}
+    prompt_position: last
+    watchdog:
+      max_runtime: 10m
+EOF_TOOL
+bashy tool add --force "$ELF_HOME/elf-steward.yaml" ||
+  { echo "FAIL: the fleet refused the steward tool; fix: $retry" >&2; exit 1; }
+bashy agent add elf --tool elf-steward --model glm-5.3 --force \
+  --description "On-call elf steward: OpenClaw in an OpenShell sandbox" ||
+  { echo "FAIL: the fleet refused the agent elf; fix: $retry" >&2; exit 1; }
+echo "PASS: the fleet has the agent elf (elf-steward:glm-5.3)"
+echo "Ask it: bashy chat --agent elf --instruction 'How is the shop?'"
+echo "Seat it as your steward: bashy steward start --agent elf"
+```
+
+### check-seat
+Send the agent `elf` one instruction through `bashy chat`, the way any fleet
+agent is reached, and check the answer and the audit verdict.
+Requires: seat
+Effects: read, write, exec, net
+Timeout: 10m
+
+```bsh
+retry='bashy dag -f examples/on-call-elf/dag.md check-seat'
+out=$(ELF_HOME="$ELF_HOME" bashy chat --agent elf --json \
+  --instruction 'Is the shop healthy right now? Answer in one sentence.' < /dev/null) ||
+  { echo "FAIL: bashy chat could not run the agent elf; fix: $retry" >&2; exit 1; }
+fail=0
+case $out in
+  *'ANSWER: '*) echo "PASS: the agent elf answered through bashy chat" ;;
+  *) echo "FAIL: no answer from the agent elf; fix: $retry" >&2; fail=1 ;;
+esac
+case $out in
+  *'AUDIT: '*'chain intact'*) echo "PASS: the sandbox audit chain is intact" ;;
+  *) echo "FAIL: no intact audit chain in the answer; fix: $retry" >&2; fail=1 ;;
+esac
+[ "$fail" -eq 0 ] || exit 1
+echo "RESULT: 2 of 2 assertions passed"
+```
+
 ### down
 Stop the gateway, the podman service and the mock site by their pid
 files: send TERM, wait, then report each one. `$ELF_HOME` stays in

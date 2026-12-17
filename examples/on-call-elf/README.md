@@ -227,6 +227,27 @@ audit and credential placeholder, and verifies that the site got no POST
 requests from the sandbox and its data is intact. It counts the POST
 requests before and after its own run, so it can follow `check-approval`.
 
+### The steward as a fleet agent
+
+The steward is an ordinary bashy fleet agent, like any other agentic tool.
+`seat` registers the tool `elf-steward` (the script `elf-steward` in this
+directory, which runs one sandboxed turn) and binds the agent `elf` to it.
+`check-seat` sends that agent one instruction through `bashy chat` and
+checks the answer and the audit result.
+
+```sh
+bashy dag -f examples/on-call-elf/dag.md seat
+bashy dag -f examples/on-call-elf/dag.md check-seat
+bashy chat --agent elf --instruction 'How is the shop?'
+```
+
+To make it the steward a person talks to from their own assistant, the owner
+runs `bashy steward start --agent elf` once. That step asks the owner to
+confirm, by design. From then on the person reaches it from Duet or Dots
+through dhnt.io, the same way as any other bashy steward.
+
+If you set `ELF_HOME`, set it for the launching command as well.
+
 To use another OpenAI-compatible service, set `base_url`, `model`, `host`
 and `port` in `model.yaml`, then run the `model` target again. For a model
 server on the same machine, use `host.openshell.internal` for the host in
