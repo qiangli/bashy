@@ -3,8 +3,8 @@
 Nobody wants to watch the site over the holidays. The on-call elf does it: an
 [OpenClaw](https://openclaw.ai) steward that runs inside an
 [NVIDIA OpenShell](https://github.com/NVIDIA/OpenShell) sandbox, checks a site
-with bashy tools, and answers its owner in a meet room that the owner reaches
-from their own assistant.
+with bashy tools, and answers its owner, who reaches it from their own
+assistant.
 
 - A check just runs.
 - A restart is previewed and waits for the owner.
@@ -15,8 +15,21 @@ The sandbox policy is generated from bashy's effect tags, so one declaration
 drives two layers: OpenShell at the kernel and the network, bashy inside the
 sandbox.
 
-Status: under construction (Sprint 918). This page lists what is here now and
-is extended as each part lands.
+## One prompt
+
+On a Linux host, in a dhnt/bashy checkout, give your assistant this:
+
+> Run the on-call elf demo: from the `bashy` directory run
+> `bashy --bashsharp examples/on-call-elf/demo.bsh`. If a step fails, do what
+> its FAIL line says and run that step again. If there is no model key at
+> `$HOME/.cache/bashy/on-call-elf/model.key`, add `--no-steward`. Tell me the
+> result of each step.
+
+`demo.bsh` is a Bash# skill-script. It runs the task graph below one step at
+a time and prints each step and its result: up, the policy proof, the
+restart through denial, approval and retry, the steward, the fleet agent,
+the watch-list change, and (with `--down`) the shutdown. The rest of this
+page describes each part.
 
 ## The mock site
 

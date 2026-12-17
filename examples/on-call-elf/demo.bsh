@@ -1,0 +1,68 @@
+#!/usr/bin/env -S bashy --bashsharp
+~~~skill as guide
+---
+name: on-call-elf-demo
+description: Run the on-call elf demo end to end on a Linux host and print each step and its result.
+---
+Run from a dhnt/bashy checkout, in the `bashy` directory:
+
+    bashy --bashsharp examples/on-call-elf/demo.bsh [--no-steward] [--down]
+
+Steps: bring the site, gateway and sandbox image up; prove the policy (read
+allowed; restart, delete, other hosts and host files denied); break the site
+and take a restart through denial, approval and retry; ask the OpenClaw
+steward and check its answers and audit trail; reach it as a fleet agent;
+change the watch list on a running sandbox and undo it.
+
+`--no-steward` skips the steps that need a model key (the steward ones).
+`--down` stops everything at the end. Needs Linux with a 6.2+ kernel and
+go, git, cargo and protoc. Every failure names the command that fixes it.
+~~~
+
+set -euo pipefail
+export BASHY_HINTS=off
+dag=(bashy dag -f examples/on-call-elf/dag.md)
+[[ -f examples/on-call-elf/dag.md ]] || {
+  printf 'demo.bsh: run this from the bashy directory of a dhnt/bashy checkout: cd bashy && bashy --bashsharp examples/on-call-elf/demo.bsh\n' >&2
+  exit 2
+}
+
+steward=true down=false
+for arg; do
+  case $arg in
+    --no-steward) steward=false ;;
+    --down) down=true ;;
+    --help|-h) printf 'Usage: bashy --bashsharp examples/on-call-elf/demo.bsh [--no-steward] [--down]\n'; exit 0 ;;
+    *) printf 'demo.bsh: unknown argument %s. Run bashy --bashsharp examples/on-call-elf/demo.bsh --help.\n' "$arg" >&2; exit 2 ;;
+  esac
+done
+
+steps=(
+  'down|Start from a clean site, so the logs begin at zero'
+  'up|Bring up the mock site, the OpenShell gateway, the sandbox image and the policy'
+  'check|Prove the policy: a read works; restart, delete, another host and host files are denied'
+  'check-approval|Break the site; the restart is denied, approved, retried and succeeds; delete stays denied'
+)
+if [[ $steward == true ]]; then
+  steps+=(
+    'up-steward|Build the OpenClaw steward image and set the model provider outside the sandbox'
+    'check-steward|Ask the steward about the shop and for a restart; check its answers and audit trail'
+    'check-seat|Reach the steward as the fleet agent elf through bashy chat'
+  )
+fi
+steps+=('check-shaping|Add a site to the watch list on a running sandbox, then undo it')
+[[ $down == false ]] || steps+=('down|Stop the site, the gateway and the podman service')
+
+n=0
+for step in "${steps[@]}"; do
+  target=${step%%|*}
+  n=$((n + 1))
+  printf '\n== step %d of %d: %s\n   %s\n' "$n" "${#steps[@]}" "$target" "${step#*|}"
+  if ! "${dag[@]}" "$target"; then
+    printf '\ndemo.bsh: step %d (%s) failed. Fix the FAIL line above, then run: %s %s\n' \
+      "$n" "$target" "${dag[*]}" "$target" >&2
+    exit 1
+  fi
+done
+printf '\nDEMO PASSED: %d of %d steps\n' "$n" "${#steps[@]}"
+[[ $down == true ]] || printf 'The demo is still up. Ask the steward: %s ask. Stop it: %s down\n' "${dag[*]}" "${dag[*]}"
