@@ -177,3 +177,21 @@ For an official application, use the [Certification Guide](https://posix.opengro
 ## Public/private boundary
 
 This page contains public application links and scrubbed operational guidance. Keep signed applications, personal contact details, credentials, infrastructure identifiers, licensed source, raw journals and restricted correspondence in the authorized private store. Publish only material your agreement and applicable written consent permit.
+
+## Executable form (added 2026-12-17)
+
+The steps of this page for a targeted run exist as one Bash# skill-script in
+the private licensed harness, `posix-profile-d.bsh`, with the harness's own
+`DAG.md` targets. From a bashy or bash checkout, `bashy dag
+test-posix-profile-d` (with `VSC_PCTS_HARNESS_DIR` set) prints its sequence.
+Use it instead of assembling the drivers by hand.
+
+- Profile D (this page) is the pure-Go product and the certification scope.
+  The shell-only regression is Profile B: `bashy dag test-posix-shell`, and
+  `posix-profile-b.bsh` in the harness. A Profile B result is never evidence
+  for a utility.
+- The repeatable result of a run is its sorted table of test set, test
+  purpose and result code, with one checksum (`results` in either
+  skill-script). Two runs of one candidate must give the same checksum.
+  Journals are not byte-identical between runs: they carry times, process
+  ids and the host name.

@@ -2104,6 +2104,33 @@ BASH53_BASHPP=1 BASH53_GATE=1 BASH53_OCI="${BASH53_OCI:-$BASHY_EXE podman}" \
   scripts/test-bash-container.sh
 ```
 
+### test-posix-profile-d
+Print the procedure for the licensed POSIX run of the pure-Go product
+(Profile D: this shell plus the pure-Go utilities, with no GNU or host utility
+supplying anything). Profile D is the certification scope and the only
+licensed run whose results say anything about a utility. `test-posix-shell`
+below is the shell-only regression (Profile B: 1 set, 493 test purposes, GNU
+and host utilities around the shell) and is a different test; a result from
+it is never evidence for a utility.
+
+The executable procedure is a Bash# skill-script in the private licensed
+harness (`posix-profile-d.bsh`, with the harness's own `DAG.md` targets); this
+target prints its sequence, from sealed candidate bundle to retired host and
+the result table whose checksum two runs of one candidate must share. The
+public background is the kb page `full-profile-d-posix-runbook`.
+Effects: exec, read
+
+```bash
+set -eu
+: "${VSC_PCTS_HARNESS_DIR:?set VSC_PCTS_HARNESS_DIR to the licensed harness checkout}"
+s="$VSC_PCTS_HARNESS_DIR/posix-profile-d.bsh"
+if [ ! -x "$s" ]; then
+  echo "test-posix-profile-d: $s is missing; update the licensed harness checkout (git pull there), then run this target again" >&2
+  exit 1
+fi
+exec "$s" --skill
+```
+
 ### test-posix-shell
 Run the licensed POSIX Profile B **shell-only** release gate, explicitly and
 only from a clean, pushed Bashy checkout at the supervisor-approved commit.
