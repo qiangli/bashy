@@ -102,6 +102,25 @@ func stewardSupervise(ctx context.Context, w io.Writer) int {
 
 func superviseTick(ctx context.Context, home string, d superviseDeps) error {
 	if !state.AutoEnabled(home) {
+		if d.board == nil {
+			return nil
+		}
+		items, err := d.board(ctx)
+		if err != nil {
+			return err
+		}
+		for _, item := range items {
+			if !item.ready {
+				continue
+			}
+			subject := "supervise " + item.Item
+			if item.Sprint != 0 {
+				subject = fmt.Sprintf("supervise sprint %d", item.Sprint)
+			}
+			if err := proposeDispatch(home, subject, autoOffReason); err != nil {
+				return err
+			}
+		}
 		return nil
 	}
 	p, err := d.pool(ctx)

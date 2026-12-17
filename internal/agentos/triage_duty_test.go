@@ -20,6 +20,40 @@ func TestTriageDuty(t *testing.T) {
 	}
 }
 
+func TestTriageDutyProposesDispatchWhenAutoOff(t *testing.T) {
+	isolateIssueWorkflow(t)
+	for _, k := range []string{"BASHY_AGENT", "BASHY_AGENT_ID", "BASHY_INSTANCE", "WEAVE_AGENT", "BASHY_PRINCIPAL", "BASHY_AGENTIC", "BASHY_SPRINT"} {
+		t.Setenv(k, "")
+	}
+	t.Setenv("USER", "owner")
+	home := os.Getenv("BASHY_HOME")
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	st := todo.RepoStore(t.TempDir())
+	ctx := t.Context()
+	if _, err := issue.File(ctx, st, issue.Issue{Text: "queued finding", Kind: issue.KindBug, Source: "cli", Reporter: "worker"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := state.SetAuto(home, false); err != nil {
+		t.Fatal(err)
+	}
+	leased := false
+	open := func(context.Context) (*agentpool.Pool, error) { leased = true; return sandboxPool(t), nil }
+	if err := triageTick(ctx, home, open, nil); err != nil {
+		t.Fatal(err)
+	}
+	if leased {
+		t.Fatal("triage leased an agent while automation is off")
+	}
+	proposals, err := state.Proposals()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(proposals) != 1 || proposals[0].Action != "dispatch" || proposals[0].Subject != "triage of 1 queued findings" {
+		t.Fatalf("proposals = %+v", proposals)
+	}
+}
+
 func TestTriageTick(t *testing.T) {
 	isolateIssueWorkflow(t)
 	for _, k := range []string{"BASHY_AGENT", "BASHY_AGENT_ID", "BASHY_INSTANCE", "WEAVE_AGENT", "BASHY_PRINCIPAL", "BASHY_AGENTIC", "BASHY_SPRINT"} {

@@ -137,11 +137,13 @@ func genieCommand(r execlog.Record) genieSignal {
 }
 
 func genieTick(ctx context.Context, home, principal string, now time.Time, d genieDeps) error {
-	if !state.AutoEnabled(home) || principal == "" {
+	if principal == "" {
 		return nil
 	}
-	if err := d.retire(ctx, home, principal, now); err != nil {
-		return err
+	if state.AutoEnabled(home) {
+		if err := d.retire(ctx, home, principal, now); err != nil {
+			return err
+		}
 	}
 	log, err := state.ReadAutoLog(home)
 	if err != nil {
@@ -195,6 +197,14 @@ func genieTick(ctx context.Context, home, principal string, now time.Time, d gen
 		scores[app], best[app] = n+weight, signal
 	}
 	if len(apps) == 0 {
+		return nil
+	}
+	if !state.AutoEnabled(home) {
+		for _, app := range apps {
+			if err := proposeDispatch(home, "genie wish for "+app, autoOffReason); err != nil {
+				return err
+			}
+		}
 		return nil
 	}
 	allowed, err := d.budget(ctx, now, apps)

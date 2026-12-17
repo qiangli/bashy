@@ -67,6 +67,35 @@ func TestSuperviseTickRefusesUnattendedSeatWithoutYolo(t *testing.T) {
 		t.Fatalf("refusal must start no seat: %+v", seats)
 	}
 }
+func TestSuperviseDutyProposesDispatchWhenAutoOff(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("BASHY_HOME", home)
+	if err := state.SetAuto(home, false); err != nil {
+		t.Fatal(err)
+	}
+	b := &board.Board{Sprints: []board.Sprint{{ID: 12, UUID: "s12", Column: "backlog"}}}
+	p := sandboxPool(t)
+	steered := 0
+	d := superviseDeps{board: func(context.Context) ([]supervision, error) { return supervisionItems(b), nil }, policy: func() (func(string, bool) (bool, error), error) {
+		return func(string, bool) (bool, error) { return true, nil }, nil
+	}, pool: func(context.Context) (*agentpool.Pool, error) { return p, nil }, steer: func(string, string) error { steered++; return nil }}
+	if err := superviseTick(t.Context(), home, d); err != nil {
+		t.Fatal(err)
+	}
+	if steered != 0 {
+		t.Fatalf("supervise steered %d agents while automation is off", steered)
+	}
+	if seats, _ := p.Sessions(); len(seats) != 0 {
+		t.Fatalf("supervise leased seats while off: %+v", seats)
+	}
+	proposals, err := state.Proposals()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(proposals) != 1 || proposals[0].Action != "dispatch" || proposals[0].Subject != "supervise sprint 12" {
+		t.Fatalf("proposals = %+v", proposals)
+	}
+}
 func TestSuperviseTick(t *testing.T) {
 	home := t.TempDir()
 	if err := state.SetAuto(home, false); err != nil {

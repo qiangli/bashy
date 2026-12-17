@@ -107,6 +107,11 @@ func addShapeAutoCmd(parent *cobra.Command, o *shapeCLIOptions) {
 				return json.NewEncoder(out).Encode(result)
 			}
 			fmt.Fprintln(out, "unattended shaping:", state)
+			if spec.verb == "status" {
+				fmt.Fprintln(out, "shipped default is off")
+				fmt.Fprintln(out, "while it is off, the steward observes, records and proposes; it does not dispatch, reap, close or supersede")
+				fmt.Fprintln(out, "turn it on with: bashy shape auto on")
+			}
 			if armed {
 				fmt.Fprintln(out, "override armed for the next run:", pending)
 			}

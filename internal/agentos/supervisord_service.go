@@ -21,10 +21,13 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/qiangli/yoke/pkg/fleet"
+	"github.com/qiangli/yoke/pkg/issue"
 	"github.com/qiangli/yoke/pkg/room"
 	"github.com/qiangli/yoke/pkg/secrets"
 	"github.com/qiangli/yoke/pkg/service"
+	"github.com/qiangli/yoke/pkg/src"
 	"github.com/qiangli/yoke/pkg/telemetry"
+	"github.com/qiangli/yoke/pkg/todo"
 )
 
 const supervisordMonitorUsage = `usage: bashy supervisord [--pid1] [--until-done] [--only NAME] [--socket PATH] [--poll DUR]
@@ -133,7 +136,43 @@ func newServiceMonitor(r *reaper, logRoot string, log io.Writer) *monitor {
 	m.probe = func(ctx context.Context, u fleet.Service, p unitPolicy) (error, bool) { return runProbe(ctx, u, p, r) }
 	m.events = recordServiceEvent
 	m.notify = notifyServiceFailed
+	m.backlog = func(ev service.Event) error {
+		store, err := todo.UserStoreAt(src.Home(), "steward")
+		if err != nil {
+			return fmt.Errorf("service failure backlog: cannot open the steward store: %w; fix: check BASHY_HOME with bashy inspect context, then run bashy supervisord", err)
+		}
+		return fileServiceFailure(store, ev)
+	}
 	return m
+}
+
+// fileServiceFailure files one backlog item for a unit that transitioned to
+// failed. The signature is stable per unit, so a repeat failure counts on
+// the same item instead of piling up. Only the unit, the transition and the
+// supervisor's reason are recorded: no log contents, no environment, and
+// no path under a home directory.
+func fileServiceFailure(store *issue.Store, ev service.Event) error {
+	reason := scrubHomePaths(ev.Reason)
+	text := fmt.Sprintf("service %s transitioned to failed: %s", ev.Unit, reason)
+	if _, err := issue.File(context.Background(), store, issue.Issue{
+		Source: "service", Kind: "runtime", Text: text,
+		Signature: "service\x00" + ev.Unit,
+	}); err != nil {
+		return fmt.Errorf("service failure backlog: cannot file service %s failure: %w; fix: check the steward list with bashy todo list --user steward, then run bashy supervisord", ev.Unit, err)
+	}
+	return nil
+}
+
+func scrubHomePaths(s string) string {
+	for _, home := range []string{src.Home(), os.Getenv("BASHY_HOME"), serviceHome()} {
+		if home != "" {
+			s = strings.ReplaceAll(s, home, "[home]")
+		}
+	}
+	if h, err := os.UserHomeDir(); err == nil && h != "" {
+		s = strings.ReplaceAll(s, h, "[home]")
+	}
+	return s
 }
 
 // resolveUnitRuntime is what a provider gets besides the declaration: env

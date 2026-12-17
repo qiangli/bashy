@@ -105,6 +105,25 @@ func triageQueue() ([]triageItem, error) {
 	return queue, nil
 }
 
+// proposeDispatch records one dispatch proposal for work the steward would
+// have done with automation on. Propose dedups once per subject until it
+// changes. The proposal goes to the home the duty was given and, when that
+// differs, to the home state.Propose resolves from the environment, so
+// state.Proposals reads it back either way.
+func proposeDispatch(home, subject, reason string) error {
+	if err := state.ProposeAt(home, "dispatch", subject, reason); err != nil {
+		return err
+	}
+	if envHome, err := state.Home(); err == nil {
+		if abs, err := filepath.Abs(home); err != nil || abs != envHome {
+			return state.Propose("dispatch", subject, reason)
+		}
+	}
+	return nil
+}
+
+const autoOffReason = "automation is off; turn it on with bashy shape auto on"
+
 func stewardTriage(ctx context.Context, w io.Writer) int {
 	if err := triageTick(ctx, src.Home(), resources.OpenAgentPool, briefTriage); err != nil {
 		fmt.Fprintln(w, "steward triage:", err, "— inspect pending requests with bashy approve list")
@@ -114,12 +133,12 @@ func stewardTriage(ctx context.Context, w io.Writer) int {
 }
 
 func triageTick(ctx context.Context, home string, open func(context.Context) (*agentpool.Pool, error), brief func(context.Context, string, []triageItem) ([]triageResult, error)) (err error) {
-	if !state.AutoEnabled(home) {
-		return nil
-	}
 	q, err := triageQueue()
 	if err != nil || len(q) == 0 {
 		return err
+	}
+	if !state.AutoEnabled(home) {
+		return proposeDispatch(home, fmt.Sprintf("triage of %d queued findings", len(q)), autoOffReason)
 	}
 	p, err := open(ctx)
 	if err != nil {
