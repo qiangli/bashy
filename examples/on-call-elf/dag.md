@@ -929,7 +929,7 @@ EOF_PROFILE
 profiles=$("$openshell" profile list) ||
   die "the gateway could not list provider profiles" "$retry"
 if printf '%s\n' "$profiles" | grep -Eq '^[[:space:]│|]*glm([[:space:]│|]|$)'; then
-  "$openshell" profile update -f "$profile" ||
+  "$openshell" profile update -f "$profile" glm ||
     die "the gateway could not update the model profile" "$retry"
 else
   "$openshell" profile lint -f "$profile" ||
