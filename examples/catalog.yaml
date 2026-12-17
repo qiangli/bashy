@@ -90,6 +90,7 @@
   {"name": "Notepad", "path": "desk/notepad/README.md", "category": "documents", "aliases": ["text editor"], "description": "Edit text and Markdown locally or extract plain text from a PDF.", "verified": "Go tests", "pick": true},
   {"name": "Notes", "path": "notes/README.md", "category": "documents", "aliases": ["note taking"], "description": "Keep notes in a Linux web app."},
   {"name": "ntfy", "path": "comms/ntfy/README.md", "category": "messaging", "aliases": ["alerts"], "description": "Send push notifications through ntfy."},
+  {"name": "On-call elf", "path": "on-call-elf/README.md", "category": "monitoring", "aliases": ["site on-call", "holiday on-call"], "description": "Watch a site with an OpenClaw steward inside an NVIDIA OpenShell sandbox."},
   {"name": "Onboard", "path": "onboard/onboard.bsh", "category": "setup", "aliases": ["onboarding"], "description": "Pair and join a satellite in resumable steps."},
   {"name": "One-file shapeware", "path": "shapeware/one-file/README.md", "category": "shaping", "aliases": ["starter template"], "description": "Package a script and its executable specification in one file."},
   {"name": "Open Notebook", "path": "dag/open-notebook/dag.md", "category": "knowledge", "aliases": ["research notebook", "document briefing", "NotebookLM alternative"], "description": "Import a research notebook package for source-based briefings. The recipe does not launch the UI.", "license": "MIT", "verified": "build only", "starter": "open-notebook"},
