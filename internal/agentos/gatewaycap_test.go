@@ -87,6 +87,59 @@ func TestGatewayCommandEffects(t *testing.T) {
 	}
 }
 
+func TestGatewaySprintStartInstructionEffects(t *testing.T) {
+	for _, argv := range [][]string{
+		{"bashy", "sprint", "start", "5", "--owner", "X", "--instruction", "go"},
+		{"bashy", "sprint", "start", "5", "--owner", "X", "--instruction=go"},
+	} {
+		got := GatewayCommandEffects(argv)
+		for _, effect := range []string{atlas.EffExec, atlas.EffSpend} {
+			if !slices.Contains(got, effect) {
+				t.Errorf("GatewayCommandEffects(%q) = %v, missing %s", argv, got, effect)
+			}
+		}
+	}
+}
+
+func TestGatewaySprintOtherEffectsUnchanged(t *testing.T) {
+	for _, argv := range [][]string{
+		{"sprint", "start", "5", "--owner", "X"},
+		{"sprint", "take", "5", "--owner", "X"},
+	} {
+		entry, ok := gatewayEntry("sprint")
+		if !ok {
+			t.Fatal("sprint missing from gateway atlas")
+		}
+		want := atlas.NarrowEffects(argv, entry.Effects)
+		if got := GatewayCommandEffects(argv); !slices.Equal(got, want) {
+			t.Errorf("GatewayCommandEffects(%q) = %v, want %v", argv, got, want)
+		}
+	}
+}
+
+func TestGatewaySprintStartInstructionCapRefusal(t *testing.T) {
+	status, out := runGatewayScript(t, "sprint start 5 --owner X --instruction go", "net,pure,read,write")
+	if status != capDeniedStatus || !strings.Contains(out, "sprint") ||
+		!strings.Contains(out, "run_tool with name \"sprint\" and the same arguments") {
+		t.Fatalf("sprint start instruction: exit %d, output %q", status, out)
+	}
+}
+
+func TestGatewaySprintStartInstructionLaunchers(t *testing.T) {
+	for name, script := range map[string]string{
+		"env":      "env sprint start 5 --owner X --instruction go",
+		"bashy -c": "bashy -c 'sprint start 5 --owner X --instruction go'",
+	} {
+		t.Run(name, func(t *testing.T) {
+			status, out := runGatewayScript(t, script, "net,pure,read,write")
+			if status != capDeniedStatus || !strings.Contains(out, "sprint") ||
+				!strings.Contains(out, "run_tool with name \"sprint\" and the same arguments") {
+				t.Fatalf("%s: exit %d, output %q", script, status, out)
+			}
+		})
+	}
+}
+
 func TestGatewayScriptEffects(t *testing.T) {
 	if got := GatewayScriptEffects("echo hi; rm X"); !slices.Contains(got, atlas.EffDestroy) {
 		t.Fatalf("script effects = %v, want destroy among them", got)
