@@ -395,7 +395,23 @@ func gatewayArgvEffects(argv []string, depth int) []string {
 		return []string{atlas.EffRead}
 	}
 	if e, ok := gatewayEntry(name); ok {
-		return atlas.NarrowEffects(argv, e.Effects)
+		effects := atlas.NarrowEffects(argv, e.Effects)
+		if name == "sprint" && len(argv) > 2 && argv[1] == "start" {
+			for _, arg := range argv[2:] {
+				if arg != "--instruction" && !strings.HasPrefix(arg, "--instruction=") {
+					continue
+				}
+				if foreman, ok := gatewayEntry("foreman"); ok {
+					for _, effect := range foreman.Effects {
+						if !slices.Contains(effects, effect) {
+							effects = append(effects, effect)
+						}
+					}
+				}
+				break
+			}
+		}
+		return effects
 	}
 	if eff := declaredEffects(argv[0]); eff != nil {
 		return eff
