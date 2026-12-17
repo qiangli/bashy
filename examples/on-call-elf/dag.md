@@ -1152,6 +1152,8 @@ gen() {
     "$openshell" policy lint "$1" >/dev/null
 }
 gen "$run/shaping-before.yaml" || die "cannot generate the starting policy"
+# A run that was cut short can leave its sandbox behind; the name must be free.
+"$openshell" sandbox delete elf-shaping >/dev/null 2>&1 || :
 
 "$ELF_HOME/bin/elf-site" site serve --addr 0.0.0.0:8931 --token-file "$ELF_HOME/site.token" > "$run/site2.log" 2>&1 < /dev/null &
 site2=$!
