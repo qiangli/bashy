@@ -65,4 +65,7 @@ for step in "${steps[@]}"; do
   fi
 done
 printf '\nDEMO PASSED: %d of %d steps\n' "$n" "${#steps[@]}"
+# A record of the result that does not depend on who ran the script.
+state=${ELF_HOME:-$HOME/.cache/bashy/on-call-elf}
+printf 'DEMO PASSED: %d of %d steps at %s\n' "$n" "${#steps[@]}" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$state/demo.result"
 [[ $down == true ]] || printf 'The demo is still up. Ask the steward: %s ask. Stop it: %s down\n' "${dag[*]}" "${dag[*]}"
