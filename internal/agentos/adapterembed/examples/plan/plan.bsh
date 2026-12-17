@@ -1,0 +1,68 @@
+#!/usr/bin/env -S bashy --bashsharp
+~~~skill as guide
+---
+name: plan
+description: Review the sprint agenda with a person in the current assistant conversation.
+---
+Run `bashy plan agenda` to see the conversation agenda, or `bashy plan agenda --json` for the unchanged `bashy-sprint-agenda-v1` record. Run `bashy plan guide` for the human session procedure.
+~~~
+set -eu
+export BASHY_HINTS=off
+
+usage() {
+    echo 'Usage: bashy plan agenda [--json] | bashy plan guide' >&2
+}
+
+case "${1:-}" in
+    --help|-h) usage; exit 0 ;;
+    guide)
+        [ $# -eq 1 ] || { usage; exit 2; }
+        cat <<'GUIDE'
+1. Run bashy plan agenda. Show the one Needs you box line.
+2. Take waiting items worst first, one at a time. Use bashy approve show ID, bashy sprint show NUMBER, or bashy todo show ID as named in the agenda. Say what is asked and what happens by default. Propose one action and wait for the person's answer. For an approval, use bashy approve allow ID or bashy approve deny ID only after that answer. Record the decision on the item with bashy sprint comment NUMBER or bashy todo edit ID when applicable.
+3. Review each open sprint with bashy sprint show NUMBER. Ask whether to keep, end, or supersede it. Record the decision with bashy sprint comment NUMBER; use bashy sprint end NUMBER or bashy sprint supersede NUMBER only when the person chooses it.
+4. Review the backlog groups. For duplicates, inspect each with bashy todo show ID and merge only as the person directs. For stale items, ask before bashy todo done ID. Group what remains into the next small sprints with bashy sprint new and bashy sprint add only after the person chooses them. Record each decision with bashy sprint comment NUMBER or bashy todo edit ID.
+5. Never dispatch a worker, start a sprint, or answer an approval unless the person said so in this session for that item. Nothing is closed or superseded without their answer.
+GUIDE
+        ;;
+    agenda)
+        [ $# -eq 1 ] || { [ $# -eq 2 ] && [ "$2" = --json ]; } || { usage; exit 2; }
+        bin=${PLAN_BASHY_BIN:-${BASHY_SELF:-bashy}}
+        if ! data=$("$bin" sprint agenda --json); then
+            echo 'plan: cannot read the sprint agenda. Run bashy sprint agenda --json and fix its reported error.' >&2
+            exit 1
+        fi
+        if [ "${2:-}" = --json ]; then printf '%s\n' "$data"; exit 0; fi
+        printf '%s\n' "$data" | python3 -c '
+import json, sys
+try:
+    record = json.load(sys.stdin)
+    result = record["result"]
+    if result["schema"] != "bashy-sprint-agenda-v1": raise ValueError("unexpected schema")
+    needs, backlog = result["needs"], result["backlog"]
+except (ValueError, KeyError, TypeError) as exc:
+    sys.exit("plan: invalid sprint agenda (%s). Run bashy sprint agenda --json and fix its reported error." % exc)
+print("Needs you: %s, %s: %s" % (needs["count"], str(needs["severity"]).upper(), needs["line"]))
+rank = {"red": 0, "amber": 1, "grey": 2, "none": 3}
+items = sorted(needs.get("items", []), key=lambda x: rank.get(x.get("severity"), 4))
+for row in items[:10]:
+    ident = row["id"]
+    command = "bashy approve show" if row.get("source") == "request" else ("bashy sprint show" if row.get("source") == "sprint" else "bashy todo show")
+    print("- %s [%s] %s — %s %s" % (row["severity"], ident, row["title"], command, ident))
+if len(items) > 10: print("and %d more" % (len(items) - 10))
+print("Open sprints:")
+for row in result.get("sprints", []):
+    counts = ", ".join("%s %s" % (n, k) for k, n in sorted(row.get("stories", {}).items()))
+    flags = ", ".join(k for k in ("overdue", "blocked") if row.get(k))
+    print("- #%s %s (%s; %s%s)" % (row["number"], row["title"], row["state"], counts, "; " + flags if flags else ""))
+print("Backlog: %s" % backlog["count"])
+for key in ("by_source", "by_age", "by_priority"):
+    print("%s: %s" % (key, ", ".join("%s %s" % (name, n) for name, n in sorted(backlog.get(key, {}).items()))))
+grooming = backlog.get("grooming", {})
+for group in grooming.get("duplicates", []): print("Duplicate: %s [%s]" % (group["title"], ", ".join(group["ids"])))
+stale = grooming.get("stale", {})
+print("Stale: %s" % (stale.get("count", 0) if isinstance(stale, dict) else len(stale)))
+'
+        ;;
+    *) usage; exit 2 ;;
+esac

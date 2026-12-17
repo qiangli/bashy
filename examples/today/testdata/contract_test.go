@@ -50,6 +50,8 @@ func fake(args ...string) ([]byte, error) {
 		out = `[]`
 	case "approve list --json":
 		out = `{"approvals":[{"id":"req-1","created":"` + at + `","need":{"title":"Order a tube","recommend":"yes"}}]}`
+	case "sprint agenda --json":
+		out = `{"result":{"schema":"bashy-sprint-agenda-v1","needs":{"count":1,"severity":"amber","line":"Order a tube"}}}`
 	case "meet list --json":
 		out = `{"t":"node","type":"meet/room","attrs":{"id":"family","name":"Family","participants":["owner"]}}`
 	case "meet brief family --as owner --all --json":
@@ -365,9 +367,9 @@ func TestContract(t *testing.T) {
 	}
 	if !strings.HasPrefix(out.String(), "3 of 4 machines online · cpu 12% · mem 61% · disk 70%\n") ||
 		!strings.HasSuffix(out.String(), doc.CaughtUp+"\nAll apps · dhnt.io · tessaro.sh · niwota.info\n") ||
-		!strings.Contains(out.String(), "[1] Yes  [2] No") ||
-		!strings.Contains(out.String(), "[2] bashy approve deny req-1") {
-		t.Fatalf("missing answers or closing line: %s", &out)
+		!strings.Contains(out.String(), `Say "plan with me" to go through them.`) ||
+		strings.Contains(out.String(), "bashy approve deny req-1") {
+		t.Fatalf("missing box or closing line: %s", &out)
 	}
 	out.Reset()
 	if err := run([]string{"seen"}, &out, fake, now); err != nil {
@@ -393,7 +395,7 @@ func TestContract(t *testing.T) {
 			kept = append(kept, row.ID)
 		}
 	}
-	if !doc.LastSeen.Equal(now) || strings.Join(kept, ",") != "sprint:status,app:club:events" {
+	if !doc.LastSeen.Equal(now) || strings.Join(kept, ",") != "needs_you:summary,sprint:status,app:club:events" {
 		t.Fatalf("mark did not filter older items: %v %+v", kept, doc)
 	}
 }
@@ -577,7 +579,7 @@ func TestSlowReadAnswersWithinBudget(t *testing.T) {
 	if !late["resource system --json"] || first.Stats != "3 of 4 machines online" {
 		t.Fatalf("cold stats: %q, updating %v", first.Stats, first.Updating)
 	}
-	if !late["inbox --json"] || len(late) != len(first.Updating) || first.Limited || has(first, "1 new inbox message") || !has(first, "Order a tube") || refreshes != 1 {
+	if !late["inbox --json"] || first.Limited || has(first, "1 new inbox message") || refreshes != 1 {
 		t.Fatalf("first look = %+v (refreshes %d)", first, refreshes)
 	}
 	var out bytes.Buffer
@@ -612,6 +614,8 @@ func TestTodayIsASummary(t *testing.T) {
 		switch strings.Join(args, " ") {
 		case "approve list --json":
 			return []byte(`{"approvals":[{"id":"a","created":"` + at + `","need":{"title":"One"}},{"id":"b","created":"` + at + `","need":{"title":"Two"}},{"id":"c","created":"` + at + `","need":{"title":"Three"}},{"id":"d","created":"` + at + `","need":{"title":"Four"}}]}`), nil
+		case "sprint agenda --json":
+			return []byte(`{"result":{"schema":"bashy-sprint-agenda-v1","needs":{"count":4,"severity":"red","line":"One and 3 more","items":[{"id":"a"},{"id":"b"},{"id":"c"},{"id":"d"}]}}}`), nil
 		case "inbox --json":
 			return []byte(`{"source":"mb","seq":1,"at":"` + at + `","from":"manager","topic":"mb"}
 {"source":"mb","seq":2,"at":"` + at + `","from":"manager","topic":"mb"}
@@ -632,8 +636,11 @@ func TestTodayIsASummary(t *testing.T) {
 		byID[s.ID] = s.Items
 	}
 	needs := byID["needs_you"]
-	if len(needs) != 1 || needs[0].Title != "4 approvals waiting" || needs[0].Next != "bashy approve list" || !strings.Contains(needs[0].Summary, "and 1 more") {
+	if len(needs) != 1 || needs[0].Title != "Needs you: 4, RED" || needs[0].Next != "bashy plan agenda" || needs[0].Summary != `One and 3 more. Say "plan with me" to go through them.` || len(needs[0].Answers) != 0 {
 		t.Fatalf("needs you = %+v", needs)
+	}
+	if details := (&composer{run: many, since: time.Unix(0, 0)}).approvals(""); len(details) != 4 {
+		t.Fatalf("approval detail lost its items: %+v", details)
 	}
 	work := byID["work"]
 	if len(work) != 3 || work[0].Title != "3 new inbox messages" || work[0].Summary != "From manager (2), worker (1)." || work[0].Next != "bashy inbox" ||
@@ -665,6 +672,9 @@ func TestCrossOwnerApprovalRoute(t *testing.T) {
 							return []byte(`{"approvals":[{"id":"req-x","created":"` + at + `","need":{"title":"Share the ladder","recommend":"yes","refs":["owner:p-owner-b"]}}]}`), nil
 						}
 						return []byte(`{"approvals":[]}`), nil
+					case key == "sprint agenda --json":
+						if pending && (profile == "p-owner-a" || !strings.Contains(strings.Join(texts,"\n"), "[[bashy-approval-answer]]")) { return []byte(`{"result":{"schema":"bashy-sprint-agenda-v1","needs":{"count":1,"severity":"amber","line":"Share the ladder"}}}`), nil }
+						return []byte(`{"result":{"schema":"bashy-sprint-agenda-v1","needs":{"count":0,"severity":"none","line":""}}}`), nil
 					case key == "chat read --json":
 						var events []string
 						for _, text := range texts {
@@ -719,7 +729,7 @@ func TestCrossOwnerApprovalRoute(t *testing.T) {
 			}
 
 			aDoc := look(homeA, "p-owner-a")
-			if !has(aDoc, "approve:req-x") {
+			if !has(aDoc, "needs_you:summary") || has(aDoc, "approve:req-x") {
 				t.Fatalf("requester page lost its approval: %+v", aDoc.Sections)
 			}
 			joined := strings.Join(texts, "\n")
@@ -732,7 +742,7 @@ func TestCrossOwnerApprovalRoute(t *testing.T) {
 				t.Fatalf("requester answering for the addressee: err=%v applied=%v", err, applied)
 			}
 			bDoc := look(homeB, "p-owner-b")
-			if !has(bDoc, "xapprove:req-x") {
+			if !has(bDoc, "needs_you:summary") || has(bDoc, "xapprove:req-x") {
 				t.Fatalf("addressee Needs you is missing the request: %+v", bDoc.Sections)
 			}
 			if strings.Contains(fmt.Sprint(bDoc.Sections), "[[bashy-approval-request]]") && has(bDoc, "people:summary") {
@@ -746,11 +756,11 @@ func TestCrossOwnerApprovalRoute(t *testing.T) {
 				!strings.Contains(err.Error(), "bashy today") {
 				t.Fatalf("second answer was not refused: %v", err)
 			}
-			if bAfter := look(homeB, "p-owner-b"); has(bAfter, "xapprove:req-x") {
+			if bAfter := look(homeB, "p-owner-b"); has(bAfter, "needs_you:summary") {
 				t.Fatalf("answered request stayed on B's page: %+v", bAfter.Sections)
 			}
 			aAfter := look(homeA, "p-owner-a")
-			if has(aAfter, "approve:req-x") {
+			if has(aAfter, "needs_you:summary") {
 				t.Fatalf("answered request stayed on A's page: %+v", aAfter.Sections)
 			}
 			if len(applied) != 1 || strings.Join(applied[0], " ") != "approve "+decision+" req-x" {
@@ -778,7 +788,7 @@ func TestTodayHTMLRendersTheAppPage(t *testing.T) {
 	if err := run([]string{"--html"}, &out, fake, now); err != nil {
 		t.Fatal(err)
 	}
-	if got := out.String(); !strings.Contains(got, "[Needs you][People][Work][Following][Apps]") || !strings.Contains(got, "Order a tube") {
+	if got := out.String(); !strings.Contains(got, "[Needs you][People][Work][Following][Apps]") || !strings.Contains(got, "Needs you: 1, AMBER") {
 		t.Fatalf("page = %s", got)
 	}
 	if err := run([]string{"--html", "--json"}, &out, fake, now); err == nil {

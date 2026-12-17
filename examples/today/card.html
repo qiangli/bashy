@@ -1,4 +1,4 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Today</title><style>body{font:15px system-ui,sans-serif;margin:16px;color:#202328}section{margin:18px 0}article{padding:9px 0;border-bottom:1px solid #ddd}p{margin:5px 0}button{margin:4px;padding:6px 10px}</style></head><body><h1>Today</h1><main id="page"></main><p id="status" role="status"></p><script>
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Today</title><style>body{font:15px system-ui,sans-serif;margin:16px;color:#202328}section{margin:18px 0}article{padding:9px 0;border-bottom:1px solid #ddd}article.needs-box{border:1px solid #bbb;border-radius:8px;padding:12px}p{margin:5px 0}button{margin:4px;padding:6px 10px}</style></head><body><h1>Today</h1><main id="page"></main><p id="status" role="status"></p><script>
 'use strict';
 let seq = 0;
 const pending = new Map();
@@ -39,6 +39,7 @@ function render(doc) {
     addText(node, 'h2', section.title);
     for (const item of section.items) {
       const row = document.createElement('article');
+      if (section.id === 'needs_you') row.className = 'needs-box';
       addText(row, 'h3', item.title);
       addText(row, 'p', item.summary);
       addText(row, 'p', item.next);

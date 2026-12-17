@@ -3,12 +3,24 @@
   "owner": "p-fixture-owner",
   "generated_at": "2026-12-08T16:00:00Z",
   "last_seen": "2026-12-08T08:00:00Z",
-  "stats": "3 of 4 machines online · cpu 12% · mem 61% · disk 70%",
+  "stats": "3 of 4 machines online \u00b7 cpu 12% \u00b7 mem 61% \u00b7 disk 70%",
   "links": [
-    {"label": "All apps", "url": "https://dhnt.io/periscope/"},
-    {"label": "dhnt.io", "url": "https://dhnt.io/"},
-    {"label": "tessaro.sh", "url": "https://tessaro.sh/"},
-    {"label": "niwota.info", "url": "https://niwota.info/"}
+    {
+      "label": "All apps",
+      "url": "https://dhnt.io/periscope/"
+    },
+    {
+      "label": "dhnt.io",
+      "url": "https://dhnt.io/"
+    },
+    {
+      "label": "tessaro.sh",
+      "url": "https://tessaro.sh/"
+    },
+    {
+      "label": "niwota.info",
+      "url": "https://niwota.info/"
+    }
   ],
   "sections": [
     {
@@ -16,16 +28,12 @@
       "title": "Needs you",
       "items": [
         {
-          "id": "approve:req-1",
-          "source": "approve",
-          "time": "2026-12-08T09:12:00Z",
-          "title": "Budget: order a 700x25 tube for 12 USD",
-          "summary": "Your agent recommends yes: cheapest of three offers, pickup Friday.",
-          "next": "bashy approve show req-1",
-          "answers": [
-            {"label": "Yes", "command": "bashy approve allow req-1"},
-            {"label": "No", "command": "bashy approve deny req-1"}
-          ]
+          "id": "needs_you:summary",
+          "source": "sprint",
+          "time": "",
+          "title": "Needs you: 1, AMBER",
+          "summary": "Order a tube. Say \"plan with me\" to go through them.",
+          "next": "bashy plan agenda"
         }
       ]
     },
