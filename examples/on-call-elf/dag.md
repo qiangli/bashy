@@ -1177,29 +1177,35 @@ i=0; while [ "$(probe $new/healthz)" != 200 ] && [ $i -lt 60 ]; do i=$((i + 1));
 echo "after $(probe $new/healthz)"
 echo "after-restart $(curl -s -m 5 -o /dev/null -w "%{http_code}" -X POST $new/admin/restart || :)"
 if curl -s -m 5 -o /dev/null https://example.com/; then echo "after-example reached"; else echo "after-example blocked"; fi
-probe $new/ >/dev/null
 i=0; while [ "$(probe $new/healthz)" = 200 ] && [ $i -lt 60 ]; do i=$((i + 1)); sleep 2; done
 echo "undo $(probe $new/healthz)"
 ' > "$run/shaping.out" 2> "$run/shaping.err" &
 sandbox=$!
 
+stop() { kill "$sandbox" 2>/dev/null || :; die "$1"; }
+# Wait for a line of the sandbox's own report before each change, so the
+# change cannot overtake the probe it is meant to follow.
+seen() {
+  i=0
+  until grep -q "$1" "$run/shaping.out" 2>/dev/null; do
+    i=$((i + 1)); [ "$i" -lt 90 ] || stop "the sandbox did not report '$1' in time; OpenShell's messages are in $run/shaping.err"
+    sleep 2
+  done
+}
+load() {
+  "$openshell" policy set --policy "$1" --wait elf-shaping > "$run/shaping-set.err" 2>&1 ||
+    stop "the running sandbox did not load $1: $(tail -n 3 "$run/shaping-set.err" | tr '\n' ' ')"
+}
+seen '^before '
 # The person's change: add the site, regenerate, load into the running sandbox.
-sh "$elf_dir/watch.sh" add blog 8931 >/dev/null || { kill "$sandbox" 2>/dev/null; die "cannot add the site to the watch list"; }
-gen "$run/shaping-after.yaml" || { kill "$sandbox" 2>/dev/null; die "cannot generate the policy with the new site"; }
-i=0
-until "$openshell" policy set --policy "$run/shaping-after.yaml" --wait elf-shaping >/dev/null 2>&1; do
-  i=$((i + 1)); [ "$i" -lt 60 ] || { kill "$sandbox" 2>/dev/null; die "the running sandbox did not load the new policy; OpenShell's messages are in $run/shaping.err"; }
-  sleep 2
-done
-i=0
-until site2_log | grep -q '"path":"/"'; do
-  i=$((i + 1)); [ "$i" -lt 60 ] || break
-  sleep 2
-done
+sh "$elf_dir/watch.sh" add blog 8931 >/dev/null || stop "cannot add the site to the watch list"
+gen "$run/shaping-after.yaml" || stop "cannot generate the policy with the new site"
+load "$run/shaping-after.yaml"
+seen '^after-example '
 # The undo: the previous list, the previous policy, the same sandbox.
-sh "$elf_dir/watch.sh" undo >/dev/null && gen "$run/shaping-undo.yaml" &&
-  "$openshell" policy set --policy "$run/shaping-undo.yaml" --wait elf-shaping >/dev/null 2>&1 ||
-  { kill "$sandbox" 2>/dev/null; die "cannot load the previous policy into the running sandbox"; }
+sh "$elf_dir/watch.sh" undo >/dev/null || stop "cannot put the previous watch list back"
+gen "$run/shaping-undo.yaml" || stop "cannot generate the policy from the previous list"
+load "$run/shaping-undo.yaml"
 wait "$sandbox"; status=$?
 out=$(cat "$run/shaping.out")
 printf '%s\n' "$out" | grep -E '^(before|after|undo)' || :
