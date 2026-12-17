@@ -924,10 +924,19 @@ endpoints:
     enforcement: enforce
 binaries: [/usr/local/bin/node]
 EOF_PROFILE
-"$openshell" profile lint -f "$profile" ||
-  die "the gateway rejected the model profile during lint" "$retry"
-"$openshell" profile import -f "$profile" ||
-  die "the gateway could not import the model profile" "$retry"
+# A second run finds the profile already on the gateway, where lint and
+# import both refuse an existing name: update it in place instead.
+profiles=$("$openshell" profile list) ||
+  die "the gateway could not list provider profiles" "$retry"
+if printf '%s\n' "$profiles" | grep -Eq '^[[:space:]│|]*glm([[:space:]│|]|$)'; then
+  "$openshell" profile update -f "$profile" ||
+    die "the gateway could not update the model profile" "$retry"
+else
+  "$openshell" profile lint -f "$profile" ||
+    die "the gateway rejected the model profile during lint" "$retry"
+  "$openshell" profile import -f "$profile" ||
+    die "the gateway could not import the model profile" "$retry"
+fi
 providers=$("$openshell" provider list) ||
   die "the gateway could not list providers" "$retry"
 if ! printf '%s\n' "$providers" | grep -Eq '^[[:space:]│|]*glm([[:space:]│|]|$)'; then
