@@ -925,10 +925,23 @@ endpoints:
 binaries: [/usr/local/bin/node]
 EOF_PROFILE
 # A second run finds the profile already on the gateway, where lint and
-# import both refuse an existing name: update it in place instead.
+# import both refuse an existing name: update it in place instead. An
+# update must carry the version the gateway holds, so read it back first.
 profiles=$("$openshell" profile list) ||
   die "the gateway could not list provider profiles" "$retry"
 if printf '%s\n' "$profiles" | grep -Eq '^[[:space:]│|]*glm([[:space:]│|]|$)'; then
+  current=$("$openshell" profile export glm) ||
+    die "the gateway could not export the model profile" "$retry"
+  version=
+  while IFS= read -r line; do
+    case "$line" in resource_version:*) version=${line#resource_version:}; version=${version# } ;; esac
+  done <<EOF_CURRENT
+$current
+EOF_CURRENT
+  [ -n "$version" ] ||
+    die "the exported model profile has no resource_version" "$retry"
+  printf 'resource_version: %s\n' "$version" >> "$profile" ||
+    die "cannot write the model profile" "$retry"
   "$openshell" profile update -f "$profile" glm ||
     die "the gateway could not update the model profile" "$retry"
 else
