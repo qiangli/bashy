@@ -12,7 +12,8 @@ Steps: bring the site, gateway and sandbox image up; prove the policy (read
 allowed; restart, delete, other hosts and host files denied); break the site
 and take a restart through denial, approval and retry; ask the OpenClaw
 steward and check its answers and audit trail; reach it as a fleet agent;
-change the watch list on a running sandbox and undo it.
+change the watch list on a running sandbox and undo it; print the evidence
+(the denials in the OpenShell log, the audit chain verified on the host).
 
 `--no-steward` skips the steps that need a model key (the steward ones).
 `--down` stops everything at the end. Needs Linux with a 6.2+ kernel and
@@ -51,6 +52,8 @@ if [[ $steward == true ]]; then
   )
 fi
 steps+=('check-shaping|Add a site to the watch list on a running sandbox, then undo it')
+steps+=('evidence|Show the evidence: the denials in the OpenShell log and the audit chain of the steward')
+[[ $steward == true ]] || export ELF_NO_STEWARD=1
 [[ $down == false ]] || steps+=('down|Stop the site, the gateway and the podman service')
 
 n=0

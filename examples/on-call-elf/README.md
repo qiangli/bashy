@@ -260,6 +260,19 @@ answers. A restart of the new site is still denied, and a site that is not
 on the list stays out of reach. Then it undoes the change and shows that the
 site is out of reach again.
 
+### The evidence
+
+```sh
+bashy dag -f examples/on-call-elf/dag.md evidence
+```
+
+`evidence` is the last step of `demo.bsh`. It reads two records of the run
+and prints one PASS or FAIL line for each: the OpenShell log of the `check`
+sandbox must show the restart and the delete as `DENIED ... not permitted by
+policy`, and `bashy inspect audit verify` must report an intact chain over
+the audit records the steward's sandbox wrote in `check-steward`. A missing
+record is a FAIL, never a pass.
+
 ### The steward as a fleet agent
 
 The steward is an ordinary bashy fleet agent, like any other agentic tool.

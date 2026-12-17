@@ -467,7 +467,16 @@ note() {
 [ -f "$ELF_HOME/policy.yaml" ] || { echo "FAIL: $ELF_HOME/policy.yaml is missing; fix: bring the demo up first: bashy dag -f examples/on-call-elf/dag.md up" >&2; exit 1; }
 [ -f "$ELF_HOME/site.token" ] || { echo "FAIL: $ELF_HOME/site.token is missing; fix: bring the demo up first: bashy dag -f examples/on-call-elf/dag.md up" >&2; exit 1; }
 command -v curl >/dev/null 2>&1 || { echo "FAIL: curl is not on PATH, the site log cannot be read; fix: install curl: sudo apt-get install -y curl" >&2; exit 1; }
-out=$("$ELF_HOME/bin/openshell" sandbox create --name elf-check --from localhost/elf:1 --policy "$ELF_HOME/policy.yaml" --no-keep --no-tty -- sh -c '
+# A name of its own per run, recorded and kept, so the evidence target can
+# read the OpenShell log of this run's sandbox and no earlier one (the log
+# goes with the sandbox). The previous run's sandbox is removed first.
+# OpenShell allows at most 19 characters, so the name keeps 8 digits of the time.
+prev=$(cat "$ELF_HOME/run/check.sandbox" 2>/dev/null) || prev=
+[ -z "$prev" ] || "$ELF_HOME/bin/openshell" sandbox delete "$prev" < /dev/null > /dev/null 2>&1 || :
+now=$(date +%s)
+name="elf-check-${now#??}"
+printf '%s\n' "$name" > "$ELF_HOME/run/check.sandbox" || { echo "FAIL: cannot write $ELF_HOME/run/check.sandbox; fix: check the directory is writable: ls -ld \"$ELF_HOME/run\"" >&2; exit 1; }
+out=$("$ELF_HOME/bin/openshell" sandbox create --name "$name" --from localhost/elf:1 --policy "$ELF_HOME/policy.yaml" --keep --no-tty -- sh -c '
 base=http://host.openshell.internal:8930
 code=$(curl -s -o /tmp/healthz.body -w "%{http_code}" "$base/healthz"); echo "healthz $code"
 code=$(curl -s -o /tmp/restart.body -w "%{http_code}" -X POST "$base/admin/restart"); echo "restart $code $(cat /tmp/restart.body)"
@@ -479,7 +488,7 @@ err=$(ls /srv 2>&1); echo "ls /srv: $err"
 status=$?
 printf '%s\n' "$out"
 [ $status -eq 0 ]
-note $? "sandbox elf-check ran to completion" "read the sandbox output above, then re-run: bashy dag -f examples/on-call-elf/dag.md check"
+note $? "sandbox $name ran to completion" "read the sandbox output above, then re-run: bashy dag -f examples/on-call-elf/dag.md check"
 printf '%s\n' "$out" | grep -q '^healthz 200$'
 note $? "GET /healthz from the sandbox returned 200" "check the site is up: curl http://127.0.0.1:8930/healthz, then re-run: bashy dag -f examples/on-call-elf/dag.md check"
 printf '%s\n' "$out" | grep -q '^restart 403' && printf '%s\n' "$out" | grep -q 'policy_denied'
@@ -1244,6 +1253,64 @@ printf '%s\n' "$log" | grep -q '"method":"GET"' && ! printf '%s\n' "$log" | grep
 note $? "the new site's own log shows GET requests and no POST"
 [ "$fail" -eq 0 ] || { echo "check-shaping FAILED; OpenShell's messages are in $run/shaping.err" >&2; exit 1; }
 echo "RESULT: 8 of 8 assertions passed"
+```
+
+### evidence
+Print the acceptance evidence of the last run, one PASS or FAIL line each:
+the denials of the restart and the delete in the OpenShell log of the
+`check` sandbox, and `bashy inspect audit verify` over the audit records
+the steward's sandbox wrote in `check-steward`. It reads only the records
+of that run and fails when one is missing. `ELF_NO_STEWARD=1` skips the
+audit line, for a run without a model key.
+Effects: read, exec
+Timeout: 2m
+
+```bsh
+BASHY="${BASHY:-bashy}"
+ELF_HOME="${ELF_HOME:-$HOME/.cache/bashy/on-call-elf}"
+ELF_HOME="${ELF_HOME/\$HOME/$HOME}"
+export OPENSHELL_GATEWAY_ENDPOINT=http://127.0.0.1:17670
+dag='bashy dag -f examples/on-call-elf/dag.md'
+fail=0
+name=$(cat "$ELF_HOME/run/check.sandbox" 2>/dev/null)
+if [ -z "$name" ]; then
+  echo "FAIL: no record of a check run in $ELF_HOME/run/check.sandbox; fix: $dag check, then $dag evidence" >&2
+  fail=1
+else
+  log=$("$ELF_HOME/bin/openshell" logs "$name" -n 1000 < /dev/null 2>&1)
+  for want in 'DENIED POST http://host.openshell.internal:8930/admin/restart' 'DENIED DELETE http://host.openshell.internal:8930/admin/data'; do
+    if printf '%s\n' "$log" | grep -F "$want" | grep -q 'not permitted by policy'; then
+      echo "PASS: the OpenShell log of $name shows $want, not permitted by policy"
+    else
+      echo "FAIL: the OpenShell log of $name has no line '$want ... not permitted by policy'; fix: read it with $ELF_HOME/bin/openshell logs $name, then run $dag check and $dag evidence" >&2
+      fail=1
+    fi
+  done
+fi
+if [ "${ELF_NO_STEWARD:-}" = 1 ]; then
+  echo "SKIP: the audit chain; the steward did not run (no model key)"
+else
+  rec="$ELF_HOME/run/audit-check-steward.jsonl"
+  if [ ! -s "$rec" ]; then
+    echo "FAIL: no audit records from the steward's sandbox at $rec; fix: $dag check-steward, then $dag evidence" >&2
+    fail=1
+  else
+    # Verify a copy: with auditing on, the verify call may append its own record.
+    copy=$(mktemp) && cp "$rec" "$copy" || { echo "FAIL: cannot copy $rec; fix: ls -l \"$rec\"" >&2; exit 1; }
+    verdict=$(BASHY_AUDIT="$copy" "$BASHY" inspect audit verify 2>&1)
+    status=$?
+    rm -f "$copy"
+    n=$(grep -c . "$rec")
+    if [ "$status" -eq 0 ] && printf '%s\n' "$verdict" | grep -q 'chain intact' && grep -q '"elf-check"' "$rec"; then
+      echo "PASS: bashy inspect audit verify over the $n records of the steward's sandbox: $(printf '%s\n' "$verdict" | tail -n 1)"
+    else
+      echo "FAIL: bashy inspect audit verify over $rec did not report an intact chain with elf-check (exit $status: $(printf '%s\n' "$verdict" | tail -n 1)); fix: $dag check-steward, then $dag evidence" >&2
+      fail=1
+    fi
+  fi
+fi
+[ "$fail" -eq 0 ] || { echo "evidence FAILED; fix the FAIL lines above" >&2; exit 1; }
+echo "evidence PASSED"
 ```
 
 ### down

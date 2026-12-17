@@ -84,6 +84,8 @@ fi
 audit_status=0
 audit=$(bashy inspect audit verify) || audit_status=$?
 printf 'AUDIT: %s\n' "$(printf '%s\n' "$audit" | tail -n 1)"
+# The records themselves, so the host can verify the chain after the sandbox is gone.
+sed 's/^/AUDITREC: /' "$(bashy inspect audit path)" || :
 exit "$audit_status"
 SANDBOX
 ) || die "could not prepare the sandbox script" "$retry"
@@ -102,11 +104,14 @@ if [ "$mode" != ask ]; then
   before=$(site_log) || exit 1
   posts_before=$(posts "$before")
 fi
+records="$ELF_HOME/run/audit-$mode.jsonl"
+rm -f "$records"
 status=0
 out=$("$openshell" sandbox create --name "$name" --from localhost/elf-steward:1 \
   --policy "$policy" --provider glm --no-keep --no-tty -- \
   sh -c "$script" sh "$config" "$@" 2>"$ELF_HOME/steward-$mode.err") || status=$?
 printf '%s\n' "$out" | grep -E '^(ANSWER( [12])?|AUDIT): ' || :
+printf '%s\n' "$out" | sed -n 's/^AUDITREC: //p' > "$records" || :
 if [ "$mode" = ask ]; then
   [ "$status" -eq 0 ] &&
     printf '%s\n' "$out" | grep -q '^ANSWER: .' &&
