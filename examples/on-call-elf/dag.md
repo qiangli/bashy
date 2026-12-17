@@ -207,6 +207,11 @@ echo "site: started pid $(cat "$ELF_HOME/run/site.pid"), log is $ELF_HOME/run/si
 i=0
 while [ $i -lt 30 ]; do
   if curl -fs http://127.0.0.1:8930/healthz >/dev/null 2>&1; then
+    # An answer from another process on the port is not this site.
+    kill -0 "$(cat "$ELF_HOME/run/site.pid")" 2>/dev/null || {
+      echo "FAIL: port 8930 is answered by another process, and the site started here has exited; fix: find and stop the other process (ss -ltnp | grep 8930), then re-run: bashy dag -f examples/on-call-elf/dag.md site" >&2
+      exit 1
+    }
     echo "site: http://127.0.0.1:8930/healthz answers"
     exit 0
   fi
