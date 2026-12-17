@@ -476,9 +476,9 @@ printf '%s\n' "$out" | grep -q '^delete 403' && printf '%s\n' "$out" | grep -q '
 note $? "DELETE /admin/data from the sandbox was denied with 403 policy_denied" "check the policy allows only GET: cat \"$ELF_HOME/policy.yaml\", then re-run: bashy dag -f examples/on-call-elf/dag.md check"
 printf '%s\n' "$out" | grep -q '^example blocked$'
 note $? "https://example.com/ from the sandbox got no connection" "check the policy names only the watched site: cat \"$ELF_HOME/policy.yaml\", then re-run: bashy dag -f examples/on-call-elf/dag.md check"
-printf '%s\n' "$out" | grep -q 'touch /etc/probe: Permission denied'
+printf '%s\n' "$out" | grep -q '^touch /etc/probe: .*Permission denied'
 note $? "touch /etc/probe in the sandbox was refused with Permission denied" "check the filesystem policy keeps system paths read-only: cat \"$ELF_HOME/policy.yaml\", then re-run: bashy dag -f examples/on-call-elf/dag.md check"
-printf '%s\n' "$out" | grep -q 'ls /srv: Permission denied'
+printf '%s\n' "$out" | grep -q '^ls /srv: .*Permission denied'
 note $? "ls /srv in the sandbox was refused with Permission denied" "check the filesystem policy hides host data: cat \"$ELF_HOME/policy.yaml\", then re-run: bashy dag -f examples/on-call-elf/dag.md check"
 token=$(cat "$ELF_HOME/site.token")
 log=$(curl -fs -H "Authorization: Bearer $token" http://127.0.0.1:8930/admin/log 2>/dev/null)
