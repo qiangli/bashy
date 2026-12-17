@@ -254,8 +254,8 @@ github.com/qiangli/bash v0.0.0-20261214201957-891ac1150d22 h1:Wlj4ikS6lm944gsWBq
 github.com/qiangli/bash v0.0.0-20261214201957-891ac1150d22/go.mod h1:wUD3xASzFyV1W23eTu18dZgQv+P8neWbii4zmCvI0hI=
 github.com/qiangli/bonsai v0.0.0-20261123172747-32d78887eb27 h1:4UJW3ptFwsnBqdW3HMLPwlAoufVUeAQafb326olDXt4=
 github.com/qiangli/bonsai v0.0.0-20261123172747-32d78887eb27/go.mod h1:2j+PlaUVQ2sMH7s+RrtS3M/0Sq1nnV0qLk6QuEPgoFg=
-github.com/qiangli/coreutils v0.0.0-20261216230756-c0650daf47cd h1:86WfAbUEcswF8i7xTbeP8xe+qAZrkIhW5PZZVfCUlO8=
-github.com/qiangli/coreutils v0.0.0-20261216230756-c0650daf47cd/go.mod h1:gXxRtCYEdVM/KCvMi7joPzaKO3A+kLhGc7mn8TnHc80=
+github.com/qiangli/coreutils v0.0.0-20261217005754-12c8c3a26a22 h1:U3ksRpyblxzXrh9pzLZ7qVkgylOCt0NYRNjQzYF5+Lo=
+github.com/qiangli/coreutils v0.0.0-20261217005754-12c8c3a26a22/go.mod h1:gXxRtCYEdVM/KCvMi7joPzaKO3A+kLhGc7mn8TnHc80=
 github.com/qiangli/gfy v0.0.0-20261121101804-aab4f6fad5be h1:Xv6MbE4Ru3aN638bTQVkrSyp1/g5M7wozvA0rPTmoC8=
 github.com/qiangli/gfy v0.0.0-20261121101804-aab4f6fad5be/go.mod h1:bvO9bEum6k8qJAZBqp8PVO4p3fqcvaK+54PUSMlz2yg=
 github.com/qiangli/yoke v0.0.0-20261214070943-c74e50dcc7ce h1:tn2B1gjg8WPURcG3MCU+VJn1CrQrzukrcXwfmMc8aP0=
