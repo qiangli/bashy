@@ -41,6 +41,7 @@ Behavioural specification for the `hitl` surface: how an agent puts a typed "nee
 - **On behalf.** A delegate's answer is recorded as made by the delegate on the human's behalf (`decision.by`, `decision.on_behalf_of`, `decision.via` `delegate`) and listed by `approve list --all --on-behalf` (A-19, A-20).
 - **Human only.** Only the human designates, revokes (A-13) or overrides (A-21). An override replaces the standing decision and keeps the one it replaced in `prior_decisions` (A-22, A-28). Revoking takes effect at once: what was delegated escalates to the human and the former delegate is refused (A-31, A-33).
 - **The human is alerted.** Every undecided request in state `open`, `overdue` or `escalated` is listed on the sprint board web UI as Needs you, with its options and recommendation (A-36) and, for its sprint, on `bashy sprint show` (A-39). A delegated request is not.
+- **Told with one box; planned in a session.** The board's overview tells the human with one summary, not a list: how many items wait, the worst severity (`red`, `amber`, `grey`, or `none`) and one short line (A-40). The same record comes from `bashy sprint agenda` (A-43). The list of requests, with its options and answer buttons, is shown in the planning panel the box opens, beside the backlog and a conversation with the host's steward when one is live (A-41). The existing answer path is unchanged there (A-36, A-37, A-38). A message in that conversation never decides a request: only an answer does (A-42).
 - **The requester resumes.** `approve wait` returns the decision as soon as one stands (A-27), and the requester agent is notified of the answer (A-35).
 - **Approvals with an argv** behave as before this surface: resume flags, no option, no on-behalf check (A-01 to A-06).
 
@@ -377,5 +378,37 @@ exit: 0
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/weave TestRenderSprintNeedsListsOpenRequests
 PASS TestRenderSprintNeedsListsOpenRequests
+```
+exit: 0
+
+### A-40
+The board overview carries one summary of what waits on the human: a count, the worst severity and one line.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestBoardOverviewCarriesNeedsSummary
+PASS TestBoardOverviewCarriesNeedsSummary
+```
+exit: 0
+
+### A-41
+The board page shows one Needs-you box on the overview; the list of requests is inside the planning panel the box opens.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestBoardPageHasOneNeedsBoxAndPlanningPanel
+PASS TestBoardPageHasOneNeedsBoxAndPlanningPanel
+```
+exit: 0
+
+### A-42
+A message sent in the planning conversation leaves the request undecided; the signed-in owner's answer then decides it once.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestBoardPlanningMessageDecidesNothing
+PASS TestBoardPlanningMessageDecidesNothing
+```
+exit: 0
+
+### A-43
+`bashy sprint agenda` gives the same summary on the command line: three waiting items of different severity read as count 3, severity red, and the red item's line.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/weave TestAgendaOneOfEachSeverity
+PASS TestAgendaOneOfEachSeverity
 ```
 exit: 0
