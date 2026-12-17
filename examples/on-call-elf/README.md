@@ -159,6 +159,34 @@ file for admin calls. Use `--from-bashy` to read the registered effect tags.
 The policy lists bashy by default. To use the curl binary from the runtime
 example above, pass `--binary /usr/bin/curl`.
 
+## Bring it up
+
+One task graph in this directory does the whole recipe above: it checks
+the host, builds OpenShell from the pinned source, starts the mock site,
+the podman service and the gateway, builds the sandbox image, writes the
+policy, and can prove the policy with one throwaway sandbox. All state
+lives in one state directory outside the checkout; nothing is written
+into the checkout.
+
+Prerequisites: a Linux host with a kernel at 6.2 or later (for
+Landlock), with `go`, `git`, `cargo` and `protoc` on the path, plus
+`bashy` itself. The `preflight` target checks each of these and names
+the fix as a command when one is missing.
+
+```sh
+bashy dag -f examples/on-call-elf/dag.md up
+bashy dag -f examples/on-call-elf/dag.md check
+bashy dag -f examples/on-call-elf/dag.md down
+```
+
+`up` brings everything up and prints where each piece is and the next
+command to run. `check` runs one sandbox that tries to read the site,
+restart it, delete its data, reach the public internet and touch host
+files, asserts each result, and asserts the site log saw only reads.
+`down` stops the gateway, the podman service and the site and leaves
+the state directory in place; `clean` (which first runs `down`)
+removes that directory.
+
 ## Prior work
 
 bashy and its OpenClaw wiring (`examples/fleet/tools/openclaw.yaml`,
