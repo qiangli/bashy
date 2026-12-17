@@ -33,36 +33,33 @@ GUIDE
             exit 1
         fi
         if [ "${2:-}" = --json ]; then printf '%s\n' "$data"; exit 0; fi
-        printf '%s\n' "$data" | python3 -c '
-import json, sys
-try:
-    record = json.load(sys.stdin)
-    result = record["result"]
-    if result["schema"] != "bashy-sprint-agenda-v1": raise ValueError("unexpected schema")
-    needs, backlog = result["needs"], result["backlog"]
-except (ValueError, KeyError, TypeError) as exc:
-    sys.exit("plan: invalid sprint agenda (%s). Run bashy sprint agenda --json and fix its reported error." % exc)
-print("Needs you: %s, %s: %s" % (needs["count"], str(needs["severity"]).upper(), needs["line"]))
-rank = {"red": 0, "amber": 1, "grey": 2, "none": 3}
-items = sorted(needs.get("items", []), key=lambda x: rank.get(x.get("severity"), 4))
-for row in items[:10]:
-    ident = row["id"]
-    command = "bashy approve show" if row.get("source") == "request" else ("bashy sprint show" if row.get("source") == "sprint" else "bashy todo show")
-    print("- %s [%s] %s — %s %s" % (row["severity"], ident, row["title"], command, ident))
-if len(items) > 10: print("and %d more" % (len(items) - 10))
-print("Open sprints:")
-for row in result.get("sprints", []):
-    counts = ", ".join("%s %s" % (n, k) for k, n in sorted(row.get("stories", {}).items()))
-    flags = ", ".join(k for k in ("overdue", "blocked") if row.get(k))
-    print("- #%s %s (%s; %s%s)" % (row["number"], row["title"], row["state"], counts, "; " + flags if flags else ""))
-print("Backlog: %s" % backlog["count"])
-for key in ("by_source", "by_age", "by_priority"):
-    print("%s: %s" % (key, ", ".join("%s %s" % (name, n) for name, n in sorted(backlog.get(key, {}).items()))))
-grooming = backlog.get("grooming", {})
-for group in grooming.get("duplicates", []): print("Duplicate: %s [%s]" % (group["title"], ", ".join(group["ids"])))
-stale = grooming.get("stale", {})
-print("Stale: %s" % (stale.get("count", 0) if isinstance(stale, dict) else len(stale)))
-'
+        if ! printf '%s\n' "$data" | jq -r '
+            .result as $r
+            | if $r.schema != "bashy-sprint-agenda-v1" then error("unexpected schema") else . end
+            | $r.needs as $n | $r.backlog as $b
+            | {"red": 0, "amber": 1, "grey": 2, "none": 3} as $rank
+            | (($n.items // []) | sort_by($rank[.severity] // 4)) as $items
+            | "Needs you: \($n.count), \($n.severity | ascii_upcase): \($n.line)",
+              ($items[:10][]
+                | (if .source == "request" then "bashy approve show"
+                   elif .source == "sprint" then "bashy sprint show"
+                   else "bashy todo show" end) as $show
+                | "- \(.severity) [\(.id)] \(.title) — \($show) \(.id)"),
+              (if ($items | length) > 10 then "and \(($items | length) - 10) more" else empty end),
+              "Open sprints:",
+              (($r.sprints // [])[]
+                | ([(.stories // {}) | to_entries | sort_by(.key)[] | "\(.value) \(.key)"] | join(", ")) as $counts
+                | ([(if .overdue then "overdue" else empty end), (if .blocked then "blocked" else empty end)] | join(", ")) as $flags
+                | "- #\(.number) \(.title) (\(.state); \($counts)\(if $flags != "" then "; " + $flags else "" end))"),
+              "Backlog: \($b.count)",
+              (("by_source", "by_age", "by_priority") as $k
+                | "\($k): \([($b[$k] // {}) | to_entries | sort_by(.key)[] | "\(.key) \(.value)"] | join(", "))"),
+              (($b.grooming.duplicates // [])[] | "Duplicate: \(.title) [\(.ids | join(", "))]"),
+              "Stale: \($b.grooming.stale.count // 0)"
+        '; then
+            echo 'plan: the sprint agenda is not in the expected form. Run bashy sprint agenda --json and fix its reported error.' >&2
+            exit 1
+        fi
         ;;
     *) usage; exit 2 ;;
 esac
