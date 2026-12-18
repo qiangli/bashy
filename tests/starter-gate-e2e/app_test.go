@@ -47,7 +47,7 @@ func (g *gate) buildTools(t *testing.T, adapters []string, full bool) {
 	cmd.Env = buildEnv
 	yoke := strings.TrimSpace(g.must(t, "workspace yoke", capture(cmd, nil)))
 	for name, dir := range map[string]string{"bashy": g.root, "yoke": yoke} {
-		g.evidence.Commits[name] = strings.TrimSpace(g.git(t, "-C", dir, "rev-parse", "HEAD"))
+		g.evidence.Commits[name] = strings.TrimSpace(g.sourceGit(t, dir, "rev-parse", "HEAD"))
 	}
 	for _, p := range []struct{ dir, name, pkg string }{{g.root, "bashy", "./cmd/bashy"}, {filepath.Join(g.root, "..", "outpost"), "outpost", "./cmd/outpost"}, {filepath.Join(g.root, "tests", "starter-gate-e2e"), "harness", "./harness"}} {
 		if !full && p.name != "bashy" {

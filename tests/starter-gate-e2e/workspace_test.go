@@ -73,7 +73,9 @@ func (g *gate) workspaceEnv(t *testing.T) []string {
 	if err = os.WriteFile(dest, modfile.Format(w.Syntax), 0600); err != nil {
 		t.Fatal(err)
 	}
-	env := append(os.Environ(), "GOWORK="+dest, "CGO_ENABLED=0")
+	// Source revisions are recorded explicitly above the build. Go's optional
+	// VCS stamping would ask Git to trust the host-owned mounted checkout.
+	env := append(os.Environ(), "GOWORK="+dest, "CGO_ENABLED=0", "GOFLAGS="+strings.TrimSpace(os.Getenv("GOFLAGS")+" -buildvcs=false"))
 	if os.Getenv("STARTER_GATE_LOCAL_CLONE") != "" {
 		env = append(env, "BASHY_OFFLINE=1", "GOPROXY=off", "GOSUMDB=off")
 	}

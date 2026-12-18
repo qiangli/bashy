@@ -123,3 +123,30 @@ func TestRecipeNegativeRejectsAnEarlierFailure(t *testing.T) {
 		t.Fatal("earlier product failure accepted as delegation negative")
 	}
 }
+
+func TestGateCacheIsPersistentKeyedAndOutsideAccountState(t *testing.T) {
+	t.Setenv("STARTER_GATE_CACHE", "")
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	a, err := gateCacheDir("sha256:0123456789abcdef")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := gateCacheDir("sha256:0123456789abcdef")
+	c, _ := gateCacheDir("sha256:fedcba9876543210")
+	if a != b || a == c || !strings.HasSuffix(a, "0123456789ab") {
+		t.Fatalf("cache must be stable per base and new per base: %s %s %s", a, b, c)
+	}
+	got := strings.Join(warmCacheArgs(a), " ")
+	for _, want := range []string{a + ":/gate-cache:rw", "GOCACHE=/gate-cache/go-build", "GOMODCACHE=/gate-cache/gomod", "XDG_CACHE_HOME=/gate-cache/xdg"} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("missing %q in %s", want, got)
+		}
+	}
+	if strings.Contains(got, "HOME=") && !strings.Contains(got, "XDG_CACHE_HOME=") {
+		t.Fatalf("the cache must not replace the account HOME: %s", got)
+	}
+	t.Setenv("STARTER_GATE_CACHE", "relative/dir")
+	if _, err := gateCacheDir("sha256:x"); err == nil {
+		t.Fatal("a relative STARTER_GATE_CACHE must be refused")
+	}
+}

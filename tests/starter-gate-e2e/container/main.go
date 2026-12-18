@@ -112,6 +112,12 @@ func run() error {
 		return fmt.Errorf("record the platform git added to the test image: %v", err)
 	}
 	args := []string{"oci", "run", "--rm", "--userns=keep-id:uid=10001,gid=10001", "--user", "10001:10001", "--passwd=false", "--tmpfs", "/gate:rw,mode=1777", "-v", filepath.Dir(root) + ":" + filepath.Dir(root) + ":rw", "-v", filepath.Dir(evidence) + ":/evidence:rw", "-w", root, "-e", "HOME=/gate/account", "-e", "USER=gate", "-e", "BASHY_ADAPTERS_ROOT=" + root}
+	cacheDir, err := gateCacheDir(lock["base_digest"])
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(os.Stderr, "starter gate: warm caches %s (Go build, Go modules, tool provisioning; account state stays on tmpfs)\n", cacheDir)
+	args = append(args, warmCacheArgs(cacheDir)...)
 	for _, key := range []string{"STARTER_GATE_STARTER"} {
 		if p := os.Getenv(key); p != "" {
 			p, err = filepath.Abs(p)
@@ -448,4 +454,41 @@ func validateVisitorNegative(path string) error {
 		return fmt.Errorf("visitor negative has incomplete preconditions or dispatched work")
 	}
 	return nil
+}
+
+// gateCacheDir is the lane's persistent cache for the seated containers:
+// STARTER_GATE_CACHE when set, else the user cache directory, keyed by the
+// locked base digest so a new base starts cold. Build and module caches are
+// content-addressed and tools are digest-verified, so sharing them across
+// runs changes no verdict; only build time. Account state (HOME, registries,
+// stores) stays on each container's tmpfs.
+func gateCacheDir(baseDigest string) (string, error) {
+	dir := os.Getenv("STARTER_GATE_CACHE")
+	if dir == "" {
+		root, err := os.UserCacheDir()
+		if err != nil {
+			return "", fmt.Errorf("no user cache directory; set STARTER_GATE_CACHE to an absolute path: %w", err)
+		}
+		key := strings.TrimPrefix(baseDigest, "sha256:")
+		if len(key) > 12 {
+			key = key[:12]
+		}
+		dir = filepath.Join(root, "starter-gate", key)
+	}
+	if !filepath.IsAbs(dir) {
+		return "", fmt.Errorf("STARTER_GATE_CACHE must be an absolute path, got %q", dir)
+	}
+	for _, sub := range []string{"go-build", "gomod", "xdg"} {
+		if err := os.MkdirAll(filepath.Join(dir, sub), 0o755); err != nil {
+			return "", fmt.Errorf("create the gate cache %s: %w", dir, err)
+		}
+	}
+	return dir, nil
+}
+
+// warmCacheArgs mounts the lane cache and points the Go and tool caches at it.
+func warmCacheArgs(dir string) []string {
+	const in = "/gate-cache"
+	return []string{"-v", dir + ":" + in + ":rw",
+		"-e", "GOCACHE=" + in + "/go-build", "-e", "GOMODCACHE=" + in + "/gomod", "-e", "XDG_CACHE_HOME=" + in + "/xdg"}
 }

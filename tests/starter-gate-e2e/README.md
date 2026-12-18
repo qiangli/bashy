@@ -101,8 +101,10 @@ workflow and each of the four negatives. Each has a fresh account scope and
 tmpfs registry; no host registry is mounted. The launcher validates the main
 seated case inventory and reuses `TestNegatives` in evidence-only mode to
 check the intended failure case and assertions for each negative. It uses the
-public starter clone and container-local tool provisioning; native offline
-cache settings are not inherited. `STARTER_GATE_STARTER` selects fixture data.
+public starter clone. Go build, Go module and tool-provisioning caches are
+mounted warm from the lane (`STARTER_GATE_CACHE`, default the user cache
+directory keyed by the locked base digest); account state stays on each
+container's tmpfs, so a rerun pays only for what changed. `STARTER_GATE_STARTER` selects fixture data.
 Container execution requires network access for provisioning. The launcher
 refuses native preflight evidence as a seated Linux PASS. Native remains the
 default.

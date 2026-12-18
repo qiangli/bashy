@@ -37,7 +37,8 @@ func (g *gate) paidWorkJourney(t *testing.T) {
 	base := g.appDir
 	scratch := g.scratch
 	defer func() { g.scratch = scratch }()
-	s4 := strings.TrimSpace(g.git(t, "-C", filepath.Join(g.root, "..", "yoke"), "log", "-1", "--format=%H", "--grep=Story-ID: 4a9a84defd87", "HEAD"))
+	yokeDir := filepath.Join(g.root, "..", "yoke")
+	s4 := strings.TrimSpace(g.sourceGit(t, yokeDir, "log", "-1", "--format=%H", "--grep=Story-ID: 4a9a84defd87", "HEAD"))
 	g.evidence.Commits["shape_submit_story"] = s4
 	g.evidence.Decisions["paid-work"] = "Named chat stand-ins, fake hub accounts and loopback Freelancer and PayPal. Solo uses one named agent and tool for both seats."
 	for _, name := range recipe.PaidWorkLegs {
@@ -126,6 +127,7 @@ func (p *paidLeg) setupPaid(t *testing.T, base string) {
 		}
 	}
 	p.fixture(t, "c", "group", "add", "crew", g.owners["c"].Email)
+	p.fixture(t, "c", "profile", "card", "set", "--group", "crew", "name=Starter Crew")
 	if g.mode == "native" {
 		r := p.invoke("c", "work", "status", "1", "--dry-run")
 		p.must(t, "stand-in preflight", r)
@@ -136,6 +138,7 @@ func (p *paidLeg) setupPaid(t *testing.T, base string) {
 	}
 	// The manager owns the active sprint before the runbook sets its budget.
 	p.fixture(t, "c", "sprint", "add", "Shape the starter", "--column", "doing")
+	p.fixture(t, "c", "sprint", "edit", "1", "--primary-goal", "Ship the paid starter change", "--spec", filepath.Join(g.root, "..", "docs", "plan-paid-work-workflow-e2e.md"))
 	p.fixture(t, "c", "sprint", "take", "1", "--owner", p.agent("c"))
 	p.fixture(t, "c", "todo", "add", "Implement the starter change", "--repo", "--sprint", "1", "--id", paidStory)
 	// A person grants authority once. command builds a fresh allowlisted environment.
@@ -167,7 +170,7 @@ func (p *paidLeg) invoke(side string, args ...string) result {
 	return p.dispatch(side, p.agent(side), append([]string{"paid-work"}, args...))
 }
 func (p *paidLeg) dispatch(side, agent string, args []string) result {
-	config := map[string]string{"bashy": filepath.Join(p.bin, "bashy"), "paid_seat": "persona", "repo": p.repo, "principal": p.owners[side].name, "FREELANCER_API": p.sites.freelancer.URL, "PAYPAL_API": p.sites.paypal.URL}
+	config := map[string]string{"bashy": filepath.Join(p.bin, "bashy"), "paid_seat": "persona", "repo": p.repo, "principal": agent, "FREELANCER_API": p.sites.freelancer.URL, "PAYPAL_API": p.sites.paypal.URL}
 	if agent == directorIdentity {
 		config["paid_seat"] = "delegate"
 	}

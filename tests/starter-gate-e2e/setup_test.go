@@ -230,6 +230,12 @@ func (g *gate) git(t *testing.T, args ...string) string {
 	cmd.Env = append(append(systemEnv(), gitEnv()...), "HOME="+g.scratch, "USERPROFILE="+g.scratch, "GIT_CONFIG_GLOBAL="+filepath.Join(g.scratch, "gitconfig"))
 	return g.must(t, "expected fixture Git "+args[0]+" to succeed", capture(cmd, nil))
 }
+func (g *gate) sourceGit(t *testing.T, dir string, args ...string) string {
+	// The seated gate mounts root-owned source under an unprivileged account.
+	// Trust this checkout for the read, while fixture repositories keep the
+	// hermetic gitEnv defaults.
+	return g.git(t, append([]string{"-c", "safe.directory=" + dir, "-C", dir}, args...)...)
+}
 func (g *gate) command(ctx context.Context, side string, extra []string, args ...string) *exec.Cmd {
 	o := g.owners[side]
 	if g.pack != nil {
