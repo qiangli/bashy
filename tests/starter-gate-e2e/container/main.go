@@ -116,7 +116,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(os.Stderr, "starter gate: warm caches %s (Go build, Go modules, tool provisioning; account state stays on tmpfs)\n", cacheDir)
+	fmt.Fprintf(os.Stderr, "starter gate: warm caches %s (Go build, Go modules, tool downloads, npm; account state and session sockets stay on tmpfs)\n", cacheDir)
 	args = append(args, warmCacheArgs(cacheDir)...)
 	for _, key := range []string{"STARTER_GATE_STARTER"} {
 		if p := os.Getenv(key); p != "" {
@@ -481,7 +481,7 @@ func gateCacheDir(baseDigest string) (string, error) {
 	// The seated account is uid 10001 inside the container, not the lane
 	// account that owns this directory: open it the way the /gate tmpfs is
 	// opened (mode 1777) so the account can write its caches.
-	for _, sub := range []string{"go-build", "gomod", "xdg", "npm"} {
+	for _, sub := range []string{"go-build", "gomod", "bin", "npm"} {
 		p := filepath.Join(dir, sub)
 		if err := os.MkdirAll(p, 0o755); err != nil {
 			return "", fmt.Errorf("create the gate cache %s: %w", dir, err)
@@ -493,9 +493,13 @@ func gateCacheDir(baseDigest string) (string, error) {
 	return dir, nil
 }
 
-// warmCacheArgs mounts the lane cache and points the Go and tool caches at it.
+// warmCacheArgs mounts the lane cache and points only content-addressed caches
+// at it: Go build and module caches, bashy's verified tool downloads and npm.
+// Never XDG_CACHE_HOME as a whole: bashy keeps its warm session socket and
+// registries under the user cache directory, and sharing those across seated
+// containers and runs breaks process identity (Sprint 926 full-25 run).
 func warmCacheArgs(dir string) []string {
 	const in = "/gate-cache"
 	return []string{"-v", dir + ":" + in + ":rw",
-		"-e", "GOCACHE=" + in + "/go-build", "-e", "GOMODCACHE=" + in + "/gomod", "-e", "XDG_CACHE_HOME=" + in + "/xdg", "-e", "npm_config_cache=" + in + "/npm"}
+		"-e", "GOCACHE=" + in + "/go-build", "-e", "GOMODCACHE=" + in + "/gomod", "-e", "BASHY_BIN_CACHE=" + in + "/bin", "-e", "npm_config_cache=" + in + "/npm"}
 }
