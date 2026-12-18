@@ -16,6 +16,7 @@ import (
 func gitMergeCmd() *cobra.Command {
 	var (
 		noFF    bool
+		ffOnly  bool
 		message string
 	)
 	cmd := &cobra.Command{
@@ -25,6 +26,9 @@ func gitMergeCmd() *cobra.Command {
 		Example: `  bashy git merge feature-x
   bashy git merge --no-ff feature-x -m "Merge feature-x"`,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if ffOnly && noFF {
+				return fmt.Errorf("git merge: --ff-only and --no-ff are mutually exclusive")
+			}
 			result, err := outgit.Merge(outgit.MergeOptions{
 				Ref:     args[0],
 				NoFF:    noFF,
@@ -38,6 +42,8 @@ func gitMergeCmd() *cobra.Command {
 		},
 	}
 	cmd.Flags().BoolVar(&noFF, "no-ff", false, "Record a merge commit even when fast-forward is possible")
+	// Without --no-ff merge only fast-forwards, so --ff-only is the default.
+	cmd.Flags().BoolVar(&ffOnly, "ff-only", false, "Refuse anything but a fast-forward (the default here)")
 	cmd.Flags().StringVarP(&message, "message", "m", "", "Merge commit message (with --no-ff)")
 	return cmd
 }
@@ -54,6 +60,7 @@ func gitConfigCmd() *cobra.Command {
 	var (
 		global bool
 		unset  bool
+		get    bool
 	)
 	cmd := &cobra.Command{
 		Use:   "config <key> [value]",
@@ -65,6 +72,9 @@ func gitConfigCmd() *cobra.Command {
   bashy git config --unset user.name`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			key := args[0]
+			if get && (unset || len(args) != 1) {
+				return fmt.Errorf("git config --get takes exactly one key and no value")
+			}
 			if len(args) == 1 && !unset {
 				value, found, err := outgit.ConfigGet("", key)
 				if err != nil {
@@ -92,6 +102,7 @@ func gitConfigCmd() *cobra.Command {
 	}
 	cmd.Flags().BoolVar(&global, "global", false, "Read/write the user-global config file instead of the repo's")
 	cmd.Flags().BoolVar(&unset, "unset", false, "Remove the key")
+	cmd.Flags().BoolVar(&get, "get", false, "Read the key's value (the same as giving only the key)")
 	return cmd
 }
 

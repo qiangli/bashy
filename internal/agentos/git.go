@@ -367,6 +367,7 @@ func gitAddCmd() *cobra.Command {
 func gitCommitCmd() *cobra.Command {
 	var (
 		message     string
+		messageFile string
 		amend       bool
 		all         bool
 		quiet       bool
@@ -410,6 +411,22 @@ func gitCommitCmd() *cobra.Command {
 					return fmt.Errorf("git commit: -c %s=... is not served by the native commit path (only user.name/user.email identity overrides are); use a host git for this form", key)
 				}
 			}
+			if messageFile != "" {
+				if message != "" {
+					return fmt.Errorf("git commit: -m and -F are mutually exclusive; pass the message one way")
+				}
+				var data []byte
+				var err error
+				if messageFile == "-" {
+					data, err = io.ReadAll(cmd.InOrStdin())
+				} else {
+					data, err = os.ReadFile(messageFile)
+				}
+				if err != nil {
+					return fmt.Errorf("git commit -F %s: %w", messageFile, err)
+				}
+				message = string(data)
+			}
 			if message == "" && len(args) > 0 {
 				message = args[0]
 			}
@@ -433,6 +450,7 @@ func gitCommitCmd() *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVarP(&message, "message", "m", "", "Commit message")
+	cmd.Flags().StringVarP(&messageFile, "file", "F", "", "Take the commit message from FILE (- reads standard input)")
 	cmd.Flags().BoolVar(&amend, "amend", false, "Amend the previous commit")
 	cmd.Flags().BoolVarP(&all, "all", "a", false, "Stage tracked-and-modified files before committing")
 	cmd.Flags().BoolVarP(&quiet, "quiet", "q", false, "Suppress commit summary output")
@@ -588,6 +606,7 @@ func gitPushCmd() *cobra.Command {
 		username string
 		password string
 		sshKey   string
+		tags     bool
 	)
 	cmd := &cobra.Command{
 		Use:   "push [remote] [branch]",
@@ -605,6 +624,30 @@ func gitPushCmd() *cobra.Command {
 			}
 			if len(args) > 1 {
 				branch = args[1]
+			}
+			if tags {
+				// git push --tags: every tag (refs/tags/*), plus the
+				// branch when one is named.
+				if branch != "" {
+					if _, err := outgit.Push(outgit.PushOptions{Remote: remoteName, Branch: branch, Force: force, Auth: outgit.AuthConfig{Username: username, Password: password, SSHKey: sshKey}}); err != nil {
+						return err
+					}
+				}
+				if remoteName == "" {
+					remoteName = "origin"
+				}
+				argv := []string{"push"}
+				if force {
+					argv = append(argv, "--force")
+				}
+				res, err := gitExecOrExternal(cmd.Context(), ".", append(argv, remoteName, "refs/tags/*:refs/tags/*"), false)
+				if err != nil {
+					return err
+				}
+				if quiet {
+					return nil
+				}
+				return renderGitResult(cmd, res)
 			}
 			result, err := outgit.Push(outgit.PushOptions{
 				Remote: remoteName,
@@ -626,6 +669,7 @@ func gitPushCmd() *cobra.Command {
 		},
 	}
 	cmd.Flags().BoolVarP(&force, "force", "f", false, "Force push (replaces remote history)")
+	cmd.Flags().BoolVar(&tags, "tags", false, "Push all tags (refs/tags/*), plus the named branch if any")
 	cmd.Flags().BoolVarP(&quiet, "quiet", "q", false, "Suppress the result line")
 	cmd.Flags().StringVar(&username, "username", "", "Username for HTTPS basic auth")
 	cmd.Flags().StringVar(&password, "password", "", "Password/token for HTTPS basic auth")
@@ -677,6 +721,8 @@ func gitPullCmd() *cobra.Command {
 	cmd.Flags().StringVar(&username, "username", "", "Username for HTTPS basic auth")
 	cmd.Flags().StringVar(&password, "password", "", "Password/token for HTTPS basic auth")
 	cmd.Flags().StringVar(&sshKey, "ssh-key", "", "Path to SSH private key (ssh:// remotes)")
+	// pull integrates fast-forwards only, so --ff-only is what it always does.
+	cmd.Flags().Bool("ff-only", false, "Refuse anything but a fast-forward (always the case here)")
 	return cmd
 }
 
@@ -687,6 +733,7 @@ func gitFetchCmd() *cobra.Command {
 		password string
 		sshKey   string
 		noTags   bool
+		allTags  bool
 	)
 	cmd := &cobra.Command{
 		Use:   "fetch [remote] [refspec...]",
@@ -703,6 +750,20 @@ func gitFetchCmd() *cobra.Command {
 			var refspecs []string
 			if len(args) > 1 {
 				refspecs = args[1:]
+			}
+			if allTags && noTags {
+				return fmt.Errorf("git fetch: --tags and --no-tags are mutually exclusive")
+			}
+			auth := outgit.AuthConfig{Username: username, Password: password, SSHKey: sshKey}
+			if allTags {
+				// git fetch --tags: every tag in addition to what is
+				// normally fetched.
+				if len(refspecs) == 0 {
+					if _, err := outgit.Fetch(outgit.FetchOptions{Remote: remoteName, Auth: auth}); err != nil {
+						return err
+					}
+				}
+				refspecs = append(refspecs, "+refs/tags/*:refs/tags/*")
 			}
 			result, err := outgit.Fetch(outgit.FetchOptions{
 				Remote:   remoteName,
@@ -728,6 +789,7 @@ func gitFetchCmd() *cobra.Command {
 	cmd.Flags().StringVar(&password, "password", "", "Password/token for HTTPS basic auth")
 	cmd.Flags().StringVar(&sshKey, "ssh-key", "", "Path to SSH private key (ssh:// remotes)")
 	cmd.Flags().BoolVar(&noTags, "no-tags", false, "Do not fetch tags")
+	cmd.Flags().BoolVarP(&allTags, "tags", "t", false, "Fetch all tags from the remote, in addition to what is otherwise fetched")
 	return cmd
 }
 
