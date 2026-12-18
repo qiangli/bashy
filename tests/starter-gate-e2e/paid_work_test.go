@@ -76,7 +76,7 @@ func (g *gate) paidWorkJourney(t *testing.T) {
 }
 
 func (p *paidLeg) policy() *fleet.AppShaping {
-	return &fleet.AppShaping{Kind: "cli", Build: []string{"bashy", "go", "build", "-o", "{output}", "./cmd/" + p.starter.Binary}, Test: []string{"bashy", "dag", "-f", filepath.Join(p.starter.SpecDir, "dag.md"), "test"}}
+	return &fleet.AppShaping{Kind: "cli", Build: []string{"bashy", "go", "build", "-o", "{output}", "./cmd/" + p.starter.Binary}, Test: []string{filepath.Join(p.bin, "bashy"), "dag", "-f", filepath.Join(p.starter.SpecDir, "dag.md"), "test"}}
 }
 
 func (p *paidLeg) setupPaid(t *testing.T, base string) {
