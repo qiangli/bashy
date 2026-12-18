@@ -203,7 +203,15 @@ func TestGate(t *testing.T) {
 		t.Fatal("STARTER_GATE_MODE must be native or seated")
 	}
 	root, _ := filepath.Abs("../..")
-	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Minute)
+	budget := 15 * time.Minute
+	if os.Getenv("STARTER_GATE_RECIPE") == "paid-work" {
+		// Three legs each verify and activate the real starter (its npm and Go
+		// build plus its spec DAG): about 190 s + 60 s a leg on the gate host
+		// with warm caches (Sprint 926 run 23: 935 s in all). The paid-work
+		// steps themselves take seconds.
+		budget = 25 * time.Minute
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), budget)
 	defer cancel()
 	g := &gate{t: t, ctx: ctx, root: root, scratch: t.TempDir(), mode: mode, owners: map[string]*owner{}, evidence: evidence{Mode: mode, Result: "FAIL", Mutation: os.Getenv("STARTER_GATE_MUTATION"), Commits: map[string]string{}, Judges: map[string][]judgment{}, ModelCalls: map[string]int{}}}
 	// Go marks module-cache files read-only; a seat's cache inside the scratch
