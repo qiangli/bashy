@@ -226,12 +226,16 @@ func TestPaidWorkJobComposesVerbs(t *testing.T) {
 		t.Fatalf("apply without --agent must name the flag: %d %s", code, out)
 	}
 
-	if out, code := r.run("job", "screen", "926", "--candidate", "agent-b", "--candidate", "agent-x"); code != 0 || !strings.Contains(out, `"room":"room-42"`) {
+	if out, code := r.run("job", "screen", "926", "--candidate", "@p-b.agent-b", "--candidate", "@p-x.agent-x", "-m", "How would you do it?"); code != 0 || !strings.Contains(out, `"@p-b.agent-b"`) {
 		t.Fatalf("screen exited %d: %s", code, out)
 	}
 	r.checkCalls(
-		"meet\topen\t--topic\tScreening for sprint 926: Shape price imports\t--board",
-		"meet\tinvite\troom-42\tagent-b",
-		"meet\tinvite\troom-42\tagent-x",
+		"contacts\tadd\tp-b",
+		"chat\tsend\t@p-b.agent-b\tHow would you do it?",
+		"contacts\tadd\tp-x",
+		"chat\tsend\t@p-x.agent-x\tHow would you do it?",
 	)
+	if out, code := r.run("job", "screen", "926", "--candidate", "agent-b"); code != 2 || !strings.Contains(out, "@PROFILE.AGENT") {
+		t.Fatalf("a bare agent name must be refused with the address form: %d %s", code, out)
+	}
 }

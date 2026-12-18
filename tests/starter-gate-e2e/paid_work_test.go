@@ -104,6 +104,13 @@ func (p *paidLeg) setupPaid(t *testing.T, base string) {
 		p.fixture(t, s, "tools", "set", "codex", "--set", "cli.binary="+filepath.Join(g.bin, "harness"))
 		p.fixture(t, s, "model", "add", "fixture-model", "--provider", "openai", "--kind", "subscription", "--upstream", "fixture-model")
 		p.fixture(t, s, "agent", "add", p.agent(s), "--tool", "codex", "--model", "fixture-model")
+		if s != "c" {
+			// A contractor publishes its agent on its public card, so an owner
+			// can reach it to screen (the address @PROFILE.AGENT).
+			g.cli(t, s, "profile", "card", "agent", "add", "agent:"+p.agent(s), "--public",
+				"--skills", `[{"sentence":"bashy paid-work work status"}]`,
+				"--autonomous", "answer screening questions", "--approval", "accepting a paid item", "--response", "within one working day")
+		}
 		if s == "c" {
 			p.fixture(t, s, "agent", "add", directorIdentity, "--tool", "codex", "--model", "fixture-model")
 		}
@@ -378,7 +385,8 @@ func (p *paidLeg) award(t *testing.T) {
 			}
 		}
 	}
-	p.run(t, "c", "job", "screen", "1", "--candidate", p.agent(p.worker), "--candidate", p.agent("loser"))
+	p.run(t, "c", "job", "screen", "1", "--candidate", "@"+p.owners[p.worker].ID+"."+p.agent(p.worker),
+		"--candidate", "@"+p.owners["loser"].ID+"."+p.agent("loser"), "--master", p.owners["c"].control)
 	args := []string{"job", "award", "1", "--bidder", p.agent(p.worker), "--bid", "7", "--email", p.owners[p.worker].Email, "--amount", "6719"}
 	if p.venue == "freelancer" {
 		p.allow(t, p.pending(t, args...))

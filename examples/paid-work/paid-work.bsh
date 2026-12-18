@@ -14,7 +14,7 @@ Owner:
     bashy paid-work job delete SPRINT        (withdraws the local job record; close a site post on the site)
     bashy paid-work job post SPRINT --venue freelancer|directory --title TITLE [--agent OWNER_AGENT]
     bashy paid-work job bids SPRINT
-    bashy paid-work job screen SPRINT --candidate AGENT...
+    bashy paid-work job screen SPRINT --candidate @PROFILE.AGENT... [-m QUESTION] [--master URL]
     bashy paid-work job award SPRINT --bidder NAME --email EMAIL --amount N [--bid BID_ID]
     bashy paid-work job approve SPRINT STORY --candidate CANDIDATE_ID
     bashy paid-work job pay SPRINT STORY [--milestone ID | --email EMAIL | --ref RECEIPT]
@@ -234,7 +234,7 @@ case "$role $verb" in
         directory)
             need --agent "$agent"
             run directory publish --public --app "$job_app" --json || fail "The directory listing was not published (see above)." 1
-            run profile card agent add "$agent" --public --autonomous "read applications and reply" \
+            run profile card agent add "agent:$agent" --public --autonomous "read applications and reply" \
                 --approval "paid work on sprint $sprint: $job_summary" --response "within one working day" \
                 --skills '[{"sentence":"bashy paid-work work apply"}]' >/dev/null ||
                 fail "The owner's agent $agent was not published on the public card, so candidates cannot apply (see above)." 1 ;;
@@ -250,13 +250,19 @@ case "$role $verb" in
     ;;
 "job screen")
     need SPRINT "$sprint"; need --candidate "$cands"; load_job "$sprint"
-    opened=$(run meet open --topic "Screening for sprint $sprint: $job_summary" --board) || fail "The screening room was not opened (see above)." 1
-    room=
-    while read -r k v _; do [ "$k" = id ] && { room=$v; break; }; done <<< "$opened"
-    [ -n "$dry" ] && room=${room:-DRY-RUN}
-    [ -n "$room" ] || fail "meet open announced no room id: $opened" 1
-    for c in $cands; do run meet invite "$room" "$c" >/dev/null || fail "Could not invite $c (see above)." 1; done
-    printf '{"schema":"bashy-paid-work-v1","status":"screening","room":"%s"}\n' "$room"
+    # Cross-owner screening by chat at each candidate's published agent
+    # (@PROFILE.AGENT). A shared meeting across owners is Sprint 923 work.
+    question=${msg:-"Screening for sprint $sprint: $job_summary. Reply with how you would approach it and when you can start."}
+    sent=
+    for c in $cands; do
+        addr=${c#@}
+        profile=${addr%%.*}
+        [ "$profile" != "$addr" ] || fail "Candidate $c is not an address; give --candidate @PROFILE.AGENT as published on their card." 2
+        run contacts add "$profile" ${master:+--master "$master"} >/dev/null || fail "Could not follow candidate profile $profile (see above)." 1
+        run chat send "@$addr" "$question" >/dev/null || fail "Could not message candidate @$addr (see above)." 1
+        sent="$sent \"@$addr\","
+    done
+    printf '{"schema":"bashy-paid-work-v1","status":"screening","sprint":"%s","candidates":[%s]}\n' "$sprint" "${sent%,}"
     ;;
 "job award")
     need SPRINT "$sprint"; need --bidder "$bidder"; need --email "$email"; need --amount "$amount"; load_job "$sprint"
