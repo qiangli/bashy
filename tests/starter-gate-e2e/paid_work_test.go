@@ -422,7 +422,10 @@ func (p *paidLeg) importCandidate(t *testing.T, side, from string) (shape.Servic
 	}
 	svc := shape.Service{App: shape.App{Name: "starter", SourceDir: p.sources[side], Shaping: p.policy(), ReleasePath: release.Path, ReleaseRevision: release.Revision}, Options: shape.ProductionOptions(home)}
 	caller := shape.Caller{Principal: o.name, Actor: p.agent(side), RepresentedUser: o.name}
-	c, err := svc.Import(p.ctx, caller, shape.Wish{Request: p.starter.FirstMessage}, from)
+	// The contractor shapes in a clone of the repository that holds the
+	// sprint's stories (for dhnt/bashy, its docs/todo), so the change is
+	// tracked against that store and submit --story can claim the story.
+	c, err := svc.Import(p.ctx, caller, shape.Wish{Request: p.starter.FirstMessage, Story: paidStory, TrackingRoot: filepath.Join(p.repo, "docs", "todo")}, from)
 	if err != nil {
 		t.Fatal(err)
 	}
