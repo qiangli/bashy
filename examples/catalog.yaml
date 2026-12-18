@@ -56,6 +56,7 @@
   {"name": "Form", "path": "desk/form/README.md", "category": "productivity", "aliases": ["survey", "questionnaire", "poll"], "description": "Collect answers in a local web form and return JSON to an agent.", "verified": "blocked: core digest mismatch"},
   {"name": "Founder Bootcamp", "path": "founder-bootcamp/README.md", "category": "business", "aliases": ["startup"], "description": "Track founder tasks for formation, patents and funding."},
   {"name": "FreeHand", "path": "freehand/README.md", "category": "agents", "aliases": ["agent harness"], "description": "Run a model with a single shell tool."},
+  {"name": "Freelancer.com", "path": "freelancer/freelancer.bsh", "category": "business", "aliases": ["contracting site", "hire a contractor", "paid work"], "description": "Post a job with a budget range, read bids, award and release milestones, each write approved."},
   {"name": "Frigate", "path": "dag/frigate/dag.md", "category": "monitoring", "aliases": ["NVR", "video surveillance"], "description": "Preview the camera monitoring interface without a recorder backend.", "license": "MIT", "verified": "frontend build", "starter": "frigate"},
   {"name": "Git", "path": "dag/git/dag.md", "category": "developer", "aliases": ["source control"], "description": "Compile and test version control commands."},
   {"name": "GitHub CLI", "path": "dag/gh/dag.md", "category": "developer", "aliases": ["gh"], "description": "Build the command line client for GitHub."},
