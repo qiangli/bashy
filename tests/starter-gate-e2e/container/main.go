@@ -229,12 +229,14 @@ func validatePositive(evidence, mutation string, lock map[string]string, gitVers
 		return err
 	}
 	var result struct {
-		Result   string `json:"result"`
-		Platform string `json:"platform"`
-		Mode     string `json:"mode"`
+		Result   string            `json:"result"`
+		Platform string            `json:"platform"`
+		Mode     string            `json:"mode"`
+		Commits  map[string]string `json:"commits"`
 		Cases    []struct {
 			Name   string `json:"name"`
 			Status string `json:"status"`
+			Reason string `json:"reason"`
 		} `json:"cases"`
 	}
 	if err := json.Unmarshal(data, &result); err != nil {
@@ -260,7 +262,18 @@ func validatePositive(evidence, mutation string, lock map[string]string, gitVers
 		return fmt.Errorf("container did not produce seated Linux PASS evidence: %s", data)
 	}
 	passed := map[string]bool{}
+	deferred := map[string]bool{}
 	for _, c := range result.Cases {
+		if mutation == "recipe-paid-work" {
+			if passed[c.Name] || deferred[c.Name] {
+				return fmt.Errorf("duplicate paid-work case %s", c.Name)
+			}
+			s4, checked := result.Commits["shape_submit_story"]
+			if strings.HasSuffix(c.Name, "/submit_assignee") && checked && s4 == "" && result.Commits["yoke"] != "" && c.Status == "NOT_RUN" && c.Reason == recipe.PaidWorkS4Reason {
+				deferred[c.Name] = true
+				continue
+			}
+		}
 		if mutation == "answering-on" && c.Status == "NOT_RUN" && (c.Name == "verify_preview" || c.Name == "meet_discussion" || c.Name == "approval_by_genie" || c.Name == "after_change") {
 			continue
 		}
@@ -281,7 +294,9 @@ func validatePositive(evidence, mutation string, lock map[string]string, gitVers
 	if mutation == "members" {
 		required = recipe.MemberSteps[:]
 	}
-	if strings.HasPrefix(mutation, "recipe-") {
+	if mutation == "recipe-paid-work" {
+		required = recipe.PaidWorkCases()
+	} else if strings.HasPrefix(mutation, "recipe-") {
 		required = recipe.RequiredStages(strings.TrimPrefix(mutation, "recipe-"))
 		var detail struct {
 			Recipe struct {
@@ -307,7 +322,7 @@ func validatePositive(evidence, mutation string, lock map[string]string, gitVers
 		}
 	}
 	for _, name := range required {
-		if !passed[name] {
+		if !passed[name] && !deferred[name] {
 			return fmt.Errorf("container lacks passing case %s", name)
 		}
 	}
@@ -325,7 +340,7 @@ func runAllWorkflows(run func(string) error) error {
 	}
 	// Rehearsal rows run first, solo first: the single-owner test needs it.
 	var errs []error
-	for _, row := range []string{"solo", "solo-no-owner-delegation", "aoc", "owner-admin", "visitor-aoc", "visitor-aoc-questions-off"} {
+	for _, row := range []string{"solo", "solo-no-owner-delegation", "aoc", "owner-admin", "visitor-aoc", "visitor-aoc-questions-off", "paid-work"} {
 		name := "recipe-" + row
 		err := run(name)
 		fmt.Printf("%s: %s err=%v\n", name, verdictNonNil(err), err)

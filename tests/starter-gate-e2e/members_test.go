@@ -82,14 +82,7 @@ func (g *gate) memberJourney(t *testing.T) {
 		base := g.command(ctx, p.Seat, env, args...)
 		cmd := exec.CommandContext(ctx, filepath.Join(g.bin, p.Vendor), append([]string{"--cli"}, args...)...)
 		cmd.Dir, cmd.Env = base.Dir, append(base.Env, "PATH="+g.bin+":/usr/bin:/bin")
-		r := capture(cmd, nil)
-		// A successful exit with a manual handoff still fails the journey.
-		for _, instruction := range []string{"open this page", "open the following url", "copy and paste", "paste this", "click settings", "open your browser"} {
-			if strings.Contains(strings.ToLower(r.detail()), instruction) {
-				return result{err: fmt.Errorf("manual action required: %s", instruction)}
-			}
-		}
-		return r
+		return unattended(capture(cmd, nil))
 	}
 	run := func(t *testing.T, p party, args ...string) string {
 		t.Helper()
@@ -279,4 +272,14 @@ func (h *gitHost) check(t *testing.T) {
 	if h.repo == "" || !h.access || h.branch == "" || h.branch == "main" || !h.pr {
 		t.Fatal("missing repository, collaborator, working branch or pull request")
 	}
+}
+
+func unattended(r result) result {
+	// A successful exit with a manual handoff still fails the journey.
+	for _, instruction := range []string{"open this page", "open the following url", "copy and paste", "paste this", "click settings", "open your browser"} {
+		if strings.Contains(strings.ToLower(r.detail()), instruction) {
+			return result{err: fmt.Errorf("manual action required: %s", instruction)}
+		}
+	}
+	return r
 }

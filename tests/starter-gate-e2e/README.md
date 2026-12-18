@@ -157,3 +157,23 @@ shape tools must refuse that caller. The request status read uses that same unsi
 specific opt-out refusal, unchanged circle-store HEAD and no visitor room.
 The manager runs both rows in the container lane; local package tests are
 input/launcher checks, not end-to-end evidence.
+
+## Paid work
+
+`STARTER_GATE_RECIPE=paid-work` selects the paid-work row in the native
+or seated DAG. The container launcher records it as `recipe-paid-work`.
+Each leg gets a private story repository, sprint board, paired fake accounts
+and loopback Freelancer and PayPal endpoints. The solo leg binds both seats
+to the same named agent and tool. It retains the two role accounts so that the
+contractor can receive the owner's invitation.
+
+The named chat dispatch runs the gate stand-in against the registered
+`paid-work` runbook. The fake owner grants money authority to a distinct
+delegate. The row reads back each decision and counts actual provider sends.
+Freelancer returns two bids. Directory applications use chat. The directory
+leg also checks the sprint's range refusal before awarding the winner.
+
+Native preflight builds the starter, checks the base and before-change
+contracts and stages the fixtures. The gate host runs delivery and payment.
+The submit-assignee case records `NOT_RUN` with the S4 reason when the tested
+yoke history lacks that story. Every other seated step must pass.

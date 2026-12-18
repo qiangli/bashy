@@ -254,6 +254,10 @@ func TestGate(t *testing.T) {
 	g.evidence.Platform = runtime.GOOS + "/" + runtime.GOARCH
 	g.model = httptest.NewServer(http.HandlerFunc(g.serveModel))
 	t.Cleanup(g.model.Close)
+	if os.Getenv("STARTER_GATE_RECIPE") == "paid-work" {
+		g.paidWorkJourney(t)
+		return
+	}
 	if members {
 		g.memberJourney(t)
 		return

@@ -2,8 +2,10 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"strings"
@@ -37,6 +39,10 @@ func main() {
 	var c map[string]string
 	if err = json.Unmarshal(b, &c); err != nil {
 		panic(err)
+	}
+	if c["paid_seat"] != "" {
+		paidWork(c)
+		return
 	}
 	if c["question"] != "" {
 		if strings.Contains(strings.Join(os.Args[1:], " "), "Director answer:") {
@@ -88,4 +94,49 @@ func main() {
 		panic(err)
 	}
 	fmt.Println("Candidate patched; verification and owner approval required.")
+}
+
+func paidWork(c map[string]string) {
+	// A named chat dispatch supplies the persona and the instruction. Preserve
+	// stdout separately from refusal text for the runbook's JSON interface.
+	task := os.Args[len(os.Args)-1]
+	if task == "-" {
+		b, err := io.ReadAll(os.Stdin)
+		if err != nil {
+			panic(err)
+		}
+		task = string(b)
+	}
+	var args []string
+	if err := json.Unmarshal([]byte(task), &args); err != nil || len(args) < 2 {
+		panic("invalid paid-work instruction")
+	}
+	if c["paid_seat"] == "delegate" {
+		if args[0] != "approve" || args[1] != "allow" {
+			panic("expected delegate decision")
+		}
+	} else if args[0] != "paid-work" {
+		panic("expected paid-work runbook")
+	}
+	for _, name := range []string{"PAYPAL_API", "FREELANCER_API"} {
+		if c[name] == "" || os.Getenv(name) != c[name] {
+			panic("paid-work dispatch lost its loopback provider: " + name)
+		}
+	}
+	cmd := exec.Command(c["bashy"], args...)
+	cmd.Dir = c["repo"]
+	cmd.Env = append(os.Environ(), "BASHY_PRINCIPAL="+c["principal"])
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	status := 0
+	if err := cmd.Run(); err != nil {
+		e, ok := err.(*exec.ExitError)
+		if !ok {
+			panic(err)
+		}
+		status = e.ExitCode()
+	}
+	if err := json.NewEncoder(os.Stdout).Encode(map[string]any{"status": status, "stdout": stdout.String(), "stderr": stderr.String()}); err != nil {
+		panic(err)
+	}
 }
