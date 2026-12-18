@@ -24,6 +24,9 @@ import (
 // transport are scripted. No host readings or vendor executables are used.
 func TestSuperviseSandbox(t *testing.T) {
 	home := t.TempDir()
+	if err := state.SetAuto(home, true); err != nil {
+		t.Fatal(err)
+	}
 	for _, key := range []string{"BASHY_AGENT", "BASHY_AGENT_ID", "BASHY_PRINCIPAL", "WEAVE_AGENT", "BASHY_INSTANCE", "BASHY_AGENTIC"} {
 		t.Setenv(key, "")
 	}

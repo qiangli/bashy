@@ -49,6 +49,9 @@ func TestSuperviseRootBudget(t *testing.T) {
 			{ID: "b", Status: "todo", Priority: "p1", FindingInfo: todo.FindingInfo{Parent: "root", Depth: 1, Triage: "fix"}}}}
 	p := sandboxPool(t)
 	t.Setenv("BASHY_HOME", t.TempDir())
+	if err := state.SetAuto(os.Getenv("BASHY_HOME"), true); err != nil {
+		t.Fatal(err)
+	}
 	starts := 0
 	d := superviseDeps{pool: func(context.Context) (*agentpool.Pool, error) { return p, nil }, board: func(context.Context) ([]supervision, error) { return supervisionItems(b), nil },
 		policy: func() (func(string, bool) (bool, error), error) {
