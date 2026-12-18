@@ -185,7 +185,7 @@ func TestSuperviseFindingSandbox(t *testing.T) {
 		triage()
 	}
 	leases := p.Backend.(*sandboxSeats).n
-	p.Agents[0].Band = 4
+	p.Agents[0].Band = 5
 	if err := os.Remove(path); err != nil {
 		t.Fatal(err)
 	}

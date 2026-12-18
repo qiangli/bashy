@@ -34,7 +34,7 @@ func (b *sandboxSeats) Start(_ context.Context, a fleetdispatch.Agent) (agentpoo
 func (*sandboxSeats) Probe(context.Context, agentpool.Session) error { return nil }
 func (*sandboxSeats) Stop(context.Context, agentpool.Session) error  { return nil }
 func sandboxPool(t *testing.T) *agentpool.Pool {
-	p := &agentpool.Pool{Dir: t.TempDir(), Backend: &sandboxSeats{}, Host: agentpool.Host{Measured: true, CPU: 4, DiskBytes: 8 << 30, MemoryBytes: 8 << 30}, Agents: []fleetdispatch.Agent{{Name: "fake", Tool: "fake", Band: 4}}}
+	p := &agentpool.Pool{Dir: t.TempDir(), Backend: &sandboxSeats{}, Host: agentpool.Host{Measured: true, CPU: 4, DiskBytes: 8 << 30, MemoryBytes: 8 << 30}, Agents: []fleetdispatch.Agent{{Name: "fake", Tool: "fake", Band: 5}}}
 	if err := os.WriteFile(filepath.Join(p.Dir, "settings.json"), []byte(`{"yolo":true,"bindings":["fake"],"vendors":{"fake":{"max":3}}}`), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -97,7 +97,18 @@ func TestSuperviseDutyProposesDispatchWhenAutoOff(t *testing.T) {
 	}
 }
 func TestSuperviseTick(t *testing.T) {
+	for _, band := range []int{5, 4} {
+		t.Run(fmt.Sprint(band), func(t *testing.T) { testSupervisorBand(t, band) })
+	}
+}
+func testSupervisorBand(t *testing.T, band int) {
 	home := t.TempDir()
+	t.Setenv("BASHY_HOME", home)
+	if band != 5 {
+		if err := os.WriteFile(filepath.Join(home, "approve-rules.yaml"), []byte("supervise: {supervisor_band: 4}"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if err := state.SetAuto(home, false); err != nil {
 		t.Fatal(err)
 	}
@@ -116,6 +127,15 @@ func TestSuperviseTick(t *testing.T) {
 	for range 2 {
 		if err := superviseTick(t.Context(), home, d); err != nil {
 			t.Fatal(err)
+		}
+	}
+	seats, err := p.Sessions()
+	if err != nil || len(seats) != 2 {
+		t.Fatal(seats, err)
+	}
+	for _, seat := range seats {
+		if seat.Request == nil || seat.Request.Band != band {
+			t.Fatalf("want band %d, got %+v", band, seat.Request)
 		}
 	}
 	if len(prompts) != 2 || !strings.Contains(prompts[0], "sprint:yes") || !strings.Contains(prompts[1], "todo:one") {

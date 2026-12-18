@@ -161,9 +161,20 @@ func TestSuperviseSandbox(t *testing.T) {
 	if result := must(question...); !strings.Contains(result, "allow") {
 		t.Fatalf("no answer: %s", result)
 	}
-	out := run("supervise", "1", "--trims", "removed duplicate", "--estimate", "5m from comparable run", "--brief", "deliver fixture", "--timeout", "1ms")
+	args := []string{"supervise", "1", "--trims", "removed duplicate", "--estimate", "5m from comparable run", "--brief", "deliver fixture", "--timeout", "1ms"}
+	for _, pair := range [][2]string{{"--judge", "seat-1"}, {"--tests", "unit"}, {"--max", "6h"}} {
+		if got := run(args...); !strings.HasPrefix(got, "ERROR") || !strings.Contains(strings.SplitN(got, "\n", 2)[0], pair[0]) {
+			t.Fatalf("missing %s: %.150s", pair[0], got)
+		}
+		args = append(args, pair[:]...)
+	}
+	out := run(args...)
 	if !strings.Contains(out, "timeout") {
 		t.Fatalf("expected handback wait: %.500s", out)
+	}
+	dispatchCard := must("show", "1", "--json")
+	if strings.Count(dispatchCard, "Judge: seat-1. Tests: unit. Hard stop: 6h0m0s.") < 2 || !strings.Contains(dispatchCard, `"supervision"`) {
+		t.Fatalf("missing decision or handoff: %s", dispatchCard)
 	}
 	t.Setenv("WEAVE_CONDUCTOR", "seat-2")
 	must("take", "1", "--owner", "seat-2")
