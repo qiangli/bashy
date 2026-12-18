@@ -1,0 +1,122 @@
+# Paid work Contract (`CONTRACT.md`)
+
+Behavioural specification for the `paid-work` surface: an owner offers a
+sprint's stories as paid work, a contractor is paid on approval, and dhnt keeps
+the record and never holds or moves money (Sprint 926; plan
+`docs/plan-paid-work-workflow-e2e.md` in the dhnt/bashy umbrella).
+
+## Rule
+
+The owner sets a dollar range on a sprint. Each open story gets a share of the
+bid: equal shares by default, a percentage override per story, and 0 marks a
+story unpaid. The owner accepts one bid inside the range; that fixes every
+story's price as bid times share, rounded down, so the prices never add up to
+more than the bid. A bid outside the range is refused, and so is a second bid.
+Weights and the range are fixed once a bid is accepted.
+
+A story is paid only after the owner approved the change and the manager
+accepted the story. Then its assignee claims the price, and the owner records
+once that the venue paid it. A story is paid once. Only the sprint's manager
+sets the range, sets a weight, accepts a bid or records a payment.
+
+Payment goes through the venue where the contract was made: a milestone
+released on a contracting site, a payout from the app owner's own payment
+account, or the owner's recorded confirmation for any other venue. Every write
+to a venue is one item, approved by the owner through `bashy approve` before
+it is sent, and sent at most once for that approval.
+
+Amounts stay on the owner's host: never in the committed todo store, the
+sprint card's thread or a message.
+
+## How assertions are judged
+
+Each assertion runs one pinned go test through `session gotest PKG NAME`,
+which prints exactly `PASS NAME` or `FAIL NAME` and fails on a missing or
+skipped test. Packages under `github.com/qiangli/yoke` are the version the
+implementation pins; `./examples/...` packages are nested modules of the
+implementation. Tests use fake accounts and loopback fake venues only; no real
+account and no real money.
+
+## Output rules
+
+Compare plain stdout with the indicated exit status.
+
+### A-01
+Equal shares by default, a percentage override, 0 unpaid; the accepted bid fixes prices that never exceed it; weights and a second bid are refused afterwards.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/weave TestSprintBudgetPricesFollowBid
+PASS TestSprintBudgetPricesFollowBid
+```
+exit: 0
+
+### A-02
+A bid outside the range is refused with the range and the fix, and leaves no bid.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/weave TestSprintBudgetRefusesBidOutsideRange
+PASS TestSprintBudgetRefusesBidOutsideRange
+```
+exit: 0
+
+### A-03
+A claim before acceptance is refused and says why; after acceptance only the assignee claims.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/weave TestSprintBudgetClaimRefusedBeforeAcceptance
+PASS TestSprintBudgetClaimRefusedBeforeAcceptance
+```
+exit: 0
+
+### A-04
+A story is paid once; the ledger holds who, which story, the price, accepted when, paid when and the venue.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/weave TestSprintBudgetPaidOnce
+PASS TestSprintBudgetPaidOnce
+```
+exit: 0
+
+### A-05
+Only the sprint's manager sets the range, accepts a bid or records a payment.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/weave TestSprintBudgetManagerOnly
+PASS TestSprintBudgetManagerOnly
+```
+exit: 0
+
+### A-06
+No amount reaches a committed file or the card thread.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/weave TestSprintBudgetKeepsAmountsOutOfCommittedFiles
+PASS TestSprintBudgetKeepsAmountsOutOfCommittedFiles
+```
+exit: 0
+
+### A-07
+Contracting site: posting a job, awarding a bid and creating or releasing a milestone each wait for the owner's approval of that exact item; dry run and a pending or denied approval make no call; an approved item is sent exactly once.
+```console
+$ session gotest ./examples/freelancer TestFreelancerWritesNeedApproval
+PASS TestFreelancerWritesNeedApproval
+```
+exit: 0
+
+### A-08
+Contracting site: reading the job and its bids needs no approval and returns the venue's records as JSON.
+```console
+$ session gotest ./examples/freelancer TestFreelancerReadsNeedNoApproval
+PASS TestFreelancerReadsNeedNoApproval
+```
+exit: 0
+
+### A-09
+Payment account: a payout waits for the owner's approval showing amount and payee; dry run and a pending or denied approval make no call; a replay with the same approval sends nothing new.
+```console
+$ session gotest ./examples/paypal TestPayPalPayoutNeedsApprovalAndIsIdempotent
+PASS TestPayPalPayoutNeedsApprovalAndIsIdempotent
+```
+exit: 0
+
+### A-10
+The runbook pays by venue: a contracting-site contract by releasing its milestone, a directory contract by a payout, any other venue by the owner's confirmation; each records the payment once.
+```console
+$ session gotest ./examples/paid-work TestPaidWorkPaysByVenue
+PASS TestPaidWorkPaysByVenue
+```
+exit: 0
