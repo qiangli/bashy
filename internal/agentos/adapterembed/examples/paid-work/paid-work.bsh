@@ -234,7 +234,8 @@ case "$role $verb" in
         directory)
             need --agent "$agent"
             run directory publish --public --app "$job_app" --json || fail "The directory listing was not published (see above)." 1
-            run profile card agent add "$agent" --public --approval "paid work on sprint $sprint: $job_summary" \
+            run profile card agent add "$agent" --public --autonomous "read applications and reply" \
+                --approval "paid work on sprint $sprint: $job_summary" --response "within one working day" \
                 --skills '[{"sentence":"bashy paid-work work apply"}]' >/dev/null ||
                 fail "The owner's agent $agent was not published on the public card, so candidates cannot apply (see above)." 1 ;;
         *) fail "--venue is freelancer or directory." 2 ;;
@@ -249,8 +250,11 @@ case "$role $verb" in
     ;;
 "job screen")
     need SPRINT "$sprint"; need --candidate "$cands"; load_job "$sprint"
-    room="screen-$sprint"
-    run meet open "$room" --topic "Screening for sprint $sprint: $job_summary" --board >/dev/null || fail "The screening room was not opened (see above)." 1
+    opened=$(run meet open --topic "Screening for sprint $sprint: $job_summary" --board) || fail "The screening room was not opened (see above)." 1
+    room=
+    while read -r k v _; do [ "$k" = id ] && { room=$v; break; }; done <<< "$opened"
+    [ -n "$dry" ] && room=${room:-DRY-RUN}
+    [ -n "$room" ] || fail "meet open announced no room id: $opened" 1
     for c in $cands; do run meet invite "$room" "$c" >/dev/null || fail "Could not invite $c (see above)." 1; done
     printf '{"schema":"bashy-paid-work-v1","status":"screening","room":"%s"}\n' "$room"
     ;;

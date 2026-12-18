@@ -61,6 +61,8 @@ case "$1 $2" in
         esac ;;
     "profile card"|"shape scope"|"member invite"|"contacts add") printf '{}\n' ;;
     "chat send") printf 'to · sent · msg-1\n' ;;
+    "meet open") printf 'opened board\nid room-42\n' ;;
+    "meet invite") printf 'invited\n' ;;
     *) exit 41 ;;
 esac
 `
@@ -223,4 +225,13 @@ func TestPaidWorkJobComposesVerbs(t *testing.T) {
 	if out, code := r.run("work", "apply", "p-owner", "-m", "no agent"); code != 2 || !strings.Contains(out, "Give --agent") {
 		t.Fatalf("apply without --agent must name the flag: %d %s", code, out)
 	}
+
+	if out, code := r.run("job", "screen", "926", "--candidate", "agent-b", "--candidate", "agent-x"); code != 0 || !strings.Contains(out, `"room":"room-42"`) {
+		t.Fatalf("screen exited %d: %s", code, out)
+	}
+	r.checkCalls(
+		"meet\topen\t--topic\tScreening for sprint 926: Shape price imports\t--board",
+		"meet\tinvite\troom-42\tagent-b",
+		"meet\tinvite\troom-42\tagent-x",
+	)
 }
