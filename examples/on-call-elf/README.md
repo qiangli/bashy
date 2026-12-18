@@ -15,6 +15,23 @@ The sandbox policy is generated from bashy's effect tags, so one declaration
 drives two layers: OpenShell at the kernel and the network, bashy inside the
 sandbox.
 
+## Repeat the challenge demo
+
+The DEV OpenClaw Challenge entry is the tag `openclaw-challenge-2026` on
+[dhnt/bashy](https://github.com/dhnt/bashy). The tag pins every module at the
+commit the demo passed on. On a Linux host with a 6.2+ kernel, `go`, `git`,
+`cargo` and `protoc`:
+
+```sh
+git clone --branch openclaw-challenge-2026 https://github.com/dhnt/bashy
+cd bashy && git submodule update --init bashy && cd bashy
+scripts/go-product.sh build -trimpath -o "$HOME/.local/bin/bashy" ./cmd/bashy
+bashy --bashsharp examples/on-call-elf/demo.bsh --no-steward
+```
+
+Drop `--no-steward` once a model key is in place (see "The steward" below).
+Or hand the one prompt below to your assistant from the same directory.
+
 ## One prompt
 
 On a Linux host, in a dhnt/bashy checkout, give your assistant this:
