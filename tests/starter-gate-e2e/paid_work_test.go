@@ -169,8 +169,13 @@ func (p *paidLeg) fixture(t *testing.T, side string, args ...string) string {
 func (p *paidLeg) invoke(side string, args ...string) result {
 	return p.dispatch(side, p.agent(side), append([]string{"paid-work"}, args...))
 }
+
+// dispatch runs one runbook step through the named agent seat. The agent acts
+// for the seat's person: BASHY_PRINCIPAL is that person and BASHY_AGENT marks
+// the agent, as in the hitl contract's agent:NAME caller. A principal set to
+// the agent's own name is no one's, and owner-only steps refuse it.
 func (p *paidLeg) dispatch(side, agent string, args []string) result {
-	config := map[string]string{"bashy": filepath.Join(p.bin, "bashy"), "paid_seat": "persona", "repo": p.repo, "principal": agent, "FREELANCER_API": p.sites.freelancer.URL, "PAYPAL_API": p.sites.paypal.URL}
+	config := map[string]string{"bashy": filepath.Join(p.bin, "bashy"), "paid_seat": "persona", "repo": p.repo, "principal": p.owners[side].name, "FREELANCER_API": p.sites.freelancer.URL, "PAYPAL_API": p.sites.paypal.URL}
 	if agent == directorIdentity {
 		config["paid_seat"] = "delegate"
 	}
