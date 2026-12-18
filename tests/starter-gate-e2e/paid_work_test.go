@@ -194,6 +194,9 @@ func (p *paidLeg) dispatch(side, agent string, args []string) result {
 	if agent == directorIdentity {
 		config["paid_seat"] = "delegate"
 	}
+	if side == "c" {
+		config["FREELANCER_TOKEN"], config["PAYPAL_CLIENT_ID"], config["PAYPAL_CLIENT_SECRET"] = "fixture-owner", "fixture-app", "fixture-secret"
+	}
 	data, err := json.Marshal(config)
 	if err == nil {
 		err = os.WriteFile(filepath.Join(p.bin, "harness.json"), data, 0600)

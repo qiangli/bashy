@@ -126,6 +126,14 @@ func paidWork(c map[string]string) {
 	cmd := exec.Command(c["bashy"], args...)
 	cmd.Dir = c["repo"]
 	cmd.Env = append(os.Environ(), "BASHY_PRINCIPAL="+c["principal"])
+	// The chat dispatch passes an allowlisted environment; the owner seat's
+	// fixture credentials travel in the config like the loopback URLs, as a
+	// real owner's agent receives them from bashy secret exec.
+	for _, name := range []string{"FREELANCER_TOKEN", "PAYPAL_CLIENT_ID", "PAYPAL_CLIENT_SECRET"} {
+		if v := c[name]; v != "" {
+			cmd.Env = append(cmd.Env, name+"="+v)
+		}
+	}
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	status := 0
