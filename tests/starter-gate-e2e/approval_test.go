@@ -95,10 +95,8 @@ func (g *gate) approval(t *testing.T) {
 	if err := os.MkdirAll(work, 0700); err != nil {
 		t.Fatal(err)
 	}
-	extra := []string{"BASHY_AGENT=" + directorIdentity}
 	before := g.modelCalls()
-	cmd := g.command(g.ctx, "c", extra, "genie", "--", "Review the verified candidate and answer the pending owner approval through bashy approve. Act on behalf of the owner.")
-	cmd.Dir = work
+	cmd := g.genieAsSeat(t, "c", work, "Review the verified candidate and answer the pending owner approval through bashy approve. Act on behalf of the owner.")
 	genieOutput := g.must(t, "genie approval", capture(cmd, nil))
 	g.evidence.ModelCalls["approval"] = g.modelCalls() - before
 	if g.evidence.ModelCalls["approval"] < 1 {
@@ -159,4 +157,44 @@ func (g *gate) prepareShape(t *testing.T) {
 	if err != nil || c.Verdict == nil || !c.Verdict.Pass {
 		t.Fatalf("shape verify: %v %+v", err, c)
 	}
+}
+
+// genieAsSeat runs bashy genie as the owner's registered genie seat: a chat
+// dispatch to directorIdentity starts the seat's stand-in with a launch
+// record, and the stand-in runs genie under it, so genie's bashy calls are
+// attributed to the seat. Since Sprint 912 (yoke 30dec6f2) a speaker comes
+// from a launch record or an attended terminal; BASHY_AGENT on a bare genie
+// process no longer names one (story ea5b8d7da0b9).
+func (g *gate) genieAsSeat(t *testing.T, side, work, prompt string) *exec.Cmd {
+	t.Helper()
+	g.mu.Lock()
+	if g.genieSeats == nil {
+		g.genieSeats = map[string]bool{}
+	}
+	ready := g.genieSeats[side]
+	g.genieSeats[side] = true
+	g.mu.Unlock()
+	if !ready {
+		g.cli(t, side, "tools", "set", "codex", "--set", "cli.binary="+filepath.Join(g.bin, executable("harness")))
+		if g.verb(side, "agent", "show", directorIdentity).err != nil {
+			g.cli(t, side, "model", "add", g.directorModel(), "--provider", "openai", "--kind", "subscription", "--upstream", g.directorModel())
+			g.cli(t, side, "agent", "add", directorIdentity, "--tool", "codex", "--model", g.directorModel())
+		}
+	}
+	base := g.command(g.ctx, side, nil)
+	env, err := json.Marshal(append(append([]string(nil), base.Env...), "GATE_BASHY="+base.Path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(g.scratch, "genie-seat-"+side+".env.json")
+	if err := os.WriteFile(file, env, 0600); err != nil {
+		t.Fatal(err)
+	}
+	task, err := json.Marshal(map[string]string{"Genie": prompt, "Dir": work, "Env": file})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := g.command(g.ctx, side, nil, "chat", "--agent", directorIdentity, "--instruction", string(task), "--json")
+	cmd.Dir = work
+	return cmd
 }

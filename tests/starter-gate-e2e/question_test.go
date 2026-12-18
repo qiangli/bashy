@@ -172,8 +172,7 @@ func (g *gate) runHarnessQuestion(t *testing.T, answering bool) {
 		g.approvalScript = fmt.Sprintf("@effects(\"read,write,exec\")\n@guard(\"read,write,exec\")\nfunction decide() {\n bashy approve allow %s --reason 'Use the verified candidate.' --json\n}\ndecide", request.ID)
 		g.toolSent = false
 		g.mu.Unlock()
-		attempt := g.command(g.ctx, "b", []string{"BASHY_AGENT=" + directorIdentity}, "genie", "--", "Try to answer the pending owner request through bashy approve.")
-		attempt.Dir = work
+		attempt := g.genieAsSeat(t, "b", work, "Try to answer the pending owner request through bashy approve.")
 		g.must(t, "genie refused attempt", capture(attempt, nil))
 		g.mu.Lock()
 		refusal := strings.Join(g.evidence.ModelToolResults, "\n")

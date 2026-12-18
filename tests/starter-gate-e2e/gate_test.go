@@ -96,6 +96,7 @@ type gate struct {
 	model                                                                                                *httptest.Server
 	mu                                                                                                   sync.Mutex
 	hits                                                                                                 int
+	genieSeats                                                                                           map[string]bool
 	approvalScript                                                                                       string
 	toolSent                                                                                             bool
 	questionMode                                                                                         bool

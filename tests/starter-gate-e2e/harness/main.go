@@ -28,6 +28,9 @@ func main() {
 		fmt.Println("Logged in using ChatGPT")
 		return
 	}
+	if g, ok := genieTask(); ok {
+		os.Exit(runGenie(g))
+	}
 	exe, err := os.Executable()
 	if err != nil {
 		panic(err)
@@ -99,14 +102,7 @@ func main() {
 func paidWork(c map[string]string) {
 	// A named chat dispatch supplies the persona and the instruction. Preserve
 	// stdout separately from refusal text for the runbook's JSON interface.
-	task := os.Args[len(os.Args)-1]
-	if task == "-" {
-		b, err := io.ReadAll(os.Stdin)
-		if err != nil {
-			panic(err)
-		}
-		task = string(b)
-	}
+	task := instruction()
 	var args []string
 	if err := json.Unmarshal([]byte(task), &args); err != nil || len(args) < 2 {
 		panic("invalid paid-work instruction")
@@ -147,4 +143,74 @@ func paidWork(c map[string]string) {
 	if err := json.NewEncoder(os.Stdout).Encode(map[string]any{"status": status, "stdout": stdout.String(), "stderr": stderr.String()}); err != nil {
 		panic(err)
 	}
+}
+
+var stdinTask *string
+
+// instruction is the dispatched task: the last argument, or stdin when the
+// dispatch passes "-". Stdin is read once and kept for every reader.
+func instruction() string {
+	task := os.Args[len(os.Args)-1]
+	if task != "-" {
+		return task
+	}
+	if stdinTask == nil {
+		b, err := io.ReadAll(os.Stdin)
+		if err != nil {
+			panic(err)
+		}
+		s := string(b)
+		stdinTask = &s
+	}
+	return *stdinTask
+}
+
+// genieSeat is a task for the owner's genie seat: run bashy genie under this
+// dispatched member, so the member's launch record attributes what genie
+// does (yoke derives a speaker from a launch record or an attended terminal,
+// never from BASHY_AGENT; Sprint 912). Env names a file of the seat's
+// environment, kept out of the instruction so no fixture token is recorded.
+type genieSeat struct {
+	Genie, Dir, Env string
+}
+
+func genieTask() (genieSeat, bool) {
+	if len(os.Args) < 2 {
+		return genieSeat{}, false
+	}
+	var g genieSeat
+	if json.Unmarshal([]byte(instruction()), &g) != nil || g.Genie == "" {
+		return genieSeat{}, false
+	}
+	return g, true
+}
+
+func runGenie(g genieSeat) int {
+	raw, err := os.ReadFile(g.Env)
+	if err != nil {
+		panic(err)
+	}
+	var env []string
+	if err := json.Unmarshal(raw, &env); err != nil {
+		panic(err)
+	}
+	bashy := ""
+	for _, kv := range env {
+		if v, ok := strings.CutPrefix(kv, "GATE_BASHY="); ok {
+			bashy = v
+		}
+	}
+	if bashy == "" {
+		panic("genie seat: no GATE_BASHY in the seat environment")
+	}
+	cmd := exec.Command(bashy, "genie", "--", g.Genie)
+	cmd.Dir, cmd.Env = g.Dir, env
+	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+	if err := cmd.Run(); err != nil {
+		if e, ok := err.(*exec.ExitError); ok {
+			return e.ExitCode()
+		}
+		panic(err)
+	}
+	return 0
 }

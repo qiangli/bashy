@@ -347,7 +347,12 @@ func validatePositive(evidence, mutation string, lock map[string]string, gitVers
 func runAllWorkflows(run func(string) error) error {
 	// STARTER_GATE_ONLY runs one named workflow: a diagnosis, never a lane run.
 	if only := strings.TrimSpace(os.Getenv("STARTER_GATE_ONLY")); only != "" {
-		err := run(only)
+		row := only
+		if row == "main" {
+			// The landing row is the unmutated run; its report name is main.
+			row = ""
+		}
+		err := run(row)
 		fmt.Printf("%s (only): %s err=%v\n", only, verdictNonNil(err), err)
 		return err
 	}
