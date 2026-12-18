@@ -104,6 +104,7 @@
   {"name": "Outpost Check", "path": "outpost-check/outpost-check.bsh", "category": "setup", "aliases": ["diagnostics"], "description": "Inspect pairing, relay and boot service status."},
   {"name": "Outpost Profile", "path": "outpost-profile/outpost-profile.bsh", "category": "setup", "aliases": ["profiles"], "description": "Switch named satellite pairings."},
   {"name": "Page", "path": "desk/page/README.md", "category": "collaboration", "aliases": ["shared page"], "description": "Maintain one live page for a group."},
+  {"name": "Paid Work", "path": "paid-work/paid-work.bsh", "category": "business", "aliases": ["hire a contractor", "contracting workflow"], "description": "Create a sprint job, hire a contractor, approve their work and record payment through the contract venue."},
   {"name": "PayPal Payouts", "path": "paypal/paypal.bsh", "category": "business", "aliases": ["pay a contractor", "payout"], "description": "Pay a contributor from your own PayPal account, once per approval."},
   {"name": "Pickup shopping", "path": "apps/buyer.bsh", "category": "commerce", "aliases": ["groceries"], "description": "Compare products and prepare pickup orders."},
   {"name": "Pipecat", "path": "dag/pipecat/dag.md", "category": "audio", "aliases": ["AI receptionist", "voice bot", "conversational AI"], "description": "Build real-time voice agents. Telephony and model services need separate configuration.", "license": "BSD-2-Clause", "verified": "CLI help", "starter": "pipecat"},

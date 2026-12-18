@@ -77,7 +77,7 @@ func Get(doc, path string) string {
 	return string(b)
 }
 
-// Story returns "PRICE_DOLLARS ASSIGNEE STATUS" for one story of a budget
+// Story returns "PRICE_DOLLARS|STATUS|ASSIGNEE" (the assignee may hold spaces) for one story of a budget
 // view, matched by full id or prefix.
 func Story(view, story string) (string, error) {
 	var v struct {
@@ -100,7 +100,7 @@ func Story(view, story string) (string, error) {
 			if who == "" {
 				who = "-"
 			}
-			return fmt.Sprintf("%d.%02d %s %s", s.PriceCents/100, s.PriceCents%100, who, s.Status), nil
+			return fmt.Sprintf("%d.%02d|%s|%s", s.PriceCents/100, s.PriceCents%100, s.Status, who), nil
 		}
 	}
 	return "", fmt.Errorf("story %s is not on this sprint's budget", story)
@@ -268,8 +268,10 @@ case "$role $verb" in
     v := go.Get(view, "bid.venue")
     line := go.Story(view, story)
     [ -n "$line" ] || fail "Story $story cannot be paid (see above)." 2
-    set -- $line
-    price=$1 who=$2 status=$3
+    price=${line%%|*}
+    rest=${line#*|}
+    status=${rest%%|*}
+    who=${rest#*|}
     [ "$status" = done ] || fail "Story $story is $status; it is paid after the owner approves: bashy paid-work job approve $sprint $story --candidate ID." 2
     case "$v" in
         freelancer)
