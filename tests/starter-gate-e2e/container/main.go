@@ -481,7 +481,7 @@ func gateCacheDir(baseDigest string) (string, error) {
 	// The seated account is uid 10001 inside the container, not the lane
 	// account that owns this directory: open it the way the /gate tmpfs is
 	// opened (mode 1777) so the account can write its caches.
-	for _, sub := range []string{"go-build", "gomod", "xdg"} {
+	for _, sub := range []string{"go-build", "gomod", "xdg", "npm"} {
 		p := filepath.Join(dir, sub)
 		if err := os.MkdirAll(p, 0o755); err != nil {
 			return "", fmt.Errorf("create the gate cache %s: %w", dir, err)
@@ -497,5 +497,5 @@ func gateCacheDir(baseDigest string) (string, error) {
 func warmCacheArgs(dir string) []string {
 	const in = "/gate-cache"
 	return []string{"-v", dir + ":" + in + ":rw",
-		"-e", "GOCACHE=" + in + "/go-build", "-e", "GOMODCACHE=" + in + "/gomod", "-e", "XDG_CACHE_HOME=" + in + "/xdg"}
+		"-e", "GOCACHE=" + in + "/go-build", "-e", "GOMODCACHE=" + in + "/gomod", "-e", "XDG_CACHE_HOME=" + in + "/xdg", "-e", "npm_config_cache=" + in + "/npm"}
 }

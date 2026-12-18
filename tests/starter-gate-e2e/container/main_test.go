@@ -136,13 +136,13 @@ func TestGateCacheIsPersistentKeyedAndOutsideAccountState(t *testing.T) {
 	if a != b || a == c || !strings.HasSuffix(a, "0123456789ab") {
 		t.Fatalf("cache must be stable per base and new per base: %s %s %s", a, b, c)
 	}
-	for _, sub := range []string{"go-build", "gomod", "xdg"} {
+	for _, sub := range []string{"go-build", "gomod", "xdg", "npm"} {
 		if fi, err := os.Stat(filepath.Join(a, sub)); err != nil || fi.Mode().Perm() != 0o777 || fi.Mode()&os.ModeSticky == 0 {
 			t.Fatalf("%s must be mode 1777 for the container account: %v %v", sub, fi.Mode(), err)
 		}
 	}
 	got := strings.Join(warmCacheArgs(a), " ")
-	for _, want := range []string{a + ":/gate-cache:rw", "GOCACHE=/gate-cache/go-build", "GOMODCACHE=/gate-cache/gomod", "XDG_CACHE_HOME=/gate-cache/xdg"} {
+	for _, want := range []string{a + ":/gate-cache:rw", "GOCACHE=/gate-cache/go-build", "GOMODCACHE=/gate-cache/gomod", "XDG_CACHE_HOME=/gate-cache/xdg", "npm_config_cache=/gate-cache/npm"} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("missing %q in %s", want, got)
 		}
