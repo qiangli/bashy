@@ -486,7 +486,7 @@ func gateCacheDir(baseDigest string) (string, error) {
 		if err := os.MkdirAll(p, 0o755); err != nil {
 			return "", fmt.Errorf("create the gate cache %s: %w", dir, err)
 		}
-		if err := os.Chmod(p, 0o1777); err != nil {
+		if err := os.Chmod(p, 0o777|os.ModeSticky); err != nil {
 			return "", fmt.Errorf("open the gate cache %s to the container account: %w", p, err)
 		}
 	}
