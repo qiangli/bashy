@@ -1,7 +1,10 @@
 package startergate
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -24,6 +27,7 @@ const paidStory = "f00dbabeabc1"
 type paidLeg struct {
 	*gate
 	name, venue, worker, repo, invite, candidate, revision, paymentKey string
+	leaseToken                                                         string // the manager seat's lease token, as a real manager carries it
 	sites                                                              *paidSites
 	sources                                                            map[string]string
 }
@@ -140,6 +144,15 @@ func (p *paidLeg) setupPaid(t *testing.T, base string) {
 	p.fixture(t, "c", "sprint", "add", "Shape the starter", "--column", "doing")
 	p.fixture(t, "c", "sprint", "edit", "1", "--primary-goal", "Ship the paid starter change", "--spec", filepath.Join(g.root, "..", "docs", "plan-paid-work-workflow-e2e.md"))
 	p.fixture(t, "c", "sprint", "take", "1", "--owner", p.agent("c"))
+	// The owner's agent holds the manager seat and acts for the owner person
+	// (BASHY_PRINCIPAL), so it proves the seat the way a manager does: with the
+	// lease token sprint take stored on the board.
+	sum := sha256.Sum256([]byte(p.agent("c")))
+	tok, err := os.ReadFile(filepath.Join(p.scratch, "board", "lease-1-"+hex.EncodeToString(sum[:])+".token"))
+	if err != nil || len(bytes.TrimSpace(tok)) == 0 {
+		t.Fatalf("sprint take stored no lease token for %s: %v", p.agent("c"), err)
+	}
+	p.leaseToken = string(bytes.TrimSpace(tok))
 	p.fixture(t, "c", "todo", "add", "Implement the starter change", "--repo", "--sprint", "1", "--id", paidStory)
 	// A person grants authority once. command builds a fresh allowlisted environment.
 	g.cli(t, "c", "approve", "delegate", "--to", directorIdentity, "--allow-risk", "money")
@@ -154,6 +167,9 @@ func (p *paidLeg) agent(side string) string {
 func (p *paidLeg) command(ctx context.Context, side string, args ...string) *exec.Cmd {
 	o := p.owners[side]
 	env := []string{"BASHY_AGENT=" + p.agent(side), "BASHY_PRINCIPAL=" + o.name, "BASHY_SPRINT_DIR=" + filepath.Join(p.scratch, "board"), "BASHY_SPRINT_ANNOUNCE=0", "FREELANCER_API=" + p.sites.freelancer.URL, "PAYPAL_API=" + p.sites.paypal.URL, "TMPDIR=" + o.home}
+	if side == "c" && p.leaseToken != "" {
+		env = append(env, "BASHY_SPRINT_LEASE_TOKEN="+p.leaseToken)
+	}
 	if side == "c" {
 		env = append(env, "FREELANCER_TOKEN=fixture-owner", "PAYPAL_CLIENT_ID=fixture-app", "PAYPAL_CLIENT_SECRET=fixture-secret")
 	}
