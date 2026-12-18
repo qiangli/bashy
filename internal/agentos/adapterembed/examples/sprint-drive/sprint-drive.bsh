@@ -1100,7 +1100,7 @@ trap on_interrupt INT TERM
 # No local fallback for a supervised hard stop. The runner executes the
 # preflight build and test command on the gate host.
 budget_spent() {
-    [ "$deadline_ms" -gt 0 ] && [ "$(now_ms)" -ge "$deadline_ms" ]
+    [ "$sprint_deadline_ms" -gt 0 ] && [ "$(now_ms)" -ge "$sprint_deadline_ms" ]
 }
 
 close_over_budget() {
@@ -1187,8 +1187,8 @@ drive_one_sprint() {
     fi
     export BASHY_AGENT="$eff_owner"
 
-    local deadline_ms
-    deadline_ms=$(printf '%s' "$card_json" | jqr '.result.sprint.supervision.deadline_ms // 0')
+    local sprint_deadline_ms
+    sprint_deadline_ms=$(printf '%s' "$card_json" | jqr '.result.sprint.supervision.deadline_ms // 0')
     if budget_spent; then
         if [ "$lease_holder" != "$eff_owner" ]; then
             "$BIN" sprint take "$sprint_num" --owner "$eff_owner" >/dev/null
