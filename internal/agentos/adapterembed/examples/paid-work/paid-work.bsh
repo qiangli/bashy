@@ -234,7 +234,8 @@ case "$role $verb" in
         directory)
             need --agent "$agent"
             run directory publish --public --app "$job_app" --json || fail "The directory listing was not published (see above)." 1
-            run profile card agent add "$agent" --public --approval "paid work on sprint $sprint: $job_summary" >/dev/null ||
+            run profile card agent add "$agent" --public --approval "paid work on sprint $sprint: $job_summary" \
+                --skills "[{\"sentence\":\"apply for paid work on sprint $sprint\"}]" >/dev/null ||
                 fail "The owner's agent $agent was not published on the public card, so candidates cannot apply (see above)." 1 ;;
         *) fail "--venue is freelancer or directory." 2 ;;
     esac

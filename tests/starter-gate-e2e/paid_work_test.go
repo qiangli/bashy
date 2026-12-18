@@ -155,9 +155,6 @@ func (p *paidLeg) setupPaid(t *testing.T, base string) {
 	p.leaseToken = string(bytes.TrimSpace(tok))
 	p.fixture(t, "c", "todo", "add", "Implement the starter change", "--repo", "--sprint", "1", "--id", paidStory)
 	// A person grants authority once. command builds a fresh allowlisted environment.
-	// The owner person designates the delegate (no agent marker), under the same
-	// principal the runbook raises its money approvals for.
-	p.must(t, "approve delegate", capture(g.command(p.ctx, "c", []string{"BASHY_PRINCIPAL=" + p.owners["c"].name}, "approve", "delegate", "--to", directorIdentity, "--allow-risk", "money"), nil))
 }
 
 func (p *paidLeg) agent(side string) string {
@@ -289,7 +286,10 @@ func (p *paidLeg) pending(t *testing.T, args ...string) string {
 	return "key:" + pending.Key
 }
 func (p *paidLeg) allow(t *testing.T, key string) {
-	p.must(t, "delegate decision", p.dispatch("c", directorIdentity, []string{"approve", "allow", key, "--option", "yes", "--reason", "Verified fixture transaction", "--json"}))
+	// Money is the person's to allow (chain of command: a money request goes to
+	// the final stop and no agent may allow it, even on instruction). The test
+	// plays the owner person: BASHY_PRINCIPAL is the owner, no agent marker.
+	p.must(t, "owner decision", capture(p.gate.command(p.ctx, "c", []string{"BASHY_PRINCIPAL=" + p.owners["c"].name}, "approve", "allow", key, "--option", "yes", "--reason", "Verified fixture transaction", "--json"), nil))
 	raw := p.fixture(t, "c", "approve", "show", key, "--json")
 	var v struct {
 		State    string
@@ -299,8 +299,8 @@ func (p *paidLeg) allow(t *testing.T, key string) {
 			Option    string `json:"option_id"`
 		}
 	}
-	if json.Unmarshal([]byte(raw), &v) != nil || v.State != "allow" || v.Decision.Option != "yes" || v.Decision.By != directorIdentity || v.Decision.Via != "delegate" || v.Decision.Principal != p.owners["c"].name {
-		t.Fatalf("wrong delegate attribution: %s", raw)
+	if json.Unmarshal([]byte(raw), &v) != nil || v.State != "allow" || v.Decision.Option != "yes" || v.Decision.By != p.owners["c"].name {
+		t.Fatalf("the money decision must be the owner person's: %s", raw)
 	}
 }
 func (p *paidLeg) post(t *testing.T) {
