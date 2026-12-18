@@ -1,0 +1,105 @@
+#!/usr/bin/env -S bashy --bashsharp
+~~~skill as guide
+---
+name: source
+description: List declared watch rules that file intake.
+metadata:
+  requires: "has=bashy"
+---
+# bashy source ls [--json]
+
+Write a JSON rule with an intake sink in $BASHY_HOME/watch/presets (default ~/.bashy/watch/presets).
+Preview the rule with bashy watch --rules FILE.
+~~~
+
+~~~go as catalog
+import (
+	"encoding/json"
+	"fmt"
+	"path/filepath"
+	"sort"
+	"strings"
+
+	"github.com/qiangli/yoke/pkg/watch"
+)
+
+type entry struct {
+	Name   string `json:"name"`
+	Type   string `json:"source_type"`
+	Kind   string `json:"kind"`
+	Source string `json:"source"`
+	Path   string `json:"path"`
+}
+
+func List(mode string) string {
+	// Resolve names before reading: local files shadow shipped files.
+	// Catalog.Rows silently skips unreadable entries, so check Body here.
+	c := watch.PresetCatalog()
+	winners := map[string]int{}
+	for i, src := range c.Sources {
+		names, err := src.Names()
+		if err != nil {
+			return fmt.Sprintf("ERR cannot list presets: %v; check permissions and retry bashy source ls", err)
+		}
+		for _, name := range names {
+			winners[name] = i
+		}
+	}
+	var names []string
+	for name := range winners {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	rows := []entry{}
+	for _, name := range names {
+		src := c.Sources[winners[name]]
+		file := filepath.Join("yoke", "pkg", "watch", "presets", name+".json")
+		if local, ok := src.(interface{ Dir() string }); ok {
+			file = filepath.Join(local.Dir(), name+".json")
+		}
+		data, ok := src.Body(name)
+		if !ok {
+			return fmt.Sprintf("ERR cannot read %q; restore the file and read permission, then retry bashy source ls", file)
+		}
+		preset := c.Parse(name, data, src)
+		if preset.Err != nil {
+			return fmt.Sprintf("ERR invalid rule %q: %v; correct the JSON and retry bashy watch --rules %q", file, preset.Err, file)
+		}
+		for _, sink := range preset.File.Sinks {
+			if sink.Type != "intake" {
+				continue
+			}
+			for _, input := range preset.File.Sources {
+				rows = append(rows, entry{preset.File.Name, input.Type, sink.Kind, sink.Source, file})
+			}
+		}
+	}
+	if mode == "--json" {
+		b, _ := json.Marshal(rows)
+		return string(b)
+	}
+	var text strings.Builder
+	text.WriteString("NAME\tTYPE\tKIND\tSOURCE\tPATH")
+	for _, r := range rows {
+		fmt.Fprintf(&text, "\n%s\t%s\t%s\t%s\t%s", r.Name, r.Type, r.Kind, r.Source, r.Path)
+	}
+	return text.String()
+}
+~~~
+
+set -eu
+case "$*" in
+    ls|"ls --json") ;;
+    ""|help|-h|--help|"ls --help")
+        echo 'bashy source ls [--json]'
+        echo 'Write a JSON rule with an intake sink in $BASHY_HOME/watch/presets (default ~/.bashy/watch/presets).'
+        echo 'Preview the rule with bashy watch --rules FILE.'
+        exit 0 ;;
+    *) echo 'Unknown arguments. Run bashy source ls [--json].' >&2; exit 2 ;;
+esac
+mode=${2:-text}
+result := catalog.List(mode)
+case "$result" in
+    ERR\ *) printf 'source: %s\n' "${result#ERR }" >&2; exit 1 ;;
+esac
+printf '%s\n' "$result"

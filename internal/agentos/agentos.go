@@ -1508,6 +1508,14 @@ Go source also accepts --go-file, --go-test-file, --go-xtest-file,
 		dispatchExit(dispatchConnect(os.Args[2:]))
 	case "linux":
 		dispatchExit(dispatchLinux(os.Args[2:]))
+	case "source":
+		// The shell owns source. Only the CLI's listing uses the skill.
+		if len(os.Args) > 2 && os.Args[2] == "ls" {
+			if rec, ok := registeredLookup("source-ls"); ok {
+				dispatchExit(runRegisteredFrontDoor(rec, os.Args[3:]))
+			}
+			dispatchExit(runCommandAdapter("examples", "source", "source", os.Args[2:]))
+		}
 	case "outpost":
 		if len(os.Args) > 2 && os.Args[2] == "check" {
 			if os.Getenv(stewardCheckEnv) == "1" {
