@@ -76,7 +76,12 @@ func (g *gate) paidWorkJourney(t *testing.T) {
 }
 
 func (p *paidLeg) policy() *fleet.AppShaping {
-	return &fleet.AppShaping{Kind: "cli", Build: []string{filepath.Join(p.bin, "bashy"), "go", "build", "-o", "{output}", "./cmd/" + p.starter.Binary}, Test: []string{filepath.Join(p.bin, "bashy"), "dag", "-f", filepath.Join(p.starter.SpecDir, "dag.md"), "test"}}
+	// The starter's own declared build (its .bsh build emits the gitignored
+	// assets the server embeds, then go build into bin/), copied to
+	// {output}: the same policy the visitor row uses.
+	harness := filepath.Join(p.bin, executable("bashy"))
+	script := `set -e; BASHY="$0"; export BASHY; "$BASHY" --bashsharp ./` + p.starter.Binary + `.bsh build; cp "bin/` + p.starter.Binary + `" "$1"`
+	return &fleet.AppShaping{Kind: "cli", Build: []string{harness, "-c", script, harness, "{output}"}, Test: []string{harness, "dag", "-f", filepath.Join(p.starter.SpecDir, "dag.md"), "test"}}
 }
 
 func (p *paidLeg) setupPaid(t *testing.T, base string) {
