@@ -18,10 +18,30 @@ Report a sprint ready for the owner's test only when `bashy sprint ready --json`
 
 ## Before handoff
 
-1. Read `bashy sprint show N`, the linked stories, the spec and the latest
-   owner decisions. Check the implementation for work already delivered.
-   Edit the plan and acceptance criteria at source. Remove superseded work,
-   link each story to a goal and name the test that proves the remaining gap.
+Review the sprint before anyone works on it. For every story:
+
+1. **Inspect the code. Never assume.** Fetch first and read the current
+   heads. Read `bashy sprint show N`, the linked stories, the spec and the
+   latest owner decisions. Find what is already built, so nothing is
+   repeated or reinvented, and rewrite the story at source as what
+   remains. Remove superseded work. Record the revisions you inspected,
+   and inspect again if they have moved by the time you hand off.
+   **Cut to the minimum working feature.** Split a story when that is what
+   it takes. File each advanced part with `bashy todo add --no-sprint
+   --parent STORY`. It is built later, after its own review.
+   **Follow common practice.** Where something is uncertain, research the
+   current state of the art and cite what you used.
+
+   A story states the behaviour wanted and the cases that prove it. Link
+   it to a goal and name the test for the remaining gap. Code locations
+   you found are findings for the worker, not instructions.
+
+   The review produces three things, and the handoff carries all three:
+   the stories triaged, prioritized and re-scoped; the spec for cost,
+   tests and judge; and the execution plan with the handoff brief. Cost is
+   a budget with a hard stop. Tests are unit, integration or e2e, the
+   least that proves the story. The judge is never the doer, and works
+   from the spec and the diff, not from the worker's summary.
 2. Estimate from measured handoff-to-handback times for comparable work.
    Divide independent work across available lanes, then add dependent rounds,
    real-agent runs, claim waits and the serialized pin updates. Record the
@@ -36,6 +56,15 @@ Report a sprint ready for the owner's test only when `bashy sprint ready --json`
 bashy sprint take N --owner SUPERVISOR
 bashy sprint handoff N --to MANAGER --reviewer SUPERVISOR -m "BRIEF"
 bashy sprint wait N --for handback --timeout 45m
+```
+
+A supervisor leased by the steward records the terms and hands off in one
+step. The sprint then stops at its hard stop, closes in a good state and
+returns unfinished stories to the backlog:
+
+```sh
+bashy sprint supervise N --trims "TRIMS" --estimate "BASIS" --brief "BRIEF" \
+  --judge REVIEWER --tests unit --max 2h --band L4
 ```
 
 Replace the placeholders with actual seats and the reviewed brief. Start the
@@ -72,7 +101,10 @@ bashy sprint show N
 ```
 
 Review the diff and assertions, rerun targeted tests and try the installed
-command. Keep review brief for reversible changes that fail visibly. Trace
+command. Read the whole function a change sits in, not only the changed
+lines. A worker's own tests are never the only proof: run the full gate
+once at close and compare every failure by name with the commit the
+sprint started from. Keep review brief for reversible changes that fail visibly. Trace
 authority and silent failure paths in detail. Review irreversible changes,
 publishing and shared state fully before acceptance. Reject blocking defects
 with `bashy sprint reject N STORY -m "REPRODUCTION"` and hand back for rework.
