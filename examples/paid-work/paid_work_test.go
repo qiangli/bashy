@@ -59,7 +59,8 @@ case "$1 $2" in
             paypal) printf '{"status":"sent","result":{"batch_header":{"payout_batch_id":"BATCH"}}}\n' ;;
             freelancer) printf '{"status":"sent"}\n' ;;
         esac ;;
-    "profile card"|"shape scope"|"member invite") printf '{}\n' ;;
+    "profile card"|"shape scope"|"member invite"|"contacts add") printf '{}\n' ;;
+    "chat send") printf 'to · sent · msg-1\n' ;;
     *) exit 41 ;;
 esac
 `
@@ -209,4 +210,17 @@ func TestPaidWorkJobComposesVerbs(t *testing.T) {
 		"sprint\tbudget\tbid\t926\t--by\tPat Lee\t--amount\t600\t--venue\tfreelancer\t--ref\t7",
 		"member\tinvite\tpat@example.test\t--circle\tbike-contractors",
 	)
+
+	// A candidate applies to a directory job: follow the owner, then write to
+	// the owner's published agent.
+	if out, code := r.run("work", "apply", "p-owner", "--agent", "agent-owner", "-m", "I can shape it", "--master", "https://hub.example.test"); code != 0 {
+		t.Fatalf("apply exited %d: %s", code, out)
+	}
+	r.checkCalls(
+		"contacts\tadd\tp-owner\t--master\thttps://hub.example.test",
+		"chat\tsend\t@p-owner.agent-owner\tI can shape it",
+	)
+	if out, code := r.run("work", "apply", "p-owner", "-m", "no agent"); code != 2 || !strings.Contains(out, "Give --agent") {
+		t.Fatalf("apply without --agent must name the flag: %d %s", code, out)
+	}
 }

@@ -155,7 +155,9 @@ func (p *paidLeg) setupPaid(t *testing.T, base string) {
 	p.leaseToken = string(bytes.TrimSpace(tok))
 	p.fixture(t, "c", "todo", "add", "Implement the starter change", "--repo", "--sprint", "1", "--id", paidStory)
 	// A person grants authority once. command builds a fresh allowlisted environment.
-	g.cli(t, "c", "approve", "delegate", "--to", directorIdentity, "--allow-risk", "money")
+	// The owner person designates the delegate (no agent marker), under the same
+	// principal the runbook raises its money approvals for.
+	p.must(t, "approve delegate", capture(g.command(p.ctx, "c", []string{"BASHY_PRINCIPAL=" + p.owners["c"].name}, "approve", "delegate", "--to", directorIdentity, "--allow-risk", "money"), nil))
 }
 
 func (p *paidLeg) agent(side string) string {
@@ -302,7 +304,7 @@ func (p *paidLeg) allow(t *testing.T, key string) {
 	}
 }
 func (p *paidLeg) post(t *testing.T) {
-	args := []string{"job", "post", "1", "--venue", p.venue, "--title", "Shape starter"}
+	args := []string{"job", "post", "1", "--venue", p.venue, "--title", "Shape starter", "--agent", p.agent("c")}
 	if p.venue == "freelancer" {
 		p.allow(t, p.pending(t, args...))
 	}
@@ -357,8 +359,9 @@ func (p *paidLeg) award(t *testing.T) {
 		// Seed inbound applications as external data, like the two bids in the site fake.
 		var ids []string
 		for _, s := range []string{p.worker, "loser"} {
-			target := "@" + p.owners["c"].ID + "." + p.agent("c")
-			message := p.fixture(t, s, "chat", "send", target, "Application from "+p.agent(s)+" for the starter change")
+			// The candidate's agent applies through the runbook: follow the
+			// owner's public profile, then write to the owner's published agent.
+			message := p.run(t, s, "work", "apply", p.owners["c"].ID, "--agent", p.agent("c"), "-m", "Application from "+p.agent(s)+" for the starter change", "--master", p.owners["c"].control)
 			_, id, ok := strings.Cut(message, " · sent · ")
 			if !ok || strings.TrimSpace(id) == "" {
 				t.Fatal("missing application receipt", message)
