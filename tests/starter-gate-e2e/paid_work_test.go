@@ -423,7 +423,16 @@ func (p *paidLeg) importCandidate(t *testing.T, side, from string) (shape.Servic
 	}
 	c, err = svc.Verify(p.ctx, caller, c.ID)
 	if err != nil || c.Verdict == nil || !c.Verdict.Pass {
-		t.Fatalf("verify submitted change: %v %+v", err, c.Verdict)
+		evidence := ""
+		if c.Verdict != nil && c.Verdict.Evidence != "" {
+			if data, rerr := os.ReadFile(c.Verdict.Evidence); rerr == nil {
+				evidence = string(data)
+				if len(evidence) > 3000 {
+					evidence = evidence[len(evidence)-3000:]
+				}
+			}
+		}
+		t.Fatalf("verify submitted change: %v %+v\nevidence tail: %s", err, c.Verdict, evidence)
 	}
 	return svc, caller, c
 }
