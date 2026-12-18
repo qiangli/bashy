@@ -12,9 +12,9 @@ Owner:
     bashy paid-work job show SPRINT          bashy paid-work job list
     bashy paid-work job update SPRINT [--min N --max N] [--summary TEXT] [--weight STORY=PERCENT]...
     bashy paid-work job delete SPRINT        (withdraws the local job record; close a site post on the site)
-    bashy paid-work job post SPRINT --venue freelancer|directory --title TITLE [--agent OWNER_AGENT]
+    bashy paid-work job post SPRINT --venue freelancer|directory --title TITLE
     bashy paid-work job bids SPRINT
-    bashy paid-work job screen SPRINT --candidate @PROFILE.AGENT... [-m QUESTION] [--master URL]
+    bashy paid-work job screen SPRINT                 (the candidates who applied on the team page)
     bashy paid-work job award SPRINT --bidder NAME --email EMAIL --amount N [--bid BID_ID]
     bashy paid-work job approve SPRINT STORY --candidate CANDIDATE_ID
     bashy paid-work job pay SPRINT STORY [--milestone ID | --email EMAIL | --ref RECEIPT]
@@ -22,7 +22,7 @@ Owner:
 Contractor:
 
     bashy paid-work work find NEED --master URL
-    bashy paid-work work apply OWNER_PROFILE --agent OWNER_AGENT -m TEXT [--master URL]
+    bashy paid-work work apply TEAMSPACE_LINK|OWNER/TEAM -m TEXT [--meet URL]
     bashy paid-work work accept INVITATION_ID [--circle CIRCLE]
     bashy paid-work work claim SPRINT STORY --as NAME
     bashy paid-work work submit SPRINT STORY --as NAME --app APP --rev REV -m EVIDENCE
@@ -33,9 +33,10 @@ Admin:
 
     bashy paid-work review SPRINT STORY TEXT
 
-A directory post also publishes the owner's agent on the public card, so a
-candidate applies with `work apply` (it follows the owner's profile and
-sends the application to that agent by chat).
+Posting opens the team page (the teamspace link in the post) for
+applications: a signed-in dhnt member applies there or proposes a meeting
+(`work apply`), and the owner reads the list (`job screen`) and picks whom to
+follow up, then awards by email.
 
 Payment follows the venue of the accepted bid: `freelancer` releases the
 story's milestone on Freelancer.com (`bashy freelancer milestone release`),
@@ -145,20 +146,20 @@ role=$1; shift
 verb=${1:-}
 [ "$role" = review ] || shift || true
 
-dry= min= max= app= team= summary= circle=work-apps venue= title= bidder= email= amount= bid= candidate= milestone= ref= as= rev= msg= master= agent=${BASHY_AGENT:-} weights= cands= pos=
+dry= min= max= app= team= summary= circle=work-apps venue= title= bidder= email= amount= bid= candidate= milestone= ref= as= rev= msg= master= meet= weights= cands= pos=
 while [ "$#" -gt 0 ]; do
     case "$1" in
         --dry-run) dry=1; shift ;;
         --json) shift ;;
         --candidate) [ "$#" -ge 2 ] || fail "Give --candidate a value." 2; cands="$cands $2"; candidate=$2; shift 2 ;;
         --weight) [ "$#" -ge 2 ] || fail "Give --weight STORY=PERCENT." 2; weights="$weights $2"; shift 2 ;;
-        --min|--max|--app|--team|--summary|--circle|--venue|--title|--bidder|--email|--amount|--bid|--milestone|--ref|--as|--rev|-m|--master|--agent)
+        --min|--max|--app|--team|--summary|--circle|--venue|--title|--bidder|--email|--amount|--bid|--milestone|--ref|--as|--rev|-m|--master|--meet)
             [ "$#" -ge 2 ] || fail "Give $1 a value. $usage" 2
             case "$1" in
                 --min) min=$2 ;; --max) max=$2 ;; --app) app=$2 ;; --team) team=$2 ;; --summary) summary=$2 ;;
                 --circle) circle=$2 ;; --venue) venue=$2 ;; --title) title=$2 ;; --bidder) bidder=$2 ;;
                 --email) email=$2 ;; --amount) amount=$2 ;; --bid) bid=$2 ;; --milestone) milestone=$2 ;;
-                --ref) ref=$2 ;; --as) as=$2 ;; --rev) rev=$2 ;; -m) msg=$2 ;; --master) master=$2 ;; --agent) agent=$2 ;;
+                --ref) ref=$2 ;; --as) as=$2 ;; --rev) rev=$2 ;; -m) msg=$2 ;; --master) master=$2 ;; --meet) meet=$2 ;;
             esac
             shift 2 ;;
         -*) fail "Unknown flag $1. $usage" 2 ;;
@@ -232,14 +233,10 @@ case "$role $verb" in
             project := go.Get(out, "result.id")
             job_project=$project ;;
         directory)
-            need --agent "$agent"
-            run directory publish --public --app "$job_app" --json || fail "The directory listing was not published (see above)." 1
-            run profile card agent add "agent:$agent" --public --autonomous "read applications and reply" \
-                --approval "paid work on sprint $sprint: $job_summary" --response "within one working day" \
-                --skills '[{"sentence":"bashy paid-work work apply"}]' >/dev/null ||
-                fail "The owner's agent $agent was not published on the public card, so candidates cannot apply (see above)." 1 ;;
+            run directory publish --public --app "$job_app" --json || fail "The directory listing was not published (see above)." 1 ;;
         *) fail "--venue is freelancer or directory." 2 ;;
     esac
+    run group open "$job_team" >/dev/null || fail "Posted, but the team page $link was not opened for applications; run bashy group open $job_team." 1
     job_venue=$venue job_title=$title
     [ -n "$dry" ] || save_job
     ;;
@@ -249,20 +246,8 @@ case "$role $verb" in
     run freelancer bids "$job_project"
     ;;
 "job screen")
-    need SPRINT "$sprint"; need --candidate "$cands"; load_job "$sprint"
-    # Cross-owner screening by chat at each candidate's published agent
-    # (@PROFILE.AGENT). A shared meeting across owners is Sprint 923 work.
-    question=${msg:-"Screening for sprint $sprint: $job_summary. Reply with how you would approach it and when you can start."}
-    sent=
-    for c in $cands; do
-        addr=${c#@}
-        profile=${addr%%.*}
-        [ "$profile" != "$addr" ] || fail "Candidate $c is not an address; give --candidate @PROFILE.AGENT as published on their card." 2
-        run contacts add "$profile" ${master:+--master "$master"} >/dev/null || fail "Could not follow candidate profile $profile (see above)." 1
-        run chat send "@$addr" "$question" >/dev/null || fail "Could not message candidate @$addr (see above)." 1
-        sent="$sent \"@$addr\","
-    done
-    printf '{"schema":"bashy-paid-work-v1","status":"screening","sprint":"%s","candidates":[%s]}\n' "$sprint" "${sent%,}"
+    need SPRINT "$sprint"; load_job "$sprint"
+    run group candidates "$job_team" --json
     ;;
 "job award")
     need SPRINT "$sprint"; need --bidder "$bidder"; need --email "$email"; need --amount "$amount"; load_job "$sprint"
@@ -321,9 +306,8 @@ case "$role $verb" in
     run directory search "$*" --master "$master" --json
     ;;
 "work apply")
-    need OWNER_PROFILE "$sprint"; need --agent "$agent"; need -m "$msg"
-    run contacts add "$sprint" ${master:+--master "$master"} >/dev/null || fail "Could not follow profile $sprint (see above). Find it first: bashy paid-work work find NEED --master URL." 1
-    run chat send "@$sprint.$agent" "$msg"
+    need TEAMSPACE_LINK "$sprint"; need -m "$msg"
+    run group apply "$sprint" -m "$msg" ${meet:+--meet "$meet"}
     ;;
 "work accept")
     need INVITATION_ID "$sprint"

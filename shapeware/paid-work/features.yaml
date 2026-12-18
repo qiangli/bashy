@@ -25,3 +25,9 @@
   intent: One runbook pays each accepted story through the venue where its contract was made and records it once.
   acceptance:
     - A-10.
+- id: team-candidates
+  effort: 3
+  status: tbd
+  intent: After the post, candidates apply or propose a meeting on the owner's team page and the owner picks whom to follow up.
+  acceptance:
+    - A-11.

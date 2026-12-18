@@ -59,7 +59,8 @@ case "$1 $2" in
             paypal) printf '{"status":"sent","result":{"batch_header":{"payout_batch_id":"BATCH"}}}\n' ;;
             freelancer) printf '{"status":"sent"}\n' ;;
         esac ;;
-    "profile card"|"shape scope"|"member invite"|"contacts add") printf '{}\n' ;;
+    "profile card"|"shape scope"|"member invite"|"contacts add"|"group open"|"group apply") printf '{}\n' ;;
+    "group candidates") printf '{"candidates":[]}\n' ;;
     "chat send") printf 'to · sent · msg-1\n' ;;
     "meet open") printf 'opened board\nid room-42\n' ;;
     "meet invite") printf 'invited\n' ;;
@@ -213,29 +214,17 @@ func TestPaidWorkJobComposesVerbs(t *testing.T) {
 		"member\tinvite\tpat@example.test\t--circle\tbike-contractors",
 	)
 
-	// A candidate applies to a directory job: follow the owner, then write to
-	// the owner's published agent.
-	if out, code := r.run("work", "apply", "p-owner", "--agent", "agent-owner", "-m", "I can shape it", "--master", "https://hub.example.test"); code != 0 {
+	// A candidate applies on the owner's team page, by the teamspace link.
+	if out, code := r.run("work", "apply", "https://niwota.info/teamspace/p-owner/work-team", "-m", "I can shape it", "--meet", "https://meet.example.test/x"); code != 0 {
 		t.Fatalf("apply exited %d: %s", code, out)
 	}
-	r.checkCalls(
-		"contacts\tadd\tp-owner\t--master\thttps://hub.example.test",
-		"chat\tsend\t@p-owner.agent-owner\tI can shape it",
-	)
-	if out, code := r.run("work", "apply", "p-owner", "-m", "no agent"); code != 2 || !strings.Contains(out, "Give --agent") {
-		t.Fatalf("apply without --agent must name the flag: %d %s", code, out)
+	r.checkCalls("group\tapply\thttps://niwota.info/teamspace/p-owner/work-team\t-m\tI can shape it\t--meet\thttps://meet.example.test/x")
+	if out, code := r.run("work", "apply", "p-owner/work-team"); code != 2 || !strings.Contains(out, "Give -m") {
+		t.Fatalf("apply without -m must name the flag: %d %s", code, out)
 	}
-
-	if out, code := r.run("job", "screen", "926", "--candidate", "@p-b.agent-b", "--candidate", "@p-x.agent-x", "-m", "How would you do it?"); code != 0 || !strings.Contains(out, `"@p-b.agent-b"`) {
+	// The owner reads the candidates who applied, to pick whom to follow up.
+	if out, code := r.run("job", "screen", "926"); code != 0 {
 		t.Fatalf("screen exited %d: %s", code, out)
 	}
-	r.checkCalls(
-		"contacts\tadd\tp-b",
-		"chat\tsend\t@p-b.agent-b\tHow would you do it?",
-		"contacts\tadd\tp-x",
-		"chat\tsend\t@p-x.agent-x\tHow would you do it?",
-	)
-	if out, code := r.run("job", "screen", "926", "--candidate", "agent-b"); code != 2 || !strings.Contains(out, "@PROFILE.AGENT") {
-		t.Fatalf("a bare agent name must be refused with the address form: %d %s", code, out)
-	}
+	r.checkCalls("group\tcandidates\twork-team\t--json")
 }

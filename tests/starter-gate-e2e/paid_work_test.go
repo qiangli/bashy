@@ -104,13 +104,6 @@ func (p *paidLeg) setupPaid(t *testing.T, base string) {
 		p.fixture(t, s, "tools", "set", "codex", "--set", "cli.binary="+filepath.Join(g.bin, "harness"))
 		p.fixture(t, s, "model", "add", "fixture-model", "--provider", "openai", "--kind", "subscription", "--upstream", "fixture-model")
 		p.fixture(t, s, "agent", "add", p.agent(s), "--tool", "codex", "--model", "fixture-model")
-		if s != "c" {
-			// A contractor publishes its agent on its public card, so an owner
-			// can reach it to screen (the address @PROFILE.AGENT).
-			g.cli(t, s, "profile", "card", "agent", "add", "agent:"+p.agent(s), "--public",
-				"--skills", `[{"sentence":"bashy paid-work work status"}]`,
-				"--autonomous", "answer screening questions", "--approval", "accepting a paid item", "--response", "within one working day")
-		}
 		if s == "c" {
 			p.fixture(t, s, "agent", "add", directorIdentity, "--tool", "codex", "--model", "fixture-model")
 		}
@@ -325,7 +318,7 @@ func (p *paidLeg) allow(t *testing.T, key string) {
 	}
 }
 func (p *paidLeg) post(t *testing.T) {
-	args := []string{"job", "post", "1", "--venue", p.venue, "--title", "Shape starter", "--agent", p.agent("c")}
+	args := []string{"job", "post", "1", "--venue", p.venue, "--title", "Shape starter"}
 	if p.venue == "freelancer" {
 		p.allow(t, p.pending(t, args...))
 	}
@@ -376,28 +369,28 @@ func (p *paidLeg) award(t *testing.T) {
 		if json.Unmarshal([]byte(raw), &bids) != nil || len(bids.Result.Bids) != 2 || bids.Result.Bids[0].ID != 7 || bids.Result.Bids[1].ID != 8 {
 			t.Fatalf("expected both bids: %s", raw)
 		}
-	} else {
-		// Seed inbound applications as external data, like the two bids in the site fake.
-		var ids []string
-		for _, s := range []string{p.worker, "loser"} {
-			// The candidate's agent applies through the runbook: follow the
-			// owner's public profile, then write to the owner's published agent.
-			message := p.run(t, s, "work", "apply", p.owners["c"].ID, "--agent", p.agent("c"), "-m", "Application from "+p.agent(s)+" for the starter change", "--master", p.owners["c"].control)
-			_, id, ok := strings.Cut(message, " · sent · ")
-			if !ok || strings.TrimSpace(id) == "" {
-				t.Fatal("missing application receipt", message)
-			}
-			ids = append(ids, strings.TrimSpace(id))
-		}
-		raw := p.run(t, "c", "job", "bids", "1")
-		for _, id := range ids {
-			if !json.Valid([]byte(raw)) || !strings.Contains(raw, id) {
-				t.Fatalf("missing directory application %s: %s", id, raw)
-			}
+	}
+	// The post opened the owner's team page: candidates apply there (any
+	// signed-in account), and the owner reads the list and picks the winner.
+	team := p.owners["c"].ID + "/crew"
+	for _, side := range []string{p.worker, "loser"} {
+		p.run(t, side, "work", "apply", "https://niwota.info/teamspace/"+team, "-m", "Application from "+p.agent(side)+" for the starter change", "--meet", "https://meet.example.test/"+side)
+	}
+	raw := p.run(t, "c", "job", "screen", "1")
+	var list struct {
+		Candidates []struct {
+			Email   string
+			PageURL string `json:"page_url"`
 		}
 	}
-	p.run(t, "c", "job", "screen", "1", "--candidate", "@"+p.owners[p.worker].ID+"."+p.agent(p.worker),
-		"--candidate", "@"+p.owners["loser"].ID+"."+p.agent("loser"), "--master", p.owners["c"].control)
+	if json.Unmarshal([]byte(raw), &list) != nil || len(list.Candidates) != 2 {
+		t.Fatalf("the owner must see both candidates on the team page: %s", raw)
+	}
+	for _, c := range list.Candidates {
+		if c.PageURL == "" || (c.Email != p.owners[p.worker].Email && c.Email != p.owners["loser"].Email) {
+			t.Fatalf("candidate without a page link or from nowhere: %s", raw)
+		}
+	}
 	args := []string{"job", "award", "1", "--bidder", p.agent(p.worker), "--bid", "7", "--email", p.owners[p.worker].Email, "--amount", "6719"}
 	if p.venue == "freelancer" {
 		p.allow(t, p.pending(t, args...))

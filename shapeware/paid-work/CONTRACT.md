@@ -25,6 +25,11 @@ account, or the owner's recorded confirmation for any other venue. Every write
 to a venue is one item, approved by the owner through `bashy approve` before
 it is sent, and sent at most once for that approval.
 
+After the job is posted, the owner's team page takes applications: any
+signed-in account applies or proposes a meeting there, and only the owner
+lists the candidates, each with a link to that person's page, to pick whom
+to follow up. A closed team takes none.
+
 Amounts stay on the owner's host: never in the committed todo store, the
 sprint card's thread or a message.
 
@@ -118,5 +123,13 @@ The runbook pays by venue: a contracting-site contract by releasing its mileston
 ```console
 $ session gotest ./examples/paid-work TestPaidWorkPaysByVenue
 PASS TestPaidWorkPaysByVenue
+```
+exit: 0
+
+### A-11
+After the post the team page takes applications from any signed-in account; only the owner lists the candidates with their page links; a closed team refuses them.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/fleet TestTeamspaceCandidatesApplyAndOwnerPicks
+PASS TestTeamspaceCandidatesApplyAndOwnerPicks
 ```
 exit: 0
