@@ -76,12 +76,14 @@ func TestMCPCircleStoreDefaultProfileAndSchemas(t *testing.T) {
 	metaEffects := func(def *mcpsdk.Tool) []string {
 		raw, _ := json.Marshal(def)
 		var wire struct {
-			Meta map[string][]string `json:"_meta"`
+			Meta struct {
+				Effects []string `json:"bashy.effects"`
+			} `json:"_meta"`
 		}
 		if err := json.Unmarshal(raw, &wire); err != nil {
 			t.Fatal(err)
 		}
-		return wire.Meta["bashy.effects"]
+		return wire.Meta.Effects
 	}
 
 	wantStorageWriteEffects := metaEffects(byName["profile_storage_set"])

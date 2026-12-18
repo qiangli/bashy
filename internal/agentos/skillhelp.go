@@ -407,6 +407,9 @@ func helpMCPTool(name string, entry atlas.Entry) (*mcpsdk.Tool, error) {
 // schema normalization, annotations and future yoke changes without copying
 // the MCP schema generator. The in-memory session runs no command or listener.
 func mcpToolDefinitions(opts yokemcp.Options) ([]*mcpsdk.Tool, error) {
+	// The served tools carry the shared command view (fbaee54d); explicit help
+	// must describe the same tool object, so it installs the same view.
+	configureMCPCommandView()
 	srv, err := yokemcp.BuildServer("bashy", "help", opts)
 	if err != nil {
 		return nil, err

@@ -44,7 +44,7 @@ Available Commands:
   memory       Inspect or export persistent weave memory
   next         Peek at the next issue 'weave start' would claim (non-mutating)
   open         Surface an issue's workspace path (file:// URL)
-  pause        Cleanly suspend every running weave worker
+  pause        Suspend running weave workers, optionally just one run
   point        Set an issue's story points (sprint planning; 8 = ~30m cap)
   prio         Set an issue's priority tier (or --auto to LLM-rank the queue)
   prune        List stale workspaces, caches and merged branches; --apply removes them

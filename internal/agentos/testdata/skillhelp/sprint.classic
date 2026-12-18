@@ -213,13 +213,15 @@ Usage:
 
 Available Commands:
   abort         Emergency stop: kill every linked run, clear the conductor lease, park the sprint
-  accept        Close a claimed and submitted story
+  accept        Close a story: a submitted one, or one the manager did or nobody claimed
   add           Create a sprint card on the board
   advance       Close one iteration of a recurring sprint and open the next
+  agenda        What waits on you, the open sprints and the backlog, in one read-only record
   arena         Manage a sprint's loom arena
   assign        Schedule a fleet worker through the band ladder
   await         Block until the next actionable sprint event and suggest a verb
   board         Show the sprint kanban (the conductor's epic/sprint board)
+  budget        Paid work: a dollar range, story weights, an accepted bid, claims and payments (a record; dhnt moves no money)
   capability    List impacted capability IDs and record their verdicts or waivers for the sprint end gate
   checkpoint    Update a sprint's continuity record + refresh the conductor lease
   claim         Volunteer for a story on an active sprint — announces it to the manager
@@ -227,6 +229,7 @@ Available Commands:
   commit-msg    Validate mandatory Sprint/Story/Story-ID Git trailers
   conduct       Poll a joined shared session for host-side directives
   directive     Manage standing operator rules and pre-approvals on a sprint card
+  drive         Drive a sprint from backlog to done over the sprint verbs
   edit          Correct a sprint's title, primary goal, spec, acceptance, epic or owner — every change on the record
   end           Finish a sprint after workers, repositories, and gates are consistent
   estimate      Record blind L5 story estimates
@@ -248,8 +251,11 @@ Available Commands:
   next          Show the highest-priority runnable sprint story
   panel         Manage judge panels for sprint decisions
   ping          Interrupt the conductor responsible for a sprint
+  plan          Schedule sprint stories using measured claim-to-submit times
   plant         Queue a private planted review case
+  pool-serve    Handle encrypted pool directives for a paired member
   prune         Report a sprint's clean state across its repos and this host — and reclaim what is redundant
+  ready         List closed sprints awaiting a test against the installed build
   reassign      Reassign a story whose run reached its runtime cap
   reject        Return a submitted story to doing with review feedback
   review        Schedule a fleet reviewer for a story, band-selected against the attempt's author
@@ -262,17 +268,21 @@ Available Commands:
   status        Every sprint on this host: what is on the clock, what is over, what is idle
   stop          Close a sprint's time-box and record planned vs actual
   submit        Hand a finished story to the manager for merge or closure
+  supersede     Replace a sprint or a story by a named successor, recorded on both
+  supervise     Record the reviewed plan, lease a manager and wait for its return
   take          Claim the conductor lease on a sprint (takes over a STALE/dead conductor)
   tick          One turn's worksheet for the sprint manager — what changed, what needs a decision
   track         Add a repo todo store to the sprint's derived story index
   unlink        Remove a linked weave run from a sprint — the inverse of `sprint link`
   untrack       Remove a repo todo store from the sprint's derived story index
+  wait          Wait for a new sprint thread event
   wait          Block until the next event on the sprint card, print one line, exit
   who           Who is working on what, per repo, across every sprint
   worker-status Show or watch local worker sessions and available account readings
   yield         Give a claimed story back to the sprint, unfinished
 
 Flags:
+      --all           in --json, also list the stories of done sprints
       --announce      post this sprint's stage changes to the message board (also $BASHY_SPRINT_ANNOUNCE=0) (default true)
       --epic string   filter to one epic
   -h, --help          help for sprint

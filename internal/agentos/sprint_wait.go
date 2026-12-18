@@ -6,17 +6,14 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/signal"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/qiangli/yoke/pkg/foreman"
 	"github.com/qiangli/yoke/pkg/resources"
 	"github.com/qiangli/yoke/pkg/role"
 	"github.com/qiangli/yoke/pkg/weave"
-	"github.com/spf13/cobra"
 )
 
 const (
@@ -253,48 +250,6 @@ func detectSprintWaitEvent(prev, cur *sprintWaitSnapshot, sprintID int64) *sprin
 		// If none matched but thread grew, treat stage change already handled; no event
 	}
 	return nil
-}
-
-func newSprintWaitCmd() *cobra.Command {
-	var timeout time.Duration
-	var jsonOut bool
-	cmd := &cobra.Command{
-		Use:   "wait <sprint> [--timeout D] [--json]",
-		Short: "Block until the next event on the sprint card, print one line, exit",
-		Long: `wait blocks until the next event on the sprint card and exits 0 printing one line.
-
-Events (structured card data, no text parsing):
-  story accepted / rejected / submitted
-  stage change (incl. done)
-  thread line of kind blocker / error
-  conductor idle past threshold (foreman log mtime)
-  host disk below the weave guard floor
-
-Timeout exits non-zero. No daemon, no config, no subscription state.`,
-		Args: cobra.ExactArgs(1),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			id, err := parseSprintID(args[0])
-			if err != nil {
-				return err
-			}
-			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
-			defer stop()
-			if timeout > 0 {
-				var cancel context.CancelFunc
-				ctx, cancel = context.WithTimeout(ctx, timeout)
-				defer cancel()
-			}
-			rt := defaultSprintWaitRuntime()
-			// allow tests to override via context? keep simple
-			out := cmd.OutOrStdout()
-			errOut := cmd.ErrOrStderr()
-			_ = errOut
-			return runSprintWait(ctx, out, id, timeout, jsonOut, rt)
-		},
-	}
-	cmd.Flags().DurationVar(&timeout, "timeout", 0, "stop waiting after this duration (exits non-zero on timeout)")
-	cmd.Flags().BoolVar(&jsonOut, "json", false, "emit one JSON line instead of text")
-	return cmd
 }
 
 func runSprintWait(ctx context.Context, out io.Writer, sprintID int64, timeout time.Duration, jsonOut bool, rt sprintWaitRuntime) error {

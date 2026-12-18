@@ -39,7 +39,9 @@ func newSprintCmd() *cobra.Command {
 	}
 	cmd.AddCommand(newSprintInboxAckCmd())
 	cmd.AddCommand(newSprintMonitorCmd())
-	cmd.AddCommand(newSprintWaitCmd(), newSprintAwaitCmd(), newSprintDriveCmd())
+	// sprint wait is yoke's (pkg/weave sprint_wait.go, --for EVENTS); a second
+	// registration here was unreachable and listed wait twice in help.
+	cmd.AddCommand(newSprintAwaitCmd(), newSprintDriveCmd())
 	// LAST, after every edit above. yoke installed its own three reporters
 	// while it built this tree; attachSprintWatch replaced two RunEs and the
 	// added commands arrived afterwards, so those paths have no reporter at
