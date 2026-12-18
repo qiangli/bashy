@@ -92,7 +92,7 @@ func run() error {
 	if err := os.WriteFile(filepath.Join(dir, "passwd"), []byte("root:x:0:0:root:/root:/bashy\ngate:x:10001:10001:Gate:/gate/account:/bashy\n"), 0644); err != nil {
 		return err
 	}
-	recipe := "FROM " + strings.TrimSpace(string(baseID)) + "\nUSER root\nRUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates && rm -rf /var/lib/apt/lists/*\nCOPY passwd /etc/passwd\nWORKDIR /work\nENTRYPOINT [\"/bashy\"]\n"
+	recipe := containerRecipe(strings.TrimSpace(string(baseID)))
 	if err := os.WriteFile(filepath.Join(dir, "Containerfile"), []byte(recipe), 0600); err != nil {
 		return err
 	}
@@ -183,6 +183,13 @@ func run() error {
 		verify.Stdout, verify.Stderr = os.Stdout, os.Stderr
 		return verify.Run()
 	})
+}
+
+func containerRecipe(baseID string) string {
+	// The locked Bashy base is FROM scratch and has no package manager.
+	// Install platform git in a separate stage, then add its filesystem to
+	// the verified base; Unix story operations require that git executable.
+	return "FROM docker.io/library/debian:bookworm-slim AS git-tools\nRUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates && rm -rf /var/lib/apt/lists/*\nFROM " + baseID + "\nUSER root\nCOPY --from=git-tools / /\nRUN chmod 0755 /root\nCOPY passwd /etc/passwd\nWORKDIR /work\nENTRYPOINT [\"/bashy\"]\n"
 }
 
 // All workflows run, including after unexpected success or missing evidence.

@@ -8,6 +8,16 @@ import (
 	"testing"
 )
 
+func TestContainerRecipeInstallsGitBeforeScratchBase(t *testing.T) {
+	recipe := containerRecipe("locked-base-id")
+	base := strings.Index(recipe, "FROM locked-base-id\n")
+	install := strings.Index(recipe, "RUN apt-get update")
+	copyGit := strings.Index(recipe, "COPY --from=git-tools / /\n")
+	if install < 0 || base < install || copyGit < base || strings.Contains(recipe[base:], "apt-get") || !strings.Contains(recipe[base:], "RUN chmod 0755 /root\n") {
+		t.Fatalf("package manager runs in the scratch base or git is not copied: %s", recipe)
+	}
+}
+
 func TestVisitorNegativeRequiresRefusalAndNoSend(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "evidence.json")
 	valid := `{"result":"FAIL","mode":"seated","platform":"linux/amd64","mutation":"visitor-questions-off","recipe":{"row":"visitor-aoc"},"decisions":{"visitor_opt_out":"refused at site_request; circle store HEAD unchanged; zero local visitor rooms; no admin/contractor send"},"cases":[{"name":"site_setup","status":"PASS"},{"name":"visitor_open_site","status":"PASS"},{"name":"visitor_question","status":"FAIL"}]}`
