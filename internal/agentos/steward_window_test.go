@@ -8,6 +8,7 @@ import (
 	"context"
 	"io"
 	"os"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -386,5 +387,44 @@ func TestStewardStartRefusesSeatHeldByAnotherAgent(t *testing.T) {
 	}
 	if epoch, err := acquireStewardSeat(io.Discard, "caller-agent"); err != nil || epoch == 0 {
 		t.Fatalf("holder's own start: epoch %d, %v", epoch, err)
+	}
+}
+
+// Sprint 926 (story ea5b8d7da0b9): a supervisor started with --agent under a
+// tenure exported to it heartbeats as the journal's holder for that epoch. Its
+// own process identity is an anonymous session (no launch record), which the
+// journal refused as a non-holder, so the supervisor stood down.
+func TestStewardSupervisorHeartbeatsAsVerifiedHolder(t *testing.T) {
+	isolatedStewardFleet(t)
+	hermeticStewardEnv(t)
+	privateStewardRegistry(t)
+	t.Setenv(steward.EpochEnv, "")
+	t.Cleanup(func() { supervisedSeat.Store(nil) })
+	st, err := openHostStewardStore(steward.WithVerifier(stewardAppVerifier{typed: "0"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	holder := steward.Self()
+	holder.Name, holder.Episode = "owner-genie", "episode-of-the-claiming-agent"
+	g, err := st.Authorize(t.Context(), steward.GrantRequest{Action: steward.ActionClaim, Grantee: holder, Actor: "operator", Reason: "seat", Attended: true}, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	view, err := st.Claim(t.Context(), holder, steward.SeatRequest{GrantID: g.ID, Attended: true, Intent: "seat"}, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	epoch := view.Authority.Epoch
+	t.Setenv(steward.EpochEnv, strconv.FormatUint(epoch, 10))
+	got, err := acquireStewardSeat(io.Discard, "owner-genie")
+	if err != nil || got != epoch {
+		t.Fatalf("acquire: epoch %d err %v, want %d", got, err, epoch)
+	}
+	if err := stewardHeartbeat(epoch); err != nil {
+		t.Fatalf("heartbeat under the verified tenure: %v", err)
+	}
+	// The epoch stays the fence: any other epoch is still refused.
+	if err := stewardHeartbeat(epoch + 1); err == nil {
+		t.Fatal("heartbeat with a different epoch was accepted")
 	}
 }

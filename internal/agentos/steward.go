@@ -733,6 +733,11 @@ func acquireStewardSeatFor(errW io.Writer, agent string, holderIsAgent bool) (ui
 	// journal rather than believing the environment.
 	if e := steward.EpochFromEnv(); !mismatch && e != 0 && e == view.Authority.Epoch && !view.Authority.Vacant {
 		fmt.Fprintf(errW, "steward: using the tenure already exported in this shell (epoch %d)\n", e)
+		if holderIsAgent {
+			// Verified above: the journal's holder for this epoch is the agent
+			// being started. The supervisor heartbeats and releases as it.
+			supervisedSeat.Store(&verifiedSeat{epoch: e, holder: holder})
+		}
 		return e, nil
 	}
 

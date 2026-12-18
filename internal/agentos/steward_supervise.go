@@ -12,11 +12,13 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/qiangli/yoke/pkg/bus"
 	"github.com/qiangli/yoke/pkg/chat"
 	"github.com/qiangli/yoke/pkg/handoff"
+	"github.com/qiangli/yoke/pkg/principal"
 	"github.com/qiangli/yoke/pkg/steward"
 )
 
@@ -847,7 +849,7 @@ func stewardHeartbeat(epoch uint64) error {
 	if err != nil {
 		return err
 	}
-	return st.Heartbeat(st.SupervisorHolder(epoch), epoch, time.Now())
+	return st.Heartbeat(supervisorHolder(st, epoch), epoch, time.Now())
 }
 
 func stewardRelease(epoch uint64, note string) error {
@@ -855,7 +857,28 @@ func stewardRelease(epoch uint64, note string) error {
 	if err != nil {
 		return err
 	}
-	return st.Release(st.SupervisorHolder(epoch), epoch, note, time.Now())
+	return st.Release(supervisorHolder(st, epoch), epoch, note, time.Now())
+}
+
+// verifiedSeat is a tenure this supervisor reused after checking the journal:
+// its holder is the agent the supervisor was started for.
+type verifiedSeat struct {
+	epoch  uint64
+	holder principal.Ref
+}
+
+var supervisedSeat atomic.Pointer[verifiedSeat]
+
+// supervisorHolder writes as the verified holder of a reused tenure. The
+// process's own identity is an anonymous session when the agent was named by
+// --agent rather than launched with a launch record (Sprint 912), and the
+// journal refuses its heartbeat as a non-holder. The epoch stays the fence: a
+// superseded tenure is still rejected.
+func supervisorHolder(st *steward.Store, epoch uint64) principal.Ref {
+	if v := supervisedSeat.Load(); v != nil && v.epoch == epoch {
+		return v.holder
+	}
+	return st.SupervisorHolder(epoch)
 }
 
 // ─── the fallback note ────────────────────────────────────────────────────────
