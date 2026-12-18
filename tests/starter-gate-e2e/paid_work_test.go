@@ -373,9 +373,11 @@ func (p *paidLeg) award(t *testing.T) {
 	// The post opened the owner's team page: candidates apply there (any
 	// signed-in account), and the owner reads the list and picks the winner.
 	team := p.owners["c"].ID + "/crew"
-	for _, side := range []string{p.worker, "loser"} {
-		p.run(t, side, "work", "apply", "https://niwota.info/teamspace/"+team, "-m", "Application from "+p.agent(side)+" for the starter change", "--meet", "https://meet.example.test/"+side)
-	}
+	link := "https://niwota.info/teamspace/" + team
+	// The contractor's agent applies through the runbook; the other bidder is
+	// an outside account with no seat here and applies as a person.
+	p.run(t, p.worker, "work", "apply", link, "-m", "Application from "+p.agent(p.worker)+" for the starter change", "--meet", "https://meet.example.test/"+p.worker)
+	p.fixture(t, "loser", "group", "apply", link, "-m", "Application from the other bidder", "--meet", "https://meet.example.test/loser")
 	raw := p.run(t, "c", "job", "screen", "1")
 	var list struct {
 		Candidates []struct {
