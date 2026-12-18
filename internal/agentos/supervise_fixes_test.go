@@ -34,7 +34,7 @@ func TestSuperviseFixLimits(t *testing.T) {
 		{"park", "p0", "park", 1, 0, 0, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			s := supervision{todo: &board.Todo{Priority: tc.priority, FindingInfo: todo.FindingInfo{Feedback: true, Depth: tc.depth, Triage: tc.triage, FixFailures: tc.failed}}, budget: &rootBudget{reserved: tc.used}}
+			s := supervision{todo: &board.Todo{Kind: "bug", Priority: tc.priority, FindingInfo: todo.FindingInfo{Feedback: true, Depth: tc.depth, Triage: tc.triage, FixFailures: tc.failed}}, budget: &rootBudget{reserved: tc.used}}
 			if !s.finding() || s.canFix(limits) != tc.want {
 				t.Fatal(tc)
 			}
@@ -42,11 +42,26 @@ func TestSuperviseFixLimits(t *testing.T) {
 	}
 }
 
+func TestSuperviseBoundedKinds(t *testing.T) {
+	s := supervision{todo: &board.Todo{Kind: "bug", Priority: "p1", FindingInfo: todo.FindingInfo{Triage: "fix"}}, budget: &rootBudget{}}
+	limits := ask.DefaultSupervisionLimits()
+	if !s.canFix(limits) {
+		t.Fatal("bug refused")
+	}
+	s.todo.Kind = "feature"
+	if s.canFix(limits) {
+		t.Fatal("default started a feature")
+	}
+	rules, err := ask.ParseRules([]byte("supervise: {kinds: [bug, feature]}"), "fixture")
+	if err != nil || !s.canFix(rules.Supervise) {
+		t.Fatalf("owner allow list ignored: %v", err)
+	}
+}
 func TestSuperviseRootBudget(t *testing.T) {
 	b := &board.Board{Sprints: []board.Sprint{{ID: 1, UUID: "one", SpecRef: "todo:root", Column: "done"}, {ID: 2, UUID: "two", SpecRef: "todo:child", Column: "done"}},
 		Todos: []board.Todo{{ID: "root", SprintID: 1}, {ID: "child", FindingInfo: todo.FindingInfo{Parent: "root", Depth: 1}},
-			{ID: "a", Status: "todo", Priority: "p1", FindingInfo: todo.FindingInfo{Parent: "root", Depth: 1, Triage: "fix"}},
-			{ID: "b", Status: "todo", Priority: "p1", FindingInfo: todo.FindingInfo{Parent: "root", Depth: 1, Triage: "fix"}}}}
+			{ID: "a", Kind: "bug", Status: "todo", Priority: "p1", FindingInfo: todo.FindingInfo{Parent: "root", Depth: 1, Triage: "fix"}},
+			{ID: "b", Kind: "bug", Status: "todo", Priority: "p1", FindingInfo: todo.FindingInfo{Parent: "root", Depth: 1, Triage: "fix"}}}}
 	p := sandboxPool(t)
 	t.Setenv("BASHY_HOME", t.TempDir())
 	if err := state.SetAuto(os.Getenv("BASHY_HOME"), true); err != nil {
@@ -208,5 +223,37 @@ func TestSuperviseFindingSandbox(t *testing.T) {
 	tick()
 	if needs, err := ask.PendingNeeds(); err != nil || len(needs) != 0 || p.Backend.(*sandboxSeats).n != leases+1 {
 		t.Fatal(needs, err, p.Backend)
+	}
+}
+
+func TestSuperviseKindsFromStore(t *testing.T) {
+	isolateIssueWorkflow(t)
+	root := t.TempDir()
+	t.Chdir(root)
+	if err := os.Mkdir(".git", 0700); err != nil {
+		t.Fatal(err)
+	}
+	st := todo.RepoStore(root)
+	for _, kind := range []string{"bug", "feature"} {
+		it, err := todo.AddWith(st, kind, "", "p1", nil, "", "", func(it *issue.Issue) { it.Kind = kind; it.Triage = "fix" })
+		if err != nil {
+			t.Fatal(err)
+		}
+		items, err := supervisionBoard(t.Context(), io.Discard)
+		if err != nil {
+			t.Fatal(err)
+		}
+		found := false
+		for _, s := range items {
+			if s.todo != nil && s.todo.ID == it.ID {
+				found = true
+				if s.todo.Kind != kind || s.canFix(ask.DefaultSupervisionLimits()) != (kind == "bug") {
+					t.Fatalf("stored %s, loaded %+v", kind, s.todo)
+				}
+			}
+		}
+		if !found {
+			t.Fatalf("missing %s", it.ID)
+		}
 	}
 }

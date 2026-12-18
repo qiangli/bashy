@@ -22,7 +22,7 @@ func (s supervision) finding() bool {
 
 func (s supervision) canFix(l ask.SupervisionLimits) bool {
 	t := s.todo
-	return t.Triage == "fix" && todo.PriorityRank(t.Priority) <= todo.PriorityRank(l.Priority) &&
+	return l.AllowsKind(t.Kind) && t.Triage == "fix" && todo.PriorityRank(t.Priority) <= todo.PriorityRank(l.Priority) &&
 		t.Depth <= l.MaxDepth && t.FixFailures < l.Failures && s.budget != nil && len(s.budget.cards)+s.budget.reserved < l.RootSprints
 }
 
