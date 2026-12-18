@@ -478,9 +478,16 @@ func gateCacheDir(baseDigest string) (string, error) {
 	if !filepath.IsAbs(dir) {
 		return "", fmt.Errorf("STARTER_GATE_CACHE must be an absolute path, got %q", dir)
 	}
+	// The seated account is uid 10001 inside the container, not the lane
+	// account that owns this directory: open it the way the /gate tmpfs is
+	// opened (mode 1777) so the account can write its caches.
 	for _, sub := range []string{"go-build", "gomod", "xdg"} {
-		if err := os.MkdirAll(filepath.Join(dir, sub), 0o755); err != nil {
+		p := filepath.Join(dir, sub)
+		if err := os.MkdirAll(p, 0o755); err != nil {
 			return "", fmt.Errorf("create the gate cache %s: %w", dir, err)
+		}
+		if err := os.Chmod(p, 0o1777); err != nil {
+			return "", fmt.Errorf("open the gate cache %s to the container account: %w", p, err)
 		}
 	}
 	return dir, nil
