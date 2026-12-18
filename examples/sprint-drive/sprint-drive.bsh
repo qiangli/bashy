@@ -1097,6 +1097,55 @@ trap cleanup_tmp EXIT
 trap on_interrupt INT TERM
 
 # Drive a single sprint from backlog/doing to done.
+# No local fallback for a supervised hard stop. The runner executes the
+# preflight build and test command on the gate host.
+budget_spent() {
+    [ "$deadline_ms" -gt 0 ] && [ "$(now_ms)" -ge "$deadline_ms" ]
+}
+
+close_over_budget() {
+    local repo=${DEFAULT_REPO:-$(pwd)} check=$ACCEPTANCE_CMD routed snapshot note row root id file
+    [ -n "$TEST_HOST$TEST_RUNNER" ] || fail "hard stop needs a gate host; retry bashy sprint drive $sprint_num --test-runner RUNNER --acceptance-cmd CHECKS" 2
+    if [ -z "$check" ]; then
+        if [ -f "$repo/dag.md" ]; then
+            check='bashy dag build && bashy dag test'
+        elif [ -f "$repo/go.mod" ]; then
+            check='go build ./... && go test -count=1 ./...'
+        else
+            fail "preflight checks unknown; retry bashy sprint drive $sprint_num --test-runner RUNNER --acceptance-cmd CHECKS" 2
+        fi
+    fi
+    [ "$check" != true ] || fail "hard stop needs real checks; retry bashy sprint drive $sprint_num --test-runner RUNNER --acceptance-cmd CHECKS" 2
+    routed=$(route_gate_cmd "$check")
+    (cd "$repo" && "$BIN" sprint budget-return "$sprint_num" --gate "$routed") >&2
+    snapshot=$("$BIN" sprint show "$sprint_num" --json)
+    note=$(printf '%s' "$snapshot" | jqr '.result.sprint.supervision.return_note')
+    while IFS= read -r row; do
+        [ -n "$row" ] || continue
+        root=$(printf '%s' "$row" | jqr '.repo')
+        id=$(printf '%s' "$row" | jqr '.id')
+        file=$(find_story_file "$root" "$id")
+        [ -f "$file" ] || fail "missing returned item $id; inspect bashy todo show $id --base-dir $root" 1
+        if [ -n "$(git_in "$root" status --porcelain -- "$file")" ]; then
+            local seq
+            seq=$("$BIN" todo show "$id" --base-dir "$root" --json | jqr 'select(.t? == "node") | .attrs.seq' | head -1)
+            git_in "$root" add -- "$file"
+            git_in "$root" commit --only -m "sprint: return $id at hard stop" -m "Sprint: #$sprint_num
+Story: #$seq
+Story-ID: $id" -- "$file" >&2
+        fi
+        if [ "$NO_PUSH" -eq 0 ] && has_origin_remote "$root"; then git_in "$root" push origin HEAD >&2; fi
+    done <<< "$(printf '%s' "$snapshot" | "$BIN" jq -c '.result.sprint.supervision.returned[]?')"
+    "$BIN" sprint directive rm "$sprint_num" driver-brief >/dev/null 2>&1 || true
+    "$BIN" sprint end "$sprint_num" --note "$note" >&2
+    "$BIN" mb send "$card_reviewer" "$note" >&2
+    if [ "$JSON_OUT" -eq 1 ]; then
+        printf '%s' "$snapshot" | "$BIN" jq -c '{status:"done",hard_stop:.result.sprint.supervision.return_note}'
+    else
+        printf '%s\n' "$note"
+    fi
+}
+
 drive_one_sprint() {
     local target=${1:-last}
     local card_json
@@ -1137,6 +1186,16 @@ drive_one_sprint() {
         fail "no manager identity for sprint #$sprint_num; fix: pass --owner <agent> or export BASHY_AGENT=<agent> (see: bashy agent list)" 2
     fi
     export BASHY_AGENT="$eff_owner"
+
+    local deadline_ms
+    deadline_ms=$(printf '%s' "$card_json" | jqr '.result.sprint.supervision.deadline_ms // 0')
+    if budget_spent; then
+        if [ "$lease_holder" != "$eff_owner" ]; then
+            "$BIN" sprint take "$sprint_num" --owner "$eff_owner" >/dev/null
+        fi
+        close_over_budget
+        return 0
+    fi
 
     # F2 size check before starting a backlog sprint.
     if [ "$column" = "backlog" ]; then
@@ -1201,6 +1260,7 @@ $_sr"
         acceptance_text=$(printf '%s' "$card_json" | jqr '.result.sprint.acceptance // ""')
         card_reviewer=$(printf '%s' "$card_json" | jqr '.result.sprint.reviewer // ""')
 
+        if budget_spent; then close_over_budget; return 0; fi
         local next_json story_id story_repo story_title story_seq story_status story_body
         next_json=$("$BIN" sprint next "$sprint_num" --json)
         story_id=$(printf '%s' "$next_json" | jqr '.result.story.ref.id // ""')
@@ -1257,6 +1317,7 @@ $_sr"
                 fi
                 sync_pin_consumers "$sprint_num" "$story_id" "$story_seq" "$story_body" "$story_repo" "$eff_owner"
                 closed_this_run=$(( closed_this_run + 1 ))
+                if budget_spent; then close_over_budget; return 0; fi
                 if [ "$MAX_STORIES" -gt 0 ] && [ "$closed_this_run" -ge "$MAX_STORIES" ]; then
                     "$BIN" sprint checkpoint "$sprint_num" -m "sprint-drive: reached --max-stories $MAX_STORIES" >/dev/null
                     break
@@ -1321,6 +1382,7 @@ $_sr"
                     [ -z "$_ex" ] || excl_args+=(--exclude-agent "$_ex")
                 done
 
+                if budget_spent; then close_over_budget; return 0; fi
                 local assign_log="$TMP_WORK/assign-${story_id}-${RANDOM}.log"
                 : > "$assign_log"
                 (
@@ -1354,6 +1416,7 @@ $_sr"
                         if [ "$run_id" -eq 0 ]; then
                             local assign_err
                             assign_err=$(cat "$assign_log" 2>/dev/null || true)
+                            if budget_spent; then close_over_budget; return 0; fi
                             check_log_for_escalation "$sprint_num" "$assign_err"
                             report_upward "$sprint_num" "dispatch" "sprint assign failed for story $short_id: ${assign_err:-no eligible probed worker}; fix: probe available agents in $story_repo with: bashy weave fleet --agents --probe" "$REPORT_TO"
                         fi
@@ -1815,6 +1878,7 @@ $_sr"
             closed_this_run=$(( closed_this_run + 1 ))
         done
 
+        if budget_spent; then close_over_budget; return 0; fi
         if [ "$MAX_STORIES" -gt 0 ] && [ "$closed_this_run" -ge "$MAX_STORIES" ]; then
             "$BIN" sprint directive rm "$sprint_num" driver-brief >/dev/null 2>&1 || true
             local mid_metrics
