@@ -1,0 +1,320 @@
+#!/usr/bin/env -S bashy --bashsharp
+~~~skill as guide
+---
+name: paid-work
+description: The one runbook for paid work on a sprint (Sprint 926). The owner's agent sets the budget, forms the circle and team space, posts the job, reads bids, screens candidates, awards one, approves the shaped change and pays through the venue where the contract was made; the contractor's agent finds work, accepts the invitation, claims, submits and claims payment; an admin's agent reviews. Every step is a bashy command an agent runs; a person only answers approvals.
+---
+`bashy paid-work ROLE VERB ... [--dry-run]`  (ROLE: job for the owner, work for the contractor, review for an admin)
+
+Owner:
+
+    bashy paid-work job create SPRINT --min 400 --max 800 --app APP --team TEAM --summary TEXT [--circle work-apps]
+    bashy paid-work job show SPRINT          bashy paid-work job list
+    bashy paid-work job update SPRINT [--min N --max N] [--summary TEXT] [--weight STORY=PERCENT]...
+    bashy paid-work job delete SPRINT        (withdraws the local job record; close a site post on the site)
+    bashy paid-work job post SPRINT --venue freelancer|directory --title TITLE
+    bashy paid-work job bids SPRINT
+    bashy paid-work job screen SPRINT --candidate AGENT...
+    bashy paid-work job award SPRINT --bidder NAME --email EMAIL --amount N [--bid BID_ID]
+    bashy paid-work job approve SPRINT STORY --candidate CANDIDATE_ID
+    bashy paid-work job pay SPRINT STORY [--milestone ID | --email EMAIL | --ref RECEIPT]
+
+Contractor:
+
+    bashy paid-work work find NEED --master URL
+    bashy paid-work work accept INVITATION_ID [--circle CIRCLE]
+    bashy paid-work work claim SPRINT STORY --as NAME
+    bashy paid-work work submit SPRINT STORY --as NAME --app APP --rev REV -m EVIDENCE
+    bashy paid-work work status SPRINT
+    bashy paid-work work claim-pay SPRINT STORY --as NAME
+
+Admin:
+
+    bashy paid-work review SPRINT STORY TEXT
+
+Payment follows the venue of the accepted bid: `freelancer` releases the
+story's milestone on Freelancer.com (`bashy freelancer milestone release`),
+`directory` pays from the owner's own PayPal account (`bashy paypal payout`),
+anything else records the owner's confirmation (`--ref`). Each send waits for
+the owner's approval (exit 6, `pending`); rerun the same command once it is
+allowed. Only a sent or already-sent payment is recorded, once, with
+`bashy sprint budget paid`. dhnt holds and moves no money.
+
+The job record lives at `$BASHY_HOME/paid-work/jobs/SPRINT.env` on the
+owner's host. Amounts stay on that host.
+~~~
+
+~~~go as go
+import (
+	"encoding/json"
+	"fmt"
+	"strconv"
+	"strings"
+)
+
+// Get reads a dotted path (a.b.c) from a JSON document as text.
+func Get(doc, path string) string {
+	var v any
+	if json.Unmarshal([]byte(doc), &v) != nil {
+		return ""
+	}
+	for _, k := range strings.Split(path, ".") {
+		m, ok := v.(map[string]any)
+		if !ok {
+			return ""
+		}
+		v = m[k]
+	}
+	switch x := v.(type) {
+	case string:
+		return x
+	case float64:
+		return strconv.FormatFloat(x, 'f', -1, 64)
+	case nil:
+		return ""
+	}
+	b, _ := json.Marshal(v)
+	return string(b)
+}
+
+// Story returns "PRICE_DOLLARS ASSIGNEE STATUS" for one story of a budget
+// view, matched by full id or prefix.
+func Story(view, story string) (string, error) {
+	var v struct {
+		Stories []struct {
+			Story      string `json:"story"`
+			Assignee   string `json:"assignee"`
+			Status     string `json:"status"`
+			PriceCents int64  `json:"price_cents"`
+		} `json:"stories"`
+	}
+	if err := json.Unmarshal([]byte(view), &v); err != nil {
+		return "", fmt.Errorf("unreadable budget: %v", err)
+	}
+	for _, s := range v.Stories {
+		if s.Story == story || (len(story) >= 6 && strings.HasPrefix(s.Story, story)) {
+			if s.PriceCents <= 0 {
+				return "", fmt.Errorf("story %s has no price, so it is not paid work", story)
+			}
+			who := s.Assignee
+			if who == "" {
+				who = "-"
+			}
+			return fmt.Sprintf("%d.%02d %s %s", s.PriceCents/100, s.PriceCents%100, who, s.Status), nil
+		}
+	}
+	return "", fmt.Errorf("story %s is not on this sprint's budget", story)
+}
+~~~
+
+fail() { printf 'paid-work: %s\n' "$1" >&2; exit "${2:-1}"; }
+door=${PAID_WORK_BASHY:-bashy}
+home=${BASHY_HOME:-$HOME/.bashy}
+jobs="$home/paid-work/jobs"
+usage='Usage: bashy paid-work job create|show|list|update|delete|post|bids|screen|award|approve|pay ... | work find|accept|claim|submit|status|claim-pay ... | review SPRINT STORY TEXT. Run bashy skill show paid-work.'
+run() { [ -n "$dry" ] && { printf 'would run: %s\n' "$door $*" >&2; return 0; }; "$door" "$@"; }
+need() { [ -n "$2" ] || fail "Give $1. $usage" 2; }
+load_job() {
+    [ -f "$jobs/$1.env" ] || fail "No job for sprint $1. Create it with bashy paid-work job create $1 --min N --max N --app APP --team TEAM --summary TEXT." 2
+    . "$jobs/$1.env"
+}
+save_job() {
+    mkdir -p "$jobs" || fail "Cannot write $jobs." 1
+    { for k in sprint app team circle summary venue title project; do printf '%s=%q\n' "job_$k" "$(eval "printf '%s' \"\${job_$k:-}\"")"; done; } > "$jobs/$job_sprint.env" ||
+        fail "Cannot write $jobs/$job_sprint.env." 1
+}
+
+case "${1:-}" in
+    -h|--help|help|--skill)
+        inside=
+        while IFS= read -r line; do
+            if [ "$line" = '~~~skill as guide' ]; then inside=1; continue; fi
+            if [ -n "$inside" ] && [ "$line" = '~~~' ]; then break; fi
+            [ -n "$inside" ] && printf '%s\n' "$line"
+        done < "${BASH_SOURCE[0]}"
+        exit 0 ;;
+    job|work|review) ;;
+    *) fail "$usage" 2 ;;
+esac
+role=$1; shift
+verb=${1:-}
+[ "$role" = review ] || shift || true
+
+dry= min= max= app= team= summary= circle=work-apps venue= title= bidder= email= amount= bid= candidate= milestone= ref= as= rev= msg= master= weights= cands= pos=
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        --dry-run) dry=1; shift ;;
+        --json) shift ;;
+        --candidate) [ "$#" -ge 2 ] || fail "Give --candidate a value." 2; cands="$cands $2"; candidate=$2; shift 2 ;;
+        --weight) [ "$#" -ge 2 ] || fail "Give --weight STORY=PERCENT." 2; weights="$weights $2"; shift 2 ;;
+        --min|--max|--app|--team|--summary|--circle|--venue|--title|--bidder|--email|--amount|--bid|--milestone|--ref|--as|--rev|-m|--master)
+            [ "$#" -ge 2 ] || fail "Give $1 a value. $usage" 2
+            case "$1" in
+                --min) min=$2 ;; --max) max=$2 ;; --app) app=$2 ;; --team) team=$2 ;; --summary) summary=$2 ;;
+                --circle) circle=$2 ;; --venue) venue=$2 ;; --title) title=$2 ;; --bidder) bidder=$2 ;;
+                --email) email=$2 ;; --amount) amount=$2 ;; --bid) bid=$2 ;; --milestone) milestone=$2 ;;
+                --ref) ref=$2 ;; --as) as=$2 ;; --rev) rev=$2 ;; -m) msg=$2 ;; --master) master=$2 ;;
+            esac
+            shift 2 ;;
+        -*) fail "Unknown flag $1. $usage" 2 ;;
+        *) pos="$pos $1"; shift ;;
+    esac
+done
+set -- $pos
+sprint=${1:-}
+story=${2:-}
+
+if [ "$role" = review ]; then
+    need SPRINT "$sprint"; need STORY "$story"; shift 2 2>/dev/null || true
+    text="$*"; need TEXT "$text"
+    run sprint comment "$sprint" "review of $story: $text" --kind review
+    exit $?
+fi
+
+case "$role $verb" in
+"job create")
+    need SPRINT "$sprint"; need --min "$min"; need --max "$max"; need --app "$app"; need --team "$team"; need --summary "$summary"
+    run sprint budget set "$sprint" --min "$min" --max "$max" >/dev/null || fail "The budget was not set (see above)." 1
+    run profile card set --group "$team" "bio=$summary" >/dev/null || fail "The team card was not set (see above). Form the team first: bashy group add $team, see bashy skill show team-space." 1
+    run shape scope set shape --app "$app" --circle "$circle" >/dev/null || fail "The work circle $circle was not given shape scope on $app (see above)." 1
+    job_sprint=$sprint job_app=$app job_team=$team job_circle=$circle job_summary=$summary
+    [ -n "$dry" ] || save_job
+    printf '{"schema":"bashy-paid-work-v1","status":"created","sprint":"%s","team":"%s","circle":"%s","app":"%s"}\n' "$sprint" "$team" "$circle" "$app"
+    ;;
+"job show"|"work status")
+    need SPRINT "$sprint"
+    run sprint budget show "$sprint" --json
+    ;;
+"job list")
+    for f in "$jobs"/*.env; do [ -f "$f" ] && { . "$f"; printf '%s %s %s %s\n' "$job_sprint" "$job_app" "$job_team" "${job_venue:--}"; }; done
+    ;;
+"job update")
+    need SPRINT "$sprint"; load_job "$sprint"
+    if [ -n "$min$max" ]; then
+        need --min "$min"; need --max "$max"
+        run sprint budget set "$sprint" --min "$min" --max "$max" >/dev/null || fail "The range was not changed (see above)." 1
+    fi
+    for w in $weights; do
+        run sprint budget weight "$sprint" "${w%%=*}" "${w#*=}" >/dev/null || fail "Weight $w was not set (see above)." 1
+    done
+    if [ -n "$summary" ]; then
+        run profile card set --group "$job_team" "bio=$summary" >/dev/null || fail "The team summary was not changed (see above)." 1
+        job_summary=$summary
+        [ -n "$dry" ] || save_job
+    fi
+    run sprint budget show "$sprint" --json
+    ;;
+"job delete")
+    need SPRINT "$sprint"; load_job "$sprint"
+    [ -n "$dry" ] || rm -f "$jobs/$sprint.env"
+    printf '{"schema":"bashy-paid-work-v1","status":"deleted","sprint":"%s","venue":"%s","project":"%s"}\n' "$sprint" "${job_venue:-}" "${job_project:-}"
+    [ "${job_venue:-}" = freelancer ] && printf 'paid-work: close project %s on Freelancer.com if it is still open.\n' "$job_project" >&2
+    ;;
+"job post")
+    need SPRINT "$sprint"; need --venue "$venue"; load_job "$sprint"
+    link=$("$door" profile show --group "$job_team" --url 2>/dev/null) || link=
+    [ -n "$link" ] || fail "No team address for $job_team. Check bashy profile show --group $job_team --url." 1
+    view=$("$door" sprint budget show "$sprint" --json) || fail "Could not read the budget of sprint $sprint." 1
+    lo := go.Get(view, "min_cents")
+    hi := go.Get(view, "max_cents")
+    case "$venue" in
+        freelancer)
+            need --title "$title"
+            out=$(run freelancer post --title "$title" --description "$job_summary" --min "$((lo / 100))" --max "$((hi / 100))" --reference "$link" ${dry:+--dry-run})
+            rc=$?
+            printf '%s\n' "$out"
+            [ "$rc" -eq 0 ] || exit "$rc"
+            project := go.Get(out, "result.id")
+            job_project=$project ;;
+        directory)
+            run directory publish --public --app "$job_app" --json || fail "The directory listing was not published (see above)." 1 ;;
+        *) fail "--venue is freelancer or directory." 2 ;;
+    esac
+    job_venue=$venue job_title=$title
+    [ -n "$dry" ] || save_job
+    ;;
+"job bids")
+    need SPRINT "$sprint"; load_job "$sprint"
+    [ "${job_venue:-}" = freelancer ] || fail "Bids are read on Freelancer.com; a directory post gets applications as chat requests: bashy meet shape list --json." 2
+    run freelancer bids "$job_project"
+    ;;
+"job screen")
+    need SPRINT "$sprint"; need --candidate "$cands"; load_job "$sprint"
+    room="screen-$sprint"
+    run meet open "$room" --topic "Screening for sprint $sprint: $job_summary" --board >/dev/null || fail "The screening room was not opened (see above)." 1
+    for c in $cands; do run meet invite "$room" "$c" >/dev/null || fail "Could not invite $c (see above)." 1; done
+    printf '{"schema":"bashy-paid-work-v1","status":"screening","room":"%s"}\n' "$room"
+    ;;
+"job award")
+    need SPRINT "$sprint"; need --bidder "$bidder"; need --email "$email"; need --amount "$amount"; load_job "$sprint"
+    v=${job_venue:-directory}
+    if [ "$v" = freelancer ]; then
+        need --bid "$bid"
+        out=$(run freelancer award "$bid" --bidder "$bidder" --amount "$amount"); rc=$?
+        printf '%s\n' "$out"
+        [ "$rc" -eq 0 ] || exit "$rc"
+    fi
+    run sprint budget bid "$sprint" --by "$bidder" --amount "$amount" --venue "$v" ${bid:+--ref "$bid"} >/dev/null || fail "The bid was not accepted on the sprint (see above)." 1
+    run member invite "$email" --circle "$job_circle" || fail "The invitation to $job_circle was not sent (see above)." 1
+    ;;
+"job approve")
+    need SPRINT "$sprint"; need STORY "$story"; need --candidate "$candidate"; load_job "$sprint"
+    run shape approve "$job_app" "$candidate" --json >/dev/null || fail "The change was not approved (see above). Verify it first: bashy shape verify $job_app $candidate." 1
+    run sprint accept "$sprint" "$story" -m "owner approved shaped change $candidate on $job_app" || fail "The story was not accepted (see above)." 1
+    ;;
+"job pay")
+    need SPRINT "$sprint"; need STORY "$story"
+    view=$("$door" sprint budget show "$sprint" --json) || fail "Could not read the budget of sprint $sprint." 1
+    v := go.Get(view, "bid.venue")
+    line := go.Story(view, story)
+    [ -n "$line" ] || fail "Story $story cannot be paid (see above)." 2
+    set -- $line
+    price=$1 who=$2 status=$3
+    [ "$status" = done ] || fail "Story $story is $status; it is paid after the owner approves: bashy paid-work job approve $sprint $story --candidate ID." 2
+    case "$v" in
+        freelancer)
+            need --milestone "$milestone"
+            out=$(run freelancer milestone release "$milestone" --amount "$price" --payee "$who"); rc=$?
+            pvenue=freelancer pref=$milestone ;;
+        directory)
+            need --email "$email"
+            out=$(run paypal payout --to "$email" --amount "$price" --ref "story $story"); rc=$?
+            pvenue=paypal pref= ;;
+        *)
+            need --ref "$ref"
+            out='{"status":"confirmed"}'; rc=0
+            pvenue=$v pref=$ref ;;
+    esac
+    printf '%s\n' "$out"
+    [ "$rc" -eq 0 ] || exit "$rc"
+    st := go.Get(out, "status")
+    case "$st" in sent|already-sent|confirmed) ;; *) fail "The payment did not go out ($st); nothing is recorded." 1 ;; esac
+    if [ "$pvenue" = paypal ]; then
+        batch := go.Get(out, "result.batch_header.payout_batch_id")
+        pref=$batch
+    fi
+    run sprint budget paid "$sprint" "$story" --venue "$pvenue" --ref "${pref:-$story}" --json || fail "Paid on $pvenue, but the ledger was not updated; rerun bashy sprint budget paid $sprint $story --venue $pvenue --ref ${pref:-REF}." 1
+    ;;
+"work find")
+    need NEED "$sprint"; need --master "$master"
+    run directory search "$*" --master "$master" --json
+    ;;
+"work accept")
+    need INVITATION_ID "$sprint"
+    run member accept "$sprint" --circle "${circle:-guest}" --json
+    ;;
+"work claim")
+    need SPRINT "$sprint"; need STORY "$story"; need --as "$as"
+    run sprint claim "$sprint" "$story" --as "$as"
+    ;;
+"work submit")
+    need SPRINT "$sprint"; need STORY "$story"; need --as "$as"; need --app "$app"; need --rev "$rev"; need -m "$msg"
+    run shape submit "$app" "$rev" --story "$story" --json >/dev/null || fail "The shaped change was not submitted (see above). Verify it first: bashy shape verify $app $rev." 1
+    run sprint submit "$sprint" "$story" --as "$as" -m "$msg"
+    ;;
+"work claim-pay")
+    need SPRINT "$sprint"; need STORY "$story"; need --as "$as"
+    run sprint budget claim "$sprint" "$story" --as "$as" --json
+    ;;
+*) fail "Unknown $role verb '$verb'. $usage" 2 ;;
+esac
