@@ -76,7 +76,7 @@ func (g *gate) paidWorkJourney(t *testing.T) {
 }
 
 func (p *paidLeg) policy() *fleet.AppShaping {
-	return &fleet.AppShaping{Kind: "cli", Build: []string{"bashy", "go", "build", "-o", "{output}", "./cmd/" + p.starter.Binary}, Test: []string{filepath.Join(p.bin, "bashy"), "dag", "-f", filepath.Join(p.starter.SpecDir, "dag.md"), "test"}}
+	return &fleet.AppShaping{Kind: "cli", Build: []string{filepath.Join(p.bin, "bashy"), "go", "build", "-o", "{output}", "./cmd/" + p.starter.Binary}, Test: []string{filepath.Join(p.bin, "bashy"), "dag", "-f", filepath.Join(p.starter.SpecDir, "dag.md"), "test"}}
 }
 
 func (p *paidLeg) setupPaid(t *testing.T, base string) {
@@ -421,6 +421,10 @@ func (p *paidLeg) importCandidate(t *testing.T, side, from string) (shape.Servic
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Verification runs here in the test process, so it needs the gate's
+	// adapter tree that every owner command gets from gate.command.
+	t.Setenv("BASHY_ADAPTERS_ROOT", p.bin)
+	t.Setenv("BASHY_ADAPTER_CACHE", filepath.Join(p.bin, "cache"))
 	c, err = svc.Verify(p.ctx, caller, c.ID)
 	if err != nil || c.Verdict == nil || !c.Verdict.Pass {
 		evidence := ""
