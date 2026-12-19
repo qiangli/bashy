@@ -67,13 +67,16 @@ func (g *gate) memberJourney(t *testing.T) {
 	if ready && buyer.Vendor != a.Vendor {
 		copyFile(t, g, filepath.Join(g.bin, a.Vendor), filepath.Join(g.bin, buyer.Vendor), 0755)
 	}
+	catalogEnv := func(p party) string {
+		return "BASHY_FLEET_DIR=" + filepath.Join(owners[p.Seat].home, ".config", "bashy")
+	}
 	invoke := func(p party, args ...string) result {
 		ctx, cancel := context.WithTimeout(g.ctx, 2*time.Minute)
 		defer cancel()
 		o := g.owners[p.Seat]
 		env := []string{
 			"TMPDIR=" + o.home, "GOPROXY=off", "GOWORK=off",
-			"BASHY_FLEET_DIR=" + filepath.Join(o.home, ".config", "bashy"),
+			catalogEnv(p),
 			"GITHUB_API_URL=" + server.URL, "BASHY_PRINCIPAL=" + o.Email, "BASHY_APP_OPERATOR=" + o.Email,
 		}
 		if p.Seat != guest.Seat {
@@ -214,7 +217,7 @@ func (g *gate) memberJourney(t *testing.T) {
 			}
 			address := freeVisitorAddress(t)
 			_, port, _ := net.SplitHostPort(address)
-			g.visitorProcess(t, "copy", g.command(g.ctx, buyer.Seat, nil, "app", "serve", "--port", port), address)
+			g.visitorProcess(t, "copy", g.command(g.ctx, buyer.Seat, []string{catalogEnv(buyer)}, "app", "serve", "--port", port), address)
 			client := http.Client{Timeout: 20 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 			resp, err := client.Get("http://" + address + "/" + row.Starter + "/" + row.Endpoint)
 			if err != nil {
