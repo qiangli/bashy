@@ -141,10 +141,36 @@ Use `bashy apps targets funding --json` for an example pack. Each destination
 names its id, HTTPS url, terms, route, ordered fields, optional deadline
 (YYYY-MM-DD), limits (word counts by field) and template (field to text
 with {field} references). Data cannot name commands. Keep credentials out.
-Draft again after edits. An API upload needs a local video path and account
+Draft again after edits. A YouTube upload needs a local video path and account
 in the source, and uses unlisted visibility. A sheet hands off to the person.
 Record the resulting URL after submission or reconcile an interrupted send
 before retrying. Add --outcome TEXT to record a final result.
+
+## One fixed-price bid
+
+Keep all bid files in your private workspace. From the supplied project brief
+write only the scope, proposal and public work to share. For example, BID.json
+
+    {"account":"55","project":"101","amount":"600","currency":"USD","days":"5","scope":"Price import","proposal":"I will verify every row.","samples":"Bike shop"}
+
+Use one destination in PROJECT.json
+
+    [{"id":"freelancer","adapter":"freelancer-bid","route":"sheet","url":"https://www.freelancer.com/projects/101","terms":"https://www.freelancer.com/about/terms","fields":["account","project","amount","currency","days","scope","proposal","samples"]}]
+
+Use numeric venue IDs for the bidder account and project. Optionally export
+`bashy directory search NEED --master URL --json` to a local file. Add
+`listing` (absolute file path), `person` (your Niwota profile ID) and
+`skill` (one exact public skill sentence) to BID.json. Set `samples` to
+the selected app ID. Only that app and skill are copied. Leave contact
+details, credentials, links and private circle material out.
+
+Run `bashy paid-work work apply --venue freelancer --source BID.json --pack PROJECT.json`.
+Use submit preview and request with the returned ID. Review the exact bid,
+including 100% milestone terms. After one explicit approval, send returns
+a manual handoff. Enter the bid yourself on Freelancer. Record its venue ID
+with `bashy workflow submit record --id ID --url https://www.freelancer.com/projects/101#bid-7`.
+Use route `api` only with a loopback fixture. Never infer an award or
+permission to work from a bid receipt.
 
 
 In the owner's copy of default, keep links, budget and escalation. A
@@ -1614,6 +1640,63 @@ func mediaHash(path string, w io.Writer) (string, error) {
 	}
 	return fmt.Sprintf("%x", h.Sum(nil)), nil
 }
+// A single venue-bound destination. No template interpolation from private
+// source fields and no browser-assisted submission on Freelancer.
+func (t destination) isBid() bool {
+	return t.ID == "freelancer" && t.Adapter == "freelancer-bid"
+}
+
+// Read the existing public directory projection, never the owner's full
+// profile or a circle card. The source names one app and one skill.
+func selectedWork(data map[string]string) (string, error) {
+	var listings []struct {
+		Person, App string
+		Offers []struct {
+			Skills []struct{ Sentence string }
+		}
+	}
+	if !filepath.IsAbs(data["listing"]) || data["person"] == "" || data["skill"] == "" {
+		return "", errors.New("give an absolute directory search export, person ID and public skill")
+	}
+	if err := readFile(data["listing"], &listings); err != nil {
+		return "", err
+	}
+	for _, l := range listings {
+		if l.Person == data["person"] && l.App == data["samples"] {
+			for _, o := range l.Offers {
+				for _, skill := range o.Skills {
+					if skill.Sentence == data["skill"] {
+						return l.App+" - "+skill.Sentence, nil
+					}
+				}
+			}
+		}
+	}
+	return "", errors.New("refresh the directory search export and select a published app and skill")
+}
+
+func validateBid(d submission) error {
+	f := d.Fields
+	for _, k := range []string{"project", "account", "days"} {
+		if !regexp.MustCompile("^[1-9][0-9]{0,14}$").MatchString(f[k]) {
+			return fmt.Errorf("give a positive numeric %s for the bid", k)
+		}
+	}
+	if d.Destination != "https://www.freelancer.com/projects/"+f["project"] ||
+		!regexp.MustCompile("^[A-Z]{3}$").MatchString(f["currency"]) ||
+		!regexp.MustCompile(`^[1-9][0-9]{0,8}(\.[0-9]{1,2})?$`).MatchString(f["amount"]) {
+		return errors.New("check project URL, currency and fixed amount in the bid")
+	}
+	// Only the three explicitly selected text fields can reach the venue.
+	private := regexp.MustCompile(`(?i)@|://|www\.|[a-z0-9-]+\.[a-z]{2,}|(?:[0-9][ -]?){8}|whatsapp|telegram|skype|password|secret|token|api[_ -]?key|gh[pousr]_|sk-|-----begin|[[:cntrl:]]`)
+	for _, k := range []string{"proposal", "scope", "samples"} {
+		if len(f[k]) > 1000 || private.MatchString(f[k]) {
+			return fmt.Errorf("shorten %s and remove contact details, links and credentials", k)
+		}
+	}
+	return nil
+}
+
 func loadTargets(path string) ([]destination, error) {
 	var ts []destination
 	if e := readFile(path, &ts); e != nil {
@@ -1628,7 +1711,18 @@ func loadTargets(path string) ([]destination, error) {
 			return nil, fmt.Errorf("check unique id, fields and HTTPS url and terms for %q", t.ID)
 		}
 		seen[t.ID] = true
-		if !(t.Route == "sheet" && t.Adapter == "" || t.Route == "api" && t.Adapter == "youtube-upload" && t.ID == "youtube" && t.URL == "https://youtube.com/" && slices.Equal(t.Fields, []string{"title", "body", "home"})) {
+		u, _ := url.Parse(t.URL)
+		host := strings.TrimSuffix(strings.ToLower(u.Hostname()), ".")
+		if !t.isBid() && (host == "freelancer.com" || strings.HasSuffix(host, ".freelancer.com")) {
+			return nil, errors.New("choose the freelancer-bid adapter for manual Freelancer handoff")
+		}
+		if t.isBid() {
+			if len(ts) != 1 || len(t.Template) != 0 || t.Terms != "https://www.freelancer.com/about/terms" ||
+				(t.Route != "sheet" && t.Route != "api") ||
+				!slices.Equal(t.Fields, []string{"account", "project", "amount", "currency", "days", "scope", "proposal", "samples"}) {
+				return nil, errors.New("use one fixed-price Freelancer bid target with the documented fields")
+			}
+		} else if t.ID == "freelancer" || !(t.Route == "sheet" && t.Adapter == "" || t.Route == "api" && t.Adapter == "youtube-upload" && t.ID == "youtube" && t.URL == "https://youtube.com/" && slices.Equal(t.Fields, []string{"title", "body", "home"})) {
 			return nil, fmt.Errorf("unsupported route for %s: choose a sheet or a registered API adapter", t.ID)
 		}
 		if t.Deadline != "" {
@@ -1643,6 +1737,13 @@ func makeDraft(source, pack string, data map[string]string, t destination) (subm
 	d := submission{Target: t.ID, Route: t.Route, Destination: t.URL, Deadline: t.Deadline, Source: source, Pack: pack, Fields: map[string]string{}, Status: "draft"}
 	for _, k := range t.Fields {
 		v := data[k]
+		if t.isBid() && k == "samples" && data["listing"] != "" {
+			var err error
+			v, err = selectedWork(data)
+			if err != nil {
+				return d, err
+			}
+		}
 		if pattern, ok := t.Template[k]; ok {
 			missing := ""
 			v = regexp.MustCompile(`\{([^{}]+)\}`).ReplaceAllStringFunc(pattern, func(m string) string {
@@ -1664,9 +1765,18 @@ func makeDraft(source, pack string, data map[string]string, t destination) (subm
 		}
 		d.Fields[k] = v
 	}
+	if t.isBid() {
+		d.Account = d.Fields["account"]
+		if e := validateBid(d); e != nil {
+			return d, e
+		}
+	}
 	if t.Adapter == "youtube-upload" {
 		d.Account = data["account"]
 		if path := data["video"]; path != "" {
+			if !filepath.IsAbs(path) {
+				return d, errors.New("use an absolute video path")
+			}
 			var e error
 			d.Media, e = mediaHash(path, io.Discard)
 			if e != nil {
@@ -1712,7 +1822,12 @@ func (d submission) sheet(t destination) any {
 }
 func (d submission) operation() []string {
 	op := []string{"workflow", "submit", "send", "--id", d.ID, "target=" + d.Target, "url=" + d.Destination, "route=" + d.Route}
-	if d.Route == "api" {
+	if d.Target == "freelancer" {
+		op = append(op, "milestone_percentage=100")
+		for _, k := range []string{"account", "amount", "currency", "days"} {
+			op = append(op, k+"="+d.Fields[k])
+		}
+	} else if d.Route == "api" {
 		op = append(op, "account="+d.Account, "privacy=unlisted", "sha256="+d.Media)
 	}
 	return op
@@ -1774,6 +1889,29 @@ func (s store) upload(d submission, data map[string]string) (string, error) {
 	return r.URL, nil
 }
 
+// Hand the adapter the approved bytes once. Only the workflow can issue
+// this handoff and a crashed or interrupted send requires reconciliation.
+func (s store) bid(d submission, marker string) (string, error) {
+	raw, err := json.Marshal(d.Fields)
+	if err != nil {
+		return "", err
+	}
+	ticket := filepath.Join(s.dir, marker, fmt.Sprintf("bid-%x", sha256.Sum256(raw)))
+	if err := os.Mkdir(ticket, 0700); err != nil {
+		return "", err
+	}
+	defer os.Remove(ticket)
+	b, err := s.call(append(raw, '\n'), "freelancer", "bid", marker)
+	if err != nil {
+		return "", err
+	}
+	var r struct{ ID int64 }
+	if json.Unmarshal(b, &r) != nil || r.ID <= 0 {
+		return "", errors.New("check Freelancer for the missing bid receipt and use workflow submit record")
+	}
+	return fmt.Sprintf("%s#bid-%d", d.Destination, r.ID), nil
+}
+
 // Use the same lock as send: a concurrent draft cannot reset a delivery.
 func (s store) remember(d submission) (submission, error) {
 	lock := filepath.Join(s.dir, d.ID+".lock")
@@ -1804,6 +1942,7 @@ func (s store) execute(args []string) (any, error) {
 	id := f.String("id", "", "draft id")
 	src := f.String("source", "", "source JSON")
 	pack := f.String("pack", "", "target JSON")
+	target := f.String("target", "", "require one matching destination")
 	link := f.String("url", "", "confirmed result")
 	outcome := f.String("outcome", "", "final result")
 	f.Bool("json", true, "emit JSON")
@@ -1861,6 +2000,9 @@ func (s store) execute(args []string) (any, error) {
 		if e != nil {
 			return nil, e
 		}
+		if *target != "" && (len(ts) != 1 || ts[0].ID != *target) {
+			return nil, errors.New("supply the single requested destination in --pack")
+		}
 		source, e := filepath.Abs(*src)
 		if e != nil {
 			return nil, e
@@ -1868,9 +2010,6 @@ func (s store) execute(args []string) (any, error) {
 		path, e := filepath.Abs(*pack)
 		if e != nil {
 			return nil, e
-		}
-		if data["video"] != "" && !filepath.IsAbs(data["video"]) {
-			return nil, errors.New("use an absolute video path")
 		}
 		for _, t := range ts {
 			d, e := makeDraft(source, path, data, t)
@@ -1920,6 +2059,9 @@ func (s store) execute(args []string) (any, error) {
 		if d.URL == "" {
 			d.URL = *link
 		}
+		if d.Target == "freelancer" && !regexp.MustCompile("^"+regexp.QuoteMeta(d.Destination)+"#bid-[1-9][0-9]*$").MatchString(d.URL) {
+			return nil, errors.New("record the project URL with its #bid-ID fragment")
+		}
 		if !https(d.URL) || (*link != "" && d.URL != *link) {
 			return nil, errors.New("supply the confirmed HTTPS result with --url")
 		}
@@ -1943,10 +2085,13 @@ func (s store) execute(args []string) (any, error) {
 	if verb == "preview" {
 		return d.sheet(t), nil
 	}
-	if t.Route == "api" && len([]rune(d.Fields["title"])) > 100 {
+	if t.isBid() && t.Deadline != "" && time.Now().UTC().Format(time.DateOnly) > t.Deadline {
+		return nil, errors.New("bid deadline passed, choose an open project")
+	}
+	if t.Adapter == "youtube-upload" && len([]rune(d.Fields["title"])) > 100 {
 		return nil, errors.New("shorten the video title to 100 characters before approval")
 	}
-	if t.Route == "api" && (d.Account == "" || d.Media == "") {
+	if t.Adapter == "youtube-upload" && (d.Account == "" || d.Media == "") {
 		return nil, errors.New("draft again with video and account")
 	}
 	switch verb {
@@ -1965,7 +2110,7 @@ func (s store) execute(args []string) (any, error) {
 		if e := s.approved(d); e != nil {
 			return nil, e
 		}
-		if os.Getenv("BASHY_OFFLINE") == "1" {
+		if !t.isBid() && os.Getenv("BASHY_OFFLINE") == "1" {
 			return nil, errors.New("offline: reconnect before delivery")
 		}
 		// A durable exclusive marker survives restoring an older draft.
@@ -1975,6 +2120,11 @@ func (s store) execute(args []string) (any, error) {
 			return nil, fmt.Errorf("cannot redeem approval once: %w. Check prior delivery before requesting another go", e)
 		}
 		d.Status = "uncertain"
+		if t.isBid() && t.Route == "sheet" {
+			// No browser control. The developer submits manually on the venue.
+			d.Status = "handoff"
+			return d, s.save(d)
+		}
 		if t.Route == "sheet" {
 			// A tab or sheet cannot post. Leave a retryable draft on failure.
 			d.Status = "draft"
@@ -1999,7 +2149,11 @@ func (s store) execute(args []string) (any, error) {
 			}
 			d.Status = "handoff"
 		} else {
-			d.URL, e = s.upload(d, data)
+			if t.isBid() {
+				d.URL, e = s.bid(d, marker)
+			} else {
+				d.URL, e = s.upload(d, data)
+			}
 			if e != nil {
 				return nil, e
 			}

@@ -14,10 +14,13 @@ story's price as bid times share, rounded down, so the prices never add up to
 more than the bid. A bid outside the range is refused, and so is a second bid.
 Weights and the range are fixed once a bid is accepted.
 
-A story is paid only after the owner approved the change and the manager
-accepted the story. Then its assignee claims the price, and the owner records
-once that the venue paid it. A story is paid once. Only the sprint's manager
-sets the range, sets a weight, accepts a bid or records a payment.
+A contracted sprint pins the owner's supervisor when setting the range.
+That is its reviewer, or the owner's original seat before handoff. Only
+that supervisor sets weights, accepts a bid, binds the engagement, accepts
+submitted work and records payment. The contractor may manage the sprint
+without earning any of those powers. Only the winning assignee may claim.
+The owner must approve each delivery against the agreed checks. A waiver
+or a contractor's review cannot take the place of that decision.
 
 Payment goes through the venue where the contract was made: a milestone
 released on a contracting site, a payout from the app owner's own payment
@@ -25,7 +28,7 @@ account, or the owner's recorded confirmation for any other venue. Every write
 to a venue is one item, approved by the owner through `bashy approve` before
 it is sent, and sent at most once for that approval.
 
-After the job is posted, the owner's team page takes applications: any
+After a direct job is posted, the owner's team page takes applications: any
 signed-in account applies or proposes a meeting there, and only the owner
 lists the candidates, each with a link to that person's page, to pick whom
 to follow up. A closed team takes none.
@@ -33,7 +36,7 @@ to follow up. A closed team takes none.
 Amounts stay on the owner's host: never in the committed todo store, the
 sprint card's thread or a message.
 
-## Not yet asserted: one contractor, one sprint
+## One contractor, one sprint
 
 Owner decision, 2026-12-18. A sprint is the unit a contractor bids on and
 delivers, and one sprint has one contractor. Work for several contractors
@@ -85,17 +88,11 @@ privacy, it also reads the deciding code. A review the contractor's
 sprint manager schedules for itself is its own choice and its own cost;
 it does not count toward acceptance.
 
-A-01 already refuses a second bid on a sprint. Two rules above are not
-yet true of the product and carry no assertion:
-
-- **Who holds the money verbs.** A-05 gives the range, the accepted bid
-  and the payment record to the sprint's manager. Under this model the
-  manager is the contractor's agent, which must not accept its own bid or
-  record its own payment. Those verbs move to the sprint's reviewer, the
-  owner's side, before a contractor's agent manages a paid sprint.
-- **Who may claim.** A-03 lets a story's assignee claim its price. Nothing
-  ties the assignee to the accepted bidder, so two parties can be paid
-  under one bid.
+Use `sprint budget set --contract` for a contracted sprint. Bind the
+selected agent and verified account to the app, work circle, spec, stories,
+deadline and owner checks with `sprint budget onboard`. The same binding
+may be retried. A different binding needs another sprint. Self-work keeps
+the owner-managed budget without a contractor handoff.
 
 ## How assertions are judged
 
@@ -127,7 +124,7 @@ PASS TestSprintBudgetRefusesBidOutsideRange
 exit: 0
 
 ### A-03
-A claim before acceptance is refused and says why; after acceptance only the assignee claims.
+A claim before acceptance is refused and says why; after acceptance only the winning assignee claims.
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/weave TestSprintBudgetClaimRefusedBeforeAcceptance
 PASS TestSprintBudgetClaimRefusedBeforeAcceptance
@@ -143,10 +140,10 @@ PASS TestSprintBudgetPaidOnce
 exit: 0
 
 ### A-05
-Only the sprint's manager sets the range, accepts a bid or records a payment.
+Only the owner side sets the range, accepts a bid or records a payment.
 ```console
-$ session gotest github.com/qiangli/yoke/pkg/weave TestSprintBudgetManagerOnly
-PASS TestSprintBudgetManagerOnly
+$ session gotest github.com/qiangli/yoke/pkg/weave TestSprintBudgetOwnerOnly
+PASS TestSprintBudgetOwnerOnly
 ```
 exit: 0
 
@@ -195,5 +192,54 @@ After the post the team page takes applications from any signed-in account; only
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/fleet TestTeamspaceCandidatesApplyAndOwnerPicks
 PASS TestTeamspaceCandidatesApplyAndOwnerPicks
+```
+exit: 0
+
+### A-12
+Only the winning contractor can claim and submit after onboarding. Only the owner supervisor can accept and pay after handoff.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/weave TestSprintContractAuthority
+PASS TestSprintContractAuthority
+```
+exit: 0
+
+### A-13
+Check a bid before sending the award. A retry with the same external reference and identical terms records one bid.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/weave TestSprintBudgetPreflight
+PASS TestSprintBudgetPreflight
+```
+exit: 0
+
+### A-14
+Approve one fixed-price bid for the selected account through workflow. Reject stale or mismatched bids and prevent duplicate sends after retries and interruptions.
+```console
+$ session gotest ./examples/workflow TestFreelancerBidLifecycle
+PASS TestFreelancerBidLifecycle
+```
+exit: 0
+
+### A-15
+Check the [venue controls](venue.md) before award. Verify the project and winning terms, then reconcile an uncertain result without a duplicate write.
+```console
+$ session gotest ./examples/freelancer TestFreelancerAwardRecovery
+PASS TestFreelancerAwardRecovery
+```
+exit: 0
+
+### A-16
+
+A paid award alone confers no work access. The owner resolves both dhnt.io
+profiles and the active work-circle membership online before binding the
+selected account, agreed checks and deadline to the sprint specification.
+A retry resumes that award. Only then may the owner grant shape scope or
+consent to a named GitHub collaborator on a selected existing repository.
+The worker uses the bound account and existing shape promotion branch.
+A retry must reconcile the pull request against the proposal revision.
+The owner rechecks membership before acceptance and payment.
+
+```console
+$ session gotest ./examples/paid-work TestPaidWorkOnboarding
+PASS TestPaidWorkOnboarding
 ```
 exit: 0

@@ -119,8 +119,20 @@ func (f *fakeSite) handler(w http.ResponseWriter, r *http.Request) {
 		f.writes = append(f.writes, line)
 	}
 	result := `{"id":101}`
-	if strings.HasSuffix(r.URL.Path, "/bids/") {
-		result = `{"bids":[{"id":7,"bidder_id":55,"amount":600,"description":"I will shape it"},{"id":8,"bidder_id":56,"amount":750}]}`
+	switch r.URL.Path {
+	case "/api/users/0.1/self/":
+		result = `{"id":42}`
+	case "/api/projects/0.1/projects/101/":
+		result = `{"id":101,"owner_id":42,"type":"FIXED","status":"active","currency":{"code":"USD"},"budget":{"minimum":400,"maximum":800}}`
+	case "/api/projects/0.1/projects/101/bids/":
+		result = `{"bids":[{"id":7,"project_id":101,"bidder_id":55,"amount":600,"award_status":"awarded"},{"id":8,"project_id":101,"bidder_id":56,"amount":750,"award_status":"pending"}]}`
+	case "/api/projects/0.1/milestones/31/", "/api/projects/0.1/milestones/32/":
+		result = `{"id":31,"project_id":101,"bidder_id":55,"amount":300,"status":"funded"}`
+		for _, write := range f.writes {
+			if strings.Contains(write, "milestones/31/?action=release") {
+				result = strings.Replace(result, "funded", "released", 1)
+			}
+		}
 	}
 	io.WriteString(w, `{"status":"success","result":`+result+`}`)
 }
@@ -208,7 +220,12 @@ func (r *rig) approveCalls() string {
 func TestFreelancerWritesNeedApproval(t *testing.T) {
 	r := newRig(t)
 	post := []string{"post", "--title", "Shape Riverside Bikes price import", "--description", "One story with its check",
-		"--min", "400", "--max", "800", "--reference", "https://example.test/teamspace/o/work-apps"}
+		"--min", "400", "--max", "800", "--workflow-compatible"}
+	for _, extra := range [][]string{{"--reference", "https://example.test/teamspace/o/work-apps"}, {"--description", "apply at niwota.info/teamspace/owner/team"}} {
+		if _, _, code := r.run(append(post, extra...)...); code == 0 || r.approveCalls() != "" {
+			t.Fatal("offsite application request reached approval")
+		}
+	}
 
 	// Dry run: no approval, no call.
 	doc, _, code := r.run(append(post, "--dry-run")...)
@@ -244,8 +261,8 @@ func TestFreelancerWritesNeedApproval(t *testing.T) {
 		t.Fatalf("rerun: %d %v", code, doc)
 	}
 	if w, _ := r.site.counts(); w != 1 || !strings.Contains(r.site.writes[0], `POST /api/projects/0.1/projects/`) ||
-		!strings.Contains(r.site.writes[0], `"budget":{"maximum":800,"minimum":400}`) || !strings.Contains(r.site.writes[0], "Apply through bashy") {
-		t.Fatalf("want exactly one project post with the range and the team link: %v", r.site.writes)
+		!strings.Contains(r.site.writes[0], `"budget":{"maximum":800,"minimum":400}`) || strings.Contains(r.site.writes[0], "Apply through bashy") || strings.Contains(r.site.writes[0], "teamspace") {
+		t.Fatalf("want exactly one project post with the range and no team link: %v", r.site.writes)
 	}
 
 	// A changed item is a new approval: the old one never covers it.
@@ -257,7 +274,7 @@ func TestFreelancerWritesNeedApproval(t *testing.T) {
 	}
 
 	// Declined: nothing sent.
-	award := []string{"award", "7", "--bidder", "Pat", "--amount", "600"}
+	award := []string{"award", "7", "--bidder", "Pat", "--amount", "600", "--project", "101", "--bidder-id", "55", "--workflow-compatible"}
 	doc, _, _ = r.run(award...)
 	akey, _ := doc["approval_key"].(string)
 	r.decide(akey, "allow", "no")
@@ -266,7 +283,22 @@ func TestFreelancerWritesNeedApproval(t *testing.T) {
 	}
 
 	// Milestone release: one PUT to the release path after approval.
-	release := []string{"milestone", "release", "31", "--amount", "300", "--payee", "Pat"}
+	release := []string{"milestone", "release", "31", "--amount", "300", "--payee", "Pat", "--bid", "7", "--project", "101", "--bidder-id", "55", "--workflow-compatible"}
+	for idx, wrong := range map[int]string{2: "32", 4: "350", 8: "8", 10: "102", 12: "56"} {
+		args := append([]string{}, release...)
+		args[idx] = wrong
+		doc, stderr, code = r.run(args...)
+		if code != 6 {
+			t.Fatalf("expected approval before verifying the milestone: %d %v %s", code, doc, stderr)
+		}
+		r.decide(doc["approval_key"].(string), "allow", "yes")
+		if _, _, code := r.run(args...); code == 0 {
+			t.Fatalf("mismatch allowed a release: %v", args)
+		}
+		if writes, _ := r.site.counts(); writes != 1 {
+			t.Fatalf("mismatched release reached the site: %v", args)
+		}
+	}
 	doc, _, _ = r.run(release...)
 	rkey, _ := doc["approval_key"].(string)
 	view, _ = os.ReadFile(filepath.Join(r.appr, rkey+".json"))
@@ -274,8 +306,11 @@ func TestFreelancerWritesNeedApproval(t *testing.T) {
 		t.Fatalf("release approval must show amount and payee: %s", view)
 	}
 	r.decide(rkey, "allow", "yes")
-	r.run(release...)
-	r.run(release...)
+	for _, want := range []string{"sent", "already-sent"} {
+		if doc, stderr, code := r.run(release...); code != 0 || doc["status"] != want {
+			t.Fatalf("want %s release, got %d %v %s", want, code, doc, stderr)
+		}
+	}
 	if w, _ := r.site.counts(); w != 2 || !strings.Contains(r.site.writes[1], "PUT /api/projects/0.1/milestones/31/?action=release") {
 		t.Fatalf("want one release after the one post: %v", r.site.writes)
 	}
@@ -295,5 +330,67 @@ func TestFreelancerReadsNeedNoApproval(t *testing.T) {
 	r.noTok = true
 	if _, stderr, code := r.run("project", "101"); code != 2 || !strings.Contains(stderr, "bashy secret exec freelancer=FREELANCER_TOKEN") {
 		t.Fatalf("missing token must name the fix: %d %s", code, stderr)
+	}
+}
+
+func TestFreelancerAwardRecovery(t *testing.T) {
+	r := newRig(t)
+	var mu sync.Mutex
+	mode := ""
+	writes := 0
+	setMode := func(m string) { mu.Lock(); mode = m; mu.Unlock() }
+	writeCount := func() int { mu.Lock(); defer mu.Unlock(); return writes }
+	r.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		var result string
+		switch req.Method + " " + req.URL.RequestURI() {
+		case "GET /api/users/0.1/self/":
+			result = `{"id":42}`
+		case "GET /api/projects/0.1/projects/101/":
+			result = `{"id":101,"owner_id":42,"type":"FIXED","status":"active","currency":{"code":"USD"},"budget":{"minimum":400,"maximum":800}}`
+		case "GET /api/projects/0.1/projects/101/bids/":
+			result = `{"bids":[{"id":7,"project_id":101,"bidder_id":55,"amount":600,"award_status":"pending"}]}`
+			if writes > 0 && mode != "uncertain" {
+				result = strings.Replace(result, "pending", "awarded", 1)
+			}
+		case "PUT /api/projects/0.1/bids/7/?action=award":
+			writes++
+			http.Error(w, "lost acknowledgement", http.StatusBadGateway)
+			return
+		default:
+			http.NotFound(w, req)
+			return
+		}
+		if pair := strings.Split(mode, "|"); len(pair) == 2 {
+			result = strings.Replace(result, pair[0], pair[1], 1)
+		}
+		io.WriteString(w, `{"status":"success","result":`+result+`}`)
+	}))
+	t.Cleanup(r.srv.Close)
+	args := []string{"award", "7", "--project", "101", "--bidder-id", "55", "--bidder", "Pat", "--amount", "600", "--workflow-compatible"}
+	doc, stderr, code := r.run(args...)
+	if code != 6 {
+		t.Fatalf("expected pending award, got %d %v %s", code, doc, stderr)
+	}
+	r.decide(doc["approval_key"].(string), "allow", "yes")
+	for _, mismatch := range []string{"101|102", "FIXED|HOURLY", "USD|EUR", "active|closed", "55|56", "600|650", `"owner_id":42|"owner_id":41`, "pending|withdrawn", `"id":7|"id":9`} {
+		setMode(mismatch)
+		if _, _, code := r.run(args...); code == 0 || writeCount() != 0 {
+			t.Fatalf("invalid venue data %q advanced an award", mismatch)
+		}
+	}
+	setMode("uncertain")
+	for range 2 {
+		if _, stderr, code := r.run(args...); code == 0 || writeCount() != 1 {
+			t.Fatalf("expected unresolved award with one write, got %d writes=%d %s", code, writeCount(), stderr)
+		}
+	}
+	setMode("")
+	for range 2 {
+		doc, stderr, code = r.run(args...)
+		if code != 0 || doc["status"] != "sent" || writeCount() != 1 {
+			t.Fatalf("reconciliation failed: %d %s %v writes=%d", code, stderr, doc, writeCount())
+		}
 	}
 }

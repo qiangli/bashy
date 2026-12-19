@@ -12,16 +12,20 @@ Owner:
     bashy paid-work job show SPRINT          bashy paid-work job list
     bashy paid-work job update SPRINT [--min N --max N] [--summary TEXT] [--weight STORY=PERCENT]...
     bashy paid-work job delete SPRINT        (withdraws the local job record; close a site post on the site)
-    bashy paid-work job post SPRINT --venue freelancer|directory --title TITLE
+    bashy paid-work job post SPRINT --venue freelancer|directory --title TITLE [--workflow-compatible]
     bashy paid-work job bids SPRINT
     bashy paid-work job screen SPRINT                 (the candidates who applied on the team page)
-    bashy paid-work job award SPRINT --bidder NAME --email EMAIL --amount N [--bid BID_ID]
+    bashy paid-work job award SPRINT --bidder AGENT --email EMAIL --amount N [--bid BID_ID]
+    bashy paid-work job award SPRINT --bidder AGENT --bidder-id VENUE_ID --bid BID_ID --amount N --workflow-compatible
+    bashy paid-work job onboard SPRINT --email MEMBER --account PROFILE_ID --deadline RFC3339 --checks TEXT [--repository OWNER/REPO --github LOGIN --consent]
     bashy paid-work job approve SPRINT STORY --candidate CANDIDATE_ID
     bashy paid-work job pay SPRINT STORY [--milestone ID | --email EMAIL | --ref RECEIPT]
 
 Contractor:
 
     bashy paid-work work find NEED --master URL
+    bashy paid-work work find NEED --venue freelancer
+    bashy paid-work work apply --venue freelancer --source BID.json --pack PROJECT.json
     bashy paid-work work apply TEAMSPACE_LINK|OWNER/TEAM -m TEXT [--meet URL]
     bashy paid-work work accept INVITATION_ID [--circle CIRCLE]
     bashy paid-work work claim SPRINT STORY --as NAME
@@ -33,10 +37,17 @@ Admin:
 
     bashy paid-work review SPRINT STORY TEXT
 
-Posting opens the team page (the teamspace link in the post) for
+A directory posting opens the team page for
 applications: a signed-in dhnt member applies there or proposes a meeting
 (`work apply`), and the owner reads the list (`job screen`) and picks whom to
-follow up, then awards by email.
+follow up, then invites the selected account. Use job create --self-work only
+when the sprint owner performs the work on a directory job.
+
+For Freelancer keep all contact and milestones on site. Confirm the venue
+allows the required dhnt.io accounts and sprint specification before passing
+--workflow-compatible on post and award. The venue ID identifies the bidder
+on Freelancer. The agent name identifies the intended sprint worker. A
+confirmed award still requires onboarding. Only loopback fixtures can run.
 
 Payment follows the venue of the accepted bid: `freelancer` releases the
 story's milestone on Freelancer.com (`bashy freelancer milestone release`),
@@ -83,6 +94,38 @@ func Get(doc, path string) string {
 	return string(b)
 }
 
+func dollars(cents int64) string {
+	return fmt.Sprintf("%d.%02d", cents/100, cents%100)
+}
+
+func RangeUSD(view string) (string, error) {
+	var v struct {
+		Currency string
+		Contract bool
+		Min int64 `json:"min_cents"`
+		Max int64 `json:"max_cents"`
+	}
+	if json.Unmarshal([]byte(view), &v) != nil || !v.Contract || v.Currency != "USD" || v.Min <= 0 || v.Max < v.Min {
+		return "", fmt.Errorf("set a positive USD contract budget before posting")
+	}
+	return dollars(v.Min) + "|" + dollars(v.Max), nil
+}
+
+func Applied(list, email string) string {
+	var v struct {
+		Hiring bool
+		Candidates []struct{ Email string }
+	}
+	if json.Unmarshal([]byte(list), &v) == nil && v.Hiring {
+		for _, c := range v.Candidates {
+			if c.Email == email {
+				return "yes"
+			}
+		}
+	}
+	return "no"
+}
+
 // Story returns "PRICE_DOLLARS|STATUS|ASSIGNEE" (the assignee may hold spaces) for one story of a budget
 // view, matched by full id or prefix.
 func Story(view, story string) (string, error) {
@@ -106,10 +149,26 @@ func Story(view, story string) (string, error) {
 			if who == "" {
 				who = "-"
 			}
-			return fmt.Sprintf("%d.%02d|%s|%s", s.PriceCents/100, s.PriceCents%100, s.Status, who), nil
+			return fmt.Sprintf("%s|%s|%s", dollars(s.PriceCents), s.Status, who), nil
 		}
 	}
 	return "", fmt.Errorf("story %s is not on this sprint's budget", story)
+}
+
+// A shape scope covers the circle. Refuse stale data or a second active worker.
+func Selected(roster, email, circle string) string {
+ var r struct{
+  Stale bool
+  Members []struct{Email,Circle,Status string}
+ }
+ if json.Unmarshal([]byte(roster),&r)!=nil || r.Stale { return "" }
+ matched := ""
+ for _,m:=range r.Members{
+  if m.Status!="active" || m.Circle!=circle {continue}
+  if !strings.EqualFold(m.Email,email) {return ""}
+  matched="yes"
+ }
+ return matched
 }
 ~~~
 
@@ -117,7 +176,7 @@ fail() { printf 'paid-work: %s\n' "$1" >&2; exit "${2:-1}"; }
 door=${PAID_WORK_BASHY:-bashy}
 home=${BASHY_HOME:-$HOME/.bashy}
 jobs="$home/paid-work/jobs"
-usage='Usage: bashy paid-work job create|show|list|update|delete|post|bids|screen|award|approve|pay ... | work find|apply|accept|claim|submit|status|claim-pay ... | review SPRINT STORY TEXT. Run bashy skill show paid-work.'
+usage='Usage: bashy paid-work job create|show|list|update|delete|post|bids|screen|award|onboard|approve|pay ... | work find|apply|accept|claim|submit|status|claim-pay ... | review SPRINT STORY TEXT. Run bashy skill show paid-work.'
 run() { [ -n "$dry" ] && { printf 'would run: %s\n' "$door $*" >&2; return 0; }; "$door" "$@"; }
 need() { [ -n "$2" ] || fail "Give $1. $usage" 2; }
 load_job() {
@@ -126,7 +185,7 @@ load_job() {
 }
 save_job() {
     mkdir -p "$jobs" || fail "Cannot write $jobs." 1
-    { for k in sprint app team circle summary venue title project; do printf '%s=%q\n' "job_$k" "$(eval "printf '%s' \"\${job_$k:-}\"")"; done; } > "$jobs/$job_sprint.env" ||
+    { for k in sprint app team circle summary venue title project self bid bidder bidderid email; do printf '%s=%q\n' "job_$k" "$(eval "printf '%s' \"\${job_$k:-}\"")"; done; } > "$jobs/$job_sprint.env" ||
         fail "Cannot write $jobs/$job_sprint.env." 1
 }
 
@@ -142,15 +201,31 @@ case "${1:-}" in
     job|work|review) ;;
     *) fail "$usage" 2 ;;
 esac
+sourcefile= packfile=
+account= deadline= checks= repository= github= consent=
 role=$1; shift
 verb=${1:-}
 [ "$role" = review ] || shift || true
 
+workflow_ok= self= bidderid=
 dry= min= max= app= team= summary= circle=work-apps venue= title= bidder= email= amount= bid= candidate= milestone= ref= as= rev= msg= master= meet= weights= cands= pos=
 while [ "$#" -gt 0 ]; do
     case "$1" in
+        --consent) consent=1; shift ;;
+        --account|--deadline|--checks|--repository|--github)
+            [ "$#" -ge 2 ] || fail "Give $1 a value." 2
+            case "$1" in
+                --account) account=$2 ;; --deadline) deadline=$2 ;; --checks) checks=$2 ;;
+                --repository) repository=$2 ;; --github) github=$2 ;;
+            esac
+            shift 2 ;;
         --dry-run) dry=1; shift ;;
+        --workflow-compatible) workflow_ok=1; shift ;;
+        --self-work) self=1; shift ;;
+        --bidder-id) [ "$#" -ge 2 ] || fail "Give --bidder-id a value." 2; bidderid=$2; shift 2 ;;
         --json) shift ;;
+        --source) [ "$#" -ge 2 ] || fail 'Give --source BID.json.' 2; sourcefile=$2; shift 2 ;;
+        --pack) [ "$#" -ge 2 ] || fail 'Give --pack PROJECT.json.' 2; packfile=$2; shift 2 ;;
         --candidate) [ "$#" -ge 2 ] || fail "Give --candidate a value." 2; cands="$cands $2"; candidate=$2; shift 2 ;;
         --weight) [ "$#" -ge 2 ] || fail "Give --weight STORY=PERCENT." 2; weights="$weights $2"; shift 2 ;;
         --min|--max|--app|--team|--summary|--circle|--venue|--title|--bidder|--email|--amount|--bid|--milestone|--ref|--as|--rev|-m|--master|--meet)
@@ -169,7 +244,52 @@ done
 set -- $pos
 sprint=${1:-}
 story=${2:-}
+if [ "$role" = job ] && [ "$verb" != list ]; then
+    case "$sprint" in ""|*[!0-9]*) fail "Give a numeric sprint ID. $usage" 2 ;; esac
+fi
 
+# Owner reads both live profiles and the current circle, including on retries.
+members_ready() {
+    owner_doc=$("$door" profile show --json) || fail "Sign in to dhnt.io and retry job onboard." 1
+    read_customer := go.Get(owner_doc, "profile.id")
+    customer="$read_customer"
+    worker_doc=$("$door" profile show "$job_email" --json) || fail "Onboard the winner on dhnt.io and retry this award." 1
+    read_worker := go.Get(worker_doc, "profile.id")
+    worker="$read_worker"
+    [ -n "$customer" ] && [ "$customer" != "$worker" ] && [ -n "$worker" ] && [ "$worker" = "$account" ] || fail "Verify both accounts with bashy profile show and retry the same award." 1
+    roster=$("$door" member ls --circle "$job_circle" --json) || fail "Reconnect and check the work circle with bashy member ls." 1
+    selected := go.Selected(roster, job_email, job_circle)
+    [ "$selected" = yes ] || fail "Require only the selected active contractor in $job_circle. Check bashy member ls --circle $job_circle and resume job onboard." 1
+}
+owner_check() {
+    read_contracted := go.Get(view, "contract")
+    contracted="$read_contracted"
+    [ "$contracted" = true ] || return 0
+    load_job "$sprint"
+    read_account := go.Get(view, "onboarding.account")
+    account="$read_account"
+    expected := go.Get(view, "onboarding.customer")
+    members_ready
+    [ "$customer" = "$expected" ] || fail "Switch back to the customer account for sprint $sprint." 1
+}
+worker_check() {
+    view=$("$door" sprint budget show "$sprint" --json) || fail "Check bashy sprint budget show $sprint." 1
+    read_contracted := go.Get(view, "contract")
+    contracted="$read_contracted"
+    [ "$contracted" = true ] || return 0
+    profile=$("$door" profile show --json) || fail "Sign in as the awarded contractor and retry." 1
+    read_worker := go.Get(profile, "profile.id")
+    worker="$read_worker"
+    read_account := go.Get(view, "onboarding.account")
+    account="$read_account"
+    winner := go.Get(view, "onboarding.by")
+    target := go.Get(view, "onboarding.app")
+    [ -n "$account" ] && [ "$worker" = "$account" ] && [ "$winner" = "$as" ] && [ "$target" = "${app:-$target}" ] || fail "Use the selected account, agent and app after job onboard." 1
+    read_repository := go.Get(view, "onboarding.repository")
+    repository="$read_repository"
+    read_github := go.Get(view, "onboarding.github")
+    github="$read_github"
+}
 if [ "$role" = review ]; then
     need SPRINT "$sprint"; need STORY "$story"; shift 2 2>/dev/null || true
     text="$*"; need TEXT "$text"
@@ -180,9 +300,15 @@ fi
 case "$role $verb" in
 "job create")
     need SPRINT "$sprint"; need --min "$min"; need --max "$max"; need --app "$app"; need --team "$team"; need --summary "$summary"
-    run sprint budget set "$sprint" --min "$min" --max "$max" >/dev/null || fail "The budget was not set (see above)." 1
+    [ ! -f "$jobs/$sprint.env" ] || fail "A job already exists. Run bashy paid-work job show $sprint." 2
+    contract=--contract
+    [ -z "$self" ] || contract=
+    run sprint budget set "$sprint" --min "$min" --max "$max" $contract >/dev/null || fail "The budget was not set (see above)." 1
     run profile card set --group "$team" "bio=$summary" >/dev/null || fail "The team card was not set (see above). Form the team first: bashy group add $team, see bashy skill show team-space." 1
-    run shape scope set shape --app "$app" --circle "$circle" >/dev/null || fail "The work circle $circle was not given shape scope on $app (see above)." 1
+    if [ -n "$self" ]; then
+        run shape scope set shape --app "$app" --circle "$circle" || fail "Verify your self-work scope." 1
+    fi
+    job_self=$self
     job_sprint=$sprint job_app=$app job_team=$team job_circle=$circle job_summary=$summary
     [ -n "$dry" ] || save_job
     printf '{"schema":"bashy-paid-work-v1","status":"created","sprint":"%s","team":"%s","circle":"%s","app":"%s"}\n' "$sprint" "$team" "$circle" "$app"
@@ -218,51 +344,108 @@ case "$role $verb" in
     ;;
 "job post")
     need SPRINT "$sprint"; need --venue "$venue"; load_job "$sprint"
-    link=$("$door" profile show --group "$job_team" --url 2>/dev/null) || link=
-    [ -n "$link" ] || fail "No team address for $job_team. Check bashy profile show --group $job_team --url." 1
-    view=$("$door" sprint budget show "$sprint" --json) || fail "Could not read the budget of sprint $sprint." 1
-    lo := go.Get(view, "min_cents")
-    hi := go.Get(view, "max_cents")
+    [ -z "$job_venue" ] || fail "Job $sprint is already posted. Run bashy paid-work job show $sprint." 2
     case "$venue" in
         freelancer)
+            [ -z "$job_self" ] || fail "Self-work requires --venue directory." 2
             need --title "$title"
-            out=$(run freelancer post --title "$title" --description "$job_summary" --min "$((lo / 100))" --max "$((hi / 100))" --reference "$link" ${dry:+--dry-run})
+            need --workflow-compatible "$workflow_ok"
+            view=$("$door" sprint budget show "$sprint" --json) || fail "Could not read the budget of sprint $sprint." 1
+            limits := go.RangeUSD(view)
+            [ -n "$limits" ] || fail "Check the contract budget with bashy sprint budget show $sprint." 1
+            out=$(run freelancer post --title "$title" --description "$job_summary" --min "${limits%%|*}" --max "${limits#*|}" --workflow-compatible)
             rc=$?
             printf '%s\n' "$out"
             [ "$rc" -eq 0 ] || exit "$rc"
+            [ -z "$dry" ] || exit 0
             project := go.Get(out, "result.id")
+            need "a confirmed Freelancer project ID" "$project"
             job_project=$project ;;
         directory)
-            run directory publish --public --app "$job_app" --json || fail "The directory listing was not published (see above)." 1 ;;
+            run directory publish --public --app "$job_app" --json || fail "The directory listing was not published (see above)." 1
+            run group open "$job_team" >/dev/null || fail "Run bashy group open $job_team to enable applications." 1 ;;
         *) fail "--venue is freelancer or directory." 2 ;;
     esac
-    run group open "$job_team" >/dev/null || fail "Posted, but the team page $link was not opened for applications; run bashy group open $job_team." 1
     job_venue=$venue job_title=$title
     [ -n "$dry" ] || save_job
     ;;
 "job bids")
     need SPRINT "$sprint"; load_job "$sprint"
-    [ "${job_venue:-}" = freelancer ] || fail "Bids are read on Freelancer.com; a directory post gets applications as chat requests: bashy meet shape list --json." 2
+    [ "$job_venue" = freelancer ] || fail "For directory applications use bashy paid-work job screen $sprint." 2
     run freelancer bids "$job_project"
     ;;
 "job screen")
     need SPRINT "$sprint"; load_job "$sprint"
+    [ "$job_venue" = directory ] || fail "For Freelancer bids use bashy paid-work job bids $sprint." 2
     run group candidates "$job_team" --json
     ;;
 "job award")
-    need SPRINT "$sprint"; need --bidder "$bidder"; need --email "$email"; need --amount "$amount"; load_job "$sprint"
-    v=${job_venue:-directory}
-    if [ "$v" = freelancer ]; then
-        need --bid "$bid"
-        out=$(run freelancer award "$bid" --bidder "$bidder" --amount "$amount"); rc=$?
-        printf '%s\n' "$out"
-        [ "$rc" -eq 0 ] || exit "$rc"
+    need SPRINT "$sprint"; need --bidder "$bidder"; need --amount "$amount"; load_job "$sprint"
+    need "a venue via job post" "$job_venue"
+    set -- sprint budget bid "$sprint" --by "$bidder" --amount "$amount" --venue "$job_venue"
+    [ -z "$bid" ] || set -- "$@" --ref "$bid"
+    case "$job_venue" in
+        freelancer)
+            need --workflow-compatible "$workflow_ok"
+            need --bid "$bid"; need --bidder-id "$bidderid"
+            [ -z "$email$job_self" ] || fail "Remove --email and keep Freelancer contact on the venue." 2
+            run "$@" --dry-run >/dev/null || fail "Check the winning bid against bashy sprint budget show $sprint." 1
+            out=$(run freelancer award "$bid" --project "$job_project" --bidder-id "$bidderid" --bidder "$bidder" --amount "$amount" --workflow-compatible)
+            rc=$?
+            printf '%s\n' "$out"
+            [ "$rc" -eq 0 ] || exit "$rc"
+            [ -z "$dry" ] || exit 0
+            state := go.Get(out, "status")
+            case "$state" in sent|already-sent) ;; *) fail "Unconfirmed award. Check bashy paid-work job bids $sprint." 1 ;; esac
+            ;;
+        directory)
+            need --email "$email"
+            run "$@" --dry-run >/dev/null || fail "Check the bid against bashy sprint budget show $sprint." 1
+            if [ -n "$job_self" ]; then
+                view=$("$door" sprint budget show "$sprint" --json) || fail "Run bashy sprint budget show $sprint." 1
+                owner := go.Get(view, "owner")
+                [ "$bidder" = "$owner" ] || fail "Give the sprint owner as --bidder for self-work." 2
+            fi
+            list=$("$door" group candidates "$job_team" --json) || fail "Run bashy paid-work job screen $sprint." 1
+            applied := go.Applied(list, email)
+            [ "$applied" = yes ] || fail "Select an applicant from bashy paid-work job screen $sprint." 2
+            [ -z "$job_email" ] || [ "$email" = "$job_email" ] || fail "Use the previously selected applicant." 2
+            ;;
+        *) fail "Use job post with --venue directory or freelancer." 2 ;;
+    esac
+    run "$@" >/dev/null || fail "The bid was not accepted on the sprint (see above)." 1
+    job_bid=$bid job_bidder=$bidder job_bidderid=$bidderid job_email=${email:-$job_email}
+    [ -n "$dry" ] || save_job
+    if [ "$job_venue" = directory ]; then
+        run member invite "$email" --circle "$job_circle" || fail "The invitation to $job_circle was not sent (see above)." 1
     fi
-    run sprint budget bid "$sprint" --by "$bidder" --amount "$amount" --venue "$v" ${bid:+--ref "$bid"} >/dev/null || fail "The bid was not accepted on the sprint (see above)." 1
-    run member invite "$email" --circle "$job_circle" || fail "The invitation to $job_circle was not sent (see above)." 1
+    ;;
+"job onboard")
+    need SPRINT "$sprint"; load_job "$sprint"
+    need --deadline "$deadline"; need --checks "$checks"; need --account "$account"
+    need "job award" "$job_bidder"
+    if [ "$job_venue" = freelancer ]; then
+        need --email "$email"
+        [ -z "$job_email" ] || [ "$job_email" = "$email" ] || fail "Use the same confirmed member for this award." 2
+        job_email=$email
+    fi
+    members_ready
+    set -- sprint budget onboard "$sprint" --by "$job_bidder" --customer "$customer" --account "$worker" --app "$job_app" --circle "$job_circle" --deadline "$deadline" --checks "$checks"
+    if [ -n "$repository$github" ]; then
+        need --consent "$consent"; need --repository "$repository"; need --github "$github"
+        set -- "$@" --repository "$repository" --github "$github"
+    fi
+    run "$@" || fail "Check the winning bid and agreed terms with bashy sprint budget show $sprint." 1
+    [ -n "$dry" ] || save_job
+    if [ -n "$repository" ]; then
+        run gh api --method PUT "repos/$repository/collaborators/$github" -f permission=push || fail "Verify repository admin access with bashy gh auth status and retry job onboard." 1
+    fi
+    run shape scope set shape --app "$job_app" --circle "$job_circle" || fail "Check the app and retry job onboard." 1
     ;;
 "job approve")
     need SPRINT "$sprint"; need STORY "$story"; need --candidate "$candidate"; load_job "$sprint"
+    view=$("$door" sprint budget show "$sprint" --json) || fail "Check bashy sprint budget show $sprint." 1
+    owner_check
     run shape approve "$job_app" "$candidate" --json >/dev/null || fail "The change was not approved (see above). Verify it first: bashy shape verify $job_app $candidate." 1
     run sprint accept "$sprint" "$story" -m "owner approved shaped change $candidate on $job_app" || fail "The story was not accepted (see above)." 1
     ;;
@@ -277,10 +460,21 @@ case "$role $verb" in
     status=${rest%%|*}
     who=${rest#*|}
     [ "$status" = done ] || fail "Story $story is $status; it is paid after the owner approves: bashy paid-work job approve $sprint $story --candidate ID." 2
+    owner_check
+    payvenue=$v
+    if [ "$v" = directory ]; then
+        payvenue=paypal
+        [ "$contracted" != true ] || [ "$email" = "$job_email" ] || fail "Pay the selected circle member with --email." 2
+    fi
+    run sprint budget paid "$sprint" "$story" --venue "$payvenue" --dry-run >/dev/null || fail "Have the owner verify acceptance with bashy sprint budget show $sprint." 1
     case "$v" in
         freelancer)
             need --milestone "$milestone"
-            out=$(run freelancer milestone release "$milestone" --amount "$price" --payee "$who"); rc=$?
+            set -- freelancer milestone release "$milestone" --amount "$price" --payee "$who"
+            if [ "$contracted" = true ]; then
+                set -- "$@" --project "$job_project" --bidder-id "$job_bidderid" --bid "$job_bid" --workflow-compatible
+            fi
+            out=$(run "$@"); rc=$?
             pvenue=freelancer pref=$milestone ;;
         directory)
             need --email "$email"
@@ -302,11 +496,23 @@ case "$role $verb" in
     run sprint budget paid "$sprint" "$story" --venue "$pvenue" --ref "${pref:-$story}" --json || fail "Paid on $pvenue, but the ledger was not updated; rerun bashy sprint budget paid $sprint $story --venue $pvenue --ref ${pref:-REF}." 1
     ;;
 "work find")
-    need NEED "$sprint"; need --master "$master"
+    need NEED "$sprint"
+    case "${venue:-directory}" in
+        freelancer) run freelancer search "$*"; exit $? ;;
+        directory) need --master "$master" ;;
+        *) fail 'Choose --venue directory or freelancer.' 2 ;;
+    esac
     run directory search "$*" --master "$master" --json
     ;;
 "work apply")
-    need TEAMSPACE_LINK "$sprint"; need -m "$msg"
+    case "${venue:-directory}" in
+        freelancer)
+            need --source "$sourcefile"; need --pack "$packfile"
+            run workflow submit draft --source "$sourcefile" --pack "$packfile" --target freelancer --json
+            exit $? ;;
+        directory) need TEAMSPACE_LINK "$sprint"; need -m "$msg" ;;
+        *) fail 'Choose --venue directory or freelancer.' 2 ;;
+    esac
     run group apply "$sprint" -m "$msg" ${meet:+--meet "$meet"}
     ;;
 "work accept")
@@ -315,11 +521,35 @@ case "$role $verb" in
     ;;
 "work claim")
     need SPRINT "$sprint"; need STORY "$story"; need --as "$as"
+    worker_check
     run sprint claim "$sprint" "$story" --as "$as"
     ;;
 "work submit")
     need SPRINT "$sprint"; need STORY "$story"; need --as "$as"; need --app "$app"; need --rev "$rev"; need -m "$msg"
-    run shape submit "$app" "$rev" --story "$story" --json >/dev/null || fail "The shaped change was not submitted (see above). Verify it first: bashy shape verify $app $rev." 1
+    worker_check
+    if [ -n "$repository" ]; then
+        login=$("$door" gh api user --jq .login) || fail "Run bashy gh auth status." 1
+        [ "$login" = "$github" ] || fail "Sign in to GitHub as the approved collaborator." 1
+        remote=$("$door" shape remote show --app "$app" --json) || fail "Check bashy shape remote show --app $app." 1
+        upstream := go.Get(remote, "remotes.upstream")
+        [ "$upstream" = "https://github.com/$repository.git" ] || fail "Use bashy shape remote set upstream https://github.com/$repository.git --app $app." 1
+    fi
+    submission=$(run shape submit "$app" "$rev" --story "$story" --json) || fail "Run bashy shape verify $app $rev before submission." 1
+    if [ -n "$repository" ] && [ -z "$dry" ]; then
+        id := go.Get(submission, "id")
+        branch := go.Get(submission, "branch")
+        proposal := go.Get(submission, "proposal_revision")
+        need "submission id" "$id"; need "submission branch" "$branch"; need "proposal revision" "$proposal"
+        run shape push "$id" --to upstream --app "$app" --json >/dev/null || fail "Check collaborator access and retry this submission." 1
+        pr_head() { "$door" gh pr list --repo "$repository" --head "$branch" --state all --json headRefOid --jq '.[].headRefOid'; }
+        head=$(pr_head) || fail "Check bashy gh pr list and retry this submission." 1
+        if [ -z "$head" ]; then
+            run gh pr create --repo "$repository" --head "$branch" --title "Story $story" --body "Shape proposal $proposal" >/dev/null || fail "Check bashy gh pr list before retrying." 1
+            head=$(pr_head) || fail "Check bashy gh pr list and retry this submission." 1
+        fi
+        [ "$head" = "$proposal" ] || fail "Inspect the pull request for $branch and reconcile its revision before retrying." 1
+        msg="$msg (proposal $proposal)"
+    fi
     run sprint submit "$sprint" "$story" --as "$as" -m "$msg"
     ;;
 "work claim-pay")

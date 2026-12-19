@@ -47,9 +47,12 @@ case "$1 $2" in
     "sprint budget")
         case "$3" in
             show) printf '%s\n' "$FAKE_BUDGET" ;;
-            set|bid|paid) printf '{}\n' ;;
+            bid) case "$*" in *" --amount 900 "*) exit 1 ;; esac; printf '{}\n' ;;
+            set|paid) printf '{}\n' ;;
             *) exit 40 ;;
         esac ;;
+    "freelancer post") printf '{"status":"sent","result":{"id":101}}\n' ;;
+    "directory publish") printf '{}\n' ;;
     "freelancer milestone"|"freelancer award"|"paypal payout")
         if [ "$FAKE_PENDING" = 1 ]; then
             printf '{"status":"pending"}\n'
@@ -60,7 +63,7 @@ case "$1 $2" in
             freelancer) printf '{"status":"sent"}\n' ;;
         esac ;;
     "profile card"|"shape scope"|"member invite"|"contacts add"|"group open"|"group apply") printf '{}\n' ;;
-    "group candidates") printf '{"candidates":[]}\n' ;;
+    "group candidates") printf '{"hiring":true,"candidates":[{"email":"pat@example.test"}]}\n' ;;
     "chat send") printf 'to · sent · msg-1\n' ;;
     "meet open") printf 'opened board\nid room-42\n' ;;
     "meet invite") printf 'invited\n' ;;
@@ -159,11 +162,11 @@ func TestPaidWorkPaysByVenue(t *testing.T) {
 		code        int
 		message     string
 	}{
-		{"freelancer", "freelancer", []string{"--milestone", "31"}, []string{show, release, paid + "freelancer\t--ref\t31\t--json"}, false, "done", 30000, 0, ""},
-		{"directory", "directory", []string{"--email", "pat@example.test"}, []string{show, payout, paid + "paypal\t--ref\tBATCH\t--json"}, false, "done", 30000, 0, ""},
-		{"other venue", "invoice", []string{"--ref", "receipt-1"}, []string{show, paid + "invoice\t--ref\treceipt-1\t--json"}, false, "done", 30000, 0, ""},
-		{"pending freelancer", "freelancer", []string{"--milestone", "31"}, []string{show, release}, true, "done", 30000, 6, `"status":"pending"`},
-		{"pending directory", "directory", []string{"--email", "pat@example.test"}, []string{show, payout}, true, "done", 30000, 6, `"status":"pending"`},
+		{"freelancer", "freelancer", []string{"--milestone", "31"}, []string{show, paid + "freelancer\t--dry-run", release, paid + "freelancer\t--ref\t31\t--json"}, false, "done", 30000, 0, ""},
+		{"directory", "directory", []string{"--email", "pat@example.test"}, []string{show, paid + "paypal\t--dry-run", payout, paid + "paypal\t--ref\tBATCH\t--json"}, false, "done", 30000, 0, ""},
+		{"other venue", "invoice", []string{"--ref", "receipt-1"}, []string{show, paid + "invoice\t--dry-run", paid + "invoice\t--ref\treceipt-1\t--json"}, false, "done", 30000, 0, ""},
+		{"pending freelancer", "freelancer", []string{"--milestone", "31"}, []string{show, paid + "freelancer\t--dry-run", release}, true, "done", 30000, 6, `"status":"pending"`},
+		{"pending directory", "directory", []string{"--email", "pat@example.test"}, []string{show, paid + "paypal\t--dry-run", payout}, true, "done", 30000, 6, `"status":"pending"`},
 		{"not done", "freelancer", []string{"--milestone", "31"}, []string{show}, false, "doing", 30000, 2, "bashy paid-work job approve"},
 		{"no price", "freelancer", []string{"--milestone", "31"}, []string{show}, false, "done", 0, 2, "has no price"},
 	} {
@@ -189,30 +192,13 @@ func TestPaidWorkJobComposesVerbs(t *testing.T) {
 		t.Fatalf("create exited %d: %s", code, out)
 	}
 	r.checkCalls(
-		"sprint\tbudget\tset\t926\t--min\t400\t--max\t800",
+		"sprint\tbudget\tset\t926\t--min\t400\t--max\t800\t--contract",
 		"profile\tcard\tset\t--group\twork-team\tbio=Shape price imports",
-		"shape\tscope\tset\tshape\t--app\tbikes\t--circle\tbike-contractors",
 	)
-
-	// Seed the venue a successful Freelancer post would save.
-	path := filepath.Join(r.home, ".bashy", "paid-work", "jobs", "926.env")
-	job, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
+	if out, code := r.run("job", "post", "926", "--venue", "directory"); code != 0 {
+		t.Fatalf("directory post exited %d: %s", code, out)
 	}
-	if err := os.WriteFile(path, append(job, "job_venue=freelancer\n"...), 0o600); err != nil {
-		t.Fatal(err)
-	}
-
-	if out, code := r.run("job", "award", "926", "--bidder", "Pat Lee", "--email", "pat@example.test",
-		"--amount", "600", "--bid", "7"); code != 0 {
-		t.Fatalf("award exited %d: %s", code, out)
-	}
-	r.checkCalls(
-		"freelancer\taward\t7\t--bidder\tPat Lee\t--amount\t600",
-		"sprint\tbudget\tbid\t926\t--by\tPat Lee\t--amount\t600\t--venue\tfreelancer\t--ref\t7",
-		"member\tinvite\tpat@example.test\t--circle\tbike-contractors",
-	)
+	r.checkCalls("directory\tpublish\t--public\t--app\tbikes\t--json", "group\topen\twork-team")
 
 	// A candidate applies on the owner's team page, by the teamspace link.
 	if out, code := r.run("work", "apply", "https://niwota.info/teamspace/p-owner/work-team", "-m", "I can shape it", "--meet", "https://meet.example.test/x"); code != 0 {
@@ -227,4 +213,70 @@ func TestPaidWorkJobComposesVerbs(t *testing.T) {
 		t.Fatalf("screen exited %d: %s", code, out)
 	}
 	r.checkCalls("group\tcandidates\twork-team\t--json")
+	const record = "sprint\tbudget\tbid\t926\t--by\tPat Lee\t--amount\t600\t--venue\tdirectory\t--ref\t7"
+	for _, email := range []string{"other@example.test", "pat@example.test"} {
+		out, code := r.run("job", "award", "926", "--bidder", "Pat Lee", "--email", email, "--amount", "600", "--bid", "7")
+		if email != "pat@example.test" {
+			if code == 0 {
+				t.Fatalf("non-applicant accepted: %s", out)
+			}
+			r.checkCalls(record+"\t--dry-run", "group\tcandidates\twork-team\t--json")
+			continue
+		}
+		if code != 0 {
+			t.Fatalf("directory award exited %d: %s", code, out)
+		}
+		r.checkCalls(record+"\t--dry-run", "group\tcandidates\twork-team\t--json", record,
+			"member\tinvite\tpat@example.test\t--circle\tbike-contractors")
+	}
+}
+
+func TestPaidWorkFreelancerAward(t *testing.T) {
+	r := newRig(t)
+	r.budget = `{"min_cents":40000,"max_cents":80050,"contract":true,"currency":"USD"}`
+	if out, code := r.run("job", "create", "926", "--min", "400", "--max", "800.50", "--app", "bikes", "--team", "crew", "--summary", "Fix imports"); code != 0 {
+		t.Fatalf("create: %d %s", code, out)
+	}
+	r.checkCalls("sprint\tbudget\tset\t926\t--min\t400\t--max\t800.50\t--contract", "profile\tcard\tset\t--group\tcrew\tbio=Fix imports")
+	post := []string{"job", "post", "926", "--venue", "freelancer", "--title", "Bikes"}
+	if _, code := r.run(post...); code == 0 {
+		t.Fatal("missing workflow check allowed post")
+	}
+	if out, code := r.run(append(post, "--workflow-compatible")...); code != 0 {
+		t.Fatalf("post: %d %s", code, out)
+	}
+	r.checkCalls("sprint\tbudget\tshow\t926\t--json", "freelancer\tpost\t--title\tBikes\t--description\tFix imports\t--min\t400.00\t--max\t800.50\t--workflow-compatible")
+	award := []string{"job", "award", "926", "--bidder", "Pat Lee", "--bid", "7", "--bidder-id", "55", "--workflow-compatible", "--amount"}
+	if _, code := r.run(append(award, "600", "--email", "pat@example.test")...); code == 0 {
+		t.Fatal("offsite invitation allowed")
+	}
+	if _, code := r.run(append(award, "900")...); code == 0 {
+		t.Fatal("over-budget award allowed")
+	}
+	const record = "sprint\tbudget\tbid\t926\t--by\tPat Lee\t--amount\t600\t--venue\tfreelancer\t--ref\t7"
+	r.checkCalls(strings.Replace(record, "600", "900", 1) + "\t--dry-run")
+	if out, code := r.run(append(award, "600")...); code != 0 {
+		t.Fatalf("award: %d %s", code, out)
+	}
+	r.checkCalls(record+"\t--dry-run", "freelancer\taward\t7\t--project\t101\t--bidder-id\t55\t--bidder\tPat Lee\t--amount\t600\t--workflow-compatible", record)
+}
+
+func TestPaidWorkSelfOnly(t *testing.T) {
+	r := newRig(t)
+	r.budget = `{"contract":false,"owner":"pat"}`
+	if out, code := r.run("job", "create", "926", "--min", "400", "--max", "800", "--app", "bikes", "--team", "crew", "--summary", "Fix imports", "--self-work"); code != 0 {
+		t.Fatalf("create: %d %s", code, out)
+	}
+	r.checkCalls("sprint\tbudget\tset\t926\t--min\t400\t--max\t800", "profile\tcard\tset\t--group\tcrew\tbio=Fix imports", "shape\tscope\tset\tshape\t--app\tbikes\t--circle\twork-apps")
+	if _, code := r.run("job", "post", "926", "--venue", "freelancer", "--title", "Bikes", "--workflow-compatible"); code == 0 {
+		t.Fatal("self-work cannot post to a contracting venue")
+	}
+	if out, code := r.run("job", "post", "926", "--venue", "directory"); code != 0 {
+		t.Fatalf("post: %d %s", code, out)
+	}
+	r.checkCalls("directory\tpublish\t--public\t--app\tbikes\t--json", "group\topen\tcrew")
+	if _, code := r.run("job", "award", "926", "--email", "pat@example.test", "--bidder", "someone-else", "--amount", "600"); code == 0 {
+		t.Fatal("self-work awarded to a different agent")
+	}
+	r.checkCalls("sprint\tbudget\tbid\t926\t--by\tsomeone-else\t--amount\t600\t--venue\tdirectory\t--dry-run", "sprint\tbudget\tshow\t926\t--json")
 }

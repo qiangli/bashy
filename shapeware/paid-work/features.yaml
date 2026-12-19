@@ -6,13 +6,13 @@
   critical: true
   intent: The owner sets a dollar range and story shares, accepts one bid inside the range, and the contributor is paid once, after acceptance, with amounts kept on the owner's host.
   acceptance:
-    - A-01 to A-06.
+    - A-01 to A-06, A-12 and A-13.
 - id: contracting-site
   effort: 5
   status: tbd
   intent: The owner posts the job, reads bids, awards one and releases milestones on a contracting site through its official API, each write approved by the owner.
   acceptance:
-    - A-07 and A-08.
+    - A-07, A-08 and A-15.
 - id: payout
   effort: 3
   status: tbd
@@ -28,6 +28,18 @@
 - id: team-candidates
   effort: 3
   status: tbd
-  intent: After the post, candidates apply or propose a meeting on the owner's team page and the owner picks whom to follow up.
+  intent: After a directory post, candidates apply or propose a meeting on the owner's team page and the owner picks whom to follow up.
   acceptance:
     - A-11.
+- id: contractor-bid
+  effort: 3
+  status: tbd
+  intent: The contractor approves one account-bound fixed-price bid and can resume an uncertain submission.
+  acceptance:
+    - A-14.
+- id: contracted-delivery
+  effort: 3
+  status: tbd
+  intent: Bind the awarded account to the agreed sprint before granting work access.
+  acceptance:
+    - A-16.

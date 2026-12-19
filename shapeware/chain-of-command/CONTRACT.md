@@ -16,7 +16,9 @@ Removal moves children to the removed role's parent. Reject an invalid
 change without saving it and give a working repair.
 
 A person's session can take the assistant seat. It cannot approve a
-decision reserved to the person. The sprint manager accepts a story on its
+decision reserved to the person. For contracted work, the owner's supervisor
+records approval after reviewing a submitted delivery. A contractor lease
+never grants that power. For ordinary work the manager accepts a story on its
 evidence, even with no assistant session. bashy provides the review as a
 tool and imposes it on nobody: a review by a different vendor is required
 only on a sprint that turns it on, with an operator directive carrying the
@@ -608,5 +610,13 @@ A lease bypass notice names the cause and the command that fixes it, in every en
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/weave TestSprintBypassNoticeNamesCauseAndFix
 PASS TestSprintBypassNoticeNamesCauseAndFix
+```
+exit: 0
+
+### A-63
+On a contracted sprint the owner supervisor accepts the winning contractor's submitted delivery, including after a management handoff.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/weave TestSprintContractAuthority
+PASS TestSprintContractAuthority
 ```
 exit: 0
