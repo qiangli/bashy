@@ -539,6 +539,11 @@ the root of the checkout under test; the exit status is the verdict.
 4. `image` and `airgap` — on the host: wrap that binary `FROM scratch` and
    prove every row of `docs/airgap-image.md` through `bashy podman`.
 
+The sealed inventory step writes `gate-out/independence.json` and mirrors it
+to the retained log as `independence-json:`. For a regression comparison set
+`GATE_IMAGE_ARGS=INDEPENDENCE_BASELINE=/work/previous.json` after staging the
+previous accepted contained report in the prepared root as `previous.json`.
+
 The engine is the podman bashy pins. PATH is not scrubbed: on Linux
 `bashy podman` runs its pinned engine whatever else is installed, and the
 preflight refuses `BASHY_OCI`, `BASHY_PODMAN_SYSTEM` or `CONTAINER_HOST`
@@ -686,6 +691,8 @@ case ${GATE_STAGE:-} in
     step build
     head=$("$BASHY" git rev-parse HEAD)
     "$BASHY" dag --quiet --no-journal build-bashy-scratch BASHY_SCRATCH_GOARCH="$arch" BASHY_SCRATCH_ARTIFACT="$out/bashy-linux-$arch" BUILD_ID="${head:0:7}"
+    step inventory
+    go run ./tools/bashy-build/inputs -out "$out/independence.json" -baseline "${INDEPENDENCE_BASELINE:-}"
     step vet
     read -r -a vet_pkgs <<< "${GATE_VET_PKGS:-./cmd/bashy ./cmd/sh ./tools/bashy-build/...}"
     go vet "${vet_pkgs[@]}"
@@ -1328,6 +1335,14 @@ GOWORK=off GOVULNCHECK_OUT="$out/govulncheck" "$BASHY" scripts/govulncheck-relea
 ```
 
 ### receipt
+With a distribution manifest the receipt also writes `independence.json`.
+Use `INDEPENDENCE_BASELINE=/work/previous.json` for an in-image comparison
+with a previous release inventory. Both scopes count unique external pins
+by name and version. L1 depends on host tools, L2 on preloaded inputs, L3
+has source rebuild evidence. A module zip alone earns L2. Counts through
+each level may only stay flat or fall. The image digest and source commit
+identify the candidate context and don't add to the counts.
+
 The local security receipt (`LOCAL_RELEASE_GATE_OUT`, default
 `bin/local-release-gate`, `evidence.json`): the Go release tool collects the
 license and vulnerability reports of this frozen commit, and the dist manifest
@@ -1346,6 +1361,9 @@ out=${LOCAL_RELEASE_GATE_OUT:-bin/local-release-gate}
 manifest=${LOCAL_DIST_MANIFEST:-dist/release-assets.json}
 dist_args=()
 [[ ! -f $manifest ]] || dist_args=(--dist-manifest "$manifest")
+if [[ -f $manifest ]]; then
+  GOWORK=off go run ./tools/bashy-build/inputs -release -out "$out/independence.json" -baseline "${INDEPENDENCE_BASELINE:-}"
+fi
 GOWORK=off "$BASHY" scripts/go-tool.sh release evidence collect "$out/evidence.json" --reports "$out" --scope . --scope ../outpost --scope ../yoke "${dist_args[@]}"
 ```
 

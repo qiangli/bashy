@@ -706,6 +706,34 @@ func pyPathName(n string) string {
 
 const evidenceUsage = "usage: release evidence [-h] [--root ROOT] [--commit COMMIT] [--reports REPORTS] [--scope SCOPE] [--dist-manifest DIST_MANIFEST] [--dist DIST] {collect,verify} receipt"
 
+// Distribution receipts produced before the inventory gate remain readable.
+func bindInventory(record Object, path string) (Object, error) {
+	data, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return record, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	raw, err := Loads(data)
+	if err != nil {
+		return nil, err
+	}
+	inv, err := asObject(raw, path)
+	if err != nil {
+		return nil, err
+	}
+	commit, _ := record.Get("commit")
+	candidate, _ := needString(inv, "candidate")
+	scope, _ := needString(inv, "scope")
+	schema, _ := needString(inv, "schema")
+	counts, ok := inv.Get("counts")
+	if scope != "release" || schema != "bashy.independence.v1" || candidate == "" || candidate != commit || !ok {
+		return nil, fmt.Errorf("wrong independence inventory for %v", commit)
+	}
+	return record.With("independence", Object{{"sha256", fmt.Sprintf("%x", sha256.Sum256(data))}, {"counts", counts}}), nil
+}
+
 // mainEvidence is the `evidence` subcommand (formerly
 // scripts/local-release-evidence.py).
 func mainEvidence(args []string) int {
@@ -752,6 +780,10 @@ func mainEvidence(args []string) int {
 				return report(err)
 			}
 			record = record.With("distribution", manifest)
+			record, err = bindInventory(record, filepath.Join(*reports, "independence.json"))
+			if err != nil {
+				return report(err)
+			}
 		}
 		text, err := Dumps(record, DumpOptions{Indent: 2, SortKeys: true})
 		if err != nil {

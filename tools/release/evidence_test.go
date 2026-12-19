@@ -500,3 +500,27 @@ func TestDistributionBindsExactSourceAndEachAsset(t *testing.T) {
 	f.set([]string{"distribution", "source_sha"}, strings.Repeat("b", 40))
 	mustFail(t, VerifyDistribution(f.record, directory))
 }
+
+func TestBindInventory(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "independence.json")
+	rec := Object{{"commit", "abc"}}
+	if err := os.WriteFile(path, []byte(`{"schema":"bashy.independence.v1","candidate":"abc","scope":"release","counts":{"L1":0,"L2":3,"L3":0}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	bound, err := bindInventory(rec, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v, ok := bound.Get("independence")
+	if !ok {
+		t.Fatal("inventory omitted")
+	}
+	got, _ := v.(Object).Get("sha256")
+	want, err := Digest(path)
+	if err != nil || got != want {
+		t.Fatalf("%v want %s (%v)", got, want, err)
+	}
+	if _, err := bindInventory(Object{{"commit", "def"}}, path); err == nil {
+		t.Fatal("wrong candidate accepted")
+	}
+}

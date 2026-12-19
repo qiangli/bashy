@@ -1067,7 +1067,17 @@ func TestReceiptRunsTheGateStepsOnAFrozenTree(t *testing.T) {
 		t.Fatalf("receipt ran\n%s\nwant\n%s", got, steps(collect))
 	}
 
-	// With a dist manifest, the receipt binds the distribution too.
+	// With a dist manifest the image Go tool also inventories the inputs.
+	// Keep host git and the host Go toolchain off PATH.
+	stub := `#!/bin/sh
+set -eu
+[ "$1 $2 $3 $4 $5 $6" = "run ./tools/bashy-build/inputs -release -out $LOCAL_RELEASE_GATE_OUT/independence.json -baseline" ]
+[ "$GOWORK" = off ]
+echo '{}' > "$5"
+`
+	if err := os.WriteFile(filepath.Join(bin, "go"), []byte(stub), 0755); err != nil {
+		t.Fatal(err)
+	}
 	manifest := filepath.Join(out, "release-assets.json")
 	if err := os.WriteFile(manifest, []byte("{}"), 0o644); err != nil {
 		t.Fatal(err)
@@ -1075,6 +1085,9 @@ func TestReceiptRunsTheGateStepsOnAFrozenTree(t *testing.T) {
 	_ = os.Remove(log)
 	if text, err := dagIn(t, checkout, append(clear, "LOCAL_DIST_MANIFEST="+manifest), "receipt"); err != nil {
 		t.Fatalf("receipt with a dist manifest: %v\n%s", err, text)
+	}
+	if _, err := os.Stat(filepath.Join(out, "independence.json")); err != nil {
+		t.Fatal(err)
 	}
 	got, _ = os.ReadFile(log)
 	if want := steps(collect + " --dist-manifest " + manifest); strings.TrimSpace(string(got)) != want {
