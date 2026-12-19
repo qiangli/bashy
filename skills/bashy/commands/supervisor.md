@@ -135,7 +135,12 @@ Review the sprint before anyone works on it. For every story:
    sprint's manager on its thread what this sprint will push. Check a
    capacity or a seat with a command that changes nothing; a handoff is
    never a probe, because it leases a seat and starts it.
-5. Take the planning lease under your own identity. Choose a reachable manager.
+5. Take the planning lease under your own identity. An interactive
+   session is not a roster agent until it registers itself, and `sprint
+   take` refuses a name the roster does not know. Register your own
+   session first, under the name `bashy chat sessions` shows for it:
+   `bashy agent add NAME --tool TOOL --model MODEL --ephemeral --sprint SPRINT_UUID`.
+   Choose a reachable manager.
    Include order, dependencies, overlap with other sessions, evidence, allowed
    test venues and cleanup in the brief. Require a root cause and a failing
    targeted test for each fix. Keep VMs and containers off the dev box and
