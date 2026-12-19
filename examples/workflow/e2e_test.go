@@ -334,13 +334,21 @@ elif a[:2]==['todo','show']:
  for i in load(h/'items.json',[]):
   if i['id']==a[2]: print(json.dumps({'t':'node','kind':'todo','attrs':i})); break
  else: sys.exit(1)
-elif a[:2]==['todo','add']:
- items=load(h/'items.json',[]); i={'id':'story-'+str(len(items)+1),'title':' '.join(a[a.index('--')+1:]),'body':sys.stdin.read(),'kind':a[a.index('--kind')+1],'priority':a[a.index('--priority')+1],'labels':[a[a.index('--label')+1]],'status':'todo'}
- items.append(i); save(h/'items.json',items); print(json.dumps({'id':i['id'],'title':i['title'],'status':'todo'}))
+elif a[:2]==['feedback','request']:
+ # Triage files a feedback observation first, then edits its todo metadata.
+ assert a[a.index('--source')+1]=='triage' and a[a.index('--signature')+1]==a[a.index('--ref')+1]
+ items=load(h/'items.json',[])
+ i={'id':'fb-%012x'%(len(items)+1),'body':a[a.index('--')+1],'kind':a[a.index('--kind')+1],'status':'todo'}
+ items.append(i); save(h/'items.json',items); print(i['id'])
 elif a[:2]==['todo','edit']:
  items=load(h/'items.json',[])
  for i in items:
-  if i['id']==a[2]: i['body']=sys.stdin.read();break
+  if i['id']!=a[2]: continue
+  if '--title' in a:
+   for key in ('title','priority','kind'): i[key]=a[a.index('--'+key)+1]
+   i['labels']=[a[a.index('--label')+1]]
+  else: i['body']=sys.stdin.read()
+  break
  else: sys.exit(1)
  save(h/'items.json',items)
 elif a[:1]==['search']:
