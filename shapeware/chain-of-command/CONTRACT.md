@@ -74,6 +74,25 @@ Assertions A-48 to A-55 state
 these rules (Sprint 929, added after the fact: the behaviour shipped with
 no assertion, which the surface's own rule forbids).
 
+The steward may lend its seat for a short time. A deputy holds the
+steward's authority over one scope (listed sprints, or an epic) for a time
+box, under the steward's current epoch. Only the steward grants or revokes
+a deputy. A grant names one instance, resolved to its UUID when it is made;
+a grant to an unknown or retired instance, or to a bare name, is refused.
+A grant belongs to that instance alone: a later instance that reuses its
+label, or a principal that only carries the label as a name, inherits
+nothing (a new grant to the new instance is a separate act).
+Inside its scope a deputy may perform the steward's four acts (activate,
+fence, judge, gate), and each is recorded in the journal under the
+deputy's instance. It may not act outside its scope, perform a fifth act,
+grant or revoke deputies, make an integration decision or release the
+seat. It may not conduct inside its own scope or judge work it conducted
+or authored. A stale or zero epoch, expiry or revocation ends its
+authority, and a damaged journal is refused rather than read around. The
+rule is the same whatever the occupant is built with, a supported agentic
+CLI or an agent framework: authority follows the instance, not the tool.
+A-69 to A-77 state it, citing the steward's existing tests (Sprint 943).
+
 ## How assertions are judged
 
 Use one isolated work directory and fresh home per run, in order.
@@ -93,7 +112,7 @@ The host template round trip precedes custom roles so it saves one role.
 ## Not yet asserted
 
 Cross-session and cross-vendor mailbox and memory, reports arriving with
-no session, simultaneous channels, a time-limited stand-in, other owners'
+no session, simultaneous channels, other owners'
 chains, and extra delivery, standing duty and room templates are deferred.
 Later steward work includes token, money and per-story budgets, automatic
 extensions, repeated-recovery limits, re-triage and automatic redispatch.
@@ -104,6 +123,13 @@ reviewer woken once) is proven by `TestSprintHardStopSandbox` in
 is skipped by this launcher, so it is run on the gate host beside this
 judge and is not asserted here. The supervised refusal of a manager named
 as its own judge, and the lock on recorded terms, are not asserted.
+
+A deputy whose occupant is an agent built with a framework is not
+asserted. Sprint 943's probe found the CrewAI example (`examples/crewai-crew`)
+cannot reach it on its restricted path: an unattended home cannot grant a
+deputy, the crew's tool list offers no steward act, and the crew's bashy
+MCP session carries no launch principal to attribute an act to. Todo
+5d82ef97 records the commands, the messages and what would have to change.
 
 ### A-01
 Exactly one vacant steward reports through the assistant to the owner.
@@ -662,5 +688,77 @@ The card records the agent behind a pool seat at the pool handoff. When the revi
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/weave TestSupervisorRecordedSeatAgentScoresAgent
 PASS TestSupervisorRecordedSeatAgentScoresAgent
+```
+exit: 0
+
+### A-69
+Inside its scope a deputy performs each of the steward's four acts (activate, fence, judge, gate), and each is a real journal mutation recorded under the deputy's instance.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/steward TestDeputyFourActsInScopeAreRealJournalMutations
+PASS TestDeputyFourActsInScopeAreRealJournalMutations
+```
+exit: 0
+
+### A-70
+A deputy is refused outside its scope (another sprint, an epic, no target) and for a fifth act; it cannot grant or revoke a deputy, make an integration decision or release the seat; the steward is never scope-limited, and an instance with no grant is not the holder.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/steward TestDeputyCrossScopeAndStewardOnlyFail
+PASS TestDeputyCrossScopeAndStewardOnlyFail
+```
+exit: 0
+
+### A-71
+A deputy act under a stale or zero steward epoch is refused and never falls through to a lesser check.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/steward TestDeputyStaleOrZeroEpochFencesNeverFallsThrough
+PASS TestDeputyStaleOrZeroEpochFencesNeverFallsThrough
+```
+exit: 0
+
+### A-72
+A deputy's authority ends at its time box and when the steward revokes it.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/steward TestDeputyExpiryAndRevokeFence
+PASS TestDeputyExpiryAndRevokeFence
+```
+exit: 0
+
+### A-73
+Two grants to one instance each select their own scope; the deputy may not conduct inside either, and the steward may not install it as their conductor; outside its scope it may conduct.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/steward TestDeputyTwoGrantsSameUUIDSelectScopeAndForbidConduct
+PASS TestDeputyTwoGrantsSameUUIDSelectScopeAndForbidConduct
+```
+exit: 0
+
+### A-74
+A deputy that names itself by handle as the owner of an activation is refused: the handle resolves to its instance before the independence checks.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/steward TestDeputyActivateWithOwnHandleAsOwnerIsRefused
+PASS TestDeputyActivateWithOwnHandleAsOwnerIsRefused
+```
+exit: 0
+
+### A-75
+A deputy may not judge work it conducted or authored.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/steward TestDeputySelfJudgeFails
+PASS TestDeputySelfJudgeFails
+```
+exit: 0
+
+### A-76
+A grant to an unknown instance or handle, a bare name, or a retired instance is refused. A grant made to an instance is not inherited by a later instance that reuses its label, nor by a principal that only carries the label as a name.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/steward TestDeputyUnknownRetiredAndReusedLabelGetNoGrant
+PASS TestDeputyUnknownRetiredAndReusedLabelGetNoGrant
+```
+exit: 0
+
+### A-77
+A damaged journal is refused for a deputy act, the conduct check and the occupancy lookup.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/steward TestDeputyCorruptJournalRejected
+PASS TestDeputyCorruptJournalRejected
 ```
 exit: 0

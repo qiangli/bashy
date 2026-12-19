@@ -53,3 +53,14 @@
     - A-60 keeps a managed manager session (token, with or without an agent name), a pool seat and the holder's lifecycle entries on their own names.
     - A-61 keeps the holder's saved token authorizing accept and end.
     - A-62 names the cause and the fix in every enforcement mode.
+- id: deputy-seat
+  effort: 2
+  status: verified
+  critical: true
+  intent: A deputy holds the steward's authority over one scope for a time box, whatever the occupant is built with.
+  acceptance:
+    - A-69 records each in-scope act in the journal under the deputy.
+    - A-70 through A-72 refuse cross-scope and steward-only acts, a stale epoch, expiry and revocation.
+    - A-73 through A-75 keep a deputy from conducting or judging its own work.
+    - A-76 refuses a grant to an unknown or retired instance or a bare name, and gives a later instance reusing the label no inheritance of the old grant.
+    - A-77 refuses a damaged journal.
