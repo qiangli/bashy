@@ -68,7 +68,10 @@ money, so tests and assertions inform that judgment and never replace it.
 How deep the review goes follows the risk. For a story the assertions
 cover, the supervisor runs the checks again on the owner's side and reads
 the result. For a story that touches governance, security or data
-privacy, it also reads the deciding code.
+privacy, it also reads the deciding code. The contractor's sprint manager
+schedules no review of its own. It may, at the contractor's cost: such a
+review is not wrong, is not required and does not count toward
+acceptance.
 
 A-01 already refuses a second bid on a sprint. Two rules above are not
 yet true of the product and carry no assertion:
