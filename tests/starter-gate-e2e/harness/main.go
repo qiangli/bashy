@@ -125,7 +125,7 @@ func paidWork(c map[string]string) {
 	// The chat dispatch passes an allowlisted environment; the owner seat's
 	// fixture credentials travel in the config like the loopback URLs, as a
 	// real owner's agent receives them from bashy secret exec.
-	for _, name := range []string{"FREELANCER_TOKEN", "PAYPAL_CLIENT_ID", "PAYPAL_CLIENT_SECRET"} {
+	for _, name := range []string{"BASHY_ADAPTERS_ROOT", "BASHY_ADAPTER_CACHE", "BASHY_BIN_CACHE", "FREELANCER_TOKEN", "PAYPAL_CLIENT_ID", "PAYPAL_CLIENT_SECRET"} {
 		if v := c[name]; v != "" {
 			cmd.Env = append(cmd.Env, name+"="+v)
 		}

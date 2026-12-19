@@ -80,8 +80,14 @@ func (p *paidLeg) policy() *fleet.AppShaping {
 	// assets the server embeds, then go build into bin/), copied to
 	// {output}: the same policy the visitor row uses.
 	harness := filepath.Join(p.bin, executable("bashy"))
-	script := `set -e; BASHY="$0"; export BASHY; "$BASHY" --bashsharp ./` + p.starter.Binary + `.bsh build; cp "bin/` + p.starter.Binary + `" "$1"`
-	return &fleet.AppShaping{Kind: "cli", Build: []string{harness, "-c", script, harness, "{output}"}, Test: []string{harness, "dag", "-f", filepath.Join(p.starter.SpecDir, "dag.md"), "test"}}
+	// A contained verification gets an empty HOME. Point both checks at
+	// the same staged tools, including retries run by shape submit.
+	check := func(script string, args ...string) []string {
+		const env = `set -e; export BASHY="$0" BASHY_ADAPTERS_ROOT="$1" BASHY_ADAPTER_CACHE="$1/cache" BASHY_BIN_CACHE="$2"; shift 2; `
+		return append([]string{harness, "-c", env + script, harness, p.bin, hostBinCache()}, args...)
+	}
+	build := `"$BASHY" --bashsharp "./$1.bsh" build; cp "bin/$1" "$2"`
+	return &fleet.AppShaping{Kind: "cli", Build: check(build, p.starter.Binary, "{output}"), Test: check(`"$BASHY" dag -f "$1" test`, filepath.Join(p.starter.SpecDir, "dag.md"))}
 }
 
 func (p *paidLeg) setupPaid(t *testing.T, base string) {
@@ -97,7 +103,7 @@ func (p *paidLeg) setupPaid(t *testing.T, base string) {
 	g.git(t, "init", "--initial-branch=main", p.repo)
 	g.git(t, "-C", p.repo, "commit", "--allow-empty", "-m", "fixture story repository")
 	p.sites = newPaidSites(g.t, g.owners[p.worker].Email)
-	for _, s := range []string{"c", p.worker, "a"} {
+	for _, s := range []string{"c", p.worker, "a", "loser"} {
 		home := filepath.Join(g.owners[s].home, "bashy")
 		dir, err := src.CheckoutDestination(home, "starter")
 		if err != nil {
@@ -131,7 +137,7 @@ func (p *paidLeg) setupPaid(t *testing.T, base string) {
 		if _, err = store.Activate(release, exe); err != nil {
 			t.Fatal(err)
 		}
-		for _, tool := range []string{"paid-work", "freelancer", "paypal"} {
+		for _, tool := range []string{"paid-work", "freelancer", "paypal", "workflow"} {
 			p.fixture(t, s, "commands", "add", tool, "--force", "--set", "exec.0="+filepath.Join(g.bin, "bashy"), "--set", "exec.1=--bashsharp", "--set", "exec.2="+filepath.Join(g.root, "examples", tool, tool+".bsh"), "--set", "effects.0=read", "--set", "effects.1=write", "--set", "effects.2=exec", "--set", "effects.3=net", "--set", "effects.4=spend")
 		}
 	}
@@ -177,6 +183,12 @@ func (p *paidLeg) command(ctx context.Context, side string, args ...string) *exe
 	if side == "c" {
 		env = append(env, "FREELANCER_TOKEN=fixture-owner", "PAYPAL_CLIENT_ID=fixture-app", "PAYPAL_CLIENT_SECRET=fixture-secret")
 	}
+	if side == "b" {
+		env = append(env, "FREELANCER_TOKEN=fixture-55")
+	}
+	if side == "loser" {
+		env = append(env, "FREELANCER_TOKEN=fixture-56")
+	}
 	cmd := p.gate.command(ctx, side, env, args...)
 	cmd.Dir = p.repo
 	return cmd
@@ -196,6 +208,11 @@ func (p *paidLeg) invoke(side string, args ...string) result {
 // the agent's own name is no one's, and owner-only steps refuse it.
 func (p *paidLeg) dispatch(side, agent string, args []string) result {
 	config := map[string]string{"bashy": filepath.Join(p.bin, "bashy"), "paid_seat": "persona", "repo": p.repo, "principal": p.owners[side].name, "FREELANCER_API": p.sites.freelancer.URL, "PAYPAL_API": p.sites.paypal.URL}
+	// The named agent starts with a scrubbed environment. Give its child
+	// the same staged adapters and tools as the owner-side verifier.
+	config["BASHY_ADAPTERS_ROOT"] = p.bin
+	config["BASHY_ADAPTER_CACHE"] = filepath.Join(p.bin, "cache")
+	config["BASHY_BIN_CACHE"] = hostBinCache()
 	if agent == directorIdentity {
 		config["paid_seat"] = "delegate"
 	}
@@ -250,7 +267,11 @@ func refusePaid(t *testing.T, r result, want string) {
 
 func (p *paidLeg) create(t *testing.T) {
 	const summary = "Contract for the starter change"
-	p.run(t, "c", "job", "create", "1", "--min", "4137", "--max", "8913", "--summary", summary, "--team", "crew", "--app", "starter", "--circle", "work-apps")
+	args := []string{"job", "create", "1", "--min", "4137", "--max", "8913", "--summary", summary, "--team", "crew", "--app", "starter", "--circle", "work-apps"}
+	if p.name == "solo" {
+		args = append(args, "--self-work")
+	}
+	p.run(t, "c", args...)
 	raw := p.run(t, "c", "job", "update", "1", "--weight", paidStory+"=100")
 	var v struct {
 		Min     int `json:"min_cents"`
@@ -266,9 +287,7 @@ func (p *paidLeg) create(t *testing.T) {
 	if card := p.fixture(t, "c", "profile", "card", "show", "--group", "crew", "--json"); !strings.Contains(card, summary) {
 		t.Fatal(card)
 	}
-	if scope := p.fixture(t, "c", "shape", "scope", "ls", "shape", "--app", "starter", "--json"); !strings.Contains(scope, "work-apps") {
-		t.Fatal(scope)
-	}
+
 }
 
 func (p *paidLeg) pending(t *testing.T, args ...string) string {
@@ -314,6 +333,7 @@ func (p *paidLeg) allow(t *testing.T, key string) {
 func (p *paidLeg) post(t *testing.T) {
 	args := []string{"job", "post", "1", "--venue", p.venue, "--title", "Shape starter"}
 	if p.venue == "freelancer" {
+		args = append(args, "--workflow-compatible")
 		p.allow(t, p.pending(t, args...))
 	}
 	raw := p.run(t, "c", args...)
@@ -356,6 +376,7 @@ func (p *paidLeg) invitations(t *testing.T, side string) []string {
 }
 func (p *paidLeg) award(t *testing.T) {
 	if p.venue == "freelancer" {
+		p.placeBids(t)
 		raw := p.run(t, "c", "job", "bids", "1")
 		var bids struct {
 			Result struct{ Bids []struct{ ID int } }
@@ -364,36 +385,47 @@ func (p *paidLeg) award(t *testing.T) {
 			t.Fatalf("expected both bids: %s", raw)
 		}
 	}
-	// The post opened the owner's team page: candidates apply there (any
-	// signed-in account), and the owner reads the list and picks the winner.
-	team := p.owners["c"].ID + "/crew"
-	link := "https://niwota.info/teamspace/" + team
-	// The contractor's agent applies through the runbook; the other bidder is
-	// an outside account with no seat here and applies as a person.
-	p.run(t, p.worker, "work", "apply", link, "-m", "Application from "+p.agent(p.worker)+" for the starter change", "--meet", "https://meet.example.test/"+p.worker)
-	p.fixture(t, "loser", "group", "apply", link, "-m", "Application from the other bidder", "--meet", "https://meet.example.test/loser")
-	raw := p.run(t, "c", "job", "screen", "1")
-	var list struct {
-		Candidates []struct {
-			Email   string
-			PageURL string `json:"page_url"`
+	if p.venue == "directory" {
+		// The post opened the owner's team page: candidates apply there (any
+		// signed-in account), and the owner reads the list and picks the winner.
+		team := p.owners["c"].ID + "/crew"
+		link := "https://niwota.info/teamspace/" + team
+		// The contractor's agent applies through the runbook; the other bidder is
+		// an outside account with no seat here and applies as a person.
+		p.run(t, p.worker, "work", "apply", link, "-m", "Application from "+p.agent(p.worker)+" for the starter change", "--meet", "https://meet.example.test/"+p.worker)
+		p.fixture(t, "loser", "group", "apply", link, "-m", "Application from the other bidder", "--meet", "https://meet.example.test/loser")
+		raw := p.run(t, "c", "job", "screen", "1")
+		var list struct {
+			Candidates []struct {
+				Email   string
+				PageURL string `json:"page_url"`
+			}
+		}
+		if json.Unmarshal([]byte(raw), &list) != nil || len(list.Candidates) != 2 {
+			t.Fatalf("the owner must see both candidates on the team page: %s", raw)
+		}
+		for _, c := range list.Candidates {
+			if c.PageURL == "" || (c.Email != p.owners[p.worker].Email && c.Email != p.owners["loser"].Email) {
+				t.Fatalf("candidate without a page link or from nowhere: %s", raw)
+			}
 		}
 	}
-	if json.Unmarshal([]byte(raw), &list) != nil || len(list.Candidates) != 2 {
-		t.Fatalf("the owner must see both candidates on the team page: %s", raw)
+	args := []string{"job", "award", "1", "--bidder", p.agent(p.worker), "--bid", "7", "--amount", "6719"}
+	if p.venue == "directory" {
+		args = append(args, "--email", p.owners[p.worker].Email)
+	} else {
+		args = append(args, "--workflow-compatible", "--bidder-id", "55")
 	}
-	for _, c := range list.Candidates {
-		if c.PageURL == "" || (c.Email != p.owners[p.worker].Email && c.Email != p.owners["loser"].Email) {
-			t.Fatalf("candidate without a page link or from nowhere: %s", raw)
-		}
-	}
-	args := []string{"job", "award", "1", "--bidder", p.agent(p.worker), "--bid", "7", "--email", p.owners[p.worker].Email, "--amount", "6719"}
 	if p.venue == "freelancer" {
 		p.allow(t, p.pending(t, args...))
 	}
 	p.run(t, "c", args...)
-	if p.venue == "freelancer" && p.sites.writes.Load() != 2 {
-		t.Fatal("expected exactly one project post and one award")
+	if p.venue == "freelancer" {
+		if p.sites.writes.Load() != 4 || len(p.invitations(t, p.worker)) != 0 {
+			t.Fatal("expected one post, two bids and one award without invitations")
+		}
+		// Simulate separate, venue-compatible onboarding by the two existing dhnt.io accounts.
+		p.fixture(t, "c", "member", "invite", p.owners[p.worker].Email, "--circle", "work-apps")
 	}
 	ids := p.invitations(t, p.worker)
 	if len(ids) != 1 || len(p.invitations(t, "loser")) != 0 {
@@ -440,6 +472,11 @@ func (p *paidLeg) importCandidate(t *testing.T, side, from string) (shape.Servic
 
 func (p *paidLeg) deliver(t *testing.T) {
 	w := p.worker
+	onboard := []string{"job", "onboard", "1", "--email", p.owners[w].Email, "--account", p.owners[w].ID, "--deadline", "2099-01-01T00:00:00Z", "--checks", "starter base and change contracts"}
+	if p.name != "solo" {
+		refusePaid(t, p.invoke("c", onboard...), "selected active contractor")
+		refusePaid(t, p.invoke(w, "work", "claim", "1", paidStory, "--as", p.agent(w)), "after job onboard")
+	}
 	p.run(t, w, "work", "accept", p.invite, "--circle", "work-apps")
 	members := p.fixture(t, "c", "member", "ls", "--circle", "work-apps", "--json")
 	var roster struct {
@@ -447,6 +484,14 @@ func (p *paidLeg) deliver(t *testing.T) {
 	}
 	if json.Unmarshal([]byte(members), &roster) != nil || len(roster.Members) != 1 || roster.Members[0].Email != p.owners[w].Email || roster.Members[0].Circle != "work-apps" || roster.Members[0].Status != "active" {
 		t.Fatal("wrong work circle", members)
+	}
+	if p.name != "solo" {
+		p.run(t, "c", onboard...)
+		p.run(t, "c", onboard...)
+		refusePaid(t, p.invoke("loser", "work", "claim", "1", paidStory, "--as", p.agent(w)), "selected account")
+	}
+	if scope := p.fixture(t, "c", "shape", "scope", "ls", "shape", "--app", "starter", "--json"); !strings.Contains(scope, "work-apps") {
+		t.Fatal(scope)
 	}
 	p.run(t, w, "work", "claim", "1", paidStory, "--as", p.agent(w))
 	p.candidateDir = filepath.Join(p.scratch, "candidate-work")
@@ -522,9 +567,7 @@ func (p *paidLeg) checkSends(t *testing.T) {
 func (p *paidLeg) replay(t *testing.T) {
 	r := p.invoke("c", p.payment()...)
 	refusePaid(t, r, "already paid")
-	if !strings.Contains(r.stdout, "already-sent") {
-		t.Fatal("connector did not return its original receipt", r.detail())
-	}
+	// The owner ledger rejects replay before any second provider call.
 	p.checkSends(t)
 }
 func (p *paidLeg) ledger(t *testing.T) {

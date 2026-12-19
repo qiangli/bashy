@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 )
@@ -17,8 +19,13 @@ type paidSites struct {
 
 func newPaidSites(t *testing.T, payee string) *paidSites {
 	f := new(paidSites)
+	var mu sync.Mutex
+	bids := []map[string]any{}
 	f.freelancer = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("freelancer-oauth-v1") != "fixture-owner" {
+		mu.Lock()
+		defer mu.Unlock()
+		user := map[string]int{"fixture-owner": 31, "fixture-55": 55, "fixture-56": 56}[r.Header.Get("freelancer-oauth-v1")]
+		if user == 0 || (r.Method != "GET" && (r.URL.Path == "/projects/0.1/bids/") != (user != 31)) {
 			http.Error(w, "invalid token", 401)
 			return
 		}
@@ -32,14 +39,46 @@ func newPaidSites(t *testing.T, payee string) *paidSites {
 				Budget      struct{ Minimum, Maximum int }
 				Description string
 			}
-			if json.NewDecoder(r.Body).Decode(&post) != nil || post.Budget.Minimum != 4137 || post.Budget.Maximum != 8913 || post.Description == "" {
+			if json.NewDecoder(r.Body).Decode(&post) != nil || post.Budget.Minimum != 4137 || post.Budget.Maximum != 8913 || post.Description == "" || strings.Contains(post.Description, "niwota") {
 				http.Error(w, "invalid project", 400)
 				return
 			}
+		case "GET /users/0.1/self/":
+			response = fmt.Sprintf(`{"id":%d}`, user)
+		case "GET /projects/0.1/projects/101/":
+			response = `{"id":101,"owner_id":31,"type":"FIXED","status":"active","currency":{"code":"USD"},"budget":{"minimum":4137,"maximum":8913}}`
+		case "POST /projects/0.1/bids/":
+			var bid map[string]any
+			if json.NewDecoder(r.Body).Decode(&bid) != nil || bid["bidder_id"] != float64(user) || bid["project_id"] != float64(101) || user != 55+len(bids) || bid["amount"] != map[int]float64{55: 6719, 56: 7913}[user] {
+				http.Error(w, "invalid bid", 400)
+				return
+			}
+			bid["id"] = 7 + len(bids)
+			bid["award_status"] = "pending"
+			bids = append(bids, bid)
+			raw, _ := json.Marshal(bid)
+			response = string(raw)
 		case "GET /projects/0.1/projects/101/bids/":
-			response = `{"bids":[{"id":7,"bidder_id":55,"amount":6719},{"id":8,"bidder_id":56,"amount":7913}]}`
+			raw, _ := json.Marshal(bids)
+			response = `{"bids":` + string(raw) + `}`
 		case "PUT /projects/0.1/bids/7/?action=award":
+			if len(bids) != 2 || bids[0]["award_status"] != "pending" {
+				http.Error(w, "invalid award", 400)
+				return
+			}
+			bids[0]["award_status"] = "awarded"
+			response = `{"id":7,"project_id":101,"bidder_id":55,"award_status":"awarded"}`
+		case "GET /projects/0.1/milestones/31/":
+			status := "funded"
+			if f.releases.Load() != 0 {
+				status = "released"
+			}
+			response = fmt.Sprintf(`{"id":31,"project_id":101,"bidder_id":55,"amount":6719,"status":%q}`, status)
 		case "PUT /projects/0.1/milestones/31/?action=release":
+			if len(bids) != 2 || bids[0]["award_status"] != "awarded" {
+				http.Error(w, "no awarded bid", 400)
+				return
+			}
 			f.releases.Add(1)
 			var release struct{ Amount int }
 			if json.NewDecoder(r.Body).Decode(&release) != nil || release.Amount != 6719 {

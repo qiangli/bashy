@@ -169,11 +169,25 @@ and loopback Freelancer and PayPal endpoints. The solo leg binds both seats
 to the same named agent and tool. It retains the two role accounts so that the
 contractor can receive the owner's invitation.
 
-The named chat dispatch runs the gate stand-in against the registered
-`paid-work` runbook. The fake owner grants money authority to a distinct
-delegate. The row reads back each decision and counts actual provider sends.
-Freelancer returns two bids. Directory applications use chat. The directory
-leg also checks the sprint's range refusal before awarding the winner.
+Named chat agents run the registered paid-work recipe. The two bidder
+accounts prepare and approve their own proposals through workflow. The
+loopback site stores the actual bids and counts provider writes. It checks
+the selected bidder and milestone and rejects repeated awards. Directory
+applicants use the open team page. The owner screens the applicants and
+invites the winner. The solo leg explicitly selects self-work.
+
+For contracted work, an award leaves the story unavailable until the
+selected account has accepted the circle invitation and the owner has
+bound the agreed terms. The gate retries onboarding, denies a losing
+account and verifies the real submitted Git branch in the owner's checkout.
+Seat-local builds use the same prebuilt tool adapters as the initial check.
+The owner reviews the change and authorizes payment. The ledger must
+contain one receipt, and committed files must exclude private amounts.
+
+The separate TestPaidWorkOnboarding in examples/paid-work checks GitHub
+consent and recovery from a lost pull request response with command
+stand-ins. The seated recipe uses local Git. Neither test contacts GitHub
+for collaborator changes or opens a live pull request.
 
 Native preflight builds the starter, checks the base and before-change
 contracts and stages the fixtures. The gate host runs delivery and payment.
