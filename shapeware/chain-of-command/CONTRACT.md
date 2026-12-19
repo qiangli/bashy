@@ -39,7 +39,11 @@ and session), in which case it is authored as the holder. A managed
 manager session and a pool seat write as themselves; lifecycle entries
 the holder itself makes keep the holder's name; the holder's token still
 authorizes accept and end. A lease bypass notice names the cause and the
-command that fixes it, in every enforcement mode.
+command that fixes it, in every enforcement mode. The scorecard at sprint
+end credits the manager that delivered: when the reviewer holds the lease
+at end, the last holder of the lease that is not the reviewer is credited,
+however the lease came back — handed back or taken back; with no other
+holder, the reviewer is credited as today.
 
 Whoever assigns work watches it. The steward acts on measured stalls,
 including an expired sprint box without an extension. Use the configured
@@ -618,5 +622,29 @@ On a contracted sprint the owner supervisor accepts the winning contractor's sub
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/weave TestSprintContractAuthority
 PASS TestSprintContractAuthority
+```
+exit: 0
+
+### A-64
+When the reviewer holds the lease at end after the manager handed the sprint back, the scorecard credits the manager that handed it back.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/weave TestSupervisorHandbackScoresManager
+PASS TestSupervisorHandbackScoresManager
+```
+exit: 0
+
+### A-65
+When the reviewer holds the lease at end after taking the lease back without a handoff, the scorecard credits the last holder that is not the reviewer.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/weave TestSupervisorTakebackScoresManager
+PASS TestSupervisorTakebackScoresManager
+```
+exit: 0
+
+### A-66
+When the reviewer holds the lease at end and no other holder ever held it, the scorecard credits the reviewer.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/weave TestSupervisorNoHandoffScoresReviewer
+PASS TestSupervisorNoHandoffScoresReviewer
 ```
 exit: 0
