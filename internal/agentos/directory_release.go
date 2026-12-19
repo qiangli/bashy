@@ -11,11 +11,12 @@ import (
 	"os"
 	"strings"
 
+	"github.com/qiangli/yoke/pkg/feed"
+	"github.com/qiangli/yoke/pkg/feed/gitstore"
 	"github.com/qiangli/yoke/pkg/fleet"
 	"github.com/qiangli/yoke/pkg/shape"
 	"github.com/qiangli/yoke/pkg/shape/appserver"
 	"github.com/qiangli/yoke/pkg/social"
-	"github.com/qiangli/yoke/pkg/social/card"
 )
 
 // Use the same local owner line as shape approve. Export only tracked files
@@ -73,8 +74,25 @@ func checkPublishedData(app string, files []fleet.SnapshotFile) error {
 	return nil
 }
 
-func publishApproved(ctx context.Context, listing card.SignedListing, key ed25519.PrivateKey, token string, snapshot fleet.ShapedSnapshot) error {
-	release, err := (fleet.DirectoryRelease{Source: listing.Source, Snapshot: snapshot}).Sign(key)
+func packPublisher(ctx context.Context, repo, hosted string) func(string, []byte) (string, error) {
+	return func(name string, content []byte) (string, error) {
+		if hosted != "" {
+			return hosted, nil
+		}
+		remote := "https://github.com/" + repo
+		owner, project, ok := gitstore.GitHubRepository(remote)
+		if !ok || owner+"/"+project != repo {
+			return "", errors.New("use --repo OWNER/REPO for your public GitHub repository")
+		}
+		if err := feed.PutGitStoreFile(ctx, remote, name, content); err != nil {
+			return "", fmt.Errorf("check GitHub repository access and retry bashy directory publish: %w", err)
+		}
+		return "https://raw.githubusercontent.com/" + repo + "/HEAD/" + name, nil
+	}
+}
+
+func publishApproved(ctx context.Context, key ed25519.PrivateKey, token string, unsigned fleet.DirectoryRelease) error {
+	release, err := unsigned.Sign(key)
 	if err != nil {
 		return err
 	}
@@ -82,7 +100,7 @@ func publishApproved(ctx context.Context, listing card.SignedListing, key ed2551
 	if err != nil {
 		return err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPut, listing.Source+"/release", bytes.NewReader(raw))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPut, release.Source+"/release", bytes.NewReader(raw))
 	if err != nil {
 		return err
 	}

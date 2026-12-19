@@ -26,7 +26,7 @@ func directorySigningKey(base, personID string) (ed25519.PrivateKey, error) {
 
 func newDirectoryCmd() *cobra.Command {
 	var public, asJSON bool
-	var app, approved string
+	var app, approved, pack, repo, packURL string
 	root := &cobra.Command{Use: "directory", Short: "Publish, verify and find member cards and apps", SilenceUsage: true, SilenceErrors: true}
 	root.PersistentFlags().BoolVar(&asJSON, "json", false, "machine-readable output")
 	publish := &cobra.Command{Use: "publish --public --app NAME", Short: "List your public card and a registered shaped app", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
@@ -53,19 +53,28 @@ func newDirectoryCmd() *cobra.Command {
 		if err != nil {
 			return err
 		}
-		var snapshot fleet.ShapedSnapshot
+		if (pack != "" || repo != "" || packURL != "") && (approved == "" || pack == "" || (repo == "") == (packURL == "")) {
+			return errors.New("run bashy directory publish --public --app NAME --approved ID --pack public/data.json with either --repo OWNER/REPO or --pack-url URL")
+		}
+		var release fleet.DirectoryRelease
 		if approved != "" {
-			snapshot, err = approvedSource(cmd.Context(), a.Name, approved)
+			release.Snapshot, err = approvedSource(cmd.Context(), a.Name, approved)
 			if err != nil {
 				return err
 			}
 		}
 		listing := card.NewListing(base, p, a.Name, a.Label).Sign(key)
+		release.Source = listing.Source
+		if pack != "" {
+			if err := release.ExternalizePack(cmd.Context(), pack, packPublisher(cmd.Context(), repo, packURL)); err != nil {
+				return err
+			}
+		}
 		if err = client.PublishListing(cmd.Context(), listing); err != nil {
 			return err
 		}
 		if approved != "" {
-			if err = publishApproved(cmd.Context(), listing, key, token, snapshot); err != nil {
+			if err = publishApproved(cmd.Context(), key, token, release); err != nil {
 				return err
 			}
 		}
@@ -75,6 +84,10 @@ func newDirectoryCmd() *cobra.Command {
 		_, err = fmt.Fprintln(cmd.OutOrStdout(), listing.ProfileURL, listing.Source)
 		return err
 	}}
+	publish.Example = "  bashy directory publish --public --app tracker --approved ID --pack public/data.json --repo OWNER/REPO"
+	publish.Flags().StringVar(&pack, "pack", "", "approved public JSON file to host separately. Keep private records out of public files")
+	publish.Flags().StringVar(&repo, "repo", "", "publish the pack to your existing public GitHub repository OWNER/REPO")
+	publish.Flags().StringVar(&packURL, "pack-url", "", "instead use an exact copy already hosted at a public HTTPS URL")
 	publish.Flags().StringVar(&approved, "approved", "", "publish the active approved candidate ID as a signed source snapshot")
 	publish.Flags().BoolVar(&public, "public", false, "opt in to public discovery")
 	publish.Flags().StringVar(&app, "app", "", "registered shaped app")
