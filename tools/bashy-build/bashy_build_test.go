@@ -622,7 +622,7 @@ func TestRollSeedPackagesReleasedBinary(t *testing.T) {
 		t.Fatal(err)
 	}
 	lock := filepath.Join(tmp, "image.lock")
-	lockBody := fmt.Sprintf("bashy_version=v1.0.0-old\ngo_version=1.27.4\ngo_sha256_amd64=%[1]x\ngo_sha256_arm64=%[1]x\nzig_version=0.16.0\nzig_sha256_amd64=%[1]x\nimage=localhost/bashy-build:old\nimage_digest=sha256:old\n", sum)
+	lockBody := fmt.Sprintf("bashy_version=v1.0.0-old\ngo_version=1.27.4\ngo_source_sha256=%[1]x\ngo_sha256_amd64=%[1]x\ngo_sha256_arm64=%[1]x\nzig_version=0.16.0\nzig_sha256_amd64=%[1]x\nimage=localhost/bashy-build:old\nimage_digest=sha256:old\n", sum)
 	if err := os.WriteFile(lock, []byte(lockBody), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -633,7 +633,7 @@ func TestRollSeedPackagesReleasedBinary(t *testing.T) {
 	}
 	ctx := filepath.Join(tmp, "ctx")
 	env := append(os.Environ(), "BASHY_BUILD_LOCK="+lock, "BASHY_OCI="+engine, "BASHY_BUILD_CTX="+ctx, "BASHY_GO_ARCH=amd64",
-		"BASHY_IMAGE_GO_TARBALL="+archive, "BASHY_ZIG_TARBALL="+archive, "BASHY_OFFLINE=1", "BASHY_BUILD_OFFLINE=",
+		"BASHY_GO_SOURCE_TARBALL="+archive, "BASHY_IMAGE_GO_TARBALL="+archive, "BASHY_ZIG_TARBALL="+archive, "BASHY_OFFLINE=1", "BASHY_BUILD_OFFLINE=",
 		"BASHY_BUILD_PREFLIGHT="+filepath.Join(tmp, "missing"), "BASHY_GO_TARBALL=", "BASHY_GO_DL_BASE=", "BASHY_ZIG_DL_BASE=")
 
 	cmd := exec.Command("/bin/sh", "build.sh", "seed", "v1.0.0-seed", binary)
@@ -665,7 +665,7 @@ func TestRollSeedPackagesReleasedBinary(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Sealed: both image builds and the smoke run have no network, and the
-	// previous image is never started (a seed compiles nothing).
+	// previous image is never started (the seed supplies the bootstrap SDK).
 	for _, wantLine := range []string{
 		"build --pull=never --network=none -t localhost/bashy-base:v1.0.0-seed --build-arg VERSION=v1.0.0-seed",
 		"build --pull=never --network=none -t localhost/bashy-build:v1.0.0-seed-go1.27.4 -f ",
