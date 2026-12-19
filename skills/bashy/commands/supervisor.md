@@ -111,13 +111,21 @@ Review the sprint before anyone works on it. For every story:
    story the plan accepts on tests, record the waiver before handoff, or
    the manager's acceptance is refused:
    `bashy sprint directive add N "REASON" --by operator --preapprove no-review:STORY`.
-2. Estimate from measured handoff-to-handback times for comparable work.
+2. **Check the venue and the gate before the clock starts.** Run the end
+   gate command once at the starting revision; a gate that is red before
+   the work proves nothing after it, so fix the command or name the known
+   failure in the brief. Where a story needs a container, a language
+   runtime or a third-party package, spend five minutes proving the venue
+   can do it (the runner starts, the image is there, one package installs
+   offline). Put a real unknown in a first story of its own, one point,
+   that only answers whether it can work; size the rest after it.
+3. Estimate from measured handoff-to-handback times for comparable work.
    Divide independent work across available lanes, then add dependent rounds,
    real-agent runs, claim waits and the serialized pin updates. Estimate
    the close on its own: each check on the gate host and the gate at the
    end take longer than a small story. Record the estimate and
    assumptions before work starts.
-3. **Look for other work in the same repositories.** Before handoff read
+4. **Look for other work in the same repositories.** Before handoff read
    `bashy sprint prune N`, `bashy claim list` and `git status` of each
    repository the stories touch. When another sprint is live there, tell
    the manager in the brief to work in its own clones or a weave
@@ -126,7 +134,7 @@ Review the sprint before anyone works on it. For every story:
    sprint's manager on its thread what this sprint will push. Check a
    capacity or a seat with a command that changes nothing; a handoff is
    never a probe, because it leases a seat and starts it.
-4. Take the planning lease under your own identity. Choose a reachable manager.
+5. Take the planning lease under your own identity. Choose a reachable manager.
    Include order, dependencies, overlap with other sessions, evidence, allowed
    test venues and cleanup in the brief. Require a root cause and a failing
    targeted test for each fix. Keep VMs and containers off the dev box and
@@ -186,6 +194,14 @@ The story states on the board are the manager's to keep: it claims a
 story when it starts one itself, and submits it with its evidence. If the
 board shows every story as todo while work is plainly under way, tell the
 manager to claim what it is working on.
+
+Stay awake while the sprint runs. A session that ends its turn is not
+woken by a manager's question, a submission or an owner's answer: block on
+`bashy sprint wait N --for handback` or `bashy approve wait ID`, or reread
+the thread every few minutes. Check the clock yourself at the half and
+with an hour left, and tell the manager what to finish and what returns.
+A commit you make as supervisor (a plan correction, a filed finding)
+carries an `Adhoc:` trailer, never a story the manager holds.
 
 Use `bashy sprint tick N` to inspect progress and `bashy sprint ping N --body
 "Check the handoff"` to ask for attention. Use `bashy sprint abort N` only
