@@ -648,3 +648,11 @@ $ session gotest github.com/qiangli/yoke/pkg/weave TestSupervisorNoHandoffScores
 PASS TestSupervisorNoHandoffScoresReviewer
 ```
 exit: 0
+
+### A-67
+When the reviewer holds the lease at end after taking it back from a retired previous holder, the scorecard credits that previous holder; a rename from the reviewer's own earlier name keeps the reviewer's credit.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/weave TestSupervisorRetiredTakebackScoresManager
+PASS TestSupervisorRetiredTakebackScoresManager
+```
+exit: 0
