@@ -33,6 +33,33 @@ to follow up. A closed team takes none.
 Amounts stay on the owner's host: never in the committed todo store, the
 sprint card's thread or a message.
 
+## Not yet asserted: one contractor, one sprint
+
+Owner decision, 2026-12-18. A sprint is the unit a contractor bids on and
+delivers, and one sprint has one contractor. Work for several contractors
+is split into several sprints, cut where the stories touch different code;
+sprints that would touch the same code run one after the other. The
+owner's agent supervises: it reviews the sprint before the handoff, fixes
+its terms (cost, test level, an independent judge, a hard stop) and judges
+the delivery. The contractor's agent manages the sprint: it orders the
+work and resolves conflicts inside it. One contractor per story inside a
+shared sprint is not offered: it puts the ordering and the conflicts on
+the owner and costs time and tokens on both sides. Work on the owner's own
+machines is merged on the main line with no pull request or branch; a
+contractor's delivery crosses to the owner once per sprint.
+
+A-01 already refuses a second bid on a sprint. Two rules above are not
+yet true of the product and carry no assertion:
+
+- **Who holds the money verbs.** A-05 gives the range, the accepted bid
+  and the payment record to the sprint's manager. Under this model the
+  manager is the contractor's agent, which must not accept its own bid or
+  record its own payment. Those verbs move to the sprint's reviewer, the
+  owner's side, before a contractor's agent manages a paid sprint.
+- **Who may claim.** A-03 lets a story's assignee claim its price. Nothing
+  ties the assignee to the accepted bidder, so two parties can be paid
+  under one bid.
+
 ## How assertions are judged
 
 Each assertion runs one pinned go test through `session gotest PKG NAME`,
