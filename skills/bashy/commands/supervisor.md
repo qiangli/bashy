@@ -96,7 +96,12 @@ Review the sprint before anyone works on it. For every story:
    Include order, dependencies, overlap with other sessions, evidence, allowed
    test venues and cleanup in the brief. Require a root cause and a failing
    targeted test for each fix. Keep VMs and containers off the dev box and
-   test hosted code on the gate host. State the terms as values, not as
+   test hosted code on the gate host. Name the venue in full: the gate
+   host, a claimed lane, and the official bashy base image started through
+   `bashy oci`. A different image or a container engine used directly is a
+   change of venue the manager brings to you first, and another stock
+   image is the owner's decision. When the official image cannot run what
+   a story needs, that is a finding to file before any way round it. State the terms as values, not as
    advice: the box, the hard stop and the exact command that is the gate
    for `bashy sprint end N --gate`. A manager follows an instruction as
    written, so write each stop condition about this sprint's own changes.
