@@ -161,13 +161,17 @@ Review the sprint before anyone works on it. For every story:
    take` refuses a name the roster does not know. Register your own
    session first, under the name `bashy chat sessions` shows for it:
    `bashy agent add NAME --tool TOOL --model MODEL --ephemeral --sprint SPRINT_UUID`.
-   Choose a reachable manager. The rule is that the one who judges is
-   never the one who did the work: the manager is a different agent from
-   you, in its own session. Where the person has agents of more than one
-   vendor, prefer a manager of another vendor, since a different model
-   catches what yours would miss. Where they have one vendor, or one tool,
-   a separate session of it is enough; say on the thread which you chose
-   and why.
+   Choose a reachable manager. One rule is fixed: the one who judges is
+   never the one who did the work, so the manager is a different agent
+   from you, in its own session. It may be of your own vendor and tool.
+   Choose it on what the person has and what the work needs: which seats
+   are free now (`bashy fleet pool status`), the band the stories call
+   for, what each costs and how much quota or budget is left
+   (`bashy model quota`), and how the candidate did on comparable work.
+   Take the cheapest free seat that is able to do the work. A different
+   model can catch what yours would miss, which counts in its favour for
+   a story on governance, security or data privacy, and is not a
+   requirement. Say on the thread which you chose and why.
    Include order, dependencies, overlap with other sessions, evidence, allowed
    test venues and cleanup in the brief. Require a root cause and a failing
    targeted test for each fix. Keep VMs and containers off the dev box and
