@@ -37,7 +37,7 @@ Review the sprint before anyone works on it. For every story:
    touches, and who else calls them. A story that changes one changes the
    contract first: the rule in plain words and one assertion per case,
    the cases that must keep working included. Its acceptance is those
-   assertions, and its judge is the surface's own:
+   assertions, and they are checked by the contract's own check:
    `bashy dag -f shapeware/SURFACE/dag.md test`. A part left for later
    goes in the contract's "Not yet asserted" section.
 
@@ -49,8 +49,13 @@ Review the sprint before anyone works on it. For every story:
    the stories triaged, prioritized and re-scoped; the spec for cost,
    tests and judge; and the execution plan with the handoff brief. Cost is
    a budget with a hard stop. Tests are unit, integration or e2e, the
-   least that proves the story. The judge is never the doer, and works
-   from the spec and the diff, not from the worker's summary.
+   least that proves the story. The judge is the seat that decides, never a
+   program: it reviews the work, and its approval is the decision to
+   accept. Tests and a contract's check are its evidence. The judge is
+   never the doer, and works from the spec and the diff, not from the
+   worker's summary. It records its verdict with `bashy sprint
+   review-result`; the seat holding the sprint then records acceptance on
+   that verdict.
 2. Estimate from measured handoff-to-handback times for comparable work.
    Divide independent work across available lanes, then add dependent rounds,
    real-agent runs, claim waits and the serialized pin updates. Record the
@@ -112,8 +117,8 @@ bashy sprint show N
 Review the diff and assertions, rerun targeted tests and try the installed
 command. Read the whole function a change sits in, not only the changed
 lines. Send back a change to a contracted surface that
-comes with no contract change, or with its judge not run: contract, code
-and the judge's result are submitted together. A worker's own tests are never the only proof: run the full gate
+comes with no contract change, or with the contract's check not run:
+contract, code and the check's result are submitted together. A worker's own tests are never the only proof: run the full gate
 once at close and compare every failure by name with the commit the
 sprint started from. Keep review brief for reversible changes that fail visibly. Trace
 authority and silent failure paths in detail. Review irreversible changes,
