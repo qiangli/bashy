@@ -29,6 +29,7 @@
   {"name": "Club", "path": "club/README.md", "category": "community", "aliases": ["membership"], "description": "Organize a community, nonprofit or running group."},
   {"name": "Club Notify", "path": "club-notify/club-notify.bsh", "category": "messaging", "aliases": ["Slack", "Mattermost"], "description": "Post club announcements to a chat webhook."},
   {"name": "CMake", "path": "dag/cmake/dag.md", "category": "developer", "aliases": ["C++ build"], "description": "Bootstrap the native build system."},
+  {"name": "CrewAI crew", "path": "crewai-crew/README.md", "category": "agents", "aliases": ["agent framework", "crew"], "description": "Seat a CrewAI crew as a fleet agent with bashy tools only.", "license": "MIT"},
   {"name": "Codex", "path": "dag/codex/dag.md", "category": "agents", "aliases": ["coding agent"], "description": "Build and test the Codex coding CLI."},
   {"name": "Collab Save", "path": "collab-save/README.md", "category": "storage", "aliases": ["snapshots"], "description": "Keep versioned file exports in Git."},
   {"name": "Company Site", "path": "site/README.md", "category": "publishing", "aliases": ["business website"], "description": "Author and host a company website."},

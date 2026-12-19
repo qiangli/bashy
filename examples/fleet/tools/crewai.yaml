@@ -1,0 +1,42 @@
+# CrewAI — custom tool definition (bashy examples/fleet, Sprint 937)
+# source:  https://github.com/crewAIInc/crewAI  (MIT), pinned crewai==1.15.54
+# setup:   bashy --bashsharp examples/crewai-crew/crewai-crew.bsh setup
+#          (bashy uv puts Python 3.13 and crewai==1.15.54 in
+#          $BASHY_HOME/crewai-crew, default ~/.bashy/crewai-crew; registers the
+#          command crewai-crew; adds this tool. CrewAI 1.15.54 needs Python
+#          3.10 to 3.13.)
+# add:     bashy agent add crew --tool crewai --model MODEL
+# use:     bashy chat --agent crew --instruction "..."
+#          (bashy delegate refuses tools without a subscription login check)
+# models:  a keyless OpenAI-compatible endpoint with a base_url (a local model
+#          server such as Ollama); an unprefixed id is sent as openai/ID. No
+#          model key is read or passed.
+# tools:   only bashy MCP tools, through one stdio session to
+#          `bashy mcp serve --tools lean` without --allow; CREWAI_CREW_TOOLS
+#          (default server_info,list_tools) lists the names the crew sees;
+#          every other name, shell_* and run_tool included, is refused before
+#          it reaches bashy. The prompt follows -- and is taken literally; the
+#          model endpoint comes only from the bound model's base_url.
+# venv:    {state_dir} is $BASHY_HOME/tool-state/crewai/MODEL, so
+#          {state_dir}/../../../crewai-crew/venv is the environment setup made.
+# guide:   examples/crewai-crew/README.md
+name: crewai
+kind: cli
+display: CrewAI crew
+cli:
+  binary: bashy
+  launch:
+    exec: bashy crewai-crew --model {model} -- {prompt}
+    prompt_position: last
+    env:
+      - VIRTUAL_ENV={state_dir}/../../../crewai-crew/venv
+      - PYTHONDONTWRITEBYTECODE=1
+      - CREWAI_CREW_BASE_URL={base_url}
+      - CREWAI_CREW_STATE={state_dir}
+    watchdog:
+      max_runtime: 10m
+      mem_limit: 2g
+    notes: >-
+      One crew turn per launch; the final answer is the only stdout. CrewAI's
+      storage, caches and the MCP audit file stay in the binding's state dir.
+quirks: Python framework in a private virtual environment; tools are bashy MCP only
