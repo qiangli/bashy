@@ -48,7 +48,11 @@ hard stop has passed its budget is spent. No story joins a supervised
 sprint that is running: an explicit link is refused with the command that
 files it with no sprint, and a new todo that would have joined it by
 default is filed with no sprint and says why; a story already in the
-sprint may be linked to it again (A-56, Sprint 930).
+sprint may be linked to it again (A-56, Sprint 930). The two
+values a triage seat writes decide what starts with no person and how big
+it may be, so the seat is told what they mean: the four priority levels,
+and the point scale with its estimates, read from the ladder. A fix whose
+points are off that scale is refused, with the scale named (A-57, A-58).
 Assertions A-48 to A-55 state
 these rules (Sprint 929, added after the fact: the behaviour shipped with
 no assertion, which the surface's own rule forbids).
@@ -545,5 +549,21 @@ No story joins a supervised sprint that is running. An explicit link is refused 
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/weave TestNoStoryJoinsASupervisedRunningSprint
 PASS TestNoStoryJoinsASupervisedRunningSprint
+```
+exit: 0
+
+### A-57
+The triage brief gives the meaning of each priority level and the point scale with its estimates, taken from the product's own tables.
+```console
+$ session gotest ./internal/agentos TestTriageBriefDefinesLevelsAndScale
+PASS TestTriageBriefDefinesLevelsAndScale
+```
+exit: 0
+
+### A-58
+A triaged fix needs points on the scale. Points off it are refused with the scale named, and points on it pass.
+```console
+$ session gotest ./internal/agentos TestTriageRefusesPointsOffTheScale
+PASS TestTriageRefusesPointsOffTheScale
 ```
 exit: 0

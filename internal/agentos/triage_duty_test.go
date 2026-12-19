@@ -5,11 +5,13 @@ import (
 	"errors"
 	"os"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/qiangli/yoke/pkg/agentpool"
 	"github.com/qiangli/yoke/pkg/ask"
 	"github.com/qiangli/yoke/pkg/issue"
+	"github.com/qiangli/yoke/pkg/ladder"
 	"github.com/qiangli/yoke/pkg/shape/state"
 	"github.com/qiangli/yoke/pkg/todo"
 )
@@ -165,5 +167,32 @@ func TestTriageTick(t *testing.T) {
 	file("park")
 	if err := triageTick(ctx, home, nil, nil); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// The seat that sets priority and points is told what they mean.
+func TestTriageBriefDefinesLevelsAndScale(t *testing.T) {
+	brief := triageBriefText("/tmp/triage-x")
+	for _, want := range []string{todo.PriorityHelp, ladder.PointScaleText(), "/tmp/triage-x", "reply.json"} {
+		if !strings.Contains(brief, want) {
+			t.Fatalf("triage brief lacks %q: %s", want, brief)
+		}
+	}
+}
+
+// Triage may not hand on points the launcher will refuse.
+func TestTriageRefusesPointsOffTheScale(t *testing.T) {
+	for _, points := range []int{1, 2, 3, 5, 8} {
+		if d := (triageResult{Outcome: "fix", Priority: "p1", Points: points}); !d.valid() {
+			t.Fatalf("%d points refused", points)
+		}
+	}
+	for _, points := range []int{0, 4, 6, 13, -1} {
+		if d := (triageResult{Outcome: "fix", Priority: "p1", Points: points}); d.valid() {
+			t.Fatalf("%d points accepted", points)
+		}
+	}
+	if msg := triageInvalid("fb-1").Error(); !strings.Contains(msg, "fb-1") || !strings.Contains(msg, ladder.PointScaleText()) || !strings.Contains(msg, "p0-p3") {
+		t.Fatalf("refusal does not name the scale: %s", msg)
 	}
 }

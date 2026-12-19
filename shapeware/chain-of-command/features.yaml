@@ -41,3 +41,4 @@
     - A-54 checks when a budget is spent and what a failed gate may file.
     - A-55 names the review rule at an unsupervised handoff without refusing it.
     - A-56 refuses a link to a supervised running sprint and files the default link with no sprint.
+    - A-57 and A-58 tell the triage seat what a level and a point mean, and refuse points off the scale.
