@@ -61,3 +61,11 @@
     - A-40 carries the summary on the board overview; A-43 gives the same record from the command line.
     - A-41 shows one box on the overview and the list inside the planning panel.
     - A-42 leaves a request undecided after a message; A-36, A-37 and A-38 keep the answer path as it was.
+- id: answer-reaches-requester
+  effort: 4
+  status: verified
+  intent: The answer reaches the agent that asked: the request names a session the notice can reach, an undeliverable notice is recorded on the request, and a live steerable session is continued with one line of fixed words.
+  acceptance:
+    - A-44, A-45 and A-46 record a reachable requester name; a stamped agent keeps its own.
+    - A-47 and A-48 record an undeliverable notice with its cause and the reaching command; A-49 delivers nothing to a self-answered request.
+    - A-50 to A-54 steer one fixed-format line with no free text, keep the inbox notice for a session that is not steerable, refuse a visible prompt, and deliver a deny as an allow.

@@ -1,6 +1,6 @@
 # HITL Contract (`CONTRACT.md`)
 
-Behavioural specification for the `hitl` surface: how an agent puts a typed "needs you" request to its human, how a delegate the human designated answers inside its scope on the human's behalf, and how the human answers, overrides and revokes. The surface is `bashy approve`, the one queue of decisions waiting for a human; the pinned bashy reference is the commit in [SKILL.md](SKILL.md). A-01 to A-06 lift the approval behaviour that existed before this surface was extended; A-07 onward cover the extension. What a command line cannot show is pinned by cited go tests (A-33 to A-39) and listed in the known issues of SKILL.md.
+Behavioural specification for the `hitl` surface: how an agent puts a typed "needs you" request to its human, how a delegate the human designated answers inside its scope on the human's behalf, and how the human answers, overrides and revokes. The surface is `bashy approve`, the one queue of decisions waiting for a human; the pinned bashy reference is the commit in [SKILL.md](SKILL.md). A-01 to A-06 lift the approval behaviour that existed before this surface was extended; A-07 onward cover the extension. What a command line cannot show is pinned by cited go tests (A-33 to A-54) and listed in the known issues of SKILL.md.
 
 ## How assertions are judged
 
@@ -14,7 +14,7 @@ Behavioural specification for the `hitl` surface: how an agent puts a typed "nee
   | `agent:NAME` | `BASHY_PRINCIPAL=tester BASHY_AGENT=NAME`: an agent session running for tester |
 
   Nothing else in the environment marks an agent. The agents are `mgr-741` (a sprint manager raising requests), `steward-agent` (the delegate tester designates in A-14) and `intruder` (an agent nobody designated).
-- `session gotest PKG NAME` runs one pinned go test and prints exactly `PASS NAME` or `FAIL NAME` (A-33 to A-39). Each `PKG` is a package of the yoke module the implementation pins.
+- `session gotest PKG NAME` runs one pinned go test and prints exactly `PASS NAME` or `FAIL NAME` (A-33 to A-54). Each `PKG` is a package of the yoke module the implementation pins.
 - Output is compared as plain text, standard output then standard error, except where the assertion asks for `--json`: JSON output is compared structurally, and an object holding `"...": "..."` is open (other keys may be present). `...` in text matches any text. `{ID}` binds on its first match (A-02) and is the same value afterwards.
 
 ## Output rules
@@ -42,7 +42,8 @@ Behavioural specification for the `hitl` surface: how an agent puts a typed "nee
 - **Human only.** Only the human designates, revokes (A-13) or overrides (A-21). An override replaces the standing decision and keeps the one it replaced in `prior_decisions` (A-22, A-28). Revoking takes effect at once: what was delegated escalates to the human and the former delegate is refused (A-31, A-33).
 - **The human is alerted.** Every undecided request in state `open`, `overdue` or `escalated` is listed on the sprint board web UI as Needs you, with its options and recommendation (A-36) and, for its sprint, on `bashy sprint show` (A-39). A delegated request is not.
 - **Told with one box; planned in a session.** The board's overview tells the human with one summary, not a list: how many items wait, the worst severity (`red`, `amber`, `grey`, or `none`) and one short line (A-40). The same record comes from `bashy sprint agenda` (A-43). The list of requests, with its options and answer buttons, is shown in the planning panel the box opens, beside the backlog and a conversation with the host's steward when one is live (A-41). The existing answer path is unchanged there (A-36, A-37, A-38). A message in that conversation never decides a request: only an answer does (A-42).
-- **The requester resumes.** `approve wait` returns the decision as soon as one stands (A-27), and the requester agent is notified of the answer (A-35).
+- **The requester resumes.** `approve wait` returns the decision as soon as one stands (A-27), and the requester agent is notified of the answer (A-35). The requester is recorded by a name the answer can reach: an agent session that only its tool names (an attended vendor session, or one the front door could not attribute) is recorded by its registered session name, the one `bashy chat sessions` lists for it; a stamped agent or pool seat keeps its own name (A-44, A-45, A-46). Every answer writes on the request what was delivered to the requester, and `approve show` prints it: when the inbox notice cannot be delivered, the cause and the command that reaches the requester are recorded and the answer still succeeds (A-47, A-48). A request answered by its own requester delivers nothing (A-49).
+- **The requester's session continues.** When the requester has a live steerable session, the answer puts ONE line into it, built by bashy from fixed words: `bashy approve: request ID answered VERDICT[, option OPTION]; details: bashy approve show ID`. `ID` is the full request id, `VERDICT` is `allow` or `deny`, and `OPTION` is the chosen option id only when it is a plain token (letters, digits, `.`, `_`, `-`, at most 32). No title, prompt, option label, reason or answerer's text ever enters the line (A-50, A-51). A session that is not steerable keeps the inbox notice only (A-52). A session showing a trust, sign-in or approval prompt is not steered, the refusal of `chat steer` (A-53). A deny is delivered as an allow is (A-54). The steer, or why none was made, is recorded on the request.
 - **Approvals with an argv** behave as before this surface: resume flags, no option, no on-behalf check (A-01 to A-06).
 
 ### A-01
@@ -410,5 +411,93 @@ exit: 0
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/weave TestAgendaOneOfEachSeverity
 PASS TestAgendaOneOfEachSeverity
+```
+exit: 0
+
+### A-44
+An attended vendor session that only its tool names (request `a19935e8`: tool `codex`, session `codex-048a683b`) is recorded as requester by its registered session name; the session's log-only instance row is not used.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/ask TestNeedRequesterIsTheSessionsRegisteredName
+PASS TestNeedRequesterIsTheSessionsRegisteredName
+```
+exit: 0
+
+### A-45
+A session the front door recorded by its harness or as unattributed (request `a317c30c`) is recorded by its registered session name.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/ask TestNeedHarnessRecordedRequesterIsTheSessionsName
+PASS TestNeedHarnessRecordedRequesterIsTheSessionsName
+```
+exit: 0
+
+### A-46
+A stamped agent or pool seat records the same requester name as before, even inside another session.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/ask TestNeedStampedRequesterNameUnchanged
+PASS TestNeedStampedRequesterNameUnchanged
+```
+exit: 0
+
+### A-47
+An answer whose inbox notice cannot be delivered succeeds, and the request records the cause and the command that reaches the requester; `approve show` prints them.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/ask TestNeedUndeliverableNoticeIsRecorded
+PASS TestNeedUndeliverableNoticeIsRecorded
+```
+exit: 0
+
+### A-48
+A requester that has gone yields the same record, not an error to the person answering.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/ask TestNeedGoneRequesterIsRecordedNotRefused
+PASS TestNeedGoneRequesterIsRecordedNotRefused
+```
+exit: 0
+
+### A-49
+A request answered by its own requester sends no notice and no steer.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/ask TestNeedSelfAnswerDeliversNothing
+PASS TestNeedSelfAnswerDeliversNothing
+```
+exit: 0
+
+### A-50
+An answered request puts one fixed-format line into the requester's live steerable session and records the delivery (stand-in session, end to end through the answer).
+```console
+$ session gotest github.com/qiangli/yoke/pkg/chat TestNeedAnswerSteersRequesterSession
+PASS TestNeedAnswerSteersRequesterSession
+```
+exit: 0
+
+### A-51
+The steer line carries no free text: title, prompt, option labels, an unsafe option id and the answerer's name never appear in it.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/ask TestNeedSteerLineCarriesNoFreeText
+PASS TestNeedSteerLineCarriesNoFreeText
+```
+exit: 0
+
+### A-52
+A requester whose session is not steerable keeps the inbox notice only, and the request records why no steer was made.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/chat TestNeedNonSteerableSessionKeepsInboxNotice
+PASS TestNeedNonSteerableSessionKeepsInboxNotice
+```
+exit: 0
+
+### A-53
+A session showing a trust, sign-in or approval prompt is not steered; the inbox notice still goes and the refusal is recorded.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/chat TestNeedSteerRefusedAtVisiblePrompt
+PASS TestNeedSteerRefusedAtVisiblePrompt
+```
+exit: 0
+
+### A-54
+A deny is delivered to the session the same way as an allow.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/chat TestNeedDenyIsSteeredLikeAllow
+PASS TestNeedDenyIsSteeredLikeAllow
 ```
 exit: 0
