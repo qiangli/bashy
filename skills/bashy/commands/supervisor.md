@@ -12,7 +12,7 @@ It means these five things, in this order, and each has its section below:
 
 1. **Review** the sprint before anyone works on it: inspect the code,
    cut each story to what remains, set the cost, the tests and the judge.
-2. **Hand off** to a manager of another vendor, with the terms in the
+2. **Hand off** to a manager that is not you, with the terms in the
    brief. Ask the person once for an unattended handoff, unless they
    already said so.
 3. **Watch** while it runs: answer the manager, read what it pushes, keep
@@ -161,7 +161,13 @@ Review the sprint before anyone works on it. For every story:
    take` refuses a name the roster does not know. Register your own
    session first, under the name `bashy chat sessions` shows for it:
    `bashy agent add NAME --tool TOOL --model MODEL --ephemeral --sprint SPRINT_UUID`.
-   Choose a reachable manager.
+   Choose a reachable manager. The rule is that the one who judges is
+   never the one who did the work: the manager is a different agent from
+   you, in its own session. Where the person has agents of more than one
+   vendor, prefer a manager of another vendor, since a different model
+   catches what yours would miss. Where they have one vendor, or one tool,
+   a separate session of it is enough; say on the thread which you chose
+   and why.
    Include order, dependencies, overlap with other sessions, evidence, allowed
    test venues and cleanup in the brief. Require a root cause and a failing
    targeted test for each fix. Keep VMs and containers off the dev box and
