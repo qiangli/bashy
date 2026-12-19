@@ -11,7 +11,7 @@ tags:
     - mcp
     - crewai
 status: candidate
-evidence: 'Sprint 943 trials: a fresh agent given only this page reached an answered turn on a clean bashy home in about 3 minutes (trial 1, one wrong source path, fixed) and 2.5 minutes with no failed command (trial 2). Sprint 937 (examples/crewai-crew, bashy e0c03ac2): setup 35 to 59 s cold, offline dag check 28/0 on plain bashy; Sprint 943: deputy probe blocked (todo 5d82ef97) and page-only trials on a clean bashy home.'
+evidence: 'Sprint 943 trials: a fresh agent given only this page reached an answered turn on a clean bashy home in about 3 minutes (trial 1, one wrong source path, fixed) and 2.5 minutes with no failed command (trial 2); a second framework (Pydantic AI 2.83.0) from this page alone in about 4 minutes with no failed command and no bashy change (trial 3). Sprint 937 (examples/crewai-crew, bashy e0c03ac2): setup 35 to 59 s cold, offline dag check 28/0 on plain bashy; Sprint 943: deputy probe blocked (todo 5d82ef97) and page-only trials on a clean bashy home.'
 source:
     tool: pool-wziypnaurcychajg
 created: "2026-12-19T21:43:08Z"
@@ -149,7 +149,13 @@ rm -rf "${BASHY_HOME:-$HOME/.bashy}/crewai-crew"
 
 Any framework fits that can be driven by **a script that takes a prompt and
 prints an answer**, plus **a recipe that names it**. Copy the two CrewAI files
-and change only what is CrewAI's:
+and change only what is CrewAI's. In the script, keep the MCP client, the
+allow-list guard, the audit file and the explicit environment list as they
+are; replace the framework block (imports, model construction, wrapping the
+allowed MCP tools as the framework's tools, the run call) and the
+framework's own private-state and telemetry settings (check its docs). Pin
+the version and check the licence at the source (PyPI's `license_expression`
+can be the only licence field; read the repository's LICENSE too).
 
 - The skill-script (Bash# with the framework's code in a Python fence):
   `setup` installs a pinned version with `bashy uv` into a private venv under
@@ -166,7 +172,15 @@ and change only what is CrewAI's:
   `cli.launch.exec: bashy NAME --model {model} -- {prompt}`,
   `prompt_position: last`, and `cli.launch.env` with
   `VIRTUAL_ENV={state_dir}/../../../NAME/venv`, the endpoint from
-  `{base_url}` and the state dir from `{state_dir}`. No `key_env`.
+  `{base_url}` and the state dir from `{state_dir}`. No `key_env`. The
+  fleet expands `{model}` to the bound model's upstream id (`MODEL_ID`),
+  `{base_url}` to its base URL, `{state_dir}` to
+  `$BASHY_HOME/tool-state/TOOL/MODEL` (the recipe's `name` and the model's
+  local name) and `{prompt}` to the instruction; the venv path holds because
+  setup puts the venv at `$BASHY_HOME/NAME/venv`.
+  `bashy tool add` takes the recipe from any path, and
+  `bashy chat --agent AGENT --dry-run --instruction TEXT` prints the
+  resolved launch without running it.
 
 Then steps 3 to 5 with `--tool NAME`. A gap in bashy that a framework exposes
 is filed as a todo (`bashy todo add`), not worked around.
