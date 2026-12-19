@@ -52,7 +52,7 @@ func (g *gate) publishedJourney(t *testing.T) {
 	if !g.step("build", func(t *testing.T) {
 		g.buildTools(t, []string{"profile", "group", "todo", "member", "share"}, false)
 		bin := filepath.Join(g.bin, "professional")
-		build := exec.CommandContext(g.ctx, provisionedBashy(t), "go", "build", "-o", bin, "./cmd/server")
+		build := exec.CommandContext(g.ctx, provisionedBashy(t), "go", "build", "-buildvcs=false", "-o", bin, "./cmd/server")
 		build.Dir = filepath.Join(g.root, "examples", "professional")
 		build.Env = append(os.Environ(), "GOWORK=off", "GOPROXY=off", "CGO_ENABLED=0")
 		g.must(t, "build professional starter", capture(build, nil))
