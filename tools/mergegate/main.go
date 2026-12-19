@@ -28,11 +28,14 @@ import (
 	"time"
 )
 
-const usage = `usage: mergegate [serve|once|run|ledger] [flags]
+const usage = `usage: mergegate [serve|once|run|ledger|prepare|health|schedule] [flags]
 
   serve    poll the branch every -interval and gate each new first-parent commit (default)
   once     one poll; exit 1 when a gate it ran did not pass
   run      gate the commit named by -sha, again if it was gated before
+  schedule render the Windows gate task command from private configuration
+  prepare  install a verified -bashy as the only runner executable
+  health   verify the runner and last completed verdict within 24 hours
   ledger   print the ledger, oldest first
 
 Environment: BASHY_MERGE_GATE_ROOT, BASHY_MERGE_GATE_REMOTE, BASHY_MERGE_GATE_BRANCH,
@@ -93,6 +96,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	flags.IntVar(&p.Backlog, "backlog", 10, "most commits gated in one poll; older ungated ones are skipped")
 	flags.DurationVar(&p.Timeout, "timeout", 45*time.Minute, "wall-clock limit of one gate")
 	flags.Var(siblingFlag(p.SiblingURLs), "sibling", "NAME=URL of the bash, outpost or yoke repository (default: next to -remote); repeatable")
+	digest := flags.String("sha256", "", "prepare/health: expected Bashy SHA-256")
 	interval := flags.Duration("interval", 5*time.Minute, "serve: time between polls")
 	sha := flags.String("sha", "", "run: the commit to gate")
 	bashy := flags.String("bashy", envOr("BASHY", "bashy"), "bashy executable: runs git and the gate")
@@ -121,6 +125,25 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return fail("-root: %v", err)
 	}
 	p.Root = root
+	if command == "schedule" {
+		cmd, err := scheduleCommand(os.Getenv)
+		if err != nil {
+			return fail("%v", err)
+		}
+		fmt.Fprintln(stdout, cmd)
+		return 0
+	}
+	if command == "prepare" || command == "health" {
+		if err := prepareRunner(root, *bashy, *digest, command == "prepare"); err != nil {
+			return fail("%v", err)
+		}
+		if command == "health" {
+			if err := checkHealth(p, stdout); err != nil {
+				return fail("%v", err)
+			}
+		}
+		return 0
+	}
 	if command == "ledger" {
 		return printLedger(p, stdout, stderr)
 	}

@@ -704,6 +704,29 @@ case ${GATE_STAGE:-} in
 esac
 ```
 
+### merge-gate-setup
+Install or verify the Windows gate host's five-minute WSL poller. Use private
+configuration for BASHY_RELEASE_GATE_HOST, GATE_WSL_DISTRO, GATE_WORK_ROOT,
+GATE_POLLER (stage the Linux build of tools/mergegate), GATE_RUNNER_SOURCE
+(staged Linux Bashy) and GATE_RUNNER_SHA256. Use absolute WSL paths without
+spaces. Run as the gate account with its WSL distribution registered and an
+interactive logon for the scheduled task. GATE_SETUP_MODE=install registers
+the task. The default check mode leaves it alone. Both require a completed
+green verdict in the last day. Check again after the first poll on a new host.
+Failures appear in the DAG output with the commit, failing step and log path.
+GitHub status posting stays disabled.
+Effects: exec, net, read, write
+
+```bsh
+echo 'merge-gate-setup: check or install the scheduled WSL poller' >&2
+set -euo pipefail
+: "${BASHY_RELEASE_GATE_HOST:?private Windows gate SSH target required}"
+. scripts/release-ssh.sh
+export GATE_WSL_DISTRO GATE_WORK_ROOT GATE_POLLER GATE_RUNNER_SOURCE GATE_RUNNER_SHA256 GATE_SETUP_MODE
+command_line=$("$BASHY" scripts/go-tool.sh mergegate schedule)
+release_ssh merge-gate-setup "$BASHY_RELEASE_GATE_HOST" "$command_line"
+```
+
 ### merge-gate
 The merge-gate poller (`tools/mergegate`): every five minutes it fetches
 origin main through bashy's native git and runs `bashy dag contained-gate` on
