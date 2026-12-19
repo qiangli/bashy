@@ -42,3 +42,13 @@
     - A-55 names the review rule at an unsupervised handoff without refusing it.
     - A-56 refuses a link to a supervised running sprint and files the default link with no sprint.
     - A-57 and A-58 tell the triage seat what a level and a point mean, and refuse points off the scale.
+- id: thread-authorship
+  effort: 2
+  status: verified
+  critical: true
+  intent: Whoever writes on a sprint thread is recorded as itself, and a lease bypass notice names its cause and fix.
+  acceptance:
+    - A-59 authors a comment or review note by its caller, the explicit --author, or a name no seat holds.
+    - A-60 keeps a managed manager session, a pool seat and the holder's lifecycle entries on their own names.
+    - A-61 keeps the holder's saved token authorizing accept and end.
+    - A-62 names the cause and the fix in every enforcement mode.

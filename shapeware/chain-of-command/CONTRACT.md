@@ -28,6 +28,16 @@ acceptance names the directive. A blanket pre-approval waives no review. A
 refused acceptance names the commands that resolve it: the review request,
 the waiver, and the directive to remove.
 
+Whoever runs a verb that writes on a sprint thread is recorded as itself:
+a comment or a review note carries the caller's identity when it has one,
+and the explicit `--author` where the verb offers it; a caller with no
+identity is recorded under a name no seat holds, never the sprint's owner
+or lease holder. A managed manager session and a pool seat write as
+themselves; lifecycle entries the holder itself makes keep the holder's
+name; the holder's token still authorizes accept and end. A lease bypass
+notice names the cause and the command that fixes it, in every enforcement
+mode.
+
 Whoever assigns work watches it. The steward acts on measured stalls,
 including an expired sprint box without an extension. Use the configured
 response interval. Preserve work before stopping anyone. Assertions
@@ -563,7 +573,39 @@ exit: 0
 ### A-58
 A triaged fix needs points on the scale. Points off it are refused with the scale named, and points on it pass.
 ```console
-$ session gotest ./internal/agentos TestTriageRefusesPointsOffTheScale
+$ session gotest github.com/qiangli/yoke/pkg/weave TestTriageRefusesPointsOffTheScale
 PASS TestTriageRefusesPointsOffTheScale
+```
+exit: 0
+
+### A-59
+A thread entry a caller writes — a comment or a review note — is authored by the caller's identity, by the explicit `--author` when the verb offers it, and by a name no seat holds when the caller has none; never by the sprint's owner or lease holder.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/weave TestSprintCommentIsAuthoredByItsCaller
+PASS TestSprintCommentIsAuthoredByItsCaller
+```
+exit: 0
+
+### A-60
+A managed manager session (lease token in its environment) and a pool seat write as themselves, and lifecycle entries the holder itself makes keep the holder's name.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/weave TestSprintHolderAndSeatWriteAsThemselves
+PASS TestSprintHolderAndSeatWriteAsThemselves
+```
+exit: 0
+
+### A-61
+The holder's own token still authorizes accept and end: with the holder's agent identity in the environment the saved lease token is read, and no bypass is recorded.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/weave TestSprintHolderIdentityStillAuthorizesAcceptAndEnd
+PASS TestSprintHolderIdentityStillAuthorizesAcceptAndEnd
+```
+exit: 0
+
+### A-62
+A lease bypass notice names the cause and the command that fixes it, in every enforcement mode.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/weave TestSprintBypassNoticeNamesCauseAndFix
+PASS TestSprintBypassNoticeNamesCauseAndFix
 ```
 exit: 0
