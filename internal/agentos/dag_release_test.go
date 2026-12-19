@@ -194,13 +194,21 @@ esac
 		t.Fatal(err)
 	}
 	lines := strings.Split(strings.TrimSpace(string(stages)), "\n")
-	order := []string{"go mod download", "go build", "go mod verify", "dag dist", "go mod verify", "dag receipt"}
+	order := []string{"go mod download", "release closure preload", "release closure verify", "go mod verify", "dag dist", "go mod verify", "dag receipt"}
 	if len(lines) != len(order) {
 		t.Fatalf("unexpected stages: %s", stages)
 	}
 	for i, step := range order {
 		if !strings.Contains(lines[i], step) {
 			t.Fatalf("stage %d: want %s, got %s", i, step, lines[i])
+		}
+	}
+	if !strings.Contains(lines[2], "go build") {
+		t.Fatalf("preflight stage lost its build: %s", lines[2])
+	}
+	for _, closure := range []string{"release closure preload", "release closure verify", "release closure receipt"} {
+		if !strings.Contains(string(stages), closure) {
+			t.Fatalf("missing closure step %q in stages: %s", closure, stages)
 		}
 	}
 	write("notes", "Signing: darwin.signed=true windows.signed=false\nSigning: darwin.signed=false windows.signed=false\n")
