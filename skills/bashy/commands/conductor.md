@@ -38,9 +38,16 @@ submit each story with the actual worker's evidence. Workers keep their own
 identities. When a reviewer is set, never accept your own sprint's stories
 or run `bashy sprint end`. Return the lease to the named reviewer.
 
+Keep the board true while you work. A worker dispatched with `bashy sprint
+assign` is recorded on its story for you. When you do a story yourself, claim
+it the moment you start, `bashy sprint claim N STORY --owner MANAGER`, not
+at submit: the owner reads the board, and a story that shows as todo while
+it is being worked tells them nothing has begun.
+
 ```sh
 bashy sprint take N --owner MANAGER
 bashy sprint show N
+bashy sprint claim N STORY --owner MANAGER   # when you start a story yourself
 # For each claimed story, submit the commit, failing test and passing rerun.
 bashy sprint submit N STORY -m "COMMIT and verification evidence"
 bashy sprint handoff N --to SUPERVISOR -m "Delivered stories, gates, risks and cleanup"

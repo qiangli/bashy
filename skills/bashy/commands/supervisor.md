@@ -143,6 +143,11 @@ and wait; when the thread is quiet after an acceptance, send one line
 naming the next story. Near the end of the box, state the rule for what
 is left: which story to finish, and that the rest returns to backlog.
 
+The story states on the board are the manager's to keep: it claims a
+story when it starts one itself, and submits it with its evidence. If the
+board shows every story as todo while work is plainly under way, tell the
+manager to claim what it is working on.
+
 Use `bashy sprint tick N` to inspect progress and `bashy sprint ping N --body
 "Check the handoff"` to ask for attention. Use `bashy sprint abort N` only
 for an emergency. Keep the manager in charge of delivery.
