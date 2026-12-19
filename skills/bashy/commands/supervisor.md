@@ -11,7 +11,8 @@ When a person says **"Supervise sprint N"**, that is the whole instruction.
 It means these five things, in this order, and each has its section below:
 
 1. **Review** the sprint before anyone works on it: inspect the code,
-   cut each story to what remains, set the cost, the tests and the judge.
+   cut each story to what remains, write the rule and the cases that
+   prove each one, set the cost, the tests and the judge.
 2. **Hand off** to a manager that is not you, with the terms in the
    brief. Ask the person once for an unattended handoff, unless they
    already said so.
@@ -94,6 +95,18 @@ Review the sprint before anyone works on it. For every story:
    assertions, and they are checked by the contract's own check:
    `bashy dag -f shapeware/SURFACE/dag.md test`. A part left for later
    goes in the contract's "Not yet asserted" section.
+
+   **The rule and the cases are yours; the checks are the manager's.**
+   What the surface must do is the specification, and the one who does
+   the work must not be the one who decides what counts as done. So you
+   write, on the story, the rule in plain words and the numbered list of
+   cases: each thing that must hold, the cases that must keep working,
+   and the refusals. The manager turns each case into an assertion in
+   `CONTRACT.md` with the check that proves it, since the check names
+   tests and commands that exist only once the work is done. The manager
+   may add a case it finds. It may not drop, merge or weaken one of
+   yours without bringing it to you first. At review, compare the
+   contract with your list case by case before reading any code.
 
    **State the shape and its limit.** When the design is already decided
    (one skill-script and a data recipe, one flag, one field), write it on
