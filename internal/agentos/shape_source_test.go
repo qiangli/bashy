@@ -2,6 +2,7 @@ package agentos
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -553,5 +554,173 @@ func TestShapeSourceUndoNothingToUndoNamesFix(t *testing.T) {
 	}
 	if pristine, perr := ygit.ResolveCommit(f.dir, "pristine"); perr != nil || pristine != f.base {
 		t.Fatalf("pristine moved: %s, %v", pristine, perr)
+	}
+}
+
+type funcShapingDelegate func(req shape.DelegateRequest) (shape.DelegateResult, error)
+
+func (fn funcShapingDelegate) Delegate(_ context.Context, req shape.DelegateRequest) (shape.DelegateResult, error) {
+	return fn(req)
+}
+
+func TestShapeSourceReworkUpdatesProposalAndRerunsTest(t *testing.T) {
+	f := newShapeSourceFixture(t)
+	round := 0
+	var reworkedAgent string
+	var sawPriorFile bool
+	newShapingDelegate = func(agent string) shape.Delegator {
+		return funcShapingDelegate(func(req shape.DelegateRequest) (shape.DelegateResult, error) {
+			round++
+			if err := os.MkdirAll(filepath.Join(req.Dir, "public"), 0o755); err != nil {
+				return shape.DelegateResult{}, err
+			}
+			if round == 1 {
+				if err := os.WriteFile(filepath.Join(req.Dir, "round1.txt"), []byte("round-1\n"), 0o644); err != nil {
+					return shape.DelegateResult{}, err
+				}
+				if err := os.WriteFile(filepath.Join(req.Dir, "public", "index.html"), []byte("Hello, Shaping!\ndraft\n"), 0o644); err != nil {
+					return shape.DelegateResult{}, err
+				}
+			} else {
+				reworkedAgent = req.Agent
+				if _, err := os.Stat(filepath.Join(req.Dir, "round1.txt")); err == nil {
+					sawPriorFile = true
+				}
+				if err := os.WriteFile(filepath.Join(req.Dir, "public", "index.html"), []byte("Hello, Shaping!\n"+req.Task+"\n"), 0o644); err != nil {
+					return shape.DelegateResult{}, err
+				}
+			}
+			return shape.DelegateResult{Agent: agent, Output: "COVERED:\n- Updated greeting"}, nil
+		})
+	}
+
+	pr1, err := f.run("wish", "src/yoke", "Initial greeting\nExtra details", "--agent", "fake:author", "--test", "grep -q 'tighten wording' public/index.html && echo rework-story-test-ran")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pr1.TestResult != "fail" || pr1.Author != "fake:author" {
+		t.Fatalf("initial proposal = %+v; want fail by fake:author", pr1)
+	}
+
+	pr2, err := f.run("wish", "src/yoke", "--rework", pr1.ID, "Please tighten wording")
+	if err != nil {
+		t.Fatalf("rework wish: %v", err)
+	}
+	if !sawPriorFile || reworkedAgent != "fake:author" {
+		t.Fatalf("rework delegate sawPriorFile=%v agent=%q; want clone of proposal head and fake:author", sawPriorFile, reworkedAgent)
+	}
+	if pr2.ID != pr1.ID || pr2.Title != pr1.Title || pr2.Author != "fake:author" || pr2.State != src.PRStateOpen {
+		t.Fatalf("reworked proposal metadata = %+v; want same ID/title/author as %+v", pr2, pr1)
+	}
+	if pr2.HeadSHA == pr1.HeadSHA {
+		t.Fatalf("reworked head SHA did not advance: %s", pr2.HeadSHA)
+	}
+	if anc, err := ygit.IsAncestor(f.dir, pr1.HeadSHA, pr2.HeadSHA); err != nil || !anc {
+		t.Fatalf("reworked commit %s does not descend from %s: %v, %v", pr2.HeadSHA, pr1.HeadSHA, anc, err)
+	}
+	gateIdx := strings.Index(pr2.TestOutput, "fixture-gate-ran")
+	storyIdx := strings.Index(pr2.TestOutput, "rework-story-test-ran")
+	if pr2.TestResult != "pass" || gateIdx < 0 || storyIdx < 0 || gateIdx >= storyIdx {
+		t.Fatalf("rework test result/output = %q %q", pr2.TestResult, pr2.TestOutput)
+	}
+	if live, err := ygit.ResolveCommit(f.dir, "HEAD"); err != nil || live != f.base {
+		t.Fatalf("live HEAD moved before approve: %s, %v", live, err)
+	}
+	if local, err := ygit.ResolveCommit(f.dir, "local"); err != nil || local != f.base {
+		t.Fatalf("local moved before approve: %s, %v", local, err)
+	}
+	if _, err := os.Stat(filepath.Join(f.dir, "round1.txt")); !os.IsNotExist(err) {
+		t.Fatalf("live working tree modified before approve: %v", err)
+	}
+}
+
+func TestShapeSourceReworkFailedTestBlocksApprove(t *testing.T) {
+	f := newShapeSourceFixture(t)
+	round := 0
+	newShapingDelegate = func(agent string) shape.Delegator {
+		return funcShapingDelegate(func(req shape.DelegateRequest) (shape.DelegateResult, error) {
+			round++
+			if err := os.MkdirAll(filepath.Join(req.Dir, "public"), 0o755); err != nil {
+				return shape.DelegateResult{}, err
+			}
+			body := "Hello, Shaping!\nmarker-ok\n"
+			if round > 1 {
+				body = "Hello, Shaping!\nmarker-removed\n"
+			}
+			if err := os.WriteFile(filepath.Join(req.Dir, "public", "index.html"), []byte(body), 0o644); err != nil {
+				return shape.DelegateResult{}, err
+			}
+			return shape.DelegateResult{Agent: agent, Output: "COVERED:\n- Updated greeting"}, nil
+		})
+	}
+
+	pr1, err := f.run("wish", "src/yoke", "Initial passing proposal", "--test", "grep -q 'marker-ok' public/index.html")
+	if err != nil || pr1.TestResult != "pass" {
+		t.Fatalf("initial proposal = %+v, %v; want pass", pr1, err)
+	}
+
+	pr2, err := f.run("wish", "src/yoke", "--rework", pr1.ID, "Drop the marker in rework")
+	if err != nil {
+		t.Fatalf("rework wish: %v", err)
+	}
+	if pr2.ID != pr1.ID || pr2.TestResult != "fail" {
+		t.Fatalf("reworked proposal = %+v; want same ID with fail", pr2)
+	}
+	if _, err := f.runRaw("verify", "src/yoke", pr2.ID); err == nil || !strings.Contains(err.Error(), "failed its recorded repository gate") {
+		t.Fatalf("verify after failed rework = %v", err)
+	}
+	if _, err := f.run("approve", "src/yoke", pr2.ID); err == nil || !strings.Contains(err.Error(), "recorded test failed") {
+		t.Fatalf("approve after failed rework = %v", err)
+	}
+	if local, err := ygit.ResolveCommit(f.dir, "local"); err != nil || local != f.base {
+		t.Fatalf("local moved after refused approve: %s, %v", local, err)
+	}
+}
+
+func TestShapeSourceReworkRefusesNonOpenProposal(t *testing.T) {
+	f := newShapeSourceFixture(t)
+	newShapingDelegate = func(agent string) shape.Delegator {
+		return stubShapingDelegate{agent: agent, includeTask: true}
+	}
+
+	closedPR, err := f.run("wish", "src/yoke", "Proposal to close")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.run("undo", "src/yoke"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.run("wish", "src/yoke", "--rework", closedPR.ID, "Rework closed"); err == nil ||
+		!strings.Contains(err.Error(), "closed") || !strings.Contains(err.Error(), "bashy shape wish src/yoke") ||
+		strings.Contains(err.Error(), "--apply") {
+		t.Fatalf("rework of closed proposal = %v; want refusal naming state and bashy shape wish src/yoke", err)
+	}
+
+	mergedPR, err := f.run("wish", "src/yoke", "Proposal to approve")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.runRaw("verify", "src/yoke", mergedPR.ID); err != nil {
+		t.Fatal(err)
+	}
+	merged, err := f.run("approve", "src/yoke", mergedPR.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.run("wish", "src/yoke", "--rework", merged.ID, "Rework merged"); err == nil ||
+		!strings.Contains(err.Error(), "merged") || !strings.Contains(err.Error(), "bashy shape wish src/yoke") ||
+		strings.Contains(err.Error(), "--apply") {
+		t.Fatalf("rework of merged proposal = %v; want refusal naming state and bashy shape wish src/yoke", err)
+	}
+	if local, err := ygit.ResolveCommit(f.dir, "local"); err != nil || local != merged.MergedSHA {
+		t.Fatalf("local moved after refused rework: %s, %v", local, err)
+	}
+}
+
+func TestShapeSourceRefusesReworkFlagOnApp(t *testing.T) {
+	f := newShapeSourceFixture(t)
+	if _, err := f.run("wish", "today", "A note on an app", "--rework", "1", "--user", "fixture-owner"); err == nil ||
+		!strings.Contains(err.Error(), "bashy shape wish src/REPO --rework ID NOTE") {
+		t.Fatalf("--rework on an app = %v", err)
 	}
 }

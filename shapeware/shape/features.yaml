@@ -67,6 +67,7 @@
     - S-37 and S-38 confirm story tests run after the repository gate and failed tests block verify and approve.
     - S-39 confirms approve merges into local only while pristine stays unchanged, and S-40 refuses --test on an app.
     - S-41 through S-44 cover undo of approved proposals (including double undo), refusal when later commits sit on top, closing an open proposal first, and refusal naming the fix when nothing can be undone.
+    - S-45 through S-48 cover reworking an open proposal on its own head with test rerun, refusal to verify or approve a failed rework, refusal to rework a non-open proposal naming the fix, and refusal of --rework on an app.
 - id: site-mcp-shaping
   effort: 5
   status: tbd

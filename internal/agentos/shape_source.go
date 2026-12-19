@@ -49,6 +49,9 @@ func executeShapeSource(ctx context.Context, r shapeCLIRequest, selector string)
 	}
 	switch r.Verb {
 	case "wish":
+		if r.Rework != "" {
+			return reworkShapeSource(ctx, r, home, selector, dir, matches)
+		}
 		return wishShapeSource(ctx, r, home, selector, dir)
 	case "status", "undo":
 		prs, err := src.ListPRs(home, "")
@@ -110,20 +113,56 @@ func executeShapeSource(ctx context.Context, r shapeCLIRequest, selector string)
 	}
 }
 
-func wishShapeSource(ctx context.Context, r shapeCLIRequest, home, selector, dir string) (any, error) {
-	if r.From != "" || strings.TrimSpace(r.Request) == "" {
-		return nil, errors.New("shape: a source wish requires a change request")
-	}
+func resolveShapeSourceDelegate(home, agent string) (string, shape.Delegator, error) {
 	delegate := shapeServiceOptions(home).Delegate
-	agent := strings.TrimSpace(r.Agent)
+	agent = strings.TrimSpace(agent)
 	if agent != "" || delegate == nil {
 		if agent == "" {
 			agent = preferredShapingAgent()
 		}
 		if agent == "" {
-			return nil, fmt.Errorf("%w: shape: no shaping agent configured. Set --agent TOOL:MODEL or configure the worker in the fleet roles roster", errShapePending)
+			return "", nil, fmt.Errorf("%w: shape: no shaping agent configured. Set --agent TOOL:MODEL or configure the worker in the fleet roles roster", errShapePending)
 		}
 		delegate = newShapingDelegate(agent)
+	}
+	return agent, delegate, nil
+}
+
+func publishShapeSourceTopic(ctx context.Context, dir, work, base, request, user, agent, branch string, force bool) (*gogit.Repository, plumbing.ReferenceName, string, error) {
+	candidate, err := gogit.PlainOpen(work)
+	if err != nil {
+		return nil, "", "", err
+	}
+	rev, err := shape.CommitCandidate(candidate, shape.Candidate{BaseRev: base, Request: request, Principal: user, Agent: agent})
+	if err != nil {
+		return nil, "", "", err
+	}
+	repo, err := gogit.PlainOpen(dir)
+	if err != nil {
+		return nil, "", "", err
+	}
+	ref := plumbing.NewBranchReferenceName(branch)
+	if err := candidate.Storer.SetReference(plumbing.NewHashReference(ref, plumbing.NewHash(rev))); err != nil {
+		return nil, "", "", err
+	}
+	spec := ref.String() + ":" + ref.String()
+	if force {
+		spec = "+" + spec
+	}
+	remote := gogit.NewRemote(repo.Storer, &config.RemoteConfig{Name: "shape-source", URLs: []string{work}})
+	if err := remote.FetchContext(ctx, &gogit.FetchOptions{RefSpecs: []config.RefSpec{config.RefSpec(spec)}, Tags: gogit.NoTags}); err != nil {
+		return nil, "", "", fmt.Errorf("shape: publish source topic: %w", err)
+	}
+	return repo, ref, rev, nil
+}
+
+func wishShapeSource(ctx context.Context, r shapeCLIRequest, home, selector, dir string) (any, error) {
+	if r.From != "" || strings.TrimSpace(r.Request) == "" {
+		return nil, errors.New("shape: a source wish requires a change request")
+	}
+	agent, delegate, err := resolveShapeSourceDelegate(home, r.Agent)
+	if err != nil {
+		return nil, err
 	}
 	if err := src.EnsureLocal(home, selector); err != nil {
 		return nil, err
@@ -153,41 +192,98 @@ func wishShapeSource(ctx context.Context, r shapeCLIRequest, home, selector, dir
 	if story := strings.TrimSpace(r.Test); story != "" {
 		test += " && (\n" + story + "\n)"
 	}
-
 	result, err := delegate.Delegate(ctx, shape.DelegateRequest{Agent: agent, Dir: work,
 		Task: "Implement this source change in the current checkout. Keep the change focused and leave it here for review.\n\n" + r.Request})
 	if err != nil {
 		return nil, err
 	}
-	candidate, err := gogit.PlainOpen(work)
-	if err != nil {
-		return nil, err
-	}
-	rev, err := shape.CommitCandidate(candidate, shape.Candidate{BaseRev: base, Request: r.Request, Principal: r.User, Agent: result.Agent})
-	if err != nil {
-		return nil, err
-	}
-
 	// Publish only a topic ref. The delegate and the PR test both work in
 	// clones, so even a failed proposal leaves the live checkout untouched.
-	repo, err := gogit.PlainOpen(dir)
+	branch := shapeSrcBranchPrefix + rand.Text()
+	repo, ref, _, err := publishShapeSourceTopic(ctx, dir, work, base, r.Request, r.User, result.Agent, branch, false)
 	if err != nil {
 		return nil, err
-	}
-	branch := shapeSrcBranchPrefix + rand.Text()
-	ref := plumbing.NewBranchReferenceName(branch)
-	if err := candidate.Storer.SetReference(plumbing.NewHashReference(ref, plumbing.NewHash(rev))); err != nil {
-		return nil, err
-	}
-	remote := gogit.NewRemote(repo.Storer, &config.RemoteConfig{Name: "shape-source", URLs: []string{work}})
-	if err := remote.FetchContext(ctx, &gogit.FetchOptions{RefSpecs: []config.RefSpec{config.RefSpec(ref.String() + ":" + ref.String())}, Tags: gogit.NoTags}); err != nil {
-		return nil, fmt.Errorf("shape: publish source topic: %w", err)
 	}
 	pr, err := src.OpenPRBy(home, selector, branch, "Shape "+selector+": "+shapeSourceTitle(r.Request), test, result.Agent)
 	if err != nil {
 		return nil, errors.Join(err, repo.Storer.RemoveReference(ref))
 	}
 	return pr, nil
+}
+
+func reworkShapeSource(ctx context.Context, r shapeCLIRequest, home, selector, dir string, matches func(src.PR) bool) (any, error) {
+	if r.From != "" || strings.TrimSpace(r.Request) == "" {
+		return nil, fmt.Errorf("shape: --rework requires a review note; run bashy shape wish src/%s --rework %s NOTE", selector, r.Rework)
+	}
+	id, err := strconv.Atoi(r.Rework)
+	if err != nil || id < 1 || strconv.Itoa(id) != r.Rework {
+		return nil, fmt.Errorf("shape: %q is not a local source PR ID; list open proposals with bashy shape status src/%s", r.Rework, selector)
+	}
+	pr, err := src.GetPR(home, r.Rework)
+	if err != nil {
+		return nil, err
+	}
+	if !matches(pr) {
+		return nil, fmt.Errorf("shape: PR %s belongs to src/%s. Use its checkout selector", pr.ID, pr.Repo)
+	}
+	if pr.State != src.PRStateOpen {
+		return nil, fmt.Errorf("shape: PR %s is %s, not open; open a new proposal with bashy shape wish src/%s REQUEST or inspect open proposals with bashy shape status src/%s", pr.ID, pr.State, selector, selector)
+	}
+	author := strings.TrimSpace(pr.Author)
+	if reqAgent := strings.TrimSpace(r.Agent); reqAgent != "" && author != "" && reqAgent != author {
+		return nil, fmt.Errorf("shape: PR %s was authored by %s; omit --agent to send rework back to its author", pr.ID, author)
+	}
+	if author == "" {
+		author = r.Agent
+	}
+	agent, delegate, err := resolveShapeSourceDelegate(home, author)
+	if err != nil {
+		return nil, err
+	}
+	work, err := verify.IsolatedClone(dir, pr.HeadSHA)
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(work)
+	test := pr.TestCmd
+	if story := strings.TrimSpace(r.Test); story != "" || test == "" {
+		base, err := ygit.ResolveCommit(dir, "local")
+		if err != nil {
+			return nil, err
+		}
+		baseWork, err := verify.IsolatedClone(dir, base)
+		if err != nil {
+			return nil, err
+		}
+		defer os.RemoveAll(baseWork)
+		if test, err = shapeSourceGate(baseWork); errors.Is(err, gate.ErrNoGate) {
+			return nil, fmt.Errorf("shape: %s has no test gate. Define .bashy/gate on its local branch", r.App)
+		} else if err != nil {
+			return nil, err
+		}
+		if story != "" {
+			test += " && (\n" + story + "\n)"
+		}
+	}
+	result, err := delegate.Delegate(ctx, shape.DelegateRequest{Agent: agent, Dir: work,
+		Task: "Rework this open source proposal (" + pr.Title + ") in the current checkout to address the review note below. Keep prior work intact except what the note asks to change.\n\n" + r.Request})
+	if err != nil {
+		return nil, err
+	}
+	commitAgent := strings.TrimSpace(result.Agent)
+	if commitAgent == "" {
+		commitAgent = agent
+	}
+	repo, ref, rev, err := publishShapeSourceTopic(ctx, dir, work, pr.HeadSHA, r.Request, r.User, commitAgent, pr.Head, true)
+	if err != nil {
+		return nil, err
+	}
+	updated, err := src.UpdatePRHead(home, pr.ID, rev, test)
+	if err != nil {
+		_ = repo.Storer.SetReference(plumbing.NewHashReference(ref, plumbing.NewHash(pr.HeadSHA)))
+		return nil, err
+	}
+	return updated, nil
 }
 
 // shapeSourceTitle is the request's first line, cut to a title's length. The

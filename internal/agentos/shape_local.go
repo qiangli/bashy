@@ -122,6 +122,9 @@ func executeShapeCLI(ctx context.Context, r shapeCLIRequest) (any, error) {
 	if r.Test != "" {
 		return nil, fmt.Errorf("shape: --test is for a managed source checkout; run bashy shape wish src/REPO REQUEST --test CMD, or drop --test for app %s", r.App)
 	}
+	if r.Rework != "" {
+		return nil, fmt.Errorf("shape: --rework is for a managed source checkout; run bashy shape wish src/REPO --rework ID NOTE, or drop --rework for app %s", r.App)
+	}
 	if r.Remote != "" {
 		return executeShapeRemote(ctx, r)
 	}

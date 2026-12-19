@@ -32,7 +32,7 @@ Behavioural specification for the `shape` surface (`bashy shape` plus the site M
 - `history` lists the selected principal's versions. `status` shows the active version and candidates; `show` inspects one candidate; `diff` shows its patch.
 - **Site MCP.** The mounted site MCP registers exactly the shaping tools `shape_wish`, `shape_pull`, `shape_push`, `shape_verify`, `shape_preview`, `shape_approve` and `shape_undo`. Verified members with `shape` scope can wish, verify and preview; a wish from a member without that scope becomes a request on the owner's queue without running an agent. Approve and undo remain owner-only. There is no MCP tool that restores a named version (KI-3). Account strangers and anonymous visitors cannot shape or file requests.
 - **Scope administration.** The local owner can persist a `shape` grant naming a circle. A separate `scope ls` reads the same grant (S-31, S-32).
-- **Source proposals.** `wish src/REPO REQUEST` builds in an isolated clone of the managed checkout's local branch and opens a local proposal; the live checkout is untouched until `approve` (S-34). The wish names the commit it builds on and the command that moves it (S-35). The proposal's title is the request's first line, its author is the shaping agent (S-36), and its recorded test is the repository gate followed by the story's own tests when `--test CMD` is given (S-37); `verify` and `approve` refuse a proposal whose recorded test failed (S-38). `approve` merges the proposal into the checkout's `local` branch and leaves `pristine` unchanged (S-39). `--test` on an app is refused with the source form named (S-40). `undo src/REPO` closes the newest open proposal when one is open (S-43); when none is open it reverts the last approved proposal on `local` by a new commit on top that keeps history and `pristine` unchanged and records `undone`, `undone_by`, `undone_at` and `undo_sha` on the proposal, with a second `undo` reverting the proposal approved before it (S-41). If un-undone commits sit on `local` above that proposal, `undo` refuses and names them (S-42); with neither an open nor an approved proposal on `local`, `undo` refuses and names what to do (S-44).
+- **Source proposals.** `wish src/REPO REQUEST` builds in an isolated clone of the managed checkout's local branch and opens a local proposal; the live checkout is untouched until `approve` (S-34). The wish names the commit it builds on and the command that moves it (S-35). The proposal's title is the request's first line, its author is the shaping agent (S-36), and its recorded test is the repository gate followed by the story's own tests when `--test CMD` is given (S-37); `verify` and `approve` refuse a proposal whose recorded test failed (S-38). `approve` merges the proposal into the checkout's `local` branch and leaves `pristine` unchanged (S-39). `--test` on an app is refused with the source form named (S-40). `undo src/REPO` closes the newest open proposal when one is open (S-43); when none is open it reverts the last approved proposal on `local` by a new commit on top that keeps history and `pristine` unchanged and records `undone`, `undone_by`, `undone_at` and `undo_sha` on the proposal, with a second `undo` reverting the proposal approved before it (S-41). If un-undone commits sit on `local` above that proposal, `undo` refuses and names them (S-42); with neither an open nor an approved proposal on `local`, `undo` refuses and names what to do (S-44). `wish src/REPO --rework ID NOTE` sends an open proposal back to the agent that authored it in an isolated clone of the proposal's own head, adds the new commit to the proposal, reruns its recorded test to replace the old result, keeps the proposal's ID, title and author, and leaves the live checkout untouched until `approve` (S-45). A rework whose test fails is recorded as `fail` and refused by `verify` and `approve` (S-46); rework of a proposal that is not `open` is refused with the fix named (S-47); `--rework` on an app is refused with the source form named (S-48).
 - **Group shaping evidence.** The group loop above (member wish, owner approval, a second candidate from an old base refused naming both revisions, pull/edit/push with replay refusal) is proven only in a sandbox with a stub agent and synthetic accounts (KI-1). App data across a change and a restore is not asserted anywhere in this contract (KI-2).
 
 ### S-01
@@ -397,5 +397,37 @@ With neither an open nor an approved source proposal on `local`, `undo` refuses 
 ```console
 $ session gotest ./internal/agentos TestShapeSourceUndoNothingToUndoNamesFix
 PASS TestShapeSourceUndoNothingToUndoNamesFix
+```
+exit: 0
+
+### S-45
+`wish --rework` sends an open source proposal back to its author in an isolated clone of the proposal's head, appends the new commit, reruns the recorded test, preserves ID, title and author, and leaves the live checkout untouched.
+```console
+$ session gotest ./internal/agentos TestShapeSourceReworkUpdatesProposalAndRerunsTest
+PASS TestShapeSourceReworkUpdatesProposalAndRerunsTest
+```
+exit: 0
+
+### S-46
+A reworked source proposal whose recorded test fails is recorded as `fail` and refused by both `verify` and `approve`.
+```console
+$ session gotest ./internal/agentos TestShapeSourceReworkFailedTestBlocksApprove
+PASS TestShapeSourceReworkFailedTestBlocksApprove
+```
+exit: 0
+
+### S-47
+`wish --rework` refuses a source proposal that is not open and names the fix.
+```console
+$ session gotest ./internal/agentos TestShapeSourceReworkRefusesNonOpenProposal
+PASS TestShapeSourceReworkRefusesNonOpenProposal
+```
+exit: 0
+
+### S-48
+Passing `--rework` on an app target is refused with the source rework command named.
+```console
+$ session gotest ./internal/agentos TestShapeSourceRefusesReworkFlagOnApp
+PASS TestShapeSourceRefusesReworkFlagOnApp
 ```
 exit: 0

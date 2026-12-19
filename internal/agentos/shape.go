@@ -29,7 +29,7 @@ type shapeCLIRequest struct {
 	IncidentKind, IncidentPath                                                   string
 	Verb, App, ID, Request, From, User, Actor, Agent, Story, Todo, Page, Element string
 	// Test is the story's own test command for a source wish (shape wish src/REPO --test CMD).
-	Test                             string
+	Test, Rework                     string
 	Remote, CookieFile, Console      string
 	Reproduction, Expected, Evidence string
 	To                               []string
@@ -99,7 +99,7 @@ func bashyShapeCmd() *cobra.Command {
 		{"submit", "submit APP REV", "Submit an approved version through existing review gates", 2, 2},
 	} {
 		spec := spec
-		var from, story, todo, page, element, source, incidentKind, incidentPath, incidentID, storyTest string
+		var from, story, todo, page, element, source, incidentKind, incidentPath, incidentID, storyTest, rework string
 		var reproduction, expected, evidence string
 		var to, contract []string
 		var all, preview, repair bool
@@ -124,6 +124,7 @@ func bashyShapeCmd() *cobra.Command {
 			sub.Flags().StringVar(&story, "story", "", "link an existing story")
 			sub.Flags().StringVar(&todo, "todo", "", "link an existing todo")
 			sub.Flags().StringVar(&storyTest, "test", "", "for src/SELECTOR: the story's own test command, run after the repository gate and recorded on the proposal")
+			sub.Flags().StringVar(&rework, "rework", "", "for src/SELECTOR: send open proposal ID back to its author with a rework note")
 			sub.Flags().StringVar(&source, "source", "", "what triggered the wish, as KIND:REF (human, incident, feed, schedule, genie); unattended sources obey `shape auto` (local only)")
 			sub.Flags().StringVar(&page, "page", "", "request's app page context")
 			sub.Flags().StringVar(&element, "element", "", "request's element context")
@@ -162,7 +163,7 @@ func bashyShapeCmd() *cobra.Command {
 			if len(args) > 0 {
 				app = args[0]
 			}
-			r := shapeCLIRequest{Verb: spec.verb, App: app, From: from, Agent: o.Agent, Story: story, Todo: todo, Test: storyTest, Page: page, Element: element, Reproduction: reproduction, Expected: expected, Evidence: evidence, Remote: o.Remote, CookieFile: o.CookieFile, Console: o.Console, To: to, All: all, Preview: preview, Repair: repair, Contract: contract}
+			r := shapeCLIRequest{Verb: spec.verb, App: app, From: from, Agent: o.Agent, Story: story, Todo: todo, Test: storyTest, Rework: rework, Page: page, Element: element, Reproduction: reproduction, Expected: expected, Evidence: evidence, Remote: o.Remote, CookieFile: o.CookieFile, Console: o.Console, To: to, All: all, Preview: preview, Repair: repair, Contract: contract}
 			r.IncidentKind, r.IncidentPath = incidentKind, incidentPath
 			if spec.verb == "preview" && len(args) > 2 {
 				r.PreviewArgs = append([]string(nil), args[2:]...)
@@ -193,7 +194,10 @@ func bashyShapeCmd() *cobra.Command {
 			if story != "" && todo != "" {
 				return errors.New("shape: --story and --todo are mutually exclusive")
 			}
-			if r.Verb == "wish" && r.From == "" && strings.TrimSpace(r.Request) == "" {
+			if r.Verb == "wish" && r.Rework != "" && r.From != "" {
+				return errors.New("shape: --rework and --from cannot be combined; run bashy shape wish src/REPO --rework ID NOTE")
+			}
+			if r.Verb == "wish" && r.From == "" && r.Rework == "" && strings.TrimSpace(r.Request) == "" {
 				return errors.New("shape: wish needs REQUEST or --from WORKSPACE")
 			}
 			if source != "" {
