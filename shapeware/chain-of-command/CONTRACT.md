@@ -31,12 +31,13 @@ the waiver, and the directive to remove.
 Whoever runs a verb that writes on a sprint thread is recorded as itself:
 a comment or a review note carries the caller's identity when it has one,
 and the explicit `--author` where the verb offers it; a caller with no
-identity is recorded under a name no seat holds, never the sprint's owner
-or lease holder. A managed manager session and a pool seat write as
-themselves; lifecycle entries the holder itself makes keep the holder's
-name; the holder's token still authorizes accept and end. A lease bypass
-notice names the cause and the command that fixes it, in every enforcement
-mode.
+identity is recorded under a name no seat holds — unless it proves it
+holds the lease (the token it presents, or the lease's recorded instance
+and session), in which case it is authored as the holder. A managed
+manager session and a pool seat write as themselves; lifecycle entries
+the holder itself makes keep the holder's name; the holder's token still
+authorizes accept and end. A lease bypass notice names the cause and the
+command that fixes it, in every enforcement mode.
 
 Whoever assigns work watches it. The steward acts on measured stalls,
 including an expired sprint box without an extension. Use the configured
@@ -579,7 +580,7 @@ PASS TestTriageRefusesPointsOffTheScale
 exit: 0
 
 ### A-59
-A thread entry a caller writes — a comment or a review note — is authored by the caller's identity, by the explicit `--author` when the verb offers it, and by a name no seat holds when the caller has none; never by the sprint's owner or lease holder.
+A thread entry a caller writes — a comment or a review note — is authored by the caller's identity, by the explicit `--author` when the verb offers it, and by a name no seat holds when the caller has neither an identity nor proof it holds the lease; never by a seat it did not prove it holds.
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/weave TestSprintCommentIsAuthoredByItsCaller
 PASS TestSprintCommentIsAuthoredByItsCaller
@@ -587,7 +588,7 @@ PASS TestSprintCommentIsAuthoredByItsCaller
 exit: 0
 
 ### A-60
-A managed manager session (lease token in its environment) and a pool seat write as themselves, and lifecycle entries the holder itself makes keep the holder's name.
+A managed manager session — lease token in its environment, with or without an agent name — and a pool seat write as themselves, and lifecycle entries the holder itself makes keep the holder's name.
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/weave TestSprintHolderAndSeatWriteAsThemselves
 PASS TestSprintHolderAndSeatWriteAsThemselves

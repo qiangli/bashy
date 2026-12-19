@@ -48,7 +48,7 @@
   critical: true
   intent: Whoever writes on a sprint thread is recorded as itself, and a lease bypass notice names its cause and fix.
   acceptance:
-    - A-59 authors a comment or review note by its caller, the explicit --author, or a name no seat holds.
-    - A-60 keeps a managed manager session, a pool seat and the holder's lifecycle entries on their own names.
+    - A-59 authors a comment or review note by its caller, the explicit --author, the holder when the caller proves it holds the lease, or a name no seat holds.
+    - A-60 keeps a managed manager session (token, with or without an agent name), a pool seat and the holder's lifecycle entries on their own names.
     - A-61 keeps the holder's saved token authorizing accept and end.
     - A-62 names the cause and the fix in every enforcement mode.
