@@ -40,3 +40,4 @@
     - A-51 through A-53 start a fix unattended only for a kind on the host's list.
     - A-54 checks when a budget is spent and what a failed gate may file.
     - A-55 names the review rule at an unsupervised handoff without refusing it.
+    - A-56 refuses a link to a supervised running sprint and files the default link with no sprint.
