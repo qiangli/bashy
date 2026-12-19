@@ -13,6 +13,7 @@ import (
 	ygit "github.com/qiangli/yoke/git"
 	yokemcp "github.com/qiangli/yoke/mcp"
 	"github.com/qiangli/yoke/pkg/atlas"
+	"github.com/qiangli/yoke/pkg/shape"
 	"github.com/qiangli/yoke/pkg/src"
 	"github.com/qiangli/yoke/pkg/weave"
 )
@@ -363,5 +364,192 @@ func TestShapeSourceRefusesTestFlagOnApp(t *testing.T) {
 	f := newShapeSourceFixture(t)
 	if _, err := f.run("wish", "today", "A change to an app", "--test", "true", "--user", "fixture-owner"); err == nil || !strings.Contains(err.Error(), "bashy shape wish src/REPO REQUEST --test CMD") {
 		t.Fatalf("--test on an app: %v", err)
+	}
+}
+
+func TestShapeSourceUndoApprovedProposals(t *testing.T) {
+	f := newShapeSourceFixture(t)
+	newShapingDelegate = func(agent string) shape.Delegator {
+		return stubShapingDelegate{agent: agent, includeTask: true}
+	}
+
+	pr1, err := f.run("wish", "src/yoke", "First approved change")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.runRaw("verify", "src/yoke", pr1.ID); err != nil {
+		t.Fatal(err)
+	}
+	merged1, err := f.run("approve", "src/yoke", pr1.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	pr2, err := f.run("wish", "src/yoke", "Second approved change")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.runRaw("verify", "src/yoke", pr2.ID); err != nil {
+		t.Fatal(err)
+	}
+	merged2, err := f.run("approve", "src/yoke", pr2.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	rawUndo2, err := f.runRaw("undo", "src/yoke")
+	if err != nil {
+		t.Fatalf("first undo: %v", err)
+	}
+	var undone2 struct {
+		ID       string `json:"id"`
+		State    string `json:"state"`
+		UndoneBy string `json:"undone_by"`
+		UndoneAt string `json:"undone_at"`
+		UndoSHA  string `json:"undo_sha"`
+	}
+	if err := json.Unmarshal(rawUndo2, &undone2); err != nil {
+		t.Fatal(err)
+	}
+	if undone2.ID != merged2.ID || undone2.State != "undone" || undone2.UndoneBy != "fixture-owner" || undone2.UndoneAt == "" || undone2.UndoSHA == "" {
+		t.Fatalf("first undo record = %+v", undone2)
+	}
+	localAfterUndo2, err := ygit.ResolveCommit(f.dir, "local")
+	if err != nil || localAfterUndo2 != undone2.UndoSHA || localAfterUndo2 == merged1.MergedSHA || localAfterUndo2 == merged2.MergedSHA {
+		t.Fatalf("local after first undo = %s, %v; want new commit %s", localAfterUndo2, err, undone2.UndoSHA)
+	}
+	if anc, err := ygit.IsAncestor(f.dir, merged2.MergedSHA, localAfterUndo2); err != nil || !anc {
+		t.Fatalf("first undo did not preserve history %s -> %s: %v, %v", merged2.MergedSHA, localAfterUndo2, anc, err)
+	}
+	bodyAfterUndo2, err := os.ReadFile(filepath.Join(f.dir, "public", "index.html"))
+	if err != nil || !strings.Contains(string(bodyAfterUndo2), "First approved change") || strings.Contains(string(bodyAfterUndo2), "Second approved change") {
+		t.Fatalf("tree after first undo = %q, %v", bodyAfterUndo2, err)
+	}
+
+	rawUndo1, err := f.runRaw("undo", "src/yoke")
+	if err != nil {
+		t.Fatalf("second undo: %v", err)
+	}
+	var undone1 struct {
+		ID       string `json:"id"`
+		State    string `json:"state"`
+		UndoneBy string `json:"undone_by"`
+		UndoneAt string `json:"undone_at"`
+		UndoSHA  string `json:"undo_sha"`
+	}
+	if err := json.Unmarshal(rawUndo1, &undone1); err != nil {
+		t.Fatal(err)
+	}
+	if undone1.ID != merged1.ID || undone1.State != "undone" || undone1.UndoneBy != "fixture-owner" || undone1.UndoneAt == "" || undone1.UndoSHA == "" {
+		t.Fatalf("second undo record = %+v", undone1)
+	}
+	localAfterUndo1, err := ygit.ResolveCommit(f.dir, "local")
+	if err != nil || localAfterUndo1 != undone1.UndoSHA || localAfterUndo1 == f.base {
+		t.Fatalf("local after second undo = %s, %v; want new commit %s", localAfterUndo1, err, undone1.UndoSHA)
+	}
+	if anc, err := ygit.IsAncestor(f.dir, localAfterUndo2, localAfterUndo1); err != nil || !anc {
+		t.Fatalf("second undo did not preserve history %s -> %s: %v, %v", localAfterUndo2, localAfterUndo1, anc, err)
+	}
+	if _, err := os.Stat(filepath.Join(f.dir, "public", "index.html")); !os.IsNotExist(err) {
+		t.Fatalf("public/index.html still exists after undoing first proposal: %v", err)
+	}
+	if pristine, err := ygit.ResolveCommit(f.dir, "pristine"); err != nil || pristine != f.base {
+		t.Fatalf("pristine moved: %s, %v; want %s", pristine, err, f.base)
+	}
+}
+
+func TestShapeSourceUndoRefusesLaterCommitsOnTop(t *testing.T) {
+	f := newShapeSourceFixture(t)
+	pr, err := f.run("wish", "src/yoke", "Approved change")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.runRaw("verify", "src/yoke", pr.ID); err != nil {
+		t.Fatal(err)
+	}
+	merged, err := f.run("approve", "src/yoke", pr.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.WriteFile(filepath.Join(f.dir, "NOTES.md"), []byte("manual follow-up\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ygit.Add(ygit.AddOptions{RepoPath: f.dir, All: true}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ygit.Commit(ygit.CommitOptions{
+		RepoPath:    f.dir,
+		Message:     "manual commit on local",
+		AuthorName:  "fixture-owner",
+		AuthorEmail: "fixture-owner@example.invalid",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	top, err := ygit.ResolveCommit(f.dir, "local")
+	if err != nil || top == merged.MergedSHA {
+		t.Fatalf("manual commit on local = %s, %v", top, err)
+	}
+
+	_, err = f.runRaw("undo", "src/yoke")
+	if err == nil || !strings.Contains(err.Error(), top[:8]) || !strings.Contains(err.Error(), "manual commit on local") {
+		t.Fatalf("undo with later commit on top = %v; want refusal naming %s and subject", err, top[:8])
+	}
+	if cur, rerr := ygit.ResolveCommit(f.dir, "local"); rerr != nil || cur != top {
+		t.Fatalf("local moved on refused undo: %s, %v; want %s", cur, rerr, top)
+	}
+	if stored, gerr := src.GetPR(f.home, pr.ID); gerr != nil || stored.State != src.PRStateMerged {
+		t.Fatalf("PR record mutated on refused undo: %+v, %v", stored, gerr)
+	}
+	if pristine, perr := ygit.ResolveCommit(f.dir, "pristine"); perr != nil || pristine != f.base {
+		t.Fatalf("pristine moved: %s, %v", pristine, perr)
+	}
+}
+
+func TestShapeSourceUndoClosesOpenProposalFirst(t *testing.T) {
+	f := newShapeSourceFixture(t)
+	newShapingDelegate = func(agent string) shape.Delegator {
+		return stubShapingDelegate{agent: agent, includeTask: true}
+	}
+
+	pr1, err := f.run("wish", "src/yoke", "Approved base change")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.runRaw("verify", "src/yoke", pr1.ID); err != nil {
+		t.Fatal(err)
+	}
+	merged1, err := f.run("approve", "src/yoke", pr1.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	openPR, err := f.run("wish", "src/yoke", "Open follow-up proposal")
+	if err != nil {
+		t.Fatal(err)
+	}
+	closed, err := f.run("undo", "src/yoke")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if closed.ID != openPR.ID || closed.State != src.PRStateClosed {
+		t.Fatalf("undo with open proposal = %+v; want closed %s", closed, openPR.ID)
+	}
+	if local, rerr := ygit.ResolveCommit(f.dir, "local"); rerr != nil || local != merged1.MergedSHA {
+		t.Fatalf("local moved when closing open proposal: %s, %v; want %s", local, rerr, merged1.MergedSHA)
+	}
+	if stored1, gerr := src.GetPR(f.home, merged1.ID); gerr != nil || stored1.State != src.PRStateMerged {
+		t.Fatalf("approved proposal changed when closing open proposal: %+v, %v", stored1, gerr)
+	}
+}
+
+func TestShapeSourceUndoNothingToUndoNamesFix(t *testing.T) {
+	f := newShapeSourceFixture(t)
+	_, err := f.runRaw("undo", "src/yoke")
+	if err == nil || !strings.Contains(err.Error(), "bashy shape wish src/yoke") {
+		t.Fatalf("undo with nothing to undo = %v; want actionable fix naming bashy shape wish src/yoke", err)
+	}
+	if pristine, perr := ygit.ResolveCommit(f.dir, "pristine"); perr != nil || pristine != f.base {
+		t.Fatalf("pristine moved: %s, %v", pristine, perr)
 	}
 }

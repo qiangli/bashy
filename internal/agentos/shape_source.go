@@ -64,11 +64,18 @@ func executeShapeSource(ctx context.Context, r shapeCLIRequest, selector string)
 		if r.Verb == "status" {
 			return open, nil
 		}
-		if len(open) == 0 {
-			return nil, fmt.Errorf("shape: no open source proposal for %s", r.App)
+		if len(open) > 0 {
+			// Close the local PR through src, retaining its review history.
+			return src.ClosePR(home, open[len(open)-1].ID)
 		}
-		// Close the local PR through src, retaining its review history.
-		return src.ClosePR(home, open[len(open)-1].ID)
+		actor := strings.TrimSpace(r.Actor)
+		if r.Caller != nil && strings.TrimSpace(r.Caller.Actor) != "" {
+			actor = strings.TrimSpace(r.Caller.Actor)
+		}
+		if actor == "" {
+			actor = strings.TrimSpace(r.User)
+		}
+		return src.UndoLastMergedPR(home, selector, actor)
 	case "show", "preview", "diff", "verify", "approve":
 		id, err := strconv.Atoi(r.ID)
 		if err != nil || id < 1 || strconv.Itoa(id) != r.ID {
