@@ -45,7 +45,6 @@ cache or the sibling checkout, not inferred from a repository badge.
 ## Embedded in the binary (our own code)
 
 - `skills/` — `//go:embed` of bashy's shipped skills (first-party).
-- `native/siglaunch.c.in` — the unix C launcher (first-party; not cgo).
 
 ## Open findings against §1 (owner: Sprint 350, story 385)
 

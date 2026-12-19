@@ -145,6 +145,36 @@ func sortedCopy(s []string) []string {
 	return out
 }
 
+// New native products use the same layout as cross-builds. Keep the
+// original paired fixture below to exercise legacy archive ingestion.
+func TestSingleFileShellArchives(t *testing.T) {
+	f := newDistFixture(t)
+	for _, shell := range []string{"bash", "sh"} {
+		stage := filepath.Join(f.stage, "linux/amd64")
+		if err := os.Remove(filepath.Join(stage, shell+".real")); err != nil {
+			t.Fatal(err)
+		}
+		write(t, filepath.Join(stage, shell), shell)
+	}
+	_, _, err := Package(f.source, f.outpost, f.stage, filepath.Join(f.root, "dist"), "v1.0.0-rc.38-dev", fixturePlatforms, fixtureOtel, "nfpm", PackageOptions{Inspect: fixtureInspect, Run: fixtureNfpm("package fixture")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, platform := range []string{"linux-amd64", "darwin-arm64"} {
+		for _, family := range []string{"bash", "bashy"} {
+			file := family + "-" + platform + ".tar.gz"
+			got := tarNames(t, filepath.Join(f.root, "dist/assets", file))
+			want := []string{"README.md", "LICENSE", "bash", "sh"}
+			if family == "bashy" {
+				want = append(want, "bashy", "outpost", "LICENSE.outpost")
+			}
+			if !reflect.DeepEqual(got, sortedCopy(want)) {
+				t.Fatalf("%s: got %v, want %v", file, got, want)
+			}
+		}
+	}
+}
+
 func TestAssetSetAndActualNativePairs(t *testing.T) {
 	f := newDistFixture(t)
 	layouts, assets, err := Package(f.source, f.outpost, f.stage, filepath.Join(f.root, "dist"), "v1.0.0-rc.38-dev",

@@ -118,6 +118,15 @@ func (r *report) image(arch string) error {
 	}
 	r.Image = lock["image_digest"]
 	for _, name := range []string{"go", "zig"} {
+		if name == "zig" {
+			switch lock["image_c_compiler"] {
+			case "none":
+				continue
+			case "", "zig": // Older locks predate the marker and still require both pins.
+			default:
+				return fmt.Errorf("unknown image C compiler %q", lock["image_c_compiler"])
+			}
+		}
 		if name == "go" && lock["go_built_from_source"] != "" {
 			r.Inputs = append(r.Inputs, input{"go-source", lock["go_version"], "sha256:" + lock["go_built_from_source"], "L3"})
 			continue

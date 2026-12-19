@@ -912,8 +912,6 @@ go_version=$(lock_get go_version)
 go_source_sha256=$(lock_get go_source_sha256)
 go_sha256_amd64=$(lock_get go_sha256_amd64)
 go_sha256_arm64=$(lock_get go_sha256_arm64)
-zig_version=$(lock_get zig_version)
-zig_sha256_amd64=$(lock_get zig_sha256_amd64)
 base_image=localhost/bashy-base:$version
 image=localhost/bashy-build:$version-go$go_version
 previous=
@@ -929,7 +927,7 @@ ctx=${BASHY_BUILD_CTX:-${tmp%/}/bashy-build-roll-$version}
 rm -rf "$ctx"
 mkdir -p "$ctx"
 for name in mode version sources binary here lock sealed go_version go_source_sha256 go_sha256_amd64 go_sha256_arm64 \
-  zig_version zig_sha256_amd64 base_image image previous previous_image previous_digest; do
+  base_image image previous previous_image previous_digest; do
   printf '%s=%q\n' "$name" "${!name}"
 done > "$ctx/env"
 echo "bashy-build build: $mode $version (context $ctx)" >&2
@@ -1104,16 +1102,14 @@ cp "$here/Containerfile.base" "$ctx/Containerfile"
 ```
 
 ### roll-toolchains
-The build image's toolchains: Go and Zig, pinned in `image.lock`, downloaded
-once and verified here, so the image build itself fetches nothing. Pre-seeded
-tarballs (`BASHY_GO_SOURCE_TARBALL`, `BASHY_IMAGE_GO_TARBALL` for a seed or SDK bump, `BASHY_ZIG_TARBALL`) or `file://` mirrors
-(`BASHY_GO_DL_BASE`, `BASHY_ZIG_DL_BASE`) serve an offline run; a sealed build
-refuses to download.
+Stage Go source pinned by `image.lock` and verify its checksum. Supply
+`BASHY_GO_SOURCE_TARBALL` or a `file://` mirror via `BASHY_GO_DL_BASE`
+for a sealed run. A seed or SDK transition also needs the Go binary archive.
 Requires: roll-rootfs
 Effects: exec, net, read, write
 
 ```bsh
-echo 'roll-toolchains: fetch or copy the pinned Go and Zig archives and verify their SHA-256' >&2
+echo 'roll-toolchains: fetch or copy the pinned Go archives and verify their SHA-256' >&2
 set -eu
 fail() { echo "bashy-build build: $*" >&2; exit 1; }
 tmp=${TMPDIR:-/tmp}
@@ -1133,7 +1129,7 @@ fetch_pinned() { # URL SHA256 OUT [PRESEEDED]
     case $1 in
       file://*) cp "${1#file://}" "$3" || fail "missing mirrored file: $1" ;;
       *)
-        [[ $sealed != 1 ]] || fail "a sealed build refuses to download $1; pre-seed it (BASHY_GO_SOURCE_TARBALL / BASHY_IMAGE_GO_TARBALL / BASHY_ZIG_TARBALL) or point BASHY_GO_DL_BASE / BASHY_ZIG_DL_BASE at a file:// mirror"
+        [[ $sealed != 1 ]] || fail "a sealed build refuses to download $1; pre-seed it (BASHY_GO_SOURCE_TARBALL / BASHY_IMAGE_GO_TARBALL) or point BASHY_GO_DL_BASE at a file:// mirror"
         "$BASHY" fetch --fail --timeout 15m --output "$3" "$1" || fail "download failed: $1 (check network access, or pre-seed the tarball)" ;;
     esac
   fi
@@ -1141,18 +1137,16 @@ fetch_pinned() { # URL SHA256 OUT [PRESEEDED]
   [[ $got == "$2" ]] || fail "$1: sha256 $got, but image.lock pins $2"
 }
 case "${BASHY_GO_ARCH:-$(uname -m)}" in
-  x86_64|amd64) target_arch=amd64; go_sum=$go_sha256_amd64; zig_sum=$zig_sha256_amd64; zig_arch=x86_64 ;;
-  *) fail "the official build image is amd64: no pinned Zig for $(uname -m)" ;;
+  x86_64|amd64) target_arch=amd64; go_sum=$go_sha256_amd64 ;;
+  *) fail "the official build image is amd64: unsupported target $(uname -m)" ;;
 esac
 image_go_base=${BASHY_GO_DL_BASE:-https://go.dev/dl}
-image_zig_base=${BASHY_ZIG_DL_BASE:-https://ziglang.org/download}
 fetch_pinned "$image_go_base/go$go_version.src.tar.gz" "$go_source_sha256" "$tctx/go.src.tar.gz" "${BASHY_GO_SOURCE_TARBALL:-}"
 if [[ $mode == seed ]]; then
   fetch_pinned "$image_go_base/go$go_version.linux-$target_arch.tar.gz" "$go_sum" "$tctx/go.tar.gz" "${BASHY_IMAGE_GO_TARBALL:-}"
 else
   : > "$tctx/go.tar.gz"
 fi
-fetch_pinned "$image_zig_base/$zig_version/zig-$zig_arch-linux-$zig_version.tar.xz" "$zig_sum" "$tctx/zig.tar.xz" "${BASHY_ZIG_TARBALL:-}"
 printf 'target_arch=%q\n' "$target_arch" >> "$ctx/env"
 ```
 
@@ -1190,8 +1184,6 @@ if [[ $mode == roll ]]; then bootstrap_image="$previous_image@$previous_digest";
   --build-arg GO_VERSION="$go_version" \
   --build-arg GO_SHA256_AMD64="$go_sha256_amd64" \
   --build-arg GO_SHA256_ARM64="$go_sha256_arm64" \
-  --build-arg ZIG_VERSION="$zig_version" \
-  --build-arg ZIG_SHA256_AMD64="$zig_sha256_amd64" \
   --build-arg TARGETARCH="$target_arch" \
   --build-arg IMAGE_ID="$image" \
   "$ctx/toolchains"
@@ -1204,12 +1196,12 @@ printf '%s=%q\n' base_digest "$base_digest" image_digest "$image_digest" unique 
 
 ### roll-smoke
 Smoke the new build image by digest: it runs bashy as its shell and has the
-toolchain (Go, a C compiler) and the image identity.
+source-built Go toolchain and the image identity.
 Requires: roll-images
 Effects: exec, read
 
 ```bsh
-echo 'roll-smoke: oci run the new image by digest: bashy --version, go version, cc --version' >&2
+echo 'roll-smoke: oci run the new image by digest: bashy --version, go version, Go fixed point, no C toolchain' >&2
 set -eu
 tmp=${TMPDIR:-/tmp}
 ctx=${BASHY_BUILD_CTX:-${tmp%/}/bashy-build-roll-${VERSION:?}}
@@ -1217,7 +1209,7 @@ ctx=${BASHY_BUILD_CTX:-${tmp%/}/bashy-build-roll-${VERSION:?}}
 if [[ -n ${BASHY_OCI:-} ]]; then read -r -a oci <<< "$BASHY_OCI"; else oci=("$BASHY" oci); fi
 run_flags=()
 if [[ $sealed == 1 ]]; then run_flags=(--network=none); fi
-"${oci[@]}" run --rm "${run_flags[@]}" "$image@$image_digest" -c 'set -e; bashy --version | head -1; go version; cc --version | head -1; test -n "$BASHY_BUILD_IMAGE"; cd /usr/local/go; sha256sum -c GO-FIXED-POINT.sha256'
+"${oci[@]}" run --rm "${run_flags[@]}" "$image@$image_digest" -c 'set -e; bashy --version | head -1; go version; test ! -e /opt/zig; test ! -e /usr/local/bin/cc; test ! -e /usr/local/bin/c++; test -n "$BASHY_BUILD_IMAGE"; cd /usr/local/go; sha256sum -c GO-FIXED-POINT.sha256'
 ```
 
 ### roll-lock
@@ -1239,6 +1231,7 @@ printf '%s\n' \
   "bashy_version=$version" \
   "bashy_sha256=$(sha256_file "$ctx/rootfs/bashy")" \
   "previous_version=$previous" \
+  "image_c_compiler=none" \
   "go_built_from_source=$go_source_sha256" \
   "built_with_digest=$built_with" \
   "base_image=$base_image" \
@@ -2215,7 +2208,7 @@ sealed evidence into the configured roots and must return success only for
 Record the arm, exact approved commits, public ledger/runner hashes, and
 retrieval verdict in the release evidence. Missing harness/approval, source
 drift, incomplete receipt, or any red TP exits nonzero and blocks the Bashy
-POSIX release gate. The local strict `bin/sh{,.real}` build checks the same
+POSIX release gate. The local strict `bin/sh` build checks the same
 source/target recipe; the leased Linux test host rebuilds its own Linux SUT bytes. The GNU-compatible
 `bin/bash` 86-fixture gate remains separate.
 Effects: cred, exec, net, read, write
@@ -2510,7 +2503,7 @@ rm -rf "$bin_dir"
 Build ONLY `bin/bash` — the pure Bash 5.3 drop-in from cmd/bash (import graph
 never includes coreutils; ~5.7 MB). All the conformance harness needs. Uses
 `scripts/go-product.sh build` so the startup signal contract is enabled.
-Effects: cred, exec, net, read, write
+Effects: cred, destroy, exec, net, read, write
 
 ```bash
 set -e
@@ -2519,9 +2512,6 @@ mkdir -p "$bin_dir"
 BASHY_EXE="${BASHY:-bashy}"
 go_cmd="${GO:-$BASHY_EXE go}"
 goos="${GOOS:-$($go_cmd env GOOS)}"
-goarch="${GOARCH:-$($go_cmd env GOARCH)}"
-hostgoos="$($go_cmd env GOHOSTOS)"
-hostgoarch="$($go_cmd env GOHOSTARCH)"
 ext=""
 [ "$goos" = windows ] && ext=.exe
 BUILD_ID="${BUILD_ID:-}"
@@ -2537,27 +2527,19 @@ SHELL_RUNTIME_COMMIT=$(sed -n -E 's|^[[:space:]]*(require[[:space:]]+)?github[.]
 SHELL_RUNTIME_COMMIT_TIME=
 LDFLAGS="-s -w -X 'github.com/bashsharp/bashsharp/cli.bashVersion=5.3.0(1)-bashy-${VERSION:-dev}' -X 'github.com/bashsharp/bashsharp/cli.buildID=${BUILD_ID}' -X 'github.com/bashsharp/bashsharp/transpile.ShellRuntimeCommit=${SHELL_RUNTIME_COMMIT}' -X 'github.com/bashsharp/bashsharp/transpile.ShellRuntimeCommitTime=${SHELL_RUNTIME_COMMIT_TIME}'"
 out="$bin_dir/bash"
-if [ "$goos" = "$hostgoos" ] && [ "$goarch" = "$hostgoarch" ] && [ "$(BASHY="$BASHY_EXE" "$BASHY_EXE" scripts/launcher-wanted.sh build-bash)" = 1 ]; then
-  if [ -n "${GO:-}" ]; then
-    BASHY_EXE="" scripts/go-product.sh build -trimpath -ldflags "$LDFLAGS" -o "$out.real" github.com/qiangli/bash/cmd/bash
-  else
-    BASHY_EXE="$BASHY_EXE" scripts/go-product.sh build -trimpath -ldflags "$LDFLAGS" -o "$out.real" github.com/qiangli/bash/cmd/bash
-  fi
-  cc -x c -std=c11 -O2 -Wall -Wextra -Werror -o "$out" native/siglaunch.c.in
+if [ -n "${GO:-}" ]; then
+  CGO_ENABLED=0 BASHY_EXE="" scripts/go-product.sh build -trimpath -ldflags "$LDFLAGS" -o "$out$ext" github.com/qiangli/bash/cmd/bash
 else
-  rm -f "$out.real"
-  if [ -n "${GO:-}" ]; then
-    BASHY_EXE="" scripts/go-product.sh build -trimpath -ldflags "$LDFLAGS" -o "$out$ext" github.com/qiangli/bash/cmd/bash
-  else
-    BASHY_EXE="$BASHY_EXE" scripts/go-product.sh build -trimpath -ldflags "$LDFLAGS" -o "$out$ext" github.com/qiangli/bash/cmd/bash
-  fi
+  CGO_ENABLED=0 BASHY_EXE="$BASHY_EXE" scripts/go-product.sh build -trimpath -ldflags "$LDFLAGS" -o "$out$ext" github.com/qiangli/bash/cmd/bash
 fi
+# Clean obsolete payloads only after a successful replacement.
+[ -n "$ext" ] || rm -f "$out.real"
 echo "built $out (pure drop-in)"
 ```
 
 ### build-sh
 Build ONLY `bin/sh` — the pure strict POSIX sh for the opt-in shell conformance gate.
-Effects: cred, exec, net, read, write
+Effects: cred, destroy, exec, net, read, write
 
 ```bash
 set -e
@@ -2566,9 +2548,6 @@ mkdir -p "$bin_dir"
 BASHY_EXE="${BASHY:-bashy}"
 go_cmd="${GO:-$BASHY_EXE go}"
 goos="${GOOS:-$($go_cmd env GOOS)}"
-goarch="${GOARCH:-$($go_cmd env GOARCH)}"
-hostgoos="$($go_cmd env GOHOSTOS)"
-hostgoarch="$($go_cmd env GOHOSTARCH)"
 ext=""
 [ "$goos" = windows ] && ext=.exe
 BUILD_ID="${BUILD_ID:-}"
@@ -2584,21 +2563,13 @@ SHELL_RUNTIME_COMMIT=$(sed -n -E 's|^[[:space:]]*(require[[:space:]]+)?github[.]
 SHELL_RUNTIME_COMMIT_TIME=
 LDFLAGS="-s -w -X 'github.com/bashsharp/bashsharp/cli.bashVersion=5.3.0(1)-bashy-${VERSION:-dev}' -X 'github.com/bashsharp/bashsharp/cli.buildID=${BUILD_ID}' -X 'github.com/bashsharp/bashsharp/transpile.ShellRuntimeCommit=${SHELL_RUNTIME_COMMIT}' -X 'github.com/bashsharp/bashsharp/transpile.ShellRuntimeCommitTime=${SHELL_RUNTIME_COMMIT_TIME}'"
 out="$bin_dir/sh"
-if [ "$goos" = "$hostgoos" ] && [ "$goarch" = "$hostgoarch" ] && [ "$(BASHY="$BASHY_EXE" "$BASHY_EXE" scripts/launcher-wanted.sh build-sh)" = 1 ]; then
-  if [ -n "${GO:-}" ]; then
-    BASHY_EXE="" scripts/go-product.sh build -trimpath -ldflags "$LDFLAGS" -o "$out.real" ./cmd/sh
-  else
-    BASHY_EXE="$BASHY_EXE" scripts/go-product.sh build -trimpath -ldflags "$LDFLAGS" -o "$out.real" ./cmd/sh
-  fi
-  cc -x c -std=c11 -O2 -Wall -Wextra -Werror -o "$out" native/siglaunch.c.in
+if [ -n "${GO:-}" ]; then
+  CGO_ENABLED=0 BASHY_EXE="" scripts/go-product.sh build -trimpath -ldflags "$LDFLAGS" -o "$out$ext" github.com/qiangli/bash/cmd/sh
 else
-  rm -f "$out.real"
-  if [ -n "${GO:-}" ]; then
-    BASHY_EXE="" scripts/go-product.sh build -trimpath -ldflags "$LDFLAGS" -o "$out$ext" ./cmd/sh
-  else
-    BASHY_EXE="$BASHY_EXE" scripts/go-product.sh build -trimpath -ldflags "$LDFLAGS" -o "$out$ext" ./cmd/sh
-  fi
+  CGO_ENABLED=0 BASHY_EXE="$BASHY_EXE" scripts/go-product.sh build -trimpath -ldflags "$LDFLAGS" -o "$out$ext" github.com/qiangli/bash/cmd/sh
 fi
+# Clean obsolete payloads only after a successful replacement.
+[ -n "$ext" ] || rm -f "$out.real"
 echo "built $out (pure POSIX sh)"
 ```
 

@@ -8,7 +8,7 @@ host shell happens to have installed.
 
 - `Containerfile.base` packages the bashy shell and applets in a scratch image.
   The previous build image compiles that Bashy binary.
-- `Containerfile` adds checksum-locked Go and Zig toolchains from the
+- `Containerfile` builds the Go toolchain from the
   prepared build context. There is no Python: the release glue is Go
   (`tools/release`, run through `scripts/go-tool.sh`).
 - `image.lock` records the toolchain pins, source commits, Bashy payload
@@ -85,9 +85,8 @@ Prepare the locked image and `BASHY_BUILD_CACHE_VOLUME` before running. The
 cache needs the Go modules for the selected lane, including nested tools and
 adapters. Dist also needs the pinned nFPM in the volume's `dist-tools` directory.
 For a roll, provide `commits.txt` with full `<role>_commit` values for
-`bashy`, `coreutils`, `sh` and `readline`. Provide the pinned Go source and Zig archives through
-`BASHY_GO_SOURCE_TARBALL` and `BASHY_ZIG_TARBALL` or the corresponding
-`file://` mirrors. Seed builds and SDK version transitions may also need
+`bashy`, `coreutils`, `sh` and `readline`. Provide the pinned Go source through
+`BASHY_GO_SOURCE_TARBALL` or a `file://` mirror. Seed builds and SDK version transitions may also need
 `BASHY_IMAGE_GO_TARBALL`. A normal roll bootstraps Go from the previous
 locked image in a network-disabled stage, then repeats from clean source
 and an empty cache with the first result as bootstrap. It compares the Go
@@ -106,8 +105,10 @@ prerequisite, applet and smoke failures before returning a single status.
 The smoke uses the locked local image with networking disabled and
 read-only source and module mounts. The command atlas checks presence, and
 the applet parsers validate the recorded options. Small fixtures exercise
-tar, install, mktemp, Git and C linking. Zig writes to disposable scratch
-space. Dist checks its release tools and the nested Bash command module. Its
+tar, install, mktemp and Git. The previous image still has Zig and its
+inventory reports it. The next image starts from the scratch base and
+copies only the rebuilt Go toolchain. Record `image_c_compiler=none`
+and remove the Zig pins only with that image's verified digest. Dist checks its release tools and the nested Bash command module. Its
 in-image Go verifier uses `golang.org/x/mod/sumdb/dirhash.Hash1` and allows
 only the two generated yoke runner files removed by `isolated_modcache` to
 differ from the Go cache checksum.

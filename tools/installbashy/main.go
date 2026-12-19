@@ -76,18 +76,7 @@ func main() {
 	if err := installpair.VerifyOptional(bashSource, installpair.Runner(runCommand)); err != nil {
 		fatal(fmt.Errorf("refusing invalid bash launcher/payload pair: %w", err))
 	}
-	// The lean bash drop-in still has a native launcher and Go payload on Unix.
-	// Install that payload first so its launcher never lacks a companion.
-	for _, pair := range [][2]string{{bashSource + ".real", bashTarget + ".real"}} {
-		if _, err := os.Stat(pair[0]); err == nil {
-			if err := installExecutable(pair[0], pair[1]); err != nil {
-				fatal(fmt.Errorf("install payload %s: %w", filepath.Base(pair[1]), err))
-			}
-		} else if !errors.Is(err, os.ErrNotExist) {
-			fatal(err)
-		}
-	}
-	if err := installExecutable(bashSource, bashTarget); err != nil {
+	if err := installBash(bashSource, bashTarget); err != nil {
 		fatal(fmt.Errorf("install bash: %w", err))
 	}
 	if err := installExecutable(bashySource, bashyTarget); err != nil {
@@ -108,6 +97,29 @@ func main() {
 	}
 
 	fmt.Printf("installed %s and %s (dhnt user bin); POSIX manuals in %s\n", bashTarget, bashyTarget, manDir)
+}
+
+// installBash accepts previously verified legacy pairs. Retire their payload
+// only after the one-file replacement has successfully been installed.
+func installBash(src, dst string) error {
+	_, err := os.Stat(src + ".real")
+	legacy := err == nil
+	if legacy {
+		if err := installExecutable(src+".real", dst+".real"); err != nil {
+			return err
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if err := installExecutable(src, dst); err != nil {
+		return err
+	}
+	if !legacy {
+		if err := os.Remove(dst + ".real"); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+	}
+	return nil
 }
 
 func executableName(name string) string {

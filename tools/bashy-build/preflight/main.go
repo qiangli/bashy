@@ -329,16 +329,13 @@ func (c config) toolchains(r *report, lock map[string]string) string {
 	if c.mode == "roll" && c.arch != "amd64" && c.arch != "x86_64" {
 		r.fail("official image requires amd64, got %s (BASHY_GO_ARCH)", c.arch)
 	}
-	for _, key := range []string{"go_version", "zig_version"} {
-		if !artifactVersion.MatchString(lock[key]) {
-			r.fail("image.lock has invalid %s %q", key, lock[key])
-		}
+	if !artifactVersion.MatchString(lock["go_version"]) {
+		r.fail("image.lock has invalid go_version %q", lock["go_version"])
 	}
 	type input struct{ key, pathVar, mirrorVar, filename string }
 	inputs := []input{
 		{"go_source_sha256", "BASHY_GO_SOURCE_TARBALL", "BASHY_GO_DL_BASE", "go" + lock["go_version"] + ".src.tar.gz"},
 		{"go_sha256_amd64", "BASHY_IMAGE_GO_TARBALL", "BASHY_GO_DL_BASE", "go" + lock["go_version"] + ".linux-amd64.tar.gz"},
-		{"zig_sha256_amd64", "BASHY_ZIG_TARBALL", "BASHY_ZIG_DL_BASE", lock["zig_version"] + "/zig-x86_64-linux-" + lock["zig_version"] + ".tar.xz"},
 	}
 	if c.env("BASHY_GO_TARBALL") != "" {
 		inputs = append(inputs, input{"go_sha256_amd64", "BASHY_GO_TARBALL", "", ""})

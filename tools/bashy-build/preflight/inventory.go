@@ -493,7 +493,7 @@ func (c invocation) command() (name string, routes []string, args []string) {
 		name, args = args[0], args[1:]
 	}
 	name = path.Base(name)
-	if name == "git" || name == "oci" || name == "release" || name == "self" || name == "go" || name == "zig" || name == "nfpm" || name == "cosign" || name == "meet" {
+	if name == "git" || name == "oci" || name == "release" || name == "self" || name == "go" || name == "nfpm" || name == "cosign" || name == "meet" {
 		for j := 0; j < len(args); j++ {
 			arg := args[j]
 			if arg == "-C" {

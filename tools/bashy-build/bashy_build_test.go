@@ -45,7 +45,7 @@ func TestImageLockAndContainerfileConsistency(t *testing.T) {
 		t.Fatalf("image.lock go_version = %q, want 1.27.5", got)
 	}
 	hex64 := regexp.MustCompile(`^[0-9a-f]{64}$`)
-	for _, k := range []string{"go_source_sha256", "go_sha256_amd64", "go_sha256_arm64", "zig_sha256_amd64", "bashy_sha256"} {
+	for _, k := range []string{"go_source_sha256", "go_sha256_amd64", "go_sha256_arm64", "bashy_sha256"} {
 		if !hex64.MatchString(kv[k]) {
 			t.Fatalf("image.lock %s = %q, want 64-char lowercase hex", k, kv[k])
 		}
@@ -78,12 +78,13 @@ func TestImageLockAndContainerfileConsistency(t *testing.T) {
 		t.Fatalf("read Containerfile: %v", err)
 	}
 	cf := string(cfBytes)
+	if strings.Contains(strings.ToLower(cf), "zig") || strings.Contains(cf, "/usr/local/bin/cc") {
+		t.Fatal("image must not ship a C toolchain")
+	}
 	for _, want := range []string{
 		"ARG GO_VERSION=" + kv["go_version"],
 		"ARG GO_SHA256_AMD64=" + kv["go_sha256_amd64"],
 		"ARG GO_SHA256_ARM64=" + kv["go_sha256_arm64"],
-		"ARG ZIG_VERSION=" + kv["zig_version"],
-		"ARG ZIG_SHA256_AMD64=" + kv["zig_sha256_amd64"],
 		"BASHY_GO_VERSION=${GO_VERSION}",
 		"BASHY_ADAPTER_CACHE=/var/cache/bashy-build/adapters",
 		".binmgr-tree-complete",
@@ -312,15 +313,6 @@ func TestBuildShRollStagesGoToolchainAcrossVersionBump(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	zigDir := filepath.Join(dlDir, "0.16.0")
-	if err := os.MkdirAll(zigDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	zigTgz, zigSum := makeFakeGoTarball(t, "zig")
-	if err := os.WriteFile(filepath.Join(zigDir, "zig-x86_64-linux-0.16.0.tar.xz"), zigTgz, 0o644); err != nil {
-		t.Fatal(err)
-	}
-
 	sources := filepath.Join(tmp, "sources")
 	for _, repo := range []string{"bashy", "coreutils", "sh", "readline"} {
 		dir := filepath.Join(sources, repo)
@@ -342,8 +334,8 @@ func TestBuildShRollStagesGoToolchainAcrossVersionBump(t *testing.T) {
 
 	writeLock := func(path, amdSum, armSum string) {
 		lock := fmt.Sprintf(
-			"bashy_version=v1.0.0-rc.37\nprevious_version=v1.0.0-rc.37\ngo_version=1.27.4\ngo_source_sha256=%s\ngo_sha256_amd64=%s\ngo_sha256_arm64=%s\nzig_version=0.16.0\nzig_sha256_amd64=%s\nimage=localhost/bashy-build:v1.0.0-rc.37-go1.27.2-111111111111\nimage_digest=%s\n",
-			sumHex, amdSum, armSum, zigSum, prevDigest,
+			"bashy_version=v1.0.0-rc.37\nprevious_version=v1.0.0-rc.37\ngo_version=1.27.4\ngo_source_sha256=%s\ngo_sha256_amd64=%s\ngo_sha256_arm64=%s\nimage=localhost/bashy-build:v1.0.0-rc.37-go1.27.2-111111111111\nimage_digest=%s\n",
+			sumHex, amdSum, armSum, prevDigest,
 		)
 		if err := os.WriteFile(path, []byte(lock), 0o644); err != nil {
 			t.Fatal(err)
@@ -455,7 +447,6 @@ esac
 		"BASHY_BUILD_LOCK="+badLock,
 		"BASHY_OCI="+stubOCI,
 		"BASHY_GO_DL_BASE=file://"+dlDir,
-		"BASHY_ZIG_DL_BASE=file://"+dlDir,
 		"BASHY_GO_ARCH=amd64",
 	)
 	if out, err := badCmd.CombinedOutput(); err == nil || !strings.Contains(string(out), "sha256") {
@@ -471,7 +462,6 @@ esac
 		"BASHY_BUILD_LOCK="+goodLock,
 		"BASHY_OCI="+stubOCI,
 		"BASHY_GO_DL_BASE=file://"+dlDir,
-		"BASHY_ZIG_DL_BASE=file://"+dlDir,
 		"BASHY_GO_ARCH=amd64",
 	)
 	var stderr bytes.Buffer
@@ -622,7 +612,7 @@ func TestRollSeedPackagesReleasedBinary(t *testing.T) {
 		t.Fatal(err)
 	}
 	lock := filepath.Join(tmp, "image.lock")
-	lockBody := fmt.Sprintf("bashy_version=v1.0.0-old\ngo_version=1.27.4\ngo_source_sha256=%[1]x\ngo_sha256_amd64=%[1]x\ngo_sha256_arm64=%[1]x\nzig_version=0.16.0\nzig_sha256_amd64=%[1]x\nimage=localhost/bashy-build:old\nimage_digest=sha256:old\n", sum)
+	lockBody := fmt.Sprintf("bashy_version=v1.0.0-old\ngo_version=1.27.4\ngo_source_sha256=%[1]x\ngo_sha256_amd64=%[1]x\ngo_sha256_arm64=%[1]x\nimage=localhost/bashy-build:old\nimage_digest=sha256:old\n", sum)
 	if err := os.WriteFile(lock, []byte(lockBody), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -633,8 +623,8 @@ func TestRollSeedPackagesReleasedBinary(t *testing.T) {
 	}
 	ctx := filepath.Join(tmp, "ctx")
 	env := append(os.Environ(), "BASHY_BUILD_LOCK="+lock, "BASHY_OCI="+engine, "BASHY_BUILD_CTX="+ctx, "BASHY_GO_ARCH=amd64",
-		"BASHY_GO_SOURCE_TARBALL="+archive, "BASHY_IMAGE_GO_TARBALL="+archive, "BASHY_ZIG_TARBALL="+archive, "BASHY_OFFLINE=1", "BASHY_BUILD_OFFLINE=",
-		"BASHY_BUILD_PREFLIGHT="+filepath.Join(tmp, "missing"), "BASHY_GO_TARBALL=", "BASHY_GO_DL_BASE=", "BASHY_ZIG_DL_BASE=")
+		"BASHY_GO_SOURCE_TARBALL="+archive, "BASHY_IMAGE_GO_TARBALL="+archive, "BASHY_OFFLINE=1", "BASHY_BUILD_OFFLINE=",
+		"BASHY_BUILD_PREFLIGHT="+filepath.Join(tmp, "missing"), "BASHY_GO_TARBALL=", "BASHY_GO_DL_BASE=")
 
 	cmd := exec.Command("/bin/sh", "build.sh", "seed", "v1.0.0-seed", binary)
 	cmd.Env = env
@@ -648,6 +638,7 @@ func TestRollSeedPackagesReleasedBinary(t *testing.T) {
 	released := sha256.Sum256([]byte("#!/bin/sh\nexit 0\n"))
 	want := map[string]string{
 		"bashy_version":     "v1.0.0-seed",
+		"image_c_compiler":  "none",
 		"bashy_sha256":      hex.EncodeToString(released[:]),
 		"previous_version":  "",
 		"built_with_digest": "released-binary:sha256:" + hex.EncodeToString(released[:]),

@@ -116,21 +116,17 @@ case "$(/tmp/bashy-preflight-go/go/bin/go version)" in
 esac
 `)
 	}
-	for _, item := range []struct{ label, body, version string }{
-		{"Go", "/usr/local/go/bin/go version", "go" + lock["go_version"]},
-		{"Zig", "/opt/zig/zig version", lock["zig_version"]},
-	} {
-		item := item
-		probes = append(probes, probe{item.label + " toolchain", item.body, func(out string) {
-			if item.version == "" || !strings.Contains(" "+out+" ", " "+item.version+" ") {
-				// On a roll the previous image is allowed to have an older Go
-				// patch. The roll stages the checksum-locked Go tarball.
-				if goArchive == "" || item.label != "Go" || !strings.HasPrefix(out, "go version go") {
-					r.fail("%s toolchain: %q does not contain pinned version %q", item.label, out, item.version)
-				}
-			}
-		}})
+	if lock["image_c_compiler"] == "none" {
+		add("no C toolchain", "test ! -e /opt/zig && test ! -e /usr/local/bin/cc && test ! -e /usr/local/bin/c++")
 	}
+	probes = append(probes, probe{"Go toolchain", "/usr/local/go/bin/go version", func(out string) {
+		version := "go" + lock["go_version"]
+		// On a roll the previous image may carry an older patch when
+		// the pinned replacement SDK has already been staged and checked.
+		if !strings.Contains(" "+out+" ", " "+version+" ") && (goArchive == "" || !strings.HasPrefix(out, "go version go")) {
+			r.fail("Go toolchain: %q does not contain pinned version %q", out, version)
+		}
+	}})
 	for _, smoke := range append(fixtureProbes(), argumentProbes(calls, "image")...) {
 		probes = append(probes, smoke)
 	}

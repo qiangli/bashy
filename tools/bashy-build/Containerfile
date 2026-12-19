@@ -1,11 +1,8 @@
 # syntax=docker/dockerfile:1
 # The official build image: every build of bashy and its release runs in it,
 # here and on the gate host. It is bashy-base (FROM scratch, bashy only) plus
-# the toolchains the build pins in tools/bashy-build/image.lock: Go and Zig
-# (the C compiler). build.sh downloads both, verifies them against
-# the locked SHA-256 and puts them in this build context, so the image build
-# fetches nothing. No package manager runs (Sprint 227).
-#
+# Go rebuilt from the checksum-locked source. The bootstrap stage keeps
+# its previous toolchain outside the final image.
 # Build with tools/bashy-build/build.sh, which passes the locked arguments.
 ARG BASE_IMAGE=localhost/bashy-base:dev
 ARG GO_BOOTSTRAP_IMAGE=localhost/bashy-build:previous
@@ -33,9 +30,6 @@ FROM ${BASE_IMAGE}
 ARG GO_VERSION=1.27.5
 ARG GO_SHA256_AMD64=174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91
 ARG GO_SHA256_ARM64=6646f0fca41f88090aef3ebbfc2b93a80b33c329f16f8a140302809eea0ebbdb
-ARG ZIG_VERSION=0.16.0
-ARG ZIG_SHA256_AMD64=70e49664a74374b48b51e6f3fdfbf437f6395d42509050588bd49abe52ba3d00
-ARG TARGETARCH
 ARG IMAGE_ID=unset
 
 # Root steps run bashy with root's own home, so they never create files in
@@ -46,23 +40,7 @@ ENV HOME=/root
 SHELL ["/bashy", "-c"]
 
 COPY --from=go-builder /tmp/rebuild/second/go/ /usr/local/go/
-COPY zig.tar.xz /tmp/toolchains/
-
-RUN set -eu; \
-    case "${TARGETARCH:-amd64}" in \
-      amd64) zig_sum="${ZIG_SHA256_AMD64}" ;; \
-      *) echo "bashy-build: no pinned Zig for ${TARGETARCH}; the official image is amd64" >&2; exit 1 ;; \
-    esac; \
-    echo "${zig_sum}  /tmp/toolchains/zig.tar.xz" | sha256sum -c -; \
-    install -d /usr/local /opt; \
-    tar -C /opt -xJf /tmp/toolchains/zig.tar.xz; \
-    mv /opt/zig-x86_64-linux-"${ZIG_VERSION}" /opt/zig; \
-    printf '#!/bin/sh\nexec /opt/zig/zig cc -target x86_64-linux-musl "$@"\n' > /usr/local/bin/cc; \
-    printf '#!/bin/sh\nexec /opt/zig/zig c++ -target x86_64-linux-musl "$@"\n' > /usr/local/bin/c++; \
-    chmod 0755 /usr/local/bin/cc /usr/local/bin/c++; \
-    rm -rf /tmp/toolchains; \
-    /usr/local/go/bin/go version; \
-    /opt/zig/zig version
+RUN /usr/local/go/bin/go version
 
 # Caches live on the runner and are mounted here (run.sh), never re-downloaded.
 # bashy's Go selector and binmgr tree cache point at the locked /usr/local/go,
@@ -75,7 +53,6 @@ ENV PATH=/usr/local/go/bin:/opt/bashy/bin:/usr/local/bin:/usr/bin:/bin \
     GOMODCACHE=/var/cache/bashy-build/go/pkg/mod \
     GOCACHE=/var/cache/bashy-build/go-build \
     GOTMPDIR=/var/cache/bashy-build/tmp \
-    ZIG_GLOBAL_CACHE_DIR=/var/cache/bashy-build/zig \
     BASHY_BUILD_IMAGE=${IMAGE_ID}
 
 RUN set -eu; \

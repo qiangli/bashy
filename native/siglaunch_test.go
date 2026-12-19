@@ -24,9 +24,9 @@ func TestLauncherPreservesInheritedSignalIgnore(t *testing.T) {
 	payload := launcher + ".real"
 	for _, command := range [][]string{
 		{"./scripts/go-product.sh", "build", "-o", payload, "github.com/qiangli/bash/cmd/bash"},
-		// Keep flags identical to the shipped Make build. GCC's
+		// Keep flags identical to the historical Make build. GCC's
 		// -Wstringop-truncation diagnosis is optimization-sensitive.
-		{cc, "-x", "c", "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", "-o", launcher, "./native/siglaunch.c.in"},
+		{cc, "-x", "c", "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", "-o", launcher, "./native/testdata/siglaunch.c.in"},
 	} {
 		cmd := exec.Command(command[0], command[1:]...)
 		cmd.Dir = root
@@ -116,8 +116,8 @@ f
 		})
 	}
 
-	// Bash's upstream fixtures copy $THIS_SH without knowing that the shipped
-	// Unix executable is a launcher/payload pair. The harness sideband keeps a
+	// Bash's upstream fixtures copy $THIS_SH without knowing that the historical
+	// Unix executable was a launcher/payload pair. The harness sideband keeps a
 	// relocated launcher tied to the exact payload selected for the run.
 	relocated := filepath.Join(dir, "relocated-shell")
 	data, err := os.ReadFile(launcher)

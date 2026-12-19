@@ -19,7 +19,15 @@ func TestImagePins(t *testing.T) {
 	if err := r.finalize(); err != nil {
 		t.Fatal(err)
 	}
-	if r.Counts["L2"]+r.Counts["L3"] != 3 {
+	lock, err := os.ReadFile("tools/bashy-build/image.lock")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := 3
+	if strings.Contains(string(lock), "\nimage_c_compiler=none\n") {
+		want = 2
+	}
+	if r.Counts["L2"]+r.Counts["L3"] != want {
 		t.Fatal(r)
 	}
 	if err := r.image("unsupported"); err == nil {
@@ -102,5 +110,47 @@ func TestModulesOffline(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(d, "go.sum")); !os.IsNotExist(err) {
 		t.Fatal("modified frozen tree")
+	}
+}
+
+func TestZigInventoryFollowsVerifiedImage(t *testing.T) {
+	t.Chdir("../../..")
+	engine, err := os.ReadFile("internal/agentos/engines_podman.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(t.TempDir())
+	for _, dir := range []string{"internal/agentos", "tools/bashy-build"} {
+		if err := os.MkdirAll(dir, 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile("internal/agentos/engines_podman.go", engine, 0644); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		marker  string
+		count   int
+		invalid bool
+	}{{"", 3, false}, {"zig", 3, false}, {"none", 2, false}, {"unknown", 0, true}} {
+		digest := strings.Repeat("b", 64)
+		lock := "image_digest=sha256:" + digest + "\ngo_version=1\ngo_sha256_amd64=" + digest + "\n"
+		if tc.marker != "" {
+			lock += "image_c_compiler=" + tc.marker + "\n"
+		}
+		if tc.marker != "none" {
+			lock += "zig_version=1\nzig_sha256_amd64=" + digest + "\n"
+		}
+		if err := os.WriteFile("tools/bashy-build/image.lock", []byte(lock), 0644); err != nil {
+			t.Fatal(err)
+		}
+		r := report{Candidate: strings.Repeat("a", 40)}
+		err := r.image("amd64")
+		if err == nil {
+			err = r.finalize()
+		}
+		if (err != nil) != tc.invalid || !tc.invalid && len(r.Inputs) != tc.count {
+			t.Fatalf("marker %q: %+v %v", tc.marker, r, err)
+		}
 	}
 }

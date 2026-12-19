@@ -70,7 +70,7 @@ pure drop-in entry (no AgentOS imports), `cmd/bashy` wires `internal/agentos`
 into the shared `internal/cli` core; `internal/agentos/` is the AgentOS wiring
 over `../yoke` + `../coreutils` (ExecHandler ring, front-door dispatch, learn
 middleware, contracts natives); `tools/bash53suite` is the ONE fixture runner;
-`skills/` is embedded; `native/` is the unix C launcher; `scripts/` holds the
+`skills/` is embedded; `native/` is the legacy launcher test fixture; `scripts/` holds the
 supply-chain and build-isolation lanes `bashy dag test` runs first.
 
 ## Name
@@ -277,24 +277,13 @@ does not supply this early-startup contract. The wrapper is build-only; use
 ordinary `go test` to run tests, whose product-building helpers use the wrapper.
 See `docs/plan-startup-signal-contract.md` for the precise scope and gates.
 
-### The unix binaries are a C launcher over the Go binary
+### Single-file shell products
 
-On linux/darwin, `bashy dag build` / `build-bash` / `build-bashy` / `build-fips` /
-`install` emit **two files per shell**: `bin/bash.real` (the Go program) and
-`bin/bash` (a small native C launcher compiled from `native/siglaunch.c.in` with
-`cc`, which execs it). Same for `bashy`/`bashy.real`. The launcher exists because
-the Go runtime resets most inherited `SIG_IGN` dispositions before `main`, and a
-POSIX shell must remember them forever — siglaunch snapshots them pre-Go and
-passes the names through the interpreter's sideband. Added 2026-08-07 for the
-POSIX-cert startup-signal behavior — its regression test is
-`internal/cli/signal_tp714_fault_unix_test.go` (plus `native/siglaunch_test.go`).
-
-Consequences: `go build -o bin/bash ./cmd/bash` **overwrites the launcher with the
-Go binary** and silently loses the snapshot — always go through `bashy dag
-build` (or `make build`, which forwards to it). The harness, `bashy dag
-install`, and the installer all know about the `.real` pair. Windows and every
-`bashy dag dist` cross-compile are plain pure-Go binaries with no launcher
-(`CGO_ENABLED=0`), so this is a host-build shape, not a shipped-artifact one.
+Use `bashy dag build-bash` and `bashy dag build-sh` to build the standalone
+shell command module through the product runtime overlay. Linux and Darwin
+depend on that overlay to capture inherited signal ignores before Go installs
+its handlers. A plain `go build` omits the snapshot. Each current shell is a
+single executable. Installers still recognize legacy launcher/payload pairs.
 
 The public 86-fixture Bash 5.3 gate is necessary but not the complete shell
 regression gate. On the licensed native host, the sibling proprietary harness
@@ -695,7 +684,7 @@ Full policy: `docs/licensing-supply-chain-policy.md`. In brief:
   a push-linkname accessor over `runtime.fwdSig`, read by
   `cmd/bashy/inherited_ignore_runtime.go` under the `bashy_runtime_snapshot`
   tag that only `scripts/go-product.sh` sets. This is separate from the test
-  helpers and optional local `siglaunch` launcher. See
+  helpers and legacy `siglaunch` fixtures. See
   [build evidence](docs/public-claims-evidence.md).
 - **Runtime download + exec ≠ bundling**: tools bashy downloads and runs as
   separate processes (podman/ollama/gh/loom/act/…, and fetched test suites) are

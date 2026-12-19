@@ -1,7 +1,7 @@
 #!/bin/sh
-# Hermetic contract test for the compound Makefile build recipes. A fake Go
-# compiler succeeds for cmd/bash but fails for cmd/bashy; the native launcher
-# and installer leave markers if make incorrectly continues past that failure.
+# Hermetic contract test for the shell DAG recipes. A fake Go
+# compiler succeeds for cmd/bash and cmd/sh but fails for cmd/bashy. The C compiler
+# and installer leave markers if either runs.
 set -eu
 
 root=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd -P)
@@ -36,7 +36,7 @@ case " $* " in
 		echo 'fake go: intentional cmd/bashy compile failure' >&2
 		exit 73
 		;;
-	*' github.com/qiangli/bash/cmd/bash '*)
+	*' github.com/qiangli/bash/cmd/bash '*|*' github.com/qiangli/bash/cmd/sh '*)
 		out=
 		want_out=false
 		for arg do
@@ -88,12 +88,22 @@ EOF
 
 chmod +x "$fakebin/go" "$fakebin/cc" "$fakebin/bashy"
 
-# Exclude Homebrew and other optional tool locations so build-meet-spa.sh takes
-# its documented no-node/no-UI path and cannot install packages or use network.
+# Use a deliberately absent SPA checkout for this isolated compiler test.
+export MEET_SPA_WEB_DIR="$tmp/no-web"
 test_path=$fakebin:/usr/bin:/bin
 export GO="$fakebin/go"
 
-# A direct build-bashy failure must not compile its native launcher.
+# Both lean shells build directly even with cc available. Legacy payloads
+# from the previous build must not contaminate a subsequent install.
+for shell in bash sh; do
+	printf '%s\n' stale >"$bindir/$shell.real"
+	(cd "$root" && PATH=$test_path "$fakebin/bashy" dag build-"$shell" BIN_DIR="$bindir")
+	[ -x "$bindir/$shell" ] && [ ! -e "$bindir/$shell.real" ] || {
+		echo "test-build-fail-closed: expected single-file $shell" >&2
+		exit 1
+	}
+done
+# A direct build-bashy failure must also leave the compiler marker empty.
 if (cd "$root" && PATH=$test_path "$fakebin/bashy" dag build-bashy BIN_DIR="$bindir") >/dev/null 2>"$tmp/build.err"; then
 	echo 'test-build-fail-closed: build-bashy unexpectedly succeeded' >&2
 	exit 1
@@ -125,14 +135,8 @@ fi
 	exit 1
 }
 
-# build-bash legitimately reaches its launcher; build-bashy must not reach a
-# second launcher invocation after the intentional compile failure.
-[ "$(wc -l <"$FAKE_CC_LOG" | tr -d ' ')" = 1 ] || {
-	echo 'test-build-fail-closed: unexpected launcher compiler invocation count' >&2
-	exit 1
-}
-grep -q -e "-o $bindir/bash " "$FAKE_CC_LOG" || {
-	echo 'test-build-fail-closed: the sole launcher invocation was not cmd/bash' >&2
+[ ! -s "$FAKE_CC_LOG" ] || {
+	echo 'test-build-fail-closed: shell build invoked cc' >&2
 	exit 1
 }
 grep -q './cmd/bashy' "$FAKE_GO_LOG" || {

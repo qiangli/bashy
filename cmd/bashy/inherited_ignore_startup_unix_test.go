@@ -38,7 +38,7 @@ func TestInheritedIgnoreDuringStartup(t *testing.T) {
 			})
 			if cgo == "0" {
 				launcher := filepath.Join(dir, "launcher")
-				cc := exec.Command("cc", "-x", "c", "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", "-o", launcher, "native/siglaunch.c.in")
+				cc := exec.Command("cc", "-x", "c", "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", "-o", launcher, "native/testdata/siglaunch.c.in")
 				cc.Dir = filepath.Join("..", "..")
 				if out, err := cc.CombinedOutput(); err != nil {
 					t.Fatalf("build launcher: %v\n%s", err, out)

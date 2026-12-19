@@ -1023,25 +1023,13 @@ func (d *Dist) Target(target string) error {
 	}
 	shellTime = strings.TrimSpace(shellTime)
 	shellFlags := "-s " + strings.ReplaceAll(strings.ReplaceAll(strings.ReplaceAll(flags, sourceSHA, shellSHA), runtimeSHA, shellSHA), runtimeTime, shellTime)
-	hostOut, err := output([]string{"go", "env", "GOHOSTOS", "GOHOSTARCH"}, "", env)
-	if err != nil {
-		return err
-	}
-	host := strings.Fields(hostOut)
-	native := len(host) == 2 && host[0] == goos && host[1] == arch && (goos == "linux" || goos == "darwin") && which("cc", os.Getenv("PATH")) != ""
+	// The pinned product runtime snapshots inherited signal dispositions.
+	// Native and cross builds therefore have the same one-file shell layout.
 	for _, shell := range []string{"bash", "sh"} {
 		name := shell + suffix
-		if native {
-			name = shell + ".real"
-		}
 		if err := d.Run(target+"-"+shell, []string{bashyExe(), "../scripts/go-product.sh", "build", "-mod=readonly", "-trimpath", "-ldflags", shellFlags, "-o", filepath.Join(stage, name), "./" + shell},
 			filepath.Join(sources["bash"], "cmd"), env.with("BASHY_EXE", "")); err != nil {
 			return err
-		}
-		if native {
-			if err := d.Run(target+"-"+shell+"-launcher", []string{"cc", "-x", "c", "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", "-o", filepath.Join(stage, shell), filepath.Join(sources["bash"], "native/siglaunch.c.in")}, "", env); err != nil {
-				return err
-			}
 		}
 	}
 	outpostSHA := inputCommit(d.inputs, "outpost")

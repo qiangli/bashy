@@ -22,9 +22,6 @@ printf 'fixture\n' > file
 /bashy git commit -m fixture
 `
 
-const zigCache = `export ZIG_GLOBAL_CACHE_DIR="$scratch/zig-global" ZIG_LOCAL_CACHE_DIR="$scratch/zig-local"
-`
-
 func fixtureProbes() []probe {
 	return []probe{
 		{label: "Containerfile filesystem operations", body: fixture(`mkdir -p home opt
@@ -95,31 +92,6 @@ test -x installed`
 					seen[key] = true
 					probes = append(probes, probe{label: call.where + ": " + key, body: fixture("install " + quote(flag) + operands)})
 				}
-			}
-		case "cc", "c++":
-			var command []string
-			for index := 0; index < len(args); index++ {
-				arg := args[index]
-				if optionWord(arg) == "" {
-					continue
-				}
-				command = append(command, arg)
-				switch arg {
-				case "-x", "-target":
-					if index+1 < len(args) {
-						index++
-						command = append(command, args[index])
-					}
-				case "-o":
-					index++
-					command = append(command, "launcher")
-				}
-			}
-			label = name + " " + strings.Join(command, " ")
-			body = zigCache + shellArgs(append([]string{name}, command...)...)
-			if len(command) != 1 || command[0] != "--version" {
-				body = `printf '%s\n' 'int main(void) { return 0; }' > main.c
-` + body + " main.c\n./launcher"
 			}
 		case "chmod", "chown", "cmp", "cut", "date", "grep", "head", "ln",
 			"mkdir", "mv", "rm", "sed", "uname":

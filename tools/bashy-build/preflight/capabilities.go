@@ -33,7 +33,7 @@ func checkCapabilities(r *report, raw string, calls []invocation, venue string) 
 		}
 		switch name {
 		case "bashy", "sh", "bashy-build-preflight", "go-tool-output", "pkglist", "shell-argv", "$@",
-			"cc", "c++", "zig", "nfpm", "cosign":
+			"nfpm", "cosign":
 			continue // shell entry points, repo tools and toolchains exercised by probes
 		}
 		if name == "make.bash" && strings.HasPrefix(call.where, "tools/bashy-build/bootstrap-go.sh:") {

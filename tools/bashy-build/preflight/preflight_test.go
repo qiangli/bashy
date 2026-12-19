@@ -47,7 +47,7 @@ func TestInventoryReadsBuildSources(t *testing.T) {
 		{"dag.md#image-run", "image", []string{"$RUN_CMD"}},
 		{"dag.md#dist", "host", []string{"$BASHY", "dag", "--quiet", "--no-journal", "-f", "$here/../../dag.md", "image-run"}},
 		{"dag.md#dist", "image", []string{"/bashy", "dag", "dist-image"}},
-		{"Containerfile", "image", []string{"tar", "-C", "/opt", "-xJf"}},
+		{"Containerfile", "image", []string{"tar", "-xzf", "go.tar.gz"}},
 		{"tools/release/dist.go", "image", []string{"bashy", "git", "show", "-s", "--format=%cI"}},
 		{"tools/release/dist.go", "image", []string{"bashy", "scripts/build-bashy-artifact.sh"}},
 		{"tools/release/dist.go", "image", []string{"go", "version", "-m"}},
@@ -75,11 +75,8 @@ func TestReleaseArgumentsUseActualParsersInTheirVenue(t *testing.T) {
 	image := argumentProbes(activeCalls(inv.calls, "dist"), "image")
 	for _, want := range []string{
 		"'tar' '-C' 'unpack' '-xzf' 'fixture.tar'",
-		"'tar' '-C' 'unpack' '-xJf' 'fixture.tar'",
 		"'tar' '-tzf' 'fixture.tar'",
-		"install '-d' fixture-dir",
 		"'mktemp' '-d' fixture.XXXXXX",
-		"'cc' '-x' 'c' '-std=c11' '-O2' '-Wall' '-Wextra' '-Werror' '-o' 'launcher'",
 	} {
 		if !slices.ContainsFunc(image, func(p probe) bool { return strings.Contains(p.body, want) }) {
 			t.Errorf("no fixture uses %s", want)
@@ -104,33 +101,14 @@ bashy git submodule update --init
 	}
 }
 
-func TestLauncherFixtureProvidesWritableZigCache(t *testing.T) {
-	cc := filepath.Join(t.TempDir(), "cc")
-	writeFixture(t, cc, `#!/bin/sh
-set -eu
-test "$ZIG_GLOBAL_CACHE_DIR" != /var/cache/bashy-build/zig
-mkdir "$ZIG_GLOBAL_CACHE_DIR" "$ZIG_LOCAL_CACHE_DIR"
-touch "$ZIG_GLOBAL_CACHE_DIR/written" "$ZIG_LOCAL_CACHE_DIR/written"
-test "$*" = '-x c -std=c11 -O2 -Wall -Wextra -Werror -o launcher main.c'
-printf '#!/bin/sh\nexit 0\n' > launcher
-chmod +x launcher
-`, 0755)
-	calls := []invocation{{"tools/release/dist.go:917", "image",
-		[]string{"cc", "-x", "c", "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", "-o", "release", "siglaunch.c.in"}}}
-	p := argumentProbes(calls, "image")[0]
-	// The preflight runs probe bodies as `/bashy -ec BODY` in the image
-	// (image.go). Run the body the same way when the test has a bashy.
-	cmd := exec.Command("/bin/sh", "-ec", p.body)
-	if b := os.Getenv("BASHY"); b != "" {
-		cmd = exec.Command(b, "-ec", p.body)
-	}
-	// Keep the inherited PATH behind the fixture: in the build image /bin/sh
-	// is bashy in strict POSIX mode, where a regular builtin (test, printf)
-	// runs only when PATH has an entry of that name, and those entries live
-	// in the image's applet directory, not in /bin or /usr/bin.
-	cmd.Env = append(os.Environ(), "PATH="+filepath.Dir(cc)+string(os.PathListSeparator)+os.Getenv("PATH"), "ZIG_GLOBAL_CACHE_DIR=/var/cache/bashy-build/zig")
-	if output, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("compiler fixture failed: %v\n%s", err, output)
+func TestNoUnshippedCompiler(t *testing.T) {
+	var out bytes.Buffer
+	r := report{out: &out}
+	var calls inventory
+	calls.shell("Containerfile", "image", "cc -o launcher main.c", 1)
+	checkCapabilities(&r, `{"commands":[{"name":"tar"}]}`, calls.calls, "image")
+	if r.failures != 1 || !strings.Contains(out.String(), "cc is absent") {
+		t.Fatal(out.String())
 	}
 }
 
@@ -156,7 +134,7 @@ image_digest=sha256:`+strings.Repeat("a", 64)+`
 bashy_sha256=`+strings.Repeat("b", 64)+`
 source_bashy_commit=`+strings.Repeat("c", 40)+`
 go_version=1.27.5
-zig_version=0.16.0
+image_c_compiler=none
 `, 0644)
 	writeFixture(t, filepath.Join(source, "go.mod"), "module example.org/bashy\n", 0644)
 	writeFixture(t, filepath.Join(source, "tools", "releaseeligibility", "go.mod"), "module example.org/releaseeligibility\n", 0644)
@@ -178,11 +156,11 @@ func TestFailedPrerequisitesDoNotLaunchImage(t *testing.T) {
 	c.mode = "roll"
 	writeFixture(t, filepath.Join(c.source, "commits.txt"), "bashy_commit="+strings.Repeat("c", 40)+"\n", 0644)
 	writeFixture(t, filepath.Join(c.source, "bashy", "go.mod"), "module example.org/bashy\n", 0644)
-	writeFixture(t, filepath.Join(c.source, "wrong-zig.tar.xz"), "wrong zig", 0644)
+	writeFixture(t, filepath.Join(c.source, "wrong-go.tar.gz"), "wrong go", 0644)
 	originalEnv := c.env
 	c.env = func(key string) string {
-		if key == "BASHY_ZIG_TARBALL" {
-			return filepath.Join(c.source, "wrong-zig.tar.xz")
+		if key == "BASHY_IMAGE_GO_TARBALL" {
+			return filepath.Join(c.source, "wrong-go.tar.gz")
 		}
 		return originalEnv(key)
 	}
@@ -214,7 +192,7 @@ func TestFailedPrerequisitesDoNotLaunchImage(t *testing.T) {
 		t.Fatalf("unexpected command %q", argv)
 		return "", nil
 	}, nil)
-	for _, want := range []string{"BASHY_GO_SOURCE_TARBALL", "wrong-zig.tar.xz: sha256", "disk ", "source bashy: HEAD", "dirty checkout", "differs from lock", "preloaded cache volume"} {
+	for _, want := range []string{"BASHY_GO_SOURCE_TARBALL", "wrong-go.tar.gz: sha256", "disk ", "source bashy: HEAD", "dirty checkout", "differs from lock", "preloaded cache volume"} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("missing %q in output:\n%s", want, out.String())
 		}
@@ -231,9 +209,7 @@ func TestImageSmokeReportsFailureInEachStep(t *testing.T) {
 	r := report{out: &out}
 	sources := c.sources(&r, lock)
 	var inv inventory
-	inv.shell("Containerfile", "image", `tar -C /opt -xJf zig.tar.xz
-/opt/zig/zig version
-cc -x c -Wall -Wextra -o launcher main.c
+	inv.shell("Containerfile", "image", `tar -C /tmp -xzf go.tar.gz
 `, 1)
 	c.checkImage(&r, func(argv []string) (string, error) {
 		if !slices.Equal(argv[1:7], []string{"oci", "run", "--rm", "--init", "--pull=never", "--network=none"}) {
@@ -244,7 +220,7 @@ cc -x c -Wall -Wextra -o launcher main.c
 			t.Fatalf("expected read-only source and cache mounts: %q", argv[:len(argv)-1])
 		}
 		program := argv[len(argv)-1]
-		for _, want := range []string{"/work/tools/releaseeligibility", "/work/optional/adapter", `"$go" mod verify`, `"$go" list -mod=readonly -deps`, "/opt/zig/zig version"} {
+		for _, want := range []string{"/work/tools/releaseeligibility", "/work/optional/adapter", `"$go" mod verify`, `"$go" list -mod=readonly -deps`, "test ! -e /opt/zig"} {
 			if !strings.Contains(program, want) {
 				t.Errorf("smoke did not visit %s", want)
 			}
@@ -263,18 +239,16 @@ cc -x c -Wall -Wextra -o launcher main.c
 			switch {
 			case index == 0:
 				stdout = `{"commands":[{"name":"tar","dispatch_class":"coreutils"}]}`
-			case strings.Contains(body, "tar -cJf"):
-				stdout, status = "unknown flag -J", 2
-			case strings.Contains(body, "ZIG_GLOBAL_CACHE_DIR"):
-				stdout, status = "compiler can't link", 1
+			case strings.Contains(body, "tar -czf"):
+				stdout, status = "unknown flag -z", 2
+			case strings.Contains(body, "test ! -e /opt/zig"):
+				stdout, status = "unexpected C toolchain", 1
 			case strings.Contains(body, `"$go" mod verify`) && strings.Contains(body, "releaseeligibility"):
 				stdout, status = "checksum mismatch", 1
 			case strings.Contains(body, `"$go" list`) && strings.Contains(body, "adapter"):
 				stdout, status = "module lookup disabled by GOPROXY=off", 1
 			case strings.Contains(body, "go version"):
 				stdout = "go version go1.27.5 linux/amd64"
-			case strings.Contains(body, "zig version"):
-				stdout = "0.16.0"
 			case strings.Contains(body, "rev-parse"):
 				stdout = lock["source_bashy_commit"]
 			case strings.Contains(body, "df -Pk"):
@@ -284,7 +258,7 @@ cc -x c -Wall -Wextra -o launcher main.c
 		}
 		return response.String(), nil
 	}, lock, inv.calls, sources, true, "")
-	for _, want := range []string{"unknown flag -J", "compiler can't link", "checksum mismatch", "module lookup disabled by GOPROXY=off"} {
+	for _, want := range []string{"unknown flag -z", "unexpected C toolchain", "checksum mismatch", "module lookup disabled by GOPROXY=off"} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("missing %q in output:\n%s", want, out.String())
 		}

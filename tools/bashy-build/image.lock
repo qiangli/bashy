@@ -19,6 +19,9 @@ go_version=1.27.5
 go_source_sha256=72b8bac669666b1a72706f0703babf8936f316183afd4cdc479adb2a59b34779
 go_sha256_amd64=174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91
 go_sha256_arm64=6646f0fca41f88090aef3ebbfc2b93a80b33c329f16f8a140302809eea0ebbdb
+# Historical pins for the recorded image. The next verified roll emits
+# image_c_compiler=none, at which point these Zig pins can be removed.
+image_c_compiler=zig
 zig_version=0.16.0
 zig_sha256_amd64=70e49664a74374b48b51e6f3fdfbf437f6395d42509050588bd49abe52ba3d00
 base_image=localhost/bashy-base:v1.0.0-rc.52
