@@ -29,3 +29,14 @@
     - A-41 and A-42 respect extensions and productive work.
     - A-43 checks hourly counts.
     - A-44 checks duty registration and the source of progress measurements.
+- id: bounded-sprint
+  effort: 5
+  status: verified
+  critical: true
+  intent: Unattended work is bounded before handoff by a supervisor of the set band, reviewed terms, a hard stop and a list of kinds.
+  acceptance:
+    - A-48 and A-49 check the supervisor band and the repair when no seat holds it.
+    - A-50 refuses a supervised handoff without a judge, a test level or a hard stop.
+    - A-51 through A-53 start a fix unattended only for a kind on the host's list.
+    - A-54 checks when a budget is spent and what a failed gate may file.
+    - A-55 names the review rule at an unsupervised handoff without refusing it.

@@ -214,7 +214,7 @@ func superviseTick(ctx context.Context, home string, d superviseDeps) error {
 			continue
 		}
 		if err != nil {
-			failures = append(failures, err)
+			failures = append(failures, fmt.Errorf("no supervisor leased at band L%d: %w; if no enabled seat holds that band, enable one with bashy fleet pool bind NAME, or lower supervise.supervisor_band in %s", item.Band, err, filepath.Join(home, "approve-rules.yaml")))
 			break
 		}
 		if err = d.steer(seat.ID, supervisorBrief(item, seat.ID, limits.Failures)); err != nil {

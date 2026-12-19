@@ -34,6 +34,20 @@ response interval. Preserve work before stopping anyone. Assertions
 A-37 to A-44 are the first iteration of the steward duty (Sprint 914 W2,
 from Sprint 902 story 74c3aa3d3254). Each is mandatory.
 
+A sprint that runs with no person in the loop is bounded, and the bound is
+set before the work is handed over. The steward leases the supervisor at
+the band the host sets, 5 unless it sets another. With no seat at that
+band the steward leases nobody and names both repairs. A supervised
+handoff records an independent judge, a test level and a hard stop, and is
+refused without any one of them; the refusal names the missing flag. A
+handoff made without supervision is not refused: it names the review rule
+and goes ahead. A fix starts unattended only for a kind on the host's
+list, `bug` unless the owner widens it; a report of another kind is
+logged with the reason and starts nothing. Once a supervised sprint's
+hard stop has passed its budget is spent. Assertions A-48 to A-55 state
+these rules (Sprint 929, added after the fact: the behaviour shipped with
+no assertion, which the surface's own rule forbids).
+
 ## How assertions are judged
 
 Use one isolated work directory and fresh home per run, in order.
@@ -57,6 +71,13 @@ no session, simultaneous channels, a time-limited stand-in, other owners'
 chains, and extra delivery, standing duty and room templates are deferred.
 Later steward work includes token, money and per-story budgets, automatic
 extensions, repeated-recovery limits, re-triage and automatic redispatch.
+The close at the hard stop (no further dispatch, the gate run, failures
+filed as todos, unfinished stories returned, the sprint ended and the
+reviewer woken once) is proven by `TestSprintHardStopSandbox` in
+`github.com/qiangli/yoke/pkg/weave`. That test needs the built driver and
+is skipped by this launcher, so it is run on the gate host beside this
+judge and is not asserted here. The supervised refusal of a manager named
+as its own judge, and the lock on recorded terms, are not asserted.
 
 ### A-01
 Exactly one vacant steward reports through the assistant to the owner.
@@ -447,5 +468,69 @@ With no prepared-story requirement on the sprint, an unprepared story is claimed
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/weave TestSprintClaimTakesUnpreparedStoryByDefault
 PASS TestSprintClaimTakesUnpreparedStoryByDefault
+```
+exit: 0
+
+### A-48
+The steward leases the supervisor at band 5 by default and at the band the host configures.
+```console
+$ session gotest ./internal/agentos TestSuperviseTick
+PASS TestSuperviseTick
+```
+exit: 0
+
+### A-49
+With no seat at the supervisor band the steward leases nobody, and the error names both repairs: enable a seat, or lower the band.
+```console
+$ session gotest ./internal/agentos TestSuperviseTickNamesTheFixWhenNoSeatMeetsTheBand
+PASS TestSuperviseTickNamesTheFixWhenNoSeatMeetsTheBand
+```
+exit: 0
+
+### A-50
+A supervised handoff is refused without a judge, a test level or a hard stop, each refusal naming its flag. With all three it dispatches and the card carries the terms.
+```console
+$ session gotest ./internal/agentos TestSuperviseSandbox
+PASS TestSuperviseSandbox
+```
+exit: 0
+
+### A-51
+A triaged fix of kind bug may start unattended. One of kind feature may not, until the host's list names it.
+```console
+$ session gotest ./internal/agentos TestSuperviseBoundedKinds
+PASS TestSuperviseBoundedKinds
+```
+exit: 0
+
+### A-52
+The kind the rule reads is the kind stored on the item.
+```console
+$ session gotest ./internal/agentos TestSuperviseKindsFromStore
+PASS TestSuperviseKindsFromStore
+```
+exit: 0
+
+### A-53
+A report about bashy itself of a kind outside the list is logged with the reason and queues nothing, at every autonomy level.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/shape TestBashySourceTriageRoutesByAutonomy
+PASS TestBashySourceTriageRoutesByAutonomy
+```
+exit: 0
+
+### A-54
+A sprint's budget is spent only when a hard stop was recorded and has passed. A failed gate yields test names for its todos, never its output.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/weave TestSprintBudgetSpentAndFailureNames
+PASS TestSprintBudgetSpentAndFailureNames
+```
+exit: 0
+
+### A-55
+A handoff to a manager with no reviewed terms names the review rule and goes ahead. A pause that names no manager prints nothing.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/weave TestReviewRuleIsNamedWhereAManagerIsHandedASprint
+PASS TestReviewRuleIsNamedWhereAManagerIsHandedASprint
 ```
 exit: 0

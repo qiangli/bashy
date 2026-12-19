@@ -142,3 +142,28 @@ func testSupervisorBand(t *testing.T, band int) {
 		t.Fatal(prompts)
 	}
 }
+
+// A host whose pool has no seat at the supervisor band is told both fixes.
+func TestSuperviseTickNamesTheFixWhenNoSeatMeetsTheBand(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("BASHY_HOME", home)
+	if err := state.SetAuto(home, true); err != nil {
+		t.Fatal(err)
+	}
+	b := &board.Board{Sprints: []board.Sprint{{ID: 1, UUID: "yes", Column: "backlog"}}}
+	p := sandboxPool(t)
+	p.Agents[0].Band = 4
+	var prompts []string
+	d := superviseDeps{board: func(context.Context) ([]supervision, error) { return supervisionItems(b), nil }, policy: func() (func(string, bool) (bool, error), error) {
+		return func(string, bool) (bool, error) { return true, nil }, nil
+	}, pool: func(context.Context) (*agentpool.Pool, error) { return p, nil }, steer: func(id, msg string) error { prompts = append(prompts, msg); return nil }}
+	err := superviseTick(t.Context(), home, d)
+	if err == nil || len(prompts) != 0 {
+		t.Fatalf("leased below the band: %v %v", err, prompts)
+	}
+	for _, want := range []string{"band L5", "bashy fleet pool bind", "supervise.supervisor_band", "approve-rules.yaml"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Fatalf("error does not name %q: %v", want, err)
+		}
+	}
+}

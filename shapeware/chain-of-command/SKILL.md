@@ -1,6 +1,6 @@
 ---
 name: chain-of-command
-description: Check reporting lines, role changes, assistant authority, independent acceptance and the steward response to stalled work.
+description: Check reporting lines, role changes, assistant authority, independent acceptance, the steward response to stalled work and the bounds on unattended sprints.
 compatibility: Runs with bashy (pure-Go Bash 5.3 + Bash#); without bashy the steps are guidance only.
 metadata:
   type: shapeware
