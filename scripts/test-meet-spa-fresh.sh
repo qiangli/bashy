@@ -10,10 +10,10 @@
 #                               comparison leaves the artifact byte-for-byte
 #                               unchanged (a gate that repaired what it checks
 #                               would hide the drift).
-#   3. missing toolchain fails closed — `check` with no node/pnpm/corepack/bashy
+#   3. missing toolchain fails closed — `check` with no Node or Bashy
 #                               exits non-zero instead of green-lighting an
 #                               unverifiable bundle.
-#   4. bashy tier — an explicit bashy binary supplies pnpm without system Node.
+#   4. bashy tier — an explicit bashy binary supplies Go and Node without system Node.
 #   5. standalone checkout — with no ../yoke, `check` resolves the yoke module
 #                               pinned by go.mod and compares its artifact.
 set -eu
@@ -30,16 +30,11 @@ fail() {
 	exit 1
 }
 
-# The warm run must use a shared store online; the test run must consume it
-# offline. pnpm 11 reads pnpm_config_* while older releases read npm_config_*.
-for config in pnpm npm; do
-	[ "$(grep -c -- "-e ${config}_config_store_dir=/cache/pnpm-store" "$self_container")" -eq 2 ] ||
-		fail "both container runs must export ${config}_config_store_dir"
-	grep -q -- "-e ${config}_config_offline=false" "$self_container" ||
-		fail "warm run must export ${config}_config_offline=false"
-	grep -q -- "-e ${config}_config_offline=true" "$self_container" ||
-		fail "test run must export ${config}_config_offline=true"
-done
+# Both runs use the same archive cache. Only the warm pass can populate it.
+[ "$(grep -c -- '-e MEET_SPA_CACHE=/cache/meet-spa' "$self_container")" -eq 2 ] || fail "source cache mount"
+grep -q -- '-e MEET_SPA_OFFLINE=1' "$self_container" || fail "offline build"
+grep -q -- 'build-meet-spa.sh preload' "$self_container" || fail "source preload"
+export MEET_SPA_OFFLINE=1
 
 # cksum of every file in a tree, path-qualified and stable-sorted — a fingerprint
 # that changes if any byte, any file name, or the file set changes. Avoids
@@ -95,7 +90,7 @@ echo "test-meet-spa-fresh: [3/7] stale (file-set) artifact rejected and left unc
 
 # ---- 3. missing toolchain fails closed ----
 # A fake web_dir with a lockfile so the script reaches its toolchain probe, and a
-# PATH scrubbed of every pnpm provider (node, pnpm, corepack, bashy). Invoke the
+# PATH scrubbed of every Node provider (node, pnpm, corepack, bashy). Invoke the
 # shell by absolute path, because the checked script reaches the expected
 # toolchain failure using shell builtins only; PATH can therefore contain just
 # the empty fixture directory on every supported host, including Linux.
@@ -108,7 +103,7 @@ nobin=$tmp/nobin
 mkdir -p "$nobin"
 # Prefix-assignment (not `env -i`, which the pure-Go coreutils userland refuses
 # to use to run a command): PATH contains only the empty fixture directory, and
-# BASHY_BIN is empty so no explicit pnpm provider is available. Run from the
+# BASHY_BIN is empty so no explicit Node provider is available. Run from the
 # empty fixture directory so the script's repo-relative bin/bashy fallback
 # cannot find a lane-built binary (make test builds bin/bashy first).
 if (cd "$nobin" && PATH="$nobin" BASHY_BIN= MEET_SPA_WEB_DIR="$fakeweb" \
@@ -116,24 +111,19 @@ if (cd "$nobin" && PATH="$nobin" BASHY_BIN= MEET_SPA_WEB_DIR="$fakeweb" \
 	cat "$tmp/3.out" >&2
 	fail "check passed with no toolchain available (must fail closed)"
 fi
-grep -q 'requires node and pnpm' "$tmp/3.out" || {
+grep -q 'requires Bashy or Go and Node' "$tmp/3.out" || {
 	cat "$tmp/3.out" >&2
 	fail "toolchain-missing check did not fail on the toolchain (env not scrubbed?)"
 }
 echo "test-meet-spa-fresh: [4/7] check with no toolchain failed closed"
 
-# A fake bashy implements only pnpm. With no node, pnpm or corepack on PATH,
-# check must select the provisioned tier and still reject a stale artifact.
+# A fake Bashy runs the sealed builder. It rejects every package manager.
 cat >"$tmp/fake-bashy" <<EOF
 #!/bin/sh
-[ "\$1" = pnpm ] || exit 2
-shift
-case "\$1" in
---version) echo 11.17.0 ;;
-install) exit 0 ;;
-build) mkdir -p dist; cp -R '$dist/.' dist/ ;;
-*) exit 2 ;;
-esac
+[ "\$1" = go ] && [ "\$2" = run ] && [ "\$3" = ./tools/meetspa ] || exit 2
+[ "\$BASHY_OFFLINE" = 1 ] || exit 3
+mkdir -p "\$5/dist"
+cp -R '$dist/.' "\$5/dist/"
 EOF
 chmod +x "$tmp/fake-bashy"
 rm -rf "$art"
@@ -144,11 +134,11 @@ if ! PATH="/bin:/usr/bin" BASHY_BIN="$tmp/fake-bashy" MEET_SPA_WEB_DIR="$fakeweb
 	cat "$tmp/bashy.out" >&2
 	fail "bashy-provisioned tier did not pass"
 fi
-grep -q 'using bashy-provisioned pnpm' "$tmp/bashy.out" || fail "bashy tier was not selected"
-echo "test-meet-spa-fresh: [5/7] bashy-provisioned pnpm selected without system Node"
+grep -q 'using bashy-provisioned Node' "$tmp/bashy.out" || fail "bashy tier was not selected"
+echo "test-meet-spa-fresh: [5/7] bashy-provisioned Node selected without system Node"
 
 # ---- 4. a standalone clone resolves the yoke module pin, not ../yoke ----
-# A tiny fake Go tool returns a fixture module directory. Fake node/pnpm build a
+# A tiny fake Go tool returns a fixture module directory. Fake Go and Node build a
 # matching dist, so this verifies the resolver without network or a real SPA.
 pinned=$tmp/pinned-yoke
 pinned_web=$pinned/pkg/meet/web
@@ -160,19 +150,14 @@ printf '<!doctype html><html><head></head><body>pinned</body></html>\n' >"$pinne
 printf 'console.log("pinned");\n' >"$pinned_art/assets/app.js"
 cat >"$tmp/bin/go" <<EOF
 #!/bin/sh
-printf '{"Dir":"%s"}\\n' '$pinned'
-EOF
-cat >"$tmp/bin/node" <<'EOF'
-#!/bin/sh
-exit 0
-EOF
-cat >"$tmp/bin/pnpm" <<EOF
-#!/bin/sh
 case "\$1" in
-build) mkdir -p dist; cp -R '$pinned_art/.' dist/ ;;
+mod) echo '{"Dir":"$pinned"}' ;;
+run) mkdir -p "\$4/dist"; cp -R '$pinned_art/.' "\$4/dist/" ;;
+*) exit 2 ;;
 esac
 EOF
-chmod +x "$tmp/bin/go" "$tmp/bin/node" "$tmp/bin/pnpm"
+cp "$tmp/bin/go" "$tmp/bin/node"
+chmod +x "$tmp/bin/go" "$tmp/bin/node"
 # Run from a directory with no ../yoke sibling: the umbrella checkout has one,
 # so running in place would never exercise the standalone fallback.
 mkdir -p "$tmp/standalone/bashy"
@@ -188,27 +173,20 @@ opt_root=$tmp/opt-case
 opt_web=$opt_root/web
 opt_art=$opt_root/artifact
 opt_bin=$tmp/opt-bin
-opt_count=$tmp/opt-pnpm-count
+opt_count=$tmp/opt-build-count
 mkdir -p "$opt_web/src" "$opt_bin"
 printf '{"name":"meet-web","packageManager":"pnpm@11.17.0"}\n' >"$opt_web/package.json"
 printf 'lockfileVersion: 9.0\n' >"$opt_web/pnpm-lock.yaml"
 printf 'export const v = 1;\n' >"$opt_web/src/app.ts"
-cat >"$opt_bin/node" <<'EOF'
+cat >"$opt_bin/go" <<EOF
 #!/bin/sh
-exit 0
+[ "\$1" = run ] || exit 2
+echo build >>'$opt_count'
+mkdir -p "\$4/dist"
+cp -R '$dist/.' "\$4/dist/"
 EOF
-cat >"$opt_bin/pnpm" <<EOF
-#!/bin/sh
-case "\$1" in
-install) exit 0 ;;
-build)
-	printf 'build\n' >>'$opt_count'
-	mkdir -p dist
-	cp -R '$dist/.' dist/
-	;;
-esac
-EOF
-chmod +x "$opt_bin/node" "$opt_bin/pnpm"
+cp "$opt_bin/go" "$opt_bin/node"
+chmod +x "$opt_bin/node" "$opt_bin/go"
 : >"$opt_count"
 
 # First optional run builds (no stamp yet) and promotes artifact.
@@ -216,7 +194,7 @@ PATH="$opt_bin:/bin:/usr/bin" BASHY_BIN= MEET_SPA_WEB_DIR="$opt_web" /bin/sh "$s
 	fail "first optional build failed"
 [ "$(wc -l <"$opt_count" | tr -d ' ')" = 1 ] || fail "first optional run should build once"
 
-# Second optional run with unchanged inputs skips pnpm+vite.
+# Second optional run with unchanged inputs skips TypeScript and Vite.
 PATH="$opt_bin:/bin:/usr/bin" BASHY_BIN= MEET_SPA_WEB_DIR="$opt_web" /bin/sh "$script" optional >"$tmp/5b.out" 2>&1 ||
 	fail "warm optional build failed"
 grep -q 'content-fresh; skipping optional rebuild' "$tmp/5b.out" || fail "warm optional run did not skip"

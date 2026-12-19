@@ -54,13 +54,12 @@ else
   "${oci[@]}" volume create "$cache_volume" >/dev/null
   trap '"${oci[@]}" volume rm "$cache_volume" >/dev/null 2>&1 || true' EXIT
 fi
-# Resolve the pinned Go module and provision Node/corepack/pnpm while the
+# Resolve the pinned Go module and provision Node and Meet sources while the
 # container has network access. The same cache is mounted into the offline run.
 "${oci[@]}" run --rm --name "$container-warm" \
-  -e GOWORK=off -e GOMODCACHE=/cache/gomod -e XDG_CACHE_HOME=/cache -e COREPACK_HOME=/cache/corepack \
+  -e GOWORK=off -e GOMODCACHE=/cache/gomod -e XDG_CACHE_HOME=/cache -e MEET_SPA_CACHE=/cache/meet-spa \
   -e BASHY_BIN_CACHE=/cache/bashy \
-  -e npm_config_store_dir=/cache/pnpm-store -e pnpm_config_store_dir=/cache/pnpm-store \
-  -e npm_config_offline=false -e pnpm_config_offline=false \
+  -e MEET_SPA_OFFLINE=0 \
   -v "$cache_volume:/cache" -v "$dhnt/bashy:/source/bashy:ro" \
   "$image" bash -lc '
     set -euo pipefail
@@ -89,22 +88,17 @@ fi
     GOTOOLCHAIN=local /work/bashy/bin/bashy-spa-check go version
     test -x /cache/bashy/go/1.27.5/go/bin/go
     test -f /cache/bashy/go/1.27.5/.binmgr-tree-complete
-    yoke_dir=$(go list -m -f "{{.Dir}}" github.com/qiangli/yoke)
-    cp -a "$yoke_dir/pkg/meet/web" /work/web
-    chmod -R u+w /work/web
-    cd /work/web
-    /work/bashy/bin/bashy-spa-check pnpm install --frozen-lockfile
+    BASHY_BIN=/work/bashy/bin/bashy-spa-check scripts/build-meet-spa.sh preload
   '
 # Tests run WITH network, as in CI: shaped-app checks declare
 # @effects(...,net) and the shape verifier gives each check a fresh, isolated
 # toolchain and module cache by design. The warm caches above only speed the
-# run up; pnpm still installs offline from the warmed store.
+# run up; Meet rebuilds offline from verified sources.
 "${oci[@]}" run --rm --name "$container" --label "io.dhnt.test.lane=$lane" \
   --cpus "${BASHY_TEST_CPUS:-2}" --memory "${BASHY_TEST_MEMORY:-4g}" --pids-limit 4096 \
   -e GOTOOLCHAIN=auto -e GOWORK=off -e GOMODCACHE=/cache/gomod -e XDG_CACHE_HOME=/cache \
-  -e COREPACK_HOME=/cache/corepack -e BASHY_BIN_CACHE=/cache/bashy \
-  -e npm_config_store_dir=/cache/pnpm-store -e pnpm_config_store_dir=/cache/pnpm-store \
-  -e npm_config_offline=true -e pnpm_config_offline=true \
+  -e MEET_SPA_CACHE=/cache/meet-spa -e BASHY_BIN_CACHE=/cache/bashy \
+  -e MEET_SPA_OFFLINE=1 \
   -e "BASHY_TEST_TARGET=$target" -e "BASHY_TEST_GROUPS=$groups" \
   -e "BASHY_TEST_GROUP_TIMEOUT=${BASHY_TEST_GROUP_TIMEOUT:-45m}" \
   -v "$cache_volume:/cache" \

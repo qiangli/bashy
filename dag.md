@@ -140,7 +140,7 @@ scripts/test-meet-spa-fresh.sh
 ### test-meet-spa-fresh
 REQUIRED non-mutating gate — build a fresh meet SPA and compare it against the
 tracked artifact WITHOUT promoting. Fails when the committed bundle is stale,
-or fails closed when no node/pnpm toolchain is available.
+or fails closed when the locked source archives or toolchain are unavailable.
 Effects: exec, net, read, write
 
 ```bash

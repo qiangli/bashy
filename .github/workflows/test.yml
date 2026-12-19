@@ -142,9 +142,7 @@ jobs:
   # The tracked meet SPA artifact (yoke/pkg/meet/artifact) can silently go
   # stale: a source change with no SPA rebuild ships yesterday's bundle. This
   # native-Linux job builds a fresh SPA and REQUIRES it to match the committed
-  # artifact byte-for-byte, without repairing it. Node/pnpm are provisioned the
-  # same way the release job does (matching pkg/meet/web's pinned packageManager),
-  # so a missing toolchain fails the gate closed rather than skipping it.
+  # artifact byte-for-byte using the locked TypeScript and Vite sources.
   meet-spa-fresh:
     runs-on: ubuntu-latest
     steps:
@@ -157,15 +155,6 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: ./scripts/resolve-pinned-siblings.sh
-      - uses: actions/setup-node@v6
-        with:
-          node-version: 22
-      # pkg/meet/web's package.json pins the same pnpm; build-meet-spa.sh resolves
-      # it through corepack from that directory's packageManager field.
-      - uses: pnpm/action-setup@v4
-        with:
-          version: 11.17.0
-          run_install: false
       # Hermetic regression first (no build), then the live real-SPA freshness
       # gate — the same order the dag test pipeline uses, before anything could promote the
       # artifact.

@@ -1,43 +1,36 @@
-# Shipping the meet web room
+# Shipping the Meet web room
 
-The meet SPA is **built in CI; its generated `dist/` is not committed**.
+Yoke owns both the sources in `pkg/meet/web` and the tracked release bundle in
+`pkg/meet/artifact`. A regular Bashy binary embeds the tracked bundle. The
+`meetspa` test tag selects a freshly generated `web/dist`.
 
-The source and lockfile belong to the coreutils sibling at
-`../coreutils/pkg/meet/web`, which is pinned by `.sibling-pins`. Building from
-that pinned source keeps the UI and the Go embed reproducible and avoids a
-second, easily stale copy of generated assets in bashy. Committing `dist` here
-is not possible without moving ownership across repositories; committing it in
-coreutils would make source changes and generated output two facts that can
-drift.
+## Rebuild without a package manager
 
-Developer builds are permissive. `bashy dag build`, `bashy dag build-fips`, `bashy dag dist`,
-and the `./bashy` bootstrap run `scripts/build-meet-spa.sh optional`. When node
-and pnpm (or corepack) exist, the script runs:
+From the Bashy module, select the candidate's Bashy executable to use its
+managed Go and Node tools. Warm the cache once on the build platform, then
+run the freshness gate offline.
 
 ```sh
-pnpm install --frozen-lockfile
-pnpm build
+export BASHY_BIN="$(command -v bashy)"
+scripts/build-meet-spa.sh preload
+BASHY_OFFLINE=1 scripts/build-meet-spa.sh check
 ```
 
-and the bashy compilation adds `-tags meetspa`. Without that toolchain it emits
-an explicit diagnostic and compiles the existing honest no-UI fallback. It does
-not infer success from an old `dist/`.
+When the Yoke sibling is absent, these two modes use the Yoke module pinned
+by go.mod. The module checkout and the Go module and tool caches must also
+be available in the sealed environment. Online builds perform the same
+preload automatically. Use `MEET_SPA_CACHE` to select a dedicated source
+directory. The default is `meet-spa` under the Bashy artifacts directory.
 
-Releases are fail-closed. The release workflow installs the pinned pnpm
-version, GoReleaser runs `scripts/build-meet-spa.sh required`, and every bashy
-target is compiled with `-tags meetspa`. A GoReleaser post-build hook inspects
-the build metadata of every produced bashy binary. For the native Linux/amd64
-artifact in CI (or whichever artifact matches the local host) it additionally
-starts `bashy meet service`, fetches `/`, rejects the
-fallback text, and requires the served HTML to contain the injected
-`<base href="/">`. A failed assertion stops GoReleaser before publication.
+`tools/meetspa` reads the exact package and peer graph in pnpm-lock.yaml.
+Preload stores compressed package contents by SHA-512, including platform
+packages required by the bundler. Build checks each digest again, expands
+a private dependency tree and runs the locked TypeScript compiler and Vite
+directly through Node. Neither phase runs package installation scripts.
+Platform packages can contain binaries, so this is offline provisioning,
+not a source bootstrap of the compiler or Node.
 
-Useful local checks:
-
-```sh
-bashy dag build-bashy
-scripts/verify-meet-spa-release.sh bin/bashy darwin_arm64
-
-# Required/release mode must fail when the frontend toolchain is absent.
-PATH= scripts/build-meet-spa.sh required
-```
+The check compares the entire fresh output byte for byte with the tracked
+bundle and fails on any difference. After intentional changes, use
+`scripts/build-meet-spa.sh required` with the writable Yoke sibling, review
+the diff in `pkg/meet/artifact`, and deliver the updated Yoke pin.

@@ -1,8 +1,9 @@
 #!/bin/sh
-# Build the meet SPA in the pinned coreutils sibling. Diagnostics go to stderr
+# Build the meet SPA in the pinned yoke sibling. Diagnostics go to stderr
 # so callers can use any stdout directly.
 #
 # Modes:
+#   preload   retain integrity-checked sources and provision Node for a later sealed run.
 #   optional  build the SPA and PROMOTE dist -> tracked artifact/ when a
 #             toolchain is present; degrade to a no-UI build (exit 0) when it is
 #             not. The default; used by the ordinary `make build`.
@@ -24,6 +25,17 @@
 set -eu
 
 mode=${1:-optional}
+if [ "${BASHY_OFFLINE:-0}" = 1 ] || [ "${MEET_SPA_OFFLINE:-0}" = 1 ]; then
+ export BASHY_OFFLINE=1 GOTOOLCHAIN=local GOPROXY=off GOSUMDB=off
+fi
+meet_go() {
+ if [ -n "${BASHY_BIN:-}" ]; then
+  "$BASHY_BIN" go "$@"
+ else
+  go "$@"
+ fi
+}
+
 # Overridable ONLY for the hermetic regression test; the default is the pinned
 # sibling and is what every real build uses.
 web_dir=${MEET_SPA_WEB_DIR:-../yoke/pkg/meet/web}
@@ -75,9 +87,9 @@ if [ "$mode" = compare ]; then
 fi
 
 case "$mode" in
-	optional|required|check) ;;
+	optional|required|check|preload) ;;
 	*)
-		echo "usage: $0 [optional|required|check] | $0 compare DIST ARTIFACT" >&2
+		echo "usage: $0 [optional|required|check|preload] | $0 compare DIST ARTIFACT" >&2
 		exit 2
 		;;
 esac
@@ -88,8 +100,8 @@ if [ ! -f "$web_dir/package.json" ] || [ ! -f "$web_dir/pnpm-lock.yaml" ]; then
 	# The check must still build that exact source tree, but the Go module cache
 	# is read-only, so build in a disposable copy and compare it to the pinned
 	# module's tracked artifact.
-	if [ -z "${MEET_SPA_WEB_DIR:-}" ] && [ "$mode" = check ]; then
-		if yoke_json=$(GOWORK=off go mod download -json github.com/qiangli/yoke 2>&1); then
+	if [ -z "${MEET_SPA_WEB_DIR:-}" ] && { [ "$mode" = check ] || [ "$mode" = preload ]; }; then
+		if yoke_json=$(GOWORK=off meet_go mod download -json github.com/qiangli/yoke 2>&1); then
 			yoke_dir=$(printf '%s\n' "$yoke_json" | awk -F '"' '/"Dir"/ { print $4; exit }')
 		else
 			echo "meet SPA: could not download the yoke module pinned in go.mod:" >&2
@@ -101,7 +113,7 @@ if [ ! -f "$web_dir/package.json" ] || [ ! -f "$web_dir/pnpm-lock.yaml" ]; then
 			scratch=$(mktemp -d "${TMPDIR:-/tmp}/bashy-meet-spa.XXXXXX")
 			cp -R "$pinned_web_dir" "$scratch/web"
 			# Go extracts modules read-only. The copied SPA needs to write dist/ and
-			# pnpm's temporary files, while the pinned cache must remain unchanged.
+			# temporary files, while the pinned cache must remain unchanged.
 			chmod -R u+w "$scratch/web"
 			web_dir=$scratch/web
 			artifact_dir=$yoke_dir/pkg/meet/artifact
@@ -140,7 +152,7 @@ if [ -z "$artifact_dir" ]; then
 fi
 stamp_file=$web_dir/dist/.bashy-spa-fresh.stamp
 
-# In optional mode, skip pnpm install + vite build when the tracked artifact is
+# In optional mode, skip the locked TypeScript + Vite build when the tracked artifact is
 # already present, valid, and matches the last content-verified (web, artifact)
 # fingerprint. `required` and `check` modes always build fresh unconditionally.
 if [ "$mode" = optional ] && [ -s "$artifact_dir/index.html" ] &&
@@ -154,88 +166,33 @@ if [ "$mode" = optional ] && [ -s "$artifact_dir/index.html" ] &&
 	fi
 fi
 
-# BASHY BUILDS BASHY. The tiers below are ordered so a host with no system Node
-# still produces a COMPLETE binary, because the third tier provisions its own.
-#
-# The failure this exists to prevent: on a machine with no node/pnpm the optional
-# mode printed one line and produced a UI-LESS binary that is otherwise
-# indistinguishable from a good one — same name, same verbs, 1 MB smaller. A
-# remote host built exactly that and it was caught only by diffing sizes against
-# a local build. A silent downgrade of the product is worse than a failed build.
-#
-#   direct   a system pnpm on PATH
-#   corepack a system node's corepack (honours package.json packageManager)
-#   bashy    `bashy pnpm` — binmgr provisions a pinned Node tree and runs corepack
-#            out of it, so no system Node is required at all. This is the
-#            self-hosting tier: bashy provisioning the toolchain that builds bashy.
-# On macOS, Linux, and Windows, a system pnpm/corepack takes the first two
-# tiers when present; otherwise the repo's bin/bashy (bin/bashy.exe on Windows)
-# supplies the third tier. BASHY_BIN can select a different built binary.
-pnpm_kind=
-if command -v node >/dev/null 2>&1; then
-	if command -v pnpm >/dev/null 2>&1; then
-		pnpm_kind=direct
-	elif command -v corepack >/dev/null 2>&1 &&
-		corepack pnpm --version >/dev/null 2>&1; then
-		pnpm_kind=corepack
-	fi
+# Go reads the exact lock graph and verifies SHA-512 for each source
+# archive. Only preload has a network path. No install scripts run.
+cache=${MEET_SPA_CACHE:-${BASHY_ARTIFACTS_DIR:-${BASHY_HOME:-$HOME/.bashy}/artifacts}/meet-spa}
+if [ -z "${BASHY_BIN:-}" ] && ! { command -v node >/dev/null 2>&1 && command -v go >/dev/null 2>&1; }; then
+ for candidate in bin/bashy bin/bashy.exe "$(command -v bashy || true)"; do
+  if [ -x "$candidate" ]; then BASHY_BIN=$candidate; break; fi
+ done
+fi
+if [ -n "${BASHY_BIN:-}" ]; then
+ case "$BASHY_BIN" in /*) ;; *) BASHY_BIN=$(pwd)/$BASHY_BIN ;; esac
+ export BASHY_BIN
+ echo "meet SPA: using bashy-provisioned Node" >&2
+elif ! { command -v node >/dev/null 2>&1 && command -v go >/dev/null 2>&1; }; then
+ echo "meet SPA: $mode requires Bashy or Go and Node" >&2
+ [ "$mode" = optional ] && exit 0
+ exit 1
 fi
 
-# Third tier. Probed INSIDE $web_dir because corepack resolves the pnpm named by
-# that directory's package.json `packageManager` field — probing from elsewhere
-# resolves LATEST pnpm instead, which has a different Node floor and gives a
-# false verdict either way. (Measured: the same probe passed from the project dir
-# and failed from $HOME.)
-bashy_bin=${BASHY_BIN:-}
-if [ -z "$pnpm_kind" ]; then
-	if [ -z "$bashy_bin" ]; then
-		case "$(go env GOOS 2>/dev/null || true)" in
-		windows) candidate=bin/bashy.exe ;;
-		*) candidate=bin/bashy ;;
-		esac
-		[ ! -x "$candidate" ] || bashy_bin=$(pwd)/$candidate
-	fi
-	if [ -z "$bashy_bin" ] && command -v bashy >/dev/null 2>&1; then
-		bashy_bin=$(command -v bashy)
-	fi
-	if [ -n "$bashy_bin" ] && [ -x "$bashy_bin" ]; then
-		if (cd "$web_dir" && "$bashy_bin" pnpm --version >/dev/null 2>&1); then
-			pnpm_kind=bashy
-			echo "meet SPA: using bashy-provisioned pnpm ($bashy_bin) — no system Node needed" >&2
-		else
-			echo "meet SPA: $bashy_bin pnpm is present but not usable here; run '$bashy_bin pnpm --version' in $web_dir to see why" >&2
-		fi
-	fi
+if [ "${BASHY_OFFLINE:-0}" = 1 ] || [ "${MEET_SPA_OFFLINE:-0}" = 1 ]; then
+ if [ "$mode" = preload ]; then echo "meet SPA: preload requires online mode" >&2; exit 1; fi
+else
+ if [ -n "${BASHY_BIN:-}" ]; then "$BASHY_BIN" node --version >&2; fi
+ GOWORK=off meet_go run ./tools/meetspa -web "$web_dir" -cache "$cache" -preload >&2
+ [ "$mode" != preload ] || exit 0
 fi
 
-if [ -z "$pnpm_kind" ]; then
-	# The freshness gate FAILS CLOSED, exactly like a release build: a check that
-	# cannot build a fresh bundle cannot prove the tracked one is current, and a
-	# green "no toolchain" pass is precisely how a stale artifact would slip
-	# through the gate meant to catch it.
-	if [ "$mode" = required ] || [ "$mode" = check ]; then
-		echo "meet SPA: $mode requires node and pnpm (or corepack, or a working 'bashy pnpm'), but none is available" >&2
-		exit 1
-	fi
-	echo "meet SPA: node/pnpm unavailable AND no usable 'bashy pnpm'; building the no-UI bashy binary" >&2
-	echo "meet SPA: THE RESULT HAS NO WEB CONSOLE UI. Install node/pnpm, or put a working bashy on PATH (or set BASHY_BIN), then rebuild." >&2
-	exit 0
-fi
-
-run_pnpm() {
-	case "$pnpm_kind" in
-	direct) pnpm "$@" ;;
-	bashy) "$bashy_bin" pnpm "$@" ;;
-	*) corepack pnpm "$@" ;;
-	esac
-}
-
-echo "meet SPA: installing locked dependencies and building $web_dir/dist" >&2
-(
-	cd "$web_dir"
-	run_pnpm install --frozen-lockfile >&2
-	run_pnpm build >&2
-)
+GOWORK=off GOPROXY=off GOSUMDB=off GOTOOLCHAIN=local BASHY_OFFLINE=1 meet_go run ./tools/meetspa -web "$web_dir" -cache "$cache" >&2
 
 if [ ! -s "$web_dir/dist/index.html" ] ||
 	! grep -Eiq '<(html|head)([[:space:]>])' "$web_dir/dist/index.html"; then
