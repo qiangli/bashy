@@ -55,6 +55,17 @@
   acceptance:
     - S-31 sets the shape grant for fixture-circle and S-32 reads it back.
     - S-09 rejects an unknown scope name and S-10 accepts edit through scope-name validation.
+- id: source-proposals
+  effort: 3
+  status: verified
+  critical: true
+  intent: Propose, test, verify and approve isolated source changes against a managed checkout's local branch.
+  acceptance:
+    - S-34 confirms a source wish builds in isolation and leaves the live checkout untouched.
+    - S-35 confirms a source wish names its base commit and upgrade command.
+    - S-36 confirms the proposal records a first-line title and the shaping agent as author.
+    - S-37 and S-38 confirm story tests run after the repository gate and failed tests block verify and approve.
+    - S-39 confirms approve merges into local only while pristine stays unchanged, and S-40 refuses --test on an app.
 - id: site-mcp-shaping
   effort: 5
   status: tbd

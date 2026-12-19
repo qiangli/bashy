@@ -32,19 +32,20 @@ echo "implementation: $impl"
 ```
 
 ### build
-Build bashy from the resolved implementation on the gate host and write a `shape` launcher (a shim that execs `bashy shape`) beside it, so the contract's `shape` commands run the built binary.
+Build bashy from the resolved implementation on the gate host and write a `shape` launcher (a shim that execs `bashy shape`) beside the shared `session` launcher (`session gotest PKG NAME`), so the contract's `shape` commands run the built binary and source-proposal assertions can cite pinned Go tests.
 Effects: read, write, exec, net, priv
 Band: unmeasured
 
 ```bash
 set -eu
-here=$(pwd -P)
-impl=${IMPL:-$(cat .shapeware/impl)}
+export IMPL=${IMPL:-$(cat .shapeware/impl)}
+mkdir -p .shapeware
+cp "$IMPL/shapeware/agent-identity/dag.md" .shapeware/launcher.md
+(cd .shapeware && "${BASHY:-bashy}" dag -f launcher.md build)
 mkdir -p .shapeware/bin
-(cd "$impl" && GOWORK=off CGO_ENABLED=0 go build -o "$here/.shapeware/bin/bashy" ./cmd/bashy)
+mv .shapeware/.shapeware/bin/* .shapeware/bin/
 printf '%s\n' '#!/bin/sh' 'exec "$(dirname "$0")/bashy" shape "$@"' > .shapeware/bin/shape
 chmod +x .shapeware/bin/shape
-.shapeware/bin/bashy --version
 ```
 
 ### test
