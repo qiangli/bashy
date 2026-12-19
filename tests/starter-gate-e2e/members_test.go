@@ -183,7 +183,7 @@ func (g *gate) memberJourney(t *testing.T) {
 				t.Fatalf("no ready candidate: %s", wish)
 			}
 			diff := run(t, a, "shape", "diff", row.Starter, c.ID, "--json")
-			if !strings.Contains(diff, row.Expected) {
+			if !strings.Contains(diff, row.Expected) || !strings.Contains(diff, "shaped.json") {
 				t.Fatalf("expected edit absent from candidate diff: %.600s", diff)
 			}
 			run(t, a, "shape", "verify", row.Starter, c.ID, "--json")

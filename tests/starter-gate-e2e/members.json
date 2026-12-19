@@ -5,8 +5,8 @@
   "starter": "club",
   "endpoint": "club.json",
   "need": "Organize events and collect RSVPs",
-  "request": "Set the club description to The support group welcomes runners of every pace.",
-  "edit": "wish-B",
+  "request": "Keep records on each independent copy (copy.data=own). Set the club description to The support group welcomes runners of every pace.",
+  "edit": "published-copy",
   "expected": "The support group welcomes runners of every pace.",
   "model": "gpt6-sol"
 }

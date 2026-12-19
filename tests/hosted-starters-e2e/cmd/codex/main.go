@@ -195,6 +195,28 @@ func main() {
 		return
 	}
 	_, teamEdit, _ := strings.Cut(request, " HSE_TEAM ")
+	if teamEdit == "published-copy" && vendor == fixtures.TeamEdits["wish-B"].Vendor {
+		if !strings.Contains(request, "copy.data=own") {
+			fail("independent copies require an explicit owner request")
+		}
+		raw, err := os.ReadFile("shaped.json")
+		if err != nil {
+			fail(err)
+		}
+		var manifest map[string]json.RawMessage
+		if err := json.Unmarshal(raw, &manifest); err != nil {
+			fail(err)
+		}
+		manifest["copy"] = json.RawMessage(`{"data":"own"}`)
+		raw, err = json.Marshal(manifest)
+		if err != nil {
+			fail(err)
+		}
+		if err := os.WriteFile("shaped.json", append(raw, '\n'), 0644); err != nil {
+			fail(err)
+		}
+		teamEdit = "wish-B"
+	}
 	if edit, ok := fixtures.TeamEdits[teamEdit]; ok && edit.Vendor == vendor {
 		if edit.Field == "heading" {
 			path := filepath.Join("cmd", "server", "pages.html")
