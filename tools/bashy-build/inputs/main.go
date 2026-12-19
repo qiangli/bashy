@@ -118,6 +118,10 @@ func (r *report) image(arch string) error {
 	}
 	r.Image = lock["image_digest"]
 	for _, name := range []string{"go", "zig"} {
+		if name == "go" && lock["go_built_from_source"] != "" {
+			r.Inputs = append(r.Inputs, input{"go-source", lock["go_version"], "sha256:" + lock["go_built_from_source"], "L3"})
+			continue
+		}
 		r.Inputs = append(r.Inputs, input{name + "-linux-" + arch, lock[name+"_version"], "sha256:" + lock[name+"_sha256_"+arch], "L2"})
 	}
 	// The Linux gate uses the pinned static engine. Read its existing trust

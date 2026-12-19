@@ -19,7 +19,7 @@ func TestImagePins(t *testing.T) {
 	if err := r.finalize(); err != nil {
 		t.Fatal(err)
 	}
-	if r.Counts["L2"] != 3 {
+	if r.Counts["L2"]+r.Counts["L3"] != 3 {
 		t.Fatal(r)
 	}
 	if err := r.image("unsupported"); err == nil {

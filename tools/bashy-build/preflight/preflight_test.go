@@ -214,7 +214,7 @@ func TestFailedPrerequisitesDoNotLaunchImage(t *testing.T) {
 		t.Fatalf("unexpected command %q", argv)
 		return "", nil
 	}, nil)
-	for _, want := range []string{"BASHY_IMAGE_GO_TARBALL", "wrong-zig.tar.xz: sha256", "disk ", "source bashy: HEAD", "dirty checkout", "differs from lock", "preloaded cache volume"} {
+	for _, want := range []string{"BASHY_GO_SOURCE_TARBALL", "wrong-zig.tar.xz: sha256", "disk ", "source bashy: HEAD", "dirty checkout", "differs from lock", "preloaded cache volume"} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("missing %q in output:\n%s", want, out.String())
 		}

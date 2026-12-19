@@ -36,6 +36,9 @@ func checkCapabilities(r *report, raw string, calls []invocation, venue string) 
 			"cc", "c++", "zig", "nfpm", "cosign":
 			continue // shell entry points, repo tools and toolchains exercised by probes
 		}
+		if name == "make.bash" && strings.HasPrefix(call.where, "tools/bashy-build/bootstrap-go.sh:") {
+			continue // from the verified Go source archive, executed by /bashy
+		}
 		if strings.HasSuffix(name, ".sh") {
 			continue
 		}

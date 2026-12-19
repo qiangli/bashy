@@ -95,6 +95,13 @@ test "$(readlink -f /bin/sh)" = /bashy
 	if pin := lock["bashy_sha256"]; sha256Pin.MatchString(pin) {
 		add("image bashy payload", "printf '%s  /bashy\\n' "+quote(pin)+" | sha256sum -c -")
 	}
+	if pin := lock["go_built_from_source"]; pin != "" {
+		if !sha256Pin.MatchString(pin) {
+			r.fail("invalid Go source digest in image.lock")
+		} else {
+			add("Go bootstrap fixed point", "cd /usr/local/go && test \"$(cat GO-SOURCE.sha256)\" = "+quote(pin)+" && sha256sum -c GO-FIXED-POINT.sha256")
+		}
+	}
 	add("image temporary disk", "df -Pk /tmp")
 	probes[len(probes)-1].inspect = func(out string) { r.disk("image temporary filesystem", out, c.minKiB) }
 	if goArchive != "" {

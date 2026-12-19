@@ -85,9 +85,17 @@ Prepare the locked image and `BASHY_BUILD_CACHE_VOLUME` before running. The
 cache needs the Go modules for the selected lane, including nested tools and
 adapters. Dist also needs the pinned nFPM in the volume's `dist-tools` directory.
 For a roll, provide `commits.txt` with full `<role>_commit` values for
-`bashy`, `coreutils`, `sh` and `readline`. Provide the Go and Zig
-archives through `BASHY_IMAGE_GO_TARBALL` and
-`BASHY_ZIG_TARBALL` or the corresponding `file://` download mirrors.
+`bashy`, `coreutils`, `sh` and `readline`. Provide the pinned Go source and Zig archives through
+`BASHY_GO_SOURCE_TARBALL` and `BASHY_ZIG_TARBALL` or the corresponding
+`file://` mirrors. Seed builds and SDK version transitions may also need
+`BASHY_IMAGE_GO_TARBALL`. A normal roll bootstraps Go from the previous
+locked image in a network-disabled stage, then repeats from clean source
+and an empty cache with the first result as bootstrap. It compares the Go
+executables and all installed host tools. The second tree carries
+`GO-FIXED-POINT.sha256`, checked again by the image smoke. Only after a
+successful roll should `go_built_from_source` be recorded in the lock with
+the new image digest. Update `go_source_sha256` from the published source
+archive checksum when changing the Go version.
 
 Run the preflight independently with
 `bin/bashy-build-preflight -mode roll -source /path/to/prepared/sources`.

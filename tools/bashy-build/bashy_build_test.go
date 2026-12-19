@@ -45,7 +45,7 @@ func TestImageLockAndContainerfileConsistency(t *testing.T) {
 		t.Fatalf("image.lock go_version = %q, want 1.27.5", got)
 	}
 	hex64 := regexp.MustCompile(`^[0-9a-f]{64}$`)
-	for _, k := range []string{"go_sha256_amd64", "go_sha256_arm64", "zig_sha256_amd64", "bashy_sha256"} {
+	for _, k := range []string{"go_source_sha256", "go_sha256_amd64", "go_sha256_arm64", "zig_sha256_amd64", "bashy_sha256"} {
 		if !hex64.MatchString(kv[k]) {
 			t.Fatalf("image.lock %s = %q, want 64-char lowercase hex", k, kv[k])
 		}
@@ -304,6 +304,9 @@ func TestBuildShRollStagesGoToolchainAcrossVersionBump(t *testing.T) {
 		t.Fatal(err)
 	}
 	tgz, sumHex := makeFakeGoTarball(t, "1.27.4")
+	if err := os.WriteFile(filepath.Join(dlDir, "go1.27.4.src.tar.gz"), tgz, 0644); err != nil {
+		t.Fatal(err)
+	}
 	for _, arch := range []string{"amd64", "arm64"} {
 		if err := os.WriteFile(filepath.Join(dlDir, "go1.27.4.linux-"+arch+".tar.gz"), tgz, 0o644); err != nil {
 			t.Fatal(err)
@@ -339,8 +342,8 @@ func TestBuildShRollStagesGoToolchainAcrossVersionBump(t *testing.T) {
 
 	writeLock := func(path, amdSum, armSum string) {
 		lock := fmt.Sprintf(
-			"bashy_version=v1.0.0-rc.37\nprevious_version=v1.0.0-rc.37\ngo_version=1.27.4\ngo_sha256_amd64=%s\ngo_sha256_arm64=%s\nzig_version=0.16.0\nzig_sha256_amd64=%s\nimage=localhost/bashy-build:v1.0.0-rc.37-go1.27.2-111111111111\nimage_digest=%s\n",
-			amdSum, armSum, zigSum, prevDigest,
+			"bashy_version=v1.0.0-rc.37\nprevious_version=v1.0.0-rc.37\ngo_version=1.27.4\ngo_source_sha256=%s\ngo_sha256_amd64=%s\ngo_sha256_arm64=%s\nzig_version=0.16.0\nzig_sha256_amd64=%s\nimage=localhost/bashy-build:v1.0.0-rc.37-go1.27.2-111111111111\nimage_digest=%s\n",
+			sumHex, amdSum, armSum, zigSum, prevDigest,
 		)
 		if err := os.WriteFile(path, []byte(lock), 0o644); err != nil {
 			t.Fatal(err)
@@ -508,6 +511,9 @@ esac
 	}
 	if kv["image"] != "localhost/bashy-build:v1.0.0-rc.40-go1.27.4-333333333333" {
 		t.Fatalf("image = %q, want localhost/bashy-build:v1.0.0-rc.40-go1.27.4-333333333333", kv["image"])
+	}
+	if kv["go_built_from_source"] != sumHex {
+		t.Fatalf("missing Go source digest: %v", kv)
 	}
 	if kv["source_bashy_commit"] != "1111111111111111111111111111111111111111" {
 		t.Fatalf("source_bashy_commit = %q", kv["source_bashy_commit"])
@@ -1286,5 +1292,66 @@ func TestContainedGateRefusalsNameTheFix(t *testing.T) {
 	}
 	if _, err := os.Stat(log); !os.IsNotExist(err) {
 		t.Fatalf("a refused gate reached the engine: %v", err)
+	}
+}
+
+// The fake make.bash uses only the requested bootstrap and produces a tiny
+// tool tree. A second-stage compiler change must prevent the image handoff.
+func TestBootstrapGoFixedPoint(t *testing.T) {
+	tmp := t.TempDir()
+	seed := filepath.Join(tmp, "seed")
+	if err := os.MkdirAll(filepath.Join(seed, "bin"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(seed, "bin", "go"), []byte("#!/bin/sh\necho go version go1.27.5 linux/amd64\n"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	src := filepath.Join(tmp, "go.src.tar.gz")
+	f, err := os.Create(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gz := gzip.NewWriter(f)
+	tw := tar.NewWriter(gz)
+	body := `set -eu
+[[ "$CGO_ENABLED:$GOTOOLCHAIN:$GOPROXY" == "0:local:off" ]]
+[[ ! -e $GOCACHE ]]
+mkdir -p "$GOCACHE" ../bin ../pkg/tool/linux_amd64
+for name in bin/go bin/gofmt pkg/tool/linux_amd64/compile pkg/tool/linux_amd64/link; do
+  cp "$GOROOT_BOOTSTRAP/bin/go" "../$name"
+done
+if [[ $GOROOT_BOOTSTRAP == */first/go && $DRIFT == yes ]]; then
+  echo '#' >> ../pkg/tool/linux_amd64/compile
+fi
+`
+	if err = tw.WriteHeader(&tar.Header{Name: "go/src/make.bash", Mode: 0644, Size: int64(len(body))}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = tw.Write([]byte(body)); err != nil {
+		t.Fatal(err)
+	}
+	for _, close := range []func() error{tw.Close, gz.Close, f.Close} {
+		if err := close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	shell := bashyBin(t)
+	for _, drift := range []string{"no", "yes"} {
+		target := filepath.Join(tmp, drift)
+		cmd := exec.Command(shell, "bootstrap-go.sh", seed, src, target, "1.27.5", shell)
+		cmd.Env = append(os.Environ(), "DRIFT="+drift)
+		out, err := cmd.CombinedOutput()
+		if drift == "yes" {
+			if err == nil || !strings.Contains(string(out), "Go bootstrap fixed point failed") {
+				t.Fatalf("compiler drift: %v %s", err, out)
+			}
+		} else if err != nil {
+			t.Fatalf("bootstrap: %v %s", err, out)
+		} else {
+			data, err := os.ReadFile(filepath.Join(target, "second/go/GO-FIXED-POINT.sha256"))
+			if err != nil || !bytes.Contains(data, []byte("pkg/tool/linux_amd64/compile")) {
+				t.Fatalf("manifest: %v %s", err, data)
+			}
+		}
 	}
 }

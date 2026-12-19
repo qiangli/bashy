@@ -50,6 +50,7 @@ func readInventory(root, candidate string) inventory {
 	// driving checkout's targets run on the host, the candidate's in the image.
 	inv.dag("dag.md", read(root, "dag.md"), "host", hostTargets)
 	inv.shell("tools/bashy-build/fixedpoint-offline.sh", "host", read(root, "tools/bashy-build/fixedpoint-offline.sh"), 1)
+	inv.shell("tools/bashy-build/bootstrap-go.sh", "image", read(root, "tools/bashy-build/bootstrap-go.sh"), 1)
 	for _, name := range []string{"build-bashy-artifact.sh", "go-product.sh", "go-tool.sh", "fetch-signed-runner.sh", "verify-linux-packages.sh", "verify-meet-spa-release.sh"} {
 		file := "scripts/" + name
 		inv.shell(file, "image", read(candidate, file), 1)

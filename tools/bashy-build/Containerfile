@@ -8,6 +8,26 @@
 #
 # Build with tools/bashy-build/build.sh, which passes the locked arguments.
 ARG BASE_IMAGE=localhost/bashy-base:dev
+ARG GO_BOOTSTRAP_IMAGE=localhost/bashy-build:previous
+FROM ${GO_BOOTSTRAP_IMAGE} AS go-builder
+USER 0:0
+SHELL ["/bashy", "-c"]
+ARG GO_BOOTSTRAP_MODE
+ARG GO_VERSION
+ARG GO_SOURCE_SHA256
+ARG GO_SHA256_AMD64
+COPY bootstrap-go.sh go.tar.gz go.src.tar.gz /tmp/toolchains/
+RUN set -eu; \
+    cd /tmp/toolchains; \
+    echo "$GO_SOURCE_SHA256  go.src.tar.gz" | sha256sum -c -; \
+    case "$GO_BOOTSTRAP_MODE" in \
+      seed) echo "$GO_SHA256_AMD64  go.tar.gz" | sha256sum -c -; tar -xzf go.tar.gz; previous=/tmp/toolchains/go ;; \
+      roll) previous=/usr/local/go ;; \
+      *) exit 1 ;; \
+    esac; \
+    /bashy bootstrap-go.sh "$previous" /tmp/toolchains/go.src.tar.gz /tmp/rebuild "$GO_VERSION" /bashy; \
+    echo "$GO_SOURCE_SHA256" > /tmp/rebuild/second/go/GO-SOURCE.sha256
+
 FROM ${BASE_IMAGE}
 
 ARG GO_VERSION=1.27.5
@@ -25,17 +45,16 @@ USER 0:0
 ENV HOME=/root
 SHELL ["/bashy", "-c"]
 
-COPY go.tar.gz zig.tar.xz /tmp/toolchains/
+COPY --from=go-builder /tmp/rebuild/second/go/ /usr/local/go/
+COPY zig.tar.xz /tmp/toolchains/
 
 RUN set -eu; \
     case "${TARGETARCH:-amd64}" in \
-      amd64) go_sum="${GO_SHA256_AMD64}"; zig_sum="${ZIG_SHA256_AMD64}" ;; \
+      amd64) zig_sum="${ZIG_SHA256_AMD64}" ;; \
       *) echo "bashy-build: no pinned Zig for ${TARGETARCH}; the official image is amd64" >&2; exit 1 ;; \
     esac; \
-    echo "${go_sum}  /tmp/toolchains/go.tar.gz" | sha256sum -c -; \
     echo "${zig_sum}  /tmp/toolchains/zig.tar.xz" | sha256sum -c -; \
     install -d /usr/local /opt; \
-    tar -C /usr/local -xzf /tmp/toolchains/go.tar.gz; \
     tar -C /opt -xJf /tmp/toolchains/zig.tar.xz; \
     mv /opt/zig-x86_64-linux-"${ZIG_VERSION}" /opt/zig; \
     printf '#!/bin/sh\nexec /opt/zig/zig cc -target x86_64-linux-musl "$@"\n' > /usr/local/bin/cc; \

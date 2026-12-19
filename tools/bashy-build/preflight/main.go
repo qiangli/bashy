@@ -336,6 +336,7 @@ func (c config) toolchains(r *report, lock map[string]string) string {
 	}
 	type input struct{ key, pathVar, mirrorVar, filename string }
 	inputs := []input{
+		{"go_source_sha256", "BASHY_GO_SOURCE_TARBALL", "BASHY_GO_DL_BASE", "go" + lock["go_version"] + ".src.tar.gz"},
 		{"go_sha256_amd64", "BASHY_IMAGE_GO_TARBALL", "BASHY_GO_DL_BASE", "go" + lock["go_version"] + ".linux-amd64.tar.gz"},
 		{"zig_sha256_amd64", "BASHY_ZIG_TARBALL", "BASHY_ZIG_DL_BASE", lock["zig_version"] + "/zig-x86_64-linux-" + lock["zig_version"] + ".tar.xz"},
 	}
@@ -347,8 +348,15 @@ func (c config) toolchains(r *report, lock map[string]string) string {
 		file := c.env(in.pathVar)
 		if mirror, ok := strings.CutPrefix(c.env(in.mirrorVar), "file://"); file == "" && ok {
 			file = filepath.Join(mirror, in.filename)
+			if in.key == "go_sha256_amd64" {
+				if _, err := os.Stat(file); os.IsNotExist(err) {
+					file = ""
+				}
+			}
 		}
-		if file == "" && c.mode != "roll" {
+		// A roll needs a binary archive only across a Go version change.
+		// checkImage rejects a mismatch when there is no staged SDK.
+		if file == "" && (c.mode != "roll" || in.key == "go_sha256_amd64") {
 			continue // dist and gate use toolchains sealed in their pinned image
 		}
 		want := lock[in.key]

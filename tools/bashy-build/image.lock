@@ -15,6 +15,8 @@ bashy_sha256=8f8977d47e0a1d0b04db7b427caa11c115f9a5a933cf7e5eacbec43dace1c781
 previous_version=v1.0.0-rc.52
 built_with_digest=localhost/bashy-build:v1.0.0-rc.52-go1.27.5-ab4a3041bdc9@sha256:ab4a3041bdc96a2d9d9ffe177daa356c9a1e6f41390117530bb09a06ed0247ae
 go_version=1.27.5
+# Input to the next roll. The existing image predates source bootstrap.
+go_source_sha256=72b8bac669666b1a72706f0703babf8936f316183afd4cdc479adb2a59b34779
 go_sha256_amd64=174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91
 go_sha256_arm64=6646f0fca41f88090aef3ebbfc2b93a80b33c329f16f8a140302809eea0ebbdb
 zig_version=0.16.0

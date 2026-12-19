@@ -909,6 +909,7 @@ lock_get() {
 sealed=0
 if [[ ${BASHY_BUILD_OFFLINE:-0} == 1 || ${BASHY_OFFLINE:-0} == 1 ]]; then sealed=1; fi
 go_version=$(lock_get go_version)
+go_source_sha256=$(lock_get go_source_sha256)
 go_sha256_amd64=$(lock_get go_sha256_amd64)
 go_sha256_arm64=$(lock_get go_sha256_arm64)
 zig_version=$(lock_get zig_version)
@@ -927,7 +928,7 @@ tmp=${TMPDIR:-/tmp}
 ctx=${BASHY_BUILD_CTX:-${tmp%/}/bashy-build-roll-$version}
 rm -rf "$ctx"
 mkdir -p "$ctx"
-for name in mode version sources binary here lock sealed go_version go_sha256_amd64 go_sha256_arm64 \
+for name in mode version sources binary here lock sealed go_version go_source_sha256 go_sha256_amd64 go_sha256_arm64 \
   zig_version zig_sha256_amd64 base_image image previous previous_image previous_digest; do
   printf '%s=%q\n' "$name" "${!name}"
 done > "$ctx/env"
@@ -996,7 +997,10 @@ if [[ -f $sources/commits.txt ]]; then
 fi
 if [[ -z ${BASHY_GO_TARBALL:-} ]]; then
   case ${BASHY_GO_DL_BASE:-} in
-    file://*) BASHY_GO_TARBALL=${BASHY_IMAGE_GO_TARBALL:-${BASHY_GO_DL_BASE#file://}/go$go_version.linux-amd64.tar.gz} ;;
+    file://*)
+      BASHY_GO_TARBALL=${BASHY_IMAGE_GO_TARBALL:-}
+      mirrored=${BASHY_GO_DL_BASE#file://}/go$go_version.linux-amd64.tar.gz
+      if [[ -z $BASHY_GO_TARBALL && -f $mirrored ]]; then BASHY_GO_TARBALL=$mirrored; fi ;;
     *) BASHY_GO_TARBALL=${BASHY_IMAGE_GO_TARBALL:-} ;;
   esac
   export BASHY_GO_TARBALL
@@ -1102,7 +1106,7 @@ cp "$here/Containerfile.base" "$ctx/Containerfile"
 ### roll-toolchains
 The build image's toolchains: Go and Zig, pinned in `image.lock`, downloaded
 once and verified here, so the image build itself fetches nothing. Pre-seeded
-tarballs (`BASHY_IMAGE_GO_TARBALL`, `BASHY_ZIG_TARBALL`) or `file://` mirrors
+tarballs (`BASHY_GO_SOURCE_TARBALL`, `BASHY_IMAGE_GO_TARBALL` for a seed or SDK bump, `BASHY_ZIG_TARBALL`) or `file://` mirrors
 (`BASHY_GO_DL_BASE`, `BASHY_ZIG_DL_BASE`) serve an offline run; a sealed build
 refuses to download.
 Requires: roll-rootfs
@@ -1119,6 +1123,7 @@ sha256_file() { local out; out=$("$BASHY" sha256sum "$1"); printf '%s\n' "${out%
 tctx=$ctx/toolchains
 mkdir -p "$tctx"
 cp "$here/Containerfile" "$tctx/Containerfile"
+cp "$here/bootstrap-go.sh" "$tctx/bootstrap-go.sh"
 fetch_pinned() { # URL SHA256 OUT [PRESEEDED]
   local got
   if [[ -n ${4:-} ]]; then
@@ -1128,7 +1133,7 @@ fetch_pinned() { # URL SHA256 OUT [PRESEEDED]
     case $1 in
       file://*) cp "${1#file://}" "$3" || fail "missing mirrored file: $1" ;;
       *)
-        [[ $sealed != 1 ]] || fail "a sealed build refuses to download $1; pre-seed it (BASHY_IMAGE_GO_TARBALL / BASHY_ZIG_TARBALL) or point BASHY_GO_DL_BASE / BASHY_ZIG_DL_BASE at a file:// mirror"
+        [[ $sealed != 1 ]] || fail "a sealed build refuses to download $1; pre-seed it (BASHY_GO_SOURCE_TARBALL / BASHY_IMAGE_GO_TARBALL / BASHY_ZIG_TARBALL) or point BASHY_GO_DL_BASE / BASHY_ZIG_DL_BASE at a file:// mirror"
         "$BASHY" fetch --fail --timeout 15m --output "$3" "$1" || fail "download failed: $1 (check network access, or pre-seed the tarball)" ;;
     esac
   fi
@@ -1141,7 +1146,12 @@ case "${BASHY_GO_ARCH:-$(uname -m)}" in
 esac
 image_go_base=${BASHY_GO_DL_BASE:-https://go.dev/dl}
 image_zig_base=${BASHY_ZIG_DL_BASE:-https://ziglang.org/download}
-fetch_pinned "$image_go_base/go$go_version.linux-$target_arch.tar.gz" "$go_sum" "$tctx/go.tar.gz" "${BASHY_IMAGE_GO_TARBALL:-}"
+fetch_pinned "$image_go_base/go$go_version.src.tar.gz" "$go_source_sha256" "$tctx/go.src.tar.gz" "${BASHY_GO_SOURCE_TARBALL:-}"
+if [[ $mode == seed ]]; then
+  fetch_pinned "$image_go_base/go$go_version.linux-$target_arch.tar.gz" "$go_sum" "$tctx/go.tar.gz" "${BASHY_IMAGE_GO_TARBALL:-}"
+else
+  : > "$tctx/go.tar.gz"
+fi
 fetch_pinned "$image_zig_base/$zig_version/zig-$zig_arch-linux-$zig_version.tar.xz" "$zig_sum" "$tctx/zig.tar.xz" "${BASHY_ZIG_TARBALL:-}"
 printf 'target_arch=%q\n' "$target_arch" >> "$ctx/env"
 ```
@@ -1170,8 +1180,13 @@ if [[ $sealed == 1 ]]; then build_flags=(--pull=never --network=none); fi
   --build-arg BUILT_WITH="$built_with" \
   "$ctx"
 base_digest=$("${oci[@]}" image inspect --format '{{.Digest}}' "$base_image")
-"${oci[@]}" build "${build_flags[@]}" -t "$image" -f "$ctx/toolchains/Containerfile" \
+bootstrap_image="$base_image@$base_digest"
+if [[ $mode == roll ]]; then bootstrap_image="$previous_image@$previous_digest"; fi
+"${oci[@]}" build --pull=never --network=none -t "$image" -f "$ctx/toolchains/Containerfile" \
   --build-arg BASE_IMAGE="$base_image@$base_digest" \
+  --build-arg GO_BOOTSTRAP_IMAGE="$bootstrap_image" \
+  --build-arg GO_BOOTSTRAP_MODE="$mode" \
+  --build-arg GO_SOURCE_SHA256="$go_source_sha256" \
   --build-arg GO_VERSION="$go_version" \
   --build-arg GO_SHA256_AMD64="$go_sha256_amd64" \
   --build-arg GO_SHA256_ARM64="$go_sha256_arm64" \
@@ -1202,7 +1217,7 @@ ctx=${BASHY_BUILD_CTX:-${tmp%/}/bashy-build-roll-${VERSION:?}}
 if [[ -n ${BASHY_OCI:-} ]]; then read -r -a oci <<< "$BASHY_OCI"; else oci=("$BASHY" oci); fi
 run_flags=()
 if [[ $sealed == 1 ]]; then run_flags=(--network=none); fi
-"${oci[@]}" run --rm "${run_flags[@]}" "$image@$image_digest" -c 'bashy --version | head -1; go version; cc --version | head -1; test -n "$BASHY_BUILD_IMAGE"'
+"${oci[@]}" run --rm "${run_flags[@]}" "$image@$image_digest" -c 'set -e; bashy --version | head -1; go version; cc --version | head -1; test -n "$BASHY_BUILD_IMAGE"; cd /usr/local/go; sha256sum -c GO-FIXED-POINT.sha256'
 ```
 
 ### roll-lock
@@ -1224,6 +1239,7 @@ printf '%s\n' \
   "bashy_version=$version" \
   "bashy_sha256=$(sha256_file "$ctx/rootfs/bashy")" \
   "previous_version=$previous" \
+  "go_built_from_source=$go_source_sha256" \
   "built_with_digest=$built_with" \
   "base_image=$base_image" \
   "base_digest=$base_digest" \
