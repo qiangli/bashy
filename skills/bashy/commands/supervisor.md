@@ -32,6 +32,15 @@ Review the sprint before anyone works on it. For every story:
    **Follow common practice.** Where something is uncertain, research the
    current state of the art and cite what you used.
 
+   **Read the contract first.** A surface with a `CONTRACT.md` (a folder
+   under `shapeware/`) is defined by it. Find which such surfaces a story
+   touches, and who else calls them. A story that changes one changes the
+   contract first: the rule in plain words and one assertion per case,
+   the cases that must keep working included. Its acceptance is those
+   assertions, and its judge is the surface's own:
+   `bashy dag -f shapeware/SURFACE/dag.md test`. A part left for later
+   goes in the contract's "Not yet asserted" section.
+
    A story states the behaviour wanted and the cases that prove it. Link
    it to a goal and name the test for the remaining gap. Code locations
    you found are findings for the worker, not instructions.
@@ -102,7 +111,9 @@ bashy sprint show N
 
 Review the diff and assertions, rerun targeted tests and try the installed
 command. Read the whole function a change sits in, not only the changed
-lines. A worker's own tests are never the only proof: run the full gate
+lines. Send back a change to a contracted surface that
+comes with no contract change, or with its judge not run: contract, code
+and the judge's result are submitted together. A worker's own tests are never the only proof: run the full gate
 once at close and compare every failure by name with the commit the
 sprint started from. Keep review brief for reversible changes that fail visibly. Trace
 authority and silent failure paths in detail. Review irreversible changes,
