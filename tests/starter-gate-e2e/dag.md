@@ -42,3 +42,12 @@ Band: none
 ```bash
 "$BASHY" go run ./tests/starter-gate-e2e/container
 ```
+
+### native-published
+Exercise signed releases, independent records and consultations using only local stand-ins.
+Effects: read, write, exec, net
+Band: none
+
+```bash
+STARTER_GATE_RECIPE=published STARTER_GATE_MODE=native BASHY_OFFLINE=1 GOPROXY=off "$BASHY" go test ./tests/starter-gate-e2e -run '^TestGate$' -count=1 -v -timeout=20m
+```

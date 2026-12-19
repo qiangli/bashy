@@ -230,7 +230,7 @@ func TestGate(t *testing.T) {
 	g.evidence.DirectorSettings = map[string]string{}
 	path := os.Getenv("STARTER_GATE_EVIDENCE")
 	members := os.Getenv("STARTER_GATE_MEMBERS") == "1"
-	if members && path == "" && mode == "native" {
+	if (members || os.Getenv("STARTER_GATE_RECIPE") == "published") && path == "" && mode == "native" {
 		path = filepath.Join(g.scratch, "evidence.json")
 	}
 	if !filepath.IsAbs(path) {
@@ -263,6 +263,10 @@ func TestGate(t *testing.T) {
 	g.evidence.Platform = runtime.GOOS + "/" + runtime.GOARCH
 	g.model = httptest.NewServer(http.HandlerFunc(g.serveModel))
 	t.Cleanup(g.model.Close)
+	if os.Getenv("STARTER_GATE_RECIPE") == "published" {
+		g.publishedJourney(t)
+		return
+	}
 	if os.Getenv("STARTER_GATE_RECIPE") == "paid-work" {
 		g.paidWorkJourney(t)
 		return

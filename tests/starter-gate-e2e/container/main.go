@@ -307,7 +307,19 @@ func validatePositive(evidence, mutation string, lock map[string]string, gitVers
 	if mutation == "members" {
 		required = recipe.MemberSteps[:]
 	}
-	if mutation == "recipe-paid-work" {
+	if mutation == "recipe-published" {
+		required = recipe.PublishedCases()
+		if len(result.Cases) != len(required) || result.Commits["bashy"] == "" || result.Commits["yoke"] == "" {
+			return fmt.Errorf("published journey missing exact inventory or source revisions")
+		}
+		for _, row := range recipe.PublishedApps {
+			for _, step := range []string{"publish", "update", "effects"} {
+				if result.Commits[row.App+"/"+step] == "" {
+					return fmt.Errorf("missing %s %s revision", row.App, step)
+				}
+			}
+		}
+	} else if mutation == "recipe-paid-work" {
 		required = recipe.PaidWorkCases()
 	} else if strings.HasPrefix(mutation, "recipe-") {
 		required = recipe.RequiredStages(strings.TrimPrefix(mutation, "recipe-"))
@@ -358,7 +370,7 @@ func runAllWorkflows(run func(string) error) error {
 	}
 	// Rehearsal rows run first, solo first: the single-owner test needs it.
 	var errs []error
-	for _, row := range []string{"solo", "solo-no-owner-delegation", "aoc", "owner-admin", "visitor-aoc", "visitor-aoc-questions-off", "paid-work"} {
+	for _, row := range []string{"solo", "solo-no-owner-delegation", "aoc", "owner-admin", "visitor-aoc", "visitor-aoc-questions-off", "paid-work", "published"} {
 		name := "recipe-" + row
 		err := run(name)
 		fmt.Printf("%s: %s err=%v\n", name, verdictNonNil(err), err)
