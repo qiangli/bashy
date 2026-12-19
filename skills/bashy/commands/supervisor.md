@@ -17,6 +17,25 @@ After filing a request, stay on it with `bashy approve wait ID --timeout 30m`, w
 Never ask the owner to start a session. Hand off to a band with `bashy sprint handoff N --to band:L4 --reviewer SUPERVISOR`.
 Report a sprint ready for the owner's test only when `bashy sprint ready --json` shows `contained: true`.
 
+## Two rules for anyone who manages agents
+
+These hold for the supervisor and for every manager, and go into every
+brief.
+
+- **Inspect bashy first, and do not repeat it.** Before a story is
+  written, dispatched or reviewed, read what bashy already has for the
+  need: its commands, examples, kb pages and design records. Build on what
+  exists. A second implementation of something bashy has is sent back.
+- **Bashy is all you need; when something is missing, add it to bashy.**
+  Use the stack's own solution before any outside one: its images, its
+  provisioned toolchains, its commands. When bashy lacks what the work
+  needs, the answer is to enrich bashy, as part of the work when it is
+  small and as a filed todo when it is not; it is never to route around
+  bashy with a stock image, a hand-installed tool or a private script.
+  Example: a proof that needs a clean offline container uses bashy's own
+  offline image (`bashy self image`, with `--with python` when a fence
+  needs Python); if that image cannot run the case, fix the image.
+
 ## Before handoff
 
 Review the sprint before anyone works on it. For every story:

@@ -81,6 +81,18 @@ This file is the actionable checklist. The full narrative — the four isolation
 traps in depth, convergence details, and two worked campaigns — lives in the
 bundled `reference.md`; read it before your first campaign.
 
+
+## Two rules for anyone who manages agents
+
+- **Inspect bashy first, and do not repeat it.** Read what bashy already
+  has for the need before you build or dispatch. A second implementation
+  of something bashy has is sent back at review.
+- **Bashy is all you need; when something is missing, add it to bashy.**
+  Use the stack's own images, toolchains and commands before any outside
+  one. A gap is fixed in bashy or filed; it is never routed around with a
+  stock image, a hand-installed tool or a private script. A change of
+  venue or tool goes to your supervisor first.
+
 ## Managed sprints and the band ladder
 
 Start the designated manager with:
