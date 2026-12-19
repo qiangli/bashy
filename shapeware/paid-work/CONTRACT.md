@@ -55,8 +55,11 @@ tests, the contract's check for each surface the story touches, and the
 size check. They are the same commands from the same commits, so a
 delivery that passes them on the contractor's side fails on the owner's
 only for a reason that can be named: a different venue, or something the
-contractor did not run. The owner still runs them again before judging;
-a result from the contractor's machine is information, not evidence.
+contractor did not run. The contractor's agent runs them before it
+submits, and the submission states each command and its result. A
+submission without them goes back unreviewed. The owner still runs them
+again before judging; a result from the contractor's machine is
+information, not evidence.
 
 A-01 already refuses a second bid on a sprint. Two rules above are not
 yet true of the product and carry no assertion:
