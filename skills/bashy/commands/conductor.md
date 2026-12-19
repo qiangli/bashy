@@ -96,6 +96,9 @@ bundled `reference.md`; read it before your first campaign.
   it. Turn each into an assertion with its check, contract first. Add a
   case you find; bring it to your supervisor before you drop, merge or
   weaken one.
+- **Submit each story as you finish it.** Do not batch submissions, and
+  do not push a story that is to be reviewed to a shared default branch
+  before its verdict.
 - **KISS and MVP.** Deliver the smallest thing that meets the story. When
   a Bash# skill-script does it, that is the delivery; add nothing around
   it, and bring anything larger to your supervisor before building it.

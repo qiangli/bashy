@@ -200,6 +200,11 @@ Review the sprint before anyone works on it. For every story:
    advice: the box, the hard stop and the exact command that is the gate
    for `bashy sprint end N --gate`. A manager follows an instruction as
    written, so write each stop condition about this sprint's own changes.
+   Say how work reaches the shared branch: the manager submits each story
+   as it finishes it, not in a batch at the end, and a story you are to
+   judge is not pushed to a shared default branch before your verdict. If
+   it is pushed anyway, freeze what consumes it (the pin bump) until you
+   have ruled, and read it at once; revert only if it widens authority.
 
 ```sh
 bashy sprint take N --owner SUPERVISOR
@@ -251,7 +256,10 @@ manager to claim what it is working on.
 Stay awake while the sprint runs. A session that ends its turn is not
 woken by a manager's question, a submission or an owner's answer: block on
 `bashy sprint wait N --for handback` or `bashy approve wait ID`, or reread
-the thread every few minutes. Check the clock yourself at the half and
+the thread every few minutes. Waiting for the handback does not show you
+a push: also fetch and read the default branch of each repository the
+stories touch, by its real name (`git log origin/main`), not through a
+local alias that can be stale. Check the clock yourself at the half and
 with an hour left, and tell the manager what to finish and what returns.
 A commit you make as supervisor (a plan correction, a filed finding)
 carries an `Adhoc:` trailer, never a story the manager holds.
