@@ -13,6 +13,7 @@ import (
 
 	"github.com/qiangli/yoke/pkg/fleet"
 	"github.com/qiangli/yoke/pkg/shape"
+	"github.com/qiangli/yoke/pkg/shape/appserver"
 	"github.com/qiangli/yoke/pkg/social"
 	"github.com/qiangli/yoke/pkg/social/card"
 )
@@ -48,7 +49,28 @@ func approvedSource(ctx context.Context, app, id string) (fleet.ShapedSnapshot, 
 	if snapshot.Revision != c.Rev {
 		return empty, fmt.Errorf("candidate is no longer active; check bashy shape status %s", app)
 	}
+	if err := checkPublishedData(app, snapshot.Files); err != nil {
+		return empty, err
+	}
 	return fleet.ShapedSnapshot{Revision: c.Rev, Files: snapshot.Files}, nil
+}
+
+// A signed listing serves releases. It cannot relay a live owner's records.
+// Never silently change the data policy on a buyer's machine.
+func checkPublishedData(app string, files []fleet.SnapshotFile) error {
+	for _, file := range files {
+		if file.Path != appserver.File {
+			continue
+		}
+		m, err := appserver.Parse(file.Content)
+		if err != nil {
+			return fmt.Errorf("check %s before publishing with bashy app show %s: %w", file.Path, app, err)
+		}
+		if m.Copy.DataMode() == appserver.DataUpstream {
+			return fmt.Errorf("a directory listing has no live owner data route. For independent copies run bashy shape wish %s 'Keep records on each copy with copy.data=own', then review and approve the change before publishing", app)
+		}
+	}
+	return nil
 }
 
 func publishApproved(ctx context.Context, listing card.SignedListing, key ed25519.PrivateKey, token string, snapshot fleet.ShapedSnapshot) error {

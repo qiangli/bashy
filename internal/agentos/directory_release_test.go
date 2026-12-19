@@ -9,6 +9,7 @@ import (
 
 	gogit "github.com/go-git/go-git/v5"
 	"github.com/go-git/go-git/v5/plumbing/object"
+	"github.com/qiangli/yoke/pkg/fleet"
 	"github.com/qiangli/yoke/pkg/shape"
 )
 
@@ -81,5 +82,18 @@ func TestDirectoryApprovedSource(t *testing.T) {
 	c.Rev = rev.String()
 	if got, err := export(); err != nil || got != "approved" {
 		t.Fatalf("export: %q, %v", got, err)
+	}
+}
+
+func TestDirectoryPublicationDataPolicy(t *testing.T) {
+	for _, tc := range []struct {
+		mode    string
+		wantErr bool
+	}{{"upstream", true}, {"own", false}, {"unknown", true}} {
+		data := []byte(`{"copy":{"data":"` + tc.mode + `"}}`)
+		err := checkPublishedData("club", []fleet.SnapshotFile{{Path: "shaped.json", Content: data}})
+		if (err != nil) != tc.wantErr || (tc.mode == "upstream" && !strings.Contains(err.Error(), "bashy shape wish club")) {
+			t.Errorf("mode %s: %v", tc.mode, err)
+		}
 	}
 }
