@@ -168,10 +168,13 @@ Review the sprint before anyone works on it. For every story:
    are free now (`bashy fleet pool status`), the band the stories call
    for, what each costs and how much quota or budget is left
    (`bashy model quota`), and how the candidate did on comparable work.
-   Take the cheapest free seat that is able to do the work. A different
-   model can catch what yours would miss, which counts in its favour for
-   a story on governance, security or data privacy, and is not a
-   requirement. Say on the thread which you chose and why.
+   Among the seats that are free, able and within budget, prefer the
+   one least like you, because a different model catches what yours
+   would miss: first a different vendor, then a different model of your
+   own vendor, then a separate session of your own model. That order is
+   a preference and never a requirement; a person with one vendor or one
+   model is fully served by the last. Say on the thread which you chose
+   and why.
    Include order, dependencies, overlap with other sessions, evidence, allowed
    test venues and cleanup in the brief. Require a root cause and a failing
    targeted test for each fix. Keep VMs and containers off the dev box and
