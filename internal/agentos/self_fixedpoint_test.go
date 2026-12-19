@@ -374,10 +374,15 @@ func TestBashyBuildOfflineShellScriptsAndMockOCIPlumbing(t *testing.T) {
 	zigPayload := []byte("verified-local-zig-archive")
 	_ = os.WriteFile(zigTarball, zigPayload, 0o644)
 	zigSum := sha256.Sum256(zigPayload)
+	sourceTarball := filepath.Join(tmp, "good-go.src.tar.gz")
+	sourcePayload := []byte("verified-local-go-source-archive")
+	_ = os.WriteFile(sourceTarball, sourcePayload, 0o644)
+	sourceSum := sha256.Sum256(sourcePayload)
 	customLock := filepath.Join(tmp, "custom-image.lock")
 	customLockBody := strings.Join([]string{
 		"bashy_version=v1.0.0-rc.40",
 		"go_version=1.27.4",
+		"go_source_sha256=" + hex.EncodeToString(sourceSum[:]),
 		"go_sha256_amd64=" + sumHex,
 		"go_sha256_arm64=" + sumHex,
 		"zig_version=0.16.0",
@@ -394,6 +399,7 @@ func TestBashyBuildOfflineShellScriptsAndMockOCIPlumbing(t *testing.T) {
 	}
 	pinnedToolchains := []string{
 		"BASHY_GO_ARCH=amd64",
+		"BASHY_GO_SOURCE_TARBALL=" + sourceTarball,
 		"BASHY_IMAGE_GO_TARBALL=" + goodTarball,
 		"BASHY_ZIG_TARBALL=" + zigTarball,
 	}
