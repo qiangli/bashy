@@ -504,6 +504,9 @@ func TestDistributionBindsExactSourceAndEachAsset(t *testing.T) {
 func TestBindInventory(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "independence.json")
 	rec := Object{{"commit", "abc"}}
+	if _, err := bindInventory(rec, path); err == nil {
+		t.Fatal("missing distribution inventory accepted")
+	}
 	if err := os.WriteFile(path, []byte(`{"schema":"bashy.independence.v1","candidate":"abc","scope":"release","counts":{"L1":0,"L2":3,"L3":0}}`), 0600); err != nil {
 		t.Fatal(err)
 	}

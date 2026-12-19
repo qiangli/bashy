@@ -710,12 +710,10 @@ func pyPathName(n string) string {
 
 const evidenceUsage = "usage: release evidence [-h] [--root ROOT] [--commit COMMIT] [--reports REPORTS] [--scope SCOPE] [--dist-manifest DIST_MANIFEST] [--dist DIST] {collect,verify} receipt"
 
-// Distribution receipts produced before the inventory gate remain readable.
+// New distribution receipts require the candidate inventory. Verification
+// of existing receipts is independent of this collection step.
 func bindInventory(record Object, path string) (Object, error) {
 	data, err := os.ReadFile(path)
-	if errors.Is(err, fs.ErrNotExist) {
-		return record, nil
-	}
 	if err != nil {
 		return nil, err
 	}
