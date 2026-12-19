@@ -127,6 +127,7 @@ func (g *gate) memberJourney(t *testing.T) {
 			if !strings.Contains(profile, owners[buyer.Seat].ID) {
 				t.Fatalf("sign-up did not resolve the searcher's account: %s", profile)
 			}
+			g.confirmMemberPublisher(t, fake, a, buyer, invoke, run)
 			raw := run(t, buyer, "chat", "send", target, row.Request)
 			_, id, ok := strings.Cut(raw, " · sent · ")
 			if !ok || strings.TrimSpace(id) == "" {
@@ -192,13 +193,18 @@ func (g *gate) memberJourney(t *testing.T) {
 			if source == "" {
 				t.Fatal("no signed app link from listing to install")
 			}
+			if approved.Status != shape.Approved || approved.ID == "" || approved.Rev == "" {
+				t.Fatal("no approved revision to publish")
+			}
+			run(t, a, "directory", "publish", "--public", "--app", row.Starter, "--approved", approved.ID, "--json")
 			run(t, buyer, "app", "add", row.Starter, "--type", "shaped", "--source", source)
 			raw := run(t, buyer, "app", "show", row.Starter, "--json")
 			var app struct {
 				Name, Type, Upstream string
-				SignatureVerified    bool `json:"signature_verified"`
+				VerifiedRevision     string `json:"verified_revision"`
+				SignatureVerified    bool   `json:"signature_verified"`
 			}
-			if json.Unmarshal([]byte(raw), &app) != nil || app.Name != row.Starter || app.Type != "shaped" || app.Upstream != source || !app.SignatureVerified {
+			if json.Unmarshal([]byte(raw), &app) != nil || app.Name != row.Starter || app.Type != "shaped" || app.Upstream != source || !app.SignatureVerified || app.VerifiedRevision != approved.Rev {
 				t.Fatalf("no verified upstream copy: %s", raw)
 			}
 			address := freeVisitorAddress(t)
