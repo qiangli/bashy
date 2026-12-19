@@ -37,6 +37,15 @@ printed `--id` to retry safely. The receipt is kept in your bashy home, where
 `bashy apps orders` and `bashy today` list it. `bashy artisan follow --name NAME --contact CONTACT`
 follows the artisan.
 
+Publish a public work to your own signed feed with `bashy artisan publish WORK --go`.
+Review the work with `bashy artisan profile` and destinations with `bashy feed sink list`
+first. The work kind is the label unless you pass `--topic TOPIC`.
+Followers use `bashy feed follow SOURCE`, `bashy feed fetch` and `bashy today --topic TOPIC`.
+
+Prepare social drafts with `bashy artisan share WORK --home HTTPS_URL --json`.
+Use `--video FILE --account NAME` for a YouTube upload. A draft never posts.
+Each delivery needs its own decision through `bashy workflow submit`.
+
 As the owner: `bashy artisan requests [--json]`, `bashy artisan followers [--json]`,
 `bashy artisan close ID` and
 `bashy artisan update ID [--status open|closed] [--brief TEXT]`. Through the
@@ -53,11 +62,17 @@ files=(README.md artisan.bsh go.mod contract.bsh checks/go.bsh shaped.json site.
 url=
 app=${ARTISAN_APP:-artisan}
 json= report_kind= name= contact= brief= max_cents= id= status= brief_set=
+publish_go= topic= share_home= video= account=
 offers=()
 args=()
 value() { [ "$#" -ge 2 ] || fail "Give $1 a value. Run bashy artisan --help for the verbs."; }
 while [ "$#" -gt 0 ]; do
     case "$1" in
+        --home) value "$@"; share_home=$2; shift 2 ;;
+        --video) value "$@"; video=$2; shift 2 ;;
+        --account) value "$@"; account=$2; shift 2 ;;
+        --go) publish_go=1; shift ;;
+        --topic) value "$@"; topic=$2; shift 2 ;;
         --url) value "$@"; url=$2; shift 2 ;;
         --url=*) url=${1#--url=}; shift ;;
         --app) value "$@"; app=$2; shift 2 ;;
@@ -149,6 +164,17 @@ call() {
     printf '%s\n' "$out"
 }
 
+# Only the public work is needed. Never send a studio passcode to a source URL.
+public_work() {
+    local profile work
+    [ -n "$1" ] || fail 'Name a work ID from bashy artisan profile.'
+    profile=$(ARTISAN_PASSCODE= call /artisan.json) || return 1
+    work=$(printf '%s' "$profile" | "$runner" jq -c --arg id "$1" '
+        [.works[] | select(.id == $id)] | select(length == 1) | .[0]') || return 1
+    [ -n "$work" ] || fail 'Unknown or ambiguous work. Choose a unique ID from bashy artisan profile.'
+    printf '%s\n' "$work"
+}
+
 # records KIND reads requests or followers through the records API as data
 # with lowercase keys. A server from an earlier starter answers with its
 # stored field names; they are mapped to the same keys.
@@ -178,7 +204,7 @@ keep() {
 
 case "${1:-help}" in
     help|--help|-h)
-        printf '%s\n' 'Usage: bashy artisan install [APP] | source DIR | report TEXT [--kind bug|feature] | profile (or show) | options [set ID...|clear] | list KIND | today | request --offer ID[=QTY]... --max-cents N --name NAME --contact CONTACT [--brief TEXT] [--id ID] | follow --name NAME --contact CONTACT | requests | followers | close ID | update ID [--status open|closed] [--brief TEXT] | remove requests|followers ID  [--app NAME] [--url URL] [--passcode-stdin] [--json]. Run bashy skill show artisan for every option.'
+        printf '%s\n' 'Usage: bashy artisan install [APP] | source DIR | report TEXT [--kind bug|feature] | share WORK [--home HTTPS_URL] [--video FILE --account NAME] | publish WORK --go [--topic TOPIC] | profile (or show) | options [set ID...|clear] | list KIND | today | request --offer ID[=QTY]... --max-cents N --name NAME --contact CONTACT [--brief TEXT] [--id ID] | follow --name NAME --contact CONTACT | requests | followers | close ID | update ID [--status open|closed] [--brief TEXT] | remove requests|followers ID  [--app NAME] [--url URL] [--passcode-stdin] [--json]. Run bashy skill show artisan for every option.'
         ;;
     install)
         app=${2:-artisan}
@@ -194,6 +220,52 @@ case "${1:-help}" in
         [ ! -e "$2" ] || fail "$2 already exists. Choose a new directory."
         copy_to "$2"
         printf '%s\n' "Copied the artisan starter to $2. Rename it for your app first (kb create-a-shapeable-app-from-a-brief, B1), edit cmd/server/studio.json, then run bashy dag -f spec/dag.md build there."
+        ;;
+    share)
+        [ "$#" = 2 ] && [ -z "$publish_go" ] ||
+            fail 'To prepare drafts only, use bashy artisan share WORK --home HTTPS_URL --json without --go.'
+        runner=${ARTISAN_BASHY_BIN:-$runner}
+        share_home=${share_home:-$url}
+        [[ $share_home =~ ^https://[a-zA-Z0-9.-]+[.][a-zA-Z]{2,}(/[a-zA-Z0-9._~/-]*)?$ ]] ||
+            fail 'Give a public home without credentials or query strings, e.g. bashy artisan share WORK --home https://studio.example.org/.'
+        work=$(public_work "$2") || exit 1
+        if [ -n "$video" ]; then
+            [ -f "$video" ] && [ -n "$account" ] || fail 'Provide a readable video and account with --video FILE --account NAME.'
+            [[ $video = /* ]] || video=$PWD/$video
+        fi
+
+        # A stable, private source per studio and work lets the workflow
+        # detect edits. Never use a remote work ID as a path.
+        umask 077
+        key=$(printf '%s\n' "$url" "$2" | "$runner" sha256sum | cut -c1-64)
+        [[ $key =~ ^[a-f0-9]{64}$ ]] || fail 'Check bashy sha256sum before drafting.'
+        dir=${BASHY_HOME:-$HOME/.bashy}/workflows/artisan/$key
+        mkdir -p -- "$dir" || fail 'Check write permissions on the workflows directory in your bashy home.'
+        tmp=$(mktemp -d "$dir/.draft.XXXXXXXX") || fail 'Check your workflows directory permissions.'
+        trap 'rm -rf -- "$tmp"' EXIT
+        "$runner" apps targets social --json >"$tmp/social.json" ||
+            fail 'Could not read the social pack. Check bashy apps targets social --json.'
+        printf '%s' "$work" | "$runner" jq -ce --arg home "$share_home" --arg video "$video" --arg account "$account" '
+            select((.title | type) == "string" and (.summary | type) == "string")
+            | {title, body: .summary, home: $home}
+            + (if $video == "" then {} else {video: $video, account: $account} end)' >"$tmp/source.json" ||
+            fail 'Provide a title and summary in the public work before sharing.'
+        mv -f "$tmp/social.json" "$dir/social.json" && mv -f "$tmp/source.json" "$dir/source.json" ||
+            fail 'Could not update the workflow input files. Check your workflows directory permissions.'
+        "$runner" workflow submit draft --source "$dir/source.json" --pack "$dir/social.json" --json
+        ;;
+    publish)
+        [ "$#" = 2 ] && [ -n "$publish_go" ] || fail 'Review bashy artisan profile and bashy feed sink list, then run bashy artisan publish WORK --go.'
+        work=$(public_work "$2") || exit 1
+        title=$(printf '%s' "$work" | "$runner" jq -r '.title // empty') || exit 1
+        summary=$(printf '%s' "$work" | "$runner" jq -r '.summary // empty') || exit 1
+        if [ -z "$topic" ]; then
+            topic=$(printf '%s' "$work" | "$runner" jq -r '.kind // empty') || exit 1
+        fi
+        [ -n "$title" ] && [ -n "$summary" ] && [ -n "$topic" ] ||
+            fail 'Supply title, summary and kind in cmd/server/studio.json, then rebuild the Artisan home.'
+        printf '# %s\n\n%s\n' "$title" "$summary" |
+            "$runner" feed post - --headline="$title" --dek="$summary" --label="$topic"
         ;;
     profile|show)
         q=$(chosen)

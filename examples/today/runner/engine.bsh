@@ -88,6 +88,7 @@ type composer struct {
 	exec  func(...string) ([]byte, error)
 	since time.Time
 	self  string
+	topic string
 	hub   string
 	// home is BASHY_HOME: where the last today push is recorded.
 	home string
@@ -774,6 +775,9 @@ func (c *composer) following() []item {
 	c.read(&posts, "feed", "read", "--json", "--since", c.since.Format(time.RFC3339Nano))
 	var items []item
 	for _, r := range posts {
+		if c.topic != "" && !slices.Contains(readField[[]string](r, "labels"), c.topic) {
+			continue
+		}
 		id, at := r.text("id"), r.text("time")
 		if c.newTime(at) && id != "" {
 			items = append(items, item{"feed:" + id, "feed", at, r.text("title"), r.text("summary"), r.text("command"), nil, ""})
@@ -810,6 +814,79 @@ func (c *composer) orders(group string) []item {
 	}
 	return c.shoppingCount("orders:summary", "open order", link, args...)
 }
+
+// Personal Today can be pushed to the hub. Keep destinations, source paths,
+// content and even local error details out of this summary.
+func (c *composer) submissions() []item {
+	if c.home == "" {
+		return nil
+	}
+	const next = "bashy workflow submit status --json"
+	unavailable := func() []item {
+		c.mu.Lock()
+		c.errs = append(c.errs, "Cannot read submission status. Run "+next+" to check the private records.")
+		c.mu.Unlock()
+		return nil
+	}
+	files, err := os.ReadDir(filepath.Join(c.home, "workflows", "submissions"))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return unavailable()
+	}
+	if !slices.ContainsFunc(files, func(entry os.DirEntry) bool {
+		return entry.Type().IsRegular() && strings.HasSuffix(entry.Name(), ".json")
+	}) {
+		return nil
+	}
+
+	data, err := c.run("workflow", "submit", "status", "--json")
+	if errors.Is(err, errUpdating) {
+		return nil
+	}
+	var records []struct{ Status, Deadline string }
+	if err != nil || json.Unmarshal(data, &records) != nil {
+		return unavailable()
+	}
+	counts := map[string]int{}
+	earliest := ""
+	for _, r := range records {
+		switch r.Status {
+		case "draft", "awaiting", "stale", "handoff":
+			if _, err := time.Parse(time.DateOnly, r.Deadline); err == nil {
+				counts["due"]++
+				if earliest == "" || r.Deadline < earliest {
+					earliest = r.Deadline
+				}
+			}
+		case "submitted", "uncertain":
+		default:
+			continue
+		}
+		counts[r.Status]++
+	}
+	var rows []item
+	for _, kind := range []struct{ key, noun string }{
+		{"due", "submission due|submissions due"},
+		{"stale", "stale draft"},
+		{"uncertain", "submission to reconcile|submissions to reconcile"},
+		{"awaiting", "submission awaiting approval|submissions awaiting approval"},
+		{"handoff", "handoff awaiting confirmation|handoffs awaiting confirmation"},
+		{"submitted", "submission awaiting reply|submissions awaiting reply"},
+		{"draft", "draft"},
+	} {
+		if n := counts[kind.key]; n > 0 {
+			row := item{ID: "submissions:" + kind.key, Source: "workflow", Title: plural(n, kind.noun), Next: next}
+			if kind.key == "due" {
+				row.Summary = "Earliest deadline: " + earliest + "."
+			}
+			rows = append(rows, row)
+		}
+	}
+	return rows
+}
+
 
 func (c *composer) wishes() []item {
 	return c.shoppingCount("wishes:summary", "new wish match|new wish matches", "bashy apps wish match",
@@ -1058,6 +1135,7 @@ func (c *composer) compose(now time.Time, owner, reader, group string) document 
 		}
 		parts = append(parts,
 			part{"work", "Work", func() []item { return c.orders("") }, "", ""},
+			part{"work", "Work", c.submissions, "", ""},
 			part{"following", "Following", c.following, "new post", "bashy feed read"},
 			part{"following", "Following", c.wishes, "", ""},
 			part{"apps", "Apps", c.appRows, "", ""},
@@ -1342,7 +1420,7 @@ func saveState(path, value string) error {
 
 var groupName = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
 
-const usage = "Usage: bashy today [--group GROUP] [--json | --html] | bashy today push [--html] [--scheduled | --heartbeat] | bashy today answer ID allow|deny [--json] | bashy today seen | bashy today install [--group GROUP [--host HOST] | --defaults-from GROUP] [--base]"
+const usage = "Usage: bashy today [--group GROUP | --topic TOPIC] [--json | --html] | bashy today push [--html] [--scheduled | --heartbeat] | bashy today answer ID allow|deny [--json] | bashy today seen | bashy today install [--group GROUP [--host HOST] | --defaults-from GROUP] [--base]"
 
 type pairing struct {
 	Cloudbox struct {
@@ -1794,6 +1872,7 @@ func run(args []string, w io.Writer, calls func(...string) ([]byte, error), now 
 	heartbeat := flags.Bool("heartbeat", false, "send an unchanged digest (scheduler use)")
 	scheduled := flags.Bool("scheduled", false, "skip when the request waiter keeps today current (scheduler use)")
 	baseOnly := flags.Bool("base", false, "with install: only refresh a registered app's base from the shipped starter")
+	topic := flags.String("topic", "", "show only feed posts with this label")
 	group := flags.String("group", "", "team audience")
 	host := flags.String("host", "", "team host")
 	defaults := flags.String("defaults-from", "", "team app providing personal defaults")
@@ -1803,7 +1882,7 @@ func run(args []string, w io.Writer, calls func(...string) ([]byte, error), now 
 	} else if err != nil {
 		return fmt.Errorf("%w. Run bashy today --help", err)
 	}
-	if flags.NArg() != 0 || (*group != "" && (!groupName.MatchString(*group) || *group == "today")) ||
+	if flags.NArg() != 0 || (*topic != "" && (*group != "" || mode != "show")) || (*group != "" && (!groupName.MatchString(*group) || *group == "today")) ||
 		(*defaults != "" && (!groupName.MatchString(*defaults) || *defaults == "today" || *group != "")) ||
 		(*host != "" && (mode != "install" || *group == "")) ||
 		(*defaults != "" && mode != "install") || (*asJSON && mode != "show" && mode != "answer") ||
@@ -1901,7 +1980,7 @@ func run(args []string, w io.Writer, calls func(...string) ([]byte, error), now 
 		}
 		reads.deadline = time.Now().Add(budget)
 	}
-	c := composer{run: reads.call, exec: calls, since: since, home: home}
+	c := composer{run: reads.call, exec: calls, since: since, home: home, topic: *topic}
 	if *group == "" {
 		c.hub, _, _ = pairedHub(userHome)
 		reads.start("peer", "status", "--json")

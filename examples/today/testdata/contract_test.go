@@ -1215,3 +1215,57 @@ func TestSupervisorReport(t *testing.T) {
 		t.Fatal("replayed seen report")
 	}
 }
+
+// Submission summaries can be mirrored to the hub. Even error paths must
+// leave destinations, private material and the local source path off Today.
+func TestSubmissionRows(t *testing.T) {
+	home := t.TempDir()
+	dir := filepath.Join(home, "workflows", "submissions")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	calls := 0
+	c := composer{home: home, run: func(args ...string) ([]byte, error) {
+		if strings.Join(args, " ") != "workflow submit status --json" {
+			return fake(args...)
+		}
+		calls++
+		return []byte(`[
+			{"status":"draft","deadline":"2027-03-09","target":"fixture-secret"},
+			{"status":"awaiting","deadline":"2027-01-01"},
+			{"status":"stale","deadline":"fixture-secret"},
+			{"status":"handoff","url":"fixture-secret"},
+			{"status":"uncertain"},
+			{"status":"submitted","deadline":"2026-01-01"},
+			{"status":"done","deadline":"2026-01-01"}
+		]`), nil
+	}}
+	if rows := c.submissions(); len(rows) != 0 || calls != 0 {
+		t.Fatal("queried empty store")
+	}
+	if err := os.WriteFile(filepath.Join(dir, "record.json"), []byte("{}"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	doc := c.compose(time.Now(), "owner", "owner", "")
+	want := map[string]string{"due": "2 submissions due", "draft": "1 draft", "awaiting": "1 submission awaiting approval", "handoff": "1 handoff awaiting confirmation", "uncertain": "1 submission to reconcile", "submitted": "1 submission awaiting reply", "stale": "1 stale draft"}
+	for _, sec := range doc.Sections {
+		for _, row := range sec.Items {
+			if row.Source != "workflow" {
+				continue
+			}
+			key := strings.TrimPrefix(row.ID, "submissions:")
+			if sec.ID != "work" || row.Title != want[key] || row.Next != "bashy workflow submit status --json" || (key == "due" && row.Summary != "Earliest deadline: 2027-01-01.") {
+				t.Fatalf("unexpected row: %+v", row)
+			}
+			delete(want, key)
+		}
+	}
+	raw, _ := json.Marshal(doc)
+	if calls != 1 || len(want) > 0 || bytes.Contains(raw, []byte("fixture-secret")) {
+		t.Fatalf("missing %v or leaked data: %s", want, raw)
+	}
+	c.run = func(...string) ([]byte, error) { return nil, fmt.Errorf("fixture-secret") }
+	if rows := c.submissions(); len(rows) != 0 || len(c.errs) == 0 || strings.Contains(strings.Join(c.errs, " "), "fixture-secret") {
+		t.Fatalf("status failure: %v %v", rows, c.errs)
+	}
+}

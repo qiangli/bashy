@@ -28,12 +28,32 @@ starter bar of the kb runbook `create-a-shapeable-app-from-a-brief`:
 - Exit codes: `0` on success; `1` when the server refuses or the input is
   unusable.
 
+## Signed work announcements
+
+The creator chooses one public work by ID and authorizes one announcement
+with `bashy artisan publish WORK --go`. The public profile supplies the
+title, summary and kind. Override the kind label with `--topic TOPIC`.
+Only public work fields cross into `feed post`. The configured feed sinks
+and normal registry policy apply. An absent work or missing go must fail
+before any post.
+
+A follower uses `bashy feed follow SOURCE` and `bashy feed fetch`.
+`feed read --json` includes the post's labels when present. Personal
+`bashy today --topic TOPIC --json` includes only exact matching feed labels
+in Following. This is a read-only preference for this invocation. Plain
+Today keeps all topics. The creator's work, feed and other followers'
+views must remain unchanged.
+
+The source integration test `TestArtisanFeedCLI` uses the default studio,
+a local sink and two private follower homes. It checks both follows, verified
+posts, topic isolation and unchanged creator data and read cursors.
+
 ## Verbs
 
 The verb set is exactly:
 - `install`, `source`, and `report TEXT [--kind bug|feature]`;
-- `profile`, `options [set|clear]`, `list KIND`, `today`;
-- `request`, `follow`;
+- `publish WORK --go [--topic TOPIC]`, `profile`, `options [set|clear]`, `list KIND`, `today`;
+- `request`, `follow`, `share WORK [--home HTTPS_URL] [--video FILE --account NAME]`;
 - `requests`, `followers`, `close`, `update`, `remove KIND ID`.
 
 `install` and `source` are covered by `bashy-defaults` tests. Every other verb
@@ -45,6 +65,25 @@ Build and start a standalone server; a visitor reads the agent document.
 $ rm -rf .contract-data .contract-home .contract-serve.log bin/artisan; GOWORK=off go build -o bin/artisan ./cmd/server && (ARTISAN_PASSCODE=pass1 ./bin/artisan -addr 127.0.0.1:18191 -data ./.contract-data >.contract-serve.log 2>&1 & echo $! >.contract.pid); for i in $(seq 1 50); do curl -sf http://127.0.0.1:18191/artisan.json >/dev/null && break; sleep 0.2; done
 $ bashy artisan profile --url http://127.0.0.1:18191 --json
 {"schema":"dhnt.artisan/v1","artisan":{"name":"Sam Rivera","...":"..."},"works":"...","offers":"...","options":[{"id":"available","label":"Only offers still available"}],"you":{"facet":"visitor","can":{"followers":"c","requests":"c"},"perspective":"consumer"},"...":"..."}
+```
+exit: 0
+
+### A-28
+Starting with the bare URL, a visitor or assistant can follow the JSON alternate
+and the linked instructions. Both links stay under the home when mounted.
+```console
+$ base=http://127.0.0.1:18191/; home=$(curl -fsS "$base") && doc=$(echo "$home" | sed -n 's/.*rel="alternate" type="application\/json" href="\([^"]*\)".*/\1/p') && test "$doc" = artisan.json && echo "$home" | grep -q 'href="llms.txt"' && curl -fsS "${base}llms.txt" | grep -qF "$doc" && curl -fsS "$base$doc" | bashy jq -r '.schema'
+dhnt.artisan/v1
+```
+exit: 0
+
+### A-29
+A phone visitor sees Follow and Ask before other actions, with the assistant
+hint above the work. A question is a private request without an order.
+An empty question or a question mixed with an order is refused.
+```console
+$ GOWORK=off go test ./cmd/server -run '^Test(MobileHome|VisitorQuestion)$' >/dev/null && echo checked
+checked
 ```
 exit: 0
 
@@ -239,6 +278,36 @@ $ BASHY_HOME=./.contract-home bashy artisan report "The artisan page is slow" --
 {"kind":"bug","title":"The artisan page is slow"}
 ```
 exit: 0
+
+### A-31
+A public work becomes six local drafts. The explicit public home replaces the
+local server URL in every draft. This operation never opens a third-party site.
+```console
+$ bashy artisan share studio-tour --url http://127.0.0.1:18191 --home https://studio.example.org/ --json | bashy jq -c '[.[] | select(.status == "draft" and .fields.home == "https://studio.example.org/") | .target] | sort'
+["community-blog","facebook","instagram","linkedin","tiktok","youtube"]
+```
+exit: 0
+
+### A-32
+A missing work cannot create drafts.
+```console
+$ bashy artisan share missing --url http://127.0.0.1:18191 --home https://studio.example.org/ --json
+```
+exit: 1
+
+### A-33
+Publishing a signed feed announcement requires an explicit go.
+```console
+$ bashy artisan publish studio-tour --url http://127.0.0.1:18191
+```
+exit: 1
+
+### A-34
+An unknown work must never reach the feed publisher.
+```console
+$ bashy artisan publish missing --go --url http://127.0.0.1:18191
+```
+exit: 1
 
 ### A-26
 Stop the server.

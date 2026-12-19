@@ -20,6 +20,12 @@ and defaults to denied. `shape NAME WISH`, `list`, `check [NAME]`, and `remove N
 connected apps. Action verbs accept `--json`. Add, build and guide accept `--dry-run`.
 `bashy stats history --json` summarizes local app step and door durations;
 `bashy stats history-export` emits the allow-listed records as JSON lines.
+`bashy apps targets social --json` exports the public social submission records.
+`bashy apps targets funding --json` exports fictional examples. Keep actual
+funding details in an owner-only copy. Pass either file as the pack for
+`bashy workflow submit draft --source FILE --pack FILE --json`. Listing
+targets reads local data only. A draft requires a separate go for delivery.
+
 Pickup shopping adds `compare`, `order`, `orders`, and `wish`. See `examples/apps/buyer.bsh`.
 No action verb grants spend, destroy or credential effects. An approval is
 required before registration, and a changed proposal asks again. `remove` is
@@ -4126,6 +4132,53 @@ func buildAction(out ActionResult, v Candidate, bashy, home string, c Config, do
 	out.Status = "connected"
 	return out, audit(home, "build", v.Name, "connected", out.Digest)
 }
+
+// A target can reference a starter by name or supply a standalone URL.
+// Discovery capabilities never grant submission rights.
+type submissionTarget struct {
+	Limits   map[string]int    `yaml:"limits" json:"limits,omitempty"`
+	Adapter  string            `yaml:"adapter" json:"adapter,omitempty"`
+	Template map[string]string `yaml:"template" json:"template,omitempty"`
+	App      string            `yaml:"app" json:"-"`
+	ID       string            `yaml:"id" json:"id"`
+	URL      string            `yaml:"url" json:"url"`
+	Route    string            `yaml:"route" json:"route"`
+	Fields   []string          `yaml:"fields" json:"fields"`
+	Terms    string            `yaml:"terms" json:"terms"`
+	Deadline string            `yaml:"deadline" json:"deadline,omitempty"`
+}
+
+func targetPack(base, name string) ([]submissionTarget, error) {
+	var f struct {
+		RecordFile `yaml:",inline"`
+		Targets    map[string][]submissionTarget `yaml:"targets"`
+	}
+	if err := readYAML(filepath.Join(base, "starters.yaml"), 65536, &f); err != nil {
+		return nil, fmt.Errorf("read targets: %w. Restore starters.yaml with bashy-defaults apply", err)
+	}
+	if err := validateRecords(f.RecordFile); err != nil {
+		return nil, fmt.Errorf("%w. Restore starters.yaml with bashy-defaults apply", err)
+	}
+	pack := f.Targets[name]
+	if len(pack) == 0 {
+		return nil, errors.New("unknown target pack. Try bashy apps targets social --json or bashy apps targets funding --json")
+	}
+	urls := make(map[string]string)
+	for _, r := range f.Records {
+		urls[r.Name] = r.URL
+	}
+	for i := range pack {
+		t := &pack[i]
+		if t.App != "" {
+			t.URL = urls[t.App]
+		}
+		if publicURL(t.URL, nil) == "" || publicURL(t.Terms, nil) == "" {
+			return nil, fmt.Errorf("unresolved target %q. Check its app name, URL and terms in starters.yaml", t.ID)
+		}
+	}
+	return pack, nil
+}
+
 func main() {
 	if e := run(); e != nil {
 		for _, arg := range os.Args[1:] {
@@ -4148,12 +4201,24 @@ func run() error {
 	}
 	if verb == "--help" || verb == "-h" || verb == "help" {
 		fmt.Println("Usage: apps discover|find|search|suggest|add|build|guide|shape|list|check|remove [NAME] [--route KIND] [--dry-run] [--json]")
+		fmt.Println("  targets PACK [--json]")
 		fmt.Println("Discover apps and tools from public evidence and a local profile.")
 		fmt.Println("bashy's own web apps are bashy app")
 		fmt.Println("Flags:\n  --json      Print machine-readable output\n  --dry-run   Preview discover, add, or build")
 		for _, name := range []string{"compare", "order", "orders", "wish"} {
 			fmt.Println("  " + shoppingUsage[name])
 		}
+		return nil
+	}
+	if verb == "targets" {
+		if len(os.Args) != 3 && !(len(os.Args) == 4 && os.Args[3] == "--json") {
+			return errors.New("Usage: bashy apps targets PACK [--json]")
+		}
+		pack, err := targetPack(dataBase(), os.Args[2])
+		if err != nil {
+			return err
+		}
+		fmt.Println(quote(pack))
 		return nil
 	}
 	if usage, ok := shoppingUsage[verb]; ok {

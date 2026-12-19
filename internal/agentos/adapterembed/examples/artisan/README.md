@@ -22,8 +22,10 @@ artisan is data in `cmd/server/studio.json`:
   `session`; prices are in cents. `capacity` is the stock or open slots;
   leave it out for something unlimited, such as a download.
 
-Visitors read the work, send a request for one or more offers with an
-optional brief, and follow the artisan. A request is not a payment: the
+The home link works for visitors and their assistants. Follow and Ask appear
+first. Ask sends a private question to the studio as an open request with no
+items or charge. The assistant guide and JSON profile are linked directly.
+Visitors can also request one or more offers with an optional brief. The
 artisan replies to arrange payment and timing. The server keeps requests and
 followers in `.artisan/artisan.json`. Use `-data` to choose a different data
 directory. Set `ARTISAN_PASSCODE` before starting the server to enable the
@@ -93,8 +95,29 @@ http://127.0.0.1:8091; `--url URL` and `--app NAME` override. `list KIND`,
   `GET /studio/api/records` and `POST /studio/api/requests/close`, which
   takes a JSON body `{"id": "..."}`.
 
-`go test` runs `cmd/server/cli_test.go` through every verb when `bashy` is
-on PATH.
+## Prepare social drafts
+
+`bashy artisan share studio-tour --home https://studio.example.org/ --json`
+selects one public work by ID and prepares one draft per destination from
+`bashy apps targets social --json`. Use `--url` to select the studio. The
+public HTTPS link in `--home` defaults to the studio URL when suitable.
+The command only reads the studio and prepares local files. It does not
+use the studio passcode or contact any social site.
+
+For YouTube, include `--video FILE --account NAME` when preparing the
+drafts. The account is a name, never a password. Run the same share
+command again to refresh the private snapshot after editing a work.
+Each draft has its own ID. Inspect it with
+`bashy workflow submit preview --id ID --json`. Request approval for
+that ID with `bashy workflow submit request --id ID --json`.
+After approval, `bashy workflow submit send --id ID --json` uses the
+specified route. A sheet opens beside the original site for manual
+copying and submission. Record the URL supplied by the creator with
+`bashy workflow submit record --id ID --url POST_URL --json`.
+
+The offline test `TestSubmissionPacksCLI` in `examples/apps` exercises
+the social records, the five sheet previews and the fictional funding pack
+through the same submission commands.
 
 ## Agents
 

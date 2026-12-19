@@ -211,3 +211,65 @@ func TestAgentProfileRequestAndFollow(t *testing.T) {
 		t.Fatalf("not persisted: %+v", reopened.records)
 	}
 }
+
+func TestMobileHome(t *testing.T) {
+	_, h := open(t, t.TempDir())
+	// Resolve the same relative links at an origin and under a console mount.
+	for _, mount := range []string{"", "/apps/artisan"} {
+		root := http.StripPrefix(mount, h)
+		home := call(root, "GET", mount+"/", nil, false)
+		page := home.Body.String()
+		for _, want := range []string{
+			`name="viewport" content="width=device-width`,
+			`rel="alternate" type="application/json" href="artisan.json"`,
+			`<nav aria-label="Artisan"><a href="follow">Follow</a><a href="#ask">Ask</a>`,
+			`id="ask"`, `name="question"`, "Follow with your assistant",
+			`href="artisan.json"`, `href="llms.txt"`, "Recent work",
+		} {
+			_, after, ok := strings.Cut(page, want)
+			if !ok {
+				t.Fatalf("home %s missing or out of order: %s", mount, want)
+			}
+			page = after
+		}
+		for path, want := range map[string]string{
+			"follow": `action="follow"`, "llms.txt": "(artisan.json)", "artisan.json": `"schema":"dhnt.artisan/v1"`,
+		} {
+			got := call(root, "GET", mount+"/"+path, nil, false)
+			if got.Code != http.StatusOK || !strings.Contains(got.Body.String(), want) {
+				t.Errorf("%s/%s: want 200 containing %s, got %d", mount, path, want, got.Code)
+			}
+		}
+	}
+}
+
+func TestVisitorQuestion(t *testing.T) {
+	s, h := open(t, t.TempDir())
+	form := url.Values{"name": {"Robin"}, "contact": {"private@example.test"}, "question": {"  "}}
+	for _, qty := range []string{"0", "1"} {
+		if qty == "1" {
+			form.Set("question", "Private question")
+		}
+		form.Set("qty_field-notebook", qty)
+		if w := call(h, "POST", "/request", form, false); w.Code != http.StatusBadRequest || len(s.records.Requests) != 0 {
+			t.Fatal("accepted blank or mixed question")
+		}
+	}
+	form.Del("qty_field-notebook")
+	if w := call(h, "POST", "/request", form, false); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "Question sent") || len(s.records.Requests) != 1 {
+		t.Fatalf("post question: %d %s", w.Code, w.Body)
+	}
+	r := s.records.Requests[0]
+	if r.Total != 0 || len(r.Lines) != 0 || r.Receipt == nil || r.Receipt.Status != "open" || r.Brief != "Private question" {
+		t.Fatal("question must be an open, free request")
+	}
+	for _, path := range []string{"/", "/artisan.json", "/today.json", "/studio", "/api/requests"} {
+		page := call(h, "GET", path, nil, false).Body.String()
+		if strings.Contains(page, r.Brief) || strings.Contains(page, r.Contact) {
+			t.Errorf("leaked private question at %s", path)
+		}
+	}
+	if page := call(h, "GET", "/studio", nil, true).Body.String(); !strings.Contains(page, r.Brief) || !strings.Contains(page, r.Contact) {
+		t.Fatal("owner cannot see question")
+	}
+}

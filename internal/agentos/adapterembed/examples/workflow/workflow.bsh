@@ -119,6 +119,45 @@ creator's own autonomy rule; group-shaping changes the creator's site or app by 
 the creator's channel.
 
 Each starter lists `proven_by`: the Sprint 767 fleet e2e legs that exercise it with fake accounts.
+## One source, many destinations
+
+In the owner's default copy use these verbs as the prepare, decide and
+deliver steps. Keep the current issue recipe unchanged for existing users.
+Each command emits JSON. A recipe approval never authorizes submission.
+
+    bashy workflow submit source --source work.json --json
+    bashy workflow submit targets --pack destinations.json --json
+    bashy workflow submit draft --source work.json --pack destinations.json --json
+    bashy workflow submit preview --id ID --json
+    bashy workflow submit request --id ID --json
+    bashy workflow submit send --id ID --json
+    bashy workflow submit record --id ID --url POST_URL --json
+    bashy workflow submit status --json
+    bashy workflow submit discard --id ID --json
+
+A source is a private flat JSON object of text fields. Materialize remote
+sources with `bashy trove cat PATH` and refresh the same file before review.
+Use `bashy apps targets funding --json` for an example pack. Each destination
+names its id, HTTPS url, terms, route, ordered fields, optional deadline
+(YYYY-MM-DD), limits (word counts by field) and template (field to text
+with {field} references). Data cannot name commands. Keep credentials out.
+Draft again after edits. An API upload needs a local video path and account
+in the source, and uses unlisted visibility. A sheet hands off to the person.
+Record the resulting URL after submission or reconcile an interrupted send
+before retrying. Add --outcome TEXT to record a final result.
+
+
+In the owner's copy of default, keep links, budget and escalation. A
+submission replaces the issue-specific steps with the following steps.
+Repeat decide and deliver for each ID. A denied or stale draft must stop.
+
+    steps:
+      - {id: prepare, actor: owner, via: bashy workflow submit source --source SOURCE --json, does: inspect owner material, expect: local revision}
+      - {id: select, actor: owner, via: bashy workflow submit targets --pack PACK --json, does: check destinations, expect: reviewed routes}
+      - {id: draft, actor: owner, via: bashy workflow submit draft --source SOURCE --pack PACK --json, does: tailor fields, expect: one draft per target}
+      - {id: decide, actor: owner, via: bashy workflow submit request --id ID --json, does: request one go, expect: owner decision}
+      - {id: deliver, actor: owner, via: bashy workflow submit send --id ID --json, does: deliver approved revision only, expect: result or human handoff}
+      - {id: track, actor: owner, via: bashy workflow submit status --json, does: reconcile receipts, expect: follow-up in Today}
 ~~~
 
 ~~~yaml as features !part
@@ -194,6 +233,18 @@ $ bashy workflow check broken
 workflow check: step-fields: step "research" is missing expect
 ```
 exit: 1
+
+### C-03
+Submission is per target and revision. A changed source, media file or target
+blocks delivery. Pending, denied, expired and reusable grants cannot send.
+A successful handoff is never replayed. The sheet contains only requested
+fields. A receipt records a confirmed outcome, never just a preview.
+The offline CLI fixture TestSubmissionLifecycle exercises the complete flow.
+```console
+$ bashy workflow submit status --json
+[]
+```
+exit: 0
 ~~~
 
 set -eu
@@ -202,7 +253,7 @@ PROG=workflow
 STARTERS="default group-shaping meeting hand-off share-and-shape auto-issue-resolution build-release-install plan-work-review video-production"
 
 usage() {
-    echo "Usage: bashy $PROG list | show NAME | init [NAME] [--force] | check NAME [--candidate ID] | wish NAME TEXT | candidates NAME | approve NAME ID | undo NAME | link NAME ROLE WHO | unlink NAME ROLE WHO | chain NAME | start NAME [--id RUN] | run NAME [--id RUN] | charge RUN UNIT=AMOUNT... | finish RUN [ok|failed] | overdue [--escalate] [--json] | costs [init|show|check] | meeting NAME PERSON ROOM EVENT TEXT | meeting-send NAME PERSON ROOM EVENT | --skill" >&2
+    echo "Usage: bashy $PROG submit VERB [--json] | list | show NAME | init [NAME] [--force] | check NAME [--candidate ID] | wish NAME TEXT | candidates NAME | approve NAME ID | undo NAME | link NAME ROLE WHO | unlink NAME ROLE WHO | chain NAME | start NAME [--id RUN] | run NAME [--id RUN] | charge RUN UNIT=AMOUNT... | finish RUN [ok|failed] | overdue [--escalate] [--json] | costs [init|show|check] | meeting NAME PERSON ROOM EVENT TEXT | meeting-send NAME PERSON ROOM EVENT | --skill" >&2
     exit 2
 }
 
@@ -1455,6 +1506,527 @@ except (OSError, ValueError, KeyError, TypeError) as e:
 PYTHON
 }
 
+~~~go as submissions
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"maps"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+)
+
+type destination struct {
+	ID       string            `json:"id"`
+	URL      string            `json:"url"`
+	Route    string            `json:"route"`
+	Adapter  string            `json:"adapter,omitempty"`
+	Terms    string            `json:"terms"`
+	Deadline string            `json:"deadline,omitempty"`
+	Fields   []string          `json:"fields"`
+	Template map[string]string `json:"template,omitempty"`
+	Limits   map[string]int    `json:"limits,omitempty"`
+}
+
+type submission struct {
+	ID          string            `json:"id"`
+	Target      string            `json:"target"`
+	Route       string            `json:"route"`
+	Destination string            `json:"destination"`
+	Fields      map[string]string `json:"fields"`
+	Deadline    string            `json:"deadline,omitempty"`
+	Source      string            `json:"source"`
+	Pack        string            `json:"pack"`
+	Account     string            `json:"account,omitempty"`
+	Media       string            `json:"media_sha256,omitempty"`
+	Status      string            `json:"status"`
+	Approval    string            `json:"approval,omitempty"`
+	URL         string            `json:"url,omitempty"`
+	Outcome     string            `json:"outcome,omitempty"`
+	Created     string            `json:"created_at"`
+}
+type store struct{ dir, door string }
+
+func (s store) call(input []byte, args ...string) ([]byte, error) {
+	c := exec.Command(s.door, args...)
+	c.Stdin = bytes.NewReader(input)
+	c.Stderr = os.Stderr
+	b, e := c.Output()
+	if e != nil {
+		return nil, fmt.Errorf("%s %s failed: %w", args[0], args[1], e)
+	}
+	return b, nil
+}
+func https(v string) bool {
+	u, e := url.Parse(v)
+	return e == nil && u.Scheme == "https" && u.Hostname() != "" && u.User == nil
+}
+func readFile(p string, v any) error {
+	b, e := os.ReadFile(p)
+	if e != nil {
+		return e
+	}
+	return json.Unmarshal(b, v)
+}
+func saveFile(p string, v any) error {
+	dir := filepath.Dir(p)
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return err
+	}
+	f, e := os.CreateTemp(dir, ".writing-")
+	if e != nil {
+		return e
+	}
+	defer os.Remove(f.Name())
+	e = json.NewEncoder(f).Encode(v)
+	if err := f.Close(); err != nil {
+		return err
+	}
+	if e != nil {
+		return e
+	}
+	return os.Rename(f.Name(), p)
+}
+func mediaHash(path string, w io.Writer) (string, error) {
+	f, e := os.Open(path)
+	if e != nil {
+		return "", e
+	}
+	defer f.Close()
+	info, e := f.Stat()
+	if e != nil || !info.Mode().IsRegular() || info.Size() == 0 {
+		return "", errors.New("choose a nonempty regular video file")
+	}
+	h := sha256.New()
+	if _, e = io.Copy(io.MultiWriter(h, w), f); e != nil {
+		return "", e
+	}
+	return fmt.Sprintf("%x", h.Sum(nil)), nil
+}
+func loadTargets(path string) ([]destination, error) {
+	var ts []destination
+	if e := readFile(path, &ts); e != nil {
+		return nil, e
+	}
+	if len(ts) == 0 {
+		return nil, errors.New("supply at least one destination")
+	}
+	seen := map[string]bool{}
+	for _, t := range ts {
+		if !regexp.MustCompile("^[a-zA-Z0-9_-]{1,64}$").MatchString(t.ID) || seen[t.ID] || !https(t.URL) || !https(t.Terms) || len(t.Fields) == 0 {
+			return nil, fmt.Errorf("check unique id, fields and HTTPS url and terms for %q", t.ID)
+		}
+		seen[t.ID] = true
+		if !(t.Route == "sheet" && t.Adapter == "" || t.Route == "api" && t.Adapter == "youtube-upload" && t.ID == "youtube" && t.URL == "https://youtube.com/" && slices.Equal(t.Fields, []string{"title", "body", "home"})) {
+			return nil, fmt.Errorf("unsupported route for %s: choose a sheet or a registered API adapter", t.ID)
+		}
+		if t.Deadline != "" {
+			if _, e := time.Parse(time.DateOnly, t.Deadline); e != nil {
+				return nil, e
+			}
+		}
+	}
+	return ts, nil
+}
+func makeDraft(source, pack string, data map[string]string, t destination) (submission, error) {
+	d := submission{Target: t.ID, Route: t.Route, Destination: t.URL, Deadline: t.Deadline, Source: source, Pack: pack, Fields: map[string]string{}, Status: "draft"}
+	for _, k := range t.Fields {
+		v := data[k]
+		if pattern, ok := t.Template[k]; ok {
+			missing := ""
+			v = regexp.MustCompile(`\{([^{}]+)\}`).ReplaceAllStringFunc(pattern, func(m string) string {
+				key := m[1 : len(m)-1]
+				if data[key] == "" {
+					missing = m
+				}
+				return data[key]
+			})
+			if missing != "" {
+				return d, fmt.Errorf("supply %s for %s", missing, t.ID)
+			}
+		}
+		if strings.TrimSpace(v) == "" {
+			return d, fmt.Errorf("supply %s for %s", k, t.ID)
+		}
+		if n, ok := t.Limits[k]; ok && len(strings.Fields(v)) > n {
+			return d, fmt.Errorf("shorten %s to %d words for %s", k, n, t.ID)
+		}
+		d.Fields[k] = v
+	}
+	if t.Adapter == "youtube-upload" {
+		d.Account = data["account"]
+		if path := data["video"]; path != "" {
+			var e error
+			d.Media, e = mediaHash(path, io.Discard)
+			if e != nil {
+				return d, e
+			}
+		}
+	}
+	b, _ := json.Marshal([]any{data, t, d})
+	d.ID = fmt.Sprintf("%x", sha256.Sum256(b))
+	d.Created = time.Now().UTC().Format(time.RFC3339Nano)
+	return d, nil
+}
+
+func (d submission) current() (destination, map[string]string, error) {
+	var data map[string]string
+	if e := readFile(d.Source, &data); e != nil {
+		return destination{}, nil, e
+	}
+	ts, e := loadTargets(d.Pack)
+	if e != nil {
+		return destination{}, nil, e
+	}
+	for _, t := range ts {
+		if t.ID != d.Target {
+			continue
+		}
+		fresh, e := makeDraft(d.Source, d.Pack, data, t)
+		if e != nil {
+			return t, nil, e
+		}
+		if fresh.ID == d.ID && fresh.Route == d.Route && fresh.Destination == d.Destination && fresh.Media == d.Media && fresh.Account == d.Account && maps.Equal(fresh.Fields, d.Fields) {
+			return t, data, nil
+		}
+	}
+	return destination{}, nil, errors.New("stale source or target: draft again")
+}
+func (d submission) sheet(t destination) any {
+	fields := []map[string]string{}
+	for _, k := range t.Fields {
+		fields = append(fields, map[string]string{"label": k, "value": d.Fields[k]})
+	}
+	return map[string]any{"title": d.Target + " " + d.ID[:12], "fields": fields}
+}
+func (d submission) operation() []string {
+	op := []string{"workflow", "submit", "send", "--id", d.ID, "target=" + d.Target, "url=" + d.Destination, "route=" + d.Route}
+	if d.Route == "api" {
+		op = append(op, "account="+d.Account, "privacy=unlisted", "sha256="+d.Media)
+	}
+	return op
+}
+func (s store) approved(d submission) error {
+	if d.Approval == "" {
+		return errors.New("request approval first")
+	}
+	b, e := s.call(nil, "approve", "show", d.Approval, "--json")
+	if e != nil {
+		return e
+	}
+	var a struct {
+		ID, State string
+		Argv      []string
+		Expires   time.Time
+		Decision  struct {
+			Via    string
+			Always bool
+		}
+	}
+	if json.Unmarshal(b, &a) != nil || a.ID != d.Approval || a.State != "allow" || a.Decision.Always || !slices.Contains([]string{"human", "chat", "acp"}, a.Decision.Via) || !time.Now().Before(a.Expires) || !slices.Equal(a.Argv, d.operation()) {
+		return errors.New("a current explicit one-time go is required for this revision: check bashy approve show " + d.Approval)
+	}
+	return nil
+}
+func (s store) save(d submission) error {
+	return saveFile(filepath.Join(s.dir, d.ID+".json"), d)
+}
+func (s store) receipt(d submission) error {
+	r := map[string]string{"schema": "dhnt.order/v1", "kind": "submission", "id": d.ID, "status": d.Status, "created_at": d.Created, "target": d.Target, "url": d.URL, "outcome": d.Outcome}
+	return saveFile(filepath.Join(s.dir, "..", "..", "apps", "orders", d.ID+".json"), r)
+}
+
+// Snapshot the exact approved bytes before calling the existing upload adapter.
+func (s store) upload(d submission, data map[string]string) (string, error) {
+	f, e := os.CreateTemp(s.dir, "video-*"+filepath.Ext(data["video"]))
+	if e != nil {
+		return "", e
+	}
+	defer os.Remove(f.Name())
+	hash, e := mediaHash(data["video"], f)
+	closeErr := f.Close()
+	if e != nil || closeErr != nil || hash != d.Media {
+		return "", errors.New("video changed or snapshot failed: check source")
+	}
+	arg := func(k, v string) string { b, _ := json.Marshal(v); return k + ":=" + string(b) }
+	b, e := s.call(nil, "google", "youtube-upload", arg("file", f.Name()), arg("title", d.Fields["title"]), arg("description", d.Fields["body"]+"\n"+d.Fields["home"]), arg("account", d.Account), "privacy=unlisted")
+	if e != nil {
+		return "", e
+	}
+	var r struct {
+		OK  bool
+		URL string
+	}
+	if json.Unmarshal(b, &r) != nil || !r.OK || !https(r.URL) {
+		return "", errors.New("missing upload receipt: reconcile on the destination")
+	}
+	return r.URL, nil
+}
+
+// Use the same lock as send: a concurrent draft cannot reset a delivery.
+func (s store) remember(d submission) (submission, error) {
+	lock := filepath.Join(s.dir, d.ID+".lock")
+	if e := os.MkdirAll(s.dir, 0700); e != nil {
+		return d, e
+	}
+	if e := os.Mkdir(lock, 0700); e != nil {
+		return d, fmt.Errorf("retry after concurrent draft: %w", e)
+	}
+	defer os.Remove(lock)
+	var existing submission
+	e := readFile(filepath.Join(s.dir, d.ID+".json"), &existing)
+	if e == nil && existing.Status != "discarded" {
+		return existing, nil
+	}
+	if e != nil && !errors.Is(e, os.ErrNotExist) {
+		return d, e
+	}
+	return d, s.save(d)
+}
+
+func (s store) execute(args []string) (any, error) {
+	if len(args) < 1 {
+		return nil, errors.New("choose a submission verb")
+	}
+	verb := args[0]
+	f := flag.NewFlagSet("submit", flag.ContinueOnError)
+	id := f.String("id", "", "draft id")
+	src := f.String("source", "", "source JSON")
+	pack := f.String("pack", "", "target JSON")
+	link := f.String("url", "", "confirmed result")
+	outcome := f.String("outcome", "", "final result")
+	f.Bool("json", true, "emit JSON")
+	if e := f.Parse(args[1:]); e != nil {
+		return nil, e
+	}
+	if f.NArg() != 0 {
+		return nil, errors.New("unexpected arguments")
+	}
+	rows := []submission{}
+	if verb == "status" {
+		entries, e := os.ReadDir(s.dir)
+		if errors.Is(e, os.ErrNotExist) {
+			return rows, nil
+		}
+		if e != nil {
+			return nil, e
+		}
+		for _, entry := range entries {
+			if !strings.HasSuffix(entry.Name(), ".json") {
+				continue
+			}
+			var d submission
+			if e := readFile(filepath.Join(s.dir, entry.Name()), &d); e != nil {
+				return nil, e
+			}
+			if d.Status == "draft" || d.Status == "awaiting" {
+				if _, _, e := d.current(); e != nil {
+					d.Status = "stale"
+				}
+			}
+			d.Fields = nil
+			d.Media = ""
+			d.Account = ""
+			d.Source = ""
+			d.Pack = ""
+			d.URL = ""
+			d.Outcome = ""
+			rows = append(rows, d)
+		}
+		return rows, nil
+	}
+	if verb == "targets" {
+		return loadTargets(*pack)
+	}
+	if verb == "source" || verb == "draft" {
+		var data map[string]string
+		if e := readFile(*src, &data); e != nil {
+			return nil, e
+		}
+		if verb == "source" {
+			return data, nil
+		}
+		ts, e := loadTargets(*pack)
+		if e != nil {
+			return nil, e
+		}
+		source, e := filepath.Abs(*src)
+		if e != nil {
+			return nil, e
+		}
+		path, e := filepath.Abs(*pack)
+		if e != nil {
+			return nil, e
+		}
+		if data["video"] != "" && !filepath.IsAbs(data["video"]) {
+			return nil, errors.New("use an absolute video path")
+		}
+		for _, t := range ts {
+			d, e := makeDraft(source, path, data, t)
+			if e != nil {
+				return nil, e
+			}
+			rows = append(rows, d)
+		}
+		for i, d := range rows {
+			saved, err := s.remember(d)
+			if err != nil {
+				return nil, err
+			}
+			rows[i] = saved
+		}
+		return rows, nil
+	}
+	if !regexp.MustCompile("^[a-f0-9]{64}$").MatchString(*id) {
+		return nil, errors.New("use --id from bashy workflow submit status --json")
+	}
+	// Serialize decisions and delivery. A crash leaves an uncertain record,
+	// never a second implicit attempt.
+	lock := filepath.Join(s.dir, *id+".lock")
+	if e := os.Mkdir(lock, 0700); e != nil {
+		return nil, fmt.Errorf("check concurrent operation or interrupted handoff before clearing lock: %w", e)
+	}
+	defer os.Remove(lock)
+	var d submission
+	if e := readFile(filepath.Join(s.dir, *id+".json"), &d); e != nil {
+		return nil, e
+	}
+	if d.ID != *id {
+		return nil, errors.New("wrong draft id: restore the original file")
+	}
+	if verb == "discard" {
+		if d.Status != "draft" && d.Status != "awaiting" {
+			return nil, errors.New("cannot discard after handoff: reconcile the result")
+		}
+		d.Status = "discarded"
+		d.Approval = ""
+		return d, s.save(d)
+	}
+	if verb == "record" {
+		if d.Status != "handoff" && d.Status != "uncertain" && d.Status != "submitted" {
+			return nil, errors.New("only reconcile a delivery after handoff")
+		}
+		if d.URL == "" {
+			d.URL = *link
+		}
+		if !https(d.URL) || (*link != "" && d.URL != *link) {
+			return nil, errors.New("supply the confirmed HTTPS result with --url")
+		}
+		d.Status = "submitted"
+		if *outcome != "" {
+			d.Status = "done"
+			d.Outcome = *outcome
+		}
+		if e := s.receipt(d); e != nil {
+			return nil, e
+		}
+		return d, s.save(d)
+	}
+	if d.Status != "draft" && d.Status != "awaiting" {
+		return nil, fmt.Errorf("already %s: reconcile with workflow submit record instead of sending twice", d.Status)
+	}
+	t, data, e := d.current()
+	if e != nil {
+		return nil, e
+	}
+	if verb == "preview" {
+		return d.sheet(t), nil
+	}
+	if t.Route == "api" && len([]rune(d.Fields["title"])) > 100 {
+		return nil, errors.New("shorten the video title to 100 characters before approval")
+	}
+	if t.Route == "api" && (d.Account == "" || d.Media == "") {
+		return nil, errors.New("draft again with video and account")
+	}
+	switch verb {
+	case "request":
+		b, e := s.call(nil, append([]string{"approve", "request", "--json", "--effects", "net,send", "--"}, d.operation()...)...)
+		if e != nil {
+			return nil, e
+		}
+		var a struct{ ID string }
+		if json.Unmarshal(b, &a) != nil || a.ID == "" {
+			return nil, errors.New("check bashy approve list for missing request")
+		}
+		d.Approval = a.ID
+		d.Status = "awaiting"
+	case "send":
+		if e := s.approved(d); e != nil {
+			return nil, e
+		}
+		if os.Getenv("BASHY_OFFLINE") == "1" {
+			return nil, errors.New("offline: reconnect before delivery")
+		}
+		// A durable exclusive marker survives restoring an older draft.
+		// The approval queue remains intact for owner audit.
+		marker := fmt.Sprintf(".used-%x", sha256.Sum256([]byte(d.Approval)))
+		if e := os.Mkdir(filepath.Join(s.dir, marker), 0700); e != nil {
+			return nil, fmt.Errorf("cannot redeem approval once: %w. Check prior delivery before requesting another go", e)
+		}
+		d.Status = "uncertain"
+		if t.Route == "sheet" {
+			// A tab or sheet cannot post. Leave a retryable draft on failure.
+			d.Status = "draft"
+			d.Approval = ""
+		}
+		if e := s.save(d); e != nil {
+			return nil, e
+		}
+		if t.Route == "sheet" {
+			sheet, _ := json.Marshal(d.sheet(t))
+			if _, e = s.call(nil, "browser", "--mode", "live", "tabs", "new", t.URL); e != nil {
+				return nil, e
+			}
+			// Opening a tab is deliberately distinct from navigate, which reads its content.
+			result, e := s.call(sheet, "browser", "--json", "copysheet", "-")
+			if e != nil {
+				return nil, e
+			}
+			var opened struct{ Success, Opened bool }
+			if json.Unmarshal(result, &opened) != nil || !opened.Success || !opened.Opened {
+				return nil, errors.New("sheet did not open: check bashy browser hub and reconcile the handoff")
+			}
+			d.Status = "handoff"
+		} else {
+			d.URL, e = s.upload(d, data)
+			if e != nil {
+				return nil, e
+			}
+			d.Status = "submitted"
+			if e = s.receipt(d); e != nil {
+				return nil, e
+			}
+		}
+	default:
+		return nil, errors.New("unknown submission action")
+	}
+	return d, s.save(d)
+}
+func Run(door, base, argv string) string {
+	s := store{filepath.Join(base, "submissions"), door}
+	result, e := s.execute(strings.Split(strings.TrimSuffix(argv, "\x1f"), "\x1f"))
+	if e != nil {
+		return "error: " + e.Error() + ". Check bashy workflow --skill for submission steps."
+	}
+	b, e := json.Marshal(result)
+	if e != nil {
+		return "error: " + e.Error()
+	}
+	return string(b)
+}
+~~~
+
 cmd=${1:-}
 case "$cmd" in
     --skill) sed -n '/^~~~skill as guide$/,/^~~~$/p' "$0" | sed '1d;$d'; exit 0 ;;
@@ -1463,6 +2035,21 @@ esac
 shift
 
 case "$cmd" in
+submit)
+    door=${WORKFLOW_BASHY_BIN:-$runtime}
+    base=$(user_dir)
+    sep=$'\x1f' argv=""
+    for arg in "$@"; do
+        case "$arg" in *"$sep"*) usage ;; esac
+        argv+="$arg$sep"
+    done
+    result := submissions.Run(door, base, argv)
+    case "$result" in
+        error:*) printf '%s\n' "$result" >&2; exit 1 ;;
+        "") exit 1 ;;
+        *) printf '%s\n' "$result" ;;
+    esac
+    ;;
 meeting|meeting-send)
     if [ "$cmd" = meeting ]; then [ $# -eq 5 ] || usage; else [ $# -eq 4 ] || usage; fi
     valid_name "$1"; valid_name "$2"; valid_name "$3"; valid_name "$4"

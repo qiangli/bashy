@@ -2082,3 +2082,36 @@ func TestStarterReceiptsListUntilFinal(t *testing.T) {
 		t.Fatalf("all receipts: %d", len(all))
 	}
 }
+
+func TestTargetPacks(t *testing.T) {
+	pack, err := targetPack(".", "social")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{
+		"facebook": "facebook.com", "youtube": "youtube.com", "linkedin": "linkedin.com",
+		"instagram": "instagram.com", "tiktok": "tiktok.com", "community-blog": "wordpress.com",
+	}
+	for _, row := range pack {
+		t.Run(row.ID, func(t *testing.T) {
+			domain, ok := want[row.ID]
+			delete(want, row.ID)
+			if !ok || row.URL != "https://"+domain+"/" || row.Terms == "" {
+				t.Fatalf("unexpected or unreferenced destination: %+v", row)
+			}
+			if row.ID == "youtube" {
+				if row.Route != "api" || row.Adapter != "youtube-upload" {
+					t.Fatalf("missing upload route: %+v", row)
+				}
+			} else if row.Route != "sheet" || row.Adapter != "" {
+				t.Fatalf("manual destination permits automation: %+v", row)
+			}
+		})
+	}
+	if len(want) != 0 {
+		t.Fatalf("missing targets: %v", want)
+	}
+	if _, err := targetPack(".", "unknown"); err == nil {
+		t.Fatal("unknown pack accepted")
+	}
+}

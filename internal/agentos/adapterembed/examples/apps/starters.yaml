@@ -231,3 +231,57 @@ records:
       - {field: route, value: {access: account, kind: channel, address: "https://core.telegram.org/bots/api", scope: "Bot messaging", adapter: telegram}, source: "https://core.telegram.org/bots/api", date: "2026-12-03"}
       - {field: route, value: {access: account, kind: api, api_endpoint: "https://api.telegram.org/", address: "https://core.telegram.org/bots/api", scope: "Telegram Bot API"}, source: "https://core.telegram.org/bots/api", date: "2026-12-03"}
       - {field: terms, value: {basis: "Telegram Bot Platform Developer Terms"}, source: "https://telegram.org/tos/bot-developers", date: "2026-12-03"}
+
+# Submission policy is per operation. A documented discovery API does not
+# imply publishing access. Use the app record's URL for registered sites.
+# Sheet destinations open beside prepared fields only after a separate go.
+targets:
+  social:
+    - id: youtube
+      adapter: youtube-upload
+      app: YouTube
+      route: api
+      fields: [title, body, home]
+      terms: https://developers.google.com/youtube/terms/developer-policies
+    - id: facebook
+      template: {body: "{title} — {body}"}
+      app: Facebook
+      route: sheet
+      fields: [title, body, home]
+      terms: https://www.facebook.com/terms.php
+    - id: instagram
+      template: {body: "{body} #InTheStudio"}
+      app: Instagram
+      route: sheet
+      fields: [body, home]
+      terms: https://help.instagram.com/581066165581870
+    - id: linkedin
+      template: {body: "{title}\n\n{body}"}
+      app: LinkedIn
+      route: sheet
+      fields: [title, body, home]
+      terms: https://www.linkedin.com/legal/user-agreement
+    - id: tiktok
+      template: {body: "{title} #BehindTheScenes"}
+      app: TikTok
+      route: sheet
+      fields: [body, home]
+      terms: https://www.tiktok.com/legal/page/us/terms-of-service/en
+    - id: community-blog
+      url: https://wordpress.com/
+      route: sheet
+      fields: [title, body, home]
+      terms: https://wordpress.com/tos/
+  # Fictional examples only. Customize a private copy for real applications.
+  funding:
+    - id: sample-grant
+      url: https://grant.example.org/apply
+      route: sheet
+      fields: [title, body, budget]
+      limits: {body: 250}
+      terms: https://grant.example.org/terms
+    - id: sample-accelerator
+      url: https://accelerator.example.org/apply
+      route: sheet
+      fields: [title, body, traction, home]
+      terms: https://accelerator.example.org/terms

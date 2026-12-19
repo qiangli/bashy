@@ -258,7 +258,7 @@ func (s *studio) handler() http.Handler {
 	mux.HandleFunc("DELETE /api/{kind}/{id}", s.deleteAPI)
 	mux.HandleFunc("GET /llms.txt", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-		fmt.Fprintf(w, "# %s\n\n%s\n\nBody of work at /work, offers at /offers, follow at /follow. Agents can read /artisan.json for the work, offers, terms and the request and follow tools.\n", s.data.Artisan.Name, s.data.Artisan.Craft)
+		fmt.Fprintf(w, "# %s\n\n%s\n\n[Work](work), [offers](offers), [follow](follow). Read the [agent document](artisan.json) for the work, offers, terms and the request and follow tools. Resolve paths such as /artisan.json relative to the studio home.\n", s.data.Artisan.Name, s.data.Artisan.Craft)
 	})
 	return mux
 }
@@ -291,7 +291,7 @@ func newID() string {
 	return hex.EncodeToString(b)
 }
 
-// placeRequest takes a request from the offers page. Every request gets a
+// placeRequest accepts home questions and offers. Every request gets a
 // receipt, so the studio can close browser and agent requests alike.
 func (s *studio) placeRequest(w http.ResponseWriter, r *http.Request) {
 	if _, ok := s.allow(w, r, "requests", 'c'); !ok {
@@ -317,7 +317,14 @@ func (s *studio) placeRequest(w http.ResponseWriter, r *http.Request) {
 		}
 		req.add(rec, l, n)
 	}
-	if len(req.Lines) == 0 {
+	if r.PostForm.Has("question") {
+		req.Brief = strings.TrimSpace(r.PostForm.Get("question"))
+		if req.Brief == "" || len(req.Lines) != 0 {
+			http.Error(w, "Enter a question and send any offer requests separately.", http.StatusBadRequest)
+			return
+		}
+		rec.Lines = []receiptLine{}
+	} else if len(req.Lines) == 0 {
 		http.Error(w, "Choose at least one offer.", http.StatusBadRequest)
 		return
 	}
@@ -328,6 +335,10 @@ func (s *studio) placeRequest(w http.ResponseWriter, r *http.Request) {
 	if err := s.save(next); err != nil {
 		log.Print(err)
 		http.Error(w, "Could not save your request. Try again.", http.StatusInternalServerError)
+		return
+	}
+	if len(req.Lines) == 0 {
+		render(w, "confirmation", "Question sent to "+s.data.Artisan.Name+".")
 		return
 	}
 	render(w, "confirmation", "Request sent. "+s.data.Artisan.Name+" will reply to arrange payment and timing.")
