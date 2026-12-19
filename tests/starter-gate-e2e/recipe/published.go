@@ -18,3 +18,13 @@ func PublishedCases() []string {
 	}
 	return names
 }
+
+func PublishedReleases() []string {
+	tags := []string{"tracker/publish"}
+	for _, row := range PublishedApps {
+		for _, step := range []string{"publish", "update", "effects"} {
+			tags = append(tags, row.App+"/"+step)
+		}
+	}
+	return tags
+}

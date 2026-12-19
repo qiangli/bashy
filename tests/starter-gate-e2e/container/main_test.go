@@ -1,11 +1,14 @@
 package main
 
 import (
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/qiangli/bashy/tests/starter-gate-e2e/recipe"
 )
 
 func TestContainerRecipeInstallsGitBeforeScratchBase(t *testing.T) {
@@ -154,4 +157,41 @@ func TestGateCacheIsPersistentKeyedAndOutsideAccountState(t *testing.T) {
 	if _, err := gateCacheDir("sha256:x"); err == nil {
 		t.Fatal("a relative STARTER_GATE_CACHE must be refused")
 	}
+}
+
+func TestPublishedEvidenceRequiresEachCaseAndCandidate(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "report.json")
+	commits := map[string]string{"bashy": "fixture", "yoke": "fixture"}
+	decisions := map[string]string{}
+	for _, tag := range recipe.PublishedReleases() {
+		commits[tag] = "revision-" + tag
+		decisions[tag] = "candidate-" + tag
+	}
+	var cases []map[string]string
+	for _, name := range recipe.PublishedCases() {
+		cases = append(cases, map[string]string{"name": name, "status": "PASS"})
+	}
+	check := func(want bool) {
+		t.Helper()
+		data, err := json.Marshal(map[string]any{"result": "PASS", "mode": "seated", "platform": "linux/amd64", "commits": commits, "decisions": decisions, "cases": cases})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, data, 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := validatePositive(path, "recipe-published", nil, "fixture"); (err == nil) != want {
+			t.Fatalf("wanted pass=%t: %v", want, err)
+		}
+	}
+	check(true)
+	cases[0], cases[1] = cases[1], cases[0]
+	cases[0]["status"] = "NOT_RUN"
+	check(false)
+	cases[0]["status"] = "PASS"
+	delete(decisions, "tracker/publish")
+	check(false)
+	decisions["tracker/publish"] = "candidate"
+	cases[0] = cases[1]
+	check(false)
 }

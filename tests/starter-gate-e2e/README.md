@@ -28,6 +28,30 @@ those interfaces ship. Update the calls and response fields to the shipped
 contracts when available. Local card creation, a local starter install and
 a chat refusal without sign-up instructions cannot satisfy these checks.
 
+## Published apps
+
+Run `bashy dag -f tests/starter-gate-e2e/dag.md native-published` for a
+preflight. On the isolated Linux lane, select `STARTER_GATE_ONLY=recipe-published`
+with the container task and a fresh absolute `STARTER_GATE_EVIDENCE` path.
+The report contains the build, a cold start and seven checks for each of
+three trackers. The same runner uses the rows in `recipe/published.go`.
+Each publication records its candidate ID under `decisions` and its exact
+approved revision under `commits`.
+
+The offline assistant supplies a workspace through `shape wish --from`.
+The directory, issuer, Git host and accounts are local fixtures. An existing
+no-mail invitation and acceptance model the hosted membership edge. Timed
+access uses its alias, with separate consent for the consultation address.
+A signed pack contains the public data and terms. Each owner adds records
+outside the public folder and pulls a compatible update. The test checks
+the reapplication in Git, reads the wish through teamspace, and books the
+professional starter. A fresh development checkout with the same publisher
+identity supplies a release with a wider effect declaration. The buyer must
+hold that update. A hosted report stand-in withdraws the listing. The last
+working revision must still serve its data and retain its local records.
+
+## General preflight
+
 The native DAG builds the workspace bashy/yoke pair and required adapters with
 `$BASHY go`. It runs starter preparation, circle setup, the base and before-change
 contracts, director configuration, chat delivery, vacant-seat refusal, and

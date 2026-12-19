@@ -245,3 +245,52 @@ fork. Campaign identity, regression gates and the product sequence:
 Python packages used across the repos, with CPython 3.15 wheel readiness:
 [docs/python-package-inventory.md](python-package-inventory.md). Refresh it with
 `DHNT_ROOT=<umbrella checkout> bashy python scripts/python-package-inventory.py`.
+
+## Publish an app that owners can update
+
+Start with a paired dhnt.io account, a public profile and a shaped app
+registered as `tracker`. Use `bashy directory enroll --help` to register
+the publisher with the configured issuer. Bashy manages the signing key.
+Keep private records outside the published source. The public data pack
+must be a regular JSON file in the approved app's `public/` directory.
+
+After inspecting and approving a candidate, use its ID and an initialized
+public GitHub repository you control. The Git store needs write access.
+Use a dedicated repository for public packs.
+
+```sh
+bashy shape status tracker
+bashy directory publish --public --app tracker --approved ID \
+  --pack public/data.json --repo OWNER/REPO
+```
+
+For another Git host, object store or CDN, upload the exact approved bytes
+to a new public HTTPS URL and replace `--repo OWNER/REPO` with
+`--pack-url URL`. Keep old objects available. The signed release binds the
+file's location and contents. Never put a secret in a public URL.
+
+Each owner checks the publisher's identity through the independent issuer
+and confirms the displayed digest before installing. Use the existing
+OCI sandbox (`bashy oci --help`) to evaluate unfamiliar code in isolation.
+Do not approve an unexpected key change.
+
+```sh
+bashy directory confirm PROFILE_ID
+bashy app add tracker --type shaped --source LISTING_URL
+bashy shape pull tracker
+```
+
+On pull, compatible releases update the copy and preserve local edits.
+If permissions expand, inspect the reported candidate with
+`bashy shape show tracker ID`. The base permission cap still applies.
+Failed checks leave the active revision in place.
+
+For hosted access, a developer can grant or renew a membership term with
+`bashy share add studio/tracker --alias MEMBER_ID --for 30d` on a server
+supporting timed grants. Expiry controls access to the hosted app.
+It cannot revoke public downloads or erase independent copies.
+
+Offer maintenance or consultations through the existing Niwota page and
+contracting circle. For direct work or a Freelancer award, both parties
+use dhnt.io accounts and agree on a Shapeware spec and sprint before
+delivery. A booking alone grants no editing or approval rights.

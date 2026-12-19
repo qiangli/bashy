@@ -242,11 +242,12 @@ func validatePositive(evidence, mutation string, lock map[string]string, gitVers
 		return err
 	}
 	var result struct {
-		Result   string            `json:"result"`
-		Platform string            `json:"platform"`
-		Mode     string            `json:"mode"`
-		Commits  map[string]string `json:"commits"`
-		Cases    []struct {
+		Result    string            `json:"result"`
+		Platform  string            `json:"platform"`
+		Mode      string            `json:"mode"`
+		Commits   map[string]string `json:"commits"`
+		Decisions map[string]string `json:"decisions"`
+		Cases     []struct {
 			Name   string `json:"name"`
 			Status string `json:"status"`
 			Reason string `json:"reason"`
@@ -312,11 +313,9 @@ func validatePositive(evidence, mutation string, lock map[string]string, gitVers
 		if len(result.Cases) != len(required) || result.Commits["bashy"] == "" || result.Commits["yoke"] == "" {
 			return fmt.Errorf("published journey missing exact inventory or source revisions")
 		}
-		for _, row := range recipe.PublishedApps {
-			for _, step := range []string{"publish", "update", "effects"} {
-				if result.Commits[row.App+"/"+step] == "" {
-					return fmt.Errorf("missing %s %s revision", row.App, step)
-				}
+		for _, tag := range recipe.PublishedReleases() {
+			if result.Commits[tag] == "" || result.Decisions[tag] == "" {
+				return fmt.Errorf("missing %s approved candidate or revision", tag)
 			}
 		}
 	} else if mutation == "recipe-paid-work" {
