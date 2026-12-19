@@ -80,6 +80,11 @@ func (g *gate) memberJourney(t *testing.T) {
 			env = append(env, "GH_TOKEN="+p.Login)
 		}
 		base := g.command(ctx, p.Seat, env, args...)
+		// The owner asks Bashy to launch the shaping assistant. The vendor
+		// stub is the delegate here, not a second, detached parent session.
+		if len(args) >= 2 && args[0] == "shape" && args[1] == "wish" {
+			return unattended(capture(base, nil))
+		}
 		cmd := exec.CommandContext(ctx, filepath.Join(g.bin, p.Vendor), append([]string{"--cli"}, args...)...)
 		cmd.Dir, cmd.Env = base.Dir, append(base.Env, "PATH="+g.bin+":/usr/bin:/bin")
 		return unattended(capture(cmd, nil))
