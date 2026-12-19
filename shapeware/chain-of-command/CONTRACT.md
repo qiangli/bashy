@@ -656,3 +656,11 @@ $ session gotest github.com/qiangli/yoke/pkg/weave TestSupervisorRetiredTakeback
 PASS TestSupervisorRetiredTakebackScoresManager
 ```
 exit: 0
+
+### A-68
+The card records the agent behind a pool seat at the pool handoff. When the reviewer holds the lease at end after taking it back from a released seat, the scorecard credits the recorded agent; with no record the scorecard is not recorded and the end still succeeds.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/weave TestSupervisorRecordedSeatAgentScoresAgent
+PASS TestSupervisorRecordedSeatAgentScoresAgent
+```
+exit: 0
