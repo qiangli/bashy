@@ -47,6 +47,14 @@ Review the sprint before anyone works on it. For every story:
    `bashy dag -f shapeware/SURFACE/dag.md test`. A part left for later
    goes in the contract's "Not yet asserted" section.
 
+   **State the shape and its limit.** When the design is already decided
+   (one skill-script and a data recipe, one flag, one field), write it on
+   the story as the limit: what is built, and what is not to be built
+   around it (an installer, a launcher, a remover, configuration knobs).
+   Say separately what a user of the result needs and what only the proof
+   needs: a container that makes a clean test venue is never a
+   requirement of the thing tested.
+
    A story states the behaviour wanted and the cases that prove it. Link
    it to a goal and name the test for the remaining gap. Code locations
    you found are findings for the worker, not instructions.
@@ -187,6 +195,11 @@ change that depended on an unshown result put back.
 Set your own agent name in the environment (`BASHY_AGENT=NAME`) before
 `sprint take` and `sprint end` from an interactive session, so the lease
 you hold is recognised and no bypass is recorded.
+
+Before reviewing how well a part is made, ask whether it should exist.
+Compare the delivery with the design's shape first and send back whatever
+the design did not ask for; a defect found in a part that should be cut
+is a reason to cut it, not to repair it.
 
 Review the diff and assertions, rerun targeted tests and try the installed
 command. Read the whole function a change sits in, not only the changed
