@@ -48,6 +48,16 @@ the owner and costs time and tokens on both sides. Work on the owner's own
 machines is merged on the main line with no pull request or branch; a
 contractor's delivery crosses to the owner once per sprint.
 
+The contractor verifies with the owner's tools. To avoid sending work
+back and forth, everything the owner's judge will run on a delivery is
+given to the contractor's agent to run during the work: the story's own
+tests, the contract's check for each surface the story touches, and the
+size check. They are the same commands from the same commits, so a
+delivery that passes them on the contractor's side fails on the owner's
+only for a reason that can be named: a different venue, or something the
+contractor did not run. The owner still runs them again before judging;
+a result from the contractor's machine is information, not evidence.
+
 A-01 already refuses a second bid on a sprint. Two rules above are not
 yet true of the product and carry no assertion:
 
