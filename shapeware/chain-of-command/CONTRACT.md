@@ -573,7 +573,7 @@ exit: 0
 ### A-58
 A triaged fix needs points on the scale. Points off it are refused with the scale named, and points on it pass.
 ```console
-$ session gotest github.com/qiangli/yoke/pkg/weave TestTriageRefusesPointsOffTheScale
+$ session gotest ./internal/agentos TestTriageRefusesPointsOffTheScale
 PASS TestTriageRefusesPointsOffTheScale
 ```
 exit: 0
