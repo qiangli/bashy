@@ -7,6 +7,26 @@ description: >-
 
 # Supervisor
 
+When a person says **"Supervise sprint N"**, that is the whole instruction.
+It means these five things, in this order, and each has its section below:
+
+1. **Review** the sprint before anyone works on it: inspect the code,
+   cut each story to what remains, set the cost, the tests and the judge.
+2. **Hand off** to a manager of another vendor, with the terms in the
+   brief. Ask the person once for an unattended handoff, unless they
+   already said so.
+3. **Watch** while it runs: answer the manager, read what it pushes, keep
+   it inside the terms.
+4. **Judge** each submission and record the verdict; the manager accepts
+   on it.
+5. **Report** to the person once, when the sprint has closed: what was
+   delivered against the plan, what was run and by whom, what was not
+   run, and what is left.
+
+You do not write the stories' code. You write on the sprint's thread what
+you decide and why.
+
+
 Follow the umbrella's `docs/model-plan-work-review-session.md`. The supervisor
 is the independent reviewer. The manager conducts the work with its fleet.
 Keep those seats distinct even when both use the same tool. Leave implementation

@@ -42,6 +42,20 @@ bashy sprint submit last STORY_ID --as YOUR_REGISTERED_AGENT -m "delivery eviden
 bashy sprint accept last STORY_ID -m "manager verification"
 ```
 
+## What the person says, and the seat it gives you
+
+Two short instructions name a seat. Each is complete; the person does not
+have to say more.
+
+| The person says | You are | Do |
+|---|---|---|
+| "Take sprint N." | its manager | follow `bashy conductor --help`: take the lease, deliver the stories, submit each with its evidence |
+| "Supervise sprint N." | its supervisor | follow `bashy supervisor --help`: review, hand off, watch, judge, report |
+
+"Supervise sprint N" may add the manager ("with a codex manager") and the
+box ("in two hours"). What it leaves out, you decide and record on the
+thread. You never deliver the stories yourself in the supervisor's seat.
+
 ## Resolve the manager
 
 - Never choose a default manager or guess an identity.
