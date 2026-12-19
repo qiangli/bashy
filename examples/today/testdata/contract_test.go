@@ -606,6 +606,47 @@ func TestSlowReadAnswersWithinBudget(t *testing.T) {
 	}
 }
 
+// Sprint 938, story 3d2d5050: today's Needs-you line states how many approvals
+// wait on the owner and the newest one, ahead of the mixed total, from the
+// agenda record the board's box draws; with none open it reads as before.
+func TestTodayNeedsYouStatesApprovalsWaiting(t *testing.T) {
+	needsOf := func(agenda string) []item {
+		t.Helper()
+		t.Setenv("BASHY_HOME", t.TempDir())
+		runner := func(args ...string) ([]byte, error) {
+			if strings.Join(args, " ") == "sprint agenda --json" {
+				return []byte(agenda), nil
+			}
+			return fake(args...)
+		}
+		var out bytes.Buffer
+		if err := run([]string{"--json"}, &out, runner, time.Date(2026, 12, 19, 13, 0, 0, 0, time.UTC)); err != nil {
+			t.Fatal(err)
+		}
+		var doc document
+		if err := json.Unmarshal(out.Bytes(), &doc); err != nil {
+			t.Fatal(err)
+		}
+		for _, s := range doc.Sections {
+			if s.ID == "needs_you" {
+				return s.Items
+			}
+		}
+		return nil
+	}
+	one := needsOf(`{"result":{"schema":"bashy-sprint-agenda-v1","needs":{"count":226,"severity":"red","line":"Sprint #385 is overdue and 225 more","approvals":1,"newest_approval":{"id":"a317c30c2e5b9f80cf489b8418ae787e","title":"Authorize the handoff?"}}}}`)
+	if len(one) != 1 || one[0].Title != "1 approval waits: Authorize the handoff?" ||
+		one[0].Next != "bashy approve show a317c30c2e5b9f80cf489b8418ae787e" ||
+		one[0].Summary != `Needs you: 226, RED. Sprint #385 is overdue and 225 more. Say "plan with me" to go through them.` {
+		t.Fatalf("one approval open: needs you = %+v", one)
+	}
+	none := needsOf(`{"result":{"schema":"bashy-sprint-agenda-v1","needs":{"count":225,"severity":"red","line":"Sprint #385 is overdue and 224 more","approvals":0}}}`)
+	if len(none) != 1 || none[0].Title != "Needs you: 225, RED" || none[0].Next != "bashy planning agenda" ||
+		none[0].Summary != `Sprint #385 is overdue and 224 more. Say "plan with me" to go through them.` {
+		t.Fatalf("no approval open: needs you = %+v", none)
+	}
+}
+
 // today is a summary: several items in a part fold into one line with the
 // count, a hint and the command that opens the full view; Work is stats.
 func TestTodayIsASummary(t *testing.T) {

@@ -485,11 +485,24 @@ func (c *composer) needsBox() []item {
 		Count int `json:"count"`
 		Severity string `json:"severity"`
 		Line string `json:"line"`
+		Approvals int `json:"approvals"`
+		NewestApproval *struct {
+			ID string `json:"id"`
+			Title string `json:"title"`
+		} `json:"newest_approval"`
 	} `json:"needs"` } `json:"result"` }
 	c.read(&agenda, "sprint", "agenda", "--json")
 	needs := agenda.Result.Needs
 	if needs.Count == 0 { return nil }
-	return []item{{ID: "needs_you:summary", Source: "sprint", Title: fmt.Sprintf("Needs you: %d, %s", needs.Count, strings.ToUpper(needs.Severity)), Summary: needs.Line + `. Say "plan with me" to go through them.`, Next: "bashy planning agenda"}}
+	mixed := fmt.Sprintf("Needs you: %d, %s", needs.Count, strings.ToUpper(needs.Severity))
+	// The requests waiting on the owner's decision come first, from the same
+	// record the board's box draws (Sprint 938).
+	if newest := needs.NewestApproval; needs.Approvals > 0 && newest != nil {
+		title := "1 approval waits: " + newest.Title
+		if needs.Approvals > 1 { title = fmt.Sprintf("%d approvals wait, newest: %s", needs.Approvals, newest.Title) }
+		return []item{{ID: "needs_you:summary", Source: "sprint", Title: title, Summary: mixed + ". " + needs.Line + `. Say "plan with me" to go through them.`, Next: "bashy approve show " + newest.ID}}
+	}
+	return []item{{ID: "needs_you:summary", Source: "sprint", Title: mixed, Summary: needs.Line + `. Say "plan with me" to go through them.`, Next: "bashy planning agenda"}}
 }
 
 func (c *composer) brief(id, name, reader string, shared bool) []item {
