@@ -17,7 +17,7 @@ STARTER_GATE_MODE=native "$BASHY" go test ./tests/starter-gate-e2e -run '^Test(G
 ```
 
 ### native-members
-Run the member journey in private native homes with local stand-ins. Optional STARTER_GATE_EVIDENCE retains the eight verdicts.
+Run the member journey in private native homes with local stand-ins. Optional STARTER_GATE_EVIDENCE retains the named verdicts.
 Effects: read, write, exec, net
 Band: none
 

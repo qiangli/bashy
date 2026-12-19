@@ -1,7 +1,6 @@
 {
   "lister": {"name": "CS student", "seat": "a", "login": "maker", "vendor": "codex"},
   "searcher": {"name": "Startup", "seat": "b", "login": "organizer", "vendor": "claude"},
-  "host": "github",
   "starter": "club",
   "endpoint": "club.json",
   "need": "Organize events and collect RSVPs",

@@ -12,7 +12,7 @@ Run the single member journey from the same checkout with warm build caches.
 bashy dag -f tests/starter-gate-e2e/dag.md native-members
 ```
 
-`members.json` supplies both parties, the required git host, the starter,
+`members.json` supplies both parties, the starter,
 the need, the request, a hosted vendor edit and the expected result.
 The existing gate also runs this row once on the gate host as `members`.
 Each named subtest reports PASS or FAIL. A failed prerequisite leaves its
@@ -21,12 +21,15 @@ to a fresh absolute path to keep JSON evidence after native cleanup.
 
 The fake satellite creates the second account only at sign-up. The anonymous
 home never receives a pairing. Both assistants use the hosted vendor program.
-The git API listens on loopback and starts with two accounts and no repo.
-Only product calls can create the team. No person can supply a missing step.
-The directory publish/search and team setup probes are provisional until
-those interfaces ship. Update the calls and response fields to the shipped
-contracts when available. Local card creation, a local starter install and
-a chat refusal without sign-up instructions cannot satisfy these checks.
+The signed-in buyer confirms the publisher through the independent issuer.
+The owner shapes and approves a revision, then the buyer installs and serves
+that exact signed copy. Anonymous contact still has to name the sign-up step.
+
+For contracting, run the existing `recipe-published` and `recipe-paid-work`
+rows. They cover applications, invitations and contractor selection through
+delivery. GitHub onboarding with an existing repository has separate
+`TestPaidWorkOnboarding` coverage. A raw chat receipt, a detached agent
+claim and automatic team creation are outside the member installation flow.
 
 ## Published apps
 

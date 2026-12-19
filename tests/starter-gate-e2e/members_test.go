@@ -7,25 +7,22 @@ import (
 	"io"
 	"net"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
 	"github.com/qiangli/bashy/tests/starter-gate-e2e/recipe"
 	"github.com/qiangli/yoke/pkg/fleet/cloudboxfake"
-	"github.com/qiangli/yoke/pkg/meet"
 	"github.com/qiangli/yoke/pkg/shape"
 )
 
 type party struct{ Name, Seat, Login, Vendor string }
 type journey struct {
-	Lister, Searcher                                              party
-	Host, Starter, Endpoint, Need, Request, Edit, Expected, Model string
+	Lister, Searcher                                        party
+	Starter, Endpoint, Need, Request, Edit, Expected, Model string
 }
 
 func (g *gate) memberJourney(t *testing.T) {
@@ -37,16 +34,16 @@ func (g *gate) memberJourney(t *testing.T) {
 	if err = json.Unmarshal(b, &row); err != nil {
 		t.Fatal(err)
 	}
-	if row.Host == "" || row.Lister.Login == "" || row.Searcher.Login == "" || row.Lister.Login == row.Searcher.Login || row.Lister.Seat == row.Searcher.Seat || row.Expected == "" {
-		t.Fatal("the journey needs two distinct accounts, a host and an expected result")
+	if row.Lister.Login == "" || row.Searcher.Login == "" || row.Lister.Login == row.Searcher.Login || row.Lister.Seat == row.Searcher.Seat || row.Expected == "" {
+		t.Fatal("the journey needs two distinct accounts and an expected result")
 	}
 	ready := g.step("build", func(t *testing.T) {
 		g.root, err = filepath.EvalSymlinks(g.root)
 		if err != nil {
 			t.Fatal(err)
 		}
-		g.buildTools(t, []string{"profile", "meet", "chat", "fetch", "delegate", "todo"}, false)
-		cmd := exec.CommandContext(g.ctx, provisionedBashy(t), "go", "build", "-o", filepath.Join(g.bin, row.Lister.Vendor), "./cmd/codex")
+		g.buildTools(t, []string{"profile", "chat", "fetch", "delegate", "todo"}, false)
+		cmd := exec.CommandContext(g.ctx, provisionedBashy(t), "go", "build", "-buildvcs=false", "-o", filepath.Join(g.bin, row.Lister.Vendor), "./cmd/codex")
 		cmd.Dir = filepath.Join(g.root, "tests", "hosted-starters-e2e")
 		cmd.Env = append(os.Environ(), "GOWORK=off", "GOPROXY=off", "CGO_ENABLED=0")
 		g.must(t, "build hosted vendor", capture(cmd, nil))
@@ -61,9 +58,6 @@ func (g *gate) memberJourney(t *testing.T) {
 	guest.Seat = "visitor"
 	home := t.TempDir()
 	g.owners[guest.Seat] = &owner{home: home, state: home, name: "visitor", control: fake.URL()}
-	host := &gitHost{maker: a.Login, peer: buyer.Login}
-	server := httptest.NewServer(host)
-	t.Cleanup(server.Close)
 	if ready && buyer.Vendor != a.Vendor {
 		copyFile(t, g, filepath.Join(g.bin, a.Vendor), filepath.Join(g.bin, buyer.Vendor), 0755)
 	}
@@ -77,10 +71,7 @@ func (g *gate) memberJourney(t *testing.T) {
 		env := []string{
 			"TMPDIR=" + o.home, "GOPROXY=off", "GOWORK=off",
 			catalogEnv(p),
-			"GITHUB_API_URL=" + server.URL, "BASHY_PRINCIPAL=" + o.Email, "BASHY_APP_OPERATOR=" + o.Email,
-		}
-		if p.Seat != guest.Seat {
-			env = append(env, "GH_TOKEN="+p.Login)
+			"BASHY_PRINCIPAL=" + o.Email, "BASHY_APP_OPERATOR=" + o.Email,
 		}
 		base := g.command(ctx, p.Seat, env, args...)
 		// The owner asks Bashy to launch the shaping assistant. The vendor
@@ -96,9 +87,9 @@ func (g *gate) memberJourney(t *testing.T) {
 		t.Helper()
 		return g.must(t, strings.Join(args[:min(2, len(args))], " "), invoke(p, args...))
 	}
-	g.evidence.Decisions["members"] = a.Name + " / " + buyer.Name + "; satellite accounts, hosted vendor stubs, loopback " + row.Host
+	g.evidence.Decisions["members"] = a.Name + " / " + buyer.Name + "; satellite accounts, hosted vendor stubs"
 	target := "@" + owners[a.Seat].ID + "." + a.Vendor
-	var requestID, source string
+	var source string
 	var approved shape.Candidate
 	steps := [len(recipe.MemberSteps)]func(*testing.T){
 		func(t *testing.T) {
@@ -110,7 +101,7 @@ func (g *gate) memberJourney(t *testing.T) {
 			run(t, a, "--bashsharp", filepath.Join(g.root, "examples", row.Starter, row.Starter+".bsh"), "install")
 			raw := run(t, a, "directory", "publish", "--public", "--app", row.Starter, "--json")
 			var listing struct{ Person, App, Source string }
-			if json.Unmarshal([]byte(raw), &listing) != nil || listing.Person != owners[a.Seat].ID || listing.App != row.Starter || (!strings.HasPrefix(listing.Source, fake.URL()+"/") && !strings.HasPrefix(listing.Source, server.URL+"/")) {
+			if json.Unmarshal([]byte(raw), &listing) != nil || listing.Person != owners[a.Seat].ID || listing.App != row.Starter || !strings.HasPrefix(listing.Source, fake.URL()+"/") {
 				t.Fatalf("missing published card and local app link: %s", raw)
 			}
 			source = listing.Source
@@ -136,35 +127,6 @@ func (g *gate) memberJourney(t *testing.T) {
 				t.Fatalf("sign-up did not resolve the searcher's account: %s", profile)
 			}
 			g.confirmMemberPublisher(t, fake, a, buyer, invoke, run)
-			raw := run(t, buyer, "chat", "send", target, row.Request)
-			_, id, ok := strings.Cut(raw, " · sent · ")
-			if !ok || strings.TrimSpace(id) == "" {
-				t.Fatalf("no addressed request receipt: %s", raw)
-			}
-			requestID = strings.TrimSpace(id)
-		},
-		func(t *testing.T) {
-			raw := run(t, a, "meet", "shape", "list", "--as", a.Vendor, "--json")
-			var inbox []meet.ShapeRequest
-			if err := json.Unmarshal([]byte(raw), &inbox); err != nil {
-				t.Fatal(err)
-			}
-			for _, req := range inbox {
-				if requestID != "" && req.ID == requestID && req.Note == row.Request && (req.To.Address() == target || req.To.Agent == a.Vendor) {
-					reply := run(t, a, "meet", "shape", "claim", req.Room, req.ID, "--as", a.Vendor, "--json")
-					var claim meet.ShapeRequest
-					if json.Unmarshal([]byte(reply), &claim) == nil && claim.ID == req.ID && claim.State == "claimed" &&
-						claim.Claimant != nil && claim.Claimant.Agent == a.Vendor && claim.LeaseUntil != nil && time.Now().Before(*claim.LeaseUntil) {
-						return
-					}
-					t.Fatalf("no matching lease: %s", reply)
-				}
-			}
-			t.Fatalf("addressed request absent from agent inbox: %s", raw)
-		},
-		func(t *testing.T) {
-			run(t, a, "team", "setup", "--host", row.Host, "--member", buyer.Login, "--app", row.Starter, "--json")
-			host.check(t)
 		},
 		func(t *testing.T) {
 			// The delegate inherits HOME but not the gate's explicit adapter cache.
@@ -237,54 +199,6 @@ func (g *gate) memberJourney(t *testing.T) {
 			}
 			steps[i](t)
 		})
-	}
-}
-
-// gitHost records GitHub API writes. No pre-created shared repo, access,
-// branch or pull request can satisfy the automation check.
-type gitHost struct {
-	mu                        sync.Mutex
-	maker, peer, repo, branch string
-	access, pr                bool
-}
-
-func (h *gitHost) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	login := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
-	if login != h.maker && login != h.peer {
-		http.Error(w, "unknown account", 401)
-		return
-	}
-	if r.URL.Path == "/user" {
-		json.NewEncoder(w).Encode(map[string]string{"login": login})
-		return
-	}
-	var body struct{ Name, Ref, Head string }
-	json.NewDecoder(r.Body).Decode(&body)
-	base := "/repos/" + h.maker + "/" + h.repo
-	switch {
-	case r.Method == "POST" && (r.URL.Path == "/user/repos" || strings.HasSuffix(r.URL.Path, "/forks")) && login == h.maker && body.Name != "":
-		h.repo = body.Name
-	case r.Method == "PUT" && r.URL.Path == base+"/collaborators/"+h.peer && login == h.maker:
-		h.access = true
-	case r.Method == "POST" && r.URL.Path == base+"/git/refs" && (login == h.maker || h.access) && strings.HasPrefix(body.Ref, "refs/heads/"):
-		h.branch = strings.TrimPrefix(body.Ref, "refs/heads/")
-	case r.Method == "POST" && r.URL.Path == base+"/pulls" && body.Head != "" && body.Head == h.branch && (login == h.maker || h.access):
-		h.pr = true
-	default:
-		http.NotFound(w, r)
-		return
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(201)
-	_ = json.NewEncoder(w).Encode(map[string]string{"name": h.repo, "full_name": h.maker + "/" + h.repo})
-}
-func (h *gitHost) check(t *testing.T) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	if h.repo == "" || !h.access || h.branch == "" || h.branch == "main" || !h.pr {
-		t.Fatal("missing repository, collaborator, working branch or pull request")
 	}
 }
 
