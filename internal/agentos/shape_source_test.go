@@ -492,8 +492,10 @@ func TestShapeSourceUndoRefusesLaterCommitsOnTop(t *testing.T) {
 	}
 
 	_, err = f.runRaw("undo", "src/yoke")
-	if err == nil || !strings.Contains(err.Error(), top[:8]) || !strings.Contains(err.Error(), "manual commit on local") {
-		t.Fatalf("undo with later commit on top = %v; want refusal naming %s and subject", err, top[:8])
+	if err == nil || !strings.Contains(err.Error(), top[:8]) || !strings.Contains(err.Error(), "manual commit on local") ||
+		!strings.Contains(err.Error(), "bashy src log yoke") || !strings.Contains(err.Error(), "bashy src revert yoke") ||
+		strings.Contains(err.Error(), "--apply") {
+		t.Fatalf("undo with later commit on top = %v; want refusal naming %s, subject, and non-destructive inspection/preview commands without --apply", err, top[:8])
 	}
 	if cur, rerr := ygit.ResolveCommit(f.dir, "local"); rerr != nil || cur != top {
 		t.Fatalf("local moved on refused undo: %s, %v; want %s", cur, rerr, top)
