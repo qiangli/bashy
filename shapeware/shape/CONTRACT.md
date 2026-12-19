@@ -32,7 +32,7 @@ Behavioural specification for the `shape` surface (`bashy shape` plus the site M
 - `history` lists the selected principal's versions. `status` shows the active version and candidates; `show` inspects one candidate; `diff` shows its patch.
 - **Site MCP.** The mounted site MCP registers exactly the shaping tools `shape_wish`, `shape_pull`, `shape_push`, `shape_verify`, `shape_preview`, `shape_approve` and `shape_undo`. Verified members with `shape` scope can wish, verify and preview; a wish from a member without that scope becomes a request on the owner's queue without running an agent. Approve and undo remain owner-only. There is no MCP tool that restores a named version (KI-3). Account strangers and anonymous visitors cannot shape or file requests.
 - **Scope administration.** The local owner can persist a `shape` grant naming a circle. A separate `scope ls` reads the same grant (S-31, S-32).
-- **Source proposals.** `wish src/REPO REQUEST` builds in an isolated clone of the managed checkout's local branch and opens a local proposal; the live checkout is untouched until `approve` (S-34). The wish names the commit it builds on and the command that moves it (S-35). The proposal's title is the request's first line, its author is the shaping agent (S-36), and its recorded test is the repository gate followed by the story's own tests when `--test CMD` is given (S-37); `verify` and `approve` refuse a proposal whose recorded test failed (S-38). `approve` merges the proposal into the checkout's `local` branch and leaves `pristine` unchanged (S-39). `--test` on an app is refused with the source form named (S-40).
+- **Source proposals.** `wish src/REPO REQUEST` builds in an isolated clone of the managed checkout's local branch and opens a local proposal; the live checkout is untouched until `approve` (S-34). The wish names the commit it builds on and the command that moves it (S-35). The proposal's title is the request's first line, its author is the shaping agent (S-36), and its recorded test is the repository gate followed by the story's own tests when `--test CMD` is given (S-37); `verify` and `approve` refuse a proposal whose recorded test failed (S-38). `approve` merges the proposal into the checkout's `local` branch and leaves `pristine` unchanged (S-39). `--test` on an app is refused with the source form named (S-40). `undo src/REPO` closes the newest open proposal when one is open (S-43); when none is open it reverts the last approved proposal on `local` by a new commit on top that keeps history and `pristine` unchanged and records `undone`, `undone_by`, `undone_at` and `undo_sha` on the proposal, with a second `undo` reverting the proposal approved before it (S-41). If un-undone commits sit on `local` above that proposal, `undo` refuses and names them (S-42); with neither an open nor an approved proposal on `local`, `undo` refuses and names what to do (S-44).
 - **Group shaping evidence.** The group loop above (member wish, owner approval, a second candidate from an old base refused naming both revisions, pull/edit/push with replay refusal) is proven only in a sandbox with a stub agent and synthetic accounts (KI-1). App data across a change and a restore is not asserted anywhere in this contract (KI-2).
 
 ### S-01
@@ -365,5 +365,37 @@ Passing `--test` on an app target is refused with the source proposal command na
 ```console
 $ session gotest ./internal/agentos TestShapeSourceRefusesTestFlagOnApp
 PASS TestShapeSourceRefusesTestFlagOnApp
+```
+exit: 0
+
+### S-41
+With no proposal open, `undo` reverts the last approved source proposal by a new commit on `local` while keeping history and `pristine` unchanged and recording who undid it and when; undoing twice reverts the proposal approved before it.
+```console
+$ session gotest ./internal/agentos TestShapeSourceUndoApprovedProposals
+PASS TestShapeSourceUndoApprovedProposals
+```
+exit: 0
+
+### S-42
+`undo` refuses when later commits sit on `local` above the last approved source proposal, naming those commits.
+```console
+$ session gotest ./internal/agentos TestShapeSourceUndoRefusesLaterCommitsOnTop
+PASS TestShapeSourceUndoRefusesLaterCommitsOnTop
+```
+exit: 0
+
+### S-43
+With a source proposal open, `undo` closes that open proposal as before and leaves `local` at the approved state.
+```console
+$ session gotest ./internal/agentos TestShapeSourceUndoClosesOpenProposalFirst
+PASS TestShapeSourceUndoClosesOpenProposalFirst
+```
+exit: 0
+
+### S-44
+With neither an open nor an approved source proposal on `local`, `undo` refuses and names what to do.
+```console
+$ session gotest ./internal/agentos TestShapeSourceUndoNothingToUndoNamesFix
+PASS TestShapeSourceUndoNothingToUndoNamesFix
 ```
 exit: 0
