@@ -484,6 +484,7 @@ externals variant is a separate story.
 | verbs | `desktop` | works | Inspect and shape your Cloudbox desktop |
 | verbs | `dhnt` | works | usage: bashy dhnt COMMAND |
 | verbs | `director` | works | The seat director holds the live steward seat as the configured --iden |
+| verbs | `directory` | works | Publish and find member cards and apps |
 | verbs | `dks` | works | bashy dks  DKS cluster client (stock build; the VM provisioner is not  |
 | verbs | `docker` | not usable offline | engine / remote-by-design (by design): bashy docker: adapter optional/ |
 | verbs | `doctl` | not usable offline | engine / remote-by-design (by design): bashy doctl: adapter optional/d |
@@ -629,11 +630,12 @@ externals variant is a separate story.
 | verbs | `tokens` | works | tokens (qiangli/coreutils) <ver> |
 | verbs | `tool` | works | bashy, GNU Bash <ver> compatible, version <ver>(1)-bashy-<ver> (<sha>) |
 | verbs | `tools` | works | bashy, GNU Bash <ver> compatible, version <ver>(1)-bashy-<ver> (<sha>) |
-| verbs | `transcribe` | works | Usage: bashy transcribe [options] <file-or-url> |
+| verbs | `transcribe` | works | Usage: bashy transcribe FILE [--json]   (local voice provider) |
 | verbs | `transpile` | works | Transpile Bash# or Go source into Go. |
 | verbs | `twilio` | optional (L3) | built on demand; not in the offline core (command-tiers.yaml) |
 | verbs | `ui` | works | Render a bashy tool or script for a person. |
 | verbs | `upgrade` | works | bashy self fetches and caches a released bashy binary using the same |
+| verbs | `upkeep` | works | Inspect and run managed upgrades. |
 | verbs | `uv` | not usable offline | engine / remote-by-design (by design): bashy uv: adapter toolchain/uv  |
 | verbs | `valkey-cli` | optional (L3) | built on demand; not in the offline core (command-tiers.yaml) |
 | verbs | `verify` | works | selftest runs bashy's formal test batteries. The four suites are a pre |
