@@ -49,6 +49,11 @@ business. Nothing here tells it how to order the work, which agents or
 tools to use, what to test along the way or whether to review; nothing is
 checked on the way but the delivery. It has met the contract when the
 delivery arrives by the hard stop and the owner's side accepts it.
+Accepted means the delivery follows through on the whole of the sprint's
+spec: every story does what its spec says, and its tests and the checks
+of the contracts it touches are green when the owner runs them. The spec
+and those tests are fixed in the terms before the work starts, so the
+contractor knows from the first day what accepted will mean.
 
 One contractor per story inside a
 shared sprint is not offered: it puts the ordering and the conflicts on
