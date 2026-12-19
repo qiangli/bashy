@@ -61,6 +61,15 @@ submission without them goes back unreviewed. The owner still runs them
 again before judging; a result from the contractor's machine is
 information, not evidence.
 
+Paid work is always judged by the owner's side. The owner's supervisor
+reviews every story of a paid sprint and records its acceptance, whatever
+the story is about: the doer is another party and acceptance releases
+money, so tests and assertions inform that judgment and never replace it.
+How deep the review goes follows the risk. For a story the assertions
+cover, the supervisor runs the checks again on the owner's side and reads
+the result. For a story that touches governance, security or data
+privacy, it also reads the deciding code.
+
 A-01 already refuses a second bid on a sprint. Two rules above are not
 yet true of the product and carry no assertion:
 
