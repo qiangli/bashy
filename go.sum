@@ -1111,6 +1111,8 @@ github.com/qiangli/yoke v0.0.0-20261219155110-f9cd47f363f4 h1:7f44EOb/gqPSxkDxZ6
 github.com/qiangli/yoke v0.0.0-20261219155110-f9cd47f363f4/go.mod h1:BucL4UjgezXR8T+WwkX0xnOnLl+4VL8ppSouEOSvZ68=
 github.com/qiangli/yoke v0.0.0-20261219161316-1819267f3ddf h1:ZtOk2/+hu0jdyXnOCYLK+8H5q2pdA6u6yE+sXR1UadM=
 github.com/qiangli/yoke v0.0.0-20261219161316-1819267f3ddf/go.mod h1:BucL4UjgezXR8T+WwkX0xnOnLl+4VL8ppSouEOSvZ68=
+github.com/qiangli/yoke v0.0.0-20261219163428-04f623a1a309 h1:gLAsqR40RTfOar9IBhiTjadGNafExUhbR9/i7T97XB8=
+github.com/qiangli/yoke v0.0.0-20261219163428-04f623a1a309/go.mod h1:BucL4UjgezXR8T+WwkX0xnOnLl+4VL8ppSouEOSvZ68=
 github.com/qiangli/yoke/external/go-billy v0.0.0-20261219152039-67e5f6f6c73b h1:4jNDFrWhcR6Z7eC76KvVpwao3YG0VBOXaQtiXnjUMdQ=
 github.com/qiangli/yoke/external/go-billy v0.0.0-20261219152039-67e5f6f6c73b/go.mod h1:Q0Q5T6VFoIzC2QCjcH2DnKhvD6lvneoJKxG0TYasq8E=
 github.com/qiangli/yoke/external/multierror v0.0.0-20261219152039-67e5f6f6c73b h1:TE00ere0OjjBOxIHhdg8J7jr5nAIRYGW/PbSINs7uOQ=
