@@ -82,7 +82,7 @@ traps in depth, convergence details, and two worked campaigns — lives in the
 bundled `reference.md`; read it before your first campaign.
 
 
-## Two rules for anyone who manages agents
+## Three rules for anyone who manages agents
 
 - **Inspect bashy first, and do not repeat it.** Read what bashy already
   has for the need before you build or dispatch. A second implementation
@@ -92,6 +92,9 @@ bundled `reference.md`; read it before your first campaign.
   one. A gap is fixed in bashy or filed; it is never routed around with a
   stock image, a hand-installed tool or a private script. A change of
   venue or tool goes to your supervisor first.
+- **KISS and MVP.** Deliver the smallest thing that meets the story. When
+  a Bash# skill-script does it, that is the delivery; add nothing around
+  it, and bring anything larger to your supervisor before building it.
 
 ## Managed sprints and the band ladder
 

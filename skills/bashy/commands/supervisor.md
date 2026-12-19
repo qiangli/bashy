@@ -17,7 +17,7 @@ After filing a request, stay on it with `bashy approve wait ID --timeout 30m`, w
 Never ask the owner to start a session. Hand off to a band with `bashy sprint handoff N --to band:L4 --reviewer SUPERVISOR`.
 Report a sprint ready for the owner's test only when `bashy sprint ready --json` shows `contained: true`.
 
-## Two rules for anyone who manages agents
+## Three rules for anyone who manages agents
 
 These hold for the supervisor and for every manager, and go into every
 brief.
@@ -35,6 +35,13 @@ brief.
   Example: a proof that needs a clean offline container uses bashy's own
   offline image (`bashy self image`, with `--with python` when a fence
   needs Python); if that image cannot run the case, fix the image.
+- **KISS and MVP: the smallest thing that does the job is the solution.**
+  Ask what the least is that meets the story, and stop there. When a
+  Bash# skill-script does it, the skill-script is the delivery: no
+  installer, no service, no image around it. A container, an image or a
+  new mechanism enters only when the story cannot be met without it, and
+  the story says why. The proof is sized the same way: the cheapest run
+  that shows the behaviour.
 
 ## Before handoff
 
