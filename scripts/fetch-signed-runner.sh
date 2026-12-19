@@ -139,6 +139,7 @@ resolve_cosign() {
     [ "$got" = "$want" ] || rm -f "$bin"
   fi
   if [ ! -f "$bin" ]; then
+    [ "${BASHY_OFFLINE:-0}" != 1 ] || die "missing or invalid offline cosign"
     name=cosign-${host_os}-${host_arch}
     if [ "$host_os" = "windows" ]; then name="${name}.exe"; fi
     gh_release_get sigstore/cosign "$ver" "$name" "$bin" \
@@ -218,6 +219,7 @@ fetch() { # $1 = filename
   if [ -f "$cache_dir/${RUNNER_TAG}-$1" ]; then
     cp "$cache_dir/${RUNNER_TAG}-$1" "$stage/$1" || die "cannot stage cached $1"
   else
+    [ "${BASHY_OFFLINE:-0}" != 1 ] || die "missing offline runner: $1"
     if [ -n "${RUNNER_BASE_URL:-}" ]; then
       http_get "${base_url}/$1" "$stage/$1" || die "download failed: $1 (check RUNNER_BASE_URL and network access)"
     else

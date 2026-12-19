@@ -28,7 +28,14 @@ failed lane and blocks the stage.
    `wsl -d <distro> -u root --`. The remote shell needs `bashy` on PATH and
    the locked image. The target prints its fresh source root, derives sibling
    commits from the candidate's go.mod, preloads the image, verifies modules
-   before and after dist, and collects the receipt. Retain that root for review.
+   before and after dist, and collects the receipt. The networked preload writes
+   `dist-closure/manifest.json` beside the checkouts, recording SHA-256 digests
+   for nFPM, govulncheck, the dated vulnerability database and upstream index,
+   pinned cosign and signed runner assets. From preflight through receipt each
+   image runs with `--network=none` and `GOPROXY=off`. The receipt uses the
+   verified local database. An upstream observation older than a day cannot
+   extend the ordinary seven-day database freshness check. Retain the root for
+   review. If preload is incomplete, restart with a fresh root.
 2. **Publish** with `bashy dag release-publish`. Copy the reviewed `dist`
    directory and `receipt/evidence.json` to the manager and set `DIST` and
    `RECEIPT` to their paths. Set `NOTES` to the reviewed notes with the signing

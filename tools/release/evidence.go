@@ -98,6 +98,10 @@ func vulnDBIndex() string {
 // database upstream serves right now, or nil when it cannot be fetched (the
 // seven-day rule then applies alone).
 func upstreamDatabaseModified() *time.Time {
+	if os.Getenv("BASHY_OFFLINE") == "1" {
+		// A stored upstream observation is useful only within this release run.
+		return snapshotObservation(closureRoot, time.Now())
+	}
 	client := &http.Client{Timeout: 20 * time.Second}
 	resp, err := client.Get(vulnDBIndex())
 	if err != nil {

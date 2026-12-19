@@ -12,6 +12,20 @@ export GOWORK=off
 # bashy alone: fetch, jq and git are bashy's own (Sprint 227: no curl, no python3).
 bashy_bin=${BASHY:-bashy}
 command -v "$bashy_bin" >/dev/null || { echo "resolve-pinned-siblings: bashy is required (set BASHY to the bashy executable)" >&2; exit 1; }
+# release-dist staged full checkouts before sealing the image. Match their
+# clean HEADs to both the candidate manifest and the go.mod pseudo-versions.
+if [[ ${BASHY_OFFLINE:-0} == 1 ]]; then
+  for role in outpost yoke; do
+    version=$(go list -mod=readonly -m -f '{{.Version}}' "github.com/qiangli/$role")
+    rev=${version##*-}
+    sha=$("$bashy_bin" git -C "../$role" rev-parse HEAD)
+    expected=$("$bashy_bin" jq -r ".sources.$role.commit" /work/dist-inputs.json)
+    dirty=$("$bashy_bin" git -C "../$role" status --porcelain)
+    [[ $rev =~ ^[0-9a-f]{12}$ && $sha == "$rev"* && $sha == "$expected" && -z $dirty ]] ||
+      { echo "offline sibling differs from pin: $role" >&2; exit 1; }
+  done
+  exit 0
+fi
 info() { GOPROXY=direct GOFLAGS=-mod=mod go mod download -json "$1"; }
 # field KEY...: the nested JSON string at KEY.KEY..., or empty.
 field() { local path="" k; for k in "$@"; do path="$path.$k"; done; "$bashy_bin" jq -r "$path // \"\""; }

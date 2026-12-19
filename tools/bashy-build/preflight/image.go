@@ -369,6 +369,7 @@ func (c config) distProbes(r *report, sources []sourcePin) []probe {
 		r.fail("dist nFPM pin missing from %s/dist.go", releaseTool)
 	} else {
 		result = append(result, probe{label: "cached nFPM", body: `nfpm="${GOCACHE%/*}/dist-tools/nfpm"
+if test -d /work/dist-closure; then nfpm=/work/dist-closure/nfpm; fi
 test -x "$nfpm"
 /usr/local/go/bin/go version -m "$nfpm"`, inspect: func(out string) {
 			if !strings.Contains(out, "github.com/goreleaser/nfpm/v2\t"+string(pin[1])+"\t") {

@@ -22,6 +22,7 @@ import (
 const usage = `usage: release COMMAND [ARGS...]
 
 commands:
+  closure           preload or verify release tools and database
   dist              build/package the local release candidate (was scripts/dist.py)
   evidence          collect or verify the local security receipt (was scripts/local-release-evidence.py)
   windows-qa-binary write bashy.exe from a candidate ZIP to stdout for native QA
@@ -46,6 +47,11 @@ func run(args []string) int {
 	case "evidence-note", "push-atomic":
 		if err := releaseRefs(args); err != nil {
 			return fail(args[0], err)
+		}
+		return 0
+	case "closure":
+		if err := distClosure(args[1:]); err != nil {
+			return fail("closure", err)
 		}
 		return 0
 	case "dist":

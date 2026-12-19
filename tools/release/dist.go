@@ -828,7 +828,12 @@ func (d *Dist) Prepare() error {
 		return err
 	}
 	d.nfpm = filepath.Join(filepath.Dir(filepath.Clean(gocache)), "dist-tools", "nfpm")
-	if !exists(d.nfpm) {
+	if d.env["BASHY_OFFLINE"] == "1" {
+		if _, err := verifyClosure(closureRoot); err != nil {
+			return err
+		}
+		d.nfpm = closureRoot + "/nfpm"
+	} else if !exists(d.nfpm) {
 		if err := os.MkdirAll(filepath.Dir(d.nfpm), 0o777); err != nil {
 			return err
 		}
@@ -856,10 +861,17 @@ func (d *Dist) prepareModuleCache() error {
 	return nil
 }
 
+func (d *Dist) runnerCache() string {
+	if d.env["BASHY_OFFLINE"] == "1" {
+		return closureRoot + "/signed-runner"
+	}
+	return filepath.Join(filepath.Dir(d.work), "signed-runner")
+}
+
 // Warm the verifier and asset cache without staging into any source tree.
 func (d *Dist) warmRunnerCache() error {
 	return d.Run("signed-runner-cache", []string{bashyExe(), "scripts/fetch-signed-runner.sh", "linux", "amd64"},
-		d.sources["bashy"], d.env.with("SIGNED_RUNNER_CACHE", filepath.Join(filepath.Dir(d.work), "signed-runner"),
+		d.sources["bashy"], d.env.with("SIGNED_RUNNER_CACHE", d.runnerCache(),
 			"YOKE_DIR", d.sources["yoke"], "SIGNED_RUNNER_CACHE_ONLY", "1"))
 }
 
@@ -870,7 +882,7 @@ func (d *Dist) targetModuleEnv(workspace, goos, arch string) (environ, error) {
 		return nil, err
 	}
 	return d.env.with("GOOS", goos, "GOARCH", arch, "GOMODCACHE", moduleCache,
-		"SIGNED_RUNNER_CACHE", filepath.Join(filepath.Dir(d.work), "signed-runner"),
+		"SIGNED_RUNNER_CACHE", d.runnerCache(),
 		"YOKE_DIR", privateYoke, "SIGNED_RUNNER_CACHE_ONLY", "0"), nil
 }
 

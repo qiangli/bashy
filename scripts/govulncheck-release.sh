@@ -28,7 +28,20 @@ command -v "$bashy_bin" >/dev/null || { echo "govulncheck-release: bashy is requ
 mkdir -p "$out"
 bin=$(mktemp -d)
 trap 'rm -rf "$bin"' EXIT
-GOBIN=$bin go install "golang.org/x/vuln/cmd/govulncheck@$version"
+scanner=$bin/govulncheck
+db_args=()
+if [[ ${BASHY_OFFLINE:-0} == 1 ]]; then
+  inputs=${root%/*}
+  scanner="$inputs/dist-closure/govulncheck"
+  [[ -x $scanner && -s "$inputs/vulndb/index/db.json" ]] || { echo 'missing offline scanner or database' >&2; exit 1; }
+  go version -m "$scanner" | awk -v v="$version" -v tool="$have" '
+    NR == 1 && $NF == tool { correct = 1 }
+    $1 == "mod" && $2 == "golang.org/x/vuln" && $3 == v { pinned = 1 }
+    END { exit !(correct && pinned) }' || { echo 'incorrect offline scanner version' >&2; exit 1; }
+  db_args=(-db "file://$inputs/vulndb")
+else
+  GOBIN=$bin go install "golang.org/x/vuln/cmd/govulncheck@$version"
+fi
 echo "govulncheck $version built with $have"
 
 (($#)) || set -- . ../outpost ../yoke
@@ -36,6 +49,7 @@ status=0
 blocked=0
 for dir in "$@"; do
   if [[ -f $dir/.gitmodules && ( ! -f $dir/external/ollama/src/go.mod || ! -f $dir/external/podman/src/go.mod ) ]]; then
+    [[ ${BASHY_OFFLINE:-0} != 1 ]] || { echo "missing offline submodules under $dir" >&2; exit 1; }
     "$bashy_bin" git -C "$dir" submodule update --init external/ollama/src external/podman/src </dev/null
   fi
   mod=$(cd "$dir" && go list -m)
@@ -55,7 +69,7 @@ for dir in "$@"; do
   tag_args=(-tags "containers_image_openpgp${tags:+,$tags}")
   # govulncheck exits 3 when it finds anything; the verdict is rendered below.
   scan_status=0
-  (cd "$dir" && CGO_ENABLED=0 "$bin/govulncheck" -format json ${tag_args[@]+"${tag_args[@]}"} "$target") >"$report" || scan_status=$?
+  (cd "$dir" && CGO_ENABLED=0 "$scanner" ${db_args[@]+"${db_args[@]}"} -format json ${tag_args[@]+"${tag_args[@]}"} "$target") >"$report" || scan_status=$?
   # Exit 3 carries findings; every other nonzero exit is a scanner failure,
   # even when it emitted a config header before failing to load packages.
   if ((scan_status != 0 && scan_status != 3)); then

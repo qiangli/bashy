@@ -2919,13 +2919,15 @@ printf '}}\n' >> dist-inputs.json
 "$self" git -C yoke submodule update --init external/ollama/src external/podman/src
 cd bashy
 image() { "$self" dag image-run "RUN_SRC=$root" "RUN_CMD=$1"; }
-image 'set -e; for m in bashy bashy/tools/release bash outpost yoke; do (cd /work/$m && GOWORK=off go mod download); done'
-image 'cd /work/bashy && mkdir -p bin && CGO_ENABLED=0 go build -buildvcs=false -o bin/bashy-build-preflight ./tools/bashy-build/preflight'
-verify='set -e; for m in bashy bashy/tools/release bash outpost yoke; do (cd /work/$m && GOWORK=off go mod verify); done'
+image 'set -e; for m in bashy bashy/tools/release bashy/tools/licensegate bashy/tools/releaseeligibility bash outpost yoke yoke/external/otel; do (cd /work/$m && GOWORK=off go mod download); done'
+image 'cd /work/bashy && /bashy scripts/go-tool.sh release closure preload'
+export BASHY_BUILD_OFFLINE=1 BASHY_BUILD_CACHE_REQUIRED=1
+image 'cd /work/bashy && /bashy scripts/go-tool.sh release closure verify && mkdir -p bin && CGO_ENABLED=0 go build -buildvcs=false -o bin/bashy-build-preflight ./tools/bashy-build/preflight'
+verify='set -e; for m in bashy bashy/tools/release bashy/tools/licensegate bashy/tools/releaseeligibility bash outpost yoke yoke/external/otel; do (cd /work/$m && GOWORK=off go mod verify); done'
 image "$verify"
 "$self" dag dist "DIST_SOURCE_ROOT=$root"
 image "$verify"
-image 'cd /work/bashy && test -s /work/dist/release-assets.json && LOCAL_DIST_MANIFEST=/work/dist/release-assets.json LOCAL_RELEASE_GATE_OUT=/work/receipt /bashy dag receipt'
+image 'cd /work/bashy && test -s /work/dist/release-assets.json && /bashy scripts/go-tool.sh release closure receipt && LOCAL_DIST_MANIFEST=/work/dist/release-assets.json LOCAL_RELEASE_GATE_OUT=/work/receipt /bashy dag receipt'
 echo "Review $root/dist and $root/receipt/evidence.json"
 GATE
 ```

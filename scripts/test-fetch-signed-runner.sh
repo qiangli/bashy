@@ -94,6 +94,21 @@ else
   bad "happy path failed: $(cat "$t/c1.log")"
 fi
 
+# A sealed image must use the verified cache even if a download source
+# would work. A cache miss fails before consulting that source.
+if (export BASHY_OFFLINE=1; run_fetch "$t/c1" darwin arm64) >"$t/replay.log" 2>&1; then
+  ok "offline cache replay"
+else
+  bad "offline replay failed: $(cat "$t/replay.log")"
+fi
+if (export BASHY_OFFLINE=1; run_fetch "$t/empty" darwin arm64) >"$t/miss.log" 2>&1; then
+  bad "offline cache miss used download source"
+elif grep -q 'missing offline runner:' "$t/miss.log"; then
+  ok "offline cache miss"
+else
+  bad "unexpected offline error: $(cat "$t/miss.log")"
+fi
+
 # GoReleaser's bashy build hook runs for every linux/windows arch pair.
 # Run that same command with fixture assets and a stub verifier for each one.
 tm=$(mktemp -d "${TMPDIR:-/tmp}/fr-test.XXXXXX")

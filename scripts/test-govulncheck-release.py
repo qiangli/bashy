@@ -8,6 +8,24 @@ import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 
+def fixture_dispatch(work):
+    """Keep fake Go out of Bashy's adapter build and route Git to the fixture."""
+    wrapper = work / 'dispatch'
+    wrapper.write_text("""#!/bin/sh
+set -eu
+if [ "$1" = git ]; then
+    test -x "$FAKE_GIT"
+    shift
+    exec "$FAKE_GIT" "$@"
+fi
+PATH=${PATH#*:}
+export PATH
+exec "$REAL_BASHY" "$@"
+""")
+    wrapper.chmod(0o755)
+    return dict(BASHY=str(wrapper), REAL_BASHY=os.environ.get("BASHY", "bashy"),
+                FAKE_GIT=str(work / "git"))
+
 class ScannerStatusTests(unittest.TestCase):
     def run_scanner(self, code, finding='', **extra):
         with tempfile.TemporaryDirectory() as work:
@@ -35,13 +53,54 @@ esac
             go.chmod(0o755)
             env = dict(os.environ, PATH=str(work) + os.pathsep + os.environ['PATH'],
                        FAKE_SCANNER=str(fake), FAKE_TOOLCHAIN=toolchain, FAKE_EXIT=str(code), FAKE_FINDING=finding,
-                       GOVULNCHECK_OUT=str(work / 'reports'))
+                       GOVULNCHECK_OUT=str(work / 'reports'), **fixture_dispatch(work))
             for key in ('RELEASE_VULN_OVERRIDE', 'RELEASE_VULN_OVERRIDE_BY'):
                 env.pop(key, None)
             env.update(extra)
             result = subprocess.run(['/bin/bash', str(ROOT / 'scripts/govulncheck-release.sh'), str(work)], env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
             result.override_exists = (work / 'vuln-override.json').exists()
             return result
+
+    def test_sealed_scan_requires_local_database_and_never_installs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            work = pathlib.Path(tmp).resolve()
+            repo = work / "bashy-src"
+            (repo / "scripts").mkdir(parents=True)
+            script = repo / "scripts/govulncheck-release.sh"
+            script.write_bytes((ROOT / "scripts/govulncheck-release.sh").read_bytes())
+            (repo / "go.mod").write_text("toolchain go1.27.5\n")
+            scanner = work / "dist-closure/govulncheck"
+            scanner.parent.mkdir()
+            scanner.write_text("""#!/bin/sh
+set -eu
+test "$1" = -db && test "$2" = "file://$EXPECTED_DB" || exit 2
+echo '{"config":{"protocol_version":"v1.0.0"}}'
+""")
+            scanner.chmod(0o755)
+            go = work / "go"
+            go.write_text("""#!/bin/sh
+case "$1" in
+  env) echo go1.27.5 ;;
+  version) echo "$3: go1.27.5"; echo 'mod golang.org/x/vuln v1.9.0' ;;
+  list) echo github.com/qiangli/outpost ;;
+  *) exit 2 ;;
+esac
+""")
+            go.chmod(0o755)
+            env = dict(os.environ, PATH=str(work)+os.pathsep+os.environ["PATH"],
+                       BASHY_OFFLINE="1", EXPECTED_DB=str(work/"vulndb"),
+                       **fixture_dispatch(work))
+            def scan():
+                return subprocess.run(["/bin/bash", str(script), "."], env=env,
+                                      capture_output=True, text=True)
+            missing = scan()
+            self.assertNotEqual(missing.returncode, 0)
+            self.assertIn("missing offline scanner or database", missing.stderr)
+            index = work / "vulndb/index/db.json"
+            index.parent.mkdir(parents=True)
+            index.write_text("{}")
+            result = scan()
+            self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_clean_scan_passes(self):
         result = self.run_scanner(0)
@@ -83,7 +142,7 @@ esac
             git_bin.chmod(0o755)
             env = dict(os.environ, PATH=str(work) + os.pathsep + os.environ['PATH'],
                        FAKE_SCANNER=str(fake), FAKE_TOOLCHAIN=toolchain, FAKE_GIT_LOG=str(git_log),
-                       GOVULNCHECK_OUT=str(work / 'reports'))
+                       GOVULNCHECK_OUT=str(work / 'reports'), **fixture_dispatch(work))
             for key in ('RELEASE_VULN_OVERRIDE', 'RELEASE_VULN_OVERRIDE_BY'):
                 env.pop(key, None)
             first = subprocess.run(['/bin/bash', str(ROOT / 'scripts/govulncheck-release.sh'), str(work)], env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
