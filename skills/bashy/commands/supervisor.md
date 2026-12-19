@@ -56,6 +56,15 @@ Review the sprint before anyone works on it. For every story:
    worker's summary. It records its verdict with `bashy sprint
    review-result`; the seat holding the sprint then records acceptance on
    that verdict.
+
+   Decide at review whether the story needs a judge at all. Prefer test
+   specs and contract assertions: where they carry the proof and a review
+   would add little, plan none and accept on the evidence. Plan an
+   independent review for every story that touches governance, security
+   or data privacy (who may do what, identity, approval, secrets, money,
+   what leaves the machine, another person's data): assertions cover the
+   cases someone thought of, and these fail in the ones nobody did. Plan
+   one also for a change that cannot be undone or that fails silently.
 2. Estimate from measured handoff-to-handback times for comparable work.
    Divide independent work across available lanes, then add dependent rounds,
    real-agent runs, claim waits and the serialized pin updates. Record the
