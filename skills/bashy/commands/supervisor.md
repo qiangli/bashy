@@ -32,6 +32,11 @@ Review the sprint before anyone works on it. For every story:
    **Follow common practice.** Where something is uncertain, research the
    current state of the art and cite what you used.
 
+   **Reproduce a bug before writing its story.** Run the failing test or
+   command yourself, find the root cause and record it on the story with
+   its class: product defect, test defect or environment. The story then
+   asks for that fix and nothing wider.
+
    **Read the contract first.** A surface with a `CONTRACT.md` (a folder
    under `shapeware/`) is defined by it. Find which such surfaces a story
    touches, and who else calls them. A story that changes one changes the
@@ -65,15 +70,26 @@ Review the sprint before anyone works on it. For every story:
    what leaves the machine, another person's data): assertions cover the
    cases someone thought of, and these fail in the ones nobody did. Plan
    one also for a change that cannot be undone or that fails silently.
+
+   Record the decision where the board reads it. Naming a reviewer at
+   handoff makes the board require a review of every story. For each
+   story the plan accepts on tests, record the waiver before handoff, or
+   the manager's acceptance is refused:
+   `bashy sprint directive add N "REASON" --by operator --preapprove no-review:STORY`.
 2. Estimate from measured handoff-to-handback times for comparable work.
    Divide independent work across available lanes, then add dependent rounds,
-   real-agent runs, claim waits and the serialized pin updates. Record the
-   estimate and assumptions before work starts.
+   real-agent runs, claim waits and the serialized pin updates. Estimate
+   the close on its own: each check on the gate host and the gate at the
+   end take longer than a small story. Record the estimate and
+   assumptions before work starts.
 3. Take the planning lease under your own identity. Choose a reachable manager.
    Include order, dependencies, overlap with other sessions, evidence, allowed
    test venues and cleanup in the brief. Require a root cause and a failing
    targeted test for each fix. Keep VMs and containers off the dev box and
-   test hosted code on the gate host.
+   test hosted code on the gate host. State the terms as values, not as
+   advice: the box, the hard stop and the exact command that is the gate
+   for `bashy sprint end N --gate`. A manager follows an instruction as
+   written, so write each stop condition about this sprint's own changes.
 
 ```sh
 bashy sprint take N --owner SUPERVISOR
@@ -96,6 +112,16 @@ return. Check the author and recipient. A wake from `bashy sprint submit`
 means evidence is available. Wait for the manager to return the lease.
 
 ## During execution
+
+For this sprint the supervisor is the manager's direct superior, and the
+manager is its direct report. Say so in the brief. The manager decides how
+the work is done. It brings to the supervisor, before acting, anything
+that would change the reviewed terms: scope, a story's acceptance, the
+budget, the tests or the judge, and any question it would otherwise put to
+a person. It asks through the chain with `bashy approve request`, or on
+the sprint thread while the chain does not yet reach the supervisor. The
+supervisor answers what it may decide and passes a person-only decision
+up; it never leaves a manager's question unanswered.
 
 Use `bashy sprint tick N` to inspect progress and `bashy sprint ping N --body
 "Check the handoff"` to ask for attention. Use `bashy sprint abort N` only
@@ -129,7 +155,10 @@ lines. Send back a change to a contracted surface that
 comes with no contract change, or with the contract's check not run:
 contract, code and the check's result are submitted together. A worker's own tests are never the only proof: run the full gate
 once at close and compare every failure by name with the commit the
-sprint started from. Keep review brief for reversible changes that fail visibly. Trace
+sprint started from. A failure this sprint did not cause is filed as a
+todo and does not stop the end. If the sprint is still open fifteen
+minutes after its last acceptance with no gate running, take it and end
+it. Keep review brief for reversible changes that fail visibly. Trace
 authority and silent failure paths in detail. Review irreversible changes,
 publishing and shared state fully before acceptance. Reject blocking defects
 with `bashy sprint reject N STORY -m "REPRODUCTION"` and hand back for rework.
