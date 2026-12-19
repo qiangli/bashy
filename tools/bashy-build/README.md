@@ -261,3 +261,43 @@ releases are not rebuilt.
   `docs/release-failure-ledger.md`).
 - Gate scripts refuse to run without `BASHY_BUILD_IMAGE` (set by the image),
   except with an explicit, logged override for diagnosis.
+
+### Native Linux self-build (opt-in)
+
+This experiment only builds the static Linux amd64 Bashy artifact. The
+existing contained gate, distribution, and image smoke remain mandatory.
+Run it on a dedicated rootless Linux amd64 gate account with user namespaces,
+PID-only procfs, seccomp and close_range. Stage the trusted helper during
+preload using the pinned Go toolchain in the existing build environment.
+
+```sh
+CGO_ENABLED=0 GOOS=linux GOARCH=amd64 GOWORK=off go build -trimpath -o /out/native-build ./tools/bashy-build/native
+/out/native-build -measure-sdk /usr/local/go
+```
+
+Retain that digest with the trusted preload record. Supply the exact SDK
+tree and immutable expanded module cache, including releaseeligibility.
+Use a standalone, clean candidate checkout with its own Git metadata and
+a new output path on an executable filesystem outside the inputs. The
+staged runner and driver checkout must be trusted. Do not expose mutable
+shared checkouts, secrets or unrelated data as inputs. Use the gate's CPU,
+memory, process and disk quotas. The helper additionally polls a 10 GiB
+free-space floor and limits execution to 30 minutes.
+
+```sh
+bashy dag native-build NATIVE_RUNNER="$runner" NATIVE_SOURCE="$checkout" \
+  NATIVE_BASHY="$locked_bashy" NATIVE_GO="$sdk" NATIVE_GO_SHA256="$sdk_digest" \
+  NATIVE_MODULES="$modules" NATIVE_OUT="$output" COMMIT="$commit"
+```
+
+The runner creates fresh user, PID, network, mount, IPC, cgroup and UTS
+namespaces. It pivots into a new root with read-only input mounts, private
+scratch, PID-only procfs, null and urandom. It blocks privilege gain, sockets,
+nested namespaces and mount changes before executing Bashy. The only output
+published after success is the executable and its reported digest. A missing
+kernel capability fails the run. There is no fallback to a host build.
+
+Before adopting this lane, compare its artifact digest with the contained
+gate for the same commit, bootstrap, SDK and build ID. Also exercise denied
+network and input writes, missing modules, an interrupted build and child
+cleanup on that host. No substitution for the engine gate is automatic.

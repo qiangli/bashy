@@ -19,7 +19,7 @@ gocmd() {
 # Cache compiled tool binaries under bin/.tools/ keyed by Go toolchain + tool
 # source fingerprint so repeated invocations (e.g. releaseeligibility during
 # build-bashy-artifact.sh) avoid recompiling from scratch on every build.
-cache_dir=$root/bin/.tools
+cache_dir=${BASHY_TOOL_CACHE:-$root/bin/.tools}
 mkdir -p "$cache_dir"
 go_meta=$(gocmd env GOEXE GOOS GOARCH GOVERSION)
 goexe=$(printf '%s\n' "$go_meta" | sed -n '1p')

@@ -2642,6 +2642,24 @@ fi
 echo "built $out (AgentOS)"
 ```
 
+### native-build
+Opt-in Linux amd64 self-build for a dedicated unprivileged gate account.
+Run from a trusted driver checkout. Inputs are the pre-staged native runner,
+the pinned Bashy, a clean standalone checkout, its full commit, a verified Go
+SDK and trusted tree digest from preload, and an expanded Go module cache.
+Choose a new output path outside the input trees on a filesystem with room
+for the cold build. No engine fallback. See tools/bashy-build/README.md.
+Effects: exec, read, write
+
+```bsh
+set -eu
+"${NATIVE_RUNNER:?set the trusted absolute runner path}" \
+  -source "${NATIVE_SOURCE:?set the frozen checkout}" -commit "${COMMIT:?set the full SHA}" \
+  -bashy "${NATIVE_BASHY:?set the locked Bashy}" -go "${NATIVE_GO:?set the Go SDK}" \
+  -go-sha256 "${NATIVE_GO_SHA256:?set the trusted tree digest}" \
+  -modules "${NATIVE_MODULES:?set the preloaded module cache}" -out "${NATIVE_OUT:?set a fresh output path}"
+```
+
 ### build-bashy-scratch
 Build the lean, static linux Bashy profile used by Cloudbox and by the offline image (`bashy self image`).
 The stable amd64 artifact path is bin/scratch/bashy-linux-amd64; BASHY_SCRATCH_GOARCH=arm64
