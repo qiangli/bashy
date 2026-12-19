@@ -47,7 +47,8 @@ logged with the reason and starts nothing. Once a supervised sprint's
 hard stop has passed its budget is spent. No story joins a supervised
 sprint that is running: an explicit link is refused with the command that
 files it with no sprint, and a new todo that would have joined it by
-default is filed with no sprint and says why (A-56, Sprint 930).
+default is filed with no sprint and says why; a story already in the
+sprint may be linked to it again (A-56, Sprint 930).
 Assertions A-48 to A-55 state
 these rules (Sprint 929, added after the fact: the behaviour shipped with
 no assertion, which the surface's own rule forbids).
@@ -540,7 +541,7 @@ PASS TestReviewRuleIsNamedWhereAManagerIsHandedASprint
 exit: 0
 
 ### A-56
-No story joins a supervised sprint that is running. An explicit link is refused through todo add, todo edit and meet adopt, naming the command that files it with no sprint. The default link files the todo with no sprint and says why. An unsupervised sprint and a supervised backlog sprint still accept links, and a story can still be taken off.
+No story joins a supervised sprint that is running. An explicit link is refused through todo add, todo edit and meet adopt, naming the command that files it with no sprint. The default link files the todo with no sprint and says why. An unsupervised sprint and a supervised backlog sprint still accept links, and a story can still be taken off. A story already in the sprint may be linked to it again: it joins nothing.
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/weave TestNoStoryJoinsASupervisedRunningSprint
 PASS TestNoStoryJoinsASupervisedRunningSprint
