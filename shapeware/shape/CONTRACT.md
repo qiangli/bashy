@@ -7,7 +7,7 @@ Behavioural specification for the `shape` surface (`bashy shape` plus the site M
 - Run the assertions in order in a disposable work directory with one fresh HOME and TMPDIR per run. S-01 through S-13 use an unregistered name. S-16 copies `examples/fixture/` into HOME, commits the fixture with fixed Git metadata, and registers it with `bashy app add` through a local file URL to preserve the baseline revision. It also prepares a separate workspace with an edited greeting. The fixture has a read-only smoke check and needs neither a shaping agent nor a running console.
 - The lifecycle uses the synthetic principal `shape-tester`. For the scope commands the judge sets the local login and principal to `shape-owner`.
 - Commands with `--json` and a JSON block are compared structurally. `"..."` matches any value, and `"...": "..."` allows additional object keys. An object without that marker is closed. `{ID}` binds the candidate ID and `{KEY}` binds its revision for the rest of the run.
-- Plain text is checked where a console block gives it. The trailing `...` in refusal messages leaves the hint open. S-11 through S-13 assert exit codes only because the message can include the local HOME path.
+- Plain text is checked where a console block gives it. The trailing `...` in refusal messages leaves the hint open. S-11 through S-13 assert exit codes only because the message can include the local HOME path. `session gotest PKG NAME` runs one exact test in the pinned implementation with stand-in agents and fails on a missing or skipped test.
 
 ## Output rules
 
@@ -32,7 +32,7 @@ Behavioural specification for the `shape` surface (`bashy shape` plus the site M
 - `history` lists the selected principal's versions. `status` shows the active version and candidates; `show` inspects one candidate; `diff` shows its patch.
 - **Site MCP.** The mounted site MCP registers exactly the shaping tools `shape_wish`, `shape_pull`, `shape_push`, `shape_verify`, `shape_preview`, `shape_approve` and `shape_undo`. Verified members with `shape` scope can wish, verify and preview; a wish from a member without that scope becomes a request on the owner's queue without running an agent. Approve and undo remain owner-only. There is no MCP tool that restores a named version (KI-3). Account strangers and anonymous visitors cannot shape or file requests.
 - **Scope administration.** The local owner can persist a `shape` grant naming a circle. A separate `scope ls` reads the same grant (S-31, S-32).
-- **Source proposals (not yet asserted here).** `wish src/REPO REQUEST` builds in an isolated clone of the managed checkout's local branch and opens a local proposal; the live checkout is untouched until `approve`. The wish names the commit it builds on and the command that moves it. The proposal's title is the request's first line, its author is the shaping agent, and its recorded test is the repository gate followed by the story's own tests when `--test CMD` is given; `verify` and `approve` refuse a proposal whose recorded test failed. `--test` on an app is refused with the source form named. This launcher cannot cite a Go test, so these are proven by `TestGatewayShapeSourceProposal` and `TestShapeSourceWishTitleAuthorTestsAndBase` in `./internal/agentos` and carry no S-number yet.
+- **Source proposals.** `wish src/REPO REQUEST` builds in an isolated clone of the managed checkout's local branch and opens a local proposal; the live checkout is untouched until `approve` (S-34). The wish names the commit it builds on and the command that moves it (S-35). The proposal's title is the request's first line, its author is the shaping agent (S-36), and its recorded test is the repository gate followed by the story's own tests when `--test CMD` is given (S-37); `verify` and `approve` refuse a proposal whose recorded test failed (S-38). `approve` merges the proposal into the checkout's `local` branch and leaves `pristine` unchanged (S-39). `--test` on an app is refused with the source form named (S-40).
 - **Group shaping evidence.** The group loop above (member wish, owner approval, a second candidate from an old base refused naming both revisions, pull/edit/push with replay refusal) is proven only in a sandbox with a stub agent and synthetic accounts (KI-1). App data across a change and a restore is not asserted anywhere in this contract (KI-2).
 
 ### S-01
@@ -309,5 +309,61 @@ exit: 0
 The imported revision bound in S-18 differs from the baseline that stayed active in S-17 and S-23.
 ```console
 $ bashy -c 'test "$1" != "$2"' _ "{KEY}" 03c495fdc3fa4ace92ec9f3602c1a6fa7685829d
+```
+exit: 0
+
+### S-34
+A source wish builds in an isolated clone and leaves the live checkout untouched.
+```console
+$ session gotest ./internal/agentos TestShapeSourceWishBuildsInIsolation
+PASS TestShapeSourceWishBuildsInIsolation
+```
+exit: 0
+
+### S-35
+A source wish names the base commit it builds on and the upgrade command that moves it.
+```console
+$ session gotest ./internal/agentos TestShapeSourceWishNamesBase
+PASS TestShapeSourceWishNamesBase
+```
+exit: 0
+
+### S-36
+A source proposal takes its title from the request's first line and records the shaping agent as author.
+```console
+$ session gotest ./internal/agentos TestShapeSourceWishTitleAndAuthor
+PASS TestShapeSourceWishTitleAndAuthor
+```
+exit: 0
+
+### S-37
+A source wish with `--test` runs and records the story's tests after the repository gate.
+```console
+$ session gotest ./internal/agentos TestShapeSourceWishRecordsStoryTestsAfterGate
+PASS TestShapeSourceWishRecordsStoryTestsAfterGate
+```
+exit: 0
+
+### S-38
+Both `verify` and `approve` refuse a source proposal whose recorded test failed.
+```console
+$ session gotest ./internal/agentos TestShapeSourceVerifyAndApproveRefuseFailedTest
+PASS TestShapeSourceVerifyAndApproveRefuseFailedTest
+```
+exit: 0
+
+### S-39
+Approving a source proposal merges into the checkout's `local` branch only and leaves `pristine` unchanged.
+```console
+$ session gotest ./internal/agentos TestShapeSourceApproveMergesIntoLocalOnly
+PASS TestShapeSourceApproveMergesIntoLocalOnly
+```
+exit: 0
+
+### S-40
+Passing `--test` on an app target is refused with the source proposal command named.
+```console
+$ session gotest ./internal/agentos TestShapeSourceRefusesTestFlagOnApp
+PASS TestShapeSourceRefusesTestFlagOnApp
 ```
 exit: 0

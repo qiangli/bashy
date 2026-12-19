@@ -203,9 +203,17 @@ func TestGatewayShapeSourceProposal(t *testing.T) {
 	}
 }
 
-// A source wish records a short title, the agent that wrote it and the
-// story's own tests, and says which commit it was built on.
-func TestShapeSourceWishTitleAuthorTestsAndBase(t *testing.T) {
+type shapeSourceFixture struct {
+	home   string
+	dir    string
+	base   string
+	notice *bytes.Buffer
+	run    func(args ...string) (src.PR, error)
+	runRaw func(args ...string) ([]byte, error)
+}
+
+func newShapeSourceFixture(t *testing.T) shapeSourceFixture {
+	t.Helper()
 	if runtime.GOOS == "windows" {
 		t.Skip("fixture uses POSIX shell gates")
 	}
@@ -224,22 +232,65 @@ func TestShapeSourceWishTitleAuthorTestsAndBase(t *testing.T) {
 	oldNotice := shapeSourceNotice
 	shapeSourceNotice = &notice
 	t.Cleanup(func() { shapeSourceNotice = oldNotice })
-	_, base := seedShapeYoke(t, home)
+	dir, base := seedShapeYoke(t, home)
 
-	run := func(args ...string) (src.PR, error) {
+	runRaw := func(args ...string) ([]byte, error) {
 		var out bytes.Buffer
 		cmd := bashyShapeCmd()
 		cmd.SetOut(&out)
 		cmd.SetErr(&out)
 		cmd.SetArgs(append(args, "--json"))
+		err := cmd.ExecuteContext(ctx)
+		return out.Bytes(), err
+	}
+	run := func(args ...string) (src.PR, error) {
+		raw, err := runRaw(args...)
 		var pr src.PR
-		if err := cmd.ExecuteContext(ctx); err != nil {
+		if err != nil {
 			return pr, err
 		}
-		return pr, json.Unmarshal(out.Bytes(), &pr)
+		return pr, json.Unmarshal(raw, &pr)
 	}
+	return shapeSourceFixture{home: home, dir: dir, base: base, notice: &notice, run: run, runRaw: runRaw}
+}
+
+func TestShapeSourceWishBuildsInIsolation(t *testing.T) {
+	f := newShapeSourceFixture(t)
+	pr, err := f.run("wish", "src/yoke", "Add a greeting")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pr.State != src.PRStateOpen || pr.HeadSHA == "" || pr.HeadSHA == f.base {
+		t.Fatalf("proposal = %+v (base %s)", pr, f.base)
+	}
+	if head, err := ygit.ResolveCommit(f.dir, pr.Head); err != nil || head != pr.HeadSHA {
+		t.Fatalf("topic branch %s = %s, %v; want %s", pr.Head, head, err, pr.HeadSHA)
+	}
+	if live, err := ygit.ResolveCommit(f.dir, "HEAD"); err != nil || live != f.base {
+		t.Fatalf("live HEAD changed before approval: %s, %v; want %s", live, err, f.base)
+	}
+	if local, err := ygit.ResolveCommit(f.dir, "local"); err != nil || local != f.base {
+		t.Fatalf("local branch changed before approval: %s, %v; want %s", local, err, f.base)
+	}
+	if _, err := os.Stat(filepath.Join(f.dir, "public", "index.html")); !os.IsNotExist(err) {
+		t.Fatalf("live working tree modified before approval: err=%v", err)
+	}
+}
+
+func TestShapeSourceWishNamesBase(t *testing.T) {
+	f := newShapeSourceFixture(t)
+	if _, err := f.run("wish", "src/yoke", "Add a greeting"); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.notice.String(); !strings.Contains(got, f.base[:12]) || !strings.Contains(got, "bashy src upgrade yoke COMMIT") {
+		t.Fatalf("base notice = %q; want %s and upgrade command", got, f.base[:12])
+	}
+}
+
+func TestShapeSourceWishTitleAndAuthor(t *testing.T) {
+	f := newShapeSourceFixture(t)
 	long := "Add a greeting " + strings.Repeat("and more ", 30)
-	pr, err := run("wish", "src/yoke", long+"\nSecond line with the detail.", "--test", "echo story-test-ran")
+	pr, err := f.run("wish", "src/yoke", long+"\nSecond line with the detail.")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -247,22 +298,70 @@ func TestShapeSourceWishTitleAuthorTestsAndBase(t *testing.T) {
 		t.Fatalf("title = %q", pr.Title)
 	}
 	if pr.Author != "fake:worker" {
-		t.Fatalf("author = %q", pr.Author)
+		t.Fatalf("author = %q; want fake:worker", pr.Author)
 	}
-	if pr.TestResult != "pass" || !strings.Contains(pr.TestOutput, "fixture-gate-ran") || !strings.Contains(pr.TestOutput, "story-test-ran") {
+}
+
+func TestShapeSourceWishRecordsStoryTestsAfterGate(t *testing.T) {
+	f := newShapeSourceFixture(t)
+	pr, err := f.run("wish", "src/yoke", "Add a greeting", "--test", "echo story-test-ran")
+	if err != nil {
+		t.Fatal(err)
+	}
+	gateIdx := strings.Index(pr.TestOutput, "fixture-gate-ran")
+	storyIdx := strings.Index(pr.TestOutput, "story-test-ran")
+	if pr.TestResult != "pass" || gateIdx < 0 || storyIdx < 0 || gateIdx >= storyIdx {
 		t.Fatalf("gate and story tests = %q %q", pr.TestResult, pr.TestOutput)
 	}
-	if got := notice.String(); !strings.Contains(got, base[:12]) || !strings.Contains(got, "bashy src upgrade yoke COMMIT") {
-		t.Fatalf("base notice = %q", got)
-	}
-	failed, err := run("wish", "src/yoke", "Change it again", "--test", "echo story-test-ran; exit 3")
+}
+
+func TestShapeSourceVerifyAndApproveRefuseFailedTest(t *testing.T) {
+	f := newShapeSourceFixture(t)
+	failed, err := f.run("wish", "src/yoke", "Change it again", "--test", "echo story-test-ran; exit 3")
 	if err != nil || failed.TestResult != "fail" {
-		t.Fatalf("a failing story test must be recorded as a failure: %+v, %v", failed, err)
+		t.Fatalf("failing story test must be recorded as fail: %+v, %v", failed, err)
 	}
-	if _, err := run("verify", "src/yoke", failed.ID); err == nil || !strings.Contains(err.Error(), "failed its recorded repository gate") {
-		t.Fatalf("verify of a proposal whose story test failed: %v", err)
+	if _, err := f.runRaw("verify", "src/yoke", failed.ID); err == nil || !strings.Contains(err.Error(), "failed its recorded repository gate") {
+		t.Fatalf("verify of a proposal whose recorded test failed: %v", err)
 	}
-	if _, err := run("wish", "today", "A change to an app", "--test", "true", "--user", "fixture-owner"); err == nil || !strings.Contains(err.Error(), "bashy shape wish src/REPO REQUEST --test CMD") {
+	if _, err := f.run("approve", "src/yoke", failed.ID); err == nil || !strings.Contains(err.Error(), "recorded test failed") {
+		t.Fatalf("approve of a proposal whose recorded test failed: %v", err)
+	}
+	if local, err := ygit.ResolveCommit(f.dir, "local"); err != nil || local != f.base {
+		t.Fatalf("local branch moved after refused approve: %s, %v", local, err)
+	}
+}
+
+func TestShapeSourceApproveMergesIntoLocalOnly(t *testing.T) {
+	f := newShapeSourceFixture(t)
+	pr, err := f.run("wish", "src/yoke", "Add a greeting")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.runRaw("verify", "src/yoke", pr.ID); err != nil {
+		t.Fatal(err)
+	}
+	merged, err := f.run("approve", "src/yoke", pr.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if merged.State != src.PRStateMerged || merged.MergedSHA != pr.HeadSHA {
+		t.Fatalf("approve = %+v", merged)
+	}
+	if local, err := ygit.ResolveCommit(f.dir, "local"); err != nil || local != merged.MergedSHA {
+		t.Fatalf("local = %s, %v; want %s", local, err, merged.MergedSHA)
+	}
+	if pristine, err := ygit.ResolveCommit(f.dir, "pristine"); err != nil || pristine != f.base {
+		t.Fatalf("pristine moved: %s, %v; want %s", pristine, err, f.base)
+	}
+	if _, err := os.Stat(filepath.Join(f.dir, "public", "index.html")); err != nil {
+		t.Fatalf("merged greeting missing from local checkout: %v", err)
+	}
+}
+
+func TestShapeSourceRefusesTestFlagOnApp(t *testing.T) {
+	f := newShapeSourceFixture(t)
+	if _, err := f.run("wish", "today", "A change to an app", "--test", "true", "--user", "fixture-owner"); err == nil || !strings.Contains(err.Error(), "bashy shape wish src/REPO REQUEST --test CMD") {
 		t.Fatalf("--test on an app: %v", err)
 	}
 }
