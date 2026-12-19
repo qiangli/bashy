@@ -41,25 +41,33 @@ is split into several sprints, cut where the stories touch different code;
 sprints that would touch the same code run one after the other. The
 owner's agent supervises: it reviews the sprint before the handoff, fixes
 its terms (cost, test level, an independent judge, a hard stop) and judges
-the delivery. The contractor's agent manages the sprint: it orders the
-work and resolves conflicts inside it. One contractor per story inside a
+the delivery. The contractor's agent manages the sprint.
+
+A paid sprint fixes three things: what is delivered, by when, and how it
+is judged. How the contractor's sprint manager gets there is its own
+business. Nothing here tells it how to order the work, which agents or
+tools to use, what to test along the way or whether to review; nothing is
+checked on the way but the delivery. It has met the contract when the
+delivery arrives by the hard stop and the owner's side accepts it.
+
+One contractor per story inside a
 shared sprint is not offered: it puts the ordering and the conflicts on
 the owner and costs time and tokens on both sides. Work on the owner's own
 machines is merged on the main line with no pull request or branch; a
 contractor's delivery crosses to the owner once per sprint.
 
-The contractor verifies with the owner's tools. To avoid sending work
-back and forth, everything the owner's judge will run on a delivery is
-given to the contractor's agent to run during the work: the story's own
-tests, the contract's check for each surface the story touches, and the
-size check. They are the same commands from the same commits, so a
+The contractor is given the owner's tools. To avoid sending work back
+and forth, everything the owner's judge will run on a delivery is offered
+to the contractor's agent to run during the work: the story's own tests,
+the contract's check for each surface the story touches, and the size
+check. They are the same commands from the same commits, so a
 delivery that passes them on the contractor's side fails on the owner's
 only for a reason that can be named: a different venue, or something the
-contractor did not run. The contractor's agent runs them before it
-submits, and the submission states each command and its result. A
-submission without them goes back unreviewed. The owner still runs them
-again before judging; a result from the contractor's machine is
-information, not evidence.
+contractor did not run. Running them before submitting is in the
+contractor's interest and is not required: a delivery is judged on what
+it is, not on how it was checked. The owner runs them before judging
+either way; a result from the contractor's machine is information, not
+evidence.
 
 Paid work is always judged by the owner's side. The owner's supervisor
 reviews every story of a paid sprint and records its acceptance, whatever
@@ -68,10 +76,9 @@ money, so tests and assertions inform that judgment and never replace it.
 How deep the review goes follows the risk. For a story the assertions
 cover, the supervisor runs the checks again on the owner's side and reads
 the result. For a story that touches governance, security or data
-privacy, it also reads the deciding code. The contractor's sprint manager
-schedules no review of its own. It may, at the contractor's cost: such a
-review is not wrong, is not required and does not count toward
-acceptance.
+privacy, it also reads the deciding code. A review the contractor's
+sprint manager schedules for itself is its own choice and its own cost;
+it does not count toward acceptance.
 
 A-01 already refuses a second bid on a sprint. Two rules above are not
 yet true of the product and carry no assertion:
