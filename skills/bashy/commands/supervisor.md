@@ -82,7 +82,16 @@ Review the sprint before anyone works on it. For every story:
    the close on its own: each check on the gate host and the gate at the
    end take longer than a small story. Record the estimate and
    assumptions before work starts.
-3. Take the planning lease under your own identity. Choose a reachable manager.
+3. **Look for other work in the same repositories.** Before handoff read
+   `bashy sprint prune N`, `bashy claim list` and `git status` of each
+   repository the stories touch. When another sprint is live there, tell
+   the manager in the brief to work in its own clones or a weave
+   workspace and never in the shared checkout, to rebase onto origin
+   before each push, and which gate lane is taken. Tell the other
+   sprint's manager on its thread what this sprint will push. Check a
+   capacity or a seat with a command that changes nothing; a handoff is
+   never a probe, because it leases a seat and starts it.
+4. Take the planning lease under your own identity. Choose a reachable manager.
    Include order, dependencies, overlap with other sessions, evidence, allowed
    test venues and cleanup in the brief. Require a root cause and a failing
    targeted test for each fix. Keep VMs and containers off the dev box and
@@ -123,6 +132,16 @@ the sprint thread while the chain does not yet reach the supervisor. The
 supervisor answers what it may decide and passes a person-only decision
 up; it never leaves a manager's question unanswered.
 
+Answer a manager's question within minutes: it is waiting, and a late
+answer crosses with its next push. When a manager pushes before it
+submits, read the commit then and post the findings as an early review,
+which saves a round. Check a fix against the real records the story came
+from (the actual thread entry, log line or failing input), not only
+against the cases the manager wrote. Some tools stop after every turn
+and wait; when the thread is quiet after an acceptance, send one line
+naming the next story. Near the end of the box, state the rule for what
+is left: which story to finish, and that the rest returns to backlog.
+
 Use `bashy sprint tick N` to inspect progress and `bashy sprint ping N --body
 "Check the handoff"` to ask for attention. Use `bashy sprint abort N` only
 for an emergency. Keep the manager in charge of delivery.
@@ -148,6 +167,15 @@ as yourself. Never borrow a manager's token or weaken `must` enforcement.
 bashy sprint take N --owner SUPERVISOR
 bashy sprint show N
 ```
+
+A waiver removes the review, never the evidence. A story accepted on
+tests still needs a submission that names the commits and shows each
+result its acceptance lists; ask for it when it is missing, and have a
+change that depended on an unshown result put back.
+
+Set your own agent name in the environment (`BASHY_AGENT=NAME`) before
+`sprint take` and `sprint end` from an interactive session, so the lease
+you hold is recognised and no bypass is recorded.
 
 Review the diff and assertions, rerun targeted tests and try the installed
 command. Read the whole function a change sits in, not only the changed
