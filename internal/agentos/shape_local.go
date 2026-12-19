@@ -119,6 +119,9 @@ func executeShapeCLI(ctx context.Context, r shapeCLIRequest) (any, error) {
 	if selector, source := strings.CutPrefix(r.App, shapeSrcPrefix); source {
 		return executeShapeSource(ctx, r, selector)
 	}
+	if r.Test != "" {
+		return nil, fmt.Errorf("shape: --test is for a managed source checkout; run bashy shape wish src/REPO REQUEST --test CMD, or drop --test for app %s", r.App)
+	}
 	if r.Remote != "" {
 		return executeShapeRemote(ctx, r)
 	}

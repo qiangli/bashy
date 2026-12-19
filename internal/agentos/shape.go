@@ -28,11 +28,13 @@ type shapeCLIRequest struct {
 	PreviewArgs                                                                  []string
 	IncidentKind, IncidentPath                                                   string
 	Verb, App, ID, Request, From, User, Actor, Agent, Story, Todo, Page, Element string
-	Remote, CookieFile, Console                                                  string
-	Reproduction, Expected, Evidence                                             string
-	To                                                                           []string
-	All, Preview, Repair                                                         bool
-	Contract                                                                     []string
+	// Test is the story's own test command for a source wish (shape wish src/REPO --test CMD).
+	Test                             string
+	Remote, CookieFile, Console      string
+	Reproduction, Expected, Evidence string
+	To                               []string
+	All, Preview, Repair             bool
+	Contract                         []string
 	// MaxBytes bounds a ledger read (shape.Bound).
 	MaxBytes int
 	// Client is the calling client of a gateway call, recorded on every
@@ -97,7 +99,7 @@ func bashyShapeCmd() *cobra.Command {
 		{"submit", "submit APP REV", "Submit an approved version through existing review gates", 2, 2},
 	} {
 		spec := spec
-		var from, story, todo, page, element, source, incidentKind, incidentPath, incidentID string
+		var from, story, todo, page, element, source, incidentKind, incidentPath, incidentID, storyTest string
 		var reproduction, expected, evidence string
 		var to, contract []string
 		var all, preview, repair bool
@@ -121,6 +123,7 @@ func bashyShapeCmd() *cobra.Command {
 			sub.Flags().StringVar(&from, "from", "", "import a hand-made workspace into an isolated candidate")
 			sub.Flags().StringVar(&story, "story", "", "link an existing story")
 			sub.Flags().StringVar(&todo, "todo", "", "link an existing todo")
+			sub.Flags().StringVar(&storyTest, "test", "", "for src/SELECTOR: the story's own test command, run after the repository gate and recorded on the proposal")
 			sub.Flags().StringVar(&source, "source", "", "what triggered the wish, as KIND:REF (human, incident, feed, schedule, genie); unattended sources obey `shape auto` (local only)")
 			sub.Flags().StringVar(&page, "page", "", "request's app page context")
 			sub.Flags().StringVar(&element, "element", "", "request's element context")
@@ -159,7 +162,7 @@ func bashyShapeCmd() *cobra.Command {
 			if len(args) > 0 {
 				app = args[0]
 			}
-			r := shapeCLIRequest{Verb: spec.verb, App: app, From: from, Agent: o.Agent, Story: story, Todo: todo, Page: page, Element: element, Reproduction: reproduction, Expected: expected, Evidence: evidence, Remote: o.Remote, CookieFile: o.CookieFile, Console: o.Console, To: to, All: all, Preview: preview, Repair: repair, Contract: contract}
+			r := shapeCLIRequest{Verb: spec.verb, App: app, From: from, Agent: o.Agent, Story: story, Todo: todo, Test: storyTest, Page: page, Element: element, Reproduction: reproduction, Expected: expected, Evidence: evidence, Remote: o.Remote, CookieFile: o.CookieFile, Console: o.Console, To: to, All: all, Preview: preview, Repair: repair, Contract: contract}
 			r.IncidentKind, r.IncidentPath = incidentKind, incidentPath
 			if spec.verb == "preview" && len(args) > 2 {
 				r.PreviewArgs = append([]string(nil), args[2:]...)

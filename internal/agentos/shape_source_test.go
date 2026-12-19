@@ -202,3 +202,67 @@ func TestGatewayShapeSourceProposal(t *testing.T) {
 		t.Fatalf("local checkout proposal = %+v, topic %s, %v", private, head, err)
 	}
 }
+
+// A source wish records a short title, the agent that wrote it and the
+// story's own tests, and says which commit it was built on.
+func TestShapeSourceWishTitleAuthorTestsAndBase(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("fixture uses POSIX shell gates")
+	}
+	ctx, _ := gatewayTypedServer(t)
+	home := src.Home()
+	t.Setenv("BASHY_GATE", "")
+	t.Setenv("BASHY_PRINCIPAL", "")
+	t.Setenv("BASHY_AGENT", "")
+	t.Setenv("BASHY_SHAPE_RUNNER", "/bin/sh")
+	t.Setenv("GOPROXY", "off")
+	oldActor := shapeAuthoredActor
+	shapeAuthoredActor = func(string) (string, error) { return "fixture-owner", nil }
+	t.Cleanup(func() { shapeAuthoredActor = oldActor })
+	stubShapingAgent(t)
+	var notice bytes.Buffer
+	oldNotice := shapeSourceNotice
+	shapeSourceNotice = &notice
+	t.Cleanup(func() { shapeSourceNotice = oldNotice })
+	_, base := seedShapeYoke(t, home)
+
+	run := func(args ...string) (src.PR, error) {
+		var out bytes.Buffer
+		cmd := bashyShapeCmd()
+		cmd.SetOut(&out)
+		cmd.SetErr(&out)
+		cmd.SetArgs(append(args, "--json"))
+		var pr src.PR
+		if err := cmd.ExecuteContext(ctx); err != nil {
+			return pr, err
+		}
+		return pr, json.Unmarshal(out.Bytes(), &pr)
+	}
+	long := "Add a greeting " + strings.Repeat("and more ", 30)
+	pr, err := run("wish", "src/yoke", long+"\nSecond line with the detail.", "--test", "echo story-test-ran")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(pr.Title, "Second line") || len([]rune(pr.Title)) > 120 || !strings.HasPrefix(pr.Title, "Shape yoke: Add a greeting") {
+		t.Fatalf("title = %q", pr.Title)
+	}
+	if pr.Author != "fake:worker" {
+		t.Fatalf("author = %q", pr.Author)
+	}
+	if pr.TestResult != "pass" || !strings.Contains(pr.TestOutput, "fixture-gate-ran") || !strings.Contains(pr.TestOutput, "story-test-ran") {
+		t.Fatalf("gate and story tests = %q %q", pr.TestResult, pr.TestOutput)
+	}
+	if got := notice.String(); !strings.Contains(got, base[:12]) || !strings.Contains(got, "bashy src upgrade yoke COMMIT") {
+		t.Fatalf("base notice = %q", got)
+	}
+	failed, err := run("wish", "src/yoke", "Change it again", "--test", "echo story-test-ran; exit 3")
+	if err != nil || failed.TestResult != "fail" {
+		t.Fatalf("a failing story test must be recorded as a failure: %+v, %v", failed, err)
+	}
+	if _, err := run("verify", "src/yoke", failed.ID); err == nil || !strings.Contains(err.Error(), "failed its recorded repository gate") {
+		t.Fatalf("verify of a proposal whose story test failed: %v", err)
+	}
+	if _, err := run("wish", "today", "A change to an app", "--test", "true", "--user", "fixture-owner"); err == nil || !strings.Contains(err.Error(), "bashy shape wish src/REPO REQUEST --test CMD") {
+		t.Fatalf("--test on an app: %v", err)
+	}
+}

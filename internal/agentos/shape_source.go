@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -26,6 +27,9 @@ import (
 
 const shapeSrcPrefix = "src/"
 const shapeSrcBranchPrefix = "shape/"
+
+// shapeSourceNotice receives the one-line notices of a source wish.
+var shapeSourceNotice io.Writer = os.Stderr
 
 func executeShapeSource(ctx context.Context, r shapeCLIRequest, selector string) (any, error) {
 	if r.Caller != nil && r.Caller.Tier != siteTierOwner {
@@ -121,6 +125,10 @@ func wishShapeSource(ctx context.Context, r shapeCLIRequest, home, selector, dir
 	if err != nil {
 		return nil, err
 	}
+	// A wish is built on the local branch, which follows the installed
+	// release and can be far behind the repository's head. Say which commit
+	// it is, so a stale base is seen before an agent is spent on it.
+	fmt.Fprintf(shapeSourceNotice, "shape: building on %s at %s. To build on a newer commit first run bashy src upgrade %s COMMIT\n", selector, shapeSourceBaseLine(dir, base), selector)
 	work, err := verify.IsolatedClone(dir, base)
 	if err != nil {
 		return nil, err
@@ -132,6 +140,11 @@ func wishShapeSource(ctx context.Context, r shapeCLIRequest, home, selector, dir
 	}
 	if err != nil {
 		return nil, err
+	}
+	// The repository's own gate is light and general. The story's tests,
+	// supplied by whoever reviewed it, run after it and are recorded with it.
+	if story := strings.TrimSpace(r.Test); story != "" {
+		test += " && (\n" + story + "\n)"
 	}
 
 	result, err := delegate.Delegate(ctx, shape.DelegateRequest{Agent: agent, Dir: work,
@@ -163,11 +176,39 @@ func wishShapeSource(ctx context.Context, r shapeCLIRequest, home, selector, dir
 	if err := remote.FetchContext(ctx, &gogit.FetchOptions{RefSpecs: []config.RefSpec{config.RefSpec(ref.String() + ":" + ref.String())}, Tags: gogit.NoTags}); err != nil {
 		return nil, fmt.Errorf("shape: publish source topic: %w", err)
 	}
-	pr, err := src.OpenPR(home, selector, branch, "Shape "+selector+": "+shape.OneLine(r.Request), test)
+	pr, err := src.OpenPRBy(home, selector, branch, "Shape "+selector+": "+shapeSourceTitle(r.Request), test, result.Agent)
 	if err != nil {
 		return nil, errors.Join(err, repo.Storer.RemoveReference(ref))
 	}
 	return pr, nil
+}
+
+// shapeSourceTitle is the request's first line, cut to a title's length. The
+// whole request stays on the candidate commit.
+func shapeSourceTitle(request string) string {
+	line, _, _ := strings.Cut(strings.TrimSpace(request), "\n")
+	line = shape.OneLine(line)
+	if r := []rune(line); len(r) > 100 {
+		line = strings.TrimSpace(string(r[:99])) + "…"
+	}
+	return line
+}
+
+// shapeSourceBaseLine names a base commit by short hash and commit date.
+func shapeSourceBaseLine(dir, base string) string {
+	short := base
+	if len(short) > 12 {
+		short = short[:12]
+	}
+	repo, err := gogit.PlainOpen(dir)
+	if err != nil {
+		return short
+	}
+	c, err := repo.CommitObject(plumbing.NewHash(base))
+	if err != nil {
+		return short
+	}
+	return short + " (committed " + c.Committer.When.UTC().Format("2006-01-02") + ")"
 }
 
 // Read the gate from the accepted base before the agent edits the clone.
