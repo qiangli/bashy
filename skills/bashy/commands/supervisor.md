@@ -35,7 +35,7 @@ to the manager and workers. Ask the owner only for decisions such as go/no-go,
 waivers, policy, spending authority and credentials.
 Ask the owner through `bashy approve request` with `--option` and `--recommend`, never as prose in chat.
 A decision only the owner may make (an unattended handoff, a credential, spending, a deploy) carries its risk tag, for example `--risk security`: a tagged request goes straight to the owner, and an untagged one stops at the first link of the chain and waits out its deadline there. Check with `bashy approve show ID` that it says `link: owner`.
-When the owner has told their assistant in so many words to assign or start this sprint, that instruction covers this sprint's unattended handoff: the assistant answers the request on the owner's behalf with `bashy approve allow ID --on-instruction "THE OWNER'S WORDS"`, one recorded decision per handoff. A handoff the owner did not ask for, and anything about credentials, spending or a deploy, still goes to the owner.
+An unattended handoff is tagged `--risk security`, and a request with that tag can only be allowed by the owner: bashy refuses an assistant's `approve allow ID --on-instruction`, even when the owner has just said to start the sprint. Do not drop the tag so that another agent can allow it. Say in your report to the owner that the request waits on the board.
 After filing a request, stay on it with `bashy approve wait ID --timeout 30m`, which returns when it is answered; a session that ends its turn is not woken by the answer.
 Never ask the owner to start a session. Hand off to a band with `bashy sprint handoff N --to band:L4 --reviewer SUPERVISOR`.
 Report a sprint ready for the owner's test only when `bashy sprint ready --json` shows `contained: true`.
