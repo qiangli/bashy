@@ -152,6 +152,8 @@ func tarFixture(args []string) (string, string) {
 	var flags, command []string
 	xz := false
 	extract := false
+	// Without -C the archive unpacks into the working directory.
+	into := "."
 	for index := 0; index < len(args); index++ {
 		arg := args[index]
 		flag := optionWord(arg)
@@ -164,6 +166,7 @@ func tarFixture(args []string) (string, string) {
 		case "-C", "--directory":
 			command[len(command)-1] = flag
 			command = append(command, "unpack")
+			into = "unpack"
 			if arg == flag {
 				index++
 			}
@@ -193,9 +196,11 @@ func tarFixture(args []string) (string, string) {
 	if xz {
 		create = "-cJf"
 	}
-	body := fmt.Sprintf("mkdir unpack\nprintf 'fixture\\n' > member\ntar %s fixture.tar member\n%s", create, shellArgs(append([]string{"tar"}, command...)...))
+	// The member is removed after the archive is made, so that only an
+	// extraction can put it back wherever the recipe unpacks.
+	body := fmt.Sprintf("mkdir unpack\nprintf 'fixture\\n' > member\ntar %s fixture.tar member\nrm member\n%s", create, shellArgs(append([]string{"tar"}, command...)...))
 	if extract {
-		body += "\ntest \"$(cat unpack/member)\" = fixture"
+		body += fmt.Sprintf("\ntest \"$(cat %s/member)\" = fixture", into)
 	}
 	return "tar " + strings.Join(flags, " "), body
 }
