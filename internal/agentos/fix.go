@@ -117,7 +117,7 @@ func fixCommand(probe func(context.Context, string) bool, candidates func(contex
 			evidence = chat.SanitizeFixEvidence(evidence)
 			// Keep ordinary handoffs usable on a full disk. For a long report
 			// use delegate's file input to stay within native argv limits.
-			argv := []string{"delegate", fixer}
+			argv := []string{"delegate", fixer, "--no-yolo"}
 			if len(evidence) <= 16<<10 {
 				argv = append(argv, brief+"\n\nEvidence:\n"+evidence)
 			} else {

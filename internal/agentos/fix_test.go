@@ -81,7 +81,7 @@ func TestFixFileDelegatesRedactedEvidence(t *testing.T) {
 	if err := cmd.Execute(); err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"delegate\nfixture-fixer\n", "disk free 0 bytes", "Verify", "approval chain", "bashy resources pressure evaluate", "bashy agent verify", "plain words"} {
+	for _, want := range []string{"delegate\nfixture-fixer\n--no-yolo\n", "disk free 0 bytes", "Verify", "approval chain", "bashy resources pressure evaluate", "bashy agent verify", "plain words"} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("expected %q in %s", want, &out)
 		}
