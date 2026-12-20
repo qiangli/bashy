@@ -14,7 +14,7 @@ naming the folder: `bashy dag examples/drop <target>`.
 ## Tasks
 
 ### test
-The server's tests: the token guard, the upload/download round trip, names
+The server's tests: the code guard and lockout, the upload/download round trip, names
 that try to leave the folder, the size cap, no overwrite, the cross-site
 refusal and the send/get/list verbs against a live server.
 Env: BASHY_HINTS=off, BASHY_TELEMETRY_QUIET=1

@@ -12,9 +12,10 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"time"
 )
 
-const tok = "0123456789abcdef0123456789abcdef0123456789abcdef"
+const tok = "k7m2qx"
 
 func newDrop(t *testing.T, max int64) (*httptest.Server, string) {
 	t.Helper()
@@ -57,7 +58,7 @@ func saved(t *testing.T, resp *http.Response) []string {
 
 func TestTokenGuardsEveryRoute(t *testing.T) {
 	ts, _ := newDrop(t, 1<<20)
-	for _, p := range []string{"/", "/t/", "/t/wrong/", "/t/wrong/api/files", "/t/" + tok[:47] + "/", "/api/files"} {
+	for _, p := range []string{"/", "/t/", "/t/wrong/", "/t/wrong/api/files", "/t/" + tok[:5] + "/", "/api/files"} {
 		resp, err := http.Get(ts.URL + p)
 		if err != nil {
 			t.Fatal(err)
@@ -238,10 +239,68 @@ func TestCLIVerbs(t *testing.T) {
 		t.Fatalf("overwrite not refused: %d %q", code, errb.String())
 	}
 	errb.Reset()
-	if code := run([]string{"list", ts.URL + "/t/wrongtoken/"}, &out, &errb); code != 1 || !strings.Contains(errb.String(), "token is wrong") {
+	if code := run([]string{"list", ts.URL + "/t/wrongtoken/"}, &out, &errb); code != 1 || !strings.Contains(errb.String(), "code is wrong") {
 		t.Fatalf("wrong token: %d %q", code, errb.String())
 	}
 	if code := run([]string{"send", "not-a-url", src}, &out, &errb); code != 2 {
 		t.Fatalf("bad url = %d, want 2", code)
+	}
+}
+
+func TestCodeIsShortAndTypeable(t *testing.T) {
+	seen := map[string]bool{}
+	for i := 0; i < 200; i++ {
+		c := newCode()
+		if len(c) != 6 || strings.Trim(c, codeAlphabet) != "" {
+			t.Fatalf("code %q", c)
+		}
+		seen[c] = true
+	}
+	if len(seen) < 195 {
+		t.Fatalf("codes repeat: %d distinct of 200", len(seen))
+	}
+	for _, bad := range "01ilo" {
+		if strings.ContainsRune(codeAlphabet, bad) {
+			t.Errorf("alphabet has look-alike %q", bad)
+		}
+	}
+	// A phone may capitalize what the person types.
+	ts, _ := newDrop(t, 1<<20)
+	r, err := http.Get(ts.URL + "/t/" + strings.ToUpper(tok) + "/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Body.Close()
+	if r.StatusCode != 200 {
+		t.Fatalf("upper-case code = %d", r.StatusCode)
+	}
+}
+
+func TestWrongCodesLockTheAddressOut(t *testing.T) {
+	now := time.Unix(1_000_000, 0)
+	s := &server{dir: t.TempDir(), token: tok, max: 1 << 20}
+	s.guard.now = func() time.Time { return now }
+	ts := httptest.NewServer(s.handler())
+	defer ts.Close()
+	get := func(code string) int {
+		r, err := http.Get(ts.URL + "/t/" + code + "/")
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.Body.Close()
+		return r.StatusCode
+	}
+	for i := 0; i < maxFails; i++ {
+		if c := get("aaaaaa"); c != 404 {
+			t.Fatalf("guess %d = %d, want 404", i, c)
+		}
+	}
+	// Locked: even the right code is refused, so guessing cannot continue.
+	if c := get(tok); c != 429 {
+		t.Fatalf("after %d wrong codes the right one = %d, want 429", maxFails, c)
+	}
+	now = now.Add(lockFor + time.Second)
+	if c := get(tok); c != 200 {
+		t.Fatalf("after the lockout = %d, want 200", c)
 	}
 }

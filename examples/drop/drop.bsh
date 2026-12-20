@@ -1,12 +1,12 @@
 #!/usr/bin/env -S bashy --bashsharp
 # drop — move files between machines on one LAN. serve opens a folder to
-# anyone holding its token URL (browser page + JSON API); send/get/list use
+# anyone holding its short-code URL (browser page + JSON API); send/get/list use
 # the same API from another machine. One body: executable Bash# and skill.
 
 ~~~skill as guide
 ---
 name: drop
-description: Move files between machines on the same LAN. One machine runs `drop serve` and gets a token URL; anyone with that URL uploads and downloads from a browser (phones too) or with `drop send/get/list`. Use when a file must go from this host to another nearby host without a cloud drive, USB stick or ssh setup.
+description: Move files between machines on the same LAN. One machine runs `drop serve` and gets a URL with a 6-character code; anyone with that URL uploads and downloads from a browser (phones too) or with `drop send/get/list`. Use when a file must go from this host to another nearby host without a cloud drive, USB stick or ssh setup.
 metadata:
   requires: "has=bashy has=go"
   check-tests: 'drop test'
@@ -15,9 +15,9 @@ metadata:
 
 - `drop serve [--dir DIR] [--port N] [--max-mb N] [--json]` shares DIR
   (default `~/Drop`, or `DROP_DIR`) on port 8099 of every LAN address and
-  prints the token URL `http://HOST:8099/t/TOKEN/` with a QR code. The
-  token is new on every start; Ctrl-C stops sharing. `--json` prints the
-  start record (urls, dir, max_bytes) for an agent.
+  prints `http://HOST:8099/t/CODE/` with a QR code. CODE is 6 characters,
+  new on every start, any case (`--code C` sets one); Ctrl-C stops sharing.
+  `--json` prints the start record (urls, code, dir, max_bytes) for an agent.
 - `drop send URL FILE...` uploads files to a running drop.
 - `drop get URL NAME [-o PATH] [--force]` downloads one file; an existing
   local file is never replaced without `--force`.
@@ -25,8 +25,8 @@ metadata:
 - In a browser, open the URL: drop files on the page to upload, click a
   name to download.
 
-Safety: plain HTTP for a trusted LAN only. The token in the URL is the only
-guard, so share the URL only with the people meant to use it, and stop the
+Safety: plain HTTP for a trusted LAN only. The code in the URL is the only
+guard (10 wrong codes lock an address out for 10 minutes), so share the URL only with the people meant to use it, and stop the
 server when the transfer is done. Uploads never overwrite (a clash becomes
 `name (1).ext`), names are reduced to a base name, symlinks are not served,
 and a request over `--max-mb` (default 2048) is refused with 413.

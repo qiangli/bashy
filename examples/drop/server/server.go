@@ -17,10 +17,12 @@ type server struct {
 	dir   string
 	token string
 	max   int64 // bytes per upload request
+	guard limiter
 }
 
 // handler serves every route under /t/TOKEN/. Any path without the right
-// token is a plain 404, so the server reveals nothing to a guesser.
+// code is a plain 404, so the server reveals nothing to a guesser, and an
+// address that sends too many wrong codes is locked out for a while.
 func (s *server) handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /t/{tok}/{$}", s.page)
@@ -28,9 +30,16 @@ func (s *server) handler() http.Handler {
 	mux.HandleFunc("POST /t/{tok}/api/upload", s.upload)
 	mux.HandleFunc("GET /t/{tok}/f/{name}", s.download)
 	return kit.WithSecurityHeaders(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ip := clientIP(r)
+		if s.guard.locked(ip) {
+			kit.Fail(w, http.StatusTooManyRequests, fmt.Sprintf(
+				"too many wrong codes from %s; wait %d minutes, or restart the receiver for a new code", ip, int(lockFor.Minutes())))
+			return
+		}
 		rest, ok := strings.CutPrefix(r.URL.Path, "/t/")
 		tok, _, _ := strings.Cut(rest, "/")
-		if !ok || !kit.Grant(tok, s.token) {
+		if !ok || !sameCode(tok, s.token) {
+			s.guard.fail(ip)
 			http.NotFound(w, r)
 			return
 		}

@@ -25,11 +25,11 @@ import (
 )
 
 const usage = `usage:
-  drop serve [--dir DIR] [--addr HOST:PORT | --port N] [--max-mb N] [--token T] [--json]
+  drop serve [--dir DIR] [--addr HOST:PORT | --port N] [--max-mb N] [--code C] [--json]
   drop send URL FILE...            upload files to a running drop
   drop get URL NAME [-o PATH]      download one file
   drop list URL [--json]           list the files in a drop
-URL is the token URL that "drop serve" prints: http://HOST:PORT/t/TOKEN/`
+URL is what "drop serve" prints: http://HOST:PORT/t/CODE/ (CODE is 6 characters, any case)`
 
 func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
 
@@ -94,7 +94,7 @@ func serve(args []string, stdout, stderr io.Writer) error {
 	addr := fs.String("addr", envOr("DROP_ADDR", "0.0.0.0:8099"), "listen address")
 	port := fs.Int("port", 0, "listen port (overrides the port of --addr)")
 	maxMB := fs.Int64("max-mb", 2048, "largest upload request in MB")
-	token := fs.String("token", "", "capability token (default: a new random one)")
+	token := fs.String("code", "", "access code in the URL (default: 6 random characters)")
 	asJSON := fs.Bool("json", false, "print the start record as JSON")
 	pos, err := parse(fs, args)
 	if err != nil {
@@ -111,9 +111,9 @@ func serve(args []string, stdout, stderr io.Writer) error {
 		*addr = net.JoinHostPort(host, strconv.Itoa(*port))
 	}
 	if *token == "" {
-		*token = kit.NewToken()
-	} else if len(*token) < 16 || strings.ContainsAny(*token, "/?#% ") {
-		return usageError{"--token must be at least 16 URL-safe characters; leave it out for a random one"}
+		*token = newCode()
+	} else if len(*token) < minCodeLn || strings.Trim(strings.ToLower(*token), "abcdefghijklmnopqrstuvwxyz0123456789-_") != "" {
+		return usageError{fmt.Sprintf("--code must be at least %d letters, digits, - or _; leave it out for a random one", minCodeLn)}
 	}
 	if *maxMB <= 0 {
 		return usageError{"--max-mb must be positive"}
@@ -133,9 +133,9 @@ func serve(args []string, stdout, stderr io.Writer) error {
 	urls := tokenURLs(ln.Addr().(*net.TCPAddr), *token)
 	if *asJSON {
 		fmt.Fprintln(stdout, kit.CanonicalJSON(kit.Envelope("drop", map[string]any{
-			"urls": urls, "dir": *dir, "max_bytes": *maxMB << 20})))
+			"urls": urls, "code": *token, "dir": *dir, "max_bytes": *maxMB << 20})))
 	} else {
-		fmt.Fprintf(stdout, "Drop is sharing %s (uploads up to %d MB). Anyone with this link can upload and download; Ctrl-C stops it.\n", *dir, *maxMB)
+		fmt.Fprintf(stdout, "Drop is sharing %s (uploads up to %d MB). Code: %s\nAnyone with this link can upload and download; Ctrl-C stops it.\n", *dir, *maxMB, *token)
 		for _, u := range urls {
 			fmt.Fprintln(stdout, "  "+u)
 		}
@@ -186,7 +186,7 @@ func tokenURLs(a *net.TCPAddr, token string) []string {
 func base(raw string) (string, error) {
 	u, err := url.Parse(raw)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || !strings.HasPrefix(u.Path, "/t/") {
-		return "", usageError{fmt.Sprintf("%q is not a drop URL; copy the http://HOST:PORT/t/TOKEN/ line that `drop serve` printed", raw)}
+		return "", usageError{fmt.Sprintf("%q is not a drop URL; copy the http://HOST:PORT/t/CODE/ line that `drop serve` printed", raw)}
 	}
 	u.RawQuery, u.Fragment = "", ""
 	return strings.TrimSuffix(u.String(), "/") + "/", nil
@@ -198,7 +198,7 @@ var client = &http.Client{Timeout: 0}
 func apiError(resp *http.Response) error {
 	b, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
 	if resp.StatusCode == http.StatusNotFound && !strings.Contains(string(b), "{") {
-		return errors.New("the drop answered 404: the token is wrong or the server restarted with a new one; ask for the current URL")
+		return errors.New("the drop answered 404: the code is wrong or the server restarted with a new one; ask for the current URL")
 	}
 	var e struct {
 		Error string `json:"error"`
