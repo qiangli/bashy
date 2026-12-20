@@ -133,8 +133,8 @@ github.com/aymanbagabas/go-udiff v0.4.1 h1:OEIrQ8maEeDBXQDoGCbbTTXYJMYRCRO1fnodZ
 github.com/aymanbagabas/go-udiff v0.4.1/go.mod h1:0L9PGwj20lrtmEMeyw4WKJ/TMyDtvAoK9bf2u/mNo3w=
 github.com/bahlo/generic-list-go v0.2.0 h1:5sz/EEAK+ls5wF+NeqDpk5+iNdMDXrh3z3nPnH1Wvgk=
 github.com/bahlo/generic-list-go v0.2.0/go.mod h1:2KvAjgMlE5NNynlg/5iLrrCCZ2+5xWbdbCW3pNTGyYg=
-github.com/bashsharp/bashsharp v0.0.0-20261220110510-f20db42cd08f h1:FXWB1AMQS3qoa1wUi2wagHtOfBuudnq3ZMLLZaKteX8=
-github.com/bashsharp/bashsharp v0.0.0-20261220110510-f20db42cd08f/go.mod h1:VDsYWM+YHgU1fh6iwhiESRRbz/7COs8QOBVnvhfW/eM=
+github.com/bashsharp/bashsharp v0.0.0-20261220111728-99c078a2067b h1:QXkhekqi9YGw9+AZtxck/WFBsC8bx6U1MTvxbxM5ySA=
+github.com/bashsharp/bashsharp v0.0.0-20261220111728-99c078a2067b/go.mod h1:WaulCjhrs6aZm3nfiGusXXDmVMIj6nZX1i3aR4+jbmk=
 github.com/benbjohnson/clock v1.3.5 h1:VvXlSJBzZpA/zum6Sj74hxwYI2DIxRWuNIoXAzHZz5o=
 github.com/benbjohnson/clock v1.3.5/go.mod h1:J11/hYXuz8f4ySSvYwY0FKfm+ezbsZBKZxNJlLklBHA=
 github.com/beorn7/perks v0.0.0-20180321164747-3a771d992973/go.mod h1:Dwedo/Wpr24TaqPxmxbtue+5NUziq4I4S80YR8gNf3Q=
