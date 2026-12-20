@@ -378,10 +378,11 @@ func gitCommitCmd() *cobra.Command {
 		configPairs []string
 	)
 	cmd := &cobra.Command{
-		Use:   "commit [message]",
+		Use:   "commit [message] [--] [pathspec...]",
 		Short: "Record staged changes as a new commit",
-		Args:  cobra.MaximumNArgs(1),
 		Example: `  bashy git commit -m "Initial commit"
+  bashy git commit -m "Two files" -- a.txt dir/b.txt   # only these paths
+  bashy git commit -F - -- a.txt b.txt                 # message from stdin
   bashy git commit -a -m "Fix bug"        # stage tracked + commit
   bashy git commit -qm "Quiet"            # no summary output
   bashy git commit --allow-empty -m "Marker"
@@ -410,6 +411,52 @@ func gitCommitCmd() *cobra.Command {
 				default:
 					return fmt.Errorf("git commit: -c %s=... is not served by the native commit path (only user.name/user.email identity overrides are); use a host git for this form", key)
 				}
+			}
+			// git-commit(1) <pathspec>...: everything after --, and every
+			// operand once -m or -F has given the message, is a path. Only
+			// those paths are committed; the engine serves that form.
+			var paths []string
+			if dash := cmd.ArgsLenAtDash(); dash >= 0 {
+				paths, args = args[dash:], args[:dash]
+			} else if message != "" || messageFile != "" {
+				paths, args = args, nil
+			}
+			if len(args) > 1 {
+				return fmt.Errorf("git commit: %d words before the paths, and only one can be the message; write git commit -m MESSAGE -- PATH...", len(args))
+			}
+			if len(paths) > 0 {
+				if message != "" && messageFile != "" {
+					return fmt.Errorf("git commit: -m and -F are mutually exclusive; pass the message one way")
+				}
+				var eargs []string
+				if authorName != "" {
+					eargs = append(eargs, "-c", "user.name="+authorName)
+				}
+				if authorEmail != "" {
+					eargs = append(eargs, "-c", "user.email="+authorEmail)
+				}
+				eargs = append(eargs, "commit")
+				for _, f := range []struct {
+					flag string
+					on   bool
+				}{{"-q", quiet}, {"--amend", amend}, {"-a", all}, {"--allow-empty", allowEmpty}} {
+					if f.on {
+						eargs = append(eargs, f.flag)
+					}
+				}
+				switch {
+				case messageFile != "":
+					eargs = append(eargs, "-F", messageFile)
+				case message != "":
+					eargs = append(eargs, "-m", message)
+				case len(args) == 1:
+					eargs = append(eargs, "-m", args[0])
+				}
+				res, err := gitExecOrExternal(cmd.Context(), ".", append(append(eargs, "--"), paths...), false)
+				if err != nil {
+					return err
+				}
+				return renderGitResult(cmd, res)
 			}
 			if messageFile != "" {
 				if message != "" {
