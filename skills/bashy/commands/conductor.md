@@ -141,6 +141,7 @@ Use the ladder verbs for managed work (consult each verb's `--help` for argument
 | `bashy sprint review` | Select an eligible reviewer; escalate if dominance cannot be met. |
 | `bashy sprint arena` / `bashy sprint heat` | Prepare pinned arenas and blind, isolated comparable attempts; mismatched fairness digests void a heat. |
 | `bashy sprint grade` | Run gates outside the booth; test tampering is a hard failure. |
+| `bashy sprint workspace N --repo PATH` | A manager doing story work itself gets one full clone per repository at the origin tip, never the shared checkout; `sprint end` removes clean, pushed clones and keeps and names the rest. |
 | `bashy sprint merge` | Manager-only merge of verified work, preserving author attribution. |
 | `bashy sprint accept N STORY --agent TOOL:MODEL --points 2 --rework 0` | The designated reviewer records delivery with the actual agent, points and rework count. |
 | `bashy sprint fail N STORY --blame agent --evidence gate:REF` | Record failure with evidence; classify blame as `agent`, `environment` or `spec` before rating. |

@@ -133,6 +133,12 @@ sprint story.
   append `reclaim` audit events on `bashy events` with the closing verb as
   reason. Workspaces holding dirty files or unique commits not in the base
   branch or `refs/salvage/*` are **refused, never deleted**.
+- **Manager workspace:** a manager that does story work itself runs
+  `bashy sprint workspace N --repo PATH` (one `--repo` per repository) for a
+  full clone at the origin tip under the sprint's own directory, and works
+  there instead of the shared checkout. Nothing is created unless asked.
+  `sprint end` removes a clone that is clean, has no stash and is fully on
+  origin; anything else is kept and named, never deleted.
 - **Backfill:** `bashy claim prune --stories-closed` (dry-run default; `--apply`
   to execute) clears stale claims and settled run/grade copies left behind by
   already-closed or provably missing stories.
