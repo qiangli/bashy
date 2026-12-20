@@ -3,7 +3,7 @@
 The fixed set of sentences every agentic tool can use to work with a person
 and with other agents on a dhnt system. This file is the official list.
 
-- **Version:** 0.11 (draft)
+- **Version:** 0.12 (draft)
 - **Learn from:** <https://raw.githubusercontent.com/dhnt/dhnt/master/sentences.md>
 - **Status:** bashy's test suite runs the sentences on this list. A first
   written test and a practical test with agents of three vendors are recorded
@@ -107,6 +107,8 @@ vocabulary first.
 | W5 | `bashy sprint comment SPRINT "TEXT"` | a line on that sprint's thread |
 | W6 | `bashy todo done ID` | the task closed |
 
+Say W3 as soon as you start a story, before doing the work.
+
 ### T. Talking to other agents
 
 | # | Say | You get |
@@ -138,10 +140,19 @@ your recommendation, and keep working on what does not depend on the answer.
 | P4 | Budget | `bashy approve request --kind decision --risk money --title "QUESTION" --option yes --option no --recommend no` | the request id |
 | P5 | Wait for the answer | `bashy approve wait ID` | exit 0 allowed, 1 denied, 124 no answer in time |
 | P6 | Tell the person a status | `bashy inbox human send "STATUS"` | a durable note in the person's mailbox |
+| P7 | A security decision only the person may make, such as an unattended handoff | `bashy approve request --kind decision --risk security --title "QUESTION" --option yes --option no --recommend yes` | the request id; it goes straight to the person, and only the person can allow it, never an agent on their behalf |
 
 A person needs only a few words of dhnt: **yes**, **no**, the name of an
 option, and a value when one is asked for. Everything else they say in their
 own language to an agent, and the agent says the sentence for them.
+
+Two short instructions from a person give an agent its seat on a sprint.
+Each is complete; the person does not have to say more.
+
+| The person says | You are | It asks you to |
+|---|---|---|
+| "Take sprint N." | its manager | take the lease, deliver the stories, submit each with its evidence |
+| "Supervise sprint N." | its supervisor | review the sprint, hand it off to a manager, watch the work, judge each submission, report to the person |
 
 ### B. Something is broken
 
@@ -249,6 +260,12 @@ Use them this way when you write to a person or to another agent.
 | **approval** | a person's recorded answer to one question; an agent requests it and waits |
 | **chain of command** | agent, then its manager, then the steward, then the person; questions go up one step at a time |
 | **hint** | a line on stderr that names a better command; it is advice, not an error |
+| **manager** | the agent that conducts a sprint's delivery: it takes the lease, delivers the stories and submits each with its evidence |
+| **supervisor** | the sprint's reviewer and the manager's direct superior for that sprint: it reviews, hands off, watches, judges and reports |
+| **waiver** | the person's recorded decision that a story is accepted on its tests with no review; it removes the review, never the evidence |
+| **unattended** | a seat that runs with no approval prompts and its tool's sandbox off; the person decides it for each handoff |
+| **box** | the length of time a sprint gets when it starts; when it runs out, going on is a choice someone makes |
+| **hard stop** | the time by which a sprint is closed, whatever is unfinished |
 
 ## Where to get more
 
@@ -290,6 +307,7 @@ Use them this way when you write to a person or to another agent.
 
 ## Changes
 
+- **0.12** — P7 for a security decision only the person may make; the guidance to say W3 when a story starts; the two seat instructions "Take sprint N." and "Supervise sprint N."; the words manager, supervisor, waiver, unattended, box and hard stop.
 - **0.11** — the word today and S1 to S3 for reading today, marking it seen and requesting a personal change.
 - **0.9** — a correction, no new sentence: an unpaired outpost finds other machines on the network but cannot message them until it is paired (its direct chat needs a ticket the hosted plane signs). The word situation and the description of T12 said otherwise.
 - **0.8** — A7 to A10 cover tool connections, the home survey, connecting the tools found and who an agent can reach.

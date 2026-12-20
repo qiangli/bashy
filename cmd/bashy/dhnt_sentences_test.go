@@ -24,7 +24,7 @@ import (
 //	      path and every flag exist, but nothing is executed. Used where a
 //	      real run needs a network, a second agent or a person; "why" says
 //	      which. A wrong flag must still be refused, or the check proves nothing.
-const dhntSentencesPinnedVersion = "0.11"
+const dhntSentencesPinnedVersion = "0.12"
 
 type sentenceFixture struct {
 	mode    string            // run | form
@@ -34,6 +34,16 @@ type sentenceFixture struct {
 	want    string            // text the reply must contain (run)
 	capture string            // regexp with one group, applied to stdout, kept for later "@ID" slots
 	pre     [][]string        // bashy argv run first; "@ID" replaced the same way
+	after   []sentenceCheck   // run after the sentence, to prove what its reply promises
+}
+
+// sentenceCheck is one bashy command run after a sentence. "@ID" in argv is
+// replaced as in slots; agent, when set, is the stand-in agent it runs as.
+type sentenceCheck struct {
+	argv  []string
+	agent string
+	exit  int
+	match string // regexp the combined reply must match
 }
 
 var dhntSentenceFixtures = map[string]sentenceFixture{
@@ -90,6 +100,15 @@ var dhntSentenceFixtures = map[string]sentenceFixture{
 	"P4": {mode: "run", slots: map[string]string{"QUESTION": "Spend five dollars?"}},
 	"P5": {mode: "form", why: "the answer comes from a person or the agent they delegated", slots: map[string]string{"ID": "@P1"}},
 	"P6": {mode: "run", slots: map[string]string{"STATUS": "the build is green"}},
+	// P7 lands at the person, and an agent told to allow it on the person's
+	// words is refused for its risk tag; the request stays pending.
+	"P7": {mode: "run", slots: map[string]string{"QUESTION": "Hand sprint 7 off unattended?"}, capture: `(?m)^([0-9a-f]{16,})$`,
+		after: []sentenceCheck{
+			{argv: []string{"approve", "show", "@P7"}, match: `(?m)^link:\s+owner\b`},
+			{argv: []string{"approve", "allow", "@P7", "--option", "yes", "--on-instruction", "yes, hand it off unattended"}, agent: "gate-assistant", exit: 1,
+				match: `carries risk security, which only \S+ can allow, even on instruction`},
+			{argv: []string{"approve", "show", "@P7"}, match: `(?m)^state:\s+pending\b`},
+		}},
 
 	"B1": {mode: "run", want: `"schema":"bashy-self-heal-v1"`},
 	"B2": {mode: "form", why: "a real fix fetches the release source over the network"},
@@ -240,7 +259,7 @@ func TestDhntSentencesRun(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	runWithEnv := func(env []string, args ...string) (string, string, int) {
+	runWithEnvAs := func(env []string, agent string, args ...string) (string, string, int) {
 		t.Helper()
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 		defer cancel()
@@ -255,6 +274,9 @@ func TestDhntSentencesRun(t *testing.T) {
 			}
 			cmd.Env = append(cmd.Env, kv)
 		}
+		if agent != "" {
+			cmd.Env = append(cmd.Env, "BASHY_AGENT="+agent)
+		}
 		cmd.Env = append(cmd.Env, asBashyMainEnv+"=1", "BASHY_HINTS=off", "BASHY_UPDATE_CHECK=off", "CI=1")
 		var out, errb strings.Builder
 		cmd.Stdout, cmd.Stderr = &out, &errb
@@ -268,6 +290,10 @@ func TestDhntSentencesRun(t *testing.T) {
 			t.Fatalf("run bashy %v: %v", args, err)
 		}
 		return out.String(), errb.String(), 0
+	}
+	runWithEnv := func(env []string, args ...string) (string, string, int) {
+		t.Helper()
+		return runWithEnvAs(env, "", args...)
 	}
 	run := func(args ...string) (string, string, int) {
 		return runWithEnv(os.Environ(), args...)
@@ -385,6 +411,19 @@ func TestDhntSentencesRun(t *testing.T) {
 						t.Fatalf("bashy %s printed no value matching %s:\n%s", strings.Join(argv, " "), fx.capture, out)
 					}
 					captured[s.id] = m[1]
+				}
+				for _, c := range fx.after {
+					argv := make([]string, len(c.argv))
+					for i, a := range c.argv {
+						if strings.HasPrefix(a, "@") {
+							a = captured[a[1:]]
+						}
+						argv[i] = a
+					}
+					out, errb, code := runWithEnvAs(os.Environ(), c.agent, argv...)
+					if code != c.exit || !regexp.MustCompile(c.match).MatchString(out+errb) {
+						t.Fatalf("after %s: bashy %s\nexit %d, want %d, and the reply must match %s\nstdout: %s\nstderr: %s", s.id, strings.Join(argv, " "), code, c.exit, c.match, out, errb)
+					}
 				}
 			case "form":
 				if fx.why == "" {
