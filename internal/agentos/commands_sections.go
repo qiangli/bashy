@@ -55,7 +55,7 @@ type featuredRow struct {
 // deliberate (the noun first, then what acts on it); it is not sorted.
 var featuredRows = []featuredRow{
 	{"fleet", []string{"agent", "model", "tool", "skill", "person", "whois", "capability"}},
-	{"session", []string{"chat", "fix", "delegate", "foreman", "coach", "handoff", "resume", "claim"}},
+	{"session", []string{"chat", "delegate", "foreman", "coach", "handoff", "resume", "claim"}},
 	{"work", []string{"sprint", "todo", "dag", "weave", "gate"}},
 	{"knowledge", []string{"kb", "graph", "craft", "secret"}},
 	{"comms", []string{"inbox", "mb", "meet", "ping", "notify", "bus", "activity"}},

@@ -167,7 +167,9 @@ func TestClassSectionsTaxonomy(t *testing.T) {
 		t.Errorf("featured has %d commands, want 35 (Sprint 167 decision of record)", featuredN)
 	}
 	for _, name := range []string{"inspect", "oci", "sandbox", "ollama", "peer", "dks", "login", "tessaro",
-		"release", "transpile", "dhnt", "otel", "duration", "tz", "ntp", "sntp", "clip", "ast"} {
+		"release", "transpile", "dhnt", "otel", "duration", "tz", "ntp", "sntp", "clip", "ast",
+		// fix (Sprint 865) stays a visible verb under more, off the featured screen (8afa34b9).
+		"fix"} {
 		if !has(s.More, name) {
 			t.Errorf("more (keep-visible) missing %q", name)
 		}
