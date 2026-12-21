@@ -69,3 +69,4 @@
     - A-44, A-45 and A-46 record a reachable requester name; a stamped agent keeps its own.
     - A-47 and A-48 record an undeliverable notice with its cause and the reaching command; A-49 delivers nothing to a self-answered request.
     - A-50 to A-54 steer one fixed-format line with no free text, keep the inbox notice for a session that is not steerable, refuse a visible prompt, and deliver a deny as an allow.
+    - A-55 to A-62 let only the seated assistant answer on the person's words, never on its own request, with the person's deny kept and risk-tagged allows refused; seating the assistant is unchanged.

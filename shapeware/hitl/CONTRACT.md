@@ -14,7 +14,7 @@ Behavioural specification for the `hitl` surface: how an agent puts a typed "nee
   | `agent:NAME` | `BASHY_PRINCIPAL=tester BASHY_AGENT=NAME`: an agent session running for tester |
 
   Nothing else in the environment marks an agent. The agents are `mgr-741` (a sprint manager raising requests), `steward-agent` (the delegate tester designates in A-14) and `intruder` (an agent nobody designated).
-- `session gotest PKG NAME` runs one pinned go test and prints exactly `PASS NAME` or `FAIL NAME` (A-33 to A-54). Each `PKG` is a package of the yoke module the implementation pins.
+- `session gotest PKG NAME` runs one pinned go test and prints exactly `PASS NAME` or `FAIL NAME` (A-33 to A-62). Each `PKG` is a package of the yoke module the implementation pins.
 - Output is compared as plain text, standard output then standard error, except where the assertion asks for `--json`: JSON output is compared structurally, and an object holding `"...": "..."` is open (other keys may be present). `...` in text matches any text. `{ID}` binds on its first match (A-02) and is the same value afterwards.
 
 ## Output rules
@@ -22,7 +22,7 @@ Behavioural specification for the `hitl` surface: how an agent puts a typed "nee
 - **Envelope.** Every JSON document `approve` prints carries `"schema_version": "bashy-approve-v1"`. A request view always has `id`, `state`, `token`, `source`, `requester`, `created` and `expires`; a needs request adds `need`, `need_state` and, when offered, `options`; a decided one adds `decision`. Request views are open objects; only the keys an assertion names are judged. The two list envelopes (A-09, A-20) are closed objects: exactly `schema_version` and `approvals`, with the `approvals` array compared element by element, so the number of requests listed is judged.
 - **Request ids.** A request is named by its id (32 hexadecimal digits), by a unique prefix of it, or, for a needs request, by `key:K`, where `K` is the `--key` it was raised with. Answer lines print the first eight digits of the id.
 - **Answer line.** Deciding a needs request prints `VERDICT ID8`, then ` option OPTION` when an option was chosen, then ` (by AGENT on behalf of HUMAN)` for a delegate's answer, or ` (overrides VERDICT by WHO via VIA)` for an override (A-19, A-22, A-25). `wait` prints the same line (A-27). An approval raised with an argv prints its resume flag `--confirm=TOKEN:yes|no` instead (A-04, A-06).
-- **Errors.** A refusal or an invalid request prints one line on standard error and exits 1. The refusal texts are fixed: `ask: this approval has already been decided` (a second answer), `approve: only the human this request is for, or their delegate inside its scope, may answer it` (a caller who may not answer; an agent's refusal adds ` (AGENT is not HUMAN's delegate for this request)` and names `--on-instruction`, the flag the person's own assistant uses when the person asked it in their words; a request with a deploy, security, credentials, money, delete or access risk tag stays the person's), `approve: only the human may designate or revoke a delegate` (an agent's refusal names `--on-instruction`; a delegation set that way lasts at most 24 hours and never widens a risk tag), and `approve: only the human may override a decision`.
+- **Errors.** A refusal or an invalid request prints one line on standard error and exits 1. The refusal texts are fixed: `ask: this approval has already been decided` (a second answer), `approve: only the human this request is for, or their delegate inside its scope, may answer it` (a caller who may not answer; an agent's refusal adds ` (AGENT is not HUMAN's delegate for this request)` and names the agent holding the person's assistant seat, the only agent that answers with `--on-instruction` when the person asked it in their words (`bashy team show` names it); a request with a deploy, security, credentials, money, delete or access risk tag stays the person's), `approve: only the human may designate or revoke a delegate` (an agent's refusal names `--on-instruction`; a delegation set that way lasts at most 24 hours and never widens a risk tag), and `approve: only the human may override a decision`.
 - **Human-read text.** `list` and `show` without `--json` are for people; this contract judges `show` where its lines are fixed and `list` only through `--json`.
 
 ## Definitions (input)
@@ -37,7 +37,7 @@ Behavioural specification for the `hitl` surface: how an agent puts a typed "nee
 ## Service rules
 
 - **One queue.** A needs request is an approval: same store, same ids, same first-decider-wins decision, same room timeline events. Raising again with the same key while the first is undecided returns the first (A-08, A-09).
-- **Who may answer.** The human may answer any of their requests. On the board the human is a signed-in owner: not the unauthenticated loopback default, not a paired device, not a cloud caller without a signed owner relationship. An agent may answer only as the active delegate, only a request routed to it and still in its scope (A-17, A-18, A-19, A-31). Another person may not (A-23). The board answers as the signed-in host owner, never as the unauthenticated loopback default (A-36, A-37, A-38).
+- **Who may answer.** The human may answer any of their requests. On the board the human is a signed-in owner: not the unauthenticated loopback default, not a paired device, not a cloud caller without a signed owner relationship. An agent may answer only as the active delegate, only a request routed to it and still in its scope (A-17, A-18, A-19, A-31). An agent answers on the person's own words (`--on-instruction`) only when it holds the person's assistant seat, and never a request it raised itself; a request with a non-delegable risk tag stays the person's to allow, while the seated assistant may record the person's deny (A-55 to A-61). Another person may not (A-23). The board answers as the signed-in host owner, never as the unauthenticated loopback default (A-36, A-37, A-38).
 - **On behalf.** A delegate's answer is recorded as made by the delegate on the human's behalf (`decision.by`, `decision.on_behalf_of`, `decision.via` `delegate`) and listed by `approve list --all --on-behalf` (A-19, A-20).
 - **Human only.** Only the human designates, revokes (A-13) or overrides (A-21). An override replaces the standing decision and keeps the one it replaced in `prior_decisions` (A-22, A-28). Revoking takes effect at once: what was delegated escalates to the human and the former delegate is refused (A-31, A-33).
 - **The human is alerted.** Every undecided request in state `open`, `overdue` or `escalated` is listed on the sprint board web UI as Needs you, with its options and recommendation (A-36) and, for its sprint, on `bashy sprint show` (A-39). A delegated request is not.
@@ -202,7 +202,7 @@ exit: 0
 An agent nobody designated cannot answer.
 ```console
 $ session agent:intruder approve allow key:review --option accept
-approve: only the human this request is for, or their delegate inside its scope, may answer it (intruder is not tester's delegate for this request) — if tester asked you to answer it, rerun with --on-instruction "<their words>" (recorded as your decision on their behalf, with their words)
+approve: only the human this request is for, or their delegate inside its scope, may answer it (intruder is not tester's delegate for this request) — if tester asked for it, the agent holding tester's assistant seat answers it with --on-instruction "<their words>" (see bashy team show), or tester does
 ```
 exit: 1
 
@@ -210,7 +210,7 @@ exit: 1
 The delegate cannot answer a request outside its scope.
 ```console
 $ session agent:steward-agent approve allow key:sec
-approve: only the human this request is for, or their delegate inside its scope, may answer it (steward-agent is not tester's delegate for this request) — if tester asked you to answer it, rerun with --on-instruction "<their words>" (recorded as your decision on their behalf, with their words)
+approve: only the human this request is for, or their delegate inside its scope, may answer it (steward-agent is not tester's delegate for this request) — if tester asked for it, the agent holding tester's assistant seat answers it with --on-instruction "<their words>" (see bashy team show), or tester does
 ```
 exit: 1
 
@@ -314,7 +314,7 @@ exit: 0
 The former delegate is refused.
 ```console
 $ session agent:steward-agent approve allow key:fyi
-approve: only the human this request is for, or their delegate inside its scope, may answer it (steward-agent is not tester's delegate for this request) — if tester asked you to answer it, rerun with --on-instruction "<their words>" (recorded as your decision on their behalf, with their words)
+approve: only the human this request is for, or their delegate inside its scope, may answer it (steward-agent is not tester's delegate for this request) — if tester asked for it, the agent holding tester's assistant seat answers it with --on-instruction "<their words>" (see bashy team show), or tester does
 ```
 exit: 1
 
@@ -499,5 +499,69 @@ A deny is delivered to the session the same way as an allow.
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/chat TestNeedDenyIsSteeredLikeAllow
 PASS TestNeedDenyIsSteeredLikeAllow
+```
+exit: 0
+
+### A-55
+An agent that does not hold the person's assistant seat is refused on the person's words, and the refusal names the seat and `bashy team show`.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/ask TestInstructionRefusedWithoutAssistantSeat
+PASS TestInstructionRefusedWithoutAssistantSeat
+```
+exit: 0
+
+### A-56
+The seated assistant does not answer a request it raised itself, even on the person's words.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/ask TestInstructionRefusedOnAssistantsOwnRequest
+PASS TestInstructionRefusedOnAssistantsOwnRequest
+```
+exit: 0
+
+### A-57
+With the assistant seat empty, no agent answers on the person's words.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/ask TestInstructionRefusedWhenAssistantSeatEmpty
+PASS TestInstructionRefusedWhenAssistantSeatEmpty
+```
+exit: 0
+
+### A-58
+The seated assistant answers an untagged request on the person's words; the decision records the assistant, the person and the words, and the person still overrides it.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/ask TestInstructedAgentAnswersTriageNeed
+PASS TestInstructedAgentAnswersTriageNeed
+```
+exit: 0
+
+### A-59
+The seated assistant records the person's deny of a risk-tagged request on their words.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/ask TestInstructionDeniesRiskTaggedNeed
+PASS TestInstructionDeniesRiskTaggedNeed
+```
+exit: 0
+
+### A-60
+The seated assistant's allow of a risk-tagged request on the person's words is refused, naming the tag.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/ask TestInstructionNeverAnswersRiskTaggedNeed
+PASS TestInstructionNeverAnswersRiskTaggedNeed
+```
+exit: 0
+
+### A-61
+A requester answering its own request on the person's words is refused and nothing is delivered.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/ask TestNeedSelfAnswerDeliversNothing
+PASS TestNeedSelfAnswerDeliversNothing
+```
+exit: 0
+
+### A-62
+The person seats their assistant from their own vendor session on their words, unchanged by the seat rule.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/team TestAssistantTakeoverFromOwnVendorSession
+PASS TestAssistantTakeoverFromOwnVendorSession
 ```
 exit: 0
