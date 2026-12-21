@@ -537,7 +537,7 @@ func gitCommitCmd() *cobra.Command {
 // the bare form renders bashy's own human summary.
 func gitStatusCmd(external *bool) *cobra.Command {
 	cmd := &cobra.Command{
-		Use:   "status [path]",
+		Use:   "status [<pathspec>...]",
 		Short: "Show working tree status",
 		Example: `  bashy git status
   bashy git status --porcelain     # host-git identical (engine-native)`,
@@ -556,18 +556,14 @@ func gitStatusCmd(external *bool) *cobra.Command {
 					return cmd.Help()
 				}
 			}
-			if len(args) > 1 || (len(args) == 1 && strings.HasPrefix(args[0], "-")) {
+			if len(args) > 0 {
 				res, err := gitExecOrExternal(cmd.Context(), ".", append([]string{"status"}, args...), *external)
 				if err != nil {
 					return err
 				}
 				return renderGitResult(cmd, res)
 			}
-			repo := "."
-			if len(args) > 0 {
-				repo = args[0]
-			}
-			result, entries, err := outgit.Status(repo)
+			result, entries, err := outgit.Status(".")
 			if err != nil {
 				return err
 			}
@@ -930,9 +926,9 @@ func gitCheckoutCmd() *cobra.Command {
 func gitDiffCmd(external *bool) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "diff [rev1 [rev2]]",
-		Short: "Show changes (summary for the working tree, full patch between revisions)",
+		Short: "Show a patch for unstaged changes or between revisions",
 		Args:  cobra.ArbitraryArgs,
-		Example: `  bashy git diff                    # working-tree summary
+		Example: `  bashy git diff                    # unstaged patch
   bashy git diff --staged
   bashy git diff HEAD~1 HEAD        # full patch between commits
   bashy git diff main..feature-x`,
@@ -973,27 +969,11 @@ func gitDiffCmd(external *bool) *cobra.Command {
 				fmt.Fprint(cmd.OutOrStdout(), patch)
 				return nil
 			}
-			_, entries, err := outgit.Status(".")
+			res, err := gitExecOrExternal(cmd.Context(), ".", []string{"diff"}, *external)
 			if err != nil {
 				return err
 			}
-			out := cmd.OutOrStdout()
-			label := "Working tree changes:"
-			wantStaged := false
-			matched := false
-			for _, e := range entries {
-				if e.Staged == wantStaged {
-					if !matched {
-						fmt.Fprintln(out, label)
-						matched = true
-					}
-					fmt.Fprintf(out, "  %s  %s\n", e.Status, e.File)
-				}
-			}
-			if !matched {
-				fmt.Fprintln(out, "no changes")
-			}
-			return nil
+			return renderGitResult(cmd, res)
 		},
 	}
 	return cmd

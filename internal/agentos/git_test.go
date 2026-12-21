@@ -170,8 +170,8 @@ func TestGitCommandWiring(t *testing.T) {
 	if err != nil {
 		t.Fatalf("diff: %v\n%s", err, out)
 	}
-	if !strings.Contains(out, "no changes") {
-		t.Errorf("expected 'no changes' for clean tree, got:\n%s", out)
+	if out != "" {
+		t.Errorf("expected empty diff for clean tree, got %q", out)
 	}
 }
 

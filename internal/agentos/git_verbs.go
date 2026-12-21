@@ -58,10 +58,10 @@ func gitRevListCmd(external *bool) *cobra.Command {
 
 func gitConfigCmd() *cobra.Command {
 	var (
-		global bool
-		unset  bool
-		get    bool
-		getAll bool
+		global, local, system bool
+		unset                 bool
+		get                   bool
+		getAll                bool
 	)
 	cmd := &cobra.Command{
 		Use:   "config <key> [value]",
@@ -74,41 +74,31 @@ func gitConfigCmd() *cobra.Command {
   bashy git config --global --get-all credential.https://github.com.helper`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			key := args[0]
-			if getAll {
-				if get || unset || len(args) != 1 {
-					return fmt.Errorf("git config --get-all takes exactly one key, no value, and no --get or --unset; read one value with: bashy git config --get %s", key)
-				}
-				values, err := outgit.ConfigGetAll("", key, global)
-				if err != nil {
-					return err
-				}
-				if len(values) == 0 {
-					// Match `git config --get-all <key>`: silent, exit 1.
-					cmd.SilenceUsage = true
-					cmd.SilenceErrors = true
-					return fmt.Errorf("config: %s is not set", key)
-				}
-				for _, v := range values {
-					fmt.Fprintln(cmd.OutOrStdout(), v)
-				}
-				return nil
-			}
-			if get && (unset || len(args) != 1) {
-				return fmt.Errorf("git config --get takes exactly one key and no value")
+			if (get || getAll) && (get && getAll || unset || len(args) != 1) {
+				return fmt.Errorf("git config: use --get or --get-all with one key and no value")
 			}
 			if len(args) == 1 && !unset {
-				value, found, err := outgit.ConfigGet("", key)
+				argv := []string{"config"}
+				switch {
+				case global:
+					argv = append(argv, "--global")
+				case local:
+					argv = append(argv, "--local")
+				case system:
+					argv = append(argv, "--system")
+				}
+				if getAll {
+					argv = append(argv, "--get-all")
+				}
+				res, err := outgit.Exec(cmd.Context(), ".", append(argv, key))
 				if err != nil {
 					return err
 				}
-				if !found {
-					// Match `git config <key>`: silent, exit 1.
-					cmd.SilenceUsage = true
-					cmd.SilenceErrors = true
-					return fmt.Errorf("config: %s is not set", key)
-				}
-				fmt.Fprintln(cmd.OutOrStdout(), value)
-				return nil
+				cmd.SilenceErrors = true
+				return renderGitResult(cmd, res)
+			}
+			if local || system {
+				return fmt.Errorf("git config: --local and --system support reads only, use --get <key>")
 			}
 			value := ""
 			if len(args) == 2 {
@@ -122,6 +112,9 @@ func gitConfigCmd() *cobra.Command {
 		},
 	}
 	cmd.Flags().BoolVar(&global, "global", false, "Read/write the user-global config file instead of the repo's")
+	cmd.Flags().BoolVar(&local, "local", false, "Read only the repository config")
+	cmd.Flags().BoolVar(&system, "system", false, "Read only the system config")
+	cmd.MarkFlagsMutuallyExclusive("global", "local", "system")
 	cmd.Flags().BoolVar(&unset, "unset", false, "Remove the key")
 	cmd.Flags().BoolVar(&get, "get", false, "Read the key's value (the same as giving only the key)")
 	cmd.Flags().BoolVar(&getAll, "get-all", false, "Read every value of a multi-valued key, one per line (system, global, then local; only the global file with --global)")
