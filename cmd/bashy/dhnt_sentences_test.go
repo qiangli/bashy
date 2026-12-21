@@ -100,11 +100,15 @@ var dhntSentenceFixtures = map[string]sentenceFixture{
 	"P4": {mode: "run", slots: map[string]string{"QUESTION": "Spend five dollars?"}},
 	"P5": {mode: "form", why: "the answer comes from a person or the agent they delegated", slots: map[string]string{"ID": "@P1"}},
 	"P6": {mode: "run", slots: map[string]string{"STATUS": "the build is green"}},
-	// P7 lands at the person, and an agent told to allow it on the person's
-	// words is refused for its risk tag; the request stays pending.
+	// P7 lands at the person, and even the agent holding the person's
+	// assistant seat, told to allow it on the person's words, is refused for
+	// its risk tag; the request stays pending. The seat is assigned first:
+	// since story 84c9cc33 an agent outside the seat is refused before the
+	// risk rule is reached (yoke 2363140f), so P7 would not test the risk rule.
 	"P7": {mode: "run", slots: map[string]string{"QUESTION": "Hand sprint 7 off unattended?"}, capture: `(?m)^([0-9a-f]{16,})$`,
 		after: []sentenceCheck{
 			{argv: []string{"approve", "show", "@P7"}, match: `(?m)^link:\s+owner\b`},
+			{argv: []string{"team", "assign", "assistant", "--to", "gate-assistant"}, match: `.`},
 			{argv: []string{"approve", "allow", "@P7", "--option", "yes", "--on-instruction", "yes, hand it off unattended"}, agent: "gate-assistant", exit: 1,
 				match: `carries risk security, which only \S+ can allow, even on instruction`},
 			{argv: []string{"approve", "show", "@P7"}, match: `(?m)^state:\s+pending\b`},
