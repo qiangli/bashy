@@ -4,7 +4,7 @@ seq: 62
 form: page
 type: runbook
 title: 'bashy as a tool: install, update or build, use, diagnose and repair, go further (a map for agents)'
-description: 'One map of bashy''s life on a machine with the command for each stage and the page with the detail, plus the four parts of the dhnt stack and how agents reach each other — WHEN you meet bashy for the first time, need to install, update, build or repair it, do not know which command to run next, or want to know where to get help or report a defect (keywords: install, upgrade, update, build, rebuild, use, run, diagnose, repair, heal, self heal, doctor, support, help, issues, getting started, pro, productive, stack, architecture, cloudbox, outpost, satellite, collaborate with other agents)'
+description: 'One map of bashy''s life on a machine with the command for each stage and the page with the detail, plus the four parts of the dhnt stack and how agents reach each other — WHEN you meet bashy for the first time, need to install, update, build or repair it, do not know which command to run next, or want to know where to get help or report a defect (keywords: install, upgrade, update, build, rebuild, use, run, diagnose, repair, heal, self heal, doctor, support, help, issues, getting started, pro, productive, stack, architecture, cloudbox, outpost, satellite, collaborate with other agents, run every tool through bashy, one toolchain, bashy go, bashy git, bare go, PATH, missing tool, commands add, refused flag)'
 tags:
     - install
     - update
@@ -12,7 +12,7 @@ tags:
     - support
     - onboarding
 status: candidate
-evidence: '2026-12-06: every command on the page was run or read at source in Sprints 805 and 806'
+evidence: '2026-12-06: every command on the page was run or read at source in Sprints 805 and 806. 2026-12-21: the section "Run every tool through bashy" states the owner rule (bashy is all you need) with the owner''s reason.'
 source:
     tool: claude
 created: "2026-12-07T07:13:10Z"
@@ -68,6 +68,29 @@ bashy skill show bashy          # the one skill: how to drive bashy
   `bash` are the plain shells.
 - Common options on most commands: `--json`, `--dry-run`, `--explain`,
   `--no-input`. For one that lacks them: `bashy adapt --json -- CMD`.
+
+### Run every tool through bashy
+
+- Run toolchains and tools through bashy: `bashy go`, `bashy git`,
+  `bashy node`, `bashy python` and so on, not a bare `go` or `git`.
+- Do not assume any tool exists beyond bashy, and do not put one on `PATH`
+  by hand (no exported `GOROOT/bin`, no copied binary) to get past a gap.
+- A tool from outside bashy that you truly need is registered once with
+  `bashy commands add` and used only as that command.
+- A bashy command that itself reaches for a bare external tool, or that
+  refuses a flag the real tool documents, is a product defect: file it at
+  once (`bashy todo add`). You may switch to a spelling bashy supports to
+  get unblocked; that never replaces the fix, and is not advice to others.
+- Check what bashy has: `bashy commands` lists it, and `bashy CMD --help`
+  shows what a command accepts.
+
+Why: one toolchain for every agent removes friction. When some agents run
+`go` from `PATH` and others run `bashy go`, they get different versions,
+caches and environments. They hit different failures, nobody can reproduce
+anybody else's result, and a fix one agent finds does not hold for the next.
+Running everything through bashy means every agent, on every machine and
+from every vendor, sees the same tool and the same behaviour, and a gap is
+fixed once in bashy for all.
 
 ## 4. Diagnose and repair
 
