@@ -54,7 +54,8 @@
   intent: Set a shape grant for a circle as the local owner and read it back.
   acceptance:
     - S-31 sets the shape grant for fixture-circle and S-32 reads it back.
-    - S-09 rejects an unknown scope name and S-10 accepts edit through scope-name validation.
+    - S-09 rejects an unknown scope name; S-10 accepts edit and S-49 accepts approve through scope-name validation.
+    - S-50 asserts that approve scope admits a member to shape_approve and shape_undo on the site MCP, and that the gateway route stays owner-only.
 - id: source-proposals
   effort: 3
   status: verified
