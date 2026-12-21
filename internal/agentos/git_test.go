@@ -962,3 +962,34 @@ func TestGitCheckoutFileMatchesHostGit(t *testing.T) {
 		t.Fatal("checkout -- a.txt changed HEAD or the index")
 	}
 }
+
+func TestGitSwitchCommitDestination(t *testing.T) {
+	repo := gitGlobalsRepo(t)
+	host := func(args ...string) string {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		cmd.Dir = repo
+		out, err := cmd.Output()
+		if err != nil {
+			t.Fatalf("git %q: %v", args, err)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	original := host("symbolic-ref", "HEAD")
+	base := host("rev-parse", "HEAD")
+	if out, diag, rc := runGitDoor(t, repo, "switch", "-c", "review/X"); rc != 0 {
+		t.Fatalf("switch -c: %d %q %q", rc, out, diag)
+	}
+	host("-c", "user.name=Test", "-c", "user.email=t@example.invalid", "commit", "-qm", "on topic", "--allow-empty")
+	if host("symbolic-ref", "HEAD") != "refs/heads/review/X" || host("rev-parse", original) != base || host("rev-parse", "HEAD") == base {
+		t.Fatal("next commit did not land exclusively on the new branch")
+	}
+	if out, diag, rc := runGitDoor(t, repo, "switch", "-C", "review/reset"); rc != 0 {
+		t.Fatalf("switch -C: %d %q %q", rc, out, diag)
+	}
+	for _, args := range [][]string{{"switch", "-c", "review/X"}, {"switch", "--unsupported"}} {
+		if _, diag, rc := runGitDoor(t, repo, args...); rc == 0 || diag == "" || host("symbolic-ref", "HEAD") != "refs/heads/review/reset" {
+			t.Fatalf("%q did not refuse safely: %d %q", args, rc, diag)
+		}
+	}
+}
