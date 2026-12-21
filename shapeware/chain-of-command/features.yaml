@@ -19,6 +19,7 @@
     - A-63 reserves contracted delivery acceptance for the owner supervisor.
     - A-36 accepts after independent review with no assistant.
     - A-45 accepts without that review only under the owner's directive naming the story.
+    - A-78 through A-82 count a verdict for the delivery whose commit it names, before or after the submission, within the round.
 - id: steward-recovery
   effort: 8
   status: verified

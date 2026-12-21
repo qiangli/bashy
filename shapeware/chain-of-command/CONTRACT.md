@@ -17,7 +17,13 @@ change without saving it and give a working repair.
 
 A person's session can take the assistant seat. It cannot approve a
 decision reserved to the person. For contracted work, the owner's supervisor
-records approval after reviewing a submitted delivery. A contractor lease
+records approval of a delivery it reviewed. A verdict names the commit it
+reviewed and a submission names the commit it delivers; at acceptance a
+verdict counts for the delivery whose commit it names, whether it was
+recorded before the submission or after it, within the same delivery round
+(claim to accept). A verdict that names another commit, or none, counts only
+when it was recorded after the submission. A later request-changes still
+wins. A contractor lease
 never grants that power. For ordinary work the manager accepts a story on its
 evidence, even with no assistant session. bashy provides the review as a
 tool and imposes it on nobody: a review by a different vendor is required
@@ -760,5 +766,45 @@ A damaged journal is refused for a deputy act, the conduct check and the occupan
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/steward TestDeputyCorruptJournalRejected
 PASS TestDeputyCorruptJournalRejected
+```
+exit: 0
+
+### A-78
+An approval recorded before the submission counts at acceptance when it names the commit the submission names.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/weave TestSprintVerdictBeforeSubmitSameCommitCounts
+PASS TestSprintVerdictBeforeSubmitSameCommitCounts
+```
+exit: 0
+
+### A-79
+An approval recorded before the submission that names a different commit does not count, and the refusal names the review of the submitted commit.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/weave TestSprintVerdictBeforeSubmitOtherCommitRefused
+PASS TestSprintVerdictBeforeSubmitOtherCommitRefused
+```
+exit: 0
+
+### A-80
+An approval recorded after the submission with no commit counts as before.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/weave TestSprintVerdictAfterSubmitWithoutCommitCounts
+PASS TestSprintVerdictAfterSubmitWithoutCommitCounts
+```
+exit: 0
+
+### A-81
+A request-changes recorded after an approval of the same commit wins at acceptance.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/weave TestSprintVerdictLaterRequestChangesWins
+PASS TestSprintVerdictLaterRequestChangesWins
+```
+exit: 0
+
+### A-82
+A verdict from an earlier delivery round never counts, whatever commit it names.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/weave TestSprintVerdictEarlierRoundNeverCounts
+PASS TestSprintVerdictEarlierRoundNeverCounts
 ```
 exit: 0

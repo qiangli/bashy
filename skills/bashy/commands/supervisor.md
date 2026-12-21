@@ -129,8 +129,13 @@ Review the sprint before anyone works on it. For every story:
    accept. Tests and a contract's check are its evidence. The judge is
    never the doer, and works from the spec and the diff, not from the
    worker's summary. It records its verdict with `bashy sprint
-   review-result`; the seat holding the sprint then records acceptance on
-   that verdict.
+   review-result --commit REPO@SHA`, naming the commit it reviewed; the
+   seat holding the sprint then records acceptance on that verdict. A
+   verdict that names the commit the submission names (`bashy sprint
+   submit --commit REPO@SHA`) counts whether it was recorded before the
+   submission or after it, so a story can be reviewed on its branch before
+   it is pushed. A verdict without a commit counts only after the
+   submission.
 
    Decide at review whether the story needs a judge at all. Prefer test
    specs and contract assertions: where they carry the proof and a review
