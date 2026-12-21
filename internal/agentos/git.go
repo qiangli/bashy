@@ -223,7 +223,7 @@ var unimplementedGitVerbs = map[string]string{
 	"apply":       "unified patches apply natively; binary patches and -R/--cached/--index need a host git (--external)",
 	"am":          "mailbox patch application is out of scope. Make the edits directly and commit",
 	"clean":       "clean -fd/-n runs natively; -x/-X/-e/-i need a host git (--external)",
-	"submodule":   "update --init [PATH...] runs natively; status, foreach, sync and the other forms need a host git (--external)",
+	"submodule":   "update --init [--recursive] [PATH...] runs natively; status, foreach, sync and the other forms need a host git (--external)",
 	"worktree":    "add/remove/list run natively; exotic flags need a host git (--external)",
 	"reflog":      "go-git does not maintain a reflog. \"bashy git log\" shows reachable history",
 	"bisect":      "bisect is out of scope. \"bashy git checkout <commit>\" lets you test revisions manually",
