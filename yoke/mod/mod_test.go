@@ -15,3 +15,13 @@ func TestStandaloneHelpAndDeps(t *testing.T) {
 	}
 	adapter.AssertStandaloneDeps(t, "mod")
 }
+
+// The adapter `bashy mod` runs links the toolchain, so gomod runs the go
+// command `bashy go` runs: with GoCommand unset it fell back to a go on
+// PATH, and a host whose only go is `bashy go` failed every pin move with
+// "exec: go: executable file not found in $PATH" (todo 4fb11a04).
+func TestAdapterRunsTheBashyGoToolchain(t *testing.T) {
+	if gomod.GoCommand == nil {
+		t.Fatal("the mod adapter must link external/gotoolchain so gomod.GoCommand is set")
+	}
+}
