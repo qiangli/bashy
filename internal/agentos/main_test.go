@@ -164,7 +164,17 @@ func runAgentOSTests(m *testing.M) int {
 			os.Unsetenv(k)
 		}
 		// The rest of a live agent session (story 2c0c0c11): its session,
-		// claim and delegation variables and every vendor session marker.
+		// claim and delegation variables, every vendor session marker, and
+		// each catalogued tool's session-id variables (the SessionEnv list
+		// Tool.CurrentSession reads), so the suite is hermetic under any
+		// vendor's session, not only one.
+		if tools, err := fleet.New().Tools(true); err == nil {
+			for _, tool := range tools {
+				for _, k := range tool.CLI.Launch.SessionEnv {
+					os.Unsetenv(k)
+				}
+			}
+		}
 		for _, kv := range os.Environ() {
 			k, _, _ := strings.Cut(kv, "=")
 			if agentSessionEnv(k) {
