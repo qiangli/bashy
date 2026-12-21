@@ -871,15 +871,26 @@ func gitBranchCmd(external *bool) *cobra.Command {
 func gitCheckoutCmd() *cobra.Command {
 	var create, force, quiet, detach bool
 	cmd := &cobra.Command{
-		Use:   "checkout <branch>",
-		Short: "Switch to a branch, create/reset it, or detach to a revision",
+		Use:   "checkout <branch> | -- <file>",
+		Short: "Switch branches, detach at a revision, or restore a file from the index",
 		Args:  cobra.ExactArgs(1),
-		Example: `  bashy git checkout main
+		Example: `  bashy git checkout -- file.txt     # restore staged content
+  bashy git checkout main
   bashy git checkout -b feature-x      # create and switch
   bashy git checkout -B feature-x      # create/reset and switch
   bashy git checkout <commit-sha>      # detached HEAD
   bashy git checkout -q --detach <rev> # detached, no output`,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if cmd.ArgsLenAtDash() == 0 {
+				if create || force || detach {
+					return fmt.Errorf("checkout: omit -b, -B and --detach when restoring a file")
+				}
+				res, err := gitExecOrExternal(cmd.Context(), ".", []string{"checkout", "--", args[0]}, false)
+				if err != nil {
+					return err
+				}
+				return renderGitResult(cmd, res)
+			}
 			if create && force {
 				return fmt.Errorf("checkout: -b and -B are mutually exclusive")
 			}

@@ -920,3 +920,45 @@ func TestGitCachedDiffAndExternalFallback(t *testing.T) {
 		t.Fatalf("host fallback with door flag first: err=%v, output=%q", err, out)
 	}
 }
+
+func TestGitCheckoutFileMatchesHostGit(t *testing.T) {
+	repo := gitGlobalsRepo(t)
+	host := func(args ...string) string {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		cmd.Dir = repo
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+		return string(out)
+	}
+	write := func(body string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(repo, "a.txt"), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	host("branch", "a.txt")
+	head := host("symbolic-ref", "HEAD")
+	write("staged\n")
+	host("add", "a.txt")
+	write("unstaged\n")
+	want := host("checkout", "--", "a.txt")
+	file := filepath.Join(repo, "a.txt")
+	expected, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write("unstaged\n")
+	out, stderr, code := runGitDoor(t, repo, "checkout", "--", "a.txt")
+	if code != 0 || out != want || stderr != "" {
+		t.Fatalf("checkout = %d %q %q, want silent success", code, out, stderr)
+	}
+	if got, err := os.ReadFile(file); err != nil || !bytes.Equal(got, expected) {
+		t.Fatalf("file = %q, %v, want %q", got, err, expected)
+	}
+	if host("symbolic-ref", "HEAD") != head || host("show", ":a.txt") != "staged\n" {
+		t.Fatal("checkout -- a.txt changed HEAD or the index")
+	}
+}
