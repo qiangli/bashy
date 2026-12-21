@@ -61,6 +61,7 @@ func gitConfigCmd() *cobra.Command {
 		global bool
 		unset  bool
 		get    bool
+		getAll bool
 	)
 	cmd := &cobra.Command{
 		Use:   "config <key> [value]",
@@ -69,9 +70,29 @@ func gitConfigCmd() *cobra.Command {
 		Example: `  bashy git config user.name
   bashy git config user.name "Alice Example"
   bashy git config --global user.email alice@example.com
-  bashy git config --unset user.name`,
+  bashy git config --unset user.name
+  bashy git config --global --get-all credential.https://github.com.helper`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			key := args[0]
+			if getAll {
+				if get || unset || len(args) != 1 {
+					return fmt.Errorf("git config --get-all takes exactly one key, no value, and no --get or --unset; read one value with: bashy git config --get %s", key)
+				}
+				values, err := outgit.ConfigGetAll("", key, global)
+				if err != nil {
+					return err
+				}
+				if len(values) == 0 {
+					// Match `git config --get-all <key>`: silent, exit 1.
+					cmd.SilenceUsage = true
+					cmd.SilenceErrors = true
+					return fmt.Errorf("config: %s is not set", key)
+				}
+				for _, v := range values {
+					fmt.Fprintln(cmd.OutOrStdout(), v)
+				}
+				return nil
+			}
 			if get && (unset || len(args) != 1) {
 				return fmt.Errorf("git config --get takes exactly one key and no value")
 			}
@@ -103,6 +124,7 @@ func gitConfigCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&global, "global", false, "Read/write the user-global config file instead of the repo's")
 	cmd.Flags().BoolVar(&unset, "unset", false, "Remove the key")
 	cmd.Flags().BoolVar(&get, "get", false, "Read the key's value (the same as giving only the key)")
+	cmd.Flags().BoolVar(&getAll, "get-all", false, "Read every value of a multi-valued key, one per line (system, global, then local; only the global file with --global)")
 	return cmd
 }
 
