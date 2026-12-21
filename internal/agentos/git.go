@@ -36,6 +36,28 @@ func init() {
 	// Hint messages inside the shared git package ("run \"<CLIName>
 	// config user.name ...\"") should name our spelling of the command.
 	outgit.CLIName = "bashy git"
+	// `git submodule foreach` hands its command to a shell. The engine has
+	// none; bashy is one, so the command runs in this executable.
+	outgit.SubmoduleShell = gitSubmoduleShell
+}
+
+// gitSubmoduleShell runs one `submodule foreach` command as `bashy -c` in dir.
+func gitSubmoduleShell(ctx context.Context, dir, script string, env []string) (string, string, int, error) {
+	exe, err := os.Executable()
+	if err != nil {
+		return "", "", 0, fmt.Errorf("locate the bashy executable: %w", err)
+	}
+	cmd := exec.CommandContext(ctx, exe, "-c", script)
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), env...)
+	var stdout, stderr strings.Builder
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	err = cmd.Run()
+	var ee *exec.ExitError
+	if errors.As(err, &ee) {
+		return stdout.String(), stderr.String(), ee.ExitCode(), nil
+	}
+	return stdout.String(), stderr.String(), 0, err
 }
 
 // Yoke's engine decides which forms require PATH git. It inherits the process
@@ -223,7 +245,7 @@ var unimplementedGitVerbs = map[string]string{
 	"apply":       "unified patches apply natively; binary patches and -R/--cached/--index need a host git (--external)",
 	"am":          "mailbox patch application is out of scope. Make the edits directly and commit",
 	"clean":       "clean -fd/-n runs natively; -x/-X/-e/-i need a host git (--external)",
-	"submodule":   "update --init [--recursive] [PATH...] runs natively; status, foreach, sync and the other forms need a host git (--external)",
+	"submodule":   "update --init [--recursive] [PATH...] and foreach [--quiet] [--recursive] CMD run natively; status, sync and the other forms need a host git (--external)",
 	"worktree":    "add/remove/list run natively; exotic flags need a host git (--external)",
 	"reflog":      "go-git does not maintain a reflog. \"bashy git log\" shows reachable history",
 	"bisect":      "bisect is out of scope. \"bashy git checkout <commit>\" lets you test revisions manually",
