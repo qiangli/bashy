@@ -32,6 +32,7 @@ func TestDecideSrcPinRefresh(t *testing.T) {
 		{"unpublished commit", srcPinFacts{Present: true, Release: newSHA, Pristine: oldSHA}, srcPinRefuse, "unstamped build"},
 		{"previous release, uncommitted edits", srcPinFacts{Present: true, Release: newSHA, Pristine: oldSHA, Dirty: true}, srcPinRefuse, "uncommitted changes"},
 		{"not created by bashy", srcPinFacts{Present: true, Release: newSHA}, srcPinRefuse, "no pristine branch"},
+		{"checkout already later", srcPinFacts{Present: true, Release: oldSHA, Pristine: newSHA, Behind: true, Allowed: true}, srcPinRefuse, "does not move it back"},
 	} {
 		got, reason := decideSrcPinRefresh(tc.facts)
 		if got != tc.want || !strings.Contains(reason, tc.wantReason) || (tc.wantReason == "" && reason != "") {
@@ -339,5 +340,93 @@ func TestSelfRefreshSrcMigratesOnlyCleanLegacyCheckout(t *testing.T) {
 				t.Fatalf("managed pristine = %s, %v; want %s with legacy path gone", got, err, release)
 			}
 		})
+	}
+}
+
+// An older bashy does not move the checkout back. The case: a newer build
+// moved the source forward, and the older release, still on PATH, runs a
+// command (it ran `dag install` for that build). It used to refresh the
+// checkout to its own, earlier commit (umbrella todo 68951806).
+func TestRefreshSrcPinNeverMovesBack(t *testing.T) {
+	home, dir, oldSHA, newSHA := upgradedSrcFixture(t)
+	version, release := srcPinBashyVersion, srcPinReleaseCommit
+	t.Cleanup(func() { srcPinBashyVersion, srcPinReleaseCommit = version, release })
+	srcPinBashyVersion = func() string { return "1.0.0" }
+
+	// The newer release moves the checkout forward.
+	t.Setenv("BASHY_SRC_COMMIT", "")
+	srcPinReleaseCommit = func() string { return newSHA }
+	if action, err := refreshSrcPin(home, nil); action != srcPinUpgrade || err != nil {
+		t.Fatalf("forward: refreshSrcPin = %q, %v; want upgrade", action, err)
+	}
+
+	// The older release, stamped, runs next.
+	srcPinReleaseCommit = func() string { return oldSHA }
+	action, err := refreshSrcPin(home, nil)
+	if action != srcPinRefuse || err == nil {
+		t.Fatalf("older binary: refreshSrcPin = %q, %v; want a refusal", action, err)
+	}
+	for _, want := range []string{"later commit", "does not move it back", "bashy src upgrade bashy " + oldSHA} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("refusal %q does not say %q", err, want)
+		}
+	}
+	if got, err := ygit.ResolveCommit(dir, "pristine"); err != nil || got != newSHA {
+		t.Fatalf("pristine = %q, %v; want it left at %s", got, err, newSHA)
+	}
+
+	// Going back on purpose still works: the explicit commit is an instruction.
+	t.Setenv("BASHY_SRC_COMMIT", oldSHA)
+	if action, err := refreshSrcPin(home, nil); action != srcPinUpgrade || err != nil {
+		t.Fatalf("explicit commit: refreshSrcPin = %q, %v; want upgrade", action, err)
+	}
+	if got, err := ygit.ResolveCommit(dir, "pristine"); err != nil || got != oldSHA {
+		t.Fatalf("pristine = %q, %v; want %s after the explicit move", got, err, oldSHA)
+	}
+}
+
+// The install-time refresh of an unstamped build fetches first, so a commit
+// that is on origin's default branch counts as published even when the
+// checkout's own refs are from the last release. Stamped, offline, explicit
+// and already-eligible cases do not fetch.
+func TestSrcPinFetchForUnstamped(t *testing.T) {
+	home, dir, oldSHA, newSHA := upgradedSrcFixture(t)
+	version, release, fetch := srcPinBashyVersion, srcPinReleaseCommit, srcPinFetchFunc
+	t.Cleanup(func() { srcPinBashyVersion, srcPinReleaseCommit, srcPinFetchFunc = version, release, fetch })
+	srcPinReleaseCommit = func() string { return newSHA }
+	fetched := 0
+	srcPinFetchFunc = func(string) error { fetched++; return nil }
+	// The checkout's own refs are from the last release.
+	repo, err := gogit.PlainOpen(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.Storer.SetReference(plumbing.NewHashReference("refs/remotes/origin/main", plumbing.NewHash(oldSHA))); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Setenv("BASHY_SRC_COMMIT", "")
+	t.Setenv("BASHY_OFFLINE", "1")
+	srcPinBashyVersion = func() string { return "" }
+	srcPinFetchForUnstamped(home, nil)
+	if fetched != 0 {
+		t.Fatalf("offline: fetched %d times, want 0", fetched)
+	}
+	t.Setenv("BASHY_OFFLINE", "")
+	srcPinBashyVersion = func() string { return "1.0.0" }
+	srcPinFetchForUnstamped(home, nil)
+	if fetched != 0 {
+		t.Fatalf("stamped: fetched %d times, want 0", fetched)
+	}
+	srcPinBashyVersion = func() string { return "" }
+	t.Setenv("BASHY_SRC_COMMIT", newSHA)
+	srcPinFetchForUnstamped(home, nil)
+	if fetched != 0 {
+		t.Fatalf("explicit commit: fetched %d times, want 0", fetched)
+	}
+	t.Setenv("BASHY_SRC_COMMIT", "")
+	srcPinFetchForUnstamped(home, nil)
+	if fetched != 1 {
+		t.Fatalf("unstamped, refs stale: fetched %d times, want 1", fetched)
 	}
 }

@@ -52,6 +52,7 @@ type srcPinFacts struct {
 	Pristine string // tip of the `pristine` branch src fetch creates ("" when absent)
 	Dirty    bool   // the worktree has uncommitted changes
 	Allowed  bool   // release build, explicit override, or reachable from origin's default branch
+	Behind   bool   // the checkout is already past this binary's commit, and nobody asked to go back
 }
 
 // decideSrcPinRefresh maps the facts to an action and, for a refusal, the
@@ -64,6 +65,10 @@ func decideSrcPinRefresh(f srcPinFacts) (action, reason string) {
 		return srcPinRefuse, "it has no pristine branch, so bashy did not create it"
 	case f.Pristine == f.Release:
 		return srcPinCurrent, ""
+	case f.Behind:
+		// An older bashy that is still on PATH (it runs `dag install` for the
+		// build that replaces it) must not undo the newer one's source.
+		return srcPinRefuse, srcPinBehindReason
 	case f.Dirty:
 		return srcPinRefuse, "it has uncommitted changes"
 	case !f.Allowed:
@@ -72,6 +77,8 @@ func decideSrcPinRefresh(f srcPinFacts) (action, reason string) {
 		return srcPinUpgrade, ""
 	}
 }
+
+const srcPinBehindReason = "the checkout is already at a later commit than this binary, and an older bashy does not move it back"
 
 var (
 	srcPinBashyVersion  = cli.BashyVersion
@@ -137,6 +144,13 @@ func srcPinInspect(home string) (srcPinFacts, string, error) {
 	if f.Pristine == "" || f.Pristine == f.Release {
 		return f, dir, nil
 	}
+	override := strings.TrimSpace(os.Getenv("BASHY_SRC_COMMIT")) != ""
+	if !override {
+		if behind, err := ygit.IsAncestor(dir, f.Release, f.Pristine); err == nil && behind {
+			f.Behind = true
+			return f, dir, nil
+		}
+	}
 	if _, entries, err := ygit.Status(dir); err != nil || len(entries) > 0 {
 		f.Dirty = true
 	}
@@ -169,6 +183,12 @@ func refreshSrcPin(home string, w io.Writer) (string, error) {
 			"To refresh it: commit or discard your changes there, then run `bashy src upgrade bashy %s`; "+
 			"or move the directory away and run `bashy src fetch bashy`",
 			dir, shortSHA12(f.Release), why, f.Release)
+	}
+	if action == srcPinRefuse && reason == srcPinBehindReason {
+		return srcPinRefuse, fmt.Errorf("source checkout %s is at a later commit (%s) than this binary (%s) and was left alone: %s. "+
+			"Adapters and default commands may not match this binary. "+
+			"Use the newer bashy; or, to move the source back on purpose, run `bashy src upgrade bashy %s`",
+			dir, shortSHA12(f.Pristine), shortSHA12(f.Release), reason, f.Release)
 	}
 	if action == srcPinRefuse {
 		return refused(reason)
@@ -209,6 +229,32 @@ func refreshSrcPin(home string, w io.Writer) (string, error) {
 	return srcPinUpgrade, nil
 }
 
+// srcPinFetchForUnstamped updates the checkout's remote-tracking refs before
+// an explicit refresh by an unstamped build. Such a build may move the
+// checkout only to a commit on origin's default branch, and that is judged
+// from the checkout's own refs; a checkout nobody has fetched since the
+// release makes a commit pushed yesterday look unpublished. The first-use
+// refresh never fetches (it runs on every command); the install does, once.
+// Best effort: offline, sealed or unreachable leaves the refs as they were.
+func srcPinFetchForUnstamped(home string, w io.Writer) {
+	if srcPinBashyVersion() != "" || strings.TrimSpace(os.Getenv("BASHY_SRC_COMMIT")) != "" || src.Offline() || artifact.IsSealed("") {
+		return
+	}
+	f, dir, err := srcPinInspect(home)
+	if err != nil || !f.Present || f.Pristine == "" || f.Pristine == f.Release || f.Behind || f.Dirty || f.Allowed {
+		return
+	}
+	if err := srcPinFetchFunc(dir); err != nil && w != nil {
+		fmt.Fprintf(w, "bashy: could not fetch %s to check whether %s is published (%v)\n", dir, shortSHA12(f.Release), err)
+	}
+}
+
+// srcPinFetchFunc fetches origin in the checkout; tests replace it.
+var srcPinFetchFunc = func(dir string) error {
+	_, err := ygit.Fetch(ygit.FetchOptions{RepoPath: dir})
+	return err
+}
+
 // adapterSrcPinOnce limits the first-use refresh to one attempt per process.
 var (
 	adapterSrcPinOnce sync.Once
@@ -236,6 +282,7 @@ func selfRefreshSrcCmd() *cobra.Command {
 		Short: "Move the bashy source checkout to this release (local changes are kept or it refuses)",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			srcPinFetchForUnstamped(src.Home(), cmd.ErrOrStderr())
 			action, err := refreshSrcPin("", cmd.ErrOrStderr())
 			if err != nil {
 				return err

@@ -4,6 +4,7 @@
 package main
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -218,5 +219,32 @@ func TestResolveManualSourceDirsKeepsUmbrellaSiblings(t *testing.T) {
 	}
 	if want := []string{sh, coreutils}; !reflect.DeepEqual(sources, want) {
 		t.Fatalf("manual sources = %v, want %v", sources, want)
+	}
+}
+
+// The install ends by asking the installed bashy to move the source checkout
+// to its commit. A refusal is printed with the command to run later and does
+// not fail the install.
+func TestRefreshSourcePin(t *testing.T) {
+	var calls []string
+	var out strings.Builder
+	refreshSourcePin("/bin/bashy", func(exe string, args ...string) ([]byte, error) {
+		calls = append(calls, exe+" "+strings.Join(args, " "))
+		return []byte("source checkout refreshed to abc\n"), nil
+	}, &out)
+	if len(calls) != 1 || calls[0] != "/bin/bashy self refresh-src" {
+		t.Fatalf("calls = %q, want one self refresh-src by the installed bashy", calls)
+	}
+	if got := out.String(); got != "source checkout refreshed to abc\n" {
+		t.Fatalf("output = %q", got)
+	}
+	out.Reset()
+	refreshSourcePin("/bin/bashy", func(string, ...string) ([]byte, error) {
+		return []byte("bashy: source checkout ... was not refreshed"), errors.New("exit status 1")
+	}, &out)
+	for _, want := range []string{"was not refreshed", "source pin: not refreshed (exit status 1)", "/bin/bashy self refresh-src"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("output %q does not say %q", out.String(), want)
+		}
 	}
 }

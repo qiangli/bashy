@@ -88,6 +88,7 @@ func main() {
 	if err := os.Remove(bashyTarget + ".real"); err != nil && !errors.Is(err, os.ErrNotExist) {
 		fatal(fmt.Errorf("remove obsolete Bashy companion: %w", err))
 	}
+	refreshSourcePin(bashyTarget, runCommand, os.Stdout)
 	manualSourceDirs, err := resolveManualSourceDirs(shManDir, coreutilsManDir, downloadModuleDir)
 	if err != nil {
 		fatal(fmt.Errorf("resolve manual sources: %w", err))
@@ -97,6 +98,22 @@ func main() {
 	}
 
 	fmt.Printf("installed %s and %s (dhnt user bin); POSIX manuals in %s\n", bashTarget, bashyTarget, manDir)
+}
+
+// refreshSourcePin has the bashy that was just installed move the source
+// checkout in the bashy home to its own commit, as `bashy self install` does.
+// Without it the checkout stays where the previous bashy left it, and the
+// commands built from that source (sprint and the other adapters) keep the
+// previous behaviour. It never fails the install: the installed bashy says
+// why it did not move and what to run.
+func refreshSourcePin(bashy string, run commandRunner, out io.Writer) {
+	text, err := run(bashy, "self", "refresh-src")
+	if msg := strings.TrimSpace(string(text)); msg != "" {
+		fmt.Fprintln(out, msg)
+	}
+	if err != nil {
+		fmt.Fprintf(out, "source pin: not refreshed (%v); later: %s self refresh-src\n", err, bashy)
+	}
 }
 
 // installBash accepts previously verified legacy pairs. Retire their payload
