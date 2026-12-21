@@ -30,7 +30,7 @@ Tools and format: the judge is `bashy conform` (`spec check`, `run`, `cert`, `mu
 - **Choose the surface, not the repository.** A spec covers what a user or agent can observe: commands, outputs, pages, files written. For a large repository, convert one app or one command family at a time; a root `SKILL.md` can make the whole repository a shapeware folder later.
 - **You may read everything** (source, tests, README, help text): this is the reverse direction. What you may not do is copy implementation into the spec.
 - **Find how it starts.** Does the first command work on a fresh HOME, or does a server have to be started first? Does it use a fixed port? Write that down; it decides the first assertions and the lifecycle.
-- **Do builds, tests and runs on a test host,** never on a shared development machine.
+- **When the development machine is shared with other work or small, do builds, tests and runs on a test host you own;** otherwise run them where you are.
 
 ## Steps
 1. **`SKILL.md` at the root:** the type line, the standard run block, and a short behaviour summary that points at the contract. Put how this particular build is operated (its scripts, server, workarounds) in a separate section marked as not required of other implementations.

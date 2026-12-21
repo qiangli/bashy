@@ -195,8 +195,10 @@ Review the sprint before anyone works on it. For every story:
    and why.
    Include order, dependencies, overlap with other sessions, evidence, allowed
    test venues and cleanup in the brief. Require a root cause and a failing
-   targeted test for each fix. Keep VMs and containers off the dev box and
-   test hosted code on the gate host. Name the venue in full: the gate
+   targeted test for each fix. Choose the venue by resources: on a small
+   or shared dev box, run VMs, containers and heavy suites on a test host
+   you own; on a capable one, run them locally. Test hosted code on the
+   gate host. Name the venue in full: the gate
    host, a claimed lane, and the official bashy base image started through
    `bashy oci`. A different image or a container engine used directly is a
    change of venue the manager brings to you first, and another stock
