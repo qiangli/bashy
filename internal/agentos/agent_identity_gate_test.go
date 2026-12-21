@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/qiangli/yoke/pkg/bus"
+	"github.com/qiangli/yoke/pkg/principal"
 )
 
 // nativeSession is a vendor-CLI agent session that declared nothing. sessionID
@@ -30,6 +31,9 @@ func nativeSession(t *testing.T, tool, sessionID string) *bytes.Buffer {
 	bus.AdHocNotice = named
 	t.Cleanup(func() {
 		bus.DetectHarness, bus.CurrentSessionClaim, bus.AdHocNotice = priorDetect, priorSession, priorNotice
+		// The gate records the harness process-wide; a later test must not
+		// run as the agent this one simulated (story 2c0c0c11).
+		principal.RecordHarness("")
 	})
 	return named
 }

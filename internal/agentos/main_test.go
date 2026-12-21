@@ -11,7 +11,9 @@ import (
 	"github.com/bashsharp/bashsharp/cli"
 	"github.com/qiangli/bashy/internal/tmpl"
 	_ "github.com/qiangli/coreutils/cmds/all"
+	"github.com/qiangli/yoke/pkg/bus"
 	"github.com/qiangli/yoke/pkg/fleet"
+	"github.com/qiangli/yoke/pkg/principal"
 	"github.com/qiangli/yoke/pkg/shape"
 	"github.com/qiangli/yoke/pkg/testenv"
 )
@@ -161,8 +163,22 @@ func runAgentOSTests(m *testing.M) int {
 		for _, k := range append([]string{"BASHY_AGENT", "BASHY_AGENT_ID", "WEAVE_AGENT", "BASHY_INSTANCE", "BASHY_INSTANCE_UUID"}, fleet.MarkerEnvs()...) {
 			os.Unsetenv(k)
 		}
+		// The rest of a live agent session (story 2c0c0c11): its session,
+		// claim and delegation variables and every vendor session marker.
+		for _, kv := range os.Environ() {
+			k, _, _ := strings.Cut(kv, "=")
+			if agentSessionEnv(k) {
+				os.Unsetenv(k)
+			}
+		}
 		os.Setenv("BASHY_TEST_AGENT_ENV_CLEARED", "1")
 	}
+	// The harness PROCESS above `go test` is identity too: the first test to
+	// dispatch through the front door found it, recorded it process-wide
+	// (principal.RecordHarness) and every later test ran as that agent. Walk
+	// no further than this binary, as in a plain shell, and start unrecorded.
+	bus.ParentProcess = func(int) (int, bool) { return 0, false }
+	principal.RecordHarness("")
 
 	// Isolate the top-level process once so re-execs and built bashy
 	// children inherit the test home. A short /tmp path also leaves room
@@ -236,4 +252,17 @@ func runAgentOSTests(m *testing.M) int {
 		return nil, fmt.Errorf("refusing unstubbed sprint-owner launch in test: %s %s", path, strings.Join(args, " "))
 	}
 	return m.Run()
+}
+
+// agentSessionEnv names the variables a live agent session adds that the
+// suite must not inherit: the bashy session, claim, delegation and trace
+// variables and the vendor CLIs' session markers (story 2c0c0c11).
+func agentSessionEnv(k string) bool {
+	switch k {
+	case "BASHY_SESSION_CLAIM", "BASHY_MODEL_SESSION", "BASHY_INSTANCE_FAMILY", "BASHY_INSTANCE_LABEL",
+		"BASHY_FLEET_TOKEN", "BASHY_OUTPUT_PARENT", "BASHY_STAGE_TRACEPARENT", "BASHY_AGENT_MANIFEST",
+		"BASHY_PATH_DELEGATION_CHAIN", "BASHY_PATH_DELEGATION_DEPTH":
+		return true
+	}
+	return strings.HasPrefix(k, "CLAUDE_CODE_") || k == "CLAUDE_PID"
 }
