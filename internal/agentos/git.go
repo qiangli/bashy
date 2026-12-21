@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -395,6 +396,7 @@ func gitCommitCmd() *cobra.Command {
 		quiet       bool
 		allowEmpty  bool
 		noVerify    bool
+		dryRun      bool
 		authorName  string
 		authorEmail string
 		configPairs []string
@@ -409,6 +411,7 @@ func gitCommitCmd() *cobra.Command {
   bashy git commit -qm "Quiet"            # no summary output
   bashy git commit --allow-empty -m "Marker"
   bashy git commit --amend -m "Reword"
+  bashy git commit --dry-run -m "..."     # show what would be committed
   bashy git commit --author-name "Alice" --author-email "alice@example.com" -m "..."`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			message := strings.Join(messages, "\n\n")
@@ -417,6 +420,16 @@ func gitCommitCmd() *cobra.Command {
 			// forms agents use are the identity overrides — honor
 			// them (explicit --author-* still wins) and refuse any
 			// other key loudly instead of silently dropping it.
+			//
+			// git-commit(1) ENVIRONMENT: GIT_AUTHOR_NAME and
+			// GIT_AUTHOR_EMAIL outrank the user.* config, so they are
+			// taken before the -c pairs and after the explicit flags.
+			if authorName == "" {
+				authorName = os.Getenv("GIT_AUTHOR_NAME")
+			}
+			if authorEmail == "" {
+				authorEmail = os.Getenv("GIT_AUTHOR_EMAIL")
+			}
 			for _, pair := range configPairs {
 				key, value, ok := strings.Cut(pair, "=")
 				if !ok {
@@ -446,6 +459,9 @@ func gitCommitCmd() *cobra.Command {
 			}
 			if len(args) > 1 {
 				return fmt.Errorf("git commit: %d words before the paths, and only one can be the message; write git commit -m MESSAGE -- PATH...", len(args))
+			}
+			if dryRun {
+				return gitCommitDryRun(cmd, all || amend || len(paths) > 0)
 			}
 			if len(paths) > 0 {
 				if message != "" && messageFile != "" {
@@ -509,6 +525,9 @@ func gitCommitCmd() *cobra.Command {
 				AuthorEmail: authorEmail,
 			})
 			if err != nil {
+				if strings.Contains(err.Error(), "author field is required") {
+					return fmt.Errorf("git commit: no author identity is configured; set it with: bashy git config --global user.name NAME && bashy git config --global user.email EMAIL (or pass --author-name NAME --author-email EMAIL for this commit)")
+				}
 				return err
 			}
 			// noVerify needs no wiring: go-git never runs hooks, so
@@ -525,11 +544,58 @@ func gitCommitCmd() *cobra.Command {
 	cmd.Flags().BoolVarP(&all, "all", "a", false, "Stage tracked-and-modified files before committing")
 	cmd.Flags().BoolVarP(&quiet, "quiet", "q", false, "Suppress commit summary output")
 	cmd.Flags().BoolVar(&allowEmpty, "allow-empty", false, "Allow a commit whose tree matches its parent")
+	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Create no commit; show what would be committed")
 	cmd.Flags().BoolVarP(&noVerify, "no-verify", "n", false, "Skip pre-commit and commit-msg hooks (never run here)")
 	cmd.Flags().StringArrayVarP(&configPairs, "config", "c", nil, "Set config name=value for this command (user.name/user.email identity overrides)")
 	cmd.Flags().StringVar(&authorName, "author-name", "", "Override author name (otherwise read from repo/global config)")
 	cmd.Flags().StringVar(&authorEmail, "author-email", "", "Override author email")
 	return cmd
+}
+
+// gitCommitDryRun serves git commit --dry-run: no commit is made, the
+// long status is printed as host git prints it, and the exit status is 1
+// when nothing is staged (host git does so even with --allow-empty). With
+// -a, --amend or paths host git reports a different index or parent; those
+// forms are declined.
+func gitCommitDryRun(cmd *cobra.Command, otherIndex bool) error {
+	if otherIndex {
+		return fmt.Errorf("git commit --dry-run: with -a, --amend or paths it is not served natively; stage first (bashy git add PATH...) and run bashy git commit --dry-run, or read bashy git status --short")
+	}
+	// The engine renders the long form for a pathspec; the whole tree is
+	// the pathspec here, named relative to the working directory.
+	whole := "."
+	if top, err := gitExecOrExternal(cmd.Context(), ".", []string{"rev-parse", "--show-toplevel"}, false); err == nil && top.ExitCode == 0 {
+		root, rerr := filepath.EvalSymlinks(strings.TrimSpace(top.Stdout))
+		cwd, cerr := os.Getwd()
+		if cerr == nil {
+			cwd, cerr = filepath.EvalSymlinks(cwd)
+		}
+		if rerr == nil && cerr == nil {
+			if rel, err := filepath.Rel(cwd, root); err == nil {
+				whole = rel
+			}
+		}
+	}
+	res, err := gitExecOrExternal(cmd.Context(), ".", []string{"status", "--", whole}, false)
+	if err != nil {
+		return err
+	}
+	// Before the first commit, commit --dry-run words the header differently
+	// from status.
+	res.Stdout = strings.Replace(res.Stdout, "\n\nNo commits yet\n", "\n\nInitial commit\n", 1)
+	if err := renderGitResult(cmd, res); err != nil {
+		return err
+	}
+	short, err := gitExecOrExternal(cmd.Context(), ".", []string{"status", "--porcelain"}, false)
+	if err != nil {
+		return err
+	}
+	for _, line := range strings.Split(short.Stdout, "\n") {
+		if line != "" && line[0] != ' ' && line[0] != '?' {
+			return nil
+		}
+	}
+	return &gitExitError{code: 1, msg: "git: exit status 1", silent: true}
 }
 
 // gitStatusCmd: any flagged form (--short, --porcelain, -u…, -b, …) is
