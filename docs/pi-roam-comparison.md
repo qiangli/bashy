@@ -28,12 +28,13 @@ in the sources below. Both projects are young and will change.
   it with stand-in agents, and the author has used the commands by hand from a
   browser, Duet and Dots across two machines. A complete run by a real team on
   a real project is still to come.
-- Several people or agents can steer one running agent at the same time. Lines
-  sent with `bashy chat steer` are queued under the sender's name and delivered
-  one at a time, so they do not mix. You can also type at the agent's own
-  terminal while others steer it. One edge case: a steer that arrives while you
-  are halfway through a line joins that line. Sharing the terminal screen in a
-  browser is planned, not built.
+- Several people or agents can steer one running agent at the same time, and
+  the author works this way daily: a supervising agent on one machine steers
+  several live terminal sessions on another, while the author types into the
+  same sessions. Lines sent with `bashy chat steer` are queued and delivered
+  one at a time, so they do not mix. One edge case: a steer that arrives while
+  you are halfway through typing a line joins that line. Sharing the terminal
+  screen itself in a browser is planned, not built.
 - Native means native: an agent run without a container has your user's access.
 
 ## Sources
