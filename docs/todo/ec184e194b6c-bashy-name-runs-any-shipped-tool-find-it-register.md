@@ -49,3 +49,11 @@ Bare names inside scripts, prebuilt binaries or smaller first-use downloads (863
 4. `go test ./internal/agentos/...` has no failure that is not already red on the base commit (compare by test name; Sprint 957 tracks the known reds).
 5. The agent-identity judge (`shapeware/agent-identity`: source, build, test) passes on the candidate, because the front door changed.
 6. Nothing in the diff names a machine, login, address or home path.
+
+## Manager notes (2026-12-22)
+- Index the names a `register.sh` registers, not its directory name; some register several or none. Leave out test fixtures (`examples/desk/kit/internal/fixture`). If a shipped tool cannot be set up unattended, keep it in the index and make the test name it and say why; never drop it silently.
+- Put the look-up in a new file (`internal/agentos/shipped.go`, `shipped_test.go`); `agentos.go` gets only the call. Name every new test `TestShipped...`: the recorded verify runs `-run Shipped`.
+- Build with `GOWORK=off CGO_ENABLED=0`. A host without `go` can use `bashy go`.
+- Every hand run uses a throwaway HOME, BASHY_HOME and XDG_CACHE_HOME, with no `go` on PATH. Never register anything in the real home.
+- A user record that appears while setup runs also wins: re-check under the lock before registering.
+- Commit the contract, code and judge results together, with the Sprint, Story and Story-ID trailers, then submit. The manager merges and moves the pins; do not push.
