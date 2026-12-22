@@ -84,3 +84,36 @@ band, eligibility and channel. The report covers supplied attempts only.
 Do not route on a partial report. Record unlaunched assignments separately
 when describing missingness. No report automatically authorizes a retry,
 promotes conventions or changes a band.
+
+### Reconciling a partial run
+
+Use `--study-report FILES --study-plan PLAN.json` with one approved channel.
+Use a zero-byte ledger to audit a completely withheld channel. This mode
+regenerates the exact template from the archived inputs, seed and book,
+then checks its SHA-256 digest. The plan uses Go JSON field order, two-space
+indentation and one final newline. Top-level fields in order are Channel,
+Book, TemplateSHA256, Seed and Models. Models contains one entry per distinct
+template slot used in that channel. Example entry before pretty-printing
+
+```json
+{"Slot":"opencode-glm-5.3","Agent":"opencode-glm-5.3","Binding":"opencode:glm-5.3","Vendor":"Z.ai","Version":"zai-coding-plan/glm-5.3","Unavailable":""}
+```
+
+For withheld slots leave Agent through Version empty and give a reason in
+Unavailable. Supply observed files in assignment order, with a permitted
+retry immediately after its original. The report normalizes runtime aliases
+back to template slots and includes the plan hash. Missing files contribute
+to Unobserved and Missing, never Attempts, Faults or token usage. Both
+halves of an absent relay contribute to sensitivity bounds. Check actual
+launch order, underlying vendor and version, file completeness, retry
+permission and provider accounting independently. An alias does not
+identify immutable model weights. Keep separately resolved cohorts apart.
+
+For the approved open-book A cohort only, `--glm-coding-plan` selects
+read-only Bashy chat with the exact flat OpenCode GLM 5.3 binding. It rejects
+mixed billing, metered override and other profiles. Freeze the tool version
+and provider ID in advance. Require a coding subscription, deny tools in
+the client configuration, isolate each profile and supply credentials
+through a private process channel. The chat envelope can lack usage.
+Record separately verified client counters with their provenance and keep
+the original ledger unchanged. Stop on model drift or unexpected charges.

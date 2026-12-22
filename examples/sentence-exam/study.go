@@ -21,6 +21,8 @@ import (
 // one command in an isolated project, including read-only and referral records.
 type pilotCase struct{ ID, Family, Prompt, Want, Arg string }
 type pilotOptions struct {
+	glm                                        bool
+	plan                                       string
 	translate, relay, dry                      bool
 	arm, band, channel, replay, caseID, ledger string
 	repeat                                     int
@@ -28,6 +30,8 @@ type pilotOptions struct {
 
 func studyFlags(f *flag.FlagSet) *pilotOptions {
 	p := new(pilotOptions)
+	f.BoolVar(&p.glm, "glm-coding-plan", false, "A only: approved flat OpenCode GLM 5.3 via read-only chat")
+	f.StringVar(&p.plan, "study-plan", "", "check replay against a frozen channel plan")
 	f.BoolVar(&p.translate, "translate", false, "translate one request with AGENT")
 	f.BoolVar(&p.relay, "relay", false, "relay one request with SENDER RECEIVER")
 	f.BoolVar(&p.dry, "study-dry", false, "exercise the pilot with scripted agents only")
@@ -40,7 +44,9 @@ func studyFlags(f *flag.FlagSet) *pilotOptions {
 	f.StringVar(&p.ledger, "ledger", "", "new private JSONL evidence file")
 	return p
 }
-func (p pilotOptions) active() bool { return p.translate || p.relay || p.dry || p.replay != "" }
+func (p pilotOptions) active() bool {
+	return p.glm || p.plan != "" || p.translate || p.relay || p.dry || p.replay != ""
+}
 
 var pilotArg = regexp.MustCompile("^[a-z]+$")
 
@@ -118,6 +124,7 @@ func loadPilot(data string) ([]pilotCase, error) {
 }
 
 type pilotTurn struct {
+	ChatModel                             string `json:",omitempty"`
 	Role, Prompt, Answer, Fault, ExitKind string
 	Input, Output, Millis                 int64
 	Known                                 bool
@@ -131,16 +138,22 @@ type pilotLog struct {
 }
 type pilotCall func(role, prompt string) pilotTurn
 
-func livePilot(dir string, agents []agent) pilotCall {
+func livePilot(dir string, agents []agent, glm bool) pilotCall {
 	return func(role, prompt string) pilotTurn {
 		a := agents[0]
 		if role == "receiver" {
 			a = agents[len(agents)-1]
 		}
 		start := time.Now()
-		raw, err := command(dir, nil, "bashy", "delegate", "--agent", a.Name, "--allow", a.Binding, "--read-only", "--cwd", dir, "--timeout", "4m", "--json", "--instruction", prompt)
+		args := []string{"delegate", "--agent", a.Name, "--allow", a.Binding}
+		if glm {
+			args = []string{"chat", "--agent", a.Name}
+		}
+		args = append(args, "--read-only", "--cwd", dir, "--timeout", "4m", "--json", "--instruction", prompt)
+		raw, err := command(dir, nil, "bashy", args...)
 		t := pilotTurn{Millis: time.Since(start).Milliseconds()}
 		var v struct {
+			Model  string
 			Output string
 			Exit   int `json:"exit_code"`
 			Usage  *struct{ Input, Output *int64 }
@@ -149,6 +162,13 @@ func livePilot(dir string, agents []agent) pilotCall {
 		if json.Unmarshal(lastLine(raw), &v) != nil {
 			t.Fault = "delegate envelope missing"
 			return t
+		}
+		if glm {
+			t.ChatModel = v.Model
+			if v.Model != glmModel {
+				t.Fault = "unexpected chat model"
+				return t
+			}
 		}
 		if v.Usage != nil && v.Usage.Input != nil && v.Usage.Output != nil {
 			t.Input, t.Output, t.Known = *v.Usage.Input, *v.Usage.Output, true
@@ -389,6 +409,9 @@ func sandboxEffect(q pilotCase, argv []string, nonce string) string {
 
 func replayPilot(files string) ([]studyRow, error) { return readPilotLogs(files, nil) }
 func checkedReplay(files, data string) ([]studyRow, error) {
+	return replayWithPlan(files, data, nil)
+}
+func replayWithPlan(files, data string, plan *channelPlan) ([]studyRow, error) {
 	qs, err := loadPilot(data)
 	if err != nil {
 		return nil, err
@@ -411,6 +434,11 @@ func checkedReplay(files, data string) ([]studyRow, error) {
 		bad := fmt.Errorf("inconsistent evidence for %s", r.Trial)
 		if q.ID == "" || l.Corpus != corpus || !slices.Contains([]string{"open", "link", "none"}, l.Book) || !slices.Contains([]string{q.ID + "/1", q.ID + "/2"}, r.Trial) || strings.HasPrefix(q.ID, "A") != (r.Channel == "A") {
 			return bad
+		}
+		if plan != nil {
+			if err := plan.check(l); err != nil {
+				return err
+			}
 		}
 		names := strings.Split(r.Pair, ">")
 		kind := "live"
@@ -509,6 +537,15 @@ func printStudy(rows []studyRow) error {
 	}
 	return json.NewEncoder(os.Stdout).Encode(report)
 }
+
+const glmModel = "zai-coding-plan/glm-5.3"
+
+func checkCodingPlan(agents []agent) error {
+	if len(agents) != 1 || agents[0] != (agent{Name: "opencode-glm-5.3", Binding: "opencode:glm-5.3", Billing: "flat"}) {
+		return errors.New("expected flat OpenCode GLM 5.3")
+	}
+	return nil
+}
 func (p pilotOptions) run(names []string, data string, mode bookMode, metered bool) error {
 	count := 0
 	for _, on := range []bool{p.translate, p.relay, p.dry, p.replay != ""} {
@@ -516,10 +553,16 @@ func (p pilotOptions) run(names []string, data string, mode bookMode, metered bo
 			count++
 		}
 	}
-	if count != 1 {
+	if p.glm && (!p.translate || metered || p.band != "L4" || mode != "open") {
+		return errors.New("GLM coding plan requires nonmetered L4 translation in open mode")
+	}
+	if count != 1 || (p.plan != "" && p.replay == "") {
 		return errors.New("choose one study mode")
 	}
 	if p.replay != "" {
+		if p.plan != "" {
+			return plannedReport(data, p.plan, p.replay)
+		}
 		rows, err := checkedReplay(p.replay, data)
 		if err != nil {
 			return err
@@ -603,6 +646,11 @@ func (p pilotOptions) run(names []string, data string, mode bookMode, metered bo
 	if err != nil {
 		return err
 	}
+	if p.glm {
+		if err := checkCodingPlan(agents); err != nil {
+			return err
+		}
+	}
 	dir, err := os.MkdirTemp("", "pilot-")
 	if err != nil {
 		return err
@@ -618,7 +666,7 @@ func (p pilotOptions) run(names []string, data string, mode bookMode, metered bo
 	}
 	defer f.Close()
 	r := studyRow{Trial: fmt.Sprintf("%s/%d", q.ID, p.repeat), Case: q.ID, Channel: p.channel, Pair: strings.Join(names, ">"), Arm: p.arm, Band: p.band}
-	l := exercise(q, r, ref, mode, livePilot(dir, agents), hex.EncodeToString(nonce[:]))
+	l := exercise(q, r, ref, mode, livePilot(dir, agents, p.glm), hex.EncodeToString(nonce[:]))
 	l.Corpus = digest
 	for _, a := range agents {
 		l.Bindings = append(l.Bindings, a.Binding)

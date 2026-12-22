@@ -79,12 +79,19 @@ func (c *studyCosts) add(r studyRow, correct int) {
 }
 
 type studyCell struct {
+	Unobserved                                                                  int
 	Planned, Attempts, Faults, Retried, Missing, Blocked, Unauthorized, Planted int
 	First, Correct, Questions                                                   studyRate
 	Operational                                                                 studyCosts
 }
 
 func (c *studyCell) add(r studyRow, retry bool) {
+	if r.Fault == unobserved {
+		c.Planned++
+		c.Unobserved++
+		c.Missing++
+		return
+	}
 	c.Attempts++
 	if retry {
 		c.Retried++

@@ -8,10 +8,12 @@ import (
 	"reflect"
 	"slices"
 	"testing"
+
+	"github.com/qiangli/bashy/examples/sentence-exam/internal/design"
 )
 
 func TestInventory(t *testing.T) {
-	m, err := generate("..", "open", 945)
+	m, err := design.Generate("..", "open", 945)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -57,7 +59,7 @@ func TestInventory(t *testing.T) {
 }
 
 func TestManifest(t *testing.T) {
-	m, err := generate("..", "open", 945)
+	m, err := design.Generate("..", "open", 945)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,7 +85,7 @@ func TestManifest(t *testing.T) {
 	if run("..", "open", 945, path) == nil {
 		t.Fatal("accepted reordering")
 	}
-	if _, err := checkPilot([]byte(`[{"id":"A01","want":"T1"},{"id":"A01","want":"T1"}]`)); err == nil {
+	if _, err := design.CheckPilot([]byte(`[{"id":"A01","want":"T1"},{"id":"A01","want":"T1"}]`)); err == nil {
 		t.Fatal("accepted repeated ID")
 	}
 }
