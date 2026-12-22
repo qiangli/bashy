@@ -3,14 +3,17 @@ id: ec184e194b6c
 kind: bug
 title: 'bashy NAME runs any shipped tool: find it, register it, build it, run it'
 seq: 3551
-status: todo
+status: done
 priority: p1
 labels:
     - release
 created: 2026-12-22T15:01:09.303652Z
+assignee: claude-fable5.1
 sprint: 958
 sprint_id: 0cfd04ba-bb5c-5f6e-b8f8-a579adfd5205
 sprint_title: 'Any tool shipped with bashy runs by name: find it, register it, build it, run it'
+closed: 2026-12-22T15:44:26.179997Z
+closed_by: claude-opus5.6
 ---
 
 Owner request (2026-12-22): for any tool shipped with bashy, wherever it lives (embedded, optional, toolchain, examples): registered, run it; not registered, find it, register it, build it, run it.
