@@ -1,0 +1,30 @@
+{
+  "schema": "dhnt.tier-smoke/v1",
+  "commit": "fbace1c4246fce7ee5ccf5440434e9f20cbad66b",
+  "verdict": "PASS",
+  "scope": "native",
+  "reason": "Published v1.0.0-rc.59-dev bytes (bashy --version names fbace1c4; published checksums.txt and all 34 asset names and sizes identical to the reviewed local dist) pass the candidate's release-qa lane on Linux, macOS and Windows up to each lane's known harness step: installer install, version, runtime, src fetch at fbace1c4 and dag qa PASS on all three; upgrade v1.0.0-rc.57 -> v1.0.0-rc.59-dev PASS in the Linux and macOS lanes. On Windows the lane's own upgrade case did not run (b0da2164); the real in-place upgrade from rc.57 with outpost running passed separately before and after publish. Native tier smoke on the candidate: tiers 1 and 2 PASS on all three OSes; tier 3 on Linux and Windows engine, run, units and residue PASS with the denial probe incomplete (needs an owner credential); tier 3 not run on macOS. Real-agent shaping lane: codex PASS 38/38; the claude generation was waived by the supervisor as a venue failure.",
+  "qa_substitution": {
+    "linux": "disposable Linux droplet (2 vCPU / 4 GB, destroyed after); the candidate's release-qa lane body ran unchanged with the published rc.59 as bootstrap: install.sh into a scratch HOME, version names fbace1c4, runtime ok, src fetch at fbace1c4, dag qa PASS, upgrade v1.0.0-rc.57 -> v1.0.0-rc.59-dev PASS; then the OCI bridge step failed at the known harness defect b354db2c. Separately on the same droplet: the public one-liner installed the published rc.59 but exited 1 when its defaults step reached the fixed 3-minute limit on 2 vCPUs (0ed76853, pre-existing); the printed recovery completed the setup; named checks 10/10; tiers 1 and 2 PASS; tier 3 4/5 with the published image (denial incomplete).",
+    "darwin": "macOS QA host; the candidate's release-qa lane body unchanged, its installer steps served from a LAN mirror of the verified published archives (rc.59 darwin and rc.57 darwin): install.sh into a scratch HOME, version names fbace1c4, runtime ok, src fetch at fbace1c4, dag qa PASS, upgrade v1.0.0-rc.57 -> v1.0.0-rc.59-dev PASS. Before it, the served install.sh under /bin/sh upgraded the host's own install rc.52 -> rc.59 (published bits) in 15 s, exit 0.",
+    "windows": "Windows QA host, the candidate's release-qa lane body with rc.57's one QA-venue line turning the bootstrap's /c/... scratch path into drive form (todo b0da2164), installer steps served from a LAN mirror of the published zip: install.ps1 into the scratch dir, version names fbace1c4, runtime ok, src fetch at fbace1c4, dag qa PASS; the lane's upgrade case failed at b0da2164 (not run, as for rc.57). Separate real in-place upgrade evidence on the host's real home with outpost running: pre-publish, the fixed install.ps1 run from the outpost SSH session upgraded rc.57 -> rc.59 (outpost down 10 s, watchdog idle); post-publish, the public one-liner (dhnt.io/install.ps1) installed the published rc.59 (install exit 0, outpost down 14 s, watchdog idle) and the installed bashy.exe, outpost.exe, bash.exe and sh.exe are byte-identical to the reviewed dist."
+  },
+  "known_preexisting": [
+    "Linux release-qa lane OCI bridge step builds the FROM-scratch image from the dynamically linked main binary and cannot exec it (todo b354db2c; harness defect, every release)",
+    "Windows release-qa lane passes /c/... paths to Windows programs, so its in-place upgrade case cannot install the previous release (todo b0da2164; harness defect)",
+    "First install on a small Linux host (2 vCPU) exits 1 when the defaults step reaches its fixed 3-minute limit; bashy and outpost are installed and the printed recovery completes the setup (todo 0ed76853; same limit and code in rc.57)",
+    "macOS: the public install.sh one-liner stalled or spun on a dev box with a running outpost inside an agent session; the same script and archive pass on a clean macOS host under /bin/sh; cause not yet named (todo 4c6ac09b, unresolved; script unchanged since 2026-12-09, so rc.57 is equally exposed)",
+    "Windows: the bashy shell panics when a program exits with a code whose low byte is 0, e.g. a failed powershell -File (todo 08ac3811); seen again on published rc.59",
+    "macOS: a script with a HUP or TERM trap can hang in a while-read loop over a process substitution (todo 13b29471)",
+    "Linux, under an agent: exec of a program over a socketpair stdio (todo 2b24d825)"
+  ],
+  "not_run": [
+    "Linux OCI bridge-network step (b354db2c)",
+    "Windows in-place upgrade lane (b0da2164)",
+    "tier-smoke kit tier 3 on macOS",
+    "tier-smoke kit tier 3 denial probe on Linux and Windows: incomplete (needs an owner credential to publish and use a filtered sandbox mount)",
+    "real-agent shaping lane claude generation: waived by claude-fable5.2, the owner's supervising assistant, under the owner's delegation of 2026-12-21; venue (no hub vault credential on the lane machine); codex 38/38 PASS stands as K=1",
+    "tier-smoke kit tier-all-native-*, tier4-sphere3, tier5-cluster3"
+  ],
+  "evidence": "QA runs 2026-12-21/22 PST on the published v1.0.0-rc.59-dev (release.yml run 50947875099, notes ref 0d8eeac8); local gates on the frozen umbrella b19dc50c: build, dag test (known set by name), sealed Bash gate 86/86 in both modes on a quiet host, dispatch e2e on Linux/macOS/Windows, shape judge 50/50; local dist + offline preflight + receipt PASS; logs held by the release manager (Sprint 950)"
+}
