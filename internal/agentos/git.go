@@ -388,7 +388,7 @@ func gitAddCmd() *cobra.Command {
 
 func gitCommitCmd() *cobra.Command {
 	var (
-		message     string
+		messages    []string
 		messageFile string
 		amend       bool
 		all         bool
@@ -411,6 +411,7 @@ func gitCommitCmd() *cobra.Command {
   bashy git commit --amend -m "Reword"
   bashy git commit --author-name "Alice" --author-email "alice@example.com" -m "..."`,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			message := strings.Join(messages, "\n\n")
 			// Host git takes `-c name=value` before the verb; cobra
 			// hands those tokens to this subcommand's flagset. The
 			// forms agents use are the identity overrides — honor
@@ -518,7 +519,7 @@ func gitCommitCmd() *cobra.Command {
 			return nil
 		},
 	}
-	cmd.Flags().StringVarP(&message, "message", "m", "", "Commit message")
+	cmd.Flags().StringArrayVarP(&messages, "message", "m", nil, "Commit message (repeat for separate paragraphs)")
 	cmd.Flags().StringVarP(&messageFile, "file", "F", "", "Take the commit message from FILE (- reads standard input)")
 	cmd.Flags().BoolVar(&amend, "amend", false, "Amend the previous commit")
 	cmd.Flags().BoolVarP(&all, "all", "a", false, "Stage tracked-and-modified files before committing")

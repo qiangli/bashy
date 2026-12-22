@@ -993,3 +993,26 @@ func TestGitSwitchCommitDestination(t *testing.T) {
 		}
 	}
 }
+
+func TestGitCommitRepeatedMessagePaths(t *testing.T) {
+	t.Chdir(t.TempDir())
+	for _, args := range [][]string{
+		{"init", "."}, {"config", "user.name", "Fixture"}, {"config", "user.email", "test@example.invalid"},
+		{"add", "a"}, {"commit", "-q", "-m", "one, two", "-m", "three", "--", "a"},
+	} {
+		if args[0] == "add" {
+			if err := os.WriteFile("a", []byte("ok"), 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		cmd := gitCmd()
+		cmd.SetArgs(args)
+		if err := cmd.Execute(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	out, err := exec.Command("git", "log", "-1", "--format=%B").Output()
+	if err != nil || strings.TrimSpace(string(out)) != "one, two\n\nthree" {
+		t.Fatalf("message %q, %v", out, err)
+	}
+}
