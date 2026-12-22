@@ -23,11 +23,16 @@ in the sources below. Both projects are young and will change.
 
 ## Limits on the bashy side
 
-- The owner, admin and contractor workflow is proven by automated tests with
-  stand-in agents and test accounts, not yet by a recorded run with a real team.
-- Two people typing into the same terminal screen from a browser is planned,
-  not built. No completed test of two people on two machines steering one
-  running agent was found.
+- The owner, admin and contractor workflow is not a separate app. It is composed
+  from the same bashy commands that work in a terminal. Automated tests cover
+  it with stand-in agents, and the author has used the commands by hand from a
+  browser, Duet and Dots across two machines. A complete run by a real team on
+  a real project is still to come.
+- Several people or agents can steer one running agent at the same time. Lines
+  sent with `bashy chat steer` are queued under the sender's name and delivered
+  one at a time, so they do not mix. Someone typing directly at the agent's own
+  terminal is outside that queue. Sharing that terminal screen in a browser is
+  planned, not built.
 - Native means native: an agent run without a container has your user's access.
 
 ## Sources
