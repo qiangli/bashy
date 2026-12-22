@@ -28,3 +28,15 @@
     - B-01 shows that every module the core imports is linked by the Bash# binary or is gopkg.in/yaml.v3.
     - C-01 to C-10 and K-01 to K-12 keep their output; moving the definitions changes no report.
     - session gotest ./internal/agentos TestCoreModuleWithinBashSharpGraph => PASS TestCoreModuleWithinBashSharpGraph
+- id: shipped-tool-first-use
+  effort: 5
+  status: verified
+  intent: Run any tool bashy ships by name. A tool nobody has registered on this host is set up from the release source with its own mechanism and runs with the original arguments; a registered one runs as before; the user's own record always wins; an unknown name stays 127.
+  acceptance:
+    - S-01 shows a shipped, unregistered name set up once and run twice, the second time with no setup.
+    - S-02 shows a DEFAULT_COMMANDS row set up through bashy-defaults apply with its setup output on standard error only.
+    - S-03 shows the user's own record winning with no source lookup.
+    - S-04 shows an unknown name keeping command not found and exit 127.
+    - session gotest ./internal/agentos TestShippedUnregisteredRunsThenRegisteredRunsAsBefore => PASS TestShippedUnregisteredRunsThenRegisteredRunsAsBefore
+    - session gotest ./internal/agentos TestShippedDefaultRowUsesBashyDefaults => PASS TestShippedDefaultRowUsesBashyDefaults
+    - session gotest ./internal/agentos TestShippedUserRecordWins => PASS TestShippedUserRecordWins

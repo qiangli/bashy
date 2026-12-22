@@ -1,11 +1,11 @@
 ---
 name: command-kinds
-description: Ask bashy what one command is without running it — shell builtin, coreutils applet or front-door verb; core, skill or external — and whether it is a util (built in) or a tool (registered with bashy, offerable as a service). Use when checking whether a command is part of bashy's built-in minimum, why a command is protected, or which commands are tools.
+description: Ask bashy what one command is without running it — shell builtin, coreutils applet or front-door verb; core, skill or external — and whether it is a util (built in) or a tool (registered with bashy, offerable as a service); and know that any tool bashy ships runs by name, registered or not. Use when checking whether a command is part of bashy's built-in minimum, why a command is protected, which commands are tools, or why a bare bashy NAME set a tool up on first use.
 compatibility: Runs with bashy (pure-Go Bash 5.3 + Bash#); without bashy the steps are guidance only.
 metadata:
   type: shapeware
   shapeware: "0.1"
-  version: "0.4.0"
+  version: "0.5.0"
   implementation: "https://github.com/qiangli/bashy.git"
   reference-commit: "24581dc265dd4c369386b85e1ebff35322b3386b"
   requires: "has=bashy"

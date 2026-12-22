@@ -100,6 +100,17 @@ func TestMain(m *testing.M) {
 		Dispatch()
 		os.Exit(127)
 	}
+	// The shipped-tool tests (shipped_test.go) start a register.sh that
+	// itself re-enters bashy (`commands add`): every descendant of the test
+	// is this binary acting as bashy, whatever trampoline markers the shell
+	// clears on the way down.
+	if os.Getenv(shippedTestChildEnv) == "1" && len(os.Args) > 1 {
+		cli.AgentOSDispatch = Dispatch
+		cli.AgentOSWireExec = WireExec
+		cli.AgentOSBashPPDefault = true
+		cli.Main()
+		os.Exit(0)
+	}
 	if os.Getenv("BASHY_GATEWAY_CHAT_TEST_CHILD") == "1" && len(os.Args) > 1 && os.Args[1] == "chat" {
 		os.Exit(gatewayChatFixtureCLI())
 	}

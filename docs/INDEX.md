@@ -5,6 +5,7 @@
 - [Vendor agent tools by surface](vendor-agent-tools-by-surface.md) — Anthropic, OpenAI, Google, Meta Muse, OpenCode and Z.ai GLM across terminal, desktop, browser and mobile (2026-12-09)
 - [bashy v1.0.0-rc.49 release notes](releases/v1.0.0-rc.49.md)
 - [bashy v1.0.0-rc.48 release notes](releases/v1.0.0-rc.48.md)
+- [Shipped tools on first use](plan-shipped-tool-first-use.md) — Sprint 958: a bare `bashy NAME` for a shipped but unregistered tool sets it up from the release source with its own register.sh or bashy-defaults row, then runs it; derived embedded index, per-tool lock, managed-Go shim; evidence from a fresh HOME without go.
 - [Thin core, commands on demand](decision-thin-core-command-delivery.md) — P5 (Sprint 692) decision record: the scratch image ships the thin core; adapters build on demand (toolchain + source pin), with prebuilt-per-release as the fallback; before/after size and package counts, adapter first-use latency, and what stays linked and why.
 
 - [S575 POSIX engineering baseline](s575-posix-engineering-baseline.md) — completed 117-target separated-source measurement, exact source/artifact marker, preserved residual results and verified evidence retention.

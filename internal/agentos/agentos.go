@@ -1621,6 +1621,13 @@ Go source also accepts --go-file, --go-test-file, --go-xtest-file,
 	// Options, paths, and real script files still flow to normal bash handling,
 	// so the pure `bash` drop-in semantics are untouched.
 	if isMissingCommandToken(os.Args[1]) {
+		// A tool bashy SHIPS but nobody has registered here yet (an example
+		// app's register.sh, a DEFAULT_COMMANDS row): set it up from the
+		// release source and run it (shipped.go). Only the embedded index
+		// answers; an unknown name keeps the 127 below.
+		if t, ok := lookupShippedTool(os.Args[1]); ok {
+			dispatchExit(runShippedTool(t, os.Args[2:]))
+		}
 		fmt.Fprintf(os.Stderr, "%s: %s: command not found\n", os.Args[0], os.Args[1])
 		dispatchExit(127)
 	}

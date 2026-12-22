@@ -24,10 +24,26 @@ var ExtraExampleScripts = map[string]bool{
 	"examples/transcribe/adapters/transcribe-adapter.bsh":  true,
 }
 
+// IsShippedRegisterScript reports whether relSlash is a shipped tool's own
+// registration script: `examples/<app>/register.sh`, at any depth, except a
+// test fixture. These travel in the bundle as DATA (never run from the
+// mirror) so the front door can derive the index of shipped tool names from
+// them (internal/agentos/shipped.go) without a hand-kept second list.
+func IsShippedRegisterScript(relSlash string) bool {
+	relSlash = strings.TrimPrefix(relSlash, "./")
+	if !strings.HasPrefix(relSlash, "examples/") || path.Base(relSlash) != "register.sh" {
+		return false
+	}
+	return !strings.Contains(relSlash, "/internal/fixture/") && !strings.Contains(relSlash, "/testdata/")
+}
+
 // ShouldEmbed reports whether a slash-separated path relative to the bashy
 // repository root belongs in the embedded adapter bundle.
 func ShouldEmbed(relSlash string) bool {
 	relSlash = strings.TrimPrefix(relSlash, "./")
+	if IsShippedRegisterScript(relSlash) {
+		return true
+	}
 	if !strings.HasSuffix(relSlash, ".bsh") {
 		return false
 	}
@@ -129,9 +145,29 @@ var starterFiles = map[string]struct {
 	"club.bsh":         {"club.json", "agent.go", true, nil},
 }
 
+// registerYamlSibling matches a register.sh reading a sibling YAML list into
+// a variable (`actions=$(read_actions "$here/actions.yaml" …)`), the shape
+// whose entries become registered names; a YAML passed as plain config is
+// not matched.
+var registerYamlSibling = regexp.MustCompile(`=\$\([a-z_]+ "\$here/([a-z0-9_-]+\.yaml)"`)
+
 // Companions lists files that must travel with a mirrored script.
 func Companions(scriptPath string, data []byte) []Companion {
 	var files []Companion
+	if IsShippedRegisterScript(scriptPath) {
+		// A register.sh that reads the names it registers from a YAML list
+		// beside it carries that list as data, so the shipped-tool index can
+		// derive the names (internal/agentos/shipped.go).
+		seen := map[string]bool{}
+		for _, m := range registerYamlSibling.FindAllSubmatch(data, -1) {
+			name := string(m[1])
+			if !seen[name] {
+				seen[name] = true
+				files = append(files, Companion{Embedded: name, Runtime: name})
+			}
+		}
+		return files
+	}
 	if NeedsGoModule(data) {
 		files = append(files, goModuleFiles[:]...)
 	}
