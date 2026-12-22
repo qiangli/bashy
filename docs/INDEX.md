@@ -303,4 +303,4 @@ Weave-round verification + retro reports (historical, not load-bearing):
 
 - [Artisan starter plan](plan-artisan-starter.md) — examples/artisan, the craft-led creator starter beside the storefront.
 - [Today: the person's side of every starter](plan-today-person-side.md) — starter receipts kept in the person's bashy home, listed by apps orders and Today.
-- [Pi Roam and dhnt bashy, side by side](pi-roam-comparison.md) — feature comparison (2026-12-22), with the limits on the bashy side and the sources.
+- [Pi Roam and dhnt bashy, side by side](pi-roam-comparison.md) — feature comparison (2026-12-22), with the sources.
