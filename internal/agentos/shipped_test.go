@@ -562,7 +562,7 @@ func TestShippedManagedGoShim(t *testing.T) {
 			pathValue = v
 		}
 	}
-	shimDir := filepath.Join(home, "shims")
+	shimDir := filepath.Join(home, "managed-go", "bin")
 	if !strings.HasPrefix(pathValue, hostBin+string(os.PathListSeparator)) || !strings.HasSuffix(pathValue, shimDir) {
 		t.Fatalf("PATH %q: want the host dirs first and the shim dir %s last", pathValue, shimDir)
 	}
@@ -575,6 +575,11 @@ func TestShippedManagedGoShim(t *testing.T) {
 	}
 	if !isExecutableFile(filepath.Join(shimDir, "go")) {
 		t.Error("shim is not executable")
+	}
+	// $BASHY_HOME/shims is first on every agent session's PATH; a go there
+	// would shadow the host toolchain.
+	if _, err := os.Lstat(filepath.Join(home, "shims", "go")); !os.IsNotExist(err) {
+		t.Errorf("a go shim was written to the agent session shims directory: %v", err)
 	}
 
 	if err := os.WriteFile(filepath.Join(hostBin, "go"), []byte("#!/bin/sh\n"), 0o755); err != nil {

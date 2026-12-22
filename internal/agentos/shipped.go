@@ -531,7 +531,9 @@ func managedGoShimDir(self string) (string, error) {
 	if home == "" {
 		return "", errors.New("no bashy home")
 	}
-	dir := filepath.Join(home, "shims")
+	// Not $BASHY_HOME/shims: agent sessions put that directory first on PATH,
+	// where this shim would hide a go the user installs later.
+	dir := filepath.Join(home, "managed-go", "bin")
 	if self == "" || !filepath.IsAbs(self) {
 		if p, err := exec.LookPath(self); err == nil {
 			self = p

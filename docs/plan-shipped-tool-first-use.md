@@ -62,7 +62,7 @@ whose default name bashy already ships a verb for (`site`).
 ### Managed Go in one place
 
 `withManagedGo(env)`: when `go` is not on the child's PATH, append one shim
-directory (`$BASHY_HOME/shims`) whose `go` (or `go.cmd`) execs this bashy's
+directory (`$BASHY_HOME/managed-go/bin`) whose `go` (or `go.cmd`) execs this bashy's
 `go` by absolute path. Used by the setup child and by every registered-command
 run. A host toolchain is never shadowed (the directory goes last); no shipped
 script changed. Verified on this host that the shim does not recurse:
