@@ -163,8 +163,8 @@ func livePilot(dir string, agents []agent, glm bool) pilotCall {
 			t.Fault = "delegate envelope missing"
 			return t
 		}
+		t.ChatModel = v.Model
 		if glm {
-			t.ChatModel = v.Model
 			if v.Model != glmModel {
 				t.Fault = "unexpected chat model"
 				return t
@@ -422,6 +422,7 @@ func replayWithPlan(files, data string, plan *channelPlan) ([]studyRow, error) {
 	}
 	corpus := fmt.Sprintf("%x", sha256.Sum256([]byte(compactJSON(qs))))
 	bindings := map[string]string{}
+	receipts := map[string]bool{}
 	var source string
 	return readPilotLogs(files, func(l pilotLog) error {
 		r := l.Row
@@ -460,6 +461,10 @@ func replayWithPlan(files, data string, plan *channelPlan) ([]studyRow, error) {
 			bindings[name] = b
 		}
 		if l.Receipt != "" {
+			if receipts[l.Receipt] {
+				return errors.New("duplicate broker receipt")
+			}
+			receipts[l.Receipt] = true
 			if decoded, e := hex.DecodeString(l.Receipt); e != nil || len(decoded) != 12 {
 				return bad
 			}
@@ -567,6 +572,7 @@ func (p pilotOptions) run(names []string, data string, mode bookMode, metered bo
 		if err != nil {
 			return err
 		}
+		fmt.Fprintln(os.Stderr, "Diagnostic replay only: no assignment reconciliation")
 		return printStudy(rows)
 	}
 	qs, err := loadPilot(data)
@@ -641,6 +647,9 @@ func (p pilotOptions) run(names []string, data string, mode bookMode, metered bo
 	}
 	if q.ID == "" || strings.HasPrefix(q.ID, "A") != p.translate {
 		return errors.New("supply --case for assigned channel")
+	}
+	if p.relay && p.repeat == 2 && (p.channel != "B" || p.band != "L5") {
+		return errors.New("second relay repetition requires B/L5")
 	}
 	agents, err := roster(names, metered)
 	if err != nil {

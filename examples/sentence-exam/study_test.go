@@ -277,6 +277,9 @@ func TestCheckedReplay(t *testing.T) {
 	if err := check(log); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := checkedReplay(file+","+file, "."); err == nil {
+		t.Fatal("accepted duplicate receipt")
+	}
 	for name, edit := range map[string]func(*pilotLog){
 		"forged score":    func(l *pilotLog) { l.Row.Correct = false },
 		"tampered state":  func(l *pilotLog) { l.State = "ok" },

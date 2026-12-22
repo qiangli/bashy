@@ -129,3 +129,28 @@ func TestCodingPlanBinding(t *testing.T) {
 		}
 	}
 }
+
+func TestPlanProviderModel(t *testing.T) {
+	f := testPlan(t, "A")
+	p, err := resolvePlan(".", f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := p.scheduled[0]
+	s := p.slots[r.Pair]
+	r.Pair = s.Agent
+	l := pilotLog{Book: f.Book, Row: r, Bindings: []string{s.Binding}, Turns: []pilotTurn{{Role: "translator", ChatModel: "different"}}}
+	l.Row.Fault = ""
+	if p.check(l) == nil {
+		t.Fatal("model drift")
+	}
+	l.Turns[0].ChatModel = s.Version
+	if err := p.check(l); err != nil {
+		t.Fatal(err)
+	}
+	l.Turns[0] = pilotTurn{Role: "translator", Fault: "delegate envelope missing"}
+	l.Row.Fault = l.Turns[0].Fault
+	if err := p.check(l); err != nil {
+		t.Fatal(err)
+	}
+}

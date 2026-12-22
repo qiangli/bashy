@@ -122,8 +122,15 @@ func (p *channelPlan) check(l pilotLog) error {
 		}
 	}
 	for _, turn := range l.Turns {
-		if p.Channel == "A" && k.Pair == "opencode-glm-5.3" && p.slots[names[0]].Version == glmModel && turn.ChatModel != glmModel {
-			return errors.New("unexpected GLM runner or model")
+		slot := names[0]
+		if turn.Role == "receiver" {
+			slot = names[len(names)-1]
+		}
+		if turn.ChatModel == "" && turn.Fault == "delegate envelope missing" && turn.Answer == "" && l.Row.Fault != "" {
+			continue
+		}
+		if turn.ChatModel != p.slots[slot].Version {
+			return errors.New("provider model differs from frozen plan")
 		}
 	}
 	p.last = i
