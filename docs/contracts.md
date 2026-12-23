@@ -178,3 +178,31 @@ agentic {
   (`docs/effect-derived-confirmation.md`).
 - A `~~~ensure` fence in `SKILL.md`, and a `dag --probe` that reports a
   postcondition that already holds before the body (it cannot discriminate).
+
+## Directory items
+
+Use `directory publish --public --item FILE` for one public pointer.
+The file contains exactly the following fields, with an opaque seller SKU,
+integer hundredths of the named currency, a coarse area and RFC3339 expiry.
+
+```json
+{"id":"lamp","title":"Desk lamp","price_cents":900,"currency":"USD","condition":"used","area":"North","expires":"2030-01-01T00:00:00Z","order_url":"https://shop.example/catalog.json"}
+```
+
+On /api/v1/directory/items, PUT publishes and DELETE withdraws the same
+signed record. Both require the seller's account and bound directory key.
+Use `directory withdraw --item FILE` with the unchanged input. The envelope
+contains origin, person, name (public display name), item, public_key and
+signature. Sign the compact Go JSON of the first four fields in that order
+with Ed25519, prefixed by ASCII bashy-directory-item-v1 and a zero byte.
+Keys and signatures use standard base64. Limit the signed record to 8192
+bytes. Refuse invalid signatures, foreign owners, oversized records and
+expiry at or before now. A stale delete cannot remove an updated item.
+
+`directory search NEED --item --master URL [--max-cents N] [--area AREA]`
+uses anonymous GET with need, optional inclusive max_cents and case-insensitive
+exact area. Match all whole words in the title. Return an unranked JSON array,
+omitting invalid and expired rows independently. Existing listing routes and
+signatures stay unchanged. Treat item data as untrusted. Recheck price and
+stock directly with the seller before approval. Keep catalogs, contact
+details and orders out of the directory.
