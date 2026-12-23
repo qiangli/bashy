@@ -119,7 +119,7 @@ import (
 // surface lister) is itself shimmed so it is reachable bare.
 var (
 	alwaysShimVerbs = []string{
-		"weave", "sprint", "todo", "feedback", "handoff", "resume", "claim", "chat", "fix", "delegate", "coach", "meet", "director", "mcp", "capability", "foreman", "supervise", "agent", "sdlc", "web", "dag", "schedule", "secret", "account", "ask", "bus", "feed", "standing", "herald", "search", "sota", "genie", "stats", "skill", "craft", "kb", "lexicon", "define", "tool", "model", "person", "whois", "inbox", "instance", "notify", "activity", "memory", "run", "agentic", "commands", "inspect", "adapt", "adapter", "infra", "token", "fleet", "member", "directory", "profile", "contacts", "group", "superadmin", "suite", "desktop", "journey", "satellite", "reproduce", "paired-host", "offer", "files", "resource", "otel", "upkeep", "self", "src", "shape", "check", "gate", "pair", "judge", "conform", "selftest", "dhnt", "release", "app", "transpile", "transcribe", "providers",
+		"weave", "sprint", "todo", "feedback", "handoff", "resume", "claim", "chat", "fix", "delegate", "coach", "meet", "director", "mcp", "capability", "foreman", "supervise", "agent", "sdlc", "web", "dag", "schedule", "secret", "account", "ask", "bus", "feed", "standing", "herald", "search", "sota", "genie", "stats", "skill", "craft", "kb", "lexicon", "define", "refer", "tool", "model", "person", "whois", "inbox", "instance", "notify", "activity", "memory", "run", "agentic", "commands", "inspect", "adapt", "adapter", "infra", "token", "fleet", "member", "directory", "profile", "contacts", "group", "superadmin", "suite", "desktop", "journey", "satellite", "reproduce", "paired-host", "offer", "files", "resource", "otel", "upkeep", "self", "src", "shape", "check", "gate", "pair", "judge", "conform", "selftest", "dhnt", "release", "app", "transpile", "transcribe", "providers",
 		"git", "gh", "act", "act-runner", "rclone", "oci", "podman", "ollama",
 		"loom", "zot", "seaweedfs", "kopia", "mirror",
 		"kubectl", "helm", "sphere", "peer", "tessaro", "login", "dks",
@@ -142,7 +142,7 @@ var (
 	// the one thing an ACP host puts in its `command:` slot. A bare shim would
 	// put a JSON-RPC server behind a three-letter word in every interactive
 	// shell, which no script should ever reach by accident.
-	directFrontDoorVerbs = []string{"autopilot", "ycode", "install-agent", "mb", "ping", "out", "full", "awd", "supervisord", "service", "llm", "limit", "proxy", "outpost", "connect", "linux", "mod", "explain", "approve", "team", "tmpl", "acp", "share", "ui"}
+	directFrontDoorVerbs = []string{"autopilot", "ycode", "install-agent", "mb", "ping", "out", "full", "awd", "supervisord", "service", "llm", "limit", "proxy", "outpost", "connect", "linux", "mod", "explain", "approve", "team", "tmpl", "acp", "share", "ui", "open"}
 	agentModeShimVerbs   = []string{"go", "cmake", "clang", "zig", "node", "npm", "npx", "pnpm", "yarn", "python", "pip", "uv", "mise", "cargo", "rustc", "rustup", "rust", "pwsh", "git-scm", "curl"}
 	// doctor/context/audit folded into `inspect` on 2026-09-12: same bodies,
 	// reachable as `bashy <name>` for existing callers, listed under --all.
@@ -1040,6 +1040,12 @@ Go source also accepts --go-file, --go-test-file, --go-xtest-file,
 		setCobraArgs(lcmd, os.Args[2:])
 		if err := lcmd.Execute(); err != nil {
 			fmt.Fprintln(os.Stderr, "bashy lexicon:", err)
+			dispatchExit(1)
+		}
+		dispatchExit(0)
+	case "refer", "open":
+		if err := recordLink(os.Args[1:], os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, "bashy", os.Args[1], err)
 			dispatchExit(1)
 		}
 		dispatchExit(0)

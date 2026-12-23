@@ -66,6 +66,9 @@ func TestDoor(t *testing.T) {
 		}
 	}
 	write("open", "#!/bin/sh\necho system >> opened\n")
+	if err := exec.Command("git", "init", "-q", d).Run(); err != nil {
+		t.Fatal(err)
+	}
 	if e := os.MkdirAll(filepath.Join(d, "docs/todo"), 0755); e != nil {
 		t.Fatal(e)
 	}
