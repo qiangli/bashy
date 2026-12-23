@@ -110,7 +110,7 @@ exit: 2
 A non-coordination verb runs and no instance was minted.
 ```console
 $ session unnamed instance list
-UUID  LABEL  FAMILY  STATE
+UUID  LABEL  FAMILY  STATE  AGENT / STARTED BY
 ```
 exit: 0
 
@@ -296,6 +296,22 @@ A sprint comment carries the same identity form as a board post.
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/weave TestSprintCommentStampsIdentity
 PASS TestSprintCommentStampsIdentity
+```
+exit: 0
+
+### A-46
+The session list shows each session's model (observed, declared or unknown) and who started it.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/chat TestSummarizeSessionsIdentity
+PASS TestSummarizeSessionsIdentity
+```
+exit: 0
+
+### A-47
+The instance list shows the same identity, in text and --json.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/instance TestInstanceListShowsIdentity
+PASS TestInstanceListShowsIdentity
 ```
 exit: 0
 
