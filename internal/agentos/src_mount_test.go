@@ -4,15 +4,56 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"strings"
 	"testing"
+
+	"golang.org/x/mod/modfile"
 
 	ygit "github.com/qiangli/yoke/git"
 )
 
 func TestSrcPinsMatchLinkedModules(t *testing.T) {
+	info, ok := debug.ReadBuildInfo()
+	if !ok {
+		t.Fatal("missing build info")
+	}
+	local := make(map[string]bool)
+	for _, dep := range info.Deps {
+		if dep.Version == "(devel)" && dep.Replace == nil {
+			local[dep.Path] = true
+		}
+	}
+	data, err := os.ReadFile("../../go.mod")
+	if err != nil {
+		t.Fatal(err)
+	}
+	file, err := modfile.Parse("go.mod", data, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	declared := make(map[string]string)
+	for _, req := range file.Require {
+		declared[req.Mod.Path] = req.Mod.Version
+	}
 	for _, repo := range []string{"yoke", "coreutils", "sh", "filebrowser"} {
 		pin, err := srcPinnedCommit(repo)
+		record := srcModulePins[repo]
+		checkout := strings.TrimSuffix(record.module, "/"+record.subdir)
+		// Go workspaces replace linked versions with (devel). Check the
+		// release declaration and insist that runtime lookup fails closed
+		// for both aliases instead of claiming a local tree is that release.
+		if local[record.module] {
+			if !strings.HasSuffix(declared[record.module], "-"+record.commit[:12]) {
+				t.Errorf("%s: go.mod version %q disagrees with %s", repo, declared[record.module], record.commit)
+			}
+			for _, alias := range []string{repo, checkout} {
+				if got, e := srcPinnedCommit(alias); got != "" || e == nil || !strings.Contains(e.Error(), "linked module version (devel)") {
+					t.Errorf("%s: expected unversioned workspace refusal, got %q, %v", alias, got, e)
+				}
+			}
+			continue
+		}
 		if err != nil {
 			t.Errorf("%s: %v", repo, err)
 			continue
@@ -20,8 +61,6 @@ func TestSrcPinsMatchLinkedModules(t *testing.T) {
 		if len(pin) != 40 || !strings.HasPrefix(pin, srcModulePins[repo].commit[:12]) {
 			t.Errorf("%s pin = %q", repo, pin)
 		}
-		record := srcModulePins[repo]
-		checkout := strings.TrimSuffix(record.module, "/"+record.subdir)
 		if got, err := srcPinnedCommit(checkout); err != nil || got != pin {
 			t.Errorf("%s pin = %q, %v; want %q", checkout, got, err, pin)
 		}
