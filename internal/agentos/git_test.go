@@ -1052,10 +1052,28 @@ func TestGitCommitAmendNoEdit(t *testing.T) {
 	if err != nil || strings.TrimSpace(string(count)) != "1" {
 		t.Fatalf("commit count = %q (err=%v), want 1", count, err)
 	}
-	// --no-edit without --amend is refused loudly.
+	// --no-edit without --amend and without a message is refused.
 	cmd := gitCmd()
 	cmd.SetArgs([]string{"commit", "--no-edit", "--allow-empty"})
 	if err := cmd.Execute(); err == nil {
-		t.Fatalf("expected error for --no-edit without --amend")
+		t.Fatalf("expected error for --no-edit without --amend or message")
+	}
+	// --no-edit with -m succeeds (no-op, uses -m), matching host git.
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"commit", "-q", "--allow-empty", "--no-edit", "-m", "msg X"}, "msg X"},
+		{[]string{"commit", "-q", "--allow-empty", "--amend", "--no-edit", "-m", "msg Y"}, "msg Y"},
+	} {
+		c := gitCmd()
+		c.SetArgs(tc.args)
+		if err := c.Execute(); err != nil {
+			t.Fatalf("%v: %v", tc.args, err)
+		}
+		got, err := exec.Command("git", "log", "-1", "--format=%B").Output()
+		if err != nil || strings.TrimSpace(string(got)) != tc.want {
+			t.Fatalf("%v: message = %q (err=%v), want %q", tc.args, got, err, tc.want)
+		}
 	}
 }

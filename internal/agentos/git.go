@@ -465,8 +465,8 @@ func gitCommitCmd() *cobra.Command {
 				return gitCommitDryRun(cmd, all || amend || len(paths) > 0)
 			}
 			if len(paths) > 0 {
-				if noEdit && !amend {
-					return fmt.Errorf("git commit: --no-edit requires --amend")
+				if noEdit && !amend && message == "" && messageFile == "" && len(args) == 0 {
+					return fmt.Errorf("git commit: --no-edit requires --amend or a message (-m/-F)")
 				}
 				if message != "" && messageFile != "" {
 					return fmt.Errorf("git commit: -m and -F are mutually exclusive; pass the message one way")
@@ -517,14 +517,11 @@ func gitCommitCmd() *cobra.Command {
 				}
 				message = string(data)
 			}
-			if noEdit && !amend {
-				return fmt.Errorf("git commit: --no-edit requires --amend")
-			}
-			if noEdit && (message != "" || messageFile != "") {
-				return fmt.Errorf("git commit: --no-edit cannot be combined with -m or -F; omit -m/-F to keep HEAD's message")
-			}
 			if message == "" && len(args) > 0 {
 				message = args[0]
+			}
+			if noEdit && !amend && message == "" && messageFile == "" {
+				return fmt.Errorf("git commit: --no-edit requires --amend or a message (-m/-F)")
 			}
 			result, err := outgit.Commit(outgit.CommitOptions{
 				Message:     message,
