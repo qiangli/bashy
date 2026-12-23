@@ -3,6 +3,7 @@ package agentos
 import (
 	"bytes"
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -37,9 +38,12 @@ func TestFixBindingProbeOrder(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var probes []string
-			got, err := chooseFixer(context.Background(), own, func(_ context.Context, name string) bool {
+			got, err := chooseFixer(context.Background(), own, func(_ context.Context, name string) error {
 				probes = append(probes, name)
-				return name == tc.answers
+				if name == tc.answers {
+					return nil
+				}
+				return errors.New("refused " + name)
 			}, func(context.Context) []cligw.Agent {
 				return []cligw.Agent{{Name: "alias", Tool: "codex", Model: "test"}, {Name: "second"}, {Name: "third"}}
 			})
@@ -47,8 +51,10 @@ func TestFixBindingProbeOrder(t *testing.T) {
 				t.Fatalf("got %q, probes %v, error %v", got, probes, err)
 			}
 			if tc.answers == "" {
-				if err == nil || !strings.Contains(err.Error(), "login --device-auth") {
-					t.Fatalf("missing actionable failure: %v", err)
+				for _, want := range []string{"bashy codex -- login --device-auth", "refused " + own, "refused second", "refused third"} {
+					if err == nil || !strings.Contains(err.Error(), want) {
+						t.Fatalf("failure lacks %q: %v", want, err)
+					}
 				}
 			} else if err != nil {
 				t.Fatal(err)
@@ -73,7 +79,7 @@ func TestFixFileDelegatesRedactedEvidence(t *testing.T) {
 	if err := os.WriteFile(path, []byte("critical disk free 0 bytes\nBearer "+token), 0600); err != nil {
 		t.Fatal(err)
 	}
-	cmd := fixCommand(func(context.Context, string) bool { return true }, func(context.Context) []cligw.Agent { return []cligw.Agent{{Name: "fixture-fixer"}} })
+	cmd := fixCommand(func(context.Context, string) error { return nil }, func(context.Context) []cligw.Agent { return []cligw.Agent{{Name: "fixture-fixer"}} })
 	var out bytes.Buffer
 	cmd.SetOut(&out)
 	cmd.SetErr(&out)
@@ -95,7 +101,7 @@ func TestFixStreamUsesFailedBinding(t *testing.T) {
 	// A full disk can prevent recording the session. The stream carries the
 	// same binding and report so the first probe is still the failed tool.
 	var probed string
-	cmd := fixCommand(func(_ context.Context, name string) bool { probed = name; return false }, func(context.Context) []cligw.Agent { return nil })
+	cmd := fixCommand(func(_ context.Context, name string) error { probed = name; return errors.New("refused") }, func(context.Context) []cligw.Agent { return nil })
 	cmd.SetArgs([]string{"--file", "-"})
 	cmd.SetIn(strings.NewReader(`{"binding":"codex:fixture","report":"disk free 0 bytes"}`))
 	cmd.SilenceErrors = true
@@ -137,5 +143,70 @@ func TestChatLauncherPreservesVendorStatus(t *testing.T) {
 	var out bytes.Buffer
 	if code := runChatCmd([]string{"-i", "--agent", "codex", "--cwd", dir}, &out, &out); code != 37 {
 		t.Fatalf("launcher exit=%d, want 37: %s", code, &out)
+	}
+}
+
+// The free agent is the lowest band, so it is always the first candidate. It
+// answers any prompt without a sign-in, but delegate refuses it: fix must pass
+// over it without asking it, and use the next agent delegate admits.
+func TestFixPassesOverAgentDelegateRefuses(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX fake vendors")
+	}
+	dir := t.TempDir()
+	t.Setenv("BASHY_HOME", chatTestHome(t))
+	for _, key := range []string{"HOME", "USERPROFILE", "XDG_CONFIG_HOME", "CODEX_HOME", "BASHY_ROOM_DIR", "BASHY_MB_DIR", "BASHY_SHIM_DIR", "BASHY_FLEET_DIR"} {
+		t.Setenv(key, t.TempDir())
+	}
+	t.Setenv("BASHY_LADDER_STORE", filepath.Join(dir, "events.jsonl"))
+	t.Setenv("BASHY_DELEGATE_CALLER", "")
+	t.Setenv("BASHY_DELEGATE_DEPTH", "")
+	// The allow policy keeps every other seeded agent, installed or not, out.
+	t.Setenv("BASHY_DELEGATE_ALLOW", "opencode:big-pickle,codex:gpt5.6-terra")
+	t.Setenv("BASHY_FORCE_AGENT_SHELL", "0")
+	t.Setenv("BASHY_FIX", "off")
+	asked := filepath.Join(dir, "free-agent-asked")
+	script := func(name, body string) string {
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, []byte("#!/bin/sh\n"+body), 0700); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	t.Setenv("BASHY_TOOL_BINARY_OPENCODE", script("opencode", ": > '"+asked+"'\necho PROBE_OK\n"))
+	t.Setenv("BASHY_TOOL_BINARY_CODEX", script("codex", `case "$*" in
+ *"login status"*) test "$FIX_TEST_SIGNED_IN" = 1 || exit 1; echo 'Logged in using ChatGPT' ;;
+ *) echo PROBE_OK ;;
+esac
+`))
+	t.Setenv("BASHY_SELF", script("bashy", "printf '%s\\n' \"$1\" \"$2\"\n"))
+
+	for _, tc := range []struct {
+		name, signedIn string
+		want           []string
+	}{
+		{"next eligible", "1", []string{"Delegating repair to codex-gpt5.6-terra", "delegate\ncodex-gpt5.6-terra\n"}},
+		{"none eligible", "0", []string{"bashy codex -- login --device-auth", "no subscription login check for opencode", "codex subscription probe failed"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("FIX_TEST_SIGNED_IN", tc.signedIn)
+			var out bytes.Buffer
+			cmd := newFixCmd()
+			cmd.SetOut(&out)
+			cmd.SetErr(&out)
+			cmd.SetIn(strings.NewReader("incident evidence"))
+			cmd.SetArgs([]string{"--file", "-"})
+			if err := cmd.Execute(); (err == nil) != (tc.signedIn == "1") {
+				t.Fatalf("error %v: %s", err, &out)
+			}
+			for _, want := range tc.want {
+				if !strings.Contains(out.String(), want) {
+					t.Errorf("expected %q in %s", want, &out)
+				}
+			}
+			if _, err := os.Stat(asked); !os.IsNotExist(err) {
+				t.Errorf("asked an agent that delegate refuses: %v", err)
+			}
+		})
 	}
 }
