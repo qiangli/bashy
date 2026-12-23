@@ -250,6 +250,55 @@ PASS TestDetachedHarnessCannotClaimService
 ```
 exit: 0
 
+## Which agent acted, and who started it (added 2026-12-23, Sprint 964)
+
+Every authored record answers two questions in one form, printed by one
+printer (`principal.Identity.String`): the AGENT as `tool:model` with its
+session id, and STARTED BY as `KIND:NAME` — the owner, another person, or
+an agent with its role (sprint manager, steward, personal assistant,
+supervisor, worker) — keeping every link of a starter chain. The speaker
+rule above does not change: an attended session still speaks as the
+person who opened it; these fields say through which agent. They are
+attribution and give no authority: they never satisfy a person-only
+action. The starter comes from the process tree and the launch record,
+never from an environment name or the agent's own claim. A model bashy
+cannot see is recorded with its source — observed, declared or unknown —
+and never guessed; a model outside the catalog is shown as declared.
+Records written before these fields existed stay readable and are not
+rewritten.
+
+### A-42
+The one printer renders every case in the same form.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/principal TestIdentityStringOneForm
+PASS TestIdentityStringOneForm
+```
+exit: 0
+
+### A-43
+A board post saves the agent and who started it, from the launch record.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/bus TestPostStampsAgentIdentity
+PASS TestPostStampsAgentIdentity
+```
+exit: 0
+
+### A-44
+A false environment name changes nothing, an unseen model says unknown, and an old post still prints.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/bus TestIdentityNeverFromEnvironment
+PASS TestIdentityNeverFromEnvironment
+```
+exit: 0
+
+### A-45
+A sprint comment carries the same identity form as a board post.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/weave TestSprintCommentStampsIdentity
+PASS TestSprintCommentStampsIdentity
+```
+exit: 0
+
 ## Team changes from a terminal
 
 The person's attended session can manage the reporting tree anywhere the

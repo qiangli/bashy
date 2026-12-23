@@ -38,3 +38,11 @@
     - A-35 refuses a detached change and A-36 exercises the suggested recovery.
     - A-36 through A-40 verify the account and channel on each change.
     - A-41 checks that team authorship grants no owner transfer.
+- id: consistent-agent-identity
+  effort: 5
+  status: tbd
+  intent: Every record says which agent acted (tool:model, with its session id) and who started it (KIND:NAME, the whole chain), in one form printed by one printer; board posts and sprint comments first.
+  acceptance:
+    - A-42 renders attended, manager-launched, chained, shell, and unknown-model cases in the one form.
+    - A-43 saves the identity on a board post from the launch record; A-44 keeps false environment names, unknown models and old posts honest.
+    - A-45 carries the same form on a sprint comment.
