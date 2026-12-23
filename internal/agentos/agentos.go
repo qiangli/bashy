@@ -1490,6 +1490,13 @@ Go source also accepts --go-file, --go-test-file, --go-xtest-file,
 			dispatchExit(1)
 		}
 		dispatchExit(0)
+	case "room":
+		cmd := roomCmd()
+		setCobraArgs(cmd, os.Args[2:])
+		if err := cmd.Execute(); err != nil {
+			dispatchExit(1)
+		}
+		dispatchExit(0)
 	case "prune":
 		// The read-only overview: every registered prune noun with its
 		// count, size and reclaim command. It never removes anything.

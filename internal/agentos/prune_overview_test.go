@@ -46,7 +46,7 @@ func TestPruneOverviewMountsAndRemovesNothing(t *testing.T) {
 	}
 	before := snapshot()
 
-	want := []string{"agent", "artifact", "claim", "host", "satellite", "self", "sprint", "src", "weave"}
+	want := []string{"agent", "artifact", "claim", "host", "mb", "room", "satellite", "self", "sprint", "src", "weave"}
 
 	cmd := cobraVerb("prune")
 	if cmd == nil {

@@ -710,6 +710,7 @@ var verbSynopsis = map[string]string{
 	"remote":             "push bashy to a remote host (idempotent, version-matched, ssh/scp bootstrap; no remote internet needed)",
 	"upkeep":             "check and stage managed upgrades",
 	"prune":              "show stale items for every surface with the command that reclaims them; the overview itself never removes anything",
+	"room":               "the live session room: prune stale member cards whose processes are gone (room prune)",
 	"self":               "fetch/cache/install a released bashy binary",
 	"bootstrap":          "hidden alias for bashy self",
 	"upgrade":            "hidden alias for bashy self",

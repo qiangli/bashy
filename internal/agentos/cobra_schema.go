@@ -208,6 +208,8 @@ func cobraVerb(name string) *cobra.Command {
 		return upkeepCmd()
 	case "prune":
 		return rods.NewOverviewCommand()
+	case "room":
+		return roomCmd()
 	case "self":
 		return selfCmd()
 	case "site":
