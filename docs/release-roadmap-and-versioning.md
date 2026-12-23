@@ -411,3 +411,6 @@ References: [GNU Bash project](https://www.gnu.org/software/bash/),
 [Go release policy](https://go.dev/doc/devel/release),
 [Go 1.27 release notes](https://go.dev/doc/go1.27), and
 [The Open Group Issue 8 online publication](https://pubs.opengroup.org/onlinepubs/9799919799/).
+
+Record links (`bashy refer`, data-only `bashy open` and the ref-uri
+contract) are experimental and outside the stability promise.
