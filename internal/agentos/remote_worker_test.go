@@ -104,9 +104,15 @@ func workerTest(t *testing.T) *workerFixture {
 			f.steers++
 			return chat.SteerReceipt{ID: id, TurnStarted: true}, nil
 		},
-		stop: func(_ context.Context, got string) error {
+		stop: func(_ context.Context, got string, approve func(string, string, time.Time) error) error {
 			if got != id {
 				t.Fatal("wrong session")
+			}
+			if approve(f.b.Repo, f.run.Register, f.run.Created.Add(time.Second)) == nil || approve(f.b.Repo, "other", f.run.Created) == nil {
+				t.Fatal("changed assignment approved")
+			}
+			if err := approve(f.b.Repo, f.run.Register, f.run.Created); err != nil {
+				return err
 			}
 			f.stops++
 			return nil

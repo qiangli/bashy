@@ -709,7 +709,7 @@ def scenario(c, o, a, outpost):
         out = cli_json(c, "offer", target, "--group", "support", *extra, "--json")
         check(out["consumer"] == "bashy remote call HOST " + target and out["class"] in ("model", "tool", "agent"),
               f"C offered {target} ({out['class']}, {out['unit']}): {out['consumer']}")
-    for refused in ("cat", "untyped"):
+    for refused in ("cat", "untyped", "bash", "bashy", "sprint", "weave", "chat"):
         proc = cli(c, "offer", refused, "--group", "support", ok=False)
         check(proc.returncode and "cannot offer" in proc.stderr, f"offering {refused} is refused")
 

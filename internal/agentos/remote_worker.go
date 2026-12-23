@@ -216,7 +216,7 @@ func (r remoteWorkerRun) live() (room.Card, error) {
 type workerActions struct {
 	launch func(context.Context, remoteBinding, string, string, func() error) (string, error)
 	steer  func(room.Card, string, string) (chat.SteerReceipt, error)
-	stop   func(context.Context, string) error
+	stop   func(context.Context, string, func(string, string, time.Time) error) error
 }
 
 func runRemoteWorker(ctx context.Context, b remoteBinding, action string, args map[string]any) (any, error) {
@@ -226,8 +226,8 @@ func runRemoteWorker(ctx context.Context, b remoteBinding, action string, args m
 		}
 		return startWorkerWrapper(ctx, b, args)
 	}
-	return (workerActions{launch: launchRemoteWorker, steer: chat.SteerSession, stop: func(ctx context.Context, id string) error {
-		return weave.ControlSession(ctx, id, "kill", buildWeaveResourceHooks().LookupIdentity)
+	return (workerActions{launch: launchRemoteWorker, steer: chat.SteerSession, stop: func(ctx context.Context, id string, approve func(string, string, time.Time) error) error {
+		return weave.StopSprintWorker(ctx, id, buildWeaveResourceHooks().LookupIdentity, approve)
 	}}).run(ctx, b, action, args)
 }
 
@@ -245,6 +245,20 @@ func (w workerActions) run(ctx context.Context, b remoteBinding, action string, 
 		}
 		return approveWorkerRequest(b, action, args, target, &decisionID)
 	}
+	approvalValid := func() error {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if decisionID != "" {
+			d, ok := ask.LoadDecision(decisionID)
+			if !ok || !d.Allowed() || time.Since(d.At) >= ask.DecisionRetention {
+				return errRemoteWorker
+			}
+		} else if !workerApproved(b) {
+			return errRemoteWorker
+		}
+		return nil
+	}
 	if action == "start" {
 		story, _ := args["story"].(string)
 		agent, _ := args["agent"].(string)
@@ -260,15 +274,7 @@ func (w workerActions) run(ctx context.Context, b remoteBinding, action string, 
 			if err != nil || current.Reporter != it.Reporter || current.Title != it.Title || current.Body != it.Body || todo.IsClosed(current.Status) || b.Check() != nil {
 				return errRemoteWorker
 			}
-			if decisionID != "" {
-				d, ok := ask.LoadDecision(decisionID)
-				if !ok || !d.Allowed() || time.Since(d.At) >= ask.DecisionRetention {
-					return errRemoteWorker
-				}
-			} else if !workerApproved(b) {
-				return errRemoteWorker
-			}
-			return nil
+			return approvalValid()
 		})
 		if err != nil {
 			return nil, err
@@ -307,7 +313,16 @@ func (w workerActions) run(ctx context.Context, b remoteBinding, action string, 
 			return nil, err
 		}
 		if action == "stop" {
-			if err := w.stop(ctx, c.ID); err != nil {
+			if err := w.stop(ctx, c.ID, func(root, story string, born time.Time) error {
+				if root != b.Repo || story != run.Register || !born.Equal(run.Created) || b.Check() != nil {
+					return errRemoteWorker
+				}
+				current, err := findRemoteWorker(b, worker)
+				if err != nil || current.WrapperPID != c.PID || current.Register != story {
+					return errRemoteWorker
+				}
+				return approvalValid()
+			}); err != nil {
 				return nil, errRemoteWorker
 			}
 			out["state"] = "stopped"

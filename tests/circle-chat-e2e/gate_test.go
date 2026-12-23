@@ -153,7 +153,7 @@ func TestGate(t *testing.T) {
 		"mcp_chat_and_storage", "unseated_sender_refused", "cleanup"}
 	names = append(names, "late_joiner_three_accounts_one_room")
 	if mode == "native" {
-		names = append(names, "google_meet_invite")
+		names = append(names, "google_meet_invite", "remote_work")
 	}
 	if mode == "vendors" {
 		names = []string{"build", "setup", "vendor_smoke", "cleanup"}
@@ -229,6 +229,9 @@ func TestGate(t *testing.T) {
 			g.step("git_meet_"+cell.name, func(t *testing.T) { g.matrixMeet(t, cell) })
 		}
 	}
+	if mode == "native" {
+		g.step("remote_work", g.remoteWork)
+	}
 	g.step("recipient_membership_repair", func(t *testing.T) {
 		g.membership(t)
 		g.outsiderAdmitted = true
@@ -283,6 +286,9 @@ func (g *gate) build(t *testing.T) {
 	// Reuse the contact-card gate's sealed adapter layout. The wrappers see
 	// their prebuilt executables and need neither Go nor network in the image.
 	verbs := []string{"ask", "chat", "contacts", "group", "inbox", "mb", "meet", "member", "profile"}
+	if g.mode == "native" {
+		verbs = append(verbs, "sprint", "weave", "llm", "offer", "todo")
+	}
 	args := []string{"build", "-o", filepath.Join(g.bin, "cache", "yoke") + string(os.PathSeparator)}
 	for _, verb := range verbs {
 		dir := filepath.Join(g.bin, "yoke", verb)
