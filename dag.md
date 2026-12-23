@@ -3506,3 +3506,14 @@ Effects: exec, net, write
 test -n "${G:-}" || { echo 'test-group: set G="core agentos frontend tooling examples e2e"' >&2; exit 2; }
 GOWORK=off scripts/test-groups.sh run $G
 ```
+
+### test-agentos-shards
+Run ./internal/agentos as parallel test-name shards built from a single test
+binary, with per-shard isolated temp/HOME and exact test-list coverage check.
+Use BASHY_TEST_SHARD_JOBS to override the CPU/memory concurrency cap and
+BASHY_TEST_SHARD_COUNT=1 for an uncached run.
+Effects: exec, net, write
+
+```bash
+GOWORK=off scripts/test-groups.sh shards agentos ./internal/agentos
+```

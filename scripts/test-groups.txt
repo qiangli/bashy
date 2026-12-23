@@ -29,6 +29,32 @@ core ./pkg/runner
 
 # 2 agentos (shipped): its own shard.
 agentos ./internal/agentos
+# Balanced 76 slow tests (>=1.0s) into 10 shards from Linux gate-host timings
+# (todo 906911b3 Step 1). Unlisted/new tests land automatically in rest-1..N.
+# s1: 1 tests, 177.6s
+agentos ./internal/agentos @s1 TestSprintDriveThreeStoriesStallReworkResumeAndMetrics
+# s2: 8 tests, 130.9s
+agentos ./internal/agentos @s2 TestTodayAcceptance|TestSprintDriveFlowSettingsAndStallStatus|TestAppsAddGatewayRemoteApproval|TestSkillHelpClassicSnapshots|TestE2EFleetShapeHandoff|TestInstallProbeTimeoutRegression|TestProvidersListStableRoleOrder|TestGatewayAssistantChat
+# s3: 8 tests, 131.9s
+agentos ./internal/agentos @s3 TestSprintDriveQueueModeWithRemoteRunnerAndLane|TestSynergyDAGRejectsEmptyImplementation|TestSelfFixedPointCommandJSON|TestRunLimitPidsBreachKillsTree|TestGatewayVendorProductChatAndRoom|TestTranspileRegisteredCLIDispatch|TestQuotaViewDoesNotRunDisabledProbe|TestAutopilotRunJoinsBackgroundWork
+# s4: 8 tests, 131.1s
+agentos ./internal/agentos @s4 TestPromotionStatusLineUnconfigured|TestCommonOptionsVocabularyReport|TestColdStarterBudget|TestSiteMCPScopeMatrix|TestStopSprintOwnerTerminatesAProvenOwnedHungManager|TestRunLimitMemoryBreach|TestDoctorShowsModifiedAfterMergeAndPristineAfterRevert|TestManagedOwnerWatchDrainsOverflowAndPreservesOwnership
+# s5: 8 tests, 131.0s
+agentos ./internal/agentos @s5 TestSprintDriveSecondRejectionReplacesWorker|TestSelfBootstrapStatusSealVerifyExportImportPruneRoundTrip|TestReleaseSbomMatrixVerify|TestBashyBuildOfflineShellScriptsAndMockOCIPlumbing|TestInboxExplicitAckKeepsOtherRecordsPending|TestEmbeddedGoFenceSkills|TestRemoteInstallFake_FreshIdempotentAndUpgrade|TestTranspileModuleInputDirectory
+# s6: 8 tests, 130.9s
+agentos ./internal/agentos @s6 TestRepairHermeticStrippedPathRunsThroughBashyRuntime|TestACPHelpIsHeraldACPHelpByteForByte|TestSynergyDAGBoundedFixture|TestRepairMissingWrapperUnitSkipsGoSuites|TestFailedManagedSessionRepair|TestFleetExamplesToolsOfflineRegistryLifecycle|TestDoctorReportsFIPSState|TestSelfShapingE2E
+# s7: 9 tests, 131.0s
+agentos ./internal/agentos @s7 TestSprintDrivePrepareGateAndUnpreparable|TestShapingMVPE2E|TestDagMdReleaseTargets|TestTodoSprintFreshHomeTrimmedBinaryRunsWithoutGo|TestMCPOutpostToolsMatchCLI|TestSkillHelpExplicit|TestMCPHostedLimits|TestToolchainGoAdapterStripsBashySelfFromGoTestChild|TestGatewayAppsHostListFromEmbeddedMirror
+# s8: 9 tests, 131.1s
+agentos ./internal/agentos @s8 TestToolShortcutE2E|TestDagFreshHomeTrimmedBinaryRunsWithoutGo|TestCreateToPostDAGFixture|TestReleaseSbomCLI|TestGatewayAppsPassesEstimateInMachineAnswer|TestSelfModelsOfflineCaptureRestoreEvalSealPruneUnloadAndTier|TestRunLimitDiskBreach|TestSkillHelpFooterFollowsCommandSchema|TestInboxWatchStillAcknowledgesAfterDelivery
+# s9: 8 tests, 116.2s
+agentos ./internal/agentos @s9 TestStage0StatsAdapterEndToEndParity|TestSelfInstallDefaultsOfflineRegistersEmbeddedClub|TestAutopilotRunGracefulBeforeForced|TestDispatchAccountInProcess|TestDelegationPATHLoop|TestGitParityReadsMatchHost|TestGatewayAgentRendezvous|TestShippedConcurrentFirstRunsRegisterOnce
+# s10: 8 tests, 130.9s
+agentos ./internal/agentos @s10 TestSprintDriveIgnoresForeignVerdict|TestEmbeddedDefaultsFrontDoorOffline|TestSynergyDAGCheckAndList|TestACPProcessLevelInitializeSessionPrompt|TestMCPSessionExecTimeoutKillsProcessTree|TestGitPassthroughNormalNonzeroExitSilent|TestDagDispatchBashppNativeFences|TestScriptHelpExplicit
+# solo: timing-sensitive tests kept uncontended (no skips, no raised timeouts).
+# TestLocalUnreadHintOldCursorStaysBounded: 60ms wall-clock budget (61.1ms under 16-way load; 0.1s solo).
+# TestGenieContainedSignal: 15s context timeout (14.82s even uncontended; timed out at 15.01s under 16-way load).
+agentos ./internal/agentos @solo TestLocalUnreadHintOldCursorStaysBounded|TestGenieContainedSignal
 
 # 3 front end (shipped).
 frontend ./internal/cli
