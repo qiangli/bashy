@@ -283,8 +283,16 @@ func TestTodayAcceptance(t *testing.T) {
 	}
 	add := todayAcceptanceJSON[appAdd](t, a.run("apps", "add", "--json", "--", "Fixture CLI"))
 	if add.Status == "gated" && add.ApprovalID != "" {
+		// Use the Apps fixture's real approve command and isolated owner store.
+		// A normal front-door process also detects the test runner's vendor
+		// ancestry, even when BASHY_AGENT is empty.
+		exe, err := os.Executable()
+		if err != nil {
+			t.Fatal(err)
+		}
 		approve := a.command("approve", "allow", add.ApprovalID)
-		approve.Env = append(approve.Env, "BASHY_AGENT=")
+		approve.Path = exe
+		approve.Env = append(approve.Env, "BASHY_AGENT=", "BASHY_TEST_APPS_DOORS=1")
 		if out, err := approve.CombinedOutput(); err != nil {
 			t.Fatalf("the fixture owner could not approve the Apps connection: %v\n%s\nRun bashy approve show %s", err, out, add.ApprovalID)
 		}
@@ -294,7 +302,7 @@ func TestTodayAcceptance(t *testing.T) {
 		t.Fatalf("fixture app did not connect: %+v. Run bashy apps list --json", add)
 	}
 	a.run("approve", "request", "--kind", "approval", "--title", "Acceptance local approval", "--json")
-	wantItem := []string{"Acceptance local approval", "1 on-behalf reply. Open the conversation for the full record.", "1 new todo", "Acceptance feed post", "Fixture CLI"}
+	wantItem := []string{"1 approval waits: Acceptance local approval", "1 on-behalf reply. Open the conversation for the full record.", "1 new todo", "Acceptance feed post", "Fixture CLI"}
 
 	// Two live resource samples can differ. Compare every other byte,
 	// including the order and labels of the metrics in the header.

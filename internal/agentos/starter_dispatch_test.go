@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/qiangli/yoke/pkg/room"
 )
 
 func TestColdStarterBudget(t *testing.T) {
@@ -106,7 +108,17 @@ func TestColdStarterBudget(t *testing.T) {
 			}
 			env := envForHome(home)
 			if row.name == "T2" {
-				env = append(env, "BASHY_AGENT=codex-gpt6-luna", "BASHY_PRINCIPAL=dhnt:agent/codex-gpt6-luna")
+				// Author attribution comes from the dispatch record, even when
+				// the go test process itself runs under another vendor. Keep
+				// the fixture launcher state outside the cold home.
+				const sender = "codex-gpt6-luna"
+				dir := t.TempDir()
+				t.Setenv("BASHY_ROOM_DIR", dir)
+				card := room.Card{ID: "cold-starter", PID: os.Getppid()}
+				if err := card.RecordDispatch(os.Getpid(), sender); err != nil {
+					t.Fatal(err)
+				}
+				env = append(env, "BASHY_ROOM_DIR="+dir, "BASHY_AGENT="+sender, "BASHY_PRINCIPAL=dhnt:agent/"+sender)
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
