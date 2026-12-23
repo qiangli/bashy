@@ -1,0 +1,21 @@
+- id: owner-offers
+  effort: 5
+  status: tbd
+  critical: true
+  intent: Verify the caller, reuse the paired sign-in and remember each identified call for one day.
+  acceptance:
+    - A-01 to A-15 and A-33 to A-35.
+- id: sprint-service
+  effort: 5
+  status: tbd
+  critical: true
+  intent: Offer five scoped operations on one sprint and revoke them together.
+  acceptance:
+    - A-16 to A-24.
+- id: worker-service
+  effort: 5
+  status: tbd
+  critical: true
+  intent: Manage workers of one sprint with a verified owner account and local approval.
+  acceptance:
+    - A-25 to A-32.

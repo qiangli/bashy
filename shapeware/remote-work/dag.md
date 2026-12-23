@@ -15,7 +15,7 @@ Band: none
 ```bash
 set -eu
 mkdir -p .shapeware
-git rev-parse --show-toplevel > .shapeware/impl
+(cd ../.. && test -f go.mod && pwd -P) > .shapeware/impl
 ```
 
 ### build
@@ -53,4 +53,25 @@ Band: none
 
 ```bash
 sh ../paid-work/judge.sh test "$(pwd -P)/.shapeware/bin"
+```
+
+### install
+Stage the checked contract beside the local test launcher.
+Effects: read, write
+Band: none
+
+```bash
+set -eu
+test -x .shapeware/bin/session
+cp CONTRACT.md .shapeware/bin/CONTRACT.md
+```
+
+### run
+Run a named assertion on the gate host.
+Effects: read, write, exec
+Band: unmeasured
+
+```bash
+set -eu
+.shapeware/bin/session gotest "${PKG:?set PKG from CONTRACT.md}" "${TEST:?set TEST from CONTRACT.md}"
 ```

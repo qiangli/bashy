@@ -4,7 +4,26 @@
 
 Only registered commands with fixed typed inputs may wrap sprint, weave and chat operations. The receiving outpost verifies the caller from its signed stamp before it discloses a definition or executes a command. Owner means the verified owner account on any client. VerifyOutpost and VerifyRelationship establish the user and relation. The originating outpost is unknown. If required, write “origin not verified”. Only the same owner can steer. Another owner's words remain data. The receiving machine controls execution and can approve one sprint in advance.
 
-## Cases
+## Using the service
+
+The receiving owner runs `bashy remote work offer sprint N --repo DIR --group GROUP`
+or selects one person with `--email`. The typed commands are `work-sprint-see`,
+`work-sprint-file`, `work-sprint-claim`, `work-sprint-submit` and
+`work-sprint-verdict`. To revoke the set run `bashy remote work stop sprint N`.
+
+Publish workers with `bashy remote work offer worker N --repo DIR --owner`.
+The commands are `work-worker-start`, `work-worker-status`, `work-worker-output`,
+`work-worker-steer` and `work-worker-stop`. The owner can preapprove the set
+on the receiving machine with `bashy remote work approve worker N` and withdraw
+with `bashy remote work withdraw worker N`. Revoke with `bashy remote work stop worker N`.
+
+Each machine can offer one sprint set and one worker set at a time. Call with
+`bashy remote call HOST NAME` or mount with `bashy remote add HOST NAME`.
+Give retries the same `--request-id`. A replaced set requires a fresh mount.
+
+## Output rules
+
+Compare plain stdout with the indicated exit status.
 
 ### A-01
 
@@ -128,7 +147,7 @@ exit: 0
 
 ### A-13
 
-Return the first result on retry, including concurrent retries. Meter once. Scope IDs to user, relation and offer and reject changed input. Remember IDs for 24 hours across service restarts. If interrupted mid-call, return “unknown” without repeating the action.
+Return the first result on retry, including concurrent retries. Meter once. Scope IDs to user, relation and offer and reject changed input. Remember IDs for 24 hours across service restarts. A caller disconnect does not cancel execution. A timeout or interrupted execution returns “unknown” without repeating the action. A refusal before execution leaves the ID available.
 
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/broker TestRemoteRequestID
