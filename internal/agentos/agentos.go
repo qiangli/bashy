@@ -893,6 +893,17 @@ func dispatchWithContext(ctx context.Context) {
 		dispatchExit(0)
 	case "serve":
 		dispatchExit(runServe(os.Args[2:], os.Stdout, os.Stderr, session.Serve))
+	case "shell":
+		for _, arg := range os.Args[2:] {
+			if arg != "--profile" && !strings.HasPrefix(arg, "--profile=") {
+				continue
+			}
+			if err := runNamedProfile("shell", os.Args[2:]); err != nil {
+				fmt.Fprintln(os.Stderr, "bashy shell:", err)
+				dispatchExit(2)
+			}
+			dispatchExit(0)
+		}
 	case "mcp":
 		// Agent consumption surface: run the yoke MCP server over stdio
 		// so any MCP client can launch `bashy mcp serve` (see mcp.go).

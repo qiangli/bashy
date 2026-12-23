@@ -316,3 +316,29 @@ answers `{state: "gated"}` before it spends its identity or creates a scratch
 tree. The audit line of every call, gated ones included, names the caller as
 `actor.human` (the field `BASHY_PRINCIPAL` fills for a local shell) and the
 task as `actor.session`.
+
+### Managing a named list and using the restricted shell
+
+Run these commands as the trusted supervisor in the preview build. Keep
+the profile store outside participant workspaces. Serialize changes to
+the store. Sessions retain the list loaded at startup. Stop a session
+to revoke its access immediately.
+
+```sh
+bashy mcp profile add navigation ls cd pwd
+bashy mcp profile list
+bashy mcp profile show navigation
+bashy shell --profile navigation --root /workspace <<'REQUESTS'
+["pwd"]
+["ls"]
+["cd","project files"]
+REQUESTS
+bashy mcp profile set navigation pwd
+bashy mcp profile rm navigation
+```
+
+Use an empty command list for zero grants. The shell reads one JSON
+argument array per line (under 1 MiB). Each nonblank line yields a JSON
+object with output or error. No shell expansion occurs. The five available
+operations use the same workspace handlers as named MCP sessions. These
+interfaces cannot restrict other tools a client launches independently.

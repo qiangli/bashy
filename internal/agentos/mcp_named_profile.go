@@ -31,22 +31,38 @@ var profileDescriptions = map[string]string{
 	"write_file": "Create a new text file of at most 64 KiB. Existing files are never replaced.",
 }
 
-func loadNamedProfile(name string) ([]string, error) {
-	if !profileName.MatchString(name) {
-		return nil, errors.New("invalid profile name")
-	}
+func profilesDir() (string, error) {
 	home := os.Getenv("BASHY_HOME")
 	if home == "" {
 		h, err := os.UserHomeDir()
 		if err != nil {
-			return nil, err
+			return "", err
 		}
 		home = filepath.Join(h, ".bashy")
 	}
 	if !filepath.IsAbs(home) {
-		return nil, errors.New("profile home must be absolute")
+		return "", errors.New("profile home must be absolute")
 	}
-	raw, err := os.ReadFile(filepath.Join(home, "profiles", name+".json"))
+	return filepath.Join(home, "profiles"), nil
+}
+
+func loadNamedProfile(name string) ([]string, error) {
+	if !profileName.MatchString(name) {
+		return nil, errors.New("invalid profile name")
+	}
+	dir, err := profilesDir()
+	if err != nil {
+		return nil, err
+	}
+	file := filepath.Join(dir, name+".json")
+	info, err := os.Lstat(file)
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() || info.Size() > profileLimit {
+		return nil, errors.New("invalid profile file")
+	}
+	raw, err := os.ReadFile(file)
 	if err != nil {
 		return nil, err
 	}
@@ -54,12 +70,22 @@ func loadNamedProfile(name string) ([]string, error) {
 	if json.Unmarshal(raw, &tools) != nil || tools == nil {
 		return nil, errors.New("expected JSON array of command names")
 	}
-	for i, k := range tools {
-		if profileDescriptions[k] == "" || slices.Contains(tools[:i], k) {
-			return nil, fmt.Errorf("unknown or duplicate profile command %q", k)
-		}
+	if err := validateProfile(name, tools); err != nil {
+		return nil, err
 	}
 	return tools, nil
+}
+
+func validateProfile(name string, tools []string) error {
+	if !profileName.MatchString(name) || tools == nil {
+		return errors.New("invalid profile")
+	}
+	for i, k := range tools {
+		if profileDescriptions[k] == "" || slices.Contains(tools[:i], k) {
+			return fmt.Errorf("unknown or duplicate profile command %q", k)
+		}
+	}
+	return nil
 }
 
 func runNamedProfile(action string, args []string) error {
@@ -70,8 +96,8 @@ func runNamedProfile(action string, args []string) error {
 		if !eq && len(args) > 0 {
 			v, args = args[0], args[1:]
 		}
-		if (key != "--profile" && !(key == "--root" && action == "serve")) || v == "" || flags[key] != "" {
-			return errors.New("expected --profile NAME and, only for serve, --root DIR")
+		if (key != "--profile" && !(key == "--root" && (action == "serve" || action == "shell"))) || v == "" || flags[key] != "" {
+			return errors.New("expected --profile NAME and, for serve or shell, --root DIR")
 		}
 		flags[key] = v
 	}
@@ -94,6 +120,9 @@ func runNamedProfile(action string, args []string) error {
 		return err
 	}
 	defer root.Close()
+	if action == "shell" {
+		return runProfileShell(root, tools, os.Stdin, os.Stdout)
+	}
 	return namedServer(root, tools).Run(context.Background(), &sdk.StdioTransport{})
 }
 

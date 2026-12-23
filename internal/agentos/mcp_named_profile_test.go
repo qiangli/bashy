@@ -1,6 +1,8 @@
 package agentos
 
 import (
+	"bytes"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"slices"
@@ -92,6 +94,43 @@ func TestNamedProfileSession(t *testing.T) {
 	empty := map[string]any{}
 	path := func(v string) map[string]any { return map[string]any{"path": v} }
 	nav := session("ls", "cd", "pwd")
+	// Compare both interfaces on a fresh navigation session.
+	var requests, replies bytes.Buffer
+	enc := json.NewEncoder(&requests)
+	steps := [][]string{{"pwd"}, {"ls"}, {"cd", "sub"}, {"pwd"}, {"cd", "../.."}, {"pwd"}, {"cat", "x"}, {"shell_exec"}, {"run_tool"}}
+	for _, words := range steps {
+		if err := enc.Encode(words); err != nil {
+			t.Fatal(err)
+		}
+	}
+	parityRoot, err := os.OpenRoot(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer parityRoot.Close()
+	if err := runProfileShell(parityRoot, []string{"ls", "cd", "pwd"}, &requests, &replies); err != nil {
+		t.Fatal(err)
+	}
+	dec := json.NewDecoder(&replies)
+	peer := session("ls", "cd", "pwd")
+	for _, words := range steps {
+		var response map[string]string
+		if err := dec.Decode(&response); err != nil {
+			t.Fatal(err)
+		}
+		want, ok := response["output"]
+		if !ok {
+			if response["error"] == "" {
+				t.Fatal(response)
+			}
+			want = "DENIED"
+		}
+		in := empty
+		if len(words) > 1 {
+			in = path(words[1])
+		}
+		call(peer, words[0], in, want)
+	}
 	call(nav, "ls", empty, `["sub"]`)
 	call(nav, "cd", path("sub"), "sub")
 	call(nav, "pwd", empty, "sub")
