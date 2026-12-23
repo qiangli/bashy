@@ -57,8 +57,9 @@ case "$1 $2" in
   "apps secret") [ -n "$FAKE_SECRET" ] && printf '%s\n' "$FAKE_SECRET"; exit 0 ;;
   "status --json")
     if [ "$FAKE_PAIRED" = 1 ]; then echo '{"state":"paired","config":{"cloudbox":{"host":"shape-host","configured":true}}}'; else echo '{"state":"dormant"}'; fi ;;
+  "start ") echo started; touch "$FAKE_LOG.started" ;;
   "status --local-presence")
-    if [ "$FAKE_RUNNING" = 1 ]; then echo '{"running":true}'; else echo '{"running":false}'; exit 1; fi ;;
+    if [ "$FAKE_RUNNING" = 1 ] || [ -f "$FAKE_LOG.started" ]; then echo '{"running":true}'; else echo '{"running":false}'; exit 1; fi ;;
   "satellite list")
     if [ "$FAKE_ATTACHED" = 1 ]; then echo '{"satellites":[{"id":"sat_1","name":"home","attached":true}]}'; else echo '{"satellites":[]}'; fi ;;
 esac
@@ -738,4 +739,34 @@ chmod +x "$out"
 		"APP=site-shaping,site",
 		"HOME="+bashyHome,
 		"GO="+customGo)
+}
+
+func TestShapingHostTemporaryLog(t *testing.T) {
+	f := newFixture(t)
+	tmp := filepath.Join(f.root, "temporary files")
+	if err := os.Mkdir(tmp, 0700); err != nil {
+		t.Fatal(err)
+	}
+	env := []string{paired, attached, "TMPDIR=" + tmp, "BASHY_HOME=" + filepath.Join(f.root, "custom home")}
+	pattern := filepath.Join(tmp, "shaping-host.*")
+	out, code := f.host(env, "--dry-run", "up")
+	if dirs, err := filepath.Glob(pattern); code != 0 || err != nil || len(dirs) != 0 {
+		t.Fatalf("dry run: %v, %v, exit %d\n%s", dirs, err, code, out)
+	}
+	out, code = f.host(env, "up")
+	dirs, err := filepath.Glob(pattern)
+	if code != 0 || err != nil || len(dirs) != 1 {
+		t.Fatalf("up: %v, %v, exit %d\n%s", dirs, err, code, out)
+	}
+	info, err := os.Stat(dirs[0])
+	if err != nil || info.Mode().Perm()&0077 != 0 {
+		t.Fatalf("expected private log directory: %v, %v", info, err)
+	}
+	log := filepath.Join(dirs[0], "outpost.log")
+	if b, err := os.ReadFile(log); err != nil || !strings.Contains(string(b), "started") || !strings.Contains(out, log) {
+		t.Fatalf("log %q: %s, %v\n%s", log, b, err, out)
+	}
+	if _, err := os.Stat(filepath.Join(f.root, "home", ".shaping-host-outpost.log")); !os.IsNotExist(err) {
+		t.Errorf("unexpected home log: %v", err)
+	}
 }

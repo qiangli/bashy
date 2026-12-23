@@ -7,6 +7,13 @@ description: >-
 
 # Supervisor
 
+Prefer `bashy mb` and `bashy handoff` for coordination. Never put generated
+briefs, reports, steering notes, logs or hidden scratch files directly in `~/`.
+Keep durable host files in a private session directory under
+`${BASHY_HOME:-$HOME/.bashy}/handoff/` (use `umask 077`). For transient logs
+and scratch work use `bashy mktemp -d` and remove the directory after the
+last reader finishes. Pass the exact path and this rule to delegates.
+
 When a person says **"Supervise sprint N"**, that is the whole instruction.
 It means these five things, in this order, and each has its section below:
 

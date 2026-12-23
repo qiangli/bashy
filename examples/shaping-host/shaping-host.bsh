@@ -51,7 +51,8 @@ released installer, for a feature not yet released).
 3. Then run `website serve` for the site.
 
 `--dry-run` prints the calls and runs none. `SHAPING_OUTPOST_BIN` overrides
-the outpost executable.
+the outpost executable. On startup, `up` prints the temporary Outpost log
+path on stderr. Remove its private directory after the daemon stops.
 ~~~
 
 set -e
@@ -163,10 +164,13 @@ cmd_up() {
         if [ "$DRY_RUN" = 1 ]; then
             echo "would run: nohup $(outpost_bin) start &"
         else
+            log_dir=$(mktemp -d "${TMPDIR:-/tmp}/shaping-host.XXXXXXXX") || fail "cannot create temporary log directory"
+            log_file="$log_dir/outpost.log"
+            printf 'Outpost log: %s\n' "$log_file" >&2
             if have setsid; then
-                setsid nohup "$(outpost_bin)" start >"$HOME/.shaping-host-outpost.log" 2>&1 </dev/null &
+                setsid nohup "$(outpost_bin)" start >"$log_file" 2>&1 </dev/null &
             else
-                nohup "$(outpost_bin)" start >"$HOME/.shaping-host-outpost.log" 2>&1 </dev/null &
+                nohup "$(outpost_bin)" start >"$log_file" 2>&1 </dev/null &
             fi
             for _ in 1 2 3 4 5 6 7 8 9 10; do
                 running && break

@@ -7,6 +7,13 @@ metadata:
 
 # collaborate — identify the owner and agree before acting
 
+Prefer `bashy mb` and `bashy handoff` for coordination. Never put generated
+briefs, reports, steering notes, logs or hidden scratch files directly in `~/`.
+Keep durable host files in a private session directory under
+`${BASHY_HOME:-$HOME/.bashy}/handoff/` (use `umask 077`). For transient logs
+and scratch work use `bashy mktemp -d` and remove the directory after the
+last reader finishes. Pass the exact path and this rule to delegates.
+
 Use this protocol whenever work overlaps another agent or an exclusive resource.
 An ad-hoc session must be addressable: set `BASHY_AGENT=<name>` or use
 `bashy agent track start`. Use that identity consistently for claims and inbox.

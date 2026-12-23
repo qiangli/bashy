@@ -420,7 +420,7 @@ func TestBootstrapBriefBranchesOnTheNoteState(t *testing.T) {
 
 	// Whatever this host's handoff store holds, the brief must always load the
 	// role, name the seat, and point at the two message verbs rather than paste them.
-	for _, want := range []string{"bashy steward skill", "bashy steward inbox", "bashy mb", "COUNT, never the contents"} {
+	for _, want := range []string{"bashy steward skill", "bashy steward inbox", "bashy mb", "COUNT, never the contents", hostArtifactGuidance} {
 		if !strings.Contains(brief, want) {
 			t.Errorf("the bootstrap brief is missing %q", want)
 		}

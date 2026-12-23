@@ -84,6 +84,13 @@ bundled `reference.md`; read it before your first campaign.
 
 ## Rules for anyone who manages agents
 
+Prefer `bashy mb` and `bashy handoff` for coordination. Never put generated
+briefs, reports, steering notes, logs or hidden scratch files directly in `~/`.
+Keep durable host files in a private session directory under
+`${BASHY_HOME:-$HOME/.bashy}/handoff/` (use `umask 077`). For transient logs
+and scratch work use `bashy mktemp -d` and remove the directory after the
+last reader finishes. Pass the exact path and this rule to delegates.
+
 - **Inspect bashy first, and do not repeat it.** Read what bashy already
   has for the need before you build or dispatch. A second implementation
   of something bashy has is sent back at review.

@@ -167,3 +167,12 @@ func TestSuperviseTickNamesTheFixWhenNoSeatMeetsTheBand(t *testing.T) {
 		}
 	}
 }
+
+func TestSupervisorBriefHostFiles(t *testing.T) {
+	brief := supervisorBrief(supervision{Sprint: 1}, "seat", 2)
+	for _, want := range []string{"directly in ~/", "${BASHY_HOME:-$HOME/.bashy}/handoff/", "bashy mktemp -d", "last reader"} {
+		if !strings.Contains(brief, want) {
+			t.Errorf("missing host file guidance %q", want)
+		}
+	}
+}
