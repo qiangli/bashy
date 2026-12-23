@@ -394,6 +394,9 @@ func gatewayArgvEffects(argv []string, depth int) []string {
 	if (name == "skills" || name == "skill") && slices.Contains(argv, "--list") && !slices.Contains(argv, "--") {
 		return []string{atlas.EffRead}
 	}
+	if eff := recordRunnerEffects(name, argv[1:]); eff != nil {
+		return eff
+	}
 	if e, ok := gatewayEntry(name); ok {
 		// atlas.ArgvEffects reads argv by its verb name; argv[0] here may be a
 		// path or a build-suffixed name.
@@ -410,6 +413,28 @@ func gatewayArgvEffects(argv []string, depth int) []string {
 		return []string{atlas.EffPure}
 	}
 	return nil
+}
+
+// recordRunnerEffects classifies the argv a vendor record (tool:) runs as,
+// `tool cmd run --record-digest D [flags] NAME -- TEXT`, by the record's own
+// effects, as `bashy NAME` is. The digest must be the record's; nil otherwise,
+// and the call keeps the tool verb's effects.
+func recordRunnerEffects(name string, args []string) []string {
+	if name != "tool" || len(args) < 5 || !slices.Equal(args[:3], []string{"cmd", "run", "--record-digest"}) {
+		return nil
+	}
+	digest, args := args[3], args[4:]
+	for len(args) > 0 && slices.Contains([]string{"--yes", "--json", "--dry-run"}, args[0]) {
+		args = args[1:]
+	}
+	if len(args) < 2 || args[1] != "--" {
+		return nil
+	}
+	rec, ok := registeredLookup(args[0])
+	if !ok || rec.Tool == "" || rec.Digest() != digest {
+		return nil
+	}
+	return declaredEffects(rec.Name)
 }
 
 // builtinOperand returns the command a shell builtin launcher would run:

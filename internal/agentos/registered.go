@@ -20,6 +20,7 @@ import (
 	"github.com/qiangli/yoke/pkg/core/registered"
 	"github.com/qiangli/yoke/pkg/fleet"
 	"github.com/qiangli/yoke/pkg/telemetry"
+	"github.com/qiangli/yoke/pkg/toolcmd"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/propagation"
 )
@@ -63,6 +64,10 @@ var (
 	registeredMu  sync.Mutex
 	registeredIdx *registeredIndex
 )
+
+// A vendor record (tool:) is checked again when it runs, against the same
+// reserved names as `commands add`.
+func init() { toolcmd.RecordCatalog = registeredCatalog }
 
 // registeredCatalog is the fleet catalog with bashy's holes filled: the
 // command surface (for the collision filter) and the script syntax probe.

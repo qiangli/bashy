@@ -59,6 +59,9 @@ install_hint() {
         *--yes*) printf 'rerun with --yes to allow its declared spend/send effect\n'; return ;;
         "route is "*) printf 'pass --route %s or --provider %s\n' "${3#route is }" "$1"; return ;;
     esac
+    if [ "$2" = tool-command ] && [[ $1 != *:* ]]; then
+        printf 'check the registered command (see: bashy commands verify %s)\n' "$1"; return
+    fi
     if [ "$2" = tool-command ]; then
         printf 'install the %s CLI (see: bashy tool show %s)\n' "${1%%:*}" "${1%%:*}"; return
     fi
@@ -109,6 +112,8 @@ if ! chosen=$(BASHY_HINTS=off "$bashy_bin" providers "${select_args[@]}" 2>/dev/
 fi
 name=$(printf '%s\n' "$chosen" | jq -r .name)
 selected_route=$(printf '%s\n' "$chosen" | jq -r .route)
+# A vendor tool command: seeded (TOOL:NAME) or a registered tool: record.
+kind=$(printf '%s\n' "$chosen" | jq -r .kind)
 if [ "$dry" = 1 ]; then
     envelope dry-run "" '[]'
     exit 0
@@ -124,7 +129,7 @@ export BASHY_SVC_ROLE="$role" BASHY_SVC_ROUTE="$selected_route" BASHY_SVC_REQUES
 confirm_args=()
 [ "$yes" = 0 ] || confirm_args=(--yes)
 start=$SECONDS
-if [[ $name == *:* ]]; then
+if [ "$kind" = tool-command ]; then
     tool_args=(tool cmd run "$name" --dir "$out" --json "${confirm_args[@]}" -- "${args[@]}")
     if [ "$async" = 1 ]; then "$bashy_bin" "${tool_args[@]}" > /dev/null 2>&1 & else text=$("$bashy_bin" "${tool_args[@]}") || status=$?; fi
 else
@@ -145,7 +150,7 @@ media_type() {
     esac
 }
 outputs='[]'
-if [ "$async" = 0 ] && [[ $name == *:* ]] && printf '%s' "${text:-}" | jq -e 'type == "object" and .tool != null and .command != null' >/dev/null 2>&1; then
+if [ "$async" = 0 ] && [ "$kind" = tool-command ] && printf '%s' "${text:-}" | jq -e 'type == "object" and .tool != null and .command != null' >/dev/null 2>&1; then
     tool_result=$text
     text=$(printf '%s\n' "$tool_result" | jq -r '.text // .error // ""')
     while IFS= read -r o_path; do
