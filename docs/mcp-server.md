@@ -16,13 +16,62 @@ Full synopsis:
                            [--outpost] [--hosted] [--timeout DURATION]
                            [--site-dir DIR] [--site-app APP] [--app-approval-user USER]
            bashy mcp tools [--tools default|all|site|NAME,...] [--json]
+           bashy mcp serve --profile NAME --root DIR
+           bashy mcp tools --profile NAME
            bashy mcp connect URL [--account REF] [--json]
 
 Hosted, `https://ai.dhnt.io/mcp/shape` is the shaping-only profile the vendor plugin points at, while `https://ai.dhnt.io/mcp` is the full gateway the connect code uses.
 
+## Named command profiles for restricted stdio sessions
+
+The supervisor chooses a profile name and an absolute workspace at launch.
+Each profile is a JSON array in `$BASHY_HOME/profiles/NAME.json`, with
+`BASHY_HOME` defaulting to `~/.bashy`. Example files follow.
+
+| File | Contents |
+|---|---|
+| `navigation.json` | `["ls","cd","pwd"]` |
+| `reader.json` | `["ls","cd","pwd","cat"]` |
+| `dropbox.json` | `["write_file"]` |
+| `none.json` | `[]` |
+
+```sh
+bashy mcp tools --profile navigation
+bashy mcp serve --profile navigation --root "$PWD"
+```
+
+Use a separate process per agent. The server reads the list once and
+registers only those operations. Both discovery and calls use that registry.
+To revoke or change access, stop the process and start a fresh one.
+Names begin with a lowercase ASCII letter and can contain lowercase ASCII
+letters, digits, underscores and hyphens up to 64 characters. Missing files,
+unknown commands, repeated entries and invalid JSON fail at launch.
+Do not combine this mode with the ordinary server's flags.
+
+These are typed operations with literal arguments. There is no script
+interpreter, generic command dispatcher, approval escalation or host process
+launch. The ordinary `--tools` selector still retains general execution tools.
+
+- `pwd` takes no arguments and returns a workspace-relative path starting at `.`.
+- `cd` takes a relative `path` and changes only this session's directory.
+- `ls` takes an optional relative `path` and returns a sorted JSON array of names.
+  It refuses more than 1,024 entries or 64 KiB of encoded names.
+- `cat` takes a relative `path` to a regular text file up to 64 KiB.
+- `write_file` takes a relative `path` and `text` up to 64 KiB. It creates a
+  new file exclusively, with no overwrite or read operation. Creation success
+  can reveal whether a name was available. A failed write may leave a partial file.
+
+Paths use forward slashes. Operations use Go's `os.Root` to confine path
+resolution. Use a dedicated workspace with trusted contents and no sensitive
+mounts, devices, hard links, secrets, configuration or automatically executed
+files. Keep the profile store and launcher outside agent write access.
+A supervisor must separately restrict other tool providers and native client
+tools. This mode governs this Bashy connection only. It does not change the
+interactive shell, legacy `--restricted` behavior or the agent's OS privileges.
+
 ## Compatibility floor: `list_tools`, `run_tool`, `server_info`
 
-Every profile exposes these three tools:
+The ordinary command server exposes these three tools. The restricted server omits them.
 
 - `list_tools` — every command this build ships (name, synopsis, usage, plus
   the atlas group/caps where known). Takes no arguments.

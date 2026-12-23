@@ -41,6 +41,8 @@ const mcpUsage = `usage: bashy mcp serve [--transport stdio|http] [--listen ADDR
                        [--site-dir DIR] [--site-app APP] [--app-approval-user USER]
                        [--site-outpost-app NAME]
        bashy mcp tools [--tools default|lean|all|site|NAME,...] [--json]
+       bashy mcp serve --profile NAME --root DIR
+       bashy mcp tools --profile NAME
        bashy mcp connect URL [--account REF] [--json]
 
 Serve bashy commands to agents over the Model Context Protocol, or connect a
@@ -62,6 +64,9 @@ local MCP client over stdio to a remote site MCP on a satellite.
                             with a satellite-exchanged host:proxy token refreshed before expiry
                             (--account REF selects a saved account; --json probes and prints
                             the bashy-mcp-connect-v1 envelope without tokens)
+  --profile NAME            exclusive stdio commands from $BASHY_HOME/profiles/NAME.json
+                            (array of ls, cd, pwd, cat, write_file). No general shell.
+  --root DIR                absolute workspace for that session, chosen by the launcher
   --tools default           registered tools, core commands, and typed profile,
                             contacts, and sphere chat tools
   --tools lean              the core tools (list_tools, run_tool, shell_*, server_info) plus
@@ -105,6 +110,17 @@ type mcpToolsEnvelope struct {
 // over stdio or loopback HTTP, lists profile tools, or bridges a local MCP
 // client to a remote site MCP. A clean shutdown returns 0.
 func dispatchMCP(args []string) int {
+	if len(args) > 1 && (args[0] == "serve" || args[0] == "tools") {
+		for _, a := range args[1:] {
+			if a == "--profile" || strings.HasPrefix(a, "--profile=") {
+				if err := runNamedProfile(args[0], args[1:]); err != nil {
+					fmt.Fprintln(os.Stderr, "bashy mcp:", err)
+					return 2
+				}
+				return 0
+			}
+		}
+	}
 	if len(args) > 0 && args[0] == "connect" {
 		return dispatchMCPConnect(args[1:])
 	}
