@@ -82,7 +82,9 @@ func TestInstallProbeSeparateBudgetsRegression(t *testing.T) {
 	members := map[string]string{}
 	for _, name := range []string{"bashy", "bash", "sh", "outpost"} {
 		path := filepath.Join(dir, name)
-		body := "#!/bin/sh\nsleep 0.7\n"
+		// Use the platform sleep directly where available. A tool shim's
+		// startup time is unrelated to the per-executable timeout contract.
+		body := "#!/bin/sh\nif [ -x /bin/sleep ]; then /bin/sleep 1.5; else sleep 1.5; fi\n"
 		if name == "outpost" {
 			body += fmt.Sprintf("printf '%%s' '{\"Version\":\"1\",\"OS\":\"%s\",\"Arch\":\"%s\"}'\n", runtime.GOOS, runtime.GOARCH)
 		} else {
@@ -93,7 +95,9 @@ func TestInstallProbeSeparateBudgetsRegression(t *testing.T) {
 		}
 		members[name] = path
 	}
-	if _, err := probeProductWithBudgets(context.Background(), members, 2*time.Second, 2*time.Second); err != nil {
+	// Four probes take at least six seconds combined, so a shared
+	// five-second deadline still fails even on an idle host.
+	if _, err := probeProductWithBudgets(context.Background(), members, 5*time.Second, 5*time.Second); err != nil {
 		t.Fatal(err)
 	}
 }
