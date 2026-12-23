@@ -39,7 +39,7 @@ func remoteCmd() *cobra.Command {
 		Short: "Remote host operations",
 		Long:  `Manage bashy on remote hosts. The first step is remote install: push the self-contained bashy binary to a remote host via the host OS transport (ssh/scp on Unix), idempotently and version-matched, from the local release cache.`,
 	}
-	cmd.AddCommand(remoteInstallCmd(), peerServeCmd(), remoteExecCmd())
+	cmd.AddCommand(remoteWorkCmd(), remoteInstallCmd(), peerServeCmd(), remoteExecCmd())
 	// Sprint 739: call (and later mount) a member's offered typed tool.
 	cmd.AddCommand(offer.RemoteSubcommands()...)
 	return cmd
