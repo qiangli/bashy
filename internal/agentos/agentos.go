@@ -798,7 +798,15 @@ func dispatch() {
 // dispatchWithContext preserves the observing middleware carrier through Cobra.
 func dispatchWithContext(ctx context.Context) {
 	if len(os.Args) < 2 {
+		if restrictedParticipantActive() {
+			fmt.Fprintln(os.Stderr, "bashy: interactive or unprofiled shell launch inside a restricted profile participant is denied")
+			dispatchExit(2)
+		}
 		return
+	}
+	if restrictedParticipantActive() && !isAllowedRestrictedParticipantRelay(os.Args[1:]) {
+		fmt.Fprintf(os.Stderr, "bashy %s: nested command execution inside a restricted profile participant is denied\n", os.Args[1])
+		dispatchExit(2)
 	}
 	// The judge owns every argument, including help and common-looking flags.
 	if os.Args[1] == "conform" {
@@ -881,6 +889,9 @@ func dispatchWithContext(ctx context.Context) {
 	dispatchMeta(os.Args)
 	switch os.Args[1] {
 	case "autopilot":
+		if hasProfileAgentArgs(os.Args[2:]) {
+			dispatchExit(refuseUnsupportedProfileSurface("autopilot", os.Stderr))
+		}
 		dispatchExit(runAutopilot(os.Args[2:], os.Stdin, os.Stdout, os.Stderr))
 	case "help":
 		dispatchExit(dispatchHelp(os.Args[2:]))
@@ -944,8 +955,14 @@ Go source also accepts --go-file, --go-test-file, --go-xtest-file,
 	case "full":
 		dispatchExit(dispatchFull(os.Args[2:]))
 	case "ycode":
+		if hasProfileAgentArgs(os.Args[2:]) {
+			dispatchExit(refuseUnsupportedProfileSurface("ycode", os.Stderr))
+		}
 		dispatchExit(dispatchYcode(os.Args[2:]))
 	case "genie":
+		if hasProfileAgentArgs(os.Args[2:]) {
+			dispatchExit(refuseUnsupportedProfileSurface("genie", os.Stderr))
+		}
 		// The local-model SWE agent's front door (genie.go): find or build
 		// the genie bundle and run its solve recipe.
 		dispatchExit(dispatchGenie(os.Args[2:]))
@@ -965,6 +982,9 @@ Go source also accepts --go-file, --go-test-file, --go-xtest-file,
 	case "agentic":
 		dispatchExit(dispatchAgentic(os.Args[2:]))
 	case "weave":
+		if hasProfileAgentArgs(os.Args[2:]) {
+			dispatchExit(refuseUnsupportedProfileSurface("weave", os.Stderr))
+		}
 		dispatchExit(runCommandAdapter("yoke", "weave", os.Args[1], os.Args[2:]))
 	case "sprint":
 		dispatchExit(dispatchSprint(os.Args[1], os.Args[2:]))
@@ -1130,21 +1150,39 @@ Go source also accepts --go-file, --go-test-file, --go-xtest-file,
 	case "fix":
 		dispatchExit(runExternalCobra(newFixCmd(), os.Args[2:]))
 	case "chat", "invoke":
+		if hasProfileAgentArgs(os.Args[2:]) {
+			dispatchExit(runProfileChat(os.Args[1], os.Args[2:], os.Stdin, os.Stdout, os.Stderr))
+		}
 		if len(os.Args) > 2 && (os.Args[2] == "hello" || os.Args[2] == "introduce" || os.Args[2] == "read") {
 			dispatchExit(runChatCmd(os.Args[2:], os.Stdout, os.Stderr))
 		}
 		dispatchExit(runCommandAdapter("yoke", "chat", os.Args[1], os.Args[2:]))
 	case "coach", "delegate":
+		if os.Args[1] == "delegate" && hasProfileAgentArgs(os.Args[2:]) {
+			dispatchExit(runProfileDelegate(os.Args[2:], os.Stdin, os.Stdout, os.Stderr))
+		}
+		if os.Args[1] == "coach" && hasProfileAgentArgs(os.Args[2:]) {
+			dispatchExit(refuseUnsupportedProfileSurface("coach", os.Stderr))
+		}
 		dispatchExit(runCommandAdapter("yoke", os.Args[1], os.Args[1], os.Args[2:]))
 	case "foreman":
+		if hasProfileAgentArgs(os.Args[2:]) {
+			dispatchExit(refuseUnsupportedProfileSurface("foreman", os.Stderr))
+		}
 		dispatchExit(runCommandAdapter("yoke", "foreman", os.Args[1], os.Args[2:]))
 	case "meet":
+		if hasProfileAgentArgs(os.Args[2:]) {
+			dispatchExit(refuseUnsupportedProfileSurface("meet", os.Stderr))
+		}
 		// Multi-participant deliberation session (agentic CLIs + a human take
 		// turns; a notes-only secretary keeps the minutes): the standalone
 		// yoke/meet adapter, which carries its own copy of the steward
 		// activation hooks.
 		dispatchExit(runCommandAdapter("yoke", "meet", os.Args[1], os.Args[2:]))
 	case "director":
+		if hasProfileAgentArgs(os.Args[2:]) {
+			dispatchExit(refuseUnsupportedProfileSurface("director", os.Stderr))
+		}
 		args := append([]string{"director"}, os.Args[2:]...)
 		dispatchExit(runCommandAdapter("yoke", "meet", os.Args[1], args))
 	case "directory":

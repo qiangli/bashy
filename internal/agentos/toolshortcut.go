@@ -331,6 +331,9 @@ func runToolPassthrough(bin string, args []string, stdin io.Reader, stdout, stde
 // dispatchToolShortcut runs `bashy <tool> ...`. toolName is the canonical
 // registry name (aliases resolve before this is called).
 func dispatchToolShortcut(toolName string, args []string, stdin *os.File, stdout, stderr io.Writer) int {
+	if hasProfileAgentArgs(args) {
+		return refuseUnsupportedProfileSurface(toolName, stderr)
+	}
 	t, ok := lookupSteerTool(toolName)
 	if !ok {
 		fmt.Fprintf(stderr, "bashy %s: no registered steerable tool\n", toolName)

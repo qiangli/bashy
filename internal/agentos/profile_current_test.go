@@ -1,10 +1,15 @@
 package agentos
 
 import (
+	"bufio"
 	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 func writeGrantFixture(t *testing.T, home, name string, tools []string) string {
@@ -138,6 +143,146 @@ func TestProfileGrantCheckCurrent(t *testing.T) {
 
 		if err := b.checkCurrent(); err == nil {
 			t.Fatal("expected error for multi-node cycle, got nil")
+		}
+	})
+}
+
+func TestLiveSessionAncestorRevocationLatch(t *testing.T) {
+	t.Run("mcp child session stays denied after ancestor revoked and restored", func(t *testing.T) {
+		ctx := t.Context()
+		home := t.TempDir()
+		t.Setenv("BASHY_HOME", home)
+		ws := t.TempDir()
+		if err := os.Mkdir(filepath.Join(ws, "sub"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		root, err := os.OpenRoot(ws)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = root.Close() })
+
+		ancestorPath := writeGrantFixture(t, home, "navigation", []string{"ls", "cd", "pwd"})
+		writeGrantFixture(t, home, "locate", []string{"pwd"})
+
+		parent, err := bindProfile("navigation", root, nil, "mcp")
+		if err != nil {
+			t.Fatalf("bind parent: %v", err)
+		}
+		child, err := bindProfile("locate", root, parent, "mcp")
+		if err != nil {
+			t.Fatalf("bind child: %v", err)
+		}
+
+		st, ct := sdk.NewInMemoryTransports()
+		srv, err := namedServer(child).Connect(ctx, st, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = srv.Close() })
+		cli, err := sdk.NewClient(&sdk.Implementation{Name: "latch-test", Version: "1"}, nil).Connect(ctx, ct, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = cli.Close() })
+
+		res, err := cli.CallTool(ctx, &sdk.CallToolParams{Name: "pwd", Arguments: map[string]any{}})
+		if err != nil || res.IsError || len(res.Content) != 1 || res.Content[0].(*sdk.TextContent).Text != "." {
+			t.Fatalf("before revocation pwd failed: err=%v res=%#v", err, res)
+		}
+
+		// Revoke ancestor during live child session.
+		if err := os.Remove(ancestorPath); err != nil {
+			t.Fatal(err)
+		}
+
+		res, err = cli.CallTool(ctx, &sdk.CallToolParams{Name: "pwd", Arguments: map[string]any{}})
+		if err == nil && (res == nil || !res.IsError) {
+			t.Fatalf("expected denial during ancestor revocation, got %#v", res)
+		}
+
+		// Restore ancestor profile to exact original command list.
+		writeGrantFixture(t, home, "navigation", []string{"ls", "cd", "pwd"})
+
+		// Same live child session must remain permanently denied.
+		res, err = cli.CallTool(ctx, &sdk.CallToolParams{Name: "pwd", Arguments: map[string]any{}})
+		if err == nil && (res == nil || !res.IsError) {
+			t.Fatalf("expected latched denial after ancestor restore, got %#v", res)
+		}
+		// Latched grants must also refusecheckCurrent and new child delegation.
+		if err := child.checkCurrent(); err == nil {
+			t.Fatal("expected child grant to remain latched after ancestor restore")
+		}
+		if err := parent.checkCurrent(); err == nil {
+			t.Fatal("expected parent grant to remain latched after ancestor restore")
+		}
+		if g, err := bindProfile("locate", root, parent, "mcp"); err == nil {
+			t.Fatalf("expected latched parent grant to refuse new child bind, got %+v", g)
+		}
+	})
+
+	t.Run("shell child session stays denied after ancestor changed and restored", func(t *testing.T) {
+		home := t.TempDir()
+		t.Setenv("BASHY_HOME", home)
+		ws := t.TempDir()
+		root, err := os.OpenRoot(ws)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = root.Close() })
+
+		writeGrantFixture(t, home, "navigation", []string{"ls", "cd", "pwd"})
+		writeGrantFixture(t, home, "locate", []string{"pwd"})
+
+		parent, err := bindProfile("navigation", root, nil, "shell")
+		if err != nil {
+			t.Fatalf("bind parent: %v", err)
+		}
+		child, err := bindProfile("locate", root, parent, "shell")
+		if err != nil {
+			t.Fatalf("bind child: %v", err)
+		}
+
+		inR, inW := io.Pipe()
+		outR, outW := io.Pipe()
+		done := make(chan error, 1)
+		go func() {
+			defer outW.Close()
+			done <- runProfileShell(child, inR, outW)
+		}()
+		t.Cleanup(func() {
+			_ = inW.Close()
+			_ = outR.Close()
+			<-done
+		})
+
+		reader := bufio.NewReader(outR)
+		send := func(line string) string {
+			t.Helper()
+			if _, err := io.WriteString(inW, line+"\n"); err != nil {
+				t.Fatalf("write shell request: %v", err)
+			}
+			reply, err := reader.ReadString('\n')
+			if err != nil {
+				t.Fatalf("read shell reply: %v", err)
+			}
+			return strings.TrimSpace(reply)
+		}
+
+		if got := send(`["pwd"]`); got != `{"output":"."}` {
+			t.Fatalf("before revocation got %s, want {\"output\":\".\"}", got)
+		}
+
+		// Revoke ancestor by emptying its command list during live session.
+		writeGrantFixture(t, home, "navigation", []string{})
+		if got := send(`["pwd"]`); got != `{"error":"error"}` {
+			t.Fatalf("after ancestor empty got %s, want {\"error\":\"error\"}", got)
+		}
+
+		// Restore ancestor profile to exact original list; live session must stay denied.
+		writeGrantFixture(t, home, "navigation", []string{"ls", "cd", "pwd"})
+		if got := send(`["pwd"]`); got != `{"error":"error"}` {
+			t.Fatalf("after ancestor restore got %s, want latched {\"error\":\"error\"}", got)
 		}
 	})
 }

@@ -3,13 +3,15 @@ package agentos
 import (
 	"errors"
 	"os"
+	"sync/atomic"
 )
 
 type profileGrant struct {
-	name   string
-	tools  []string
-	root   *os.Root
-	parent *profileGrant
+	name    string
+	tools   []string
+	root    *os.Root
+	parent  *profileGrant
+	revoked atomic.Bool
 }
 
 func bindProfile(name string, root *os.Root, parent *profileGrant, route string) (*profileGrant, error) {

@@ -64,6 +64,12 @@ func TestBindProfile(t *testing.T) {
 			route string
 		}{
 			{"vendor route", "nav", root, "vendor"},
+			{"opencode unverified raw route", "nav", root, "opencode"},
+			{"agy route", "nav", root, "agy"},
+			{"muse route", "nav", root, "muse"},
+			{"claude route", "nav", root, "claude"},
+			{"codex route", "nav", root, "codex"},
+			{"ycode route", "nav", root, "ycode"},
 			{"nil root", "nav", nil, "shell"},
 			{"closed root", "nav", closedRoot, "shell"},
 			{"empty name", "", root, "shell"},

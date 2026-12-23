@@ -117,6 +117,13 @@ func dispatchMCP(args []string) int {
 		}
 		return 0
 	}
+	if len(args) == 2 && args[0] == "serve" && args[1] == "--grant-relay" {
+		if err := runProfileGrantRelay(os.Stdin, os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, "bashy mcp:", err)
+			return 2
+		}
+		return 0
+	}
 	if len(args) > 1 && (args[0] == "serve" || args[0] == "tools") {
 		for _, a := range args[1:] {
 			if profileFlag(a) {
