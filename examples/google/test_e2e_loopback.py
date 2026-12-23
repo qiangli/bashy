@@ -702,6 +702,59 @@ class GoogleLoopbackE2ETest(unittest.TestCase):
     # =========================================================================
     # 1. End-to-End HTTP Payload Delivery & Header Verification
     # =========================================================================
+    events = "/calendar/v3/calendars/primary/events"
+    meet_link = "https://meet.google.com/abc-defg-hij"
+    pending = {"id": "evt1", "conferenceData": {"createRequest": {"status": {"statusCode": "pending"}}}}
+
+    def test_meet_create(self):
+        self.server.inject_fault(path=self.events, status=200, response={"id": "evt1", "hangoutLink": self.meet_link})
+        res = self.run_wrapper(["meet-create"])
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertEqual(json.loads(res.stdout)["link"], self.meet_link)
+        req, = self.server.get_requests()
+        self.assertEqual(req["method"], "POST")
+        self.assertEqual(req["query"]["conferenceDataVersion"], "1")
+        body = req["body_json"]
+        self.assertNotIn("attendees", body)
+        self.assertLess(body["start"]["dateTime"], body["end"]["dateTime"])
+        create = body["conferenceData"]["createRequest"]
+        self.assertTrue(create["requestId"])
+        self.assertEqual(create["conferenceSolutionKey"]["type"], "hangoutsMeet")
+
+    def test_meet_pending_then_ready(self):
+        self.server.inject_fault(path=self.events, status=200, response=self.pending)
+        ready = {"conferenceData": {"entryPoints": [{"entryPointType": "video", "uri": self.meet_link}]}}
+        self.server.inject_fault(path=self.events + "/evt1", status=200, response=ready)
+        res = self.run_wrapper(["meet-create"])
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertEqual(json.loads(res.stdout)["link"], self.meet_link)
+        self.assertEqual([r["method"] for r in self.server.get_requests()], ["POST", "GET"])
+
+    def test_meet_still_pending(self):
+        self.server.inject_fault(path_prefix=self.events, status=200, response=self.pending)
+        res = self.run_wrapper(["meet-create"])
+        self.assertNotEqual(res.returncode, 0)
+        self.assertIn("bashy google calendar-get evt1", res.stderr)
+        requests = self.server.get_requests()
+        self.assertEqual([r["method"] for r in requests], ["POST"] + ["GET"] * 3)
+
+    def test_meet_rejects_untrusted_link(self):
+        event = {"id": "evt1", "hangoutLink": "https://meet.google.com.invalid/abc"}
+        self.server.inject_fault(path=self.events, status=200, response=event)
+        res = self.run_wrapper(["meet-create"])
+        self.assertNotEqual(res.returncode, 0)
+        self.assertIn("INVALID_MEET_LINK", res.stderr)
+        self.assertEqual(len(self.server.get_requests()), 1)
+
+    def test_meet_dry_run(self):
+        for flag in ("--dry-run", "dry_run:=true"):
+            res = self.run_wrapper(["meet-create", flag])
+            self.assertEqual(res.returncode, 0, res.stderr)
+            out = json.loads(res.stdout)
+            self.assertTrue(out["dry_run"])
+            self.assertNotIn("attendees", out["body"])
+            self.assertEqual(self.server.get_requests(), [])
+
     def test_http_payload_delivery_and_headers(self):
         """Verify request method, path, headers, and body delivery over loopback HTTP."""
         res = self.run_wrapper(
