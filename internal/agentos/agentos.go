@@ -61,6 +61,7 @@ import (
 	"github.com/qiangli/yoke/external/registry"
 	_ "github.com/qiangli/yoke/pkg/accounts/builtin"
 	"github.com/qiangli/yoke/pkg/artifact"
+	"github.com/qiangli/yoke/pkg/prune/rods"
 	"github.com/qiangli/yoke/pkg/ask"
 	"github.com/qiangli/yoke/pkg/atlas"
 	"github.com/qiangli/yoke/pkg/autofix"
@@ -1484,6 +1485,15 @@ Go source also accepts --go-file, --go-test-file, --go-xtest-file,
 		dispatchExit(runSelftest(os.Args[2:], os.Stdout, os.Stderr))
 	case "upkeep":
 		cmd := upkeepCmd()
+		setCobraArgs(cmd, os.Args[2:])
+		if err := cmd.Execute(); err != nil {
+			dispatchExit(1)
+		}
+		dispatchExit(0)
+	case "prune":
+		// The read-only overview: every registered prune noun with its
+		// count, size and reclaim command. It never removes anything.
+		cmd := rods.NewOverviewCommand()
 		setCobraArgs(cmd, os.Args[2:])
 		if err := cmd.Execute(); err != nil {
 			dispatchExit(1)

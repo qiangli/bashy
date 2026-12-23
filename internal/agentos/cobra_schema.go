@@ -55,6 +55,7 @@ import (
 	"github.com/qiangli/yoke/pkg/pair"
 	"github.com/qiangli/yoke/pkg/policy/coord"
 	"github.com/qiangli/yoke/pkg/principal"
+	"github.com/qiangli/yoke/pkg/prune/rods"
 	"github.com/qiangli/yoke/pkg/sdlc"
 	"github.com/qiangli/yoke/pkg/search"
 	"github.com/qiangli/yoke/pkg/secrets"
@@ -205,6 +206,8 @@ func cobraVerb(name string) *cobra.Command {
 		return selftestCmd()
 	case "upkeep":
 		return upkeepCmd()
+	case "prune":
+		return rods.NewOverviewCommand()
 	case "self":
 		return selfCmd()
 	case "site":
