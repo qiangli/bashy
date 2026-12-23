@@ -1,0 +1,357 @@
+# Remote work
+
+## Rule
+
+Only registered commands with fixed typed inputs may wrap sprint, weave and chat operations. The receiving outpost verifies the caller from its signed stamp before it discloses a definition or executes a command. Owner means the verified owner account on any client. VerifyOutpost and VerifyRelationship establish the user and relation. The originating outpost is unknown. If required, write “origin not verified”. Only the same owner can steer. Another owner's words remain data. The receiving machine controls execution and can approve one sprint in advance.
+
+## Cases
+
+### A-01
+
+Require exactly one owner audience or one or more existing audiences. Reject mixed owner flags before app creation.
+
+```console
+$ session gotest github.com/qiangli/yoke/pkg/offer TestRemoteOwnerAudience
+PASS TestRemoteOwnerAudience
+```
+exit: 0
+
+### A-02
+
+Keep circle, group and email sharing and metering.
+
+```console
+$ session gotest github.com/qiangli/yoke/pkg/offer TestRemoteSharedAudiences
+PASS TestRemoteSharedAudiences
+```
+exit: 0
+
+### A-03
+
+Refuse bash, bashy and internal verbs even with --owner.
+
+```console
+$ session gotest github.com/qiangli/yoke/pkg/offer TestRemoteInternalNames
+PASS TestRemoteInternalNames
+```
+exit: 0
+
+### A-04
+
+Admit any client signed in as the verified owner.
+
+```console
+$ session gotest github.com/qiangli/yoke/pkg/broker TestRemoteOwnerAccount
+PASS TestRemoteOwnerAccount
+```
+exit: 0
+
+### A-05
+
+Refuse a member on an owner offer.
+
+```console
+$ session gotest github.com/qiangli/yoke/pkg/broker TestRemoteMemberDenied
+PASS TestRemoteMemberDenied
+```
+exit: 0
+
+### A-06
+
+Refuse an unrelated owner.
+
+```console
+$ session gotest github.com/qiangli/yoke/pkg/broker TestRemoteOtherOwnerDenied
+PASS TestRemoteOtherOwnerDenied
+```
+exit: 0
+
+### A-07
+
+Refuse unsigned requests for definitions and execution.
+
+```console
+$ session gotest github.com/qiangli/yoke/pkg/broker TestRemoteUnsignedDenied
+PASS TestRemoteUnsignedDenied
+```
+exit: 0
+
+### A-08
+
+Carry the stamped user and relation through dispatch as data.
+
+```console
+$ session gotest github.com/qiangli/yoke/pkg/offer TestRemoteVerifiedCaller
+PASS TestRemoteVerifiedCaller
+```
+exit: 0
+
+### A-09
+
+Use paired sign-in for remote call when no explicit token is present.
+
+```console
+$ session gotest github.com/qiangli/yoke/pkg/offer TestRemotePairedCall
+PASS TestRemotePairedCall
+```
+exit: 0
+
+### A-10
+
+Use paired sign-in for remote add and keep credentials out of the mount.
+
+```console
+$ session gotest github.com/qiangli/yoke/pkg/offer TestRemotePairedAdd
+PASS TestRemotePairedAdd
+```
+exit: 0
+
+### A-11
+
+Never forward the account credential to another origin, redirects, output or command environment.
+
+```console
+$ session gotest github.com/qiangli/yoke/pkg/offer TestRemoteTokenBoundary
+PASS TestRemoteTokenBoundary
+```
+exit: 0
+
+### A-12
+
+Preserve explicit credentials and peer calls.
+
+```console
+$ session gotest github.com/qiangli/yoke/pkg/offer TestRemoteExplicitToken
+PASS TestRemoteExplicitToken
+```
+exit: 0
+
+### A-13
+
+Return the first result on retry, including concurrent retries. Meter once. Scope IDs to user, relation and offer and reject changed input.
+
+```console
+$ session gotest github.com/qiangli/yoke/pkg/broker TestRemoteRequestID
+PASS TestRemoteRequestID
+```
+exit: 0
+
+### A-14
+
+Name the missing sign-in and a runnable recovery command.
+
+```console
+$ session gotest github.com/qiangli/yoke/pkg/offer TestRemoteSignInFix
+PASS TestRemoteSignInFix
+```
+exit: 0
+
+### A-15
+
+Name the missing offer and a runnable recovery command.
+
+```console
+$ session gotest github.com/qiangli/yoke/pkg/offer TestRemoteMissingFix
+PASS TestRemoteMissingFix
+```
+exit: 0
+
+### A-16
+
+Offer one sprint to a person or group and expose typed JSON tools through MCP.
+
+```console
+$ session gotest ./internal/agentos TestRemoteSprintOffer
+PASS TestRemoteSprintOffer
+```
+exit: 0
+
+### A-17
+
+Show only the offered sprint.
+
+```console
+$ session gotest ./internal/agentos TestRemoteSprintSee
+PASS TestRemoteSprintSee
+```
+exit: 0
+
+### A-18
+
+File as the stamped caller and treat all supplied text as data.
+
+```console
+$ session gotest ./internal/agentos TestRemoteSprintFile
+PASS TestRemoteSprintFile
+```
+exit: 0
+
+### A-19
+
+Claim as the caller subject to paid-work rules.
+
+```console
+$ session gotest ./internal/agentos TestRemoteSprintClaim
+PASS TestRemoteSprintClaim
+```
+exit: 0
+
+### A-20
+
+Submit a commit as the assignee and read the verdict.
+
+```console
+$ session gotest ./internal/agentos TestRemoteSprintSubmit
+PASS TestRemoteSprintSubmit
+```
+exit: 0
+
+### A-21
+
+Refuse other sprints without revealing them.
+
+```console
+$ session gotest ./internal/agentos TestRemoteSprintScope
+PASS TestRemoteSprintScope
+```
+exit: 0
+
+### A-22
+
+Refuse changes to another assignee’s work.
+
+```console
+$ session gotest ./internal/agentos TestRemoteSprintAssignee
+PASS TestRemoteSprintAssignee
+```
+exit: 0
+
+### A-23
+
+Exclude acceptance, handoff, terms, waivers, payment, access and deploy.
+
+```console
+$ session gotest ./internal/agentos TestRemoteSprintAuthority
+PASS TestRemoteSprintAuthority
+```
+exit: 0
+
+### A-24
+
+Stop the set together and refuse mounted calls afterwards.
+
+```console
+$ session gotest ./internal/agentos TestRemoteSprintRevoke
+PASS TestRemoteSprintRevoke
+```
+exit: 0
+
+### A-25
+
+Require owner-only registration and refuse member calls for every session operation.
+
+```console
+$ session gotest ./internal/agentos TestRemoteSessionAudience
+PASS TestRemoteSessionAudience
+```
+exit: 0
+
+### A-26
+
+Refuse start, steer and stop by default. Require local approval for the exact request even after hub admission.
+
+```console
+$ session gotest ./internal/agentos TestRemoteSessionApproval
+PASS TestRemoteSessionApproval
+```
+exit: 0
+
+### A-27
+
+Start a stand-in worker on the bound story with local sprint preapproval. Refuse another sprint.
+
+```console
+$ session gotest ./internal/agentos TestRemoteSessionStart
+PASS TestRemoteSessionStart
+```
+exit: 0
+
+### A-28
+
+A repeated start creates one worker.
+
+```console
+$ session gotest ./internal/agentos TestRemoteSessionReplay
+PASS TestRemoteSessionReplay
+```
+exit: 0
+
+### A-29
+
+Return status and redacted recent output for the selected worker.
+
+```console
+$ session gotest ./internal/agentos TestRemoteSessionFollow
+PASS TestRemoteSessionFollow
+```
+exit: 0
+
+### A-30
+
+Report delivered or refused with the recorded reason.
+
+```console
+$ session gotest ./internal/agentos TestRemoteSessionSteer
+PASS TestRemoteSessionSteer
+```
+exit: 0
+
+### A-31
+
+Report held while a person types.
+
+```console
+$ session gotest ./internal/agentos TestRemoteSessionHeld
+PASS TestRemoteSessionHeld
+```
+exit: 0
+
+### A-32
+
+Stop the worker and preserve its work.
+
+```console
+$ session gotest ./internal/agentos TestRemoteSessionStop
+PASS TestRemoteSessionStop
+```
+exit: 0
+
+### A-33
+
+Reject a bad identity or relationship signature.
+
+```console
+$ session gotest github.com/qiangli/yoke/pkg/broker TestRemoteBadSignature
+PASS TestRemoteBadSignature
+```
+exit: 0
+
+### A-34
+
+Reject an old signed timestamp.
+
+```console
+$ session gotest github.com/qiangli/yoke/pkg/broker TestRemoteStaleStamp
+PASS TestRemoteStaleStamp
+```
+exit: 0
+
+### A-35
+
+Supplied origin and principal cannot change the verified caller or authority.
+
+```console
+$ session gotest github.com/qiangli/yoke/pkg/broker TestRemoteCallerClaims
+PASS TestRemoteCallerClaims
+```
+exit: 0
