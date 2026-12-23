@@ -30,7 +30,13 @@ func TestNamedProfileManagement(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	check("add child pwd", true, "")
+	check("check-child nav child", true, `["pwd"]`)
+	check("check-child child nav", false, "")
+	check("check-child nav unknown", false, "")
 	check("set nav", true, "")
+	check("check-child nav child", false, "")
+	check("check-child child nav", true, "[]")
 	check("show nav", true, "[]")
 	check("rm nav", true, "")
 	check("show nav", false, "")

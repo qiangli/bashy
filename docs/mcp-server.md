@@ -342,3 +342,10 @@ argument array per line (under 1 MiB). Each nonblank line yields a JSON
 object with output or error. No shell expansion occurs. The five available
 operations use the same workspace handlers as named MCP sessions. These
 interfaces cannot restrict other tools a client launches independently.
+
+A supervisor can run `bashy mcp profile check-child PARENT CHILD` to
+preview the child list. It rejects missing profiles and additional
+commands. The result is only a comparison of stored lists. It creates
+no grant and checks neither the actual parent session nor the workspace.
+A launcher still needs to enforce the current session limits and reject
+clients that cannot honor them.

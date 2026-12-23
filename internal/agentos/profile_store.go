@@ -99,6 +99,22 @@ func manageProfile(args []string, out io.Writer) error {
 		switch args[0] {
 		case "add", "set":
 			return saveProfile(dir, name, args[2:], args[0] == "add")
+		case "check-child":
+			if len(args) == 3 {
+				parent, err := loadNamedProfile(name)
+				if err != nil {
+					return err
+				}
+				child, err := loadNamedProfile(args[2])
+				if err != nil {
+					return err
+				}
+				allowed, err := narrowProfile(parent, child)
+				if err != nil {
+					return err
+				}
+				return enc.Encode(allowed)
+			}
 		case "show":
 			if len(args) == 2 {
 				tools, err := loadNamedProfile(name)
@@ -121,5 +137,5 @@ func manageProfile(args []string, out io.Writer) error {
 			}
 		}
 	}
-	return errors.New("usage: bashy mcp profile list | show NAME | add NAME [COMMAND...] | set NAME [COMMAND...] | rm NAME")
+	return errors.New("usage: bashy mcp profile list | show NAME | add NAME [COMMAND...] | set NAME [COMMAND...] | rm NAME | check-child PARENT CHILD")
 }
