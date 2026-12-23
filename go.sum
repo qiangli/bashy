@@ -1101,8 +1101,8 @@ github.com/qiangli/ycode v0.3.1-dev.0.20261223204339-ce984ce39e78 h1:f6QyJt9ese1
 github.com/qiangli/ycode v0.3.1-dev.0.20261223204339-ce984ce39e78/go.mod h1:/KHPXikN55/dZhB5edkH6Nl8smvljg09HFRkrhRZjfE=
 github.com/qiangli/ycode/examples/genie v0.0.0-20261223204339-ce984ce39e78 h1:Nq0YDOVV+boMsdVJNIT4OrNmJDz6pSL2LMBoOUUtSug=
 github.com/qiangli/ycode/examples/genie v0.0.0-20261223204339-ce984ce39e78/go.mod h1:FpFV+ZVJLqSDML2lc9+FRikt+/nNGn5zWviQ1/rZNKA=
-github.com/qiangli/yoke v0.0.0-20261223215741-3b24cfd1a64e h1:5gJ9lrVOnP3I+X4RlE2F6U66VAgCGUjEZxorF0W8piw=
-github.com/qiangli/yoke v0.0.0-20261223215741-3b24cfd1a64e/go.mod h1:lKhlI78mtLk7drdSjagwSgt4vIAShEN4nM6L7cO9AGE=
+github.com/qiangli/yoke v0.0.0-20261223220754-ac800ad83a28 h1:N6LUxvA/obmk2nzh8pcM1qHAN3I7+TwiVVjwS2nBUDE=
+github.com/qiangli/yoke v0.0.0-20261223220754-ac800ad83a28/go.mod h1:lKhlI78mtLk7drdSjagwSgt4vIAShEN4nM6L7cO9AGE=
 github.com/qiangli/yoke/external/go-billy v0.0.0-20261223215741-3b24cfd1a64e h1:bj8CQIV++5QwF+m8CBvDspSCWPBJNmVAx1zy/CWYjnc=
 github.com/qiangli/yoke/external/go-billy v0.0.0-20261223215741-3b24cfd1a64e/go.mod h1:Q0Q5T6VFoIzC2QCjcH2DnKhvD6lvneoJKxG0TYasq8E=
 github.com/qiangli/yoke/external/multierror v0.0.0-20261223215741-3b24cfd1a64e h1:7HXH7rqeAki0HC7+6D//uOB07zISVd5hN/BzQ87rATg=
