@@ -2,6 +2,7 @@ package agentos
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"strings"
 	"testing"
@@ -45,6 +46,7 @@ func TestNamedProfileManagement(t *testing.T) {
 	}
 }
 func TestNamedProfileShell(t *testing.T) {
+	t.Setenv("BASHY_HOME", t.TempDir())
 	d := t.TempDir()
 	if err := os.Mkdir(d+"/a b", 0700); err != nil {
 		t.Fatal(err)
@@ -65,7 +67,7 @@ func TestNamedProfileShell(t *testing.T) {
 pwd
 ["pwd"]
 `
-	if err := runProfileShell(root, []string{"ls", "cd", "pwd"}, strings.NewReader(input), &out); err != nil {
+	if err := runProfileShell(testSessionGrant(t, root, []string{"ls", "cd", "pwd"}), strings.NewReader(input), &out); err != nil {
 		t.Fatal(err)
 	}
 	ok := "{\"output\":\"a b\"}\n"
@@ -73,7 +75,21 @@ pwd
 		t.Fatal(out.String())
 	}
 	out.Reset()
-	if err := runProfileShell(root, []string{}, strings.NewReader(`["pwd"]`), &out); err != nil || !strings.Contains(out.String(), `"error"`) {
+	if err := runProfileShell(testSessionGrant(t, root, []string{}), strings.NewReader(`["pwd"]`), &out); err != nil || !strings.Contains(out.String(), `"error"`) {
 		t.Fatal(err, out.String())
 	}
+}
+
+func testSessionGrant(t *testing.T, root *os.Root, names []string) *profileGrant {
+	t.Helper()
+	name := fmt.Sprintf("grant-%s", strings.Join(names, "-"))
+	if names == nil {
+		names = []string{}
+	}
+	writeGrantFixture(t, os.Getenv("BASHY_HOME"), name, names)
+	grant, err := bindProfile(name, root, nil, "mcp")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return grant
 }

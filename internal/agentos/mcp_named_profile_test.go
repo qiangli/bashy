@@ -32,7 +32,7 @@ func TestNamedProfileConfig(t *testing.T) {
 			t.Fatal(name)
 		}
 	}
-	for _, args := range [][]string{{"--profile", "nav"}, {"--profile=nav", "--tools", "all"}, {"--profile=nav", "--root", "."}, {"--profile=nav", "--profile=nav", "--root", h}} {
+	for _, args := range [][]string{{"--root", h}, {"--profile", "--root", h}, {"--profile", "nav"}, {"--profile=nav", "--tools", "all"}, {"--profile=nav", "--root", "."}, {"--profile=nav", "--profile=nav", "--root", h}} {
 		if err := runNamedProfile("serve", args); err == nil {
 			t.Fatal(args)
 		}
@@ -41,6 +41,7 @@ func TestNamedProfileConfig(t *testing.T) {
 
 func TestNamedProfileSession(t *testing.T) {
 	ctx := t.Context()
+	t.Setenv("BASHY_HOME", t.TempDir())
 	d := t.TempDir()
 	if err := os.Mkdir(filepath.Join(d, "sub"), 0700); err != nil {
 		t.Fatal(err)
@@ -53,7 +54,7 @@ func TestNamedProfileSession(t *testing.T) {
 	session := func(names ...string) *sdk.ClientSession {
 		t.Helper()
 		st, ct := sdk.NewInMemoryTransports()
-		s, err := namedServer(root, names).Connect(ctx, st, nil)
+		s, err := namedServer(testSessionGrant(t, root, names)).Connect(ctx, st, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -108,7 +109,7 @@ func TestNamedProfileSession(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer parityRoot.Close()
-	if err := runProfileShell(parityRoot, []string{"ls", "cd", "pwd"}, &requests, &replies); err != nil {
+	if err := runProfileShell(testSessionGrant(t, parityRoot, []string{"ls", "cd", "pwd"}), &requests, &replies); err != nil {
 		t.Fatal(err)
 	}
 	dec := json.NewDecoder(&replies)

@@ -895,7 +895,7 @@ func dispatchWithContext(ctx context.Context) {
 		dispatchExit(runServe(os.Args[2:], os.Stdout, os.Stderr, session.Serve))
 	case "shell":
 		for _, arg := range os.Args[2:] {
-			if arg != "--profile" && !strings.HasPrefix(arg, "--profile=") {
+			if !profileFlag(arg) {
 				continue
 			}
 			if err := runNamedProfile("shell", os.Args[2:]); err != nil {

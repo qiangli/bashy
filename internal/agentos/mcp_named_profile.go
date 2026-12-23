@@ -88,12 +88,20 @@ func validateProfile(name string, tools []string) error {
 	return nil
 }
 
+func profileFlag(arg string) bool {
+	name, _, _ := strings.Cut(arg, "=")
+	return name == "--root" || name == "--profile"
+}
+
 func runNamedProfile(action string, args []string) error {
+	if action != "serve" && action != "shell" && action != "tools" {
+		return errors.New("unsupported profile route")
+	}
 	flags := map[string]string{}
 	for len(args) > 0 {
 		key, v, eq := strings.Cut(args[0], "=")
 		args = args[1:]
-		if !eq && len(args) > 0 {
+		if !eq && len(args) > 0 && !strings.HasPrefix(args[0], "--") {
 			v, args = args[0], args[1:]
 		}
 		if (key != "--profile" && !(key == "--root" && (action == "serve" || action == "shell"))) || v == "" || flags[key] != "" {
@@ -101,11 +109,12 @@ func runNamedProfile(action string, args []string) error {
 		}
 		flags[key] = v
 	}
-	tools, err := loadNamedProfile(flags["--profile"])
-	if err != nil {
-		return err
-	}
 	if action == "tools" {
+		tools, err := loadNamedProfile(flags["--profile"])
+		if err != nil {
+			return err
+		}
+
 		for _, k := range tools {
 			fmt.Println(k)
 		}
@@ -120,16 +129,25 @@ func runNamedProfile(action string, args []string) error {
 		return err
 	}
 	defer root.Close()
-	if action == "shell" {
-		return runProfileShell(root, tools, os.Stdin, os.Stdout)
+	route := action
+	if action == "serve" {
+		route = "mcp"
 	}
-	return namedServer(root, tools).Run(context.Background(), &sdk.StdioTransport{})
+	grant, err := bindProfile(flags["--profile"], root, nil, route)
+	if err != nil {
+		return err
+	}
+	if action == "shell" {
+		return runProfileShell(grant, os.Stdin, os.Stdout)
+	}
+	return namedServer(grant).Run(context.Background(), &sdk.StdioTransport{})
 }
 
 type namedSession struct {
-	root *os.Root
-	mu   sync.Mutex
-	cwd  string
+	grant *profileGrant
+	root  *os.Root
+	mu    sync.Mutex
+	cwd   string
 }
 
 type pathArg struct {
@@ -143,9 +161,10 @@ type createArg struct {
 	Text string `json:"text"`
 }
 
-func namedServer(root *os.Root, names []string) *sdk.Server {
+func namedServer(grant *profileGrant) *sdk.Server {
+	names := grant.tools
 	srv := sdk.NewServer(&sdk.Implementation{Name: "bashy-profile", Version: "1"}, nil)
-	s := &namedSession{root: root, cwd: "."}
+	s := &namedSession{grant: grant, root: grant.root, cwd: "."}
 	for _, k := range names {
 		t := &sdk.Tool{Name: k, Description: profileDescriptions[k]}
 		switch k {
@@ -176,6 +195,14 @@ func (s *namedSession) run(op, arg, data string) (*sdk.CallToolResult, any, erro
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	deny := errors.New("operation outside profile limits or path unavailable")
+	if s.grant.checkCurrent() != nil {
+		// A session which has observed revocation cannot be resumed.
+		s.grant = nil
+		return nil, nil, deny
+	}
+	if !slices.Contains(s.grant.tools, op) {
+		return nil, nil, deny
+	}
 	if arg != "" && (filepath.IsAbs(arg) || filepath.VolumeName(arg) != "" || strings.ContainsAny(arg, "\\:\x00")) {
 		return nil, nil, deny
 	}

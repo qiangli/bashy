@@ -119,7 +119,7 @@ func dispatchMCP(args []string) int {
 	}
 	if len(args) > 1 && (args[0] == "serve" || args[0] == "tools") {
 		for _, a := range args[1:] {
-			if a == "--profile" || strings.HasPrefix(a, "--profile=") {
+			if profileFlag(a) {
 				if err := runNamedProfile(args[0], args[1:]); err != nil {
 					fmt.Fprintln(os.Stderr, "bashy mcp:", err)
 					return 2

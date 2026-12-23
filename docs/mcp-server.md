@@ -40,9 +40,12 @@ bashy mcp tools --profile navigation
 bashy mcp serve --profile navigation --root "$PWD"
 ```
 
-Use a separate process per agent. The server reads the list once and
-registers only those operations. Both discovery and calls use that registry.
-To revoke or change access, stop the process and start a fresh one.
+Use a separate process per agent. Discovery lists the startup commands.
+Before each operation the session rechecks the saved list. A missing,
+invalid or changed list disables further calls for that session, even if
+the file is restored later. Changes reverted between checks may go unseen.
+Stop the process to revoke immediately or interrupt an in-flight call.
+Restart to grant a changed list.
 Names begin with a lowercase ASCII letter and can contain lowercase ASCII
 letters, digits, underscores and hyphens up to 64 characters. Missing files,
 unknown commands, repeated entries and invalid JSON fail at launch.
@@ -319,10 +322,9 @@ task as `actor.session`.
 
 ### Managing a named list and using the restricted shell
 
-Run these commands as the trusted supervisor in the preview build. Keep
+Run these commands as the trusted supervisor. Keep
 the profile store outside participant workspaces. Serialize changes to
-the store. Sessions retain the list loaded at startup. Stop a session
-to revoke its access immediately.
+the store. A session never gains new commands from an edit.
 
 ```sh
 bashy mcp profile add navigation ls cd pwd

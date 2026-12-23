@@ -7,18 +7,18 @@ import (
 	"bufio"
 	"encoding/json"
 	"io"
-	"os"
+
 	"strings"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-func runProfileShell(root *os.Root, names []string, input io.Reader, output io.Writer) error {
-	allowed := make(map[string]bool, len(names))
-	for _, n := range names {
+func runProfileShell(grant *profileGrant, input io.Reader, output io.Writer) error {
+	allowed := make(map[string]bool, len(grant.tools))
+	for _, n := range grant.tools {
 		allowed[n] = true
 	}
-	s := &namedSession{root: root, cwd: "."}
+	s := &namedSession{grant: grant, root: grant.root, cwd: "."}
 	type reply struct {
 		Output *string `json:"output,omitempty"`
 		Error  string  `json:"error,omitempty"`
