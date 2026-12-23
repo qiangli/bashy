@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/qiangli/yoke/pkg/bus"
 	"github.com/qiangli/yoke/pkg/shape/boundary"
 	"github.com/qiangli/yoke/pkg/testenv"
 )
@@ -21,8 +22,32 @@ import (
 // `bashy -c BODY NAME` entry point the console execs, on every OS.
 const asBashyMainEnv = "BASHY_TEST_AS_MAIN"
 
+const fixtureShellEnv = "BASHY_TEST_FIXTURE_SHELL"
+
+// fixtureEnv passes the isolated home and toolchain settings to CLI fixtures,
+// without inheriting the vendor session or the caller's identity. Fixtures
+// can then opt into exactly the agent markers they are testing.
+func fixtureEnv() []string {
+	env := []string{fixtureShellEnv + "=1"}
+	for _, k := range []string{
+		"HOME", "USERPROFILE", "BASHY_HOME", "BASHY_TEST_FORBIDDEN_HOME",
+		"XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_RUNTIME_DIR",
+		"APPDATA", "LOCALAPPDATA", "PATH", "PATHEXT", "SYSTEMROOT", "COMSPEC",
+		"TMPDIR", "TEMP", "TMP", "GOMODCACHE", "GOCACHE", "GOPATH", "GOFLAGS", "GOROOT",
+	} {
+		if v, ok := os.LookupEnv(k); ok {
+			env = append(env, k+"="+v)
+		}
+	}
+	return env
+}
+
 func TestMain(m *testing.M) {
 	if os.Getenv(asBashyMainEnv) == "1" {
+		// Vendor detection also walks the process tree above go test.
+		if os.Getenv(fixtureShellEnv) == "1" {
+			bus.ParentProcess = func(int) (int, bool) { return 0, false }
+		}
 		os.Args = append([]string{"bashy"}, os.Args[1:]...)
 		main()
 		os.Exit(0)

@@ -11,6 +11,7 @@ import (
 	"io"
 	"os"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -23,6 +24,31 @@ import (
 type terminalCopySink struct{ io.Writer }
 
 func (s terminalCopySink) Unwrap() io.Writer { return s.Writer }
+
+func TestAgentDuplexSocketIsProtocolData(t *testing.T) {
+	pair, err := syscall.Socketpair(syscall.AF_UNIX, syscall.SOCK_STREAM, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	in, other := os.NewFile(uintptr(pair[0]), "input"), os.NewFile(uintptr(pair[1]), "other")
+	defer in.Close()
+	defer other.Close()
+	fd, err := syscall.Dup(pair[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	reply := os.NewFile(uintptr(fd), "reply")
+	defer reply.Close()
+	r := &shellOutputReducer{agent: true, stdin: in}
+	out, errOut, captured := r.wrapSinks(reply, other)
+	if out != reply || errOut == other || !captured {
+		t.Fatalf("duplex reply must stream and separate agent output must stay captured: %T %T %v", out, errOut, captured)
+	}
+	r.stage1 = true
+	if !r.modelVisible(reply) {
+		t.Fatal("explicit capture request was ignored")
+	}
+}
 
 func TestJournalWrappedTerminalUnwrappedForChild(t *testing.T) {
 	ptmx, tty, err := pty.Open()

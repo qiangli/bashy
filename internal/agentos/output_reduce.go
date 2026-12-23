@@ -168,6 +168,7 @@ type shellOutputReducer struct {
 	data   bool
 	stage1 bool
 	budget int
+	stdin  *os.File
 	outDst io.Writer
 	errDst io.Writer
 
@@ -365,7 +366,9 @@ func terminalSink(w io.Writer) bool {
 //     terminal (story 05c51640). Not visible.
 //   - An in-process writer is a capture sink: an embedding harness (the MCP
 //     shell session) collects the output to show a model. Visible.
-//   - A pipe, file or socket is read by a program — unless there is evidence
+//   - A socket shared with stdin is a duplex protocol (e.g. OpenSSH
+//     ProxyCommand). Its peer needs replies before EOF, even under an agent.
+//   - A pipe, file or other socket is read by a program — unless there is evidence
 //     an agent drives this shell (BASHY_AGENTIC or a harness marker), in
 //     which case the harness reads its tool output through exactly that pipe.
 //
@@ -385,6 +388,13 @@ func (r *shellOutputReducer) modelVisible(w io.Writer) bool {
 	}
 	if term.IsTerminal(int(f.Fd())) {
 		return false
+	}
+	if r.agent && r.stdin != nil {
+		if dst, err := f.Stat(); err == nil && dst.Mode()&os.ModeSocket != 0 {
+			if src, err := r.stdin.Stat(); err == nil && os.SameFile(src, dst) {
+				return false
+			}
+		}
 	}
 	return r.agent
 }

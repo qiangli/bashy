@@ -2127,6 +2127,7 @@ func wireExec(opts []interp.RunnerOption, posix bool, env []string, stdin io.Rea
 	output, err = newShellOutputReducer(configuredStdout, stderr, env)
 	if err == nil {
 		var captured bool
+		output.stdin, _ = stdin.(*os.File)
 		configuredStdout, stderr, captured = output.wrapSinks(configuredStdout, stderr)
 		if !captured {
 			output = nil

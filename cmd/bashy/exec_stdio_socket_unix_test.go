@@ -48,7 +48,7 @@ func TestExecExternalStreamsOverSocketpair(t *testing.T) {
 			defer ours.Close()
 
 			cmd := exec.Command(self, "-c", "exec '"+cat+"'")
-			cmd.Env = append(append(os.Environ(), asBashyMainEnv+"=1"), tc.env...)
+			cmd.Env = append(append(fixtureEnv(), asBashyMainEnv+"=1"), tc.env...)
 			cmd.Stdin, cmd.Stdout = theirs, theirs
 			if err := cmd.Start(); err != nil {
 				t.Fatal(err)

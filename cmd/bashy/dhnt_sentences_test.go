@@ -269,15 +269,7 @@ func TestDhntSentencesRun(t *testing.T) {
 		defer cancel()
 		cmd := exec.CommandContext(ctx, self, args...)
 		cmd.Dir = work
-		// The caller's own agent identity and workspace must not leak in: an
-		// identity that is registered on the host is unknown in the throwaway
-		// home, and bashy rightly refuses to sign with it.
-		for _, kv := range env {
-			if strings.HasPrefix(kv, "BASHY_AGENT=") || strings.HasPrefix(kv, "WEAVE_") {
-				continue
-			}
-			cmd.Env = append(cmd.Env, kv)
-		}
+		cmd.Env = append(cmd.Env, env...)
 		if agent != "" {
 			cmd.Env = append(cmd.Env, "BASHY_AGENT="+agent)
 		}
@@ -300,7 +292,7 @@ func TestDhntSentencesRun(t *testing.T) {
 		return runWithEnvAs(env, "", args...)
 	}
 	run := func(args ...string) (string, string, int) {
-		return runWithEnv(os.Environ(), args...)
+		return runWithEnv(fixtureEnv(), args...)
 	}
 
 	// What the sentences assume: a repository with one commit, one sprint,
@@ -380,6 +372,7 @@ func TestDhntSentencesRun(t *testing.T) {
 					// Start in a plain shell, even when the gate itself runs
 					// under a launcher or a vendor CLI.
 					env := []string{
+						fixtureShellEnv + "=1",
 						"HOME=" + t.TempDir(),
 						"PATH=" + os.Getenv("PATH"),
 						"BASHY_INSTANCES_DIR=" + t.TempDir(),
@@ -424,7 +417,7 @@ func TestDhntSentencesRun(t *testing.T) {
 						}
 						argv[i] = a
 					}
-					out, errb, code := runWithEnvAs(os.Environ(), c.agent, argv...)
+					out, errb, code := runWithEnvAs(fixtureEnv(), c.agent, argv...)
 					if code != c.exit || !regexp.MustCompile(c.match).MatchString(out+errb) {
 						t.Fatalf("after %s: bashy %s\nexit %d, want %d, and the reply must match %s\nstdout: %s\nstderr: %s", s.id, strings.Join(argv, " "), code, c.exit, c.match, out, errb)
 					}
