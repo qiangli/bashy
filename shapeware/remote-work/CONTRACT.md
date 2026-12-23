@@ -81,7 +81,7 @@ exit: 0
 Carry the stamped user and relation through dispatch as data.
 
 ```console
-$ session gotest github.com/qiangli/yoke/pkg/offer TestRemoteVerifiedCaller
+$ session gotest github.com/qiangli/yoke/pkg/broker TestRemoteVerifiedCaller
 PASS TestRemoteVerifiedCaller
 ```
 exit: 0
@@ -128,7 +128,7 @@ exit: 0
 
 ### A-13
 
-Return the first result on retry, including concurrent retries. Meter once. Scope IDs to user, relation and offer and reject changed input.
+Return the first result on retry, including concurrent retries. Meter once. Scope IDs to user, relation and offer and reject changed input. Remember IDs for 24 hours across service restarts. If interrupted mid-call, return “unknown” without repeating the action.
 
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/broker TestRemoteRequestID
@@ -258,7 +258,7 @@ exit: 0
 
 ### A-26
 
-Refuse start, steer and stop by default. Require local approval for the exact request even after hub admission.
+Refuse start, steer and stop by default. Require local approval for the exact request even after hub admission. At execution recheck the exact approval, active offer and open sprint. A stop, closure or withdrawal while waiting prevents execution.
 
 ```console
 $ session gotest ./internal/agentos TestRemoteSessionApproval
@@ -288,7 +288,7 @@ exit: 0
 
 ### A-29
 
-Return status and redacted recent output for the selected worker.
+Return status and redacted recent output for the selected worker. Only workers of the offered sprint qualify. Refuse other sessions without naming them.
 
 ```console
 $ session gotest ./internal/agentos TestRemoteSessionFollow
@@ -298,7 +298,7 @@ exit: 0
 
 ### A-30
 
-Report delivered or refused with the recorded reason.
+Report delivered or refused with the recorded reason. Only workers of the offered sprint qualify. Refuse other sessions without naming them.
 
 ```console
 $ session gotest ./internal/agentos TestRemoteSessionSteer
@@ -318,7 +318,7 @@ exit: 0
 
 ### A-32
 
-Stop the worker and preserve its work.
+Stop the worker and preserve its work. Only workers of the offered sprint qualify. Refuse other sessions without naming them.
 
 ```console
 $ session gotest ./internal/agentos TestRemoteSessionStop
