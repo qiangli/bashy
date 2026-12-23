@@ -5,6 +5,8 @@ import (
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/qiangli/yoke/pkg/accounts"
 )
 
 func runAccountDoor(t *testing.T, args ...string) (code int) {
@@ -85,9 +87,14 @@ func TestAccountBuiltinAdaptersLinked(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("account schema --json exited %d", code)
 	}
+	allCaps := accounts.Discover | accounts.Verify | accounts.Resources | accounts.Usage | accounts.Billing | accounts.Select
+	registered := make(map[string]bool)
+	for _, a := range accounts.DefaultRegistry().Adapters(allCaps) {
+		registered[a.Name()] = true
+	}
 	for _, name := range []string{"cloudbox", "llm", "digitalocean", "aws"} {
-		if !strings.Contains(schema, `"`+name+`"`) {
-			t.Errorf("schema does not list adapter %q", name)
+		if !registered[name] {
+			t.Errorf("default registry is missing linked adapter %q (registered: %v)", name, registered)
 		}
 	}
 	if strings.Contains(disc+schema, sentinel) {
