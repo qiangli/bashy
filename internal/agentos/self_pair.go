@@ -151,6 +151,12 @@ func probeProduct(ctx context.Context, members map[string]string) (string, error
 }
 
 func probeProductWithBudgets(ctx context.Context, members map[string]string, firstBudget, repeatBudget time.Duration) (string, error) {
+	return probeProductUsing(ctx, members, firstBudget, repeatBudget, func(ctx context.Context, exe string, args ...string) ([]byte, error) {
+		return exec.CommandContext(ctx, exe, args...).Output()
+	})
+}
+
+func probeProductUsing(ctx context.Context, members map[string]string, firstBudget, repeatBudget time.Duration, run func(context.Context, string, ...string) ([]byte, error)) (string, error) {
 	seen := make(map[string]bool)
 	probe := func(exe string, args ...string) ([]byte, error) {
 		budget := repeatBudget
@@ -160,7 +166,7 @@ func probeProductWithBudgets(ctx context.Context, members map[string]string, fir
 		}
 		probeCtx, cancel := context.WithTimeout(ctx, budget)
 		defer cancel()
-		data, err := exec.CommandContext(probeCtx, exe, args...).Output()
+		data, err := run(probeCtx, exe, args...)
 		if err != nil && errors.Is(probeCtx.Err(), context.DeadlineExceeded) {
 			return nil, fmt.Errorf("probe %s timed out; re-run the installer: %w", filepath.Base(exe), probeCtx.Err())
 		}

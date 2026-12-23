@@ -29,8 +29,11 @@ func TestAutopilotRunGracefulBeforeForced(t *testing.T) {
 			if err := os.WriteFile(worker, []byte(script), 0700); err != nil {
 				t.Fatal(err)
 			}
+			// The run budget includes cold shell setup, before the worker
+			// installs its traps. Keep it separate from the two-second grace.
+			const budget = 10 * time.Second
 			started := time.Now()
-			code, err := autopilotRun(context.Background(), []string{"--level", "auto", "--tree", tree, "--until", "echo bad > later", "--time", "500ms", "--", worker}, nil, io.Discard, io.Discard)
+			code, err := autopilotRun(context.Background(), []string{"--level", "auto", "--tree", tree, "--until", "echo bad > later", "--time", budget.String(), "--", worker}, nil, io.Discard, io.Discard)
 			if code != 0 || err != nil {
 				t.Fatal(code, err)
 			}
@@ -42,7 +45,7 @@ func TestAutopilotRunGracefulBeforeForced(t *testing.T) {
 				cause = "forced"
 			}
 			assertRunOutcome(t, cause)
-			if force && time.Since(started) < 2*time.Second {
+			if force && time.Since(started) < budget+2*time.Second {
 				t.Fatal("forced before grace expired")
 			}
 			if !force {

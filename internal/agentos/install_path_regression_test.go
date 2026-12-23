@@ -10,6 +10,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -82,22 +83,39 @@ func TestInstallProbeSeparateBudgetsRegression(t *testing.T) {
 	members := map[string]string{}
 	for _, name := range []string{"bashy", "bash", "sh", "outpost"} {
 		path := filepath.Join(dir, name)
-		// Use the platform sleep directly where available. A tool shim's
-		// startup time is unrelated to the per-executable timeout contract.
-		body := "#!/bin/sh\nif [ -x /bin/sleep ]; then /bin/sleep 1.5; else sleep 1.5; fi\n"
-		if name == "outpost" {
-			body += fmt.Sprintf("printf '%%s' '{\"Version\":\"1\",\"OS\":\"%s\",\"Arch\":\"%s\"}'\n", runtime.GOOS, runtime.GOARCH)
-		} else {
-			body += "echo version-bashy-1\n"
-		}
+		body := "#!/bin/sh\nexit 1\n"
 		if err := os.WriteFile(path, []byte(body), 0755); err != nil {
 			t.Fatal(err)
 		}
 		members[name] = path
 	}
-	// Four probes take at least six seconds combined, so a shared
-	// five-second deadline still fails even on an idle host.
-	if _, err := probeProductWithBudgets(context.Background(), members, 5*time.Second, 5*time.Second); err != nil {
-		t.Fatal(err)
-	}
+	// Exercise the actual deadline logic with deterministic elapsed time.
+	// The timeout regression above still launches real programs.
+	synctest.Test(t, func(t *testing.T) {
+		seen := make(map[string]bool)
+		run := func(ctx context.Context, exe string, args ...string) ([]byte, error) {
+			want := 2 * time.Second
+			if seen[exe] {
+				want = time.Second
+			}
+			seen[exe] = true
+			if deadline, ok := ctx.Deadline(); !ok || time.Until(deadline) != want {
+				t.Fatalf("%s did not get a fresh %v budget", filepath.Base(exe), want)
+			}
+			time.Sleep(700 * time.Millisecond)
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+			if exe == members["outpost"] {
+				return fmt.Appendf(nil, `{"Version":"1","OS":"%s","Arch":"%s"}`, runtime.GOOS, runtime.GOARCH), nil
+			}
+			return []byte("version-bashy-1\n"), nil
+		}
+		if _, err := probeProductUsing(context.Background(), members, 2*time.Second, time.Second, run); err != nil {
+			t.Fatal(err)
+		}
+		if len(seen) != len(members) {
+			t.Fatalf("probed %d of %d members", len(seen), len(members))
+		}
+	})
 }
