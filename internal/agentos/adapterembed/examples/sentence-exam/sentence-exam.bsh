@@ -21,4 +21,4 @@ if [[ ${1:-} == --skill || ${1:-} == --help ]]; then
     exit 0
 fi
 dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd) || exit 1
-exec bashy go run "$dir/main.go" "$dir/contribution.go" "$dir/study.go" "$dir/study_report.go" -data "$dir" "$@"
+exec bashy go run "$dir/main.go" "$dir/contribution.go" "$dir/study.go" "$dir/study_report.go" "$dir/study_plan.go" -data "$dir" "$@"

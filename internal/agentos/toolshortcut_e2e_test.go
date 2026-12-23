@@ -35,6 +35,13 @@ import (
 func writeToolShortcutFake(t *testing.T, dir, tool, argvLog string) string {
 	t.Helper()
 	path := filepath.Join(dir, tool)
+	// Interactive Codex has no event stream. SteerSession waits for a
+	// fresh Working row after each submission, including the final quit.
+	// Emit it only after reading a real line, never on an Enter resubmit.
+	turn := ""
+	if tool == "codex" {
+		turn = "  if [ -n \"$line\" ]; then printf 'Working (0s • esc to interrupt)\\n'; fi\n"
+	}
 	// tr -d '\015' strips a trailing CR: steer frames arrive as text + CR LF
 	// over the PTY, and read keeps the CR without it.
 	// The leading ❯ emulates a vendor TUI's input prompt: `chat steer`
@@ -51,6 +58,7 @@ func writeToolShortcutFake(t *testing.T, dir, tool, argvLog string) string {
 		"while IFS= read -r line; do\n" +
 		"  line=$(printf '%s' \"$line\" | tr -d '\\015')\n" +
 		"  printf '%s\\n' \"$line\"\n" +
+		turn +
 		"  case \"$line\" in quit) exit 0;; esac\n" +
 		"done\n" +
 		"exit 0\n"
@@ -379,6 +387,9 @@ func runToolShortcutPTY(t *testing.T, bin, work, tool string, toolArgs []string,
 	}
 	if !toolShortcutSteerConfirmed(steerErr, tool) {
 		t.Fatalf("chat steer did not confirm %q:\nstderr=%s", tool, steerErr)
+	}
+	if tool == "codex" && !strings.Contains(steerErr, "turn started") {
+		t.Fatalf("codex did not acknowledge the steer: %s", steerErr)
 	}
 	waitForToolShortcut(t, "PING echo from "+tool, 20*time.Second, func() (string, bool) {
 		out := snapshot()
