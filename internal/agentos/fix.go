@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 
 	"github.com/qiangli/yoke/pkg/chat"
@@ -16,16 +17,29 @@ import (
 )
 
 func newFixCmd() *cobra.Command {
-	return fixCommand(func(ctx context.Context, name string) bool {
-		status, _ := chat.ProbeAgent(ctx, name, 0)
-		return status.OK()
+	// The repair runs through bashy delegate, so probe under delegate's guard.
+	return fixCommand(func(ctx context.Context, name string) error {
+		return chat.ProbeDelegate(ctx, name, 0)
 	}, func(ctx context.Context) []cligw.Agent {
 		return cligw.Candidates(ctx, cligw.Selector{Kind: cligw.SelectorBand, Band: 1, MinBand: true}, cligw.Filter{})
 	})
 }
 
-func chooseFixer(ctx context.Context, failed string, probe func(context.Context, string) bool, candidates func(context.Context) []cligw.Agent) (string, error) {
-	if failed != "" && probe(ctx, failed) {
+func chooseFixer(ctx context.Context, failed string, probe func(context.Context, string) error, candidates func(context.Context) []cligw.Agent) (string, error) {
+	var refusals []string
+	ready := func(name string) bool {
+		err := probe(ctx, name)
+		if err == nil {
+			return true
+		}
+		// Bindings of one tool usually share one reason.
+		reason := "  " + strings.TrimSpace(chat.SanitizeFixEvidence(err.Error()))
+		if !slices.Contains(refusals, reason) {
+			refusals = append(refusals, reason)
+		}
+		return false
+	}
+	if failed != "" && ready(failed) {
 		return failed, nil
 	}
 	for _, a := range candidates(ctx) {
@@ -35,11 +49,11 @@ func chooseFixer(ctx context.Context, failed string, probe func(context.Context,
 		if failed != "" && (a.Name == failed || strings.TrimSuffix(a.Tool+":"+a.Model, ":") == failed) {
 			continue
 		}
-		if probe(ctx, a.Name) {
+		if ready(a.Name) {
 			return a.Name, nil
 		}
 	}
-	return "", fmt.Errorf("fix: no agent answered a headless probe; sign in with bashy codex -- login --device-auth and retry")
+	return "", fmt.Errorf("fix: no agent can run the repair; sign in with bashy codex -- login --device-auth and retry\n%s", strings.Join(refusals, "\n"))
 }
 
 // Use this build's command tree so the upgrade route appears as soon as the
@@ -56,7 +70,7 @@ func fixRepairTools() string {
 	return strings.Join(tools, "\n")
 }
 
-func fixCommand(probe func(context.Context, string) bool, candidates func(context.Context) []cligw.Agent) *cobra.Command {
+func fixCommand(probe func(context.Context, string) error, candidates func(context.Context) []cligw.Agent) *cobra.Command {
 	var session bool
 	var file string
 	cmd := &cobra.Command{

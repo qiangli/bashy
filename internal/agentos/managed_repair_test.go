@@ -8,6 +8,7 @@ import (
 	"compress/gzip"
 	"context"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -63,7 +64,12 @@ func TestRepairChild(t *testing.T) {
 	args = args[1:]
 	switch args[0] {
 	case "fix":
-		cmd := fixCommand(func(_ context.Context, name string) bool { return name == "helper" }, func(context.Context) []cligw.Agent { return []cligw.Agent{{Name: "helper"}} })
+		cmd := fixCommand(func(_ context.Context, name string) error {
+			if name != "helper" {
+				return errors.New("not the helper")
+			}
+			return nil
+		}, func(context.Context) []cligw.Agent { return []cligw.Agent{{Name: "helper"}} })
 		cmd.SetArgs(args[1:])
 		if err := cmd.Execute(); err != nil {
 			t.Fatal(err)
