@@ -1,4 +1,5 @@
 # CrewAI — custom tool definition (bashy examples/fleet, Sprint 937)
+# status:  custom tool, requires the setup below and a local model endpoint
 # source:  https://github.com/crewAIInc/crewAI  (MIT), pinned crewai==1.15.54
 # setup:   bashy --bashsharp examples/crewai-crew/crewai-crew.bsh setup
 #          (bashy uv puts Python 3.13 and crewai==1.15.54 in

@@ -684,6 +684,7 @@ var verbSynopsis = map[string]string{
 	"token":              "mint and manage scoped coordination tokens (attenuated; the value is never printed by default)",
 	"fleet":              "coordination credentials for satellite migrations (master-token save/mint; never printed)",
 	"satellite":          "satellite operations: list/show, owner-scoped node-provisioning invites (never for members), and transfer",
+	"directory":          "publish, verify and find member cards and apps",
 	"member":             "Cloudbox account members: list, invite, accept, set circle, remove, and check",
 	"contacts":           "Keep a local contact book from shared profile cards",
 	"profile":            "Your contact card: show, set, visibility, per-circle cards, agents, and embed",

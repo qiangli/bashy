@@ -266,6 +266,8 @@ func TestE2EFleetShapeHandoff(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The first authored command claims the seat for its parent process.
+	exposeSessionTree(t, 1)
 	t.Setenv("BASHY_AGENT", "worker")
 	meetShape := func(args ...string) string {
 		t.Helper()

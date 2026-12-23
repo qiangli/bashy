@@ -66,11 +66,12 @@ func TestFrontDoorPanicFeedback(t *testing.T) {
 	}
 	read := func() feedback.Record {
 		t.Helper()
-		entries, err := os.ReadDir(outbox)
+		// Immediate filing can also create a .local marker per signature.
+		entries, err := filepath.Glob(filepath.Join(outbox, "*.json"))
 		if err != nil || len(entries) != 1 {
 			t.Fatalf("outbox = %v, %v, want one record", entries, err)
 		}
-		data, err := os.ReadFile(filepath.Join(outbox, entries[0].Name()))
+		data, err := os.ReadFile(entries[0])
 		if err != nil {
 			t.Fatal(err)
 		}

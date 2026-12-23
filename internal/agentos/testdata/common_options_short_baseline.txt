@@ -371,6 +371,7 @@ grep	-s	--no-messages
 grep	-v	--invert-match
 grep	-w	--word-regexp
 grep	-x	--line-regexp
+group apply	-m	--message
 groups	-V	--version
 groups	-h	--help
 gunzip	-N	--name
@@ -1064,10 +1065,12 @@ talk	-h	--help
 tar	-C	--directory
 tar	-J	--xz
 tar	-O	--to-stdout
+tar	-T	--files-from
 tar	-V	--version
 tar	-c	--create
 tar	-f	--file
 tar	-h	--help
+tar	-r	--append
 tar	-t	--list
 tar	-v	--verbose
 tar	-x	--extract

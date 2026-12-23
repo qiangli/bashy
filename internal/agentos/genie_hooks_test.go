@@ -17,12 +17,21 @@ import (
 	"github.com/qiangli/yoke/pkg/shape/state"
 )
 
+func autoGenieTestHome(t *testing.T) string {
+	t.Helper()
+	home := t.TempDir()
+	t.Setenv("BASHY_HOME", home)
+	if err := state.SetAuto(home, true); err != nil {
+		t.Fatal(err)
+	}
+	return home
+}
+
 func TestGenieReadingApp(t *testing.T) {
 	if os.Getenv("BASHY_SHAPE_RUNNER") == "" {
 		t.Skip("requires built candidate with shape-lint")
 	}
-	home := t.TempDir()
-	t.Setenv("BASHY_HOME", home)
+	home := autoGenieTestHome(t)
 	t.Setenv("BASHY_APPS_DIR", filepath.Join(home, "fleet", "apps"))
 	t.Setenv("BASHY_FLEET_DIR", filepath.Join(home, "fleet"))
 	const p = "owner"
@@ -79,8 +88,7 @@ func TestGenieReadingApp(t *testing.T) {
 }
 
 func TestGenieVisitIdea(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("BASHY_HOME", home)
+	home := autoGenieTestHome(t)
 	t.Setenv("BASHY_EXECHIST", "")
 	d := liveGenieDeps()
 	d.budget = func(_ context.Context, _ time.Time, apps []string) ([]string, error) { return apps, nil }
@@ -103,8 +111,7 @@ func TestGenieVisitIdea(t *testing.T) {
 }
 
 func TestGenieMCPNotice(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("BASHY_HOME", home)
+	home := autoGenieTestHome(t)
 	t.Setenv("BASHY_PRINCIPAL", "local-owner")
 	store, _ := state.OpenAt(home, "site", "local-owner")
 	st := state.State{ActiveRevision: "a"}
@@ -127,8 +134,7 @@ func TestGenieMCPNotice(t *testing.T) {
 }
 
 func TestGenieLocalCommandNotice(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("BASHY_HOME", home)
+	home := autoGenieTestHome(t)
 	store, err := state.OpenAt(home, "today", siteHostOwnerLine())
 	if err != nil {
 		t.Fatal(err)

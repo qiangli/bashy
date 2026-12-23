@@ -69,7 +69,7 @@ func TestRepairChild(t *testing.T) {
 			t.Fatal(err)
 		}
 	case "delegate":
-		if len(args) != 3 || args[1] != "helper" || !strings.Contains(args[2], "tool upgrade") || !strings.Contains(args[2], "0.171.0") || !strings.Contains(args[2], "Exit status: 37") {
+		if len(args) != 4 || args[1] != "helper" || args[2] != "--no-yolo" || !strings.Contains(args[3], "tool upgrade") || !strings.Contains(args[3], "0.171.0") || !strings.Contains(args[3], "Exit status: 37") {
 			t.Fatal(args)
 		}
 		http.DefaultClient.Transport = releaseTransport{os.Getenv("REPAIR_SERVER")}
@@ -103,7 +103,7 @@ func TestRepairChild(t *testing.T) {
 func TestFailedManagedSessionRepair(t *testing.T) {
 	for _, owner := range []string{"no", "yes"} {
 		t.Run("owner-"+owner, func(t *testing.T) {
-			home := t.TempDir()
+			home := chatTestHome(t)
 			root := fleettest.Ring(t)
 			for k, v := range map[string]string{"HOME": home, "BASHY_HOME": home, "BASHY_ROOM_DIR": home + "/room", ask.DirEnv: home + "/ask", "BASHY_STEWARD_DIR": home + "/steward", "BASHY_BIN_CACHE": home + "/bin", "BASHY_AGENT": "fixer", "BASHY_PRINCIPAL": "person", "BASHY_FIX": "on", "BASHY_FEEDBACK": "on", "BASHY_CHAT_INBOX": "off", "BASHY_FORCE_AGENT_SHELL": "0", "BASHY_TOOL_BINARY_CODEX": "", "BASHY_OFFLINE": "0", "BASHY_SPRINT": "", "WEAVE_STORY": "", "WEAVE_AGENT": "", "BASHY_INSTANCE": "", "REPAIR_OWNER": owner, "GITHUB_TOKEN": "", "GH_TOKEN": ""} {
 				t.Setenv(k, v)

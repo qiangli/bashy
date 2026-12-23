@@ -17,6 +17,7 @@ import (
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
 	ygit "github.com/qiangli/yoke/git"
 	"github.com/qiangli/yoke/pkg/ask"
+	"github.com/qiangli/yoke/pkg/issue"
 	"github.com/qiangli/yoke/pkg/meet"
 	"github.com/qiangli/yoke/pkg/shape"
 	"github.com/qiangli/yoke/pkg/shape/state"
@@ -409,8 +410,11 @@ func TestShapingMVPE2E(t *testing.T) {
 		if repeat := file(); id == "" || repeat != id {
 			t.Fatalf("feedback IDs %q and %q", id, repeat)
 		}
-		items, err := todo.AppStore(a.bashyHome, "today").List()
-		if err != nil || len(items) != 1 || items[0].ID != id || !strings.HasPrefix(items[0].Body, "seen 2 times,") {
+		// Recurrences are tallied under the filing process’s home.
+		t.Setenv("BASHY_HOME", a.bashyHome)
+		store := todo.AppStore(a.bashyHome, "today")
+		items, err := store.List()
+		if err != nil || len(items) != 1 || items[0].ID != id || issue.Seen(store, items[0]) != 2 {
 			t.Fatalf("feedback items: %+v (%v)", items, err)
 		}
 		cards := todayAcceptanceJSON[struct{ Approvals []struct{ Need *ask.Need } }](t, run(t, "approve", "list", "--json"))

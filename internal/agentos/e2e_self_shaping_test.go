@@ -320,18 +320,21 @@ func selfShapeLauncher(t *testing.T, image string) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "fake-bashy")
 	script := `#!/bin/sh
-# fake "bashy oci run ... IMAGE sh -c CMD": run CMD in the mounted directory
+# fake "bashy oci run ... --entrypoint sh IMAGE -c CMD": run CMD in the mounted directory
 dir=
+entrypoint=
 while [ $# -gt 0 ]; do
 	case "$1" in
+	--entrypoint) entrypoint=$2; shift 2 ;;
 	-v) dir=${2%:/work}; shift 2 ;;
 	-e|-w|--memory|--pids-limit) shift 2 ;;
 	` + image + `) shift; break ;;
 	*) shift ;;
 	esac
 done
+[ -n "$dir" ] && [ "$entrypoint" = sh ] && [ "$1" = -c ] || exit 125
 cd "$dir" || exit 125
-exec "$@"
+exec "$entrypoint" "$@"
 `
 	if err := os.WriteFile(path, []byte(script), 0o755); err != nil {
 		t.Fatal(err)

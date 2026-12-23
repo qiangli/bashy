@@ -33,8 +33,7 @@ func TestGenieTodayRealLane(t *testing.T) {
 	}
 }
 func testGenieToday(t *testing.T, retire bool) {
-	home := t.TempDir()
-	t.Setenv("BASHY_HOME", home)
+	home := autoGenieTestHome(t)
 	t.Setenv("BASHY_APPS_DIR", filepath.Join(home, "registry", "apps"))
 	t.Setenv("BASHY_APPS_PATH", "")
 	t.Setenv("BASHY_OFFLINE", "1")

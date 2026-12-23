@@ -512,12 +512,38 @@ func TestHumanSendForgedPrincipalCannotUseAForeignLiveClaim(t *testing.T) {
 	}
 }
 
+// Save the platform lookup before TestMain hides the host harness. Tests
+// exercising session ownership need only their own process tree, never the
+// process that launched the fixture.
+var fixtureParentProcess = bus.ParentProcess
+
+func exposeSessionTree(t *testing.T, depth int) {
+	t.Helper()
+	parents := make(map[int]int)
+	pid := os.Getpid()
+	for range depth {
+		parent, ok := fixtureParentProcess(pid)
+		if !ok || parent <= 1 {
+			break
+		}
+		parents[pid] = parent
+		pid = parent
+	}
+	old := bus.ParentProcess
+	bus.ParentProcess = func(pid int) (int, bool) {
+		parent, ok := parents[pid]
+		return parent, ok
+	}
+	t.Cleanup(func() { bus.ParentProcess = old })
+}
+
 func TestHumanSendAcceptsNestedWrapperFromClaimedWatcherSession(t *testing.T) {
 	const (
 		name = "nested-wrapper-sentinel"
 		body = "nested wrapper status"
 	)
 	if os.Getenv("BASHY_TEST_NESTED_AUTHOR") != "" {
+		exposeSessionTree(t, 2) // author -> wrapper -> watcher's parent
 		wireMessageBoard()
 		c := newHumanSendCmd()
 		c.SetOut(io.Discard)

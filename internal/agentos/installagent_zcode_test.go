@@ -152,8 +152,12 @@ func TestZcodeGLMRoutingAndCredentialProjection(t *testing.T) {
 			if request == "opencode-glm-5.3" {
 				tool, target = "opencode", "ZHIPU_API_KEY"
 			}
-			if launch.ToolName != tool || launch.ModelName != "glm-5.3" {
-				t.Fatalf("resolved %s/%s, want %s/glm-5.3", launch.ToolName, launch.ModelName, tool)
+			model := "glm-5.3"
+			if request == "glm" {
+				model = "glm-5.4" // The unversioned alias follows the current fleet default.
+			}
+			if launch.ToolName != tool || launch.ModelName != model {
+				t.Fatalf("resolved %s/%s, want %s/%s", launch.ToolName, launch.ModelName, tool, model)
 			}
 			parentEnv := []string{"ZAI_API_KEY=" + key, "UNRELATED_API_KEY=unrelated"}
 			childEnv := secrets.ProjectAgentEnvFor(launch.Nick, secrets.ScrubAgentEnv(parentEnv), parentEnv, launch.PreserveEnv, launch.CredentialEnvAliases)

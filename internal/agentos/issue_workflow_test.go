@@ -111,7 +111,7 @@ func TestSiteIssueIntakeAndReply(t *testing.T) {
 	}
 	item := items[0]
 	if tier, ref := feedbackMetadata(item); tier != "visitor" || ref != refs[0] ||
-		item.Kind != issue.KindBug || item.Origin != "feedback:site" || !strings.Contains(item.Body, "seen 2 times") {
+		item.Kind != issue.KindBug || item.Origin != "feedback:site" || issue.Seen(store, item) != 2 {
 		t.Fatalf("bug todo = %+v", item)
 	}
 

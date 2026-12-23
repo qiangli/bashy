@@ -104,12 +104,25 @@ func TestFixStreamUsesFailedBinding(t *testing.T) {
 	}
 }
 
+// A test-name-prefixed t.TempDir can exceed the Unix sun_path limit for
+// BASHY_HOME/ctl sockets on macOS. Use the suite's short private root.
+func chatTestHome(t *testing.T) string {
+	t.Helper()
+	home, err := os.MkdirTemp(os.Getenv("BASHY_TEST_ISOLATION_ROOT"), "chat-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(home) })
+	return home
+}
+
 func TestChatLauncherPreservesVendorStatus(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("POSIX fake vendor")
 	}
 	dir := t.TempDir()
-	for _, key := range []string{"HOME", "USERPROFILE", "BASHY_HOME", "BASHY_ROOM_DIR", "BASHY_MB_DIR", "BASHY_SHIM_DIR", "BASHY_FLEET_DIR"} {
+	t.Setenv("BASHY_HOME", chatTestHome(t))
+	for _, key := range []string{"HOME", "USERPROFILE", "BASHY_ROOM_DIR", "BASHY_MB_DIR", "BASHY_SHIM_DIR", "BASHY_FLEET_DIR"} {
 		t.Setenv(key, t.TempDir())
 	}
 	t.Setenv("BASHY_FIX", "off")
