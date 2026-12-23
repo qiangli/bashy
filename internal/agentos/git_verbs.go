@@ -59,20 +59,50 @@ func gitRevListCmd(external *bool) *cobra.Command {
 func gitConfigCmd() *cobra.Command {
 	var (
 		global, local, system bool
+		file                  string
 		unset                 bool
 		get                   bool
 		getAll                bool
+		getRegexp             bool
+		list                  bool
 	)
 	cmd := &cobra.Command{
-		Use:   "config <key> [value]",
+		Use:   "config [flags] <key> [value]",
 		Short: "Get or set configuration (user.name, user.email, …)",
-		Args:  cobra.RangeArgs(1, 2),
+		Args:  cobra.RangeArgs(0, 2),
 		Example: `  bashy git config user.name
   bashy git config user.name "Alice Example"
   bashy git config --global user.email alice@example.com
   bashy git config --unset user.name
-  bashy git config --global --get-all credential.https://github.com.helper`,
+  bashy git config --global --get-all credential.https://github.com.helper
+  bashy git config -f .gitmodules --get-regexp '^submodule\..*\.path$'`,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if file != "" {
+				argv := []string{"config", "-f", file}
+				switch {
+				case list:
+					argv = append(argv, "--list")
+				case getRegexp:
+					argv = append(argv, "--get-regexp")
+				case getAll:
+					argv = append(argv, "--get-all")
+				case get:
+					argv = append(argv, "--get")
+				}
+				argv = append(argv, args...)
+				res, err := outgit.Exec(cmd.Context(), ".", argv)
+				if err != nil {
+					return err
+				}
+				cmd.SilenceErrors = true
+				return renderGitResult(cmd, res)
+			}
+			if list || getRegexp {
+				return fmt.Errorf("git config: --list and --get-regexp are served natively with -f/--file FILE; pass -f FILE or --external=true")
+			}
+			if len(args) == 0 {
+				return fmt.Errorf("git config: missing key")
+			}
 			key := args[0]
 			if (get || getAll) && (get && getAll || unset || len(args) != 1) {
 				return fmt.Errorf("git config: use --get or --get-all with one key and no value")
@@ -114,10 +144,13 @@ func gitConfigCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&global, "global", false, "Read/write the user-global config file instead of the repo's")
 	cmd.Flags().BoolVar(&local, "local", false, "Read only the repository config")
 	cmd.Flags().BoolVar(&system, "system", false, "Read only the system config")
-	cmd.MarkFlagsMutuallyExclusive("global", "local", "system")
+	cmd.Flags().StringVarP(&file, "file", "f", "", "Use the given config file instead of the repository config")
+	cmd.MarkFlagsMutuallyExclusive("global", "local", "system", "file")
 	cmd.Flags().BoolVar(&unset, "unset", false, "Remove the key")
 	cmd.Flags().BoolVar(&get, "get", false, "Read the key's value (the same as giving only the key)")
 	cmd.Flags().BoolVar(&getAll, "get-all", false, "Read every value of a multi-valued key, one per line (system, global, then local; only the global file with --global)")
+	cmd.Flags().BoolVar(&getRegexp, "get-regexp", false, "Match keys against a regular expression")
+	cmd.Flags().BoolVarP(&list, "list", "l", false, "List all variables set in the config file")
 	return cmd
 }
 
