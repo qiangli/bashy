@@ -546,7 +546,7 @@ Worker execution brief for story $story_id ($story_title):
 EOF
 }
 
-# Commit only this sprint's own docs/todo/*.md cards when untracked/dirty before worker clone.
+# Commit this sprint's generated state and its own story cards before cloning.
 ensure_sprint_stories_committed() {
     local repo_dir=$1
     local sprint_num=$2
@@ -556,14 +556,26 @@ ensure_sprint_stories_committed() {
     ensure_git_identity "$repo_dir" "$owner"
 
     local to_add=()
+    local record_only=${5:-0}
+    local record="docs/sprint/$sprint_uuid.md"
+    if [ -n "$sprint_uuid" ] && [ -f "$repo_dir/$record" ] &&
+        [ -n "$(git_in "$repo_dir" status --porcelain -- "$record")" ]; then
+        to_add+=("$record")
+    fi
+    # A record-only close still needs a real local story for provenance.
+    if [ "$record_only" -eq 1 ] && [ "${#to_add[@]}" -eq 0 ]; then return 0; fi
     local first_id="" first_seq=""
     local f
     for f in "$repo_dir"/docs/todo/*.md; do
         [ -f "$f" ] || continue
         local rel="docs/todo/${f##*/}"
-        local st
-        st=$(git_in "$repo_dir" status --porcelain -- "$rel" 2>/dev/null || true)
-        [ -n "$st" ] || continue
+        local st=""
+        if [ "$record_only" -eq 0 ]; then
+            st=$(git_in "$repo_dir" status --porcelain -- "$rel" 2>/dev/null || true)
+            if [ -z "$st" ]; then
+                [ "${#to_add[@]}" -gt 0 ] && [ -z "$first_id" ] || continue
+            fi
+        fi
         local content
         content=$(cat "$f")
         local belongs=0
@@ -573,15 +585,16 @@ ensure_sprint_stories_committed() {
                 ;;
         esac
         [ "$belongs" -eq 1 ] || continue
-        to_add+=("$rel")
+        [ -z "$st" ] || to_add+=("$rel")
         if [ -z "$first_id" ]; then
             local base=${f##*/}
             first_id=${base%%-*}
             first_seq=$("$BIN" todo show "$first_id" --base-dir "$repo_dir" --json 2>/dev/null | jqr 'select(.t? == "node") | .attrs.seq // empty' | head -n 1 || true)
+            if [ "$record_only" -eq 1 ]; then break; fi
         fi
     done
 
-    [ "${#to_add[@]}" -gt 0 ] || return 0
+    [ "${#to_add[@]}" -gt 0 ] && [ -n "$first_id" ] || return 0
     if [ -z "$first_seq" ] || [ "$first_seq" = "null" ]; then
         first_seq=1
     fi
@@ -589,7 +602,7 @@ ensure_sprint_stories_committed() {
     local msg
     msg=$(printf 'chore(sprint): record sprint #%s story state\n\nSprint: #%s\nStory: #%s\nStory-ID: %s\nAgent: %s\n' \
         "$sprint_num" "$sprint_num" "$first_seq" "$first_id" "$owner")
-    git_in "$repo_dir" commit -m "$msg" >/dev/null
+    git_in "$repo_dir" commit -m "$msg" -- "${to_add[@]}" >/dev/null
 }
 
 find_story_file() {
@@ -881,7 +894,7 @@ sync_pin_consumers() {
     done
     while IFS= read -r c; do
         [ -z "$c" ] || consumers+=("$c")
-    done < <(extract_story_pin_consumers "$story_body")
+    done <<< "$(extract_story_pin_consumers "$story_body")"
 
     [ "${#consumers[@]}" -gt 0 ] || return 0
     local short=${story_id:0:8}
@@ -1251,7 +1264,7 @@ $_sr"
         "$BIN" sprint track "$sprint_num" --repo "$DEFAULT_REPO" >/dev/null 2>&1 || true
     fi
 
-    local closed_this_run=0
+    local closed_this_run=0 last_story_id=""
     local touched_repos=()
 
     while :; do
@@ -1267,6 +1280,7 @@ $_sr"
         if [ -z "$story_id" ] || [ "$story_id" = "null" ]; then
             break
         fi
+        last_story_id=$story_id
         story_repo=$(printf '%s' "$next_json" | jqr '.result.story.ref.repo // ""')
         [ -n "$story_repo" ] && [ "$story_repo" != "null" ] || story_repo=${DEFAULT_REPO:-$(pwd)}
         story_repo=$(cd "$story_repo" && pwd)
@@ -1293,7 +1307,7 @@ $_sr"
         local excluded_agents=("$eff_owner")
         while IFS= read -r _ag; do
             [ -z "$_ag" ] || excluded_agents+=("$_ag")
-        done < <(printf '%s' "$hist_json" | jqr '.assigned_agents[]?')
+        done <<< "$(printf '%s' "$hist_json" | jqr '.assigned_agents[]?')"
 
         # If interrupted after sprint merge but before sprint accept, finish accept + push without re-merging!
         local run_id
@@ -1946,6 +1960,21 @@ $_sr"
     fi
 
     ACTIVE_SPRINT_FOR_TRAP=""
+    # Ending a repository sprint updates its tracked card. Carry the done
+    # state before the next queued sprint checks for a clean merge target.
+    if [ -n "${close_repo:-}" ] && [ -n "$sprint_uuid" ] && [ -f "$close_repo/docs/sprint/$sprint_uuid.md" ]; then
+        local before_close
+        before_close=$(git_in "$close_repo" rev-parse HEAD)
+        ensure_sprint_stories_committed "$close_repo" "$sprint_num" "$sprint_uuid" "$eff_owner" 1
+        if [ "$(git_in "$close_repo" rev-parse HEAD)" != "$before_close" ]; then
+            if [ "$NO_PUSH" -eq 0 ] && has_origin_remote "$close_repo"; then
+                git_in "$close_repo" push origin HEAD >/dev/null
+            fi
+            if [ -n "$last_story_id" ] && [ "${story_repo:-}" = "$close_repo" ]; then
+                sync_pin_consumers "$sprint_num" "$last_story_id" "$story_seq" "$story_body" "$close_repo" "$eff_owner"
+            fi
+        fi
+    fi
     local final_metrics
     final_metrics=$(compute_sprint_metrics_json "$sprint_num" "$STALL_AFTER_MS")
     if [ "$JSON_OUT" -eq 1 ]; then

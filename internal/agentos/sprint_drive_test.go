@@ -90,7 +90,12 @@ func newSprintDriveSandbox(t *testing.T) *sprintDriveSandbox {
 	}
 
 	bashyRoot, bashyBin, adapterCache := ensureSprintDriveTestBinary(t)
-	root := t.TempDir()
+	// Track exactly the physical repository that the child discovers from
+	// its working directory. On macOS /tmp and /var are symlinks.
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	home := filepath.Join(root, "home")
 	bashyHome := filepath.Join(root, "bashy-home")
@@ -1249,7 +1254,7 @@ func TestSprintDriveQueueModeWithRemoteRunnerAndLane(t *testing.T) {
 	sQ1 := sb.addSprintStory(q1, "Queue story alpha", "p0", "Update pkg/alpha (TARGET_PKG=alpha).")
 	q2 := sb.createSprint("Queue Sprint 2", "Deliver beta via queue", "Tests pass on routed runner")
 	sb.addSprintStory(q2, "Queue story beta", "p0", "Update pkg/beta (TARGET_PKG=beta).")
-	sb.runGit(sb.repoDir, "add", "docs/todo")
+	sb.runGit(sb.repoDir, "add", "docs/todo", "docs/sprint")
 	sb.runGit(sb.repoDir, "commit", "-m", fmt.Sprintf("chore(sprint): seed backlog queue stories\n\nSprint: #%d\nStory: #1\nStory-ID: %s\nAgent: conductor-1", q1, sQ1))
 	sb.runGit(sb.repoDir, "push", "origin", "main")
 
@@ -1273,6 +1278,18 @@ func TestSprintDriveQueueModeWithRemoteRunnerAndLane(t *testing.T) {
 		sjson := sb.mustBashy(sb.repoDir, "conductor-1", "sprint", "show", fmt.Sprintf("%d", id), "--json")
 		if !strings.Contains(sjson, `"column":"done"`) && !strings.Contains(sjson, `"column": "done"`) {
 			t.Fatalf("queue sprint %d did not reach done:\n%s", id, sjson)
+		}
+	}
+	// Both generated records must reach the remote, including the final
+	// queued sprint (which has no subsequent clean-merge check).
+	records, err := filepath.Glob(filepath.Join(sb.repoDir, "docs", "sprint", "*.md"))
+	if err != nil || len(records) != 2 {
+		t.Fatalf("sprint records: %v, %v", records, err)
+	}
+	for _, record := range records {
+		remote := sb.runGit(sb.originDir, "show", "main:docs/sprint/"+filepath.Base(record))
+		if !strings.Contains(remote, "\ncolumn: done\n") {
+			t.Fatalf("missing done state on remote for %s: %s", record, remote)
 		}
 	}
 	rBytes, err := os.ReadFile(runnerLog)
