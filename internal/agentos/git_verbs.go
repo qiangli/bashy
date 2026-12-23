@@ -2,6 +2,7 @@ package agentos
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -78,6 +79,12 @@ func gitConfigCmd() *cobra.Command {
   bashy git config -f .gitmodules --get-regexp '^submodule\..*\.path$'`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if file != "" {
+				if unset {
+					return fmt.Errorf("git config: --unset with -f/--file is not served natively; retry with: bashy git --external=true config -f %s --unset %s", file, strings.Join(args, " "))
+				}
+				if len(args) > 1 {
+					return fmt.Errorf("git config: writing to -f/--file is not served natively; retry with: bashy git --external=true config -f %s %s", file, strings.Join(args, " "))
+				}
 				argv := []string{"config", "-f", file}
 				switch {
 				case list:
