@@ -38,7 +38,10 @@ def verify_files(directory, assets, names):
         path = directory / name
         expected = assets[name]
         with path.open('rb') as stream:
-            digest = hashlib.file_digest(stream, 'sha256').hexdigest()
+            hasher = hashlib.sha256()
+            for chunk in iter(lambda: stream.read(1024 * 1024), b''):
+                hasher.update(chunk)
+            digest = hasher.hexdigest()
         if path.stat().st_size != expected['size'] or 'sha256:' + digest != expected['digest']:
             sys.exit('native signing QA asset differs from reviewed local bytes: ' + name)
     print('native signing QA asset digests: PASS')

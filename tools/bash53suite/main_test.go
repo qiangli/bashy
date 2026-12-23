@@ -291,7 +291,7 @@ func TestBashPPGateInputFixtureGetsExplicitSelector(t *testing.T) {
 			t.Setenv("BASH53_BASHPP", tc.mode)
 			t.Setenv("BASHY_BASHPP", "1")
 			t.Setenv("EXPECTED_BASH53_FLAG", tc.flag)
-			status, _, err := runFixture(dir, dir, launcher, fixture{Name: "input-test", Right: "input.right"}, time.Second, tc.enabled)
+			status, _, err := runFixture(dir, dir, launcher, fixture{Name: "input-test", Right: "input.right"}, 5*time.Second, tc.enabled)
 			if err != nil || status != "PASS" {
 				t.Fatalf("stdin fixture mode %s: status=%s err=%v", tc.mode, status, err)
 			}

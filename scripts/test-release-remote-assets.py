@@ -13,7 +13,9 @@ SCRIPT = ROOT / 'scripts/verify-release-remote-assets.py'
 
 class RemoteAssetTests(unittest.TestCase):
     def setUp(self):
-        work = pathlib.Path(self.enterContext(tempfile.TemporaryDirectory()))
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        work = pathlib.Path(temp.name)
         self.dist = work / 'dist'
         self.dist.mkdir()
         checksums = work / 'subjects.sha256'

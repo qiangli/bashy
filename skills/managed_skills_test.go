@@ -171,6 +171,7 @@ func TestDeskSkillDocumentedVerbsValid(t *testing.T) {
 		// Negative test: verify --dry-run rejects an unknown verb with non-zero exit
 		badCmd := exec.Command(target.args[0], append(target.args[1:], "--dry-run", "nonexistent_verb_xyz")...)
 		badCmd.Dir = target.dir
+		badCmd.Env = goEnv
 		if err := badCmd.Run(); err == nil {
 			t.Fatalf("%s CLI unexpectedly accepted unknown verb 'nonexistent_verb_xyz' with --dry-run", tool)
 		}
@@ -210,6 +211,7 @@ func TestDeskSkillDocumentedVerbsValid(t *testing.T) {
 				testedDryRun[key] = true
 				dryCmd := exec.Command(target.args[0], append(target.args[1:], "--dry-run", verb)...)
 				dryCmd.Dir = target.dir
+				dryCmd.Env = goEnv
 				out, err := dryCmd.CombinedOutput()
 				if err != nil {
 					t.Errorf("--dry-run %s on %s failed: %v: %s", verb, tool, err, string(out))

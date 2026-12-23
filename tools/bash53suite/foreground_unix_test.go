@@ -109,23 +109,28 @@ func TestFixtureTerminalControl(t *testing.T) {
 			if ignored {
 				signal.Ignore(syscall.SIGTTOU)
 			}
-			bash, err := exec.LookPath("bash")
+			// Some shells (including macOS Bash 3.2) omit inherited ignores
+			// from trap -p. Inspect the actual disposition in the child.
+			probe, err := exec.LookPath("python3")
 			if err != nil {
 				t.Fatal(err)
 			}
 			dir := t.TempDir()
-			for i, script := range []string{"exit 0\n", "trap -p TTOU\n"} {
+			for i, script := range []string{"pass\n", "import signal; print(int(signal.getsignal(signal.SIGTTOU) == signal.SIG_IGN))\n"} {
 				want := ""
-				if i == 1 && ignored {
-					want = "trap -- '' SIGTTOU\n"
+				if i == 1 {
+					want = "0\n"
+					if ignored {
+						want = "1\n"
+					}
 				}
-				if err := os.WriteFile(filepath.Join(dir, "terminal.sh"), []byte(script), 0700); err != nil {
+				if err := os.WriteFile(filepath.Join(dir, "terminal.py"), []byte(script), 0700); err != nil {
 					t.Fatal(err)
 				}
 				if err := os.WriteFile(filepath.Join(dir, "terminal.right"), []byte(want), 0600); err != nil {
 					t.Fatal(err)
 				}
-				status, detail, err := runFixtureContext(context.Background(), dir, dir, bash, fixture{Name: "terminal", Test: "terminal.sh", Right: "terminal.right"}, 5*time.Second)
+				status, detail, err := runFixtureContext(context.Background(), dir, dir, probe, fixture{Name: "terminal", Test: "terminal.py", Right: "terminal.right"}, 5*time.Second)
 				if err != nil || status != "PASS" {
 					t.Fatalf("fixture %d: status=%s detail=%s err=%v", i, status, detail, err)
 				}
