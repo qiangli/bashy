@@ -392,6 +392,7 @@ func gitCommitCmd() *cobra.Command {
 		messages    []string
 		messageFile string
 		amend       bool
+		noEdit      bool
 		all         bool
 		quiet       bool
 		allowEmpty  bool
@@ -464,6 +465,9 @@ func gitCommitCmd() *cobra.Command {
 				return gitCommitDryRun(cmd, all || amend || len(paths) > 0)
 			}
 			if len(paths) > 0 {
+				if noEdit && !amend {
+					return fmt.Errorf("git commit: --no-edit requires --amend")
+				}
 				if message != "" && messageFile != "" {
 					return fmt.Errorf("git commit: -m and -F are mutually exclusive; pass the message one way")
 				}
@@ -478,7 +482,7 @@ func gitCommitCmd() *cobra.Command {
 				for _, f := range []struct {
 					flag string
 					on   bool
-				}{{"-q", quiet}, {"--amend", amend}, {"-a", all}, {"--allow-empty", allowEmpty}} {
+				}{{"-q", quiet}, {"--amend", amend}, {"--no-edit", noEdit}, {"-a", all}, {"--allow-empty", allowEmpty}} {
 					if f.on {
 						eargs = append(eargs, f.flag)
 					}
@@ -513,6 +517,12 @@ func gitCommitCmd() *cobra.Command {
 				}
 				message = string(data)
 			}
+			if noEdit && !amend {
+				return fmt.Errorf("git commit: --no-edit requires --amend")
+			}
+			if noEdit && (message != "" || messageFile != "") {
+				return fmt.Errorf("git commit: --no-edit cannot be combined with -m or -F; omit -m/-F to keep HEAD's message")
+			}
 			if message == "" && len(args) > 0 {
 				message = args[0]
 			}
@@ -541,6 +551,7 @@ func gitCommitCmd() *cobra.Command {
 	cmd.Flags().StringArrayVarP(&messages, "message", "m", nil, "Commit message (repeat for separate paragraphs)")
 	cmd.Flags().StringVarP(&messageFile, "file", "F", "", "Take the commit message from FILE (- reads standard input)")
 	cmd.Flags().BoolVar(&amend, "amend", false, "Amend the previous commit")
+	cmd.Flags().BoolVar(&noEdit, "no-edit", false, "Keep the previous commit message (with --amend)")
 	cmd.Flags().BoolVarP(&all, "all", "a", false, "Stage tracked-and-modified files before committing")
 	cmd.Flags().BoolVarP(&quiet, "quiet", "q", false, "Suppress commit summary output")
 	cmd.Flags().BoolVar(&allowEmpty, "allow-empty", false, "Allow a commit whose tree matches its parent")

@@ -1016,3 +1016,46 @@ func TestGitCommitRepeatedMessagePaths(t *testing.T) {
 		t.Fatalf("message %q, %v", out, err)
 	}
 }
+
+func TestGitCommitAmendNoEdit(t *testing.T) {
+	t.Chdir(t.TempDir())
+	if err := os.WriteFile("a", []byte("one\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{
+		{"init", "."}, {"config", "user.name", "Fixture"}, {"config", "user.email", "test@example.invalid"},
+		{"add", "a"}, {"commit", "-q", "-m", "original subject\n\noriginal body"},
+	} {
+		cmd := gitCmd()
+		cmd.SetArgs(args)
+		if err := cmd.Execute(); err != nil {
+			t.Fatalf("%v: %v", args, err)
+		}
+	}
+	if err := os.WriteFile("b", []byte("two\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{
+		{"add", "b"}, {"commit", "-q", "--amend", "--no-edit"},
+	} {
+		cmd := gitCmd()
+		cmd.SetArgs(args)
+		if err := cmd.Execute(); err != nil {
+			t.Fatalf("%v: %v", args, err)
+		}
+	}
+	msg, err := exec.Command("git", "log", "-1", "--format=%B").Output()
+	if err != nil || strings.TrimSpace(string(msg)) != "original subject\n\noriginal body" {
+		t.Fatalf("amended message = %q (err=%v), want original preserved", msg, err)
+	}
+	count, err := exec.Command("git", "rev-list", "--count", "HEAD").Output()
+	if err != nil || strings.TrimSpace(string(count)) != "1" {
+		t.Fatalf("commit count = %q (err=%v), want 1", count, err)
+	}
+	// --no-edit without --amend is refused loudly.
+	cmd := gitCmd()
+	cmd.SetArgs([]string{"commit", "--no-edit", "--allow-empty"})
+	if err := cmd.Execute(); err == nil {
+		t.Fatalf("expected error for --no-edit without --amend")
+	}
+}
