@@ -6,6 +6,7 @@ description: Measure named agents on the Sprint 807 command situations in tempor
 ---
 Run examples/sentence-exam/sentence-exam.bsh [--book open|link|none] [--allow-metered] AGENT ...
 Run with --contribution AUTHOR READER to test a shared sandbox KB with two vendors.
+Use --study-dry for the offline communication pilot. See study.md before gate runs.
 Requires Go, git and bashy. The --allow-metered flag permits metered and mixed billing.
 Each situation contributes one pass or fail and total model-call latency in
 milliseconds. The default book mode, open, supplies the command rows and records
@@ -20,4 +21,4 @@ if [[ ${1:-} == --skill || ${1:-} == --help ]]; then
     exit 0
 fi
 dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd) || exit 1
-exec go run "$dir/main.go" "$dir/contribution.go" -data "$dir" "$@"
+exec bashy go run "$dir/main.go" "$dir/contribution.go" "$dir/study.go" "$dir/study_report.go" "$dir/study_plan.go" -data "$dir" "$@"

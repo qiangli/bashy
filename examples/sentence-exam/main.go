@@ -275,6 +275,7 @@ func examine(a agent, qs []situation, key map[string][]string, ref, adapterRoot 
 
 func run(args []string) error {
 	flags := flag.NewFlagSet("sentence-exam", flag.ContinueOnError)
+	study := studyFlags(flags)
 	book := flags.String("book", "open", "sentence reference: open, link or none")
 	data := flags.String("data", ".", "exam data directory")
 	contribution := flags.Bool("contribution", false, "run the unattended two-agent KB contribution test")
@@ -286,6 +287,12 @@ func run(args []string) error {
 	case "open", "link", "none":
 	default:
 		return fmt.Errorf("invalid --book %q (want open, link or none)", *book)
+	}
+	if study.active() {
+		if *contribution {
+			return errors.New("choose a single exam mode")
+		}
+		return study.run(flags.Args(), *data, bookMode(*book), *metered)
 	}
 	if flags.NArg() == 0 {
 		return errors.New("supply at least one registered agent name")
