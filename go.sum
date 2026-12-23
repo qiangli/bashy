@@ -1083,8 +1083,8 @@ github.com/qiangli/gotreesitter v0.0.0-20261121101804-5522e72a297d h1:J+o7c0QM7x
 github.com/qiangli/gotreesitter v0.0.0-20261121101804-5522e72a297d/go.mod h1:lHua6RLf+ZxT1WN6UqODeefMxRPCeaVlzPXjSrZJM74=
 github.com/qiangli/ollama v0.0.0-20261016181410-b0d0bbba93ab h1:OHRJGrZUjF6p04I8boHvTL3eqLHkcfYm5XFOfVs4DcE=
 github.com/qiangli/ollama v0.0.0-20261016181410-b0d0bbba93ab/go.mod h1:I2nRWPzJSo6Di2rMFEbnKuWFzlQsc8M/GhlYJ8f/PZU=
-github.com/qiangli/outpost v0.14.38-0.20261222105142-7b66f0f2a096 h1:MecmL3UWPlm1MqWhY1sL2BNzpIaFj3+SLunhPM8cLQQ=
-github.com/qiangli/outpost v0.14.38-0.20261222105142-7b66f0f2a096/go.mod h1:F6CWMsIBEgC55fCcqOlfXnXPxx7mDkWGuf/vuOUTb98=
+github.com/qiangli/outpost v0.14.38-0.20261223172726-7436e0c9cde2 h1:xrO2/7rUUsFzn5eYpuuo1M4Fo03EkkDe1YRcua8zkOs=
+github.com/qiangli/outpost v0.14.38-0.20261223172726-7436e0c9cde2/go.mod h1:KjCJi4rNgmgBkEk1xRSA5AC3S29sgCSxxnoePzirSvE=
 github.com/qiangli/podman/v6 v6.0.0-20261013004941-fa029d9c82fb h1:sZ0O1FtouYq/ieqiPwCA5s2SQrsTCYTHxJN0PMR7RTw=
 github.com/qiangli/podman/v6 v6.0.0-20261013004941-fa029d9c82fb/go.mod h1:G9TZ3lljDx9Cy/MDxevTV4W+VmBelEAF+SJIHLc+zrQ=
 github.com/qiangli/readline v0.1.4-0.20261121101804-6ed12265d8dd h1:Wglq9xjlWIA4awX2VEzAQ7SThH9ahm9hgE+R1duffl0=
@@ -1097,10 +1097,10 @@ github.com/qiangli/yamux v0.2.1-0.20261121101804-2fc3d8a5d2f2 h1:ThSI7OCtQqFoieq
 github.com/qiangli/yamux v0.2.1-0.20261121101804-2fc3d8a5d2f2/go.mod h1:MkzyqMkeH9tssyUYxLQF2M/H1xKUdSwjY2b5fVNkTH4=
 github.com/qiangli/yamux/v5 v5.0.1-0.20261121101804-2fc3d8a5d2f2 h1:SeC1tm/XZ4LEoV3mxdfXYPgKAWkgw2vgP1+CfomTQ+o=
 github.com/qiangli/yamux/v5 v5.0.1-0.20261121101804-2fc3d8a5d2f2/go.mod h1:lqwnsIc6n9C2osa2hYo7SQeZeYWIc+WzhiK0d+KV1VU=
-github.com/qiangli/ycode v0.3.1-dev.0.20261222122908-caefab4d372d h1:zH5Ubob0ucGKButQQP9e/17kLbJNDcek/fZF6sAFyRI=
-github.com/qiangli/ycode v0.3.1-dev.0.20261222122908-caefab4d372d/go.mod h1:ZnPAOdNv7qIqjFN2MzthCTXSrd2R+ex419MtVLDjPzQ=
-github.com/qiangli/ycode/examples/genie v0.0.0-20261222122908-caefab4d372d h1:AO5RrW/hTIM3Nu0xlF9vnHUwV76bCLuGxBIgVZWbjQc=
-github.com/qiangli/ycode/examples/genie v0.0.0-20261222122908-caefab4d372d/go.mod h1:FpFV+ZVJLqSDML2lc9+FRikt+/nNGn5zWviQ1/rZNKA=
+github.com/qiangli/ycode v0.3.1-dev.0.20261223172724-f65c4e6d7b7e h1:4TdmxfW0vT6b7m9QUgLGPHVzEclj4k1MNrm6pDkQmtg=
+github.com/qiangli/ycode v0.3.1-dev.0.20261223172724-f65c4e6d7b7e/go.mod h1:w/0iS9jRj3KdzJU+uiOo+BDGNPDkH7gAWBGhc/MfLww=
+github.com/qiangli/ycode/examples/genie v0.0.0-20261223172724-f65c4e6d7b7e h1:fYqVF7a40CVgDIwNuqsM94YJ9o1NZZVwAT+3ZsidyHo=
+github.com/qiangli/ycode/examples/genie v0.0.0-20261223172724-f65c4e6d7b7e/go.mod h1:FpFV+ZVJLqSDML2lc9+FRikt+/nNGn5zWviQ1/rZNKA=
 github.com/qiangli/yoke v0.0.0-20261223130059-2ae682e05f17 h1:8qGgEOZRpHunCIP1uM5jg70usA7zSQYi1a5NLlKOW7c=
 github.com/qiangli/yoke v0.0.0-20261223130059-2ae682e05f17/go.mod h1:lKhlI78mtLk7drdSjagwSgt4vIAShEN4nM6L7cO9AGE=
 github.com/qiangli/yoke/external/go-billy v0.0.0-20261223130059-2ae682e05f17 h1:06Sl9xZWCG11M1VSv6wXT1dPrtjTyjVbI7spXNhG9gU=
