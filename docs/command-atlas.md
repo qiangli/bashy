@@ -774,3 +774,13 @@ specced:
   run the tests — they name anything you forgot. The snapshot doc
   `coreutils/docs/bashy-command-groups.md` is superseded as the live source;
   regenerate counts from `bashy commands --atlas --json` when citing them.
+
+## Directory item commands
+
+The experimental workplace verb `directory` covers these subcommands.
+
+| Command | Effects | Result |
+| --- | --- | --- |
+| `directory publish --public --item FILE` | read, write, net | Publish one [signed pointer](contracts.md#directory-items) |
+| `directory search NEED --item --master URL [--area AREA] [--max-cents N]` | net | Find matching unexpired pointers anonymously |
+| `directory withdraw --item FILE` | read, write, net | Remove the seller's matching pointer |

@@ -28,11 +28,19 @@ func directorySigningKey(base, personID string) (ed25519.PrivateKey, error) {
 }
 
 func newDirectoryCmd() *cobra.Command {
-	var public, asJSON bool
+	var public, asJSON, items bool
+	var itemFile, withdrawFile string
+	var filter card.ItemFilter
 	var app, approved, pack, repo, packURL string
-	root := &cobra.Command{Use: "directory", Short: "Publish, verify and find member cards and apps", SilenceUsage: true, SilenceErrors: true}
+	root := &cobra.Command{Use: "directory", Short: "Publish, verify and find member cards, apps and items", SilenceUsage: true, SilenceErrors: true}
 	root.PersistentFlags().BoolVar(&asJSON, "json", false, "machine-readable output")
-	publish := &cobra.Command{Use: "publish --public --app NAME", Short: "List your public card and a registered shaped app", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
+	publish := &cobra.Command{Use: "publish --public (--app NAME | --item FILE)", Short: "List your public card and a registered shaped app or item", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
+		if cmd.Flags().Changed("item") {
+			if !public || app != "" || approved != "" || pack != "" || repo != "" || packURL != "" {
+				return errors.New("use --public --item FILE without app or release flags")
+			}
+			return writeDirectoryItem(cmd, itemFile, false, asJSON)
+		}
 		if !public || app == "" {
 			return errors.New("publishing requires --public and --app NAME")
 		}
@@ -93,10 +101,21 @@ func newDirectoryCmd() *cobra.Command {
 	publish.Flags().StringVar(&packURL, "pack-url", "", "instead use an exact copy already hosted at a public HTTPS URL")
 	publish.Flags().StringVar(&approved, "approved", "", "publish the active approved candidate ID as a signed source snapshot")
 	publish.Flags().BoolVar(&public, "public", false, "opt in to public discovery")
+	publish.Flags().StringVar(&itemFile, "item", "", "public item JSON file")
 	publish.Flags().StringVar(&app, "app", "", "registered shaped app")
 	var master string
 	search := &cobra.Command{Use: "search NEED --master URL", Short: "Find public member and app listings by need without signing in", Args: cobra.MinimumNArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
 		need := strings.Join(args, " ")
+		if items {
+			if cmd.Flags().Changed("max-cents") && filter.MaxCents <= 0 {
+				return errors.New("expected positive --max-cents")
+			}
+			filter.Need = need
+			return searchDirectoryItems(cmd, master, filter, asJSON)
+		}
+		if cmd.Flags().Changed("area") || cmd.Flags().Changed("max-cents") {
+			return errors.New("price and area filters require --item")
+		}
 		matches, err := social.SearchDirectory(cmd.Context(), master, need)
 		if err != nil {
 			return err
@@ -118,7 +137,12 @@ func newDirectoryCmd() *cobra.Command {
 		return nil
 	}}
 	search.Flags().StringVar(&master, "master", "", "satellite URL")
-	root.AddCommand(publish, search, newDirectoryIssuerCmd(&asJSON), newDirectoryEnrollCmd(&asJSON), newDirectoryConfirmCmd(&asJSON))
+	search.Flags().BoolVar(&items, "item", false, "find items for sale")
+	search.Flags().StringVar(&filter.Area, "area", "", "match coarse area")
+	search.Flags().Int64Var(&filter.MaxCents, "max-cents", 0, "inclusive item price limit in cents")
+	withdraw := &cobra.Command{Use: "withdraw --item FILE", Short: "Withdraw your current item using its original JSON", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error { return writeDirectoryItem(cmd, withdrawFile, true, asJSON) }}
+	withdraw.Flags().StringVar(&withdrawFile, "item", "", "original public item JSON file")
+	root.AddCommand(publish, search, withdraw, newDirectoryIssuerCmd(&asJSON), newDirectoryEnrollCmd(&asJSON), newDirectoryConfirmCmd(&asJSON))
 	return root
 }
 
