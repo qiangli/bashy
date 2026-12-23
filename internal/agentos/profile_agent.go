@@ -20,6 +20,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -171,9 +172,21 @@ func resolveVerifiedProfileAgent(agent string, cat *fleet.Catalog) (agentlaunch.
 	return launch, nil
 }
 
+func profileExecutable(bin string, mode os.FileMode, platform string) bool {
+	if !mode.IsRegular() {
+		return false
+	}
+	// Windows does not report Unix execute bits. Accept only the managed
+	// native executable, never a script or a PATHEXT-resolved command.
+	if platform == "windows" {
+		return strings.EqualFold(filepath.Ext(bin), ".exe")
+	}
+	return mode&0o111 != 0
+}
+
 func verifyOpenCodeExecutableVersion(ctx context.Context, bin string, env []string) (string, error) {
 	info, err := os.Stat(bin)
-	if err != nil || !info.Mode().IsRegular() || info.Mode()&0o111 == 0 {
+	if err != nil || !profileExecutable(bin, info.Mode(), runtime.GOOS) {
 		return "", fmt.Errorf("opencode executable %q is missing or not a regular executable", bin)
 	}
 	vctx, cancel := context.WithTimeout(ctx, 10*time.Second)

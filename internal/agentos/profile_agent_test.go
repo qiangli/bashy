@@ -25,6 +25,25 @@ import (
 	"github.com/qiangli/yoke/pkg/agentlaunch"
 )
 
+func TestProfileExecutable(t *testing.T) {
+	for _, c := range []struct {
+		name     string
+		mode     os.FileMode
+		platform string
+		want     bool
+	}{
+		{"opencode.EXE", 0666, "windows", true},
+		{"opencode.cmd", 0777, "windows", false},
+		{"opencode.exe", os.ModeDir | 0777, "windows", false},
+		{"opencode.exe", 0666, "linux", false},
+		{"opencode", 0755, "darwin", true},
+	} {
+		if profileExecutable(c.name, c.mode, c.platform) != c.want {
+			t.Errorf("unexpected executable decision for %+v", c)
+		}
+	}
+}
+
 func TestProfileAgentRouteRejectionBeforeLaunch(t *testing.T) {
 	home := t.TempDir()
 	ws := t.TempDir()
