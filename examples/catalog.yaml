@@ -62,6 +62,7 @@
   {"name": "Frigate", "path": "dag/frigate/dag.md", "category": "monitoring", "aliases": ["NVR", "video surveillance"], "description": "Preview the camera monitoring interface without a recorder backend.", "license": "MIT", "verified": "frontend build", "starter": "frigate"},
   {"name": "Git", "path": "dag/git/dag.md", "category": "developer", "aliases": ["source control"], "description": "Compile and test version control commands."},
   {"name": "GitHub CLI", "path": "dag/gh/dag.md", "category": "developer", "aliases": ["gh"], "description": "Build the command line client for GitHub."},
+  {"name": "Google Meet", "path": "google/meet-invite/meet-invite.bsh", "category": "productivity", "aliases": ["open my Google Meet and invite NAME"], "description": "Create a meeting, open it here and invite a contact by chat."},
   {"name": "Google Workspace", "path": "google/README.md", "category": "productivity", "aliases": ["email", "Google Drive"], "description": "Connect Google Workspace services including Gmail."},
   {"name": "Harbor", "path": "dag/harbor/dag.md", "category": "agents", "aliases": ["agent evaluation"], "description": "Run a hello-world benchmark task under Podman."},
   {"name": "Hello World", "path": "shaping/hello-world/README.md", "category": "shaping", "aliases": ["first wish"], "description": "Try the first web and CLI shaping walkthrough."},

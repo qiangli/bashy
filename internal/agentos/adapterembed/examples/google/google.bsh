@@ -82,6 +82,8 @@ owner's authority. An email reply grants nothing.
 
 - Gmail: gmail-list, gmail-get, gmail-send, gmail-draft
 - Calendar: calendar-list, calendar-get, calendar-create, calendar-update, calendar-delete, calendar-freebusy
+- meet-create [--dry-run] starts a 30-minute event now on the primary calendar
+  with no attendees and returns the Google Meet link in JSON as link.
 - Tasks: tasklists-list, tasks-list, tasks-get, tasks-create, tasks-complete, tasks-update, tasks-delete
   Deletes (calendar-delete, tasks-delete, and raw ... delete/clear/trash) require
   confirm=yes; agents ask the user first.
@@ -633,13 +635,13 @@ def build_gws_env(cred_info):
     return env
 
 
-def run_gws(cred_info, argv, capture=False, cwd=None):
+def run_gws(cred_info, argv, capture=False, cwd=None, timeout=None):
     gws_bin = find_gws_bin()
     cmd = gws_bin + argv
     if "--format=json" not in cmd and not any(a.startswith("--format") for a in cmd):
         cmd.append("--format=json")
     env = build_gws_env(cred_info)
-    proc = subprocess.run(cmd, env=env, capture_output=True, text=True, cwd=cwd)
+    proc = subprocess.run(cmd, env=env, capture_output=True, text=True, cwd=cwd, timeout=timeout)
     if capture:
         return proc
     if proc.stdout:
@@ -679,6 +681,7 @@ def handle_contract():
                 "calendar-list",
                 "calendar-get",
                 "calendar-create",
+                "meet-create",
                 "calendar-update",
                 "calendar-delete",
                 "calendar-freebusy",
@@ -1471,6 +1474,60 @@ def handle_youtube_upload(cred_info, positionals, shaped, dry_run):
     sys.exit(0)
 
 
+def meet_create(cred_info, dry_run):
+    from datetime import datetime, timedelta, timezone
+    import time
+    import uuid
+
+    start = datetime.now(timezone.utc).replace(microsecond=0)
+    params = {"calendarId": "primary", "conferenceDataVersion": 1}
+    body = {
+        "summary": "Google Meet",
+        "start": {"dateTime": start.isoformat()},
+        "end": {"dateTime": (start + timedelta(minutes=30)).isoformat()},
+        "conferenceData": {"createRequest": {
+            "requestId": uuid.uuid4().hex,
+            "conferenceSolutionKey": {"type": "hangoutsMeet"},
+        }},
+    }
+    if dry_run:
+        emit_json({"ok": True, "dry_run": True, "verb": "meet-create", "params": params, "body": body})
+        return
+
+    # Insert once. A pending conference belongs to that same event.
+    args = ["insert", "--params", json.dumps(params), "--json", json.dumps(body)]
+    fix = "Check for an existing event with bashy google calendar-list before retrying."
+    for attempt in range(4):
+        if attempt:
+            time.sleep(1)
+        try:
+            proc = run_gws(cred_info, ["calendar", "events"] + args, capture=True, timeout=10)
+            if proc.returncode:
+                fail("CALENDAR_ERROR", f"Calendar {args[0]} failed. {fix}")
+            event = json.loads(proc.stdout)
+        except (subprocess.TimeoutExpired, json.JSONDecodeError):
+            fail("CALENDAR_ERROR", f"No valid Calendar response. {fix}")
+        if not isinstance(event, dict):
+            fail("CALENDAR_ERROR", f"Invalid Calendar event. {fix}")
+        if not attempt:
+            event_id = event.get("id", "")
+            if isinstance(event_id, str) and re.fullmatch(r"[a-zA-Z0-9_-]+", event_id):
+                fix = f"Check the event with bashy google calendar-get {event_id}"
+                args = ["get", "--params", json.dumps({"calendarId": "primary", "eventId": event_id})]
+        conference = event.get("conferenceData") or {}
+        link = event.get("hangoutLink") or next((p.get("uri") for p in conference.get("entryPoints", [])
+                                                if p.get("entryPointType") == "video"), None)
+        if link:
+            if not isinstance(link, str) or not re.fullmatch(r"https://meet[.]google[.]com/[a-zA-Z0-9_-]+", link):
+                fail("INVALID_MEET_LINK", f"Unexpected Google Meet link. {fix}")
+            emit_json({"ok": True, "link": link, "eventId": event_id})
+            return
+        status = conference.get("createRequest", {}).get("status", {}).get("statusCode")
+        if args[0] != "get" or status != "pending":
+            break
+    fail("MEET_UNAVAILABLE", f"Google Meet link unavailable. {fix}")
+
+
 def main(
     env_account="",
     env_cred="",
@@ -1649,6 +1706,13 @@ def main(
         params = {"calendarId": shaped.pop("calendarId", "primary"), "eventId": str(event_id)}
         params.update(shaped)
         run_gws(cred_info, ["calendar", "events", "get", "--params", json.dumps(params)])
+
+    if verb == "meet-create":
+        preview = str(shaped.pop("dry_run", False)).lower()
+        if preview not in ("true", "false"):
+            fail("USAGE", "Use bashy google meet-create --dry-run to preview the event.")
+        meet_create(cred_info, dry_run or preview == "true")
+        sys.exit(0)
 
     if verb == "calendar-create":
         body_obj = dict(input_payload or {})

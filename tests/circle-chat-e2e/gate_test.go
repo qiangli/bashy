@@ -152,6 +152,9 @@ func TestGate(t *testing.T) {
 		"shared_meet_once", "failed_send_retry_and_repeat", "recipient_membership_repair",
 		"mcp_chat_and_storage", "unseated_sender_refused", "cleanup"}
 	names = append(names, "late_joiner_three_accounts_one_room")
+	if mode == "native" {
+		names = append(names, "google_meet_invite")
+	}
 	if mode == "vendors" {
 		names = []string{"build", "setup", "vendor_smoke", "cleanup"}
 	} else {
@@ -215,6 +218,9 @@ func TestGate(t *testing.T) {
 		return
 	}
 	g.step("direct_chat_once_and_reply", g.directChat)
+	if mode == "native" {
+		g.step("google_meet_invite", g.googleMeetInvite)
+	}
 	g.step("shared_meet_once", g.sharedMeet)
 	g.step("failed_send_retry_and_repeat", g.retry)
 	for _, cell := range matrixCells() {

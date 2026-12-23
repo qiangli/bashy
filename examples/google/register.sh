@@ -29,4 +29,11 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 printf '%s\n' "$guide" > "$tmp/SKILL.md"
 "$runner" skill add "$tmp" --force
+invite="$here/meet-invite/meet-invite.bsh"
+"$runner" --bashsharp "$invite" --skill > "$tmp/SKILL.md"
+"$runner" commands add meet-invite --force \
+  --set "exec.0=$runner" --set exec.1=--bashsharp --set "exec.2=$invite" \
+  --set synopsis='Open my Google Meet and invite NAME by chat' --set group=platform \
+  --set effects.0=read --set effects.1=write --set effects.2=exec --set effects.3=net --set effects.4=send
+"$runner" skill add "$tmp" --force
 echo 'Registered Google Workspace command and skill.'
