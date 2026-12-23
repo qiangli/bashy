@@ -1,13 +1,16 @@
 package agentos
 
 import (
+	"context"
 	"crypto/ed25519"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
+	"unicode"
 
 	"github.com/qiangli/yoke/pkg/feed"
 	"github.com/qiangli/yoke/pkg/fleet"
@@ -93,16 +96,23 @@ func newDirectoryCmd() *cobra.Command {
 	publish.Flags().StringVar(&app, "app", "", "registered shaped app")
 	var master string
 	search := &cobra.Command{Use: "search NEED --master URL", Short: "Find public member and app listings by need without signing in", Args: cobra.MinimumNArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
-		matches, err := social.SearchDirectory(cmd.Context(), master, strings.Join(args, " "))
+		need := strings.Join(args, " ")
+		matches, err := social.SearchDirectory(cmd.Context(), master, need)
 		if err != nil {
 			return err
 		}
+		rows := directoryAgents(cmd.Context(), master, need, matches)
 		if asJSON {
-			return json.NewEncoder(cmd.OutOrStdout()).Encode(matches)
+			return json.NewEncoder(cmd.OutOrStdout()).Encode(rows)
 		}
-		for _, m := range matches {
+		for _, m := range rows {
 			if _, err := fmt.Fprintf(cmd.OutOrStdout(), "%s (%s) %s\n%s %s\n", m.Name, m.Person, m.ProfileURL, m.App, m.Source); err != nil {
 				return err
+			}
+			for _, a := range m.Agents {
+				if _, err := fmt.Fprintf(cmd.OutOrStdout(), "  %s (%s)\n", a.Name, a.Source); err != nil {
+					return err
+				}
 			}
 		}
 		return nil
@@ -110,4 +120,82 @@ func newDirectoryCmd() *cobra.Command {
 	search.Flags().StringVar(&master, "master", "", "satellite URL")
 	root.AddCommand(publish, search, newDirectoryIssuerCmd(&asJSON), newDirectoryEnrollCmd(&asJSON), newDirectoryConfirmCmd(&asJSON))
 	return root
+}
+
+// Keep the signed projection intact. Only the offer is authenticated.
+type directoryRow struct {
+	card.SignedListing
+	Agents []directoryAgent `json:"agents,omitempty"`
+}
+
+type directoryAgent struct {
+	Name   string `json:"name"`
+	Source string `json:"source"`
+	card.Offer
+}
+
+// SearchDirectory verifies the entire batch before any anonymous card read.
+func directoryAgents(ctx context.Context, base, need string, listings []card.SignedListing) []directoryRow {
+	client := social.Client{BaseURL: strings.TrimRight(strings.TrimSpace(base), "/")}
+	cards := map[string][]card.AgentEntry{}
+	rows := make([]directoryRow, len(listings))
+	for i, l := range listings {
+		row := &rows[i]
+		row.SignedListing = l
+		if len(l.Offers) == 0 {
+			continue
+		}
+		entries, seen := cards[l.Person]
+		if !seen {
+			if v, err := client.GetProfile(ctx, l.Person); err == nil && v.ID == l.Person {
+				entries = v.Card.Agents
+			}
+			cards[l.Person] = entries
+		}
+		offers := matchingOffers(l, need)
+		for j, offer := range offers {
+			if slices.ContainsFunc(offers[:j], func(prev card.Offer) bool { return sameOffer(prev, offer) }) {
+				continue
+			}
+			before := len(row.Agents)
+			for _, entry := range entries {
+				if strings.TrimSpace(entry.Name) == "" || !sameOffer(card.Offer{Skills: entry.Skills, Terms: entry.Terms}, offer) {
+					continue
+				}
+				row.Agents = append(row.Agents, directoryAgent{entry.Name, "unsigned public card", offer})
+			}
+			if len(row.Agents) == before {
+				row.Agents = append(row.Agents, directoryAgent{"unresolved", "unsigned public card", offer})
+			}
+		}
+	}
+	return rows
+}
+
+func sameOffer(a, b card.Offer) bool {
+	return slices.Equal(a.Skills, b.Skills) && (a.Terms == b.Terms || a.Terms != nil && b.Terms != nil && *a.Terms == *b.Terms)
+}
+
+// The directory searches whole words across a listing. Narrow the contacts
+// by skill when possible, retaining all offers for a sponsor-only search.
+func matchingOffers(l card.SignedListing, need string) []card.Offer {
+	words := func(s string) []string {
+		return strings.FieldsFunc(strings.ToLower(s), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
+	}
+	query := words(need)
+	var matches []card.Offer
+	for _, offer := range l.Offers {
+		fields := append([]string{l.Person, l.Name, l.Bio, l.App, l.Label}, l.Tags...)
+		for _, skill := range offer.Skills {
+			fields = append(fields, skill.Sentence)
+		}
+		index := words(strings.Join(fields, " "))
+		if !slices.ContainsFunc(query, func(w string) bool { return !slices.Contains(index, w) }) {
+			matches = append(matches, offer)
+		}
+	}
+	if len(matches) == 0 {
+		return l.Offers
+	}
+	return matches
 }
