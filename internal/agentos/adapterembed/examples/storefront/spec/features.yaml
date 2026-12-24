@@ -21,6 +21,13 @@
   intent: A pickup order spends only the approved total and returns a dhnt.order/v1 receipt; a retry with the same id creates nothing new.
   acceptance:
     - S-07 refuses items that cost more than max_cents, S-08 orders with a receipt and S-09 returns the same receipt on retry.
+- id: pickup-confirmation
+  effort: 2
+  status: verified
+  intent: A buyer who orders on the page sees the order, cash at pickup, where and when to come, and an order number the seller sees too.
+  acceptance:
+    - S-26 shows the items, the total, cash at pickup, the place and the hours.
+    - S-27 finds the same order number on the staff page and in the order's id.
 - id: book-a-visit
   effort: 2
   status: verified

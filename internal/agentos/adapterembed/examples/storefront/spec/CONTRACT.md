@@ -11,7 +11,10 @@ starter bar of the kb runbook `create-a-shapeable-app-from-a-brief`:
 - an order or a booking returns a `dhnt.order/v1` receipt; an order spends
   only the approved `--max-cents`, and a retry with the same `--id` creates
   nothing new;
-- records read as data with lowercase keys.
+- records read as data with lowercase keys;
+- a buyer who orders on the page sees what they ordered, the total, that they
+  pay in cash when they pick up, where and when, and an order number; the
+  seller sees the same number.
 
 ## How assertions are judged
 
@@ -231,10 +234,34 @@ $ BASHY_HOME=./.contract-home bashy storefront report "The storefront page is sl
 ```
 exit: 0
 
+### S-26
+Ordering on the page answers with the order: its items, the total, cash at pickup, the pickup place and the opening hours.
+```console
+$ curl -sf --data 'name=Ana&contact=ana@example.com&qty_planter=2&qty_basket=1' http://127.0.0.1:18190/order > .contract-page.html; grep -oE '2 × Ceramic planter|1 × Woven basket|\$36\.00|\$15\.00|\$51\.00|Pay in cash when you pick up|Test shop, side door|Monday 10:00–17:00' .contract-page.html
+2 × Ceramic planter
+$36.00
+1 × Woven basket
+$15.00
+$51.00
+Pay in cash when you pick up
+Test shop, side door
+Monday 10:00–17:00
+```
+exit: 0
+
+### S-27
+The seller sees the buyer's order number on the staff page, and it starts the order's id.
+```console
+$ n=$(grep -oE 'class="number">[a-f0-9]{8}<' .contract-page.html | cut -c16-23); curl -sf -u staff:pass1 http://127.0.0.1:18190/staff | grep -c "class=\"number\">$n<"; STOREFRONT_STAFF_PASSCODE=pass1 bashy storefront orders --url http://127.0.0.1:18190 --json | bashy jq --arg n "$n" '.[0].id | startswith($n)'
+1
+true
+```
+exit: 0
+
 ### S-24
 Stop the server.
 ```console
-$ kill $(cat .contract.pid) 2>/dev/null; rm -rf .contract.pid .contract-data .contract-home .contract-serve.log bin; echo stopped
+$ kill $(cat .contract.pid) 2>/dev/null; rm -rf .contract.pid .contract-data .contract-home .contract-page.html .contract-serve.log bin; echo stopped
 stopped
 ```
 exit: 0

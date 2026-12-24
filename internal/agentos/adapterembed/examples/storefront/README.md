@@ -6,9 +6,13 @@ starter as a shaped app, then open it with `bashy app` and shape it with
 `bashy storefront source DIR`, then `bashy dag -f spec/dag.md build` in DIR,
 start `./bin/storefront` and open <http://127.0.0.1:8090>. The catalog and opening
 hours are in `cmd/server/catalog.json`. Prices are in cents. Condition is
-optional, and a day omitted from the hours is closed.
+optional, and a day omitted from the hours is closed. `pickup_place` tells a
+buyer where to come; it is shown only after they order.
 
-Visitors choose quantities to place a pickup order or book a visit. The server
+Visitors choose quantities to place a pickup order or book a visit. After a
+pickup order the page shows the items, the total, that they pay in cash when
+they pick up, where and when, and a short order number. The staff page shows
+the same number. The server
 keeps orders and bookings in `.storefront/storefront.json`. Use `-data` to
 choose a different data directory. Set `STOREFRONT_STAFF_PASSCODE` before
 starting the server to enable the staff tables at `/staff`. The username is

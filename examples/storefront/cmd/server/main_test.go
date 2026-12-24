@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -10,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/fstest"
 	"time"
 )
 
@@ -243,5 +245,60 @@ func TestBookingAPI(t *testing.T) {
 	}
 	if w := request(h, "GET", "/catalog.json", nil, false); !strings.Contains(w.Body.String(), `"booking_url":"/api/bookings"`) || !strings.Contains(w.Body.String(), `"Saturday"`) {
 		t.Fatalf("catalog lacks booking tool: %s", w.Body)
+	}
+}
+
+// TestOrderConfirmationPage: the buyer sees the order, cash at pickup, where and
+// when, and a number the seller sees too; the shop's own text stays text.
+func TestOrderConfirmationPage(t *testing.T) {
+	source := fstest.MapFS{"catalog.json": {Data: []byte(`{"items":[{"id":"jam","name":"Jam <b>& \"honey\"</b>","price_cents":650,"stock":5}],` +
+		`"hours":{"Saturday":"9:00<i>12:00"},"pickup_place":"<script>alert(1)</script> Side door","bookings_per_day":1}`)}}
+	facets, err := fs.ReadFile(testShop, "facets.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	source["facets.json"] = &fstest.MapFile{Data: facets}
+	s, err := openShop(source, t.TempDir(), "test-passcode")
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := s.handler()
+	order := func() string {
+		t.Helper()
+		w := request(h, "POST", "/order", url.Values{"name": {"Ana"}, "contact": {"a@example.test"}, "qty_jam": {"2"}}, false)
+		if w.Code != 200 {
+			t.Fatalf("order: %d %s", w.Code, w.Body)
+		}
+		return w.Body.String()
+	}
+	page := order()
+	number := s.records.Orders[0].Receipt.Number()
+	for _, want := range []string{"2 × Jam &lt;b&gt;&amp; &#34;honey&#34;&lt;/b&gt;", "$13.00", "Pay in cash when you pick up",
+		"&lt;script&gt;alert(1)&lt;/script&gt; Side door", "Saturday 9:00&lt;i&gt;12:00", `class="number">` + number + "<"} {
+		if !strings.Contains(page, want) {
+			t.Errorf("confirmation lacks %q: %s", want, page)
+		}
+	}
+	if staff := request(h, "GET", "/staff", nil, true).Body.String(); len(number) != 8 || !strings.Contains(staff, `class="number">`+number+"<") {
+		t.Errorf("staff page lacks the order number %q: %s", number, staff)
+	}
+	if catalog := request(h, "GET", "/catalog.json", nil, false).Body.String(); !strings.Contains(catalog, "Pay in cash when you pick up.") || strings.Contains(catalog, "Side door") {
+		t.Errorf("catalog.json must say cash at pickup and not where: %s", catalog)
+	}
+}
+
+// TestSecondOrderGetsAnotherNumber: two orders for the same goods by the same
+// buyer are two numbers at the door.
+func TestSecondOrderGetsAnotherNumber(t *testing.T) {
+	s, err := openShop(testShop, t.TempDir(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	form := url.Values{"name": {"Ana"}, "contact": {"a@example.test"}, "qty_planter": {"1"}}
+	first := request(s.handler(), "POST", "/order", form, false).Body.String()
+	second := request(s.handler(), "POST", "/order", form, false).Body.String()
+	a, b := s.records.Orders[0].Receipt.Number(), s.records.Orders[1].Receipt.Number()
+	if a == b || !strings.Contains(first, a) || !strings.Contains(second, b) || strings.Contains(second, a) {
+		t.Fatalf("order numbers %q and %q: %s", a, b, second)
 	}
 }

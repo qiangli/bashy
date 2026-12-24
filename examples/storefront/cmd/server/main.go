@@ -34,7 +34,8 @@ type item struct {
 type catalog struct {
 	Items          []item
 	Hours          map[string]string
-	BookingsPerDay int `json:"bookings_per_day"`
+	BookingsPerDay int    `json:"bookings_per_day"`
+	PickupPlace    string `json:"pickup_place"`
 }
 
 type line struct {
@@ -246,7 +247,16 @@ func (s *shop) placeOrder(w http.ResponseWriter, r *http.Request) {
 	receipt.Total = order.Total
 	next := s.records
 	next.Orders = append(next.Orders, order)
-	s.confirm(w, next, "Pickup order placed.")
+	if err := s.save(next); err != nil {
+		log.Print(err)
+		http.Error(w, "Could not save your request.", http.StatusInternalServerError)
+		return
+	}
+	render(w, "ordered", struct {
+		*pickupReceipt
+		Place string
+		Hours map[string]string
+	}{receipt, s.catalog.PickupPlace, s.catalog.Hours})
 }
 
 func (s *shop) book(w http.ResponseWriter, r *http.Request) {
@@ -322,15 +332,6 @@ func (s *shop) addBooking(name, contact, date string, retrySafe bool) (int, stri
 		return http.StatusInternalServerError, "Could not save the booking. Try again."
 	}
 	return http.StatusOK, "Visit booked for " + date + "."
-}
-
-func (s *shop) confirm(w http.ResponseWriter, next records, message string) {
-	if err := s.save(next); err != nil {
-		log.Print(err)
-		http.Error(w, "Could not save your request.", http.StatusInternalServerError)
-		return
-	}
-	render(w, "confirmation", message)
 }
 
 // staffAuthorized admits the staff view and its routes for op on orders:

@@ -15,6 +15,7 @@ label.inline { display: inline; margin-right: .75rem; }
 input, button { font: inherit; padding: .3rem .5rem; }
 input[type=number] { width: 5rem; }
 button { color: white; background: #245945; border: 1px solid #245945; border-radius: .25rem; cursor: pointer; }
+.number { font: 700 1.6rem/1.2 ui-monospace, monospace; }
 table { border-collapse: collapse; text-align: left; }
 th, td { border-bottom: 1px solid #b4c0b5; padding: .4rem .65rem; vertical-align: top; }
 </style>
@@ -64,6 +65,22 @@ th, td { border-bottom: 1px solid #b4c0b5; padding: .4rem .65rem; vertical-align
 {{define "confirmation"}}{{template "head"}}
 <main><h1>{{.}}</h1><a href="./">Back to the catalog</a></main>
 </html>{{end}}
+{{define "ordered"}}{{template "head"}}
+<main>
+<h1>Pickup order placed</h1>
+<p>Your order number<br><strong class="number">{{.Number}}</strong><br>Say this number when you pick up.</p>
+<table>
+<tbody>{{range .Lines}}<tr><td>{{.Quantity}} × {{.Name}}</td><td>{{money .Cost}}</td></tr>
+{{end}}</tbody>
+<tfoot><tr><th scope="row">Total</th><th>{{money .Total}}</th></tr></tfoot>
+</table>
+<p><strong>Pay in cash when you pick up.</strong></p>
+<h2>Pickup place</h2>
+<p>{{if .Place}}{{.Place}}{{else}}The shop will tell you where to pick up.{{end}}</p>
+{{template "hours" .Hours}}
+<a href="./">Back to the catalog</a>
+</main>
+</html>{{end}}
 {{define "staff"}}{{template "head"}}
 <main>
 <h1>Staff</h1>
@@ -72,7 +89,7 @@ th, td { border-bottom: 1px solid #b4c0b5; padding: .4rem .65rem; vertical-align
 <thead><tr><th>Name</th><th>Contact</th><th>Items</th><th>Total</th><th>Reservation</th></tr></thead>
 <tbody>{{range .Orders}}<tr><td>{{.Name}}</td><td>{{.Contact}}</td>
 <td>{{range .Lines}}{{.Quantity}} × {{.Name}}<br>{{end}}</td><td>{{money .Total}}</td><td>{{with .Receipt}}
-{{.Status}}{{if eq .Status "open"}}
+<span class="number">{{.Number}}</span><br>{{.Status}}{{if eq .Status "open"}}
 <form method="post" action="staff/orders/close">
 <input type="hidden" name="id" value="{{.ID}}">
 <input type="hidden" name="token" value="{{$.CloseToken}}">

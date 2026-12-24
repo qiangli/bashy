@@ -34,6 +34,13 @@ type pickupReceipt struct {
 	Total     int64        `json:"total_cents"`
 }
 
+// Number is the short order number the buyer names at pickup: the start of
+// the receipt's id, so staff find the same order on /staff and in the CLI.
+func (p pickupReceipt) Number() string { return p.ID[:min(8, len(p.ID))] }
+
+// Cost is what the line's items cost together.
+func (l pickupLine) Cost() int64 { return int64(l.Quantity) * l.Price }
+
 var reservationID = regexp.MustCompile(`^[a-f0-9]{64}$`)
 
 func newReservationID() string {
@@ -60,6 +67,10 @@ func (s *shop) publicCatalog(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
+	terms := "Reserve for pickup. Pay in cash when you pick up."
+	if os.Getenv("STOREFRONT_CHECKOUT_URL") != "" {
+		terms = "Reserve for pickup. Payment is handled separately by the shop."
+	}
 	pickupJSON(w, http.StatusOK, struct {
 		Schema      string            `json:"schema"`
 		Title       string            `json:"title"`
@@ -76,7 +87,7 @@ func (s *shop) publicCatalog(w http.ResponseWriter, r *http.Request) {
 		RecordsURL  string            `json:"records_url"`
 		You         map[string]any    `json:"you"`
 	}{
-		Schema: "dhnt.storefront/v1", Title: "Storefront", Terms: "Reserve for pickup. Payment is handled separately by the shop.",
+		Schema: "dhnt.storefront/v1", Title: "Storefront", Terms: terms,
 		OrderURL: "/api/orders", BookingURL: "/api/bookings", Hours: s.catalog.Hours, Currency: "USD", Room: os.Getenv("STOREFRONT_ROOM"),
 		SellerAgent: os.Getenv("STOREFRONT_SELLER_AGENT"), Checkout: os.Getenv("STOREFRONT_CHECKOUT_URL"),
 		Items: items, Options: s.blueprint.Options, RecordsURL: "/api/{kind}",
