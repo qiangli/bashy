@@ -23,7 +23,7 @@ th, td { border-bottom: 1px solid #b4c0b5; padding: .4rem .65rem; vertical-align
 {{end}}
 {{define "hours"}}
 <h2>Opening hours</h2>
-<ul>{{range $day, $hours := .}}<li>{{$day}} {{$hours}}</li>{{end}}</ul>
+<ul>{{range week .}}<li>{{.Day}} {{.Hours}}</li>{{end}}</ul>
 <p>Closed on unlisted days.</p>
 {{end}}
 {{define "contact"}}
@@ -74,7 +74,7 @@ th, td { border-bottom: 1px solid #b4c0b5; padding: .4rem .65rem; vertical-align
 {{end}}</tbody>
 <tfoot><tr><th scope="row">Total</th><th>{{money .Total}}</th></tr></tfoot>
 </table>
-<p><strong>Pay in cash when you pick up.</strong></p>
+<p><strong>{{.Payment}}</strong></p>
 <h2>Pickup place</h2>
 <p>{{if .Place}}{{.Place}}{{else}}The shop will tell you where to pick up.{{end}}</p>
 {{template "hours" .Hours}}

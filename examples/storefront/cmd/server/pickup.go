@@ -58,6 +58,15 @@ func pickupJSON(w http.ResponseWriter, status int, data any) {
 	_ = json.NewEncoder(w).Encode(data)
 }
 
+// payment is how a buyer pays, in the one wording the order page and
+// /catalog.json share: cash at pickup, unless the shop has an online checkout.
+func payment() string {
+	if os.Getenv("STOREFRONT_CHECKOUT_URL") != "" {
+		return "Payment is handled separately by the shop."
+	}
+	return "Pay in cash when you pick up."
+}
+
 func (s *shop) publicCatalog(w http.ResponseWriter, r *http.Request) {
 	res := s.blueprint.resolve(s.callerOf(r))
 	s.mu.Lock()
@@ -66,10 +75,6 @@ func (s *shop) publicCatalog(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
-	}
-	terms := "Reserve for pickup. Pay in cash when you pick up."
-	if os.Getenv("STOREFRONT_CHECKOUT_URL") != "" {
-		terms = "Reserve for pickup. Payment is handled separately by the shop."
 	}
 	pickupJSON(w, http.StatusOK, struct {
 		Schema      string            `json:"schema"`
@@ -87,7 +92,7 @@ func (s *shop) publicCatalog(w http.ResponseWriter, r *http.Request) {
 		RecordsURL  string            `json:"records_url"`
 		You         map[string]any    `json:"you"`
 	}{
-		Schema: "dhnt.storefront/v1", Title: "Storefront", Terms: terms,
+		Schema: "dhnt.storefront/v1", Title: "Storefront", Terms: "Reserve for pickup. " + payment(),
 		OrderURL: "/api/orders", BookingURL: "/api/bookings", Hours: s.catalog.Hours, Currency: "USD", Room: os.Getenv("STOREFRONT_ROOM"),
 		SellerAgent: os.Getenv("STOREFRONT_SELLER_AGENT"), Checkout: os.Getenv("STOREFRONT_CHECKOUT_URL"),
 		Items: items, Options: s.blueprint.Options, RecordsURL: "/api/{kind}",

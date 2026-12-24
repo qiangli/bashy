@@ -13,7 +13,8 @@ starter bar of the kb runbook `create-a-shapeable-app-from-a-brief`:
   nothing new;
 - records read as data with lowercase keys;
 - a buyer who orders on the page sees what they ordered, the total, that they
-  pay in cash when they pick up, where and when, and an order number; the
+  pay in cash when they pick up (unless the shop has an online checkout), where
+  and when (days from Monday to Sunday), and an order number; the
   seller sees the same number.
 
 ## How assertions are judged

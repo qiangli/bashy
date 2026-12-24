@@ -302,3 +302,42 @@ func TestSecondOrderGetsAnotherNumber(t *testing.T) {
 		t.Fatalf("order numbers %q and %q: %s", a, b, second)
 	}
 }
+
+// TestHoursInWeekOrder: the catalog and the order page list the open days from
+// Monday to Sunday.
+func TestHoursInWeekOrder(t *testing.T) {
+	s, err := openShop(testShop, t.TempDir(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.catalog.Hours = map[string]string{"Sunday": "7", "Friday": "5", "Monday": "1", "Saturday": "6", "Wednesday": "3"}
+	const want = "<li>Monday 1</li><li>Wednesday 3</li><li>Friday 5</li><li>Saturday 6</li><li>Sunday 7</li>"
+	form := url.Values{"name": {"Ana"}, "contact": {"a@example.test"}, "qty_planter": {"1"}}
+	for page, w := range map[string]*httptest.ResponseRecorder{
+		"catalog": request(s.handler(), "GET", "/", nil, false),
+		"order":   request(s.handler(), "POST", "/order", form, false),
+	} {
+		if !strings.Contains(w.Body.String(), want) {
+			t.Errorf("%s page hours: %s", page, w.Body)
+		}
+	}
+}
+
+// TestPaymentTextWithCheckout: with an online checkout neither the order page
+// nor /catalog.json promises cash.
+func TestPaymentTextWithCheckout(t *testing.T) {
+	t.Setenv("STOREFRONT_CHECKOUT_URL", "https://pay.example.test/shop")
+	s, err := openShop(testShop, t.TempDir(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	form := url.Values{"name": {"Ana"}, "contact": {"a@example.test"}, "qty_planter": {"1"}}
+	for page, w := range map[string]*httptest.ResponseRecorder{
+		"catalog.json": request(s.handler(), "GET", "/catalog.json", nil, false),
+		"order":        request(s.handler(), "POST", "/order", form, false),
+	} {
+		if body := w.Body.String(); !strings.Contains(body, "Payment is handled separately by the shop.") || strings.Contains(body, "in cash") {
+			t.Errorf("%s with a checkout: %s", page, body)
+		}
+	}
+}

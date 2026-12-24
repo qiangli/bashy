@@ -71,8 +71,23 @@ type shop struct {
 	records   records
 }
 
+type openDay struct{ Day, Hours string }
+
+// week lists the open days from Monday to Sunday.
+func week(hours map[string]string) []openDay {
+	var days []openDay
+	for i := range 7 {
+		day := time.Weekday((i + 1) % 7).String()
+		if h := hours[day]; h != "" {
+			days = append(days, openDay{day, h})
+		}
+	}
+	return days
+}
+
 var pages = template.Must(template.New("pages.html").Funcs(template.FuncMap{
 	"money": func(cents int64) string { return fmt.Sprintf("$%d.%02d", cents/100, cents%100) },
+	"week":  week,
 }).ParseFS(assets, "pages.html"))
 
 func openShop(source fs.FS, data, passcode string) (*shop, error) {
@@ -254,9 +269,10 @@ func (s *shop) placeOrder(w http.ResponseWriter, r *http.Request) {
 	}
 	render(w, "ordered", struct {
 		*pickupReceipt
-		Place string
-		Hours map[string]string
-	}{receipt, s.catalog.PickupPlace, s.catalog.Hours})
+		Payment string
+		Place   string
+		Hours   map[string]string
+	}{receipt, payment(), s.catalog.PickupPlace, s.catalog.Hours})
 }
 
 func (s *shop) book(w http.ResponseWriter, r *http.Request) {
