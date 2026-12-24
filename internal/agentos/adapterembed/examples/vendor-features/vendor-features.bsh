@@ -52,9 +52,10 @@ metadata:
 4. `bashy vendor-features add FILE` registers it, only when that exact file
    passed its probe on the CLI version in use now.
 
-An agent does all of this. A person is asked only when the record declares an
-effect beyond read, net, remote and write (such as spend or send), through
-`bashy ask`; `--yes` means that person already agreed. Undo an add with
+An agent does all of this. A person is asked, through `bashy ask`, only when
+the record declares more than read, net, remote or a local write: spend, send,
+or write together with remote, which changes the person's vendor account.
+`--yes` means that person already agreed. Undo an add with
 `bashy commands rm NAME`.
 ~~~
 
@@ -194,10 +195,17 @@ load_record() {
 probe() {
     load_record
     [ -n "$text" ] || die "probe needs a small request after --, for example: -- \"Reply with the count only\""
-    asks=$(printf '%s' "$record" | jq -r '[.effects[]? | select(IN("pure","read","net","remote","write") | not)] | join(", ")')
+    # write alone stays on this machine; write with remote changes the person's
+    # vendor account, so that is theirs to allow.
+    asks=$(printf '%s' "$record" | jq -r '(.effects // []) as $e | [$e[] | select((IN("pure","read","net","remote","write") | not) or (. == "write" and ($e | index("remote") != null)))] | join(", ")')
     if [ -n "$asks" ] && [ "$yes" = 0 ]; then
-        answer=$("$BASHY_BIN" ask --timeout "${VENDOR_FEATURES_ASK_TIMEOUT:-5m}" --secret=false --stdout --name vendor-features-probe --prompt "Run $name once with $tool? It may: $asks. Type yes to allow." 2>/dev/null) || answer=
-        [ "$answer" = yes ] || { echo "$PROG: $name declares $asks and nobody allowed the run; when a person has agreed, add --yes" >&2; exit 3; }
+        # The person sees only this text: who asks, what runs, what it may do
+        # and what it costs.
+        may=$(J_A="$asks" J_T="$tool" jq -rn '{spend:"spend money or credits on your \(env.J_T) account (the price is not known beforehand)",send:"send something in your name",write:"change data in your \(env.J_T) account",destroy:"delete data for good",persist:"leave something running or installed",cred:"read or write credentials",exec:"run other programs"} as $m | env.J_A | split(", ") | map($m[.] // .) | join("; ")')
+        case ", $asks, " in *", spend, "*) cost= ;; *) cost=" It declares no cost beyond your normal $tool use." ;; esac
+        question="${WEAVE_AGENT:-An AI agent} on this computer asks, through bashy $PROG: may it try the new command \"$name\" once with $tool? It may: $may.$cost The request is: \"${text:0:200}\". Type yes to allow it once; anything else refuses."
+        answer=$("$BASHY_BIN" ask --channel "${VENDOR_FEATURES_ASK_CHANNEL:-auto}" --timeout "${VENDOR_FEATURES_ASK_TIMEOUT:-5m}" --secret=false --stdout --name vendor-features-probe --prompt "$question" 2>/dev/null) || answer=
+        [ "$answer" = yes ] || { echo "$PROG: $name declares $asks and nobody allowed the run; when a person has agreed, add --yes. The question was: $question" >&2; exit 3; }
     fi
     yes_args=()
     if printf '%s' "$record" | jq -e '.effects | any(IN("write","destroy","persist","priv","send","spend"))' >/dev/null; then yes_args=(--yes); fi

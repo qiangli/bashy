@@ -69,7 +69,9 @@ func newHost(t *testing.T) *host {
 			t.Fatalf("build bashy: %v\n%s", err, out)
 		}
 	}
-	h.env = append(os.Environ(), "VENDOR_FEATURES_BASHY_BIN="+h.bin, "BASHY_HINTS=off", "BASHY_COMMANDS_PATH=", "FAKE_CALLS="+h.calls)
+	h.env = append(os.Environ(), "VENDOR_FEATURES_BASHY_BIN="+h.bin, "BASHY_HINTS=off", "BASHY_COMMANDS_PATH=", "FAKE_CALLS="+h.calls,
+		// No test opens a dialog on a person's screen or waits for an answer.
+		"VENDOR_FEATURES_ASK_CHANNEL=rendezvous", "VENDOR_FEATURES_ASK_TIMEOUT=1s", "WEAVE_AGENT=test-agent")
 	for _, k := range []string{"HOME", "BIN_CACHE", "FLEET_DIR", "TOOLS_DIR", "MODELS_DIR", "AGENTS_DIR", "SKILLS_DIR", "COMMANDS_DIR"} {
 		h.env = append(h.env, "BASHY_"+k+"="+filepath.Join(dir, strings.ToLower(k)))
 	}
@@ -279,10 +281,19 @@ func TestProbeGuards(t *testing.T) {
 		t.Fatalf("bad record (exit %d):\n%s", code, out)
 	}
 	spend := h.record("fake-spend", "net, spend")
-	// Nobody answers: the ask fails at once instead of waiting for a person.
-	h.env = append(h.env, "VENDOR_FEATURES_ASK_TIMEOUT=1s")
 	if out, code := h.features("probe", spend, "--", "x"); code != 3 || !strings.Contains(out, "--yes") {
 		t.Fatalf("spend without a yes (exit %d):\n%s", code, out)
+	}
+	out, _ := h.features("probe", spend, "--", "make one thing")
+	for _, want := range []string{"test-agent on this computer asks", `"fake-spend"`, "spend money or credits on your fakevendor account", `"make one thing"`, "Type yes"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the question lacks %q:\n%s", want, out)
+		}
+	}
+	// write with remote changes data in the person's vendor account.
+	account := h.record("fake-account", "write, net, remote")
+	if out, code := h.features("probe", account, "--", "x"); code != 3 || !strings.Contains(out, "change data in your fakevendor account") || !strings.Contains(out, "no cost beyond") || h.runs() != 0 {
+		t.Fatalf("write+remote without a yes (exit %d, %d runs):\n%s", code, h.runs(), out)
 	}
 	for _, args := range [][]string{{"--help"}, {"-h"}, {"probe", spend, "--yes", "--help"}, {"add", spend, "-h"}, {"scan", "fakevendor", "--help"}} {
 		if out, code := h.features(args...); code != 0 || !strings.HasPrefix(out, "Usage:") {
@@ -294,6 +305,12 @@ func TestProbeGuards(t *testing.T) {
 	}
 	if out, code := h.features("probe", spend, "--yes", "--", "x"); code != 0 || h.runs() != 1 {
 		t.Fatalf("spend with a yes (exit %d):\n%s", code, out)
+	}
+	if out, code := h.features("probe", account, "--yes", "--", "x"); code != 0 || h.runs() != 2 {
+		t.Fatalf("write+remote with a yes (exit %d):\n%s", code, out)
+	}
+	if out, code := h.features("probe", h.record("fake-local", "write, net"), "--", "x"); code != 0 || h.runs() != 3 {
+		t.Fatalf("a local write alone (exit %d):\n%s", code, out)
 	}
 }
 
