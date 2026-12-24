@@ -908,10 +908,15 @@ func TestGitCachedDiffAndExternalFallback(t *testing.T) {
 		t.Fatalf("applied patch missing from index: err=%v, patch=%s", err, out)
 	}
 
-	// --numstat is supported by host git, while the native engine returns
-	// ErrUnsupported. The fallback must preserve that argv and its output.
-	if _, err := run("diff", "--cached", "--numstat"); err == nil || !strings.Contains(err.Error(), "--external=true") || strings.Contains(err.Error(), "unknown flag") {
-		t.Fatalf("native unsupported flag: %v", err)
+	// --numstat is not served natively; per 7d2ee7f00ab5, gitDiffCmd delegates
+	// unsupported diff flags to host git automatically when available and
+	// refuses naming --external=true only when no host git is on PATH.
+	hostNumstat, err := exec.Command("git", "diff", "--cached", "--numstat").Output()
+	if err != nil {
+		t.Fatalf("host git diff --cached --numstat: %v", err)
+	}
+	if out, err := run("diff", "--cached", "--numstat"); err != nil || out != string(hostNumstat) {
+		t.Fatalf("auto host fallback: err=%v, output=%q; want %q", err, out, string(hostNumstat))
 	}
 	if out, err := run("diff", "--external=true", "--cached", "--numstat"); err != nil || !strings.Contains(out, "a.txt") || strings.Contains(out, "unknown flag") {
 		t.Fatalf("host fallback: err=%v, output=%q", err, out)
@@ -919,6 +924,14 @@ func TestGitCachedDiffAndExternalFallback(t *testing.T) {
 	if out, err := run("--external=true", "diff", "--cached", "--numstat"); err != nil || !strings.Contains(out, "a.txt") {
 		t.Fatalf("host fallback with door flag first: err=%v, output=%q", err, out)
 	}
+	// Without host git on PATH, an unserved flag must refuse loudly (exit 128,
+	// never "unknown flag" or empty success).
+	origPath := os.Getenv("PATH")
+	t.Setenv("PATH", t.TempDir())
+	if out, err := run("diff", "--cached", "--numstat"); err == nil || strings.Contains(err.Error(), "unknown flag") {
+		t.Fatalf("no host git refusal: err=%v, out=%q", err, out)
+	}
+	t.Setenv("PATH", origPath)
 }
 
 func TestGitCheckoutFileMatchesHostGit(t *testing.T) {

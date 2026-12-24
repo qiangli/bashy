@@ -1002,6 +1002,7 @@ split	-h	--help
 split	-l	--lines
 split	-n	--number
 split	-t	--separator
+split	-u	--unbuffered
 sprint accept	-m	--message
 sprint capability verdict	-m	--message
 sprint checkpoint	-m	--message
