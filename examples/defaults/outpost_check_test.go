@@ -254,15 +254,15 @@ func TestOutpostCheckAgentSessionJSON(t *testing.T) {
 	f.env["CLAUDECODE"] = "1"
 	f.env["CLAUDE_CODE_SESSION_ID"] = "session-one"
 
-	// The agent identity contract names this session on stderr once. Both
-	// invocations must return a complete Outpost check JSON document on stdout.
-	const banner = `bashy: this claude session is claude-8e84f3ea — others reach it with ` +
-		"`bashy mb send claude-8e84f3ea \"...\"`; read with `bashy inbox`\n"
-	if _, _, stderr := f.run(); !strings.Contains(stderr, banner) {
-		t.Fatalf("expected identity banner on stderr, got %q", stderr)
-	}
-	if _, _, stderr := f.run(); strings.Contains(stderr, banner) {
-		t.Fatalf("identity banner repeated on stderr: %q", stderr)
+	// Since yoke 30dec6f2 (Sprint #912), environment variables alone cannot
+	// establish an agent speaker or mint an ad-hoc session identity banner.
+	// Both invocations must still return a complete Outpost check JSON document
+	// on stdout with no minted identity banner on stderr.
+	for i := 0; i < 2; i++ {
+		_, _, stderr := f.run()
+		if strings.Contains(stderr, "bashy: this claude session is ") {
+			t.Fatalf("call %d minted identity banner from env vars alone: %q", i+1, stderr)
+		}
 	}
 }
 
