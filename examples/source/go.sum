@@ -1,11 +1,11 @@
 github.com/cpuguy83/go-md2man/v2 v2.0.6/go.mod h1:oOW0eioCTA6cOiMLiUPZOpcVxMig6NIQQ7OS05n1F4g=
 github.com/inconshreveable/mousetrap v1.1.0/go.mod h1:vpF70FUmC8bwa3OWnCshd2FqLfsEA9PFc4w1p2J65bw=
-github.com/qiangli/coreutils v0.0.0-20261217083259-697871a54b90 h1:CJIKx2CnzULWker/eQEdJgmTsqrpWNN2Mz6fKd+S/AU=
-github.com/qiangli/coreutils v0.0.0-20261217083259-697871a54b90/go.mod h1:zClzVe1fDdVhvZl9od7ivhMKiCFI9lVLIJwYTx9GqKY=
-github.com/qiangli/yoke v0.0.0-20261218220453-a50d680b2f68 h1:xUF9jTiY+EgRE28jBuRazhC1J5E/HAX7WTIWAlSLhfE=
-github.com/qiangli/yoke v0.0.0-20261218220453-a50d680b2f68/go.mod h1:dniNOXwKkNcmHy6PcgkfYflBi3veUer3dJTKU3MQGmI=
-github.com/qiangli/yoke/pkg/core v0.0.0-20261218220453-a50d680b2f68 h1:MFGSbVQYBR+aph/rox9WLvd3R4x2TtH3/d/+0uFNPgA=
-github.com/qiangli/yoke/pkg/core v0.0.0-20261218220453-a50d680b2f68/go.mod h1:oJI+PKG+UgBl9ADdUx9+Ky2Ec3M5iVE5CD05+8hM4Gw=
+github.com/qiangli/coreutils v0.0.0-20261224171122-b62ad8c5c204 h1:DgL9MADnLJ010jJ/NQbf+Dn+5Pw5+A8pGw5joaairug=
+github.com/qiangli/coreutils v0.0.0-20261224171122-b62ad8c5c204/go.mod h1:35wyQNx20onSHLUASLk091YgpOy4wRQ3mG/ezFgOpd0=
+github.com/qiangli/yoke v0.0.0-20261224171151-a206c22db710 h1:KCyNwn7jO5dp+Fvdmzc0ihYvSyEX3s8FV7NAM5UtHGA=
+github.com/qiangli/yoke v0.0.0-20261224171151-a206c22db710/go.mod h1:EMrvz2/IZAzlcNmBcawENFNANyyr75d6u9STEb0G/Nk=
+github.com/qiangli/yoke/pkg/core v0.0.0-20261224171151-a206c22db710 h1:NdWwBwWPNzCRWxL9qypRBLqm18VwMvV+N9qbr+7ato4=
+github.com/qiangli/yoke/pkg/core v0.0.0-20261224171151-a206c22db710/go.mod h1:fAskrluCGYVEEFaJeALsSHeNCsHQiS/hwnhiakdOgNI=
 github.com/russross/blackfriday/v2 v2.1.0/go.mod h1:+Rmxgy9KzJVeS9/2gXHxylqXiyQDYRxCVz55jmeOWTM=
 github.com/spf13/cobra v1.10.2 h1:DMTTonx5m65Ic0GOoRY2c16WCbHxOOw6xxezuLaBpcU=
 github.com/spf13/cobra v1.10.2/go.mod h1:7C1pvHqHw5A4vrJfjNwvOdzYu0Gml16OCs2GRiTUUS4=
