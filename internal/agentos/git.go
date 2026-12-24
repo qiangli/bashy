@@ -942,13 +942,23 @@ func gitBranchCmd(external *bool) *cobra.Command {
 func gitCheckoutCmd() *cobra.Command {
 	var create, force, quiet, detach bool
 	cmd := &cobra.Command{
-		Use:   "checkout <branch> | -- <file>",
+		Use:   "checkout <branch> | -b|-B <branch> [<start-point>] | -- <file>",
 		Short: "Switch branches, detach at a revision, or restore a file from the index",
-		Args:  cobra.ExactArgs(1),
+		Long: `Switch branches, detach at a revision, or restore a file from the index.
+
+Local work is kept. A checkout that would overwrite staged, unstaged or
+untracked work is refused and changes nothing.`,
+		Args: func(cmd *cobra.Command, args []string) error {
+			if (create || force) && cmd.ArgsLenAtDash() < 0 {
+				return cobra.RangeArgs(1, 2)(cmd, args)
+			}
+			return cobra.ExactArgs(1)(cmd, args)
+		},
 		Example: `  bashy git checkout -- file.txt     # restore staged content
   bashy git checkout main
   bashy git checkout -b feature-x      # create and switch
   bashy git checkout -B feature-x      # create/reset and switch
+  bashy git checkout -b fix-y main     # create at a start point and switch
   bashy git checkout <commit-sha>      # detached HEAD
   bashy git checkout -q --detach <rev> # detached, no output`,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -977,18 +987,24 @@ func gitCheckoutCmd() *cobra.Command {
 					return fmt.Errorf("checkout: --detach at branch %q is not served by the native checkout (detach at a revision, or use a host git)", args[0])
 				}
 			}
-			result, err := outgit.Checkout(outgit.CheckoutOptions{
-				Branch: args[0],
-				Create: create,
-				Force:  force,
-			})
+			var argv []string
+			if quiet {
+				argv = append(argv, "-q")
+			}
+			if create {
+				argv = append(argv, "-b")
+			} else if force {
+				argv = append(argv, "-B")
+			}
+			argv = append(argv, args...)
+			res, err := outgit.CheckoutArgs(".", argv)
+			if errors.Is(err, outgit.ErrUnsupported) {
+				res, err = gitExecOrExternal(cmd.Context(), ".", append([]string{"checkout"}, argv...), false)
+			}
 			if err != nil {
 				return err
 			}
-			if !quiet {
-				fmt.Fprintln(cmd.OutOrStdout(), result.Message)
-			}
-			return nil
+			return renderGitResult(cmd, res)
 		},
 	}
 	cmd.Flags().BoolVarP(&create, "branch", "b", false, "Create the branch before switching")

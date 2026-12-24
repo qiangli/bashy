@@ -2,6 +2,7 @@ package agentos
 
 import (
 	"bytes"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -721,14 +722,14 @@ func TestGitBootstrapRemoteWorkflow(t *testing.T) {
 	if err != nil {
 		t.Fatalf("checkout detached SHA: %v\n%s", err, out)
 	}
-	if !strings.Contains(out, "detached") {
-		t.Fatalf("checkout SHA should report detached HEAD:\n%s", out)
+	if !strings.Contains(out, "HEAD is now at "+sha[:7]) {
+		t.Fatalf("checkout SHA should report where HEAD is:\n%s", out)
 	}
 	out, err = run(t, clone, "checkout", "-B", "topic-reset")
 	if err != nil {
 		t.Fatalf("checkout -B: %v\n%s", err, out)
 	}
-	if !strings.Contains(out, "Reset branch") {
+	if !strings.Contains(out, "Switched to a new branch 'topic-reset'") {
 		t.Fatalf("checkout -B output:\n%s", out)
 	}
 
@@ -1089,4 +1090,116 @@ func TestGitCommitAmendNoEdit(t *testing.T) {
 			t.Fatalf("%v: message = %q (err=%v), want %q", tc.args, got, err, tc.want)
 		}
 	}
+}
+
+// The front door and the argv engine share one checkout, which keeps local
+// work or refuses and changes nothing (umbrella todo 676ed25e).
+func TestGitCheckoutKeepsLocalWork(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("host git not found")
+	}
+	host := func(t *testing.T, dir string, args ...string) string {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"-c", "user.name=T", "-c", "user.email=t@example.com"}, args...)...)
+		cmd.Dir = dir
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+		return string(out)
+	}
+	put := func(t *testing.T, dir, name, data string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(data), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	state := func(t *testing.T, dir string) string {
+		t.Helper()
+		data, err := os.ReadFile(filepath.Join(dir, "f"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		head, err := os.ReadFile(filepath.Join(dir, ".git", "HEAD"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(head) + host(t, dir, "show-ref", "--head") + host(t, dir, "ls-files", "--stage") + host(t, dir, "status", "--porcelain") + string(data)
+	}
+	for _, tc := range []struct {
+		args string
+		code int // 0: same result as host git; otherwise refused with this code
+	}{
+		{"checkout -b x", 0},
+		{"checkout -B x", 0},
+		{"checkout -B side", 0},
+		{"checkout -b x same", 0},
+		{"checkout -B side same", 0},
+		{"checkout same", 0},
+		{"checkout -q same", 0},
+		{"checkout -b side", 128},
+		{"checkout side", 1},
+		{"checkout side~0", 1},
+		{"checkout -b x side", 1},
+		{"checkout -B x side", 1},
+	} {
+		t.Run(tc.args, func(t *testing.T) {
+			seed := func() string {
+				dir := t.TempDir()
+				host(t, dir, "init", "-q", "-b", "main")
+				put(t, dir, "f", "one\n")
+				host(t, dir, "add", "f")
+				host(t, dir, "commit", "-qm", "c1", "--date", "2026-01-01T00:00:00Z")
+				host(t, dir, "branch", "same")
+				host(t, dir, "checkout", "-q", "-b", "side")
+				put(t, dir, "f", "two\n")
+				host(t, dir, "commit", "-qam", "c2", "--date", "2026-01-01T00:00:00Z")
+				host(t, dir, "checkout", "-q", "main")
+				put(t, dir, "f", "one\nmine\n")
+				host(t, dir, "add", "f")
+				return dir
+			}
+			t.Setenv("GIT_COMMITTER_DATE", "2026-01-01T00:00:00Z")
+			own := seed()
+			want := state(t, own)
+			if tc.code == 0 {
+				ref := seed()
+				host(t, ref, strings.Fields(tc.args)...)
+				want = state(t, ref)
+			}
+			t.Chdir(own)
+			root, out := gitCmd(), &bytes.Buffer{}
+			root.SetOut(out)
+			root.SetErr(out)
+			root.SetArgs(strings.Fields(tc.args))
+			err := root.Execute()
+			var exit *gitExitError
+			switch {
+			case tc.code == 0 && err != nil:
+				t.Fatalf("%v\n%s", err, out)
+			case tc.code != 0 && (!errors.As(err, &exit) || exit.code != tc.code):
+				t.Fatalf("err = %v, want exit %d\n%s", err, tc.code, out)
+			}
+			if got := state(t, own); got != want {
+				t.Errorf("left:\n%s\nwant:\n%s", got, want)
+			}
+		})
+	}
+	t.Run("clone without a checkout", func(t *testing.T) {
+		src, dst := t.TempDir(), filepath.Join(t.TempDir(), "c")
+		host(t, src, "init", "-q", "-b", "main")
+		put(t, src, "f", "one\n")
+		host(t, src, "add", "f")
+		host(t, src, "commit", "-qm", "c1")
+		host(t, src, "clone", "-q", "--no-checkout", src, dst)
+		t.Chdir(dst)
+		root := gitCmd()
+		root.SetArgs([]string{"checkout", "-q", "-b", "x"})
+		if err := root.Execute(); err != nil {
+			t.Fatal(err)
+		}
+		if got := host(t, dst, "status", "--porcelain"); got != "" {
+			t.Errorf("status = %q, want clean", got)
+		}
+	})
 }
