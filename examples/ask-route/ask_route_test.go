@@ -19,6 +19,10 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	// The Go block in ask-route.bsh imports it. go mod tidy reads only .go
+	// files and would drop it from go.mod, and then no verb works.
+	_ "github.com/qiangli/yoke/pkg/decision"
 )
 
 var (
@@ -534,3 +538,26 @@ func TestAnswerFromApprovalRecord(t *testing.T) {
 }
 
 func fileExists(path string) bool { _, err := os.Stat(path); return err == nil }
+
+// Every verb answers --help from the real script, Go block included.
+func TestHelpRuns(t *testing.T) {
+	bin := bashyBin(t)
+	home := t.TempDir()
+	cache, err := exec.Command("go", "env", "GOMODCACHE").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, verb := range []string{"", "answer", "accept-rule"} {
+		args := []string{"--bashsharp", "./ask-route.bsh"}
+		if verb != "" {
+			args = append(args, verb)
+		}
+		cmd := exec.Command(bin, append(args, "--help")...)
+		cmd.Env = append(os.Environ(), "HOME="+home, "BASHY_HOME="+filepath.Join(home, ".bashy"),
+			"GOMODCACHE="+strings.TrimSpace(string(cache)), "BASHY_HINTS=off")
+		out, _ := cmd.CombinedOutput()
+		if !strings.Contains(strings.ToLower(string(out)), "usage") {
+			t.Errorf("ask-route %s --help shows no usage:\n%s", verb, out)
+		}
+	}
+}
