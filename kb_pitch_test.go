@@ -1,10 +1,13 @@
-package vendorgateway
+package bashy
 
 import (
+	"os"
 	"strings"
 	"testing"
 )
 
+// bashy kb rewrites kb/defaults/index.md when a page is added and drops the
+// pitch, so this check runs with the normal tests.
 func TestDefaultKBLeadsWithApprovedPitch(t *testing.T) {
 	const pitch = "**Bashy: your tools, apps and team, the same in every AI assistant.**"
 	for _, path := range []string{
@@ -13,7 +16,11 @@ func TestDefaultKBLeadsWithApprovedPitch(t *testing.T) {
 		"kb/defaults/pages/what-is-dhnt-and-bashy.md",
 	} {
 		t.Run(path, func(t *testing.T) {
-			body := strings.TrimSpace(readRepoFile(t, path))
+			raw, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			body := strings.TrimSpace(string(raw))
 			if strings.HasPrefix(body, "---\n") {
 				parts := strings.SplitN(body, "\n---\n", 2)
 				if len(parts) != 2 {
