@@ -61,8 +61,8 @@ for sib in yoke bash coreutils outpost agent-bench; do
     fail=1
   fi
 done
-if [ ! -f "$root/agent-bench/packs/riverside-bikes/seats.yaml" ]; then
-  echo "FAIL: $root/agent-bench/packs/riverside-bikes/seats.yaml is missing; fix: check out the agent-bench sibling repo" >&2
+if [ ! -d "$root/agent-bench/packs" ] || ! find "$root/agent-bench/packs" -mindepth 2 -maxdepth 2 -name seats.yaml | grep -q .; then
+  echo "FAIL: no agent-bench/packs/<pack>/seats.yaml found under $root; fix: check out the agent-bench sibling repo" >&2
   fail=1
 fi
 for repo in bashy yoke bash coreutils outpost; do
