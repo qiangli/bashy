@@ -13,7 +13,6 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.error import HTTPError, URLError
-from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
 
 APP = "site-shaping"
@@ -388,13 +387,17 @@ def scenario():
     check(evidence["binding"]["candidate"] == rev and evidence["binding"]["principal"] == OWNER and
           any(c["name"] == "checks/build.bsh" and c["status"] == "pass" for c in evidence["checks"]),
           "sealed verifier evidence records the website check on the owner's revision")
-    for tool in ("shape_verify", "shape_preview", "shape_approve"):
+    for tool in ("shape_verify", "shape_approve"):
         member_refused(A, tool, call(A, tool, {"id": cid}))
     member_refused(C, "shape_approve", call(C, "shape_approve", {"id": cid}))
-    preview = shape(C, "preview", {"id": cid})
-    check(preview["candidate"]["rev"] == rev and
-          urlsplit(preview["url"]).path == f"/shape/{APP}/preview/{cid}/",
-          "MCP returned the isolated preview for C's verified candidate")
+    # The site serves itself, so the outpost has no address for a candidate.
+    note = (f"No preview address: app {APP} is not published as the console mount /{APP} with trusted "
+            "identity, so its preview cannot be reached through the outpost; the owner can inspect the "
+            f"publication with `outpost apps list` or `bashy shape status {APP}`")
+    for member in (A, C):
+        preview = shape(member, "preview", {"id": cid})
+        check(preview["candidate"]["rev"] == rev and "url" not in preview and preview["note"] == note,
+              f"preview shows {member} C's verified candidate and says why it has no address")
     check(owner_cli("status", APP)["active"] == base and
           json.loads(get_page(C, "/_shaping/api/version"))["version"] == before,
           "preview left the owner's active and served versions unchanged")

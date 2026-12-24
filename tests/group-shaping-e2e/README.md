@@ -73,7 +73,8 @@ The gate checks their scopes in the panel and exercises the following flow.
   The mounted HTML, panel title and version endpoint follow that revision.
   The owner's history credits C.
 - A files a code wish. The owner's queue contains the request with no work
-  directory. A cannot verify, preview or approve. C cannot approve.
+  directory. A can preview C's candidate, but cannot verify or approve it.
+  C cannot approve.
 - The mount challenges a member outside support, an unrelated account and
   an anonymous caller when they try to shape.
 - The owner tries to approve a second candidate from the old base. The refusal
