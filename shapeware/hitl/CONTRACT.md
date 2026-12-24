@@ -37,7 +37,7 @@ Behavioural specification for the `hitl` surface: how an agent puts a typed "nee
 ## Service rules
 
 - **One queue.** A needs request is an approval: same store, same ids, same first-decider-wins decision, same room timeline events. Raising again with the same key while the first is undecided returns the first (A-08, A-09).
-- **Who may answer.** The human may answer any of their requests. On the board the human is a signed-in owner: not the unauthenticated loopback default, not a paired device, not a cloud caller without a signed owner relationship. An agent may answer only as the active delegate, only a request routed to it and still in its scope (A-17, A-18, A-19, A-31). An agent answers on the person's own words (`--on-instruction`) only when it holds the person's assistant seat, and never a request it raised itself; a request with a non-delegable risk tag stays the person's to allow, while the seated assistant may record the person's deny (A-55 to A-61). Another person may not (A-23). The board answers as the signed-in host owner, never as the unauthenticated loopback default (A-36, A-37, A-38).
+- **Who may answer.** The human may answer any of their requests. On the board the human is a signed-in owner: not the unauthenticated loopback default, not a paired device, not a cloud caller without a signed owner relationship. An agent may answer only as the active delegate, only a request routed to it and still in its scope (A-17, A-18, A-19, A-31). An agent answers on the person's own words (`--on-instruction`) only when it holds the person's assistant seat, and never a request it raised itself; a request with a non-delegable risk tag stays the person's to allow, while the seated assistant may record the person's deny (A-55 to A-61). Another person may not (A-23). From another host the person answers as the seat `person:NAME@HOST`; a person known by email answers only as that whole email, never by its first part, another domain or a seat whose proven account is someone else (A-69). The board answers as the signed-in host owner, never as the unauthenticated loopback default (A-36, A-37, A-38).
 - **On behalf.** A delegate's answer is recorded as made by the delegate on the human's behalf (`decision.by`, `decision.on_behalf_of`, `decision.via` `delegate`) and listed by `approve list --all --on-behalf` (A-19, A-20).
 - **Human only.** Only the human designates, revokes (A-13) or overrides (A-21). An override replaces the standing decision and keeps the one it replaced in `prior_decisions` (A-22, A-28). Revoking takes effect at once: what was delegated escalates to the human and the former delegate is refused (A-31, A-33).
 - **The human is alerted.** Every undecided request in state `open`, `overdue` or `escalated` is listed on the sprint board web UI as Needs you, with its options and recommendation (A-36) and, for its sprint, on `bashy sprint show` (A-39). A delegated request is not.
@@ -612,5 +612,13 @@ Cross-site answer posts cannot decide a request.
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/webconsole TestNeedsCrossSite
 PASS TestNeedsCrossSite
+```
+exit: 0
+
+### A-69
+From another host, a person known by email answers only as that whole email, for allow and deny alike; a plain name keeps its rule.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/ask TestApplyRemoteNeedPersonByEmail
+PASS TestApplyRemoteNeedPersonByEmail
 ```
 exit: 0
