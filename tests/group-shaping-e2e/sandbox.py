@@ -443,7 +443,7 @@ def start_outpost():
 
 
 def main():
-    os.environ.update(PATH="/fixture:/tools:/go/bin:/python/bin:/usr/bin:/bin",
+    os.environ.update(PATH="/fixture:/tools:/go/bin:/python/bin:/usr/bin:/bin:/opt/bashy/bin",
                       BASHY_HOME=str(HOME / ".bashy"), BASHY_HINTS="off",
                       GIT_TERMINAL_PROMPT="0", USER="bashy", LOGNAME="bashy",
                       GOMAXPROCS="4", GOTOOLCHAIN="local", GOPROXY="off", GOWORK="off",
