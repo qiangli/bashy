@@ -1,6 +1,7 @@
 package startergate
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -122,8 +123,18 @@ func (g *gate) visitorSiteSetup(t *testing.T) {
 	// embeds, then go build into bin/), copied to {output}; bin/ stays for
 	// the dag test. The build is a bashy script on purpose: it proves the
 	// verifier runs one.
+	// Pass the prebuilt adapter root/cache and warm tool/npm caches explicitly
+	// because shape verify runs buildScript in a sealed env that strips them;
+	// without them `bashy npm` rebuilds toolchain/npm from seat c's sealed
+	// GOPROXY and cannot locate the cached node runtime or npm cache.
 	harness := filepath.Join(g.bin, executable("bashy"))
-	buildScript := `set -e; BASHY="$0"; export BASHY; "$BASHY" --bashsharp ./` + g.starter.Binary + `.bsh build; cp "bin/` + g.starter.Binary + `" "$1"`
+	var cacheExports string
+	for _, k := range []string{"BASHY_BIN_CACHE", "npm_config_cache"} {
+		if v := os.Getenv(k); v != "" {
+			cacheExports += k + `="` + v + `"; `
+		}
+	}
+	buildScript := `set -e; BASHY="$0"; BASHY_ADAPTERS_ROOT="` + g.bin + `"; BASHY_ADAPTER_CACHE="` + filepath.Join(g.bin, "cache") + `"; ` + cacheExports + `export BASHY BASHY_ADAPTERS_ROOT BASHY_ADAPTER_CACHE BASHY_BIN_CACHE npm_config_cache; "$BASHY" --bashsharp ./` + g.starter.Binary + `.bsh build; cp "bin/` + g.starter.Binary + `" "$1"`
 	// A CLI app that is shaped is an installed command: register the base
 	// build under the app's name, so first activation has a release
 	// executable to retain for undo (the slot store requires one).
@@ -441,8 +452,25 @@ func (g *gate) visitorDelegate(t *testing.T) {
 	if len(linked) != 1 || linked[0].ID == "" || linked[0].Rev == "" || linked[0].Status != shape.Ready {
 		t.Fatalf("expected one ready candidate linked to todo %s, got %d: %+v", g.visitorTodo, len(linked), status.Candidates)
 	}
-	raw := g.must(t, "verify the triaged candidate", capture(g.command(g.ctx, "c", nil,
-		"shape", "--json", "--user", g.owners["c"].Email, "verify", "starter", linked[0].ID), nil))
+	verifyCmd := g.command(g.ctx, "c", nil, "shape", "--json", "--user", g.owners["c"].Email, "verify", "starter", linked[0].ID)
+	var stdout, stderr bytes.Buffer
+	verifyCmd.Stdout = &stdout
+	verifyCmd.Stderr = &stderr
+	verifyErr := verifyCmd.Run()
+	raw := stdout.String()
+	if verifyErr != nil {
+		var ev struct {
+			Verdict *struct {
+				Evidence string `json:"evidence"`
+			} `json:"verdict"`
+		}
+		if json.Unmarshal(stdout.Bytes(), &ev) == nil && ev.Verdict != nil && ev.Verdict.Evidence != "" {
+			if data, err := os.ReadFile(ev.Verdict.Evidence); err == nil {
+				t.Fatalf("verify the triaged candidate: %v\nstderr=%s\nevidence:\n%s", verifyErr, stderr.String(), data)
+			}
+		}
+		t.Fatalf("verify the triaged candidate: %v\nstdout=%s\nstderr=%s", verifyErr, raw, stderr.String())
+	}
 	var verified shape.Candidate
 	if err := json.Unmarshal([]byte(raw), &verified); err != nil || verified.ID != linked[0].ID ||
 		verified.TrackingItem != "todo:"+g.visitorTodo || verified.Status != shape.Verified ||
