@@ -409,6 +409,51 @@ func firstCallLimits(c Config) Limits {
 	return Limits{Bytes: c.Limits.Bytes, Redirects: c.Limits.Redirects, Seconds: max(c.Limits.Seconds, 60)}
 }
 
+// fixError is a failure whose next command is known.
+type fixError struct{ cause, next string }
+
+func (e fixError) Error() string { return e.cause + "; fix: " + e.next }
+
+// toolBuildSeconds is for setting up and compiling a tool, never for an answer.
+const toolBuildSeconds = 600
+
+// prepareToolbox runs toolbox once before its answers are timed: on a fresh
+// install the first run sets it up and compiles it. It returns the names that
+// are attached already, so that an undo never removes a tool of the person.
+func prepareToolbox(call commandDoor, bashy, repeat string) (map[string]bool, error) {
+	note := time.AfterFunc(2*time.Second, func() {
+		fmt.Fprintln(os.Stderr, "apps: building toolbox for its first use on this computer; this can take a few minutes")
+	})
+	defer note.Stop()
+	listed, e := call([]string{bashy, "toolbox", "list", "--json"}, Limits{Bytes: 1 << 20, Seconds: toolBuildSeconds}, true)
+	if e != nil {
+		cause := clipped(e.Error(), 400)
+		if strings.Contains(cause, "timed out") {
+			cause = fmt.Sprintf("it did not finish in %d minutes", toolBuildSeconds/60)
+		}
+		return nil, fixError{"nothing was added, toolbox could not be built: " + cause, "run `bashy toolbox list` to see the whole build output, then `" + repeat + "`"}
+	}
+	names := map[string]bool{}
+	for _, tool := range asList(listed["tools"]) {
+		names[str(asMap(tool)["name"])] = true
+	}
+	return names, nil
+}
+
+// undoStoppedAdd removes what a stopped "toolbox add" may have left and says
+// only what is known: the stopped tool can still finish on its own.
+func undoStoppedAdd(call commandDoor, bashy, command, repeat string, attachedBefore map[string]bool, l Limits) error {
+	const check = "run `bashy toolbox list` to check"
+	if attachedBefore[command] {
+		return fixError{"source timed out; " + command + " was attached before and is left as it was", check + ", then `" + repeat + "`"}
+	}
+	_, e := call([]string{bashy, "toolbox", "rm", command}, l, false)
+	if e != nil && !strings.Contains(e.Error(), "no toolbox attachment named") {
+		return fixError{"source timed out, and it is not certain that nothing was added: removing " + command + " failed: " + clipped(e.Error(), 300), check + "; if it lists " + command + ", run `bashy toolbox rm " + command + "`, then `" + repeat + "`"}
+	}
+	return fixError{"source timed out, nothing was added", check + " and that the app's server answers, then `" + repeat + "`"}
+}
+
 func command(argv []string, l Limits, asJSON bool) (map[string]any, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(l.Seconds*float64(time.Second)))
 	defer cancel()
@@ -3655,6 +3700,13 @@ func act(verb, name, bashy, home string, c Config, starters []Record, day time.T
 			return out, nil
 		}
 	}
+	repeat := "bashy apps add -- " + strconv.Quote(name)
+	var attachedBefore map[string]bool
+	if verb == "add" && v.Route == "mcp" {
+		if attachedBefore, e = prepareToolbox(call, bashy, repeat); e != nil {
+			return out, e
+		}
+	}
 	approvalStart:=time.Now()
 	id, yes, e := requestApproval(home, bashy, verb, name, out.Digest, nil, nil, call, c.Limits)
 	if verb=="build" && actionRecorder!=nil { actionRecorder.add("approval_wait","",approvalStart,e,0,false) }
@@ -3682,8 +3734,17 @@ func act(verb, name, bashy, home string, c Config, starters []Record, day time.T
 		register := []string{bashy, "commands", "add", actionCommandName(name), "--set", "exec.0=" + bashy, "--set", "exec.1=feed", "--set", "exec.2=channel", "--set", "exec.3=list"}
 		if _, e = call(register, c.Limits, false); e != nil { return out, e }
 	}
-	attached, e := call(out.Command, c.Limits, v.Route == "site" || v.Route == "mcp")
+	registerLimits := c.Limits
+	if v.Route == "mcp" {
+		// toolbox stops a silent server itself and undoes its own work; a
+		// shorter limit here would kill it halfway.
+		registerLimits = firstCallLimits(c)
+	}
+	attached, e := call(out.Command, registerLimits, v.Route == "site" || v.Route == "mcp")
 	if e != nil {
+		if v.Route == "mcp" && reason(e) == "source timed out" {
+			return out, undoStoppedAdd(call, bashy, actionCommandName(name), repeat, attachedBefore, registerLimits)
+		}
 		if v.Route == "channel" { _, _ = call([]string{bashy, "commands", "rm", actionCommandName(name)}, c.Limits, false) }
 		return out, e
 	}
@@ -4186,6 +4247,10 @@ func main() {
 				out := actionResult()
 				out.Status = "error"
 				out.Reason = reason(e)
+				var fix fixError
+				if errors.As(e, &fix) {
+					out.Reason, out.NextAction = fix.cause, fix.next
+				}
 				fmt.Println(quote(out))
 				os.Exit(1)
 			}

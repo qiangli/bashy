@@ -728,6 +728,146 @@ func TestActionsApprovalDigestAndSiteRoute(t *testing.T) {
 		t.Fatalf("remove idempotence: %s %v", quote(againRemove), e)
 	}
 }
+
+// coldToolbox is a toolbox that is not built yet: its first run needs build
+// seconds, and a call with less time is stopped before it answers.
+type coldToolbox struct {
+	actionFake
+	build    float64
+	built    bool
+	buildErr error
+	hang     bool // the source behind "toolbox add" never answers
+	attached []any
+	rmErr    error
+}
+
+func (f *coldToolbox) call(a []string, l Limits, asJSON bool) (map[string]any, error) {
+	if len(a) > 2 && a[1] == "toolbox" {
+		timedOut := errors.New("door toolbox timed out (bashy toolbox): source timed out")
+		if !f.built {
+			if f.buildErr != nil {
+				f.calls = append(f.calls, append([]string{}, a...))
+				return nil, f.buildErr
+			}
+			if l.Seconds < f.build {
+				f.calls = append(f.calls, append([]string{}, a...))
+				return nil, timedOut
+			}
+			f.built = true
+		}
+		if a[2] == "list" {
+			f.calls = append(f.calls, append([]string{}, a...))
+			return map[string]any{"tools": f.attached}, nil
+		}
+		if a[2] == "add" && f.hang {
+			f.calls = append(f.calls, append([]string{}, a...))
+			return nil, timedOut
+		}
+		if a[2] == "rm" && f.rmErr != nil {
+			f.calls = append(f.calls, append([]string{}, a...))
+			return nil, f.rmErr
+		}
+	}
+	return f.actionFake.call(a, l, asJSON)
+}
+
+func TestAddBuildsAColdToolboxBeforeTheTimedCalls(t *testing.T) {
+	c, _ := fixture(t)
+	p := "aspen.example"
+	r := record("Aspen", cal, &p, today, 30, []Fact{
+		fact("publisher", p, cal, today),
+		fact("route", map[string]any{"kind": "mcp", "address": cal + "server", "commit": strings.Repeat("a", 40), "sha256": strings.Repeat("b", 64), "access": "open"}, cal, today),
+		fact("terms", map[string]any{"route": "mcp", "allows": true}, cal, today),
+	})
+	command := actionCommandName("Aspen")
+	add := func(f *coldToolbox) (string, ActionResult, error) {
+		h := filepath.Join(t.TempDir(), "apps")
+		if e := saveCache(filepath.Join(h, "catalog"), []Record{r}); e != nil {
+			t.Fatal(e)
+		}
+		doors := Doors{f.call, f.fetch}
+		out, e := act("add", "Aspen", "bashy", h, c, nil, today, false, doors)
+		if e != nil {
+			return h, out, e
+		}
+		if out.Status != "gated" {
+			t.Fatalf("first add: %s", quote(out))
+		}
+		f.approved = true
+		out, e = act("add", "Aspen", "bashy", h, c, nil, today, false, doors)
+		return h, out, e
+	}
+	absent := func(h string) {
+		t.Helper()
+		if _, e := readConnected(h, "Aspen"); e == nil {
+			t.Fatal("a failed add left the app connected")
+		}
+	}
+
+	t.Run("slow build", func(t *testing.T) {
+		_, out, e := add(&coldToolbox{build: 200})
+		if e != nil || out.Status != "attached" {
+			t.Fatalf("add with a cold toolbox: %s %v", quote(out), e)
+		}
+	})
+	t.Run("failed build", func(t *testing.T) {
+		f := &coldToolbox{buildErr: errors.New("door toolbox exited with status 1: no space left on device")}
+		h, _, e := add(f)
+		var fix fixError
+		if !errors.As(e, &fix) || !strings.Contains(fix.cause, "no space left on device") || !strings.Contains(fix.next, "bashy toolbox list") || !strings.Contains(fix.next, `bashy apps add -- "Aspen"`) {
+			t.Fatalf("a failed build must name its cause and the next command: %v", e)
+		}
+		if f.requested || f.saw("toolbox", "add") {
+			t.Fatalf("add went on after a failed build: %v", f.calls)
+		}
+		absent(h)
+	})
+	t.Run("build never ends", func(t *testing.T) {
+		h, _, e := add(&coldToolbox{build: 1e9})
+		if e == nil || strings.Contains(e.Error(), "source timed out") || !strings.Contains(e.Error(), "did not finish") {
+			t.Fatalf("a stopped build is not a slow source: %v", e)
+		}
+		absent(h)
+	})
+	t.Run("hanging source", func(t *testing.T) {
+		f := &coldToolbox{build: 200, hang: true}
+		h, _, e := add(f)
+		if e == nil || !strings.Contains(e.Error(), "source timed out") {
+			t.Fatalf("a hanging source must time out: %v", e)
+		}
+		if !strings.Contains(e.Error(), "nothing was added") || !strings.Contains(e.Error(), "bashy toolbox list") {
+			t.Fatalf("an undone add says so and how to check: %v", e)
+		}
+		if !f.saw("toolbox", "rm", command) {
+			t.Fatalf("a stopped registration was not undone: %v", f.calls)
+		}
+		absent(h)
+	})
+	t.Run("name taken before", func(t *testing.T) {
+		f := &coldToolbox{hang: true, attached: []any{map[string]any{"name": command}}}
+		_, _, e := add(f)
+		if e == nil || f.saw("toolbox", "rm", command) {
+			t.Fatalf("add removed a tool it did not attach: %v %v", e, f.calls)
+		}
+		if strings.Contains(e.Error(), "nothing was added") || strings.Contains(e.Error(), "toolbox rm") {
+			t.Fatalf("add claims too much or offers to remove the person's tool: %v", e)
+		}
+	})
+	t.Run("nothing to undo", func(t *testing.T) {
+		f := &coldToolbox{hang: true, rmErr: errors.New("door toolbox exited with status 1: no toolbox attachment named " + command)}
+		if _, _, e := add(f); e == nil || !strings.Contains(e.Error(), "nothing was added") {
+			t.Fatalf("nothing was attached: %v", e)
+		}
+	})
+	t.Run("undo fails", func(t *testing.T) {
+		f := &coldToolbox{hang: true, rmErr: errors.New("door toolbox exited with status 1: registry is locked")}
+		h, _, e := add(f)
+		if e == nil || strings.Contains(e.Error(), "source timed out, nothing was added") || !strings.Contains(e.Error(), "registry is locked") || !strings.Contains(e.Error(), "bashy toolbox rm "+command) {
+			t.Fatalf("a failed undo must say what is unsure and how to remove it: %v", e)
+		}
+		absent(h)
+	})
+}
 func TestSiteChangesAfterApprovalAreRolledBack(t *testing.T) {
 	c, _ := fixture(t)
 	h := filepath.Join(t.TempDir(), "apps")
