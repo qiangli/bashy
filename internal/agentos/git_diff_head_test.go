@@ -53,25 +53,22 @@ func TestGitDiffRevisionForms(t *testing.T) {
 	host("add", ".")
 	host("commit", "-q", "-m", "base")
 
-	// Forms that must NOT return a wrong empty/truncated diff:
-	// either match host git or fail loudly (never silently empty with nil err).
-	checkRefusedOrHost := func(name string, args ...string) {
+	// With host git installed, every form must match host git output & exit code
+	// (no refusal allowed).
+	checkMatchesHost := func(name string, args ...string) {
 		t.Helper()
 		want := host(args...)
 		got, err := run(args...)
 		if err != nil {
-			if !strings.Contains(err.Error(), "not served") && !strings.Contains(err.Error(), "--external") {
-				t.Errorf("%s: unexpected error wording: %v", name, err)
-			}
-			return // loud refusal is safe
+			t.Fatalf("%s: unexpected error with host git installed: %v", name, err)
 		}
 		if got != want {
-			t.Errorf("%s: silent wrong output!\n got:\n%q\nwant:\n%q", name, got, want)
+			t.Fatalf("%s:\n got:\n%q\nwant:\n%q", name, got, want)
 		}
 	}
 
-	// Clean tree: diff HEAD either matches host git (empty) or refuses loudly.
-	checkRefusedOrHost("clean diff HEAD", "diff", "HEAD")
+	// Clean tree: diff HEAD matches host git (empty).
+	checkMatchesHost("clean diff HEAD", "diff", "HEAD")
 
 	// Build diverged branches main and side for A..B and A...B.
 	host("checkout", "-q", "-b", "side")
@@ -96,22 +93,29 @@ func TestGitDiffRevisionForms(t *testing.T) {
 	}
 
 	// A...B diverged.
-	checkRefusedOrHost("A...B diverged", "diff", "main...side")
+	checkMatchesHost("A...B diverged", "diff", "main...side")
 
 	// Switch to side with dirty tracked change.
 	host("checkout", "-q", "side")
 	write("a.txt", "unstaged-a\n")
 
 	// HEAD unstaged.
-	checkRefusedOrHost("HEAD unstaged", "diff", "HEAD")
+	checkMatchesHost("HEAD unstaged", "diff", "HEAD")
 
-	// HEAD + path.
-	checkRefusedOrHost("HEAD + path", "diff", "HEAD", "a.txt")
+	// HEAD + path (with and without --).
+	checkMatchesHost("HEAD + path", "diff", "HEAD", "a.txt")
+	checkMatchesHost("HEAD -- path", "diff", "HEAD", "--", "a.txt")
 
 	// Other branch + dirty tree.
-	checkRefusedOrHost("other branch + dirty tree", "diff", "main")
+	checkMatchesHost("other branch + dirty tree", "diff", "main")
 
 	// HEAD staged.
 	host("add", "a.txt")
-	checkRefusedOrHost("HEAD staged", "diff", "HEAD")
+	checkMatchesHost("HEAD staged", "diff", "HEAD")
+
+	// Without host git on PATH, an unserved form must refuse loudly (never empty).
+	t.Setenv("PATH", t.TempDir())
+	if out, err := run("diff", "HEAD"); err == nil {
+		t.Fatalf("diff HEAD with no host git succeeded silently: %q", out)
+	}
 }

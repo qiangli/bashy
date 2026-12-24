@@ -1022,7 +1022,7 @@ func gitDiffCmd(external *bool) *cobra.Command {
 					return cmd.Help()
 				}
 				if strings.HasPrefix(arg, "-") {
-					res, err := gitExecOrExternal(cmd.Context(), ".", append([]string{"diff"}, args...), *external)
+					res, err := gitExecOrExternal(cmd.Context(), ".", append([]string{"diff"}, args...), true)
 					if err != nil {
 						return err
 					}
@@ -1060,7 +1060,7 @@ func gitDiffCmd(external *bool) *cobra.Command {
 					fmt.Fprint(cmd.OutOrStdout(), patch)
 					return nil
 				}
-				res, err := gitExecOrExternal(cmd.Context(), ".", append([]string{"diff"}, args...), *external)
+				res, err := gitExecOrExternal(cmd.Context(), ".", append([]string{"diff"}, args...), true)
 				if err != nil {
 					return err
 				}
