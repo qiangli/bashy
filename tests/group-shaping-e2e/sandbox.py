@@ -236,6 +236,16 @@ def ledger_leg(cid, rev):
           and wish["expect"] == X_EXPECT and wish["standing"] == "active",
           "the ledger records X's wish for C with its why, expect and active standing")
 
+    # Unattended shaping is opt-in on every host: before the owner turns it on,
+    # an incident is recorded and nothing else happens.
+    events = (HOME / "stub-events").read_text()
+    refused = owner_cli("incident", APP, "Script error before the opt-in", "--kind", "script",
+                        "--path", "/early", "--agent", REPAIR_AGENT)
+    check(refused["state"] == "failed" and owner_cli("status", APP)["active"] == rev
+          and (HOME / "stub-events").read_text() == events,
+          "without the owner's opt-in no repair runs and nothing activates by itself")
+    subprocess.run(["bashy", "shape", "auto", "on"], check=True, timeout=30,
+                   env=dict(os.environ, BASHY_PRINCIPAL=OWNER))
     # Unattended repair ships as a patch release of a named base release.
     owner_cli("release", APP, rev)
     incident = owner_cli("incident", APP, "Script error on the support page", "--kind", "script",
@@ -432,8 +442,11 @@ def scenario():
           "only the two candidate wishes invoked the stub")
 
     result = call(OWNER, "shape_approve", {"id": other["id"]})
-    check(result.get("isError") and f"active revision changed (base {base}, active {rev})"
-          in result["content"][0]["text"], "stale approval refused with both base and active revisions")
+    # Approval redoes the wish on the live version. This edit no longer fits there.
+    refusal = result["content"][0]["text"]
+    check(result.get("isError") and f"another change went live after this candidate was made (base {base}, live {rev})"
+          in refusal and f"bashy shape wish '{APP}'" in refusal and refusal.endswith("redo failed: exit status 1"),
+          "stale approval refused with both revisions and the command that repeats the wish")
     check(owner_cli("status", APP)["active"] == rev, "stale approval left C's revision active")
     repaired = ledger_leg(cid, rev)
     member_pull_push(repaired, "Approved support greeting (repaired)")

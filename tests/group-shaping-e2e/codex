@@ -29,6 +29,12 @@ if [ -d "$relay" ] && [ -n "$request" ]; then
     *"Draft the alternate greeting"*) event=alternate ;;
     *) echo "unexpected relayed request: $request" >&2; exit 2 ;;
   esac
+  # Approving the stale draft repeats its wish. As with the fixed edit, the
+  # title it names is gone by then; the real agent makes each edit once.
+  if grep -qx "$event" "$HOME/stub-events" 2>/dev/null; then
+    echo "the title this request names is no longer there" >&2
+    exit 1
+  fi
   umask 0
   printf '%s\0' "$@" > "$relay/$event.args"
   tar -cf "$relay/$event.part" . && mv "$relay/$event.part" "$relay/$event.in"
