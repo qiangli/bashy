@@ -317,6 +317,24 @@ moves a checkout it created to the running release at install and on first
 adapter use (`bashy self refresh-src`); one with uncommitted changes is left
 alone and the reason is printed (covered by `internal/agentos/src_refresh_test.go`).
 
+## Example modules (release gate)
+
+Every example is its own Go module, so the root `go test ./...` never enters
+one. Each release candidate must pass them all, on a gate host with Go:
+
+```sh
+bashy dag test-examples   # EXAMPLES=desk/form for one, EXAMPLES_JOBS for how many at once
+```
+
+Run it on a pushed commit: the shaping tests fetch the source of the commit
+they test, and an unpushed one is red with "adapter ... cannot be built".
+It blocks the release on failure and names the red modules at the end. The
+normal `bashy dag test` also checks that an example which pins the digest of
+its own source still matches it (`TestExampleSourceDigestsMatch`); the failure
+prints the command that renews the pin. Why: the form example refused every
+user from a version bump until its pin was renewed, and no gate ran its tests
+(story `d6ac00152047`).
+
 ## Shaping lifecycle smoke (release gate)
 
 Every release candidate must pass the model-free Hello World shaping smoke

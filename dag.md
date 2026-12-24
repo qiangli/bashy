@@ -127,10 +127,12 @@ $go_cmd test -timeout 30m ./...
 ```
 
 ### test-examples
-Run the tests of every example module. Each one is its own Go module, so
+Release gate (docs/release-runbook.md). Run the tests of every example module.
+Each one is its own Go module, so
 `go test ./...` at the root never enters it. A red module is named at the end.
 Set `EXAMPLES=desk/form` (or a list) to run some of them, `EXAMPLES_JOBS` for
-how many run at once (default 4).
+how many run at once (default 4). Run it on a pushed commit: the shaping tests
+build adapters from the source of this very commit, fetched from the remote.
 Effects: cred, destroy, exec, net, read, write
 
 ```bash
