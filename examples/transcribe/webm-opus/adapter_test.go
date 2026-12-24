@@ -486,7 +486,8 @@ func TestFixtureDigests(t *testing.T) {
 	var m struct {
 		Files map[string]string `json:"files"`
 	}
-	if e = json.Unmarshal(data, &m); e != nil || len(m.Files) != 4 {
+	// manifest.json carries 5 fixtures (cf2f8186 added speech-long.webm).
+	if e = json.Unmarshal(data, &m); e != nil || len(m.Files) != 5 {
 		t.Fatal("fixture manifest", e)
 	}
 	for name, want := range m.Files {
