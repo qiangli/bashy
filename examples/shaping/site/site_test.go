@@ -197,7 +197,7 @@ func TestInitWritesRepoModuleSkillAndPreservesExistingFiles(t *testing.T) {
 	}
 
 	for _, rel := range []string{
-		"go.mod", "render.go", "server.go", "check.go", "site_test.go",
+		"go.mod", "render.go", "server.go", "botauth.go", "check.go", "site_test.go",
 		"standalone_deps_test.go", "cmd/server/main.go", "shaped.json",
 		"contract.bsh", "site.json",
 		"content/home.md", "content/about.md",

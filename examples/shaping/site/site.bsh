@@ -351,11 +351,16 @@ cmd_init() {
         } >"$dir/go.mod"
     fi
 
-    for f in render.go server.go check.go site_test.go standalone_deps_test.go shaped.json contract.bsh AGENTS.md CLAUDE.md; do
+    # Every file of the template, never a list: a list forgot botauth.go and
+    # no new site compiled. go.mod and site.json are written for this site.
+    local p f
+    for p in "$t"/*; do
+        f=${p##*/}
+        [ -f "$p" ] && [ "$f" != go.mod ] && [ "$f" != site.json ] || continue
         if [ -e "$dir/$f" ]; then
             [ "$JSON_OUT" = 1 ] || echo "keep: $f (exists)"
         else
-            cp "$t/$f" "$dir/$f"
+            cp "$p" "$dir/$f"
         fi
     done
 
