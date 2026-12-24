@@ -1,0 +1,14 @@
+# auto mode keeps agy's own sandbox: it writes in its run folder and
+# asks, so in print mode refuses, before anything outside it.
+# spend: with "Use AI Credits" on in agy, a run past the plan's quota takes
+# credits. Nothing here turns that setting on or off.
+name: agy-image
+kind: command
+synopsis: Create an image with Antigravity (agy) and report the saved file.
+tool: agy
+exec: [agy, --new-project, --add-dir, "{workspace}", --mode, auto, --output-format, stream-json, --print-timeout, 4m, -p, "Create one image for the request below with your image generation tool. Then copy the finished file into {workspace} as image.png, image.jpg or image.webp, whichever matches its real format, and report that path. Never draw it with code. If image generation is unavailable, out of quota or asks for credits or a purchase, stop and say IMAGE UNAVAILABLE and why; accept nothing. Request: {args}"]
+output: "file:image.*"
+timeout: 5m
+provides: [image.generate]
+route: vendor
+effects: [read, write, net, spend]
