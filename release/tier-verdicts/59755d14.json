@@ -1,0 +1,37 @@
+{
+  "schema": "dhnt.tier-smoke/v1",
+  "commit": "59755d146dc6d0171bb965c79eef80b2fdfc13f8",
+  "umbrella": "ec2b2605674a38fe146665d09dc18f3e25b61469",
+  "verdict": "PASS",
+  "scope": "native",
+  "reason": "The required native release checks passed with the substitutions and exclusions below. All 34 public v1.0.0-rc.60-dev files downloaded again matched the sealed sizes and SHA-256 digests. The embedded build information of 41 executable copies was checked. Linux and macOS passed installer, version, runtime, source checkout, dag qa, upgrade from rc.59, native tiers 1 and 2, and first use of toolbox with a local MCP fixture.",
+  "qa_substitution": {
+    "linux": "The unmodified lane passed through upgrade. Its scratch image used the dynamically linked CLI and could not start. The same offline and bridge probes passed on the published static scratch binary. Tier 3 passed engine, run, units and residue. The denial probe was incomplete in an unpaired home.",
+    "darwin": "The candidate lane passed on repeat after clearing disk space. The first run failed while checking out rc.59. The successful run printed a cleanup warning. Tier 1 and 2 passed after disk space was restored. Tier 3 passed engine, run, units and residue. The denial check was incomplete in the isolated home.",
+    "windows": "The original lane passed a Unix-style drive path to PowerShell. The repeat used native paths and an isolated profile. Tiers 1 and 2 passed. The paired installer upgrade and rollback were exercised separately on the sealed build. The first isolated attempt stopped during defaults under concurrent load. The start time was not recorded precisely enough to prove a timeout. A quiet repeat in a shorter fresh profile installed the published pair, with 63 seconds for source checkout and 38 seconds for defaults. All 77 commands registered. Today app setup still reported the known error. The original scratch profile was removed by the harness. The printed two-command recovery completed in 59 seconds in the repeat profile and registered all 77 commands again. Tier 3 passed engine, run, units and residue. The denial check was incomplete."
+  },
+  "checks": {
+    "linux": "All 20 browser extension tests passed. With a new home and no Go on PATH, first use took 248 seconds. The next calls took 0.28 and 0.47 seconds. The installed Today page showed all three links and the sprint count after the cold builds finished. The disposable service group needed a higher task limit. The Steward page and status API both answered. On public commit 59755d14, all 18 expected apps cases passed as an ordinary user, with zero skips or failures. This includes all six approval cases.",
+    "darwin": "Browser status took 55 seconds and then 0.12 seconds twice. Both CLI cases passed by name after a temporary profile cleanup race. Today and the Steward window opened on an installation outside the temporary folder. After upgrading, bashy bashy-defaults apply refreshed an unchanged Today and preserved the active customized revision, heading and link. The installer left the old page unchanged until the explicit refresh (eeb86b95). The served custom view kept its chosen heading and link.",
+    "windows": "First browser status took 800.76 seconds including a cold build. Calls two and three took 1.95 and 1.59 seconds. TestBrowserE2EProbeOneShotCLIKeepsTab passed. TestExtensionE2EInstalledCLI timed out starting Chrome and passed on repeat in the same home. The tray menu was tested without a desktop. TestIconColors was skipped. The first toolbox listing and adding the MCP fixture after approval passed. The Steward page and status check passed on the sealed build. The executable checksum, paired versions, arithmetic, source fetch and exact source revision passed. The published candidate passed dag qa."
+  },
+  "known_preexisting": [
+    "The Linux scratch image step needs the static binary (b354db2c).",
+    "Windows PowerShell needs drive-letter installer paths (b0da2164). Fresh Windows Today setup is affected by d089335d.",
+    "The release does not correct the background shell and detached output issues tracked in 775b75d1 and ad86de4b."
+  ],
+  "test_exceptions": [
+    "TestLiveSoloNavigateBodyTextInCSS passed with visit recording explicitly enabled. The unmodified fixture also failed on the earlier build.",
+    "TestStewardDigestPostsOnceToPrivateChat passed with a localhost test request in the read helper. The original fixture used the default test host.",
+    "The macOS example gate reported both modules green. All six desk cases passed separately. On a separate by-name apps run, 12 passed and six failed at the expected human approval refusal. The six were assessed on Linux under the agreed plan. They were TestRealCLIAddNoExternalGit, TestRealMCPFixtureToolboxDoor, TestRealSiteFixtureAllowPrivateBothWays, TestRealAppsShapeWithPreferredFakeWorker, TestRealChannelAddPreflightBeforeApproval, TestRealColdRemoveLeavesNothing."
+  ],
+  "not_run": [
+    "Owner data relay end to end. Coverage was limited to the unit test and the shared request check.",
+    "Tier 3 denial with an owner credential on Linux, macOS or Windows.",
+    "Physical desktop tray inspection on Windows",
+    "Live agent KI-1 on the Linux lane. The standard fixture was used.",
+    "Approval completion in those six macOS cases. The agent was refused and no identity override was used.",
+    "Windows in-place and detached upgrade subcases in the published QA script (b0da2164)."
+  ],
+  "evidence": "Sprint 973, 2026-12-24. GitHub release.yml run 51679852455. Sealed Bash gate 86/86 in each mode, human approval judge 69/69, locked distribution and receipt verified. Native QA logs retained by the release manager."
+}
