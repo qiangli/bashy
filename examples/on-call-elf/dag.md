@@ -70,19 +70,40 @@ else
 fi
 ELF_HOME="${ELF_HOME:-$HOME/.cache/bashy/on-call-elf}"
 ELF_HOME="${ELF_HOME/\$HOME/$HOME}"
+starter=""
+if [ -f examples/dag/openshell/dag.md ]; then
+  starter=examples/dag/openshell/dag.md
+elif [ -f ../dag/openshell/dag.md ]; then
+  starter=../dag/openshell/dag.md
+fi
+pinned_rev=""
+if [ -n "$starter" ]; then
+  pinned_rev=$(sed -n 's|^# .*[(]https://github.com/[A-Za-z0-9_./-]*/tree/\([0-9a-f]\{40\}\)[)]$|\1|p' "$starter")
+fi
 need_openshell_build=0
-prebuilt_state="present, not verified"
+prebuilt_reason=""
 for bin in openshell openshell-gateway openshell-driver-podman openshell-sandbox openshell-supervisor; do
   if [ ! -x "$ELF_HOME/bin/$bin" ]; then
     need_openshell_build=1
+    prebuilt_reason="missing $bin"
+    break
   fi
 done
-if [ "$need_openshell_build" -eq 0 ] && [ -f "$ELF_HOME/bin/SHA256SUMS" ]; then
-  if (cd "$ELF_HOME/bin" && sha256sum -c --status SHA256SUMS 2>/dev/null); then
-    prebuilt_state="verified"
-  else
-    echo "WARN: $ELF_HOME/bin/SHA256SUMS check failed; rebuild tools (cargo, protoc) required" >&2
+if [ "$need_openshell_build" -eq 0 ] && { [ ! -f "$ELF_HOME/bin/OPENSHELL_REV" ] || [ ! -f "$ELF_HOME/bin/SHA256SUMS" ]; }; then
+  need_openshell_build=1
+  prebuilt_reason="no manifest (OPENSHELL_REV/SHA256SUMS)"
+fi
+if [ "$need_openshell_build" -eq 0 ] && [ -n "$pinned_rev" ]; then
+  have_rev=$(cat "$ELF_HOME/bin/OPENSHELL_REV" 2>/dev/null || true)
+  if [ "$have_rev" != "$pinned_rev" ]; then
     need_openshell_build=1
+    prebuilt_reason="revision mismatch (have ${have_rev:-none}, want $pinned_rev)"
+  fi
+fi
+if [ "$need_openshell_build" -eq 0 ]; then
+  if ! (cd "$ELF_HOME/bin" && sha256sum -c --status SHA256SUMS 2>/dev/null); then
+    need_openshell_build=1
+    prebuilt_reason="SHA256SUMS check failed"
   fi
 fi
 for tool in go git; do
@@ -95,11 +116,11 @@ for tool in go git; do
 done
 for tool in cargo protoc; do
   if [ "$need_openshell_build" -eq 0 ]; then
-    echo "ok: $tool not required (all 5 prebuilt OpenShell binaries $prebuilt_state in $ELF_HOME/bin)"
+    echo "ok: $tool not required (all 5 prebuilt OpenShell binaries match ${pinned_rev:-pinned} and SHA256SUMS in $ELF_HOME/bin)"
   elif command -v "$tool" >/dev/null 2>&1; then
-    echo "ok: $tool is on PATH"
+    echo "ok: $tool is on PATH (needed to build OpenShell: $prebuilt_reason)"
   else
-    echo "FAIL: $tool is not on PATH; fix: install it and put it on PATH, then check with: command -v $tool" >&2
+    echo "FAIL: $tool is not on PATH (needed to build OpenShell: $prebuilt_reason); fix: install it and put it on PATH, then check with: command -v $tool" >&2
     fail=1
   fi
 done
@@ -171,6 +192,31 @@ BASHY="${BASHY:-bashy}"
 ELF_HOME="${ELF_HOME:-$HOME/.cache/bashy/on-call-elf}"
 ELF_HOME="${ELF_HOME/\$HOME/$HOME}"
 src="$ELF_HOME/src/openshell"
+starter=""
+if [ -f examples/dag/openshell/dag.md ]; then
+  starter=examples/dag/openshell/dag.md
+elif [ -f ../dag/openshell/dag.md ]; then
+  starter=../dag/openshell/dag.md
+fi
+pinned_rev=""
+if [ -n "$starter" ]; then
+  pinned_rev=$(sed -n 's|^# .*[(]https://github.com/[A-Za-z0-9_./-]*/tree/\([0-9a-f]\{40\}\)[)]$|\1|p' "$starter")
+fi
+reuse_ok=1
+for bin in openshell openshell-gateway openshell-driver-podman openshell-sandbox openshell-supervisor; do
+  [ -x "$ELF_HOME/bin/$bin" ] || reuse_ok=0
+done
+[ "$reuse_ok" -eq 1 ] && [ -f "$ELF_HOME/bin/OPENSHELL_REV" ] && [ -f "$ELF_HOME/bin/SHA256SUMS" ] || reuse_ok=0
+if [ "$reuse_ok" -eq 1 ] && [ -n "$pinned_rev" ] && [ "$(cat "$ELF_HOME/bin/OPENSHELL_REV" 2>/dev/null || true)" != "$pinned_rev" ]; then
+  reuse_ok=0
+fi
+if [ "$reuse_ok" -eq 1 ] && ! (cd "$ELF_HOME/bin" && sha256sum -c --status SHA256SUMS 2>/dev/null); then
+  reuse_ok=0
+fi
+if [ "$reuse_ok" -eq 1 ]; then
+  echo "openshell: reusing verified prebuilt binaries for ${pinned_rev:-pinned} in $ELF_HOME/bin"
+  exit 0
+fi
 if [ ! -d "$src" ]; then
   echo "FAIL: $src is missing; fix: create it first: bashy dag -f examples/on-call-elf/dag.md openshell-src" >&2
   exit 1
@@ -188,7 +234,10 @@ for bin in openshell openshell-gateway openshell-driver-podman openshell-sandbox
   cp "$built" "$ELF_HOME/bin/$bin.new" && mv -f "$ELF_HOME/bin/$bin.new" "$ELF_HOME/bin/$bin" || { echo "FAIL: cannot install $bin into $ELF_HOME/bin; fix: check the directory is writable: ls -ld \"$ELF_HOME/bin\"" >&2; exit 1; }
 done
 (cd "$ELF_HOME/bin" && sha256sum openshell openshell-gateway openshell-driver-podman openshell-sandbox openshell-supervisor > SHA256SUMS.new && mv -f SHA256SUMS.new SHA256SUMS) || { echo "FAIL: cannot write $ELF_HOME/bin/SHA256SUMS; fix: check the directory is writable: ls -ld \"$ELF_HOME/bin\"" >&2; exit 1; }
-echo "openshell: copied openshell, openshell-gateway, openshell-driver-podman, openshell-sandbox and openshell-supervisor into $ELF_HOME/bin and wrote SHA256SUMS"
+if [ -n "$pinned_rev" ]; then
+  printf '%s\n' "$pinned_rev" > "$ELF_HOME/bin/OPENSHELL_REV.new" && mv -f "$ELF_HOME/bin/OPENSHELL_REV.new" "$ELF_HOME/bin/OPENSHELL_REV" || { echo "FAIL: cannot write $ELF_HOME/bin/OPENSHELL_REV" >&2; exit 1; }
+fi
+echo "openshell: copied openshell, openshell-gateway, openshell-driver-podman, openshell-sandbox and openshell-supervisor into $ELF_HOME/bin and wrote SHA256SUMS and OPENSHELL_REV"
 ```
 
 ### site
