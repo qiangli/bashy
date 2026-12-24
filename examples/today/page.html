@@ -5,23 +5,64 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Today</title>
 <style>
-body{font:15px/1.45 system-ui,sans-serif;margin:0;padding:20px;color:#1f2328;background:#f6f7f9}
-h1{font-size:22px;margin:0 0 14px}
-.grid{display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(260px,1fr))}
-section{background:#fff;border:1px solid #e3e5e8;border-radius:10px;padding:12px 14px}
-h2{font-size:13px;text-transform:uppercase;letter-spacing:.04em;color:#59636e;margin:0 0 8px}
-.item{padding:6px 0;border-top:1px solid #eef0f2}.item:first-of-type{border-top:0}
-.title{font-weight:600}.summary{color:#454c54;font-size:14px}
-code{font:12.5px ui-monospace,monospace;background:#f1f3f5;border-radius:4px;padding:1px 5px}
-.note{color:#59636e;font-size:13px;margin:12px 0 0}
+:root {
+  color-scheme: light dark;
+  --accent: #0f766e;
+  --accent-soft: #e3f3f0;
+  --on-accent: #ffffff;
+  --ink: #14201e;
+  --paper: #ffffff;
+  --muted: #52605d;
+  --line: #d5dfdc;
+  --card: #f5f9f8;
+  --radius: 10px;
+  --space-1: .75rem;
+  --space-2: 1rem;
+  --space-3: 1.75rem;
+  --space-4: 2rem;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --accent: #5eead4;
+    --accent-soft: #14322f;
+    --on-accent: #06201c;
+    --ink: #f2f2f2;
+    --paper: #111418;
+    --muted: #a8a8a8;
+    --line: #333c40;
+    --card: #1a2024;
+  }
+}
+    * { box-sizing: border-box }
+    body { margin: 0; background: var(--paper); color: var(--ink); font: 100%/1.6 Inter, system-ui, sans-serif; overflow-wrap: anywhere }
+    main { max-width: 60rem; margin: 0 auto; padding: 1.5rem 1.25rem }
+    h1, h2, h3 { font-family: Manrope, Inter, system-ui, sans-serif; line-height: 1.25; margin: 0 }
+    h1 { font-size: 1.875rem; letter-spacing: -.01em; margin-bottom: .5rem }
+    h2 { font-size: 1.125rem; margin-bottom: .5rem; color: var(--accent) }
+    h3 { font-size: 1rem }
+    p { margin: .25rem 0 }
+    a { color: inherit; text-decoration-color: var(--accent); text-decoration-thickness: 2px; text-underline-offset: 2px }
+    a:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px }
+    code { font: .875em/1.5 ui-monospace, monospace; background: var(--paper); border: 1px solid var(--line); border-radius: 4px; padding: .1rem .35rem }
+    .grid { display: grid; gap: 1rem; margin: 1.25rem 0; grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr)) }
+    section { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 1rem }
+    .needs { grid-column: 1 / -1; background: var(--accent-soft); border-color: var(--accent) }
+    .item { padding: .75rem 0; border-top: 1px solid var(--line) }
+    .item:first-of-type { border-top: 0; padding-top: 0 }
+    .item:last-of-type { padding-bottom: 0 }
+    .item div { margin: .2rem 0 }
+    .title { font-weight: 700 }
+    .note, footer { color: var(--muted); font-size: .9375rem }
+    footer { margin-top: 1.5rem }
 </style>
 </head>
 <body>
+<main>
 <h1>Today</h1>
 {{if .Stats}}<p>{{.Stats}}</p>{{end}}
 {{if .Limited}}<p class="note">{{.LimitedReason}}</p>{{end}}
 <div class="grid">
-{{range .Sections}}<section>
+{{range .Sections}}<section{{if eq .Title "Needs you"}} class="needs"{{end}}>
 <h2>{{.Title}}</h2>
 {{range .Items}}<div class="item">
 <div class="title">{{.Title}}</div>
@@ -35,5 +76,6 @@ code{font:12.5px ui-monospace,monospace;background:#f1f3f5;border-radius:4px;pad
 {{if .Updating}}<p class="note">Still updating, shown from your last look: {{range $i, $r := .Updating}}{{if $i}}, {{end}}{{$r}}{{end}}. Reload in a few seconds.</p>{{end}}
 <p class="note">{{.CaughtUp}} This page is your today app's page.html: change it with <code>bashy shape wish today "..."</code>.</p>
 {{if .Links}}<footer>{{range $i, $link := .Links}}{{if $i}} · {{end}}<a href="{{$link.URL}}" target="_blank" rel="noopener noreferrer">{{$link.Label}}</a>{{end}}</footer>{{end}}
+</main>
 </body>
 </html>
