@@ -66,7 +66,7 @@ func TestDeskToolsForkAndRollback(t *testing.T) {
 			}
 			f := newForkHome(t, bashy, gitBin)
 			f.bashy("app", "add", name, "--type", "shaped", "--source", src)
-			repo := filepath.Join(f.home, "src", name)
+			repo := filepath.Join(f.home, "src", "local", name)
 
 			prev := f.fork(name, repo, "alice-fork", "first")
 			f.bashy("src", "activate", name, prev, "--principal", alice)

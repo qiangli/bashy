@@ -276,7 +276,7 @@ func TestSiteShapingLifecycle(t *testing.T) {
 	f := newForkHome(t, bin, gitBin)
 	f.bashy("app", "add", "site", "--type", "shaped", "--source", sampleDir)
 
-	repo := filepath.Join(f.home, "src", "site")
+	repo := filepath.Join(f.home, "src", "local", "site")
 	if _, err := os.Stat(repo); err != nil {
 		t.Fatalf("managed repo not found at %s: %v", repo, err)
 	}

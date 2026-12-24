@@ -48,7 +48,7 @@ func TestDeskRegisterScriptsUsePublicShapedAppPath(t *testing.T) {
 			if err := json.Unmarshal([]byte(out), &app); err != nil {
 				t.Fatalf("app show: %v\n%s", err, out)
 			}
-			repo := filepath.Join(f.home, "src", name)
+			repo := filepath.Join(f.home, "src", "local", name)
 			if app.Name != name || app.Type != "shaped" || app.Source != repo {
 				t.Fatalf("registered app = %+v, want shaped managed source %s", app, repo)
 			}

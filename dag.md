@@ -126,6 +126,41 @@ go_cmd="${GO:-$BASHY_EXE go}"
 $go_cmd test -timeout 30m ./...
 ```
 
+### test-examples
+Run the tests of every example module. Each one is its own Go module, so
+`go test ./...` at the root never enters it. A red module is named at the end.
+Set `EXAMPLES=desk/form` (or a list) to run some of them, `EXAMPLES_JOBS` for
+how many run at once (default 4).
+Effects: cred, destroy, exec, net, read, write
+
+```bash
+set -eu
+BASHY_EXE="${BASHY:-bashy}"
+export GO_CMD="${GO:-$BASHY_EXE go}" GOWORK=off
+logs=$(mktemp -d)
+export logs
+trap 'rm -rf "$logs"' EXIT
+for m in ${EXAMPLES:-$(find examples -name go.mod -not -path '*/node_modules/*' -not -path '*/testdata/*' | sed 's|^examples/||; s|/go.mod$||' | sort)}; do
+  [ -z "$(find "examples/$m" -name '*_test.go' | head -n 1)" ] || printf '%s\n' "$m"
+done > "$logs/modules"
+xargs -n 1 -P "${EXAMPLES_JOBS:-4}" sh -c '
+  log="$logs/$(printf %s "$1" | tr / _).log"
+  if (cd "examples/$1" && $GO_CMD test -timeout 15m ./...) > "$log" 2>&1; then
+    echo "ok   $1"
+  else
+    echo "FAIL $1"
+    printf "%s\n" "$1" >> "$logs/red"
+  fi' test-examples < "$logs/modules"
+[ ! -s "$logs/red" ] && exit 0
+sort "$logs/red" | while IFS= read -r m; do
+  echo "=== $m"
+  tail -n 60 "$logs/$(printf %s "$m" | tr / _).log"
+done
+echo "red example modules: $(sort "$logs/red" | tr '\n' ' ')" >&2
+echo "fix: rerun one with EXAMPLES=NAME bashy dag test-examples" >&2
+exit 1
+```
+
 ### test-meet-spa-fresh-regression
 Hermetic regression for the freshness gate — proves fresh accepted, stale
 rejected and left unchanged, and missing toolchain fails closed. No network,

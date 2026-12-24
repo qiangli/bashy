@@ -215,7 +215,7 @@ func sandboxEnv(dir, adapterRoot string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	installed := filepath.Join(hostHome, ".bashy", "src", "bashy")
+	installed := filepath.Join(hostHome, ".bashy", "src", "github.com", "qiangli", "bashy")
 	if _, err := os.Stat(filepath.Join(installed, "yoke", "kb", "kb.bsh")); err == nil {
 		adapterRoot = installed
 	}
