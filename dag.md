@@ -1104,10 +1104,11 @@ if [[ $sealed == 1 ]]; then export BASHY_BUILD_OFFLINE=1; fi
 # tree cache so `bashy go` inside the builder uses the locked target SDK.
 go_dl_base=${BASHY_GO_DL_BASE:-https://go.dev/dl}
 BASHY_BUILD_HOME="$here" BASHY_BUILD_PREFLIGHT_MODE= BASHY_BUILD_CACHE_REQUIRED=1 "$BASHY" dag --quiet --no-journal -f "$here/../../dag.md" image-run RUN_SRC="$sources" RUN_CMD="set -eu
-mkdir -p /tmp/no-make
-printf '#!/bin/sh\necho bashy self-build must not call make >&2\nexit 127\n' > /tmp/no-make/make
-chmod +x /tmp/no-make/make
-cp /tmp/no-make/make /tmp/no-make/gmake
+no_make=\$(mktemp -d)
+trap 'rm -rf \"\$no_make\"' EXIT
+printf '#!/bin/sh\necho bashy self-build must not call make >&2\nexit 127\n' > \"\$no_make/make\"
+chmod +x \"\$no_make/make\"
+cp \"\$no_make/make\" \"\$no_make/gmake\"
 # The image's own bin cache is root-owned; stage the target SDK in the
 # writable cache volume and point bashy's managed Go at it.
 bin_cache=\${BASHY_BIN_CACHE:-/var/cache/bashy/bin}
@@ -1143,7 +1144,7 @@ if [ ! -x \"\$go_cache/go/bin/go\" ] || [ ! -f \"\$go_cache/.binmgr-tree-complet
   fi
 fi
 export BASHY_GO_VERSION='$go_version'
-export PATH=\"\$go_cache/go/bin:/tmp/no-make:\$PATH\"
+export PATH=\"\$go_cache/go/bin:\$no_make:\$PATH\"
 cd bashy
 GOWORK=off CGO_ENABLED=0 VERSION='$version' BUILD_ID='$build_id' BASHY_SCRATCH_ARTIFACT=bin/scratch/bashy-linux-image bashy dag build-bashy-scratch
 test -x bin/scratch/bashy-linux-image"
