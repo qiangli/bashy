@@ -23,6 +23,10 @@ stdio server and the reverse `bashy acp` bot direction. It remains unverified
 until the manager records the live-host, MCP-team, reverse-ACP, and remote
 gates.
 
+`tools/pi.yaml` runs the Pi coding agent, which has no permission system of its
+own, confined by `bashy contain`. Set it up with the
+[Pi agent example](../pi-agent/README.md).
+
 aider, cline, gemini, goose, hermes and openclaw were built-in seeds until
 2026-10-09; their retired built-in entries keep the names, and
 `bashy tool add` takes them over without `--force` (re-checked in Sprint 671).

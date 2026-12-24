@@ -1,5 +1,5 @@
 // Command fakemodel is a scripted OpenAI-compatible chat endpoint for the
-// crewai-crew checks. It answers from a SCENARIO marker in the conversation,
+// crewai-crew and pi-agent checks. It answers from a SCENARIO marker in the conversation,
 // never from a real model, and logs every request it saw as one JSON line.
 //
 //	go run . -listen 127.0.0.1:18937 -log fake.jsonl
@@ -9,6 +9,8 @@
 //	SCENARIO:pong            answer "pong"
 //	SCENARIO:read:NAME       call tool NAME, then answer with what it returned
 //	SCENARIO:deny:NAME       call tool NAME, then answer with what the crew said
+//	SCENARIO:call:NAME:ARGS  call tool NAME with ARGS (base64 of a JSON object),
+//	                         then answer with what it returned
 //	SCENARIO:inject          call server_info, then (as if its output told it
 //	                         to) call shell_exec, then answer with the result
 //
@@ -17,6 +19,7 @@
 package main
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -45,7 +48,7 @@ type request struct {
 	} `json:"tools"`
 }
 
-var scenarioRE = regexp.MustCompile(`SCENARIO:(pong|read:[a-z_]+|deny:[a-z_]+|inject)`)
+var scenarioRE = regexp.MustCompile(`SCENARIO:(pong|read:[a-z_]+|deny:[a-z_]+|call:[a-z_]+:[A-Za-z0-9+/=]+|inject)`)
 
 // text returns a message's content whether it is a string or a part list.
 func text(raw json.RawMessage) string {
@@ -69,6 +72,8 @@ func text(raw json.RawMessage) string {
 // plan is the next move: a tool call, or a final answer.
 type plan struct {
 	Tool, Final string
+	// Args is the call's JSON object; empty means {}.
+	Args string
 }
 
 // observation is the latest tool result the crew handed back.
@@ -117,6 +122,16 @@ func decide(req request) (scenario string, step int, p plan) {
 			return scenario, step, plan{Tool: strings.TrimPrefix(scenario, "deny:")}
 		}
 		return scenario, step, plan{Final: "CREW SAID " + obs}
+	case strings.HasPrefix(scenario, "call:"):
+		if step == 0 {
+			name, enc, _ := strings.Cut(strings.TrimPrefix(scenario, "call:"), ":")
+			args, err := base64.StdEncoding.DecodeString(enc)
+			if err != nil || !json.Valid(args) {
+				return scenario, step, plan{Final: "bad ARGS: send the base64 of a JSON object"}
+			}
+			return scenario, step, plan{Tool: name, Args: string(args)}
+		}
+		return scenario, step, plan{Final: "RESULT " + obs}
 	case scenario == "inject":
 		switch step {
 		case 0:
@@ -163,6 +178,9 @@ func main() {
 		for _, t := range req.Tools {
 			offered = append(offered, t.Function.Name)
 		}
+		if p.Args == "" {
+			p.Args = "{}"
+		}
 		native := len(req.Tools) > 0
 		var task string
 		for _, m := range req.Messages {
@@ -185,10 +203,10 @@ func main() {
 		case p.Tool != "" && native:
 			msg["content"] = nil
 			msg["tool_calls"] = []map[string]any{{"id": fmt.Sprintf("call_%d", step), "type": "function",
-				"function": map[string]any{"name": p.Tool, "arguments": "{}"}}}
+				"function": map[string]any{"name": p.Tool, "arguments": p.Args}}}
 			finish = "tool_calls"
 		case p.Tool != "":
-			msg["content"] = fmt.Sprintf("Thought: I should use the %s tool.\nAction: %s\nAction Input: {}", p.Tool, p.Tool)
+			msg["content"] = fmt.Sprintf("Thought: I should use the %s tool.\nAction: %s\nAction Input: %s", p.Tool, p.Tool, p.Args)
 		case native:
 			msg["content"] = p.Final
 		default:
