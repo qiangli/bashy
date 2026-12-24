@@ -236,10 +236,14 @@ func TestQueueScreenForm(t *testing.T) {
 	if _, _, code = run(t, dir, stub, "work", "--data", dir); code != 0 {
 		t.Fatalf("work = %d", code)
 	}
-	_, errs, code = run(t, dir, stub, "take", id, "--data", dir)
+	out, errs, code = run(t, dir, stub, "take", id, "--data", dir)
 	if runtime.GOOS == "linux" {
-		if code != 0 || !strings.Contains(errs, "clips:") {
-			t.Fatalf("take screen on linux = %d %s", code, errs)
+		clip := strings.TrimSpace(out)
+		if code != 0 || !strings.HasPrefix(clip, dir) || !strings.HasSuffix(clip, ".mp4") {
+			t.Fatalf("take screen on linux = %d out=%q err=%q", code, out, errs)
+		}
+		if _, err := os.Stat(clip); err != nil {
+			t.Fatalf("taken screen clip missing: %v", err)
 		}
 	} else if code != 1 || !strings.Contains(errs, "Linux") {
 		t.Fatalf("take screen off-linux = %d %s, want exit 1 naming the platform", code, errs)
