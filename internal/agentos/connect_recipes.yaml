@@ -762,6 +762,50 @@ perplexity:
     url: https://www.perplexity.ai/
     clients: [Perplexity]
     prefill: unchecked
+shopify-shell:
+  title: Shopify Shell
+  level: L0
+  kind: assistant
+  level_note: 'UNVERIFIED with a live store. Shopify publishes no page for this screen; the menu path comes from third-party reports (docs 2026-12-23). The gateway side passes with a stand-in client (TestGatewayConnectCatalogShopifyShellFakeGateway), which says nothing about Shell itself.'
+  settings: https://shell.app/
+  reference: https://www.shopify.com/news/introducing-shell
+  note: Unverified. Nobody has connected a live store to this gateway yet, and Shopify documents no menu path, so the names below may differ on your screen.
+  steps:
+    - {instruction: 'Sign in with your Shopify account and check that the store shown is the one you mean.'}
+    - {instruction: 'Third-party reports, unverified: open Settings, then Connections, then “Add custom MCP server”.'}
+    - {instruction: 'Paste the MCP server URL. If a name is asked for, enter “bashy shapeware”.'}
+    - {instruction: 'Sign in to dhnt when it asks, and read the permissions before you approve. Stop if the page is not the gateway you pasted.'}
+  automation:
+    ui: unknown
+    basis: Shopify's terms were not checked for filling the person's own connector form, so the guided sheet is used until they are
+    verified: docs 2026-12-23
+  desktop:
+    app: Shell
+    macos: {status: available, url: "https://shell.app/"}
+    windows: {status: none}
+    linux: {status: none}
+    local_mcp: unknown
+    remote: unknown
+    note: shell.app offers a macOS download and the web app. It says you can connect outside tools and names no protocol.
+    verified: docs 2026-12-23
+    sources: [https://shell.app/]
+  surfaces:
+    - id: desktop-chat
+      door: remote
+      elicitation: unverified
+      cards: unverified
+      push: "no"
+      install: L0. Unverified with a live store. The intended route is the hub's remote MCP server added in Shell's own settings.
+      verified: docs 2026-12-23
+      sources: ["https://shell.app/", "https://www.conspireagency.com/blogs/shopify/shopify-shell"]
+    - id: web
+      door: remote
+      elicitation: unverified
+      cards: unverified
+      push: "no"
+      install: L0. Unverified with a live store. The intended route is the hub's remote MCP server added in Shell's own settings.
+      verified: docs 2026-12-23
+      sources: ["https://shell.app/", "https://www.conspireagency.com/blogs/shopify/shopify-shell"]
 vscode:
   title: VS Code Copilot
   level: L2

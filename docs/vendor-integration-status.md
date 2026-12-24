@@ -36,6 +36,7 @@ bashy commands in a shell.
 | **GitHub Copilot CLI** | ? M, ? Mr | – | – | – |
 | **Grok Build CLI** | ? M, ? Mr | – | – | – |
 | Grok web | – | – | ? Mr | – |
+| **Shopify Shell** ([guide](../examples/shopify-shell/README.md)) | – | ? Mr (macOS) | ? Mr | – |
 | **OpenCode** | ? M (L2 route recorded) | ? M | ? M | ✗ (not built) |
 | **Z.ai / GLM**: ZCode | ? M (generic MCP setup) | ? M | ? M | – |
 | Z.ai: AutoGLM | – | – | – | ✗ (no MCP route known) |

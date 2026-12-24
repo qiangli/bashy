@@ -799,6 +799,8 @@ func TestGatewayConnectCatalogSurfaceSchema(t *testing.T) {
 		"minis":   "terminal desktop-chat web mobile",
 		"muse":    "terminal headless desktop-agent web mobile",
 		"spark":   "terminal desktop-chat web mobile",
+
+		"shopify-shell": "desktop-chat web",
 	} {
 		recipe := recipes[client]
 		var ids []string

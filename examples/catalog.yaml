@@ -140,6 +140,7 @@
   {"name": "Shaping test matrix", "path": "shaping/example-apps/e2e-matrix.md", "category": "shaping", "aliases": ["end to end testing"], "description": "Exercise example apps in disposable installations."},
   {"name": "Shaping tutorials", "path": "shaping/README.md", "category": "shaping", "aliases": ["software shaping"], "description": "Explore app customization and verification walkthroughs."},
   {"name": "Share Docs", "path": "share-docs/share-docs.bsh", "category": "documents", "aliases": ["file sharing"], "description": "Review and share documents gathered from mail, drives or repositories."},
+  {"name": "Shopify Shell", "path": "shopify-shell/README.md", "category": "commerce", "aliases": ["shopify", "shell.app", "connect store assistant"], "description": "Add bashy to Shopify Shell as a custom MCP server. Not yet tried with a live store.", "verified": "stand-in client"},
   {"name": "Show App", "path": "show-app/show-app.bsh", "category": "discovery", "aliases": ["preview"], "description": "Display an app view on an available surface."},
   {"name": "Showcase", "path": "showcase/showcase.bsh", "category": "media", "aliases": ["demo video"], "description": "Produce narrated videos from YAML storyboards."},
   {"name": "Site Chat", "path": "site/chat/README.md", "category": "messaging", "aliases": ["website chat"], "description": "Add chat to a company site."},
