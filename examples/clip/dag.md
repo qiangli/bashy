@@ -4,7 +4,7 @@ description: build, test, register and use the clip skill-tier command (async sc
 type: dag
 default: test
 vars:
-  - NAME ?= clips
+  - NAME = clips
 ---
 
 # clip — the skill-tier command cycle

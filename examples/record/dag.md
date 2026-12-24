@@ -4,7 +4,7 @@ description: tutorial — build, test, register, show and use a skill-tier bashy
 type: dag
 default: test
 vars:
-  - NAME ?= record
+  - NAME = record
 ---
 
 # record — the skill-tier command cycle, as a tutorial
@@ -31,7 +31,7 @@ set -e
 bashy --bashsharp record.bsh --help | head -1 | grep -q '^record'
 bashy --bashsharp record.bsh --skill | grep -q '^name: record$'
 if bashy --bashsharp record.bsh hologram 2>/dev/null; then echo "bad kind accepted" >&2; exit 1; fi
-if SSH_CONNECTION="10.0.0.1 1 10.0.0.2 22" bashy --bashsharp record.bsh photo --timeout 2 2>/dev/null; then echo "remote session accepted" >&2; exit 1; fi
+if SSH_CONNECTION="192.0.2.1 1 192.0.2.2 22" bashy --bashsharp record.bsh photo --timeout 2 2>/dev/null; then echo "remote session accepted" >&2; exit 1; fi
 echo "test: ok"
 ```
 

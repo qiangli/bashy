@@ -4,7 +4,7 @@ description: build, test, register and use the cast skill-tier command (asciicas
 type: dag
 default: test
 vars:
-  - NAME ?= cast
+  - NAME = cast
 ---
 
 # cast — the skill-tier command cycle

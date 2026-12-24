@@ -154,6 +154,7 @@ func TestSiteServe(t *testing.T) {
 		"BASHY_APPS_PATH=",
 		"BASHY_BIN="+bin,
 		"CONSOLE_PORT="+strconv.Itoa(port),
+		"NAME=machine-name", // WSL sets it; the app must not be named after it
 		"PATH="+filepath.Dir(bin)+string(os.PathListSeparator)+os.Getenv("PATH"),
 	)
 

@@ -5,7 +5,7 @@ type: dag
 default: build
 vars:
   - SITE ?= sample
-  - NAME ?= site
+  - NAME = site
   - CONSOLE_PORT ?= 22749
   - REPO ?=
   - BRANCH ?= gh-pages

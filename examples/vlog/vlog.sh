@@ -105,7 +105,7 @@ serve() {
 	# itself at http://127.0.0.1:PORT/NAME/. Re-running updates the same
 	# record, so the source path never drifts between runs.
 	local site; site=$(cd "${1:?site dir}" && pwd)
-	local name=${2:-${NAME:-vlog}} port=${CONSOLE_PORT:-22749}
+	local name=${2:-vlog} port=${CONSOLE_PORT:-22749}
 	[ -f "$site/public/index.html" ] || die "build first: $site/public is empty"
 	if bashy app show "$name" >/dev/null 2>&1; then
 		bashy app set "$name" --type site --source "$site/public"

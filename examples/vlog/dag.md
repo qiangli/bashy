@@ -5,7 +5,7 @@ type: dag
 default: build
 vars:
   - SITE ?= sample
-  - NAME ?= vlog
+  - NAME = vlog
   - CONSOLE_PORT ?= 22749
   - REPO ?=
   - BRANCH ?= gh-pages

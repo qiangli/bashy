@@ -120,6 +120,7 @@ func TestServeRegistersSiteApp(t *testing.T) {
 		"BASHY_APPS_DIR="+filepath.Join(home, "apps"),
 		"BASHY_APPS_PATH=",
 		"CONSOLE_PORT="+strconv.Itoa(port),
+		"NAME=machine-name", // WSL sets it; the app must not be named after it
 		"PATH="+filepath.Dir(bin)+string(os.PathListSeparator)+os.Getenv("PATH"),
 	)
 	run := func(args ...string) string {

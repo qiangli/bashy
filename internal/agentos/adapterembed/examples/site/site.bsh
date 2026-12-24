@@ -124,7 +124,7 @@ site_build() {
 
 site_serve() {
   local site_dir=${1:-$PWD}
-  local name=${2:-${NAME:-site}}
+  local name=${2:-site}
   local port=${CONSOLE_PORT:-22749}
   site_dir=$(cd "$site_dir" && pwd)
 
@@ -146,7 +146,7 @@ site_serve() {
 }
 
 site_edit() {
-  local name=${1:-${NAME:-site}}
+  local name=${1:-site}
   local port=${CONSOLE_PORT:-22749}
   echo "site: Sveltia CMS & visual editor at http://127.0.0.1:$port/$name/admin/"
 }
@@ -181,7 +181,7 @@ site_publish_pages() {
 
 site_shape_register() {
   local site_dir=${1:-$PWD}
-  local name=${2:-${NAME:-site}}
+  local name=${2:-site}
   site_dir=$(cd "$site_dir" && pwd)
   "$RUNNER" app add "$name" --type shaped --source "$site_dir" --label "Site" \
     --tip "Company website & presence" --force
