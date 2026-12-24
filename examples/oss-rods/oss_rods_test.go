@@ -999,10 +999,12 @@ func TestAnimatePrerenderedDoctor(t *testing.T) {
 	if doc["available"] != false || !strings.Contains(fmtJSON(doc["missing"]), "takes dir readable") {
 		t.Fatalf("doctor with a missing takes dir: %v", doc)
 	}
-	// An empty ring (no registered ffmpeg) and no ffmpeg on PATH.
+	// An empty ring (no registered ffmpeg) and an isolated PATH with no system
+	// folders so host /usr/bin/ffmpeg cannot leak in (even where /bin -> /usr/bin).
 	empty := filepath.Join(f.root, "empty-ring")
 	os.MkdirAll(empty, 0o755)
-	doc = doctor([]string{"BASHY_COMMANDS_DIR=" + empty, "PATH=/usr/bin:/bin"})
+	emptyBin := t.TempDir()
+	doc = doctor([]string{"BASHY_COMMANDS_DIR=" + empty, "PATH=" + emptyBin})
 	if doc["available"] != false || !strings.Contains(fmtJSON(doc["missing"]), "registered command ffmpeg") {
 		t.Fatalf("doctor without ffmpeg: %v", doc)
 	}
