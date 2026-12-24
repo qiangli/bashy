@@ -98,9 +98,19 @@ func writePrebuiltWithManifest(t *testing.T, binDir, rev string, corruptSum bool
 	}
 }
 
+func preflightShell(t *testing.T) string {
+	t.Helper()
+	// Run the dag.md block with bashy, as a user does (Ubuntu's /bin/sh is dash).
+	if p, err := exec.LookPath("bashy"); err == nil {
+		return p
+	}
+	t.Fatal("bashy is not on PATH; required to run the dag.md preflight block")
+	return ""
+}
+
 func runPreflightSnippet(t *testing.T, snippet, elfHome, pathEnv string) (string, error) {
 	t.Helper()
-	cmd := exec.Command("/bin/sh", "-c", snippet)
+	cmd := exec.Command(preflightShell(t), "-c", snippet)
 	cmd.Env = []string{"HOME=" + t.TempDir(), "ELF_HOME=" + elfHome, "PATH=" + pathEnv}
 	out, err := cmd.CombinedOutput()
 	return string(out), err
@@ -187,7 +197,7 @@ func TestPreflightOpenShellReuseContract(t *testing.T) {
 		// Simulate missing examples/dag/openshell/dag.md by running from a temp dir.
 		elfHome := t.TempDir()
 		writePrebuiltWithManifest(t, filepath.Join(elfHome, "bin"), pinnedRev, false)
-		cmd := exec.Command("/bin/sh", "-c", snippet)
+		cmd := exec.Command(preflightShell(t), "-c", snippet)
 		cmd.Dir = t.TempDir()
 		cmd.Env = []string{"HOME=" + t.TempDir(), "ELF_HOME=" + elfHome, "PATH=" + toolPath}
 		outBytes, err := cmd.CombinedOutput()
