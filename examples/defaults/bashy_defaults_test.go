@@ -1021,7 +1021,7 @@ func TestAppsThroughRegisteredCommand(t *testing.T) {
 	if out := run("apps", "discover", "--dry-run"); !strings.Contains(out, "apps and tools") {
 		t.Fatalf("apps discover --dry-run through the registered command:\n%s", out)
 	}
-	if out := run("apps", "--help"); !strings.Contains(out, "bashy's own web apps are bashy app") {
+	if out := run("apps", "--help"); !strings.Contains(out, "bashy's own web apps are `bashy app`") {
 		t.Fatalf("apps --help must point at bashy app in one line:\n%s", out)
 	}
 }

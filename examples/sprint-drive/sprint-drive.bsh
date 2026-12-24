@@ -24,6 +24,8 @@ bashy sprint drive status [<sprint>] [--stall-after 30m] [--json]
 bashy sprint drive queue [--owner AGENT] [--lanes N] [--repo DIR]
 ```
 
+Every option: `bashy sprint drive help`.
+
 ## Per-story loop (no question between steps)
 
 1. **Start or resume**: moves a `backlog` card to `doing` (`bashy sprint start`)

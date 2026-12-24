@@ -324,11 +324,11 @@ func TestShippedUnregisteredRunsThenRegisteredRunsAsBefore(t *testing.T) {
 	shippedTestHome(t)
 	shippedFakeCheckout(t, "examples/board/register.sh", shippedEchoRegister("board", "board-ran", ""))
 
-	stdout, stderr, code := captureShippedDispatch(t, "board", "--help", "x")
+	stdout, stderr, code := captureShippedDispatch(t, "board", "--plain", "x")
 	if code != 0 {
 		t.Fatalf("first run exited %d\nstdout: %s\nstderr: %s", code, stdout, stderr)
 	}
-	if stdout != "board-ran --help x\n" {
+	if stdout != "board-ran --plain x\n" {
 		t.Errorf("first run stdout %q, want the tool's own output only", stdout)
 	}
 	if !strings.Contains(stderr, "board is shipped with bashy but not registered; setting it up from the release source") {
