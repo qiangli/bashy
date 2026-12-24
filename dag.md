@@ -163,6 +163,9 @@ export BASHY_HINTS=off GOWORK=off GOROOT="$($go_cmd env GOROOT)" GOMODCACHE="$($
 export PATH="$work/bin:$GOROOT/bin:$PATH"
 go build -o "$work/bin/bashy" ./cmd/bashy
 export HOME="$home" BASHY_HOME="$home/.bashy" XDG_CONFIG_HOME="$home/.config" XDG_CACHE_HOME="$home/.cache" TMPDIR="$work/tmp"
+# The desk apps require the kit and chart versions of this tree, which have no
+# tag: publish them to a module proxy in the temporary home, as register.sh does.
+BASHY_BIN="$work/bin/bashy" . examples/desk/register-modules.sh
 for m in ${EXAMPLES:-$(find examples -name '*_test.go' -not -path '*/node_modules/*' -not -path '*/testdata/*' | while IFS= read -r f; do
   d=${f%/*}
   while [ "$d" != examples ] && [ ! -f "$d/go.mod" ]; do d=${d%/*}; done
