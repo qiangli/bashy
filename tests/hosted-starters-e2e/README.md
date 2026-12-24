@@ -299,6 +299,7 @@ through `app show --json` and the console's JSON app list. HTTP probes use
 | `copy/5-pull-reapplied` | A approves a new page heading. B's pull reports `reapplied` against A's approved revision, the candidate has a passing trusted verdict, and B serves both the local about text and A's heading. |
 | `copy/6-pull-refused` | A changes the same about field. B's pull reports `refused` and exits nonzero with the conflict cause and a fix. B's active revision and working page remain intact. |
 | `copy/7-automatic` | B's console polls every three seconds. After A approves a new heading and restores the base about text, B serves the new heading and its local about text from a new active revision, or the console records a cause and fix for that owner revision and keeps B's working page. B issues only read probes during the update. |
+| `copy/8-detached-refused` | The wish of row 3, from a stub without a terminal, exits nonzero and says how to go on. B's active revision stays. In the other rows each stub has a terminal of its own, as an assistant that a person opened. |
 
 Each row emits `COPY copy/ROW PASS|REFUSED|RED DETAIL`. An expected conflict
 with cause, fix and a working copy is `REFUSED`. A missing observation or

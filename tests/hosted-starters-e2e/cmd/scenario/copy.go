@@ -84,12 +84,21 @@ type copyCLIResult struct {
 }
 
 func (h copyHost) cli(parent context.Context, args ...string) copyCLIResult {
+	return h.run(parent, true, args...)
+}
+
+func (h copyHost) run(parent context.Context, attended bool, args ...string) copyCLIResult {
 	ctx, cancel := context.WithTimeout(parent, 80*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "/tools/"+h.vendor, append([]string{"--cli"}, args...)...)
 	h.env(cmd)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr, cmd.WaitDelay = &stdout, &stderr, time.Second
+	if attended {
+		done, err := onTerminal(cmd)
+		check(err == nil, "a terminal for %s: %v", h.vendor, err)
+		defer done()
+	}
 	err := cmd.Run()
 	result := copyCLIResult{Output: stdout.String(), Error: stderr.String()}
 	result.Exit = cmd.ProcessState.ExitCode()
@@ -383,6 +392,19 @@ func typicalCopy(club fixtures.Starter) int {
 		}
 		check(textField(active, "active") != "" && active["active"] != previous, "automatic pull changed B's active revision: %v", active)
 		return "PASS", fmt.Sprintf("A approved %s; console polling activated %s with both edits visible", ownerRevision, active["active"])
+	})
+	recordCopy("8-detached-refused", func() (string, string) {
+		needCopy()
+		previous := textField(b.shape(principal, "status", memberCopy), "active")
+		change := fixtures.TeamEdits["copy-local"]
+		request := fmt.Sprintf("Set the club %s to %q. HSE_TEAM copy-local", change.Field, change.Value)
+		raw := b.run(scenarioContext, false, "shape", "wish", memberCopy, "--user", principal, "--json", request, "--agent", bindings[b.vendor])
+		const remedy = "Reopen the assistant in your terminal"
+		check(raw.Exit > 0 && strings.Contains(raw.Output+raw.Error, "unattributed agent session") &&
+			strings.Contains(raw.Output+raw.Error, remedy), "a wish without a terminal is refused with the way back: %+v", raw)
+		current := b.shape(principal, "status", memberCopy)
+		check(previous != "" && current["active"] == previous, "the refused wish left B's version alone: %v", current)
+		return "REFUSED", "the same wish without a terminal: " + remedy
 	})
 	return red
 }
