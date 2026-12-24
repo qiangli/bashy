@@ -8,7 +8,7 @@ package agentos
 // id starts with the tool name, reachable via `bashy chat steer <tool>`.
 //
 // ZERO TOKENS: no LLM, no network. The vendor CLIs are tiny POSIX sh fakes
-// that log their argv, echo every input line, and exit on EOF or `quit`,
+// that log their argv, echo every input line, and exit on EOF or `/quit`,
 // bound via BASHY_TOOL_BINARY_<TOOL>. HOME and BASHY_HOME are hermetic temp
 // dirs, so the host room/board is untouched.
 
@@ -31,7 +31,7 @@ import (
 
 // writeToolShortcutFake writes a fake vendor CLI named tool into dir and
 // returns its path. The fake appends its argv line to argvLog, echoes every
-// stdin line back, and exits 0 on EOF or a `quit` line.
+// stdin line back, and exits 0 on EOF or a `/quit` line.
 func writeToolShortcutFake(t *testing.T, dir, tool, argvLog string) string {
 	t.Helper()
 	path := filepath.Join(dir, tool)
@@ -59,7 +59,7 @@ func writeToolShortcutFake(t *testing.T, dir, tool, argvLog string) string {
 		"  line=$(printf '%s' \"$line\" | tr -d '\\015')\n" +
 		"  printf '%s\\n' \"$line\"\n" +
 		turn +
-		"  case \"$line\" in quit) exit 0;; esac\n" +
+		"  case \"$line\" in /quit) exit 0;; esac\n" +
 		"done\n" +
 		"exit 0\n"
 	if err := os.WriteFile(path, []byte(body), 0o755); err != nil {
@@ -397,7 +397,7 @@ func runToolShortcutPTY(t *testing.T, bin, work, tool string, toolArgs []string,
 		// echo) and once when the fake reads the submitted line and echoes
 		// it. A single occurrence proves nothing about the tool — the
 		// second proves the tool acted on the steer.
-		if strings.Count(out, "PING") >= 2 {
+		if strings.Count(out, "[steer] from ") >= 2 && strings.Count(out, ": PING") >= 2 {
 			return out, true
 		}
 		return out, false
@@ -405,17 +405,17 @@ func runToolShortcutPTY(t *testing.T, bin, work, tool string, toolArgs []string,
 	// The control loop resubmits Enter ~3s after every steer (steerResubmitDelay:
 	// a second Enter for TUIs that drop the first while busy). A quit steered
 	// into that window is typed concurrently with the resubmit, lands in one
-	// canonical buffer as `PINGquit`, and never matches — so the quit waits
+	// canonical buffer as `PING/quit`, and never matches — so the quit waits
 	// until the PING cycle (including its resubmits) has fully flushed.
 	if wait := 5*time.Second - time.Since(pingSteerAt); wait > 0 {
 		time.Sleep(wait)
 	}
 
 	// Quit through the same steer channel (not a raw master write, whose line
-	// ending the slave may not treat as a submit): the fake exits on `quit`.
-	_, quitErr, quitCode := runToolShortcutBin(t, bin, work, "", 15*time.Second, "chat", "steer", tool, "quit")
+	// ending the slave may not treat as a submit): the fake exits on `/quit`.
+	_, quitErr, quitCode := runToolShortcutBin(t, bin, work, "", 15*time.Second, "chat", "steer", tool, "/quit")
 	if quitCode != 0 {
-		t.Fatalf("chat steer %s quit exit=%d\nstderr=%s\ntranscript:\n%s", tool, quitCode, quitErr, snapshot())
+		t.Fatalf("chat steer %s /quit exit=%d\nstderr=%s\ntranscript:\n%s", tool, quitCode, quitErr, snapshot())
 	}
 	// exitDone already watches cmd.Wait from session start; reuse it here.
 	select {
