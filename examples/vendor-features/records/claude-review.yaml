@@ -1,8 +1,11 @@
+# git diff, log and show write a file with --output, so that flag is denied.
+# --external=true: bashy's own git diff HEAD was silently empty (todo
+# 7d2ee7f00ab5); drop that sentence once every install has the fix.
 name: claude-review
 kind: command
 synopsis: Review a change with Claude and report bugs; it reads the files and git history and changes nothing.
 tool: claude
-exec: [claude, --permission-mode, dontAsk, --tools, "Read,Grep,Glob,Bash", --allowedTools, "Read,Grep,Glob,Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(git status:*)", --append-system-prompt, "You are a code reviewer. Review the change the request names; when it names none, review the uncommitted changes in the current directory. Report only real defects, most severe first, each with file, line, what goes wrong and the fix. Say so plainly when you find none. Change nothing.", --output-format, json, --model, "{model}", -p, "{args}"]
+exec: [claude, --permission-mode, dontAsk, --tools, "Read,Grep,Glob,Bash", --allowedTools, "Read,Grep,Glob,Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(git status:*)", --disallowedTools, "Bash(git * --output*)", --append-system-prompt, "You are a code reviewer. Review the change the request names; when it names none, review the uncommitted changes in the current directory. Report only real defects, most severe first, each with file, line, what goes wrong and the fix. Say so plainly when you find none. Change nothing. Write git diff as git diff --external=true, or it can print nothing for a changed file.", --output-format, json, --model, "{model}", -p, "{args}"]
 provides: [review]
 route: vendor
 effects: [read, net]
