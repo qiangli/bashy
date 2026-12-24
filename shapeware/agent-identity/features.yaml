@@ -46,3 +46,10 @@
     - A-42 renders attended, manager-launched, chained, shell, and unknown-model cases in the one form.
     - A-43 saves the identity on a board post from the launch record; A-44 keeps false environment names, unknown models and old posts honest.
     - A-45 carries the same form on a sprint comment.
+- id: message-sender
+  effort: 3
+  status: planned
+  intent: Identify who sent a message independently of the authority used for the operation.
+  acceptance:
+    - A-48 Show the actual sender and starter on a steer, its board copy and timeline. Cover a terminal user, registered agent, unregistered agent, dispatched worker and unknown sender.
+    - A-49 Show the same actor and starter in a board record, live delivery and timeline for all five sender cases. Unknown senders stay unknown.

@@ -378,3 +378,19 @@ $ session gotest github.com/qiangli/yoke/pkg/team TestAttendedTeamWrite
 PASS TestAttendedTeamWrite
 ```
 exit: 0
+
+### A-48
+Show the actual sender and starter on a steer, its board copy and timeline. Cover a terminal user, registered agent, unregistered agent, dispatched worker and unknown sender.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/chat TestSteerSender
+PASS TestSteerSender
+```
+exit: 0
+
+### A-49
+Show the same actor and starter in a board record, live delivery and timeline for all five sender cases. Unknown senders stay unknown.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/bus TestBoardSender
+PASS TestBoardSender
+```
+exit: 0
