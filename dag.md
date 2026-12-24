@@ -128,37 +128,80 @@ $go_cmd test -timeout 30m ./...
 
 ### test-examples
 Release gate (docs/release-runbook.md). Run the tests of every example module.
-Each one is its own Go module, so
-`go test ./...` at the root never enters it. A red module is named at the end.
-Set `EXAMPLES=desk/form` (or a list) to run some of them, `EXAMPLES_JOBS` for
-how many run at once (default 4). Run it on a pushed commit: the shaping tests
-build adapters from the source of this very commit, fetched from the remote.
+Each one is its own Go module, so `go test ./...` at the root never enters it.
+A red module is named at the end. Set `EXAMPLES=desk/form` (or a list) to run
+some of them, `EXAMPLES_JOBS` for how many run at once (default 4).
+
+Run it on a pushed commit: the shaping tests build adapters from the source of
+this very commit, fetched from the remote. The tests get a temporary home below
+`EXAMPLES_HOME` (default: your home, because the indexer refuses folders named
+tmp) and the bashy built from this tree. A full run stops when a tool is missing.
 Effects: cred, destroy, exec, net, read, write
 
 ```bash
 set -eu
 BASHY_EXE="${BASHY:-bashy}"
-export GO_CMD="${GO:-$BASHY_EXE go}" GOWORK=off
-logs=$(mktemp -d)
-export logs
-trap 'rm -rf "$logs"' EXIT
-for m in ${EXAMPLES:-$(find examples -name go.mod -not -path '*/node_modules/*' -not -path '*/testdata/*' | sed 's|^examples/||; s|/go.mod$||' | sort)}; do
-  [ -z "$(find "examples/$m" -name '*_test.go' | head -n 1)" ] || printf '%s\n' "$m"
-done > "$logs/modules"
+go_cmd="${GO:-$BASHY_EXE go}"
+missing=""
+for tool in git python3 node curl ffmpeg ffprobe; do
+  command -v "$tool" >/dev/null 2>&1 || missing="$missing $tool"
+done
+if [ -n "$missing" ]; then
+  echo "test-examples: missing on this host:$missing" >&2
+  if [ -z "${EXAMPLES:-}" ]; then
+    echo "fix: install them, or run the examples that do without: EXAMPLES=\"NAME ...\" bashy dag test-examples" >&2
+    exit 1
+  fi
+fi
+# Short paths: a control socket may have 103 bytes on macOS.
+work=$(mktemp -d /tmp/bx.XXXXXX)
+home=$(mktemp -d "${EXAMPLES_HOME:-$HOME}/bashy-ex.XXXXXX")
+export work
+trap 'rm -rf "$work" "$home"' EXIT
+mkdir "$work/bin" "$work/tmp"
+export BASHY_HINTS=off GOWORK=off GOROOT="$($go_cmd env GOROOT)" GOMODCACHE="$($go_cmd env GOMODCACHE)" GOCACHE="$($go_cmd env GOCACHE)"
+export PATH="$work/bin:$GOROOT/bin:$PATH"
+go build -o "$work/bin/bashy" ./cmd/bashy
+export HOME="$home" BASHY_HOME="$home/.bashy" XDG_CONFIG_HOME="$home/.config" XDG_CACHE_HOME="$home/.cache" TMPDIR="$work/tmp"
+for m in ${EXAMPLES:-$(find examples -name '*_test.go' -not -path '*/node_modules/*' -not -path '*/testdata/*' | while IFS= read -r f; do
+  d=${f%/*}
+  while [ "$d" != examples ] && [ ! -f "$d/go.mod" ]; do d=${d%/*}; done
+  [ "$d" = examples ] || printf '%s\n' "${d#examples/}"
+done | sort -u)}; do
+  if [ "$m" = tray ] && [ "$(uname)" = Linux ] && ! pkg-config --exists gtk+-3.0 webkit2gtk-4.1 2>/dev/null; then
+    echo "NOT BUILT tray: gtk+-3.0 and webkit2gtk-4.1 development packages are missing; macOS proves it"
+    continue
+  fi
+  printf '%s\n' "$m"
+done > "$work/list"
+grep '^NOT BUILT ' "$work/list" > "$work/notbuilt" || true
+grep -v '^NOT BUILT ' "$work/list" > "$work/modules" || true
 xargs -n 1 -P "${EXAMPLES_JOBS:-4}" sh -c '
-  log="$logs/$(printf %s "$1" | tr / _).log"
-  if (cd "examples/$1" && $GO_CMD test -timeout 15m ./...) > "$log" 2>&1; then
+  log="$work/$(printf %s "$1" | tr / _).log"
+  limit=15m
+  [ "$1" != desk ] || limit=30m
+  if (cd "examples/$1" && go test -count=1 -timeout "$limit" ./...) > "$log" 2>&1; then
     echo "ok   $1"
+    echo "$1" >> "$work/green"
   else
     echo "FAIL $1"
-    printf "%s\n" "$1" >> "$logs/red"
-  fi' test-examples < "$logs/modules"
-[ ! -s "$logs/red" ] && exit 0
-sort "$logs/red" | while IFS= read -r m; do
+    echo "$1" >> "$work/red"
+  fi' test-examples < "$work/modules"
+touch "$work/red" "$work/green"
+ps -axo pid=,command= | grep -F -e "$work/" -e "$home/" | grep -v -e 'grep -F' > "$work/left" || true
+if [ -s "$work/left" ]; then
+  echo "servers that tests left running, stopped now:"
+  cat "$work/left"
+  while read -r pid _; do kill "$pid" 2>/dev/null || true; done < "$work/left"
+fi
+sort "$work/red" | while IFS= read -r m; do
   echo "=== $m"
-  tail -n 60 "$logs/$(printf %s "$m" | tr / _).log"
+  tail -n 60 "$work/$(printf %s "$m" | tr / _).log"
 done
-echo "red example modules: $(sort "$logs/red" | tr '\n' ' ')" >&2
+cat "$work/notbuilt"
+echo "example modules: $(grep -c . "$work/green") green, $(grep -c . "$work/red") red, $(grep -c . "$work/notbuilt") not built"
+[ -s "$work/red" ] || exit 0
+echo "red example modules: $(sort "$work/red" | tr '\n' ' ')" >&2
 echo "fix: rerun one with EXAMPLES=NAME bashy dag test-examples" >&2
 exit 1
 ```

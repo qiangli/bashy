@@ -328,6 +328,17 @@ bashy dag test-examples   # EXAMPLES=desk/form for one, EXAMPLES_JOBS for how ma
 
 Run it on a pushed commit: the shaping tests fetch the source of the commit
 they test, and an unpushed one is red with "adapter ... cannot be built".
+Run it as an ordinary user, not as root: no browser starts for root. A full run
+stops at once when git, python3, node, curl, ffmpeg or ffprobe is missing and
+names it. Without the GTK and WebKit development packages Linux does not build
+`tray`; the run says so and counts it apart, and the macOS run proves it. The
+tests get a temporary home below `EXAMPLES_HOME`; keep that out of folders named
+tmp, which the indexer refuses.
+
+Never run it beside the hosted-starters gate (`tests/hosted-starters-e2e`). That
+scenario has a limit of 24 minutes for everything; with the example modules
+beside it the last rows ran out of time and were red without a fault.
+
 It blocks the release on failure and names the red modules at the end. The
 normal `bashy dag test` also checks that an example which pins the digest of
 its own source still matches it (`TestExampleSourceDigestsMatch`); the failure
