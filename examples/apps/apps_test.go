@@ -375,8 +375,10 @@ func runAppsReal(t *testing.T, bashy, home, pathEnv string, extraEnv []string, v
 
 func realEnv(home, bashy, pathEnv string) []string {
 	base := []string{}
+	// Keep the managed tool cache across fresh homes so each cold door
+	// can reuse the pinned Go toolchain.
 	for _, kv := range os.Environ() {
-		if strings.HasPrefix(kv, "TMPDIR=") || strings.HasPrefix(kv, "LANG=") || strings.HasPrefix(kv, "USER=") || strings.HasPrefix(kv, "GOCACHE=") || strings.HasPrefix(kv, "GOMODCACHE=") || strings.HasPrefix(kv, "GOPATH=") || strings.HasPrefix(kv, "GOROOT=") {
+		if strings.HasPrefix(kv, "BASHY_BIN_CACHE=") || strings.HasPrefix(kv, "TMPDIR=") || strings.HasPrefix(kv, "LANG=") || strings.HasPrefix(kv, "USER=") || strings.HasPrefix(kv, "GOCACHE=") || strings.HasPrefix(kv, "GOMODCACHE=") || strings.HasPrefix(kv, "GOPATH=") || strings.HasPrefix(kv, "GOROOT=") {
 			base = append(base, kv)
 		}
 	}
