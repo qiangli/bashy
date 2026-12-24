@@ -410,7 +410,13 @@ func (g *gate) visitorDelegate(t *testing.T) {
 
 	// Unattended shaping is off by default: confirm the refusal before opting
 	// this container's contractor seat in.
-	refusedCmd := g.command(g.ctx, "c", []string{"PATH=" + g.bin + string(os.PathListSeparator) + os.Getenv("PATH"), "TEAM_TRIAGE_BASHY_BIN=" + g.bin + string(filepath.Separator) + executable("bashy")}, "team-triage", visitorTriageAgent, "run")
+	triageScript := filepath.Join(g.root, "examples", "team-triage", "team-triage.bsh")
+	triageEnv := []string{
+		"TEAM_TRIAGE_BASHY_BIN=" + filepath.Join(g.bin, executable("bashy")),
+		"BASHY_AGENT=" + visitorTriageAgent,
+		"BASHY_PRINCIPAL=" + g.owners["c"].Email,
+	}
+	refusedCmd := g.command(g.ctx, "c", triageEnv, "--bashsharp", triageScript, "run", "starter")
 	refusedOut, refusedErr := refusedCmd.CombinedOutput()
 	if refusedErr == nil || !strings.Contains(string(refusedOut), "unattended shaping is off") {
 		t.Fatalf("expected default unattended-shaping refusal before opt-in: err=%v out=%s", refusedErr, refusedOut)
