@@ -24,7 +24,7 @@ var srcModulePins = map[string]srcModulePin{
 	"yoke":      {"github.com/qiangli/yoke", "5b04fcac019260c356183dc9a6567eb1ed36392f", "", ""},
 	"coreutils": {"github.com/qiangli/coreutils", "15a54756f17d411a9ced667559e804f80478aac0", "", ""},
 	// The existing src protocol names the shell repository "sh".
-	"sh":          {"github.com/qiangli/bash", "baab5746e089e1760dcb69388f02bfdbc2e83276", "", ""},
+	"sh":          {"github.com/qiangli/bash", "b4ef522fb7abc1cab68129057c0128572534408c", "", ""},
 	"filebrowser": {"github.com/qiangli/filebrowser-quantum/backend", "40f3c84d55a9bfac36a126246e794b8aec676f0f", "github.com/gtsteffaniak/filebrowser/backend", "backend"},
 }
 

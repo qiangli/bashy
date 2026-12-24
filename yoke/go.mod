@@ -164,7 +164,7 @@ require (
 	github.com/prometheus/common v0.67.5 // indirect
 	github.com/prometheus/procfs v0.20.1 // indirect
 	github.com/prometheus/statsd_exporter v0.29.0 // indirect
-	github.com/qiangli/bash v0.0.0-20261224012656-baab5746e089 // indirect
+	github.com/qiangli/bash v0.0.0-20261224055335-b4ef522fb7ab // indirect
 	github.com/qiangli/bonsai v0.0.0-20261123172747-32d78887eb27 // indirect
 	github.com/qiangli/yoke/pkg/core v0.0.0-20261224074011-5b04fcac0192 // indirect
 	github.com/qiangli/yoke/pkg/llmgw v0.0.0-20261224074011-5b04fcac0192 // indirect

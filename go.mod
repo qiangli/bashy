@@ -101,7 +101,7 @@ require (
 	github.com/opencontainers/go-digest v1.0.0
 	github.com/opencontainers/image-spec v1.1.1
 	github.com/pkg/sftp v1.13.13
-	github.com/qiangli/bash v0.0.0-20261224012656-baab5746e089
+	github.com/qiangli/bash v0.0.0-20261224055335-b4ef522fb7ab
 	github.com/qiangli/bashy/yoke v0.0.0
 	github.com/qiangli/coreutils v0.0.0-20261224010014-15a54756f17d
 	github.com/qiangli/ycode v0.3.1-dev.0.20261223204339-ce984ce39e78
@@ -461,7 +461,7 @@ require (
 	github.com/prometheus/common v0.67.5 // indirect
 	github.com/prometheus/procfs v0.20.1 // indirect
 	github.com/prometheus/statsd_exporter v0.29.0 // indirect
-	github.com/qiangli/bash/cmd v0.0.0-20261224012656-baab5746e089 // indirect
+	github.com/qiangli/bash/cmd v0.0.0-20261224055335-b4ef522fb7ab // indirect
 	github.com/qiangli/bonsai v0.0.0-20261123172747-32d78887eb27 // indirect
 	github.com/qiangli/gfy v0.0.0-20261121101804-aab4f6fad5be // indirect
 	github.com/qiangli/outpost v0.14.38-0.20261223172726-7436e0c9cde2 // indirect
