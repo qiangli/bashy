@@ -204,7 +204,7 @@ func TestApproveOnHostRebuildsAndChangesServedVersion(t *testing.T) {
 	root := t.TempDir()
 	home := filepath.Join(root, "bashy-home")
 	app := "site-shaping"
-	srcDir := filepath.Join(home, "src", app)
+	srcDir := filepath.Join(home, "src", "local", app)
 	if err := os.MkdirAll(srcDir, 0o755); err != nil {
 		t.Fatal(err)
 	}

@@ -562,9 +562,9 @@ func TestShapedJSONScopesParser(t *testing.T) {
 		}
 	}
 
-	// Live managed checkout (<home>/src/<app>/shaped.json) updates take effect immediately.
+	// Live managed checkout (<home>/src/local/<app>/shaped.json) updates take effect immediately.
 	home := t.TempDir()
-	appDir := filepath.Join(home, "src", "site-shaping")
+	appDir := filepath.Join(home, "src", "local", "site-shaping")
 	if err := os.MkdirAll(appDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -1123,5 +1123,51 @@ func TestVisitorQuestionsAreOptIn(t *testing.T) {
 	_, off := do(t, s, "GET", "/_shaping/api/me", who{})
 	if off["questions"] != false {
 		t.Fatalf("not opted in, want questions=false, got %v", off["questions"])
+	}
+}
+
+// The panel reads the scopes of the managed checkout in either layout, and an
+// old copy never gives back rights the current checkout does not grant.
+func TestScopesFollowManagedSourceLayout(t *testing.T) {
+	const none = `{"server":{"args":["-addr","$ADDR"]}}`
+	const grants = `{"server":{"args":["-addr","$ADDR"]},"scopes":{"edit":{"circles":["company"]}}}`
+	for name, tc := range map[string]struct {
+		local, old string // shaped.json in each checkout; "" = no checkout, "-" = no file
+		want       string
+	}{
+		"local grants":                    {local: grants, want: ScopeEdit},
+		"old layout only":                 {old: grants, want: ScopeEdit},
+		"both, only the old one grants":   {local: none, old: grants},
+		"local without a manifest":        {local: "-", old: grants},
+		"local with a broken manifest":    {local: "{", old: grants},
+		"both, only the local one grants": {local: grants, old: none, want: ScopeEdit},
+	} {
+		t.Run(name, func(t *testing.T) {
+			home := t.TempDir()
+			for dir, body := range map[string]string{"src/local/site-shaping": tc.local, "src/site-shaping": tc.old} {
+				if body == "" {
+					continue
+				}
+				dir = filepath.Join(home, filepath.FromSlash(dir))
+				if err := os.MkdirAll(dir, 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if body == "-" {
+					continue
+				}
+				if err := os.WriteFile(filepath.Join(dir, "shaped.json"), []byte(body), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			env := map[string]string{"SITE_SSO_SECRET": testSecret, "SITE_SHAPE_APP": "site-shaping", "SITE_SHAPE_HOME": home}
+			s, err := newServerFrom(fixture, func(k string) string { return env[k] })
+			if err != nil {
+				t.Fatal(err)
+			}
+			member := who{"member-edit", "member", "company", "support", "", "a@example.com"}
+			if _, me := do(t, s, "GET", "/_shaping/api/me", member); me["scope"] != tc.want {
+				t.Fatalf("scope = %v, want %q", me["scope"], tc.want)
+			}
+		})
 	}
 }

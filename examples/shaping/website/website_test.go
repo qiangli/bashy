@@ -647,7 +647,7 @@ func TestServeBuildsFromActiveRevisionAndPassesFollowEnv(t *testing.T) {
 
 	// Set up a managed src checkout and an approved active revision in HOME/.bashy.
 	bashyHome := filepath.Join(f.root, "home", ".bashy")
-	srcDir := filepath.Join(bashyHome, "src", "site-shaping")
+	srcDir := filepath.Join(bashyHome, "src", "local", "site-shaping")
 	if err := os.MkdirAll(srcDir, 0o755); err != nil {
 		t.Fatal(err)
 	}

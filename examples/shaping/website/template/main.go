@@ -229,13 +229,13 @@ func resolveShapeSourceLookup(getenv func(string) string) (string, []string) {
 
 // currentScopes returns the app's active shaping scopes: when running against
 // a managed shaped checkout (SITE_SHAPE_APP), live edits from `bashy shape scope`
-// in <home>/src/<app>/shaped.json take effect immediately (failing closed on
+// in the checkout's shaped.json take effect immediately (failing closed on
 // invalid JSON); otherwise the embedded/fixture shaped.json scopes apply.
 func (s *server) currentScopes() Scopes {
 	if s.shapeHome != "" {
 		for _, app := range s.shapeApps {
-			dir := filepath.Join(s.shapeHome, "src", app)
-			if st, err := os.Stat(dir); err != nil || !st.IsDir() {
+			dir, ok := managedSource(s.shapeHome, app)
+			if !ok {
 				continue
 			}
 			raw, err := os.ReadFile(filepath.Join(dir, "shaped.json"))

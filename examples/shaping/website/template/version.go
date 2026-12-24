@@ -188,13 +188,25 @@ func readActiveRevisionFile(path string) (string, time.Time, bool) {
 	return rev, info.ModTime(), true
 }
 
+// managedSource returns the managed checkout of app under home and whether it
+// is a folder. Checkouts live in src/local/<app>. The older src/<app> counts
+// only while src/local/<app> does not exist: a copy left behind there must
+// never grant rights the current manifest no longer grants.
+func managedSource(home, app string) (string, bool) {
+	dir := filepath.Join(home, "src", "local", app)
+	if _, err := os.Lstat(dir); os.IsNotExist(err) {
+		dir = filepath.Join(home, "src", app)
+	}
+	st, err := os.Stat(dir)
+	return dir, err == nil && st.IsDir()
+}
+
 // activeRevision looks up the owner's active revision for the first configured
 // shaped app whose managed src checkout and state record exist.
 func (f *shapeFollower) activeRevision() (app, srcDir, rev string, ok bool) {
 	for _, candidate := range f.Apps {
-		sdir := filepath.Join(f.Home, "src", candidate)
-		st, err := os.Stat(sdir)
-		if err != nil || !st.IsDir() {
+		sdir, found := managedSource(f.Home, candidate)
+		if !found {
 			continue
 		}
 		appStateDir := filepath.Join(f.Home, "shape", encodeStateComponent(candidate))
