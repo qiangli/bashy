@@ -182,4 +182,21 @@ func TestPreflightOpenShellReuseContract(t *testing.T) {
 			t.Fatalf("unexpected output:\n%s", out)
 		}
 	})
+
+	t.Run("unreadable_pin", func(t *testing.T) {
+		// Simulate missing examples/dag/openshell/dag.md by running from a temp dir.
+		elfHome := t.TempDir()
+		writePrebuiltWithManifest(t, filepath.Join(elfHome, "bin"), pinnedRev, false)
+		cmd := exec.Command("/bin/sh", "-c", snippet)
+		cmd.Dir = t.TempDir()
+		cmd.Env = []string{"HOME=" + t.TempDir(), "ELF_HOME=" + elfHome, "PATH=" + toolPath}
+		outBytes, err := cmd.CombinedOutput()
+		out := string(outBytes)
+		if err == nil {
+			t.Fatalf("expected unreadable pin to refuse reuse and require cargo/protoc:\n%s", out)
+		}
+		if !strings.Contains(out, "cannot read pinned revision") || !strings.Contains(out, "cargo is not on PATH") {
+			t.Fatalf("unexpected output:\n%s", out)
+		}
+	})
 }

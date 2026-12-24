@@ -34,8 +34,53 @@ Band: none
 STARTER_GATE_MODE=seated "$BASHY" go test ./tests/starter-gate-e2e -run '^Test(Gate|StarterNamesStayInData)$' -count=1 -v -timeout=40m
 ```
 
+### preflight
+Check that the umbrella workspace, sibling checkouts, and STARTER_GATE_EVIDENCE path needed by `container` are ready before launching containers.
+Effects: read, exec
+Band: none
+
+```bash
+set -eu
+fail=0
+if [ -z "${STARTER_GATE_EVIDENCE:-}" ]; then
+  echo "FAIL: STARTER_GATE_EVIDENCE is unset; fix: set it to a fresh absolute file prefix whose parent directory is writable by the container user (e.g. mkdir -p /var/tmp/ev && chmod 0777 /var/tmp/ev && STARTER_GATE_EVIDENCE=/var/tmp/ev/all)" >&2
+  fail=1
+elif [ -e "$STARTER_GATE_EVIDENCE" ]; then
+  echo "FAIL: STARTER_GATE_EVIDENCE=$STARTER_GATE_EVIDENCE already exists; fix: choose a fresh path that does not exist yet" >&2
+  fail=1
+fi
+gowork=$(go env GOWORK 2>/dev/null || true)
+if [ -z "$gowork" ] || [ "$gowork" = "off" ] || [ ! -f "$gowork" ]; then
+  echo "FAIL: umbrella go.work is not active (GOWORK=${gowork:-empty}); fix: run from a complete umbrella checkout or set GOWORK=/path/to/umbrella/go.work" >&2
+  fail=1
+fi
+root=$(cd .. && pwd)
+for sib in yoke bash coreutils outpost agent-bench; do
+  if [ ! -d "$root/$sib" ]; then
+    echo "FAIL: sibling directory $root/$sib is missing; fix: run from a complete umbrella clone containing $sib" >&2
+    fail=1
+  fi
+done
+if [ ! -f "$root/agent-bench/packs/riverside-bikes/seats.yaml" ]; then
+  echo "FAIL: $root/agent-bench/packs/riverside-bikes/seats.yaml is missing; fix: check out the agent-bench sibling repo" >&2
+  fail=1
+fi
+for repo in bashy yoke bash coreutils outpost; do
+  if [ -d "$root/$repo" ] && ! git -C "$root/$repo" rev-parse --git-dir >/dev/null 2>&1; then
+    echo "FAIL: $root/$repo is not a git repository (required by sourceGit); fix: use a git clone rather than a bare archive" >&2
+    fail=1
+  fi
+done
+if [ "$fail" -ne 0 ]; then
+  echo "starter-gate-e2e preflight FAILED" >&2
+  exit 1
+fi
+echo "ok: starter-gate-e2e preflight PASS"
+```
+
 ### container
 Build from the locked Bashy base and run the seated DAG with Podman through Bashy OCI. Evidence is mounted to the host. Run on the Linux gate host with a complete umbrella clone and provisioned network access for tools and dependencies. Native preflight evidence is refused.
+Requires: preflight
 Effects: read, write, exec, net
 Band: none
 

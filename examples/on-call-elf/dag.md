@@ -93,11 +93,16 @@ if [ "$need_openshell_build" -eq 0 ] && { [ ! -f "$ELF_HOME/bin/OPENSHELL_REV" ]
   need_openshell_build=1
   prebuilt_reason="no manifest (OPENSHELL_REV/SHA256SUMS)"
 fi
-if [ "$need_openshell_build" -eq 0 ] && [ -n "$pinned_rev" ]; then
-  have_rev=$(cat "$ELF_HOME/bin/OPENSHELL_REV" 2>/dev/null || true)
-  if [ "$have_rev" != "$pinned_rev" ]; then
+if [ "$need_openshell_build" -eq 0 ]; then
+  if [ -z "$pinned_rev" ]; then
     need_openshell_build=1
-    prebuilt_reason="revision mismatch (have ${have_rev:-none}, want $pinned_rev)"
+    prebuilt_reason="cannot read pinned revision heading from ${starter:-examples/dag/openshell/dag.md}"
+  else
+    have_rev=$(cat "$ELF_HOME/bin/OPENSHELL_REV" 2>/dev/null || true)
+    if [ "$have_rev" != "$pinned_rev" ]; then
+      need_openshell_build=1
+      prebuilt_reason="revision mismatch (have ${have_rev:-none}, want $pinned_rev)"
+    fi
   fi
 fi
 if [ "$need_openshell_build" -eq 0 ]; then
@@ -202,12 +207,16 @@ pinned_rev=""
 if [ -n "$starter" ]; then
   pinned_rev=$(sed -n 's|^# .*[(]https://github.com/[A-Za-z0-9_./-]*/tree/\([0-9a-f]\{40\}\)[)]$|\1|p' "$starter")
 fi
+if [ -z "$pinned_rev" ]; then
+  echo "FAIL: cannot read pinned OpenShell revision heading from ${starter:-examples/dag/openshell/dag.md}; expected '# ... (https://github.com/<owner>/<repo>/tree/<40-hex-sha>)'" >&2
+  exit 1
+fi
 reuse_ok=1
 for bin in openshell openshell-gateway openshell-driver-podman openshell-sandbox openshell-supervisor; do
   [ -x "$ELF_HOME/bin/$bin" ] || reuse_ok=0
 done
 [ "$reuse_ok" -eq 1 ] && [ -f "$ELF_HOME/bin/OPENSHELL_REV" ] && [ -f "$ELF_HOME/bin/SHA256SUMS" ] || reuse_ok=0
-if [ "$reuse_ok" -eq 1 ] && [ -n "$pinned_rev" ] && [ "$(cat "$ELF_HOME/bin/OPENSHELL_REV" 2>/dev/null || true)" != "$pinned_rev" ]; then
+if [ "$reuse_ok" -eq 1 ] && [ "$(cat "$ELF_HOME/bin/OPENSHELL_REV" 2>/dev/null || true)" != "$pinned_rev" ]; then
   reuse_ok=0
 fi
 if [ "$reuse_ok" -eq 1 ] && ! (cd "$ELF_HOME/bin" && sha256sum -c --status SHA256SUMS 2>/dev/null); then
