@@ -174,6 +174,14 @@ func adminURL() (string, error) {
 	return u, validURL(u)
 }
 
+// The Today item opens the person's daily page. The apps console serves it, so
+// it is offered exactly when Apps is.
+const (
+	todayMenuTitle   = "Today"
+	todayMenuTooltip = "What needs you and what is new"
+	todayURL         = appURL + "today/"
+)
+
 // The Steward item opens the Steward app: only the private chat with the
 // steward, with controls to switch its agent and start or stop it (sprint 780).
 // Closing the window, or quitting the tray, leaves the steward as it is.
@@ -337,6 +345,7 @@ func (t *tray) run(items []extraItem, admin string, steward *url.URL) {
 		t.windows = make(map[string]*windowProcess)
 		statusItem := systray.AddMenuItem("Outpost: checking…", "")
 		statusItem.Disable()
+		today := systray.AddMenuItem(todayMenuTitle, todayMenuTooltip)
 		t.admin = systray.AddMenuItem("Admin", "Open outpost admin")
 		t.admin.Disable()
 		t.apps = systray.AddMenuItem("Apps", "Open bashy apps")
@@ -461,6 +470,7 @@ func (t *tray) run(items []extraItem, admin string, steward *url.URL) {
 				return up
 			}
 		}
+		refreshToday := watchService(today, todayMenuTitle, appAddr)
 		refreshApps := watchService(t.apps, "Apps", appAddr)
 		refreshChat := watchService(chat, stewardTitle, steward.Host)
 		// The browser hub item flips the hub's logical gate; it never starts
@@ -505,6 +515,7 @@ func (t *tray) run(items []extraItem, admin string, steward *url.URL) {
 		}()
 		go func() {
 			refresh(true)
+			refreshToday()
 			refreshApps()
 			refreshChat()
 			refreshHub()
@@ -518,6 +529,7 @@ func (t *tray) run(items []extraItem, admin string, steward *url.URL) {
 					return
 				}
 				refresh(false)
+				refreshToday()
 				refreshApps()
 				refreshChat()
 				refreshHub()
@@ -526,6 +538,13 @@ func (t *tray) run(items []extraItem, admin string, steward *url.URL) {
 		go func() {
 			for range t.admin.ClickedCh {
 				t.open(admin, "Outpost Admin")
+			}
+		}()
+		go func() {
+			for range today.ClickedCh {
+				if refreshToday() {
+					t.open(todayURL, todayMenuTitle)
+				}
 			}
 		}()
 		go func() {

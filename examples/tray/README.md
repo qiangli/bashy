@@ -14,8 +14,9 @@ outpost runs, reads `outpost status --json` at most once a minute (pairing).
 Admin uses `http://127.0.0.1:17777`, or the host:port in `OUTPOST_ADMIN_ADDR`,
 and is disabled when outpost is off. Apps opens `http://127.0.0.1:22749/`, the
 apps console that outpost's `apps` service unit runs; while it does not answer
-the item reads "Apps (service not running)" and is disabled. Quit closes the
-tray and its windows only.
+the item reads "Apps (service not running)" and is disabled. Today, the first
+item, opens the Today page of the same console and follows the same rule. Quit
+closes the tray and its windows only.
 
 The tray never controls a process: it never starts, stops, enables or restarts
 outpost, nor any of its service units (including the apps console).

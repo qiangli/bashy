@@ -264,3 +264,22 @@ func TestStewardMenuItemAndTrayNeverStopsTheSteward(t *testing.T) {
 		}
 	}
 }
+
+// Today opens the daily page of the apps console, and comes first in the menu.
+func TestTodayMenuItem(t *testing.T) {
+	if todayMenuTitle != "Today" || todayURL != "http://127.0.0.1:22749/today/" {
+		t.Fatalf("today item = %q %q", todayMenuTitle, todayURL)
+	}
+	if err := validURL(todayURL); err != nil {
+		t.Fatal(err)
+	}
+	src, err := os.ReadFile("main.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	today := strings.Index(string(src), "AddMenuItem(todayMenuTitle")
+	admin := strings.Index(string(src), `AddMenuItem("Admin"`)
+	if today < 0 || admin < 0 || today > admin {
+		t.Fatalf("Today must be added before Admin (today %d, admin %d)", today, admin)
+	}
+}
