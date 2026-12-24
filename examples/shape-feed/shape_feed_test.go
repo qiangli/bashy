@@ -6,6 +6,7 @@ package shapefeed
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -31,9 +32,52 @@ func TestMain(m *testing.M) {
 	if err != nil {
 		panic(err)
 	}
+	// The commands get a home of their own (childEnv). This process gets an
+	// empty one, so a command started without childEnv writes there, and the
+	// run fails, instead of on the board of the person who runs the tests.
+	for _, name := range []string{"GOMODCACHE", "GOCACHE"} {
+		out, err := exec.Command("go", "env", name).Output()
+		if err != nil {
+			panic(err)
+		}
+		os.Setenv(name, strings.TrimSpace(string(out)))
+	}
+	outside := filepath.Join(buildDir, "outside")
+	os.Setenv("HOME", outside)
+	os.Setenv("BASHY_HOME", filepath.Join(outside, ".bashy"))
 	code := m.Run()
+	for _, dir := range []string{".bashy", ".agents", ".config/bashy", ".cache/bashy"} {
+		if entries, _ := os.ReadDir(filepath.Join(outside, dir)); len(entries) != 0 {
+			fmt.Fprintf(os.Stderr, "a command ran without childEnv and wrote to the outer home: ~/%s has %v\n", dir, entries)
+			code = 1
+		}
+	}
 	os.RemoveAll(buildDir)
 	os.Exit(code)
+}
+
+// childEnv is the environment of every bashy command here: one temporary home
+// for the whole run, so adapters are built once.
+func childEnv() []string {
+	home := filepath.Join(buildDir, "home")
+	return append(os.Environ(), "HOME="+home, "BASHY_HOME="+filepath.Join(home, ".bashy"),
+		"XDG_CONFIG_HOME="+filepath.Join(home, ".config"), "XDG_CACHE_HOME="+filepath.Join(home, ".cache"))
+}
+
+// seenCount reads how often this host saw a report. The todo keeps the count
+// of the first filing; a plain repeat raises only this tally.
+func (f *fixture) seenCount(id string) string {
+	f.t.Helper()
+	paths, _ := filepath.Glob(filepath.Join(buildDir, "home", ".bashy", "feedback", "seen", "*", id))
+	if len(paths) != 1 {
+		f.t.Fatalf("host tallies of %s: %v", id, paths)
+	}
+	raw, err := os.ReadFile(paths[0])
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	count, _, _ := strings.Cut(string(raw), "\t")
+	return count
 }
 
 func moduleRoot(t *testing.T) string {
@@ -234,7 +278,7 @@ func (f *fixture) run(args ...string) (string, int) {
 	defer cancel()
 	cmd := exec.CommandContext(ctx, f.realBin, append([]string{"--bashsharp", f.script}, args...)...)
 	cmd.Dir = f.workDir
-	cmd.Env = append(os.Environ(),
+	cmd.Env = append(childEnv(),
 		"BASHY_TODO_DIR="+f.todoDir,
 		"BASHY_HINTS=off",
 		"BASHY_TELEMETRY_QUIET=1",
@@ -271,7 +315,7 @@ func (f *fixture) listTodos() []struct {
 	f.t.Helper()
 	cmd := exec.Command(f.realBin, "todo", "list", "--all", "--json")
 	cmd.Dir = f.workDir
-	cmd.Env = append(os.Environ(), "BASHY_TODO_DIR="+f.todoDir, "BASHY_HINTS=off", "BASHY_TELEMETRY_QUIET=1")
+	cmd.Env = append(childEnv(), "BASHY_TODO_DIR="+f.todoDir, "BASHY_HINTS=off", "BASHY_TELEMETRY_QUIET=1")
 	if adapterDir != "" {
 		cmd.Env = append(cmd.Env, "BASHY_ADAPTER_CACHE="+adapterDir)
 	}
@@ -307,7 +351,7 @@ func (f *fixture) listTodos() []struct {
 	for _, id := range ids {
 		scmd := exec.Command(f.realBin, "todo", "show", id)
 		scmd.Dir = f.workDir
-		scmd.Env = append(os.Environ(), "BASHY_TODO_DIR="+f.todoDir, "BASHY_HINTS=off", "BASHY_TELEMETRY_QUIET=1")
+		scmd.Env = append(childEnv(), "BASHY_TODO_DIR="+f.todoDir, "BASHY_HINTS=off", "BASHY_TELEMETRY_QUIET=1")
 		if adapterDir != "" {
 			scmd.Env = append(scmd.Env, "BASHY_ADAPTER_CACHE="+adapterDir)
 		}
@@ -525,7 +569,7 @@ func (f *fixture) todoShow(id string) string {
 	f.t.Helper()
 	cmd := exec.Command(f.realBin, "todo", "show", id)
 	cmd.Dir = f.workDir
-	cmd.Env = append(os.Environ(), "BASHY_TODO_DIR="+f.todoDir, "BASHY_HINTS=off", "BASHY_TELEMETRY_QUIET=1")
+	cmd.Env = append(childEnv(), "BASHY_TODO_DIR="+f.todoDir, "BASHY_HINTS=off", "BASHY_TELEMETRY_QUIET=1")
 	if adapterDir != "" {
 		cmd.Env = append(cmd.Env, "BASHY_ADAPTER_CACHE="+adapterDir)
 	}
@@ -618,8 +662,11 @@ func TestShapeFeedAdminApplyAndReread(t *testing.T) {
 		if !slices.Equal(ids, wantIDs) {
 			t.Fatalf("todo ids = %v, want %v", ids, wantIDs)
 		}
-		if !strings.Contains(f.todoShow(wantIDs[0]), "seen "+pass.firstCount+" times") {
-			t.Fatalf("todo count did not reach %s", pass.firstCount)
+		if !strings.Contains(f.todoShow(wantIDs[0]), "seen 3 times") {
+			t.Fatal("the todo lost the count of its first filing")
+		}
+		if pass.firstCount != "3" && f.seenCount(wantIDs[0]) != pass.firstCount {
+			t.Fatalf("host tally = %s, want %s", f.seenCount(wantIDs[0]), pass.firstCount)
 		}
 		trace, err := os.ReadFile(f.feedbackLog)
 		if err != nil {

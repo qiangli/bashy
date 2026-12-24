@@ -1018,7 +1018,15 @@ func TestRealFeedbackIntakeRepeat(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"seen 2 times", "feedback:triage", "priority: p1", "test-epic", "Source: https://github.com/acme/shop/issues/1"} {
+	// A plain repeat leaves the todo as filed and raises this host's tally.
+	tallies, _ := filepath.Glob(filepath.Join(f.root, "isolated-home", "bashy", "feedback", "seen", "*", "fb-*"))
+	if len(tallies) != 1 {
+		t.Fatalf("host tallies: %v", tallies)
+	}
+	if tally, err := os.ReadFile(tallies[0]); err != nil || !strings.HasPrefix(string(tally), "2\t") {
+		t.Errorf("host tally = %q (%v), want 2", tally, err)
+	}
+	for _, want := range []string{"seen 1 times", "feedback:triage", "priority: p1", "test-epic", "Source: https://github.com/acme/shop/issues/1"} {
 		if !strings.Contains(string(raw), want) {
 			t.Errorf("missing %q in real todo:\n%s", want, raw)
 		}
