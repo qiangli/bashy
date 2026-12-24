@@ -68,8 +68,32 @@ else
   echo "FAIL: landlock is not listed in $lsm_file, the sandbox cannot confine files; fix: boot a kernel with landlock in its LSM list, then check with: cat /sys/kernel/security/lsm" >&2
   fail=1
 fi
-for tool in go git cargo protoc; do
+ELF_HOME="${ELF_HOME:-$HOME/.cache/bashy/on-call-elf}"
+ELF_HOME="${ELF_HOME/\$HOME/$HOME}"
+need_openshell_build=0
+for bin in openshell openshell-gateway openshell-driver-podman openshell-sandbox openshell-supervisor; do
+  if [ ! -x "$ELF_HOME/bin/$bin" ]; then
+    need_openshell_build=1
+  fi
+done
+if [ "$need_openshell_build" -eq 0 ] && [ -f "$ELF_HOME/bin/SHA256SUMS" ]; then
+  if ! (cd "$ELF_HOME/bin" && sha256sum -c --status SHA256SUMS 2>/dev/null); then
+    echo "WARN: $ELF_HOME/bin/SHA256SUMS check failed; rebuild tools (cargo, protoc) required" >&2
+    need_openshell_build=1
+  fi
+fi
+for tool in go git; do
   if command -v "$tool" >/dev/null 2>&1; then
+    echo "ok: $tool is on PATH"
+  else
+    echo "FAIL: $tool is not on PATH; fix: install it and put it on PATH, then check with: command -v $tool" >&2
+    fail=1
+  fi
+done
+for tool in cargo protoc; do
+  if [ "$need_openshell_build" -eq 0 ]; then
+    echo "ok: $tool not required (all 5 prebuilt OpenShell binaries verified in $ELF_HOME/bin)"
+  elif command -v "$tool" >/dev/null 2>&1; then
     echo "ok: $tool is on PATH"
   else
     echo "FAIL: $tool is not on PATH; fix: install it and put it on PATH, then check with: command -v $tool" >&2

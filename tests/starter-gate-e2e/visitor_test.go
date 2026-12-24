@@ -408,6 +408,15 @@ func (g *gate) visitorDelegate(t *testing.T) {
 		"git": gitBin(t), "candidate": ".", "patch": filepath.Join(g.starterDir, g.starter.Patch), "receipt": receipt,
 	})
 
+	// Unattended shaping is off by default: confirm the refusal before opting
+	// this container's contractor seat in.
+	refusedCmd := g.command(g.ctx, "c", []string{"PATH=" + g.bin + string(os.PathListSeparator) + os.Getenv("PATH"), "TEAM_TRIAGE_BASHY_BIN=" + g.bin + string(filepath.Separator) + executable("bashy")}, "team-triage", visitorTriageAgent, "run")
+	refusedOut, refusedErr := refusedCmd.CombinedOutput()
+	if refusedErr == nil || !strings.Contains(string(refusedOut), "unattended shaping is off") {
+		t.Fatalf("expected default unattended-shaping refusal before opt-in: err=%v out=%s", refusedErr, refusedOut)
+	}
+	g.cli(t, "c", "shape", "auto", "on")
+
 	out := g.visitorTriage(t, visitorTriageAgent, "run")
 	if !strings.Contains(out, "delegate "+g.visitorTodo) {
 		t.Fatalf("team-triage did not delegate todo %s: %s", g.visitorTodo, out)
