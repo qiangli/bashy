@@ -11,6 +11,27 @@ quotes the sentence above and links here. The implementation contract is
 [shape-contract.md](shape-contract.md); the user walkthrough is
 [overview.md § Software Shaping](overview.md#software-shaping-make-your-tools-fit-you).
 
+## One finished example
+
+A shop owner runs the [storefront starter](../examples/storefront/README.md) and
+wants a holiday notice.
+
+1. **The request:** "Say on the front page that we are closed from 28 December to 1 January."
+2. **The change:** one new line in `cmd/server/pages.html`:
+
+   ```html
+   <p>Closed from 28 December to 1 January. Orders are ready again on 2 January.</p>
+   ```
+
+3. **The check:** the shop's own build and tests pass. The live shop has not changed yet.
+4. **The approval:** the owner approves, and their front page shows the notice. Another user's version stays as it was.
+5. **The way back:** one undo removes the notice. A restore brings it back.
+
+We ran steps 2 to 5 end to end on 23 December 2026 and read the served page
+after each one. In that run the line was typed by hand and handed in with
+`--from DIR`; with an agent, `bashy shape wish` writes it from the request, and
+every later step is the same.
+
 ## The loop
 
 ```text
@@ -65,14 +86,15 @@ A thing is shaped *correctly* only when all eight hold.
 
 | Feature | Status | Evidence |
 |---|---|---|
-| CLI lifecycle: wish, verify, preview, approve, reject, undo, restore, submit | Shipped since v1.0.0-rc.27 | [release notes](releases/v1.0.0-rc.27.md) |
-| Promotion: remote, outgoing, push, incoming, pull | Shipped since v1.0.0-rc.27 | [overview](overview.md#the-promotion-path) |
-| Web console shaping, scoped to a principal | Opt-in trial | [shaping-trial.md](shaping-trial.md) |
+| CLI lifecycle: wish, verify, preview, approve, reject, undo, restore, submit | Shipped | [shape contract](../shapeware/shape/CONTRACT.md), 55 of 55 assertions passed on Linux on 2026-12-24; the [Hello World smoke](release-runbook.md#shaping-lifecycle-smoke-release-gate) runs on every release candidate |
+| An app's stored data survives a change, an undo and a restore | Shipped | [shape contract](../shapeware/shape/CONTRACT.md), S-51 to S-55 |
+| Promotion: remote, outgoing, push, incoming, pull | Shipped | the two-host [promotion gate](release-runbook.md#shaping-lifecycle-smoke-release-gate), required for a release that touches shaping |
+| Proposing a change upstream as a pull request from your fork; a member's own copy | Shipped since v1.0.0-rc.52 | [release notes](releases/v1.0.0-rc.52.md#shaping) |
+| Proposing a change to bashy's own source, tested in an isolated clone and approved into your `local` branch | Shipped in v1.0.0-rc.59 | [shape contract](../shapeware/shape/CONTRACT.md), S-34 to S-48 |
 | Hello World walkthrough (web and CLI) | Shipped example | [examples/shaping/hello-world](../examples/shaping/hello-world/README.md) |
-| Cross-platform shaping validation | In progress | [known issues](releases/v1.0.0-rc.27-known-issues.md) |
-| Test-first shaping (red on base, green on candidate, refactor without drift) | Planned | Sprint 621 |
-| Shaping bashy itself from a reproducible source install | Planned | Sprints 617–618 |
-| Shaping from a free cloud workspace | Planned | Sprint 615 |
+| Shaping on macOS and Windows | In progress; the full contract has been run on Linux only | [shape contract](../shapeware/shape/CONTRACT.md) |
+| Web console shaping, scoped to a principal | Opt-in trial | [shaping-trial.md](shaping-trial.md) |
+| A group shaping one app together, with the owner approving | Proven in a sandbox with a stand-in agent; a run with a real agent is still to come | [group shaping gate](../tests/group-shaping-e2e/README.md) |
 
 Only rows marked shipped are product claims. Each one names its evidence.
 
