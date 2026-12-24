@@ -864,7 +864,7 @@ def scenario(c, o, a, outpost):
 
 
 def main():
-    os.environ.update(PATH="/fixture:/tools:/go/bin:/python/bin:/usr/bin:/bin",
+    os.environ.update(PATH="/fixture:/tools:/go/bin:/python/bin:/usr/bin:/bin:/opt/bashy/bin",
                       BASHY_HOME=str(C_HOME), BASHY_HINTS="off", BASHY_LLM_PORT=str(C_PORT),
                       GIT_TERMINAL_PROMPT="0", USER="bashy", LOGNAME="bashy",
                       GOMAXPROCS="4", GOTOOLCHAIN="local", GOPROXY="off", GOWORK="off",

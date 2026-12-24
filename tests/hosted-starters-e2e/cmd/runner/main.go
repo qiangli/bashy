@@ -134,9 +134,12 @@ func main() {
 	}
 	git, err := exec.LookPath("git")
 	if err != nil {
-		fail("the gate lane needs a git compatible with the Ubuntu base")
+		fail("the gate lane needs a git executable; install git")
 	}
-	mounts := map[string]string{"/bashy-src": root, "/go": strings.TrimSpace(string(goroot)), "/tools/git": git}
+	mounts := map[string]string{"/bashy-src": root, "/go": strings.TrimSpace(string(goroot)), "/tools/git": git,
+		// The locked base is FROM scratch: it has no C library. Git comes
+		// from the lane, so its loader and libraries do too.
+		"/lib64": "/lib64", "/lib/x86_64-linux-gnu": "/lib/x86_64-linux-gnu"}
 	for _, tool := range []string{"bashy", "outpost", "delegate", "scenario", "codex"} {
 		p := filepath.Join(bin, tool)
 		record("%s sha256=%s", tool, sum(p))

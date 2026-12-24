@@ -250,7 +250,7 @@ var bindingFailures = map[string]string{}
 var bindings = map[string]string{"codex": "codex:gpt6-sol", "claude": "claude:opus5", "agy": "agy:gemini3.8-flash"}
 
 func setup() {
-	for k, v := range map[string]string{"PATH": "/tools:/go/bin:/usr/bin:/bin", "BASHY_HOME": filepath.Join(home, ".bashy"),
+	for k, v := range map[string]string{"PATH": "/tools:/go/bin:/usr/bin:/bin:/opt/bashy/bin", "BASHY_HOME": filepath.Join(home, ".bashy"),
 		"BASHY_HINTS": "off", "GIT_TERMINAL_PROMPT": "0", "USER": "bashy", "LOGNAME": "bashy", "GOMAXPROCS": "4",
 		"GOTOOLCHAIN": "local", "GOPROXY": "off", "GOWORK": "off", "GOFLAGS": "-mod=mod",
 		"OUTPOST_ADMIN_ADDR": "127.0.0.1:18882", "OUTPOST_INGRESS_TRUST_LOOPBACK": "1"} {

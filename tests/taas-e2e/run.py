@@ -45,11 +45,14 @@ def main():
         binary_dir = Path(os.environ["GROUP_SHAPING_BIN"]).resolve()
         git = shutil.which("git")
         if not git:
-            raise RuntimeError("the gate lane needs an Ubuntu-compatible git executable")
+            raise RuntimeError("the gate lane needs a git executable; install git")
         mounts = {"/fixture": HERE, "/group-shaping": GS,
                   "/python": Path(os.environ["GROUP_SHAPING_PYTHON"]),
                   "/go": Path(subprocess.check_output(["go", "env", "GOROOT"], text=True).strip()),
-                  "/tools/git": Path(git)}
+                  "/tools/git": Path(git),
+                  # The locked base is FROM scratch: it has no C library. Python
+                  # and Git come from the lane, so their loader and libraries do too.
+                  "/lib64": Path("/lib64"), "/lib/x86_64-linux-gnu": Path("/lib/x86_64-linux-gnu")}
         if toolbox:
             # The container has no network: fill the lane's module cache with
             # toolbox's pinned modules here and mount it read-only.
