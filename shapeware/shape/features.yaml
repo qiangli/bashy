@@ -47,6 +47,14 @@
   acceptance:
     - S-27 and S-28 confirm undo returns to the baseline and persists it as active.
     - S-29 and S-30 restore the approved version by name and confirm it stays active.
+- id: app-data
+  effort: 3
+  status: verified
+  critical: true
+  intent: Keep what an app stored for a person through a change, an undo and a restore of a named version.
+  acceptance:
+    - S-51 stores a note through the app itself, and S-52 reads it back while a verified candidate is pending.
+    - S-53 reads it from the approved version, S-54 after undo and S-55 after restore by name, notes written in between included.
 - id: member-scope
   effort: 3
   status: verified
@@ -77,10 +85,6 @@
   effort: 8
   status: tbd
   intent: Two members shape one app through the mounted site MCP with owner approval, stale-base refusal and pull/push replay refusal, using a real shaping agent (KI-1).
-- id: restore-data-asserted
-  effort: 3
-  status: tbd
-  intent: Assert that app data written before a change is intact after approve and after restore of a named version (KI-2).
 - id: mcp-restore-named
   effort: 2
   status: tbd

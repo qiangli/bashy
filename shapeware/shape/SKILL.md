@@ -54,7 +54,7 @@ Everything below describes operating **this bashy reference build**. It is not a
 | 2027 positioning claim | Assertion evidence | Open coverage |
 |---|---|---|
 | Software shaping prepares isolated changes and lets the user inspect them before activation. | `wish-candidate`, `inspect-status` and `preview-candidate` (S-17 through S-23, S-33) cover import, patch, baseline isolation and the web preview URL. | Agent generation, rendered preview and native app previews. |
-| A checked change is activated explicitly and can be reversed. | `verify-candidate` and `approve-activate` (S-21, S-24, S-25) cover the passing verdict and active revision. `history-versions` and `undo-restore` (S-26 through S-30) cover version listing, undo and restore by name. | App data across restore (KI-2). |
+| A checked change is activated explicitly and can be reversed. | `verify-candidate` and `approve-activate` (S-21, S-24, S-25) cover the passing verdict and active revision. `history-versions` and `undo-restore` (S-26 through S-30) cover version listing, undo and restore by name. `app-data` (S-51 through S-55) covers a person's stored data across approve, undo and restore. | Data whose format changes between versions. |
 | Owners decide which members can shape an app. | `member-scope` (S-09, S-10, S-31, S-32) covers scope-name validation, assigning a circle and reading the persisted grant. | Member authorization, site MCP and real-agent group shaping (KI-1, KI-3). |
 
 ## Operating the bashy reference
@@ -67,11 +67,6 @@ Everything below describes operating **this bashy reference build**. It is not a
 - KI-1 [open] feature:group-shaping the group shaping loop is proven only in a sandbox with a stub agent -> report it as sandbox-proven only; do not claim a real-agent group loop
   retry: 1
   cause: proven (tests/group-shaping-e2e runs the real delegate, verifier and approval path with a stub Codex fixture and synthetic accounts)
-  expires: 2027-01-31
-  todo: none
-- KI-2 [open] feature:undo-restore app data across a change and a restore is not asserted -> report data survival across restore as unasserted
-  retry: 1
-  cause: proven (no assertion in CONTRACT.md or the reference runs covers app data after a restore)
   expires: 2027-01-31
   todo: none
 - KI-3 [open] feature:site-mcp-shaping the site MCP has shape_undo but no restore of a named version -> use the CLI `shape restore APP VERSION` through the owner for a named version

@@ -4,7 +4,7 @@ Behavioural specification for the `shape` surface (`bashy shape` plus the site M
 
 ## How assertions are judged
 
-- Run the assertions in order in a disposable work directory with one fresh HOME and TMPDIR per run. S-01 through S-13 and S-49 use an unregistered name. S-16 copies `examples/fixture/` into HOME, commits the fixture with fixed Git metadata, and registers it with `bashy app add` through a local file URL to preserve the baseline revision. It also prepares a separate workspace with an edited greeting. The fixture has a read-only smoke check and needs neither a shaping agent nor a running console.
+- Run the assertions in order in a disposable work directory with one fresh HOME and TMPDIR per run. S-01 through S-13 and S-49 use an unregistered name. S-51 through S-55 use a second app, `shape-notes`: the same fixture plus the unit `examples/note.md`, which stores notes. `examples/note.sh` opens it in a console on a loopback port, as the person who runs the judge, so the app itself writes and reads the data. S-16 copies `examples/fixture/` into HOME, commits the fixture with fixed Git metadata, and registers it with `bashy app add` through a local file URL to preserve the baseline revision. It also prepares a separate workspace with an edited greeting. The fixture has a read-only smoke check and needs neither a shaping agent nor a running console.
 - The lifecycle uses the synthetic principal `shape-tester`. For the scope commands the judge sets the local login and principal to `shape-owner`.
 - Commands with `--json` and a JSON block are compared structurally. `"..."` matches any value, and `"...": "..."` allows additional object keys. An object without that marker is closed. `{ID}` binds the candidate ID and `{KEY}` binds its revision for the rest of the run.
 - Plain text is checked where a console block gives it. The trailing `...` in refusal messages leaves the hint open. S-11 through S-13 assert exit codes only because the message can include the local HOME path. `session gotest PKG NAME` runs one exact test in the pinned implementation with stand-in agents and fails on a missing or skipped test.
@@ -31,9 +31,10 @@ Behavioural specification for the `shape` surface (`bashy shape` plus the site M
 - `undo` restores the previous version through the trusted gate; `restore` restores a named version through the same gate. S-27 through S-30 assert the resulting revision and the persisted active selection. S-12 and S-13 assert refusal on an unfetched app.
 - `history` lists the selected principal's versions. `status` shows the active version and candidates; `show` inspects one candidate; `diff` shows its patch.
 - **Site MCP.** The mounted site MCP registers exactly the shaping tools `shape_wish`, `shape_pull`, `shape_push`, `shape_verify`, `shape_preview`, `shape_approve` and `shape_undo`. Verified members with `shape` scope can wish, verify and preview; a wish from a member without that scope becomes a request on the owner's queue without running an agent. Approve and undo need the owner or a verified member with `approve` scope; through the gateway's gated route they stay owner-only (S-50). There is no MCP tool that restores a named version (KI-3). Account strangers and anonymous visitors cannot shape or file requests.
+- **App data.** What an app has stored for a person belongs to that person, not to a version. `wish`, `verify`, `approve`, `undo` and `restore` change which version runs; they never remove, roll back or replace that data. So a note written on one version is there on every version selected later, a restored older version included (S-51 through S-55). This covers data that both versions can read; a change of the data's format is not asserted.
 - **Scope administration.** The local owner can persist a `shape` grant naming a circle. A separate `scope ls` reads the same grant (S-31, S-32).
 - **Source proposals.** `wish src/REPO REQUEST` builds in an isolated clone of the managed checkout's local branch and opens a local proposal; the live checkout is untouched until `approve` (S-34). The wish names the commit it builds on and the command that moves it (S-35). The proposal's title is the request's first line, its author is the shaping agent (S-36), and its recorded test is the repository gate followed by the story's own tests when `--test CMD` is given (S-37); `verify` and `approve` refuse a proposal whose recorded test failed (S-38). `approve` merges the proposal into the checkout's `local` branch and leaves `pristine` unchanged (S-39). `--test` on an app is refused with the source form named (S-40). `undo src/REPO` closes the newest open proposal when one is open (S-43); when none is open it reverts the last approved proposal on `local` by a new commit on top that keeps history and `pristine` unchanged and records `undone`, `undone_by`, `undone_at` and `undo_sha` on the proposal, with a second `undo` reverting the proposal approved before it (S-41). If un-undone commits sit on `local` above that proposal, `undo` refuses and names them (S-42); with neither an open nor an approved proposal on `local`, `undo` refuses and names what to do (S-44). `wish src/REPO --rework ID NOTE` sends an open proposal back to the agent that authored it in an isolated clone of the proposal's own head, adds the new commit to the proposal, reruns its recorded test to replace the old result, keeps the proposal's ID, title and author, and leaves the live checkout untouched until `approve` (S-45). A rework whose test fails is recorded as `fail` and refused by `verify` and `approve` (S-46); rework of a proposal that is not `open` is refused with the fix named (S-47); `--rework` on an app is refused with the source form named (S-48).
-- **Group shaping evidence.** The group loop above (member wish, owner approval, a second candidate from an old base refused naming both revisions, pull/edit/push with replay refusal) is proven only in a sandbox with a stub agent and synthetic accounts (KI-1). App data across a change and a restore is not asserted anywhere in this contract (KI-2).
+- **Group shaping evidence.** The group loop above (member wish, owner approval, a second candidate from an old base refused naming both revisions, pull/edit/push with replay refusal) is proven only in a sandbox with a stub agent and synthetic accounts (KI-1).
 
 ### S-01
 Refuse `status` for an unregistered app, as plain text on stderr with exit 1.
@@ -445,5 +446,64 @@ On the site MCP, `shape_approve` and `shape_undo` admit the owner and a verified
 ```console
 $ session gotest ./internal/agentos TestSiteMCPScopeMatrix
 PASS TestSiteMCPScopeMatrix
+```
+exit: 0
+
+### S-51
+A new app stores a person's note.
+```console
+$ mkdir -p "$HOME/notes"
+$ cp -R examples/fixture/public examples/fixture/checks examples/fixture/contract.bsh "$HOME/notes/"
+$ mkdir "$HOME/notes/api"
+$ cp examples/note.md "$HOME/notes/api/"
+$ cp -R "$HOME/notes" "$HOME/notes-edit"
+$ sed 's/version 1/version 2/' examples/note.md > "$HOME/notes-edit/api/note.md"
+$ git -C "$HOME/notes" init -q
+$ git -C "$HOME/notes" add .
+$ git -C "$HOME/notes" -c user.name='Shape Fixture' -c user.email=shape-fixture@example.invalid -c commit.gpgsign=false commit -qm 'Notes, version 1'
+$ bashy app add shape-notes --type shaped --source "file://$HOME/notes" > "$HOME/notes.log"
+$ bashy examples/note.sh first
+version 1: first;
+```
+exit: 0
+
+### S-52
+A pending, verified candidate leaves the stored note as it was.
+```console
+$ shape wish shape-notes --from "$HOME/notes-edit" --user "os:$(id -un)" --json > "$HOME/notes-wish.json"
+$ jq -r .id "$HOME/notes-wish.json" > "$HOME/notes-id"
+$ shape verify shape-notes "$(cat "$HOME/notes-id")" --user "os:$(id -un)" --json > "$HOME/notes.log"
+$ bashy examples/note.sh
+version 1: first;
+```
+exit: 0
+
+### S-53
+After approval the new version runs, and it has the note written before the change.
+```console
+$ shape approve shape-notes "$(cat "$HOME/notes-id")" --user "os:$(id -un)" --json > "$HOME/notes.log"
+$ bashy src name shape-notes "$(jq -r .rev "$HOME/notes-wish.json")" version-two --user "os:$(id -un)" > "$HOME/notes.log"
+$ bashy examples/note.sh
+version 2: first;
+```
+exit: 0
+
+### S-54
+Undo brings back the earlier version and keeps a note written on the later one.
+```console
+$ bashy examples/note.sh second > "$HOME/notes.log"
+$ shape undo shape-notes --user "os:$(id -un)" --json > "$HOME/notes.log"
+$ bashy examples/note.sh
+version 1: first;second;
+```
+exit: 0
+
+### S-55
+Restoring a named version keeps every note, one written after the undo included.
+```console
+$ bashy examples/note.sh third > "$HOME/notes.log"
+$ shape restore shape-notes version-two --user "os:$(id -un)" --json > "$HOME/notes.log"
+$ bashy examples/note.sh
+version 2: first;second;third;
 ```
 exit: 0
