@@ -310,6 +310,30 @@ func TestDistUsesReleaseModules(t *testing.T) {
 	if r.failures != 0 || !slices.Equal(modules, want) {
 		t.Fatalf("dist module inventory %q, want %q\n%s", modules, want, out.String())
 	}
+	// Every module probed offline must be downloaded first and verified
+	// before and after the build, even on a brand-new cache volume.
+	dag, err := os.ReadFile("../../../dag.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, section, ok := strings.Cut(string(dag), "### release-dist\n")
+	if !ok {
+		t.Fatal("missing release-dist")
+	}
+	section, _, _ = strings.Cut(section, "\n### ")
+	for _, action := range []string{"download", "verify"} {
+		loop := regexp.MustCompile("for m in ([^;]+); do [^\n]+go mod " + action)
+		match := loop.FindStringSubmatch(section)
+		if match == nil {
+			t.Fatalf("missing release-dist go mod %s loop", action)
+		}
+		dirs := strings.Fields(match[1])
+		for _, module := range modules {
+			if !slices.Contains(dirs, strings.TrimPrefix(module, "/work/")) {
+				t.Errorf("release-dist go mod %s misses %s", action, module)
+			}
+		}
+	}
 	dist := c.distProbes(&r, sources)
 	if r.failures != 0 {
 		t.Fatal(out.String())
