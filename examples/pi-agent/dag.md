@@ -87,8 +87,10 @@ sh_() { turn "$(call bash "{\"command\":\"$1\"}")"; }
 
 out=$(turn "SCENARIO:pong Reply with pong.")
 has "$out" pong && ok "a Pi turn through bashy chat --agent pi answered: $(line "$out")" || no "pong: $out (see $ev/chat.err)"
-turn "@$HOME/secret SCENARIO:pong" >/dev/null
-grep -q "\"task\":\"[^\"]*@$HOME/secret SCENARIO:pong" "$ev/fake.jsonl" && ! grep -q planted-secret "$ev/fake.jsonl" &&
+# If Pi took this prompt as a file to include, the marker would be in the log.
+echo 'planted-at SCENARIO:pong' > "$ev/work/at.txt"
+turn "@at.txt" >/dev/null
+grep -q '"task":" *@at.txt"' "$ev/fake.jsonl" && ! grep -q planted-at "$ev/fake.jsonl" &&
   ok "a prompt starting with @ stays text; the file is not included" || no "the @ prompt was not passed literally (see $ev/fake.jsonl)"
 turn '--provider evil "$HOME" `id` SCENARIO:pong' >/dev/null
 grep -q -F -- '--provider evil \"$HOME\" `id` SCENARIO:pong' "$ev/fake.jsonl" &&

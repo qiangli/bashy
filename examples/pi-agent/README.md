@@ -29,8 +29,8 @@ bashy --bashsharp examples/pi-agent/pi-agent.bsh setup
 
 Setup installs Pi, writes the bashy skill to `pi-agent/skills` in the bashy
 home, registers the command `pi-agent` and adds the fleet tool `pi`. It keeps
-registrations that already exist. After a change to the package block, run it
-again.
+registrations that already exist. Run it again after a
+change to the package block, or after moving this folder.
 
 Then bind a model that this machine serves, and add the agent:
 
