@@ -476,11 +476,21 @@ func launcherPath() (string, error) {
 	if _, err := os.Stat(filepath.Join("bin", "toolbox")); err == nil {
 		return filepath.Abs(filepath.Join("bin", "toolbox"))
 	}
-	launcher, err := exec.LookPath("toolbox")
-	if err != nil {
-		return "", errors.New("cannot locate the toolbox launcher")
+	if launcher, err := exec.LookPath("toolbox"); err == nil {
+		return filepath.Abs(launcher)
 	}
-	return filepath.Abs(launcher)
+	// The shipped defaults register this script without naming its folder:
+	// the launcher is in the source copy it was registered from.
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	out, err := bashyOutput(ctx, "src", "path", "bashy")
+	if err == nil {
+		launcher := filepath.Join(nativeLocalPath(strings.TrimSpace(string(out)), runtime.GOOS), "examples", "toolbox", "bin", "toolbox")
+		if _, err = os.Stat(launcher); err == nil {
+			return filepath.Abs(launcher)
+		}
+	}
+	return "", fmt.Errorf("cannot locate the toolbox launcher: %w; fix: bashy defaults apply", err)
 }
 
 func launcherExec(goos string, argv ...string) ([]string, error) {

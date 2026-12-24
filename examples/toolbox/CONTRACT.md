@@ -41,6 +41,7 @@ Behavioural specification for `toolbox` (`schema_version`: `"bashy-toolbox-v1"`)
 - **Choosing the name.** `toolbox add ADDRESS --name N` registers the tool as `N` instead of the detected name; a detected or chosen name that bashy already resolves is refused (T-11), so `--name` is how a person adds a tool whose own name collides (T-20).
 - **Pinning.** A tool added from a git address records the commit it fetched as `commit` (A1 on fresh hosts; a local folder has none).
 - **Every added tool is an ordinary bashy registered command** named `NAME`. There is no second registry. `bashy NAME TOOL [JSON]` is the same call as `toolbox call NAME TOOL [JSON]` (T-12), and `bashy mcp serve` serves `NAME` to every connected agent (T-10).
+- **Works as shipped.** On a fresh install, where bashy's defaults registered `toolbox` itself, `toolbox add ADDRESS` finds its own launcher and registers the tool (`TestAppsThroughRegisteredCommand` in `examples/defaults`).
 - **Kept running.** A locally run tool (a local MCP server command, a package or a binary MCP server) gets a `bashy service` unit on `add`, which `bashy supervisord` keeps up behind `toolbox serve NAME`. The unit is published as an outpost app that requires login; nobody else reaches it until it is shared with `outpost apps share` (a tool is an app).
 
 ## Grant rules

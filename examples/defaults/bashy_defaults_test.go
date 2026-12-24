@@ -13,6 +13,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -927,7 +930,7 @@ func defaultsHome(t *testing.T) (root, home string, run func(args ...string) str
 	home = filepath.Join(t.TempDir(), "bhome")
 	for example, files := range map[string][]string{
 		"apps":    {"apps.bsh", "sources.yaml", "starters.yaml", "go.mod", "go.sum"},
-		"toolbox": {"toolbox.bsh", "go.mod", "go.sum"},
+		"toolbox": {"toolbox.bsh", "bin/toolbox", "go.mod", "go.sum"},
 		// The Today install template (stageApp in runner/engine.bsh) plus its runner.
 		"today":       {"today.bsh", "runner/engine.bsh", "runner/go.mod", "shaped.json", "site.json", "app.mod", "contract.bsh", "checks/go.bsh", "cmd/server/main.go", "cmd/server/index.html", "cmd/server/view.json"},
 		"board/tasks": {"tasks.bsh", "site.json", "app.mod", "main.go", "index.html"},
@@ -985,6 +988,33 @@ func defaultsHome(t *testing.T) (root, home string, run func(args ...string) str
 	return root, home, run
 }
 
+// mcpFixture is a remote MCP server with one tool; it returns its address.
+func mcpFixture(t *testing.T) string {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var call struct {
+			ID     json.RawMessage
+			Method string
+		}
+		if r.Method != http.MethodPost || json.NewDecoder(r.Body).Decode(&call) != nil {
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			return
+		}
+		if call.ID == nil {
+			w.WriteHeader(http.StatusAccepted)
+			return
+		}
+		result := `{"tools":[{"name":"echo","description":"Echo","inputSchema":{"type":"object"}}]}`
+		if call.Method == "initialize" {
+			result = `{"protocolVersion":"2025-06-18","capabilities":{"tools":{}},"serverInfo":{"name":"fixture","version":"1"}}`
+		}
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprintf(w, `{"jsonrpc":"2.0","id":%s,"result":%s}`, call.ID, result)
+	}))
+	t.Cleanup(srv.Close)
+	return srv.URL + "/mcp"
+}
+
 // Sprint 781 B10: with the hidden `apps` alias retired, defaults register
 // examples/apps as `apps` on a fresh BASHY_HOME, and the registered command
 // answers discover --dry-run and --help (naming `bashy app` for bashy's own
@@ -1017,6 +1047,10 @@ func TestAppsThroughRegisteredCommand(t *testing.T) {
 	}
 	if out := run("toolbox", "list", "--json"); !strings.Contains(out, `"tools"`) {
 		t.Fatalf("toolbox list on a fresh home:\n%s", out)
+	}
+	// The defaults' record does not name toolbox's folder; add needs it.
+	if out := run("toolbox", "add", mcpFixture(t), "--name", "fixture-tool", "--kind", "mcp", "--public-endpoint", "--allow-private", "--json"); !strings.Contains(out, `"registered":true`) {
+		t.Fatalf("toolbox add on a fresh home:\n%s", out)
 	}
 	if out := run("apps", "discover", "--dry-run"); !strings.Contains(out, "apps and tools") {
 		t.Fatalf("apps discover --dry-run through the registered command:\n%s", out)
