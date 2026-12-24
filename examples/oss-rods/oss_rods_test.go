@@ -555,7 +555,17 @@ func TestOssUnavailableInstallHint(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	hermetic := "PATH=" + f.stubbin + string(os.PathListSeparator) + "/usr/bin:/bin"
+	// Build an isolated PATH with symlinks to only the needed tools (no /bin or
+	// /usr/bin) so host /usr/bin/ffmpeg cannot leak in even where /bin links to /usr/bin.
+	gitOnly := t.TempDir()
+	for _, tool := range []string{"git", "sh"} {
+		if p, err := exec.LookPath(tool); err == nil {
+			if err := os.Symlink(p, filepath.Join(gitOnly, tool)); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	hermetic := "PATH=" + f.stubbin + string(os.PathListSeparator) + gitOnly
 	f.addRod("song-acestep", []string{"song"}, "oss", "has=uv has=ffmpeg has=git")
 	req := f.requestFile(rodDef{request: map[string]any{"prompt": "x"}})
 	env, stderr, code := f.runDoor([]string{hermetic}, "song", "--route", "oss", "--json", req)
@@ -623,7 +633,10 @@ func TestOssDoctor(t *testing.T) {
 	if code != 0 || doc["schema_version"] != "bashy-svc-doctor-v1" || doc["available"] != true {
 		t.Fatalf("doctor with deps: exit %d %v", code, doc)
 	}
-	doc, code = run([]string{"PATH=/usr/bin:/bin"})
+	// Use an isolated dir with no system folder on PATH so host /usr/bin/ffmpeg
+	// cannot satisfy the missing-deps check (even where /bin symlinks to /usr/bin).
+	emptyBin := t.TempDir()
+	doc, code = run([]string{"PATH=" + emptyBin})
 	if code != 0 || doc["available"] != false {
 		t.Fatalf("doctor without deps: exit %d %v", code, doc)
 	}
