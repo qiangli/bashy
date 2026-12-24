@@ -812,7 +812,7 @@ func TestHostedCallLeavesNoRunnerState(t *testing.T) {
 
 	// Neither trove nor secret exec should have written any layout, token, or
 	// trove temp files in the runner's config/cache/tmp directories.
-	for _, checkDir := range []string{scratchCfg, scratchCache, scratchTmp} {
+	for _, checkDir := range []string{scratchCfg, scratchTmp} {
 		entries, err := os.ReadDir(checkDir)
 		if err != nil {
 			t.Fatal(err)
@@ -824,6 +824,36 @@ func TestHostedCallLeavesNoRunnerState(t *testing.T) {
 			}
 			t.Fatalf("hosted call left runner state in %s: %v", checkDir, names)
 		}
+	}
+	// On Linux os.UserCacheDir() maps to XDG_CACHE_HOME, so bashy's own
+	// compiler/fence caches (bashpp, goimports) land in scratchCache. Allow
+	// only those two directories, and scan every file for token/layout leaks.
+	cacheEntries, err := os.ReadDir(scratchCache)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range cacheEntries {
+		if !e.IsDir() || (e.Name() != "bashpp" && e.Name() != "goimports") {
+			t.Fatalf("hosted call left unexpected cache entry in %s: %s", scratchCache, e.Name())
+		}
+	}
+	if err := filepath.WalkDir(scratchCache, func(p string, d os.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		b, rerr := os.ReadFile(p)
+		if rerr != nil {
+			return rerr
+		}
+		s := string(b)
+		for _, needle := range []string{"hosted-ephemeral-token", "hosted-user@example.com", "from hosted call"} {
+			if strings.Contains(s, needle) {
+				t.Fatalf("hosted call leaked %q into cache file %s", needle, p)
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
 	}
 
 	// Verify the put landed in the target mount.
