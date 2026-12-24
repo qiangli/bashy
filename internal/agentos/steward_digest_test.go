@@ -160,7 +160,7 @@ func TestStewardDigestPostsOnceToPrivateChat(t *testing.T) {
 	read := func(who string) string {
 		t.Helper()
 		t.Setenv("USER", who)
-		r := httptest.NewRequest(http.MethodGet, "/api/dms/steward", nil)
+		r := httptest.NewRequest(http.MethodGet, "http://localhost/api/dms/steward", nil)
 		r.RemoteAddr = "127.0.0.1:1234"
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, r)
