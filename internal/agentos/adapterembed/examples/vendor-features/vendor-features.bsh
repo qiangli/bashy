@@ -36,7 +36,7 @@ metadata:
    synopsis: Read calendar events through the Claude account connector
    tool: claude
    exec: [claude, --permission-mode, dontAsk, --allowedTools, "TOOL,TOOL",
-          --output-format, stream-json, --verbose, --model, "{model}", -p, "{args}"]
+          --verbose, --output-format, stream-json, --model, "{model}", -p, "{args}"]
    provides: [calendar.read]
    route: vendor
    effects: [read, net, remote]
@@ -51,6 +51,8 @@ metadata:
    never the request or the answer. Ask for a count, not for content.
 4. `bashy vendor-features add FILE` registers it, only when that exact file
    passed its probe on the CLI version in use now.
+
+Records to start from: `examples/vendor-features/records`.
 
 An agent does all of this. A person is asked, through `bashy ask`, only when
 the record declares more than read, net, remote or a local write: spend, send,

@@ -76,6 +76,7 @@ envelope() { # outcome text outputs-json [unavailable-json]
 install_hint() {
     case $3 in
         *--yes*) printf 'rerun with --yes to allow its declared spend/send effect\n'; return ;;
+        "ambiguous: "*) printf 'rerun with --provider %s\n' "$1"; return ;;
         "route is "*) printf 'pass --route %s or --provider %s\n' "${3#route is }" "$1"; return ;;
     esac
     if [ "$2" = tool-command ] && [[ $1 != *:* ]]; then
@@ -149,7 +150,10 @@ confirm_args=()
 [ "$yes" = 0 ] || confirm_args=(--yes)
 start=$SECONDS
 if [ "$kind" = tool-command ]; then
-    tool_args=(tool cmd run "$name" --dir "$out" --json "${confirm_args[@]}" -- "${args[@]}")
+    # A review reads the caller's folder; every other role starts in an empty one.
+    run_dir=$out
+    [ "$role" != review ] || run_dir=$(native_path "$PWD")
+    tool_args=(tool cmd run "$name" --dir "$run_dir" --json "${confirm_args[@]}" -- "${args[@]}")
     if [ "$async" = 1 ]; then "$bashy_bin" "${tool_args[@]}" > /dev/null 2>&1 & else text=$("$bashy_bin" "${tool_args[@]}") || status=$?; fi
 else
     if [ "$async" = 1 ]; then "$bashy_bin" "$name" "${args[@]}" > /dev/null 2>&1 & else text=$("$bashy_bin" "$name" "${args[@]}") || status=$?; fi

@@ -110,3 +110,28 @@ func checkVerbHelp(t *testing.T, bin, name, script, role string) {
 		t.Errorf("help reached the network: %q", requests)
 	}
 }
+
+// A door verb without a synopsis reaches an assistant as a tool with no
+// description.
+func TestEveryDoorVerbHasASynopsis(t *testing.T) {
+	source, err := os.ReadFile(filepath.Join(moduleRoot(t), "examples", "defaults", "bashy-defaults.bsh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	verbs := map[string]bool{}
+	for _, line := range strings.Split(string(source), "\n") {
+		f := strings.Split(line, "|")
+		if len(f) < 4 || f[1] != "examples/service-door/service-door.bsh" {
+			continue
+		}
+		verbs[f[0]] = true
+		if len(f) != 9 || f[8] == "" {
+			t.Errorf("%s has no synopsis (the ninth column)", f[0])
+		}
+	}
+	for _, name := range []string{"calendar", "review"} {
+		if !verbs[name] {
+			t.Errorf("no door row for %s", name)
+		}
+	}
+}

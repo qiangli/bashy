@@ -126,6 +126,7 @@ for a in "$@"; do
 done
 echo run >> "$FAKE_CALLS"
 case "$*" in *break*) echo "vendor is down" >&2; exit 7 ;; esac
+case "$*" in *where*) echo "in $(pwd -P)"; exit 0 ;; esac
 for a in "$@"; do last=$a; done
 echo "3 items for: $last"
 `, 0o755)
@@ -311,6 +312,32 @@ func TestProbeGuards(t *testing.T) {
 	}
 	if out, code := h.features("probe", h.record("fake-local", "write, net"), "--", "x"); code != 0 || h.runs() != 3 {
 		t.Fatalf("a local write alone (exit %d):\n%s", code, out)
+	}
+}
+
+// A review reads the caller's change, so its door runs the vendor in the
+// caller's folder; every other role keeps its own empty output folder.
+func TestReviewDoorRunsInTheCallersFolder(t *testing.T) {
+	h := newHost(t)
+	door := filepath.Join(filepath.Dir(h.script), "..", "service-door", "service-door.bsh")
+	h.env = append(h.env, "BASHY_SVC_BASHY_BIN="+h.bin)
+	here, err := filepath.EvalSymlinks(h.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		role string
+		same bool
+	}{{"review", true}, {"calendar.read", false}} {
+		rec := h.record("fake-review", "read, net")
+		h.write(rec, strings.Replace(mustRead(t, rec), "fakecount", tc.role, 1), 0o644)
+		if out, code := h.bashy("commands", "add", rec, "--force"); code != 0 {
+			t.Fatalf("add: %s", out)
+		}
+		out, code := h.bashy("--bashsharp", door, tc.role, "--provider", "fake-review", "where")
+		if code != 0 || strings.Contains(out, "in "+here+"\"") != tc.same {
+			t.Errorf("%s ran in the caller's folder = %v, want %v (exit %d)\n%s", tc.role, !tc.same, tc.same, code, out)
+		}
 	}
 }
 

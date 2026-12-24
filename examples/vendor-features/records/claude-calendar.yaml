@@ -1,0 +1,8 @@
+name: claude-calendar
+kind: command
+synopsis: Read calendar events through the Claude account's calendar connector; it cannot change them.
+tool: claude
+exec: [claude, --permission-mode, dontAsk, --allowedTools, "mcp__claude_ai_Google_Calendar__list_calendars,mcp__claude_ai_Google_Calendar__list_events,mcp__claude_ai_Google_Calendar__search_events,mcp__claude_ai_Google_Calendar__get_event,mcp__claude_ai_Google_Calendar__suggest_time", --disallowedTools, "Bash,Edit,Write,NotebookEdit,mcp__claude_ai_Google_Calendar__create_event,mcp__claude_ai_Google_Calendar__update_event,mcp__claude_ai_Google_Calendar__delete_event,mcp__claude_ai_Google_Calendar__respond_to_event,mcp__claude_ai_Gmail,mcp__claude_ai_Google_Drive,mcp__claude_ai_Claude_Docs", --verbose, --output-format, stream-json, --model, "{model}", -p, "{args}"]
+provides: [calendar.read]
+route: vendor
+effects: [read, net, remote]

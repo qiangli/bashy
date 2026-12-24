@@ -83,7 +83,7 @@ pty/ConPTY, the recorder examples/video uses), `chrome` and `chrome-open`
 (examples/chrome: cross-platform Google Chrome detection, installation, and
 tab opening), the service verbs `plan`,
 `image`, `draw`, `pdf`, `video`, `narrate`, `song`, `animate`,
-`translate`, `email` and `drive` (examples/service-door: one door body per role; providers
+`translate`, `email`, `drive`, `calendar` and `review` (examples/service-door: one door body per role; providers
 are rods, see docs/service-rod-contract.md); `transcribe` has an embedded
 pipeline front door. The M2 oss rods `song-acestep`,
 `image-klein`, `narrate-local`, `transcribe-whisperx`, `translate-ollama`,
@@ -140,17 +140,19 @@ record|examples/record/record.bsh|read,write,exec
 cast|examples/cast/cast.bsh|read,write,exec
 chrome|examples/chrome/chrome.bsh|read,write,exec,net
 chrome-open|examples/chrome/chrome.bsh|read,exec|open
-plan|examples/service-door/service-door.bsh|read,exec,net|plan
-image|examples/service-door/service-door.bsh|read,write,exec,net|image.generate
-draw|examples/service-door/service-door.bsh|read,write,exec,net|draw
-pdf|examples/service-door/service-door.bsh|read,write,exec,net|pdf.read
-video|examples/service-door/service-door.bsh|read,exec,net|video.understand
-narrate|examples/service-door/service-door.bsh|read,write,exec,net|narrate
-song|examples/service-door/service-door.bsh|read,write,exec,net|song
-animate|examples/service-door/service-door.bsh|read,write,exec,net|animate
-translate|examples/service-door/service-door.bsh|read,write,exec,net|translate
-email|examples/service-door/service-door.bsh|read,write,exec,net|email.read
-drive|examples/service-door/service-door.bsh|read,write,exec,net|drive.read
+plan|examples/service-door/service-door.bsh|read,exec,net|plan|||||Plan a piece of work with a planning provider; nothing is changed.
+image|examples/service-door/service-door.bsh|read,write,exec,net|image.generate|||||Create or edit an image from a description or a request file.
+draw|examples/service-door/service-door.bsh|read,write,exec,net|draw|||||Draw a diagram or picture as an SVG file.
+pdf|examples/service-door/service-door.bsh|read,write,exec,net|pdf.read|||||Read a PDF and write its text or a summary.
+video|examples/service-door/service-door.bsh|read,exec,net|video.understand|||||Describe or summarize what a video shows and says.
+narrate|examples/service-door/service-door.bsh|read,write,exec,net|narrate|||||Turn text into spoken audio.
+song|examples/service-door/service-door.bsh|read,write,exec,net|song|||||Create a song from a description, lyrics or a request file.
+animate|examples/service-door/service-door.bsh|read,write,exec,net|animate|||||Turn an image or a description into a short video.
+translate|examples/service-door/service-door.bsh|read,write,exec,net|translate|||||Translate text or a file into another language.
+email|examples/service-door/service-door.bsh|read,write,exec,net|email.read|||||Search and read the mail of the connected account; sending is a separate role that needs --yes.
+drive|examples/service-door/service-door.bsh|read,write,exec,net|drive.read|||||Search and read the files of the connected drive account.
+calendar|examples/service-door/service-door.bsh|read,exec,net|calendar.read|||||Read the events of the connected calendar account; it cannot change them.
+review|examples/service-door/service-door.bsh|read,exec,net|review|||||Review the change in the current folder, or the one the request names, and report defects.
 song-suno|examples/service-door/song-suno.bsh|read,write,exec,net,spend||song|browser|has=bashy has=jq has=curl has=ffprobe
 image-chatgpt|examples/service-door/image-chatgpt.bsh|read,write,exec,net,spend||image.generate,image.edit|browser|has=bashy has=jq has=curl has=ffprobe
 animate-kling|examples/service-door/animate-kling.bsh|read,write,exec,net,spend||animate|browser|has=bashy has=jq has=curl has=ffprobe
