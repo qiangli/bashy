@@ -1,7 +1,7 @@
 # Group shaping end-to-end gate
 
 The gate exercises group shaping through the mounted site MCP in one disposable
-container. The runner checks the official Ubuntu 24.04 base image against the repository's
+container. The runner checks the locked base image against the repository's
 `base_digest` and runs its image ID through `bashy oci` with networking disabled.
 The fake satellite serves the host grant copy and a static page on loopback.
 The outpost daemon fetches the grants and signs each request to the mounted
@@ -50,9 +50,10 @@ GOWORK=off CGO_ENABLED=0 go -C bashy/yoke build -o "$GROUP_SHAPING_BIN/delegate"
 
 Set `GROUP_SHAPING_PYTHON` to a relocatable Linux Python installation with
 `bin/python3` and its standard library. The gate host needs Python 3.11+, the
-matching Go toolchain on PATH, Git compatible with the Ubuntu base, and
-`bashy oci` with the locked base image cached. These tools and the website
-template are mounted read-only. The image's unprivileged user owns the
+matching Go toolchain on PATH, Git, and `bashy oci` with the locked base image
+cached. The lane is x86-64 with glibc in `/lib64` and `/lib/x86_64-linux-gnu`:
+the base has no C library, so Python and Git use the lane's. These tools, the
+libraries and the website template are mounted read-only. The image's unprivileged user owns the
 disposable home. Each attempt creates a new container.
 
 ```sh

@@ -98,11 +98,14 @@ def main():
         binary_dir = Path(os.environ["GROUP_SHAPING_BIN"]).resolve()
         git = shutil.which("git")
         if not git:
-            raise RuntimeError("the gate lane needs an Ubuntu-compatible git executable")
+            raise RuntimeError("the gate lane needs a git executable; install git")
         mounts = {"/fixture": HERE, "/website": ROOT / "examples/shaping/website",
                   "/python": Path(os.environ["GROUP_SHAPING_PYTHON"]),
                   "/go": Path(subprocess.check_output(["go", "env", "GOROOT"], text=True).strip()),
-                  "/tools/git": Path(git)}
+                  "/tools/git": Path(git),
+                  # The locked base is FROM scratch: it has no C library. Python
+                  # and Git come from the lane, so their loader and libraries do too.
+                  "/lib64": Path("/lib64"), "/lib/x86_64-linux-gnu": Path("/lib/x86_64-linux-gnu")}
         for tool in ("bashy", "outpost", "delegate"):
             binary = binary_dir / tool
             with binary.open("rb") as stream:
