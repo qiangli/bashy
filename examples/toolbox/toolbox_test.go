@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -43,8 +44,17 @@ func TestStdioFixture(t *testing.T) {
 	os.Exit(0)
 }
 
+// moduleCache fills the module cache once, so that no first call reports a
+// download between the lines a test reads as the answer.
+var moduleCache = sync.OnceValues(func() ([]byte, error) {
+	return exec.Command("go", "mod", "download").CombinedOutput()
+})
+
 func isolatedToolbox(t *testing.T) context.Context {
 	t.Helper()
+	if out, err := moduleCache(); err != nil {
+		t.Fatalf("go mod download: %v: %s", err, out)
+	}
 	for _, name := range []string{"GOMODCACHE", "GOCACHE"} {
 		out, err := exec.Command("go", "env", name).Output()
 		if err != nil {

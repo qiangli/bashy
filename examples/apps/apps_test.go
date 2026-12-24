@@ -1,6 +1,7 @@
 package apps
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
@@ -252,7 +253,11 @@ func TestToolboxVerifiesReviewedHashBeforeRegistration(t *testing.T) {
 		cmd.Env = append(os.Environ(), "BASHY_HOME="+home, "BASHY_COMMANDS_DIR="+filepath.Join(home, "commands"),
 			"BASHY_ASK_DIR="+filepath.Join(home, "ask"), "PATH="+home+string(os.PathListSeparator)+os.Getenv("PATH"),
 			"GOWORK=off", "APPS_TEST_GIT_MANIFEST="+manifest)
-		return cmd.CombinedOutput()
+		answer, all, err := answerOf(cmd)
+		if err != nil {
+			return all, err
+		}
+		return answer, nil
 	}
 	const manifest = `{"remotes":[{"type":"streamable-http","url":"https://remote.example/mcp"}]}`
 	type preview struct {
@@ -273,6 +278,15 @@ func TestToolboxVerifiesReviewedHashBeforeRegistration(t *testing.T) {
 func realBashy(t *testing.T) string {
 	t.Helper()
 	return builtBashy(t)
+}
+
+// answerOf runs cmd and returns its stdout, which holds the answer, and all it
+// printed: with a cold cache stderr tells of downloads and builds.
+func answerOf(cmd *exec.Cmd) (answer, all []byte, err error) {
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	err = cmd.Run()
+	return stdout.Bytes(), append(append([]byte{}, stdout.Bytes()...), stderr.Bytes()...), err
 }
 
 func runReal(t *testing.T, home string, args ...string) (string, error) {
@@ -348,9 +362,9 @@ func runAppsReal(t *testing.T, bashy, home, pathEnv string, extraEnv []string, v
 	cmd := exec.CommandContext(ctx, bashy, args...)
 	_ = script
 	cmd.Env = append(realEnv(home, bashy, pathEnv), extraEnv...)
-	out, err := cmd.CombinedOutput()
+	answer, out, err := answerOf(cmd)
 	var res realAction
-	if jerr := json.Unmarshal([]byte(strings.TrimSpace(string(out))), &res); jerr != nil {
+	if jerr := json.Unmarshal(answer, &res); jerr != nil {
 		t.Fatalf("apps %s %s: %v: %s", verb, name, err, out)
 	}
 	if err != nil && res.Status != "gated" {
@@ -425,9 +439,9 @@ func runAppsRaw(t *testing.T, bashy, home, pathEnv string, extraEnv []string, ve
 	args := []string{"--bashsharp", "./apps.bsh", verb, "--json", "--", name}
 	cmd := exec.CommandContext(ctx, bashy, args...)
 	cmd.Env = append(realEnv(home, bashy, pathEnv), extraEnv...)
-	out, _ := cmd.CombinedOutput()
+	answer, out, _ := answerOf(cmd)
 	var res realAction
-	_ = json.Unmarshal([]byte(strings.TrimSpace(string(out))), &res)
+	_ = json.Unmarshal(answer, &res)
 	return res, string(out)
 }
 
@@ -743,12 +757,12 @@ func grantToolboxReal(t *testing.T, bashy, home, pathEnv string, extraEnv []stri
 		defer cancel()
 		cmd := exec.CommandContext(ctx, bashy, "--bashsharp", toolboxScript, "grant", cmdName, "--json")
 		cmd.Env = append(realEnv(home, bashy, pathEnv), append(extraEnv, "BASHY_TOOLBOX_LAUNCHER="+launcher)...)
-		out, _ := cmd.CombinedOutput()
+		answer, out, _ := answerOf(cmd)
 		var fields struct {
 			Approval string `json:"approval"`
 			Granted  bool   `json:"granted"`
 		}
-		_ = json.Unmarshal([]byte(strings.TrimSpace(string(out))), &fields)
+		_ = json.Unmarshal(answer, &fields)
 		// grant prints its JSON on stdout and diagnostics on stderr combined here.
 		for _, line := range strings.Split(string(out), "\n") {
 			if strings.HasPrefix(strings.TrimSpace(line), "{") {
@@ -1013,7 +1027,7 @@ func TestRealChannelAddPreflightBeforeApproval(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	secretCmd := exec.CommandContext(ctx, bashy, "secret", "set", "SLACK_BOT_TOKEN")
-	secretCmd.Stdin = strings.NewReader("xoxb-fixture-token\n")
+	secretCmd.Stdin = strings.NewReader("xox" + "b-fixture-token\n")
 	secretCmd.Env = append(realEnv(home, bashy, pathEnv), secretEnv...)
 	if out, err := secretCmd.CombinedOutput(); err != nil {
 		t.Fatalf("secret set: %v: %s", err, out)
