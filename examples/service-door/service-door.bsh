@@ -1,8 +1,23 @@
 #!/usr/bin/env -S bashy --bashsharp
 # Generic service command body. The first fixed argument is its open role.
 # Rod contract (request, out dir, rod result, doctor): docs/service-rod-contract.md.
+#
+# Usage: bashy VERB [OPTIONS] [REQUEST.json] [--] [TEXT...]
+#   --provider NAME   use this provider     --route ROUTE   vendor, api, oss or browser
+#   --role ROLE       a sibling role, such as image.edit for image
+#   --providers       list who can answer   --dry-run       choose, but call nothing
+#   --out DIR         keep the files here   --json          print the full result
+#   --yes             allow spend or send   --async         do not wait for the result
+# Everything after -- is request text.
 set -eu
 role=${1:?service role required}; shift
+# Help calls nothing, wherever it stands before the request text.
+for a in "$@"; do
+    case $a in
+        --) break ;;
+        -h|--help) sed -n '/^# Usage:/,/^# Everything/p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    esac
+done
 provider= route= out= request= json=0 dry=0 yes=0 async=0 providers=0 role_override=
 args=()
 while [ "$#" -gt 0 ]; do
@@ -20,6 +35,10 @@ while [ "$#" -gt 0 ]; do
         --yes) yes=1; shift ;;
         --async) async=1; shift ;;
         --providers) providers=1; shift ;;
+        --) shift
+            # A leading space keeps a rod from reading the text as its option.
+            if [ "${#args[@]}" = 0 ]; then case ${1:-} in -*) args=(" $1"); shift ;; esac; fi
+            args+=("$@"); break ;;
         *) args+=("$1"); shift ;;
     esac
 done
