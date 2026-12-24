@@ -127,6 +127,7 @@ inventory|examples/inventory/inventory.bsh|read,exec
 fix-hub-storage|examples/circle-storage/fix-hub-storage.bsh|read,write,exec,net,priv
 fix-recipient-membership|examples/circle-storage/fix-recipient-membership.bsh|read,write,exec,net,priv,send
 vendor-recheck|examples/vendor-recheck/vendor-recheck.bsh|read,exec,net
+vendor-features|examples/vendor-features/vendor-features.bsh|read,write,exec,net
 satellite-member|examples/satellite-member/satellite-member.bsh|read,write,exec
 onboard|examples/onboard/onboard.bsh|read,write,exec
 tray|examples/tray/tray.bsh|read,write,exec,net
