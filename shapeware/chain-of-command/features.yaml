@@ -71,7 +71,8 @@
   intent: Keep quoted errors steerable and report terminal failures to the supervisor.
   acceptance:
     - A-83 Keep steering available for every login signature in agent prose and tool output. Hold a real credential prompt.
-    - A-84 Within one minute of a final plan limit, mark the session with a safe reason, UTC start and reset, refuse steering and notify the briefing supervisor once.
-    - A-85 Report a failed turn that may recover separately from a permanent stop. A still screen can signal failure only in a vendor error layout.
-    - A-86 Report a session that cannot continue, with sprint, story, safe vendor wording and a fresh-session handoff command. Fall back to the starter if no supervisor exists.
+    - A-84 Within one minute of a final plan limit, mark the session with a safe reason, UTC start and reset, refuse steering and notify the briefing supervisor once. Show the state in chat sessions, claim list and the sprint card.
+    - A-85 Report a failed turn that may recover separately from a permanent stop. A still screen can signal failure only in a vendor error layout. Show the state in chat sessions, claim list and the sprint card. Accept a steer to start another turn. An absent or unknown record format only enables the screen fallback.
+    - A-86 Report a session that cannot continue, with sprint, story, safe vendor wording and a fresh-session handoff command. Fall back to the starter if no supervisor exists. Refuse steering and show the state in chat sessions, claim list and the sprint card.
     - A-87 Ignore quotes, tool output and successful retries. Never answer, restart or change billing.
+    - A-88 clears the stopped mark on reset or success and permits a new notice.

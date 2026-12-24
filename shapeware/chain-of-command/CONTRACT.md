@@ -818,7 +818,7 @@ PASS TestQuotedGateSignatures
 exit: 0
 
 ### A-84
-Within one minute of a final plan limit, mark the session with a safe reason, UTC start and reset, refuse steering and notify the briefing supervisor once.
+Within one minute of a final plan limit, mark the session with a safe reason, UTC start and reset, refuse steering and notify the briefing supervisor once. Show the state in chat sessions, claim list and the sprint card.
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/chat TestStoppedTurnLimit
 PASS TestStoppedTurnLimit
@@ -826,7 +826,7 @@ PASS TestStoppedTurnLimit
 exit: 0
 
 ### A-85
-Report a failed turn that may recover separately from a permanent stop. A still screen can signal failure only in a vendor error layout.
+Report a failed turn that may recover separately from a permanent stop. A still screen can signal failure only in a vendor error layout. Show the state in chat sessions, claim list and the sprint card. Accept a steer to start another turn. An absent or unknown record format only enables the screen fallback.
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/chat TestStoppedTurnError
 PASS TestStoppedTurnError
@@ -834,7 +834,7 @@ PASS TestStoppedTurnError
 exit: 0
 
 ### A-86
-Report a session that cannot continue, with sprint, story, safe vendor wording and a fresh-session handoff command. Fall back to the starter if no supervisor exists.
+Report a session that cannot continue, with sprint, story, safe vendor wording and a fresh-session handoff command. Fall back to the starter if no supervisor exists. Refuse steering and show the state in chat sessions, claim list and the sprint card.
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/chat TestStoppedTurnTerminal
 PASS TestStoppedTurnTerminal
@@ -846,5 +846,13 @@ Ignore quotes, tool output and successful retries. Never answer, restart or chan
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/chat TestStoppedTurnSilent
 PASS TestStoppedTurnSilent
+```
+exit: 0
+
+### A-88
+Clear the mark when the reset passes or the next turn succeeds. Show a live session again in chat sessions, claim list and the sprint card. Accept a steer. Report a later failure once.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/chat TestStoppedTurnRecovery
+PASS TestStoppedTurnRecovery
 ```
 exit: 0
