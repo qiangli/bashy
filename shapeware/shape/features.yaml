@@ -77,6 +77,15 @@
     - S-39 confirms approve merges into local only while pristine stays unchanged, and S-40 refuses --test on an app.
     - S-41 through S-44 cover undo of approved proposals (including double undo), refusal when later commits sit on top, closing an open proposal first, and refusal naming the fix when nothing can be undone.
     - S-45 through S-48 cover reworking an open proposal on its own head with test rerun, refusal to verify or approve a failed rework, refusal to rework a non-open proposal naming the fix, and refusal of --rework on an app.
+- id: app-server
+  effort: 3
+  status: verified
+  critical: true
+  intent: Only the console says who a caller of an app's own server is; other names and other pages are refused at its port.
+  acceptance:
+    - S-56 and S-57 separate a request the console forwards from one made straight to the port.
+    - S-58 keeps commands on this computer working; S-59 and S-60 refuse other names and other pages.
+    - S-61 stops a server without the check, S-62 keeps the key private, S-63 and S-64 cover older builds and other Go versions.
 - id: site-mcp-shaping
   effort: 5
   status: tbd

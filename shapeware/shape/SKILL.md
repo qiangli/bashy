@@ -55,6 +55,7 @@ Everything below describes operating **this bashy reference build**. It is not a
 |---|---|---|
 | Software shaping prepares isolated changes and lets the user inspect them before activation. | `wish-candidate`, `inspect-status` and `preview-candidate` (S-17 through S-23, S-33) cover import, patch, baseline isolation and the web preview URL. | Agent generation, rendered preview and native app previews. |
 | A checked change is activated explicitly and can be reversed. | `verify-candidate` and `approve-activate` (S-21, S-24, S-25) cover the passing verdict and active revision. `history-versions` and `undo-restore` (S-26 through S-30) cover version listing, undo and restore by name. `app-data` (S-51 through S-55) covers a person's stored data across approve, undo and restore. | Data whose format changes between versions. |
+| Only the console says who a caller of an app's own server is. | `app-server` (S-56 through S-64) covers forwarded and direct requests, other names and pages, a server without the check, older builds and other Go versions. | An app run by hand outside the console. |
 | Owners decide which members can shape an app. | `member-scope` (S-09, S-10, S-31, S-32) covers scope-name validation, assigning a circle and reading the persisted grant. | Member authorization, site MCP and real-agent group shaping (KI-1, KI-3). |
 
 ## Operating the bashy reference

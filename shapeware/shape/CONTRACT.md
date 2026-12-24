@@ -32,6 +32,7 @@ Behavioural specification for the `shape` surface (`bashy shape` plus the site M
 - `history` lists the selected principal's versions. `status` shows the active version and candidates; `show` inspects one candidate; `diff` shows its patch.
 - **Site MCP.** The mounted site MCP registers exactly the shaping tools `shape_wish`, `shape_pull`, `shape_push`, `shape_verify`, `shape_preview`, `shape_approve` and `shape_undo`. Verified members with `shape` scope can wish, verify and preview; members with `edit` scope can preview but not verify. For an app that is not a console mount, the preview reply has no address and a note says why. A wish from a member without `shape` scope becomes a request on the owner's queue without running an agent. Approve and undo need the owner or a verified member with `approve` scope; through the gateway's gated route they stay owner-only (S-50). There is no MCP tool that restores a named version (KI-3). Account strangers and anonymous visitors cannot shape or file requests.
 - **App data.** What an app has stored for a person belongs to that person, not to a version. `wish`, `verify`, `approve`, `undo` and `restore` change which version runs; they never remove, roll back or replace that data. So a note written on one version is there on every version selected later, a restored older version included (S-51 through S-55). This covers data that both versions can read; a change of the data's format is not asserted.
+- **An app's own server.** The console builds and starts a server an app declares, and only the console says who a caller is. A request it forwards arrives unchanged, with that caller (S-56). A request made straight to the server's port carries no caller, whatever its headers say (S-57). It is answered when it comes from this computer: a command, or a page opened at that address (S-58). It is refused when it is made to another name (S-59) or comes from another page, sockets included (S-60). A server on which this does not hold is stopped and not served, and the error names the fix (S-61). The key the console uses for this reaches no app code, child program, log or response (S-62). A server built under an older rule is built again (S-63), and an app that selects another Go version is treated the same (S-64). An app run by hand outside the console is not part of this rule.
 - **Scope administration.** The local owner can persist a `shape` grant naming a circle. A separate `scope ls` reads the same grant (S-31, S-32).
 - **Source proposals.** `wish src/REPO REQUEST` builds in an isolated clone of the managed checkout's local branch and opens a local proposal; the live checkout is untouched until `approve` (S-34). The wish names the commit it builds on and the command that moves it (S-35). The proposal's title is the request's first line, its author is the shaping agent (S-36), and its recorded test is the repository gate followed by the story's own tests when `--test CMD` is given (S-37); `verify` and `approve` refuse a proposal whose recorded test failed (S-38). `approve` merges the proposal into the checkout's `local` branch and leaves `pristine` unchanged (S-39). `--test` on an app is refused with the source form named (S-40). `undo src/REPO` closes the newest open proposal when one is open (S-43); when none is open it reverts the last approved proposal on `local` by a new commit on top that keeps history and `pristine` unchanged and records `undone`, `undone_by`, `undone_at` and `undo_sha` on the proposal, with a second `undo` reverting the proposal approved before it (S-41). If un-undone commits sit on `local` above that proposal, `undo` refuses and names them (S-42); with neither an open nor an approved proposal on `local`, `undo` refuses and names what to do (S-44). `wish src/REPO --rework ID NOTE` sends an open proposal back to the agent that authored it in an isolated clone of the proposal's own head, adds the new commit to the proposal, reruns its recorded test to replace the old result, keeps the proposal's ID, title and author, and leaves the live checkout untouched until `approve` (S-45). A rework whose test fails is recorded as `fail` and refused by `verify` and `approve` (S-46); rework of a proposal that is not `open` is refused with the fix named (S-47); `--rework` on an app is refused with the source form named (S-48).
 - **Group shaping evidence.** The group loop above (member wish, owner approval, a second candidate from an old base refused naming both revisions, pull/edit/push with replay refusal) is proven only in a sandbox with a stub agent and synthetic accounts (KI-1).
@@ -505,5 +506,77 @@ $ bashy examples/note.sh third > "$HOME/notes.log"
 $ shape restore shape-notes version-two --user "os:$(id -un)" --json > "$HOME/notes.log"
 $ bashy examples/note.sh
 version 2: first;second;third;
+```
+exit: 0
+
+### S-56
+A request through the console keeps its address and arrives with the caller the console knows.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestAppServerConsoleNamesTheCaller
+PASS TestAppServerConsoleNamesTheCaller
+```
+exit: 0
+
+### S-57
+A request straight to the port carries no caller, whatever it claims.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestAppServerDirectRequestHasNoCaller
+PASS TestAppServerDirectRequestHasNoCaller
+```
+exit: 0
+
+### S-58
+A command on this computer, and a page opened at the address itself, are answered.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestAppServerAnswersThisComputer
+PASS TestAppServerAnswersThisComputer
+```
+exit: 0
+
+### S-59
+A request made to another name is refused, for reading and for writing.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestAppServerRefusesOtherNames
+PASS TestAppServerRefusesOtherNames
+```
+exit: 0
+
+### S-60
+A request from another page is refused, sockets included, and nothing is written.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestAppServerRefusesOtherPages
+PASS TestAppServerRefusesOtherPages
+```
+exit: 0
+
+### S-61
+A server without the check is stopped and not served; the error names the fix.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestAppServerWithoutGuardIsNotServed
+PASS TestAppServerWithoutGuardIsNotServed
+```
+exit: 0
+
+### S-62
+The key reaches no app code, child program, log or response.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestAppServerKeyStaysPrivate
+PASS TestAppServerKeyStaysPrivate
+```
+exit: 0
+
+### S-63
+A server built before the rule is built again.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestAppServerOldBuildNotReused
+PASS TestAppServerOldBuildNotReused
+```
+exit: 0
+
+### S-64
+An app that selects a downloaded Go version is protected as well.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestAppServerGuardWithDownloadedToolchain
+PASS TestAppServerGuardWithDownloadedToolchain
 ```
 exit: 0
