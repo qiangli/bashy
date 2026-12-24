@@ -177,10 +177,10 @@ func (g *gate) runHarnessQuestion(t *testing.T, answering bool) {
 		g.mu.Lock()
 		refusal := strings.Join(g.evidence.ModelToolResults, "\n")
 		g.mu.Unlock()
-		// pkg/ask/approval.go now explains both the missing delegation and the
-		// exact command to fix it (instead of the old "caller cannot answer this
-		// request" wording).
-		if !strings.Contains(refusal, "no delegation from") || !strings.Contains(refusal, "bashy approve delegate --to "+directorIdentity+" --kind approval") {
+		// This request is a question, not an approval, so the refusal comes
+		// from needDeciderRefusal in yoke pkg/ask/need.go (ErrNotYours).
+		wantDelegate := directorIdentity + " is not " + g.owners["b"].name + "'s delegate for this request"
+		if !strings.Contains(refusal, "may answer it") || !strings.Contains(refusal, wantDelegate) {
 			t.Fatalf("missing authority refusal in genie tool result: %s", refusal)
 		}
 		g.evidence.DelegationRefusal = refusal
