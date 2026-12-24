@@ -146,6 +146,7 @@ risk:      deploy
 deadline:  ...
 human:     tester
 requester: ...
+request:   ...
 prompt:    Ship the check-in hotfix?
 ```
 exit: 0
@@ -563,5 +564,53 @@ The person seats their assistant from their own vendor session on their words, u
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/team TestAssistantTakeoverFromOwnVendorSession
 PASS TestAssistantTakeoverFromOwnVendorSession
+```
+exit: 0
+
+### A-63
+Signing in from the board reopens planning on the same mount. The owner can allow or deny requests with or without a reason. Steward sign-in keeps its own destination.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestNeedsLoginReturn
+PASS TestNeedsLoginReturn
+```
+exit: 0
+
+### A-64
+A second outpost requires its own sign-in and decisions stay on their originating console.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestNeedsTwoOutposts
+PASS TestNeedsTwoOutposts
+```
+exit: 0
+
+### A-65
+Off-site and ambiguous return targets never leave the console.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestNeedsLoginRejectsExternal
+PASS TestNeedsLoginRejectsExternal
+```
+exit: 0
+
+### A-66
+A paired device cannot answer.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestBoardAnswerRefusesPairedDevice
+PASS TestBoardAnswerRefusesPairedDevice
+```
+exit: 0
+
+### A-67
+The board and approve records share outpost, question preview, full text and recorded reporting chain. Each decision command can be copied. Preserve the card’s default and recommendation, cost, effects and separate folded reports.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestNeedsContext
+PASS TestNeedsContext
+```
+exit: 0
+
+### A-68
+Cross-site answer posts cannot decide a request.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestNeedsCrossSite
+PASS TestNeedsCrossSite
 ```
 exit: 0
