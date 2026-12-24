@@ -44,6 +44,8 @@ func fake(args ...string) ([]byte, error) {
 {"t":"node","type":"outpost/peer","attrs":{"host":"shared","owned":false,"online":true}}`
 	case "resource system --json":
 		out = `{"cpu":{"usage_percent":12.2},"memory":{"used_percent":60.9},"disks":[{"mount":"/other","used_percent":95},{"mount":"/","used_percent":70}]}`
+	case "agent --json":
+		out = `{"assignments":[{"agent":"codex","source":"sprint","owner":"codex"},{"agent":"claude","source":"room","owner":"dhnt:agent/1"},{"agent":"claude-1","source":"room","owner":"dhnt:agent/1"},{"agent":"codex-2","source":"room","owner":"dhnt:agent/2"}]}`
 	case "app list --json":
 		out = `{"apps":[{"name":"files","path":"/files/","source":"builtin"},{"name":"club","path":"/club/","source":"registered"},{"name":"viewer","path":"/viewer/","source":"registered"}]}`
 	case "apps orders --json":
@@ -365,7 +367,7 @@ func TestContract(t *testing.T) {
 			text = after
 		}
 	}
-	if !strings.HasPrefix(out.String(), "3 of 4 machines online · cpu 12% · mem 61% · disk 70%\n") ||
+	if !strings.HasPrefix(out.String(), "2 agents live · 1 sprint running · 3 of 4 machines online · cpu 12% · mem 61% · disk 70%\n") ||
 		!strings.HasSuffix(out.String(), doc.CaughtUp+"\nAll apps · dhnt.io · tessaro.sh · niwota.info\n") ||
 		!strings.Contains(out.String(), `Say "plan with me" to go through them.`) ||
 		strings.Contains(out.String(), "bashy approve deny req-1") {
@@ -576,7 +578,7 @@ func TestSlowReadAnswersWithinBudget(t *testing.T) {
 	for _, u := range first.Updating {
 		late[u] = true
 	}
-	if !late["resource system --json"] || first.Stats != "3 of 4 machines online" {
+	if !late["resource system --json"] || first.Stats != "2 agents live · 1 sprint running · 3 of 4 machines online" {
 		t.Fatalf("cold stats: %q, updating %v", first.Stats, first.Updating)
 	}
 	if !late["inbox --json"] || first.Limited || has(first, "1 new inbox message") || refreshes != 1 {
@@ -587,7 +589,7 @@ func TestSlowReadAnswersWithinBudget(t *testing.T) {
 		t.Fatalf("refresh: %v %q", err, out.String())
 	}
 	second := look(slow)
-	if second.Stats != "3 of 4 machines online · cpu 12% · mem 61% · disk 70%" {
+	if second.Stats != "2 agents live · 1 sprint running · 3 of 4 machines online · cpu 12% · mem 61% · disk 70%" {
 		t.Fatalf("cached stats: %q", second.Stats)
 	}
 	if len(second.Updating) == 0 || !has(second, "1 new inbox message") {
@@ -1308,5 +1310,35 @@ func TestSubmissionRows(t *testing.T) {
 	c.run = func(...string) ([]byte, error) { return nil, fmt.Errorf("fixture-secret") }
 	if rows := c.submissions(); len(rows) != 0 || len(c.errs) == 0 || strings.Contains(strings.Join(c.errs, " "), "fixture-secret") {
 		t.Fatalf("status failure: %v %v", rows, c.errs)
+	}
+}
+
+// The counts name live sessions once and leave out what cannot be read.
+func TestWorkCounts(t *testing.T) {
+	if got := strings.Join(workCounts(fake), "|"); got != "2 agents live|1 sprint running" {
+		t.Fatalf("counts = %q", got)
+	}
+	answers := func(agents, sprints string) func(...string) ([]byte, error) {
+		return func(args ...string) ([]byte, error) {
+			out := sprints
+			if args[0] == "agent" {
+				out = agents
+			}
+			if out == "" {
+				return nil, fmt.Errorf("unavailable")
+			}
+			return []byte(out), nil
+		}
+	}
+	for _, tc := range []struct{ name, agents, sprints, want string }{
+		{"both fail", "", "", ""},
+		{"agents fail", "", `{"result":{"on_clock":null,"overdue":[{"id":7}],"unowned_delivery":[{"id":7},{"id":8}]}}`, "2 sprints running"},
+		{"sprints fail", `{"assignments":[]}`, "", "0 agents live"},
+		{"unknown shapes", `{"error":"x"}`, `{"result":{"idle":[]}}`, ""},
+		{"not JSON", "oops", "oops", ""},
+	} {
+		if got := strings.Join(workCounts(answers(tc.agents, tc.sprints)), "|"); got != tc.want {
+			t.Errorf("%s: counts = %q, want %q", tc.name, got, tc.want)
+		}
 	}
 }

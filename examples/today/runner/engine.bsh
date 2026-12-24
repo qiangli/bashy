@@ -1056,10 +1056,63 @@ func (c *composer) sharedApps(group string) []item {
 	return items
 }
 
+// workCounts reads how many agents are live and how many sprints are running.
+// A count that cannot be read is left out; it is never an error or a zero.
+// The page links these texts to the Sprint page (cmd/server/index.html).
+func workCounts(call func(...string) ([]byte, error)) []string {
+	var parts []string
+	var fleet struct {
+		Assignments *[]struct {
+			Agent  string `json:"agent"`
+			Owner  string `json:"owner"`
+			Source string `json:"source"`
+		} `json:"assignments"`
+	}
+	if data, err := call("agent", "--json"); err == nil && json.Unmarshal(data, &fleet) == nil && fleet.Assignments != nil {
+		live := map[string]bool{}
+		for _, a := range *fleet.Assignments {
+			if a.Source == "sprint" {
+				continue // a seat; its holder has a row of its own
+			}
+			// One session can have several rows that share its owner id.
+			if strings.HasPrefix(a.Owner, "dhnt:agent/") {
+				live[a.Owner] = true
+			} else {
+				live[a.Agent] = true
+			}
+		}
+		parts = append(parts, plural(len(live), "agent")+" live")
+	}
+	type sprint struct {
+		ID int64 `json:"id"`
+	}
+	var board struct {
+		Result *struct {
+			OnClock json.RawMessage `json:"on_clock"` // null when none; absent in another shape
+			Overdue []sprint        `json:"overdue"`
+			Unowned []sprint        `json:"unowned_delivery"`
+		} `json:"result"`
+	}
+	if data, err := call("sprint", "status", "--json"); err == nil && json.Unmarshal(data, &board) == nil && board.Result != nil {
+		var onClock []sprint
+		if json.Unmarshal(board.Result.OnClock, &onClock) != nil {
+			return parts
+		}
+		running := map[int64]bool{}
+		for _, list := range [][]sprint{onClock, board.Result.Overdue, board.Result.Unowned} {
+			for _, s := range list {
+				running[s.ID] = true
+			}
+		}
+		parts = append(parts, plural(len(running), "sprint")+" running")
+	}
+	return parts
+}
+
 // Only personal views include machine information. Each optional read can
 // contribute independently, including when its sibling has no cached answer.
 func machineStats(reads *fastReads) string {
-	var parts []string
+	parts := workCounts(reads.call)
 	// Reuse the section decoder for both the peer graph stream and older
 	// arrays. An unavailable optional source must not mark sections limited.
 	optional := composer{run: reads.call}
@@ -1998,6 +2051,8 @@ func run(args []string, w io.Writer, calls func(...string) ([]byte, error), now 
 		c.hub, _, _ = pairedHub(userHome)
 		reads.start("peer", "status", "--json")
 		reads.start("resource", "system", "--json")
+		reads.start("agent", "--json")
+		reads.start("sprint", "status", "--json")
 	}
 	// The console supplies its own embedded revision, including in preview.
 	// CLI, MCP and pushes resolve the active revision alongside other reads.

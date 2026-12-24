@@ -10,8 +10,10 @@ candidate can set `heading`, `show_summaries` and `links` in
 `cmd/server/view.json`, or change the HTML. The app console keeps the
 candidate and active revision in its normal shaping store.
 
-The optional `stats` line counts your online machines and shows CPU, memory
-and disk use on this machine. The footer uses the ordered `links` list,
+The optional `stats` line counts your live agents, running sprints and online
+machines and shows CPU, memory and disk use on this machine. A count that
+cannot be read is left out. In the app console the two work counts open the
+Sprint page, and a row of links opens Chat (the steward), Sprints and Apps. The footer uses the ordered `links` list,
 for example `[{"label":"Reading","url":"https://example.org/"}]`.
 Use HTTP or HTTPS destinations. An empty list hides the footer. Try
 `bashy shape wish today "Replace my footer links with Reading at https://example.org/"`.

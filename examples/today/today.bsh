@@ -14,6 +14,9 @@ candidate with `bashy shape wish today "WISH"`.
 Use `bashy today --group GROUP --json` for the matching team-space view.
 Run `bashy today push [--html]` to publish the current personal summary to
 the paired hub. `bashy today install` registers the minute push and heartbeat.
+The status line counts live agents (`bashy agent --json`) and running sprints
+(`bashy sprint status --json`). The page's Chat, Sprints and Apps links are
+`bashy meet dm steward`, `bashy sprint board` and `bashy app list` here.
 ~~~
 here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd) || {
     echo "today: cannot locate its runtime. Run bashy-defaults apply." >&2

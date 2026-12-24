@@ -16,6 +16,7 @@
   button { font: inherit; cursor: pointer; }
   p { margin: .25rem 0; }
   #status { white-space: pre-line; }
+  #pages:not([hidden]) { display: flex; flex-wrap: wrap; gap: 0 1.25rem; margin-bottom: 1rem; }
   bashy-stats:not(:defined) { display: none; }
   bashy-stats {
     margin-top: 1rem;
@@ -31,6 +32,11 @@
 </head>
 <body>
 <main data-defaults="{{.}}">
+  <nav id="pages" aria-label="Pages" hidden>
+    <a data-app="meet" href="../meet/?dm=steward" hidden>Chat</a>
+    <a data-app="sprint" href="../sprint/" hidden>Sprints</a>
+    <a href="../">Apps</a>
+  </nav>
   <h1>Today</h1>
   <p id="status" role="status">Loading today…</p>
   <p id="stats"></p>
@@ -53,6 +59,32 @@
     if (!response.ok) throw Error(await response.text());
     return response.json();
   }
+  // Only the personal mount has the console's own pages beside it.
+  const personalMount = location.pathname.endsWith('/today/');
+  // A page the console does not serve now gets no link.
+  const served = personalMount
+    ? read('../api/apps').then(list => new Set((list.apps || [])
+        .filter(app => app.available && app.status === 'ready').map(app => app.name)))
+    : Promise.reject(Error('no console'));
+  served.then(names => {
+    for (const link of document.querySelectorAll('#pages a[data-app]')) {
+      link.hidden = !names.has(link.dataset.app);
+    }
+    document.querySelector('#pages').hidden = false;
+  }).catch(() => {});
+  // The agent and sprint counts open the Sprint page, which shows both.
+  function showStats(text, linked) {
+    const line = document.querySelector('#stats');
+    line.replaceChildren();
+    text.split(' · ').forEach((part, i) => {
+      if (i) line.append(' · ');
+      if (linked && /^\d+ (agents? live|sprints? running)$/.test(part)) {
+        add(line, 'a', part).href = '../sprint/';
+      } else {
+        line.append(part);
+      }
+    });
+  }
   async function show() {
     const team = defaults
       ? read('../' + encodeURIComponent(defaults) + '/view.json').catch(() => ({}))
@@ -65,7 +97,8 @@
     document.querySelector('h1').textContent = view.heading;
     document.title = view.heading;
     status.textContent = data.limited ? data.limited_reason : '';
-    document.querySelector('#stats').textContent = data.stats || '';
+    showStats(data.stats || '', false);
+    served.then(names => showStats(data.stats || '', names.has('sprint'))).catch(() => {});
     let index = 1;
     for (const section of data.sections) {
       const block = add(sections, 'section');
@@ -117,7 +150,7 @@
 
   // Only the personal Today mount shares the launcher’s board. Standalone
   // and team views keep their own summary even without the console assets.
-  if (location.pathname.endsWith('/today/')) {
+  if (personalMount) {
     const dashboard = document.createElement('script');
     dashboard.src = '../dashboard.js';
     dashboard.onload = () => {
