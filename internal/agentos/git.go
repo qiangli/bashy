@@ -1029,20 +1029,42 @@ func gitDiffCmd(external *bool) *cobra.Command {
 					return renderGitResult(cmd, res)
 				}
 			}
-			// Revision arguments switch to commit-to-commit patch mode.
+			// Native commit-to-commit patch mode serves ONLY:
+			//   - exactly two revisions (revA revB), when revB is not a path
+			//   - exactly one two-dot range (A..B, NOT A...B)
+			// Everything else (single rev like HEAD/main, A...B, rev + path,
+			// 3+ args) goes to gitExecOrExternal (host git or loud refusal,
+			// never a wrong or empty diff).
 			if len(args) > 0 {
-				revA, revB := args[0], ""
-				if len(args) > 1 {
-					revB = args[1]
-				} else if parts := strings.SplitN(revA, "..", 2); len(parts) == 2 {
-					revA, revB = parts[0], strings.TrimPrefix(parts[1], ".")
+				var revA, revB string
+				useNative := false
+				switch len(args) {
+				case 1:
+					if !strings.Contains(args[0], "...") {
+						if a, b, ok := strings.Cut(args[0], ".."); ok && a != "" && b != "" && !strings.Contains(b, "..") {
+							revA, revB, useNative = a, b, true
+						}
+					}
+				case 2:
+					if !strings.Contains(args[0], "..") && !strings.Contains(args[1], "..") {
+						if _, statErr := os.Stat(args[1]); os.IsNotExist(statErr) {
+							revA, revB, useNative = args[0], args[1], true
+						}
+					}
 				}
-				patch, err := outgit.DiffCommits("", revA, revB)
+				if useNative {
+					patch, err := outgit.DiffCommits("", revA, revB)
+					if err != nil {
+						return err
+					}
+					fmt.Fprint(cmd.OutOrStdout(), patch)
+					return nil
+				}
+				res, err := gitExecOrExternal(cmd.Context(), ".", append([]string{"diff"}, args...), *external)
 				if err != nil {
 					return err
 				}
-				fmt.Fprint(cmd.OutOrStdout(), patch)
-				return nil
+				return renderGitResult(cmd, res)
 			}
 			res, err := gitExecOrExternal(cmd.Context(), ".", []string{"diff"}, *external)
 			if err != nil {
