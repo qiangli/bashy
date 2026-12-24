@@ -209,9 +209,14 @@ func TestInventoryCarriesTheAppsStep(t *testing.T) {
 }
 
 // The bashy skill tells an agent on the machine the same thing, with the local
-// verbs, and points at the same kb page.
+// verbs, and points at the same kb page. e16d452c moved the apps procedure
+// from SKILL.md into skills/bashy/reference/apps.md.
 func TestBashySkillNamesTheAppsVerbs(t *testing.T) {
-	body := readRepoFile(t, "skills/bashy/SKILL.md")
+	skill := readRepoFile(t, "skills/bashy/SKILL.md")
+	if !strings.Contains(skill, "skills/bashy/reference/apps.md") {
+		t.Errorf("skills/bashy/SKILL.md does not point to skills/bashy/reference/apps.md")
+	}
+	body := readRepoFile(t, "skills/bashy/reference/apps.md")
 	for _, want := range []string{
 		"bashy apps list", "bashy apps discover", "bashy apps suggest",
 		"bashy apps add", "bashy apps build", "bashy apps shape",
@@ -223,7 +228,7 @@ func TestBashySkillNamesTheAppsVerbs(t *testing.T) {
 		kbSlug,
 	} {
 		if !strings.Contains(body, want) {
-			t.Errorf("skills/bashy/SKILL.md does not mention %q", want)
+			t.Errorf("skills/bashy/reference/apps.md does not mention %q", want)
 		}
 	}
 }
