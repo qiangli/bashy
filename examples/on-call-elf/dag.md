@@ -71,13 +71,16 @@ fi
 ELF_HOME="${ELF_HOME:-$HOME/.cache/bashy/on-call-elf}"
 ELF_HOME="${ELF_HOME/\$HOME/$HOME}"
 need_openshell_build=0
+prebuilt_state="present, not verified"
 for bin in openshell openshell-gateway openshell-driver-podman openshell-sandbox openshell-supervisor; do
   if [ ! -x "$ELF_HOME/bin/$bin" ]; then
     need_openshell_build=1
   fi
 done
 if [ "$need_openshell_build" -eq 0 ] && [ -f "$ELF_HOME/bin/SHA256SUMS" ]; then
-  if ! (cd "$ELF_HOME/bin" && sha256sum -c --status SHA256SUMS 2>/dev/null); then
+  if (cd "$ELF_HOME/bin" && sha256sum -c --status SHA256SUMS 2>/dev/null); then
+    prebuilt_state="verified"
+  else
     echo "WARN: $ELF_HOME/bin/SHA256SUMS check failed; rebuild tools (cargo, protoc) required" >&2
     need_openshell_build=1
   fi
@@ -92,7 +95,7 @@ for tool in go git; do
 done
 for tool in cargo protoc; do
   if [ "$need_openshell_build" -eq 0 ]; then
-    echo "ok: $tool not required (all 5 prebuilt OpenShell binaries verified in $ELF_HOME/bin)"
+    echo "ok: $tool not required (all 5 prebuilt OpenShell binaries $prebuilt_state in $ELF_HOME/bin)"
   elif command -v "$tool" >/dev/null 2>&1; then
     echo "ok: $tool is on PATH"
   else
@@ -184,7 +187,8 @@ for bin in openshell openshell-gateway openshell-driver-podman openshell-sandbox
   fi
   cp "$built" "$ELF_HOME/bin/$bin.new" && mv -f "$ELF_HOME/bin/$bin.new" "$ELF_HOME/bin/$bin" || { echo "FAIL: cannot install $bin into $ELF_HOME/bin; fix: check the directory is writable: ls -ld \"$ELF_HOME/bin\"" >&2; exit 1; }
 done
-echo "openshell: copied openshell, openshell-gateway, openshell-driver-podman, openshell-sandbox and openshell-supervisor into $ELF_HOME/bin"
+(cd "$ELF_HOME/bin" && sha256sum openshell openshell-gateway openshell-driver-podman openshell-sandbox openshell-supervisor > SHA256SUMS.new && mv -f SHA256SUMS.new SHA256SUMS) || { echo "FAIL: cannot write $ELF_HOME/bin/SHA256SUMS; fix: check the directory is writable: ls -ld \"$ELF_HOME/bin\"" >&2; exit 1; }
+echo "openshell: copied openshell, openshell-gateway, openshell-driver-podman, openshell-sandbox and openshell-supervisor into $ELF_HOME/bin and wrote SHA256SUMS"
 ```
 
 ### site

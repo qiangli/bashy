@@ -81,8 +81,31 @@ func TestPreflightSkipsCargoAndProtocWhenPrebuiltVerified(t *testing.T) {
 	if err != nil {
 		t.Fatalf("expected preflight to skip cargo/protoc when all 5 prebuilt binaries verify: %v\n%s", err, out)
 	}
-	if !strings.Contains(out, "cargo not required") || !strings.Contains(out, "protoc not required") {
-		t.Fatalf("missing skip messages:\n%s", out)
+	if !strings.Contains(out, "cargo not required") || !strings.Contains(out, "protoc not required") || !strings.Contains(out, "verified in ") {
+		t.Fatalf("missing verified skip messages:\n%s", out)
+	}
+}
+
+func TestPreflightSkipsWhenPrebuiltPresentWithoutManifest(t *testing.T) {
+	snippet := extractPreflightToolCheck(t)
+	elfHome := t.TempDir()
+	binDir := filepath.Join(elfHome, "bin")
+	if err := os.MkdirAll(binDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range openshellPrebuilt {
+		writeFakeBin(t, binDir, name, []byte("#!/bin/sh\nexit 0\n"))
+	}
+	toolDir := t.TempDir()
+	writeFakeBin(t, toolDir, "go", []byte("#!/bin/sh\nexit 0\n"))
+	writeFakeBin(t, toolDir, "git", []byte("#!/bin/sh\nexit 0\n"))
+
+	out, err := runPreflightSnippet(t, snippet, elfHome, toolDir)
+	if err != nil {
+		t.Fatalf("expected preflight to skip cargo/protoc when all 5 prebuilt binaries are present without SHA256SUMS: %v\n%s", err, out)
+	}
+	if !strings.Contains(out, "present, not verified") {
+		t.Fatalf("expected 'present, not verified' when SHA256SUMS is absent:\n%s", out)
 	}
 }
 
