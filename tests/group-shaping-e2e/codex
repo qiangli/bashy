@@ -19,6 +19,27 @@ case " $* " in *" exec "*) ;; *) echo "unexpected stub invocation: $*" >&2; exit
     cat .git/shape-ledger.json
   fi
 } >> "$HOME/stub-prompts"
+# With GROUP_SHAPING_REAL_AGENT=1 the runner mounts /relay and a real codex
+# outside this container makes the two wishes' edits (see README.md). The
+# repair stays a fixed edit. No sign-in enters the container.
+relay=${CODEX_RELAY:-/relay}
+if [ -d "$relay" ] && [ -n "$request" ]; then
+  case "$request" in
+    *"Publish the support greeting"*) event=edit ;;
+    *"Draft the alternate greeting"*) event=alternate ;;
+    *) echo "unexpected relayed request: $request" >&2; exit 2 ;;
+  esac
+  umask 0
+  printf '%s\0' "$@" > "$relay/$event.args"
+  tar -cf "$relay/$event.part" . && mv "$relay/$event.part" "$relay/$event.in"
+  while [ ! -e "$relay/$event.rc" ]; do sleep 1; done
+  cat "$relay/$event.log"
+  rc=$(cat "$relay/$event.rc")
+  [ "$rc" = 0 ] || { echo "the real agent failed (exit $rc); see the runner's log" >&2; exit 1; }
+  tar -xf "$relay/$event.out" --no-same-owner --no-same-permissions
+  echo "$event" >> "$HOME/stub-events"
+  exit 0
+fi
 closing() {
   printf 'COVERED:\n- %s\nNOT COVERED:\n- (none)\nWHY:\n- %s\nEXPECT:\n- %s\nNEXT:\n- (none)\n' "$1" "$2" "$3"
 }

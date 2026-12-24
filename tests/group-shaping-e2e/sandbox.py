@@ -32,6 +32,13 @@ CONFIG = HOME / ".config/matrix/agent.json"
 WEBSITE = ["bashy", "--bashsharp", "/website/website.bsh"]
 BINDING = "codex:gpt6-sol"
 REPAIR_AGENT = "codex:gpt6-terra"
+# The runner mounts /relay when a real codex makes the two wishes' edits.
+REAL = Path("/relay").is_dir()
+# Exact words, so that the stub and a real agent are judged by the same checks.
+PUBLISH = ('Publish the support greeting. In site.json change the title from "Original support greeting" to '
+           '"Approved support greeting" and add /published to the end of site_url. Change nothing else.')
+ALTERNATE = ('Draft the alternate greeting. In site.json change the title from "Original support greeting" to '
+             '"Alternate support greeting". Change nothing else.')
 X_WHY = "visitors must see the approved support greeting"
 X_EXPECT = "the served heading reads Approved support greeting"
 Y_WHY = "the incident follows the published greeting; keep its wording"
@@ -112,7 +119,7 @@ def call(user, tool, args):
                **{"Content-Type": "application/json", "MCP-Protocol-Version": "2025-06-18"})
     req = Request(FRONT + MOUNT + "/mcp", json.dumps(body).encode(), hdr)
     try:
-        with urlopen(req, timeout=180) as res:
+        with urlopen(req, timeout=600 if REAL else 180) as res:
             raw = res.read().decode()
             print(user or "anonymous", tool, res.status, raw, flush=True)
             if res.headers.get_content_type() == "text/event-stream":
@@ -219,9 +226,13 @@ def last_prompt():
 
 def ledger_leg(cid, rev):
     """X's wish is in the ledger; Y repairs an incident with X's reasons in its brief; undo and restore change standing only."""
+    global X_WHY, X_EXPECT
     ledger = owner_cli("ledger", APP, "--max-bytes", "-1")
     problem = ledger_problem(ledger, cid)
     wish, = [a for a in problem["attempts"] if a.get("candidate") == cid]
+    if REAL:  # a real agent gives its own reasons; follow those from here on
+        X_WHY, X_EXPECT = wish["why"], wish["expect"]
+        check(X_WHY and X_EXPECT, f"the real agent stated its reasons: {X_WHY} / {X_EXPECT}")
     check(wish["agent"] == BINDING and wish["principal"] == C and wish["why"] == X_WHY
           and wish["expect"] == X_EXPECT and wish["standing"] == "active",
           "the ledger records X's wish for C with its why, expect and active standing")
@@ -333,7 +344,7 @@ def member_pull_push(active, title):
 
 
 def scenario():
-    wish = {"request": "Publish the support greeting", "agent": BINDING}
+    wish = {"request": PUBLISH, "agent": BINDING}
     for scope, circle in (("edit", "company"), ("shape", "contractor")):
         policy = owner_cli("scope", "set", "--app", APP, scope, "--circle", circle)
         check(policy["scopes"][scope]["circles"] == [circle], f"owner set {scope} for {circle}")
@@ -388,7 +399,7 @@ def scenario():
           json.loads(get_page(C, "/_shaping/api/version"))["version"] == before,
           "preview left the owner's active and served versions unchanged")
 
-    other = shape(OWNER, "wish", {"request": "Draft the alternate greeting", "agent": BINDING})
+    other = shape(OWNER, "wish", {"request": ALTERNATE, "agent": BINDING})
     check(other["base_rev"] == base and other["id"] != cid and other["rev"] not in (base, rev)
           and other["status"] == "ready", "second candidate contains a different edit on the same base")
     approved = shape(OWNER, "approve", {"id": cid})

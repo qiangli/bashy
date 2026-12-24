@@ -7,11 +7,61 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+import tarfile
+import tempfile
+import threading
 import uuid
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 PASS = "PASS scoped group shaping"
+BYPASS = "--dangerously-bypass-approvals-and-sandbox"
+
+
+def signed_in(codex):
+    """Refuse anything but a subscription sign-in: this run must not spend credits."""
+    proc = subprocess.run([codex, "login", "status"], text=True, stdout=subprocess.PIPE,
+                          stderr=subprocess.STDOUT, timeout=45)
+    if proc.returncode or "ChatGPT" not in proc.stdout:
+        raise RuntimeError(f"{codex} has no subscription sign-in on this host; a person signs in with: "
+                           "codex login --device-auth. Then run this again, or unset GROUP_SHAPING_REAL_AGENT")
+
+
+def serve_relay(relay, codex, stop, record):
+    """Make each wish's edit with the real codex, in a copy that is its whole sandbox."""
+    done = set()
+    while not stop.wait(.5):
+        for job in sorted(relay.glob("*.in")):
+            if job.stem in done:
+                continue
+            done.add(job.stem)
+            rc, out = 1, relay / (job.stem + ".out")
+            log = relay / (job.stem + ".log")
+            try:
+                with tempfile.TemporaryDirectory(prefix="group-shaping-") as tmp:
+                    with tarfile.open(job) as tar:
+                        tar.extractall(tmp, filter="data")
+                    args = (relay / (job.stem + ".args")).read_bytes().decode().split("\0")[:-1]
+                    if args.count(BYPASS) != 1:
+                        raise RuntimeError(f"the codex recipe no longer passes {BYPASS} once; update serve_relay")
+                    at = args.index(BYPASS)
+                    args[at:at + 1] = ["--sandbox", "workspace-write"]
+                    record(f"real agent: {job.stem}: codex {' '.join(args[:-1])}")
+                    with log.open("w") as stream:
+                        rc = subprocess.run([codex] + args, cwd=tmp, stdin=subprocess.DEVNULL,
+                                            stdout=stream, stderr=subprocess.STDOUT, timeout=400).returncode
+                    with tarfile.open(out, "w") as tar:
+                        for path in sorted(Path(tmp).iterdir()):
+                            if path.name != ".git":
+                                tar.add(path, path.name)
+            except Exception as error:
+                rc = rc or 1
+                with log.open("a") as stream:
+                    print(f"relay: {error}", file=stream)
+            record(f"real agent: {job.stem}: exit {rc}\n{log.read_text()}")
+            part = relay / (job.stem + ".rc.part")
+            part.write_text(str(rc))
+            part.rename(relay / (job.stem + ".rc"))
 
 
 def main():
@@ -20,6 +70,12 @@ def main():
     args = parser.parse_args()
     if sys.platform != "linux" or os.environ.get("GROUP_SHAPING_GATE") != "1":
         parser.error("run on a claimed Linux gate lane with GROUP_SHAPING_GATE=1")
+    real = os.environ.get("GROUP_SHAPING_REAL_AGENT") == "1"
+    codex = os.environ.get("GROUP_SHAPING_CODEX") or shutil.which("codex")
+    if real:
+        if not codex:
+            parser.error("no codex on PATH; install it, or set GROUP_SHAPING_CODEX to the binary")
+        signed_in(codex)
     lock = dict(line.split("=", 1) for line in
                 (ROOT / "tools/bashy-build/image.lock").read_text().splitlines()
                 if line and not line.startswith("#"))
@@ -58,12 +114,24 @@ def main():
                       "--entrypoint=/python/bin/python3", "-w", "/tmp"]
         for dest, source in mounts.items():
             argv.extend(["-v", f"{source.resolve(strict=True)}:{dest}:ro"])
+        record(f"agent {'real codex' if real else 'stub'}")
+        stop, server = threading.Event(), None
+        relay = Path(tempfile.mkdtemp(prefix="group-shaping-relay-"))
+        if real:
+            relay.chmod(0o777)  # the image's user writes here
+            argv.extend(["-v", f"{relay}:/relay"])
+            server = threading.Thread(target=serve_relay, args=(relay, codex, stop, record))
+            server.start()
         try:
             proc = subprocess.run(argv + [info[1], "-u", "/fixture/sandbox.py"],
-                                  stdout=log, stderr=subprocess.STDOUT, timeout=600)
+                                  stdout=log, stderr=subprocess.STDOUT, timeout=1200 if real else 600)
             if proc.returncode or PASS not in args.evidence.read_text().splitlines():
                 raise RuntimeError(f"scenario failed (exit {proc.returncode}), see {args.evidence}")
         finally:
+            stop.set()
+            if server:
+                server.join()
+            shutil.rmtree(relay, ignore_errors=True)
             subprocess.run(oci + ["rm", "-f", "--ignore", name], stdout=log,
                            stderr=subprocess.STDOUT, timeout=45, check=True)
         print(f"{PASS}; evidence {args.evidence}")

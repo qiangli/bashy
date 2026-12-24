@@ -20,6 +20,21 @@ selects the published greeting on the fake upstream. The other changes only
 the title, producing a distinct revision on the same base. The real delegate,
 verifier and approval path run with synthetic accounts.
 
+## With a real agent (opt-in)
+
+The stub is the regular test. `GROUP_SHAPING_REAL_AGENT=1` lets the real Codex
+make the edits of the two wishes; every other step and every check stays the
+same. The container keeps no network and gets no sign-in. Its `codex` fixture
+hands the prompt and a copy of the candidate to the runner through `/relay`.
+The runner starts Codex on the gate host in that copy, with Codex's own
+`workspace-write` sandbox in place of the recipe's bypass flag, and hands the
+files back. The incident repair stays the stub's fixed edit.
+
+It needs `codex` on the gate host (or `GROUP_SHAPING_CODEX`), signed in with a
+subscription. Any other sign-in is refused before the run, so no credits are
+spent. One run makes two short edits of one small file. The log records the
+command line, the output and the exit code of both.
+
 ## Run on a claimed gate lane
 
 Claim the gate lane with `bashy claim` before running. Use a Linux candidate
