@@ -19,7 +19,11 @@ From this directory, register the app with
 enables visitor questions. The app owner configures the edit scope and site
 MCP using the existing site workflow.
 
-Run `GOWORK=off go test ./...` to check the storefront.
+Run `GOWORK=off go test ./...` to check the storefront. The tests and
+`spec/CONTRACT.md` sell from their own shop in `spec/shop`, so changing your
+items, prices, hours or facets does not break them. Your own data is checked
+only for mistakes, such as two items with one id, a day that is not a day, or
+anyone at all being able to read orders.
 
 ## Facets: one shop, a view for each caller
 

@@ -46,7 +46,7 @@ func kept(t *testing.T, id, status string) {
 
 func TestCLIEveryOperation(t *testing.T) {
 	cliHome = t.TempDir()
-	s, err := openShop(assets, t.TempDir(), "test-passcode")
+	s, err := openShop(testShop, t.TempDir(), "test-passcode")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -136,7 +136,7 @@ func consoleStandIn(h http.Handler, facet func() (string, string)) http.Handler 
 func TestCLIFacets(t *testing.T) {
 	cliHome = t.TempDir()
 	t.Setenv("BASHY_APP_ADDR", "127.0.0.1:1")
-	s, err := openShop(assets, t.TempDir(), "")
+	s, err := openShop(testShop, t.TempDir(), "")
 	if err != nil {
 		t.Fatal(err)
 	}

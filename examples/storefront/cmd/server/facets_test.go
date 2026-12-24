@@ -2,8 +2,10 @@ package main
 
 import (
 	"encoding/json"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -33,13 +35,13 @@ func as(h http.Handler, facet, groups, method, path, body string) *httptest.Resp
 	return w
 }
 
-// shopWith opens the shop with the embedded data and, if not empty, the
+// shopWith opens the shop with the test shop's data and, if not empty, the
 // given facets.json; no staff passcode.
 func shopWith(t *testing.T, facets string) *shop {
 	t.Helper()
 	source := fstest.MapFS{}
 	for _, name := range []string{"catalog.json", "facets.json"} {
-		b, err := assets.ReadFile(name)
+		b, err := fs.ReadFile(testShop, name)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -160,7 +162,7 @@ func TestConsoleFacetsCRUD(t *testing.T) {
 // status in facets.json, and nothing else.
 func TestActivateDormantFacet(t *testing.T) {
 	t.Setenv("BASHY_APP_ADDR", "127.0.0.1:1")
-	b, err := assets.ReadFile("facets.json")
+	b, err := fs.ReadFile(testShop, "facets.json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -186,7 +188,7 @@ func TestActivateDormantFacet(t *testing.T) {
 // the headers, so only the staff passcode makes an owner.
 func TestStandaloneIgnoresFacetHeaders(t *testing.T) {
 	t.Setenv("BASHY_APP_ADDR", "")
-	s, err := openShop(assets, t.TempDir(), "test-passcode")
+	s, err := openShop(testShop, t.TempDir(), "test-passcode")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -253,5 +255,48 @@ func TestVisitorOptions(t *testing.T) {
 	}
 	if w := as(h, "visitor", "", "GET", "/catalog.json?options=cheap", ""); w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "offers in_stock") {
 		t.Fatalf("unknown option: %d %s", w.Code, w.Body)
+	}
+}
+
+// TestOwnersShopData checks the owner's catalog.json and facets.json, the files
+// a wish changes. It holds rules, never the owner's values, so any catalog,
+// hours and rights that keep the rules pass.
+func TestOwnersShopData(t *testing.T) {
+	s, err := openShop(assets, t.TempDir(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := map[string]bool{}
+	for _, i := range s.catalog.Items {
+		if !regexp.MustCompile(`^[A-Za-z0-9._-]+$`).MatchString(i.ID) || seen[i.ID] {
+			t.Errorf("catalog.json: item id %q must be unique and use only letters, digits, dots, dashes and underscores", i.ID)
+		}
+		seen[i.ID] = true
+		if strings.TrimSpace(i.Name) == "" || i.Price < 0 || i.Stock < 0 {
+			t.Errorf("catalog.json: item %q needs a name, and a price_cents and stock of 0 or more", i.ID)
+		}
+	}
+	days := map[string]bool{}
+	for d := time.Sunday; d <= time.Saturday; d++ {
+		days[d.String()] = true
+	}
+	for day := range s.catalog.Hours {
+		if !days[day] {
+			t.Errorf("catalog.json: hours has %q; write the full English day, as in \"Sunday\", or the shop stays closed that day", day)
+		}
+	}
+	if s.catalog.BookingsPerDay < 0 {
+		t.Errorf("catalog.json: bookings_per_day is %d; use 0 or more", s.catalog.BookingsPerDay)
+	}
+	for _, f := range s.blueprint.Facets {
+		if f.Status == "dormant" && f.Activate == "" {
+			t.Errorf("facets.json: dormant facet %s needs an activate text, the wish that opens it", f.Name)
+		}
+		// Orders and bookings hold people's names and contacts.
+		for kind, ops := range f.Can {
+			if f.When == "*" && strings.Trim(ops, "c") != "" {
+				t.Errorf("facets.json: facet %s is anyone at all, so can.%s may only be \"c\", not %q", f.Name, kind, ops)
+			}
+		}
 	}
 }

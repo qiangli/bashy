@@ -6,10 +6,17 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 )
+
+// testShop is the shop the tests sell from. It is not the owner's catalog.json
+// and facets.json: an owner changes those, and a changed price or an opened
+// facet is not a broken shop. TestOwnersShopData checks the owner's files.
+var testShop = os.DirFS(filepath.Join("..", "..", "spec", "shop", "cmd", "server"))
 
 func request(h http.Handler, method, path string, values url.Values, staff bool) *httptest.ResponseRecorder {
 	req := httptest.NewRequest(method, path, strings.NewReader(values.Encode()))
@@ -26,7 +33,7 @@ func request(h http.Handler, method, path string, values url.Values, staff bool)
 
 func TestPickupOrderAndStaffView(t *testing.T) {
 	data := t.TempDir()
-	s, err := openShop(assets, data, "test-passcode")
+	s, err := openShop(testShop, data, "test-passcode")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -46,7 +53,7 @@ func TestPickupOrderAndStaffView(t *testing.T) {
 	if w := request(h, "POST", "/order", form, false); w.Code != 200 {
 		t.Fatalf("pickup order: %d %s", w.Code, w.Body)
 	}
-	reopened, err := openShop(assets, data, "test-passcode")
+	reopened, err := openShop(testShop, data, "test-passcode")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -63,7 +70,7 @@ func TestPickupOrderAndStaffView(t *testing.T) {
 }
 
 func TestBookingHoursAndCapacity(t *testing.T) {
-	s, err := openShop(assets, t.TempDir(), "test-passcode")
+	s, err := openShop(testShop, t.TempDir(), "test-passcode")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -93,7 +100,7 @@ func TestBookingHoursAndCapacity(t *testing.T) {
 
 func TestPickupReceiptRetryAndClose(t *testing.T) {
 	data := t.TempDir()
-	s, err := openShop(assets, data, "staff-fixture")
+	s, err := openShop(testShop, data, "staff-fixture")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -119,7 +126,7 @@ func TestPickupReceiptRetryAndClose(t *testing.T) {
 	if first.Code != http.StatusCreated || strings.Contains(first.Body.String(), "fixture@example.invalid") {
 		t.Fatalf("receipt: %d %s", first.Code, first.Body)
 	}
-	reopened, err := openShop(assets, data, "staff-fixture")
+	reopened, err := openShop(testShop, data, "staff-fixture")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -142,7 +149,7 @@ func TestPickupReceiptRetryAndClose(t *testing.T) {
 }
 
 func TestStaffAPI(t *testing.T) {
-	s, err := openShop(assets, t.TempDir(), "test-passcode")
+	s, err := openShop(testShop, t.TempDir(), "test-passcode")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -175,7 +182,7 @@ func TestStaffAPI(t *testing.T) {
 }
 
 func TestBrowserOrderCanBeClosed(t *testing.T) {
-	s, err := openShop(assets, t.TempDir(), "test-passcode")
+	s, err := openShop(testShop, t.TempDir(), "test-passcode")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -196,7 +203,7 @@ func TestBrowserOrderCanBeClosed(t *testing.T) {
 }
 
 func TestBookingAPI(t *testing.T) {
-	s, err := openShop(assets, t.TempDir(), "test-passcode")
+	s, err := openShop(testShop, t.TempDir(), "test-passcode")
 	if err != nil {
 		t.Fatal(err)
 	}

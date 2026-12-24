@@ -18,6 +18,10 @@ starter bar of the kb runbook `create-a-shapeable-app-from-a-brief`:
 - Steps run in order against one standalone server on `127.0.0.1:18190`
   and one data folder, `./.contract-data`. S-01 builds and starts it; S-24
   stops it.
+- The server sells from the test shop in `spec/shop`, not from the owner's
+  `cmd/server/catalog.json` and `facets.json`. The items, prices, hours and
+  rights below are the test shop's; an owner may change theirs freely.
+  `go test` checks the owner's files (`TestOwnersShopData`).
 - Every command passes `--url`. Staff (the owner facet when standalone) sign
   in with `STOREFRONT_STAFF_PASSCODE`. Without it the caller is a visitor.
 - `--json` output is compared structurally. `"..."` marks an open value, and
@@ -25,7 +29,7 @@ starter bar of the kb runbook `create-a-shapeable-app-from-a-brief`:
   **closed**: exactly the keys shown. Receipts, record views, results and
   Today rows are closed; the agent document is open.
 - A visit is booked a week ahead, moved to Monday when that day is a Sunday
-  (the shop is closed on Sundays), so dates are open values.
+  (the test shop is closed on Sundays), so dates are open values.
 - The order id is the fixed 64-hex id `2352…64cc`.
 - Exit codes: `0` on success; `1` when the server refuses or the input is
   unusable.
@@ -44,7 +48,7 @@ has at least one assertion below.
 ### S-01
 Build and start a standalone server; a visitor reads the agent document.
 ```console
-$ rm -rf .contract-data .contract-home .contract-serve.log bin/storefront; GOWORK=off go build -o bin/storefront ./cmd/server && (STOREFRONT_STAFF_PASSCODE=pass1 ./bin/storefront -addr 127.0.0.1:18190 -data ./.contract-data >.contract-serve.log 2>&1 & echo $! >.contract.pid); for i in $(seq 1 50); do curl -sf http://127.0.0.1:18190/catalog.json >/dev/null && break; sleep 0.2; done
+$ rm -rf .contract-data .contract-home .contract-serve.log bin/storefront; GOWORK=off go build -o bin/storefront ./cmd/server && (STOREFRONT_STAFF_PASSCODE=pass1 ./bin/storefront -addr 127.0.0.1:18190 -dir ./spec/shop -data ./.contract-data >.contract-serve.log 2>&1 & echo $! >.contract.pid); for i in $(seq 1 50); do curl -sf http://127.0.0.1:18190/catalog.json >/dev/null && break; sleep 0.2; done
 $ bashy storefront catalog --url http://127.0.0.1:18190 --json
 {"schema":"dhnt.storefront/v1","items":"...","options":[{"id":"in_stock","label":"Only items in stock"}],"you":{"facet":"visitor","can":{"bookings":"c","orders":"c"},"perspective":"consumer"},"...":"..."}
 ```
