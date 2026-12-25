@@ -328,3 +328,43 @@ $ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodaySeatGate
 PASS TestTodaySeatGate
 ```
 exit: 0
+
+### A-32
+The page sends exact text to two terminal sessions and displays both replies without reload.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayTerminalRoundTrip
+PASS TestTodayTerminalRoundTrip
+```
+exit: 0
+
+### A-33
+Only a signed-in owner starts a member with a purpose. Unattended work requires a separate explicit choice. Closing the page leaves the session in To.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayStartSession
+PASS TestTodayStartSession
+```
+exit: 0
+
+### A-34
+The current supervisor offers all open sprints in one brief. Only the new session can confirm receipt. Managers continue running and report to the successor.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/weave TestTodayTransfer
+PASS TestTodayTransfer
+```
+exit: 0
+
+### A-35
+A missing or late confirmation leaves the former supervisor in place and Today shows why.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/weave TestTodayTransferTimeout
+PASS TestTodayTransferTimeout
+```
+exit: 0
+
+### A-36
+A request in chat reaches the new supervisor. The list reflects newly opened sprints and their managers.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/meet TestTodayNewSprint
+PASS TestTodayNewSprint
+```
+exit: 0

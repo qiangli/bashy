@@ -1466,3 +1466,19 @@ $ session gotest github.com/qiangli/yoke/pkg/team TestTodayLiveSeat
 PASS TestTodayLiveSeat
 ```
 exit: 0
+
+### A-156
+An attended owner launch may use the member pool without unattended approval. It grants no other unattended caller that right.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/agentpool TestTodayLease
+PASS TestTodayLease
+```
+exit: 0
+
+### A-157
+Only the proven successor of a live reviewer handoff gains that reviewer’s authority after confirmation.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/weave TestTodayTransfer
+PASS TestTodayTransfer
+```
+exit: 0
