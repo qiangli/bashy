@@ -1322,3 +1322,11 @@ $ session gotest github.com/qiangli/yoke/pkg/fleet TestNicknameStableWhileSessio
 PASS TestNicknameStableWhileSessionsRun
 ```
 exit: 0
+
+### A-138
+An agent started by another agent carries its own identity: no mark of the launcher's session reaches it, and the person's own tool settings do.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/agentlaunch TestPrincipalEnvDropsLaunchersMarks
+PASS TestPrincipalEnvDropsLaunchersMarks
+```
+exit: 0
