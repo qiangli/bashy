@@ -83,8 +83,11 @@ func effectsFor(cmd string) []string {
 // effectsForCtx is effectsFor with the author's word as the fallback: inside
 // an @effects function a command the atlas does not know carries the
 // declaration (advice.WithVouch) instead of "unknown".
-func effectsForCtx(ctx context.Context, cmd string) []string {
-	if e := effectsFor(cmd); e != nil {
+func effectsForCtx(ctx context.Context, args []string) []string {
+	if e := effectsFor(args[0]); e != nil {
+		if atlas.NamesOutputFile(args) && !slices.Contains(e, atlas.EffWrite) {
+			e = append(slices.Clone(e), atlas.EffWrite)
+		}
 		return e
 	}
 	if v, ok := advice.VouchFrom(ctx); ok {
@@ -131,7 +134,7 @@ func auditHandler(w *audit.Writer, actor audit.Actor, host string) func(interp.E
 			}
 			start := time.Now()
 
-			effects := effectsForCtx(ctx, args[0])
+			effects := effectsForCtx(ctx, args)
 			if ge, ok := gatewayAuditEffects(ctx, args); ok {
 				effects = ge
 			}

@@ -160,6 +160,28 @@ rule that resource monitors are advisory and never refuse work: repeated host
 OOMs (a test binary re-executing itself, ~500 MB a copy) made refusing new
 work below a floor the cheaper failure.
 
+### What a cap covers
+
+A cap governs what the call does, whoever does it, the shell included:
+
+| in a guarded call | judged as |
+|---|---|
+| a command, also inside `$(...)`, `<(...)`, a pipe, a task or a nested function | its atlas effects |
+| `> file`, `>> file`, `<> file`, `history -w` | `write`; `/dev/null` and the standard streams are free |
+| `/dev/tcp/...`, `/dev/udp/...` | `net` |
+| a filter told to write its result to a file (`sort -o F`, `shuf -o F`, `uniq IN OUT`) | `write` as well |
+| a member of an imported Go package | `pure` or `read` when bashy knows it, otherwise unknown; `@effects` on the function vouches for it |
+| a trap set in the call | the cap it was set under, also when it fires later |
+
+A refusal happens before the file is opened or the call is made: nothing is
+created or truncated, the status is 126, and the message names what is
+missing. The rest of the script goes on, as after any failed command.
+
+Not covered: reading a file through `<`, and a function or alias that a
+guarded call defines and something else calls later (the later call has its
+own cap). A cap judges what bashy itself runs; for a program it starts, use
+`@contain`.
+
 ## The effect vocabulary (`@guard`, `@effects`, dag `Effects:`, `@confirm`)
 
 Eleven atoms, closed, defined in `yoke/pkg/atlas` — the grammar every cap is

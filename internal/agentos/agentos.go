@@ -79,6 +79,7 @@ import (
 	"github.com/qiangli/yoke/pkg/jobs"
 	"github.com/qiangli/yoke/pkg/lexicon"
 	"github.com/qiangli/yoke/pkg/meet"
+	"github.com/qiangli/yoke/pkg/policy/advice"
 	"github.com/qiangli/yoke/pkg/policy/coord"
 	"github.com/qiangli/yoke/pkg/principal"
 	"github.com/qiangli/yoke/pkg/recommend"
@@ -2228,6 +2229,9 @@ func wireExec(opts []interp.RunnerOption, posix bool, env []string, stdin io.Rea
 	sink := newAttestSink(env, stderr)
 	opts = append(opts,
 		interp.Decorators(nativeDecorators(stderr, sink)),
+		interp.OpenCheck(capOpenCheck),
+		interp.NativeCheck(capNativeCheck),
+		interp.TrapContext(advice.CarryCap),
 		interp.Advice(newAdviceCallback(env, stderr, sink != nil)),
 	)
 	initial := initialDryRun
