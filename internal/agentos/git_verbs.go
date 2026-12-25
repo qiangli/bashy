@@ -31,9 +31,10 @@ func gitMergeCmd() *cobra.Command {
 				return fmt.Errorf("git merge: --ff-only and --no-ff are mutually exclusive")
 			}
 			result, err := outgit.Merge(outgit.MergeOptions{
-				Ref:     args[0],
-				NoFF:    noFF,
-				Message: message,
+				RepoPath: findGitHere().root,
+				Ref:      args[0],
+				NoFF:     noFF,
+				Message:  message,
 			})
 			if err != nil {
 				return err
@@ -141,7 +142,7 @@ func gitConfigCmd() *cobra.Command {
 			if len(args) == 2 {
 				value = args[1]
 			}
-			_, err := outgit.ConfigSet("", key, value, global, unset)
+			_, err := outgit.ConfigSet(findGitHere().root, key, value, global, unset)
 			if err != nil {
 				return err
 			}
@@ -191,7 +192,7 @@ func gitTagCmd() *cobra.Command {
 				return nil
 			}
 			if del {
-				result, err := outgit.TagDelete("", args[0])
+				result, err := outgit.TagDelete(findGitHere().root, args[0])
 				if err != nil {
 					return err
 				}
@@ -203,6 +204,7 @@ func gitTagCmd() *cobra.Command {
 				commit = args[1]
 			}
 			_, err := outgit.TagCreate(outgit.TagOptions{
+				RepoPath: findGitHere().root,
 				Name:     args[0],
 				Commit:   commit,
 				Message:  message,
@@ -234,11 +236,8 @@ func gitResetCmd() *cobra.Command {
 		Short: "Reset HEAD (and optionally index + working tree) to a commit",
 		Long: `Reset the current branch to a commit. --soft moves HEAD only,
 --mixed (default) also resets the index, --hard also resets the
-working tree.
-
-Caveat vs. real git: --hard additionally deletes untracked files
-(a go-git behavior). Stash-equivalents don't exist here — move
-anything precious out of the tree first.`,
+working tree: changes to tracked files are lost, untracked and
+ignored files are kept.`,
 		Args: cobra.MaximumNArgs(1),
 		Example: `  bashy git reset                  # unstage everything
   bashy git reset --hard HEAD~1    # drop the last commit`,
@@ -264,7 +263,8 @@ anything precious out of the tree first.`,
 			if len(args) > 0 {
 				commit = args[0]
 			}
-			result, err := outgit.Reset(outgit.ResetOpts{Mode: mode, Commit: commit})
+			here := findGitHere()
+			result, err := outgit.Reset(outgit.ResetOpts{RepoPath: here.root, Mode: mode, Commit: commit})
 			if err != nil {
 				return err
 			}
@@ -276,40 +276,15 @@ anything precious out of the tree first.`,
 	}
 	cmd.Flags().BoolVar(&soft, "soft", false, "Move HEAD only")
 	cmd.Flags().BoolVar(&mixed, "mixed", false, "Move HEAD and reset the index (default)")
-	cmd.Flags().BoolVar(&hard, "hard", false, "Move HEAD, reset index and working tree (also removes untracked files)")
+	cmd.Flags().BoolVar(&hard, "hard", false, "Move HEAD, reset index and working tree (keeps untracked files)")
 	return cmd
 }
 
-func gitRmCmd() *cobra.Command {
-	var (
-		cached    bool
-		recursive bool
-	)
-	cmd := &cobra.Command{
-		Use:   "rm <path>...",
-		Short: "Remove files from the index and working tree",
-		Args:  cobra.MinimumNArgs(1),
-		Example: `  bashy git rm old.txt
-  bashy git rm --cached secret.env    # untrack, keep on disk
-  bashy git rm -r build/`,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			result, err := outgit.Rm(outgit.RmOptions{
-				Paths:     args,
-				Cached:    cached,
-				Recursive: recursive,
-			})
-			if err != nil {
-				return err
-			}
-			if !cached {
-				fmt.Fprintln(cmd.OutOrStdout(), result.Message)
-			}
-			return nil
-		},
-	}
-	cmd.Flags().BoolVar(&cached, "cached", false, "Remove from the index only; keep the working-tree file")
-	cmd.Flags().BoolVarP(&recursive, "recursive", "r", false, "Allow recursive removal of directories")
-	return cmd
+// gitRmCmd forwards its argv to the engine, which refuses to delete changed
+// files without -f and takes paths from the current directory, as git does.
+func gitRmCmd(external *bool) *cobra.Command {
+	return gitEngineCmd("rm", "Remove files from the index and working tree",
+		"  bashy git rm old.txt\n  bashy git rm --cached secret.env    # untrack, keep on disk\n  bashy git rm -r build/", external, nil)
 }
 
 // gitLsFilesCmd forwards its argv to the engine verbatim: ls-files output

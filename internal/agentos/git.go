@@ -136,7 +136,7 @@ basic-auth password (with user "oauth2", which GitHub accepts).`,
 		gitConfigCmd(),
 		gitTagCmd(),
 		gitResetCmd(),
-		gitRmCmd(),
+		gitRmCmd(&external),
 		gitLsFilesCmd(&external),
 		gitBlameCmd(&external),
 		gitGrepCmd(&external),
@@ -363,9 +363,9 @@ func gitAddCmd() *cobra.Command {
   bashy git add .
   bashy git add -A`,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			repo := "."
-			if all || (len(args) == 1 && args[0] == ".") {
-				_, err := outgit.Add(outgit.AddOptions{RepoPath: repo, All: true})
+			here := findGitHere()
+			if (all && len(args) == 0) || (here.prefix == "" && len(args) == 1 && args[0] == ".") {
+				_, err := outgit.Add(outgit.AddOptions{RepoPath: here.root, All: true})
 				if err != nil {
 					return err
 				}
@@ -375,8 +375,11 @@ func gitAddCmd() *cobra.Command {
 				return fmt.Errorf("nothing to add — pass a path or -A")
 			}
 			for _, p := range args {
-				_, err := outgit.Add(outgit.AddOptions{RepoPath: repo, Path: p})
+				p, err := here.path(p)
 				if err != nil {
+					return err
+				}
+				if _, err := outgit.Add(outgit.AddOptions{RepoPath: here.root, Path: p}); err != nil {
 					return err
 				}
 			}
@@ -524,6 +527,7 @@ func gitCommitCmd() *cobra.Command {
 				return fmt.Errorf("git commit: --no-edit requires --amend or a message (-m/-F)")
 			}
 			result, err := outgit.Commit(outgit.CommitOptions{
+				RepoPath:    findGitHere().root,
 				Message:     message,
 				Amend:       amend,
 				All:         all,
@@ -769,7 +773,7 @@ func gitPushCmd() *cobra.Command {
 				// git push --tags: every tag (refs/tags/*), plus the
 				// branch when one is named.
 				if branch != "" {
-					if _, err := outgit.Push(outgit.PushOptions{Remote: remoteName, Branch: branch, Force: force, Auth: outgit.AuthConfig{Username: username, Password: password, SSHKey: sshKey}}); err != nil {
+					if _, err := outgit.Push(outgit.PushOptions{RepoPath: findGitHere().root, Remote: remoteName, Branch: branch, Force: force, Auth: outgit.AuthConfig{Username: username, Password: password, SSHKey: sshKey}}); err != nil {
 						return err
 					}
 				}
@@ -790,9 +794,10 @@ func gitPushCmd() *cobra.Command {
 				return renderGitResult(cmd, res)
 			}
 			result, err := outgit.Push(outgit.PushOptions{
-				Remote: remoteName,
-				Branch: branch,
-				Force:  force,
+				RepoPath: findGitHere().root,
+				Remote:   remoteName,
+				Branch:   branch,
+				Force:    force,
 				Auth: outgit.AuthConfig{
 					Username: username,
 					Password: password,
@@ -840,8 +845,9 @@ func gitPullCmd() *cobra.Command {
 				branch = args[1]
 			}
 			result, err := outgit.Pull(outgit.PullOptions{
-				Remote: remoteName,
-				Branch: branch,
+				RepoPath: findGitHere().root,
+				Remote:   remoteName,
+				Branch:   branch,
 				Auth: outgit.AuthConfig{
 					Username: username,
 					Password: password,
@@ -1069,7 +1075,7 @@ func gitDiffCmd(external *bool) *cobra.Command {
 					}
 				}
 				if useNative {
-					patch, err := outgit.DiffCommits("", revA, revB)
+					patch, err := outgit.DiffCommits(findGitHere().root, revA, revB)
 					if err != nil {
 						return err
 					}
@@ -1110,7 +1116,7 @@ func gitRevParseCmd(external *bool) *cobra.Command {
 			if len(args) != 1 || args[0] != "--is-dirty" {
 				return false, nil
 			}
-			res, err := outgit.RevParse(outgit.RevParseOptions{})
+			res, err := outgit.RevParse(outgit.RevParseOptions{RepoPath: findGitHere().root})
 			if err != nil {
 				return true, err
 			}

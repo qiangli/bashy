@@ -556,8 +556,8 @@ func TestGitParityVerbsWiring(t *testing.T) {
 	}
 
 	// rm --cached keeps the file on disk
-	if out, err := run(t, "rm", "--cached", "feat.txt"); err != nil || out != "" {
-		t.Fatalf("rm --cached: err=%v, output=%q; want silent success", err, out)
+	if out, err := run(t, "rm", "--cached", "feat.txt"); err != nil || out != "rm 'feat.txt'\n" {
+		t.Fatalf("rm --cached: err=%v, output=%q; want git's own line", err, out)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "feat.txt")); err != nil {
 		t.Errorf("rm --cached deleted the file: %v", err)
