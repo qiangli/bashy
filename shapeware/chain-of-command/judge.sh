@@ -12,8 +12,22 @@ cp -R examples "$scratch/"
 # Clean caller state for each run. Preserve only the venue toolchain
 # and caches, and isolate all role and sprint data from the host.
 gobin=$(dirname "$(command -v go)")
+# The Team page rows run a browser.
+# Find headless Chrome the same way chromedp / existing browser tests find it.
+chromedir=""
+for cand in "${CHROME_BIN:-}" "$(command -v google-chrome 2>/dev/null || true)" \
+    "$(command -v chromium 2>/dev/null || true)" \
+    "$(command -v chromium-browser 2>/dev/null || true)" \
+    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"; do
+    if [ -n "$cand" ] && [ -x "$cand" ]; then
+        chromedir=$(dirname "$cand")
+        break
+    fi
+done
+
 run_bashy() {
-    env -i PATH="$bin:$gobin:$PATH" HOME="$scratch" TMPDIR="$scratch" \
+    env -i PATH="$bin:$gobin${chromedir:+:$chromedir}:$PATH" HOME="$scratch" TMPDIR="$scratch" \
+        GOFLAGS="-tags=verifydom" \
         BASHY_ADAPTERS_ROOT="$(cat "$bin/impl")" BASHY_STEWARD_DIR="$scratch/steward" BASHY_SPRINT_DIR="$scratch/sprints" USER=tester LOGNAME=tester BASHY_HINTS=off \
         GOMODCACHE="$(go env GOMODCACHE)" GOCACHE="$(go env GOCACHE)" \
         GOTOOLCHAIN=local \
