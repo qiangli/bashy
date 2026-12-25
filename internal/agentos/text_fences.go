@@ -4,12 +4,12 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/qiangli/bash/interp"
 	"github.com/qiangli/yoke/external/registry"
 	"github.com/qiangli/yoke/pkg/atlas"
-	"github.com/qiangli/yoke/pkg/policy/advice"
 )
 
 // text_fences.go — bashy's side of the Bash# text fences (B30,
@@ -76,13 +76,15 @@ func podmanFenceTool(ctx context.Context) ([]string, string, error) {
 // fenceEffectGate denies a declared-effects foreign call that exceeds the
 // cap riding its context — the same decision and wording effectsDecorator
 // makes for a function's own declaration.
+//
+// No effects, or effectsUndeclared, means nobody said what the code does.
 func fenceEffectGate(ctx context.Context, qualified string, effects []string) error {
 	outer, ok := currentCap(ctx)
 	if !ok {
 		return nil
 	}
-	if len(effects) == 0 {
-		if effects, _ = advice.VouchFrom(ctx); len(outer.Exceeded(effects)) > 0 {
+	if len(effects) == 0 || slices.Contains(effects, effectsUndeclared) {
+		if effects = callVouch(ctx); len(outer.Exceeded(effects)) > 0 {
 			return fmt.Errorf("%s: %s", qualified, capUnknown(outer))
 		}
 		return nil

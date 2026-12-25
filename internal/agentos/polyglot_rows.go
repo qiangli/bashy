@@ -150,7 +150,11 @@ func dagMethods(listJSON string) (string, error) {
 	}
 	var out strings.Builder
 	for _, task := range envelope.Result.Tasks {
-		line, _ := json.Marshal(map[string]any{"name": task.Name, "effects": task.Effects})
+		effects := task.Effects
+		if len(effects) == 0 {
+			effects = []string{effectsUndeclared} // the target runs in a process of its own
+		}
+		line, _ := json.Marshal(map[string]any{"name": task.Name, "effects": effects})
 		out.Write(line)
 		out.WriteByte('\n')
 	}

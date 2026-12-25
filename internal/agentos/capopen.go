@@ -31,6 +31,21 @@ func currentCap(ctx context.Context) (advice.Cap, bool) {
 	return c, capped
 }
 
+// effectsUndeclared is what a fence row reports for a verb it knows nothing
+// about, unlike a verb with no effects, which has none to govern.
+const effectsUndeclared = "undeclared"
+
+// callVouch is what @effects says about code bashy does not know. Under a
+// gateway cap it counts for nothing, as it does for unknown commands there:
+// the script cannot vouch for itself to the caller that limited it.
+func callVouch(ctx context.Context) []string {
+	if _, present, _ := GatewayCapFromEnv(nil); present {
+		return nil
+	}
+	v, _ := advice.VouchFrom(ctx)
+	return v
+}
+
 // capFix is how a refusal ends. A cap that came from outside is not the
 // script's to widen.
 func capFix(fix string) string {
@@ -70,7 +85,7 @@ func capNativeCheck(ctx context.Context, name string) error {
 	}
 	effects := advice.NativeEffects(name)
 	if effects == nil {
-		effects, _ = advice.VouchFrom(ctx)
+		effects = callVouch(ctx)
 	}
 	if len(cap.Exceeded(effects)) == 0 {
 		return nil

@@ -15,6 +15,7 @@ import (
 
 	"github.com/qiangli/bash/interp"
 	"github.com/qiangli/bash/syntax"
+	"github.com/qiangli/yoke/pkg/policy/advice"
 )
 
 // An effect cap governs what the shell does itself, not only the commands it
@@ -77,6 +78,7 @@ func TestCapGovernsShellOwnEffects(t *testing.T) {
 // version of the check refused by mistake. Each script runs as a whole file.
 func TestCapCannotBeLeft(t *testing.T) {
 	const py = "~~~python as py\ndef w():\n    open(\"n\", \"w\").write(\"x\")\n    return \"ok\"\n~~~\n"
+	const obj = "~~~python as py\ndef mk() -> object:\n    class C:\n        @property\n        def p(self):\n            open(\"n\", \"w\").write(\"x\"); return 5\n        def __iter__(self):\n            open(\"n\", \"w\").write(\"x\"); yield 1\n    return C()\n~~~\nc, e := py.mk()\n"
 	for _, tc := range []struct {
 		name, gateway, src string
 		changes            bool
@@ -96,6 +98,16 @@ func TestCapCannotBeLeft(t *testing.T) {
 		{"return trap of an uncapped caller", "", "@guard(\"read\")\nfunction g() { trap '' RETURN; }\no() { trap 'echo x > n' RETURN; g; }\no\n", true, ""},
 		{"output process substitution", "", "@guard(\"read\")\nfunction g() { echo hi > >(cat); wait; }\ng\necho \"st=$?\"\n", false, "hi\nst=0\n"},
 		{"command in it", "", "@guard(\"read\")\nfunction g() { echo hi > >(cat > n); wait; }\ng\n", false, ""},
+		{"code fence import command", "", "import python \"subprocess\" as sp\n@guard(\"read\")\nfunction h() { sp.getoutput \"touch n\"; }\nh\necho \"st=$?\"\n", false, "st=126\n"},
+		{"code fence import command without a cap", "", "import python \"subprocess\" as sp\nsp.getoutput \"touch n\"\n", true, ""},
+		{"code fence attribute", "", obj + "@guard(\"read\")\nfunc h() {\nx := c.p\necho \"$x\"\n}\nh()\n", false, ""},
+		{"code fence attribute without a cap", "", obj + "x := c.p\necho \"$x\"\n", true, "5"},
+		{"code fence iteration", "", obj + "@guard(\"read\")\nfunc h() {\nfor y := range c { echo \"$y\"; }\n}\nh()\n", false, ""},
+		{"code fence iteration without a cap", "", obj + "func h() {\nfor y := range c { echo \"$y\"; }\n}\nh()\n", true, "1"},
+		{"code fence generator", "", "~~~python as py\nfrom typing import Iterator\ndef gen() -> Iterator[int]:\n    open(\"n\", \"w\").write(\"x\")\n    yield 1\n~~~\nit := py.gen()\n@guard(\"read\")\nfunc h() {\nfor y := range it { echo \"$y\"; }\n}\nh()\n", false, ""},
+		{"vouching does not lift the gateway", "read", py + "@effects(\"read\")\nfunction h() { py.w; }\nh\necho \"st=$?\"\n", false, "st=126\n"},
+		{"vouching for a Go call does not either", "read", "import \"os\"\n@effects(\"read\")\nfunction h() { os.Mkdir(\"n\", 448); }\nh\necho \"st=$?\"\n", false, "st=126\n"},
+		{"task under a timeout", "", "@timeout(\"5s\")\nfunction h() { go func() { sleep 0.3; x=$(echo sub); echo \"got $x\"; }(); }\nh\nsleep 0.8\n", false, "got sub\n"},
 		{"file named like one", "", "@guard(\"read\")\nfunction g() { echo x > \"${TMPDIR:-/tmp}/sh-np-notafifo\"; }\ng\necho \"st=$?\"\n", false, "st=126\n"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -131,5 +143,26 @@ func TestCapCannotBeLeft(t *testing.T) {
 				t.Errorf("want %q in stdout, got %q\n%s", tc.want, out.String(), errOut.String())
 			}
 		})
+	}
+}
+
+// A dag target without an Effects line is not a verb without effects.
+func TestDagTargetWithoutEffectsIsUndeclared(t *testing.T) {
+	out, err := dagMethods(`{"status":"ok","result":{"tasks":[{"name":"w"},{"name":"r","effects":["read"]}]}}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, `"effects":["undeclared"],"name":"w"`) || !strings.Contains(out, `"effects":["read"],"name":"r"`) {
+		t.Fatalf("methods = %s", out)
+	}
+	limited, err := advice.ParseCap("read")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fenceEffectGate(context.Background(), "d.w", []string{effectsUndeclared}) != nil {
+		t.Error("refused without a cap")
+	}
+	if fenceEffectGate(advice.WithCap(context.Background(), limited), "d.w", []string{effectsUndeclared}) == nil {
+		t.Error("an undeclared target ran under a cap")
 	}
 }
