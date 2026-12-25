@@ -1410,3 +1410,35 @@ $ session gotest github.com/qiangli/yoke/pkg/webconsole TestTeamPageStopFailureI
 PASS TestTeamPageStopFailureIsNotHidden
 ```
 exit: 0
+
+### A-149
+`team show` and its `--json` carry an active stopped state (`turn`: `state`, `reason`, `since`, `reset`, `inferred`, `window_end`) from the session card `room.PeekMembers()`, including for a pool-leased member, reusing `*room.TurnStop` with no second detector.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/team TestShowMembersCarriesLimitStop
+PASS TestShowMembersCarriesLimitStop
+```
+exit: 0
+
+### A-150
+`/api/team` carries the active stop state, safe reason and reset time for a pool-leased member whose plan limit is used up; Stop still releases that member.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTeamPageAPILimitStop
+PASS TestTeamPageAPILimitStop
+```
+exit: 0
+
+### A-151
+When a pool-leased member hits a turn stop with no sprint lease naming it, `ResolveTurnBrief` resolves its supervisor to the pool session holder (`agentpool.Session.Holder`) so the existing once-per-stop notice in `turnWatch.notify` reaches the one who started it.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/weave TestTurnBriefFallsBackToPoolHolder
+PASS TestTurnBriefFallsBackToPoolHolder
+```
+exit: 0
+
+### A-152
+Browser. On `/team/`, a member whose plan limit is used up shows plain words with the local reset time (or without a time when unknown), and the Stop button remains usable.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTeamPageShowsLimitStop
+PASS TestTeamPageShowsLimitStop
+```
+exit: 0
