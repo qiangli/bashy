@@ -23,9 +23,12 @@ send out what it shows. A link opens only when the person clicks it.
 
 A page shaped before this contract may fetch `./data.json`, `./view.json` and
 `../api/apps`. The frame answers those reads through the bridge, so the page
-works unchanged. Any other fetch fails; if the page then shows nothing, the
-core page shows the shipped feed in its place, says that the shaped page needs
-an update and names the command that does it. The feed is never blank.
+works unchanged. When `apps/today/defaults-from` is set, the core page answers
+that one `../<defaults>/view.json` read through `view.read` with only the
+configured group name, never a name the feed chooses. Any other fetch fails; if
+the page then shows nothing, the core page shows the shipped feed in its place,
+says that the shaped page needs an update and names the command that does it.
+The feed is never blank.
 
 The feed talks to its parent through one message bridge with a fixed list:
 `today.read` (the `dhnt.today/v1` record), `view.read` (the page's own view
@@ -210,5 +213,21 @@ Browser. A shaped page that fetches the two data files and the page list works u
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayOldShapedPage
 PASS TestTodayOldShapedPage
+```
+exit: 0
+
+### A-18
+Browser. When `apps/today/defaults-from` names a group, `view.read` and that group's `../<group>/view.json` return the group's settings overlaid by personal `view.json`. A request for any other group name is refused.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayDefaultsGroupView
+PASS TestTodayDefaultsGroupView
+```
+exit: 0
+
+### A-19
+Browser. The core page draws Needs you items outside the frame using the existing needs part with real buttons. Clicking a button answers the item once over the existing owner-checked endpoint. The feed cannot trigger it.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayNeedsButtonsCore
+PASS TestTodayNeedsButtonsCore
 ```
 exit: 0
