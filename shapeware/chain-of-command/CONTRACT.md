@@ -1450,3 +1450,19 @@ $ session gotest github.com/qiangli/yoke/pkg/webconsole TestStewardDoorAcceptsAP
 PASS TestStewardDoorAcceptsAPublishedMeetApp
 ```
 exit: 0
+
+### A-154
+The proven reviewer at handoff can steer only the designated manager of that open sprint. A different session, replacement or closed sprint gains no authority.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/chat TestTodayReviewer
+PASS TestTodayReviewer
+```
+exit: 0
+
+### A-155
+The team view shows an unambiguous live session for a lapsed holder without changing takeover rights.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/team TestTodayLiveSeat
+PASS TestTodayLiveSeat
+```
+exit: 0
