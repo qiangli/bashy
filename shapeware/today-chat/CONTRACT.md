@@ -54,7 +54,7 @@ Writing needs its own scope. A paired phone has neither chat reading nor chat
 writing by default; the person grants each by name. Reading never implies
 writing. A request that arrived through the hosted relay is refused.
 
-A chat message is mail from the person to the assistant seat. It is never
+A chat message is mail from the person to the selected seat. It is never
 typed as a command, never raises the assistant's authority, and never answers
 an approval. The chat is absent from `dhnt.today/v1` and from any hosted copy.
 
@@ -278,5 +278,53 @@ The chat works for every owner name: `PC\name` as Windows gives it, names with s
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/meet TestAssistantChatOwnerNames
 PASS TestAssistantChatOwnerNames
+```
+exit: 0
+
+### A-26
+To lists the assistant and each open sprint's manager and supervisor with their work. Only a listed seat can receive mail.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/meet TestTodaySeats
+PASS TestTodaySeats
+```
+exit: 0
+
+### A-27
+An owner's exact words reach a live manager or manually opened supervisor once. The same chat shows the named reply and delivery state. Busy sessions wait.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/meet TestTodaySteering
+PASS TestTodaySteering
+```
+exit: 0
+
+### A-28
+When a session is stopped, limited or missing, the next holder can read pending mail. The chat names the reason and next step.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/meet TestTodayInbox
+PASS TestTodayInbox
+```
+exit: 0
+
+### A-29
+An explicit request to tell a manager forwards the instruction verbatim. A sprint status question uses the board.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/meet TestTodayAssistant
+PASS TestTodayAssistant
+```
+exit: 0
+
+### A-30
+Only the owner can send. An agent can answer its own mail. Neither operation answers an approval.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/meet TestTodayProof
+PASS TestTodayProof
+```
+exit: 0
+
+### A-31
+The core chat accepts only server-listed seats behind the existing owner and phone gates. The shaped feed has no steering operation.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodaySeatGate
+PASS TestTodaySeatGate
 ```
 exit: 0
