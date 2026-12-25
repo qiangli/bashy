@@ -168,6 +168,7 @@ A cap governs what the call does, whoever does it, the shell included:
 |---|---|
 | a command, also inside `$(...)`, `<(...)`, a pipe, a task or a nested function | its atlas effects |
 | `> file`, `>> file`, `<> file`, `history -w` | `write`; `/dev/null` and the standard streams are free |
+| `/dev/fd/N`, `/dev/stdin` opened for writing | `write`: it can open the file behind it anew; `>&N` opens nothing and is free |
 | `/dev/tcp/...`, `/dev/udp/...` | `net` |
 | a filter told to write its result to a file (`sort -o F`, `shuf -o F`, `uniq IN OUT`) | `write` as well |
 | a member of an imported Go package | `pure` or `read` when bashy knows it, otherwise unknown; `@effects` on the function vouches for it |
@@ -176,6 +177,10 @@ A cap governs what the call does, whoever does it, the shell included:
 A refusal happens before the file is opened or the call is made: nothing is
 created or truncated, the status is 126, and the message names what is
 missing. The rest of the script goes on, as after any failed command.
+
+Code in a fence of another language, or imported from one, counts as unknown:
+`@effects` on the function that calls it vouches for it. A cap set by a gateway
+and one in the script both apply; neither widens the other.
 
 Not covered: reading a file through `<`, and a function or alias that a
 guarded call defines and something else calls later (the later call has its

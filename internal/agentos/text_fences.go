@@ -77,8 +77,14 @@ func podmanFenceTool(ctx context.Context) ([]string, string, error) {
 // cap riding its context — the same decision and wording effectsDecorator
 // makes for a function's own declaration.
 func fenceEffectGate(ctx context.Context, qualified string, effects []string) error {
-	outer, ok := advice.CapFrom(ctx)
+	outer, ok := currentCap(ctx)
 	if !ok {
+		return nil
+	}
+	if len(effects) == 0 {
+		if effects, _ = advice.VouchFrom(ctx); len(outer.Exceeded(effects)) > 0 {
+			return fmt.Errorf("%s: %s", qualified, capUnknown(outer))
+		}
 		return nil
 	}
 	if over := outer.Exceeded(effects); len(over) > 0 {

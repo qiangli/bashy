@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/qiangli/bash/interp"
+	"github.com/qiangli/yoke/pkg/atlas"
 	"github.com/qiangli/yoke/pkg/policy/advice"
 )
 
@@ -17,14 +18,32 @@ import (
 // what the shell does without dispatching one: opening a file, and calling an
 // imported Go package.
 
+// currentCap is what is allowed here: the call's cap and the gateway's, never
+// one instead of the other, as gatewayCapMiddleware does for commands.
 func currentCap(ctx context.Context) (advice.Cap, bool) {
-	if c, ok := advice.CapFrom(ctx); ok {
-		return c, true
-	}
+	c, capped := advice.CapFrom(ctx)
 	if g, present, err := GatewayCapFromEnv(nil); err == nil && present {
+		if capped {
+			return c.Intersect(g.Cap), true
+		}
 		return g.Cap, true
 	}
-	return advice.Cap{}, false
+	return c, capped
+}
+
+// capFix is how a refusal ends. A cap that came from outside is not the
+// script's to widen.
+func capFix(fix string) string {
+	if _, present, _ := GatewayCapFromEnv(nil); present {
+		return "ask the caller to widen the gateway cap"
+	}
+	return fix
+}
+
+// capUnknown is the refusal of code nobody described.
+func capUnknown(cap advice.Cap) string {
+	return fmt.Sprintf("not run: this call is limited to %s and bashy does not know what this code does; %s",
+		cap, capFix(`if you wrote it, declare what it does with @effects("...") on the function that calls it`))
 }
 
 func capOpenCheck(ctx context.Context, path string, flag int) error {
@@ -36,9 +55,12 @@ func capOpenCheck(ctx context.Context, path string, flag int) error {
 	if len(over) == 0 {
 		return nil
 	}
-	need := strings.Join(over, ",")
-	return &interp.OpenDenied{Status: capDeniedStatus, Reason: fmt.Sprintf(
-		"%s: denied by the effect cap %s: opening it needs %s; declare %s in @effects/@guard to allow it", path, cap, need, need)}
+	tried := "WRITE to this file refused, nothing changed"
+	if over[0] == atlas.EffNet {
+		tried = "network connection refused"
+	}
+	return &interp.OpenDenied{Status: capDeniedStatus, Reason: fmt.Sprintf("%s: %s: this call is limited to %s; %s",
+		path, tried, cap, capFix("if you wrote the script and it should do this, add "+strings.Join(over, ",")+" to its @guard or @effects"))}
 }
 
 func capNativeCheck(ctx context.Context, name string) error {
@@ -50,10 +72,8 @@ func capNativeCheck(ctx context.Context, name string) error {
 	if effects == nil {
 		effects, _ = advice.VouchFrom(ctx)
 	}
-	over := cap.Exceeded(effects)
-	if len(over) == 0 {
+	if len(cap.Exceeded(effects)) == 0 {
 		return nil
 	}
-	return &interp.OpenDenied{Status: capDeniedStatus, Reason: fmt.Sprintf(
-		"%s: denied by the effect cap %s: its effects are unknown to bashy; run it inside an @effects(\"...\") function that declares what it does", name, cap)}
+	return &interp.OpenDenied{Status: capDeniedStatus, Reason: name + ": " + capUnknown(cap)}
 }

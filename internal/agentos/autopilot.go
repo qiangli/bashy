@@ -295,7 +295,8 @@ func (s *autopilotSession) openHandler() interp.OpenHandlerFunc {
 		effects := []string{atlas.EffWrite}
 		ctx = s.context(ctx)
 		ctx = s.receipt(ctx, args, effects)
-		run, err := s.gate(ctx, args, effects, outside || len(s.cap.Exceeded(effects)) > 0)
+		cap, _ := advice.CapFrom(ctx) // the session's, narrowed by an inner @guard
+		run, err := s.gate(ctx, args, effects, outside || len(cap.Exceeded(effects)) > 0)
 		if err != nil {
 			return nil, err
 		}
