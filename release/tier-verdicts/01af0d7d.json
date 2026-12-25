@@ -1,0 +1,31 @@
+{
+  "schema": "dhnt.tier-smoke/v1",
+  "commit": "01af0d7d31438eeb44cb532eb751bb490e33ee03",
+  "umbrella": "186273bdf836c8e103191103527738760ee46791",
+  "verdict": "PASS",
+  "scope": "native",
+  "reason": "The required native release checks passed with the substitutions and exclusions below. All 34 public v1.0.0-rc.61-dev files downloaded again matched the sealed sizes and SHA-256 digests. The embedded build information of 41 executable copies was checked. Linux, macOS and Windows passed installer, version, runtime, source checkout, dag qa, upgrade from rc.60 and native tiers 1 and 2.",
+  "qa_substitution": {
+    "linux": "The scratch image used the published static binary, checked against checksums.txt, in place of the dynamically linked CLI (b354db2c). The offline and bridge probes passed on it.",
+    "darwin": "The published lane, unchanged. It printed a cleanup warning for its scratch folder.",
+    "windows": "The published lane hands Unix-style paths to PowerShell in its upgrade step (b0da2164) and stopped there. The lane ran with Windows paths, a short scratch folder and an isolated profile, without that step. The upgrade from rc.60, attached and detached, ran on its own with the same script, its scratch path converted to a Windows path, and passed. In one earlier attempt the old rc.60 installer failed at its Today setup, a known fault of rc.60 (d089335d)."
+  },
+  "checks": {
+    "all": "Each system ran in its own invocation of the lane at the same commit.",
+    "unit": "The complete Linux suites at the release commits were compared with rc.60: coreutils, yoke and the common suite had no failure. The five failures in bashy and ycode passed when repeated, one of them on macOS. Nine yoke tests were removed on purpose.",
+    "bash_gate": "Reused, not repeated: the bash program is byte-identical to the one in rc.60, which passed 86/86 in each mode.",
+    "windows": "Fresh setup of the Today page still reports the known error and prints the recovery commands (d089335d)."
+  },
+  "known_preexisting": [
+    "The Linux scratch image step needs the static binary (b354db2c).",
+    "Windows PowerShell needs drive-letter installer paths in the QA script (b0da2164). Fresh Windows Today setup is affected by d089335d."
+  ],
+  "test_exceptions": [
+    "Failures limited to examples/ do not block this release, by decision of the owner."
+  ],
+  "not_run": [
+    "Tier 3 on Linux, macOS and Windows.",
+    "Physical desktop checks, the tray menu included."
+  ],
+  "evidence": "Sprint 982, 2026-12-25. GitHub release.yml run 51782991037. Locked distribution and receipt verified. Native QA logs retained by the release manager."
+}
