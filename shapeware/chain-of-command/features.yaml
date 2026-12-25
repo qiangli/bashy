@@ -104,3 +104,4 @@
     - A-146 shows a working member, stops it, adds one and removes one in a browser, in plain words with a question before each.
     - A-147 opens the pool as the command does, so a change is kept.
     - A-148 says that a stop failed when it failed.
+    - A-149 to A-152 say that a member stopped because the plan's limit is used up, and until when; the member can still be released, and whoever started it is told once.
