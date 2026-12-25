@@ -2,7 +2,7 @@
 # effort is relative size in Fibonacci points (1, 2, 3, 5, 8, 13 = split it).
 - id: feed-frame
   effort: 5
-  status: planned
+  status: verified
   critical: true
   intent: Run the shaped feed in an opaque-origin sandboxed frame with no network, no top navigation and no popups without a click.
   acceptance:
@@ -12,7 +12,7 @@
     - A-15 blocks external loads, fetches, sockets and beacons from the feed, and opens a link only on a click.
 - id: feed-bridge
   effort: 5
-  status: planned
+  status: verified
   critical: true
   intent: Serve the feed through one fixed read-only message bridge, answer legacy shaped-page reads and configured group defaults, and never leave a blank frame.
   acceptance:
@@ -22,7 +22,7 @@
     - A-18 returns the configured defaults-from group view overlaid by personal view.json, and refuses any other group name.
 - id: core-needs
   effort: 3
-  status: planned
+  status: verified
   critical: true
   intent: Keep Needs you buttons on the core page outside the feed frame and omit those items and conflicting caught-up state from feed data.
   acceptance:
@@ -30,7 +30,7 @@
     - A-20 omits needs_you and item command answers from today.read and clears caught_up while an open need exists.
 - id: chat-access
   effort: 5
-  status: planned
+  status: verified
   critical: true
   intent: Guard every chat HTTP and WebSocket endpoint by local owner session, exact console origin, served Host, fixed connection target and explicit paired-device scopes.
   acceptance:
@@ -43,7 +43,7 @@
     - A-08 denies chat read and write to a default paired phone, keeps a read grant from writing and refuses a relayed request even with both.
 - id: chat-boundaries
   effort: 3
-  status: planned
+  status: verified
   critical: true
   intent: Treat chat as mail that never answers an approval, stays out of dhnt.today/v1 and hosted copies, and renders message text inertly.
   acceptance:
@@ -52,7 +52,7 @@
     - A-16 renders a message carrying a script tag, event attribute, image address or script link as text without running or loading anything.
 - id: assistant-chat
   effort: 5
-  status: planned
+  status: verified
   intent: Run the assistant once per message on seat-owned history that survives tool or model changes, with --json commands and the Steward window unchanged.
   acceptance:
     - A-11 runs the assistant once per message in order, carrying prior context to the next run and leaving no process after the last answer.

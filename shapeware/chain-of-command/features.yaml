@@ -76,3 +76,31 @@
     - A-86 Report a session that cannot continue, with sprint, story, safe vendor wording and a fresh-session handoff command. Fall back to the starter if no supervisor exists. Refuse steering and show the state in chat sessions, claim list and the sprint card.
     - A-87 Ignore quotes, tool output and successful retries. Never answer, restart or change billing.
     - A-88 clears the stopped mark on reset or success and permits a new notice.
+- id: team-member-identity
+  effort: 3
+  status: verified
+  intent: A member keeps its name while it works, and an agent that another agent starts is itself.
+  acceptance:
+    - A-137 keeps a member's name while its session or a temporary clone runs.
+    - A-138 lets no mark of the launching session reach a started agent and keeps the person's own tool settings.
+- id: team-record
+  effort: 2
+  status: verified
+  intent: The team record says who works on what since when, and a member at work cannot be dropped by mistake.
+  acceptance:
+    - A-139 takes a name, nick or id to unbind, refuses while that member works and names the release that ends it.
+    - A-140 keeps one short task line with the session and shows it with its start time.
+- id: team-page
+  effort: 5
+  status: verified
+  critical: true
+  intent: The signed-in owner sees who is on the team, what each one does, and adds, stops or removes one with a button, without a terminal.
+  acceptance:
+    - A-141 admits only the signed-in owner on this computer and refuses relayed requests and paired phones.
+    - A-142 adds only a member the host can run and puts no token in any answer.
+    - A-143 stops any working member through the pool's own release.
+    - A-144 draws every text from an agent as text.
+    - A-145 returns to the Team page after the sign-in.
+    - A-146 shows a working member, stops it, adds one and removes one in a browser, in plain words with a question before each.
+    - A-147 opens the pool as the command does, so a change is kept.
+    - A-148 says that a stop failed when it failed.
