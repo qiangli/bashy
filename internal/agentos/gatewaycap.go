@@ -312,6 +312,9 @@ func gatewayArgvEffects(argv []string, depth int) []string {
 		return nil
 	}
 	name := normalizeCommandName(baseName(argv[0]))
+	if namedOnlyByPath(argv[0]) && !strings.HasPrefix(name, "bashy") {
+		return nil // a file called ls is not ls
+	}
 	if strings.HasPrefix(name, "bashy") {
 		name = "bashy" // the binary answers to build-suffixed names (bashy-s2, the sh shim's path)
 	}

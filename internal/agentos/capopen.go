@@ -92,3 +92,30 @@ func capNativeCheck(ctx context.Context, name string) error {
 	}
 	return &interp.OpenDenied{Status: capDeniedStatus, Reason: name + ": " + capUnknown(cap)}
 }
+
+// capExecCheck judges what nohup and setsid are about to start. They start it
+// outside bashy's own handlers, so a call that is contained, limited in
+// resources, or waiting for a person's answer cannot allow them at all.
+func capExecCheck(ctx context.Context, args []string) error {
+	_, contained := containScopeFrom(ctx)
+	_, limited := limitScopeFrom(ctx)
+	_, confirmed := confirmStateFrom(ctx)
+	if contained || limited || confirmed || autopilotFrom(ctx) != nil {
+		return &interp.OpenDenied{Status: capDeniedStatus, Reason: args[0] +
+			": not started: it would run outside the limits of this call; run it without nohup or setsid"}
+	}
+	cap, ok := currentCap(ctx)
+	if !ok {
+		return nil
+	}
+	effects := effectsForCtx(ctx, args)
+	if ge, ok := gatewayAuditEffects(ctx, args); ok {
+		effects = ge
+	}
+	over := cap.Exceeded(effects)
+	if len(over) == 0 {
+		return nil
+	}
+	return &interp.OpenDenied{Status: capDeniedStatus, Reason: fmt.Sprintf("%s: not started: this call is limited to %s and it needs %s; %s",
+		args[0], cap, strings.Join(over, ","), capFix("if you wrote the script and it should do this, say so in its @guard or @effects"))}
+}

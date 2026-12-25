@@ -80,10 +80,31 @@ func effectsFor(cmd string) []string {
 	return nil
 }
 
+// namedOnlyByPath reports whether cmd is a path to a program outside the
+// directories bashy was started to look in. Its name then says nothing about
+// what it does: a script folder can carry its own `ls`.
+func namedOnlyByPath(cmd string) bool {
+	if !strings.ContainsAny(cmd, `/\`) {
+		return false
+	}
+	dir := filepath.Clean(filepath.Dir(cmd))
+	if !filepath.IsAbs(dir) {
+		return true
+	}
+	known := append(filepath.SplitList(os.Getenv("PATH")), "/bin", "/usr/bin", "/sbin", "/usr/sbin", "/usr/local/bin")
+	if exe, err := os.Executable(); err == nil {
+		known = append(known, filepath.Dir(exe))
+	}
+	return !slices.ContainsFunc(known, func(k string) bool { return filepath.IsAbs(k) && filepath.Clean(k) == dir })
+}
+
 // effectsForCtx is effectsFor with the author's word as the fallback: inside
 // an @effects function a command the atlas does not know carries the
 // declaration (advice.WithVouch) instead of "unknown".
 func effectsForCtx(ctx context.Context, args []string) []string {
+	if _, capped := currentCap(ctx); capped && namedOnlyByPath(args[0]) {
+		return callVouch(ctx) // a file called ls is not ls
+	}
 	if e := effectsFor(args[0]); e != nil {
 		if atlas.NamesOutputFile(args) && !slices.Contains(e, atlas.EffWrite) {
 			e = append(slices.Clone(e), atlas.EffWrite)

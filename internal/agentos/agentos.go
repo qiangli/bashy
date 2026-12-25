@@ -2232,6 +2232,7 @@ func wireExec(opts []interp.RunnerOption, posix bool, env []string, stdin io.Rea
 		interp.OpenCheck(capOpenCheck),
 		interp.NativeCheck(capNativeCheck),
 		interp.CarryContext(advice.CarryCap),
+		interp.ExecCheck(capExecCheck),
 		interp.Advice(newAdviceCallback(env, stderr, sink != nil)),
 	)
 	initial := initialDryRun

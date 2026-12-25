@@ -172,6 +172,8 @@ A cap governs what the call does, whoever does it, the shell included:
 | `/dev/tcp/...`, `/dev/udp/...` | `net` |
 | a filter told to write its result to a file (`sort -o F`, `shuf -o F`, `uniq IN OUT`) | `write` as well |
 | a member of an imported Go package | `pure` or `read` when bashy knows it, otherwise unknown; `@effects` on the function vouches for it |
+| `nohup CMD`, `setsid CMD` | the effects of `CMD`; refused in a call under `@contain`, `@limit` or `@confirm`, which they would leave |
+| `./ls`, a program given by a path outside the directories bashy looks in | unknown, whatever its name |
 | a trap set in the call | the cap it was set under, also when it fires later |
 
 A refusal happens before the file is opened or the call is made: nothing is
@@ -182,7 +184,7 @@ Code in a fence of another language, or imported from one, counts as unknown:
 `@effects` on the function that calls it vouches for it. A cap set by a gateway
 and one in the script both apply; neither widens the other.
 
-Not covered: reading a file through `<`, and a function or alias that a
+Not covered: `kill`, reading a file through `<`, and a function or alias that a
 guarded call defines and something else calls later (the later call has its
 own cap). A cap judges what bashy itself runs; for a program it starts, use
 `@contain`.

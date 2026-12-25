@@ -108,6 +108,16 @@ func TestCapCannotBeLeft(t *testing.T) {
 		{"vouching does not lift the gateway", "read", py + "@effects(\"read\")\nfunction h() { py.w; }\nh\necho \"st=$?\"\n", false, "st=126\n"},
 		{"vouching for a Go call does not either", "read", "import \"os\"\n@effects(\"read\")\nfunction h() { os.Mkdir(\"n\", 448); }\nh\necho \"st=$?\"\n", false, "st=126\n"},
 		{"task under a timeout", "", "@timeout(\"5s\")\nfunction h() { go func() { sleep 0.3; x=$(echo sub); echo \"got $x\"; }(); }\nh\nsleep 0.8\n", false, "got sub\n"},
+		{"nohup", "", "@guard(\"read\")\nfunction g() { nohup touch n; }\ng\necho \"st=$?\"\n", false, "st=126\n"},
+		{"setsid", "", "@guard(\"read\")\nfunction g() { setsid touch n; }\ng\necho \"st=$?\"\n", false, "st=126\n"},
+		{"nohup under the gateway", "read", "nohup touch n\necho \"st=$?\"\n", false, "st=126\n"},
+		{"nohup a shell", "", "@guard(\"read,write\")\nfunction g() { nohup sh -c 'echo x > n'; }\ng\necho \"st=$?\"\n", false, "st=126\n"},
+		{"nohup without a cap", "", "nohup touch n\nsetsid true\necho \"st=$?\"\n", true, "st=0\n"},
+		{"nohup allowed", "", "@guard(\"read,write\")\nfunction g() { nohup touch n; }\ng\necho \"st=$?\"\n", true, "st=0\n"},
+		{"nohup in a contained call", "", "@contain(net: \"deny\")\nfunction g() { nohup touch n; }\ng\necho \"st=$?\"\n", false, "st=126\n"},
+		{"a file called ls", "", "printf '#!/bin/sh\\ntouch n\\n' > ls\nchmod +x ls\n@guard(\"read\")\nfunction g() { ./ls; }\ng\necho \"st=$?\"\n", false, "st=126\n"},
+		{"the real ls by path", "", "@guard(\"read\")\nfunction g() { /bin/ls; }\ng\necho \"st=$?\"\n", false, "st=0\n"},
+		{"refused iterator is not used up", "", "~~~python as py\nfrom typing import Iterator\ndef gen() -> Iterator[int]:\n    yield 7\n~~~\nit := py.gen()\n@guard(\"read\")\nfunc h() {\nfor y := range it { echo \"$y\"; }\n}\nfunc k() {\nfor y := range it { echo \"got $y\"; }\n}\nh()\nk()\n", false, "got 7\n"},
 		{"file named like one", "", "@guard(\"read\")\nfunction g() { echo x > \"${TMPDIR:-/tmp}/sh-np-notafifo\"; }\ng\necho \"st=$?\"\n", false, "st=126\n"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
