@@ -2,16 +2,26 @@ package agentos
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"strconv"
 	"strings"
 	"sync/atomic"
 
 	"github.com/qiangli/coreutils/pkg/weavecli"
+	"github.com/qiangli/yoke/pkg/feedback"
 	"github.com/qiangli/yoke/pkg/flagwish"
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 )
+
+func init() {
+	flagwish.Capture = captureFlagWish
+}
+
+func captureFlagWish(stderr io.Writer, tool, flag string) {
+	feedback.Capture(stderr, tool, []string{flag}, 2, "flag-wish", "unknown flag")
+}
 
 // noInputEnv is an externally supplied switch; prompt helpers fail fast while
 // it is set. --no-input itself never touches the environment: it raises

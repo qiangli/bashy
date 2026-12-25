@@ -2,11 +2,15 @@ package agentos
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"os"
+	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
+	"github.com/qiangli/yoke/pkg/feedback"
 	"github.com/qiangli/yoke/pkg/flagwish"
 	"github.com/spf13/cobra"
 )
@@ -53,6 +57,48 @@ func TestBashyVerbUnknownFlagIsRefusedWithTheFix(t *testing.T) {
 	b, rerr := os.ReadFile(flagwish.File())
 	if rerr != nil || !strings.Contains(string(b), `"flag":"--note"`) || strings.Contains(string(b), "secret") {
 		t.Fatalf("wish log: %v\n%s", rerr, b)
+	}
+}
+
+// A wish from bashy reaches feedback through the front-door hook, keeps the
+// repeat count across invocations with different flags, and never records an
+// option value or operand.
+func TestBashyUnknownFlagWishReachesFeedback(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("BASHY_HOME", home)
+	t.Setenv("BASHY_FEEDBACK", "")
+	t.Setenv("BASHY_TODO_DIR", filepath.Join(home, "todo"))
+
+	for _, argv := range [][]string{
+		{"done", "abc123", "--note", "s3cret-text", "--workaround=edge-secret"},
+		{"done", "abc123", "--note", "again-secret"},
+	} {
+		ran := false
+		root := unknownFlagTree(&ran)
+		setCobraArgs(root, argv)
+		if err := root.Execute(); err == nil || ran {
+			t.Fatalf("argv %v: ran=%v err=%v", argv, ran, err)
+		}
+	}
+
+	var output bytes.Buffer
+	cmd := feedback.NewFeedbackCmd()
+	cmd.SetOut(&output)
+	cmd.SetArgs([]string{"ls", "--json"})
+	if err := cmd.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	if s := output.String(); strings.Contains(s, "s3cret") || strings.Contains(s, "edge-secret") || strings.Contains(s, "again-secret") || strings.Contains(s, "abc123") {
+		t.Fatalf("feedback holds a value or operand:\n%s", s)
+	}
+	var defects []feedback.Record
+	if err := json.Unmarshal(output.Bytes(), &defects); err != nil || len(defects) != 1 {
+		t.Fatalf("defects = %+v, %v\nraw: %s", defects, err, output.String())
+	}
+	d := defects[0]
+	if d.Verb != "bashy todo" || d.Class != "flag-wish" || d.Count != 2 || d.Code != 2 ||
+		!reflect.DeepEqual(d.Flags, []string{"--note"}) {
+		t.Fatalf("flag-wish defect = %+v", d)
 	}
 }
 

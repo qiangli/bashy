@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/qiangli/yoke/pkg/feedback"
 	"github.com/qiangli/yoke/pkg/flagwish"
 	"github.com/qiangli/yoke/pkg/lens/provider"
 	"github.com/qiangli/yoke/pkg/lens/stream"
@@ -24,6 +25,12 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 )
+
+func init() {
+	flagwish.Capture = func(stderr io.Writer, tool, flag string) {
+		feedback.Capture(stderr, tool, []string{flag}, 2, "flag-wish", "unknown flag")
+	}
+}
 
 var (
 	startupInvokedAs = strings.TrimSpace(os.Getenv("BASHY_INVOKED_AS"))

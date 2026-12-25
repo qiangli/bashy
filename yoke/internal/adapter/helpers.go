@@ -112,6 +112,9 @@ func AssertStandaloneDeps(t *testing.T, selfEntry string, allowedCmdPkgs ...stri
 			t.Errorf("%s links another bashy package: %s", selfEntry, pkg)
 		}
 		if strings.HasPrefix(pkg, "github.com/qiangli/yoke/cmds/") && !strings.HasPrefix(pkg, "github.com/qiangli/yoke/cmds/internal/") {
+			if ownSubpackage(pkg, allowedCmdPkgs) {
+				continue
+			}
 			// Frozen yoke/pkg/weave library has an internal import of yoke/cmds/browser; allow only that transitive library edge.
 			if pkg == "github.com/qiangli/yoke/cmds/browser" && hasWeaveLib {
 				continue
@@ -119,7 +122,19 @@ func AssertStandaloneDeps(t *testing.T, selfEntry string, allowedCmdPkgs ...stri
 			t.Errorf("%s links another yoke command package: %s", selfEntry, pkg)
 		}
 		if strings.HasPrefix(pkg, "github.com/qiangli/coreutils/cmds/") && !strings.HasPrefix(pkg, "github.com/qiangli/coreutils/cmds/internal/") {
+			if ownSubpackage(pkg, allowedCmdPkgs) {
+				continue
+			}
 			t.Errorf("%s links coreutils command package: %s", selfEntry, pkg)
 		}
 	}
+}
+
+func ownSubpackage(pkg string, allowedCmdPkgs []string) bool {
+	for _, p := range allowedCmdPkgs {
+		if p != "" && strings.HasPrefix(pkg, p+"/") {
+			return true
+		}
+	}
+	return false
 }
