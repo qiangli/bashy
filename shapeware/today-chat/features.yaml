@@ -7,6 +7,7 @@
   intent: Run the shaped feed in an opaque-origin sandboxed frame with no network, no top navigation and no popups without a click.
   acceptance:
     - A-01 keeps a hostile feed from reading the parent page, cookies, storage and chat text, and strips the session from its requests to every console endpoint.
+    - A-24 gives a registered Today the same page, frame and chat as the built-in one.
     - A-02 blocks top-page navigation, form submission to the console and opening a window without a click.
     - A-15 blocks external loads, fetches, sockets and beacons from the feed, and opens a link only on a click.
 - id: feed-bridge

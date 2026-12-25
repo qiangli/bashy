@@ -264,3 +264,11 @@ $ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayChatLoginReturn
 PASS TestTodayChatLoginReturnsToToday
 ```
 exit: 0
+
+### A-24
+A Today that is an app in the registry, as on every real computer, gets the same page as the built-in one: the chat, and the feed in its frame.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayRegisteredGetsFrameAndChat
+PASS TestTodayRegisteredGetsFrameAndChat
+```
+exit: 0
