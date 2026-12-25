@@ -43,11 +43,15 @@ case "$1 $2" in
  *) exit 99;;
  esac;;
 "contain --net")
+ case "$SCENARIO" in
+  slow) sleep 4;;
+ esac
  printf '%s\n' "$@" > "$TRACE/contain"
  test "$OPENAI_API_KEY" = run-key
  case "$SCENARIO" in
   backend) exit 125;;
   signal) exec sleep 60;;
+  slow) exec sleep 60;;
   failed) exit 23;;
  esac
  echo answer;;
@@ -176,11 +180,35 @@ func TestGenieContainedLauncher(t *testing.T) {
 }
 
 func TestGenieContainedSignal(t *testing.T) {
+	checkGenieInterrupt(t, "signal", 15*time.Second)
+}
+
+// TestGenieContainedSignalSlowStart pins where the interrupt budget
+// starts. The rc.59 and rc.60 lanes lost the run to a 15 s context that
+// began at the child's process birth: a loaded first start (11.8 s idle,
+// longer at host load 44) consumed it and the context killed the child
+// before the interrupt was ever sent. Scaled down: a start slower than
+// the whole budget still gets its full interrupt phase once the child
+// reaches containment.
+func TestGenieContainedSignalSlowStart(t *testing.T) {
+	checkGenieInterrupt(t, "slow", 3*time.Second)
+}
+
+// checkGenieInterrupt runs the contained genie child, interrupts it once
+// it reaches the containment step, and checks the shutdown contract:
+// exit 130, the session closed, the run record carrying the exit.
+//
+// The interrupt budget starts at the containment marker, not at the
+// child's birth: the child is a re-exec of this test binary, and its
+// cold start is whatever the host makes of it (the bug this guards
+// against). The readiness wait itself is bounded by this test's own
+// remaining deadline, with a stall fallback for deadline-less runs.
+func checkGenieInterrupt(t *testing.T, scenario string, interruptBudget time.Duration) {
 	if os.Getenv("GENIE_TEST_SIGNAL_CHILD") == "1" {
 		os.Exit(dispatchGenie([]string{"--contained", "task"}))
 	}
-	dir := setupContainedGenie(t, "signal")
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	dir := setupContainedGenie(t, scenario)
+	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestGenieContainedSignal$")
 	cmd.Env = append(os.Environ(), "GENIE_TEST_SIGNAL_CHILD=1")
@@ -189,12 +217,28 @@ func TestGenieContainedSignal(t *testing.T) {
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
-	for ctx.Err() == nil {
+	stall := 60 * time.Second
+	if d, ok := t.Deadline(); ok {
+		if until := time.Until(d) - interruptBudget - 5*time.Second; until > 0 {
+			stall = until
+		}
+	}
+	stallDeadline := time.Now().Add(stall)
+	for {
 		if _, err := os.Stat(filepath.Join(dir, "contain")); err == nil {
 			break
 		}
+		if time.Now().After(stallDeadline) {
+			_ = cmd.Process.Kill()
+			_ = cmd.Wait()
+			t.Fatalf("child never reached containment within %s; stderr:\n%s", stall, &diag)
+		}
 		time.Sleep(10 * time.Millisecond)
 	}
+	// The budget governs the interrupt phase from readiness onward; the
+	// context kill it arms is a shutdown overrun, not a cold-start cut.
+	budget := time.AfterFunc(interruptBudget, cancel)
+	defer budget.Stop()
 	if err := cmd.Process.Signal(os.Interrupt); err != nil {
 		cmd.Wait()
 		t.Fatal(err)
