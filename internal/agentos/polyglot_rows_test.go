@@ -84,7 +84,7 @@ func TestDagMethods(t *testing.T) {
 		t.Fatal(err)
 	}
 	exports, err := polyglot.ParseMethods("dag", out)
-	if err != nil || len(exports) != 2 || exports[0].Name != "build" || len(exports[0].Effects) != 0 || strings.Join(exports[1].Effects, ",") != "net,write" {
+	if err != nil || len(exports) != 2 || exports[0].Name != "build" || strings.Join(exports[0].Effects, ",") != effectsUndeclared || strings.Join(exports[1].Effects, ",") != "net,write" {
 		t.Fatalf("methods = %+v, %v (from %q)", exports, err, out)
 	}
 	if _, err := dagMethods("not json"); err == nil {
