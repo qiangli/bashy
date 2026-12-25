@@ -64,7 +64,7 @@ as safe markdown: no HTML, no remote image or other load, and a link opens only
 on a click and shows its address.
 
 The history belongs to the seat, so it survives a change of tool or model.
-The first message starts the assistant; idle time stops it.
+Each message runs the assistant once; nothing keeps running after the answer.
 
 ## Keep working
 
@@ -161,7 +161,7 @@ PASS TestRecordCarriesNoChat
 exit: 0
 
 ### A-11
-The first message starts the assistant once, also when two arrive together. Idle time stops it and leaves no process.
+Each message gets one answer from one run of the assistant. Two messages that arrive together are answered one after the other, and the second run knows the first. After the last answer no process is left.
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/meet TestAssistantChatStartsAndStops
 PASS TestAssistantChatStartsAndStops
