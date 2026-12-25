@@ -416,3 +416,115 @@ $ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayFailure
 PASS TestTodayFailure
 ```
 exit: 0
+
+### A-43
+A paired owner can use the transient Today wire through a satellite.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/weave TestHostedTodayDrain
+PASS TestHostedTodayDrain
+```
+exit: 0
+
+### A-44
+A paired outpost can deliver the same request directly.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/weave TestHostedTodayDrain
+PASS TestHostedTodayDrain
+```
+exit: 0
+
+### A-45
+Both views read the same local transcript.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/meet TestHostedHistory
+PASS TestHostedHistory
+```
+exit: 0
+
+### A-46
+Offline drafts retry once on the same computer when it returns.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestHostedTodayOffline
+PASS TestHostedTodayOffline
+```
+exit: 0
+
+### A-47
+Show pairing when there is no computer.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestHostedTodayOffline
+PASS TestHostedTodayOffline
+```
+exit: 0
+
+### A-48
+Show the assistant selection step when no assistant is chosen.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestHostedTodayOffline
+PASS TestHostedTodayOffline
+```
+exit: 0
+
+### A-49
+Only the signed-in owner from the same origin may request chat. Reject untrusted directives.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/weave TestHostedTodayReject
+PASS TestHostedTodayReject
+```
+exit: 0
+
+### A-50
+Only list, send and read are available on the computer. Text cannot supply arguments.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/weave TestHostedTodayReject
+PASS TestHostedTodayReject
+```
+exit: 0
+
+### A-51
+No chat bodies in hosted storage or audit, including late answers. Use the transient reply path.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/weave TestHostedTodayOwner
+PASS TestHostedTodayOwner
+```
+exit: 0
+
+### A-52
+Bound messages and send rate. Repeated IDs cause one run.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/meet TestHostedTodayRetry
+PASS TestHostedTodayRetry
+```
+exit: 0
+
+### A-53
+Display untrusted replies as text.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestHostedTodayOffline
+PASS TestHostedTodayOffline
+```
+exit: 0
+
+### A-54
+Message text cannot grant approval.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/meet TestHostedTodayRetry
+PASS TestHostedTodayRetry
+```
+exit: 0
+
+### A-55
+Use the owner's seats and show update guidance for an older computer.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestHostedTodayOffline
+PASS TestHostedTodayOffline
+```
+exit: 0
+
+### A-56
+Preserve the local console boundary and paired grants.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayChatRealHandlerSecurity
+PASS TestTodayChatRealHandlerSecurity
+```
+exit: 0
