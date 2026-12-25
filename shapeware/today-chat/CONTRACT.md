@@ -420,8 +420,8 @@ exit: 0
 ### A-43
 A paired owner can use the transient Today wire through a satellite.
 ```console
-$ session gotest github.com/qiangli/yoke/pkg/weave TestHostedTodayDrain
-PASS TestHostedTodayDrain
+$ session gotest github.com/qiangli/yoke/pkg/weave TestHostedTodayAttachment
+PASS TestHostedTodayAttachment
 ```
 exit: 0
 
