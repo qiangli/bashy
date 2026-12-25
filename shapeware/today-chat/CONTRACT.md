@@ -155,7 +155,7 @@ exit: 0
 ### A-10
 `bashy today --json` and the hosted copy contain no chat text.
 ```console
-$ session gotest github.com/qiangli/yoke/pkg/today TestRecordCarriesNoChat
+$ session gotest examples/today TestRecordCarriesNoChat
 PASS TestRecordCarriesNoChat
 ```
 exit: 0
@@ -229,5 +229,13 @@ Browser. The core page draws Needs you items outside the frame using the existin
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayNeedsButtonsCore
 PASS TestTodayNeedsButtonsCore
+```
+exit: 0
+
+### A-20
+Browser. `today.read` leaves out what the core page draws (`needs_you` section and item command answers) and clears `caught_up` when an open need exists, so Needs you and "You are caught up" never contradict each other.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayFeedDedupsNeedsAndCommands
+PASS TestTodayFeedDedupsNeedsAndCommands
 ```
 exit: 0

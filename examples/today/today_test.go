@@ -74,3 +74,43 @@ func TestDefaultPageRenders(t *testing.T) {
 		t.Fatal("the default page must not need scripts")
 	}
 }
+
+// A-10: bashy today --json (dhnt.today/v1) and the hosted copy contain no chat
+// text, even when the sandbox home holds assistant chat transcripts.
+func TestRecordCarriesNoChat(t *testing.T) {
+	script, err := os.ReadFile("runner/engine.bsh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, code, ok := bytes.Cut(script, []byte("~~~go\n"))
+	if !ok {
+		t.Fatal("missing Go fence")
+	}
+	code, _, ok = bytes.Cut(code, []byte("\n~~~"))
+	if !ok {
+		t.Fatal("unterminated Go fence")
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "main.go"), code, 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, file := range []string{"testdata/contract_test.go", "testdata/no_chat_test.go", "testdata/today.json"} {
+		data, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, filepath.Base(file)), data, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cmd := exec.Command("go", "test", "-v", "-run", "TestRecordCarriesNoChat", "main.go", "contract_test.go", "no_chat_test.go")
+	cmd.Dir = dir
+	templates, err := filepath.Abs(".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd.Env = append(os.Environ(), "HOME="+t.TempDir(), "GOWORK=off", "BASHY_TODAY_TEMPLATE_DIR="+templates)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+}
