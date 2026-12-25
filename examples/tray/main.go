@@ -216,26 +216,34 @@ type tray struct {
 	closed      bool
 	admin, apps *systray.MenuItem
 	hub         *systray.MenuItem // browser hub logical on/off (hubgate.go)
+	// stewardSum is the digest of the meet server's secret when the Steward
+	// window was last opened. The secret is new at each start of the server, so
+	// a different one means the window's cookie is dead (stewardopen.go).
+	stewardSum [32]byte
 }
 
-func (t *tray) open(raw, title string) {
+// open shows target in a window titled title. key tells one window from
+// another: a later call with the same key focuses the window instead of
+// opening a second. target may differ from key, as for the Steward app, whose
+// address is the key and whose one-time link is the target.
+func (t *tray) open(key, target, title string) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.closed {
 		return
 	}
-	if w := t.windows[raw]; w != nil {
+	if w := t.windows[key]; w != nil {
 		if _, err := io.WriteString(w.in, "focus\n"); err == nil {
 			return
 		}
-		delete(t.windows, raw)
+		delete(t.windows, key)
 	}
 	exe, err := os.Executable()
 	if err != nil {
 		log.Printf("window: %v", err)
 		return
 	}
-	cmd := exec.Command(exe, "window", raw, title)
+	cmd := exec.Command(exe, "window", target, title)
 	in, err := cmd.StdinPipe()
 	if err != nil {
 		log.Printf("window: %v", err)
@@ -254,7 +262,7 @@ func (t *tray) open(raw, title string) {
 		return
 	}
 	p := &windowProcess{cmd, in}
-	t.windows[raw] = p
+	t.windows[key] = p
 	go func() {
 		scanner := bufio.NewScanner(out)
 		for scanner.Scan() {
@@ -264,8 +272,8 @@ func (t *tray) open(raw, title string) {
 		}
 		err := cmd.Wait()
 		t.mu.Lock()
-		if t.windows[raw] == p {
-			delete(t.windows, raw)
+		if t.windows[key] == p {
+			delete(t.windows, key)
 		}
 		t.mu.Unlock()
 		in.Close()
@@ -273,6 +281,42 @@ func (t *tray) open(raw, title string) {
 			log.Printf("window %q: %v", title, err)
 		}
 	}()
+}
+
+// reopen sends a window that is already open to target. It reports false when
+// there is no such window, or when it no longer listens.
+func (t *tray) reopen(key, target string) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	w := t.windows[key]
+	if w == nil {
+		return false
+	}
+	if _, err := io.WriteString(w.in, "open "+target+"\n"); err != nil {
+		delete(t.windows, key)
+		return false
+	}
+	return true
+}
+
+// openSteward opens the Steward app through a one-time link (stewardopen.go).
+// page is the app's own address: the window's key, and where to go when no
+// link can be had, since that page then says how to open the window.
+func (t *tray) openSteward(page, title string) {
+	sum, link, err := stewardOpenLink(page)
+	if err != nil {
+		log.Printf("steward window: %v", err)
+		t.open(page, page, title)
+		return
+	}
+	// Another start of the server since the window was opened: its cookie is
+	// dead, so the window goes to the new link.
+	if sum != t.stewardSum && t.reopen(page, link) {
+		t.stewardSum = sum
+		return
+	}
+	t.stewardSum = sum
+	t.open(page, link, title)
 }
 func (t *tray) quit() {
 	t.mu.Lock()
@@ -357,7 +401,7 @@ func (t *tray) run(items []extraItem, admin string, steward *url.URL) {
 			item := systray.AddMenuItem(it.Label, it.URL)
 			go func(it extraItem) {
 				for range item.ClickedCh {
-					t.open(it.URL, it.Label)
+					t.open(it.URL, it.URL, it.Label)
 				}
 			}(it)
 		}
@@ -537,27 +581,27 @@ func (t *tray) run(items []extraItem, admin string, steward *url.URL) {
 		}()
 		go func() {
 			for range t.admin.ClickedCh {
-				t.open(admin, "Outpost Admin")
+				t.open(admin, admin, "Outpost Admin")
 			}
 		}()
 		go func() {
 			for range today.ClickedCh {
 				if refreshToday() {
-					t.open(todayURL, todayMenuTitle)
+					t.open(todayURL, todayURL, todayMenuTitle)
 				}
 			}
 		}()
 		go func() {
 			for range t.apps.ClickedCh {
 				if refreshApps() {
-					t.open(appURL, "Bashy Apps")
+					t.open(appURL, appURL, "Bashy Apps")
 				}
 			}
 		}()
 		go func() {
 			for range chat.ClickedCh {
 				if refreshChat() {
-					t.open(steward.String(), stewardTitle)
+					t.openSteward(steward.String(), stewardTitle)
 				}
 			}
 		}()

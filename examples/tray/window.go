@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 	"unsafe"
 
 	webview "github.com/webview/webview_go"
@@ -26,12 +27,26 @@ func runWindow(raw, title string) error {
 	go func() {
 		sc := bufio.NewScanner(os.Stdin)
 		for sc.Scan() {
-			if sc.Text() == "focus" {
-				w.Dispatch(func() { focusWindow(w.Window()) })
-			}
+			line := sc.Text()
+			w.Dispatch(func() { windowCommand(line, func() { focusWindow(w.Window()) }, w.Navigate) })
 		}
 		w.Terminate()
 	}()
 	w.Run()
 	return nil
+}
+
+// windowCommand runs one line the tray sent. "focus" brings the window to the
+// front. "open URL" shows another address in this window: the Steward app's
+// new one-time link, after its server started again. Only an absolute http or
+// https address without credentials is shown, the rule every tray window follows.
+func windowCommand(line string, focus func(), navigate func(string)) {
+	switch {
+	case line == "focus":
+		focus()
+	case strings.HasPrefix(line, "open "):
+		if target := strings.TrimSpace(strings.TrimPrefix(line, "open ")); validURL(target) == nil {
+			navigate(target)
+		}
+	}
 }

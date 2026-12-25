@@ -36,14 +36,22 @@ func edgeHubPort() string {
 	return "58084"
 }
 
+// bashyHome is the bashy home: $BASHY_HOME, else ~/.bashy.
+func bashyHome() (string, error) {
+	if home := strings.TrimSpace(os.Getenv("BASHY_HOME")); home != "" {
+		return home, nil
+	}
+	h, err := os.UserHomeDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(h, ".bashy"), nil
+}
+
 func hubGateToken() (string, error) {
-	home := strings.TrimSpace(os.Getenv("BASHY_HOME"))
-	if home == "" {
-		h, err := os.UserHomeDir()
-		if err != nil {
-			return "", err
-		}
-		home = filepath.Join(h, ".bashy")
+	home, err := bashyHome()
+	if err != nil {
+		return "", err
 	}
 	b, err := os.ReadFile(filepath.Join(home, "browser", "hub-control.token"))
 	if err != nil {

@@ -412,7 +412,33 @@ func newStewardWindowCmd() *cobra.Command {
 		},
 	}
 	stop.Flags().StringVar(&replyRoom, "reply-room", "", "meet room to post the outcome to")
-	cmd.AddCommand(status, start, stop)
+	// The window is behind its server's door (Sprint 975): this verb is the
+	// opener. It reads the server's secret file, presents the secret, and
+	// prints one link that opens the window once.
+	open := &cobra.Command{
+		Use:   "open",
+		Short: "print a one-time link that opens the Steward window",
+		Args:  cobra.NoArgs,
+		RunE: func(c *cobra.Command, _ []string) error {
+			// As for start: the window is the person's, and an agent session is
+			// never the person. An agent that needs the steward's state reads it
+			// with `bashy steward status`.
+			if weavecli.IsAgentDriven() {
+				return fmt.Errorf("steward window open is for the person's tray or a plain terminal; an agent session may not open the owner's window (read `bashy steward status`)")
+			}
+			addr, err := meet.StewardServeAddr()
+			if err != nil {
+				return err
+			}
+			link, err := meet.OpenStewardWindow(c.Context(), addr)
+			if err != nil {
+				return err
+			}
+			fmt.Fprintln(c.OutOrStdout(), link)
+			return nil
+		},
+	}
+	cmd.AddCommand(status, start, stop, open)
 	return cmd
 }
 

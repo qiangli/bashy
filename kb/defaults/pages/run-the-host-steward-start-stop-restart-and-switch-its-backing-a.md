@@ -34,7 +34,7 @@ The steward is a host's always-on agent. Each host and OS account has one stewar
 
 ## From the tray (the Steward app)
 
-The tray's **Steward** item opens the Steward app. It has its own bell logo and shows only your private chat with the steward, with a control bar above it. The bar shows Running, Stopped or "Stopped by you", the agent, and the seat with its epoch. The app is also available at `http://127.0.0.1:8637/?app=steward`.
+The tray's **Steward** item opens the Steward app. It has its own bell logo and shows only your private chat with the steward, with a control bar above it. The bar shows Running, Stopped or "Stopped by you", the agent, and the seat with its epoch. Without the tray, `bashy steward window open` prints one link that opens the app; the link works once, for one minute.
 
 - **The steward is meant to be on.** If it is off when the app opens, the app starts it in the background on the agent you last chose. No typing is needed. The journal records this as channel `steward-app-autostart`.
 - **Unless you stopped it on purpose.** After Stop (in the app, or `bashy steward stop`), it stays off and shows "Stopped by you" until you press Start. A crash, a reboot or an agent that exited does not count as a deliberate stop.

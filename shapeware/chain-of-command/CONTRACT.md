@@ -146,6 +146,27 @@ variable a caller can set. Every steer, accepted or refused, is recorded: who,
 whom, by which role or lease, and when, without the text. A steer that fails
 half way says what was sent.
 
+The Steward window is a door, not an open port. Its server makes a new
+secret at each start and keeps it in memory and in one private file in
+the bashy home. The tray's Steward item and `bashy steward window open`
+read that file for one purpose: to ask the server for one link that is
+good for one opening and a short time. Opening the link sets a cookie the
+page's own code cannot read, and that cookie or the owner's sign-in is
+the only way a browser gets in. A program that reads the file may present
+the secret in a header instead. Every other request is refused, whatever
+its method, stream or socket, on the Steward routes and on the rooms the
+same port serves, and the refusal says how to open the window. Only the
+sign-in page, what it loads, and the health probe answer with no
+credential. A restart ends every cookie and link that came before, and
+the secret is in no address, argument list, log, error or page. A request
+that says it came through the relay counts only with outpost's signature
+on it, which a local program cannot write. An agent session opens the
+window by no verb. Keep working: the sign-in page, the owner's sign-in,
+the health probe, the room behind the console, a relayed request outpost
+signed, and the outpost's own services. A program of the owner's own
+account can read the private file, the limit the steering rules name.
+A-121 to A-136 state it (Sprint 975).
+
 ## How assertions are judged
 
 Use one isolated work directory and fresh home per run, in order.
@@ -176,6 +197,12 @@ reviewer woken once) is proven by `TestSprintHardStopSandbox` in
 is skipped by this launcher, so it is run on the gate host beside this
 judge and is not asserted here. The supervised refusal of a manager named
 as its own judge, and the lock on recorded terms, are not asserted.
+
+The Steward window's tray item is not asserted here: the tray is its own
+module and needs a desktop webview toolkit to build, so `TestStewardOpenLink`
+and `TestWindowCommand` in `examples/tray` run in that module and not through
+this launcher. The live relay through a running outpost is not asserted;
+A-134 proves the signature check on a request signed as outpost signs one.
 
 A deputy whose occupant is an agent built with a framework is not
 asserted. Sprint 943's probe found the CrewAI example (`examples/crewai-crew`)
@@ -1157,5 +1184,133 @@ A line for a run that is stopped is checked before it is saved.
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/weave TestSayToStoppedRunIsChecked
 PASS TestSayToStoppedRunIsChecked
+```
+exit: 0
+
+### A-121
+A request from this computer with no cookie, secret or sign-in is refused on every route that reads, Steward routes and rooms alike, and the refusal says how to open the window.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/meet TestStewardDoorRefusesBareReads
+PASS TestStewardDoorRefusesBareReads
+```
+exit: 0
+
+### A-122
+The same request is refused on every route that writes, Steward start and stop included, and nothing is started or stopped.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/meet TestStewardDoorRefusesBareWrites
+PASS TestStewardDoorRefusesBareWrites
+```
+exit: 0
+
+### A-123
+The same request is refused on a stream and on a socket upgrade, before any byte of the stream or the upgrade is written.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/meet TestStewardDoorRefusesStreamsAndSockets
+PASS TestStewardDoorRefusesStreamsAndSockets
+```
+exit: 0
+
+### A-124
+A wrong secret in the header is refused, and so is a secret of another length; the check does not say which.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/meet TestStewardDoorRefusesWrongSecret
+PASS TestStewardDoorRefusesWrongSecret
+```
+exit: 0
+
+### A-125
+A link opens the window once. The same link again is refused and sets no cookie.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/meet TestStewardDoorLinkIsOneTime
+PASS TestStewardDoorLinkIsOneTime
+```
+exit: 0
+
+### A-126
+A link is refused once its time has passed, and a made-up link is refused.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/meet TestStewardDoorLinkExpires
+PASS TestStewardDoorLinkExpires
+```
+exit: 0
+
+### A-127
+After a restart the cookie and the link of the start before are refused, and the file holds the new secret.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/meet TestStewardDoorRestartEndsCookiesAndLinks
+PASS TestStewardDoorRestartEndsCookiesAndLinks
+```
+exit: 0
+
+### A-128
+The opener presents the secret and gets one link. Opening it sets an HttpOnly, SameSite=Strict cookie and lands on `/?app=steward`; with that cookie the Steward routes and the rooms answer.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/meet TestStewardDoorGoodPath
+PASS TestStewardDoorGoodPath
+```
+exit: 0
+
+### A-129
+The secret is in no address, argument list, log, error or page. Its file is readable by the owner alone and is removed when the server stops.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/meet TestStewardDoorSecretStaysHidden
+PASS TestStewardDoorSecretStaysHidden
+```
+exit: 0
+
+### A-130
+Keep working: the sign-in page and what it loads answer with no credential, and the owner's sign-in opens the window without a link.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestStewardWindowSignInOpensTheDoor
+PASS TestStewardWindowSignInOpensTheDoor
+```
+exit: 0
+
+### A-131
+Keep working: a command-line caller that presents the secret in the header is answered on the routes that read and on the routes that write.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/meet TestStewardDoorCommandLineCaller
+PASS TestStewardDoorCommandLineCaller
+```
+exit: 0
+
+### A-132
+Keep working: the health probe answers with no credential and says nothing but that the server is up.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/meet TestStewardDoorHealthProbeOpen
+PASS TestStewardDoorHealthProbeOpen
+```
+exit: 0
+
+### A-133
+Keep working: the room the console serves behind its own sign-in has no such door and answers a plain loopback caller as before.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/meet TestStewardDoorNotBehindConsole
+PASS TestStewardDoorNotBehindConsole
+```
+exit: 0
+
+### A-134
+Keep working: a relayed request signed as outpost signs it is answered. The same headers with no signature, or a bad one, are refused, the private chats included.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/meet TestStewardDoorRelayNeedsOutpostSignature
+PASS TestStewardDoorRelayNeedsOutpostSignature
+```
+exit: 0
+
+### A-135
+Keep working: `bashy steward window open` reads the secret file, presents it, and prints one link that opens the window.
+```console
+$ session gotest ./internal/agentos TestStewardWindowOpenPrintsLink
+PASS TestStewardWindowOpenPrintsLink
+```
+exit: 0
+
+### A-136
+An agent session that runs `bashy steward window open` is refused before it reads the secret file, and no link is printed.
+```console
+$ session gotest ./internal/agentos TestStewardWindowOpenRefusesAgentSession
+PASS TestStewardWindowOpenRefusesAgentSession
 ```
 exit: 0

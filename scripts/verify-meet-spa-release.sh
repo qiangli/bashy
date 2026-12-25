@@ -45,6 +45,10 @@ esac
 
 state_dir=$(mktemp -d "${TMPDIR:-/tmp}/bashy-meet-spa.XXXXXX")
 port=${BASHY_MEET_SMOKE_PORT:-18641}
+# The server opens its page only to a caller that presents the secret it
+# writes when it starts, one file per port under the bashy home. That is what
+# the tray and `bashy steward window open` do.
+secret_file="${BASHY_HOME:-$HOME/.bashy}/meet/steward-window-$port.secret"
 server_pid=
 
 cleanup() {
@@ -68,7 +72,7 @@ ready=false
 i=0
 while [ "$i" -lt 150 ]; do
 	# bashy's own fetch (Sprint 227: no curl in the build image).
-	if "${BASHY:-bashy}" fetch -f --timeout 2s -o "$body" "http://127.0.0.1:$port/" </dev/null >/dev/null 2>&1; then
+	if [ -r "$secret_file" ] && "${BASHY:-bashy}" fetch -f --timeout 2s -o "$body" -H "X-Bashy-Steward-Token: $(cat "$secret_file")" "http://127.0.0.1:$port/" </dev/null >/dev/null 2>&1; then
 		ready=true
 		break
 	fi
