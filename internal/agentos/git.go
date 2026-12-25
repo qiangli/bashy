@@ -425,29 +425,17 @@ func gitCommitCmd() *cobra.Command {
 			// them (explicit --author-* still wins) and refuse any
 			// other key loudly instead of silently dropping it.
 			//
-			// git-commit(1) ENVIRONMENT: GIT_AUTHOR_NAME and
-			// GIT_AUTHOR_EMAIL outrank the user.* config, so they are
-			// taken before the -c pairs and after the explicit flags.
-			if authorName == "" {
-				authorName = os.Getenv("GIT_AUTHOR_NAME")
-			}
-			if authorEmail == "" {
-				authorEmail = os.Getenv("GIT_AUTHOR_EMAIL")
-			}
+			// The engine reads GIT_AUTHOR_* and GIT_COMMITTER_* itself;
+			// they outrank these pairs and not the --author-* flags.
+			config := map[string]string{}
 			for _, pair := range configPairs {
 				key, value, ok := strings.Cut(pair, "=")
 				if !ok {
 					return fmt.Errorf("git commit: -c %q is not of the form name=value", pair)
 				}
 				switch key {
-				case "user.name":
-					if authorName == "" {
-						authorName = value
-					}
-				case "user.email":
-					if authorEmail == "" {
-						authorEmail = value
-					}
+				case "user.name", "user.email":
+					config[key] = value
 				default:
 					return fmt.Errorf("git commit: -c %s=... is not served by the native commit path (only user.name/user.email identity overrides are); use a host git for this form", key)
 				}
@@ -475,11 +463,10 @@ func gitCommitCmd() *cobra.Command {
 					return fmt.Errorf("git commit: -m and -F are mutually exclusive; pass the message one way")
 				}
 				var eargs []string
-				if authorName != "" {
-					eargs = append(eargs, "-c", "user.name="+authorName)
-				}
-				if authorEmail != "" {
-					eargs = append(eargs, "-c", "user.email="+authorEmail)
+				for _, key := range []string{"user.name", "user.email"} {
+					if value, ok := config[key]; ok {
+						eargs = append(eargs, "-c", key+"="+value)
+					}
 				}
 				eargs = append(eargs, "commit")
 				for _, f := range []struct {
@@ -498,7 +485,8 @@ func gitCommitCmd() *cobra.Command {
 				case len(args) == 1:
 					eargs = append(eargs, "-m", args[0])
 				}
-				res, err := gitExecOrExternal(cmd.Context(), ".", append(append(eargs, "--"), paths...), false)
+				ctx := outgit.WithAuthor(cmd.Context(), authorName, authorEmail)
+				res, err := gitExecOrExternal(ctx, ".", append(append(eargs, "--"), paths...), false)
 				if err != nil {
 					return err
 				}
@@ -534,6 +522,7 @@ func gitCommitCmd() *cobra.Command {
 				AllowEmpty:  allowEmpty,
 				AuthorName:  authorName,
 				AuthorEmail: authorEmail,
+				Config:      config,
 			})
 			if err != nil {
 				if strings.Contains(err.Error(), "author field is required") {
