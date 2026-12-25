@@ -27,6 +27,8 @@ import (
 	"time"
 
 	"github.com/creack/pty"
+	"github.com/qiangli/yoke/pkg/agentpty"
+	"github.com/qiangli/yoke/pkg/room"
 )
 
 // writeToolShortcutFake writes a fake vendor CLI named tool into dir and
@@ -168,6 +170,22 @@ func waitForToolShortcut(t *testing.T, what string, timeout time.Duration, fn fu
 		}
 		time.Sleep(200 * time.Millisecond)
 	}
+}
+
+// toolShortcutCtlSock is the control socket of the tool's live session.
+func toolShortcutCtlSock(t *testing.T, tool string) string {
+	t.Helper()
+	cards, err := room.PeekMembers()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range cards {
+		if strings.HasPrefix(c.ID, tool+"-") && c.CtlSock != "" {
+			return c.CtlSock
+		}
+	}
+	t.Fatalf("no live %s session with a control socket in %d cards", tool, len(cards))
+	return ""
 }
 
 // toolShortcutSteerConfirmed reports whether a `chat steer` stderr confirms
@@ -379,18 +397,39 @@ func runToolShortcutPTY(t *testing.T, bin, work, tool string, toolArgs []string,
 		return strings.TrimSpace(string(b)), true
 	})
 
-	// (3) `bashy chat steer <tool> PING` reaches it: the fake echoes the line.
+	// (3) a steer reaches it: the fake echoes the line. `chat steer` types only
+	// for a proven caller (chain-of-command A-102), and a test has no person's
+	// terminal above it in a headless lane or under an agent. There the command
+	// must refuse, and the line goes in through the session's own control
+	// socket, which belongs to this test: it started the session.
+	steer := func(text string) {
+		t.Helper()
+		_, steerErr, code := runToolShortcutBin(t, bin, work, "", 15*time.Second, "chat", "steer", tool, text)
+		if code == 0 {
+			if !toolShortcutSteerConfirmed(steerErr, tool) {
+				t.Fatalf("chat steer did not confirm %q:\nstderr=%s", tool, steerErr)
+			}
+			if tool == "codex" && text == "PING" && !strings.Contains(steerErr, "turn started") {
+				t.Fatalf("codex did not acknowledge the steer: %s", steerErr)
+			}
+			return
+		}
+		if !strings.Contains(steerErr, "steer of "+tool) || !strings.Contains(steerErr, "refused") {
+			t.Fatalf("chat steer %s %s exit=%d\nstderr=%s\ntranscript:\n%s", tool, text, code, steerErr, snapshot())
+		}
+		if strings.Contains(snapshot(), text) {
+			t.Fatalf("a refused steer reached the session:\n%s", snapshot())
+		}
+		line := text
+		if text == "PING" {
+			line = "[steer] from test: PING"
+		}
+		if err := agentpty.BrokerSay(toolShortcutCtlSock(t, tool), line); err != nil {
+			t.Fatalf("type into the session: %v", err)
+		}
+	}
 	pingSteerAt := time.Now()
-	_, steerErr, steerCode := runToolShortcutBin(t, bin, work, "", 15*time.Second, "chat", "steer", tool, "PING")
-	if steerCode != 0 {
-		t.Fatalf("chat steer %s PING exit=%d\nstderr=%s\ntranscript:\n%s", tool, steerCode, steerErr, snapshot())
-	}
-	if !toolShortcutSteerConfirmed(steerErr, tool) {
-		t.Fatalf("chat steer did not confirm %q:\nstderr=%s", tool, steerErr)
-	}
-	if tool == "codex" && !strings.Contains(steerErr, "turn started") {
-		t.Fatalf("codex did not acknowledge the steer: %s", steerErr)
-	}
+	steer("PING")
 	waitForToolShortcut(t, "PING echo from "+tool, 20*time.Second, func() (string, bool) {
 		out := snapshot()
 		// PING appears twice: once as the control channel types it (input
@@ -413,10 +452,7 @@ func runToolShortcutPTY(t *testing.T, bin, work, tool string, toolArgs []string,
 
 	// Quit through the same steer channel (not a raw master write, whose line
 	// ending the slave may not treat as a submit): the fake exits on `/quit`.
-	_, quitErr, quitCode := runToolShortcutBin(t, bin, work, "", 15*time.Second, "chat", "steer", tool, "/quit")
-	if quitCode != 0 {
-		t.Fatalf("chat steer %s /quit exit=%d\nstderr=%s\ntranscript:\n%s", tool, quitCode, quitErr, snapshot())
-	}
+	steer("/quit")
 	// exitDone already watches cmd.Wait from session start; reuse it here.
 	select {
 	case <-exitDone:
