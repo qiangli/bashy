@@ -10,7 +10,7 @@ import (
 	"os"
 	"os/exec"
 
-	"github.com/creack/pty/v2"
+	"github.com/creack/pty"
 )
 
 // session is the Unix pseudo-terminal: creack/pty, as in pkg/webterm.
