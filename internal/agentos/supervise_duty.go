@@ -89,9 +89,16 @@ type superviseDeps struct {
 	held func() (bool, string, error)
 }
 
+// steerSupervised types the steward duty's own fixed brief into a seat it
+// leased. The duty is a service, so it has no caller to prove.
+func steerSupervised(id, text string) error {
+	_, err := chat.SteerSystem(id, "steward", text)
+	return err
+}
+
 func stewardSupervise(ctx context.Context, w io.Writer) int {
 	boardFn := func(ctx context.Context) ([]supervision, error) { return supervisionBoard(ctx, w) }
-	err := superviseTick(ctx, src.Home(), superviseDeps{owner: fleet.PairedOwnerEmail(), mail: mailSupervisorReport, board: boardFn, policy: ask.SupervisionGate, pool: resources.OpenAgentPool, steer: func(id, text string) error { _, err := chat.Steer(id, "steward", text); return err },
+	err := superviseTick(ctx, src.Home(), superviseDeps{owner: fleet.PairedOwnerEmail(), mail: mailSupervisorReport, board: boardFn, policy: ask.SupervisionGate, pool: resources.OpenAgentPool, steer: steerSupervised,
 		held: func() (bool, string, error) { return weave.NewStartsHeld(time.Now().UTC()) }})
 	if err != nil {
 		fmt.Fprintln(w, "steward supervise:", err)

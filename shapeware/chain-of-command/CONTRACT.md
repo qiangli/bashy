@@ -113,6 +113,9 @@ settled beforehand (`yolo`), and leasing never turns that on. Whoever may read
 the pool may see who is busy, never the lease token of another's session.
 A lease must not lift its caller: an agent leases only for a role below its
 own, and only the sprint handoff passes a manager's work to another manager.
+There, only the sprint's own manager, its supervisor, a host seat or the person
+leases the next one. A handoff to a session that is already live gives no right
+to type into it: whoever may not steer it reaches it by mail.
 A lease ends with the session that asked for it or at its time limit, eight
 hours unless --for says otherwise. A sprint's lease ends with the sprint
 instead, because a sprint outlives whoever started it. The token goes to the
@@ -127,10 +130,17 @@ approval grant. One check decides them all where the bytes reach the terminal.
 An agent may steer a session whose member holds a role below its own in its
 own chain, one it leased, or one its launch record says it launched itself. An
 agent never grants an approval for itself or upward. Every other steer by an agent is refused, names the message
-command to use instead and the way to a seat, and reaches no terminal. Sending
-mail is never a steer and stays free for every session.
+command to use instead, and reaches no terminal. Sending mail is never a steer
+and stays free for every session: a live session gets it as a line that names
+its sender, with control characters removed, so mail is never a command or a
+key press. A session's own steer queue takes no mail.
 A caller whose identity cannot be proven is refused and is never taken for the
-person; a missing or changed environment marker gives nothing. The system's own
+person; a missing or changed environment marker gives nothing. The person needs
+a terminal program or a login above the command, so a detached process, tmux,
+screen and an editor's terminal are refused and pointed to a plain terminal
+window or the console page. These rules keep agents in their place. They do not
+stop a hostile process of the same account, which can reach the sessions
+without bashy. The system's own
 senders are known by their code path inside the process, not by a name, flag or
 variable a caller can set. Every steer, accepted or refused, is recorded: who,
 whom, by which role or lease, and when, without the text. A steer that fails
@@ -1083,5 +1093,69 @@ exit: 0
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/team TestShowMembers
 PASS TestShowMembers
+```
+exit: 0
+
+### A-113
+A session's steer queue takes no mail, by any posting command. The relay types what a checked steer queued and nothing else.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/chat TestRelayTypesOnlySteers
+PASS TestRelayTypesOnlySteers
+```
+exit: 0
+
+### A-114
+A line of mail starts with its sender or a label and holds no control character, so it is never a command of the terminal.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/bus TestMailIsNoCommand
+PASS TestMailIsNoCommand
+```
+exit: 0
+
+### A-115
+`sprint handoff --to SESSION` by a caller who may not steer that session sends mail, types nothing, and the card names who asked.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/weave TestHandoffDoesNotSteer
+PASS TestHandoffDoesNotSteer
+```
+exit: 0
+
+### A-116
+Only the sprint's manager, its supervisor, a host seat or the person leases the next manager with a handoff. Refuse everyone else before a session starts.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/weave TestHandoffLeaseRights
+PASS TestHandoffLeaseRights
+```
+exit: 0
+
+### A-117
+No sprint command prints a pool lease, plain or --json, and the file that keeps it is private.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/weave TestPoolLeaseNotPrinted
+PASS TestPoolLeaseNotPrinted
+```
+exit: 0
+
+### A-118
+Keep working: the steward's supervisor duty and the remote owner of a run reach their sessions from a service that has no caller to prove.
+```console
+$ session gotest ./internal/agentos TestServiceSteersWithoutCaller
+PASS TestServiceSteersWithoutCaller
+```
+exit: 0
+
+### A-119
+A session is known by its own names, never by its launcher's. A reused process number or a later session of the same name inherits nothing.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/bus TestCardNamesAreTheSessionsOwn
+PASS TestCardNamesAreTheSessionsOwn
+```
+exit: 0
+
+### A-120
+A line for a run that is stopped is checked before it is saved.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/weave TestSayToStoppedRunIsChecked
+PASS TestSayToStoppedRunIsChecked
 ```
 exit: 0

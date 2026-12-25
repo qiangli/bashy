@@ -56,7 +56,7 @@ func TestSuperviseSandbox(t *testing.T) {
 		if err := fleet.New().SaveAgent(fleet.Agent{Name: id, Tool: "claude", Model: "opus5"}); err != nil {
 			t.Fatal(err)
 		}
-		if err := room.Join(room.Card{ID: id, Nick: id, PID: os.Getpid(), Mode: "interactive", Caps: []string{"steer-inbox:inbox-" + id}}); err != nil {
+		if err := room.Join(room.Card{ID: id, Nick: id, PID: os.Getpid(), Mode: "interactive", Caps: []string{"steer-inbox:chat-steer-" + id}}); err != nil {
 			t.Fatal(err)
 		}
 		defer room.Leave(id)

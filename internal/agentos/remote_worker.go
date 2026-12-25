@@ -219,6 +219,11 @@ type workerActions struct {
 	stop   func(context.Context, string, func(string, string, time.Time) error) error
 }
 
+// steerRemoteWorker types for the run's signed-in owner. run has checked the
+// owner's relation and the approval of this exact text; this service itself
+// has no terminal and no seat to prove.
+var steerRemoteWorker = chat.SteerAsPerson
+
 func runRemoteWorker(ctx context.Context, b remoteBinding, action string, args map[string]any) (any, error) {
 	if action == "start" && ctx.Value(workerLaunchKey{}) == nil {
 		if b.Check == nil || b.Check() != nil || b.Relation != coopauth.RelOwner || b.User == "" {
@@ -226,7 +231,7 @@ func runRemoteWorker(ctx context.Context, b remoteBinding, action string, args m
 		}
 		return startWorkerWrapper(ctx, b, args)
 	}
-	return (workerActions{launch: launchRemoteWorker, steer: chat.SteerSession, stop: func(ctx context.Context, id string, approve func(string, string, time.Time) error) error {
+	return (workerActions{launch: launchRemoteWorker, steer: steerRemoteWorker, stop: func(ctx context.Context, id string, approve func(string, string, time.Time) error) error {
 		return weave.StopSprintWorker(ctx, id, buildWeaveResourceHooks().LookupIdentity, approve)
 	}}).run(ctx, b, action, args)
 }
