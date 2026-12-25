@@ -528,3 +528,27 @@ $ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayChatRealHandler
 PASS TestTodayChatRealHandlerSecurity
 ```
 exit: 0
+
+### A-57
+Hosted Today names the selected computer and remembers the owner's choice in this browser. An offline choice stays selected and other owners' computers are absent.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestHostedTodayComputer
+PASS TestHostedTodayComputer
+```
+exit: 0
+
+### A-58
+While waiting for a hosted answer, a tab reads every four seconds. Reads use a separate allowance from sends.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestHostedTodayPolling
+PASS TestHostedTodayPolling
+```
+exit: 0
+
+### A-59
+The selected computer's current access rule for the owner's assistant must admit hosted chat.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/weave TestHostedTodayAttachment
+PASS TestHostedTodayAttachment
+```
+exit: 0
