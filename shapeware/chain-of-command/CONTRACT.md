@@ -1442,3 +1442,11 @@ $ session gotest github.com/qiangli/yoke/pkg/webconsole TestTeamPageShowsLimitSt
 PASS TestTeamPageShowsLimitStop
 ```
 exit: 0
+
+### A-153
+Keep working: Meet answers through the relay when the owner published it as an app, and when it is outpost's own service. An app that is switched off, or that takes no identity from the relay, opens nothing.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestStewardDoorAcceptsAPublishedMeetApp
+PASS TestStewardDoorAcceptsAPublishedMeetApp
+```
+exit: 0
