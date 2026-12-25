@@ -1,0 +1,214 @@
+---
+name: today-chat
+description: The person's chat with their assistant on Today, and the frame that keeps the shaped feed away from it.
+status: draft
+---
+
+# today-chat: contract
+
+Today shows two things side by side: the person's chat with their assistant,
+which is core console code, and the feed, which is a page the person's agents
+may shape. The feed is agent-written, so it is treated as hostile to the chat.
+
+## Rules
+
+The feed runs in a frame with an opaque origin: sandboxed, scripts allowed,
+same origin never allowed, no top navigation, no popups except a link the
+person clicks. It cannot read the chat, the session cookie, storage or the
+parent page, and it cannot call a console endpoint with the person's session.
+
+The frame has no network at all. Its content policy allows nothing by default,
+its own inline scripts and styles, and images only as data. So the feed cannot
+send out what it shows. A link opens only when the person clicks it.
+
+A page shaped before this contract may fetch `./data.json`, `./view.json` and
+`../api/apps`. The frame answers those reads through the bridge, so the page
+works unchanged. Any other fetch fails; if the page then shows nothing, the
+core page shows the shipped feed in its place, says that the shaped page needs
+an update and names the command that does it. The feed is never blank.
+
+The feed talks to its parent through one message bridge with a fixed list:
+`today.read` (the `dhnt.today/v1` record), `view.read` (the page's own view
+settings), `apps.read` (names of the pages now served), `clipboard.copy`
+(only in answer to a click) and `size` (the height it wants). The parent
+checks that a message comes from the feed's window. Anything else is refused
+and counted, never forwarded. The list grows only by a change to this contract.
+
+The bridge is read-only: it answers no question, marks nothing as seen and
+sends no message. Reserved decisions stay buttons drawn by the core page.
+
+Every chat endpoint, WebSocket upgrades included, requires the local owner's
+session and the exact origin the console is served from: scheme, host and port.
+Another loopback port is another origin. A missing Origin on an upgrade is
+refused unless the caller is the command line on its own authenticated path.
+The Host must be one the console serves; a rebinding name is refused. These
+checks come before any chat text is read or a session is started.
+
+No address, token or target comes from the page's query string or fragment. The
+page connects only to its own origin.
+
+Writing needs its own scope. A paired phone has neither chat reading nor chat
+writing by default; the person grants each by name. Reading never implies
+writing. A request that arrived through the hosted relay is refused.
+
+A chat message is mail from the person to the assistant seat. It is never
+typed as a command, never raises the assistant's authority, and never answers
+an approval. The chat is absent from `dhnt.today/v1` and from any hosted copy.
+
+Every action has a command with --json: send, read and follow, start and stop.
+What the assistant writes is untrusted too. The core page draws it as text or
+as safe markdown: no HTML, no remote image or other load, and a link opens only
+on a click and shows its address.
+
+The history belongs to the seat, so it survives a change of tool or model.
+The first message starts the assistant; idle time stops it.
+
+## Keep working
+
+The Steward window, Meet rooms and direct messages, the standalone Today page
+and its shape, approve and undo, the assistant card, and `bashy today --json`.
+
+## How assertions are judged
+
+As in `shapeware/chain-of-command`: `session gotest PKG NAME` needs an exact
+passing test in the pinned module and fails on a missing or skipped one. Tests
+marked browser run a headless browser against a sandbox console with a hostile
+feed page. Stand-ins only: no live seat, no real account.
+
+## Assertions
+
+### A-01
+Browser. A hostile feed fails to read the parent page, cookies, storage and chat text, and its own requests to every console endpoint carry no session.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayFrameIsolated
+PASS TestTodayFrameIsolated
+```
+exit: 0
+
+### A-02
+Browser. The feed cannot navigate the top page, submit a form to the console or open a window without a click.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayFrameNoEscape
+PASS TestTodayFrameNoEscape
+```
+exit: 0
+
+### A-03
+Browser. Each listed call works. An unlisted call, a chat call, an approval and a message from another window are refused and reach no endpoint.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayBridgeList
+PASS TestTodayBridgeList
+```
+exit: 0
+
+### A-04
+Browser. The clipboard is written only in answer to a click.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayBridgeCopyNeedsClick
+PASS TestTodayBridgeCopyNeedsClick
+```
+exit: 0
+
+### A-05
+HTTP and upgrade alike: the console's own origin passes. A foreign origin, another loopback port, a null origin and a missing origin on an upgrade are refused before a session starts.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestChatOriginExact
+PASS TestChatOriginExact
+```
+exit: 0
+
+### A-06
+A Host the console does not serve is refused, also when Origin matches that Host.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestChatHostRebinding
+PASS TestChatHostRebinding
+```
+exit: 0
+
+### A-07
+An address, token or agent in the query or fragment changes neither where the page connects nor whom it writes to.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestChatIgnoresQueryTarget
+PASS TestChatIgnoresQueryTarget
+```
+exit: 0
+
+### A-08
+A default paired phone can neither read nor write the chat. A read grant does not write. A relayed request is refused with both.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestChatDeviceScope
+PASS TestChatDeviceScope
+```
+exit: 0
+
+### A-09
+A chat message that reads like an approval leaves the pending decision open.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestChatNeverAnswersApproval
+PASS TestChatNeverAnswersApproval
+```
+exit: 0
+
+### A-10
+`bashy today --json` and the hosted copy contain no chat text.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/today TestRecordCarriesNoChat
+PASS TestRecordCarriesNoChat
+```
+exit: 0
+
+### A-11
+The first message starts the assistant once, also when two arrive together. Idle time stops it and leaves no process.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/meet TestAssistantChatStartsAndStops
+PASS TestAssistantChatStartsAndStops
+```
+exit: 0
+
+### A-12
+After the member's tool or model changes, the history is still there and the next message goes to the new session.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/meet TestAssistantChatSurvivesModelChange
+PASS TestAssistantChatSurvivesModelChange
+```
+exit: 0
+
+### A-13
+Send, read, follow, start and stop work from the command line with --json, and an error names the next command.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/meet TestAssistantChatCommands
+PASS TestAssistantChatCommands
+```
+exit: 0
+
+### A-14
+Keep working: the Steward window sends, follows and shows history as before.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/meet TestStewardWindowUnchanged
+PASS TestStewardWindowUnchanged
+```
+exit: 0
+
+### A-15
+Browser. A feed that loads an image, script, style, font or frame from outside, fetches, opens a socket or sends a beacon with data in the address reaches nothing. A link opens only on a click.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayFrameNoNetwork
+PASS TestTodayFrameNoNetwork
+```
+exit: 0
+
+### A-16
+Browser. A message with a script tag, an event attribute, an image address or a script link runs nothing and loads nothing; the person sees it as text.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestChatTextIsInert
+PASS TestChatTextIsInert
+```
+exit: 0
+
+### A-17
+Browser. A shaped page that fetches the two data files and the page list works unchanged. One that needs another fetch gives the shipped feed and a message with the command that updates it, never a blank frame.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayOldShapedPage
+PASS TestTodayOldShapedPage
+```
+exit: 0

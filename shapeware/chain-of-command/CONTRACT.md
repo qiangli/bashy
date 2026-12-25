@@ -99,6 +99,43 @@ rule is the same whatever the occupant is built with, a supported agentic
 CLI or an agent framework: authority follows the instance, not the tool.
 A-69 to A-77 state it, citing the steward's existing tests (Sprint 943).
 
+Request a member; never start one yourself. The person, or an agent whose role
+is above the one it asks for, asks the dispatcher for a named member or for a
+band, in the role of manager or worker, and gets a lease on one live session. A
+worker has no role below its own: it asks its manager, and a worker's own
+request is refused with that hint. The member keeps its
+id, name and inbox; the session is fresh for each lease and ends on release.
+A lease by name is refused while that member is leased. A band lease asks for
+capability, not for a person: it may run several sessions of one binding up to
+the vendor's limit. Only members the person enabled on this
+outpost can be leased. An unattended request is refused unless approvals were
+settled beforehand (`yolo`), and leasing never turns that on. Whoever may read
+the pool may see who is busy, never the lease token of another's session.
+A lease must not lift its caller: an agent leases only for a role below its
+own, and only the sprint handoff passes a manager's work to another manager.
+A lease ends with the session that asked for it or at its time limit, eight
+hours unless --for says otherwise. A sprint's lease ends with the sprint
+instead, because a sprint outlives whoever started it. The token goes to the
+holder alone, in a private file or --json, and never into a command line, log,
+error or room post.
+
+Steering follows the chain. The person may steer any session on the outpost.
+The person is a plain terminal with no agent above it, or the console sign-in.
+An agent session is never the person, attended or not. Steering is every write
+to a session's terminal: a line, a queued line, Enter, an interrupt, an
+approval grant. One check decides them all where the bytes reach the terminal.
+An agent may steer a session whose member holds a role below its own in its
+own chain, one it leased, or one its launch record says it launched itself. An
+agent never grants an approval for itself or upward. Every other steer by an agent is refused, names the message
+command to use instead and the way to a seat, and reaches no terminal. Sending
+mail is never a steer and stays free for every session.
+A caller whose identity cannot be proven is refused and is never taken for the
+person; a missing or changed environment marker gives nothing. The system's own
+senders are known by their code path inside the process, not by a name, flag or
+variable a caller can set. Every steer, accepted or refused, is recorded: who,
+whom, by which role or lease, and when, without the text. A steer that fails
+half way says what was sent.
+
 ## How assertions are judged
 
 Use one isolated work directory and fresh home per run, in order.
@@ -854,5 +891,197 @@ Clear the mark when the reset passes or the next turn succeeds. Show a live sess
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/chat TestStoppedTurnRecovery
 PASS TestStoppedTurnRecovery
+```
+exit: 0
+
+### A-89
+Lease a member by canonical name, by nick in any case, or by id. The session records the member id. An ambiguous name is refused and lists the matches.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/agentpool TestLeaseMemberByName
+PASS TestLeaseMemberByName
+```
+exit: 0
+
+### A-90
+Refuse a lease by name on a member that is already leased. A band lease may still start another session of that binding within the vendor's limit. Name the session and the release that frees it. After release the next session is a new one with the same member id.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/agentpool TestLeaseMemberOnce
+PASS TestLeaseMemberOnce
+```
+exit: 0
+
+### A-91
+Refuse a member the person has not enabled, with the bind command. Start nothing.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/agentpool TestLeaseMemberNotEnabled
+PASS TestLeaseMemberNotEnabled
+```
+exit: 0
+
+### A-92
+Refuse an unattended lease without settled approvals, for a member as for a band. Leasing never writes the setting.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/agentpool TestLeaseUnattendedRefused
+PASS TestLeaseUnattendedRefused
+```
+exit: 0
+
+### A-93
+`fleet pool lease` takes exactly one of --member and --band, and a role of manager or worker. The token goes to a private file and to --json only; the plain answer names the file. `fleet pool release --lease-file` ends the lease. A token given as an argument is refused; an ended lease exits non-zero and stops nothing.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/agentpool TestLeaseCommand
+PASS TestLeaseCommand
+```
+exit: 0
+
+### A-94
+`fleet pool status`, plain and --json, shows that a member is leased and in which role, never the lease token.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/agentpool TestStatusHidesLeaseTokens
+PASS TestStatusHidesLeaseTokens
+```
+exit: 0
+
+### A-95
+Keep working: concurrent band leases are exclusive and a released seat is replaced.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/agentpool TestPoolExclusiveLease
+PASS TestPoolExclusiveLease
+```
+exit: 0
+
+### A-96
+Keep working: `sprint handoff --to band:L4` leases a manager and releases it at hand-back.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/resources TestSprintBandHandoffPTY
+PASS TestSprintBandHandoffPTY
+```
+exit: 0
+
+### A-97
+Mail to a member leased by name reaches its live session and stays in the member's inbox after release.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/resources TestMemberMailReachesLeasedSession
+PASS TestMemberMailReachesLeasedSession
+```
+exit: 0
+
+### A-98
+The person steers any session. An agent steers a member below its role or a session it leased. Refuse an agent steering its superior, a peer, another chain, or itself through another name; write nothing to the terminal and name `bashy mb send`.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/chat TestSteerFollowsChain
+PASS TestSteerFollowsChain
+```
+exit: 0
+
+### A-99
+Keep working: the steward supervisor, coach, foreman, meet turns and inbox delivery still reach the sessions they manage.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/chat TestSteerSystemSenders
+PASS TestSteerSystemSenders
+```
+exit: 0
+
+### A-100
+The console steers as the signed-in person only. A foreign Origin, a rebinding Host and a phone without the scope are refused.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestDashboardSteerIsThePerson
+PASS TestDashboardSteerIsThePerson
+```
+exit: 0
+
+### A-101
+An agent leases only a role below its own. A worker leases nobody: refuse it, start nothing and tell it to ask its manager. A manager cannot lease another manager outside the sprint handoff.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/agentpool TestLeaseRoleBelowCaller
+PASS TestLeaseRoleBelowCaller
+```
+exit: 0
+
+### A-102
+Refuse a steer from a caller whose identity cannot be proven, with each environment marker missing, changed or copied. Never take it for the person.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/chat TestSteerUnprovenCallerRefused
+PASS TestSteerUnprovenCallerRefused
+```
+exit: 0
+
+### A-103
+A caller that sets the name, flag or variable of a system sender gets no more than its own role allows.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/chat TestSteerSystemSenderNotClaimable
+PASS TestSteerSystemSenderNotClaimable
+```
+exit: 0
+
+### A-104
+A lease ends when its holder exits or its time limit passes. An old token neither steers nor releases anything.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/agentpool TestLeaseEndsWithHolder
+PASS TestLeaseEndsWithHolder
+```
+exit: 0
+
+### A-105
+Record every accepted and refused steer with sender, target, role or lease and time, and without the text.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/chat TestSteerRecorded
+PASS TestSteerRecorded
+```
+exit: 0
+
+### A-106
+The lease token appears in no argument list, log, error, record or room post.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/chat TestSteerLeaseTokenHidden
+PASS TestSteerLeaseTokenHidden
+```
+exit: 0
+
+### A-107
+A steer that fails half way exits non-zero and says which part reached the terminal.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/chat TestSteerPartialDelivery
+PASS TestSteerPartialDelivery
+```
+exit: 0
+
+### A-108
+`sprint handoff --to member:NAME` leases that member as manager. A missing reviewer, an unknown or not enabled member, and --vendor are refused before any session starts.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/weave TestSprintPoolHandoffToMember
+PASS TestSprintPoolHandoffToMember
+```
+exit: 0
+
+### A-109
+Every function that writes to a terminal without the check is on one list with its reason. A new one, or a program that dials a control socket itself, fails this test.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/chat TestTerminalWriters
+PASS TestTerminalWriters
+```
+exit: 0
+
+### A-110
+A program in which the check is not installed steers nothing.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/chat TestControlSocketFailsClosed
+PASS TestControlSocketFailsClosed
+```
+exit: 0
+
+### A-111
+A refused `weave say` is not saved for the run to read when it resumes.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/weave TestSayRefusedSavesNothing
+PASS TestSayRefusedSavesNothing
+```
+exit: 0
+
+### A-112
+`team show`, plain and --json, lists each enabled or seated member with its agent, state, session, seats and sprint, and never a lease token. A pool that cannot be read is said, not shown as an empty team.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/team TestShowMembers
+PASS TestShowMembers
 ```
 exit: 0

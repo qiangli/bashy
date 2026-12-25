@@ -240,7 +240,7 @@ func briefTriage(ctx context.Context, seat string, q []triageItem) ([]triageResu
 		return nil, err
 	}
 	msg := triageBriefText(dir)
-	if _, err := chat.Steer(seat, "steward", msg); err != nil {
+	if _, err := chat.SteerSystem(seat, "steward", msg); err != nil {
 		return nil, err
 	}
 	tick := time.NewTicker(time.Second)
