@@ -1314,3 +1314,11 @@ $ session gotest ./internal/agentos TestStewardWindowOpenRefusesAgentSession
 PASS TestStewardWindowOpenRefusesAgentSession
 ```
 exit: 0
+
+### A-137
+A member keeps its name while its session or a temporary clone runs.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/fleet TestNicknameStableWhileSessionsRun
+PASS TestNicknameStableWhileSessionsRun
+```
+exit: 0
