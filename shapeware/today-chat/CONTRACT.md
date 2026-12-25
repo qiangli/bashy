@@ -240,3 +240,27 @@ $ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayFeedDedupsNeeds
 PASS TestTodayFeedDedupsNeedsAndCommands
 ```
 exit: 0
+
+### A-21
+Only the owner's own sign-in chooses the assistant, from the members of the team. A paired device is refused, also one that may write in the chat.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayChatRealHandlerSecurity
+PASS TestTodayChatRealHandlerSecurity
+```
+exit: 0
+
+### A-22
+A message sent while the assistant still answers the one before it waits for its turn, and is then asked with that answer in view.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/meet TestAssistantChatWaitingMessageSeesTheAnswerBefore
+PASS TestAssistantChatWaitingMessageSeesTheAnswerBefore
+```
+exit: 0
+
+### A-23
+The sign-in link of the chat brings the person back to Today, signed in. Sign-in returns to no address outside its fixed list.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayChatLoginReturnsToToday
+PASS TestTodayChatLoginReturnsToToday
+```
+exit: 0
