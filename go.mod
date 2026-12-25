@@ -464,7 +464,7 @@ require (
 	github.com/qiangli/bash/cmd v0.0.0-20261224190147-709d021bab7f // indirect
 	github.com/qiangli/bonsai v0.0.0-20261123172747-32d78887eb27 // indirect
 	github.com/qiangli/gfy v0.0.0-20261121101804-aab4f6fad5be // indirect
-	github.com/qiangli/outpost v0.14.38-0.20261225103651-8217fce518c8 // indirect
+	github.com/qiangli/outpost v0.14.38-0.20261225222813-2f48271823de // indirect
 	github.com/qiangli/yamux v0.2.1-0.20261121101804-2fc3d8a5d2f2 // indirect
 	github.com/qiangli/yoke/pkg/llmgw v0.0.0-20261225222632-fbec22b6074d // indirect
 	github.com/qiangli/yoke/pkg/oci v0.0.0-20261225222632-fbec22b6074d // indirect

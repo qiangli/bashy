@@ -1083,8 +1083,8 @@ github.com/qiangli/gotreesitter v0.0.0-20261121101804-5522e72a297d h1:J+o7c0QM7x
 github.com/qiangli/gotreesitter v0.0.0-20261121101804-5522e72a297d/go.mod h1:lHua6RLf+ZxT1WN6UqODeefMxRPCeaVlzPXjSrZJM74=
 github.com/qiangli/ollama v0.0.0-20261016181410-b0d0bbba93ab h1:OHRJGrZUjF6p04I8boHvTL3eqLHkcfYm5XFOfVs4DcE=
 github.com/qiangli/ollama v0.0.0-20261016181410-b0d0bbba93ab/go.mod h1:I2nRWPzJSo6Di2rMFEbnKuWFzlQsc8M/GhlYJ8f/PZU=
-github.com/qiangli/outpost v0.14.38-0.20261225103651-8217fce518c8 h1:y0wAmhLkwBHKEkpzJF1ZoX0qRRkhCDy5CYf9Zr708XE=
-github.com/qiangli/outpost v0.14.38-0.20261225103651-8217fce518c8/go.mod h1:+eHi5+fyrxeoiOpE+mui/Rn11I532HOCwFY57qDFA5A=
+github.com/qiangli/outpost v0.14.38-0.20261225222813-2f48271823de h1:5PfplytxgBS/EcnhCmRqb8+5oH/eaGbvf7l/VhF64TA=
+github.com/qiangli/outpost v0.14.38-0.20261225222813-2f48271823de/go.mod h1:bBA7r+gHXiLeBxN6YwD0lRKfgBAyYtQ9T+HXF6yrmvo=
 github.com/qiangli/podman/v6 v6.0.0-20261013004941-fa029d9c82fb h1:sZ0O1FtouYq/ieqiPwCA5s2SQrsTCYTHxJN0PMR7RTw=
 github.com/qiangli/podman/v6 v6.0.0-20261013004941-fa029d9c82fb/go.mod h1:G9TZ3lljDx9Cy/MDxevTV4W+VmBelEAF+SJIHLc+zrQ=
 github.com/qiangli/readline v0.1.4-0.20261121101804-6ed12265d8dd h1:Wglq9xjlWIA4awX2VEzAQ7SThH9ahm9hgE+R1duffl0=
