@@ -1348,7 +1348,7 @@ PASS TestShowMembersTaskAndSince
 exit: 0
 
 ### A-141
-The Team page API (`/api/team`, add, stop, remove) admits only the host's signed-in owner with exact Origin and Host; relayed requests are refused; a paired phone neither reads nor writes by default.
+The Team page API (`/api/team`, add, stop, remove) admits only the host's signed-in owner with exact Origin and Host; relayed requests are refused; a paired phone neither reads nor writes, also one that may use the chat.
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/webconsole TestTeamPageAuthAndScope
 PASS TestTeamPageAuthAndScope
@@ -1392,5 +1392,21 @@ Browser. On `/team/`, a person sees a working member, stops it, adds one, and re
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/webconsole TestTeamPageEndToEnd
 PASS TestTeamPageEndToEnd
+```
+exit: 0
+
+### A-147
+The Team page opens the pool as the command does: Add and Remove change its settings, and only members it can run are offered, no temporary copy.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTeamPageOpensTheRealPool
+PASS TestTeamPageOpensTheRealPool
+```
+exit: 0
+
+### A-148
+A stop that fails says that it failed, never that the member is not working.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTeamPageStopFailureIsNotHidden
+PASS TestTeamPageStopFailureIsNotHidden
 ```
 exit: 0
