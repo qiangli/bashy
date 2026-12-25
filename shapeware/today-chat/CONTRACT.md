@@ -368,3 +368,51 @@ $ session gotest github.com/qiangli/yoke/pkg/meet TestTodayNewSprint
 PASS TestTodayNewSprint
 ```
 exit: 0
+
+### A-37
+Only a proven person posts as owner. Record an agent under its own session.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/meet TestTodaySender
+PASS TestTodaySender
+```
+exit: 0
+
+### A-38
+Require an existing server-listed project when launching a session.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayStartSession
+PASS TestTodayStartSession
+```
+exit: 0
+
+### A-39
+Start the successor from Today. Transfer active and backlog supervision, confirm and create another sprint from chat. Route new submissions to the successor.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodaySuccession
+PASS TestTodaySuccession
+```
+exit: 0
+
+### A-40
+Advertise retained mail when a holder takes the seat and deliver it on resume.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/meet TestTodayInboxResume
+PASS TestTodayInboxResume
+```
+exit: 0
+
+### A-41
+Answer progress from story counts and the latest note. A stand-in can read the board.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/meet TestTodayBoardReader
+PASS TestTodayBoardReader
+```
+exit: 0
+
+### A-42
+Show a safe cause and next step for a failed assistant turn.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayFailure
+PASS TestTodayFailure
+```
+exit: 0
