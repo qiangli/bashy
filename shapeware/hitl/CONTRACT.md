@@ -41,6 +41,7 @@ Behavioural specification for the `hitl` surface: how an agent puts a typed "nee
 - **On behalf.** A delegate's answer is recorded as made by the delegate on the human's behalf (`decision.by`, `decision.on_behalf_of`, `decision.via` `delegate`) and listed by `approve list --all --on-behalf` (A-19, A-20).
 - **Human only.** Only the human designates, revokes (A-13) or overrides (A-21). An override replaces the standing decision and keeps the one it replaced in `prior_decisions` (A-22, A-28). Revoking takes effect at once: what was delegated escalates to the human and the former delegate is refused (A-31, A-33).
 - **The human is alerted.** Every undecided request in state `open`, `overdue` or `escalated` is listed on the sprint board web UI as Needs you, with its options and recommendation (A-36) and, for its sprint, on `bashy sprint show` (A-39). A delegated request is not.
+- **A report is silent.** A report is a request that needs no decision from a person — a triage routing request, or the automatic error intake's notice (its tier set) — with no options, no declared fields and no risk tag. A report is never listed, counted or announced to anyone: not the owner, not the steward, not a delegate (A-70, A-71). It never climbs the chain to the owner (A-72), it reaps itself after seven days so the queue does not fill (A-73), and it is left out of the default `bashy approve list`, shown only with `--reports` (A-74). It is found in the feedback/todo list and triaged from there. A request that has an option, a field or a risk tag, or whose kind asks a question, is not a report: it reaches the owner as before (A-75). When it is unsure whether a request has something to decide, it reaches the owner.
 - **Told with one box; planned in a session.** The board's overview tells the human with one summary, not a list: how many items wait, the worst severity (`red`, `amber`, `grey`, or `none`) and one short line (A-40). The same record comes from `bashy sprint agenda` (A-43). The list of requests, with its options and answer buttons, is shown in the planning panel the box opens, beside the backlog and a conversation with the host's steward when one is live (A-41). The existing answer path is unchanged there (A-36, A-37, A-38). A message in that conversation never decides a request: only an answer does (A-42).
 - **The requester resumes.** `approve wait` returns the decision as soon as one stands (A-27), and the requester agent is notified of the answer (A-35). The requester is recorded by a name the answer can reach: an agent session that only its tool names (an attended vendor session, or one the front door could not attribute) is recorded by its registered session name, the one `bashy chat sessions` lists for it; a stamped agent or pool seat keeps its own name (A-44, A-45, A-46). Every answer writes on the request what was delivered to the requester, and `approve show` prints it: when the inbox notice cannot be delivered, the cause and the command that reaches the requester are recorded and the answer still succeeds (A-47, A-48). A request answered by its own requester delivers nothing (A-49).
 - **The requester's session continues.** When the requester has a live steerable session, the answer puts ONE line into it, built by bashy from fixed words: `bashy approve: request ID answered VERDICT[, option OPTION]; details: bashy approve show ID`. `ID` is the full request id, `VERDICT` is `allow` or `deny`, and `OPTION` is the chosen option id only when it is a plain token (letters, digits, `.`, `_`, `-`, at most 32). No title, prompt, option label, reason or answerer's text ever enters the line (A-50, A-51). A session that is not steerable keeps the inbox notice only (A-52). A session showing a trust, sign-in or approval prompt is not steered, the refusal of `chat steer` (A-53). A deny is delivered as an allow is (A-54). The steer, or why none was made, is recorded on the request.
@@ -530,8 +531,8 @@ exit: 0
 ### A-58
 The seated assistant answers an untagged request on the person's words; the decision records the assistant, the person and the words, and the person still overrides it.
 ```console
-$ session gotest github.com/qiangli/yoke/pkg/ask TestInstructedAgentAnswersTriageNeed
-PASS TestInstructedAgentAnswersTriageNeed
+$ session gotest github.com/qiangli/yoke/pkg/ask TestInstructedAgentAnswersUntaggedNeed
+PASS TestInstructedAgentAnswersUntaggedNeed
 ```
 exit: 0
 
@@ -620,5 +621,53 @@ From another host, a person known by email answers only as that whole email, for
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/ask TestApplyRemoteNeedPersonByEmail
 PASS TestApplyRemoteNeedPersonByEmail
+```
+exit: 0
+
+### A-70
+A report is never put to a person, whatever its text reads like; a report that carries a risk tag reaches the owner.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/ask TestReportIsSilentNotPutToAPerson
+PASS TestReportIsSilentNotPutToAPerson
+```
+exit: 0
+
+### A-71
+A report announces to no one — not the owner, the steward or a delegate; a real decision to the same seat still does.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/ask TestReportDoesNotNotifyAnyone
+PASS TestReportDoesNotNotifyAnyone
+```
+exit: 0
+
+### A-72
+A report never climbs the chain to the owner: with the seat empty it stays a silent item, decided by no one.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/ask TestReportDoesNotClimbToOwner
+PASS TestReportDoesNotClimbToOwner
+```
+exit: 0
+
+### A-73
+A report reaps itself after seven days; a real question keeps the longer need lifetime.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/ask TestReportUsesShortTTL
+PASS TestReportUsesShortTTL
+```
+exit: 0
+
+### A-74
+A report is left out of the default `approve list` and shown only with `--reports`; a decision is always listed.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/ask TestListHidesReportsByDefault
+PASS TestListHidesReportsByDefault
+```
+exit: 0
+
+### A-75
+A real question still reaches the owner: a decision, an approval, an info an agent asks the person, and a risk-tagged report.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/ask TestRealQuestionReachesOwner
+PASS TestRealQuestionReachesOwner
 ```
 exit: 0
