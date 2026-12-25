@@ -37,6 +37,7 @@
     - A-05 admits the console's own origin on HTTP and upgrade and refuses a foreign origin, another loopback port, a null origin or a missing upgrade origin before starting a session.
     - A-06 refuses a Host the console does not serve, even when Origin matches that Host.
     - A-07 ignores any address, token or agent in the query string or fragment.
+    - A-25 opens the chat for a Windows owner name, a name with spaces and any alphabet.
     - A-23 brings the person back to Today after sign-in.
     - A-21 lets only the owner's own sign-in choose the assistant and refuses a paired device.
     - A-08 denies chat read and write to a default paired phone, keeps a read grant from writing and refuses a relayed request even with both.

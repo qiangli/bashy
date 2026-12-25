@@ -272,3 +272,11 @@ $ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayRegisteredGetsF
 PASS TestTodayRegisteredGetsFrameAndChat
 ```
 exit: 0
+
+### A-25
+The chat works for every owner name: `PC\name` as Windows gives it, names with spaces and letters of any language. The PC's name in front makes no second chat.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/meet TestAssistantChatOwnerNames
+PASS TestAssistantChatOwnerNames
+```
+exit: 0
