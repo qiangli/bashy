@@ -552,3 +552,11 @@ $ session gotest github.com/qiangli/yoke/pkg/weave TestHostedTodayAttachment
 PASS TestHostedTodayAttachment
 ```
 exit: 0
+
+### A-60
+A session started from Today inherits the checkout and cache and can run the transfer command in the selected project.
+```console
+$ session gotest ./tests/todayfront TestTodaySessionAdapters
+PASS TestTodaySessionAdapters
+```
+exit: 0
