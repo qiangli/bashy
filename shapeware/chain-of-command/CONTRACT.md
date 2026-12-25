@@ -1252,7 +1252,7 @@ PASS TestStewardDoorGoodPath
 exit: 0
 
 ### A-129
-The secret is in no address, argument list, log, error or page. Its file is readable by the owner alone and is removed when the server stops.
+The secret is in no address, argument list, log, error or page. Its file is readable by the owner alone; a server that ends by its command removes it, and the next start replaces it.
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/meet TestStewardDoorSecretStaysHidden
 PASS TestStewardDoorSecretStaysHidden
