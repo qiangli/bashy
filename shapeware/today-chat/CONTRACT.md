@@ -113,10 +113,10 @@ PASS TestTodayBridgeCopyNeedsClick
 exit: 0
 
 ### A-05
-HTTP and upgrade alike: the console's own origin passes. A foreign origin, another loopback port, a null origin and a missing origin on an upgrade are refused before a session starts.
+HTTP only (Today chat has no WebSocket upgrade route in this version): the console's own origin passes. A foreign origin, another loopback port and a null origin are refused before a session starts.
 ```console
-$ session gotest github.com/qiangli/yoke/pkg/webconsole TestChatOriginExact
-PASS TestChatOriginExact
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayChatRealHandlerSecurity
+PASS TestTodayChatRealHandlerSecurity
 ```
 exit: 0
 
@@ -187,8 +187,8 @@ exit: 0
 ### A-14
 Keep working: the Steward window sends, follows and shows history as before.
 ```console
-$ session gotest github.com/qiangli/yoke/pkg/meet TestStewardWindowUnchanged
-PASS TestStewardWindowUnchanged
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestStewardWindowSignInOpensTheDoor
+PASS TestStewardWindowSignInOpensTheDoor
 ```
 exit: 0
 
