@@ -45,7 +45,7 @@ Every option: `bashy sprint drive help`.
 3. **5-minute progress check**: waits with `bashy sprint await` up to
    `--check-after` (default `5m`) and checks that the story is claimed and at
    least one file changed in the workspace. Otherwise walks the stall ladder:
-   `nudge` (`weave say` + `mb send`) -> `step in` (inspect run health/logs) ->
+   `nudge` (`weave say`, or a comment, + `mb send`) -> `step in` (inspect run health/logs) ->
    `replace` (`weave abandon --disposition superseded` + `sprint yield` +
    `sprint assign --exclude-agent`).
 4. **Test and cross-vendor review on submit**: computes touched packages from
@@ -64,7 +64,7 @@ Every option: `bashy sprint drive help`.
      consumer pins (`bashy mod sync`), and pushes.
    - **Changes requested** (or red touched-package tests): `bashy sprint reject`
      with the reviewer, verdict, and run in the reason, sends back **once** to
-     the same worker on its preserved workspace (`weave say` +
+     the same worker on its preserved workspace (`weave say` or a comment, +
      `weave start --resume`), and on a second rejection replaces with a
      **different** worker. The review entry body carries only Run/Reviewer/
      Verdict, so there are no reviewer findings to quote.
@@ -718,6 +718,13 @@ workspace_has_changed_file() {
         fi
     fi
     return 1
+}
+
+# tell_worker types a line into a run. A driver that cannot prove its session
+# (a detached or service run) may not type into a terminal; its line is then
+# kept as a comment, which the worker reads when it resumes.
+tell_worker() {
+    (cd "$1" && { "$BIN" weave say "$2" "$3" 2>/dev/null || "$BIN" weave comment "$2" --kind review -m "$3"; }) >/dev/null
 }
 
 story_is_claimed() {
@@ -1505,7 +1512,7 @@ $_sr"
                     else
                         if [ "$ladder_rung" -eq 0 ]; then
                             ladder_rung=1
-                            (cd "$story_repo" && "$BIN" weave say "$run_id" "Nudge: verify claim on story $story_id and edit the target files, or report the blocker.") >/dev/null 2>&1 || true
+                            tell_worker "$story_repo" "$run_id" "Nudge: verify claim on story $story_id and edit the target files, or report the blocker." || true
                             [ -z "$worker_agent" ] || "$BIN" mb send "$worker_agent" "Nudge on sprint #$sprint_num story $short_id (${repo_name}#${run_id}): claim the story and make your first file change." >/dev/null 2>&1 || true
                             "$BIN" sprint comment "$sprint_num" "stall-ladder nudge ${repo_name}#${run_id} ($worker_agent) story $short_id: missing claim or changed file" >/dev/null
                             next_check_ms=$(( $(now_ms) + LADDER_STEP_MS ))
@@ -1519,7 +1526,7 @@ $_sr"
                                 ltail=$(tail -n 30 "$log_path" 2>/dev/null || true)
                                 check_log_for_escalation "$sprint_num" "$ltail"
                             fi
-                            (cd "$story_repo" && "$BIN" weave say "$run_id" "Step-in: no file changed yet ($health_reason); apply the templated decisions and edit the target file now.") >/dev/null 2>&1 || true
+                            tell_worker "$story_repo" "$run_id" "Step-in: no file changed yet ($health_reason); apply the templated decisions and edit the target file now." || true
                             "$BIN" sprint comment "$sprint_num" "stall-ladder step-in ${repo_name}#${run_id} ($worker_agent) story $short_id: $health_reason" >/dev/null
                             next_check_ms=$(( $(now_ms) + LADDER_STEP_MS ))
                             continue
@@ -1800,7 +1807,7 @@ $_sr"
                 if [ "$rework_count" -eq 0 ]; then
                     # First changes-requested: send back ONCE to the same worker on its workspace and branch.
                     rework_count=1
-                    (cd "$story_repo" && "$BIN" weave say "$run_id" "Changes requested: $reject_reason. Fix the findings on this branch, commit with Sprint: #$sprint_num / Story: #$story_seq / Story-ID: $story_id trailers, and exit 0.") >/dev/null
+                    tell_worker "$story_repo" "$run_id" "Changes requested: $reject_reason. Fix the findings on this branch, commit with Sprint: #$sprint_num / Story: #$story_seq / Story-ID: $story_id trailers, and exit 0."
                     local resume_log="$TMP_WORK/resume-${story_id}-${run_id}.log"
                     : > "$resume_log"
                     (
