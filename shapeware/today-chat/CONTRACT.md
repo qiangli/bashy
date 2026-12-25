@@ -155,7 +155,7 @@ exit: 0
 ### A-10
 `bashy today --json` and the hosted copy contain no chat text.
 ```console
-$ session gotest examples/today TestRecordCarriesNoChat
+$ session gotest ./examples/today TestRecordCarriesNoChat
 PASS TestRecordCarriesNoChat
 ```
 exit: 0
