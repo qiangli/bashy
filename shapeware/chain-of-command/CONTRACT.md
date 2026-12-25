@@ -1482,3 +1482,11 @@ $ session gotest github.com/qiangli/yoke/pkg/weave TestTodayTransfer
 PASS TestTodayTransfer
 ```
 exit: 0
+
+### A-158
+With adapter sources present and an empty cache, the installed command exposes reviewer-session and transfer and the chat and sprint helpers use the same seat rules as the main binary.
+```console
+$ session gotest ./tests/todayfront TestTodayAdapterCommands
+PASS TestTodayAdapterCommands
+```
+exit: 0
