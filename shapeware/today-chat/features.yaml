@@ -1,0 +1,57 @@
+# today-chat feature list (shapeware v0.1). IDs are stable across versions.
+# effort is relative size in Fibonacci points (1, 2, 3, 5, 8, 13 = split it).
+- id: feed-frame
+  effort: 5
+  status: planned
+  critical: true
+  intent: Run the shaped feed in an opaque-origin sandboxed frame with no network, no top navigation and no popups without a click.
+  acceptance:
+    - A-01 keeps a hostile feed from reading the parent page, cookies, storage and chat text, and strips the session from its requests to every console endpoint.
+    - A-02 blocks top-page navigation, form submission to the console and opening a window without a click.
+    - A-15 blocks external loads, fetches, sockets and beacons from the feed, and opens a link only on a click.
+- id: feed-bridge
+  effort: 5
+  status: planned
+  critical: true
+  intent: Serve the feed through one fixed read-only message bridge, answer legacy shaped-page reads and configured group defaults, and never leave a blank frame.
+  acceptance:
+    - A-03 serves the listed bridge calls and refuses an unlisted call, a chat call, an approval or a message from another window before any endpoint.
+    - A-04 writes the clipboard only in answer to a click.
+    - A-17 answers a shaped page that fetches the two data files and the page list unchanged, and replaces one needing another fetch with the shipped feed and update command instead of a blank frame.
+    - A-18 returns the configured defaults-from group view overlaid by personal view.json, and refuses any other group name.
+- id: core-needs
+  effort: 3
+  status: planned
+  critical: true
+  intent: Keep Needs you buttons on the core page outside the feed frame and omit those items and conflicting caught-up state from feed data.
+  acceptance:
+    - A-19 draws Needs you items on the core page with real buttons that answer once over the owner-checked endpoint, out of reach of the feed.
+    - A-20 omits needs_you and item command answers from today.read and clears caught_up while an open need exists.
+- id: chat-access
+  effort: 5
+  status: planned
+  critical: true
+  intent: Guard every chat HTTP and WebSocket endpoint by local owner session, exact console origin, served Host, fixed connection target and explicit paired-device scopes.
+  acceptance:
+    - A-05 admits the console's own origin on HTTP and upgrade and refuses a foreign origin, another loopback port, a null origin or a missing upgrade origin before starting a session.
+    - A-06 refuses a Host the console does not serve, even when Origin matches that Host.
+    - A-07 ignores any address, token or agent in the query string or fragment.
+    - A-08 denies chat read and write to a default paired phone, keeps a read grant from writing and refuses a relayed request even with both.
+- id: chat-boundaries
+  effort: 3
+  status: planned
+  critical: true
+  intent: Treat chat as mail that never answers an approval, stays out of dhnt.today/v1 and hosted copies, and renders message text inertly.
+  acceptance:
+    - A-09 leaves a pending decision open when a chat message reads like an approval.
+    - A-10 keeps chat text out of bashy today --json and the hosted copy.
+    - A-16 renders a message carrying a script tag, event attribute, image address or script link as text without running or loading anything.
+- id: assistant-chat
+  effort: 5
+  status: planned
+  intent: Run the assistant once per message on seat-owned history that survives tool or model changes, with --json commands and the Steward window unchanged.
+  acceptance:
+    - A-11 runs the assistant once per message in order, carrying prior context to the next run and leaving no process after the last answer.
+    - A-12 preserves seat history across a tool or model change and routes the next message to the new session.
+    - A-13 provides send, read, follow, start and stop on the command line with --json and names the next command on error.
+    - A-14 keeps the Steward window sending, following and showing history as before.

@@ -1,6 +1,6 @@
 ---
 name: today-chat
-description: Lifecycle and gate targets for the today-chat surface. Use to resolve, build, test, check or certify the today-chat surface.
+description: Lifecycle and gate targets for the today-chat surface. Use to resolve, build, test, install, run, check or certify the today-chat surface.
 type: dag
 default: test
 ---
@@ -52,6 +52,29 @@ Band: none
 
 ```bash
 sh ./judge.sh test "$(pwd -P)/.shapeware/bin"
+```
+
+### install
+Stage the checked contract beside the local test launcher.
+Effects: read, write
+Band: none
+
+```bash
+set -eu
+test -x .shapeware/bin/session
+cp CONTRACT.md .shapeware/bin/CONTRACT.md
+```
+
+### run
+Run one session command with `ARGS`, split with shell quoting and never evaluated. Example: `ARGS='gotest ./examples/today TestRecordCarriesNoChat'`.
+Effects: read, write, exec, net
+Band: unmeasured
+
+```bash
+set -eu
+: "${ARGS:?set ARGS, for example ARGS='gotest ./examples/today TestRecordCarriesNoChat'}"
+export GOFLAGS="${GOFLAGS:--tags=verifydom}"
+printf '%s' "$ARGS" | xargs "$(pwd -P)/.shapeware/bin/session"
 ```
 
 ### check
