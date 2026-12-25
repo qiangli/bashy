@@ -190,7 +190,7 @@ func gatewayChatFixtureCLI() int {
 
 func seedGatewayChatTranscript(t *testing.T) {
 	t.Helper()
-	cache, _, _, err := book.Connection("", "")
+	cache, err := book.Open("", "")
 	if err != nil {
 		t.Fatal(err)
 	}

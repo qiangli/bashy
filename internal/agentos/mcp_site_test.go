@@ -349,7 +349,7 @@ func TestSiteRequestStoresOneQuotedMessageFromServingSeat(t *testing.T) {
 
 func TestSiteRequestResolvesAdminsFromEditScopeAndCurrentCircle(t *testing.T) {
 	t.Setenv("BASHY_HOME", t.TempDir())
-	cache, _, _, err := book.Connection("", "")
+	cache, err := book.Open("", "")
 	if err != nil {
 		t.Fatal(err)
 	}
