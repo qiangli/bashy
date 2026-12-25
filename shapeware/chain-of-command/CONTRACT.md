@@ -1330,3 +1330,67 @@ $ session gotest github.com/qiangli/yoke/pkg/agentlaunch TestPrincipalEnvDropsLa
 PASS TestPrincipalEnvDropsLaunchersMarks
 ```
 exit: 0
+
+### A-139
+`fleet pool unbind MEMBER` takes name, nick or id like `bind`; it is refused while that member is working and names the release that ends it.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/agentpool TestPoolUnbind
+PASS TestPoolUnbind
+```
+exit: 0
+
+### A-140
+`fleet pool lease --task TEXT` keeps one short line with the session; `team show` and its `--json` give it as `task` and since when as `since`.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/team TestShowMembersTaskAndSince
+PASS TestShowMembersTaskAndSince
+```
+exit: 0
+
+### A-141
+The Team page API (`/api/team`, add, stop, remove) admits only the host's signed-in owner with exact Origin and Host; relayed requests are refused; a paired phone neither reads nor writes by default.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTeamPageAuthAndScope
+PASS TestTeamPageAuthAndScope
+```
+exit: 0
+
+### A-142
+`/api/team` add accepts only known enabled-eligible members; no session token or lease token appears in any `/api/team` answer.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTeamPageKnownMemberAndNoTokens
+PASS TestTeamPageKnownMemberAndNoTokens
+```
+exit: 0
+
+### A-143
+Stop on the Team page ends the session of any working member (including one leased by an agent) through the pool's own `Release` so the record is right.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTeamPageStopReleasesSession
+PASS TestTeamPageStopReleasesSession
+```
+exit: 0
+
+### A-144
+Browser. Any text from an agent drawn on `/team/` (task, name) is rendered as text, never as HTML.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTeamPageInertText
+PASS TestTeamPageInertText
+```
+exit: 0
+
+### A-145
+Console sign-in `loginReturn` accepts `/team/` on its fixed list, just like `/today/` and `/sprint/#needs`.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestLoginReturnAllowsTeam
+PASS TestLoginReturnAllowsTeam
+```
+exit: 0
+
+### A-146
+Browser. On `/team/`, a person sees a working member, stops it, adds one, and removes one, with plain confirmation questions in between and no technical jargon.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTeamPageEndToEnd
+PASS TestTeamPageEndToEnd
+```
+exit: 0
