@@ -21,7 +21,7 @@ case "$*" in
   'approve rules path '*) echo none ;;
   'approve rules init '*) echo "rules: wrote starter" ;;
   'approve rules show '*) echo '{"path":"x","triage":{"bug":"p1","feature":"p2","park":[{"tier":"visitor","kind":"feature"}]}}' ;;
-  'approve list --json') cat "$FIXTURE/list.json" ;;
+  'approve list --reports --json') cat "$FIXTURE/list.json" ;;
   'todo --app shop show '*) cat "$FIXTURE/todo-$5.json" ;;
   'approve rules check '*)
     case "$*" in

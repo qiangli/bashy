@@ -417,7 +417,7 @@ func TestShapingMVPE2E(t *testing.T) {
 		if err != nil || len(items) != 1 || items[0].ID != id || issue.Seen(store, items[0]) != 2 {
 			t.Fatalf("feedback items: %+v (%v)", items, err)
 		}
-		cards := todayAcceptanceJSON[struct{ Approvals []struct{ Need *ask.Need } }](t, run(t, "approve", "list", "--json"))
+		cards := todayAcceptanceJSON[struct{ Approvals []struct{ Need *ask.Need } }](t, run(t, "approve", "list", "--reports", "--json"))
 		for _, card := range cards.Approvals {
 			if n := card.Need; n != nil && n.Kind == ask.NeedTriage && n.App == "today" && slices.Contains(n.Refs, "todo:"+id) {
 				return

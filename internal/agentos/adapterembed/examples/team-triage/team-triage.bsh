@@ -23,7 +23,7 @@ holder: one role files (via `bashy triage --from feedback:APP`, which runs
 the `run` step below) and decides.
 
 `run APP` reads the pending `triage` requests for APP (`bashy approve list
---json`) and the todo each one references from the app's own issue list
+--reports --json`) and the todo each one references from the app's own issue list
 (`bashy todo --app APP show`). It asks the
 owner's rules for a verdict (`bashy approve rules check`, the same check
 used at approval time). Then it acts:
@@ -99,7 +99,7 @@ run|status)
     bugp=$(printf '%s' "$policy" | jqr '.triage.bug // "p1"')
     featurep=$(printf '%s' "$policy" | jqr '.triage.feature // "p2"')
     parks=$(printf '%s' "$policy" | jqr '(.triage.park // [])[] | "\(.tier):\(.kind)"')
-    list=$("$BIN" approve list --json) || fail "approve list failed. Check its diagnostic and retry this step."
+    list=$("$BIN" approve list --reports --json) || fail "approve list failed. Check its diagnostic and retry this step."
     items=$(printf '%s' "$list" | jqr --arg app "$app" '
         (.approvals // [])[]
         | select(.state == "pending" and (.need.kind // "") == "triage")
