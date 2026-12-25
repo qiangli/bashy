@@ -3,6 +3,8 @@
 package main
 
 import (
+	"bytes"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -11,6 +13,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/creack/pty/v2"
 )
 
 // TestFixtureParentExitKillsProcessGroup exercises the watcher through
@@ -74,9 +78,63 @@ func TestFixtureParentExitKillsProcessGroup(t *testing.T) {
 	}
 }
 
-func TestGuardedFixtureNormalRun(t *testing.T) {
+// runFixtureTerminalHelper runs one fixture in a child that has a terminal
+// of its own (see startFixtureWithOwnTerminal) and reports the result the
+// ordinary way: the helper IS this test binary, so a failed fixture fails
+// the helper's run of the test. The parent run does its own sh lookup, so
+// a missing sh shows up as the skip it always was.
+func runFixtureTerminalHelper(t *testing.T, f fixture) {
+	dir := os.Getenv("BASH53_FIXTURE_OWN_TTY_DIR")
+	if dir == "" {
+		return
+	}
 	sh, err := exec.LookPath("sh")
 	if err != nil {
+		return
+	}
+	status, _, err := runFixture(dir, dir, sh, f, 5*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if status != "PASS" {
+		t.Fatalf("status = %s", status)
+	}
+}
+
+// startFixtureWithOwnTerminal re-runs the named test as a helper in its own
+// session with a freshly allocated terminal. runFixture requires the
+// caller's group to own the controlling terminal (the sealed Bash gate runs
+// from one); a full run started from a script instead SHARES its terminal
+// with another foreground group — rc.60 failed exactly there — and a
+// headless run has none at all. A terminal of the helper's own makes the
+// fixture independent of which of the three the outer run has.
+func startFixtureWithOwnTerminal(t *testing.T, test string, dir string) {
+	t.Helper()
+	cmd := exec.Command(os.Args[0], "-test.run=^"+test+"$", "-test.v=false")
+	cmd.Env = append(os.Environ(), "BASH53_FIXTURE_OWN_TTY_DIR="+dir)
+	master, err := pty.Start(cmd)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer master.Close()
+	var out bytes.Buffer
+	go func() { _, _ = io.Copy(&out, master) }()
+	t.Cleanup(func() {
+		if cmd.Process != nil {
+			_ = cmd.Process.Kill()
+		}
+	})
+	if err := cmd.Wait(); err != nil {
+		t.Fatalf("fixture run with its own terminal failed: %v\n%s", err, out.String())
+	}
+}
+
+func TestGuardedFixtureNormalRun(t *testing.T) {
+	if os.Getenv("BASH53_FIXTURE_OWN_TTY_DIR") != "" {
+		runFixtureTerminalHelper(t, fixture{Name: "normal", Test: "normal.sh", Right: "normal.right"})
+		return
+	}
+	if _, err := exec.LookPath("sh"); err != nil {
 		t.Skip("no sh on this host")
 	}
 	dir := t.TempDir()
@@ -86,13 +144,7 @@ func TestGuardedFixtureNormalRun(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "normal.right"), []byte("guarded-normal\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	status, _, err := runFixture(dir, dir, sh, fixture{Name: "normal", Test: "normal.sh", Right: "normal.right"}, 5*time.Second)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if status != "PASS" {
-		t.Fatalf("status = %s", status)
-	}
+	startFixtureWithOwnTerminal(t, "TestGuardedFixtureNormalRun", dir)
 }
 
 // TestFixtureNormalExitKillsRemainingProcessGroup pins the normal-completion
@@ -100,8 +152,33 @@ func TestGuardedFixtureNormalRun(t *testing.T) {
 // background descendant can still remain in the inherited process group and
 // must be killed before runFixture returns.
 func TestFixtureNormalExitKillsRemainingProcessGroup(t *testing.T) {
-	sh, err := exec.LookPath("sh")
-	if err != nil {
+	if os.Getenv("BASH53_FIXTURE_OWN_TTY_DIR") != "" {
+		// Helper half: the fixture's leftover background child must be
+		// gone before runFixture's caller regains control.
+		dir := os.Getenv("BASH53_FIXTURE_OWN_TTY_DIR")
+		sh, err := exec.LookPath("sh")
+		if err != nil {
+			return // the parent run has already reported the skip
+		}
+		status, _, err := runFixture(dir, dir, sh, fixture{
+			Name:  "background",
+			Test:  "background.sh",
+			Right: "background.right",
+		}, 5*time.Second)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if status != "PASS" {
+			t.Fatalf("status = %s", status)
+		}
+		child := readFixturePID(t, filepath.Join(dir, "child.pid"), time.Second)
+		defer func() { _ = syscall.Kill(child, syscall.SIGKILL) }()
+		if !waitFixtureGone(child, 2*time.Second) {
+			t.Fatalf("background fixture process %d survived normal fixture completion", child)
+		}
+		return
+	}
+	if _, err := exec.LookPath("sh"); err != nil {
 		t.Skip("no sh on this host")
 	}
 	dir := t.TempDir()
@@ -112,22 +189,7 @@ func TestFixtureNormalExitKillsRemainingProcessGroup(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "background.right"), nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	status, _, err := runFixture(dir, dir, sh, fixture{
-		Name:  "background",
-		Test:  "background.sh",
-		Right: "background.right",
-	}, 5*time.Second)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if status != "PASS" {
-		t.Fatalf("status = %s", status)
-	}
-	child := readFixturePID(t, filepath.Join(dir, "child.pid"), time.Second)
-	defer func() { _ = syscall.Kill(child, syscall.SIGKILL) }()
-	if !waitFixtureGone(child, 2*time.Second) {
-		t.Fatalf("background fixture process %d survived normal fixture completion", child)
-	}
+	startFixtureWithOwnTerminal(t, "TestFixtureNormalExitKillsRemainingProcessGroup", dir)
 }
 
 func TestFixtureGuardExistsBeforeCommandStart(t *testing.T) {
