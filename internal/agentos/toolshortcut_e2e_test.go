@@ -26,7 +26,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/creack/pty/v2"
+	"github.com/creack/pty"
 )
 
 // writeToolShortcutFake writes a fake vendor CLI named tool into dir and

@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/creack/pty/v2"
+	"github.com/creack/pty"
 	"golang.org/x/sys/unix"
 )
 

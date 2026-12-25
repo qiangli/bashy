@@ -16,7 +16,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/creack/pty/v2"
+	"github.com/creack/pty"
 )
 
 // TestAgentTUINativeOverPTY is the A7 acceptance (Sprint #387): `bashy ycode`

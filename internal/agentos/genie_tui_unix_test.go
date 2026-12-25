@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/creack/pty/v2"
+	"github.com/creack/pty"
 )
 
 // Exercise the real no-config entry through the recipe and its journal. The
