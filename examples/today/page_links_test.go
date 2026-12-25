@@ -68,7 +68,7 @@ func TestPageLinksFollowServedPages(t *testing.T) {
 				}
 			}))
 			defer server.Close()
-			cmd := exec.Command(browser, "--headless=new", "--disable-gpu", "--no-first-run", "--user-data-dir="+t.TempDir(), "--virtual-time-budget=3000", "--dump-dom", server.URL+tc.mount)
+			cmd := exec.Command(browser, "--headless=new", "--disable-gpu", "--no-first-run", "--use-mock-keychain", "--password-store=basic", "--user-data-dir="+t.TempDir(), "--virtual-time-budget=3000", "--dump-dom", server.URL+tc.mount)
 			cmd.WaitDelay = time.Second
 			timer := time.AfterFunc(40*time.Second, func() { _ = cmd.Process.Kill() })
 			defer timer.Stop()
