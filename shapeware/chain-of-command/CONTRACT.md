@@ -905,7 +905,7 @@ PASS TestStoppedTurnRecovery
 exit: 0
 
 ### A-89
-Lease a member by canonical name, by nick in any case, or by id. The session records the member id. An ambiguous name is refused and lists the matches.
+Enable or lease a member by canonical name, by nick in any case, or by id. The session records the member id. An ambiguous name is refused and lists the matches.
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/agentpool TestLeaseMemberByName
 PASS TestLeaseMemberByName
@@ -1001,7 +1001,7 @@ PASS TestDashboardSteerIsThePerson
 exit: 0
 
 ### A-101
-An agent leases only a role below its own. A worker leases nobody: refuse it, start nothing and tell it to ask its manager. A manager cannot lease another manager outside the sprint handoff.
+An agent leases only a role below its own. A worker leases nobody: refuse it, start nothing and tell it to ask its manager. A manager whose seat has lapsed is refused too, and the error names the seat and the command that takes it again. A manager cannot lease another manager outside the sprint handoff.
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/agentpool TestLeaseRoleBelowCaller
 PASS TestLeaseRoleBelowCaller
