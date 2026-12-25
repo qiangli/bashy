@@ -39,6 +39,29 @@ func runtimeSource(data string) (string, error) {
 	return filepath.Join(filepath.Dir(shape), "table", "runtime"), nil
 }
 
+// tableUser owns the documents of a principal's private Grist. It is Grist's
+// own default, the user documents made before the header sign-in belong to.
+const tableUser = "you@example.com"
+
+// signIn names the user to Grist for a request the console vouches for. The
+// data directory is already the principal's own, so there is one user. Any
+// other request keeps what it brings itself, such as an API key.
+func signIn(r *http.Request, header string) {
+	r.Header.Del(header)
+	if r.Header.Get("X-Bashy-Principal") != "" && r.Header.Get("Authorization") == "" {
+		r.Header.Set(header, tableUser)
+	}
+}
+
+func findNode() string {
+	for _, node := range []string{"/usr/bin/node", "/usr/local/bin/node"} {
+		if _, err := os.Stat(node); err == nil {
+			return node
+		}
+	}
+	return "node"
+}
+
 func main() {
 	if len(os.Args) != 3 {
 		log.Fatal("usage: server ADDR DATA")
@@ -65,10 +88,8 @@ func main() {
 	if err := os.MkdirAll(filepath.Join(data, "docs"), 0700); err != nil {
 		log.Fatal(err)
 	}
-	node := "/usr/bin/node"
-	if _, err := os.Stat(node); err != nil {
-		node = "/usr/local/bin/node"
-	}
+	node := findNode()
+	header := "x-table-" + randomHex(16)
 	cmd := exec.Command(node, filepath.Join(source, "_build", "stubs", "app", "server", "server.js"))
 	cmd.Dir = source
 	cmd.Env = append(os.Environ(),
@@ -76,6 +97,15 @@ func main() {
 		"GRIST_IN_SERVICE=true", "GRIST_TELEMETRY_LEVEL=off",
 		"GRIST_ALLOW_AUTOMATIC_VERSION_CHECKING=false", "GRIST_SANDBOX_FLAVOR=unsandboxed",
 		"GRIST_SKIP_EXT_AUTOSETUP=1",
+		// Only this adapter signs anyone in: Grist takes the user from a header
+		// whose name is new at every start, ignores its own sessions and
+		// refuses everyone else.
+		"GRIST_LOGIN_SYSTEM_TYPE=forward-auth", "GRIST_FORWARD_AUTH_HEADER="+header,
+		"GRIST_IGNORE_SESSION=true", "GRIST_FORCE_LOGIN=true", "GRIST_ANON_PLAYGROUND=false",
+		"GRIST_DEFAULT_EMAIL="+tableUser,
+		// Live connections still read the session cookie: a new secret makes the
+		// cookies of earlier runs worthless.
+		"GRIST_SESSION_SECRET="+randomHex(32),
 		"TYPEORM_DATABASE="+filepath.Join(data, "landing.db"),
 		"GRIST_DATA_DIR="+filepath.Join(data, "docs"),
 		"NODE_PATH="+strings.Join([]string{filepath.Join(source, "_build"), filepath.Join(source, "_build", "stubs")}, ":"),
@@ -88,7 +118,11 @@ func main() {
 	upstream := &url.URL{Scheme: "http", Host: fmt.Sprintf("127.0.0.1:%d", port)}
 	proxy := httputil.NewSingleHostReverseProxy(upstream)
 	direct := proxy.Director
-	proxy.Director = func(r *http.Request) { direct(r); r.Header.Del("Accept-Encoding") }
+	proxy.Director = func(r *http.Request) {
+		direct(r)
+		r.Header.Del("Accept-Encoding")
+		signIn(r, header)
+	}
 	proxy.ModifyResponse = func(r *http.Response) error {
 		if !strings.Contains(r.Header.Get("Content-Type"), "text/html") {
 			return nil

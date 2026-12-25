@@ -31,6 +31,16 @@ development symlinks. The immutable built runtime remains separate from the
 managed source. The small Go adapter selects that runtime and a private data
 directory for each principal, and injects the revision's `view.css` into HTML.
 
+## Who is signed in
+
+The adapter signs the principal in to their own records server on every request
+the console sends; there is no sign-in page and no session cookie. A request
+that reaches the records server any other way needs a local API key. Documents
+made before this rule belong to the same user and stay readable.
+
+`TABLE_TEST_RUNTIME=RUNTIME go test ./shape-adapter` checks this against a built
+runtime; without the variable that one test is skipped.
+
 ## Shape a personal view
 
 Use the paired principal's full `device:` identity. The same lifecycle is
