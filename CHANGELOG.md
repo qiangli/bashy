@@ -31,6 +31,18 @@ frozen release candidate before the tag.
 
 ## [Unreleased]
 
+### Changed
+
+- Table: `table start` brings the adapter of an earlier install to this release;
+  records are kept and undo returns to the former version. An adapter changed on
+  the host is replaced only by `table update --replace`.
+- Site chat template: the site answers on this computer only, under its own names,
+  and takes writes and sockets from its own pages. This applies to installed
+  sites at their next `site start`. `site stop` and `site status` now find it.
+- `bashy app refresh-file` updates one shipped file of an installed app.
+- Table and the site chat template can be installed from a release, without a
+  source checkout.
+
 ## [1.0.0-rc.52] — 2026-12-12
 
 Notes: [docs/releases/v1.0.0-rc.52.md](docs/releases/v1.0.0-rc.52.md).

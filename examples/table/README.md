@@ -31,6 +31,11 @@ development symlinks. The immutable built runtime remains separate from the
 managed source. The small Go adapter selects that runtime and a private data
 directory for each principal, and injects the revision's `view.css` into HTML.
 
+`table start` also brings the adapter of an earlier install to this release and
+prints one line when it did. The records are not touched and undo keeps the
+former version. An adapter that was changed here is not replaced; `table start`
+stops and names the command: `bashy table update --replace`.
+
 ## Who is signed in
 
 The adapter signs the principal in to their own records server on every request

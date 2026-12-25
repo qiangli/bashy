@@ -17,6 +17,11 @@ site status my-site
 site stop my-site
 ```
 
+The site answers on this computer only, under its own names, and accepts writes
+and sockets from its own pages. `site start` writes that rule beside the source
+at every start, so a site installed earlier follows it too, and stops a site
+whose own start command does not load it.
+
 The registered shaped source declares executable checks. Use the ordinary
 `bashy shape wish`, `verify`, `preview`, `approve`, and `undo` lifecycle; web
 activation is scoped by the console to the requesting principal.

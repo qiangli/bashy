@@ -1216,7 +1216,7 @@ Go source also accepts --go-file, --go-test-file, --go-xtest-file,
 		// an unrelated GET /apps — same word, different namespace.
 		wireWebConsole()
 		cmd := webconsole.NewAppsCmd()
-		cmd.AddCommand(newAppRefreshBaseCmd())
+		cmd.AddCommand(newAppRefreshBaseCmd(), newAppRefreshFileCmd())
 		setCobraArgs(cmd, os.Args[2:])
 		if err := cmd.Execute(); err != nil {
 			fmt.Fprintln(os.Stderr, "bashy app:", err)

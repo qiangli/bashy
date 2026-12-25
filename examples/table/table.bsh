@@ -10,15 +10,22 @@ home=${BASHY_HOME:-$HOME/.bashy}
 state=$home/table
 source=$state/source
 runtime=$state/runtime
+adapter=shape-adapter/main.go
+# sha256 of each adapter an earlier release installed. Add the one a release replaces.
+adapter_was=(
+  c240b87d1541d02603d1094b42b4783f1aca7a49e6361985a7e50ddfb9df6e81
+  fe5f5c0910feecf603d5fc2cdc597afeba7bd47f3b48689b32b9d946433b9e77
+)
 port=${TABLE_CONSOLE_PORT:-22750}
 # The shared publish-outpost / unpublish-outpost verbs.
 source "$here/../desk/kit/outpost.bsh"
 
 usage() {
   cat <<'EOF'
-table install|start|stop|status|source|publish-outpost|unpublish-outpost
+table install|start|stop|status|update|source|publish-outpost|unpublish-outpost
   install  Fetch the pinned Apache-2.0 source, build the community web UI, and register a shaped app (Linux; downloads source and build dependencies).
-  start    Run the paired app console in the foreground.
+  start    Run the paired app console in the foreground. An adapter from an earlier release is updated first.
+  update   Update the installed adapter to this release (--replace: also one that was changed here; --json).
   stop     Stop the console started by this command.
   status   Show the managed console and source revision.
   source   Print the managed source directory.
@@ -126,6 +133,20 @@ install() {
   register_app
 }
 
+# An installed table keeps its own copy of the adapter; bring it to this release.
+update_adapter() {
+  local was=() sum
+  for sum in "${adapter_was[@]}"; do was+=(--was "$sum"); done
+  "$runner" app refresh-file table "$adapter" --source "$here/$adapter" "${was[@]}" "$@" || {
+    echo 'table: the installed adapter was not updated. To replace a changed one (undo keeps it), run: bashy table update --replace' >&2
+    return 1
+  }
+  sum=$(sha256sum < "$source/$adapter")
+  if [[ " $* " == *' --replace '* ]] || [[ " ${adapter_was[*]} " == *" ${sum%% *} "* ]]; then
+    cp "$here/$adapter" "$source/$adapter"
+  fi
+}
+
 running_pid() {
   test -f "$state/console.pid" || return 1
   pid=$(cat "$state/console.pid")
@@ -146,6 +167,8 @@ case ${1:---help} in
     linux_only
     installed || { echo 'table: run table install first' >&2; exit 1; }
     if running_pid >/dev/null; then echo "table: console already running on port $port"; exit 0; fi
+    updated=$(update_adapter) || exit 1
+    case "$updated" in *' is current') ;; *) printf '%s\n' "$updated" ;; esac
     if test -n "${OTEL_EXPORTER_OTLP_ENDPOINT:-}"; then
       (umask 077; printf '%s\n' "$OTEL_EXPORTER_OTLP_ENDPOINT" > "$state/otel-endpoint")
     else
@@ -171,6 +194,14 @@ case ${1:---help} in
   status)
     if installed; then echo "table: source pin $pin"; else echo 'table: not installed'; fi
     if running_pid >/dev/null; then echo "table: console running on port $port"; else echo 'table: console stopped'; fi
+    ;;
+  update)
+    installed || { echo 'table: run table install first' >&2; exit 1; }
+    for arg in "${@:2}"; do
+      case "$arg" in --replace|--json) ;; *) echo "table: unknown option $arg; run: bashy table update [--replace] [--json]" >&2; exit 2 ;; esac
+    done
+    update_adapter "${@:2}"
+    if running_pid >/dev/null; then echo 'table: restart the console to use it: bashy table stop, then bashy table start' >&2; fi
     ;;
   source) installed && printf '%s\n' "$source" ;;
   publish-outpost|unpublish-outpost) kit_outpost "$1" table table "$port" false "${@:2}" ;;

@@ -101,12 +101,77 @@ running_pid() {
   [[ $pid =~ ^[0-9]+$ ]] || return 1
   kill -0 "$pid" 2>/dev/null || return 1
   cmdline=$(/bin/ps -p "$pid" -o args= 2>/dev/null) || return 1
-  [[ $cmdline == *"next start"* ]] || return 1
+  # npm renames its own process, and so does the web server below it.
+  [[ $cmdline == *"npm start"* || $cmdline == *"next start"* || $cmdline == *next-server* ]] || return 1
   printf '%s\n' "$pid"
 }
 
+# The web server answers this computer's own names and its own pages only. The
+# rule is written at every start, so a site made earlier follows it too, and
+# Node loads it before the site's own code. Same rule as pkg/hostguard in yoke.
+write_guard() {
+  (umask 077; cat > "$1") <<'GUARD'
+'use strict';
+const http = require('http'), https = require('https'), net = require('net'), os = require('os');
+const bare = (h) => (h.startsWith('[') ? h.slice(1).split(']')[0] : h.replace(/:\d*$/, '')).replace(/\.$/, '').toLowerCase();
+const self = os.hostname().replace(/\.$/, '').toLowerCase(), short = self.split('.')[0];
+const own = (h) => h !== '' && (h === 'localhost' || net.isIP(h) !== 0 || (short !== '' && (h === self || h === short || h === short + '.local')));
+const withPort = (h, tls) => (/:\d+$/.test(h) && !h.endsWith(']') ? h : h.replace(/:$/, '') + (tls ? ':443' : ':80')).toLowerCase();
+function refusal(req) {
+  const h = req.headers, host = h.host || '', tls = Boolean(req.socket.encrypted);
+  const local = (req.socket.localAddress || '').replace(/^::ffff:/, '');
+  if (local && !/^127\./.test(local) && local !== '::1') return 'this site answers on this computer only; open http://localhost with its port';
+  if (!own(bare(host))) return "this address is not one of this computer's own names; open http://localhost with the same port";
+  const site = h['sec-fetch-site'], upgrade = h.upgrade || h['sec-websocket-key'] || h['sec-websocket-version'];
+  const browser = site || h['sec-fetch-mode'] || h['sec-fetch-dest'] || (h['user-agent'] || '').startsWith('Mozilla/');
+  const write = !['GET', 'HEAD', 'OPTIONS', 'TRACE'].includes(req.method);
+  const other = "this request comes from another web page; repeat the action on the site's own page";
+  if (h.origin === undefined) {
+    return (upgrade && browser) || (write && site && site !== 'same-origin' && site !== 'none') ? other : '';
+  }
+  const m = /^(https?):\/\/([^/?#@]+)$/i.exec(h.origin);
+  return m && (m[1].toLowerCase() === 'https') === tls && withPort(m[2], tls) === withPort(host, tls) ? '' : other;
+}
+const events = new Set(['request', 'upgrade', 'connect', 'checkContinue', 'checkExpectation']);
+for (const proto of [http.Server.prototype, https.Server.prototype]) {
+  const emit = proto.emit;
+  proto.emit = function (event, req, res, ...rest) {
+    const why = events.has(event) ? refusal(req) : '';
+    if (!why) return emit.call(this, event, req, res, ...rest);
+    if (event === 'upgrade' || event === 'connect') {
+      res.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
+    } else {
+      res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8', Connection: 'close' });
+      res.end(why + '\n');
+    }
+    return true;
+  };
+}
+GUARD
+}
+
+# status_for HOSTNAME PORT prints the answer to one plain request, or 000.
+status_for() {
+  curl -s -o /dev/null --max-time 10 --noproxy '*' -w '%{http_code}' -H "Host: $1:$2" "http://127.0.0.1:$2/" || true
+}
+
+# A site whose own start command bypasses the rule is stopped, not served.
+check_started() {
+  local name=$1 port=$2 pid=$3 code='' i
+  for ((i = 0; i < 240; i++)); do
+    kill -0 "$pid" 2>/dev/null || { echo "site: $name stopped while starting; read $(instance_dir "$name")/site.log" >&2; return 1; }
+    code=$(status_for localhost "$port")
+    [[ $code == 000 || -z $code ]] || break
+    sleep 0.25
+  done
+  [[ $code != 000 && -n $code ]] || { echo "site: $name did not answer on port $port within a minute; read $(instance_dir "$name")/site.log" >&2; return 1; }
+  [[ $(status_for other.example "$port") == 403 ]] && return 0
+  echo "site: $name was stopped: its own start command does not load the site's request check. Set \"start\": \"next start\" in $(source_dir "$name")/package.json, then run: site start $name" >&2
+  return 1
+}
+
 start_site() {
-  local name=$1 instance source port gateway
+  local name=$1 instance source port gateway pid
   installed "$name" || { echo "site: run site new --template chat $name first" >&2; exit 1; }
   if running_pid "$name" >/dev/null; then echo "site: $name already running"; return; fi
   instance=$(instance_dir "$name")
@@ -114,23 +179,40 @@ start_site() {
   port=$(<"$source/.site-port")
   gateway=${OPENAI_COMPATIBLE_BASE_URL:-${OPENAI_BASE_URL:-${LLM_BASE_URL:-}}}
   [[ -n $gateway ]] || { echo 'site: set OPENAI_COMPATIBLE_BASE_URL to the owner gateway' >&2; exit 1; }
-  (
-    cd "$source"
-    OPENAI_COMPATIBLE_BASE_URL=$gateway \
-    OPENAI_COMPATIBLE_MODEL=${OPENAI_COMPATIBLE_MODEL:-${OPENAI_MODEL:-gpt-4o-mini}} \
-    SANDBOX_PROVIDER=bashy-oci BASHY_BIN="$runner" \
-      "$npm_bin" start -- --hostname 127.0.0.1 --port "$port" >"$instance/site.log" 2>&1
-  ) &
+  # Another program on the port would answer in the site's place.
+  if (exec 3<>/dev/tcp/127.0.0.1/"$port") 2>/dev/null; then
+    echo "site: port $port is in use; stop that program, or put a free port in $source/.site-port" >&2
+    exit 1
+  fi
+  write_guard "$instance/guard.cjs"
+  # Not in a subshell: $! has to be npm itself, or stop and status miss it.
+  cd "$source"
+  NODE_OPTIONS="--require \"$instance/guard.cjs\"${NODE_OPTIONS:+ $NODE_OPTIONS}" \
+  OPENAI_COMPATIBLE_BASE_URL=$gateway \
+  OPENAI_COMPATIBLE_MODEL=${OPENAI_COMPATIBLE_MODEL:-${OPENAI_MODEL:-gpt-4o-mini}} \
+  SANDBOX_PROVIDER=bashy-oci BASHY_BIN="$runner" \
+    "$npm_bin" start -- --hostname 127.0.0.1 --port "$port" >"$instance/site.log" 2>&1 &
   pid=$!
   printf '%s\n' "$pid" > "$instance/site.pid"
-  echo "site: $name starting at http://127.0.0.1:$port"
+  if ! check_started "$name" "$port" "$pid"; then
+    stop_site "$name" >/dev/null
+    exit 1
+  fi
+  echo "site: $name running at http://127.0.0.1:$port"
+}
+
+# npm starts a shell that starts the server, and does not always pass a stop on.
+stop_tree() {
+  local child
+  for child in $(/bin/ps -axo pid=,ppid= | awk -v p="$1" '$2 == p { print $1 }'); do stop_tree "$child"; done
+  kill "$1" 2>/dev/null || true
 }
 
 stop_site() {
   local name=$1 instance pid
   instance=$(instance_dir "$name")
   if pid=$(running_pid "$name"); then
-    kill "$pid"
+    stop_tree "$pid"
     rm -f "$instance/site.pid"
     echo "site: stopped $name"
   else

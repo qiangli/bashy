@@ -234,6 +234,18 @@ func Companions(scriptPath string, data []byte) []Companion {
 			name = path.Join("cast", name)
 			files = append(files, Companion{Embedded: name + ".embed", Runtime: name})
 		}
+	case "examples/table/table.bsh":
+		// What install copies, and what start updates an installed table from.
+		for _, name := range []string{"shaped.json", "contract.bsh", "checks/table.bsh", "web-prefix.patch", "table_api.py", "shape-adapter/view.css"} {
+			files = append(files, Companion{Embedded: name, Runtime: name})
+		}
+		for _, name := range []string{"go.mod", "shape-adapter/main.go", "shape-adapter/telemetry.go"} {
+			files = append(files, Companion{Embedded: name + ".embed", Runtime: name})
+		}
+	case "examples/site/chat/chat.bsh":
+		for _, name := range []string{"shaped.json", "contract.bsh", "checks/chat.bsh"} {
+			files = append(files, Companion{Embedded: name, Runtime: name})
+		}
 	case "examples/toolbox/toolbox.bsh":
 		files = append(files, Companion{Embedded: "bin/toolbox", Runtime: "bin/toolbox", Executable: true})
 	case "examples/site-check/site-check.bsh":
