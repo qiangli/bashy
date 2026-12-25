@@ -190,6 +190,7 @@ Keep working: the Steward window sends, follows and shows history as before.
 $ session gotest github.com/qiangli/yoke/pkg/webconsole TestStewardWindowSignInOpensTheDoor
 PASS TestStewardWindowSignInOpensTheDoor
 ```
+Also covered by `pkg/meet` `TestRoleDMKeepsRoomAndBriefAcrossHandover` (history and brief across handover) and `TestStewardControlOwnerStatusStartStop` (send, status, start, stop).
 exit: 0
 
 ### A-15
