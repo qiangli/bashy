@@ -204,3 +204,154 @@ func TestOptionalExtSIGTERMToBashyStopsStub(t *testing.T) {
 		t.Fatalf("stub process %d is still alive after SIGTERM to bashy alone", stubPID)
 	}
 }
+
+func runSIGTERMCountCase(t *testing.T, group bool) {
+	t.Helper()
+	bin := buildPart2Bashy(t)
+	home := t.TempDir()
+	hostBin := t.TempDir()
+	tmp := t.TempDir()
+	readyFile := filepath.Join(tmp, "ready")
+	countFile := filepath.Join(tmp, "terms")
+	doneFile := filepath.Join(tmp, "done")
+	stub := filepath.Join(hostBin, "aws")
+	// Count every SIGTERM received, wait briefly so a duplicate second SIGTERM
+	// would be recorded before exit, then exit 0.
+	script := "#!/bin/sh\n" +
+		"n=0\n" +
+		"got=0\n" +
+		"on_term() { n=$((n+1)); echo term >> \"" + countFile + "\"; got=1; }\n" +
+		"trap on_term TERM\n" +
+		"echo ready > \"" + readyFile + "\"\n" +
+		"while [ \"$got\" -eq 0 ]; do sleep 0.05; done\n" +
+		"sleep 0.6\n" +
+		"echo \"$n\" > \"" + doneFile + "\"\n" +
+		"exit 0\n"
+	if err := os.WriteFile(stub, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	cmd := exec.Command(bin, "aws", "count")
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Env = []string{
+		"HOME=" + home,
+		"BASHY_HOME=" + filepath.Join(home, ".bashy"),
+		"BASHY_ADAPTER_CACHE=" + filepath.Join(home, "cache"),
+		"PATH=" + hostBin + ":/usr/bin:/bin",
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		if _, err := os.Stat(readyFile); err == nil {
+			break
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	if _, err := os.Stat(readyFile); err != nil {
+		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+		_ = cmd.Wait()
+		t.Fatal("stub did not become ready")
+	}
+
+	if group {
+		if err := syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM); err != nil {
+			t.Fatal(err)
+		}
+	} else {
+		if err := cmd.Process.Signal(syscall.SIGTERM); err != nil {
+			t.Fatal(err)
+		}
+	}
+	err := cmd.Wait()
+	if err == nil {
+		t.Fatalf("expected non-zero exit (143) after SIGTERM (group=%v)", group)
+	}
+	exitErr, ok := err.(*exec.ExitError)
+	if !ok || exitErr.ExitCode() != 128+int(syscall.SIGTERM) {
+		t.Fatalf("bashy exit = %v, want 143 (group=%v)", err, group)
+	}
+	raw, err := os.ReadFile(countFile)
+	if err != nil {
+		t.Fatalf("read count file: %v", err)
+	}
+	lines := strings.Fields(string(raw))
+	if len(lines) != 1 {
+		t.Fatalf("stub received %d SIGTERM signals (want exactly 1, group=%v): %q", len(lines), group, string(raw))
+	}
+	if _, err := os.Stat(doneFile); err != nil {
+		t.Fatalf("stub did not finish cleanly after SIGTERM (group=%v): %v", group, err)
+	}
+}
+
+func TestOptionalExtSIGTERMCountSingleBashy(t *testing.T) {
+	runSIGTERMCountCase(t, false)
+}
+
+func TestOptionalExtSIGTERMCountGroup(t *testing.T) {
+	runSIGTERMCountCase(t, true)
+}
+
+func TestOptionalExtSIGTERMSlowStop7s(t *testing.T) {
+	bin := buildPart2Bashy(t)
+	home := t.TempDir()
+	hostBin := t.TempDir()
+	tmp := t.TempDir()
+	readyFile := filepath.Join(tmp, "ready")
+	doneFile := filepath.Join(tmp, "done")
+	stub := filepath.Join(hostBin, "aws")
+	script := "#!/bin/sh\n" +
+		"got=0\n" +
+		"trap 'got=1' TERM\n" +
+		"echo ready > \"" + readyFile + "\"\n" +
+		"while [ \"$got\" -eq 0 ]; do sleep 0.05; done\n" +
+		"sleep 7\n" +
+		"echo finished > \"" + doneFile + "\"\n" +
+		"exit 0\n"
+	if err := os.WriteFile(stub, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	cmd := exec.Command(bin, "aws", "slow")
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Env = []string{
+		"HOME=" + home,
+		"BASHY_HOME=" + filepath.Join(home, ".bashy"),
+		"BASHY_ADAPTER_CACHE=" + filepath.Join(home, "cache"),
+		"PATH=" + hostBin + ":/usr/bin:/bin",
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		if _, err := os.Stat(readyFile); err == nil {
+			break
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	if _, err := os.Stat(readyFile); err != nil {
+		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+		_ = cmd.Wait()
+		t.Fatal("stub did not become ready")
+	}
+
+	start := time.Now()
+	if err := cmd.Process.Signal(syscall.SIGTERM); err != nil {
+		t.Fatal(err)
+	}
+	err := cmd.Wait()
+	elapsed := time.Since(start)
+	if err == nil {
+		t.Fatal("expected non-zero exit (143) after SIGTERM to slow stub")
+	}
+	exitErr, ok := err.(*exec.ExitError)
+	if !ok || exitErr.ExitCode() != 128+int(syscall.SIGTERM) {
+		t.Fatalf("bashy exit = %v, want 143 (elapsed=%v)", err, elapsed)
+	}
+	raw, err := os.ReadFile(doneFile)
+	if err != nil || strings.TrimSpace(string(raw)) != "finished" {
+		t.Fatalf("slow 7s stub was killed before finishing (elapsed=%v): data=%q err=%v", elapsed, string(raw), err)
+	}
+}

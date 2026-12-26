@@ -3,7 +3,6 @@ package agentos
 import (
 	"context"
 	"os"
-	"os/signal"
 	"runtime"
 
 	"github.com/qiangli/bash/pathconv"
@@ -104,15 +103,10 @@ func runLinkedOptionalExt(name string, args []string) (int, bool) {
 	cmd.SetIn(os.Stdin)
 	cmd.SetOut(os.Stdout)
 	cmd.SetErr(os.Stderr)
-	sigs := sigtermSignals()
-	ctx := context.Background()
-	if len(sigs) > 0 {
-		var stop context.CancelFunc
-		ctx, stop = signal.NotifyContext(ctx, sigs...)
-		defer stop()
-	}
+	ctx, sawTerm, stop := optionalChildContext(context.Background())
+	defer stop()
 	code := executeExternalCobraContext(ctx, cmd, args)
-	if ctx.Err() != nil && code == 0 {
+	if (ctx.Err() != nil || sawTerm()) && code == 0 {
 		return sigtermExitCode(), true
 	}
 	return code, true
