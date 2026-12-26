@@ -107,7 +107,7 @@ require (
 	github.com/qiangli/coreutils v0.0.0-20261225064100-1df64ee8fb6d
 	github.com/qiangli/ycode v0.3.1-dev.0.20261225103652-4caa6758d4f5
 	github.com/qiangli/ycode/examples/genie v0.0.0
-	github.com/qiangli/yoke v0.0.0-20261225103646-c03caf687483
+	github.com/qiangli/yoke v0.0.0-20261226091806-47db11ec0860
 	github.com/qiangli/yoke/external/otel v0.0.0-20261225103646-c03caf687483
 	github.com/qiangli/yoke/pkg/core v0.0.0-20261225103646-c03caf687483
 	github.com/rjeczalik/notify v0.9.3
