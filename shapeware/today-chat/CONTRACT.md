@@ -161,7 +161,7 @@ PASS TestRecordCarriesNoChat
 exit: 0
 
 ### A-11
-Each message gets one answer from one run of the assistant. Two messages that arrive together are answered one after the other, and the second run knows the first. After the last answer no process is left.
+Each message gets one answer from one run of the assistant. Two messages that arrive together are answered one after the other, and the second run knows the first. Follow transcript order even when the clock repeats or moves backward. Exclude later questions from each turn. After the last answer no process is left.
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/meet TestAssistantChatStartsAndStops
 PASS TestAssistantChatStartsAndStops
@@ -690,7 +690,7 @@ PASS TestTodaySprintChoices
 exit: 0
 
 ### A-77
-Resolve the selected card again before launch. Reject unknown or closed sprints and missing folders. Start in the recorded checkout without changing the sprint, its manager or supervisor. Include the number, title and how to read the card in the first message.
+Resolve the selected card again before launch. Reject unknown or closed sprints and missing folders. Start in the first available recorded checkout without changing the sprint, its manager or supervisor. Include the number, title and how to read the card in the first message.
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodaySprintLaunch
 PASS TestTodaySprintLaunch
@@ -706,7 +706,7 @@ PASS TestTodaySprintPicker
 exit: 0
 
 ### A-79
-Browser. Something new, no sprint yet is always last. Only that option shows Folder. Default to the main checkout or the last eligible folder and send without adding a sprint.
+Browser. Something new, no sprint yet is always last. Only that option shows Folder. Offer only full checkouts outside temporary and internal storage. Prefer the last eligible folder, then the server checkout, then the one used by the most open sprints. Distinguish identical names by parent. Start in that folder and send without adding a sprint.
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayNewWork
 PASS TestTodayNewWork
