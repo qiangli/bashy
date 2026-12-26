@@ -757,7 +757,7 @@ PASS TestTodayBusyMember
 exit: 0
 
 ### A-70
-Browser. In a long list the assistant is identified, the selection is marked and a letter or the arrow keys move keyboard focus.
+Browser. In a long list the assistant is identified, the selection is marked and a letter or the arrow keys move keyboard focus. Chat refreshes leave open rows, focus and scroll position intact. Closing the list applies pending updates.
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayLargeList
 PASS TestTodayLargeList
@@ -1062,7 +1062,7 @@ PASS TestTodayWindowSeats
 exit: 0
 
 ### A-107
-Route owner mail and replies through the selected session, including phone sends. Keep conversations separate across same-tool siblings and replacement processes. Refuse mail to a stopped window.
+Route owner mail and replies through the selected session, including phone sends. Keep conversations separate across same-tool siblings and replacement processes. Refuse mail to a stopped window. Reply and update instructions use bashy by default. A trial can name its matching executable with BASHY_TODAY_REPLY_CLI.
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/meet TestTodayWindowMail
 PASS TestTodayWindowMail
@@ -1441,7 +1441,7 @@ PASS TestTodayTerminalEndToEnd
 exit: 0
 
 ### A-153
-Browser. A missing capture gives a disabled button with a reason. A watchable session without keyboard control, including the Windows capability case, shows output and explains why the keyboard cannot be taken. No fallback shell starts.
+Browser. A missing capture gives a disabled button with a reason. A watchable session without keyboard control, including the Windows capability case, shows output and explains why the keyboard cannot be taken. No fallback shell starts. After a minute without a reply to direct mail, show a notice. Offer View terminal only when the local owner can already watch that session. Opening it never takes the keyboard.
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayTerminalAvailability
 PASS TestTodayTerminalAvailability
