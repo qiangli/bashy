@@ -48,7 +48,10 @@ echo "govulncheck $version built with $have"
 status=0
 blocked=0
 for dir in "$@"; do
-  if [[ -f $dir/.gitmodules && ( ! -f $dir/external/ollama/src/go.mod || ! -f $dir/external/podman/src/go.mod ) ]]; then
+  # Only Yoke declares these sources. Bashy also has a submodule for examples.
+  if [[ -f $dir/.gitmodules ]] &&
+     grep -Eq 'external/(ollama|podman)/src' "$dir/.gitmodules" &&
+     [[ ! -f $dir/external/ollama/src/go.mod || ! -f $dir/external/podman/src/go.mod ]]; then
     [[ ${BASHY_OFFLINE:-0} != 1 ]] || { echo "missing offline submodules under $dir" >&2; exit 1; }
     "$bashy_bin" git -C "$dir" submodule update --init external/ollama/src external/podman/src </dev/null
   fi

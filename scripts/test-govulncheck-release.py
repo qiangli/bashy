@@ -82,13 +82,13 @@ echo '{"config":{"protocol_version":"v1.0.0"}}'
 case "$1" in
   env) echo go1.27.5 ;;
   version) echo "$3: go1.27.5"; echo 'mod golang.org/x/vuln v1.9.0' ;;
-  list) echo github.com/qiangli/outpost ;;
+  list) echo "$TEST_MODULE" ;;
   *) exit 2 ;;
 esac
 """)
             go.chmod(0o755)
             env = dict(os.environ, PATH=str(work)+os.pathsep+os.environ["PATH"],
-                       BASHY_OFFLINE="1", EXPECTED_DB=str(work/"vulndb"),
+                       BASHY_OFFLINE="1", TEST_MODULE="github.com/qiangli/bashy", EXPECTED_DB=str(work/"vulndb"),
                        **fixture_dispatch(work))
             def scan():
                 return subprocess.run(["/bin/bash", str(script), "."], env=env,
@@ -99,8 +99,17 @@ esac
             index = work / "vulndb/index/db.json"
             index.parent.mkdir(parents=True)
             index.write_text("{}")
+            (repo / "vuln-ignore").touch()
+            modules = repo / ".gitmodules"
+            modules.write_text('[submodule "examples"]\n    path = examples\n')
             result = scan()
             self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(len(list((repo / "bin/govulncheck").glob("*.govulncheck.json"))), 3)
+            env["TEST_MODULE"] = "github.com/qiangli/yoke"
+            modules.write_text('[submodule "external/ollama/src"]\n[submodule "external/podman/src"]\n')
+            missing = scan()
+            self.assertNotEqual(missing.returncode, 0)
+            self.assertIn("missing offline submodules", missing.stderr)
 
     def test_clean_scan_passes(self):
         result = self.run_scanner(0)
