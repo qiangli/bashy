@@ -282,7 +282,7 @@ PASS TestAssistantChatOwnerNames
 exit: 0
 
 ### A-26
-To lists the assistant and each open sprint's manager and supervisor with their work. Only a listed seat can receive mail.
+The server lists the assistant and open sprint seats. The person chooses an agent and only one listed seat receives the message.
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/meet TestTodaySeats
 PASS TestTodaySeats
@@ -338,7 +338,7 @@ PASS TestTodayTerminalRoundTrip
 exit: 0
 
 ### A-33
-Only a signed-in owner starts a member with a purpose. Unattended work requires a separate explicit choice. Closing the page leaves the session in To.
+Only a signed-in owner starts a member with a purpose. Unattended work requires a separate explicit choice. The first message goes to the new session once. Closing the page leaves the agent running.
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayStartSession
 PASS TestTodayStartSession
@@ -458,7 +458,7 @@ PASS TestHostedTodayOffline
 exit: 0
 
 ### A-48
-Show the assistant selection step when no assistant is chosen.
+With no assistant, offer the agent list locally and a short next step on the selected computer when hosted.
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/webconsole TestHostedTodayOffline
 PASS TestHostedTodayOffline
@@ -530,7 +530,7 @@ PASS TestTodayChatRealHandlerSecurity
 exit: 0
 
 ### A-57
-Hosted Today names the selected computer and remembers the owner's choice in this browser. An offline choice stays selected and other owners' computers are absent.
+Hosted Today names the selected computer in the agent menu and remembers the owner's choice in this browser. An offline choice stays selected and other owners' computers are absent.
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/webconsole TestHostedTodayComputer
 PASS TestHostedTodayComputer
@@ -558,5 +558,29 @@ A session started from Today inherits the checkout and cache and can run the tra
 ```console
 $ session gotest ./tests/todayfront TestTodaySessionAdapters
 PASS TestTodaySessionAdapters
+```
+exit: 0
+
+### A-61
+Browser. A first visit shows the agent line, its conversation and one multiline box with Send. Shift+Enter inserts a line and Enter asks the assistant once.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayAskAssistant
+PASS TestTodayAskAssistant
+```
+exit: 0
+
+### A-62
+Browser. The agent list shows the assistant first, working agents with their sprint titles next and other members last. A person with multiple seats appears once. Switching keeps separate drafts and conversations.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayWriteManager
+PASS TestTodayWriteManager
+```
+exit: 0
+
+### A-63
+Browser. Choosing a stopped agent immediately offers the remembered project, unattended work off and one Start and send button. Enter does the same. Send the retained message once after starting, remember the project and link to Team on failure.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayStartAgent
+PASS TestTodayStartAgent
 ```
 exit: 0
