@@ -24,6 +24,8 @@ import (
 	"github.com/bashsharp/bashsharp/cli"
 	"github.com/qiangli/bash/interp/ownedexec"
 	"github.com/qiangli/bashy/internal/agentos"
+	_ "github.com/qiangli/coreutils/cmds/dir"
+	_ "github.com/qiangli/coreutils/cmds/vdir"
 	"github.com/qiangli/ycode/pkg/ycodecli"
 
 	// Embedded CA roots, used only when the system has none: the offline
@@ -40,6 +42,7 @@ func init() {
 		return
 	}
 	agentos.RunScratchAdapter()
+	agentos.RunOptionalTool()
 	if utilityInvocation(os.Args[0]) {
 		return
 	}

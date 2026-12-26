@@ -23,6 +23,7 @@ import (
 	"github.com/qiangli/bash/interp"
 	"github.com/qiangli/bashy/internal/agentos/adapterembed"
 	"github.com/qiangli/bashy/internal/agentos/adapterembed/layout"
+	"github.com/qiangli/coreutils/tool"
 	"github.com/qiangli/yoke/pkg/artifact"
 	"github.com/qiangli/yoke/pkg/shape/slot"
 	"github.com/qiangli/yoke/pkg/src"
@@ -314,6 +315,32 @@ func RunScratchAdapter() {
 	}
 }
 
+// RunOptionalTool runs a linked optional tool in a child of the stock bashy
+// binary so the front door never compiles a second copy (S990.2).
+func RunOptionalTool() {
+	if len(os.Args) >= 3 && os.Args[1] == "--bashy-optional-tool" {
+		name := os.Args[2]
+		if t := tool.Lookup(name); t != nil {
+			for _, k := range []string{"BASHY_SELF", adapterSelfEnv, adapterExecEnv, adapterInprocEnv, invokedAsEnv} {
+				_ = os.Unsetenv(k)
+			}
+			dir, err := os.Getwd()
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "bashy: %s: %v\n", name, err)
+				os.Exit(1)
+			}
+			rc := &tool.RunContext{
+				Ctx:   context.Background(),
+				Dir:   dir,
+				Env:   os.Environ(),
+				FS:    tool.NewLocalFS(),
+				Stdio: tool.Stdio{In: os.Stdin, Out: os.Stdout, Err: os.Stderr},
+			}
+			os.Exit(t.Run(rc, os.Args[3:]))
+		}
+	}
+}
+
 // runCommandAdapter routes a front-door command through its folder-organized
 // Bash# adapter (<folder>/<entry>/<entry>.bsh), passing argv, stdio, env, and
 // exit status through unchanged. If an active shaped CLI slot exists for the
@@ -364,6 +391,21 @@ func runCommandAdapter(folder, entry, invokedAs string, args []string) (code int
 	if scratchAdapters[key] != nil && os.Getenv(adaptersRootEnv) == "" {
 		self := bashySelfPath()
 		cmd := exec.Command(self, append([]string{"--bashy-scratch-adapter", key}, args...)...)
+		cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+		env := appendAdapterEnv(os.Environ(), invokedAs, false)
+		env = append(stripEnvKey(env, "BASHY_EXE"), "BASHY_EXE="+self, adapterSelfEnv+"="+self)
+		if stageParent != "" {
+			env = append(env, "BASHY_STAGE_TRACEPARENT="+stageParent)
+		}
+		cmd.Env = delegate.env(env)
+		if err := cmd.Run(); err != nil {
+			return childErrorStatus(err)
+		}
+		return 0
+	}
+	if folder == "optional" && os.Getenv(adaptersRootEnv) == "" && tool.Lookup(invokedAs) != nil {
+		self := bashySelfPath()
+		cmd := exec.Command(self, append([]string{"--bashy-optional-tool", invokedAs}, args...)...)
 		cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 		env := appendAdapterEnv(os.Environ(), invokedAs, false)
 		env = append(stripEnvKey(env, "BASHY_EXE"), "BASHY_EXE="+self, adapterSelfEnv+"="+self)
