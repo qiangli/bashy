@@ -1033,3 +1033,19 @@ $ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayRetrySuccession
 PASS TestTodayRetrySuccession
 ```
 exit: 0
+
+### A-119
+Prove a session by its launch card in either card order. Keep the same process's instance claim among its names. Never combine stale or ambiguous records.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/bus TestProveCallerLaunch
+PASS TestProveCallerLaunch
+```
+exit: 0
+
+### A-120
+A Today pool session with a separate mail claim confirms the supervision brief through the command, steers its manager and offers supervision onward.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayTwoCardSuccession
+PASS TestTodayTwoCardSuccession
+```
+exit: 0
