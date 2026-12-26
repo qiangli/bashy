@@ -24,7 +24,7 @@ this command turns it into working defaults.
 
 ```sh
 bashy src fetch bashy
-bashy --bashsharp "$(bashy src path bashy)/examples/defaults/bashy-defaults.bsh" apply
+bashy --bashsharp "$(bashy src path bashy)/bundled/defaults/bashy-defaults.bsh" apply
 ```
 
 - `apply` fetches the source pin when it is missing (`--upgrade` moves it
@@ -111,7 +111,7 @@ commands calls.
 
 ## Verification
 
-`go test ./examples/defaults/` drives the command with a fake `bashy`
+`go test ./bundled/defaults/` drives the command with a fake `bashy`
 and a temp `BASHY_HOME`; it never touches a real registry.
 ~~~
 
@@ -120,8 +120,8 @@ set -e
 PROG=bashy-defaults
 
 # name|path inside the source tree|effects[|door role|provides|route|requires|accepts PTR=RE2|synopsis]
-DEFAULT_COMMANDS="outpost-profile|examples/outpost-profile/outpost-profile.bsh|read,write,exec
-outpost-check|examples/outpost-check/outpost-check.bsh|read,exec,net
+DEFAULT_COMMANDS="outpost-profile|bundled/outpost-profile/outpost-profile.bsh|read,write,exec
+outpost-check|bundled/outpost-check/outpost-check.bsh|read,exec,net
 sprint-drive|examples/sprint-drive/sprint-drive.bsh|read,write,exec
 inventory|examples/inventory/inventory.bsh|read,exec
 fix-hub-storage|examples/circle-storage/fix-hub-storage.bsh|read,write,exec,net,priv
@@ -130,7 +130,7 @@ vendor-recheck|examples/vendor-recheck/vendor-recheck.bsh|read,exec,net
 vendor-features|examples/vendor-features/vendor-features.bsh|read,write,exec,net
 satellite-member|examples/satellite-member/satellite-member.bsh|read,write,exec
 onboard|examples/onboard/onboard.bsh|read,write,exec
-tray|examples/tray/tray.bsh|read,write,exec,net
+tray|bundled/tray/tray.bsh|read,write,exec,net
 satellite-provision|examples/satellite-provision/satellite-provision.bsh|read,write,exec,net
 media|examples/media/media.bsh|read,write,exec,net
 film|examples/film/film.bsh|read,write,exec,net
@@ -176,7 +176,7 @@ animate-replicate|examples/api-rods/replicate-media.bsh|read,write,exec,net,spen
 shape-feed|examples/shape-feed/shape-feed.bsh|read,write,exec,net
 ask-route|examples/ask-route/ask-route.bsh|read,write,exec
 show-app|examples/show-app/show-app.bsh|read,exec
-source-ls|examples/source/source.bsh|read,exec|ls
+source-ls|bundled/source/source.bsh|read,exec|ls
 research|examples/research/research.bsh|read,write,exec,net
 share-docs|examples/share-docs/share-docs.bsh|read,write,exec,net
 share-route-satellite|examples/share-route-satellite/share-route-satellite.bsh|read,write,exec,net
@@ -185,9 +185,9 @@ triage|examples/triage/triage.bsh|read,write,exec,net
 team-triage|examples/team-triage/team-triage.bsh|read,write,exec
 planning|examples/planning/planning.bsh|read,exec||||||Go through what needs you, the open sprints and the backlog with a person.
 backup-pull|examples/backup-pull/backup-pull.bsh|read,write,exec,net
-apps|examples/apps/apps.bsh|read,write,exec,net||||||Discover candidates, register permitted routes, and list shapeable apps.
-today|examples/today/today.bsh|read,write,exec,net,persist||||||Catch up across approvals, people, work, following, and apps.
-tasks|examples/board/tasks/tasks.bsh|read,write,exec||||||Read and manage a personal or team task list.
+apps|bundled/apps/apps.bsh|read,write,exec,net||||||Discover candidates, register permitted routes, and list shapeable apps.
+today|bundled/today/today.bsh|read,write,exec,net,persist||||||Catch up across approvals, people, work, following, and apps.
+tasks|bundled/board/tasks/tasks.bsh|read,write,exec||||||Read and manage a personal or team task list.
 artisan|examples/artisan/artisan.bsh|read,write,exec,net||||||Install and manage the artisan starter: work, offers and followers.
 storefront|examples/storefront/storefront.bsh|read,write,exec,net||||||Install and manage the storefront starter: catalog, pickup orders and bookings.
 professional|examples/professional/professional.bsh|read,write,exec,net||||||Install and use the professional starter: services, bookings and inquiries.
@@ -195,8 +195,8 @@ household|examples/household/household.bsh|read,write,exec,net||||||Install and 
 club|examples/club/club.bsh|read,write,exec,net||||||Install and use the club starter: events, RSVPs, members and announcements.
 club-notify|examples/club-notify/club-notify.bsh|read,exec,net||||||Post a club announcement to a team-chat webhook: the sample third-party integration for the starters.
 shape-lint|examples/shape-lint/shape-lint.bsh|read,exec||||||Quick static conformance check of a shapeable app folder against the starter bar.
-toolbox|examples/toolbox/toolbox.bsh|read,write,exec,net||||||Find and manage external tools and MCP servers.
-bashy-defaults|examples/defaults/bashy-defaults.bsh|read,write,exec"
+toolbox|bundled/toolbox/toolbox.bsh|read,write,exec,net||||||Find and manage external tools and MCP servers.
+bashy-defaults|bundled/defaults/bashy-defaults.bsh|read,write,exec"
 
 usage() {
     echo "Usage: $PROG apply [--upgrade] [--force]" >&2
@@ -261,6 +261,9 @@ src_dir() {
 embedded_dir() {
     local script=${BASHY_SCRIPT_PATH:-$0}
     case "$script" in
+        */bundled/defaults/bashy-defaults.bsh)
+            script=${script%/bundled/defaults/bashy-defaults.bsh}
+            ;;
         */examples/defaults/bashy-defaults.bsh)
             script=${script%/examples/defaults/bashy-defaults.bsh}
             [ -f "$script/examples/club/club.bsh" ] && printf '%s\n' "$script"
@@ -365,9 +368,9 @@ cmd_apply() {
             set -- "$@" --set "effects.$i=$e"
             i=$((i + 1))
         done
-        if [ "$name" = today ] && [ -f "$src/examples/today/card.html" ]; then
+        if [ "$name" = today ] && [ -f "$src/bundled/today/card.html" ]; then
             command_dir=${BASHY_COMMANDS_DIR:-${BASHY_FLEET_DIR:-$HOME/.config/bashy}/commands}
-            if ! mkdir -p -- "$command_dir" || ! cp -- "$src/examples/today/card.html" "$command_dir/card.html"; then
+            if ! mkdir -p -- "$command_dir" || ! cp -- "$src/bundled/today/card.html" "$command_dir/card.html"; then
                 echo "$PROG: today: cannot install its view, skipped" >&2
                 skipped=$((skipped + 1)); skipped_names=${skipped_names:+$skipped_names, }today
                 continue
