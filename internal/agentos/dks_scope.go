@@ -1,21 +1,18 @@
 package agentos
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
 
-	authv1 "k8s.io/api/authorization/v1"
-	corev1 "k8s.io/api/core/v1"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/client-go/kubernetes"
-	"k8s.io/client-go/tools/clientcmd"
-	clientcmdapi "k8s.io/client-go/tools/clientcmd/api"
+	"gopkg.in/yaml.v3"
 
 	"github.com/qiangli/yoke/external/kube"
 	"github.com/qiangli/yoke/pkg/dagrun"
@@ -40,10 +37,32 @@ func dksScopeNamespace(path string) (string, error) {
 	return ns, nil
 }
 
+type dksKubeconfig struct {
+	CurrentContext string `yaml:"current-context"`
+	Contexts       []struct {
+		Name    string `yaml:"name"`
+		Context struct {
+			Namespace string `yaml:"namespace"`
+		} `yaml:"context"`
+	} `yaml:"contexts"`
+}
+
+func (c *dksKubeconfig) currentNamespace() (string, bool) {
+	if c == nil || c.CurrentContext == "" {
+		return "", false
+	}
+	for _, ctx := range c.Contexts {
+		if ctx.Name == c.CurrentContext {
+			return ctx.Context.Namespace, true
+		}
+	}
+	return "", false
+}
+
 // dksScopeConfig uses the same kubeconfig selection as bashy kubectl and helm.
 // Namespace changes require one writable file; a multi-file KUBECONFIG would
 // otherwise make the destination of the edit ambiguous.
-func dksScopeConfig() (string, *clientcmdapi.Config, error) {
+func dksScopeConfig() (string, *dksKubeconfig, error) {
 	res, err := kube.ResolveKubeconfig()
 	if err != nil {
 		return "", nil, err
@@ -62,32 +81,111 @@ func dksScopeConfig() (string, *clientcmdapi.Config, error) {
 	if strings.Contains(path, string(os.PathListSeparator)) {
 		return "", nil, fmt.Errorf("multiple kubeconfig files are not supported for namespace selection")
 	}
-	config, err := clientcmd.LoadFromFile(path)
+	data, err := os.ReadFile(path)
 	if err != nil {
 		return "", nil, err
 	}
-	if config.CurrentContext == "" || config.Contexts[config.CurrentContext] == nil {
+	var config dksKubeconfig
+	if err := yaml.Unmarshal(data, &config); err != nil {
+		return "", nil, err
+	}
+	if _, ok := config.currentNamespace(); !ok {
 		return "", nil, fmt.Errorf("kubeconfig has no current context")
 	}
-	return path, config, nil
+	return path, &config, nil
+}
+
+// dksKubectlRunner invokes bashy's own kubectl (never the system kubectl).
+var dksKubectlRunner = execDKSScopeKubectl
+
+func execDKSScopeKubectl(ctx context.Context, kubeconfig string, stdin []byte, args ...string) ([]byte, error) {
+	fullArgs := []string{"kubectl"}
+	if kubeconfig != "" {
+		fullArgs = append(fullArgs, "--kubeconfig", kubeconfig)
+	}
+	fullArgs = append(fullArgs, args...)
+	cmd := exec.CommandContext(ctx, bashySelfPath(), fullArgs...)
+	if len(stdin) > 0 {
+		cmd.Stdin = bytes.NewReader(stdin)
+	}
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		if msg := strings.TrimSpace(stderr.String()); msg != "" {
+			return nil, fmt.Errorf("kubectl %s: %w: %s", strings.Join(args, " "), err, msg)
+		}
+		return nil, fmt.Errorf("kubectl %s: %w", strings.Join(args, " "), err)
+	}
+	return stdout.Bytes(), nil
 }
 
 type dksNamespaceClient interface {
-	List(context.Context, metav1.ListOptions) (*corev1.NamespaceList, error)
+	List(context.Context) ([]string, error)
 	Access(context.Context, string) (bool, error)
 }
 
-type liveDKSNamespaceClient struct{ client kubernetes.Interface }
+type kubectlDKSNamespaceClient struct{ kubeconfig string }
 
-func (c liveDKSNamespaceClient) List(ctx context.Context, opts metav1.ListOptions) (*corev1.NamespaceList, error) {
-	return c.client.CoreV1().Namespaces().List(ctx, opts)
+func (c kubectlDKSNamespaceClient) List(ctx context.Context) ([]string, error) {
+	out, err := dksKubectlRunner(ctx, c.kubeconfig, nil, "get", "namespaces", "-o", "json")
+	if err != nil {
+		return nil, err
+	}
+	var list struct {
+		Items []struct {
+			Metadata struct {
+				Name string `json:"name"`
+			} `json:"metadata"`
+		} `json:"items"`
+	}
+	if err := json.Unmarshal(out, &list); err != nil {
+		return nil, fmt.Errorf("parse namespaces: %w", err)
+	}
+	names := make([]string, 0, len(list.Items))
+	for _, item := range list.Items {
+		names = append(names, item.Metadata.Name)
+	}
+	return names, nil
 }
-func (c liveDKSNamespaceClient) Access(ctx context.Context, ns string) (bool, error) {
-	review, err := c.client.AuthorizationV1().SelfSubjectAccessReviews().Create(ctx, &authv1.SelfSubjectAccessReview{
-		Spec: authv1.SelfSubjectAccessReviewSpec{ResourceAttributes: &authv1.ResourceAttributes{Namespace: ns, Verb: "get", Group: "", Resource: "pods"}},
-	}, metav1.CreateOptions{})
+
+func (c kubectlDKSNamespaceClient) Access(ctx context.Context, ns string) (bool, error) {
+	req := struct {
+		APIVersion string `json:"apiVersion"`
+		Kind       string `json:"kind"`
+		Spec       struct {
+			ResourceAttributes struct {
+				Namespace string `json:"namespace"`
+				Verb      string `json:"verb"`
+				Group     string `json:"group"`
+				Resource  string `json:"resource"`
+			} `json:"resourceAttributes"`
+		} `json:"spec"`
+	}{
+		APIVersion: "authorization.k8s.io/v1",
+		Kind:       "SelfSubjectAccessReview",
+	}
+	req.Spec.ResourceAttributes.Namespace = ns
+	req.Spec.ResourceAttributes.Verb = "get"
+	req.Spec.ResourceAttributes.Group = ""
+	req.Spec.ResourceAttributes.Resource = "pods"
+
+	payload, err := json.Marshal(req)
 	if err != nil {
 		return false, err
+	}
+	out, err := dksKubectlRunner(ctx, c.kubeconfig, payload, "create", "--raw", "/apis/authorization.k8s.io/v1/selfsubjectaccessreviews", "-f", "-")
+	if err != nil {
+		return false, err
+	}
+	var review struct {
+		Status struct {
+			Allowed         bool   `json:"allowed"`
+			EvaluationError string `json:"evaluationError"`
+		} `json:"status"`
+	}
+	if err := json.Unmarshal(out, &review); err != nil {
+		return false, fmt.Errorf("parse access review for %s: %w", ns, err)
 	}
 	if review.Status.EvaluationError != "" {
 		return false, fmt.Errorf("access review for %s: %s", ns, review.Status.EvaluationError)
@@ -101,21 +199,21 @@ type dksNamespaceRow struct {
 }
 
 func dksScopeRows(ctx context.Context, client dksNamespaceClient, current string) ([]dksNamespaceRow, error) {
-	list, err := client.List(ctx, metav1.ListOptions{})
+	names, err := client.List(ctx)
 	if err != nil {
 		return nil, err
 	}
 	rows := make([]dksNamespaceRow, 0)
-	for _, item := range list.Items {
-		if !strings.HasPrefix(item.Name, "scope-") {
+	for _, name := range names {
+		if !strings.HasPrefix(name, "scope-") {
 			continue
 		}
-		allowed, err := client.Access(ctx, item.Name)
+		allowed, err := client.Access(ctx, name)
 		if err != nil {
 			return nil, err
 		}
 		if allowed {
-			rows = append(rows, dksNamespaceRow{Namespace: item.Name, Current: item.Name == current})
+			rows = append(rows, dksNamespaceRow{Namespace: name, Current: name == current})
 		}
 	}
 	return rows, nil
@@ -151,7 +249,7 @@ func handleDKSScope(args []string) (bool, int) {
 			}
 			_, cfg, err := dksScopeConfig()
 			if err == nil {
-				ns := cfg.Contexts[cfg.CurrentContext].Namespace
+				ns, _ := cfg.currentNamespace()
 				if strings.HasPrefix(ns, "scope-") {
 					fmt.Printf("dks: scope namespace %s\n", ns)
 					return true, 0
@@ -166,12 +264,13 @@ func handleDKSScope(args []string) (bool, int) {
 		if len(args) == 2 && strings.HasPrefix(args[1], "@scope:") {
 			ns, err := dksScopeNamespace(strings.TrimPrefix(args[1], "@scope:"))
 			if err == nil {
-				path, cfg, loadErr := dksScopeConfig()
+				path, _, loadErr := dksScopeConfig()
 				if loadErr != nil {
 					err = loadErr
 				} else {
-					cfg.Contexts[cfg.CurrentContext].Namespace = ns
-					err = clientcmd.WriteToFile(*cfg, path)
+					ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+					_, err = dksKubectlRunner(ctx, path, nil, "config", "set-context", "--current", "--namespace="+ns)
+					cancel()
 				}
 			}
 			if err != nil {
@@ -208,19 +307,10 @@ func handleDKSScope(args []string) (bool, int) {
 		fmt.Fprintf(os.Stderr, "bashy dks list: %v\n", err)
 		return true, 1
 	}
-	rest, err := clientcmd.BuildConfigFromFlags("", path)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "bashy dks list: %v\n", err)
-		return true, 1
-	}
-	client, err := kubernetes.NewForConfig(rest)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "bashy dks list: %v\n", err)
-		return true, 1
-	}
+	currentNS, _ := cfg.currentNamespace()
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	rows, err := dksScopeRows(ctx, liveDKSNamespaceClient{client}, cfg.Contexts[cfg.CurrentContext].Namespace)
+	rows, err := dksScopeRows(ctx, kubectlDKSNamespaceClient{kubeconfig: path}, currentNS)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "bashy dks list: %v\n", err)
 		return true, 1
