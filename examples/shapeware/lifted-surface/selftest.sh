@@ -367,7 +367,7 @@ built "$c" || { echo "FAIL fail-fast-passing: the build marker was not written";
 # The launcher's gotest verb, run directly against the base implementation.
 gotest() { # NAME WANT-LINE PKG TEST
   local name=$1 want=$2 got rc
-  got=$(LAUNCHER_IMPL=$base sh "$src/scripts/launcher.sh" gotest "$3" "$4" 2>&1); rc=$?
+  got=$(LAUNCHER_IMPL=$base sh "$src/scripts/launcher.sh" gotest "$3" "$4" 2>"$work/diagnostics"); rc=$?
   local wrc=1; [[ $want == PASS* ]] && wrc=0
   if [[ $got == "$want" && $rc -eq $wrc ]]; then echo "ok   $name (exit $rc)"
   else echo "FAIL $name: got '$got' exit $rc, want '$want'"; failed=1; fi
@@ -502,7 +502,7 @@ printf 'module example.invalid/olddep2\n\ngo 1.16\n' >"$work/olddep2/go.mod"
 printf 'package x\n\nimport "testing"\n\nfunc TestX(t *testing.T) {}\n' >"$work/olddep2/x/x_test.go"
 gotest_in() { # IMPL NAME WANT-LINE PKG TEST
   local impl=$1 name=$2 want=$3 got rc wrc=1
-  got=$(LAUNCHER_IMPL=$impl sh "$src/scripts/launcher.sh" gotest "$4" "$5" 2>&1); rc=$?
+  got=$(LAUNCHER_IMPL=$impl sh "$src/scripts/launcher.sh" gotest "$4" "$5" 2>"$work/diagnostics"); rc=$?
   [[ $want == PASS* ]] && wrc=0
   if [[ $got == "$want" && $rc -eq $wrc ]]; then echo "ok   $name (exit $rc)"
   else echo "FAIL $name: got '$got' exit $rc, want '$want'"; failed=1; fi
@@ -542,6 +542,37 @@ gotest_in "$m6" writes-root-go-mod-fail 'FAIL TestWriteRoot' ./writer TestWriteR
 cmp -s "$m6/go.mod" "$work/m6.go.mod" && { echo "FAIL writes-root-go-mod-fail: the test did not write go.mod"; failed=1; }
 gotest_in "$m6" writes-nested-go-sum-fail 'FAIL TestWriteNested' ./n TestWriteNested
 [[ -f $m6/n/go.sum ]] || { echo "FAIL writes-nested-go-sum-fail: the test did not write go.sum (nothing is restored)"; failed=1; }
+
+# Keep the verdict on stdout and include the actual failing step even
+# when it follows a long trace. Do not rerun a failed test for its output.
+mkdir -p "$m6/diagnostic"
+cat >"$m6/diagnostic/diagnostic_test.go" <<'EOF'
+package diagnostic
+
+import "testing"
+
+func TestFailure(t *testing.T) {
+    t.Logf("first line %0400d", 1)
+    t.Fatal("step 2 (agent list): fixture timeout")
+}
+
+func TestQuiet(t *testing.T) { t.Log("hidden on success") }
+EOF
+export LAUNCHER_FAILURE_LOG="$work/judge.log"
+gotest_in "$m6" gotest-failure-detail 'FAIL TestFailure' ./diagnostic TestFailure
+for file in "$work/diagnostics" "$work/judge.log"; do
+  if ! grep -qF 'first line' "$file" || ! grep -qF 'step 2 (agent list): fixture timeout' "$file"; then
+    echo "FAIL missing go test diagnostics in $file"; failed=1
+  fi
+done
+gotest_in "$m6" gotest-success-quiet 'PASS TestQuiet' ./diagnostic TestQuiet
+if [[ -s $work/diagnostics ]] || grep -q 'hidden on success' "$work/judge.log"; then
+  echo "FAIL successful test leaked its log"; failed=1
+fi
+unset LAUNCHER_FAILURE_LOG
+echo 'package diagnostic; func broken(' >"$m6/diagnostic/broken.go"
+gotest_in "$m6" gotest-list-error 'FAIL TestQuiet' ./diagnostic TestQuiet
+grep -qF 'broken.go' "$work/diagnostics" || { echo "FAIL missing build error"; failed=1; }
 
 if [[ -n ${CONFORM:-} ]]; then
   if "$CONFORM" spec check "$s" >"$work/out" 2>&1; then echo "ok   lint (conform spec check)"
