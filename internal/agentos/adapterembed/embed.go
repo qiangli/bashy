@@ -2,7 +2,8 @@
 // See LICENSE for licensing information
 
 // Package adapterembed embeds the Bash# command adapter scripts (.bsh) from
-// optional/, toolchain/, yoke/, and examples/ (custom/ is now mechanism-only and embeds no .bsh) into the bashy binary
+// optional/, toolchain/, yoke/, and bundled/ (examples/ lives in dhnt/examples
+// and is fetched at runtime; custom/ is mechanism-only) into the bashy binary
 // as the last-resort fallback in resolveAdapterScript. Go-fence scripts also
 // carry their pinned module metadata; standalone adapter Go sources stay external.
 //
@@ -14,5 +15,5 @@ import "embed"
 // The directory patterns include go.mod.embed and go.sum companions. A literal
 // go.mod would make go:embed treat its directory as a separate Go module.
 //
-//go:embed optional toolchain yoke bundled examples
+//go:embed optional toolchain yoke bundled
 var FS embed.FS

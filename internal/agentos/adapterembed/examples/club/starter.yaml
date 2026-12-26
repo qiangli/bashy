@@ -1,4 +1,0 @@
-spec_dir: spec
-binary: club
-shop_data: cmd/server/club.json
-base_contract: spec/CONTRACT.md

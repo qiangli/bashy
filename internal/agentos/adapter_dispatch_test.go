@@ -521,7 +521,7 @@ func TestResolveAndRunEmbeddedAdapterEmptyHomeAndCwd(t *testing.T) {
 			{"optional", "jq"},
 			{"toolchain", "cmake"},
 			{"optional", "gh"},
-			{"examples", "desktop"},
+			{"examples", "today"},
 			{"examples", "desk/notepad"},
 		} {
 			got1 := resolveAdapterScript(tc[0], tc[1])
@@ -550,11 +550,11 @@ func TestResolveAndRunEmbeddedAdapterEmptyHomeAndCwd(t *testing.T) {
 			t.Fatalf("resolveAdapterScript for missing entry = %q, want empty", got)
 		}
 
-		// Run a pure Bash# embedded adapter (examples/notes/notes.bsh, which also
-		// sources ../desk/kit/outpost.bsh) with empty HOME/cwd and no source pin.
-		notesOut, notesErr, notesCode := captureCommandAdapterRun(t, "examples", "notes", "notes", []string{"status"})
-		if notesCode != 0 || !strings.Contains(notesOut, "notes: not installed") {
-			t.Fatalf("embedded examples/notes status: code=%d stderr=%q stdout=%q", notesCode, notesErr, notesOut)
+		// Run a pure Bash# embedded bundled adapter (bundled/desk/form/form.bsh, which also
+		// sources ../kit/outpost.bsh) with empty HOME/cwd and no source pin.
+		formPath := resolveAdapterScript("examples", "desk/form")
+		if formPath == "" || !isRegularFile(filepath.Join(filepath.Dir(formPath), "..", "kit", "outpost.bsh")) {
+			t.Fatalf("embedded bundled/desk/form or outpost.bsh missing: %q", formPath)
 		}
 
 		// The materialized toolbox mirror carries its bin/toolbox launcher
@@ -626,13 +626,12 @@ func TestResolveAndRunEmbeddedAdapterEmptyHomeAndCwd(t *testing.T) {
 		t.Chdir(emptyCwd)
 		t.Setenv("PWD", emptyCwd)
 
-		got := resolveAdapterScript("examples", "collab-save")
+		got := resolveAdapterScript("examples", "today")
 		if got == "" || !isRegularFile(got) {
 			t.Fatalf("resolveAdapterScript with empty HOME env = %q, want materialized file", got)
 		}
-		out, errStr, code := captureCommandAdapterRun(t, "examples", "collab-save", "collab-save", nil)
-		if code != 2 || !strings.Contains(errStr, "collab-save save PATH...") {
-			t.Fatalf("embedded examples/collab-save with empty HOME env: code=%d stderr=%q stdout=%q", code, errStr, out)
+		if !strings.Contains(filepath.ToSlash(got), "/bundled/today/today.bsh") {
+			t.Fatalf("legacy examples/today did not resolve to bundled/today/today.bsh: %q", got)
 		}
 	})
 }
@@ -685,14 +684,14 @@ func TestResolveAdapterScriptPrecedence(t *testing.T) {
 	if embeddedPath == "" || !strings.Contains(filepath.ToSlash(embeddedPath), "/embedded-adapters/") {
 		t.Fatalf("step 1 (embedded fallback): got %q, want embedded-adapters cache path", embeddedPath)
 	}
-	// Companion helper materialization check for examples/notes -> examples/desk/kit/outpost.bsh.
-	notesPath := resolveAdapterScript("examples", "notes")
-	if notesPath == "" {
-		t.Fatal("resolveAdapterScript(examples, notes) returned empty path")
+	// Companion helper materialization check for bundled/desk/form -> bundled/desk/kit/outpost.bsh.
+	formPath := resolveAdapterScript("examples", "desk/form")
+	if formPath == "" {
+		t.Fatal("resolveAdapterScript(examples, desk/form) returned empty path")
 	}
-	companionPath := filepath.Join(filepath.Dir(notesPath), "..", "desk", "kit", "outpost.bsh")
+	companionPath := filepath.Join(filepath.Dir(formPath), "..", "kit", "outpost.bsh")
 	if !isRegularFile(companionPath) {
-		t.Fatalf("expected companion helper materialized at %q alongside %q", companionPath, notesPath)
+		t.Fatalf("expected companion helper materialized at %q alongside %q", companionPath, formPath)
 	}
 
 	// 2. On-disk candidate root beats embedded.

@@ -108,12 +108,27 @@ var (
 	shippedIndex map[string]shippedTool
 )
 
+// externalExampleShipped lists tools that moved to dhnt/examples and do not
+// have a row in bundled/defaults/bashy-defaults.bsh. First use fetches the
+// release-pinned source (including examples/); offline without it fails with
+// the command to retry.
+var externalExampleShipped = map[string]shippedTool{
+	"table":                {Name: "table", Kind: shippedRegister, Source: "examples/table/register.sh"},
+	"site-check":           {Name: "site-check", Kind: shippedRegister, Source: "examples/site-check/register.sh"},
+	"sentence-exam":        {Name: "sentence-exam", Kind: shippedRegister, Source: "examples/sentence-exam/sentence-exam.bsh"},
+	"transcribe-whisper":   {Name: "transcribe-whisper", Kind: shippedRegister, Source: "examples/transcribe/adapters/register.sh"},
+	"transcribe-webm-opus": {Name: "transcribe-webm-opus", Kind: shippedRegister, Source: "examples/transcribe/webm-opus/register.sh"},
+}
+
 // shippedTools returns the index, built once from the embedded sources.
 // Precedence on a name two sources claim: adapter, then default, then
 // register — the order the front door itself consults them.
 func shippedTools() map[string]shippedTool {
 	shippedOnce.Do(func() {
 		idx := map[string]shippedTool{}
+		for n, t := range externalExampleShipped {
+			idx[n] = t
+		}
 		for rel, names := range shippedRegisterIndex() {
 			for _, n := range names {
 				idx[n] = shippedTool{Name: n, Kind: shippedRegister, Source: rel}
@@ -166,7 +181,7 @@ func lookupShippedTool(name string) (shippedTool, bool) {
 // repository-relative slash path → content.
 func shippedRegisterScripts() map[string][]byte {
 	out := map[string][]byte{}
-	for _, root := range []string{"bundled", "examples"} {
+	for _, root := range []string{"bundled"} {
 		_ = fs.WalkDir(adapterembed.FS, root, func(p string, d fs.DirEntry, err error) error {
 			if err != nil || d.IsDir() || !layout.IsShippedRegisterScript(p) {
 				return nil

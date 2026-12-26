@@ -664,6 +664,7 @@ func resolveAdapterScript(folder, entry string) string {
 	if folder == "examples" && entry == "defaults" {
 		relSlash = defaultsScriptRel
 	}
+	relSlash = layout.ResolveBundledPath(relSlash)
 	rel := filepath.FromSlash(relSlash)
 
 	if override := strings.TrimSpace(os.Getenv(adaptersRootEnv)); override != "" {
@@ -701,13 +702,15 @@ func resolveAdapterScript(folder, entry string) string {
 	// install must first materialize the release-pinned source tree. This uses
 	// yoke's pure-Go fetcher and therefore does not depend on a host git or Go
 	// installation; the wrapper's run_go path provisions Go afterward.
-	if !certProfile() && embeddedAdapterBuildsGo(relSlash) {
+	if !certProfile() && (embeddedAdapterBuildsGo(relSlash) || strings.HasPrefix(relSlash, "examples/")) {
 		home := strings.TrimSpace(src.Home())
 		if home != "" {
 			if err := adapterSourceFetch(home); err == nil {
 				if p := installedAdapterScript(home, rel); p != "" {
 					return p
 				}
+			} else if strings.HasPrefix(relSlash, "examples/") {
+				fmt.Fprintf(os.Stderr, "bashy: %s is in dhnt/examples and not available offline: %v\n  fix: run 'bashy src fetch bashy' while online, then retry\n", relSlash, err)
 			} else if refreshSrcPinForAdapters(home) == nil &&
 				(hasAdapterSource(home) || strings.TrimSpace(os.Getenv("BASHY_ADAPTER_DEBUG")) != "") {
 				// A checkout that is present and still refused is the cause
@@ -814,6 +817,7 @@ func materializeEmbeddedAdapter(relSlash string) string {
 	sum := h.Sum(nil)
 	digest := hex.EncodeToString(sum[:16])
 
+	relSlash = layout.ResolveBundledPath(relSlash)
 	rel := filepath.FromSlash(relSlash)
 	companionRel := filepath.FromSlash(embeddedOutpostHelper)
 cache:

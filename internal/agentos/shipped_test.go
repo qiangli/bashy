@@ -147,7 +147,7 @@ func TestShippedIndexMatchesSourceTree(t *testing.T) {
 	idx := shippedTools()
 	registerIdx := shippedRegisterIndex()
 	seenOnDisk := map[string]bool{}
-	err := filepath.WalkDir(filepath.Join(root, "examples"), func(p string, d fs.DirEntry, werr error) error {
+	err := filepath.WalkDir(filepath.Join(root, "bundled"), func(p string, d fs.DirEntry, werr error) error {
 		if werr != nil {
 			return werr
 		}
@@ -213,7 +213,7 @@ func TestShippedIndexMatchesSourceTree(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(seenOnDisk) == 0 {
-		t.Fatal("no examples/**/register.sh found in the source tree")
+		t.Fatal("no bundled/**/register.sh found in the source tree")
 	}
 	for rel := range registerIdx {
 		if !seenOnDisk[rel] {
@@ -237,22 +237,28 @@ func TestShippedIndexMatchesSourceTree(t *testing.T) {
 			t.Errorf("adapted verb %q is not in the shipped index as an adapter", n)
 		}
 	}
-	for _, src := range []string{"bundled/desk/viewer/register.sh", "examples/on-call-elf/register.sh", "examples/google/register.sh"} {
+	for _, src := range []string{"bundled/desk/viewer/register.sh"} {
 		if len(registerIdx[src]) == 0 {
 			t.Errorf("%s yields no names", src)
 		}
 	}
-	for want, src := range map[string]string{"viewer": "bundled/desk/viewer/register.sh", "elf-check": "examples/on-call-elf/register.sh", "google-email-read": "examples/google/register.sh", "transcribe-whisper": "examples/transcribe/adapters/register.sh"} {
+	for want, src := range map[string]string{"viewer": "bundled/desk/viewer/register.sh", "transcribe-whisper": "examples/transcribe/adapters/register.sh"} {
 		if got := shippedRegisterPathOf(want); got != src {
 			t.Errorf("%s derived from %q, want %s", want, got, src)
 		}
 	}
-	if slices.Contains(registerIdx["examples/on-call-elf/register.sh"], "shop") {
-		t.Error("on-call-elf: a watched SITE name was read as a command name")
-	}
 	for src := range shippedOperatorOnly {
-		if _, ok := registerIdx[src]; !ok {
-			t.Errorf("shippedOperatorOnly names %s, which is not a shipped register.sh", src)
+		found := false
+		for _, tool := range externalExampleShipped {
+			if tool.Source == src {
+				found = true
+				break
+			}
+		}
+		if !found {
+			if _, ok := registerIdx[src]; !ok {
+				t.Errorf("shippedOperatorOnly names %s, which is not a shipped register.sh", src)
+			}
 		}
 	}
 }
@@ -286,6 +292,13 @@ func TestShippedEveryNameResolvesOrIsRegistrable(t *testing.T) {
 					t.Fatalf("%s dispatches as an adapter before the fallback; lookupShippedTool must not claim it", name)
 				}
 			case shippedDefault:
+				if strings.HasPrefix(tool.Source, "examples/") {
+					// Lives in dhnt/examples and is fetched at runtime on first use.
+					if !strings.HasSuffix(tool.Source, ".bsh") {
+						t.Fatalf("DEFAULT_COMMANDS row %s has unexpected examples path %s", name, tool.Source)
+					}
+					return
+				}
 				if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(tool.Source))); err != nil {
 					t.Fatalf("DEFAULT_COMMANDS row %s names %s, which is not in the source tree", name, tool.Source)
 				}
@@ -293,6 +306,13 @@ func TestShippedEveryNameResolvesOrIsRegistrable(t *testing.T) {
 					t.Fatalf("setup command %q, want bashy-defaults apply", got)
 				}
 			case shippedRegister:
+				if strings.HasPrefix(tool.Source, "examples/") {
+					// Lives in dhnt/examples and is fetched at runtime on first use.
+					if !strings.HasSuffix(tool.Source, ".sh") && !strings.HasSuffix(tool.Source, ".bsh") {
+						t.Fatalf("%s has unexpected examples path %s", name, tool.Source)
+					}
+					return
+				}
 				if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(tool.Source))); err != nil {
 					t.Fatalf("%s names %s, which is not in the source tree", name, tool.Source)
 				}
