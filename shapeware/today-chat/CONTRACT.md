@@ -136,14 +136,17 @@ behavior. Today only attaches to an existing session.
    and all automatic navigation. Render names, holder labels and errors as
    text. Do not interpret output as HTML, persist it in browser storage,
    cache it or send the screen to another address.
-9. **Bounded replay and follow.** Open at most the final 1600 KiB of the
+9. **Bounded replay and follow.** The CLI keeps its original 256 KiB replay. Today opens at most the final 1600 KiB of the
    capture, beginning at a safe character and escape boundary or obtaining
    a safe redraw. Watching sends no redraw key. For a partial
-   picture say “The picture completes at the next update” until a full
+   picture say “Showing recent output. Parts of the picture may be missing.” until a full
    redraw. Follow changes to the physical terminal's geometry. Avoid
    replaying old output at the new width. Compare text and cursor with
    full xterm.js replay on isolated Claude, Codex, Antigravity and ZCode
-   recordings. Keep captures outside the source tree. Follow new bytes once and in order. Rotation or truncation
+   recordings. The three non-ZCode recordings matched from 256 KiB. On
+   ZCode every clipped tail through 1536 KiB differed. The 1600 KiB replay
+   included the entire 1,600,473-byte recording. Longer sessions can have
+   an incomplete picture. Keep captures outside the source tree. Follow new bytes once and in order. Rotation or truncation
    starts a fresh tail of that launch. Allow at most eight viewers per
    session. Each has one reader that stops with its socket. Bound queued
    bytes per viewer. A slow or hidden viewer falls back to a fresh tail
@@ -1260,6 +1263,7 @@ exit: 0
 ### A-149
 Exercise the shared capture reader with a file over 100 MiB. Measure bytes read on initial replay. Read at most 1600 KiB, recover at split UTF-8 and control boundaries, compare ordinary replay and live bytes with the capture, then rotate and truncate without hanging or replaying old data.
 ```console
+$ session gotest github.com/qiangli/yoke/pkg/chat TestAttachControlOldQuestionIsNotTyped
 $ session gotest github.com/qiangli/yoke/pkg/chat TestAttachCaptureTail
 PASS TestAttachCaptureTail
 ```
