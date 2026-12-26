@@ -143,6 +143,9 @@ func (t *Table) Workspace(path string) (string, error) {
 			continue
 		}
 		real, err := filepath.EvalSymlinks(home)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
 		if err != nil {
 			return "", denied
 		}
