@@ -241,7 +241,7 @@ func dispatchCommands(args []string) int {
 			fmt.Println("  --json         machine-readable (default under $BASHY_AGENTIC)")
 			fmt.Println("  --json=false   force text even under $BASHY_AGENTIC (alias --plain)")
 			fmt.Println("  --agentic      compact agent-oriented discovery and safety guide")
-			fmt.Println("  --all          include hidden compatibility aliases")
+			fmt.Println("  --all          every command, with the low-usage, experimental and alias names")
 			fmt.Println("  --gnu          include GNU coreutils parity/gap inventory")
 			fmt.Println("  --features     machine-readable one-command feature/gap report")
 			fmt.Println("Command Atlas views:")
