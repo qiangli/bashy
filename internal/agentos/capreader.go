@@ -248,13 +248,8 @@ func (r effectReader) bashyEffects(argv []string, depth int) []string {
 	case "--version", "--help":
 		return []string{atlas.EffPure}
 	}
-	for _, a := range argv[1:] {
-		if !strings.HasPrefix(a, "-") {
-			break
-		}
-		if !strings.HasPrefix(a, "--") && strings.Contains(a, "i") {
-			return nil // an interactive shell saves its history on exit, unchecked
-		}
+	if mayBeInteractive(argv[1:]) {
+		return nil // an interactive shell saves its history on exit, unchecked
 	}
 	if script, ok := dashCScript(argv[1:]); ok {
 		if governed {
@@ -269,6 +264,26 @@ func (r effectReader) bashyEffects(argv []string, depth int) []string {
 		return []string{atlas.EffPure}
 	}
 	return nil
+}
+
+// mayBeInteractive reports whether a bashy's options can make it interactive.
+// It looks at every word up to the -c script, also behind an option's value
+// (-o vi -i), so an -i meant for a script file counts as well.
+func mayBeInteractive(args []string) bool {
+	for _, a := range args {
+		switch {
+		case a == "--":
+			return false
+		case strings.HasPrefix(a, "--rcfile"), strings.HasPrefix(a, "--init-file"):
+			return true // of use only to an interactive shell
+		case strings.HasPrefix(a, "--") || a == "" || a[0] != '-' && a[0] != '+':
+		case strings.Contains(a, "i"):
+			return true
+		case a[0] == '-' && strings.Contains(a, "c"):
+			return false
+		}
+	}
+	return false
 }
 
 // envEffects reads an env call: its assignments and options can change which
