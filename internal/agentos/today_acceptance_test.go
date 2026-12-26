@@ -51,7 +51,7 @@ func newTodaySandbox(t *testing.T, ctx context.Context) todaySandbox {
 	if err != nil {
 		t.Fatalf("resolve the Bashy checkout: %v. Rerun TestTodayAcceptance from the checkout", err)
 	}
-	app := filepath.Join(root, "examples", "today")
+	app := filepath.Join(root, "bundled", "today")
 	bin := filepath.Join(t.TempDir(), "bashy")
 	goBin := filepath.Join(runtime.GOROOT(), "bin", "go")
 	if runtime.GOOS == "windows" {
@@ -73,7 +73,7 @@ func newTodaySandbox(t *testing.T, ctx context.Context) todaySandbox {
 	hub := cloudboxfake.New(t)
 	card, err := os.ReadFile(filepath.Join(app, "card.html"))
 	if err != nil {
-		t.Fatalf("read the Today view: %v. Check examples/today/card.html", err)
+		t.Fatalf("read the Today view: %v. Check bundled/today/card.html", err)
 	}
 	write := func(path string, content []byte) {
 		t.Helper()
@@ -146,11 +146,11 @@ func newTodaySandbox(t *testing.T, ctx context.Context) todaySandbox {
 		run := func(args ...string) []byte { return runFor(t, args...) }
 		write(filepath.Join(commands, "card.html"), card)
 		for _, file := range []string{"sources.yaml", "starters.yaml"} {
-			data, err := os.ReadFile(filepath.Join(root, "examples", "apps", file))
+			data, err := os.ReadFile(filepath.Join(root, "bundled", "apps", file))
 			if err != nil {
-				t.Fatalf("read Apps defaults: %v. Check examples/apps/%s", err, file)
+				t.Fatalf("read Apps defaults: %v. Check bundled/apps/%s", err, file)
 			}
-			write(filepath.Join(bashyHome, "src", "github.com", "qiangli", "bashy", "examples", "apps", file), data)
+			write(filepath.Join(bashyHome, "src", "github.com", "qiangli", "bashy", "bundled", "apps", file), data)
 		}
 		run("commands", "add", "today",
 			"--set", "exec.0="+bin, "--set", "exec.1=--bashsharp",

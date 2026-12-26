@@ -38,10 +38,7 @@ func TestShapeProfilePageCLI(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	layout, err := os.ReadFile(filepath.Join("..", "..", "examples", "shaping", "profile-page", profilepage.LayoutFile))
-	if err != nil {
-		t.Fatal(err)
-	}
+	layout := []byte("order:\n  - contact\n  - links\n  - embed\nheadings:\n  contact: Contact\n  links: Links\n  embed: Embed\nspacing: comfortable\n")
 	if err := os.WriteFile(filepath.Join(source, profilepage.LayoutFile), layout, 0600); err != nil {
 		t.Fatal(err)
 	}

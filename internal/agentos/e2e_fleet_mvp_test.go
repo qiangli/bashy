@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -15,6 +16,7 @@ import (
 
 	gogit "github.com/go-git/go-git/v5"
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/qiangli/bashy/internal/agentos/adapterembed"
 	ygit "github.com/qiangli/yoke/git"
 	"github.com/qiangli/yoke/pkg/ask"
 	"github.com/qiangli/yoke/pkg/issue"
@@ -118,12 +120,8 @@ func TestE2EFleetMVP(t *testing.T) {
 		}
 	}()
 
-	// Share-docs leg: V17 landed (4993ce3f) and is cherry-picked here; its
-	// Drive-sourced approval flow is covered by examples/share-docs tests
-	// (TestSources/TestE2EMailToCircleAcrossVendorClients), run by e2e_fleet.sh.
-	if _, err := os.Stat("../../examples/share-docs/share-docs.bsh"); err != nil {
-		t.Fatalf("BLOCKED: share-docs (V17) not present: %v", err)
-	}
+	// Share-docs leg: Drive-sourced approval flow is covered by share-docs
+	// tests in dhnt/examples, run by e2e_fleet.sh when examples/ is filled.
 
 	// muse (contractor member) wishes; ledger records principal.
 	if out, refusal := callSite(t, clients["muse"], "shape_wish", map[string]any{"request": "add team photo", "page": "/about"}); refusal != "" || out["principal"] != "muse@example.com" {
@@ -188,7 +186,7 @@ func TestShapingMVPE2E(t *testing.T) {
 
 	// Use the shipped Today source with a cheap offline smoke check in its sandbox copy.
 	source := t.TempDir()
-	if err := os.CopyFS(source, os.DirFS(filepath.Join(f.root, "examples", "today"))); err != nil {
+	if err := os.CopyFS(source, os.DirFS(filepath.Join(f.root, "bundled", "today"))); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Rename(filepath.Join(source, "app.mod"), filepath.Join(source, "go.mod")); err != nil {
@@ -429,7 +427,13 @@ func TestShapingMVPE2E(t *testing.T) {
 		path := filepath.Join(a.home, "feed.json")
 		f.write(path, []byte(`[{"number":17,"title":"Give the feed a greeting","author":"fixture"}]`))
 		run(t, "shape", "auto", "on")
-		run(t, "commands", "add", "shape-feed", "--set", "exec.0="+f.bin, "--set", "exec.1=--bashsharp", "--set", "exec.2="+filepath.Join(f.root, "examples", "shape-feed", "shape-feed.bsh"), "--set", "effects.0=read", "--set", "effects.1=write", "--set", "effects.2=exec", "--set", "effects.3=net")
+		shapeFeed, err := fs.ReadFile(adapterembed.FS, "examples/shape-feed/shape-feed.bsh")
+		if err != nil {
+			t.Fatal(err)
+		}
+		shapeFeedPath := filepath.Join(a.home, "shape-feed.bsh")
+		f.write(shapeFeedPath, shapeFeed)
+		run(t, "commands", "add", "shape-feed", "--set", "exec.0="+f.bin, "--set", "exec.1=--bashsharp", "--set", "exec.2="+shapeFeedPath, "--set", "effects.0=read", "--set", "effects.1=write", "--set", "effects.2=exec", "--set", "effects.3=net")
 		out := run(t, "shape-feed", "today", "--source", "file:"+path, "--apply")
 		// Approval archives the candidate. Its feed todo retains the ID and revision.
 		items, err := todo.RepoStore(work).List()
