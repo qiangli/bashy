@@ -20,4 +20,5 @@ skills/bashy/commands/transcribe.dhnt text eol=lf
 docs/patches/*.diff -whitespace
 # Tests compare these checkout bytes line-for-line; Windows autocrlf must not rewrite them.
 internal/agentos/testdata/** text eol=lf
+internal/agentos/testdata/create-to-post/*.png binary
 skills/** text eol=lf
