@@ -205,7 +205,7 @@ self-contained header included at compile time where it has one) and whose
 from one, and three Go repos (gh, Hugo, Caddy) whose fence imports an
 unchanged checkout package and whose `run` launches the `go build` output —
 live in
-[`examples/dag/`](../examples/dag/) and are gated by `make smoke-dag-python`,
+[`examples/dag/`](https://github.com/dhnt/examples/tree/main/dag/) and are gated by `make smoke-dag-python`,
 `make smoke-dag-typescript`, `make smoke-dag-rust`, `make smoke-dag-c`, and
 the self-provisioning `make smoke-dag-go`.
 

@@ -1,6 +1,6 @@
 # Author a transcription source or decoder
 
-The editable [`pipeline.bsh`](../examples/transcribe/pipeline.bsh) calls four
+The editable [`pipeline.bsh`](https://github.com/dhnt/examples/blob/main/transcribe/pipeline.bsh) calls four
 ordinary registered commands: acquire, decode, infer and export. A new source
 or decoder is an executable that reads one v1 JSON request path from argv and
 writes one v1 JSON result to stdout. Register its command record in the normal
@@ -11,7 +11,7 @@ contract is in [transcribe-contract.md](transcribe-contract.md).
 
 Install the admitted native Bashy binary, seed helper, decoder, inference binary
 and model for your host. Follow the exact build and registration instructions in
-[the seed adapter README](../examples/transcribe/adapters/README.md), and use
+[the seed adapter README](https://github.com/dhnt/examples/blob/main/transcribe/adapters/README.md), and use
 [`transcribe.md`](../skills/bashy/commands/transcribe.md) to register the one
 pipeline body and its skill face. Run model setup deliberately before going
 offline. The seed helper verifies configured executable hashes at invocation;
@@ -36,7 +36,7 @@ replay the downloaded local media instead.
 
 ## Walk through two new adapters
 
-[`verify-http-fixture-extension.sh`](../examples/transcribe/verify-http-fixture-extension.sh)
+[`verify-http-fixture-extension.sh`](https://github.com/dhnt/examples/blob/main/transcribe/verify-http-fixture-extension.sh)
 is a complete, disposable example. It creates a loopback page containing a
 media reference and a small FPCM file. Its `fixture-site` operation really
 fetches the page and media; `fixture-fpcm` validates the media bytes and emits
@@ -112,7 +112,7 @@ speech recognition or native inference evidence.
    TXT/SRT/VTT, run a speech-bearing fixture through the registered source and
    decoder with an admitted inference provider, then inspect each export and
    the skill/function receipts as in the
-   [native gate](../examples/transcribe/verify-controlled-native.py).
+   [native gate](https://github.com/dhnt/examples/blob/main/transcribe/verify-controlled-native.py).
 
 ## Dependency and license boundary
 
@@ -122,7 +122,7 @@ identity, not redistribution permission or native support. The optional FFmpeg
 record is separately admitted and is not installed by seed registration. The
 YouTube source uses an independently pinned yt-dlp runtime; its source license
 does not settle bundled executable, Python, JavaScript runtime or model terms.
-Follow [the dependency setup guide](../examples/transcribe/dependencies/README.md)
+Follow [the dependency setup guide](https://github.com/dhnt/examples/blob/main/transcribe/dependencies/README.md)
 and the project's [licensing policy](licensing-supply-chain-policy.md) before
 shipping an adapter or downloaded tool. Keep acquired media, model weights and
 transcripts outside public source control.

@@ -44,4 +44,4 @@ own machines and choose your own agent, use bashy.
   custom MCP servers; its author sells one)
 - dhnt bashy: <https://dhnt.io>, <https://github.com/qiangli/bashy>,
   [software shaping](software-shaping.md),
-  [storefront starter](../examples/storefront/README.md)
+  [storefront starter](https://github.com/dhnt/examples/blob/main/storefront/README.md)

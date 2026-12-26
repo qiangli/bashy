@@ -13,6 +13,6 @@
    prediction lifecycle, and artifact handoff with fixtures. Leave any live
    paid smoke to explicit operator approval.
 
-The [rod README](../examples/api-rods/README.md) names the model schemas and
+The [rod README](https://github.com/dhnt/examples/blob/main/api-rods/README.md) names the model schemas and
 operational limits. This plan changes no model or browser venue on the dev
 host.

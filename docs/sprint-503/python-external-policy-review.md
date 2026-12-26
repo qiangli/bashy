@@ -3,7 +3,7 @@
 Reviewed at Bashy `8fc4dd34` on 2026-10-25. This is an evidence and policy
 boundary for the transcription prerequisite, not product or operator-host
 admission. All six entries in
-[`operator-python-admission.json`](../../examples/transcribe/dependencies/operator-python-admission.json)
+[`operator-python-admission.json`](https://github.com/dhnt/examples/blob/main/transcribe/dependencies/operator-python-admission.json)
 remain `unadmitted`; `--install` and `--verify-existing` therefore reject them.
 
 ## Exact candidate artifacts
@@ -62,12 +62,12 @@ permissive-only packaging rule. An operator-supplied, separately installed
 native VC runtime is the present research route; a Bashy-managed fetch or
 redistribution route needs a separate license and artifact decision.
 
-The [Windows policy](../../examples/transcribe/dependencies/windows-external-runtime.json)
+The [Windows policy](https://github.com/dhnt/examples/blob/main/transcribe/dependencies/windows-external-runtime.json)
 pins System32 `MSVCP140.dll` and `VCRUNTIME140.dll` version `14.51.36247.0` and
 their architecture-specific hashes. The installed-Python reviews observed
 `MSVCP140.dll` resolved from System32 and `VCRUNTIME140.dll` from the Python
 install directory, with distinct hashes. The current
-[`probe_python_loaded_vc.py`](../../examples/transcribe/dependencies/probe_python_loaded_vc.py)
+[`probe_python_loaded_vc.py`](https://github.com/dhnt/examples/blob/main/transcribe/dependencies/probe_python_loaded_vc.py)
 explicitly loads each DLL by name before checking its resolved path. Its result
 proves resolution in that probe, not that Python or yt-dlp imported both DLLs
 before the probe. Preserve both System32 and app-local checks; an older or

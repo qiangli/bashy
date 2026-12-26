@@ -40,7 +40,7 @@ Describe a change to an app you use — in plain words — and get a candidate y
 can review, verify and approve for yourself, with history and undo: your
 version of the tool, and a way back. Web shaping is an **opt-in trial**:
 personal versions affect the selected user only. bashy itself is shapeable
-this way. **[Start with Hello World →](../examples/shaping/hello-world/README.md)**
+this way. **[Start with Hello World →](https://github.com/dhnt/examples/blob/main/shaping/hello-world/README.md)**
 The canonical definition, rules and status are in
 [software-shaping.md](software-shaping.md).
 
@@ -82,7 +82,7 @@ check it with `bashy --version`.
 Then take the tour — 27 small programs with pinned transcripts and one
 script that runs them all on your machine, also written as a procedure your
 coding agent can drive: **[bashsharp/tour](https://github.com/bashsharp/tour)**.
-The ten-minute version is in this repo: [`examples/quickstart/`](../examples/quickstart/).
+The ten-minute version is in this repo: [`examples/quickstart/`](https://github.com/dhnt/examples/tree/main/quickstart/).
 
 ```bash
 @guard(effects: "read")

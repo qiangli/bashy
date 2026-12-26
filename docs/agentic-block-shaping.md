@@ -30,7 +30,7 @@ an automatic self-modification trigger.
 ## Explicit composition example
 
 Use a Sprint 564 H2-capable Bashy build; an installed release may predate
-`bashy shape`. Register the [Hello World app](../examples/shaping/hello-world/README.md)
+`bashy shape`. Register the [Hello World app](https://github.com/dhnt/examples/blob/main/shaping/hello-world/README.md)
 and configure its shaping agent first. Set `SHAPE_USER` to the selected app
 principal, `SHAPE_ACTOR` to the caller's existing authorized identity, and
 `SHAPE_AGENT` to an installed `tool:model` binding. Agent callers retain the
@@ -63,12 +63,12 @@ shows composition without introducing a second shaping API or new syntax.
 
 Existing runnable language examples provide the smaller building blocks:
 
-- [judge.bsh](../examples/quickstart/judge.bsh): deterministic contracts,
+- [judge.bsh](https://github.com/dhnt/examples/blob/main/quickstart/judge.bsh): deterministic contracts,
   read-effect guard and status 6 yield without a model.
-- [actions.bsh](../examples/agentic/actions.bsh) and
-  [summarize.bsh](../examples/agentic/summarize.bsh): a marked shell function
+- [actions.bsh](https://github.com/dhnt/examples/blob/main/agentic/actions.bsh) and
+  [summarize.bsh](https://github.com/dhnt/examples/blob/main/agentic/summarize.bsh): a marked shell function
   plus an entry block that explicitly invokes governed chat.
-- [typed.bsh](../examples/agentic/typed.bsh): the same boundary for typed
+- [typed.bsh](https://github.com/dhnt/examples/blob/main/agentic/typed.bsh): the same boundary for typed
   functions and methods. [Native embedding notes](agentic-action-example.md)
   explain how the handler carries the scope bit to cooperating tools.
 

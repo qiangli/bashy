@@ -131,7 +131,7 @@ For a repository it comes down to three shipped pieces:
   happens to be installed. `bashy check --prepare` fetches them ahead of time,
   for example into a container image.
 
-Proof on real code: [`examples/dag/`](../examples/dag/) drives unchanged
+Proof on real code: [`examples/dag/`](https://github.com/dhnt/examples/tree/main/dag/) drives unchanged
 checkouts of upstream projects through their own build and smoke targets.
 - **Python:** nanochat, mini-swe-agent
 - **TypeScript:** opencode, openclaw

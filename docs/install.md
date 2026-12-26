@@ -170,4 +170,4 @@ Real-repository examples driven by `bashy dag` — one `dag.md` each for
 GitHub CLI, Hugo, Caddy, curl, git, FFmpeg, tesseract, llama.cpp, CMake, uv,
 Codex, Bun, OpenCode, OpenClaw, Hermes Agent and more, calling their Go,
 Python, TypeScript, Rust and C/C++ code as fenced islands — live under
-[`examples/dag/`](../examples/dag/).
+[`examples/dag/`](https://github.com/dhnt/examples/tree/main/dag/).

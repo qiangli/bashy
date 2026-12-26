@@ -16,7 +16,7 @@ to return its `text` field. Both use the Steward microphone’s registered local
 
 For URLs and explicit pipeline options, this skill’s executable step invokes
 the registered `transcribe-pipeline` command, whose only implementation is
-[`pipeline.bsh`](../../../examples/transcribe/pipeline.bsh). Run the script
+[`pipeline.bsh`](https://github.com/dhnt/examples/blob/main/transcribe/pipeline.bsh). Run the script
 directly with `bashy --bashsharp` to use the code-outer orientation. This
 skill face is embedded through bashy's single `bashy` skill; copy it to a
 local skill ring when editing the prose. The same Bash# file runs in both

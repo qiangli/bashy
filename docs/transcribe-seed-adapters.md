@@ -23,7 +23,7 @@ The seed implementation is not imported by shell dispatch and adds no startup
 initialization. It creates no alternative registry, receipt, command runtime or
 tool provisioner. User adapters can replace any stage without changing it.
 
-See [the adapter guide](../examples/transcribe/adapters/README.md) for setup,
+See [the adapter guide](https://github.com/dhnt/examples/blob/main/transcribe/adapters/README.md) for setup,
 individual stages, cleanup ownership, limitations, and the real native fixture
 manifest/gate. Pure PCM normalization uses linear interpolation; a separately
 selected media decoder handles compressed formats and video.

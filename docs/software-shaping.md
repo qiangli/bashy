@@ -13,7 +13,7 @@ quotes the sentence above and links here. The implementation contract is
 
 ## One finished example
 
-A shop owner runs the [storefront starter](../examples/storefront/README.md) and
+A shop owner runs the [storefront starter](https://github.com/dhnt/examples/blob/main/storefront/README.md) and
 wants a holiday notice.
 
 1. **The request:** "Say on the front page that we are closed from 28 December to 1 January."
@@ -91,7 +91,7 @@ A thing is shaped *correctly* only when all eight hold.
 | Promotion: remote, outgoing, push, incoming, pull | Shipped | the two-host [promotion gate](release-runbook.md#shaping-lifecycle-smoke-release-gate), required for a release that touches shaping |
 | Proposing a change upstream as a pull request from your fork; a member's own copy | Shipped since v1.0.0-rc.52 | [release notes](releases/v1.0.0-rc.52.md#shaping) |
 | Proposing a change to bashy's own source, tested in an isolated clone and approved into your `local` branch | Shipped in v1.0.0-rc.59 | [shape contract](../shapeware/shape/CONTRACT.md), S-34 to S-48 |
-| Hello World walkthrough (web and CLI) | Shipped example | [examples/shaping/hello-world](../examples/shaping/hello-world/README.md) |
+| Hello World walkthrough (web and CLI) | Shipped example | [examples/shaping/hello-world](https://github.com/dhnt/examples/blob/main/shaping/hello-world/README.md) |
 | Shaping on macOS and Windows | In progress; the full contract has been run on Linux only | [shape contract](../shapeware/shape/CONTRACT.md) |
 | Web console shaping, scoped to a principal | Opt-in trial | [shaping-trial.md](shaping-trial.md) |
 | A group shaping one app together, with the owner approving | Proven in a sandbox with a stand-in agent; a run with a real agent is still to come | [group shaping gate](../tests/group-shaping-e2e/README.md) |

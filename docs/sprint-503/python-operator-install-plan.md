@@ -160,7 +160,7 @@ remain source-build failures; neither proves an installed Python or license pass
    gates.
 
 For Linux, the plan command deliberately does not install a CI tarball. Use
-the [signed source setup](../../examples/transcribe/dependencies/README.md)
+the [signed source setup](https://github.com/dhnt/examples/blob/main/transcribe/dependencies/README.md)
 with the pinned archive, detached signature and release key, a new work
 directory, and a new private prefix for research only. Retain
 `source-build-receipt.json`, its complete file and dynamic-library inventories,

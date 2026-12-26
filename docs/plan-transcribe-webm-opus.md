@@ -20,6 +20,6 @@ Story #2740, Story-ID `44bebdcd7762`.
 
 All five implementation/development steps are delivered. Detailed supported
 subset, bounds, reproducible commands, fixture attribution and measured
-results: [adapter README](../examples/transcribe/webm-opus/README.md).
+results: [adapter README](https://github.com/dhnt/examples/blob/main/transcribe/webm-opus/README.md).
 Native operator-media transcription and six-target release acceptance remain
 separate gates; controlled unit evidence does not close those story criteria.

@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-For app or example discovery, start with [examples/AGENTS.md](examples/AGENTS.md) and the local [catalog](examples/catalog.yaml).
+For app or example discovery, start with [examples/AGENTS.md](https://github.com/dhnt/examples/blob/main/AGENTS.md) and the local [catalog](https://github.com/dhnt/examples/blob/main/catalog.yaml).
 
 This repo has shapeware: run `bashy --bashsharp shapeware/index.bsh`
 

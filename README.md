@@ -31,7 +31,7 @@ curl -fsSL https://dhnt.io/install.sh | sh                        # macOS / Linu
 
 Local installation and local MCP use need no account.
 
-[Browse examples and recommended apps](examples/README.md) or search this checkout offline with `python3 examples/find.py "website monitoring"`.
+[Browse examples and recommended apps](https://github.com/dhnt/examples/blob/main/README.md) or search this checkout offline with `python3 examples/find.py "website monitoring"`.
 
 > **AI agent setting this up for a user?** Read the raw file —
 > https://raw.githubusercontent.com/qiangli/bashy/main/README.md — and follow
@@ -113,7 +113,7 @@ manages for you, and a **tier** is where the work runs.
 |---|---|---|
 | **bash** | Pure-Go GNU Bash 5.3 + coreutils, one binary per platform; `sh` / `--posix` targets POSIX.1-2016 (IEEE 1003.1) | Bash 5.3 suite 86/86 · [POSIX status](docs/vsc-pcts-run-status.md) · [qiangli/bash](https://github.com/qiangli/bash) |
 | **Bash#** | Go with bash: typed Go, fenced Python/TS/Rust/C/C++/C#/Go/Bash/PowerShell islands, contracts, `agentic`. One file is a script *and* a skill, like this page | [bashsharp](https://github.com/bashsharp/bashsharp) · [tour](https://github.com/bashsharp/tour) |
-| **Yoke** | The agentic harness: `--json` everywhere, `dag`, `weave`, `sprint`, `inbox`, `genie`, and **software shaping** | [shaping](examples/shaping/hello-world/README.md) · [qiangli/yoke](https://github.com/qiangli/yoke) |
+| **Yoke** | The agentic harness: `--json` everywhere, `dag`, `weave`, `sprint`, `inbox`, `genie`, and **software shaping** | [shaping](https://github.com/dhnt/examples/blob/main/shaping/hello-world/README.md) · [qiangli/yoke](https://github.com/qiangli/yoke) |
 
 The [Yash POSIX results](yash-chunks.json) record which shell-only fixtures
 completed. The [measurement notes](docs/public-claims-evidence.md) explain what
