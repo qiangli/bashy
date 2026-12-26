@@ -99,6 +99,11 @@ func dksScopeConfig() (string, *dksKubeconfig, error) {
 // using a yaml.Node AST so other contexts and unknown fields are preserved.
 // Writes to a temporary file (mode 0600) in the same directory and renames.
 func setDKSScopeNamespace(path, ns string) error {
+	if resolved, err := filepath.EvalSymlinks(path); err == nil {
+		path = resolved
+	} else {
+		return err
+	}
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return err

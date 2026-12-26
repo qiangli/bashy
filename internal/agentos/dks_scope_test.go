@@ -118,6 +118,53 @@ func TestDKSScopeUseWritesCurrentContext(t *testing.T) {
 	}
 }
 
+func TestDKSScopeUseFollowsSymlink(t *testing.T) {
+	t.Setenv("BASHY_HOME", t.TempDir())
+	realDir := t.TempDir()
+	realPath := filepath.Join(realDir, "real-config")
+	if err := os.WriteFile(realPath, []byte(testKubeconfigYAML), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	linkPath := filepath.Join(t.TempDir(), "config")
+	if err := os.Symlink(realPath, linkPath); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("KUBECONFIG", linkPath)
+
+	orig := dksKubectlRunner
+	dksKubectlRunner = func(_ context.Context, _ string, _ []byte, args ...string) ([]byte, error) {
+		t.Fatalf("dks use @scope: must not call kubectl (got %v)", args)
+		return nil, nil
+	}
+	t.Cleanup(func() { dksKubectlRunner = orig })
+
+	handled, code := handleDKSScope([]string{"use", "@scope:team/app"})
+	if !handled || code != 0 {
+		t.Fatalf("handled=%v code=%d", handled, code)
+	}
+	fi, err := os.Lstat(linkPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fi.Mode()&os.ModeSymlink == 0 {
+		t.Fatalf("kubeconfig symlink was replaced by a regular file")
+	}
+	raw, err := os.ReadFile(realPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), "namespace: scope-team-app") {
+		t.Errorf("symlink target was not updated:\n%s", raw)
+	}
+	realInfo, err := os.Stat(realPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mode := realInfo.Mode().Perm(); mode != 0o600 {
+		t.Errorf("real kubeconfig mode = %04o; want 0600", mode)
+	}
+}
+
 func TestDKSScopeListPreparesBeforeClusterTimeout(t *testing.T) {
 	origPrepare, origRunner, origCluster := dksKubectlPrepare, dksKubectlRunner, dksClusterTimeout
 	t.Cleanup(func() {
