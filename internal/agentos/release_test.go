@@ -73,6 +73,9 @@ func runReleaseCmd(t *testing.T, args ...string) (stdout, stderr string, err err
 	var out, errb bytes.Buffer
 	cmd.SetOut(&out)
 	cmd.SetErr(&errb)
+	if args == nil {
+		args = []string{}
+	}
 	cmd.SetArgs(args)
 	cmd.SilenceErrors = true
 	silenceCobraUsage(cmd)

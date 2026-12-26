@@ -39,6 +39,9 @@ func executeQuota(cmd *cobra.Command, args ...string) (string, string, error) {
 	var out, stderr bytes.Buffer
 	cmd.SetOut(&out)
 	cmd.SetErr(&stderr)
+	if args == nil {
+		args = []string{}
+	}
 	cmd.SetArgs(args)
 	err := cmd.Execute()
 	return out.String(), stderr.String(), err

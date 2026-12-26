@@ -98,7 +98,7 @@ func TestStewardDutyJournalKeepsFailureText(t *testing.T) {
 	cmd.Flags().String("dir", dir, "")
 	var shown bytes.Buffer
 	cmd.SetOut(&shown)
-	cmd.SetArgs(nil)
+	cmd.SetArgs([]string{})
 	if err := cmd.Execute(); err != nil {
 		t.Fatal(err)
 	}
