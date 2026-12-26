@@ -1007,6 +1007,14 @@ func (d *Dist) Target(target string) error {
 	if err := d.Run(target+"-bashy", []string{bashyExe(), "scripts/build-bashy-artifact.sh", bashyBin, flags, tags}, sources["bashy"], env.with("BASHY_EXE", "/bashy")); err != nil {
 		return err
 	}
+	if _, err := checkSizeFile(target, bashyBin); err != nil {
+		return err
+	}
+	if target == runtime.GOOS+"/"+runtime.GOARCH {
+		if _, err := checkStartup(bashyBin, []string{"-c", ":"}, startupLimitDelta, startupSampleRuns, startupMaxRounds); err != nil {
+			return err
+		}
+	}
 	hostEnv := env.with()
 	delete(hostEnv, "GOOS")
 	delete(hostEnv, "GOARCH")

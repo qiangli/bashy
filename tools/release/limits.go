@@ -1,0 +1,159 @@
+package main
+
+import (
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"sort"
+	"time"
+)
+
+// releaseSizeLimits holds the maximum permitted byte size for the stock
+// release bashy binary per target platform: measured size at S990.7 + 2%.
+// Measured with CGO_ENABLED=0, -trimpath, -ldflags "-s -w" (darwin/windows)
+// and -ldflags "-w" (linux, keeps symbol table for runtime.fwdSig).
+var releaseSizeLimits = map[string]int64{
+	"darwin/amd64":  199814475, // measured 195896544 (186.82 MiB) + 2%
+	"darwin/arm64":  186906043, // measured 183241218 (174.75 MiB) + 2%
+	"linux/amd64":   207216863, // measured 203153787 (193.74 MiB) + 2%
+	"linux/arm64":   192846932, // measured 189065619 (180.31 MiB) + 2%
+	"windows/amd64": 196918426, // measured 193057280 (184.11 MiB) + 2%
+	"windows/arm64": 181201613, // measured 177648640 (169.42 MiB) + 2%
+}
+
+// startupLimitDelta is the maximum permitted median startup time of
+// `bashy -c :` above an empty Go program on the release machine (empty home,
+// median of 15 runs after 1 warmup). Measured 62.55 ms on darwin/arm64.
+const startupLimitDelta = 80 * time.Millisecond
+
+const (
+	startupSampleRuns = 15
+	startupMaxRounds  = 3
+)
+
+func checkSize(target string, size int64) error {
+	limit, ok := releaseSizeLimits[target]
+	if !ok {
+		return fmt.Errorf("limits: unknown release target %q", target)
+	}
+	if size > limit {
+		return fmt.Errorf("limits: %s binary is %d bytes (limit %d bytes, +%d bytes over)", target, size, limit, size-limit)
+	}
+	return nil
+}
+
+func checkSizeFile(target, path string) (int64, error) {
+	fi, err := os.Stat(path)
+	if err != nil {
+		return 0, fmt.Errorf("limits: stat %s: %w", path, err)
+	}
+	if err := checkSize(target, fi.Size()); err != nil {
+		return fi.Size(), err
+	}
+	return fi.Size(), nil
+}
+
+// checkStartup measures median startup time of binary ("-c", ":") minus an
+// empty Go program built with the same compiler. Retries up to maxRounds
+// rounds and fails only if every round exceeds limit.
+func checkStartup(binary string, args []string, limit time.Duration, runs, maxRounds int) (time.Duration, error) {
+	tmp, err := os.MkdirTemp("", "bashy-startup-limit-*")
+	if err != nil {
+		return 0, err
+	}
+	defer os.RemoveAll(tmp)
+	emptySrc := filepath.Join(tmp, "empty.go")
+	if err := os.WriteFile(emptySrc, []byte("package main\nfunc main(){}\n"), 0o600); err != nil {
+		return 0, err
+	}
+	emptyBin := filepath.Join(tmp, "empty")
+	if runtime.GOOS == "windows" {
+		emptyBin += ".exe"
+	}
+	build := exec.Command("go", "build", "-trimpath", "-ldflags=-s -w", "-o", emptyBin, emptySrc)
+	build.Env = append(os.Environ(), "CGO_ENABLED=0", "GOWORK=off")
+	if out, err := build.CombinedOutput(); err != nil {
+		return 0, fmt.Errorf("limits: build empty baseline: %w\n%s", err, out)
+	}
+	home := filepath.Join(tmp, "emptyhome")
+	if err := os.MkdirAll(home, 0o700); err != nil {
+		return 0, err
+	}
+	env := append(os.Environ(), "BASHY_HOME="+home, "HOME="+home, "USERPROFILE="+home)
+	return checkStartupWithBaseline(binary, args, emptyBin, env, limit, runs, maxRounds)
+}
+
+func checkStartupWithBaseline(binary string, args []string, baselineBin string, env []string, limit time.Duration, runs, maxRounds int) (time.Duration, error) {
+	if runs < 1 {
+		runs = startupSampleRuns
+	}
+	if maxRounds < 1 {
+		maxRounds = startupMaxRounds
+	}
+	var lastDelta time.Duration
+	for round := 1; round <= maxRounds; round++ {
+		baseMed, err := medianRun(baselineBin, nil, env, runs)
+		if err != nil {
+			return 0, fmt.Errorf("limits: baseline round %d: %w", round, err)
+		}
+		binMed, err := medianRun(binary, args, env, runs)
+		if err != nil {
+			return 0, fmt.Errorf("limits: binary round %d: %w", round, err)
+		}
+		lastDelta = binMed - baseMed
+		if lastDelta <= limit {
+			return lastDelta, nil
+		}
+	}
+	return lastDelta, fmt.Errorf("limits: startup delta %v exceeded %v in all %d rounds", lastDelta, limit, maxRounds)
+}
+
+func medianRun(bin string, args []string, env []string, runs int) (time.Duration, error) {
+	// Warm up once before timing.
+	warm := exec.Command(bin, args...)
+	warm.Env = env
+	if err := warm.Run(); err != nil {
+		return 0, err
+	}
+	samples := make([]time.Duration, runs)
+	for i := 0; i < runs; i++ {
+		start := time.Now()
+		cmd := exec.Command(bin, args...)
+		cmd.Env = env
+		if err := cmd.Run(); err != nil {
+			return 0, err
+		}
+		samples[i] = time.Since(start)
+	}
+	sort.Slice(samples, func(i, j int) bool { return samples[i] < samples[j] })
+	return samples[len(samples)/2], nil
+}
+
+func mainLimits(args []string) int {
+	p := newArgParser("release limits", "usage: release limits --target GOOS/GOARCH --binary PATH [--skip-startup]")
+	target := p.str("--target", "")
+	binary := p.str("--binary", "")
+	skipStartup := p.flag("--skip-startup")
+	rest, code := p.parse(args)
+	if code >= 0 {
+		return code
+	}
+	if len(rest) > 0 || *target == "" || *binary == "" {
+		return p.fail("--target and --binary are required")
+	}
+	size, err := checkSizeFile(*target, *binary)
+	if err != nil {
+		return fail("limits", err)
+	}
+	fmt.Printf("limits: %s size OK (%d / %d bytes)\n", *target, size, releaseSizeLimits[*target])
+	if !*skipStartup && *target == runtime.GOOS+"/"+runtime.GOARCH {
+		delta, err := checkStartup(*binary, []string{"-c", ":"}, startupLimitDelta, startupSampleRuns, startupMaxRounds)
+		if err != nil {
+			return fail("limits", err)
+		}
+		fmt.Printf("limits: %s startup delta OK (%v <= %v)\n", *target, delta, startupLimitDelta)
+	}
+	return 0
+}

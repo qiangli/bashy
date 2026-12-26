@@ -29,6 +29,7 @@ commands:
   verify-archives   check product members of every release archive in DISTDIR
   notary-status     require an Accepted Apple notarization result
   host-manifest     write the engine-enabled Linux host asset manifest
+  limits            check release binary size (+2%) and native startup time
   evidence-note     store the reviewed receipt as a Git note and print the notes commit
   push-atomic       push SHA:REF pairs to origin in one Git transaction
   draft-check       verify the reviewed draft release and extract its notes
@@ -73,6 +74,8 @@ func run(args []string) int {
 		return mainNotaryStatus(args[1:])
 	case "host-manifest":
 		return mainHostManifest(args[1:])
+	case "limits":
+		return mainLimits(args[1:])
 	case "draft-check":
 		return mainDraftCheck(args[1:])
 	case "-h", "--help", "help":

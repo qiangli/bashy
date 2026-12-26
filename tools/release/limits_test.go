@@ -1,0 +1,54 @@
+package main
+
+import (
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestCheckSizeLimits(t *testing.T) {
+	for plat, limit := range releaseSizeLimits {
+		if err := checkSize(plat, limit); err != nil {
+			t.Errorf("checkSize(%s, %d) unexpected error: %v", plat, limit, err)
+		}
+		if err := checkSize(plat, limit+1); err == nil || !strings.Contains(err.Error(), "+1 bytes over") {
+			t.Errorf("checkSize(%s, %d) = %v, want +1 bytes over", plat, limit+1, err)
+		}
+	}
+	if err := checkSize("plan9/mips", 10); err == nil {
+		t.Fatal("expected error for unknown release target")
+	}
+}
+
+func TestCheckStartupRetriesThreeRounds(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses POSIX sh helper script")
+	}
+	tmp := t.TempDir()
+	fast := filepath.Join(tmp, "fast.sh")
+	slow := filepath.Join(tmp, "slow.sh")
+	counter := filepath.Join(tmp, "count")
+	if err := os.WriteFile(fast, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(slow, []byte("#!/bin/sh\necho x >> '"+counter+"'\nsleep 0.05\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := checkStartupWithBaseline(fast, nil, fast, os.Environ(), 50*time.Millisecond, 3, 3); err != nil {
+		t.Fatalf("fast helper failed: %v", err)
+	}
+	if _, err := checkStartupWithBaseline(slow, nil, fast, os.Environ(), 10*time.Millisecond, 1, 3); err == nil || !strings.Contains(err.Error(), "all 3 rounds") {
+		t.Fatalf("slow helper err = %v, want failure after all 3 rounds", err)
+	}
+	data, err := os.ReadFile(counter)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 1 warmup + 1 timed run per round across 3 rounds = 6 invocations.
+	if got := strings.Count(string(data), "x"); got != 6 {
+		t.Fatalf("slow helper ran %d times, want 6 (3 rounds)", got)
+	}
+}
