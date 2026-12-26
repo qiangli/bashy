@@ -345,7 +345,7 @@ func (r effectReader) effects(argv []string, depth int, started bool) []string {
 			return declaredEffects("echo")
 		}
 		r.appended = true
-		if text, replaces := xargsReplaces(argv[1 : len(argv)-len(rest)]); replaces && (text != "{}" && text != "%" ||
+		if text, replaces := xargsReplaces(argv[1 : len(argv)-len(rest)]); replaces && (text == "" || strings.Contains(rest[0], text) ||
 			argumentsDecide(normalizeCommandName(baseName(rest[0]))) || strings.HasPrefix(baseName(rest[0]), "bashy")) {
 			return nil // the input can become the command, or part of a script
 		}
@@ -615,7 +615,7 @@ func xargsOperand(args []string) (rest []string, ok bool) {
 				if !attached {
 					i++
 				}
-			case "--replace", "--max-lines", "--eof":
+			case "--max-lines", "--eof":
 				if !attached {
 					return nil, false
 				}

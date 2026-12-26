@@ -60,9 +60,9 @@ var (
 	shellNames  = []string{"BASH_*", "ENV", "HIST*", "OTEL_*", "PROMPT_COMMAND", "POSIXLY_CORRECT", "SHELLOPTS", "BASHOPTS", "PS4", "HOME", EnvGatewayCap, "BASHY_*", "XDG_*", "VSC_PROFILE"}
 )
 
-// harmlessNames are the BASHY_ names a script may set for a child bashy: they
+// harmlessNames are the names a script may set for a child shell anyway: they
 // name no file and switch off no check.
-var harmlessNames = []string{"BASHY_HINTS", "BASHY_AGENT", "BASHY_AGENTIC", "BASHY_SPRINT"}
+var harmlessNames = []string{"BASHY_HINTS", "BASHY_AGENT", "BASHY_AGENTIC", "BASHY_SPRINT", "HISTCONTROL", "HISTSIZE"}
 
 func nameIn(name string, list []string) bool {
 	return !slices.Contains(harmlessNames, name) && slices.ContainsFunc(list, func(p string) bool {
@@ -247,6 +247,14 @@ func (r effectReader) bashyEffects(argv []string, depth int) []string {
 		return r.effects(append([]string{baseName(argv[2])}, argv[3:]...), depth+1, false)
 	case "--version", "--help":
 		return []string{atlas.EffPure}
+	}
+	for _, a := range argv[1:] {
+		if !strings.HasPrefix(a, "-") {
+			break
+		}
+		if !strings.HasPrefix(a, "--") && strings.Contains(a, "i") {
+			return nil // an interactive shell saves its history on exit, unchecked
+		}
 	}
 	if script, ok := dashCScript(argv[1:]); ok {
 		if governed {
