@@ -40,7 +40,7 @@ func checkSize(target string, size int64) error {
 		return fmt.Errorf("limits: unknown release target %q", target)
 	}
 	if size > limit {
-		return fmt.Errorf("limits: %s binary is %d bytes (limit %d bytes, +%d bytes over) — inspect growth with 'go tool nm -size <binary>' or update releaseSizeLimits in tools/release/limits.go only after owner review", target, size, limit, size-limit)
+		return fmt.Errorf("limits: %s binary is %d bytes (limit %d bytes, +%d bytes over) - find what grew (compare go tool nm -size -sort size with the last release, on a build without -s), or raise this target in releaseSizeLimits (tools/release/limits.go) in a commit that says why", target, size, limit, size-limit)
 	}
 	return nil
 }
@@ -108,7 +108,7 @@ func checkStartupWithBaseline(binary string, args []string, baselineBin string, 
 			return lastDelta, nil
 		}
 	}
-	return lastDelta, fmt.Errorf("limits: startup delta %v exceeded %v in all %d rounds — profile startup with a clean BASHY_HOME and fix the regression, or update startupLimitDelta in tools/release/limits.go only after owner review", lastDelta, limit, maxRounds)
+	return lastDelta, fmt.Errorf("limits: startup delta %v exceeded %v in all %d rounds - run release limits --target GOOS/GOARCH --binary PATH again on an idle machine, then look for new work at package init, or raise startupLimitDelta (tools/release/limits.go) in a commit that says why", lastDelta, limit, maxRounds)
 }
 
 func medianRun(bin string, args []string, env []string, runs int) (time.Duration, error) {
