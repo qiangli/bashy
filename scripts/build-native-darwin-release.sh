@@ -20,13 +20,9 @@ shell_time=
 source_commit=$(git rev-parse HEAD)
 [[ $source_commit =~ ^[0-9a-f]{40}$ ]] || { echo "invalid source commit: $source_commit" >&2; exit 1; }
 base=${tag#v}; base=${base%-dev}
-# The product binary embeds the signed Ollama runner (scripts/fetch-signed-runner.sh
-# in release.yml). Refuse to ship a runner-less binary with an explicit error
-# rather than relying on the go:embed failure alone.
-build_yoke_dir=$(GOWORK=off go list -m -f '{{.Dir}}' github.com/qiangli/yoke)
-[[ -f "$build_yoke_dir/external/ollama/runner_embed/ycode-runner.gz" && -f "$build_yoke_dir/external/ollama/runner_embed/ycode-runner.sigstore.json" ]] \
- || { echo "missing verified runner: run scripts/fetch-signed-runner.sh darwin $arch first" >&2; exit 1; }
-CGO_ENABLED=0 GOOS=darwin GOARCH="$arch" scripts/go-product.sh build -trimpath -tags embed_runner -ldflags "-w -X 'github.com/bashsharp/bashsharp/cli.bashVersion=5.3.0(1)-bashy-$tag' -X 'github.com/bashsharp/bashsharp/cli.buildID=$source_commit' -X 'github.com/bashsharp/bashsharp/transpile.ShellRuntimeCommit=$shell_commit' -X 'github.com/bashsharp/bashsharp/transpile.ShellRuntimeCommitTime=$shell_time'" -o "$stage/bashy" ./cmd/bashy
+# Stock release ships without the embedded Ollama runner (S990.1);
+# scripts/build-host-release.sh keeps bashy_engines,embed_runner,bashy_host.
+CGO_ENABLED=0 GOOS=darwin GOARCH="$arch" scripts/go-product.sh build -trimpath -ldflags "-w -X 'github.com/bashsharp/bashsharp/cli.bashVersion=5.3.0(1)-bashy-$tag' -X 'github.com/bashsharp/bashsharp/cli.buildID=$source_commit' -X 'github.com/bashsharp/bashsharp/transpile.ShellRuntimeCommit=$shell_commit' -X 'github.com/bashsharp/bashsharp/transpile.ShellRuntimeCommitTime=$shell_time'" -o "$stage/bashy" ./cmd/bashy
 ./scripts/verify-bashy-signal-artifact.sh "$stage/bashy"
 scripts/go-tool.sh bashysignalprobe "$stage/bashy"
 ./scripts/verify-meet-spa-release.sh "$stage/bashy" "darwin_$arch"

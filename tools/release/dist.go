@@ -993,17 +993,9 @@ func (d *Dist) Target(target string) error {
 		"-X github.com/bashsharp/bashsharp/cli.buildID=%s "+
 		"-X github.com/bashsharp/bashsharp/transpile.ShellRuntimeCommit=%s "+
 		"-X github.com/bashsharp/bashsharp/transpile.ShellRuntimeCommitTime=%s", base, sourceSHA, runtimeSHA, runtimeTime)
+	// The stock release ships without the embedded Ollama runner (S990.1).
+	// The engines/host build (scripts/build-host-release.sh) keeps embed_runner.
 	tags := ""
-	if SignedRunners[target] {
-		tags = "embed_runner"
-	}
-	if tags != "" {
-		if err := d.stageRunner(goos, arch, sources["bashy"], env); err != nil {
-			return err
-		}
-	} else if target != "windows/arm64" {
-		return errors.New("unsupported runner profile: " + target)
-	}
 	bashyBin := filepath.Join(stage, "bashy"+suffix)
 	if err := d.Run(target+"-bashy", []string{bashyExe(), "scripts/build-bashy-artifact.sh", bashyBin, flags, tags}, sources["bashy"], env.with("BASHY_EXE", "/bashy")); err != nil {
 		return err
@@ -1211,11 +1203,7 @@ func (d *Dist) Seal() error {
 	elapsed := roundSeconds(time.Since(d.started))
 	profiles := Object{}
 	for _, target := range platforms {
-		profile := "unavailable-no-embed"
-		if SignedRunners[target] {
-			profile = "signed-embedded"
-		}
-		profiles = profiles.With(target, profile)
+		profiles = profiles.With(target, "unavailable-no-embed")
 	}
 	budgetMet := float64(elapsed) <= float64(d.budget)
 	report := Object{

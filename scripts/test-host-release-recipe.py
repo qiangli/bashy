@@ -21,7 +21,7 @@ class HostReleaseRecipeTest(unittest.TestCase):
         lean = (ROOT / "tools/release/dist.go").read_text()
         self.assertIn('"CGO_ENABLED", "0"', lean)
         self.assertNotIn("bashy_engines", lean)
-        self.assertIn('tags := ""\n\tif SignedRunners[target] {\n\t\ttags = "embed_runner"\n\t}', lean)
+        self.assertNotIn('tags = "embed_runner"', lean)
 
     def test_host_asset_has_separate_manifest_and_signature_gate(self):
         workflow_path = ROOT / ".github/workflows/host-release.yml"

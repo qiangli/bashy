@@ -24,7 +24,7 @@ func dispatchEmbeddedOllamaRunner(args []string) int {
 	}
 	path, err := ensureEmbeddedOllamaRunner(filepath.Join(cache, "ollama-runner"))
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "bashy ollama runner: embedded runner unavailable: %v\n", err)
+		fmt.Fprintf(os.Stderr, "bashy ollama runner: requires the engines build (-tags bashy_engines,embed_runner) with the embedded signed runner: %v\n", err)
 		return 1
 	}
 	return runEmbeddedOllamaRunner(path, args)
