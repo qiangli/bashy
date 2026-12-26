@@ -288,6 +288,9 @@ func TestBashyBuildOfflineShellScriptsAndMockOCIPlumbing(t *testing.T) {
 
 	tmp := t.TempDir()
 	_, _, _ = isolateOfflineAgentOSEnv(t, tmp)
+	candidateBin := buildPart2Bashy(t)
+	t.Setenv("PATH", filepath.Dir(candidateBin)+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("BASHY_SELF", candidateBin)
 	ociLog := filepath.Join(tmp, "mock-oci.log")
 	mockOCI := filepath.Join(tmp, "mock-oci.sh")
 	mockOCIBody := "#!/bin/sh\n" +
