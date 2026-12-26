@@ -977,3 +977,59 @@ $ session gotest github.com/qiangli/yoke/pkg/meet TestTodayWindowRoleKeys
 PASS TestTodayWindowRoleKeys
 ```
 exit: 0
+
+### A-112
+When a sprint comment is stamped with a live shell card, attribute it to the nearest local parent terminal. Ignore stale claims, unrelated shells and writes from before this launch. A shell never becomes a chat recipient.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/meet TestTodayWindowShellContext
+PASS TestTodayWindowShellContext
+```
+exit: 0
+
+### A-113
+Every role on one terminal shows the same set of open sprints, newest activity first. A sprint appears once even when a session holds two roles. A single sprint keeps its title.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/meet TestTodayWindowSprintContext
+PASS TestTodayWindowSprintContext
+```
+exit: 0
+
+### A-114
+Show the local start time for sessions that began today. Add “yesterday” for the previous calendar day, or the date for earlier starts.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/meet TestTodayWindowStartDate
+PASS TestTodayWindowStartDate
+```
+exit: 0
+
+### A-115
+With only the Today panel enabled, the owner can still select a team member and chat. The Team page and management actions remain optional.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayChatEndToEnd
+PASS TestTodayChatEndToEnd
+```
+exit: 0
+
+### A-116
+Once a plan limit no longer blocks, allow another message. Confirm the session receives owner mail and starts a turn, or report that delivery could not be confirmed.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/meet TestTodayLimitRetry
+PASS TestTodayLimitRetry
+```
+exit: 0
+
+### A-117
+The agent list and selected conversation explain an earlier plan limit. The owner can type again and read a failed delivery receipt.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayLimitRetryBrowser
+PASS TestTodayLimitRetryBrowser
+```
+exit: 0
+
+### A-118
+After an estimated plan window expires, owner mail wakes the supervisor's real terminal stand-in. It receives the line, starts a sprint and verifies the submission.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayRetrySuccession
+PASS TestTodayRetrySuccession
+```
+exit: 0
