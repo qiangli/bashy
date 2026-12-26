@@ -349,7 +349,7 @@ func TestFacesE2E(t *testing.T) {
 	})
 
 	t.Run("MCP stdio", func(t *testing.T) {
-		today := filepath.Join(root, "examples", "today")
+		today := filepath.Join(root, "bundled", "today")
 		card, err := os.ReadFile(filepath.Join(today, "card.html"))
 		if err != nil {
 			t.Fatalf("read Today card: %v. %s", err, rerun)

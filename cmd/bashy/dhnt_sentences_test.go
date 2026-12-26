@@ -300,7 +300,7 @@ func TestDhntSentencesRun(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(work, "doc.html"), []byte("<html><body><h1>Title</h1><p>text</p></body></html>"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	today, err := filepath.Abs(filepath.Join("..", "..", "examples", "today", "today.bsh"))
+	today, err := filepath.Abs(filepath.Join("..", "..", "bundled", "today", "today.bsh"))
 	if err != nil {
 		t.Fatalf("resolve the Today starter: %v; rerun go test -run TestDhntSentencesRun ./cmd/bashy from the checkout", err)
 	}
