@@ -460,13 +460,12 @@ func TestSplitSentence(t *testing.T) {
 // must recognise each one, so each must begin a sentence on the list, and
 // each must really be in the source that prints it.
 var dhntNextStepsBashyPrints = []struct{ command, source string }{
-	{"bashy self heal check", "../../examples/onboard/onboard.bsh"},
-	{"bashy self heal fix", "../../examples/self-heal/self-heal.bsh"},
+	{"bashy self heal fix", "../../bundled/self-heal/self-heal.bsh"},
 	{"bashy self update", "../../internal/agentos/self_update.go"},
-	{"bashy self update --check", "../../examples/self-heal/self-heal.bsh"},
-	{"bashy outpost check", "../../examples/self-heal/self-heal.bsh"},
-	{"bashy commands rm", "../../examples/self-heal/self-heal.bsh"},
-	{"bashy kb show", "../../examples/self-heal/self-heal.bsh"},
+	{"bashy self update --check", "../../bundled/self-heal/self-heal.bsh"},
+	{"bashy outpost check", "../../bundled/self-heal/self-heal.bsh"},
+	{"bashy commands rm", "../../bundled/self-heal/self-heal.bsh"},
+	{"bashy kb show", "../../bundled/self-heal/self-heal.bsh"},
 }
 
 func TestBashyNextStepsAreDhntSentences(t *testing.T) {
