@@ -7,7 +7,9 @@
 #   gotest PKG NAME   run the pinned go test NAME in package PKG of the
 #                     implementation; print exactly "PASS NAME" (exit 0) or
 #                     "FAIL NAME" (exit 1). Nothing else reaches stdout, so
-#                     the judge's comparison is stable.
+#                     the judge's comparison is stable. On failure send the
+#                     original Go output to stderr and, when requested,
+#                     append it to LAUNCHER_FAILURE_LOG.
 # PKG is one of (spec §6):
 #   . or ./path       a package of the implementation. ./path may lie in a
 #                     nested module (a subdirectory with its own go.mod): the
@@ -124,34 +126,52 @@ gotest)
   esac
   # go.mod and go.sum, in the module the test runs from and in the
   # implementation root, are fingerprinted before -list and after the run.
+  # Keep stdout separate from Go diagnostics so errors and warnings
+  # cannot be mistaken for test2json events. Never repeat a failing run.
+  failure_log=${LAUNCHER_FAILURE_LOG:-}
+  unset LAUNCHER_FAILURE_LOG
+  logs=$(mktemp -d "${TMPDIR:-/tmp}/gotest.XXXXXXXX") || { echo "FAIL $name"; exit 1; }
+  trap 'rm -rf "$logs"' EXIT
+  report_failure() {
+    printf 'go test %s %s\n' "$pkg" "$name"
+    cat "$logs/list" "$logs/list.err"
+    if [ -f "$logs/run" ]; then
+      cat "$logs/run" "$logs/run.err"
+    fi
+  }
+  fail_test() {
+    echo "FAIL $name"
+    report_failure >&2
+    if [ -n "$failure_log" ]; then
+      report_failure >>"$failure_log"
+    fi
+    exit 1
+  }
   before=$(sums "$run_dir" "$root")
   # 1. -list: the package lists NAME and nothing else (besides go's own
   # "ok" line), so a TestMain that prints its own text here fails.
-  listed=$(cd "$run_dir" && go test $mode -count=1 -list "^${name}\$" "$target" 2>/dev/null) || { echo "FAIL $name"; exit 1; }
-  [ "$(printf '%s\n' "$listed" | grep -v '^ok ')" = "$name" ] || { echo "FAIL $name"; exit 1; }
+  (cd "$run_dir" && go test $mode -count=1 -list "^${name}\$" "$target") >"$logs/list" 2>"$logs/list.err" || fail_test
+  [ "$(grep -v '^ok ' "$logs/list")" = "$name" ] || fail_test
   # 2. Run it with -json.
-  log=$(cd "$run_dir" && go test $mode -count=1 -json -run "^${name}\$" "$target" 2>/dev/null)
+  (cd "$run_dir" && go test $mode -count=1 -json -run "^${name}\$" "$target") >"$logs/run" 2>"$logs/run.err"
   rc=$?
   after=$(sums "$run_dir" "$root")
   # A test that wrote go.mod or go.sum fails; nothing is restored, so the
   # change stays visible to whoever reruns it.
-  [ "$before" = "$after" ] || { echo "FAIL $name"; exit 1; }
+  [ "$before" = "$after" ] || fail_test
   # Exactly one test2json "pass" event for NAME itself (not a subtest; a
   # printed line is an "output" event, its quotes escaped), and no "fail"
   # event at all.
-  passes=$(printf '%s\n' "$log" | grep -F '"Action":"pass"' | grep -cE "\"Test\":\"${name}\"[,}]")
-  fails=$(printf '%s\n' "$log" | grep -cF '"Action":"fail"')
+  passes=$(grep -F '"Action":"pass"' "$logs/run" | grep -cE "\"Test\":\"${name}\"[,}]")
+  fails=$(grep -cF '"Action":"fail"' "$logs/run")
   # test2json also turns a plain printed "--- PASS: NAME" line into a pass
   # event, so a run where the testing package found nothing to run fails too.
-  none=$(printf '%s\n' "$log" | grep -c 'no tests to run')
+  none=$(grep -c 'no tests to run' "$logs/run")
   if [ $rc -eq 0 ] && [ "$passes" -eq 1 ] && [ "$fails" -eq 0 ] && [ "$none" -eq 0 ]; then
     echo "PASS $name"
     exit 0
   fi
-  # The go test log is not printed: the judge reads stdout and stderr
-  # together. Rerun the go test command by hand to see why it failed.
-  echo "FAIL $name"
-  exit 1
+  fail_test
   ;;
 *)
   echo "usage: launcher gotest PKG NAME" >&2
