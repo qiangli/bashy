@@ -290,16 +290,18 @@ func TestShippedEveryNameResolvesOrIsRegistrable(t *testing.T) {
 		}
 	}
 	// Verify every rc.61 shipped tool name is still known (zero silent losses).
-	if raw, err := os.ReadFile(filepath.Join("testdata", "rc61-shipped-names.txt")); err == nil {
-		idx := shippedTools()
-		for _, line := range strings.Split(strings.TrimSpace(string(raw)), "\n") {
-			name, _, _ := strings.Cut(strings.TrimSpace(line), "|")
-			if name == "" {
-				continue
-			}
-			if _, ok := idx[name]; !ok {
-				t.Errorf("rc.61 shipped name %q is missing from shippedTools()", name)
-			}
+	raw, err := os.ReadFile(filepath.Join("testdata", "rc61-shipped-names.txt"))
+	if err != nil {
+		t.Fatalf("read testdata/rc61-shipped-names.txt: %v", err)
+	}
+	idx := shippedTools()
+	for _, line := range strings.Split(strings.TrimSpace(string(raw)), "\n") {
+		name, _, _ := strings.Cut(strings.TrimSpace(line), "|")
+		if name == "" {
+			continue
+		}
+		if _, ok := idx[name]; !ok {
+			t.Errorf("rc.61 shipped name %q is missing from shippedTools()", name)
 		}
 	}
 	for _, name := range names {
