@@ -163,8 +163,8 @@ func TestClassSectionsTaxonomy(t *testing.T) {
 			}
 		}
 	}
-	if featuredN != 35 {
-		t.Errorf("featured has %d commands, want 35 (Sprint 167 decision of record)", featuredN)
+	if featuredN != 29 {
+		t.Errorf("featured has %d commands, want 29 (Sprint 990 S990.5 part 1: 6 low-usage verbs hidden from default screen)", featuredN)
 	}
 	for _, name := range []string{"inspect", "oci", "sandbox", "ollama", "peer", "dks", "login", "tessaro",
 		"release", "transpile", "dhnt", "otel", "duration", "tz", "ntp", "sntp", "clip", "ast",

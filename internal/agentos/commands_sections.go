@@ -54,11 +54,11 @@ type featuredRow struct {
 // browser) plus the commands those are built on. The order within a row is
 // deliberate (the noun first, then what acts on it); it is not sorted.
 var featuredRows = []featuredRow{
-	{"fleet", []string{"agent", "model", "tool", "skill", "person", "whois", "capability"}},
-	{"session", []string{"chat", "delegate", "foreman", "coach", "handoff", "resume", "claim"}},
+	{"fleet", []string{"agent", "model", "tool", "skill", "capability"}},
+	{"session", []string{"chat", "delegate", "handoff", "resume", "claim"}},
 	{"work", []string{"sprint", "todo", "dag", "weave", "gate"}},
 	{"knowledge", []string{"kb", "graph", "craft", "secret"}},
-	{"comms", []string{"inbox", "mb", "meet", "ping", "notify", "bus", "activity"}},
+	{"comms", []string{"inbox", "mb", "meet", "ping", "activity"}},
 	{"human", []string{"app", "ask", "browser", "fetch"}},
 	{"discovery", []string{"commands"}},
 }
@@ -75,6 +75,29 @@ var featuredSet = func() map[string]bool {
 
 // isFeaturedCommand reports whether name is in the bashy featured list.
 func isFeaturedCommand(name string) bool { return featuredSet[name] }
+
+// defaultHiddenVerbs are low-usage Story 5 verbs (Sprint 990 / S990.5 part 1)
+// kept off the default `bashy commands` screen only. Unlike curatedHiddenVerbs
+// (which marks commands experimental and strips them from commandsCatalog),
+// these remain in the catalog, MCP, atlas stability labels, and alias graph;
+// they still run by name, show --help, and appear under `bashy commands --all`.
+// (feed and supervise are already in curatedHiddenVerbs; circle is not a verb.)
+var defaultHiddenVerbs = []string{
+	"bus", "notify",
+	"foreman", "coach", "director", "autopilot",
+	"person", "directory", "whois", "profile", "member", "group", "contacts", "peer",
+}
+
+var defaultHiddenSet = func() map[string]bool {
+	m := map[string]bool{}
+	for _, n := range defaultHiddenVerbs {
+		m[n] = true
+	}
+	return m
+}()
+
+// isDefaultHidden reports whether name is omitted from the default commands list.
+func isDefaultHidden(name string) bool { return defaultHiddenSet[name] }
 
 // commandSections is the `bashy commands` surface, partitioned. The
 // by-how-it-runs fields (shell / coreutils / classic / external / agent) are
@@ -147,7 +170,7 @@ func classSectionsOn(all bool, goos string) commandSections {
 		case atlas.OriginExternal:
 			s.External = append(s.External, r.Name)
 		default: // bashy — the agent/ext partition by venue, plus featured/more on top
-			if !r.Featured {
+			if !r.Featured && (all || !isDefaultHidden(r.Name)) {
 				s.More = append(s.More, r.Name)
 			}
 			if r.DispatchClass == "verb" && r.Group == atlas.GroupDiagnostics {
@@ -173,16 +196,21 @@ func printClassSections(w io.Writer, verbose, all bool, goos string) {
 	userland := len(s.Shell) + len(s.Coreutils) + len(s.Classic) + len(s.External)
 	// The hidden count is the EXPERIMENTAL count; hidden spellings of visible
 	// commands (podman, docker, sphere) are aliases, and are counted there.
-	hiddenN, aliasN := 0, 0
+	hiddenN, aliasN, quietN := 0, 0, 0
 	for _, r := range liveAtlas(true) {
 		switch {
 		case r.Status == statusExperimental:
 			hiddenN++
 		case r.Hidden:
 			aliasN++
+		case isDefaultHidden(r.Name) && (goos == "any" || slices.Contains(r.OS, goos)):
+			quietN++
 		}
 	}
 	total := featuredN + len(s.More) + userland + len(s.Registered) + hiddenN + aliasN
+	if !all {
+		total += quietN
+	}
 
 	fmt.Fprintf(w, "bashy commands — the 1.0.0 surface: %d featured + %d more yoke commands; `--all` for everything (%d)\n",
 		featuredN, len(s.More), total)
@@ -249,7 +277,11 @@ func printClassSections(w io.Writer, verbose, all bool, goos string) {
 		fmt.Fprintf(w, "hidden aliases (%d):\n", len(s.Aliases))
 		printSubSection(w, "", s.Aliases, verbose, syn)
 	} else {
-		fmt.Fprintf(w, "%d experimental yoke commands are hidden — they work, they are not yet proven: bashy commands --all\n", hiddenN)
+		if quietN > 0 {
+			fmt.Fprintf(w, "%d low-usage and %d experimental yoke commands are hidden — bashy commands --all\n", quietN, hiddenN)
+		} else {
+			fmt.Fprintf(w, "%d experimental yoke commands are hidden — they work, they are not yet proven: bashy commands --all\n", hiddenN)
+		}
 	}
 }
 
