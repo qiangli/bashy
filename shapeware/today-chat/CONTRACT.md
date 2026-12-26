@@ -584,3 +584,35 @@ $ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayStartAgent
 PASS TestTodayStartAgent
 ```
 exit: 0
+
+### A-64
+Browser. The divider follows pointer drags across the feed, respects both minimum widths, works by keyboard, remembers the choice and resets on double click.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayDivider
+PASS TestTodayDivider
+```
+exit: 0
+
+### A-65
+Browser. Close either side, bring it back at its old width and reload. Keyboard focus stays visible. The draft, running reply, unread mark and live feed survive. Narrow screens stack with the same buttons and no divider.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayClosePanels
+PASS TestTodayClosePanels
+```
+exit: 0
+
+### A-66
+Browser. Local Today links reach available pages on this computer and omit unavailable destinations. Hosted links stay on the selected hosted site.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayLocalLinks
+PASS TestTodayLocalLinks
+```
+exit: 0
+
+### A-67
+The agent label in Team, Today conversations and sprint work uses the catalog name, tool, model and level. Unknown fields are omitted.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayAgentLabel
+PASS TestTodayAgentLabel
+```
+exit: 0
