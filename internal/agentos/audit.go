@@ -9,11 +9,13 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/qiangli/bash/interp"
+	"github.com/qiangli/bash/pathconv"
 
 	"github.com/qiangli/yoke/pkg/ask"
 	"github.com/qiangli/yoke/pkg/atlas"
@@ -87,7 +89,7 @@ func namedOnlyByPath(cmd string) bool {
 	if !strings.ContainsAny(cmd, `/\`) {
 		return false
 	}
-	dir := filepath.Clean(filepath.Dir(cmd))
+	dir := nativeDir(pathDir(cmd))
 	if !filepath.IsAbs(dir) {
 		return true
 	}
@@ -95,15 +97,38 @@ func namedOnlyByPath(cmd string) bool {
 	if exe, err := os.Executable(); err == nil {
 		known = append(known, filepath.Dir(exe))
 	}
-	return !slices.ContainsFunc(known, func(k string) bool { return filepath.IsAbs(k) && filepath.Clean(k) == dir })
+	return !slices.ContainsFunc(known, func(k string) bool {
+		if !pathconv.IsAbs(k) {
+			return false
+		}
+		if runtime.GOOS == "windows" {
+			return strings.EqualFold(nativeDir(k), dir)
+		}
+		return filepath.Clean(k) == dir
+	})
+}
+
+// pathDir is the directory part of a program path, in either spelling.
+func pathDir(cmd string) string {
+	if runtime.GOOS == "windows" {
+		cmd = cmd[:strings.LastIndexAny(cmd, `/\\`)+1]
+		if len(cmd) > 3 {
+			cmd = strings.TrimRight(cmd, `/\\`)
+		}
+		return cmd
+	}
+	return filepath.Dir(cmd)
 }
 
 // effectsForCtx is effectsFor with the author's word as the fallback: inside
 // an @effects function a command the atlas does not know carries the
 // declaration (advice.WithVouch) instead of "unknown".
 func effectsForCtx(ctx context.Context, args []string) []string {
-	if _, capped := currentCap(ctx); capped && namedOnlyByPath(args[0]) {
-		return callVouch(ctx) // a file called ls is not ls
+	if _, capped := currentCap(ctx); capped {
+		name := normalizeCommandName(baseName(args[0]))
+		if namedOnlyByPath(args[0]) || !inProcess(name) && readerFor(ctx).startsAnother(args[0]) {
+			return callVouch(ctx) // a file called ls is not ls
+		}
 	}
 	if e := effectsFor(args[0]); e != nil {
 		if atlas.NamesOutputFile(args) && !slices.Contains(e, atlas.EffWrite) {
@@ -156,8 +181,11 @@ func auditHandler(w *audit.Writer, actor audit.Actor, host string) func(interp.E
 			start := time.Now()
 
 			effects := effectsForCtx(ctx, args)
-			if ge, ok := gatewayAuditEffects(ctx, args); ok {
-				effects = ge
+			if _, guarded := advice.CapFrom(ctx); !guarded || gatewayOrigin(ctx) {
+				// A @guard keeps its own reading: a gateway cap does not widen it.
+				if ge, ok := gatewayAuditEffects(ctx, args); ok {
+					effects = ge
+				}
 			}
 			effects = containedEffects(ctx, args[0], effects)
 			choice := "allow"

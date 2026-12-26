@@ -108,11 +108,19 @@ func capExecCheck(ctx context.Context, args []string) error {
 	if !ok {
 		return nil
 	}
-	effects := effectsForCtx(ctx, args)
-	if ge, ok := gatewayAuditEffects(ctx, args); ok {
-		effects = ge
+	// Both start the file PATH names, also when the shell has the tool itself.
+	r := readerFor(ctx)
+	var over []string
+	if guard, guarded := advice.CapFrom(ctx); guarded && !gatewayOrigin(ctx) {
+		effects := effectsForCtx(ctx, args)
+		if r.startsAnother(args[0]) {
+			effects = callVouch(ctx)
+		}
+		over = guard.Exceeded(effects)
 	}
-	over := cap.Exceeded(effects)
+	if _, present, _ := GatewayCapFromEnv(nil); present && len(over) == 0 {
+		over = cap.Exceeded(r.effects(args, 0, true))
+	}
 	if len(over) == 0 {
 		return nil
 	}

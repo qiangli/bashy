@@ -305,9 +305,16 @@ func customAgentCLIEntry(toolName string) string {
 // normal standalone executables.
 var scratchAdapters map[string]func()
 
+// The two flags with which bashy starts itself to run one linked tool.
+const (
+	scratchAdapterFlag = "--bashy-scratch-adapter"
+	optionalToolFlag   = "--bashy-optional-tool"
+)
+
 func RunScratchAdapter() {
-	if len(os.Args) >= 3 && os.Args[1] == "--bashy-scratch-adapter" {
+	if len(os.Args) >= 3 && os.Args[1] == scratchAdapterFlag {
 		if run := scratchAdapters[os.Args[2]]; run != nil {
+			refuseUnderCap(append([]string{baseName(os.Args[2])}, os.Args[3:]...))
 			os.Args = os.Args[2:]
 			run()
 			os.Exit(0)
@@ -318,8 +325,9 @@ func RunScratchAdapter() {
 // RunOptionalTool runs a linked optional tool in a child of the stock bashy
 // binary so the front door never compiles a second copy (S990.2).
 func RunOptionalTool() {
-	if len(os.Args) >= 3 && os.Args[1] == "--bashy-optional-tool" {
+	if len(os.Args) >= 3 && os.Args[1] == optionalToolFlag {
 		name := os.Args[2]
+		refuseUnderCap(os.Args[2:])
 		if t := tool.Lookup(name); t != nil {
 			for _, k := range []string{"BASHY_SELF", adapterSelfEnv, adapterExecEnv, adapterInprocEnv, invokedAsEnv} {
 				_ = os.Unsetenv(k)
@@ -393,7 +401,7 @@ func runCommandAdapter(folder, entry, invokedAs string, args []string) (code int
 	key := folder + "/" + entry
 	if scratchAdapters[key] != nil && os.Getenv(adaptersRootEnv) == "" {
 		self := bashySelfPath()
-		cmd := exec.Command(self, append([]string{"--bashy-scratch-adapter", key}, args...)...)
+		cmd := exec.Command(self, append([]string{scratchAdapterFlag, key}, args...)...)
 		cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 		env := appendAdapterEnv(os.Environ(), invokedAs, false)
 		env = append(stripEnvKey(env, "BASHY_EXE"), "BASHY_EXE="+self, adapterSelfEnv+"="+self)
@@ -412,7 +420,7 @@ func runCommandAdapter(folder, entry, invokedAs string, args []string) (code int
 		// and bundled keep the strict BASHY_ADAPTERS_ROOT rule below.
 		if os.Getenv(adaptersRootEnv) == "" || resolveAdapterScript(folder, entry) == "" {
 			self := bashySelfPath()
-			cmd := exec.Command(self, append([]string{"--bashy-optional-tool", invokedAs}, args...)...)
+			cmd := exec.Command(self, append([]string{optionalToolFlag, invokedAs}, args...)...)
 			cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 			env := appendAdapterEnv(os.Environ(), invokedAs, false)
 			env = append(stripEnvKey(env, "BASHY_EXE"), "BASHY_EXE="+self, adapterSelfEnv+"="+self)

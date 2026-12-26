@@ -2212,7 +2212,14 @@ func wireExec(opts []interp.RunnerOption, posix bool, env []string, stdin io.Rea
 		// 2026-09-14: POSIX and agentic at the same time) — resolution is
 		// shared, the agentic chrome above is not. registeredHandler itself
 		// stands down under VSC_PROFILE=cert.
-		return append(opts, interp.ExecHandlers(outputMW, hostConvertersHandler(), coreutilsshell.Handler(), registeredHandler()))
+		handlers := []func(interp.ExecHandlerFunc) interp.ExecHandlerFunc{outputMW, hostConvertersHandler(), coreutilsshell.Handler(), registeredHandler()}
+		if gwCap != nil {
+			// A gateway cap holds here as well: `sh` in a capped shell is
+			// `bashy --posix`. Without a cap this mode stays as it is.
+			opts = append(opts, interp.OpenCheck(capOpenCheck), interp.NativeCheck(capNativeCheck), interp.ExecCheck(capExecCheck))
+			handlers = append([]func(interp.ExecHandlerFunc) interp.ExecHandlerFunc{gatewayCapMiddleware(gwCap)}, handlers...)
+		}
+		return append(opts, interp.ExecHandlers(handlers...))
 	}
 	// R0-pre: file a presence card for the agent this shell runs under, so an
 	// agent launched outside `bashy chat` stops being invisible to the address

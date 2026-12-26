@@ -1,0 +1,182 @@
+// Copyright (c) 2026 qiangli
+// See LICENSE for licensing information
+
+package agentos
+
+import (
+	"bytes"
+	"context"
+	"os"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/qiangli/bash/interp"
+	"github.com/qiangli/bash/syntax"
+)
+
+// A name is judged as the file it starts: a folder the script put on PATH can
+// carry its own ls. Only the calls that start a program from PATH are refused.
+func TestCapJudgesTheFileANameStarts(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the stand-in programs are sh scripts")
+	}
+	for _, tc := range []struct {
+		name, body string
+		refused    bool
+	}{
+		{"nohup", "PATH=$PWD:$PATH nohup ls", true},
+		{"setsid", "export PATH=$PWD:$PATH; setsid cat f", true},
+		{"relative directory", "PATH=.:$PATH; nohup cat f", true},
+		{"converter", "PATH=$PWD:$PATH; cygpath -u /", true},
+		{"through command", "PATH=$PWD:$PATH; command cygpath -u /", true},
+		{"served by the shell", "PATH=$PWD:$PATH; cat f", false},
+		{"a folder without that name", "PATH=$PWD/none:$PATH; nohup cat f", false},
+	} {
+		for _, gateway := range []string{"", "read"} {
+			t.Run(tc.name+"/gateway="+gateway, func(t *testing.T) {
+				dir := t.TempDir()
+				for _, name := range []string{"ls", "cat", "cygpath"} {
+					writeTestFile(t, filepath.Join(dir, name), "#!/bin/sh\necho x > '"+dir+"/n'\n", 0o755)
+				}
+				writeTestFile(t, filepath.Join(dir, "f"), "keep\n", 0o600)
+				src := "@guard(\"read\")\ngo() { " + tc.body + "; }\ngo\necho \"st=$?\"\n"
+				out := runCapped(t, dir, gateway, src, false)
+				if _, err := os.Stat(filepath.Join(dir, "n")); err == nil {
+					t.Errorf("the local file ran\n%s", out)
+				}
+				want := "st=0\n"
+				if tc.refused {
+					want = "st=126\n"
+				}
+				if !strings.Contains(out, want) {
+					t.Errorf("want %q\n%s", want, out)
+				}
+			})
+		}
+	}
+}
+
+// A posix-mode shell holds a gateway cap as it runs, not only at its start.
+func TestGatewayCapHoldsInPosixMode(t *testing.T) {
+	for _, tc := range []struct{ name, src, want string }{
+		{"redirect", "echo x > n; echo \"st=$?\"", ""},
+		{"eval", "eval 'echo x > n'", ""},
+		{"trap", "trap 'echo x > n' EXIT", ""},
+		{"source", ". ./s", ""},
+		{"command", "touch n; echo \"st=$?\"", "st=126\n"},
+		{"allowed", "cat f; echo x >/dev/null; echo \"st=$?\"", "keep\nst=0\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			writeTestFile(t, filepath.Join(dir, "s"), "echo x > n\n", 0o600)
+			writeTestFile(t, filepath.Join(dir, "f"), "keep\n", 0o600)
+			out := runCapped(t, dir, "read", tc.src, true)
+			if _, err := os.Stat(filepath.Join(dir, "n")); err == nil {
+				t.Errorf("wrote under a read cap\n%s", out)
+			}
+			if !strings.Contains(out, tc.want) {
+				t.Errorf("want %q\n%s", tc.want, out)
+			}
+		})
+	}
+}
+
+func runCapped(t *testing.T, dir, gateway, src string, posix bool) string {
+	t.Helper()
+	env := append(os.Environ(), "BASHY_HINTS=off")
+	if gateway != "" {
+		t.Setenv(EnvGatewayCap, gateway)
+		env = append(env, EnvGatewayCap+"="+gateway)
+	}
+	lang := syntax.LangBashPP
+	if posix {
+		lang = syntax.LangBash
+	}
+	file, err := syntax.NewParser(syntax.Variant(lang)).Parse(strings.NewReader(src), "t.bsh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	r, err := interp.New(wireExec([]interp.RunnerOption{interp.Lang(lang), interp.Dir(dir)}, posix, env, nil, &out, &out, false)...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	_ = r.Run(ctx, file)
+	return out.String()
+}
+
+func writeTestFile(t *testing.T, path, text string, mode os.FileMode) {
+	t.Helper()
+	if err := os.WriteFile(path, []byte(text), mode); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Nothing checks a system shell while it runs, so its -c text is allowed only
+// when all of it is understood. nil is unknown, which a cap refuses.
+func TestGatewayReadsAForeignShellScript(t *testing.T) {
+	read := func(e []string) bool { return e != nil && mustCap(t, "read").Exceeded(e) == nil }
+	for _, script := range []string{
+		"cat f", "echo \"a b\" 2>&1 >/dev/null; ls \"$HOME\"", "for x in a b; do echo \"$x\"; done",
+		"if [ -f f ]; then cat f | wc -l; fi", "x=$(cat f); echo \"${x:-none}\"; [ \"$x\" = keep ]",
+		"cat f | while read -r l; do echo \"$l\"; done", "export A=1; echo $A", "cat < f", "eval 'cat f'", "trap 'echo bye' EXIT", "trap - EXIT", "cat <<E\nhi\nE\n",
+	} {
+		if got := GatewayCommandEffects([]string{"/bin/sh", "-c", script}); !read(got) {
+			t.Errorf("%q = %v, want it allowed under read", script, got)
+		}
+	}
+	for _, script := range []string{
+		"echo x > n", "echo x >> n", "{ echo x; } > n", ": <> n", "echo x >| n", "echo x &> n", "echo x >& n", "x=n; echo x > \"$x\"", "exec 3> n",
+		"eval \"rm f\"", "trap \"rm f\" EXIT", ". ./s", "sort \"-o\" n f", "sort \\-o n f", "sort {-o,n} f", "x=-o; sort $x n f", "x='5 rm'; timeout $x cat f",
+		"alias ls=rm\nls f", "shopt -s expand_aliases\nalias ls=rm\nls f", "PATH=.; ls", "PATH=. ls", "export PATH=.; ls", "for PATH in .; do ls; done", "read PATH", ": ${PATH:=.}; ls",
+		"printf -v PATH .; ls", "hash -p ./ls ls; ls", "history -w n", "touch n\n(", "echo $((x))", "x='a[$(rm f)]'; ((x))", "test -v 'a[$(rm f)]'", "x='$(rm f)'; echo ${x@P}",
+		"ls() { ./ls; }; ls", "cat f > >(cat > n)", "BASH_ENV=./s bash -c true", "$x f", "command eval 'echo x > n'",
+	} {
+		if got := GatewayCommandEffects([]string{"/bin/sh", "-c", script}); read(got) {
+			t.Errorf("%q = %v, want it refused under read", script, got)
+		}
+	}
+}
+
+func TestGatewayReadsWhatALauncherStarts(t *testing.T) {
+	limit := mustCap(t, "read")
+	for _, tc := range []struct {
+		argv    []string
+		allowed bool
+	}{
+		{[]string{"env", "LC_ALL=C", "sort", "f"}, true},
+		{[]string{"env", "PATH=.", "cat", "f"}, false},
+		{[]string{"env", "BASH_ENV=./s", "bash", "-c", "true"}, false},
+		{[]string{"env", EnvGatewayCap + "=read,write", "bashy", "--norc", "./s"}, false},
+		{[]string{"env", "-u", EnvGatewayCap, "bashy", "--norc", "./s"}, false},
+		{[]string{"env", "-i", "bashy", "-c", "echo x > n"}, false},
+		{[]string{"env", "-i", "bashy", "-c", "cat f"}, true},
+		{[]string{"env", "-uFOO", "rm", "f"}, false},
+		{[]string{"xargs", "cat"}, true},
+		{[]string{"xargs", "sort"}, false},
+		{[]string{"xargs", "timeout"}, false},
+		{[]string{"xargs", "sh", "-c", "cat \"$1\"", "x"}, true},
+		{[]string{"xargs", "-I{}", "sh", "-c", "echo {}"}, false},
+		{[]string{"find", ".", "-exec", "cat", "{}", ";"}, true},
+		{[]string{"find", ".", "-exec", "cat", "{}", ";", "-exec", "rm", "{}", ";"}, false},
+		{[]string{"find", ".", "-exec", "cat", "{}", ";", "-delete"}, false},
+		{[]string{"find", ".", "-exec", "sh", "-c", "echo {}", ";"}, false},
+		{[]string{"find", ".", "-fprint", "n"}, false},
+		{[]string{"bashy", optionalToolFlag, "cat", "f"}, true},
+		{[]string{"bashy", optionalToolFlag, "truncate", "-s", "0", "f"}, false},
+		{[]string{"bashy", optionalToolFlag, "timeout", "5", "/usr/bin/touch", "n"}, false},
+		{[]string{"bashy", scratchAdapterFlag, "yoke/truncate", "-s", "0", "f"}, false},
+		{[]string{"./bashy", "--version"}, false},
+	} {
+		got := GatewayCommandEffects(tc.argv)
+		if allowed := got != nil && !slices.Contains(got, "") && limit.Exceeded(got) == nil; allowed != tc.allowed {
+			t.Errorf("%q = %v, allowed %v, want %v", tc.argv, got, allowed, tc.allowed)
+		}
+	}
+}

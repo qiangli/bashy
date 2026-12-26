@@ -172,8 +172,9 @@ A cap governs what the call does, whoever does it, the shell included:
 | `/dev/tcp/...`, `/dev/udp/...` | `net` |
 | a filter told to write its result to a file (`sort -o F`, `shuf -o F`, `uniq IN OUT`) | `write` as well |
 | a member of an imported Go package | `pure` or `read` when bashy knows it, otherwise unknown; `@effects` on the function vouches for it |
-| `nohup CMD`, `setsid CMD` | the effects of `CMD`; refused in a call under `@contain`, `@limit` or `@confirm`, which they would leave |
+| `nohup CMD`, `setsid CMD` | the effects of the file `CMD` starts; refused in a call under `@contain`, `@limit` or `@confirm`, which they would leave |
 | `./ls`, a program given by a path outside the directories bashy looks in | unknown, whatever its name |
+| a program that is started from such a directory because the script put it on `PATH` | unknown as well; a tool the shell serves itself is not affected |
 | a trap set in the call | the cap it was set under, also when it fires later |
 
 A refusal happens before the file is opened or the call is made: nothing is
@@ -182,7 +183,15 @@ missing. The rest of the script goes on, as after any failed command.
 
 Code in a fence of another language, or imported from one, counts as unknown:
 `@effects` on the function that calls it vouches for it. A cap set by a gateway
-and one in the script both apply; neither widens the other.
+and one in the script both apply; neither widens the other. The gateway's cap
+also holds in `bashy --posix`, which is what `sh` runs inside bashy.
+
+Under a gateway cap a launcher (`env`, `xargs`, `timeout`, `find -exec`) is
+judged by the command it starts. The script of a system shell (`/bin/sh -c`)
+is judged by its text, because nothing checks that shell while it runs: only
+plain commands, pipes, loops, tests and redirections whose meaning is certain
+are allowed, anything else is unknown. `bashy -c` has no such limit, as it is
+checked while it runs.
 
 Not covered: `kill`, reading a file through `<`, and a function or alias that a
 guarded call defines and something else calls later (the later call has its

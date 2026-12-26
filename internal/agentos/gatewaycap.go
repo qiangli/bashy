@@ -243,7 +243,7 @@ func gatewayCapMiddleware(envCap *GatewayCap) func(interp.ExecHandlerFunc) inter
 			if g.Caller != "" {
 				ctx = WithGatewayCaller(ctx, g.Caller)
 			}
-			effects := GatewayCommandEffects(args)
+			effects := readerFor(ctx).effects(args, 0, false)
 			if over := g.Cap.Exceeded(effects); len(over) > 0 {
 				if stderr := safeHandlerStderr(ctx); stderr != nil {
 					fmt.Fprint(stderr, gatewayRefusalText(gatewayOffenderArgv(args, g.Cap), effects, over, g))
@@ -266,7 +266,7 @@ func gatewayAuditEffects(ctx context.Context, args []string) (effects []string, 
 	if _, present, err := GatewayCapFromEnv(nil); err != nil || !present {
 		return nil, false
 	}
-	eff := GatewayCommandEffects(args)
+	eff := readerFor(ctx).effects(args, 0, false)
 	if eff == nil {
 		return nil, false
 	}
@@ -302,83 +302,82 @@ func gatewayEffectiveCap(ctx context.Context, envCap *GatewayCap) (GatewayCap, b
 // the effects of every command in its script. Unclassified commands yield
 // nil, which a cap reads as "unknown" and denies (fail closed).
 func GatewayCommandEffects(argv []string) []string {
-	return gatewayArgvEffects(argv, 0)
+	return effectReader{}.effects(argv, 0, false)
 }
 
 const gatewayMaxUnwrap = 8
 
-func gatewayArgvEffects(argv []string, depth int) []string {
+// effects reads argv. started says that a program of that name is started
+// from PATH; otherwise the shell may serve the name itself.
+func (r effectReader) effects(argv []string, depth int, started bool) []string {
 	if len(argv) == 0 || depth > gatewayMaxUnwrap {
 		return nil
 	}
 	name := normalizeCommandName(baseName(argv[0]))
-	if namedOnlyByPath(argv[0]) && !strings.HasPrefix(name, "bashy") {
-		return nil // a file called ls is not ls
+	started = started || !inProcess(name)
+	if namedOnlyByPath(argv[0]) || started {
+		if r.startsAnother(argv[0]) {
+			return nil // a file called ls is not ls
+		}
 	}
 	if strings.HasPrefix(name, "bashy") {
 		name = "bashy" // the binary answers to build-suffixed names (bashy-s2, the sh shim's path)
 	}
-	switch name {
-	case "env":
-		// `env -S "rm X"` carries its command inside one split-string word.
-		for i, a := range argv[1:] {
-			if s, ok := strings.CutPrefix(a, "--split-string="); ok {
-				return gatewayArgvEffects(strings.Fields(s), depth+1)
-			}
-			if a == "-S" || a == "--split-string" {
-				if i+2 < len(argv) {
-					return gatewayArgvEffects(strings.Fields(argv[i+2]), depth+1)
-				}
-				return declaredEffects(argv[0])
-			}
-		}
-		rest := envOperand(argv[1:])
+	// operand reads the command a launcher starts, or the launcher itself.
+	operand := func(rest []string) []string {
 		if rest == nil {
+			if r.appended {
+				return nil
+			}
 			return declaredEffects(argv[0])
 		}
-		return gatewayArgvEffects(rest, depth+1)
+		return r.effects(rest, depth+1, true)
+	}
+	switch name {
+	case "env":
+		return r.envEffects(argv, depth)
 	case "xargs":
 		rest := xargsOperand(argv[1:])
 		if rest == nil {
 			return declaredEffects("echo")
 		}
-		return gatewayArgvEffects(rest, depth+1)
+		r.appended = true
+		if xargsReplaces(argv[1:len(argv)-len(rest)]) && slices.ContainsFunc(rest, func(a string) bool {
+			n := normalizeCommandName(baseName(a))
+			return n == "sh" || n == "bash" || strings.HasPrefix(n, "bashy")
+		}) {
+			return nil // the input becomes part of a script
+		}
+		return r.effects(rest, depth+1, true)
 	case "timeout":
-		rest := timeoutOperand(argv[1:])
-		if rest == nil {
-			return declaredEffects(argv[0])
-		}
-		return gatewayArgvEffects(rest, depth+1)
+		return operand(timeoutOperand(argv[1:]))
 	case "nice":
-		rest := niceOperand(argv[1:])
-		if rest == nil {
-			return declaredEffects(argv[0])
-		}
-		return gatewayArgvEffects(rest, depth+1)
+		return operand(niceOperand(argv[1:]))
 	case "nohup":
 		if len(argv) > 1 {
-			return gatewayArgvEffects(argv[1:], depth+1)
+			return operand(argv[1:])
 		}
-		return declaredEffects(argv[0])
+		return operand(nil)
 	case "stdbuf":
-		rest := stdbufOperand(argv[1:])
-		if rest == nil {
-			return declaredEffects(argv[0])
-		}
-		return gatewayArgvEffects(rest, depth+1)
+		return operand(stdbufOperand(argv[1:]))
 	case "find":
-		return findEffects(argv[1:])
-	case "sh", "bash", "bashy":
-		if script, ok := dashCScript(argv[1:]); ok {
-			return GatewayScriptEffects(script)
+		if r.appended {
+			return nil
 		}
-		if name == "bashy" {
-			if len(argv) > 1 && !strings.HasPrefix(argv[1], "-") {
-				return gatewayArgvEffects(argv[1:], depth+1)
+		return r.findEffects(argv[1:], depth)
+	case "bashy":
+		return r.bashyEffects(argv, depth)
+	case "sh", "bash":
+		if script, ok := dashCScript(argv[1:]); ok {
+			if r.changed(shellNames) {
+				return nil
 			}
-			return []string{atlas.EffPure}
+			return r.foreignScript(script, depth+1)
 		}
 		return declaredEffects(argv[0])
+	}
+	if r.appended && argumentsDecide(name) {
+		return nil
 	}
 	switch name {
 	case "exec", "command", "builtin":
@@ -386,8 +385,11 @@ func gatewayArgvEffects(argv []string, depth int) []string {
 		if rest == nil {
 			return []string{atlas.EffPure}
 		}
-		return gatewayArgvEffects(rest, depth+1)
+		return r.effects(rest, depth+1, started)
 	case "eval":
+		if started && r.env != nil {
+			return r.foreignScript(strings.Join(argv[1:], " "), depth+1)
+		}
 		return GatewayScriptEffects(strings.Join(argv[1:], " "))
 	case "source", ".":
 		return []string{atlas.EffRead}
@@ -498,7 +500,7 @@ func gatewayOffenderArgv(argv []string, cap advice.Cap) []string {
 		var rest []string
 		switch name {
 		case "env":
-			rest = envOperand(argv[1:])
+			rest, _ = envOperand(argv[1:])
 		case "xargs":
 			rest = xargsOperand(argv[1:])
 		case "timeout":
@@ -552,8 +554,9 @@ func findExecTemplate(args []string) []string {
 }
 
 // envOperand returns env's command argv: assignments and options skipped.
-// nil means env runs no command (it prints or modifies the environment).
-func envOperand(args []string) []string {
+// nil means env runs no command (it prints or modifies the environment); ok is
+// false when it cannot tell.
+func envOperand(args []string) (rest []string, ok bool) {
 	i := 0
 	for i < len(args) {
 		a := args[i]
@@ -561,9 +564,9 @@ func envOperand(args []string) []string {
 		case a == "--":
 			i++
 			if i >= len(args) {
-				return nil
+				return nil, true
 			}
-			return args[i:]
+			return args[i:], true
 		case a == "-i" || a == "--ignore-environment" || a == "-" || a == "-0" || a == "--null":
 			i++
 		case a == "-u" || a == "--unset" || a == "-C" || a == "--chdir" || a == "-S" || a == "--split-string" || a == "--argv0" || a == "-a":
@@ -571,14 +574,14 @@ func envOperand(args []string) []string {
 		case strings.HasPrefix(a, "--unset=") || strings.HasPrefix(a, "--chdir=") || strings.HasPrefix(a, "--split-string=") || strings.HasPrefix(a, "--argv0="):
 			i++
 		case strings.HasPrefix(a, "-") && a != "-":
-			return nil // an option shape envOperand does not model: fail closed via env's caller
+			return nil, false // an option shape envOperand does not model
 		case strings.Contains(a, "=") && !strings.HasPrefix(a, "="):
 			i++
 		default:
-			return args[i:]
+			return args[i:], true
 		}
 	}
-	return nil
+	return nil, true
 }
 
 // xargsOperand returns the command xargs would run (its first non-option
@@ -603,6 +606,14 @@ func xargsOperand(args []string) []string {
 		}
 	}
 	return nil
+}
+
+// xargsReplaces reports whether options make xargs put its input inside the
+// command's words instead of after them.
+func xargsReplaces(options []string) bool {
+	return slices.ContainsFunc(options, func(a string) bool {
+		return strings.HasPrefix(a, "--replace") || len(a) > 1 && a[0] == '-' && a[1] != '-' && strings.ContainsAny(a, "IiJ")
+	})
 }
 
 func xargsOptionTakesValue(a string) bool {
@@ -697,29 +708,51 @@ func stdbufOperand(args []string) []string {
 	return nil
 }
 
-// findEffects classifies a find invocation: -delete destroys, -exec/-ok
-// (and their -dir forms) run their template command; anything else is
-// find's own declared classification.
-func findEffects(args []string) []string {
-	for i, a := range args {
-		switch a {
+// findEffects classifies a find invocation: the union of every action it
+// names. -delete destroys, -exec/-ok (and their -dir forms) run their template
+// command, -fprint and friends write; without one, find's own classification.
+func (r effectReader) findEffects(args []string, depth int) []string {
+	var out []string
+	for i := 0; i < len(args); i++ {
+		var eff []string
+		switch a := args[i]; a {
 		case "-delete":
-			return []string{atlas.EffDestroy}
+			eff = []string{atlas.EffDestroy}
+		case "-fprint", "-fprint0", "-fprintf", "-fls":
+			eff = []string{atlas.EffWrite}
 		case "-exec", "-execdir", "-ok", "-okdir":
 			var tmpl []string
-			for _, t := range args[i+1:] {
-				if t == ";" || t == "+" {
-					break
+			for i++; i < len(args) && args[i] != ";" && !(args[i] == "+" && args[i-1] == "{}"); i++ {
+				if strings.Contains(args[i], "{}") && args[i] != "{}" && dashCWord(tmpl) {
+					return nil // a file name becomes part of a script
 				}
-				tmpl = append(tmpl, strings.ReplaceAll(t, "{}", "PATH"))
+				tmpl = append(tmpl, strings.ReplaceAll(args[i], "{}", "PATH"))
 			}
-			if len(tmpl) == 0 {
-				return declaredEffects("find")
+			if eff = r.effects(tmpl, depth+1, true); eff == nil {
+				return nil
 			}
-			return gatewayArgvEffects(tmpl, 0)
+		default:
+			continue
+		}
+		for _, e := range eff {
+			if !slices.Contains(out, e) {
+				out = append(out, e)
+			}
 		}
 	}
-	return declaredEffects("find")
+	if out == nil {
+		return declaredEffects("find")
+	}
+	return out
+}
+
+// dashCWord reports whether the next word after argv is a shell's -c script.
+func dashCWord(argv []string) bool {
+	if len(argv) < 2 {
+		return false
+	}
+	_, isScript := dashCScript([]string{argv[len(argv)-1], "x"})
+	return isScript
 }
 
 // dashCScript returns the command string of a `-c` invocation among args
@@ -887,12 +920,32 @@ func CheckGatewayProcessStart(argv0 string, args []string, stderr io.Writer) (in
 		}
 		argv = append([]string{"bashy"}, args...)
 	}
+	return checkArgvStart(g, argv, stderr)
+}
+
+func checkArgvStart(g GatewayCap, argv []string, stderr io.Writer) (int, bool) {
 	effects := GatewayCommandEffects(argv)
 	if over := g.Cap.Exceeded(effects); len(over) > 0 {
 		fmt.Fprint(stderr, gatewayRefusalText(gatewayOffenderArgv(argv, g.Cap), effects, over, g))
 		return capDeniedStatus, true
 	}
 	return 0, false
+}
+
+// refuseUnderCap ends a child that runs one tool before the shell and its
+// checks exist, when the environment cap does not allow that tool.
+func refuseUnderCap(argv []string) {
+	g, present, err := GatewayCapFromEnv(nil)
+	if !present {
+		return
+	}
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "bashy: %v; refusing to run. Fix %s, then retry.\n", err, EnvGatewayCap)
+		os.Exit(capDeniedStatus)
+	}
+	if code, refused := checkArgvStart(g, argv, os.Stderr); refused {
+		os.Exit(code)
+	}
 }
 
 func gatewayInvocationName(argv0 string) string {
@@ -960,6 +1013,11 @@ func shellOperand(args []string) string {
 // of this invocation plus the child's own per-command checks where wired.
 func checkShellStart(g GatewayCap, args []string, stderr io.Writer) (int, bool) {
 	if script, ok := dashCScript(args); ok {
+		// This shell does not check what it opens, so its redirections count here.
+		if over := scriptWrites(script, g.Cap); len(over) > 0 {
+			fmt.Fprint(stderr, gatewayRefusalText([]string{"sh"}, over, over, g))
+			return capDeniedStatus, true
+		}
 		return checkScriptStart(g, script, stderr)
 	}
 	for _, a := range args {
