@@ -295,7 +295,7 @@ func TestCachedGoAdapterRunsWithoutSource(t *testing.T) {
 			} else {
 				t.Setenv("BASHY_ADAPTER_CACHE", "")
 			}
-			for _, adapter := range [][2]string{{"yoke", "delegate"}, {"toolchain", "npm"}} {
+			for _, adapter := range [][2]string{{"yoke", "delegate"}, {"toolchain", "git-scm"}} {
 				folder, entry := adapter[0], adapter[1]
 				bin := filepath.Join(cache, folder, entry)
 				if err := os.MkdirAll(filepath.Dir(bin), 0o755); err != nil {
