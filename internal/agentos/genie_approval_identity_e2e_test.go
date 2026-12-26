@@ -25,6 +25,7 @@ import (
 // on the owner's behalf, via delegate — never as the person.
 func TestGenieApprovalIsGeniesE2E(t *testing.T) {
 	scratch := newGenieAppsTestHome(t)
+	requireNoAgentAbove(t) // the owner and genie must be named as themselves
 	bin, home, state, workspace := scratch.bin, scratch.home, scratch.state, scratch.workspace
 	const owner = "BASHY_PRINCIPAL=dhnt:human/fixture-owner"
 	// The approvals store stays at its default under the fixture HOME: genie's

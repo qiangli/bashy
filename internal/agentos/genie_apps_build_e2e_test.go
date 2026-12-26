@@ -28,6 +28,7 @@ import (
 // fetch and tool transport require public HTTPS. It never changes those guards.
 func TestGenieAppsBuildE2E(t *testing.T) {
 	scratch := newGenieAppsTestHome(t)
+	requireNoAgentAbove(t) // the stand-in owner's allow must be a person's
 	const owner = "BASHY_PRINCIPAL=dhnt:human/fixture-owner"
 	const app = "Fixture Calendar API"
 	const publisher = "aspen.example"

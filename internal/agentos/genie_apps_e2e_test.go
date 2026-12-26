@@ -150,6 +150,7 @@ func checkGenieAppsBashyOnlyInstall(t *testing.T, scratch genieAppsTestHome) {
 // on each host. The fixture model listens only on loopback.
 func TestGenieAppsE2E(t *testing.T) {
 	scratch := newGenieAppsTestHome(t)
+	requireNoAgentAbove(t) // the stand-in owner's allow must be a person's
 	bin, root, workspace, home, state, binDir, env := scratch.bin, scratch.root, scratch.workspace, scratch.home, scratch.state, scratch.binDir, scratch.env
 	const fixture = "Fixture Calendar F783"
 	const booking = "FIXTURE_BOOKED"
