@@ -369,6 +369,11 @@ func registeredFeatureFields(out map[string]any, name string) {
 func registeredRuntime() registered.Commands {
 	return registered.Commands{
 		Find: func(name string) (fleet.Command, bool) {
+			// `bashy -c SCRIPT` asks for "-c": an option is never a command
+			// name, so do not read every record for it at each start.
+			if strings.HasPrefix(name, "-") {
+				return fleet.Command{}, false
+			}
 			record, ok := registeredIndexFor(true).byName[name]
 			return record, ok
 		},
