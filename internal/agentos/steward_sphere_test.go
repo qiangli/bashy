@@ -83,6 +83,7 @@ func TestStewardSphereChat(t *testing.T) {
 		}
 		cmd := newStewardInboundCmd()
 		cmd.SetIn(bytes.NewReader(raw))
+		cmd.SetArgs([]string{})
 		if err := cmd.Execute(); err != nil {
 			t.Fatal(err)
 		}

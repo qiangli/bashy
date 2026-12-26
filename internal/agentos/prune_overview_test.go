@@ -54,7 +54,7 @@ func TestPruneOverviewMountsAndRemovesNothing(t *testing.T) {
 	}
 	var text bytes.Buffer
 	cmd.SetOut(&text)
-	cmd.SetArgs(nil)
+	cmd.SetArgs([]string{})
 	if err := cmd.Execute(); err != nil {
 		t.Fatalf("prune overview: %v\n%s", err, text.String())
 	}
