@@ -1043,7 +1043,7 @@ PASS TestProveCallerLaunch
 exit: 0
 
 ### A-120
-A Today pool session with a separate mail claim confirms the supervision brief through the command, steers its manager and offers supervision onward.
+A Today pool session with a separate mail claim confirms the supervision brief through the command, steers its manager, sends an update before owner mail, replies twice through the command and offers supervision onward.
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayTwoCardSuccession
 PASS TestTodayTwoCardSuccession
@@ -1063,5 +1063,37 @@ A headless weave worker that claims its mail still proves the live weave launch 
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/weave TestWeaveDispatchProof
 PASS TestWeaveDispatchProof
+```
+exit: 0
+
+### A-123
+A proven seat can say something before the owner writes and reply to an owner message twice. Keep the original answered and the ordered follow-ups as agent speech in the same conversation.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/meet TestTodayFollowUp
+PASS TestTodayFollowUp
+```
+exit: 0
+
+### A-124
+Refuse strangers, shells, replaced sessions and windows with no owner message. Permit the contacted window only for that exact launch. Reject empty or oversized text.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/meet TestTodaySayGuard
+PASS TestTodaySayGuard
+```
+exit: 0
+
+### A-125
+The eleventh unprompted message from one session in ten minutes gives the next allowed time. The limit survives reads and separates sessions.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/meet TestTodaySayLimit
+PASS TestTodaySayLimit
+```
+exit: 0
+
+### A-126
+Show a live update in the selected conversation, mark another agent unread, clear on opening and retain the messages once in order on reload.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayLiveFollowUp
+PASS TestTodayLiveFollowUp
 ```
 exit: 0
