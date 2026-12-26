@@ -1448,3 +1448,11 @@ $ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayTerminalAvailab
 PASS TestTodayTerminalAvailability
 ```
 exit: 0
+
+### A-154
+Browser. The console shows machine statistics once in a panel above both panes. They stay visible when either pane closes, including at phone width. The feed and its fallback omit the duplicate. Fresh readings update the panel in place.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayStatsPanel
+PASS TestTodayStatsPanel
+```
+exit: 0
