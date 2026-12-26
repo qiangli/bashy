@@ -177,6 +177,7 @@ func findDeepestSubcommand(root *cobra.Command, args []string) *cobra.Command {
 // never by special-casing a single call site.
 var nativeFlagPassthrough = map[string]map[string]bool{
 	"gh": {"json": true, "jq": true, "template": true},
+	"rg": {"json": true, "null": true},
 }
 
 // passthroughFlag reports whether norm is a native flag of the tool named

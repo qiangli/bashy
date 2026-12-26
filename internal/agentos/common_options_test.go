@@ -726,3 +726,18 @@ func TestApplyCommonOptions(t *testing.T) {
 		})
 	}
 }
+
+// ripgrep defines --json (JSON Lines) and --null (NUL after file names)
+// itself, so both must reach it unchanged.
+func TestApplyCommonOptionsRgPassthrough(t *testing.T) {
+	for _, args := range [][]string{
+		{"--json", "needle", "."},
+		{"--files-with-matches", "--null", "needle", "."},
+	} {
+		root := &cobra.Command{Use: "rg", DisableFlagParsing: true, RunE: func(*cobra.Command, []string) error { return nil }}
+		out, err := applyCommonOptions(root, args)
+		if err != nil || !slices.Equal(out, args) {
+			t.Errorf("applyCommonOptions(rg %v) = %v, %v, want unchanged", args, out, err)
+		}
+	}
+}
