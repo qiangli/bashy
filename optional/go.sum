@@ -275,6 +275,8 @@ github.com/qiangli/sqlite v1.50.2-0.20261018085128-5fb52bf328cb h1:LLfdQXY/uXHpJ
 github.com/qiangli/sqlite v1.50.2-0.20261018085128-5fb52bf328cb/go.mod h1:tcNzv5p84E0skkmJn038y+hWJbLQXQqEnQfeh5r2JLM=
 github.com/qiangli/yoke v0.0.0-20261226124047-1daa2ae6e63f h1:YLQ5uwZtGhybNBH1EvUPR/tQW7krKZmfQk2xeUVGixU=
 github.com/qiangli/yoke v0.0.0-20261226124047-1daa2ae6e63f/go.mod h1:v7Nczq4Zg2wKLBhUbMKW3h86wwUu719iTSYTLy14mEE=
+github.com/qiangli/yoke v0.0.0-20261226133028-ca9e5871ad3f h1:iKScTv2FG5TTGyi+qqalJvzbV1NUPrI8rrPZKm2v62o=
+github.com/qiangli/yoke v0.0.0-20261226133028-ca9e5871ad3f/go.mod h1:v7Nczq4Zg2wKLBhUbMKW3h86wwUu719iTSYTLy14mEE=
 github.com/qiangli/yoke/external/go-billy v0.0.0-20261225103646-c03caf687483 h1:ypY4yscu1XAkDpLhs4vrZ0819etmWFtajuv9Deu93M8=
 github.com/qiangli/yoke/external/go-billy v0.0.0-20261225103646-c03caf687483/go.mod h1:Q0Q5T6VFoIzC2QCjcH2DnKhvD6lvneoJKxG0TYasq8E=
 github.com/qiangli/yoke/external/runewidth v0.0.0-20261225103646-c03caf687483 h1:HjvGi9TnEyGKP+P77AY1ADhMG6UbZCPs0gR4pFPzuEk=
