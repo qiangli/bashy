@@ -267,7 +267,7 @@ func TestStewardMenuItemAndTrayNeverStopsTheSteward(t *testing.T) {
 
 // Today opens the daily page of the apps console, and comes first in the menu.
 func TestTodayMenuItem(t *testing.T) {
-	if todayMenuTitle != "Today" || todayURL != "http://127.0.0.1:22749/today/" {
+	if todayMenuTitle != "Today · this computer" || todayURL != "http://127.0.0.1:22749/today/" {
 		t.Fatalf("today item = %q %q", todayMenuTitle, todayURL)
 	}
 	if err := validURL(todayURL); err != nil {
@@ -281,5 +281,25 @@ func TestTodayMenuItem(t *testing.T) {
 	admin := strings.Index(string(src), `AddMenuItem("Admin"`)
 	if today < 0 || admin < 0 || today > admin {
 		t.Fatalf("Today must be added before Admin (today %d, admin %d)", today, admin)
+	}
+}
+
+func TestTodayTrayLabels(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "tray.yaml")
+	if err := os.WriteFile(p, []byte(`items:
+- label: Today
+  url: `+todayURL+`
+- label: Today
+  url: https://example.org/
+- label: Today
+  url: https://example.org/matrix/h/demo/app/apps/today/
+- label: My work
+  url: https://example.org/
+`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	items, err := loadConfig(p)
+	if err != nil || len(items) != 3 || items[0].Label != "Today · cloud" || items[1].Label != "Today · this computer" || items[2].Label != "My work" {
+		t.Fatal(items, err)
 	}
 }
