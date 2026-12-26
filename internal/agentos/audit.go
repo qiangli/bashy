@@ -87,7 +87,7 @@ func effectsFor(cmd string) []string {
 // what it does: a script folder can carry its own `ls`.
 func namedOnlyByPath(cmd string) bool {
 	if !strings.ContainsAny(cmd, `/\`) {
-		return false
+		return runtime.GOOS == "windows" && strings.Contains(cmd, ":") // C:ls is in that drive's folder
 	}
 	dir := nativeDir(pathDir(cmd))
 	if !filepath.IsAbs(dir) {
@@ -128,6 +128,9 @@ func effectsForCtx(ctx context.Context, args []string) []string {
 		name := normalizeCommandName(baseName(args[0]))
 		if namedOnlyByPath(args[0]) || !inProcess(name) && readerFor(ctx).startsAnother(args[0]) {
 			return callVouch(ctx) // a file called ls is not ls
+		}
+		if strings.ContainsAny(args[0], `/\`) && onlyReads(effectsFor(args[0])) && !systemReads(args) {
+			return callVouch(ctx)
 		}
 	}
 	if e := effectsFor(args[0]); e != nil {

@@ -175,6 +175,7 @@ A cap governs what the call does, whoever does it, the shell included:
 | `nohup CMD`, `setsid CMD` | the effects of the file `CMD` starts; refused in a call under `@contain`, `@limit` or `@confirm`, which they would leave |
 | `./ls`, a program given by a path outside the directories bashy looks in | unknown, whatever its name |
 | a program that is started from such a directory because the script put it on `PATH` | unknown as well; a tool the shell serves itself is not affected |
+| the system's own program (`/usr/bin/NAME`, or `NAME` started by `nohup`, `env`, `xargs`, `/bin/sh -c` ...) | read-only only for plain readers such as `cat`, `ls`, `grep` and `wc`; others can write or start programs through options and settings, so they are unknown. Use the bare name: bashy's own tool runs |
 | a trap set in the call | the cap it was set under, also when it fires later |
 
 A refusal happens before the file is opened or the call is made: nothing is
@@ -190,8 +191,8 @@ Under a gateway cap a launcher (`env`, `xargs`, `timeout`, `find -exec`) is
 judged by the command it starts. The script of a system shell (`/bin/sh -c`)
 is judged by its text, because nothing checks that shell while it runs: only
 plain commands, pipes, loops, tests and redirections whose meaning is certain
-are allowed, anything else is unknown. `bashy -c` has no such limit, as it is
-checked while it runs.
+are allowed, anything else is unknown. Use `bashy -c` instead: it is also
+checked while it runs, so more of the language is allowed.
 
 Not covered: `kill`, reading a file through `<`, and a function or alias that a
 guarded call defines and something else calls later (the later call has its

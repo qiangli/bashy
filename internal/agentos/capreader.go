@@ -31,6 +31,8 @@ type effectReader struct {
 	env      func() []string // what a child gets; nil: this process's own
 	uncapped bool            // the child would not carry the gateway cap, or not as bashy
 	appended bool            // more arguments follow that cannot be seen (xargs)
+	tainted  bool            // an env call sets what a shell reads before its script
+	shell    expand.Environ  // the script's variables, exported or not
 }
 
 func readerFor(ctx context.Context) (r effectReader) {
@@ -40,18 +42,22 @@ func readerFor(ctx context.Context) (r effectReader) {
 		}
 	}()
 	hc := interp.HandlerCtx(ctx)
-	return effectReader{dir: hc.Dir, env: sync.OnceValue(hc.ChildEnv), uncapped: hc.ExecClearEnv || hc.ExecAs != ""}
+	return effectReader{dir: hc.Dir, shell: hc.Env, env: sync.OnceValue(hc.ChildEnv), uncapped: hc.ExecClearEnv || hc.ExecAs != ""}
 }
 
 // loaderNames change what any program does before its own code runs, and
 // shellNames what a shell does before its script.
 var (
 	loaderNames = []string{"LD_*", "DYLD_*"}
-	shellNames  = []string{"BASH_FUNC_*", "BASH_ENV", "ENV", "SHELLOPTS", "BASHOPTS", "PS4", "HOME", EnvGatewayCap, "BASHY_SELF", "BASHY_EXE", adaptersRootEnv, adapterExecEnv, "VSC_PROFILE"}
+	shellNames  = []string{"BASH_FUNC_*", "BASH_ENV", "ENV", "SHELLOPTS", "BASHOPTS", "PS4", "HOME", EnvGatewayCap, "BASHY_*", "XDG_*", "VSC_PROFILE"}
 )
 
+// harmlessNames are the BASHY_ names a script may set for a child bashy: they
+// name no file and switch off no check.
+var harmlessNames = []string{"BASHY_HINTS", "BASHY_AGENT", "BASHY_AGENTIC"}
+
 func nameIn(name string, list []string) bool {
-	return slices.ContainsFunc(list, func(p string) bool {
+	return !slices.Contains(harmlessNames, name) && slices.ContainsFunc(list, func(p string) bool {
 		prefix, wild := strings.CutSuffix(p, "*")
 		return name == p || wild && strings.HasPrefix(name, prefix)
 	})
@@ -74,7 +80,7 @@ func (r effectReader) changed(names []string) bool {
 		if !nameIn(k, names) {
 			return false
 		}
-		if k == "HOME" || k == "BASHY_SELF" || k == "BASHY_EXE" {
+		if k == "HOME" || k == "BASHY_SELF" || k == "BASHY_EXE" || k == "BASHY_HOME" {
 			return pathconv.ToOS("", v) != pathconv.ToOS("", os.Getenv(k))
 		}
 		if k == EnvGatewayCap {
@@ -95,16 +101,22 @@ func foreignPath(value string) bool {
 	return false
 }
 
-func (r effectReader) path() (string, bool) {
-	if r.env == nil {
-		return "", false
-	}
-	for _, kv := range r.env() {
-		if k, v, _ := strings.Cut(kv, "="); strings.EqualFold(k, "PATH") {
-			return v, true
+// paths are the PATH values that can decide what a name starts: the shell's
+// own, for what it starts itself, and the one a child gets.
+func (r effectReader) paths() (values []string) {
+	if r.shell != nil {
+		if v := r.shell.Get("PATH"); v.IsSet() {
+			values = append(values, v.String())
 		}
 	}
-	return "", false
+	if r.env != nil {
+		for _, kv := range r.env() {
+			if k, v, _ := strings.Cut(kv, "="); strings.EqualFold(k, "PATH") {
+				values = append(values, v)
+			}
+		}
+	}
+	return values
 }
 
 // startsAnother reports whether name, started as a program here, is another
@@ -113,17 +125,54 @@ func (r effectReader) startsAnother(name string) bool {
 	if namedOnlyByPath(name) {
 		return !ownBinary(r.dir, name)
 	}
-	if r.env == nil {
-		return false
-	}
 	if r.changed(loaderNames) {
 		return true
 	}
 	if strings.ContainsAny(name, `/\`) {
 		return false
 	}
-	file, err := interp.LookPathDir(r.dir, expand.ListEnviron(r.env()...), name)
-	return err == nil && namedOnlyByPath(file) && !ownBinary(r.dir, file)
+	env := []string(nil)
+	if r.env != nil {
+		env = r.env()
+	}
+	for _, path := range r.paths() {
+		for _, dir := range pathconv.SplitPathList(path, runtime.GOOS == "windows") {
+			if !pathconv.IsAbs(dir) {
+				return true // depends on the directory the program is started in
+			}
+		}
+		file, err := interp.LookPathDir(r.dir, expand.ListEnviron(append(slices.Clone(env), "PATH="+path)...), name)
+		if err == nil && namedOnlyByPath(file) && !ownBinary(r.dir, file) {
+			return true
+		}
+	}
+	return false
+}
+
+// systemReads reports whether argv, given to the system's program of that
+// name, only reads. The atlas describes bashy's own tools; the system's can
+// have options and settings that write or start a program (base64 -o,
+// file -C, LESSOPEN for more), so only plain readers are on this list.
+func systemReads(argv []string) bool {
+	switch normalizeCommandName(baseName(argv[0])) {
+	case "ls", "cat", "head", "tail", "wc", "cut", "tr", "grep", "nl", "tac", "rev", "fold", "expand", "unexpand", "paste", "join", "comm", "cmp", "od",
+		"cksum", "sum", "md5sum", "b2sum", "sha1sum", "sha224sum", "sha256sum", "sha384sum", "sha512sum", "jq", "uniq",
+		"stat", "du", "df", "readlink", "realpath", "basename", "dirname", "pwd", "seq", "sleep", "true", "false", "echo", "printf", "test", "[", "expr",
+		"uname", "arch", "nproc", "id", "groups", "whoami", "logname", "tty", "printenv", "ps":
+		return true
+	case "sort": // --compress-program and --output, also shortened
+		return !slices.ContainsFunc(argv[1:], func(a string) bool { return strings.HasPrefix(a, "--") && a != "--" })
+	case "date": // a plain operand sets the clock
+		return !slices.ContainsFunc(argv[1:], func(a string) bool { return a != "-u" && !strings.HasPrefix(a, "+") })
+	case "hostname":
+		return len(argv) == 1
+	}
+	return false
+}
+
+// onlyReads reports whether effects claim that nothing is changed or started.
+func onlyReads(effects []string) bool {
+	return effects != nil && !slices.ContainsFunc(effects, func(e string) bool { return e != atlas.EffPure && e != atlas.EffRead })
 }
 
 // ownBinary reports whether file is this very bashy, under whatever name.
@@ -162,8 +211,10 @@ func argumentsDecide(name string) bool {
 // script to the cap, unless this call would leave the cap behind or give it a
 // PATH it would then trust.
 func (r effectReader) bashyEffects(argv []string, depth int) []string {
-	path, set := r.path()
-	governed := !r.uncapped && !r.changed(shellNames) && !(set && foreignPath(path))
+	if r.tainted || r.changed(shellNames) {
+		return nil // its settings decide where it keeps files and which tools it has
+	}
+	governed := !r.uncapped && !slices.ContainsFunc(r.paths(), foreignPath)
 	if len(argv) < 2 {
 		if governed && !r.appended {
 			return []string{atlas.EffPure}
@@ -197,16 +248,13 @@ func (r effectReader) bashyEffects(argv []string, depth int) []string {
 // envEffects reads an env call: its assignments and options can change which
 // file a name starts and whether a child still carries the cap.
 func (r effectReader) envEffects(argv []string, depth int) []string {
-	for i, a := range argv[1:] {
-		// `env -S "rm X"` carries its command inside one split-string word.
-		if s, ok := strings.CutPrefix(a, "--split-string="); ok {
-			return r.effects(strings.Fields(s), depth+1, true)
+	// `env -S "rm X" Y` carries a command inside one split-string word.
+	if len(argv) > 1 {
+		if text, ok := strings.CutPrefix(argv[1], "--split-string="); ok {
+			return r.effects(append(strings.Fields(text), argv[2:]...), depth+1, true)
 		}
-		if a == "-S" || a == "--split-string" {
-			if i+2 < len(argv) {
-				return r.effects(strings.Fields(argv[i+2]), depth+1, true)
-			}
-			return nil
+		if (argv[1] == "-S" || argv[1] == "--split-string") && len(argv) > 2 {
+			return r.effects(append(strings.Fields(argv[2]), argv[3:]...), depth+1, true)
 		}
 	}
 	rest, ok := envOperand(argv[1:])
@@ -228,8 +276,10 @@ func (r effectReader) envEffects(argv []string, depth int) []string {
 			if foreignPath(value) {
 				return nil
 			}
-		case assigned && governsStart(name):
+		case assigned && (nameIn(name, loaderNames) || name == EnvGatewayCap):
 			return nil
+		case assigned && nameIn(name, shellNames):
+			r.tainted = true
 		}
 	}
 	return r.effects(rest, depth+1, true)
@@ -327,6 +377,9 @@ func (r effectReader) foreignCall(words []*syntax.Word, depth int) []string {
 		return nil
 	}
 	for name == "command" || name == "exec" {
+		if name == "exec" && len(argv) > 1 && strings.HasPrefix(argv[1], "-") {
+			return nil // -c drops the cap from the environment, -a the name bashy
+		}
 		rest := builtinOperand(name, argv[1:])
 		if rest == nil {
 			return pure
@@ -405,10 +458,17 @@ func plainWord(w *syntax.Word) (value string, ok bool) {
 		case *syntax.DblQuoted:
 			for _, q := range part.Parts {
 				lit, isLit := q.(*syntax.Lit)
-				if !isLit || part.Dollar || strings.Contains(lit.Value, `\`) {
+				if !isLit || part.Dollar {
 					return "", false
 				}
-				b.WriteString(lit.Value)
+				for v := lit.Value; v != ""; v = v[1:] {
+					if v[0] == '\\' && len(v) > 1 && strings.IndexByte("$`\"\\\n", v[1]) >= 0 {
+						if v = v[1:]; v[0] == '\n' {
+							continue
+						}
+					}
+					b.WriteByte(v[0])
+				}
 			}
 		default:
 			return "", false

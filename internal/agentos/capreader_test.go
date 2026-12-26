@@ -33,6 +33,11 @@ func TestCapJudgesTheFileANameStarts(t *testing.T) {
 		{"relative directory", "PATH=.:$PATH; nohup cat f", true},
 		{"converter", "PATH=$PWD:$PATH; cygpath -u /", true},
 		{"through command", "PATH=$PWD:$PATH; command cygpath -u /", true},
+		{"PATH that is not exported", "export -n PATH; PATH=$PWD:$PATH; nohup cat f", true},
+		{"converter, PATH not exported", "export -n PATH; PATH=$PWD:$PATH; cygpath -u /", true},
+		{"system program that can write", "nohup /usr/bin/base64 -d -o n f", true},
+		{"system program that runs its settings", "LESSOPEN='|touch n #%s' nohup more f", true},
+		{"system reader", "nohup /bin/cat f", false},
 		{"served by the shell", "PATH=$PWD:$PATH; cat f", false},
 		{"a folder without that name", "PATH=$PWD/none:$PATH; nohup cat f", false},
 	} {
@@ -125,7 +130,7 @@ func TestGatewayReadsAForeignShellScript(t *testing.T) {
 	for _, script := range []string{
 		"cat f", "echo \"a b\" 2>&1 >/dev/null; ls \"$HOME\"", "for x in a b; do echo \"$x\"; done",
 		"if [ -f f ]; then cat f | wc -l; fi", "x=$(cat f); echo \"${x:-none}\"; [ \"$x\" = keep ]",
-		"cat f | while read -r l; do echo \"$l\"; done", "export A=1; echo $A", "cat < f", "eval 'cat f'", "trap 'echo bye' EXIT", "trap - EXIT", "cat <<E\nhi\nE\n",
+		"cat f | while read -r l; do echo \"$l\"; done", "export A=1; echo $A", "cat < f", "printf \"%s\\n\" a", "cat f | sort | head -1", "eval 'cat f'", "trap 'echo bye' EXIT", "trap - EXIT", "cat <<E\nhi\nE\n",
 	} {
 		if got := GatewayCommandEffects([]string{"/bin/sh", "-c", script}); !read(got) {
 			t.Errorf("%q = %v, want it allowed under read", script, got)
@@ -136,7 +141,7 @@ func TestGatewayReadsAForeignShellScript(t *testing.T) {
 		"eval \"rm f\"", "trap \"rm f\" EXIT", ". ./s", "sort \"-o\" n f", "sort \\-o n f", "sort {-o,n} f", "x=-o; sort $x n f", "x='5 rm'; timeout $x cat f",
 		"alias ls=rm\nls f", "shopt -s expand_aliases\nalias ls=rm\nls f", "PATH=.; ls", "PATH=. ls", "export PATH=.; ls", "for PATH in .; do ls; done", "read PATH", ": ${PATH:=.}; ls",
 		"printf -v PATH .; ls", "hash -p ./ls ls; ls", "history -w n", "touch n\n(", "echo $((x))", "x='a[$(rm f)]'; ((x))", "test -v 'a[$(rm f)]'", "x='$(rm f)'; echo ${x@P}",
-		"ls() { ./ls; }; ls", "cat f > >(cat > n)", "BASH_ENV=./s bash -c true", "$x f", "command eval 'echo x > n'",
+		"ls() { ./ls; }; ls", "cat f > >(cat > n)", "BASH_ENV=./s bash -c true", "exec -c bashy -c 'echo x > n'", "exec -a sh bashy -c 'cat f'", "file -C -m f", "sort --comp=./s f", "echo \"\\$(rm f)\"; more f", "$x f", "command eval 'echo x > n'",
 	} {
 		if got := GatewayCommandEffects([]string{"/bin/sh", "-c", script}); read(got) {
 			t.Errorf("%q = %v, want it refused under read", script, got)
@@ -159,6 +164,18 @@ func TestGatewayReadsWhatALauncherStarts(t *testing.T) {
 		{[]string{"env", "-i", "bashy", "-c", "cat f"}, true},
 		{[]string{"env", "-uFOO", "rm", "f"}, false},
 		{[]string{"xargs", "cat"}, true},
+		{[]string{"xargs", "-0n", "1", "cat"}, true},
+		{[]string{"xargs", "-e", "rm", "echo", "f"}, false},
+		{[]string{"xargs", "-J", "echo", "rm", "f"}, false},
+		{[]string{"xargs", "--eof", "rm", "echo", "f"}, false},
+		{[]string{"env", "-S", "xargs", "rm", "f"}, false},
+		{[]string{"env", "-u", EnvGatewayCap, "-S", "bashy --norc ./s"}, false},
+		{[]string{"env", "HOME=/tmp", "ls"}, true},
+		{[]string{"env", "HOME=.", "bash", "-lc", "true"}, false},
+		{[]string{"env", "BASHY_AUDIT=./n", "bashy", "-c", "cat f"}, false},
+		{[]string{"env", "BASHY_HINTS=off", "bashy", "-c", "cat f"}, true},
+		{[]string{"/usr/bin/base64", "-d", "-o", "n", "f"}, false},
+		{[]string{"/bin/cat", "f"}, true},
 		{[]string{"xargs", "sort"}, false},
 		{[]string{"xargs", "timeout"}, false},
 		{[]string{"xargs", "sh", "-c", "cat \"$1\"", "x"}, true},

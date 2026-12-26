@@ -221,6 +221,9 @@ func gatewayRefusalText(argv []string, effects, over []string, g GatewayCap) str
 		text = strings.Replace(text, "needs "+strings.Join(over, ","),
 			"("+strings.Join(effects, ",")+") needs "+strings.Join(over, ","), 1)
 	}
+	if name := baseName(cmd); effects == nil && (name == "sh" || name == "bash") {
+		text = strings.TrimSuffix(text, "\n") + " A system shell's script is allowed only when its text is certain to be harmless; `bashy -c` is checked while it runs and allows more.\n"
+	}
 	return text
 }
 
@@ -314,6 +317,7 @@ func (r effectReader) effects(argv []string, depth int, started bool) []string {
 		return nil
 	}
 	name := normalizeCommandName(baseName(argv[0]))
+	system := started || strings.ContainsAny(argv[0], `/\`) // the system's file, not a tool of ours
 	started = started || !inProcess(name)
 	if namedOnlyByPath(argv[0]) || started {
 		if r.startsAnother(argv[0]) {
@@ -337,7 +341,10 @@ func (r effectReader) effects(argv []string, depth int, started bool) []string {
 	case "env":
 		return r.envEffects(argv, depth)
 	case "xargs":
-		rest := xargsOperand(argv[1:])
+		rest, ok := xargsOperand(argv[1:])
+		if !ok || rest == nil && r.appended {
+			return nil
+		}
 		if rest == nil {
 			return declaredEffects("echo")
 		}
@@ -369,7 +376,7 @@ func (r effectReader) effects(argv []string, depth int, started bool) []string {
 		return r.bashyEffects(argv, depth)
 	case "sh", "bash":
 		if script, ok := dashCScript(argv[1:]); ok {
-			if r.changed(shellNames) {
+			if r.tainted || r.changed(shellNames) {
 				return nil
 			}
 			return r.foreignScript(script, depth+1)
@@ -405,9 +412,16 @@ func (r effectReader) effects(argv []string, depth int, started bool) []string {
 	if e, ok := gatewayEntry(name); ok {
 		// atlas.ArgvEffects reads argv by its verb name; argv[0] here may be a
 		// path or a build-suffixed name.
-		return atlas.ArgvEffects(append([]string{name}, argv[1:]...), e.Effects)
+		eff := atlas.ArgvEffects(append([]string{name}, argv[1:]...), e.Effects)
+		if system && onlyReads(eff) && !systemReads(argv) {
+			return nil
+		}
+		return eff
 	}
 	if eff := declaredEffects(argv[0]); eff != nil {
+		if system && onlyReads(eff) {
+			return nil
+		}
 		return eff
 	}
 	// Shell builtins carry no governed effect of their own; the commands
@@ -502,7 +516,7 @@ func gatewayOffenderArgv(argv []string, cap advice.Cap) []string {
 		case "env":
 			rest, _ = envOperand(argv[1:])
 		case "xargs":
-			rest = xargsOperand(argv[1:])
+			rest, _ = xargsOperand(argv[1:])
 		case "timeout":
 			rest = timeoutOperand(argv[1:])
 		case "nice":
@@ -584,47 +598,60 @@ func envOperand(args []string) (rest []string, ok bool) {
 	return nil, true
 }
 
-// xargsOperand returns the command xargs would run (its first non-option
-// word onward), or nil for xargs's default command, echo.
-func xargsOperand(args []string) []string {
-	i := 0
-	for i < len(args) {
+// xargsOperand returns the command xargs would run (its first non-option word
+// onward), or nil for xargs's default command, echo. ok is false for an option
+// that GNU, BSD and bashy's own xargs do not all read the same way: the next
+// word is then its value for one of them and the command for another.
+func xargsOperand(args []string) (rest []string, ok bool) {
+	for i := 0; i < len(args); i++ {
 		a := args[i]
 		switch {
 		case a == "--":
-			i++
-			if i >= len(args) {
-				return nil
+			if i+1 >= len(args) {
+				return nil, true
 			}
-			return args[i:]
+			return args[i+1:], true
 		case !strings.HasPrefix(a, "-") || a == "-":
-			return args[i:]
-		case xargsOptionTakesValue(a):
-			i += 2
+			return args[i:], true
+		case strings.HasPrefix(a, "--"):
+			name, _, attached := strings.Cut(a, "=")
+			switch name {
+			case "--null", "--no-run-if-empty", "--verbose", "--exit", "--interactive":
+			case "--arg-file", "--delimiter", "--max-args", "--max-chars", "--max-procs":
+				if !attached {
+					i++
+				}
+			case "--replace", "--max-lines", "--eof":
+				if !attached {
+					return nil, false
+				}
+			default:
+				return nil, false
+			}
 		default:
-			i++
+			for j := 1; j < len(a); j++ {
+				if strings.IndexByte("0rtpx", a[j]) >= 0 {
+					continue
+				}
+				if strings.IndexByte("adEILnPs", a[j]) < 0 {
+					return nil, false
+				}
+				if j == len(a)-1 {
+					i++ // its value is the next word
+				}
+				break
+			}
 		}
 	}
-	return nil
+	return nil, true
 }
 
 // xargsReplaces reports whether options make xargs put its input inside the
 // command's words instead of after them.
 func xargsReplaces(options []string) bool {
 	return slices.ContainsFunc(options, func(a string) bool {
-		return strings.HasPrefix(a, "--replace") || len(a) > 1 && a[0] == '-' && a[1] != '-' && strings.ContainsAny(a, "IiJ")
+		return strings.HasPrefix(a, "--replace") || len(a) > 1 && a[0] == '-' && a[1] != '-' && strings.Contains(a, "I")
 	})
-}
-
-func xargsOptionTakesValue(a string) bool {
-	// Long forms carry their value inline (--max-args=N); the short forms
-	// below take the next word when spelled bare (-n 5, -I R ...).
-	switch a {
-	case "-a", "--arg-file", "-d", "--delimiter", "-E", "-I", "--replace", "-L", "--max-lines",
-		"-n", "--max-args", "-P", "--max-procs", "-s", "--max-chars", "-e", "--eof":
-		return true
-	}
-	return false
 }
 
 // timeoutOperand skips timeout's options and its one duration operand.

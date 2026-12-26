@@ -113,7 +113,7 @@ func capExecCheck(ctx context.Context, args []string) error {
 	var over []string
 	if guard, guarded := advice.CapFrom(ctx); guarded && !gatewayOrigin(ctx) {
 		effects := effectsForCtx(ctx, args)
-		if r.startsAnother(args[0]) {
+		if r.startsAnother(args[0]) || onlyReads(effects) && effectsFor(args[0]) != nil && !systemReads(args) {
 			effects = callVouch(ctx)
 		}
 		over = guard.Exceeded(effects)
