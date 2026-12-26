@@ -88,7 +88,10 @@ fi
 SHELL_RUNTIME_COMMIT=$(sed -n -E 's|^[[:space:]]*(require[[:space:]]+)?github[.]com/qiangli/bash[[:space:]]+([^[:space:]]+).*|\2|p' go.mod)
 SHELL_RUNTIME_COMMIT_TIME=
 LDFLAGS="-s -w -X 'github.com/bashsharp/bashsharp/cli.bashVersion=5.3.0(1)-bashy-${VERSION}' -X 'github.com/bashsharp/bashsharp/cli.buildID=${BUILD_ID}' -X 'github.com/bashsharp/bashsharp/transpile.ShellRuntimeCommit=${SHELL_RUNTIME_COMMIT}' -X 'github.com/bashsharp/bashsharp/transpile.ShellRuntimeCommitTime=${SHELL_RUNTIME_COMMIT_TIME}'"
-BASHY_LDFLAGS=${LDFLAGS#-s }
+case "${GOOS:-$(uname -s)}" in
+  linux|Linux) BASHY_LDFLAGS=${LDFLAGS#-s } ;;
+  *) BASHY_LDFLAGS=$LDFLAGS ;;
+esac
 BASHY_EXE="$BASHY_EXE" "$BASHY_EXE" scripts/build-bashy-artifact.sh "bin/bashy${ext}" "$BASHY_LDFLAGS" "bashy_engines bashy_obs"
 ```
 
@@ -2686,7 +2689,10 @@ fi
 SHELL_RUNTIME_COMMIT=$(sed -n -E 's|^[[:space:]]*(require[[:space:]]+)?github[.]com/qiangli/bash[[:space:]]+([^[:space:]]+).*|\2|p' go.mod)
 SHELL_RUNTIME_COMMIT_TIME=
 LDFLAGS="-s -w -X 'github.com/bashsharp/bashsharp/cli.bashVersion=5.3.0(1)-bashy-${VERSION:-dev}' -X 'github.com/bashsharp/bashsharp/cli.buildID=${BUILD_ID}' -X 'github.com/bashsharp/bashsharp/transpile.ShellRuntimeCommit=${SHELL_RUNTIME_COMMIT}' -X 'github.com/bashsharp/bashsharp/transpile.ShellRuntimeCommitTime=${SHELL_RUNTIME_COMMIT_TIME}'"
-BASHY_LDFLAGS=${LDFLAGS#-s }
+case "${GOOS:-$(uname -s)}" in
+  linux|Linux) BASHY_LDFLAGS=${LDFLAGS#-s } ;;
+  *) BASHY_LDFLAGS=$LDFLAGS ;;
+esac
 tags="${BASHY_TAGS:-}"
 out="$bin_dir/bashy$ext"
 if [ -n "${GO:-}" ]; then

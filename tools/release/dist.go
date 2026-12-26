@@ -989,10 +989,15 @@ func (d *Dist) Target(target string) error {
 		return err
 	}
 	runtimeTime = strings.TrimSpace(runtimeTime)
-	flags := fmt.Sprintf("-w -X github.com/bashsharp/bashsharp/cli.bashVersion=5.3.0(1)-bashy-%s "+
+	strip := ""
+	if goos != "linux" {
+		// Linux keeps its symbol table so runtime.fwdSig stays present (S990.1).
+		strip = "-s "
+	}
+	flags := fmt.Sprintf("%s-w -X github.com/bashsharp/bashsharp/cli.bashVersion=5.3.0(1)-bashy-%s "+
 		"-X github.com/bashsharp/bashsharp/cli.buildID=%s "+
 		"-X github.com/bashsharp/bashsharp/transpile.ShellRuntimeCommit=%s "+
-		"-X github.com/bashsharp/bashsharp/transpile.ShellRuntimeCommitTime=%s", base, sourceSHA, runtimeSHA, runtimeTime)
+		"-X github.com/bashsharp/bashsharp/transpile.ShellRuntimeCommitTime=%s", strip, base, sourceSHA, runtimeSHA, runtimeTime)
 	// The stock release ships without the embedded Ollama runner (S990.1).
 	// The engines/host build (scripts/build-host-release.sh) keeps embed_runner.
 	tags := ""
