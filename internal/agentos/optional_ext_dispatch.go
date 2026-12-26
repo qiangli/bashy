@@ -1,7 +1,6 @@
 package agentos
 
 import (
-	"fmt"
 	"os"
 	"runtime"
 
@@ -83,8 +82,10 @@ func adaptOptionalKubeEnv() {
 }
 
 // runLinkedOptionalExt runs a linked external-CLI Cobra command in the
-// --bashy-optional-tool child process, preserving Windows kube env/args for
-// kubectl and helm and exact child exit status for scanners and all tools.
+// --bashy-optional-tool child process, sharing executeExternalCobra so common
+// options (--explain, --no-input, --json, --null), ExitError silencing, and
+// exit codes (1 for bashy failures, child status for tool exits) match the
+// standalone wrapper. nextDelegation already ran in the parent.
 func runLinkedOptionalExt(name string, args []string) (int, bool) {
 	cmd, ok := optionalLinkedCobra(name)
 	if !ok {
@@ -98,19 +99,8 @@ func runLinkedOptionalExt(name string, args []string) (int, bool) {
 		args = pathconv.NativeArgs(args)
 	}
 	cmd.CompletionOptions.DisableDefaultCmd = true
-	cmd.SetArgs(args)
 	cmd.SetIn(os.Stdin)
 	cmd.SetOut(os.Stdout)
 	cmd.SetErr(os.Stderr)
-	if err := cmd.Execute(); err != nil {
-		code := childErrorStatus(err)
-		if code == 0 {
-			code = 1
-		}
-		if err.Error() != "" && cmd.SilenceErrors {
-			fmt.Fprintln(os.Stderr, err)
-		}
-		return code, true
-	}
-	return 0, true
+	return executeExternalCobra(cmd, args), true
 }

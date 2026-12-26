@@ -19,14 +19,23 @@ func runExternalCobra(cmd *cobra.Command, args []string) int {
 		return 126
 	}
 	defer delegate.enter()()
+	return executeExternalCobra(cmd, args)
+}
+
+// executeExternalCobra applies common options (via setCobraArgs), silences
+// Cobra's error/usage wrapper on *exec.ExitError, and maps bashy's own
+// failures (non-ExitError) to exit code 1.
+func executeExternalCobra(cmd *cobra.Command, args []string) int {
 	setCobraArgs(cmd, args)
 	run := cmd.RunE
-	cmd.RunE = func(c *cobra.Command, args []string) error {
-		err := run(c, args)
-		if _, ok := err.(*exec.ExitError); ok {
-			c.SilenceErrors, c.SilenceUsage = true, true
+	if run != nil {
+		cmd.RunE = func(c *cobra.Command, args []string) error {
+			err := run(c, args)
+			if _, ok := err.(*exec.ExitError); ok {
+				c.SilenceErrors, c.SilenceUsage = true, true
+			}
+			return err
 		}
-		return err
 	}
 	err := cmd.Execute()
 	switch err.(type) {

@@ -416,7 +416,14 @@ func runCommandAdapter(folder, entry, invokedAs string, args []string) (code int
 			env = append(env, "BASHY_STAGE_TRACEPARENT="+stageParent)
 		}
 		cmd.Env = delegate.env(env)
-		if err := cmd.Run(); err != nil {
+		setOptionalChildProcAttr(cmd)
+		if err := cmd.Start(); err != nil {
+			return childErrorStatus(err)
+		}
+		stopForward := forwardSignalsTo(cmd.Process)
+		err := cmd.Wait()
+		stopForward()
+		if err != nil {
 			return childErrorStatus(err)
 		}
 		return 0
