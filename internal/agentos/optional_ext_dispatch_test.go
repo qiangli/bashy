@@ -41,7 +41,6 @@ var allLinkedOptionalExt = []string{
 	"twilio", "valkey-cli",
 }
 
-// TestAllOptionalExtWrappersLinkedOrExempt guards S990.2 part 3: every
 // TestAllOptionalExtWrappersLinkedOrExempt checks every adaptedVerbs entry
 // whose folder is "optional" to ensure it is linked in-process (either via
 // tool.Lookup or hasLinkedOptionalExt). No optional/ checkout is required.

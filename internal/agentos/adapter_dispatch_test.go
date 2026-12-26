@@ -442,7 +442,7 @@ func TestEmbeddedAdaptersMatchSourceTree(t *testing.T) {
 	// Every adaptedVerbs and customAgentCLIEntries route must be backed by an embedded .bsh.
 	for verb, fe := range adaptedVerbs {
 		if fe[0] == "optional" {
-			// optional/ lives in dhnt/optional (pinned submodule) and is no longer embedded.
+			// optional/ lives in dhnt/optional and is no longer embedded.
 			continue
 		}
 		p := fe[0] + "/" + fe[1] + "/" + fe[1] + ".bsh"
