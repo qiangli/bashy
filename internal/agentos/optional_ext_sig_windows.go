@@ -3,12 +3,16 @@
 package agentos
 
 import (
-	"os"
+	"context"
 	"os/exec"
 )
 
-func sigtermSignals() []os.Signal { return nil }
-
 func sigtermExitCode() int { return 0 }
 
-func configureOptionalChildCancel(_ *exec.Cmd) {}
+func startOptionalChildSignalForward(_ *exec.Cmd) (func(), func() bool, func()) {
+	return func() {}, func() bool { return false }, func() {}
+}
+
+func optionalChildContext(parent context.Context) (context.Context, func() bool, func()) {
+	return parent, func() bool { return false }, func() {}
+}

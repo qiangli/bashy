@@ -15,7 +15,6 @@ import (
 	"io/fs"
 	"os"
 	"os/exec"
-	"os/signal"
 	"path"
 	"path/filepath"
 	"runtime"
@@ -413,15 +412,7 @@ func runCommandAdapter(folder, entry, invokedAs string, args []string) (code int
 		// and bundled keep the strict BASHY_ADAPTERS_ROOT rule below.
 		if os.Getenv(adaptersRootEnv) == "" || resolveAdapterScript(folder, entry) == "" {
 			self := bashySelfPath()
-			sigs := sigtermSignals()
-			ctx := context.Background()
-			if len(sigs) > 0 {
-				var stop context.CancelFunc
-				ctx, stop = signal.NotifyContext(ctx, sigs...)
-				defer stop()
-			}
-			cmd := exec.CommandContext(ctx, self, append([]string{"--bashy-optional-tool", invokedAs}, args...)...)
-			configureOptionalChildCancel(cmd)
+			cmd := exec.Command(self, append([]string{"--bashy-optional-tool", invokedAs}, args...)...)
 			cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 			env := appendAdapterEnv(os.Environ(), invokedAs, false)
 			env = append(stripEnvKey(env, "BASHY_EXE"), "BASHY_EXE="+self, adapterSelfEnv+"="+self)
@@ -429,14 +420,20 @@ func runCommandAdapter(folder, entry, invokedAs string, args []string) (code int
 				env = append(env, "BASHY_STAGE_TRACEPARENT="+stageParent)
 			}
 			cmd.Env = delegate.env(env)
-			if err := cmd.Run(); err != nil {
+			markStarted, gotTerm, stop := startOptionalChildSignalForward(cmd)
+			defer stop()
+			if err := cmd.Start(); err != nil {
+				return childErrorStatus(err)
+			}
+			markStarted()
+			if err := cmd.Wait(); err != nil {
 				code := childErrorStatus(err)
-				if ctx.Err() != nil && code == 0 {
+				if gotTerm() && code == 0 {
 					return sigtermExitCode()
 				}
 				return code
 			}
-			if ctx.Err() != nil {
+			if gotTerm() {
 				return sigtermExitCode()
 			}
 			return 0
