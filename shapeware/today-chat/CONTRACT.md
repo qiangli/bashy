@@ -648,3 +648,35 @@ $ session gotest github.com/qiangli/yoke/pkg/meet TestTodayPinnedManager
 PASS TestTodayPinnedManager
 ```
 exit: 0
+
+### A-72
+Browser. No assistant is required. Choose a stopped agent and send the first message with one start, one delivery and no assignment.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayNoAssistantStart
+PASS TestTodayNoAssistantStart
+```
+exit: 0
+
+### A-73
+Browser. With no assistant the list opens with no assistant row. Only the explicit menu action appoints an eligible agent, whose row then comes first.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayAssistantMenu
+PASS TestTodayAssistantMenu
+```
+exit: 0
+
+### A-74
+Browser. Change the assistant from another member's menu. The current assistant has no assignment action. An active turn finishes before reassignment.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayAssistantChange
+PASS TestTodayAssistantChange
+```
+exit: 0
+
+### A-75
+The local assignment handler refuses an assistant change during an active turn.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/meet TestTodayAssistantFinishesFirst
+PASS TestTodayAssistantFinishesFirst
+```
+exit: 0
