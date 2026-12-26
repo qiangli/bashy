@@ -1022,7 +1022,7 @@ func TestNoAdapterEnvLeaksIntoGoTestBinary(t *testing.T) {
 	t.Setenv(adaptersRootEnv, "")
 	t.Setenv("GOWORK", "off")
 	t.Setenv("GOTOOLCHAIN", "local")
-	t.Setenv("BASHY_SELF", "")
+	t.Setenv("BASHY_SELF", buildPart2Bashy(t))
 	t.Setenv("BASHY_HINTS", "on")
 	t.Chdir(modDir)
 

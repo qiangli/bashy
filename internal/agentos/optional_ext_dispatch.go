@@ -52,6 +52,8 @@ var toolchainDirectCobra = map[string]bool{
 	"cargo":  true,
 	"clang":  true,
 	"cmake":  true,
+	"curl":   true,
+	"go":     true,
 	"mise":   true,
 	"node":   true,
 	"npm":    true,

@@ -12,9 +12,7 @@ import (
 func TestToolchainAllWrappersLinkedOrExempt(t *testing.T) {
 	exempt := map[string]string{
 		"internal": "shared helper package",
-		"curl":     "Commit 2: Windows mapNullDevice (/dev/null -> NUL)",
 		"git-scm":  "splitGitExternal (--external / --external=BOOL) and SilenceErrors",
-		"go":       "Commit 2: ApplyAllProxyFallback and BASHY_ADAPTER_INPROC check",
 	}
 	entries, err := os.ReadDir(filepath.Join("..", "..", "toolchain"))
 	if err != nil {
@@ -40,7 +38,7 @@ func TestToolchainAllWrappersLinkedOrExempt(t *testing.T) {
 func TestToolchainFrontDoorRunsLinkedWithoutGoOrCache(t *testing.T) {
 	bin := buildPart2Bashy(t)
 	names := []string{
-		"cargo", "clang", "cmake", "mise", "node", "npm", "npx",
+		"cargo", "clang", "cmake", "curl", "go", "mise", "node", "npm", "npx",
 		"pip", "pnpm", "pwsh", "python", "rust", "rustc", "rustup",
 		"uv", "yarn", "zig",
 	}
@@ -70,7 +68,7 @@ func TestToolchainFrontDoorRunsLinkedWithoutGoOrCache(t *testing.T) {
 				if err == nil {
 					t.Fatalf("expected offline downloader/host error for %s with empty cache, got exit 0: %q", name, text)
 				}
-				wantHit := strings.Contains(text, "BASHY_OFFLINE=1") || strings.Contains(text, "no system clang")
+				wantHit := strings.Contains(text, "BASHY_OFFLINE=1") || strings.Contains(text, "no system clang") || strings.Contains(text, "curl: not found on PATH") || strings.Contains(text, "bashy self install --seed") || strings.Contains(text, "toolchain not in local artifact store")
 				if !wantHit {
 					t.Fatalf("bashy %s --help did not reach linked downloader/handler: err=%v out=%q", name, err, text)
 				}
@@ -81,4 +79,34 @@ func TestToolchainFrontDoorRunsLinkedWithoutGoOrCache(t *testing.T) {
 		}()
 	}
 	wg.Wait()
+}
+
+func TestToolchainGoInprocAdapterBuild(t *testing.T) {
+	bin := buildPart2Bashy(t)
+	home := t.TempDir()
+	adapterCache := filepath.Join(home, "adapter-cache")
+	cmd := exec.Command(bin, "go", "version")
+	// Simulate another adapter invoking `bashy go` while BASHY_ADAPTER_INPROC=1
+	// is set in the environment: it must still resolve via the linked go command
+	// (no adapter compile, no source-pin error).
+	cmd.Env = []string{
+		"HOME=" + home,
+		"BASHY_HOME=" + filepath.Join(home, ".bashy"),
+		"BASHY_ADAPTER_CACHE=" + adapterCache,
+		"BASHY_BIN_CACHE=" + filepath.Join(home, "bin-cache"),
+		"BASHY_ADAPTER_INPROC=1",
+		"BASHY_OFFLINE=1",
+		"PATH=" + t.TempDir(),
+	}
+	out, err := cmd.CombinedOutput()
+	text := string(out)
+	if err == nil {
+		t.Fatalf("expected offline refusal with empty cache, got exit 0: %q", text)
+	}
+	if !strings.Contains(text, "toolchain not in local artifact store") && !(strings.Contains(text, "BASHY_OFFLINE=1") && strings.Contains(text, "bashy self install --seed")) {
+		t.Fatalf("expected linked go offline refusal (no Go build), got err=%v out=%q", err, text)
+	}
+	if entries, _ := os.ReadDir(adapterCache); len(entries) != 0 {
+		t.Fatalf("bashy go populated adapter cache %s: %v", adapterCache, entries)
+	}
 }
