@@ -4,7 +4,7 @@ go 1.27.0
 
 toolchain go1.27.5
 
-require github.com/qiangli/yoke v0.0.0-20261226190438-d7022be1d855
+require github.com/qiangli/yoke v0.0.0-20261226200405-9f5a9833c77c
 
 require (
 	github.com/ProtonMail/go-crypto v1.4.1 // indirect
@@ -25,13 +25,13 @@ require (
 
 replace github.com/ollama/ollama => github.com/qiangli/ollama v0.0.0-20261016181410-b0d0bbba93ab
 
-replace github.com/qiangli/yoke/pkg/core => github.com/qiangli/yoke/pkg/core v0.0.0-20261226190438-d7022be1d855
+replace github.com/qiangli/yoke/pkg/core => github.com/qiangli/yoke/pkg/core v0.0.0-20261226200405-9f5a9833c77c
 
-replace github.com/qiangli/yoke/pkg/llmgw => github.com/qiangli/yoke/pkg/llmgw v0.0.0-20261226190438-d7022be1d855
+replace github.com/qiangli/yoke/pkg/llmgw => github.com/qiangli/yoke/pkg/llmgw v0.0.0-20261226200405-9f5a9833c77c
 
-replace github.com/qiangli/yoke/pkg/oci => github.com/qiangli/yoke/pkg/oci v0.0.0-20261226190438-d7022be1d855
+replace github.com/qiangli/yoke/pkg/oci => github.com/qiangli/yoke/pkg/oci v0.0.0-20261226200405-9f5a9833c77c
 
-replace github.com/qiangli/yoke/pkg/provider => github.com/qiangli/yoke/pkg/provider v0.0.0-20261226190438-d7022be1d855
+replace github.com/qiangli/yoke/pkg/provider => github.com/qiangli/yoke/pkg/provider v0.0.0-20261226200405-9f5a9833c77c
 
 // yoke's files panel uses the maintained File Browser (module
 // github.com/gtsteffaniak/filebrowser/backend) via the qiangli/filebrowser-quantum
