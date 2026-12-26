@@ -11,8 +11,9 @@ fi
 
 out=$1
 ldflags=$2
-# Always embed only the grammars bashy uses; it saves 10 MB (S990.4).
-tags=grammar_blobs_bashy${3:+,$(printf %s "$3" | tr " " ",")}
+# Always embed only the grammars bashy uses and omit the 7.5 MB fbembed
+# dist.zip (fetched on first /files/ open); saves ~17.8 MB (S990.4).
+tags=grammar_blobs_bashy,fbembed_external_assets${3:+,$(printf %s "$3" | tr " " ",")}
 # Do not use tmp: Windows inherits TMP case-insensitively, so assigning tmp
 # exports the artifact FILE as Go's temporary DIRECTORY to child processes.
 artifact_pending=$(mktemp "$out.pending.XXXXXX")

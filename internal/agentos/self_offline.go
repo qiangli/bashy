@@ -30,7 +30,13 @@ import (
 	"github.com/qiangli/yoke/pkg/prune"
 	"github.com/qiangli/yoke/pkg/prune/rods"
 	"github.com/qiangli/yoke/pkg/src"
+	"github.com/qiangli/yoke/pkg/webconsole"
 )
+
+// ensureFilesAssets fetches the pinned File Browser frontend dist.zip into
+// binmgr.CacheDir() during online `self bootstrap` so offline archives carry
+// it for release builds compiled with -tags fbembed_external_assets.
+var ensureFilesAssets = webconsole.EnsureFilesAssets
 
 const (
 	logicalSourceBashy  = "source/bashy"
@@ -456,7 +462,11 @@ func runSelfBootstrap(ctx context.Context, opts selfBootstrapOptions) (*selfBoot
 		Size:      goSeedStat.Size(),
 	})
 
-	// 2. Archive any non-Go binmgr tools if present in CacheDir().
+	// 2. Ensure the File Browser frontend dist.zip is cached, then archive
+	// any non-Go binmgr tools present in CacheDir().
+	if err := ensureFilesAssets(ctx); err != nil {
+		return nil, fmt.Errorf("self bootstrap: fetch file browser web assets: %w", err)
+	}
 	if cacheDir, cErr := binmgr.CacheDir(); cErr == nil {
 		if entries, dErr := os.ReadDir(cacheDir); dErr == nil {
 			hasOtherTools := false
