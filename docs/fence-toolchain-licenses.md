@@ -165,14 +165,14 @@ reusable by S359.12), and the PowerShell and .NET pins are in
 
 | Piece | x64 (amd64) | arm64 | Source and version | Licence (as read) | Class |
 |---|---|---|---|---|---|
-| musl loader `ld-musl-<arch>.so.1` | yes | yes | Alpine v3.24 `musl-1.2.6-r2` (the Python row's pin, shared) | MIT | download + exec, permissive |
+| musl loader `ld-musl-<arch>.so.1` | yes | yes | Alpine v3.24 `musl-1.2.6-r3` (the Python row's pin, shared) | MIT | download + exec, permissive |
 | PowerShell, self-contained musl | `powershell-7.6.6-linux-musl-x64.tar.gz` | — | upstream release (row above) | MIT; common notice | download + exec |
 | PowerShell, framework-dependent | — | `powershell-7.6.6-linux-x64-musl-noopt-fxdependent.tar.gz`, sha256 `29a3d89b5d54f3aa67decaf64bd9cbf72cea469aa9e69330e5dc2c5ffdb37f38`. IL only, not ReadyToRun, so architecture-neutral. Its x64 apphost is not used | upstream release, `hashes.sha256` | `LICENSE.txt` MIT (sha256 `7c77a44a…f744`); `ThirdPartyNotices.txt` is the common notice (sha256 `27544345…88d1`) | download + exec |
 | .NET runtime 10.0.12 (`dotnet` muxer, hostfxr, Microsoft.NETCore.App) | inside the self-contained archive | `dotnet-runtime-10.0.12-linux-musl-arm64.tar.gz`, sha256 `8ff79d85ec4d4caa3b90bc6cfcce9bd28c3336cb245db3d6f9203c3fd77a2d4b` (also matches Microsoft's published sha512 `8f369a9f…8744`) | `builds.dotnet.microsoft.com`, 10.0.12 (2026-09-08), the version the x64 bundle carries | `LICENSE.txt` MIT (.NET Foundation, sha256 `cfc21f5e…7310`); `ThirdPartyNotices.txt` 1,451 lines, all permissive, no GPL/LGPL entry (sha256 `2dc8f8c5…cc7a`) | download + exec, permissive |
 | `libpsl-native.so` (PowerShell's native shim) | inside the self-contained archive | Alpine v3.24 community `libpsl-native-7.4.0-r2`. Microsoft publishes no musl-arm64 build. This is a musl source build of PowerShell-Native, with the same 33 exported functions as the copy in 7.6.6 (checked symbol by symbol) | Alpine | MIT (PowerShell-Native) | download + exec, permissive |
 | `libstdc++.so.6` (6.0.34) | yes | yes | Alpine v3.24 main `libstdc++-15.2.0-r5` | GPL-3.0-or-later WITH GCC-exception-3.1 (ruling above) | download + exec, **not permissive**, ruled acceptable |
 | `libgcc_s.so.1` | yes | yes | Alpine v3.24 main `libgcc-15.2.0-r5` | GPL-3.0-or-later WITH GCC-exception-3.1 (ruling above) | download + exec, **not permissive**, ruled acceptable |
-| `libssl.so.3`, `libcrypto.so.3` | yes | yes | Alpine v3.24 main `libssl3-3.5.9-r0`, `libcrypto3-3.5.9-r0`. Only the two libraries are installed; engines and the legacy provider are not | Apache-2.0 | download + exec, permissive |
+| `libssl.so.3`, `libcrypto.so.3` | yes | yes | Alpine v3.24 main `libssl3-3.5.10-r0`, `libcrypto3-3.5.10-r0`. Only the two libraries are installed; engines and the legacy provider are not | Apache-2.0 | download + exec, permissive |
 | ICU | no | no | not provisioned; invariant globalization | — | — |
 
 A glibc host or macOS/Windows host fetches none of these. Its rows are the

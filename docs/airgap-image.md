@@ -90,7 +90,7 @@ rebuild need toolchains bashy provisions. Two ways to get them into the image:
   exactly as on any host. The image has no libc and no CA bundle, so bashy
   carries its own TLS roots (exported as `SSL_CERT_FILE` for the toolchains it
   runs), picks uv's static musl build, installs musl's loader (Alpine
-  v3.24 `musl-1.2.6-r2`, MIT, sha256-pinned) at
+  v3.24 `musl-1.2.6-r3`, MIT, sha256-pinned) at
   `/lib/ld-musl-<arch>.so.1`, and lets uv install a musl CPython. Needs network
   on first use and a writable root; a read-only root gets an error naming the
   variant below. Measured: first `embed python` run ~4 s; `bashy go build
