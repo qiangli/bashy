@@ -133,3 +133,23 @@ func TestWorkspaceContainingHomeStillRefused(t *testing.T) {
 		t.Fatalf("expected refusal for dir containing HOME, got %v", err)
 	}
 }
+
+func TestWorkspaceDanglingHomeSymlinkRefused(t *testing.T) {
+	data := t.TempDir()
+	linkDir := t.TempDir()
+	linkHome := filepath.Join(linkDir, "alice")
+	if err := os.Symlink(filepath.Join(data, "unmounted"), linkHome); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	t.Setenv("HOME", linkHome)
+	t.Setenv("BASHY_HOME", filepath.Join(data, "bashy"))
+	table := &Table{
+		names:      make(map[string]string),
+		effects:    make(map[string]string),
+		workspaces: []string{data},
+		home:       filepath.Join(data, "bashy"),
+	}
+	if _, err := table.Workspace(data); err == nil || !strings.Contains(err.Error(), linkHome) || !strings.Contains(err.Error(), "set HOME") {
+		t.Fatalf("expected refusal naming dangling symlink %q and fix, got %v", linkHome, err)
+	}
+}

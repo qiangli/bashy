@@ -144,13 +144,13 @@ func (t *Table) Workspace(path string) (string, error) {
 		}
 		real, err := resolveExistingHomeAncestor(home)
 		if err != nil {
-			return "", fmt.Errorf("gateway cannot resolve home directory %q: %w", home, err)
+			return "", fmt.Errorf("gateway cannot resolve home directory %q: %w; check that this folder can be read, or set HOME to the right folder", home, err)
 		}
 		// Compare identities too: the host filesystem may fold case.
 		for ancestor := real; ; ancestor = filepath.Dir(ancestor) {
 			fi, err := os.Stat(ancestor)
 			if err != nil {
-				return "", fmt.Errorf("gateway cannot inspect home directory %q: %w", home, err)
+				return "", fmt.Errorf("gateway cannot inspect home directory %q: %w; check that this folder can be read, or set HOME to the right folder", home, err)
 			}
 			if os.SameFile(info, fi) {
 				return "", fmt.Errorf("gateway dir contains the home directory; choose an allowed workspace below it")
@@ -196,6 +196,11 @@ func resolveExistingHomeAncestor(home string) (string, error) {
 			return real, nil
 		}
 		if !errors.Is(err, os.ErrNotExist) {
+			return "", err
+		}
+		// A dangling symlink reports os.ErrNotExist from EvalSymlinks, and
+		// walking up from the link would miss the target's ancestors.
+		if _, lerr := os.Lstat(cur); lerr == nil {
 			return "", err
 		}
 		parent := filepath.Dir(cur)
