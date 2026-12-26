@@ -4,6 +4,8 @@ package agentos
 
 import (
 	"bytes"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -353,5 +355,95 @@ func TestOptionalExtSIGTERMSlowStop7s(t *testing.T) {
 	raw, err := os.ReadFile(doneFile)
 	if err != nil || strings.TrimSpace(string(raw)) != "finished" {
 		t.Fatalf("slow 7s stub was killed before finishing (elapsed=%v): data=%q err=%v", elapsed, string(raw), err)
+	}
+}
+
+func TestOptionalExtOuterCPULowWhileIdle(t *testing.T) {
+	bin := buildPart2Bashy(t)
+	home := t.TempDir()
+	hostBin := t.TempDir()
+	stub := filepath.Join(hostBin, "aws")
+	if err := os.WriteFile(stub, []byte("#!/bin/sh\nexec sleep 2\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	cmd := exec.Command(bin, "aws", "sleep")
+	cmd.Env = []string{
+		"HOME=" + home,
+		"BASHY_HOME=" + filepath.Join(home, ".bashy"),
+		"BASHY_ADAPTER_CACHE=" + filepath.Join(home, "cache"),
+		"PATH=" + hostBin + ":/usr/bin:/bin",
+	}
+	if err := cmd.Run(); err != nil {
+		t.Fatalf("aws sleep failed: %v", err)
+	}
+	cpu := cmd.ProcessState.UserTime() + cmd.ProcessState.SystemTime()
+	if cpu > 200*time.Millisecond {
+		t.Fatalf("outer bashy CPU time = %v while stub slept 2s (want <= 200ms; possible busy-spin)", cpu)
+	}
+}
+
+func TestOptionalExtGroupSIGTERMDuringDownload(t *testing.T) {
+	bin := buildPart2Bashy(t)
+	home := t.TempDir()
+	cacheDir := filepath.Join(home, "bin-cache")
+	reqSeen := make(chan struct{}, 1)
+	release := make(chan struct{})
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case reqSeen <- struct{}{}:
+		default:
+		}
+		<-release
+		http.Error(w, "stalled", http.StatusGatewayTimeout)
+	}))
+	defer proxy.Close()
+	defer close(release)
+
+	// Empty PATH (no host gh) so bashy must download gh via the slow proxy.
+	cmd := exec.Command(bin, "gh", "version")
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Env = []string{
+		"HOME=" + home,
+		"BASHY_HOME=" + filepath.Join(home, ".bashy"),
+		"BASHY_ADAPTER_CACHE=" + filepath.Join(home, "cache"),
+		"BASHY_BIN_CACHE=" + cacheDir,
+		"PATH=" + t.TempDir(),
+		"HTTPS_PROXY=" + proxy.URL,
+		"HTTP_PROXY=" + proxy.URL,
+		"https_proxy=" + proxy.URL,
+		"http_proxy=" + proxy.URL,
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+
+	select {
+	case <-reqSeen:
+	case <-time.After(10 * time.Second):
+		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+		_ = cmd.Wait()
+		t.Fatal("download request never reached the slow local proxy")
+	}
+
+	start := time.Now()
+	if err := syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+	select {
+	case err := <-done:
+		exitErr, ok := err.(*exec.ExitError)
+		if !ok || exitErr.ExitCode() != 128+int(syscall.SIGTERM) {
+			t.Fatalf("bashy exit = %v, want 143 (elapsed=%v)", err, time.Since(start))
+		}
+	case <-time.After(10 * time.Second):
+		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+		<-done
+		t.Fatal("bashy did not cancel the download on group SIGTERM")
+	}
+	if entries, _ := os.ReadDir(cacheDir); len(entries) != 0 {
+		t.Fatalf("expected no downloaded tool in %s after SIGTERM, got %d entries", cacheDir, len(entries))
 	}
 }
