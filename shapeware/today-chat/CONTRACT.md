@@ -787,7 +787,7 @@ PASS TestTodayPhoneStream
 exit: 0
 
 ### A-88
-Allow only on the confirmed private subnet with the same gateway hardware address. A changed or unknown network closes the port, including after restart. Ask again there. Never bind a wildcard or public address.
+Allow only on the confirmed private subnet with the same gateway hardware address. A changed or unknown network closes the port, including after restart. Remember the allowed network through sleep, loss of connectivity, restart and temporary failures. Reopen on return. A different network needs fresh consent and replaces the old one. Never bind a wildcard or public address.
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/webconsole TestPhoneHomeNetwork
 PASS TestPhoneHomeNetwork
@@ -871,5 +871,13 @@ Close upgraded phone sockets on removal and disable, including when another phon
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/webconsole TestPhoneUpgrades
 PASS TestPhoneUpgrades
+```
+exit: 0
+
+### A-99
+Unauthenticated requests must never trigger network probes. Check for address changes and revocations every two seconds. When the address stays the same, check the subnet and gateway every thirty seconds.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestPhoneProbeRate
+PASS TestPhoneProbeRate
 ```
 exit: 0
