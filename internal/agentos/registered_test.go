@@ -269,3 +269,22 @@ func TestRegisteredIndexSeesChangesWithUnchangedDirectoryMtime(t *testing.T) {
 		t.Fatal("removed record must stop resolving despite unchanged directory mtime")
 	}
 }
+
+// Every `bashy -c` start looks up its first argument; an option must not
+// load the ring.
+func TestRegisteredLookupOfAnOptionDoesNotLoadTheRing(t *testing.T) {
+	ringDir(t)
+	resetRegisteredIndex()
+	t.Cleanup(resetRegisteredIndex)
+	for _, name := range []string{"-c", "--posix", "-"} {
+		if _, ok := registeredLookup(name); ok {
+			t.Errorf("registeredLookup(%q) found a command", name)
+		}
+	}
+	registeredMu.Lock()
+	loaded := registeredIdx != nil
+	registeredMu.Unlock()
+	if loaded {
+		t.Error("looking up an option loaded the registered commands")
+	}
+}
