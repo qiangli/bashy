@@ -66,6 +66,92 @@ on a click and shows its address.
 The history belongs to the seat, so it survives a change of tool or model.
 Each message runs the assistant once; nothing keeps running after the answer.
 
+## The agent's terminal
+
+The signed-in owner at this computer may open Terminal beside a running
+agent and switch between Chat and Terminal in the same pane. The divider and
+the controls that hide or restore a pane still work. Opening, switching,
+reloading, resizing the page and closing never start, stop, restart or
+resize the agent. Use its columns and rows, adjusting the display by font
+size or scrolling. Leave the last screen visible when the session ends
+and say it ended. A missing capture disables Terminal with a reason. With
+a capture but no keyboard support, including Windows, allow watching and
+explain why the keyboard is unavailable.
+
+Use one xterm.js component shared with the standalone Terminal page, the
+binary wire format of webterm, and the capture reader and keyboard operations
+shared with `chat attach --control` in `AttachControlTo`. One follow loop
+serves both clients. The standalone Terminal keeps its own shell and resize
+behavior. Today only attaches to an existing session.
+
+1. **Local gate.** Give Today its own terminal WebSocket route and upgrade
+   check, separate from `/term/ws`. Before upgrading or opening any capture,
+   require a loopback peer, the console's exact served Host and port, the
+   signed-in owner's valid browser session, and a present Origin equal to
+   the console's scheme, host and port. Ignore forwarded headers when
+   deciding origin and peer. A forged Host matching the Origin still fails.
+2. **No remote access.** Exclude the route by name from phone access and the
+   hosted relay. A Today pass, a terminal pass, a Team grant and combinations
+   of those grants give no access. Hide the button on phones, remote and
+   hosted pages. Refuse direct attempts to watch or control even through a
+   relay whose last hop is loopback.
+3. **Watching and typing.** Every connection starts watching. The server
+   drops input until that connection holds the keyboard. Only a person's
+   keystrokes or paste may become input. Allow only keyboard, composition, paste, click and wheel events while
+   controlling. Discard all xterm.js responses to output during replay and
+   follow, including unknown queries and focus changes. The existing PTY handles its own terminal replies
+   and may send its usual raw-mode redraw on acquisition.
+4. **Wire and paste.** Use binary frames for the screen and keys. Reserve
+   JSON text frames for explicit control messages including take and give
+   back. Unknown or malformed controls and resize requests fail without
+   typing or resizing. Limit each frame and each reassembled message to
+   64 KiB. Reject a paste over 64 KiB of encoded input in full with a
+   readable explanation. Ask once before a multiline paste unless the
+   program uses bracketed paste.
+5. **One launch.** The browser selects the current agent's opaque session
+   key, bound to its start time. Resolve it on the server against live local
+   cards. Check the same OS user, process and recorded start on opening and
+   on taking control. Only the card supplies the capture and control socket.
+   Never accept a PID, path or socket from the browser. Keep the keyboard
+   connection bound to this launch. On exit or replacement close both
+   connections and never follow a reused name, PID, path or socket into
+   another launch.
+6. **One holder.** “Take the keyboard” acquires the existing exclusive
+   `agentpty.DialKeyboard` lease. Show who holds it in plain terms, such as
+   “the owner on the Today page”, without a login or machine name. A second
+   viewer may watch but cannot steal control. “Give it back” returns to
+   watching. Close the viewer and drop its lease on tab loss, sign-out,
+   revoked access or 30 seconds without a pong. Give back the keyboard after
+   five hidden minutes without a key. A lost client uses `Close` immediately,
+   without waiting for the release acknowledgement. Returning or reconnecting
+   always starts in watch mode after control is lost.
+7. **Local priority.** A key in the session's own window immediately takes
+   back the keyboard. The page reports loss and stays watching until another
+   explicit take. Hold chat mail while a line is unfinished under the
+   existing agentpty rule. Explain the wait and deliver once without
+   interleaving.
+8. **Untrusted screen.** Use an explicit link handler. Show the destination
+   of an OSC 8 link and open only HTTP or HTTPS on a deliberate click with
+   noopener. Disable OSC 52, title changes, permission requests from bells
+   and all automatic navigation. Render names, holder labels and errors as
+   text. Do not interpret output as HTML, persist it in browser storage,
+   cache it or send the screen to another address.
+9. **Bounded replay and follow.** Open at most the final 1600 KiB of the
+   capture, beginning at a safe character and escape boundary or obtaining
+   a safe redraw. Watching sends no redraw key. For a partial
+   picture say “The picture completes at the next update” until a full
+   redraw. Follow changes to the physical terminal's geometry. Avoid
+   replaying old output at the new width. Compare text and cursor with
+   full xterm.js replay on isolated Claude, Codex, Antigravity and ZCode
+   recordings. Keep captures outside the source tree. Follow new bytes once and in order. Rotation or truncation
+   starts a fresh tail of that launch. Allow at most eight viewers per
+   session. Each has one reader that stops with its socket. Bound queued
+   bytes per viewer. A slow or hidden viewer falls back to a fresh tail
+   without blocking the agent or another viewer.
+10. **Audit.** Record keyboard take, refusal, loss and return with the actor,
+    session identifier and time. Keep typed bytes, paste and screen contents
+    out of audit events, server logs and error messages.
+
 ## Keep working
 
 The Steward window, Meet rooms and direct messages, the standalone Today page
@@ -1095,5 +1181,119 @@ Show a live update in the selected conversation, mark another agent unread, clea
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayLiveFollowUp
 PASS TestTodayLiveFollowUp
+```
+exit: 0
+
+### A-140
+The signed-in loopback owner with the exact served Host and Origin can upgrade. Missing, null, malformed or different Origin, another scheme or port, a rebinding Host, forged forwarded headers, a non-loopback peer and missing or expired sign-in each fail before upgrade with zero capture opens or keyboard calls. Signing out in one of two tabs closes both sockets.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayTerminalGate
+PASS TestTodayTerminalGate
+```
+exit: 0
+
+### A-141
+Browser and server. Real paired passes for Today, terminal and combined grants including Team, a remote computer and a hosted relay have no button. Direct terminal requests through those paths cannot read or control even with a loopback relay hop. Exercise the phone route filter and the endpoint separately.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayTerminalLocalOnly
+PASS TestTodayTerminalLocalOnly
+```
+exit: 0
+
+### A-142
+Browser. Replay and follow split primary and secondary device queries, cursor reports, keyboard flags and palette and foreground or background colour queries while holding the keyboard. The browser contributes zero key bytes even on repeated replay. A real keystroke immediately afterward arrives once. A raw socket sending keys while watching reaches no writer. Also check XTVERSION, DECRQM, DECRQSS, XTGETTCAP, focus reports and a composed input arriving exactly once.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayTerminalQueries
+PASS TestTodayTerminalQueries
+```
+exit: 0
+
+### A-143
+Strictly separate binary and JSON frames. Unknown, malformed, plain text and size frames type nothing and never resize. Check the 64 KiB boundary, oversized and fragmented messages, all-or-nothing pastes and a single confirmation for multiple lines outside bracketed paste.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayTerminalPaste
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayTerminalFrames
+PASS TestTodayTerminalFrames
+```
+exit: 0
+
+### A-144
+Resolve only the selected live session key and verify owner and start again on take. Reject stale and foreign cards and browser-supplied paths, sockets and PIDs. Replace the card before take and again while controlling. The old connections close and the replacement receives no keys and exposes no screen.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayTerminalLaunch
+PASS TestTodayTerminalLaunch
+```
+exit: 0
+
+### A-145
+Browser. Two tabs watch one process. Only the first explicit take succeeds. The second sees the holder, cannot type and can acquire after give back. An existing command-line controller also keeps its lease. Verify the displayed state and that a reload returns to watch. Identify a CLI holder as “a terminal on this computer” and never reveal an account or machine name.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayTerminalExclusive
+PASS TestTodayTerminalExclusive
+```
+exit: 0
+
+### A-146
+Browser. Kill the controlling browser without a close handshake. A second client can promptly acquire without waiting for a release acknowledgement. Exercise the 30-second unanswered ping and five-minute hidden idle boundaries with a test clock. Sign-out and revoked access close viewers, stop output and free control, even with a quiet screen.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayTerminalDisconnect
+PASS TestTodayTerminalDisconnect
+```
+exit: 0
+
+### A-147
+Browser and PTY. A local key immediately reclaims control. The browser shows loss and later keys do nothing until another explicit take. Queue chat mail mid-line and observe the waiting explanation, the intact line and exactly one delivery after the line finishes.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayTerminalLocalReclaim
+PASS TestTodayTerminalLocalReclaim
+```
+exit: 0
+
+### A-148
+Browser. Hostile names, holder, errors and screen text inject no markup. OSC 52, title changes, bells and links have no automatic side effects. OSC 8 reveals the real address. Only a click on HTTP or HTTPS opens a window with no opener. Screen markers reach no browser storage, cache or other network destination.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayTerminalUntrustedOutput
+PASS TestTodayTerminalUntrustedOutput
+```
+exit: 0
+
+### A-149
+Exercise the shared capture reader with a file over 100 MiB. Measure bytes read on initial replay. Read at most 1600 KiB, recover at split UTF-8 and control boundaries, compare ordinary replay and live bytes with the capture, then rotate and truncate without hanging or replaying old data.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/chat TestAttachCaptureTail
+PASS TestAttachCaptureTail
+```
+exit: 0
+
+### A-150
+Eight viewers of one session work, a ninth fails, another session remains available. Stall one reader and exceed the bounded queue. The producer and fast viewer keep up, the slow viewer recovers with a fresh tail, and closing releases the reader and viewer slot.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayTerminalBackpressure
+PASS TestTodayTerminalBackpressure
+```
+exit: 0
+
+### A-151
+Take, refuse, lose and return produce events identifying the actor, session, action and time. Unique markers in keys, paste and screen bytes are absent from the audit trail, logs, failure text and socket close reasons.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayTerminalAudit
+PASS TestTodayTerminalAudit
+```
+exit: 0
+
+### A-152
+Browser and PTY. Watch the selected agent's existing capture, compare live binary bytes and use a full-screen program. Escape, arrows, interrupt and paste reach the same process after take. Chat and Terminal, dragging the divider, hiding and restoring either pane, reload and close leave the process and its dimensions unchanged. Exit ends the stream with a visible final screen. Resize the underlying window while watching and check geometry. Also rerun TestE2ETerminalRunsAShell and TestE2ETerminalRefusesCrossOrigin on the standalone shell.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestStandaloneTerminalBrowser
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayTerminalEndToEnd
+PASS TestTodayTerminalEndToEnd
+```
+exit: 0
+
+### A-153
+Browser. A missing capture gives a disabled button with a reason. A watchable session without keyboard control, including the Windows capability case, shows output and explains why the keyboard cannot be taken. No fallback shell starts.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayTerminalAvailability
+PASS TestTodayTerminalAvailability
 ```
 exit: 0
