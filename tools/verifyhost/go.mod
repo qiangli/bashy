@@ -4,7 +4,7 @@ go 1.27.0
 
 toolchain go1.27.5
 
-require github.com/qiangli/yoke v0.0.0-20261226090705-d50737465c69
+require github.com/qiangli/yoke v0.0.0-20261226091902-526bc1063edf
 
 require (
 	dario.cat/mergo v1.0.2 // indirect
@@ -36,9 +36,9 @@ require (
 	github.com/power-devops/perfstat v0.0.0-20240221224432-82ca36839d55 // indirect
 	github.com/qiangli/bash v0.0.0-20261224190147-709d021bab7f // indirect
 	github.com/qiangli/coreutils v0.0.0-20261225064100-1df64ee8fb6d // indirect
-	github.com/qiangli/yoke/pkg/core v0.0.0-20261226090705-d50737465c69 // indirect
-	github.com/qiangli/yoke/pkg/llmgw v0.0.0-20261226090705-d50737465c69 // indirect
-	github.com/qiangli/yoke/pkg/provider v0.0.0-20261226090705-d50737465c69 // indirect
+	github.com/qiangli/yoke/pkg/core v0.0.0-20261226091902-526bc1063edf // indirect
+	github.com/qiangli/yoke/pkg/llmgw v0.0.0-20261226091902-526bc1063edf // indirect
+	github.com/qiangli/yoke/pkg/provider v0.0.0-20261226091902-526bc1063edf // indirect
 	github.com/sergi/go-diff v1.4.0 // indirect
 	github.com/shirou/gopsutil/v4 v4.26.6 // indirect
 	github.com/skeema/knownhosts v1.3.2 // indirect
@@ -83,11 +83,11 @@ replace mvdan.cc/sh/v3 => github.com/qiangli/sh/v3 v3.0.0-20261224085424-edc3f0c
 
 replace github.com/ollama/ollama => github.com/qiangli/ollama v0.0.0-20261016181410-b0d0bbba93ab
 
-replace github.com/qiangli/yoke/pkg/llmgw => github.com/qiangli/yoke/pkg/llmgw v0.0.0-20261226090705-d50737465c69
+replace github.com/qiangli/yoke/pkg/llmgw => github.com/qiangli/yoke/pkg/llmgw v0.0.0-20261226091902-526bc1063edf
 
-replace github.com/qiangli/yoke/pkg/oci => github.com/qiangli/yoke/pkg/oci v0.0.0-20261226090705-d50737465c69
+replace github.com/qiangli/yoke/pkg/oci => github.com/qiangli/yoke/pkg/oci v0.0.0-20261226091902-526bc1063edf
 
-replace github.com/qiangli/yoke/pkg/provider => github.com/qiangli/yoke/pkg/provider v0.0.0-20261226090705-d50737465c69
+replace github.com/qiangli/yoke/pkg/provider => github.com/qiangli/yoke/pkg/provider v0.0.0-20261226091902-526bc1063edf
 
 // yoke's files panel uses the maintained File Browser (module
 // github.com/gtsteffaniak/filebrowser/backend) via the qiangli/filebrowser-quantum
