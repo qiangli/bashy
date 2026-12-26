@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -91,5 +92,59 @@ func TestRC61UpgradeRecordedPaths(t *testing.T) {
 	})
 	if !strings.Contains(stderr, "bashy src fetch bashy") {
 		t.Fatalf("missing path stderr lacks fix hint: %q", stderr)
+	}
+}
+
+// TestNoShippedOldBundledPaths guards against shipped code and KB pages naming
+// examples/<bundled>/... after those 13 apps moved to bundled/.
+func TestNoShippedOldBundledPaths(t *testing.T) {
+	root, ok := findBashySourceRoot(".")
+	if !ok {
+		t.Fatal("cannot locate bashy source root")
+	}
+	reOld := regexp.MustCompile(`examples/(apps|board|defaults|desk|outpost-check|outpost-profile|self-heal|shape-lint|source|today|toolbox|tray|wakeup)(/|$|[\s` + "`" + `"'),])`)
+	allowLine := func(rel, line string) bool {
+		// Go module paths keep their original import path.
+		if strings.Contains(line, "github.com/qiangli/bashy/examples/") {
+			return true
+		}
+		// Historical KB evidence lines record what ran at the time.
+		if strings.HasPrefix(rel, "kb/") && strings.HasPrefix(line, "evidence:") {
+			return true
+		}
+		// Comments are not runtime lookups.
+		trimmed := strings.TrimSpace(line)
+		if strings.HasPrefix(trimmed, "//") || strings.HasPrefix(trimmed, "#") {
+			return true
+		}
+		// Explicit legacy-path aliases / fallbacks / cache layout.
+		switch rel {
+		case "internal/agentos/adapterembed/layout/layout.go",
+			"internal/agentos/adapter_dispatch.go",
+			"internal/agentos/shipped.go",
+			"bundled/defaults/bashy-defaults.bsh",
+			"internal/agentos/adapterembed/bundled/defaults/bashy-defaults.bsh",
+			"bundled/apps/apps.bsh",
+			"internal/agentos/adapterembed/bundled/apps/apps.bsh":
+			return true
+		}
+		return false
+	}
+	kbFiles, err := filepath.Glob(filepath.Join(root, "kb", "defaults", "pages", "*.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, abs := range kbFiles {
+		rel, _ := filepath.Rel(root, abs)
+		rel = filepath.ToSlash(rel)
+		data, err := os.ReadFile(abs)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i, line := range strings.Split(string(data), "\n") {
+			if reOld.MatchString(line) && !allowLine(rel, line) {
+				t.Errorf("%s:%d names old bundled path: %s", rel, i+1, strings.TrimSpace(line))
+			}
+		}
 	}
 }

@@ -10,7 +10,7 @@ metadata:
 
 bashy's own web apps are `bashy app`.
 
-`bashy --bashsharp examples/apps/apps.bsh discover|find|search [NEED] [--profile FILE] [--max N] [--dry-run] [--json]`
+`bashy --bashsharp bundled/apps/apps.bsh discover|find|search [NEED] [--profile FILE] [--max N] [--dry-run] [--json]`
 `suggest [NEED]` prints ranked candidates for a need (or the last discovery need) and every allowed route. `guide NAME` returns the link, setup steps, and terms evidence. `add NAME --route KIND` previews the chosen
 route and raises a digest-bound approval; repeat after approval to attach it.
 `build NAME` uses a contained agent and a public API reference only for an API
@@ -26,7 +26,7 @@ funding details in an owner-only copy. Pass either file as the pack for
 `bashy workflow submit draft --source FILE --pack FILE --json`. Listing
 targets reads local data only. A draft requires a separate go for delivery.
 
-Pickup shopping adds `compare`, `order`, `orders`, and `wish`. See `examples/apps/buyer.bsh`.
+Pickup shopping adds `compare`, `order`, `orders`, and `wish`. See `bundled/apps/buyer.bsh`.
 No action verb grants spend, destroy or credential effects. An approval is
 required before registration, and a changed proposal asks again. `remove` is
 a full undo: it also withdraws the approvals the add, build and registration
@@ -822,9 +822,9 @@ func fetchLoop(ctx context.Context, root *url.URL, l Limits, same bool, client *
 func dataBase() string {
 	script := os.Getenv("BASHY_SCRIPT_PATH")
 	if script == "" {
-		script = "examples/apps/apps.bsh"
+		script = "bundled/apps/apps.bsh"
 	}
-	candidates := []string{filepath.Dir(script), ".", "examples/apps"}
+	candidates := []string{filepath.Dir(script), ".", "bundled/apps", "examples/apps"}
 	for _, base := range candidates {
 		if _, e := os.Stat(filepath.Join(base, "sources.yaml")); e == nil {
 			return base
@@ -837,12 +837,14 @@ func dataBase() string {
 	cmd := exec.Command(bashy, "src", "path", "bashy")
 	cmd.Stderr = os.Stderr
 	if out, err := cmd.Output(); err == nil {
-		base := filepath.Join(strings.TrimSpace(string(out)), "examples", "apps")
-		if _, err := os.Stat(filepath.Join(base, "sources.yaml")); err == nil {
-			return base
+		for _, sub := range []string{filepath.Join("bundled", "apps"), filepath.Join("examples", "apps")} {
+			base := filepath.Join(strings.TrimSpace(string(out)), sub)
+			if _, err := os.Stat(filepath.Join(base, "sources.yaml")); err == nil {
+				return base
+			}
 		}
 	}
-	return "examples/apps"
+	return "bundled/apps"
 }
 func readYAML(path string, cap int64, out any) error {
 	f, e := os.Open(path)
@@ -2402,7 +2404,7 @@ func profileTopics(p Profile, need string, c Config) []string {
 type commandDoor = func([]string, Limits, bool) (map[string]any, error)
 
 func doorMissing(name string) error {
-	return fmt.Errorf("door %q is not registered and no embedded example is available; register it with 'bashy defaults apply' (embedded: examples/defaults/bashy-defaults.bsh apply)", name)
+	return fmt.Errorf("door %q is not registered and no embedded example is available; register it with 'bashy defaults apply' (embedded: bundled/defaults/bashy-defaults.bsh apply)", name)
 }
 func commandOnPATH(name string) bool {
 	_, err := exec.LookPath(name)
@@ -4010,7 +4012,7 @@ func shellQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", "'\\'
 func engineScript() string {
 	s := os.Getenv("BASHY_SCRIPT_PATH")
 	if s == "" {
-		s = "examples/apps/apps.bsh"
+		s = "bundled/apps/apps.bsh"
 	}
 	a, _ := filepath.Abs(s)
 	return a
@@ -4156,7 +4158,7 @@ func buildAction(out ActionResult, v Candidate, bashy, home string, c Config, do
 	}
 	script := os.Getenv("BASHY_SCRIPT_PATH")
 	if script == "" {
-		script = "examples/apps/apps.bsh"
+		script = "bundled/apps/apps.bsh"
 	}
 	script, e = filepath.Abs(script)
 	if e != nil {

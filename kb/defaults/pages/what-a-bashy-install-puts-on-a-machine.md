@@ -40,7 +40,7 @@ bashy runs outpost as a separate program and never links it.
   so its first run can need the network.
 - Layer 4 is best effort at install. When defaults are missing, run
   `bashy src fetch bashy`, then
-  `bashy --bashsharp "${BASHY_HOME:-$HOME/.bashy}/src/bashy/examples/defaults/bashy-defaults.bsh" apply`.
+  `bashy --bashsharp "${BASHY_HOME:-$HOME/.bashy}/src/bashy/bundled/defaults/bashy-defaults.bsh" apply`.
   After an upgrade: `bashy-defaults merge --upgrade`.
 
 ## Supervisor

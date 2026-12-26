@@ -4,7 +4,7 @@ seq: 21
 form: page
 type: runbook
 title: 'Run the bashy tray: what it shows, prerequisites per OS, tray.yaml, install/uninstall autostart'
-description: 'Optional desktop tray (examples/tray) showing outpost state with Admin and Apps windows in embedded webviews, plus bashy-tray install/uninstall for login autostart — WHEN a user wants a menu-bar/system-tray icon for outpost, a tray that starts at login, or onboard tray fails or skips (keywords: tray, bashy-tray, systray, autostart, login, LaunchAgent, Run key, autostart desktop, tray.yaml, webview, WebView2, WebKitGTK, AppIndicator, onboard tray)'
+description: 'Optional desktop tray (bundled/tray) showing outpost state with Admin and Apps windows in embedded webviews, plus bashy-tray install/uninstall for login autostart — WHEN a user wants a menu-bar/system-tray icon for outpost, a tray that starts at login, or onboard tray fails or skips (keywords: tray, bashy-tray, systray, autostart, login, LaunchAgent, Run key, autostart desktop, tray.yaml, webview, WebView2, WebKitGTK, AppIndicator, onboard tray)'
 tags:
     - tray
     - outpost
@@ -39,11 +39,11 @@ bashy tray install     # build if needed, then start the tray at every login
 bashy tray             # run it now
 ```
 
-`bashy tray` builds `examples/tray` from bashy's release source with cgo, so the
+`bashy tray` builds `bundled/tray` from bashy's release source with cgo, so the
 C toolchain and webview below must be present; a failed build says so and
 points here. If `bashy tray` is "command not found", the default commands are
 missing: run `bashy-defaults merge --upgrade`. A hand build
-(`CGO_ENABLED=1 go build -o bashy-tray .` in `examples/tray`) placed on PATH
+(`CGO_ENABLED=1 go build -o bashy-tray .` in `bundled/tray`) placed on PATH
 works the same way under the name `bashy-tray`.
 `bashy` and `outpost` must be on PATH.
 

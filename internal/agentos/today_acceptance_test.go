@@ -161,7 +161,7 @@ func newTodaySandbox(t *testing.T, ctx context.Context) todaySandbox {
 		)
 		run("commands", "add", "apps",
 			"--set", "exec.0="+bin, "--set", "exec.1=--bashsharp",
-			"--set", "exec.2="+filepath.Join(root, "examples", "apps", "apps.bsh"),
+			"--set", "exec.2="+filepath.Join(root, "bundled", "apps", "apps.bsh"),
 		)
 		return todayOwner{home, bashyHome, command, run, runFor}
 	}

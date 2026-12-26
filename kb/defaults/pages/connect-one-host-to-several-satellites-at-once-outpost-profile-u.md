@@ -37,7 +37,7 @@ Keep one host's apps reachable through several satellites at once. The main outp
 bashy src fetch bashy
 bashy commands add outpost-profile \
   --set exec.0=bashy --set exec.1=--bashsharp \
-  --set "exec.2=${BASHY_HOME:-$HOME/.bashy}/src/bashy/examples/outpost-profile/outpost-profile.bsh" \
+  --set "exec.2=${BASHY_HOME:-$HOME/.bashy}/src/bashy/bundled/outpost-profile/outpost-profile.bsh" \
   --set effects.0=read --set effects.1=write --set effects.2=exec
 ```
 
@@ -66,5 +66,5 @@ outpost-profile status
 - The instance runs as the Bashy service `outpost-<name>` (restart policy always), so it needs Bashy's service supervisor.
 - The same email arriving from two satellites is one app account (Klatch SSO keys accounts by email).
 - If the main app entry changes later (for example an SSO secret rotation), run `up <name> --app <app>` again; the instance keeps its copy until then.
-- To adapt the command, shape it like any Bashy source: `bashy src branch bashy <topic>`, edit, run `go test ./examples/outpost-profile/`, and register that path.
+- To adapt the command, shape it like any Bashy source: `bashy src branch bashy <topic>`, edit, run `go test ./bundled/outpost-profile/`, and register that path.
 - Basic outpost setup (install, pair, apps, built-ins) and the sharing model have their own pages: `set-up-outpost-install-pair-publish-apps-and-keep-a-host-private`, `satellite-sharing-model-one-owner-mutual-membership-pair-with-your-own-account`.

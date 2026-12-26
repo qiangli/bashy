@@ -1873,7 +1873,7 @@ func stageApp(dir, home, userHome, group, host string) (staged string, err error
 	}()
 	templateDir := os.Getenv("BASHY_TODAY_TEMPLATE_DIR")
 	if templateDir == "" {
-		templateDir = filepath.Join("examples", "today")
+		templateDir = filepath.Join("bundled", "today")
 	}
 	for _, name := range []string{"site.json", "app.mod", "contract.bsh", "checks/go.bsh", "cmd/server/main.go", "cmd/server/index.html", "cmd/server/view.json"} {
 		data, err := os.ReadFile(filepath.Join(templateDir, name))

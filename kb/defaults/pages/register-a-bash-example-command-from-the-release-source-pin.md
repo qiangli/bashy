@@ -19,7 +19,7 @@ created: "2026-11-07T22:03:05Z"
 
 ## Why
 
-A Bash# example ships in Bashy's source as ONE `.bsh` file that is both the executable command and its skill guide: the guide sits in a `~~~skill as guide` fence inside the script (see `examples/outpost-profile/outpost-profile.bsh`). Registering it gives a normal command, and the agent-facing guide travels with it. Before writing a runbook in prose, check whether such a script already covers the steps.
+A Bash# example ships in Bashy's source as ONE `.bsh` file that is both the executable command and its skill guide: the guide sits in a `~~~skill as guide` fence inside the script (see `bundled/outpost-profile/outpost-profile.bsh`). Registering it gives a normal command, and the agent-facing guide travels with it. Before writing a runbook in prose, check whether such a script already covers the steps.
 
 ## Find what exists
 
@@ -46,4 +46,4 @@ bashy commands add "$NAME" \
 - Declare the effects the script really has (read / write / exec / net ...).
 - A name that already belongs to a shipped command is refused (no override); `--force` only takes over another registered command.
 - After `bashy src upgrade bashy` the registration keeps pointing at the same path, now with the newer script.
-- To change a script: `bashy src branch bashy <topic>`, edit, run its Go test (e.g. `go test ./examples/outpost-profile/`), and register that path.
+- To change a script: `bashy src branch bashy <topic>`, edit, run its Go test (e.g. `go test ./bundled/outpost-profile/`), and register that path.

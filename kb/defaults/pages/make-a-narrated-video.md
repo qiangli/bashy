@@ -20,7 +20,7 @@ created: "2026-11-10T20:00:00Z"
 
 ## Install once
 
-Register the examples with `bashy --bashsharp examples/defaults/bashy-defaults.bsh apply` from the source checkout (or `bashy-defaults apply` after installing Bashy's source pin). This registers `media`, `cast`, and `record` with declared effects. `media doctor` registers ffmpeg, ffprobe, agg, and verified PdfCraft.
+Register the examples with `bashy --bashsharp bundled/defaults/bashy-defaults.bsh apply` from the source checkout (or `bashy-defaults apply` after installing Bashy's source pin). This registers `media`, `cast`, and `record` with declared effects. `media doctor` registers ffmpeg, ffprobe, agg, and verified PdfCraft.
 
 ```sh
 # macOS

@@ -76,7 +76,7 @@ ISSUES=https://github.com/qiangli/bashy/issues
 bashy_bin() { printf '%s\n' "${SELF_HEAL_BASHY_BIN:-${BASHY_SELF:-bashy}}"; }
 src_dir() { "$(bashy_bin)" src path bashy; }
 commands_dir() { printf '%s\n' "${BASHY_COMMANDS_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/bashy/commands}"; }
-defaults_script() { printf '%s/examples/defaults/bashy-defaults.bsh\n' "$1"; }
+defaults_script() { printf '%s/bundled/defaults/bashy-defaults.bsh\n' "$1"; }
 
 ROWS=""
 row() {  # item status detail next

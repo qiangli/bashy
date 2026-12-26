@@ -19,7 +19,7 @@ created: "2026-11-10T20:00:00Z"
 
 ## Install once
 
-Register the examples first with `bashy --bashsharp examples/defaults/bashy-defaults.bsh apply` from the source checkout (or run `bashy-defaults apply` after installing Bashy's source pin). This registers `media`, `cast`, and `record` with their declared effects. Use the install line for this computer, then run `media doctor`. Doctor registers ffmpeg, ffprobe, agg and a SHA-256 verified pinned `pdfcraft-cli`; it needs network access the first time.
+Register the examples first with `bashy --bashsharp bundled/defaults/bashy-defaults.bsh apply` from the source checkout (or run `bashy-defaults apply` after installing Bashy's source pin). This registers `media`, `cast`, and `record` with their declared effects. Use the install line for this computer, then run `media doctor`. Doctor registers ffmpeg, ffprobe, agg and a SHA-256 verified pinned `pdfcraft-cli`; it needs network access the first time.
 
 ```sh
 # macOS

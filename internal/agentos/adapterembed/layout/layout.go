@@ -20,6 +20,7 @@ var BundledExamples = map[string]bool{
 	"outpost-check":   true,
 	"outpost-profile": true,
 	"self-heal":       true,
+	"shape-lint":      true,
 	"source":          true,
 	"today":           true,
 	"toolbox":         true,

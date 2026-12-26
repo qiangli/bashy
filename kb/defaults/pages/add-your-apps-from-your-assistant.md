@@ -145,7 +145,7 @@ source pin instead:
 
 ```sh
 bashy src fetch bashy
-bashy --bashsharp "${BASHY_HOME:-$HOME/.bashy}/src/bashy/examples/apps/apps.bsh" discover "<need>"
+bashy --bashsharp "${BASHY_HOME:-$HOME/.bashy}/src/bashy/bundled/apps/apps.bsh" discover "<need>"
 ```
 
 Or register it under a name of your own with `bashy commands add` — kb page
