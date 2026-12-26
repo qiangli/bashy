@@ -1011,11 +1011,6 @@ func (d *Dist) Target(target string) error {
 	if _, err := checkSizeFile(target, bashyBin); err != nil {
 		return err
 	}
-	if target == runtime.GOOS+"/"+runtime.GOARCH {
-		d.guard.Lock()
-		d.nativeBin = bashyBin
-		d.guard.Unlock()
-	}
 	hostEnv := env.with()
 	delete(hostEnv, "GOOS")
 	delete(hostEnv, "GOARCH")
@@ -1049,6 +1044,11 @@ func (d *Dist) Target(target string) error {
 		if err := d.Run(target+"-scratch", []string{bashyExe(), "scripts/build-bashy-artifact.sh", filepath.Join(stage, "bashy-scratch"), flags, "bashy_scratch"}, sources["bashy"], env.with("BASHY_EXE", "/bashy")); err != nil {
 			return err
 		}
+	}
+	if target == runtime.GOOS+"/"+runtime.GOARCH {
+		d.guard.Lock()
+		d.nativeBin = startupBinary(stage, goos)
+		d.guard.Unlock()
 	}
 	// The SPA runtime smoke runs the native target. The Linux release binary
 	// loads glibc (purego) and the bashy-based build image has none, so on
@@ -1107,12 +1107,33 @@ func (d *Dist) Build() error {
 	}
 	close(queue)
 	wg.Wait()
-	if first == nil && d.nativeBin != "" {
-		if _, err := checkStartup(d.nativeBin, []string{"-c", ":"}, startupLimitDelta, startupSampleRuns, startupMaxRounds); err != nil {
-			return err
-		}
+	if first != nil {
+		return first
 	}
-	return first
+	return d.checkNativeStartup()
+}
+
+// startupBinary picks the product whose startup time Build measures. The stock
+// Linux binary loads glibc and the FROM-scratch build image has no loader, so
+// on Linux it is this release's static scratch build of the same source, as in
+// the SPA smoke.
+func startupBinary(stage, goos string) string {
+	switch goos {
+	case "linux":
+		return filepath.Join(stage, "bashy-scratch")
+	case "windows":
+		return filepath.Join(stage, "bashy.exe")
+	}
+	return filepath.Join(stage, "bashy")
+}
+
+// checkNativeStartup enforces the startup limit on the machine that builds.
+func (d *Dist) checkNativeStartup() error {
+	if d.nativeBin == "" {
+		return fmt.Errorf("limits: startup limit not measured: %s/%s is not in release/platforms.json - build the release on a listed platform", runtime.GOOS, runtime.GOARCH)
+	}
+	_, err := checkStartup(d.nativeBin, []string{"-c", ":"}, startupLimitDelta, startupSampleRuns, startupMaxRounds)
+	return err
 }
 
 func (d *Dist) timingsCopy() []any {

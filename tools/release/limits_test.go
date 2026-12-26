@@ -74,3 +74,19 @@ func TestCheckStartupRetriesThreeRounds(t *testing.T) {
 		t.Fatalf("slow helper ran %d times, want 6 (3 rounds)", got)
 	}
 }
+
+// The Linux build image is FROM scratch and has no program loader, so the
+// check must run the static build there, never the stock one.
+func TestStartupCheckRunsWhereTheBuildRuns(t *testing.T) {
+	for goos, want := range map[string]string{"linux": "bashy-scratch", "darwin": "bashy", "windows": "bashy.exe"} {
+		if got := filepath.Base(startupBinary("stage", goos)); got != want {
+			t.Errorf("startup check on %s runs %s, want %s", goos, got, want)
+		}
+	}
+}
+
+func TestStartupCheckIsNeverSkipped(t *testing.T) {
+	if err := (&Dist{}).checkNativeStartup(); err == nil || !strings.Contains(err.Error(), "startup limit not measured") {
+		t.Fatalf("no native product: err = %v, want a refusal", err)
+	}
+}
