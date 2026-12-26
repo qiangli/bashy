@@ -4,6 +4,7 @@
 package agentos
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"os/exec"
@@ -26,6 +27,13 @@ func runExternalCobra(cmd *cobra.Command, args []string) int {
 // Cobra's error/usage wrapper on *exec.ExitError, and maps bashy's own
 // failures (non-ExitError) to exit code 1.
 func executeExternalCobra(cmd *cobra.Command, args []string) int {
+	return executeExternalCobraContext(context.Background(), cmd, args)
+}
+
+func executeExternalCobraContext(ctx context.Context, cmd *cobra.Command, args []string) int {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	setCobraArgs(cmd, args)
 	run := cmd.RunE
 	if run != nil {
@@ -37,7 +45,7 @@ func executeExternalCobra(cmd *cobra.Command, args []string) int {
 			return err
 		}
 	}
-	err := cmd.Execute()
+	err := cmd.ExecuteContext(ctx)
 	switch err.(type) {
 	case nil, *exec.ExitError:
 		return childExitStatus(err)
