@@ -24,7 +24,7 @@ func (v View) HTML() string {
 	return out.String()
 }
 
-// The colors, type and spacing come from examples/desk/kit/kit.css.
+// The colors, type and spacing come from bundled/desk/kit/kit.css.
 var viewPage = template.Must(template.New("view").Parse(`<!doctype html>
 <html lang="en">
 <head>

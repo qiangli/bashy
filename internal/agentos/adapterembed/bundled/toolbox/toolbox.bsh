@@ -485,7 +485,7 @@ func launcherPath() (string, error) {
 	defer cancel()
 	out, err := bashyOutput(ctx, "src", "path", "bashy")
 	if err == nil {
-		launcher := filepath.Join(nativeLocalPath(strings.TrimSpace(string(out)), runtime.GOOS), "examples", "toolbox", "bin", "toolbox")
+		launcher := filepath.Join(nativeLocalPath(strings.TrimSpace(string(out)), runtime.GOOS), "bundled", "toolbox", "bin", "toolbox")
 		if _, err = os.Stat(launcher); err == nil {
 			return filepath.Abs(launcher)
 		}

@@ -57,15 +57,15 @@ test:
 			t.Fatal(err)
 		}
 	}
-	fixtureApps := filepath.Join(scratch.workspace, "examples", "apps")
+	fixtureApps := filepath.Join(scratch.workspace, "bundled", "apps")
 	for _, file := range []string{"apps.bsh", "go.mod", "go.sum"} {
-		data, err := os.ReadFile(filepath.Join("..", "..", "examples", "apps", file))
+		data, err := os.ReadFile(filepath.Join("..", "..", "bundled", "apps", file))
 		if err != nil {
 			t.Fatal(err)
 		}
 		writeFile(filepath.Join(fixtureApps, file), data)
 	}
-	sources, err := os.ReadFile(filepath.Join("..", "..", "examples", "apps", "sources.yaml"))
+	sources, err := os.ReadFile(filepath.Join("..", "..", "bundled", "apps", "sources.yaml"))
 	if err != nil {
 		t.Fatal(err)
 	}

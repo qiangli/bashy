@@ -12,8 +12,8 @@ import (
 )
 
 // Sprint 781 B10: `apps` was retired as the hidden plural alias of
-// `bashy app` so the apps skill-script (examples/apps) can register
-// under it through examples/defaults. `bashy app` keeps its meaning.
+// `bashy app` so the apps skill-script (bundled/apps) can register
+// under it through bundled/defaults. `bashy app` keeps its meaning.
 func TestAppsVerbIsFreeForRegistration(t *testing.T) {
 	if _, ok := verbSynopsis["apps"]; ok {
 		t.Errorf("built-in table still lists apps: %q", verbSynopsis["apps"])

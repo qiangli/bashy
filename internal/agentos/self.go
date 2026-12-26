@@ -144,7 +144,7 @@ account in an elevated PowerShell. Pass --user to explicitly select user scope.
 
 On a first install (no source pin yet), the installed bashy sets up the
 default Bash# commands and kb pages from its release source pin (bashy src
-fetch bashy, then examples/defaults/bashy-defaults.bsh apply). An upgrade or
+fetch bashy, then bundled/defaults/bashy-defaults.bsh apply). An upgrade or
 reinstall leaves an existing setup alone. Best effort: offline or on failure
 the install still succeeds and prints the command to run later.
 --no-defaults (or BASHY_SELF_NO_DEFAULTS=1) skips it.`, Args: cobra.MaximumNArgs(1), RunE: func(cmd *cobra.Command, args []string) error {

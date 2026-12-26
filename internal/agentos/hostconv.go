@@ -25,7 +25,7 @@ import (
 //   - Nothing reports them as a pre-PATH rung, so the shell CONTRADICTED
 //     itself: `type -a cygpath` and `command -v cygpath` named the PATH file
 //     while a bare `cygpath` ran the applet, so a script that probes before
-//     calling — the portable idiom, and what examples/outpost-profile does —
+//     calling — the portable idiom, and what bundled/outpost-profile does —
 //     got one answer from the probe and another from the call. GNU Bash has no
 //     cygpath builtin and runs the PATH file; so does bashy now, which is also
 //     the answer introspection was already giving.

@@ -54,7 +54,7 @@ then shows through). Keep the user's intent; never copy host, user or
 secret details into a page that may be shared.
 
 Default commands: `outpost-check` (run as `bashy outpost check`),
-`outpost-profile` (examples/outpost-profile),
+`outpost-profile` (bundled/outpost-profile),
 `sprint-drive` (run as `bashy sprint drive`: drive a sprint from backlog to done over the sprint verbs),
 `satellite-member` (examples/satellite-member), `onboard`
 (examples/onboard: the member journey as one resumable sequence),
@@ -266,7 +266,7 @@ embedded_dir() {
             [ -f "$script/bundled/today/today.bsh" ] && printf '%s\n' "$script"
             ;;
         */examples/defaults/bashy-defaults.bsh)
-            script=${script%/examples/defaults/bashy-defaults.bsh}
+            script=${script%/examples/defaults/bashy-defaults.bsh} # legacy-bundled-alias
             [ -f "$script/bundled/today/today.bsh" ] || [ -f "$script/examples/club/club.bsh" ] && printf '%s\n' "$script"
             ;;
     esac

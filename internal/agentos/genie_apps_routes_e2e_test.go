@@ -23,11 +23,11 @@ import (
 // records. Suggest reads the catalog locally without visiting publishers.
 func TestGenieAppsRoutesE2E(t *testing.T) {
 	scratch := newGenieAppsTestHome(t)
-	apps, err := filepath.Abs(filepath.Join("..", "..", "examples", "apps", "apps.bsh"))
+	apps, err := filepath.Abs(filepath.Join("..", "..", "bundled", "apps", "apps.bsh"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	appData := filepath.Join(scratch.workspace, "examples", "apps")
+	appData := filepath.Join(scratch.workspace, "bundled", "apps")
 	if err := os.MkdirAll(appData, 0o700); err != nil {
 		t.Fatal(err)
 	}

@@ -182,11 +182,11 @@ func main() {
 	appHash := fmt.Sprintf("%x", sha256.Sum256([]byte(strings.ToLower(fixture))))
 	connected := filepath.Join(state, "apps", "connected", appHash+".json")
 	appCommand := "app-fixture-calendar-f783-" + appHash[:8]
-	apps, err := filepath.Abs(filepath.Join("..", "..", "examples", "apps", "apps.bsh"))
+	apps, err := filepath.Abs(filepath.Join("..", "..", "bundled", "apps", "apps.bsh"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	appData := filepath.Join(workspace, "examples", "apps")
+	appData := filepath.Join(workspace, "bundled", "apps")
 	if err := os.MkdirAll(appData, 0o700); err != nil {
 		t.Fatal(err)
 	}

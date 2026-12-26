@@ -96,13 +96,17 @@ func TestRC61UpgradeRecordedPaths(t *testing.T) {
 }
 
 // TestNoShippedOldBundledPaths guards against shipped code and KB pages naming
-// examples/<bundled>/... after those 13 apps moved to bundled/.
+// examples/<bundled>/... (joined or split form) after those 13 apps moved to
+// bundled/. Uses exact line-level exemptions only — never whole-file exemptions.
 func TestNoShippedOldBundledPaths(t *testing.T) {
 	root, ok := findBashySourceRoot(".")
 	if !ok {
 		t.Fatal("cannot locate bashy source root")
 	}
-	reOld := regexp.MustCompile(`examples/(apps|board|defaults|desk|outpost-check|outpost-profile|self-heal|shape-lint|source|today|toolbox|tray|wakeup)(/|$|[\s` + "`" + `"'),])`)
+	const bundledAlt = `(apps|board|defaults|desk|outpost-check|outpost-profile|self-heal|shape-lint|source|today|toolbox|tray|wakeup)`
+	reOld := regexp.MustCompile(`examples/` + bundledAlt + `(/|$|[\s` + "`" + `"'),])`)
+	reSplit := regexp.MustCompile(`"examples"\s*,\s*"` + bundledAlt + `"`)
+
 	allowLine := func(rel, line string) bool {
 		// Go module paths keep their original import path.
 		if strings.Contains(line, "github.com/qiangli/bashy/examples/") {
@@ -112,39 +116,95 @@ func TestNoShippedOldBundledPaths(t *testing.T) {
 		if strings.HasPrefix(rel, "kb/") && strings.HasPrefix(line, "evidence:") {
 			return true
 		}
-		// Comments are not runtime lookups.
-		trimmed := strings.TrimSpace(line)
-		if strings.HasPrefix(trimmed, "//") || strings.HasPrefix(trimmed, "#") {
+		// Explicit legacy-path alias/fallback lines annotated in source or known exact forms.
+		if strings.Contains(line, "legacy-bundled-alias") {
 			return true
 		}
-		// Explicit legacy-path aliases / fallbacks / cache layout.
-		switch rel {
-		case "internal/agentos/adapterembed/layout/layout.go",
-			"internal/agentos/adapter_dispatch.go",
-			"internal/agentos/shipped.go",
-			"bundled/defaults/bashy-defaults.bsh",
-			"internal/agentos/adapterembed/bundled/defaults/bashy-defaults.bsh",
-			"bundled/apps/apps.bsh",
-			"internal/agentos/adapterembed/bundled/apps/apps.bsh":
+		// runCommandAdapter / resolveAdapterScript go through layout.ResolveBundledPath.
+		if strings.Contains(line, "runCommandAdapter(") || strings.Contains(line, "resolveAdapterScript(") {
+			return true
+		}
+		// Exact legacy-path alias lines in the dispatcher / defaults / layout.
+		trimmed := strings.TrimSpace(line)
+		switch {
+		case strings.Contains(line, `*/examples/defaults/bashy-defaults.bsh`):
+			return true
+		case strings.Contains(line, `"examples/defaults/bashy-defaults.bsh"`):
+			return true
+		case strings.Contains(line, `"examples/desk/kit/outpost.bsh"`):
+			return true
+		case strings.Contains(line, `"examples/apps/apps.bsh"`):
+			return true
+		case strings.Contains(line, `"examples", "apps"`):
+			return true
+		case strings.Contains(line, `"examples", "today"`):
+			return true
+		case strings.Contains(line, `filepath.Join("examples", "apps")`):
+			return true
+		case strings.HasPrefix(trimmed, "examples/*)"):
+			return true
+		case rel == "internal/agentos/adapterembed/layout/layout.go" && strings.Contains(line, `"examples/`):
 			return true
 		}
 		return false
 	}
-	kbFiles, err := filepath.Glob(filepath.Join(root, "kb", "defaults", "pages", "*.md"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, abs := range kbFiles {
+
+	scanFile := func(abs string) {
 		rel, _ := filepath.Rel(root, abs)
 		rel = filepath.ToSlash(rel)
 		data, err := os.ReadFile(abs)
 		if err != nil {
-			t.Fatal(err)
+			t.Errorf("read %s: %v", rel, err)
+			return
 		}
 		for i, line := range strings.Split(string(data), "\n") {
-			if reOld.MatchString(line) && !allowLine(rel, line) {
+			if (reOld.MatchString(line) || reSplit.MatchString(line)) && !allowLine(rel, line) {
 				t.Errorf("%s:%d names old bundled path: %s", rel, i+1, strings.TrimSpace(line))
 			}
 		}
+	}
+
+	walkTree := func(sub string, match func(rel string) bool) {
+		base := filepath.Join(root, sub)
+		if _, err := os.Stat(base); os.IsNotExist(err) {
+			return
+		}
+		err := filepath.WalkDir(base, func(p string, d os.DirEntry, werr error) error {
+			if werr != nil {
+				return werr
+			}
+			if d.IsDir() {
+				if d.Name() == ".git" || d.Name() == "node_modules" || d.Name() == "testdata" {
+					return filepath.SkipDir
+				}
+				return nil
+			}
+			rel, _ := filepath.Rel(root, p)
+			rel = filepath.ToSlash(rel)
+			if match(rel) {
+				scanFile(p)
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Scan shipped KB pages.
+	walkTree("kb/defaults/pages", func(rel string) bool {
+		return strings.HasSuffix(rel, ".md")
+	})
+	// Scan shipped code in internal/, bundled/, cmd/, tools/ (no _test.go).
+	for _, tree := range []string{"internal", "bundled", "cmd", "tools"} {
+		walkTree(tree, func(rel string) bool {
+			if strings.HasSuffix(rel, "_test.go") {
+				return false
+			}
+			if strings.Contains(rel, "adapterembed/bundled/") {
+				return false // mirror of bundled/, scanned directly
+			}
+			return strings.HasSuffix(rel, ".go") || strings.HasSuffix(rel, ".bsh")
+		})
 	}
 }

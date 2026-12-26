@@ -43,16 +43,16 @@ release, so register the command from that pin (no repo checkout needed):
 bashy src fetch bashy
 bashy commands add outpost-profile \
   --set exec.0=bashy --set exec.1=--bashsharp \
-  --set "exec.2=$(bashy src path bashy)/examples/outpost-profile/outpost-profile.bsh" \
+  --set "exec.2=$(bashy src path bashy)/bundled/outpost-profile/outpost-profile.bsh" \
   --set effects.0=read --set effects.1=write --set effects.2=exec
 ```
 
 `bashy src upgrade bashy` moves the pin with each release, and the
 registered command follows it. To adapt the command, shape it like any
 Bashy source: `bashy src branch bashy <name>`, edit, run
-`go test ./examples/outpost-profile/` in that tree, and register that
+`go test ./bundled/outpost-profile/` in that tree, and register that
 path instead. From a repo checkout, use
-`$PWD/examples/outpost-profile/outpost-profile.bsh` as exec.2.
+`$PWD/bundled/outpost-profile/outpost-profile.bsh` as exec.2.
 
 `bashy commands show outpost-profile` identifies the registered body.
 The name stays free for registration: unlike Go front-door verbs, this
@@ -144,7 +144,7 @@ the service calls.
 
 ## Verification
 
-`go test ./examples/outpost-profile/` drives the registered shape with
+`go test ./bundled/outpost-profile/` drives the registered shape with
 a temp `HOME`/`XDG_CONFIG_HOME` and a fake `outpost` on `PATH`: two
 fake profiles, `use` swaps the active file and calls restart, `list`
 marks the active one, plus add/unknown-name/XDG/Windows-path cases.

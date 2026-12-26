@@ -11,7 +11,7 @@ import (
 )
 
 // printPDFBrowser prints self-contained export HTML to a PDF with headless
-// Chrome, matching examples/desk/viewer/pdf.go. CHROME_PATH (or
+// Chrome, matching bundled/desk/viewer/pdf.go. CHROME_PATH (or
 // CHROMIUM_PATH) overrides discovery via findChrome.
 func printPDFBrowser(htmlBytes []byte, out string) error {
 	chrome := findChrome()

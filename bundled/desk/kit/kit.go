@@ -8,7 +8,7 @@
 // tools are standalone Go modules that pull it in with a relative
 // `replace`, which keeps them editable by Software Shaping.
 //
-// Placement: examples/desk/kit (confirmed in K0). A yoke package would drag
+// Placement: bundled/desk/kit (confirmed in K0). A yoke package would drag
 // every tool onto the yoke release train and its dependency closure; a
 // shared example module keeps tools standalone, dependency-light and
 // forkable per tool or per item template.
