@@ -378,7 +378,7 @@ PASS TestTodaySender
 exit: 0
 
 ### A-38
-Require an existing server-listed project when launching a session.
+For work without a sprint, require an existing checkout offered by this computer.
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayStartSession
 PASS TestTodayStartSession
@@ -578,7 +578,7 @@ PASS TestTodayWriteManager
 exit: 0
 
 ### A-63
-Browser. Choosing a stopped agent immediately offers the remembered project, unattended work off and one Start and send button. Enter does the same. Send the retained message once after starting, remember the project and link to Team on failure.
+Browser. Choosing a stopped agent offers the remembered sprint, unattended work off and one Start and send button. Enter does the same. Deliver the retained message once. Keep the draft and link to Team on failure.
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayStartAgent
 PASS TestTodayStartAgent
@@ -678,5 +678,37 @@ The local assignment handler refuses an assistant change during an active turn.
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/meet TestTodayAssistantFinishesFirst
 PASS TestTodayAssistantFinishesFirst
+```
+exit: 0
+
+### A-76
+The signed-in owner sees open sprints in doing, review, backlog order, newest first. Return the number, title and optional goal. Exclude closed cards, absolute paths and temporary copies from the folder list.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodaySprintChoices
+PASS TestTodaySprintChoices
+```
+exit: 0
+
+### A-77
+Resolve the selected card again before launch. Reject unknown or closed sprints and missing folders. Start in the recorded checkout without changing the sprint, its manager or supervisor. Include the number, title and how to read the card in the first message.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodaySprintLaunch
+PASS TestTodaySprintLaunch
+```
+exit: 0
+
+### A-78
+Browser. Filter the shared chooser by number or words, show a one-line goal with an ellipsis and accessible full text, omit absent goals, and show the chosen sprint in the conversation. Remember the selection per agent.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodaySprintPicker
+PASS TestTodaySprintPicker
+```
+exit: 0
+
+### A-79
+Browser. Something new, no sprint yet is always last. Only that option shows Folder. Default to the main checkout or the last eligible folder and send without adding a sprint.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayNewWork
+PASS TestTodayNewWork
 ```
 exit: 0
