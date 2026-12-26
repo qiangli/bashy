@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -73,14 +74,8 @@ func TestOptionalExtReachesDownloaderWithoutGoOrCache(t *testing.T) {
 	home := t.TempDir()
 	cache := filepath.Join(home, "cache")
 	emptyBin := t.TempDir()
-	env := []string{
-		"HOME=" + home,
-		"BASHY_HOME=" + filepath.Join(home, ".bashy"),
-		"BASHY_ADAPTER_CACHE=" + cache,
-		"PATH=" + emptyBin + ":/usr/bin:/bin",
-		"HTTP_PROXY=http://127.0.0.1:1",
-		"HTTPS_PROXY=http://127.0.0.1:1",
-	}
+	env := append(optionalToolEnv(home, emptyBin),
+		"HTTP_PROXY=http://127.0.0.1:1", "HTTPS_PROXY=http://127.0.0.1:1")
 
 	var wg sync.WaitGroup
 	errs := make(chan string, len(allLinkedOptionalExt))
@@ -123,15 +118,18 @@ func TestOptionalExtHostFirstAndExitCodeAndSignal(t *testing.T) {
 			"echo \"host-" + name + ":$*\"\n" +
 			"echo \"stub-" + name + "-err\" >&2\n" +
 			"exit 7\n"
+		if runtime.GOOS == "windows" {
+			script += ".cmd"
+			body = "@echo off\r\n" +
+				"echo ran>\"" + marker + "\"\r\n" +
+				"echo host-" + name + ":%*\r\n" +
+				"echo stub-" + name + "-err>&2\r\n" +
+				"exit /b 7\r\n"
+		}
 		if err := os.WriteFile(script, []byte(body), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		env := []string{
-			"HOME=" + home,
-			"BASHY_HOME=" + filepath.Join(home, ".bashy"),
-			"BASHY_ADAPTER_CACHE=" + filepath.Join(home, "cache"),
-			"PATH=" + hostBin + ":/usr/bin:/bin",
-		}
+		env := optionalToolEnv(home, hostBin)
 
 		// --explain must not execute the stub.
 		expCmd := exec.Command(bin, name, "--explain")
@@ -155,10 +153,10 @@ func TestOptionalExtHostFirstAndExitCodeAndSignal(t *testing.T) {
 		if !ok || exitErr.ExitCode() != 7 {
 			t.Errorf("%s exit = %v; want ExitError(7); stderr=%q", name, err, stderr.String())
 		}
-		if got, want := stdout.String(), "host-"+name+":whoami\n"; got != want {
+		if got, want := strings.ReplaceAll(stdout.String(), "\r\n", "\n"), "host-"+name+":whoami\n"; got != want {
 			t.Errorf("%s stdout = %q; want %q", name, got, want)
 		}
-		if got, want := stderr.String(), "stub-"+name+"-err\n"; got != want {
+		if got, want := strings.ReplaceAll(stderr.String(), "\r\n", "\n"), "stub-"+name+"-err\n"; got != want {
 			t.Errorf("%s stderr = %q; want %q", name, got, want)
 		}
 	}
@@ -166,12 +164,7 @@ func TestOptionalExtHostFirstAndExitCodeAndSignal(t *testing.T) {
 	// Missing host tool exits 1 (not 126).
 	emptyBin := t.TempDir()
 	missingCmd := exec.Command(bin, "aws", "whoami")
-	missingCmd.Env = []string{
-		"HOME=" + home,
-		"BASHY_HOME=" + filepath.Join(home, ".bashy"),
-		"BASHY_ADAPTER_CACHE=" + filepath.Join(home, "cache"),
-		"PATH=" + emptyBin + ":/usr/bin:/bin",
-	}
+	missingCmd.Env = optionalToolEnv(home, emptyBin)
 	missingOut, missingErr := missingCmd.CombinedOutput()
 	if ee, ok := missingErr.(*exec.ExitError); !ok || ee.ExitCode() != 1 {
 		t.Errorf("missing aws exit = %v; want ExitError(1); out=%s", missingErr, missingOut)
@@ -179,6 +172,8 @@ func TestOptionalExtHostFirstAndExitCodeAndSignal(t *testing.T) {
 }
 
 func TestOptionalExtAdaptersRootOverrides(t *testing.T) {
+	// See TestOptionalFrontDoorAdaptersRootOverridesLinked: a real bashy.
+	t.Setenv("BASHY_SELF", buildPart2Bashy(t))
 	emptyRoot := t.TempDir()
 	t.Setenv(adaptersRootEnv, emptyRoot)
 	origSelect := shapeSlotSelect

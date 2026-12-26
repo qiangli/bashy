@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -117,7 +118,7 @@ func TestEmbeddedDefaultsFrontDoorOffline(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, "config"))
 	t.Setenv("XDG_CACHE_HOME", filepath.Join(home, "cache"))
 	t.Setenv("BASHY_ADAPTER_CACHE", filepath.Join(home, "adapter-cache"))
-	bin := filepath.Join(t.TempDir(), "renamed-binary")
+	bin := filepath.Join(t.TempDir(), testExeName("renamed-binary"))
 	build := exec.Command("go", "build", "-o", bin, "./cmd/bashy")
 	build.Dir = filepath.Join("..", "..")
 	if output, err := build.CombinedOutput(); err != nil {
@@ -128,6 +129,10 @@ func TestEmbeddedDefaultsFrontDoorOffline(t *testing.T) {
 	// execute the built binary, with no checkout or registered defaults.
 	stub := filepath.Join(t.TempDir(), "offline-bashy")
 	body := "#!/bin/sh\nif [ \"$1 $2 $3\" = 'src fetch bashy' ]; then exit 1; fi\nexec '" + bin + "' \"$@\"\n"
+	if runtime.GOOS == "windows" {
+		stub += ".cmd"
+		body = "@echo off\r\nif \"%1 %2 %3\"==\"src fetch bashy\" exit /b 1\r\n\"" + bin + "\" %*\r\n"
+	}
 	if err := os.WriteFile(stub, []byte(body), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -139,14 +144,16 @@ func TestEmbeddedDefaultsFrontDoorOffline(t *testing.T) {
 	if err != nil || !bytes.Contains(out, []byte("using the defaults embedded")) {
 		t.Fatalf("embedded apply: %v %s", err, out)
 	}
+	// The registry stores script paths with forward slashes on every system.
+	embedded := []byte(filepath.ToSlash(filepath.Join(home, "cache", "embedded-adapters")))
 	defaults := exec.Command(bin, "commands", "show", "bashy-defaults", "--json")
 	defaultsJSON, err := defaults.CombinedOutput()
-	if err != nil || !bytes.Contains(defaultsJSON, []byte(filepath.Join(home, "cache", "embedded-adapters"))) {
+	if err != nil || !bytes.Contains(defaultsJSON, embedded) {
 		t.Fatalf("defaults script was not registered from embedded cache: %v %s", err, defaultsJSON)
 	}
 	show := exec.Command(bin, "commands", "show", "today", "--json")
 	js, err := show.CombinedOutput()
-	if err != nil || !bytes.Contains(js, []byte("today.bsh")) || !bytes.Contains(js, []byte(filepath.Join(home, "cache", "embedded-adapters"))) {
+	if err != nil || !bytes.Contains(js, []byte("today.bsh")) || !bytes.Contains(js, embedded) {
 		t.Fatalf("show today: %v %s", err, js)
 	}
 	help := exec.Command(bin, "today", "--help")
@@ -191,12 +198,12 @@ func TestSelfInstallHasNoDefaultsFlag(t *testing.T) {
 // selfDefaultsEnv points bashy-defaults at the bashy just installed unless the
 // caller chose one (rc.43: the defaults step used the PATH bashy).
 func TestSelfDefaultsEnv(t *testing.T) {
-	got := selfDefaultsEnv([]string{"PATH=/usr/bin"}, "/home/u/.local/bin/bashy")
-	if want := "BASHY_DEFAULTS_BASHY_BIN=/home/u/.local/bin/bashy"; got[len(got)-1] != want || len(got) != 2 {
+	got := selfDefaultsEnv([]string{"PATH=/usr/bin"}, "/opt/fixture/.local/bin/bashy")
+	if want := "BASHY_DEFAULTS_BASHY_BIN=/opt/fixture/.local/bin/bashy"; got[len(got)-1] != want || len(got) != 2 {
 		t.Fatalf("selfDefaultsEnv added %v, want %q appended", got, want)
 	}
 	kept := []string{"BASHY_DEFAULTS_BASHY_BIN=/opt/mine/bashy", "PATH=/usr/bin"}
-	if got := selfDefaultsEnv(kept, "/home/u/.local/bin/bashy"); len(got) != 2 || got[0] != kept[0] {
+	if got := selfDefaultsEnv(kept, "/opt/fixture/.local/bin/bashy"); len(got) != 2 || got[0] != kept[0] {
 		t.Fatalf("selfDefaultsEnv overrode the caller's choice: %v", got)
 	}
 	if got := selfDefaultsEnv([]string{"BASHY_DEFAULTS_BASHY_BIN="}, "/b/bashy"); got[len(got)-1] != "BASHY_DEFAULTS_BASHY_BIN=/b/bashy" {

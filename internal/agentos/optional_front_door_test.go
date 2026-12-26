@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"syscall"
 	"testing"
@@ -13,9 +14,37 @@ import (
 	"github.com/qiangli/yoke/pkg/shape/slot"
 )
 
+// testExeName adds the suffix Windows needs to start a built program.
+func testExeName(name string) string {
+	if runtime.GOOS == "windows" {
+		return name + ".exe"
+	}
+	return name
+}
+
+// optionalToolEnv is the bare environment of an optional tool test: an empty
+// home and only dirs plus the system directories on PATH.
+func optionalToolEnv(home string, dirs ...string) []string {
+	env := []string{
+		"HOME=" + home,
+		"BASHY_HOME=" + filepath.Join(home, ".bashy"),
+		"BASHY_ADAPTER_CACHE=" + filepath.Join(home, "cache"),
+	}
+	if runtime.GOOS == "windows" {
+		root := os.Getenv("SystemRoot")
+		dirs = append(dirs, filepath.Join(root, "System32"))
+		env = append(env, "USERPROFILE="+home, "LOCALAPPDATA="+filepath.Join(home, "local"),
+			"SystemRoot="+root, "ComSpec="+filepath.Join(root, "System32", "cmd.exe"),
+			"PATHEXT=.COM;.EXE;.BAT;.CMD")
+	} else {
+		dirs = append(dirs, "/usr/bin", "/bin")
+	}
+	return append(env, "PATH="+strings.Join(dirs, string(os.PathListSeparator)))
+}
+
 func buildPart2Bashy(t *testing.T) string {
 	t.Helper()
-	bin := filepath.Join(t.TempDir(), "bashy")
+	bin := filepath.Join(t.TempDir(), testExeName("bashy"))
 	cmd := exec.Command("go", "build", "-buildvcs=false", "-o", bin, "../../cmd/bashy")
 	cmd.Env = append(os.Environ(), "GOWORK=off", "CGO_ENABLED=0")
 	if out, err := cmd.CombinedOutput(); err != nil {
@@ -29,14 +58,8 @@ func TestOptionalFrontDoorRunsLinkedWithoutGoOrCache(t *testing.T) {
 	home := t.TempDir()
 	cache := filepath.Join(home, "cache")
 	emptyBin := t.TempDir()
-	env := []string{
-		"HOME=" + home,
-		"BASHY_HOME=" + filepath.Join(home, ".bashy"),
-		"BASHY_ADAPTER_CACHE=" + cache,
-		"PATH=" + emptyBin + ":/usr/bin:/bin",
-		"HTTP_PROXY=http://127.0.0.1:1",
-		"HTTPS_PROXY=http://127.0.0.1:1",
-	}
+	env := append(optionalToolEnv(home, emptyBin),
+		"HTTP_PROXY=http://127.0.0.1:1", "HTTPS_PROXY=http://127.0.0.1:1")
 
 	// Plain call + help checks for representative linked tools incl. dir/vdir.
 	for _, tc := range []struct {
@@ -87,15 +110,15 @@ func TestOptionalFrontDoorRunsLinkedWithoutGoOrCache(t *testing.T) {
 func TestOptionalFrontDoorPassesExitAndSignal(t *testing.T) {
 	bin := buildPart2Bashy(t)
 	home := t.TempDir()
-	env := []string{
-		"HOME=" + home,
-		"BASHY_HOME=" + filepath.Join(home, ".bashy"),
-		"BASHY_ADAPTER_CACHE=" + filepath.Join(home, "cache"),
-		"PATH=/usr/bin:/bin",
-	}
+	env := optionalToolEnv(home)
 
-	// Exit status passthrough: timeout returns 124.
-	cmd := exec.Command(bin, "timeout", "0.05s", "sleep", "5")
+	// Exit status passthrough: timeout returns 124. Windows has no sleep.exe,
+	// and timeout does not start bashy's own sleep there yet.
+	sleep := func(seconds string) []string { return []string{"sleep", seconds} }
+	if runtime.GOOS == "windows" {
+		sleep = func(seconds string) []string { return []string{"ping", "-n", seconds, "127.0.0.1"} }
+	}
+	cmd := exec.Command(bin, append([]string{"timeout", "0.05s"}, sleep("5")...)...)
 	cmd.Env = env
 	err := cmd.Run()
 	exitErr, ok := err.(*exec.ExitError)
@@ -104,13 +127,17 @@ func TestOptionalFrontDoorPassesExitAndSignal(t *testing.T) {
 	}
 
 	// Signal passthrough: killing bashy running `timeout 30 sleep 30` propagates termination.
-	killed := exec.Command(bin, "timeout", "30", "sleep", "30")
+	killed := exec.Command(bin, append([]string{"timeout", "30"}, sleep("30")...)...)
 	killed.Env = env
 	if err := killed.Start(); err != nil {
 		t.Fatal(err)
 	}
 	time.Sleep(150 * time.Millisecond)
-	_ = killed.Process.Signal(syscall.SIGTERM)
+	if runtime.GOOS == "windows" {
+		_ = killed.Process.Kill() // Windows has no SIGTERM to send
+	} else {
+		_ = killed.Process.Signal(syscall.SIGTERM)
+	}
 	err = killed.Wait()
 	if err == nil {
 		t.Fatal("expected non-zero exit after SIGTERM")
@@ -118,6 +145,9 @@ func TestOptionalFrontDoorPassesExitAndSignal(t *testing.T) {
 }
 
 func TestOptionalFrontDoorAdaptersRootOverridesLinked(t *testing.T) {
+	// The fallback starts bashy itself. This test program is not bashy: it
+	// would echo its arguments and exit 0, whatever they are.
+	t.Setenv("BASHY_SELF", buildPart2Bashy(t))
 	emptyRoot := t.TempDir()
 	t.Setenv(adaptersRootEnv, emptyRoot)
 	origSelect := shapeSlotSelect
