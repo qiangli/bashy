@@ -615,3 +615,6 @@ require (
 )
 
 replace github.com/qiangli/bashy/yoke => ./yoke
+
+// ./yoke requires it; Go does not read the replace in yoke/go.mod from here.
+replace github.com/qiangli/bashy/custom => ./custom

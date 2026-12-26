@@ -143,3 +143,17 @@ replace github.com/qiangli/ycode/examples/genie v0.0.0 => github.com/qiangli/yco
 		t.Fatalf("expected stale Bash# pin to be rejected, got %v", err)
 	}
 }
+
+// The release evidence reads the root module graph with exactly this command
+// (tools/release CollectReceipt). Go ignores the replace directives of a
+// dependency, so a local module that only ./yoke replaces must be replaced in
+// the root go.mod too. An ordinary build does not notice when it is missing.
+func TestRootModuleGraphResolves(t *testing.T) {
+	cmd := exec.Command("go", "list", "-mod=readonly", "-m", "-json", "all")
+	cmd.Env = append(os.Environ(), "GOWORK=off")
+	var stderr strings.Builder
+	cmd.Stderr = &stderr
+	if _, err := cmd.Output(); err != nil {
+		t.Fatalf("root module graph does not resolve, so the release evidence cannot be built: %v\n%sAdd the missing replace for the named local module to the root go.mod.", err, stderr.String())
+	}
+}
