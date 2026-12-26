@@ -182,7 +182,7 @@ replace github.com/mattn/go-runewidth => github.com/qiangli/yoke/external/runewi
 
 require (
 	github.com/qiangli/bash v0.0.0-20261224190147-709d021bab7f
-	github.com/qiangli/yoke v0.0.0-20261226133028-ca9e5871ad3f
+	github.com/qiangli/yoke v0.0.0-20261226134058-07d1e8894259
 	github.com/spf13/cobra v1.10.2
 	github.com/spf13/pflag v1.0.10
 	golang.org/x/net v0.64.0
