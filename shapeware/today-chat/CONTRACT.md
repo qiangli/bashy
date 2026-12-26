@@ -726,6 +726,7 @@ exit: 0
 
 ### A-66
 Browser. Local Today links reach available pages on this computer and omit unavailable destinations. Hosted links stay on the selected hosted site.
+The desktop launcher opens Today at its console page. Its explicit Shape link still opens the editor. The header on Today, Sprint and Team offers those three destinations in order, marks the current page and omits unauthorized destinations. The existing All apps icon is the only launcher link in the header. On Today the phone and All apps icons share a center line.
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayLocalLinks
 PASS TestTodayLocalLinks
