@@ -145,6 +145,12 @@ func TestNoShippedOldBundledPaths(t *testing.T) {
 			return true
 		case rel == "internal/agentos/adapterembed/layout/layout.go" && strings.Contains(line, `"examples/`):
 			return true
+		// The Go module paths are still .../examples/desk/kit and .../examples/desk/chart;
+		// restoring these two comments preserves the published v0.5.2 tree hash.
+		case rel == "bundled/desk/kit/kit.go" && strings.Contains(line, "// Placement: examples/desk/kit (confirmed in K0)."):
+			return true
+		case rel == "bundled/desk/kit/render/fences.go" && strings.Contains(line, "// renderer is reused: examples/desk/chart exports it"):
+			return true
 		}
 		return false
 	}

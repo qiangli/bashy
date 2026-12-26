@@ -17,7 +17,7 @@ import (
 // ChartSVG renders a ```chart fence body to a sanitizer-safe SVG fragment
 // (no <style> element, no style/font-family attributes, colours only via
 // the D1 data-palette classes). It is a hook so the single desk chart
-// renderer is reused: bundled/desk/chart exports it and each tool that
+// renderer is reused: examples/desk/chart exports it and each tool that
 // embeds charts sets it at startup:
 //
 //	render.ChartSVG = fence.RenderFence
