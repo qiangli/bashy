@@ -11,6 +11,8 @@ import (
 	"sync/atomic"
 	"syscall"
 	"time"
+
+	"github.com/qiangli/yoke/pkg/binmgr"
 )
 
 const optionalParentTermGrace = 200 * time.Millisecond
@@ -35,17 +37,17 @@ func startOptionalChildSignalForward(cmd *exec.Cmd) (markStarted func(), gotTerm
 			case <-ch:
 				term.Store(true)
 				if !sent {
-					select {
-					case <-started:
+					if started == nil {
 						if cmd.Process != nil {
 							sent = true
 							_ = cmd.Process.Signal(syscall.SIGUSR1)
 						}
-					default:
+					} else {
 						pending = true
 					}
 				}
 			case <-started:
+				started = nil
 				if pending && !sent && cmd.Process != nil {
 					sent = true
 					_ = cmd.Process.Signal(syscall.SIGUSR1)
@@ -70,13 +72,17 @@ func startOptionalChildSignalForward(cmd *exec.Cmd) (markStarted func(), gotTerm
 // optionalChildContext tracks SIGTERM and SIGUSR1 (from the outer bashy) in
 // the --bashy-optional-tool child process.
 //
-// If the child receives SIGTERM itself (e.g. a process-group SIGTERM), the
-// tool already received SIGTERM directly from the group, so the context is NOT
-// cancelled and the child simply waits. If the child receives only SIGUSR1
-// (SIGTERM went to the outer bashy alone) and no SIGTERM arrives within 200 ms,
-// the context is cancelled so the tool receives exactly one SIGTERM.
+// If the child receives SIGTERM itself while no binmgr.Command has been
+// created yet (e.g. while downloading the tool), it cancels the context so the
+// download aborts and the tool never starts. Once binmgr.Command has been
+// called, a direct SIGTERM means the process group already delivered SIGTERM
+// to the tool, so the context is NOT cancelled and the child simply waits.
+// If the child receives only SIGUSR1 (SIGTERM went to the outer bashy alone)
+// and no SIGTERM arrives within 200 ms, the context is cancelled so the tool
+// receives exactly one SIGTERM.
 func optionalChildContext(parent context.Context) (context.Context, func() bool, func()) {
-	ctx, cancel := context.WithCancel(parent)
+	tracked, toolStarted := binmgr.WithCommandStarted(parent)
+	ctx, cancel := context.WithCancel(tracked)
 	var sawTerm atomic.Bool
 	termCh := make(chan os.Signal, 2)
 	usr1Ch := make(chan os.Signal, 2)
@@ -99,6 +105,9 @@ func optionalChildContext(parent context.Context) (context.Context, func() bool,
 					timer.Stop()
 					timer = nil
 					timerC = nil
+				}
+				if !toolStarted() {
+					cancel()
 				}
 			case <-usr1Ch:
 				if !sawTerm.Load() && timer == nil {
