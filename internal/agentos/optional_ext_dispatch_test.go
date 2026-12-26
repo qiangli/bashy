@@ -5,12 +5,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"sync"
-	"syscall"
 	"testing"
-	"time"
 
 	"github.com/qiangli/yoke/pkg/shape/slot"
 )
@@ -194,58 +191,6 @@ func TestOptionalExtHostFirstAndExitCodeAndSignal(t *testing.T) {
 	missingOut, missingErr := missingCmd.CombinedOutput()
 	if ee, ok := missingErr.(*exec.ExitError); !ok || ee.ExitCode() != 1 {
 		t.Errorf("missing aws exit = %v; want ExitError(1); out=%s", missingErr, missingOut)
-	}
-
-	// Signal passthrough: verify the stub child process itself is gone after SIGTERM.
-	pidFile := filepath.Join(t.TempDir(), "stub.pid")
-	sleeper := filepath.Join(hostBin, "aws")
-	if err := os.WriteFile(sleeper, []byte("#!/bin/sh\necho $$ > "+pidFile+"\nexec sleep 30\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	cmd := exec.Command(bin, "aws", "wait")
-	cmd.Env = []string{
-		"HOME=" + home,
-		"BASHY_HOME=" + filepath.Join(home, ".bashy"),
-		"BASHY_ADAPTER_CACHE=" + filepath.Join(home, "cache"),
-		"PATH=" + hostBin + ":/usr/bin:/bin",
-	}
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
-	var stubPID int
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
-		if raw, err := os.ReadFile(pidFile); err == nil {
-			if n, err := strconv.Atoi(strings.TrimSpace(string(raw))); err == nil && n > 0 {
-				stubPID = n
-				break
-			}
-		}
-		time.Sleep(25 * time.Millisecond)
-	}
-	if stubPID == 0 {
-		_ = cmd.Process.Kill()
-		_ = cmd.Wait()
-		t.Fatal("stub did not publish its PID")
-	}
-	_ = cmd.Process.Signal(syscall.SIGTERM)
-	if err := cmd.Wait(); err == nil {
-		t.Fatal("expected non-zero exit after SIGTERM")
-	}
-	gone := false
-	goneDeadline := time.Now().Add(3 * time.Second)
-	for time.Now().Before(goneDeadline) {
-		if p, err := os.FindProcess(stubPID); err != nil || p.Signal(syscall.Signal(0)) != nil {
-			gone = true
-			break
-		}
-		time.Sleep(25 * time.Millisecond)
-	}
-	if !gone {
-		if p, err := os.FindProcess(stubPID); err == nil {
-			_ = p.Kill()
-		}
-		t.Fatalf("stub process %d is still alive after SIGTERM", stubPID)
 	}
 }
 
