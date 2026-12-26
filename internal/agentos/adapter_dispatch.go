@@ -414,38 +414,39 @@ func runCommandAdapter(folder, entry, invokedAs string, args []string) (code int
 		}
 		return 0
 	}
-	if folder == "optional" && (tool.Lookup(invokedAs) != nil || hasLinkedOptionalExt(invokedAs)) {
-		// When BASHY_ADAPTERS_ROOT is set, an optional/NAME script there still
-		// wins; if it is absent, fall back to the linked copy. yoke, toolchain,
-		// and bundled keep the strict BASHY_ADAPTERS_ROOT rule below.
-		if os.Getenv(adaptersRootEnv) == "" || resolveAdapterScript(folder, entry) == "" {
-			self := bashySelfPath()
-			cmd := exec.Command(self, append([]string{optionalToolFlag, invokedAs}, args...)...)
-			cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
-			env := appendAdapterEnv(os.Environ(), invokedAs, false)
-			env = append(stripEnvKey(env, "BASHY_EXE"), "BASHY_EXE="+self, adapterSelfEnv+"="+self)
-			if stageParent != "" {
-				env = append(env, "BASHY_STAGE_TRACEPARENT="+stageParent)
-			}
-			cmd.Env = delegate.env(env)
-			markStarted, gotTerm, stop := startOptionalChildSignalForward(cmd)
-			defer stop()
-			if err := cmd.Start(); err != nil {
-				return childErrorStatus(err)
-			}
-			markStarted()
-			if err := cmd.Wait(); err != nil {
-				code := childErrorStatus(err)
-				if gotTerm() && code == 0 {
-					return sigtermExitCode()
-				}
-				return code
-			}
-			if gotTerm() {
+	// When BASHY_ADAPTERS_ROOT is set, an optional/NAME script there still
+	// wins; if it is absent, fall back to the linked copy. toolchain keeps
+	// the strict BASHY_ADAPTERS_ROOT rule: only use the linked copy when
+	// BASHY_ADAPTERS_ROOT is unset.
+	useLinkedOptional := folder == "optional" && (tool.Lookup(invokedAs) != nil || hasLinkedOptionalExt(invokedAs)) && (os.Getenv(adaptersRootEnv) == "" || resolveAdapterScript(folder, entry) == "")
+	useLinkedToolchain := folder == "toolchain" && hasLinkedToolchainExt(invokedAs) && os.Getenv(adaptersRootEnv) == ""
+	if useLinkedOptional || useLinkedToolchain {
+		self := bashySelfPath()
+		cmd := exec.Command(self, append([]string{optionalToolFlag, invokedAs}, args...)...)
+		cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+		env := appendAdapterEnv(os.Environ(), invokedAs, false)
+		env = append(stripEnvKey(env, "BASHY_EXE"), "BASHY_EXE="+self, adapterSelfEnv+"="+self)
+		if stageParent != "" {
+			env = append(env, "BASHY_STAGE_TRACEPARENT="+stageParent)
+		}
+		cmd.Env = delegate.env(env)
+		markStarted, gotTerm, stop := startOptionalChildSignalForward(cmd)
+		defer stop()
+		if err := cmd.Start(); err != nil {
+			return childErrorStatus(err)
+		}
+		markStarted()
+		if err := cmd.Wait(); err != nil {
+			code := childErrorStatus(err)
+			if gotTerm() && code == 0 {
 				return sigtermExitCode()
 			}
-			return 0
+			return code
 		}
+		if gotTerm() {
+			return sigtermExitCode()
+		}
+		return 0
 	}
 	scriptPath := resolveAdapterScript(folder, entry)
 	if scriptPath == "" {

@@ -42,6 +42,38 @@ func optionalExtName(name string) string {
 	return name
 }
 
+// toolchainDirectCobra lists the toolchain/ wrappers that are already linked
+// into bashy via cobra_schema.go. Running them through the same
+// --bashy-optional-tool child path as optional/ avoids downloading Go and
+// compiling toolchain/*/main.go on first use (story 60603bbe8f05).
+// git-scm stays on its wrapper because it strips --external/--external=BOOL
+// via splitGitExternal and silences Cobra errors.
+var toolchainDirectCobra = map[string]bool{
+	"cargo":  true,
+	"clang":  true,
+	"cmake":  true,
+	"mise":   true,
+	"node":   true,
+	"npm":    true,
+	"npx":    true,
+	"pip":    true,
+	"pnpm":   true,
+	"pwsh":   true,
+	"python": true,
+	"rust":   true,
+	"rustc":  true,
+	"rustup": true,
+	"uv":     true,
+	"yarn":   true,
+	"zig":    true,
+}
+
+// hasLinkedToolchainExt reports whether name is a linked toolchain/ command
+// handled by RunOptionalTool.
+func hasLinkedToolchainExt(name string) bool {
+	return toolchainDirectCobra[name]
+}
+
 // hasLinkedOptionalExt reports whether name is a linked external-CLI command
 // handled by RunOptionalTool (either a direct constructor in cobra_schema.go
 // or a yoke/external/registry entry).
@@ -58,7 +90,7 @@ func hasLinkedOptionalExt(name string) bool {
 // optionalLinkedCobra returns the existing Cobra constructor for name without
 // duplicating any asset matcher or registry entry.
 func optionalLinkedCobra(name string) (*cobra.Command, bool) {
-	if optionalDirectCobra[name] {
+	if optionalDirectCobra[name] || toolchainDirectCobra[name] {
 		if cmd := cobraVerb(name); cmd != nil {
 			return cmd, true
 		}
