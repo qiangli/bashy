@@ -905,3 +905,75 @@ $ session gotest github.com/qiangli/yoke/pkg/webconsole TestPhoneReplacement
 PASS TestPhoneReplacement
 ```
 exit: 0
+
+### A-103
+One built-in Team tile with a label, icon and tip appears in the app list. Offer Team in both phone panels. Select it for new Today codes only. Settings and command-line defaults remain unchanged.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTeamPhoneChoices
+PASS TestTeamPhoneChoices
+```
+exit: 0
+
+### A-104
+A newly paired phone given Team reads members, tool, work state and limits. Deny add, stop, remove and shaping. Show the read-only notice and no management buttons. Preserve the owner's controls.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTeamPhoneRead
+PASS TestTeamPhoneRead
+```
+exit: 0
+
+### A-105
+Only link to granted apps from Today, the conversation menu, Team and the launcher. Existing phones gain no permissions. An old Today phone following a Team bookmark gets plain instructions and a link back to Today.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTeamPhoneLinks
+PASS TestTeamPhoneLinks
+```
+exit: 0
+
+### A-106
+List each of eight local sessions with steerable terminals once, including three of one tool and those already running a sprint. Join instance and terminal only by process and birth time. Exclude shells, foreign processes and expired claims. Show known labels, sprint or folder and start time. Distinguish two plan limits and a stopped terminal from the five running sessions.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/meet TestTodayWindowSeats
+PASS TestTodayWindowSeats
+```
+exit: 0
+
+### A-107
+Route owner mail and replies through the selected session, including phone sends. Keep conversations separate across same-tool siblings and replacement processes. Refuse mail to a stopped window.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/meet TestTodayWindowMail
+PASS TestTodayWindowMail
+```
+exit: 0
+
+### A-108
+In a browser, distinguish same-tool windows by context, show running windows before stopped ones and explain why the feed can count more. Selecting a stopped session shows its history and reason with no composer.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayWindowChooser
+PASS TestTodayWindowChooser
+```
+exit: 0
+
+### A-109
+On a paired phone show a running terminal with no board role. Hide it once stopped.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayWindowPhone
+PASS TestTodayWindowPhone
+```
+exit: 0
+
+### A-110
+Use the most recent session-stamped sprint contribution as context, ignoring unverified author names and comments that predate this launch.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/weave TestTodayWindowAttribution
+PASS TestTodayWindowAttribution
+```
+exit: 0
+
+### A-111
+When two sprint roles use one reviewer name, merge them only if the terminal is the same. Preserve each conversation after reordering the board or losing one terminal. Keep queued role mail on its original seat.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/meet TestTodayWindowRoleKeys
+PASS TestTodayWindowRoleKeys
+```
+exit: 0
