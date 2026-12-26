@@ -3,6 +3,7 @@ package gatewaypolicy
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -58,6 +59,9 @@ func TestWorkspaceNonexistentHomeAllowed(t *testing.T) {
 }
 
 func TestWorkspaceHomeOtherErrorStillRefuses(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows reports os.ErrNotExist rather than ENOTDIR when a file is used as a parent")
+	}
 	host := t.TempDir()
 	t.Setenv("BASHY_HOME", host)
 	notDir := filepath.Join(host, "not-a-dir")
@@ -66,7 +70,8 @@ func TestWorkspaceHomeOtherErrorStillRefuses(t *testing.T) {
 	}
 	// Using a regular file as a parent makes EvalSymlinks return ENOTDIR,
 	// which is not os.ErrNotExist and must still refuse.
-	t.Setenv("HOME", filepath.Join(notDir, "home"))
+	badHome := filepath.Join(notDir, "home")
+	t.Setenv("HOME", badHome)
 	work := filepath.Join(host, "weave", "repo", "workspaces", "story")
 	if err := os.MkdirAll(work, 0700); err != nil {
 		t.Fatal(err)
@@ -75,8 +80,38 @@ func TestWorkspaceHomeOtherErrorStillRefuses(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := table.Workspace(work); err == nil {
-		t.Fatal("expected refusal when HOME triggers non-ErrNotExist error")
+	if _, err := table.Workspace(work); err == nil || !strings.Contains(err.Error(), badHome) {
+		t.Fatalf("expected refusal naming home %q when HOME triggers non-ErrNotExist error, got %v", badHome, err)
+	}
+}
+
+func TestWorkspaceContainingMissingHomeStillRefused(t *testing.T) {
+	data := t.TempDir()
+	missingHome := filepath.Join(data, "alice")
+	t.Setenv("HOME", missingHome)
+	t.Setenv("BASHY_HOME", filepath.Join(data, "bashy"))
+	table := &Table{
+		names:      make(map[string]string),
+		effects:    make(map[string]string),
+		workspaces: []string{data},
+		home:       filepath.Join(data, "bashy"),
+	}
+	if _, err := table.Workspace(data); err == nil || !strings.Contains(err.Error(), "contains the home directory") {
+		t.Fatalf("expected refusal for listed workspace containing missing HOME parent, got %v", err)
+	}
+}
+
+func TestWorkspaceMissingHomeOutsideStillRefused(t *testing.T) {
+	host := t.TempDir()
+	outside := t.TempDir()
+	t.Setenv("BASHY_HOME", host)
+	t.Setenv("HOME", filepath.Join(host, "no-such-home"))
+	table, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := table.Workspace(outside); err == nil {
+		t.Fatal("expected refusal for directory outside allowed workspaces when HOME is missing")
 	}
 }
 

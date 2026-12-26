@@ -142,18 +142,15 @@ func (t *Table) Workspace(path string) (string, error) {
 		if home == "" {
 			continue
 		}
-		real, err := filepath.EvalSymlinks(home)
-		if errors.Is(err, os.ErrNotExist) {
-			continue
-		}
+		real, err := resolveExistingHomeAncestor(home)
 		if err != nil {
-			return "", denied
+			return "", fmt.Errorf("gateway cannot resolve home directory %q: %w", home, err)
 		}
 		// Compare identities too: the host filesystem may fold case.
 		for ancestor := real; ; ancestor = filepath.Dir(ancestor) {
 			fi, err := os.Stat(ancestor)
 			if err != nil {
-				return "", denied
+				return "", fmt.Errorf("gateway cannot inspect home directory %q: %w", home, err)
 			}
 			if os.SameFile(info, fi) {
 				return "", fmt.Errorf("gateway dir contains the home directory; choose an allowed workspace below it")
@@ -185,4 +182,26 @@ func (t *Table) Workspace(path string) (string, error) {
 		return dir, nil
 	}
 	return "", denied
+}
+
+// resolveExistingHomeAncestor resolves home if it exists; when home does not
+// exist (os.ErrNotExist), it walks up to the nearest existing parent directory
+// so ancestor checks still refuse any directory that would contain home.
+// Every error other than os.ErrNotExist fails closed.
+func resolveExistingHomeAncestor(home string) (string, error) {
+	cur := home
+	for {
+		real, err := filepath.EvalSymlinks(cur)
+		if err == nil {
+			return real, nil
+		}
+		if !errors.Is(err, os.ErrNotExist) {
+			return "", err
+		}
+		parent := filepath.Dir(cur)
+		if parent == cur {
+			return "", err
+		}
+		cur = parent
+	}
 }
