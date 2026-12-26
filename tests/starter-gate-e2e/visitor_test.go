@@ -273,7 +273,7 @@ func (g *gate) visitorTriageSetup(t *testing.T) {
 
 func (g *gate) pendingVisitorTriage(t *testing.T, itemID string) string {
 	t.Helper()
-	raw := g.cli(t, "c", "approve", "list", "--json")
+	raw := g.cli(t, "c", "approve", "list", "--reports", "--json")
 	var queue struct {
 		Approvals []struct {
 			ID     string
