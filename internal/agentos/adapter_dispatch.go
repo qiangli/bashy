@@ -430,6 +430,11 @@ func runCommandAdapter(folder, entry, invokedAs string, args []string) (code int
 				invokedAs, folder, entry, entry, adaptersRootEnv, root, adaptersRootEnv, adaptersRootEnv)
 			return 127
 		}
+		if folder == "optional" {
+			fmt.Fprintf(os.Stderr, "bashy %s: optional/%s/%s.bsh is not present locally (moved to https://github.com/dhnt/optional). Fetch it with: git submodule update --init optional (or run 'bashy src fetch bashy')\n",
+				invokedAs, entry, entry)
+			return 127
+		}
 		fmt.Fprintf(os.Stderr, "bashy %s: adapter %s/%s/%s.bsh not found\n", invokedAs, folder, entry, entry)
 		return 127
 	}

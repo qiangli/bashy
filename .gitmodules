@@ -2,3 +2,7 @@
 	path = examples
 	url = https://github.com/dhnt/examples.git
 	branch = main
+[submodule "optional"]
+	path = optional
+	url = https://github.com/dhnt/optional.git
+	branch = main

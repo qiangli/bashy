@@ -49,6 +49,12 @@ func TestAllOptionalExtWrappersLinkedOrExempt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if len(entries) == 0 {
+		if os.Getenv("BASHY_RELEASE_CHECK") == "1" {
+			t.Fatal("optional submodule is missing in release check (run: git submodule update --init optional)")
+		}
+		t.Skip("optional submodule not initialized (lives in dhnt/optional)")
+	}
 	linked, exempt := 0, 0
 	for _, entry := range entries {
 		if !entry.IsDir() || entry.Name() == "internal" {

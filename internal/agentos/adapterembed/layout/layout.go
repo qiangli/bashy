@@ -69,7 +69,7 @@ var MovedOptionalToYoke = map[string]bool{
 }
 
 // Folders lists the top-level adapter trees embedded in FS.
-var Folders = []string{"optional", "toolchain", "yoke", "bundled"}
+var Folders = []string{"toolchain", "yoke", "bundled"}
 
 // ExtraExampleScripts lists adapter/helper .bsh scripts under bundled/ or
 // examples/ whose filenames do not match their immediate parent directory name.

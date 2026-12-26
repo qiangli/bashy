@@ -97,6 +97,12 @@ func dispatchHelp(args []string) int {
 		printRegisteredCommandHelp(os.Stdout, rec)
 		return 0
 	}
+	// `bashy help NAME` for an optional tool (sources live in dhnt/optional;
+	// stock bashy links and runs them directly by name).
+	if folder, entry, ok := lookupAdaptedVerb(args[0]); ok && folder == "optional" {
+		printOptionalCommandHelp(os.Stdout, args[0], entry)
+		return 0
+	}
 	names := make([]string, 0, len(helpTopics))
 	for _, t := range helpTopics {
 		names = append(names, t.name)
@@ -165,6 +171,15 @@ func printRegisteredCommandHelp(w io.Writer, rec fleet.Command) {
 		fmt.Fprintf(w, "\n%s\n", strings.TrimRight(rec.Long, "\n"))
 	}
 	fmt.Fprintf(w, "\nMore: bashy commands %s  ·  discovery entry: bashy commands --json\n", rec.Name)
+}
+
+func printOptionalCommandHelp(w io.Writer, name, entry string) {
+	syn := synopsisOf(name)
+	fmt.Fprintf(w, "bashy %s — optional tool (source: https://github.com/dhnt/optional, optional/%s)\n", name, entry)
+	if syn != "" {
+		fmt.Fprintf(w, "  %s\n", syn)
+	}
+	fmt.Fprintf(w, "\nRun: bashy %s --help\nSource checkout: git submodule update --init optional\nMore: bashy commands %s\n", name, name)
 }
 
 func printOutputReductionHelp(w io.Writer) {

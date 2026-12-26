@@ -226,6 +226,10 @@ func dispatchFormattedHelp(args []string) (int, bool) {
 	}
 	entry, ok := lookupEntry(name)
 	if !ok {
+		if folder, entryName, ok := lookupAdaptedVerb(name); ok && folder == "optional" {
+			printOptionalCommandHelp(os.Stdout, name, entryName)
+			return 0, true
+		}
 		fmt.Fprintf(os.Stderr, "bashy help: no atlas entry for %q\n", name)
 		return 2, true
 	}
