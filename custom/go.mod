@@ -55,7 +55,7 @@ require (
 	github.com/opencontainers/image-spec v1.1.1 // indirect
 	github.com/pjbgf/sha1cd v0.7.0 // indirect
 	github.com/power-devops/perfstat v0.0.0-20240221224432-82ca36839d55 // indirect
-	github.com/qiangli/coreutils v0.0.0-20261225064100-1df64ee8fb6d // indirect
+	github.com/qiangli/coreutils v0.0.0-20261226112355-64c13de86627 // indirect
 	github.com/qiangli/gfy v0.0.0-20261121101804-aab4f6fad5be // indirect
 	github.com/qiangli/yoke/pkg/core v0.0.0-20261225103646-c03caf687483 // indirect
 	github.com/qiangli/yoke/pkg/llmgw v0.0.0-20261225103646-c03caf687483 // indirect
@@ -182,7 +182,7 @@ replace github.com/mattn/go-runewidth => github.com/qiangli/yoke/external/runewi
 
 require (
 	github.com/qiangli/bash v0.0.0-20261224190147-709d021bab7f
-	github.com/qiangli/yoke v0.0.0-20261225103646-c03caf687483
+	github.com/qiangli/yoke v0.0.0-20261226124047-1daa2ae6e63f
 	github.com/spf13/cobra v1.10.2
 	github.com/spf13/pflag v1.0.10
 	golang.org/x/net v0.64.0
