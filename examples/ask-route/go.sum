@@ -1,6 +1,6 @@
 github.com/qiangli/coreutils v0.0.0-20261225064100-1df64ee8fb6d h1:9Ve2M54Pi+k0p8iLGRevYnGoankLcl6uAnWWBJs3YDw=
 github.com/qiangli/coreutils v0.0.0-20261225064100-1df64ee8fb6d/go.mod h1:hMrBJ8JSlv6uEM/xzCTdHOlpJnbf+M11AAfKDS1Sv10=
-github.com/qiangli/yoke v0.0.0-20261226050348-0506d9251e44 h1:3HzFmAVQYh7Co1SW1FJG5MmgR1amHaAoWUXwoKApmQM=
-github.com/qiangli/yoke v0.0.0-20261226050348-0506d9251e44/go.mod h1:v7Nczq4Zg2wKLBhUbMKW3h86wwUu719iTSYTLy14mEE=
+github.com/qiangli/yoke v0.0.0-20261226050800-ee6714d0308b h1:oSbsH14ZRyxa6GMcTrvukvGV1TcLY3dyGw1icRYo0Oo=
+github.com/qiangli/yoke v0.0.0-20261226050800-ee6714d0308b/go.mod h1:v7Nczq4Zg2wKLBhUbMKW3h86wwUu719iTSYTLy14mEE=
 golang.org/x/sys v0.50.0 h1:dkKZEFTEKaLr1sjhs0WiKqoi8Jj5nHbS3Njmx1UoMJs=
 golang.org/x/sys v0.50.0/go.mod h1:hNLxWAXmnKAxqDtdwIYC4bM9oQPEecfsnNMuSxOs3og=
