@@ -616,3 +616,27 @@ $ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayAgentLabel
 PASS TestTodayAgentLabel
 ```
 exit: 0
+
+### A-68
+Browser. A sprint title does not imply activity. An ended session shows not running and explains that Send waits for the next session. A live seat takes priority when one agent has several seats.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodaySeatAvailability
+PASS TestTodaySeatAvailability
+```
+exit: 0
+
+### A-69
+Browser. A team member leased elsewhere with no chat seat is busy. Show the work and offer neither send nor start.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayBusyMember
+PASS TestTodayBusyMember
+```
+exit: 0
+
+### A-70
+Browser. In a long list the assistant is identified, the selection is marked and a letter or the arrow keys move keyboard focus.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayLargeList
+PASS TestTodayLargeList
+```
+exit: 0
