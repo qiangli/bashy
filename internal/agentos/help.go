@@ -179,7 +179,7 @@ func printOptionalCommandHelp(w io.Writer, name, entry string) {
 	if syn != "" {
 		fmt.Fprintf(w, "  %s\n", syn)
 	}
-	fmt.Fprintf(w, "\nRun: bashy %s --help\nSource checkout: git submodule update --init optional\nMore: bashy commands %s\n", name, name)
+	fmt.Fprintf(w, "\nRun: bashy %s --help\nSource: bashy git clone https://github.com/dhnt/optional\nMore: bashy commands %s\n", name, name)
 }
 
 func printOutputReductionHelp(w io.Writer) {

@@ -62,12 +62,7 @@ func (g *gate) workspaceEnv(t *testing.T) []string {
 			}
 		}
 	}
-	for _, dir := range []string{"yoke", "toolchain", "optional"} {
-		if dir == "optional" {
-			if _, err := os.Stat(filepath.Join(g.root, dir, "go.mod")); err != nil {
-				continue
-			}
-		}
+	for _, dir := range []string{"yoke", "toolchain"} {
 		if err = w.AddUse(filepath.Join(g.root, dir), ""); err != nil {
 			t.Fatal(err)
 		}

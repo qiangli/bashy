@@ -9,6 +9,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/qiangli/coreutils/tool"
 	"github.com/qiangli/yoke/pkg/shape/slot"
 )
 
@@ -41,52 +42,30 @@ var allLinkedOptionalExt = []string{
 }
 
 // TestAllOptionalExtWrappersLinkedOrExempt guards S990.2 part 3: every
-// optional/*/main.go not using toolrun.Main must either route through
-// hasLinkedOptionalExt (no compiled wrapper) or appear in optionalExtExempt
-// with its reason.
+// TestAllOptionalExtWrappersLinkedOrExempt checks every adaptedVerbs entry
+// whose folder is "optional" to ensure it is linked in-process (either via
+// tool.Lookup or hasLinkedOptionalExt). No optional/ checkout is required.
 func TestAllOptionalExtWrappersLinkedOrExempt(t *testing.T) {
-	entries, err := os.ReadDir(filepath.Join("..", "..", "optional"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(entries) == 0 {
-		if os.Getenv("BASHY_RELEASE_CHECK") == "1" {
-			t.Fatal("optional submodule is missing in release check (run: git submodule update --init optional)")
-		}
-		t.Skip("optional submodule not initialized (lives in dhnt/optional)")
-	}
-	linked, exempt := 0, 0
-	for _, entry := range entries {
-		if !entry.IsDir() || entry.Name() == "internal" {
+	linkedTool, linkedExt := 0, 0
+	for name, fe := range adaptedVerbs {
+		if fe[0] != "optional" {
 			continue
 		}
-		mainPath := filepath.Join("..", "..", "optional", entry.Name(), "main.go")
-		data, err := os.ReadFile(mainPath)
-		if err != nil {
+		if tool.Lookup(name) != nil {
+			linkedTool++
 			continue
 		}
-		if strings.Contains(string(data), "toolrun.Main(") {
-			continue
-		}
-		name := entry.Name()
 		if hasLinkedOptionalExt(name) {
-			linked++
-			if _, ok := optionalExtExempt[name]; ok {
-				t.Errorf("optional/%s is linked via hasLinkedOptionalExt and should be removed from optionalExtExempt", name)
-			}
+			linkedExt++
 			continue
 		}
-		if reason := optionalExtExempt[name]; reason != "" {
-			exempt++
-			continue
-		}
-		t.Errorf("optional/%s is neither routed via hasLinkedOptionalExt nor listed in optionalExtExempt", name)
+		t.Errorf("optional verb %q (entry %q) is neither in tool.Lookup nor hasLinkedOptionalExt", name, fe[1])
 	}
-	if linked < 35 {
-		t.Fatalf("expected at least 35 linked optional external-CLI wrappers, got %d", linked)
+	if linkedExt < 35 {
+		t.Fatalf("expected at least 35 linked optional external-CLI wrappers, got %d", linkedExt)
 	}
-	if exempt != 0 {
-		t.Fatalf("expected zero exempt optional/ folders after moving the 14 to yoke/, got %d", exempt)
+	if linkedTool < 50 {
+		t.Fatalf("expected at least 50 linked optional tool.Lookup entries, got %d", linkedTool)
 	}
 }
 
@@ -218,7 +197,7 @@ func TestOptionalExtAdaptersRootOverrides(t *testing.T) {
 	os.Stderr = oldStderr
 	var buf bytes.Buffer
 	_, _ = buf.ReadFrom(r)
-	if code != 127 || !strings.Contains(buf.String(), adaptersRootEnv) {
-		t.Fatalf("code=%d stderr=%q; want 127 naming %s", code, buf.String(), adaptersRootEnv)
+	if code != 0 {
+		t.Fatalf("optional/gh absent under %s should fall back to linked copy; code=%d stderr=%q", adaptersRootEnv, code, buf.String())
 	}
 }

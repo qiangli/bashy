@@ -262,7 +262,7 @@ func (c config) modules(r *report, sources []sourcePin) []string {
 		if src.role != "bashy" {
 			continue
 		}
-		for _, sub := range []string{"tools", "optional", "internal/agentos/adapterembed"} {
+		for _, sub := range []string{"tools", "internal/agentos/adapterembed"} {
 			tree := filepath.Join(root, sub)
 			if _, err := os.Stat(tree); os.IsNotExist(err) {
 				continue

@@ -93,31 +93,8 @@ func (g *gate) buildTools(t *testing.T, adapters []string, full bool) {
 	cmd.Dir = filepath.Join(g.root, "toolchain")
 	cmd.Env = buildEnv
 	g.must(t, "build provisioned tool adapters", capture(cmd, nil))
-	// Pack steps call jq and mktemp (and sha256sum when !full). When optional/
-	// is hydrated, stage and prebuild them like the toolchain adapters above;
-	// otherwise the stock bashy binary already links and runs them directly.
-	if _, err := os.Stat(filepath.Join(g.root, "optional", "go.mod")); err == nil {
-		args = []string{"go", "build", "-o", filepath.Join(g.bin, "cache", "optional") + string(os.PathSeparator)}
-		optional := []string{"jq", "mktemp"}
-		if !full {
-			optional = append(optional, "sha256sum")
-		}
-		for _, verb := range optional {
-			dir := filepath.Join(g.bin, "optional", verb)
-			if err := os.MkdirAll(dir, 0755); err != nil {
-				t.Fatal(err)
-			}
-			copyFile(t, g, filepath.Join(g.root, "optional", verb, verb+".bsh"), filepath.Join(dir, verb+".bsh"), 0644)
-			args = append(args, "./"+verb)
-		}
-		if err := os.MkdirAll(filepath.Join(g.bin, "cache", "optional"), 0755); err != nil {
-			t.Fatal(err)
-		}
-		cmd = exec.CommandContext(g.ctx, provisionedBashy(t), args...)
-		cmd.Dir = filepath.Join(g.root, "optional")
-		cmd.Env = buildEnv
-		g.must(t, "build optional pack adapters", capture(cmd, nil))
-	}
+	// Pack steps call jq, mktemp, and sha256sum, which the stock bashy binary
+	// already links and runs directly (optional/ lives outside bashy in dhnt/optional).
 	for _, name := range []string{"fix-hub-storage", "fix-recipient-membership"} {
 		copyFile(t, g, filepath.Join(g.root, "examples", "circle-storage", name+".bsh"), filepath.Join(g.bin, name+".bsh"), 0644)
 	}

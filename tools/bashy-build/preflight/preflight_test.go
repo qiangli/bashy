@@ -138,7 +138,7 @@ image_c_compiler=none
 `, 0644)
 	writeFixture(t, filepath.Join(source, "go.mod"), "module example.org/bashy\n", 0644)
 	writeFixture(t, filepath.Join(source, "tools", "releaseeligibility", "go.mod"), "module example.org/releaseeligibility\n", 0644)
-	writeFixture(t, filepath.Join(source, "optional", "adapter", "go.mod"), "module example.org/adapter\n", 0644)
+	writeFixture(t, filepath.Join(source, "internal", "agentos", "adapterembed", "adapter", "go.mod"), "module example.org/adapter\n", 0644)
 	return config{
 		root: "../../..", source: source, lockPath: lockPath, mode: "gate", volume: "preloaded-cache",
 		bashy: bashy, offline: true, arch: "amd64", minKiB: 100,
@@ -220,7 +220,7 @@ func TestImageSmokeReportsFailureInEachStep(t *testing.T) {
 			t.Fatalf("expected read-only source and cache mounts: %q", argv[:len(argv)-1])
 		}
 		program := argv[len(argv)-1]
-		for _, want := range []string{"/work/tools/releaseeligibility", "/work/optional/adapter", `"$go" mod verify`, `"$go" list -mod=readonly -deps`, "test ! -e /opt/zig"} {
+		for _, want := range []string{"/work/tools/releaseeligibility", "/work/internal/agentos/adapterembed/adapter", `"$go" mod verify`, `"$go" list -mod=readonly -deps`, "test ! -e /opt/zig"} {
 			if !strings.Contains(program, want) {
 				t.Errorf("smoke did not visit %s", want)
 			}

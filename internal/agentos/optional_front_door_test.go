@@ -135,8 +135,8 @@ func TestOptionalFrontDoorAdaptersRootOverridesLinked(t *testing.T) {
 	os.Stderr = oldStderr
 	var buf bytes.Buffer
 	_, _ = buf.ReadFrom(r)
-	if code != 127 || !strings.Contains(buf.String(), adaptersRootEnv) {
-		t.Fatalf("code=%d stderr=%q; want 127 naming %s", code, buf.String(), adaptersRootEnv)
+	if code != 0 {
+		t.Fatalf("optional/seq absent under %s should fall back to linked copy; code=%d stderr=%q", adaptersRootEnv, code, buf.String())
 	}
 }
 

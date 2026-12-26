@@ -1692,6 +1692,11 @@ Go source also accepts --go-file, --go-test-file, --go-xtest-file,
 	// than falling through to the script-file open ("No such file or directory").
 	// Options, paths, and real script files still flow to normal bash handling,
 	// so the pure `bash` drop-in semantics are untouched.
+	if name, ok := missingLegacyOptionalScript(os.Args[1]); ok {
+		fmt.Fprintf(os.Stderr, "%s: %s: not found — %s runs as 'bashy %s'. Source: https://github.com/dhnt/optional (bashy git clone https://github.com/dhnt/optional)\n",
+			os.Args[0], os.Args[1], name, name)
+		dispatchExit(127)
+	}
 	if isMissingCommandToken(os.Args[1]) {
 		// A tool bashy SHIPS but nobody has registered here yet (an example
 		// app's register.sh, a DEFAULT_COMMANDS row): set it up from the
@@ -1703,6 +1708,37 @@ Go source also accepts --go-file, --go-test-file, --go-xtest-file,
 		fmt.Fprintf(os.Stderr, "%s: %s: command not found\n", os.Args[0], os.Args[1])
 		dispatchExit(127)
 	}
+}
+
+// missingLegacyOptionalScript matches a missing path of the form
+// [ANY/]optional/<name>/<name>.bsh where <name> is an optional verb, so old
+// script paths explain that the tool runs as `bashy <name>` and name its repo.
+func missingLegacyOptionalScript(arg string) (string, bool) {
+	if !strings.HasSuffix(arg, ".bsh") {
+		return "", false
+	}
+	if _, err := os.Stat(arg); err == nil {
+		return "", false
+	}
+	slash := filepath.ToSlash(arg)
+	idx := strings.Index(slash, "/optional/")
+	rest := ""
+	switch {
+	case strings.HasPrefix(slash, "optional/"):
+		rest = strings.TrimPrefix(slash, "optional/")
+	case idx >= 0:
+		rest = slash[idx+len("/optional/"):]
+	default:
+		return "", false
+	}
+	dir, file, ok := strings.Cut(rest, "/")
+	if !ok || strings.Contains(file, "/") || file != dir+".bsh" {
+		return "", false
+	}
+	if folder, _, ok := lookupAdaptedVerb(dir); !ok || folder != "optional" {
+		return "", false
+	}
+	return dir, true
 }
 
 // isMissingCommandToken reports whether a first CLI token should be reported as a

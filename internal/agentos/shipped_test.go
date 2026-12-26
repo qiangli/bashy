@@ -17,6 +17,7 @@ import (
 
 	"github.com/qiangli/bashy/internal/agentos/adapterembed"
 	"github.com/qiangli/bashy/internal/agentos/adapterembed/layout"
+	coretool "github.com/qiangli/coreutils/tool"
 	"github.com/qiangli/yoke/pkg/fleet"
 )
 
@@ -313,7 +314,11 @@ func TestShippedEveryNameResolvesOrIsRegistrable(t *testing.T) {
 				if !ok {
 					t.Fatalf("adapted verb %s is not in adaptedVerbs", name)
 				}
-				if _, err := fs.Stat(adapterembed.FS, folder+"/"+entry+"/"+entry+".bsh"); err != nil {
+				if folder == "optional" {
+					if coretool.Lookup(name) == nil && !hasLinkedOptionalExt(name) {
+						t.Fatalf("optional adapter %s/%s is neither linked in tool.Lookup nor hasLinkedOptionalExt", folder, entry)
+					}
+				} else if _, err := fs.Stat(adapterembed.FS, folder+"/"+entry+"/"+entry+".bsh"); err != nil {
 					t.Fatalf("adapter %s/%s has no embedded script: %v", folder, entry, err)
 				}
 				if _, ok := lookupShippedTool(name); ok {

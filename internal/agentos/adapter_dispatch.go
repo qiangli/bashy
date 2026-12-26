@@ -406,32 +406,42 @@ func runCommandAdapter(folder, entry, invokedAs string, args []string) (code int
 		}
 		return 0
 	}
-	if folder == "optional" && os.Getenv(adaptersRootEnv) == "" && (tool.Lookup(invokedAs) != nil || hasLinkedOptionalExt(invokedAs)) {
-		self := bashySelfPath()
-		cmd := exec.Command(self, append([]string{"--bashy-optional-tool", invokedAs}, args...)...)
-		cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
-		env := appendAdapterEnv(os.Environ(), invokedAs, false)
-		env = append(stripEnvKey(env, "BASHY_EXE"), "BASHY_EXE="+self, adapterSelfEnv+"="+self)
-		if stageParent != "" {
-			env = append(env, "BASHY_STAGE_TRACEPARENT="+stageParent)
+	if folder == "optional" && (tool.Lookup(invokedAs) != nil || hasLinkedOptionalExt(invokedAs)) {
+		// When BASHY_ADAPTERS_ROOT is set, an optional/NAME script there still
+		// wins; if it is absent, fall back to the linked copy. yoke, toolchain,
+		// and bundled keep the strict BASHY_ADAPTERS_ROOT rule below.
+		if os.Getenv(adaptersRootEnv) == "" || resolveAdapterScript(folder, entry) == "" {
+			self := bashySelfPath()
+			cmd := exec.Command(self, append([]string{"--bashy-optional-tool", invokedAs}, args...)...)
+			cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+			env := appendAdapterEnv(os.Environ(), invokedAs, false)
+			env = append(stripEnvKey(env, "BASHY_EXE"), "BASHY_EXE="+self, adapterSelfEnv+"="+self)
+			if stageParent != "" {
+				env = append(env, "BASHY_STAGE_TRACEPARENT="+stageParent)
+			}
+			cmd.Env = delegate.env(env)
+			if err := cmd.Run(); err != nil {
+				return childErrorStatus(err)
+			}
+			return 0
 		}
-		cmd.Env = delegate.env(env)
-		if err := cmd.Run(); err != nil {
-			return childErrorStatus(err)
-		}
-		return 0
 	}
 	scriptPath := resolveAdapterScript(folder, entry)
 	if scriptPath == "" {
 		if root := strings.TrimSpace(os.Getenv(adaptersRootEnv)); root != "" {
 			// An explicit adapter root is authoritative: nothing else is
 			// searched, not even the adapters built into this binary.
+			if folder == "optional" {
+				fmt.Fprintf(os.Stderr, "bashy %s: optional/%s/%s.bsh not found under %s=%s (source: https://github.com/dhnt/optional). Clone it with: bashy git clone https://github.com/dhnt/optional — or unset %s to use the copy built into bashy.\n",
+					invokedAs, entry, entry, adaptersRootEnv, root, adaptersRootEnv)
+				return 127
+			}
 			fmt.Fprintf(os.Stderr, "bashy %s: adapter %s/%s/%s.bsh not found under %s=%s, the only place searched while %s is set. Add the adapter there, or unset %s to use the one built into bashy, then run the command again.\n",
 				invokedAs, folder, entry, entry, adaptersRootEnv, root, adaptersRootEnv, adaptersRootEnv)
 			return 127
 		}
 		if folder == "optional" {
-			fmt.Fprintf(os.Stderr, "bashy %s: optional/%s/%s.bsh is not present locally (moved to https://github.com/dhnt/optional). Fetch it with: git submodule update --init optional (or run 'bashy src fetch bashy')\n",
+			fmt.Fprintf(os.Stderr, "bashy %s: optional/%s/%s.bsh is not present locally (source: https://github.com/dhnt/optional). Clone it with: bashy git clone https://github.com/dhnt/optional\n",
 				invokedAs, entry, entry)
 			return 127
 		}

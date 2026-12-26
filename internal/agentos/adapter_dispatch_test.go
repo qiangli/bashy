@@ -522,9 +522,9 @@ func TestResolveAndRunEmbeddedAdapterEmptyHomeAndCwd(t *testing.T) {
 		// Resolve across all 5 embedded folders and confirm content-addressed caching.
 		for _, tc := range [][2]string{
 			{"yoke", "dag"},
-			{"optional", "jq"},
+			{"yoke", "podman"},
 			{"toolchain", "cmake"},
-			{"optional", "gh"},
+			{"yoke", "otel"},
 			{"examples", "today"},
 			{"examples", "desk/notepad"},
 		} {
@@ -710,8 +710,8 @@ func TestResolveAdapterScriptPrecedence(t *testing.T) {
 		t.Fatalf("step 2 run: code=%d stderr=%q stdout=%q", code, errStr, out)
 	}
 	// Other verbs absent from diskRoot still fall back to embedded.
-	if got := resolveAdapterScript("optional", "jq"); !strings.Contains(filepath.ToSlash(got), "/embedded-adapters/") {
-		t.Fatalf("step 2 fallback for optional/jq: got %q, want embedded-adapters path", got)
+	if got := resolveAdapterScript("yoke", "podman"); !strings.Contains(filepath.ToSlash(got), "/embedded-adapters/") {
+		t.Fatalf("step 2 fallback for yoke/podman: got %q, want embedded-adapters path", got)
 	}
 
 	// 3. A clean legacy checkout migrates before taking precedence.
