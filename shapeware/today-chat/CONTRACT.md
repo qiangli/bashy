@@ -167,6 +167,40 @@ passing test in the pinned module and fails on a missing or skipped one. Tests
 marked browser run a headless browser against a sandbox console with a hostile
 feed page. Stand-ins only: no live seat, no real account.
 
+## Managing team members from a paired phone
+
+This replaces the read-only Team rule in 1f99e10081de for newly issued
+browser codes. Today selects Team by default. Settings leaves it unticked.
+Before scanning, show “This phone can read, write to, add, start and stop
+your agents.” Show the same line for explicit Team access on the command
+line. Scanning the code grants access without a second prompt.
+
+New Team codes carry both `team` and `team:write`. Only a live browser
+device with those exact grants on the managed home network can POST to
+`/api/team/add`, `/api/team/stop` and `/api/team/remove`. Starting through
+`POST /api/today/chat/session` also needs `today`. Require the current
+network, same Origin, JSON, the owner's inventory and input checks.
+Recheck the live grant immediately before each action. Refuse peer devices,
+the hosted relay and forwarded requests. Keep the original permissions
+when renaming or renewing a pass. Old passes can read Team and need a new
+code to manage members.
+
+Team supplies member choices via `GET /api/team`. Today and Team together
+can read `GET /api/today/chat/projects` for open sprint ids, numbers and
+titles. Resolve the folder from the open sprint on the computer. No folder
+or project list travels to a phone. Refuse unattended work, phone and app
+pass management, assistant assignment, approvals, shaping and terminals.
+Explain on the phone which actions stay on the computer.
+
+Claim a request id of 1 to 128 ASCII letters, digits, dots, underscores,
+colons or hyphens per device before starting. Concurrent repeats wait for
+the same outcome. Bound the cache and allow retries after failure. Limit
+all phones together to five successful starts in a rolling ten minutes.
+Reserve capacity while starting. Failures and duplicates consume no extra
+capacity. The counter resets when the page server restarts. Record action,
+time, phone name and outcome without message content. Report audit failures
+in the server log without private details.
+
 ## Assertions
 
 ### A-01
@@ -244,7 +278,7 @@ exit: 0
 ### A-10
 `bashy today --json` and the hosted copy contain no chat text.
 ```console
-$ session gotest ./examples/today TestRecordCarriesNoChat
+$ session gotest ./bundled/today TestRecordCarriesNoChat
 PASS TestRecordCarriesNoChat
 ```
 exit: 0
@@ -852,7 +886,7 @@ PASS TestTodayPhonePanel
 exit: 0
 
 ### A-85
-An explicit Today grant lands at the clean Today address after one redemption. It admits feed and chat. Neither a default nor a read-only grant gains writes. A phone cannot assign, launch, opt into unattended work, mint, shape, approve or manage the console.
+An explicit Today grant lands at the clean Today address after one redemption. It admits feed and chat. Neither a default nor a read-only grant gains writes. With Today alone a phone cannot assign, launch, opt into unattended work, mint, shape, approve or manage the console.
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayPhonePass
 PASS TestTodayPhonePass
@@ -1004,7 +1038,7 @@ PASS TestTeamPhoneChoices
 exit: 0
 
 ### A-104
-A newly paired phone given Team reads members, tool, work state and limits. Deny add, stop, remove and shaping. Show the read-only notice and no management buttons. Preserve the owner's controls.
+A phone with the original read-only Team pass reads members, tool, work state and limits. Deny add, stop, remove and shaping. Show the read-only notice and no management buttons. Preserve the owner's controls.
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/webconsole TestTeamPhoneRead
 PASS TestTeamPhoneRead
@@ -1184,6 +1218,118 @@ Show a live update in the selected conversation, mark another agent unread, clea
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayLiveFollowUp
 PASS TestTodayLiveFollowUp
+```
+exit: 0
+
+### A-127
+Fresh Team codes include both grants, with a clear consent line. Settings and CLI keep existing defaults.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestPhoneTeamWriteNewCodeCarriesBoth
+PASS TestPhoneTeamWriteNewCodeCarriesBoth
+```
+exit: 0
+
+### A-128
+Reject a write grant without Team. Preserve the exact grants of a renamed or renewed device.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestPhoneTeamWriteScopeWithoutTeamInvalid
+PASS TestPhoneTeamWriteScopeWithoutTeamInvalid
+```
+exit: 0
+
+### A-129
+An old Team pass reads the roster and cannot add, start, stop or remove.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestPhoneTeamWriteGrantOldPassDenied
+PASS TestPhoneTeamWriteGrantOldPassDenied
+```
+exit: 0
+
+### A-130
+Refuse managed writes through a cloud relay even with a live write grant. Reject other listeners and forwarded requests.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestPhoneTeamWriteRequiresManagedListenerAndRefusesCloudRelay
+PASS TestPhoneTeamWriteRequiresManagedListenerAndRefusesCloudRelay
+```
+exit: 0
+
+### A-131
+Only the four exact POST routes admit these privileges. Refuse the excluded owner actions, including a terminal upgrade.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestPhoneTeamWriteExcludedActionsRefused
+PASS TestPhoneTeamWriteExcludedActionsRefused
+```
+exit: 0
+
+### A-132
+A phone uses the same JSON, Origin, inventory and body checks as the computer.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestPhoneTeamWriteNoOrigin
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestPhoneTeamWriteBodyAndOriginChecks
+PASS TestPhoneTeamWriteBodyAndOriginChecks
+```
+exit: 0
+
+### A-133
+Require both Today and writable Team. Reject a folder, unattended mode, missing or invalid request id and closed sprint.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestPhoneStartRestrictions
+PASS TestPhoneStartRestrictions
+```
+exit: 0
+
+### A-134
+Only sprint number, title and id reach the phone. Withhold paths, private tasks and project choices.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestPhoneStartChoicesStrippedOfFolders
+PASS TestPhoneStartChoicesStrippedOfFolders
+```
+exit: 0
+
+### A-135
+Removal after admission blocks the action. Audit with phone name and no message content. Report an unavailable audit log.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestPhoneTeamAuditEarlyRefusals
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestPhoneAuditDiskFailure
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestPhoneTeamWriteAuditAndRevokedBetweenGateAndAction
+PASS TestPhoneTeamWriteAuditAndRevokedBetweenGateAndAction
+```
+exit: 0
+
+### A-136
+
+After authorization, a phone start survives disconnection with its own deadline. Recheck the grant on readiness and release just that lease on revocation or when the owner turns off phone access. Temporary network loss preserves the grant. A phone startup failure gives plain guidance for the computer.
+Concurrent duplicate starts share one result. Concurrent different starts across devices respect the global limit. Failed attempts can retry.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestPhoneStartConnection
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestPhoneStartConcurrentCapacity
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestPhoneStartBoundedFlights
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestPhoneStartTrackerConcurrentAndGlobalLimit
+PASS TestPhoneStartTrackerConcurrentAndGlobalLimit
+```
+exit: 0
+
+### A-137
+Use a new pass to add, start on an open sprint, stop and remove. Each action fails without Team and after revocation.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestPhoneTeamLifecycle
+PASS TestPhoneTeamLifecycle
+```
+exit: 0
+
+### A-138
+New codes show the permission line above the code in both panels. CLI Team selection carries the same notice.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestPhoneTeamConsent
+PASS TestPhoneTeamConsent
+```
+exit: 0
+
+### A-139
+At 390 by 844 add a member, choose an agent and sprint, start, confirm stop by member and sprint when present, and remove. Show local-only controls as a notice and tell old phones how to get access.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestPhoneTeamBrowser
+PASS TestPhoneTeamBrowser
 ```
 exit: 0
 
