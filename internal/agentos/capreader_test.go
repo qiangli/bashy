@@ -38,6 +38,8 @@ func TestCapJudgesTheFileANameStarts(t *testing.T) {
 		{"system program that can write", "nohup /usr/bin/base64 -d -o n f", true},
 		{"system program that runs its settings", "LESSOPEN='|touch n #%s' nohup more f", true},
 		{"system reader", "nohup /bin/cat f", false},
+		{"no PATH", "unset PATH; nohup cat f", true},
+		{"empty PATH", "export PATH=; nohup cat f", true},
 		{"served by the shell", "PATH=$PWD:$PATH; cat f", false},
 		{"a folder without that name", "PATH=$PWD/none:$PATH; nohup cat f", false},
 	} {
@@ -141,7 +143,7 @@ func TestGatewayReadsAForeignShellScript(t *testing.T) {
 		"eval \"rm f\"", "trap \"rm f\" EXIT", ". ./s", "sort \"-o\" n f", "sort \\-o n f", "sort {-o,n} f", "x=-o; sort $x n f", "x='5 rm'; timeout $x cat f",
 		"alias ls=rm\nls f", "shopt -s expand_aliases\nalias ls=rm\nls f", "PATH=.; ls", "PATH=. ls", "export PATH=.; ls", "for PATH in .; do ls; done", "read PATH", ": ${PATH:=.}; ls",
 		"printf -v PATH .; ls", "hash -p ./ls ls; ls", "history -w n", "touch n\n(", "echo $((x))", "x='a[$(rm f)]'; ((x))", "test -v 'a[$(rm f)]'", "x='$(rm f)'; echo ${x@P}",
-		"ls() { ./ls; }; ls", "cat f > >(cat > n)", "BASH_ENV=./s bash -c true", "exec -c bashy -c 'echo x > n'", "exec -a sh bashy -c 'cat f'", "file -C -m f", "sort --comp=./s f", "echo \"\\$(rm f)\"; more f", "$x f", "command eval 'echo x > n'",
+		"ls() { ./ls; }; ls", "cat f > >(cat > n)", "BASH_ENV=./s bash -c true", "exec -c bashy -c 'echo x > n'", "exec -a sh bashy -c 'cat f'", "file -C -m f", "HISTFILE=f; HISTFILESIZE=0", "BASH_XTRACEFD=1", "sort --comp=./s f", "echo \"\\$(rm f)\"; more f", "$x f", "command eval 'echo x > n'",
 	} {
 		if got := GatewayCommandEffects([]string{"/bin/sh", "-c", script}); read(got) {
 			t.Errorf("%q = %v, want it refused under read", script, got)
@@ -165,6 +167,20 @@ func TestGatewayReadsWhatALauncherStarts(t *testing.T) {
 		{[]string{"env", "-uFOO", "rm", "f"}, false},
 		{[]string{"xargs", "cat"}, true},
 		{[]string{"xargs", "-0n", "1", "cat"}, true},
+		{[]string{"env", "-i", "-S", "rm f", "cat", "f"}, false},
+		{[]string{"env", "-u", "FOO", "--split-string=rm f", "cat", "f"}, false},
+		{[]string{"env", "-S", "cat f"}, true},
+		{[]string{"env", "-S", "sort \"-on\" f"}, false},
+		{[]string{"env", "-S", "uniq f\\_n"}, false},
+		{[]string{"env", "-S", "sort ${X} f"}, false},
+		{[]string{"env", "PATH=", "cat", "f"}, false},
+		{[]string{"env", "HISTFILE=n", "bashy", "-i"}, false},
+		{[]string{"env", "OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:9", "bashy", "-c", "cat f"}, false},
+		{[]string{"xargs", "-I", "echo", "env", "echo", "f"}, false},
+		{[]string{"xargs", "-I", "cat", "cat", "f"}, false},
+		{[]string{"xargs", "-I{}", "cat", "{}"}, true},
+		{[]string{"env", "sort", "--reverse", "f"}, true},
+		{[]string{"env", "sort", "--output=n", "f"}, false},
 		{[]string{"xargs", "-e", "rm", "echo", "f"}, false},
 		{[]string{"xargs", "-J", "echo", "rm", "f"}, false},
 		{[]string{"xargs", "--eof", "rm", "echo", "f"}, false},
@@ -194,6 +210,19 @@ func TestGatewayReadsWhatALauncherStarts(t *testing.T) {
 		got := GatewayCommandEffects(tc.argv)
 		if allowed := got != nil && !slices.Contains(got, "") && limit.Exceeded(got) == nil; allowed != tc.allowed {
 			t.Errorf("%q = %v, allowed %v, want %v", tc.argv, got, allowed, tc.allowed)
+		}
+	}
+}
+
+// The shell remembers a program's path after its first call; the second call
+// is judged the same.
+func TestCapSecondCallOfAChildShell(t *testing.T) {
+	for _, tc := range []struct {
+		as    string
+		other bool
+	}{{"", false}, {"bashy", false}, {"/usr/local/bin/bashy", false}, {"sh", true}, {"-bash", true}} {
+		if got := namedOther(tc.as); got != tc.other {
+			t.Errorf("namedOther(%q) = %v", tc.as, got)
 		}
 	}
 }

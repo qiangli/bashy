@@ -31,6 +31,7 @@ type effectReader struct {
 	env      func() []string // what a child gets; nil: this process's own
 	uncapped bool            // the child would not carry the gateway cap, or not as bashy
 	appended bool            // more arguments follow that cannot be seen (xargs)
+	noPath   bool            // an env call takes PATH away: the system decides where to look
 	tainted  bool            // an env call sets what a shell reads before its script
 	shell    expand.Environ  // the script's variables, exported or not
 }
@@ -42,19 +43,26 @@ func readerFor(ctx context.Context) (r effectReader) {
 		}
 	}()
 	hc := interp.HandlerCtx(ctx)
-	return effectReader{dir: hc.Dir, shell: hc.Env, env: sync.OnceValue(hc.ChildEnv), uncapped: hc.ExecClearEnv || hc.ExecAs != ""}
+	return effectReader{dir: hc.Dir, shell: hc.Env, env: sync.OnceValue(hc.ChildEnv), uncapped: hc.ExecClearEnv || namedOther(hc.ExecAs)}
+}
+
+// namedOther reports whether `exec -a` gives a bashy another name, under which
+// it is a plain shell. The shell also sets it to the name typed, for a program
+// whose path it remembers.
+func namedOther(as string) bool {
+	return as != "" && !strings.HasPrefix(baseName(as), "bashy")
 }
 
 // loaderNames change what any program does before its own code runs, and
 // shellNames what a shell does before its script.
 var (
-	loaderNames = []string{"LD_*", "DYLD_*"}
-	shellNames  = []string{"BASH_FUNC_*", "BASH_ENV", "ENV", "SHELLOPTS", "BASHOPTS", "PS4", "HOME", EnvGatewayCap, "BASHY_*", "XDG_*", "VSC_PROFILE"}
+	loaderNames = []string{"LD_*", "DYLD_*", "GCONV_PATH", "LOCPATH", "Malloc*"}
+	shellNames  = []string{"BASH_*", "ENV", "HIST*", "OTEL_*", "PROMPT_COMMAND", "POSIXLY_CORRECT", "SHELLOPTS", "BASHOPTS", "PS4", "HOME", EnvGatewayCap, "BASHY_*", "XDG_*", "VSC_PROFILE"}
 )
 
 // harmlessNames are the BASHY_ names a script may set for a child bashy: they
 // name no file and switch off no check.
-var harmlessNames = []string{"BASHY_HINTS", "BASHY_AGENT", "BASHY_AGENTIC"}
+var harmlessNames = []string{"BASHY_HINTS", "BASHY_AGENT", "BASHY_AGENTIC", "BASHY_SPRINT"}
 
 func nameIn(name string, list []string) bool {
 	return !slices.Contains(harmlessNames, name) && slices.ContainsFunc(list, func(p string) bool {
@@ -131,11 +139,21 @@ func (r effectReader) startsAnother(name string) bool {
 	if strings.ContainsAny(name, `/\`) {
 		return false
 	}
-	env := []string(nil)
-	if r.env != nil {
-		env = r.env()
+	if r.env == nil {
+		return false
+	}
+	env := r.env()
+	exported := slices.ContainsFunc(env, func(kv string) bool {
+		k, v, _ := strings.Cut(kv, "=")
+		return strings.EqualFold(k, "PATH") && v != ""
+	})
+	if r.noPath || !exported {
+		return true // without a PATH a program may be looked for in the current directory
 	}
 	for _, path := range r.paths() {
+		if path == "" {
+			return true
+		}
 		for _, dir := range pathconv.SplitPathList(path, runtime.GOOS == "windows") {
 			if !pathconv.IsAbs(dir) {
 				return true // depends on the directory the program is started in
@@ -161,7 +179,7 @@ func systemReads(argv []string) bool {
 		"uname", "arch", "nproc", "id", "groups", "whoami", "logname", "tty", "printenv", "ps":
 		return true
 	case "sort": // --compress-program and --output, also shortened
-		return !slices.ContainsFunc(argv[1:], func(a string) bool { return strings.HasPrefix(a, "--") && a != "--" })
+		return !slices.ContainsFunc(argv[1:], func(a string) bool { return strings.HasPrefix(a, "--o") || strings.HasPrefix(a, "--co") })
 	case "date": // a plain operand sets the clock
 		return !slices.ContainsFunc(argv[1:], func(a string) bool { return a != "-u" && !strings.HasPrefix(a, "+") })
 	case "hostname":
@@ -250,11 +268,16 @@ func (r effectReader) bashyEffects(argv []string, depth int) []string {
 func (r effectReader) envEffects(argv []string, depth int) []string {
 	// `env -S "rm X" Y` carries a command inside one split-string word.
 	if len(argv) > 1 {
-		if text, ok := strings.CutPrefix(argv[1], "--split-string="); ok {
-			return r.effects(append(strings.Fields(text), argv[2:]...), depth+1, true)
-		}
+		text, split := strings.CutPrefix(argv[1], "--split-string=")
+		more := argv[2:]
 		if (argv[1] == "-S" || argv[1] == "--split-string") && len(argv) > 2 {
-			return r.effects(append(strings.Fields(argv[2]), argv[3:]...), depth+1, true)
+			text, split, more = argv[2], true, argv[3:]
+		}
+		if split {
+			if strings.ContainsAny(text, "\"'\\$#") {
+				return nil // env has its own quoting and variables there
+			}
+			return r.effects(append(strings.Fields(text), more...), depth+1, true)
 		}
 	}
 	rest, ok := envOperand(argv[1:])
@@ -272,10 +295,14 @@ func (r effectReader) envEffects(argv []string, depth int) []string {
 			a == "--unset="+EnvGatewayCap,
 			a == "-a" || strings.HasPrefix(a, "--argv0"): // a bashy named sh is a plain shell
 			r.uncapped = true
+			r.noPath = r.noPath || strings.HasPrefix(a, "-i") || a == "-" || a == "--ignore-environment"
+		case (a == "-u" || a == "--unset") && strings.EqualFold(argv[i+2], "PATH"), strings.EqualFold(a, "--unset=PATH"):
+			r.noPath = true
 		case assigned && strings.EqualFold(name, "PATH"):
-			if foreignPath(value) {
+			if value == "" || foreignPath(value) {
 				return nil
 			}
+			r.noPath = false
 		case assigned && (nameIn(name, loaderNames) || name == EnvGatewayCap):
 			return nil
 		case assigned && nameIn(name, shellNames):

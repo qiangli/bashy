@@ -263,17 +263,13 @@ func gatewayCapMiddleware(envCap *GatewayCap) func(interp.ExecHandlerFunc) inter
 // reading the gateway middleware enforces, so the ledger and the gate
 // never disagree about what a dispatched argv would do (a nested
 // `bashy -c 'echo …'` is its script, not an unknown command). ok is false
-// when no gateway cap is set or the command is unclassified, leaving the
-// audit's own atlas/vouch reading in charge.
+// when no gateway cap is set, leaving the audit's own atlas/vouch reading in
+// charge.
 func gatewayAuditEffects(ctx context.Context, args []string) (effects []string, ok bool) {
 	if _, present, err := GatewayCapFromEnv(nil); err != nil || !present {
 		return nil, false
 	}
-	eff := readerFor(ctx).effects(args, 0, false)
-	if eff == nil {
-		return nil, false
-	}
-	return eff, true
+	return readerFor(ctx).effects(args, 0, false), true
 }
 
 func gatewayEffectiveCap(ctx context.Context, envCap *GatewayCap) (GatewayCap, bool) {
@@ -349,11 +345,9 @@ func (r effectReader) effects(argv []string, depth int, started bool) []string {
 			return declaredEffects("echo")
 		}
 		r.appended = true
-		if xargsReplaces(argv[1:len(argv)-len(rest)]) && slices.ContainsFunc(rest, func(a string) bool {
-			n := normalizeCommandName(baseName(a))
-			return n == "sh" || n == "bash" || strings.HasPrefix(n, "bashy")
-		}) {
-			return nil // the input becomes part of a script
+		if text, replaces := xargsReplaces(argv[1 : len(argv)-len(rest)]); replaces && (text != "{}" && text != "%" ||
+			argumentsDecide(normalizeCommandName(baseName(rest[0]))) || strings.HasPrefix(baseName(rest[0]), "bashy")) {
+			return nil // the input can become the command, or part of a script
 		}
 		return r.effects(rest, depth+1, true)
 	case "timeout":
@@ -583,9 +577,9 @@ func envOperand(args []string) (rest []string, ok bool) {
 			return args[i:], true
 		case a == "-i" || a == "--ignore-environment" || a == "-" || a == "-0" || a == "--null":
 			i++
-		case a == "-u" || a == "--unset" || a == "-C" || a == "--chdir" || a == "-S" || a == "--split-string" || a == "--argv0" || a == "-a":
+		case a == "-u" || a == "--unset" || a == "-C" || a == "--chdir" || a == "--argv0" || a == "-a":
 			i += 2
-		case strings.HasPrefix(a, "--unset=") || strings.HasPrefix(a, "--chdir=") || strings.HasPrefix(a, "--split-string=") || strings.HasPrefix(a, "--argv0="):
+		case strings.HasPrefix(a, "--unset=") || strings.HasPrefix(a, "--chdir=") || strings.HasPrefix(a, "--argv0="):
 			i++
 		case strings.HasPrefix(a, "-") && a != "-":
 			return nil, false // an option shape envOperand does not model
@@ -646,12 +640,20 @@ func xargsOperand(args []string) (rest []string, ok bool) {
 	return nil, true
 }
 
-// xargsReplaces reports whether options make xargs put its input inside the
-// command's words instead of after them.
-func xargsReplaces(options []string) bool {
-	return slices.ContainsFunc(options, func(a string) bool {
-		return strings.HasPrefix(a, "--replace") || len(a) > 1 && a[0] == '-' && a[1] != '-' && strings.Contains(a, "I")
-	})
+// xargsReplaces returns the text that -I makes xargs replace with its input,
+// anywhere in the command.
+func xargsReplaces(options []string) (text string, replaces bool) {
+	for i, a := range options {
+		if len(a) < 2 || a[0] != '-' || a[1] == '-' {
+			continue
+		}
+		if j := strings.IndexByte(a, 'I'); j > 0 {
+			if text, replaces = a[j+1:], true; text == "" && i+1 < len(options) {
+				text = options[i+1]
+			}
+		}
+	}
+	return text, replaces
 }
 
 // timeoutOperand skips timeout's options and its one duration operand.
