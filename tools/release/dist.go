@@ -582,6 +582,7 @@ type Dist struct {
 	started     time.Time
 	deadline    time.Time
 	guard       sync.Mutex
+	nativeBin   string
 	timings     []any
 	platforms   Object
 	lock        map[string]string
@@ -1011,9 +1012,9 @@ func (d *Dist) Target(target string) error {
 		return err
 	}
 	if target == runtime.GOOS+"/"+runtime.GOARCH {
-		if _, err := checkStartup(bashyBin, []string{"-c", ":"}, startupLimitDelta, startupSampleRuns, startupMaxRounds); err != nil {
-			return err
-		}
+		d.guard.Lock()
+		d.nativeBin = bashyBin
+		d.guard.Unlock()
 	}
 	hostEnv := env.with()
 	delete(hostEnv, "GOOS")
@@ -1106,6 +1107,11 @@ func (d *Dist) Build() error {
 	}
 	close(queue)
 	wg.Wait()
+	if first == nil && d.nativeBin != "" {
+		if _, err := checkStartup(d.nativeBin, []string{"-c", ":"}, startupLimitDelta, startupSampleRuns, startupMaxRounds); err != nil {
+			return err
+		}
+	}
 	return first
 }
 

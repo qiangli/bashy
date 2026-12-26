@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -20,6 +21,27 @@ func TestCheckSizeLimits(t *testing.T) {
 	}
 	if err := checkSize("plan9/mips", 10); err == nil {
 		t.Fatal("expected error for unknown release target")
+	}
+}
+
+func TestEveryReleasePlatformHasSizeLimit(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("..", "..", "release", "platforms.json"))
+	if err != nil {
+		t.Fatalf("read release/platforms.json: %v", err)
+	}
+	var cfg struct {
+		Platforms []string `json:"platforms"`
+	}
+	if err := json.Unmarshal(data, &cfg); err != nil {
+		t.Fatalf("parse release/platforms.json: %v", err)
+	}
+	if len(cfg.Platforms) == 0 {
+		t.Fatal("release/platforms.json has no platforms")
+	}
+	for _, plat := range cfg.Platforms {
+		if limit, ok := releaseSizeLimits[plat]; !ok || limit <= 0 {
+			t.Errorf("release/platforms.json platform %q missing positive limit in releaseSizeLimits", plat)
+		}
 	}
 }
 

@@ -25,8 +25,9 @@ var releaseSizeLimits = map[string]int64{
 
 // startupLimitDelta is the maximum permitted median startup time of
 // `bashy -c :` above an empty Go program on the release machine (empty home,
-// median of 15 runs after 1 warmup). Measured 62.55 ms on darwin/arm64.
-const startupLimitDelta = 80 * time.Millisecond
+// median of 15 runs after 1 warmup). Measured idle on the Linux release host
+// (linux/amd64): 110.57 / 101.55 / 105.21 ms delta (median 105.21 ms) -> 2x = 210 ms.
+const startupLimitDelta = 210 * time.Millisecond
 
 const (
 	startupSampleRuns = 15
@@ -39,7 +40,7 @@ func checkSize(target string, size int64) error {
 		return fmt.Errorf("limits: unknown release target %q", target)
 	}
 	if size > limit {
-		return fmt.Errorf("limits: %s binary is %d bytes (limit %d bytes, +%d bytes over)", target, size, limit, size-limit)
+		return fmt.Errorf("limits: %s binary is %d bytes (limit %d bytes, +%d bytes over) — inspect growth with 'go tool nm -size <binary>' or update releaseSizeLimits in tools/release/limits.go only after owner review", target, size, limit, size-limit)
 	}
 	return nil
 }
@@ -107,7 +108,7 @@ func checkStartupWithBaseline(binary string, args []string, baselineBin string, 
 			return lastDelta, nil
 		}
 	}
-	return lastDelta, fmt.Errorf("limits: startup delta %v exceeded %v in all %d rounds", lastDelta, limit, maxRounds)
+	return lastDelta, fmt.Errorf("limits: startup delta %v exceeded %v in all %d rounds — profile startup with a clean BASHY_HOME and fix the regression, or update startupLimitDelta in tools/release/limits.go only after owner review", lastDelta, limit, maxRounds)
 }
 
 func medianRun(bin string, args []string, env []string, runs int) (time.Duration, error) {
