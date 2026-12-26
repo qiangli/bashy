@@ -1049,3 +1049,19 @@ $ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayTwoCardSuccessi
 PASS TestTodayTwoCardSuccession
 ```
 exit: 0
+
+### A-121
+A dispatch harness and its own instance claim prove the runner's launch in either order. The two processes have different starts.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/bus TestProveCallerDispatch
+PASS TestProveCallerDispatch
+```
+exit: 0
+
+### A-122
+A headless weave worker that claims its mail still proves the live weave launch and runner start.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/weave TestWeaveDispatchProof
+PASS TestWeaveDispatchProof
+```
+exit: 0
