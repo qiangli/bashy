@@ -37,7 +37,8 @@ func TestMain(m *testing.M) {
 func TestTodaySessionAdapters(t *testing.T) {
 	root, cache := front(t)
 	home := os.Getenv("HOME")
-	t.Setenv("BASHY_HOME", home)
+	t.Setenv("BASHY_HOME", filepath.Join(home, ".bashy"))
+	t.Setenv("TMPDIR", filepath.Join(home, "tmp"))
 	t.Setenv("BASHY_FLEET_DIR", filepath.Join(home, "fleet"))
 	project := filepath.Join(home, "src", "demo")
 	check := func(err error) {
@@ -46,7 +47,7 @@ func TestTodaySessionAdapters(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for _, dir := range []string{"src/demo/.git", "src/demo/docs/sprint", "fleet/pool"} {
+	for _, dir := range []string{"tmp", "src/demo/.git", "src/demo/docs/sprint", ".bashy/fleet/pool"} {
 		check(os.MkdirAll(filepath.Join(home, dir), 0700))
 	}
 	t.Chdir(project)
@@ -63,7 +64,7 @@ while read -r line; do echo "$line"; done
 	check(cat.SaveTool(fleet.Tool{Name: "poolfake", Kind: fleet.ToolKindCLI, CLI: fleet.ToolCLI{Launch: fleet.ToolLaunch{Exec: "poolfake {model} {prompt}", SteerExec: "poolfake {model}"}}}))
 	check(cat.SaveModel(fleet.Model{Name: "fakemodel", Kind: fleet.ModelKindLocal, Provider: "fake", Band: 4}))
 	check(cat.SaveAgent(fleet.Agent{Name: "fixture", Tool: "poolfake", Model: "fakemodel"}))
-	check(os.WriteFile(filepath.Join(home, "fleet/pool/settings.json"), []byte(`{"bindings":["fixture"],"vendors":{"poolfake":{"min":0,"max":1}}}`), 0600))
+	check(os.WriteFile(filepath.Join(home, ".bashy/fleet/pool/settings.json"), []byte(`{"bindings":["fixture"],"vendors":{"poolfake":{"min":0,"max":1}}}`), 0600))
 	pool, err := resources.OpenAgentPool(t.Context())
 	check(err)
 	user, err := hostauth.CurrentUser()
