@@ -1201,7 +1201,7 @@ PASS TestTodayTerminalLocalOnly
 exit: 0
 
 ### A-142
-Browser. Replay and follow split primary and secondary device queries, cursor reports, keyboard flags and palette and foreground or background colour queries while holding the keyboard. The browser contributes zero key bytes even on repeated replay. A real keystroke immediately afterward arrives once. A raw socket sending keys while watching reaches no writer. Also check XTVERSION, DECRQM, DECRQSS, XTGETTCAP, focus reports and a composed input arriving exactly once.
+Browser. Replay and follow split primary and secondary device queries, cursor reports, keyboard flags and palette and foreground or background colour queries while holding the keyboard. The browser contributes zero key bytes even on repeated replay. Immediately afterward, browser key events for a printable x and an accented é each arrive once, even when input events accompany the key. A raw socket sending keys while watching reaches no writer. Also check XTVERSION, DECRQM, DECRQSS, XTGETTCAP, focus reports and a composed input arriving exactly once.
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayTerminalQueries
 PASS TestTodayTerminalQueries
