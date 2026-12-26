@@ -21,9 +21,10 @@ for cand in "${CHROME_BIN:-}" "$(command -v google-chrome 2>/dev/null || true)" 
     fi
 done
 
+failure_log=
 run_bashy() {
     env -i PATH="$bin:$gobin${chromedir:+:$chromedir}:$PATH" HOME="$scratch" TMPDIR="$scratch" \
-        GOFLAGS="-tags=verifydom" \
+        GOFLAGS="-tags=verifydom" LAUNCHER_FAILURE_LOG="$failure_log" \
         BASHY_ADAPTERS_ROOT="$(cat "$bin/impl")" USER=tester LOGNAME=tester BASHY_HINTS=off \
         GOMODCACHE="$(go env GOMODCACHE)" GOCACHE="$(go env GOCACHE)" \
         GOTOOLCHAIN=local \
@@ -32,7 +33,15 @@ run_bashy() {
 
 case "$mode" in
     test)
-        run_bashy conform run "$contract" --timeout 3m --path "$bin" --dir "$scratch" --fresh-home
+        # Conform abbreviates failed assertions. Replay the complete
+        # launcher diagnostics before the scratch directory is removed.
+        failure_log=$scratch/gotest.log
+        result=0
+        run_bashy conform run "$contract" --timeout 3m --path "$bin" --dir "$scratch" --fresh-home || result=$?
+        if [ -s "$failure_log" ]; then
+            cat "$failure_log" >&2
+        fi
+        exit "$result"
         ;;
     cert)
         reference="\"$bin/session\""

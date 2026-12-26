@@ -54,7 +54,7 @@ Writing needs its own scope. A paired phone has neither chat reading nor chat
 writing by default; the person grants each by name. Reading never implies
 writing. A request that arrived through the hosted relay is refused.
 
-A chat message is mail from the person to the assistant seat. It is never
+A chat message is mail from the person to the selected seat. It is never
 typed as a command, never raises the assistant's authority, and never answers
 an approval. The chat is absent from `dhnt.today/v1` and from any hosted copy.
 
@@ -65,6 +65,95 @@ on a click and shows its address.
 
 The history belongs to the seat, so it survives a change of tool or model.
 Each message runs the assistant once; nothing keeps running after the answer.
+
+## The agent's terminal
+
+The signed-in owner at this computer may open Terminal beside a running
+agent and switch between Chat and Terminal in the same pane. The divider and
+the controls that hide or restore a pane still work. Opening, switching,
+reloading, resizing the page and closing never start, stop, restart or
+resize the agent. Use its columns and rows, adjusting the display by font
+size or scrolling. Leave the last screen visible when the session ends
+and say it ended. A missing capture disables Terminal with a reason. With
+a capture but no keyboard support, including Windows, allow watching and
+explain why the keyboard is unavailable.
+
+Use one xterm.js component shared with the standalone Terminal page, the
+binary wire format of webterm, and the capture reader and keyboard operations
+shared with `chat attach --control` in `AttachControlTo`. One follow loop
+serves both clients. The standalone Terminal keeps its own shell and resize
+behavior. Today only attaches to an existing session.
+
+1. **Local gate.** Give Today its own terminal WebSocket route and upgrade
+   check, separate from `/term/ws`. Before upgrading or opening any capture,
+   require a loopback peer, the console's exact served Host and port, the
+   signed-in owner's valid browser session, and a present Origin equal to
+   the console's scheme, host and port. Ignore forwarded headers when
+   deciding origin and peer. A forged Host matching the Origin still fails.
+2. **No remote access.** Exclude the route by name from phone access and the
+   hosted relay. A Today pass, a terminal pass, a Team grant and combinations
+   of those grants give no access. Hide the button on phones, remote and
+   hosted pages. Refuse direct attempts to watch or control even through a
+   relay whose last hop is loopback.
+3. **Watching and typing.** Every connection starts watching. The server
+   drops input until that connection holds the keyboard. Only a person's
+   keystrokes or paste may become input. Allow only keyboard, composition, paste, click and wheel events while
+   controlling. Discard all xterm.js responses to output during replay and
+   follow, including unknown queries and focus changes. The existing PTY handles its own terminal replies
+   and may send its usual raw-mode redraw on acquisition.
+4. **Wire and paste.** Use binary frames for the screen and keys. Reserve
+   JSON text frames for explicit control messages including take and give
+   back. Unknown or malformed controls and resize requests fail without
+   typing or resizing. Limit each frame and each reassembled message to
+   64 KiB. Reject a paste over 64 KiB of encoded input in full with a
+   readable explanation. Ask once before a multiline paste unless the
+   program uses bracketed paste.
+5. **One launch.** The browser selects the current agent's opaque session
+   key, bound to its start time. Resolve it on the server against live local
+   cards. Check the same OS user, process and recorded start on opening and
+   on taking control. Only the card supplies the capture and control socket.
+   Never accept a PID, path or socket from the browser. Keep the keyboard
+   connection bound to this launch. On exit or replacement close both
+   connections and never follow a reused name, PID, path or socket into
+   another launch.
+6. **One holder.** “Take the keyboard” acquires the existing exclusive
+   `agentpty.DialKeyboard` lease. Show who holds it in plain terms, such as
+   “the owner on the Today page”, without a login or machine name. A second
+   viewer may watch but cannot steal control. “Give it back” returns to
+   watching. Close the viewer and drop its lease on tab loss, sign-out,
+   revoked access or 30 seconds without a pong. Give back the keyboard after
+   five hidden minutes without a key. A lost client uses `Close` immediately,
+   without waiting for the release acknowledgement. Returning or reconnecting
+   always starts in watch mode after control is lost.
+7. **Local priority.** A key in the session's own window immediately takes
+   back the keyboard. The page reports loss and stays watching until another
+   explicit take. Hold chat mail while a line is unfinished under the
+   existing agentpty rule. Explain the wait and deliver once without
+   interleaving.
+8. **Untrusted screen.** Use an explicit link handler. Show the destination
+   of an OSC 8 link and open only HTTP or HTTPS on a deliberate click with
+   noopener. Disable OSC 52, title changes, permission requests from bells
+   and all automatic navigation. Render names, holder labels and errors as
+   text. Do not interpret output as HTML, persist it in browser storage,
+   cache it or send the screen to another address.
+9. **Bounded replay and follow.** The CLI keeps its original 256 KiB replay. Today opens at most the final 1600 KiB of the
+   capture, beginning at a safe character and escape boundary or obtaining
+   a safe redraw. Watching sends no redraw key. For a partial
+   picture say “Showing recent output. Parts of the picture may be missing.” until a full
+   redraw. Follow changes to the physical terminal's geometry. Avoid
+   replaying old output at the new width. Compare text and cursor with
+   full xterm.js replay on isolated Claude, Codex, Antigravity and ZCode
+   recordings. The three non-ZCode recordings matched from 256 KiB. On
+   ZCode every clipped tail through 1536 KiB differed. The 1600 KiB replay
+   included the entire 1,600,473-byte recording. Longer sessions can have
+   an incomplete picture. Keep captures outside the source tree. Follow new bytes once and in order. Rotation or truncation
+   starts a fresh tail of that launch. Allow at most eight viewers per
+   session. Each has one reader that stops with its socket. Bound queued
+   bytes per viewer. A slow or hidden viewer falls back to a fresh tail
+   without blocking the agent or another viewer.
+10. **Audit.** Record keyboard take, refusal, loss and return with the actor,
+    session identifier and time. Keep typed bytes, paste and screen contents
+    out of audit events, server logs and error messages.
 
 ## Keep working
 
@@ -77,6 +166,40 @@ As in `shapeware/chain-of-command`: `session gotest PKG NAME` needs an exact
 passing test in the pinned module and fails on a missing or skipped one. Tests
 marked browser run a headless browser against a sandbox console with a hostile
 feed page. Stand-ins only: no live seat, no real account.
+
+## Managing team members from a paired phone
+
+This replaces the read-only Team rule in 1f99e10081de for newly issued
+browser codes. Today selects Team by default. Settings leaves it unticked.
+Before scanning, show “This phone can read, write to, add, start and stop
+your agents.” Show the same line for explicit Team access on the command
+line. Scanning the code grants access without a second prompt.
+
+New Team codes carry both `team` and `team:write`. Only a live browser
+device with those exact grants on the managed home network can POST to
+`/api/team/add`, `/api/team/stop` and `/api/team/remove`. Starting through
+`POST /api/today/chat/session` also needs `today`. Require the current
+network, same Origin, JSON, the owner's inventory and input checks.
+Recheck the live grant immediately before each action. Refuse peer devices,
+the hosted relay and forwarded requests. Keep the original permissions
+when renaming or renewing a pass. Old passes can read Team and need a new
+code to manage members.
+
+Team supplies member choices via `GET /api/team`. Today and Team together
+can read `GET /api/today/chat/projects` for open sprint ids, numbers and
+titles. Resolve the folder from the open sprint on the computer. No folder
+or project list travels to a phone. Refuse unattended work, phone and app
+pass management, assistant assignment, approvals, shaping and terminals.
+Explain on the phone which actions stay on the computer.
+
+Claim a request id of 1 to 128 ASCII letters, digits, dots, underscores,
+colons or hyphens per device before starting. Concurrent repeats wait for
+the same outcome. Bound the cache and allow retries after failure. Limit
+all phones together to five successful starts in a rolling ten minutes.
+Reserve capacity while starting. Failures and duplicates consume no extra
+capacity. The counter resets when the page server restarts. Record action,
+time, phone name and outcome without message content. Report audit failures
+in the server log without private details.
 
 ## Assertions
 
@@ -155,13 +278,13 @@ exit: 0
 ### A-10
 `bashy today --json` and the hosted copy contain no chat text.
 ```console
-$ session gotest ./examples/today TestRecordCarriesNoChat
+$ session gotest ./bundled/today TestRecordCarriesNoChat
 PASS TestRecordCarriesNoChat
 ```
 exit: 0
 
 ### A-11
-Each message gets one answer from one run of the assistant. Two messages that arrive together are answered one after the other, and the second run knows the first. After the last answer no process is left.
+Each message gets one answer from one run of the assistant. Two messages that arrive together are answered one after the other, and the second run knows the first. Follow transcript order even when the clock repeats or moves backward. Exclude later questions from each turn. After the last answer no process is left.
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/meet TestAssistantChatStartsAndStops
 PASS TestAssistantChatStartsAndStops
@@ -278,5 +401,1049 @@ The chat works for every owner name: `PC\name` as Windows gives it, names with s
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/meet TestAssistantChatOwnerNames
 PASS TestAssistantChatOwnerNames
+```
+exit: 0
+
+### A-26
+The server lists the assistant and open sprint seats. The person chooses an agent and only one listed seat receives the message.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/meet TestTodaySeats
+PASS TestTodaySeats
+```
+exit: 0
+
+### A-27
+An owner's exact words reach a live manager or manually opened supervisor once. The same chat shows the named reply and delivery state. Busy sessions wait.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/meet TestTodaySteering
+PASS TestTodaySteering
+```
+exit: 0
+
+### A-28
+When a session is stopped, limited or missing, the next holder can read pending mail. The chat names the reason and next step.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/meet TestTodayInbox
+PASS TestTodayInbox
+```
+exit: 0
+
+### A-29
+An explicit request to tell a manager forwards the instruction verbatim. A sprint status question uses the board.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/meet TestTodayAssistant
+PASS TestTodayAssistant
+```
+exit: 0
+
+### A-30
+Only the owner can send. An agent can answer its own mail. Neither operation answers an approval.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/meet TestTodayProof
+PASS TestTodayProof
+```
+exit: 0
+
+### A-31
+The core chat accepts only server-listed seats behind the existing owner and phone gates. The shaped feed has no steering operation.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodaySeatGate
+PASS TestTodaySeatGate
+```
+exit: 0
+
+### A-32
+The page sends exact text to two terminal sessions and displays both replies without reload.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayTerminalRoundTrip
+PASS TestTodayTerminalRoundTrip
+```
+exit: 0
+
+### A-33
+Only a signed-in owner starts a member with a purpose. Unattended work requires a separate explicit choice. The first message goes to the new session once. Closing the page leaves the agent running.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayStartSession
+PASS TestTodayStartSession
+```
+exit: 0
+
+### A-34
+The current supervisor offers all open sprints in one brief. Only the new session can confirm receipt. Managers continue running and report to the successor.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/weave TestTodayTransfer
+PASS TestTodayTransfer
+```
+exit: 0
+
+### A-35
+A missing or late confirmation leaves the former supervisor in place and Today shows why.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/weave TestTodayTransferTimeout
+PASS TestTodayTransferTimeout
+```
+exit: 0
+
+### A-36
+A request in chat reaches the new supervisor. The list reflects newly opened sprints and their managers.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/meet TestTodayNewSprint
+PASS TestTodayNewSprint
+```
+exit: 0
+
+### A-37
+Only a proven person posts as owner. Record an agent under its own session.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/meet TestTodaySender
+PASS TestTodaySender
+```
+exit: 0
+
+### A-38
+For work without a sprint, require an existing checkout offered by this computer.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayStartSession
+PASS TestTodayStartSession
+```
+exit: 0
+
+### A-39
+Start the successor from Today. Transfer active and backlog supervision, confirm and create another sprint from chat. Route new submissions to the successor.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodaySuccession
+PASS TestTodaySuccession
+```
+exit: 0
+
+### A-40
+Advertise retained mail when a holder takes the seat and deliver it on resume.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/meet TestTodayInboxResume
+PASS TestTodayInboxResume
+```
+exit: 0
+
+### A-41
+Answer progress from story counts and the latest note. A stand-in can read the board.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/meet TestTodayBoardReader
+PASS TestTodayBoardReader
+```
+exit: 0
+
+### A-42
+Show a safe cause and next step for a failed assistant turn.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayFailure
+PASS TestTodayFailure
+```
+exit: 0
+
+### A-43
+A paired owner can use the transient Today wire through a satellite.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/weave TestHostedTodayAttachment
+PASS TestHostedTodayAttachment
+```
+exit: 0
+
+### A-44
+A paired outpost can deliver the same request directly.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/weave TestHostedTodayDrain
+PASS TestHostedTodayDrain
+```
+exit: 0
+
+### A-45
+Both views read the same local transcript.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/meet TestHostedHistory
+PASS TestHostedHistory
+```
+exit: 0
+
+### A-46
+Offline drafts retry once on the same computer when it returns.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestHostedTodayOffline
+PASS TestHostedTodayOffline
+```
+exit: 0
+
+### A-47
+Show pairing when there is no computer.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestHostedTodayOffline
+PASS TestHostedTodayOffline
+```
+exit: 0
+
+### A-48
+With no assistant, offer the agent list locally and a short next step on the selected computer when hosted.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestHostedTodayOffline
+PASS TestHostedTodayOffline
+```
+exit: 0
+
+### A-49
+Only the signed-in owner from the same origin may request chat. Reject untrusted directives.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/weave TestHostedTodayReject
+PASS TestHostedTodayReject
+```
+exit: 0
+
+### A-50
+Only list, send and read are available on the computer. Text cannot supply arguments.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/weave TestHostedTodayReject
+PASS TestHostedTodayReject
+```
+exit: 0
+
+### A-51
+No chat bodies in hosted storage or audit, including late answers. Use the transient reply path.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/weave TestHostedTodayOwner
+PASS TestHostedTodayOwner
+```
+exit: 0
+
+### A-52
+Bound messages and send rate. Repeated IDs cause one run.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/meet TestHostedTodayRetry
+PASS TestHostedTodayRetry
+```
+exit: 0
+
+### A-53
+Display untrusted replies as text.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestHostedTodayOffline
+PASS TestHostedTodayOffline
+```
+exit: 0
+
+### A-54
+Message text cannot grant approval.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/meet TestHostedTodayRetry
+PASS TestHostedTodayRetry
+```
+exit: 0
+
+### A-55
+Use the owner's seats and show update guidance for an older computer.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestHostedTodayOffline
+PASS TestHostedTodayOffline
+```
+exit: 0
+
+### A-56
+Preserve the local console boundary and paired grants.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayChatRealHandlerSecurity
+PASS TestTodayChatRealHandlerSecurity
+```
+exit: 0
+
+### A-57
+Hosted Today names the selected computer in the agent menu and remembers the owner's choice in this browser. An offline choice stays selected and other owners' computers are absent.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestHostedTodayComputer
+PASS TestHostedTodayComputer
+```
+exit: 0
+
+### A-58
+While waiting for a hosted answer, a tab reads every four seconds. Reads use a separate allowance from sends.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestHostedTodayPolling
+PASS TestHostedTodayPolling
+```
+exit: 0
+
+### A-59
+The selected computer's current access rule for the owner's assistant must admit hosted chat.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/weave TestHostedTodayAttachment
+PASS TestHostedTodayAttachment
+```
+exit: 0
+
+### A-60
+A session started from Today inherits the checkout and cache and can run the transfer command in the selected project.
+```console
+$ session gotest ./tests/todayfront TestTodaySessionAdapters
+PASS TestTodaySessionAdapters
+```
+exit: 0
+
+### A-61
+Browser. A first visit shows the agent line, its conversation and one multiline box with Send. Shift+Enter inserts a line and Enter asks the assistant once.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayAskAssistant
+PASS TestTodayAskAssistant
+```
+exit: 0
+
+### A-62
+Browser. The agent list shows the assistant first, working agents with their sprint titles next and other members last. A person with multiple seats appears once. Switching keeps separate drafts and conversations.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayWriteManager
+PASS TestTodayWriteManager
+```
+exit: 0
+
+### A-63
+Browser. Choosing a stopped agent offers the remembered sprint, unattended work off and one Start and send button. Enter does the same. Deliver the retained message once. Keep the draft and link to Team on failure.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayStartAgent
+PASS TestTodayStartAgent
+```
+exit: 0
+
+### A-64
+Browser. The divider follows pointer drags across the feed, respects both minimum widths, works by keyboard, remembers the choice and resets on double click.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayDivider
+PASS TestTodayDivider
+```
+exit: 0
+
+### A-65
+Browser. Close either side, bring it back at its old width and reload. Keyboard focus stays visible. The draft, running reply, unread mark and live feed survive. Narrow screens stack with the same buttons and no divider.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayClosePanels
+PASS TestTodayClosePanels
+```
+exit: 0
+
+### A-66
+Browser. Local Today links reach available pages on this computer and omit unavailable destinations. Hosted links stay on the selected hosted site.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayLocalLinks
+PASS TestTodayLocalLinks
+```
+exit: 0
+
+### A-67
+The agent label in Team, Today conversations and sprint work uses the catalog name, tool, model and level. Unknown fields are omitted.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayAgentLabel
+PASS TestTodayAgentLabel
+```
+exit: 0
+
+### A-68
+Browser. A sprint title does not imply activity. An ended session shows not running and explains that Send waits for the next session. A live seat takes priority when one agent has several seats.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodaySeatAvailability
+PASS TestTodaySeatAvailability
+```
+exit: 0
+
+### A-69
+Browser. A team member leased elsewhere with no chat seat is busy. Show the work and offer neither send nor start.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayBusyMember
+PASS TestTodayBusyMember
+```
+exit: 0
+
+### A-70
+Browser. In a long list the assistant is identified, the selection is marked and a letter or the arrow keys move keyboard focus. Chat refreshes leave open rows, focus and scroll position intact. Closing the list applies pending updates.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayLargeList
+PASS TestTodayLargeList
+```
+exit: 0
+
+### A-71
+An owner message to a manager pinned by instance reaches the live terminal even when the instance and control socket are on separate cards.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/meet TestTodayPinnedManager
+PASS TestTodayPinnedManager
+```
+exit: 0
+
+### A-72
+Browser. No assistant is required. Choose a stopped agent and send the first message with one start, one delivery and no assignment.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayNoAssistantStart
+PASS TestTodayNoAssistantStart
+```
+exit: 0
+
+### A-73
+Browser. With no assistant the list opens with no assistant row. Only the explicit menu action appoints an eligible agent, whose row then comes first.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayAssistantMenu
+PASS TestTodayAssistantMenu
+```
+exit: 0
+
+### A-74
+Browser. Change the assistant from another member's menu. The current assistant has no assignment action. An active turn finishes before reassignment.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayAssistantChange
+PASS TestTodayAssistantChange
+```
+exit: 0
+
+### A-75
+The local assignment handler refuses an assistant change during an active turn.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/meet TestTodayAssistantFinishesFirst
+PASS TestTodayAssistantFinishesFirst
+```
+exit: 0
+
+### A-76
+The signed-in owner sees open sprints in doing, review, backlog order, newest first. Return the number, title and optional goal. Exclude closed cards, absolute paths and temporary copies from the folder list.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodaySprintChoices
+PASS TestTodaySprintChoices
+```
+exit: 0
+
+### A-77
+Resolve the selected card again before launch. Reject unknown or closed sprints and missing folders. Start in the first available recorded checkout without changing the sprint, its manager or supervisor. Include the number, title and how to read the card in the first message.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodaySprintLaunch
+PASS TestTodaySprintLaunch
+```
+exit: 0
+
+### A-78
+Browser. Filter the shared chooser by number or words, show a one-line goal with an ellipsis and accessible full text, omit absent goals, and show the chosen sprint in the conversation. Remember the selection per agent.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodaySprintPicker
+PASS TestTodaySprintPicker
+```
+exit: 0
+
+### A-79
+Browser. Something new, no sprint yet is always last. Only that option shows Folder. Offer only full checkouts outside temporary and internal storage. Prefer the last eligible folder, then the server checkout, then the one used by the most open sprints. Distinguish identical names by parent. Start in that folder and send without adding a sprint.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayNewWork
+PASS TestTodayNewWork
+```
+exit: 0
+
+## Which Today is open
+
+The page serving Today determines its mark. The computer keeps the house
+even through the owner's cloud address. The hosted account page uses the
+cloud. Both use the same Today drawing, with different badge shapes that
+remain distinct at 16 pixels on light and dark backgrounds.
+
+### A-80
+The shared Today mark has a house and a cloud variant. Only the badge changes shape. Both have a legible 16 pixel tab icon and an opaque 180 pixel Home Screen icon.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayMarks
+PASS TestTodayMarks
+```
+exit: 0
+
+### A-81
+The computer page names the house icons in the document head and displays the same mark beside its title.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayComputerMark
+PASS TestTodayComputerMark
+```
+exit: 0
+
+### A-82
+The tabs read “Today · this computer” and “Today · cloud”. Use the same names when both are in the tray. The desktop module checks the menu with TestTodayMenuItem and TestTodayTrayLabels. The hosted page checks both layouts with TestTodayCloudMark.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayTabName
+PASS TestTodayTabName
+```
+exit: 0
+
+### A-83
+A computer page opened through the cloud relay still shows the house, keeps its feed and gains no chat access.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayRelayedMark
+PASS TestTodayRelayedMark
+```
+exit: 0
+
+## Phone access
+
+### A-84
+The local Today header opens the same Phone access component as Settings. It selects Today. Settings keeps the original default apps. Opening the panel while off creates no code. On a managed network, opening it while enabled shows the current code or the connected phone. Files and terminal remain opt-in.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayPhonePanel
+PASS TestTodayPhonePanel
+```
+exit: 0
+
+### A-85
+An explicit Today grant lands at the clean Today address after one redemption. It admits feed and chat. Neither a default nor a read-only grant gains writes. With Today alone a phone cannot assign, launch, opt into unattended work, mint, shape, approve or manage the console.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayPhonePass
+PASS TestTodayPhonePass
+```
+exit: 0
+
+### A-86
+Only direct mail to a running seat may be sent. Refuse a stopped seat or a one-shot assistant before writing. Never reinterpret text as a command selecting a different seat.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/meet TestTodayPhoneDelivery
+PASS TestTodayPhoneDelivery
+```
+exit: 0
+
+### A-87
+Revocation ends an open Today stream even while another device stays paired. Check before every event and while idle, including expiry and unreadable state.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayPhoneStream
+PASS TestTodayPhoneStream
+```
+exit: 0
+
+### A-88
+Allow only on the confirmed private subnet with the same gateway hardware address. A changed or unknown network closes the port, including after restart. Remember the allowed network through sleep, loss of connectivity, restart and temporary failures. Reopen on return. A different network needs fresh consent and replaces the old one. Never bind a wildcard or public address.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestPhoneHomeNetwork
+PASS TestPhoneHomeNetwork
+```
+exit: 0
+
+### A-89
+The extra listener accepts its current address and local name at the exact port. Refuse forged hosts, forwarded requests, OS login, owner cookies, missing or mismatched write origins, peer identities and unpaired clients.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestPhoneHost
+PASS TestPhoneHost
+```
+exit: 0
+
+### A-90
+Before enabling, show every live browser device, what it can open and when it expires. Remove one phone or all without affecting other kinds of pairing. Keep terminal and files explicit.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestPhoneDevices
+PASS TestPhoneDevices
+```
+exit: 0
+
+### A-91
+Normal local access stays unchanged. A loopback owner signs in and returns to the panel. Only that owner with the correct Host and Origin may change settings, revoke a phone or create a code. Reject malformed input, other users, paired devices, cloud and anonymous callers.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestPhoneOwner
+PASS TestPhoneOwner
+```
+exit: 0
+
+### A-92
+Use one short-lived single-use ticket. On the new listener clear the code from browser history before redemption. No secret in logs, Referer, redirects or caches. Finish at the clean landing page.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestPhoneCode
+PASS TestPhoneCode
+```
+exit: 0
+
+### A-93
+Preserve explicitly bound pairing, command-line codes and the existing sign-in requirement off loopback.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestPhoneLegacy
+PASS TestPhoneLegacy
+```
+exit: 0
+
+### A-94
+Default off. Store the decision privately and atomically per port. Open only for an eligible browser or ticket. Closing, expiry and final revocation stop existing connections while loopback keeps serving. Turn off retires unscanned codes. Re-enable only after a deliberate choice.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestPhoneLifecycle
+PASS TestPhoneLifecycle
+```
+exit: 0
+
+### A-95
+Fail closed on unavailable authentication, absent private address, occupied port, unreadable grants and corrupt preferences. Give a plain reason. No shell instructions or firewall, service or router change.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestPhoneFailure
+PASS TestPhoneFailure
+```
+exit: 0
+
+### A-96
+In a browser, sign in from Today, return directly to the panel and allow access. Redeem a Today code on the second listener. Check the clean landing, absence of phone management, and all browser history entries.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestPhoneBrowser
+PASS TestPhoneBrowser
+```
+exit: 0
+
+### A-97
+Keep the open phone conversation and last answer when the agent stops. Hide the box and mark the session ended. Switch only on explicit choice. The separate today.chat.read and today.chat.write scopes have no messenger or script consumers in the repositories. They still gate chat reads and writes separately and do not authorize starting the assistant.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayPhoneEnded
+PASS TestTodayPhoneEnded
+```
+exit: 0
+
+### A-98
+Close upgraded phone sockets on removal and disable, including when another phone keeps the listener running.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestPhoneUpgrades
+PASS TestPhoneUpgrades
+```
+exit: 0
+
+### A-99
+Unauthenticated requests must never trigger network probes. Check for address changes and revocations every two seconds. When the address stays the same, check the subnet and gateway every thirty seconds.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestPhoneProbeRate
+PASS TestPhoneProbeRate
+```
+exit: 0
+
+### A-100
+On Today and in Settings, one click allows phones and shows one large code in view at desktop and phone widths. A double click leaves access on. Fold More choices. Switching between name and address reuses the code. Keep Turn off last and ignore it for one second after a transition.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestPhoneOneClick
+PASS TestPhoneOneClick
+```
+exit: 0
+
+### A-101
+Count down to expiry and offer New code. Changing apps or duration replaces the open code. Show the connected phone after a scan, then wait for Add another phone. Keep existing phones visible and removable.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestPhoneCodeChanges
+PASS TestPhoneCodeChanges
+```
+exit: 0
+
+### A-102
+Only the owner's managed mint can replace a code. Retire exactly the specified open browser ticket atomically with issuing its replacement. Unknown, used and messenger IDs do not disturb other codes. A concurrent scan either succeeds before replacement or is refused. Only owner status identifies the ticket redeemed by a phone.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestPhoneReplacement
+PASS TestPhoneReplacement
+```
+exit: 0
+
+### A-103
+One built-in Team tile with a label, icon and tip appears in the app list. Offer Team in both phone panels. Select it for new Today codes only. Settings and command-line defaults remain unchanged.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTeamPhoneChoices
+PASS TestTeamPhoneChoices
+```
+exit: 0
+
+### A-104
+A phone with the original read-only Team pass reads members, tool, work state and limits. Deny add, stop, remove and shaping. Show the read-only notice and no management buttons. Preserve the owner's controls.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTeamPhoneRead
+PASS TestTeamPhoneRead
+```
+exit: 0
+
+### A-105
+Only link to granted apps from Today, the conversation menu, Team and the launcher. Existing phones gain no permissions. An old Today phone following a Team bookmark gets plain instructions and a link back to Today.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTeamPhoneLinks
+PASS TestTeamPhoneLinks
+```
+exit: 0
+
+### A-106
+List each of eight local sessions with steerable terminals once, including three of one tool and those already running a sprint. Join instance and terminal only by process and birth time. Exclude shells, foreign processes and expired claims. Show known labels, sprint or folder and start time. Distinguish two plan limits and a stopped terminal from the five running sessions.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/meet TestTodayWindowSeats
+PASS TestTodayWindowSeats
+```
+exit: 0
+
+### A-107
+Route owner mail and replies through the selected session, including phone sends. Keep conversations separate across same-tool siblings and replacement processes. Refuse mail to a stopped window. Reply and update instructions use bashy by default. A trial can name its matching executable with BASHY_TODAY_REPLY_CLI.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/meet TestTodayWindowMail
+PASS TestTodayWindowMail
+```
+exit: 0
+
+### A-108
+In a browser, distinguish same-tool windows by context, show running windows before stopped ones and explain why the feed can count more. Selecting a stopped session shows its history and reason with no composer.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayWindowChooser
+PASS TestTodayWindowChooser
+```
+exit: 0
+
+### A-109
+On a paired phone show a running terminal with no board role. Hide it once stopped.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayWindowPhone
+PASS TestTodayWindowPhone
+```
+exit: 0
+
+### A-110
+Use the most recent session-stamped sprint contribution as context, ignoring unverified author names and comments that predate this launch.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/weave TestTodayWindowAttribution
+PASS TestTodayWindowAttribution
+```
+exit: 0
+
+### A-111
+When two sprint roles use one reviewer name, merge them only if the terminal is the same. Preserve each conversation after reordering the board or losing one terminal. Keep queued role mail on its original seat.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/meet TestTodayWindowRoleKeys
+PASS TestTodayWindowRoleKeys
+```
+exit: 0
+
+### A-112
+When a sprint comment is stamped with a live shell card, attribute it to the nearest local parent terminal. Ignore stale claims, unrelated shells and writes from before this launch. A shell never becomes a chat recipient.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/meet TestTodayWindowShellContext
+PASS TestTodayWindowShellContext
+```
+exit: 0
+
+### A-113
+Every role on one terminal shows the same set of open sprints, newest activity first. A sprint appears once even when a session holds two roles. A single sprint keeps its title.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/meet TestTodayWindowSprintContext
+PASS TestTodayWindowSprintContext
+```
+exit: 0
+
+### A-114
+Show the local start time for sessions that began today. Add “yesterday” for the previous calendar day, or the date for earlier starts.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/meet TestTodayWindowStartDate
+PASS TestTodayWindowStartDate
+```
+exit: 0
+
+### A-115
+With only the Today panel enabled, the owner can still select a team member and chat. The Team page and management actions remain optional.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayChatEndToEnd
+PASS TestTodayChatEndToEnd
+```
+exit: 0
+
+### A-116
+Once a plan limit no longer blocks, allow another message. Confirm the session receives owner mail and starts a turn, or report that delivery could not be confirmed.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/meet TestTodayLimitRetry
+PASS TestTodayLimitRetry
+```
+exit: 0
+
+### A-117
+The agent list and selected conversation explain an earlier plan limit. The owner can type again and read a failed delivery receipt.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayLimitRetryBrowser
+PASS TestTodayLimitRetryBrowser
+```
+exit: 0
+
+### A-118
+After an estimated plan window expires, owner mail wakes the supervisor's real terminal stand-in. It receives the line, starts a sprint and verifies the submission.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayRetrySuccession
+PASS TestTodayRetrySuccession
+```
+exit: 0
+
+### A-119
+Prove a session by its launch card in either card order. Keep the same process's instance claim among its names. Never combine stale or ambiguous records.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/bus TestProveCallerLaunch
+PASS TestProveCallerLaunch
+```
+exit: 0
+
+### A-120
+A Today pool session with a separate mail claim confirms the supervision brief through the command, steers its manager, sends an update before owner mail, replies twice through the command and offers supervision onward.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayTwoCardSuccession
+PASS TestTodayTwoCardSuccession
+```
+exit: 0
+
+### A-121
+A dispatch harness and its own instance claim prove the runner's launch in either order. The two processes have different starts.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/bus TestProveCallerDispatch
+PASS TestProveCallerDispatch
+```
+exit: 0
+
+### A-122
+A headless weave worker that claims its mail still proves the live weave launch and runner start.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/weave TestWeaveDispatchProof
+PASS TestWeaveDispatchProof
+```
+exit: 0
+
+### A-123
+A proven seat can say something before the owner writes and reply to an owner message twice. Keep the original answered and the ordered follow-ups as agent speech in the same conversation.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/meet TestTodayFollowUp
+PASS TestTodayFollowUp
+```
+exit: 0
+
+### A-124
+Refuse strangers, shells, replaced sessions and windows with no owner message. Permit the contacted window only for that exact launch. Reject empty or oversized text.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/meet TestTodaySayGuard
+PASS TestTodaySayGuard
+```
+exit: 0
+
+### A-125
+The eleventh unprompted message from one session in ten minutes gives the next allowed time. The limit survives reads and separates sessions.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/meet TestTodaySayLimit
+PASS TestTodaySayLimit
+```
+exit: 0
+
+### A-126
+Show a live update in the selected conversation, mark another agent unread, clear on opening and retain the messages once in order on reload.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayLiveFollowUp
+PASS TestTodayLiveFollowUp
+```
+exit: 0
+
+### A-127
+Fresh Team codes include both grants, with a clear consent line. Settings and CLI keep existing defaults.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestPhoneTeamWriteNewCodeCarriesBoth
+PASS TestPhoneTeamWriteNewCodeCarriesBoth
+```
+exit: 0
+
+### A-128
+Reject a write grant without Team. Preserve the exact grants of a renamed or renewed device.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestPhoneTeamWriteScopeWithoutTeamInvalid
+PASS TestPhoneTeamWriteScopeWithoutTeamInvalid
+```
+exit: 0
+
+### A-129
+An old Team pass reads the roster and cannot add, start, stop or remove.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestPhoneTeamWriteGrantOldPassDenied
+PASS TestPhoneTeamWriteGrantOldPassDenied
+```
+exit: 0
+
+### A-130
+Refuse managed writes through a cloud relay even with a live write grant. Reject other listeners and forwarded requests.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestPhoneTeamWriteRequiresManagedListenerAndRefusesCloudRelay
+PASS TestPhoneTeamWriteRequiresManagedListenerAndRefusesCloudRelay
+```
+exit: 0
+
+### A-131
+Only the four exact POST routes admit these privileges. Refuse the excluded owner actions, including a terminal upgrade.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestPhoneTeamWriteExcludedActionsRefused
+PASS TestPhoneTeamWriteExcludedActionsRefused
+```
+exit: 0
+
+### A-132
+A phone uses the same JSON, Origin, inventory and body checks as the computer.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestPhoneTeamWriteNoOrigin
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestPhoneTeamWriteBodyAndOriginChecks
+PASS TestPhoneTeamWriteBodyAndOriginChecks
+```
+exit: 0
+
+### A-133
+Require both Today and writable Team. Reject a folder, unattended mode, missing or invalid request id and closed sprint.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestPhoneStartRestrictions
+PASS TestPhoneStartRestrictions
+```
+exit: 0
+
+### A-134
+Only sprint number, title and id reach the phone. Withhold paths, private tasks and project choices.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestPhoneStartChoicesStrippedOfFolders
+PASS TestPhoneStartChoicesStrippedOfFolders
+```
+exit: 0
+
+### A-135
+Removal after admission blocks the action. Audit with phone name and no message content. Report an unavailable audit log.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestPhoneTeamAuditEarlyRefusals
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestPhoneAuditDiskFailure
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestPhoneTeamWriteAuditAndRevokedBetweenGateAndAction
+PASS TestPhoneTeamWriteAuditAndRevokedBetweenGateAndAction
+```
+exit: 0
+
+### A-136
+
+After authorization, a phone start survives disconnection with its own deadline. Recheck the grant on readiness and release just that lease on revocation or when the owner turns off phone access. Temporary network loss preserves the grant. A phone startup failure gives plain guidance for the computer.
+Concurrent duplicate starts share one result. Concurrent different starts across devices respect the global limit. Failed attempts can retry.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestPhoneStartConnection
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestPhoneStartConcurrentCapacity
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestPhoneStartBoundedFlights
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestPhoneStartTrackerConcurrentAndGlobalLimit
+PASS TestPhoneStartTrackerConcurrentAndGlobalLimit
+```
+exit: 0
+
+### A-137
+Use a new pass to add, start on an open sprint, stop and remove. Each action fails without Team and after revocation.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestPhoneTeamLifecycle
+PASS TestPhoneTeamLifecycle
+```
+exit: 0
+
+### A-138
+New codes show the permission line above the code in both panels. CLI Team selection carries the same notice.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestPhoneTeamConsent
+PASS TestPhoneTeamConsent
+```
+exit: 0
+
+### A-139
+At 390 by 844 add a member, choose an agent and sprint, start, confirm stop by member and sprint when present, and remove. Show local-only controls as a notice and tell old phones how to get access.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestPhoneTeamBrowser
+PASS TestPhoneTeamBrowser
+```
+exit: 0
+
+### A-140
+The signed-in loopback owner with the exact served Host and Origin can upgrade. Missing, null, malformed or different Origin, another scheme or port, a rebinding Host, forged forwarded headers, a non-loopback peer and missing or expired sign-in each fail before upgrade with zero capture opens or keyboard calls. Signing out in one of two tabs closes both sockets.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayTerminalGate
+PASS TestTodayTerminalGate
+```
+exit: 0
+
+### A-141
+Browser and server. Real paired passes for Today, terminal and combined grants including Team, a remote computer and a hosted relay have no button. Direct terminal requests through those paths cannot read or control even with a loopback relay hop. Exercise the phone route filter and the endpoint separately.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayTerminalLocalOnly
+PASS TestTodayTerminalLocalOnly
+```
+exit: 0
+
+### A-142
+Browser. Replay and follow split primary and secondary device queries, cursor reports, keyboard flags and palette and foreground or background colour queries while holding the keyboard. The browser contributes zero key bytes even on repeated replay. Immediately afterward, browser key events for a printable x and an accented é each arrive once, even when input events accompany the key. A raw socket sending keys while watching reaches no writer. Also check XTVERSION, DECRQM, DECRQSS, XTGETTCAP, focus reports and a composed input arriving exactly once.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayTerminalQueries
+PASS TestTodayTerminalQueries
+```
+exit: 0
+
+### A-143
+Strictly separate binary and JSON frames. Unknown, malformed, plain text and size frames type nothing and never resize. Check the 64 KiB boundary, oversized and fragmented messages, all-or-nothing pastes and a single confirmation for multiple lines outside bracketed paste.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayTerminalPaste
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayTerminalFrames
+PASS TestTodayTerminalFrames
+```
+exit: 0
+
+### A-144
+Resolve only the selected live session key and verify owner and start again on take. Reject stale and foreign cards and browser-supplied paths, sockets and PIDs. Replace the card before take and again while controlling. The old connections close and the replacement receives no keys and exposes no screen.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayTerminalLaunch
+PASS TestTodayTerminalLaunch
+```
+exit: 0
+
+### A-145
+Browser. Two tabs watch one process. Only the first explicit take succeeds. The second sees the holder, cannot type and can acquire after give back. An existing command-line controller also keeps its lease. Verify the displayed state and that a reload returns to watch. Identify a CLI holder as “a terminal on this computer” and never reveal an account or machine name.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayTerminalExclusive
+PASS TestTodayTerminalExclusive
+```
+exit: 0
+
+### A-146
+Browser. Kill the controlling browser without a close handshake. A second client can promptly acquire without waiting for a release acknowledgement. Exercise the 30-second unanswered ping and five-minute hidden idle boundaries with a test clock. Sign-out and revoked access close viewers, stop output and free control, even with a quiet screen.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayTerminalDisconnect
+PASS TestTodayTerminalDisconnect
+```
+exit: 0
+
+### A-147
+Browser and PTY. A local key immediately reclaims control. The browser shows loss and later keys do nothing until another explicit take. Queue chat mail mid-line and observe the waiting explanation, the intact line and exactly one delivery after the line finishes.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayTerminalLocalReclaim
+PASS TestTodayTerminalLocalReclaim
+```
+exit: 0
+
+### A-148
+Browser. Hostile names, holder, errors and screen text inject no markup. OSC 52, title changes, bells and links have no automatic side effects. OSC 8 reveals the real address. Only a click on HTTP or HTTPS opens a window with no opener. Screen markers reach no browser storage, cache or other network destination.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayTerminalUntrustedOutput
+PASS TestTodayTerminalUntrustedOutput
+```
+exit: 0
+
+### A-149
+Exercise the shared capture reader with a file over 100 MiB. Measure bytes read on initial replay. Read at most 1600 KiB, recover at split UTF-8 and control boundaries, compare ordinary replay and live bytes with the capture, then rotate and truncate without hanging or replaying old data.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/chat TestAttachControlOldQuestionIsNotTyped
+$ session gotest github.com/qiangli/yoke/pkg/chat TestAttachCaptureTail
+PASS TestAttachCaptureTail
+```
+exit: 0
+
+### A-150
+Eight viewers of one session work, a ninth fails, another session remains available. Stall one reader and exceed the bounded queue. The producer and fast viewer keep up, the slow viewer recovers with a fresh tail, and closing releases the reader and viewer slot.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayTerminalBackpressure
+PASS TestTodayTerminalBackpressure
+```
+exit: 0
+
+### A-151
+Take, refuse, lose and return produce events identifying the actor, session, action and time. Unique markers in keys, paste and screen bytes are absent from the audit trail, logs, failure text and socket close reasons.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayTerminalAudit
+PASS TestTodayTerminalAudit
+```
+exit: 0
+
+### A-152
+Browser and PTY. Watch the selected agent's existing capture, compare live binary bytes and use a full-screen program. Escape, arrows, interrupt and paste reach the same process after take. Chat and Terminal, dragging the divider, hiding and restoring either pane, reload and close leave the process and its dimensions unchanged. Exit ends the stream with a visible final screen. Resize the underlying window while watching and check geometry. Also rerun TestE2ETerminalRunsAShell and TestE2ETerminalRefusesCrossOrigin on the standalone shell.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestStandaloneTerminalBrowser
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayTerminalEndToEnd
+PASS TestTodayTerminalEndToEnd
+```
+exit: 0
+
+### A-153
+Browser. A missing capture gives a disabled button with a reason. A watchable session without keyboard control, including the Windows capability case, shows output and explains why the keyboard cannot be taken. No fallback shell starts. After a minute without a reply to direct mail, show a notice. Offer View terminal only when the local owner can already watch that session. Opening it never takes the keyboard.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayTerminalAvailability
+PASS TestTodayTerminalAvailability
 ```
 exit: 0

@@ -200,7 +200,7 @@ as its own judge, and the lock on recorded terms, are not asserted.
 
 The Steward window's tray item is not asserted here: the tray is its own
 module and needs a desktop webview toolkit to build, so `TestStewardOpenLink`
-and `TestWindowCommand` in `examples/tray` run in that module and not through
+and `TestWindowCommand` in `bundled/tray` run in that module and not through
 this launcher. The live relay through a running outpost is not asserted;
 A-134 proves the signature check on a request signed as outpost signs one.
 
@@ -1448,5 +1448,45 @@ Keep working: Meet answers through the relay when the owner published it as an a
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/webconsole TestStewardDoorAcceptsAPublishedMeetApp
 PASS TestStewardDoorAcceptsAPublishedMeetApp
+```
+exit: 0
+
+### A-154
+The proven reviewer at handoff can steer only the designated manager of that open sprint. A different session, replacement or closed sprint gains no authority.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/chat TestTodayReviewer
+PASS TestTodayReviewer
+```
+exit: 0
+
+### A-155
+The team view shows an unambiguous live session for a lapsed holder without changing takeover rights.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/team TestTodayLiveSeat
+PASS TestTodayLiveSeat
+```
+exit: 0
+
+### A-156
+An attended owner launch may use the member pool without unattended approval. It grants no other unattended caller that right.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/agentpool TestTodayLease
+PASS TestTodayLease
+```
+exit: 0
+
+### A-157
+Only the proven successor of a live reviewer handoff gains that reviewer’s authority after confirmation.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/weave TestTodayTransfer
+PASS TestTodayTransfer
+```
+exit: 0
+
+### A-158
+With adapter sources present and an empty cache, the installed command exposes reviewer-session and transfer and the chat and sprint helpers use the same seat rules as the main binary.
+```console
+$ session gotest ./tests/todayfront TestTodayAdapterCommands
+PASS TestTodayAdapterCommands
 ```
 exit: 0
