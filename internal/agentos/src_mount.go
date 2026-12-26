@@ -25,7 +25,7 @@ var srcModulePins = map[string]srcModulePin{
 	"coreutils": {"github.com/qiangli/coreutils", "1df64ee8fb6d0a0db531dc38ae2c3245bdd4a117", "", ""},
 	// The existing src protocol names the shell repository "sh".
 	"sh":          {"github.com/qiangli/bash", "709d021bab7fe92ebc2836cd335eb749dada27f7", "", ""},
-	"filebrowser": {"github.com/qiangli/filebrowser-quantum/backend", "40f3c84d55a9bfac36a126246e794b8aec676f0f", "github.com/gtsteffaniak/filebrowser/backend", "backend"},
+	"filebrowser": {"github.com/qiangli/filebrowser-quantum/backend", "b9692f3f49956c7bf820ec14d581c1617b19a4d8", "github.com/gtsteffaniak/filebrowser/backend", "backend"},
 }
 
 func srcPinnedCommit(repo string) (string, error) {
