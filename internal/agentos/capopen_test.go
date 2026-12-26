@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -45,6 +46,10 @@ func TestCapGovernsShellOwnEffects(t *testing.T) {
 		{"go call vouched", fs + "@effects(\"read,write\")\nw() { err := os.Remove(\"f\"); echo $err; }\n", "read,write", "w", true, "0"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			if runtime.GOOS == "windows" {
+				// bashy cannot open /dev/stderr there, with or without a cap.
+				tc.body = strings.Replace(tc.body, "; echo z > /dev/stderr", "", 1)
+			}
 			dir := t.TempDir()
 			if err := os.WriteFile(filepath.Join(dir, "f"), []byte("keep\n"), 0o600); err != nil {
 				t.Fatal(err)
@@ -121,6 +126,24 @@ func TestCapCannotBeLeft(t *testing.T) {
 		{"file named like one", "", "@guard(\"read\")\nfunction g() { echo x > \"${TMPDIR:-/tmp}/sh-np-notafifo\"; }\ng\necho \"st=$?\"\n", false, "st=126\n"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			if runtime.GOOS == "windows" {
+				switch tc.name {
+				case "task without a cap":
+					t.Skip("a task cannot open files on Windows")
+				case "nohup allowed":
+					t.Skip("Windows has no program with only a write effect, and cmd is rightly refused")
+				case "the real ls by path":
+					t.Skip("Windows has no /bin/ls")
+				}
+				if tc.changes { // the call must work: use what Windows has
+					touch := `cmd /c "type nul > n"`
+					if strings.HasPrefix(tc.name, "code fence") {
+						touch = "type nul > n" // getoutput starts cmd itself
+					}
+					tc.src = strings.Replace(tc.src, "touch n", touch, 1)
+					tc.src = strings.Replace(tc.src, "setsid true", "setsid cmd /c exit", 1)
+				}
+			}
 			if strings.HasPrefix(tc.name, "code fence") {
 				if _, err := exec.LookPath("python3"); err != nil {
 					t.Skip("no python3")
