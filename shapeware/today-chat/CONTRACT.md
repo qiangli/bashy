@@ -751,3 +751,125 @@ $ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayRelayedMark
 PASS TestTodayRelayedMark
 ```
 exit: 0
+
+## Phone access
+
+### A-84
+The local Today header opens the same Phone access component as Settings. It selects Today. Settings keeps the original default apps. Opening the panel does not create a pass. Files and terminal remain opt-in.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayPhonePanel
+PASS TestTodayPhonePanel
+```
+exit: 0
+
+### A-85
+An explicit Today grant lands at the clean Today address after one redemption. It admits feed and chat. Neither a default nor a read-only grant gains writes. A phone cannot assign, launch, opt into unattended work, mint, shape, approve or manage the console.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayPhonePass
+PASS TestTodayPhonePass
+```
+exit: 0
+
+### A-86
+Only direct mail to a running seat may be sent. Refuse a stopped seat or a one-shot assistant before writing. Never reinterpret text as a command selecting a different seat.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/meet TestTodayPhoneDelivery
+PASS TestTodayPhoneDelivery
+```
+exit: 0
+
+### A-87
+Revocation ends an open Today stream even while another device stays paired. Check before every event and while idle, including expiry and unreadable state.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayPhoneStream
+PASS TestTodayPhoneStream
+```
+exit: 0
+
+### A-88
+Allow only on the confirmed private subnet with the same gateway hardware address. A changed or unknown network closes the port, including after restart. Ask again there. Never bind a wildcard or public address.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestPhoneHomeNetwork
+PASS TestPhoneHomeNetwork
+```
+exit: 0
+
+### A-89
+The extra listener accepts its current address and local name at the exact port. Refuse forged hosts, forwarded requests, OS login, owner cookies, missing or mismatched write origins, peer identities and unpaired clients.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestPhoneHost
+PASS TestPhoneHost
+```
+exit: 0
+
+### A-90
+Before enabling, show every live browser device, what it can open and when it expires. Remove one phone or all without affecting other kinds of pairing. Keep terminal and files explicit.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestPhoneDevices
+PASS TestPhoneDevices
+```
+exit: 0
+
+### A-91
+Normal local access stays unchanged. A loopback owner signs in and returns to the panel. Only that owner with the correct Host and Origin may change settings, revoke a phone or create a code. Reject malformed input, other users, paired devices, cloud and anonymous callers.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestPhoneOwner
+PASS TestPhoneOwner
+```
+exit: 0
+
+### A-92
+Use one short-lived single-use ticket. On the new listener clear the code from browser history before redemption. No secret in logs, Referer, redirects or caches. Finish at the clean landing page.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestPhoneCode
+PASS TestPhoneCode
+```
+exit: 0
+
+### A-93
+Preserve explicitly bound pairing, command-line codes and the existing sign-in requirement off loopback.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestPhoneLegacy
+PASS TestPhoneLegacy
+```
+exit: 0
+
+### A-94
+Default off. Store the decision privately and atomically per port. Open only for an eligible browser or ticket. Closing, expiry and final revocation stop existing connections while loopback keeps serving. Turn off retires unscanned codes. Re-enable only after a deliberate choice.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestPhoneLifecycle
+PASS TestPhoneLifecycle
+```
+exit: 0
+
+### A-95
+Fail closed on unavailable authentication, absent private address, occupied port, unreadable grants and corrupt preferences. Give a plain reason. No shell instructions or firewall, service or router change.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestPhoneFailure
+PASS TestPhoneFailure
+```
+exit: 0
+
+### A-96
+In a browser, sign in from Today, return directly to the panel and allow access. Redeem a Today code on the second listener. Check the clean landing, absence of phone management, and all browser history entries.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestPhoneBrowser
+PASS TestPhoneBrowser
+```
+exit: 0
+
+### A-97
+Keep the open phone conversation and last answer when the agent stops. Hide the box and mark the session ended. Switch only on explicit choice. The separate today.chat.read and today.chat.write scopes have no messenger or script consumers in the repositories. They still gate chat reads and writes separately and do not authorize starting the assistant.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayPhoneEnded
+PASS TestTodayPhoneEnded
+```
+exit: 0
+
+### A-98
+Close upgraded phone sockets on removal and disable, including when another phone keeps the listener running.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestPhoneUpgrades
+PASS TestPhoneUpgrades
+```
+exit: 0
