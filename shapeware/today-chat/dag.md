@@ -66,13 +66,13 @@ cp CONTRACT.md .shapeware/bin/CONTRACT.md
 ```
 
 ### run
-Run one session command with `ARGS`, split with shell quoting and never evaluated. Example: `ARGS='gotest ./examples/today TestRecordCarriesNoChat'`.
+Run one session command with `ARGS`, split with shell quoting and never evaluated. Example: `ARGS='gotest ./bundled/today TestRecordCarriesNoChat'`.
 Effects: read, write, exec, net
 Band: unmeasured
 
 ```bash
 set -eu
-: "${ARGS:?set ARGS, for example ARGS='gotest ./examples/today TestRecordCarriesNoChat'}"
+: "${ARGS:?set ARGS, for example ARGS='gotest ./bundled/today TestRecordCarriesNoChat'}"
 export GOFLAGS="${GOFLAGS:--tags=verifydom}"
 printf '%s' "$ARGS" | xargs "$(pwd -P)/.shapeware/bin/session"
 ```
