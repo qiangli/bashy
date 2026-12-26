@@ -7,11 +7,11 @@ import (
 	"os/exec"
 )
 
-const optionalReadyFDEnv = "BASHY_OPTIONAL_READY_FD"
-
 func sigtermExitCode() int { return 0 }
 
 func signalOptionalChildReady() {}
+
+func dropOptionalChildReady() {}
 
 func startOptionalChildSignalForward(_ *exec.Cmd) (func(), func() bool, func()) {
 	return func() {}, func() bool { return false }, func() {}

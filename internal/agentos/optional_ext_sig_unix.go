@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/qiangli/yoke/pkg/binmgr"
+	"golang.org/x/sys/unix"
 )
 
 const (
@@ -23,26 +24,34 @@ const (
 
 func sigtermExitCode() int { return 128 + int(syscall.SIGTERM) }
 
-// signalOptionalChildReady tells the outer bashy that optionalChildContext
-// has installed SIGTERM and SIGUSR1 handlers in this child process. It is
-// called only by runLinkedOptionalExt (never by tool.Lookup in-process tools),
-// and always unsets the env var so it cannot leak to the tool itself.
-func signalOptionalChildReady() {
+// takeOptionalReadyPipe returns the ready pipe the outer bashy handed to this
+// child, or nil, and unsets its env var so neither reaches the tool. The caller
+// closes it before the tool runs.
+func takeOptionalReadyPipe() *os.File {
 	raw := os.Getenv(optionalReadyFDEnv)
 	_ = os.Unsetenv(optionalReadyFDEnv)
-	if raw == "" {
-		return
-	}
 	fd, err := strconv.Atoi(raw)
 	if err != nil || fd < 3 {
-		return
+		return nil
 	}
-	f := os.NewFile(uintptr(fd), "optional-ready")
-	if f == nil {
-		return
+	return os.NewFile(uintptr(fd), "optional-ready")
+}
+
+// signalOptionalChildReady tells the outer bashy that optionalChildContext
+// has installed SIGTERM and SIGUSR1 handlers in this child process.
+func signalOptionalChildReady() {
+	if f := takeOptionalReadyPipe(); f != nil {
+		_, _ = f.Write([]byte{'R'})
+		_ = f.Close()
 	}
-	_, _ = f.Write([]byte{'R'})
-	_ = f.Close()
+}
+
+// dropOptionalChildReady closes the pipe unread, for an in-process tool that
+// never installs a SIGUSR1 handler.
+func dropOptionalChildReady() {
+	if f := takeOptionalReadyPipe(); f != nil {
+		_ = f.Close()
+	}
 }
 
 // startOptionalChildSignalForward catches SIGTERM on the outer bashy process.
@@ -62,8 +71,10 @@ func startOptionalChildSignalForward(cmd *exec.Cmd) (markStarted func(), gotTerm
 
 	r, w, pipeErr := os.Pipe()
 	if pipeErr == nil {
-		fd := 3 + len(cmd.ExtraFiles)
-		cmd.ExtraFiles = append(cmd.ExtraFiles, w)
+		// The child inherits the pipe at its own number. cmd.ExtraFiles would
+		// put it at 3, over a descriptor the caller may have opened there.
+		fd := int(w.Fd())
+		_, _ = unix.FcntlInt(uintptr(fd), unix.F_SETFD, 0)
 		cmd.Env = append(stripEnvKey(cmd.Env, optionalReadyFDEnv), optionalReadyFDEnv+"="+strconv.Itoa(fd))
 		go func() {
 			var buf [1]byte

@@ -623,3 +623,44 @@ func TestOptionalExtSIGTERMToolchainCurl(t *testing.T) {
 		t.Fatalf("curl stub %d still alive after SIGTERM to bashy alone", stubPID)
 	}
 }
+
+// The ready pipe must neither replace a descriptor the caller opened nor stay
+// open in the command a tool starts.
+func TestOptionalExtKeepsCallerDescriptors(t *testing.T) {
+	bin := buildPart2Bashy(t)
+	home := t.TempDir()
+	hostBin := t.TempDir()
+	probe := filepath.Join(hostBin, "aws")
+	script := "#!/bin/sh\nif { true <&3; } 2>/dev/null; then cat <&3; else echo closed; fi\n"
+	if err := os.WriteFile(probe, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	data := filepath.Join(home, "data")
+	if err := os.WriteFile(data, []byte("caller data\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ name, line string }{
+		{"in-process", `"$1" timeout 20 "$2"`},
+		{"linked", `"$1" aws`},
+	} {
+		for _, fd := range []struct{ name, redirect, want string }{
+			{"open", ` 3<"$3"`, "caller data\n"},
+			{"closed", ` 3<&-`, "closed\n"},
+		} {
+			t.Run(tc.name+"/"+fd.name, func(t *testing.T) {
+				cmd := exec.Command("/bin/sh", "-c", tc.line+fd.redirect, "sh", bin, probe, data)
+				cmd.Env = []string{
+					"HOME=" + home,
+					"BASHY_HOME=" + filepath.Join(home, ".bashy"),
+					"BASHY_ADAPTER_CACHE=" + filepath.Join(home, "cache"),
+					"PATH=" + hostBin + ":/usr/bin:/bin",
+				}
+				var out, errOut bytes.Buffer
+				cmd.Stdout, cmd.Stderr = &out, &errOut
+				if err := cmd.Run(); err != nil || out.String() != fd.want {
+					t.Fatalf("descriptor 3: got %q (%v, stderr %q), want %q", out.String(), err, errOut.String(), fd.want)
+				}
+			})
+		}
+	}
+}

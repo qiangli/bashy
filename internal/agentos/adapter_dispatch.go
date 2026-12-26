@@ -329,9 +329,10 @@ func RunOptionalTool() {
 		name := os.Args[2]
 		refuseUnderCap(os.Args[2:])
 		if t := tool.Lookup(name); t != nil {
-			for _, k := range []string{"BASHY_SELF", adapterSelfEnv, adapterExecEnv, adapterInprocEnv, invokedAsEnv, optionalReadyFDEnv} {
+			for _, k := range []string{"BASHY_SELF", adapterSelfEnv, adapterExecEnv, adapterInprocEnv, invokedAsEnv} {
 				_ = os.Unsetenv(k)
 			}
+			dropOptionalChildReady()
 			dir, err := os.Getwd()
 			if err != nil {
 				fmt.Fprintf(os.Stderr, "bashy: %s: %v\n", name, err)
