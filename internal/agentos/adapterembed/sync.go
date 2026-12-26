@@ -35,6 +35,9 @@ func main() {
 	totalBytes := 0
 	for _, f := range layout.Folders {
 		srcDir := filepath.Join(repoRoot, f)
+		if _, err := os.Stat(srcDir); os.IsNotExist(err) && f == "examples" {
+			continue
+		}
 		err := filepath.WalkDir(srcDir, func(p string, d fs.DirEntry, werr error) error {
 			if werr != nil {
 				return werr

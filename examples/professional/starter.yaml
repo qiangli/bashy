@@ -1,4 +1,0 @@
-spec_dir: spec
-binary: professional
-shop_data: cmd/server/practice.json
-base_contract: spec/CONTRACT.md

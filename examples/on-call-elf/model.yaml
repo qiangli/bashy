@@ -1,7 +1,0 @@
-# Any OpenAI-compatible service works, including a local one.
-# For a model server on the same machine, use host.openshell.internal as the host.
-base_url: https://api.z.ai/api/coding/paas/v4
-model: glm-5.3
-host: api.z.ai
-port: 443
-key_env: GLM_API_KEY

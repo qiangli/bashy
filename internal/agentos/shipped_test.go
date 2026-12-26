@@ -237,12 +237,12 @@ func TestShippedIndexMatchesSourceTree(t *testing.T) {
 			t.Errorf("adapted verb %q is not in the shipped index as an adapter", n)
 		}
 	}
-	for _, src := range []string{"examples/desk/viewer/register.sh", "examples/on-call-elf/register.sh", "examples/google/register.sh"} {
+	for _, src := range []string{"bundled/desk/viewer/register.sh", "examples/on-call-elf/register.sh", "examples/google/register.sh"} {
 		if len(registerIdx[src]) == 0 {
 			t.Errorf("%s yields no names", src)
 		}
 	}
-	for want, src := range map[string]string{"viewer": "examples/desk/viewer/register.sh", "elf-check": "examples/on-call-elf/register.sh", "google-email-read": "examples/google/register.sh", "transcribe-whisper": "examples/transcribe/adapters/register.sh"} {
+	for want, src := range map[string]string{"viewer": "bundled/desk/viewer/register.sh", "elf-check": "examples/on-call-elf/register.sh", "google-email-read": "examples/google/register.sh", "transcribe-whisper": "examples/transcribe/adapters/register.sh"} {
 		if got := shippedRegisterPathOf(want); got != src {
 			t.Errorf("%s derived from %q, want %s", want, got, src)
 		}
@@ -322,7 +322,7 @@ func TestShippedUnregisteredRunsThenRegisteredRunsAsBefore(t *testing.T) {
 		t.Skip("the echo record uses /bin/sh")
 	}
 	shippedTestHome(t)
-	shippedFakeCheckout(t, "examples/board/register.sh", shippedEchoRegister("board", "board-ran", ""))
+	shippedFakeCheckout(t, "bundled/board/register.sh", shippedEchoRegister("board", "board-ran", ""))
 
 	stdout, stderr, code := captureShippedDispatch(t, "board", "--plain", "x")
 	if code != 0 {
@@ -407,7 +407,7 @@ func TestShippedRecordAppearingDuringSetupWins(t *testing.T) {
 		t.Skip("the echo record uses /bin/sh")
 	}
 	shippedTestHome(t)
-	checkout := shippedFakeCheckout(t, "examples/board/register.sh", shippedEchoRegister("board", "board-ran", ""))
+	checkout := shippedFakeCheckout(t, "bundled/board/register.sh", shippedEchoRegister("board", "board-ran", ""))
 	oldCheckout := shippedCheckout
 	shippedCheckout = func(string, string) (string, error) {
 		// Another process registers it between the index hit and the lock.
@@ -435,13 +435,13 @@ func TestShippedFailedSetupLeavesNoRegistration(t *testing.T) {
 		t.Skip("the echo record uses /bin/sh")
 	}
 	shippedTestHome(t)
-	checkout := shippedFakeCheckout(t, "examples/board/register.sh", shippedEchoRegister("board", "board-ran", "echo 'skill add refused' >&2\nexit 3\n"))
+	checkout := shippedFakeCheckout(t, "bundled/board/register.sh", shippedEchoRegister("board", "board-ran", "echo 'skill add refused' >&2\nexit 3\n"))
 
 	stdout, stderr, code := captureShippedDispatch(t, "board")
 	if code == 0 || stdout != "" {
 		t.Fatalf("code=%d stdout=%q stderr=%q", code, stdout, stderr)
 	}
-	for _, want := range []string{"skill add refused", "setup failed: register.sh exited 3", "to retry by hand: bashy " + filepath.Join(checkout, "examples", "board", "register.sh")} {
+	for _, want := range []string{"skill add refused", "setup failed: register.sh exited 3", "to retry by hand: bashy " + filepath.Join(checkout, "bundled", "board", "register.sh")} {
 		if !strings.Contains(stderr, want) {
 			t.Errorf("stderr lacks %q:\n%s", want, stderr)
 		}
@@ -493,7 +493,7 @@ func TestShippedConcurrentFirstRunsRegisterOnce(t *testing.T) {
 	}
 	home := shippedTestHome(t)
 	counter := filepath.Join(home, "runs")
-	shippedFakeCheckout(t, "examples/board/register.sh",
+	shippedFakeCheckout(t, "bundled/board/register.sh",
 		"#!/usr/bin/env bash\nset -euo pipefail\nsleep 1\necho run >> "+counter+"\n"+
 			"\"${BASHY_BIN:-bashy}\" commands add board --force --set exec.0=/bin/sh --set exec.1=-c --set 'exec.2=echo board-ran' --set effects.0=pure >/dev/null\n")
 	tool, _ := lookupShippedTool("board")

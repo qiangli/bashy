@@ -25,7 +25,7 @@ func selfInstallWakeup(parent context.Context, target string, fresh bool, out io
 			return
 		}
 	}
-	script := materializeEmbeddedAdapter("examples/wakeup/wakeup.bsh")
+	script := materializeEmbeddedAdapter("bundled/wakeup/wakeup.bsh")
 	ctx, cancel := context.WithTimeout(parent, 3*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, target, "--bashsharp", script, "--json")

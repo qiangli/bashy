@@ -61,7 +61,7 @@ func maintenanceEnv() []string {
 }
 
 func runShippedStewardCheck(ctx context.Context, output io.Writer, name string, args ...string) int {
-	path := materializeEmbeddedAdapter("examples/" + name + "/" + name + ".bsh")
+	path := materializeEmbeddedAdapter("bundled/" + name + "/" + name + ".bsh")
 	if path == "" {
 		return -1
 	}
@@ -72,7 +72,7 @@ func runShippedStewardCheck(ctx context.Context, output io.Writer, name string, 
 
 // A nested outpost check must stay in the outer duty's process group or job.
 func runNestedStewardOutpostCheck(ctx context.Context, args ...string) int {
-	path := materializeEmbeddedAdapter("examples/outpost-check/outpost-check.bsh")
+	path := materializeEmbeddedAdapter("bundled/outpost-check/outpost-check.bsh")
 	if path == "" {
 		return 127
 	}

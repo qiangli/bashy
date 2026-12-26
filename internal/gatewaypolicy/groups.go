@@ -23,7 +23,7 @@ type Table struct {
 // Load takes a snapshot of the shipped defaults and the owner's host overrides.
 func Load() (*Table, error) {
 	const filename = "gateway-groups.yaml"
-	data, err := adapterembed.FS.ReadFile("examples/defaults/" + filename)
+	data, err := adapterembed.FS.ReadFile("bundled/defaults/" + filename)
 	if err != nil {
 		return nil, err
 	}

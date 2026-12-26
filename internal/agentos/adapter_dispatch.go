@@ -643,7 +643,7 @@ func isDirPath(p string) bool {
 	return err == nil && fi.IsDir()
 }
 
-const embeddedOutpostHelper = "examples/desk/kit/outpost.bsh"
+const embeddedOutpostHelper = "bundled/desk/kit/outpost.bsh"
 
 // resolveAdapterScript locates <folder>/<entry>/<base>.bsh across explicit
 // overrides, the managed release checkout, the executable tree,
@@ -743,6 +743,7 @@ func hasAdapterSource(home string) bool {
 // adapterCandidateRoots and adapterSourceFetch) because no shipped
 // yoke/sprint wrapper exercises that branch any more.
 var embeddedAdapterBuildsGo = func(relSlash string) bool {
+	relSlash = layout.ResolveBundledPath(relSlash)
 	data, err := fs.ReadFile(adapterembed.FS, relSlash)
 	return err == nil &&
 		bytes.Contains(data, []byte(`gomod="$here/go.mod"`)) &&
@@ -761,6 +762,7 @@ func adapterScriptPathForOS(p, goos string) string {
 }
 
 func materializeEmbeddedAdapter(relSlash string) string {
+	relSlash = layout.ResolveBundledPath(relSlash)
 	if relSlash == defaultsScriptRel {
 		p, err := materializeEmbeddedDefaults()
 		if err != nil {
@@ -775,7 +777,7 @@ func materializeEmbeddedAdapter(relSlash string) string {
 	data = bytes.ReplaceAll(data, []byte("\r\n"), []byte("\n"))
 
 	var companion []byte
-	if strings.HasPrefix(relSlash, "examples/") && relSlash != embeddedOutpostHelper && bytes.Contains(data, []byte("outpost.bsh")) {
+	if (strings.HasPrefix(relSlash, "bundled/") || strings.HasPrefix(relSlash, "examples/")) && relSlash != embeddedOutpostHelper && bytes.Contains(data, []byte("outpost.bsh")) {
 		if raw, err := fs.ReadFile(adapterembed.FS, embeddedOutpostHelper); err == nil {
 			companion = bytes.ReplaceAll(raw, []byte("\r\n"), []byte("\n"))
 		}

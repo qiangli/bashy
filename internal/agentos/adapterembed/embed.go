@@ -14,5 +14,5 @@ import "embed"
 // The directory patterns include go.mod.embed and go.sum companions. A literal
 // go.mod would make go:embed treat its directory as a separate Go module.
 //
-//go:embed optional toolchain yoke examples
+//go:embed optional toolchain yoke bundled examples
 var FS embed.FS

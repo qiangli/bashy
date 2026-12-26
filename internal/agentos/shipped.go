@@ -120,7 +120,7 @@ func shippedTools() map[string]shippedTool {
 			}
 		}
 		for n, rel := range embeddedDefaultCommands() {
-			idx[n] = shippedTool{Name: n, Kind: shippedDefault, Source: rel}
+			idx[n] = shippedTool{Name: n, Kind: shippedDefault, Source: layout.ResolveBundledPath(rel)}
 		}
 		for n, fe := range adaptedVerbs {
 			idx[n] = shippedTool{Name: n, Kind: shippedAdapter, Source: fe[0] + "/" + fe[1]}
@@ -166,15 +166,17 @@ func lookupShippedTool(name string) (shippedTool, bool) {
 // repository-relative slash path → content.
 func shippedRegisterScripts() map[string][]byte {
 	out := map[string][]byte{}
-	_ = fs.WalkDir(adapterembed.FS, "examples", func(p string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() || !layout.IsShippedRegisterScript(p) {
+	for _, root := range []string{"bundled", "examples"} {
+		_ = fs.WalkDir(adapterembed.FS, root, func(p string, d fs.DirEntry, err error) error {
+			if err != nil || d.IsDir() || !layout.IsShippedRegisterScript(p) {
+				return nil
+			}
+			if data, rerr := fs.ReadFile(adapterembed.FS, p); rerr == nil {
+				out[p] = data
+			}
 			return nil
-		}
-		if data, rerr := fs.ReadFile(adapterembed.FS, p); rerr == nil {
-			out[p] = data
-		}
-		return nil
-	})
+		})
+	}
 	return out
 }
 

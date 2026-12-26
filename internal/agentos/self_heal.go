@@ -26,7 +26,7 @@ import (
 )
 
 const (
-	defaultsScriptRel  = "examples/defaults/bashy-defaults.bsh"
+	defaultsScriptRel  = "bundled/defaults/bashy-defaults.bsh"
 	healRepairInterval = 10 * time.Minute
 )
 

@@ -11,12 +11,45 @@ import (
 	"strings"
 )
 
-// Folders lists the top-level adapter trees embedded in FS.
-var Folders = []string{"optional", "toolchain", "yoke", "examples"}
+// BundledExamples lists the twelve apps that stay inside bashy under bundled/.
+var BundledExamples = map[string]bool{
+	"apps":            true,
+	"board":           true,
+	"defaults":        true,
+	"desk":            true,
+	"outpost-check":   true,
+	"outpost-profile": true,
+	"self-heal":       true,
+	"source":          true,
+	"today":           true,
+	"toolbox":         true,
+	"tray":            true,
+	"wakeup":          true,
+}
 
-// ExtraExampleScripts lists adapter/helper .bsh scripts under examples/ whose
-// filenames do not match their immediate parent directory name.
+// ResolveBundledPath maps a legacy examples/<bundled>/... path to
+// bundled/<bundled>/.... Non-bundled paths are returned unchanged.
+func ResolveBundledPath(relSlash string) string {
+	rel := strings.TrimPrefix(relSlash, "./")
+	rest, ok := strings.CutPrefix(rel, "examples/")
+	if !ok {
+		return relSlash
+	}
+	name, _, _ := strings.Cut(rest, "/")
+	if BundledExamples[name] {
+		return "bundled/" + rest
+	}
+	return relSlash
+}
+
+// Folders lists the top-level adapter trees embedded in FS.
+var Folders = []string{"optional", "toolchain", "yoke", "bundled", "examples"}
+
+// ExtraExampleScripts lists adapter/helper .bsh scripts under bundled/ or
+// examples/ whose filenames do not match their immediate parent directory name.
 var ExtraExampleScripts = map[string]bool{
+	"bundled/defaults/bashy-defaults.bsh":                  true,
+	"bundled/desk/kit/outpost.bsh":                         true,
 	"examples/circle-storage/fix-hub-storage.bsh":          true,
 	"examples/circle-storage/fix-recipient-membership.bsh": true,
 	"examples/defaults/bashy-defaults.bsh":                 true,
@@ -25,13 +58,13 @@ var ExtraExampleScripts = map[string]bool{
 }
 
 // IsShippedRegisterScript reports whether relSlash is a shipped tool's own
-// registration script: `examples/<app>/register.sh`, at any depth, except a
-// test fixture. These travel in the bundle as DATA (never run from the
-// mirror) so the front door can derive the index of shipped tool names from
-// them (internal/agentos/shipped.go) without a hand-kept second list.
+// registration script: `bundled/<app>/register.sh` or `examples/<app>/register.sh`,
+// at any depth, except a test fixture. These travel in the bundle as DATA
+// (never run from the mirror) so the front door can derive the index of shipped
+// tool names from them (internal/agentos/shipped.go) without a hand-kept second list.
 func IsShippedRegisterScript(relSlash string) bool {
 	relSlash = strings.TrimPrefix(relSlash, "./")
-	if !strings.HasPrefix(relSlash, "examples/") || path.Base(relSlash) != "register.sh" {
+	if (!strings.HasPrefix(relSlash, "bundled/") && !strings.HasPrefix(relSlash, "examples/")) || path.Base(relSlash) != "register.sh" {
 		return false
 	}
 	return !strings.Contains(relSlash, "/internal/fixture/") && !strings.Contains(relSlash, "/testdata/")
@@ -172,9 +205,9 @@ func Companions(scriptPath string, data []byte) []Companion {
 		files = append(files, goModuleFiles[:]...)
 	}
 	switch scriptPath {
-	case "examples/defaults/bashy-defaults.bsh":
+	case "bundled/defaults/bashy-defaults.bsh", "examples/defaults/bashy-defaults.bsh":
 		files = append(files, Companion{Embedded: "gateway-groups.yaml", Runtime: "gateway-groups.yaml"})
-	case "examples/today/today.bsh":
+	case "bundled/today/today.bsh", "examples/today/today.bsh":
 		files = append(files,
 			Companion{Embedded: "runner/engine.bsh", Runtime: "runner/engine.bsh"},
 			Companion{Embedded: "runner/go.mod.embed", Runtime: "runner/go.mod"})
@@ -183,7 +216,7 @@ func Companions(scriptPath string, data []byte) []Companion {
 		}
 		files = append(files, Companion{Embedded: "cmd/server/main.go.embed", Runtime: "cmd/server/main.go"})
 
-	case "examples/board/tasks/tasks.bsh":
+	case "bundled/board/tasks/tasks.bsh", "examples/board/tasks/tasks.bsh":
 		for _, name := range []string{"app.mod", "index.html", "site.json"} {
 			files = append(files, Companion{Embedded: name, Runtime: name})
 		}
@@ -224,7 +257,7 @@ func Companions(scriptPath string, data []byte) []Companion {
 		}
 	case "examples/research/research.bsh":
 		files = append(files, Companion{Embedded: "interests.yaml", Runtime: "interests.yaml"})
-	case "examples/apps/apps.bsh":
+	case "bundled/apps/apps.bsh", "examples/apps/apps.bsh":
 		files = append(files, Companion{Embedded: "sources.yaml", Runtime: "sources.yaml"},
 			Companion{Embedded: "starters.yaml", Runtime: "starters.yaml"})
 	case "examples/cast/cast.bsh":
@@ -246,7 +279,7 @@ func Companions(scriptPath string, data []byte) []Companion {
 		for _, name := range []string{"shaped.json", "contract.bsh", "checks/chat.bsh"} {
 			files = append(files, Companion{Embedded: name, Runtime: name})
 		}
-	case "examples/toolbox/toolbox.bsh":
+	case "bundled/toolbox/toolbox.bsh", "examples/toolbox/toolbox.bsh":
 		files = append(files, Companion{Embedded: "bin/toolbox", Runtime: "bin/toolbox", Executable: true})
 	case "examples/site-check/site-check.bsh":
 		for _, name := range []string{"go.mod", "main.go", "passive.go"} {

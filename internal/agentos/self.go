@@ -296,7 +296,7 @@ the install still succeeds and prints the command to run later.
 const selfDefaultsTimeout = 3 * time.Minute
 
 // selfDefaultsScript is the defaults command inside the bashy source tree.
-const selfDefaultsScript = "examples/defaults/bashy-defaults.bsh"
+const selfDefaultsScript = "bundled/defaults/bashy-defaults.bsh"
 
 // selfInstallDefaults sets up the default commands and kb pages with the
 // freshly installed bashy: prefer its release source pin, then use the
