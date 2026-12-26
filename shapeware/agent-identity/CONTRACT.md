@@ -394,3 +394,11 @@ $ session gotest github.com/qiangli/yoke/pkg/bus TestBoardSender
 PASS TestBoardSender
 ```
 exit: 0
+
+### A-50
+A pinned sprint instance and its terminal may have separate cards. Only a unique control socket on the same living process with the same verified start time identifies the session.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/team TestSeatSessionProcess
+PASS TestSeatSessionProcess
+```
+exit: 0
