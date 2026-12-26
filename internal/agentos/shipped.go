@@ -48,7 +48,6 @@
 package agentos
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
 	"io"
@@ -57,7 +56,6 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"sort"
 	"strings"
@@ -108,16 +106,26 @@ var (
 	shippedIndex map[string]shippedTool
 )
 
-// externalExampleShipped lists tools that moved to dhnt/examples and do not
-// have a row in bundled/defaults/bashy-defaults.bsh. First use fetches the
-// release-pinned source (including examples/); offline without it fails with
-// the command to retry.
-var externalExampleShipped = map[string]shippedTool{
-	"table":                {Name: "table", Kind: shippedRegister, Source: "examples/table/register.sh"},
-	"site-check":           {Name: "site-check", Kind: shippedRegister, Source: "examples/site-check/register.sh"},
-	"sentence-exam":        {Name: "sentence-exam", Kind: shippedRegister, Source: "examples/sentence-exam/sentence-exam.bsh"},
-	"transcribe-whisper":   {Name: "transcribe-whisper", Kind: shippedRegister, Source: "examples/transcribe/adapters/register.sh"},
-	"transcribe-webm-opus": {Name: "transcribe-webm-opus", Kind: shippedRegister, Source: "examples/transcribe/webm-opus/register.sh"},
+// externalExampleIndex reads the generated examples-index.txt embedded from
+// the pinned dhnt/examples register.sh files. There is no hand-kept list.
+func externalExampleIndex() map[string]shippedTool {
+	out := map[string]shippedTool{}
+	data, err := fs.ReadFile(adapterembed.FS, "examples-index.txt")
+	if err != nil {
+		return out
+	}
+	for _, line := range strings.Split(strings.ReplaceAll(string(data), "\r\n", "\n"), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		name, src, ok := strings.Cut(line, "|")
+		if !ok || name == "" || src == "" {
+			continue
+		}
+		out[name] = shippedTool{Name: name, Kind: shippedRegister, Source: src}
+	}
+	return out
 }
 
 // shippedTools returns the index, built once from the embedded sources.
@@ -126,7 +134,7 @@ var externalExampleShipped = map[string]shippedTool{
 func shippedTools() map[string]shippedTool {
 	shippedOnce.Do(func() {
 		idx := map[string]shippedTool{}
-		for n, t := range externalExampleShipped {
+		for n, t := range externalExampleIndex() {
 			idx[n] = t
 		}
 		for rel, names := range shippedRegisterIndex() {
@@ -225,109 +233,16 @@ func shippedEmbeddedSiblings(rel string) map[string][]byte {
 	return out
 }
 
-// The shapes a shipped register.sh spells `commands add` in. Anything else
-// is a parser miss, which shipped_test.go reports by file so a new shape is
-// added here rather than silently dropped from the index.
-var (
-	reCommandsAdd  = regexp.MustCompile(`commands add\s+("?\$\{?[A-Za-z_][A-Za-z0-9_]*\}?"?|[a-z0-9][a-z0-9._-]*)`)
-	reLiteralName  = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]*$`)
-	reDefaultParam = regexp.MustCompile(`(?m)^\s*([A-Za-z_][A-Za-z0-9_]*)=\$\{1:-([a-z0-9][a-z0-9._-]*)\}`)
-	reAssignment   = regexp.MustCompile(`(?m)^\s*([A-Za-z_][A-Za-z0-9_]*)=([a-z0-9][a-z0-9._-]*)\s*$`)
-	reForSpec      = regexp.MustCompile(`(?s)for spec in ([^;]+);\s*do.*?IFS=: read -r ([A-Za-z_][A-Za-z0-9_]*)`)
-	reWrapperFn    = regexp.MustCompile(`(?m)^([a-z_][a-z0-9_]*)\(\)\s*\{\s*\n\s*([A-Za-z_][A-Za-z0-9_]*)=\$1`)
-	// VAR=$(reader "$here/LIST.yaml" …) … while IFS=… read -r NAME … done <<< "$VAR"
-	reYamlRead = regexp.MustCompile(`(?m)^\s*([A-Za-z_][A-Za-z0-9_]*)=\$\([a-z_]+ "\$here/([a-z0-9_-]+\.yaml)"`)
-	reYamlName = regexp.MustCompile(`(?m)^-\s+name:\s*([a-z0-9][a-z0-9._-]*)\s*$`)
-)
-
 // registerScriptNames extracts the names a register.sh registers through
-// `commands add`. It reads the script statically, so it is portable and
-// never runs anything; the shapes are the ones the shipped scripts use.
+// `commands add`. Delegates to layout.RegisterScriptNames so sync.go and
+// shipped.go share one parser.
 func registerScriptNames(data []byte) []string {
-	return registerScriptNamesWith(data, nil)
+	return layout.RegisterScriptNames(data)
 }
 
-// registerScriptNamesWith is registerScriptNames with the script's sibling
-// data files (name → content) for the shape that reads its names from a
-// YAML list beside it.
+// registerScriptNamesWith delegates to layout.RegisterScriptNamesWith.
 func registerScriptNamesWith(data []byte, siblings map[string][]byte) []string {
-	text := string(bytes.ReplaceAll(data, []byte("\r\n"), []byte("\n")))
-	seen := map[string]bool{}
-	var names []string
-	add := func(n string) {
-		if reLiteralName.MatchString(n) && !seen[n] {
-			seen[n] = true
-			names = append(names, n)
-		}
-	}
-	for _, m := range reCommandsAdd.FindAllStringSubmatch(text, -1) {
-		tok := m[1]
-		if reLiteralName.MatchString(tok) {
-			add(tok)
-			continue
-		}
-		variable := strings.Trim(tok, `"${}`)
-		for _, n := range resolveRegisterVariable(text, variable, siblings) {
-			add(n)
-		}
-	}
-	return names
-}
-
-// resolveRegisterVariable finds the literal values a script's variable takes
-// before `commands add "$variable"`: a positional default, a plain
-// assignment, the first field of each word of a `for spec in …` loop, the
-// literal first argument of a wrapper function that assigns it from $1, or
-// the `name:` entries of the sibling YAML list a `while read` loop over it
-// consumes.
-func resolveRegisterVariable(text, variable string, siblings map[string][]byte) []string {
-	var out []string
-	for _, m := range reDefaultParam.FindAllStringSubmatch(text, -1) {
-		if m[1] == variable {
-			out = append(out, m[2])
-		}
-	}
-	for _, m := range reAssignment.FindAllStringSubmatch(text, -1) {
-		if m[1] == variable {
-			out = append(out, m[2])
-		}
-	}
-	for _, m := range reForSpec.FindAllStringSubmatch(text, -1) {
-		if m[2] != variable {
-			continue
-		}
-		for _, word := range strings.Fields(m[1]) {
-			first, _, _ := strings.Cut(word, ":")
-			out = append(out, first)
-		}
-	}
-	for _, m := range reWrapperFn.FindAllStringSubmatch(text, -1) {
-		if m[2] != variable {
-			continue
-		}
-		call := regexp.MustCompile(`(?m)^\s*` + regexp.QuoteMeta(m[1]) + `\s+([a-z0-9][a-z0-9._-]*)`)
-		for _, c := range call.FindAllStringSubmatch(text, -1) {
-			out = append(out, c[1])
-		}
-	}
-	if len(out) == 0 {
-		// The loop `while … read -r VARIABLE … done <<< "$LIST"` over a list a
-		// sibling YAML provides: the names are that YAML's `- name:` entries.
-		loop := regexp.MustCompile(`(?s)while IFS=\S* read -r ` + regexp.QuoteMeta(variable) + `\b.*?done <<< "\$([A-Za-z_][A-Za-z0-9_]*)"`)
-		for _, l := range loop.FindAllStringSubmatch(text, -1) {
-			for _, m := range reYamlRead.FindAllStringSubmatch(text, -1) {
-				if m[1] != l[1] {
-					continue
-				}
-				if yaml, ok := siblings[m[2]]; ok {
-					for _, y := range reYamlName.FindAllStringSubmatch(string(yaml), -1) {
-						out = append(out, y[1])
-					}
-				}
-			}
-		}
-	}
-	return out
+	return layout.RegisterScriptNamesWith(data, siblings)
 }
 
 // Seams: tests replace these so no test reaches the network.

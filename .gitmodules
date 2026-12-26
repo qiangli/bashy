@@ -1,0 +1,4 @@
+[submodule "examples"]
+	path = examples
+	url = https://github.com/dhnt/examples.git
+	branch = s987-sentence-exam-mod

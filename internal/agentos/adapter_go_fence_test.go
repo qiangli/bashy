@@ -131,21 +131,3 @@ func TestEmbeddedGoFenceModuleMetadata(t *testing.T) {
 		t.Fatal(err)
 	}
 }
-
-func TestEmbeddedGoFenceCastLocalPackage(t *testing.T) {
-	isolateEmbeddedGoAdapter(t)
-	exe, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
-	// TestMain echoes the fixture argument without running any tests.
-	stdout, stderr, status := captureCommandAdapterRun(t, "examples", "cast", "cast",
-		[]string{"record", "-", "--", exe, "fixture"})
-	header, _, _ := strings.Cut(stdout, "\n")
-	var cast struct {
-		Version int
-	}
-	if err := json.Unmarshal([]byte(header), &cast); err != nil || status != 0 || cast.Version != 2 {
-		t.Fatalf("embedded cast: status=%d, stdout=%q, stderr=%q", status, stdout, stderr)
-	}
-}

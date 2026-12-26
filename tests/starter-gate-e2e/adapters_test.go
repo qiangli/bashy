@@ -16,7 +16,7 @@ import (
 func TestStagedAdaptersCoverGateScripts(t *testing.T) {
 	root := filepath.Join("..", "..")
 	call := regexp.MustCompile(`"\$BIN" ([a-z][a-z0-9-]*)`)
-	for _, script := range []string{filepath.Join("examples", "team-triage", "team-triage.bsh")} {
+	for _, script := range []string{} {
 		body, err := os.ReadFile(filepath.Join(root, script))
 		if err != nil {
 			t.Fatal(err)

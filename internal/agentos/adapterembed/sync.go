@@ -94,6 +94,13 @@ func main() {
 			fatalf("walk %s: %v", srcDir, err)
 		}
 	}
+	if idx, err := layout.GenerateExamplesIndex(repoRoot); err != nil {
+		fatalf("generate examples index: %v", err)
+	} else if idx != "" {
+		if err := os.WriteFile(filepath.Join(here, "examples-index.txt"), []byte(idx), 0o644); err != nil {
+			fatalf("write examples-index.txt: %v", err)
+		}
+	}
 	fmt.Printf("synced %d adapter .bsh scripts (%d bytes)\n", count, totalBytes)
 }
 

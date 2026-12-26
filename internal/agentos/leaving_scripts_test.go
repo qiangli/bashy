@@ -5,23 +5,22 @@ package agentos
 
 import (
 	"errors"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/qiangli/bashy/internal/agentos/adapterembed/layout"
 )
 
-// TestLeavingExampleScriptsByNameOnlineAndOffline proves every one of the 15
-// leaving built-in scripts (ANSWER-972cc34b.md point 3) still resolves by name:
-//   - online: fetches the pinned source and resolves from the hydrated checkout
-//   - offline (no checkout, fetch fails): fails and names the fix
-func TestLeavingExampleScriptsByNameOnlineAndOffline(t *testing.T) {
+// TestLeavingExampleScriptsLookupAndOfflineMessage is a unit test proving the
+// lookup path and offline error message for the leaving scripts
+// (ANSWER-972cc34b.md point 3). It stubs checkout/fetch and does NOT prove
+// the real scripts execute; that proof runs from the pinned dhnt/examples
+// submodule.
+func TestLeavingExampleScriptsLookupAndOfflineMessage(t *testing.T) {
 	scripts := []struct {
 		name string
 		rel  string
-		ship bool // also indexed by lookupShippedTool
+		ship bool // indexed by lookupShippedTool
 	}{
 		{"storefront", "examples/storefront/storefront.bsh", true},
 		{"professional", "examples/professional/professional.bsh", true},
@@ -37,7 +36,7 @@ func TestLeavingExampleScriptsByNameOnlineAndOffline(t *testing.T) {
 		{"shaping/profile-page", "examples/shaping/profile-page/profile-page.bsh", false},
 		{"fix-hub-storage", "examples/circle-storage/fix-hub-storage.bsh", true},
 		{"fix-recipient-membership", "examples/circle-storage/fix-recipient-membership.bsh", true},
-		{"sentence-exam", "examples/sentence-exam/sentence-exam.bsh", true},
+		{"sentence-exam", "examples/sentence-exam/sentence-exam.bsh", false},
 	}
 
 	if got := layout.ResolveBundledPath("examples/storefront/storefront.bsh"); got != "examples/storefront/storefront.bsh" {
@@ -46,7 +45,6 @@ func TestLeavingExampleScriptsByNameOnlineAndOffline(t *testing.T) {
 
 	for _, sc := range scripts {
 		t.Run(sc.name, func(t *testing.T) {
-			// Shipped front-door lookup for named commands (online checkout + offline fix message).
 			if sc.ship {
 				shippedTestHome(t)
 				tool, ok := lookupShippedTool(sc.name)
@@ -70,32 +68,12 @@ func TestLeavingExampleScriptsByNameOnlineAndOffline(t *testing.T) {
 				if !strings.Contains(stderr, "bashy src fetch bashy") {
 					t.Fatalf("offline %s stderr missing fix hint:\n%s", sc.name, stderr)
 				}
-
-				// Online: checkout supplies the script path and setup runs from it.
-				checkout := t.TempDir()
-				srcPath := filepath.Join(checkout, filepath.FromSlash(tool.Source))
-				if err := os.MkdirAll(filepath.Dir(srcPath), 0o755); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.WriteFile(srcPath, []byte("#!/bin/sh\necho ok\n"), 0o755); err != nil {
-					t.Fatal(err)
-				}
-				shippedCheckout = func(string, string) (string, error) {
-					return checkout, nil
-				}
-				if tool.Kind == shippedRegister {
-					body := shippedEchoRegister(sc.name, "ran-"+sc.name, "")
-					if err := os.WriteFile(srcPath, []byte(body), 0o755); err != nil {
-						t.Fatal(err)
-					}
-					stdout, stderr, code := captureShippedDispatch(t, sc.name)
-					if code != 0 || !strings.Contains(stdout, "ran-"+sc.name) {
-						t.Fatalf("online %s code=%d stdout=%q stderr=%q", sc.name, code, stdout, stderr)
-					}
+				if tool.Source == "" {
+					t.Fatalf("%s has empty Source", sc.name)
 				}
 			}
 
-			// Direct resolveAdapterScript path for directory-style entries (e.g. site/chat, shaping/profile-page).
+			// Direct resolveAdapterScript path: offline vs non-offline error distinction.
 			if !strings.HasPrefix(sc.name, "fix-") {
 				home := t.TempDir()
 				t.Setenv("BASHY_HOME", home)
@@ -107,23 +85,31 @@ func TestLeavingExampleScriptsByNameOnlineAndOffline(t *testing.T) {
 				})
 				adapterCandidateRoots = func() []string { return nil }
 
-				// Offline: fetch fails and returns empty path (with stderr hint).
-				fetched := false
-				adapterSourceFetch = func(string) error {
-					fetched = true
-					return errors.New("offline")
-				}
+				// Offline error says "not available offline" and names the fix.
+				adapterSourceFetch = func(string) error { return errors.New("offline") }
 				_, stderr, _ := captureShipped(t, func() int {
 					if p := resolveAdapterScript("examples", sc.name); p != "" {
 						t.Errorf("offline resolveAdapterScript(examples, %q) = %q, want empty", sc.name, p)
 					}
 					return 0
 				})
-				if !fetched {
-					t.Errorf("resolveAdapterScript(examples, %q) did not attempt fetch when missing", sc.name)
+				if !strings.Contains(stderr, "not available offline") || !strings.Contains(stderr, "bashy src fetch bashy") {
+					t.Errorf("offline stderr = %q, want offline + fix hint", stderr)
 				}
-				if !strings.Contains(stderr, "bashy src fetch bashy") {
-					t.Errorf("offline resolveAdapterScript(examples, %q) stderr missing fix hint: %q", sc.name, stderr)
+
+				// Non-offline error prints real cause and does NOT falsely say "offline".
+				adapterSourceFetch = func(string) error { return errors.New("checksum mismatch") }
+				_, stderr, _ = captureShipped(t, func() int {
+					if p := resolveAdapterScript("examples", sc.name); p != "" {
+						t.Errorf("bad-fetch resolveAdapterScript(examples, %q) = %q, want empty", sc.name, p)
+					}
+					return 0
+				})
+				if strings.Contains(stderr, "not available offline") {
+					t.Errorf("non-offline error falsely reported offline: %q", stderr)
+				}
+				if !strings.Contains(stderr, "checksum mismatch") || !strings.Contains(stderr, "bashy src fetch bashy") {
+					t.Errorf("non-offline stderr = %q, want real cause + fix hint", stderr)
 				}
 			}
 		})

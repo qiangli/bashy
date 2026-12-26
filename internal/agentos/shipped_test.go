@@ -247,9 +247,10 @@ func TestShippedIndexMatchesSourceTree(t *testing.T) {
 			t.Errorf("%s derived from %q, want %s", want, got, src)
 		}
 	}
+	extIdx := externalExampleIndex()
 	for src := range shippedOperatorOnly {
 		found := false
-		for _, tool := range externalExampleShipped {
+		for _, tool := range extIdx {
 			if tool.Source == src {
 				found = true
 				break
@@ -275,6 +276,31 @@ func TestShippedEveryNameResolvesOrIsRegistrable(t *testing.T) {
 	names := shippedNames()
 	if len(names) < 100 {
 		t.Fatalf("only %d shipped names; the index lost a source", len(names))
+	}
+	// Verify every generated examples-index.txt matches a fresh scan when examples/ is filled.
+	if generated, err := layout.GenerateExamplesIndex(root); err != nil {
+		t.Fatalf("GenerateExamplesIndex: %v", err)
+	} else if generated != "" {
+		embedded, rerr := fs.ReadFile(adapterembed.FS, "examples-index.txt")
+		if rerr != nil {
+			t.Fatalf("read embedded examples-index.txt: %v", rerr)
+		}
+		if string(embedded) != generated {
+			t.Fatalf("embedded examples-index.txt drifted from examples/ (run `go generate ./internal/agentos/adapterembed`)")
+		}
+	}
+	// Verify every rc.61 shipped tool name is still known (zero silent losses).
+	if raw, err := os.ReadFile(filepath.Join("testdata", "rc61-shipped-names.txt")); err == nil {
+		idx := shippedTools()
+		for _, line := range strings.Split(strings.TrimSpace(string(raw)), "\n") {
+			name, _, _ := strings.Cut(strings.TrimSpace(line), "|")
+			if name == "" {
+				continue
+			}
+			if _, ok := idx[name]; !ok {
+				t.Errorf("rc.61 shipped name %q is missing from shippedTools()", name)
+			}
+		}
 	}
 	for _, name := range names {
 		tool := shippedTools()[name]

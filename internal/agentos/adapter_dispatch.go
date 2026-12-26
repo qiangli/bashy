@@ -710,7 +710,11 @@ func resolveAdapterScript(folder, entry string) string {
 					return p
 				}
 			} else if strings.HasPrefix(relSlash, "examples/") {
-				fmt.Fprintf(os.Stderr, "bashy: %s is in dhnt/examples and not available offline: %v\n  fix: run 'bashy src fetch bashy' while online, then retry\n", relSlash, err)
+				if isOfflineFetchError(err) {
+					fmt.Fprintf(os.Stderr, "bashy: %s is in dhnt/examples and not available offline: %v\n  fix: run 'bashy src fetch bashy' while online, then retry\n", relSlash, err)
+				} else {
+					fmt.Fprintf(os.Stderr, "bashy: %s is in dhnt/examples and could not be fetched: %v\n  fix: run 'bashy src fetch bashy' and retry\n", relSlash, err)
+				}
 			} else if refreshSrcPinForAdapters(home) == nil &&
 				(hasAdapterSource(home) || strings.TrimSpace(os.Getenv("BASHY_ADAPTER_DEBUG")) != "") {
 				// A checkout that is present and still refused is the cause
@@ -724,6 +728,27 @@ func resolveAdapterScript(folder, entry string) string {
 	}
 
 	return materializeEmbeddedAdapter(relSlash)
+}
+
+func isOfflineFetchError(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := strings.ToLower(err.Error())
+	for _, tok := range []string{
+		"offline",
+		"no such host",
+		"connection refused",
+		"network is unreachable",
+		"temporary failure in name resolution",
+		"i/o timeout",
+		"dial tcp",
+	} {
+		if strings.Contains(msg, tok) {
+			return true
+		}
+	}
+	return false
 }
 
 func installedAdapterScript(home, rel string) string {

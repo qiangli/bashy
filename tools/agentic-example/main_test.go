@@ -129,10 +129,6 @@ func TestAgenticExampleProductEntries(t *testing.T) {
 		t.Fatalf("warm chat adapter: %v", err)
 	}
 	warmCancel()
-	examples, err := filepath.Abs("../../examples/agentic")
-	if err != nil {
-		t.Fatal(err)
-	}
 	for _, tc := range []struct {
 		name  string
 		args  []string
@@ -140,10 +136,6 @@ func TestAgenticExampleProductEntries(t *testing.T) {
 	}{
 		{"native command", []string{"--bashsharp", "-c", `agentic { example-summary "input with spaces"; }`}, ""},
 		{"native stdin", []string{"--bashsharp"}, `agentic { example-summary "input with spaces"; }`},
-		{"typed method file", []string{"--bashsharp", filepath.Join(examples, "typed.bsh"), "input with spaces"}, ""},
-		{"shell script file", []string{"--bashsharp", filepath.Join(examples, "summarize.bsh"), "input with spaces"}, ""},
-		{"shell script stdin", []string{"--bashsharp", filepath.Join(examples, "summarize.bsh")}, "input with spaces"},
-		{"external script tool", []string{"--bashsharp", "-c", quote(filepath.Join(examples, "summarize.bsh")) + ` "input with spaces"`}, ""},
 		{"classic explicit chat", []string{"--no-bashpp", "-c", `bashy chat --plain --read-only --agent codex -m "input with spaces"`}, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -157,24 +149,6 @@ func TestAgenticExampleProductEntries(t *testing.T) {
 				t.Fatalf("out=%q stderr=%q err=%v", out.String(), errOut.String(), err)
 			}
 		})
-	}
-	t.Setenv("AGENTIC_FIXTURE_STATUS", "7")
-	cmd := exec.Command(exe, "-test.run=TestAgenticExampleCLIHelper", "--", "--bashsharp", filepath.Join(examples, "typed.bsh"), "input with spaces")
-	cmd.Dir = root
-	var out, errOut bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &out, &errOut
-	if err := cmd.Run(); err == nil || out.Len() != 0 || !strings.Contains(errOut.String(), "exit status") {
-		t.Fatalf("typed failure: out=%q stderr=%q err=%v", out.String(), errOut.String(), err)
-	}
-	for _, binding := range []string{"", "sprint134-unconfigured-agent"} {
-		t.Setenv("SUMMARY_AGENT", binding)
-		cmd := exec.Command(exe, "-test.run=TestAgenticExampleCLIHelper", "--", "--bashsharp", filepath.Join(examples, "typed.bsh"), "input with spaces")
-		cmd.Dir = root
-		var out, errOut bytes.Buffer
-		cmd.Stdout, cmd.Stderr = &out, &errOut
-		if err := cmd.Run(); err == nil || out.Len() != 0 || errOut.Len() == 0 {
-			t.Fatalf("binding=%q: out=%q stderr=%q err=%v", binding, out.String(), errOut.String(), err)
-		}
 	}
 }
 

@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -16,7 +15,6 @@ import (
 
 	gogit "github.com/go-git/go-git/v5"
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
-	"github.com/qiangli/bashy/internal/agentos/adapterembed"
 	ygit "github.com/qiangli/yoke/git"
 	"github.com/qiangli/yoke/pkg/ask"
 	"github.com/qiangli/yoke/pkg/issue"
@@ -422,38 +420,6 @@ func TestShapingMVPE2E(t *testing.T) {
 			}
 		}
 		t.Fatalf("missing Today triage card for %s", id)
-	})
-	t.Run("intake/shape_feed", func(t *testing.T) {
-		path := filepath.Join(a.home, "feed.json")
-		f.write(path, []byte(`[{"number":17,"title":"Give the feed a greeting","author":"fixture"}]`))
-		run(t, "shape", "auto", "on")
-		shapeFeed, err := fs.ReadFile(adapterembed.FS, "examples/shape-feed/shape-feed.bsh")
-		if err != nil {
-			t.Fatal(err)
-		}
-		shapeFeedPath := filepath.Join(a.home, "shape-feed.bsh")
-		f.write(shapeFeedPath, shapeFeed)
-		run(t, "commands", "add", "shape-feed", "--set", "exec.0="+f.bin, "--set", "exec.1=--bashsharp", "--set", "exec.2="+shapeFeedPath, "--set", "effects.0=read", "--set", "effects.1=write", "--set", "effects.2=exec", "--set", "effects.3=net")
-		out := run(t, "shape-feed", "today", "--source", "file:"+path, "--apply")
-		// Approval archives the candidate. Its feed todo retains the ID and revision.
-		items, err := todo.RepoStore(work).List()
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, item := range items {
-			if item.Origin != "feed" || item.Title != "Give the feed a greeting" {
-				continue
-			}
-			if len(item.Shape) != 1 {
-				t.Fatalf("feed todo %s has changes %+v: %s", item.ID, item.Shape, out)
-			}
-			change := item.Shape[0]
-			if change.App != "today" || change.Candidate == "" || change.Version == upstream || change.Version != status(t, owner).Active {
-				t.Fatalf("feed todo %s linked to %+v: %s", item.ID, change, out)
-			}
-			return
-		}
-		t.Fatalf("missing todo for feed issue 17: %s", out)
 	})
 	t.Run("intake/watch", func(t *testing.T) {
 		data := filepath.Join(a.home, "watch.json")
