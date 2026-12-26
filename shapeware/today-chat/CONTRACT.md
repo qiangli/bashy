@@ -640,3 +640,11 @@ $ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayLargeList
 PASS TestTodayLargeList
 ```
 exit: 0
+
+### A-71
+An owner message to a manager pinned by instance reaches the live terminal even when the instance and control socket are on separate cards.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/meet TestTodayPinnedManager
+PASS TestTodayPinnedManager
+```
+exit: 0
