@@ -755,7 +755,7 @@ exit: 0
 ## Phone access
 
 ### A-84
-The local Today header opens the same Phone access component as Settings. It selects Today. Settings keeps the original default apps. Opening the panel does not create a pass. Files and terminal remain opt-in.
+The local Today header opens the same Phone access component as Settings. It selects Today. Settings keeps the original default apps. Opening the panel while off creates no code. On a managed network, opening it while enabled shows the current code or the connected phone. Files and terminal remain opt-in.
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayPhonePanel
 PASS TestTodayPhonePanel
@@ -879,5 +879,29 @@ Unauthenticated requests must never trigger network probes. Check for address ch
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/webconsole TestPhoneProbeRate
 PASS TestPhoneProbeRate
+```
+exit: 0
+
+### A-100
+On Today and in Settings, one click allows phones and shows one large code in view at desktop and phone widths. A double click leaves access on. Fold More choices. Switching between name and address reuses the code. Keep Turn off last and ignore it for one second after a transition.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestPhoneOneClick
+PASS TestPhoneOneClick
+```
+exit: 0
+
+### A-101
+Count down to expiry and offer New code. Changing apps or duration replaces the open code. Show the connected phone after a scan, then wait for Add another phone. Keep existing phones visible and removable.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestPhoneCodeChanges
+PASS TestPhoneCodeChanges
+```
+exit: 0
+
+### A-102
+Only the owner's managed mint can replace a code. Retire exactly the specified open browser ticket atomically with issuing its replacement. Unknown, used and messenger IDs do not disturb other codes. A concurrent scan either succeeds before replacement or is refused. Only owner status identifies the ticket redeemed by a phone.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestPhoneReplacement
+PASS TestPhoneReplacement
 ```
 exit: 0
