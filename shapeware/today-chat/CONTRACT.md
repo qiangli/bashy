@@ -712,3 +712,42 @@ $ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayNewWork
 PASS TestTodayNewWork
 ```
 exit: 0
+
+## Which Today is open
+
+The page serving Today determines its mark. The computer keeps the house
+even through the owner's cloud address. The hosted account page uses the
+cloud. Both use the same Today drawing, with different badge shapes that
+remain distinct at 16 pixels on light and dark backgrounds.
+
+### A-80
+The shared Today mark has a house and a cloud variant. Only the badge changes shape. Both have a legible 16 pixel tab icon and an opaque 180 pixel Home Screen icon.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayMarks
+PASS TestTodayMarks
+```
+exit: 0
+
+### A-81
+The computer page names the house icons in the document head and displays the same mark beside its title.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayComputerMark
+PASS TestTodayComputerMark
+```
+exit: 0
+
+### A-82
+The tabs read “Today · this computer” and “Today · cloud”. Use the same names when both are in the tray. The desktop module checks the menu with TestTodayMenuItem and TestTodayTrayLabels. The hosted page checks both layouts with TestTodayCloudMark.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayTabName
+PASS TestTodayTabName
+```
+exit: 0
+
+### A-83
+A computer page opened through the cloud relay still shows the house, keeps its feed and gains no chat access.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayRelayedMark
+PASS TestTodayRelayedMark
+```
+exit: 0
