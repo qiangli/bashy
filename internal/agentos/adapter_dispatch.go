@@ -338,6 +338,9 @@ func RunOptionalTool() {
 			}
 			os.Exit(t.Run(rc, os.Args[3:]))
 		}
+		if code, ok := runLinkedOptionalExt(name, os.Args[3:]); ok {
+			os.Exit(code)
+		}
 	}
 }
 
@@ -403,7 +406,7 @@ func runCommandAdapter(folder, entry, invokedAs string, args []string) (code int
 		}
 		return 0
 	}
-	if folder == "optional" && os.Getenv(adaptersRootEnv) == "" && tool.Lookup(invokedAs) != nil {
+	if folder == "optional" && os.Getenv(adaptersRootEnv) == "" && (tool.Lookup(invokedAs) != nil || hasLinkedOptionalExt(invokedAs)) {
 		self := bashySelfPath()
 		cmd := exec.Command(self, append([]string{"--bashy-optional-tool", invokedAs}, args...)...)
 		cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
