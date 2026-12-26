@@ -22,8 +22,8 @@ func TestCreateToPostDAGFixture(t *testing.T) {
 		t.Skip("local Git sink and POSIX test-only rclone shim")
 	}
 	bin, root := synergyBashyBinary(t)
-	dag := filepath.Join(root, "examples", "dag", "create-to-post", "dag.md")
-	source := filepath.Join(root, "examples", "dag", "create-to-post", "blender-output.png")
+	dag := filepath.Join(root, "internal", "agentos", "testdata", "create-to-post", "dag.md")
+	source := filepath.Join(root, "internal", "agentos", "testdata", "create-to-post", "blender-output.png")
 	const wantSHA = "91ea15f875c3130683837d4a6538d1fbbcc3be69e22580531addbc06acb898e5"
 	fixture, err := os.ReadFile(source)
 	if err != nil {

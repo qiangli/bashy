@@ -1,0 +1,6 @@
+# add: bashy agent add internal/agentos/testdata/fleet/agents/qwen-code-ollama.yaml
+agents:
+  - name: qwen-code-ollama
+    tool: qwen-code
+    model: ollama-qwen3.5-9b
+    description: Qwen Code CLI driving a local Ollama model

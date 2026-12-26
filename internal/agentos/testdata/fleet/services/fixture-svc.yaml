@@ -1,0 +1,21 @@
+# source: fixture
+# add: bashy service add -f internal/agentos/testdata/fleet/services/fixture-svc.yaml
+# status:  verified (fixture)
+name: fixture-svc
+kind: service
+description: Fixture process service for offline registry tests
+provider: process
+exec: ["/bin/true", "--port", "{port.host}"]
+ports:
+  - name: host
+    port: 19222
+    bind: loopback
+    protocol: tcp
+health:
+  tcp: true
+  port: host
+  interval: 10s
+  timeout: 3s
+  failures: 3
+  start_period: 30s
+enabled: false

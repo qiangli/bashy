@@ -664,16 +664,13 @@ func TestSiteMCPAuditRecordsRefusalByName(t *testing.T) {
 	}
 }
 
-// The real site template renders the pages; the profile must cite with the
-// section hashes the template computes, through its own server.
+// The site MCP server reads a site module's /llms.txt and JSON twins and cites
+// sections using the SHA-256 hash the site server computes.
 func TestSiteMCPReadsRealTemplate(t *testing.T) {
 	if testing.Short() {
-		t.Skip("builds the site template's server")
+		t.Skip("builds the site fixture's server")
 	}
-	dir, err := filepath.Abs("../../examples/shaping/site/template")
-	if err != nil {
-		t.Fatal(err)
-	}
+	dir := writeSiteTemplateFixture(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	s := newSiteMCP(ctx, "", dir, false)
@@ -715,6 +712,64 @@ func TestSiteMCPReadsRealTemplate(t *testing.T) {
 	if refusal != "" || cite["section_sha256"] != section.SHA256 || cite["revision"] != about["revision"] || cite["quote"] != section.Markdown {
 		t.Fatalf("cite = %v %s, template section %+v", cite, refusal, section)
 	}
+}
+
+// writeSiteTemplateFixture writes a minimal standalone site module whose
+// /cmd/server serves /llms.txt and /about.json with a real section hash.
+func writeSiteTemplateFixture(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "cmd", "server"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "site.json"), []byte(`{"title":"fixture"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module example.invalid/sitefixture\n\ngo 1.24\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	const srv = `package main
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"flag"
+	"net/http"
+)
+
+func main() {
+	addr := flag.String("addr", "127.0.0.1:0", "")
+	_ = flag.String("dir", ".", "")
+	flag.Parse()
+	id, heading, md := "intro", "About", "Fixture site overview."
+	sum := sha256.Sum256([]byte("site-section-v1\nid:" + id + "\nheading:" + heading + "\n" + md))
+	page := map[string]any{
+		"path":     "/about",
+		"title":    "About",
+		"summary":  "About fixture",
+		"revision": "rev-1",
+		"sections": []map[string]any{{
+			"id": id, "heading": heading, "markdown": md,
+			"sha256": hex.EncodeToString(sum[:]),
+		}},
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("/llms.txt", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/plain")
+		_, _ = w.Write([]byte("- [About](https://example.com/about): markdown /about.md · json /about.json · revision rev-1\n"))
+	})
+	mux.HandleFunc("/about.json", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(page)
+	})
+	_ = http.ListenAndServe(*addr, mux)
+}
+`
+	if err := os.WriteFile(filepath.Join(dir, "cmd", "server", "main.go"), []byte(srv), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return dir
 }
 
 // siteQuestionsDir is a site module whose site.json opts in (or not) to

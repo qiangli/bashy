@@ -1,0 +1,9 @@
+# add: bashy model add internal/agentos/testdata/fleet/models/ollama-qwen3.5-9b.yaml
+name: ollama-qwen3.5-9b
+kind: local
+provider: openai-compat
+base_url: http://127.0.0.1:11434/v1
+api_key_ref: ollama
+model: qwen3.5:9b
+band: 1
+band_source: operator

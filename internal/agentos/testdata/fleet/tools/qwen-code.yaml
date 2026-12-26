@@ -1,0 +1,17 @@
+# status: verified (fixture)
+# add: bashy tool add internal/agentos/testdata/fleet/tools/qwen-code.yaml
+name: qwen-code
+kind: cli
+display: Qwen Code
+aliases:
+  - qwen
+cli:
+  binary: qwen
+  launch:
+    exec: qwen --yolo --auth-type openai -m {model} {prompt}
+    prompt_position: last
+    key_env:
+      - OPENAI_API_KEY
+    env:
+      - OPENAI_BASE_URL={base_url}
+      - OPENAI_MODEL={model}
