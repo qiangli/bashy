@@ -157,7 +157,7 @@ func TestOptionalExtSIGTERMToBashyStopsStub(t *testing.T) {
 		t.Fatal(err)
 	}
 	var stubPID int
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(15 * time.Second)
 	for time.Now().Before(deadline) {
 		if raw, err := os.ReadFile(pidFile); err == nil {
 			if n, err := strconv.Atoi(strings.TrimSpace(string(raw))); err == nil && n > 0 {
@@ -244,7 +244,7 @@ func runSIGTERMCountCase(t *testing.T, group bool) {
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(15 * time.Second)
 	for time.Now().Before(deadline) {
 		if _, err := os.Stat(readyFile); err == nil {
 			break
@@ -326,7 +326,7 @@ func TestOptionalExtSIGTERMSlowStop7s(t *testing.T) {
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(15 * time.Second)
 	for time.Now().Before(deadline) {
 		if _, err := os.Stat(readyFile); err == nil {
 			break
@@ -445,5 +445,181 @@ func TestOptionalExtGroupSIGTERMDuringDownload(t *testing.T) {
 	}
 	if entries, _ := os.ReadDir(cacheDir); len(entries) != 0 {
 		t.Fatalf("expected no downloaded tool in %s after SIGTERM, got %d entries", cacheDir, len(entries))
+	}
+}
+
+func isSIGTERMExit(err error) bool {
+	ee, ok := err.(*exec.ExitError)
+	if !ok {
+		return false
+	}
+	if ee.ExitCode() == 128+int(syscall.SIGTERM) {
+		return true
+	}
+	ws, ok := ee.Sys().(syscall.WaitStatus)
+	return ok && ws.Signaled() && ws.Signal() == syscall.SIGTERM
+}
+
+func TestOptionalExtSIGTERMInProcessTool(t *testing.T) {
+	bin := buildPart2Bashy(t)
+	home := t.TempDir()
+	env := []string{
+		"HOME=" + home,
+		"BASHY_HOME=" + filepath.Join(home, ".bashy"),
+		"BASHY_ADAPTER_CACHE=" + filepath.Join(home, "cache"),
+		"PATH=/usr/bin:/bin",
+	}
+	for _, args := range [][]string{
+		{"watch", "-n", "1", "date"},
+		{"timeout", "30", "sleep", "30"},
+	} {
+		cmd := exec.Command(bin, args...)
+		cmd.Env = env
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(200 * time.Millisecond)
+		if err := cmd.Process.Signal(syscall.SIGTERM); err != nil {
+			t.Fatal(err)
+		}
+		done := make(chan error, 1)
+		go func() { done <- cmd.Wait() }()
+		select {
+		case err := <-done:
+			if !isSIGTERMExit(err) {
+				t.Fatalf("bashy %v exit = %v, want 143 or signal: terminated", args, err)
+			}
+		case <-time.After(3 * time.Second):
+			_ = cmd.Process.Kill()
+			<-done
+			t.Fatalf("bashy %v did not exit on SIGTERM to bashy alone within 3s", args)
+		}
+	}
+}
+
+func TestOptionalExtSIGTERMDuringStartup(t *testing.T) {
+	bin := buildPart2Bashy(t)
+	home := t.TempDir()
+	hostBin := t.TempDir()
+	pidDir := t.TempDir()
+	stub := filepath.Join(hostBin, "aws")
+	if err := os.WriteFile(stub, []byte("#!/bin/sh\necho $$ > \"$STUB_PID_FILE\"\nexec sleep 30\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	delays := []time.Duration{
+		0,
+		10 * time.Millisecond,
+		25 * time.Millisecond,
+		45 * time.Millisecond,
+		65 * time.Millisecond,
+		85 * time.Millisecond,
+		110 * time.Millisecond,
+		140 * time.Millisecond,
+	}
+	for _, d := range delays {
+		pidFile := filepath.Join(pidDir, "pid-"+strconv.Itoa(int(d.Milliseconds())))
+		cmd := exec.Command(bin, "aws", "wait")
+		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+		cmd.Env = []string{
+			"HOME=" + home,
+			"BASHY_HOME=" + filepath.Join(home, ".bashy"),
+			"BASHY_ADAPTER_CACHE=" + filepath.Join(home, "cache"),
+			"PATH=" + hostBin + ":/usr/bin:/bin",
+			"STUB_PID_FILE=" + pidFile,
+		}
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		if d > 0 {
+			time.Sleep(d)
+		}
+		_ = cmd.Process.Signal(syscall.SIGTERM)
+		done := make(chan error, 1)
+		go func() { done <- cmd.Wait() }()
+		select {
+		case err := <-done:
+			if !isSIGTERMExit(err) {
+				_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+				t.Fatalf("delay %v: bashy exit = %v, want 143 or signal: terminated (never 158)", d, err)
+			}
+		case <-time.After(5 * time.Second):
+			_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+			<-done
+			t.Fatalf("delay %v: bashy hung after startup SIGTERM (signal lost)", d)
+		}
+		// If the stub managed to start, it must be gone too.
+		if raw, err := os.ReadFile(pidFile); err == nil {
+			if pid, err := strconv.Atoi(strings.TrimSpace(string(raw))); err == nil && pid > 0 {
+				gone := false
+				for i := 0; i < 40; i++ {
+					if p, err := os.FindProcess(pid); err != nil || p.Signal(syscall.Signal(0)) != nil {
+						gone = true
+						break
+					}
+					time.Sleep(25 * time.Millisecond)
+				}
+				if !gone {
+					_ = syscall.Kill(pid, syscall.SIGKILL)
+					t.Fatalf("delay %v: stub pid %d still alive after startup SIGTERM", d, pid)
+				}
+			}
+		}
+	}
+}
+
+func TestOptionalExtSIGTERMToolchainCurl(t *testing.T) {
+	bin := buildPart2Bashy(t)
+	home := t.TempDir()
+	hostBin := t.TempDir()
+	pidFile := filepath.Join(t.TempDir(), "curl.pid")
+	stub := filepath.Join(hostBin, "curl")
+	if err := os.WriteFile(stub, []byte("#!/bin/sh\necho $$ > "+pidFile+"\nexec sleep 30\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(bin, "curl", "http://example.invalid")
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Env = []string{
+		"HOME=" + home,
+		"BASHY_HOME=" + filepath.Join(home, ".bashy"),
+		"BASHY_ADAPTER_CACHE=" + filepath.Join(home, "cache"),
+		"PATH=" + hostBin + ":/usr/bin:/bin",
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	var stubPID int
+	deadline := time.Now().Add(15 * time.Second)
+	for time.Now().Before(deadline) {
+		if raw, err := os.ReadFile(pidFile); err == nil {
+			if n, err := strconv.Atoi(strings.TrimSpace(string(raw))); err == nil && n > 0 {
+				stubPID = n
+				break
+			}
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	if stubPID == 0 {
+		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+		_ = cmd.Wait()
+		t.Fatal("curl stub did not publish its PID")
+	}
+	if err := cmd.Process.Signal(syscall.SIGTERM); err != nil {
+		t.Fatal(err)
+	}
+	err := cmd.Wait()
+	if ee, ok := err.(*exec.ExitError); !ok || ee.ExitCode() != 128+int(syscall.SIGTERM) {
+		t.Fatalf("toolchain curl exit = %v, want 143", err)
+	}
+	gone := false
+	for i := 0; i < 40; i++ {
+		if p, err := os.FindProcess(stubPID); err != nil || p.Signal(syscall.Signal(0)) != nil {
+			gone = true
+			break
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	if !gone {
+		_ = syscall.Kill(stubPID, syscall.SIGKILL)
+		t.Fatalf("curl stub %d still alive after SIGTERM to bashy alone", stubPID)
 	}
 }

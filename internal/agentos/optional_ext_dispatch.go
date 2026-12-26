@@ -139,6 +139,7 @@ func runLinkedOptionalExt(name string, args []string) (int, bool) {
 	cmd.SetErr(os.Stderr)
 	ctx, sawTerm, stop := optionalChildContext(context.Background())
 	defer stop()
+	signalOptionalChildReady()
 	code := executeExternalCobraContext(ctx, cmd, args)
 	if (ctx.Err() != nil || sawTerm()) && code == 0 {
 		return sigtermExitCode(), true

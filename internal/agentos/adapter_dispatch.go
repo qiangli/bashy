@@ -329,7 +329,7 @@ func RunOptionalTool() {
 		name := os.Args[2]
 		refuseUnderCap(os.Args[2:])
 		if t := tool.Lookup(name); t != nil {
-			for _, k := range []string{"BASHY_SELF", adapterSelfEnv, adapterExecEnv, adapterInprocEnv, invokedAsEnv} {
+			for _, k := range []string{"BASHY_SELF", adapterSelfEnv, adapterExecEnv, adapterInprocEnv, invokedAsEnv, optionalReadyFDEnv} {
 				_ = os.Unsetenv(k)
 			}
 			dir, err := os.Getwd()
