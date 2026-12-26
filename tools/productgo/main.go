@@ -456,11 +456,7 @@ func scratchOverlay(dir, base string) (string, error) {
         share sota stats suite superadmin supervise tessaro token tokens weave web otel`
 	var imports, registry strings.Builder
 	for i, name := range strings.Fields(entries) {
-		folder := "yoke"
-		if name == "otel" {
-			folder = "optional"
-		}
-		key := folder + "/" + name
+		key := "yoke/" + name
 		pkg := "yoke/scratch/" + name
 		files, err := filepath.Glob(key + "/*.go")
 		if err != nil {

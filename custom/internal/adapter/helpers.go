@@ -131,6 +131,7 @@ func AssertStandaloneDeps(t *testing.T, selfEntry string, allowedExtPkgs ...stri
 	allow := map[string]bool{
 		"github.com/qiangli/bashy/custom/" + selfEntry:          true,
 		"github.com/qiangli/bashy/optional/" + selfEntry:        true,
+		"github.com/qiangli/bashy/yoke/" + selfEntry:            true,
 		"github.com/qiangli/bashy/custom/internal/adapter":      true,
 		"github.com/qiangli/bashy/custom/adapter":               true,
 		"github.com/qiangli/bashy/custom/internal/toolshortcut": true,

@@ -75,7 +75,7 @@ func upgradedSrcFixture(t *testing.T) (home, dir, oldSHA, newSHA string) {
 	if err := os.RemoveAll(filepath.Join(seed, "custom")); err != nil {
 		t.Fatal(err)
 	}
-	writeSrcFiles(t, seed, map[string]string{"optional/podman/podman.bsh": "echo new\n"})
+	writeSrcFiles(t, seed, map[string]string{"yoke/podman/podman.bsh": "echo new\n"})
 	newSHA = commit("release N: adapter moved")
 
 	t.Setenv("BASHY_SRC_COMMIT", oldSHA)
@@ -191,8 +191,8 @@ func TestRefreshSrcPinMovesUntouchedCheckoutToRelease(t *testing.T) {
 	if got, err := ygit.ResolveCommit(dir, "pristine"); err != nil || got != newSHA {
 		t.Fatalf("pristine = %q, %v; want %s", got, err, newSHA)
 	}
-	if !isRegularFile(filepath.Join(dir, "optional", "podman", "podman.bsh")) {
-		t.Fatal("moved adapter optional/podman/podman.bsh is not in the refreshed checkout")
+	if !isRegularFile(filepath.Join(dir, "yoke", "podman", "podman.bsh")) {
+		t.Fatal("moved adapter yoke/podman/podman.bsh is not in the refreshed checkout")
 	}
 	if isRegularFile(filepath.Join(dir, "custom", "podman", "podman.bsh")) {
 		t.Fatal("the adapter's previous location survived the refresh")
@@ -222,7 +222,7 @@ func TestRefreshSrcPinKeepsLocalCommits(t *testing.T) {
 	if body, err := blobAtRevision(dir, "local", "notes/mine.md"); err != nil || body != "my edit\n" {
 		t.Fatalf("local edit after refresh = %q, %v", body, err)
 	}
-	if _, err := blobAtRevision(dir, "local", "optional/podman/podman.bsh"); err != nil {
+	if _, err := blobAtRevision(dir, "local", "yoke/podman/podman.bsh"); err != nil {
 		t.Fatalf("local does not carry the new release: %v", err)
 	}
 }

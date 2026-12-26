@@ -196,7 +196,7 @@ func (c config) verify(r *report, run runner, calls []invocation) {
 		return
 	}
 	oci := func(argv ...string) []string { return append([]string{c.bashy, "oci"}, argv...) }
-	pin := "optional/podman/podman_runtime.go"
+	pin := "yoke/podman/podman_runtime.go"
 	pinFile, err := os.ReadFile(filepath.Join(c.root, pin))
 	version := podmanVersion.FindSubmatch(pinFile)
 	engineOK := false

@@ -223,7 +223,7 @@ var adaptedVerbs = map[string][2]string{
 	"rclone":      {"optional", "rclone"},
 	"kubectl":     {"optional", "kubectl"},
 	"helm":        {"optional", "helm"},
-	"govulncheck": {"optional", "govulncheck"},
+	"govulncheck": {"yoke", "govulncheck"},
 	"osv-scanner": {"optional", "osv-scanner"},
 	"osvscanner":  {"optional", "osv-scanner"},
 	"grype":       {"optional", "grype"},
@@ -253,12 +253,12 @@ var adaptedVerbs = map[string][2]string{
 	"twilio":        {"optional", "twilio"},
 	"slack":         {"optional", "slack"},
 
-	// optional/ — lean external engine & observability shims (Cluster 5C).
-	"podman":  {"optional", "podman"},
-	"oci":     {"optional", "podman"},
-	"sandbox": {"optional", "podman"},
-	"docker":  {"optional", "podman"},
-	"otel":    {"optional", "otel"},
+	// yoke/ — lean external engine & observability shims (Cluster 5C, S990.3b).
+	"podman":  {"yoke", "podman"},
+	"oci":     {"yoke", "podman"},
+	"sandbox": {"yoke", "podman"},
+	"docker":  {"yoke", "podman"},
+	"otel":    {"yoke", "otel"},
 }
 
 func isAdaptedVerb(name string) bool {
@@ -275,9 +275,9 @@ func lookupAdaptedVerb(name string) (folder, entry string, ok bool) {
 }
 
 // customAgentCLIEntries lists the shipped baseline steerable agent CLIs that
-// carry dedicated standalone adapters under bashy/optional/<tool>/. Any other
+// carry dedicated standalone adapters under bashy/yoke/<tool>/. Any other
 // steerable tool dynamically added via $BASHY_TOOLS_PATH / ~/.config/bashy/tools
-// routes through bashy/optional/agent-cli/. Kept separate from adaptedVerbs so
+// routes through bashy/yoke/agent-cli/. Kept separate from adaptedVerbs so
 // steerable tool shortcuts preserve their exact lowest-precedence dispatch slot
 // after coreutils, registry, user-registered commands, and embedded skill docs.
 var customAgentCLIEntries = map[string]bool{
@@ -716,6 +716,17 @@ func resolveAdapterScript(folder, entry string) string {
 		p := filepath.Join(override, rel)
 		if isRegularFile(p) {
 			return adapterScriptPath(p)
+		}
+		// Legacy BASHY_ADAPTERS_ROOT layouts may still hold the 14 adapters
+		// under optional/<entry>/<base>.bsh instead of yoke/<entry>/<base>.bsh.
+		if rest, ok := strings.CutPrefix(relSlash, "yoke/"); ok {
+			name, _, _ := strings.Cut(rest, "/")
+			if layout.MovedOptionalToYoke[name] {
+				legacy := filepath.Join(override, filepath.FromSlash("optional/"+rest))
+				if isRegularFile(legacy) {
+					return adapterScriptPath(legacy)
+				}
+			}
 		}
 		return ""
 	}

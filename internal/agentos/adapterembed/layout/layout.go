@@ -29,18 +29,43 @@ var BundledExamples = map[string]bool{
 }
 
 // ResolveBundledPath maps a legacy examples/<bundled>/... path to
-// bundled/<bundled>/.... Non-bundled paths are returned unchanged.
+// bundled/<bundled>/..., and a legacy optional/<moved>/... path to
+// yoke/<moved>/.... Other paths are returned unchanged.
 func ResolveBundledPath(relSlash string) string {
 	rel := strings.TrimPrefix(relSlash, "./")
-	rest, ok := strings.CutPrefix(rel, "examples/")
-	if !ok {
+	if rest, ok := strings.CutPrefix(rel, "examples/"); ok {
+		name, _, _ := strings.Cut(rest, "/")
+		if BundledExamples[name] {
+			return "bundled/" + rest
+		}
 		return relSlash
 	}
-	name, _, _ := strings.Cut(rest, "/")
-	if BundledExamples[name] {
-		return "bundled/" + rest
+	if rest, ok := strings.CutPrefix(rel, "optional/"); ok {
+		name, _, _ := strings.Cut(rest, "/")
+		if MovedOptionalToYoke[name] {
+			return "yoke/" + rest
+		}
 	}
 	return relSlash
+}
+
+// MovedOptionalToYoke lists the 14 adapters moved from optional/ to yoke/
+// in Sprint 990 (S990.3 step b).
+var MovedOptionalToYoke = map[string]bool{
+	"agent-cli":   true,
+	"agy":         true,
+	"aider":       true,
+	"claude":      true,
+	"codex":       true,
+	"copilot":     true,
+	"dsh":         true,
+	"govulncheck": true,
+	"grok":        true,
+	"muse":        true,
+	"opencode":    true,
+	"otel":        true,
+	"podman":      true,
+	"zcode":       true,
 }
 
 // Folders lists the top-level adapter trees embedded in FS.

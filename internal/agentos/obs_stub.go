@@ -46,7 +46,7 @@ func dispatchObs(arg string) {
 		}
 		dispatchExit(0)
 	}
-	dispatchExit(runCommandAdapter("optional", "otel", "otel", os.Args[2:]))
+	dispatchExit(runCommandAdapter("yoke", "otel", "otel", os.Args[2:]))
 }
 
 // resolveOtelBinary returns the provisioned single-binary otel stack, fetching

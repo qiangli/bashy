@@ -305,9 +305,12 @@ replace github.com/cyphar/filepath-securejoin => github.com/qiangli/yoke/externa
 // fork so TUI-only width tables are built only when a width is queried.
 replace github.com/mattn/go-runewidth => github.com/qiangli/yoke/external/runewidth v0.0.0-20261225103646-c03caf687483
 
+replace github.com/qiangli/bashy/custom => ../custom
+
 require (
 	github.com/bashsharp/bashsharp v0.0.0-20261224192429-26c1fab724a6
 	github.com/itchyny/gojq v0.12.19
+	github.com/qiangli/bashy/custom v0.0.0-00010101000000-000000000000
 	github.com/qiangli/coreutils v0.0.0-20261226112355-64c13de86627
 	github.com/qiangli/gfy v0.0.0-20261121101804-aab4f6fad5be
 	github.com/qiangli/yoke v0.0.0-20261226134230-902bf5af0736

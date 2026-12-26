@@ -79,8 +79,8 @@ func TestAllOptionalExtWrappersLinkedOrExempt(t *testing.T) {
 	if linked < 35 {
 		t.Fatalf("expected at least 35 linked optional external-CLI wrappers, got %d", linked)
 	}
-	if exempt == 0 {
-		t.Fatal("expected non-empty exempt list")
+	if exempt != 0 {
+		t.Fatalf("expected zero exempt optional/ folders after moving the 14 to yoke/, got %d", exempt)
 	}
 }
 

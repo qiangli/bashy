@@ -447,13 +447,13 @@ func TestEmbeddedAdaptersMatchSourceTree(t *testing.T) {
 		}
 	}
 	for tool := range customAgentCLIEntries {
-		p := "optional/" + tool + "/" + tool + ".bsh"
+		p := "yoke/" + tool + "/" + tool + ".bsh"
 		if _, exists := embedded[p]; !exists {
 			t.Errorf("customAgentCLIEntries[%q] -> %s is missing from adapterembed.FS", tool, p)
 		}
 	}
-	if _, exists := embedded["optional/agent-cli/agent-cli.bsh"]; !exists {
-		t.Error("optional/agent-cli/agent-cli.bsh is missing from adapterembed.FS")
+	if _, exists := embedded["yoke/agent-cli/agent-cli.bsh"]; !exists {
+		t.Error("yoke/agent-cli/agent-cli.bsh is missing from adapterembed.FS")
 	}
 
 	// A script that references a sibling launcher/helper under its own

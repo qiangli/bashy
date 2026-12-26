@@ -1682,7 +1682,7 @@ Go source also accepts --go-file, --go-test-file, --go-xtest-file,
 	// registry, the operator ring, skill docs — so nothing that already
 	// resolves is shadowed; only the current 127 answers here.
 	if t, ok := lookupSteerTool(os.Args[1]); ok {
-		dispatchExit(runCommandAdapter("optional", customAgentCLIEntry(t.Name), t.Name, os.Args[2:]))
+		dispatchExit(runCommandAdapter("yoke", customAgentCLIEntry(t.Name), t.Name, os.Args[2:]))
 	}
 	// Unknown first token — not a front-door verb, engine/obs command, or a
 	// registered coreutils tool. When it is a BARE command NAME (not an option,
