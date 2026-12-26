@@ -829,6 +829,12 @@ cache:
 			if _, err := writeEmbeddedCacheFile(filepath.Join(baseDir, companionRel), companion, 0o644); err != nil {
 				continue
 			}
+			if strings.HasPrefix(relSlash, "examples/") {
+				legacyCompanion := filepath.Join(baseDir, filepath.FromSlash("examples/desk/kit/outpost.bsh"))
+				if _, err := writeEmbeddedCacheFile(legacyCompanion, companion, 0o644); err != nil {
+					continue
+				}
+			}
 		}
 		if target, err := writeEmbeddedCacheFile(filepath.Join(baseDir, rel), data, 0o755); err == nil {
 			return adapterScriptPath(target)

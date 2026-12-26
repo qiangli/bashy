@@ -64,8 +64,8 @@ func TestEmbeddedDefaultCommands(t *testing.T) {
 	got := embeddedDefaultCommands()
 	for name, rel := range map[string]string{
 		"onboard":        "examples/onboard/onboard.bsh",
-		"tray":           "examples/tray/tray.bsh",
-		"bashy-defaults": "examples/defaults/bashy-defaults.bsh",
+		"tray":           "bundled/tray/tray.bsh",
+		"bashy-defaults": "bundled/defaults/bashy-defaults.bsh",
 		"film-lipsync":   "examples/film/lipsync.bsh",
 	} {
 		if got[name] != rel {

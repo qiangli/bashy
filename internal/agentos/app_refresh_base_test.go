@@ -35,7 +35,7 @@ func todayTree(t *testing.T, files ...string) string {
 	t.Helper()
 	dir := t.TempDir()
 	for _, file := range files {
-		data, err := os.ReadFile(filepath.Join("..", "..", "examples", "today", filepath.FromSlash(file)))
+		data, err := os.ReadFile(filepath.Join("..", "..", "bundled", "today", filepath.FromSlash(file)))
 		if err != nil {
 			t.Fatal(err)
 		}

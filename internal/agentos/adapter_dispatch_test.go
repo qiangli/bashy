@@ -536,7 +536,7 @@ func TestResolveAndRunEmbeddedAdapterEmptyHomeAndCwd(t *testing.T) {
 				t.Fatalf("resolveAdapterScript(%q, %q) = %q, want under %q", tc[0], tc[1], got1, wantPrefix)
 			}
 			base := filepath.Base(filepath.FromSlash(tc[1]))
-			wantSuffix := "/" + tc[0] + "/" + tc[1] + "/" + base + ".bsh"
+			wantSuffix := "/" + layout.ResolveBundledPath(tc[0]+"/"+tc[1]) + "/" + base + ".bsh"
 			if !strings.HasSuffix(filepath.ToSlash(got1), wantSuffix) {
 				t.Fatalf("resolveAdapterScript(%q, %q) = %q, want suffix %q", tc[0], tc[1], got1, wantSuffix)
 			}
