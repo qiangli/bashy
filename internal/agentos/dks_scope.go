@@ -95,8 +95,143 @@ func dksScopeConfig() (string, *dksKubeconfig, error) {
 	return path, &config, nil
 }
 
+// setDKSScopeNamespace updates only the current context's namespace in path
+// using a yaml.Node AST so other contexts and unknown fields are preserved.
+// Writes to a temporary file (mode 0600) in the same directory and renames.
+func setDKSScopeNamespace(path, ns string) error {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	var doc yaml.Node
+	if err := yaml.Unmarshal(data, &doc); err != nil {
+		return err
+	}
+	if len(doc.Content) == 0 || doc.Content[0].Kind != yaml.MappingNode {
+		return fmt.Errorf("kubeconfig has no current context")
+	}
+	root := doc.Content[0]
+	current := ""
+	var contexts *yaml.Node
+	for i := 0; i+1 < len(root.Content); i += 2 {
+		switch root.Content[i].Value {
+		case "current-context":
+			current = root.Content[i+1].Value
+		case "contexts":
+			contexts = root.Content[i+1]
+		}
+	}
+	if current == "" || contexts == nil || contexts.Kind != yaml.SequenceNode {
+		return fmt.Errorf("kubeconfig has no current context")
+	}
+	var target *yaml.Node
+	for _, entry := range contexts.Content {
+		if entry.Kind != yaml.MappingNode {
+			continue
+		}
+		var name string
+		var ctxNode *yaml.Node
+		for i := 0; i+1 < len(entry.Content); i += 2 {
+			switch entry.Content[i].Value {
+			case "name":
+				name = entry.Content[i+1].Value
+			case "context":
+				ctxNode = entry.Content[i+1]
+			}
+		}
+		if name == current {
+			if ctxNode == nil || ctxNode.Kind != yaml.MappingNode {
+				ctxNode = &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
+				entry.Content = append(entry.Content,
+					&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: "context"},
+					ctxNode,
+				)
+			}
+			target = ctxNode
+			break
+		}
+	}
+	if target == nil {
+		return fmt.Errorf("kubeconfig has no current context")
+	}
+	updated := false
+	for i := 0; i+1 < len(target.Content); i += 2 {
+		if target.Content[i].Value == "namespace" {
+			target.Content[i+1].Kind = yaml.ScalarNode
+			target.Content[i+1].Tag = "!!str"
+			target.Content[i+1].Value = ns
+			updated = true
+			break
+		}
+	}
+	if !updated {
+		target.Content = append(target.Content,
+			&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: "namespace"},
+			&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: ns},
+		)
+	}
+	var buf bytes.Buffer
+	enc := yaml.NewEncoder(&buf)
+	enc.SetIndent(2)
+	if err := enc.Encode(&doc); err != nil {
+		_ = enc.Close()
+		return err
+	}
+	if err := enc.Close(); err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".kubeconfig-*")
+	if err != nil {
+		return err
+	}
+	tmpName := tmp.Name()
+	cleanup := func() { _ = os.Remove(tmpName) }
+	if err := tmp.Chmod(0o600); err != nil {
+		_ = tmp.Close()
+		cleanup()
+		return err
+	}
+	if _, err := tmp.Write(buf.Bytes()); err != nil {
+		_ = tmp.Close()
+		cleanup()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		cleanup()
+		return err
+	}
+	if err := os.Rename(tmpName, path); err != nil {
+		cleanup()
+		return err
+	}
+	return nil
+}
+
 // dksKubectlRunner invokes bashy's own kubectl (never the system kubectl).
-var dksKubectlRunner = execDKSScopeKubectl
+var (
+	dksKubectlRunner         = execDKSScopeKubectl
+	dksKubectlPrepare        = defaultPrepareDKSScopeKubectl
+	dksKubectlPrepareTimeout = 3 * time.Minute
+	dksClusterTimeout        = 15 * time.Second
+)
+
+func defaultPrepareDKSScopeKubectl(kubeconfig string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), dksKubectlPrepareTimeout)
+	defer cancel()
+	if _, err := dksKubectlRunner(ctx, kubeconfig, nil, "version", "--client"); err != nil {
+		return fmt.Errorf("kubectl is not ready (run `bashy kubectl version --client` while online to fetch it): %w", err)
+	}
+	return nil
+}
+
+func runDKSScopeList(path, currentNS string) ([]dksNamespaceRow, error) {
+	if err := dksKubectlPrepare(path); err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), dksClusterTimeout)
+	defer cancel()
+	return dksScopeRows(ctx, kubectlDKSNamespaceClient{kubeconfig: path}, currentNS)
+}
 
 func execDKSScopeKubectl(ctx context.Context, kubeconfig string, stdin []byte, args ...string) ([]byte, error) {
 	fullArgs := []string{"kubectl"}
@@ -268,9 +403,7 @@ func handleDKSScope(args []string) (bool, int) {
 				if loadErr != nil {
 					err = loadErr
 				} else {
-					ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-					_, err = dksKubectlRunner(ctx, path, nil, "config", "set-context", "--current", "--namespace="+ns)
-					cancel()
+					err = setDKSScopeNamespace(path, ns)
 				}
 			}
 			if err != nil {
@@ -308,9 +441,7 @@ func handleDKSScope(args []string) (bool, int) {
 		return true, 1
 	}
 	currentNS, _ := cfg.currentNamespace()
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	defer cancel()
-	rows, err := dksScopeRows(ctx, kubectlDKSNamespaceClient{kubeconfig: path}, currentNS)
+	rows, err := runDKSScopeList(path, currentNS)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "bashy dks list: %v\n", err)
 		return true, 1

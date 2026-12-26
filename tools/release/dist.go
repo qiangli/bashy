@@ -849,7 +849,9 @@ func (d *Dist) Prepare() error {
 	if !strings.Contains(info, "github.com/goreleaser/nfpm/v2\t"+NfpmVersion) {
 		return errors.New("cached nFPM does not match its pinned version")
 	}
-	return d.warmRunnerCache()
+	// Stock releases do not embed or download the Ollama runner (S990.1);
+	// scripts/build-host-release.sh fetches its own runner when needed.
+	return nil
 }
 
 func (d *Dist) prepareModuleCache() error {

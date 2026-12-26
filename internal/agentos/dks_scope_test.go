@@ -9,6 +9,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
 
 type fakeDKSNamespaceClient struct {
@@ -32,12 +33,14 @@ func (f *fakeDKSNamespaceClient) Access(_ context.Context, name string) (bool, e
 const testKubeconfigYAML = `apiVersion: v1
 kind: Config
 current-context: satellite
+x-custom-field: keep-me
 contexts:
 - name: satellite
   context:
     cluster: satellite
     user: member
     namespace: default
+    x-ctx-extra: preserved
 - name: other
   context:
     cluster: other
@@ -82,12 +85,9 @@ func TestDKSScopeUseWritesCurrentContext(t *testing.T) {
 	}
 	t.Setenv("KUBECONFIG", path)
 
-	var gotKubeconfig string
-	var gotArgs []string
 	orig := dksKubectlRunner
-	dksKubectlRunner = func(_ context.Context, kc string, _ []byte, args ...string) ([]byte, error) {
-		gotKubeconfig = kc
-		gotArgs = append([]string(nil), args...)
+	dksKubectlRunner = func(_ context.Context, _ string, _ []byte, args ...string) ([]byte, error) {
+		t.Fatalf("dks use @scope: must not call kubectl (got %v)", args)
 		return nil, nil
 	}
 	t.Cleanup(func() { dksKubectlRunner = orig })
@@ -96,18 +96,73 @@ func TestDKSScopeUseWritesCurrentContext(t *testing.T) {
 	if !handled || code != 0 {
 		t.Fatalf("handled=%v code=%d", handled, code)
 	}
-	if gotKubeconfig != path {
-		t.Errorf("kubeconfig = %q; want %q", gotKubeconfig, path)
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
 	}
-	wantArgs := []string{"config", "set-context", "--current", "--namespace=scope-grade-10-9-a"}
-	if !reflect.DeepEqual(gotArgs, wantArgs) {
-		t.Errorf("args = %v; want %v", gotArgs, wantArgs)
+	if mode := info.Mode().Perm(); mode != 0o600 {
+		t.Errorf("kubeconfig mode = %04o; want 0600", mode)
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(raw)
+	for _, want := range []string{"namespace: scope-grade-10-9-a", "namespace: unchanged", "x-custom-field: keep-me", "x-ctx-extra: preserved"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("updated kubeconfig missing %q:\n%s", want, text)
+		}
 	}
 	if handled, _ := handleDKSScope([]string{"use", "workspace"}); handled {
 		t.Error("workspace selection was intercepted")
 	}
-	if _, err := os.Stat(path); err != nil {
-		t.Fatal(err)
+}
+
+func TestDKSScopeListPreparesBeforeClusterTimeout(t *testing.T) {
+	origPrepare, origRunner, origCluster := dksKubectlPrepare, dksKubectlRunner, dksClusterTimeout
+	t.Cleanup(func() {
+		dksKubectlPrepare, dksKubectlRunner, dksClusterTimeout = origPrepare, origRunner, origCluster
+	})
+
+	dksClusterTimeout = 30 * time.Millisecond
+	prepared := false
+	dksKubectlPrepare = func(string) error {
+		time.Sleep(60 * time.Millisecond) // longer than dksClusterTimeout
+		prepared = true
+		return nil
+	}
+	dksKubectlRunner = func(ctx context.Context, _ string, _ []byte, args ...string) ([]byte, error) {
+		if !prepared {
+			t.Fatal("cluster call ran before kubectl prepare finished")
+		}
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if len(args) >= 2 && args[0] == "get" && args[1] == "namespaces" {
+			return []byte(`{"items":[{"metadata":{"name":"scope-a"}}]}`), nil
+		}
+		return []byte(`{"status":{"allowed":true}}`), nil
+	}
+
+	rows, err := runDKSScopeList("/tmp/kc", "scope-a")
+	if err != nil {
+		t.Fatalf("runDKSScopeList failed: %v", err)
+	}
+	want := []dksNamespaceRow{{Namespace: "scope-a", Current: true}}
+	if !reflect.DeepEqual(rows, want) {
+		t.Errorf("rows = %#v; want %#v", rows, want)
+	}
+}
+
+func TestDKSScopeListPrepareFailureNamesCommand(t *testing.T) {
+	origRunner := dksKubectlRunner
+	t.Cleanup(func() { dksKubectlRunner = origRunner })
+	dksKubectlRunner = func(context.Context, string, []byte, ...string) ([]byte, error) {
+		return nil, errors.New("network unreachable")
+	}
+	err := defaultPrepareDKSScopeKubectl("/tmp/kc")
+	if err == nil || !strings.Contains(err.Error(), "bashy kubectl version --client") {
+		t.Fatalf("err = %v; want hint naming bashy kubectl version --client", err)
 	}
 }
 
