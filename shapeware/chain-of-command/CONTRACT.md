@@ -200,7 +200,7 @@ as its own judge, and the lock on recorded terms, are not asserted.
 
 The Steward window's tray item is not asserted here: the tray is its own
 module and needs a desktop webview toolkit to build, so `TestStewardOpenLink`
-and `TestWindowCommand` in `examples/tray` run in that module and not through
+and `TestWindowCommand` in `bundled/tray` run in that module and not through
 this launcher. The live relay through a running outpost is not asserted;
 A-134 proves the signature check on a request signed as outpost signs one.
 
