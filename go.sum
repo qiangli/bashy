@@ -1069,6 +1069,7 @@ github.com/qiangli/coreutils/third_party/goawk v0.0.0-20261225064100-1df64ee8fb6
 github.com/qiangli/coreutils/third_party/goawk v0.0.0-20261225064100-1df64ee8fb6d/go.mod h1:Le6Thtg9hV79moxaF31tDROc0yQkfq2btRlA/a1l9ys=
 github.com/qiangli/filebrowser-quantum/backend v0.0.0-20261226111746-b9692f3f4995 h1:/cO55mSoSAbXYx5Fe2oQSg5ZCpWlMJ9vLAJFWgXgNuQ=
 github.com/qiangli/filebrowser-quantum/backend v0.0.0-20261226111746-b9692f3f4995/go.mod h1:8TiJpZObKmdEea1A19YeJ05xVY/TouAwdh8mBZ2pBsI=
+github.com/qiangli/filebrowser-quantum/backend v0.0.0-20261226194652-6837a024c804/go.mod h1:8TiJpZObKmdEea1A19YeJ05xVY/TouAwdh8mBZ2pBsI=
 github.com/qiangli/gfy v0.0.0-20261121101804-aab4f6fad5be h1:Xv6MbE4Ru3aN638bTQVkrSyp1/g5M7wozvA0rPTmoC8=
 github.com/qiangli/gfy v0.0.0-20261121101804-aab4f6fad5be/go.mod h1:bvO9bEum6k8qJAZBqp8PVO4p3fqcvaK+54PUSMlz2yg=
 github.com/qiangli/gotreesitter v0.0.0-20261226193729-8dff8867ce94 h1:OkNlmw4tyU149uMkVWHszAtr/Y2XBgeXeptYnOZFWaY=
@@ -1095,6 +1096,8 @@ github.com/qiangli/ycode/examples/genie v0.0.0-20261226134420-c8ccfb06e179 h1:U8
 github.com/qiangli/ycode/examples/genie v0.0.0-20261226134420-c8ccfb06e179/go.mod h1:rA/qAJ1zS3ACtEU3dnoqObTPaNc0cHCI1NEXjLwmn9Y=
 github.com/qiangli/yoke v0.0.0-20261226194431-c5733d7de6d4 h1:gGmGqaMvf1oyNTjBXpYWV3icy5qs1HHLhum3O/EmV3M=
 github.com/qiangli/yoke v0.0.0-20261226194431-c5733d7de6d4/go.mod h1:Pb8Spg3AANqz0SjYGzIPe112gKX1edJA2ZMacSQYLBY=
+github.com/qiangli/yoke v0.0.0-20261226194810-6124311ccc28 h1:ANIpbKaULyiwOgG63yFz2hAxYycBLY1HDxXM868N3jo=
+github.com/qiangli/yoke v0.0.0-20261226194810-6124311ccc28/go.mod h1:RXBaEjj7I6nTPBoW+DIi8ZswrHqws+juwmBk1yzHidc=
 github.com/qiangli/yoke/external/go-billy v0.0.0-20261225103646-c03caf687483 h1:ypY4yscu1XAkDpLhs4vrZ0819etmWFtajuv9Deu93M8=
 github.com/qiangli/yoke/external/go-billy v0.0.0-20261225103646-c03caf687483/go.mod h1:Q0Q5T6VFoIzC2QCjcH2DnKhvD6lvneoJKxG0TYasq8E=
 github.com/qiangli/yoke/external/multierror v0.0.0-20261225103646-c03caf687483 h1:QkR7kFwO2wKrCBLdPiaEo4jZnLSCifL/G16pYoxuf+s=
@@ -1965,3 +1968,5 @@ tags.cncf.io/container-device-interface v1.1.0 h1:RnxNhxF1JOu6CJUVpetTYvrXHdxw9j
 tags.cncf.io/container-device-interface v1.1.0/go.mod h1:76Oj0Yqp9FwTx/pySDc8Bxjpg+VqXfDb50cKAXVJ34Q=
 tags.cncf.io/container-device-interface/specs-go v1.1.0 h1:QRZVeAceQM+zTZe12eyfuJuuzp524EKYwhmvLd+h+yQ=
 tags.cncf.io/container-device-interface/specs-go v1.1.0/go.mod h1:u86hoFWqnh3hWz3esofRFKbI261bUlvUfLKGrDhJkgQ=
+github.com/qiangli/filebrowser-quantum/backend v0.0.0-20261226194652-6837a024c804 h1:tmKhGER8Jv+9UcVvDTZfPNbj+OJXF8nqZSGDelRmuXk=
+github.com/qiangli/filebrowser-quantum/backend v0.0.0-20261226194652-6837a024c804/go.mod h1:8TiJpZObKmdEea1A19YeJ05xVY/TouAwdh8mBZ2pBsI=

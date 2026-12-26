@@ -30,7 +30,7 @@ replace go.podman.io/podman/v6 => github.com/qiangli/podman/v6 v6.0.0-2026101300
 // github.com/gtsteffaniak/filebrowser/backend) via the qiangli/filebrowser-quantum
 // fork's fbembed branch. Bumping it must also update
 // internal/agentos/src_mount.go.
-replace github.com/gtsteffaniak/filebrowser/backend => github.com/qiangli/filebrowser-quantum/backend v0.0.0-20261226111746-b9692f3f4995
+replace github.com/gtsteffaniak/filebrowser/backend => github.com/qiangli/filebrowser-quantum/backend v0.0.0-20261226194652-6837a024c804
 
 // gotreesitter: pinned local fork of upstream v0.16.0 (../gotreesitter,
 // hosted as qiangli/gotreesitter, module path kept as upstream's) with the
@@ -106,7 +106,7 @@ require (
 	github.com/qiangli/coreutils v0.0.0-20261226112355-64c13de86627
 	github.com/qiangli/ycode v0.3.1-dev.0.20261226134420-c8ccfb06e179
 	github.com/qiangli/ycode/examples/genie v0.0.0
-	github.com/qiangli/yoke v0.0.0-20261226194431-c5733d7de6d4
+	github.com/qiangli/yoke v0.0.0-20261226194810-6124311ccc28
 	github.com/qiangli/yoke/external/otel v0.0.0-20261225103646-c03caf687483
 	github.com/qiangli/yoke/pkg/core v0.0.0-20261225103646-c03caf687483
 	github.com/rjeczalik/notify v0.9.3

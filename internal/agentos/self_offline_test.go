@@ -187,6 +187,21 @@ func TestSelfBootstrapStatusSealVerifyExportImportPruneRoundTrip(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(extraToolDir, binmgr.BinaryName("helper-cli")), []byte("helper-binary"), 0o755); err != nil {
 		t.Fatal(err)
 	}
+	oldEnsureFilesAssets := ensureFilesAssets
+	ensureFilesAssetsCalled := false
+	ensureFilesAssets = func(context.Context) error {
+		ensureFilesAssetsCalled = true
+		root, err := binmgr.CacheDir()
+		if err != nil {
+			return err
+		}
+		dir := filepath.Join(root, "fbembed-dist", "b9692f3f4995")
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			return err
+		}
+		return os.WriteFile(filepath.Join(dir, "dist.zip"), []byte("test-fbembed-dist-zip"), 0o644)
+	}
+	t.Cleanup(func() { ensureFilesAssets = oldEnsureFilesAssets })
 
 	// 1. Create a local sibling git module + an external module in seed GOMODCACHE.
 	sibDir := filepath.Join(t.TempDir(), "sib-greeting")
@@ -448,7 +463,7 @@ func main() {
 
 	// 6. Clean-host `self import --seal --json` in a completely isolated host root!
 	base2 := t.TempDir()
-	_, artRoot2, _ := isolateOfflineAgentOSEnv(t, base2)
+	_, artRoot2, binCache2 := isolateOfflineAgentOSEnv(t, base2)
 	t.Setenv("GOPROXY", "https://proxy.golang.org,direct")
 
 	impOut, err := runSelfCLI(t, "import", bundleTar, "--seal", "--artifact-root", artRoot2, "--json")
@@ -464,6 +479,12 @@ func main() {
 	}
 	if gotHelper := binmgr.CachedBinary("helper-cli"); gotHelper == "" {
 		t.Fatal("expected helper-cli to be materialized into clean host BASHY_BIN_CACHE by self import")
+	}
+	if !ensureFilesAssetsCalled {
+		t.Fatal("expected self bootstrap to call ensureFilesAssets")
+	}
+	if raw, err := os.ReadFile(filepath.Join(binCache2, "fbembed-dist", "b9692f3f4995", "dist.zip")); err != nil || string(raw) != "test-fbembed-dist-zip" {
+		t.Fatalf("expected fbembed-dist/b9692f3f4995/dist.zip to be carried by bootstrap/export/import: data=%q err=%v", string(raw), err)
 	}
 
 	// 7. Add a disposable scratch record, run `self prune --artifacts --apply --json` (evicts BOTH scratch AND reconstructible sib.zip!),
