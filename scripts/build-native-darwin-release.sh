@@ -22,7 +22,7 @@ source_commit=$(git rev-parse HEAD)
 base=${tag#v}; base=${base%-dev}
 # Stock release ships without the embedded Ollama runner (S990.1);
 # scripts/build-host-release.sh keeps bashy_engines,embed_runner,bashy_host.
-CGO_ENABLED=0 GOOS=darwin GOARCH="$arch" scripts/go-product.sh build -trimpath -ldflags "-s -w -X 'github.com/bashsharp/bashsharp/cli.bashVersion=5.3.0(1)-bashy-$tag' -X 'github.com/bashsharp/bashsharp/cli.buildID=$source_commit' -X 'github.com/bashsharp/bashsharp/transpile.ShellRuntimeCommit=$shell_commit' -X 'github.com/bashsharp/bashsharp/transpile.ShellRuntimeCommitTime=$shell_time'" -o "$stage/bashy" ./cmd/bashy
+CGO_ENABLED=0 GOOS=darwin GOARCH="$arch" scripts/go-product.sh build -trimpath -tags grammar_blobs_bashy -ldflags "-s -w -X 'github.com/bashsharp/bashsharp/cli.bashVersion=5.3.0(1)-bashy-$tag' -X 'github.com/bashsharp/bashsharp/cli.buildID=$source_commit' -X 'github.com/bashsharp/bashsharp/transpile.ShellRuntimeCommit=$shell_commit' -X 'github.com/bashsharp/bashsharp/transpile.ShellRuntimeCommitTime=$shell_time'" -o "$stage/bashy" ./cmd/bashy
 ./scripts/verify-bashy-signal-artifact.sh "$stage/bashy"
 scripts/go-tool.sh bashysignalprobe "$stage/bashy"
 ./scripts/verify-meet-spa-release.sh "$stage/bashy" "darwin_$arch"

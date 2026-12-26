@@ -11,7 +11,8 @@ fi
 
 out=$1
 ldflags=$2
-tags=${3-}
+# Always embed only the grammars bashy uses; it saves 10 MB (S990.4).
+tags=grammar_blobs_bashy${3:+,$(printf %s "$3" | tr " " ",")}
 # Do not use tmp: Windows inherits TMP case-insensitively, so assigning tmp
 # exports the artifact FILE as Go's temporary DIRECTORY to child processes.
 artifact_pending=$(mktemp "$out.pending.XXXXXX")
@@ -26,19 +27,11 @@ run_script() {
 	else sh "$@"; fi
 }
 if [ -n "${BASHY_EXE:-}" ]; then
-	if [ -n "$tags" ]; then
-		run_script scripts/go-product.sh build -trimpath -tags "$tags" -ldflags "$ldflags" -o "$artifact_pending" ./cmd/bashy
-	else
-		run_script scripts/go-product.sh build -trimpath -ldflags "$ldflags" -o "$artifact_pending" ./cmd/bashy
-	fi
+	run_script scripts/go-product.sh build -trimpath -tags "$tags" -ldflags "$ldflags" -o "$artifact_pending" ./cmd/bashy
 	(unset GOOS GOARCH; export CGO_ENABLED=0 GOFLAGS="${GOFLAGS:+$GOFLAGS }-trimpath"; "$BASHY_EXE" go run ./tools/elfaudit --bashy-signal "$artifact_pending")
 	(unset GOOS GOARCH; export CGO_ENABLED=0 GOFLAGS="${GOFLAGS:+$GOFLAGS }-trimpath"; run_script scripts/go-tool.sh releaseeligibility "$artifact_pending")
 else
-	if [ -n "$tags" ]; then
-		run_script scripts/go-product.sh build -trimpath -tags "$tags" -ldflags "$ldflags" -o "$artifact_pending" ./cmd/bashy
-	else
-		run_script scripts/go-product.sh build -trimpath -ldflags "$ldflags" -o "$artifact_pending" ./cmd/bashy
-	fi
+	run_script scripts/go-product.sh build -trimpath -tags "$tags" -ldflags "$ldflags" -o "$artifact_pending" ./cmd/bashy
 	(unset GOOS GOARCH; export CGO_ENABLED=0 GOFLAGS="${GOFLAGS:+$GOFLAGS }-trimpath"; go run ./tools/elfaudit --bashy-signal "$artifact_pending")
 	(unset GOOS GOARCH; export CGO_ENABLED=0 GOFLAGS="${GOFLAGS:+$GOFLAGS }-trimpath"; run_script scripts/go-tool.sh releaseeligibility "$artifact_pending")
 fi
