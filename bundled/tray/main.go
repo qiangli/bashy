@@ -145,6 +145,7 @@ func loadConfig(path string) ([]extraItem, error) {
 	if err := decoder.Decode(&cfg); err != nil {
 		return nil, fmt.Errorf("tray.yaml: %w", err)
 	}
+	items := cfg.Items[:0]
 	for _, it := range cfg.Items {
 		if strings.TrimSpace(it.Label) == "" {
 			return nil, errors.New("tray.yaml: item label is empty")
@@ -152,8 +153,23 @@ func loadConfig(path string) ([]extraItem, error) {
 		if err := validURL(it.URL); err != nil {
 			return nil, fmt.Errorf("tray.yaml item %q: %w", it.Label, err)
 		}
+		// Older configurations named Today's local URL before the tray
+		// offered it. Keep custom labels and distinguish the two Today pages.
+		if strings.TrimSuffix(it.URL, "/") == strings.TrimSuffix(todayURL, "/") {
+			continue
+		}
+		if strings.EqualFold(strings.TrimSpace(it.Label), "Today") {
+			u, _ := url.Parse(it.URL) // checked by validURL
+			switch path := strings.TrimSuffix(u.Path, "/"); {
+			case path == "":
+				it.Label = "Today · cloud"
+			case strings.HasSuffix(path, "/today"):
+				it.Label = todayMenuTitle
+			}
+		}
+		items = append(items, it)
 	}
-	return cfg.Items, nil
+	return items, nil
 }
 func validURL(raw string) error {
 	u, e := url.Parse(raw)
@@ -177,7 +193,7 @@ func adminURL() (string, error) {
 // The Today item opens the person's daily page. The apps console serves it, so
 // it is offered exactly when Apps is.
 const (
-	todayMenuTitle   = "Today"
+	todayMenuTitle   = "Today · this computer"
 	todayMenuTooltip = "What needs you and what is new"
 	todayURL         = appURL + "today/"
 )
