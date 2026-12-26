@@ -34,6 +34,7 @@ func materializeEmbeddedDefaults() (string, error) {
 		paths["bashy-defaults"] = defaultsScriptRel
 		var cacheErr error
 		for _, rel := range paths {
+			rel = layout.ResolveBundledPath(rel)
 			data, readErr := fs.ReadFile(adapterembed.FS, rel)
 			if readErr != nil {
 				if errors.Is(readErr, fs.ErrNotExist) {

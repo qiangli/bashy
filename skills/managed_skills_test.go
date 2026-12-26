@@ -75,7 +75,7 @@ func TestCommandDocsAvailable(t *testing.T) {
 }
 
 func TestFormShapewareFrontmatter(t *testing.T) {
-	skillBytes, err := os.ReadFile("../examples/desk/form/SKILL.md")
+	skillBytes, err := os.ReadFile("../bundled/desk/form/SKILL.md")
 	if err != nil {
 		t.Fatalf("read form/SKILL.md: %v", err)
 	}
@@ -117,20 +117,20 @@ func TestDeskSkillDocumentedVerbsValid(t *testing.T) {
 		args []string
 	}
 	cliTargets := map[string]cliTarget{
-		"notepad": {"../examples/desk/notepad", []string{"go", "run", "."}},
-		"chart":   {"../examples/desk/chart", []string{"go", "run", "."}},
-		"form":    {"../examples/desk/form", []string{"go", "run", "./server"}},
-		"viewer":  {"../examples/desk/viewer", []string{"go", "run", "."}},
+		"notepad": {"../bundled/desk/notepad", []string{"go", "run", "."}},
+		"chart":   {"../bundled/desk/chart", []string{"go", "run", "."}},
+		"form":    {"../bundled/desk/form", []string{"go", "run", "./server"}},
+		"viewer":  {"../bundled/desk/viewer", []string{"go", "run", "."}},
 	}
 
 	// The desk apps require the shared kit/chart modules by version from the
 	// local module proxy; fill a private one the way each app's register.sh
-	// does (examples/desk/register-modules.sh), with the bashy under test.
+	// does (bundled/desk/register-modules.sh), with the bashy under test.
 	runner := os.Getenv("BASHY")
 	if runner == "" {
 		runner = "bashy"
 	}
-	reg := exec.Command("bash", "-c", `. ../examples/desk/register-modules.sh >&2 && printf '%s\n%s' "$GOPROXY" "$GONOSUMDB"`)
+	reg := exec.Command("bash", "-c", `. ../bundled/desk/register-modules.sh >&2 && printf '%s\n%s' "$GOPROXY" "$GONOSUMDB"`)
 	reg.Env = append(os.Environ(), "BASHY_BIN="+runner, "BASHY_GOMOD_PROXY="+t.TempDir())
 	var regErr bytes.Buffer
 	reg.Stderr = &regErr

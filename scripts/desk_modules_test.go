@@ -31,13 +31,13 @@ import (
 // others recorded a kit v0.4.0 hash from older content.
 func TestDeskModuleConsumersMatchPublishedVersions(t *testing.T) {
 	root := repoRoot(t)
-	script, err := os.ReadFile(filepath.Join(root, "examples/desk/register-modules.sh"))
+	script, err := os.ReadFile(filepath.Join(root, "bundled/desk/register-modules.sh"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	published := map[string]string{} // module path -> version
 	dirs := map[string]string{}      // module path -> source dir
-	for name, dir := range map[string]string{"kit": "examples/desk/kit", "chart": "examples/desk/chart"} {
+	for name, dir := range map[string]string{"kit": "bundled/desk/kit", "chart": "bundled/desk/chart"} {
 		m := regexp.MustCompile(`(?m)^desk_` + name + `_version=(v\S+)$`).FindSubmatch(script)
 		if m == nil {
 			t.Fatalf("register-modules.sh names no desk_%s_version", name)
@@ -53,7 +53,11 @@ func TestDeskModuleConsumersMatchPublishedVersions(t *testing.T) {
 	}
 
 	consumers := 0
-	err = filepath.WalkDir(filepath.Join(root, "examples"), func(p string, d os.DirEntry, err error) error {
+	for _, tree := range []string{"bundled", "examples"} {
+		if _, statErr := os.Stat(filepath.Join(root, tree)); os.IsNotExist(statErr) {
+			continue
+		}
+		err = filepath.WalkDir(filepath.Join(root, tree), func(p string, d os.DirEntry, err error) error {
 		if err != nil || d.IsDir() || d.Name() != "go.mod" {
 			return err
 		}
@@ -92,8 +96,9 @@ func TestDeskModuleConsumersMatchPublishedVersions(t *testing.T) {
 		}
 		return nil
 	})
-	if err != nil {
-		t.Fatal(err)
+		if err != nil {
+			t.Fatal(err)
+		}
 	}
 	if consumers == 0 {
 		t.Fatal("no example module requires the desk modules; the walk is broken")

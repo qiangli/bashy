@@ -103,7 +103,7 @@ func TestResolveGoAdapterFetchesPinnedSourceBeforeEmbeddedFallback(t *testing.T)
 	if fetches != 1 {
 		t.Fatalf("Go-backed embedded adapter source fetches = %d, want 1", fetches)
 	}
-	if got := resolveAdapterScript("examples", "notes"); got == "" {
+	if got := resolveAdapterScript("examples", "today"); got == "" {
 		t.Fatal("shell-only embedded adapter did not resolve")
 	}
 	if fetches != 1 {

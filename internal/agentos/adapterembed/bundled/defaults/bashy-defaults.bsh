@@ -263,10 +263,11 @@ embedded_dir() {
     case "$script" in
         */bundled/defaults/bashy-defaults.bsh)
             script=${script%/bundled/defaults/bashy-defaults.bsh}
+            [ -f "$script/bundled/today/today.bsh" ] && printf '%s\n' "$script"
             ;;
         */examples/defaults/bashy-defaults.bsh)
             script=${script%/examples/defaults/bashy-defaults.bsh}
-            [ -f "$script/examples/club/club.bsh" ] && printf '%s\n' "$script"
+            [ -f "$script/bundled/today/today.bsh" ] || [ -f "$script/examples/club/club.bsh" ] && printf '%s\n' "$script"
             ;;
     esac
 }
@@ -323,12 +324,18 @@ cmd_apply() {
         "$(bashy_bin)" src upgrade bashy "$commit" >/dev/null || fail "cannot upgrade the bashy source pin to $commit; resolve the error above and run bashy src upgrade bashy $commit" 1
         echo "$PROG: upgraded the bashy source pin"
     fi
-    [ -d "$src/examples" ] || fail "no defaults at $src; run bashy src fetch bashy && bashy-defaults apply" 1
+    [ -d "$src/bundled" ] || [ -d "$src/examples" ] || fail "no defaults at $src; run bashy src fetch bashy && bashy-defaults apply" 1
     # A here-string, not a pipe: on Windows a pipe-fed loop whose body starts a
     # process hangs once the list outgrows the 4 KiB pipe buffer.
     while IFS='|' read -r name rel effects role provides route requires accepts synopsis; do
         [ -n "$name" ] || continue
         path="$src/$rel"
+        case "$rel" in
+            examples/*)
+                bundled_rel="bundled/${rel#examples/}"
+                [ -f "$src/$bundled_rel" ] && path="$src/$bundled_rel"
+                ;;
+        esac
         if [ ! -f "$path" ]; then
             if [ "$source_from" = "from the source pin" ]; then
                 echo "$PROG: $name: not in this release's source ($rel), skipped"

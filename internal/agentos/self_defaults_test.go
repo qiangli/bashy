@@ -96,16 +96,16 @@ func TestSelfInstallDefaultsOfflineRegistersEmbeddedClub(t *testing.T) {
 		out.Write(output)
 		return err
 	})
-	show := exec.Command(bin, "commands", "show", "club", "--json")
+	show := exec.Command(bin, "commands", "show", "today", "--json")
 	js, err := show.CombinedOutput()
-	if err != nil || !bytes.Contains(js, []byte("club.bsh")) || !bytes.Contains(js, []byte(filepath.Join(home, "cache", "embedded-adapters"))) {
-		t.Fatalf("offline defaults: %v; show club: %v %s", out.String(), err, js)
+	if err != nil || !bytes.Contains(js, []byte("today.bsh")) || !bytes.Contains(js, []byte(filepath.Join(home, "cache", "embedded-adapters"))) {
+		t.Fatalf("offline defaults: %v; show today: %v %s", out.String(), err, js)
 	}
-	guide := exec.Command(bin, "club", "--help")
+	guide := exec.Command(bin, "today", "--help")
 	guide.Env = selfDefaultsEnv(os.Environ(), bin)
 	help, err := guide.CombinedOutput()
-	if err != nil || !bytes.Contains(help, []byte("club")) {
-		t.Fatalf("club after installer exit: %v %s", err, help)
+	if err != nil || !bytes.Contains(help, []byte("today")) {
+		t.Fatalf("today after installer exit: %v %s", err, help)
 	}
 }
 
@@ -144,15 +144,15 @@ func TestEmbeddedDefaultsFrontDoorOffline(t *testing.T) {
 	if err != nil || !bytes.Contains(defaultsJSON, []byte(filepath.Join(home, "cache", "embedded-adapters"))) {
 		t.Fatalf("defaults script was not registered from embedded cache: %v %s", err, defaultsJSON)
 	}
-	show := exec.Command(bin, "commands", "show", "club", "--json")
+	show := exec.Command(bin, "commands", "show", "today", "--json")
 	js, err := show.CombinedOutput()
-	if err != nil || !bytes.Contains(js, []byte("club.bsh")) || !bytes.Contains(js, []byte(filepath.Join(home, "cache", "embedded-adapters"))) {
-		t.Fatalf("show club: %v %s", err, js)
+	if err != nil || !bytes.Contains(js, []byte("today.bsh")) || !bytes.Contains(js, []byte(filepath.Join(home, "cache", "embedded-adapters"))) {
+		t.Fatalf("show today: %v %s", err, js)
 	}
-	help := exec.Command(bin, "club", "--help")
+	help := exec.Command(bin, "today", "--help")
 	guide, err := help.CombinedOutput()
-	if err != nil || !bytes.Contains(guide, []byte("club")) {
-		t.Fatalf("club help: %v %s", err, guide)
+	if err != nil || !bytes.Contains(guide, []byte("today")) {
+		t.Fatalf("today help: %v %s", err, guide)
 	}
 }
 
