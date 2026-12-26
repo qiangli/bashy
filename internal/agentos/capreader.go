@@ -270,16 +270,24 @@ func (r effectReader) bashyEffects(argv []string, depth int) []string {
 // It looks at every word up to the -c script, also behind an option's value
 // (-o vi -i), so an -i meant for a script file counts as well.
 func mayBeInteractive(args []string) bool {
+	command := false // -c was given: the first word that is no option is the script
+	values := 0      // words still owed to the o and O letters of the last option word
 	for _, a := range args {
+		option := len(a) > 1 && (a[0] == '-' || a[0] == '+')
 		switch {
-		case a == "--":
+		case a == "--" && values == 0:
 			return false
 		case strings.HasPrefix(a, "--rcfile"), strings.HasPrefix(a, "--init-file"):
 			return true // of use only to an interactive shell
-		case strings.HasPrefix(a, "--") || a == "" || a[0] != '-' && a[0] != '+':
-		case strings.Contains(a, "i"):
+		case strings.HasPrefix(a, "--"):
+		case option && strings.Contains(a, "i"):
 			return true
-		case a[0] == '-' && strings.Contains(a, "c"):
+		case option:
+			command = command || a[0] == '-' && strings.Contains(a, "c")
+			values = strings.Count(a, "o") + strings.Count(a, "O")
+		case values > 0:
+			values--
+		case command:
 			return false
 		}
 	}

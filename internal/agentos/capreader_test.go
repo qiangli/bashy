@@ -194,6 +194,9 @@ func TestGatewayReadsWhatALauncherStarts(t *testing.T) {
 		{[]string{"bashy", "--rcfile", "s", "-i"}, false},
 		{[]string{"bashy", "--init-file", "-c", "-i"}, false},
 		{[]string{"bashy", "--rcfile=s", "-c", "true"}, false},
+		{[]string{"bashy", "-c", "-i", "true"}, false},
+		{[]string{"bashy", "-c", "-o", "vi", "-i", "true"}, false},
+		{[]string{"bashy", "-c", "+O", "extglob", "-i", "true"}, false},
 		{[]string{"bashy", "-o", "pipefail", "-c", "cat f"}, true},
 		{[]string{"bashy", "--posix", "-c", "cat f", "-i"}, true},
 		{[]string{"bashy", "-c", "cat f", "x", "-i"}, true},
@@ -239,6 +242,18 @@ func TestCapSecondCallOfAChildShell(t *testing.T) {
 	}{{"", false}, {"bashy", false}, {"/usr/local/bin/bashy", false}, {"sh", true}, {"-bash", true}} {
 		if got := namedOther(tc.as); got != tc.other {
 			t.Errorf("namedOther(%q) = %v", tc.as, got)
+		}
+	}
+}
+
+func TestMayBeInteractive(t *testing.T) {
+	for args, want := range map[string]bool{
+		"-i": true, "-ic true": true, "-o vi -i -c true": true, "+O extglob -i": true, "--posix -i": true, "--rcfile s": true,
+		"-c -i true": true, "-c -o vi -i true": true, "-c +O extglob -i true": true, "-co vi -i true": true, "-c -x -i true": true, "-c -o -i true": true,
+		"-c true -i": false, "-c -o vi true -i": false, "-o pipefail -c true": false, "-- -i": false, "-c -- true": false, "--posix": false, "": false,
+	} {
+		if got := mayBeInteractive(strings.Fields(args)); got != want {
+			t.Errorf("mayBeInteractive(%q) = %v, want %v", args, got, want)
 		}
 	}
 }
