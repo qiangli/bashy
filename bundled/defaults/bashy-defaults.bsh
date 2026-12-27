@@ -31,7 +31,7 @@ bashy --bashsharp "$(bashy src path bashy)/bundled/defaults/bashy-defaults.bsh" 
   to the installed release), registers each
   default command from the pin with `bashy commands add`, and reports the
   default kb pages. What went well is one line with the number of commands;
-  `--verbose` lists them. It also installs the personal Today and Tasks shaped apps
+  `--verbose` lists them, and why others were left out. It also installs the personal Today and Tasks shaped apps
   when their app registrations are missing. A command you registered yourself under the same name
   (pointing elsewhere) is kept; `--force` replaces it. A registration whose
   script no longer exists is repaired from the pin. Running `apply` again is
@@ -354,7 +354,9 @@ cmd_apply() {
         [ -n "$name" ] || continue
         path=$(default_path "$rel")
         if [ ! -f "$path" ]; then
-            if [ "$source_from" = "from the source pin" ]; then
+            if [ "$verbose" != 1 ]; then
+                :
+            elif [ "$source_from" = "from the source pin" ]; then
                 echo "$PROG: $name: not in this release's source ($rel), skipped"
             else
                 echo "$PROG: $name: not in the copy embedded in this bashy binary ($rel), skipped"

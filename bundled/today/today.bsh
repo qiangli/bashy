@@ -18,10 +18,19 @@ The status line counts live agents (`bashy agent --json`) and running sprints
 (`bashy sprint status --json`). The page's Chat, Sprints and Apps links are
 `bashy meet dm steward`, `bashy sprint board` and `bashy app list` here.
 ~~~
+# The Go code of the runner opens files in this folder. On Windows the shell
+# names it /c/Users/..., which Go does not open; C:/Users/... works for both.
+native_dir() {
+    case "${OS:-}:$1" in
+        Windows_NT:/[a-zA-Z]/*) printf '%s:/%s\n' "${1:1:1}" "${1:3}" ;;
+        *) printf '%s\n' "$1" ;;
+    esac
+}
 here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd) || {
     echo "today: cannot locate its runtime. Run bashy-defaults apply." >&2
     exit 1
 }
+here=$(native_dir "$here")
 export BASHY_TODAY_TEMPLATE_DIR="$here"
 export BASHY_SELF="${BASH:-${BASHY_SELF:-bashy}}"
 exec "$BASHY_SELF" --bashsharp "$here/runner/engine.bsh" "$@"

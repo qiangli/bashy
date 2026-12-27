@@ -439,7 +439,7 @@ func TestApplyFetchesRegistersAndReports(t *testing.T) {
 // lists exactly the names the per-command lines skipped.
 func TestApplyNamesEverySkippedCommand(t *testing.T) {
 	f := newFixture(t)
-	out, code := f.run("apply")
+	out, code := f.run("apply", "--verbose")
 	if code != 0 {
 		t.Fatalf("apply: exit %d\n%s", code, out)
 	}
@@ -1209,7 +1209,41 @@ func TestApplyReportsRegisteredCommandsAsOneCount(t *testing.T) {
 	if n := strings.Count(out, " registered, "); n != 1 {
 		t.Errorf("%d count lines, want 1:\n%s", n, out)
 	}
+	// The fake source has no such script: one line names all that were left out.
+	if strings.Contains(out, "tray: not in this") || strings.Count(out, "skipped commands: ") != 1 || !strings.Contains(out, "tray") {
+		t.Errorf("skipped commands are not one line:\n%s", out)
+	}
 	if f.registered("outpost-profile") == "" {
 		t.Error("outpost-profile was not registered")
+	}
+}
+
+// The Today runner is Go code: on Windows it needs its folder as C:/..., not
+// in the shell's own /c/... form.
+func TestTodayHandsTheRunnerANativeFolder(t *testing.T) {
+	src, err := os.ReadFile(filepath.Join(moduleRoot(t), "bundled", "today", "today.bsh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := strings.Index(string(src), "native_dir() {")
+	if start < 0 {
+		t.Fatal("today.bsh has no native_dir")
+	}
+	body := string(src)[start:]
+	body = body[:strings.Index(body, "\n}\n")+3]
+	for _, tc := range []struct{ os, in, want string }{
+		{"Windows_NT", "/c/Users/a b/today", "c:/Users/a b/today"},
+		{"Windows_NT", "C:/Users/a/today", "C:/Users/a/today"},
+		{"", "/c/Users/a/today", "/c/Users/a/today"},
+	} {
+		cmd := exec.Command(bashyBin(t), "--bashsharp", "-c", body+`native_dir "$1"`, "x", tc.in)
+		cmd.Env = append(os.Environ(), "OS="+tc.os, "BASHY_HINTS=off")
+		out, err := cmd.CombinedOutput()
+		if err != nil || strings.TrimSpace(string(out)) != tc.want {
+			t.Errorf("OS=%q native_dir %q = %q (%v), want %q", tc.os, tc.in, out, err, tc.want)
+		}
+	}
+	if !strings.Contains(string(src), `here=$(native_dir "$here")`) {
+		t.Error("today.bsh does not use native_dir for its folder")
 	}
 }
