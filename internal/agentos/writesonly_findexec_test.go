@@ -25,6 +25,7 @@ func TestFindReadExecException(t *testing.T) {
 		{[]string{"find", "items", "-exec", "awk", "{print |\"cat\"; x = 1 || 2}", "{}", ";"}, false},
 		{[]string{"find", "items", "-exec", "awk", "@include \"p.awk\"\n{print}", "{}", ";"}, false},
 		{[]string{"find", "items", "-exec", "awk", "/[/\"]/ {print}", "{}", ";"}, false},
+		{[]string{"find", "items", "-exec", "awk", "/[[:alpha:]/ \"]/ { c | getline } #\"", "{}", ";"}, false},
 		{[]string{"find", "items", "-exec", "awk", "/[]/]/ {print}", "{}", ";"}, false},
 		{[]string{"find", "items", "-exec", "env", "base64", "-o", "records/zz", "{}", ";"}, false},
 		{[]string{"find", "items", "-exec", "sort", "-o", "records/zz", "{}", ";"}, false},
