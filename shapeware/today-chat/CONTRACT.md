@@ -1586,3 +1586,20 @@ $ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayAgentListOpensI
 PASS TestTodayAgentListOpensInSight
 ```
 exit: 0
+
+### A-166
+When the assistant's tool is signed out, the chat says so and offers Sign in. It opens the tool's own sign-in in the browser on this computer. Only the owner at this computer may ask for it: not a paired phone, not another site.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayAssistantSignIn
+PASS TestTodayAssistantSignIn
+```
+exit: 0
+
+### A-167
+On a Mac whose outpost is a boot service, the page runs in the person's desktop session, so an agent it starts can use its saved sign-in. Before login the page runs all the same and moves there after login.
+```console
+$ session gotest github.com/qiangli/bashy/internal/agentos TestDesktopSessionUnitIsWrappedOnlyOutsideTheDesktop && session gotest github.com/qiangli/bashy/internal/agentos TestDesktopSessionMovesWhenThePersonLogsIn
+PASS TestDesktopSessionUnitIsWrappedOnlyOutsideTheDesktop
+PASS TestDesktopSessionMovesWhenThePersonLogsIn
+```
+exit: 0

@@ -269,7 +269,7 @@ func newServiceCmd() *cobra.Command {
 		}
 	}
 	root.AddCommand(newServiceStatusCmd(), newServiceCtlCmd("start"), newServiceCtlCmd("stop"),
-		newServiceCtlCmd("restart"), newServiceLogsCmd(), newServiceRunCmd())
+		newServiceCtlCmd("restart"), newServiceLogsCmd(), newServiceRunCmd(), newServiceInDesktopCmd())
 	return root
 }
 

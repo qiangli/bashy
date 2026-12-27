@@ -33,6 +33,8 @@ func killProcessGroup(p *os.Process) error {
 	return nil
 }
 
+func makeFIFO(string) error { return errors.New("no desktop session pipe on Windows") }
+
 // isAddrInUse recognizes Winsock's spelling of EADDRINUSE.
 func isAddrInUse(err error) bool { return errors.Is(err, windows.WSAEADDRINUSE) }
 

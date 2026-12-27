@@ -34,5 +34,7 @@ func killProcessGroup(p *os.Process) error {
 	return signalProcessGroup(p, syscall.SIGKILL)
 }
 
+func makeFIFO(path string) error { return syscall.Mkfifo(path, 0o600) }
+
 // isAddrInUse: on unix errors.Is(err, syscall.EADDRINUSE) already answers.
 func isAddrInUse(error) bool { return false }

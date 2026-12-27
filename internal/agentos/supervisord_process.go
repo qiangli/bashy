@@ -109,7 +109,8 @@ func (p *processProvider) Activate(_ context.Context, u fleet.Service, rt servic
 	}
 	p.mu.Unlock()
 
-	cmd := exec.Command(argv[0], argv[1:]...)
+	run := desktopArgv(u, p.self, argv)
+	cmd := exec.Command(run[0], run[1:]...)
 	cmd.Env = append(os.Environ(), env...)
 	cmd.Dir = dir
 	cmd.SysProcAttr = ownProcessGroupAttr()
