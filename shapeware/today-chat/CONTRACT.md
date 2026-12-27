@@ -541,9 +541,8 @@ exit: 0
 ### A-38
 A chat needs no sprint. With no sprint and no folder the computer uses its first offered checkout, or a private folder of bashy's own when it has none, never the home folder. A folder that is named must be a checkout offered by this computer.
 ```console
-$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayStartSession
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayStartSession && session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayStartWithoutSprint
 PASS TestTodayStartSession
-$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayStartWithoutSprint
 PASS TestTodayStartWithoutSprint
 ```
 exit: 0
@@ -872,9 +871,8 @@ exit: 0
 ### A-79
 Browser. No sprint is the default for every agent, so a first message starts a session with no choice made, also when the computer has no sprint and no folder, or the board cannot be read. No sprint is first in the list, and after the matches while filtering. Only that option shows Folder, and only when there is more than one. Offer only full checkouts outside temporary and internal storage. Prefer the last eligible folder, then the server checkout, then the one used by the most open sprints. Distinguish identical names by parent. Start in that folder and send without adding a sprint.
 ```console
-$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayNewWork
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayNewWork && session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayChatWithoutSprint
 PASS TestTodayNewWork
-$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayChatWithoutSprint
 PASS TestTodayChatWithoutSprint
 ```
 exit: 0
@@ -1550,9 +1548,8 @@ exit: 0
 ### A-161
 Browser. Today is the person's dashboard. The strip draws every entry of the record's status text: a count, a share, a percentage with a meter, or plain words, so a new entry needs no change here. A percentage of 90 or more says "high". Text that arrives from another computer is never drawn as markup and never makes a link; agents, sprints and todos link to the Sprint page only when this console serves it. A usual reading that is not known yet keeps its place as a dash, so the panes below never move when readings arrive. An update keeps the keyboard focus. An empty text shows no strip.
 ```console
-$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayDashboardStrip
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayDashboardStrip && session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayStripHoldsItsPlace
 PASS TestTodayDashboardStrip
-$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayStripHoldsItsPlace
 PASS TestTodayStripHoldsItsPlace
 ```
 exit: 0
@@ -1560,9 +1557,8 @@ exit: 0
 ### A-162
 Browser. The Today and Chat panes are one pair of cards. Their tops, bars and bottoms line up, on a laptop and on a large screen, under a strip of the same width. Both bars hold only a title on the left and actions on the right, in one font and size. The choice of agent is in the chat's content, not in its bar, and there is no "more" menu. At phone width nothing overflows.
 ```console
-$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayPanesAligned
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayPanesAligned && session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayStackHoldsItsPlace
 PASS TestTodayPanesAligned
-$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayStackHoldsItsPlace
 PASS TestTodayStackHoldsItsPlace
 ```
 exit: 0
