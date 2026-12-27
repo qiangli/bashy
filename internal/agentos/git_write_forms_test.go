@@ -93,3 +93,20 @@ func TestGitNativeWriteArguments(t *testing.T) {
 		t.Errorf("empty commit: stdout %q, error %v", out, err)
 	}
 }
+
+func TestGitReflogReadsExistingEntries(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	for _, args := range [][]string{{"init", "-q"}, {"-c", "user.name=Test", "-c", "user.email=t@example.com", "commit", "--allow-empty", "-qm", "found"}} {
+		if out, err := exec.Command("/usr/bin/git", args...).CombinedOutput(); err != nil {
+			t.Fatalf("%s: %v", out, err)
+		}
+	}
+	cmd := gitCmd()
+	var out bytes.Buffer
+	cmd.SetOut(&out)
+	cmd.SetArgs([]string{"reflog"})
+	if err := cmd.Execute(); err != nil || !strings.Contains(out.String(), "HEAD@{0}: commit (initial): found") {
+		t.Fatalf("%q %v", out.String(), err)
+	}
+}

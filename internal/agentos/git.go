@@ -23,7 +23,7 @@ import (
 // edit → add → commit → push), the read/inspect verbs (status, diff,
 // log, branch, show, remote, fetch, merge-base, rev-list, ls-files,
 // blame, grep), and local writes (merge ff, tag, reset, rm, config).
-// Conflict-resolution machinery — rebase, submodules, reflog,
+// Conflict-resolution machinery — rebase, submodules,
 // bisect — is intentionally out of scope: a half-applied replay is
 // worse than no support. The engine additionally serves cherry,
 // revert, stash, worktree, clean and apply (sprint 252), dispatched
@@ -101,7 +101,7 @@ histories are an error — bashy git does not do conflict resolution.
 Beyond the verbs below, the native engine also serves cherry, revert,
 stash, worktree, clean and apply (dispatched automatically); still
 out of scope (use --external where a host git exists): rebase,
-bisect, submodules, reflog and the other verbs named below.
+bisect, submodules and the other verbs named below.
 
 --external permits the host git binary as a fallback: verbs the
 native engine cannot serve run against system git with the verbatim
@@ -137,6 +137,7 @@ basic-auth password (with user "oauth2", which GitHub accepts).`,
 		gitTagCmd(),
 		gitResetCmd(),
 		gitNativeWriteCmd("restore", "Restore working tree or index paths"),
+		gitNativeWriteCmd("reflog", "Show reference log entries"),
 		gitNativeWriteCmd("mv", "Move tracked paths"),
 		gitNativeWriteCmd("read-tree", "Read a tree into the index"),
 		gitNativeWriteCmd("update-index", "Refresh the index"),
@@ -265,7 +266,6 @@ var unimplementedGitVerbs = map[string]string{
 	"clean":       "clean -fd/-n runs natively; -x/-X/-e/-i need a host git (--external)",
 	"submodule":   "update --init [--recursive] [PATH...], status [--cached] [--recursive] [PATH...] and foreach [--quiet] [--recursive] CMD run natively; sync, add, deinit and the other forms need a host git (--external)",
 	"worktree":    "add/remove/list run natively; exotic flags need a host git (--external)",
-	"reflog":      "go-git does not maintain a reflog. \"bashy git log\" shows reachable history",
 	"bisect":      "bisect is out of scope. \"bashy git checkout <commit>\" lets you test revisions manually",
 	"mergetool":   "interactive conflict resolution is out of scope",
 	"gc":          "object-store maintenance is unnecessary here — go-git repos work without it",
