@@ -49,11 +49,13 @@ status=0
 blocked=0
 for dir in "$@"; do
   # Only Yoke declares these sources. Bashy also has a submodule for examples.
-  if [[ -f $dir/.gitmodules ]] &&
-     grep -Eq 'external/(ollama|podman)/src' "$dir/.gitmodules" &&
-     [[ ! -f $dir/external/ollama/src/go.mod || ! -f $dir/external/podman/src/go.mod ]]; then
-    [[ ${BASHY_OFFLINE:-0} != 1 ]] || { echo "missing offline submodules under $dir" >&2; exit 1; }
-    "$bashy_bin" git -C "$dir" submodule update --init external/ollama/src external/podman/src </dev/null
+  missing=()
+  for src in external/ollama/src external/podman/src; do
+    [[ -f $dir/$src/go.mod ]] || ! grep -Eqs "^[[:space:]]*path[[:space:]]*=[[:space:]]*$src[[:space:]]*$" "$dir/.gitmodules" || missing+=("$src")
+  done
+  if ((${#missing[@]})); then
+    [[ ${BASHY_OFFLINE:-0} != 1 ]] || { echo "missing offline submodules under $dir: ${missing[*]}" >&2; exit 1; }
+    "$bashy_bin" git -C "$dir" submodule update --init "${missing[@]}" </dev/null
   fi
   mod=$(cd "$dir" && go list -m)
   tags_sets=('')

@@ -106,10 +106,10 @@ esac
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(len(list((repo / "bin/govulncheck").glob("*.govulncheck.json"))), 3)
             env["TEST_MODULE"] = "github.com/qiangli/yoke"
-            modules.write_text('[submodule "external/ollama/src"]\n[submodule "external/podman/src"]\n')
+            modules.write_text('[submodule "external/ollama/src"]\n\tpath = external/ollama/src\n')
             missing = scan()
             self.assertNotEqual(missing.returncode, 0)
-            self.assertIn("missing offline submodules", missing.stderr)
+            self.assertRegex(missing.stderr, r"missing offline submodules under \S+: external/ollama/src\n")
 
     def test_clean_scan_passes(self):
         result = self.run_scanner(0)
@@ -138,7 +138,7 @@ esac
         with tempfile.TemporaryDirectory() as work:
             work = pathlib.Path(work)
             toolchain = next(line.split()[1] for line in (ROOT / 'go.mod').read_text().splitlines() if line.startswith('toolchain '))
-            (work / '.gitmodules').write_text('[submodule "external/ollama/src"]\n[submodule "external/podman/src"]\n')
+            (work / '.gitmodules').write_text('\tpath = external/ollama/src\n\tpath = external/podman/src\n')
             fake = work / 'scanner'
             fake.write_text('#!/usr/bin/env python3\nimport json\nprint(json.dumps({"config": {"protocol_version": "v1.0.0"}}))\n')
             fake.chmod(0o755)
