@@ -5,7 +5,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strings"
 	"testing"
 )
 
@@ -81,16 +80,9 @@ func TestGitDiffRevisionForms(t *testing.T) {
 	host("add", "b.txt")
 	host("commit", "-q", "-m", "main change")
 
-	// A..B: served natively, unchanged behavior (check hunks match host git).
-	gotAB, err := run("diff", "main..side")
-	if err != nil {
-		t.Fatalf("diff main..side failed: %v", err)
-	}
-	for _, want := range []string{"diff --git a/a.txt b/a.txt", "-base-a", "+side-a", "diff --git a/b.txt b/b.txt", "-main-b", "+base-b"} {
-		if !strings.Contains(gotAB, want) {
-			t.Errorf("diff main..side missing %q in:\n%s", want, gotAB)
-		}
-	}
+	// A..B uses the native patch renderer, including the index line.
+	checkMatchesHost("A..B diverged", "diff", "main..side")
+	checkMatchesHost("A..B with path", "diff", "main..side", "--", "a.txt")
 
 	// A...B diverged.
 	checkMatchesHost("A...B diverged", "diff", "main...side")

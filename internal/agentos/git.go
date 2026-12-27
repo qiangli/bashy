@@ -136,10 +136,18 @@ basic-auth password (with user "oauth2", which GitHub accepts).`,
 		gitConfigCmd(),
 		gitTagCmd(),
 		gitResetCmd(),
+		gitNativeWriteCmd("restore", "Restore working tree or index paths"),
+		gitNativeWriteCmd("mv", "Move tracked paths"),
+		gitNativeWriteCmd("update-index", "Refresh the index"),
+		gitNativeWriteCmd("write-tree", "Write a tree from the index"),
 		gitRmCmd(&external),
 		gitLsFilesCmd(&external),
 		gitBlameCmd(&external),
 		gitGrepCmd(&external),
+		gitEngineCmd("symbolic-ref", "Read or set symbolic references", "  bashy git symbolic-ref -q --short HEAD", &external, nil),
+		gitEngineCmd("diff-tree", "Compare trees or a commit and its parent", "  bashy git diff-tree --no-commit-id --name-status -r HEAD", &external, nil),
+		gitEngineCmd("diff-index", "Compare a tree to the index or working tree", "  bashy git diff-index --cached --quiet HEAD", &external, nil),
+		gitEngineCmd("diff-files", "Compare the index and working tree", "  bashy git diff-files --quiet", &external, nil),
 	)
 	// Runtime git errors (diverged pull, dirty merge, bad revision …)
 	// are conditions, not usage mistakes — don't dump help text after
@@ -180,12 +188,16 @@ basic-auth password (with user "oauth2", which GitHub accepts).`,
 }
 
 // splitGitExternal extracts the one-door selector from a `bashy git`
-// argv: `--external` (or --external=true/false in any position) is
+// argv: `--external` (or --external=true/false before the path separator) is
 // consumed, everything else passes through verbatim. A malformed
 // --external= value fails loudly; it is never forwarded to real git,
 // where it would die as "unknown option".
 func splitGitExternal(args []string) (external bool, rest []string, err error) {
-	for _, a := range args {
+	for i, a := range args {
+		if a == "--" {
+			rest = append(rest, args[i:]...)
+			break
+		}
 		if a == "--external" {
 			external = true
 			continue
@@ -228,7 +240,11 @@ func renderGitResult(cmd *cobra.Command, res *outgit.ExecResult) error {
 		fmt.Fprint(cmd.ErrOrStderr(), res.Stderr)
 	}
 	if res.ExitCode != 0 {
-		return &gitExitError{code: res.ExitCode, msg: fmt.Sprintf("git: exit status %d", res.ExitCode), silent: true}
+		msg := fmt.Sprintf("git: exit status %d", res.ExitCode)
+		if stderr := strings.TrimSpace(res.Stderr); stderr != "" {
+			msg += ": " + stderr
+		}
+		return &gitExitError{code: res.ExitCode, msg: msg, silent: true}
 	}
 	return nil
 }
@@ -242,7 +258,7 @@ var unimplementedGitVerbs = map[string]string{
 	"rebase":      "it needs conflict resolution. Bring your branch up to date with \"bashy git merge <base>\" (fast-forward), or recreate it: checkout the base, \"checkout -b\" a fresh branch, and re-apply your changes",
 	"cherry-pick": "linear conflict-free picks run natively; --continue/--abort/--skip and conflicts need a host git (--external) or a by-hand re-apply (\"bashy git show <commit>\" prints the patch)",
 	"revert":      "single-commit reverts run natively; merges and sequencer flags need a host git (--external) or a by-hand inversion (\"bashy git show <commit>\" prints the patch)",
-	"stash":       "push/pop/list run natively; drop/apply/show and --index/-u need a host git (--external), or commit to a temporary branch instead",
+	"stash":       "push/pop/apply/list/drop/show/clear run natively for supported forms; --index and conflict-producing application require a host git (--external)",
 	"apply":       "unified patches apply natively; binary patches and -R/--cached/--index need a host git (--external)",
 	"am":          "mailbox patch application is out of scope. Make the edits directly and commit",
 	"clean":       "clean -fd/-n runs natively; -x/-X/-e/-i need a host git (--external)",
@@ -354,53 +370,43 @@ func gitInitCmd() *cobra.Command {
 }
 
 func gitAddCmd() *cobra.Command {
-	var all bool
-	cmd := &cobra.Command{
-		Use:   "add <path>...",
-		Short: "Add files to the staging area",
-		Args:  cobra.MinimumNArgs(0),
-		Example: `  bashy git add file.txt
-  bashy git add .
-  bashy git add -A`,
+	return gitNativeWriteCmd("add", "Add paths to the staging area")
+}
+
+func gitNativeWriteCmd(verb, short string) *cobra.Command {
+	return &cobra.Command{
+		Use:                verb,
+		Short:              short,
+		DisableFlagParsing: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			here := findGitHere()
-			if (all && len(args) == 0) || (here.prefix == "" && len(args) == 1 && args[0] == ".") {
-				_, err := outgit.Add(outgit.AddOptions{RepoPath: here.root, All: true})
-				if err != nil {
-					return err
-				}
-				return nil
+			if len(args) == 1 && (args[0] == "-h" || args[0] == "--help") {
+				return cmd.Help()
 			}
-			if len(args) == 0 {
-				return fmt.Errorf("nothing to add — pass a path or -A")
+			res, err := outgit.Exec(cmd.Context(), ".", append([]string{verb}, args...))
+			if err != nil {
+				return err
 			}
-			for _, p := range args {
-				p, err := here.path(p)
-				if err != nil {
-					return err
-				}
-				if _, err := outgit.Add(outgit.AddOptions{RepoPath: here.root, Path: p}); err != nil {
-					return err
-				}
-			}
-			return nil
+			return renderGitResult(cmd, res)
 		},
 	}
-	cmd.Flags().BoolVarP(&all, "all", "A", false, "Stage all changes")
-	return cmd
 }
 
 func gitCommitCmd() *cobra.Command {
+	var include bool
 	var (
 		messages    []string
 		messageFile string
 		amend       bool
+		only        bool
 		noEdit      bool
 		all         bool
 		quiet       bool
 		allowEmpty  bool
 		noVerify    bool
 		dryRun      bool
+		shortStatus bool
+		resetAuthor bool
+		author      string
 		authorName  string
 		authorEmail string
 		configPairs []string
@@ -444,57 +450,23 @@ func gitCommitCmd() *cobra.Command {
 			// operand once -m or -F has given the message, is a path. Only
 			// those paths are committed; the engine serves that form.
 			var paths []string
-			if dash := cmd.ArgsLenAtDash(); dash >= 0 {
-				paths, args = args[dash:], args[:dash]
-			} else if message != "" || messageFile != "" {
+			if only || cmd.Flags().Changed("message") || cmd.Flags().Changed("file") {
 				paths, args = args, nil
+			} else if dash := cmd.ArgsLenAtDash(); dash >= 0 {
+				paths, args = args[dash:], args[:dash]
 			}
 			if len(args) > 1 {
 				return fmt.Errorf("git commit: %d words before the paths, and only one can be the message; write git commit -m MESSAGE -- PATH...", len(args))
 			}
-			if dryRun {
+			if only && len(paths) == 0 {
+				return outgit.ErrUnsupported
+			}
+			if dryRun && !shortStatus {
 				return gitCommitDryRun(cmd, all || amend || len(paths) > 0)
 			}
-			if len(paths) > 0 {
-				if noEdit && !amend && message == "" && messageFile == "" && len(args) == 0 {
-					return fmt.Errorf("git commit: --no-edit requires --amend or a message (-m/-F)")
-				}
-				if message != "" && messageFile != "" {
-					return fmt.Errorf("git commit: -m and -F are mutually exclusive; pass the message one way")
-				}
-				var eargs []string
-				for _, key := range []string{"user.name", "user.email"} {
-					if value, ok := config[key]; ok {
-						eargs = append(eargs, "-c", key+"="+value)
-					}
-				}
-				eargs = append(eargs, "commit")
-				for _, f := range []struct {
-					flag string
-					on   bool
-				}{{"-q", quiet}, {"--amend", amend}, {"--no-edit", noEdit}, {"-a", all}, {"--allow-empty", allowEmpty}} {
-					if f.on {
-						eargs = append(eargs, f.flag)
-					}
-				}
-				switch {
-				case messageFile != "":
-					eargs = append(eargs, "-F", messageFile)
-				case message != "":
-					eargs = append(eargs, "-m", message)
-				case len(args) == 1:
-					eargs = append(eargs, "-m", args[0])
-				}
-				ctx := outgit.WithAuthor(cmd.Context(), authorName, authorEmail)
-				res, err := gitExecOrExternal(ctx, ".", append(append(eargs, "--"), paths...), false)
-				if err != nil {
-					return err
-				}
-				return renderGitResult(cmd, res)
-			}
 			if messageFile != "" {
-				if message != "" {
-					return fmt.Errorf("git commit: -m and -F are mutually exclusive; pass the message one way")
+				if cmd.Flags().Changed("message") {
+					return fmt.Errorf("git commit: -m and -F are mutually exclusive")
 				}
 				var data []byte
 				var err error
@@ -508,43 +480,52 @@ func gitCommitCmd() *cobra.Command {
 				}
 				message = string(data)
 			}
-			if message == "" && len(args) > 0 {
-				message = args[0]
-			}
-			if noEdit && !amend && message == "" && messageFile == "" {
-				return fmt.Errorf("git commit: --no-edit requires --amend or a message (-m/-F)")
-			}
-			result, err := outgit.Commit(outgit.CommitOptions{
-				RepoPath:    findGitHere().root,
-				Message:     message,
-				Amend:       amend,
-				All:         all,
-				AllowEmpty:  allowEmpty,
-				AuthorName:  authorName,
-				AuthorEmail: authorEmail,
-				Config:      config,
-			})
-			if err != nil {
-				if strings.Contains(err.Error(), "author field is required") {
-					return fmt.Errorf("git commit: no author identity is configured; set it with: bashy git config --global user.name NAME && bashy git config --global user.email EMAIL (or pass --author-name NAME --author-email EMAIL for this commit)")
+			var argv []string
+			for _, key := range []string{"user.name", "user.email"} {
+				if value, ok := config[key]; ok {
+					argv = append(argv, "-c", key+"="+value)
 				}
+			}
+			argv = append(argv, "commit")
+			for _, flag := range []struct {
+				name string
+				on   bool
+			}{{"-q", quiet}, {"--amend", amend}, {"-a", all}, {"--allow-empty", allowEmpty}, {"--include", include}, {"--short", shortStatus}, {"--reset-author", resetAuthor}} {
+				if flag.on {
+					argv = append(argv, flag.name)
+				}
+			}
+			if cmd.Flags().Changed("author") {
+				argv = append(argv, "--author="+author)
+			}
+			if cmd.Flags().Changed("message") || cmd.Flags().Changed("file") {
+				argv = append(argv, "-m", message)
+			} else if len(args) == 1 {
+				argv = append(argv, "-m", args[0])
+			}
+			if len(paths) > 0 {
+				argv = append(append(argv, "--"), paths...)
+			}
+			ctx := outgit.WithRequiredCommitIdentity(outgit.WithAuthor(cmd.Context(), authorName, authorEmail))
+			res, err := gitExecOrExternal(ctx, ".", argv, false)
+			if err != nil {
 				return err
 			}
-			// noVerify needs no wiring: go-git never runs hooks, so
-			// skipping them is exactly what already happens.
-			if !quiet {
-				fmt.Fprintln(cmd.OutOrStdout(), result.Message)
-			}
-			return nil
+			return renderGitResult(cmd, res)
 		},
 	}
 	cmd.Flags().StringArrayVarP(&messages, "message", "m", nil, "Commit message (repeat for separate paragraphs)")
 	cmd.Flags().StringVarP(&messageFile, "file", "F", "", "Take the commit message from FILE (- reads standard input)")
+	cmd.Flags().BoolVarP(&only, "only", "o", false, "Commit only the named paths")
 	cmd.Flags().BoolVar(&amend, "amend", false, "Amend the previous commit")
 	cmd.Flags().BoolVar(&noEdit, "no-edit", false, "Keep the previous commit message (with --amend)")
 	cmd.Flags().BoolVarP(&all, "all", "a", false, "Stage tracked-and-modified files before committing")
+	cmd.Flags().BoolVarP(&include, "include", "i", false, "Stage listed paths before committing")
 	cmd.Flags().BoolVarP(&quiet, "quiet", "q", false, "Suppress commit summary output")
 	cmd.Flags().BoolVar(&allowEmpty, "allow-empty", false, "Allow a commit whose tree matches its parent")
+	cmd.Flags().StringVar(&author, "author", "", "Override author as Name <email>")
+	cmd.Flags().BoolVar(&resetAuthor, "reset-author", false, "Renew the author when amending")
+	cmd.Flags().BoolVarP(&shortStatus, "short", "s", false, "Show what would be committed in short format")
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Create no commit; show what would be committed")
 	cmd.Flags().BoolVarP(&noVerify, "no-verify", "n", false, "Skip pre-commit and commit-msg hooks (never run here)")
 	cmd.Flags().StringArrayVarP(&configPairs, "config", "c", nil, "Set config name=value for this command (user.name/user.email identity overrides)")
@@ -599,10 +580,6 @@ func gitCommitDryRun(cmd *cobra.Command, otherIndex bool) error {
 	return &gitExitError{code: 1, msg: "git: exit status 1", silent: true}
 }
 
-// gitStatusCmd: any flagged form (--short, --porcelain, -u…, -b, …) is
-// git's machine contract and goes to the engine verbatim — byte-identical
-// to host git, or a loud decline (--external hands it to host git). Only
-// the bare form renders bashy's own human summary.
 func gitStatusCmd(external *bool) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "status [<pathspec>...]",
@@ -620,54 +597,18 @@ func gitStatusCmd(external *bool) *cobra.Command {
 				*external = true
 			}
 			for _, arg := range args {
+				if arg == "--" {
+					break
+				}
 				if arg == "--help" || arg == "-h" {
 					return cmd.Help()
 				}
 			}
-			if len(args) > 0 {
-				res, err := gitExecOrExternal(cmd.Context(), ".", append([]string{"status"}, args...), *external)
-				if err != nil {
-					return err
-				}
-				return renderGitResult(cmd, res)
-			}
-			result, entries, err := outgit.Status(".")
+			res, err := gitExecOrExternal(cmd.Context(), ".", append([]string{"status"}, args...), *external)
 			if err != nil {
 				return err
 			}
-			out := cmd.OutOrStdout()
-			if entries == nil {
-				fmt.Fprintln(out, result.Message)
-				return nil
-			}
-			var unstaged, staged, untracked []outgit.StatusEntry
-			for _, e := range entries {
-				switch {
-				case e.Status == "??":
-					untracked = append(untracked, e)
-				case e.Staged:
-					staged = append(staged, e)
-				default:
-					unstaged = append(unstaged, e)
-				}
-			}
-			section := func(title string, list []outgit.StatusEntry, first bool) bool {
-				if len(list) == 0 {
-					return first
-				}
-				if !first {
-					fmt.Fprintln(out)
-				}
-				fmt.Fprintln(out, title)
-				for _, e := range list {
-					fmt.Fprintf(out, "  %s  %s\n", e.Status, e.File)
-				}
-				return false
-			}
-			first := section("Changes to be committed:", staged, true)
-			first = section("Changes not staged for commit:", unstaged, first)
-			section("Untracked files:", untracked, first)
-			return nil
+			return renderGitResult(cmd, res)
 		},
 	}
 	return cmd
@@ -695,6 +636,9 @@ func gitLogCmd(external *bool) *cobra.Command {
 				*external = true
 			}
 			for _, a := range args {
+				if a == "--" {
+					break
+				}
 				if a == "-h" || a == "--help" {
 					return cmd.Help()
 				}
@@ -935,77 +879,17 @@ func gitBranchCmd(external *bool) *cobra.Command {
 }
 
 func gitCheckoutCmd() *cobra.Command {
-	var create, force, quiet, detach bool
-	cmd := &cobra.Command{
-		Use:   "checkout <branch> | -b|-B <branch> [<start-point>] | -- <file>",
-		Short: "Switch branches, detach at a revision, or restore a file from the index",
-		Long: `Switch branches, detach at a revision, or restore a file from the index.
-
-Local work is kept. A checkout that would overwrite staged, unstaged or
-untracked work is refused and changes nothing.`,
-		Args: func(cmd *cobra.Command, args []string) error {
-			if (create || force) && cmd.ArgsLenAtDash() < 0 {
-				return cobra.RangeArgs(1, 2)(cmd, args)
-			}
-			return cobra.ExactArgs(1)(cmd, args)
-		},
-		Example: `  bashy git checkout -- file.txt     # restore staged content
-  bashy git checkout main
-  bashy git checkout -b feature-x      # create and switch
-  bashy git checkout -B feature-x      # create/reset and switch
-  bashy git checkout -b fix-y main     # create at a start point and switch
-  bashy git checkout <commit-sha>      # detached HEAD
-  bashy git checkout -q --detach <rev> # detached, no output`,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			if cmd.ArgsLenAtDash() == 0 {
-				if create || force || detach {
-					return fmt.Errorf("checkout: omit -b, -B and --detach when restoring a file")
-				}
-				res, err := gitExecOrExternal(cmd.Context(), ".", []string{"checkout", "--", args[0]}, false)
-				if err != nil {
-					return err
-				}
-				return renderGitResult(cmd, res)
-			}
-			if create && force {
-				return fmt.Errorf("checkout: -b and -B are mutually exclusive")
-			}
-			if detach && (create || force) {
-				return fmt.Errorf("checkout: --detach cannot combine with -b/-B")
-			}
-			if detach {
-				// Detaching at a revision is the existing bare-rev
-				// path. Detaching at a branch NAME would silently
-				// switch attached instead — the native checkout has
-				// no detach-at-branch form, so refuse by name.
-				if res, err := outgit.Exec(cmd.Context(), ".", []string{"rev-parse", "--verify", "refs/heads/" + args[0]}); err == nil && res.ExitCode == 0 {
-					return fmt.Errorf("checkout: --detach at branch %q is not served by the native checkout (detach at a revision, or use a host git)", args[0])
-				}
-			}
-			var argv []string
-			if quiet {
-				argv = append(argv, "-q")
-			}
-			if create {
-				argv = append(argv, "-b")
-			} else if force {
-				argv = append(argv, "-B")
-			}
-			argv = append(argv, args...)
-			res, err := outgit.CheckoutArgs(".", argv)
-			if errors.Is(err, outgit.ErrUnsupported) {
-				res, err = gitExecOrExternal(cmd.Context(), ".", append([]string{"checkout"}, argv...), false)
-			}
-			if err != nil {
-				return err
-			}
-			return renderGitResult(cmd, res)
-		},
+	cmd := gitNativeWriteCmd("checkout", "Switch branches, detach HEAD, or restore paths")
+	cmd.RunE = func(cmd *cobra.Command, args []string) error {
+		if len(args) == 1 && (args[0] == "-h" || args[0] == "--help") {
+			return cmd.Help()
+		}
+		res, err := outgit.CheckoutArgs(".", args)
+		if err != nil {
+			return err
+		}
+		return renderGitResult(cmd, res)
 	}
-	cmd.Flags().BoolVarP(&create, "branch", "b", false, "Create the branch before switching")
-	cmd.Flags().BoolVarP(&force, "force-branch", "B", false, "Create or reset the branch before switching")
-	cmd.Flags().BoolVarP(&quiet, "quiet", "q", false, "Suppress the result line")
-	cmd.Flags().BoolVar(&detach, "detach", false, "Detach HEAD at a revision (branch names refused: no native detach-at-branch)")
 	return cmd
 }
 
@@ -1029,6 +913,18 @@ func gitDiffCmd(external *bool) *cobra.Command {
 				*external = true
 			}
 			for _, arg := range args {
+				if arg == "--" {
+					break
+				}
+				if !strings.HasPrefix(arg, "-") && strings.Contains(arg, "..") && !strings.Contains(arg, "...") {
+					res, err := outgit.Exec(cmd.Context(), ".", append([]string{"diff"}, args...))
+					if err != nil {
+						return err
+					}
+					return renderGitResult(cmd, res)
+				}
+			}
+			for _, arg := range args {
 				if arg == "--help" || arg == "-h" {
 					return cmd.Help()
 				}
@@ -1040,31 +936,16 @@ func gitDiffCmd(external *bool) *cobra.Command {
 					return renderGitResult(cmd, res)
 				}
 			}
-			// Native commit-to-commit patch mode serves ONLY:
-			//   - exactly two revisions (revA revB), when revB is not a path
-			//   - exactly one two-dot range (A..B, NOT A...B)
-			// Everything else (single rev like HEAD/main, A...B, rev + path,
-			// 3+ args) goes to gitExecOrExternal (host git or loud refusal,
-			// never a wrong or empty diff).
+			// A bare pair is the legacy commit-to-commit patch form. Other
+			// operands go through the argv engine for revision/path parsing.
 			if len(args) > 0 {
-				var revA, revB string
 				useNative := false
-				switch len(args) {
-				case 1:
-					if !strings.Contains(args[0], "...") {
-						if a, b, ok := strings.Cut(args[0], ".."); ok && a != "" && b != "" && !strings.Contains(b, "..") {
-							revA, revB, useNative = a, b, true
-						}
-					}
-				case 2:
-					if !strings.Contains(args[0], "..") && !strings.Contains(args[1], "..") {
-						if _, statErr := os.Stat(args[1]); os.IsNotExist(statErr) {
-							revA, revB, useNative = args[0], args[1], true
-						}
-					}
+				if len(args) == 2 && !strings.Contains(args[0], "..") && !strings.Contains(args[1], "..") {
+					_, statErr := os.Stat(args[1])
+					useNative = os.IsNotExist(statErr)
 				}
 				if useNative {
-					patch, err := outgit.DiffCommits(findGitHere().root, revA, revB)
+					patch, err := outgit.DiffCommits(findGitHere().root, args[0], args[1])
 					if err != nil {
 						return err
 					}
@@ -1124,6 +1005,9 @@ func legacyGitLogArgs(args []string) bool {
 	// Only bashy's own --number spelling selects the typed summary;
 	// -n N, bare log and pathspecs are git's and go to the engine.
 	for _, a := range args {
+		if a == "--" {
+			break
+		}
 		if a == "--number" || strings.HasPrefix(a, "--number=") {
 			return true
 		}
@@ -1268,6 +1152,19 @@ func gitEngineCmd(verb, short, example string, external *bool, local func(*cobra
 				*external = true
 			}
 			for _, a := range rest {
+				if a == "--" {
+					break
+				}
+				if a == "-h" && len(rest) > 1 {
+					if verb == "grep" {
+						continue // no file names
+					}
+					// git ends such a call with a usage text and 129, so that
+					// a script does not take the text for an answer.
+					cmd.SetOut(cmd.ErrOrStderr())
+					_ = cmd.Help()
+					return renderGitResult(cmd, &outgit.ExecResult{ExitCode: 129})
+				}
 				if a == "-h" || a == "--help" {
 					return cmd.Help()
 				}

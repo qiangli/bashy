@@ -360,14 +360,10 @@ func TestGitQuietWorkerForms(t *testing.T) {
 	}
 	out, err = run(t, clone, "checkout", "-q", "--detach", strings.TrimSpace(sha))
 	quietOK(t, "checkout -q --detach <sha>", out, err)
-	// --detach on a branch name is refused loudly, HEAD untouched.
-	out, err = run(t, clone, "checkout", "--detach", base)
-	if err == nil {
-		t.Fatalf("checkout --detach %s (branch) succeeded:\n%s", base, out)
-	}
-	if !strings.Contains(err.Error(), "--detach") {
-		t.Errorf("detach-branch error = %v, want it to name --detach", err)
-	}
+	out, err = run(t, clone, "checkout", "-q", "--detach", base)
+	quietOK(t, "checkout --detach at a branch", out, err)
+	out, err = run(t, clone, "branch", "--show-current")
+	quietOK(t, "no current branch after checkout --detach", out, err)
 	out, err = run(t, clone, "checkout", "-q", "qtest")
 	quietOK(t, "checkout -q qtest (reattach)", out, err)
 
@@ -602,7 +598,7 @@ func TestGitUnimplementedVerbsError(t *testing.T) {
 
 	for verb, wantHint := range map[string]string{
 		"rebase": "merge <base>",
-		"stash":  "push/pop/list run natively",
+		"stash":  "push/pop/apply/list/drop/show/clear run natively",
 	} {
 		_, err := run(verb)
 		if err == nil {
@@ -615,7 +611,7 @@ func TestGitUnimplementedVerbsError(t *testing.T) {
 
 	// Engine-dispatched but rejected for the form: `stash drop` reaches
 	// the engine (no repo touched) and comes back loud with the hint.
-	if _, err := run("stash", "drop"); err == nil || !strings.Contains(err.Error(), "push/pop/list run natively") {
+	if _, err := run("stash", "drop"); err == nil || !strings.Contains(err.Error(), "push/pop/apply/list/drop/show/clear run natively") {
 		t.Errorf("stash drop: %v", err)
 	}
 
@@ -774,6 +770,7 @@ func TestSplitGitExternal(t *testing.T) {
 		{"explicit true", []string{"--external=true", "status"}, true, []string{"status"}, ""},
 		{"explicit false stays internal", []string{"--external=false", "status"}, false, []string{"status"}, ""},
 		{"last occurrence wins", []string{"--external", "--external=false", "status"}, false, []string{"status"}, ""},
+		{"path after separator stays literal", []string{"ls-files", "--", "--external"}, false, []string{"ls-files", "--", "--external"}, ""},
 		{"other dashes untouched", []string{"-C", "/tmp", "status"}, false, []string{"-C", "/tmp", "status"}, ""},
 		{"bad value fails loudly", []string{"--external=maybe", "status"}, false, nil, "--external"},
 	}
@@ -877,10 +874,13 @@ func TestGitCachedDiffAndExternalFallback(t *testing.T) {
 	if out, err := run("commit", "-m", "base", "--author-name", "T", "--author-email", "t@e"); err != nil {
 		t.Fatalf("commit: %v, %s", err, out)
 	}
-	if _, err := run("log", "--author=T"); err == nil || !strings.Contains(err.Error(), "--external=true") {
+	if out, err := run("log", "--author=T"); err != nil || !strings.Contains(out, "base") {
+		t.Fatalf("native author filter: err=%v, output=%q", err, out)
+	}
+	if _, err := run("log", "--follow", "--", "a.txt"); err == nil || !strings.Contains(err.Error(), "--external=true") {
 		t.Fatalf("native log unsupported flag: %v", err)
 	}
-	if out, err := run("log", "--external=true", "--author=T"); err != nil || !strings.Contains(out, "base") {
+	if out, err := run("log", "--external=true", "--follow", "--", "a.txt"); err != nil || !strings.Contains(out, "base") {
 		t.Fatalf("host log fallback: err=%v, output=%q", err, out)
 	}
 	if err := os.WriteFile(file, []byte("new\n"), 0o644); err != nil {

@@ -1,6 +1,7 @@
 package agentos
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 
@@ -15,39 +16,7 @@ import (
 // coreutils/git function — keep logic out of this file.
 
 func gitMergeCmd() *cobra.Command {
-	var (
-		noFF    bool
-		ffOnly  bool
-		message string
-	)
-	cmd := &cobra.Command{
-		Use:   "merge <branch|tag|commit>",
-		Short: "Merge a ref into the current branch (fast-forward only)",
-		Args:  cobra.ExactArgs(1),
-		Example: `  bashy git merge feature-x
-  bashy git merge --no-ff feature-x -m "Merge feature-x"`,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			if ffOnly && noFF {
-				return fmt.Errorf("git merge: --ff-only and --no-ff are mutually exclusive")
-			}
-			result, err := outgit.Merge(outgit.MergeOptions{
-				RepoPath: findGitHere().root,
-				Ref:      args[0],
-				NoFF:     noFF,
-				Message:  message,
-			})
-			if err != nil {
-				return err
-			}
-			fmt.Fprintln(cmd.OutOrStdout(), result.Message)
-			return nil
-		},
-	}
-	cmd.Flags().BoolVar(&noFF, "no-ff", false, "Record a merge commit even when fast-forward is possible")
-	// Without --no-ff merge only fast-forwards, so --ff-only is the default.
-	cmd.Flags().BoolVar(&ffOnly, "ff-only", false, "Refuse anything but a fast-forward (the default here)")
-	cmd.Flags().StringVarP(&message, "message", "m", "", "Merge commit message (with --no-ff)")
-	return cmd
+	return gitNativeWriteCmd("merge", "Merge a branch, tag, or commit")
 }
 
 func gitMergeBaseCmd(external *bool) *cobra.Command {
@@ -135,6 +104,9 @@ func gitConfigCmd() *cobra.Command {
 				cmd.SilenceErrors = true
 				return renderGitResult(cmd, res)
 			}
+			if unset && len(args) != 1 {
+				return outgit.ErrUnsupported
+			}
 			if local || system {
 				return fmt.Errorf("git config: --local and --system support reads only, use --get <key>")
 			}
@@ -143,6 +115,9 @@ func gitConfigCmd() *cobra.Command {
 				value = args[1]
 			}
 			_, err := outgit.ConfigSet(findGitHere().root, key, value, global, unset)
+			if errors.Is(err, outgit.ErrConfigUnset) {
+				return renderGitResult(cmd, &outgit.ExecResult{ExitCode: 5})
+			}
 			if err != nil {
 				return err
 			}
@@ -163,121 +138,56 @@ func gitConfigCmd() *cobra.Command {
 }
 
 func gitTagCmd() *cobra.Command {
-	var (
-		annotate bool
-		message  string
-		del      bool
-		list     string
-		sortKeys []string
-	)
-	cmd := &cobra.Command{
-		Use:   "tag [name] [commit]",
-		Short: "List, create, or delete tags",
-		Args:  cobra.MaximumNArgs(2),
-		Example: `  bashy git tag                       # list
-  bashy git tag -l 'v1.*'             # list matching
-  bashy git tag v1.2.3                # lightweight tag at HEAD
-  bashy git tag -a v1.2.3 -m "Release 1.2.3" abc1234
-  bashy git tag -d v1.2.3             # delete`,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			out := cmd.OutOrStdout()
-			if len(args) == 0 || cmd.Flags().Changed("list") {
-				tags, err := listGitTags(list, sortKeys)
-				if err != nil {
-					return err
-				}
-				for _, t := range tags {
-					fmt.Fprintln(out, t)
-				}
-				return nil
+	cmd := gitNativeWriteCmd("tag", "List, create, or delete tags")
+	cmd.Example = "  bashy git tag -n1\n  bashy git tag -a v1.2.3 -m Release"
+	native := cmd.RunE
+	cmd.RunE = func(cmd *cobra.Command, args []string) error {
+		var sortKeys []string
+		var rest []string
+		for i := 0; i < len(args); i++ {
+			if args[i] == "-m" || args[i] == "--message" || args[i] == "--" {
+				return native(cmd, args)
 			}
-			if del {
-				result, err := outgit.TagDelete(findGitHere().root, args[0])
-				if err != nil {
-					return err
-				}
-				fmt.Fprintln(out, result.Message)
-				return nil
+			if key, ok := strings.CutPrefix(args[i], "--sort="); ok {
+				sortKeys = append(sortKeys, key)
+			} else if args[i] == "--sort" && i+1 < len(args) {
+				i++
+				sortKeys = append(sortKeys, args[i])
+			} else {
+				rest = append(rest, args[i])
 			}
-			commit := ""
-			if len(args) > 1 {
-				commit = args[1]
+		}
+		if len(sortKeys) == 0 {
+			return native(cmd, args)
+		}
+		var pattern string
+		switch {
+		case len(rest) == 0:
+		case len(rest) == 1 && (rest[0] == "--list" || rest[0] == "-l"):
+		case len(rest) == 1 && strings.HasPrefix(rest[0], "--list="):
+			pattern = strings.TrimPrefix(rest[0], "--list=")
+		case len(rest) == 2 && (rest[0] == "--list" || rest[0] == "-l"):
+			pattern = rest[1]
+			if strings.HasPrefix(pattern, "-") {
+				return outgit.ErrUnsupported
 			}
-			_, err := outgit.TagCreate(outgit.TagOptions{
-				RepoPath: findGitHere().root,
-				Name:     args[0],
-				Commit:   commit,
-				Message:  message,
-				Annotate: annotate,
-			})
-			if err != nil {
-				return err
-			}
-			return nil
-		},
+		default:
+			return outgit.ErrUnsupported
+		}
+		tags, err := listGitTags(pattern, sortKeys)
+		if err != nil {
+			return err
+		}
+		for _, tag := range tags {
+			fmt.Fprintln(cmd.OutOrStdout(), tag)
+		}
+		return nil
 	}
-	cmd.Flags().BoolVarP(&annotate, "annotate", "a", false, "Create an annotated tag")
-	cmd.Flags().StringVarP(&message, "message", "m", "", "Tag message (implies annotated)")
-	cmd.Flags().BoolVarP(&del, "delete", "d", false, "Delete the named tag")
-	cmd.Flags().StringVarP(&list, "list", "l", "", "List tags matching a glob pattern")
-	cmd.Flags().Lookup("list").NoOptDefVal = "*"
-	cmd.Flags().StringArrayVar(&sortKeys, "sort", nil, "Sort listed tags by refname, version:refname (v:refname), creatordate, taggerdate, or committerdate (repeatable, last key primary, prefix - for descending)")
 	return cmd
 }
 
 func gitResetCmd() *cobra.Command {
-	var (
-		soft  bool
-		mixed bool
-		hard  bool
-	)
-	cmd := &cobra.Command{
-		Use:   "reset [--soft|--mixed|--hard] [commit]",
-		Short: "Reset HEAD (and optionally index + working tree) to a commit",
-		Long: `Reset the current branch to a commit. --soft moves HEAD only,
---mixed (default) also resets the index, --hard also resets the
-working tree: changes to tracked files are lost, untracked and
-ignored files are kept.`,
-		Args: cobra.MaximumNArgs(1),
-		Example: `  bashy git reset                  # unstage everything
-  bashy git reset --hard HEAD~1    # drop the last commit`,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			mode := outgit.ResetMixed
-			set := 0
-			if soft {
-				mode = outgit.ResetSoft
-				set++
-			}
-			if mixed {
-				mode = outgit.ResetMixed
-				set++
-			}
-			if hard {
-				mode = outgit.ResetHard
-				set++
-			}
-			if set > 1 {
-				return fmt.Errorf("reset: --soft, --mixed, and --hard are mutually exclusive")
-			}
-			commit := ""
-			if len(args) > 0 {
-				commit = args[0]
-			}
-			here := findGitHere()
-			result, err := outgit.Reset(outgit.ResetOpts{RepoPath: here.root, Mode: mode, Commit: commit})
-			if err != nil {
-				return err
-			}
-			if hard || (!soft && !mixed && len(args) == 0) {
-				fmt.Fprintln(cmd.OutOrStdout(), result.Message)
-			}
-			return nil
-		},
-	}
-	cmd.Flags().BoolVar(&soft, "soft", false, "Move HEAD only")
-	cmd.Flags().BoolVar(&mixed, "mixed", false, "Move HEAD and reset the index (default)")
-	cmd.Flags().BoolVar(&hard, "hard", false, "Move HEAD, reset index and working tree (keeps untracked files)")
-	return cmd
+	return gitNativeWriteCmd("reset", "Reset HEAD or unstage selected paths")
 }
 
 // gitRmCmd forwards its argv to the engine, which refuses to delete changed
@@ -306,6 +216,9 @@ func gitLsFilesCmd(external *bool) *cobra.Command {
 				*external = true
 			}
 			for _, arg := range rest {
+				if arg == "--" {
+					break
+				}
 				if arg == "--help" || arg == "-h" {
 					return cmd.Help()
 				}

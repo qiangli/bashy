@@ -96,3 +96,29 @@ func TestGitParityReadsMatchHost(t *testing.T) {
 		t.Fatalf("patch did not round-trip: %q", got)
 	}
 }
+
+func TestGitDefaultLongStatus(t *testing.T) {
+	t.Setenv("LC_ALL", "C")
+	t.Setenv("GIT_CONFIG_GLOBAL", "/dev/null")
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	repo := t.TempDir()
+	if out, stderr, code := runGitDoor(t, repo, "init", "-q", "-b", "main"); code != 0 {
+		t.Fatalf("init: %d %q %q", code, out, stderr)
+	}
+	if err := os.WriteFile(filepath.Join(repo, "new file"), []byte("new\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out, stderr, code := runGitDoor(t, repo, "status")
+	want := "On branch main\n\nNo commits yet\n\nUntracked files:\n  (use \"git add <file>...\" to include in what will be committed)\n\tnew file\n\nnothing added to commit but untracked files present (use \"git add\" to track)\n"
+	if code != 0 || stderr != "" || out != want {
+		t.Fatalf("status: %d %q %q, want %q", code, out, stderr, want)
+	}
+	if _, err := os.Stat("/usr/bin/git"); err == nil {
+		cmd := exec.Command("/usr/bin/git", "status")
+		cmd.Dir = repo
+		host, err := cmd.CombinedOutput()
+		if err != nil || string(host) != out {
+			t.Fatalf("host status: %v %q, native %q", err, host, out)
+		}
+	}
+}

@@ -6,10 +6,10 @@ import (
 )
 
 // gitNoopGlobals are real-git global options with no effect on the native
-// engine (it never pages, locks optimistically, or prints advice hints).
+// engine (it never pages or locks optimistically).
 var gitNoopGlobals = map[string]bool{
 	"--no-pager": true, "-P": true, "--paginate": true, "-p": true,
-	"--no-optional-locks": true, "--no-advice": true,
+	"--no-optional-locks":  true,
 	"--no-replace-objects": true, "--no-lazy-fetch": true,
 }
 
@@ -29,6 +29,13 @@ var gitValueGlobals = map[string]bool{
 // at options it does not know (--version, --help, …), which pass through.
 func splitGitGlobals(args []string) (dirs, rest []string, err error) {
 	var confs []string
+	var noAdvice bool
+	finish := func(rest []string) []string {
+		if noAdvice && len(rest) > 0 && rest[0] == "status" {
+			confs = append(confs, "-c", "advice.statusHints=false")
+		}
+		return append(confs, rest...)
+	}
 	i := 0
 	for i < len(args) {
 		a := args[i]
@@ -48,15 +55,18 @@ func splitGitGlobals(args []string) (dirs, rest []string, err error) {
 		case strings.HasPrefix(a, "-c") && len(a) > 2:
 			confs = append(confs, a)
 			i++
+		case a == "--no-advice":
+			noAdvice = true
+			i++
 		case gitNoopGlobals[a]:
 			i++
 		case gitValueGlobals[a] || gitValueGlobals[strings.SplitN(a, "=", 2)[0]]:
 			return nil, nil, fmt.Errorf("git %s is not applied by bashy's native git engine; retry with --external to run it on a host git", a)
 		default:
-			return dirs, append(confs, args[i:]...), nil
+			return dirs, finish(args[i:]), nil
 		}
 	}
-	return dirs, append(confs, args[i:]...), nil
+	return dirs, finish(args[i:]), nil
 }
 
 // gitAwdRun runs `bashy awd` (a seam: tests must not re-exec the binary).
