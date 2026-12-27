@@ -85,7 +85,7 @@ func claimDecorator(stderr io.Writer) nativeDecoratorFunc {
 		directory := ""
 		if ref.Kind == "path" && !filepath.IsAbs(ref.Name) {
 			var err error
-			directory, err = claimShellDirectory(ctx, c)
+			directory, err = claimShellDirectory(c)
 			if err != nil {
 				return err
 			}
@@ -135,25 +135,13 @@ func claimDecorator(stderr io.Writer) nativeDecoratorFunc {
 	}
 }
 
-// Run pwd in the decorated call's shell frame. The process directory may
-// differ after cd, especially in a subshell or a function.
-func claimShellDirectory(ctx context.Context, c *nativeDecoratorCall) (string, error) {
-	f, err := os.CreateTemp("", "bashy-claim-pwd-")
-	if err != nil {
-		return "", err
+// The handler context carries the shell's directory for this call, including
+// its last known name when the directory has since been removed.
+func claimShellDirectory(c *nativeDecoratorCall) (string, error) {
+	directory := ""
+	if c.Directory != nil {
+		directory = c.Directory()
 	}
-	name := f.Name()
-	_ = f.Close()
-	defer os.Remove(name)
-	quoted := "'" + strings.ReplaceAll(name, "'", "'\\''") + "'"
-	if c.Run(ctx, "builtin pwd -P > "+quoted, nil) != 0 {
-		return "", fmt.Errorf("claim: cannot read the shell's current folder")
-	}
-	data, err := os.ReadFile(name)
-	if err != nil {
-		return "", err
-	}
-	directory := strings.TrimSuffix(string(data), "\n")
 	if directory == "" {
 		return "", fmt.Errorf("claim: shell has no current folder")
 	}

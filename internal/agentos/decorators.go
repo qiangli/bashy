@@ -124,7 +124,8 @@ type nativeDecoratorCall struct {
 	Next                        func(context.Context)
 	// Run evaluates shell source in the call's frame (Call.Run on either
 	// engine): the current Args as $1..$n, vars bound, status returned.
-	Run func(context.Context, string, map[string]string) int
+	Run       func(context.Context, string, map[string]string) int
+	Directory func() string
 	// key is the engine's own Call, shared by every rung of one chain and by
 	// nothing else — what attest.go keys one call's frame on.
 	key any
@@ -144,6 +145,7 @@ func adaptInterpreterDecorator(fn nativeDecoratorFunc) interp.DecoratorFunc {
 			flush()
 			return c.Run(ctx, src, vars)
 		}
+		call.Directory = c.Directory
 		defer func() { flush(); c.Stop = c.Stop || call.Stop }()
 		return fn(ctx, call, args)
 	}
@@ -176,6 +178,7 @@ func compiledNativeDecorators() map[string]shellrt.DecoratorFunc {
 				flush()
 				return c.Run(ctx, src, vars)
 			}
+			call.Directory = c.Directory
 			defer flush()
 			converted := make([]interp.DecoratorArg, len(args))
 			for i, arg := range args {
