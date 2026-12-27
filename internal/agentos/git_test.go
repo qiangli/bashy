@@ -909,15 +909,9 @@ func TestGitCachedDiffAndExternalFallback(t *testing.T) {
 		t.Fatalf("applied patch missing from index: err=%v, patch=%s", err, out)
 	}
 
-	// --numstat is not served natively; per 7d2ee7f00ab5, gitDiffCmd delegates
-	// unsupported diff flags to host git automatically when available and
-	// refuses naming --external=true only when no host git is on PATH.
-	hostNumstat, err := exec.Command("git", "diff", "--cached", "--numstat").Output()
-	if err != nil {
-		t.Fatalf("host git diff --cached --numstat: %v", err)
-	}
-	if out, err := run("diff", "--cached", "--numstat"); err != nil || out != string(hostNumstat) {
-		t.Fatalf("auto host fallback: err=%v, output=%q; want %q", err, out, string(hostNumstat))
+	// An unsupported native form must require explicit delegation.
+	if out, err := run("diff", "--cached", "--numstat"); err == nil || !strings.Contains(err.Error(), "--external=true") {
+		t.Fatalf("native refusal: err=%v, output=%q", err, out)
 	}
 	if out, err := run("diff", "--external=true", "--cached", "--numstat"); err != nil || !strings.Contains(out, "a.txt") || strings.Contains(out, "unknown flag") {
 		t.Fatalf("host fallback: err=%v, output=%q", err, out)
@@ -1202,4 +1196,32 @@ func TestGitCheckoutKeepsLocalWork(t *testing.T) {
 			t.Errorf("status = %q, want clean", got)
 		}
 	})
+}
+
+func TestGitCommitVerificationAndSigningFlags(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	run := func(args ...string) {
+		t.Helper()
+		cmd := gitCmd()
+		cmd.SetArgs(args)
+		if e := cmd.Execute(); e != nil {
+			t.Fatal(args, e)
+		}
+	}
+	run("init", ".")
+	run("config", "user.name", "test")
+	run("config", "user.email", "test@example.com")
+	run("config", "commit.gpgSign", "true")
+	if e := os.MkdirAll(filepath.Join(".git", "hooks"), 0755); e != nil {
+		t.Fatal(e)
+	}
+	for _, hook := range []string{"pre-commit", "commit-msg"} {
+		if e := os.WriteFile(filepath.Join(".git", "hooks", hook), []byte("#!/bin/sh\nexit 1\n"), 0755); e != nil {
+			t.Fatal(e)
+		}
+	}
+	for _, flag := range []string{"--no-verify", "-n"} {
+		run("commit", flag, "--no-gpg-sign", "--allow-empty", "-m", "verified")
+	}
 }

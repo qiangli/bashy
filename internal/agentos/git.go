@@ -404,6 +404,7 @@ func gitCommitCmd() *cobra.Command {
 		quiet       bool
 		allowEmpty  bool
 		noVerify    bool
+		noSign      bool
 		dryRun      bool
 		shortStatus bool
 		resetAuthor bool
@@ -491,7 +492,7 @@ func gitCommitCmd() *cobra.Command {
 			for _, flag := range []struct {
 				name string
 				on   bool
-			}{{"-q", quiet}, {"--amend", amend}, {"-a", all}, {"--allow-empty", allowEmpty}, {"--include", include}, {"--short", shortStatus}, {"--reset-author", resetAuthor}} {
+			}{{"--no-gpg-sign", noSign}, {"--no-verify", noVerify}, {"-q", quiet}, {"--amend", amend}, {"-a", all}, {"--allow-empty", allowEmpty}, {"--include", include}, {"--short", shortStatus}, {"--reset-author", resetAuthor}} {
 				if flag.on {
 					argv = append(argv, flag.name)
 				}
@@ -528,6 +529,7 @@ func gitCommitCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&resetAuthor, "reset-author", false, "Renew the author when amending")
 	cmd.Flags().BoolVarP(&shortStatus, "short", "s", false, "Show what would be committed in short format")
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Create no commit; show what would be committed")
+	cmd.Flags().BoolVar(&noSign, "no-gpg-sign", false, "Disable commit signing")
 	cmd.Flags().BoolVarP(&noVerify, "no-verify", "n", false, "Skip pre-commit and commit-msg hooks (never run here)")
 	cmd.Flags().StringArrayVarP(&configPairs, "config", "c", nil, "Set config name=value for this command (user.name/user.email identity overrides)")
 	cmd.Flags().StringVar(&authorName, "author-name", "", "Override author name (otherwise read from repo/global config)")
@@ -939,7 +941,7 @@ func gitDiffCmd(external *bool) *cobra.Command {
 					return cmd.Help()
 				}
 				if strings.HasPrefix(arg, "-") {
-					res, err := gitExecOrExternal(cmd.Context(), ".", append([]string{"diff"}, args...), true)
+					res, err := gitExecOrExternal(cmd.Context(), ".", append([]string{"diff"}, args...), *external)
 					if err != nil {
 						return err
 					}
@@ -962,7 +964,7 @@ func gitDiffCmd(external *bool) *cobra.Command {
 					fmt.Fprint(cmd.OutOrStdout(), patch)
 					return nil
 				}
-				res, err := gitExecOrExternal(cmd.Context(), ".", append([]string{"diff"}, args...), true)
+				res, err := gitExecOrExternal(cmd.Context(), ".", append([]string{"diff"}, args...), *external)
 				if err != nil {
 					return err
 				}

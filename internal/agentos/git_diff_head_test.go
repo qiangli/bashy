@@ -57,7 +57,7 @@ func TestGitDiffRevisionForms(t *testing.T) {
 	checkMatchesHost := func(name string, args ...string) {
 		t.Helper()
 		want := host(args...)
-		got, err := run(args...)
+		got, err := run(append([]string{"--external=true"}, args...)...)
 		if err != nil {
 			t.Fatalf("%s: unexpected error with host git installed: %v", name, err)
 		}
