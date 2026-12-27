@@ -2,8 +2,8 @@ github.com/cpuguy83/go-md2man/v2 v2.0.6/go.mod h1:oOW0eioCTA6cOiMLiUPZOpcVxMig6N
 github.com/inconshreveable/mousetrap v1.1.0/go.mod h1:vpF70FUmC8bwa3OWnCshd2FqLfsEA9PFc4w1p2J65bw=
 github.com/qiangli/coreutils v0.0.0-20261225064100-1df64ee8fb6d h1:9Ve2M54Pi+k0p8iLGRevYnGoankLcl6uAnWWBJs3YDw=
 github.com/qiangli/coreutils v0.0.0-20261225064100-1df64ee8fb6d/go.mod h1:hMrBJ8JSlv6uEM/xzCTdHOlpJnbf+M11AAfKDS1Sv10=
-github.com/qiangli/yoke v0.0.0-20261226212226-770a1dc053d2 h1:mD4B7/LbkUAUzBfifcG5t/F+tzxrypIy5V/rAldHSk0=
-github.com/qiangli/yoke v0.0.0-20261226212226-770a1dc053d2/go.mod h1:v7Nczq4Zg2wKLBhUbMKW3h86wwUu719iTSYTLy14mEE=
+github.com/qiangli/yoke v0.0.0-20261227000424-c6d58b5e6a06 h1:pOXNljrqcIHIJUdlsay8aSzKW8DLvuxr9NlTChaKTcc=
+github.com/qiangli/yoke v0.0.0-20261227000424-c6d58b5e6a06/go.mod h1:v7Nczq4Zg2wKLBhUbMKW3h86wwUu719iTSYTLy14mEE=
 github.com/qiangli/yoke/pkg/core v0.0.0-20261226210835-0435cbe6a378 h1:bDC/eT6/BuyNDxRk4VFK5i89MND+9gMl8mlwd3nXUVc=
 github.com/qiangli/yoke/pkg/core v0.0.0-20261226210835-0435cbe6a378/go.mod h1:RIGBAqhpW/ea+w2eW0khb8GeMFo4bh+5Yrl4cgx/S5k=
 github.com/russross/blackfriday/v2 v2.1.0/go.mod h1:+Rmxgy9KzJVeS9/2gXHxylqXiyQDYRxCVz55jmeOWTM=
