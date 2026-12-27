@@ -1,0 +1,44 @@
+{
+  "schema": "dhnt.tier-smoke/v1",
+  "commit": "b9cb74248594e229a921131f4527a078f934b8af",
+  "umbrella": "cf9ac0816ec3605c81333b794c595af17274a550",
+  "verdict": "PASS",
+  "scope": "native",
+  "reason": "The published development candidate passed native QA and tiers 1 and 2 on Linux, macOS and Windows. All 34 downloaded files matched the sealed sizes and SHA-256 hashes. Build information matched for 41 executable copies.",
+  "checks": [
+    "Both Bash modes passed 86 of 86 cases.",
+    "All 16 starter container cases passed, including members.",
+    "Public installers, version, runtime, source fetch, package QA and upgrades from rc.61 passed on each system. Windows covered attached and detached checkouts."
+  ],
+  "qa_substitution": {
+    "linux": "The host bootstrap was a development build whose mktemp adapter failed under a fresh home. The complete lane passed with the verified published CLI as bootstrap. The scratch image used the published static executable, verified against the sealed digest and public checksums. Both offline and bridge probes passed.",
+    "darwin": "Standard lane. A read-only temporary module cache required separate cleanup.",
+    "windows": "The QA harness converted temporary paths to drive-letter paths and isolated the profile and application data. Installing rc.61 in a nested temporary profile failed during Today setup before upgrade. The fresh rc.63 installer passed in that same location. Both upgrade cases ran separately with short Windows paths and the public installers."
+  },
+  "known_preexisting": [
+    "Fresh Windows installation reports a Today setup failure (d089335d). Bashy and Outpost install, but Today is unavailable. The release notes document this limit.",
+    "The scratch image requires the static binary.",
+    "The package QA cleanup trap lacks the destroy effect.",
+    "Today declined to schedule recurring work from temporary Linux and macOS installs."
+  ],
+  "test_exceptions": [
+    "Separate Windows developer suites had 19 source test failures and 10 Git failures also reproduced on the rc.62-dev baseline. The source fixture corrections and the executable-mode cherry-pick fixture passed separately and landed after the release pin."
+  ],
+  "windows_git_baseline_failures": [
+    "TestAddBesideSubmoduleMatchesHostGit",
+    "TestBoundOSConfinesPathEscape",
+    "TestCheckoutEOLMatchesHostGit",
+    "TestCherryPickAndRevertSafety",
+    "TestNativeRm_MatchesHostGit",
+    "TestNativeSubmoduleForeach",
+    "TestNativeSubmoduleUpdateInitRecursive",
+    "TestPullMovesSubmodulePinWithUnrelatedUntrackedFile",
+    "TestVerbsFromASubfolder",
+    "TestVerbsKeepLocalWork"
+  ],
+  "not_run": [
+    "Tier 3 on Linux, macOS and Windows.",
+    "Physical desktop checks including the tray menu."
+  ],
+  "evidence": "Sprint 990. GitHub release.yml run 52043060264. The release manager retained the sealed receipt, native QA logs and tier evidence."
+}
