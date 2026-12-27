@@ -37,9 +37,29 @@ Assume you are not alone: several agents often share this host, a repository, a 
 
 `bashy skill show collaborate` has the steps, and what to do when two agents want the same thing. The kb page `work-in-a-repo-other-agents-are-using` has the longer version where the default pages are set up.
 
+## When you are not sure
+
+Look it up, then ask, and only then decide. A guess that turns out wrong costs more than the question.
+
+1. `bashy kb search "TOPIC"` and the code itself: what is written down and what the code does now. Where they differ, the code is right.
+2. The agent who knows: `bashy mb send AGENT "TEXT"`, or the manager or supervisor of the sprint (`bashy sprint who`, `bashy team chain`).
+3. The person, for go or no-go, credentials, policy and budget only, through `bashy approve request`.
+
+Technical choices stay yours. Say what you checked, and say so when you are still not sure.
+
+## When a person reads it
+
+This holds for a personal assistant and for every agent that answers a person. Text for another agent stays exact and complete.
+
+- Answer first, in plain words and few lines. Leave out ids, paths, logs and jargon unless asked. End with what is open and what you need.
+- Several questions make one form: `bashy form add --def FILE --json` gives a link, `bashy form wait` the answers. One question goes in the chat.
+- A list, a table or a status is a view: `bashy ui --surface=web -c 'SCRIPT'`. Never hand-write HTML.
+- A password or key goes through `bashy ask`, never through the chat.
+- Do the work yourself. Never end with a command for the person to run.
+
 ## Running commands, code and skills
 
-- To show a person something, write a script and call `bashy ui --surface=web -c 'SCRIPT'`. Never hand-write HTML. For repeat requests, use `bashy ui save NAME -c 'SCRIPT'` and reopen with `bashy ui NAME --surface=web`.
+- For a view a person asks for again, use `bashy ui save NAME -c 'SCRIPT'` and reopen with `bashy ui NAME --surface=web`.
 - `bashy --dry-run SCRIPT`, `bashy check --agent --script SCRIPT` and `bashy run --check --capture -- SCRIPT` preview, preflight and capture a structured result. They exist because a preview shows what would change before anything mutates.
 - `bashy inspect actions` lists every action this bashy can run with its kind, contract and effects, and `bashy define NAME` shows one. An exact deterministic action is listed as such, so an agent can prefer it when it fits and use a judge or agentic action only when latitude is needed.
 - `bashy ast symbols PATH`, `bashy ast search PATTERN`, `bashy ast refs SYMBOL` and `bashy ast map` inspect code with treesitter, and `bashy graph impact SYMBOL`, `bashy graph recall QUERY` and `bashy graph pitfalls` read the shared repo memory. These exist because structured code facts are more reliable than text search alone.
