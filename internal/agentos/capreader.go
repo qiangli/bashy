@@ -438,7 +438,7 @@ func (r effectReader) foreignCall(words []*syntax.Word, depth int) []string {
 		return nil
 	}
 	name := argv[0]
-	if !all && (argumentsDecide(name) || r.limit && argumentsDecide(normalizeCommandName(baseName(name)))) {
+	if !all && argumentsDecide(normalizeCommandName(baseName(name))) {
 		return nil
 	}
 	for name == "command" || name == "exec" {

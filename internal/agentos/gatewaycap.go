@@ -780,7 +780,7 @@ func (r effectReader) findEffects(args []string, depth int) []string {
 				named = named || strings.Contains(args[i], "{}")
 				tmpl = append(tmpl, strings.ReplaceAll(args[i], "{}", "PATH"))
 			}
-			if r.limit && named && (a == "-execdir" || a == "-okdir") && len(tmpl) > 0 && argumentsDecide(normalizeCommandName(baseName(tmpl[0]))) {
+			if named && (a == "-execdir" || a == "-okdir") && len(tmpl) > 0 && argumentsDecide(normalizeCommandName(baseName(tmpl[0]))) {
 				return nil
 			}
 			if eff = r.effects(tmpl, depth+1, true); eff == nil {
