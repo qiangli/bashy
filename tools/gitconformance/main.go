@@ -16,17 +16,54 @@ import (
 
 // Outcomes of one test.
 const (
-	pass      = "PASS"      // passes with bashy git, as with real git
-	fail      = "FAIL"      // passes with real git only
-	refused   = "REFUSED"   // fails, and bashy git said it does not serve the call
-	afterward = "AFTER"     // fails after a refusal earlier in the same script
-	noResult  = "NO-RESULT" // the script ended before this test
-	skip      = "SKIP"      // no verdict: skipped, or real git fails it too
+	pass        = "PASS"            // passes with bashy git, as with real git
+	passRefused = "PASS-REFUSED"    // passes, but bashy git refused a call in it: no proof
+	silent      = "SILENT"          // the last bashy call said "done" (exit 0), then the test failed
+	failed      = "ERROR"           // the last bashy call ended in an error that is not a refusal
+	fail        = "FAIL"            // fails, and the log does not show how
+	refused     = "REFUSED"         // fails, and bashy git said it does not serve the call
+	refusedDirt = "REFUSED-CHANGED" // refused, but files changed during the call
+	afterSilent = "AFTER-SILENT"    // as SILENT, but a call earlier in the script was refused
+	afterward   = "AFTER"           // any other failure after an earlier refusal
+	noResult    = "NO-RESULT"       // the script ended before this test
+	skip        = "SKIP"            // no verdict: skipped, or real git fails it too
 )
 
 type tapTest struct{ num, name, state string }
 
 type result struct{ script, num, name, state, why string }
+
+// seen is what the log shows about one test.
+type seen struct {
+	refusal, changed string // first refusal, and a file that changed during it
+	call, exit       string // the last bashy git call that ended, and its exit code
+	step             string // the shell command the test stopped at
+	open             []string
+}
+
+// scriptLog is what the log shows about one script.
+type scriptLog struct {
+	tests map[string]*seen
+	calls int
+	other string // a git that is not the one under test
+}
+
+func (l *scriptLog) refusal(num string) string {
+	if t := l.tests[num]; t != nil {
+		return t.refusal
+	}
+	return ""
+}
+
+// silent reports whether bashy git said "done" just before the test failed.
+// Exit 1 of a diff is an answer, not an error.
+func (t *seen) silent() bool {
+	return t.exit == "0" || t.exit == "1" && strings.HasPrefix(t.call, "diff")
+}
+
+func (t *seen) String() string {
+	return fmt.Sprintf("git %s => %s; then: %s", t.call, t.exit, t.step)
+}
 
 var (
 	tapLine = regexp.MustCompile(`^(ok|not ok) (\d+)(?: - )?(.*)$`)
@@ -62,54 +99,90 @@ func parseTAP(r io.Reader) (tests []tapTest, complete bool, err error) {
 	return tests, complete, sc.Err()
 }
 
-// parseLog reads the verbose log: which test saw which refusal, and how often
-// bashy git was called at all.
-func parseLog(r io.Reader) (refusals map[string]string, calls int, err error) {
-	refusals = map[string]string{}
-	num := "0" // before the first test: the script's own set-up
+// parseLog reads the verbose log, which run.sh writes with the shell's trace.
+func parseLog(r io.Reader) (*scriptLog, error) {
+	l := &scriptLog{tests: map[string]*seen{}}
+	cur := &seen{} // before the first test: the script's own set-up
+	l.tests["0"] = cur
+	step := ""
 	sc := bufio.NewScanner(r)
-	sc.Buffer(nil, 16<<20)
+	sc.Buffer(nil, 64<<20)
 	for sc.Scan() {
 		line := sc.Text()
 		if m := header.FindStringSubmatch(line); m != nil && m[1] != "" {
-			num = m[1]
-		} else if strings.HasPrefix(line, "### bashy-git call") {
-			calls++
-		} else if why, ok := strings.CutPrefix(line, "### bashy-git refused: "); ok && refusals[num] == "" {
-			refusals[num] = why
+			cur, step = &seen{}, ""
+			l.tests[m[1]] = cur
+		} else if call, ok := strings.CutPrefix(line, "### bashy-git call"); ok {
+			l.calls++
+			cur.open = append(cur.open, strings.TrimPrefix(call, ": "))
+		} else if why, ok := strings.CutPrefix(line, "### bashy-git refused: "); ok {
+			if cur.refusal == "" {
+				cur.refusal = why
+			}
+		} else if path, ok := strings.CutPrefix(line, "### bashy-git refused but changed: "); ok {
+			if cur.changed == "" {
+				cur.changed = path
+			}
+		} else if code, ok := strings.CutPrefix(line, "### bashy-git exit: "); ok {
+			// A call can start another one; the inner one ends first.
+			if n := len(cur.open); n > 0 {
+				cur.call, cur.exit = cur.open[n-1], code
+				cur.open = cur.open[:n-1]
+			}
+		} else if path, ok := strings.CutPrefix(line, "### other git reached: "); ok {
+			if l.other == "" {
+				l.other = path
+			}
+		} else if strings.HasPrefix(line, "+ ") {
+			step = strings.TrimPrefix(line, "+ ")
+		} else if strings.HasPrefix(line, "error: last command exited with") && cur.step == "" {
+			cur.step = step
 		}
 	}
-	return refusals, calls, sc.Err()
+	return l, sc.Err()
 }
 
 // judge compares one script. The control names the tests; it is the list.
-func judge(script string, control, bashy []tapTest, refusals map[string]string) []result {
+func judge(script string, control, bashy []tapTest, l *scriptLog) []result {
 	got := map[string]tapTest{}
 	for _, t := range bashy {
 		got[t.num+" "+t.name] = t
 	}
-	earlier := refusals["0"]
+	earlier := l.refusal("0")
 	var out []result
 	for _, c := range control {
 		r := result{script: script, num: c.num, name: c.name}
 		b, ran := got[c.num+" "+c.name]
-		why := refusals[c.num]
+		t := l.tests[c.num]
+		if t == nil {
+			t = &seen{}
+		}
 		switch {
 		case c.state != pass:
 			r.state, r.why = skip, "no pass with real git here"
 		case !ran:
 			r.state, r.why = noResult, earlier
+		case t.changed != "":
+			r.state, r.why = refusedDirt, t.changed+"; "+t.refusal
+		case b.state == pass && t.refusal != "":
+			r.state, r.why = passRefused, t.refusal
 		case b.state != fail:
 			r.state = b.state
-		case why != "":
-			r.state, r.why = refused, why
+		case t.refusal != "":
+			r.state, r.why = refused, t.refusal
+		case earlier != "" && t.exit != "" && t.silent():
+			r.state, r.why = afterSilent, t.String()+"; earlier: "+earlier
 		case earlier != "":
 			r.state, r.why = afterward, earlier
-		default:
+		case t.exit == "":
 			r.state = fail
+		case t.silent():
+			r.state, r.why = silent, t.String()
+		default:
+			r.state, r.why = failed, t.String()
 		}
 		if earlier == "" {
-			earlier = why
+			earlier = t.refusal
 		}
 		out = append(out, r)
 	}
@@ -155,16 +228,20 @@ func report(dir string, out io.Writer) error {
 			problems = append(problems, fmt.Errorf("%s: no log of the bashy run: %w", script, err))
 			continue
 		}
-		refusals, calls, err := parseLog(log)
+		seenLog, err := parseLog(log)
 		log.Close()
 		if err != nil {
 			return err
 		}
-		if calls == 0 {
+		if seenLog.other != "" {
+			problems = append(problems, fmt.Errorf("%s: reached another git: %s", script, seenLog.other))
+			continue
+		}
+		if seenLog.calls == 0 {
 			problems = append(problems, fmt.Errorf("%s: never called bashy git", script))
 			continue
 		}
-		all = append(all, judge(script, control, bashy, refusals)...)
+		all = append(all, judge(script, control, bashy, seenLog)...)
 	}
 
 	total := map[string]int{}
@@ -177,8 +254,8 @@ func report(dir string, out io.Writer) error {
 		return err
 	}
 	var sum strings.Builder
-	for _, k := range []string{pass, refused, afterward, fail, noResult, skip} {
-		fmt.Fprintf(&sum, "%-9s %d\n", k, total[k])
+	for _, k := range []string{pass, passRefused, silent, failed, fail, refused, refusedDirt, afterSilent, afterward, noResult, skip} {
+		fmt.Fprintf(&sum, "%-15s %d\n", k, total[k])
 	}
 	if err := os.WriteFile(filepath.Join(dir, "summary.txt"), []byte(sum.String()), 0o644); err != nil {
 		return err

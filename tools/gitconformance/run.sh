@@ -7,23 +7,27 @@
 #
 #   run.sh --suite-archive git-2.56.1.tar.gz --bashy-bin BASHY --report-bin BIN \
 #          --out DIR [--phase safety|everyday|all] [--scripts "t7102-reset.sh ..."]
+#          [--focus "reset clean ..."]
 #
 # Real git, built from the same archive, runs the same scripts as the control.
 # DIR/results.txt has one line per test; DIR/summary.txt the totals.
+# --focus sends only the named commands to bashy git and all others to the real
+# git. It is not a conformance result: it shows what one command does when the
+# set-up around it is right. Without it, no other git may run at all.
 # Exit 0 means the run is complete, not that every test passed.
 set -euo pipefail
 
 EXPECTED_SHA256="fd0c0495427dc9ac445fdced8e36bb5eb6f233a14da5db3c6dfd8dcfa7f85761"
 MAX_CPUS=6
 SCRIPT_LIMIT=600 # seconds for one test script
-SUITE_ARCHIVE="" BASHY_BIN="" REPORT_BIN="" OUT_DIR="" PHASE=safety SCRIPTS=""
+SUITE_ARCHIVE="" BASHY_BIN="" REPORT_BIN="" OUT_DIR="" PHASE=safety SCRIPTS="" FOCUS=""
 
 die() { echo "gitconformance: $*" >&2; exit 1; }
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    -h|--help) sed -n '2,14p' "$0"; exit 0 ;;
-    --suite-archive|--bashy-bin|--report-bin|--out|--phase|--scripts)
+    -h|--help) sed -n '2,18p' "$0"; exit 0 ;;
+    --suite-archive|--bashy-bin|--report-bin|--out|--phase|--scripts|--focus)
       [[ $# -ge 2 ]] || die "$1 needs a value; see --help"
       case "$1" in
         --suite-archive) SUITE_ARCHIVE=$2 ;;
@@ -32,6 +36,7 @@ while [[ $# -gt 0 ]]; do
         --out) OUT_DIR=$2 ;;
         --phase) PHASE=$2 ;;
         --scripts) SCRIPTS=$2 ;;
+        --focus) FOCUS=$2 ;;
       esac
       shift 2 ;;
     *) die "unknown option $1; see --help" ;;
@@ -73,20 +78,35 @@ fi
 for s in $SCRIPTS; do [[ -f "$SRC/t/$s" ]] || die "the suite has no script $s"; done
 printf '%s\n' $SCRIPTS >"$OUT_DIR/scripts.txt"
 
-# Every git the tests call is this file. It notes the call, and a refusal, in
-# the log of the running test, where the test's own header shows which test it
-# belongs to. bashy's own files stay outside the test's home directory.
-mkdir -p "$WORK/shim" "$WORK/no-exec-path" "$WORK/bashy-home"
+# Every git the tests call is this file. It notes the call, its exit code and a
+# refusal in the log of the running test, where the test's own header shows which
+# test it belongs to. bashy's own files stay outside the test's home directory.
+mkdir -p "$WORK/shim" "$WORK/no-exec-path" "$WORK/bashy-home" "$WORK/real"
 cat >"$WORK/shim/git" <<SHIM
 #!/bin/sh
 log=\${GIT_TEST_TEE_OUTPUT_FILE:-/dev/null}
-echo '### bashy-git call' >>"\$log"
 # The test library itself asks these before the first test; they are not under
 # test, and a refusal here would be blamed for every later failure.
 case "\$*" in
 --exec-path) echo '$WORK/no-exec-path'; exit 0 ;;
-version | 'version --build-options') exec '$SRC/git' "\$@" ;;
+version | 'version --build-options') exec '$WORK/real/git' "\$@" ;;
 esac
+if test -n '$FOCUS'; then
+	skip= verb=
+	for a; do
+		if test -n "\$skip"; then skip=; continue; fi
+		case "\$a" in
+		-C | -c | --git-dir | --work-tree | --namespace) skip=1 ;;
+		-*) ;;
+		*) verb=\$a; break ;;
+		esac
+	done
+	case ' $FOCUS ' in
+	*" \$verb "*) ;;
+	*) GIT_EXEC_PATH='$WORK/real' exec '$WORK/real/git' "\$@" ;;
+	esac
+fi
+printf '### bashy-git call: %s\n' "\$(printf '%s ' "\$@" | tr '\n' ' ' | sed 's/ *\$//')" >>"\$log"
 # The suite names its first branch through a variable only real git reads.
 if test "\$1" = init && test -n "\$GIT_TEST_DEFAULT_INITIAL_BRANCH_NAME"; then
 	case " \$* " in
@@ -95,14 +115,19 @@ if test "\$1" = init && test -n "\$GIT_TEST_DEFAULT_INITIAL_BRANCH_NAME"; then
 	esac
 fi
 err=\$(mktemp '$WORK/err.XXXXXXXX') || exit 125
-BASHY_HOME='$WORK/bashy-home' BASHY_HINTS=off '$BASHY_BIN' git "\$@" 2>"\$err"
+stamp=\$(mktemp '$WORK/stamp.XXXXXXXX') || exit 125
+BASHY_HOME='$WORK/bashy-home' BASHY_OTEL_SPOOL='$WORK/bashy-home/spans.jsonl' BASHY_HINTS=off '$BASHY_BIN' git "\$@" 2>"\$err"
 rc=\$?
 if test \$rc -ne 0; then
-	why=\$(grep -m1 -E "not served by|not applied by bashy|nothing ran|not supported by the pure-Go|needs host Git" "\$err") &&
-	printf '### bashy-git refused: %s\n' "\$why" >>"\$log"
+	why=\$(grep -m1 -E "not served by|not applied by bashy|nothing ran|not supported by|needs host Git" "\$err") && {
+		printf '### bashy-git refused: %s\n' "\$why" >>"\$log"
+		changed=\$(find . -type f -newer "\$stamp" 2>/dev/null | head -1)
+		test -z "\$changed" || printf '### bashy-git refused but changed: %s\n' "\$changed" >>"\$log"
+	}
 fi
+printf '### bashy-git exit: %s\n' "\$rc" >>"\$log"
 cat "\$err" >&2
-rm -f "\$err"
+rm -f "\$err" "\$stamp"
 exit \$rc
 SHIM
 chmod 0755 "$WORK/shim/git"
@@ -112,7 +137,7 @@ cat >"$WORK/one" <<'ONE'
 #!/usr/bin/env bash
 cd "$SRC/t" || exit 255
 rc=0
-timeout -k 10 "$SCRIPT_LIMIT" "./$1" --verbose-log >"$SIDE/tap/$1" 2>"$SIDE/tap/$1.err" </dev/null || rc=$?
+timeout -k 10 "$SCRIPT_LIMIT" "./$1" --verbose-log -x >"$SIDE/tap/$1" 2>"$SIDE/tap/$1.err" </dev/null || rc=$?
 echo "$rc" >"$SIDE/tap/$1.exit"
 ONE
 chmod 0755 "$WORK/one"
@@ -128,6 +153,28 @@ run_side() { # NAME [ENV=VALUE ...]
 echo "[2/4] control: $(wc -l <"$OUT_DIR/scripts.txt") scripts with real git"
 run_side control
 echo "[3/4] the same scripts with bashy git"
+# Put the control git away and leave a trap in its place: a test that reaches
+# any git but the one under test shows it in its log, and the run is refused.
+# The same trap stands in for the programs go-git's own transport starts.
+cat >"$WORK/trap" <<'TRAP'
+#!/bin/sh
+echo "### other git reached: $0 $*" >>"${GIT_TEST_TEE_OUTPUT_FILE:-/dev/null}"
+echo "gitconformance: another git was reached: $0" >&2
+exit 125
+TRAP
+chmod 0755 "$WORK/trap"
+for f in "$SRC"/git "$SRC"/git-*; do
+  [[ -f "$f" ]] || continue
+  cp "$f" "$WORK/real/"
+  [[ -x "$f" ]] || continue
+  cp "$WORK/trap" "$f"
+done
+for f in git-upload-pack git-receive-pack git-upload-archive git-shell; do
+  cp "$WORK/trap" "$WORK/shim/$f"
+done
+for d in ${PATH//:/ }; do
+  [[ ! -e "$d/git" ]] || echo "note: $d/git exists here; only the shim is first on PATH" | tee -a "$OUT_DIR/notes.txt"
+done
 run_side bashy GIT_TEST_INSTALLED="$WORK/shim"
 echo "[4/4] results"
 "$REPORT_BIN" "$OUT_DIR"
