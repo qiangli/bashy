@@ -100,6 +100,7 @@ func nativeDecoratorSet(stderr io.Writer, attesting func(nativeDecoratorFunc) na
 		"effects": effectsDecorator(stderr),
 		"contain": containDecorator(stderr), // contain.go: OS-enforced network isolation of child programs
 		"limit":   limitDecorator(stderr),   // limit.go: resource limits on every external child's process tree
+		"claim":   claimDecorator(stderr),   // claim_decorator.go: one at a time, among all agents of the host
 	}
 	for name, fn := range contractDecorators(stderr) {
 		set[name] = fn

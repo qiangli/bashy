@@ -135,6 +135,12 @@ that it does.
 | `@limit` | `memory: "4Gi"`, `pids: 256`, `disk: "2Gi"` (at least one) | runs every EXTERNAL child the function starts under `bashy limit`, like a pod's `resources.limits`: the child's whole process tree is capped at `memory` (summed RSS) and `pids` (process count), and `disk` is the free space the working volume must keep while it runs; a breach kills the tree (TERM, then KILL ~2 s later) with one JSON record; nested scopes only tighten; composes with `@contain` (the limit watches the contained tree) | `bashy limit --memory Q --pids N --disk Q -- CMD` | 137 | never |
 | `@confirm` | — | human-in-the-loop **allow** per operation — not a guard: the high-impact atoms (`destroy`, `cred`, `priv`, `spend`, unknown) take their answer from `--confirm=TOKEN:yes` / `--what-if`, or the call yields; `docs/effect-derived-confirmation.md` | atlas effects, `bashy ask` | 6 | no |
 
+On trial, and not in the supported set: its form may still change.
+
+| decorator | arguments | what it does | connects to | exit | advisable |
+|---|---|---|---|---|---|
+| `@claim` | `"path:$PWD"` [, `wait: "5m"`] | holds a claim while the call runs: of all agents of this host that claim the name, one at a time; waits its turn (five minutes if not said). Decorators below it, such as `@ensure`, are done before the claim is given back. A claim inside the same claim does not wait for itself | `bashy claim NAME --wait D -- CMD` (same ledger, queue and kernel lock) | 9 | no |
+
 "Advisable" = an advice rule may apply it. `retry`, `memo`, `timeout` never:
 a policy that re-executes, replaces or cuts short a body behind the author's
 back is the obliviousness hazard the advice design refuses. `effects` never:

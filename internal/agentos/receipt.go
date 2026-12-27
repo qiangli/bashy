@@ -307,6 +307,9 @@ func printBashSharpHelp(w io.Writer) {
     or function. Above a command, a failure of either ends the script there. As the
     last lines of the file, checks are made at its end. The script ends with a
     line that names the checks that passed and those that were not made.
+@claim("path:$PWD", wait: "5m")  Hold this claim while it runs: of all agents on
+    this machine that claim the same name, one at a time. Without its turn it does
+    not run, exit 9. Checks below it are made before the claim is given back.
 
 A limit for the whole script, also a plain bash one, is one comment line at its top:
 
