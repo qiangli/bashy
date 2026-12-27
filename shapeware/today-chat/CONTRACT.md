@@ -1578,3 +1578,11 @@ $ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayAssistantKeepsT
 PASS TestTodayAssistantKeepsTerminal
 ```
 exit: 0
+
+### A-165
+Browser. In a short window the whole agent list opens in sight, not only its first row.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayAgentListOpensInSight
+PASS TestTodayAgentListOpensInSight
+```
+exit: 0
