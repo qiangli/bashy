@@ -154,3 +154,25 @@ func TestGitConfigOverrideAndInitQuiet(t *testing.T) {
 		t.Fatalf("log: %q", res.Stdout)
 	}
 }
+
+func TestGitAlternateWorktreeAddDoor(t *testing.T) {
+	repo := gitGlobalsRepo(t)
+	other := t.TempDir()
+	if err := os.WriteFile(filepath.Join(other, "a.txt"), []byte("elsewhere\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GIT_INDEX_FILE", filepath.Join(t.TempDir(), "index"))
+	for _, args := range [][]string{{"read-tree", "HEAD"}, {"--work-tree=" + other, "add", "--", "a.txt"}} {
+		if _, stderr, code := runGitDoor(t, repo, args...); code != 0 {
+			t.Fatalf("%v: %d %s", args, code, stderr)
+		}
+	}
+	hash, stderr, code := runGitDoor(t, repo, "rev-parse", "--verify", ":a.txt")
+	if code != 0 {
+		t.Fatal(stderr)
+	}
+	contents, stderr, code := runGitDoor(t, repo, "cat-file", "blob", strings.TrimSpace(hash))
+	if code != 0 || contents != "elsewhere\n" {
+		t.Fatal(code, contents, stderr)
+	}
+}

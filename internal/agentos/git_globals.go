@@ -58,6 +58,8 @@ func splitGitGlobals(args []string) (dirs, rest []string, err error) {
 		case a == "--no-advice":
 			noAdvice = true
 			i++
+		case strings.HasPrefix(a, "--work-tree=") && i+1 < len(args) && args[i+1] == "add":
+			return dirs, finish(args[i:]), nil
 		case gitNoopGlobals[a]:
 			i++
 		case gitValueGlobals[a] || gitValueGlobals[strings.SplitN(a, "=", 2)[0]]:

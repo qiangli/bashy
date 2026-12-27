@@ -138,6 +138,7 @@ basic-auth password (with user "oauth2", which GitHub accepts).`,
 		gitResetCmd(),
 		gitNativeWriteCmd("restore", "Restore working tree or index paths"),
 		gitNativeWriteCmd("mv", "Move tracked paths"),
+		gitNativeWriteCmd("read-tree", "Read a tree into the index"),
 		gitNativeWriteCmd("update-index", "Refresh the index"),
 		gitNativeWriteCmd("write-tree", "Write a tree from the index"),
 		gitRmCmd(&external),
@@ -168,7 +169,7 @@ basic-auth password (with user "oauth2", which GitHub accepts).`,
 		if len(args) == 0 || len(args) == 1 && (args[0] == "--help" || args[0] == "-h") {
 			return cmd.Help()
 		}
-		res, err := gitExecOrExternal(cmd.Context(), ".", args, external)
+		res, err := gitExecOrExternal(outgit.WithCommandInput(cmd.Context(), cmd.InOrStdin()), ".", args, external)
 		if err == nil {
 			return renderGitResult(cmd, res)
 		}
@@ -1091,7 +1092,7 @@ func dispatchGit(args []string) {
 		rest = stripped
 		// A leading -c k=v global stays in rest (splitGitGlobals stops
 		// there); the native engine applies it, cobra would reject it.
-		if hasGitConfigOverride(rest) {
+		if hasGitConfigOverride(rest) || len(rest) > 0 && strings.HasPrefix(rest[0], "--work-tree=") {
 			dispatchExit(gitRunEngineArgv(rest))
 		}
 		cmd = gitCmd()
@@ -1131,7 +1132,7 @@ func hasGitConfigOverride(args []string) bool {
 // gitRunEngineArgv hands argv (leading -c overrides included) to the native
 // engine verbatim and returns the exit status.
 func gitRunEngineArgv(argv []string) int {
-	res, err := gitExecOrExternal(context.Background(), ".", argv, false)
+	res, err := gitExecOrExternal(outgit.WithCommandInput(context.Background(), os.Stdin), ".", argv, false)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 128
