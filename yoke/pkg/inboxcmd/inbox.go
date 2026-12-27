@@ -67,7 +67,8 @@ type unifiedInboxOrigin struct {
 }
 
 type inboxBatch struct {
-	events []unifiedInboxEvent
+	remoteReadWarning string
+	events            []unifiedInboxEvent
 	// hintIncomplete means the bounded per-command MB probe may have older
 	// unread records. Explicit inbox reads never set this flag.
 	hintIncomplete bool
@@ -798,6 +799,7 @@ func runUnifiedInboxWithOptions(ctx context.Context, out, errOut io.Writer, read
 	beatEvery := weave.SprintLeaseTTL / 3
 	delivered := 0
 	var lastBatch inboxBatch
+	var reportedRemoteWarning string
 	for {
 		// BEFORE the read, not after it. Rendering is what advances a cursor,
 		// so a watcher whose owning session has exited must discover that
@@ -832,6 +834,10 @@ func runUnifiedInboxWithOptions(ctx context.Context, out, errOut io.Writer, read
 				return err
 			}
 			gate.commit(sum, sampled, now)
+			if batch.remoteReadWarning != "" && batch.remoteReadWarning != reportedRemoteWarning {
+				fmt.Fprintln(errOut, batch.remoteReadWarning)
+				reportedRemoteWarning = batch.remoteReadWarning
+			}
 			lastBatch = batch
 			if !peek && len(batch.events) > 0 {
 				batch.events = claimAdmittedHuntEvents(reader, batch.events)
@@ -889,7 +895,11 @@ func runUnifiedInboxWithOptions(ctx context.Context, out, errOut io.Writer, read
 					for _, warning := range batch.warns {
 						fmt.Fprintln(errOut, warning)
 					}
-					fmt.Fprintf(errOut, "nothing new in any channel for %s\n", reader)
+					if batch.remoteReadWarning != "" {
+						fmt.Fprintf(errOut, "no new local mail for %s\n", reader)
+					} else {
+						fmt.Fprintf(errOut, "nothing new in any channel for %s\n", reader)
+					}
 					return nil
 				}
 			}
@@ -999,7 +1009,7 @@ func snapshotInboxWithOptions(reader string, limit int, includeBus, deliver, hin
 			cancel()
 			switch {
 			case derr != nil:
-				batch.warns = append(batch.warns, fmt.Sprintf("session: not synced — %v (local mail unaffected)", derr))
+				batch.remoteReadWarning = fmt.Sprintf("session: not synced — %v (local mail unaffected)", derr)
 			case rep.Skipped != "":
 				// nothing to say: not a team checkout
 			default:

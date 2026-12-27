@@ -33,22 +33,20 @@ package agentos
 // is simply a second session with its own id.
 
 import (
-	"context"
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"sort"
 	"strings"
 	"sync"
 
 	"golang.org/x/term"
 
+	"github.com/qiangli/bashy/custom/toolshortcut"
 	"github.com/qiangli/yoke/pkg/agentlaunch"
 	"github.com/qiangli/yoke/pkg/chat"
 	"github.com/qiangli/yoke/pkg/fleet"
 	"github.com/qiangli/yoke/pkg/room"
-	"github.com/qiangli/yoke/pkg/secrets"
 )
 
 // toolShortcutYoloDefault is the operator decision: permission bypass ON by
@@ -307,29 +305,6 @@ func modelOrDefault(m string) string {
 	return m
 }
 
-// runToolPassthrough execs the vendor binary with the caller's stdio and
-// the worker environment, propagating signals and the exit status — `bashy <tool> --`
-// is the vendor CLI, not a session.
-func runToolPassthrough(bin string, args, env []string, stdin io.Reader, stdout, stderr io.Writer) int {
-	cmd := exec.Command(bin, args...)
-	cmd.Env = env
-	cmd.Stdin, cmd.Stdout, cmd.Stderr = stdin, stdout, stderr
-	if err := cmd.Start(); err != nil {
-		fmt.Fprintf(stderr, "bashy: %s: %v\n", bin, err)
-		return 127
-	}
-	stop := forwardSignals(cmd.Process)
-	err := cmd.Wait()
-	stop()
-	if err == nil {
-		return 0
-	}
-	if exit, ok := err.(*exec.ExitError); ok && exit.ExitCode() >= 0 {
-		return exit.ExitCode()
-	}
-	return 1
-}
-
 // dispatchToolShortcut runs `bashy <tool> ...`. toolName is the canonical
 // registry name (aliases resolve before this is called).
 func dispatchToolShortcut(toolName string, args []string, stdin *os.File, stdout, stderr io.Writer) int {
@@ -359,32 +334,7 @@ func dispatchToolShortcut(toolName string, args []string, stdin *os.File, stdout
 		return 0
 	}
 	if opts.passthrough != nil {
-		// Raw passthrough to the vendor CLI: the binary on PATH, exactly
-		// what the operator would run by hand. Only when nothing on PATH
-		// (or the user bins) answers do we fall back to the session's own
-		// binary, the managed pin, INSTALLED on first use like every other
-		// launch path (download, digest-verify, cache). On a fresh host this
-		// is how `bashy opencode -- run ...` works with nothing installed:
-		// the chicken-and-egg of the first agent (owner 2026-12-01).
-		l, launchErr := agentlaunch.Resolve(agent, agentlaunch.Options{
-			Steer: true, Attended: true, AllowUnsafe: opts.yolo, DryRun: true,
-		})
-		bin := chat.ResolveToolBinary(t.Binary())
-		if bin == "" {
-			if launchErr == nil && strings.TrimSpace(l.Tool) != "" {
-				path, err := agentlaunch.EnsureManaged(context.Background(), l)
-				if err != nil {
-					fmt.Fprintf(stderr, "bashy %s: %v\n", t.Name, err)
-					return 1
-				}
-				bin = path
-			} else {
-				bin = t.Binary()
-			}
-		}
-		parent := os.Environ()
-		env := secrets.WorkerEnv(l.Nick, parent, parent, l.WorkerCredentialNames(), l.CredentialEnvAliases, stderr)
-		return runToolPassthrough(bin, opts.passthrough, env, stdin, stdout, stderr)
+		return toolshortcut.RunVendor(t.Binary(), agent, opts.yolo, opts.passthrough, chat.ResolveToolBinary, stdin, stdout, stderr)
 	}
 	if err := checkToolShortcutTTY(t.Name, stdin); err != nil {
 		fmt.Fprintln(stderr, err)

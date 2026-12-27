@@ -102,6 +102,7 @@ require (
 	github.com/opencontainers/image-spec v1.1.1
 	github.com/pkg/sftp v1.13.13
 	github.com/qiangli/bash v0.0.0-20261227185102-f848dc91a7bf
+	github.com/qiangli/bashy/custom v0.0.0-00010101000000-000000000000
 	github.com/qiangli/bashy/yoke v0.0.0
 	github.com/qiangli/coreutils v0.0.0-20261226112355-64c13de86627
 	github.com/qiangli/ycode v0.3.1-dev.0.20261227183707-e15d87ade8ad

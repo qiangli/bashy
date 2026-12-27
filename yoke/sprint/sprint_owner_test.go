@@ -311,11 +311,14 @@ func TestLaunchSprintOwnerForemanPassesPrivateEnvWithoutPersistingIt(t *testing.
 	}); err != nil {
 		t.Fatal(err)
 	}
+	if !strings.Contains(strings.Join(gotEnv, "\n"), "BASHY_SPRINT_LEASE_OWNER=manager") {
+		t.Error("launch environment missing the manager's lease identity")
+	}
 	if !strings.Contains(strings.Join(gotEnv, "\n"), "BASHY_SPRINT_LEASE_TOKEN="+token) {
-		t.Fatalf("launch environment missing lease token: %q", gotEnv)
+		t.Error("launch environment missing lease token")
 	}
 	if strings.Contains(strings.Join(gotArgs, "\n"), token) {
-		t.Fatalf("lease token leaked into launch arguments: %q", gotArgs)
+		t.Error("lease token leaked into launch arguments")
 	}
 	persisted, err := json.Marshal(foreman.State{ID: "sprint-16-manager", Agent: "manager"})
 	if err != nil {

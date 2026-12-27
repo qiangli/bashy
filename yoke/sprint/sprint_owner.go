@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/qiangli/coreutils/pkg/lockfile"
+	"github.com/qiangli/yoke/pkg/chat"
 	"github.com/qiangli/yoke/pkg/foreman"
 	"github.com/qiangli/yoke/pkg/room"
 	"github.com/qiangli/yoke/pkg/weave"
@@ -185,31 +186,12 @@ func launchSprintOwnerForeman(ctx context.Context, id string, req weave.SprintOw
 	// Foreman arguments: Foreman's persisted state has no environment field,
 	// so the lease token remains only in the manager process environment and
 	// the lease-token file used to create this request.
-	env := sprintOwnerLaunchEnv(os.Environ(), req.Env)
-	// No human answers a managed manager's prompts: its genie must run the YOLO profile.
-	env = append(env, unattendedAgentEnv+"=1")
+	env := chat.ManagedSprintOwnerEnv(os.Environ(), req.Env, req.Owner)
 	out, err := runSprintOwnerCommand(ctx, bashySelfPath(), args, req.Cwd, env)
 	if err != nil {
 		return fmt.Errorf("start managed session %s: %w: %s", id, err, strings.TrimSpace(string(out)))
 	}
 	return nil
-}
-
-func sprintOwnerLaunchEnv(base []string, overrides map[string]string) []string {
-	if len(overrides) == 0 {
-		return base
-	}
-	env := make([]string, 0, len(base)+len(overrides))
-	for _, entry := range base {
-		name, _, _ := strings.Cut(entry, "=")
-		if _, replace := overrides[name]; !replace {
-			env = append(env, entry)
-		}
-	}
-	for name, value := range overrides {
-		env = append(env, name+"="+value)
-	}
-	return env
 }
 
 func sprintOwnerForemanArgs(id string, req weave.SprintOwnerRequest) []string {

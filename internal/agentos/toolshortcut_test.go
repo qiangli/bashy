@@ -13,6 +13,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/qiangli/bashy/custom/toolshortcut"
 )
 
 // writeShortcutToolsRing points the fleet tools overlay at a scratch dir.
@@ -276,7 +278,7 @@ func TestDispatchToolShortcutHelp(t *testing.T) {
 // status — here a shell exiting 3.
 func TestRunToolPassthroughExitCode(t *testing.T) {
 	var stdout, stderr bytes.Buffer
-	if code := runToolPassthrough("/bin/sh", []string{"-c", "exit 3"}, []string{}, nil, &stdout, &stderr); code != 3 {
+	if code := toolshortcut.RunVendor("/bin/sh", "sh", false, []string{"-c", "exit 3"}, func(tool string) string { return tool }, nil, &stdout, &stderr); code != 3 {
 		t.Errorf("passthrough exit = %d, want 3 (stderr = %s)", code, stderr.String())
 	}
 }

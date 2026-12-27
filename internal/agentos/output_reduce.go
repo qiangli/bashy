@@ -162,13 +162,10 @@ type shellOutputReducer struct {
 	// tells redact whether a known value shares a buffer with a mid-word shape.
 	values *secrets.Redactor
 	home   string
-	// agent: a model reads this shell's pipes. data: nobody may rewrite them
-	// (explicit raw, certification, or a bashy ancestor that owns the sink).
-	agent  bool
+	// data disables rewriting for raw, certification, or a bashy-owned sink.
 	data   bool
 	stage1 bool
 	budget int
-	stdin  *os.File
 	outDst io.Writer
 	errDst io.Writer
 
@@ -231,7 +228,6 @@ func newShellOutputReducer(out, errOut io.Writer, env []string) (*shellOutputRed
 	return &shellOutputReducer{
 		store: store, redactor: shellOutputRedactor(env), values: values,
 		home: home, stage1: outputReductionEnabled(env), budget: budget,
-		agent:  agent,
 		data:   outputRewriteOff(env) || owned,
 		outDst: out, errDst: errOut,
 	}, nil
@@ -349,54 +345,11 @@ func terminalSink(w io.Writer) bool {
 	return terminalFile(w) != nil
 }
 
-// modelVisible decides, from evidence, whether a model reads sink w. Stage 0
-// (HOME canonicalization, secret masking) is a display transform for a model;
-// applied to bytes a PROGRAM reads it is corruption: `bashy git ls-files -z`
-// read by a Python subprocess returned file names with `[redacted:…]` spliced
-// in, and the next os.utime failed (story a12e6629a03a). So:
-//
-//   - Stage 1 requested explicitly: the operator asked for capture. Visible.
-//   - BASHY_OUTPUT_REDUCE=raw, certification, or a bashy above this one that
-//     owns the stream (outputParentEnv: the parent, or an ancestor with no
-//     harness in between): the bytes are data. Never visible, whatever else
-//     is true.
-//   - A terminal is a human (or the bashy app's own xterm), and a foreground
-//     child must inherit the tty itself: wrapping it in shellCaptureWriter
-//     hands every external command an os.Pipe and any TUI starts without a
-//     terminal (story 05c51640). Not visible.
-//   - An in-process writer is a capture sink: an embedding harness (the MCP
-//     shell session) collects the output to show a model. Visible.
-//   - A socket shared with stdin is a duplex protocol (e.g. OpenSSH
-//     ProxyCommand). Its peer needs replies before EOF, even under an agent.
-//   - A pipe, file or other socket is read by a program — unless there is evidence
-//     an agent drives this shell (BASHY_AGENTIC or a harness marker), in
-//     which case the harness reads its tool output through exactly that pipe.
-//
-// A program started BY an agent's shell inherits the agent evidence; a bashy it
-// runs proves the agent's shell is its ancestor and writes exact bytes. Where
-// that proof is unavailable, BASHY_OUTPUT_REDUCE=raw says so explicitly.
+// File descriptors can be redirected or read by another program even when
+// the environment identifies an agent. Only an in-process capture writer is
+// eligible for display transforms.
 func (r *shellOutputReducer) modelVisible(w io.Writer) bool {
-	if r.stage1 {
-		return true
-	}
-	if r.data {
-		return false
-	}
-	f := sinkFile(w)
-	if f == nil {
-		return true
-	}
-	if term.IsTerminal(int(f.Fd())) {
-		return false
-	}
-	if r.agent && r.stdin != nil {
-		if dst, err := f.Stat(); err == nil && dst.Mode()&os.ModeSocket != 0 {
-			if src, err := r.stdin.Stat(); err == nil && os.SameFile(src, dst) {
-				return false
-			}
-		}
-	}
-	return r.agent
+	return !r.data && sinkFile(w) == nil
 }
 
 // wrapSinks composes the reducer's writers over the sinks a model reads and

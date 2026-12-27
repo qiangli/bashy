@@ -271,6 +271,33 @@ VM (or later with `bashy infra harden --droplet <id> --tag bashy-owner-<owner>`)
 
 If you already have the provider's SSH access to a VM, path 1 works there too.
 
+## Worker credentials
+
+Bashy withholds inherited credentials when it starts an agent. The selected
+provider's sign-in still works. The owner can explicitly pass a credential by
+setting `BASHY_ALLOW_AGENT_SECRETS=NAME[,NAME...]` for the launch. Bashy reports
+withheld, granted, and later-dropped variables by name. Delegate's subscription
+policy drops metered provider keys even when explicitly granted. The named
+grant option is available to the owner and is ignored on worker-to-child
+launches, including requests for names in `secrets.map`.
+
+The credential filter includes database connection strings and passwords,
+GitHub personal access tokens, Sentry DSNs, Anthropic custom headers, and Git
+configuration parameters. `SSH_AUTH_SOCK` stays in the environment because
+`git push` may need the SSH agent.
+
+Local mail and sprint commands can operate without a remote sign-in.
+Cross-host sends require a relay sign-in and fail before posting to the local
+board if they cannot reach the relay. Inbox reports when it could not read
+remote mail.
+
+Bashy masks recognized values in its transcript captures. Shell pipes,
+redirected files, sockets, and terminal streams preserve the bytes written by
+the command, even under an agent harness.
+
+A worker that runs as the owner's system user can read the owner's files.
+This protects against accidents and is no security wall.
+
 ## Validate the new machine
 
 Run after any path above (or after adding a cloud VM):
