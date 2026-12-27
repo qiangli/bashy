@@ -378,8 +378,10 @@ func TestOptionalExtOuterCPULowWhileIdle(t *testing.T) {
 		t.Fatalf("aws sleep failed: %v", err)
 	}
 	cpu := cmd.ProcessState.UserTime() + cmd.ProcessState.SystemTime()
-	if cpu > 200*time.Millisecond {
-		t.Fatalf("outer bashy CPU time = %v while stub slept 2s (want <= 200ms; possible busy-spin)", cpu)
+	// Starting bashy costs about 100 ms of CPU, twice that on a loaded host; a
+	// spin through the 2 s sleep costs about 2 s. The limit sits between them.
+	if cpu > time.Second {
+		t.Fatalf("outer bashy CPU time = %v while stub slept 2s (want <= 1s; possible busy-spin)", cpu)
 	}
 }
 
