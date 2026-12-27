@@ -28,7 +28,7 @@ func runSkillBashSharp(ctx context.Context, dir string, env []string, body strin
 		interp.Lang(syntax.LangBashPP),
 		interp.Dir(dir),
 		interp.Env(expand.ListEnviron(env...)),
-		interp.ExecHandlers(dag.CapExecHandler()),
+		interp.ExecHandlers(watchLimit(dag.CapExecHandler())),
 	}
 	if carrier := cli.JobCarrier(); carrier != nil {
 		opts = append(opts, interp.WithJobCarrier(carrier))
@@ -38,5 +38,7 @@ func runSkillBashSharp(ctx context.Context, dir string, env []string, body strin
 	if err != nil {
 		return 1, err
 	}
-	return dagExitCodeFromErr(runner.Run(ctx, prog))
+	ctx, stops := withLimitRoot(ctx)
+	code, err := dagExitCodeFromErr(runner.Run(ctx, prog))
+	return stops.scriptStatus(code), err
 }

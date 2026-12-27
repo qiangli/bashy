@@ -199,6 +199,32 @@ guarded call defines and something else calls later (the later call has its
 own cap). A cap judges what bashy itself runs; for a program it starts, use
 `@contain`.
 
+## A script stopped by its limit does not succeed
+
+A step refused by `@guard` or `@effects` leaves the rest of the script running,
+as any failed command does. The refusal is not lost, whatever follows it (a
+later command, a pipeline, a subshell, `|| true`, `exit 0`):
+
+- the limited function returns 126 when its body would have returned 0; a
+  failure of its own keeps its status. Under `@retry` that holds for a
+  refusal in any attempt. A step refused in a `RETURN` trap comes too late for
+  the function's status and shows in the script's;
+- a saved skill fails (`bashy skill run` exits 1, "contract not satisfied"), and so
+  does a `dag` task, whose body ends with 126;
+- the script exits 126 and the last line on stderr is `bashy: NOT COMPLETE: a
+  limit in this script refused N step(s); exit 126`. This replaces
+  any other status, so 126 always means that the result is not complete.
+
+After a refusal the script cannot replace itself by another program (`exec
+PROGRAM`), because that program's status would replace the script's. An `exec`
+in a subshell, a pipeline or a background job replaces only that part and runs.
+Only refusals by `@guard` and `@effects` count, not those of `@limit`,
+`@contain` or `@confirm`.
+
+A script in which nothing was refused keeps its status. A shell at a prompt
+keeps its own. A refusal by the gateway cap has its own report and is not
+counted here.
+
 ## The effect vocabulary (`@guard`, `@effects`, dag `Effects:`, `@confirm`)
 
 Eleven atoms, closed, defined in `yoke/pkg/atlas` — the grammar every cap is

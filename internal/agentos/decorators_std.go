@@ -265,12 +265,15 @@ func effectsDecorator(stderr io.Writer) nativeDecoratorFunc {
 		if outer, ok := advice.CapFrom(ctx); ok {
 			if over := outer.Exceeded(declared); len(over) > 0 {
 				c.Status = capDeniedStatus
+				noteLimitStop(ctx)
 				fmt.Fprintf(stderr, "%s: declared effects %s exceed the guard (%s not allowed by %s)\n",
 					c.Name, strings.Join(declared, ","), strings.Join(over, ","), outer)
 				return nil
 			}
 		}
-		c.Next(advice.WithVouch(advice.WithCap(ctx, cap), declared))
+		ctx, stops := withLimitStops(advice.WithVouch(advice.WithCap(ctx, cap), declared))
+		c.Next(ctx)
+		c.Status = stops.callStatus(c.Status)
 		return nil
 	}
 }

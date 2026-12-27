@@ -638,6 +638,8 @@ func Dispatch() {
 	err := h(context.Background(), os.Args[1:])
 	frontDoorObserving.Store(false)
 	status, _ := exitStatusOf(err)
+	// A verb reports its own result; only a script takes the status of a limit.
+	scriptLimitStops.n.Store(0)
 	cli.AgentOSShutdown()
 	os.Exit(status)
 }
@@ -2266,7 +2268,7 @@ func wireExec(opts []interp.RunnerOption, posix bool, env []string, stdin io.Rea
 	// outermost so it records the final outcome after every other middleware has
 	// run; the advisor is next (it reads the exit to advise); dry-run and the
 	// coreutils userland handler are innermost.
-	mws := observingExecMiddlewares(gwCap)
+	mws := append([]func(interp.ExecHandlerFunc) interp.ExecHandlerFunc{limitExecHandler()}, observingExecMiddlewares(gwCap)...)
 	if session != nil {
 		mws = append([]func(interp.ExecHandlerFunc) interp.ExecHandlerFunc{session.middleware}, mws...)
 	}

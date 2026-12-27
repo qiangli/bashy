@@ -115,6 +115,12 @@ func Serve(socket string) error {
 	}
 }
 
+// Scope opens what one request must not share with another and returns the
+// function that gives its final status. The host sets it.
+var Scope = func(ctx context.Context) (context.Context, func(int, io.Writer) int) {
+	return ctx, func(code int, _ io.Writer) int { return code }
+}
+
 // handle runs one request on the warm runner and writes the response back.
 func handle(conn net.Conn) {
 	defer conn.Close()
@@ -131,7 +137,8 @@ func handle(conn net.Conn) {
 		return
 	}
 	var out, errb bytes.Buffer
-	exit := cli.RunSessionCommand(context.Background(), cli.SessionIO{
+	ctx, finish := Scope(context.Background())
+	exit := cli.RunSessionCommand(ctx, cli.SessionIO{
 		Command: req.Command,
 		Dir:     req.Dir,
 		Env:     req.Env,
@@ -139,6 +146,7 @@ func handle(conn net.Conn) {
 		Stdout:  &out,
 		Stderr:  &errb,
 	})
+	exit = finish(exit, &errb)
 	_ = gob.NewEncoder(conn).Encode(Response{
 		Stdout: out.Bytes(),
 		Stderr: errb.Bytes(),

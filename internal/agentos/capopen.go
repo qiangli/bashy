@@ -74,6 +74,7 @@ func capOpenCheck(ctx context.Context, path string, flag int) error {
 	if over[0] == atlas.EffNet {
 		tried = "network connection refused"
 	}
+	noteLimitOver(ctx, advice.OpenEffects(path, flag))
 	return &interp.OpenDenied{Status: capDeniedStatus, Reason: fmt.Sprintf("%s: %s: this call is limited to %s; %s",
 		path, tried, cap, capFix("if you wrote the script and it should do this, add "+strings.Join(over, ",")+" to its @guard or @effects"))}
 }
@@ -90,6 +91,7 @@ func capNativeCheck(ctx context.Context, name string) error {
 	if len(cap.Exceeded(effects)) == 0 {
 		return nil
 	}
+	noteLimitOver(ctx, effects)
 	return &interp.OpenDenied{Status: capDeniedStatus, Reason: name + ": " + capUnknown(cap)}
 }
 
@@ -116,7 +118,9 @@ func capExecCheck(ctx context.Context, args []string) error {
 		if r.startsAnother(args[0]) || onlyReads(effects) && effectsFor(args[0]) != nil && !systemReads(args) {
 			effects = callVouch(ctx)
 		}
-		over = guard.Exceeded(effects)
+		if over = guard.Exceeded(effects); len(over) > 0 {
+			noteLimitOver(ctx, effects)
+		}
 	}
 	if _, present, _ := GatewayCapFromEnv(nil); present && len(over) == 0 {
 		over = cap.Exceeded(r.effects(args, 0, true))

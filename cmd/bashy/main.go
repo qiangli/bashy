@@ -128,7 +128,14 @@ func main() {
 	// processor was never flushed, so every span died in memory at exit. A test that
 	// mocks the emitter proves the emitter was called; it does not prove the data
 	// arrived.
-	cli.AgentOSShutdown = func() { _ = shutdown(context.Background()) }
+	cli.AgentOSShutdown = func() {
+		_ = shutdown(context.Background())
+		// The last word on the status: a script whose limit refused a step must
+		// not end in success because a later command did.
+		if code, stopped := agentos.ScriptLimitExit(os.Stderr); stopped {
+			os.Exit(code)
+		}
+	}
 
 	cli.Main()
 }

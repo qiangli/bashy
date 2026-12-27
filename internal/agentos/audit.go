@@ -218,6 +218,7 @@ func auditHandler(w *audit.Writer, actor audit.Actor, host string) func(interp.E
 						}
 					} else {
 						reportCapDenial(ctx, args[0], effects, over, cap)
+						noteLimitOver(ctx, effects)
 					}
 				}
 			}

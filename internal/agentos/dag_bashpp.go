@@ -68,7 +68,7 @@ func (dagBashPPInterp) Run(ctx context.Context, t *dag.Task, tio dag.TaskIO) dag
 		interp.Env(expand.ListEnviron(tio.Env...)),
 		// First appended = outermost: the target's declared-effects cap is
 		// judged before any bashy middleware sees the command.
-		interp.ExecHandlers(dag.CapExecHandler()),
+		interp.ExecHandlers(watchLimit(dag.CapExecHandler())),
 	}
 	if carrier := cli.JobCarrier(); carrier != nil {
 		opts = append(opts, interp.WithJobCarrier(carrier))
@@ -84,9 +84,11 @@ func (dagBashPPInterp) Run(ctx context.Context, t *dag.Task, tio dag.TaskIO) dag
 		return res
 	}
 
+	ctx, stops := withLimitRoot(ctx)
 	runErr := runner.Run(ctx, prog)
 	res.Duration = time.Since(start)
 	res.ExitCode, res.Err = dagExitCodeFromErr(runErr)
+	res.ExitCode = stops.scriptStatus(res.ExitCode)
 	if res.ExitCode == 0 {
 		res.Status = dag.StatusDone
 	} else {

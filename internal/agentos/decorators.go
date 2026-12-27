@@ -246,7 +246,9 @@ func guardDecorator(ctx context.Context, c *nativeDecoratorCall, args []interp.D
 	if err != nil {
 		return err
 	}
-	c.Next(advice.WithCap(ctx, cap))
+	ctx, stops := withLimitStops(advice.WithCap(ctx, cap))
+	c.Next(ctx)
+	c.Status = stops.callStatus(c.Status)
 	return nil
 }
 
@@ -265,6 +267,9 @@ func retryDecorator(ctx context.Context, c *nativeDecoratorCall, args []interp.D
 	if err != nil {
 		return err
 	}
+	// An attempt that a limit stopped is not made good by a later one.
+	ctx, stops := withLimitStops(ctx)
+	defer func() { c.Status = stops.callStatus(c.Status) }()
 	for attempt := 1; ; attempt++ {
 		c.Next(ctx)
 		if c.Status == 0 || attempt >= attempts || ctx.Err() != nil {

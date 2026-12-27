@@ -112,7 +112,9 @@ func TestDagBashPPBodyRunsContractFixture(t *testing.T) {
 
 	code, env := runDagBody(t, "bashpp", "", string(src))
 	task := env.Result.Tasks[0]
-	if code != 0 || task.Status != "done" || task.ExitCode != 0 {
+	// The fixture provokes a refusal on purpose, so the body as a whole is
+	// reported as stopped by its limit, though it went on to its last line.
+	if code != 1 || task.Status != "failed" || task.ExitCode != capDeniedStatus {
 		t.Fatalf("fixture body: exit %d task %s/%d\nstdout=%s\nstderr=%s", code, task.Status, task.ExitCode, task.Stdout, task.Stderr)
 	}
 	if strings.Contains(task.Stderr, "EDECO") {
