@@ -317,8 +317,9 @@ func gitCloneCmd() *cobra.Command {
 				Progress: progress,
 			})
 			if err != nil {
-				return err
+				return &gitExitError{code: 128, msg: "fatal: " + strings.TrimPrefix(err.Error(), "fatal: ")}
 			}
+			fmt.Fprint(cmd.ErrOrStderr(), result.Warnings)
 			fmt.Fprintln(cmd.OutOrStdout(), result.Message)
 			return nil
 		},
@@ -684,6 +685,7 @@ func gitPushCmd() *cobra.Command {
 		password string
 		sshKey   string
 		tags     bool
+		noVerify bool
 	)
 	cmd := &cobra.Command{
 		Use:   "push [remote] [branch]",
@@ -706,7 +708,7 @@ func gitPushCmd() *cobra.Command {
 				// git push --tags: every tag (refs/tags/*), plus the
 				// branch when one is named.
 				if branch != "" {
-					if _, err := outgit.Push(outgit.PushOptions{RepoPath: findGitHere().root, Remote: remoteName, Branch: branch, Force: force, Auth: outgit.AuthConfig{Username: username, Password: password, SSHKey: sshKey}}); err != nil {
+					if _, err := outgit.Push(outgit.PushOptions{NoVerify: noVerify, RepoPath: findGitHere().root, Remote: remoteName, Branch: branch, Force: force, Auth: outgit.AuthConfig{Username: username, Password: password, SSHKey: sshKey}}); err != nil {
 						return err
 					}
 				}
@@ -714,6 +716,9 @@ func gitPushCmd() *cobra.Command {
 					remoteName = "origin"
 				}
 				argv := []string{"push"}
+				if noVerify {
+					argv = append(argv, "--no-verify")
+				}
 				if force {
 					argv = append(argv, "--force")
 				}
@@ -727,6 +732,7 @@ func gitPushCmd() *cobra.Command {
 				return renderGitResult(cmd, res)
 			}
 			result, err := outgit.Push(outgit.PushOptions{
+				NoVerify: noVerify,
 				RepoPath: findGitHere().root,
 				Remote:   remoteName,
 				Branch:   branch,
@@ -740,6 +746,7 @@ func gitPushCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			fmt.Fprint(cmd.ErrOrStderr(), result.Warnings)
 			if !quiet {
 				fmt.Fprintln(cmd.OutOrStdout(), result.Message)
 			}
@@ -747,6 +754,7 @@ func gitPushCmd() *cobra.Command {
 		},
 	}
 	cmd.Flags().BoolVarP(&force, "force", "f", false, "Force push (replaces remote history)")
+	cmd.Flags().BoolVar(&noVerify, "no-verify", false, "Push although a pre-push hook exists, which bashy does not run")
 	cmd.Flags().BoolVar(&tags, "tags", false, "Push all tags (refs/tags/*), plus the named branch if any")
 	cmd.Flags().BoolVarP(&quiet, "quiet", "q", false, "Suppress the result line")
 	cmd.Flags().StringVar(&username, "username", "", "Username for HTTPS basic auth")
@@ -790,6 +798,7 @@ func gitPullCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			fmt.Fprint(cmd.ErrOrStderr(), result.Warnings)
 			if !quiet {
 				fmt.Fprintln(cmd.OutOrStdout(), result.Message)
 			}
@@ -857,6 +866,7 @@ func gitFetchCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			fmt.Fprint(cmd.ErrOrStderr(), result.Warnings)
 			if !quiet {
 				fmt.Fprintln(cmd.OutOrStdout(), result.Message)
 			}
