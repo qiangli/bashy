@@ -29,6 +29,10 @@
     - A-17 and A-18 refuse an undesignated agent and the delegate outside its scope; A-19 records the delegate's in-scope answer on the human's behalf.
     - A-20 lists the on-behalf decisions; A-21 refuses the delegate overriding; A-22 and A-28 let the human override and keep the replaced decision.
     - A-29 to A-31 revoke the delegation and refuse the former delegate.
+    - A-76 and A-77 refuse a delegation to a name that is not one agent's and leave nothing delegated.
+    - session gotest github.com/qiangli/yoke/pkg/ask TestDelegateNamesOneAgent => PASS TestDelegateNamesOneAgent
+    - session gotest github.com/qiangli/yoke/pkg/ask TestDelegationToTheUnnamedCoversNobody => PASS TestDelegationToTheUnnamedCoversNobody
+    - session gotest github.com/qiangli/yoke/pkg/ask TestUnnamedAgentRefusalNamesAWorkingFix => PASS TestUnnamedAgentRefusalNamesAWorkingFix
     - session gotest github.com/qiangli/yoke/pkg/ask TestNeedRevokeEscalatesAtOnce => PASS TestNeedRevokeEscalatesAtOnce
     - session gotest github.com/qiangli/yoke/pkg/ask TestNeedDeadlineEscalatesDelegated => PASS TestNeedDeadlineEscalatesDelegated
 - id: board-alert

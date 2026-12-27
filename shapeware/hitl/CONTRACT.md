@@ -22,7 +22,7 @@ Behavioural specification for the `hitl` surface: how an agent puts a typed "nee
 - **Envelope.** Every JSON document `approve` prints carries `"schema_version": "bashy-approve-v1"`. A request view always has `id`, `state`, `token`, `source`, `requester`, `created` and `expires`; a needs request adds `need`, `need_state` and, when offered, `options`; a decided one adds `decision`. Request views are open objects; only the keys an assertion names are judged. The two list envelopes (A-09, A-20) are closed objects: exactly `schema_version` and `approvals`, with the `approvals` array compared element by element, so the number of requests listed is judged.
 - **Request ids.** A request is named by its id (32 hexadecimal digits), by a unique prefix of it, or, for a needs request, by `key:K`, where `K` is the `--key` it was raised with. Answer lines print the first eight digits of the id.
 - **Answer line.** Deciding a needs request prints `VERDICT ID8`, then ` option OPTION` when an option was chosen, then ` (by AGENT on behalf of HUMAN)` for a delegate's answer, or ` (overrides VERDICT by WHO via VIA)` for an override (A-19, A-22, A-25). `wait` prints the same line (A-27). An approval raised with an argv prints its resume flag `--confirm=TOKEN:yes|no` instead (A-04, A-06).
-- **Errors.** A refusal or an invalid request prints one line on standard error and exits 1. The refusal texts are fixed: `ask: this approval has already been decided` (a second answer), `approve: only the human this request is for, or their delegate inside its scope, may answer it` (a caller who may not answer; an agent's refusal adds ` (AGENT is not HUMAN's delegate for this request)` and names the agent holding the person's assistant seat, the only agent that answers with `--on-instruction` when the person asked it in their words (`bashy team show` names it); a request with a deploy, security, credentials, money, delete or access risk tag stays the person's), `approve: only the human may designate or revoke a delegate` (an agent's refusal names `--on-instruction`; a delegation set that way lasts at most 24 hours and never widens a risk tag), and `approve: only the human may override a decision`.
+- **Errors.** A refusal or an invalid request prints one line on standard error and exits 1. The refusal texts are fixed: `ask: this approval has already been decided` (a second answer), `approve: only the human this request is for, or their delegate inside its scope, may answer it` (a caller who may not answer; an agent's refusal adds ` (AGENT is not HUMAN's delegate for this request)` and names the agent holding the person's assistant seat, the only agent that answers with `--on-instruction` when the person asked it in their words (`bashy team show` names it); a request with a deploy, security, credentials, money, delete or access risk tag stays the person's), `approve: only the human may designate or revoke a delegate` (an agent's refusal names `--on-instruction`; a delegation set that way lasts at most 24 hours and never widens a risk tag), and `approve: only the human may override a decision`. A delegation to a name that is not one agent's is refused with `approve: a delegation must name one agent: "unattributed" names nobody (bashy approve delegate --to NAME)` (A-76).
 - **Human-read text.** `list` and `show` without `--json` are for people; this contract judges `show` where its lines are fixed and `list` only through `--json`.
 
 ## Definitions (input)
@@ -30,7 +30,7 @@ Behavioural specification for the `hitl` surface: how an agent puts a typed "nee
 - A **needs request** is raised with `approve request --kind KIND --title TITLE` and no argv. `KIND` is exactly one of `decision`, `approval`, `action`, `info`, `triage`, `upgrade`, `install`, `build`; any other word is refused (A-11). It may carry options `--option ID[:LABEL]` (repeatable), `--recommend ID` (must be one of the options), refs `--ref REF` (repeatable), `--deadline` (an RFC 3339 time or a duration from now), `--urgency` (exactly one of `low`, `normal`, `urgent`; default `normal`), risk tags `--risk TAG` (repeatable), `--sprint N` and `--key K`. The input is the command line alone; A-07 raises a request with every field.
 - The **human** of a request is the principal of the process that raised it (here `tester`). The **requester** is the agent that raised it (`need.from`), when an agent did.
 - The **non-delegable set** is exactly {`deploy`, `security`, `credentials`, `money`, `delete`, `access`}. Tags are compared after trimming and lower-casing, and are stored that way. A tag is non-delegable when it is in this set and the delegation does not list it under `--allow-risk`; any other tag is delegable. Boundary pair: `Security` (stored `security`) keeps A-16 with the human, while a request with no risk tag in the delegation's kinds and sprint goes to the delegate (A-15).
-- A **delegation** is one record per human: `approve delegate --to NAME [--kind K]... [--sprint N]... [--allow-risk TAG]... [--ttl D]`. Empty kinds or sprints mean all. It is **active** until revoked or past its ttl.
+- A **delegation** is one record per human: `approve delegate --to NAME [--kind K]... [--sprint N]... [--allow-risk TAG]... [--ttl D]`. Empty kinds or sprints mean all. It is **active** until revoked or past its ttl. `NAME` names one agent: a name that stands for every session nobody can name (`unattributed`) is refused, and a record that carries it is no delegation (A-76 to A-79).
 - A request is **in scope** of a delegation when its kind is in the delegation's kinds, its sprint is in the delegation's sprints, and none of its risk tags is non-delegable.
 - **Routes and states.** At raise time a request in scope of the active delegation is routed `delegate` (state `delegated`); any other is routed `human` (state `open`). A delegated request whose deadline passed, or whose delegation was revoked, expired, given to another agent or narrowed so the request is out of scope, is `escalated`; an open one past its deadline is `overdue`. A decided request is `answered-by-delegate` or `answered-by-human`.
 
@@ -38,6 +38,7 @@ Behavioural specification for the `hitl` surface: how an agent puts a typed "nee
 
 - **One queue.** A needs request is an approval: same store, same ids, same first-decider-wins decision, same room timeline events. Raising again with the same key while the first is undecided returns the first (A-08, A-09).
 - **Who may answer.** The human may answer any of their requests. On the board the human is a signed-in owner: not the unauthenticated loopback default, not a paired device, not a cloud caller without a signed owner relationship. An agent may answer only as the active delegate, only a request routed to it and still in its scope (A-17, A-18, A-19, A-31). An agent answers on the person's own words (`--on-instruction`) only when it holds the person's assistant seat, and never a request it raised itself; a request with a non-delegable risk tag stays the person's to allow, while the seated assistant may record the person's deny (A-55 to A-61). Another person may not (A-23). From another host the person answers as the seat `person:NAME@HOST`; a person known by email answers only as that whole email, never by its first part, another domain or a seat whose proven account is someone else (A-69). The board answers as the signed-in host owner, never as the unauthenticated loopback default (A-36, A-37, A-38).
+- **A delegation names one agent.** The person designates an agent by a name of its own. A name that stands for every session nobody can name (`unattributed`) is refused and nothing is written (A-76, A-77). A record that carries it, from before this rule, covers nobody: no request is routed to it and nobody answers as its delegate (A-78, A-79). A session nobody can name is refused with the way it takes a name, never with a delegation to itself; an agent with a name is still told the delegation that would let it answer (A-80).
 - **On behalf.** A delegate's answer is recorded as made by the delegate on the human's behalf (`decision.by`, `decision.on_behalf_of`, `decision.via` `delegate`) and listed by `approve list --all --on-behalf` (A-19, A-20).
 - **Human only.** Only the human designates, revokes (A-13) or overrides (A-21). An override replaces the standing decision and keeps the one it replaced in `prior_decisions` (A-22, A-28). Revoking takes effect at once: what was delegated escalates to the human and the former delegate is refused (A-31, A-33).
 - **The human is alerted.** Every undecided request in state `open`, `overdue` or `escalated` is listed on the sprint board web UI as Needs you, with its options and recommendation (A-36) and, for its sprint, on `bashy sprint show` (A-39). A delegated request is not.
@@ -669,5 +670,45 @@ A real question still reaches the owner: a decision, an approval, an info an age
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/ask TestRealQuestionReachesOwner
 PASS TestRealQuestionReachesOwner
+```
+exit: 0
+
+### A-76
+A delegation names one agent: the person cannot designate a name that stands for every session nobody can name.
+```console
+$ session human approve delegate --to unattributed
+approve: a delegation must name one agent: "unattributed" names nobody (bashy approve delegate --to NAME)
+```
+exit: 1
+
+### A-77
+The refusal delegated nothing.
+```console
+$ session human approve delegate
+no delegate: every needs request comes to you
+```
+exit: 0
+
+### A-78
+The name is refused in every spelling, and an agent's own name is taken.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/ask TestDelegateNamesOneAgent
+PASS TestDelegateNamesOneAgent
+```
+exit: 0
+
+### A-79
+A record set to that name before this rule covers nobody: no request is routed to it, and it answers neither a needs request nor an approval with an argv.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/ask TestDelegationToTheUnnamedCoversNobody
+PASS TestDelegationToTheUnnamedCoversNobody
+```
+exit: 0
+
+### A-80
+A session nobody can name is refused with the way it takes a name, never with a delegation to itself; an agent with a name is still told the delegation that would let it answer.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/ask TestUnnamedAgentRefusalNamesAWorkingFix
+PASS TestUnnamedAgentRefusalNamesAWorkingFix
 ```
 exit: 0
