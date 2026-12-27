@@ -26,6 +26,17 @@ This host keeps notes, messages and work items between sessions, so an agent tha
 - `bashy todo list` lists work owed in this repo, or on this host outside a repo, and `bashy sprint --help` describes sprints, claiming, submitting and acceptance. This matters because recorded work outlives a session while an unrecorded intention does not.
 - `skills/bashy/recipes/session-routine.md` keeps the session routine as one citable page. A brief for a worker that benefits from structure can cite that file; this page states the underlying facts and their reasons instead.
 
+## Other agents work here too
+
+Assume you are not alone: several agents often share this host, a repository, a test machine or an account. These rules are standing, so a person does not have to repeat them.
+
+- Look first. `bashy claim list`, `bashy weave list` and `bashy inbox` show who holds what, what is running and what was said to you, because overlap found late costs someone their work.
+- Take what you share. `bashy claim NAME --intent "WHAT"` before a checkout, a pin bump, a test machine or a browser that others use, and `bashy claim release NAME` after. A held claim means ask the holder with `bashy mb send AGENT "TEXT"` or wait, never work around it.
+- Keep your changes yours. Use your own clone, commit named files only (never `git add -A`, never a stash in a shared checkout), and fetch, rebase and test again before each push.
+- Say it. Tell the others before a change they will feel and after you merge it, with `bashy mb post "TEXT"`. If you broke someone's work, tell them directly.
+
+`bashy skill show collaborate` has the steps, and what to do when two agents want the same thing. The kb page `work-in-a-repo-other-agents-are-using` has the longer version where the default pages are set up.
+
 ## Running commands, code and skills
 
 - To show a person something, write a script and call `bashy ui --surface=web -c 'SCRIPT'`. Never hand-write HTML. For repeat requests, use `bashy ui save NAME -c 'SCRIPT'` and reopen with `bashy ui NAME --surface=web`.

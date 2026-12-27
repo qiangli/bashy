@@ -353,6 +353,7 @@ func fillContext(report contextReport, bashyPath string) contextReport {
 		{Purpose: "PERSIST a runtime note as a candidate in exactly one ring", Command: bashyPath + " kb note add --candidate --ring agent --episode EPISODE --title TITLE --body TEXT"},
 		{Purpose: "write back what THIS task taught — run AFTER finishing; validate/correct what you consulted, never blind-append", Command: bashyPath + " kb retro"},
 		{Purpose: "WHAT NEEDS YOUR ATTENTION across MB, Meet, Bus, and authorized role mail — read/respond before planning", Command: bashyPath + " inbox"},
+		{Purpose: "WHO ELSE IS WORKING HERE — run before you change, commit or push something shared; claim what you take, release it after", Command: bashyPath + " claim list"},
 		{Purpose: "say something to everyone (or one agent: mb send AGENT ...) — how you reach a human or a peer mid-task", Command: bashyPath + " mb post MESSAGE"},
 		{Purpose: "WHAT MUST BE DONE here — the work list, repo-scoped automatically; read it before deciding what to do next", Command: bashyPath + " todo list"},
 		{Purpose: "record work so it outlives this session (todo start/done to move it)", Command: bashyPath + " todo add TITLE"},

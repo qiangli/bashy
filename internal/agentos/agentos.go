@@ -61,7 +61,6 @@ import (
 	"github.com/qiangli/yoke/external/registry"
 	_ "github.com/qiangli/yoke/pkg/accounts/builtin"
 	"github.com/qiangli/yoke/pkg/artifact"
-	"github.com/qiangli/yoke/pkg/prune/rods"
 	"github.com/qiangli/yoke/pkg/ask"
 	"github.com/qiangli/yoke/pkg/atlas"
 	"github.com/qiangli/yoke/pkg/autofix"
@@ -82,6 +81,7 @@ import (
 	"github.com/qiangli/yoke/pkg/policy/advice"
 	"github.com/qiangli/yoke/pkg/policy/coord"
 	"github.com/qiangli/yoke/pkg/principal"
+	"github.com/qiangli/yoke/pkg/prune/rods"
 	"github.com/qiangli/yoke/pkg/recommend"
 	"github.com/qiangli/yoke/pkg/role/meetroom"
 	"github.com/qiangli/yoke/pkg/room"
@@ -298,6 +298,8 @@ func PreambleFor(agentMode bool) string {
 	return b.String()
 }
 
+const agentManifest = `v1 shell=agentic first-hop="bashy inspect context --json" skills="bashy skill list" guide="bashy skill show bashy|bashy bashy" peers="other agents may share this host and repo: bashy claim list and bashy inbox before you change, commit or push; tell them with bashy mb; rules: bashy skill show collaborate" config="never hand-edit ~/.config/bashy or any BASHY_*_DIR; use bashy <tool|model|agent> schema|set --set path=value|show --field path, bashy skill add|set|rm|show --yaml"`
+
 // The shell→agent capability manifest (a structured INSIDE_EMACS; an
 // unoccupied niche per the 2026-07 survey): every child of any bashy
 // process — a shell session's commands, an agent CLI the user launches
@@ -308,8 +310,7 @@ func PreambleFor(agentMode bool) string {
 func init() {
 	meshagent.HostVersion = cli.BashyVersion
 	chat.HostVersion = cli.BashyVersion
-	os.Setenv("BASHY_AGENT_MANIFEST",
-		`v1 shell=agentic first-hop="bashy inspect context --json" skills="bashy skill list" guide="bashy skill show bashy|bashy bashy" config="never hand-edit ~/.config/bashy or any BASHY_*_DIR; use bashy <tool|model|agent> schema|set --set path=value|show --field path, bashy skill add|set|rm|show --yaml"`)
+	os.Setenv("BASHY_AGENT_MANIFEST", agentManifest)
 	// Chat, weave, meet and foreman all enter coreutils/chat without passing the
 	// communication CLI dispatcher. Wire the receive hook at process startup so
 	// every Bashy-owned session gets the same turn-boundary inbox view.

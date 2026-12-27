@@ -61,3 +61,25 @@ func TestTrimmedSkillKeepsFactsReachable(t *testing.T) {
 		}
 	}
 }
+
+// Every agent is told at the start that others share the host, so a person
+// never has to repeat the rule. The skill, the environment text and the
+// context report are the three things an agent reads first.
+func TestAgentsAreToldAboutOtherAgents(t *testing.T) {
+	// The skill is in the program. A kb page may not be set up yet.
+	const rules = "bashy skill show collaborate"
+	readRepoFile(t, "skills/bashy/commands/collaborate.md")
+	for name, text := range map[string]string{
+		"SKILL.md":             readRepoFile(t, "skills/bashy/SKILL.md"),
+		"BASHY_AGENT_MANIFEST": agentManifest,
+	} {
+		for _, want := range []string{"bashy claim list", "bashy inbox", "bashy mb", rules} {
+			if !strings.Contains(text, want) {
+				t.Errorf("%s lacks %q", name, want)
+			}
+		}
+	}
+	if !strings.Contains(readRepoFile(t, "internal/agentos/context.go"), `" claim list"`) {
+		t.Error("inspect context does not recommend claim list")
+	}
+}
