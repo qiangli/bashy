@@ -35,6 +35,8 @@ var (
 	scriptSource []byte
 )
 
+var pwdWord = regexp.MustCompile(`\$PWD\b|\$\{PWD\}`)
+
 type turn struct {
 	name string
 	wait time.Duration
@@ -65,7 +67,7 @@ func heldBody(body []byte) bool {
 func parseTurn(text, dir string) (*turn, error) {
 	name, rest, more := strings.Cut(text, ",")
 	t := &turn{name: strings.Trim(strings.TrimSpace(name), "`'\""), wait: claimWait}
-	t.name = strings.NewReplacer("${PWD}", dir, "$PWD", dir).Replace(t.name)
+	t.name = pwdWord.ReplaceAllLiteralString(t.name, dir)
 	if t.name == "path:." {
 		t.name = "path:" + dir
 	}
@@ -87,6 +89,15 @@ func parseTurn(text, dir string) (*turn, error) {
 	return t, nil
 }
 
+// shownScript is the name of the script for its reader: a saved body goes by
+// its own name and not by that of the file it was written to.
+func shownScript(file string) string {
+	if bodyName != "" {
+		return bodyName
+	}
+	return file
+}
+
 // takeTurn waits for the turn of the script and holds it until the shell ends.
 // It returns the status to end with where the script must not run.
 func takeTurn(file string, judged []byte, stderr io.Writer) int {
@@ -103,16 +114,17 @@ func takeTurn(file string, judged []byte, stderr io.Writer) int {
 		return 0
 	}
 	env, release, err := coord.HoldFor(context.Background(), coord.Request{
-		Ref: ref, Holder: coord.Self(), Intent: "script " + file, Story: strings.TrimSpace(os.Getenv("WEAVE_STORY")), Wait: t.wait,
+		Ref: ref, Holder: coord.Self(), Intent: "script " + shownScript(file), Story: strings.TrimSpace(os.Getenv("WEAVE_STORY")), Wait: t.wait,
 	})
 	if err != nil {
 		var conflict *coord.Conflict
 		if errors.As(err, &conflict) {
 			fmt.Fprint(stderr, conflict.Error())
 		} else {
-			fmt.Fprintf(stderr, "bashy: claim: %v\n", err)
+			fmt.Fprintf(stderr, "bashy: %s: One at a time: %v; NOT COMPLETE, nothing was run: exit 2. Report this; do not run its steps another way.\n", shownScript(file), err)
+			return 2
 		}
-		fmt.Fprintf(stderr, "bashy: %s: no claim on %s within %s; NOT COMPLETE, nothing was run: exit %d. Report this; do not run its steps another way.\n", file, t.name, t.wait, coord.ExitConflict)
+		fmt.Fprintf(stderr, "bashy: %s: no claim on %s within %s; NOT COMPLETE, nothing was run: exit %d. Report this; do not run its steps another way.\n", shownScript(file), t.name, t.wait, coord.ExitConflict)
 		return coord.ExitConflict
 	}
 	key, value, _ := strings.Cut(env, "=")
@@ -120,7 +132,7 @@ func takeTurn(file string, judged []byte, stderr io.Writer) int {
 	endTurn = release
 	dir, _ := os.Getwd()
 	if now, _ := readScript(pathconv.ToOS(dir, pathconv.JoinAbs(dir, file))); !bytes.Equal(now, judged) {
-		fmt.Fprintf(stderr, "bashy: %s: the script was changed while it waited for its turn; NOT COMPLETE, nothing was run: exit %d. Run it again.\n", file, coord.ExitConflict)
+		fmt.Fprintf(stderr, "bashy: %s: the script was changed while it waited for its turn; NOT COMPLETE, nothing was run: exit %d. Run it again.\n", shownScript(file), coord.ExitConflict)
 		return coord.ExitConflict
 	}
 	return 0

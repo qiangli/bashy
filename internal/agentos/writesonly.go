@@ -640,24 +640,24 @@ func startLimits() (file string, parsed bool) {
 					err = errors.New("the line stands there twice; a script has one turn")
 				}
 				if err != nil {
-					stop(2, "%s: One at a time: %v", file, err)
+					stop(2, "%s: One at a time: %v", shownScript(file), err)
 				}
 			}
 		}
 		if list, found := headerClaim(source, claimLine); found {
 			c, perr := parseClaim(list, dir)
 			if err = errors.Join(err, perr); err != nil {
-				stop(2, "%s: Writes only: %v", file, err)
+				stop(2, "%s: Writes only: %v", shownScript(file), err)
 			}
 			runClaims = append(runClaims, c)
 		}
 		if _, short := headerClaim(source, shortClaimLine); short && len(runClaims) == 0 && mode.Enabled && mode.Source != front.BashPPSourceBinaryDefault {
-			fmt.Fprintf(os.Stderr, "bashy: %s: \"# writes:\" sets no limit; \"# Writes only: FILES\" does\n", file)
+			fmt.Fprintf(os.Stderr, "bashy: %s: \"# writes:\" sets no limit; \"# Writes only: FILES\" does\n", shownScript(file))
 		}
 		if len(runClaims) > 0 || scriptTurn != nil || atLine.Match(source) {
-			f, msg := parseScript(file, source, mode)
+			f, msg := parseScript(shownScript(file), source, mode)
 			if msg == "" {
-				msg = unusedChecks(file, f)
+				msg = unusedChecks(shownScript(file), f)
 			}
 			if msg != "" {
 				stop(2, "%s", msg)

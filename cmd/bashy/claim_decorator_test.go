@@ -89,7 +89,7 @@ func TestClaimDecorator(t *testing.T) {
 	if code, errs := run("inside.bsh", inside); code != 4 || !exists("inside") {
 		t.Errorf("a claim inside the turn of its script: exit %d\n%s", code, errs)
 	}
-	for _, wrong := range []string{"", "path:", "$x", "a b", "x, 5m", "x, wait soon"} {
+	for _, wrong := range []string{"", "path:", "$x", "path:$PWDX", "story:12", "a b", "x, 5m", "x, wait soon"} {
 		if code, errs := run("wrong.bsh", "# One at a time: "+wrong+"\ntouch wrong\n"); code != 2 || exists("wrong") {
 			t.Errorf("One at a time: %s: exit %d\n%s", wrong, code, errs)
 		}

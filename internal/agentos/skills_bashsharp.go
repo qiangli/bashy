@@ -66,7 +66,7 @@ var bodyName string
 // the caller set.
 func runHeldBody(ctx context.Context, name, dir string, env []string, body string, stdin io.Reader, stdout, stderr io.Writer) (int, error) {
 	if _, limited := advice.CapFrom(ctx); limited || gatewayOrigin(ctx) || len(runClaims) > 0 {
-		fmt.Fprintln(stderr, "bashy: not run: this body says what it writes, and bashy cannot hold it to that and to the limit around it at once; save it as a script file")
+		fmt.Fprintln(stderr, "bashy: not run: this body says what it writes or that it takes turns, and bashy cannot hold it to that and to the limit around it at once; save it as a script file")
 		return capDeniedStatus, nil
 	}
 	tmp, err := os.MkdirTemp("", "bashy-body-")

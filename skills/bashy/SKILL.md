@@ -17,6 +17,24 @@ bashy is a conformant Bash 5.3 drop-in and an agentic shell. Its pure-Go userlan
 - Common options such as `--json`, `--fields`, `--null`, `--dry-run`, `--no-input` and `--explain`, and the `lens` and `adapt` triggers, are listed with examples in `skills/bashy/commands/common-options.md`, `skills/bashy/commands/lens.md` and `skills/bashy/commands/adapt.md`, and as runnable tasks in `skills/bashy/recipes/trigger-rows.sh`. They stay out of the frontmatter description because the full list is long and the files are reachable by name.
 - Through MCP, `shell_open`, `shell_exec` and `shell_close` run scripts in a bashy session. This matters when a built-in shell is disabled or commands should run in bashy. For shared-checkout and contention work, `bashy skill show collaborate` describes the procedure.
 
+## A script you hand to another agent
+
+Ordinary bash, saved as a `.bsh` file, with up to three additions that bashy enforces. What a message only asks for, the script then holds to by itself, whoever runs it.
+
+```bash
+# Writes only: report.txt, total.txt, .git
+# One at a time: path:$PWD
+@require(test "$(git branch --show-current)" = main)
+sort orders.csv > report.txt
+@require(test -s report.txt && ! grep -q TODO report.txt)
+```
+
+- `# Writes only: FILES` (or `nothing`): it changes no other file, nor does a script it starts. Name `.git` if it commits. Programs whose writes bashy cannot tell, such as python and perl, are refused.
+- `# One at a time: NAME`: the whole script waits its turn among all agents of this host that say the same.
+- `@require(COMMAND)` is a check at that place; if it fails, the script ends there (exit 3).
+
+Run it with `bashy FILE.bsh`. The closing line on the error output says which checks passed and that the limit held; `NOT COMPLETE` means report it and do not do the steps another way. `bashy --bashsharp --help` has the rest.
+
 ## Durable state on this host
 
 This host keeps notes, messages and work items between sessions, so an agent that reads them does not start from nothing and an agent that writes to them leaves what the next agent needs.

@@ -19,16 +19,16 @@ import (
 
 // A checked script that ends in silence leaves its reader to look at every
 // input and output again, which is the work its checks were written to save.
-// So a script file whose @ensure checks were made and passed ends with one line
-// that names them, and with them every @ensure of the file that was not made. It
+// So a script file whose checks were made and passed ends with one line
+// that names them, and with them every check of the file that was not made. It
 // goes by what ran, not by what the text says. The line says nothing of the exit
 // status, which this code does not know.
 
-// passedChecks collects the @ensure checks of this process.
+// passedChecks collects the @require and @ensure checks of this process.
 type passedChecks struct {
 	mu       sync.Mutex
 	names    []string
-	declared []declaredCheck // the @ensure lines of the script file
+	declared []declaredCheck // the check lines of the script file
 	made     map[string]bool // by checkKey: false if it was given up once
 	jobs     map[*checkedJob]bool
 	open     int // reached, and not decided yet
@@ -73,13 +73,13 @@ func checkText(d *syntax.BashPPDecorator) string {
 	return b.String()
 }
 
-// declare notes the @ensure lines of the script file before it runs.
+// declare notes the check lines of the script file before it runs.
 func (p *passedChecks) declare(file string, f *syntax.File) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	syntax.Walk(f, func(n syntax.Node) bool {
 		d, ok := n.(*syntax.BashPPDecorator)
-		if ok && d.Name.Value == "ensure" {
+		if ok && isCheck(d) {
 			p.declared = append(p.declared, declaredCheck{checkKey(file, d), fmt.Sprintf("%s, line %d", shownCheck(checkText(d)), d.Pos().Line())})
 		}
 		return true
