@@ -53,6 +53,15 @@ func TestWritesOnly(t *testing.T) {
 		now, _ := os.ReadFile(filepath.Join(dir, "records/r1/state"))
 		return code, e.String(), string(now), dir
 	}
+	t.Run("one refusal summary", func(t *testing.T) {
+		for _, child := range []string{"touch report.txt\n", "f=report.txt\ntouch \"$f\"\n"} {
+			// Name the child at runtime so the parent cannot reject it before launch.
+			code, errs, _, _ := run(t, "# Writes only: nothing\ns=child.sh\nbash \"$s\"\necho done >&2\n", child)
+			if code != 126 || !strings.Contains(errs, "done\n") || !strings.Contains(errs, "report.txt") || strings.Count(errs, "NOT COMPLETE") != 1 {
+				t.Errorf("exit %d, want one refusal and exit 126\n%s", code, errs)
+			}
+		}
+	})
 	const claim = "# Writes only: report.txt, out\n"
 	const bad = "echo paid > records/r1/state\n"
 	for _, script := range []string{

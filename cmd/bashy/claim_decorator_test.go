@@ -14,7 +14,11 @@ import (
 // @claim lets one script at a time do its work, in any process of the host, and
 // gives the claim back however the script ends.
 func TestClaimDecorator(t *testing.T) {
-	bin, dir := builtBashyBin(t), t.TempDir()
+	bin, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
 	start := func(name, script string, args ...string) (*exec.Cmd, *strings.Builder) {
 		file := filepath.Join(dir, name)
 		if err := os.WriteFile(file, []byte(script), 0o600); err != nil {
@@ -22,7 +26,7 @@ func TestClaimDecorator(t *testing.T) {
 		}
 		cmd, errs := exec.Command(bin, append([]string{file}, args...)...), &strings.Builder{}
 		cmd.Dir, cmd.Stderr = dir, errs
-		cmd.Env = append(os.Environ(), "BASHY_HINTS=off", "BASHY_COORD_DIR="+filepath.Join(dir, "claims"))
+		cmd.Env = append(fixtureEnv(), asBashyMainEnv+"=1", "BASHY_HINTS=off", "BASHY_COORD_DIR="+filepath.Join(dir, "claims"))
 		if err := cmd.Start(); err != nil {
 			t.Fatal(err)
 		}
@@ -98,5 +102,73 @@ func TestClaimDecorator(t *testing.T) {
 		if code, _ := run("wrong.bsh", wrong+"\ntouch no\n"); code == 0 || exists("no") {
 			t.Errorf("%s: exit %d", wrong, code)
 		}
+	}
+}
+
+// A second process must wait even when its spelling differs from the holder's.
+func TestPathClaimAliases(t *testing.T) {
+	bin, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir, err := os.MkdirTemp("/tmp", "bashy-path-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(dir)
+	real, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	link := dir + "/alias"
+	if err := os.MkdirAll(real+"/Folder/sub", 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(real+"/Folder/sub", link); err != nil {
+		t.Fatal(err)
+	}
+	command := func(args ...string) *exec.Cmd {
+		cmd := exec.Command(bin, args...)
+		cmd.Dir = real
+		cmd.Env = append(fixtureEnv(), asBashyMainEnv+"=1", "BASHY_HINTS=off", "BASHY_COORD_DIR="+real+"/claims")
+		return cmd
+	}
+	write := func(name, body string) {
+		if err := os.WriteFile(real+"/"+name, []byte(body), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("hold.bsh", "# One at a time: path:$PWD/Folder\ntouch held\nsleep 30\n")
+	holder := command("hold.bsh")
+	holder.Stderr = os.Stderr
+	if err := holder.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = holder.Process.Kill(); _ = holder.Wait() }()
+	for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		if _, err := os.Stat(real + "/held"); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("holder never started")
+		}
+	}
+	blocked := func(label string, args ...string) {
+		cmd := command(args...)
+		out, err := cmd.CombinedOutput()
+		if err == nil || cmd.ProcessState.ExitCode() != 9 {
+			t.Errorf("%s: want conflict, got %v %s", label, err, out)
+		}
+	}
+	if dir != real {
+		blocked("tmp", "claim", "path:"+dir+"/Folder", "--", "echo", "ran")
+	}
+	blocked("symlink", "claim", "path:"+link+"/future/file", "--", "echo", "ran")
+	write("turn.bsh", "# One at a time: path:"+link+"/../, wait 100ms\necho ran\n")
+	blocked("turn", "turn.bsh")
+	write("decor.bsh", "@claim(\"path:alias/../future\", wait: \"100ms\")\necho ran\n")
+	blocked("decorator", "decor.bsh")
+	if _, err := os.Stat(real + "/folder"); err == nil {
+		blocked("case", "claim", "path:"+real+"/folder", "--", "echo", "ran")
 	}
 }

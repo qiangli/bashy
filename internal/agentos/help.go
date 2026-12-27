@@ -38,8 +38,8 @@ Bashy AgentOS extensions:
 	BASHY_OUTPUT_REDUCE=on	enable output reduction (also true, 1, yes)
 	BASHY_OUTPUT_REDUCE=raw	never rewrite output: exact bytes for a program reading bashy
 
-Bash# (dhnt-lang): lines written directly above a function
-	@guard(effects: "read,write")	the function may do no more; the rest is refused, exit 126
+Bash# (dhnt-lang): lines written directly above a function or a command
+	@guard(effects: "read,write")	the decorated code may do no more; the rest is refused, exit 126
 	@ensure("CHECK")	CHECK, a command or function, must succeed after it, else exit 3
 	bashy --bashsharp FILE	run it; bashy help bashsharp shows an example
 
@@ -75,7 +75,7 @@ type helpTopic struct {
 var helpTopics = []helpTopic{
 	{"dryrun", []string{"dry-run", "--dryrun", "--dry-run"}, "preview commands and destructive file operations without effects", printDryRunHelp},
 	{"confirm", []string{"--confirm", "what-if", "--what-if", "whatif"}, "@confirm: effect-derived --what-if / --confirm on a Bash# function", printConfirmHelp},
-	{"bashsharp", []string{"bash#", "dhnt-lang", "--bashsharp"}, "limits and checks written above a function: @guard, @ensure", printBashSharpHelp},
+	{"bashsharp", []string{"bash#", "dhnt-lang", "--bashsharp"}, "limits and checks written above a function or a command: @guard, @ensure", printBashSharpHelp},
 	{"output", []string{"reduce", "reduction"}, "opt in to bounded, recoverable command output", printOutputReductionHelp},
 	{"commands", nil, "discover bashy command surfaces (bashy commands --json is the discovery entry)", printCommandsHelp},
 }

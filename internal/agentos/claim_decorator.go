@@ -81,6 +81,7 @@ func claimDecorator(stderr io.Writer) nativeDecoratorFunc {
 		}
 		ref := coord.ParseRef(name)
 		ref.Name = strings.TrimSpace(ref.Name)
+		ref = ref.Canonical()
 		around, _ := ctx.Value(heldClaimsKey{}).(*heldClaims)
 		for h := around; h != nil; h = h.next {
 			if h.ref == ref && h.enter() { // it is ours already

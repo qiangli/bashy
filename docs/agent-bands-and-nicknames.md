@@ -28,13 +28,16 @@ a record has to **still be true a year later**. This is how bashy does all three
 
 ## The band
 
-Every model carries a **band** — a capability peg from **L1** (basic) to **L4**
+Every model carries a **band** — a capability peg from **L1** (basic) to **L5**
 (frontier). An agent is a `tool:model` binding, so it **inherits** the band of the model
-it binds and carries none of its own.
+it binds and carries none of its own. A manager needs **L4 or higher**. At
+that level an agent can take a change of direction, respect the limits of
+the task and hand off unfinished work.
 
 | band | means | send it |
 |---|---|---|
-| **L4** | frontier | the hardest, most ambiguous work |
+| **L5** | frontier | the hardest, most ambiguous work |
+| **L4** | steerable | manage a sprint, review work, hand off |
 | **L3** | advanced / thinking | diagnosis, judgment, complex multi-file change |
 | **L2** | medium | scoped implementation, well-specified fixes |
 | **L1** | basic | mechanical, single-file, unambiguous |

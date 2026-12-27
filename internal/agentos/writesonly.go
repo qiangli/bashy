@@ -684,7 +684,11 @@ func startWritesOnly() {
 // startLimits returns the script, and whether it is only read and not run.
 func startLimits() (file string, source []byte, mode front.BashPPResolution, parsed bool) {
 	stop := func(code int, format string, a ...any) {
-		fmt.Fprintf(os.Stderr, "bashy: "+format+"; NOT COMPLETE, nothing was run. Report this; do not run its steps another way.\n", a...)
+		if code == capDeniedStatus && reportsToParent() {
+			fmt.Fprintf(os.Stderr, "bashy: "+format+"; nothing was run.\n", a...)
+		} else {
+			fmt.Fprintf(os.Stderr, "bashy: "+format+"; NOT COMPLETE, nothing was run. Report this; do not run its steps another way.\n", a...)
+		}
 		if code == capDeniedStatus {
 			countLimitStop(context.Background())
 			tellRefused()
@@ -873,11 +877,15 @@ func EndWritesOnly() {
 	}
 }
 
+func reportsToParent() bool {
+	return inheritedClaims > 0 && runClaims[0].Tell != ""
+}
+
 // tellRefused says to the run that started this one that a step was refused: the
 // exit status alone does not tell. The file is outside every claim, and one that
 // is there already is left alone.
 func tellRefused() {
-	if inheritedClaims > 0 && runClaims[0].Tell != "" {
+	if reportsToParent() {
 		if f, err := os.OpenFile(runClaims[0].Tell, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600); err == nil {
 			f.Close()
 		}
@@ -891,7 +899,7 @@ var tells atomic.Int64
 // runs under one claim so tell in one folder, where each finds what any run
 // below it was refused, also when a shell between them is gone.
 func tellBase() string {
-	if inheritedClaims > 0 && runClaims[0].Tell != "" {
+	if reportsToParent() {
 		return runClaims[0].Tell
 	}
 	if ownTemp == "" {

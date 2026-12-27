@@ -1,4 +1,4 @@
-# The band ladder — L1–L4 across every provider
+# The band ladder — L1–L5 across every provider
 
 *Built and live-verified 2026-07-13. Registry: `coreutils/pkg/fleet/baseline/`.*
 
@@ -9,7 +9,11 @@
 | **L1** | **QA / verify** | mechanical, objectively checkable — run the tests, report the result |
 | **L2** | **coding** | scoped implementation against a spec |
 | **L3** | **conductor** | orchestration, disciplined looping, tool use |
-| **L4** | **steward** | judgment, ambiguity, human partnership |
+| **L4** | **manager** | take direction mid-task, keep to scope, review work and hand off |
+| **L5** | **frontier** | judge the hardest cases across duties |
+
+A manager needs **at least L4**. An L3 agent may coordinate steps within a
+task. Managing a sprint also requires knowing when to stop and hand off.
 
 **A band is a FLOOR, not an identity.** An L4 model satisfies an L3 request — and
 that is exactly why the cap matters: it *can*, but doing so burns money and tokens
@@ -17,7 +21,7 @@ for nothing. So a role declares a **minimum band**, and the router takes the
 **cheapest agent at or above it**. Sending a steward to clear an intern's ticket is
 the over-spend the whole abstraction exists to make visible.
 
-## The ladder
+## July 2026 snapshot of the four bands then in use
 
 Every rung below was **live-probed** (`bashy agents verify --live`) — it launches
 and answers. **21 of 21 agents passed** — a dated snapshot (2026-07-14); the
@@ -77,7 +81,7 @@ showed which half was wrong.
 
 Confirmed by the operator's lived experience: **`opus4.8` and `gpt-5.5` serve both
 conductor AND steward** (hence L4), and **Kimi is a coder** (L2). Anthropic and
-OpenAI are the only providers with a *confirmed* L4.
+OpenAI are the only providers with a *confirmed* L4 in this snapshot.
 
 ## The calibration rule
 

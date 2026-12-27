@@ -169,7 +169,10 @@ func ScriptLimitExit(w io.Writer) (int, bool) {
 	if n == 0 {
 		return 0, false
 	}
-	reportLimitStops(w, n)
+	// The enclosing script reports the refusal even if child stderr was redirected.
+	if !reportsToParent() {
+		reportLimitStops(w, n)
+	}
 	tellRefused()
 	return capDeniedStatus, true
 }

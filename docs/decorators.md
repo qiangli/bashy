@@ -21,13 +21,26 @@ The one exception is policy: a decorator applied by an advice rule
 (`BASHY_ADVICE`) always resolves to the native, so a script cannot switch off
 what the operator imposed. See `dhnt/docs/bashpp-decorators-and-advice.md`.
 
-A script file whose `@ensure` checks passed ends with one line on the error
-output, `bashy: checks passed (NAMES); no limit refused a step`, so that
-whoever runs it for somebody else need not check by hand again. It also names
-each `@ensure` of the file that was not made, because its command did not run or
-failed: `checks NOT made (NAME, line N)`. After a failed check nothing is called
-passed. A refused step, `-c` and a prompt have no such line; `BASHY_RECEIPT=off`
-turns it off.
+## What the script reports at the end
+
+A script file can print two lines on stderr. For example, a script with
+`# Writes only: report.txt` and `@ensure("test -s report.txt")` can end with
+
+```text
+bashy: checks passed (test -s report.txt); no limit refused a step
+bashy: the limit held: this run could write only report.txt
+```
+
+The first line reports `@require` and `@ensure` checks. A check skipped
+because its command failed or never ran appears as `checks NOT made (test -s report.txt, line 2)`.
+After a failed check the line omits passes. If there are no passes or
+missed checks to report, bashy omits that line. The second line describes the
+allowed writes, even when the script wrote nothing. A child that only
+inherits the limit leaves that report to its parent. Neither line guarantees
+exit status zero.
+
+A refused step suppresses both lines. So do `-c`, standard input, a prompt
+and `BASHY_RECEIPT=off`. The refusal itself still appears.
 
 ## A limit for the whole script
 
@@ -90,7 +103,9 @@ opening comment:
 
 The script then runs as a whole, from its first line to its last check, while it
 holds the claim `path:$PWD`, the same one that `bashy claim path:$PWD -- COMMAND`
-and `@claim` take. Who comes later waits, 5 minutes or as the line says
+and `@claim` take. A folder and its contents overlap. Symlinks, trailing
+slashes, `..` and case variants on a case-insensitive disk lead to the same
+claim. Bashy resolves as much of a future path as already exists. Who comes later waits, 5 minutes or as the line says
 (`, wait 10m`), and ends with exit 9 and nothing done if its turn does not come.
 `$PWD` is the folder that the script starts in; nothing else in the name is
 expanded. A script that cannot be read or contradicts its own limit is refused
@@ -161,7 +176,7 @@ that it does.
 | `@memo` | `["1h"]` or `ttl: "1h"` | the same name + arguments within one process returns the cached `Results` and `Status` without running the body; a non-zero status is not cached; `ttl` expires an entry. Memo caches what the call **returns** — printed output is not replayed, so use it on typed (value-returning) functions | a process-wide map | the cached | never |
 | `@auth` | `via: "<cmd>"`, `as: "<principal>"` | runs `via` once per process (default `bashy tessaro status`, this host's pairing); exit 0 = authenticated and its first stdout line is the principal, exported to the body as `BASHY_PRINCIPAL`; `as:` names the principal required | `bashy login` / `bashy tessaro status` | 77 | yes |
 | `@effects` | `"net,write"` or `effects: "…"` | the author's side of the guard coin: declares what the function does. A `@guard` that does not allow the declaration denies the call at the boundary (126) before the body runs; inside, the declaration is the function's own cap **and** the classification for commands the atlas does not know — so a tool bashy has never heard of runs on the author's word instead of failing as `unknown` | atlas vocabulary; `@guard`; dag `Effects:` | 126 | never |
-| `@contain` | `net: "deny"` \| `net: "model"` [, `provider:`] — or `image: "NAME@sha256:…"` [, `workdir:`, `out:`, `env:`, `ro:`, `provider: "custom"`] | runs every EXTERNAL child the function starts with the network enforced off by the OS (Linux network namespace, macOS Seatbelt) — so a cap or declaration without `net` can admit an interpreter such as `python`/`pytest` whose atlas maximum includes `net`; in-process native tools are not children and keep their effects; filesystem isolation is not implied; an unsupported OS fails closed; `net: "model"` (macOS Seatbelt only, otherwise fails closed) is deny plus a CONNECT-only allowlist proxy to the model door and the registry's API-model endpoints, for an agent worker that must still call its model — it is NOT proof of no network, so it never discharges the `net` effect (only `"deny"` does) | `bashy contain --net deny\|model -- CMD` (the wrapper, same two modes); the harness preflight | 125 | never |
+| `@contain` | `net: "deny"` \| `net: "model"` [, `provider:`] or `image: "NAME@sha256:…"` [, `workdir:`, `out:`, `env:`, `ro:`, `provider:`] | The network form restricts external children. The image form runs the whole function in a pinned image. | `bashy contain --net deny\|model -- CMD` for the network form | 125 | never |
 | `@limit` | `memory: "4Gi"`, `pids: 256`, `disk: "2Gi"` (at least one) | runs every EXTERNAL child the function starts under `bashy limit`, like a pod's `resources.limits`: the child's whole process tree is capped at `memory` (summed RSS) and `pids` (process count), and `disk` is the free space the working volume must keep while it runs; a breach kills the tree (TERM, then KILL ~2 s later) with one JSON record; nested scopes only tighten; composes with `@contain` (the limit watches the contained tree) | `bashy limit --memory Q --pids N --disk Q -- CMD` | 137 | never |
 | `@confirm` | — | human-in-the-loop **allow** per operation — not a guard: the high-impact atoms (`destroy`, `cred`, `priv`, `spend`, unknown) take their answer from `--confirm=TOKEN:yes` / `--what-if`, or the call yields; `docs/effect-derived-confirmation.md` | atlas effects, `bashy ask` | 6 | no |
 
@@ -207,6 +222,18 @@ declaration that omits `net` keeps a possible `net` effect, because nothing
 enforces it. `sandbox` names the podman engine — `contain` is the
 containment word: network isolation was its first feature, not its last.
 
+For `net: "deny"`, the default `builtin` provider uses native isolation
+where available and otherwise runs children in bashy's offline image.
+Set `provider: "native"` to require a Linux network namespace or macOS
+Seatbelt, or `provider: "image"` to require bashy's image on any host.
+`provider: "custom"` uses the operator's `BASHY_CONTAIN_CUSTOM` wrapper.
+The network form leaves in-process tools alone and promises no filesystem
+isolation. Only `"deny"` discharges the `net` effect.
+
+`net: "model"` requires the native provider on macOS. It allows model calls
+through a proxy with an allowlist. An unavailable provider or unsupported
+combination fails with status 125.
+
 ### A third-party image as one contained call: `@contain(image: …)`
 
 Running somebody else's image is a privileged operation — a supply-chain
@@ -234,6 +261,8 @@ function check() { python -m pytest -q tests/ > /out/result.txt; }
 - **Nothing crosses unless named, and no network.** No host mounts but `ro:`
   (read-only `HOST:CTR` pairs) and `out:` (at `/out`); no variables but
   `env:` names. An inner `@contain(net: "deny")` is still enforced inside.
+- For a pinned image, `builtin` and `image` run the specified image.
+  `native` cannot run images.
 - **`provider: "custom"`** hands the prepared `podman run …` command line to
   the `BASHY_CONTAIN_CUSTOM` wrapper (its words, then the command line), for a
   setup this decorator does not provide — e.g. a benchmark's controlled path
@@ -338,7 +367,8 @@ later command, a pipeline, a subshell, `|| true`, `exit 0`):
 - a saved skill fails (`bashy skill run` exits 1, "contract not satisfied"), and so
   does a `dag` task, whose body ends with 126;
 - the script exits 126 and the last line on stderr is `bashy: NOT COMPLETE: a
-  limit in this script refused N step(s); exit 126`. This replaces
+  limit in this script refused N step(s); exit 126`. With a write limit it adds
+  `. Report this; do not run the refused steps without the limit`. This replaces
   any other status, so 126 always means that the result is not complete.
 
 After a refusal the script cannot replace itself by another program (`exec
