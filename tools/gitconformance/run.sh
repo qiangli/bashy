@@ -126,7 +126,7 @@ rc=\$?
 if test \$rc -ne 0; then
 	why=\$(grep -m1 -E "not served by|not applied by bashy|nothing ran|not supported by|needs host Git" "\$err") && {
 		printf '### bashy-git refused: %s\n' "\$why" >>"\$log"
-		changed=\$(find . -type f -newer "\$stamp" 2>/dev/null | head -1)
+		changed=\$(find . -type f ! -path './.bashy/*' -newer "\$stamp" 2>/dev/null | head -1)
 		test -z "\$changed" || printf '### bashy-git refused but changed: %s\n' "\$changed" >>"\$log"
 	}
 fi

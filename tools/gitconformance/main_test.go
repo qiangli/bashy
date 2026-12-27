@@ -179,7 +179,7 @@ func TestRunKeepsItsOwnFilesApart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"BASHY_HOME=", "XDG_CACHE_HOME=", "BASHY_OTEL_SPOOL=", "rm -f \"$f\"\n  cp \"$WORK/trap\" \"$f\""} {
+	for _, want := range []string{"BASHY_HOME=", "XDG_CACHE_HOME=", "BASHY_OTEL_SPOOL=", "! -path './.bashy/*'", "rm -f \"$f\"\n  cp \"$WORK/trap\" \"$f\""} {
 		if !strings.Contains(string(b), want) {
 			t.Errorf("run.sh no longer has %q", want)
 		}
