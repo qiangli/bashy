@@ -55,6 +55,15 @@ func (dagBashPPInterp) Run(ctx context.Context, t *dag.Task, tio dag.TaskIO) dag
 	start := time.Now()
 	res := dag.TaskResult{Name: t.Name}
 
+	if _, held := headerClaim([]byte(t.Body), shortClaimLine); held {
+		res.ExitCode, res.Err = runHeldBody(ctx, t.Name, tio.Dir, tio.Env, t.Body, tio.Stdin, tio.Stdout, tio.Stderr)
+		res.Status, res.Duration = dag.StatusFailed, time.Since(start)
+		if res.ExitCode == 0 {
+			res.Status = dag.StatusDone
+		}
+		return res
+	}
+
 	prog, err := syntax.NewParser(syntax.Variant(syntax.LangBashPP)).Parse(strings.NewReader(t.Body), t.Name)
 	if err != nil {
 		res.Status, res.ExitCode, res.Err = dag.StatusFailed, 2, err

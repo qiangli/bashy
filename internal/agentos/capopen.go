@@ -62,6 +62,9 @@ func capUnknown(cap advice.Cap) string {
 }
 
 func capOpenCheck(ctx context.Context, path string, flag int) error {
+	if err := writesOpenCheck(ctx, path, flag); err != nil {
+		return err
+	}
 	cap, ok := currentCap(ctx)
 	if !ok || autopilotFrom(ctx) != nil { // autopilot asks at its own open boundary
 		return nil
@@ -80,6 +83,9 @@ func capOpenCheck(ctx context.Context, path string, flag int) error {
 }
 
 func capNativeCheck(ctx context.Context, name string) error {
+	if len(runClaims) > 0 && !onlyReads(advice.NativeEffects(name)) {
+		return writesRefusal(ctx, name)
+	}
 	cap, ok := currentCap(ctx)
 	if !ok {
 		return nil
@@ -102,7 +108,10 @@ func capExecCheck(ctx context.Context, args []string) error {
 	_, contained := containScopeFrom(ctx)
 	_, limited := limitScopeFrom(ctx)
 	_, confirmed := confirmStateFrom(ctx)
-	if contained || limited || confirmed || autopilotFrom(ctx) != nil {
+	if contained || limited || confirmed || len(runClaims) > 0 || autopilotFrom(ctx) != nil {
+		if len(runClaims) > 0 {
+			countLimitStop(ctx)
+		}
 		return &interp.OpenDenied{Status: capDeniedStatus, Reason: args[0] +
 			": not started: it would run outside the limits of this call; run it without nohup or setsid"}
 	}

@@ -13,6 +13,7 @@ import (
 
 	"github.com/qiangli/bash/interp"
 	"github.com/qiangli/bashy/internal/agentos/session"
+	"github.com/qiangli/coreutils/pkg/weavecli"
 	"github.com/qiangli/yoke/pkg/policy/advice"
 	"golang.org/x/term"
 )
@@ -127,13 +128,7 @@ func noteLimitStop(ctx context.Context) {
 	if _, limited := advice.CapFrom(ctx); !limited || gatewayOrigin(ctx) {
 		return
 	}
-	s, _ := ctx.Value(limitStopsKey{}).(*limitStops)
-	if s == nil {
-		s = &scriptLimitStops
-	}
-	for ; s != nil; s = s.parent {
-		s.n.Add(1)
-	}
+	countLimitStop(ctx)
 }
 
 // watchLimit wraps dag's handler, which refuses commands on its own and by
@@ -164,16 +159,28 @@ func watchLimit(limit func(interp.ExecHandlerFunc) interp.ExecHandlerFunc) func(
 // on w. A person at a prompt keeps the shell's own status.
 func ScriptLimitExit(w io.Writer) (int, bool) {
 	n := scriptLimitStops.n.Load()
-	if n == 0 || atPrompt() {
+	if atPrompt() {
+		return 0, false
+	}
+	if n == 0 && scriptChecks.undecided() {
+		fmt.Fprintf(w, "\nbashy: NOT COMPLETE: a background job with a check still runs, so the check may not have been made; wait for the job in the script; exit %d\n", weavecli.ExitPrecondFail)
+		return weavecli.ExitPrecondFail, true
+	}
+	if n == 0 {
 		return 0, false
 	}
 	reportLimitStops(w, n)
+	tellRefused()
 	return capDeniedStatus, true
 }
 
 // reportLimitStops begins a new line, since the script may have left one open.
 func reportLimitStops(w io.Writer, n int64) {
-	fmt.Fprintf(w, "\nbashy: NOT COMPLETE: a limit in this script refused %d step(s); exit %d\n", n, capDeniedStatus)
+	then := ""
+	if len(runClaims) > 0 {
+		then = ". Report this; do not run the refused steps without the limit"
+	}
+	fmt.Fprintf(w, "\nbashy: NOT COMPLETE: a limit in this script refused %d step(s); exit %d%s\n", n, capDeniedStatus, then)
 }
 
 // A warm session runs many scripts in one process, each with its own count.

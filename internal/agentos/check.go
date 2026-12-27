@@ -308,7 +308,7 @@ func (a *checkAnalyzer) analyzePath(path, role, from string, depth int) {
 		a.addDiag(checkDiagnostic{Code: "BASHY0600", Level: "warning", File: resolved, Message: err.Error()})
 		return
 	}
-	parser := syntax.NewParser(a.parserOptions()...)
+	parser := syntax.NewParser(a.parserOptions(resolved)...)
 	file, err := parser.Parse(strings.NewReader(string(data)), resolved)
 	if err != nil {
 		a.addDiag(checkDiagnostic{Code: "BASHY0001", Level: "error", File: resolved, Message: err.Error()})
@@ -358,11 +358,11 @@ func (a *checkAnalyzer) collectGoCommands(path string, file *syntax.File) {
 	})
 }
 
-func (a *checkAnalyzer) parserOptions() []syntax.ParserOption {
+func (a *checkAnalyzer) parserOptions(path string) []syntax.ParserOption {
 	if a.opts.mode == "posix" {
 		return []syntax.ParserOption{syntax.Variant(syntax.LangPOSIX)}
 	}
-	if a.opts.bashpp {
+	if a.opts.bashpp || strings.HasSuffix(path, ".bsh") {
 		return []syntax.ParserOption{syntax.Variant(syntax.LangBashPP)}
 	}
 	return []syntax.ParserOption{syntax.Variant(syntax.LangBash)}

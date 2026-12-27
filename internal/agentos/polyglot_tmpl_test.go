@@ -61,7 +61,7 @@ func TestTmplFenceGuard(t *testing.T) {
 	polyglot.ToolResolver = islandToolResolver
 	defer func() { polyglot.ToolResolver = saved }()
 	env := map[string]string{"BASHY_AUDIT": "0", tmplTestChildEnv: "1"}
-	_, out, diag := runDecorated(t, t.Context(), syntax.LangBashPP, script("write"), env)
+	_, out, diag := runDecorated(t, t.Context(), syntax.LangBashPP, script("net"), env)
 	if !strings.Contains(out.String()+diag.String(), "exceed the guard") || strings.Contains(out.String(), "hi") {
 		t.Fatalf("a cap without read must deny: out=%q diag=%q", out, diag)
 	}

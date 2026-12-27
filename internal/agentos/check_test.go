@@ -404,3 +404,14 @@ func invHas(items []checkInvItem, name, path string) bool {
 	}
 	return false
 }
+
+func TestCheckReadsBashSharpFiles(t *testing.T) {
+	script := filepath.Join(t.TempDir(), "a.bsh")
+	if err := os.WriteFile(script, []byte("@ensure(\"test -s out\")\necho a >out\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var out, errs bytes.Buffer
+	if rc := dispatchCheckTo([]string{script}, &out, &errs); rc != 0 {
+		t.Fatalf("rc=%d: %s%s", rc, out.String(), errs.String())
+	}
+}

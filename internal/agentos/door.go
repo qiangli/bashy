@@ -80,6 +80,7 @@ func runOllamaDoor(args []string) int {
 // in any language — sees the exported part only; gate executors start empty
 // because the attest allowlist drops the variable.
 func ShellStartup() {
+	startWritesOnly()
 	shellModelSession = broker.ShellSessionFromEnv()
 }
 

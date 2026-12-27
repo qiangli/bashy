@@ -2081,6 +2081,9 @@ func fleetNoun(n string) string {
 // cygpath/wslpath on PATH outranks bashy's own, which is what `type` already
 // reported for them.
 func WireExec(opts []interp.RunnerOption, posix bool, env []string, stdin io.Reader, stdout, stderr io.Writer) []interp.RunnerOption {
+	if bodyName != "" {
+		opts = append(opts, interp.WithArgv0(bodyName))
+	}
 	return wireExec(opts, posix, env, stdin, stdout, stderr, dryRunRequested())
 }
 
@@ -2110,7 +2113,7 @@ func observingExecMiddlewares(gwCap ...*GatewayCap) []func(interp.ExecHandlerFun
 	if execHistEnabled() {
 		mws = append(mws, execHistHandler(newRecorder()))
 	}
-	mws = append(mws, indexVisitMiddleware, claimGuardMiddleware)
+	mws = append(mws, indexVisitMiddleware, claimGuardMiddleware, writesOnlyHandler())
 	return mws
 }
 
@@ -2217,7 +2220,10 @@ func wireExec(opts []interp.RunnerOption, posix bool, env []string, stdin io.Rea
 		// shared, the agentic chrome above is not. registeredHandler itself
 		// stands down under VSC_PROFILE=cert.
 		handlers := []func(interp.ExecHandlerFunc) interp.ExecHandlerFunc{outputMW, hostConvertersHandler(), coreutilsshell.Handler(), registeredHandler()}
-		if gwCap != nil {
+		if len(runClaims) > 0 {
+			handlers = append([]func(interp.ExecHandlerFunc) interp.ExecHandlerFunc{writesOnlyHandler()}, handlers...)
+		}
+		if gwCap != nil || len(runClaims) > 0 {
 			// A gateway cap holds here as well: `sh` in a capped shell is
 			// `bashy --posix`. Without a cap this mode stays as it is.
 			opts = append(opts, interp.OpenCheck(capOpenCheck), interp.NativeCheck(capNativeCheck), interp.ExecCheck(capExecCheck))
@@ -2240,6 +2246,9 @@ func wireExec(opts []interp.RunnerOption, posix bool, env []string, stdin io.Rea
 	sink := newAttestSink(env, stderr)
 	opts = append(opts,
 		interp.Decorators(nativeDecorators(stderr, sink)),
+		interp.CodeDecorators("require", "ensure"),
+		interp.OnBackground(scriptChecks.background),
+		interp.ExecKeepsShell(func() bool { return len(runClaims) > 0 }),
 		interp.OpenCheck(capOpenCheck),
 		interp.NativeCheck(capNativeCheck),
 		interp.CarryContext(advice.CarryCap),

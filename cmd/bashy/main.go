@@ -73,6 +73,9 @@ func init() {
 }
 
 func main() {
+	if !utilityInvocation(os.Args[0]) {
+		os.Args = agentos.StartArgs(os.Args)
+	}
 	adoptingOwnedFrame := len(os.Args) == 2 && os.Args[1] == ownedexec.Sentinel
 	if err := ownedexec.Adopt(); err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -130,6 +133,7 @@ func main() {
 	// arrived.
 	cli.AgentOSShutdown = func() {
 		_ = shutdown(context.Background())
+		agentos.EndWritesOnly()
 		// The last word on the status: a script whose limit refused a step must
 		// not end in success because a later command did.
 		if code, stopped := agentos.ScriptLimitExit(os.Stderr); stopped {

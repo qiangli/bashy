@@ -62,13 +62,19 @@ func contractDecorators(stderr io.Writer) map[string]nativeDecoratorFunc {
 
 func requireDecorator(stderr io.Writer) nativeDecoratorFunc {
 	return func(ctx context.Context, c *nativeDecoratorCall, args []interp.DecoratorArg) error {
+		c.Stop = true
 		checks, err := contractChecks("require", c, args)
 		if err != nil {
+			scriptChecks.fail()
 			return err
 		}
 		verify.RecordCall(c.Name)
-		if failed := runContractChecks(ctx, c, "require", checks, false); failed != "" {
+		decided := scriptChecks.begin(ctx, c.File, c.Decorator)
+		failed := runContractChecks(ctx, c, "require", checks, false)
+		decided(true)
+		if failed != "" {
 			contractFail(stderr, c, "precondition", failed)
+			scriptChecks.fail()
 			return nil
 		}
 		c.Next(ctx)
@@ -78,17 +84,22 @@ func requireDecorator(stderr io.Writer) nativeDecoratorFunc {
 
 func ensureDecorator(stderr io.Writer) nativeDecoratorFunc {
 	return func(ctx context.Context, c *nativeDecoratorCall, args []interp.DecoratorArg) error {
+		c.Stop = true
 		checks, err := contractChecks("ensure", c, args)
 		if err != nil {
+			scriptChecks.fail()
 			return err
 		}
 		verify.RecordCall(c.Name)
+		made, decided := false, scriptChecks.begin(ctx, c.File, c.Decorator)
+		defer func() { decided(made) }()
 		c.Next(ctx)
 		if c.Status != 0 {
 			// The body did not complete (a failure, or a yield): its status
 			// is the verdict, and there is no result to judge.
 			return nil
 		}
+		made = true
 		if failed := runContractChecks(ctx, c, "ensure", checks, true); failed != "" {
 			contractFail(stderr, c, "postcondition", failed)
 			scriptChecks.fail()

@@ -42,11 +42,13 @@ import (
 
 	"github.com/qiangli/bash/interp"
 	"github.com/qiangli/bash/lower/shellrt"
+	"github.com/qiangli/bash/syntax"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/trace"
 
+	"github.com/qiangli/yoke/pkg/atlas"
 	"github.com/qiangli/yoke/pkg/autoretry"
 	"github.com/qiangli/yoke/pkg/policy/advice"
 	"github.com/qiangli/yoke/pkg/policy/audit"
@@ -115,6 +117,9 @@ type nativeDecoratorCall struct {
 	Args, Results               []any
 	Status                      int
 	Agentic                     bool
+	Stop                        bool                    // interp.Call.Stop
+	Decorator                   *syntax.BashPPDecorator // nil in a compiled host and from advice
+	File                        string                  // interp.Call.File
 	Next                        func(context.Context)
 	// Run evaluates shell source in the call's frame (Call.Run on either
 	// engine): the current Args as $1..$n, vars bound, status returned.
@@ -127,7 +132,7 @@ type nativeDecoratorFunc func(context.Context, *nativeDecoratorCall, []interp.De
 
 func adaptInterpreterDecorator(fn nativeDecoratorFunc) interp.DecoratorFunc {
 	return func(ctx context.Context, c *interp.Call, args []interp.DecoratorArg) error {
-		call := &nativeDecoratorCall{Name: c.Name, Site: c.Site, Caller: c.Caller, Advised: c.Advised, Args: c.Args, Results: c.Results, Status: c.Status, Agentic: c.Agentic, key: c}
+		call := &nativeDecoratorCall{Name: c.Name, Site: c.Site, Caller: c.Caller, Advised: c.Advised, Args: c.Args, Results: c.Results, Status: c.Status, Agentic: c.Agentic, Decorator: c.Decorator, File: c.File, key: c}
 		flush := func() { c.Args, c.Results, c.Status = call.Args, call.Results, call.Status }
 		call.Next = func(next context.Context) {
 			flush()
@@ -138,7 +143,7 @@ func adaptInterpreterDecorator(fn nativeDecoratorFunc) interp.DecoratorFunc {
 			flush()
 			return c.Run(ctx, src, vars)
 		}
-		defer flush()
+		defer func() { flush(); c.Stop = c.Stop || call.Stop }()
 		return fn(ctx, call, args)
 	}
 }
@@ -245,6 +250,12 @@ func guardDecorator(ctx context.Context, c *nativeDecoratorCall, args []interp.D
 	cap, err := advice.ParseCap(args[0].Value)
 	if err != nil {
 		return err
+	}
+	if len(cap.Exceeded([]string{atlas.EffWrite})) == 0 {
+		// Who may change a file may read it: the limit speaks of what is done.
+		if cap, err = advice.ParseCap(args[0].Value + "," + atlas.EffRead); err != nil {
+			return err
+		}
 	}
 	ctx, stops := withLimitStops(advice.WithCap(ctx, cap))
 	c.Next(ctx)

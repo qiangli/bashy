@@ -21,11 +21,61 @@ The one exception is policy: a decorator applied by an advice rule
 (`BASHY_ADVICE`) always resolves to the native, so a script cannot switch off
 what the operator imposed. See `dhnt/docs/bashpp-decorators-and-advice.md`.
 
-A script file whose `@ensure` checks all passed ends with one line on the error
-output, `bashy: all checks passed (NAMES); no limit refused a step`, so that
-whoever runs it for somebody else need not check by hand again. A failed check,
-a refused step, `-c` and a prompt have no such line; `BASHY_RECEIPT=off` turns
-it off.
+A script file whose `@ensure` checks passed ends with one line on the error
+output, `bashy: checks passed (NAMES); no limit refused a step`, so that
+whoever runs it for somebody else need not check by hand again. It also names
+each `@ensure` of the file that was not made, because its command did not run or
+failed: `checks NOT made (NAME, line N)`. After a failed check nothing is called
+passed. A refused step, `-c` and a prompt have no such line; `BASHY_RECEIPT=off`
+turns it off.
+
+## A limit for the whole script
+
+A script, Bash# or plain bash, can say in its opening comment what it writes,
+and its reader can say so for it:
+
+```bash
+# Writes only: report.txt, out
+```
+
+```bash
+bashy --writes-only nothing msg/report.sh
+```
+
+The names are plain files and folders relative to the folder the script starts
+in; a folder covers what is in it; `nothing` covers no file. With both, both
+hold. In Bash# (a `.bsh` file or `--bashsharp`) `# writes: report.txt` says the
+same. A script read from a pipe has no opening comment that counts; the option
+holds it too, but its lines are read only as they run. Then, under bashy:
+
+- A script file is read as a whole before its first line runs. A syntax error (exit 2),
+  or a write that plainly contradicts the claim (exit 126, naming file, line and
+  path), stops it with nothing done. The scripts
+  it names are read too, in the order in which they run and up to the first `cd`
+  (or a loop or a call with one): after it the text does not tell which file a
+  name means.
+- While it runs, every file it opens for writing and every command that changes
+  files is held to the claim, through links and `..`, in functions, traps and
+  background jobs. Shell scripts it starts (`bash FILE`, `./FILE`, `sh -c`) run
+  under the same claim.
+- A command whose writes cannot be told from its arguments is refused: another
+  program (`python`, `make`), `find -delete`, `awk` that prints to a file.
+- A script that commits names `.git` too: `# Writes only: report.txt, .git`. Bashy's
+  own git is then held to it: `add` and `commit` write `.git`; `restore`,
+  `checkout -- FILE`, `rm`, `mv` and `worktree add` also what they name; `switch`,
+  `merge`, `stash` and `reset --hard` may change any file, so they need a claim
+  on the whole folder. Another git program is refused.
+- The same line at the top of a saved skill's or a dag target's `bsh` body holds
+  that body when it runs. Inside another limit such a body does not start.
+- `mktemp` gives files in a folder of this run, which is removed at its end (not
+  when a signal kills the shell: then the system clears it, as for any program).
+- After a refused step the script goes on, as after any failed command, and ends
+  with exit 126 and `NOT COMPLETE`, whatever its last command returned. A script that
+  kept to its claim ends with a line that says so on the error output.
+
+A script without the line, or run by another shell, is not limited. This keeps a
+careless or mistaken script to its word; it is not a sandbox against a program
+that changes links while the script runs.
 
 ## Applying one
 
@@ -41,13 +91,39 @@ function deploy() { ... }
 Outermost first: `auth` wraps `timeout` wraps `retry` wraps `require` wraps
 the body. Arguments are the decorator's own, keyword (`n: 3`) or positional.
 
+A stack may also stand above a command, and then holds for that command alone:
+
+```bash
+@ensure("test -s report.txt")
+sort orders.csv | uniq > report.txt
+echo done
+```
+
+The decorator stands on a line of its own or ends with `;`. The command runs
+where it stands, as it would without it. Under `@require` or `@ensure` a command that fails, or
+whose check fails, ends the script there with that status, unless the script
+tests it (`if`, `||`, `!`). Checks that are the last lines of a file are made there. A bare `@name()`
+above a compound command (`if`, `{`) is Bash's own form for a function `@name`.
+
+The checks of `@require` and `@ensure` are code: they reach the decorator as
+written, in double quotes as in single ones, and `$x` in them has its value at
+the time of the check. (Before this, a check in double quotes was expanded
+before the body ran.) An `@ensure` on a function that no line of the script
+names is an error (exit 2) before anything runs, since its check would never be
+made; one on a function that is named and then not reached shows in the closing
+line. A script that ends while a background job still runs whose text shows a
+check, itself or in a function that it calls, is NOT COMPLETE (exit 3): `wait`
+for the job. A check in a loop or a function of such a job counts as outstanding
+until the job ends. Of any other job that still runs the closing line only says
+that it does.
+
 ## The supported set
 
 | decorator | arguments | what it does | connects to | exit | advisable |
 |---|---|---|---|---|---|
 | `@require` | `'<check>', …` | precondition: every check (a shell command run in the call's frame) must exit 0, or the body does not run | dag `Require:` | 3 | no |
 | `@ensure` | `'<check>', …` | postcondition: judged after the body with `$STATUS` and `$RESULT`; a failing check invalidates the result | dag `Ensure:` | 3 | no |
-| `@guard` | `"read,net"` or `effects: "…"` | the effect cap for everything the call dispatches: a command whose atlas effects exceed it is denied before it runs (126 in a dag body, non-zero in the shell); nested guards only narrow | atlas effect atoms; dag `Effects:` (advisory there) | 126 | yes |
+| `@guard` | `"read,net"` or `effects: "…"` | the effect cap for everything the call dispatches: a command whose atlas effects exceed it is denied before it runs (126 in a dag body, non-zero in the shell); nested guards only narrow; `write` includes `read` | atlas effect atoms; dag `Effects:` (advisory there) | 126 | yes |
 | `@trace` | — | one OTel span `call <name>` around the call; argument count only, never values | `bashy otel` spool | — | yes |
 | `@timed` | — | measures the call: one `@timed: <fn>: status=N duration=D` line on stderr; engine-supplied (`sh`), usable like any other | the `sh` engine | — | no |
 | `@retry` | `n: 3, backoff: "1s"` | re-runs the chain until it succeeds or `n` attempts are spent (default schedule: autoretry's) | `pkg/autoretry` | the last attempt's | never |
