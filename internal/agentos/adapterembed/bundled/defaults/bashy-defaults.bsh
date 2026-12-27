@@ -285,6 +285,27 @@ registry_path() {
     printf '%s\n' "$path"
 }
 
+# Where this source keeps a default: bundled/ once it moved there from
+# examples/, else the listed path. Uses $src of the caller.
+default_path() {
+    case "$1" in
+        examples/*)
+            if [ -f "$src/bundled/${1#examples/}" ]; then
+                printf '%s\n' "$src/bundled/${1#examples/}"
+                return
+            fi ;;
+    esac
+    printf '%s\n' "$src/$1"
+}
+
+# Where the same default was before it moved to bundled/.
+old_default_path() {
+    case "$1" in
+        bundled/*) printf '%s\n' "$src/examples/${1#bundled/}" ;;
+        *) printf '%s\n' "$src/$1" ;;
+    esac
+}
+
 # The exec path a registered command runs, or nothing when unregistered.
 registered_path() {
     out=$("$(bashy_bin)" commands show "$1" --json 2>/dev/null) || return 0
@@ -329,13 +350,7 @@ cmd_apply() {
     # process hangs once the list outgrows the 4 KiB pipe buffer.
     while IFS='|' read -r name rel effects role provides route requires accepts synopsis; do
         [ -n "$name" ] || continue
-        path="$src/$rel"
-        case "$rel" in
-            examples/*)
-                bundled_rel="bundled/${rel#examples/}"
-                [ -f "$src/$bundled_rel" ] && path="$src/$bundled_rel"
-                ;;
-        esac
+        path=$(default_path "$rel")
         if [ ! -f "$path" ]; then
             if [ "$source_from" = "from the source pin" ]; then
                 echo "$PROG: $name: not in this release's source ($rel), skipped"
@@ -351,11 +366,15 @@ cmd_apply() {
             # A registration is kept only while its script exists. One whose
             # script is gone (a cleared cache, a deleted checkout, a temporary
             # home) is not a choice to preserve: it can only fail.
-            if [ -f "$current" ]; then
+            if [ "$current" = "$(registry_path "$(old_default_path "$rel")")" ]; then
+                # Our own earlier location, not a choice of the user's.
+                echo "$PROG: $name: this default moved in the source; following it"
+            elif [ -f "$current" ]; then
                 echo "$PROG: $name: kept your own registration ($current); --force replaces it"
                 continue
+            else
+                echo "$PROG: $name: its script is gone ($current); repairing $source_from"
             fi
-            echo "$PROG: $name: its script is gone ($current); repairing $source_from"
         fi
         set -- --set "exec.0=$(runtime_bin)" --set exec.1=--bashsharp --set "exec.2=$registry"
         [ -z "$role" ] || set -- "$@" --set "exec.3=$role"
@@ -475,8 +494,10 @@ cmd_status() {
         current=$(registered_path "$name")
         if [ -z "$current" ]; then
             state=missing
-        elif [ "$current" = "$(registry_path "$src/$rel")" ]; then
+        elif [ "$current" = "$(registry_path "$(default_path "$rel")")" ]; then
             state=default
+        elif [ "$current" = "$(registry_path "$(old_default_path "$rel")")" ]; then
+            state="moved (follow it: $PROG merge)"
         elif [ ! -f "$current" ]; then
             state="broken ($current is gone; repair: $PROG merge)"
         else

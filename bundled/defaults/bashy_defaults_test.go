@@ -548,6 +548,41 @@ func TestApplyKeepsOwnRegistrationUnlessForced(t *testing.T) {
 	}
 }
 
+// A default that moved from examples/ to bundled/ is not the user's choice,
+// although its old script is still there. An update must follow the move, or
+// the host stays on the old copy for good.
+func TestMergeFollowsADefaultThatMoved(t *testing.T) {
+	f := newFixture(t)
+	f.script = filepath.Join(moduleRoot(t), "bundled", "defaults", "bashy-defaults.bsh")
+	if _, code := f.run("apply"); code != 0 {
+		t.Fatal("apply failed")
+	}
+	old, moved := f.pin("examples/outpost-profile/outpost-profile.bsh"), f.pin("bundled/outpost-profile/outpost-profile.bsh")
+	if err := os.MkdirAll(filepath.Dir(moved), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(moved, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(f.reg, "outpost-profile"), []byte(old), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	mine := f.own("onboard", "my-onboard.bsh")
+	if out, _ := f.run("status"); !strings.Contains(out, "moved (") {
+		t.Errorf("status does not name the moved default:\n%s", out)
+	}
+	out, code := f.run("merge")
+	if code != 0 || f.registered("outpost-profile") != moved {
+		t.Fatalf("exit %d, registered %q, want %q\n%s", code, f.registered("outpost-profile"), moved, out)
+	}
+	if f.registered("onboard") != mine {
+		t.Error("the user's own registration was replaced")
+	}
+	if out, _ := f.run("status"); strings.Contains(out, "moved (") || !strings.Contains(out, "outpost-profile  default") {
+		t.Errorf("status after merge:\n%s", out)
+	}
+}
+
 // A registration whose script no longer exists is repaired by merge without
 // --force; one that points at a script that exists is still kept.
 func TestMergeRepairsRegistrationWhoseScriptIsGone(t *testing.T) {
@@ -741,7 +776,7 @@ func TestApplyUsesRunningBashyNotPath(t *testing.T) {
 			root := t.TempDir()
 			home := filepath.Join(root, "home")
 			pin := filepath.Join(home, "src", "github.com", "qiangli", "bashy")
-			for _, rel := range []string{"examples", filepath.Join("kb", "defaults")} {
+			for _, rel := range []string{"bundled", "examples", filepath.Join("kb", "defaults")} {
 				if err := os.CopyFS(filepath.Join(pin, rel), os.DirFS(filepath.Join(src, rel))); err != nil {
 					t.Fatal(err)
 				}
@@ -905,8 +940,8 @@ func TestApplyLargeListDoesNotHang(t *testing.T) {
 // this holds on hosts whose larger pipe buffers would hide the hang.
 func TestNoPipeFedLoops(t *testing.T) {
 	for _, p := range []string{
-		filepath.Join(moduleRoot(t), "examples", "defaults", "bashy-defaults.bsh"),
-		filepath.Join(moduleRoot(t), "internal", "agentos", "adapterembed", "examples", "defaults", "bashy-defaults.bsh"),
+		filepath.Join(moduleRoot(t), "bundled", "defaults", "bashy-defaults.bsh"),
+		filepath.Join(moduleRoot(t), "internal", "agentos", "adapterembed", "bundled", "defaults", "bashy-defaults.bsh"),
 	} {
 		b, err := os.ReadFile(p)
 		if err != nil {
