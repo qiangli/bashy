@@ -6,7 +6,7 @@ toolchain go1.27.5
 
 require (
 	github.com/qiangli/coreutils v0.0.0-20261225064100-1df64ee8fb6d
-	github.com/qiangli/yoke v0.0.0-20261227111438-e3ee9bedb4d9
+	github.com/qiangli/yoke v0.0.0-20261227163532-e4a4608c703b
 	github.com/qiangli/yoke/pkg/core v0.0.0-20261226210835-0435cbe6a378
 )
 

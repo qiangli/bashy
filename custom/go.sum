@@ -255,8 +255,8 @@ github.com/prometheus/procfs v0.20.1 h1:XwbrGOIplXW/AU3YhIhLODXMJYyC1isLFfYCsTEy
 github.com/prometheus/procfs v0.20.1/go.mod h1:o9EMBZGRyvDrSPH1RqdxhojkuXstoe4UlK79eF5TGGo=
 github.com/prometheus/statsd_exporter v0.29.0 h1:2iaiBLpAg/WcdW4nF0UTQfjCE2DXD+1NVnCM1ulPKd8=
 github.com/prometheus/statsd_exporter v0.29.0/go.mod h1:3t+fT5ESGc0KBUfadCp43KOnVPFmbAF4c58Osotz3Zk=
-github.com/qiangli/bash v0.0.0-20261227004947-e60860c3060e h1:iKbFiMofp1OiAEt7AcvXQm2NsfNwFgQEqxZdQTSozTM=
-github.com/qiangli/bash v0.0.0-20261227004947-e60860c3060e/go.mod h1:wUD3xASzFyV1W23eTu18dZgQv+P8neWbii4zmCvI0hI=
+github.com/qiangli/bash v0.0.0-20261227161838-bb65451f44b0 h1:RyMBkyWyd0t1hmRImg3iI3Gxn91rUFrxgzMssg6j8n4=
+github.com/qiangli/bash v0.0.0-20261227161838-bb65451f44b0/go.mod h1:wUD3xASzFyV1W23eTu18dZgQv+P8neWbii4zmCvI0hI=
 github.com/qiangli/bonsai v0.0.0-20261123172747-32d78887eb27 h1:4UJW3ptFwsnBqdW3HMLPwlAoufVUeAQafb326olDXt4=
 github.com/qiangli/bonsai v0.0.0-20261123172747-32d78887eb27/go.mod h1:2j+PlaUVQ2sMH7s+RrtS3M/0Sq1nnV0qLk6QuEPgoFg=
 github.com/qiangli/coreutils v0.0.0-20261226112355-64c13de86627 h1:C2S8KeKtrX9YDIRSAGknBHd9k9BZWoMYvHD8mMyZE1g=
@@ -269,8 +269,8 @@ github.com/qiangli/gotreesitter v0.0.0-20261121101804-5522e72a297d h1:J+o7c0QM7x
 github.com/qiangli/gotreesitter v0.0.0-20261121101804-5522e72a297d/go.mod h1:lHua6RLf+ZxT1WN6UqODeefMxRPCeaVlzPXjSrZJM74=
 github.com/qiangli/sqlite v1.50.2-0.20261018085128-5fb52bf328cb h1:LLfdQXY/uXHpJm9eYP0sdcFg4IHQHzIOUwslX9TpqxI=
 github.com/qiangli/sqlite v1.50.2-0.20261018085128-5fb52bf328cb/go.mod h1:tcNzv5p84E0skkmJn038y+hWJbLQXQqEnQfeh5r2JLM=
-github.com/qiangli/yoke v0.0.0-20261227111438-e3ee9bedb4d9 h1:Kjz+Pk1vO+xWwZFiTkJtZ8uxpFhJicSbOkF07aG58Xs=
-github.com/qiangli/yoke v0.0.0-20261227111438-e3ee9bedb4d9/go.mod h1:RXBaEjj7I6nTPBoW+DIi8ZswrHqws+juwmBk1yzHidc=
+github.com/qiangli/yoke v0.0.0-20261227163532-e4a4608c703b h1:WEhnK6wK+yb1J0Mn6W9V+biv9Yo5llu61eJge8xd0Lw=
+github.com/qiangli/yoke v0.0.0-20261227163532-e4a4608c703b/go.mod h1:RXBaEjj7I6nTPBoW+DIi8ZswrHqws+juwmBk1yzHidc=
 github.com/qiangli/yoke/external/go-billy v0.0.0-20261226210835-0435cbe6a378 h1:OJTmxhqHUxTCtlpkaKaKCtxKTa62N45pPr8UV5wTiXk=
 github.com/qiangli/yoke/external/go-billy v0.0.0-20261226210835-0435cbe6a378/go.mod h1:Q0Q5T6VFoIzC2QCjcH2DnKhvD6lvneoJKxG0TYasq8E=
 github.com/qiangli/yoke/external/runewidth v0.0.0-20261226210835-0435cbe6a378 h1:hl2Srdk0qNebF3sE8Sxfl8iBxosODdjmoTyBR6ZNxOM=

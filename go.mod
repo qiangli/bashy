@@ -101,12 +101,12 @@ require (
 	github.com/opencontainers/go-digest v1.0.0
 	github.com/opencontainers/image-spec v1.1.1
 	github.com/pkg/sftp v1.13.13
-	github.com/qiangli/bash v0.0.0-20261227004947-e60860c3060e
+	github.com/qiangli/bash v0.0.0-20261227161838-bb65451f44b0
 	github.com/qiangli/bashy/yoke v0.0.0
 	github.com/qiangli/coreutils v0.0.0-20261226112355-64c13de86627
 	github.com/qiangli/ycode v0.3.1-dev.0.20261227111449-15d029ef7b46
 	github.com/qiangli/ycode/examples/genie v0.0.0
-	github.com/qiangli/yoke v0.0.0-20261227111438-e3ee9bedb4d9
+	github.com/qiangli/yoke v0.0.0-20261227163532-e4a4608c703b
 	github.com/qiangli/yoke/external/otel v0.0.0-20261226210835-0435cbe6a378
 	github.com/qiangli/yoke/pkg/core v0.0.0-20261226210835-0435cbe6a378
 	github.com/rjeczalik/notify v0.9.3
@@ -454,7 +454,7 @@ require (
 	github.com/prometheus/common v0.67.5 // indirect
 	github.com/prometheus/procfs v0.20.1 // indirect
 	github.com/prometheus/statsd_exporter v0.29.0 // indirect
-	github.com/qiangli/bash/cmd v0.0.0-20261227004947-e60860c3060e // indirect
+	github.com/qiangli/bash/cmd v0.0.0-20261227161838-bb65451f44b0 // indirect
 	github.com/qiangli/bonsai v0.0.0-20261123172747-32d78887eb27 // indirect
 	github.com/qiangli/gfy v0.0.0-20261121101804-aab4f6fad5be // indirect
 	github.com/qiangli/outpost v0.14.38-0.20261227034210-5bbe4bb280e3 // indirect
