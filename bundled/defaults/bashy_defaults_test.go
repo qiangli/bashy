@@ -113,11 +113,11 @@ case "$1 $2" in
     mkdir -p "$src/examples" ;;
   "src fetch")
     [ -z "${FAKE_FETCH_FAIL:-}" ] || exit 1
-    mkdir -p "$src/examples/outpost-profile" "$src/examples/share-docs" "$src/examples/share-route-satellite" "$src/examples/backup-pull" "$src/examples/workflow" "$src/examples/triage" "$src/examples/inventory" "$src/examples/vendor-recheck" "$src/examples/satellite-member" "$src/examples/onboard" "$src/examples/satellite-provision" "$src/examples/media" "$src/examples/film" "$src/examples/record" "$src/examples/cast" "$src/examples/chrome" "$src/examples/service-door" "$src/examples/defaults" "$src/examples/oss-rods" "$src/examples/api-rods" "$src/examples/shape-feed" "$src/examples/ask-route" "$src/examples/apps" "$src/examples/toolbox" "$src/kb/defaults/pages"
-    : > "$src/examples/outpost-profile/outpost-profile.bsh"
+    mkdir -p "$src/bundled/outpost-profile" "$src/examples/share-docs" "$src/examples/share-route-satellite" "$src/examples/backup-pull" "$src/examples/workflow" "$src/examples/triage" "$src/examples/inventory" "$src/examples/vendor-recheck" "$src/examples/satellite-member" "$src/examples/onboard" "$src/examples/satellite-provision" "$src/examples/media" "$src/examples/film" "$src/examples/record" "$src/examples/cast" "$src/examples/chrome" "$src/examples/service-door" "$src/bundled/defaults" "$src/examples/oss-rods" "$src/examples/api-rods" "$src/examples/shape-feed" "$src/examples/ask-route" "$src/bundled/apps" "$src/bundled/toolbox" "$src/kb/defaults/pages"
+    : > "$src/bundled/outpost-profile/outpost-profile.bsh"
     : > "$src/examples/inventory/inventory.bsh"
-    mkdir -p "$src/examples/outpost-check" "$src/examples/sprint-drive"
-    : > "$src/examples/outpost-check/outpost-check.bsh"
+    mkdir -p "$src/bundled/outpost-check" "$src/examples/sprint-drive"
+    : > "$src/bundled/outpost-check/outpost-check.bsh"
     : > "$src/examples/sprint-drive/sprint-drive.bsh"
     : > "$src/examples/vendor-recheck/vendor-recheck.bsh"
     : > "$src/examples/satellite-member/satellite-member.bsh"
@@ -140,7 +140,7 @@ case "$1 $2" in
     : > "$src/examples/service-door/search-codex.bsh"
     : > "$src/examples/service-door/search-agy.bsh"
     : > "$src/examples/service-door/search-muse.bsh"
-    : > "$src/examples/defaults/bashy-defaults.bsh"
+    : > "$src/bundled/defaults/bashy-defaults.bsh"
     : > "$src/examples/oss-rods/song-acestep.bsh"
     : > "$src/examples/oss-rods/image-qwen.bsh"
     : > "$src/examples/oss-rods/image-klein.bsh"
@@ -157,23 +157,23 @@ case "$1 $2" in
     : > "$src/examples/share-route-satellite/share-route-satellite.bsh"
     : > "$src/examples/workflow/workflow.bsh"
     : > "$src/examples/triage/triage.bsh"
-    : > "$src/examples/apps/apps.bsh"
-    mkdir -p "$src/examples/today" "$src/examples/board/tasks"
-    : > "$src/examples/board/tasks/tasks.bsh"
+    : > "$src/bundled/apps/apps.bsh"
+    mkdir -p "$src/bundled/today" "$src/bundled/board/tasks"
+    : > "$src/bundled/board/tasks/tasks.bsh"
     mkdir -p "$src/examples/artisan" "$src/examples/storefront" "$src/examples/professional" "$src/examples/household" "$src/examples/club"
     : > "$src/examples/club/club.bsh"
-    mkdir -p "$src/examples/club-notify" "$src/examples/shape-lint"
+    mkdir -p "$src/examples/club-notify" "$src/bundled/shape-lint"
     : > "$src/examples/club-notify/club-notify.bsh"
-    : > "$src/examples/shape-lint/shape-lint.bsh"
+    : > "$src/bundled/shape-lint/shape-lint.bsh"
     : > "$src/examples/household/household.bsh"
     : > "$src/examples/professional/professional.bsh"
     : > "$src/examples/artisan/artisan.bsh"
     : > "$src/examples/storefront/storefront.bsh"
-    : > "$src/examples/today/today.bsh"
-    printf '<main>Today</main>' > "$src/examples/today/card.html"
-    : > "$src/examples/toolbox/toolbox.bsh"
-    : > "$src/examples/apps/sources.yaml"
-    : > "$src/examples/apps/starters.yaml"
+    : > "$src/bundled/today/today.bsh"
+    printf '<main>Today</main>' > "$src/bundled/today/card.html"
+    : > "$src/bundled/toolbox/toolbox.bsh"
+    : > "$src/bundled/apps/sources.yaml"
+    : > "$src/bundled/apps/starters.yaml"
     : > "$src/examples/backup-pull/backup-pull.bsh"
     : > "$src/kb/defaults/pages/a.md"; : > "$src/kb/defaults/pages/b.md"
     ;;
@@ -188,8 +188,8 @@ case "$1 $2" in
     done
     ;;
   "app show") [ -f "$FAKE_REG/shaped-$3" ] || exit 1 ;;
-  "--bashsharp $src/examples/today/today.bsh") [ "$3" = install ] && : > "$FAKE_REG/shaped-today" ;;
-  "--bashsharp $src/examples/board/tasks/tasks.bsh") [ "$3" = install ] && : > "$FAKE_REG/shaped-tasks" ;;
+  "--bashsharp $src/bundled/today/today.bsh") [ "$3" = install ] && : > "$FAKE_REG/shaped-today" ;;
+  "--bashsharp $src/bundled/board/tasks/tasks.bsh") [ "$3" = install ] && : > "$FAKE_REG/shaped-tasks" ;;
   "tool show") [ -f "$FAKE_REG/tool-replicate-media" ] || exit 1 ;;
   "tool add") : > "$FAKE_REG/tool-replicate-media" ;;
   *) echo "fake bashy: unexpected $*" >&2; exit 1 ;;
@@ -212,7 +212,7 @@ func newFixture(t *testing.T) *fixture {
 	f := &fixture{
 		t:      t,
 		bin:    bashyBin(t),
-		script: filepath.Join(moduleRoot(t), "examples", "defaults", "bashy-defaults.bsh"),
+		script: filepath.Join(moduleRoot(t), "bundled", "defaults", "bashy-defaults.bsh"),
 		home:   filepath.Join(root, "bhome"),
 		reg:    filepath.Join(root, "reg"),
 		log:    filepath.Join(root, "calls.log"),
@@ -281,7 +281,7 @@ func (f *fixture) pin(rel string) string {
 // from it and reports the kb defaults; a second apply is a no-op fetch-wise.
 func TestApplyFetchesRegistersAndReports(t *testing.T) {
 	f := newFixture(t)
-	out, code := f.run("apply")
+	out, code := f.run("apply", "--verbose")
 	if code != 0 {
 		t.Fatalf("apply: exit %d\n%s", code, out)
 	}
@@ -290,22 +290,22 @@ func TestApplyFetchesRegistersAndReports(t *testing.T) {
 			t.Errorf("apply output missing %q:\n%s", want, out)
 		}
 	}
-	if got, want := f.registered("outpost-profile"), f.pin("examples/outpost-profile/outpost-profile.bsh"); got != want {
+	if got, want := f.registered("outpost-profile"), f.pin("bundled/outpost-profile/outpost-profile.bsh"); got != want {
 		t.Errorf("outpost-profile exec = %q, want %q", got, want)
 	}
 	for name, rel := range map[string]string{
-		"apps":          "examples/apps/apps.bsh",
+		"apps":          "bundled/apps/apps.bsh",
 		"sprint-drive":  "examples/sprint-drive/sprint-drive.bsh",
-		"today":         "examples/today/today.bsh",
-		"tasks":         "examples/board/tasks/tasks.bsh",
+		"today":         "bundled/today/today.bsh",
+		"tasks":         "bundled/board/tasks/tasks.bsh",
 		"artisan":       "examples/artisan/artisan.bsh",
 		"storefront":    "examples/storefront/storefront.bsh",
 		"professional":  "examples/professional/professional.bsh",
 		"household":     "examples/household/household.bsh",
 		"club":          "examples/club/club.bsh",
 		"club-notify":   "examples/club-notify/club-notify.bsh",
-		"shape-lint":    "examples/shape-lint/shape-lint.bsh",
-		"toolbox":       "examples/toolbox/toolbox.bsh",
+		"shape-lint":    "bundled/shape-lint/shape-lint.bsh",
+		"toolbox":       "bundled/toolbox/toolbox.bsh",
 		"media":         "examples/media/media.bsh",
 		"film":          "examples/film/film.bsh",
 		"showcase":      "examples/showcase/showcase.bsh",
@@ -425,7 +425,7 @@ func TestApplyFetchesRegistersAndReports(t *testing.T) {
 	if after := strings.Count(f.calls(), "src fetch"); after != before {
 		t.Errorf("second apply fetched again (%d -> %d)", before, after)
 	}
-	for _, rel := range []string{"examples/today/today.bsh", "examples/board/tasks/tasks.bsh"} {
+	for _, rel := range []string{"bundled/today/today.bsh", "bundled/board/tasks/tasks.bsh"} {
 		if got := strings.Count(f.calls(), "--bashsharp "+f.pin(rel)+" install\n"); got != 1 {
 			t.Errorf("%s installed %d times, want 1", rel, got)
 		}
@@ -445,7 +445,7 @@ func TestApplyNamesEverySkippedCommand(t *testing.T) {
 	}
 	// The fake pin omits these scripts, so apply must skip and name them.
 	for _, name := range []string{"fix-hub-storage", "fix-recipient-membership", "tray", "show-app", "research", "team-triage"} {
-		if !strings.Contains(out, name+": not in this release's source (") || !strings.Contains(out, name+": not in this release's source (examples/") {
+		if !strings.Contains(out, name+": not in this release's source (") || !strings.Contains(out, "/"+name) && !strings.Contains(out, name+": not in this release's source (examples/") {
 			t.Errorf("apply did not name skipped %s with its reason:\n%s", name, out)
 		}
 	}
@@ -485,8 +485,8 @@ func TestApplyNamesEverySkippedCommand(t *testing.T) {
 func TestApplyFromEmbeddedCopyNamesEmbeddedSource(t *testing.T) {
 	f := newFixture(t)
 	embedded := filepath.Join(filepath.Dir(f.home), "embedded")
-	script := filepath.Join(embedded, "examples", "defaults", "bashy-defaults.bsh")
-	for _, rel := range []string{"examples/defaults", "examples/club", "examples/outpost-profile", "kb/defaults/pages"} {
+	script := filepath.Join(embedded, "bundled", "defaults", "bashy-defaults.bsh")
+	for _, rel := range []string{"bundled/defaults", "examples/club", "bundled/outpost-profile", "bundled/today", "kb/defaults/pages"} {
 		if err := os.MkdirAll(filepath.Join(embedded, filepath.FromSlash(rel)), 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -498,14 +498,14 @@ func TestApplyFromEmbeddedCopyNamesEmbeddedSource(t *testing.T) {
 	if err := os.WriteFile(script, real, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	for _, rel := range []string{"examples/club/club.bsh", "examples/outpost-profile/outpost-profile.bsh"} {
+	for _, rel := range []string{"examples/club/club.bsh", "bundled/outpost-profile/outpost-profile.bsh", "bundled/today/today.bsh"} {
 		if err := os.WriteFile(filepath.Join(embedded, filepath.FromSlash(rel)), []byte("#!/bin/sh\n"), 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}
 	f.script = script
 	f.extraEnv = []string{"FAKE_FETCH_FAIL=1", "BASHY_SCRIPT_PATH=" + script}
-	out, code := f.run("apply")
+	out, code := f.run("apply", "--verbose")
 	if code != 0 {
 		t.Fatalf("embedded apply: exit %d\n%s", code, out)
 	}
@@ -523,7 +523,7 @@ func TestApplyFromEmbeddedCopyNamesEmbeddedSource(t *testing.T) {
 	if strings.Contains(out, "registered from the source pin") {
 		t.Errorf("embedded apply claimed the source pin:\n%s", out)
 	}
-	if got, want := f.registered("outpost-profile"), filepath.Join(embedded, "examples", "outpost-profile", "outpost-profile.bsh"); got != want {
+	if got, want := f.registered("outpost-profile"), filepath.Join(embedded, "bundled", "outpost-profile", "outpost-profile.bsh"); got != want {
 		t.Errorf("outpost-profile exec = %q, want %q", got, want)
 	}
 }
@@ -543,7 +543,7 @@ func TestApplyKeepsOwnRegistrationUnlessForced(t *testing.T) {
 	if out, code := f.run("apply", "--force"); code != 0 {
 		t.Fatalf("apply --force: exit %d\n%s", code, out)
 	}
-	if got, want := f.registered("outpost-profile"), f.pin("examples/outpost-profile/outpost-profile.bsh"); got != want {
+	if got, want := f.registered("outpost-profile"), f.pin("bundled/outpost-profile/outpost-profile.bsh"); got != want {
 		t.Fatalf("--force did not replace: %q, want %q", got, want)
 	}
 }
@@ -635,7 +635,7 @@ func TestStatus(t *testing.T) {
 
 // The one file carries the whole skill.
 func TestSkillFence(t *testing.T) {
-	b, err := os.ReadFile(filepath.Join(moduleRoot(t), "examples", "defaults", "bashy-defaults.bsh"))
+	b, err := os.ReadFile(filepath.Join(moduleRoot(t), "bundled", "defaults", "bashy-defaults.bsh"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -738,7 +738,7 @@ func TestApplyReplicateMediaWindows(t *testing.T) {
 		args []string
 		want string
 	}{
-		{[]string{"apply"}, "replicate-media: registered"},
+		{[]string{"apply", "--verbose"}, "replicate-media: registered"},
 		{[]string{"apply"}, "replicate-media: kept your own tool registration"},
 		{[]string{"apply", "--force"}, "replicate-media: replaced"},
 	} {
@@ -776,7 +776,12 @@ func TestApplyUsesRunningBashyNotPath(t *testing.T) {
 			root := t.TempDir()
 			home := filepath.Join(root, "home")
 			pin := filepath.Join(home, "src", "github.com", "qiangli", "bashy")
-			for _, rel := range []string{"bundled", "examples", filepath.Join("kb", "defaults")} {
+			// The examples live in their own repository; a source without them
+			// still has the folder.
+			if err := os.MkdirAll(filepath.Join(pin, "examples"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			for _, rel := range []string{"bundled", filepath.Join("kb", "defaults")} {
 				if err := os.CopyFS(filepath.Join(pin, rel), os.DirFS(filepath.Join(src, rel))); err != nil {
 					t.Fatal(err)
 				}
@@ -823,13 +828,13 @@ func TestApplyUsesRunningBashyNotPath(t *testing.T) {
 				"BASHY_COMMANDS_DIR="+filepath.Join(root, "commands"), "BASHY_COMMANDS_PATH=")
 			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 			defer cancel()
-			cmd := exec.CommandContext(ctx, bin, "--bashsharp", "bashy-defaults.bsh", "apply")
+			cmd := exec.CommandContext(ctx, bin, "--bashsharp", "bashy-defaults.bsh", "apply", "--verbose")
 			cmd.Env = env
 			out, err := cmd.CombinedOutput()
 			if err != nil || strings.Contains(string(out), "cannot register") || strings.Contains(string(out), "path bashy used") {
 				t.Fatalf("apply without BASHY_DEFAULTS_BASHY_BIN: %v\n%s", err, out)
 			}
-			for _, want := range []string{"outpost-profile: registered from the source pin", "replicate-media: registered"} {
+			for _, want := range []string{"outpost-profile: registered from the source pin"} {
 				if !strings.Contains(string(out), want) {
 					t.Fatalf("missing %q\n%s", want, out)
 				}
@@ -877,17 +882,20 @@ func TestApplyLargeListDoesNotHang(t *testing.T) {
 	root := t.TempDir()
 	home := filepath.Join(root, "home")
 	pin := filepath.Join(home, "src", "github.com", "qiangli", "bashy")
-	for _, rel := range []string{"examples", filepath.Join("kb", "defaults")} {
+	if err := os.MkdirAll(filepath.Join(pin, "examples"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, rel := range []string{"bundled", filepath.Join("kb", "defaults")} {
 		if err := os.CopyFS(filepath.Join(pin, rel), os.DirFS(filepath.Join(src, rel))); err != nil {
 			t.Fatal(err)
 		}
 	}
 	// A long file name keeps each padded line long, so few spawns cross 4 KiB.
 	long := "pad-" + strings.Repeat("x", 96) + ".bsh"
-	if err := os.WriteFile(filepath.Join(pin, "examples", "defaults", long), nil, 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(pin, "bundled", "defaults", long), nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	b, err := os.ReadFile(filepath.Join(src, "examples", "defaults", "bashy-defaults.bsh"))
+	b, err := os.ReadFile(filepath.Join(src, "bundled", "defaults", "bashy-defaults.bsh"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -898,7 +906,7 @@ func TestApplyLargeListDoesNotHang(t *testing.T) {
 	var pad strings.Builder
 	const n = 60
 	for i := 0; i < n; i++ {
-		pad.WriteString("pad" + string(rune('a'+i/26)) + string(rune('a'+i%26)) + "|examples/defaults/" + long + "|read\n")
+		pad.WriteString("pad" + string(rune('a'+i/26)) + string(rune('a'+i%26)) + "|bundled/defaults/" + long + "|read\n")
 	}
 	start := strings.Index(string(b), open) + len(open)
 	end := start + strings.Index(string(b)[start:], "\"\n")
@@ -921,7 +929,7 @@ func TestApplyLargeListDoesNotHang(t *testing.T) {
 		"BASHY_COMMANDS_DIR="+filepath.Join(root, "commands"), "BASHY_COMMANDS_PATH=")
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, bin, "--bashsharp", script, "apply")
+	cmd := exec.CommandContext(ctx, bin, "--bashsharp", script, "apply", "--verbose")
 	cmd.Env = env
 	cmd.Dir = root
 	out, err := cmd.CombinedOutput()
@@ -970,12 +978,12 @@ func defaultsHome(t *testing.T) (root, home string, run func(args ...string) str
 		"today":       {"today.bsh", "runner/engine.bsh", "runner/go.mod", "shaped.json", "site.json", "app.mod", "contract.bsh", "checks/go.bsh", "cmd/server/main.go", "cmd/server/index.html", "cmd/server/view.json"},
 		"board/tasks": {"tasks.bsh", "site.json", "app.mod", "main.go", "index.html"},
 	} {
-		pin := filepath.Join(home, "src", "github.com", "qiangli", "bashy", "examples", example)
+		pin := filepath.Join(home, "src", "github.com", "qiangli", "bashy", "bundled", example)
 		if err := os.MkdirAll(pin, 0o755); err != nil {
 			t.Fatal(err)
 		}
 		for _, name := range files {
-			b, err := os.ReadFile(filepath.Join(root, "examples", example, name))
+			b, err := os.ReadFile(filepath.Join(root, "bundled", example, name))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -1051,7 +1059,7 @@ func mcpFixture(t *testing.T) string {
 }
 
 // Sprint 781 B10: with the hidden `apps` alias retired, defaults register
-// examples/apps as `apps` on a fresh BASHY_HOME, and the registered command
+// bundled/apps as `apps` on a fresh BASHY_HOME, and the registered command
 // answers discover --dry-run and --help (naming `bashy app` for bashy's own
 // web apps). Uses the real binary as its own defaults bashy, with the pin
 // pre-seeded from this tree so no fetch happens.
@@ -1060,7 +1068,7 @@ func TestAppsThroughRegisteredCommand(t *testing.T) {
 		t.Skip("registered-command fixture is POSIX here")
 	}
 	root, home, run := defaultsHome(t)
-	apply := run("--bashsharp", filepath.Join(root, "examples", "defaults", "bashy-defaults.bsh"), "apply")
+	apply := run("--bashsharp", filepath.Join(root, "bundled", "defaults", "bashy-defaults.bsh"), "apply", "--verbose")
 	if !strings.Contains(apply, "apps: registered") || !strings.Contains(apply, "toolbox: registered") {
 		t.Fatalf("apply did not register apps and toolbox:\n%s", apply)
 	}
@@ -1110,7 +1118,7 @@ func TestApplyRefreshesAnOldTodayBase(t *testing.T) {
 		"shaped.json": "shaped.json", "site.json": "site.json", "app.mod": "go.mod",
 		"cmd/server/main.go": "cmd/server/main.go", "cmd/server/index.html": "cmd/server/index.html", "cmd/server/view.json": "cmd/server/view.json",
 	} {
-		b, err := os.ReadFile(filepath.Join(root, "examples", "today", from))
+		b, err := os.ReadFile(filepath.Join(root, "bundled", "today", from))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -1146,12 +1154,12 @@ func TestApplyRefreshesAnOldTodayBase(t *testing.T) {
 		git("update-ref", "refs/heads/alice-line", revision)
 	}
 
-	apply := run("--bashsharp", filepath.Join(root, "examples", "defaults", "bashy-defaults.bsh"), "apply")
+	apply := run("--bashsharp", filepath.Join(root, "bundled", "defaults", "bashy-defaults.bsh"), "apply")
 	if strings.Contains(apply, "today: cannot refresh its base") {
 		t.Fatalf("apply could not refresh the Today base:\n%s", apply)
 	}
 	for _, name := range []string{"contract.bsh", "checks/go.bsh"} {
-		want, err := os.ReadFile(filepath.Join(root, "examples", "today", name))
+		want, err := os.ReadFile(filepath.Join(root, "bundled", "today", name))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -1179,10 +1187,29 @@ func TestApplyRefreshesAnOldTodayBase(t *testing.T) {
 	if gitErr == nil {
 		before = git("rev-parse", "pristine")
 	}
-	if again := run("--bashsharp", filepath.Join(root, "examples", "defaults", "bashy-defaults.bsh"), "apply"); strings.Contains(again, "cannot refresh its base") {
+	if again := run("--bashsharp", filepath.Join(root, "bundled", "defaults", "bashy-defaults.bsh"), "apply"); strings.Contains(again, "cannot refresh its base") {
 		t.Fatalf("second apply:\n%s", again)
 	}
 	if gitErr == nil && git("rev-parse", "pristine") != before {
 		t.Fatal("a second apply moved the base again")
+	}
+}
+
+// A person reads the installer's output: the commands that went well are one
+// line with their number. --verbose lists them.
+func TestApplyReportsRegisteredCommandsAsOneCount(t *testing.T) {
+	f := newFixture(t)
+	out, code := f.run("apply")
+	if code != 0 {
+		t.Fatalf("apply: exit %d\n%s", code, out)
+	}
+	if strings.Contains(out, ": registered") {
+		t.Errorf("apply lists every command:\n%s", out)
+	}
+	if n := strings.Count(out, " registered, "); n != 1 {
+		t.Errorf("%d count lines, want 1:\n%s", n, out)
+	}
+	if f.registered("outpost-profile") == "" {
+		t.Error("outpost-profile was not registered")
 	}
 }

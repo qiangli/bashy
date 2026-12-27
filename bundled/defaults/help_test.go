@@ -23,7 +23,7 @@ func TestEveryDefaultVerbHelpPrintsUsageAndCallsNothing(t *testing.T) {
 	}
 	root := moduleRoot(t)
 	bin := bashyBin(t)
-	source, err := os.ReadFile(filepath.Join(root, "examples", "defaults", "bashy-defaults.bsh"))
+	source, err := os.ReadFile(filepath.Join(root, "bundled", "defaults", "bashy-defaults.bsh"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -114,7 +114,7 @@ func checkVerbHelp(t *testing.T, bin, name, script, role string) {
 // A door verb without a synopsis reaches an assistant as a tool with no
 // description.
 func TestEveryDoorVerbHasASynopsis(t *testing.T) {
-	source, err := os.ReadFile(filepath.Join(moduleRoot(t), "examples", "defaults", "bashy-defaults.bsh"))
+	source, err := os.ReadFile(filepath.Join(moduleRoot(t), "bundled", "defaults", "bashy-defaults.bsh"))
 	if err != nil {
 		t.Fatal(err)
 	}

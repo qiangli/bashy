@@ -214,3 +214,52 @@ func TestSelfDefaultsEnv(t *testing.T) {
 		t.Fatalf("an inherited BASHY_SCRIPT_PATH must be dropped: %v", got)
 	}
 }
+
+// Missing defaults never fail an install whose bashy works: one warning a
+// program can find, with one way to repeat the step.
+func TestSelfInstallDefaultsFailureIsAWarning(t *testing.T) {
+	for name, fail := range map[string]string{"apply": "--bashsharp", "fetch and apply": ""} {
+		t.Run(name, func(t *testing.T) {
+			home := t.TempDir()
+			t.Setenv("BASHY_HOME", home)
+			t.Setenv("BASHY_ADAPTER_CACHE", filepath.Join(home, "adapter-cache"))
+			var out bytes.Buffer
+			selfInstallDefaultsOrWarn("/opt/my bin/bashy", &out, func(_ string, arg ...string) error {
+				if arg[0] == "src" && fail != "" {
+					seedSrcRepo(t, home, "github.com/qiangli/bashy", map[string]string{selfDefaultsScript: ""})
+					return nil
+				}
+				return errors.New("exit status 1")
+			})
+			got := out.String()
+			if strings.Count(got, "WARNING defaults: missing.") != 1 || !strings.Contains(got, "bashy is installed and works") ||
+				!strings.HasSuffix(got, "bashy-defaults apply\n") || strings.Count(got, "bashy-defaults apply") != 1 {
+				t.Fatalf("warning = %q", got)
+			}
+			if !strings.Contains(got, "(exit status 1)") {
+				t.Fatalf("the cause is missing: %q", got)
+			}
+		})
+	}
+	home := t.TempDir()
+	t.Setenv("BASHY_HOME", home)
+	var out bytes.Buffer
+	selfInstallDefaultsOrWarn("/opt/bin/bashy", &out, func(_ string, arg ...string) error {
+		if arg[0] == "src" {
+			seedSrcRepo(t, home, "github.com/qiangli/bashy", map[string]string{selfDefaultsScript: ""})
+		}
+		return nil
+	})
+	if out.String() != "" {
+		t.Fatalf("a good run warned: %q", out.String())
+	}
+}
+
+func TestSelfDefaultsRetryCommand(t *testing.T) {
+	if got, want := selfDefaultsRetry(`C:\Users\it's me\bashy.exe`, "windows"), `& 'C:\Users\it''s me\bashy.exe' bashy-defaults apply`; got != want {
+		t.Errorf("windows: %s, want %s", got, want)
+	}
+	if got, want := selfDefaultsRetry("/home/it's me/bashy", "linux"), `'/home/it'\''s me/bashy' bashy-defaults apply`; got != want {
+		t.Errorf("linux: %s, want %s", got, want)
+	}
+}

@@ -3,7 +3,7 @@
 # in Bashy's source tree (not its binary).
 # One editable Bash# body for the bashy-defaults command and skill.
 #
-#   bashy-defaults apply [--upgrade] [--force]
+#   bashy-defaults apply [--upgrade] [--force] [--verbose]
 #   bashy-defaults merge [--upgrade]
 #   bashy-defaults status
 
@@ -30,7 +30,8 @@ bashy --bashsharp "$(bashy src path bashy)/bundled/defaults/bashy-defaults.bsh" 
 - `apply` fetches the source pin when it is missing (`--upgrade` moves it
   to the installed release), registers each
   default command from the pin with `bashy commands add`, and reports the
-  default kb pages. It also installs the personal Today and Tasks shaped apps
+  default kb pages. What went well is one line with the number of commands;
+  `--verbose` lists them. It also installs the personal Today and Tasks shaped apps
   when their app registrations are missing. A command you registered yourself under the same name
   (pointing elsewhere) is kept; `--force` replaces it. A registration whose
   script no longer exists is repaired from the pin. Running `apply` again is
@@ -118,6 +119,7 @@ and a temp `BASHY_HOME`; it never touches a real registry.
 set -e
 
 PROG=bashy-defaults
+verbose=0
 
 # name|path inside the source tree|effects[|door role|provides|route|requires|accepts PTR=RE2|synopsis]
 DEFAULT_COMMANDS="outpost-profile|bundled/outpost-profile/outpost-profile.bsh|read,write,exec
@@ -199,7 +201,7 @@ toolbox|bundled/toolbox/toolbox.bsh|read,write,exec,net||||||Find and manage ext
 bashy-defaults|bundled/defaults/bashy-defaults.bsh|read,write,exec"
 
 usage() {
-    echo "Usage: $PROG apply [--upgrade] [--force]" >&2
+    echo "Usage: $PROG apply [--upgrade] [--force] [--verbose]" >&2
     echo "       $PROG merge [--upgrade]" >&2
     echo "       $PROG status" >&2
     exit 2
@@ -409,7 +411,7 @@ cmd_apply() {
             continue
         fi
         registered=$((registered + 1))
-        echo "$PROG: $name: registered $source_from"
+        [ "$verbose" != 1 ] || echo "$PROG: $name: registered $source_from"
         case "$name" in
             today|tasks)
                 if ! "$(bashy_bin)" app show "$name" >/dev/null 2>&1; then
@@ -442,7 +444,7 @@ cmd_apply() {
             fi
         else
             if "$(bashy_bin)" tool add "$tool_path" >/dev/null; then
-                echo "$PROG: replicate-media: registered $source_from"
+                [ "$verbose" != 1 ] || echo "$PROG: replicate-media: registered $source_from"
             else
                 echo "$PROG: replicate-media: tool registration failed, skipped" >&2
                 skipped=$((skipped + 1)); skipped_names=${skipped_names:+$skipped_names, }replicate-media
@@ -529,6 +531,7 @@ case "$sub" in
             case "$1" in
                 --upgrade) upgrade=1 ;;
                 --force) force=1 ;;
+                --verbose) verbose=1 ;;
                 *) usage ;;
             esac
             shift

@@ -12,7 +12,7 @@ import (
 // collisions with embedded front doors, which the fake bootstrap registry
 // cannot see (transcribe was one such collision).
 func TestDefaultCommandNamesDoNotCollideWithBuiltins(t *testing.T) {
-	source, err := os.ReadFile(filepath.Join(moduleRoot(t), "examples", "defaults", "bashy-defaults.bsh"))
+	source, err := os.ReadFile(filepath.Join(moduleRoot(t), "bundled", "defaults", "bashy-defaults.bsh"))
 	if err != nil {
 		t.Fatal(err)
 	}

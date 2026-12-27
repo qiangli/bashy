@@ -158,7 +158,7 @@ func newFixture(t *testing.T, tools ...string) *fixture {
 	write(filepath.Join(home, ".netrc"), "machine example.test password hunter2\n", 0o600)
 	f := &fixture{t: t, bin: bashyBin(t), home: home, path: path,
 		blog:   filepath.Join(root, "bashy-calls.log"),
-		script: filepath.Join(moduleRoot(t), "examples", "wakeup", "wakeup.bsh")}
+		script: filepath.Join(moduleRoot(t), "bundled", "wakeup", "wakeup.bsh")}
 	f.env = []string{"HOME=" + home, "BASHY_HOME=" + filepath.Join(home, ".bashy"),
 		"WAKEUP_HOME=" + home, "SHELL=/bin/zsh", "BASHY_HINTS=off",
 		"FAKE_BASHY_LOG=" + f.blog,
@@ -555,5 +555,38 @@ func TestPartlyConnectedToolNamesItsOwnNextStep(t *testing.T) {
 	}
 	if len(f.verbCalls("install-agent --all")) != 0 {
 		t.Errorf("--apply ran the connect again: %q", f.bashyCalls())
+	}
+}
+
+// On Windows an installer changes the user's PATH in the registry; the session
+// it runs in keeps the old one. What a new terminal finds is what counts.
+func TestWindowsPathIsReadFromTheRegistry(t *testing.T) {
+	f := newFixture(t, "claude")
+	root := t.TempDir()
+	installed := filepath.Join(root, "local", "outpost")
+	tools := filepath.Join(root, "tools")
+	for p, body := range map[string]string{
+		filepath.Join(installed, "bashy.exe"): "",
+		filepath.Join(tools, "reg.exe"):       "#!/bin/sh\n[ \"$*\" = 'query HKCU\\Environment' ] || exit 1\nprintf '\\nHKEY_CURRENT_USER\\\\Environment\\n    SECRET    REG_SZ    do-not-print\\n    Path    REG_EXPAND_SZ    %s\\n' \"$FAKE_USER_PATH\"\n",
+	} {
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(body), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	look := func(userPath string) row {
+		t.Helper()
+		d := f.survey("WAKEUP_OS=windows", "PATH="+tools+":/usr/bin:/bin", "FAKE_ROOT="+root, "FAKE_USER_PATH="+userPath)
+		return d.row(t, "bashy on the PATH")
+	}
+	for _, userPath := range []string{"/nowhere;" + installed, `;%FAKE_ROOT%\local\outpost\;/nowhere`} {
+		if r := look(userPath); r.Status != "ok" || r.Next != "" || !strings.Contains(r.Detail, "new terminals") {
+			t.Errorf("user PATH %q: %+v, want ok", userPath, r)
+		}
+	}
+	if r := look("/nowhere;%NOT_SET%"); r.Status != "missing" || r.Next != "bashy self install" {
+		t.Errorf("bashy is not on the user PATH: %+v, want missing", r)
 	}
 }

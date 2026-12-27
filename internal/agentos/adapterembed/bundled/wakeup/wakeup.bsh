@@ -146,6 +146,41 @@ present() {
     printf '%s' "$out"
 }
 
+os_name() {
+    if [ -n "${WAKEUP_OS:-}" ]; then printf '%s\n' "$WAKEUP_OS"; return; fi
+    case "$(uname -s 2>/dev/null)" in
+        Darwin) echo macos ;;
+        Linux) echo linux ;;
+        *) echo windows ;;
+    esac
+}
+
+# On Windows a new terminal reads the user's PATH from the registry; this
+# session keeps the one it started with. An installer that just added bashy is
+# seen only there. Other values of that key are read past and never printed.
+windows_user_path_has_bashy() {
+    [ "$(os_name)" = windows ] || return 1
+    local line value= name
+    while IFS= read -r line; do
+        line=${line%$'\r'}
+        if [[ $line =~ ^[[:space:]]+[Pp][Aa][Tt][Hh][[:space:]]+REG_[A-Z_]+[[:space:]]+(.*)$ ]]; then
+            value=${BASH_REMATCH[1]}
+        fi
+    done <<< "$(reg.exe query 'HKCU\Environment' 2>/dev/null)"
+    while [[ $value =~ %([A-Za-z_][A-Za-z0-9_]*)% ]]; do
+        name=${BASH_REMATCH[1]}
+        value=${value//"%$name%"/"${!name:-}"}
+    done
+    value=${value//\\//}
+    while [ -n "$value" ]; do
+        name=${value%%;*}
+        case "$value" in *";"*) value=${value#*;} ;; *) value= ;; esac
+        name=${name%/}
+        if [ -n "$name" ] && [ -f "$name/bashy.exe" ]; then return 0; fi
+    done
+    return 1
+}
+
 survey_shell() {
     local sh files
     sh=${SHELL:-}
@@ -163,7 +198,9 @@ survey_shell() {
     esac
     add_row shell "login shell" info "$sh" ""
     add_row shell "startup files" info "${files:-none found}" ""
-    if command -v bashy >/dev/null 2>&1; then
+    if windows_user_path_has_bashy; then
+        add_row shell "bashy on the PATH" ok "new terminals find it" ""
+    elif command -v bashy >/dev/null 2>&1; then
         add_row shell "bashy on the PATH" ok "$(command -v bashy | sed "s|^$home|~|")" ""
     else
         add_row shell "bashy on the PATH" missing "new terminals will not find bashy" "bashy self install"
@@ -262,11 +299,7 @@ survey() {
 
 survey_json() {
     local os
-    case "$(uname -s 2>/dev/null)" in
-        Darwin) os=macos ;;
-        Linux) os=linux ;;
-        *) os=windows ;;
-    esac
+    os=$(os_name)
     printf '%s' "$rows" | jq -cs --arg os "$os" --arg steps "$next_steps" --arg kb "$KB" --arg checks "$agent_check" '
         ($steps | split("\n") | map(select(. != ""))) as $n
         | {schema:"bashy-wakeup-v1", os:$os, kb:$kb, next_step:($n[0] // null), next_steps:$n, rows:., agents: (try ($checks | fromjson | .agents) catch null)}'

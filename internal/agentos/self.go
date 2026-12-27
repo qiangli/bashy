@@ -267,14 +267,12 @@ the install still succeeds and prints the command to run later.
 		if !source && !noDefaults && os.Getenv("BASHY_SELF_NO_DEFAULTS") != "1" {
 			ctx, cancel := context.WithTimeout(cmd.Context(), selfDefaultsTimeout)
 			defer cancel()
-			if err := selfInstallDefaults(target, cmd.OutOrStdout(), func(name string, arg ...string) error {
+			selfInstallDefaultsOrWarn(target, cmd.OutOrStdout(), func(name string, arg ...string) error {
 				c := exec.CommandContext(ctx, name, arg...)
 				c.Env = selfDefaultsEnv(os.Environ(), target)
 				c.Stdout, c.Stderr = cmd.OutOrStdout(), cmd.ErrOrStderr()
 				return c.Run()
-			}); err != nil {
-				return err
-			}
+			})
 		}
 		selfInstallWakeup(cmd.Context(), target, fresh, cmd.OutOrStdout())
 		return nil
@@ -298,10 +296,29 @@ const selfDefaultsTimeout = 3 * time.Minute
 // selfDefaultsScript is the defaults command inside the bashy source tree.
 const selfDefaultsScript = "bundled/defaults/bashy-defaults.bsh"
 
+// selfInstallDefaultsOrWarn runs the defaults step of an install that is
+// already in place. Its failure is a warning: an installer that stopped here
+// would leave a working bashy off the PATH. "WARNING defaults: missing." is
+// what a program reading the output looks for.
+func selfInstallDefaultsOrWarn(bashy string, out io.Writer, run func(name string, arg ...string) error) {
+	if err := selfInstallDefaults(bashy, out, run); err != nil {
+		fmt.Fprintf(out, "WARNING defaults: missing. bashy is installed and works, but its default commands are not set up yet. To try again: %s\n", selfDefaultsRetry(bashy, runtime.GOOS))
+	}
+}
+
+// selfDefaultsRetry is the command that repeats the defaults step, by full
+// path: this session may not find bashy by name yet.
+func selfDefaultsRetry(bashy, goos string) string {
+	if goos == "windows" {
+		return "& '" + strings.ReplaceAll(bashy, "'", "''") + "' bashy-defaults apply"
+	}
+	return "'" + strings.ReplaceAll(bashy, "'", `'\''`) + "' bashy-defaults apply"
+}
+
 // selfInstallDefaults sets up the default commands and kb pages with the
 // freshly installed bashy: prefer its release source pin, then use the
-// embedded defaults when the source cannot be fetched. It never
-// fails the install: any problem prints the command to run later.
+// embedded defaults when the source cannot be fetched. It prints the cause of
+// a failure and returns it; selfInstallDefaultsOrWarn says how to repeat.
 func selfInstallDefaults(bashy string, out io.Writer, run func(name string, arg ...string) error) error {
 	home := strings.TrimSpace(os.Getenv("BASHY_HOME"))
 	if home == "" {
@@ -318,7 +335,6 @@ func selfInstallDefaults(bashy string, out io.Writer, run func(name string, arg 
 		return nil
 	}
 	script := filepath.Join(pin, filepath.FromSlash(selfDefaultsScript))
-	const later = "bashy src fetch bashy && bashy bashy-defaults apply"
 	// Only a first install sets defaults up. When the source pin is already
 	// there (an upgrade, a reinstall), leave the host's setup alone; refreshing
 	// is a deliberate `bashy-defaults merge --upgrade`. The checkout itself is
@@ -335,27 +351,28 @@ func selfInstallDefaults(bashy string, out io.Writer, run func(name string, arg 
 	if err := run(bashy, "src", "fetch", "bashy"); err != nil {
 		embedded, embeddedErr := materializeEmbeddedDefaults()
 		if embeddedErr != nil {
-			fmt.Fprintf(out, "defaults: source fetch failed (%v) and embedded defaults could not be materialized (%v); run %s\n", err, embeddedErr, later)
-			return fmt.Errorf("defaults: source fetch failed: %w; embedded defaults unavailable: %v; run %s", err, embeddedErr, later)
+			fmt.Fprintf(out, "defaults: source fetch failed (%v) and embedded defaults could not be materialized (%v)\n", err, embeddedErr)
+			return fmt.Errorf("defaults: source fetch failed: %w; embedded defaults unavailable: %v", err, embeddedErr)
 		}
 		if applyErr := run(bashy, "--bashsharp", embedded, "apply"); applyErr != nil {
-			fmt.Fprintf(out, "defaults: source fetch failed (%v); embedded defaults apply failed (%v); run %s\n", err, applyErr, later)
-			return fmt.Errorf("defaults: embedded apply failed: %w; run %s", applyErr, later)
+			fmt.Fprintf(out, "defaults: source fetch failed (%v); embedded defaults apply failed (%v)\n", err, applyErr)
+			return fmt.Errorf("defaults: embedded apply failed: %w", applyErr)
 		}
 		return nil
 	}
 	pin, err = src.ResolveCheckout(home, "bashy")
 	if err != nil {
+		fmt.Fprintf(out, "defaults: not applied (%v)\n", err)
 		return err
 	}
 	script = filepath.Join(pin, filepath.FromSlash(selfDefaultsScript))
 	if _, err := os.Stat(script); err != nil {
 		fmt.Fprintln(out, "defaults: this release's source has no defaults command; nothing to set up")
-		return fmt.Errorf("defaults: source has no defaults command; run bashy-defaults apply")
+		return errors.New("defaults: source has no defaults command")
 	}
 	if err := run(bashy, "--bashsharp", script, "apply"); err != nil {
-		fmt.Fprintf(out, "defaults: not applied (%v); later: %s\n", err, later)
-		return fmt.Errorf("defaults: apply failed: %w; run %s", err, later)
+		fmt.Fprintf(out, "defaults: not applied (%v)\n", err)
+		return fmt.Errorf("defaults: apply failed: %w", err)
 	}
 	return nil
 }
