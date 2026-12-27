@@ -640,6 +640,7 @@ func Dispatch() {
 	status, _ := exitStatusOf(err)
 	// A verb reports its own result; only a script takes the status of a limit.
 	scriptLimitStops.n.Store(0)
+	scriptChecks.fail()
 	cli.AgentOSShutdown()
 	os.Exit(status)
 }

@@ -91,7 +91,10 @@ func ensureDecorator(stderr io.Writer) nativeDecoratorFunc {
 		}
 		if failed := runContractChecks(ctx, c, "ensure", checks, true); failed != "" {
 			contractFail(stderr, c, "postcondition", failed)
+			scriptChecks.fail()
+			return nil
 		}
+		scriptChecks.pass(checks)
 		return nil
 	}
 }

@@ -135,6 +135,7 @@ func main() {
 		if code, stopped := agentos.ScriptLimitExit(os.Stderr); stopped {
 			os.Exit(code)
 		}
+		agentos.ScriptReceipt(os.Stderr)
 	}
 
 	cli.Main()

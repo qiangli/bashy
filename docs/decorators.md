@@ -21,6 +21,12 @@ The one exception is policy: a decorator applied by an advice rule
 (`BASHY_ADVICE`) always resolves to the native, so a script cannot switch off
 what the operator imposed. See `dhnt/docs/bashpp-decorators-and-advice.md`.
 
+A script file whose `@ensure` checks all passed ends with one line on the error
+output, `bashy: all checks passed (NAMES); no limit refused a step`, so that
+whoever runs it for somebody else need not check by hand again. A failed check,
+a refused step, `-c` and a prompt have no such line; `BASHY_RECEIPT=off` turns
+it off.
+
 ## Applying one
 
 ```bash
