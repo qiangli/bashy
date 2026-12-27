@@ -170,3 +170,18 @@ func TestRunRefusesOutsideLinux(t *testing.T) {
 		t.Fatalf("got %v: %s", err, out)
 	}
 }
+
+// Each of these once spoiled a run without an error: bashy's own files landed
+// in the tested repository, and writing a trap over one hard link of git
+// replaced the control git too.
+func TestRunKeepsItsOwnFilesApart(t *testing.T) {
+	b, err := os.ReadFile("run.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"BASHY_HOME=", "XDG_CACHE_HOME=", "BASHY_OTEL_SPOOL=", "rm -f \"$f\"\n  cp \"$WORK/trap\" \"$f\""} {
+		if !strings.Contains(string(b), want) {
+			t.Errorf("run.sh no longer has %q", want)
+		}
+	}
+}

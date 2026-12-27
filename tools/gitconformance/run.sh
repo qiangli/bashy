@@ -107,6 +107,11 @@ if test -n '$FOCUS'; then
 	esac
 fi
 printf '### bashy-git call: %s\n' "\$(printf '%s ' "\$@" | tr '\n' ' ' | sed 's/ *\$//')" >>"\$log"
+# The library makes some test repositories with an empty template. That is its
+# own set-up, before the first test; refused, it would hide the whole script.
+if test \$# = 3 && test "\$1 \$2" = 'init --template='; then
+	case "\$3" in *'/trash directory.'*) set -- init "\$3" ;; esac
+fi
 # The suite names its first branch through a variable only real git reads.
 if test "\$1" = init && test -n "\$GIT_TEST_DEFAULT_INITIAL_BRANCH_NAME"; then
 	case " \$* " in
@@ -116,7 +121,7 @@ if test "\$1" = init && test -n "\$GIT_TEST_DEFAULT_INITIAL_BRANCH_NAME"; then
 fi
 err=\$(mktemp '$WORK/err.XXXXXXXX') || exit 125
 stamp=\$(mktemp '$WORK/stamp.XXXXXXXX') || exit 125
-BASHY_HOME='$WORK/bashy-home' BASHY_OTEL_SPOOL='$WORK/bashy-home/spans.jsonl' BASHY_HINTS=off '$BASHY_BIN' git "\$@" 2>"\$err"
+BASHY_HOME='$WORK/bashy-home' XDG_CACHE_HOME='$WORK/bashy-home/cache' BASHY_OTEL_SPOOL='$WORK/bashy-home/spans.jsonl' BASHY_HINTS=off '$BASHY_BIN' git "\$@" 2>"\$err"
 rc=\$?
 if test \$rc -ne 0; then
 	why=\$(grep -m1 -E "not served by|not applied by bashy|nothing ran|not supported by|needs host Git" "\$err") && {
@@ -163,10 +168,16 @@ echo "gitconformance: another git was reached: $0" >&2
 exit 125
 TRAP
 chmod 0755 "$WORK/trap"
+traps=()
 for f in "$SRC"/git "$SRC"/git-*; do
   [[ -f "$f" ]] || continue
   cp "$f" "$WORK/real/"
   [[ -x "$f" ]] || continue
+  traps+=("$f")
+done
+# These are hard links to one file: remove each, never write into it.
+for f in "${traps[@]}"; do
+  rm -f "$f"
   cp "$WORK/trap" "$f"
 done
 for f in git-upload-pack git-receive-pack git-upload-archive git-shell; do
