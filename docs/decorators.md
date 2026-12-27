@@ -133,7 +133,9 @@ tests it (as the condition of an `if` or a loop). Checks that are the last lines
 a function, a branch or a loop, are made there. In a pipe a stack holds its own part. A bare `@name()`
 above a compound command (`if`, `{`) is Bash's own form for a function `@name`.
 
-The checks of `@require` and `@ensure` are code: they reach the decorator as
+The checks of `@require` and `@ensure` are code. Write one as you would write it on a
+line of its own, `@ensure(test -s out && ! grep -q " kg$" out)`, or in quotes; several in
+quotes, or several plain names, are separated by commas. They reach the decorator as
 written, in double quotes as in single ones, and `$x` in them has its value at
 the time of the check. (Before this, a check in double quotes was expanded
 before the body ran.) An `@ensure` on a function that no line of the script

@@ -54,6 +54,10 @@ func isCheck(d *syntax.BashPPDecorator) bool {
 
 func checkText(d *syntax.BashPPDecorator) string {
 	var b strings.Builder
+	if d.Check != nil {
+		syntax.NewPrinter(syntax.SingleLine(true)).Print(&b, d.Check)
+		return strings.TrimSuffix(strings.TrimPrefix(b.String(), "("), ")")
+	}
 	for i, arg := range d.Args {
 		if i > 0 {
 			b.WriteString("; ")
@@ -302,9 +306,9 @@ func printBashSharpHelp(w io.Writer) {
     read, write (make or change files), destroy (remove files), net, exec (start
     a program bashy does not know). What needs more is refused before it runs,
     and the script ends with exit 126, NOT COMPLETE.
-@require("CHECK")  CHECK must succeed before the function; else it does not run, exit 3.
-@ensure("CHECK")   CHECK must succeed after it; else exit 3. CHECK is any command
-    or function. Above a command they hold the whole line below, with its && and
+@require(CHECK)  CHECK must succeed before the function; else it does not run, exit 3.
+@ensure(CHECK)   CHECK must succeed after it; else exit 3. CHECK is any command
+    or function, as you would write it on a line: @require(test -s in && ready). Above a command they hold the whole line below, with its && and
     ||, and a failure of either ends the script there. As the last lines of the
     file or of a block, checks are made at that place. The script ends with a
     line that names the checks that passed and those that were not made.
