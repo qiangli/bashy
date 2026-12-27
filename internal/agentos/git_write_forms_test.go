@@ -110,3 +110,48 @@ func TestGitReflogReadsExistingEntries(t *testing.T) {
 		t.Fatalf("%q %v", out.String(), err)
 	}
 }
+
+func TestGitCommitAllPreservesFilesInsideLegacyNestedCheckout(t *testing.T) {
+	root := t.TempDir()
+	t.Chdir(root)
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	for _, key := range []string{"GIT_AUTHOR_NAME", "GIT_COMMITTER_NAME"} {
+		t.Setenv(key, "T")
+	}
+	for _, key := range []string{"GIT_AUTHOR_EMAIL", "GIT_COMMITTER_EMAIL"} {
+		t.Setenv(key, "t@t")
+	}
+	git := func(args ...string) string {
+		t.Helper()
+		data, err := exec.Command("/usr/bin/git", args...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %s %v", args, data, err)
+		}
+		return string(data)
+	}
+	git("init", "-q")
+	if err := os.WriteFile("a", []byte("base"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	git("add", "a")
+	git("commit", "-qm", "base")
+	git("clone", "-q", ".", "sub")
+	git("update-index", "--add", "--cacheinfo", "100644", strings.TrimSpace(git("rev-parse", "HEAD:a")), "sub/a")
+	git("commit", "-qm", "legacy")
+	before := git("rev-parse", "HEAD")
+	if err := os.WriteFile("a", []byte("edit"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	cmd := gitCmd()
+	cmd.SetArgs([]string{"commit", "-am", "edit"})
+	err := cmd.Execute()
+	if err != nil && git("rev-parse", "HEAD") != before {
+		t.Fatal("refusal moved HEAD")
+	}
+	if got := git("show", "HEAD:sub/a"); got != "base" {
+		t.Fatalf("lost nested file: %q", got)
+	}
+	if got := git("diff", "--cached", "--name-only"); got != "" {
+		t.Fatalf("unexpected staged changes: %q", got)
+	}
+}
