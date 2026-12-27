@@ -70,6 +70,14 @@ func agentIdentityGate(argv []string, stderr io.Writer) (code int, refused bool)
 		strings.EqualFold(strings.TrimSpace(os.Getenv(bus.AdHocIdentityEnv)), "off") {
 		return 0, false
 	}
+	// A worker inside its vendor's sandbox cannot reach its launcher. Its launch
+	// record still shows that it is an agent of this host, which is all that a
+	// claim needs: it is advice to the others and grants nothing.
+	if argv[0] == "claim" {
+		if _, launched := bus.LaunchedOutOfReach(); launched {
+			return 0, false
+		}
+	}
 	fmt.Fprintf(stderr, "bashy %s: %v\n%s\n", argv[0], err, bus.AgentIDGuidance())
 	return 2, true
 }
