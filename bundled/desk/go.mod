@@ -4,7 +4,7 @@ go 1.27.0
 
 toolchain go1.27.5
 
-require github.com/qiangli/yoke v0.0.0-20261227212642-5ab3211517b8
+require github.com/qiangli/yoke v0.0.0-20261227221952-e9ccc586c1a7
 
 require (
 	github.com/ProtonMail/go-crypto v1.4.1 // indirect
