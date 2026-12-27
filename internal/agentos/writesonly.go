@@ -21,6 +21,7 @@ import (
 	"sync/atomic"
 
 	"github.com/bashsharp/bashsharp/front"
+	"github.com/benhoyt/goawk/parser"
 	"github.com/qiangli/bash/interp"
 	"github.com/qiangli/bash/pathconv"
 	"github.com/qiangli/bash/syntax"
@@ -344,6 +345,9 @@ func writesOnlyHandler() func(interp.ExecHandlerFunc) interp.ExecHandlerFunc {
 			if onlyReads(r.effects(args, 0, false)) {
 				return next(ctx, args)
 			}
+			if args[0] == "find" && inProcess(args[0]) && !r.startsAnother(args[0]) && findReadExec(args, r) {
+				return next(ctx, args)
+			}
 			var targets []writeTarget
 			var ok bool
 			switch {
@@ -383,6 +387,82 @@ func writesOnlyHandler() func(interp.ExecHandlerFunc) interp.ExecHandlerFunc {
 			return next(ctx, call)
 		}
 	}
+}
+
+// findReadExec is a run-time exception for find actions that only start
+// system readers. The ordinary effect reader has already had the first say.
+func findReadExec(argv []string, r effectReader) bool {
+	plain := []string{"find"}
+	actions := 0
+	for i := 1; i < len(argv); i++ {
+		a := argv[i]
+		switch {
+		case a == "-delete" || strings.HasPrefix(a, "-files0-from") || strings.HasPrefix(a, "-fprint") || a == "-fls":
+			return false
+		case a == "-exec" || a == "-execdir" || a == "-ok" || a == "-okdir":
+			start := i + 1
+			for i++; i < len(argv) && argv[i] != ";" && !(argv[i] == "+" && i > start && argv[i-1] == "{}"); i++ {
+			}
+			if start < len(argv) && argv[start] == "awk" && (len(argv) < 2 || strings.HasPrefix(argv[1], "-")) {
+				return false // a found name beginning with - can become an awk option
+			}
+			if i == len(argv) || !findSystemReader(argv[start:i], r) {
+				return false
+			}
+			actions++
+		default:
+			plain = append(plain, a)
+		}
+	}
+	return actions > 0 && onlyReads(r.effects(plain, 0, false))
+}
+
+// find invokes the system's program, even when bashy has a tool of that name.
+// The listed programs cannot write a file through a file name or option.
+func findSystemReader(argv []string, r effectReader) bool {
+	if len(argv) == 0 || strings.ContainsAny(argv[0], `/\\{}`) || r.startsAnother(argv[0]) || r.changed(loaderNames) {
+		return false
+	}
+	switch argv[0] {
+	case "grep", "cat", "head", "tail", "wc", "test", "[", "cmp", "ls", "stat", "echo", "printf", "basename", "dirname", "cksum", "cut", "tr", "nl", "od", "du", "df", "readlink", "pwd", "true", "false":
+		return systemReads(argv)
+	case "awk":
+		programAt := 1
+		for programAt < len(argv) {
+			a := argv[programAt]
+			if a == "-F" || a == "-v" {
+				programAt += 2
+			} else if a == "--" {
+				programAt++
+				break
+			} else if strings.HasPrefix(a, "-F") || strings.HasPrefix(a, "-v") {
+				programAt++
+			} else {
+				break
+			}
+		}
+		if programAt >= len(argv) || strings.Contains(argv[programAt], "{}") || !slices.ContainsFunc(argv[programAt+1:], func(a string) bool { return strings.Contains(a, "{}") }) {
+			return false // no found operand means no reason to add an exception
+		}
+		args := slices.Clone(argv[1:])
+		for i, a := range args {
+			if strings.Contains(a, "{}") {
+				if i+1 <= programAt || a != "{}" {
+					return false // a found name must not become program text or an option
+				}
+				args[i] = "file"
+			}
+		}
+		source, ok := awkProgram(args)
+		if !ok || strings.Contains(source, "ARGV") || strings.Contains(source, "ENVIRON") {
+			return false
+		}
+		if _, err := parser.ParseProgram([]byte(source), &parser.ParserConfig{RegexCompiler: anyRegex{}}); err != nil {
+			return false // a different system awk might accept what goawk cannot parse
+		}
+		return onlyReads(awkEffects(args))
+	}
+	return false
 }
 
 // plainSettings are the names after -o that change nothing about the limit.
