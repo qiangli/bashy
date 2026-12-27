@@ -40,6 +40,9 @@ func TestDagMdReleaseTargets(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The host's bashy can be another release. It stores its own source under
+	// BASHY_HOME, and later tests would build their adapters from it, so the
+	// shim below gives it a home of its own.
 	t.Setenv("TIMEOUT_BINARY", timeoutBin)
 	t.Setenv("BASHY_RELEASE_SSH", "")
 	t.Setenv("BASHY_RELEASE_FROM", "")
@@ -69,7 +72,7 @@ case "$verb:$1" in
   dag:*) printf '%s\n' "dag $*" >> "$FIXTURE/stages"
     case "$*" in *"go mod verify"*) [ -z "${FAIL_VERIFY:-}" ];; esac;;
   scripts/go-tool.sh:release) if [ "$2" = evidence-note ]; then echo "$COMMIT"; fi;;
-  timeout:*) exec "$TIMEOUT_BINARY" timeout "$@";;
+  timeout:*) BASHY_HOME="$FIXTURE/installed-home" exec "$TIMEOUT_BINARY" timeout "$@";;
   gh:release) if [ "$2" = view ]; then echo v2.3.3; fi;;
   ssh:-o|outpost:ssh)
     if [ "$verb" = ssh ]; then host=$4; else host=$2; fi
