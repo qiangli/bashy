@@ -224,7 +224,8 @@ code to manage members.
 
 Team supplies member choices via `GET /api/team`. Today and Team together
 can read `GET /api/today/chat/projects` for open sprint ids, numbers and
-titles. Resolve the folder from the open sprint on the computer. No folder
+titles. Resolve the folder from the open sprint, or the computer's own choice
+when there is no sprint, on the computer. No folder
 or project list travels to a phone. Refuse unattended work, phone and app
 pass management, assistant assignment, approvals, shaping and standalone terminals. Team alone never grants Today Terminal.
 Explain on the phone which actions stay on the computer.
@@ -538,10 +539,12 @@ PASS TestTodaySender
 exit: 0
 
 ### A-38
-For work without a sprint, require an existing checkout offered by this computer.
+A chat needs no sprint. With no sprint and no folder the computer uses its first offered checkout, or a private folder of bashy's own when it has none, never the home folder. A folder that is named must be a checkout offered by this computer.
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayStartSession
 PASS TestTodayStartSession
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayStartWithoutSprint
+PASS TestTodayStartWithoutSprint
 ```
 exit: 0
 
@@ -690,7 +693,7 @@ PASS TestTodayChatRealHandlerSecurity
 exit: 0
 
 ### A-57
-Hosted Today names the selected computer in the agent menu and remembers the owner's choice in this browser. An offline choice stays selected and other owners' computers are absent.
+Hosted Today names the selected computer beside the agent and remembers the owner's choice in this browser. An offline choice stays selected and other owners' computers are absent.
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/webconsole TestHostedTodayComputer
 PASS TestHostedTodayComputer
@@ -819,7 +822,7 @@ PASS TestTodayNoAssistantStart
 exit: 0
 
 ### A-73
-Browser. With no assistant the list opens with no assistant row. Only the explicit menu action appoints an eligible agent, whose row then comes first.
+Browser. With no assistant the list opens with no assistant row. Only the explicit action at the end of the list appoints an eligible agent, whose row then comes first.
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayAssistantMenu
 PASS TestTodayAssistantMenu
@@ -827,7 +830,7 @@ PASS TestTodayAssistantMenu
 exit: 0
 
 ### A-74
-Browser. Change the assistant from another member's menu. The current assistant has no assignment action. An active turn finishes before reassignment.
+Browser. Change the assistant from the list after choosing another member. The current assistant has no assignment action. An active turn finishes before reassignment.
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayAssistantChange
 PASS TestTodayAssistantChange
@@ -867,10 +870,12 @@ PASS TestTodaySprintPicker
 exit: 0
 
 ### A-79
-Browser. Something new, no sprint yet is always last. Only that option shows Folder. Offer only full checkouts outside temporary and internal storage. Prefer the last eligible folder, then the server checkout, then the one used by the most open sprints. Distinguish identical names by parent. Start in that folder and send without adding a sprint.
+Browser. No sprint is the default for every agent, so a first message starts a session with no choice made, also when the computer has no sprint and no folder, or the board cannot be read. No sprint is first in the list, and after the matches while filtering. Only that option shows Folder, and only when there is more than one. Offer only full checkouts outside temporary and internal storage. Prefer the last eligible folder, then the server checkout, then the one used by the most open sprints. Distinguish identical names by parent. Start in that folder and send without adding a sprint.
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayNewWork
 PASS TestTodayNewWork
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayChatWithoutSprint
+PASS TestTodayChatWithoutSprint
 ```
 exit: 0
 
@@ -1084,7 +1089,7 @@ PASS TestTeamPhoneRead
 exit: 0
 
 ### A-105
-Only link to granted apps from Today, the conversation menu, Team and the launcher. Existing phones gain no permissions. An old Today phone following a Team bookmark gets plain instructions and a link back to Today.
+Only link to granted apps from Today, Team and the launcher. Existing phones gain no permissions. An old Today phone following a Team bookmark gets plain instructions and a link back to Today.
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/webconsole TestTeamPhoneLinks
 PASS TestTeamPhoneLinks
@@ -1309,7 +1314,7 @@ PASS TestPhoneTeamWriteBodyAndOriginChecks
 exit: 0
 
 ### A-133
-Require both Today and writable Team. Reject a folder, unattended mode, missing or invalid request id and closed sprint.
+Require both Today and writable Team. A sprint is optional: without one the computer picks the folder and does not name it. Reject a folder, unattended mode, missing or invalid request id and closed sprint.
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/webconsole TestPhoneStartRestrictions
 PASS TestPhoneStartRestrictions
@@ -1487,7 +1492,7 @@ PASS TestTodayTerminalAvailability
 exit: 0
 
 ### A-154
-Browser. The console shows machine statistics once in a panel above both panes. They stay visible when either pane closes, including at phone width. The feed and its fallback omit the duplicate. Fresh readings update the panel in place.
+Browser. The console shows the readings once, as a strip of tiles above both panes. They stay visible when either pane closes, including at phone width. The feed and its fallback omit the duplicate. Fresh readings update the panel in place.
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayStatsPanel
 PASS TestTodayStatsPanel
@@ -1539,5 +1544,41 @@ Switching Terminal off for one phone holds when the pairing list cannot be saved
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/webconsole TestPhoneTerminalOffUnsavedForOnePhone
 PASS TestPhoneTerminalOffUnsavedForOnePhone
+```
+exit: 0
+
+### A-161
+Browser. Today is the person's dashboard. The strip draws every entry of the record's status text: a count, a share, a percentage with a meter, or plain words, so a new entry needs no change here. A percentage of 90 or more says "high". Text that arrives from another computer is never drawn as markup and never makes a link; agents, sprints and todos link to the Sprint page only when this console serves it. A usual reading that is not known yet keeps its place as a dash, so the panes below never move when readings arrive. An update keeps the keyboard focus. An empty text shows no strip.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayDashboardStrip
+PASS TestTodayDashboardStrip
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayStripHoldsItsPlace
+PASS TestTodayStripHoldsItsPlace
+```
+exit: 0
+
+### A-162
+Browser. The Today and Chat panes are one pair of cards. Their tops, bars and bottoms line up, on a laptop and on a large screen, under a strip of the same width. Both bars hold only a title on the left and actions on the right, in one font and size. The choice of agent is in the chat's content, not in its bar, and there is no "more" menu. At phone width nothing overflows.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayPanesAligned
+PASS TestTodayPanesAligned
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayStackHoldsItsPlace
+PASS TestTodayStackHoldsItsPlace
+```
+exit: 0
+
+### A-163
+Browser. A feed page with no font of its own gets the font and size of the chat beside it. A font the page sets still wins.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayFeedFont
+PASS TestTodayFeedFont
+```
+exit: 0
+
+### A-164
+Browser. An agent started from Today keeps its Terminal when it is made the assistant. The Terminal opens the screen of the session it already had.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayAssistantKeepsTerminal
+PASS TestTodayAssistantKeepsTerminal
 ```
 exit: 0

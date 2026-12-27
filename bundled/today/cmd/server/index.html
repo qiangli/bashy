@@ -5,29 +5,45 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Today</title>
 <style>
-  :root { color-scheme: light dark; font: 16px/1.5 system-ui, sans-serif; }
-  body { margin: 0; }
-  main { max-width: 48rem; margin: auto; padding: 2rem 1.25rem; }
-  h1 { font-size: clamp(2rem, 8vw, 3.5rem); margin: 0 0 1rem; }
-  h2 { font-size: 1.125rem; margin: 2rem 0 .5rem; }
-  ol { margin: 0; padding-left: 1.5rem; }
-  li { padding: .5rem 0; overflow-wrap: anywhere; }
-  code { display: block; margin: .25rem 0; overflow-wrap: anywhere; }
-  button { font: inherit; cursor: pointer; }
-  p { margin: .25rem 0; }
-  #status { white-space: pre-line; }
-  #pages:not([hidden]) { display: flex; flex-wrap: wrap; gap: 0 1.25rem; margin-bottom: 1rem; }
-  bashy-stats:not(:defined) { display: none; }
-  bashy-stats {
-    margin-top: 1rem;
+  /* The console's own font, sizes and colours, so the feed reads as one page
+     with the chat beside it. */
+  :root {
+    color-scheme: light dark; font: 15px/1.5 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
     --foreground: light-dark(#18181b, #fafafa);
     --background: light-dark(#f2f2f5, #09090b);
     --card: light-dark(#fff, #18181b);
     --border: light-dark(#e4e4e7, #27272a);
+    --muted: light-dark(#f4f4f5, #27272a);
     --muted-foreground: light-dark(#71717a, #a1a1aa);
     --primary: light-dark(#2563eb, #60a5fa);
     --warn: light-dark(#b45309, #fbbf24);
   }
+  body { margin: 0; color: var(--foreground); }
+  main { max-width: 48rem; margin: auto; padding: 1.5rem 1.25rem; }
+  h1 { font-size: 22px; line-height: 1.3; font-weight: 650; margin: 0 0 .75rem; }
+  h2 { font-size: 13px; line-height: 1.4; font-weight: 650; color: var(--muted-foreground); margin: 1.5rem 0 .25rem; }
+  ol { margin: 0; padding: 0 0 0 1.75rem; }
+  li { padding: .7rem 0; overflow-wrap: anywhere; }
+  li + li { border-top: 1px solid var(--border); }
+  li::marker { color: var(--muted-foreground); font-size: 13px; }
+  strong { font-weight: 600; }
+  li p, #closing { font-size: 14px; color: var(--muted-foreground); }
+  code { display: block; width: fit-content; max-width: 100%; box-sizing: border-box; margin: .35rem 0; padding: .15rem .5rem; border-radius: 6px;
+    background: var(--muted); font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; overflow-wrap: anywhere; }
+  a { color: var(--primary); text-underline-offset: 3px; }
+  li > a, footer { font-size: 14px; }
+  button { font: inherit; font-size: 14px; cursor: pointer; color: inherit; background: transparent; border: 1px solid var(--border); border-radius: 8px; padding: .2rem .6rem; }
+  p { margin: .2rem 0; }
+  footer, #closing { margin-top: 1.25rem; }
+  footer { color: var(--muted-foreground); }
+  #status { white-space: pre-line; }
+  #status:empty, #stats:empty { display: none; }
+  #pages:not([hidden]) { display: flex; flex-wrap: wrap; gap: 0 1.25rem; margin-bottom: 1rem; }
+  /* Inside the console the title and the readings are in its own top bars. */
+  .framed main { max-width: none; padding: .25rem 1rem 1rem; }
+  .framed #stats, .framed bashy-stats, .framed.plain h1 { display: none; }
+  bashy-stats:not(:defined) { display: none; }
+  bashy-stats { margin-top: 1rem; }
 </style>
 </head>
 <body>
@@ -45,6 +61,10 @@
   <p id="closing"></p>
 </main>
 <script>
+  // The Today console shows this page as srcdoc. Any other frame has no strip.
+  const framed = location.href === 'about:srcdoc';
+  document.documentElement.classList.toggle('framed', framed);
+  document.documentElement.classList.add('plain');
   const status = document.querySelector('#status');
   const sections = document.querySelector('#sections');
   const defaults = document.querySelector('main').dataset.defaults;
@@ -95,10 +115,11 @@
     if (data.schema !== 'dhnt.today/v1') throw Error('Unexpected today format. Run bashy today --json.');
     const view = {heading: 'Today', show_summaries: true, ...inherited, ...personal};
     document.querySelector('h1').textContent = view.heading;
+    document.documentElement.classList.toggle('plain', view.heading === 'Today');
     document.title = view.heading;
     status.textContent = data.limited ? data.limited_reason : '';
-    showStats(data.stats || '', false);
-    served.then(names => showStats(data.stats || '', names.has('sprint'))).catch(() => {});
+    if (!framed) showStats(data.stats || '', false);
+    if (!framed) served.then(names => showStats(data.stats || '', names.has('sprint'))).catch(() => {});
     let index = 1;
     for (const section of data.sections) {
       const block = add(sections, 'section');
@@ -110,7 +131,7 @@
         const row = add(list, 'li');
         add(row, 'strong', item.title);
         if (view.show_summaries && item.summary) add(row, 'p', item.summary);
-        add(row, 'code', item.next);
+        if (item.next) add(row, 'code', item.next);
         if (/^https?:\/\//.test(item.link || '')) {
           add(row, 'a', 'Open ' + item.title).href = item.link;
         }

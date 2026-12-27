@@ -367,7 +367,7 @@ func TestContract(t *testing.T) {
 			text = after
 		}
 	}
-	if !strings.HasPrefix(out.String(), "2 agents live · 1 sprint running · 3 of 4 machines online · cpu 12% · mem 61% · disk 70%\n") ||
+	if !strings.HasPrefix(out.String(), "2 agents live · 1 sprint running · 1 todo open · 3 of 4 machines online · cpu 12% · mem 61% · disk 70%\n") ||
 		!strings.HasSuffix(out.String(), doc.CaughtUp+"\nAll apps · dhnt.io · tessaro.sh · niwota.info\n") ||
 		!strings.Contains(out.String(), `Say "plan with me" to go through them.`) ||
 		strings.Contains(out.String(), "bashy approve deny req-1") {
@@ -578,7 +578,7 @@ func TestSlowReadAnswersWithinBudget(t *testing.T) {
 	for _, u := range first.Updating {
 		late[u] = true
 	}
-	if !late["resource system --json"] || first.Stats != "2 agents live · 1 sprint running · 3 of 4 machines online" {
+	if !late["resource system --json"] || first.Stats != "2 agents live · 1 sprint running · 1 todo open · 3 of 4 machines online" {
 		t.Fatalf("cold stats: %q, updating %v", first.Stats, first.Updating)
 	}
 	if !late["inbox --json"] || first.Limited || has(first, "1 new inbox message") || refreshes != 1 {
@@ -589,7 +589,7 @@ func TestSlowReadAnswersWithinBudget(t *testing.T) {
 		t.Fatalf("refresh: %v %q", err, out.String())
 	}
 	second := look(slow)
-	if second.Stats != "2 agents live · 1 sprint running · 3 of 4 machines online · cpu 12% · mem 61% · disk 70%" {
+	if second.Stats != "2 agents live · 1 sprint running · 1 todo open · 3 of 4 machines online · cpu 12% · mem 61% · disk 70%" {
 		t.Fatalf("cached stats: %q", second.Stats)
 	}
 	if len(second.Updating) == 0 || !has(second, "1 new inbox message") {

@@ -65,7 +65,7 @@ func TestDefaultPageRenders(t *testing.T) {
 	if err := tmpl.Execute(&out, doc); err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"<p>cpu 12%</p>", `href="https://example.invalid/apps"`, ">All apps</a>", "<h2>Work</h2>", "3 new todos", "<code>bashy todo list</code>", "Still updating, shown from your last look: inbox --json"} {
+	for _, want := range []string{`<p class="stats">cpu 12%</p>`, `href="https://example.invalid/apps"`, ">All apps</a>", "<h2>Work</h2>", "3 new todos", "<code>bashy todo list</code>", "Still updating, shown from your last look: inbox --json"} {
 		if !bytes.Contains(out.Bytes(), []byte(want)) {
 			t.Fatalf("page missing %q:\n%s", want, out.String())
 		}
