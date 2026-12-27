@@ -909,21 +909,24 @@ func TestGitCachedDiffAndExternalFallback(t *testing.T) {
 		t.Fatalf("applied patch missing from index: err=%v, patch=%s", err, out)
 	}
 
+	if out, err := run("diff", "--cached", "--numstat"); err != nil || out != "1\t1\ta.txt\n" {
+		t.Fatalf("native numstat: %v %q", err, out)
+	}
 	// An unsupported native form must require explicit delegation.
-	if out, err := run("diff", "--cached", "--numstat"); err == nil || !strings.Contains(err.Error(), "--external=true") {
+	if out, err := run("diff", "--cached", "--word-diff=plain"); err == nil || !strings.Contains(err.Error(), "--external=true") {
 		t.Fatalf("native refusal: err=%v, output=%q", err, out)
 	}
-	if out, err := run("diff", "--external=true", "--cached", "--numstat"); err != nil || !strings.Contains(out, "a.txt") || strings.Contains(out, "unknown flag") {
+	if out, err := run("diff", "--external=true", "--cached", "--word-diff=plain"); err != nil || !strings.Contains(out, "a.txt") || strings.Contains(out, "unknown flag") {
 		t.Fatalf("host fallback: err=%v, output=%q", err, out)
 	}
-	if out, err := run("--external=true", "diff", "--cached", "--numstat"); err != nil || !strings.Contains(out, "a.txt") {
+	if out, err := run("--external=true", "diff", "--cached", "--word-diff=plain"); err != nil || !strings.Contains(out, "a.txt") {
 		t.Fatalf("host fallback with door flag first: err=%v, output=%q", err, out)
 	}
 	// Without host git on PATH, an unserved flag must refuse loudly (exit 128,
 	// never "unknown flag" or empty success).
 	origPath := os.Getenv("PATH")
 	t.Setenv("PATH", t.TempDir())
-	if out, err := run("diff", "--cached", "--numstat"); err == nil || strings.Contains(err.Error(), "unknown flag") {
+	if out, err := run("diff", "--cached", "--word-diff=plain"); err == nil || strings.Contains(err.Error(), "unknown flag") {
 		t.Fatalf("no host git refusal: err=%v, out=%q", err, out)
 	}
 	t.Setenv("PATH", origPath)

@@ -471,17 +471,7 @@ func gitCommitCmd() *cobra.Command {
 				if cmd.Flags().Changed("message") {
 					return fmt.Errorf("git commit: -m and -F are mutually exclusive")
 				}
-				var data []byte
-				var err error
-				if messageFile == "-" {
-					data, err = io.ReadAll(cmd.InOrStdin())
-				} else {
-					data, err = os.ReadFile(messageFile)
-				}
-				if err != nil {
-					return fmt.Errorf("git commit -F %s: %w", messageFile, err)
-				}
-				message = string(data)
+
 			}
 			var argv []string
 			for _, key := range []string{"user.name", "user.email"} {
@@ -501,7 +491,9 @@ func gitCommitCmd() *cobra.Command {
 			if cmd.Flags().Changed("author") {
 				argv = append(argv, "--author="+author)
 			}
-			if cmd.Flags().Changed("message") || cmd.Flags().Changed("file") {
+			if cmd.Flags().Changed("file") {
+				argv = append(argv, "-F", messageFile)
+			} else if cmd.Flags().Changed("message") {
 				argv = append(argv, "-m", message)
 			} else if len(args) == 1 {
 				argv = append(argv, "-m", args[0])
@@ -510,6 +502,7 @@ func gitCommitCmd() *cobra.Command {
 				argv = append(append(argv, "--"), paths...)
 			}
 			ctx := outgit.WithRequiredCommitIdentity(outgit.WithAuthor(cmd.Context(), authorName, authorEmail))
+			ctx = outgit.WithCommitInput(ctx, cmd.InOrStdin())
 			res, err := gitExecOrExternal(ctx, ".", argv, false)
 			if err != nil {
 				return err
@@ -866,6 +859,9 @@ func gitFetchCmd() *cobra.Command {
 					SSHKey:   sshKey,
 				},
 			})
+			if errors.Is(err, outgit.ErrFetchCheckedOut) {
+				return renderGitResult(cmd, &outgit.ExecResult{ExitCode: 128, Stderr: "fatal: " + err.Error() + "\n"})
+			}
 			if err != nil {
 				return err
 			}

@@ -57,7 +57,7 @@ func TestGitDiffRevisionForms(t *testing.T) {
 	checkMatchesHost := func(name string, args ...string) {
 		t.Helper()
 		want := host(args...)
-		got, err := run(append([]string{"--external=true"}, args...)...)
+		got, err := run(args...)
 		if err != nil {
 			t.Fatalf("%s: unexpected error with host git installed: %v", name, err)
 		}
@@ -105,9 +105,10 @@ func TestGitDiffRevisionForms(t *testing.T) {
 	host("add", "a.txt")
 	checkMatchesHost("HEAD staged", "diff", "HEAD")
 
-	// Without host git on PATH, an unserved form must refuse loudly (never empty).
+	// Native revision diffs must also match when there is no executable on PATH.
+	want := host("diff", "HEAD")
 	t.Setenv("PATH", t.TempDir())
-	if out, err := run("diff", "HEAD"); err == nil {
-		t.Fatalf("diff HEAD with no host git succeeded silently: %q", out)
+	if got, err := run("diff", "HEAD"); err != nil || got != want {
+		t.Fatalf("diff HEAD: %v, got %q want %q", err, got, want)
 	}
 }
