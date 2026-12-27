@@ -68,7 +68,7 @@ Each message runs the assistant once; nothing keeps running after the answer.
 
 ## The agent's terminal
 
-The signed-in owner at this computer may open Terminal beside a running
+The signed-in owner and an authorized LAN phone may open Terminal beside a running
 agent and switch between Chat and Terminal in the same pane. The divider and
 the controls that hide or restore a pane still work. Opening, switching,
 reloading, resizing the page and closing never start, stop, restart or
@@ -84,17 +84,54 @@ shared with `chat attach --control` in `AttachControlTo`. One follow loop
 serves both clients. The standalone Terminal keeps its own shell and resize
 behavior. Today only attaches to an existing session.
 
-1. **Local gate.** Give Today its own terminal WebSocket route and upgrade
+1. **Desktop gate.** Give Today its own terminal WebSocket route and upgrade
    check, separate from `/term/ws`. Before upgrading or opening any capture,
    require a loopback peer, the console's exact served Host and port, the
    signed-in owner's valid browser session, and a present Origin equal to
    the console's scheme, host and port. Ignore forwarded headers when
    deciding origin and peer. A forged Host matching the Origin still fails.
-2. **No remote access.** Exclude the route by name from phone access and the
-   hosted relay. A Today pass, a terminal pass, a Team grant and combinations
-   of those grants give no access. Hide the button on phones, remote and
-   hosted pages. Refuse direct attempts to watch or control even through a
-   relay whose last hop is loopback.
+2. **Paired phone gate.** Only the managed LAN listener can admit a
+   paired browser. Require its exact served address and port, one matching
+   Origin, no forwarding or hosted hop, an active remembered network and
+   the live device's own valid browser session. Require both `today` and
+   `today:terminal` on the pass. New browser codes that include Today
+   include this permission and explain watch and keyboard control before
+   scanning. Old passes keep their original rights until the owner selects Allow Terminal for that paired Today browser in Phone access. A standalone terminal grant
+   never substitutes for this permission. The Today permission cannot
+   open a shell or widen other grants.
+   The signed-in owner at this computer can switch phone Terminal off
+   in Phone access. This preference defaults on and survives restarts.
+   When off, deny upgrades, hide the button and close live phone viewers,
+   releasing keyboards. Leave desktop terminals and other phone actions
+   alone. Off closes the viewers before it saves. When it cannot save, it
+   stays off, says so and says how to fix it; on is only on once saved.
+   Turning it back on never takes a keyboard. Removing a device,
+   signing out, expiry, access shutdown or network suspension also end
+   access. Recheck the live grant before opening a capture, taking the
+   keyboard or writing. Never accept a hosted or relayed terminal.
+   Match both permissions exactly and independently. Neither implies the
+   other or any standalone shell permission. Only the local owner creates
+   these codes or changes policy. Renewal, sign-in and Team changes never
+   widen a pass. Missing policy means on. Unreadable or invalid policy
+   means off with a repair message. Identify the LAN connection by its
+   accepting listener, never a header. Register before the final check and
+   synchronize upgrade and keyboard acquisition with policy changes.
+   Revalidate the live store at least every 100 ms, including removals by
+   another process. Close a sleeping or unreachable viewer and release its
+   keyboard within 15 seconds without a heartbeat response. The desktop
+   identifies the holding phone by name and can take the keyboard back.
+   Never resize the agent from the phone.
+
+   At pairing and before individual consent, explain that whoever holds
+   the phone can type anything the agent accepts, including answers to
+   permission questions. On HTTP explain that the network must be trusted.
+   This exception concerns keystrokes only. Today approval buttons remain
+   unavailable. Show the device name and last use at individual consent.
+   Require the owner's signed-in loopback session, exact Host and Origin.
+   Under the pairing store lock update only a live Today browser, preserving
+   expiry and all other rights. Removal wins. The same row can withdraw
+   Terminal immediately. An old phone says “Allow Terminal for this phone
+   in Phone access on your computer.”
 3. **Watching and typing.** Every connection starts watching. The server
    drops input until that connection holds the keyboard. Only a person's
    keystrokes or paste may become input. Allow only keyboard, composition, paste, click and wheel events while
@@ -189,7 +226,7 @@ Team supplies member choices via `GET /api/team`. Today and Team together
 can read `GET /api/today/chat/projects` for open sprint ids, numbers and
 titles. Resolve the folder from the open sprint on the computer. No folder
 or project list travels to a phone. Refuse unattended work, phone and app
-pass management, assistant assignment, approvals, shaping and terminals.
+pass management, assistant assignment, approvals, shaping and standalone terminals. Team alone never grants Today Terminal.
 Explain on the phone which actions stay on the computer.
 
 Claim a request id of 1 to 128 ASCII letters, digits, dots, underscores,
@@ -1343,7 +1380,7 @@ PASS TestTodayTerminalGate
 exit: 0
 
 ### A-141
-Browser and server. Real paired passes for Today, terminal and combined grants including Team, a remote computer and a hosted relay have no button. Direct terminal requests through those paths cannot read or control even with a loopback relay hop. Exercise the phone route filter and the endpoint separately.
+Browser and server. Legacy passes without `today:terminal`, including Today, terminal and combined grants including Team, a remote computer and a hosted relay have no button. Direct terminal requests through those paths cannot read or control even with a loopback relay hop. Exercise the phone route filter and the endpoint separately.
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayTerminalLocalOnly
 PASS TestTodayTerminalLocalOnly
@@ -1454,5 +1491,53 @@ Browser. The console shows machine statistics once in a panel above both panes. 
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayStatsPanel
 PASS TestTodayStatsPanel
+```
+exit: 0
+
+### A-155
+A newly paired Today phone on the active LAN may watch. Missing, stale, expired, wrong or revoked grants, peers, owner cookies on the LAN, non-managed listeners, forged Host, missing or multiple Origin, forwarded and hosted connections fail before capture. Check the route and handler independently, including both directions of exact permission matching, renewal and forged listener headers. No standalone shell access.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestPhoneTerminalGate
+PASS TestPhoneTerminalGate
+```
+exit: 0
+
+### A-156
+Only the signed-in local owner can change the default-on Phone access switch. Persist both settings. An old Today pass stays blocked until the signed-in local owner selects Allow Terminal for that phone. Grant only today:terminal to that browser without a new scan. A pass without Today stays ineligible. Other devices and the standalone shell stay unchanged. Switching off, removal and sign-out close live sockets and release the holder without another input. Recheck expiry and network loss. Also test damaged storage, races with upgrade and take, external removal within 100 ms polling, no heartbeat for 15 seconds, named desktop takeover, per-device withdrawal, concurrent removal and rejected owner actions from a phone or relay. Desktop and unrelated phone access remain intact. A fresh connection always starts watching.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestPhoneTerminalPolicy
+PASS TestPhoneTerminalPolicy
+```
+exit: 0
+
+### A-157
+At phone width the pairing notice explains Terminal. Watch a live session, discard input while watching, explicitly take the keyboard, type exactly once, give it back and switch to chat. A competing desktop holder stays protected. Verify the old-phone guidance, the warning about permission questions, the named per-device action and unchanged PTY dimensions. With the switch off the button is absent and a direct connection fails.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestPhoneTerminalBrowser
+PASS TestPhoneTerminalBrowser
+```
+exit: 0
+
+### A-158
+Switching Terminal off holds when the setting cannot be saved: the live viewer closes, its keyboard is released, a new one is refused, and the answer and every later status say that the setting could not be saved. Switching on in that state fails and leaves it off. Once it can be saved, the warning goes away.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestPhoneTerminalOffUnsaved
+PASS TestPhoneTerminalOffUnsaved
+```
+exit: 0
+
+### A-159
+The machine-readable pairing data carries the same warnings a person sees on the command line for Terminal and Team, and none for a narrower pass.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestPairJSONNotice
+PASS TestPairJSONNotice
+```
+exit: 0
+
+### A-160
+Switching Terminal off for one phone holds when the pairing list cannot be saved: that phone's viewer closes, its keyboard is released, it cannot reconnect, and the answer says the change could not be saved. Another phone keeps its viewer. The phone returns only after an "on" that was saved.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestPhoneTerminalOffUnsavedForOnePhone
+PASS TestPhoneTerminalOffUnsavedForOnePhone
 ```
 exit: 0
