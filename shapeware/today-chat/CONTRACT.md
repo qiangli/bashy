@@ -1625,7 +1625,7 @@ PASS TestPhoneTerminalBrowser
 exit: 0
 
 ### A-170
-Browser. Plan with me on a paired phone lists the requests and says to answer them on the computer. It offers no sign-in, because none on a phone can answer. The computer keeps its own sign-in link.
+Browser. Plan with me on the owner's paired phone lists the requests and answers them there, with no sign-in. A phone paired for someone else reads them and is told to answer on the computer. The computer keeps its own sign-in link.
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/webconsole TestPhonePlanWithMe
 PASS TestPhonePlanWithMe

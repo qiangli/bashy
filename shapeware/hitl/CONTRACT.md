@@ -37,7 +37,7 @@ Behavioural specification for the `hitl` surface: how an agent puts a typed "nee
 ## Service rules
 
 - **One queue.** A needs request is an approval: same store, same ids, same first-decider-wins decision, same room timeline events. Raising again with the same key while the first is undecided returns the first (A-08, A-09).
-- **Who may answer.** The human may answer any of their requests. On the board the human is a signed-in owner: not the unauthenticated loopback default, not a paired device, not a cloud caller without a signed owner relationship. An agent may answer only as the active delegate, only a request routed to it and still in its scope (A-17, A-18, A-19, A-31). An agent answers on the person's own words (`--on-instruction`) only when it holds the person's assistant seat, and never a request it raised itself; a request with a non-delegable risk tag stays the person's to allow, while the seated assistant may record the person's deny (A-55 to A-61). Another person may not (A-23). From another host the person answers as the seat `person:NAME@HOST`; a person known by email answers only as that whole email, never by its first part, another domain or a seat whose proven account is someone else (A-69). The board answers as the signed-in host owner, never as the unauthenticated loopback default (A-36, A-37, A-38).
+- **Who may answer.** The human may answer any of their requests. On the board the human is a signed-in owner or the owner's own paired phone that may open the board (owner decision 2026-12-27; the pairing is checked on every request, each answer records the phone, and removing the phone ends the right at once): not the unauthenticated loopback default, not a phone paired for someone else, not a cloud caller without a signed owner relationship. An agent may answer only as the active delegate, only a request routed to it and still in its scope (A-17, A-18, A-19, A-31). An agent answers on the person's own words (`--on-instruction`) only when it holds the person's assistant seat, and never a request it raised itself; a request with a non-delegable risk tag stays the person's to allow, while the seated assistant may record the person's deny (A-55 to A-61). Another person may not (A-23). From another host the person answers as the seat `person:NAME@HOST`; a person known by email answers only as that whole email, never by its first part, another domain or a seat whose proven account is someone else (A-69). The board answers as the signed-in host owner, never as the unauthenticated loopback default (A-36, A-37, A-38).
 - **A delegation names one agent.** The person designates an agent by a name of its own. A name that stands for every session nobody can name (`unattributed`) is refused and nothing is written (A-76, A-77). A record that carries it, from before this rule, covers nobody: no request is routed to it and nobody answers as its delegate (A-78, A-79). A session nobody can name is refused with the way it takes a name, never with a delegation to itself; an agent with a name is still told the delegation that would let it answer (A-80).
 - **On behalf.** A delegate's answer is recorded as made by the delegate on the human's behalf (`decision.by`, `decision.on_behalf_of`, `decision.via` `delegate`) and listed by `approve list --all --on-behalf` (A-19, A-20).
 - **Human only.** Only the human designates, revokes (A-13) or overrides (A-21). An override replaces the standing decision and keeps the one it replaced in `prior_decisions` (A-22, A-28). Revoking takes effect at once: what was delegated escalates to the human and the former delegate is refused (A-31, A-33).
@@ -594,10 +594,11 @@ PASS TestNeedsLoginRejectsExternal
 exit: 0
 
 ### A-66
-A paired device cannot answer.
+The owner's paired phone answers a request. A phone whose pairing ended or was removed, one paired for someone else, one that may not open the board, and a request from another site are refused and decide nothing. The right covers requests only: other owner-only actions stay refused on a phone.
 ```console
-$ session gotest github.com/qiangli/yoke/pkg/webconsole TestBoardAnswerRefusesPairedDevice
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestBoardAnswerRefusesPairedDevice && session gotest github.com/qiangli/yoke/pkg/webconsole TestPhoneAnswersRequests
 PASS TestBoardAnswerRefusesPairedDevice
+PASS TestPhoneAnswersRequests
 ```
 exit: 0
 
