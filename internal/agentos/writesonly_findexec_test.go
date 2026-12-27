@@ -16,6 +16,16 @@ func TestFindReadExecException(t *testing.T) {
 		{[]string{"find", "items", "-exec", "awk", "BEGIN {system(\"touch records/zz\")}", "{}", ";"}, false},
 		{[]string{"find", "items", "-exec", "awk", "BEGIN {print > ARGV[1]}", "{}", ";"}, false},
 		{[]string{"find", "items", "-exec", "awk", "-f", "p.awk", "{}", ";"}, false},
+		{[]string{"find", "items", "-exec", "awk", "NF != 3 || $2 !~ /^[0-9]+$/ { exit 1 }", "{}", ";"}, true},
+		{[]string{"find", "items", "-exec", "awk", "NF != 3 || $2 > 9 { exit 1 }", "{}", ";"}, true},
+		{[]string{"find", "items", "-exec", "awk", "$1 == \"a\" || $1 == \"b\" {print $2}", "{}", ";"}, true},
+		{[]string{"find", "items", "-exec", "awk", "{print $1 ? \"a\" : \"b\" > \"records/zz\"}", "{}", ";"}, false},
+		{[]string{"find", "items", "-exec", "awk", "{printf \"%s\", $1 > \"records/zz\"}", "{}", ";"}, false},
+		{[]string{"find", "items", "-exec", "awk", "{print | \"touch records/zz\"}", "{}", ";"}, false},
+		{[]string{"find", "items", "-exec", "awk", "{print |\"cat\"; x = 1 || 2}", "{}", ";"}, false},
+		{[]string{"find", "items", "-exec", "awk", "@include \"p.awk\"\n{print}", "{}", ";"}, false},
+		{[]string{"find", "items", "-exec", "awk", "/[/\"]/ {print}", "{}", ";"}, false},
+		{[]string{"find", "items", "-exec", "awk", "/[]/]/ {print}", "{}", ";"}, false},
 		{[]string{"find", "items", "-exec", "env", "base64", "-o", "records/zz", "{}", ";"}, false},
 		{[]string{"find", "items", "-exec", "sort", "-o", "records/zz", "{}", ";"}, false},
 		{[]string{"find", "items", "-exec", "sed", "-i", "s/x/y/", "{}", ";"}, false},
@@ -27,5 +37,15 @@ func TestFindReadExecException(t *testing.T) {
 		if got := findReadExec(tc.argv, r); got != tc.want {
 			t.Errorf("findReadExec(%q) = %v, want %v", tc.argv, got, tc.want)
 		}
+	}
+}
+
+func TestFindReadExecGawkPersist(t *testing.T) {
+	argv := []string{"find", "items", "-exec", "awk", "NF != 3 { exit 1 }", "{}", ";"}
+	r := effectReader{limit: true, uncapped: true, env: func() []string {
+		return []string{"GAWK_PERSIST_FILE=records/zz"}
+	}}
+	if findReadExec(argv, r) {
+		t.Error("awk is allowed although GAWK_PERSIST_FILE names a file it writes")
 	}
 }

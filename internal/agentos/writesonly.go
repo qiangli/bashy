@@ -389,6 +389,16 @@ func writesOnlyHandler() func(interp.ExecHandlerFunc) interp.ExecHandlerFunc {
 	}
 }
 
+// The system's awk reads some programs differently from the parser used here:
+// `print A ? B : C > F` is a redirection for one and a comparison for the
+// other, gawk loads files with @, and a slash may stand inside [...]. A program
+// that has one of these keeps the refusal.
+var (
+	awkDialects = regexp.MustCompile(`@|system|ARGV|ENVIRON|\[\^?\]?[^\]]*/`)
+	awkPrints   = regexp.MustCompile(`print`)
+	awkSends    = regexp.MustCompile(`>|(^|[^|])\|([^|]|$)`)
+)
+
 // findReadExec is a run-time exception for find actions that only start
 // system readers. The ordinary effect reader has already had the first say.
 func findReadExec(argv []string, r effectReader) bool {
@@ -454,7 +464,7 @@ func findSystemReader(argv []string, r effectReader) bool {
 			}
 		}
 		source, ok := awkProgram(args)
-		if !ok || strings.Contains(source, "ARGV") || strings.Contains(source, "ENVIRON") {
+		if !ok || awkDialects.MatchString(source) || awkPrints.MatchString(source) && awkSends.MatchString(source) || r.changed([]string{"GAWK_PERSIST_FILE"}) {
 			return false
 		}
 		if _, err := parser.ParseProgram([]byte(source), &parser.ParserConfig{RegexCompiler: anyRegex{}}); err != nil {
