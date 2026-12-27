@@ -1623,3 +1623,20 @@ $ session gotest github.com/qiangli/yoke/pkg/webconsole TestPhoneTerminalBrowser
 PASS TestPhoneTerminalBrowser
 ```
 exit: 0
+
+### A-170
+Browser. Plan with me on a paired phone lists the requests and says to answer them on the computer. It offers no sign-in, because none on a phone can answer. The computer keeps its own sign-in link.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestPhonePlanWithMe
+PASS TestPhonePlanWithMe
+```
+exit: 0
+
+### A-171
+A page refused on the phone listener says what to do: a connected phone goes back, any other learns how to connect. The answer stays 403, names neither the owner nor the computer, and a script still gets the short text. A phone stays signed in as long as its pairing lasts, no longer; the owner's own sign-in is unchanged.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestPhoneRefusalSaysWhatToDo && session gotest github.com/qiangli/yoke/pkg/webconsole TestPhoneSignInLastsAsLongAsThePairing
+PASS TestPhoneRefusalSaysWhatToDo
+PASS TestPhoneSignInLastsAsLongAsThePairing
+```
+exit: 0
