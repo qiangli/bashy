@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -81,8 +82,16 @@ func claimDecorator(stderr io.Writer) nativeDecoratorFunc {
 		}
 		ref := coord.ParseRef(name)
 		ref.Name = strings.TrimSpace(ref.Name)
+		directory := ""
+		if ref.Kind == "path" && !filepath.IsAbs(ref.Name) {
+			var err error
+			directory, err = claimShellDirectory(ctx, c)
+			if err != nil {
+				return err
+			}
+		}
 		req := (coord.Request{
-			Ref: ref, Holder: coord.Self(), Intent: "script " + c.Site, Story: strings.TrimSpace(os.Getenv("WEAVE_STORY")), Mode: coord.ModeAttached, Wait: wait,
+			Ref: ref, Directory: directory, Holder: coord.Self(), Intent: "script " + c.Site, Story: strings.TrimSpace(os.Getenv("WEAVE_STORY")), Mode: coord.ModeAttached, Wait: wait,
 		}).Prepare()
 		around, _ := ctx.Value(heldClaimsKey{}).(*heldClaims)
 		for h := around; h != nil; h = h.next {
@@ -124,4 +133,29 @@ func claimDecorator(stderr io.Writer) nativeDecoratorFunc {
 		c.Next(context.WithValue(ctx, heldClaimsKey{}, held))
 		return nil
 	}
+}
+
+// Run pwd in the decorated call's shell frame. The process directory may
+// differ after cd, especially in a subshell or a function.
+func claimShellDirectory(ctx context.Context, c *nativeDecoratorCall) (string, error) {
+	f, err := os.CreateTemp("", "bashy-claim-pwd-")
+	if err != nil {
+		return "", err
+	}
+	name := f.Name()
+	_ = f.Close()
+	defer os.Remove(name)
+	quoted := "'" + strings.ReplaceAll(name, "'", "'\\''") + "'"
+	if c.Run(ctx, "builtin pwd -P > "+quoted, nil) != 0 {
+		return "", fmt.Errorf("claim: cannot read the shell's current folder")
+	}
+	data, err := os.ReadFile(name)
+	if err != nil {
+		return "", err
+	}
+	directory := strings.TrimSuffix(string(data), "\n")
+	if directory == "" {
+		return "", fmt.Errorf("claim: shell has no current folder")
+	}
+	return directory, nil
 }

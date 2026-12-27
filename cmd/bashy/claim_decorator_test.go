@@ -259,3 +259,65 @@ func TestMovingRelativeClaim(t *testing.T) {
 		}
 	}
 }
+
+func TestDecoratorUsesShellDirectory(t *testing.T) {
+	bin, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, form := range []string{"direct", "subshell", "function"} {
+		t.Run(form, func(t *testing.T) {
+			root := t.TempDir()
+			for _, name := range []string{"a", "b"} {
+				if err := os.MkdirAll(filepath.Join(root, name, "sub"), 0700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			coordDir := filepath.Join(t.TempDir(), "claims")
+			run := func(id, folder string, hold bool) *exec.Cmd {
+				body := "@claim(\"path:sub\", wait: \"200ms\")\ntouch " + id + "\n"
+				if hold {
+					body = "@claim(\"path:sub\", wait: \"200ms\")\n{ touch " + id + "; sleep 30; }\n"
+				}
+				switch form {
+				case "subshell":
+					body = "(cd " + folder + "; " + body + ")\n"
+				case "function":
+					body = "f() { " + body + " }\ncd " + folder + "\nf\n"
+				default:
+					body = "cd " + folder + "\n" + body
+				}
+				file := filepath.Join(root, id+".bsh")
+				if err := os.WriteFile(file, []byte(body), 0600); err != nil {
+					t.Fatal(err)
+				}
+				cmd := exec.Command(bin, file)
+				cmd.Dir = root
+				cmd.Env = append(fixtureEnv(), asBashyMainEnv+"=1", "BASHY_HINTS=off", "BASHY_EPISODE="+id, "BASHY_COORD_DIR="+coordDir)
+				return cmd
+			}
+			holder := run("held", "a", true)
+			holder.Stderr = os.Stderr
+			if err := holder.Start(); err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = holder.Process.Kill(); _ = holder.Wait() }()
+			for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+				if _, err := os.Stat(filepath.Join(root, "a", "held")); err == nil {
+					break
+				}
+				if time.Now().After(deadline) {
+					t.Fatal("holder did not reach body")
+				}
+			}
+			late := run("late", "a", false)
+			if out, err := late.CombinedOutput(); err == nil || late.ProcessState.ExitCode() != 9 {
+				t.Errorf("same directory admitted: %v %s", err, out)
+			}
+			other := run("other", "b", false)
+			if out, err := other.CombinedOutput(); err != nil {
+				t.Errorf("other directory refused: %v %s", err, out)
+			}
+		})
+	}
+}
