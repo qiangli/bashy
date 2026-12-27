@@ -255,8 +255,8 @@ github.com/prometheus/procfs v0.20.1 h1:XwbrGOIplXW/AU3YhIhLODXMJYyC1isLFfYCsTEy
 github.com/prometheus/procfs v0.20.1/go.mod h1:o9EMBZGRyvDrSPH1RqdxhojkuXstoe4UlK79eF5TGGo=
 github.com/prometheus/statsd_exporter v0.29.0 h1:2iaiBLpAg/WcdW4nF0UTQfjCE2DXD+1NVnCM1ulPKd8=
 github.com/prometheus/statsd_exporter v0.29.0/go.mod h1:3t+fT5ESGc0KBUfadCp43KOnVPFmbAF4c58Osotz3Zk=
-github.com/qiangli/bash v0.0.0-20261226171903-3d7da51d7fb6 h1:I1oLdm/rp7dYlToBOaIObEUS3XByQugmvNN013rHC3Q=
-github.com/qiangli/bash v0.0.0-20261226171903-3d7da51d7fb6/go.mod h1:wUD3xASzFyV1W23eTu18dZgQv+P8neWbii4zmCvI0hI=
+github.com/qiangli/bash v0.0.0-20261227004947-e60860c3060e h1:iKbFiMofp1OiAEt7AcvXQm2NsfNwFgQEqxZdQTSozTM=
+github.com/qiangli/bash v0.0.0-20261227004947-e60860c3060e/go.mod h1:wUD3xASzFyV1W23eTu18dZgQv+P8neWbii4zmCvI0hI=
 github.com/qiangli/bonsai v0.0.0-20261123172747-32d78887eb27 h1:4UJW3ptFwsnBqdW3HMLPwlAoufVUeAQafb326olDXt4=
 github.com/qiangli/bonsai v0.0.0-20261123172747-32d78887eb27/go.mod h1:2j+PlaUVQ2sMH7s+RrtS3M/0Sq1nnV0qLk6QuEPgoFg=
 github.com/qiangli/coreutils v0.0.0-20261226112355-64c13de86627 h1:C2S8KeKtrX9YDIRSAGknBHd9k9BZWoMYvHD8mMyZE1g=
