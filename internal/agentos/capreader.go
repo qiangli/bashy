@@ -30,6 +30,7 @@ type effectReader struct {
 	dir      string
 	env      func() []string // what a child gets; nil: this process's own
 	uncapped bool            // the child would not carry the gateway cap, or not as bashy
+	limit    bool            // judged for a limit in the script, not for the gateway: calls that only read count as that
 	appended bool            // more arguments follow that cannot be seen (xargs)
 	noPath   bool            // an env call takes PATH away: the system decides where to look
 	tainted  bool            // an env call sets what a shell reads before its script
@@ -75,6 +76,12 @@ func nameIn(name string, list []string) bool {
 // or does first, so a script that sets it is not judged by names any more.
 func governsStart(name string) bool {
 	return strings.EqualFold(name, "PATH") || nameIn(name, loaderNames) || nameIn(name, shellNames)
+}
+
+// governsStart is the same for this reader: a limit also takes shasum for a
+// reader, and that is a perl script.
+func (r effectReader) governsStart(name string) bool {
+	return governsStart(name) || r.limit && strings.HasPrefix(name, "PERL")
 }
 
 // changed reports whether the script gave its children another value for one
@@ -334,7 +341,7 @@ func (r effectReader) envEffects(argv []string, depth int) []string {
 				return nil
 			}
 			r.noPath = false
-		case assigned && (nameIn(name, loaderNames) || name == EnvGatewayCap):
+		case assigned && (nameIn(name, loaderNames) || r.limit && strings.HasPrefix(name, "PERL") || name == EnvGatewayCap):
 			return nil
 		case assigned && nameIn(name, shellNames):
 			r.tainted = true
@@ -385,11 +392,11 @@ func (r effectReader) foreignScript(script string, depth int) []string {
 			_, words := n.Loop.(*syntax.WordIter)
 			known = words && !n.Select
 		case *syntax.WordIter:
-			known = !governsStart(n.Name.Value)
+			known = !r.governsStart(n.Name.Value)
 		case *syntax.DeclClause:
 			known = n.Variant.Value == "export"
 		case *syntax.Assign:
-			known = n.Name != nil && n.Index == nil && n.Array == nil && !governsStart(n.Name.Value)
+			known = n.Name != nil && n.Index == nil && n.Array == nil && !r.governsStart(n.Name.Value)
 		case *syntax.ParamExp:
 			known = !n.Excl && n.Index == nil && n.Slice == nil && n.Names == 0 && n.NestedParam == nil && n.Flags == nil
 			if n.Exp != nil {
@@ -431,7 +438,7 @@ func (r effectReader) foreignCall(words []*syntax.Word, depth int) []string {
 		return nil
 	}
 	name := argv[0]
-	if !all && argumentsDecide(name) {
+	if !all && (argumentsDecide(name) || r.limit && argumentsDecide(normalizeCommandName(baseName(name)))) {
 		return nil
 	}
 	for name == "command" || name == "exec" {
@@ -473,7 +480,7 @@ func (r effectReader) foreignCall(words []*syntax.Word, depth int) []string {
 		return pure
 	case "read":
 		for i, a := range argv[1:] {
-			if !static[i+1] || a != "-r" && (!shellName.MatchString(a) || governsStart(a)) {
+			if !static[i+1] || a != "-r" && (!shellName.MatchString(a) || r.governsStart(a)) {
 				return nil
 			}
 		}

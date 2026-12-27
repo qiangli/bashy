@@ -183,7 +183,7 @@ func auditHandler(w *audit.Writer, actor audit.Actor, host string) func(interp.E
 			}
 			start := time.Now()
 
-			effects := effectsForCtx(ctx, args)
+			effects := limitEffects(ctx, args)
 			if _, guarded := advice.CapFrom(ctx); !guarded || gatewayOrigin(ctx) {
 				// A @guard keeps its own reading: a gateway cap does not widen it.
 				if ge, ok := gatewayAuditEffects(ctx, args); ok {

@@ -136,11 +136,16 @@ func noteLimitStop(ctx context.Context) {
 	}
 }
 
-// watchLimit wraps a handler that refuses commands on its own (dag's) and
-// records each refusal: the command never reached what comes after it.
+// watchLimit wraps dag's handler, which refuses commands on its own and by
+// their names. A call whose arguments show that it fits the script's limit goes
+// past it, as in a script file. Each refusal is recorded: the command never
+// reached what comes after the handler.
 func watchLimit(limit func(interp.ExecHandlerFunc) interp.ExecHandlerFunc) func(interp.ExecHandlerFunc) interp.ExecHandlerFunc {
 	return func(next interp.ExecHandlerFunc) interp.ExecHandlerFunc {
 		return func(ctx context.Context, args []string) error {
+			if !gatewayOrigin(ctx) && argumentsFit(ctx, args) != nil {
+				return next(ctx, args)
+			}
 			passed := false
 			err := limit(func(ctx context.Context, args []string) error {
 				passed = true

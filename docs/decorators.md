@@ -167,6 +167,9 @@ A cap governs what the call does, whoever does it, the shell included:
 | in a guarded call | judged as |
 |---|---|
 | a command, also inside `$(...)`, `<(...)`, a pipe, a task or a nested function | its atlas effects |
+| `find`, `xargs`, `env`, `timeout`, `nice`, `sh -c`, `bash -c` | the commands this call starts, when its arguments show them; `find` without an action reads |
+| `awk`, `sed`, `bc` by their bare names | what the program text does: `awk '{print $1}'` and `sed -n 1p` read, `print > FILE` writes, `system()` and pipes start a program. A program in a file (`-f`) is not read: `exec` or `write` as by name |
+| `md5`, `shasum`, `column`, `rev` of the system | `read` |
 | `> file`, `>> file`, `<> file`, `history -w` | `write`; `/dev/null` and the standard streams are free |
 | `/dev/fd/N`, `/dev/stdin` opened for writing | `write`: it can open the file behind it anew; `>&N` opens nothing and is free |
 | `/dev/tcp/...`, `/dev/udp/...` | `net` |
@@ -186,6 +189,11 @@ Code in a fence of another language, or imported from one, counts as unknown:
 `@effects` on the function that calls it vouches for it. A cap set by a gateway
 and one in the script both apply; neither widens the other. The gateway's cap
 also holds in `bashy --posix`, which is what `sh` runs inside bashy.
+
+The arguments can only show that a call fits the limit in the script. When they
+do not, the command is judged by its name, for the most it can do. A gateway cap
+does not use the readings of `awk`, `sed`, `bc`, plain `find` and the system
+readers.
 
 Under a gateway cap a launcher (`env`, `xargs`, `timeout`, `find -exec`) is
 judged by the command it starts. The script of a system shell (`/bin/sh -c`)

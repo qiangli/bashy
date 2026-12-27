@@ -366,6 +366,24 @@ func (r effectReader) effects(argv []string, depth int, started bool) []string {
 			return nil
 		}
 		return r.findEffects(argv[1:], depth)
+	case "awk":
+		if r.limit && !system && !started && !r.appended {
+			if eff := awkEffects(argv[1:]); eff != nil {
+				return eff
+			}
+		}
+		return declaredEffects(argv[0])
+	case "sed":
+		if r.limit && !system && !started && !r.appended {
+			if eff := sedEffects(argv[1:]); eff != nil {
+				return eff
+			}
+		}
+	case "bc":
+		if r.limit && !system && !started {
+			return []string{atlas.EffRead} // our own bc starts and writes nothing
+		}
+		return declaredEffects(argv[0])
 	case "bashy":
 		return r.bashyEffects(argv, depth)
 	case "sh", "bash":
@@ -424,6 +442,9 @@ func (r effectReader) effects(argv []string, depth int, started bool) []string {
 	// read-only environment, not by classification.
 	if shellBuiltin(name) {
 		return []string{atlas.EffPure}
+	}
+	if r.limit && r.hostReads(name) {
+		return []string{atlas.EffRead}
 	}
 	return nil
 }
@@ -751,11 +772,16 @@ func (r effectReader) findEffects(args []string, depth int) []string {
 			eff = []string{atlas.EffWrite}
 		case "-exec", "-execdir", "-ok", "-okdir":
 			var tmpl []string
+			named := false // a file name becomes an argument, and may look like an option
 			for i++; i < len(args) && args[i] != ";" && !(args[i] == "+" && args[i-1] == "{}"); i++ {
 				if strings.Contains(args[i], "{}") && args[i] != "{}" && dashCWord(tmpl) {
 					return nil // a file name becomes part of a script
 				}
+				named = named || strings.Contains(args[i], "{}")
 				tmpl = append(tmpl, strings.ReplaceAll(args[i], "{}", "PATH"))
+			}
+			if r.limit && named && (a == "-execdir" || a == "-okdir") && len(tmpl) > 0 && argumentsDecide(normalizeCommandName(baseName(tmpl[0]))) {
+				return nil
 			}
 			if eff = r.effects(tmpl, depth+1, true); eff == nil {
 				return nil
@@ -770,6 +796,9 @@ func (r effectReader) findEffects(args []string, depth int) []string {
 		}
 	}
 	if out == nil {
+		if r.limit {
+			return []string{atlas.EffRead} // it starts nothing and only looks
+		}
 		return declaredEffects("find")
 	}
 	return out
