@@ -1,7 +1,41 @@
 # Git Conformance Plan (Sprint #980)
 
-Manager & builder: `agy-2931f7c0`. Release supervisor: `pool-kjfsijgwvmotofsu` (Esme).
-Status: **branches only** until the release is tagged and Esme lifts the freeze.
+Status: story 1 (runner and first list) is done. The other stories are open.
+
+## Run it
+
+On the Linux test lane, as an ordinary user:
+
+    go build -o /tmp/gitconformance ./tools/gitconformance
+    tools/gitconformance/run.sh --suite-archive git-2.56.1.tar.gz \
+      --bashy-bin BASHY --report-bin /tmp/gitconformance --out NEW_DIR
+
+`NEW_DIR/results.txt` has one line per test, `NEW_DIR/summary.txt` the totals.
+`--phase safety` is the default; `everyday` and `all` run more scripts.
+
+## First list, 2026-12-26 (safety phase)
+
+98 scripts, 2,539 tests, about 4 minutes on 6 CPUs.
+
+| Result | Tests | Meaning |
+|---|---|---|
+| PASS | 340 | same result as real git |
+| REFUSED | 1525 | bashy said it does not support the option |
+| AFTER | 233 | failed only after an earlier test in the script was refused |
+| FAIL | 33 | a real difference |
+| NO-RESULT | 339 | the script stopped before this test |
+| SKIP | 69 | real git skips it here too |
+
+None of the failures read so far loses work silently. The ones to fix first:
+
+- `checkout HEAD` and `checkout @` detach the branch;
+- `checkout HEAD -- PATH` in a subfolder is refused as "accepts 1 arg(s)";
+- `checkout -b` can start a branch from a tree, not a commit;
+- `add -A` fails when a folder became a file;
+- `reset` fails on a branch with no commits yet;
+- `reset --hard` inside `.git` succeeds; real git refuses;
+- another worktree's refs are not found;
+- "Switched to branch" and the ambiguous-name warning are missing.
 
 ## Goal & Rule
 
@@ -31,7 +65,7 @@ and `/usr/bin/git` control on macOS (isolated temp dir):
 
 | Order | Story | Title | How Proven | Est. |
 |---|---|---|---|---|
-| 1 | `119e62b48fac` | Runner and baseline | `tools/gitconformance/run.sh` on Linux gate lane (`git 2.56.1`, SHA-256 verified, real-git control, shim call-log proof, per-test-name output). No product changes. | 2h (runner now, 1 lane run after tag) |
+| 1 (done) | `119e62b48fac` | Runner and baseline | `tools/gitconformance/run.sh` on Linux gate lane (`git 2.56.1`, SHA-256 verified, real-git control, shim call-log proof, per-test-name output). No product changes. | 2h (runner now, 1 lane run after tag) |
 | 2 | `e750b562bfee` | Never start system `git`; one clear refusal message | Stand-in `git` first on `PATH` never executes for `ls-remote`, `log --format`, `diff --cached --name-only`, HTTPS credential fill; refusal message names option + never points to host `git`. | 1d |
 | 3 | `31da2d121df8` | One clear refusal for unserved options | Reuses `e750b562bfee` refusal message; generated refusal list + per-verb test proving refusal changes no file. | 1d |
 | 4 | `5513fabd9e25` | Commands that can delete work are green (release gate) | `reset`, `clean`, `rm`, `stash`, `checkout`, `worktree` (+ `switch`, `restore`, `merge`, `revert`) all PASS / listed REFUSED / listed N/A; plus the 11 `git-loss-check.sh` cases as a release gate. | 2–3d |
@@ -43,7 +77,7 @@ and `/usr/bin/git` control on macOS (isolated temp dir):
 - **Pinned, unmodified, never vendored**: `git-2.56.1.tar.gz`,
   SHA-256 `fd0c0495427dc9ac445fdced8e36bb5eb6f233a14da5db3c6dfd8dcfa7f85761`.
   GPL-2.0; fetched to a temp dir and removed on exit.
-- **No silent fallback**: `bashy git` shim logs every invocation to `$CALL_LOG`
-  and fails the run if any script records zero calls through `bashy git`.
+- **No silent fallback**: the shim logs every `bashy git` call and refusal, and
+  the run fails if any script records zero calls.
 - **Gate budget**: `<= 6 CPUs`, `<= 60 min`, ordinary user, no network,
   `gate-host` claim held before running, temp dir removed on exit.
