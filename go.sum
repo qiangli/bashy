@@ -1057,10 +1057,10 @@ github.com/prometheus/procfs v0.20.1/go.mod h1:o9EMBZGRyvDrSPH1RqdxhojkuXstoe4Ul
 github.com/prometheus/statsd_exporter v0.22.7/go.mod h1:N/TevpjkIh9ccs6nuzY3jQn9dFqnUakOjnEuMPJJJnI=
 github.com/prometheus/statsd_exporter v0.29.0 h1:2iaiBLpAg/WcdW4nF0UTQfjCE2DXD+1NVnCM1ulPKd8=
 github.com/prometheus/statsd_exporter v0.29.0/go.mod h1:3t+fT5ESGc0KBUfadCp43KOnVPFmbAF4c58Osotz3Zk=
-github.com/qiangli/bash v0.0.0-20261227161838-bb65451f44b0 h1:RyMBkyWyd0t1hmRImg3iI3Gxn91rUFrxgzMssg6j8n4=
-github.com/qiangli/bash v0.0.0-20261227161838-bb65451f44b0/go.mod h1:wUD3xASzFyV1W23eTu18dZgQv+P8neWbii4zmCvI0hI=
-github.com/qiangli/bash/cmd v0.0.0-20261227161838-bb65451f44b0 h1:yNivAWsK0dKw8w/zfUDUE1Kd1IysOtaN3mdsWZRjteM=
-github.com/qiangli/bash/cmd v0.0.0-20261227161838-bb65451f44b0/go.mod h1:jMMir8w9+/kboMVfdCuewe4hD9r2bsQauWpiotCfRUE=
+github.com/qiangli/bash v0.0.0-20261227185102-f848dc91a7bf h1:6lTrlVKD/ARjongsep3FCCFIttrXrX/HNqpGf/svdrU=
+github.com/qiangli/bash v0.0.0-20261227185102-f848dc91a7bf/go.mod h1:wUD3xASzFyV1W23eTu18dZgQv+P8neWbii4zmCvI0hI=
+github.com/qiangli/bash/cmd v0.0.0-20261227185102-f848dc91a7bf h1:KaY2nKkoi1Yp2w7y846At8IHUgnS1SnZ0GKQ8NyVeTU=
+github.com/qiangli/bash/cmd v0.0.0-20261227185102-f848dc91a7bf/go.mod h1:jMMir8w9+/kboMVfdCuewe4hD9r2bsQauWpiotCfRUE=
 github.com/qiangli/bonsai v0.0.0-20261123172747-32d78887eb27 h1:4UJW3ptFwsnBqdW3HMLPwlAoufVUeAQafb326olDXt4=
 github.com/qiangli/bonsai v0.0.0-20261123172747-32d78887eb27/go.mod h1:2j+PlaUVQ2sMH7s+RrtS3M/0Sq1nnV0qLk6QuEPgoFg=
 github.com/qiangli/coreutils v0.0.0-20261226112355-64c13de86627 h1:C2S8KeKtrX9YDIRSAGknBHd9k9BZWoMYvHD8mMyZE1g=
@@ -1093,8 +1093,8 @@ github.com/qiangli/ycode v0.3.1-dev.0.20261227183707-e15d87ade8ad h1:aJD+5++4yNf
 github.com/qiangli/ycode v0.3.1-dev.0.20261227183707-e15d87ade8ad/go.mod h1:2kf65dQVXbC5sIG6gSUh4qHTBPuF6t2a+YbXqSXw1p4=
 github.com/qiangli/ycode/examples/genie v0.0.0-20261227183707-e15d87ade8ad h1:HH7Dd7KP0VMbev4/JiHwfwQ2mG4pNgNSEfscj+/icMI=
 github.com/qiangli/ycode/examples/genie v0.0.0-20261227183707-e15d87ade8ad/go.mod h1:GO6LX7v+Te9w22newF9sgaHRgle4sLKlnvw3Lxmb8Mg=
-github.com/qiangli/yoke v0.0.0-20261227183629-9c10d41a01c8 h1:T1M21EMZhCI/r8FUlp+sg6t0un7F8IHkqHRdkl/ZWHI=
-github.com/qiangli/yoke v0.0.0-20261227183629-9c10d41a01c8/go.mod h1:RXBaEjj7I6nTPBoW+DIi8ZswrHqws+juwmBk1yzHidc=
+github.com/qiangli/yoke v0.0.0-20261227185419-a3562da563cf h1:UZJZxJ9CioIchfMO2ZkRh9Q8SvuVKlKyKMe8Z2XEOK0=
+github.com/qiangli/yoke v0.0.0-20261227185419-a3562da563cf/go.mod h1:OJuSNrLk4dcvgcxYCfOyFEsEYnYPs35Ub77G778Y9rI=
 github.com/qiangli/yoke/external/go-billy v0.0.0-20261226210835-0435cbe6a378 h1:OJTmxhqHUxTCtlpkaKaKCtxKTa62N45pPr8UV5wTiXk=
 github.com/qiangli/yoke/external/go-billy v0.0.0-20261226210835-0435cbe6a378/go.mod h1:Q0Q5T6VFoIzC2QCjcH2DnKhvD6lvneoJKxG0TYasq8E=
 github.com/qiangli/yoke/external/multierror v0.0.0-20261226210835-0435cbe6a378 h1:MfBtUIyp6CZlqf+V2SJab8E3J5E7rItErRkScFi1Q7M=
@@ -1105,8 +1105,8 @@ github.com/qiangli/yoke/external/runewidth v0.0.0-20261226210835-0435cbe6a378 h1
 github.com/qiangli/yoke/external/runewidth v0.0.0-20261226210835-0435cbe6a378/go.mod h1:tARgoBZEIZ6C6/dzI4z9VZDCJgeKklZbjfHXG9bGt5o=
 github.com/qiangli/yoke/external/securejoin v0.0.0-20261226210835-0435cbe6a378 h1:ubF7b+x0ZVyzhC/65m4qZP9UnT74i7WH6KSOcwrI9ig=
 github.com/qiangli/yoke/external/securejoin v0.0.0-20261226210835-0435cbe6a378/go.mod h1:wz56MWzWglqLR8cYd6rDw6atLTts3Krdq2ZWwzhmjyI=
-github.com/qiangli/yoke/pkg/core v0.0.0-20261227183629-9c10d41a01c8 h1:djFFmB8jmJHxyl7P071J6BSFSVqNJku4XzO6Bk/FBOA=
-github.com/qiangli/yoke/pkg/core v0.0.0-20261227183629-9c10d41a01c8/go.mod h1:RIGBAqhpW/ea+w2eW0khb8GeMFo4bh+5Yrl4cgx/S5k=
+github.com/qiangli/yoke/pkg/core v0.0.0-20261227185419-a3562da563cf h1:2gBtOqueR+vcXzih11zEmoB7UgapFLPF1VDLCWFeVlQ=
+github.com/qiangli/yoke/pkg/core v0.0.0-20261227185419-a3562da563cf/go.mod h1:WQkp/0+wFYNOharlhheQGPTO8WEEHmDYQt7Bi+7SVoA=
 github.com/qiangli/yoke/pkg/llmgw v0.0.0-20261226210835-0435cbe6a378 h1:4+Y/pQSa7Pw/P1sxW0wajyXQn9qdoUBULUcRuY3hUdc=
 github.com/qiangli/yoke/pkg/llmgw v0.0.0-20261226210835-0435cbe6a378/go.mod h1:a543r0O2N6o7ePYf+c3qfVxxHU/A9mAuMkPYv6rDxII=
 github.com/qiangli/yoke/pkg/oci v0.0.0-20261226210835-0435cbe6a378 h1:u9pfLx+0LcXO+aYnPgxfqgvl//Sf2NRFJLLy60aOmR0=

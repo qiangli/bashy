@@ -4,7 +4,7 @@ go 1.27.0
 
 toolchain go1.27.5
 
-require github.com/qiangli/yoke v0.0.0-20261227183629-9c10d41a01c8
+require github.com/qiangli/yoke v0.0.0-20261227185419-a3562da563cf
 
 require (
 	github.com/ProtonMail/go-crypto v1.4.1 // indirect
@@ -16,7 +16,7 @@ require (
 	github.com/go-git/go-git/v5 v5.19.3 // indirect
 	github.com/jbenet/go-context v0.0.0-20150711004518-d14ea06fba99 // indirect
 	github.com/pjbgf/sha1cd v0.7.0 // indirect
-	github.com/qiangli/yoke/pkg/core v0.0.0-20261227183629-9c10d41a01c8 // indirect
+	github.com/qiangli/yoke/pkg/core v0.0.0-20261227185419-a3562da563cf // indirect
 	github.com/sergi/go-diff v1.4.0 // indirect
 	golang.org/x/crypto v0.60.0 // indirect
 	golang.org/x/net v0.64.0 // indirect
