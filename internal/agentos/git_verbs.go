@@ -115,6 +115,9 @@ func gitConfigCmd() *cobra.Command {
 				value = args[1]
 			}
 			_, err := outgit.ConfigSet(findGitHere().root, key, value, global, unset)
+			if errors.Is(err, outgit.ErrConfigLock) {
+				return renderGitResult(cmd, &outgit.ExecResult{ExitCode: 255, Stderr: err.Error() + "\n"})
+			}
 			if errors.Is(err, outgit.ErrConfigUnset) {
 				return renderGitResult(cmd, &outgit.ExecResult{ExitCode: 5})
 			}

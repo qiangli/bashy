@@ -1,7 +1,6 @@
 package agentos
 
 import (
-	"cmp"
 	"fmt"
 	"path/filepath"
 	"slices"
@@ -101,7 +100,7 @@ func sortGitTags(repo *gogit.Repository, tags, keys []string) error {
 func compareGitTags(a, b string, dates map[string]gitTagDates, key string) int {
 	switch key {
 	case "version:refname", "v:refname":
-		return compareGitTagVersions(a, b)
+		return outgit.CompareRefVersions(a, b)
 	case "creatordate":
 		return dates[a].creator.Compare(dates[b].creator)
 	case "taggerdate":
@@ -133,41 +132,4 @@ func readGitTagDates(repo *gogit.Repository, name string) (gitTagDates, error) {
 		dates.creator = dates.committer
 	}
 	return dates, nil
-}
-
-func compareGitTagVersions(a, b string) int {
-	isDigit := func(c byte) bool { return '0' <= c && c <= '9' }
-	// Find the first differing byte and track the start of its digit run.
-	i, runStart := 0, 0
-	for i < len(a) && i < len(b) && a[i] == b[i] {
-		if !isDigit(a[i]) {
-			runStart = i + 1
-		}
-		i++
-	}
-	aDigit := i < len(a) && isDigit(a[i])
-	bDigit := i < len(b) && isDigit(b[i])
-	if runStart < i && a[runStart] == '0' {
-		// Git compares zero-prefixed runs lexically, with additional
-		// leading zeros sorting first (including runs made only of zeros).
-		if strings.Trim(a[runStart:i], "0") == "" && aDigit != bDigit {
-			if aDigit {
-				return -1
-			}
-			return 1
-		}
-	} else if aDigit && bDigit && a[runStart] != '0' && b[runStart] != '0' {
-		// Compare lengths before digits to avoid integer overflow.
-		aEnd, bEnd := i, i
-		for aEnd < len(a) && isDigit(a[aEnd]) {
-			aEnd++
-		}
-		for bEnd < len(b) && isDigit(b[bEnd]) {
-			bEnd++
-		}
-		if result := cmp.Compare(aEnd, bEnd); result != 0 {
-			return result
-		}
-	}
-	return strings.Compare(a[i:], b[i:])
 }
