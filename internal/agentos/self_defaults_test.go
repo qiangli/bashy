@@ -9,7 +9,17 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/qiangli/yoke/pkg/fleet"
 )
+
+// setDefaultsRegistered answers the registry question for one test.
+func setDefaultsRegistered(t *testing.T, answer func() bool) {
+	t.Helper()
+	old := selfDefaultsRegistered
+	selfDefaultsRegistered = answer
+	t.Cleanup(func() { selfDefaultsRegistered = old })
+}
 
 // selfInstallDefaults fetches the source pin, then applies the defaults
 // command from it; every failure is a note, never an install error.
@@ -22,6 +32,7 @@ func TestSelfInstallDefaults(t *testing.T) {
 
 		var calls []string
 		var out bytes.Buffer
+		setDefaultsRegistered(t, func() bool { return len(calls) == 2 && applyErr == nil })
 		selfInstallDefaults("/opt/bin/bashy", &out, func(name string, arg ...string) error {
 			calls = append(calls, name+" "+strings.Join(arg, " "))
 			switch arg[0] {
@@ -102,6 +113,11 @@ func TestSelfInstallDefaultsOfflineRegistersEmbeddedClub(t *testing.T) {
 	if err != nil || !bytes.Contains(js, []byte("today.bsh")) || !bytes.Contains(js, []byte(filepath.Join(home, "cache", "embedded-adapters"))) {
 		t.Fatalf("offline defaults: %v; show today: %v %s", out.String(), err, js)
 	}
+	// What the install itself asks afterwards.
+	resetRegisteredIndex()
+	if !selfDefaultsRegistered() {
+		t.Error("the applied defaults do not count as registered")
+	}
 	guide := exec.Command(bin, "today", "--help")
 	guide.Env = selfDefaultsEnv(os.Environ(), bin)
 	help, err := guide.CombinedOutput()
@@ -166,6 +182,7 @@ func TestEmbeddedDefaultsFrontDoorOffline(t *testing.T) {
 // An upgrade or reinstall (source pin already present) skips the step: the
 // only command it runs moves the checkout to the installed release.
 func TestSelfInstallDefaultsSkipsWhenAlreadySetUp(t *testing.T) {
+	setDefaultsRegistered(t, func() bool { return true })
 	home := t.TempDir()
 	t.Setenv("BASHY_HOME", home)
 	seedSrcRepo(t, home, "github.com/qiangli/bashy", map[string]string{"README.md": "release"})
@@ -182,6 +199,61 @@ func TestSelfInstallDefaultsSkipsWhenAlreadySetUp(t *testing.T) {
 	}
 	if !strings.Contains(out.String(), "already set up") || !strings.Contains(out.String(), "merge --upgrade") {
 		t.Fatalf("out = %q", out.String())
+	}
+}
+
+// The source pin alone is no setup: an install whose apply failed, or a person's
+// own `bashy src fetch bashy`, leaves one. The next install applies the
+// defaults, and says they are there only when they are.
+func TestSelfInstallDefaultsAppliesAgainWhenNotRegistered(t *testing.T) {
+	for _, works := range []bool{true, false} {
+		home := t.TempDir()
+		t.Setenv("BASHY_HOME", home)
+		seedSrcRepo(t, home, "github.com/qiangli/bashy", map[string]string{selfDefaultsScript: ""})
+		registered := false
+		setDefaultsRegistered(t, func() bool { return registered })
+		var out bytes.Buffer
+		applied := 0
+		selfInstallDefaultsOrWarn("/opt/bin/bashy", &out, func(_ string, arg ...string) error {
+			if arg[len(arg)-1] == "apply" {
+				applied++
+				registered = works
+			}
+			return nil
+		})
+		if applied != 1 || strings.Contains(out.String(), "already set up") {
+			t.Errorf("works=%v: applied %d times, out %q", works, applied, out.String())
+		}
+		if strings.Contains(out.String(), "WARNING defaults: missing.") == works {
+			t.Errorf("works=%v: out %q", works, out.String())
+		}
+	}
+}
+
+// Registered means the record is there and the script it runs still exists.
+func TestSelfDefaultsRegistered(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("BASHY_HOME", filepath.Join(dir, "home"))
+	t.Setenv("BASHY_COMMANDS_DIR", filepath.Join(dir, "commands"))
+	if selfDefaultsRegistered() {
+		t.Fatal("registered in an empty registry")
+	}
+	script := filepath.Join(dir, "bashy-defaults.bsh")
+	if err := os.WriteFile(script, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	rec := fleet.Command{Name: "bashy-defaults", Kind: "command", Exec: []string{"bashy", "--bashsharp", script}}
+	if err := registeredCatalog().SaveCommand(rec); err != nil {
+		t.Fatal(err)
+	}
+	if !selfDefaultsRegistered() {
+		t.Fatal("a registered command was not found")
+	}
+	if err := os.Remove(script); err != nil {
+		t.Fatal(err)
+	}
+	if selfDefaultsRegistered() {
+		t.Fatal("a command whose script is gone counts as set up")
 	}
 }
 
@@ -223,6 +295,7 @@ func TestSelfInstallDefaultsFailureIsAWarning(t *testing.T) {
 			home := t.TempDir()
 			t.Setenv("BASHY_HOME", home)
 			t.Setenv("BASHY_ADAPTER_CACHE", filepath.Join(home, "adapter-cache"))
+			setDefaultsRegistered(t, func() bool { return false })
 			var out bytes.Buffer
 			selfInstallDefaultsOrWarn("/opt/my bin/bashy", &out, func(_ string, arg ...string) error {
 				if arg[0] == "src" && fail != "" {
@@ -241,6 +314,7 @@ func TestSelfInstallDefaultsFailureIsAWarning(t *testing.T) {
 			}
 		})
 	}
+	setDefaultsRegistered(t, func() bool { return true })
 	home := t.TempDir()
 	t.Setenv("BASHY_HOME", home)
 	var out bytes.Buffer

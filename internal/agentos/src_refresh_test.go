@@ -283,6 +283,7 @@ func TestRefreshSrcPinReportsFailedUpgrade(t *testing.T) {
 // An upgrade install asks the freshly installed binary to refresh the
 // checkout, and still leaves the host's defaults alone.
 func TestSelfInstallDefaultsRefreshesExistingSourcePin(t *testing.T) {
+	setDefaultsRegistered(t, func() bool { return true })
 	home := t.TempDir()
 	t.Setenv("BASHY_HOME", home)
 	seedSrcRepo(t, home, "github.com/qiangli/bashy", map[string]string{"README.md": "release"})

@@ -160,17 +160,28 @@ os_name() {
 # seen only there. Other values of that key are read past and never printed.
 windows_user_path_has_bashy() {
     [ "$(os_name)" = windows ] || return 1
-    local line value= name
+    local line value= name rest
     while IFS= read -r line; do
         line=${line%$'\r'}
         if [[ $line =~ ^[[:space:]]+[Pp][Aa][Tt][Hh][[:space:]]+REG_[A-Z_]+[[:space:]]+(.*)$ ]]; then
             value=${BASH_REMATCH[1]}
         fi
     done <<< "$(reg.exe query 'HKCU\Environment' 2>/dev/null)"
-    while [[ $value =~ %([A-Za-z_][A-Za-z0-9_]*)% ]]; do
-        name=${BASH_REMATCH[1]}
-        value=${value//"%$name%"/"${!name:-}"}
+    # Expanded once, from left to right, as Windows does: a variable's own value is
+    # not expanded again, so one that names itself cannot loop.
+    rest=$value value=
+    while [[ $rest == *%*%* ]]; do
+        value=$value${rest%%\%*}
+        rest=${rest#*%}
+        name=${rest%%\%*}
+        if [[ $name =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]]; then
+            value=$value${!name:-}
+            rest=${rest#*%}
+        else
+            value=$value%
+        fi
     done
+    value=$value$rest
     value=${value//\\//}
     while [ -n "$value" ]; do
         name=${value%%;*}

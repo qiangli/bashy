@@ -578,13 +578,22 @@ func TestWindowsPathIsReadFromTheRegistry(t *testing.T) {
 	}
 	look := func(userPath string) row {
 		t.Helper()
-		d := f.survey("WAKEUP_OS=windows", "PATH="+tools+":/usr/bin:/bin", "FAKE_ROOT="+root, "FAKE_USER_PATH="+userPath)
+		d := f.survey("WAKEUP_OS=windows", "PATH="+tools+":/usr/bin:/bin", "FAKE_ROOT="+root, "FAKE_USER_PATH="+userPath,
+			"LOOP=%LOOP%", "PING=%PONG%", "PONG=%PING%")
 		return d.row(t, "bashy on the PATH")
 	}
 	for _, userPath := range []string{"/nowhere;" + installed, `;%FAKE_ROOT%\local\outpost\;/nowhere`} {
 		if r := look(userPath); r.Status != "ok" || r.Next != "" || !strings.Contains(r.Detail, "new terminals") {
 			t.Errorf("user PATH %q: %+v, want ok", userPath, r)
 		}
+	}
+	// Windows expands a value once: a variable that names itself, or two that
+	// name each other, stay as they are and never loop.
+	if r := look("%LOOP%;%PING%;100%;%NOT SET%;" + `%FAKE_ROOT%\local\outpost`); r.Status != "ok" {
+		t.Errorf("a self-naming variable hid bashy: %+v", r)
+	}
+	if r := look("%LOOP%"); r.Status != "missing" {
+		t.Errorf("a self-naming variable alone: %+v, want missing", r)
 	}
 	if r := look("/nowhere;%NOT_SET%"); r.Status != "missing" || r.Next != "bashy self install" {
 		t.Errorf("bashy is not on the user PATH: %+v, want missing", r)

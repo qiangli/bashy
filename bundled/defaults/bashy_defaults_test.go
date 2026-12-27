@@ -1231,16 +1231,19 @@ func TestTodayHandsTheRunnerANativeFolder(t *testing.T) {
 	}
 	body := string(src)[start:]
 	body = body[:strings.Index(body, "\n}\n")+3]
+	// The system decides, not the OS variable: /c/project is a real folder on Unix.
 	for _, tc := range []struct{ os, in, want string }{
-		{"Windows_NT", "/c/Users/a b/today", "c:/Users/a b/today"},
+		{"MINGW64_NT-10.0", "/c/Users/a b/today", "c:/Users/a b/today"},
 		{"Windows_NT", "C:/Users/a/today", "C:/Users/a/today"},
-		{"", "/c/Users/a/today", "/c/Users/a/today"},
+		{"Linux", "/c/Users/a/today", "/c/Users/a/today"},
+		{"Darwin", "/c/Users/a/today", "/c/Users/a/today"},
 	} {
-		cmd := exec.Command(bashyBin(t), "--bashsharp", "-c", body+`native_dir "$1"`, "x", tc.in)
-		cmd.Env = append(os.Environ(), "OS="+tc.os, "BASHY_HINTS=off")
+		cmd := exec.Command(bashyBin(t), "--bashsharp", "-c", `uname() { echo "$FAKE_UNAME"; }
+`+body+`native_dir "$1"`, "x", tc.in)
+		cmd.Env = append(os.Environ(), "OS=Windows_NT", "FAKE_UNAME="+tc.os, "BASHY_HINTS=off")
 		out, err := cmd.CombinedOutput()
 		if err != nil || strings.TrimSpace(string(out)) != tc.want {
-			t.Errorf("OS=%q native_dir %q = %q (%v), want %q", tc.os, tc.in, out, err, tc.want)
+			t.Errorf("on %q native_dir %q = %q (%v), want %q", tc.os, tc.in, out, err, tc.want)
 		}
 	}
 	if !strings.Contains(string(src), `here=$(native_dir "$here")`) {

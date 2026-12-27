@@ -20,11 +20,15 @@ The status line counts live agents (`bashy agent --json`) and running sprints
 ~~~
 # The Go code of the runner opens files in this folder. On Windows the shell
 # names it /c/Users/..., which Go does not open; C:/Users/... works for both.
+# uname tells the system, not the OS variable: elsewhere /c/... is a real folder.
 native_dir() {
-    case "${OS:-}:$1" in
-        Windows_NT:/[a-zA-Z]/*) printf '%s:/%s\n' "${1:1:1}" "${1:3}" ;;
-        *) printf '%s\n' "$1" ;;
+    case "$1" in
+        /[a-zA-Z]/*)
+            case "$(uname -s)" in
+                MINGW*|MSYS*|CYGWIN*|Windows*) printf '%s:/%s\n' "${1:1:1}" "${1:3}"; return ;;
+            esac ;;
     esac
+    printf '%s\n' "$1"
 }
 here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd) || {
     echo "today: cannot locate its runtime. Run bashy-defaults apply." >&2
