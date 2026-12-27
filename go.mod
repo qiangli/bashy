@@ -45,7 +45,7 @@ replace github.com/odvcencio/gotreesitter => github.com/qiangli/gotreesitter v0.
 
 replace modernc.org/sqlite => github.com/qiangli/sqlite v1.50.2-0.20261018085128-5fb52bf328cb
 
-replace github.com/qiangli/ycode/examples/genie v0.0.0 => github.com/qiangli/ycode/examples/genie v0.0.0-20261227005000-11c0d41851dd
+replace github.com/qiangli/ycode/examples/genie v0.0.0 => github.com/qiangli/ycode/examples/genie v0.0.0-20261227033229-bcfb72058a3b
 
 tool (
 	github.com/qiangli/bash/cmd/bash
@@ -104,9 +104,9 @@ require (
 	github.com/qiangli/bash v0.0.0-20261227004947-e60860c3060e
 	github.com/qiangli/bashy/yoke v0.0.0
 	github.com/qiangli/coreutils v0.0.0-20261226112355-64c13de86627
-	github.com/qiangli/ycode v0.3.1-dev.0.20261227005000-11c0d41851dd
+	github.com/qiangli/ycode v0.3.1-dev.0.20261227033229-bcfb72058a3b
 	github.com/qiangli/ycode/examples/genie v0.0.0
-	github.com/qiangli/yoke v0.0.0-20261227000424-c6d58b5e6a06
+	github.com/qiangli/yoke v0.0.0-20261227033222-879fd48f0721
 	github.com/qiangli/yoke/external/otel v0.0.0-20261226210835-0435cbe6a378
 	github.com/qiangli/yoke/pkg/core v0.0.0-20261226210835-0435cbe6a378
 	github.com/rjeczalik/notify v0.9.3
@@ -457,7 +457,7 @@ require (
 	github.com/qiangli/bash/cmd v0.0.0-20261227004947-e60860c3060e // indirect
 	github.com/qiangli/bonsai v0.0.0-20261123172747-32d78887eb27 // indirect
 	github.com/qiangli/gfy v0.0.0-20261121101804-aab4f6fad5be // indirect
-	github.com/qiangli/outpost v0.14.38-0.20261227005001-6d9b2bb7bb34 // indirect
+	github.com/qiangli/outpost v0.14.38-0.20261227033247-d16674e98f36 // indirect
 	github.com/qiangli/yamux v0.2.1-0.20261121101804-2fc3d8a5d2f2 // indirect
 	github.com/qiangli/yoke/pkg/llmgw v0.0.0-20261226210835-0435cbe6a378 // indirect
 	github.com/qiangli/yoke/pkg/oci v0.0.0-20261226210835-0435cbe6a378 // indirect
