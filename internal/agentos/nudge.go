@@ -28,6 +28,7 @@ import (
 	"github.com/qiangli/coreutils/pkg/weavecli"
 	"github.com/qiangli/yoke/pkg/bus"
 	"github.com/qiangli/yoke/pkg/fleet"
+	"github.com/qiangli/yoke/pkg/weave"
 )
 
 const nudgeSchemaVersion = nudge.SchemaVersion
@@ -456,6 +457,33 @@ func sniffHookEvent(data []byte) string {
 	return ""
 }
 
+// sniffHookSource says why a session started: startup, resume, clear or
+// compact. "" means the harness did not say.
+func sniffHookSource(data []byte) string {
+	var m struct {
+		Source string `json:"source"`
+	}
+	_ = json.Unmarshal(data, &m)
+	return strings.ToLower(strings.TrimSpace(m.Source))
+}
+
+// seatReminderAfter puts the seat, its rules and its deadline back in front of
+// an agent whose conversation was shortened, cleared or resumed. A summary
+// loses working rules; the board still has them. A board that cannot be read
+// is said aloud: an agent must not go on as if it had no rules.
+func seatReminderAfter(source, reader string) string {
+	switch source {
+	case "compact", "clear", "resume":
+	default:
+		return ""
+	}
+	seat, err := weave.SeatReminder(reader)
+	if err != nil {
+		return fmt.Sprintf("WARNING: bashy could not read your sprint rules (%v). If you manage or supervise a sprint, run `bashy sprint board` before you act.", err)
+	}
+	return seat
+}
+
 const (
 	inboxHookFormatAdditionalContext = "additional-context"
 	inboxHookFormatInjectSteps       = "inject-steps"
@@ -536,7 +564,8 @@ func dispatchInboxHookTo(args []string, stdin io.Reader, stdout, stderr io.Write
 	event := strings.TrimSpace(*forName)
 	session := hintSession()
 	var payload []byte
-	if (event == "" || session == "") && stdin != nil {
+	// A session start also says why it started; the reason is only in the input.
+	if (event == "" || event == "SessionStart" || session == "") && stdin != nil {
 		payload, _ = io.ReadAll(stdin)
 	}
 	if event == "" {
@@ -570,6 +599,11 @@ func dispatchInboxHookTo(args []string, stdin io.Reader, stdout, stderr io.Write
 		}
 	}
 	hint := sessionUnreadHint(reader, session)
+	if event == "SessionStart" {
+		if seat := seatReminderAfter(sniffHookSource(payload), reader); seat != "" {
+			hint = strings.TrimSpace(seat + "\n" + hint)
+		}
+	}
 	if hint == "" {
 		return quiet()
 	}

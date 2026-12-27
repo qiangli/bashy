@@ -135,7 +135,11 @@ behavior. Today only attaches to an existing session.
 3. **Watching and typing.** Every connection starts watching. The server
    drops input until that connection holds the keyboard. Only a person's
    keystrokes or paste may become input. Allow only keyboard, composition, paste, click and wheel events while
-   controlling. Discard all xterm.js responses to output during replay and
+   controlling. On a touch screen, taking the keyboard opens an ordinary
+   typing line inside the tap itself, so the phone shows its keyboard, with
+   buttons for the keys a phone lacks: Esc, Tab, arrows, delete, Ctrl+C and
+   Enter. The line and buttons follow the same rules and leave with the
+   keyboard. Discard all xterm.js responses to output during replay and
    follow, including unknown queries and focus changes. The existing PTY handles its own terminal replies
    and may send its usual raw-mode redraw on acquisition.
 4. **Wire and paste.** Use binary frames for the screen and keys. Reserve
@@ -1598,8 +1602,24 @@ exit: 0
 ### A-167
 On a Mac whose outpost is a boot service, the page runs in the person's desktop session, so an agent it starts can use its saved sign-in. Before login the page runs all the same and moves there after login.
 ```console
-$ session gotest github.com/qiangli/bashy/internal/agentos TestDesktopSessionUnitIsWrappedOnlyOutsideTheDesktop && session gotest github.com/qiangli/bashy/internal/agentos TestDesktopSessionMovesWhenThePersonLogsIn
+$ session gotest ./internal/agentos TestDesktopSessionUnitIsWrappedOnlyOutsideTheDesktop && session gotest ./internal/agentos TestDesktopSessionMovesWhenThePersonLogsIn
 PASS TestDesktopSessionUnitIsWrappedOnlyOutsideTheDesktop
 PASS TestDesktopSessionMovesWhenThePersonLogsIn
+```
+exit: 0
+
+### A-168
+Browser. Words typed but not sent survive leaving the page and coming back. Each agent keeps its own text, the agent being written to opens again, and text that was sent or cleared stays gone.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayKeepsUnsentText
+PASS TestTodayKeepsUnsentText
+```
+exit: 0
+
+### A-169
+On a phone, one tap on Take the keyboard opens a visible typing line that already has the focus. A typed line and its Enter reach the program once, Esc, arrows and Enter work as buttons without closing the phone's keyboard, and the line goes away when the keyboard is given back.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestPhoneTerminalBrowser
+PASS TestPhoneTerminalBrowser
 ```
 exit: 0

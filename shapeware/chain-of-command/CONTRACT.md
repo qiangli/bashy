@@ -1490,3 +1490,12 @@ $ session gotest ./tests/todayfront TestTodayAdapterCommands
 PASS TestTodayAdapterCommands
 ```
 exit: 0
+
+### A-159
+After an agent's conversation is shortened, cleared or resumed, the session-start hook gives a sprint manager or supervisor its seat, goal, deadline and active directives word for word from the board. A removed directive does not return, a rule that does not fit is named, and an unreadable board gives a warning. A normal start, an agent with no seat and another conversation of the same name see no change.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/weave TestSeatReminder && session gotest ./internal/agentos TestSessionStartRestoresSeatRules
+PASS TestSeatReminder
+PASS TestSessionStartRestoresSeatRules
+```
+exit: 0

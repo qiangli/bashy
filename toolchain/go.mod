@@ -43,7 +43,7 @@ require (
 	github.com/qiangli/bash v0.0.0-20261227161838-bb65451f44b0 // indirect
 	github.com/qiangli/coreutils v0.0.0-20261226112355-64c13de86627 // indirect
 	github.com/qiangli/gfy v0.0.0-20261121101804-aab4f6fad5be // indirect
-	github.com/qiangli/yoke/pkg/core v0.0.0-20261227174035-4b41769971f2 // indirect
+	github.com/qiangli/yoke/pkg/core v0.0.0-20261227183629-9c10d41a01c8 // indirect
 	github.com/qiangli/yoke/pkg/llmgw v0.0.0-20261226210835-0435cbe6a378 // indirect
 	github.com/qiangli/yoke/pkg/provider v0.0.0-20261226210835-0435cbe6a378 // indirect
 	github.com/richardlehane/mscfb v1.0.8 // indirect
@@ -133,7 +133,7 @@ replace github.com/odvcencio/gotreesitter => github.com/qiangli/gotreesitter v0.
 
 replace modernc.org/sqlite => github.com/qiangli/sqlite v1.50.2-0.20261018085128-5fb52bf328cb
 
-replace github.com/qiangli/ycode/examples/genie v0.0.0 => github.com/qiangli/ycode/examples/genie v0.0.0-20261227111449-15d029ef7b46
+replace github.com/qiangli/ycode/examples/genie v0.0.0 => github.com/qiangli/ycode/examples/genie v0.0.0-20261227183707-e15d87ade8ad
 
 // viper v1.4.0 (via the umbrella workspace) requires the pre-split monolithic
 // github.com/ugorji/go v1.1.4, which still contains the codec package that
@@ -161,7 +161,7 @@ replace github.com/cyphar/filepath-securejoin => github.com/qiangli/yoke/externa
 replace github.com/mattn/go-runewidth => github.com/qiangli/yoke/external/runewidth v0.0.0-20261226210835-0435cbe6a378
 
 require (
-	github.com/qiangli/yoke v0.0.0-20261227174035-4b41769971f2
+	github.com/qiangli/yoke v0.0.0-20261227183629-9c10d41a01c8
 	github.com/spf13/cobra v1.10.2
 	github.com/spf13/pflag v1.0.10
 	golang.org/x/net v0.64.0
