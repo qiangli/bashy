@@ -32,7 +32,7 @@ func parseScript(file string, source []byte, mode front.BashPPResolution) (*synt
 	if atLine.Match(source) {
 		var at syntax.ParseError
 		errors.As(err, &at)
-		return nil, fmt.Sprintf("%s:%d: cannot be read as Bash#; a line such as @guard(effects: \"read\") or @ensure(\"CHECK\") stands directly above the function or command it is for, its text in quotes", file, at.Pos.Line())
+		return nil, fmt.Sprintf("%s:%d: cannot be read as Bash#; a line such as @guard(effects: \"read\") or @ensure(\"CHECK\") stands on a line of its own, directly above the function or command it is for or last in its block, its text in quotes", file, at.Pos.Line())
 	}
 	return nil, fmt.Sprintf("%s:%v", file, err)
 }

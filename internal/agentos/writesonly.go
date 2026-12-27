@@ -59,9 +59,9 @@ var inheritedClaims int
 
 var (
 	claimLine = regexp.MustCompile(`(?i)^#+\s*writes only:\s*(.*?)\s*$`)
-	// Writers who know the line from a message shorten it. A script that asks to
-	// be read as Bash# means the claim by it; elsewhere it may be any comment.
-	shortClaimLine = regexp.MustCompile(`(?i)^#+\s*writes(?: only)?:\s*(.*?)\s*$`)
+	// A line that is close to it sets no limit: ordinary scripts have it to
+	// describe themselves. A script that is run as Bash# is told.
+	shortClaimLine = regexp.MustCompile(`(?i)^#+\s*writes:\s*(.*?)\s*$`)
 )
 
 // headerClaim returns the claim in the opening comment of a script.
@@ -406,6 +406,11 @@ func claimedChild(ctx context.Context, args []string, tell string) ([]string, bo
 	}
 	switch {
 	case ownBinary(dir, args[0]) && strings.ContainsAny(args[0], `/\`), name == "bashy" && !strings.ContainsAny(args[0], `/\`):
+		if at := underClaim(rest); at > 0 {
+			// The command runs in a shell under the same claims, whatever it is.
+			child, ok := claimedChild(ctx, append([]string{"bash", "-c", `"$@"`, "bashy"}, rest[at:]...), tell)
+			return slices.Concat([]string{self}, rest[:at], child), ok
+		}
 		if len(rest) == 0 || !strings.HasPrefix(rest[0], "-") && !namesShellScript(dir, rest[0]) {
 			return nil, false // a verb of bashy
 		}
@@ -447,6 +452,31 @@ func claimedChild(ctx context.Context, args []string, tell string) ([]string, bo
 	return slices.Concat([]string{self}, opts, []string{"--writes-only=" + string(claims)}, rest), true
 }
 
+// underClaim returns where the command begins in `claim NAME [--wait D] --
+// COMMAND`, and 0 for any other call.
+func underClaim(args []string) int {
+	dash := slices.Index(args, "--")
+	if dash < 2 || dash+1 == len(args) || args[0] != "claim" {
+		return 0
+	}
+	names := 0
+	for i := 1; i < dash; i++ {
+		switch a := args[i]; {
+		case slices.Contains([]string{"--wait", "--intent", "--story", "--kind"}, a) && i+1 < dash:
+			i++
+		case strings.HasPrefix(a, "--wait="), strings.HasPrefix(a, "--intent="), strings.HasPrefix(a, "--story="), strings.HasPrefix(a, "--kind="):
+		case strings.HasPrefix(a, "-"):
+			return 0
+		default:
+			names++
+		}
+	}
+	if names != 1 {
+		return 0
+	}
+	return dash + 1
+}
+
 // scriptOperand finds, in the arguments of a shell, its script file or the text
 // after -c, and is not ok where an option says something about the grammar or
 // the limit that is not known here.
@@ -471,10 +501,27 @@ func scriptOperand(args []string) (at int, text, ok bool) {
 
 // onlyParsed reports whether the options of a shell, which scriptOperand knows,
 // have it read the script without running it (-n).
-func onlyParsed(opts []string) bool {
-	return slices.ContainsFunc(opts, func(a string) bool {
-		return strings.HasPrefix(a, "-") && !strings.HasPrefix(a, "--") && strings.Contains(a, "n")
-	})
+func onlyParsed(opts []string) (parsed bool) {
+	named := "" // the -o or +o whose name comes next
+	for _, a := range opts {
+		if named != "" {
+			if a == "noexec" {
+				parsed = named == "-"
+			}
+			named = ""
+			continue
+		}
+		if len(a) < 2 || a[0] != '-' && a[0] != '+' || strings.HasPrefix(a, "--") {
+			continue
+		}
+		if strings.Contains(a[1:], "n") {
+			parsed = a[0] == '-'
+		}
+		if strings.Contains(a[1:], "o") {
+			named = a[:1]
+		}
+	}
+	return parsed
 }
 
 // startsShell reports whether the system would run the file with a bash or sh,
@@ -533,6 +580,18 @@ func countLimitStop(ctx context.Context) {
 // startWritesOnly sets the claims of this process before the shell starts. It
 // ends the process when a claim cannot be read or the script contradicts it.
 func startWritesOnly() {
+	file, parsed := startLimits()
+	if parsed {
+		return
+	}
+	if code := takeTurn(file, scriptSource, os.Stderr); code != 0 {
+		EndWritesOnly()
+		os.Exit(code)
+	}
+}
+
+// startLimits returns the script, and whether it is only read and not run.
+func startLimits() (file string, parsed bool) {
 	stop := func(code int, format string, a ...any) {
 		fmt.Fprintf(os.Stderr, "bashy: "+format+"; NOT COMPLETE, nothing was run. Report this; do not run its steps another way.\n", a...)
 		if code == capDeniedStatus {
@@ -542,7 +601,6 @@ func startWritesOnly() {
 		os.Exit(code)
 	}
 	dir, err := os.Getwd()
-	file := ""
 	if !flagGiven("c") && !flagOn("s") && flag.NArg() > 0 {
 		file = flag.Arg(0)
 	}
@@ -566,19 +624,37 @@ func startWritesOnly() {
 	}
 	mode := startDialect(file)
 	source, readable := readScript(pathconv.ToOS(dir, pathconv.JoinAbs(dir, file)))
-	if file != "" && readable {
-		line := claimLine
-		if mode.Enabled && mode.Source != front.BashPPSourceBinaryDefault {
-			line = shortClaimLine
+	if len(startArgs) > 0 {
+		if at := slices.Index(startArgs[1:], file); file != "" && at >= 0 {
+			parsed = onlyParsed(startArgs[1 : at+1])
 		}
-		if list, found := headerClaim(source, line); found {
+	}
+	if file != "" && readable {
+		if mode.Enabled && mode.Source != front.BashPPSourceBinaryDefault {
+			if text, found := headerClaim(source, turnLine); found {
+				scriptSource = source
+				if err == nil {
+					scriptTurn, err = parseTurn(text, dir)
+				}
+				if err == nil && headerCount(source, turnLine) > 1 {
+					err = errors.New("the line stands there twice; a script has one turn")
+				}
+				if err != nil {
+					stop(2, "%s: One at a time: %v", file, err)
+				}
+			}
+		}
+		if list, found := headerClaim(source, claimLine); found {
 			c, perr := parseClaim(list, dir)
 			if err = errors.Join(err, perr); err != nil {
 				stop(2, "%s: Writes only: %v", file, err)
 			}
 			runClaims = append(runClaims, c)
 		}
-		if len(runClaims) > 0 || atLine.Match(source) {
+		if _, short := headerClaim(source, shortClaimLine); short && len(runClaims) == 0 && mode.Enabled && mode.Source != front.BashPPSourceBinaryDefault {
+			fmt.Fprintf(os.Stderr, "bashy: %s: \"# writes:\" sets no limit; \"# Writes only: FILES\" does\n", file)
+		}
+		if len(runClaims) > 0 || scriptTurn != nil || atLine.Match(source) {
 			f, msg := parseScript(file, source, mode)
 			if msg == "" {
 				msg = unusedChecks(file, f)
@@ -594,14 +670,11 @@ func startWritesOnly() {
 		}
 	}
 	if len(runClaims) == 0 {
-		return
+		return file, parsed
 	}
 	judged := runClaims
-	if len(startArgs) > 0 {
-		args := slices.DeleteFunc(slices.Clone(startArgs[1:]), func(a string) bool { return strings.HasPrefix(a, "--writes-only=") })
-		if at, _, ok := scriptOperand(args); ok && onlyParsed(args[:at]) {
-			judged = runClaims[inheritedClaims:] // it breaks no claim of others, and its own can be judged
-		}
+	if parsed {
+		judged = runClaims[inheritedClaims:] // it breaks no claim of others, and its own can be judged
 	}
 	if file != "" && readable && len(judged) > 0 {
 		if code, msg := contradiction(judged, dir, file, source, mode); msg != "" {
@@ -619,7 +692,7 @@ func startWritesOnly() {
 		for i := range runClaims { // the temporary folder of the run that started this one
 			runClaims[i].Temp = tmp
 		}
-		return
+		return file, parsed
 	}
 	// The script has a folder in it; what is beside that folder is bashy's.
 	if ownTemp, err = os.MkdirTemp(tmp, "bashy-run-"); err != nil {
@@ -633,6 +706,7 @@ func startWritesOnly() {
 	for i := range runClaims {
 		runClaims[i].Temp = tmp
 	}
+	return file, parsed
 }
 
 // readScript reads a script that can be read twice: a pipe can not.
@@ -678,8 +752,10 @@ func startDialect(file string) front.BashPPResolution {
 // ownTemp is the folder for temporary files that this process made.
 var ownTemp string
 
-// EndWritesOnly removes the temporary files of a run held to a claim.
+// EndWritesOnly removes the temporary files of a run held to a claim, and gives
+// back the turn of a script that takes turns.
 func EndWritesOnly() {
+	defer giveTurnBack()
 	// A shell that ended early could not pass on what its own children told.
 	if len(runClaims) > 0 && scriptLimitStops.n.Load() == 0 && toldRefused(tellBase()) {
 		countLimitStop(context.Background())

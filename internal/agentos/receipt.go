@@ -304,12 +304,20 @@ func printBashSharpHelp(w io.Writer) {
     and the script ends with exit 126, NOT COMPLETE.
 @require("CHECK")  CHECK must succeed before the function; else it does not run, exit 3.
 @ensure("CHECK")   CHECK must succeed after it; else exit 3. CHECK is any command
-    or function. Above a command, a failure of either ends the script there. As the
-    last lines of the file, checks are made at its end. The script ends with a
+    or function. Above a command they hold the whole line below, with its && and
+    ||, and a failure of either ends the script there. As the last lines of the
+    file or of a block, checks are made at that place. The script ends with a
     line that names the checks that passed and those that were not made.
 @claim("path:$PWD", wait: "5m")  Hold this claim while it runs: of all agents on
     this machine that claim the same name, one at a time. Without its turn it does
     not run, exit 9. Checks below it are made before the claim is given back.
+
+To let the whole script wait its turn, one comment line at its top:
+
+  # One at a time: path:$PWD              (or: path:$PWD, wait 10m)
+
+Of all agents on this machine that name the same, one runs at a time, from the
+first line to the last check. Without its turn nothing runs, exit 9.
 
 A limit for the whole script, also a plain bash one, is one comment line at its top:
 

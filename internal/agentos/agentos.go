@@ -1026,7 +1026,13 @@ Go source also accepts --go-file, --go-test-file, --go-xtest-file,
 		cmd.AddCommand(newClaimWhoCmd())
 		setCobraArgs(cmd, os.Args[2:])
 		if err := cmd.Execute(); err != nil {
-			fmt.Fprintln(os.Stderr, "bashy claim:", err)
+			if !cmd.SilenceErrors { // else it is said already
+				fmt.Fprintln(os.Stderr, "bashy claim:", err)
+			}
+			var status interface{ ExitCode() int }
+			if errors.As(err, &status) && status.ExitCode() > 0 {
+				dispatchExit(status.ExitCode())
+			}
 			dispatchExit(1)
 		}
 		dispatchExit(0)
@@ -2248,7 +2254,7 @@ func wireExec(opts []interp.RunnerOption, posix bool, env []string, stdin io.Rea
 		interp.Decorators(nativeDecorators(stderr, sink)),
 		interp.CodeDecorators("require", "ensure"),
 		interp.OnBackground(scriptChecks.background),
-		interp.ExecKeepsShell(func() bool { return len(runClaims) > 0 }),
+		interp.ExecKeepsShell(func() bool { return len(runClaims) > 0 || endTurn != nil }),
 		interp.OpenCheck(capOpenCheck),
 		interp.NativeCheck(capNativeCheck),
 		interp.CarryContext(advice.CarryCap),

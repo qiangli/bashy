@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/benhoyt/goawk/parser"
+	"github.com/benhoyt/goawk/regex"
 	"github.com/qiangli/yoke/pkg/atlas"
 	"github.com/qiangli/yoke/pkg/policy/advice"
 )
@@ -56,6 +57,12 @@ func (r effectReader) hostReads(name string) bool {
 	return slices.Contains(hostReaders, name) && !(name == "shasum" && r.changed([]string{"PERL*"}))
 }
 
+// anyRegex takes every regular expression. Which ones awk takes depends on the
+// locale, and says nothing about what a program writes.
+type anyRegex struct{}
+
+func (anyRegex) Compile(string) (regex.Regexp, error) { return regex.DefaultCompiler().Compile("x") }
+
 // awkEffects reads an awk call by its program: system() and pipes start a
 // program, print > FILE writes. It is for the shell's own awk, whose parser
 // this is, and answers nil for a program it was not given in full.
@@ -64,9 +71,9 @@ func awkEffects(args []string) []string {
 	if !ok {
 		return nil
 	}
-	prog, err := parser.ParseProgram([]byte(source), nil)
+	prog, err := parser.ParseProgram([]byte(source), &parser.ParserConfig{RegexCompiler: anyRegex{}})
 	if err != nil {
-		return nil
+		return []string{atlas.EffRead} // it does not start, and says why
 	}
 	var code bytes.Buffer
 	if prog.Disassemble(&code) != nil {

@@ -44,8 +44,8 @@ bashy --writes-only nothing msg/report.sh
 
 The names are plain files and folders relative to the folder the script starts
 in; a folder covers what is in it; `nothing` covers no file. With both, both
-hold. In Bash# (a `.bsh` file or `--bashsharp`) `# writes: report.txt` says the
-same. A script read from a pipe has no opening comment that counts; the option
+hold. Only this line is a limit: `# Writes: ...`, with which many ordinary scripts
+describe themselves, is a comment, and Bash# says so. A script read from a pipe has no opening comment that counts; the option
 holds it too, but its lines are read only as they run. Then, under bashy:
 
 - A script file is read as a whole before its first line runs. A syntax error (exit 2),
@@ -67,6 +67,7 @@ holds it too, but its lines are read only as they run. Then, under bashy:
   on the whole folder. Another git program is refused.
 - The same line at the top of a saved skill's or a dag target's `bsh` body holds
   that body when it runs. Inside another limit such a body does not start.
+- `bashy claim NAME -- COMMAND` holds the command to the claim of the script too.
 - `mktemp` gives files in a folder of this run, which is removed at its end (not
   when a signal kills the shell: then the system clears it, as for any program).
 - After a refused step the script goes on, as after any failed command, and ends
@@ -76,6 +77,31 @@ holds it too, but its lines are read only as they run. Then, under bashy:
 A script without the line, or run by another shell, is not limited. This keeps a
 careless or mistaken script to its word; it is not a sandbox against a program
 that changes links while the script runs.
+
+## A turn for the whole script
+
+A Bash# script that must not run beside another one of its kind says so in its
+opening comment:
+
+```bash
+# Writes only: items, total.txt, .git
+# One at a time: path:$PWD
+```
+
+The script then runs as a whole, from its first line to its last check, while it
+holds the claim `path:$PWD`, the same one that `bashy claim path:$PWD -- COMMAND`
+and `@claim` take. Who comes later waits, 5 minutes or as the line says
+(`, wait 10m`), and ends with exit 9 and nothing done if its turn does not come.
+`$PWD` is the folder that the script starts in; nothing else in the name is
+expanded. A script that cannot be read or contradicts its own limit is refused
+before it waits. What the script starts may ask for the same claim and has it at
+once. The claim ends with the script, however that ends; if something it started
+still works under the same claim, it ends after that. In plain bash the line is a
+comment, and so it is in a script read from a pipe or given with `-c`: only a script
+file has an opening comment that counts. The turn is that of the script: work that
+it leaves in the background has none (`wait` for it), and a script that is killed
+holds no longer, though a program that it started may still run. A script that was
+changed while it waited does not run (exit 9). Use `@claim` where only a part of a script needs the turn.
 
 ## Applying one
 
@@ -91,18 +117,20 @@ function deploy() { ... }
 Outermost first: `auth` wraps `timeout` wraps `retry` wraps `require` wraps
 the body. Arguments are the decorator's own, keyword (`n: 3`) or positional.
 
-A stack may also stand above a command, and then holds for that command alone:
+A stack may also stand above a command, and then holds for the whole line below it,
+`&&` and `||` included:
 
 ```bash
 @ensure("test -s report.txt")
-sort orders.csv | uniq > report.txt
+sort orders.csv | uniq > new.txt && mv new.txt report.txt
 echo done
 ```
 
 The decorator stands on a line of its own or ends with `;`. The command runs
 where it stands, as it would without it. Under `@require` or `@ensure` a command that fails, or
 whose check fails, ends the script there with that status, unless the script
-tests it (`if`, `||`, `!`). Checks that are the last lines of a file are made there. A bare `@name()`
+tests it (as the condition of an `if` or a loop). Checks that are the last lines of a file, or of a block,
+a function, a branch or a loop, are made there. In a pipe a stack holds its own part. A bare `@name()`
 above a compound command (`if`, `{`) is Bash's own form for a function `@name`.
 
 The checks of `@require` and `@ensure` are code: they reach the decorator as

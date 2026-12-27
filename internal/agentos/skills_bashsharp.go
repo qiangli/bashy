@@ -30,7 +30,7 @@ import (
 // A body that says what it writes is run as the script file it would be: that
 // limit holds a whole process.
 func runSkillBashSharp(ctx context.Context, dir string, env []string, body string, stdout, stderr io.Writer) (int, error) {
-	if _, held := headerClaim([]byte(body), shortClaimLine); held {
+	if heldBody([]byte(body)) {
 		return runHeldBody(ctx, "SKILL.md", dir, env, body, nil, stdout, stderr)
 	}
 	prog, err := syntax.NewParser(syntax.Variant(syntax.LangBashPP)).Parse(strings.NewReader(body), "SKILL.md")
@@ -61,8 +61,8 @@ const bodyNameEnv = "BASHY_BODY_NAME"
 
 var bodyName string
 
-// runHeldBody runs a body that opens with `# Writes only: FILES` in a bashy of
-// its own, held to that. It runs nothing where it cannot pass on a limit that
+// runHeldBody runs a body that opens with `# Writes only: FILES` or `# One at a
+// time: NAME` in a bashy of its own, held to that. It runs nothing where it cannot pass on a limit that
 // the caller set.
 func runHeldBody(ctx context.Context, name, dir string, env []string, body string, stdin io.Reader, stdout, stderr io.Writer) (int, error) {
 	if _, limited := advice.CapFrom(ctx); limited || gatewayOrigin(ctx) || len(runClaims) > 0 {

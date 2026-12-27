@@ -64,6 +64,36 @@ func TestClaimDecorator(t *testing.T) {
 			t.Errorf("after %q: exit %d\n%s", body, code, errs)
 		}
 	}
+	turn := "# One at a time: name:" + filepath.Base(dir) + "turn"
+	whole := "# Writes only: turns\n" + turn + "\necho \"$1\" >> turns; sleep 0.3; echo \"$1\" >> turns\n@ensure(\"test -s turns\")\n"
+	a, errsA = start("ta.bsh", whole, "a")
+	b, errsB = start("tb.bsh", whole, "b")
+	if a.Wait() != nil || b.Wait() != nil {
+		t.Fatalf("%s\n%s", errsA, errsB)
+	}
+	if log, _ := os.ReadFile(filepath.Join(dir, "turns")); string(log) != "a\na\nb\nb\n" && string(log) != "b\nb\na\na\n" {
+		t.Errorf("scripts that take turns: %q", log)
+	}
+	holder, _ = start("whole.bsh", turn+"\ntouch whole\nsleep 30\n")
+	for deadline := time.Now().Add(20 * time.Second); !exists("whole"); time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the turn was not taken")
+		}
+	}
+	if code, errs := run("without.bsh", turn+", wait 200ms\ntouch without\n"); code != 9 || exists("without") || !strings.Contains(errs, "nothing was run") {
+		t.Errorf("a script without its turn: exit %d\n%s", code, errs)
+	}
+	_ = holder.Process.Kill()
+	_ = holder.Wait()
+	inside := turn + ", wait 5s\n" + "@claim(\"name:" + filepath.Base(dir) + "turn\", wait: \"200ms\")\ntouch inside\nexit 4\n"
+	if code, errs := run("inside.bsh", inside); code != 4 || !exists("inside") {
+		t.Errorf("a claim inside the turn of its script: exit %d\n%s", code, errs)
+	}
+	for _, wrong := range []string{"", "path:", "$x", "a b", "x, 5m", "x, wait soon"} {
+		if code, errs := run("wrong.bsh", "# One at a time: "+wrong+"\ntouch wrong\n"); code != 2 || exists("wrong") {
+			t.Errorf("One at a time: %s: exit %d\n%s", wrong, code, errs)
+		}
+	}
 	for _, wrong := range []string{"@claim(\"\")", "@claim(\"x\", wait: \"soon\")", "@claim(\"x\", \"y\")"} {
 		if code, _ := run("wrong.bsh", wrong+"\ntouch no\n"); code == 0 || exists("no") {
 			t.Errorf("%s: exit %d", wrong, code)

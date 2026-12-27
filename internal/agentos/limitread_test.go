@@ -38,7 +38,10 @@ func TestAwkEffectsReadTheProgram(t *testing.T) {
 		{[]string{"-f", "p.awk", "{print}"}, nil},
 		{[]string{"-vf=1", "-f", "p.awk"}, nil},
 		{[]string{"--file=p.awk", "{print}"}, nil},
-		{[]string{"{print"}, nil},
+		{[]string{"{print"}, read}, // awk says so itself
+		{[]string{"/[^/]+/ {print > \"o\"}"}, read},
+		{[]string{"/a{1/ {system(\"y\")}"}, nil}, // awk may take what this reader's own rules refuse
+		{[]string{"/(/ {print > \"o\"}"}, write},
 		{nil, nil},
 	} {
 		if got := awkEffects(tc.args); !slices.Equal(got, tc.want) {

@@ -195,8 +195,8 @@ func TestWritesOnly(t *testing.T) {
 		"a child that a signal ends after a refusal":  {script: "# Writes only: nothing\nbash child.sh 2>/dev/null\necho done\n", child: "touch report.txt; kill -9 $$\n", code: 126, says: "NOT COMPLETE", never: "the limit held"},
 		"a file of the script that looks like a mark": {script: "# Writes only: nothing\necho x > \"$TMPDIR/.bashy-refused\"; echo x > \"$TMPDIR/refused-1\"\nbash -c true\n", says: "the limit held"},
 		"one receipt":                                 {script: "# Writes only: nothing\nbash child.sh\n", child: "echo start >&2\n", says: "start\n\nbashy: the limit held"},
-		"short form in Bash#":                         {script: "# writes: out\nf=report.txt; echo x > $f\n", args: []string{"--bashsharp"}, code: 126, says: "may write only out"},
-		"options in any order":                        {script: "# writes: out\nf=report.txt; echo x > $f\n", args: []string{"--writes-only", "out,report.txt", "--bashsharp"}, code: 126, says: "may write only out"},
+		"a description is no limit in Bash# either":   {script: "# Writes: out only. Reads all.\nf=report.txt; echo x > $f\n", args: []string{"--bashsharp"}, says: "sets no limit"},
+		"options in any order":                        {script: "# writes only: out\nf=report.txt; echo x > $f\n", args: []string{"--writes-only", "out,report.txt", "--bashsharp"}, code: 126, says: "may write only out"},
 		"a check that nothing calls":                  {script: "# Writes only: out\necho x > out\n@ensure(\"test -s out\")\nwhole() { :; }\n", code: 2, says: "not called anywhere"},
 		"a child with options is read":                {script: "# Writes only: out\necho x > out\nbash -e child.sh \"$1\"\n", child: "if then\n", code: 2, says: "child.sh"},
 		"a child after -- is read":                    {script: "# Writes only: out\necho x > out\nsh -- child.sh\n", child: "if then\n", code: 2, says: "child.sh"},
@@ -226,7 +226,7 @@ func TestWritesOnly(t *testing.T) {
 		"called by a variable":                        {script: "# Writes only: nothing\n@ensure(\"true\")\nf() { :; }\ng=f; \"$g\"\n", says: "checks passed (true)"},
 		"exec comes back":                             {script: "# Writes only: nothing\nmktemp >/dev/null\nexec /bin/echo done\n", says: "the limit held"},
 		"$0 of a child":                               {script: "# Writes only: nothing\nbash -c 'echo \"$0\" >&2'\n", says: "bash\n"},
-		"short form elsewhere is a comment":           {script: "# writes: out\necho x > report.txt\n", never: "bashy:"},
+		"it is a comment elsewhere":                   {script: "# writes: out\necho x > report.txt\n", never: "bashy:"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			code, errs, _, dir := run(t, c.script, c.child, c.args...)
