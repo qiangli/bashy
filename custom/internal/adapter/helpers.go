@@ -9,7 +9,6 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
-	"os/signal"
 	"runtime"
 	"slices"
 	"strings"
@@ -17,6 +16,7 @@ import (
 	"testing"
 
 	"github.com/qiangli/bash/pathconv"
+	"github.com/qiangli/yoke/pkg/agentlaunch"
 	"golang.org/x/net/http/httpproxy"
 )
 
@@ -92,27 +92,8 @@ func NativeArgsOnWindows(args []string) []string {
 	return pathconv.NativeArgs(args)
 }
 
-// ForwardSignals relays interrupt/termination signals to a child process until
-// the returned stop function is invoked.
-func ForwardSignals(p *os.Process) func() {
-	signals := make(chan os.Signal, 4)
-	signal.Notify(signals, forwardTermSignals()...)
-	done := make(chan struct{})
-	go func() {
-		for {
-			select {
-			case s := <-signals:
-				_ = p.Signal(s)
-			case <-done:
-				return
-			}
-		}
-	}()
-	return func() {
-		signal.Stop(signals)
-		close(done)
-	}
-}
+// ForwardSignals relays termination signals to a child process.
+func ForwardSignals(p *os.Process) func() { return agentlaunch.ForwardSignals(p) }
 
 // AssertStandaloneDeps proves that the standalone command package builds under
 // GOWORK=off and links no other command packages (neither other bashy packages,

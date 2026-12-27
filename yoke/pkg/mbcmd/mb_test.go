@@ -96,6 +96,21 @@ func TestMBExtensionAndMainLineWiring(t *testing.T) {
 	if !strings.Contains(errBuf.String(), "claude") {
 		t.Fatalf("unexpected send stderr: %s (stdout: %s)", errBuf.String(), out.String())
 	}
+	cmd = bus.NewMessageBoardCmdWithSprintResolver(weave.ResolveSprintScopeByHandle)
+	out.Reset()
+	errBuf.Reset()
+	cmd.SetOut(&out)
+	cmd.SetErr(&errBuf)
+	cmd.SetArgs([]string{"send", "--as", "claude+2", "reviewer@fixture-remote", "fixture message"})
+	err = cmd.Execute()
+	if err == nil || !strings.Contains(err.Error(), "missing cloudbox sign-in") ||
+		!strings.Contains(err.Error(), "BASHY_ALLOW_AGENT_SECRETS=NAME when starting the agent") ||
+		!strings.Contains(err.Error(), "Setting it inside the worker has no effect") {
+		t.Fatalf("mb send did not explain the sign-in refusal: %v", err)
+	}
+	if posts, err := bus.Posts(); err != nil || len(posts) != 1 {
+		t.Fatalf("failed remote send must leave the board unchanged: %d posts, %v", len(posts), err)
+	}
 }
 
 // The adapter is what `bashy mb` runs, so every seam the in-process wiring

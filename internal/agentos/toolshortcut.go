@@ -42,7 +42,6 @@ import (
 
 	"golang.org/x/term"
 
-	"github.com/qiangli/bashy/custom/toolshortcut"
 	"github.com/qiangli/yoke/pkg/agentlaunch"
 	"github.com/qiangli/yoke/pkg/chat"
 	"github.com/qiangli/yoke/pkg/fleet"
@@ -334,7 +333,7 @@ func dispatchToolShortcut(toolName string, args []string, stdin *os.File, stdout
 		return 0
 	}
 	if opts.passthrough != nil {
-		return toolshortcut.RunVendor(t.Binary(), agent, opts.yolo, opts.passthrough, chat.ResolveToolBinary, stdin, stdout, stderr)
+		return agentlaunch.RunVendor(t.Binary(), agent, opts.yolo, opts.passthrough, chat.ResolveToolBinary, stdin, stdout, stderr)
 	}
 	if err := checkToolShortcutTTY(t.Name, stdin); err != nil {
 		fmt.Fprintln(stderr, err)

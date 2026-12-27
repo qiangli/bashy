@@ -2196,11 +2196,13 @@ func wireExec(opts []interp.RunnerOption, posix bool, env []string, stdin io.Rea
 	// Stage 0 owns the MODEL-visible streams of a bashy run and nothing else.
 	// It canonicalizes HOME before any Stage 1 redaction/spill work, while
 	// leaving Stage 1's reduction policy explicit opt-in inside the reducer.
-	// Rendering transforms are for in-process captures. Shell file
-	// descriptors may carry program data even under an agent harness.
+	// A sink no model reads — a terminal, a plain pipe to a program, anything
+	// under BASHY_OUTPUT_REDUCE=raw — is passed through byte-exact
+	// (modelVisible); see stories 05c51640 and a12e6629a03a.
 	output, err = newShellOutputReducer(configuredStdout, stderr, env)
 	if err == nil {
 		var captured bool
+		output.stdin, _ = stdin.(*os.File)
 		configuredStdout, stderr, captured = output.wrapSinks(configuredStdout, stderr)
 		if !captured {
 			output = nil

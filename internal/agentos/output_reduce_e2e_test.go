@@ -7,11 +7,9 @@ package agentos
 
 import (
 	"bytes"
-	"errors"
 	"fmt"
 	"os"
 	"os/exec"
-	"slices"
 
 	"github.com/qiangli/yoke/pkg/fleet"
 	"path/filepath"
@@ -77,6 +75,7 @@ func isolatedOutputEnv(home string, entries ...string) []string {
 }
 
 func TestE2EOutputStage0CanonicalizesHomeInEveryActivationMode(t *testing.T) {
+	bin := bashyBinary(t)
 	fixtureHome := filepath.Join(t.TempDir(), "alice")
 	unsafeHome := string(filepath.Separator)
 	source := `printf 'out=%s\n' "$HOME"; printf 'err=%s\n' "$HOME" >&2`
@@ -95,7 +94,7 @@ func TestE2EOutputStage0CanonicalizesHomeInEveryActivationMode(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			env := isolatedOutputEnv(t.TempDir(), append(tc.env, "HOME="+fixtureHome)...)
-			out, errOut, code := runOutputTranscript(t, env, tc.args...)
+			out, errOut, code := runOutputBinary(t, bin, env, tc.args...)
 			if code != 0 {
 				t.Fatalf("exit=%d stdout=%q stderr=%q", code, out, errOut)
 			}
@@ -119,7 +118,7 @@ func TestE2EOutputStage0CanonicalizesHomeInEveryActivationMode(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			env := isolatedOutputEnv(t.TempDir(), append(tc.env, "HOME="+fixtureHome)...)
-			out, errOut, code := runOutputBinary(t, bashyBinary(t), env, "-c", source)
+			out, errOut, code := runOutputBinary(t, bin, env, "-c", source)
 			if code != 0 {
 				t.Fatalf("exit=%d stdout=%q stderr=%q", code, out, errOut)
 			}
@@ -129,7 +128,7 @@ func TestE2EOutputStage0CanonicalizesHomeInEveryActivationMode(t *testing.T) {
 	}
 
 	// The core algorithm rejects unsafe homes and leaves ordinary bytes alone.
-	out, errOut, code := runOutputTranscript(t,
+	out, errOut, code := runOutputBinary(t, bin,
 		isolatedOutputEnv(t.TempDir(), "BASHY_AGENTIC=1", "HOME="+unsafeHome), "-c", source)
 	if code != 0 {
 		t.Fatalf("unsafe-home exit=%d", code)
@@ -139,7 +138,7 @@ func TestE2EOutputStage0CanonicalizesHomeInEveryActivationMode(t *testing.T) {
 		t.Fatalf("unsafe HOME was unexpectedly canonicalized: %q", errOut)
 	}
 
-	out, errOut, code = runOutputTranscript(t,
+	out, errOut, code = runOutputBinary(t, bin,
 		isolatedOutputEnv(t.TempDir(), "BASHY_AGENTIC=1", "HOME="+fixtureHome), "-c", `printf '/Users/alice2\n'; printf 'plain\n' >&2`)
 	if code != 0 {
 		t.Fatalf("boundary-negative exit=%d", code)
@@ -156,7 +155,7 @@ func TestE2EOutputStage0CanonicalizesBeforeStage1SpillAndDiagnostics(t *testing.
 	// Its missing-file diagnostic exercises stderr hygiene on the failure path.
 	source := `BASHY_OUTPUT_REDUCE=off "$BASHY_E2E_SELF" -c 'i=0; while ((i < 6000)); do printf "%s/out-%04d\n" "$HOME" "$i"; printf "%s/err-%04d\n" "$HOME" "$i" >&2; ((i++)); done'`
 	env := isolatedOutputEnv(home, "HOME="+fixtureHome, "BASHY_OUTPUT_REDUCE=on", "BASHY_E2E_SELF="+bin)
-	out, errOut, code := runOutputTranscript(t, env, "-c", source)
+	out, errOut, code := runOutputBinary(t, bin, env, "-c", source)
 	if code != 0 {
 		t.Fatalf("external spill exit=%d", code)
 	}
@@ -175,7 +174,7 @@ func TestE2EOutputStage0CanonicalizesBeforeStage1SpillAndDiagnostics(t *testing.
 	if err := os.WriteFile(file, []byte(fixtureHome+"/from-coreutils\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	out, errOut, code = runOutputTranscript(t, append(isolatedOutputEnv(t.TempDir(), "BASHY_AGENTIC=1", "HOME="+fixtureHome), "FIXTURE="+file), "-c", `cat "$FIXTURE"; cat "$HOME/missing"`)
+	out, errOut, code = runOutputBinary(t, bin, append(isolatedOutputEnv(t.TempDir(), "BASHY_AGENTIC=1", "HOME="+fixtureHome), "FIXTURE="+file), "-c", `cat "$FIXTURE"; cat "$HOME/missing"`)
 	if code == 0 {
 		t.Fatal("expected in-process cat diagnostic failure")
 	}
@@ -199,7 +198,7 @@ func TestE2EOutputStage01SuppressesOnlyExactTelemetryHintsByDefault(t *testing.T
 		"GITHUB_TOKEN="+secret,
 		"BASHY_E2E_SELF="+bin,
 		"BASHY_E2E_DUPLICATE_SCRIPT="+script)
-	out, errOut, code := runOutputTranscript(t, env, "-c", `BASHY_OUTPUT_REDUCE=off "$BASHY_E2E_SELF" -c "$BASHY_E2E_DUPLICATE_SCRIPT"`)
+	out, errOut, code := runOutputBinary(t, bin, env, "-c", `BASHY_OUTPUT_REDUCE=off "$BASHY_E2E_SELF" -c "$BASHY_E2E_DUPLICATE_SCRIPT"`)
 	if code != 0 || len(out) != 0 {
 		t.Fatalf("duplicate fixture failed: exit=%d stdout=%d stderr=%d", code, len(out), len(errOut))
 	}
@@ -221,7 +220,7 @@ func TestE2EOutputStage01SuppressesOnlyExactTelemetryHintsByDefault(t *testing.T
 	if bytes.Count(recovered, []byte("bashy: telemetry on → ")) != 4 ||
 		bytes.Count(recovered, []byte("ordinary duplicate")) != 2 ||
 		!bytes.Contains(recovered, []byte("$HOME/.agents/otel/spool/")) ||
-		!bytes.Contains(recovered, []byte("[redacted:GITHUB_TOKEN]")) {
+		!bytes.Contains(recovered, []byte("[redacted:github-token]")) {
 		t.Fatalf("recovery did not preserve canonicalized/redacted source: %q", recovered)
 	}
 	inlineTokens := e2eTokenCount(t, bin, home, errOut)
@@ -251,28 +250,6 @@ func e2eTokenCount(t *testing.T, bin, home string, input []byte) int {
 		t.Fatalf("parse exact token count %q: %v", fields[0], err)
 	}
 	return n
-}
-
-// runOutputTranscript exercises the same in-process shell capture used by
-// an embedding harness. The executable's inherited descriptors carry data.
-func runOutputTranscript(t *testing.T, env []string, args ...string) (stdout, stderr []byte, code int) {
-	t.Helper()
-	oldReduce, oldFull := reduceFlag, noElideFlag
-	defer func() { reduceFlag, noElideFlag = oldReduce, oldFull }()
-	reduceFlag, noElideFlag = optionalBool{}, false
-	for _, arg := range args[:len(args)-1] {
-		switch arg {
-		case "--reduce":
-			reduceFlag = optionalBool{set: true, value: true}
-		case "--full":
-			noElideFlag = true
-		}
-	}
-	out, errOut, err := runReducedSourceWithEnv(t, args[len(args)-1], false, nil, env, env)
-	if err != nil {
-		code = 1
-	}
-	return []byte(out), []byte(errOut), code
 }
 
 func runOutputBinary(t *testing.T, bin string, env []string, args ...string) (stdout, stderr []byte, code int) {
@@ -336,7 +313,7 @@ func TestE2EOutputReductionStage1DefaultIsByteExact(t *testing.T) {
 	const fixtureValue = "plain-fixture-value"
 	wantOut, wantErr := externalFixtureBytes(fixtureValue)
 	out, errOut, code := runOutputBinary(t, bin,
-		isolatedOutputEnv(home, "BASHY_AGENTIC=1", "BASHY_E2E_SELF="+bin, "OUTPUT_FIXTURE="+fixtureValue),
+		isolatedOutputEnv(home, "BASHY_AGENTIC=1", "BASHY_E2E_SELF="+bin, "OUTPUT_SECRET="+fixtureValue),
 		"-c", externalFixtureScript())
 	if code != 0 {
 		t.Fatalf("default external entrypoint failed: exit=%d stdout=%d bytes stderr=%d bytes", code, len(out), len(errOut))
@@ -352,7 +329,7 @@ func TestE2EOutputReductionCoreutilsIsBoundedDeterministicAndRecoverable(t *test
 	want := sequenceBytes(20000)
 	var first []byte
 	for i := 0; i < 2; i++ {
-		out, errOut, code := runOutputTranscript(t, env, "--reduce", "-c", "seq 1 20000")
+		out, errOut, code := runOutputBinary(t, bin, env, "--reduce", "-c", "seq 1 20000")
 		if code != 0 || len(errOut) != 0 || len(out) > reduce.DefaultBudgetBytes {
 			t.Fatalf("bounded coreutils run failed: exit=%d stdout=%d bytes stderr=%d bytes", code, len(out), len(errOut))
 		}
@@ -366,7 +343,7 @@ func TestE2EOutputReductionCoreutilsIsBoundedDeterministicAndRecoverable(t *test
 	requireExactBytes(t, "recovered coreutils stdout", recoverE2E(t, bin, home, first), want)
 
 	scopedHome := t.TempDir()
-	scoped, scopedErr, code := runOutputTranscript(t,
+	scoped, scopedErr, code := runOutputBinary(t, bin,
 		isolatedOutputEnv(scopedHome, "BASHY_AGENTIC=1", "BASHY_OUTPUT_REDUCE=profile:sprint-123"),
 		"-c", "seq 1 20000")
 	if code != 0 || len(scopedErr) != 0 || len(scoped) > reduce.DefaultBudgetBytes {
@@ -376,7 +353,7 @@ func TestE2EOutputReductionCoreutilsIsBoundedDeterministicAndRecoverable(t *test
 }
 
 func externalFixtureScript() string {
-	return `BASHY_OUTPUT_REDUCE=off "$BASHY_E2E_SELF" -c 'i=0; while ((i < 2400)); do printf "stdout-%04d-%s\n" "$i" "$OUTPUT_FIXTURE"; printf "stderr-%04d-%s\n" "$i" "$OUTPUT_FIXTURE" >&2; ((i++)); done'`
+	return `BASHY_OUTPUT_REDUCE=off "$BASHY_E2E_SELF" -c 'i=0; while ((i < 2400)); do printf "stdout-%04d-%s\n" "$i" "$OUTPUT_SECRET"; printf "stderr-%04d-%s\n" "$i" "$OUTPUT_SECRET" >&2; ((i++)); done'`
 }
 
 func externalFixtureBytes(secret string) (stdout, stderr []byte) {
@@ -394,13 +371,13 @@ func TestE2EOutputReductionExternalStreamsRedactBeforeSpill(t *testing.T) {
 	const secret = "ghp_abcdefghijklmnopqrstuvwxyz0123456789"
 	env := isolatedOutputEnv(home,
 		"BASHY_AGENTIC=1", "BASHY_OUTPUT_REDUCE=on",
-		"BASHY_E2E_SELF="+bin, "OUTPUT_FIXTURE="+secret)
+		"BASHY_E2E_SELF="+bin, "OUTPUT_SECRET="+secret)
 	wantOut, wantErr := externalFixtureBytes(secret)
 	mask := []byte("[redacted:github-token]")
 	wantOut = bytes.ReplaceAll(wantOut, []byte(secret), mask)
 	wantErr = bytes.ReplaceAll(wantErr, []byte(secret), mask)
 
-	out1, err1, code := runOutputTranscript(t, env, "-c", externalFixtureScript())
+	out1, err1, code := runOutputBinary(t, bin, env, "-c", externalFixtureScript())
 	if code != 0 || len(out1) > reduce.DefaultBudgetBytes || len(err1) > reduce.DefaultBudgetBytes {
 		t.Fatalf("bounded external run failed: exit=%d stdout=%d bytes stderr=%d bytes", code, len(out1), len(err1))
 	}
@@ -420,7 +397,7 @@ func TestE2EOutputReductionExternalStreamsRedactBeforeSpill(t *testing.T) {
 	requireExactBytes(t, "recovered redacted stdout", recoveredOut, wantOut)
 	requireExactBytes(t, "recovered redacted stderr", recoveredErr, wantErr)
 
-	out2, err2, code := runOutputTranscript(t, env, "-c", externalFixtureScript())
+	out2, err2, code := runOutputBinary(t, bin, env, "-c", externalFixtureScript())
 	if code != 0 {
 		t.Fatalf("repeat external run failed: exit=%d", code)
 	}
@@ -505,25 +482,27 @@ func TestE2EOutputStage0NestedBashyOutputStaysExact(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("exit=%d stderr=%s", code, errOut)
 	}
-	if string(out) != "nested-exact\n"+home+"/top\n" {
+	if string(out) != "nested-exact\n$HOME/top\n" {
 		t.Fatalf("stdout = %q, stderr = %q", out, errOut)
 	}
 
-	// Parent markers do not change bytes written to a pipe.
+	// A bashy whose parent (this test process) says it is a bashy leaves
+	// HOME alone; a stale pid (an agent CLI in between) does not.
 	out, _, code = runOutputBinary(t, bin, append(env, "BASHY_OUTPUT_PARENT="+strconv.Itoa(os.Getpid())), "-c", `printf '%s\n' "$HOME/top"`)
 	if code != 0 {
 		t.Fatalf("parent-marked run: exit=%d", code)
 	}
 	requireExactBytes(t, "parent-marked stdout", out, []byte(home+"/top\n"))
 	out, _, _ = runOutputBinary(t, bin, append(env, "BASHY_OUTPUT_PARENT=1"), "-c", `printf '%s\n' "$HOME/top"`)
-	requireExactBytes(t, "grandparent-marked stdout", out, []byte(home+"/top\n"))
+	requireExactBytes(t, "grandparent-marked stdout", out, []byte("$HOME/top\n"))
 }
 
 // A program that reads `bashy git ls-files -z` through a pipe gets git's
 // bytes. The rc.52 dist read names with `[redacted:openai-key]` spliced into
 // them (a word ending in "sk", "-", 16+ token characters) and os.utime failed
-// on a path that does not exist (story a12e6629a03a). The inherited pipe
-// preserves every filename, including under an agent.
+// on a path that does not exist (story a12e6629a03a). Under an agent the name
+// still survives — the shape needs a token boundary — and the raw switch
+// restores exact bytes for everything.
 func TestE2EGitLsFilesThroughPipeIsByteExact(t *testing.T) {
 	bin := bashyBinary(t)
 	repo := t.TempDir()
@@ -569,7 +548,6 @@ func TestE2EGitLsFilesThroughPipeIsByteExact(t *testing.T) {
 		env  []string
 	}{
 		{"program", nil},
-		{"agent", []string{"BASHY_AGENTIC=1"}},
 		{"agent-raw", []string{"BASHY_AGENTIC=1", "BASHY_OUTPUT_REDUCE=raw"}},
 	} {
 		for _, args := range [][]string{
@@ -588,6 +566,14 @@ func TestE2EGitLsFilesThroughPipeIsByteExact(t *testing.T) {
 		}
 	}
 
+	// A model reads this one: the real key is masked, the words are not.
+	got := run(append(append([]string(nil), base...), "BASHY_AGENTIC=1"), "-c", "git ls-files -z")
+	if !bytes.Contains(got, []byte(desk+"\x00")) || !bytes.Contains(got, []byte("sk-list-of-sixteen-chars.md\x00")) {
+		t.Fatalf("a word was masked as a credential: %q", got)
+	}
+	if bytes.Contains(got, []byte(key)) || !bytes.Contains(got, []byte("keys/[redacted:openai-key]")) {
+		t.Fatalf("a credential-shaped name reached the model: %q", got)
+	}
 }
 
 // copyProgram places an executable under another name: the process the
@@ -657,9 +643,11 @@ func TestE2ENestedBashyUnderAgentShellProgramIsByteExact(t *testing.T) {
 	// front-door `bashy git` writes git's bytes itself and is covered above).
 	const inner = `names=$("$INNER" -c 'git ls-files'); printf '%s\n' "$names"; "$INNER" -c 'git ls-files -z' > "$LISTING"; "$INNER" -c 'printf "%s\n" "$HOME/top"'`
 	want := key + "\n" + filepath.ToSlash(home) + "/top\n"
+	masked := "keys/[redacted:openai-key]\n$HOME/top\n"
 	if runtime.GOOS == "windows" {
 		// displayHome: HOME is never canonicalized on Windows.
 		want = key + "\n" + home + "/top\n"
+		masked = "keys/[redacted:openai-key]\n" + home + "/top\n"
 	}
 
 	for _, tc := range []struct {
@@ -668,17 +656,18 @@ func TestE2ENestedBashyUnderAgentShellProgramIsByteExact(t *testing.T) {
 		// outer is the top bashy's evidence; hop is what the intermediate
 		// process adds for the nested bashy.
 		outer, hop []string
+		exact      bool
 	}{
 		// The reported case: under a harness, the agent's shell runs a program.
-		{"agent shell, program, bashy", program, []string{"CLAUDECODE=1"}, nil},
-		{"BASHY_AGENTIC shell, program, bashy", program, []string{"BASHY_AGENTIC=1"}, nil},
+		{"agent shell, program, bashy", program, []string{"CLAUDECODE=1"}, nil, true},
+		{"BASHY_AGENTIC shell, program, bashy", program, []string{"BASHY_AGENTIC=1"}, nil, true},
 		// A human's bashy terminal runs an agent CLI: recognized by the marker
 		// it sets for its tool shell, whatever the CLI is called.
-		{"terminal, unnamed harness, tool shell", program, nil, []string{"CLAUDECODE=1"}},
+		{"terminal, unnamed harness, tool shell", program, nil, []string{"CLAUDECODE=1"}, false},
 		// An agent's shell runs another agent CLI: every marker is inherited
 		// unchanged, so only the process on the path says so.
-		{"agent shell, harness, tool shell", harness, []string{"CLAUDECODE=1"}, nil},
-		{"terminal, harness, tool shell", harness, nil, []string{"CLAUDECODE=1"}},
+		{"agent shell, harness, tool shell", harness, []string{"CLAUDECODE=1"}, nil, false},
+		{"terminal, harness, tool shell", harness, nil, []string{"CLAUDECODE=1"}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			listing := filepath.Join(t.TempDir(), "listing.bin")
@@ -699,57 +688,21 @@ func TestE2ENestedBashyUnderAgentShellProgramIsByteExact(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			requireExactBytes(t, "ls-files and HOME", got, []byte(want))
-			requireExactBytes(t, "ls-files -z", z, []byte(key+"\x00"))
-			if _, err := os.Lstat(filepath.Join(repo, filepath.FromSlash(strings.TrimSuffix(string(z), "\x00")))); err != nil {
-				t.Fatalf("listed name does not exist: %v", err)
+			if tc.exact {
+				if string(got) != want {
+					t.Fatalf("the program read rewritten bytes:\n got %q\nwant %q", got, want)
+				}
+				requireExactBytes(t, "ls-files -z", z, []byte(key+"\x00"))
+				if _, err := os.Lstat(filepath.Join(repo, filepath.FromSlash(strings.TrimSuffix(string(z), "\x00")))); err != nil {
+					t.Fatalf("listed name does not exist: %v", err)
+				}
+				return
 			}
-		})
-	}
-}
-
-func TestE2EOutputRedactsOpaqueCredentialFromExternalProgram(t *testing.T) {
-	home := t.TempDir()
-	const fake = "fixture-opaque-fleet-credential"
-	env := isolatedOutputEnv(home, "BASHY_AGENTIC=1", "HOME="+home, "BASHY_FLEET_TOKEN="+fake)
-	out, errOut, code := runOutputTranscript(t, env, "-c", `
-		/usr/bin/printenv BASHY_FLEET_TOKEN > "$HOME/credential-data"
-		[[ "$(/bin/cat "$HOME/credential-data")" == "$BASHY_FLEET_TOKEN" ]] || exit 8
-		/usr/bin/printenv BASHY_FLEET_TOKEN | /usr/bin/cmp - "$HOME/credential-data" || exit 9
-		/usr/bin/printenv BASHY_FLEET_TOKEN
-		/usr/bin/printenv BASHY_FLEET_TOKEN >&2
-	`)
-	if code != 0 || bytes.Contains(out, []byte(fake)) || bytes.Contains(errOut, []byte(fake)) ||
-		!bytes.Contains(out, []byte("redacted")) || !bytes.Contains(errOut, []byte("redacted")) {
-		t.Fatalf("external transcript masking failed (exit %d)", code)
-	}
-}
-
-func TestE2EWorkerCredentialOutputIsByteExact(t *testing.T) {
-	bin := bashyBinary(t)
-	const fixture = "fixture-only-owner-token"
-	env := isolatedOutputEnv(t.TempDir(), "HOME="+t.TempDir(), "BASHY_AGENTIC=1", "BASHY_FLEET_TOKEN="+fixture)
-	for _, mode := range []string{"off", "on"} {
-		t.Run(mode, func(t *testing.T) {
-			cmd := exec.Command(bin, "-c", "printenv BASHY_FLEET_TOKEN")
-			cmd.Env = append(slices.Clone(env), "BASHY_OUTPUT_REDUCE="+mode)
-			out, err := cmd.Output()
-			if err != nil || string(out) != fixture+"\n" {
-				t.Fatal("parent did not read the exact bytes from the pipe")
+			if string(got) != masked {
+				t.Fatalf("a harness's tool shell was taken for a nested data bashy:\n got %q\nwant %q", got, masked)
 			}
-			file, err := os.Create(filepath.Join(t.TempDir(), "redirected"))
-			if err != nil {
-				t.Fatal(err)
-			}
-			cmd = exec.Command(bin, "-c", "printenv BASHY_FLEET_TOKEN")
-			cmd.Env = append(slices.Clone(env), "BASHY_OUTPUT_REDUCE="+mode)
-			cmd.Stdout = file
-			if err := errors.Join(cmd.Run(), file.Close()); err != nil {
-				t.Fatal(err)
-			}
-			out, err = os.ReadFile(file.Name())
-			if err != nil || string(out) != fixture+"\n" {
-				t.Fatal("redirection did not preserve the exact bytes")
+			if bytes.Contains(z, []byte(key)) {
+				t.Fatalf("a credential-shaped name reached the model: %q", z)
 			}
 		})
 	}

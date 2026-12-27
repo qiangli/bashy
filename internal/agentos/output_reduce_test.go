@@ -146,18 +146,13 @@ func fixtureExec(outputs map[string][2]string, statuses map[string]int) func(int
 
 func runReducedSource(t *testing.T, source string, posix bool, fixture func(interp.ExecHandlerFunc) interp.ExecHandlerFunc) (string, string, error) {
 	t.Helper()
-	return runReducedSourceWithEnv(t, source, posix, fixture, []string{"PATH=" + os.Getenv("PATH")}, os.Environ())
-}
-
-func runReducedSourceWithEnv(t *testing.T, source string, posix bool, fixture func(interp.ExecHandlerFunc) interp.ExecHandlerFunc, shellEnv, reduceEnv []string) (string, string, error) {
-	t.Helper()
 	var out, errOut bytes.Buffer
 	opts := []interp.RunnerOption{
 		interp.Lang(syntax.LangBash),
-		interp.Env(expand.ListEnviron(shellEnv...)),
+		interp.Env(expand.ListEnviron("PATH=" + os.Getenv("PATH"))),
 		interp.Dir(t.TempDir()),
 	}
-	opts = WireExec(opts, posix, reduceEnv, strings.NewReader(""), &out, &errOut)
+	opts = WireExec(opts, posix, os.Environ(), strings.NewReader(""), &out, &errOut)
 	if fixture != nil {
 		opts = append(opts, interp.ExecHandlers(fixture))
 	}

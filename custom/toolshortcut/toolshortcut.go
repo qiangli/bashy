@@ -24,7 +24,3 @@ func RunToolShortcut(defaultTool string, args []string) int {
 func DispatchToolShortcut(toolName string, args []string, stdin *os.File, stdout, stderr io.Writer) int {
 	return internal.DispatchToolShortcut(toolName, args, stdin, stdout, stderr)
 }
-
-func RunVendor(tool, agent string, yolo bool, args []string, lookup func(string) string, stdin io.Reader, stdout, stderr io.Writer) int {
-	return internal.RunVendor(tool, agent, yolo, args, lookup, stdin, stdout, stderr)
-}

@@ -4,7 +4,6 @@
 package toolshortcut
 
 import (
-	"context"
 	"fmt"
 	"io"
 	"os"
@@ -18,7 +17,6 @@ import (
 	"github.com/qiangli/yoke/pkg/agentlaunch"
 	"github.com/qiangli/yoke/pkg/fleet"
 	"github.com/qiangli/yoke/pkg/room"
-	"github.com/qiangli/yoke/pkg/secrets"
 	"golang.org/x/term"
 )
 
@@ -320,26 +318,6 @@ func pathExts(tool string, windows bool, pathext string) []string {
 	return exts
 }
 
-func runExecPassthrough(bin string, args, env []string, stdin io.Reader, stdout, stderr io.Writer) int {
-	cmd := exec.Command(bin, args...)
-	cmd.Env = env
-	cmd.Stdin, cmd.Stdout, cmd.Stderr = stdin, stdout, stderr
-	if err := cmd.Start(); err != nil {
-		fmt.Fprintf(stderr, "bashy: %s: %v\n", bin, err)
-		return 127
-	}
-	stop := adapter.ForwardSignals(cmd.Process)
-	err := cmd.Wait()
-	stop()
-	if err == nil {
-		return 0
-	}
-	if exit, ok := err.(*exec.ExitError); ok && exit.ExitCode() >= 0 {
-		return exit.ExitCode()
-	}
-	return 1
-}
-
 // RunToolShortcut runs the steerable agent CLI adapter using BASHY_INVOKED_AS
 // (defaulting to defaultTool) and os.Args[1:].
 func RunToolShortcut(defaultTool string, args []string) int {
@@ -373,7 +351,7 @@ func DispatchToolShortcut(toolName string, args []string, stdin *os.File, stdout
 		return 0
 	}
 	if opts.passthrough != nil {
-		return RunVendor(t.Binary(), agent, opts.yolo, opts.passthrough, resolveToolBinary, stdin, stdout, stderr)
+		return agentlaunch.RunVendor(t.Binary(), agent, opts.yolo, opts.passthrough, resolveToolBinary, stdin, stdout, stderr)
 	}
 	if err := checkToolShortcutTTY(t.Name, stdin); err != nil {
 		fmt.Fprintln(stderr, err)
@@ -394,27 +372,5 @@ func DispatchToolShortcut(toolName string, args []string, stdin *os.File, stdout
 	if self == "" {
 		self = "bashy"
 	}
-	return runExecPassthrough(self, chatArgs, nil, stdin, stdout, stderr)
-}
-
-// RunVendor is the raw vendor launch used by both shortcut front doors.
-func RunVendor(tool, agent string, yolo bool, args []string, lookup func(string) string, stdin io.Reader, stdout, stderr io.Writer) int {
-	launch, launchErr := agentlaunch.Resolve(agent, agentlaunch.Options{
-		Steer: true, Attended: true, AllowUnsafe: yolo, DryRun: true,
-	})
-	bin := lookup(tool)
-	if bin == "" {
-		bin = tool
-		if launchErr == nil && strings.TrimSpace(launch.Tool) != "" {
-			path, err := agentlaunch.EnsureManaged(context.Background(), launch)
-			if err != nil {
-				fmt.Fprintf(stderr, "bashy %s: %v\n", tool, err)
-				return 127
-			}
-			bin = path
-		}
-	}
-	parent := os.Environ()
-	env := secrets.WorkerEnv(launch.Nick, parent, parent, launch.WorkerCredentialNames(), launch.CredentialEnvAliases, stderr)
-	return runExecPassthrough(bin, args, env, stdin, stdout, stderr)
+	return agentlaunch.RunPassthrough(self, chatArgs, nil, stdin, stdout, stderr)
 }

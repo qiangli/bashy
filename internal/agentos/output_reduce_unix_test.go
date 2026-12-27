@@ -39,14 +39,14 @@ func TestAgentDuplexSocketIsProtocolData(t *testing.T) {
 	}
 	reply := os.NewFile(uintptr(fd), "reply")
 	defer reply.Close()
-	r := &shellOutputReducer{}
+	r := &shellOutputReducer{agent: true, stdin: in}
 	out, errOut, captured := r.wrapSinks(reply, other)
-	if out != reply || errOut != other || captured {
-		t.Fatalf("both sockets must preserve bytes: %T %T %v", out, errOut, captured)
+	if out != reply || errOut == other || !captured {
+		t.Fatalf("duplex reply must stream and separate agent output must stay captured: %T %T %v", out, errOut, captured)
 	}
 	r.stage1 = true
-	if r.modelVisible(reply) {
-		t.Fatal("explicit reduction must preserve protocol bytes")
+	if !r.modelVisible(reply) {
+		t.Fatal("explicit capture request was ignored")
 	}
 }
 
@@ -61,6 +61,67 @@ func TestJournalWrappedTerminalUnwrappedForChild(t *testing.T) {
 	out, errOut, captured := r.wrapSinks(terminalCopySink{tty}, terminalCopySink{tty})
 	if captured || out != tty || errOut != tty {
 		t.Fatalf("child sinks = %T, %T; captured=%v, want terminal file", out, errOut, captured)
+	}
+}
+
+func TestShellOutputReductionReturnsThroughPTY(t *testing.T) {
+	isolateOutputReduction(t)
+	t.Setenv("BASHY_OUTPUT_REDUCE", "on")
+	if !outputReductionEnabled(os.Environ()) {
+		t.Fatalf("explicit output reduction is disabled: env=%q no-elide=%v reduce=%+v", os.Getenv("BASHY_OUTPUT_REDUCE"), noElideFlag, reduceFlag)
+	}
+	ptmx, tty, err := pty.Open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ptmx.Close()
+	defer tty.Close()
+	captured := make(chan []byte, 1)
+	go func() {
+		var got bytes.Buffer
+		buf := make([]byte, 4096)
+		for {
+			n, err := ptmx.Read(buf)
+			if n > 0 {
+				_, _ = got.Write(buf[:n])
+				if bytes.Contains(got.Bytes(), []byte("bashy out ")) {
+					captured <- got.Bytes()
+					return
+				}
+			}
+			if err != nil {
+				captured <- got.Bytes() // PTYs commonly end with EIO after the slave closes.
+				return
+			}
+		}
+	}()
+
+	var errOut bytes.Buffer
+	opts := []interp.RunnerOption{
+		interp.Lang(syntax.LangBash),
+		interp.Env(expand.ListEnviron("PATH=" + os.Getenv("PATH"))),
+		interp.Dir(t.TempDir()),
+	}
+	opts = WireExec(opts, false, os.Environ(), strings.NewReader(""), tty, &errOut)
+	runner, err := interp.New(opts...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	file, err := syntax.NewParser().Parse(strings.NewReader("seq 1 20000"), "output-reduce-pty-test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := runner.Run(context.Background(), file); err != nil {
+		t.Fatal(err)
+	}
+	var got []byte
+	select {
+	case got = <-captured:
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out reading reduced PTY output")
+	}
+	if !bytes.Contains(got, []byte("bashy out ")) {
+		t.Fatalf("reduced output did not reach PTY: %q (stderr %q)", got, errOut.Bytes())
 	}
 }
 
@@ -144,11 +205,14 @@ echo END`
 	}
 }
 
-func TestTerminalSinkStillInheritedWithReductionRequested(t *testing.T) {
+// The explicit opt-in is the one case where a terminal sink IS captured: the
+// operator asked for reduction, and TestShellOutputReductionReturnsThroughPTY
+// already proves the reduced form reaches the tty. Pin the child's view too.
+func TestTerminalSinkCapturedOnlyWhenReductionRequested(t *testing.T) {
 	isolateOutputReduction(t)
 	t.Setenv("BASHY_OUTPUT_REDUCE", "on")
 	got := string(runThroughPTY(t, `sh -c '[ -t 1 ] && echo child=tty || echo child=notty'; echo END`, "END"))
-	if !strings.Contains(got, "child=tty") {
-		t.Fatal("explicit reduction replaced the child's terminal")
+	if !strings.Contains(got, "child=notty") {
+		t.Fatalf("explicit reduction must capture the child's stdout:\n%s", got)
 	}
 }

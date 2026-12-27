@@ -110,8 +110,6 @@ func TestProgramReadingThroughPipeGetsBytesUnchanged(t *testing.T) {
 		reduce string
 	}{
 		{"no-agent", false, ""},
-		{"agent", true, ""},
-		{"agent-with-explicit-stage-one", true, "on"},
 		{"agent-with-explicit-raw", true, "raw"},
 		{"agent-with-explicit-RAW", true, "RAW"},
 	} {
@@ -124,6 +122,22 @@ func TestProgramReadingThroughPipeGetsBytesUnchanged(t *testing.T) {
 				t.Fatalf("a program read rewritten bytes:\n got %q\nwant %q", got, want)
 			}
 		})
+	}
+}
+
+func TestAgentPipeIsMaskedButMidWordNameSurvives(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("HOME is never canonicalized on Windows (displayHome)")
+	}
+	setOutputEvidence(t, true)
+	home := "/Users/alice-fixture"
+	t.Setenv("HOME", home)
+	payload := deskName + "\n" + home + "/notes.txt\n" + "keys/" + openAIKey + "\n"
+	fx := fixtureExec(map[string][2]string{"git ls-files": {payload, ""}}, nil)
+	got := string(runThroughPipe(t, "git ls-files", fx))
+	want := deskName + "\n$HOME/notes.txt\nkeys/[redacted:openai-key]\n"
+	if got != want {
+		t.Fatalf("model-visible pipe:\n got %q\nwant %q", got, want)
 	}
 }
 
@@ -175,14 +189,14 @@ func TestSinkDecisionFollowsEvidence(t *testing.T) {
 		visible bool
 	}{
 		{"pipe, no agent", false, false, nil, pw, false},
-		{"pipe, agent", true, false, nil, pw, false},
-		{"pipe, BASHY_AGENTIC only", false, false, []string{"BASHY_AGENTIC=1"}, pw, false},
+		{"pipe, agent", true, false, nil, pw, true},
+		{"pipe, BASHY_AGENTIC only", false, false, []string{"BASHY_AGENTIC=1"}, pw, true},
 		{"pipe, agent, raw", true, false, []string{"BASHY_OUTPUT_REDUCE=raw"}, pw, false},
-		{"pipe, agent, off", true, false, []string{"BASHY_OUTPUT_REDUCE=off"}, pw, false},
+		{"pipe, agent, off still masks", true, false, []string{"BASHY_OUTPUT_REDUCE=off"}, pw, true},
 		{"pipe, no agent, off", false, false, []string{"BASHY_OUTPUT_REDUCE=off"}, pw, false},
 		{"pipe, agent, cert", true, false, []string{"VSC_PROFILE=cert"}, pw, false},
 		{"pipe, agent, bashy parent", true, true, nil, pw, false},
-		{"pipe, no agent, stage 1 requested", false, false, []string{"BASHY_OUTPUT_REDUCE=on"}, pw, false},
+		{"pipe, no agent, stage 1 requested", false, false, []string{"BASHY_OUTPUT_REDUCE=on"}, pw, true},
 		{"journal tee over pipe, no agent", false, false, nil, terminalCopyWriter{pw}, false},
 		{"capture, no agent", false, false, nil, &bytes.Buffer{}, true},
 		{"capture, raw", false, false, []string{"BASHY_OUTPUT_REDUCE=raw"}, &bytes.Buffer{}, false},

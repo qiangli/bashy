@@ -291,9 +291,9 @@ Cross-host sends require a relay sign-in and fail before posting to the local
 board if they cannot reach the relay. Inbox reports when it could not read
 remote mail.
 
-Bashy masks recognized values in its transcript captures. Shell pipes,
-redirected files, sockets, and terminal streams preserve the bytes written by
-the command, even under an agent harness.
+Bashy masks recognized values in agent transcript output, including the pipes
+an agent harness uses to read shell output. Use `BASHY_OUTPUT_REDUCE=raw`
+when a program needs exact bytes and inherits the agent marker.
 
 A worker that runs as the owner's system user can read the owner's files.
 This protects against accidents and is no security wall.

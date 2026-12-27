@@ -1117,14 +1117,8 @@ func TestUnifiedInboxRunsDeliveryPassAndStampsSync(t *testing.T) {
 	if err != nil {
 		t.Fatalf("a relay error must not fail the local inbox: %v", err)
 	}
-	var warned bool
-	for _, w := range batch.warns {
-		if strings.Contains(w, "not synced") && strings.Contains(w, "relay 503") {
-			warned = true
-		}
-	}
-	if !warned {
-		t.Fatalf("relay error not surfaced: %v", batch.warns)
+	if !strings.Contains(batch.remoteReadWarning, "not synced") || !strings.Contains(batch.remoteReadWarning, "relay 503") {
+		t.Fatalf("relay error not surfaced: %q", batch.remoteReadWarning)
 	}
 }
 
