@@ -179,3 +179,83 @@ func TestPathClaimAliases(t *testing.T) {
 		blocked("case", "claim", "path:"+real+"/folder", "--", "echo", "ran")
 	}
 }
+
+func TestMovingRelativeClaim(t *testing.T) {
+	bin, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range []string{"command", "turn", "decorator"} {
+		for _, phase := range []string{"held", "queued"} {
+			t.Run(entry+"/"+phase, func(t *testing.T) {
+				dir := t.TempDir()
+				link := filepath.Join(dir, "cur")
+				if err := os.Symlink("first", link); err != nil {
+					t.Fatal(err)
+				}
+				command := func(id string, args ...string) *exec.Cmd {
+					cmd := exec.CommandContext(t.Context(), bin, args...)
+					cmd.Dir = dir
+					cmd.Env = append(fixtureEnv(), asBashyMainEnv+"=1", "BASHY_HINTS=off", "BASHY_EPISODE="+id, "BASHY_COORD_DIR="+dir+"/claims")
+					return cmd
+				}
+				const hold = "touch ready; while test -f ready; do sleep 0.05; done"
+				start := func(cmd *exec.Cmd, marker string) {
+					t.Helper()
+					cmd.Stderr = os.Stderr
+					if err := cmd.Start(); err != nil {
+						t.Fatal(err)
+					}
+					t.Cleanup(func() {
+						if marker == "ready" {
+							_ = os.Remove(dir + "/ready")
+						} else {
+							_ = cmd.Process.Kill()
+						}
+						_ = cmd.Wait()
+					})
+					for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+						if data, err := os.ReadFile(dir + "/" + marker); err == nil && (marker == "ready" || strings.Contains(string(data), "cur")) {
+							break
+						}
+						if time.Now().After(deadline) {
+							t.Fatalf("missing %s", marker)
+						}
+					}
+				}
+				marker := "ready"
+				if phase == "queued" {
+					start(command("blocker", "claim", "path:first", "--", "/bin/sh", "-c", hold), marker)
+					marker = "claims/waiters.queue"
+				}
+				claim := func(id, wait, body string) *exec.Cmd {
+					var script string
+					switch entry {
+					case "command":
+						return command(id, "claim", "path:cur", "--wait", wait, "--", "/bin/sh", "-c", body)
+					case "turn":
+						script = "# One at a time: path:cur, wait " + wait + "\n" + body + "\n"
+					case "decorator":
+						script = "@claim(\"path:cur\", wait: \"" + wait + "\")\nf() { " + body + "; }\nf\n"
+					}
+					file := id + ".bsh"
+					if err := os.WriteFile(dir+"/"+file, []byte(script), 0600); err != nil {
+						t.Fatal(err)
+					}
+					return command(id, file)
+				}
+				start(claim("first", "20s", hold), marker)
+				if err := os.Remove(link); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Symlink("second", link); err != nil {
+					t.Fatal(err)
+				}
+				late := claim("late", "200ms", "echo overlapped")
+				if out, err := late.CombinedOutput(); err == nil || late.ProcessState.ExitCode() != 9 {
+					t.Fatalf("want refusal, got %v %s", err, out)
+				}
+			})
+		}
+	}
+}
