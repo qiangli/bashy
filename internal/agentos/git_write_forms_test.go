@@ -154,4 +154,16 @@ func TestGitCommitAllPreservesFilesInsideLegacyNestedCheckout(t *testing.T) {
 	if got := git("diff", "--cached", "--name-only"); got != "" {
 		t.Fatalf("unexpected staged changes: %q", got)
 	}
+	cmd = gitCmd()
+	cmd.SetArgs([]string{"rm", "-r", "--cached", "sub"})
+	if err := cmd.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	if got := git("ls-files", "sub"); got != "" {
+		t.Fatalf("recovery left %q", got)
+	}
+	if data, err := os.ReadFile("sub/a"); err != nil || string(data) != "base" {
+		t.Fatalf("nested file %q: %v", data, err)
+	}
+
 }
