@@ -21,11 +21,11 @@ import (
 type srcModulePin struct{ module, commit, replaces, subdir string }
 
 var srcModulePins = map[string]srcModulePin{
-	"yoke":      {"github.com/qiangli/yoke", "879fd48f0721e9b88e5e533105025c90423f0e90", "", ""},
+	"yoke":      {"github.com/qiangli/yoke", "cd49d0a5c1690bcb45e809e69074a21cd40e4b35", "", ""},
 	"coreutils": {"github.com/qiangli/coreutils", "64c13de866276e430de0c3b97b5a0b0efb45502a", "", ""},
 	// The existing src protocol names the shell repository "sh".
 	"sh":          {"github.com/qiangli/bash", "e60860c3060eb67131d18a6a1c80baeeb8232e6b", "", ""},
-	"filebrowser": {"github.com/qiangli/filebrowser-quantum/backend", "b9692f3f49956c7bf820ec14d581c1617b19a4d8", "github.com/gtsteffaniak/filebrowser/backend", "backend"},
+	"filebrowser": {"github.com/qiangli/filebrowser-quantum/backend", "6837a024c8046de666f5e2fefbdd5e09cc3a0df0", "github.com/gtsteffaniak/filebrowser/backend", "backend"},
 }
 
 func srcPinnedCommit(repo string) (string, error) {

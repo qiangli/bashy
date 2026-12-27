@@ -4,7 +4,7 @@ go 1.27.0
 
 toolchain go1.27.5
 
-require github.com/qiangli/yoke v0.0.0-20261227033222-879fd48f0721
+require github.com/qiangli/yoke v0.0.0-20261227034042-cd49d0a5c169
 
 require (
 	dario.cat/mergo v1.0.2 // indirect
@@ -95,4 +95,4 @@ replace github.com/qiangli/yoke/pkg/provider => github.com/qiangli/yoke/pkg/prov
 // github.com/gtsteffaniak/filebrowser/backend) via the qiangli/filebrowser-quantum
 // fork's fbembed branch. Bumping it must also update
 // internal/agentos/src_mount.go.
-replace github.com/gtsteffaniak/filebrowser/backend => github.com/qiangli/filebrowser-quantum/backend v0.0.0-20261226111746-b9692f3f4995
+replace github.com/gtsteffaniak/filebrowser/backend => github.com/qiangli/filebrowser-quantum/backend v0.0.0-20261226194652-6837a024c804
