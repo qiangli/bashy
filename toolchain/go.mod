@@ -161,7 +161,7 @@ replace github.com/cyphar/filepath-securejoin => github.com/qiangli/yoke/externa
 replace github.com/mattn/go-runewidth => github.com/qiangli/yoke/external/runewidth v0.0.0-20261226210835-0435cbe6a378
 
 require (
-	github.com/qiangli/yoke v0.0.0-20261227221952-e9ccc586c1a7
+	github.com/qiangli/yoke v0.0.0-20261227230452-ba97508b1c4a
 	github.com/spf13/cobra v1.10.2
 	github.com/spf13/pflag v1.0.10
 	golang.org/x/net v0.64.0
@@ -170,3 +170,7 @@ require (
 // yoke requires yoke/pkg/oci at the zero version through a local replace,
 // which does not reach consumers; pin it like the other yoke modules.
 replace github.com/qiangli/yoke/pkg/oci => github.com/qiangli/yoke/pkg/oci v0.0.0-20261226210835-0435cbe6a378
+
+// bashy git needs the changes in this copy (Sprint 980); a replace is not
+// passed on by the module that declares it.
+replace github.com/go-git/go-git/v5 => github.com/qiangli/yoke/external/go-git v0.0.0-20261227230452-ba97508b1c4a

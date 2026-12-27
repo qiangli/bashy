@@ -313,7 +313,7 @@ require (
 	github.com/qiangli/bashy/custom v0.0.0-00010101000000-000000000000
 	github.com/qiangli/coreutils v0.0.0-20261226112355-64c13de86627
 	github.com/qiangli/gfy v0.0.0-20261121101804-aab4f6fad5be
-	github.com/qiangli/yoke v0.0.0-20261227221952-e9ccc586c1a7
+	github.com/qiangli/yoke v0.0.0-20261227230452-ba97508b1c4a
 	github.com/rjeczalik/notify v0.9.3
 	github.com/spf13/cobra v1.10.2
 	github.com/spf13/pflag v1.0.10
@@ -321,3 +321,7 @@ require (
 	golang.org/x/sys v0.50.0
 	golang.org/x/term v0.48.0
 )
+
+// bashy git needs the changes in this copy (Sprint 980); a replace is not
+// passed on by the module that declares it.
+replace github.com/go-git/go-git/v5 => github.com/qiangli/yoke/external/go-git v0.0.0-20261227230452-ba97508b1c4a

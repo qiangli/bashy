@@ -4,7 +4,7 @@ go 1.27.0
 
 toolchain go1.27.5
 
-require github.com/qiangli/yoke v0.0.0-20261227221952-e9ccc586c1a7
+require github.com/qiangli/yoke v0.0.0-20261227230452-ba97508b1c4a
 
 require (
 	github.com/ProtonMail/go-crypto v1.4.1 // indirect
@@ -39,3 +39,7 @@ replace github.com/qiangli/yoke/pkg/provider => github.com/qiangli/yoke/pkg/prov
 // fork's fbembed branch. Bumping it must also update
 // internal/agentos/src_mount.go.
 replace github.com/gtsteffaniak/filebrowser/backend => github.com/qiangli/filebrowser-quantum/backend v0.0.0-20261226194652-6837a024c804
+
+// bashy git needs the changes in this copy (Sprint 980); a replace is not
+// passed on by the module that declares it.
+replace github.com/go-git/go-git/v5 => github.com/qiangli/yoke/external/go-git v0.0.0-20261227230452-ba97508b1c4a

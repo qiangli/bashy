@@ -107,7 +107,7 @@ require (
 	github.com/qiangli/coreutils v0.0.0-20261226112355-64c13de86627
 	github.com/qiangli/ycode v0.3.1-dev.0.20261227183707-e15d87ade8ad
 	github.com/qiangli/ycode/examples/genie v0.0.0
-	github.com/qiangli/yoke v0.0.0-20261227221952-e9ccc586c1a7
+	github.com/qiangli/yoke v0.0.0-20261227230452-ba97508b1c4a
 	github.com/qiangli/yoke/external/otel v0.0.0-20261226210835-0435cbe6a378
 	github.com/qiangli/yoke/pkg/core v0.0.0-20261227202623-9bc4a292771b
 	github.com/rjeczalik/notify v0.9.3
@@ -619,3 +619,7 @@ replace github.com/qiangli/bashy/yoke => ./yoke
 
 // ./yoke requires it; Go does not read the replace in yoke/go.mod from here.
 replace github.com/qiangli/bashy/custom => ./custom
+
+// bashy git needs the changes in this copy (Sprint 980); a replace is not
+// passed on by the module that declares it.
+replace github.com/go-git/go-git/v5 => github.com/qiangli/yoke/external/go-git v0.0.0-20261227230452-ba97508b1c4a

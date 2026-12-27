@@ -1093,10 +1093,12 @@ github.com/qiangli/ycode v0.3.1-dev.0.20261227183707-e15d87ade8ad h1:aJD+5++4yNf
 github.com/qiangli/ycode v0.3.1-dev.0.20261227183707-e15d87ade8ad/go.mod h1:2kf65dQVXbC5sIG6gSUh4qHTBPuF6t2a+YbXqSXw1p4=
 github.com/qiangli/ycode/examples/genie v0.0.0-20261227183707-e15d87ade8ad h1:HH7Dd7KP0VMbev4/JiHwfwQ2mG4pNgNSEfscj+/icMI=
 github.com/qiangli/ycode/examples/genie v0.0.0-20261227183707-e15d87ade8ad/go.mod h1:GO6LX7v+Te9w22newF9sgaHRgle4sLKlnvw3Lxmb8Mg=
-github.com/qiangli/yoke v0.0.0-20261227221952-e9ccc586c1a7 h1:o4GLS2Ntz+yMwP/ilLB40VZ1m6ftyd+mQl11q4JNgNc=
-github.com/qiangli/yoke v0.0.0-20261227221952-e9ccc586c1a7/go.mod h1:LvnIYRjAyxR4RwBvI6Ua48rCNzGjmvGTBt0Ji9Qy+6s=
+github.com/qiangli/yoke v0.0.0-20261227230452-ba97508b1c4a h1:O2FnFkY5zmmEk4+KyxdoRPqCsjXFGHKwNsi5hrBXM+Q=
+github.com/qiangli/yoke v0.0.0-20261227230452-ba97508b1c4a/go.mod h1:LvnIYRjAyxR4RwBvI6Ua48rCNzGjmvGTBt0Ji9Qy+6s=
 github.com/qiangli/yoke/external/go-billy v0.0.0-20261226210835-0435cbe6a378 h1:OJTmxhqHUxTCtlpkaKaKCtxKTa62N45pPr8UV5wTiXk=
 github.com/qiangli/yoke/external/go-billy v0.0.0-20261226210835-0435cbe6a378/go.mod h1:Q0Q5T6VFoIzC2QCjcH2DnKhvD6lvneoJKxG0TYasq8E=
+github.com/qiangli/yoke/external/go-git v0.0.0-20261227230452-ba97508b1c4a h1:9Rv9lIa/QxkNSxX8E+F8VWWUhetdDmvDmDV/faywgpA=
+github.com/qiangli/yoke/external/go-git v0.0.0-20261227230452-ba97508b1c4a/go.mod h1:5JEMWnW0FR0eBi5dqD+ngU4xUiHiXfN7P7iGh77SEX8=
 github.com/qiangli/yoke/external/multierror v0.0.0-20261226210835-0435cbe6a378 h1:MfBtUIyp6CZlqf+V2SJab8E3J5E7rItErRkScFi1Q7M=
 github.com/qiangli/yoke/external/multierror v0.0.0-20261226210835-0435cbe6a378/go.mod h1:koKm/FhUX+X74g9NuiShrwvEGksSvh8GWnjonftUyRI=
 github.com/qiangli/yoke/external/otel v0.0.0-20261226210835-0435cbe6a378 h1:XwBqBQ9Mdlxq6PKq2vp/s5aPoWcq1VtkBV6xebKWFRk=
