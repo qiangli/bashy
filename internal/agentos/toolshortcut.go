@@ -48,6 +48,7 @@ import (
 	"github.com/qiangli/yoke/pkg/chat"
 	"github.com/qiangli/yoke/pkg/fleet"
 	"github.com/qiangli/yoke/pkg/room"
+	"github.com/qiangli/yoke/pkg/secrets"
 )
 
 // toolShortcutYoloDefault is the operator decision: permission bypass ON by
@@ -307,10 +308,11 @@ func modelOrDefault(m string) string {
 }
 
 // runToolPassthrough execs the vendor binary with the caller's stdio and
-// environment, propagating signals and the exit status — `bashy <tool> --`
+// the worker environment, propagating signals and the exit status — `bashy <tool> --`
 // is the vendor CLI, not a session.
-func runToolPassthrough(bin string, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+func runToolPassthrough(bin string, args, env []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	cmd := exec.Command(bin, args...)
+	cmd.Env = env
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = stdin, stdout, stderr
 	if err := cmd.Start(); err != nil {
 		fmt.Fprintf(stderr, "bashy: %s: %v\n", bin, err)
@@ -364,11 +366,12 @@ func dispatchToolShortcut(toolName string, args []string, stdin *os.File, stdout
 		// launch path (download, digest-verify, cache). On a fresh host this
 		// is how `bashy opencode -- run ...` works with nothing installed:
 		// the chicken-and-egg of the first agent (owner 2026-12-01).
+		l, launchErr := agentlaunch.Resolve(agent, agentlaunch.Options{
+			Steer: true, Attended: true, AllowUnsafe: opts.yolo, DryRun: true,
+		})
 		bin := chat.ResolveToolBinary(t.Binary())
 		if bin == "" {
-			if l, err := agentlaunch.Resolve(agent, agentlaunch.Options{
-				Steer: true, Attended: true, AllowUnsafe: opts.yolo, DryRun: true,
-			}); err == nil && strings.TrimSpace(l.Tool) != "" {
+			if launchErr == nil && strings.TrimSpace(l.Tool) != "" {
 				path, err := agentlaunch.EnsureManaged(context.Background(), l)
 				if err != nil {
 					fmt.Fprintf(stderr, "bashy %s: %v\n", t.Name, err)
@@ -379,7 +382,9 @@ func dispatchToolShortcut(toolName string, args []string, stdin *os.File, stdout
 				bin = t.Binary()
 			}
 		}
-		return runToolPassthrough(bin, opts.passthrough, stdin, stdout, stderr)
+		parent := os.Environ()
+		env := secrets.WorkerEnv(l.Nick, parent, parent, l.WorkerCredentialNames(), l.CredentialEnvAliases, stderr)
+		return runToolPassthrough(bin, opts.passthrough, env, stdin, stdout, stderr)
 	}
 	if err := checkToolShortcutTTY(t.Name, stdin); err != nil {
 		fmt.Fprintln(stderr, err)

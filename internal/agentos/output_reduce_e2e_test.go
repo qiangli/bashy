@@ -353,7 +353,7 @@ func TestE2EOutputReductionCoreutilsIsBoundedDeterministicAndRecoverable(t *test
 }
 
 func externalFixtureScript() string {
-	return `BASHY_OUTPUT_REDUCE=off "$BASHY_E2E_SELF" -c 'i=0; while ((i < 2400)); do printf "stdout-%04d-%s\n" "$i" "$OUTPUT_SECRET"; printf "stderr-%04d-%s\n" "$i" "$OUTPUT_SECRET" >&2; ((i++)); done'`
+	return `BASHY_OUTPUT_REDUCE=off "$BASHY_E2E_SELF" -c 'i=0; while ((i < 2400)); do printf "stdout-%04d-%s\n" "$i" "$OUTPUT_FIXTURE"; printf "stderr-%04d-%s\n" "$i" "$OUTPUT_FIXTURE" >&2; ((i++)); done'`
 }
 
 func externalFixtureBytes(secret string) (stdout, stderr []byte) {
@@ -371,7 +371,7 @@ func TestE2EOutputReductionExternalStreamsRedactBeforeSpill(t *testing.T) {
 	const secret = "ghp_abcdefghijklmnopqrstuvwxyz0123456789"
 	env := isolatedOutputEnv(home,
 		"BASHY_AGENTIC=1", "BASHY_OUTPUT_REDUCE=on",
-		"BASHY_E2E_SELF="+bin, "OUTPUT_SECRET="+secret)
+		"BASHY_E2E_SELF="+bin, "OUTPUT_FIXTURE="+secret)
 	wantOut, wantErr := externalFixtureBytes(secret)
 	mask := []byte("[redacted:github-token]")
 	wantOut = bytes.ReplaceAll(wantOut, []byte(secret), mask)
@@ -705,5 +705,23 @@ func TestE2ENestedBashyUnderAgentShellProgramIsByteExact(t *testing.T) {
 				t.Fatalf("a credential-shaped name reached the model: %q", z)
 			}
 		})
+	}
+}
+
+func TestE2EOutputRedactsOpaqueCredentialFromExternalProgram(t *testing.T) {
+	bin := bashyBinary(t)
+	home := t.TempDir()
+	const fake = "fixture-opaque-fleet-credential"
+	env := isolatedOutputEnv(home, "BASHY_AGENTIC=1", "HOME="+home, "BASHY_FLEET_TOKEN="+fake)
+	out, errOut, code := runOutputBinary(t, bin, env, "-c", `
+		/usr/bin/printenv BASHY_FLEET_TOKEN > "$HOME/credential-data"
+		[[ "$(/bin/cat "$HOME/credential-data")" == "$BASHY_FLEET_TOKEN" ]] || exit 8
+		/usr/bin/printenv BASHY_FLEET_TOKEN | /usr/bin/cmp - "$HOME/credential-data" || exit 9
+		/usr/bin/printenv BASHY_FLEET_TOKEN
+		/usr/bin/printenv BASHY_FLEET_TOKEN >&2
+	`)
+	if code != 0 || bytes.Contains(out, []byte(fake)) || bytes.Contains(errOut, []byte(fake)) ||
+		!bytes.Contains(out, []byte("redacted")) || !bytes.Contains(errOut, []byte("redacted")) {
+		t.Fatalf("external transcript masking failed (exit %d)", code)
 	}
 }

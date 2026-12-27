@@ -715,9 +715,7 @@ func buildIsolatedOpenCodeEnv(launch agentlaunch.Launch, runDir, baseURL string)
 	parent := os.Environ()
 	var zhipuKey string
 	if baseURL == "" {
-		// Authorize strictly through secrets.ProjectAgentEnvFor (never raw os.Getenv).
-		scrubbedParent := secrets.ScrubAgentEnv(parent)
-		projected := secrets.ProjectAgentEnvFor(launch.Nick, scrubbedParent, parent, launch.PreserveEnv, launch.CredentialEnvAliases)
+		projected := secrets.WorkerEnv(launch.Nick, nil, parent, launch.PreserveEnv, launch.CredentialEnvAliases, nil)
 		for _, kv := range projected {
 			if v, ok := strings.CutPrefix(kv, "ZHIPU_API_KEY="); ok && v != "" {
 				zhipuKey = v
@@ -725,7 +723,7 @@ func buildIsolatedOpenCodeEnv(launch agentlaunch.Launch, runDir, baseURL string)
 		}
 	}
 
-	base := chat.ScrubDelegateEnv(secrets.ScrubAgentEnv(parent))
+	base := chat.ScrubDelegateEnv(secrets.WorkerEnv(launch.Nick, parent, nil, nil, nil, os.Stderr))
 	clean := make([]string, 0, len(base)+16)
 	for _, kv := range base {
 		k, _, _ := strings.Cut(kv, "=")

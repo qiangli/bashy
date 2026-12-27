@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/qiangli/coreutils/pkg/lockfile"
+	"github.com/qiangli/yoke/pkg/chat"
 	"github.com/qiangli/yoke/pkg/foreman"
 	"github.com/qiangli/yoke/pkg/room"
 	"github.com/qiangli/yoke/pkg/weave"
@@ -187,7 +188,7 @@ func launchSprintOwnerForeman(ctx context.Context, id string, req weave.SprintOw
 	// the lease-token file used to create this request.
 	env := sprintOwnerLaunchEnv(os.Environ(), req.Env)
 	// No human answers a managed manager's prompts: its genie must run the YOLO profile.
-	env = append(env, unattendedAgentEnv+"=1")
+	env = append(env, unattendedAgentEnv+"=1", chat.SprintLeaseOwnerEnv+"="+req.Owner)
 	out, err := runSprintOwnerCommand(ctx, bashySelfPath(), args, req.Cwd, env)
 	if err != nil {
 		return fmt.Errorf("start managed session %s: %w: %s", id, err, strings.TrimSpace(string(out)))

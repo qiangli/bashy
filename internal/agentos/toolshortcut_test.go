@@ -276,7 +276,7 @@ func TestDispatchToolShortcutHelp(t *testing.T) {
 // status — here a shell exiting 3.
 func TestRunToolPassthroughExitCode(t *testing.T) {
 	var stdout, stderr bytes.Buffer
-	if code := runToolPassthrough("/bin/sh", []string{"-c", "exit 3"}, nil, &stdout, &stderr); code != 3 {
+	if code := runToolPassthrough("/bin/sh", []string{"-c", "exit 3"}, []string{}, nil, &stdout, &stderr); code != 3 {
 		t.Errorf("passthrough exit = %d, want 3 (stderr = %s)", code, stderr.String())
 	}
 }
