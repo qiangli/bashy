@@ -24,7 +24,7 @@ const claimWait = 5 * time.Minute
 // may still run when the call that took the claim has ended: the last one inside
 // gives it back, and who comes later takes it anew.
 type heldClaims struct {
-	ref     coord.Ref
+	req     coord.Request
 	next    *heldClaims
 	mu      sync.Mutex
 	users   int
@@ -81,10 +81,12 @@ func claimDecorator(stderr io.Writer) nativeDecoratorFunc {
 		}
 		ref := coord.ParseRef(name)
 		ref.Name = strings.TrimSpace(ref.Name)
-		ref = ref.Canonical()
+		req := (coord.Request{
+			Ref: ref, Holder: coord.Self(), Intent: "script " + c.Site, Story: strings.TrimSpace(os.Getenv("WEAVE_STORY")), Mode: coord.ModeAttached, Wait: wait,
+		}).Prepare()
 		around, _ := ctx.Value(heldClaimsKey{}).(*heldClaims)
 		for h := around; h != nil; h = h.next {
-			if h.ref == ref && h.enter() { // it is ours already
+			if h.req.SameTarget(req) && h.enter() { // it is ours already
 				defer h.leave()
 				c.Next(ctx)
 				return nil
@@ -94,15 +96,13 @@ func claimDecorator(stderr io.Writer) nativeDecoratorFunc {
 			c.Status = code
 			return nil
 		}
-		if done, ours := coord.HeldAround(ref, coord.Self()); ours { // by a bashy claim that started this script
-			held := &heldClaims{ref: ref, next: around, users: 1, release: done}
+		if done, ours := req.HeldAround(); ours { // by a bashy claim that started this script
+			held := &heldClaims{req: req, next: around, users: 1, release: done}
 			defer held.leave()
 			c.Next(context.WithValue(ctx, heldClaimsKey{}, held))
 			return nil
 		}
-		g, lock, err := coord.AcquireAttachedRef(ctx, coord.Request{
-			Ref: ref, Holder: coord.Self(), Intent: "script " + c.Site, Story: strings.TrimSpace(os.Getenv("WEAVE_STORY")), Mode: coord.ModeAttached, Wait: wait,
-		})
+		g, lock, err := coord.AcquireAttachedRef(ctx, req)
 		if err != nil {
 			var conflict *coord.Conflict
 			if errors.As(err, &conflict) {
@@ -115,7 +115,7 @@ func claimDecorator(stderr io.Writer) nativeDecoratorFunc {
 			c.Status = coord.ExitConflict
 			return nil
 		}
-		held := &heldClaims{ref: ref, next: around, users: 1, release: func() {
+		held := &heldClaims{req: req, next: around, users: 1, release: func() {
 			if err := coord.ReleaseAttached(coord.DefaultDir(), g.Claim, lock); err != nil {
 				fmt.Fprintf(stderr, "bashy: claim %s: %v\n", name, err)
 			}

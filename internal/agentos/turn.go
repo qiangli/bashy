@@ -109,13 +109,14 @@ func takeTurn(file string, judged []byte, stderr io.Writer) int {
 		return code
 	}
 	ref := coord.ParseRef(t.name)
-	if done, ours := coord.HeldAround(ref, coord.Self()); ours { // by who started this script
+	req := (coord.Request{
+		Ref: ref, Holder: coord.Self(), Intent: "script " + shownScript(file), Story: strings.TrimSpace(os.Getenv("WEAVE_STORY")), Wait: t.wait,
+	}).Prepare()
+	if done, ours := req.HeldAround(); ours { // by who started this script
 		endTurn = func(io.Writer) error { done(); return nil }
 		return 0
 	}
-	env, release, err := coord.HoldFor(context.Background(), coord.Request{
-		Ref: ref, Holder: coord.Self(), Intent: "script " + shownScript(file), Story: strings.TrimSpace(os.Getenv("WEAVE_STORY")), Wait: t.wait,
-	})
+	env, release, err := coord.HoldFor(context.Background(), req)
 	if err != nil {
 		var conflict *coord.Conflict
 		if errors.Is(err, coord.ErrQueueCanceled) {

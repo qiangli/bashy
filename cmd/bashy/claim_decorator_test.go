@@ -138,7 +138,10 @@ func TestPathClaimAliases(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	write("hold.bsh", "# One at a time: path:$PWD/Folder\ntouch held\nsleep 30\n")
+	if err := os.Symlink("Folder", real+"/current"); err != nil {
+		t.Fatal(err)
+	}
+	write("hold.bsh", "# One at a time: path:$PWD/current\nln -sfn next current || exit 1\ntouch held\nsleep 30\n")
 	holder := command("hold.bsh")
 	holder.Stderr = os.Stderr
 	if err := holder.Start(); err != nil {
@@ -160,6 +163,10 @@ func TestPathClaimAliases(t *testing.T) {
 			t.Errorf("%s: want conflict, got %v %s", label, err, out)
 		}
 	}
+	if dest, err := os.Readlink(real + "/current"); err != nil || dest != "next" {
+		t.Fatalf("link replacement: %q, %v", dest, err)
+	}
+	blocked("original spelling", "claim", "path:"+real+"/current", "--", "echo", "ran")
 	if dir != real {
 		blocked("tmp", "claim", "path:"+dir+"/Folder", "--", "echo", "ran")
 	}
