@@ -118,7 +118,9 @@ func takeTurn(file string, judged []byte, stderr io.Writer) int {
 	})
 	if err != nil {
 		var conflict *coord.Conflict
-		if errors.As(err, &conflict) {
+		if errors.Is(err, coord.ErrQueueCanceled) {
+			fmt.Fprintf(stderr, "bashy: %v\n", err)
+		} else if errors.As(err, &conflict) {
 			fmt.Fprint(stderr, conflict.Error())
 		} else {
 			fmt.Fprintf(stderr, "bashy: %s: One at a time: %v; NOT COMPLETE, nothing was run: exit 2. Report this; do not run its steps another way.\n", shownScript(file), err)

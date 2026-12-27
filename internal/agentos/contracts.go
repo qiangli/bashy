@@ -77,6 +77,7 @@ func requireDecorator(stderr io.Writer) nativeDecoratorFunc {
 			scriptChecks.fail()
 			return nil
 		}
+		scriptChecks.pass(checks)
 		c.Next(ctx)
 		return nil
 	}

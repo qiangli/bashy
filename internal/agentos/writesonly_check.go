@@ -277,7 +277,11 @@ func (r *scriptReader) leads(n syntax.Node, seen map[string]bool) bool {
 }
 
 func (r *scriptReader) says(pos syntax.Pos, what, path string, c writeClaim) {
-	r.found = fmt.Sprintf("this run may write %s, but %s:%d %s %s", c, r.file, pos.Line(), what, path)
+	file := r.file
+	if r.depth == 0 {
+		file = shownScript(file)
+	}
+	r.found = fmt.Sprintf("this run may write %s, but %s:%d %s %s", c, file, pos.Line(), what, path)
 }
 
 func (r *scriptReader) look(n syntax.Node) bool {
