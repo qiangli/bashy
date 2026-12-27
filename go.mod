@@ -80,7 +80,7 @@ replace github.com/mattn/go-runewidth => github.com/qiangli/yoke/external/runewi
 require (
 	github.com/a2aproject/a2a-go/v2 v2.3.1
 	github.com/aymanbagabas/go-pty v0.2.3
-	github.com/bashsharp/bashsharp v0.0.0-20261224192429-26c1fab724a6
+	github.com/bashsharp/bashsharp v0.0.0-20261227202304-55981f23a7e6
 	github.com/benhoyt/goawk v1.31.0
 	github.com/chromedp/chromedp v0.15.1
 	github.com/creack/pty v1.1.25-0.20260601142114-9246436fffe8
@@ -106,9 +106,9 @@ require (
 	github.com/qiangli/coreutils v0.0.0-20261226112355-64c13de86627
 	github.com/qiangli/ycode v0.3.1-dev.0.20261227183707-e15d87ade8ad
 	github.com/qiangli/ycode/examples/genie v0.0.0
-	github.com/qiangli/yoke v0.0.0-20261227185419-a3562da563cf
+	github.com/qiangli/yoke v0.0.0-20261227202623-9bc4a292771b
 	github.com/qiangli/yoke/external/otel v0.0.0-20261226210835-0435cbe6a378
-	github.com/qiangli/yoke/pkg/core v0.0.0-20261227185419-a3562da563cf
+	github.com/qiangli/yoke/pkg/core v0.0.0-20261227202623-9bc4a292771b
 	github.com/rjeczalik/notify v0.9.3
 	github.com/spf13/cobra v1.10.2
 	github.com/spf13/pflag v1.0.10

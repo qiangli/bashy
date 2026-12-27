@@ -29,15 +29,44 @@ type passedChecks struct {
 	mu       sync.Mutex
 	names    []string
 	declared []declaredCheck // the check lines of the script file
+	passed   map[string]bool
 	made     map[string]bool // by checkKey: false if it was given up once
 	jobs     map[*checkedJob]bool
 	open     int // reached, and not decided yet
 	failed   bool
 }
 
-type declaredCheck struct{ key, name string }
+type declaredCheck struct {
+	key, name string
+	line      uint
+}
+
+func (p *passedChecks) ranSnapshot(rec *ranRecord) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	rec.Passed, rec.Missed = nil, nil
+	rec.CheckFailed = p.failed
+	rec.Background = len(p.jobs) > 0
+	for _, c := range p.declared {
+		if !p.made[c.key] {
+			rec.Missed = append(rec.Missed, c.line)
+		}
+		if p.passed[c.key] {
+			rec.Passed = append(rec.Passed, c.line)
+		}
+	}
+}
 
 var scriptChecks passedChecks
+
+type ranChecksKey struct{}
+
+func checksFor(ctx context.Context) *passedChecks {
+	if p, ok := ctx.Value(ranChecksKey{}).(*passedChecks); ok {
+		return p
+	}
+	return &scriptChecks
+}
 
 // checkKey tells one decorator from all others that stand in files.
 func checkKey(file string, d *syntax.BashPPDecorator) string {
@@ -80,15 +109,21 @@ func (p *passedChecks) declare(file string, f *syntax.File) {
 	syntax.Walk(f, func(n syntax.Node) bool {
 		d, ok := n.(*syntax.BashPPDecorator)
 		if ok && isCheck(d) {
-			p.declared = append(p.declared, declaredCheck{checkKey(file, d), fmt.Sprintf("%s, line %d", shownCheck(checkText(d)), d.Pos().Line())})
+			p.declared = append(p.declared, declaredCheck{checkKey(file, d), fmt.Sprintf("%s, line %d", shownCheck(checkText(d)), d.Pos().Line()), d.Pos().Line()})
 		}
 		return true
 	})
 }
 
-func (p *passedChecks) pass(checks []string) {
+func (p *passedChecks) passAt(file string, d *syntax.BashPPDecorator, checks []string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if d != nil && !d.Evaluated {
+		if p.passed == nil {
+			p.passed = make(map[string]bool)
+		}
+		p.passed[checkKey(file, d)] = true
+	}
 	for _, c := range checks {
 		if !slices.Contains(p.names, c) {
 			p.names = append(p.names, c)
@@ -338,6 +373,9 @@ write (python, make) are refused. To set it from outside:
 Inside a @guard, run another shell script with ". FILE", so that the limit covers it.
 
   bashy --bashsharp FILE        run a script (a .bsh file needs no option)
+  bashy inspect ran FILE [--json]   report the local run of this exact script text
+  bashy skill add --ran SKILL       require exit 0 and all declared checks made
+  BASHY_RECEIPT=off                 skip recording local runs
   bashy inspect decorators      all of them: @retry, @timeout, @contain, @confirm, ...
 `)
 }

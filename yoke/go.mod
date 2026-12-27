@@ -154,7 +154,7 @@ require (
 	github.com/prometheus/statsd_exporter v0.29.0 // indirect
 	github.com/qiangli/bash v0.0.0-20261227185102-f848dc91a7bf // indirect
 	github.com/qiangli/bonsai v0.0.0-20261123172747-32d78887eb27 // indirect
-	github.com/qiangli/yoke/pkg/core v0.0.0-20261227185419-a3562da563cf // indirect
+	github.com/qiangli/yoke/pkg/core v0.0.0-20261227202623-9bc4a292771b // indirect
 	github.com/qiangli/yoke/pkg/llmgw v0.0.0-20261226210835-0435cbe6a378 // indirect
 	github.com/qiangli/yoke/pkg/provider v0.0.0-20261226210835-0435cbe6a378 // indirect
 	github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec // indirect
@@ -308,12 +308,12 @@ replace github.com/mattn/go-runewidth => github.com/qiangli/yoke/external/runewi
 replace github.com/qiangli/bashy/custom => ../custom
 
 require (
-	github.com/bashsharp/bashsharp v0.0.0-20261224192429-26c1fab724a6
+	github.com/bashsharp/bashsharp v0.0.0-20261227202304-55981f23a7e6
 	github.com/itchyny/gojq v0.12.19
 	github.com/qiangli/bashy/custom v0.0.0-00010101000000-000000000000
 	github.com/qiangli/coreutils v0.0.0-20261226112355-64c13de86627
 	github.com/qiangli/gfy v0.0.0-20261121101804-aab4f6fad5be
-	github.com/qiangli/yoke v0.0.0-20261227185419-a3562da563cf
+	github.com/qiangli/yoke v0.0.0-20261227202623-9bc4a292771b
 	github.com/rjeczalik/notify v0.9.3
 	github.com/spf13/cobra v1.10.2
 	github.com/spf13/pflag v1.0.10

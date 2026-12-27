@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"os"
 
+	"github.com/qiangli/yoke/pkg/policy/coord"
 	"github.com/qiangli/yoke/pkg/telemetry"
 
 	_ "github.com/qiangli/coreutils/cmds/all"
@@ -133,12 +134,23 @@ func main() {
 	// arrived.
 	cli.AgentOSShutdown = func() {
 		_ = shutdown(context.Background())
+	}
+	cli.AgentOSScriptSkipped = agentos.ScriptSkipped
+	cli.AgentOSScriptStart = func() {
+		if agentos.ScriptClaimsEnabled() {
+			coord.BeginScript()
+		}
+	}
+	cli.AgentOSScriptRead = agentos.RecordScriptRead
+	cli.AgentOSShellExit = func(code int) {
 		agentos.EndWritesOnly()
 		// The last word on the status: a script whose limit refused a step must
 		// not end in success because a later command did.
-		if code, stopped := agentos.ScriptLimitExit(os.Stderr); stopped {
-			os.Exit(code)
+		if status, stopped := agentos.ScriptLimitExit(os.Stderr); stopped {
+			agentos.FinishScript(status)
+			os.Exit(status)
 		}
+		agentos.FinishScript(code)
 		agentos.ScriptReceipt(os.Stderr)
 	}
 

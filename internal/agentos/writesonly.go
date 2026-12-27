@@ -580,29 +580,45 @@ func countLimitStop(ctx context.Context) {
 // startWritesOnly sets the claims of this process before the shell starts. It
 // ends the process when a claim cannot be read or the script contradicts it.
 func startWritesOnly() {
-	file, parsed := startLimits()
+	file, source, mode, parsed := startLimits()
 	if parsed {
 		return
 	}
 	if code := takeTurn(file, scriptSource, os.Stderr); code != 0 {
+		recordRefusedScript(source, mode)
 		EndWritesOnly()
+		FinishScript(code)
 		os.Exit(code)
 	}
 }
 
 // startLimits returns the script, and whether it is only read and not run.
-func startLimits() (file string, parsed bool) {
+func startLimits() (file string, source []byte, mode front.BashPPResolution, parsed bool) {
 	stop := func(code int, format string, a ...any) {
 		fmt.Fprintf(os.Stderr, "bashy: "+format+"; NOT COMPLETE, nothing was run. Report this; do not run its steps another way.\n", a...)
 		if code == capDeniedStatus {
+			countLimitStop(context.Background())
 			tellRefused()
 		}
 		EndWritesOnly()
+		if !parsed && !flagOn("n") {
+			recordRefusedScript(source, mode)
+		}
+		FinishScript(code)
 		os.Exit(code)
 	}
 	dir, err := os.Getwd()
 	if !flagGiven("c") && !flagOn("s") && flag.NArg() > 0 {
 		file = flag.Arg(0)
+	}
+	path := pathconv.ToOS(dir, pathconv.JoinAbs(dir, file))
+	var readable bool
+	source, readable = readScript(path)
+	mode = startDialect(file)
+	if len(startArgs) > 0 {
+		if at := slices.Index(startArgs[1:], file); file != "" && at >= 0 {
+			parsed = onlyParsed(startArgs[1 : at+1])
+		}
 	}
 	if name, found := strings.CutPrefix(os.Getenv(bodyNameEnv), file+":"); found && file != "" {
 		bodyName = name
@@ -620,13 +636,6 @@ func startLimits() (file string, parsed bool) {
 				stop(2, "--writes-only: %v", err)
 			}
 			runClaims = append(runClaims, c)
-		}
-	}
-	mode := startDialect(file)
-	source, readable := readScript(pathconv.ToOS(dir, pathconv.JoinAbs(dir, file)))
-	if len(startArgs) > 0 {
-		if at := slices.Index(startArgs[1:], file); file != "" && at >= 0 {
-			parsed = onlyParsed(startArgs[1 : at+1])
 		}
 	}
 	if file != "" && readable {
@@ -670,7 +679,7 @@ func startLimits() (file string, parsed bool) {
 		}
 	}
 	if len(runClaims) == 0 {
-		return file, parsed
+		return file, source, mode, parsed
 	}
 	judged := runClaims
 	if parsed {
@@ -692,7 +701,7 @@ func startLimits() (file string, parsed bool) {
 		for i := range runClaims { // the temporary folder of the run that started this one
 			runClaims[i].Temp = tmp
 		}
-		return file, parsed
+		return file, source, mode, parsed
 	}
 	// The script has a folder in it; what is beside that folder is bashy's.
 	if ownTemp, err = os.MkdirTemp(tmp, "bashy-run-"); err != nil {
@@ -706,7 +715,7 @@ func startLimits() (file string, parsed bool) {
 	for i := range runClaims {
 		runClaims[i].Temp = tmp
 	}
-	return file, parsed
+	return file, source, mode, parsed
 }
 
 // readScript reads a script that can be read twice: a pipe can not.

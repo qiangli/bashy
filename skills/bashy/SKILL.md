@@ -35,6 +35,11 @@ sort orders.csv > report.txt
 
 Run it with `bashy FILE.bsh`. The closing line on the error output says which checks passed and that the limit held; `NOT COMPLETE` means report it and do not do the steps another way. `bashy --bashsharp --help` has the rest.
 
+`bashy inspect ran FILE [--json]` reports the local run of the exact Bash# text. Recording needs an existing Bashy home and an absolute `HOME`. Set `BASHY_RECEIPT=off` to skip it. A skipped run or an `exec` handoff with unknown status cannot satisfy `skill add --ran`.
+
+In agent sessions, `BASHY_CLAIM_SCRIPT` identifies the outer script for automatic git claims. Each claim lasts while any participating script is alive. If process start times are unavailable, the usual idle timeout applies. Explicit claims and git commands typed outside scripts keep their usual leases.
+Skill add, show and run report the same history for the Bash# body. `skill add --ran` requires exit 0 and all declared checks made.
+
 ## Durable state on this host
 
 This host keeps notes, messages and work items between sessions, so an agent that reads them does not start from nothing and an agent that writes to them leaves what the next agent needs.

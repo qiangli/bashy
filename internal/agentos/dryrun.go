@@ -169,6 +169,7 @@ func dryRunHandler(r *dryRunReporter) func(interp.ExecHandlerFunc) interp.ExecHa
 			if len(args) == 0 || !interp.HandlerCtx(ctx).DryRun() {
 				return next(ctx, args) // dry-run off (or `set +o dryrun`): execute
 			}
+			ScriptSkipped()
 			r.command(ctx, args)
 			return nil // skip execution, report success
 		}
@@ -188,6 +189,7 @@ func dryRunOpenHandler(r *dryRunReporter) interp.OpenHandlerFunc {
 		if flag&(os.O_WRONLY|os.O_RDWR|os.O_CREATE|os.O_TRUNC|os.O_APPEND) == 0 {
 			return def(ctx, path, flag, perm) // read-only: open the real file
 		}
+		ScriptSkipped()
 		if flag&os.O_TRUNC != 0 {
 			abs := path
 			if !filepath.IsAbs(abs) {

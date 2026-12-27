@@ -29,14 +29,27 @@ import (
 //
 // A body that says what it writes is run as the script file it would be: that
 // limit holds a whole process.
-func runSkillBashSharp(ctx context.Context, dir string, env []string, body string, stdout, stderr io.Writer) (int, error) {
+func runSkillBashSharp(ctx context.Context, dir string, env []string, body string, stdout, stderr io.Writer) (code int, err error) {
 	if heldBody([]byte(body)) {
 		return runHeldBody(ctx, "SKILL.md", dir, env, body, nil, stdout, stderr)
 	}
+	path, rec := startRan([]byte(body), dir)
+	checks := &passedChecks{}
+	ctx = context.WithValue(ctx, ranChecksKey{}, checks)
+	ctx, stops := withLimitRoot(ctx)
+	defer func() {
+		if path != "" {
+			checks.ranSnapshot(&rec)
+			rec.LimitRefused = stops.n.Load() > 0
+			rec.finish(code)
+			saveRan(path, rec)
+		}
+	}()
 	prog, err := syntax.NewParser(syntax.Variant(syntax.LangBashPP)).Parse(strings.NewReader(body), "SKILL.md")
 	if err != nil {
 		return 2, err
 	}
+	checks.declare("SKILL.md", prog)
 	opts := []interp.RunnerOption{
 		interp.Lang(syntax.LangBashPP),
 		interp.Dir(dir),
@@ -51,8 +64,7 @@ func runSkillBashSharp(ctx context.Context, dir string, env []string, body strin
 	if err != nil {
 		return 1, err
 	}
-	ctx, stops := withLimitRoot(ctx)
-	code, err := dagExitCodeFromErr(runner.Run(ctx, prog))
+	code, err = dagExitCodeFromErr(runner.Run(ctx, prog))
 	return stops.scriptStatus(code), err
 }
 

@@ -65,19 +65,19 @@ func requireDecorator(stderr io.Writer) nativeDecoratorFunc {
 		c.Stop = true
 		checks, err := contractChecks("require", c, args)
 		if err != nil {
-			scriptChecks.fail()
+			checksFor(ctx).fail()
 			return err
 		}
 		verify.RecordCall(c.Name)
-		decided := scriptChecks.begin(ctx, c.File, c.Decorator)
+		decided := checksFor(ctx).begin(ctx, c.File, c.Decorator)
 		failed := runContractChecks(ctx, c, "require", checks, false)
 		decided(true)
 		if failed != "" {
 			contractFail(stderr, c, "precondition", failed)
-			scriptChecks.fail()
+			checksFor(ctx).fail()
 			return nil
 		}
-		scriptChecks.pass(checks)
+		checksFor(ctx).passAt(c.File, c.Decorator, checks)
 		c.Next(ctx)
 		return nil
 	}
@@ -88,11 +88,11 @@ func ensureDecorator(stderr io.Writer) nativeDecoratorFunc {
 		c.Stop = true
 		checks, err := contractChecks("ensure", c, args)
 		if err != nil {
-			scriptChecks.fail()
+			checksFor(ctx).fail()
 			return err
 		}
 		verify.RecordCall(c.Name)
-		made, decided := false, scriptChecks.begin(ctx, c.File, c.Decorator)
+		made, decided := false, checksFor(ctx).begin(ctx, c.File, c.Decorator)
 		defer func() { decided(made) }()
 		c.Next(ctx)
 		if c.Status != 0 {
@@ -103,10 +103,10 @@ func ensureDecorator(stderr io.Writer) nativeDecoratorFunc {
 		made = true
 		if failed := runContractChecks(ctx, c, "ensure", checks, true); failed != "" {
 			contractFail(stderr, c, "postcondition", failed)
-			scriptChecks.fail()
+			checksFor(ctx).fail()
 			return nil
 		}
-		scriptChecks.pass(checks)
+		checksFor(ctx).passAt(c.File, c.Decorator, checks)
 		return nil
 	}
 }

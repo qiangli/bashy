@@ -82,6 +82,7 @@ var inspectIndex = []inspectIndexRow{
 	{"which commands compose naturally", "bashy commands --idioms", "commands"},
 	{"what did I run (episodes, with coverage)", "bashy graph history", "graph"},
 	{"which command hints were shown and followed", "bashy inspect hints", "inspect"},
+	{"how this exact Bash# script ran here", "bashy inspect ran FILE", "inspect"},
 	{"why is a trace slow, what did LLM calls cost", "bashy otel why-slow TRACE_ID; bashy otel cost", "otel"},
 	{"what the learn middleware recorded from past invocations", "bashy craft facts; bashy craft history", "craft"},
 	{"what a name means on this system, how to reach it", "bashy define NAME; bashy whois NAME", "define"},
@@ -125,6 +126,8 @@ func dispatchInspect(args []string) int {
 	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
 		aspect, rest := args[0], args[1:]
 		switch aspect {
+		case "ran":
+			return dispatchInspectRan(rest)
 		case "doctor":
 			return dispatchDoctor(rest)
 		case "context":
@@ -137,7 +140,7 @@ func dispatchInspect(args []string) int {
 			inspectUsage(os.Stdout)
 			return 0
 		default:
-			fmt.Fprintf(os.Stderr, "bashy inspect: unknown aspect %q (try: paths mode actions advice decorators doctor context audit hints)\n", aspect)
+			fmt.Fprintf(os.Stderr, "bashy inspect: unknown aspect %q (try: paths mode actions advice decorators doctor context audit hints ran)\n", aspect)
 			return 2
 		}
 	}
@@ -156,6 +159,7 @@ func inspectUsage(w io.Writer) {
 	fmt.Fprintln(w, "  doctor    diagnose the host environment            (was: bashy doctor)")
 	fmt.Fprintln(w, "  context   the first-hop agent record               (was: bashy context)")
 	fmt.Fprintln(w, "  audit     the tamper-evident command trail          (was: bashy audit)")
+	fmt.Fprintln(w, "  ran FILE  local run record for the exact Bash# script text [--json]")
 	fmt.Fprintln(w, "  hints     shown and followed counts from the execution history")
 	fmt.Fprintln(w, "Read-only, offline, model-free. Secrets are reported by path and existence only.")
 }

@@ -209,6 +209,9 @@ func claimDisabled() bool {
 	return v == "0" || strings.EqualFold(v, "off")
 }
 
+// ScriptClaimsEnabled reports whether the file invocation needs a git claim scope.
+func ScriptClaimsEnabled() bool { return coordEnabled() }
+
 // coordEnabled gates the whole mechanism.
 //
 // It keys on coreskills.DetectAgent(), NOT weavecli.IsAgent(). That distinction is

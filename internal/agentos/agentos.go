@@ -32,6 +32,7 @@ import (
 
 	"github.com/qiangli/bash/expand"
 	"github.com/qiangli/bash/interp"
+	"github.com/qiangli/bash/syntax"
 	"github.com/spf13/cobra"
 
 	"github.com/bashsharp/bashsharp/cli"
@@ -1820,6 +1821,7 @@ func dispatchCoreutilsTool(name string, args []string, stdio tool.Stdio) int {
 func skillsOptions() []coreskills.Option {
 	opts := []coreskills.Option{
 		coreskills.WithBashSharpRunner(runSkillBashSharp),
+		coreskills.WithBashSharpRan(skillRan),
 		coreskills.WithSource(coreskills.EmbedSource(skills.FS, coreskills.RingEmbedded)),
 		// Bridges the moved command docs (skills/bashy/commands/*) back in
 		// under their own names, so `skill show/run conductor|sprint|...`
@@ -2253,8 +2255,18 @@ func wireExec(opts []interp.RunnerOption, posix bool, env []string, stdin io.Rea
 	opts = append(opts,
 		interp.Decorators(nativeDecorators(stderr, sink)),
 		interp.CodeDecorators("require", "ensure"),
-		interp.OnBackground(scriptChecks.background),
-		interp.ExecKeepsShell(func() bool { return len(runClaims) > 0 || endTurn != nil }),
+		interp.OnBackground(func(ctx context.Context, stmt *syntax.Stmt, fn func(string) (syntax.Node, []*syntax.BashPPDecorator)) (context.Context, func()) {
+			return checksFor(ctx).background(ctx, stmt, fn)
+		}),
+		interp.ExecKeepsShell(func() bool {
+			keep := len(runClaims) > 0 || endTurn != nil
+			// When cleanup keeps the shell alive, ExecReplace will be false
+			// even though exec has ended the script.
+			if keep {
+				retainedExec.Store(true)
+			}
+			return keep
+		}),
 		interp.OpenCheck(capOpenCheck),
 		interp.NativeCheck(capNativeCheck),
 		interp.CarryContext(advice.CarryCap),
@@ -2356,7 +2368,7 @@ func wireExec(opts []interp.RunnerOption, posix bool, env []string, stdin io.Rea
 	// is re-executed isolated and inside @limit under `bashy limit`, which
 	// wraps the contained command so its guard watches that whole tree. In
 	// agent mode the host floors (limit.go) judge the command first.
-	mws = append(mws, outputMW, autofix.Handler(), recommend.Handler(), confirmHandler(), dryRunHandler(r), defineSessionHandler(), gnuMakeHandler(), dagMakeHandler(), hostConvertersHandler(), coreutilsshell.Handler(), registeredHandler())
+	mws = append(mws, outputMW, autofix.Handler(), recommend.Handler(), confirmHandler(), dryRunHandler(r), observeExec, defineSessionHandler(), gnuMakeHandler(), dagMakeHandler(), hostConvertersHandler(), coreutilsshell.Handler(), registeredHandler())
 	if agentModeForEnv(env) {
 		mws = append(mws, hostFloorHandler())
 	}
