@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -652,37 +653,38 @@ func TestLateReadsStartOneRefresh(t *testing.T) {
 	age(refreshQuiet + time.Minute)
 	together()
 	want(1, "a slow live refresh")
-	// However old its claim file looks, a live owner is never stolen from by
-	// age alone: a clock step or a sleep/wake gap must not manufacture a
-	// second refresh beside a first one that is still here.
+	// Its pid may belong to another, unrelated program by now (common right
+	// after a restart): a live owner is trusted only up to refreshMax.
 	age(refreshMax + time.Minute)
 	together()
-	want(1, "a live refresh, however old its claim looks")
+	want(2, "a claim past its limit, held by an unrelated live pid")
 	// The process is gone: the next late read takes over at once, not after
 	// a lease plays out on an owner that already left.
 	if err := os.WriteFile(refreshPath(dir, lastRefresh(dir)), []byte(deadPID(t)), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	together()
-	want(2, "a dead refresh")
-	// The replaced refresh gives up when it gets to run; the current one runs.
-	if _, ok := adoptRefresh(dir, claims[0]); ok {
-		t.Fatalf("replaced refresh %s still ran", claims[0])
+	want(3, "a dead refresh")
+	// The replaced refreshes give up when they get to run; the last one runs.
+	for _, claim := range claims[:2] {
+		if _, ok := adoptRefresh(dir, claim); ok {
+			t.Fatalf("replaced refresh %s still ran", claim)
+		}
 	}
-	release, ok := adoptRefresh(dir, claims[1])
+	release, ok := adoptRefresh(dir, claims[2])
 	if !ok {
 		t.Fatal("the claimed refresh did not run")
 	}
 	together()
-	want(2, "a running refresh")
+	want(3, "a running refresh")
 	release()
-	if _, ok := adoptRefresh(dir, claims[1]); ok {
+	if _, ok := adoptRefresh(dir, claims[2]); ok {
 		t.Fatal("a finished claim ran again")
 	}
 	together()
-	want(3, "after the refresh ended")
+	want(4, "after the refresh ended")
 	// One that cannot start does not hold the claim.
-	release, _ = adoptRefresh(dir, claims[2])
+	release, _ = adoptRefresh(dir, claims[3])
 	release()
 	spawnRefresh = func(string, string) (int, error) { return 0, fmt.Errorf("no bashy") }
 	startRefresh(dir, "")
@@ -754,6 +756,38 @@ func TestFastReadsOwnTempNamePerProcess(t *testing.T) {
 			names = append(names, e.Name())
 		}
 		t.Fatalf("files after a successful read = %v, want only %q.json", names, key)
+	}
+}
+
+// A killed refresh leaves its own uniquely named tmp file (see
+// TestFastReadsOwnTempNamePerProcess) behind for good: nothing else will
+// ever reuse or replace that exact name. newClaim sweeps one away once it
+// is older than refreshMax, the same bound a live claim is trusted for.
+func TestNewClaimSweepsStaleTmpFiles(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	stale := filepath.Join(dir, "abc123.999999.tmp")
+	if err := os.WriteFile(stale, []byte("half-written"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	fresh := filepath.Join(dir, "def456.999998.tmp")
+	if err := os.WriteFile(fresh, []byte("still writing"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	old := time.Now().Add(-(refreshMax + time.Minute))
+	if err := os.Chtimes(stale, old, old); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := newClaim(dir); !ok {
+		t.Fatal("no claim")
+	}
+	if _, err := os.Stat(stale); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("a stale tmp file past refreshMax was not swept")
+	}
+	if _, err := os.Stat(fresh); err != nil {
+		t.Fatal("a fresh tmp file was swept too early")
 	}
 }
 

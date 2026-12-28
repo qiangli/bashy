@@ -273,7 +273,7 @@ const refreshClaimEnv = "BASHY_TODAY_REFRESH_CLAIM"
 var (
 	refreshBeat  = 20 * time.Second // how often a running refresh renews its claim
 	refreshQuiet = 2 * time.Minute  // a claim with no pid to check is held this long since it was last touched
-	refreshMax   = 10 * time.Minute // how long a refresh keeps renewing its own claim (holdRefresh) before giving up
+	refreshMax   = 10 * time.Minute // how long a live owner's claim is trusted, and how long it keeps renewing (holdRefresh), before either gives up
 )
 
 func refreshPath(dir string, n int) string {
@@ -309,13 +309,18 @@ func writeClaim(path, value string) {
 	}
 }
 
-// refreshHeld reports whether a claim still stands. A live owner holds its
-// claim for as long as it runs, whatever the claim file's age says: a clock
-// step or a sleep/wake gap must not manufacture a second refresh beside a
-// first one that is still here. A dead owner frees its claim at once, not
-// after a lease plays out on an owner that already left. Only when the
-// claim does not even parse as a pid (an incomplete write; see newClaim) is
-// age the only signal left, and then only for the quiet window.
+// refreshHeld reports whether a claim still stands. A dead owner frees its
+// claim at once, not after a lease plays out on an owner that already left
+// (a backward clock jump must not extend that lease). A live owner still
+// holds its claim only until refreshMax since it was last renewed: after a
+// restart, an old pid number often belongs to some other, unrelated program
+// that runs for days, and this is the only backstop against trusting that
+// program's liveness forever. A second refresh started this way, after a
+// long sleep pushes a live owner's own claim past refreshMax too, is
+// harmless: each refresh now publishes under its own name (see fastReads).
+// Only when the claim does not even parse as a pid (an incomplete write;
+// see newClaim) is age the only signal left, and then only for the quiet
+// window.
 func refreshHeld(path string) bool {
 	info, err := os.Stat(path)
 	if err != nil {
@@ -326,7 +331,10 @@ func refreshHeld(path string) bool {
 		return false
 	}
 	if pid, err := strconv.Atoi(owner); err == nil {
-		return processAlive(pid)
+		if !processAlive(pid) {
+			return false
+		}
+		return time.Since(info.ModTime()) < refreshMax
 	}
 	return time.Since(info.ModTime()) < refreshQuiet
 }
@@ -351,11 +359,32 @@ func processAlive(pid int) bool {
 	return err == nil || errors.Is(err, os.ErrPermission)
 }
 
+// sweepStaleTmp removes a killed refresh's own abandoned tmp file: its pid
+// is burned into the name (fastReads.start), so nothing else will ever
+// reuse or replace that exact name once the process that made it is gone.
+func sweepStaleTmp(dir string, now time.Time) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	for _, e := range entries {
+		if e.IsDir() || !strings.HasSuffix(e.Name(), ".tmp") {
+			continue
+		}
+		info, err := e.Info()
+		if err != nil || now.Sub(info.ModTime()) < refreshMax {
+			continue
+		}
+		_ = os.Remove(filepath.Join(dir, e.Name()))
+	}
+}
+
 // newClaim makes the next claim, or reports false while one is held.
 func newClaim(dir string) (int, bool) {
 	if os.MkdirAll(dir, 0o700) != nil {
 		return 0, false
 	}
+	sweepStaleTmp(dir, time.Now())
 	last := lastRefresh(dir)
 	if last > 0 && refreshHeld(refreshPath(dir, last)) {
 		return 0, false
