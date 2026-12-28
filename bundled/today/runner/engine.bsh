@@ -214,6 +214,9 @@ func (f *fastReads) answer(args []string, p *pendingRead) ([]byte, error) {
 	if p.err == nil {
 		return p.data, nil
 	}
+	if errors.Is(p.err, errUpdating) {
+		return f.stale(args, errUpdating)
+	}
 	if _, err := os.Stat(filepath.Join(f.dir, readKey(args)+".json")); err != nil {
 		return p.data, p.err
 	}
@@ -1927,11 +1930,18 @@ func runner(args ...string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), limit)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, bashyBinary(), args...)
+	if len(os.Args) < 2 || (os.Args[1] != "install" && os.Args[1] != "refresh") {
+		// The page does not wait for a command that must be built first.
+		cmd.Env = append(os.Environ(), "BASHY_ADAPTER_BUILD_NOWAIT=1")
+	}
 	b, err := cmd.Output()
 	if ctx.Err() != nil {
 		return b, ctx.Err()
 	}
 	var exit *exec.ExitError
+	if errors.As(err, &exit) && exit.ExitCode() == 75 {
+		return nil, errUpdating
+	}
 	if errors.As(err, &exit) && len(exit.Stderr) > 0 {
 		err = fmt.Errorf("%w: %s", err, strings.TrimSpace(string(exit.Stderr)))
 	}

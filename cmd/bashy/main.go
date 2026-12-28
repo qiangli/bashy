@@ -44,6 +44,7 @@ func init() {
 		return
 	}
 	agentos.RunScratchAdapter()
+	agentos.RunAdapterBuilder()
 	agentos.RunOptionalTool()
 	if utilityInvocation(os.Args[0]) {
 		return

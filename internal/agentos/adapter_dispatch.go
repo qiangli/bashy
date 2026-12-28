@@ -485,6 +485,16 @@ func runCommandAdapter(folder, entry, invokedAs string, args []string) (code int
 	cmd.Env = append(appendAdapterEnv(os.Environ(), invokedAs, true), "BASHY_SCRIPT_PATH="+scriptPath)
 	cmd.Env = delegate.env(cmd.Env)
 	cacheBin := adapterCachedBinary(cmd.Env, folder, entry)
+	wait := os.Getenv(adapterNoWaitEnv) == ""
+	cmd.Env = stripEnvKey(cmd.Env, adapterNoWaitEnv) // for this call, not for what the helper calls
+	if buildsGo && adapterBuiltHere(scriptPath, folder, entry) {
+		if err := ensureAdapterBuilt(self, cmd.Env, buildDir, cacheBin, wait); errors.Is(err, errAdapterPreparing) {
+			fmt.Fprintf(os.Stderr, "bashy %s: %v\n", invokedAs, err)
+			return adapterNotReady
+		} else if err != nil {
+			return reportAdapterBuildFailure(os.Stderr, invokedAs, folder, entry, buildDir, err.Error(), 1)
+		}
+	}
 	cmd.Stderr = os.Stderr
 	var build *adapterBuildStderr
 	if buildsGo && !isExecutableFile(cacheBin) {
