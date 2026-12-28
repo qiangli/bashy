@@ -288,6 +288,8 @@ the install still succeeds and prints the command to run later.
 // room for a slow network.
 const selfDefaultsTimeout = 15 * time.Minute
 
+var selfProcessTree = resources.ProcessTree // replaced in tests
+
 // selfDefaultsStep runs the defaults step of an install within limit.
 func selfDefaultsStep(parent context.Context, bashy string, out, errOut io.Writer, limit time.Duration) {
 	fmt.Fprintln(out, "defaults: setting up the default commands and apps; this can take several minutes on a slow connection")
@@ -315,17 +317,17 @@ func selfDefaultsStep(parent context.Context, bashy string, out, errOut io.Write
 		// The whole tree: a git or go left running would go on writing. Not by a
 		// process group of its own, which Ctrl-C in the terminal would not reach.
 		sample, stop := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
-		u, err := resources.ProcessTree(sample, c.Process.Pid)
+		u, err := selfProcessTree(sample, c.Process.Pid)
 		stop()
-		tree := u.PIDs
+		tree, rest := u.PIDs, ""
 		if err != nil || len(tree) == 0 {
-			tree = []int{c.Process.Pid}
+			tree, rest = []int{c.Process.Pid}, "; parts of the setup may still run"
 		}
 		killLimitTree(c.Process, false, tree, done)
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-			return fmt.Errorf("stopped after the time limit of %s", limit)
+			return fmt.Errorf("stopped after the time limit of %s%s", limit, rest)
 		}
-		return ctx.Err()
+		return fmt.Errorf("%w%s", ctx.Err(), rest)
 	})
 }
 
@@ -353,24 +355,19 @@ func selfDefaultsRetry(bashy, goos string) string {
 }
 
 // selfDefaultsRegistered reports whether the default commands are set up:
-// bashy-defaults is registered, its script is still there, and it left the
-// file that says nothing failed. A setup by a release up to rc.63 has no such
-// file, whether it was complete or not, and is applied once more.
+// bashy-defaults, which registers itself last, is registered, and no failed
+// part of its setup left the file defaults-incomplete.
 var selfDefaultsRegistered = func() bool {
 	resetRegisteredIndex()
-	rec, ok := registeredLookup("bashy-defaults")
-	if !ok || len(rec.Exec) < 3 {
-		return false
-	}
-	if _, err := os.Stat(rec.Exec[2]); err != nil {
+	if _, ok := registeredLookup("bashy-defaults"); !ok {
 		return false
 	}
 	home, err := selfDefaultsHome()
 	if err != nil {
-		return false
+		return true
 	}
-	_, err = os.Stat(filepath.Join(home, "defaults-complete"))
-	return err == nil
+	_, err = os.Lstat(filepath.Join(home, "defaults-incomplete"))
+	return err != nil
 }
 
 // selfDefaultsHome is the bashy home the defaults are set up in.
@@ -412,19 +409,25 @@ func selfInstallDefaults(bashy string, out io.Writer, run func(name string, arg 
 	script := filepath.Join(pin, filepath.FromSlash(selfDefaultsScript))
 	// Only a first install sets defaults up. When they are already there (an
 	// upgrade, a reinstall), leave the host's setup alone; refreshing is a
-	// deliberate `bashy-defaults merge --upgrade`. A source pin without them is
-	// an earlier install that failed half way: apply again. The checkout is
+	// deliberate `bashy-defaults merge --upgrade`. A setup that failed in part
+	// is applied again. The checkout is
 	// moved to the installed release, so adapters and that merge read this
 	// release's source; a checkout that cannot be moved without losing work is
 	// left alone and the installed bashy says why.
-	if _, err := os.Stat(pin); err == nil {
+	merge := "bashy bashy-defaults"
+	_, pinErr := os.Stat(pin)
+	if pinErr == nil {
+		merge = fmt.Sprintf("bashy --bashsharp %q", script)
 		if err := run(bashy, "self", "refresh-src"); err != nil {
 			fmt.Fprintf(out, "source pin: not refreshed (%v); later: bashy self refresh-src\n", err)
 		}
-		if selfDefaultsRegistered() {
-			fmt.Fprintf(out, "defaults: already set up; skipped. To take this release's defaults: bashy --bashsharp %q merge --upgrade\n", script)
-			return nil
-		}
+	}
+	if selfDefaultsRegistered() {
+		fmt.Fprintf(out, "defaults: already set up; skipped. To take this release's defaults: %s merge --upgrade\n", merge)
+		return nil
+	}
+	if pinErr == nil {
+		// The source is there: apply from it.
 	} else if err := run(bashy, "src", "fetch", "bashy"); err != nil {
 		embedded, embeddedErr := materializeEmbeddedDefaults()
 		if embeddedErr != nil {

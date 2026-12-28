@@ -1221,9 +1221,9 @@ func TestApplyReportsRegisteredCommandsAsOneCount(t *testing.T) {
 	}
 }
 
-// A setup with a failed part says so in its last line, by name, and does not
-// leave the file that means "all done" to the installer. The next apply does.
-func TestApplyDoesNotMarkAPartialSetupComplete(t *testing.T) {
+// A setup with a failed part says so in its last line, by name, and leaves the
+// file that makes the next install apply again. A complete apply removes it.
+func TestApplyMarksAPartialSetup(t *testing.T) {
 	for _, tc := range []struct{ env, want string }{
 		{"FAKE_TODAY_FAIL=1", "not complete, 1 failed: today (app setup)."},
 		{"FAKE_BASE_FAIL=1", "not complete, 1 failed: today (base refresh)."},
@@ -1231,10 +1231,10 @@ func TestApplyDoesNotMarkAPartialSetupComplete(t *testing.T) {
 		{"FAKE_TOOL_FAIL=1", "not complete, 1 failed: replicate-media (registration)."},
 	} {
 		f := newFixture(t)
-		mark := filepath.Join(f.home, "defaults-complete")
-		marked := func() bool { _, err := os.Stat(mark); return err == nil }
-		if out, code := f.run("apply"); code != 0 || !marked() {
-			t.Fatalf("%s: a complete setup is not marked (exit %d):\n%s", tc.env, code, out)
+		mark := filepath.Join(f.home, "defaults-incomplete")
+		marked := func() string { b, _ := os.ReadFile(mark); return strings.TrimSpace(string(b)) }
+		if out, code := f.run("apply"); code != 0 || marked() != "" {
+			t.Fatalf("%s: a complete setup is marked as incomplete (exit %d):\n%s", tc.env, code, out)
 		}
 		if tc.env != "FAKE_BASE_FAIL=1" {
 			os.Remove(filepath.Join(f.reg, "shaped-today"))
@@ -1246,20 +1246,20 @@ func TestApplyDoesNotMarkAPartialSetupComplete(t *testing.T) {
 		if last := lines[len(lines)-1]; code != 0 || !strings.Contains(last, tc.want) || !strings.Contains(last, "bashy bashy-defaults apply") {
 			t.Errorf("%s: exit %d, last line %q, want %q", tc.env, code, last, tc.want)
 		}
-		if marked() {
-			t.Errorf("%s: a partial setup is marked as complete", tc.env)
+		if got := marked(); got == "" || !strings.Contains(tc.want, "failed: "+got+".") {
+			t.Errorf("%s: the marker of a partial setup says %q", tc.env, got)
 		}
 		f.extraEnv = nil
-		if out, _ := f.run("apply"); strings.Contains(out, "not complete") || !marked() {
-			t.Errorf("%s: the repaired setup is not marked:\n%s", tc.env, out)
+		if out, _ := f.run("apply"); strings.Contains(out, "not complete") || marked() != "" {
+			t.Errorf("%s: the repaired setup is still marked:\n%s", tc.env, out)
 		}
 	}
-	// A mark that cannot be removed: apply says so and does not end well.
+	// A mark that cannot be removed: apply says so.
 	f := newFixture(t)
-	if err := os.MkdirAll(filepath.Join(f.home, "defaults-complete", "x"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(f.home, "defaults-incomplete", "x"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if out, code := f.run("apply"); code != 1 || !strings.Contains(out, "not complete: cannot remove ") {
+	if out, code := f.run("apply"); code != 0 || !strings.Contains(out, "cannot remove ") {
 		t.Errorf("a mark that cannot be removed: exit %d\n%s", code, out)
 	}
 }

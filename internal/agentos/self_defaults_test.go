@@ -2,6 +2,7 @@ package agentos
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"os"
 	"os/exec"
@@ -12,6 +13,7 @@ import (
 	"time"
 
 	"github.com/qiangli/yoke/pkg/fleet"
+	"github.com/qiangli/yoke/pkg/resources"
 )
 
 // setDefaultsRegistered answers the registry question for one test.
@@ -232,40 +234,35 @@ func TestSelfInstallDefaultsAppliesAgainWhenNotRegistered(t *testing.T) {
 	}
 }
 
-// Set up means the record is there, the script it runs still exists, and the
-// setup left its completion file. A setup by rc.63 has none: it is repaired.
+// Set up means registered, by whatever release, unless a failed part left its
+// file: an existing user's setup is not applied again.
 func TestSelfDefaultsRegistered(t *testing.T) {
 	dir := t.TempDir()
-	t.Setenv("BASHY_HOME", filepath.Join(dir, "home"))
+	t.Setenv("BASHY_HOME", dir)
 	t.Setenv("BASHY_COMMANDS_DIR", filepath.Join(dir, "commands"))
 	if selfDefaultsRegistered() {
 		t.Fatal("registered in an empty registry")
 	}
-	script := filepath.Join(dir, "bashy-defaults.bsh")
-	if err := os.WriteFile(script, nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	rec := fleet.Command{Name: "bashy-defaults", Kind: "command", Exec: []string{"bashy", "--bashsharp", script}}
+	rec := fleet.Command{Name: "bashy-defaults", Kind: "command", Exec: []string{"bashy", "--bashsharp", filepath.Join(dir, "bashy-defaults.bsh")}}
 	if err := registeredCatalog().SaveCommand(rec); err != nil {
 		t.Fatal(err)
 	}
-	if selfDefaultsRegistered() {
-		t.Fatal("the record of an older release counts as a complete setup")
-	}
-	if err := os.MkdirAll(filepath.Join(dir, "home"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "home", "defaults-complete"), nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
 	if !selfDefaultsRegistered() {
-		t.Fatal("a complete setup was not found")
+		t.Fatal("a registered setup was not found")
 	}
-	if err := os.Remove(script); err != nil {
+	// Without a source checkout too, nothing is fetched or applied.
+	var out bytes.Buffer
+	if err := selfInstallDefaults("/opt/bin/bashy", &out, func(_ string, arg ...string) error {
+		t.Errorf("an existing setup ran %q", arg)
+		return nil
+	}); err != nil || !strings.Contains(out.String(), "already set up") {
+		t.Errorf("err %v, out %q", err, out.String())
+	}
+	if err := os.WriteFile(filepath.Join(dir, "defaults-incomplete"), []byte("today (app setup)\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if selfDefaultsRegistered() {
-		t.Fatal("a command whose script is gone counts as set up")
+		t.Fatal("a partial setup counts as set up")
 	}
 }
 
@@ -326,11 +323,13 @@ func TestSelfInstallDefaultsFailureIsAWarning(t *testing.T) {
 			}
 		})
 	}
-	setDefaultsRegistered(t, func() bool { return true })
+	applied := false
+	setDefaultsRegistered(t, func() bool { return applied })
 	home := t.TempDir()
 	t.Setenv("BASHY_HOME", home)
 	var out bytes.Buffer
 	selfInstallDefaultsOrWarn("/opt/bin/bashy", &out, func(_ string, arg ...string) error {
+		applied = applied || arg[len(arg)-1] == "apply"
 		if arg[0] == "src" {
 			seedSrcRepo(t, home, "github.com/qiangli/bashy", map[string]string{selfDefaultsScript: ""})
 		}
@@ -389,6 +388,39 @@ func TestSelfDefaultsStepNamesItsTimeLimit(t *testing.T) {
 	time.Sleep(time.Second)
 	if after := size(); after != before {
 		t.Errorf("a descendant still writes after the time limit (%d, then %d bytes)", before, after)
+	}
+}
+
+// Without a process list the direct child still ends, and the output says what
+// may be left.
+func TestSelfDefaultsStepWithoutProcessTree(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the stand-in bashy is a POSIX shell script")
+	}
+	home := t.TempDir()
+	t.Setenv("BASHY_HOME", home)
+	seedSrcRepo(t, home, "github.com/qiangli/bashy", map[string]string{selfDefaultsScript: ""})
+	setDefaultsRegistered(t, func() bool { return false })
+	old := selfProcessTree
+	selfProcessTree = func(context.Context, int) (resources.TreeUsage, error) {
+		return resources.TreeUsage{}, errors.New("no process list")
+	}
+	t.Cleanup(func() { selfProcessTree = old })
+	bin, pid := filepath.Join(t.TempDir(), "bashy"), filepath.Join(t.TempDir(), "pid")
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\n[ \"$1\" = --bashsharp ] || exit 0\necho $$ >'"+pid+"'\nexec sleep 60\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	selfDefaultsStep(t.Context(), bin, &out, &out, time.Second)
+	if !strings.Contains(out.String(), "stopped after the time limit of 1s; parts of the setup may still run") {
+		t.Errorf("out = %q", out.String())
+	}
+	b, err := os.ReadFile(pid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if exec.Command("kill", "-0", strings.TrimSpace(string(b))).Run() == nil {
+		t.Error("the direct child still runs")
 	}
 }
 
