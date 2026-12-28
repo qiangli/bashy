@@ -16,7 +16,7 @@ require (
 	github.com/go-git/go-git/v5 v5.19.3 // indirect
 	github.com/jbenet/go-context v0.0.0-20150711004518-d14ea06fba99 // indirect
 	github.com/pjbgf/sha1cd v0.7.0 // indirect
-	github.com/qiangli/yoke/pkg/core v0.0.0-20261227202623-9bc4a292771b // indirect
+	github.com/qiangli/yoke/pkg/core v0.0.0-20261228013610-8aeb9816b1a0 // indirect
 	github.com/sergi/go-diff v1.4.0 // indirect
 	golang.org/x/crypto v0.60.0 // indirect
 	golang.org/x/net v0.64.0 // indirect
@@ -26,7 +26,7 @@ require (
 
 replace github.com/ollama/ollama => github.com/qiangli/ollama v0.0.0-20261016181410-b0d0bbba93ab
 
-replace github.com/qiangli/yoke/pkg/core => github.com/qiangli/yoke/pkg/core v0.0.0-20261226210835-0435cbe6a378
+replace github.com/qiangli/yoke/pkg/core => github.com/qiangli/yoke/pkg/core v0.0.0-20261228013610-8aeb9816b1a0
 
 replace github.com/qiangli/yoke/pkg/llmgw => github.com/qiangli/yoke/pkg/llmgw v0.0.0-20261226210835-0435cbe6a378
 

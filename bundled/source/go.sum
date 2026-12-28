@@ -4,8 +4,8 @@ github.com/qiangli/coreutils v0.0.0-20261227184248-bf5bb226857d h1:LcFftDUISSp2o
 github.com/qiangli/coreutils v0.0.0-20261227184248-bf5bb226857d/go.mod h1:hMrBJ8JSlv6uEM/xzCTdHOlpJnbf+M11AAfKDS1Sv10=
 github.com/qiangli/yoke v0.0.0-20261228013610-8aeb9816b1a0 h1:tngDWthB8Q64iImskbMu4wat23yt1rCNgm5Eqk8V/ls=
 github.com/qiangli/yoke v0.0.0-20261228013610-8aeb9816b1a0/go.mod h1:o0EwtqBmYPn73OQyZ1Zas29s8b1wGYTNu/SqUULAxd4=
-github.com/qiangli/yoke/pkg/core v0.0.0-20261227202623-9bc4a292771b h1:4rxiP795PkxnEi1vHkpZ58Gf0KDrqbXwWVLQdoky7Nw=
-github.com/qiangli/yoke/pkg/core v0.0.0-20261227202623-9bc4a292771b/go.mod h1:WQkp/0+wFYNOharlhheQGPTO8WEEHmDYQt7Bi+7SVoA=
+github.com/qiangli/yoke/pkg/core v0.0.0-20261228013610-8aeb9816b1a0 h1:bQj/zCQHUDh9TIgu9TIJmFUN2/fy1gZnxFlejxX5QZU=
+github.com/qiangli/yoke/pkg/core v0.0.0-20261228013610-8aeb9816b1a0/go.mod h1:6Ki3UDGoQDEIeyISBUEpoko21qPbvE3ShNvmgiugTNI=
 github.com/russross/blackfriday/v2 v2.1.0/go.mod h1:+Rmxgy9KzJVeS9/2gXHxylqXiyQDYRxCVz55jmeOWTM=
 github.com/spf13/cobra v1.10.2 h1:DMTTonx5m65Ic0GOoRY2c16WCbHxOOw6xxezuLaBpcU=
 github.com/spf13/cobra v1.10.2/go.mod h1:7C1pvHqHw5A4vrJfjNwvOdzYu0Gml16OCs2GRiTUUS4=

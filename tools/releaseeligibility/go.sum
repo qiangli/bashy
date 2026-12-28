@@ -256,8 +256,8 @@ github.com/qiangli/yoke/external/go-billy v0.0.0-20261226210835-0435cbe6a378 h1:
 github.com/qiangli/yoke/external/go-billy v0.0.0-20261226210835-0435cbe6a378/go.mod h1:Q0Q5T6VFoIzC2QCjcH2DnKhvD6lvneoJKxG0TYasq8E=
 github.com/qiangli/yoke/external/go-git v0.0.0-20261228013610-8aeb9816b1a0 h1:7lveXndk2joWj/w4hf7auOgaXgmMG8Ke3+MWrkUgyI0=
 github.com/qiangli/yoke/external/go-git v0.0.0-20261228013610-8aeb9816b1a0/go.mod h1:5JEMWnW0FR0eBi5dqD+ngU4xUiHiXfN7P7iGh77SEX8=
-github.com/qiangli/yoke/pkg/core v0.0.0-20261227202623-9bc4a292771b h1:4rxiP795PkxnEi1vHkpZ58Gf0KDrqbXwWVLQdoky7Nw=
-github.com/qiangli/yoke/pkg/core v0.0.0-20261227202623-9bc4a292771b/go.mod h1:WQkp/0+wFYNOharlhheQGPTO8WEEHmDYQt7Bi+7SVoA=
+github.com/qiangli/yoke/pkg/core v0.0.0-20261228013610-8aeb9816b1a0 h1:bQj/zCQHUDh9TIgu9TIJmFUN2/fy1gZnxFlejxX5QZU=
+github.com/qiangli/yoke/pkg/core v0.0.0-20261228013610-8aeb9816b1a0/go.mod h1:6Ki3UDGoQDEIeyISBUEpoko21qPbvE3ShNvmgiugTNI=
 github.com/qiangli/yoke/pkg/llmgw v0.0.0-20261226210835-0435cbe6a378 h1:4+Y/pQSa7Pw/P1sxW0wajyXQn9qdoUBULUcRuY3hUdc=
 github.com/qiangli/yoke/pkg/llmgw v0.0.0-20261226210835-0435cbe6a378/go.mod h1:a543r0O2N6o7ePYf+c3qfVxxHU/A9mAuMkPYv6rDxII=
 github.com/qiangli/yoke/pkg/provider v0.0.0-20261226210835-0435cbe6a378 h1:VVtuVXZqFqnkKhdsGgbzbSOcL+l4r1+zmNEp/jIC690=
