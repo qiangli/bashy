@@ -30,6 +30,17 @@ SUITE_ARCHIVE="" BASHY_BIN="" REPORT_BIN="" OUT_DIR="" PHASE=safety SCRIPTS="" F
 
 die() { echo "gitconformance: $*" >&2; exit 1; }
 
+TIMED_INNER=0
+if [[ "${1:-}" == "--_timed-inner" ]]; then
+  [[ $# -ge 2 && -f "$2" && "$(cat "$2" 2>/dev/null)" == "gitconformance-timed" ]] || {
+    echo "gitconformance: invalid internal option --_timed-inner" >&2
+    exit 1
+  }
+  rm -f "$2"
+  TIMED_INNER=1
+  shift 2
+fi
+ORIG_ARGS=("$@")
 while [[ $# -gt 0 ]]; do
   case "$1" in
     -h|--help) sed -n '2,18p' "$0"; exit 0 ;;
@@ -50,8 +61,13 @@ while [[ $# -gt 0 ]]; do
 done
 
 [[ "$(uname -s)" == Linux ]] || die "refused: git's test suite runs on the Linux test lane only"
-if [[ -z "${GIT_CONF_TIMED:-}" ]]; then
-  exec env GIT_CONF_TIMED=1 timeout -k 30 "$RUN_LIMIT" "$0" "$@"
+if (( TIMED_INNER == 0 )); then
+  timed_token=$(mktemp "${TMPDIR:-/tmp}/git-conf-timed.XXXXXXXX")
+  printf 'gitconformance-timed' >"$timed_token"
+  rc=0
+  timeout -k 30 "$RUN_LIMIT" "$0" --_timed-inner "$timed_token" "${ORIG_ARGS[@]}" || rc=$?
+  rm -f "$timed_token"
+  exit "$rc"
 fi
 RUN_DEADLINE=$(( $(date +%s) + RUN_LIMIT ))
 [[ "$(id -u)" != 0 ]] || die "refused: run as an ordinary user; git's permission tests are skipped for root"
