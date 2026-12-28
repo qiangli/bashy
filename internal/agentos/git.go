@@ -76,7 +76,7 @@ func gitExecOrExternal(ctx context.Context, dir string, args []string, external 
 		return res, err
 	}
 	defer delegate.enter()()
-	return outgit.ExecOrExternal(ctx, dir, args, external)
+	return outgit.ExecOrExternal(outgit.WithHostReads(ctx), dir, args, external)
 }
 
 func gitCmd() *cobra.Command {
@@ -189,6 +189,10 @@ basic-auth password (with user "oauth2", which GitHub accepts).`,
 	return cmd
 }
 
+// gitNeverExternal is what a run with limits adds to a call of git: no host git
+// starts, not even for the reading forms that otherwise need no --external.
+const gitNeverExternal = "--external=never"
+
 // splitGitExternal extracts the one-door selector from a `bashy git`
 // argv: `--external` (or --external=true/false before the path separator) is
 // consumed, everything else passes through verbatim. A malformed
@@ -202,6 +206,13 @@ func splitGitExternal(args []string) (external bool, rest []string, err error) {
 		}
 		if a == "--external" {
 			external = true
+			continue
+		}
+		if a == gitNeverExternal {
+			// The engine starts no host git while this is set.
+			if err := os.Setenv(outgit.HostFallbackEnv, "refused in a run with limits"); err != nil {
+				return false, nil, err
+			}
 			continue
 		}
 		if v, ok := strings.CutPrefix(a, "--external="); ok {
@@ -283,6 +294,9 @@ func gitCloneCmd() *cobra.Command {
 		sshKey       string
 		sshKeyPass   string
 		quiet        bool
+		noCheckout   bool
+		shared       bool
+		local        bool
 	)
 	cmd := &cobra.Command{
 		Use:   "clone <url> [directory]",
@@ -309,6 +323,8 @@ func gitCloneCmd() *cobra.Command {
 				Depth:        depth,
 				Branch:       branch,
 				SingleBranch: singleBranch,
+				NoCheckout:   noCheckout,
+				Shared:       shared,
 				Auth: outgit.AuthConfig{
 					Username:   username,
 					Password:   password,
@@ -328,6 +344,10 @@ func gitCloneCmd() *cobra.Command {
 	cmd.Flags().IntVar(&depth, "depth", 0, "Shallow clone with depth")
 	cmd.Flags().StringVarP(&branch, "branch", "b", "", "Branch or tag to check out (instead of remote HEAD)")
 	cmd.Flags().BoolVar(&singleBranch, "single-branch", false, "When --branch is set, fetch only that ref")
+	cmd.Flags().BoolVarP(&noCheckout, "no-checkout", "n", false, "Do not check out any file")
+	cmd.Flags().BoolVarP(&shared, "shared", "s", false, "Borrow the objects of a local repository")
+	cmd.Flags().BoolVarP(&local, "local", "l", false, "Accepted for git's sake: objects of a local repository are always copied")
+	cmd.Flags().BoolVar(&local, "no-hardlinks", false, "Accepted for git's sake, as --local")
 	cmd.Flags().StringVar(&username, "username", "", "Username for HTTPS basic auth")
 	cmd.Flags().StringVar(&password, "password", "", "Password/token for HTTPS basic auth")
 	cmd.Flags().StringVar(&sshKey, "ssh-key", "", "Path to SSH private key (use with ssh:// URLs)")

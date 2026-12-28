@@ -342,8 +342,14 @@ func writesOnlyHandler() func(interp.ExecHandlerFunc) interp.ExecHandlerFunc {
 			git, isGit := ownGit(dir, args)
 			r := readerFor(ctx)
 			r.limit, r.uncapped = true, true
+			if isGit {
+				call = slices.Concat(args[:2], []string{gitNeverExternal}, git)
+				if self := bashySelfPath(); self != "" {
+					call[0] = self // not another bashy that PATH names first
+				}
+			}
 			if onlyReads(r.effects(args, 0, false)) {
-				return next(ctx, args)
+				return next(ctx, call)
 			}
 			if args[0] == "find" && inProcess(args[0]) && !r.startsAnother(args[0]) && findReadExec(args, r) {
 				return next(ctx, args)

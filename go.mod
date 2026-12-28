@@ -11,7 +11,7 @@ toolchain go1.27.5
 
 // Dependency replaces are not transitive: keep the embedded awk on the same
 // immutable POSIX formatter and ERE-backend fork pinned by coreutils.
-replace github.com/benhoyt/goawk => github.com/qiangli/coreutils/third_party/goawk v0.0.0-20261225064100-1df64ee8fb6d
+replace github.com/benhoyt/goawk => github.com/qiangli/coreutils/third_party/goawk v0.0.0-20261227184248-bf5bb226857d
 
 replace github.com/jaegertracing/jaeger => github.com/qiangli/jaeger v0.0.0-20260426223533-5aaa7eb1f040
 
@@ -101,13 +101,13 @@ require (
 	github.com/opencontainers/go-digest v1.0.0
 	github.com/opencontainers/image-spec v1.1.1
 	github.com/pkg/sftp v1.13.13
-	github.com/qiangli/bash v0.0.0-20261227220059-d82ad94ce202
+	github.com/qiangli/bash v0.0.0-20261227234503-0672f3f70ef1
 	github.com/qiangli/bashy/custom v0.0.0-00010101000000-000000000000
 	github.com/qiangli/bashy/yoke v0.0.0
-	github.com/qiangli/coreutils v0.0.0-20261226112355-64c13de86627
+	github.com/qiangli/coreutils v0.0.0-20261227184248-bf5bb226857d
 	github.com/qiangli/ycode v0.3.1-dev.0.20261227183707-e15d87ade8ad
 	github.com/qiangli/ycode/examples/genie v0.0.0
-	github.com/qiangli/yoke v0.0.0-20261227230452-ba97508b1c4a
+	github.com/qiangli/yoke v0.0.0-20261228013610-8aeb9816b1a0
 	github.com/qiangli/yoke/external/otel v0.0.0-20261226210835-0435cbe6a378
 	github.com/qiangli/yoke/pkg/core v0.0.0-20261227202623-9bc4a292771b
 	github.com/rjeczalik/notify v0.9.3
@@ -455,7 +455,7 @@ require (
 	github.com/prometheus/common v0.67.5 // indirect
 	github.com/prometheus/procfs v0.20.1 // indirect
 	github.com/prometheus/statsd_exporter v0.29.0 // indirect
-	github.com/qiangli/bash/cmd v0.0.0-20261227220059-d82ad94ce202 // indirect
+	github.com/qiangli/bash/cmd v0.0.0-20261227234503-0672f3f70ef1 // indirect
 	github.com/qiangli/bonsai v0.0.0-20261123172747-32d78887eb27 // indirect
 	github.com/qiangli/gfy v0.0.0-20261121101804-aab4f6fad5be // indirect
 	github.com/qiangli/outpost v0.14.38-0.20261227034210-5bbe4bb280e3 // indirect
@@ -622,4 +622,4 @@ replace github.com/qiangli/bashy/custom => ./custom
 
 // bashy git needs the changes in this copy (Sprint 980); a replace is not
 // passed on by the module that declares it.
-replace github.com/go-git/go-git/v5 => github.com/qiangli/yoke/external/go-git v0.0.0-20261227230452-ba97508b1c4a
+replace github.com/go-git/go-git/v5 => github.com/qiangli/yoke/external/go-git v0.0.0-20261228013610-8aeb9816b1a0
