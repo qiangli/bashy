@@ -104,6 +104,9 @@ const coordExitRefused = 9
 var writeVerbs = map[string]bool{
 	"commit": true, "push": true, "merge": true, "rebase": true,
 	"cherry-pick": true, "revert": true, "am": true,
+	"update-ref": true, "add": true, "read-tree": true, "write-tree": true,
+	"update-index": true,
+	"checkout":     true, "switch": true, "restore": true, "clean": true,
 }
 
 // isWrite decides whether an EXTERNAL argv mutates shared state.
@@ -149,7 +152,7 @@ func gitArgvDir(cwd string, args []string) string {
 	if err != nil {
 		return ""
 	}
-	place := ""
+	place := os.Getenv("GIT_DIR")
 	// The repository named by --git-dir is the one that is written, wherever
 	// the command runs; its path counts from the last -C.
 	target := func() string {
@@ -160,8 +163,30 @@ func gitArgvDir(cwd string, args []string) string {
 		if err != nil {
 			return ""
 		}
+		if info, err := os.Stat(p); err != nil {
+			return ""
+		} else if !info.IsDir() {
+			data, err := os.ReadFile(p)
+			if err != nil {
+				return ""
+			}
+			admin, ok := strings.CutPrefix(strings.TrimSpace(string(data)), "gitdir:")
+			if !ok {
+				return ""
+			}
+			p, err = outgit.ResolvePath(filepath.Dir(p), strings.TrimSpace(admin), false)
+			if err != nil {
+				return ""
+			}
+		}
 		if filepath.Base(p) == ".git" {
 			return filepath.Dir(p)
+		}
+		if data, e := os.ReadFile(filepath.Join(p, "gitdir")); e == nil {
+			marker := strings.TrimSpace(string(data))
+			if resolved, e := outgit.ResolvePath(p, marker, false); e == nil && filepath.Base(resolved) == ".git" {
+				return filepath.Dir(resolved)
+			}
 		}
 		return p
 	}
@@ -216,9 +241,106 @@ func isGitWrite(args []string) bool {
 			// exists to catch was the one it missed.
 			return slices.Contains(args[i:], "--hard")
 		}
+		if a == "symbolic-ref" {
+			return slices.Contains(args[i:], "-d") || slices.Contains(args[i:], "--delete") || gitOperandCount(args[i+1:]) > 1
+		}
+		if a == "branch" {
+			return gitOperandCount(args[i+1:]) > 0 && !slices.ContainsFunc(args[i+1:], func(flag string) bool {
+				return slices.Contains([]string{"--list", "--show-current", "-l", "--contains", "--merged", "--no-merged", "--points-at"}, flag)
+			})
+		}
+		if a == "tag" {
+			return gitOperandCount(args[i+1:]) > 0 && !slices.ContainsFunc(args[i+1:], func(flag string) bool {
+				return slices.Contains([]string{"--list", "-l", "--contains", "--merged", "--no-merged", "--points-at"}, flag)
+			})
+		}
+		if a == "worktree" {
+			return len(args) > i+1 && slices.Contains([]string{"add", "remove", "prune", "move", "repair"}, args[i+1])
+		}
 		return writeVerbs[a]
 	}
 	return false
+}
+
+func gitOperandCount(args []string) int {
+	n := 0
+	for _, a := range args {
+		if !strings.HasPrefix(a, "-") {
+			n++
+		}
+	}
+	return n
+}
+
+// gitClaimPaths applies the same -C hops before resolving environment and
+// command-line path selectors. The selected repository owns refs and index;
+// a separate worktree is an additional target for file-changing commands.
+func gitClaimPaths(cwd string, args []string) (repo, tree, index string) {
+	dir, err := outgit.ResolvePath("", cwd, false)
+	if err != nil {
+		return "", "", ""
+	}
+	tree, index = os.Getenv("GIT_WORK_TREE"), os.Getenv("GIT_INDEX_FILE")
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		switch {
+		case a == "-C" && i+1 < len(args):
+			dir, err = outgit.ResolvePath(dir, args[i+1], false)
+			if err != nil {
+				return "", "", ""
+			}
+			i++
+		case a == "--work-tree" && i+1 < len(args):
+			tree = args[i+1]
+			i++
+		case strings.HasPrefix(a, "--work-tree="):
+			tree = strings.TrimPrefix(a, "--work-tree=")
+		case gitGlobalFlagsWithValue[a]:
+			i++
+		case !strings.HasPrefix(a, "-"):
+			i = len(args)
+		}
+	}
+	repo = gitArgvDir(cwd, args)
+	if tree != "" {
+		tree, err = outgit.ResolvePath(dir, tree, false)
+		if err != nil {
+			return "", "", ""
+		}
+	}
+	if index != "" {
+		indexBase := dir
+		if tree != "" {
+			indexBase = tree
+		} else if projectRootOf(dir) == projectRootOf(repo) {
+			if root, _, ok := gitPlaces(dir); ok {
+				indexBase = root
+			}
+		}
+		index, err = outgit.ResolvePath(indexBase, index, true)
+		if err != nil {
+			return "", "", ""
+		}
+	}
+	return
+}
+
+func outsideFolder(path, root string) bool {
+	rel, err := filepath.Rel(root, path)
+	return err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator))
+}
+
+func gitWriteVerb(args []string) string {
+	for i := 0; i < len(args); i++ {
+		if gitGlobalFlagsWithValue[args[i]] {
+			i++
+			continue
+		}
+		if !strings.HasPrefix(args[i], "-") {
+			return args[i]
+		}
+	}
+	return ""
 }
 
 func projectRootOf(dir string) string {
@@ -276,19 +398,33 @@ func coordGuard(args []string) int {
 		return 0
 	}
 	cwd, _ := os.Getwd()
-	target := gitArgvDir(cwd, args)
+	target, tree, index := gitClaimPaths(cwd, args)
 	if target == "" {
 		fmt.Fprintln(os.Stderr, "bashy: refusing git write: cannot resolve repository path")
 		return coordExitRefused
 	}
-	roots := handoff.ProjectRoots(projectRootOf(target))
-	if err := coordEnforceFn(roots, "git "+strings.Join(args, " ")); err != nil {
-		var conf *coord.Conflict
-		if errors.As(err, &conf) {
-			fmt.Fprintf(os.Stderr, "\nbashy: refusing `git %s`\n\n%v\n", strings.Join(args, " "), err)
-			return coordExitRefused
+	verb := gitWriteVerb(args)
+	root := projectRootOf(target)
+	if index != "" && outsideFolder(index, root) && slices.Contains([]string{"add", "read-tree", "write-tree"}, verb) {
+		return 0
+	}
+	targets := []string{root}
+	if tree != "" && slices.Contains([]string{"checkout", "switch", "restore", "clean", "reset"}, verb) {
+		other := projectRootOf(tree)
+		if other != targets[0] {
+			targets = append(targets, other)
 		}
-		claimCheckUnavailable(err)
+	}
+	for _, target := range targets {
+		roots := handoff.ProjectRoots(target)
+		if err := coordEnforceFn(roots, "git "+strings.Join(args, " ")); err != nil {
+			var conf *coord.Conflict
+			if errors.As(err, &conf) {
+				fmt.Fprintf(os.Stderr, "\nbashy: refusing `git %s`\n\n%v\n", strings.Join(args, " "), err)
+				return coordExitRefused
+			}
+			claimCheckUnavailable(err)
+		}
 	}
 	return 0
 }
