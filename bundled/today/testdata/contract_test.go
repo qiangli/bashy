@@ -7,10 +7,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
+	"os/user"
 	"path/filepath"
 	"reflect"
 	"runtime"
@@ -1529,6 +1531,21 @@ func TestWorkCounts(t *testing.T) {
 	}
 }
 
+func ownRecoveryFixture(t *testing.T, path string) {
+	t.Helper()
+	if runtime.GOOS != "windows" {
+		return
+	}
+	current, err := user.Current()
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := exec.Command("icacls.exe", path, "/setowner", current.Username, "/T", "/C").CombinedOutput()
+	if err != nil {
+		t.Fatalf("set fixture owner: %v: %s", err, out)
+	}
+}
+
 func TestRecoverLegacyTodayCopiesOnlyAndReportsConflicts(t *testing.T) {
 	root := t.TempDir()
 	old, current := filepath.Join(root, "old"), filepath.Join(root, "current")
@@ -1552,6 +1569,7 @@ func TestRecoverLegacyTodayCopiesOnlyAndReportsConflicts(t *testing.T) {
 	write(old, "native-newer", "existing old", older)
 	write(current, "native-newer", "newer native", newer)
 	write(old, "groups/team/seen", "only legacy", older)
+	ownRecoveryFixture(t, old)
 	notices, err := recoverLegacyToday(old, current)
 	if err != nil {
 		t.Fatal(err)
@@ -1589,8 +1607,12 @@ func TestWindowsRecoveryConflictsAppearInToday(t *testing.T) {
 	profile := filepath.Join(t.TempDir(), "profile with spaces")
 	volume := filepath.VolumeName(profile)
 	legacyProfile := filepath.Join(volume+`\`, strings.ToLower(volume[:1]), strings.TrimLeft(profile[len(volume):], `\/`))
-	if _, err := os.Lstat(legacyProfile); !os.IsNotExist(err) {
-		t.Fatalf("legacy fixture already exists: %v", err)
+	if err := os.MkdirAll(filepath.Dir(legacyProfile), 0700); err != nil {
+		t.Fatal(err)
+	}
+	// Only remove a profile that this test created exclusively.
+	if err := os.Mkdir(legacyProfile, 0700); err != nil {
+		t.Fatalf("create legacy fixture: %v", err)
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(legacyProfile) })
 	old := filepath.Join(legacyProfile, ".bashy", "apps", "today")
@@ -1607,6 +1629,7 @@ func TestWindowsRecoveryConflictsAppearInToday(t *testing.T) {
 	if err := os.WriteFile(newFile, []byte("native folder"), 0600); err != nil {
 		t.Fatal(err)
 	}
+	ownRecoveryFixture(t, old)
 	at := time.Now().Add(-time.Hour)
 	if err := os.Chtimes(newFile, at, at); err != nil {
 		t.Fatal(err)
@@ -1639,5 +1662,414 @@ func TestWindowsRecoveryConflictsAppearInToday(t *testing.T) {
 		if err != nil || string(data) != want {
 			t.Errorf("%s = %q, %v", path, data, err)
 		}
+	}
+}
+
+func TestRecoverySkipsInternalNames(t *testing.T) {
+	root := t.TempDir()
+	old, current := filepath.Join(root, "old"), filepath.Join(root, "current")
+	if err := os.Mkdir(old, 0700); err != nil {
+		t.Fatal(err)
+	}
+	for name, data := range map[string]string{recoveryMarker: "not a marker", ".today-recovery-tmp": "temporary", "ordinary": "kept"} {
+		if err := os.WriteFile(filepath.Join(old, name), []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ownRecoveryFixture(t, old)
+	if _, err := recoverLegacyToday(old, current); err != nil {
+		t.Fatal(err)
+	}
+	if data, err := os.ReadFile(filepath.Join(current, "ordinary")); err != nil || string(data) != "kept" {
+		t.Fatalf("ordinary = %q, %v", data, err)
+	}
+	if _, err := os.Stat(filepath.Join(current, ".today-recovery-tmp")); !os.IsNotExist(err) {
+		t.Fatalf("temporary copied: %v", err)
+	}
+}
+
+func TestRecoveryNoticeClearsWhenCopiesMatch(t *testing.T) {
+	root := t.TempDir()
+	old, current := filepath.Join(root, "old"), filepath.Join(root, "current")
+	for _, dir := range []string{old, current} {
+		if err := os.MkdirAll(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(old, "choice"), []byte("old"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(current, "choice"), []byte("new"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	ownRecoveryFixture(t, old)
+	notices, err := recoverLegacyToday(old, current)
+	if err != nil || len(notices) != 1 {
+		t.Fatalf("initial = %v, %v", notices, err)
+	}
+	if err := os.WriteFile(filepath.Join(current, "choice"), []byte("old"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	notices, err = recoverLegacyToday(old, current)
+	if err != nil || len(notices) != 0 {
+		t.Fatalf("resolved = %v, %v", notices, err)
+	}
+	if err := os.Remove(filepath.Join(old, "choice")); err != nil {
+		t.Fatal(err)
+	}
+	notices, err = recoverLegacyToday(old, current)
+	if err != nil || len(notices) != 0 {
+		t.Fatalf("removed source = %v, %v", notices, err)
+	}
+}
+
+func TestRecoveryHandlesConcurrentPublication(t *testing.T) {
+	for _, tc := range []struct {
+		name, competing string
+		notices         int
+	}{{"equal", "source", 0}, {"different", "other", 1}} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			old, current := filepath.Join(root, "old"), filepath.Join(root, "current")
+			if err := os.Mkdir(old, 0700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(old, "item"), []byte("source"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			ownRecoveryFixture(t, old)
+			original := recoveryLink
+			t.Cleanup(func() { recoveryLink = original })
+			recoveryLink = func(root *os.Root, a, b string) error {
+				if filepath.Base(b) == "item" {
+					if err := root.WriteFile(b, []byte(tc.competing), 0600); err != nil {
+						return err
+					}
+					return os.ErrExist
+				}
+				return original(root, a, b)
+			}
+			notices, err := recoverLegacyToday(old, current)
+			if err != nil || len(notices) != tc.notices {
+				t.Fatalf("notices=%v err=%v", notices, err)
+			}
+			data, err := os.ReadFile(filepath.Join(current, "item"))
+			if err != nil || string(data) != tc.competing {
+				t.Fatalf("existing=%q err=%v", data, err)
+			}
+		})
+	}
+}
+
+func TestRecoveryFailureDoesNotStopToday(t *testing.T) {
+	original := recoveryCall
+	t.Cleanup(func() { recoveryCall = original })
+	recoveryCall = func(string, string) ([]string, error) { return nil, fmt.Errorf("fixture failure") }
+	home := t.TempDir()
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("HOME", home)
+	t.Setenv("BASHY_HOME", filepath.Join(home, ".bashy"))
+	var out bytes.Buffer
+	if err := run([]string{"--json"}, &out, fake, time.Now().UTC()); err != nil {
+		t.Fatalf("Today stopped: %v", err)
+	}
+	var doc document
+	if err := json.Unmarshal(out.Bytes(), &doc); err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, section := range doc.Sections {
+		for _, entry := range section.Items {
+			if strings.Contains(entry.Summary, "fixture failure") {
+				found = true
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("missing notice: %s", out.String())
+	}
+}
+
+func TestRecoveryDamagedRecordStillCopiesAndRetries(t *testing.T) {
+	root := t.TempDir()
+	old, current := filepath.Join(root, "old"), filepath.Join(root, "current")
+	for _, dir := range []string{old, current} {
+		if err := os.Mkdir(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(current, recoveryMarker), []byte("broken"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"first", "second"} {
+		if err := os.WriteFile(filepath.Join(old, name), []byte(name), 0600); err != nil {
+			t.Fatal(err)
+		}
+		ownRecoveryFixture(t, old)
+		if _, err := recoverLegacyToday(old, current); err == nil {
+			t.Fatal("damaged record should be reported")
+		}
+		data, err := os.ReadFile(filepath.Join(current, name))
+		if err != nil || string(data) != name {
+			t.Fatalf("copy %s = %q, %v", name, data, err)
+		}
+	}
+	data, err := os.ReadFile(filepath.Join(current, recoveryMarker))
+	if err != nil || string(data) != "broken" {
+		t.Fatalf("record changed: %q, %v", data, err)
+	}
+}
+
+func TestWindowsRecoveryLeavesOtherOwnerFile(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("Windows owners")
+	}
+	root := t.TempDir()
+	old, current := filepath.Join(root, "old"), filepath.Join(root, "current")
+	if err := os.Mkdir(old, 0700); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(old, "item")
+	if err := os.WriteFile(file, []byte("fixture"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	ownRecoveryFixture(t, old)
+	out, err := exec.Command("icacls.exe", file, "/setowner", "*S-1-5-32-544").CombinedOutput()
+	if err != nil {
+		t.Fatalf("set fixture owner: %v: %s", err, out)
+	}
+	notices, err := recoverLegacyToday(old, current)
+	if err != nil || len(notices) != 1 {
+		t.Fatalf("notices=%v err=%v", notices, err)
+	}
+	if !strings.Contains(notices[0], "another user") {
+		t.Fatalf("owner notice = %v", notices)
+	}
+	if _, err := os.Stat(filepath.Join(current, "item")); !os.IsNotExist(err) {
+		t.Fatalf("other-owned file copied: %v", err)
+	}
+	data, err := os.ReadFile(file)
+	if err != nil || string(data) != "fixture" {
+		t.Fatalf("source changed: %q, %v", data, err)
+	}
+}
+
+func TestRecoveryInvalidRecordsDoNotPreventCopy(t *testing.T) {
+	for _, content := range []string{"null", "[{}]"} {
+		t.Run(content, func(t *testing.T) {
+			root := t.TempDir()
+			old, current := filepath.Join(root, "old"), filepath.Join(root, "current")
+			for _, dir := range []string{old, current} {
+				if err := os.Mkdir(dir, 0700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := os.WriteFile(filepath.Join(old, "item"), []byte("fixture"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(current, recoveryMarker), []byte(content), 0600); err != nil {
+				t.Fatal(err)
+			}
+			ownRecoveryFixture(t, old)
+			if _, err := recoverLegacyToday(old, current); err == nil {
+				t.Fatal("invalid record was not reported")
+			}
+			data, err := os.ReadFile(filepath.Join(current, "item"))
+			if err != nil || string(data) != "fixture" {
+				t.Fatalf("copy=%q, %v", data, err)
+			}
+		})
+	}
+}
+
+func TestRecoveryHandlesConcurrentRecord(t *testing.T) {
+	root := t.TempDir()
+	old, current := filepath.Join(root, "old"), filepath.Join(root, "current")
+	if err := os.Mkdir(old, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(old, "item"), []byte("fixture"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	ownRecoveryFixture(t, old)
+	original := recoveryLink
+	t.Cleanup(func() { recoveryLink = original })
+	recoveryLink = func(root *os.Root, a, b string) error {
+		if b == recoveryMarker {
+			if err := root.WriteFile(b, []byte("[]"), 0600); err != nil {
+				return err
+			}
+			return os.ErrExist
+		}
+		return original(root, a, b)
+	}
+	notices, err := recoverLegacyToday(old, current)
+	if err != nil || len(notices) != 0 {
+		t.Fatalf("notices=%v err=%v", notices, err)
+	}
+	data, err := os.ReadFile(filepath.Join(current, "item"))
+	if err != nil || string(data) != "fixture" {
+		t.Fatalf("copy=%q err=%v", data, err)
+	}
+}
+
+func TestRecoveryLeavesLinkedEntries(t *testing.T) {
+	root := t.TempDir()
+	old, current := filepath.Join(root, "old"), filepath.Join(root, "current")
+	if err := os.Mkdir(old, 0700); err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(root, "target")
+	if err := os.WriteFile(target, []byte("fixture"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, filepath.Join(old, "link")); err != nil {
+		t.Skipf("symlink unavailable: %v", err)
+	}
+	ownRecoveryFixture(t, old)
+	notices, err := recoverLegacyToday(old, current)
+	if err != nil || len(notices) != 1 {
+		t.Fatalf("notices=%v err=%v", notices, err)
+	}
+	if _, err := os.Lstat(filepath.Join(current, "link")); !os.IsNotExist(err) {
+		t.Fatalf("link copied: %v", err)
+	}
+}
+
+func TestRecoveryTwoRunsTogether(t *testing.T) {
+	base := t.TempDir()
+	old, current := filepath.Join(base, "old"), filepath.Join(base, "current")
+	if err := os.Mkdir(old, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(old, "item"), []byte("fixture"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	ownRecoveryFixture(t, old)
+	start := make(chan struct{})
+	results := make(chan error, 2)
+	for i := 0; i < 2; i++ {
+		go func() { <-start; _, err := recoverLegacyToday(old, current); results <- err }()
+	}
+	close(start)
+	for i := 0; i < 2; i++ {
+		if err := <-results; err != nil {
+			t.Errorf("recovery failed: %v", err)
+		}
+	}
+	data, err := os.ReadFile(filepath.Join(current, "item"))
+	if err != nil || string(data) != "fixture" {
+		t.Fatalf("copy=%q, %v", data, err)
+	}
+}
+
+func TestRecoveryCopyFailureRetries(t *testing.T) {
+	base := t.TempDir()
+	old, current := filepath.Join(base, "old"), filepath.Join(base, "current")
+	if err := os.Mkdir(old, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(old, "item"), []byte("fixture"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	ownRecoveryFixture(t, old)
+	original := recoveryLink
+	t.Cleanup(func() { recoveryLink = original })
+	recoveryLink = func(root *os.Root, a, b string) error {
+		if b == "item" {
+			return os.ErrPermission
+		}
+		return original(root, a, b)
+	}
+	if _, err := recoverLegacyToday(old, current); !errors.Is(err, os.ErrPermission) {
+		t.Fatalf("failure=%v", err)
+	}
+	if _, err := os.Stat(filepath.Join(current, recoveryMarker)); !os.IsNotExist(err) {
+		t.Fatalf("record after failure: %v", err)
+	}
+	recoveryLink = original
+	if _, err := recoverLegacyToday(old, current); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(filepath.Join(current, "item"))
+	if err != nil || string(data) != "fixture" {
+		t.Fatalf("copy=%q, %v", data, err)
+	}
+}
+
+func TestWindowsRecoveryLeavesOtherOwnerRoot(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("Windows owners")
+	}
+	base := t.TempDir()
+	old, current := filepath.Join(base, "old"), filepath.Join(base, "current")
+	if err := os.Mkdir(old, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(old, "item"), []byte("fixture"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	out, err := exec.Command("icacls.exe", old, "/setowner", "*S-1-5-32-544").CombinedOutput()
+	if err != nil {
+		t.Fatalf("set fixture owner: %v: %s", err, out)
+	}
+	if _, err := recoverLegacyToday(old, current); err == nil || !strings.Contains(err.Error(), "another user") {
+		t.Fatalf("owner error=%v", err)
+	}
+	if _, err := os.Stat(current); !os.IsNotExist(err) {
+		t.Fatalf("destination created: %v", err)
+	}
+}
+
+func TestRecoveryFailureIsVisibleDuringSeen(t *testing.T) {
+	original := recoveryCall
+	t.Cleanup(func() { recoveryCall = original })
+	recoveryCall = func(string, string) ([]string, error) { return nil, fmt.Errorf("fixture failure") }
+	home := t.TempDir()
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("HOME", home)
+	t.Setenv("BASHY_HOME", filepath.Join(home, ".bashy"))
+	reader, writer, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldStderr := os.Stderr
+	os.Stderr = writer
+	t.Cleanup(func() { os.Stderr = oldStderr; reader.Close(); writer.Close() })
+	var out bytes.Buffer
+	runErr := run([]string{"seen"}, &out, fake, time.Now().UTC())
+	writer.Close()
+	os.Stderr = oldStderr
+	notice, err := io.ReadAll(reader)
+	if err != nil || runErr != nil {
+		t.Fatalf("seen: %v; notice: %v", runErr, err)
+	}
+	if strings.Count(string(notice), "fixture failure") != 1 {
+		t.Fatalf("notice = %q", notice)
+	}
+}
+
+func TestRecoveryNoticeClearsWhenOneCopyIsRemoved(t *testing.T) {
+	base := t.TempDir()
+	old, current := filepath.Join(base, "old"), filepath.Join(base, "current")
+	for _, dir := range []string{old, current} {
+		if err := os.Mkdir(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for path, value := range map[string]string{filepath.Join(old, "item"): "old", filepath.Join(current, "item"): "new"} {
+		if err := os.WriteFile(path, []byte(value), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ownRecoveryFixture(t, old)
+	if notices, err := recoverLegacyToday(old, current); err != nil || len(notices) != 1 {
+		t.Fatalf("initial=%v, %v", notices, err)
+	}
+	if err := os.Remove(filepath.Join(old, "item")); err != nil {
+		t.Fatal(err)
+	}
+	if notices, err := recoverLegacyToday(old, current); err != nil || len(notices) != 0 {
+		t.Fatalf("resolved=%v, %v", notices, err)
 	}
 }

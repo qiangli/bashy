@@ -4,6 +4,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -12,6 +13,7 @@ import (
 	"fmt"
 	"html/template"
 	"io"
+	"io/fs"
 	"net/http"
 	"net/url"
 	"os"
@@ -27,6 +29,8 @@ import (
 	"syscall"
 	"time"
 	"unicode"
+
+	"github.com/qiangli/bashy/examples/today/runner/recovery"
 )
 
 type answer struct {
@@ -1668,159 +1672,285 @@ func bashyBinary() string {
 
 const recoveryMarker = ".windows-path-recovery-v1.json"
 
-// recoverLegacyToday copies missing files and leaves conflicting originals in place.
+type recoveryPair struct {
+	Old     string `json:"old"`
+	Current string `json:"current"`
+	Skipped bool   `json:"skipped,omitempty"`
+	Reason  string `json:"reason,omitempty"`
+}
+
+var recoveryLink = func(root *os.Root, old, new string) error { return root.Link(old, new) }
+
 func recoverLegacyToday(old, current string) ([]string, error) {
-	info, err := os.Lstat(old)
+	return recoverLegacyTodayAt(old, filepath.Dir(current), filepath.Base(current))
+}
+
+// recoverLegacyTodayAt copies missing files, checking the opened source handles
+// and keeping every operation within the two opened directory roots.
+func recoverLegacyTodayAt(old, base, relative string) ([]string, error) {
+	source, err := recovery.OpenRoot(old, true)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
-		return nil, fmt.Errorf("earlier Today folder is not a directory: %s", old)
+	defer source.Close()
+	dest, err := recovery.OpenDestination(base, relative)
+	if err != nil {
+		return nil, err
 	}
-	marker := filepath.Join(current, recoveryMarker)
-	if data, err := os.ReadFile(marker); err == nil {
-		var notices []string
-		if err := json.Unmarshal(data, &notices); err != nil {
-			return nil, fmt.Errorf("cannot read Today recovery record %s: %w", marker, err)
+	defer dest.Close()
+	current := filepath.Join(base, relative)
+	var damaged error
+	marker, err := recovery.Open(dest, recoveryMarker, false, false)
+	if err == nil {
+		data, readErr := io.ReadAll(marker)
+		marker.Close()
+		if readErr != nil {
+			return nil, readErr
 		}
-		return notices, nil
+		var pairs []recoveryPair
+		if err := json.Unmarshal(data, &pairs); err != nil {
+			damaged = err
+		} else if pairs == nil {
+			damaged = errors.New("invalid Today recovery record")
+		} else if notices, err := recoveryNotices(source, dest, old, current, pairs); err != nil {
+			damaged = err
+		} else {
+			return notices, nil
+		}
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return nil, err
 	}
-	if err := os.MkdirAll(current, 0700); err != nil {
-		return nil, err
-	}
-	if info, err := os.Lstat(current); err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
-		return nil, fmt.Errorf("Today folder is not a regular directory: %s", current)
-	}
-	notices := []string{}
-	err = filepath.WalkDir(old, func(path string, entry os.DirEntry, walkErr error) error {
+	pairs := []recoveryPair{}
+	err = fs.WalkDir(source.FS(), ".", func(name string, entry fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
 		}
-		rel, err := filepath.Rel(old, path)
-		if err != nil {
-			return err
-		}
-		if rel == "." {
+		if name == "." {
 			return nil
 		}
-		dest := filepath.Join(current, rel)
-		src, err := os.Lstat(path)
-		if err != nil {
-			return err
-		}
-		dst, destErr := os.Lstat(dest)
-		if destErr != nil && !errors.Is(destErr, os.ErrNotExist) {
-			return destErr
-		}
-		if src.Mode()&os.ModeSymlink != 0 {
-			notices = append(notices, fmt.Sprintf("Earlier Today data at %s is a link; it was left unchanged and was not copied to %s.", path, dest))
-			return nil
-		}
-		if src.IsDir() {
-			if destErr == nil && (!dst.IsDir() || dst.Mode()&os.ModeSymlink != 0) {
-				notices = append(notices, fmt.Sprintf("Earlier Today data at %s conflicts with %s; both were left unchanged.", path, dest))
+		if entry.Name() == recoveryMarker || strings.HasPrefix(entry.Name(), ".today-recovery-") {
+			if entry.IsDir() {
 				return filepath.SkipDir
 			}
-			return os.MkdirAll(dest, 0700)
-		}
-		if !src.Mode().IsRegular() {
-			notices = append(notices, fmt.Sprintf("Earlier Today data at %s is not a regular file; it was left unchanged and was not copied to %s.", path, dest))
 			return nil
 		}
-		if destErr == nil {
-			if dst.Mode().IsRegular() {
-				equal, err := sameRecoveryFile(path, dest, src, dst)
-				if err != nil {
-					return err
+		rel := filepath.FromSlash(name)
+		if entry.Type()&os.ModeSymlink != 0 {
+			pairs = append(pairs, recoveryPair{Old: rel, Current: rel, Skipped: true})
+			return nil
+		}
+		if err := recovery.CheckParents(dest, rel); err != nil {
+			return err
+		}
+		if entry.IsDir() {
+			f, err := recovery.Open(source, rel, true, true)
+			if err != nil {
+				pair := recoveryPair{Old: rel, Current: rel, Skipped: true}
+				if errors.Is(err, recovery.ErrOtherOwner) {
+					pair.Reason = "owner"
 				}
-				if equal {
-					return nil
-				}
-				newer := "same modification time"
-				if src.ModTime().After(dst.ModTime()) {
-					newer = path + " is newer"
-				} else if dst.ModTime().After(src.ModTime()) {
-					newer = dest + " is newer"
-				}
-				notices = append(notices, fmt.Sprintf("Today found both %s and %s; %s; both were left unchanged.", path, dest, newer))
-			} else {
-				notices = append(notices, fmt.Sprintf("Earlier Today data at %s conflicts with %s; both were left unchanged.", path, dest))
+				pairs = append(pairs, pair)
+				return filepath.SkipDir
 			}
+			f.Close()
+			if err := dest.Mkdir(rel, 0700); err != nil && !errors.Is(err, os.ErrExist) {
+				return err
+			}
+			f, err = recovery.Open(dest, rel, true, false)
+			if err != nil {
+				return err
+			}
+			f.Close()
 			return nil
 		}
-		return copyRecoveryFile(path, dest, src.ModTime())
+		src, err := recovery.Open(source, rel, false, true)
+		if err != nil {
+			pair := recoveryPair{Old: rel, Current: rel, Skipped: true}
+			if errors.Is(err, recovery.ErrOtherOwner) {
+				pair.Reason = "owner"
+			}
+			pairs = append(pairs, pair)
+			return nil
+		}
+		defer src.Close()
+		si, err := src.Stat()
+		if err != nil {
+			return err
+		}
+		other, err := recovery.Open(dest, rel, false, false)
+		if err == nil {
+			other.Close()
+			pairs = append(pairs, recoveryPair{Old: rel, Current: rel})
+			return nil
+		}
+		if !errors.Is(err, os.ErrNotExist) {
+			pairs = append(pairs, recoveryPair{Old: rel, Current: rel})
+			return nil
+		}
+		if err := writeRecoveryFile(dest, rel, src, si.ModTime()); errors.Is(err, os.ErrExist) {
+			pairs = append(pairs, recoveryPair{Old: rel, Current: rel})
+			return nil
+		} else {
+			return err
+		}
 	})
 	if err != nil {
 		return nil, err
 	}
-	data, err := json.Marshal(notices)
+	if damaged != nil {
+		return nil, fmt.Errorf("cannot read Today recovery record: %w", damaged)
+	}
+	data, err := json.Marshal(pairs)
 	if err != nil {
 		return nil, err
 	}
-	if err := writeRecoveryFile(marker, bytes.NewReader(data), time.Time{}); err != nil {
-		return nil, err
+	if err := writeRecoveryFile(dest, recoveryMarker, bytes.NewReader(data), time.Time{}); err != nil {
+		if !errors.Is(err, os.ErrExist) {
+			return nil, err
+		}
+		f, err := recovery.Open(dest, recoveryMarker, false, false)
+		if err != nil {
+			return nil, err
+		}
+		data, readErr := io.ReadAll(f)
+		f.Close()
+		if readErr != nil {
+			return nil, readErr
+		}
+		if err := json.Unmarshal(data, &pairs); err != nil {
+			return nil, err
+		}
+	}
+	return recoveryNotices(source, dest, old, current, pairs)
+}
+
+func recoveryNotices(source, dest *os.Root, old, current string, pairs []recoveryPair) ([]string, error) {
+	var notices []string
+	for _, pair := range pairs {
+		if !filepath.IsLocal(pair.Old) || !filepath.IsLocal(pair.Current) {
+			return nil, errors.New("invalid Today recovery record")
+		}
+		a, b := filepath.Join(old, pair.Old), filepath.Join(current, pair.Current)
+		ai, err := source.Lstat(pair.Old)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		bi, err := dest.Lstat(pair.Current)
+		if errors.Is(err, os.ErrNotExist) {
+			if pair.Skipped {
+				if pair.Reason == "owner" {
+					notices = append(notices, fmt.Sprintf("Earlier Today data at %s belongs to another user and was not copied to %s.", a, b))
+				} else {
+					notices = append(notices, fmt.Sprintf("Earlier Today data at %s was not copied to %s; it was left unchanged.", a, b))
+				}
+			}
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		if ai.Mode().IsRegular() && bi.Mode().IsRegular() {
+			if err := recovery.CheckParents(dest, pair.Current); err != nil {
+				return nil, err
+			}
+			one, err := recovery.Open(source, pair.Old, false, true)
+			if err != nil {
+				if errors.Is(err, recovery.ErrOtherOwner) {
+					notices = append(notices, fmt.Sprintf("Earlier Today data at %s belongs to another user and was not copied to %s.", a, b))
+				} else {
+					notices = append(notices, fmt.Sprintf("Earlier Today data at %s was not copied to %s; it was left unchanged.", a, b))
+				}
+				continue
+			}
+			two, err := recovery.Open(dest, pair.Current, false, false)
+			if err != nil {
+				one.Close()
+				return nil, err
+			}
+			openedA, errA := one.Stat()
+			openedB, errB := two.Stat()
+			equal, compareErr := sameRecoveryFile(one, two, openedA, openedB)
+			one.Close()
+			two.Close()
+			if err := errors.Join(errA, errB, compareErr); err != nil {
+				return nil, err
+			}
+			if equal {
+				continue
+			}
+			newer := "same modification time"
+			if openedA.ModTime().After(openedB.ModTime()) {
+				newer = a + " is newer"
+			} else if openedB.ModTime().After(openedA.ModTime()) {
+				newer = b + " is newer"
+			}
+			notices = append(notices, fmt.Sprintf("Today found both %s and %s; %s; both were left unchanged.", a, b, newer))
+		} else {
+			notices = append(notices, fmt.Sprintf("Earlier Today data at %s conflicts with %s; both were left unchanged.", a, b))
+		}
 	}
 	return notices, nil
 }
 
-func sameRecoveryFile(a, b string, ai, bi os.FileInfo) (bool, error) {
+func sameRecoveryFile(a, b *os.File, ai, bi os.FileInfo) (bool, error) {
+	if ai == nil || bi == nil {
+		return false, errors.New("cannot inspect Today data")
+	}
 	if ai.Size() != bi.Size() {
 		return false, nil
 	}
-	sum := func(path string) ([]byte, error) {
-		f, err := os.Open(path)
-		if err != nil {
-			return nil, err
-		}
-		defer f.Close()
+	hash := func(f *os.File) ([]byte, error) {
 		h := sha256.New()
 		if _, err := io.Copy(h, f); err != nil {
 			return nil, err
 		}
 		return h.Sum(nil), nil
 	}
-	one, err := sum(a)
+	one, err := hash(a)
 	if err != nil {
 		return false, err
 	}
-	two, err := sum(b)
+	two, err := hash(b)
 	return bytes.Equal(one, two), err
 }
 
-func copyRecoveryFile(source, dest string, modified time.Time) error {
-	in, err := os.Open(source)
+func writeRecoveryFile(root *os.Root, dest string, in io.Reader, modified time.Time) error {
+	if err := recovery.CheckParents(root, dest); err != nil {
+		return err
+	}
+	var nonce [16]byte
+	if _, err := rand.Read(nonce[:]); err != nil {
+		return err
+	}
+	tmpName := filepath.Join(filepath.Dir(dest), ".today-recovery-"+hex.EncodeToString(nonce[:]))
+	tmp, err := root.OpenFile(tmpName, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 	if err != nil {
 		return err
 	}
-	defer in.Close()
-	return writeRecoveryFile(dest, in, modified)
-}
-
-// Publish without replacing a file created by another process during recovery.
-func writeRecoveryFile(dest string, in io.Reader, modified time.Time) error {
-	tmp, err := os.CreateTemp(filepath.Dir(dest), ".today-recovery-")
-	if err != nil {
-		return err
-	}
-	name := tmp.Name()
-	defer os.Remove(name)
+	defer root.Remove(tmpName)
 	_, copyErr := io.Copy(tmp, in)
 	closeErr := tmp.Close()
 	if copyErr != nil || closeErr != nil {
 		return errors.Join(copyErr, closeErr)
 	}
 	if !modified.IsZero() {
-		if err := os.Chtimes(name, modified, modified); err != nil {
+		if err := root.Chtimes(tmpName, modified, modified); err != nil {
 			return err
 		}
 	}
-	return os.Link(name, dest)
+	if err := recovery.CheckParents(root, dest); err != nil {
+		return err
+	}
+	return recoveryLink(root, tmpName, dest)
 }
+
+var recoveryCall = recoverWindowsToday
 
 func recoverWindowsToday(userHome, home string) ([]string, error) {
 	if runtime.GOOS != "windows" || filepath.Clean(home) != filepath.Join(userHome, ".bashy") {
@@ -1831,7 +1961,7 @@ func recoverWindowsToday(userHome, home string) ([]string, error) {
 		return nil, nil
 	}
 	legacy := filepath.Join(vol+`\`, strings.ToLower(vol[:1]), strings.TrimLeft(userHome[len(vol):], `\/`), ".bashy", "apps", "today")
-	return recoverLegacyToday(legacy, filepath.Join(home, "apps", "today"))
+	return recoverLegacyTodayAt(legacy, userHome, filepath.Join(".bashy", "apps", "today"))
 }
 
 // selfID resolves this machine's owner profile id, falling back to "owner".
@@ -2367,8 +2497,11 @@ func run(args []string, w io.Writer, calls func(...string) ([]byte, error), now 
 	if err != nil {
 		return fmt.Errorf("%w. Set BASHY_HOME to an absolute path and run bashy today", err)
 	}
-	notices, err := recoverWindowsToday(userHome, home)
-	if err != nil { return fmt.Errorf("cannot recover earlier Today data: %w", err) }
+	notices, err := recoveryCall(userHome, home)
+	if err != nil {
+		notices = []string{fmt.Sprintf("Today could not recover earlier data: %v. It will try again next time.", err)}
+		if mode == "seen" { fmt.Fprintln(os.Stderr, notices[0]) }
+	}
 	if mode == "install" {
 		if err := install(home, userHome, *group, *host, *baseOnly, calls); err != nil {
 			return fmt.Errorf("%w. Check the registration with bashy app list or retry bashy today install", err)

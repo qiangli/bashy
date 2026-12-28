@@ -9,6 +9,23 @@ import (
 	"testing"
 )
 
+func copyRecoveryTestModule(t *testing.T, dir string) {
+	t.Helper()
+	for _, name := range []string{"go.mod", "recovery/recovery.go", "recovery/verify_other.go", "recovery/verify_windows.go"} {
+		data, err := os.ReadFile(filepath.Join("runner", filepath.FromSlash(name)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		dest := filepath.Join(dir, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(dest), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(dest, data, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 func TestTodaySkill(t *testing.T) {
 	script, err := os.ReadFile("runner/engine.bsh")
 	if err != nil {
@@ -23,6 +40,7 @@ func TestTodaySkill(t *testing.T) {
 		t.Fatal("unterminated Go fence")
 	}
 	dir := t.TempDir()
+	copyRecoveryTestModule(t, dir)
 	if err := os.WriteFile(filepath.Join(dir, "main.go"), code, 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -91,6 +109,7 @@ func TestRecordCarriesNoChat(t *testing.T) {
 		t.Fatal("unterminated Go fence")
 	}
 	dir := t.TempDir()
+	copyRecoveryTestModule(t, dir)
 	if err := os.WriteFile(filepath.Join(dir, "main.go"), code, 0600); err != nil {
 		t.Fatal(err)
 	}
