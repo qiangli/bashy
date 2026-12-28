@@ -177,7 +177,11 @@ func (f *fastReads) start(args ...string) *pendingRead {
 	go func() {
 		p.data, p.err = f.run(args...)
 		if p.err == nil && f.dir != "" && os.MkdirAll(f.dir, 0o700) == nil {
-			tmp := filepath.Join(f.dir, key+".tmp")
+			// Named for this process, not just the key: a stolen claim (see
+			// refreshHeld) can leave two processes refreshing the same key
+			// at once, and two writers sharing one tmp name could publish a
+			// torn file. Rename is still the atomic publish either way.
+			tmp := filepath.Join(f.dir, fmt.Sprintf("%s.%d.tmp", key, os.Getpid()))
 			if os.WriteFile(tmp, p.data, 0o600) == nil {
 				_ = os.Rename(tmp, filepath.Join(f.dir, key+".json"))
 			}
@@ -268,8 +272,8 @@ const refreshClaimEnv = "BASHY_TODAY_REFRESH_CLAIM"
 
 var (
 	refreshBeat  = 20 * time.Second // how often a running refresh renews its claim
-	refreshQuiet = 2 * time.Minute  // a claim renewed since then is held
-	refreshMax   = 10 * time.Minute // a claim older than this is not, whatever its process id says
+	refreshQuiet = 2 * time.Minute  // a claim with no pid to check is held this long since it was last touched
+	refreshMax   = 10 * time.Minute // how long a refresh keeps renewing its own claim (holdRefresh) before giving up
 )
 
 func refreshPath(dir string, n int) string {
@@ -305,8 +309,13 @@ func writeClaim(path, value string) {
 	}
 }
 
-// refreshHeld reports whether a claim still stands. A refresh that is slow to
-// build does not renew it yet, so then its process decides.
+// refreshHeld reports whether a claim still stands. A live owner holds its
+// claim for as long as it runs, whatever the claim file's age says: a clock
+// step or a sleep/wake gap must not manufacture a second refresh beside a
+// first one that is still here. A dead owner frees its claim at once, not
+// after a lease plays out on an owner that already left. Only when the
+// claim does not even parse as a pid (an incomplete write; see newClaim) is
+// age the only signal left, and then only for the quiet window.
 func refreshHeld(path string) bool {
 	info, err := os.Stat(path)
 	if err != nil {
@@ -316,14 +325,19 @@ func refreshHeld(path string) bool {
 	if owner == "done" {
 		return false
 	}
-	age := time.Since(info.ModTime())
-	if age < refreshQuiet {
-		return true
+	if pid, err := strconv.Atoi(owner); err == nil {
+		return processAlive(pid)
 	}
-	pid, err := strconv.Atoi(owner)
-	return err == nil && age < refreshMax && processAlive(pid)
+	return time.Since(info.ModTime()) < refreshQuiet
 }
 
+// processAlive reports whether a process with this pid exists. On Windows,
+// os.FindProcess itself calls OpenProcess and fails for a pid nothing holds,
+// so a genuinely dead owner is already caught above, not "vacuously true".
+// What neither this nor the Signal(0) branch below can tell apart is a pid
+// reused by an unrelated process after the real owner exited; that risk is
+// the same on both platforms and is bounded only by how long a crashed
+// owner's pid stays unclaimed by anything else.
 func processAlive(pid int) bool {
 	p, err := os.FindProcess(pid)
 	if err != nil {
@@ -331,7 +345,7 @@ func processAlive(pid int) bool {
 	}
 	defer p.Release()
 	if runtime.GOOS == "windows" {
-		return true // FindProcess opened it
+		return true // FindProcess already proved it with OpenProcess above
 	}
 	err = p.Signal(syscall.Signal(0))
 	return err == nil || errors.Is(err, os.ErrPermission)
@@ -352,8 +366,16 @@ func newClaim(dir string) (int, bool) {
 	if err != nil {
 		return 0, false
 	}
-	_, _ = fmt.Fprint(f, os.Getpid())
-	_ = f.Close()
+	_, writeErr := fmt.Fprint(f, os.Getpid())
+	closeErr := f.Close()
+	if writeErr != nil || closeErr != nil {
+		// A claim a disk-full or permission error left incomplete must not
+		// stand in for one that was never made: remove it and report no
+		// claim, so the next read tries again rather than serving stale
+		// cache against a claim nothing is really holding.
+		_ = os.Remove(path)
+		return 0, false
+	}
 	claims := refreshClaims(dir)
 	if slices.Max(append(claims, n)) != n {
 		_ = os.Remove(path) // others went on while this one was between the two steps

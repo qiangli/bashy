@@ -652,39 +652,37 @@ func TestLateReadsStartOneRefresh(t *testing.T) {
 	age(refreshQuiet + time.Minute)
 	together()
 	want(1, "a slow live refresh")
-	// Its process may be another program by now: not trusted forever.
+	// However old its claim file looks, a live owner is never stolen from by
+	// age alone: a clock step or a sleep/wake gap must not manufacture a
+	// second refresh beside a first one that is still here.
 	age(refreshMax + time.Minute)
 	together()
-	want(2, "a claim past its limit")
-	// The process is gone: the next late read takes over, once.
+	want(1, "a live refresh, however old its claim looks")
+	// The process is gone: the next late read takes over at once, not after
+	// a lease plays out on an owner that already left.
 	if err := os.WriteFile(refreshPath(dir, lastRefresh(dir)), []byte(deadPID(t)), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	together()
-	want(2, "a refresh that died just now")
-	age(refreshQuiet + time.Second)
-	together()
-	want(3, "a dead refresh")
-	// The replaced refreshes give up when they get to run; the last one runs.
-	for _, claim := range claims[:2] {
-		if _, ok := adoptRefresh(dir, claim); ok {
-			t.Fatalf("replaced refresh %s still ran", claim)
-		}
+	want(2, "a dead refresh")
+	// The replaced refresh gives up when it gets to run; the current one runs.
+	if _, ok := adoptRefresh(dir, claims[0]); ok {
+		t.Fatalf("replaced refresh %s still ran", claims[0])
 	}
-	release, ok := adoptRefresh(dir, claims[2])
+	release, ok := adoptRefresh(dir, claims[1])
 	if !ok {
 		t.Fatal("the claimed refresh did not run")
 	}
 	together()
-	want(3, "a running refresh")
+	want(2, "a running refresh")
 	release()
-	if _, ok := adoptRefresh(dir, claims[2]); ok {
+	if _, ok := adoptRefresh(dir, claims[1]); ok {
 		t.Fatal("a finished claim ran again")
 	}
 	together()
-	want(4, "after the refresh ended")
+	want(3, "after the refresh ended")
 	// One that cannot start does not hold the claim.
-	release, _ = adoptRefresh(dir, claims[3])
+	release, _ = adoptRefresh(dir, claims[2])
 	release()
 	spawnRefresh = func(string, string) (int, error) { return 0, fmt.Errorf("no bashy") }
 	startRefresh(dir, "")
@@ -727,6 +725,36 @@ func deadPID(t *testing.T) string {
 		t.Fatal(err)
 	}
 	return fmt.Sprint(cmd.Process.Pid)
+}
+
+// A stolen claim (see refreshHeld) can leave two processes refreshing the
+// same key at once; each must write to its own temp name, named for its own
+// pid, not the bare key, so one can never share or clobber the other's
+// half-written file before either publishes by its own atomic rename.
+func TestFastReadsOwnTempNamePerProcess(t *testing.T) {
+	dir := t.TempDir()
+	reads := &fastReads{
+		run:      func(args ...string) ([]byte, error) { return []byte(`{"ok":true}`), nil },
+		dir:      dir,
+		deadline: time.Now().Add(time.Second),
+		reads:    map[string]*pendingRead{},
+	}
+	data, err := reads.call("probe")
+	if err != nil || string(data) != `{"ok":true}` {
+		t.Fatalf("call = %q, %v", data, err)
+	}
+	key := readKey([]string{"probe"})
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 || entries[0].Name() != key+".json" {
+		var names []string
+		for _, e := range entries {
+			names = append(names, e.Name())
+		}
+		t.Fatalf("files after a successful read = %v, want only %q.json", names, key)
+	}
 }
 
 // Sprint 938, story 3d2d5050: today's Needs-you line states how many approvals
