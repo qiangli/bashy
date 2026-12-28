@@ -24,8 +24,8 @@ import (
 // A helper program is built by one process of its own, whoever needs it first.
 // Every caller waits for that result, so a caller that ends or times out
 // neither stops the build nor starts it anew. The locks are kernel locks: they
-// end with the process that holds them. When there is no result for any reason
-// but the compiler's own refusal, the wrapper runs and builds as it always did.
+// end with the process that holds them. Only infrastructure errors let the
+// wrapper build outside the queue.
 const (
 	adapterBuildFlag = "--bashy-build-adapter"
 	// adapterNoWaitEnv asks for a quick answer: a helper that must be built
@@ -43,6 +43,7 @@ var (
 	adapterBuildLimit = 10 * time.Minute // one build
 	adapterBuildWait  = 20 * time.Minute // one caller, with the builds ahead
 
+	errAdapterTimeout   = errors.New("build timed out; try again later")
 	errAdapterPreparing = errors.New("is being prepared; try again in a minute")
 	errAdapterNoResult  = errors.New("its build gave no result")
 )
@@ -88,6 +89,7 @@ func adapterFresh(dir, bin string) bool {
 // state, the record's time, and the compiler's output. The state is the number
 // of builders started, or how the build ended.
 const (
+	adapterTimedOut = "t"
 	adapterRefused  = "x" // by the compiler
 	adapterNoResult = "n"
 )
@@ -115,7 +117,7 @@ func readAdapterRecord(dir, bin string) (state, output string, age time.Duration
 		return "", "", 0
 	}
 	age, valid := time.Duration(time.Now().UnixNano()-at), adapterBuildRetry
-	if state != adapterRefused && state != adapterNoResult {
+	if state != adapterRefused && state != adapterNoResult && state != adapterTimedOut {
 		valid = time.Hour
 	}
 	if age < 0 || age > valid {
@@ -130,6 +132,8 @@ func adapterBuildDone(dir, bin string) (bool, error) {
 		return true, nil
 	}
 	switch state, output, _ := readAdapterRecord(dir, bin); state {
+	case adapterTimedOut:
+		return true, errAdapterTimeout
 	case adapterRefused:
 		return true, adapterCompileError(output)
 	case adapterNoResult:
@@ -138,11 +142,9 @@ func adapterBuildDone(dir, bin string) (bool, error) {
 	return false, nil
 }
 
-// ensureAdapterBuilt returns once the helper is built. An adapterCompileError
-// or errAdapterPreparing is the answer to the call; after any other error the
-// wrapper has to run.
 func ensureAdapterBuilt(self string, env []string, dir, bin string, wait bool) error {
-	limit := time.Now().Add(adapterBuildWait)
+	started := time.Now()
+	warned := false
 	var ended atomic.Bool // the builder this call started
 	for {
 		if done, err := adapterBuildDone(dir, bin); done {
@@ -179,8 +181,12 @@ func ensureAdapterBuilt(self string, env []string, dir, bin string, wait bool) e
 		if !wait {
 			return errAdapterPreparing
 		}
-		if time.Now().After(limit) {
-			return errors.New("its build takes too long")
+		if time.Since(started) >= adapterBuildWait {
+			return errAdapterTimeout
+		}
+		if !warned && time.Since(started) >= 5*time.Second {
+			fmt.Fprintf(os.Stderr, "bashy: waiting for %s to build\n", filepath.Base(bin))
+			warned = true
 		}
 		time.Sleep(200 * time.Millisecond)
 	}
@@ -212,6 +218,10 @@ func buildAdapter(dir, bin string) {
 	tmp := bin + ".build-" + strconv.Itoa(os.Getpid())
 	defer os.Remove(tmp)
 	output, err := compileAdapter(dir, tmp)
+	if errors.Is(err, context.DeadlineExceeded) {
+		_ = writeAdapterRecord(dir, bin, adapterTimedOut, "")
+		return
+	}
 	if err == nil {
 		if source.After(time.Now()) { // the clock was set back
 			_ = os.Chtimes(tmp, source, source)
@@ -242,11 +252,30 @@ func compileAdapter(dir, out string) ([]byte, error) {
 	cmd.WaitDelay = 5 * time.Second
 	// The go found may be bashy too: it must not wait for a helper itself.
 	cmd.Dir, cmd.Env = dir, append(os.Environ(), "GOWORK=off", "CGO_ENABLED=0", "BASHY_HINTS=off", adapterInprocEnv+"=1")
-	output, err := cmd.CombinedOutput()
+	var output bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &output, &output
+	var tree repairContain
+	adapterBuildDetach(cmd)
+	tree.prepare(cmd)
+	// Cancellation must see the attached Windows job, even on a short deadline.
+	attached, kill := make(chan struct{}), cmd.Cancel
+	cmd.Cancel = func() error { <-attached; return kill() }
+	err = cmd.Start()
+	if err == nil {
+		err = tree.attach(cmd)
+		close(attached)
+		if err != nil {
+			_ = cmd.Process.Kill()
+			_ = cmd.Wait()
+		} else {
+			err = cmd.Wait()
+			tree.finish()
+		}
+	}
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
 	}
-	return output, err
+	return output.Bytes(), err
 }
 
 // adapterBuildSlot limits how many helpers this account builds side by side:

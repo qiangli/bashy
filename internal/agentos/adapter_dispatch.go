@@ -491,7 +491,7 @@ func runCommandAdapter(folder, entry, invokedAs string, args []string) (code int
 		err := ensureAdapterBuilt(self, cmd.Env, buildDir, cacheBin, wait)
 		if refused, ok := errors.AsType[adapterCompileError](err); ok {
 			return reportAdapterBuildFailure(os.Stderr, invokedAs, folder, entry, buildDir, string(refused), 1)
-		} else if errors.Is(err, errAdapterPreparing) {
+		} else if errors.Is(err, errAdapterPreparing) || errors.Is(err, errAdapterTimeout) {
 			fmt.Fprintf(os.Stderr, "bashy %s: %v\n", invokedAs, err)
 			return adapterNotReady
 		} else if err != nil { // the wrapper builds, or uses the program it has

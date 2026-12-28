@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/bashsharp/bashsharp/cli"
 	"github.com/qiangli/bashy/internal/tmpl"
@@ -85,6 +86,9 @@ func TestMain(m *testing.M) {
 	// Carrier helpers re-exec this binary; intercept them before the generic
 	// foreign-re-exec guard and before package test isolation.
 	cli.MaybeRunJobCarrierHelper()
+	if os.Getenv("BASHY_TEST_SHORT_BUILD") == "1" {
+		adapterBuildLimit = time.Second
+	}
 	RunAdapterBuilder()
 	if os.Getenv("BASHY_TEST_SHAPING_CLI") == "1" && len(os.Args) > 1 && (os.Args[1] == "shape" || os.Args[1] == "todo") {
 		preferredShapingAgent = func() string { return "fixture:replay" }

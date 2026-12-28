@@ -220,19 +220,7 @@ func TestAdapterBuildFallsBackWithoutAResult(t *testing.T) {
 		dir, bin, log, env := buildFixture(t, "kill -9 $PPID; exit 1")
 		fallsBack(t, ensure(dir, bin, env), log, 2)
 	})
-	t.Run("the build does not end", func(t *testing.T) {
-		dir, bin, log, env := buildFixture(t, "exec sleep 60")
-		t.Setenv("PATH", strings.TrimPrefix(env[len(env)-1], "PATH="))
-		limit := adapterBuildLimit
-		adapterBuildLimit = 2 * time.Second
-		defer func() { adapterBuildLimit = limit }()
-		buildAdapter(dir, bin)
-		if _, err := os.Stat(bin + ".lock"); err != nil {
-			t.Fatal(err)
-		}
-		_ = os.Remove(log) // on a busy computer it may end before its first line
-		fallsBack(t, ensure(dir, bin, env), log, 0)
-	})
+
 }
 
 func TestAdapterBuildWithoutASlotLock(t *testing.T) {
@@ -308,4 +296,66 @@ func TestAdapterBuildCoversTheEmbeddedHelpers(t *testing.T) {
 		}
 	}
 	t.Logf("%d helpers are built by the front door", len(built))
+}
+
+// Re-enter the test binary for builders and give the wrapper a distinct exit.
+func adapterDoor(t *testing.T, body string) (bin, log string) {
+	t.Helper()
+	dir, bin, log, env := buildFixture(t, body)
+	root := filepath.Dir(dir)
+	src := filepath.Join(root, "yoke", "sample")
+	if err := os.MkdirAll(filepath.Dir(src), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(dir, src); err != nil {
+		t.Fatal(err)
+	}
+	script := `bin="${cache:-/adapters}/yoke/sample$ext"
+  (cd "$here" && GOWORK=off CGO_ENABLED=0 run_go build -buildvcs=false -trimpath -o "$bin.tmp.$$" . &&
+  mv "$bin.tmp.$$" "$bin")
+`
+	self := filepath.Join(root, "self")
+	shim := "#!/bin/sh\nif [ \"$1\" = --bashy-build-adapter ]; then exec \"" + bashySelfPath() + "\" \"$@\"; fi\necho wrapper >>" + log + "\nexit 42\n"
+	for name, data := range map[string]string{filepath.Join(src, "sample.bsh"): script, self: shim} {
+		if err := os.WriteFile(name, []byte(data), 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("BASHY_SELF", self)
+	t.Setenv(adaptersRootEnv, root)
+	t.Setenv(adapterCacheEnvKey, filepath.Dir(filepath.Dir(bin)))
+	t.Setenv("PATH", strings.TrimPrefix(env[len(env)-1], "PATH="))
+	t.Setenv(adapterNoWaitEnv, "")
+	old := adapterBuildWait
+	adapterBuildWait = 10 * time.Second
+	t.Cleanup(func() { adapterBuildWait = old })
+	return bin, log
+}
+
+func sampleDoor() int { return runCommandAdapter("yoke", "sample", "sample", nil) }
+
+func TestRunCommandAdapterTimeout(t *testing.T) {
+	for _, which := range []string{"caller", "build"} {
+		t.Run(which, func(t *testing.T) {
+			_, log := adapterDoor(t, `(sleep 2; echo survived >>../log) & wait`)
+			t.Setenv("BASHY_TEST_SHORT_BUILD", "1")
+			if which == "caller" {
+				adapterBuildWait = 400 * time.Millisecond
+			}
+			codes := make(chan int, 10)
+			for range 10 {
+				go func() { codes <- sampleDoor() }()
+			}
+			for range 10 {
+				if code := <-codes; code != 75 {
+					t.Errorf("exit %d, want 75", code)
+				}
+			}
+			time.Sleep(2200 * time.Millisecond)
+			data, _ := os.ReadFile(log)
+			if buildStarts(t, log) != 1 || strings.Contains(string(data), "wrapper") || strings.Contains(string(data), "survived") {
+				t.Fatalf("unexpected build log: %s", data)
+			}
+		})
+	}
 }
