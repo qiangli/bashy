@@ -19,9 +19,13 @@ set -euo pipefail
 
 EXPECTED_SHA256="fd0c0495427dc9ac445fdced8e36bb5eb6f233a14da5db3c6dfd8dcfa7f85761"
 MAX_CPUS=6
+MAX_RUN_SECONDS=3600
 SCRIPT_LIMIT=600 # seconds for one test script
-RUN_LIMIT="${RUN_LIMIT:-3600}" # seconds for the whole run (<= 60 minutes)
-RUN_DEADLINE=$(( $(date +%s) + RUN_LIMIT ))
+RUN_LIMIT="${RUN_LIMIT:-$MAX_RUN_SECONDS}" # seconds for the whole run (<= 60 minutes)
+[[ "$RUN_LIMIT" =~ ^[0-9]+$ ]] && (( RUN_LIMIT >= 1 && RUN_LIMIT <= MAX_RUN_SECONDS )) || {
+  echo "gitconformance: RUN_LIMIT must be 1..${MAX_RUN_SECONDS}s" >&2
+  exit 1
+}
 SUITE_ARCHIVE="" BASHY_BIN="" REPORT_BIN="" OUT_DIR="" PHASE=safety SCRIPTS="" FOCUS=""
 
 die() { echo "gitconformance: $*" >&2; exit 1; }
@@ -46,6 +50,10 @@ while [[ $# -gt 0 ]]; do
 done
 
 [[ "$(uname -s)" == Linux ]] || die "refused: git's test suite runs on the Linux test lane only"
+if [[ -z "${GIT_CONF_TIMED:-}" ]]; then
+  exec env GIT_CONF_TIMED=1 timeout -k 30 "$RUN_LIMIT" "$0" "$@"
+fi
+RUN_DEADLINE=$(( $(date +%s) + RUN_LIMIT ))
 [[ "$(id -u)" != 0 ]] || die "refused: run as an ordinary user; git's permission tests are skipped for root"
 [[ -f "$SUITE_ARCHIVE" ]] || die "no suite archive at '$SUITE_ARCHIVE'; pass --suite-archive"
 [[ -x "$BASHY_BIN" ]] || die "no program at '$BASHY_BIN'; pass --bashy-bin"
