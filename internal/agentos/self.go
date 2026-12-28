@@ -556,14 +556,10 @@ func selfInstallDefaults(bashy string, out io.Writer, run func(name string, arg 
 	// nothing to wait for: the first adapter use moves the checkout to the
 	// installed release. Before a setup it is moved here; a checkout that cannot
 	// be moved without losing work is left alone and the installed bashy says why.
-	merge := "bashy bashy-defaults"
 	_, pinErr := os.Stat(pin)
-	if pinErr == nil {
-		merge = fmt.Sprintf("bashy --bashsharp %q", script)
-	}
 	registered := selfDefaultsRegistered()
 	if registered && len(selfDefaultsMissing(home, pin)) == 0 {
-		fmt.Fprintf(out, "defaults: already set up; skipped. To take this release's defaults: %s merge --upgrade\n", merge)
+		fmt.Fprint(out, "defaults: already set up; skipped. To take this release's defaults: bashy bashy-defaults merge --upgrade\n")
 		return nil
 	}
 	if pinErr == nil {

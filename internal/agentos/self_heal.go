@@ -71,6 +71,13 @@ func registeredScriptIndex(execv []string) int {
 	return -1
 }
 
+// movedDefaultsScript reports whether script is where our own source kept
+// bashy-defaults.bsh before it moved to bundled/.
+func movedDefaultsScript(script string) bool {
+	pin, err := src.CheckoutDestination(strings.TrimSpace(src.Home()), "bashy")
+	return err == nil && strings.EqualFold(filepath.ToSlash(script), filepath.ToSlash(pin)+"/examples/defaults/bashy-defaults.bsh")
+}
+
 // healRegisteredScript returns rec ready to run. When its script is gone and
 // the command is a default, the returned copy points at the release source,
 // fetched first if needed. Every outcome is said on w, with the next command.
@@ -80,6 +87,14 @@ func healRegisteredScript(rec fleet.Command, w io.Writer) fleet.Command {
 		return rec
 	}
 	old := rec.Exec[i]
+	if rec.Name == "bashy-defaults" && movedDefaultsScript(old) {
+		// The old copy cannot follow the move of the defaults, itself included.
+		if script := materializeEmbeddedAdapter(defaultsScriptRel); script != "" {
+			rec.Exec = append([]string(nil), rec.Exec...)
+			rec.Exec[i] = script
+			return rec
+		}
+	}
 	if isRegularFile(old) {
 		return rec
 	}

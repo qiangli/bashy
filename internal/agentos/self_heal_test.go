@@ -166,3 +166,27 @@ func TestHealSaysWhatToRunWhenItCannotRepair(t *testing.T) {
 		}
 	})
 }
+
+// A host set up before the defaults moved to bundled/ has bashy-defaults
+// registered at the old copy, which the source still holds. That copy keeps
+// every moved default, itself included, where it was: the shipped one runs.
+func TestMovedDefaultsCommandRunsShippedScript(t *testing.T) {
+	f := newHealFixture(t)
+	old := f.pin("examples/defaults/bashy-defaults.bsh")
+	own := filepath.Join(t.TempDir(), "examples", "defaults", "bashy-defaults.bsh")
+	writeScript(t, old)
+	writeScript(t, own)
+	var out bytes.Buffer
+	got := healRegisteredScript(registeredTo("bashy-defaults", old), &out)
+	if script := filepath.ToSlash(got.Exec[2]); !strings.Contains(script, "/embedded-adapters/") || !isRegularFile(got.Exec[2]) {
+		t.Fatalf("script = %q, want the shipped one", script)
+	}
+	for _, rec := range []fleet.Command{registeredTo("bashy-defaults", own), registeredTo("today", old)} {
+		if got := healRegisteredScript(rec, &out); got.Exec[2] != rec.Exec[2] {
+			t.Fatalf("%s: script = %q, want it kept", rec.Name, got.Exec[2])
+		}
+	}
+	if out.Len() != 0 || f.fetches != 0 || f.spawns != 0 {
+		t.Fatalf("out = %q, fetches %d, spawns %d", out.String(), f.fetches, f.spawns)
+	}
+}

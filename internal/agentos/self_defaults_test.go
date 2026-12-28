@@ -203,7 +203,7 @@ func TestSelfInstallDefaultsSkipsWhenAlreadySetUp(t *testing.T) {
 	if called {
 		t.Fatal("an existing setup was refreshed, fetched or applied again")
 	}
-	if !strings.Contains(out.String(), "already set up") || !strings.Contains(out.String(), "merge --upgrade") {
+	if !strings.Contains(out.String(), "already set up") || !strings.Contains(out.String(), "bashy bashy-defaults merge --upgrade") {
 		t.Fatalf("out = %q", out.String())
 	}
 }
