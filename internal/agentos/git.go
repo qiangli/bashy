@@ -726,9 +726,15 @@ func gitPushCmd() *cobra.Command {
 			branch := ""
 			if len(args) > 0 {
 				remoteName = args[0]
+				if remoteName == "" {
+					return renderGitResult(cmd, &outgit.ExecResult{ExitCode: 128, Stderr: "fatal: bad repository ''\n"})
+				}
 			}
 			if len(args) > 1 {
 				branch = args[1]
+				if branch == "" {
+					return outgit.ErrUnsupported
+				}
 			}
 			if tags {
 				// git push --tags: every tag (refs/tags/*), plus the
@@ -808,9 +814,15 @@ func gitPullCmd() *cobra.Command {
 			branch := ""
 			if len(args) > 0 {
 				remoteName = args[0]
+				if remoteName == "" {
+					return renderGitResult(cmd, &outgit.ExecResult{ExitCode: 128, Stderr: "fatal: bad repository ''\n"})
+				}
 			}
 			if len(args) > 1 {
 				branch = args[1]
+				if branch == "" {
+					return outgit.ErrUnsupported
+				}
 			}
 			result, err := outgit.Pull(outgit.PullOptions{
 				RunHooks: true,
