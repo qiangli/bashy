@@ -7,14 +7,18 @@ package agentos
 
 import (
 	"errors"
+	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/qiangli/bashy/internal/agentos/adapterembed"
 	"github.com/qiangli/coreutils/pkg/lockfile"
 )
 
@@ -143,11 +147,7 @@ func TestAdapterBuildsShareTheSlots(t *testing.T) {
 	}
 	got := make(chan error, 1)
 	go func() {
-		l, err := adapterBuildSlot(root)
-		if err == nil {
-			err = l.Release()
-		}
-		got <- err
+		got <- adapterBuildSlot(root).Release()
 	}()
 	select {
 	case err := <-got:
@@ -173,30 +173,139 @@ func TestAdapterBuildWidthFollowsMemory(t *testing.T) {
 	}
 }
 
-// Every shipped wrapper that builds its folder in the usual way is built by
-// the front door, so none of them can start builds side by side.
-func TestAdapterBuildCoversTheWrappers(t *testing.T) {
+// fallsBack wants an answer that lets the wrapper run, not one that ends the
+// call, after at most so many builds.
+func fallsBack(t *testing.T, err error, log string, builds int) {
+	t.Helper()
+	_, refused := errors.AsType[adapterCompileError](err)
+	if err == nil || refused || errors.Is(err, errAdapterPreparing) {
+		t.Fatalf("the wrapper does not get its turn: %v", err)
+	}
+	if data, _ := os.ReadFile(log); strings.Count(string(data), "start ") != builds {
+		t.Fatalf("%d builds, want %d", strings.Count(string(data), "start "), builds)
+	}
+}
+
+func TestAdapterBuildFallsBackWithoutAResult(t *testing.T) {
+	ensure := func(dir, bin string, env []string) error { return ensureMany(1, dir, bin, env)[0] }
+	t.Run("the program cannot be replaced", func(t *testing.T) {
+		dir, bin, log, env := buildFixture(t, buildOK)
+		if err := os.MkdirAll(filepath.Join(bin, "in-use"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		fallsBack(t, ensure(dir, bin, env), log, 1)
+		fallsBack(t, ensure(dir, bin, env), log, 1)
+		// Nor does a page stay at "is being prepared".
+		fallsBack(t, ensureAdapterBuilt(bashySelfPath(), env, dir, bin, false), log, 1)
+	})
+	t.Run("the lock cannot be opened", func(t *testing.T) {
+		dir, bin, log, env := buildFixture(t, buildOK)
+		if err := os.MkdirAll(bin+".lock", 0o755); err != nil {
+			t.Fatal(err)
+		}
+		fallsBack(t, ensure(dir, bin, env), log, 0)
+	})
+	t.Run("the record cannot be written", func(t *testing.T) {
+		dir, bin, log, env := buildFixture(t, "echo sample.go:1: no >&2; exit 1")
+		if err := os.MkdirAll(bin+".build", 0o755); err != nil {
+			t.Fatal(err)
+		}
+		fallsBack(t, ensure(dir, bin, env), log, 0)
+	})
+	t.Run("the builder cannot start", func(t *testing.T) {
+		dir, bin, log, env := buildFixture(t, buildOK)
+		fallsBack(t, ensureAdapterBuilt(filepath.Join(dir, "absent"), env, dir, bin, true), log, 0)
+	})
+	t.Run("the builders die", func(t *testing.T) {
+		dir, bin, log, env := buildFixture(t, "kill -9 $PPID; exit 1")
+		fallsBack(t, ensure(dir, bin, env), log, 2)
+	})
+	t.Run("the build does not end", func(t *testing.T) {
+		dir, bin, log, env := buildFixture(t, "exec sleep 60")
+		t.Setenv("PATH", strings.TrimPrefix(env[len(env)-1], "PATH="))
+		limit := adapterBuildLimit
+		adapterBuildLimit = 2 * time.Second
+		defer func() { adapterBuildLimit = limit }()
+		buildAdapter(dir, bin)
+		if _, err := os.Stat(bin + ".lock"); err != nil {
+			t.Fatal(err)
+		}
+		_ = os.Remove(log) // on a busy computer it may end before its first line
+		fallsBack(t, ensure(dir, bin, env), log, 0)
+	})
+}
+
+func TestAdapterBuildWithoutASlotLock(t *testing.T) {
+	dir, bin, log, env := buildFixture(t, buildOK)
+	root := filepath.Dir(filepath.Dir(bin))
+	if err := os.MkdirAll(filepath.Join(root, ".build-0.lock"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := ensureMany(1, dir, bin, env)[0]; err != nil || buildStarts(t, log) != 1 {
+		t.Fatalf("a slot that cannot be locked: %v, %d builds", err, buildStarts(t, log))
+	}
+}
+
+func TestAdapterBuildOfSourceFromTheFuture(t *testing.T) {
+	dir, bin, log, env := buildFixture(t, buildOK)
+	later := time.Now().Add(time.Hour)
+	if err := os.Chtimes(filepath.Join(dir, "main.go"), later, later); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := ensureMany(1, dir, bin, env)[0]; err != nil || buildStarts(t, log) != 1 {
+			t.Fatalf("%v, %d builds", err, buildStarts(t, log))
+		}
+	}
+}
+
+// buildsItself names every embedded helper that compiles in a way of its own,
+// outside the front door's limit.
+var buildsItself = map[string]string{
+	"yoke/dag/dag.bsh":                 "keeps a build log and an answer of its own",
+	"toolchain/zig/zig.bsh":            "keeps a build log and an answer of its own",
+	"bundled/tray/tray.bsh":            "needs cgo",
+	"bundled/desk/chart/chart.bsh":     "has a cache of its own; built when its window is opened",
+	"bundled/desk/form/form.bsh":       "has a cache of its own; built when its window is opened",
+	"bundled/desk/notepad/notepad.bsh": "has a cache of its own; built when its window is opened",
+	"bundled/desk/page/page.bsh":       "has a cache of its own; built when its window is opened",
+	"bundled/desk/viewer/viewer.bsh":   "has a cache of its own; built when its window is opened",
+	"bundled/today/checks/go.bsh":      "a check that compiles a sample, not a helper",
+}
+
+// Every embedded helper that compiles is built by the front door or is named
+// above, so a new one cannot escape the limit unseen.
+func TestAdapterBuildCoversTheEmbeddedHelpers(t *testing.T) {
 	root, ok := findBashySourceRoot(".")
 	if !ok {
 		t.Skip("no source tree")
 	}
-	covered := 0
-	for _, folder := range []string{"yoke", "toolchain"} {
-		scripts, _ := filepath.Glob(filepath.Join(root, folder, "*", "*.bsh"))
-		for _, p := range scripts {
-			entry := filepath.Base(filepath.Dir(p))
-			data, _ := os.ReadFile(p)
-			if !strings.Contains(string(data), "run_go build") || entry+".bsh" != filepath.Base(p) {
-				continue
-			}
-			if adapterBuiltHere(p, folder, entry) {
-				covered++
-			} else {
-				t.Logf("builds by itself: %s/%s", folder, entry)
-			}
+	built, own := map[string]bool{}, 0
+	err := fs.WalkDir(adapterembed.FS, ".", func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || path.Ext(p) != ".bsh" {
+			return err
+		}
+		data, err := fs.ReadFile(adapterembed.FS, p)
+		if err != nil || !regexp.MustCompile(`(?m)^[^#\n]*\bbuild\b.* -o `).Match(data) {
+			return err
+		}
+		entry := path.Base(path.Dir(p))
+		if buildsItself[p] != "" {
+			own++
+		} else if entry+".bsh" == path.Base(p) && adapterBuiltHere(filepath.Join(root, p), path.Dir(path.Dir(p)), entry) {
+			built[p] = true
+		} else {
+			t.Errorf("%s compiles, but is neither built by the front door nor named as an exception", p)
+		}
+		return nil
+	})
+	if err != nil || own != len(buildsItself) {
+		t.Errorf("%v; %d of %d exceptions exist", err, own, len(buildsItself))
+	}
+	for _, name := range []string{"sprint", "todo", "stats"} {
+		if !built["yoke/"+name+"/"+name+".bsh"] {
+			t.Errorf("%s is not built by the front door", name)
 		}
 	}
-	if covered < 80 {
-		t.Fatalf("the front door builds only %d helpers", covered)
-	}
+	t.Logf("%d helpers are built by the front door", len(built))
 }

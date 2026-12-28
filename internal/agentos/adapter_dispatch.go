@@ -487,12 +487,15 @@ func runCommandAdapter(folder, entry, invokedAs string, args []string) (code int
 	cacheBin := adapterCachedBinary(cmd.Env, folder, entry)
 	wait := os.Getenv(adapterNoWaitEnv) == ""
 	cmd.Env = stripEnvKey(cmd.Env, adapterNoWaitEnv) // for this call, not for what the helper calls
-	if buildsGo && adapterBuiltHere(scriptPath, folder, entry) {
-		if err := ensureAdapterBuilt(self, cmd.Env, buildDir, cacheBin, wait); errors.Is(err, errAdapterPreparing) {
+	if adapterBuiltHere(scriptPath, folder, entry) {
+		err := ensureAdapterBuilt(self, cmd.Env, buildDir, cacheBin, wait)
+		if refused, ok := errors.AsType[adapterCompileError](err); ok {
+			return reportAdapterBuildFailure(os.Stderr, invokedAs, folder, entry, buildDir, string(refused), 1)
+		} else if errors.Is(err, errAdapterPreparing) {
 			fmt.Fprintf(os.Stderr, "bashy %s: %v\n", invokedAs, err)
 			return adapterNotReady
-		} else if err != nil {
-			return reportAdapterBuildFailure(os.Stderr, invokedAs, folder, entry, buildDir, err.Error(), 1)
+		} else if err != nil { // the wrapper builds, or uses the program it has
+			fmt.Fprintf(os.Stderr, "bashy %s: not built ahead: %v\n", invokedAs, err)
 		}
 	}
 	cmd.Stderr = os.Stderr
