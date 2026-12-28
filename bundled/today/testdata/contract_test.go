@@ -18,6 +18,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -2461,5 +2462,72 @@ func TestWindowsRecoveryUnreadableMarkerIsReplaced(t *testing.T) {
 	}
 	if _, valid, err := readRecoveryMark(old, current); err != nil || !valid {
 		t.Fatalf("repaired: valid=%v err=%v", valid, err)
+	}
+}
+
+// A helper descendant can retain stdout after the helper itself is killed.
+func TestRecoveryHelperWaitDelay(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("real process regression runs on macOS")
+	}
+	switch os.Getenv("TODAY_PIPE_TEST_MODE") {
+	case "child":
+		time.Sleep(30 * time.Second)
+		os.Exit(0)
+	case "parent":
+		child := exec.Command(os.Args[0], "-test.run=^TestRecoveryHelperWaitDelay$")
+		child.Env = append(os.Environ(), "TODAY_PIPE_TEST_MODE=child")
+		child.Stdout = os.Stdout
+		if err := child.Start(); err != nil {
+			os.Exit(2)
+		}
+		if err := os.WriteFile(os.Getenv("TODAY_PIPE_TEST_PID"), []byte(strconv.Itoa(child.Process.Pid)), 0600); err != nil {
+			child.Process.Kill()
+			os.Exit(3)
+		}
+		time.Sleep(30 * time.Second)
+		os.Exit(0)
+	}
+	pidFile := filepath.Join(t.TempDir(), "child.pid")
+	t.Setenv("TODAY_PIPE_TEST_MODE", "parent")
+	t.Setenv("TODAY_PIPE_TEST_PID", pidFile)
+	stopChild := func() {
+		data, err := os.ReadFile(pidFile)
+		if err != nil {
+			return
+		}
+		pid, err := strconv.Atoi(string(data))
+		if err != nil {
+			return
+		}
+		if child, err := os.FindProcess(pid); err == nil {
+			_ = child.Kill()
+		}
+	}
+	t.Cleanup(stopChild)
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer cancel()
+	done := make(chan error, 1)
+	started := time.Now()
+	go func() { _, err := recoveryHelperRun(ctx, exe, "-test.run=^TestRecoveryHelperWaitDelay$"); done <- err }()
+	select {
+	case err := <-done:
+		if _, statErr := os.Stat(pidFile); statErr != nil {
+			t.Fatalf("helper did not start its stdout-holding child: %v", statErr)
+		}
+		if err == nil {
+			t.Fatal("expected timeout error")
+		}
+		if elapsed := time.Since(started); elapsed > 8*time.Second {
+			t.Fatalf("helper waited %v", elapsed)
+		}
+	case <-time.After(8 * time.Second):
+		stopChild()
+		<-done
+		t.Fatal("helper waited for descendant holding stdout")
 	}
 }

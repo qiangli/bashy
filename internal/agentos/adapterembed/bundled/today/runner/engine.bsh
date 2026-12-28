@@ -1845,7 +1845,9 @@ func isDefaultRecoveryHome(userHome, home string, windows bool) bool {
 
 var recoveryHelperTimeout = 5 * time.Minute
 var recoveryHelperRun = func(ctx context.Context, binary string, args ...string) ([]byte, error) {
-	return exec.CommandContext(ctx, binary, args...).Output()
+	cmd := exec.CommandContext(ctx, binary, args...)
+	cmd.WaitDelay = 5 * time.Second
+	return cmd.Output()
 }
 
 func runRecoveryHelper(binary, helper, legacy, base, relative string) error {
