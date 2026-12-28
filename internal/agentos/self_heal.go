@@ -75,7 +75,7 @@ func registeredScriptIndex(execv []string) int {
 // bashy-defaults.bsh before it moved to bundled/.
 func movedDefaultsScript(script string) bool {
 	pin, err := src.CheckoutDestination(strings.TrimSpace(src.Home()), "bashy")
-	return err == nil && strings.EqualFold(filepath.ToSlash(script), filepath.ToSlash(pin)+"/examples/defaults/bashy-defaults.bsh")
+	return err == nil && strings.EqualFold(filepath.ToSlash(script), filepath.ToSlash(pin)+"/examples/defaults/bashy-defaults.bsh") // legacy-bundled-alias
 }
 
 // healRegisteredScript returns rec ready to run. When its script is gone and
