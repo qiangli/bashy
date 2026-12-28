@@ -64,9 +64,6 @@ func gitSubmoduleShell(ctx context.Context, dir, script string, env []string) (s
 // Yoke's engine decides which forms require PATH git. It inherits the process
 // environment for those children. At the limit, still serve native commands.
 func gitExecOrExternal(ctx context.Context, dir string, args []string, external bool) (*outgit.ExecResult, error) {
-	if ctx.Value(gitGuardKey{}) != nil {
-		ctx = outgit.WithHookLimit(ctx)
-	}
 	delegate, guardErr := nextDelegation("git")
 	if guardErr != nil {
 		res, err := outgit.Exec(ctx, dir, args)
@@ -81,8 +78,6 @@ func gitExecOrExternal(ctx context.Context, dir string, args []string, external 
 	defer delegate.enter()()
 	return outgit.ExecOrExternal(outgit.WithHostReads(ctx), dir, args, external)
 }
-
-type gitGuardKey struct{}
 
 func gitCmd() *cobra.Command {
 	var external bool
@@ -118,9 +113,9 @@ Authentication for HTTPS remotes uses --username/--password when
 supplied, otherwise falls back to $GITHUB_TOKEN or $GIT_TOKEN as the
 basic-auth password (with user "oauth2", which GitHub accepts).
 
-Repository hooks run for ordinary git commands. A direct git call under
-@guard or # Writes only: refuses a hook it cannot contain; @effects on a
-function is a declaration and does not by itself refuse hooks.`,
+Repository hooks run for ordinary git commands, including calls under
+@guard and @effects. A direct git call under # Writes only: refuses hooks.
+@guard and @effects make no promises about programs a hook starts.`,
 	}
 	cmd.PersistentFlags().BoolVar(&external, "external", false, "allow falling back to the host git binary for verbs the native engine cannot serve (native remains the default)")
 	cmd.AddCommand(

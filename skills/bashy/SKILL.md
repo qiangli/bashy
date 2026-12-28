@@ -30,7 +30,7 @@ sort orders.csv > report.txt
 ```
 
 - `# Writes only: FILES` (or `nothing`): it changes no other file, nor does a script it starts. Name `.git` if it commits. Programs whose writes bashy cannot tell, such as python and perl, are refused.
-- A direct `git` call under `# Writes only:` or `@guard` refuses a repository hook it cannot contain. `@effects` on a function declares effects and does not by itself refuse hooks.
+- A direct `git` call under `# Writes only:` refuses repository hooks. `@guard` and `@effects` do not refuse hooks and make no promises about programs a hook starts.
 - `# One at a time: NAME`: the whole script waits its turn among all agents of this host that say the same.
 - `@require(COMMAND)` is a check at that place; if it fails, the script ends there (exit 3).
 

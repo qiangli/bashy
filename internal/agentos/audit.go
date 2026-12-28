@@ -16,7 +16,6 @@ import (
 
 	"github.com/qiangli/bash/interp"
 	"github.com/qiangli/bash/pathconv"
-	outgit "github.com/qiangli/yoke/git"
 
 	"github.com/qiangli/yoke/pkg/ask"
 	"github.com/qiangli/yoke/pkg/atlas"
@@ -220,23 +219,6 @@ func auditHandler(w *audit.Writer, actor audit.Actor, host string) func(interp.E
 					} else {
 						reportCapDenial(ctx, args[0], effects, over, cap)
 						noteLimitOver(ctx, effects)
-					}
-				}
-			}
-			if choice == "allow" && ctx.Value(gitGuardKey{}) != nil {
-				var gitArgs []string
-				if normalizeCommandName(baseName(args[0])) == "git" {
-					gitArgs = args[1:]
-				} else if own, ok := ownGit(safeHandlerDir(ctx), args); ok {
-					gitArgs = own
-				}
-				if len(gitArgs) > 0 {
-					if hookErr := outgit.RefuseHooksForArgv(ctx, safeHandlerDir(ctx), gitArgs); hookErr != nil {
-						choice = "deny"
-						noteLimitStop(ctx)
-						if stderr := safeHandlerStderr(ctx); stderr != nil {
-							fmt.Fprintf(stderr, "bashy: git: %v; run this command outside @guard after reviewing the hook\n", hookErr)
-						}
 					}
 				}
 			}
