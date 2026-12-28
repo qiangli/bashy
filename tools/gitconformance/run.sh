@@ -20,6 +20,8 @@ set -euo pipefail
 EXPECTED_SHA256="fd0c0495427dc9ac445fdced8e36bb5eb6f233a14da5db3c6dfd8dcfa7f85761"
 MAX_CPUS=6
 SCRIPT_LIMIT=600 # seconds for one test script
+RUN_LIMIT="${RUN_LIMIT:-3600}" # seconds for the whole run (<= 60 minutes)
+RUN_DEADLINE=$(( $(date +%s) + RUN_LIMIT ))
 SUITE_ARCHIVE="" BASHY_BIN="" REPORT_BIN="" OUT_DIR="" PHASE=safety SCRIPTS="" FOCUS=""
 
 die() { echo "gitconformance: $*" >&2; exit 1; }
@@ -149,9 +151,12 @@ chmod 0755 "$WORK/one"
 
 run_side() { # NAME [ENV=VALUE ...]
   local side="$OUT_DIR/$1"; shift
+  local rem=$(( RUN_DEADLINE - $(date +%s) ))
+  (( rem > 0 )) || die "exceeded ${RUN_LIMIT}s gate budget before $1 side"
   mkdir -p "$side/tap"
-  env SRC="$SRC" SIDE="$side" SCRIPT_LIMIT="$SCRIPT_LIMIT" TEST_OUTPUT_DIRECTORY="$side" "$@" \
-    xargs -P "$JOBS" -n 1 "$WORK/one" <"$OUT_DIR/scripts.txt"
+  timeout -k 30 "$rem" env SRC="$SRC" SIDE="$side" SCRIPT_LIMIT="$SCRIPT_LIMIT" TEST_OUTPUT_DIRECTORY="$side" "$@" \
+    xargs -P "$JOBS" -n 1 "$WORK/one" <"$OUT_DIR/scripts.txt" ||
+    die "$1 side exceeded ${RUN_LIMIT}s gate budget or xargs failed"
   chmod -R u+rwx "$side" && rm -rf "$side"/trash*
 }
 

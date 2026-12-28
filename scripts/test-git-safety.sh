@@ -218,20 +218,29 @@ mkrepo "$TMP/c13"
   [[ "$(cat a)" == "PRECIOUS" && "$(cat keep)" == "UNTRACKED" ]]
 ) && pass_case "GIT_WORK_TREE elsewhere protects current folder" || fail_case "GIT_WORK_TREE elsewhere protects current folder" "current folder mutated"
 
-# 14. clean -fd respects global excludesfile and XDG git/ignore
-mkrepo "$TMP/c14"
+# 14a. clean -fd respects default XDG git/ignore when core.excludesfile is unset
+mkrepo "$TMP/c14a"
 (
-  cd "$TMP/c14"
+  cd "$TMP/c14a"
   mkdir -p "$XDG_CONFIG_HOME/git"
   printf 'xdg.keep\n' >"$XDG_CONFIG_HOME/git/ignore"
+  printf '1\n' >xdg.keep
+  printf '3\n' >junk.drop
+  bgit clean -fd >/dev/null 2>&1
+  [[ -f xdg.keep && ! -e junk.drop ]]
+) && pass_case "clean -fd honors default XDG git/ignore" || fail_case "clean -fd honors default XDG git/ignore" "XDG-ignored file deleted or junk left"
+
+# 14b. clean -fd respects configured core.excludesfile
+mkrepo "$TMP/c14b"
+(
+  cd "$TMP/c14b"
   printf 'global.keep\n' >"$TMP/global.ig"
   bgit config core.excludesfile "$TMP/global.ig"
-  printf '1\n' >xdg.keep
   printf '2\n' >global.keep
   printf '3\n' >junk.drop
   bgit clean -fd >/dev/null 2>&1
-  [[ -f xdg.keep && -f global.keep && ! -e junk.drop ]]
-) && pass_case "clean -fd honors global core.excludesfile and XDG ignore" || fail_case "clean -fd honors global core.excludesfile and XDG ignore" "ignored file deleted or junk left"
+  [[ -f global.keep && ! -e junk.drop ]]
+) && pass_case "clean -fd honors configured core.excludesfile" || fail_case "clean -fd honors configured core.excludesfile" "excludesfile-ignored file deleted or junk left"
 
 # 15. stash pop over conflicting commit never overwrites newer commit or drops stash
 mkrepo "$TMP/c15"
