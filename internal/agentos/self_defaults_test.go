@@ -232,7 +232,8 @@ func TestSelfInstallDefaultsAppliesAgainWhenNotRegistered(t *testing.T) {
 	}
 }
 
-// Registered means the record is there and the script it runs still exists.
+// Set up means the record is there, the script it runs still exists, and the
+// setup left its completion file. A setup by rc.63 has none: it is repaired.
 func TestSelfDefaultsRegistered(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("BASHY_HOME", filepath.Join(dir, "home"))
@@ -248,8 +249,17 @@ func TestSelfDefaultsRegistered(t *testing.T) {
 	if err := registeredCatalog().SaveCommand(rec); err != nil {
 		t.Fatal(err)
 	}
+	if selfDefaultsRegistered() {
+		t.Fatal("the record of an older release counts as a complete setup")
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "home"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "home", "defaults-complete"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	if !selfDefaultsRegistered() {
-		t.Fatal("a registered command was not found")
+		t.Fatal("a complete setup was not found")
 	}
 	if err := os.Remove(script); err != nil {
 		t.Fatal(err)
@@ -337,7 +347,11 @@ func TestSelfDefaultsStepNamesItsTimeLimit(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("the stand-in bashy is a POSIX shell script")
 	}
-	for body, limited := range map[string]bool{"exec sleep 60": true, "exit 1": false} {
+	beat := filepath.Join(t.TempDir(), "beat")
+	// A descendant that keeps writing and ignores a polite stop, as git and go
+	// run below bashy, and holds the output open.
+	writer := "sh -c 'trap \"\" TERM; while :; do echo x >>\"" + beat + "\"; sleep 0.1; done' & wait"
+	for body, limited := range map[string]bool{"exec sleep 60": true, writer: true, "exit 1": false} {
 		home := t.TempDir()
 		t.Setenv("BASHY_HOME", home)
 		seedSrcRepo(t, home, "github.com/qiangli/bashy", map[string]string{selfDefaultsScript: ""})
@@ -363,6 +377,18 @@ func TestSelfDefaultsStepNamesItsTimeLimit(t *testing.T) {
 		if strings.Contains(got, "not applied (stopped after the time limit of 1s)") != limited || !strings.Contains(got, "WARNING defaults: missing.") {
 			t.Errorf("%s: out = %q", body, got)
 		}
+	}
+	size := func() int64 {
+		fi, err := os.Stat(beat)
+		if err != nil {
+			t.Fatalf("the descendant never ran: %v", err)
+		}
+		return fi.Size()
+	}
+	before := size()
+	time.Sleep(time.Second)
+	if after := size(); after != before {
+		t.Errorf("a descendant still writes after the time limit (%d, then %d bytes)", before, after)
 	}
 }
 

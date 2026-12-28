@@ -22,6 +22,7 @@ import (
 	outgit "github.com/qiangli/yoke/git"
 	"github.com/qiangli/yoke/pkg/artifact"
 	"github.com/qiangli/yoke/pkg/binmgr"
+	"github.com/qiangli/yoke/pkg/resources"
 	"github.com/qiangli/yoke/pkg/src"
 )
 
@@ -293,16 +294,38 @@ func selfDefaultsStep(parent context.Context, bashy string, out, errOut io.Write
 	ctx, cancel := context.WithTimeout(parent, limit)
 	defer cancel()
 	selfInstallDefaultsOrWarn(bashy, out, func(name string, arg ...string) error {
-		c := exec.CommandContext(ctx, name, arg...)
+		c := exec.Command(name, arg...)
 		c.Env = selfDefaultsEnv(os.Environ(), bashy)
 		c.Stdout, c.Stderr = out, errOut
-		err := c.Run()
-		if err != nil && errors.Is(ctx.Err(), context.DeadlineExceeded) {
-			// On Windows a child stopped by the time limit ends with
-			// "exit status 1", like any other failure.
+		// A descendant that keeps the output open does not hold up the install.
+		c.WaitDelay = limitKillGrace
+		if err := c.Start(); err != nil {
+			return err
+		}
+		done := make(chan error, 1)
+		go func() { done <- c.Wait() }()
+		select {
+		case err := <-done:
+			if errors.Is(err, exec.ErrWaitDelay) { // it ended well itself
+				return nil
+			}
+			return err
+		case <-ctx.Done():
+		}
+		// The whole tree: a git or go left running would go on writing. Not by a
+		// process group of its own, which Ctrl-C in the terminal would not reach.
+		sample, stop := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+		u, err := resources.ProcessTree(sample, c.Process.Pid)
+		stop()
+		tree := u.PIDs
+		if err != nil || len(tree) == 0 {
+			tree = []int{c.Process.Pid}
+		}
+		killLimitTree(c.Process, false, tree, done)
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 			return fmt.Errorf("stopped after the time limit of %s", limit)
 		}
-		return err
+		return ctx.Err()
 	})
 }
 
@@ -329,17 +352,34 @@ func selfDefaultsRetry(bashy, goos string) string {
 	return "'" + strings.ReplaceAll(bashy, "'", `'\''`) + "' bashy-defaults apply"
 }
 
-// selfDefaultsRegistered reports whether the default commands are set up.
-// bashy-defaults registers itself last, and takes its record back when a part
-// failed, so the record, with its script still there, means a complete setup.
+// selfDefaultsRegistered reports whether the default commands are set up:
+// bashy-defaults is registered, its script is still there, and it left the
+// file that says nothing failed. A setup by a release up to rc.63 has no such
+// file, whether it was complete or not, and is applied once more.
 var selfDefaultsRegistered = func() bool {
 	resetRegisteredIndex()
 	rec, ok := registeredLookup("bashy-defaults")
 	if !ok || len(rec.Exec) < 3 {
 		return false
 	}
-	_, err := os.Stat(rec.Exec[2])
+	if _, err := os.Stat(rec.Exec[2]); err != nil {
+		return false
+	}
+	home, err := selfDefaultsHome()
+	if err != nil {
+		return false
+	}
+	_, err = os.Stat(filepath.Join(home, "defaults-complete"))
 	return err == nil
+}
+
+// selfDefaultsHome is the bashy home the defaults are set up in.
+func selfDefaultsHome() (string, error) {
+	if home := strings.TrimSpace(os.Getenv("BASHY_HOME")); home != "" {
+		return home, nil
+	}
+	h, err := os.UserHomeDir()
+	return filepath.Join(h, ".bashy"), err
 }
 
 // selfApplyDefaults applies the defaults command in script and checks that it
@@ -359,14 +399,10 @@ func selfApplyDefaults(bashy, script string, run func(name string, arg ...string
 // embedded defaults when the source cannot be fetched. It prints the cause of
 // a failure and returns it; selfInstallDefaultsOrWarn says how to repeat.
 func selfInstallDefaults(bashy string, out io.Writer, run func(name string, arg ...string) error) error {
-	home := strings.TrimSpace(os.Getenv("BASHY_HOME"))
-	if home == "" {
-		h, err := os.UserHomeDir()
-		if err != nil {
-			fmt.Fprintf(out, "defaults: skipped (%v)\n", err)
-			return fmt.Errorf("defaults: home unavailable: %w; set BASHY_HOME and run bashy-defaults apply", err)
-		}
-		home = filepath.Join(h, ".bashy")
+	home, err := selfDefaultsHome()
+	if err != nil {
+		fmt.Fprintf(out, "defaults: skipped (%v)\n", err)
+		return fmt.Errorf("defaults: home unavailable: %w; set BASHY_HOME and run bashy-defaults apply", err)
 	}
 	pin, err := src.CheckoutDestination(home, "bashy")
 	if err != nil {

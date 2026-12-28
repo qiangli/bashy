@@ -32,7 +32,7 @@ bashy --bashsharp "$(bashy src path bashy)/bundled/defaults/bashy-defaults.bsh" 
   default command from the pin with `bashy commands add`, and reports the
   default kb pages. What went well is one line with the number of commands;
   `--verbose` lists them, and why others were left out. When a registration or an
-  app setup failed, the last line names it and the setup is not recorded as
+  app setup failed, the last line names it and the setup is not marked as
   complete. It also installs the personal Today and Tasks shaped apps
   when their app registrations are missing. A command you registered yourself under the same name
   (pointing elsewhere) is kept; `--force` replaces it. A registration whose
@@ -356,6 +356,11 @@ cmd_apply() {
         echo "$PROG: upgraded the bashy source pin"
     fi
     [ -d "$src/bundled" ] || [ -d "$src/examples" ] || fail "no defaults at $src; run bashy src fetch bashy && bashy-defaults apply" 1
+    # This file tells the installer that nothing failed; without it the next install
+    # applies again. It is written at the end.
+    complete=$(registry_path "${BASHY_HOME:-$HOME/.bashy}")/defaults-complete
+    rm -f -- "$complete" 2>/dev/null || :
+    [ ! -e "$complete" ] || fail "not complete: cannot remove $complete; remove it, then run: bashy bashy-defaults apply" 1
     # A here-string, not a pipe: on Windows a pipe-fed loop whose body starts a
     # process hangs once the list outgrows the 4 KiB pipe buffer.
     while IFS='|' read -r name rel effects role provides route requires accepts synopsis; do
@@ -436,8 +441,10 @@ cmd_apply() {
                     # it was imported with. Move it to the shipped tree: a
                     # base without contract.bsh and checks/ fails every
                     # bashy shape verify. Shaped revisions are not touched.
-                    "$(bashy_bin)" --bashsharp "$registry" install --base ||
+                    if ! "$(bashy_bin)" --bashsharp "$registry" install --base; then
                         echo "$PROG: $name: cannot refresh its base; run bashy $name install --base" >&2
+                        add_failed "$name (base refresh)"
+                    fi
                 fi ;;
         esac
     done <<< "$DEFAULT_COMMANDS"
@@ -473,11 +480,10 @@ cmd_apply() {
     echo "$PROG: kb defaults: $(kb_pages "$src") page(s) in $src/kb/defaults (read automatically)"
     echo "$PROG: $registered registered, $skipped skipped (missing scripts or registration failures)"
     [ -z "$skipped_names" ] || echo "$PROG: skipped commands: $skipped_names"
-    [ "$failed" -gt 0 ] || return 0
-    # The record of bashy-defaults tells the installer that the setup is complete.
-    # Without it the next install applies again. The command works without a record.
-    if [ "$(registered_path $PROG)" = "$(registry_path "$(default_path bundled/defaults/bashy-defaults.bsh)")" ]; then
-        "$(bashy_bin)" commands rm "$PROG" >/dev/null || echo "$PROG: cannot take back its own record" >&2
+    if [ "$failed" = 0 ]; then
+        { mkdir -p -- "${complete%/*}" && : > "$complete"; } ||
+            echo "$PROG: cannot write $complete; the next install sets the defaults up again" >&2
+        return 0
     fi
     echo "$PROG: not complete, $failed failed: $failed_names. To try again: bashy bashy-defaults apply"
 }

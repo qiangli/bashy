@@ -190,7 +190,8 @@ case "$1 $2" in
     done
     ;;
   "app show") [ -f "$FAKE_REG/shaped-$3" ] || exit 1 ;;
-  "--bashsharp $src/bundled/today/today.bsh") [ -z "${FAKE_TODAY_FAIL:-}" ] && [ "$3" = install ] && : > "$FAKE_REG/shaped-today" ;;
+  "--bashsharp $src/bundled/today/today.bsh") [ -z "${FAKE_BASE_FAIL:-}" ] || [ "$4" != --base ] || exit 1
+    [ -z "${FAKE_TODAY_FAIL:-}" ] && [ "$3" = install ] && : > "$FAKE_REG/shaped-today" ;;
   "--bashsharp $src/bundled/board/tasks/tasks.bsh") [ "$3" = install ] && : > "$FAKE_REG/shaped-tasks" ;;
   "tool show") [ -f "$FAKE_REG/tool-replicate-media" ] || exit 1 ;;
   "tool add") [ -z "${FAKE_TOOL_FAIL:-}" ] || exit 1; : > "$FAKE_REG/tool-replicate-media" ;;
@@ -1220,38 +1221,46 @@ func TestApplyReportsRegisteredCommandsAsOneCount(t *testing.T) {
 	}
 }
 
-// A setup with a failed part says so in its last line, by name, and is not
-// recorded as complete: bashy-defaults, whose record means "all done" to the
-// installer, stays unregistered. The next apply repairs it.
-func TestApplyDoesNotRecordAPartialSetup(t *testing.T) {
+// A setup with a failed part says so in its last line, by name, and does not
+// leave the file that means "all done" to the installer. The next apply does.
+func TestApplyDoesNotMarkAPartialSetupComplete(t *testing.T) {
 	for _, tc := range []struct{ env, want string }{
 		{"FAKE_TODAY_FAIL=1", "not complete, 1 failed: today (app setup)."},
+		{"FAKE_BASE_FAIL=1", "not complete, 1 failed: today (base refresh)."},
 		{"FAKE_ADD_FAIL=media", "not complete, 1 failed: media (registration)."},
 		{"FAKE_TOOL_FAIL=1", "not complete, 1 failed: replicate-media (registration)."},
 	} {
 		f := newFixture(t)
-		f.extraEnv = []string{tc.env}
-		// The second round starts from a record of an earlier complete setup.
-		for _, round := range []string{"first", "again"} {
-			out, code := f.run("apply")
-			lines := strings.Split(strings.TrimSpace(out), "\n")
-			if last := lines[len(lines)-1]; code != 0 || !strings.Contains(last, tc.want) || !strings.Contains(last, "bashy bashy-defaults apply") {
-				t.Errorf("%s, %s: exit %d, last line %q, want %q", tc.env, round, code, last, tc.want)
-			}
-			if got := f.registered("bashy-defaults"); got != "" {
-				t.Errorf("%s, %s: a partial setup is recorded as complete (%s)", tc.env, round, got)
-			}
-			if f.registered("outpost-profile") == "" {
-				t.Errorf("%s, %s: the other commands are not registered", tc.env, round)
-			}
-			f.extraEnv = nil
-			if out, _ := f.run("apply"); strings.Contains(out, "not complete") || f.registered("bashy-defaults") == "" {
-				t.Errorf("%s, %s: the repaired setup is not recorded:\n%s", tc.env, round, out)
-			}
-			os.Remove(filepath.Join(f.reg, "shaped-today"))
-			os.Remove(filepath.Join(f.reg, "tool-replicate-media"))
-			f.extraEnv = []string{tc.env}
+		mark := filepath.Join(f.home, "defaults-complete")
+		marked := func() bool { _, err := os.Stat(mark); return err == nil }
+		if out, code := f.run("apply"); code != 0 || !marked() {
+			t.Fatalf("%s: a complete setup is not marked (exit %d):\n%s", tc.env, code, out)
 		}
+		if tc.env != "FAKE_BASE_FAIL=1" {
+			os.Remove(filepath.Join(f.reg, "shaped-today"))
+		}
+		os.Remove(filepath.Join(f.reg, "tool-replicate-media"))
+		f.extraEnv = []string{tc.env}
+		out, code := f.run("apply")
+		lines := strings.Split(strings.TrimSpace(out), "\n")
+		if last := lines[len(lines)-1]; code != 0 || !strings.Contains(last, tc.want) || !strings.Contains(last, "bashy bashy-defaults apply") {
+			t.Errorf("%s: exit %d, last line %q, want %q", tc.env, code, last, tc.want)
+		}
+		if marked() {
+			t.Errorf("%s: a partial setup is marked as complete", tc.env)
+		}
+		f.extraEnv = nil
+		if out, _ := f.run("apply"); strings.Contains(out, "not complete") || !marked() {
+			t.Errorf("%s: the repaired setup is not marked:\n%s", tc.env, out)
+		}
+	}
+	// A mark that cannot be removed: apply says so and does not end well.
+	f := newFixture(t)
+	if err := os.MkdirAll(filepath.Join(f.home, "defaults-complete", "x"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if out, code := f.run("apply"); code != 1 || !strings.Contains(out, "not complete: cannot remove ") {
+		t.Errorf("a mark that cannot be removed: exit %d\n%s", code, out)
 	}
 }
 
