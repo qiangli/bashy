@@ -72,7 +72,8 @@ func gitTargets(args []string, native func(string) string) (targets []writeTarge
 		switch {
 		case args[0] == "-C" && len(args) > 1:
 			if args[1] == "" {
-				return nil, false
+				args = args[2:]
+				continue
 			}
 			prev, from := native, args[1]
 			native = func(p string) string { return prev(inFolder(from, p)) }
@@ -128,7 +129,22 @@ func gitTargets(args []string, native func(string) string) (targets []writeTarge
 		if _, bare := opts["bare"]; !bare {
 			to = inFolder(to, ".git")
 		}
-		return []writeTarget{{native(to), true}}, true
+		dest := native(to)
+		out := []writeTarget{{dest, true}}
+		if places, err := realPaths(".", dest, true); err == nil {
+			for _, p := range places {
+				if _, err := os.Lstat(p); err == nil {
+					records, ok := gitRecords(p)
+					if !ok {
+						return nil, false
+					}
+					for _, r := range records {
+						out = append(out, writeTarget{r, true})
+					}
+				}
+			}
+		}
+		return out, true
 	}
 	root, records, ok := gitPlaces(native("."))
 	if !ok {

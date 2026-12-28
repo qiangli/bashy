@@ -2,9 +2,13 @@ package agentos
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
+
+	"github.com/bashsharp/bashsharp/front"
 )
 
 func TestWritesOnlyLinkedParentDestination(t *testing.T) {
@@ -177,6 +181,128 @@ func TestNestedWriteTargets(t *testing.T) {
 		leaf := inFolder(root, target.path)
 		if _, outside := target.outside([]writeClaim{{Roots: []string{leaf}}}, root, ""); !outside {
 			t.Errorf("accepted %v without a claim on its missing parents", args)
+		}
+	}
+}
+
+func TestGitInitAndDashCLinkedParent(t *testing.T) {
+	top, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	runCliGit := func(cwd string, args ...string) (string, string, int) {
+		t.Helper()
+		var stdout, stderr strings.Builder
+		cmd := exec.Command(os.Args[0], append([]string{"git"}, args...)...)
+		cmd.Dir = cwd
+		cmd.Stdout, cmd.Stderr = &stdout, &stderr
+		cmd.Env = append(os.Environ(), shippedTestChildEnv+"=1")
+		code := 0
+		if err := cmd.Run(); err != nil {
+			ee, ok := err.(*exec.ExitError)
+			if !ok {
+				t.Fatal(err)
+			}
+			code = ee.ExitCode()
+		}
+		return stdout.String(), stderr.String(), code
+	}
+	for _, p := range []string{"r", "deep/r", "deep/sub"} {
+		if err := os.MkdirAll(filepath.Join(top, p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink("deep/sub", filepath.Join(top, "link")); err != nil {
+		t.Skip(err)
+	}
+	for _, repo := range []string{"r", "deep/r"} {
+		cmd := exec.Command("/usr/bin/git", "init", "-q", filepath.Join(top, repo))
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("seed init %s: %v: %s", repo, err, out)
+		}
+	}
+
+	// 1. bashy git init link/../created must initialize physical deep/created/.git, not lexical top/created/.git.
+	out, errOut, code := runCliGit(top, "init", "link/../created")
+	wantInit := "Initialized empty Git repository in " + filepath.ToSlash(filepath.Join(top, "deep", "created")) + "/.git/"
+	if code != 0 || strings.TrimSpace(out) != wantInit {
+		t.Fatalf("bashy git init link/../created (%d): out=%q want=%q err=%q", code, strings.TrimSpace(out), wantInit, errOut)
+	}
+	if _, err := os.Stat(filepath.Join(top, "deep", "created", ".git", "HEAD")); err != nil {
+		t.Fatalf("missing physical deep/created/.git/HEAD: %v", err)
+	}
+	if _, err := os.Lstat(filepath.Join(top, "created")); !os.IsNotExist(err) {
+		t.Fatalf("lexical top/created unexpectedly created: %v", err)
+	}
+
+	// 2. bashy git -C link/../r and -C link -C ../r must resolve physically to deep/r before awd.
+	wantTop := filepath.Join(top, "deep", "r")
+	var awdCalls [][]string
+	oldAwd := gitAwdRun
+	gitAwdRun = func(args []string) int {
+		awdCalls = append(awdCalls, args)
+		return 0
+	}
+	t.Cleanup(func() { gitAwdRun = oldAwd })
+	t.Chdir(top)
+	for _, argv := range [][]string{
+		{"-C", "link/../r", "rev-parse", "--show-toplevel"},
+		{"-C", "link", "-C", "../r", "rev-parse", "--show-toplevel"},
+	} {
+		awdCalls = nil
+		code, errOut := runGitFrontDoor(t, argv)
+		if code != 0 || len(awdCalls) != 1 || awdCalls[0][0] != wantTop {
+			t.Fatalf("runGitFrontDoor %v: code=%d awdCalls=%v wantFirst=%q err=%q", argv, code, awdCalls, wantTop, errOut)
+		}
+	}
+
+	// 3. bashy git -C "" is a no-op like git -C "".
+	out, errOut, code = runCliGit(filepath.Join(top, "r"), "-C", "", "rev-parse", "--git-dir")
+	if code != 0 || strings.TrimSpace(out) != ".git" {
+		t.Fatalf("runCliGit -C empty: code=%d out=%q err=%q", code, out, errOut)
+	}
+
+	// 4. Static contradiction check and gitTargets must reject linked-parent escape and foreign .git file on init.
+	in := filepath.Join(top, "in")
+	outside := filepath.Join(top, "outside")
+	if err := os.MkdirAll(in, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(outside, "child"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("../outside/child", filepath.Join(in, "away")); err != nil {
+		t.Fatal(err)
+	}
+	claim, err := parseClaim(".", in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cCode, found := contradiction([]writeClaim{claim}, in, "run.sh", []byte("# Writes only: .\ngit init away/../escaped\n"), front.BashPPResolution{})
+	if cCode == 0 || found == "" {
+		t.Fatalf("static contradiction missed linked-parent git init escape: code=%d found=%q", cCode, found)
+	}
+	wtDir := filepath.Join(in, "wt")
+	if err := os.MkdirAll(wtDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	foreignAdmin := filepath.Join(outside, "admin")
+	if err := os.MkdirAll(foreignAdmin, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(wtDir, ".git"), []byte("gitdir: "+foreignAdmin+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	targets, ok := gitTargets([]string{"init", "wt"}, func(p string) string { return inFolder(in, p) })
+	if ok {
+		anyOutside := false
+		for _, target := range targets {
+			if _, out := target.outside([]writeClaim{claim}, in, ""); out {
+				anyOutside = true
+			}
+		}
+		if !anyOutside {
+			t.Fatalf("git init on worktree .git file pointing outside claim was accepted: %v", targets)
 		}
 	}
 }

@@ -333,6 +333,70 @@ mkrepo "$TMP/c21"
   [[ $rc -ne 0 && "$(bgit rev-parse HEAD)" == "$head_main" ]]
 ) && pass_case "fetch into checked-out branch refuses" || fail_case "fetch into checked-out branch refuses" "moved checked-out branch"
 
+# 22. init and -C through symlink/../target resolve physically, never lexically
+if [[ "$(uname -s)" != MINGW* && "$(uname -s)" != MSYS* && "$(uname -s)" != Windows_NT ]]; then
+  (
+    mkdir -p "$TMP/c22/deep/sub" "$TMP/c22/r" "$TMP/c22/deep/r"
+    ln -s "deep/sub" "$TMP/c22/link"
+    cd "$TMP/c22"
+    bgit init -q -b main r
+    bgit init -q -b main deep/r
+    bgit init link/../created >/dev/null 2>&1
+    [[ -f deep/created/.git/HEAD && ! -e created ]]
+    got_top=$(bgit -C link/../r rev-parse --show-toplevel)
+    want_top=$(cd deep/r && pwd -P)
+    [[ "$got_top" == "$want_top" ]]
+  ) && pass_case "init and -C through linked parent resolve physically" || fail_case "init and -C through linked parent resolve physically" "wrote or resolved lexical sibling"
+fi
+
+# 23. refused commit leaves .git/objects and .git/index untouched
+mkrepo "$TMP/c23"
+(
+  cd "$TMP/c23"
+  bgit mv b b_renamed
+  printf 'unstaged edit\n' >a
+  before_objs=$(find .git/objects -type f | LC_ALL=C sort)
+  cp .git/index "$TMP/c23.idx"
+  rc=0; bgit commit -a -m "rename and edit" >/dev/null 2>&1 || rc=$?
+  after_objs=$(find .git/objects -type f | LC_ALL=C sort)
+  [[ $rc -ne 0 && "$before_objs" == "$after_objs" ]] && cmp -s .git/index "$TMP/c23.idx"
+) && pass_case "refused commit leaves .git/objects and .git/index untouched" || fail_case "refused commit leaves .git/objects and .git/index untouched" "mutated objects or index on refusal"
+
+# 24. reset HEAD on unborn branch fails non-zero while bare reset unstages
+(
+  mkdir -p "$TMP/c24"
+  cd "$TMP/c24"
+  bgit init -q -b main .
+  printf 'x\n' >x
+  bgit add x
+  rc=0; bgit reset HEAD >/dev/null 2>&1 || rc=$?
+  [[ $rc -ne 0 ]]
+  bgit reset >/dev/null 2>&1
+  [[ -z "$(bgit ls-files)" ]]
+) && pass_case "reset HEAD fails on unborn branch while bare reset unstages" || fail_case "reset HEAD fails on unborn branch while bare reset unstages" "silent exit 0 on unborn reset HEAD"
+
+# 25. ambiguous checkout <name> <file> without -- fails non-zero
+mkrepo "$TMP/c25"
+(
+  cd "$TMP/c25"
+  bgit branch a
+  rc=0; bgit checkout a b >/dev/null 2>&1 || rc=$?
+  [[ $rc -ne 0 ]]
+) && pass_case "ambiguous checkout without -- refuses" || fail_case "ambiguous checkout without -- refuses" "silently treated ambiguous name as rev"
+
+# 26. push rejects empty remote "" and ambiguous branch+tag refspec before pushing
+mkrepo "$TMP/c26"
+(
+  cd "$TMP/c26"
+  bgit init -q --bare "$TMP/c26-up.git"
+  bgit remote add origin "$TMP/c26-up.git"
+  rc1=0; bgit push "" main >/dev/null 2>&1 || rc1=$?
+  bgit branch dup
+  bgit tag dup
+  rc2=0; bgit push origin dup >/dev/null 2>&1 || rc2=$?
+  [[ $rc1 -ne 0 && $rc2 -ne 0 ]]
+) && pass_case "push rejects empty remote and ambiguous branch/tag refspec" || fail_case "push rejects empty remote and ambiguous branch/tag refspec" "pushed on empty remote or ambiguous ref"
+
 if [[ $FAILS -ne 0 ]]; then
   printf 'test-git-safety: %d/%d cases FAILED\n' "$FAILS" "$CASES" >&2
   exit 1

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 
@@ -394,7 +395,10 @@ func (r *scriptReader) call(n *syntax.CallExpr) {
 }
 
 func (w *writeReader) native(p string) string {
-	return pathconv.ToOS(w.dir, pathconv.JoinAbs(w.dir, p))
+	if runtime.GOOS == "windows" {
+		p = pathconv.ToOS(w.dir, p)
+	}
+	return inFolder(w.dir, p)
 }
 
 // starts returns the shell script that a call runs and the grammar it is in.

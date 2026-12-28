@@ -380,23 +380,11 @@ func gitInitCmd() *cobra.Command {
 					return cmd.Help()
 				}
 			}
-			if len(args) > 1 || len(args) == 1 && strings.HasPrefix(args[0], "-") {
-				res, err := gitExecOrExternal(cmd.Context(), ".", append([]string{"init"}, args...), false)
-				if err != nil {
-					return err
-				}
-				return renderGitResult(cmd, res)
-			}
-			path := "."
-			if len(args) > 0 {
-				path = args[0]
-			}
-			result, err := outgit.Init(outgit.InitOptions{Path: path})
+			res, err := gitExecOrExternal(cmd.Context(), ".", append([]string{"init"}, args...), false)
 			if err != nil {
 				return err
 			}
-			fmt.Fprintln(cmd.OutOrStdout(), result.Message)
-			return nil
+			return renderGitResult(cmd, res)
 		},
 	}
 }
@@ -1128,9 +1116,20 @@ func dispatchGit(args []string) {
 		// applied as real git would; cobra never sees them.
 		dirs, stripped, gerr := splitGitGlobals(rest)
 		if gerr == nil && len(dirs) > 0 {
-			// -C DIR is `awd DIR -- bashy git ...`: one chdir
-			// mechanism for every verb, not a git-private copy.
-			dispatchExit(gitAwdRun(gitAwdArgs(bashySelfPath(), dirs, stripped)))
+			// Resolve each -C hop physically as git does before passing the
+			// unambiguous destination to `awd DIR -- bashy git ...` (shell awd
+			// uses logical cd -L, which would collapse link/.. differently).
+			cur := "."
+			for _, d := range dirs {
+				resolved, rerr := outgit.ResolvePath(cur, d, false)
+				if rerr != nil {
+					fmt.Fprintf(os.Stderr, "fatal: cannot change to '%s': %v\n", d, rerr)
+					dispatchExit(128)
+					return
+				}
+				cur = resolved
+			}
+			dispatchExit(gitAwdRun(gitAwdArgs(bashySelfPath(), []string{cur}, stripped)))
 		}
 		if gerr != nil {
 			code := 128

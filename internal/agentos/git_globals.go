@@ -47,7 +47,9 @@ func splitGitGlobals(args []string) (dirs, rest []string, err error) {
 			if i+1 >= len(args) {
 				return nil, nil, fmt.Errorf("no directory given for '-C'")
 			}
-			dirs = append(dirs, args[i+1])
+			if args[i+1] != "" {
+				dirs = append(dirs, args[i+1])
+			}
 			i += 2
 		case a == "-c":
 			if i+1 >= len(args) {
