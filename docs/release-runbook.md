@@ -313,8 +313,8 @@ upgrades to N the same way, and requires the probe to run again with the
 source checkout (`~/.bashy/src/github.com/qiangli/bashy`) at the installed release. Why: rc.42
 moved 47 adapters while an upgraded host kept the rc.41 checkout, and `bashy
 podman` failed with `go.mod file not found` (story `a06182ca17d9`). bashy now
-moves a checkout it created to the running release at install and on first
-adapter use (`bashy self refresh-src`); one with uncommitted changes is left
+moves a checkout it created to the running release on first adapter use, and at
+an install that has defaults to set up (`bashy self refresh-src`); one with uncommitted changes is left
 alone and the reason is printed (covered by `internal/agentos/src_refresh_test.go`).
 
 ## Example modules (release gate)

@@ -280,28 +280,27 @@ func TestRefreshSrcPinReportsFailedUpgrade(t *testing.T) {
 	}
 }
 
-// An upgrade install asks the freshly installed binary to refresh the
-// checkout, and still leaves the host's defaults alone.
+// A setup that misses something asks the freshly installed binary to refresh
+// the checkout first; a failed refresh is reported.
 func TestSelfInstallDefaultsRefreshesExistingSourcePin(t *testing.T) {
 	setDefaultsRegistered(t, func() bool { return true })
 	home := t.TempDir()
 	t.Setenv("BASHY_HOME", home)
+	t.Setenv("BASHY_COMMANDS_DIR", filepath.Join(home, "commands"))
+	t.Setenv("BASHY_ADAPTER_CACHE", t.TempDir())
 	seedSrcRepo(t, home, "github.com/qiangli/bashy", map[string]string{"README.md": "release"})
+	if err := os.WriteFile(filepath.Join(home, "defaults-incomplete"), []byte("media (registration)\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	var out bytes.Buffer
 	var calls []string
 	selfInstallDefaults("/opt/bin/bashy", &out, func(name string, arg ...string) error {
 		calls = append(calls, name+" "+strings.Join(arg, " "))
-		return nil
+		return errors.New("exit status 1")
 	})
-	if len(calls) != 1 || calls[0] != "/opt/bin/bashy self refresh-src" {
-		t.Fatalf("calls = %q, want one refresh by the installed binary", calls)
+	if len(calls) != 2 || calls[0] != "/opt/bin/bashy self refresh-src" {
+		t.Fatalf("calls = %q, want a refresh by the installed binary, then the repair", calls)
 	}
-	if !strings.Contains(out.String(), "already set up") {
-		t.Fatalf("out = %q", out.String())
-	}
-
-	out.Reset()
-	selfInstallDefaults("/opt/bin/bashy", &out, func(string, ...string) error { return errors.New("exit status 1") })
 	if !strings.Contains(out.String(), "source pin: not refreshed (exit status 1)") || !strings.Contains(out.String(), "bashy self refresh-src") {
 		t.Fatalf("a failed refresh was not reported: %q", out.String())
 	}

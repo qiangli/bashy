@@ -1296,6 +1296,31 @@ func TestApplyOnlyRepairsOnePart(t *testing.T) {
 	if b, _ := os.ReadFile(mark); strings.TrimSpace(string(b)) != "film (registration)" {
 		t.Errorf("the marker says %q", b)
 	}
+	// The app is there, but its setup failed after that: the retry runs the whole
+	// setup again (with the schedule), and a failure stays noted.
+	if err := os.WriteFile(mark, []byte("today (app setup), film (registration)\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"apply", "--only", "today"}, {"apply"}} {
+		os.Remove(f.log)
+		f.extraEnv = []string{"FAKE_TODAY_FAIL=1"}
+		f.run(args...)
+		f.extraEnv = nil
+		if b, _ := os.ReadFile(mark); !strings.Contains(string(b), "today (app setup)") {
+			t.Errorf("%v: a retry that fails cleared the failure: %q", args, b)
+		}
+		if got := f.calls(); !strings.Contains(got, "today.bsh install\n") {
+			t.Errorf("%v: the setup of Today was not repeated:\n%s", args, got)
+		}
+	}
+	if err := os.WriteFile(mark, []byte("film (registration)\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// A command the person pointed at a script of their own stays theirs.
+	mine := f.own("today", "mine.bsh")
+	if out, _ := f.run("apply", "--only", "today"); f.registered("today") != mine || !strings.Contains(out, "kept your own registration") {
+		t.Errorf("--only replaced the person's own registration by %q:\n%s", f.registered("today"), out)
+	}
 	if _, code := f.run("apply", "--only", "film,media"); code != 0 || f.registered("media") == "" {
 		t.Error("media was not registered again")
 	}

@@ -186,8 +186,8 @@ func TestEmbeddedDefaultsFrontDoorOffline(t *testing.T) {
 	}
 }
 
-// An upgrade or reinstall (source pin already present) skips the step: the
-// only command it runs moves the checkout to the installed release.
+// An upgrade or reinstall with nothing missing runs no command at all: it does
+// not wait for the source checkout either (adapters move that on first use).
 func TestSelfInstallDefaultsSkipsWhenAlreadySetUp(t *testing.T) {
 	t.Setenv("BASHY_FLEET_DIR", t.TempDir())
 	setDefaultsRegistered(t, func() bool { return true })
@@ -196,14 +196,12 @@ func TestSelfInstallDefaultsSkipsWhenAlreadySetUp(t *testing.T) {
 	seedSrcRepo(t, home, "github.com/qiangli/bashy", map[string]string{"README.md": "release"})
 	var out bytes.Buffer
 	called := false
-	selfInstallDefaults("/opt/bin/bashy", &out, func(_ string, arg ...string) error {
-		if strings.Join(arg, " ") != "self refresh-src" {
-			called = true
-		}
+	selfInstallDefaults("/opt/bin/bashy", &out, func(string, ...string) error {
+		called = true
 		return nil
 	})
 	if called {
-		t.Fatal("an existing setup was fetched or applied again")
+		t.Fatal("an existing setup was refreshed, fetched or applied again")
 	}
 	if !strings.Contains(out.String(), "already set up") || !strings.Contains(out.String(), "merge --upgrade") {
 		t.Fatalf("out = %q", out.String())
@@ -222,7 +220,7 @@ func TestSelfInstallDefaultsAppliesAgainWhenNotRegistered(t *testing.T) {
 		setDefaultsRegistered(t, func() bool { return registered })
 		var out bytes.Buffer
 		applied := 0
-		selfInstallDefaultsOrWarn("/opt/bin/bashy", &out, func(_ string, arg ...string) error {
+		selfInstallDefaultsOrWarn("/opt/bin/bashy", &out, &out, func(_ string, arg ...string) error {
 			if arg[len(arg)-1] == "apply" {
 				applied++
 				registered = works
@@ -232,7 +230,7 @@ func TestSelfInstallDefaultsAppliesAgainWhenNotRegistered(t *testing.T) {
 		if applied != 1 || strings.Contains(out.String(), "already set up") {
 			t.Errorf("works=%v: applied %d times, out %q", works, applied, out.String())
 		}
-		if strings.Contains(out.String(), "WARNING defaults: missing.") == works {
+		if strings.Contains(out.String(), "WARNING defaults: missing: the default commands and apps. bashy is installed and works") == works {
 			t.Errorf("works=%v: out %q", works, out.String())
 		}
 	}
@@ -278,6 +276,7 @@ func TestSelfInstallRepairsOnlyWhatIsMissing(t *testing.T) {
 		home = t.TempDir()
 		t.Setenv("BASHY_HOME", home)
 		t.Setenv("BASHY_FLEET_DIR", filepath.Join(home, "fleet"))
+		t.Setenv("BASHY_SCHEDULE_STATE", "")
 		files := map[string]string{selfDefaultsScript: "old"}
 		for _, name := range []string{"bashy-defaults", "today", "tasks", "media", "club"} {
 			files[embeddedDefaultCommands()[name]] = "script"
@@ -299,11 +298,14 @@ func TestSelfInstallRepairsOnlyWhatIsMissing(t *testing.T) {
 		writeApp(t, home, "tasks")
 		return home, pin
 	}
+	refreshed := false
 	install := func(repair func()) (string, []string) {
+		refreshed = false
 		var out bytes.Buffer
 		var calls []string
-		selfInstallDefaultsOrWarn("/opt/bin/bashy", &out, func(_ string, arg ...string) error {
+		selfInstallDefaultsOrWarn("/opt/bin/bashy", &out, &out, func(_ string, arg ...string) error {
 			if arg[1] == "refresh-src" {
+				refreshed = true
 				return nil
 			}
 			calls = append(calls, strings.Join(arg, " "))
@@ -325,7 +327,10 @@ func TestSelfInstallRepairsOnlyWhatIsMissing(t *testing.T) {
 	if len(calls) != 1 || !strings.HasPrefix(calls[0], "--bashsharp ") || !strings.HasSuffix(calls[0], "/"+selfDefaultsScript+" apply --embedded --only today") || out != "Today was missing and is set up now.\n" {
 		t.Errorf("repair: calls %q, out %q", calls, out)
 	}
-	if out, calls = install(nil); len(calls) != 0 || !strings.Contains(out, "already set up") {
+	if !refreshed {
+		t.Error("a repair did not move the source checkout first")
+	}
+	if out, calls = install(nil); len(calls) != 0 || refreshed || !strings.Contains(out, "already set up") {
 		t.Errorf("nothing missing: calls %q, out %q", calls, out)
 	}
 
@@ -340,7 +345,7 @@ func TestSelfInstallRepairsOnlyWhatIsMissing(t *testing.T) {
 	}
 	out, calls = install(nil)
 	if len(calls) != 1 || calls[0] != "bashy-defaults apply --only today" ||
-		strings.Count(out, "\n") != 1 || !strings.Contains(out, "WARNING defaults: Today is still not set up; the rest of bashy works. To try again: ") || !strings.HasSuffix(out, "bashy-defaults apply --only today\n") {
+		strings.Count(out, "\n") != 1 || !strings.HasPrefix(out, "WARNING defaults: missing: Today. bashy is installed and works; this is not set up yet. To try again: ") || !strings.HasSuffix(out, "bashy-defaults apply --only today\n") {
 		t.Errorf("a repair that fails: calls %q, out %q", calls, out)
 	}
 
@@ -351,6 +356,42 @@ func TestSelfInstallRepairsOnlyWhatIsMissing(t *testing.T) {
 	}
 	if out, calls = install(nil); len(calls) != 0 {
 		t.Errorf("a removed app: calls %q, out %q", calls, out)
+	}
+
+	// The app is there, its scheduled jobs are not: the schedule step failed.
+	home, _ = setup(t)
+	writeApp(t, home, "today")
+	if err := os.Remove(filepath.Join(home, "schedule.json")); err != nil {
+		t.Fatal(err)
+	}
+	if out, calls = install(func() { writeApp(t, home, "today") }); len(calls) != 1 || !strings.HasSuffix(calls[0], " --only today") || out != "Today was missing and is set up now.\n" {
+		t.Errorf("no scheduled jobs: calls %q, out %q", calls, out)
+	}
+	// An app named today that is the person's own has no such jobs.
+	if err := os.WriteFile(filepath.Join(home, "src", "local", "today", "go.mod"), []byte("module mine\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(home, "schedule.json")); err != nil {
+		t.Fatal(err)
+	}
+	if out, calls = install(nil); len(calls) != 0 {
+		t.Errorf("an app of the person: calls %q, out %q", calls, out)
+	}
+
+	// An earlier setup noted Today as failed; since then the person pointed the
+	// command at a script of their own.
+	home, _ = setup(t)
+	mine := filepath.Join(home, "mine.bsh")
+	for file, text := range map[string]string{mine: "mine", filepath.Join(home, "defaults-incomplete"): "today (app setup)\n"} {
+		if err := os.WriteFile(file, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := registeredCatalog().SaveCommand(fleet.Command{Name: "today", Kind: "command", Exec: []string{"bashy", "--bashsharp", filepath.ToSlash(mine)}}); err != nil {
+		t.Fatal(err)
+	}
+	if out, calls = install(nil); len(calls) != 0 || !strings.Contains(out, "already set up") {
+		t.Errorf("a command of the person: calls %q, out %q", calls, out)
 	}
 
 	// A shipped script that is gone.
@@ -367,12 +408,18 @@ func TestSelfInstallRepairsOnlyWhatIsMissing(t *testing.T) {
 // writeApp registers a shaped app by its file, as `bashy app add` leaves it.
 func writeApp(t *testing.T, home, name string) {
 	t.Helper()
-	dir := filepath.Join(home, "fleet", "apps")
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, name+".yaml"), []byte("name: "+name+"\nkind: app\ntype: shaped\nsource: "+filepath.ToSlash(filepath.Join(home, "src", "local", name))+"\n"), 0o600); err != nil {
-		t.Fatal(err)
+	source := filepath.Join(home, "src", "local", name)
+	for file, text := range map[string]string{
+		filepath.Join(home, "fleet", "apps", name+".yaml"): "name: " + name + "\nkind: app\ntype: shaped\nsource: " + filepath.ToSlash(source) + "\n",
+		filepath.Join(source, "go.mod"):                    "module github.com/qiangli/bashy/examples/" + name + "/app\n",
+		filepath.Join(home, "schedule.json"):               `{"jobs":[{"id":"1","name":"today-push"}]}`,
+	} {
+		if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(file, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 
@@ -380,6 +427,9 @@ func TestSelfInstallHasNoDefaultsFlag(t *testing.T) {
 	cmd := selfInstallCmd()
 	if cmd.Flags().Lookup("no-defaults") == nil {
 		t.Fatal("self install has no --no-defaults flag")
+	}
+	if strings.Contains(strings.ToLower(cmd.Long), "elevated") {
+		t.Error("self install help recommends administrator rights")
 	}
 	if !strings.Contains(cmd.Long, "BASHY_SELF_NO_DEFAULTS=1") {
 		t.Fatal("self install help does not document the opt-out")
@@ -416,7 +466,7 @@ func TestSelfInstallDefaultsFailureIsAWarning(t *testing.T) {
 			t.Setenv("BASHY_ADAPTER_CACHE", filepath.Join(home, "adapter-cache"))
 			setDefaultsRegistered(t, func() bool { return false })
 			var out bytes.Buffer
-			selfInstallDefaultsOrWarn("/opt/my bin/bashy", &out, func(_ string, arg ...string) error {
+			selfInstallDefaultsOrWarn("/opt/my bin/bashy", &out, &out, func(_ string, arg ...string) error {
 				if arg[0] == "src" && fail != "" {
 					seedSrcRepo(t, home, "github.com/qiangli/bashy", map[string]string{selfDefaultsScript: ""})
 					return nil
@@ -424,7 +474,7 @@ func TestSelfInstallDefaultsFailureIsAWarning(t *testing.T) {
 				return errors.New("exit status 1")
 			})
 			got := out.String()
-			if strings.Count(got, "WARNING defaults: missing.") != 1 || !strings.Contains(got, "bashy is installed and works") ||
+			if strings.Count(got, "WARNING defaults: missing: the default commands and apps. bashy is installed and works") != 1 || !strings.Contains(got, "bashy is installed and works") ||
 				!strings.HasSuffix(got, "bashy-defaults apply\n") || strings.Count(got, "bashy-defaults apply") != 1 {
 				t.Fatalf("warning = %q", got)
 			}
@@ -438,7 +488,7 @@ func TestSelfInstallDefaultsFailureIsAWarning(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("BASHY_HOME", home)
 	var out bytes.Buffer
-	selfInstallDefaultsOrWarn("/opt/bin/bashy", &out, func(_ string, arg ...string) error {
+	selfInstallDefaultsOrWarn("/opt/bin/bashy", &out, &out, func(_ string, arg ...string) error {
 		applied = applied || arg[len(arg)-1] == "apply"
 		if arg[0] == "src" {
 			seedSrcRepo(t, home, "github.com/qiangli/bashy", map[string]string{selfDefaultsScript: ""})
@@ -483,7 +533,7 @@ func TestSelfDefaultsStepNamesItsTimeLimit(t *testing.T) {
 		if !strings.HasPrefix(got, "defaults: setting up") || !strings.Contains(strings.SplitN(got, "\n", 2)[0], "this can take several minutes on a slow connection") {
 			t.Errorf("%s: the first line is not the notice: %q", body, got)
 		}
-		if strings.Contains(got, "not applied (stopped after the time limit of 1s)") != limited || !strings.Contains(got, "WARNING defaults: missing.") {
+		if strings.Contains(got, "not applied (stopped after the time limit of 1s)") != limited || !strings.Contains(got, "WARNING defaults: missing: the default commands and apps. bashy is installed and works") {
 			t.Errorf("%s: out = %q", body, got)
 		}
 	}

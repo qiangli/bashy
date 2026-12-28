@@ -22,6 +22,7 @@ import (
 	"golang.org/x/mod/modfile"
 
 	"github.com/qiangli/bashy/internal/agentos/adapterembed"
+	"github.com/qiangli/coreutils/pkg/schedule"
 	outgit "github.com/qiangli/yoke/git"
 	"github.com/qiangli/yoke/pkg/artifact"
 	"github.com/qiangli/yoke/pkg/binmgr"
@@ -144,8 +145,9 @@ the bashy executable path.
 
 The default install leaves outpost unconfigured: outpost installed, dormant until ` + "`bashy login`" + `.
 --service registers the Outpost supervisor to start at boot. On macOS and Linux
-only registration runs through sudo. On Windows, run as the intended service
-account in an elevated PowerShell. Pass --user to explicitly select user scope.
+only registration runs through sudo. On Windows, run it as the account that
+will run Outpost. Where that account may not register a boot service, --user
+starts Outpost at login instead.
 
 On a first install (no source pin yet), the installed bashy sets up the
 default Bash# commands and kb pages from its release source pin (bashy src
@@ -299,7 +301,7 @@ func selfDefaultsStep(parent context.Context, bashy string, out, errOut io.Write
 	fmt.Fprintln(out, "defaults: setting up the default commands and apps; this can take several minutes on a slow connection")
 	ctx, cancel := context.WithTimeout(parent, limit)
 	defer cancel()
-	selfInstallDefaultsOrWarn(bashy, out, func(name string, arg ...string) error {
+	selfInstallDefaultsOrWarn(bashy, out, errOut, func(name string, arg ...string) error {
 		c := exec.Command(name, arg...)
 		c.Env = selfDefaultsEnv(os.Environ(), bashy)
 		c.Stdout, c.Stderr = out, errOut
@@ -340,14 +342,23 @@ const selfDefaultsScript = "bundled/defaults/bashy-defaults.bsh"
 
 // selfInstallDefaultsOrWarn runs the defaults step of an install that is
 // already in place. Its failure is a warning: an installer that stopped here
-// would leave a working bashy off the PATH. "WARNING defaults: missing." is
-// what a program reading the output looks for. The repeat command needs no
-// registration: `bashy bashy-defaults` runs the embedded script without one.
-func selfInstallDefaultsOrWarn(bashy string, out io.Writer, run func(name string, arg ...string) error) {
+// would leave a working bashy off the PATH. The installers read the parts from
+// "WARNING defaults: missing: PARTS. bashy is installed and works" on stderr
+// and end with them. The repeat command needs no registration:
+// `bashy bashy-defaults` runs the embedded script without one.
+func selfInstallDefaultsOrWarn(bashy string, out, errOut io.Writer, run func(name string, arg ...string) error) {
 	if err := selfInstallDefaults(bashy, out, run); err != nil {
-		fmt.Fprintf(out, "WARNING defaults: missing. bashy is installed and works, but its default commands and apps are not all set up yet. To try again: %s\n", selfDefaultsRetry(bashy, runtime.GOOS))
+		left := selfDefaultsLeft{"the default commands and apps", selfDefaultsRetry(bashy, runtime.GOOS)}
+		errors.As(err, &left)
+		fmt.Fprintf(errOut, "WARNING defaults: missing: %s. bashy is installed and works; this is not set up yet. To try again: %s\n", left.parts, left.retry)
 	}
 }
+
+// selfDefaultsLeft names the parts that could not be set up and the command
+// that tries only them again.
+type selfDefaultsLeft struct{ parts, retry string }
+
+func (e selfDefaultsLeft) Error() string { return e.parts + " not set up" }
 
 // selfDefaultsRetry is the command that repeats the defaults step, by full
 // path: this session may not find bashy by name yet.
@@ -398,27 +409,35 @@ func selfDefaultsIncomplete(home string) []string {
 // gone, and an app of Today or Tasks that was never set up. Releases up to
 // rc.63 registered the command although the app failed, and noted nothing. An
 // app the person removed still has its checkout; it and every command that runs
-// the person's own script are left alone. It only looks at files.
+// the person's own script are left alone, also when a setup noted them. Today
+// without its scheduled push is not all there. It only looks at files.
 func selfDefaultsMissing(home, pin string) []string {
 	names := selfDefaultsIncomplete(home)
 	resetRegisteredIndex()
 	apps := fleet.New()
 	for name := range embeddedDefaultCommands() {
 		rec, ok := registeredLookup(name)
-		i := registeredScriptIndex(rec.Exec)
-		if !ok || i < 0 || slices.Contains(names, name) {
+		if !ok {
 			continue
 		}
-		script := filepath.ToSlash(rec.Exec[i])
+		i := registeredScriptIndex(rec.Exec)
+		script := ""
+		if i >= 0 {
+			script = filepath.ToSlash(rec.Exec[i])
+		}
 		if !strings.HasPrefix(strings.ToLower(script), strings.ToLower(filepath.ToSlash(pin))+"/") && !strings.Contains(script, "/embedded-adapters/") {
+			names = slices.DeleteFunc(names, func(n string) bool { return n == name })
+			continue
+		}
+		if slices.Contains(names, name) {
 			continue
 		}
 		missing := !isRegularFile(rec.Exec[i])
 		if name == "today" || name == "tasks" {
-			_, there := apps.App(name)
+			app, there := apps.App(name)
 			_, flat := os.Lstat(filepath.Join(home, "src", name))
 			_, local := os.Lstat(filepath.Join(home, "src", "local", name))
-			missing = missing || !there && flat != nil && local != nil
+			missing = missing || !there && flat != nil && local != nil || there && name == "today" && !selfTodayScheduled(home, app.Source)
 		}
 		if missing {
 			names = append(names, name)
@@ -428,10 +447,26 @@ func selfDefaultsMissing(home, pin string) []string {
 	return names
 }
 
+// selfTodayScheduled reports whether the shipped Today app in source has its
+// scheduled push, in the store `bashy today install` uses for this home. What
+// cannot be read, and an app of the person's own, count as in order.
+func selfTodayScheduled(home, source string) bool {
+	mod, _ := os.ReadFile(filepath.Join(source, "go.mod"))
+	if !strings.HasPrefix(string(mod), "module github.com/qiangli/bashy/examples/today/app\n") {
+		return true
+	}
+	load := schedule.LoadJobs
+	if user, _ := os.UserHomeDir(); os.Getenv("BASHY_SCHEDULE_STATE") == "" && filepath.Clean(home) != filepath.Join(user, ".bashy") {
+		load = schedule.NewStore(filepath.Join(home, "schedule.json")).LoadJobs
+	}
+	jobs, err := load()
+	return err != nil || slices.ContainsFunc(jobs, func(j *schedule.Job) bool { return j != nil && j.Name == "today-push" })
+}
+
 // selfRepairDefaults sets up only the missing parts of an existing setup, from
 // the source checkout when it is at this release, else from the copy in this
-// bashy. Each part gets one plain line.
-func selfRepairDefaults(bashy, home, pin string, missing []string, out io.Writer, run func(name string, arg ...string) error) {
+// bashy. What was repaired gets one plain line; the error names what is left.
+func selfRepairDefaults(bashy, home, pin string, missing []string, out io.Writer, run func(name string, arg ...string) error) error {
 	args, tail := []string{"bashy-defaults", "apply"}, ""
 	lf := func(b []byte) string { return strings.ReplaceAll(string(b), "\r\n", "\n") }
 	shipped, _ := fs.ReadFile(adapterembed.FS, selfDefaultsScript)
@@ -439,7 +474,7 @@ func selfRepairDefaults(bashy, home, pin string, missing []string, out io.Writer
 		embedded, err := materializeEmbeddedDefaults()
 		if err != nil {
 			fmt.Fprintf(out, "defaults: not repaired (%v)\n", err)
-			return
+			return err
 		}
 		args, tail = []string{"--bashsharp", filepath.ToSlash(embedded), "apply", "--embedded"}, " --embedded"
 	}
@@ -447,19 +482,27 @@ func selfRepairDefaults(bashy, home, pin string, missing []string, out io.Writer
 	if runErr != nil {
 		fmt.Fprintf(out, "defaults: not repaired (%v)\n", runErr)
 	}
-	left := selfDefaultsMissing(home, pin)
+	still := selfDefaultsMissing(home, pin)
+	var done, failed, labels []string
 	for _, name := range missing {
 		label := strings.ToUpper(name[:1]) + name[1:]
-		if runErr == nil && !slices.Contains(left, name) {
-			fmt.Fprintf(out, "%s was missing and is set up now.\n", label)
+		if runErr == nil && !slices.Contains(still, name) {
+			done = append(done, label)
 			continue
 		}
-		retry := selfDefaultsRetry(bashy, runtime.GOOS)
-		if tail != "" {
-			retry = selfDefaultsCommand(runtime.GOOS, bashy, "--bashsharp", args[1], "apply")
-		}
-		fmt.Fprintf(out, "WARNING defaults: %s is still not set up; the rest of bashy works. To try again: %s%s --only %s\n", label, retry, tail, name)
+		failed, labels = append(failed, name), append(labels, label)
 	}
+	for _, label := range done {
+		fmt.Fprintf(out, "%s was missing and is set up now.\n", label)
+	}
+	if len(failed) == 0 {
+		return nil
+	}
+	retry := selfDefaultsRetry(bashy, runtime.GOOS)
+	if tail != "" {
+		retry = selfDefaultsCommand(runtime.GOOS, bashy, "--bashsharp", args[1], "apply")
+	}
+	return selfDefaultsLeft{strings.Join(labels, ", "), retry + tail + " --only " + strings.Join(failed, ",")}
 }
 
 // selfDefaultsHome is the bashy home the defaults are set up in.
@@ -478,8 +521,11 @@ func selfApplyDefaults(bashy, script string, run func(name string, arg ...string
 		return err
 	}
 	home, _ := selfDefaultsHome()
-	if !selfDefaultsRegistered() || len(selfDefaultsIncomplete(home)) > 0 {
+	if !selfDefaultsRegistered() {
 		return errors.New("the setup is not complete")
+	}
+	if names := selfDefaultsIncomplete(home); len(names) > 0 {
+		return selfDefaultsLeft{strings.Join(names, ", "), selfDefaultsRetry(bashy, runtime.GOOS)}
 	}
 	return nil
 }
@@ -497,31 +543,37 @@ func selfInstallDefaults(bashy string, out io.Writer, run func(name string, arg 
 	pin, err := src.CheckoutDestination(home, "bashy")
 	if err != nil {
 		fmt.Fprintf(out, "source pin: not refreshed (%v); later: bashy self refresh-src\n", err)
-		return nil
+		if selfDefaultsRegistered() {
+			return nil
+		}
+		return err
 	}
 	script := filepath.Join(pin, filepath.FromSlash(selfDefaultsScript))
 	// Only a first install sets defaults up. When they are already there (an
 	// upgrade, a reinstall), leave the host's setup alone; refreshing is a
 	// deliberate `bashy-defaults merge --upgrade`. Of a setup that failed in
-	// part, only the missing parts are set up. The checkout is
-	// moved to the installed release, so adapters and that merge read this
-	// release's source; a checkout that cannot be moved without losing work is
-	// left alone and the installed bashy says why.
+	// part, only the missing parts are set up. With nothing missing there is
+	// nothing to wait for: the first adapter use moves the checkout to the
+	// installed release. Before a setup it is moved here; a checkout that cannot
+	// be moved without losing work is left alone and the installed bashy says why.
 	merge := "bashy bashy-defaults"
 	_, pinErr := os.Stat(pin)
 	if pinErr == nil {
 		merge = fmt.Sprintf("bashy --bashsharp %q", script)
+	}
+	registered := selfDefaultsRegistered()
+	if registered && len(selfDefaultsMissing(home, pin)) == 0 {
+		fmt.Fprintf(out, "defaults: already set up; skipped. To take this release's defaults: %s merge --upgrade\n", merge)
+		return nil
+	}
+	if pinErr == nil {
 		if err := run(bashy, "self", "refresh-src"); err != nil {
 			fmt.Fprintf(out, "source pin: not refreshed (%v); later: bashy self refresh-src\n", err)
 		}
 	}
-	if selfDefaultsRegistered() {
-		if missing := selfDefaultsMissing(home, pin); len(missing) > 0 {
-			selfRepairDefaults(bashy, home, pin, missing, out, run)
-			return nil
-		}
-		fmt.Fprintf(out, "defaults: already set up; skipped. To take this release's defaults: %s merge --upgrade\n", merge)
-		return nil
+	if registered {
+		// Again: the checkout may have moved, and a script with it.
+		return selfRepairDefaults(bashy, home, pin, selfDefaultsMissing(home, pin), out, run)
 	}
 	if pinErr == nil {
 		// The source is there: apply from it.

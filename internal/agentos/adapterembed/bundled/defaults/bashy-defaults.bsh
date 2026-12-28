@@ -329,6 +329,17 @@ kb_pages() {
     printf '%s\n' "$n"
 }
 
+# Whether a registered path is of our own source: the pin or an embedded copy.
+# Uses $pin of the caller.
+shipped_path() {
+    local path=${1//\\//} root=${pin//\\//}
+    case "${path,,}" in
+        */embedded-adapters/*) return 0 ;;
+        "${root,,}"/*) [ -n "$root" ] ;;
+        *) return 1 ;;
+    esac
+}
+
 wanted() { case ",${only:-$1}," in *",$1,"*) ;; *) return 1 ;; esac; }
 
 # Uses $failed and $failed_names of the caller.
@@ -362,6 +373,9 @@ cmd_apply() {
         "$(bashy_bin)" src upgrade bashy "$commit" >/dev/null || fail "cannot upgrade the bashy source pin to $commit; resolve the error above and run bashy src upgrade bashy $commit" 1
         echo "$PROG: upgraded the bashy source pin"
     fi
+    pin=$(BASHY_DEFAULTS_EMBEDDED_DIR=; src_dir) || pin=
+    incomplete=$(registry_path "${BASHY_HOME:-$HOME/.bashy}")/defaults-incomplete
+    noted=; [ ! -f "$incomplete" ] || noted=$(cat -- "$incomplete")
     [ -d "$src/bundled" ] || [ -d "$src/examples" ] || fail "no defaults at $src; run bashy src fetch bashy && bashy-defaults apply" 1
     # A here-string, not a pipe: on Windows a pipe-fed loop whose body starts a
     # process hangs once the list outgrows the 4 KiB pipe buffer.
@@ -382,7 +396,9 @@ cmd_apply() {
         fi
         current=$(registered_path "$name")
         registry=$(registry_path "$path")
-        if [ -n "$current" ] && [ "$current" != "$registry" ] && [ "$force" != 1 ] && [ -z "$only" ]; then
+        if [ -n "$only" ] && shipped_path "$current"; then
+            : # a repair points it at the source it is set up from
+        elif [ -n "$current" ] && [ "$current" != "$registry" ] && [ "$force" != 1 ]; then
             # A registration is kept only while its script exists. One whose
             # script is gone (a cleared cache, a deleted checkout, a temporary
             # home) is not a choice to preserve: it can only fail.
@@ -438,7 +454,10 @@ cmd_apply() {
         [ "$verbose" != 1 ] || echo "$PROG: $name: registered $source_from"
         case "$name" in
             today|tasks)
-                if ! "$(bashy_bin)" app show "$name" >/dev/null 2>&1; then
+                # A setup of Today that failed can have stopped after the app: the
+                # whole install finishes it (base and schedule).
+                if ! "$(bashy_bin)" app show "$name" >/dev/null 2>&1 ||
+                    { [ "$name" = today ] && case "$only $noted" in *today*) ;; *) false ;; esac; }; then
                     if ! "$(bashy_bin)" --bashsharp "$registry" install; then
                         echo "$PROG: $name: app setup failed; run bashy $name install" >&2
                         add_failed "$name (app setup)"
@@ -490,7 +509,6 @@ cmd_apply() {
     echo "$PROG: $registered registered, $skipped skipped (missing scripts or registration failures)"
     [ -z "$skipped_names" ] || echo "$PROG: skipped commands: $skipped_names"
     # This file tells the next install to apply again.
-    incomplete=$(registry_path "${BASHY_HOME:-$HOME/.bashy}")/defaults-incomplete
     if [ -n "$only" ] && [ -f "$incomplete" ]; then
         # What failed before and was not tried now stays in it.
         while IFS= read -r part; do
