@@ -159,9 +159,15 @@ func TestPromotionPendingExitsThree(t *testing.T) {
 }
 
 func TestPromotionStatusLineUnconfigured(t *testing.T) {
-	promotionFixture(t)
+	bare := promotionFixture(t)
+	// Only org is unconfigured. Bashy otherwise defaults upstream to
+	// the public repository, which status lists for both directions.
+	if code, _, errOut := runPromotion(t, "remote", "set", "upstream", bare); code != 0 {
+		t.Fatalf("set local upstream: %s", errOut)
+	}
 	line := shapePromotionStatusLine(t.Context(), "bashy")
-	if !strings.Contains(line, "promotion: unconfigured (org)") || !strings.Contains(line, "incoming: unconfigured") {
+	if !strings.Contains(line, "promotion: unconfigured (org)") || !strings.Contains(line, "incoming: unconfigured") ||
+		!strings.Contains(line, " / 0 outgoing (upstream)") || !strings.Contains(line, " / 0 incoming (upstream)") {
 		t.Fatalf("line=%q", line)
 	}
 }
