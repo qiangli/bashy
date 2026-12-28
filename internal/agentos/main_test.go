@@ -87,7 +87,7 @@ func TestMain(m *testing.M) {
 	// foreign-re-exec guard and before package test isolation.
 	cli.MaybeRunJobCarrierHelper()
 	if os.Getenv("BASHY_TEST_SHORT_BUILD") == "1" {
-		adapterBuildLimit = time.Second
+		adapterBuildLimit = 4 * time.Second
 	}
 	RunAdapterBuilder()
 	if os.Getenv("BASHY_TEST_SHAPING_CLI") == "1" && len(os.Args) > 1 && (os.Args[1] == "shape" || os.Args[1] == "todo") {
