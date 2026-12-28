@@ -30,6 +30,10 @@ install: FORCE
 test: FORCE
 	@command -v bashy >/dev/null || { echo "requires bashy: https://github.com/qiangli/bashy"; exit 127; }; bashy dag test
 
+# Release gate (docs/release-runbook.md).
+test-examples: FORCE
+	@command -v bashy >/dev/null || { echo "requires bashy: https://github.com/qiangli/bashy"; exit 127; }; bashy dag test-examples
+
 # Hermetic regression for the freshness gate — proves fresh accepted, stale rejected and left unchanged, and missing toolchain fails closed.
 test-meet-spa-fresh-regression: FORCE
 	@command -v bashy >/dev/null || { echo "requires bashy: https://github.com/qiangli/bashy"; exit 127; }; bashy dag test-meet-spa-fresh-regression
@@ -49,6 +53,14 @@ test-isolated-lanes: FORCE
 # Focused test for the release QA lane (xfail-card rule + known-failing/skipped summary counts).
 test-release-qa-lane: FORCE
 	@command -v bashy >/dev/null || { echo "requires bashy: https://github.com/qiangli/bashy"; exit 127; }; bashy dag test-release-qa-lane
+
+# Hermetic release gate for `bashy git` commands that can delete or misplace work (Sprint 980, Story 5513fabd9e25 and yoke addfc0d25f93).
+test-git-safety: FORCE
+	@command -v bashy >/dev/null || { echo "requires bashy: https://github.com/qiangli/bashy"; exit 127; }; bashy dag test-git-safety
+
+# Run Git 2.56.1's unmodified conformance scripts against `bashy git` on the isolated Linux test lane (Sprint 980, Stories 119e62b48fac and 5513fabd9e25).
+test-git-conformance: FORCE
+	@command -v bashy >/dev/null || { echo "requires bashy: https://github.com/qiangli/bashy"; exit 127; }; bashy dag test-git-conformance
 
 # Type-check every combination of the two host build layers.
 test-build-tag-matrix: FORCE
@@ -81,6 +93,10 @@ test-shaping-promotion: FORCE
 # Exercise the owner and member site MCP paths inside the locked Ubuntu base.
 test-group-shaping-e2e: FORCE
 	@command -v bashy >/dev/null || { echo "requires bashy: https://github.com/qiangli/bashy"; exit 127; }; bashy dag test-group-shaping-e2e
+
+# Exercise the generated faces, view shaping, hub push and MCP on a built Bashy binary.
+test-faces-e2e: FORCE
+	@command -v bashy >/dev/null || { echo "requires bashy: https://github.com/qiangli/bashy"; exit 127; }; bashy dag test-faces-e2e
 
 # Exercise the field loop (incident heal, owner feed, scheduled feed with the off switch) with fakes inside a throwaway HOME.
 test-field-loop-e2e: FORCE
@@ -126,6 +142,10 @@ contained-gate: FORCE
 contained-gate-image: FORCE
 	@command -v bashy >/dev/null || { echo "requires bashy: https://github.com/qiangli/bashy"; exit 127; }; bashy dag contained-gate-image
 
+# Install or verify the Windows gate host's five-minute WSL poller.
+merge-gate-setup: FORCE
+	@command -v bashy >/dev/null || { echo "requires bashy: https://github.com/qiangli/bashy"; exit 127; }; bashy dag merge-gate-setup
+
 # The merge-gate poller (`tools/mergegate`): every five minutes it fetches origin main through bashy's native git and runs `bashy dag contained-gate` on each new…
 merge-gate: FORCE
 	@command -v bashy >/dev/null || { echo "requires bashy: https://github.com/qiangli/bashy"; exit 127; }; bashy dag merge-gate
@@ -150,7 +170,7 @@ roll-payload: FORCE
 roll-rootfs: FORCE
 	@command -v bashy >/dev/null || { echo "requires bashy: https://github.com/qiangli/bashy"; exit 127; }; bashy dag roll-rootfs
 
-# The build image's toolchains: Go and Zig, pinned in `image.lock`, downloaded once and verified here, so the image build itself fetches nothing.
+# Stage Go source pinned by `image.lock` and verify its checksum.
 roll-toolchains: FORCE
 	@command -v bashy >/dev/null || { echo "requires bashy: https://github.com/qiangli/bashy"; exit 127; }; bashy dag roll-toolchains
 
@@ -158,7 +178,7 @@ roll-toolchains: FORCE
 roll-images: FORCE
 	@command -v bashy >/dev/null || { echo "requires bashy: https://github.com/qiangli/bashy"; exit 127; }; bashy dag roll-images
 
-# Smoke the new build image by digest: it runs bashy as its shell and has the toolchain (Go, a C compiler) and the image identity.
+# Smoke the new build image by digest: it runs bashy as its shell and has the source-built Go toolchain and the image identity.
 roll-smoke: FORCE
 	@command -v bashy >/dev/null || { echo "requires bashy: https://github.com/qiangli/bashy"; exit 127; }; bashy dag roll-smoke
 
@@ -190,7 +210,7 @@ receipt-license: FORCE
 receipt-govulncheck: FORCE
 	@command -v bashy >/dev/null || { echo "requires bashy: https://github.com/qiangli/bashy"; exit 127; }; bashy dag receipt-govulncheck
 
-# The local security receipt (`LOCAL_RELEASE_GATE_OUT`, default `bin/local-release-gate`, `evidence.json`): the Go release tool collects the license and vulnerab…
+# With a distribution manifest the receipt also writes `independence.json`.
 receipt: FORCE
 	@command -v bashy >/dev/null || { echo "requires bashy: https://github.com/qiangli/bashy"; exit 127; }; bashy dag receipt
 
@@ -257,6 +277,10 @@ test-bash-container-bashpp: FORCE
 # Release gate, sealed 86/86 in both modes (off then on).
 test-bash-gate: FORCE
 	@command -v bashy >/dev/null || { echo "requires bashy: https://github.com/qiangli/bashy"; exit 127; }; bashy dag test-bash-gate
+
+# Print the procedure for the licensed POSIX run of the pure-Go product (Profile D: this shell plus the pure-Go utilities, with no GNU or host utility supplying…
+test-posix-profile-d: FORCE
+	@command -v bashy >/dev/null || { echo "requires bashy: https://github.com/qiangli/bashy"; exit 127; }; bashy dag test-posix-profile-d
 
 # Run the licensed POSIX Profile B **shell-only** release gate, explicitly and only from a clean, pushed Bashy checkout at the supervisor-approved commit.
 test-posix-shell: FORCE
@@ -329,6 +353,10 @@ build-sh: FORCE
 # Build ONLY `bin/bashy` — the AgentOS shell from cmd/bashy.
 build-bashy: FORCE
 	@command -v bashy >/dev/null || { echo "requires bashy: https://github.com/qiangli/bashy"; exit 127; }; bashy dag build-bashy
+
+# Opt-in Linux amd64 self-build for a dedicated unprivileged gate account.
+native-build: FORCE
+	@command -v bashy >/dev/null || { echo "requires bashy: https://github.com/qiangli/bashy"; exit 127; }; bashy dag native-build
 
 # Build the lean, static linux Bashy profile used by Cloudbox and by the offline image (`bashy self image`).
 build-bashy-scratch: FORCE
@@ -529,6 +557,10 @@ test-groups-check: FORCE
 # Run named test groups as parallel local lanes, e.g.
 test-group: FORCE
 	@command -v bashy >/dev/null || { echo "requires bashy: https://github.com/qiangli/bashy"; exit 127; }; bashy dag test-group
+
+# Run ./internal/agentos as parallel test-name shards built from a single test binary, with per-shard isolated temp/HOME and exact test-list coverage check.
+test-agentos-shards: FORCE
+	@command -v bashy >/dev/null || { echo "requires bashy: https://github.com/qiangli/bashy"; exit 127; }; bashy dag test-agentos-shards
 
 .DEFAULT: ; @command -v bashy >/dev/null || { echo "requires bashy: https://github.com/qiangli/bashy"; exit 127; }; bashy dag $@
 

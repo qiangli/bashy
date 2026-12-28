@@ -115,7 +115,7 @@ $go_cmd run ./tools/installbashy \
 
 ### test
 Run all test prerequisites matching the Makefile test contract, then all Go tests.
-Requires: test-meet-spa-fresh-regression, test-meet-spa-fresh, test-build-fail-closed, test-isolated-lanes, test-release-qa-lane, test-build-tag-matrix, test-bash-container-mode, verify-bashy-scratch, test-startup-linux
+Requires: test-meet-spa-fresh-regression, test-meet-spa-fresh, test-build-fail-closed, test-isolated-lanes, test-release-qa-lane, test-git-safety, test-build-tag-matrix, test-bash-container-mode, verify-bashy-scratch, test-startup-linux
 Effects: cred, exec, net, read, write
 
 ```bash
@@ -266,6 +266,54 @@ Effects: exec, read, write
 ```bash
 set -e
 scripts/test-release-qa-lane.sh
+```
+
+### test-git-safety
+Hermetic release gate for `bashy git` commands that can delete or misplace work
+(Sprint 980, Story 5513fabd9e25 and yoke addfc0d25f93).
+Requires: build
+Effects: exec, read, write
+
+```bash
+set -e
+BASHY_EXE="${BASHY:-bashy}"
+go_cmd="${GO:-$BASHY_EXE go}"
+ext=""
+[ "$($go_cmd env GOOS)" = windows ] && ext=.exe
+scripts/test-git-safety.sh "bin/bashy${ext}"
+```
+
+### test-git-conformance
+Run Git 2.56.1's unmodified conformance scripts against `bashy git` on the
+isolated Linux test lane (Sprint 980, Stories 119e62b48fac and 5513fabd9e25).
+Set `GIT_CONFORMANCE_ARCHIVE` to the verified `git-2.56.1.tar.gz` archive and
+`GIT_CONFORMANCE_OUT` to an empty output directory; `GIT_CONFORMANCE_PHASE`
+defaults to `safety` and fails closed if any test records `SILENT` or
+`REFUSED-CHANGED`.
+Requires: build
+Effects: exec, read, write
+
+```bash
+set -euo pipefail
+: "${GIT_CONFORMANCE_ARCHIVE:?set GIT_CONFORMANCE_ARCHIVE to git-2.56.1.tar.gz}"
+: "${GIT_CONFORMANCE_OUT:?set GIT_CONFORMANCE_OUT to a new output directory}"
+phase="${GIT_CONFORMANCE_PHASE:-safety}"
+BASHY_EXE="${BASHY:-bashy}"
+go_cmd="${GO:-$BASHY_EXE go}"
+report_bin="$(mktemp "${TMPDIR:-/tmp}/gitconformance.XXXXXXXX")"
+trap 'rm -f "$report_bin"' EXIT
+$go_cmd build -o "$report_bin" ./tools/gitconformance
+tools/gitconformance/run.sh \
+  --suite-archive "$GIT_CONFORMANCE_ARCHIVE" \
+  --bashy-bin "$PWD/bin/bashy" \
+  --report-bin "$report_bin" \
+  --out "$GIT_CONFORMANCE_OUT" \
+  --phase "$phase"
+awk '($1 == "SILENT" || $1 == "REFUSED-CHANGED") && $2 != "0" { bad=1 } END { exit bad+0 }' \
+  "$GIT_CONFORMANCE_OUT/summary.txt" || {
+  echo "test-git-conformance: silent wrong results or dirty refusals detected in $GIT_CONFORMANCE_OUT/results.txt" >&2
+  exit 1
+}
 ```
 
 ### test-build-tag-matrix
