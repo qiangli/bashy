@@ -339,7 +339,9 @@ func writesOnlyHandler() func(interp.ExecHandlerFunc) interp.ExecHandlerFunc {
 			var ok bool
 			switch {
 			case isGit:
-				if targets, ok = gitTargets(git, native); !ok || !gitPlain(ctx) {
+				targets, ok = gitTargets(git, native)
+				configRead := ok && len(targets) == 0 && gitWriteVerb(git) == "config"
+				if !ok || !gitPlain(ctx, configRead) {
 					return refuse("bashy cannot tell what this git call writes; use a plainer form of git")
 				}
 				args = append([]string{"git"}, git...)

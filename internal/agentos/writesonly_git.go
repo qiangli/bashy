@@ -42,9 +42,13 @@ func ownGit(dir string, args []string) ([]string, bool) {
 }
 
 // gitPlain reports whether no setting of the environment leads git elsewhere.
-func gitPlain(ctx context.Context) bool {
+func gitPlain(ctx context.Context, configRead bool) bool {
 	env := interp.HandlerCtx(ctx).Env
-	for _, name := range []string{outgit.HostFallbackEnv, "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY",
+	// A host hook can export its index to children. Config queries do not use it.
+	if v := env.Get("GIT_INDEX_FILE"); !configRead && v.IsSet() && v.String() != "" {
+		return false
+	}
+	for _, name := range []string{outgit.HostFallbackEnv, "GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY",
 		"GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE"} {
 		if v := env.Get(name); v.IsSet() && v.String() != "" {
 			return false
