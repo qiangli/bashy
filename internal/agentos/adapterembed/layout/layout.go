@@ -236,6 +236,7 @@ func Companions(scriptPath string, data []byte) []Companion {
 	case "bundled/today/today.bsh", "examples/today/today.bsh":
 		files = append(files,
 			Companion{Embedded: "runner/engine.bsh", Runtime: "runner/engine.bsh"},
+			Companion{Embedded: "runner/recover.bsh", Runtime: "runner/recover.bsh"},
 			Companion{Embedded: "runner/go.mod.embed", Runtime: "runner/go.mod"})
 		for _, name := range []string{"contract.bsh", "checks/go.bsh", "shaped.json", "site.json", "app.mod", "card.html", "page.html", "cmd/server/index.html", "cmd/server/view.json"} {
 			files = append(files, Companion{Embedded: name, Runtime: name})

@@ -56,7 +56,7 @@ func verifyHandle(f *os.File, owner bool) error {
 		}
 		chars = append(chars, ch)
 	}
-	if !strings.EqualFold(syscall.UTF16ToString(chars), current.Uid) {
+	if ownerSID := syscall.UTF16ToString(chars); !strings.EqualFold(ownerSID, current.Uid) && !strings.EqualFold(ownerSID, "S-1-5-32-544") {
 		return ErrOtherOwner
 	}
 	return nil

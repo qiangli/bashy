@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/qiangli/bashy/examples/today/runner/recovery"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -1634,6 +1635,9 @@ func TestWindowsRecoveryConflictsAppearInToday(t *testing.T) {
 	if err := os.Chtimes(newFile, at, at); err != nil {
 		t.Fatal(err)
 	}
+	originalRecovery := recoveryCall
+	t.Cleanup(func() { recoveryCall = originalRecovery })
+	recoveryCall = func(_, _ string) ([]string, error) { return recoverLegacyToday(old, current) }
 	t.Setenv("USERPROFILE", profile)
 	t.Setenv("HOME", profile)
 	t.Setenv("BASHY_HOME", "")
@@ -1801,26 +1805,26 @@ func TestRecoveryDamagedRecordStillCopiesAndRetries(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(current, recoveryMarker), []byte("broken"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"first", "second"} {
-		if err := os.WriteFile(filepath.Join(old, name), []byte(name), 0600); err != nil {
-			t.Fatal(err)
-		}
-		ownRecoveryFixture(t, old)
-		if _, err := recoverLegacyToday(old, current); err == nil {
-			t.Fatal("damaged record should be reported")
-		}
-		data, err := os.ReadFile(filepath.Join(current, name))
-		if err != nil || string(data) != name {
-			t.Fatalf("copy %s = %q, %v", name, data, err)
-		}
+	if err := os.WriteFile(filepath.Join(old, "first"), []byte("first"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	ownRecoveryFixture(t, old)
+	if notices, err := recoverLegacyToday(old, current); err != nil || len(notices) != 0 {
+		t.Fatalf("first: %v %v", notices, err)
 	}
 	data, err := os.ReadFile(filepath.Join(current, recoveryMarker))
-	if err != nil || string(data) != "broken" {
-		t.Fatalf("record changed: %q, %v", data, err)
+	if err != nil || !json.Valid(data) {
+		t.Fatalf("record %q: %v", data, err)
+	}
+	if notices, err := recoverLegacyToday(old, current); err != nil || len(notices) != 0 {
+		t.Fatalf("second: %v %v", notices, err)
+	}
+	if data, err := os.ReadFile(filepath.Join(current, "first")); err != nil || string(data) != "first" {
+		t.Fatalf("copy %q: %v", data, err)
 	}
 }
 
-func TestWindowsRecoveryLeavesOtherOwnerFile(t *testing.T) {
+func TestWindowsRecoveryAcceptsAdministratorsOwner(t *testing.T) {
 	if runtime.GOOS != "windows" {
 		t.Skip("Windows owners")
 	}
@@ -1834,24 +1838,18 @@ func TestWindowsRecoveryLeavesOtherOwnerFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	ownRecoveryFixture(t, old)
-	out, err := exec.Command("icacls.exe", file, "/setowner", "*S-1-5-32-544").CombinedOutput()
+	out, err := exec.Command("icacls.exe", old, "/setowner", "*S-1-5-32-544", "/T", "/C").CombinedOutput()
 	if err != nil {
 		t.Fatalf("set fixture owner: %v: %s", err, out)
 	}
 	notices, err := recoverLegacyToday(old, current)
-	if err != nil || len(notices) != 1 {
+	if err != nil || len(notices) != 0 {
 		t.Fatalf("notices=%v err=%v", notices, err)
 	}
-	if !strings.Contains(notices[0], "another user") {
-		t.Fatalf("owner notice = %v", notices)
+	if data, err := os.ReadFile(filepath.Join(current, "item")); err != nil || string(data) != "fixture" {
+		t.Fatalf("copied=%q err=%v", data, err)
 	}
-	if _, err := os.Stat(filepath.Join(current, "item")); !os.IsNotExist(err) {
-		t.Fatalf("other-owned file copied: %v", err)
-	}
-	data, err := os.ReadFile(file)
-	if err != nil || string(data) != "fixture" {
-		t.Fatalf("source changed: %q, %v", data, err)
-	}
+
 }
 
 func TestRecoveryInvalidRecordsDoNotPreventCopy(t *testing.T) {
@@ -1871,8 +1869,8 @@ func TestRecoveryInvalidRecordsDoNotPreventCopy(t *testing.T) {
 				t.Fatal(err)
 			}
 			ownRecoveryFixture(t, old)
-			if _, err := recoverLegacyToday(old, current); err == nil {
-				t.Fatal("invalid record was not reported")
+			if _, err := recoverLegacyToday(old, current); err != nil {
+				t.Fatal(err)
 			}
 			data, err := os.ReadFile(filepath.Join(current, "item"))
 			if err != nil || string(data) != "fixture" {
@@ -2001,23 +1999,41 @@ func TestWindowsRecoveryLeavesOtherOwnerRoot(t *testing.T) {
 	if runtime.GOOS != "windows" {
 		t.Skip("Windows owners")
 	}
-	base := t.TempDir()
-	old, current := filepath.Join(base, "old"), filepath.Join(base, "current")
-	if err := os.Mkdir(old, 0700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(old, "item"), []byte("fixture"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	out, err := exec.Command("icacls.exe", old, "/setowner", "*S-1-5-32-544").CombinedOutput()
-	if err != nil {
-		t.Fatalf("set fixture owner: %v: %s", err, out)
-	}
+	current := filepath.Join(t.TempDir(), "current")
+	old := filepath.Join(os.Getenv("SystemRoot"), "System32")
 	if _, err := recoverLegacyToday(old, current); err == nil || !strings.Contains(err.Error(), "another user") {
 		t.Fatalf("owner error=%v", err)
 	}
 	if _, err := os.Stat(current); !os.IsNotExist(err) {
 		t.Fatalf("destination created: %v", err)
+	}
+}
+
+func TestWindowsRecoveryLeavesOtherOwnerFile(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("Windows owners")
+	}
+	old := filepath.Join(os.Getenv("SystemRoot"), "System32")
+	current := t.TempDir()
+	source, err := recovery.OpenRoot(old, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer source.Close()
+	dest, err := recovery.OpenRoot(current, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dest.Close()
+	if err := os.WriteFile(filepath.Join(current, "cmd.exe"), []byte("existing"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	notices, err := recoveryNotices(source, dest, old, current, []recoveryPair{{Old: "cmd.exe", Current: "cmd.exe"}})
+	if err != nil || len(notices) != 1 || !strings.Contains(notices[0], "another user") {
+		t.Fatalf("notices=%v error=%v", notices, err)
+	}
+	if data, err := os.ReadFile(filepath.Join(current, "cmd.exe")); err != nil || string(data) != "existing" {
+		t.Fatalf("destination changed: %q %v", data, err)
 	}
 }
 

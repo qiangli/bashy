@@ -2,15 +2,34 @@ package today
 
 import (
 	"bytes"
+	"go/parser"
+	"go/token"
 	"html/template"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"testing"
 )
 
 func copyRecoveryTestModule(t *testing.T, dir string) {
 	t.Helper()
+	script, err := os.ReadFile(filepath.Join("runner", "recover.bsh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, code, ok := bytes.Cut(script, []byte("~~~go\n"))
+	if !ok {
+		t.Fatal("missing helper fence")
+	}
+	code, _, ok = bytes.Cut(code, []byte("\nfunc main()"))
+	if !ok {
+		t.Fatal("missing helper main")
+	}
+	if err := os.WriteFile(filepath.Join(dir, "recovery_helper.go"), code, 0600); err != nil {
+		t.Fatal(err)
+	}
 	for _, name := range []string{"go.mod", "recovery/recovery.go", "recovery/verify_other.go", "recovery/verify_windows.go"} {
 		data, err := os.ReadFile(filepath.Join("runner", filepath.FromSlash(name)))
 		if err != nil {
@@ -53,7 +72,7 @@ func TestTodaySkill(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	cmd := exec.Command("go", "test", "main.go", "contract_test.go")
+	cmd := exec.Command("go", "test", "main.go", "recovery_helper.go", "contract_test.go")
 	cmd.Dir = dir
 	templates, err := filepath.Abs(".")
 	if err != nil {
@@ -122,7 +141,7 @@ func TestRecordCarriesNoChat(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	cmd := exec.Command("go", "test", "-v", "-run", "TestRecordCarriesNoChat", "main.go", "contract_test.go", "no_chat_test.go")
+	cmd := exec.Command("go", "test", "-v", "-run", "TestRecordCarriesNoChat", "main.go", "recovery_helper.go", "contract_test.go", "no_chat_test.go")
 	cmd.Dir = dir
 	templates, err := filepath.Abs(".")
 	if err != nil {
@@ -131,5 +150,42 @@ func TestRecordCarriesNoChat(t *testing.T) {
 	cmd.Env = append(os.Environ(), "HOME="+t.TempDir(), "GOWORK=off", "BASHY_TODAY_TEMPLATE_DIR="+templates)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("%v\n%s", err, out)
+	}
+}
+
+// TestTodayEngineImportsStandardLibrary keeps the engine eligible for the Go program cache.
+func TestTodayEngineImportsStandardLibrary(t *testing.T) {
+	script, err := os.ReadFile("runner/engine.bsh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, code, ok := bytes.Cut(script, []byte("~~~go\n"))
+	if !ok {
+		t.Fatal("missing Go fence")
+	}
+	code, _, ok = bytes.Cut(code, []byte("\n~~~"))
+	if !ok {
+		t.Fatal("unterminated Go fence")
+	}
+	parsed, err := parser.ParseFile(token.NewFileSet(), "engine.go", code, parser.ImportsOnly)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := exec.Command("go", "list", "std").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	std := map[string]bool{}
+	for _, v := range strings.Fields(string(out)) {
+		std[v] = true
+	}
+	for _, v := range parsed.Imports {
+		p, err := strconv.Unquote(v.Path.Value)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !std[p] {
+			t.Errorf("engine imports nonstandard package %s", p)
+		}
 	}
 }
