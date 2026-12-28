@@ -2001,11 +2001,14 @@ func TestWindowsRecoveryLeavesOtherOwnerRoot(t *testing.T) {
 	}
 	current := filepath.Join(t.TempDir(), "current")
 	old := filepath.Join(os.Getenv("SystemRoot"), "System32")
-	if _, err := recoverLegacyToday(old, current); err == nil || !strings.Contains(err.Error(), "another user") {
-		t.Fatalf("owner error=%v", err)
+	if _, err := recoverLegacyTodayAt(old, filepath.Dir(current), filepath.Base(current)); err != nil {
+		t.Fatal(err)
 	}
-	if _, err := os.Stat(current); !os.IsNotExist(err) {
-		t.Fatalf("destination created: %v", err)
+	for i := 0; i < 2; i++ {
+		notices, valid, err := readRecoveryMark(old, current)
+		if err != nil || !valid || len(notices) != 1 || !strings.Contains(notices[0], "another user") {
+			t.Fatalf("refusal: %v %v %v", notices, valid, err)
+		}
 	}
 }
 
@@ -2020,20 +2023,48 @@ func TestWindowsRecoveryLeavesOtherOwnerFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer source.Close()
-	dest, err := recovery.OpenRoot(current, false)
-	if err != nil {
-		t.Fatal(err)
+	f, err := recovery.Open(source, "cmd.exe", false, true)
+	if f != nil {
+		f.Close()
 	}
-	defer dest.Close()
+	if !errors.Is(err, recovery.ErrOtherOwner) {
+		t.Fatalf("owner: %v", err)
+	}
 	if err := os.WriteFile(filepath.Join(current, "cmd.exe"), []byte("existing"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	notices, err := recoveryNotices(source, dest, old, current, []recoveryPair{{Old: "cmd.exe", Current: "cmd.exe"}})
-	if err != nil || len(notices) != 1 || !strings.Contains(notices[0], "another user") {
-		t.Fatalf("notices=%v error=%v", notices, err)
+	data, _ := json.Marshal([]recoveryRecord{{Old: "cmd.exe", Current: "cmd.exe", Skipped: true, Reason: "owner"}})
+	if err := os.WriteFile(filepath.Join(current, recoveryRecordName), data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	notices, valid, err := readRecoveryMark(old, current)
+	if err != nil || !valid || len(notices) != 1 || !strings.Contains(notices[0], "another user") {
+		t.Fatalf("notices=%v valid=%v error=%v", notices, valid, err)
 	}
 	if data, err := os.ReadFile(filepath.Join(current, "cmd.exe")); err != nil || string(data) != "existing" {
 		t.Fatalf("destination changed: %q %v", data, err)
+	}
+}
+
+func TestRecoveryRefusedLinkRecordsDone(t *testing.T) {
+	base := t.TempDir()
+	target := filepath.Join(base, "target")
+	old := filepath.Join(base, "old")
+	current := filepath.Join(base, "current")
+	if err := os.Mkdir(target, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, old); err != nil {
+		t.Skipf("symlink unavailable: %v", err)
+	}
+	if _, err := recoverLegacyTodayAt(old, base, "current"); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 2; i++ {
+		notices, valid, err := readRecoveryMark(old, current)
+		if err != nil || !valid || len(notices) != 1 {
+			t.Fatalf("refusal: %v %v %v", notices, valid, err)
+		}
 	}
 }
 
@@ -2087,5 +2118,104 @@ func TestRecoveryNoticeClearsWhenOneCopyIsRemoved(t *testing.T) {
 	}
 	if notices, err := recoverLegacyToday(old, current); err != nil || len(notices) != 0 {
 		t.Fatalf("resolved=%v, %v", notices, err)
+	}
+}
+
+func TestRecoveryMarkSkipsHelperAndClearsSettledConflict(t *testing.T) {
+	root := t.TempDir()
+	old, current := filepath.Join(root, "old"), filepath.Join(root, "current")
+	for _, dir := range []string{old, current} {
+		if err := os.Mkdir(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for path, data := range map[string]string{filepath.Join(old, "choice"): "old", filepath.Join(current, "choice"): "new"} {
+		if err := os.WriteFile(path, []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ownRecoveryFixture(t, old)
+	if _, err := recoverLegacyTodayAt(old, root, "current"); err != nil {
+		t.Fatal(err)
+	}
+	notices, valid, err := readRecoveryMark(old, current)
+	if err != nil || !valid || len(notices) != 1 {
+		t.Fatalf("open conflict: %v %v %v", notices, valid, err)
+	}
+	if err := os.WriteFile(filepath.Join(current, "choice"), []byte("old"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	notices, valid, err = readRecoveryMark(old, current)
+	if err != nil || !valid || len(notices) != 0 {
+		t.Fatalf("settled: %v %v %v", notices, valid, err)
+	}
+}
+
+func TestWindowsRecoveryRefusedJunctionRecordsDone(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("Windows junction")
+	}
+	base := t.TempDir()
+	target := filepath.Join(base, "target")
+	old := filepath.Join(base, "old")
+	current := filepath.Join(base, "current")
+	if err := os.Mkdir(target, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := exec.Command("cmd.exe", "/c", "mklink", "/J", old, target).CombinedOutput(); err != nil {
+		t.Fatalf("junction: %v %s", err, out)
+	}
+	if _, err := recoverLegacyTodayAt(old, base, "current"); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 2; i++ {
+		notices, valid, err := readRecoveryMark(old, current)
+		if err != nil || !valid || len(notices) != 1 {
+			t.Fatalf("refusal: %v %v %v", notices, valid, err)
+		}
+	}
+}
+
+func TestWindowsRecoverySettledConflictDoesNotRunHelper(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("Windows drive spelling")
+	}
+	profile := filepath.Join(t.TempDir(), "profile with spaces")
+	vol := filepath.VolumeName(profile)
+	legacyProfile := filepath.Join(vol+`\`, strings.ToLower(vol[:1]), strings.TrimLeft(profile[len(vol):], `\/`))
+	if err := os.MkdirAll(filepath.Dir(legacyProfile), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(legacyProfile, 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(legacyProfile) })
+	old, current := filepath.Join(legacyProfile, ".bashy", "apps", "today"), filepath.Join(profile, ".bashy", "apps", "today")
+	for _, dir := range []string{old, current} {
+		if err := os.MkdirAll(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(old, "choice"), []byte("old"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(current, "choice"), []byte("new"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	ownRecoveryFixture(t, old)
+	if _, err := recoverLegacyTodayAt(old, profile, filepath.Join(".bashy", "apps", "today")); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("BASHY_SELF", filepath.Join(t.TempDir(), "missing-helper.exe"))
+	notices, err := recoverWindowsToday(profile, filepath.Join(profile, ".bashy"))
+	if err != nil || len(notices) != 1 {
+		t.Fatalf("conflict: %v %v", notices, err)
+	}
+	if err := os.WriteFile(filepath.Join(current, "choice"), []byte("old"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	notices, err = recoverWindowsToday(profile, filepath.Join(profile, ".bashy"))
+	if err != nil || len(notices) != 0 {
+		t.Fatalf("settled: %v %v", notices, err)
 	}
 }

@@ -30,6 +30,17 @@ func copyRecoveryTestModule(t *testing.T, dir string) {
 	if err := os.WriteFile(filepath.Join(dir, "recovery_helper.go"), code, 0600); err != nil {
 		t.Fatal(err)
 	}
+	shim := `package main
+import ("errors"; "path/filepath")
+func recoverLegacyToday(old,current string)([]string,error){
+ if _,err:=recoverLegacyTodayAt(old,filepath.Dir(current),filepath.Base(current));err!=nil{return nil,err}
+ notices,valid,err:=readRecoveryMark(old,current);if err!=nil{return nil,err};if !valid{return nil,errors.New("invalid recovery record")};return notices,nil
+}
+`
+	if err := os.WriteFile(filepath.Join(dir, "recovery_testshim.go"), []byte(shim), 0600); err != nil {
+		t.Fatal(err)
+	}
+
 	for _, name := range []string{"go.mod", "recovery/recovery.go", "recovery/verify_other.go", "recovery/verify_windows.go"} {
 		data, err := os.ReadFile(filepath.Join("runner", filepath.FromSlash(name)))
 		if err != nil {
@@ -72,7 +83,7 @@ func TestTodaySkill(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	cmd := exec.Command("go", "test", "main.go", "recovery_helper.go", "contract_test.go")
+	cmd := exec.Command("go", "test", "main.go", "recovery_helper.go", "recovery_testshim.go", "contract_test.go")
 	cmd.Dir = dir
 	templates, err := filepath.Abs(".")
 	if err != nil {
@@ -141,7 +152,7 @@ func TestRecordCarriesNoChat(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	cmd := exec.Command("go", "test", "-v", "-run", "TestRecordCarriesNoChat", "main.go", "recovery_helper.go", "contract_test.go", "no_chat_test.go")
+	cmd := exec.Command("go", "test", "-v", "-run", "TestRecordCarriesNoChat", "main.go", "recovery_helper.go", "recovery_testshim.go", "contract_test.go", "no_chat_test.go")
 	cmd.Dir = dir
 	templates, err := filepath.Abs(".")
 	if err != nil {

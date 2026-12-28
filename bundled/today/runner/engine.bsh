@@ -15,12 +15,12 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"sort"
 	"os/exec"
 	"path/filepath"
 	"regexp"
 	"runtime"
 	"slices"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -96,7 +96,7 @@ type composer struct {
 	// home is BASHY_HOME: where the last today push is recorded.
 	home string
 	mu   sync.Mutex
-	errs  []string
+	errs []string
 
 	chats   []record
 	hasChat bool
@@ -696,25 +696,33 @@ func (c *composer) approvals(group string) []item {
 
 func (c *composer) needsBox() []item {
 	_ = c.approvals("") // keep cross-owner request delivery on each look
-	var agenda struct { Result struct { Needs struct {
-		Count int `json:"count"`
-		Severity string `json:"severity"`
-		Line string `json:"line"`
-		Approvals int `json:"approvals"`
-		NewestApproval *struct {
-			ID string `json:"id"`
-			Title string `json:"title"`
-		} `json:"newest_approval"`
-	} `json:"needs"` } `json:"result"` }
+	var agenda struct {
+		Result struct {
+			Needs struct {
+				Count          int    `json:"count"`
+				Severity       string `json:"severity"`
+				Line           string `json:"line"`
+				Approvals      int    `json:"approvals"`
+				NewestApproval *struct {
+					ID    string `json:"id"`
+					Title string `json:"title"`
+				} `json:"newest_approval"`
+			} `json:"needs"`
+		} `json:"result"`
+	}
 	c.read(&agenda, "sprint", "agenda", "--json")
 	needs := agenda.Result.Needs
-	if needs.Count == 0 { return nil }
+	if needs.Count == 0 {
+		return nil
+	}
 	mixed := fmt.Sprintf("Needs you: %d, %s", needs.Count, strings.ToUpper(needs.Severity))
 	// The requests waiting on the owner's decision come first, from the same
 	// record the board's box draws (Sprint 938).
 	if newest := needs.NewestApproval; needs.Approvals > 0 && newest != nil {
 		title := "1 approval waits: " + newest.Title
-		if needs.Approvals > 1 { title = fmt.Sprintf("%d approvals wait, newest: %s", needs.Approvals, newest.Title) }
+		if needs.Approvals > 1 {
+			title = fmt.Sprintf("%d approvals wait, newest: %s", needs.Approvals, newest.Title)
+		}
 		return []item{{ID: "needs_you:summary", Source: "sprint", Title: title, Summary: mixed + ". " + needs.Line + `. Say "plan with me" to go through them.`, Next: "bashy approve show " + newest.ID}}
 	}
 	return []item{{ID: "needs_you:summary", Source: "sprint", Title: mixed, Summary: needs.Line + `. Say "plan with me" to go through them.`, Next: "bashy planning agenda"}}
@@ -903,7 +911,7 @@ func (c *composer) supervisorReports() []item {
 	for line := range bytes.Lines(data) {
 		var row struct {
 			Source, Result, Ref, Detail string
-			Time time.Time
+			Time                        time.Time
 		}
 		if json.Unmarshal(line, &row) != nil || row.Source != "supervise" || row.Result != "report" ||
 			!row.Time.After(c.since) || seen[row.Ref] {
@@ -1121,7 +1129,6 @@ func (c *composer) submissions() []item {
 	}
 	return rows
 }
-
 
 func (c *composer) wishes() []item {
 	return c.shoppingCount("wishes:summary", "new wish match|new wish matches", "bashy apps wish match",
@@ -1410,7 +1417,12 @@ func (c *composer) compose(now time.Time, owner, reader, group string) document 
 		noun      string
 		link      string
 	}
-	parts := []part{{"needs_you", "Needs you", func() []item { if group != "" { return c.approvals(group) }; return c.needsBox() }, "", ""}}
+	parts := []part{{"needs_you", "Needs you", func() []item {
+		if group != "" {
+			return c.approvals(group)
+		}
+		return c.needsBox()
+	}, "", ""}}
 	if group == "" {
 		if c.hub != "" {
 			parts = append(parts, part{"needs_you", "Needs you", func() []item { return pushHealth(c.home, now) }, "", ""})
@@ -1666,6 +1678,148 @@ func bashyBinary() string {
 	return "bashy"
 }
 
+type recoveryRecord struct {
+	Old     string `json:"old"`
+	Current string `json:"current"`
+	Skipped bool   `json:"skipped,omitempty"`
+	Reason  string `json:"reason,omitempty"`
+}
+
+const recoveryRecordName = ".windows-path-recovery-v1.json"
+
+// recoveryFile checks each component without following links. It is only used
+// to read existing entries; recovery itself performs the secure copy.
+func recoveryFile(root, relative string) (string, os.FileInfo, error) {
+	if !filepath.IsLocal(relative) {
+		return "", nil, errors.New("invalid Today recovery record")
+	}
+	path := root
+	rootInfo, err := os.Lstat(root)
+	if err != nil {
+		return root, nil, err
+	}
+	if rootInfo.Mode()&os.ModeSymlink != 0 || !rootInfo.IsDir() {
+		return root, nil, errors.New("root link is not accepted")
+	}
+	components := strings.Split(relative, string(filepath.Separator))
+	for i, component := range components {
+		if component == "." {
+			continue
+		}
+		path = filepath.Join(path, component)
+		info, err := os.Lstat(path)
+		if err != nil {
+			return path, nil, err
+		}
+		if info.Mode()&os.ModeSymlink != 0 || (i < len(components)-1 && !info.IsDir()) {
+			return path, nil, errors.New("link or non-directory parent is not accepted")
+		}
+	}
+	info, err := os.Lstat(path)
+	return path, info, err
+}
+
+// readRecoveryMark reads the completed copy's pairs without running the helper.
+func readRecoveryMark(old, current string) ([]string, bool, error) {
+	marker := filepath.Join(current, recoveryRecordName)
+	info, err := os.Lstat(marker)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, false, nil
+	}
+	if err != nil {
+		return nil, false, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, false, nil
+	}
+	data, err := os.ReadFile(marker)
+	if err != nil {
+		return nil, false, err
+	}
+	var pairs []recoveryRecord
+	if json.Unmarshal(data, &pairs) != nil || pairs == nil {
+		return nil, false, nil
+	}
+	for _, pair := range pairs {
+		if !filepath.IsLocal(pair.Old) || !filepath.IsLocal(pair.Current) {
+			return nil, false, nil
+		}
+		if pair.Reason != "" && pair.Reason != "owner" && pair.Reason != "link" {
+			return nil, false, nil
+		}
+		if pair.Reason != "" && !pair.Skipped {
+			return nil, false, nil
+		}
+	}
+	var notices []string
+	for _, pair := range pairs {
+		a, b := filepath.Join(old, pair.Old), filepath.Join(current, pair.Current)
+		if pair.Skipped {
+			if _, err := os.Lstat(a); errors.Is(err, os.ErrNotExist) {
+				continue
+			} else if err != nil {
+				return nil, true, err
+			}
+			if pair.Reason == "owner" {
+				notices = append(notices, fmt.Sprintf("Earlier Today data at %s belongs to another user and was not copied to %s.", a, b))
+			} else {
+				notices = append(notices, fmt.Sprintf("Earlier Today data at %s was not copied to %s; it was left unchanged.", a, b))
+			}
+			continue
+		}
+		_, ai, err := recoveryFile(old, pair.Old)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return nil, true, err
+		}
+		_, bi, err := recoveryFile(current, pair.Current)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return nil, true, err
+		}
+		if ai.Mode().IsRegular() && bi.Mode().IsRegular() {
+			equal := false
+			if ai.Size() == bi.Size() {
+				one, err := os.Open(a)
+				if err != nil {
+					return nil, true, err
+				}
+				two, err := os.Open(b)
+				if err != nil {
+					one.Close()
+					return nil, true, err
+				}
+				h1, h2 := sha256.New(), sha256.New()
+				_, e1 := io.Copy(h1, one)
+				_, e2 := io.Copy(h2, two)
+				one.Close()
+				two.Close()
+				if err := errors.Join(e1, e2); err != nil {
+					return nil, true, err
+				}
+				equal = bytes.Equal(h1.Sum(nil), h2.Sum(nil))
+			}
+			if equal {
+				continue
+			}
+			newer := "same modification time"
+			if ai.ModTime().After(bi.ModTime()) {
+				newer = a + " is newer"
+			} else if bi.ModTime().After(ai.ModTime()) {
+				newer = b + " is newer"
+			}
+			notices = append(notices, fmt.Sprintf("Today found both %s and %s; %s; both were left unchanged.", a, b, newer))
+		} else {
+			notices = append(notices, fmt.Sprintf("Earlier Today data at %s conflicts with %s; both were left unchanged.", a, b))
+		}
+	}
+	return notices, true, nil
+}
+
 var recoveryCall = recoverWindowsToday
 
 func recoverWindowsToday(userHome, home string) ([]string, error) {
@@ -1677,17 +1831,33 @@ func recoverWindowsToday(userHome, home string) ([]string, error) {
 		return nil, nil
 	}
 	legacy := filepath.Join(vol+`\`, strings.ToLower(vol[:1]), strings.TrimLeft(userHome[len(vol):], `\/`), ".bashy", "apps", "today")
-	if _, err := os.Lstat(legacy); errors.Is(err, os.ErrNotExist) { return nil, nil } else if err != nil { return nil, err }
- helper := filepath.Join(os.Getenv("BASHY_TODAY_TEMPLATE_DIR"), "runner", "recover.bsh")
- out, err := exec.Command(bashyBinary(), "--bashsharp", helper, legacy, userHome, filepath.Join(".bashy", "apps", "today")).Output()
- if err != nil {
-  var exit *exec.ExitError
-  if errors.As(err, &exit) && len(exit.Stderr) != 0 { return nil, fmt.Errorf("Today recovery: %s", strings.TrimSpace(string(exit.Stderr))) }
-  return nil, fmt.Errorf("Today recovery: %w", err)
- }
- var notices []string
- if err := json.Unmarshal(out, &notices); err != nil { return nil, fmt.Errorf("Today recovery response: %w", err) }
- return notices, nil
+	if _, err := os.Lstat(legacy); errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	} else if err != nil {
+		return nil, err
+	}
+	current := filepath.Join(home, "apps", "today")
+	notices, valid, err := readRecoveryMark(legacy, current)
+	if err != nil || valid {
+		return notices, err
+	}
+	helper := filepath.Join(os.Getenv("BASHY_TODAY_TEMPLATE_DIR"), "runner", "recover.bsh")
+	_, err = exec.Command(bashyBinary(), "--bashsharp", helper, legacy, userHome, filepath.Join(".bashy", "apps", "today")).Output()
+	if err != nil {
+		var exit *exec.ExitError
+		if errors.As(err, &exit) && len(exit.Stderr) != 0 {
+			return nil, fmt.Errorf("Today recovery: %s", strings.TrimSpace(string(exit.Stderr)))
+		}
+		return nil, fmt.Errorf("Today recovery: %w", err)
+	}
+	notices, valid, err = readRecoveryMark(legacy, current)
+	if err != nil {
+		return nil, err
+	}
+	if !valid {
+		return nil, errors.New("Today recovery did not write a valid record")
+	}
+	return notices, nil
 }
 
 // selfID resolves this machine's owner profile id, falling back to "owner".
@@ -2226,7 +2396,9 @@ func run(args []string, w io.Writer, calls func(...string) ([]byte, error), now 
 	notices, err := recoveryCall(userHome, home)
 	if err != nil {
 		notices = []string{fmt.Sprintf("Today could not recover earlier data: %v. It will try again next time.", err)}
-		if mode == "seen" { fmt.Fprintln(os.Stderr, notices[0]) }
+		if mode == "seen" {
+			fmt.Fprintln(os.Stderr, notices[0])
+		}
 	}
 	if mode == "install" {
 		if err := install(home, userHome, *group, *host, *baseOnly, calls); err != nil {
@@ -2248,7 +2420,9 @@ func run(args []string, w io.Writer, calls func(...string) ([]byte, error), now 
 				return err
 			}
 		}
-		for _, notice := range notices { fmt.Fprintln(w, notice) }
+		for _, notice := range notices {
+			fmt.Fprintln(w, notice)
+		}
 		fmt.Fprintln(w, "Open the app with bashy app.")
 		return nil
 	}
@@ -2352,7 +2526,9 @@ func run(args []string, w io.Writer, calls func(...string) ([]byte, error), now 
 	doc := c.compose(now, "owner", reader, *group)
 	if *group == "" && len(notices) != 0 {
 		items := make([]item, 0, len(notices))
-		for i, notice := range notices { items = append(items, item{ID: fmt.Sprintf("today-recovery-%d", i), Source: "today", Title: "Earlier Today data", Summary: notice}) }
+		for i, notice := range notices {
+			items = append(items, item{ID: fmt.Sprintf("today-recovery-%d", i), Source: "today", Title: "Earlier Today data", Summary: notice})
+		}
 		doc.Sections = append([]section{{ID: "today-recovery", Title: "Needs you", Items: items}}, doc.Sections...)
 	}
 	if *group == "" {
