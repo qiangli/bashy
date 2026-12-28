@@ -265,20 +265,7 @@ the install still succeeds and prints the command to run later.
 		}
 		fmt.Fprint(cmd.OutOrStdout(), selfInstallSummary(target, service))
 		if !source && !noDefaults && os.Getenv("BASHY_SELF_NO_DEFAULTS") != "1" {
-			ctx, cancel := context.WithTimeout(cmd.Context(), selfDefaultsTimeout)
-			defer cancel()
-			selfInstallDefaultsOrWarn(target, cmd.OutOrStdout(), func(name string, arg ...string) error {
-				c := exec.CommandContext(ctx, name, arg...)
-				c.Env = selfDefaultsEnv(os.Environ(), target)
-				c.Stdout, c.Stderr = cmd.OutOrStdout(), cmd.ErrOrStderr()
-				err := c.Run()
-				if err != nil && ctx.Err() != nil {
-					// On Windows a child stopped by the time limit ends with
-					// "exit status 1", like any other failure.
-					return fmt.Errorf("stopped after the time limit of %s", selfDefaultsTimeout)
-				}
-				return err
-			})
+			selfDefaultsStep(cmd.Context(), target, cmd.OutOrStdout(), cmd.ErrOrStderr(), selfDefaultsTimeout)
 		}
 		selfInstallWakeup(cmd.Context(), target, fresh, cmd.OutOrStdout())
 		return nil
@@ -296,8 +283,28 @@ the install still succeeds and prints the command to run later.
 }
 
 // selfDefaultsTimeout bounds the best-effort defaults step so an install
-// never hangs on a slow network.
-const selfDefaultsTimeout = 3 * time.Minute
+// never hangs. The step can fetch the source and a Go toolchain, so it leaves
+// room for a slow network.
+const selfDefaultsTimeout = 15 * time.Minute
+
+// selfDefaultsStep runs the defaults step of an install within limit.
+func selfDefaultsStep(parent context.Context, bashy string, out, errOut io.Writer, limit time.Duration) {
+	fmt.Fprintln(out, "defaults: setting up the default commands and apps; this can take several minutes on a slow connection")
+	ctx, cancel := context.WithTimeout(parent, limit)
+	defer cancel()
+	selfInstallDefaultsOrWarn(bashy, out, func(name string, arg ...string) error {
+		c := exec.CommandContext(ctx, name, arg...)
+		c.Env = selfDefaultsEnv(os.Environ(), bashy)
+		c.Stdout, c.Stderr = out, errOut
+		err := c.Run()
+		if err != nil && errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			// On Windows a child stopped by the time limit ends with
+			// "exit status 1", like any other failure.
+			return fmt.Errorf("stopped after the time limit of %s", limit)
+		}
+		return err
+	})
+}
 
 // selfDefaultsScript is the defaults command inside the bashy source tree.
 const selfDefaultsScript = "bundled/defaults/bashy-defaults.bsh"

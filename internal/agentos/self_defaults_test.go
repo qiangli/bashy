@@ -9,6 +9,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/qiangli/yoke/pkg/fleet"
 )
@@ -327,6 +328,41 @@ func TestSelfInstallDefaultsFailureIsAWarning(t *testing.T) {
 	})
 	if out.String() != "" {
 		t.Fatalf("a good run warned: %q", out.String())
+	}
+}
+
+// A step stopped by its time limit names the limit, not only an exit status; it
+// starts with the line that says it can take long.
+func TestSelfDefaultsStepNamesItsTimeLimit(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the stand-in bashy is a POSIX shell script")
+	}
+	for body, limited := range map[string]bool{"exec sleep 60": true, "exit 1": false} {
+		home := t.TempDir()
+		t.Setenv("BASHY_HOME", home)
+		seedSrcRepo(t, home, "github.com/qiangli/bashy", map[string]string{selfDefaultsScript: ""})
+		setDefaultsRegistered(t, func() bool { return false })
+		bin := filepath.Join(t.TempDir(), "bashy")
+		if err := os.WriteFile(bin, []byte("#!/bin/sh\n[ \"$1\" = --bashsharp ] || exit 0\n"+body+"\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		limit := time.Minute
+		if limited {
+			limit = time.Second
+		}
+		var out bytes.Buffer
+		start := time.Now()
+		selfDefaultsStep(t.Context(), bin, &out, &out, limit)
+		if took := time.Since(start); took > 30*time.Second {
+			t.Errorf("%s: the step took %s", body, took)
+		}
+		got := out.String()
+		if !strings.HasPrefix(got, "defaults: setting up") || !strings.Contains(strings.SplitN(got, "\n", 2)[0], "this can take several minutes on a slow connection") {
+			t.Errorf("%s: the first line is not the notice: %q", body, got)
+		}
+		if strings.Contains(got, "not applied (stopped after the time limit of 1s)") != limited || !strings.Contains(got, "WARNING defaults: missing.") {
+			t.Errorf("%s: out = %q", body, got)
+		}
 	}
 }
 
