@@ -1264,6 +1264,46 @@ func TestApplyMarksAPartialSetup(t *testing.T) {
 	}
 }
 
+// `apply --only` sets up just the named parts: an edited card.html and every
+// other registration stay, and what else failed before stays noted.
+func TestApplyOnlyRepairsOnePart(t *testing.T) {
+	f := newFixture(t)
+	if out, code := f.run("apply"); code != 0 {
+		t.Fatalf("apply: %d\n%s", code, out)
+	}
+	card := filepath.Join(f.reg, "commands", "card.html")
+	mark := filepath.Join(f.home, "defaults-incomplete")
+	for file, text := range map[string]string{card: "my card", mark: "today (app setup), film (registration)\n"} {
+		if err := os.WriteFile(file, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	os.Remove(filepath.Join(f.reg, "shaped-today"))
+	os.Remove(filepath.Join(f.reg, "media"))
+	os.Remove(f.log)
+	if out, code := f.run("apply", "--only", "today"); code != 0 {
+		t.Fatalf("apply --only today: %d\n%s", code, out)
+	}
+	if b, _ := os.ReadFile(card); string(b) != "my card" {
+		t.Errorf("card.html was overwritten: %q", b)
+	}
+	if _, err := os.Stat(filepath.Join(f.reg, "shaped-today")); err != nil {
+		t.Error("the Today app was not set up")
+	}
+	if got := f.calls(); strings.Contains(got, "commands add") || strings.Contains(got, "tasks") || strings.Contains(got, "tool ") {
+		t.Errorf("more than the missing part was touched:\n%s", got)
+	}
+	if b, _ := os.ReadFile(mark); strings.TrimSpace(string(b)) != "film (registration)" {
+		t.Errorf("the marker says %q", b)
+	}
+	if _, code := f.run("apply", "--only", "film,media"); code != 0 || f.registered("media") == "" {
+		t.Error("media was not registered again")
+	}
+	if _, err := os.Stat(mark); err == nil {
+		t.Error("the marker of a repaired setup is still there")
+	}
+}
+
 // The Today runner is Go code: on Windows it needs its folder as C:/..., not
 // in the shell's own /c/... form.
 func TestTodayHandsTheRunnerANativeFolder(t *testing.T) {

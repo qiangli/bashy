@@ -1465,7 +1465,11 @@ func selfID(calls func(...string) ([]byte, error)) string {
 }
 
 func runner(args ...string) ([]byte, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	limit := time.Minute
+	if len(os.Args) > 1 && os.Args[1] == "install" {
+		limit = 10 * time.Minute // on a new computer the first call builds its command
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), limit)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, bashyBinary(), args...)
 	b, err := cmd.Output()

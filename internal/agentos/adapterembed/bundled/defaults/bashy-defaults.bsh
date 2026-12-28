@@ -3,7 +3,7 @@
 # in Bashy's source tree (not its binary).
 # One editable Bash# body for the bashy-defaults command and skill.
 #
-#   bashy-defaults apply [--upgrade] [--force] [--verbose]
+#   bashy-defaults apply [--upgrade] [--force] [--verbose] [--only NAME,...]
 #   bashy-defaults merge [--upgrade]
 #   bashy-defaults status
 
@@ -36,7 +36,10 @@ bashy --bashsharp "$(bashy src path bashy)/bundled/defaults/bashy-defaults.bsh" 
   in the bashy home makes the next install apply again. It also installs the personal Today and Tasks shaped apps
   when their app registrations are missing. A command you registered yourself under the same name
   (pointing elsewhere) is kept; `--force` replaces it. A registration whose
-  script no longer exists is repaired from the pin. Running `apply` again is
+  script no longer exists is repaired from the pin.
+  `--only today` sets up just that command where it is missing and keeps an
+  edited file; an install uses it to repair a setup that failed in part.
+  Running `apply` again is
   safe.
 - `status` prints the pin, each default command (default, own, broken,
   missing), and how many default kb pages are present.
@@ -122,6 +125,8 @@ set -e
 
 PROG=bashy-defaults
 verbose=0
+embedded=0
+only= # names to set up, comma-separated; empty: all
 
 # name|path inside the source tree|effects[|door role|provides|route|requires|accepts PTR=RE2|synopsis]
 DEFAULT_COMMANDS="outpost-profile|bundled/outpost-profile/outpost-profile.bsh|read,write,exec
@@ -203,7 +208,7 @@ toolbox|bundled/toolbox/toolbox.bsh|read,write,exec,net||||||Find and manage ext
 bashy-defaults|bundled/defaults/bashy-defaults.bsh|read,write,exec"
 
 usage() {
-    echo "Usage: $PROG apply [--upgrade] [--force] [--verbose]" >&2
+    echo "Usage: $PROG apply [--upgrade] [--force] [--verbose] [--only NAME,...]" >&2
     echo "       $PROG merge [--upgrade]" >&2
     echo "       $PROG status" >&2
     exit 2
@@ -324,6 +329,8 @@ kb_pages() {
     printf '%s\n' "$n"
 }
 
+wanted() { case ",${only:-$1}," in *",$1,"*) ;; *) return 1 ;; esac; }
+
 # Uses $failed and $failed_names of the caller.
 add_failed() {
     failed=$((failed + 1)); failed_names=${failed_names:+$failed_names, }$1
@@ -336,7 +343,7 @@ cmd_apply() {
     source_from="from the source pin"
     [ -n "${BASHY_DEFAULTS_EMBEDDED_DIR:-}" ] && source_from="from the copy embedded in this bashy binary"
     src=$(src_dir) || return
-    if [ ! -d "$src/examples" ]; then
+    if [ "$embedded" != 1 ] && [ ! -d "$src/examples" ]; then
         if "$(bashy_bin)" src fetch bashy >/dev/null; then
             src=$(src_dir) || return
             echo "$PROG: fetched the bashy source pin into $src"
@@ -360,6 +367,7 @@ cmd_apply() {
     # process hangs once the list outgrows the 4 KiB pipe buffer.
     while IFS='|' read -r name rel effects role provides route requires accepts synopsis; do
         [ -n "$name" ] || continue
+        wanted "$name" || continue
         path=$(default_path "$rel")
         if [ ! -f "$path" ]; then
             if [ "$verbose" != 1 ]; then
@@ -374,7 +382,7 @@ cmd_apply() {
         fi
         current=$(registered_path "$name")
         registry=$(registry_path "$path")
-        if [ -n "$current" ] && [ "$current" != "$registry" ] && [ "$force" != 1 ]; then
+        if [ -n "$current" ] && [ "$current" != "$registry" ] && [ "$force" != 1 ] && [ -z "$only" ]; then
             # A registration is kept only while its script exists. One whose
             # script is gone (a cleared cache, a deleted checkout, a temporary
             # home) is not a choice to preserve: it can only fail.
@@ -408,7 +416,9 @@ cmd_apply() {
         done
         if [ "$name" = today ] && [ -f "$src/bundled/today/card.html" ]; then
             command_dir=${BASHY_COMMANDS_DIR:-${BASHY_FLEET_DIR:-$HOME/.config/bashy}/commands}
-            if ! mkdir -p -- "$command_dir" || ! cp -- "$src/bundled/today/card.html" "$command_dir/card.html"; then
+            if [ -n "$only" ] && [ -f "$command_dir/card.html" ]; then
+                : # it can hold the person's edits
+            elif ! mkdir -p -- "$command_dir" || ! cp -- "$src/bundled/today/card.html" "$command_dir/card.html"; then
                 echo "$PROG: today: cannot install its view, skipped" >&2
                 add_failed "today (registration)"
                 skipped=$((skipped + 1)); skipped_names=${skipped_names:+$skipped_names, }today
@@ -416,7 +426,9 @@ cmd_apply() {
             fi
             set -- "$@" --set ui=card.html
         fi
-        if ! "$(bashy_bin)" commands add "$name" "$@" >/dev/null; then
+        if [ -n "$only" ] && [ "$current" = "$registry" ]; then
+            : # registered already
+        elif ! "$(bashy_bin)" commands add "$name" "$@" >/dev/null; then
             echo "$PROG: $name: registration failed, skipped" >&2
             add_failed "$name (registration)"
             skipped=$((skipped + 1)); skipped_names=${skipped_names:+$skipped_names, }$name
@@ -444,7 +456,9 @@ cmd_apply() {
         esac
     done <<< "$DEFAULT_COMMANDS"
     tool_path="$src/examples/api-rods/replicate.yaml"
-    if [ -f "$tool_path" ]; then
+    if ! wanted replicate-media; then
+        :
+    elif [ -f "$tool_path" ]; then
         # The child tool command opens the YAML using native filesystem paths.
         tool_path=$(registry_path "$tool_path")
         if "$(bashy_bin)" tool show replicate-media --json >/dev/null 2>&1; then
@@ -477,6 +491,13 @@ cmd_apply() {
     [ -z "$skipped_names" ] || echo "$PROG: skipped commands: $skipped_names"
     # This file tells the next install to apply again.
     incomplete=$(registry_path "${BASHY_HOME:-$HOME/.bashy}")/defaults-incomplete
+    if [ -n "$only" ] && [ -f "$incomplete" ]; then
+        # What failed before and was not tried now stays in it.
+        while IFS= read -r part; do
+            part=${part# }
+            [ -z "$part" ] || wanted "${part%% (*}" || add_failed "$part"
+        done <<< "$(tr ',' '\n' < "$incomplete")"
+    fi
     if [ "$failed" = 0 ]; then
         rm -f -- "$incomplete" 2>/dev/null || :
         [ ! -e "$incomplete" ] || echo "$PROG: cannot remove $incomplete; remove it, or the next install sets the defaults up again" >&2
@@ -564,6 +585,9 @@ case "$sub" in
                 --upgrade) upgrade=1 ;;
                 --force) force=1 ;;
                 --verbose) verbose=1 ;;
+                --only) [ -n "${2:-}" ] || usage; only=$2; shift ;;
+                # The copy in this bashy, when the source checkout is not at its release.
+                --embedded) embedded=1; BASHY_DEFAULTS_EMBEDDED_DIR=$(embedded_dir) ;;
                 *) usage ;;
             esac
             shift

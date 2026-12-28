@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -12,8 +13,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/qiangli/bashy/internal/agentos/adapterembed"
 	"github.com/qiangli/yoke/pkg/fleet"
 	"github.com/qiangli/yoke/pkg/resources"
+	"github.com/qiangli/yoke/pkg/src"
 )
 
 // setDefaultsRegistered answers the registry question for one test.
@@ -119,7 +122,7 @@ func TestSelfInstallDefaultsOfflineRegistersEmbeddedClub(t *testing.T) {
 	// What the install itself asks afterwards. Offline, the Today app may lack its Go
 	// toolchain: then the setup is not complete, and the output says so.
 	resetRegisteredIndex()
-	if partial := strings.Contains(out.String(), "not complete, "); selfDefaultsRegistered() == partial {
+	if partial := strings.Contains(out.String(), "not complete, "); len(selfDefaultsIncomplete(home)) > 0 != partial {
 		t.Errorf("partial=%v, but the record says the opposite:\n%s", partial, out.String())
 	}
 	guide := exec.Command(bin, "today", "--help")
@@ -186,6 +189,7 @@ func TestEmbeddedDefaultsFrontDoorOffline(t *testing.T) {
 // An upgrade or reinstall (source pin already present) skips the step: the
 // only command it runs moves the checkout to the installed release.
 func TestSelfInstallDefaultsSkipsWhenAlreadySetUp(t *testing.T) {
+	t.Setenv("BASHY_FLEET_DIR", t.TempDir())
 	setDefaultsRegistered(t, func() bool { return true })
 	home := t.TempDir()
 	t.Setenv("BASHY_HOME", home)
@@ -258,11 +262,117 @@ func TestSelfDefaultsRegistered(t *testing.T) {
 	}); err != nil || !strings.Contains(out.String(), "already set up") {
 		t.Errorf("err %v, out %q", err, out.String())
 	}
-	if err := os.WriteFile(filepath.Join(dir, "defaults-incomplete"), []byte("today (app setup)\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "defaults-incomplete"), []byte("today (app setup), media (registration)\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if selfDefaultsRegistered() {
-		t.Fatal("a partial setup counts as set up")
+	if got := selfDefaultsMissing(dir, filepath.Join(dir, "pin")); strings.Join(got, " ") != "media today" {
+		t.Fatalf("parts noted as failed: %q", got)
+	}
+}
+
+// rc.63 on Windows (qiangli/bashy#27): every command is registered, the Today
+// app was never set up, and nothing notes it. The next install sets up Today
+// alone and says so; the one after it does nothing.
+func TestSelfInstallRepairsOnlyWhatIsMissing(t *testing.T) {
+	setup := func(t *testing.T) (home, pin string) {
+		home = t.TempDir()
+		t.Setenv("BASHY_HOME", home)
+		t.Setenv("BASHY_FLEET_DIR", filepath.Join(home, "fleet"))
+		files := map[string]string{selfDefaultsScript: "old"}
+		for _, name := range []string{"bashy-defaults", "today", "tasks", "media", "club"} {
+			files[embeddedDefaultCommands()[name]] = "script"
+		}
+		seedSrcRepo(t, home, "github.com/qiangli/bashy", files)
+		pin, err := src.CheckoutDestination(home, "bashy")
+		if err != nil {
+			t.Fatal(err)
+		}
+		register := func(name, script string) {
+			if err := registeredCatalog().SaveCommand(fleet.Command{Name: name, Kind: "command", Exec: []string{"bashy", "--bashsharp", script}}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for _, name := range []string{"bashy-defaults", "today", "tasks", "media"} {
+			register(name, filepath.ToSlash(filepath.Join(pin, embeddedDefaultCommands()[name])))
+		}
+		register("club", filepath.ToSlash(filepath.Join(home, "my-own-club.bsh"))) // the person's, and gone
+		writeApp(t, home, "tasks")
+		return home, pin
+	}
+	install := func(repair func()) (string, []string) {
+		var out bytes.Buffer
+		var calls []string
+		selfInstallDefaultsOrWarn("/opt/bin/bashy", &out, func(_ string, arg ...string) error {
+			if arg[1] == "refresh-src" {
+				return nil
+			}
+			calls = append(calls, strings.Join(arg, " "))
+			if repair != nil {
+				repair()
+			}
+			return nil
+		})
+		return out.String(), calls
+	}
+
+	t.Setenv("BASHY_ADAPTER_CACHE", t.TempDir())
+	home, pin := setup(t)
+	out, calls := install(nil) // what is told to run is what was run
+	if len(calls) != 1 || !strings.HasSuffix(out, "bashy-defaults.bsh' apply --embedded --only today\n") {
+		t.Errorf("a repair from the embedded copy that fails: calls %q, out %q", calls, out)
+	}
+	out, calls = install(func() { writeApp(t, home, "today") })
+	if len(calls) != 1 || !strings.HasPrefix(calls[0], "--bashsharp ") || !strings.HasSuffix(calls[0], "/"+selfDefaultsScript+" apply --embedded --only today") || out != "Today was missing and is set up now.\n" {
+		t.Errorf("repair: calls %q, out %q", calls, out)
+	}
+	if out, calls = install(nil); len(calls) != 0 || !strings.Contains(out, "already set up") {
+		t.Errorf("nothing missing: calls %q, out %q", calls, out)
+	}
+
+	// The checkout is at this release: the repair uses it. It fails again.
+	home, pin = setup(t)
+	shipped, err := fs.ReadFile(adapterembed.FS, selfDefaultsScript)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(pin, filepath.FromSlash(selfDefaultsScript)), shipped, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out, calls = install(nil)
+	if len(calls) != 1 || calls[0] != "bashy-defaults apply --only today" ||
+		strings.Count(out, "\n") != 1 || !strings.Contains(out, "WARNING defaults: Today is still not set up; the rest of bashy works. To try again: ") || !strings.HasSuffix(out, "bashy-defaults apply --only today\n") {
+		t.Errorf("a repair that fails: calls %q, out %q", calls, out)
+	}
+
+	// The person removed the app: its checkout is still there. Leave it so.
+	home, _ = setup(t)
+	if err := os.MkdirAll(filepath.Join(home, "src", "local", "today"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if out, calls = install(nil); len(calls) != 0 {
+		t.Errorf("a removed app: calls %q, out %q", calls, out)
+	}
+
+	// A shipped script that is gone.
+	_, pin = setup(t)
+	writeApp(t, os.Getenv("BASHY_HOME"), "today")
+	if err := os.Remove(filepath.Join(pin, filepath.FromSlash(embeddedDefaultCommands()["media"]))); err != nil {
+		t.Fatal(err)
+	}
+	if _, calls = install(nil); len(calls) != 1 || !strings.HasSuffix(calls[0], " apply --embedded --only media") {
+		t.Errorf("a script that is gone: calls %q", calls)
+	}
+}
+
+// writeApp registers a shaped app by its file, as `bashy app add` leaves it.
+func writeApp(t *testing.T, home, name string) {
+	t.Helper()
+	dir := filepath.Join(home, "fleet", "apps")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, name+".yaml"), []byte("name: "+name+"\nkind: app\ntype: shaped\nsource: "+filepath.ToSlash(filepath.Join(home, "src", "local", name))+"\n"), 0o600); err != nil {
+		t.Fatal(err)
 	}
 }
 

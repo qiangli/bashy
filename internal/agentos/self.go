@@ -9,19 +9,23 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
 	"golang.org/x/mod/modfile"
 
+	"github.com/qiangli/bashy/internal/agentos/adapterembed"
 	outgit "github.com/qiangli/yoke/git"
 	"github.com/qiangli/yoke/pkg/artifact"
 	"github.com/qiangli/yoke/pkg/binmgr"
+	"github.com/qiangli/yoke/pkg/fleet"
 	"github.com/qiangli/yoke/pkg/resources"
 	"github.com/qiangli/yoke/pkg/src"
 )
@@ -348,26 +352,114 @@ func selfInstallDefaultsOrWarn(bashy string, out io.Writer, run func(name string
 // selfDefaultsRetry is the command that repeats the defaults step, by full
 // path: this session may not find bashy by name yet.
 func selfDefaultsRetry(bashy, goos string) string {
-	if goos == "windows" {
-		return "& '" + strings.ReplaceAll(bashy, "'", "''") + "' bashy-defaults apply"
-	}
-	return "'" + strings.ReplaceAll(bashy, "'", `'\''`) + "' bashy-defaults apply"
+	return selfDefaultsCommand(goos, bashy, "bashy-defaults", "apply")
 }
 
-// selfDefaultsRegistered reports whether the default commands are set up:
-// bashy-defaults, which registers itself last, is registered, and no failed
-// part of its setup left the file defaults-incomplete.
+// selfDefaultsCommand is a command line for a person's terminal; it quotes the
+// paths in it.
+func selfDefaultsCommand(goos, bashy string, args ...string) string {
+	quote, call := func(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }, ""
+	if goos == "windows" {
+		quote, call = func(s string) string { return "'" + strings.ReplaceAll(s, "'", "''") + "'" }, "& "
+	}
+	line := call + quote(bashy)
+	for _, arg := range args {
+		if strings.Contains(arg, "/") {
+			arg = quote(arg)
+		}
+		line += " " + arg
+	}
+	return line
+}
+
+// selfDefaultsRegistered reports whether defaults were set up before:
+// bashy-defaults registers itself last.
 var selfDefaultsRegistered = func() bool {
 	resetRegisteredIndex()
-	if _, ok := registeredLookup("bashy-defaults"); !ok {
-		return false
+	_, ok := registeredLookup("bashy-defaults")
+	return ok
+}
+
+// selfDefaultsIncomplete names the parts whose setup failed, as bashy-defaults
+// noted them in the bashy home: "today (app setup), media (registration)".
+func selfDefaultsIncomplete(home string) []string {
+	b, _ := os.ReadFile(filepath.Join(home, "defaults-incomplete"))
+	var names []string
+	for _, part := range strings.Split(string(b), ",") {
+		if name, _, ok := strings.Cut(strings.TrimSpace(part), " ("); ok && !slices.Contains(names, name) {
+			names = append(names, name)
+		}
 	}
-	home, err := selfDefaultsHome()
-	if err != nil {
-		return true
+	return names
+}
+
+// selfDefaultsMissing names the parts of an existing setup that are not there:
+// what a setup noted as failed, a registered default whose shipped script is
+// gone, and an app of Today or Tasks that was never set up. Releases up to
+// rc.63 registered the command although the app failed, and noted nothing. An
+// app the person removed still has its checkout; it and every command that runs
+// the person's own script are left alone. It only looks at files.
+func selfDefaultsMissing(home, pin string) []string {
+	names := selfDefaultsIncomplete(home)
+	resetRegisteredIndex()
+	apps := fleet.New()
+	for name := range embeddedDefaultCommands() {
+		rec, ok := registeredLookup(name)
+		i := registeredScriptIndex(rec.Exec)
+		if !ok || i < 0 || slices.Contains(names, name) {
+			continue
+		}
+		script := filepath.ToSlash(rec.Exec[i])
+		if !strings.HasPrefix(strings.ToLower(script), strings.ToLower(filepath.ToSlash(pin))+"/") && !strings.Contains(script, "/embedded-adapters/") {
+			continue
+		}
+		missing := !isRegularFile(rec.Exec[i])
+		if name == "today" || name == "tasks" {
+			_, there := apps.App(name)
+			_, flat := os.Lstat(filepath.Join(home, "src", name))
+			_, local := os.Lstat(filepath.Join(home, "src", "local", name))
+			missing = missing || !there && flat != nil && local != nil
+		}
+		if missing {
+			names = append(names, name)
+		}
 	}
-	_, err = os.Lstat(filepath.Join(home, "defaults-incomplete"))
-	return err != nil
+	slices.Sort(names)
+	return names
+}
+
+// selfRepairDefaults sets up only the missing parts of an existing setup, from
+// the source checkout when it is at this release, else from the copy in this
+// bashy. Each part gets one plain line.
+func selfRepairDefaults(bashy, home, pin string, missing []string, out io.Writer, run func(name string, arg ...string) error) {
+	args, tail := []string{"bashy-defaults", "apply"}, ""
+	lf := func(b []byte) string { return strings.ReplaceAll(string(b), "\r\n", "\n") }
+	shipped, _ := fs.ReadFile(adapterembed.FS, selfDefaultsScript)
+	if have, err := os.ReadFile(filepath.Join(pin, filepath.FromSlash(selfDefaultsScript))); err != nil || lf(have) != lf(shipped) {
+		embedded, err := materializeEmbeddedDefaults()
+		if err != nil {
+			fmt.Fprintf(out, "defaults: not repaired (%v)\n", err)
+			return
+		}
+		args, tail = []string{"--bashsharp", filepath.ToSlash(embedded), "apply", "--embedded"}, " --embedded"
+	}
+	runErr := run(bashy, append(args, "--only", strings.Join(missing, ","))...)
+	if runErr != nil {
+		fmt.Fprintf(out, "defaults: not repaired (%v)\n", runErr)
+	}
+	left := selfDefaultsMissing(home, pin)
+	for _, name := range missing {
+		label := strings.ToUpper(name[:1]) + name[1:]
+		if runErr == nil && !slices.Contains(left, name) {
+			fmt.Fprintf(out, "%s was missing and is set up now.\n", label)
+			continue
+		}
+		retry := selfDefaultsRetry(bashy, runtime.GOOS)
+		if tail != "" {
+			retry = selfDefaultsCommand(runtime.GOOS, bashy, "--bashsharp", args[1], "apply")
+		}
+		fmt.Fprintf(out, "WARNING defaults: %s is still not set up; the rest of bashy works. To try again: %s%s --only %s\n", label, retry, tail, name)
+	}
 }
 
 // selfDefaultsHome is the bashy home the defaults are set up in.
@@ -385,7 +477,8 @@ func selfApplyDefaults(bashy, script string, run func(name string, arg ...string
 	if err := run(bashy, "--bashsharp", script, "apply"); err != nil {
 		return err
 	}
-	if !selfDefaultsRegistered() {
+	home, _ := selfDefaultsHome()
+	if !selfDefaultsRegistered() || len(selfDefaultsIncomplete(home)) > 0 {
 		return errors.New("the setup is not complete")
 	}
 	return nil
@@ -409,8 +502,8 @@ func selfInstallDefaults(bashy string, out io.Writer, run func(name string, arg 
 	script := filepath.Join(pin, filepath.FromSlash(selfDefaultsScript))
 	// Only a first install sets defaults up. When they are already there (an
 	// upgrade, a reinstall), leave the host's setup alone; refreshing is a
-	// deliberate `bashy-defaults merge --upgrade`. A setup that failed in part
-	// is applied again. The checkout is
+	// deliberate `bashy-defaults merge --upgrade`. Of a setup that failed in
+	// part, only the missing parts are set up. The checkout is
 	// moved to the installed release, so adapters and that merge read this
 	// release's source; a checkout that cannot be moved without losing work is
 	// left alone and the installed bashy says why.
@@ -423,6 +516,10 @@ func selfInstallDefaults(bashy string, out io.Writer, run func(name string, arg 
 		}
 	}
 	if selfDefaultsRegistered() {
+		if missing := selfDefaultsMissing(home, pin); len(missing) > 0 {
+			selfRepairDefaults(bashy, home, pin, missing, out, run)
+			return nil
+		}
 		fmt.Fprintf(out, "defaults: already set up; skipped. To take this release's defaults: %s merge --upgrade\n", merge)
 		return nil
 	}
