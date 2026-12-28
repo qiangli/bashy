@@ -262,6 +262,7 @@ func guardDecorator(ctx context.Context, c *nativeDecoratorCall, args []interp.D
 		}
 	}
 	ctx, stops := withLimitStops(advice.WithCap(ctx, cap))
+	ctx = context.WithValue(ctx, gitGuardKey{}, true)
 	c.Next(ctx)
 	c.Status = stops.callStatus(c.Status)
 	return nil

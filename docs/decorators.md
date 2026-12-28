@@ -78,6 +78,10 @@ holds it too, but its lines are read only as they run. Then, under bashy:
   `checkout -- FILE`, `rm`, `mv` and `worktree add` also what they name; `switch`,
   `merge`, `stash` and `reset --hard` may change any file, so they need a claim
   on the whole folder. Another git program is refused.
+- A direct git call under `# Writes only:` refuses a repository hook because
+  the hook's writes cannot be contained. A direct call under `@guard` also
+  refuses a hook. `@effects` on a function declares its effects and does not
+  by itself refuse repository hooks.
 - The same line at the top of a saved skill's or a dag target's `bsh` body holds
   that body when it runs. Inside another limit such a body does not start.
 - `bashy claim NAME -- COMMAND` holds the command to the claim of the script too.

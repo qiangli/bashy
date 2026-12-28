@@ -238,6 +238,16 @@ func TestGitCommitWorkerForms(t *testing.T) {
 	} else if !strings.Contains(out, "Author: worker <w@example.invalid>") {
 		t.Errorf("-c identity not honored as author:\n%s", out)
 	}
+	before, err := run(t, "rev-parse", "HEAD")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out, err := run(t, "-c", "user.name=", "commit", "--allow-empty", "-m", "empty name"); err == nil {
+		t.Fatalf("empty -c user.name committed: %s", out)
+	}
+	if after, err := run(t, "rev-parse", "HEAD"); err != nil || after != before {
+		t.Fatalf("empty name moved HEAD: %q -> %q (%v)", before, after, err)
+	}
 	// A non-identity -c key fails loudly, never silently dropped.
 	if out, err := run(t, "-c", "commit.gpgsign=false", "commit", "--allow-empty", "-m", "must refuse -c"); err == nil {
 		t.Fatalf("commit with unsupported -c key succeeded:\n%s", out)
