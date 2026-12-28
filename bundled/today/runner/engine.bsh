@@ -19,9 +19,12 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 	"unicode"
 )
@@ -236,35 +239,196 @@ func (f *fastReads) late() []string {
 	return out
 }
 
-// spawnRefresh starts `bashy today refresh` detached, so the reads that missed
-// the budget finish and land in the cache without holding this answer.
-var spawnRefresh = func(group string) {
+// spawnRefresh starts `bashy today refresh` detached under a claim already
+// made, so the reads that missed the budget finish and land in the cache
+// without holding this answer. It returns the new process's id.
+var spawnRefresh = func(group, claim string) (int, error) {
 	args := []string{"today", "refresh"}
 	if group != "" {
 		args = append(args, "--group", group)
 	}
 	cmd := exec.Command(bashyBinary(), args...)
-	if cmd.Start() == nil {
-		_ = cmd.Process.Release()
+	cmd.Env = append(os.Environ(), refreshClaimEnv+"="+claim)
+	if err := cmd.Start(); err != nil {
+		return 0, err
+	}
+	pid := cmd.Process.Pid
+	_ = cmd.Process.Release()
+	return pid, nil
+}
+
+// One refresh runs at a time. It is claimed before its process is started,
+// because the process first has to be built, which is most of its cost.
+//
+// A claim is the file refresh-N.lock with the highest N. It holds the id of
+// the process that refreshes, or "done". The next claim is always the file
+// N+1, created exclusively: of several late reads that find a refresh ended or
+// dead only one can create it, and none can remove a claim made meanwhile.
+const refreshClaimEnv = "BASHY_TODAY_REFRESH_CLAIM"
+
+var (
+	refreshBeat  = 20 * time.Second // how often a running refresh renews its claim
+	refreshQuiet = 2 * time.Minute  // a claim renewed since then is held
+	refreshMax   = 10 * time.Minute // a claim older than this is not, whatever its process id says
+)
+
+func refreshPath(dir string, n int) string {
+	return filepath.Join(dir, fmt.Sprintf("refresh-%d.lock", n))
+}
+
+// refreshClaims lists the numbers of the claim files in dir.
+func refreshClaims(dir string) (claims []int) {
+	entries, _ := os.ReadDir(dir)
+	for _, e := range entries {
+		var n int
+		if _, err := fmt.Sscanf(e.Name(), "refresh-%d.lock", &n); err == nil && n > 0 {
+			claims = append(claims, n)
+		}
+	}
+	return claims
+}
+
+func lastRefresh(dir string) int {
+	return slices.Max(append(refreshClaims(dir), 0))
+}
+
+func readClaim(path string) string {
+	data, _ := os.ReadFile(path)
+	return strings.TrimSpace(string(data))
+}
+
+// writeClaim never creates the file: a claim that was taken over stays gone.
+func writeClaim(path, value string) {
+	if f, err := os.OpenFile(path, os.O_WRONLY|os.O_TRUNC, 0); err == nil {
+		_, _ = f.WriteString(value)
+		_ = f.Close()
 	}
 }
 
-// refreshLock keeps one refresh at a time; a lock older than two minutes is
-// taken over (a refresh that died).
-func refreshLock(dir string) (func(), bool) {
+// refreshHeld reports whether a claim still stands. A refresh that is slow to
+// build does not renew it yet, so then its process decides.
+func refreshHeld(path string) bool {
+	info, err := os.Stat(path)
+	if err != nil {
+		return false
+	}
+	owner := readClaim(path)
+	if owner == "done" {
+		return false
+	}
+	age := time.Since(info.ModTime())
+	if age < refreshQuiet {
+		return true
+	}
+	pid, err := strconv.Atoi(owner)
+	return err == nil && age < refreshMax && processAlive(pid)
+}
+
+func processAlive(pid int) bool {
+	p, err := os.FindProcess(pid)
+	if err != nil {
+		return false
+	}
+	defer p.Release()
+	if runtime.GOOS == "windows" {
+		return true // FindProcess opened it
+	}
+	err = p.Signal(syscall.Signal(0))
+	return err == nil || errors.Is(err, os.ErrPermission)
+}
+
+// newClaim makes the next claim, or reports false while one is held.
+func newClaim(dir string) (int, bool) {
 	if os.MkdirAll(dir, 0o700) != nil {
-		return nil, false
+		return 0, false
 	}
-	path := filepath.Join(dir, "refresh.lock")
-	if info, err := os.Stat(path); err == nil && time.Since(info.ModTime()) > 2*time.Minute {
-		_ = os.Remove(path)
+	last := lastRefresh(dir)
+	if last > 0 && refreshHeld(refreshPath(dir, last)) {
+		return 0, false
 	}
+	n := last + 1
+	path := refreshPath(dir, n)
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err != nil {
+		return 0, false
+	}
+	_, _ = fmt.Fprint(f, os.Getpid())
+	_ = f.Close()
+	claims := refreshClaims(dir)
+	if slices.Max(append(claims, n)) != n {
+		_ = os.Remove(path) // others went on while this one was between the two steps
+		return 0, false
+	}
+	for _, old := range claims {
+		if old < last {
+			_ = os.Remove(refreshPath(dir, old))
+		}
+	}
+	return n, true
+}
+
+// holdRefresh renews claim n while this process refreshes, until release. It
+// stops after refreshMax, so a refresh that hangs is replaced in the end.
+func holdRefresh(dir string, n int) (release func()) {
+	path := refreshPath(dir, n)
+	writeClaim(path, strconv.Itoa(os.Getpid()))
+	stop, stopped := make(chan struct{}), make(chan struct{})
+	beat := time.NewTicker(refreshBeat)
+	end := time.After(refreshMax)
+	go func() {
+		defer close(stopped)
+		defer beat.Stop()
+		for {
+			select {
+			case <-stop:
+				return
+			case <-end:
+				return
+			case now := <-beat.C:
+				_ = os.Chtimes(path, now, now)
+			}
+		}
+	}()
+	return func() {
+		close(stop)
+		<-stopped
+		writeClaim(path, "done")
+	}
+}
+
+// claimRefresh is for a refresh somebody ran by hand.
+func claimRefresh(dir string) (release func(), ok bool) {
+	n, ok := newClaim(dir)
+	if !ok {
 		return nil, false
 	}
-	_ = f.Close()
-	return func() { _ = os.Remove(path) }, true
+	return holdRefresh(dir, n), true
+}
+
+// adoptRefresh takes over the claim startRefresh made for this process. It
+// reports false when the claim was replaced or is already done.
+func adoptRefresh(dir, claim string) (release func(), ok bool) {
+	n, err := strconv.Atoi(claim)
+	if err != nil || n < 1 || n != lastRefresh(dir) || readClaim(refreshPath(dir, n)) == "done" {
+		return nil, false
+	}
+	return holdRefresh(dir, n), true
+}
+
+// startRefresh starts one background refresh unless one is claimed already.
+func startRefresh(dir, group string) {
+	n, ok := newClaim(dir)
+	if !ok {
+		return
+	}
+	path := refreshPath(dir, n)
+	pid, err := spawnRefresh(group, strconv.Itoa(n))
+	switch {
+	case err != nil:
+		writeClaim(path, "done")
+	case readClaim(path) == strconv.Itoa(os.Getpid()): // not adopted yet
+		writeClaim(path, strconv.Itoa(pid))
+	}
 }
 
 var literal = regexp.MustCompile(`^[a-zA-Z0-9_./:@][a-zA-Z0-9_./:@-]*$`)
@@ -2049,7 +2213,15 @@ func run(args []string, w io.Writer, calls func(...string) ([]byte, error), now 
 	cacheDir := filepath.Join(markDir, "cache")
 	reads := &fastReads{run: calls, dir: cacheDir, reads: map[string]*pendingRead{}}
 	if mode == "refresh" {
-		release, ok := refreshLock(cacheDir)
+		claim, claimed := os.LookupEnv(refreshClaimEnv)
+		_ = os.Unsetenv(refreshClaimEnv) // not for the commands this one runs
+		var release func()
+		var ok bool
+		if claimed {
+			release, ok = adoptRefresh(cacheDir, claim)
+		} else {
+			release, ok = claimRefresh(cacheDir)
+		}
 		if !ok {
 			return nil // another refresh is already bringing the cache up to date
 		}
@@ -2122,7 +2294,7 @@ func run(args []string, w io.Writer, calls func(...string) ([]byte, error), now 
 	}
 	if late := reads.late(); len(late) > 0 {
 		doc.Updating = late
-		spawnRefresh(*group)
+		startRefresh(cacheDir, *group)
 	}
 	if *asJSON {
 		return json.NewEncoder(w).Encode(doc)

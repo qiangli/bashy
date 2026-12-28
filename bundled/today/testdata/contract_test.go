@@ -9,9 +9,11 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -533,7 +535,8 @@ func TestSlowReadAnswersWithinBudget(t *testing.T) {
 	t.Setenv("BASHY_TODAY_READ_BUDGET", "")
 	refreshes := 0
 	spawn := spawnRefresh
-	spawnRefresh = func(string) { refreshes++ }
+	claim := ""
+	spawnRefresh = func(_, c string) (int, error) { refreshes, claim = refreshes+1, c; return os.Getpid(), nil }
 	defer func() { spawnRefresh = spawn }()
 	slow := func(args ...string) ([]byte, error) {
 		switch strings.Join(args, " ") {
@@ -584,6 +587,7 @@ func TestSlowReadAnswersWithinBudget(t *testing.T) {
 	if !late["inbox --json"] || first.Limited || has(first, "1 new inbox message") || refreshes != 1 {
 		t.Fatalf("first look = %+v (refreshes %d)", first, refreshes)
 	}
+	t.Setenv(refreshClaimEnv, claim)
 	var out bytes.Buffer
 	if err := run([]string{"refresh"}, &out, fake, now); err != nil || out.Len() != 0 {
 		t.Fatalf("refresh: %v %q", err, out.String())
@@ -606,6 +610,123 @@ func TestSlowReadAnswersWithinBudget(t *testing.T) {
 	if third.Limited || len(third.Updating) == 0 || !has(third, "1 new inbox message") {
 		t.Fatalf("failed read with a cache = %+v", third)
 	}
+}
+
+// A refresh is claimed before its process starts, so late reads that come
+// together, or while one is still building, start no second one.
+func TestLateReadsStartOneRefresh(t *testing.T) {
+	dir := t.TempDir()
+	var mu sync.Mutex
+	var claims []string
+	spawn := spawnRefresh
+	spawnRefresh = func(_, claim string) (int, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		claims = append(claims, claim)
+		return os.Getpid(), nil
+	}
+	defer func() { spawnRefresh = spawn }()
+	together := func() {
+		var wg sync.WaitGroup
+		for range 32 {
+			wg.Go(func() { startRefresh(dir, "") })
+		}
+		wg.Wait()
+	}
+	age := func(d time.Duration) {
+		t.Helper()
+		at := time.Now().Add(-d)
+		if err := os.Chtimes(refreshPath(dir, lastRefresh(dir)), at, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want := func(n int, when string) {
+		t.Helper()
+		if len(claims) != n {
+			t.Fatalf("%s: %d refreshes started, want %d", when, len(claims), n)
+		}
+	}
+	together()
+	want(1, "32 late reads together")
+	// Slow to build under load, but its process lives: not taken over.
+	age(refreshQuiet + time.Minute)
+	together()
+	want(1, "a slow live refresh")
+	// Its process may be another program by now: not trusted forever.
+	age(refreshMax + time.Minute)
+	together()
+	want(2, "a claim past its limit")
+	// The process is gone: the next late read takes over, once.
+	if err := os.WriteFile(refreshPath(dir, lastRefresh(dir)), []byte(deadPID(t)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	together()
+	want(2, "a refresh that died just now")
+	age(refreshQuiet + time.Second)
+	together()
+	want(3, "a dead refresh")
+	// The replaced refreshes give up when they get to run; the last one runs.
+	for _, claim := range claims[:2] {
+		if _, ok := adoptRefresh(dir, claim); ok {
+			t.Fatalf("replaced refresh %s still ran", claim)
+		}
+	}
+	release, ok := adoptRefresh(dir, claims[2])
+	if !ok {
+		t.Fatal("the claimed refresh did not run")
+	}
+	together()
+	want(3, "a running refresh")
+	release()
+	if _, ok := adoptRefresh(dir, claims[2]); ok {
+		t.Fatal("a finished claim ran again")
+	}
+	together()
+	want(4, "after the refresh ended")
+	// One that cannot start does not hold the claim.
+	release, _ = adoptRefresh(dir, claims[3])
+	release()
+	spawnRefresh = func(string, string) (int, error) { return 0, fmt.Errorf("no bashy") }
+	startRefresh(dir, "")
+	if release, ok = claimRefresh(dir); !ok {
+		t.Fatal("a refresh that did not start holds the claim")
+	}
+	release()
+}
+
+// A running refresh keeps its claim fresh, so its age never counts against it.
+func TestRunningRefreshKeepsItsClaim(t *testing.T) {
+	beat := refreshBeat
+	refreshBeat = 5 * time.Millisecond
+	defer func() { refreshBeat = beat }()
+	dir := t.TempDir()
+	release, ok := claimRefresh(dir)
+	if !ok {
+		t.Fatal("no claim")
+	}
+	defer release()
+	path := refreshPath(dir, lastRefresh(dir))
+	old := time.Now().Add(-time.Hour)
+	if err := os.Chtimes(path, old, old); err != nil {
+		t.Fatal(err)
+	}
+	for end := time.Now().Add(10 * time.Second); ; time.Sleep(time.Millisecond) {
+		if info, err := os.Stat(path); err == nil && time.Since(info.ModTime()) < time.Minute {
+			return
+		}
+		if time.Now().After(end) {
+			t.Fatal("the claim of a running refresh was not renewed")
+		}
+	}
+}
+
+func deadPID(t *testing.T) string {
+	t.Helper()
+	cmd := exec.Command(os.Args[0], "-test.run=^$")
+	if err := cmd.Run(); err != nil {
+		t.Fatal(err)
+	}
+	return fmt.Sprint(cmd.Process.Pid)
 }
 
 // Sprint 938, story 3d2d5050: today's Needs-you line states how many approvals
