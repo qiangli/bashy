@@ -675,7 +675,7 @@ func countLimitStop(ctx context.Context) {
 // startWritesOnly sets the claims of this process before the shell starts. It
 // ends the process when a claim cannot be read or the script contradicts it.
 func startWritesOnly() {
-	file, source, mode, parsed := startLimits()
+	file, source, mode, parsed := startLimits(nil)
 	if parsed {
 		return
 	}
@@ -687,8 +687,16 @@ func startWritesOnly() {
 	}
 }
 
+// CheckScriptLimits applies the execution preflight to the bytes already
+// collected by --check. It never takes a turn or starts a runner.
+func CheckScriptLimits(in front.GoSourceInput) {
+	if len(in.Files) == 1 {
+		startLimits(&in.Files[0])
+	}
+}
+
 // startLimits returns the script, and whether it is only read and not run.
-func startLimits() (file string, source []byte, mode front.BashPPResolution, parsed bool) {
+func startLimits(checked *front.GoSourceFile) (file string, source []byte, mode front.BashPPResolution, parsed bool) {
 	stop := func(code int, format string, a ...any) {
 		if code == capDeniedStatus && reportsToParent() {
 			fmt.Fprintf(os.Stderr, "bashy: "+format+"; nothing was run.\n", a...)
@@ -710,11 +718,15 @@ func startLimits() (file string, source []byte, mode front.BashPPResolution, par
 	if !flagGiven("c") && !flagOn("s") && flag.NArg() > 0 {
 		file = flag.Arg(0)
 	}
-	path := pathconv.ToOS(dir, pathconv.JoinAbs(dir, file))
 	var readable bool
-	source, readable = readScript(path)
+	if checked != nil {
+		file, source, readable, parsed = checked.Name, checked.Data, true, true
+	} else {
+		path := pathconv.ToOS(dir, pathconv.JoinAbs(dir, file))
+		source, readable = readScript(path)
+	}
 	mode = startDialect(file)
-	if len(startArgs) > 0 {
+	if !parsed && len(startArgs) > 0 {
 		if at := slices.Index(startArgs[1:], file); file != "" && at >= 0 {
 			parsed = onlyParsed(startArgs[1 : at+1])
 		}
@@ -788,6 +800,9 @@ func startLimits() (file string, source []byte, mode front.BashPPResolution, par
 		if code, msg := contradiction(judged, dir, file, source, mode); msg != "" {
 			stop(code, "%s", msg)
 		}
+	}
+	if checked != nil {
+		return
 	}
 	tmp, err := filepath.Abs(os.TempDir())
 	if err == nil {

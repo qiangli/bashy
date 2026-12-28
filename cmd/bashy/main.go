@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"os"
 
+	"github.com/bashsharp/bashsharp/front"
 	"github.com/qiangli/yoke/pkg/policy/coord"
 	"github.com/qiangli/yoke/pkg/telemetry"
 
@@ -134,6 +135,15 @@ func main() {
 	// arrived.
 	cli.AgentOSShutdown = func() {
 		_ = shutdown(context.Background())
+	}
+	if check := front.ShellCheck; check != nil {
+		front.ShellCheck = func(in front.GoSourceInput) error {
+			if err := check(in); err != nil {
+				return err
+			}
+			agentos.CheckScriptLimits(in)
+			return nil
+		}
 	}
 	cli.AgentOSScriptSkipped = agentos.ScriptSkipped
 	cli.AgentOSScriptStart = func() {

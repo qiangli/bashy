@@ -53,6 +53,29 @@ func TestWritesOnly(t *testing.T) {
 		now, _ := os.ReadFile(filepath.Join(dir, "records/r1/state"))
 		return code, e.String(), string(now), dir
 	}
+	t.Run("check compares limits without running", func(t *testing.T) {
+		for _, tc := range []struct {
+			header string
+			args   []string
+			want   int
+		}{
+			{"# Writes only: nothing\n", []string{"--bashsharp", "--check"}, 126},
+			{"", []string{"--check", "--writes-only", "nothing"}, 126},
+			{"# Writes only: report.txt\n", []string{"--check", "--bashsharp"}, 0},
+		} {
+			target := "records/r1/state"
+			if tc.want == 0 {
+				target = "report.txt"
+			}
+			code, diag, state, dir := run(t, tc.header+"echo paid > "+target+"\n", "", tc.args...)
+			if _, err := os.Stat(filepath.Join(dir, "report.txt")); !os.IsNotExist(err) {
+				t.Errorf("check ran the script: %v", err)
+			}
+			if code != tc.want || state != "open\n" || code == 126 && !strings.Contains(diag, "records/r1/state") {
+				t.Errorf("%v: status %d state %q: %s", tc.args, code, state, diag)
+			}
+		}
+	})
 	t.Run("one refusal summary", func(t *testing.T) {
 		for _, child := range []string{"touch report.txt\n", "f=report.txt\ntouch \"$f\"\n"} {
 			// Name the child at runtime so the parent cannot reject it before launch.
@@ -367,6 +390,12 @@ func TestWritesOnlyBodies(t *testing.T) {
 		for _, args := range [][]string{{"skill", "run", "held"}, {"dag", "-f", "d.md", "held"}} {
 			_ = os.Remove(filepath.Join(dir, "report.txt"))
 			err := run(args...)
+			if !c.ok && args[0] == "skill" {
+				var exit *exec.ExitError
+				if !errors.As(err, &exit) || exit.ExitCode() != 126 {
+					t.Errorf("skill refusal: %v, want exit 126", err)
+				}
+			}
 			_, wrote := os.Stat(filepath.Join(dir, "report.txt"))
 			_, other := os.Stat(filepath.Join(dir, "other"))
 			if (err == nil) != c.ok || (wrote == nil) != c.ok || other == nil {
