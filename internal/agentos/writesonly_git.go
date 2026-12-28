@@ -45,8 +45,17 @@ func ownGit(dir string, args []string) ([]string, bool) {
 func gitPlain(ctx context.Context) bool {
 	env := interp.HandlerCtx(ctx).Env
 	for _, name := range []string{outgit.HostFallbackEnv, "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY",
-		"GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE", "GIT_CONFIG_COUNT", "GIT_CONFIG_PARAMETERS"} {
+		"GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE"} {
 		if v := env.Get(name); v.IsSet() && v.String() != "" {
+			return false
+		}
+	}
+	settings, err := outgit.EnvironmentConfig(func(key string) (string, bool) { v := env.Get(key); return v.String(), v.IsSet() })
+	if err != nil {
+		return false
+	}
+	for k, v := range settings {
+		if !gitSettings.MatchString(k + "=" + v) {
 			return false
 		}
 	}
