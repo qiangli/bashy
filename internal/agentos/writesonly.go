@@ -267,8 +267,22 @@ func (t writeTarget) outside(claims []writeClaim, dir, temp string) (writeClaim,
 	}
 	places, err := realPaths(dir, path, t.follow)
 	for _, c := range claims {
-		if err != nil || slices.ContainsFunc(places, func(real string) bool { return !c.covers(real) || t.follow && c.sharedOutside(real) }) {
+		if err != nil {
 			return c, true
+		}
+		for _, real := range places {
+			if !c.covers(real) || t.follow && c.sharedOutside(real) {
+				return c, true
+			}
+			// Creating the destination can also create its missing parents.
+			for parent := filepath.Dir(real); parent != real; parent = filepath.Dir(real) {
+				if _, err := os.Stat(parent); err == nil {
+					break
+				} else if !os.IsNotExist(err) || !c.covers(parent) {
+					return c, true
+				}
+				real = parent
+			}
 		}
 	}
 	return writeClaim{}, false

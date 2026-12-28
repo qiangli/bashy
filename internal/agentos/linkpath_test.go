@@ -122,6 +122,7 @@ func TestWriteTargetRequiresBothNames(t *testing.T) {
 		{"clean inside", "away/../result", "out"},
 	} {
 		name := direction.name
+		other := filepath.Join(root, direction.other)
 		for _, args := range [][]string{
 			{"cp", "source", name}, {"mv", "source", name}, {"ln", "-s", "source", name},
 			{"tee", name}, {"rm", name}, {"unlink", name}, {"rmdir", name}, {"touch", name},
@@ -134,7 +135,6 @@ func TestWriteTargetRequiresBothNames(t *testing.T) {
 					t.Fatal("missing target")
 				}
 				target := targets[len(targets)-1]
-				other := filepath.Join(root, direction.other)
 				for _, only := range []string{in, other} {
 					if _, outside := target.outside([]writeClaim{{Roots: []string{only}}}, in, ""); !outside {
 						t.Fatal("accepted a claim covering a single destination")
@@ -172,6 +172,11 @@ func TestNestedWriteTargets(t *testing.T) {
 			if _, outside := target.outside([]writeClaim{{Roots: []string{root}}}, root, ""); outside {
 				t.Errorf("refused %v", args)
 			}
+		}
+		target := targets[len(targets)-1]
+		leaf := inFolder(root, target.path)
+		if _, outside := target.outside([]writeClaim{{Roots: []string{leaf}}}, root, ""); !outside {
+			t.Errorf("accepted %v without a claim on its missing parents", args)
 		}
 	}
 }
