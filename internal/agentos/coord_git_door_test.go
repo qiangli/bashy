@@ -188,6 +188,9 @@ func TestGitArgvDir(t *testing.T) {
 		{[]string{"--no-pager", "-c", "x=y", "-C", "sub", "push"}, filepath.Join(cwd, "sub")},
 		{[]string{"log", "-C", "sub"}, cwd}, // past the verb: not a global
 		{[]string{"-C"}, cwd},               // malformed
+		{[]string{"--git-dir=" + abs + "/.git", "commit"}, abs},
+		{[]string{"--git-dir", "r/.git", "--work-tree", abs, "-C", "sub", "add", "x"}, filepath.Join(cwd, "sub", "r")},
+		{[]string{"--git-dir=" + abs, "update-ref"}, abs}, // a bare repository
 	} {
 		if got := gitArgvDir(cwd, tc.args); got != tc.want {
 			t.Errorf("gitArgvDir(%q, %v) = %q, want %q", cwd, tc.args, got, tc.want)

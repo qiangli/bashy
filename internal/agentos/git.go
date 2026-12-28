@@ -1134,7 +1134,7 @@ func dispatchGit(args []string) {
 		rest = stripped
 		// A leading -c k=v global stays in rest (splitGitGlobals stops
 		// there); the native engine applies it, cobra would reject it.
-		if hasGitConfigOverride(rest) || len(rest) > 0 && strings.HasPrefix(rest[0], "--work-tree=") {
+		if hasGitConfigOverride(rest) || len(rest) > 0 && gitPlaceGlobals[strings.SplitN(rest[0], "=", 2)[0]] {
 			dispatchExit(gitRunEngineArgv(rest))
 		}
 		cmd = gitCmd()

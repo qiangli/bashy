@@ -144,13 +144,33 @@ var gitGlobalFlagsWithValue = map[string]bool{
 // re-dispatch spawns — leaves the guard conditional on a re-exec that the plain
 // and --external doors never perform.
 func gitArgvDir(cwd string, args []string) string {
-	dir := cwd
+	dir, place := cwd, ""
+	// The repository named by --git-dir is the one that is written, wherever
+	// the command runs; its path counts from the last -C.
+	target := func() string {
+		if place == "" {
+			return dir
+		}
+		p := place
+		if !filepath.IsAbs(p) {
+			p = filepath.Join(dir, p)
+		}
+		if p = filepath.Clean(p); filepath.Base(p) == ".git" {
+			return filepath.Dir(p)
+		}
+		return p
+	}
 	for i := 0; i < len(args); i++ {
 		a := args[i]
 		switch {
+		case a == "--git-dir" && i+1 < len(args):
+			place = args[i+1]
+			i++
+		case strings.HasPrefix(a, "--git-dir="):
+			place = strings.TrimPrefix(a, "--git-dir=")
 		case a == "-C":
 			if i+1 >= len(args) {
-				return dir // malformed; real git fails on it too
+				return target() // malformed; real git fails on it too
 			}
 			if d := args[i+1]; filepath.IsAbs(d) {
 				dir = d
@@ -163,10 +183,10 @@ func gitArgvDir(cwd string, args []string) string {
 		case strings.HasPrefix(a, "-"):
 			// a valueless global, or --opt=value
 		default:
-			return dir // the verb: no global option follows
+			return target() // the verb: no global option follows
 		}
 	}
-	return dir
+	return target()
 }
 
 // isGitWrite decides whether git's own arguments mutate shared state.

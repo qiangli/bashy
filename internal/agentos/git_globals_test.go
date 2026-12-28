@@ -91,8 +91,10 @@ func TestSplitGitGlobals(t *testing.T) {
 		{[]string{"-C"}, nil, nil, "no directory given"},
 		{[]string{"-c", "a=b", "-ck=v", "log", "-1"}, []string{"-c", "a=b", "-ck=v", "log", "-1"}, nil, ""},
 		{[]string{"-c"}, nil, nil, "requires a value"},
-		{[]string{"--git-dir=/x", "log"}, nil, nil, "--external"},
-		{[]string{"--work-tree", "/x", "log"}, nil, nil, "--external"},
+		{[]string{"--git-dir=/x", "log"}, []string{"--git-dir=/x", "log"}, nil, ""},
+		{[]string{"--work-tree", "/x", "-C", "d", "--no-pager", "-c", "a=b", "--git-dir", "g", "add", "f"}, []string{"--work-tree=/x", "-c", "a=b", "--git-dir=g", "add", "f"}, []string{"d"}, ""},
+		{[]string{"--git-dir"}, nil, nil, "no directory given"},
+		{[]string{"--namespace=n", "log"}, nil, nil, "--external"},
 		{[]string{"--version"}, []string{"--version"}, nil, ""},
 	}
 	for _, tc := range cases {
@@ -174,5 +176,31 @@ func TestGitAlternateWorktreeAddDoor(t *testing.T) {
 	contents, stderr, code := runGitDoor(t, repo, "cat-file", "blob", strings.TrimSpace(hash))
 	if code != 0 || contents != "elsewhere\n" {
 		t.Fatal(code, contents, stderr)
+	}
+}
+
+func TestGitDirAndWorkTreeDoor(t *testing.T) {
+	repo := gitGlobalsRepo(t)
+	admin, other := filepath.Join(repo, ".git"), t.TempDir()
+	if err := os.WriteFile(filepath.Join(other, "a.txt"), []byte("elsewhere\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	index := filepath.Join(t.TempDir(), "index")
+	t.Setenv("GIT_INDEX_FILE", index)
+	for _, args := range [][]string{{"--git-dir", admin, "read-tree", "HEAD"}, {"--git-dir=" + admin, "--work-tree", other, "add", "--", "a.txt"}} {
+		if _, stderr, code := runGitDoor(t, other, args...); code != 0 {
+			t.Fatalf("%v: %d %s", args, code, stderr)
+		}
+	}
+	tree, stderr, code := runGitDoor(t, repo, "write-tree")
+	if code != 0 {
+		t.Fatal(stderr)
+	}
+	contents, stderr, code := runGitDoor(t, other, "--git-dir="+admin, "cat-file", "blob", strings.TrimSpace(tree)+":a.txt")
+	if code != 0 || contents != "elsewhere\n" {
+		t.Fatal(code, contents, stderr)
+	}
+	if _, stderr, code := runGitDoor(t, other, "--git-dir="+admin, "--work-tree="+other, "commit", "-m", "x"); code == 0 || stderr == "" {
+		t.Fatalf("a verb the engine cannot place must refuse: %d %q", code, stderr)
 	}
 }
