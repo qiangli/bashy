@@ -169,13 +169,20 @@ func Route() (exit int, handled bool) {
 	if !ok {
 		return 0, false
 	}
+	// A live pipe or socket may never send EOF. The buffered protocol
+	// cannot forward it without first consuming input the command may
+	// never request. Leave the descriptor untouched for the local runner.
+	info, statErr := os.Stdin.Stat()
+	if statErr != nil || info.Mode()&(os.ModeNamedPipe|os.ModeSocket) != 0 {
+		return 0, false
+	}
 	conn, err := net.Dial("unix", socket)
 	if err != nil {
 		return 0, false // dead session -> fall through
 	}
 	defer conn.Close()
 
-	// Only slurp stdin when it is piped/redirected; a `-c` command reading the
+	// Only buffer redirected input; a `-c` command reading the
 	// controlling tty is rare and would block a buffered protocol. (Streaming
 	// stdin is a v2 refinement.)
 	var stdin []byte

@@ -93,3 +93,43 @@ func TestServeRoundTrip(t *testing.T) {
 		t.Fatalf("exit = %d, want 7", resp.Exit)
 	}
 }
+
+func TestRouteLeavesOpenPipeForLocalRunner(t *testing.T) {
+	dir, err := os.MkdirTemp("", "bst")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(dir)
+	sock := filepath.Join(dir, "warm")
+	listener, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Skip(err)
+	}
+	defer listener.Close()
+	t.Setenv("BASHY_SESSION", sock)
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	defer w.Close()
+	oldInput, oldArgs := os.Stdin, os.Args
+	defer func() { os.Stdin, os.Args = oldInput, oldArgs }()
+	os.Stdin, os.Args = r, []string{"bashy", "-c", "echo hi"}
+	if _, err = w.WriteString("input\n"); err != nil {
+		t.Fatal(err)
+	}
+	timeout := time.AfterFunc(3*time.Second, func() { w.Close(); listener.Close() })
+	defer timeout.Stop()
+	if _, handled := Route(); handled {
+		t.Fatal("buffered an open pipe")
+	}
+	if !timeout.Stop() {
+		t.Fatal("waited for EOF")
+	}
+	w.Close()
+	var data bytes.Buffer
+	if _, err := data.ReadFrom(r); err != nil || data.String() != "input\n" {
+		t.Fatalf("stdin: %q %v", data.String(), err)
+	}
+}
