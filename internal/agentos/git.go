@@ -113,8 +113,10 @@ Authentication for HTTPS remotes uses --username/--password when
 supplied, otherwise falls back to $GITHUB_TOKEN or $GIT_TOKEN as the
 basic-auth password (with user "oauth2", which GitHub accepts).
 
-Repository hooks run for ordinary git commands, including calls under
-@guard and @effects. A direct git call under # Writes only: refuses hooks.
+Ordinary git commands run the hooks supported by their Git engine.
+Native commands refuse ref or index writes when the applicable
+reference-transaction or post-index-change hook is executable.
+A direct git call under # Writes only: refuses hooks.
 @guard and @effects make no promises about programs a hook starts.`,
 	}
 	cmd.PersistentFlags().BoolVar(&external, "external", false, "allow falling back to the host git binary for verbs the native engine cannot serve (native remains the default)")
@@ -610,7 +612,7 @@ func gitStatusCmd(external *bool) *cobra.Command {
 		Use:   "status [<pathspec>...]",
 		Short: "Show working tree status",
 		Example: `  bashy git status
-  bashy git status --porcelain     # host-git identical (engine-native)`,
+  bashy git status --porcelain     # machine-readable status`,
 		DisableFlagParsing: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			selected, rest, err := splitGitExternal(args)

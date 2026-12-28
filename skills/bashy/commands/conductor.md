@@ -137,6 +137,9 @@ an invisible exception or permission to waive review dominance.
 Keep bashy's injected worker identity; never attribute worker commits to the
 manager. Include the required `Sprint:`, `Story:` and `Story-ID:` trailers.
 Commit hooks check story assignment; pre-push checks and CI re-verify attribution.
+When Weave pushes from a worker clone, the original repository's pre-push hook
+runs with the worker clone as its Git top level. Files present only in the
+original checkout are outside that top level.
 Include the actual committer in the `Agent:` trailer. A detected bypass costs
 points in proportion to the share of commits flagged. Keep hooks enabled.
 

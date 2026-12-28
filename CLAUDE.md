@@ -207,8 +207,12 @@ stay in the root module. A nested module restates only the replaces it needs.
 go.mod pins** — the go.work hides it, and CI (no workspace) fails with
 `no required module provides package` for code that plainly exists. So
 `scripts/hooks/pre-push` resolves the standalone graph
-(`GOWORK=off go list -deps`) at push time; install it with `bashy dag hooks`. To
-move pins: push the sibling first (a pin must name a pushed commit), then
+(`GOWORK=off go list -deps`) at push time; install it with `bashy dag hooks`.
+When Weave pushes from a worker clone using the original checkout's pre-push
+hook, `git rev-parse --show-toplevel` inside the hook resolves to the worker
+clone. Files present only in the original checkout are absent at that path.
+
+To move pins: push the sibling first (a pin must name a pushed commit), then
 `bashy mod sync` (or `bashy dag sync` at the umbrella root), commit go.mod
 and go.sum with the change that needs them. `bashy mod drift` shows what
 trails. bashy and ycode require each other: that edge always trails and is
